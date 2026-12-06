@@ -5,8 +5,8 @@
 
 ## 当前状态
 
-- 下一个 goal：**G0.0**
-- 最近一轮：尚未开始（定时任务创建于 2026-12-07）
+- 下一个 goal：**G0.1**
+- 最近一轮：2026-12-06T16:16Z 开始
 
 ## 待用户决定
 
@@ -16,7 +16,7 @@
 
 | Goal | 状态 | 提交 | 备注 |
 |---|---|---|---|
-| G0.0 环境与基线 | ⬜ | | |
+| G0.0 环境与基线 | ✅ | 本提交（docs: G0.0） | pnpm 依赖就绪；基线见下；本地库可连 |
 | G0.1 CEO 读取契约 | ⬜ | | |
 | G0.2 计数器派生化 | ⬜ | | |
 | G0.3 节点身份稳定 | ⬜ | | |
@@ -45,6 +45,20 @@
 
 ## 基线（G0.0 填写）
 
+记录于 2026-12-06（UTC），HEAD = `45edb615`。
+
+- 依赖：仓库根 `pnpm install --frozen-lockfile`（workspace 安装，vitest 在根 `node_modules/.bin`）。
+- `cd api && npx vitest run tests/unit/meeting-notes`：**37 文件 / 256 用例全部通过**。
+- `cd api && npx vitest run`（全量）：**708 用例，696 通过，12 失败；74 文件中 4 个失败**。基线失败（不算回归）：
+  - `tests/unit/health.test.ts`：套件加载失败（`./pool` 不存在）。
+  - `tests/unit/deep-analysis-meeting-routing.test.ts` › internal_ops meeting → skip=true（1）。
+  - `tests/unit/multi-language-support.test.ts`：检测源语言、翻译标题摘要、自动翻译抓取文章、标记翻译质量（4）。
+  - `src/routes/public-api.test.ts`：RSS 列表、RSS 搜索、热点话题、质量评分、MSI、推荐内容（6，DB 角色 `scubiry` 不存在 → 500）、CORS（1，404）。
+- 本地库：`api/.env` 指向 `127.0.0.1:5432/author`（Postgres.app 19），**可连接**，含真实数据（137 条会议 asset、496 条承诺）；migration 036 已上库。
+- 迁移执行方式：SQL 文件放 `api/src/modules/meeting-notes/migrations/NNN-*.sql` 并加入 `api/src/db/ensureMeetingNotesSchema.ts` 的 `FILES`；本地验证用 `node api/.staged-sql.mjs <file.sql>`（或 `-e "SQL"`），该脚本读 `api/.env`，未纳入版本库（已加入 `info/exclude`）。没有 psql。
+- `api/.env` 从主检出复制（`.gitignore` 已忽略）；`.staged-run.lock`、`api/.staged-sql.mjs` 在 `info/exclude`。
+
 ## 阶段总结
 
 ## 运行日志
+- 2026-12-06T16:16Z G0.0 ✅ 依赖、.env、基线（mn 256/256，全量 696/708）、本地库可连

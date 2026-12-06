@@ -22,6 +22,14 @@ live Postgres). Not regressions introduced by this branch.
 
 ---
 
+## ADR-005 staged 分层生成（分支 feat/staged-pipeline）
+
+| Goal | meeting-notes 单测 | 全量单测 | 备注 |
+|---|---|---|---|
+| G0.0 基线 | 256 / 256 🟢 | 696 / 708（12 个既有失败） | 既有失败：health 套件加载、deep-analysis-routing×1、multi-language×4、public-api×7 |
+
+---
+
 ## 2026-12-06 · MeetNotes 花名册：识别 / 同义合并 / 纠错（migration 036）
 
 `npx vitest run tests/unit/meeting-notes tests/integration`：**205 + 2 通过，13 失败（全部为既有失败）**。
