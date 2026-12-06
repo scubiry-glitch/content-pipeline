@@ -45,6 +45,7 @@ live Postgres). Not regressions introduced by this branch.
 | G3.1 派生刷新 + 视图 | 413 / 413 🟢 | 864 / 876（同 12 个既有失败） | 新增 `l3-refresher.test.ts` 9 个；`ceo-read-contract.test.ts` +1（ceo/** 不再读承诺/判断原表） |
 | G3.2 传播 | 426 / 426 🟢 | 877 / 889（同 12 个既有失败） | 新增 `l3-propagation.test.ts` 13 个；`staged-runner.test.ts` 断言发出 relation.changed |
 | G3.3 每日规则 | 440 / 440 🟢 | 891 / 903（同 12 个既有失败） | 新增 `l3-daily-rules.test.ts` 14 个（含 scheduler 挂载 / 开关） |
+| G3.4 跨轴链接 | 446 / 446 🟢 | 897 / 909（同 12 个既有失败） | 新增 `cross-axis-view.test.ts` 6 个；`cross-axis-link-resolver.test.ts` 改在 `MN_CROSSLINK_LEGACY_RULES=1` 下验证旧规则 |
 
 ---
 

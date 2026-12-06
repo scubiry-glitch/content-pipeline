@@ -7,6 +7,12 @@
 //
 // PR4：用纯 SQL 规则 + 简单计数生成链接，不涉及 LLM
 // PR5 可升级：embedding 相似度 + LLM 识别"跨维隐含关联"
+//
+// ADR-005 G3.4：跨轴链接改由 v_cross_axis_links（mn_relations 中跨轴的 active 边）提供。
+//  - recomputeForScope 默认不再跑下面 4 条旧规则（同会议笛卡尔积，噪声大；MN_CROSSLINK_LEGACY_RULES=1 恢复），
+//    而是把视图同步进 mn_cross_axis_links——这张表保留为兼容层，给按 scope 读表的旧调用方（renderMultiDim）
+//  - 同步行 metadata.source='v_cross_axis_links'，count = 边数（不累加）；视图里已消失的同步行清零（count = 0），不删除
+//  - listBySource 直接读视图（出边 + 入边），并上兼容表里的旧规则行
 
 import type { MeetingNotesDeps } from '../types.js';
 
@@ -21,7 +27,79 @@ export interface CrossAxisLink {
   relationship: string;
   score: number;
   count: number;
+  /** G3.4：视图行的方向（out = 以该条目为起点；in = 以该条目为终点，target 为对端）；兼容表旧行为 out */
+  direction?: 'out' | 'in';
 }
+
+// 视图 → 兼容表同步：$1 scope（按成员会议过滤）、$2 meeting、$3 写入的 scope_id、$4 run
+const SQL_SYNC = `/* crosslinks:sync */
+WITH src AS (
+  SELECT v.*
+    FROM v_cross_axis_links v
+   WHERE ($1::uuid IS NULL OR v.meeting_ids && ARRAY(SELECT sm.meeting_id FROM mn_scope_members sm WHERE sm.scope_id = $1::uuid))
+     AND ($2::uuid IS NULL OR $2::uuid = ANY(v.meeting_ids))
+), up AS (
+  INSERT INTO mn_cross_axis_links
+    (source_axis, source_item_type, source_item_id, target_axis, target_item_type, target_item_id,
+     relationship, score, count, scope_id, workspace_id, last_computed_run_id, metadata, computed_at)
+  SELECT s.src_axis, replace(s.src_type, 'mn.', ''), s.src_id, s.dst_axis, replace(s.dst_type, 'mn.', ''), s.dst_id,
+         s.rel, round(s.score * 100, 2), s.edge_count, $3::uuid, s.workspace_id, $4::uuid,
+         jsonb_build_object('source', 'v_cross_axis_links', 'layer', s.layer, 'evidence_count', s.evidence_count,
+                            'meeting_ids', to_jsonb(s.meeting_ids)),
+         NOW()
+    FROM src s
+  ON CONFLICT (source_axis, source_item_id, target_axis, target_item_id, relationship) DO UPDATE SET
+    score = EXCLUDED.score,
+    count = EXCLUDED.count,
+    scope_id = COALESCE(EXCLUDED.scope_id, mn_cross_axis_links.scope_id),
+    workspace_id = EXCLUDED.workspace_id,
+    last_computed_run_id = EXCLUDED.last_computed_run_id,
+    metadata = EXCLUDED.metadata,
+    computed_at = NOW()
+  RETURNING (xmax = 0) AS inserted
+), allv AS MATERIALIZED (
+  SELECT src_axis, src_id, dst_axis, dst_id, rel FROM v_cross_axis_links
+), stale AS (
+  UPDATE mn_cross_axis_links l
+     SET count = 0, score = 0, computed_at = NOW(),
+         metadata = COALESCE(l.metadata, '{}'::jsonb) || '{"stale": true}'::jsonb
+   WHERE l.metadata->>'source' = 'v_cross_axis_links' AND COALESCE(l.count, 0) > 0
+     AND NOT EXISTS (SELECT 1 FROM allv v
+                      WHERE v.src_axis = l.source_axis AND v.src_id = l.source_item_id
+                        AND v.dst_axis = l.target_axis AND v.dst_id = l.target_item_id AND v.rel = l.relationship)
+  RETURNING 1
+)
+SELECT (SELECT count(*) FILTER (WHERE inserted) FROM up)::int AS inserted,
+       (SELECT count(*) FILTER (WHERE NOT inserted) FROM up)::int AS updated,
+       (SELECT count(*) FROM stale)::int AS stale`;
+
+const SQL_LIST = `/* crosslinks:list */
+SELECT * FROM (
+  SELECT 'view' AS origin, 'out' AS direction, NULL::uuid AS id,
+         v.src_axis AS source_axis, replace(v.src_type, 'mn.', '') AS source_item_type, v.src_id::text AS source_item_id,
+         v.dst_axis AS target_axis, replace(v.dst_type, 'mn.', '') AS target_item_type, v.dst_id::text AS target_item_id,
+         v.rel AS relationship, round(v.score * 100, 2) AS score, v.edge_count AS count
+    FROM v_cross_axis_links v
+   WHERE v.src_axis = $1 AND v.src_id::text = $2
+  UNION ALL
+  SELECT 'view', 'in', NULL::uuid,
+         v.dst_axis, replace(v.dst_type, 'mn.', ''), v.dst_id::text,
+         v.src_axis, replace(v.src_type, 'mn.', ''), v.src_id::text,
+         v.rel, round(v.score * 100, 2), v.edge_count
+    FROM v_cross_axis_links v
+   WHERE v.dst_axis = $1 AND v.dst_id::text = $2
+  UNION ALL
+  SELECT 'table', 'out', l.id,
+         l.source_axis, l.source_item_type, l.source_item_id::text,
+         l.target_axis, l.target_item_type, l.target_item_id::text,
+         l.relationship, l.score, l.count
+    FROM mn_cross_axis_links l
+   WHERE l.source_axis = $1 AND l.source_item_id::text = $2
+     AND COALESCE(l.count, 0) > 0
+     AND COALESCE(l.metadata->>'source', '') <> 'v_cross_axis_links'
+) x
+ORDER BY (x.origin = 'view') DESC, x.score DESC NULLS LAST
+LIMIT $3`;
 
 export class CrossAxisLinkResolver {
   constructor(private readonly deps: MeetingNotesDeps) {}
@@ -32,6 +110,26 @@ export class CrossAxisLinkResolver {
    * 规则：SQL join + 计数，upsert 进 mn_cross_axis_links。
    */
   async recomputeForScope(
+    scopeKind: 'library' | 'project' | 'client' | 'topic' | 'meeting',
+    scopeId: string | null,
+    runId?: string | null,
+  ): Promise<{ inserted: number; updated: number; stale: number }> {
+    const legacy = process.env.MN_CROSSLINK_LEGACY_RULES === '1'
+      ? await this.runLegacyRules(scopeKind, scopeId, runId)
+      : { inserted: 0, updated: 0 };
+    const scopeFilter = scopeKind !== 'meeting' && scopeKind !== 'library' && scopeId ? scopeId : null;
+    const meetingFilter = scopeKind === 'meeting' && scopeId ? scopeId : null;
+    const r = await this.deps.db.query(SQL_SYNC, [scopeFilter, meetingFilter, scopeFilter, runId ?? null]);
+    const row = r.rows?.[0] ?? {};
+    return {
+      inserted: legacy.inserted + (Number(row.inserted) || 0),
+      updated: legacy.updated + (Number(row.updated) || 0),
+      stale: Number(row.stale) || 0,
+    };
+  }
+
+  /** PR4 的 4 条旧规则（ADR-005 G3.4 起默认关闭，MN_CROSSLINK_LEGACY_RULES=1 恢复） */
+  private async runLegacyRules(
     scopeKind: 'library' | 'project' | 'client' | 'topic' | 'meeting',
     scopeId: string | null,
     runId?: string | null,
@@ -176,12 +274,7 @@ export class CrossAxisLinkResolver {
     sourceItemId: string,
     limit = 50,
   ): Promise<CrossAxisLink[]> {
-    const r = await this.deps.db.query(
-      `SELECT * FROM mn_cross_axis_links
-         WHERE source_axis = $1 AND source_item_id = $2
-         ORDER BY score DESC LIMIT $3`,
-      [sourceAxis, sourceItemId, limit],
-    );
+    const r = await this.deps.db.query(SQL_LIST, [sourceAxis, sourceItemId, limit]);
     return r.rows.map((row: any) => ({
       id: row.id,
       sourceAxis: row.source_axis,
@@ -192,7 +285,8 @@ export class CrossAxisLinkResolver {
       targetItemId: row.target_item_id,
       relationship: row.relationship,
       score: Number(row.score),
-      count: row.count,
+      count: Number(row.count),
+      direction: row.direction === 'in' ? 'in' : 'out',
     }));
   }
 
@@ -213,7 +307,7 @@ export class CrossAxisLinkResolver {
        ON CONFLICT (source_axis, source_item_id, target_axis, target_item_id, relationship)
        DO UPDATE SET
          score = EXCLUDED.score,
-         count = mn_cross_axis_links.count + EXCLUDED.count,
+         count = EXCLUDED.count,
          last_computed_run_id = EXCLUDED.last_computed_run_id,
          computed_at = NOW()
        RETURNING (xmax = 0) AS inserted`,

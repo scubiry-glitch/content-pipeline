@@ -4757,12 +4757,12 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
                SELECT proposer_person_id AS pid, COUNT(*)::int AS dcount,
                       array_agg(id) AS decision_ids
                  FROM mn_decisions
-                WHERE meeting_id = $1::uuid AND proposer_person_id IS NOT NULL
+                WHERE node_status = 'active' AND meeting_id = $1::uuid AND proposer_person_id IS NOT NULL
                 GROUP BY proposer_person_id
              ),
              scope_risks AS (
                SELECT COUNT(*)::int AS rcount FROM mn_risks
-                WHERE COALESCE(heat_score, 0) >= 1
+                WHERE node_status = 'active' AND COALESCE(heat_score, 0) >= 1
                   AND (scope_id IN (SELECT scope_id FROM mn_scope_members WHERE meeting_id = $1::uuid)
                        OR scope_id IS NULL)
              )
@@ -4794,7 +4794,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           const r = await db.query(
             `WITH proposers AS (
                SELECT DISTINCT proposer_person_id AS pid FROM mn_decisions
-                WHERE meeting_id = $1::uuid AND proposer_person_id IS NOT NULL
+                WHERE node_status = 'active' AND meeting_id = $1::uuid AND proposer_person_id IS NOT NULL
              ),
              stats AS (
                SELECT c.person_id AS pid,
@@ -4803,7 +4803,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
                       COUNT(*) FILTER (WHERE c.state = 'at_risk')::int AS at_risk_count,
                       COUNT(*)::int AS total_count
                  FROM mn_commitments c
-                 JOIN proposers p ON p.pid = c.person_id
+                 JOIN proposers p ON p.pid = c.person_id AND c.node_status = 'active'
                 GROUP BY c.person_id
              )
              SELECT s.pid, s.done_count, s.slipped_count, s.at_risk_count, s.total_count,
@@ -4837,13 +4837,13 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           const r = await db.query(
             `WITH top_judgments AS (
                SELECT id, text, generality_score FROM mn_judgments
-                WHERE $1::uuid = ANY(linked_meeting_ids)
+                WHERE node_status = 'active' AND $1::uuid = ANY(linked_meeting_ids)
                   AND COALESCE(generality_score, 0) >= 0.7
                 ORDER BY generality_score DESC LIMIT 3
              ),
              untested AS (
                SELECT COUNT(*)::int AS acount FROM mn_assumptions
-                WHERE meeting_id = $1::uuid
+                WHERE node_status = 'active' AND meeting_id = $1::uuid
                   AND COALESCE(verification_state, 'untested') NOT IN ('verified','falsified')
              )
              SELECT j.id, j.text, j.generality_score, u.acount
@@ -4897,13 +4897,13 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
             `WITH proposers AS (
                SELECT proposer_person_id AS pid, COUNT(*)::int AS dcount
                  FROM mn_decisions
-                WHERE proposer_person_id IS NOT NULL AND ${meetingFilter}
+                WHERE node_status = 'active' AND proposer_person_id IS NOT NULL AND ${meetingFilter}
                 GROUP BY proposer_person_id
                 HAVING COUNT(*) >= 2
              ),
              scope_risks AS (
                SELECT COUNT(*)::int AS rcount FROM mn_risks
-                WHERE COALESCE(heat_score, 0) >= 1
+                WHERE node_status = 'active' AND COALESCE(heat_score, 0) >= 1
                   ${scopeId ? `AND scope_id = $1::uuid` : ``}
              )
              SELECT p.pid, p.dcount, sr.rcount, mp.canonical_name AS pname
@@ -4929,7 +4929,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           const r = await db.query(
             `WITH proposers AS (
                SELECT DISTINCT proposer_person_id AS pid FROM mn_decisions
-                WHERE proposer_person_id IS NOT NULL AND ${meetingFilter}
+                WHERE node_status = 'active' AND proposer_person_id IS NOT NULL AND ${meetingFilter}
              ),
              stats AS (
                SELECT c.person_id AS pid,
@@ -4938,7 +4938,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
                       COUNT(*) FILTER (WHERE c.state = 'at_risk')::int AS at_risk_count,
                       COUNT(*)::int AS total_count
                  FROM mn_commitments c
-                 JOIN proposers p ON p.pid = c.person_id
+                 JOIN proposers p ON p.pid = c.person_id AND c.node_status = 'active'
                 GROUP BY c.person_id
              )
              SELECT s.pid, s.done_count, s.slipped_count, s.at_risk_count, s.total_count,
@@ -4967,13 +4967,13 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           const r = await db.query(
             `WITH top_judgments AS (
                SELECT id, text, generality_score FROM mn_judgments
-                WHERE COALESCE(generality_score, 0) >= 0.7
+                WHERE node_status = 'active' AND COALESCE(generality_score, 0) >= 0.7
                   ${scopeId ? `AND linked_meeting_ids && (SELECT array_agg(meeting_id::uuid) FROM mn_scope_members WHERE scope_id = $1::uuid)` : ``}
                 ORDER BY generality_score DESC LIMIT 3
              ),
              untested AS (
                SELECT COUNT(*)::int AS acount FROM mn_assumptions
-                WHERE COALESCE(verification_state,'untested') NOT IN ('verified','falsified')
+                WHERE node_status = 'active' AND COALESCE(verification_state,'untested') NOT IN ('verified','falsified')
                   AND ${meetingFilter}
              )
              SELECT j.id, j.text, j.generality_score, u.acount

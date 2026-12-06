@@ -6,11 +6,15 @@
  *   - upsert 通过 ON CONFLICT DO UPDATE
  *   - listBySource 按 source_axis + source_item_id 过滤
  *   - scope=meeting 不执行规则 4
+ *
+ * ADR-005 G3.4：旧规则默认关闭（视图同步见 cross-axis-view.test.ts），这里在 MN_CROSSLINK_LEGACY_RULES=1 下验证旧规则
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { CrossAxisLinkResolver } from '../../../src/modules/meeting-notes/crosslinks/crossAxisLinkResolver.js';
 
 describe('CrossAxisLinkResolver', () => {
+  beforeEach(() => { process.env.MN_CROSSLINK_LEGACY_RULES = '1'; });
+  afterEach(() => { delete process.env.MN_CROSSLINK_LEGACY_RULES; });
   it('upsert inserts when xmax=0', async () => {
     const query = vi.fn().mockImplementation(async (sql: string) => {
       if (sql.includes('INSERT INTO mn_cross_axis_links')) {
@@ -74,7 +78,7 @@ describe('CrossAxisLinkResolver', () => {
       if (sql.includes('FROM mn_cognitive_biases')) {
         return { rows: [{ source_id: 'p2', target_id: 'b1', cnt: 1, bias: 'anchoring' }] };
       }
-      if (sql.includes('INSERT INTO mn_cross_axis_links')) {
+      if (sql.includes('INSERT INTO mn_cross_axis_links') && !sql.includes('crosslinks:sync')) {
         // 第一次 insert=true, 第二次 update=false
         callN++;
         return { rows: [{ inserted: callN === 1 }] };

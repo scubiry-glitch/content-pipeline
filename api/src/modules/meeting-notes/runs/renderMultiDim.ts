@@ -112,6 +112,7 @@ export async function renderMultiDim(
         WHERE scope_id IN (
                 SELECT scope_id FROM mn_scope_members WHERE meeting_id = $1
               )
+          AND COALESCE(count, 0) > 0
         ORDER BY score DESC NULLS LAST
         LIMIT 10`,
       [meetingId],
