@@ -59,12 +59,12 @@ export async function getRecommendedScopes(
               COALESCE((SELECT COUNT(*) FROM mn_scope_members
                           WHERE scope_id = s.id), 0)::int AS meetings,
               COALESCE((SELECT COUNT(DISTINCT j.id)
-                          FROM mn_judgments j
+                          FROM v_judgment_reuse j
                           JOIN mn_scope_members sm ON sm.meeting_id = j.abstracted_from_meeting_id
                          WHERE sm.scope_id = s.id
                            AND ${wsFilterClause(1, 'j.workspace_id')}), 0)::int AS judgments,
               COALESCE((SELECT COUNT(DISTINCT c.id)
-                          FROM mn_commitments c
+                          FROM v_commitment_ledger c
                           JOIN mn_scope_members sm ON sm.meeting_id = c.meeting_id
                          WHERE sm.scope_id = s.id
                            AND ${wsFilterClause(1, 'c.workspace_id')}), 0)::int AS commitments,

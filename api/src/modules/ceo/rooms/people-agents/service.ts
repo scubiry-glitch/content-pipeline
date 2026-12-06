@@ -109,7 +109,7 @@ export async function invoke(
 
   const commits = await deps.db
     .query(
-      `SELECT text, state, due_at FROM mn_commitments
+      `SELECT text, state, due_at FROM v_commitment_ledger
         WHERE person_id = $1::uuid
         ORDER BY due_at NULLS LAST, created_at DESC
         LIMIT 5`,

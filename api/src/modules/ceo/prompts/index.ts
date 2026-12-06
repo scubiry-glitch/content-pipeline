@@ -88,12 +88,11 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
           WHERE sm.scope_id::text = $1::text
           ORDER BY sm.bound_at DESC NULLS LAST, a.created_at DESC NULLS LAST
           LIMIT 20`
-      : `SELECT a.id::text AS id,
-                COALESCE(NULLIF(trim(a.title), ''), NULLIF(trim(a.metadata->>'title'), ''), '未命名会议') AS title,
-                a.created_at
-           FROM assets a
-          WHERE a.asset_type = 'meeting_minutes'
-          ORDER BY a.created_at DESC NULLS LAST
+      : `SELECT m.id::text AS id,
+                COALESCE(NULLIF(trim(m.title), ''), '未命名会议') AS title,
+                m.created_at
+           FROM v_mn_meeting m
+          ORDER BY m.meeting_date DESC NULLS LAST
           LIMIT 20`,
     scopeId ? [scopeId] : [],
   );
@@ -113,11 +112,11 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
       // linked_meeting_ids[] 也算关联 (一个 judgment 可被多个会议引用)
       const r = await db.query(
         `SELECT COALESCE(NULLIF(domain, ''), 'general') AS kind, text, created_at
-           FROM mn_judgments
+           FROM v_judgment_reuse
           WHERE created_at > NOW() - INTERVAL '90 days'
             AND (
               abstracted_from_meeting_id::text = ANY($1::text[])
-              OR linked_meeting_ids::text[] && $1::text[]
+              OR linked_meetings::text[] && $1::text[]
             )
           ORDER BY created_at DESC
           LIMIT 80`,
@@ -142,9 +141,8 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
       // owner_name 通过 JOIN mn_people.canonical_name 取
       const r = await db.query(
         `SELECT c.text, c.due_at, c.state AS status,
-                p.canonical_name AS owner_name
-           FROM mn_commitments c
-           LEFT JOIN mn_people p ON p.id = c.person_id
+                c.owner_name
+           FROM v_commitment_ledger c
           WHERE c.meeting_id::text = ANY($1::text[])
           ORDER BY c.created_at DESC
           LIMIT 30`,
@@ -309,6 +307,7 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
              FROM mn_counterfactuals cf
              JOIN mn_scope_members sm ON sm.meeting_id::text = cf.meeting_id::text
             WHERE sm.scope_id::text = $1::text
+              AND cf.node_status = 'active'
               AND cf.current_validity IN ('unclear','invalid')
             ORDER BY (cf.next_validity_check_at <= NOW()) DESC NULLS LAST,
                      cf.next_validity_check_at ASC NULLS LAST,
@@ -321,7 +320,8 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
                   current_validity,
                   meeting_id::text AS meeting_id
              FROM mn_counterfactuals
-            WHERE current_validity IN ('unclear','invalid')
+            WHERE node_status = 'active'
+              AND current_validity IN ('unclear','invalid')
             ORDER BY (next_validity_check_at <= NOW()) DESC NULLS LAST,
                      next_validity_check_at ASC NULLS LAST,
                      created_at DESC

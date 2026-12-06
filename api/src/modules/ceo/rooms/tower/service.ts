@@ -1,5 +1,5 @@
 // Tower · 协调房间 service
-// 主要复用 mn_commitments，CEO 视角聚合：谁欠谁/卡点/节奏脉搏/精力透支
+// 主要复用 v_commitment_ledger（ADR-005 L3 视图，只含 active 承诺），CEO 视角聚合：谁欠谁/卡点/节奏脉搏/精力透支
 
 import type { CeoEngineDeps } from '../../types.js';
 import { computeResponsibilityClarity } from './aggregator.js';
@@ -38,13 +38,13 @@ export async function listCommitmentsByStatus(
       `SELECT c.id::text, c.meeting_id::text AS source_meeting_id,
               c.text AS what, c.due_at, c.state, c.created_at,
               p.id::text AS owner_personId,
-              p.canonical_name AS owner_name,
+              c.owner_name,
               p.role AS owner_personRole,
               a.title AS source_meeting_title,
               EXTRACT(DAY FROM (NOW() - c.due_at))::int AS days_overdue_raw
-         FROM mn_commitments c
+         FROM v_commitment_ledger c
          LEFT JOIN mn_people p ON p.id = c.person_id
-         LEFT JOIN assets a ON a.id = c.meeting_id
+         LEFT JOIN assets a ON a.id = c.meeting_id::text
         WHERE ${where.join(' AND ')}
         ORDER BY c.due_at NULLS LAST, c.created_at DESC
         LIMIT 100`,
@@ -82,11 +82,10 @@ export async function listBlockers(
   try {
     const r = await deps.db.query(
       `SELECT c.text AS what, c.person_id::text AS owner_person_id,
-              p.canonical_name AS owner_name,
+              c.owner_name,
               c.due_at, c.created_at,
               EXTRACT(DAY FROM (NOW() - COALESCE(c.due_at, c.created_at)))::int AS days_late
-         FROM mn_commitments c
-         LEFT JOIN mn_people p ON p.id = c.person_id
+         FROM v_commitment_ledger c
         WHERE c.state IN ('on_track','at_risk')
           AND COALESCE(c.due_at, c.created_at) < NOW() - INTERVAL '14 days'
           AND ${wsFilterClause(1, 'c.workspace_id')}
@@ -162,7 +161,7 @@ export async function getTowerDashboard(
     const r = await deps.db.query(
       `SELECT state, COUNT(*)::int AS n,
               SUM(CASE WHEN state IN ('on_track','at_risk') AND due_at < NOW() THEN 1 ELSE 0 END)::int AS overdue_n
-         FROM mn_commitments
+         FROM v_commitment_ledger
         WHERE ${wsFilterClause(1)}
         GROUP BY state`,
       [workspaceId],
@@ -182,7 +181,7 @@ export async function getTowerDashboard(
     // proposed: 没有 due_at 的承诺视为新提
     try {
       const p = await deps.db.query(
-        `SELECT COUNT(*)::int AS n FROM mn_commitments
+        `SELECT COUNT(*)::int AS n FROM v_commitment_ledger
           WHERE state IN ('on_track','at_risk') AND due_at IS NULL
             AND ${wsFilterClause(1)}`,
         [workspaceId],
@@ -263,7 +262,7 @@ export async function getPostMeeting(
         `SELECT j.id::text, j.text AS what, j.domain AS kind,
                 p.canonical_name AS raised_by_name,
                 EXTRACT(DAY FROM (NOW() - j.created_at))::int AS days
-           FROM mn_judgments j
+           FROM v_judgment_reuse j
            LEFT JOIN mn_people p ON p.id = j.author_person_id
           WHERE j.abstracted_from_meeting_id = $1::uuid
             AND ${wsFilterClause(2, 'j.workspace_id')}

@@ -454,7 +454,7 @@ async function handleG4BalconyPrompt(
         [weekStart],
       );
       const commitments = await deps.db.query(
-        `SELECT text, due_at FROM mn_commitments
+        `SELECT text, due_at FROM v_commitment_ledger
           WHERE created_at > $1::timestamptz - INTERVAL '8 days'
           LIMIT 8`,
         [weekStart],

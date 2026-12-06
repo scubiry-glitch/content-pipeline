@@ -118,7 +118,8 @@ export function resolveIdentities(
 
 // ---------- 落库 ----------
 
-const SEVERITY_HEAT: Record<string, number> = { low: 0.25, med: 0.5, high: 0.75, critical: 1 };
+/** 与 riskHeatComputer 同口径：heat = 提及会议数(本场 1) × 严重度系数 */
+const SEVERITY_HEAT: Record<string, number> = { low: 1, med: 2, high: 3, critical: 4 };
 
 const PREFIX_TYPE: Record<string, string> = {
   D: NODE_SPECS.decisions.nodeType,
@@ -244,7 +245,7 @@ export async function persistStagedSkeleton(
            (text, severity, mention_count, heat_score, trend, action_taken, metadata, source, workspace_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8,
                  (SELECT workspace_id FROM assets WHERE id = $9::text))`,
-        [r.text, r.severity, 1, SEVERITY_HEAT[r.severity] ?? 0.5, 'flat', false,
+        [r.text, r.severity, 1, SEVERITY_HEAT[r.severity] ?? 2, 'flat', false,
           meta(r.localId, {
             quote: r.quote ?? null,
             firstRaisedMeetingId: meetingId,

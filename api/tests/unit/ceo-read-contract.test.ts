@@ -167,3 +167,24 @@ describe('scheduler · g5 去重', () => {
     expect(calls[0].sql).not.toMatch(/axis\s*=\s*'g5'/);
   });
 });
+
+describe('G3.1 · CEO 只读 L3 视图（不再直接读承诺 / 判断原表）', () => {
+  it('ceo/** 源码里没有 FROM mn_commitments / FROM mn_judgments；反事实查询过滤 retracted', async () => {
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const root = join(__dirname, '../../src/modules/ceo');
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const f of readdirSync(d)) {
+        const p = join(d, f);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (p.endsWith('.ts')) files.push(p);
+      }
+    };
+    walk(root);
+    const offenders = files.filter((f) => /FROM\s+mn_(commitments|judgments)\b/.test(readFileSync(f, 'utf8')));
+    expect(offenders).toEqual([]);
+    const prompts = readFileSync(join(root, 'prompts/index.ts'), 'utf8');
+    expect(prompts.match(/node_status = 'active'/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+  });
+});

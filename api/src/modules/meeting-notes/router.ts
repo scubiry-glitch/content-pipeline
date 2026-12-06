@@ -3179,8 +3179,9 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
            LEFT JOIN assets a ON a.id = d.meeting_id::text
           -- 决策绑定 scope 有两条路径：显式 scope_id（回填过的 ~101 条）或经会议成员归属
           -- （多数决策 scope_id 为 NULL，只能靠 meeting_id ∈ scope 成员会议解析，与 judgments 一致）
-          WHERE d.scope_id = $1
-             OR d.meeting_id IN (SELECT meeting_id FROM mn_scope_members WHERE scope_id = $1)
+          WHERE d.node_status = 'active'
+            AND (d.scope_id = $1
+             OR d.meeting_id IN (SELECT meeting_id FROM mn_scope_members WHERE scope_id = $1))
           ORDER BY d.created_at ASC`,
           [uuid],
         );
@@ -3206,8 +3207,9 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
            FROM mn_assumptions a
            LEFT JOIN mn_people p ON p.id = a.verifier_person_id
           -- scope_id 仅 50% 覆盖；缺失的靠 meeting_id ∈ scope 成员会议解析（与 decisions 一致）
-          WHERE a.scope_id = $1
-             OR a.meeting_id IN (SELECT meeting_id FROM mn_scope_members WHERE scope_id = $1)
+          WHERE a.node_status = 'active'
+            AND (a.scope_id = $1
+             OR a.meeting_id IN (SELECT meeting_id FROM mn_scope_members WHERE scope_id = $1))
           ORDER BY a.created_at DESC`,
         [uuid],
       );
@@ -3220,7 +3222,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       if (!uuid) return { items: [] };
       const q = request.query as { status?: string; category?: string };
       // scope_id 仅 46% 覆盖；缺失的靠 first_raised_meeting_id ∈ scope 成员会议解析
-      const conds: string[] = ['(scope_id = $1 OR first_raised_meeting_id IN (SELECT meeting_id FROM mn_scope_members WHERE scope_id = $1))'];
+      const conds: string[] = ["oq.node_status = 'active'", '(scope_id = $1 OR first_raised_meeting_id IN (SELECT meeting_id FROM mn_scope_members WHERE scope_id = $1))'];
       const args: unknown[] = [uuid];
       if (q.status)   { conds.push(`status = $${args.length + 1}`);   args.push(q.status); }
       if (q.category) { conds.push(`category = $${args.length + 1}`); args.push(q.category); }
@@ -3248,7 +3250,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
            FROM mn_risks
           -- 注：mn_risks 无 meeting 列（risk 是跨会议聚合的），只能靠 scope_id 绑定，
           -- 无法像 decisions/assumptions/open_questions 那样走成员会议解析。36% 覆盖是硬上限。
-          WHERE scope_id = $1
+          WHERE scope_id = $1 AND node_status = 'active'
           ORDER BY heat_score DESC, mention_count DESC`,
         [uuid],
       );
@@ -3552,12 +3554,13 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
                 p.canonical_name AS author_name
            FROM mn_judgments j
            LEFT JOIN mn_people p ON p.id = j.author_person_id
-          WHERE j.linked_meeting_ids && ARRAY(
+          WHERE j.node_status = 'active'
+            AND (j.linked_meeting_ids && ARRAY(
                   SELECT meeting_id::uuid FROM mn_scope_members WHERE scope_id = $1
                 )
              OR j.abstracted_from_meeting_id IN (
                   SELECT meeting_id::uuid FROM mn_scope_members WHERE scope_id = $1
-                )
+                ))
           ORDER BY j.reuse_count DESC, j.generality_score DESC`,
                 [uuid],
       );
@@ -3678,6 +3681,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         const q = request.query as { personId?: string; state?: string };
         const conds: string[] = [
           `c.meeting_id IN (SELECT meeting_id::uuid FROM mn_scope_members WHERE scope_id = $1)`,
+          `c.node_status = 'active'`,
         ];
         const args: unknown[] = [uuid];
         if (q.personId) { conds.push(`c.person_id = $${args.length + 1}`); args.push(q.personId); }
@@ -3721,7 +3725,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
                   d2.confidence, d2.created_at, c.depth + 1
              FROM mn_decisions d2
              JOIN chain c ON d2.id = ANY(c.based_on_ids)
-            WHERE c.depth < $3
+            WHERE c.depth < $3 AND d2.node_status = 'active'
          )
          SELECT DISTINCT ON (id) id, title, meeting_id, based_on_ids, proposer_person_id,
                 confidence, created_at, depth
