@@ -8,6 +8,7 @@
 import { normalizeName, matchKey, cleanAlias, stripHonorific } from '../parse/nameNormalize.js';
 import { ensurePersonByName } from '../parse/participantExtractor.js';
 import type { MeetingNotesDeps } from '../types.js';
+import { backfillResolvedPerson } from '../runs/staged/stage15.js';
 
 type Db = { query(sql: string, params?: any[]): Promise<{ rows: any[] }> };
 
@@ -113,6 +114,8 @@ export interface BindResult {
   conflictWith?: string[];
   /** 同工作区同名、一并结案的其他待处理条数 */
   alsoResolved: number;
+  /** 按 raw_name 回填 person_id 的行数（ADR-005 G1.4） */
+  backfilled?: number;
 }
 
 export async function bindUnresolvedMention(
@@ -183,7 +186,19 @@ export async function bindUnresolvedMention(
     [m.id, personId],
   );
   const alsoResolved = scope === 'workspace' ? await closeSameName(db, m, resolution, personId) : 0;
-  return { ok: true, personId, meetingId: m.meeting_id, aliasAdded, scope, conflictWith, alsoResolved };
+  // ADR-005 G1.4：staged 模式落库的「无主」行按 raw_name 回填（全局别名 → 同工作区；否则仅本场）
+  let backfilled = 0;
+  try {
+    backfilled = await backfillResolvedPerson(db as any, {
+      meetingId: scope === 'workspace' ? null : m.meeting_id,
+      workspaceId: m.workspace_id,
+      names: [m.raw_name, m.normalized_name],
+      personId,
+    });
+  } catch (e) {
+    console.warn('[unresolvedReview] raw_name 回填失败（迁移 041 未执行？）:', (e as Error).message);
+  }
+  return { ok: true, personId, meetingId: m.meeting_id, aliasAdded, scope, conflictWith, alsoResolved, backfilled };
 }
 
 /** 新建人物并绑定。canonicalName 缺省时取名字表达式里的人名部分 */

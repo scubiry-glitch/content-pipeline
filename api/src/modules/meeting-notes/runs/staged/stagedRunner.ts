@@ -1,8 +1,8 @@
 // runs/staged/stagedRunner.ts — staged 模式编排（ADR-005 §6）
 //
 // Stage 0  准备上下文 ─── 纯代码（stage0.ts）
-// Stage 1  骨架抽取 ───── LLM（G1.3）
-// Stage 1.5 身份解析 ──── 纯代码（G1.4）
+// Stage 1  骨架抽取 ───── LLM（stage1.ts）
+// Stage 1.5 身份解析 ──── 纯代码 + 落库（stage15.ts）
 // Stage 2 / 3 / 4 / 5 ─── 后续 goal
 //
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
@@ -10,6 +10,8 @@
 import type { MeetingNotesDeps } from '../../types.js';
 import { PersonRoster } from '../personRoster.js';
 import { buildStage0, type Stage0Result } from './stage0.js';
+import { runStage1, type Stage1Result } from './stage1.js';
+import { resolveIdentities, persistStagedSkeleton, type PersistResult } from './stage15.js';
 
 export type StagedStepKey = 'ingest' | 'segment' | 'dispatch' | 'dec' | 'axes' | 'synth' | 'render';
 
@@ -21,6 +23,8 @@ export interface StagedContext {
 
 export interface StagedRunResult {
   stage0: Stage0Result;
+  stage1: Stage1Result;
+  persisted: PersistResult;
 }
 
 /** 主体注册表只收这些类型（人物走花名册，概念/指标/事件噪声太大） */
@@ -125,5 +129,41 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
       `${stage0.people.length} 人 / ${stage0.entities.length} 个主体`,
   );
 
-  return { stage0 };
+  // ── Stage 1 骨架抽取 ─────────────────────────────────────
+  await ctx.writeStep('dispatch', 0.1, `staged · Stage 1 骨架抽取（${stage0.segments.length} 段）`);
+  const stage1 = await runStage1(deps, { title: String(asset.title ?? ''), stage0 });
+  if (stage1.stats.segments > 0 && stage1.stats.failedSegments === stage1.stats.segments) {
+    await mergeStagedMetadata(deps, ctx.runId, { stage1: { ...stage1.stats, errors: stage1.errors.slice(0, 10) } });
+    throw new Error(`staged: Stage 1 全部 ${stage1.stats.segments} 段失败：${stage1.errors[0] ?? ''}`);
+  }
+  await ctx.writeStep('dispatch', 1.0, `staged · Stage 1 完成：${stage1.stats.nodes} 个节点 / ${stage1.stats.relations} 条关系`);
+
+  // ── Stage 1.5 身份解析 + 落库 ────────────────────────────
+  await ctx.writeStep('dec', 0.1, 'staged · Stage 1.5 身份解析 + 落库');
+  const resolved = resolveIdentities(stage1.skeleton, { stage0, roster });
+  const persisted = await persistStagedSkeleton(deps, {
+    meetingId: ctx.meetingId,
+    workspaceId: asset.workspace_id ? String(asset.workspace_id) : null,
+    runId: ctx.runId,
+    promptVersion: stage1.promptVersion,
+    resolved,
+    roster,
+  });
+  await mergeStagedMetadata(deps, ctx.runId, {
+    stage1: {
+      promptVersion: stage1.promptVersion,
+      ...stage1.stats,
+      issues: stage1.issues.slice(0, 20),
+      errors: stage1.errors.slice(0, 10),
+    },
+    stage15: { ...resolved.stats, unresolvedPeople: resolved.unresolvedPeople.slice(0, 30), ...persisted },
+  });
+  await ctx.writeStep(
+    'dec',
+    1.0,
+    `staged · Stage 1.5 完成：人物 ${resolved.stats.peopleResolved} 已解析 / ${resolved.stats.peopleUnresolved} 待复核，` +
+      `关系 ${persisted.relations.written} 条`,
+  );
+
+  return { stage0, stage1, persisted };
 }

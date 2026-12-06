@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // runs/nodeIdentity.ts — L1 节点身份稳定（ADR-005 §5.1 / G0.3）
 //
 // 重跑同一场会议时不再「先删后插」（UUID 每次都变、based_on_ids 悬空、ON DELETE SET NULL
@@ -241,13 +242,28 @@ export class NodeIdentityWriter {
   }
 
   /** 写入一个节点；sql 必须是单行 INSERT INTO ... VALUES (...) */
-  async write(sql: string, params: unknown[], text: string, anchorTurns: number[] = []): Promise<string | null> {
+  /**
+   * assignId：未匹配到旧节点时由代码生成 uuid（调用方需要节点 id 写关系边时使用）。
+   * 返回本次写入行的 id（匹配到旧节点 / assignId 时），否则 null。
+   */
+  async write(
+    sql: string,
+    params: unknown[],
+    text: string,
+    anchorTurns: number[] = [],
+    opts: { assignId?: boolean } = {},
+  ): Promise<string | null> {
     if (this.legacy) {
-      await this.db.query(sql, params);
-      return null;
+      if (!opts.assignId) {
+        await this.db.query(sql, params);
+        return null;
+      }
+      const q = rewriteInsertWithIdentity(sql, params, { id: randomUUID(), anchorTurns });
+      await this.db.query(q.sql, q.params);
+      return q.params[q.params.length - 1] as string;
     }
     const i = pickBest(this.old, this.used, { text, anchorTurns });
-    const id = i >= 0 ? this.old[i].id : null;
+    const id = i >= 0 ? this.old[i].id : opts.assignId ? randomUUID() : null;
     if (i >= 0) this.used.add(i);
     const q = rewriteInsertWithIdentity(sql, params, {
       id,

@@ -35,6 +35,7 @@ live Postgres). Not regressions introduced by this branch.
 | G1.1 mn_relations | 304 / 304 🟢 | 754 / 766（同 12 个既有失败） | 新增 `meeting-notes/relation-store.test.ts` 14 个 + node-identity 级联 1 个 |
 | G1.2 staged 骨架 + Stage 0 | 317 / 317 🟢 | 767 / 779（同 12 个既有失败） | 新增 `staged-stage0.test.ts` 9 个、`staged-runner.test.ts` 4 个 |
 | G1.3 Stage 1 骨架抽取 | 326 / 326 🟢 | 776 / 788（同 12 个既有失败） | 新增 `staged-stage1.test.ts` 9 个 |
+| G1.4 Stage 1.5 身份解析 + 落库 | 334 / 334 🟢 | 784 / 796（同 12 个既有失败） | 新增 `staged-stage15.test.ts` 8 个；`staged-runner.test.ts` 扩展 Stage 1/1.5 断言 |
 
 ---
 

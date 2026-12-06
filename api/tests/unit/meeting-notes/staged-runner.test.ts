@@ -48,10 +48,16 @@ describe('runStagedMode · Stage 0', () => {
       match: (label: string) => (label === '张三' ? { personId: 'u-z', tier: 'exact', score: 1, normalized: label, candidates: [] } : { personId: null, tier: 'none', score: 0, normalized: label, candidates: [] }),
       listMembers: () => [{ id: 'u-z', canonicalName: '张三', aliases: [] }, { id: 'u-l', canonicalName: '李四', aliases: [] }],
       attendees: () => ['u-z'],
+      resolve: (n: string) => (n === '张三' ? 'u-z' : null),
+      flushUnresolved: vi.fn(async () => 1),
     };
     vi.spyOn(PersonRoster, 'build').mockResolvedValue(fakeRoster as any);
     const steps: string[] = [];
-    const out = await stagedRunner.runStagedMode(baseDeps(query), {
+    const deps = baseDeps(query);
+    deps.llm.completeWithSystem = vi.fn().mockResolvedValue(JSON.stringify({
+      commitments: [{ localId: 'C1', text: '跟进贝壳合同', owner: { name: '王五', refId: null }, anchorTurns: [2] }],
+    }));
+    const out = await stagedRunner.runStagedMode(deps, {
       runId: 'run-1', meetingId: M, writeStep: async (_s, _r, label) => { steps.push(label); },
     });
     expect(out.stage0.stats).toMatchObject({ turnCount: 2, speakerCount: 2 });
@@ -62,6 +68,15 @@ describe('runStagedMode · Stage 0', () => {
     const meta = JSON.parse(upd.params[1]);
     expect(meta.stage0).toMatchObject({ turnCount: 2, speakerCount: 2, segmentCount: 1, people: 2, entities: 1 });
     expect(steps.some((s) => /Stage 0/.test(s))).toBe(true);
+    // Stage 1 / 1.5：未解析负责人的承诺照常落库，未解析名由花名册 flush
+    expect(out.stage1.stats).toMatchObject({ segments: 1, nodes: 1, failedSegments: 0 });
+    const ins = sqls.find((x) => /INSERT INTO mn_commitments/.test(x.sql))!;
+    expect(ins.params).toContain('王五');
+    expect(fakeRoster.flushUnresolved).toHaveBeenCalledTimes(1);
+    const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
+    const m15 = metas.find((m) => m.stage15)!.stage15;
+    expect(m15).toMatchObject({ peopleUnresolved: 1, unresolvedPeople: ['王五'] });
+    expect(steps.some((s) => /Stage 1\.5 完成/.test(s))).toBe(true);
   });
 
   it('会议没有内容时抛错（run 标 failed）', async () => {
