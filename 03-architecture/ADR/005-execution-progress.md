@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 下一个 goal：**G1.6**
+- 下一个 goal：**G2.1**
 - 最近一轮：2026-12-06T19:16Z 开始
 
 ## 待用户决定
@@ -27,7 +27,7 @@
 | G1.3 Stage 1 骨架抽取 | ✅ | `d91a9c7a` | `runs/staged/prompts/skeleton.ts`（`stage1@v1`：只抽 6 类事实节点 + 7 种 L1 关系，必填 anchorTurns，人物/主体统一 {name, refId}，无数量下限、无跨会议字段）；`runs/staged/stage1.ts`：`parseSkeleton`（safeJsonParse + 逐条规整 + zod，坏条目丢弃记 issue，未知 refId 置空记 issue，非 L1 关系丢弃）、`mergeSkeletons`（anchor 重叠且相似度≥0.3 或相似度≥0.85 合并，重编 D01/C01…，关系重映射、悬空关系计数丢弃）、`runStage1`（每段 1 次调用，失败/抛错重试 1 次 temperature 0.3，默认并发 2）。**未接入** stagedRunner 落库——落库在 G1.4 与身份解析一起做。 |
 | G1.4 Stage 1.5 身份解析 + 落库 | ✅ | `16b8342d` | 迁移 041（本地库已执行两次验证幂等）：`mn_commitments.person_id` 可空 + `raw_name`，`mn_decisions.proposer_raw_name`、`mn_open_questions.owner_raw_name`；5 张节点表 source CHECK 增加 `'staged'`（staged 产出与 llm_extracted / claude_cli 平行，重跑互不覆盖）。`runs/staged/stage15.ts`：`resolveIdentities`（人物 refId → 花名册 resolve → 注册表名字/别名；主体 refId → 注册表名字/别名）、`persistStagedSkeleton`（5 类节点走 NodeIdentityWriter，新增 `assignId` 选项让新节点带确定 uuid 以便写边；underpins 边同时回写 `underpins_decision_ids`；L1 边走 `replaceRelationsForSource`，about 边终点类型 `content.entity`；未解析人名由花名册 flush，无花名册时直写 `mn_unresolved_mentions`）、`backfillResolvedPerson`。复核 `bindUnresolvedMention` 绑定后自动回填（全局别名 → 同工作区；仅本场 → 本场）。stagedRunner 已串上 Stage 1 → 1.5，统计写 `metadata.staged.stage1/stage15`；全部分段失败时 run 失败。本地库 BEGIN/ROLLBACK 实测：无主承诺落库、重跑 id 稳定、2 条 L1 边、回填成功、`v_commitment_ledger` 可读到。**注意**：claims 没有对应表，暂不落库（只计 `claimsSkipped`）；主体未命中的只保留名字，没有走 EntityResolver 新建主体（避免造噪声实体）。 |
 | G1.5 Stage 4 校验 | ✅ | `aa890dd8` | `runs/staged/stage4.ts`（`stage4@v1`）：引文按 anchor turn 原文逐字匹配（忽略空白/标点/全半角，可跨相邻 anchor）；anchor 越界剔除；关系端点存在 + 方向符合 L1 目录（about 终点须为注册表主体）；refId 不在注册表置空；枚举非法丢节点，confidence 越界 / 非法日期置空。不合格的 quote / anchorTurns **一次调用**批量修复，仍不合格的 quote 置空、节点或关系丢弃（连带边）。报告写 `mn_runs.metadata.qualityReport`（顶层），摘要写 `staged.stage4`；`MN_STAGED_STAGE4_RETRY=0` 关闭修复调用。**顺序说明**：ADR 中 Stage 4 在 Stage 3 之后；Phase 1 先放在 Stage 1 → 1.5 之间，保证落库节点都有有效证据，Stage 3 接入后复用同一套校验。 |
-| G1.6 💰 A/B 评估 | ⬜ | | |
+| G1.6 💰 A/B 评估 | ✅ | `948436f3` | `api/src/scripts/eval-staged-vs-oneshot.ts`（≤5 场，`--list` 不调 LLM）+ `runs/staged/evalReport.ts`（纯函数，有单测）。报告 `api/docs/staged-eval-2026-12-07.md`：5 场（6.7k–50k 字），模型 glm-5.3-flash。staged 0 截断、覆盖 100%、36 条 L1 关系（oneshot 0）、耗时 302s vs 4950s；全文引文命中 73.1% vs 74.1%；token 输入 344k vs 124k、输出 36k vs 75k。**发现两个问题（已写进报告，作为后续修正项，未在本 goal 修）**：①Stage 4 修复调用在 33–38 条待修时输出不可解析（maxTokens=3000 可能截断），导致整批丢弃；②说话人标注少的转写 turn 过长（6.7k 字只有 7 个 turn），模型给出的 anchor 越界，修复提示词膨胀。eval 运行在本地库留下 6 条 `metadata.eval='G1.6'` 的 mn_runs 和 source='staged' 的节点。 |
 | G2.1 候选召回 | ⬜ | | |
 | G2.2 Stage 2 判定 | ⬜ | | |
 | G2.3 串行锁 + 重放 | ⬜ | | |
@@ -69,6 +69,14 @@
 - **测试**：meeting-notes 256 → 289，全量 708 → 751，失败数保持基线 12 个。
 - **需要用户留意的口径**：①节点软删除列名为 `node_status`（ADR 写的是 `status`，与 `mn_open_questions.status` 冲突）；②war-room 的建设性冲突计数加入了 `mn_tensions`；③multi-axis 各 computer 仍是先删后插，router 中其它直接查节点表的接口未过滤 retracted（计划在 staged 模式 / G3.1 切视图时处理）。
 
+### Phase 1 · 关系表与 staged L1（G1.1–G1.6，2026-12-07 完成）
+
+- **迁移 040–041 已在本地库执行**：040 `mn_relations`；041 承诺 `person_id` 可空 + `raw_name`、决策/问题的 raw_name 列、5 张节点表 source 允许 `'staged'`。
+- **staged 流水线**（`mode=staged`）：Stage 0（发言编号、分段、P:/E: 注册表）→ Stage 1（每段 1 次调用抽骨架 + L1 关系，跨段合并）→ Stage 4（证据 / 引用完整性 / 枚举校验，至多 1 次修复调用，写 `metadata.qualityReport`）→ Stage 1.5（身份解析、节点稳定 upsert、L1 边入 `mn_relations`、未解析人名进复核队列且数据行不丢）。
+- **A/B 结论**（详见报告）：结构性目标达成（0 截断、全文覆盖、显式关系），速度明显更快；引文可信度与 oneshot 持平；输入 token 更高。
+- **建议在 Phase 2 前后择机处理的修正项**（不阻塞，按计划继续推进）：Stage 4 修复调用按 ≤10 条分批并抢救截断的 JSON；Stage 0 把超过约 400 字的发言切成子 turn；评估成本时关注主体注册表的注入量。
+- **测试**：meeting-notes 334 → 352，全量 796 → 814，失败数保持基线 12 个。
+
 ## 运行日志
 - 2026-12-06T16:16Z G0.0 ✅ 依赖、.env、基线（mn 256/256，全量 696/708）、本地库可连
 - 2026-12-06 G0.1 ✅ CEO 读取契约（migration 037；新增 10 个单测；本地库实跑：team 棱镜 0.561，boardroom 有 scope 时 mn 承诺 50 条）
@@ -83,3 +91,5 @@
 - 2026-12-07 G1.4 ✅ Stage 1.5 身份解析 + 落库（迁移 041；8 个新单测 + runner 测试扩展；meeting-notes 334/334；全量 784/796）
 - 2026-12-07 本轮收尾：完成 G1.3、G1.4，下一个 goal G1.5；待用户决定：无
 - 2026-12-07 G1.5 ✅ Stage 4 校验（10 个新单测；meeting-notes 344/344；全量 794/806）
+- 2026-12-07 G1.6 ✅ A/B 评估（5 场真实 LLM + 1 次冒烟；8 个新单测；meeting-notes 352/352；全量 802/814）。Phase 1 完成。
+- 2026-12-07 本轮收尾：完成 G1.5、G1.6，下一个 goal G2.1；待用户决定：无

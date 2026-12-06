@@ -1,6 +1,6 @@
 # Test Status Dashboard
 
-**Last Updated:** 2026-12-06
+**Last Updated:** 2026-12-07
 **Project:** Content Pipeline System with TDD
 
 ---
@@ -37,6 +37,7 @@ live Postgres). Not regressions introduced by this branch.
 | G1.3 Stage 1 骨架抽取 | 326 / 326 🟢 | 776 / 788（同 12 个既有失败） | 新增 `staged-stage1.test.ts` 9 个 |
 | G1.4 Stage 1.5 身份解析 + 落库 | 334 / 334 🟢 | 784 / 796（同 12 个既有失败） | 新增 `staged-stage15.test.ts` 8 个；`staged-runner.test.ts` 扩展 Stage 1/1.5 断言 |
 | G1.5 Stage 4 校验 | 344 / 344 🟢 | 794 / 806（同 12 个既有失败） | 新增 `staged-stage4.test.ts` 9 个；`staged-runner.test.ts` 新增 1 个并扩展 Stage 4 断言 |
+| G1.6 A/B 评估 | 352 / 352 🟢 | 802 / 814（同 12 个既有失败） | 新增 `staged-eval.test.ts` 8 个；评估脚本真实调用 LLM 5 场（不在单测里） |
 
 ---
 
