@@ -2188,12 +2188,14 @@ export class RunEngine {
         // 跳过 multi-axis 流程，fall-through 到下面的 success-finalize
       } else if (payload.mode === 'staged' && payload.meetingId) {
         // ─── staged 模式（ADR-005）──────────────────────────────
-        // Stage 0 → 1 → 1.5 → (2 ∥ 3) → 4 → 5；各 stage 的实现见 runs/staged/。
+        // Stage 0 → 1 → 4 → 1.5 → (2 ∥ 3) → 5；各 stage 的实现见 runs/staged/。
         const { runStagedMode } = await import('./staged/stagedRunner.js');
         await runStagedMode(this.deps, {
           runId: payload.runId,
           meetingId: payload.meetingId,
           writeStep: (step, ratio, label) => writeStep(step, ratio, label),
+          strategySpec: payload.strategySpec ?? null,
+          personaByAxis: expertPersonaByAxis,
         });
       } else {
       // ─── 默认 multi-axis 模式 ──────────────────────────────

@@ -6,7 +6,9 @@
 // Stage 1.5 身份解析 ──── 纯代码 + 落库（stage15.ts）
 // Stage 2  跨会议对齐 ─── 代码召回（stage2Recall.ts）+ LLM 判定，只写 L2 边（stage2.ts）；
 //                         MN_STAGED_STAGE2=0 关闭；出错只记 metadata，不让 run 失败
-// Stage 3 / 5 ─────────── 后续 goal
+// Stage 3  解读层 ─────── 4 路并行 LLM（stage3.ts），与 Stage 2 并行（都只依赖 Stage 1.5）；
+//                         MN_STAGED_STAGE3=0 关闭，MN_STAGED_STAGE3_BRANCHES=2 合并为 2 路；出错不让 run 失败
+// Stage 5 ─────────────── 后续 goal
 // 事件 ────────────────── 写完边后发 relation.changed（本场 + 被重放的会议）→ L3 传播（l3/propagation.ts）
 //
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
@@ -21,6 +23,9 @@ import { resolveIdentities, persistStagedSkeleton, type PersistResult } from './
 import { runStage4, type Stage4Result, type QualityReport } from './stage4.js';
 import { recallCandidates } from './stage2Recall.js';
 import { runStage2, type Stage2Result } from './stage2.js';
+import { runStage3, type Stage3Result } from './stage3.js';
+import { stage3BranchesFromEnv } from './prompts/interpret.js';
+import { splitDecorators } from '../../axes/decoratorStack.js';
 import { emitRelationChanged } from '../../l3/propagation.js';
 
 export type StagedStepKey = 'ingest' | 'segment' | 'dispatch' | 'dec' | 'axes' | 'synth' | 'render';
@@ -29,6 +34,10 @@ export interface StagedContext {
   runId: string;
   meetingId: string;
   writeStep: (step: StagedStepKey, ratio: number, label: string) => Promise<void>;
+  /** 装饰器栈（'a|b|c'），Stage 3 各路注入 DECORATOR_FRAGMENTS */
+  strategySpec?: string | null;
+  /** axis → 专家人设（buildExpertPersonaByAxis），Stage 3 按分路注入 */
+  personaByAxis?: Record<string, string>;
 }
 
 export interface StagedRunResult {
@@ -38,6 +47,8 @@ export interface StagedRunResult {
   persisted: PersistResult;
   /** Stage 2 结果；关闭或出错时为 null */
   stage2: Stage2Result | null;
+  /** Stage 3 结果；关闭或出错时为 null */
+  stage3: Stage3Result | null;
 }
 
 export { ENTITY_REGISTRY_TYPES };
@@ -171,84 +182,130 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
       `关系 ${persisted.relations.written} 条`,
   );
 
-  // ── Stage 2 跨会议对齐（只写 L2 边；按 workspace 串行、按会议日期升序）────
+  // ── Stage 2 ∥ Stage 3：都只依赖 Stage 1.5（ADR §7.1）────────────
   let stage2: Stage2Result | null = null;
   const replayedMeetings: string[] = [];
-  if (process.env.MN_STAGED_STAGE2 !== '0') {
-    await ctx.writeStep('synth', 0.1, 'staged · Stage 2 召回历史候选');
-    let lockKey = `meeting:${ctx.meetingId}`;
-    let priority = Number.POSITIVE_INFINITY;
-    try {
-      const cur = await deps.db.query(
-        `SELECT meeting_date, workspace_id FROM v_mn_meeting WHERE id = $1::text`,
-        [ctx.meetingId],
-      );
-      const row = cur.rows?.[0];
-      if (row?.workspace_id) lockKey = String(row.workspace_id);
-      const t = row?.meeting_date ? new Date(row.meeting_date).getTime() : NaN;
-      if (Number.isFinite(t)) priority = t;
-    } catch (e) {
-      console.warn('[stagedRunner] Stage 2 读取会议日期失败:', (e as Error).message);
-    }
-    let recallStats: unknown = null;
-    try {
-      await stage2WorkspaceLock.run(lockKey, priority, async () => {
-        const recall = await recallCandidates(deps, { meetingId: ctx.meetingId, resolved, stage0 });
-        recallStats = { skipped: recall.skipped, pool: recall.stats.pool, selected: recall.stats.selected, errors: recall.stats.errors.slice(0, 10) };
-        const s2 = await runStage2(deps, {
-          meetingId: ctx.meetingId,
-          stage0,
-          resolved,
-          persistedIds: persisted.ids,
-          recall,
-          runId: ctx.runId,
-          title: String(asset.title ?? ''),
-        });
-        stage2 = s2;
-        // 补导入较早的会议：对候选有交集的更晚会议重放 Stage 2（仍在锁内）
-        let replay: ReplaySummary | null = null;
-        if (!s2.skipped && s2.errors.length === 0) {
-          try {
-            replay = await replayAfterBackfill(deps, { anchor: recall.anchor, runId: ctx.runId });
-          } catch (e) {
-            replay = { targets: 0, replayed: [], truncated: false, error: (e as Error).message };
-          }
-        }
-        for (const r of replay?.replayed ?? []) if (!r.error && r.meetingId) replayedMeetings.push(r.meetingId);
-        await mergeStagedMetadata(deps, ctx.runId, {
-          stage2: {
-            promptVersion: s2.promptVersion,
-            skipped: s2.skipped,
-            ...s2.stats,
-            written: s2.written,
-            issues: s2.issues.slice(0, 20),
-            errors: s2.errors.slice(0, 10),
-            recall: recallStats,
-            replay,
-          },
-        });
-        await ctx.writeStep(
-          'synth',
-          1.0,
-          s2.skipped
-            ? `staged · Stage 2 跳过：${s2.skipped}`
-            : `staged · Stage 2 完成：候选 ${s2.stats.candidates} 条，关系 ${s2.stats.edges} 条（待确认 ${s2.stats.proposed}）` +
-              (replay && replay.replayed.length > 0 ? `，重放 ${replay.replayed.length} 场后续会议` : ''),
+  const runStage2Block = async (): Promise<void> => {
+    if (process.env.MN_STAGED_STAGE2 !== '0') {
+      await ctx.writeStep('synth', 0.1, 'staged · Stage 2 召回历史候选');
+      let lockKey = `meeting:${ctx.meetingId}`;
+      let priority = Number.POSITIVE_INFINITY;
+      try {
+        const cur = await deps.db.query(
+          `SELECT meeting_date, workspace_id FROM v_mn_meeting WHERE id = $1::text`,
+          [ctx.meetingId],
         );
-      });
-    } catch (e) {
-      console.warn('[stagedRunner] Stage 2 失败（不影响本次 run）:', (e as Error).message);
-      await mergeStagedMetadata(deps, ctx.runId, { stage2: { error: (e as Error).message, recall: recallStats } });
-      stage2 = null;
+        const row = cur.rows?.[0];
+        if (row?.workspace_id) lockKey = String(row.workspace_id);
+        const t = row?.meeting_date ? new Date(row.meeting_date).getTime() : NaN;
+        if (Number.isFinite(t)) priority = t;
+      } catch (e) {
+        console.warn('[stagedRunner] Stage 2 读取会议日期失败:', (e as Error).message);
+      }
+      let recallStats: unknown = null;
+      try {
+        await stage2WorkspaceLock.run(lockKey, priority, async () => {
+          const recall = await recallCandidates(deps, { meetingId: ctx.meetingId, resolved, stage0 });
+          recallStats = { skipped: recall.skipped, pool: recall.stats.pool, selected: recall.stats.selected, errors: recall.stats.errors.slice(0, 10) };
+          const s2 = await runStage2(deps, {
+            meetingId: ctx.meetingId,
+            stage0,
+            resolved,
+            persistedIds: persisted.ids,
+            recall,
+            runId: ctx.runId,
+            title: String(asset.title ?? ''),
+          });
+          stage2 = s2;
+          // 补导入较早的会议：对候选有交集的更晚会议重放 Stage 2（仍在锁内）
+          let replay: ReplaySummary | null = null;
+          if (!s2.skipped && s2.errors.length === 0) {
+            try {
+              replay = await replayAfterBackfill(deps, { anchor: recall.anchor, runId: ctx.runId });
+            } catch (e) {
+              replay = { targets: 0, replayed: [], truncated: false, error: (e as Error).message };
+            }
+          }
+          for (const r of replay?.replayed ?? []) if (!r.error && r.meetingId) replayedMeetings.push(r.meetingId);
+          await mergeStagedMetadata(deps, ctx.runId, {
+            stage2: {
+              promptVersion: s2.promptVersion,
+              skipped: s2.skipped,
+              ...s2.stats,
+              written: s2.written,
+              issues: s2.issues.slice(0, 20),
+              errors: s2.errors.slice(0, 10),
+              recall: recallStats,
+              replay,
+            },
+          });
+          await ctx.writeStep(
+            'synth',
+            1.0,
+            s2.skipped
+              ? `staged · Stage 2 跳过：${s2.skipped}`
+              : `staged · Stage 2 完成：候选 ${s2.stats.candidates} 条，关系 ${s2.stats.edges} 条（待确认 ${s2.stats.proposed}）` +
+                (replay && replay.replayed.length > 0 ? `，重放 ${replay.replayed.length} 场后续会议` : ''),
+          );
+        });
+      } catch (e) {
+        console.warn('[stagedRunner] Stage 2 失败（不影响本次 run）:', (e as Error).message);
+        await mergeStagedMetadata(deps, ctx.runId, { stage2: { error: (e as Error).message, recall: recallStats } });
+        stage2 = null;
+      }
     }
-  }
+  };
+
+  let stage3: Stage3Result | null = null;
+  const runStage3Block = async (): Promise<void> => {
+    if (process.env.MN_STAGED_STAGE3 === '0') return;
+    const branches = stage3BranchesFromEnv();
+    await ctx.writeStep('axes', 0.1, `staged · Stage 3 解读层（${branches} 路并行）`);
+    try {
+      const s3 = await runStage3(deps, {
+        meetingId: ctx.meetingId,
+        workspaceId: asset.workspace_id ? String(asset.workspace_id) : null,
+        runId: ctx.runId,
+        title: String(asset.title ?? ''),
+        stage0,
+        resolved,
+        persistedIds: persisted.ids,
+        roster,
+        branches,
+        personaByAxis: ctx.personaByAxis,
+        decorators: splitDecorators(ctx.strategySpec ?? null),
+      });
+      stage3 = s3;
+      await mergeStagedMetadata(deps, ctx.runId, {
+        stage3: {
+          promptVersion: s3.promptVersion,
+          ...s3.stats,
+          persisted: s3.persisted ? { items: s3.persisted.items, retracted: s3.persisted.retracted, relations: s3.persisted.relations } : null,
+          issues: s3.issues.slice(0, 20),
+          errors: s3.errors.slice(0, 10),
+        },
+      });
+      await ctx.writeStep(
+        'axes',
+        1.0,
+        `staged · Stage 3 完成：${s3.stats.groups - s3.stats.failedGroups}/${s3.stats.groups} 路成功，关系 ${s3.stats.relations} 条`,
+      );
+    } catch (e) {
+      console.warn('[stagedRunner] Stage 3 失败（不影响本次 run）:', (e as Error).message);
+      await mergeStagedMetadata(deps, ctx.runId, { stage3: { error: (e as Error).message } });
+      stage3 = null;
+    }
+  };
+
+  await Promise.all([runStage2Block(), runStage3Block()]);
 
   // ── relation.changed：本场 L1 / L2 边 + 被重放会议的 L2 边 → L3 传播 ──
+  const s3Edges = (stage3 as Stage3Result | null)?.persisted?.relations?.written ?? 0;
   await emitRelationChanged(deps, {
     workspaceId: asset.workspace_id ? String(asset.workspace_id) : null,
     meetingIds: [ctx.meetingId, ...replayedMeetings],
-    cause: stage2 ? 'stage2' : 'stage15',
+    cause: stage2 ? 'stage2' : s3Edges > 0 ? 'stage3' : 'stage15',
   });
 
-  return { stage0, stage1, stage4, persisted, stage2 };
+  return { stage0, stage1, stage4, persisted, stage2, stage3 };
 }

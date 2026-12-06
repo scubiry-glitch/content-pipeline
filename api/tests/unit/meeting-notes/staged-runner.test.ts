@@ -105,7 +105,9 @@ describe('runStagedMode · Stage 0', () => {
       }))
       .mockResolvedValueOnce(JSON.stringify({ fixes: [] })); // 修复调用：找不到证据
     const out = await stagedRunner.runStagedMode(deps, { runId: 'run-2', meetingId: M, writeStep: async () => {} });
-    expect(deps.llm.completeWithSystem).toHaveBeenCalledTimes(2);
+    // Stage 1 + Stage 4 修复各 1 次（Stage 3 解读层调用另计）
+    const nonS3 = deps.llm.completeWithSystem.mock.calls.filter((c: any[]) => !/解读层分析器/.test(String(c[0])));
+    expect(nonS3).toHaveLength(2);
     expect(out.stage4.report.dropped.nodes).toBe(1);
     const ins = sqls.filter((x) => /INSERT INTO mn_commitments/.test(x.sql));
     expect(ins).toHaveLength(1);
@@ -191,6 +193,64 @@ describe('runStagedMode · Stage 0', () => {
     }
   });
 
+  it('G4.1 Stage 3：与 Stage 2 并行，4 路共享前缀、按分路注入人设和装饰器，统计写 metadata.staged.stage3；MN_STAGED_STAGE3=0 关闭', async () => {
+    const sqls: Array<{ sql: string; params: any[] }> = [];
+    const query = vi.fn(async (sql: string, params: any[] = []) => {
+      sqls.push({ sql, params });
+      if (/FROM assets/i.test(sql) && /content IS NOT NULL/.test(sql)) {
+        return { rows: [{ id: M, title: '周会', content: '张三：我们决定先做华东试点。\n李四：我不同意，渠道没准备好。', metadata: {}, workspace_id: 'ws-1' }] };
+      }
+      if (/INSERT INTO mn_tensions/.test(sql)) return { rows: [{ id: params[0] }], rowCount: 1 };
+      if (/INSERT INTO mn_relations/.test(sql)) return { rows: [{ id: 'rel' }], rowCount: 1 };
+      return { rows: [], rowCount: 0 };
+    });
+    vi.spyOn(PersonRoster, 'build').mockRejectedValue(new Error('no roster'));
+    const prev2 = process.env.MN_STAGED_STAGE2;
+    process.env.MN_STAGED_STAGE2 = '0';
+    try {
+      const deps = baseDeps(query);
+      deps.llm.completeWithSystem = vi.fn(async (system: string, user: string) => {
+        if (/解读层分析器/.test(system)) {
+          if (/本路任务：张力轴/.test(user)) {
+            return JSON.stringify({ tensions: [{ localId: 'T1', topic: '华东试点', between: [], intensity: 0.5, anchorTurns: [2], quote: '我不同意', contests: ['D01'] }] });
+          }
+          return '{}';
+        }
+        return JSON.stringify({ decisions: [{ localId: 'D1', title: '先做华东试点', anchorTurns: [1], quote: '先做华东试点' }] });
+      });
+      const steps: string[] = [];
+      const out = await stagedRunner.runStagedMode(deps, {
+        runId: 'run-s3', meetingId: M, writeStep: async (_s, _r, l) => { steps.push(l); },
+        strategySpec: 'failure_check|base', personaByAxis: { tension: '【专家】冲突调解者' },
+      });
+      const s3calls = deps.llm.completeWithSystem.mock.calls.filter((c: any[]) => /解读层分析器/.test(String(c[0])));
+      expect(s3calls).toHaveLength(4);
+      const tensionCall = s3calls.find((c: any[]) => /本路任务：张力轴/.test(String(c[1])))!;
+      expect(String(tensionCall[1])).toMatch(/冲突调解者/);
+      expect(String(tensionCall[1])).toMatch(/failure_check — /);
+      expect(s3calls.filter((c: any[]) => /冲突调解者/.test(String(c[1])))).toHaveLength(1);
+      expect(out.stage3?.stats).toMatchObject({ groups: 4, failedGroups: 0, relations: 1 });
+      const rel = sqls.filter((x) => /INSERT INTO mn_relations/.test(x.sql) && x.params.includes('contested_by'));
+      expect(rel).toHaveLength(1);
+      const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
+      expect(metas.find((m) => m.stage3)!.stage3).toMatchObject({ promptVersion: 'stage3@v1', groups: 4, relations: 1 });
+      expect(steps.some((s) => /Stage 3 完成：4\/4 路成功/.test(s))).toBe(true);
+      const ev = deps.eventBus.publish.mock.calls.find((c: any[]) => c[0] === 'mn.relation.changed');
+      expect(ev?.[1]).toMatchObject({ cause: 'stage3' });
+
+      // 关闭开关
+      process.env.MN_STAGED_STAGE3 = '0';
+      deps.llm.completeWithSystem.mockClear();
+      const out2 = await stagedRunner.runStagedMode(deps, { runId: 'run-s3b', meetingId: M, writeStep: async () => {} });
+      expect(out2.stage3).toBeNull();
+      expect(deps.llm.completeWithSystem.mock.calls.filter((c: any[]) => /解读层分析器/.test(String(c[0])))).toHaveLength(0);
+    } finally {
+      delete process.env.MN_STAGED_STAGE3;
+      if (prev2 === undefined) delete process.env.MN_STAGED_STAGE2;
+      else process.env.MN_STAGED_STAGE2 = prev2;
+    }
+  });
+
   it('会议没有内容时抛错（run 标 failed）', async () => {
     const query = vi.fn(async () => ({ rows: [] }));
     await expect(stagedRunner.runStagedMode(baseDeps(query), { runId: 'r', meetingId: M, writeStep: async () => {} }))
@@ -226,6 +286,6 @@ describe('runEngine · staged 分支', () => {
       strategySpec: null, triggeredBy: 'manual', parentRunId: null, meetingId: M, mode: 'staged',
     });
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0][1]).toMatchObject({ runId: 'run-s', meetingId: M });
+    expect(spy.mock.calls[0][1]).toMatchObject({ runId: 'run-s', meetingId: M, strategySpec: null });
   });
 });

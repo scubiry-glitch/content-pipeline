@@ -54,7 +54,7 @@ export interface ClaudeCliPromptCtx {
 // 与 runtime 的 applyDecoratorStack 互独立但语义对齐 —— 给 Claude 看的是简化版。
 // ============================================================
 
-const DECORATOR_FRAGMENTS: Record<string, string> = {
+export const DECORATOR_FRAGMENTS: Record<string, string> = {
   failure_check:
     '在每个分析结论后, 显式写出"如果错了, 最可能错在哪一步"; 让结论自带反例。',
   emm_iterative:

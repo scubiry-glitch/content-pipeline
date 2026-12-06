@@ -1,0 +1,860 @@
+// runs/staged/stage3.ts — Stage 3 解读层（ADR-005 §6 Stage 3 / G4.1）
+//
+// - 四路并行：people / knowledge / tension / meta 各 1 次调用（MN_STAGED_STAGE3_BRANCHES=2 合并为 2 路），
+//   system 相同、user 前缀（转写 + 注册表 + 骨架）相同，只有「本路任务」不同 → 便于 provider 前缀缓存
+// - 每路绑定专家人设（personaByAxis，ROLE_TO_AXES 扩散）+ 装饰器（DECORATOR_FRAGMENTS）
+// - 解析 + 校验（与 Stage 4 同口径）：anchor 越界剔除、无有效 anchor 的条目丢弃、引文逐字不符置空、枚举 / 区间规整
+// - 产出挂到骨架 ID 上（L1，来源 stage3@v1）：
+//     judgment -abstracted_from-> decision；mental_model -supports-> decision / judgment；
+//     bias -affects-> decision / assumption；counterfactual -rejected_at-> decision；decision -contested_by-> tension
+// - 落库 source='staged'（迁移 044）：判断 / 反事实走 NodeIdentityWriter（重跑沿用 id）；
+//   偏误 / 心智模型 / 张力用稳定 uuid（会议 + 类别 + 文本 + 首个 anchor），边在重跑间保持稳定；
+//   每场一行的表（决策质量 / 必要性 / 情绪曲线 / 发言质量 …）upsert，不覆盖 human_edit / manual_import。
+// - 某一路失败（重试 1 次仍失败）：其它路照常落库；失败路的表不清理；
+//   产出边的分路（knowledge / tension）有失败时，边只 upsert、不按来源替换（避免把旧边误撤回）。
+
+import { createHash } from 'node:crypto';
+import type { MeetingNotesDeps } from '../../types.js';
+import { safeJsonParse } from '../../axes/_shared.js';
+import { NODE_SPECS, NodeIdentityWriter } from '../nodeIdentity.js';
+import {
+  replaceRelationsForSource,
+  upsertRelation,
+  type RelationInput,
+  type ReplaceResult,
+} from '../../relations/relationStore.js';
+import { normalizeName } from '../../parse/nameNormalize.js';
+import type { Stage0Result } from './stage0.js';
+import { quoteMatches } from './stage4.js';
+import { STAGED_SOURCE, ENTITY_NODE_TYPE, type ResolveResult, type RosterLike } from './stage15.js';
+import {
+  STAGE3_PROMPT_VERSION,
+  buildStage3SystemPrompt,
+  buildStage3SharedPrefix,
+  buildStage3BranchTask,
+  planStage3Groups,
+  renderTranscriptForStage3,
+  type Stage3Branch,
+} from './prompts/interpret.js';
+
+// ---------- 类型 ----------
+
+export interface S3Ref { name: string; refId: string | null }
+interface Anchored { anchorTurns: number[]; quote: string | null }
+
+export interface S3Person {
+  person: S3Ref;
+  role: string | null;
+  roleConfidence: number;
+  speechQuality: number | null;
+  entropyPct: number | null;
+  followedUp: number;
+  sampleQuotes: Array<{ turn: number; quote: string }>;
+  silence: Array<{ topic: string; state: 'spoke' | 'normal_silence' | 'abnormal_silence' | 'absent'; anomalyScore: number }>;
+}
+export interface S3NewCognition extends Anchored { person: S3Ref | null; before: string; after: string; trigger: string | null }
+export interface S3Judgment extends Anchored { localId: string; text: string; domain: string | null; generality: number; abstractedFrom: string[] }
+export interface S3MentalModel extends Anchored { localId: string; name: string; invokedBy: S3Ref | null; correctly: boolean | null; outcome: string | null; supports: string[] }
+export interface S3Bias extends Anchored { localId: string; type: string; by: S3Ref | null; severity: 'low' | 'med' | 'high'; mitigated: boolean; mitigation: string | null; affects: string[] }
+export interface S3Counterfactual extends Anchored { localId: string; path: string; rejectedBy: S3Ref | null; trackingNote: string | null; validityCheckAt: string | null; rejectedAt: string[] }
+export interface S3Fact extends Anchored { subject: S3Ref; predicate: string; object: S3Ref | string; confidence: number }
+export interface S3Tension extends Anchored { localId: string; topic: string; between: S3Ref[]; intensity: number; summary: string | null; contests: string[] }
+export interface S3Consensus { kind: 'consensus' | 'divergence'; text: string; supportedBy: S3Ref[]; sides: Array<{ stance: string; reason: string | null; by: S3Ref[] }>; anchorTurns: number[] }
+export interface S3CrossView { claim: string; by: S3Ref | null; responses: Array<{ by: S3Ref | null; stance: 'support' | 'oppose' | 'neutral'; text: string }>; anchorTurns: number[] }
+export interface S3Focus { person: S3Ref | null; themes: string[]; returnsTo: number }
+export interface S3DecisionQuality { overall: number; clarity: number; actionable: number; traceable: number; falsifiable: number; aligned: number; notes: string[] }
+export interface S3Necessity { verdict: 'async_ok' | 'partial' | 'needed'; suggestedDurationMin: number | null; reasons: string[] }
+export interface S3Emotion { turn: number; valence: number; intensity: number; label: string | null }
+
+export interface Stage3Output {
+  people: S3Person[];
+  newCognition: S3NewCognition[];
+  judgments: S3Judgment[];
+  mentalModels: S3MentalModel[];
+  biases: S3Bias[];
+  counterfactuals: S3Counterfactual[];
+  facts: S3Fact[];
+  tensions: S3Tension[];
+  consensus: S3Consensus[];
+  crossView: S3CrossView[];
+  focusMap: S3Focus[];
+  decisionQuality: S3DecisionQuality | null;
+  necessity: S3Necessity | null;
+  emotionCurve: S3Emotion[];
+}
+
+export function emptyStage3Output(): Stage3Output {
+  return {
+    people: [], newCognition: [], judgments: [], mentalModels: [], biases: [], counterfactuals: [], facts: [],
+    tensions: [], consensus: [], crossView: [], focusMap: [], decisionQuality: null, necessity: null, emotionCurve: [],
+  };
+}
+
+export interface Stage3ParseContext {
+  stage0: Stage0Result;
+  /** 骨架 localId → 落库后的节点（Stage 1.5 的 persisted.ids） */
+  skeletonIds: Record<string, { type: string; id: string }>;
+}
+
+export interface QuoteStats { checked: number; matched: number }
+
+// ---------- 规整工具 ----------
+
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
+const clamp = (v: unknown, lo: number, hi: number, dflt: number): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt;
+};
+const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+
+function ref(v: unknown): S3Ref | null {
+  if (v == null) return null;
+  if (typeof v === 'string') return v.trim() ? { name: v.trim(), refId: null } : null;
+  if (typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const name = str(o.name);
+  const r = typeof o.refId === 'string' ? o.refId.trim().toUpperCase() : '';
+  const refId = /^[PE]:\d+$/.test(r) ? r : null;
+  if (!name && !refId) return null;
+  return { name, refId };
+}
+const refs = (v: unknown): S3Ref[] => arr(v).map(ref).filter((x): x is S3Ref => !!x);
+const ids = (v: unknown): string[] => Array.from(new Set(arr(v).map((x) => str(x).toUpperCase()).filter(Boolean)));
+
+function makeAnchorTools(stage0: Stage0Result, quotes: QuoteStats) {
+  const byN = new Map(stage0.turns.map((t) => [t.n, t.text]));
+  const anchors = (v: unknown): number[] => {
+    const raw = Array.isArray(v) ? v : v != null ? [v] : [];
+    return Array.from(new Set(raw.map((x) => Number(x)).filter((n) => Number.isInteger(n) && byN.has(n))));
+  };
+  const quote = (q: unknown, turns: number[]): string | null => {
+    const s = str(q);
+    if (!s) return null;
+    quotes.checked += 1;
+    if (quoteMatches(s, turns.map((n) => byN.get(n) ?? ''))) {
+      quotes.matched += 1;
+      return s;
+    }
+    return null;
+  };
+  return { anchors, quote, hasTurn: (n: number) => byN.has(n) };
+}
+
+/** 本路负责的输出字段 */
+const BRANCH_KEYS: Record<Stage3Branch, Array<keyof Stage3Output>> = {
+  people: ['people', 'newCognition'],
+  knowledge: ['judgments', 'mentalModels', 'biases', 'counterfactuals', 'facts'],
+  tension: ['tensions', 'consensus', 'crossView', 'focusMap'],
+  meta: ['decisionQuality', 'necessity', 'emotionCurve'],
+};
+
+// ---------- 解析 ----------
+
+export interface ParseStage3Result {
+  ok: boolean;
+  output: Stage3Output;
+  issues: string[];
+  quotes: QuoteStats;
+  dropped: number;
+}
+
+export function parseStage3Output(raw: string, branches: Stage3Branch[], ctx: Stage3ParseContext): ParseStage3Result {
+  const out = emptyStage3Output();
+  const issues: string[] = [];
+  const quotes: QuoteStats = { checked: 0, matched: 0 };
+  let dropped = 0;
+  const obj = safeJsonParse<any>(raw, null);
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    return { ok: false, output: out, issues: ['输出不是 JSON 对象'], quotes, dropped };
+  }
+  const { anchors, quote, hasTurn } = makeAnchorTools(ctx.stage0, quotes);
+  const usedIds = new Set<string>();
+  const localId = (v: unknown, prefix: string, i: number): string => {
+    let id = str(v).toUpperCase();
+    if (!id || !id.startsWith(prefix) || usedIds.has(id)) id = `${prefix}${i + 1}`;
+    while (usedIds.has(id)) id = `${id}_`;
+    usedIds.add(id);
+    return id;
+  };
+  /** 需要证据的条目：无有效 anchor 丢弃 */
+  const anchored = (it: any, label: string): Anchored | null => {
+    const a = anchors(it?.anchorTurns);
+    if (a.length === 0) {
+      dropped += 1;
+      issues.push(`${label}: 无有效 anchorTurns，丢弃`);
+      return null;
+    }
+    return { anchorTurns: a, quote: quote(it?.quote, a) };
+  };
+  const want = new Set(branches.flatMap((b) => BRANCH_KEYS[b]));
+
+  if (want.has('people')) {
+    for (const it of arr(obj.people)) {
+      const person = ref(it?.person ?? it?.who);
+      if (!person) { dropped += 1; continue; }
+      const sample = arr(it?.sampleQuotes)
+        .map((q) => ({ turn: Number(q?.turn), quote: str(q?.quote) }))
+        .filter((q) => hasTurn(q.turn) && q.quote)
+        .map((q) => ({ turn: q.turn, quote: quote(q.quote, [q.turn]) }))
+        .filter((q): q is { turn: number; quote: string } => !!q.quote);
+      const SIL = new Set(['spoke', 'normal_silence', 'abnormal_silence', 'absent']);
+      out.people.push({
+        person,
+        role: str(it?.role).slice(0, 60) || null,
+        roleConfidence: clamp(it?.roleConfidence, 0, 1, 0.6),
+        speechQuality: it?.speechQuality == null ? null : clamp(it.speechQuality, 0, 1, 0),
+        entropyPct: it?.entropyPct == null ? null : clamp(it.entropyPct, 0, 100, 0),
+        followedUp: Math.max(0, Math.floor(Number(it?.followedUp) || 0)),
+        sampleQuotes: sample,
+        silence: arr(it?.silence)
+          .map((s) => ({ topic: str(s?.topic), state: SIL.has(str(s?.state)) ? str(s.state) : 'abnormal_silence', anomalyScore: clamp(s?.anomalyScore, 0, 1, 0.5) }))
+          .filter((s) => s.topic) as S3Person['silence'],
+      });
+    }
+  }
+  if (want.has('newCognition')) {
+    arr(obj.newCognition).forEach((it, i) => {
+      const a = anchored(it, `newCognition#${i + 1}`);
+      const before = str(it?.before);
+      const after = str(it?.after);
+      if (!a || !after) return;
+      out.newCognition.push({ ...a, person: ref(it?.person ?? it?.who), before, after, trigger: str(it?.trigger) || null });
+    });
+  }
+  if (want.has('judgments')) {
+    arr(obj.judgments).forEach((it, i) => {
+      const text = str(it?.text);
+      const a = anchored(it, `judgment ${str(it?.localId) || i + 1}`);
+      if (!a || !text) return;
+      out.judgments.push({ ...a, localId: localId(it?.localId, 'J', i), text, domain: str(it?.domain).slice(0, 80) || null, generality: clamp(it?.generality ?? it?.generalityScore, 0, 1, 0.5), abstractedFrom: ids(it?.abstractedFrom) });
+    });
+  }
+  if (want.has('mentalModels')) {
+    arr(obj.mentalModels).forEach((it, i) => {
+      const name = str(it?.name);
+      const a = anchored(it, `mentalModel ${str(it?.localId) || i + 1}`);
+      if (!a || !name) return;
+      out.mentalModels.push({ ...a, localId: localId(it?.localId, 'M', i), name: name.slice(0, 120), invokedBy: ref(it?.invokedBy), correctly: typeof it?.correctly === 'boolean' ? it.correctly : null, outcome: str(it?.outcome) || null, supports: ids(it?.supports) });
+    });
+  }
+  if (want.has('biases')) {
+    arr(obj.biases).forEach((it, i) => {
+      const type = str(it?.type ?? it?.name);
+      const a = anchored(it, `bias ${str(it?.localId) || i + 1}`);
+      if (!a || !type) return;
+      const sev = str(it?.severity).toLowerCase();
+      out.biases.push({ ...a, localId: localId(it?.localId, 'B', i), type: type.slice(0, 60), by: ref(it?.by), severity: sev === 'high' || sev === 'critical' ? 'high' : sev === 'low' ? 'low' : 'med', mitigated: it?.mitigated === true, mitigation: str(it?.mitigation) || null, affects: ids(it?.affects) });
+    });
+  }
+  if (want.has('counterfactuals')) {
+    arr(obj.counterfactuals).forEach((it, i) => {
+      const path = str(it?.path);
+      const a = anchored(it, `counterfactual ${str(it?.localId) || i + 1}`);
+      if (!a || !path) return;
+      const due = str(it?.validityCheckAt);
+      out.counterfactuals.push({ ...a, localId: localId(it?.localId, 'F', i), path, rejectedBy: ref(it?.rejectedBy), trackingNote: str(it?.trackingNote) || null, validityCheckAt: /^\d{4}-\d{2}-\d{2}/.test(due) ? due.slice(0, 10) : null, rejectedAt: ids(it?.rejectedAt) });
+    });
+  }
+  if (want.has('facts')) {
+    arr(obj.facts).forEach((it, i) => {
+      const subject = ref(it?.subject);
+      const predicate = str(it?.predicate);
+      const objRef = typeof it?.object === 'object' && it?.object ? ref(it.object) : null;
+      const objText = objRef ?? str(it?.object);
+      const a = anchored(it, `fact#${i + 1}`);
+      if (!a || !subject || !predicate || !objText) return;
+      out.facts.push({ ...a, subject, predicate: predicate.slice(0, 200), object: objText, confidence: clamp(it?.confidence, 0, 1, 0.6) });
+    });
+  }
+  if (want.has('tensions')) {
+    arr(obj.tensions).forEach((it, i) => {
+      const topic = str(it?.topic);
+      const a = anchored(it, `tension ${str(it?.localId) || i + 1}`);
+      if (!a || !topic) return;
+      out.tensions.push({ ...a, localId: localId(it?.localId, 'T', i), topic, between: refs(it?.between), intensity: clamp(it?.intensity, 0, 1, 0.5), summary: str(it?.summary) || null, contests: ids(it?.contests) });
+    });
+  }
+  if (want.has('consensus')) {
+    for (const it of arr(obj.consensus)) {
+      const text = str(it?.text);
+      if (!text) { dropped += 1; continue; }
+      out.consensus.push({
+        kind: it?.kind === 'divergence' ? 'divergence' : 'consensus',
+        text,
+        supportedBy: refs(it?.supportedBy),
+        sides: arr(it?.sides).map((s) => ({ stance: str(s?.stance).slice(0, 200), reason: str(s?.reason) || null, by: refs(s?.by) })).filter((s) => s.stance),
+        anchorTurns: anchors(it?.anchorTurns),
+      });
+    }
+  }
+  if (want.has('crossView')) {
+    for (const it of arr(obj.crossView)) {
+      const claim = str(it?.claim);
+      if (!claim) { dropped += 1; continue; }
+      out.crossView.push({
+        claim,
+        by: ref(it?.by),
+        responses: arr(it?.responses).map((r) => {
+          const st = str(r?.stance);
+          return { by: ref(r?.by), stance: (st === 'support' || st === 'oppose' ? st : 'neutral') as 'support' | 'oppose' | 'neutral', text: str(r?.text) };
+        }).filter((r) => r.text),
+        anchorTurns: anchors(it?.anchorTurns),
+      });
+    }
+  }
+  if (want.has('focusMap')) {
+    for (const it of arr(obj.focusMap)) {
+      const themes = arr(it?.themes).map(str).filter(Boolean);
+      if (themes.length === 0) { dropped += 1; continue; }
+      out.focusMap.push({ person: ref(it?.person ?? it?.who), themes, returnsTo: Math.max(0, Math.floor(Number(it?.returnsTo) || 0)) });
+    }
+  }
+  if (want.has('decisionQuality') && obj.decisionQuality && typeof obj.decisionQuality === 'object') {
+    const q = obj.decisionQuality;
+    out.decisionQuality = {
+      overall: clamp(q.overall, 0, 1, 0), clarity: clamp(q.clarity, 0, 1, 0), actionable: clamp(q.actionable, 0, 1, 0),
+      traceable: clamp(q.traceable, 0, 1, 0), falsifiable: clamp(q.falsifiable, 0, 1, 0), aligned: clamp(q.aligned, 0, 1, 0),
+      notes: arr(q.notes).map(str).filter(Boolean),
+    };
+  }
+  if (want.has('necessity') && obj.necessity && typeof obj.necessity === 'object') {
+    const n = obj.necessity;
+    const v = str(n.verdict);
+    const dur = Number(n.suggestedDurationMin);
+    out.necessity = {
+      verdict: v === 'async_ok' || v === 'partial' ? v : 'needed',
+      suggestedDurationMin: Number.isFinite(dur) && dur > 0 ? Math.floor(dur) : null,
+      reasons: arr(n.reasons).map(str).filter(Boolean),
+    };
+  }
+  if (want.has('emotionCurve')) {
+    for (const it of arr(obj.emotionCurve)) {
+      const turn = Number(it?.turn);
+      if (!hasTurn(turn)) { dropped += 1; continue; }
+      out.emotionCurve.push({ turn, valence: clamp(it?.valence, -1, 1, 0), intensity: clamp(it?.intensity, 0, 1, 0), label: str(it?.label) || null });
+    }
+    out.emotionCurve.sort((a, b) => a.turn - b.turn);
+  }
+  return { ok: true, output: out, issues, quotes, dropped };
+}
+
+// ---------- L1 关系 ----------
+
+export interface Stage3Relation {
+  src: string;
+  dst: string;
+  rel: 'abstracted_from' | 'supports' | 'affects' | 'rejected_at' | 'contested_by';
+  anchorTurns: number[];
+  quote: string | null;
+}
+
+export const STAGE3_NODE_TYPES = {
+  J: NODE_SPECS.judgments.nodeType,
+  F: NODE_SPECS.counterfactuals.nodeType,
+  B: 'mn.bias',
+  M: 'mn.mental_model',
+  T: 'mn.tension',
+} as const;
+
+/** 按 ADR §4.4 的 src → dst 约束生成边；终点不存在或类型不符的丢弃 */
+export function buildStage3Relations(
+  out: Pick<Stage3Output, 'judgments' | 'mentalModels' | 'biases' | 'counterfactuals' | 'tensions'>,
+  skeletonIds: Record<string, { type: string; id: string }>,
+): { relations: Stage3Relation[]; dropped: number } {
+  const relations: Stage3Relation[] = [];
+  let dropped = 0;
+  const skType = (id: string) => skeletonIds[id]?.type ?? null;
+  const judgments = new Set(out.judgments.map((j) => j.localId));
+  const push = (ok: boolean, r: Stage3Relation) => (ok ? relations.push(r) : (dropped += 1));
+  for (const j of out.judgments) {
+    for (const d of j.abstractedFrom) push(skType(d) === 'mn.decision', { src: j.localId, dst: d, rel: 'abstracted_from', anchorTurns: j.anchorTurns, quote: j.quote });
+  }
+  for (const m of out.mentalModels) {
+    for (const d of m.supports) push(skType(d) === 'mn.decision' || judgments.has(d), { src: m.localId, dst: d, rel: 'supports', anchorTurns: m.anchorTurns, quote: m.quote });
+  }
+  for (const b of out.biases) {
+    for (const d of b.affects) push(skType(d) === 'mn.decision' || skType(d) === 'mn.assumption', { src: b.localId, dst: d, rel: 'affects', anchorTurns: b.anchorTurns, quote: b.quote });
+  }
+  for (const f of out.counterfactuals) {
+    for (const d of f.rejectedAt) push(skType(d) === 'mn.decision', { src: f.localId, dst: d, rel: 'rejected_at', anchorTurns: f.anchorTurns, quote: f.quote });
+  }
+  for (const t of out.tensions) {
+    for (const d of t.contests) push(skType(d) === 'mn.decision', { src: d, dst: t.localId, rel: 'contested_by', anchorTurns: t.anchorTurns, quote: t.quote });
+  }
+  return { relations, dropped };
+}
+
+// ---------- 稳定 id ----------
+
+/** 会议 + 类别 + 文本 + 首个 anchor → 稳定 uuid（v5 格式），重跑时同一条产出得到同一个 id */
+export function stableNodeId(meetingId: string, kind: string, text: string, firstAnchor: number | null | undefined): string {
+  const norm = normalizeName(String(text ?? '')).toLowerCase().replace(/\s+/g, '');
+  const h = createHash('sha1').update(`${meetingId}|${kind}|${norm}|${firstAnchor ?? ''}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h.slice(16, 18), 16) & 0x3f) | 0x80).toString(16)}${h.slice(18, 20)}-${h.slice(20, 32)}`;
+}
+
+// ---------- 落库 ----------
+
+const NOT_HUMAN = (t: string) => `${t}.source NOT IN ('human_edit','manual_import')`;
+
+export interface Stage3PersistResult {
+  items: Record<string, number>;
+  retracted: number;
+  relations: (ReplaceResult & { skipped: boolean; dropped: number }) | null;
+  errors: string[];
+}
+
+export async function persistStage3(
+  deps: Pick<MeetingNotesDeps, 'db'>,
+  args: {
+    meetingId: string;
+    workspaceId: string | null;
+    runId: string | null;
+    out: Stage3Output;
+    okBranches: Set<Stage3Branch>;
+    relations: Stage3Relation[];
+    skeletonIds: Record<string, { type: string; id: string }>;
+    stage0: Stage0Result;
+    roster?: Pick<RosterLike, 'resolve'> | null;
+  },
+): Promise<Stage3PersistResult> {
+  const { db } = deps;
+  const { meetingId, out, okBranches, stage0 } = args;
+  const items: Record<string, number> = {
+    judgments: 0, counterfactuals: 0, biases: 0, mentalModels: 0, facts: 0, tensions: 0, consensus: 0, focusMap: 0,
+    speechQuality: 0, roles: 0, silence: 0, meta: 0, skippedNoPerson: 0,
+  };
+  const errors: string[] = [];
+  let retracted = 0;
+  const S = [STAGED_SOURCE];
+  const nodeIds = new Map<string, { type: string; id: string }>();
+  const meta = (extra: Record<string, unknown>) => JSON.stringify({ stage: STAGE3_PROMPT_VERSION, runId: args.runId, ...extra });
+  const exec = async (label: string, sql: string, params: unknown[]) => {
+    try {
+      return await db.query(sql, params);
+    } catch (e) {
+      errors.push(`${label}: ${(e as Error).message}`);
+      return null;
+    }
+  };
+
+  // 人物解析：refId → Stage 0 注册表；名字 → 花名册 / 注册表名字
+  const nameIdx = new Map<string, string>();
+  for (const p of stage0.people) for (const n of [p.name, ...p.aliases]) {
+    const k = normalizeName(String(n ?? '')).toLowerCase().replace(/\s+/g, '');
+    if (k && !nameIdx.has(k)) nameIdx.set(k, p.id);
+  }
+  const person = (r: S3Ref | null | undefined): string | null => {
+    if (!r) return null;
+    if (r.refId && stage0.refMap.people[r.refId]) return stage0.refMap.people[r.refId];
+    if (!r.name) return null;
+    return args.roster?.resolve(r.name) ?? nameIdx.get(normalizeName(r.name).toLowerCase().replace(/\s+/g, '')) ?? null;
+  };
+  const persons = (rs: S3Ref[]) => Array.from(new Set(rs.map(person).filter((x): x is string => !!x)));
+  const entity = (r: S3Ref | null): string | null => (r?.refId && stage0.refMap.entities[r.refId]) || null;
+
+  if (okBranches.has('knowledge')) {
+    // 判断：NodeIdentityWriter（重跑沿用 id）
+    {
+      const w = await NodeIdentityWriter.load(db, NODE_SPECS.judgments, meetingId, S);
+      for (const j of out.judgments) {
+        try {
+          const id = await w.write(
+            `INSERT INTO mn_judgments
+               (text, abstracted_from_meeting_id, author_person_id, domain, generality_score,
+                reuse_count, linked_meeting_ids, metadata, source)
+             VALUES ($1, $2::uuid, NULL, $3, $4, $5, $6::uuid[], $7::jsonb, $8)`,
+            [j.text, meetingId, j.domain, j.generality, 1, [meetingId], meta({ localId: j.localId, quote: j.quote }), STAGED_SOURCE],
+            j.text, j.anchorTurns, { assignId: true },
+          );
+          if (id) nodeIds.set(j.localId, { type: STAGE3_NODE_TYPES.J, id });
+          items.judgments += 1;
+        } catch (e) {
+          errors.push(`judgment: ${(e as Error).message}`);
+        }
+      }
+      retracted += (await w.finish()).length;
+    }
+    // 反事实
+    {
+      const w = await NodeIdentityWriter.load(db, NODE_SPECS.counterfactuals, meetingId, S);
+      for (const f of out.counterfactuals) {
+        try {
+          const id = await w.write(
+            `INSERT INTO mn_counterfactuals
+               (meeting_id, rejected_path, rejected_by_person_id, tracking_note,
+                next_validity_check_at, current_validity, source)
+             VALUES ($1::uuid, $2, $3::uuid, $4, $5::timestamptz, 'unclear', $6)`,
+            [meetingId, f.path, person(f.rejectedBy), f.trackingNote, f.validityCheckAt, STAGED_SOURCE],
+            f.path, f.anchorTurns, { assignId: true },
+          );
+          if (id) nodeIds.set(f.localId, { type: STAGE3_NODE_TYPES.F, id });
+          items.counterfactuals += 1;
+        } catch (e) {
+          errors.push(`counterfactual: ${(e as Error).message}`);
+        }
+      }
+      retracted += (await w.finish()).length;
+    }
+    // 偏误 / 心智模型：清掉本场 staged 旧行，按稳定 id 重写
+    await exec('biases.cleanup', `DELETE FROM mn_cognitive_biases WHERE meeting_id = $1::uuid AND source = $2`, [meetingId, STAGED_SOURCE]);
+    const seen = new Set<string>();
+    for (const b of out.biases) {
+      const id = stableNodeId(meetingId, 'bias', b.type, b.anchorTurns[0]);
+      nodeIds.set(b.localId, { type: STAGE3_NODE_TYPES.B, id });
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const r = await exec('bias', `INSERT INTO mn_cognitive_biases
+           (id, meeting_id, bias_type, where_excerpt, by_person_id, severity, mitigated, mitigation_strategy, source)
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6, $7, $8, $9)`,
+        [id, meetingId, b.type, b.quote, person(b.by), b.severity, b.mitigated, b.mitigation, STAGED_SOURCE]);
+      if (r) items.biases += 1;
+    }
+    await exec('mentalModels.cleanup', `DELETE FROM mn_mental_model_invocations WHERE meeting_id = $1::uuid AND source = $2`, [meetingId, STAGED_SOURCE]);
+    for (const m of out.mentalModels) {
+      const id = stableNodeId(meetingId, 'mental_model', m.name, m.anchorTurns[0]);
+      nodeIds.set(m.localId, { type: STAGE3_NODE_TYPES.M, id });
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const r = await exec('mentalModel', `INSERT INTO mn_mental_model_invocations
+           (id, meeting_id, model_name, invoked_by_person_id, correctly_used, outcome, expert_source, confidence, source)
+         VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6, NULL, $7, $8)`,
+        [id, meetingId, m.name, person(m.invokedBy), m.correctly, m.outcome, 0.7, STAGED_SOURCE]);
+      if (r) items.mentalModels += 1;
+    }
+    // facts（SPO）→ content_facts，主体尽量引用实体 id
+    await exec('facts.cleanup', `DELETE FROM content_facts WHERE asset_id = $1 AND context->>'source' = $2`, [meetingId, STAGED_SOURCE]);
+    for (const f of out.facts) {
+      const objText = typeof f.object === 'string' ? f.object : f.object.name;
+      const r = await exec('fact', `INSERT INTO content_facts (id, asset_id, subject, predicate, object, context, confidence, is_current)
+         VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, true)
+         ON CONFLICT (id) DO NOTHING`,
+        [stableNodeId(meetingId, 'fact', `${f.subject.name}|${f.predicate}|${objText}`, f.anchorTurns[0]), meetingId,
+          f.subject.name || f.subject.refId, f.predicate, objText,
+          JSON.stringify({
+            source: STAGED_SOURCE, stage: STAGE3_PROMPT_VERSION, runId: args.runId, meetingId,
+            anchorTurns: f.anchorTurns, quote: f.quote,
+            subjectEntityId: entity(f.subject), objectEntityId: typeof f.object === 'string' ? null : entity(f.object),
+          }),
+          f.confidence]);
+      if (r) items.facts += 1;
+    }
+  }
+
+  if (okBranches.has('tension')) {
+    await exec('tensions.cleanup', `DELETE FROM mn_tensions WHERE meeting_id = $1 AND source = $2`, [meetingId, STAGED_SOURCE]);
+    for (const t of out.tensions) {
+      const id = stableNodeId(meetingId, 'tension', t.topic, t.anchorTurns[0]);
+      const r = await exec('tension', `INSERT INTO mn_tensions
+           (id, meeting_id, tension_key, between_ids, topic, intensity, summary, moments, meta, source)
+         VALUES ($1::uuid, $2, $3, $4::uuid[], $5, $6, $7, $8::jsonb, $9::jsonb, $10)
+         ON CONFLICT (meeting_id, tension_key) DO UPDATE
+           SET between_ids = EXCLUDED.between_ids, topic = EXCLUDED.topic, intensity = EXCLUDED.intensity,
+               summary = EXCLUDED.summary, moments = EXCLUDED.moments, meta = EXCLUDED.meta,
+               source = EXCLUDED.source, computed_at = NOW()
+           WHERE ${NOT_HUMAN('mn_tensions')}
+         RETURNING id`,
+        [id, meetingId, `S3-${id.slice(0, 8)}`, persons(t.between), t.topic, t.intensity, t.summary,
+          JSON.stringify(t.anchorTurns.map((turn, i) => ({ turn, ...(i === 0 && t.quote ? { quote: t.quote } : {}) }))),
+          meta({ localId: t.localId }), STAGED_SOURCE]);
+      const realId = r?.rows?.[0]?.id ? String(r.rows[0].id) : null;
+      if (realId) {
+        nodeIds.set(t.localId, { type: STAGE3_NODE_TYPES.T, id: realId });
+        items.tensions += 1;
+      }
+    }
+    await exec('consensus.cleanup', `DELETE FROM mn_consensus_items WHERE meeting_id = $1 AND source = $2`, [meetingId, STAGED_SOURCE]);
+    for (let i = 0; i < out.consensus.length; i++) {
+      const c = out.consensus[i];
+      const r = await exec('consensus', `INSERT INTO mn_consensus_items (meeting_id, kind, item_text, supported_by, seq, source)
+         VALUES ($1, $2, $3, $4::uuid[], $5, $6) RETURNING id`,
+        [meetingId, c.kind, c.text, persons(c.supportedBy), i, STAGED_SOURCE]);
+      const itemId = r?.rows?.[0]?.id;
+      if (!itemId) continue;
+      items.consensus += 1;
+      for (let s = 0; s < c.sides.length; s++) {
+        await exec('consensus.side', `INSERT INTO mn_consensus_sides (item_id, stance, reason, by_ids, seq, source)
+           VALUES ($1::uuid, $2, $3, $4::uuid[], $5, $6)`,
+          [itemId, c.sides[s].stance, c.sides[s].reason, persons(c.sides[s].by), s, STAGED_SOURCE]);
+      }
+    }
+    await exec('focusMap.cleanup', `DELETE FROM mn_focus_map WHERE meeting_id = $1 AND source = $2`, [meetingId, STAGED_SOURCE]);
+    for (const f of out.focusMap) {
+      const pid = person(f.person);
+      if (!pid) { items.skippedNoPerson += 1; continue; }
+      const r = await exec('focusMap', `INSERT INTO mn_focus_map (meeting_id, person_id, themes, returns_to, source)
+         VALUES ($1, $2::uuid, $3::text[], $4, $5)
+         ON CONFLICT (meeting_id, person_id) DO UPDATE
+           SET themes = EXCLUDED.themes, returns_to = EXCLUDED.returns_to, source = EXCLUDED.source, computed_at = NOW()
+           WHERE ${NOT_HUMAN('mn_focus_map')}`,
+        [meetingId, pid, f.themes, f.returnsTo, STAGED_SOURCE]);
+      if (r) items.focusMap += 1;
+    }
+  }
+
+  if (okBranches.has('people')) {
+    for (const t of ['mn_speech_quality', 'mn_role_trajectory_points', 'mn_silence_signals']) {
+      await exec(`${t}.cleanup`, `DELETE FROM ${t} WHERE meeting_id = $1::uuid AND source = $2`, [meetingId, STAGED_SOURCE]);
+    }
+    for (const p of out.people) {
+      const pid = person(p.person);
+      if (!pid) { items.skippedNoPerson += 1; continue; }
+      if (p.role) {
+        const r = await exec('role', `INSERT INTO mn_role_trajectory_points (person_id, meeting_id, scope_id, role_label, confidence, source)
+           VALUES ($1::uuid, $2::uuid, NULL, $3, $4, $5)`,
+          [pid, meetingId, p.role, p.roleConfidence, STAGED_SOURCE]);
+        if (r) items.roles += 1;
+      }
+      if (p.speechQuality != null || p.entropyPct != null || p.followedUp > 0) {
+        const r = await exec('speechQuality', `INSERT INTO mn_speech_quality
+             (meeting_id, person_id, entropy_pct, followed_up_count, quality_score, sample_quotes, source)
+           VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::jsonb, $7)
+           ON CONFLICT (meeting_id, person_id) DO UPDATE
+             SET entropy_pct = EXCLUDED.entropy_pct, followed_up_count = EXCLUDED.followed_up_count,
+                 quality_score = EXCLUDED.quality_score, sample_quotes = EXCLUDED.sample_quotes, source = EXCLUDED.source
+             WHERE ${NOT_HUMAN('mn_speech_quality')}`,
+          [meetingId, pid, p.entropyPct ?? 0, p.followedUp, Math.round((p.speechQuality ?? 0) * 100),
+            JSON.stringify(p.sampleQuotes), STAGED_SOURCE]);
+        if (r) items.speechQuality += 1;
+      }
+      for (const s of p.silence) {
+        const r = await exec('silence', `INSERT INTO mn_silence_signals
+             (meeting_id, person_id, topic_id, state, prior_topics_spoken, anomaly_score, source)
+           VALUES ($1::uuid, $2::uuid, $3, $4, 0, $5, $6)
+           ON CONFLICT (meeting_id, person_id, topic_id) DO UPDATE
+             SET state = EXCLUDED.state, anomaly_score = EXCLUDED.anomaly_score, source = EXCLUDED.source
+             WHERE ${NOT_HUMAN('mn_silence_signals')}`,
+          [meetingId, pid, s.topic.slice(0, 80), s.state, Math.round(s.anomalyScore * 100), STAGED_SOURCE]);
+        if (r) items.silence += 1;
+      }
+    }
+  }
+
+  if (okBranches.has('meta')) {
+    const q = out.decisionQuality;
+    if (q) {
+      const r = await exec('decisionQuality', `INSERT INTO mn_decision_quality
+           (meeting_id, overall, clarity, actionable, traceable, falsifiable, aligned, notes, source)
+         VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+         ON CONFLICT (meeting_id) DO UPDATE
+           SET overall = EXCLUDED.overall, clarity = EXCLUDED.clarity, actionable = EXCLUDED.actionable,
+               traceable = EXCLUDED.traceable, falsifiable = EXCLUDED.falsifiable, aligned = EXCLUDED.aligned,
+               notes = EXCLUDED.notes, source = EXCLUDED.source, computed_at = NOW()
+           WHERE ${NOT_HUMAN('mn_decision_quality')}`,
+        [meetingId, q.overall, q.clarity, q.actionable, q.traceable, q.falsifiable, q.aligned, JSON.stringify(q.notes), STAGED_SOURCE]);
+      if (r) items.meta += 1;
+    }
+    const n = out.necessity;
+    if (n) {
+      const r = await exec('necessity', `INSERT INTO mn_meeting_necessity (meeting_id, verdict, suggested_duration_min, reasons, source)
+         VALUES ($1::uuid, $2, $3, $4::jsonb, $5)
+         ON CONFLICT (meeting_id) DO UPDATE
+           SET verdict = EXCLUDED.verdict, suggested_duration_min = EXCLUDED.suggested_duration_min,
+               reasons = EXCLUDED.reasons, source = EXCLUDED.source, computed_at = NOW()
+           WHERE ${NOT_HUMAN('mn_meeting_necessity')}`,
+        [meetingId, n.verdict, n.suggestedDurationMin, JSON.stringify(n.reasons), STAGED_SOURCE]);
+      if (r) items.meta += 1;
+    }
+    if (out.emotionCurve.length > 0) {
+      const startByN = new Map(stage0.turns.map((t) => [t.n, t.start]));
+      // 与 persistAffectCurve 同形：[{t_sec, valence, intensity, tag?}]；没有时间戳时 t_sec 用 turn 序号
+      const samples = out.emotionCurve.map((e) => ({
+        t_sec: Math.floor(Number(startByN.get(e.turn) ?? e.turn)),
+        turn: e.turn,
+        valence: e.valence,
+        intensity: e.intensity,
+        ...(e.label ? { tag: e.label } : {}),
+      }));
+      const peaks = samples.filter((s) => s.valence < 0 && s.intensity >= 0.6).map((s) => ({ t_sec: s.t_sec, turn: s.turn, intensity: s.intensity }));
+      const r = await exec('affectCurve', `INSERT INTO mn_affect_curve (meeting_id, samples, tension_peaks, insight_points, source)
+         VALUES ($1::uuid, $2::jsonb, $3::jsonb, '[]'::jsonb, $4)
+         ON CONFLICT (meeting_id) DO UPDATE
+           SET samples = EXCLUDED.samples, tension_peaks = EXCLUDED.tension_peaks,
+               source = EXCLUDED.source, computed_at = NOW()
+           WHERE ${NOT_HUMAN('mn_affect_curve')}`,
+        [meetingId, JSON.stringify(samples), JSON.stringify(peaks), STAGED_SOURCE]);
+      if (r) items.meta += 1;
+    }
+  }
+
+  // ── L1 边 ──
+  let workspaceId = args.workspaceId;
+  if (!workspaceId) {
+    const r = await exec('workspace', `SELECT workspace_id::text AS workspace_id FROM assets WHERE id = $1::text`, [meetingId]);
+    workspaceId = r?.rows?.[0]?.workspace_id ?? null;
+  }
+  const endpoint = (localId: string) => nodeIds.get(localId) ?? args.skeletonIds[localId] ?? null;
+  const inputs: RelationInput[] = [];
+  let dropped = 0;
+  for (const r of args.relations) {
+    const src = endpoint(r.src);
+    const dst = endpoint(r.dst);
+    if (!src || !dst || !workspaceId) { dropped += 1; continue; }
+    inputs.push({
+      workspaceId, srcType: src.type, srcId: src.id, dstType: dst.type, dstId: dst.id, rel: r.rel, layer: 'L1', meetingId,
+      evidence: r.anchorTurns.map((turn, i) => ({ turn, ...(i === 0 && r.quote ? { quote: r.quote } : {}) })),
+      createdBy: 'llm', status: 'active', runId: args.runId, promptVersion: STAGE3_PROMPT_VERSION,
+    });
+  }
+  let relations: Stage3PersistResult['relations'] = null;
+  if (workspaceId) {
+    const complete = okBranches.has('knowledge') && okBranches.has('tension');
+    try {
+      if (complete) {
+        const res = await replaceRelationsForSource(db, { meetingId, layer: 'L1', promptVersion: STAGE3_PROMPT_VERSION, runId: args.runId, relations: inputs });
+        relations = { ...res, skipped: false, dropped };
+      } else {
+        // 有分路失败：只 upsert，不按来源撤回旧边
+        let written = 0;
+        for (const r of inputs) if (await upsertRelation(db, r)) written += 1;
+        relations = { written, retracted: 0, skippedHuman: 0, skippedRejected: 0, skipped: true, dropped };
+      }
+    } catch (e) {
+      errors.push(`relations: ${(e as Error).message}`);
+    }
+  }
+  void ENTITY_NODE_TYPE;
+  return { items, retracted, relations, errors };
+}
+
+// ---------- 编排 ----------
+
+export interface Stage3Input {
+  meetingId: string;
+  workspaceId: string | null;
+  runId: string | null;
+  title: string;
+  stage0: Stage0Result;
+  resolved: ResolveResult;
+  persistedIds: Record<string, { type: string; id: string }>;
+  roster?: Pick<RosterLike, 'resolve'> | null;
+  branches?: 2 | 4;
+  personaByAxis?: Record<string, string>;
+  decorators?: string[];
+  maxTranscriptChars?: number;
+  maxTokens?: number;
+  /** false：只解析不落库（评估脚本用） */
+  persist?: boolean;
+}
+
+export interface Stage3Result {
+  promptVersion: string;
+  branches: 2 | 4;
+  output: Stage3Output;
+  relations: Stage3Relation[];
+  persisted: Stage3PersistResult | null;
+  issues: string[];
+  errors: string[];
+  stats: {
+    groups: number;
+    calls: number;
+    failedGroups: number;
+    okBranches: Stage3Branch[];
+    items: Record<string, number>;
+    relations: number;
+    droppedItems: number;
+    droppedRelations: number;
+    quotes: QuoteStats;
+    transcriptChars: number;
+    transcriptTruncated: boolean;
+    durationMs: number;
+  };
+}
+
+export const DEFAULT_STAGE3_MAX_CHARS = 80000;
+
+export async function runStage3(deps: Pick<MeetingNotesDeps, 'llm' | 'db'>, input: Stage3Input): Promise<Stage3Result> {
+  const t0 = Date.now();
+  const branches = input.branches ?? 4;
+  const groups = planStage3Groups(branches);
+  const sk = input.resolved.skeleton;
+  const anchorSet = new Set<number>();
+  for (const list of [sk.decisions, sk.commitments, sk.assumptions, sk.openQuestions, sk.risks, sk.claims] as Array<Array<{ anchorTurns: number[] }>>) {
+    for (const n of list) for (const a of n.anchorTurns) anchorSet.add(a);
+  }
+  const tr = renderTranscriptForStage3(input.stage0, anchorSet, input.maxTranscriptChars ?? DEFAULT_STAGE3_MAX_CHARS);
+  const system = buildStage3SystemPrompt();
+  const prefix = buildStage3SharedPrefix({ title: input.title, stage0: input.stage0, skeleton: sk, transcript: tr.text });
+  const ctx: Stage3ParseContext = { stage0: input.stage0, skeletonIds: input.persistedIds };
+
+  const output = emptyStage3Output();
+  const issues: string[] = [];
+  const errors: string[] = [];
+  const quotes: QuoteStats = { checked: 0, matched: 0 };
+  const okBranches = new Set<Stage3Branch>();
+  let calls = 0;
+  let failedGroups = 0;
+  let droppedItems = 0;
+
+  await Promise.all(groups.map(async (group) => {
+    const user = prefix + '\n' + buildStage3BranchTask({ branches: group, personaByAxis: input.personaByAxis, decorators: input.decorators });
+    let lastErr = '';
+    for (const temperature of [0.2, 0.4]) {
+      calls += 1;
+      try {
+        const raw = await deps.llm.completeWithSystem(system, user, { temperature, maxTokens: input.maxTokens ?? 4000, responseFormat: 'json' });
+        const parsed = parseStage3Output(raw, group, ctx);
+        if (!parsed.ok) { lastErr = `${group.join('+')}: ${parsed.issues.join('; ')}`; continue; }
+        for (const b of group) {
+          for (const k of BRANCH_KEYS[b]) (output as any)[k] = (parsed.output as any)[k];
+          okBranches.add(b);
+        }
+        for (const x of parsed.issues) issues.push(`${group.join('+')}: ${x}`);
+        quotes.checked += parsed.quotes.checked;
+        quotes.matched += parsed.quotes.matched;
+        droppedItems += parsed.dropped;
+        return;
+      } catch (e) {
+        lastErr = `${group.join('+')}: LLM 调用失败 ${(e as Error).message}`;
+      }
+    }
+    failedGroups += 1;
+    errors.push(lastErr);
+  }));
+
+  const rel = buildStage3Relations(output, input.persistedIds);
+  let persisted: Stage3PersistResult | null = null;
+  if (input.persist !== false && okBranches.size > 0) {
+    persisted = await persistStage3(deps, {
+      meetingId: input.meetingId,
+      workspaceId: input.workspaceId,
+      runId: input.runId,
+      out: output,
+      okBranches,
+      relations: rel.relations,
+      skeletonIds: input.persistedIds,
+      stage0: input.stage0,
+      roster: input.roster ?? null,
+    });
+    for (const e of persisted.errors) errors.push(e);
+  }
+  const items = Object.fromEntries(
+    (Object.keys(output) as Array<keyof Stage3Output>).map((k) => {
+      const v = output[k];
+      return [k, Array.isArray(v) ? v.length : v ? 1 : 0];
+    }),
+  );
+  return {
+    promptVersion: STAGE3_PROMPT_VERSION,
+    branches,
+    output,
+    relations: rel.relations,
+    persisted,
+    issues,
+    errors,
+    stats: {
+      groups: groups.length,
+      calls,
+      failedGroups,
+      okBranches: Array.from(okBranches),
+      items,
+      relations: rel.relations.length,
+      droppedItems,
+      droppedRelations: rel.dropped,
+      quotes,
+      transcriptChars: tr.chars,
+      transcriptTruncated: tr.truncated,
+      durationMs: Date.now() - t0,
+    },
+  };
+}
