@@ -16,9 +16,11 @@ export function PeopleRoster() {
   const [items, setItems] = useState<PersonRosterRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [q, setQ] = useState('');
-  const [submittedQ, setSubmittedQ] = useState('');
-  const [kind, setKind] = useState('person'); // 默认只看真人
+  // ?q= 预填搜索（来自疑似重复人物页的链接）；带 q 时不限分类，便于找到未分类的重复行
+  const initialQ = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('q') ?? '' : '';
+  const [q, setQ] = useState(initialQ);
+  const [submittedQ, setSubmittedQ] = useState(initialQ);
+  const [kind, setKind] = useState(initialQ ? 'all' : 'person'); // 默认只看真人
   const [page, setPage] = useState(0);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [meetings, setMeetings] = useState<Record<string, PersonMeeting[] | 'loading'>>({});

@@ -35,6 +35,7 @@ const NAV: NavItem[] = [
   { to: '/meeting/review/merges',      label: '实体合并复核',  icon: 'git',      group: '复核' },
   { to: '/meeting/review/unresolved',  label: '待认领人名',    icon: 'users',    group: '复核' },
   { to: '/meeting/people-roster',      label: '人物花名册',    icon: 'users',    group: '复核' },
+  { to: '/meeting/review/people-dedupe', label: '疑似重复人物', icon: 'users',    group: '复核' },
 ];
 
 // 每个导航项的 1-char 收起标签

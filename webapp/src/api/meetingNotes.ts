@@ -84,11 +84,50 @@ export interface MergeCandidate {
 export interface UnresolvedMention {
   id: string;
   meetingId: string | null;
+  meetingTitle?: string | null;
+  workspaceId?: string | null;
   rawName: string;
   normalizedName: string;
   occurrences: number;
   status: string;
+  resolution?: string | null;
+  resolvedPersonId?: string | null;
+  matchTier?: string | null;
+  candidates?: Array<{ id: string; name: string; tier: string; score: number }>;
+  snippet?: string | null;
   createdAt: string;
+}
+export interface BindMentionResult {
+  ok: boolean;
+  personId: string;
+  meetingId: string | null;
+  aliasAdded: string | null;
+  scope: 'workspace' | 'meeting' | 'none';
+  conflictWith?: string[];
+  alsoResolved: number;
+}
+export interface PeopleMergeCandidate {
+  id: string;
+  workspaceId: string | null;
+  tier: string;
+  score: number;
+  status: string;
+  evidence: { targetName?: string; sourceName?: string; via?: string; coPresent?: string[]; auto?: boolean; target?: string; source?: string };
+  llmVerdict: string | null;
+  llmReason: string | null;
+  a: { id: string; name: string; aliases: string[]; kind: string | null };
+  b: { id: string; name: string; aliases: string[]; kind: string | null };
+}
+export interface PeopleMergeLogRow {
+  id: string;
+  target_id: string;
+  source_id: string;
+  method: string;
+  reason: string | null;
+  created_at: string;
+  undone_at: string | null;
+  source_name: string | null;
+  target_name: string | null;
 }
 
 export const meetingNotesApi = {
@@ -826,6 +865,35 @@ export const meetingNotesApi = {
   },
   resolveUnresolvedMention: (id: string) =>
     jpost<{ ok: boolean }>(`/unresolved-mentions/${id}/resolve`),
+  bindUnresolvedMention: (id: string, personId: string) =>
+    jpost<BindMentionResult>(`/unresolved-mentions/${id}/bind`, { personId }),
+  createPersonFromMention: (id: string, canonicalName?: string) =>
+    jpost<BindMentionResult>(`/unresolved-mentions/${id}/create`, { canonicalName }),
+  ignoreUnresolvedMention: (id: string, reason?: string) =>
+    jpost<{ ok: boolean; alsoResolved: number }>(`/unresolved-mentions/${id}/ignore`, { reason }),
+  rejectMentionCandidate: (id: string, personId: string) =>
+    jpost<{ ok: boolean }>(`/unresolved-mentions/${id}/reject-candidate`, { personId }),
+
+  // ===== 人物去重候选 / 合并日志 =====
+  scanPeopleDuplicates: (workspaceId?: string) =>
+    jpost<{ total: number; auto: number }>(`/people-merge-candidates/scan`, { workspaceId }),
+  listPeopleMergeCandidates: (q: { status?: string; limit?: number } = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(q).reduce((acc: Record<string, string>, [k, v]) => {
+        if (v !== undefined && v !== null && String(v) !== '') acc[k] = String(v);
+        return acc;
+      }, {}),
+    ).toString();
+    return jget<{ items: PeopleMergeCandidate[] }>(`/people-merge-candidates${qs ? '?' + qs : ''}`);
+  },
+  approvePeopleMergeCandidate: (id: string, targetId?: string) =>
+    jpost<{ ok: boolean; logId: string; targetId: string; sourceId: string }>(`/people-merge-candidates/${id}/approve`, { targetId }),
+  rejectPeopleMergeCandidate: (id: string, reason?: string) =>
+    jpost<{ ok: boolean }>(`/people-merge-candidates/${id}/reject`, { reason }),
+  listPeopleMergeLog: (limit = 50) =>
+    jget<{ items: PeopleMergeLogRow[] }>(`/people-merge-log?limit=${limit}`),
+  undoPeopleMerge: (logId: string) =>
+    jpost<{ ok: boolean; restoredRefs: number }>(`/people-merge-log/${logId}/undo`),
 
   // ===== 人物花名册（全局 mn_people）=====
   listPeopleRoster: (q: { q?: string; limit?: number; offset?: number; kind?: string; includeJunk?: boolean } = {}) => {
