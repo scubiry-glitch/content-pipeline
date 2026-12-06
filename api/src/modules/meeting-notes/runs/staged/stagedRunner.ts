@@ -11,8 +11,10 @@
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
 
 import type { MeetingNotesDeps } from '../../types.js';
-import { PersonRoster } from '../personRoster.js';
-import { buildStage0, type Stage0Result } from './stage0.js';
+import type { Stage0Result } from './stage0.js';
+import { ENTITY_REGISTRY_TYPES, prepareStagedInput } from './stagedInput.js';
+import { WorkspaceLock } from '../workspaceLock.js';
+import { replayAfterBackfill, type ReplaySummary } from './stage2Replay.js';
 import { runStage1, type Stage1Result } from './stage1.js';
 import { resolveIdentities, persistStagedSkeleton, type PersistResult } from './stage15.js';
 import { runStage4, type Stage4Result, type QualityReport } from './stage4.js';
@@ -36,8 +38,9 @@ export interface StagedRunResult {
   stage2: Stage2Result | null;
 }
 
-/** 主体注册表只收这些类型（人物走花名册，概念/指标/事件噪声太大） */
-export const ENTITY_REGISTRY_TYPES = ['company', 'organization', 'product', 'project', 'technology', 'brand'];
+export { ENTITY_REGISTRY_TYPES };
+/** Stage 2 的 workspace 串行锁（进程内单例） */
+export const stage2WorkspaceLock = new WorkspaceLock();
 
 export async function mergeStagedMetadata(
   deps: MeetingNotesDeps,
@@ -74,65 +77,10 @@ export async function writeQualityReport(deps: MeetingNotesDeps, runId: string, 
   }
 }
 
-async function loadEntityCandidates(
-  deps: MeetingNotesDeps,
-  content: string,
-): Promise<Array<{ id: string; name: string; type: string | null; aliases: string[] }>> {
-  try {
-    const r = await deps.db.query(
-      `SELECT id, canonical_name, entity_type, aliases
-         FROM content_entities
-        WHERE entity_type = ANY($2::text[])
-          AND length(canonical_name) >= 2
-          AND (position(canonical_name in $1) > 0
-               OR EXISTS (SELECT 1 FROM unnest(COALESCE(aliases, '{}'::text[])) a
-                           WHERE length(a) >= 2 AND position(a in $1) > 0))
-        LIMIT 300`,
-      [content, ENTITY_REGISTRY_TYPES],
-    );
-    return r.rows.map((row: any) => ({
-      id: String(row.id),
-      name: String(row.canonical_name),
-      type: row.entity_type ?? null,
-      aliases: Array.isArray(row.aliases) ? row.aliases.map(String) : [],
-    }));
-  } catch (e) {
-    console.warn('[stagedRunner] 主体候选加载失败，注册表为空:', (e as Error).message);
-    return [];
-  }
-}
-
 export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext): Promise<StagedRunResult> {
   // ── Stage 0 ──────────────────────────────────────────────
   await ctx.writeStep('ingest', 0.1, 'staged · Stage 0 准备上下文');
-  const a = await deps.db.query(
-    `SELECT id, title, content, metadata, workspace_id
-       FROM assets
-      WHERE id = $1 AND content IS NOT NULL AND length(content) > 0`,
-    [ctx.meetingId],
-  );
-  const asset = a.rows[0];
-  if (!asset) throw new Error(`staged: 会议 ${ctx.meetingId} not found 或无内容`);
-
-  // staged 模式始终使用花名册（只做匹配，不造人；未解析的人名在 Stage 1.5 进复核队列）
-  let roster: PersonRoster | null = null;
-  try {
-    roster = await PersonRoster.build(deps, ctx.meetingId);
-  } catch (e) {
-    console.warn('[stagedRunner] PersonRoster.build 失败，Stage 0 无花名册:', (e as Error).message);
-  }
-  const entities = await loadEntityCandidates(deps, String(asset.content));
-
-  const stage0 = buildStage0({
-    content: String(asset.content),
-    people: roster?.listMembers() ?? [],
-    attendeeIds: roster?.attendees() ?? [],
-    entities,
-    matchSpeaker: roster ? (label) => {
-      const m = roster!.match(label);
-      return { personId: m.personId, tier: m.tier };
-    } : undefined,
-  });
+  const { asset, roster, stage0 } = await prepareStagedInput(deps, ctx.meetingId);
 
   await mergeStagedMetadata(deps, ctx.runId, {
     stage0: {
@@ -221,41 +169,69 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
       `关系 ${persisted.relations.written} 条`,
   );
 
-  // ── Stage 2 跨会议对齐（只写 L2 边）──────────────────────
+  // ── Stage 2 跨会议对齐（只写 L2 边；按 workspace 串行、按会议日期升序）────
   let stage2: Stage2Result | null = null;
   if (process.env.MN_STAGED_STAGE2 !== '0') {
     await ctx.writeStep('synth', 0.1, 'staged · Stage 2 召回历史候选');
+    let lockKey = `meeting:${ctx.meetingId}`;
+    let priority = Number.POSITIVE_INFINITY;
+    try {
+      const cur = await deps.db.query(
+        `SELECT meeting_date, workspace_id FROM v_mn_meeting WHERE id = $1::text`,
+        [ctx.meetingId],
+      );
+      const row = cur.rows?.[0];
+      if (row?.workspace_id) lockKey = String(row.workspace_id);
+      const t = row?.meeting_date ? new Date(row.meeting_date).getTime() : NaN;
+      if (Number.isFinite(t)) priority = t;
+    } catch (e) {
+      console.warn('[stagedRunner] Stage 2 读取会议日期失败:', (e as Error).message);
+    }
     let recallStats: unknown = null;
     try {
-      const recall = await recallCandidates(deps, { meetingId: ctx.meetingId, resolved, stage0 });
-      recallStats = { skipped: recall.skipped, pool: recall.stats.pool, selected: recall.stats.selected, errors: recall.stats.errors.slice(0, 10) };
-      stage2 = await runStage2(deps, {
-        meetingId: ctx.meetingId,
-        stage0,
-        resolved,
-        persistedIds: persisted.ids,
-        recall,
-        runId: ctx.runId,
-        title: String(asset.title ?? ''),
+      await stage2WorkspaceLock.run(lockKey, priority, async () => {
+        const recall = await recallCandidates(deps, { meetingId: ctx.meetingId, resolved, stage0 });
+        recallStats = { skipped: recall.skipped, pool: recall.stats.pool, selected: recall.stats.selected, errors: recall.stats.errors.slice(0, 10) };
+        const s2 = await runStage2(deps, {
+          meetingId: ctx.meetingId,
+          stage0,
+          resolved,
+          persistedIds: persisted.ids,
+          recall,
+          runId: ctx.runId,
+          title: String(asset.title ?? ''),
+        });
+        stage2 = s2;
+        // 补导入较早的会议：对候选有交集的更晚会议重放 Stage 2（仍在锁内）
+        let replay: ReplaySummary | null = null;
+        if (!s2.skipped && s2.errors.length === 0) {
+          try {
+            replay = await replayAfterBackfill(deps, { anchor: recall.anchor, runId: ctx.runId });
+          } catch (e) {
+            replay = { targets: 0, replayed: [], truncated: false, error: (e as Error).message };
+          }
+        }
+        await mergeStagedMetadata(deps, ctx.runId, {
+          stage2: {
+            promptVersion: s2.promptVersion,
+            skipped: s2.skipped,
+            ...s2.stats,
+            written: s2.written,
+            issues: s2.issues.slice(0, 20),
+            errors: s2.errors.slice(0, 10),
+            recall: recallStats,
+            replay,
+          },
+        });
+        await ctx.writeStep(
+          'synth',
+          1.0,
+          s2.skipped
+            ? `staged · Stage 2 跳过：${s2.skipped}`
+            : `staged · Stage 2 完成：候选 ${s2.stats.candidates} 条，关系 ${s2.stats.edges} 条（待确认 ${s2.stats.proposed}）` +
+              (replay && replay.replayed.length > 0 ? `，重放 ${replay.replayed.length} 场后续会议` : ''),
+        );
       });
-      await mergeStagedMetadata(deps, ctx.runId, {
-        stage2: {
-          promptVersion: stage2.promptVersion,
-          skipped: stage2.skipped,
-          ...stage2.stats,
-          written: stage2.written,
-          issues: stage2.issues.slice(0, 20),
-          errors: stage2.errors.slice(0, 10),
-          recall: recallStats,
-        },
-      });
-      await ctx.writeStep(
-        'synth',
-        1.0,
-        stage2.skipped
-          ? `staged · Stage 2 跳过：${stage2.skipped}`
-          : `staged · Stage 2 完成：候选 ${stage2.stats.candidates} 条，关系 ${stage2.stats.edges} 条（待确认 ${stage2.stats.proposed}）`,
-      );
     } catch (e) {
       console.warn('[stagedRunner] Stage 2 失败（不影响本次 run）:', (e as Error).message);
       await mergeStagedMetadata(deps, ctx.runId, { stage2: { error: (e as Error).message, recall: recallStats } });
