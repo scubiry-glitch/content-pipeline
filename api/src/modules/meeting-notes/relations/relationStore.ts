@@ -67,6 +67,7 @@ export const RELATION_CATALOG: Record<string, { layers: RelationLayer[]; risk?: 
   needs_review: { layers: ['L3'] },
   chronic: { layers: ['L3'] },
   endangered: { layers: ['L3'] },
+  review_due: { layers: ['L3'] },
   correlates_with: { layers: ['L3'] },
   concerns: { layers: ['L3'] },
   tracks: { layers: ['L3'] },

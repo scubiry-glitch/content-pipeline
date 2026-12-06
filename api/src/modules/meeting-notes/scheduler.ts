@@ -21,24 +21,32 @@
 import cron from 'node-cron';
 import type { MeetingNotesEngine } from './MeetingNotesEngine.js';
 import type { MeetingNotesDeps } from './types.js';
+import { runDailyRules, dailyRulesEnabled, DEFAULT_DAILY_CRON, type DailyRulesReport } from './l3/dailyRules.js';
 
 export interface SchedulerHandle {
   start(): Promise<void>;
   stop(): Promise<void>;
   runLibraryNow(): Promise<string | null>;  // 手动立即触发 library 重算
+  runDailyRulesNow(): Promise<DailyRulesReport>;  // ADR-005 G3.3：手动立即跑每日规则
 }
 
 const DEFAULT_LIBRARY_CRON = '0 2 1 * *';  // 每月 1 日 02:00
 
 export function startMeetingNotesScheduler(
   engine: MeetingNotesEngine,
-  options: { libraryCron?: string | null } = {},
+  options: { libraryCron?: string | null; dailyRulesCron?: string | null } = {},
 ): SchedulerHandle {
   const libraryCron = options.libraryCron === undefined
     ? DEFAULT_LIBRARY_CRON
     : options.libraryCron;
 
   let libraryTask: ReturnType<typeof cron.schedule> | null = null;
+  let dailyTask: ReturnType<typeof cron.schedule> | null = null;
+  // ADR-005 G3.3 · 每日规则（slipped / chronic / review_due / endangered / 完整性检查）：
+  // 默认开启，MN_L3_DAILY_RULES=0 关闭；cron 取 options → MN_L3_DAILY_CRON → 每天 03:30
+  const dailyCron = options.dailyRulesCron === undefined
+    ? (process.env.MN_L3_DAILY_CRON || DEFAULT_DAILY_CRON)
+    : options.dailyRulesCron;
   let running = false;
   const deps = engine.deps as MeetingNotesDeps;
 
@@ -82,6 +90,19 @@ export function startMeetingNotesScheduler(
     }
   };
 
+  const dailyTick = async () => {
+    try {
+      const rep = await runDailyRules(deps);
+      console.log('[MeetingNotes/Scheduler] daily L3 rules:', JSON.stringify({
+        markers: rep.markers, endangered: rep.endangered,
+        integrity: { retracted: rep.integrity.retracted, humanDangling: rep.integrity.humanDangling },
+        events: rep.events, errors: rep.errors, ms: rep.durationMs,
+      }));
+    } catch (e) {
+      console.error('[MeetingNotes/Scheduler] daily L3 rules failed:', (e as Error).message);
+    }
+  };
+
   return {
     async start() {
       if (running) return;
@@ -100,6 +121,15 @@ export function startMeetingNotesScheduler(
       } else if (libraryCron) {
         console.warn(`[MeetingNotes/Scheduler] invalid cron, library recompute disabled: ${libraryCron}`);
       }
+
+      if (!dailyRulesEnabled()) {
+        console.log('[MeetingNotes/Scheduler] daily L3 rules DISABLED (MN_L3_DAILY_RULES=0)');
+      } else if (dailyCron && cron.validate(dailyCron)) {
+        dailyTask = cron.schedule(dailyCron, dailyTick);
+        console.log(`[MeetingNotes/Scheduler] daily L3 rules cron active: ${dailyCron}`);
+      } else if (dailyCron) {
+        console.warn(`[MeetingNotes/Scheduler] invalid cron, daily L3 rules disabled: ${dailyCron}`);
+      }
     },
 
     async stop() {
@@ -112,6 +142,10 @@ export function startMeetingNotesScheduler(
         try { libraryTask.stop(); } catch { /* noop */ }
         libraryTask = null;
       }
+      if (dailyTask) {
+        try { dailyTask.stop(); } catch { /* noop */ }
+        dailyTask = null;
+      }
     },
 
     async runLibraryNow() {
@@ -122,6 +156,10 @@ export function startMeetingNotesScheduler(
         triggeredBy: 'manual',
       });
       return r.runId ?? null;
+    },
+
+    async runDailyRulesNow() {
+      return runDailyRules(deps);
     },
   };
 }

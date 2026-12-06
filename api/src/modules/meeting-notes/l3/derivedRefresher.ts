@@ -7,7 +7,8 @@
 //  - source='staged' 的行：没有边时回到基线（未完成 / 当前有效 / 未验证 / 未解决）
 //  - 其他来源（oneshot / multi-axis 写入的旧数据）：只有存在相关边时才改写，没有边就不动；
 //    G3.2：曾有相关边、但都已 rejected / retracted 的，也回到基线（边被驳回 → 状态撤销）
-//  - 计数类列沿用 G0.2 的会议集合（metadata.*_meeting_ids + *_legacy_count 下限），把边上的会议并进去
+//  - 计数类列沿用 G0.2 的会议集合（metadata.*_meeting_ids + *_legacy_count 下限），把边上的会议并进去；
+//    还没有集合的历史行首次刷新时把旧计数冻结成 *_legacy_count（G3.3），计数不会变小
 
 import type { DatabaseAdapter } from '../types.js';
 
@@ -20,10 +21,10 @@ export const REVIEW_HEAT_BOOST = (() => {
 })();
 
 export const DERIVED_RULES: Record<string, { table: string; rels: string[]; sql: string }> = {
-  // ── 承诺：最近一条 progresses / completes / cancels ──
+  // ── 承诺：最近一条 progresses / completes / cancels；G3.3：active slipped 规则标记 → slipped ──
   'mn.commitment': {
     table: 'mn_commitments',
-    rels: ['progresses', 'completes', 'cancels'],
+    rels: ['progresses', 'completes', 'cancels', 'slipped'],
     sql: `
 WITH ev AS (
   SELECT DISTINCT ON (r.dst_id) r.dst_id, r.rel, r.attrs
@@ -31,22 +32,31 @@ WITH ev AS (
    WHERE r.dst_type = 'mn.commitment' AND r.dst_id = ANY($1::uuid[])
      AND r.status = 'active' AND r.rel IN ('progresses','completes','cancels')
    ORDER BY r.dst_id, r.meeting_date DESC NULLS LAST, r.created_at DESC
+), sl AS (
+  SELECT DISTINCT r.dst_id
+    FROM mn_relations r
+   WHERE r.rel = 'slipped' AND r.status = 'active'
+     AND r.dst_type = 'mn.commitment' AND r.dst_id = ANY($1::uuid[])
 ), tgt0 AS (
-  SELECT c.id, ev.rel, ev.attrs, ev.dst_id AS ev_id, c.source,
+  SELECT c.id, ev.rel, ev.attrs, ev.dst_id AS ev_id, c.source, (sl.dst_id IS NOT NULL) AS slipped,
          EXISTS (SELECT 1 FROM mn_relations x
-                 WHERE x.dst_type = 'mn.commitment' AND x.dst_id = c.id AND x.rel IN ('progresses','completes','cancels')
+                 WHERE x.dst_type = 'mn.commitment' AND x.dst_id = c.id AND x.rel IN ('progresses','completes','cancels','slipped')
                    AND x.status IN ('rejected','retracted')) AS had_inactive
     FROM mn_commitments c
     LEFT JOIN ev ON ev.dst_id = c.id
+    LEFT JOIN sl ON sl.dst_id = c.id
    WHERE c.id = ANY($1::uuid[]) AND c.node_status = 'active'
 ), tgt AS (
-  SELECT * FROM tgt0 WHERE ev_id IS NOT NULL OR source = 'staged' OR had_inactive
+  SELECT * FROM tgt0 WHERE ev_id IS NOT NULL OR source = 'staged' OR had_inactive OR slipped
 )
 UPDATE mn_commitments c
    SET state = CASE tgt.rel
                  WHEN 'completes' THEN 'done'
                  WHEN 'cancels'   THEN 'cancelled'
-                 ELSE CASE WHEN c.state IN ('done','cancelled') THEN 'on_track' ELSE c.state END
+                 ELSE CASE WHEN tgt.slipped THEN 'slipped'
+                           WHEN c.state IN ('done','cancelled') THEN 'on_track'
+                           WHEN c.state = 'slipped' AND (c.source = 'staged' OR tgt.had_inactive) THEN 'on_track'
+                           ELSE c.state END
                END,
        progress = CASE tgt.rel
                     WHEN 'completes'  THEN 1
@@ -142,10 +152,11 @@ UPDATE mn_assumptions a
  WHERE a.id = tgt.id`,
   },
 
-  // ── 问题：re_raises（会议 → 问题）并入会议集合；resolves（决策 → 问题）→ resolved ──
+  // ── 问题：re_raises（会议 → 问题）并入会议集合；resolves（决策 → 问题）→ resolved；
+  //    G3.3：active chronic 规则标记 → chronic（resolved 优先）──
   'mn.question': {
     table: 'mn_open_questions',
-    rels: ['re_raises', 'resolves'],
+    rels: ['re_raises', 'resolves', 'chronic'],
     sql: `
 WITH rr AS (
   SELECT r.dst_id, array_agg(DISTINCT r.meeting_id::text) AS mids
@@ -164,10 +175,17 @@ WITH rr AS (
     FROM mn_relations r
    WHERE r.rel = 'resolves' AND r.status = 'active'
      AND r.dst_type = 'mn.question' AND r.dst_id = ANY($1::uuid[])
+), ch AS (
+  SELECT DISTINCT r.dst_id
+    FROM mn_relations r
+   WHERE r.rel = 'chronic' AND r.status = 'active'
+     AND r.dst_type = 'mn.question' AND r.dst_id = ANY($1::uuid[])
 ), tgt AS (
-  SELECT q.id, lastm.meeting_id AS last_mid, (res.dst_id IS NOT NULL) AS resolved,
+  SELECT q.id, lastm.meeting_id AS last_mid, (res.dst_id IS NOT NULL) AS resolved, (ch.dst_id IS NOT NULL) AS chronic,
+         COALESCE((q.metadata->>'raised_meeting_ids_legacy_count')::int,
+                  CASE WHEN jsonb_typeof(q.metadata->'raised_meeting_ids') = 'array' THEN NULL ELSE q.times_raised END) AS legacy,
          EXISTS (SELECT 1 FROM mn_relations x
-                 WHERE x.dst_type = 'mn.question' AND x.dst_id = q.id AND x.rel IN ('resolves')
+                 WHERE x.dst_type = 'mn.question' AND x.dst_id = q.id AND x.rel IN ('resolves','chronic')
                    AND x.status IN ('rejected','retracted')) AS had_inactive,
          ARRAY(
            SELECT DISTINCT x FROM (
@@ -182,18 +200,22 @@ WITH rr AS (
     LEFT JOIN rr ON rr.dst_id = q.id
     LEFT JOIN lastm ON lastm.dst_id = q.id
     LEFT JOIN res ON res.dst_id = q.id
+    LEFT JOIN ch ON ch.dst_id = q.id
    WHERE q.id = ANY($1::uuid[]) AND q.node_status = 'active'
-     AND (rr.dst_id IS NOT NULL OR res.dst_id IS NOT NULL OR q.source = 'staged'
+     AND (rr.dst_id IS NOT NULL OR res.dst_id IS NOT NULL OR ch.dst_id IS NOT NULL OR q.source = 'staged'
           OR EXISTS (SELECT 1 FROM mn_relations x
-                 WHERE x.dst_type = 'mn.question' AND x.dst_id = q.id AND x.rel IN ('resolves')
+                 WHERE x.dst_type = 'mn.question' AND x.dst_id = q.id AND x.rel IN ('resolves','chronic')
                    AND x.status IN ('rejected','retracted')))
 )
 UPDATE mn_open_questions q
-   SET metadata = jsonb_set(COALESCE(q.metadata, '{}'::jsonb), '{raised_meeting_ids}', to_jsonb(tgt.merged), true),
-       times_raised = GREATEST(cardinality(tgt.merged), COALESCE((q.metadata->>'raised_meeting_ids_legacy_count')::int, 0), 1),
+   SET metadata = jsonb_set(COALESCE(q.metadata, '{}'::jsonb), '{raised_meeting_ids}', to_jsonb(tgt.merged), true)
+                  || CASE WHEN tgt.legacy > 0 THEN jsonb_build_object('raised_meeting_ids_legacy_count', tgt.legacy)
+                          ELSE '{}'::jsonb END,
+       times_raised = GREATEST(cardinality(tgt.merged), COALESCE(tgt.legacy, 0), 1),
        last_raised_meeting_id = COALESCE(tgt.last_mid, q.last_raised_meeting_id),
        status = CASE WHEN tgt.resolved THEN 'resolved'
-                     WHEN q.status = 'resolved' AND (q.source = 'staged' OR tgt.had_inactive)
+                     WHEN tgt.chronic THEN 'chronic'
+                     WHEN q.status IN ('resolved','chronic') AND (q.source = 'staged' OR tgt.had_inactive)
                        THEN CASE WHEN q.owner_person_id IS NOT NULL THEN 'assigned' ELSE 'open' END
                      ELSE q.status END,
        updated_at = NOW()
@@ -221,6 +243,8 @@ WITH linked AS (
      AND r.src_id = ANY($1::uuid[])
 ), tgt AS (
   SELECT k.id,
+         COALESCE((k.metadata->>'mentioned_meeting_ids_legacy_count')::int,
+                  CASE WHEN jsonb_typeof(k.metadata->'mentioned_meeting_ids') = 'array' THEN NULL ELSE k.mention_count END) AS legacy,
          ARRAY(
            SELECT DISTINCT x FROM (
              SELECT jsonb_array_elements_text(
@@ -262,10 +286,12 @@ WITH linked AS (
 UPDATE mn_risks k
    SET metadata = jsonb_set(
                     jsonb_set(COALESCE(k.metadata, '{}'::jsonb), '{mentioned_meeting_ids}', to_jsonb(tgt.merged), true),
-                    '{review_boost}', to_jsonb(boost.hit), true),
-       mention_count = GREATEST(cardinality(tgt.merged), COALESCE((k.metadata->>'mentioned_meeting_ids_legacy_count')::int, 0), 1),
+                    '{review_boost}', to_jsonb(boost.hit), true)
+                  || CASE WHEN tgt.legacy > 0 THEN jsonb_build_object('mentioned_meeting_ids_legacy_count', tgt.legacy)
+                          ELSE '{}'::jsonb END,
+       mention_count = GREATEST(cardinality(tgt.merged), COALESCE(tgt.legacy, 0), 1),
        heat_score = round((
-                      GREATEST(cardinality(tgt.merged), COALESCE((k.metadata->>'mentioned_meeting_ids_legacy_count')::int, 0), 1)
+                      GREATEST(cardinality(tgt.merged), COALESCE(tgt.legacy, 0), 1)
                       * (CASE k.severity WHEN 'low' THEN 1 WHEN 'med' THEN 2 WHEN 'high' THEN 3 ELSE 4 END)
                       * (CASE WHEN k.action_taken THEN 0.4 ELSE 1 END)
                       * (CASE WHEN boost.hit THEN ${REVIEW_HEAT_BOOST} ELSE 1 END))::numeric, 2),
