@@ -5,8 +5,8 @@
 
 ## 当前状态
 
-- 下一个 goal：**G1.5**
-- 最近一轮：2026-12-06T16:16Z 开始
+- 下一个 goal：**G1.6**
+- 最近一轮：2026-12-06T19:16Z 开始
 
 ## 待用户决定
 
@@ -26,7 +26,7 @@
 | G1.2 staged 骨架 + Stage 0 | ✅ | `8b182ef7` | `types.ts` 新增 `RUN_MODES` / `parseRunMode`（含 `staged`），runEngine（enqueue / 重启恢复 / resume）、router、ingest 统一用它；execute 新增 staged 分支 → `runs/staged/stagedRunner.ts`。`runs/staged/stage0.ts` 纯函数：复用 transcriptParser 切发言、`[#tN pK]` 编号、按时长/字数算 speakingPct、按发言打包分段（≤2 万字、重叠 2 turn、超长发言切开）、P:xx / E:xx 注册表（只收本场出现过的）、说话人走 roster.match。PersonRoster 加 `listMembers()` / `attendees()`。本地库两场 7 万字会议实跑：4 段、每段 ≤19992 字、turn 全覆盖、约 180ms。**未做**：前端模式选择器没有加 staged（router 的 modes 默认列表未改，API 可传 `mode=staged`）；parser 会把『录音主题 / 录音时间 / 智能纪要』等头部行识别成说话人（既有行为，speakingPct 为 0）。 |
 | G1.3 Stage 1 骨架抽取 | ✅ | `d91a9c7a` | `runs/staged/prompts/skeleton.ts`（`stage1@v1`：只抽 6 类事实节点 + 7 种 L1 关系，必填 anchorTurns，人物/主体统一 {name, refId}，无数量下限、无跨会议字段）；`runs/staged/stage1.ts`：`parseSkeleton`（safeJsonParse + 逐条规整 + zod，坏条目丢弃记 issue，未知 refId 置空记 issue，非 L1 关系丢弃）、`mergeSkeletons`（anchor 重叠且相似度≥0.3 或相似度≥0.85 合并，重编 D01/C01…，关系重映射、悬空关系计数丢弃）、`runStage1`（每段 1 次调用，失败/抛错重试 1 次 temperature 0.3，默认并发 2）。**未接入** stagedRunner 落库——落库在 G1.4 与身份解析一起做。 |
 | G1.4 Stage 1.5 身份解析 + 落库 | ✅ | `16b8342d` | 迁移 041（本地库已执行两次验证幂等）：`mn_commitments.person_id` 可空 + `raw_name`，`mn_decisions.proposer_raw_name`、`mn_open_questions.owner_raw_name`；5 张节点表 source CHECK 增加 `'staged'`（staged 产出与 llm_extracted / claude_cli 平行，重跑互不覆盖）。`runs/staged/stage15.ts`：`resolveIdentities`（人物 refId → 花名册 resolve → 注册表名字/别名；主体 refId → 注册表名字/别名）、`persistStagedSkeleton`（5 类节点走 NodeIdentityWriter，新增 `assignId` 选项让新节点带确定 uuid 以便写边；underpins 边同时回写 `underpins_decision_ids`；L1 边走 `replaceRelationsForSource`，about 边终点类型 `content.entity`；未解析人名由花名册 flush，无花名册时直写 `mn_unresolved_mentions`）、`backfillResolvedPerson`。复核 `bindUnresolvedMention` 绑定后自动回填（全局别名 → 同工作区；仅本场 → 本场）。stagedRunner 已串上 Stage 1 → 1.5，统计写 `metadata.staged.stage1/stage15`；全部分段失败时 run 失败。本地库 BEGIN/ROLLBACK 实测：无主承诺落库、重跑 id 稳定、2 条 L1 边、回填成功、`v_commitment_ledger` 可读到。**注意**：claims 没有对应表，暂不落库（只计 `claimsSkipped`）；主体未命中的只保留名字，没有走 EntityResolver 新建主体（避免造噪声实体）。 |
-| G1.5 Stage 4 校验 | ⬜ | | |
+| G1.5 Stage 4 校验 | ✅ | `aa890dd8` | `runs/staged/stage4.ts`（`stage4@v1`）：引文按 anchor turn 原文逐字匹配（忽略空白/标点/全半角，可跨相邻 anchor）；anchor 越界剔除；关系端点存在 + 方向符合 L1 目录（about 终点须为注册表主体）；refId 不在注册表置空；枚举非法丢节点，confidence 越界 / 非法日期置空。不合格的 quote / anchorTurns **一次调用**批量修复，仍不合格的 quote 置空、节点或关系丢弃（连带边）。报告写 `mn_runs.metadata.qualityReport`（顶层），摘要写 `staged.stage4`；`MN_STAGED_STAGE4_RETRY=0` 关闭修复调用。**顺序说明**：ADR 中 Stage 4 在 Stage 3 之后；Phase 1 先放在 Stage 1 → 1.5 之间，保证落库节点都有有效证据，Stage 3 接入后复用同一套校验。 |
 | G1.6 💰 A/B 评估 | ⬜ | | |
 | G2.1 候选召回 | ⬜ | | |
 | G2.2 Stage 2 判定 | ⬜ | | |
@@ -82,3 +82,4 @@
 - 2026-12-07 G1.3 ✅ Stage 1 骨架抽取（9 个新单测，LLM 全 mock；meeting-notes 326/326；全量 776/788）
 - 2026-12-07 G1.4 ✅ Stage 1.5 身份解析 + 落库（迁移 041；8 个新单测 + runner 测试扩展；meeting-notes 334/334；全量 784/796）
 - 2026-12-07 本轮收尾：完成 G1.3、G1.4，下一个 goal G1.5；待用户决定：无
+- 2026-12-07 G1.5 ✅ Stage 4 校验（10 个新单测；meeting-notes 344/344；全量 794/806）

@@ -36,6 +36,7 @@ live Postgres). Not regressions introduced by this branch.
 | G1.2 staged 骨架 + Stage 0 | 317 / 317 🟢 | 767 / 779（同 12 个既有失败） | 新增 `staged-stage0.test.ts` 9 个、`staged-runner.test.ts` 4 个 |
 | G1.3 Stage 1 骨架抽取 | 326 / 326 🟢 | 776 / 788（同 12 个既有失败） | 新增 `staged-stage1.test.ts` 9 个 |
 | G1.4 Stage 1.5 身份解析 + 落库 | 334 / 334 🟢 | 784 / 796（同 12 个既有失败） | 新增 `staged-stage15.test.ts` 8 个；`staged-runner.test.ts` 扩展 Stage 1/1.5 断言 |
+| G1.5 Stage 4 校验 | 344 / 344 🟢 | 794 / 806（同 12 个既有失败） | 新增 `staged-stage4.test.ts` 9 个；`staged-runner.test.ts` 新增 1 个并扩展 Stage 4 断言 |
 
 ---
 
