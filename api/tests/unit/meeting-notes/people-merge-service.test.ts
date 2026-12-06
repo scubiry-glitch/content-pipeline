@@ -43,4 +43,28 @@ describe('peopleMergeService', () => {
     expect(await undoPeopleMerge(d as any, 'L9')).toBe(4);
     await expect(mergePeopleLogged(d as any, 't', 't', 'manual')).rejects.toMatchObject({ code: 'SAME_ID' });
   });
+
+  it('合并后清洗 target 别名：复合占位名改写为真名、去重、去掉与正名同键的', async () => {
+    const d = db((sql) => {
+      if (/mn_merge_people_logged/.test(sql)) return [{ log_id: 'L1' }];
+      if (/SELECT canonical_name, aliases FROM mn_people/.test(sql)) {
+        return [{ canonical_name: '赵一濛', aliases: ['易萌', '说话人6、@Damon、说话人3', 'Damon', '说话人2', '赵一濛'] }];
+      }
+      return [];
+    });
+    await mergePeopleLogged(d as any, 't', 's', 'manual');
+    const upd = d.calls.find((c) => /UPDATE mn_people SET aliases/.test(c.sql))!;
+    expect(upd.params[0]).toBe('t');
+    expect(upd.params[1]).toEqual(['易萌', 'Damon']);
+  });
+
+  it('合并后别名已干净时不写库', async () => {
+    const d = db((sql) => {
+      if (/mn_merge_people_logged/.test(sql)) return [{ log_id: 'L1' }];
+      if (/SELECT canonical_name, aliases FROM mn_people/.test(sql)) return [{ canonical_name: '陈一鸣', aliases: ['陈一鸣会长'] }];
+      return [];
+    });
+    await mergePeopleLogged(d as any, 't', 's', 'manual');
+    expect(d.calls.some((c) => /UPDATE mn_people SET aliases/.test(c.sql))).toBe(false);
+  });
 });

@@ -6,6 +6,7 @@
 //   approve / reject candidate: 合并；或记入 mn_people_not_same，以后不再推荐
 //   adjudicateCandidatesWithLLM: 把两人的名字/角色/会议/原话交给 LLM 判断 same|different|unsure（只写建议，不自动合并）
 import type { MeetingNotesDeps } from '../types.js';
+import { cleanAlias, isJunkAlias, matchKey, normalizeName } from '../parse/nameNormalize.js';
 import { findDuplicatePairs, pairKey, type DedupePair, type DedupePerson } from './peopleDedupe.js';
 
 type Db = { query(sql: string, params?: any[]): Promise<{ rows: any[] }> };
@@ -70,7 +71,33 @@ export async function scanPeopleDuplicates(db: Db, opts: { workspaceId?: string 
 export async function mergePeopleLogged(db: Db, targetId: string, sourceId: string, method: string, reason?: string): Promise<string> {
   if (targetId === sourceId) throw err('SAME_ID', '不能合并到自己');
   const r = await db.query(`SELECT mn_merge_people_logged($1::uuid, $2::uuid, $3, $4) AS log_id`, [targetId, sourceId, method, reason ?? null]);
+  await tidyAliasesAfterMerge(db, targetId);
   return String(r.rows[0].log_id);
+}
+
+/**
+ * mn_merge_people 会把 source 的整串正名并进 target.aliases，
+ * 「说话人6、@Damon、说话人3」这类复合占位名会变成垃圾别名。合并后按 cleanAlias 收拾一遍。
+ * 撤销走快照，不受影响。
+ */
+async function tidyAliasesAfterMerge(db: Db, targetId: string): Promise<void> {
+  const r = await db.query(`SELECT canonical_name, aliases FROM mn_people WHERE id = $1`, [targetId]);
+  const row = r.rows?.[0];
+  if (!row) return;
+  const old: string[] = Array.isArray(row.aliases) ? row.aliases : [];
+  const seen = new Set<string>([matchKey(row.canonical_name)]);
+  const keep: string[] = [];
+  for (const a of old) {
+    if (isJunkAlias(a)) continue;
+    const v = cleanAlias(a) ?? normalizeName(a);
+    if (!v) continue;
+    const k = matchKey(v);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    keep.push(v);
+  }
+  if (keep.length === old.length && keep.every((a, i) => a === old[i])) return;
+  await db.query(`UPDATE mn_people SET aliases = $2::text[], updated_at = NOW() WHERE id = $1`, [targetId, keep]);
 }
 
 export async function undoPeopleMerge(db: Db, logId: string): Promise<number> {
