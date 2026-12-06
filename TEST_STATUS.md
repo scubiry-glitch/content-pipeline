@@ -30,6 +30,7 @@ live Postgres). Not regressions introduced by this branch.
 | G0.1 CEO 读取契约 | 256 / 256 🟢 | 706 / 718（同 12 个既有失败） | 新增 `tests/unit/ceo-read-contract.test.ts` 10 个 |
 | G0.2 计数器派生化 | 264 / 264 🟢 | 714 / 726（同 12 个既有失败） | 新增 `meeting-notes/derived-counters.test.ts` 8 个 |
 | G0.3 节点身份稳定 | 277 / 277 🟢 | 727 / 739（同 12 个既有失败） | 新增 `meeting-notes/node-identity.test.ts` 13 个 |
+| G0.4 历史查询修正 | 285 / 285 🟢 | 735 / 747（同 12 个既有失败） | 新增 `meeting-notes/history-query.test.ts` 8 个 |
 
 ---
 

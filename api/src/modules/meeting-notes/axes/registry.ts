@@ -220,26 +220,65 @@ const SEQUENTIAL_AFTER: Record<string, string[]> = {
  * Opt-6 (O7)：同 axis 内独立 subDim 并行；SEQUENTIAL_AFTER 列表里的 subDim
  * 在 phase-1 全部完成后再跑（保留显式依赖顺序）。
  */
-async function loadScopeDecisionHistory(
+/**
+ * 历史决策（供 decision_provenance 以 D01 短标签引用）。ADR-005 G0.4：
+ *  - 只取 meeting_date < 本场日期的决策（不会引用时间更晚的会议）
+ *  - scope 运行（project/client/topic/library）用该 scope；meeting 级运行改为取本会议所属的
+ *    各个 scope（mn_scope_members），没有 scope 时按 workspace 取
+ *  - 永远限定在本场会议的 workspace 内；本场日期 / workspace 查不到时返回空
+ *  - scope 匹配既看 d.scope_id，也看决策所在会议是否属于这些 scope
+ *  - 取最近 20 条，按时间升序编号
+ */
+export async function loadScopeDecisionHistory(
   deps: MeetingNotesDeps,
-  scopeId: string,
-  excludeMeetingId: string,
+  args: Pick<ComputeArgs, 'meetingId' | 'scopeId' | 'scopeKind'>,
 ): Promise<ScopeDecisionRef[]> {
+  const meetingId = args.meetingId;
+  if (!meetingId) return [];
   try {
-    const r = await deps.db.query(
-      `SELECT d.id, d.title, a.created_at
-         FROM mn_decisions d
-         LEFT JOIN assets a ON a.id = d.meeting_id
-         WHERE d.scope_id = $1 AND d.meeting_id != $2
-         ORDER BY a.created_at ASC
-         LIMIT 20`,
-      [scopeId, excludeMeetingId],
+    const cur = await deps.db.query(
+      `SELECT meeting_date, workspace_id FROM v_mn_meeting WHERE id = $1::text`,
+      [meetingId],
     );
-    return r.rows.map((row: any, i: number) => ({
+    const meetingDate = cur.rows[0]?.meeting_date ?? null;
+    const workspaceId = cur.rows[0]?.workspace_id ?? null;
+    if (!meetingDate || !workspaceId) return [];
+
+    let scopeIds: string[] | null = null;
+    if (args.scopeId && args.scopeKind && args.scopeKind !== 'meeting') {
+      scopeIds = [args.scopeId];
+    } else {
+      const sc = await deps.db.query(
+        `SELECT DISTINCT scope_id FROM mn_scope_members WHERE meeting_id = $1::uuid`,
+        [meetingId],
+      );
+      const ids = sc.rows.map((row: any) => String(row.scope_id)).filter(Boolean);
+      scopeIds = ids.length > 0 ? ids : null;
+    }
+
+    const r = await deps.db.query(
+      `SELECT d.id, d.title, m.meeting_date
+         FROM mn_decisions d
+         JOIN v_mn_meeting m ON m.id = d.meeting_id::text
+        WHERE d.workspace_id = $3::uuid
+          AND d.meeting_id <> $1::uuid
+          AND m.meeting_date < $2::timestamptz
+          AND d.node_status = 'active'
+          AND ($4::uuid[] IS NULL
+               OR d.scope_id = ANY($4::uuid[])
+               OR d.meeting_id IN (SELECT meeting_id FROM mn_scope_members WHERE scope_id = ANY($4::uuid[])))
+        ORDER BY m.meeting_date DESC, d.created_at DESC
+        LIMIT 20`,
+      [meetingId, meetingDate, workspaceId, scopeIds],
+    );
+    const rows = [...r.rows].sort(
+      (a: any, b: any) => new Date(a.meeting_date).getTime() - new Date(b.meeting_date).getTime(),
+    );
+    return rows.map((row: any, i: number) => ({
       label: `D${String(i + 1).padStart(2, '0')}`,
       id: row.id,
       title: row.title,
-      date: row.created_at ? String(row.created_at).slice(0, 10) : '?',
+      date: row.meeting_date ? new Date(row.meeting_date).toISOString().slice(0, 10) : '?',
     }));
   } catch {
     return [];
@@ -262,10 +301,9 @@ export async function runAxisAll(
   if (
     axis === 'projects' &&
     dims.includes('decision_provenance') &&
-    args.scopeId &&
     args.meetingId
   ) {
-    const history = await loadScopeDecisionHistory(deps, args.scopeId, args.meetingId);
+    const history = await loadScopeDecisionHistory(deps, args);
     enrichedArgs = { ...args, scopeDecisionHistory: history };
   }
 

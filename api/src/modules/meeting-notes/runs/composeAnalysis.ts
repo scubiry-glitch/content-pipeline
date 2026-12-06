@@ -199,6 +199,7 @@ export async function composeAnalysisFromAxes(
               WHERE rr.id = r.id AND rr.scope_id IS NULL
            ))
           AND r.node_status = 'active'
+          AND r.workspace_id IS NOT DISTINCT FROM (SELECT workspace_id FROM assets WHERE id = $1::text)
         ORDER BY r.heat_score DESC NULLS LAST
         LIMIT 12`,
       [meetingId],

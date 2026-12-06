@@ -50,7 +50,7 @@ function makeFakeDeps(table: string, llmItems: unknown[]) {
   const rows: any[] = [];
   let nextId = 1;
   const query = vi.fn(async (sql: string, params: any[] = []) => {
-    if (/FROM assets/i.test(sql) && !/INSERT/i.test(sql)) {
+    if (/FROM assets/i.test(sql) && !/INSERT/i.test(sql) && !sql.includes(table)) {
       return { rows: [{ id: M1, title: 't', content: '正文', metadata: {} }] };
     }
     if (new RegExp(`^\\s*SELECT[\\s\\S]*FROM ${table}`, 'i').test(sql)) {

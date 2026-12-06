@@ -52,8 +52,10 @@ export async function computeReusableJudgments(
         `SELECT id, reuse_count, linked_meeting_ids FROM mn_judgments
           WHERE lower(text) = lower($1)
             AND source = 'llm_extracted'
+            AND node_status = 'active'
+            AND workspace_id IS NOT DISTINCT FROM (SELECT workspace_id FROM assets WHERE id = $2::text)
           LIMIT 1`,
-        [item.text],
+        [item.text, bundle.meetingId],
       );
       if (existing.rows.length > 0) {
         const id = existing.rows[0].id;

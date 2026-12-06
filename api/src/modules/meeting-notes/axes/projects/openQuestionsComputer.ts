@@ -59,8 +59,10 @@ export async function computeOpenQuestions(
           WHERE COALESCE(scope_id::text,'') = COALESCE($1::text,'')
             AND lower(btrim(regexp_replace(text, '\\s+', ' ', 'g'))) = $2
             AND source = 'llm_extracted'
+            AND node_status = 'active'
+            AND workspace_id IS NOT DISTINCT FROM (SELECT workspace_id FROM assets WHERE id = $3::text)
           LIMIT 1`,
-        [persistScopeId, normalized],
+        [persistScopeId, normalized, bundle.meetingId],
       );
       if (existing.rows.length > 0) {
         const row = existing.rows[0];
