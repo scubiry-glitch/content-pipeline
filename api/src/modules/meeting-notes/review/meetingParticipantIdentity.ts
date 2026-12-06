@@ -1,5 +1,5 @@
 import type { MeetingNotesDeps } from '../types.js';
-import { normalizeName, isLikelyNonPerson } from '../parse/participantExtractor.js';
+import { legacyNormalizeName as normalizeName, isLikelyNonPerson } from '../parse/participantExtractor.js';
 import { reassignMeetingPerson, type ReassignResult } from './reassignMeetingPerson.js';
 
 type Db = MeetingNotesDeps['db'];

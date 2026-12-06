@@ -46,7 +46,7 @@ export async function computeCounterfactuals(
     deps, bundle.meetingKind, SYSTEM,
     (chunk, idx, total) => `标题：${bundle.title}\n\n正文（第 ${idx + 1}/${total} 段）：\n${chunk}`,
     bundle.content,
-    { dedupeKey: (x) => (x.rejected_path ?? '').toLowerCase().slice(0, 60), statsSink: out },
+    { dedupeKey: (x) => (x.rejected_path ?? '').toLowerCase().slice(0, 60), statsSink: out, contextHint: args.personRoster?.promptHint?.() },
   );
 
   for (const item of items) {

@@ -22,8 +22,13 @@ import {
   listMergeCandidates, approveMergeCandidate, rejectMergeCandidate,
 } from './review/entityReviewService.js';
 import {
-  listUnresolvedMentions, resolveUnresolvedMention,
+  listUnresolvedMentions, resolveUnresolvedMention, bindUnresolvedMention,
+  createPersonFromMention, ignoreUnresolvedMention, rejectMentionCandidate,
 } from './review/unresolvedReviewService.js';
+import {
+  scanPeopleDuplicates, listPeopleMergeCandidates, approvePeopleMergeCandidate,
+  rejectPeopleMergeCandidate, mergePeopleLogged, undoPeopleMerge, listMergeLog,
+} from './review/peopleMergeService.js';
 import { listPeopleRoster, getPersonMeetings } from './review/peopleRosterService.js';
 import { mergeContentEntities } from '../content-library/consolidation/mergeEntities.js';
 import { ensurePersonByName } from './parse/participantExtractor.js';
@@ -2771,10 +2776,13 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       }
 
       try {
+        // 036: 走带快照的合并，可在 /people-merge-log/:id/undo 撤销
+        const mergeLogId = await mergePeopleLogged(engine.deps.db, targetId, fromId, 'manual');
         const r = await engine.deps.db.query(
-          `SELECT * FROM mn_merge_people($1::uuid, $2::uuid)`,
-          [targetId, fromId],
+          `SELECT COALESCE(affected, '[]'::jsonb) AS affected FROM mn_merge_log WHERE id = $1`,
+          [mergeLogId],
         );
+        r.rows = r.rows?.[0]?.affected ?? [];
         const after = await engine.deps.db.query(
           `SELECT id, canonical_name, aliases, updated_at FROM mn_people WHERE id = $1`,
           [targetId],
@@ -2796,6 +2804,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           target: after.rows[0],
           source: { id: source.id, canonical_name: source.canonical_name, deleted: true },
           affected: r.rows,
+          mergeLogId,
           contentEntityMerge,
         };
       } catch (e: any) {
@@ -2854,6 +2863,84 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       const ok = await resolveUnresolvedMention(engine.deps.db, id);
       if (!ok) { reply.status(404); return { error: 'Not Found' }; }
       return { ok: true };
+    });
+
+    // 036 学习闭环：绑定（名字写回别名）/ 新建 / 忽略 / 驳回候选
+    const reviewError = (reply: any, e: any) => {
+      const map: Record<string, number> = { NOT_FOUND: 404, PERSON_NOT_FOUND: 404, WS_MISMATCH: 422, NO_WORKSPACE: 422, BAD_NAME: 422, BAD_TARGET: 400, NOT_PENDING: 409, SAME_ID: 400 };
+      const status = map[e?.code] ?? 500;
+      reply.status(status);
+      return { error: status === 500 ? 'Internal Server Error' : 'Bad Request', code: e?.code, message: e?.message ?? String(e) };
+    };
+
+    fastify.post('/unresolved-mentions/:id/bind', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { personId } = (request.body ?? {}) as { personId?: string };
+      if (!UUID_RE.test(id) || !personId || !UUID_RE.test(personId)) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
+      try { return await bindUnresolvedMention(engine.deps.db, id, personId); } catch (e) { return reviewError(reply, e); }
+    });
+
+    fastify.post('/unresolved-mentions/:id/create', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { canonicalName } = (request.body ?? {}) as { canonicalName?: string };
+      if (!UUID_RE.test(id)) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
+      try { return await createPersonFromMention(engine.deps, id, canonicalName); } catch (e) { return reviewError(reply, e); }
+    });
+
+    fastify.post('/unresolved-mentions/:id/ignore', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { reason } = (request.body ?? {}) as { reason?: string };
+      if (!UUID_RE.test(id)) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
+      try { return await ignoreUnresolvedMention(engine.deps.db, id, reason); } catch (e) { return reviewError(reply, e); }
+    });
+
+    fastify.post('/unresolved-mentions/:id/reject-candidate', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { personId } = (request.body ?? {}) as { personId?: string };
+      if (!UUID_RE.test(id) || !personId || !UUID_RE.test(personId)) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
+      const ok = await rejectMentionCandidate(engine.deps.db, id, personId);
+      if (!ok) { reply.status(404); return { error: 'Not Found' }; }
+      return { ok: true };
+    });
+
+    // ===== 036 人物去重候选 / 合并日志 =====
+    fastify.post('/people-merge-candidates/scan', { preHandler: authenticate }, async (request) => {
+      const { workspaceId } = (request.body ?? {}) as { workspaceId?: string };
+      const pairs = await scanPeopleDuplicates(engine.deps.db, { workspaceId: workspaceId && UUID_RE.test(workspaceId) ? workspaceId : null });
+      return { total: pairs.length, auto: pairs.filter((p) => p.auto).length };
+    });
+
+    fastify.get('/people-merge-candidates', { preHandler: authenticate }, async (request) => {
+      const q = request.query as { status?: string; limit?: string };
+      return { items: await listPeopleMergeCandidates(engine.deps.db, { status: q.status, limit: q.limit ? parseInt(q.limit, 10) : undefined }) };
+    });
+
+    fastify.post('/people-merge-candidates/:id/approve', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { targetId } = (request.body ?? {}) as { targetId?: string };
+      if (!UUID_RE.test(id) || (targetId && !UUID_RE.test(targetId))) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
+      try { return { ok: true, ...(await approvePeopleMergeCandidate(engine.deps.db, id, targetId)) }; } catch (e) { return reviewError(reply, e); }
+    });
+
+    fastify.post('/people-merge-candidates/:id/reject', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { reason } = (request.body ?? {}) as { reason?: string };
+      if (!UUID_RE.test(id)) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
+      const ok = await rejectPeopleMergeCandidate(engine.deps.db, id, reason);
+      if (!ok) { reply.status(404); return { error: 'Not Found' }; }
+      return { ok: true };
+    });
+
+    fastify.get('/people-merge-log', { preHandler: authenticate }, async (request) => {
+      const q = request.query as { limit?: string };
+      return { items: await listMergeLog(engine.deps.db, q.limit ? parseInt(q.limit, 10) : 50) };
+    });
+
+    fastify.post('/people-merge-log/:id/undo', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      if (!UUID_RE.test(id)) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
+      try { return { ok: true, restoredRefs: await undoPeopleMerge(engine.deps.db, id) }; }
+      catch (e: any) { reply.status(e?.code === '02000' ? 404 : e?.code === '22023' ? 409 : 500); return { error: 'Undo failed', message: e?.message }; }
     });
 
     /**

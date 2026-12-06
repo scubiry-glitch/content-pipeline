@@ -48,7 +48,7 @@ export async function computeMentalModels(
     deps, bundle.meetingKind, SYSTEM,
     (chunk, idx, total) => `标题：${bundle.title}\n\n正文（第 ${idx + 1}/${total} 段）：\n${chunk}`,
     bundle.content,
-    { dedupeKey: (x) => `${(x.model_name ?? '').trim().toLowerCase()}|${(x.by ?? '').trim()}`, statsSink: out },
+    { dedupeKey: (x) => `${(x.model_name ?? '').trim().toLowerCase()}|${(x.by ?? '').trim()}`, statsSink: out, contextHint: args.personRoster?.promptHint?.() },
   );
 
   for (const item of items) {

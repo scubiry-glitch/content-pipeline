@@ -1,6 +1,6 @@
 # Test Status Dashboard
 
-**Last Updated:** 2026-04-23
+**Last Updated:** 2026-12-06
 **Project:** Content Pipeline System with TDD
 
 ---
@@ -19,6 +19,27 @@
 Pre-existing failures are in `multi-language-support.test.ts` (translation
 service stubs drifted from implementation) and `health.test.ts` (requires a
 live Postgres). Not regressions introduced by this branch.
+
+---
+
+## 2026-12-06 · MeetNotes 花名册：识别 / 同义合并 / 纠错（migration 036）
+
+`npx vitest run tests/unit/meeting-notes tests/integration`：**205 + 2 通过，13 失败（全部为既有失败）**。
+既有失败与本次无关，干净 HEAD 上即失败 9 个：`run-queue`×5、`scope-service`×2、`engine-lifecycle`×1、`oneshot-runner`×1；
+另 4 个 `oneshot-runner` 失败来自工作区里尚未提交的 `oneshotRunner.ts` 改动（`parseInnerJson` 变为 async）。
+
+| Suite | Tests | Status |
+|---|---:|---|
+| `name-normalize.test.ts`（NFKC/占位/复合/称谓/拼音/别名清洗） | 20 | 🟢 |
+| `person-matcher.test.ts`（分层匹配、歧义、参会人消歧、召回扩展） | 25 | 🟢 |
+| `personRoster.test.ts`（重写：无 embedding、本场绑定、候选入队、promptHint） | 10 | 🟢 |
+| `unresolved-review-service.test.ts`（+绑定写回别名/本场绑定/忽略/驳回） | 9 | 🟢 |
+| `people-dedupe.test.ts` / `people-merge-service.test.ts` | 9 / 4 | 🟢 |
+| `roster-learning-migration.test.ts` / `context-hint.test.ts` / `ensure-person-matcher.test.ts` | 3 / 2 / 2 | 🟢 |
+| `tests/integration/merge-undo.db.test.ts`（真库，事务回滚：合并→撤销完全复原） | 1 | 🟢 |
+| `tests/integration/review-loop.db.test.ts`（真库，事务回滚：入队→绑定→再识别→忽略） | 1 | 🟢 |
+
+效果评估：`npx tsx api/src/scripts/eval-person-roster.ts`（历史归一前后对比见 `api/docs/person-roster-eval-2026-12-06.md`）。
 
 ---
 

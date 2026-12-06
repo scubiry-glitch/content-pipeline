@@ -233,6 +233,8 @@ export async function extractListOverChunks<T = any>(
     statsSink?: ComputeResult;
     /** Opt-5 (O6)：chunks 并发上限（0/undefined = 串行；正数 = 并行） */
     concurrency?: number;
+    /** 036：附加到 system prompt 末尾的上下文（如 PersonRoster.promptHint() 的已知人物名单） */
+    contextHint?: string;
   } = {},
 ): Promise<T[]> {
   const chunks = chunkedContent(content, options.chunkSize ?? 4500, options.overlap ?? 400);
@@ -252,7 +254,7 @@ export async function extractListOverChunks<T = any>(
     let raw = '';
     try {
       raw = await callExpertOrLLM(
-        deps, meetingKind, systemPrompt, userPrompt,
+        deps, meetingKind, options.contextHint ? `${systemPrompt}\n\n${options.contextHint}` : systemPrompt, userPrompt,
         { temperature: temp, maxTokens: options.maxTokens },
       );
     } catch (e) {

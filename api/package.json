@@ -59,6 +59,7 @@
     "openai": "^4.26.0",
     "pdf-parse": "^1.1.1",
     "pg": "^8.11.3",
+    "pinyin-pro": "3.26.0",
     "rss-parser": "^3.13.0",
     "tesseract.js": "^7.0.0",
     "undici": "^6.25.0",

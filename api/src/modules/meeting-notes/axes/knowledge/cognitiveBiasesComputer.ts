@@ -46,7 +46,7 @@ export async function computeCognitiveBiases(
     deps, bundle.meetingKind, SYSTEM,
     (chunk, idx, total) => `标题：${bundle.title}\n\n正文（第 ${idx + 1}/${total} 段）：\n${chunk}`,
     bundle.content,
-    { dedupeKey: (x) => `${(x.bias_type ?? '').toLowerCase()}|${(x.where_excerpt ?? '').slice(0, 30)}`, statsSink: out },
+    { dedupeKey: (x) => `${(x.bias_type ?? '').toLowerCase()}|${(x.where_excerpt ?? '').slice(0, 30)}`, statsSink: out, contextHint: args.personRoster?.promptHint?.() },
   );
 
   for (const item of items) {

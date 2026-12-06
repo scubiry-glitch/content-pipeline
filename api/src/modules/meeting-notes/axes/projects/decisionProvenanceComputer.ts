@@ -63,7 +63,7 @@ export async function computeDecisionProvenance(
     deps, bundle.meetingKind, SYSTEM,
     (chunk, idx, total) => `标题：${bundle.title}\n\n正文（第 ${idx + 1}/${total} 段）：\n${chunk}`,
     bundle.content,
-    { dedupeKey: (x) => (x.title ?? '').slice(0, 40), statsSink: out },
+    { dedupeKey: (x) => (x.title ?? '').slice(0, 40), statsSink: out, contextHint: args.personRoster?.promptHint?.() },
   );
 
   const persistScopeId = normalizeScopeIdForPersist(args);

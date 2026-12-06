@@ -47,7 +47,7 @@ export async function computeSpeechQuality(
     deps, bundle.meetingKind, SYSTEM,
     (chunk, idx, total) => `标题：${bundle.title}\n\n正文（第 ${idx + 1}/${total} 段）：\n${chunk}`,
     bundle.content,
-    { statsSink: out },
+    { statsSink: out, contextHint: args.personRoster?.promptHint?.() },
   );
   const byPerson = new Map<string, { sumE: number; sumF: number; n: number; quote: string }>();
   for (const r of rawItems) {

@@ -56,6 +56,7 @@ export async function computeCommitments(
     {
       dedupeKey: (x) => `${x.who?.trim() ?? ''}|${(x.text ?? '').slice(0, 40)}`,
       statsSink: out,
+      contextHint: args.personRoster?.promptHint?.(),
     },
   );
 

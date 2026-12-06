@@ -63,6 +63,7 @@ export async function computeTensions(
       // 用 topic 归一化作 key（去除大小写/空白）
       dedupeKey: (x) => (x.topic ?? '').toLowerCase().replace(/\s+/g, ' ').slice(0, 60),
       statsSink: out,
+      contextHint: args.personRoster?.promptHint?.(),
     },
   );
 

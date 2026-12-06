@@ -7,13 +7,42 @@
 import type { MeetingNotesDeps } from '../types.js';
 import { EntityResolver } from '../../content-library/consolidation/entityResolver.js';
 
-export function normalizeName(raw: string): string {
+// 036：归一逻辑统一到 nameNormalize.ts（NFKC、去零宽、CJK 内空格、首尾标点、括号注释）
+export { normalizeName } from './nameNormalize.js';
+import { normalizeName } from './nameNormalize.js';
+
+/**
+ * 旧版归一（只去括号注释 + 折叠空白）。mn_meeting_participants.normalized_label 的唯一键
+ * 一直按它落库，改归一规则会让同一标签换键、旧绑定失联，所以该表继续用它；
+ * 跨表比较请用 nameNormalize.matchKey（两边都过一遍即可等价）。
+ */
+export function legacyNormalizeName(raw: string): string {
   return raw
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/[（(].*?[)）]/g, '') // 去掉括号注释
+    .replace(/[（(].*?[)）]/g, '')
     .trim();
 }
+import { PersonRoster } from '../runs/personRoster.js';
+
+// 036：造人前先过一遍分层匹配（称谓/同音/别名），命中即复用，避免「田一总」「王 林」再造一行。
+// 每场会议缓存一份花名册（短 TTL），本函数新建的人会补进缓存。
+const ROSTER_TTL_MS = 120_000;
+let rosterCaches = new WeakMap<object, Map<string, { at: number; roster: Promise<PersonRoster> }>>();
+async function cachedRoster(deps: MeetingNotesDeps, meetingId: string): Promise<PersonRoster | null> {
+  let rosterCache = rosterCaches.get(deps.db);
+  if (!rosterCache) rosterCaches.set(deps.db, (rosterCache = new Map()));
+  const now = Date.now();
+  let hit = rosterCache.get(meetingId);
+  if (!hit || now - hit.at > ROSTER_TTL_MS) {
+    hit = { at: now, roster: PersonRoster.build(deps, meetingId) };
+    rosterCache.set(meetingId, hit);
+    if (rosterCache.size > 50) rosterCache.delete(rosterCache.keys().next().value as string);
+  }
+  try { return await hit.roster; } catch { rosterCache.delete(meetingId); return null; }
+}
+/** 测试 / 合并后清缓存 */
+export function clearPersonRosterCache(): void { rosterCaches = new WeakMap(); }
 
 // 会议元数据字段（被抽取误标成人物）：整名精确命中即拒
 const META_FIELD_NAMES = new Set([
@@ -119,6 +148,15 @@ export async function ensurePersonByName(
     return id;
   }
 
+  // 036：分层匹配兜底（只用唯一命中；歧义/仅候选的照旧新建，交给去重扫描和复核）
+  const roster = meetingId && process.env.MN_ENSURE_PERSON_MATCH !== '0' ? await cachedRoster(deps, meetingId).catch(() => null) : null;
+  if (roster) {
+    try {
+      const m = roster.match(canonical);
+      if (m.personId) return m.personId;
+    } catch { /* 匹配失败不影响原路径 */ }
+  }
+
   // INSERT: meetingId → first_seen_meeting_id; trigger inherit_ws_from_first_seen_meeting()
   // 自动从 assets.workspace_id 派生 workspace_id
   const inserted = meetingId
@@ -134,5 +172,7 @@ export async function ensurePersonByName(
          RETURNING id`,
         [canonical, role ?? null, org ?? null, contentEntityId],
       );
-  return inserted.rows[0]?.id ?? null;
+  const newId = inserted.rows[0]?.id ?? null;
+  if (newId && roster) roster.addMember({ id: String(newId), canonicalName: canonical, aliases: [], personKind: null });
+  return newId;
 }

@@ -1,124 +1,191 @@
-// runs/personRoster.ts — 每 run 一份 workspace 花名册，唯一目的是「只读解析、绝不造人」
+// runs/personRoster.ts — 每 run 一份 workspace 花名册：「只读解析、绝不造人」
+//
+// 匹配逻辑见 personMatcher.ts（精确 → 称谓 → 同音 → 近音候选）。本类负责 IO：
+//   - 载入工作区成员、本场参会人（用于消歧）、本场标签绑定、忽略名单、人工驳回过的候选
+//   - 命不中的名字带候选停到 mn_unresolved_mentions，供复核页一键绑定 / 新建 / 忽略
+//   - promptHint() 给抽取 prompt 注入「已知人物名单」，从源头减少别名与错字
 import type { MeetingNotesDeps } from '../types.js';
-import { normalizeName } from '../parse/participantExtractor.js';
+import { normalizeName, matchKey, cleanAlias, parseNameExpression } from '../parse/nameNormalize.js';
+import {
+  buildMatchIndex, idx_add, matchPerson,
+  type MatchIndex, type MatchResult, type MatcherMember, type MatchCandidate, type MatchTier,
+} from './personMatcher.js';
 
-export interface RosterMember {
-  id: string;
-  canonicalName: string;
-  aliases: string[];
-  contentEntityId: string | null;
-  embedding: number[] | null;
+export interface UnresolvedEntry {
+  normalized: string;
+  raw: string;
+  count: number;
+  tier: MatchTier;
+  candidates: MatchCandidate[];
 }
 
-const EMBED_MATCH_THRESHOLD = 0.86;
+/** 这些 tier 不进复核队列（占位由参会人绑定流程处理；忽略名单是人工决定） */
+const SKIP_RECORD = new Set<MatchTier>(['placeholder', 'ignored']);
 
-function parseVec(v: unknown): number[] | null {
-  if (Array.isArray(v)) return v as number[];
-  if (typeof v === 'string' && v.trim().startsWith('[')) {
-    try { const a = JSON.parse(v); return Array.isArray(a) && a.length > 0 ? a : null; } catch { return null; }
-  }
-  return null;
-}
-
-function cosine(a: number[], b: number[]): number {
-  if (a.length === 0 || a.length !== b.length) return 0;
-  let dot = 0, na = 0, nb = 0;
-  for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
-  if (na === 0 || nb === 0) return 0;
-  return dot / (Math.sqrt(na) * Math.sqrt(nb));
-}
+const ATTENDEE_SQL = `
+  SELECT DISTINCT x::text AS attendee_id FROM (
+          SELECT person_id AS x FROM mn_commitments            WHERE meeting_id::text = $1
+    UNION SELECT person_id      FROM mn_speech_quality         WHERE meeting_id::text = $1
+    UNION SELECT person_id      FROM mn_role_trajectory_points WHERE meeting_id::text = $1
+    UNION SELECT person_id      FROM mn_silence_signals        WHERE meeting_id::text = $1
+    UNION SELECT person_id      FROM mn_focus_map              WHERE meeting_id::text = $1
+    UNION SELECT proposer_person_id FROM mn_decisions          WHERE meeting_id::text = $1
+  ) t WHERE x IS NOT NULL`;
 
 export class PersonRoster {
-  private members: RosterMember[] = [];
-  private byExact = new Map<string, string>(); // normalized canonical/alias → mn_people.id
-  private unresolvedMap = new Map<string, { normalized: string; raw: string; count: number }>();
+  private idx: MatchIndex;
+  private unresolvedMap = new Map<string, UnresolvedEntry>();
 
   private constructor(
     private readonly deps: MeetingNotesDeps,
-    members: RosterMember[],
+    members: MatcherMember[] = [],
+    readonly workspaceId: string | null = null,
+    private readonly attendeeIds: Set<string> = new Set(),
+    private readonly meetingBindings: Map<string, string> = new Map(),
+    private readonly ignored: Set<string> = new Set(),
+    private readonly rejectedByName: Map<string, Set<string>> = new Map(),
   ) {
-    this.members = members;
-    for (const m of members) {
-      this.byExact.set(normalizeName(m.canonicalName), m.id);
-      for (const a of m.aliases ?? []) {
-        const na = normalizeName(a);
-        if (na && !this.byExact.has(na)) this.byExact.set(na, m.id);
-      }
-    }
+    this.idx = buildMatchIndex(members);
   }
 
   static async build(deps: MeetingNotesDeps, meetingId: string): Promise<PersonRoster> {
-    const res = await deps.db.query(
-      `SELECT p.id, p.canonical_name, p.aliases, p.content_entity_id, e.embedding
-         FROM mn_people p
-         LEFT JOIN content_entities e ON e.id = p.content_entity_id
-        WHERE p.workspace_id = (SELECT workspace_id FROM assets WHERE id::text = $1::text LIMIT 1)`,
-      [meetingId],
-    );
-    const members: RosterMember[] = res.rows.map((r: any) => ({
-      id: r.id,
+    const db = deps.db;
+    const [memRes, wsRes, partRes, attRes] = await Promise.all([
+      db.query(
+        `SELECT p.id, p.canonical_name, p.aliases, p.metadata->>'person_kind' AS person_kind, p.workspace_id
+           FROM mn_people p
+          WHERE p.workspace_id = (SELECT workspace_id FROM assets WHERE id::text = $1::text LIMIT 1)
+            AND (p.metadata->>'is_person') IS DISTINCT FROM 'false'`,
+        [meetingId],
+      ),
+      db.query(`SELECT workspace_id::text AS ws_id, metadata->'participantOverrides' AS overrides FROM assets WHERE id::text = $1::text LIMIT 1`, [meetingId]),
+      db.query(
+        `SELECT normalized_label, confirmed_person_id::text AS confirmed_person_id, label_kind, status
+           FROM mn_meeting_participants WHERE meeting_id = $1::text`,
+        [meetingId],
+      ).catch(() => ({ rows: [] as any[] })),
+      db.query(ATTENDEE_SQL, [meetingId]).catch(() => ({ rows: [] as any[] })),
+    ]);
+    const members: MatcherMember[] = (memRes.rows ?? []).map((r: any) => ({
+      id: String(r.id),
       canonicalName: r.canonical_name,
       aliases: Array.isArray(r.aliases) ? r.aliases : [],
-      contentEntityId: r.content_entity_id ?? null,
-      embedding: parseVec(r.embedding),
+      personKind: r.person_kind ?? null,
     }));
-    return new PersonRoster(deps, members);
-  }
+    const wsId: string | null = wsRes.rows?.[0]?.ws_id ?? memRes.rows?.[0]?.workspace_id ?? null;
+    const memberIds = new Set(members.map((m) => m.id));
 
-  get size(): number { return this.members.length; }
-
-  private record(normalized: string, raw: string): void {
-    const cur = this.unresolvedMap.get(normalized);
-    if (cur) cur.count += 1;
-    else this.unresolvedMap.set(normalized, { normalized, raw, count: 1 });
-  }
-
-  /** 同步快路径：exact canonical + alias。命不中记 unresolved 返回 null。永不造人。 */
-  resolve(rawName: string): string | null {
-    const norm = normalizeName(rawName ?? '');
-    if (!norm) return null;
-    const hit = this.byExact.get(norm);
-    if (hit) return hit;
-    this.record(norm, rawName);
-    return null;
-  }
-
-  /** 全路径：exact/alias 命中即返回；否则 embedding 余弦（生产休眠）。命不中记 unresolved。永不造人。 */
-  async resolveAsync(rawName: string): Promise<string | null> {
-    const norm = normalizeName(rawName ?? '');
-    if (!norm) return null;
-    const exact = this.byExact.get(norm);
-    if (exact) return exact;
-
-    const candidates = this.members.filter((m) => m.embedding && m.embedding.length > 0);
-    if (candidates.length > 0) {
-      const qv = parseVec(await this.deps.embedding.embed(norm));
-      if (qv && qv.length > 0) {
-        let best: { id: string; score: number } | null = null;
-        for (const m of candidates) {
-          const s = cosine(qv, m.embedding as number[]);
-          if (!best || s > best.score) best = { id: m.id, score: s };
-        }
-        if (best && best.score >= EMBED_MATCH_THRESHOLD) return best.id;
+    const bindings = new Map<string, string>();
+    const overrides = wsRes.rows?.[0]?.overrides;
+    if (overrides && typeof overrides === 'object') {
+      for (const [label, pid] of Object.entries(overrides as Record<string, string>)) {
+        if (pid && memberIds.has(String(pid))) bindings.set(matchKey(label), String(pid));
       }
     }
-    this.record(norm, rawName);
+    const attendees = new Set<string>((attRes.rows ?? []).map((r: any) => String(r.attendee_id)).filter((id: string) => memberIds.has(id)));
+    for (const r of partRes.rows ?? []) {
+      if (r.confirmed_person_id && memberIds.has(r.confirmed_person_id)) {
+        bindings.set(matchKey(r.normalized_label), r.confirmed_person_id);
+        attendees.add(r.confirmed_person_id);
+      }
+    }
+    for (const pid of bindings.values()) attendees.add(pid);
+
+    const ignored = new Set<string>();
+    const rejected = new Map<string, Set<string>>();
+    if (wsId) {
+      const [ig, rj] = await Promise.all([
+        db.query(`SELECT normalized_name FROM mn_name_ignore WHERE workspace_id = $1::uuid`, [wsId]).catch(() => ({ rows: [] as any[] })),
+        db.query(
+          `SELECT m.normalized_name, array_agg(DISTINCT r.v) AS ids
+             FROM mn_unresolved_mentions m, jsonb_array_elements_text(COALESCE(m.metadata->'rejected_ids', '[]'::jsonb)) AS r(v)
+            WHERE m.workspace_id = $1::uuid GROUP BY m.normalized_name`,
+          [wsId],
+        ).catch(() => ({ rows: [] as any[] })),
+      ]);
+      for (const r of ig.rows ?? []) ignored.add(matchKey(r.normalized_name));
+      for (const r of rj.rows ?? []) rejected.set(matchKey(r.normalized_name), new Set((r.ids ?? []).map(String)));
+    }
+
+    const roster = new PersonRoster(deps, members, wsId, attendees, bindings, ignored, rejected);
+    // 本场「具名」参会人标签（王林 / 张总监）精确命中的人也算参会人，用于后续称谓/同音消歧
+    for (const r of partRes.rows ?? []) {
+      if (r.label_kind === 'generic_asr') continue;
+      const m = matchPerson(roster.idx, r.normalized_label, { meetingBindings: bindings, ignored });
+      if (m.personId && (m.tier === 'exact' || m.tier === 'meeting_binding')) attendees.add(m.personId);
+    }
+    return roster;
+  }
+
+  get size(): number { return this.idx.members.size; }
+
+  /** 本 run 内新建的人立即可解析 */
+  addMember(m: MatcherMember): void { idx_add(this.idx, m); }
+
+  /** 完整匹配结果（不记 unresolved） */
+  match(rawName: string): MatchResult {
+    const key = matchKey(rawName ?? '');
+    return matchPerson(this.idx, rawName ?? '', {
+      attendeeIds: this.attendeeIds,
+      meetingBindings: this.meetingBindings,
+      ignored: this.ignored,
+      rejected: this.rejectedByName.get(key),
+    });
+  }
+
+  private record(r: MatchResult, raw: string): void {
+    if (!r.normalized || SKIP_RECORD.has(r.tier)) return;
+    const cur = this.unresolvedMap.get(r.normalized);
+    if (cur) cur.count += 1;
+    else this.unresolvedMap.set(r.normalized, { normalized: r.normalized, raw, count: 1, tier: r.tier, candidates: r.candidates });
+  }
+
+  /** 命中返回 mn_people.id；否则带候选记入 unresolved 并返回 null。永不造人。 */
+  resolve(rawName: string): string | null {
+    const r = this.match(rawName);
+    if (r.personId) return r.personId;
+    this.record(r, rawName);
     return null;
   }
 
-  get unresolved(): { normalized: string; raw: string; count: number }[] {
+  /** 兼容旧调用点（历史上走 embedding；人名 embedding 无区分度，已移除） */
+  async resolveAsync(rawName: string): Promise<string | null> {
+    return this.resolve(rawName);
+  }
+
+  get unresolved(): UnresolvedEntry[] {
     return [...this.unresolvedMap.values()];
+  }
+
+  /** 抽取 prompt 用的「已知人物名单」：本场参会人在前，其后工作区真人，至多 limit 条 */
+  promptHint(limit = 80): string {
+    const all = [...this.idx.members.values()].filter((m) => {
+      if (parseNameExpression(m.canonicalName).kind !== 'single') return false;
+      if (m.personKind === 'person') return true;
+      // 未分类 / unclear 只在本场出现过时才列入
+      return (m.personKind == null || m.personKind === 'unclear') && this.attendeeIds.has(m.id);
+    });
+    all.sort((a, b) => Number(this.attendeeIds.has(b.id)) - Number(this.attendeeIds.has(a.id)) || a.canonicalName.localeCompare(b.canonicalName, 'zh'));
+    const lines = all.slice(0, limit).map((m) => {
+      const aliases = [...new Set((m.aliases ?? []).map(cleanAlias).filter((a): a is string => !!a && a !== normalizeName(m.canonicalName)))].slice(0, 4);
+      return `- ${normalizeName(m.canonicalName)}${aliases.length ? `（别名：${aliases.join('、')}）` : ''}`;
+    });
+    if (lines.length === 0) return '';
+    return `已知人物名单（输出人名时优先使用下列标准名；称谓/昵称/同音错字请还原成标准名；不在名单中的保留原文，不要臆造）：\n${lines.join('\n')}`;
   }
 
   async flushUnresolved(deps: MeetingNotesDeps, meetingId: string): Promise<number> {
     const items = this.unresolved;
     for (const it of items) {
       await deps.db.query(
-        `INSERT INTO mn_unresolved_mentions (meeting_id, raw_name, normalized_name, occurrences)
-         VALUES ($1::uuid, $2, $3, $4)
+        `INSERT INTO mn_unresolved_mentions (meeting_id, raw_name, normalized_name, occurrences, workspace_id, candidates, match_tier)
+         VALUES ($1::uuid, $2, $3, $4, $5::uuid, $6::jsonb, $7)
          ON CONFLICT (meeting_id, normalized_name)
-         DO UPDATE SET occurrences = mn_unresolved_mentions.occurrences + EXCLUDED.occurrences`,
-        [meetingId, it.raw, it.normalized, it.count],
+         DO UPDATE SET occurrences = GREATEST(mn_unresolved_mentions.occurrences, EXCLUDED.occurrences),
+                       candidates  = EXCLUDED.candidates,
+                       match_tier  = EXCLUDED.match_tier,
+                       workspace_id = COALESCE(mn_unresolved_mentions.workspace_id, EXCLUDED.workspace_id)`,
+        [meetingId, it.raw, it.normalized, it.count, this.workspaceId, JSON.stringify(it.candidates), it.tier],
       );
     }
     return items.length;
