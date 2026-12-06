@@ -39,6 +39,7 @@ live Postgres). Not regressions introduced by this branch.
 | G1.5 Stage 4 校验 | 344 / 344 🟢 | 794 / 806（同 12 个既有失败） | 新增 `staged-stage4.test.ts` 9 个；`staged-runner.test.ts` 新增 1 个并扩展 Stage 4 断言 |
 | G1.6 A/B 评估 | 352 / 352 🟢 | 802 / 814（同 12 个既有失败） | 新增 `staged-eval.test.ts` 8 个；评估脚本真实调用 LLM 5 场（不在单测里） |
 | G2.1 候选召回 | 371 / 371 🟢 | 821 / 833（同 12 个既有失败） | 新增 `staged-stage2-recall.test.ts` 19 个 |
+| G2.2 Stage 2 判定 | 386 / 386 🟢 | 836 / 848（同 12 个既有失败） | 新增 `staged-stage2.test.ts` 13 个；`staged-runner.test.ts` 新增 2 个 |
 
 ---
 
