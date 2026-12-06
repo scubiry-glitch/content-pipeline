@@ -4,7 +4,9 @@
 // Stage 1  骨架抽取 ───── LLM（stage1.ts）
 // Stage 4  校验 ───────── 纯代码 + 至多 1 次修复调用（stage4.ts）；Phase 1 先放在 1 → 1.5 之间，保证落库节点有有效证据
 // Stage 1.5 身份解析 ──── 纯代码 + 落库（stage15.ts）
-// Stage 2 / 3 / 5 ─────── 后续 goal
+// Stage 2  跨会议对齐 ─── 代码召回（stage2Recall.ts）+ LLM 判定，只写 L2 边（stage2.ts）；
+//                         MN_STAGED_STAGE2=0 关闭；出错只记 metadata，不让 run 失败
+// Stage 3 / 5 ─────────── 后续 goal
 //
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
 
@@ -14,6 +16,8 @@ import { buildStage0, type Stage0Result } from './stage0.js';
 import { runStage1, type Stage1Result } from './stage1.js';
 import { resolveIdentities, persistStagedSkeleton, type PersistResult } from './stage15.js';
 import { runStage4, type Stage4Result, type QualityReport } from './stage4.js';
+import { recallCandidates } from './stage2Recall.js';
+import { runStage2, type Stage2Result } from './stage2.js';
 
 export type StagedStepKey = 'ingest' | 'segment' | 'dispatch' | 'dec' | 'axes' | 'synth' | 'render';
 
@@ -28,6 +32,8 @@ export interface StagedRunResult {
   stage1: Stage1Result;
   stage4: Stage4Result;
   persisted: PersistResult;
+  /** Stage 2 结果；关闭或出错时为 null */
+  stage2: Stage2Result | null;
 }
 
 /** 主体注册表只收这些类型（人物走花名册，概念/指标/事件噪声太大） */
@@ -199,7 +205,14 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
       issues: stage1.issues.slice(0, 20),
       errors: stage1.errors.slice(0, 10),
     },
-    stage15: { ...resolved.stats, unresolvedPeople: resolved.unresolvedPeople.slice(0, 30), ...persisted },
+    stage15: {
+      ...resolved.stats,
+      unresolvedPeople: resolved.unresolvedPeople.slice(0, 30),
+      nodes: persisted.nodes,
+      retracted: persisted.retracted,
+      relations: persisted.relations,
+      unresolved: persisted.unresolved,
+    },
   });
   await ctx.writeStep(
     'dec',
@@ -208,5 +221,47 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
       `关系 ${persisted.relations.written} 条`,
   );
 
-  return { stage0, stage1, stage4, persisted };
+  // ── Stage 2 跨会议对齐（只写 L2 边）──────────────────────
+  let stage2: Stage2Result | null = null;
+  if (process.env.MN_STAGED_STAGE2 !== '0') {
+    await ctx.writeStep('synth', 0.1, 'staged · Stage 2 召回历史候选');
+    let recallStats: unknown = null;
+    try {
+      const recall = await recallCandidates(deps, { meetingId: ctx.meetingId, resolved, stage0 });
+      recallStats = { skipped: recall.skipped, pool: recall.stats.pool, selected: recall.stats.selected, errors: recall.stats.errors.slice(0, 10) };
+      stage2 = await runStage2(deps, {
+        meetingId: ctx.meetingId,
+        stage0,
+        resolved,
+        persistedIds: persisted.ids,
+        recall,
+        runId: ctx.runId,
+        title: String(asset.title ?? ''),
+      });
+      await mergeStagedMetadata(deps, ctx.runId, {
+        stage2: {
+          promptVersion: stage2.promptVersion,
+          skipped: stage2.skipped,
+          ...stage2.stats,
+          written: stage2.written,
+          issues: stage2.issues.slice(0, 20),
+          errors: stage2.errors.slice(0, 10),
+          recall: recallStats,
+        },
+      });
+      await ctx.writeStep(
+        'synth',
+        1.0,
+        stage2.skipped
+          ? `staged · Stage 2 跳过：${stage2.skipped}`
+          : `staged · Stage 2 完成：候选 ${stage2.stats.candidates} 条，关系 ${stage2.stats.edges} 条（待确认 ${stage2.stats.proposed}）`,
+      );
+    } catch (e) {
+      console.warn('[stagedRunner] Stage 2 失败（不影响本次 run）:', (e as Error).message);
+      await mergeStagedMetadata(deps, ctx.runId, { stage2: { error: (e as Error).message, recall: recallStats } });
+      stage2 = null;
+    }
+  }
+
+  return { stage0, stage1, stage4, persisted, stage2 };
 }

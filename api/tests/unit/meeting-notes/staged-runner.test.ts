@@ -112,6 +112,82 @@ describe('runStagedMode · Stage 0', () => {
     expect(ins[0].params).not.toContain('编造的承诺');
   });
 
+  it('Stage 2：落库后召回历史候选并判定，L2 边写入 mn_relations；Stage 2 出错不让 run 失败', async () => {
+    const sqls: Array<{ sql: string; params: any[] }> = [];
+    let failPool = false;
+    const query = vi.fn(async (sql: string, params: any[] = []) => {
+      sqls.push({ sql, params });
+      if (/FROM assets/i.test(sql) && !/content_entities/.test(sql) && /content IS NOT NULL/.test(sql)) {
+        return { rows: [{ id: M, title: '周会', content: '张三：贝壳合同上周已经签完了。\n李四：好的。', metadata: {}, workspace_id: 'ws-1' }] };
+      }
+      if (/FROM v_mn_meeting\s+WHERE id/i.test(sql)) return { rows: [{ meeting_date: '2026-05-01T00:00:00Z', workspace_id: 'ws-1' }] };
+      if (/FROM mn_commitments n/.test(sql)) {
+        if (failPool) throw new Error('pool down');
+        return { rows: [{ id: 'c-old', text: '张三负责签贝壳合同', meeting_id: 'm-old', meeting_date: '2026-04-01T00:00:00Z', person_id: 'u-z', extra: { state: 'on_track' } }] };
+      }
+      if (/INSERT INTO mn_relations/.test(sql)) return { rows: [{ id: 'rel-1' }] };
+      if (/INSERT INTO mn_commitments/.test(sql)) return { rows: [{ id: params[0] ?? 'c-new' }], rowCount: 1 };
+      return { rows: [], rowCount: 0 };
+    });
+    const fakeRoster = {
+      match: (label: string) => (label === '张三' ? { personId: 'u-z', tier: 'exact', score: 1, normalized: label, candidates: [] } : { personId: null, tier: 'none', score: 0, normalized: label, candidates: [] }),
+      listMembers: () => [{ id: 'u-z', canonicalName: '张三', aliases: [] }],
+      attendees: () => ['u-z'],
+      resolve: (n: string) => (n === '张三' ? 'u-z' : null),
+      flushUnresolved: vi.fn(async () => 0),
+    };
+    vi.spyOn(PersonRoster, 'build').mockResolvedValue(fakeRoster as any);
+    const deps = baseDeps(query);
+    deps.llm.completeWithSystem = vi.fn(async (system: string) => {
+      if (/跨会议对齐判定器/.test(system)) {
+        return JSON.stringify({ relations: [{ rel: 'completes', src: 'M', dst: 'H01', anchorTurns: [1], quote: '贝壳合同上周已经签完了', confidence: 0.9 }] });
+      }
+      return JSON.stringify({ commitments: [{ localId: 'C1', text: '贝壳合同收尾', owner: { name: '张三', refId: 'P:01' }, anchorTurns: [1] }] });
+    });
+    const steps: string[] = [];
+    const out = await stagedRunner.runStagedMode(deps, { runId: 'run-3', meetingId: M, writeStep: async (_s, _r, l) => { steps.push(l); } });
+    expect(out.stage2?.stats).toMatchObject({ candidates: 1, calls: 1, edges: 1, active: 1 });
+    const l2 = sqls.filter((x) => /INSERT INTO mn_relations/.test(x.sql) && x.params.includes('L2'));
+    expect(l2).toHaveLength(1);
+    expect(l2[0].params).toEqual(expect.arrayContaining(['mn.meeting', M, 'mn.commitment', 'c-old', 'completes', 'stage2@v1']));
+    const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
+    const m2 = metas.find((m) => m.stage2)!.stage2;
+    expect(m2).toMatchObject({ edges: 1, active: 1, recall: { pool: { commitment: 1 }, selected: { commitment: 1 } } });
+    expect(metas.find((m) => m.stage15)!.stage15.ids).toBeUndefined();
+    expect(steps.some((s) => /Stage 2 完成/.test(s))).toBe(true);
+
+    // 召回 / 判定出错：run 照常完成，错误写进 metadata
+    failPool = true;
+    sqls.length = 0;
+    deps.llm.completeWithSystem = vi.fn(async () => { throw new Error('llm down'); });
+    deps.llm.completeWithSystem.mockImplementationOnce(async () =>
+      JSON.stringify({ commitments: [{ localId: 'C1', text: '贝壳合同收尾', owner: { name: '张三', refId: 'P:01' }, anchorTurns: [1] }] }));
+    const out2 = await stagedRunner.runStagedMode(deps, { runId: 'run-4', meetingId: M, writeStep: async () => {} });
+    expect(out2.stage2?.stats.calls ?? 0).toBe(0);
+    const metas2 = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
+    expect(JSON.stringify(metas2.find((m) => m.stage2))).toMatch(/pool down/);
+  });
+
+  it('MN_STAGED_STAGE2=0 关闭 Stage 2', async () => {
+    const prev = process.env.MN_STAGED_STAGE2;
+    process.env.MN_STAGED_STAGE2 = '0';
+    try {
+      const query = vi.fn(async (sql: string) => {
+        if (/FROM assets/i.test(sql) && /content IS NOT NULL/.test(sql)) return { rows: [{ id: M, title: 't', content: '张三：好。', metadata: {}, workspace_id: 'ws-1' }] };
+        return { rows: [], rowCount: 0 };
+      });
+      vi.spyOn(PersonRoster, 'build').mockRejectedValue(new Error('no roster'));
+      const deps = baseDeps(query);
+      deps.llm.completeWithSystem = vi.fn().mockResolvedValue('{}');
+      const out = await stagedRunner.runStagedMode(deps, { runId: 'r', meetingId: M, writeStep: async () => {} });
+      expect(out.stage2).toBeNull();
+      expect(query.mock.calls.some((c) => /v_mn_meeting/.test(String(c[0])))).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.MN_STAGED_STAGE2;
+      else process.env.MN_STAGED_STAGE2 = prev;
+    }
+  });
+
   it('会议没有内容时抛错（run 标 failed）', async () => {
     const query = vi.fn(async () => ({ rows: [] }));
     await expect(stagedRunner.runStagedMode(baseDeps(query), { runId: 'r', meetingId: M, writeStep: async () => {} }))

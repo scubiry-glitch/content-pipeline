@@ -133,6 +133,8 @@ export interface PersistResult {
   retracted: number;
   relations: ReplaceResult & { dropped: number };
   unresolved: number;
+  /** localId → 落库后的节点（Stage 2 把本场节点映射回 UUID 用；不写进 metadata） */
+  ids: Record<string, { type: string; id: string }>;
 }
 
 export async function persistStagedSkeleton(
@@ -317,7 +319,7 @@ export async function persistStagedSkeleton(
     relResult = await replaceRelationsForSource(db, { meetingId, layer: 'L1', promptVersion, runId, relations: rels });
   }
 
-  return { nodes, retracted, relations: { ...relResult, dropped }, unresolved };
+  return { nodes, retracted, relations: { ...relResult, dropped }, unresolved, ids: Object.fromEntries(ids) };
 }
 
 // ---------- 回填 ----------
