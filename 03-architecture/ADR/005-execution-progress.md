@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 下一个 goal：**G2.3**
+- 下一个 goal：**G2.4**
 - 最近一轮：2026-12-06T22:16Z 开始
 
 ## 待用户决定
@@ -30,7 +30,7 @@
 | G1.6 💰 A/B 评估 | ✅ | `948436f3` | `api/src/scripts/eval-staged-vs-oneshot.ts`（≤5 场，`--list` 不调 LLM）+ `runs/staged/evalReport.ts`（纯函数，有单测）。报告 `api/docs/staged-eval-2026-12-07.md`：5 场（6.7k–50k 字），模型 glm-5.3-flash。staged 0 截断、覆盖 100%、36 条 L1 关系（oneshot 0）、耗时 302s vs 4950s；全文引文命中 73.1% vs 74.1%；token 输入 344k vs 124k、输出 36k vs 75k。**发现两个问题（已写进报告，作为后续修正项，未在本 goal 修）**：①Stage 4 修复调用在 33–38 条待修时输出不可解析（maxTokens=3000 可能截断），导致整批丢弃；②说话人标注少的转写 turn 过长（6.7k 字只有 7 个 turn），模型给出的 anchor 越界，修复提示词膨胀。eval 运行在本地库留下 6 条 `metadata.eval='G1.6'` 的 mn_runs 和 source='staged' 的节点。 |
 | G2.1 候选召回 | ✅ | `b525bf2a` | `runs/staged/stage2Recall.ts`：`buildRecallAnchor`（骨架人物 / 未解析原名 / 注册表主体及别名 / 会议 scope / 节点文本）→ `loadRecallPool`（每类一条 SQL：workspace 必须、`meeting_date <` 本场、时间窗默认 180 天、排除本场、active、未关闭条件；每类池 ≤200，按日期倒序）→ `selectCandidates`（人物 / 主体（about 边或文本提及）/ 文本 bigram ≥0.4 / embedding ≥0.75 至少命中一项；scope +0.2 只加权；近期加分；同类文本相似 ≥0.9 视为重复；每类 8 条、总 40 条；H01… 标签按类别 + 时间升序）。参数走 `MN_STAGED_RECALL_*`。本地库 3 场会议实测：0 条晚于本场，单类查询 <100ms。**注意**：本地库 decisions / judgments 的 embedding 全为空，语义信号目前只有文本相似度；大 workspace 里池上限 200 会截掉时间窗内较早的节点。尚未接入 stagedRunner（G2.2 接入）。 |
 | G2.2 Stage 2 判定 | ✅ | `d39b1fa3` | `runs/staged/prompts/align.ts`（`stage2@v1`，14 种 L2 关系 + src/dst 约束，`M` = 本场会议，类型 `mn.meeting`）+ `runs/staged/stage2.ts`：证据 turn = 骨架 anchor 优先 + 与候选文本 bigram 覆盖 ≥50% 的 turn，预算 1.5 万字；`parseAlignment` 校验关系类型 / src·dst 类别（same_as 要求同类）/ 本场 anchor / 引文逐字（不符置空）/ 置信度夹取 / 去重，标签映射回 UUID；**高风险门槛 0.8（预设），中风险（resolves / validates / invalidates / same_as）门槛 0.6**——中风险门槛预设未覆盖，按 ADR "中" 取 0.6 并做成 `MN_STAGED_L2_MID_THRESHOLD` 可调，请用户留意；低风险直接 active。写入走 `replaceRelationsForSource(layer=L2)`，只写边。stagedRunner 在 Stage 1.5 后接 Stage 2（`MN_STAGED_STAGE2=0` 关闭，出错不让 run 失败），统计写 `metadata.staged.stage2`。本地库事务内验证（ROLLBACK、fake LLM）：22 个候选、completes 0.7 → proposed、重跑幂等、目标承诺 state 不变。**暂未做**：G2.3 的 workspace 串行锁（目前 Stage 2 跟随 run 并发执行）。 |
-| G2.3 串行锁 + 重放 | ⬜ | | |
+| G2.3 串行锁 + 重放 | ✅ | `1effe8c1` | `runs/workspaceLock.ts`：进程内按 key 串行的优先级锁（等待者按会议日期升序获得锁，同优先级先来先得）。**只锁 Stage 2**，没有给 RunQueue 整体加锁——否则 Stage 0/1/4 也会被串行化，与 ADR §7.2"Stage 0/1/3/4/5 完全并行"不符。stagedRunner 的 Stage 2（召回 + 判定 + 重放）在 `stage2WorkspaceLock` 内执行，key = workspace，priority = meeting_date。`runs/staged/stage2Replay.ts`：`findReplayTargets`（同 workspace、日期晚于本场、已对齐过 = 有 staged stage2 记录或 stage2 L2 边、人物 / 原名 / about 主体有交集，升序，上限 `MN_STAGED_REPLAY_MAX` 默认 5，0 关闭）、`loadPersistedSkeleton`（从 source='staged' 的 active 节点重建骨架与 id 映射）、`replayStage2ForMeeting`（只重放 Stage 2，不级联）。新增 `stagedInput.ts`（runner 与重放共用的 Stage 0 准备）。本地库事务内验证（ROLLBACK、fake LLM）通过。**局限**：锁只在单进程内有效，多 worker 部署需换 DB advisory lock；"已对齐"的判定依赖 mn_runs.metadata.staged.stage2，G2.2 之前的 staged 运行不计入。 |
 | G2.4 复核接口 | ⬜ | | |
 | G3.1 派生刷新 + 视图 | ⬜ | | |
 | G3.2 传播 | ⬜ | | |
@@ -95,3 +95,4 @@
 - 2026-12-07 本轮收尾：完成 G1.5、G1.6，下一个 goal G2.1；待用户决定：无
 - 2026-12-07 G2.1 ✅ Stage 2 候选召回（19 个新单测；meeting-notes 371/371；全量 821/833）
 - 2026-12-07 G2.2 ✅ Stage 2 判定（15 个新单测，LLM 全 mock；meeting-notes 386/386；全量 836/848）
+- 2026-12-07 G2.3 ✅ workspace 串行锁 + 补导入重放（11 个新单测；meeting-notes 397/397；全量 847/859）
