@@ -23,7 +23,7 @@
 | G0.4 历史查询修正 | ✅ | `20e30473` | `loadScopeDecisionHistory` 导出并重写：本场日期/workspace 取自 `v_mn_meeting`，`meeting_date <` 本场，meeting 级运行取所属 scope（无 scope 按 workspace），只看 active，取最近 20 条升序编号；runAxisAll 不再要求 scopeId。openQuestions / riskHeat / reusableJudgments 的合并查找补 workspace 过滤（并只合并 active），composeAnalysis 的 risks 兜底补 workspace 过滤。本地库验证 3 场会议：历史各 20 条，0 条晚于本场或跨 workspace。 |
 | G0.5 scope 关联主体 + 花名册 | ✅ | `f3e52795` | migration 039（`mn_scopes.entity_id` 可空外键，ON DELETE SET NULL，不回填）已上库；runEngine 花名册改为按会议懒构建并缓存（scope 运行展开到每场会议时也有），跑完逐场 flush；`MN_PERSON_ROSTER` 默认值未改。 |
 | G1.1 mn_relations | ✅ | `84a93857` | migration 040 已上库（唯一键用 `COALESCE(meeting_id, 全零 UUID)` 表达式索引，meeting_id 为 NULL 也唯一）；`relations/relationStore.ts`：RELATION_CATALOG（层 + L2 风险等级）、upsert（human/rejected 不覆盖）、按来源替换（来源 = prompt_version 的 stage 前缀）、按端点查询、级联撤回（human 边保留）；NodeIdentityWriter 撤回节点时级联撤回边。本地库事务内验证全部规则。 |
-| G1.2 staged 骨架 + Stage 0 | ✅ | 见 git log `feat: ADR-005 G1.2` | `types.ts` 新增 `RUN_MODES` / `parseRunMode`（含 `staged`），runEngine（enqueue / 重启恢复 / resume）、router、ingest 统一用它；execute 新增 staged 分支 → `runs/staged/stagedRunner.ts`。`runs/staged/stage0.ts` 纯函数：复用 transcriptParser 切发言、`[#tN pK]` 编号、按时长/字数算 speakingPct、按发言打包分段（≤2 万字、重叠 2 turn、超长发言切开）、P:xx / E:xx 注册表（只收本场出现过的）、说话人走 roster.match。PersonRoster 加 `listMembers()` / `attendees()`。本地库两场 7 万字会议实跑：4 段、每段 ≤19992 字、turn 全覆盖、约 180ms。**未做**：前端模式选择器没有加 staged（router 的 modes 默认列表未改，API 可传 `mode=staged`）；parser 会把『录音主题 / 录音时间 / 智能纪要』等头部行识别成说话人（既有行为，speakingPct 为 0）。 |
+| G1.2 staged 骨架 + Stage 0 | ✅ | `8b182ef7` | `types.ts` 新增 `RUN_MODES` / `parseRunMode`（含 `staged`），runEngine（enqueue / 重启恢复 / resume）、router、ingest 统一用它；execute 新增 staged 分支 → `runs/staged/stagedRunner.ts`。`runs/staged/stage0.ts` 纯函数：复用 transcriptParser 切发言、`[#tN pK]` 编号、按时长/字数算 speakingPct、按发言打包分段（≤2 万字、重叠 2 turn、超长发言切开）、P:xx / E:xx 注册表（只收本场出现过的）、说话人走 roster.match。PersonRoster 加 `listMembers()` / `attendees()`。本地库两场 7 万字会议实跑：4 段、每段 ≤19992 字、turn 全覆盖、约 180ms。**未做**：前端模式选择器没有加 staged（router 的 modes 默认列表未改，API 可传 `mode=staged`）；parser 会把『录音主题 / 录音时间 / 智能纪要』等头部行识别成说话人（既有行为，speakingPct 为 0）。 |
 | G1.3 Stage 1 骨架抽取 | ⬜ | | |
 | G1.4 Stage 1.5 身份解析 + 落库 | ⬜ | | |
 | G1.5 Stage 4 校验 | ⬜ | | |
@@ -78,3 +78,4 @@
 - 2026-12-06 G0.5 ✅ scope 关联主体 + 花名册覆盖 scope 运行（migration 039；4 个新单测；meeting-notes 289/289；全量 739/751）。Phase 0 完成。
 - 2026-12-06 G1.1 ✅ mn_relations + relationStore（migration 040；15 个新单测；meeting-notes 304/304；全量 754/766）
 - 2026-12-06 G1.2 ✅ staged 骨架 + Stage 0（13 个新单测；meeting-notes 317/317；全量 767/779）
+- 2026-12-06 修复：G0.5 的 scope-roster 单测执行 scope 运行收尾时会调用 MeetingAxesGenerator，写坏了 worktree 中 26 个 data/content-wiki 文件（未提交）。已在测试里 mock wiki 生成器，并把这 26 个文件 checkout 回 HEAD；预先存在的 Overview 页面.md 改动未动。

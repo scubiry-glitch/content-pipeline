@@ -13,6 +13,17 @@ import { MeetingNotesEngine } from '../../../src/modules/meeting-notes/MeetingNo
 import { PersonRoster } from '../../../src/modules/meeting-notes/runs/personRoster.js';
 import * as registry from '../../../src/modules/meeting-notes/axes/registry.js';
 
+// scope 运行的收尾会重生 wiki .md（写真实磁盘）。单测里一律替换成空实现。
+vi.mock('../../../src/modules/meeting-notes/wiki/meetingAxesGenerator.js', () => ({
+  MeetingAxesGenerator: class { async generate() { return { filesWritten: 0, durationMs: 0 }; } },
+}));
+vi.mock('../../../src/modules/meeting-notes/wiki/meetingScopeGenerator.js', () => ({
+  MeetingScopeGenerator: class {
+    async generate() { return { filesWritten: 0, durationMs: 0 }; }
+    async generateForScope() { return { filesWritten: 0, durationMs: 0 }; }
+  },
+}));
+
 const MIG = join(__dirname, '../../../src/modules/meeting-notes/migrations/039-scope-entity-link.sql');
 
 describe('migration 039 · mn_scopes.entity_id', () => {
