@@ -47,6 +47,7 @@ live Postgres). Not regressions introduced by this branch.
 | G3.3 每日规则 | 440 / 440 🟢 | 891 / 903（同 12 个既有失败） | 新增 `l3-daily-rules.test.ts` 14 个（含 scheduler 挂载 / 开关） |
 | G3.4 跨轴链接 | 446 / 446 🟢 | 897 / 909（同 12 个既有失败） | 新增 `cross-axis-view.test.ts` 6 个；`cross-axis-link-resolver.test.ts` 改在 `MN_CROSSLINK_LEGACY_RULES=1` 下验证旧规则 |
 | G3.5 替换占位计算 | 463 / 463 🟢 | 908 / 908 🟢（并行任务已修复 12 个既有失败） | 新增 `l3-knowledge-derivations.test.ts` 17 个；`derived-counters.test.ts` 的 consensus 幂等用例不改仍通过 |
+| G4.1 Stage 3 四路并行 | 473 / 473 🟢 | 918 / 918 🟢（96 文件） | 新增 `staged-stage3.test.ts` 9 个（LLM 全 mock）；`staged-runner.test.ts` 新增 1 个，Stage 4 用例的调用计数改为排除 Stage 3 调用 |
 
 ---
 
