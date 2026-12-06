@@ -1,7 +1,8 @@
 /**
  * merge-duplicate-people.ts — 合并 person 分类里"同名重复行"(如 王林×3)。
  *
- * 只处理 metadata.person_kind='person' 且 canonical_name 完全相同的多行(高置信重复)。
+ * 只处理同一工作区内 metadata.person_kind='person' 且 canonical_name 完全相同的多行(高置信重复)。
+ * （036 前按 canonical_name 跨工作区分组，会把不同工作区的同名人合并 —— 已修正。更全面的去重见 normalize-people-history.ts）
  * 每簇选"引用最多(承诺/角色/发言/决策)、别名最多"的作本命(target),其余用
  *   mn_merge_people(target, source) 并入(11 张表 reassign + aliases 合并 + 删源),
  *   并顺带 merge_content_entities 收干净桥接实体(与 /people/:id/merge 端点一致)。
@@ -23,7 +24,7 @@ const REF = (idp: string) =>
     `SELECT canonical_name, count(*)::int n, array_agg(id::text ORDER BY id) ids,
             array_agg(DISTINCT COALESCE(org,'∅')) orgs
        FROM mn_people WHERE metadata->>'person_kind'='person'
-      GROUP BY canonical_name HAVING count(*)>1
+      GROUP BY workspace_id, canonical_name HAVING count(*)>1
       ORDER BY n DESC, canonical_name`,
   );
   console.log(`同名重复簇: ${clusters.rows.length} 个;模式=${apply ? 'APPLY(写库)' : 'DRY-RUN'}\n`);
@@ -45,7 +46,8 @@ const REF = (idp: string) =>
 
     if (apply) {
       for (const s of sources) {
-        await query(`SELECT * FROM mn_merge_people($1::uuid, $2::uuid)`, [target.id, s.id]);
+        // 036：走带快照的合并，可 mn_undo_merge 撤销
+        await query(`SELECT mn_merge_people_logged($1::uuid, $2::uuid, 'merge-duplicate-people', NULL)`, [target.id, s.id]);
         if (target.ce && s.ce && target.ce !== s.ce) {
           try { await query(`SELECT * FROM merge_content_entities($1::uuid, $2::uuid)`, [target.ce, s.ce]); }
           catch (e: any) { console.warn(`   content_entities 收尾失败(非致命): ${e.message}`); }
@@ -60,7 +62,7 @@ const REF = (idp: string) =>
     console.log(`\n[dry-run] 将合并 ${totalSrc} 行 → 消灭 ${clusters.rows.length} 簇。加 --apply 执行。`);
   } else {
     console.log(`\n✓ 已合并 ${mergedRows} 行,${clusters.rows.length} 簇收敛完毕。`);
-    const left = await query(`SELECT count(*)::int n FROM (SELECT canonical_name FROM mn_people WHERE metadata->>'person_kind'='person' GROUP BY canonical_name HAVING count(*)>1) t`);
+    const left = await query(`SELECT count(*)::int n FROM (SELECT canonical_name FROM mn_people WHERE metadata->>'person_kind'='person' GROUP BY workspace_id, canonical_name HAVING count(*)>1) t`);
     console.log(`剩余同名重复簇: ${left.rows[0].n}`);
   }
   process.exit(0);
