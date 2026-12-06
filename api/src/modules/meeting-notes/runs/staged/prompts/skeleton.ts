@@ -1,0 +1,78 @@
+// runs/staged/prompts/skeleton.ts — Stage 1 骨架抽取 prompt（ADR-005 §6 Stage 1 / G1.3）
+//
+// 原则（与 oneshot 的区别）：
+//  - 只抽本场的事实节点 + 本场内（L1）关系，不给历史、不要求任何跨会议字段
+//  - 每条必须带 anchorTurns（证据 turn 编号），引文必须逐字
+//  - 人物 / 主体字段统一为 {name, refId}，refId 只能取注册表里的 P:xx / E:xx，不确定就填 null
+//  - 没有数量要求：本场没有就输出空数组
+
+import type { Stage0Result } from '../stage0.js';
+
+export const SKELETON_PROMPT_VERSION = 'stage1@v1';
+
+/** Stage 1 允许输出的 L1 关系（ADR §4.4） */
+export const SKELETON_L1_RELS = [
+  'underpins', 'implements', 'blocks', 'resolves', 'threatens', 'inverse_of', 'about',
+] as const;
+
+export function buildSkeletonSystemPrompt(): string {
+  return `你是会议纪要的「骨架抽取器」。只根据给出的这一段转写，抽取本场会议里**明确出现**的事实节点和它们之间的关系，输出一个 JSON 对象。
+
+## 输出格式（只输出 JSON，不要解释）
+{
+  "decisions":     [{"localId":"D1","title":"拍板的结论（≤60字，保留数字/范围/对象）","rationale":"理由，可空","proposer":{"name":"提出人","refId":"P:01 或 null"},"confidence":0.0-1.0,"anchorTurns":[12,13],"quote":"逐字引文"}],
+  "commitments":   [{"localId":"C1","text":"谁要做什么","owner":{"name":"负责人","refId":"P:02 或 null"},"due":"YYYY-MM-DD 或 null","anchorTurns":[20],"quote":"逐字引文"}],
+  "assumptions":   [{"localId":"A1","text":"决策依赖的前提假设","evidenceGrade":"A|B|C|D","anchorTurns":[8],"quote":"逐字引文"}],
+  "openQuestions": [{"localId":"Q1","text":"被提出但本场没有解决的问题","category":"strategic|analytical|governance|operational","owner":{"name":"","refId":null},"anchorTurns":[30],"quote":"逐字引文"}],
+  "risks":         [{"localId":"R1","text":"具体到业务场景的风险","severity":"low|med|high|critical","anchorTurns":[41],"quote":"逐字引文","about":[{"name":"主体名","refId":"E:01 或 null"}]}],
+  "claims":        [{"localId":"K1","text":"有信息量的事实陈述 / 数据","speaker":{"name":"","refId":null},"anchorTurns":[5],"quote":"逐字引文"}],
+  "relations":     [{"src":"A1","dst":"D1","rel":"underpins","anchorTurns":[8],"quote":"逐字引文"}]
+}
+
+## 规则
+1. anchorTurns 必填：填转写里 [#tN …] 的 N（整数），指向支撑这一条的发言；找不到证据的不要输出。
+2. quote 必须是对应 turn 里的原话逐字片段（≤80字），不要改写、不要拼接。
+3. 人物 / 主体：refId 只能取下方注册表里的 P:xx / E:xx；名字不在注册表里就照抄名字、refId 填 null。负责人可以是不在场的人。
+4. 只抽这一段里出现的内容。没有就输出空数组，不要为了凑数编造，也不要把同一件事拆成多条。
+5. 不要输出任何跨会议信息（例如以前提过几次、是否推翻了以前的决定、趋势），这些由系统另行计算。
+6. relations 只能用下列 rel，src/dst 填本次输出里的 localId（about 的 dst 可以是 E:xx）：
+   - underpins：假设 A → 决策 D（决策依赖这个假设）
+   - implements：承诺 C → 决策 D（承诺是在执行这个决策）
+   - blocks：问题 Q → 决策 D（问题卡住了决策）；resolves：决策 D → 问题 Q（决策解决了问题）
+   - threatens：风险 R → 决策 D / 假设 A；inverse_of：风险 R ↔ 假设 A（互为反面）
+   - about：任意节点 → 主体 E:xx
+7. localId 用 D1/C1/A1/Q1/R1/K1 递增编号，只在本次输出内有效。`;
+}
+
+export function buildSkeletonUserPrompt(args: {
+  title: string;
+  stage0: Stage0Result;
+  segmentIndex: number;
+}): string {
+  const { stage0, segmentIndex } = args;
+  const seg = stage0.segments[segmentIndex];
+  const total = stage0.segments.length;
+  const speakerLines = stage0.speakers.map((s) => `${s.key} = ${s.label}${s.personRef ? ` (${s.personRef})` : ''}`);
+  const peopleLines = stage0.people.map(
+    (p) => `${p.ref} ${p.name}${p.aliases.length > 0 ? `（别名：${p.aliases.slice(0, 4).join('、')}）` : ''}`,
+  );
+  const entityLines = stage0.entities.map(
+    (e) => `${e.ref} ${e.name}${e.type ? ` [${e.type}]` : ''}${e.aliases.length > 0 ? `（别名：${e.aliases.slice(0, 4).join('、')}）` : ''}`,
+  );
+  return [
+    `会议标题：${args.title || '（无标题）'}`,
+    `本段：第 ${segmentIndex + 1}/${total} 段（turn #t${seg?.fromTurn ?? 0}–#t${seg?.toTurn ?? 0}）`,
+    '',
+    '## 说话人',
+    speakerLines.length > 0 ? speakerLines.join('\n') : '（转写未标注说话人）',
+    '',
+    '## 人物注册表（refId）',
+    peopleLines.length > 0 ? peopleLines.join('\n') : '（空）',
+    '',
+    '## 主体注册表（refId）',
+    entityLines.length > 0 ? entityLines.join('\n') : '（空）',
+    '',
+    '## 转写',
+    seg?.text ?? '',
+  ].join('\n');
+}
