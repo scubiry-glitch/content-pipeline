@@ -1,6 +1,6 @@
 // War Room · 聚合算子
 // formation_health (Edmondson 心理安全分代理) = build_conflict / total_conflict
-// 数据源：mn_silence_signals (state) + mn_judgments (kind)；不可用时返回中性值
+// 数据源：v_judgment_reuse (kind) + mn_tensions (显性分歧) + mn_silence_signals (state)；不可用时返回中性值
 
 import type { CeoEngineDeps } from '../../types.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
@@ -17,36 +17,58 @@ export async function classifyConflicts(
   workspaceId: string | null,
   scopeId?: string,
 ): Promise<ConflictKinds> {
-  // 先尝试 mn_judgments / mn_silence_signals
   let build = 0;
   let destructive = 0;
   let silent = 0;
+  const scopeIds = scopeId ? [scopeId] : null;
+  // 1) 判断标签（v_judgment_reuse.kind = domain；ADR-005 §5.5）
   try {
     const r = await deps.db.query(
       `SELECT
           SUM(CASE WHEN kind IN ('disagreement','build') THEN 1 ELSE 0 END)::int AS build,
           SUM(CASE WHEN kind IN ('emotional','dismissive','off_topic') THEN 1 ELSE 0 END)::int AS destructive
-         FROM mn_judgments
-        WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+         FROM v_judgment_reuse
+        WHERE ($1::uuid[] IS NULL OR scope_ids && $1::uuid[])
           AND created_at > NOW() - INTERVAL '30 days'
           AND ${wsFilterClause(2)}`,
-      [scopeId ?? null, workspaceId],
+      [scopeIds, workspaceId],
     );
     build = Number(r.rows[0]?.build ?? 0);
     destructive = Number(r.rows[0]?.destructive ?? 0);
   } catch {
-    // mn_judgments schema 差异 — 跳过
+    // 视图不可用 — 跳过
   }
 
+  // 2) 会议里被明确说出来的分歧（mn_tensions）计为建设性冲突。
+  //    judgments.domain 基本不含 build/disagreement 标签，没有这一项 team 棱镜只剩沉默信号。
   try {
     const r = await deps.db.query(
       `SELECT COUNT(*)::int AS n
-         FROM mn_silence_signals
-        WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
-          AND state = 'abnormal_silence'
-          AND created_at > NOW() - INTERVAL '30 days'
-          AND ${wsFilterClause(2)}`,
-      [scopeId ?? null, workspaceId],
+         FROM mn_tensions t
+        WHERE ($1::uuid[] IS NULL OR t.scope_id = ANY($1::uuid[]) OR EXISTS (
+                SELECT 1 FROM mn_scope_members sm
+                 WHERE sm.meeting_id::text = t.meeting_id AND sm.scope_id = ANY($1::uuid[])))
+          AND t.computed_at > NOW() - INTERVAL '30 days'
+          AND ${wsFilterClause(2, 't.workspace_id')}`,
+      [scopeIds, workspaceId],
+    );
+    build += Number(r.rows[0]?.n ?? 0);
+  } catch {
+    // mn_tensions 不可用 — 跳过
+  }
+
+  // 3) 异常沉默：mn_silence_signals 没有 scope_id / created_at，scope 经会议归属，时间用 computed_at
+  try {
+    const r = await deps.db.query(
+      `SELECT COUNT(*)::int AS n
+         FROM mn_silence_signals s
+        WHERE ($1::uuid[] IS NULL OR EXISTS (
+                SELECT 1 FROM mn_scope_members sm
+                 WHERE sm.meeting_id = s.meeting_id AND sm.scope_id = ANY($1::uuid[])))
+          AND s.state = 'abnormal_silence'
+          AND s.computed_at > NOW() - INTERVAL '30 days'
+          AND ${wsFilterClause(2, 's.workspace_id')}`,
+      [scopeIds, workspaceId],
     );
     silent = Number(r.rows[0]?.n ?? 0);
   } catch {

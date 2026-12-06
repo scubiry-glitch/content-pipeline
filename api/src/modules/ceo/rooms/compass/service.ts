@@ -522,16 +522,7 @@ export async function getOnePager(
   }
 
   // 数据源 footer
-  let meetingCount = 0;
-  try {
-    const m = await deps.db.query(
-      `SELECT COUNT(*)::int AS n FROM mn_meetings
-        WHERE meeting_at > NOW() - INTERVAL '7 days'
-          AND ${wsFilterClause(1)}`,
-      [workspaceId],
-    );
-    meetingCount = Number(m.rows[0]?.n ?? 0);
-  } catch { /* ignore */ }
+  const meetingCount = await countRecentMeetings(deps, workspaceId);
 
   return {
     id: row.id,
@@ -710,4 +701,23 @@ export async function deleteStrategicLine(
   );
   if (r.rows.length === 0) return { ok: false, error: 'not found' };
   return { ok: true };
+}
+
+/** 近 N 天会议数（v_mn_meeting，ADR-005 G0.1；原查询引用了不存在的 mn_meetings 表） */
+export async function countRecentMeetings(
+  deps: CeoEngineDeps,
+  workspaceId: string | null,
+  days = 7,
+): Promise<number> {
+  try {
+    const m = await deps.db.query(
+      `SELECT COUNT(*)::int AS n FROM v_mn_meeting
+        WHERE meeting_date > NOW() - make_interval(days => $2::int)
+          AND ${wsFilterClause(1)}`,
+      [workspaceId, days],
+    );
+    return Number(m.rows[0]?.n ?? 0);
+  } catch {
+    return 0;
+  }
 }

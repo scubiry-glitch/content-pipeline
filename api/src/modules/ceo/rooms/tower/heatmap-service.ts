@@ -55,8 +55,9 @@ export async function getTeamHeatmap(
     let scopeClause = '';
     if (filter.scopeIds && filter.scopeIds.length > 0) {
       params.push(filter.scopeIds);
-      scopeClause = `AND id IN (
-        SELECT DISTINCT meeting_id FROM mn_scope_memberships
+      // assets.id 是 varchar，mn_scope_members.meeting_id 是 uuid → 统一按 text 比较
+      scopeClause = `AND id::text IN (
+        SELECT DISTINCT meeting_id::text FROM mn_scope_members
          WHERE scope_id = ANY($${params.length}::uuid[])
       )`;
     }
@@ -87,7 +88,7 @@ export async function getTeamHeatmap(
     let scopeClause = '';
     if (filter.scopeIds && filter.scopeIds.length > 0) {
       params.push(filter.scopeIds);
-      scopeClause = `AND scope_id = ANY($${params.length}::uuid[])`;
+      scopeClause = `AND scope_ids && $${params.length}::uuid[]`;
     }
     params.push(workspaceId);
     const wsClause = `AND ${wsFilterClause(params.length)}`;
@@ -96,7 +97,7 @@ export async function getTeamHeatmap(
           (EXTRACT(DOW FROM due_at)::int + 6) % 7 AS day,
           EXTRACT(HOUR FROM due_at)::int AS hour,
           COUNT(*)::int AS n
-         FROM mn_commitments
+         FROM v_commitment_ledger
         WHERE due_at IS NOT NULL
           AND due_at > NOW() - INTERVAL '8 weeks'
           ${scopeClause}

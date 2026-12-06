@@ -39,7 +39,7 @@ export class CeoScheduler {
       // 当前小时已经入过队就跳过（用 metadata 防重）
       const r = await this.deps.db.query(
         `SELECT 1 FROM mn_runs
-          WHERE module = 'ceo' AND axis = 'g5'
+          WHERE module = 'ceo' AND axis = 'panorama-aggregate'
             AND created_at > NOW() - INTERVAL '2 hours'
           LIMIT 1`,
       );

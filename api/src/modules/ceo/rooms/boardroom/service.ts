@@ -173,14 +173,14 @@ export async function listPromises(
   // mn 源
   try {
     const mn = await deps.db.query(
-      `SELECT c.id::text, c.text AS what, p.canonical_name AS owner,
+      `SELECT c.id::text, c.text AS what, c.owner_name AS owner,
               c.due_at, c.state AS status, c.progress,
               c.meeting_id::text AS source_decision_id,
               'mn' AS source,
               p.id::text AS person_id, p.role AS person_role
-         FROM mn_commitments c
-         JOIN mn_people p ON c.person_id = p.id
-        WHERE ($1::uuid[] IS NULL OR c.scope_id = ANY($1::uuid[]))
+         FROM v_commitment_ledger c
+         LEFT JOIN mn_people p ON c.person_id = p.id
+        WHERE ($1::uuid[] IS NULL OR c.scope_ids && $1::uuid[])
           AND ${wsFilterClause(2, 'c.workspace_id')}
         ORDER BY c.due_at NULLS LAST
         LIMIT 50`,
@@ -308,11 +308,11 @@ export async function getBoardroomDashboard(
 
   // promiseStats: union mn + ceo (映射 mn.state → in_progress/done/late/proposed)
   const mnPs = await deps.db.query(
-    `SELECT c.state AS status, COUNT(*)::int AS n
-       FROM mn_commitments c
-      WHERE ($1::uuid[] IS NULL OR c.scope_id = ANY($1::uuid[]))
+    `SELECT c.status, COUNT(*)::int AS n
+       FROM v_commitment_ledger c
+      WHERE ($1::uuid[] IS NULL OR c.scope_ids && $1::uuid[])
         AND ${wsFilterClause(2, 'c.workspace_id')}
-      GROUP BY c.state`,
+      GROUP BY c.status`,
     [ids, workspaceId],
   ).catch(() => ({ rows: [] as any[] }));
   const ceoPs = await deps.db.query(
@@ -330,7 +330,7 @@ export async function getBoardroomDashboard(
     const status = String(r.status);
     const n = Number(r.n);
     promiseStats.total += n;
-    // mn.state: 'on_track'|'at_risk'|'done'|'slipped'
+    // v_commitment_ledger.status: 'in_progress'|'at_risk'|'done'|'late'（兼容旧的 mn.state 值）
     if (status === 'done' || status === 'completed') promiseStats.done += n;
     else if (status === 'late' || status === 'slipped') promiseStats.late += n;
     else if (status === 'in_progress' || status === 'on_track' || status === 'at_risk') promiseStats.in_progress += n;

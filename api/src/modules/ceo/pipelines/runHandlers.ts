@@ -17,6 +17,7 @@ import { computeFormationHealth } from '../rooms/war-room/aggregator.js';
 import { computeCoverage } from '../rooms/situation/aggregator.js';
 import { computeWeeklyRoi } from '../rooms/balcony/aggregator.js';
 import { PROMPT_HANDLERS } from './promptHandlers.js';
+import { wsFilterClause } from '../shared/wsFilter.js';
 
 export type CeoAxis = 'g1' | 'g2' | 'g3' | 'g4' | 'g5';
 
@@ -446,7 +447,7 @@ async function handleG4BalconyPrompt(
     try {
       // 拉本周 mn_judgments + commitments + sparks 作 context
       const judgments = await deps.db.query(
-        `SELECT kind, text FROM mn_judgments
+        `SELECT kind, text FROM v_judgment_reuse
           WHERE created_at > $1::timestamptz - INTERVAL '8 days'
             AND created_at < $1::timestamptz + INTERVAL '8 days'
           LIMIT 8`,
@@ -616,6 +617,32 @@ async function handleG1(deps: CeoEngineDeps, run: CeoRunRow): Promise<{ ok: bool
 }
 
 /**
+ * 近 N 天判断（v_judgment_reuse：kind = domain，scope 经会议归属；ADR-005 G0.1）。
+ * 原查询引用了 mn_judgments 上不存在的 kind / scope_id 列，错误被吞掉后永远为空。
+ */
+export async function loadRecentJudgments(
+  deps: CeoEngineDeps,
+  scopeId: string | null,
+  workspaceId: string | null,
+  days = 30,
+): Promise<Array<{ kind: string; text: string }>> {
+  try {
+    const r = await deps.db.query(
+      `SELECT kind, text FROM v_judgment_reuse
+        WHERE created_at > NOW() - make_interval(days => $3::int)
+          AND ($1::uuid[] IS NULL OR scope_ids && $1::uuid[])
+          AND ${wsFilterClause(2)}
+        ORDER BY created_at DESC
+        LIMIT 80`,
+      [scopeId ? [scopeId] : null, workspaceId, days],
+    );
+    return r.rows;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * g2 评分 & 信念: LLM 算 5 维 rubric (战略清晰/节奏匹配/沟通透明/流程严谨/回应速度)
  *   输入: 最近 30 天 mn_judgments
  *   输出: 写 ceo_rubric_scores
@@ -642,20 +669,7 @@ async function handleG2(deps: CeoEngineDeps, run: CeoRunRow): Promise<{ ok: bool
   }
 
   // 拉最近 30 天 mn_judgments
-  let judgments: Array<{ kind: string; text: string }> = [];
-  try {
-    const r = await deps.db.query(
-      `SELECT kind, text FROM mn_judgments
-        WHERE created_at > NOW() - INTERVAL '30 days'
-          AND ($1::uuid IS NULL OR scope_id = $1::uuid)
-        ORDER BY created_at DESC
-        LIMIT 80`,
-      [run.scope_id ?? null],
-    );
-    judgments = r.rows;
-  } catch {
-    /* mn_judgments schema 不一致时跳过 */
-  }
+  const judgments = await loadRecentJudgments(deps, run.scope_id ?? null, run.workspace_id ?? null);
 
   let scores: Record<string, number> = {};
   let mode: 'stub' | 'llm' = 'stub';

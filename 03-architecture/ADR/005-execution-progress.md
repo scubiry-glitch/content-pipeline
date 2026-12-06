@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 下一个 goal：**G0.1**
+- 下一个 goal：**G0.2**
 - 最近一轮：2026-12-06T16:16Z 开始
 
 ## 待用户决定
@@ -16,8 +16,8 @@
 
 | Goal | 状态 | 提交 | 备注 |
 |---|---|---|---|
-| G0.0 环境与基线 | ✅ | 本提交（docs: G0.0） | pnpm 依赖就绪；基线见下；本地库可连 |
-| G0.1 CEO 读取契约 | ⬜ | | |
+| G0.0 环境与基线 | ✅ | `dc3c9a60` | pnpm 依赖就绪；基线见下；本地库可连 |
+| G0.1 CEO 读取契约 | ✅ | 见 git log `feat: ADR-005 G0.1` | migration 037（`v_mn_meeting`/`v_commitment_ledger`/`v_judgment_reuse` + `mn_try_timestamptz`）已上库验证；tower/boardroom/war-room/heatmap/compass/g2/g4 改读视图；g5 去重修好。war-room 的 build 计数**新增 mn_tensions（显性分歧）**，因为 judgments.domain 几乎没有 build/disagreement 标签——请用户留意此口径。coord 棱镜在本地库仍为 1：所有承诺都有 person_id，G1.4 引入 raw_name 后才会出现“无主”。 |
 | G0.2 计数器派生化 | ⬜ | | |
 | G0.3 节点身份稳定 | ⬜ | | |
 | G0.4 历史查询修正 | ⬜ | | |
@@ -62,3 +62,4 @@
 
 ## 运行日志
 - 2026-12-06T16:16Z G0.0 ✅ 依赖、.env、基线（mn 256/256，全量 696/708）、本地库可连
+- 2026-12-06 G0.1 ✅ CEO 读取契约（migration 037；新增 10 个单测；本地库实跑：team 棱镜 0.561，boardroom 有 scope 时 mn 承诺 50 条）
