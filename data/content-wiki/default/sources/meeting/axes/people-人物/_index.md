@@ -3,7 +3,7 @@ type: index
 subtype: axes/people
 app: meeting-notes
 generatedBy: meeting-axes-generator
-lastEditedAt: "2026-08-04T04:00:00.251Z"
+lastEditedAt: "2026-10-31T21:01:40.079Z"
 ---
 
 # 人物轴 · people
