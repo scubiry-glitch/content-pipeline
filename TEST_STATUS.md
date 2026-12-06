@@ -29,7 +29,7 @@ live Postgres). Not regressions introduced by this branch.
 另 4 个 `oneshot-runner` 失败来自工作区里尚未提交的 `oneshotRunner.ts` 改动（`parseInnerJson` 变为 async）。
 
 **更新（同日）**：既有失败已修，测试改为对齐当前实现：`run-queue`（worker-pool API：start/enqueue 去重/stats）、`scope-service`（`s.created_at` 别名、bind 先删旧 binding 再幂等 INSERT）、`engine-lifecycle`（people 轴 6 个子维度）、`meeting-notes-routes`×8（source id 现在校验 UUID）、`oneshot-runner` scope 模式（允许读写 mn_runs，只断言不读 assets）。
-`npx vitest run tests/unit/meeting-notes tests/unit/meeting-notes-routes.test.ts`：**250 通过 / 4 失败**。这 4 个失败只来自工作区未提交的 `parseInnerJson` async 改动，对 HEAD 实现 13/13 通过。
+`npx vitest run tests/unit/meeting-notes tests/unit/meeting-notes-routes.test.ts`：**254 / 254 通过**。`parseInnerJson` 变 async 后测试改为 await；顺带修了 jsonrepair 把纯散文修成 JSON 字符串而返回 ok:true 的问题（只接受对象/数组）。
 
 | Suite | Tests | Status |
 |---|---:|---|
