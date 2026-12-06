@@ -340,7 +340,7 @@ export class MeetingAxesGenerator {
         // 用 lite renderer：表头 + JSON 行；后续可换成定制 renderer
         ['model-hitrate', () => this.deps.db.query(
           `SELECT scope_id, model_name, window_label, total_invocations, correct_count, hit_rate, computed_at
-             FROM mn_model_hitrates ORDER BY hit_rate DESC NULLS LAST LIMIT $1`,
+             FROM mn_model_hitrates WHERE window_label = '6m' ORDER BY hit_rate DESC NULLS LAST LIMIT $1`,
           [limit],
         ), rows => this.renderJsonRows(rows, '心智模型命中率', 'mn_model_hitrates')],
 

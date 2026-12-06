@@ -1,13 +1,19 @@
-// axes/knowledge/topicLineageComputer.ts — 议题谱系（出生 / 健康 / 濒危）
+// axes/knowledge/topicLineageComputer.ts — 议题谱系（出生 / 提及 / 决策 / 终结）
 //
-// 派生：从 mn_open_questions + mn_decisions 聚合每个 topic 的生命线。
-// health_state：
-//   - 30 天内被提及 → alive
-//   - 30-90 天 → endangered
-//   - >90 天且未 resolved/superseded → dead
+// ADR-005 G3.5：链条补全（旧实现链条里只有 birth，last_active 取 assets.created_at）。
+//   - 议题 = active 的未决问题；
+//   - mention = G0.2 的会议集合（metadata.raised_meeting_ids）+ first/last_raised + re_raises 边所在会议；
+//   - decision = resolves 边（哪个决策、在哪场会议解决了它）；
+//   - death = 已解决时落在最后一个决策 / 最后一次活动；
+//   - 日期一律取 v_mn_meeting.meeting_date；mention_count = 链条里的不同会议数。
+// health_state：已解决 → dead；否则按最后活跃距今 >30 天 endangered、>90 天 dead
+// （每日规则 l3/dailyRules.ts 的 endangered 会随时间继续降级）。
 
 import { emptyResult, type ComputeArgs, type ComputeResult, normalizeScopeIdForPersist } from '../_shared.js';
 import type { MeetingNotesDeps } from '../../types.js';
+import { buildTopicLineage } from '../../l3/knowledgeDerivations.js';
+
+const MAX_TOPICS = 200;
 
 export async function computeTopicLineage(
   deps: MeetingNotesDeps,
@@ -16,40 +22,94 @@ export async function computeTopicLineage(
   const out = emptyResult('topic_lineage');
   const scopeId = normalizeScopeIdForPersist(args);
 
-  // 拉所有 open_questions 当作 topic 候选
-  const sql = scopeId
-    ? `SELECT text AS topic, first_raised_meeting_id AS birth, last_raised_meeting_id, times_raised, status
-         FROM mn_open_questions
-        WHERE scope_id = $1::uuid
-        LIMIT 200`
-    : `SELECT text AS topic, first_raised_meeting_id AS birth, last_raised_meeting_id, times_raised, status
-         FROM mn_open_questions
-        LIMIT 200`;
-  const params = scopeId ? [scopeId] : [];
-  const r = await deps.db.query(sql, params);
+  const cols = `id, text AS topic, status, first_raised_meeting_id AS birth, last_raised_meeting_id,
+                times_raised, metadata->'raised_meeting_ids' AS raised`;
+  const r = scopeId
+    ? await deps.db.query(
+        `SELECT ${cols}
+           FROM mn_open_questions
+          WHERE scope_id = $1::uuid AND node_status = 'active'
+          ORDER BY updated_at DESC
+          LIMIT ${MAX_TOPICS}`,
+        [scopeId],
+      )
+    : await deps.db.query(
+        `SELECT ${cols}
+           FROM mn_open_questions
+          WHERE node_status = 'active'
+          ORDER BY updated_at DESC
+          LIMIT ${MAX_TOPICS}`,
+        [],
+      );
+  const rows = r.rows.filter((row: any) => String(row.topic || '').trim());
+  if (rows.length === 0) return out;
 
-  for (const row of r.rows) {
+  const ids = rows.map((row: any) => String(row.id));
+  const relR = await deps.db.query(
+    `SELECT rel, src_id, dst_id, meeting_id
+       FROM mn_relations
+      WHERE status = 'active'
+        AND dst_type = 'mn.question'
+        AND dst_id = ANY($1::uuid[])
+        AND rel IN ('re_raises', 'resolves')`,
+    [ids],
+  );
+  const reRaises = new Map<string, string[]>();
+  const resolutions = new Map<string, Array<{ meetingId: string; decisionId: string }>>();
+  for (const e of relR.rows as any[]) {
+    const q = String(e.dst_id);
+    if (!e.meeting_id) continue;
+    if (e.rel === 're_raises') {
+      const l = reRaises.get(q) ?? [];
+      l.push(String(e.meeting_id));
+      reRaises.set(q, l);
+    } else {
+      const l = resolutions.get(q) ?? [];
+      l.push({ meetingId: String(e.meeting_id), decisionId: String(e.src_id) });
+      resolutions.set(q, l);
+    }
+  }
+
+  const raisedOf = (row: any): string[] => {
+    const set = new Set<string>();
+    const raised = Array.isArray(row.raised) ? row.raised : [];
+    for (const m of raised) if (m) set.add(String(m));
+    if (row.birth) set.add(String(row.birth));
+    if (row.last_raised_meeting_id) set.add(String(row.last_raised_meeting_id));
+    return [...set];
+  };
+
+  const meetingIds = new Set<string>();
+  for (const row of rows) {
+    for (const m of raisedOf(row)) meetingIds.add(m);
+    for (const m of reRaises.get(String(row.id)) ?? []) meetingIds.add(m);
+    for (const x of resolutions.get(String(row.id)) ?? []) meetingIds.add(x.meetingId);
+  }
+  const dR = await deps.db.query(
+    `SELECT id, meeting_date FROM v_mn_meeting WHERE id = ANY($1::text[])`,
+    [[...meetingIds]],
+  );
+  const meetingDates = new Map<string, string | Date | null>(
+    dR.rows.map((x: any) => [String(x.id), x.meeting_date ?? null]),
+  );
+
+  const seenTopics = new Set<string>();
+  for (const row of rows) {
     const topic: string = String(row.topic || '').trim().slice(0, 200);
-    if (!topic) continue;
-
-    // 取最后活跃时间
-    const lastR = await deps.db.query(
-      `SELECT created_at FROM assets WHERE id = $1`,
-      [row.last_raised_meeting_id || row.birth],
-    );
-    const lastActive = lastR.rows[0]?.created_at
-      ? new Date(lastR.rows[0].created_at)
-      : new Date();
-
-    const ageDays = (Date.now() - lastActive.getTime()) / (1000 * 60 * 60 * 24);
-    let healthState: 'alive' | 'endangered' | 'dead' = 'alive';
-    if (row.status === 'resolved') healthState = 'dead';  // 已解决的也归为 lifecycle 终结
-    else if (ageDays > 90) healthState = 'dead';
-    else if (ageDays > 30) healthState = 'endangered';
-
-    const lineageChain = [
-      { meeting_id: row.birth, role: 'birth', at: lastActive.toISOString() },
-    ];
+    if (seenTopics.has(topic)) {
+      out.skipped++;
+      continue;
+    }
+    seenTopics.add(topic);
+    const lineage = buildTopicLineage({
+      birthMeetingId: row.birth ? String(row.birth) : null,
+      raisedMeetingIds: raisedOf(row),
+      reRaiseMeetingIds: reRaises.get(String(row.id)) ?? [],
+      resolutions: resolutions.get(String(row.id)) ?? [],
+      status: row.status ?? null,
+      meetingDates,
+    });
+    const mentionCount = Math.max(lineage.mentionCount, Number(row.times_raised) || 0, 1);
 
     await deps.db.query(
       `INSERT INTO mn_topic_lineage
@@ -57,6 +117,7 @@ export async function computeTopicLineage(
        VALUES ($1::uuid, $2, $3::uuid, $4, $5::timestamptz, $6::jsonb, $7)
        ON CONFLICT (COALESCE(scope_id, '00000000-0000-0000-0000-000000000000'::uuid), topic)
        DO UPDATE SET
+         birth_meeting_id = COALESCE(EXCLUDED.birth_meeting_id, mn_topic_lineage.birth_meeting_id),
          health_state = EXCLUDED.health_state,
          last_active_at = EXCLUDED.last_active_at,
          lineage_chain = EXCLUDED.lineage_chain,
@@ -64,11 +125,11 @@ export async function computeTopicLineage(
       [
         scopeId,
         topic,
-        row.birth,
-        healthState,
-        lastActive.toISOString(),
-        JSON.stringify(lineageChain),
-        Number(row.times_raised) || 1,
+        row.birth ?? lineage.chain.find((e) => e.role === 'birth')?.meeting_id ?? null,
+        lineage.healthState,
+        lineage.lastActiveAt,
+        JSON.stringify(lineage.chain),
+        mentionCount,
       ],
     );
     out.created++;
