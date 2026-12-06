@@ -4,6 +4,7 @@
 // PR3: /ingest/parse + /meetings/:id/axes + /meetings/:id/detail + /compute/axis
 // PR4: /scopes + /runs + /versions + /crosslinks
 
+import { RunMode, parseRunMode } from './types.js';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import type { MeetingNotesEngine } from './MeetingNotesEngine.js';
 import { meetingNotesRoutes as ingestRoutes } from './ingest/routes.js';
@@ -111,7 +112,7 @@ function emptyAxes(meetingId: string) {
   };
 }
 
-function getMeetingRunModelHint(mode: 'multi-axis' | 'claude-cli' | 'api-oneshot'): string {
+function getMeetingRunModelHint(mode: RunMode): string {
   // multi-axis / api-oneshot 都经由 meeting-notes deps.llm（taskType=expert_library）路由。
   // 默认首选 volcano-engine/deepseek-v3-2-251201，失败回退 siliconflow/DeepSeek-V3.2。
   if (mode === 'api-oneshot') {
@@ -1363,10 +1364,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
             payload = { ...payload, runSource: null };
           } else {
             const rawMode = String(row.mode || 'multi-axis');
-            const mode: 'multi-axis' | 'claude-cli' | 'api-oneshot' =
-              rawMode === 'claude-cli' ? 'claude-cli'
-              : rawMode === 'api-oneshot' ? 'api-oneshot'
-              : 'multi-axis';
+            const mode: RunMode = parseRunMode(rawMode);
             payload = {
               ...payload,
               runSource: {
@@ -1402,10 +1400,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       // 注：claude-cli/api-oneshot 模式不接受 axis 子集请求 —— 它们的 prompt template
       // 输出整套 schema，调用方 axis/subDims 入参在 mn_runs 上记录但实际产出包含其他轴。
       const rawMode = typeof body.mode === 'string' ? body.mode : null;
-      const mode: 'multi-axis' | 'claude-cli' | 'api-oneshot' =
-        rawMode === 'claude-cli' ? 'claude-cli'
-        : rawMode === 'api-oneshot' ? 'api-oneshot'
-        : 'multi-axis';
+      const mode: RunMode = parseRunMode(rawMode);
 
       if (mode !== 'multi-axis') {
         // 异步入队：必须有 scope（claude-cli 跑全 meeting 上下文，scope=meeting 时拿单场，
@@ -3932,10 +3927,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       }
 
       // mode：默认 'multi-axis'；接受 'multi-axis' / 'claude-cli' / 'api-oneshot'
-      const mode: 'multi-axis' | 'claude-cli' | 'api-oneshot' =
-        body.mode === 'claude-cli' ? 'claude-cli'
-        : body.mode === 'api-oneshot' ? 'api-oneshot'
-        : 'multi-axis';
+      const mode: RunMode = parseRunMode(body.mode);
 
       const r = await engine.enqueueRun({
         scope: scope as any,

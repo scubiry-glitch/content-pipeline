@@ -3,6 +3,7 @@
 //
 // PR3: parse + axes 层完整；runs / longitudinal / crosslinks 仍为 PR4/5 占位
 
+import type { RunMode } from './types.js';
 import type {
   MeetingNotesDeps,
   MeetingNotesOptions,
@@ -433,7 +434,7 @@ export class MeetingNotesEngine {
     triggeredBy?: 'auto' | 'manual' | 'schedule' | 'cascade';
     workspaceId?: string;
     /** 仅 multi-axis 模式入 DAG；其它模式直接退回单条 axis='all' run */
-    mode?: 'multi-axis' | 'claude-cli' | 'api-oneshot';
+    mode?: RunMode;
   }): Promise<{
     ok: boolean;
     l1Ids?: string[];

@@ -6,6 +6,7 @@
 // PR4 为进程内实现。并发 = options.runConcurrency (默认 2)。
 // PR5 起可替换为 BullMQ Adapter 以支持分布式。
 
+import { RunMode, parseRunMode } from '../types.js';
 import type {
   MeetingNotesDeps,
   EnqueueRunRequest,
@@ -51,7 +52,7 @@ interface QueuePayload {
   /** Step 2 用户为各角色指定的真实 expert id 列表（持久化在 mn_runs.metadata.expertRoles） */
   expertRoles?: ExpertRoleAssignment | null;
   /** 生成模式：'multi-axis'（默认 16 轴循环）/ 'claude-cli'（一次性 spawn claude -p）/ 'api-oneshot'（一次性 SDK 调用） */
-  mode?: 'multi-axis' | 'claude-cli' | 'api-oneshot';
+  mode?: RunMode;
   /** per-run LLM provider 覆盖（mn_runs.metadata.provider）；仅 api-oneshot 消费 */
   provider?: string;
   /** per-run 模型名覆盖（mn_runs.metadata.model）；仅 api-oneshot 消费 */
@@ -279,10 +280,7 @@ export class RunEngine {
           }
         }
         const meta = (row.metadata ?? {}) as Record<string, unknown>;
-        const mode: 'multi-axis' | 'claude-cli' | 'api-oneshot' =
-          meta.mode === 'claude-cli' ? 'claude-cli'
-          : meta.mode === 'api-oneshot' ? 'api-oneshot'
-          : 'multi-axis';
+        const mode: RunMode = parseRunMode(meta.mode);
         this.queue.enqueue({
           id: row.id,
           payload: {
@@ -716,10 +714,7 @@ export class RunEngine {
     const initialMeta: Record<string, any> = { meetingKind };
     if (expertRoles) initialMeta.expertRoles = expertRoles;
     // mode：'multi-axis' 不写入（默认值）；'claude-cli' / 'api-oneshot' 写到 metadata，供 execute() 分叉判断
-    const runMode: 'multi-axis' | 'claude-cli' | 'api-oneshot' =
-      req.mode === 'claude-cli' ? 'claude-cli'
-      : req.mode === 'api-oneshot' ? 'api-oneshot'
-      : 'multi-axis';
+    const runMode: RunMode = parseRunMode(req.mode);
     if (runMode !== 'multi-axis') initialMeta.mode = runMode;
     // per-run LLM provider/model 覆盖（仅 api-oneshot 消费）；execute() 时透传 params.provider
     if (req.provider?.trim()) initialMeta.provider = req.provider.trim();
@@ -1082,10 +1077,7 @@ export class RunEngine {
     // 重新入队（从 metadata 还原 expertRoles + mode，保证 resume 沿用同一组专家与生成模式）
     const resumedExpertRoles = sanitizeExpertRoles((row.metadata as Record<string, unknown> | null)?.expertRoles);
     const resumedMetaMode = (row.metadata as Record<string, unknown> | null)?.mode;
-    const resumedMode: 'multi-axis' | 'claude-cli' | 'api-oneshot' =
-      resumedMetaMode === 'claude-cli' ? 'claude-cli'
-      : resumedMetaMode === 'api-oneshot' ? 'api-oneshot'
-      : 'multi-axis';
+    const resumedMode: RunMode = parseRunMode(resumedMetaMode);
     this.queue.enqueue({
       id,
       payload: {
@@ -2194,6 +2186,15 @@ export class RunEngine {
 
         await writeStep('render', 1.0, 'API Oneshot 模式生成完成');
         // 跳过 multi-axis 流程，fall-through 到下面的 success-finalize
+      } else if (payload.mode === 'staged' && payload.meetingId) {
+        // ─── staged 模式（ADR-005）──────────────────────────────
+        // Stage 0 → 1 → 1.5 → (2 ∥ 3) → 4 → 5；各 stage 的实现见 runs/staged/。
+        const { runStagedMode } = await import('./staged/stagedRunner.js');
+        await runStagedMode(this.deps, {
+          runId: payload.runId,
+          meetingId: payload.meetingId,
+          writeStep: (step, ratio, label) => writeStep(step, ratio, label),
+        });
       } else {
       // ─── 默认 multi-axis 模式 ──────────────────────────────
       // Wrap the entire run in two nested AsyncLocalStorage:

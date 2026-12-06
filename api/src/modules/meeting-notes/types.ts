@@ -167,7 +167,14 @@ export interface ScopeRef {
  *  - 'claude-cli'：spawn 一次 claude -p（需装 claude 二进制 + 登录态）
  *  - 'api-oneshot'：与 claude-cli 同拓扑（一次出 16 轴 JSON），但走 Node 进程内 SDK 直连 LLM API
  *    （services/llm.ts 多 provider 路由：Claude / Kimi / OpenAI），无需 claude 二进制 */
-export type RunMode = 'multi-axis' | 'claude-cli' | 'api-oneshot';
+/** 生成模式。'staged' = ADR-005 分层生成（Stage 0–5），与其它模式并存，默认模式不变 */
+export const RUN_MODES = ['multi-axis', 'claude-cli', 'api-oneshot', 'staged'] as const;
+export type RunMode = typeof RUN_MODES[number];
+
+/** 把任意输入规整为 RunMode；未知值回退 fallback（默认 'multi-axis'） */
+export function parseRunMode(v: unknown, fallback: RunMode = 'multi-axis'): RunMode {
+  return typeof v === 'string' && (RUN_MODES as readonly string[]).includes(v) ? (v as RunMode) : fallback;
+}
 
 export interface EnqueueRunRequest {
   scope: ScopeRef;

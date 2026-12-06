@@ -119,6 +119,12 @@ export class PersonRoster {
 
   get size(): number { return this.idx.members.size; }
 
+  /** 花名册全部成员（staged Stage 0 用来生成 P:xx 注册表） */
+  listMembers(): MatcherMember[] { return Array.from(this.idx.members.values()); }
+
+  /** 本场参会人 id */
+  attendees(): string[] { return Array.from(this.attendeeIds); }
+
   /** 本 run 内新建的人立即可解析 */
   addMember(m: MatcherMember): void { idx_add(this.idx, m); }
 

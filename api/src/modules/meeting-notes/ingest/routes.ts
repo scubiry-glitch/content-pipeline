@@ -68,7 +68,7 @@ function parseBooleanField(fields: Record<string, any> | undefined, key: string)
   return lowered === 'true' || lowered === '1' || lowered === 'yes' || lowered === 'on';
 }
 
-const VALID_RUN_MODES = ['multi-axis', 'claude-cli', 'api-oneshot'] as const;
+const VALID_RUN_MODES = ['multi-axis', 'claude-cli', 'api-oneshot', 'staged'] as const;
 const VALID_PRESETS = ['lite', 'standard', 'max'] as const;
 type RunModeT = typeof VALID_RUN_MODES[number];
 type PresetT = typeof VALID_PRESETS[number];

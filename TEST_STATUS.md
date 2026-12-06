@@ -33,6 +33,7 @@ live Postgres). Not regressions introduced by this branch.
 | G0.4 历史查询修正 | 285 / 285 🟢 | 735 / 747（同 12 个既有失败） | 新增 `meeting-notes/history-query.test.ts` 8 个 |
 | G0.5 scope 主体 + 花名册 | 289 / 289 🟢 | 739 / 751（同 12 个既有失败） | 新增 `meeting-notes/scope-roster.test.ts` 4 个 |
 | G1.1 mn_relations | 304 / 304 🟢 | 754 / 766（同 12 个既有失败） | 新增 `meeting-notes/relation-store.test.ts` 14 个 + node-identity 级联 1 个 |
+| G1.2 staged 骨架 + Stage 0 | 317 / 317 🟢 | 767 / 779（同 12 个既有失败） | 新增 `staged-stage0.test.ts` 9 个、`staged-runner.test.ts` 4 个 |
 
 ---
 
