@@ -124,8 +124,11 @@ export async function checkHealth(): Promise<{ healthy: boolean; latency: number
   const start = Date.now();
   try {
     const client = await pool.connect();
-    await client.query('SELECT 1 as health_check, now() as server_time');
-    client.release();
+    try {
+      await client.query('SELECT 1 as health_check, now() as server_time');
+    } finally {
+      client.release();
+    }
     return { healthy: true, latency: Date.now() - start };
   } catch (err) {
     return { healthy: false, latency: Date.now() - start };

@@ -3,7 +3,7 @@
  *
  * Routing rules:
  *   1. Non-meeting-minutes asset   → no routing (skip=false, no derive)
- *   2. meeting_kind=internal_ops   → skip=true (early return in orchestrator)
+ *   2. internal_ops with no caller strategy → derive the lite single-expert strategy
  *   3. meeting_minutes, no caller strategy, known kind → derive from map
  *   4. meeting_minutes, caller provided strategy → don't override
  *   5. meeting_minutes, unknown kind, no caller strategy → no derive
@@ -29,11 +29,14 @@ describe('routeMeetingKind', () => {
     expect(result).toEqual({ skip: false });
   });
 
-  it('internal_ops meeting → skip=true with reason', () => {
-    const result = routeMeetingKind(minutesAsset('internal_ops'));
-    expect(result.skip).toBe(true);
-    expect(result.reason).toContain('internal_ops');
-    expect(result.derivedStrategy).toBeUndefined();
+  it('internal_ops with no caller strategy → derives the lite single-expert strategy', () => {
+    expect(routeMeetingKind(minutesAsset('internal_ops'))).toEqual({
+      skip: false,
+      derivedStrategy: {
+        preset: 'lite',
+        default: 'evidence_anchored|calibrated_confidence|signature_style|single',
+      },
+    });
   });
 
   it('tech_review with no caller strategy → derives max preset + mental_model_rotation', () => {
