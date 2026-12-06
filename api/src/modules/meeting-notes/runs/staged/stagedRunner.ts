@@ -7,6 +7,7 @@
 // Stage 2  跨会议对齐 ─── 代码召回（stage2Recall.ts）+ LLM 判定，只写 L2 边（stage2.ts）；
 //                         MN_STAGED_STAGE2=0 关闭；出错只记 metadata，不让 run 失败
 // Stage 3 / 5 ─────────── 后续 goal
+// 事件 ────────────────── 写完边后发 relation.changed（本场 + 被重放的会议）→ L3 传播（l3/propagation.ts）
 //
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
 
@@ -20,6 +21,7 @@ import { resolveIdentities, persistStagedSkeleton, type PersistResult } from './
 import { runStage4, type Stage4Result, type QualityReport } from './stage4.js';
 import { recallCandidates } from './stage2Recall.js';
 import { runStage2, type Stage2Result } from './stage2.js';
+import { emitRelationChanged } from '../../l3/propagation.js';
 
 export type StagedStepKey = 'ingest' | 'segment' | 'dispatch' | 'dec' | 'axes' | 'synth' | 'render';
 
@@ -171,6 +173,7 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
 
   // ── Stage 2 跨会议对齐（只写 L2 边；按 workspace 串行、按会议日期升序）────
   let stage2: Stage2Result | null = null;
+  const replayedMeetings: string[] = [];
   if (process.env.MN_STAGED_STAGE2 !== '0') {
     await ctx.writeStep('synth', 0.1, 'staged · Stage 2 召回历史候选');
     let lockKey = `meeting:${ctx.meetingId}`;
@@ -211,6 +214,7 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
             replay = { targets: 0, replayed: [], truncated: false, error: (e as Error).message };
           }
         }
+        for (const r of replay?.replayed ?? []) if (!r.error && r.meetingId) replayedMeetings.push(r.meetingId);
         await mergeStagedMetadata(deps, ctx.runId, {
           stage2: {
             promptVersion: s2.promptVersion,
@@ -238,6 +242,13 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
       stage2 = null;
     }
   }
+
+  // ── relation.changed：本场 L1 / L2 边 + 被重放会议的 L2 边 → L3 传播 ──
+  await emitRelationChanged(deps, {
+    workspaceId: asset.workspace_id ? String(asset.workspace_id) : null,
+    meetingIds: [ctx.meetingId, ...replayedMeetings],
+    cause: stage2 ? 'stage2' : 'stage15',
+  });
 
   return { stage0, stage1, stage4, persisted, stage2 };
 }

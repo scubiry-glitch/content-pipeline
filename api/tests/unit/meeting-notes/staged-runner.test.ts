@@ -182,6 +182,9 @@ describe('runStagedMode · Stage 0', () => {
       const out = await stagedRunner.runStagedMode(deps, { runId: 'r', meetingId: M, writeStep: async () => {} });
       expect(out.stage2).toBeNull();
       expect(query.mock.calls.some((c) => /v_mn_meeting/.test(String(c[0])))).toBe(false);
+      // G3.2：写完边后发 relation.changed（本场会议）
+      const ev = deps.eventBus.publish.mock.calls.find((c: any[]) => c[0] === 'mn.relation.changed');
+      expect(ev?.[1]).toMatchObject({ workspaceId: 'ws-1', meetingIds: [M], cause: 'stage15' });
     } finally {
       if (prev === undefined) delete process.env.MN_STAGED_STAGE2;
       else process.env.MN_STAGED_STAGE2 = prev;

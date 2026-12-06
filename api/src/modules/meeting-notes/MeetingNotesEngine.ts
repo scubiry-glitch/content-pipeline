@@ -26,6 +26,7 @@ import { ScopeService } from './scope/scopeService.js';
 import { CrossAxisLinkResolver } from './crosslinks/crossAxisLinkResolver.js';
 import { LongitudinalService } from './longitudinal/index.js';
 import { registerAnalysisWebhookSubscriber } from './ingest/analysisWebhookSubscriber.js';
+import { registerRelationPropagation } from './l3/propagation.js';
 
 export interface ComputeAxisRequest {
   meetingId?: string;
@@ -81,6 +82,9 @@ export class MeetingNotesEngine {
 
     // Stage 2 webhook：upload-task 触发的 run 完成/失败时，回调外部 callbackUrl
     registerAnalysisWebhookSubscriber(deps, (runId) => this.runEngine.get(runId));
+
+    // ADR-005 G3.2：relation.changed → L3 传播（派生字段 / needs_review / 风险热度 / scope dirty）
+    registerRelationPropagation(deps);
   }
 
   // ============================================================

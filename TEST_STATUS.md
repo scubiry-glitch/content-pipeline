@@ -43,6 +43,7 @@ live Postgres). Not regressions introduced by this branch.
 | G2.3 串行锁 + 重放 | 397 / 397 🟢 | 847 / 859（同 12 个既有失败） | 新增 `staged-stage2-serial.test.ts` 11 个 |
 | G2.4 复核接口 | 404 / 404 🟢 | 854 / 866（同 12 个既有失败） | 新增 `relation-review.test.ts` 7 个（含路由 inject） |
 | G3.1 派生刷新 + 视图 | 413 / 413 🟢 | 864 / 876（同 12 个既有失败） | 新增 `l3-refresher.test.ts` 9 个；`ceo-read-contract.test.ts` +1（ceo/** 不再读承诺/判断原表） |
+| G3.2 传播 | 426 / 426 🟢 | 877 / 889（同 12 个既有失败） | 新增 `l3-propagation.test.ts` 13 个；`staged-runner.test.ts` 断言发出 relation.changed |
 
 ---
 

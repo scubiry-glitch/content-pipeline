@@ -5,9 +5,10 @@
 //     · human 边永远不会被重跑 / 重放覆盖（relationStore.replaceRelationsForSource 跳过）
 //     · rejected 边阻止 LLM 再次生成同一条边
 // - 复核信息写进 attrs.review（action / by / at / reason / 复核前的 status 与 created_by），可审计
-// 关系变化后的传播（relation.changed → L3 刷新 / dirty 标记）在 G3.2 接入。
+// - 传入 eventBus 时，复核后发 relation.changed（G3.2）→ L3 传播（派生字段 / needs_review / 风险热度 / dirty）
 
-import type { DatabaseAdapter } from '../types.js';
+import type { DatabaseAdapter, EventBusAdapter } from '../types.js';
+import { emitRelationChanged } from '../l3/propagation.js';
 
 export class RelationReviewError extends Error {
   constructor(public code: 'NOT_FOUND' | 'WS_MISMATCH' | 'NOT_PENDING', message: string) {
@@ -155,7 +156,7 @@ async function review(
   db: DatabaseAdapter,
   id: string,
   action: 'confirm' | 'reject',
-  opts: { workspaceId?: string | null; userId?: string | null; reason?: string | null },
+  opts: { workspaceId?: string | null; userId?: string | null; reason?: string | null; eventBus?: EventBusAdapter | null },
 ): Promise<{ id: string; status: string; createdBy: string; rel: string }> {
   const cur = await db.query(
     `SELECT id, workspace_id, status, created_by, rel, attrs FROM mn_relations WHERE id = $1::uuid`,
@@ -189,13 +190,17 @@ async function review(
     [id, next, JSON.stringify(attrs)],
   );
   const u = upd.rows?.[0] ?? { id, status: next, created_by: 'human', rel: row.rel };
+  await emitRelationChanged(
+    { eventBus: opts.eventBus },
+    { workspaceId: row.workspace_id ? String(row.workspace_id) : null, relationIds: [String(row.id ?? id)], cause: `review.${action}` },
+  );
   return { id: String(u.id ?? id), status: String(u.status ?? next), createdBy: String(u.created_by ?? 'human'), rel: String(u.rel ?? row.rel) };
 }
 
 export function confirmRelation(
   db: DatabaseAdapter,
   id: string,
-  opts: { workspaceId?: string | null; userId?: string | null } = {},
+  opts: { workspaceId?: string | null; userId?: string | null; eventBus?: EventBusAdapter | null } = {},
 ) {
   return review(db, id, 'confirm', opts);
 }
@@ -203,7 +208,7 @@ export function confirmRelation(
 export function rejectRelation(
   db: DatabaseAdapter,
   id: string,
-  opts: { workspaceId?: string | null; userId?: string | null; reason?: string | null } = {},
+  opts: { workspaceId?: string | null; userId?: string | null; reason?: string | null; eventBus?: EventBusAdapter | null } = {},
 ) {
   return review(db, id, 'reject', opts);
 }

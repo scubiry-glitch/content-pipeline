@@ -2891,6 +2891,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         const relation = await confirmRelation(engine.deps.db, id, {
           workspaceId: currentWorkspaceId(request),
           userId: request.auth?.user?.id ?? null,
+          eventBus: engine.deps.eventBus,
         });
         return { ok: true, relation };
       } catch (e) { return reviewError(reply, e); }
@@ -2904,6 +2905,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         const relation = await rejectRelation(engine.deps.db, id, {
           workspaceId: currentWorkspaceId(request),
           userId: request.auth?.user?.id ?? null,
+          eventBus: engine.deps.eventBus,
           reason: reason ?? null,
         });
         return { ok: true, relation };

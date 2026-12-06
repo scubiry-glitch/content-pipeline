@@ -5,12 +5,19 @@
 //
 // 兼容规则：
 //  - source='staged' 的行：没有边时回到基线（未完成 / 当前有效 / 未验证 / 未解决）
-//  - 其他来源（oneshot / multi-axis 写入的旧数据）：只有存在相关边时才改写，没有边就不动
+//  - 其他来源（oneshot / multi-axis 写入的旧数据）：只有存在相关边时才改写，没有边就不动；
+//    G3.2：曾有相关边、但都已 rejected / retracted 的，也回到基线（边被驳回 → 状态撤销）
 //  - 计数类列沿用 G0.2 的会议集合（metadata.*_meeting_ids + *_legacy_count 下限），把边上的会议并进去
 
 import type { DatabaseAdapter } from '../types.js';
 
 export interface NodeRef { type: string; id: string }
+
+/** G3.2：风险威胁的决策 needs_review / 假设被证伪时，热度乘这个系数（MN_L3_REVIEW_HEAT_BOOST，1–10，默认 1.5） */
+export const REVIEW_HEAT_BOOST = (() => {
+  const n = Number(process.env.MN_L3_REVIEW_HEAT_BOOST);
+  return Number.isFinite(n) && n >= 1 && n <= 10 ? n : 1.5;
+})();
 
 export const DERIVED_RULES: Record<string, { table: string; rels: string[]; sql: string }> = {
   // ── 承诺：最近一条 progresses / completes / cancels ──
@@ -24,12 +31,16 @@ WITH ev AS (
    WHERE r.dst_type = 'mn.commitment' AND r.dst_id = ANY($1::uuid[])
      AND r.status = 'active' AND r.rel IN ('progresses','completes','cancels')
    ORDER BY r.dst_id, r.meeting_date DESC NULLS LAST, r.created_at DESC
-), tgt AS (
-  SELECT c.id, ev.rel, ev.attrs
+), tgt0 AS (
+  SELECT c.id, ev.rel, ev.attrs, ev.dst_id AS ev_id, c.source,
+         EXISTS (SELECT 1 FROM mn_relations x
+                 WHERE x.dst_type = 'mn.commitment' AND x.dst_id = c.id AND x.rel IN ('progresses','completes','cancels')
+                   AND x.status IN ('rejected','retracted')) AS had_inactive
     FROM mn_commitments c
     LEFT JOIN ev ON ev.dst_id = c.id
    WHERE c.id = ANY($1::uuid[]) AND c.node_status = 'active'
-     AND (ev.dst_id IS NOT NULL OR c.source = 'staged')
+), tgt AS (
+  SELECT * FROM tgt0 WHERE ev_id IS NOT NULL OR source = 'staged' OR had_inactive
 )
 UPDATE mn_commitments c
    SET state = CASE tgt.rel
@@ -69,20 +80,24 @@ WITH sup AS (
    WHERE r.rel = 'based_on' AND r.status = 'active'
      AND r.src_type = 'mn.decision' AND r.dst_type = 'mn.decision' AND r.src_id = ANY($1::uuid[])
    GROUP BY r.src_id
-), tgt AS (
-  SELECT d.id, sup.src_id AS sup_by, bo.ids AS bo_ids
+), tgt0 AS (
+  SELECT d.id, sup.src_id AS sup_by, bo.ids AS bo_ids, sup.dst_id AS sup_id, bo.src_id AS bo_src, d.source,
+         EXISTS (SELECT 1 FROM mn_relations x
+                 WHERE x.dst_type = 'mn.decision' AND x.dst_id = d.id AND x.rel IN ('supersedes')
+                   AND x.status IN ('rejected','retracted')) AS had_inactive
     FROM mn_decisions d
     LEFT JOIN sup ON sup.dst_id = d.id
     LEFT JOIN bo ON bo.src_id = d.id
    WHERE d.id = ANY($1::uuid[]) AND d.node_status = 'active'
-     AND (sup.dst_id IS NOT NULL OR bo.src_id IS NOT NULL OR d.source = 'staged')
+), tgt AS (
+  SELECT * FROM tgt0 WHERE sup_id IS NOT NULL OR bo_src IS NOT NULL OR source = 'staged' OR had_inactive
 )
 UPDATE mn_decisions d
    SET is_current = CASE WHEN tgt.sup_by IS NOT NULL THEN FALSE
-                         WHEN d.source = 'staged' THEN TRUE
+                         WHEN d.source = 'staged' OR tgt.had_inactive THEN TRUE
                          ELSE d.is_current END,
        superseded_by_id = CASE WHEN tgt.sup_by IS NOT NULL THEN tgt.sup_by
-                               WHEN d.source = 'staged' THEN NULL
+                               WHEN d.source = 'staged' OR tgt.had_inactive THEN NULL
                                ELSE d.superseded_by_id END,
        based_on_ids = CASE WHEN d.source = 'staged' THEN COALESCE(tgt.bo_ids, '{}'::uuid[])
                            WHEN tgt.bo_ids IS NOT NULL THEN
@@ -104,12 +119,16 @@ WITH ev AS (
    WHERE r.dst_type = 'mn.assumption' AND r.dst_id = ANY($1::uuid[])
      AND r.status = 'active' AND r.rel IN ('confirms','falsifies')
    ORDER BY r.dst_id, r.meeting_date DESC NULLS LAST, r.created_at DESC
-), tgt AS (
-  SELECT a.id, ev.rel
+), tgt0 AS (
+  SELECT a.id, ev.rel, ev.dst_id AS ev_id, a.source,
+         EXISTS (SELECT 1 FROM mn_relations x
+                 WHERE x.dst_type = 'mn.assumption' AND x.dst_id = a.id AND x.rel IN ('confirms','falsifies')
+                   AND x.status IN ('rejected','retracted')) AS had_inactive
     FROM mn_assumptions a
     LEFT JOIN ev ON ev.dst_id = a.id
    WHERE a.id = ANY($1::uuid[]) AND a.node_status = 'active'
-     AND (ev.dst_id IS NOT NULL OR a.source = 'staged')
+), tgt AS (
+  SELECT * FROM tgt0 WHERE ev_id IS NOT NULL OR source = 'staged' OR had_inactive
 )
 UPDATE mn_assumptions a
    SET verification_state = CASE tgt.rel
@@ -147,6 +166,9 @@ WITH rr AS (
      AND r.dst_type = 'mn.question' AND r.dst_id = ANY($1::uuid[])
 ), tgt AS (
   SELECT q.id, lastm.meeting_id AS last_mid, (res.dst_id IS NOT NULL) AS resolved,
+         EXISTS (SELECT 1 FROM mn_relations x
+                 WHERE x.dst_type = 'mn.question' AND x.dst_id = q.id AND x.rel IN ('resolves')
+                   AND x.status IN ('rejected','retracted')) AS had_inactive,
          ARRAY(
            SELECT DISTINCT x FROM (
              SELECT jsonb_array_elements_text(
@@ -161,14 +183,17 @@ WITH rr AS (
     LEFT JOIN lastm ON lastm.dst_id = q.id
     LEFT JOIN res ON res.dst_id = q.id
    WHERE q.id = ANY($1::uuid[]) AND q.node_status = 'active'
-     AND (rr.dst_id IS NOT NULL OR res.dst_id IS NOT NULL OR q.source = 'staged')
+     AND (rr.dst_id IS NOT NULL OR res.dst_id IS NOT NULL OR q.source = 'staged'
+          OR EXISTS (SELECT 1 FROM mn_relations x
+                 WHERE x.dst_type = 'mn.question' AND x.dst_id = q.id AND x.rel IN ('resolves')
+                   AND x.status IN ('rejected','retracted')))
 )
 UPDATE mn_open_questions q
    SET metadata = jsonb_set(COALESCE(q.metadata, '{}'::jsonb), '{raised_meeting_ids}', to_jsonb(tgt.merged), true),
        times_raised = GREATEST(cardinality(tgt.merged), COALESCE((q.metadata->>'raised_meeting_ids_legacy_count')::int, 0), 1),
        last_raised_meeting_id = COALESCE(tgt.last_mid, q.last_raised_meeting_id),
        status = CASE WHEN tgt.resolved THEN 'resolved'
-                     WHEN q.status = 'resolved' AND q.source = 'staged'
+                     WHEN q.status = 'resolved' AND (q.source = 'staged' OR tgt.had_inactive)
                        THEN CASE WHEN q.owner_person_id IS NOT NULL THEN 'assigned' ELSE 'open' END
                      ELSE q.status END,
        updated_at = NOW()
@@ -177,10 +202,11 @@ UPDATE mn_open_questions q
   },
 
   // ── 风险：same_as 边把另一端的会议并入提及集合；热度沿用 riskHeatComputer 口径
-  //    heat = 提及会议数 × 严重度系数(1/2/3/4) × (已采取行动 0.4 : 1)；趋势 = 近 30 天 vs 前 30 天 ──
+  //    heat = 提及会议数 × 严重度系数(1/2/3/4) × (已采取行动 0.4 : 1)；趋势 = 近 30 天 vs 前 30 天
+  //    G3.2：threatens / inverse_of 指向的决策 needs_review、或假设被证伪 → × REVIEW_HEAT_BOOST，metadata.review_boost ──
   'mn.risk': {
     table: 'mn_risks',
-    rels: ['same_as'],
+    rels: ['same_as', 'threatens', 'inverse_of'],
     sql: `
 WITH linked AS (
   SELECT r.dst_id AS risk_id, r.meeting_id::text AS mid
@@ -206,7 +232,24 @@ WITH linked AS (
          ) AS merged
     FROM mn_risks k
    WHERE k.id = ANY($1::uuid[]) AND k.node_status = 'active'
-     AND (EXISTS (SELECT 1 FROM linked l WHERE l.risk_id = k.id) OR k.source = 'staged')
+     AND (EXISTS (SELECT 1 FROM linked l WHERE l.risk_id = k.id) OR k.source = 'staged'
+          OR EXISTS (SELECT 1 FROM mn_relations t
+                      WHERE t.src_type = 'mn.risk' AND t.src_id = k.id AND t.status = 'active'
+                        AND t.rel IN ('threatens','inverse_of')))
+), boost AS (
+  SELECT t.id, EXISTS (
+    SELECT 1 FROM mn_relations r
+     WHERE r.src_type = 'mn.risk' AND r.src_id = t.id AND r.status = 'active'
+       AND r.rel IN ('threatens','inverse_of')
+       AND ((r.dst_type = 'mn.decision' AND EXISTS (
+               SELECT 1 FROM mn_relations n
+                WHERE n.rel = 'needs_review' AND n.status = 'active'
+                  AND n.dst_type = 'mn.decision' AND n.dst_id = r.dst_id))
+         OR (r.dst_type = 'mn.assumption' AND EXISTS (
+               SELECT 1 FROM mn_assumptions a
+                WHERE a.id = r.dst_id AND a.node_status = 'active' AND a.verification_state = 'falsified')))
+  ) AS hit
+    FROM tgt t
 ), win AS (
   SELECT t.id,
          count(*) FILTER (WHERE m.meeting_date >= NOW() - INTERVAL '30 days') AS recent,
@@ -217,15 +260,18 @@ WITH linked AS (
    GROUP BY t.id
 )
 UPDATE mn_risks k
-   SET metadata = jsonb_set(COALESCE(k.metadata, '{}'::jsonb), '{mentioned_meeting_ids}', to_jsonb(tgt.merged), true),
+   SET metadata = jsonb_set(
+                    jsonb_set(COALESCE(k.metadata, '{}'::jsonb), '{mentioned_meeting_ids}', to_jsonb(tgt.merged), true),
+                    '{review_boost}', to_jsonb(boost.hit), true),
        mention_count = GREATEST(cardinality(tgt.merged), COALESCE((k.metadata->>'mentioned_meeting_ids_legacy_count')::int, 0), 1),
        heat_score = round((
                       GREATEST(cardinality(tgt.merged), COALESCE((k.metadata->>'mentioned_meeting_ids_legacy_count')::int, 0), 1)
                       * (CASE k.severity WHEN 'low' THEN 1 WHEN 'med' THEN 2 WHEN 'high' THEN 3 ELSE 4 END)
-                      * (CASE WHEN k.action_taken THEN 0.4 ELSE 1 END))::numeric, 2),
+                      * (CASE WHEN k.action_taken THEN 0.4 ELSE 1 END)
+                      * (CASE WHEN boost.hit THEN ${REVIEW_HEAT_BOOST} ELSE 1 END))::numeric, 2),
        trend = CASE WHEN win.recent > win.prev THEN 'up' WHEN win.recent < win.prev THEN 'down' ELSE 'flat' END,
        updated_at = NOW()
-  FROM tgt JOIN win ON win.id = tgt.id
+  FROM tgt JOIN win ON win.id = tgt.id JOIN boost ON boost.id = tgt.id
  WHERE k.id = tgt.id`,
   },
 
