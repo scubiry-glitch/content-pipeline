@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 下一个 goal：**G1.1**
+- 下一个 goal：**G1.2**
 - 最近一轮：2026-12-06T16:16Z 开始
 
 ## 待用户决定
@@ -21,8 +21,8 @@
 | G0.2 计数器派生化 | ✅ | `5713681b` | `axes/_counters.ts`：会议集合存 metadata（`raised_meeting_ids` / `mentioned_meeting_ids`），judgments 用 `linked_meeting_ids`；历史行首次触碰时把旧计数冻结为下限（`*_legacy_count`），不让已有数字变小。persistClaudeAxes 路径计数一律写 1，LLM 自报值进 `metadata.llmClaimed`。consensus_track 先删本会议旧行。本地库事务内实跑 3 次（ROLLBACK），计数均为 1。 |
 | G0.3 节点身份稳定 | ✅ | `19017221` | migration 038（7 张节点表加 `anchor_turns`/`node_status`/`retracted_at`；**列名用 `node_status` 而不是 ADR 的 `status`**，因为 `mn_open_questions.status` 已被占用）；`runs/nodeIdentity.ts`（bigram 相似度 + anchor 重叠匹配、INSERT→按 id upsert 改写、`NodeIdentityWriter`，迁移缺失时退回先删后插）；persistClaudeAxes 7 类节点改为先匹配再写入；getMeetingAxes / composeAnalysis / v_commitment_ledger / v_judgment_reuse 过滤 retracted。本地库事务内实跑：决策 UUID 不变、缺席决策被 retracted、反事实→决策外键保留。**未覆盖**：multi-axis 各 computer（仍为 replaceExisting 先删后插，留给 staged 模式取代）；router 里其它直接查节点表的列表接口尚未过滤 retracted（G3.1 切视图时统一处理）。 |
 | G0.4 历史查询修正 | ✅ | `20e30473` | `loadScopeDecisionHistory` 导出并重写：本场日期/workspace 取自 `v_mn_meeting`，`meeting_date <` 本场，meeting 级运行取所属 scope（无 scope 按 workspace），只看 active，取最近 20 条升序编号；runAxisAll 不再要求 scopeId。openQuestions / riskHeat / reusableJudgments 的合并查找补 workspace 过滤（并只合并 active），composeAnalysis 的 risks 兜底补 workspace 过滤。本地库验证 3 场会议：历史各 20 条，0 条晚于本场或跨 workspace。 |
-| G0.5 scope 关联主体 + 花名册 | ✅ | 见 git log `feat: ADR-005 G0.5` | migration 039（`mn_scopes.entity_id` 可空外键，ON DELETE SET NULL，不回填）已上库；runEngine 花名册改为按会议懒构建并缓存（scope 运行展开到每场会议时也有），跑完逐场 flush；`MN_PERSON_ROSTER` 默认值未改。 |
-| G1.1 mn_relations | ⬜ | | |
+| G0.5 scope 关联主体 + 花名册 | ✅ | `f3e52795` | migration 039（`mn_scopes.entity_id` 可空外键，ON DELETE SET NULL，不回填）已上库；runEngine 花名册改为按会议懒构建并缓存（scope 运行展开到每场会议时也有），跑完逐场 flush；`MN_PERSON_ROSTER` 默认值未改。 |
+| G1.1 mn_relations | ✅ | 见 git log `feat: ADR-005 G1.1` | migration 040 已上库（唯一键用 `COALESCE(meeting_id, 全零 UUID)` 表达式索引，meeting_id 为 NULL 也唯一）；`relations/relationStore.ts`：RELATION_CATALOG（层 + L2 风险等级）、upsert（human/rejected 不覆盖）、按来源替换（来源 = prompt_version 的 stage 前缀）、按端点查询、级联撤回（human 边保留）；NodeIdentityWriter 撤回节点时级联撤回边。本地库事务内验证全部规则。 |
 | G1.2 staged 骨架 + Stage 0 | ⬜ | | |
 | G1.3 Stage 1 骨架抽取 | ⬜ | | |
 | G1.4 Stage 1.5 身份解析 + 落库 | ⬜ | | |
@@ -76,3 +76,4 @@
 - 2026-12-06 G0.3 ✅ 节点身份稳定（migration 038；13 个新单测；meeting-notes 277/277；全量 727/739）
 - 2026-12-06 G0.4 ✅ 历史查询修正（8 个新单测；meeting-notes 285/285；全量 735/747）
 - 2026-12-06 G0.5 ✅ scope 关联主体 + 花名册覆盖 scope 运行（migration 039；4 个新单测；meeting-notes 289/289；全量 739/751）。Phase 0 完成。
+- 2026-12-06 G1.1 ✅ mn_relations + relationStore（migration 040；15 个新单测；meeting-notes 304/304；全量 754/766）

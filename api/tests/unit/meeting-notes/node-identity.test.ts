@@ -152,6 +152,16 @@ describe('persistClaudeAxes · 决策重跑保持 UUID', () => {
     expect(decisions.find((d) => d.id === 'human-1')!.node_status).toBe('active');
     expect(decisions).toHaveLength(3);
   });
+
+  it('撤回节点时级联撤回 mn_relations 中以它为端点的边（G1.1）', async () => {
+    const { deps, calls } = makeDecisionDb([
+      { id: 'old-b', title: '暂停海外招聘', source: 'API Oneshot' },
+    ]);
+    await persistClaudeAxes(deps, M1, root(['先做华东试点']), {});
+    const q = (deps.db.query as any).mock.calls.find((c: any) => /UPDATE mn_relations SET status = 'retracted'/.test(c[0]));
+    expect(q, calls.join('\n')).toBeDefined();
+    expect(q[1]).toEqual(['mn.decision', ['old-b']]);
+  });
 });
 
 describe('读取路径过滤 retracted', () => {

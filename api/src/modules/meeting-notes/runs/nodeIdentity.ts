@@ -10,6 +10,7 @@
 // 人工数据（source 不在 sources 列表里）不加载、不匹配、不改动。
 
 import type { DatabaseAdapter } from '../types.js';
+import { cascadeRetractForEndpoints } from '../relations/relationStore.js';
 
 // ---------- 文本相似度 ----------
 
@@ -171,6 +172,8 @@ export function rewriteInsertWithIdentity(
 
 export interface NodeTableSpec {
   table: string;
+  /** mn_relations 中的节点类型（撤回时级联撤回以它为端点的边） */
+  nodeType: string;
   /** 用于匹配的文本列 */
   textCol: string;
   /** 本会议过滤条件，会议 id 为 $1 */
@@ -180,18 +183,18 @@ export interface NodeTableSpec {
 }
 
 export const NODE_SPECS = {
-  commitments: { table: 'mn_commitments', textCol: 'text', meetingWhere: 'meeting_id = $1::uuid' },
+  commitments: { table: 'mn_commitments', nodeType: 'mn.commitment', textCol: 'text', meetingWhere: 'meeting_id = $1::uuid' },
   decisions: {
-    table: 'mn_decisions',
+    table: 'mn_decisions', nodeType: 'mn.decision',
     textCol: 'title',
     meetingWhere: 'meeting_id = $1::uuid',
     preserveColumns: ['based_on_ids', 'superseded_by_id'],
   },
-  assumptions: { table: 'mn_assumptions', textCol: 'text', meetingWhere: 'meeting_id = $1::uuid' },
-  open_questions: { table: 'mn_open_questions', textCol: 'text', meetingWhere: 'first_raised_meeting_id = $1::uuid' },
-  risks: { table: 'mn_risks', textCol: 'text', meetingWhere: `metadata->>'firstRaisedMeetingId' = $1::text` },
-  judgments: { table: 'mn_judgments', textCol: 'text', meetingWhere: 'abstracted_from_meeting_id = $1::uuid' },
-  counterfactuals: { table: 'mn_counterfactuals', textCol: 'rejected_path', meetingWhere: 'meeting_id = $1::uuid' },
+  assumptions: { table: 'mn_assumptions', nodeType: 'mn.assumption', textCol: 'text', meetingWhere: 'meeting_id = $1::uuid' },
+  open_questions: { table: 'mn_open_questions', nodeType: 'mn.question', textCol: 'text', meetingWhere: 'first_raised_meeting_id = $1::uuid' },
+  risks: { table: 'mn_risks', nodeType: 'mn.risk', textCol: 'text', meetingWhere: `metadata->>'firstRaisedMeetingId' = $1::text` },
+  judgments: { table: 'mn_judgments', nodeType: 'mn.judgment', textCol: 'text', meetingWhere: 'abstracted_from_meeting_id = $1::uuid' },
+  counterfactuals: { table: 'mn_counterfactuals', nodeType: 'mn.counterfactual', textCol: 'rejected_path', meetingWhere: 'meeting_id = $1::uuid' },
 } satisfies Record<string, NodeTableSpec>;
 
 export class NodeIdentityWriter {
@@ -265,6 +268,12 @@ export class NodeIdentityWriter {
         WHERE id = ANY($1::uuid[]) AND node_status <> 'retracted'`,
       [ids],
     );
+    try {
+      await cascadeRetractForEndpoints(this.db, this.spec.nodeType, ids);
+    } catch (e: any) {
+      // mn_relations 未迁移（040）时忽略
+      console.warn(`[nodeIdentity] ${this.spec.nodeType} 级联撤回边失败:`, e?.message);
+    }
     return ids;
   }
 }
