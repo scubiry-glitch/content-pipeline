@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 下一个 goal：**G0.5**
+- 下一个 goal：**G1.1**
 - 最近一轮：2026-12-06T16:16Z 开始
 
 ## 待用户决定
@@ -20,8 +20,8 @@
 | G0.1 CEO 读取契约 | ✅ | `8a3ec8d9` | migration 037（`v_mn_meeting`/`v_commitment_ledger`/`v_judgment_reuse` + `mn_try_timestamptz`）已上库验证；tower/boardroom/war-room/heatmap/compass/g2/g4 改读视图；g5 去重修好。war-room 的 build 计数**新增 mn_tensions（显性分歧）**，因为 judgments.domain 几乎没有 build/disagreement 标签——请用户留意此口径。coord 棱镜在本地库仍为 1：所有承诺都有 person_id，G1.4 引入 raw_name 后才会出现“无主”。 |
 | G0.2 计数器派生化 | ✅ | `5713681b` | `axes/_counters.ts`：会议集合存 metadata（`raised_meeting_ids` / `mentioned_meeting_ids`），judgments 用 `linked_meeting_ids`；历史行首次触碰时把旧计数冻结为下限（`*_legacy_count`），不让已有数字变小。persistClaudeAxes 路径计数一律写 1，LLM 自报值进 `metadata.llmClaimed`。consensus_track 先删本会议旧行。本地库事务内实跑 3 次（ROLLBACK），计数均为 1。 |
 | G0.3 节点身份稳定 | ✅ | `19017221` | migration 038（7 张节点表加 `anchor_turns`/`node_status`/`retracted_at`；**列名用 `node_status` 而不是 ADR 的 `status`**，因为 `mn_open_questions.status` 已被占用）；`runs/nodeIdentity.ts`（bigram 相似度 + anchor 重叠匹配、INSERT→按 id upsert 改写、`NodeIdentityWriter`，迁移缺失时退回先删后插）；persistClaudeAxes 7 类节点改为先匹配再写入；getMeetingAxes / composeAnalysis / v_commitment_ledger / v_judgment_reuse 过滤 retracted。本地库事务内实跑：决策 UUID 不变、缺席决策被 retracted、反事实→决策外键保留。**未覆盖**：multi-axis 各 computer（仍为 replaceExisting 先删后插，留给 staged 模式取代）；router 里其它直接查节点表的列表接口尚未过滤 retracted（G3.1 切视图时统一处理）。 |
-| G0.4 历史查询修正 | ✅ | 见 git log `feat: ADR-005 G0.4` | `loadScopeDecisionHistory` 导出并重写：本场日期/workspace 取自 `v_mn_meeting`，`meeting_date <` 本场，meeting 级运行取所属 scope（无 scope 按 workspace），只看 active，取最近 20 条升序编号；runAxisAll 不再要求 scopeId。openQuestions / riskHeat / reusableJudgments 的合并查找补 workspace 过滤（并只合并 active），composeAnalysis 的 risks 兜底补 workspace 过滤。本地库验证 3 场会议：历史各 20 条，0 条晚于本场或跨 workspace。 |
-| G0.5 scope 关联主体 + 花名册 | ⬜ | | |
+| G0.4 历史查询修正 | ✅ | `20e30473` | `loadScopeDecisionHistory` 导出并重写：本场日期/workspace 取自 `v_mn_meeting`，`meeting_date <` 本场，meeting 级运行取所属 scope（无 scope 按 workspace），只看 active，取最近 20 条升序编号；runAxisAll 不再要求 scopeId。openQuestions / riskHeat / reusableJudgments 的合并查找补 workspace 过滤（并只合并 active），composeAnalysis 的 risks 兜底补 workspace 过滤。本地库验证 3 场会议：历史各 20 条，0 条晚于本场或跨 workspace。 |
+| G0.5 scope 关联主体 + 花名册 | ✅ | 见 git log `feat: ADR-005 G0.5` | migration 039（`mn_scopes.entity_id` 可空外键，ON DELETE SET NULL，不回填）已上库；runEngine 花名册改为按会议懒构建并缓存（scope 运行展开到每场会议时也有），跑完逐场 flush；`MN_PERSON_ROSTER` 默认值未改。 |
 | G1.1 mn_relations | ⬜ | | |
 | G1.2 staged 骨架 + Stage 0 | ⬜ | | |
 | G1.3 Stage 1 骨架抽取 | ⬜ | | |
@@ -60,9 +60,19 @@
 
 ## 阶段总结
 
+### Phase 0 · 地基（G0.0–G0.5，2026-12-06 完成）
+
+- **迁移 037–039 已在本地库执行（各执行两次验证幂等）**：037 最小 L3 视图（`v_mn_meeting` / `v_commitment_ledger` / `v_judgment_reuse` + `mn_try_timestamptz`）；038 节点表 `anchor_turns` / `node_status` / `retracted_at`；039 `mn_scopes.entity_id`。
+- **CEO**：tower / boardroom / war-room / heatmap / compass / g2 / g4 改读视图，g5 去重修好。本地库实测 team 棱镜 0.561（原恒为 0.72），boardroom 有 scope 时 mn 承诺 50 条（原恒为 0）。coord 棱镜仍为 1，要等 G1.4 让承诺允许无主（raw_name）。
+- **幂等**：计数改为"不同会议数"（会议集合存 metadata，历史行冻结旧计数为下限）；consensus_track 不再重复；persistClaudeAxes 7 类节点先匹配再写入，UUID 稳定，缺席节点软删除。
+- **历史查询**：不再引用时间更晚的决策，不跨 workspace；meeting 级运行也能拿到历史决策。
+- **测试**：meeting-notes 256 → 289，全量 708 → 751，失败数保持基线 12 个。
+- **需要用户留意的口径**：①节点软删除列名为 `node_status`（ADR 写的是 `status`，与 `mn_open_questions.status` 冲突）；②war-room 的建设性冲突计数加入了 `mn_tensions`；③multi-axis 各 computer 仍是先删后插，router 中其它直接查节点表的接口未过滤 retracted（计划在 staged 模式 / G3.1 切视图时处理）。
+
 ## 运行日志
 - 2026-12-06T16:16Z G0.0 ✅ 依赖、.env、基线（mn 256/256，全量 696/708）、本地库可连
 - 2026-12-06 G0.1 ✅ CEO 读取契约（migration 037；新增 10 个单测；本地库实跑：team 棱镜 0.561，boardroom 有 scope 时 mn 承诺 50 条）
 - 2026-12-06 G0.2 ✅ 计数器派生化（8 个新单测；meeting-notes 264/264；全量 714/726）
 - 2026-12-06 G0.3 ✅ 节点身份稳定（migration 038；13 个新单测；meeting-notes 277/277；全量 727/739）
 - 2026-12-06 G0.4 ✅ 历史查询修正（8 个新单测；meeting-notes 285/285；全量 735/747）
+- 2026-12-06 G0.5 ✅ scope 关联主体 + 花名册覆盖 scope 运行（migration 039；4 个新单测；meeting-notes 289/289；全量 739/751）。Phase 0 完成。

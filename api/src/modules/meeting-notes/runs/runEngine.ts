@@ -2342,17 +2342,24 @@ export class RunEngine {
           }
         }
 
-        // P2 源头治理：flag 门控，每 run 一份 workspace 花名册（种子 = parse 阶段已 mint 的参会人）
+        // P2 源头治理：flag 门控，每场会议一份 workspace 花名册（种子 = parse 阶段已 mint 的参会人）。
+        // ADR-005 G0.5：scope 运行（project/client/topic/library）展开到每场会议时也构建，
+        // 按会议缓存，跨 axis 复用；flag 默认值不变。
         const usePersonRoster = process.env.MN_PERSON_ROSTER === '1';
-        let personRoster: PersonRoster | null = null;
-        if (usePersonRoster && payload.meetingId) {
-          try {
-            personRoster = await PersonRoster.build(this.deps, payload.meetingId);
-          } catch (e) {
-            console.warn('[runEngine] PersonRoster.build 失败，本 run 回退逐调用造人:', (e as Error).message);
-            personRoster = null;
+        const rosters = new Map<string, PersonRoster | null>();
+        const rosterFor = async (mid: string | null | undefined): Promise<PersonRoster | null> => {
+          if (!usePersonRoster || !mid) return null;
+          if (!rosters.has(mid)) {
+            try {
+              rosters.set(mid, await PersonRoster.build(this.deps, mid));
+            } catch (e) {
+              console.warn(`[runEngine] PersonRoster.build(${mid}) 失败，该会议回退逐调用造人:`, (e as Error).message);
+              rosters.set(mid, null);
+            }
           }
-        }
+          return rosters.get(mid) ?? null;
+        };
+        if (payload.meetingId) await rosterFor(payload.meetingId);
 
         await writeStep('axes', 0, axesToRun.length > 0 ? `准备开始 · ${axesToRun.length} 个维度` : '准备开始');
 
@@ -2413,6 +2420,7 @@ export class RunEngine {
           const meetingIdsForRun: string[] = await this.collectMeetingIdsForScope(payload);
           const r: ComputeResult[] = [];
           for (const mid of meetingIdsForRun) {
+            const roster = await rosterFor(mid);
             const partial = await strategyStorage.run(
               { ...strategyCtx, currentAxis: ax },
               () => runAxisAll(this.deps, ax, {
@@ -2420,7 +2428,7 @@ export class RunEngine {
                 scopeId: payload.scope.id ?? null,
                 scopeKind: payload.scope.kind,
                 replaceExisting: true,
-                personRoster,
+                personRoster: roster,
               }, payload.axis === 'all' ? undefined : payload.subDims),
             );
             r.push(...partial);
@@ -2528,12 +2536,13 @@ export class RunEngine {
         }
 
         // P2 源头治理：axes 全部完成后，flush 本 run 中未解析的人名到 mn_unresolved_mentions
-        if (personRoster && payload.meetingId) {
+        for (const [mid, roster] of rosters) {
+          if (!roster) continue;
           try {
-            const parked = await personRoster.flushUnresolved(this.deps, payload.meetingId);
-            if (parked > 0) console.info(`[runEngine] ${parked} 个未解析人名已入队 mn_unresolved_mentions`);
+            const parked = await roster.flushUnresolved(this.deps, mid);
+            if (parked > 0) console.info(`[runEngine] ${mid.slice(0, 8)}: ${parked} 个未解析人名已入队 mn_unresolved_mentions`);
           } catch (e) {
-            console.warn('[runEngine] flushUnresolved 失败:', (e as Error).message);
+            console.warn(`[runEngine] flushUnresolved(${mid}) 失败:`, (e as Error).message);
           }
         }
 

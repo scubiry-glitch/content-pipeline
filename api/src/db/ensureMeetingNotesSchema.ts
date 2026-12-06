@@ -48,6 +48,7 @@ const FILES = [
   '036-roster-learning.sql',
   '037-ceo-read-contract.sql',
   '038-node-identity.sql',
+  '039-scope-entity-link.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {
