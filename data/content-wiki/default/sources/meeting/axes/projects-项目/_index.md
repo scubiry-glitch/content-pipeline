@@ -3,7 +3,11 @@ type: index
 subtype: axes/projects
 app: meeting-notes
 generatedBy: meeting-axes-generator
+<<<<<<< HEAD
 lastEditedAt: "2026-10-31T21:01:40.295Z"
+=======
+lastEditedAt: "2026-11-30T22:49:29.417Z"
+>>>>>>> b2057a12d8767f16e42d3ab9bde0dec2507238b9
 ---
 
 # 项目轴 · projects
