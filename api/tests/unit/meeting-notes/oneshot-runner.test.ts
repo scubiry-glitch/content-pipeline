@@ -21,28 +21,28 @@ const { parseInnerJson, validateOneshotSchema } = __test__;
 // ── helpers tests ────────────────────────────────────────────
 
 describe('parseInnerJson', () => {
-  it('parses plain JSON', () => {
-    expect(parseInnerJson('{"a":1}')).toEqual({ ok: true, value: { a: 1 } });
+  it('parses plain JSON', async () => {
+    expect(await parseInnerJson('{"a":1}')).toEqual({ ok: true, value: { a: 1 } });
   });
 
-  it('strips ```json fences', () => {
+  it('strips ```json fences', async () => {
     const raw = '```json\n{"x":1}\n```';
-    expect(parseInnerJson(raw)).toEqual({ ok: true, value: { x: 1 } });
+    expect(await parseInnerJson(raw)).toEqual({ ok: true, value: { x: 1 } });
   });
 
-  it('extracts JSON from leading prose', () => {
+  it('extracts JSON from leading prose', async () => {
     const raw = 'Here is the result:\n{"k":"v"}\nThanks.';
-    expect(parseInnerJson(raw)).toEqual({ ok: true, value: { k: 'v' } });
+    expect(await parseInnerJson(raw)).toEqual({ ok: true, value: { k: 'v' } });
   });
 
-  it('returns ok=false on irrecoverable input', () => {
-    const r = parseInnerJson('not json at all');
+  it('returns ok=false on irrecoverable input', async () => {
+    const r = await parseInnerJson('not json at all');
     expect(r.ok).toBe(false);
   });
 });
 
 describe('validateOneshotSchema', () => {
-  it('rejects non-object', () => {
+  it('rejects non-object', async () => {
     const r = validateOneshotSchema(null, 'meeting');
     expect(r.ok).toBe(false);
   });

@@ -294,6 +294,8 @@ async function parseInnerJson(raw: string): Promise<{ ok: true; value: any } | {
       const mod = await import('jsonrepair');
       const repaired = mod.jsonrepair(text);
       const value = JSON.parse(repaired);
+      // jsonrepair 会把纯散文修成 JSON 字符串；只接受修出来的对象/数组
+      if (value === null || typeof value !== 'object') return { ok: false, reason: (e as Error).message };
       console.warn('[parseInnerJson] strict parse failed, jsonRepair salvaged output:', (e as Error).message);
       return { ok: true, value };
     } catch {
