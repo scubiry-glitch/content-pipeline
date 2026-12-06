@@ -1,0 +1,248 @@
+[
+  {
+    "meetingId": "8cc43b7a-7f75-4f12-940b-8ae93f1c6682",
+    "title": "20261204_银联×江苏银行会谈录音文本.txt",
+    "chars": 6730,
+    "staged": {
+      "ok": true,
+      "error": null,
+      "segments": 1,
+      "coveragePct": 100,
+      "failedSegments": 0,
+      "calls": 2,
+      "inputTokens": 94804,
+      "outputTokens": 5916,
+      "ms": 72027,
+      "nodes": 6,
+      "relations": 0,
+      "quoteHitRateAnchored": 0.024,
+      "quoteHitRateTranscript": {
+        "checked": 41,
+        "matched": 36,
+        "rate": 0.878
+      },
+      "relationFillRate": 0,
+      "dropped": {
+        "nodes": 26,
+        "fields": 5,
+        "relations": 9
+      },
+      "retryCalls": 1
+    },
+    "oneshot": {
+      "runId": "b90236bc-8c05-46d7-9741-55e3fe7dcdf6",
+      "calls": 1,
+      "inputTokens": 12205,
+      "outputTokens": 16384,
+      "ms": 134656,
+      "nodes": 17,
+      "relations": 0,
+      "quoteHitRateTranscript": {
+        "checked": 16,
+        "matched": 16,
+        "rate": 1
+      },
+      "loss": {
+        "outputTruncated": true,
+        "condensed": false,
+        "droppedPct": 0
+      }
+    }
+  },
+  {
+    "meetingId": "28792ed3-5b65-42bb-9877-517ac90faf3c",
+    "title": "20261113100656-转写_赵一濛(千丈松)的快速会议-逐字稿文本-1.md",
+    "chars": 16024,
+    "staged": {
+      "ok": true,
+      "error": null,
+      "segments": 1,
+      "coveragePct": 100,
+      "failedSegments": 0,
+      "calls": 2,
+      "inputTokens": 20528,
+      "outputTokens": 4404,
+      "ms": 36033,
+      "nodes": 36,
+      "relations": 9,
+      "quoteHitRateAnchored": 0.936,
+      "quoteHitRateTranscript": {
+        "checked": 47,
+        "matched": 37,
+        "rate": 0.787
+      },
+      "relationFillRate": 0.478,
+      "dropped": {
+        "nodes": 0,
+        "fields": 1,
+        "relations": 2
+      },
+      "retryCalls": 1
+    },
+    "oneshot": {
+      "runId": "a771ba46-9b2e-4653-871b-64117b5992cf",
+      "calls": 1,
+      "inputTokens": 17789,
+      "outputTokens": 16384,
+      "ms": 134403,
+      "nodes": 0,
+      "relations": 0,
+      "quoteHitRateTranscript": {
+        "checked": 14,
+        "matched": 12,
+        "rate": 0.857
+      },
+      "loss": {
+        "outputTruncated": true,
+        "condensed": false,
+        "droppedPct": 0
+      }
+    }
+  },
+  {
+    "meetingId": "d793ada9-84d3-4e46-a53f-c3404a91de4c",
+    "title": "0508杭州集中式省心租业务分享",
+    "chars": 22722,
+    "staged": {
+      "ok": true,
+      "error": null,
+      "segments": 2,
+      "coveragePct": 100,
+      "failedSegments": 0,
+      "calls": 3,
+      "inputTokens": 80771,
+      "outputTokens": 7872,
+      "ms": 48531,
+      "nodes": 56,
+      "relations": 5,
+      "quoteHitRateAnchored": 0.953,
+      "quoteHitRateTranscript": {
+        "checked": 64,
+        "matched": 56,
+        "rate": 0.875
+      },
+      "relationFillRate": 0.391,
+      "dropped": {
+        "nodes": 0,
+        "fields": 0,
+        "relations": 3
+      },
+      "retryCalls": 1
+    },
+    "oneshot": {
+      "runId": "e616217f-8400-4a74-a896-ebca1c2dc3ac",
+      "calls": 1,
+      "inputTokens": 22285,
+      "outputTokens": 12977,
+      "ms": 2578711,
+      "nodes": 0,
+      "relations": 0,
+      "quoteHitRateTranscript": {
+        "checked": 12,
+        "matched": 8,
+        "rate": 0.667
+      },
+      "loss": {
+        "outputTruncated": false,
+        "condensed": false,
+        "droppedPct": 0
+      }
+    }
+  },
+  {
+    "meetingId": "89815a03-5a84-41dd-aae4-6900d863b524",
+    "title": "中国经济周刊与清华五道口",
+    "chars": 33684,
+    "staged": {
+      "ok": true,
+      "error": null,
+      "segments": 2,
+      "coveragePct": 100,
+      "failedSegments": 0,
+      "calls": 3,
+      "inputTokens": 106764,
+      "outputTokens": 7327,
+      "ms": 63896,
+      "nodes": 49,
+      "relations": 9,
+      "quoteHitRateAnchored": 0.431,
+      "quoteHitRateTranscript": {
+        "checked": 58,
+        "matched": 32,
+        "rate": 0.552
+      },
+      "relationFillRate": 0.4,
+      "dropped": {
+        "nodes": 0,
+        "fields": 33,
+        "relations": 0
+      },
+      "retryCalls": 1
+    },
+    "oneshot": {
+      "runId": "7af93e6c-91d8-4c4b-b6d4-70c41830dd5c",
+      "calls": 1,
+      "inputTokens": 29002,
+      "outputTokens": 14227,
+      "ms": 1604491,
+      "nodes": 0,
+      "relations": 0,
+      "quoteHitRateTranscript": {
+        "checked": 12,
+        "matched": 4,
+        "rate": 0.333
+      },
+      "loss": {
+        "outputTruncated": false,
+        "condensed": false,
+        "droppedPct": 0
+      }
+    }
+  },
+  {
+    "meetingId": "92b39c2e-c30e-4c63-a2e3-ca878bf9ec49",
+    "title": "文字记录：业务系统及营销工作规划 -API Oneshot",
+    "chars": 50329,
+    "staged": {
+      "ok": true,
+      "error": null,
+      "segments": 3,
+      "coveragePct": 100,
+      "failedSegments": 0,
+      "calls": 4,
+      "inputTokens": 41326,
+      "outputTokens": 10463,
+      "ms": 81599,
+      "nodes": 72,
+      "relations": 13,
+      "quoteHitRateAnchored": 0.954,
+      "quoteHitRateTranscript": {
+        "checked": 87,
+        "matched": 56,
+        "rate": 0.644
+      },
+      "relationFillRate": 0.442,
+      "dropped": {
+        "nodes": 0,
+        "fields": 2,
+        "relations": 2
+      },
+      "retryCalls": 1
+    },
+    "oneshot": {
+      "runId": "15b7fe5c-e35e-444a-b112-c30d277885bc",
+      "calls": 1,
+      "inputTokens": 42571,
+      "outputTokens": 15276,
+      "ms": 497918,
+      "nodes": 0,
+      "relations": 0,
+      "quoteHitRateTranscript": null,
+      "loss": {
+        "outputTruncated": false,
+        "condensed": false,
+        "droppedPct": 0
+      }
+    }
+  }
+]
