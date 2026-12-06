@@ -3,12 +3,12 @@ type: index
 subtype: axes
 app: meeting-notes
 generatedBy: meeting-axes-generator
-lastEditedAt: "2026-08-04T04:00:01.188Z"
+lastEditedAt: "2026-11-30T22:49:29.896Z"
 ---
 
 # 跨会议 4 轴聚合
 
-共 3689 行数据 · 4 轴 · 21 个 deliverable
+共 3747 行数据 · 4 轴 · 21 个 deliverable
 
 ## 轴入口
 
