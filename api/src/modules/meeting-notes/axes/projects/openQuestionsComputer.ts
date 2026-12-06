@@ -1,6 +1,7 @@
 // axes/projects/openQuestionsComputer.ts — 开放问题 (open_questions)
 //
-// 抽取本会议提出但未决议的问题；若 scope 下已有相似 question 则 times_raised +1
+// 抽取本会议提出但未决议的问题；若 scope 下已有相似 question 则把本会议并入 raised_meeting_ids，
+// times_raised = 不同会议数（ADR-005 G0.2，重跑幂等）
 // 简易相似判定：PR3 用纯文本完全匹配 + lower-trim；PR5+ 可升级 embedding 去重
 
 import { loadMeetingBundle } from '../../parse/claimExtractor.js';
@@ -8,6 +9,7 @@ import { ensurePersonByName } from '../../parse/participantExtractor.js';
 import { extractListOverChunks, emptyResult, normalizeScopeIdForPersist, pushErrorSample, type ComputeArgs, type ComputeResult } from '../_shared.js';
 import { FEW_SHOT_HEADER, EX_OPEN_QUESTIONS } from '../_examples.js';
 import type { MeetingNotesDeps } from '../../types.js';
+import { addMeetingToSet } from '../_counters.js';
 
 interface ExtractedQuestion {
   text: string;
@@ -53,7 +55,7 @@ export async function computeOpenQuestions(
       const normalized = normalizeText(text);
       // 同 scope 下相似问题累加；P0 数据源契约：只跟 LLM 自己产出的合并，不动 manual_import
       const existing = await deps.db.query(
-        `SELECT id, times_raised FROM mn_open_questions
+        `SELECT id, times_raised, metadata, first_raised_meeting_id, last_raised_meeting_id FROM mn_open_questions
           WHERE COALESCE(scope_id::text,'') = COALESCE($1::text,'')
             AND lower(btrim(regexp_replace(text, '\\s+', ' ', 'g'))) = $2
             AND source = 'llm_extracted'
@@ -61,17 +63,21 @@ export async function computeOpenQuestions(
         [persistScopeId, normalized],
       );
       if (existing.rows.length > 0) {
-        const id = existing.rows[0].id;
-        const nextCount = Number(existing.rows[0].times_raised ?? 1) + 1;
+        const row = existing.rows[0];
+        const { metadata, count: nextCount } = addMeetingToSet(row.metadata, 'raised_meeting_ids', bundle.meetingId, {
+          legacyCount: row.times_raised,
+          seed: [row.first_raised_meeting_id, row.last_raised_meeting_id],
+        });
         const nextStatus = nextCount >= 3 && !ownerId ? 'chronic' : 'open';
         await deps.db.query(
           `UPDATE mn_open_questions
               SET times_raised = $2,
                   last_raised_meeting_id = $3,
                   status = $4,
+                  metadata = $5::jsonb,
                   updated_at = NOW()
             WHERE id = $1`,
-          [id, nextCount, bundle.meetingId, nextStatus],
+          [row.id, nextCount, bundle.meetingId, nextStatus, JSON.stringify(metadata)],
         );
         out.updated += 1;
       } else {
@@ -81,8 +87,8 @@ export async function computeOpenQuestions(
         await deps.db.query(
           `INSERT INTO mn_open_questions
              (scope_id, text, category, status, times_raised,
-              first_raised_meeting_id, last_raised_meeting_id, owner_person_id, workspace_id)
-           VALUES ($1, $2, $3, $4, 1, $5::uuid, $5::uuid, $6,
+              first_raised_meeting_id, last_raised_meeting_id, owner_person_id, metadata, workspace_id)
+           VALUES ($1, $2, $3, $4, 1, $5::uuid, $5::uuid, $6, $7::jsonb,
                    (SELECT workspace_id FROM assets WHERE id = $5::text))`,
           [
             persistScopeId,
@@ -91,6 +97,7 @@ export async function computeOpenQuestions(
             ownerId ? 'assigned' : 'open',
             bundle.meetingId,
             ownerId,
+            JSON.stringify({ raised_meeting_ids: [bundle.meetingId] }),
           ],
         );
         out.created += 1;

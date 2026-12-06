@@ -17,6 +17,14 @@ export async function computeConsensusTrack(
   if (!args.meetingId) return out;
   const scopeId = normalizeScopeIdForPersist(args);
 
+  // 重跑幂等（ADR-005 G0.2）：先删本会议在同一 scope 下的旧行再插入
+  await deps.db.query(
+    `DELETE FROM mn_consensus_tracks
+      WHERE meeting_id = $1
+        AND COALESCE(scope_id::text, '') = COALESCE($2::text, '')`,
+    [args.meetingId, scopeId],
+  );
+
   // topics = 这场会上提出的 open_questions topic + decisions title 的并集
   const r = await deps.db.query(
     `SELECT DISTINCT text AS topic

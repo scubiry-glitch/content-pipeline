@@ -57,15 +57,15 @@ export async function computeReusableJudgments(
       );
       if (existing.rows.length > 0) {
         const id = existing.rows[0].id;
-        const linked: string[] = existing.rows[0].linked_meeting_ids ?? [];
-        if (!linked.includes(bundle.meetingId)) linked.push(bundle.meetingId);
+        // reuse_count = linked_meeting_ids 去重后的会议数（ADR-005 G0.2：重跑同一场会议不再 +1）
+        const linked = Array.from(new Set([...(existing.rows[0].linked_meeting_ids ?? []), bundle.meetingId].map(String)));
         await deps.db.query(
           `UPDATE mn_judgments
-              SET reuse_count = reuse_count + 1,
-                  linked_meeting_ids = $2::uuid[],
+              SET reuse_count = $2,
+                  linked_meeting_ids = $3::uuid[],
                   updated_at = NOW()
             WHERE id = $1`,
-          [id, linked],
+          [id, linked.length, linked],
         );
         out.updated += 1;
       } else {

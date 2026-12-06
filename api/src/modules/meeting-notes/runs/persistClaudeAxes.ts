@@ -459,12 +459,18 @@ async function persistOpenQuestions(
           String(it?.text ?? '').trim() || '(empty question)',
           mapCategory(it?.category),
           mapStatus(it?.status),
-          Math.max(1, Number(it?.timesRaised) || 1),
+          // 计数只由会议集合派生（ADR-005 G0.2）；LLM 自报的 timesRaised 仅留档
+          1,
           meetingIdUuid,
           meetingIdUuid, // 单场会议 first==last
           ownerId,
           toTs(it?.due),
-          JSON.stringify({ src_id: it?.id ?? null, note: it?.note ?? null }),
+          JSON.stringify({
+            src_id: it?.id ?? null,
+            note: it?.note ?? null,
+            raised_meeting_ids: [meetingIdUuid],
+            llmClaimed: it?.timesRaised != null ? { timesRaised: Number(it.timesRaised) || null } : undefined,
+          }),
           SOURCE(),
         ],
       );
@@ -491,7 +497,7 @@ async function persistRisks(
         [
           String(it?.text ?? '').trim() || '(empty risk)',
           mapSeverity(it?.severity, true),
-          Math.max(1, Number(it?.mentions) || 1),
+          1, // mention_count 由 mentioned_meeting_ids 派生（ADR-005 G0.2）
           clampNumber(it?.heat, 0, 1, 0.5),
           mapTrend(it?.trend),
           Boolean(it?.hasAction),
@@ -500,6 +506,8 @@ async function persistRisks(
             firstRaisedMeetingId: meetingIdStr, // claude-cli 模式 cleanup 时按这个查
             action: it?.action ?? null,
             meetings: Number(it?.meetings) || 1,
+            mentioned_meeting_ids: [meetingIdStr],
+            llmClaimed: it?.mentions != null ? { mentions: Number(it.mentions) || null } : undefined,
           }),
           SOURCE(),
           meetingIdStr, // for workspace_id subquery
@@ -531,10 +539,15 @@ async function persistJudgments(
           meetingIdUuid,
           String(it?.domain ?? '').slice(0, 80) || null,
           clampNumber(it?.generalityScore, 0, 1, 0.5),
-          Math.max(0, Number(it?.reuseCount) || 0),
+          1, // reuse_count = |linked_meeting_ids|（ADR-005 G0.2）；LLM 自报值仅留档
           [meetingIdUuid], // linked_meeting_ids 至少包含当前会议自己, 否则
                            //   getMeetingAxes 的 WHERE $1 = ANY(linked_meeting_ids) 永远查不到
-          JSON.stringify({ src_id: it?.id ?? null, abstractedFrom: it?.abstractedFrom ?? null, author: it?.author ?? null }),
+          JSON.stringify({
+            src_id: it?.id ?? null,
+            abstractedFrom: it?.abstractedFrom ?? null,
+            author: it?.author ?? null,
+            llmClaimed: it?.reuseCount != null ? { reuseCount: Number(it.reuseCount) || 0 } : undefined,
+          }),
           SOURCE(),
         ],
       );

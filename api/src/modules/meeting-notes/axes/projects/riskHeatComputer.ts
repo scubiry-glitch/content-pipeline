@@ -1,12 +1,14 @@
 // axes/projects/riskHeatComputer.ts — 风险热度 (risk_heat)
 //
 // heat_score = mention_count × severity_factor × (1 if !action_taken else 0.4)
+// mention_count = 提到它的不同会议数（metadata.mentioned_meeting_ids，ADR-005 G0.2，重跑幂等）
 // severity_factor: low=1, med=2, high=3, critical=4
 
 import { loadMeetingBundle } from '../../parse/claimExtractor.js';
 import { extractListOverChunks, emptyResult, normalizeScopeIdForPersist, pushErrorSample, type ComputeArgs, type ComputeResult } from '../_shared.js';
 import { FEW_SHOT_HEADER, EX_RISK_HEAT } from '../_examples.js';
 import type { MeetingNotesDeps } from '../../types.js';
+import { addMeetingToSet } from '../_counters.js';
 
 interface ExtractedRisk {
   text: string;
@@ -68,7 +70,7 @@ export async function computeRiskHeat(
       const taken = item.action_taken ?? false;
       // P0 数据源契约：只跟 LLM 自己的合并
       const existing = await deps.db.query(
-        `SELECT id, mention_count FROM mn_risks
+        `SELECT id, mention_count, metadata FROM mn_risks
           WHERE COALESCE(scope_id::text,'') = COALESCE($1::text,'')
             AND lower(text) = lower($2)
             AND source = 'llm_extracted'
@@ -76,7 +78,10 @@ export async function computeRiskHeat(
         [persistScopeId, text],
       );
       if (existing.rows.length > 0) {
-        const mentions = Number(existing.rows[0].mention_count ?? 1) + 1;
+        const row = existing.rows[0];
+        const { metadata, count: mentions } = addMeetingToSet(row.metadata, 'mentioned_meeting_ids', bundle.meetingId, {
+          legacyCount: row.mention_count,
+        });
         const heat = mentions * (SEVERITY_FACTOR[sev] || 2) * (taken ? 0.4 : 1);
         await deps.db.query(
           `UPDATE mn_risks
@@ -85,9 +90,10 @@ export async function computeRiskHeat(
                   action_taken = $4,
                   trend = $5,
                   heat_score = $6,
+                  metadata = $7::jsonb,
                   updated_at = NOW()
             WHERE id = $1`,
-          [existing.rows[0].id, mentions, sev, taken, item.trend ?? 'flat', heat],
+          [row.id, mentions, sev, taken, item.trend ?? 'flat', heat, JSON.stringify(metadata)],
         );
         out.updated += 1;
       } else {
@@ -97,10 +103,11 @@ export async function computeRiskHeat(
         // 显式用 subquery 从 assets.workspace_id 注入, 与 persistClaudeAxes 同样思路.
         await deps.db.query(
           `INSERT INTO mn_risks
-             (scope_id, text, severity, mention_count, heat_score, trend, action_taken, workspace_id)
-           VALUES ($1, $2, $3, 1, $4, $5, $6,
-                   (SELECT workspace_id FROM assets WHERE id::text = $7::text))`,
-          [persistScopeId, text, sev, heat, item.trend ?? 'flat', taken, bundle.meetingId],
+             (scope_id, text, severity, mention_count, heat_score, trend, action_taken, metadata, workspace_id)
+           VALUES ($1, $2, $3, 1, $4, $5, $6, $7::jsonb,
+                   (SELECT workspace_id FROM assets WHERE id::text = $8::text))`,
+          [persistScopeId, text, sev, heat, item.trend ?? 'flat', taken,
+           JSON.stringify({ mentioned_meeting_ids: [bundle.meetingId] }), bundle.meetingId],
         );
         out.created += 1;
       }
