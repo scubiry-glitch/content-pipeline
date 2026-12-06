@@ -77,6 +77,39 @@ describe('runStagedMode · Stage 0', () => {
     const m15 = metas.find((m) => m.stage15)!.stage15;
     expect(m15).toMatchObject({ peopleUnresolved: 1, unresolvedPeople: ['王五'] });
     expect(steps.some((s) => /Stage 1\.5 完成/.test(s))).toBe(true);
+    // Stage 4：校验报告写入 mn_runs.metadata.qualityReport（顶层），staged.stage4 留摘要
+    const qr = sqls.find((x) => /UPDATE mn_runs/i.test(x.sql) && /qualityReport/.test(x.sql))!;
+    expect(qr).toBeDefined();
+    expect(JSON.parse(qr.params[1])).toMatchObject({ version: 'stage4@v1', dropped: { nodes: 0 }, retry: { calls: 0 } });
+    expect(metas.find((m) => m.stage4)!.stage4).toMatchObject({ droppedNodes: 0, retryCalls: 0 });
+    expect(steps.some((s) => /Stage 4/.test(s))).toBe(true);
+  });
+
+  it('Stage 4 在落库前执行：没有有效证据的节点不落库', async () => {
+    const sqls: Array<{ sql: string; params: any[] }> = [];
+    const query = vi.fn(async (sql: string, params: any[] = []) => {
+      sqls.push({ sql, params });
+      if (/FROM assets/i.test(sql) && !/content_entities/.test(sql)) {
+        return { rows: [{ id: M, title: '周会', content: '张三：华东试点进展如何？\n李四：贝壳那边已经签了。', metadata: {}, workspace_id: 'ws-1' }] };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    vi.spyOn(PersonRoster, 'build').mockRejectedValue(new Error('no roster'));
+    const deps = baseDeps(query);
+    deps.llm.completeWithSystem = vi.fn()
+      .mockResolvedValueOnce(JSON.stringify({
+        commitments: [
+          { localId: 'C1', text: '跟进贝壳合同', owner: { name: '李四', refId: null }, anchorTurns: [2], quote: '贝壳那边已经签了' },
+          { localId: 'C2', text: '编造的承诺', owner: { name: '王五', refId: null }, anchorTurns: [9] },
+        ],
+      }))
+      .mockResolvedValueOnce(JSON.stringify({ fixes: [] })); // 修复调用：找不到证据
+    const out = await stagedRunner.runStagedMode(deps, { runId: 'run-2', meetingId: M, writeStep: async () => {} });
+    expect(deps.llm.completeWithSystem).toHaveBeenCalledTimes(2);
+    expect(out.stage4.report.dropped.nodes).toBe(1);
+    const ins = sqls.filter((x) => /INSERT INTO mn_commitments/.test(x.sql));
+    expect(ins).toHaveLength(1);
+    expect(ins[0].params).not.toContain('编造的承诺');
   });
 
   it('会议没有内容时抛错（run 标 failed）', async () => {

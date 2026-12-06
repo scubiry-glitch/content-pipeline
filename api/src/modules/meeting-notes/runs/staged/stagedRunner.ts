@@ -2,8 +2,9 @@
 //
 // Stage 0  准备上下文 ─── 纯代码（stage0.ts）
 // Stage 1  骨架抽取 ───── LLM（stage1.ts）
+// Stage 4  校验 ───────── 纯代码 + 至多 1 次修复调用（stage4.ts）；Phase 1 先放在 1 → 1.5 之间，保证落库节点有有效证据
 // Stage 1.5 身份解析 ──── 纯代码 + 落库（stage15.ts）
-// Stage 2 / 3 / 4 / 5 ─── 后续 goal
+// Stage 2 / 3 / 5 ─────── 后续 goal
 //
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
 
@@ -12,6 +13,7 @@ import { PersonRoster } from '../personRoster.js';
 import { buildStage0, type Stage0Result } from './stage0.js';
 import { runStage1, type Stage1Result } from './stage1.js';
 import { resolveIdentities, persistStagedSkeleton, type PersistResult } from './stage15.js';
+import { runStage4, type Stage4Result, type QualityReport } from './stage4.js';
 
 export type StagedStepKey = 'ingest' | 'segment' | 'dispatch' | 'dec' | 'axes' | 'synth' | 'render';
 
@@ -24,6 +26,7 @@ export interface StagedContext {
 export interface StagedRunResult {
   stage0: Stage0Result;
   stage1: Stage1Result;
+  stage4: Stage4Result;
   persisted: PersistResult;
 }
 
@@ -48,6 +51,20 @@ export async function mergeStagedMetadata(
     );
   } catch (e) {
     console.warn('[stagedRunner] metadata.staged 写入失败:', (e as Error).message);
+  }
+}
+
+/** 质量报告写到 mn_runs.metadata.qualityReport（顶层，评估脚本 / 前端直接读） */
+export async function writeQualityReport(deps: MeetingNotesDeps, runId: string, report: QualityReport): Promise<void> {
+  try {
+    await deps.db.query(
+      `UPDATE mn_runs
+          SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('qualityReport', $2::jsonb)
+        WHERE id = $1`,
+      [runId, JSON.stringify(report)],
+    );
+  } catch (e) {
+    console.warn('[stagedRunner] metadata.qualityReport 写入失败:', (e as Error).message);
   }
 }
 
@@ -138,9 +155,35 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
   }
   await ctx.writeStep('dispatch', 1.0, `staged · Stage 1 完成：${stage1.stats.nodes} 个节点 / ${stage1.stats.relations} 条关系`);
 
+  // ── Stage 4 校验（落库前）────────────────────────────────
+  await ctx.writeStep('dec', 0.05, 'staged · Stage 4 校验骨架证据');
+  const stage4 = await runStage4(deps, {
+    skeleton: stage1.skeleton,
+    stage0,
+    retry: process.env.MN_STAGED_STAGE4_RETRY !== '0',
+  });
+  await writeQualityReport(deps, ctx.runId, stage4.report);
+  await mergeStagedMetadata(deps, ctx.runId, {
+    stage4: {
+      quoteHitRate: stage4.report.quotes.hitRate,
+      relationFillRate: stage4.report.relations.fillRate,
+      droppedNodes: stage4.report.dropped.nodes,
+      droppedFields: stage4.report.dropped.fields,
+      droppedRelations: stage4.report.dropped.relations,
+      retryCalls: stage4.report.retry.calls,
+    },
+  });
+  const q = stage4.report.quotes;
+  await ctx.writeStep(
+    'dec',
+    0.1,
+    `staged · Stage 4 完成：引文命中 ${q.matched}/${q.checked}，丢弃节点 ${stage4.report.dropped.nodes} / ` +
+      `字段 ${stage4.report.dropped.fields} / 关系 ${stage4.report.dropped.relations}`,
+  );
+
   // ── Stage 1.5 身份解析 + 落库 ────────────────────────────
-  await ctx.writeStep('dec', 0.1, 'staged · Stage 1.5 身份解析 + 落库');
-  const resolved = resolveIdentities(stage1.skeleton, { stage0, roster });
+  await ctx.writeStep('dec', 0.15, 'staged · Stage 1.5 身份解析 + 落库');
+  const resolved = resolveIdentities(stage4.skeleton, { stage0, roster });
   const persisted = await persistStagedSkeleton(deps, {
     meetingId: ctx.meetingId,
     workspaceId: asset.workspace_id ? String(asset.workspace_id) : null,
@@ -165,5 +208,5 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
       `关系 ${persisted.relations.written} 条`,
   );
 
-  return { stage0, stage1, persisted };
+  return { stage0, stage1, stage4, persisted };
 }
