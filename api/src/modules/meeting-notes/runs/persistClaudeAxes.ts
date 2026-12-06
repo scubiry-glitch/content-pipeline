@@ -14,6 +14,10 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { MeetingNotesDeps } from '../types.js';
+import { NodeIdentityWriter, NODE_SPECS, extractAnchorTurns } from './nodeIdentity.js';
+
+/** LLM 自动生成器的 source；只有这些行参与重跑覆盖 / 节点匹配，人工数据不动 */
+const AUTO_SOURCES = ['claude_cli', 'API Oneshot'];
 
 // ============================================================
 // 入参 / 工具
@@ -185,22 +189,14 @@ export async function persistClaudeAxes(
   //   抽取（'manual_import'/'human_edit'/'llm_extracted' 等）不动。
   //   历史快照在 mn_axis_versions 里另存（versionStore.snapshot），需要回看
   //   旧版本走 GET /versions/meeting/all 或顶栏 📚 版本 入口。
-  const AUTO_SOURCES = ['claude_cli', 'API Oneshot'];
+  // 决策/承诺/假设/问题/风险/判断/反事实 不在这里删：改由 NodeIdentityWriter 先匹配再写入，
+  // 沿用旧 UUID，没再出现的标 retracted（ADR-005 §5.1 / G0.3）。
   const cleanupQueries = [
-    `DELETE FROM mn_commitments        WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
     `DELETE FROM mn_role_trajectory_points WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
     `DELETE FROM mn_speech_quality     WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
     `DELETE FROM mn_silence_signals    WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
-    `DELETE FROM mn_decisions          WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
-    `DELETE FROM mn_assumptions        WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
-    // mn_open_questions 没有 meeting_id 列；按 first_raised_meeting_id 清理
-    `DELETE FROM mn_open_questions     WHERE first_raised_meeting_id = $1::uuid AND source = ANY($2::text[])`,
-    // mn_risks 也没有 meeting_id；按 metadata.firstRaisedMeetingId 清理（claude-cli 模式我们写在 metadata 里）
-    `DELETE FROM mn_risks              WHERE metadata->>'firstRaisedMeetingId' = $1 AND source = ANY($2::text[])`,
-    `DELETE FROM mn_judgments          WHERE abstracted_from_meeting_id = $1::uuid AND source = ANY($2::text[])`,
     `DELETE FROM mn_mental_model_invocations WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
     `DELETE FROM mn_cognitive_biases   WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
-    `DELETE FROM mn_counterfactuals    WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
     `DELETE FROM mn_evidence_grades    WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
     `DELETE FROM mn_decision_quality   WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
     `DELETE FROM mn_meeting_necessity  WHERE meeting_id = $1::uuid AND source = ANY($2::text[])`,
@@ -260,11 +256,12 @@ async function persistCommitments(
   rows: any[],
   pmap: Record<string, string>,
 ): Promise<void> {
+  const writer = await NodeIdentityWriter.load(deps.db, NODE_SPECS.commitments, meetingIdUuid, AUTO_SOURCES);
   for (const it of rows) {
     const personId = resolvePersonId(it?.who, pmap);
     if (!personId) continue;
     try {
-      await deps.db.query(
+      await writer.write(
         `INSERT INTO mn_commitments
            (meeting_id, person_id, text, due_at, state, progress, evidence_refs, source)
          VALUES ($1::uuid, $2::uuid, $3, $4::timestamptz, $5, $6, $7::jsonb, $8)`,
@@ -278,10 +275,17 @@ async function persistCommitments(
           JSON.stringify({ src_id: it?.id ?? null }),
           SOURCE(),
         ],
+        String(it?.what ?? '').trim() || '(no text)',
+        extractAnchorTurns(it),
       );
     } catch (e: any) {
       console.warn('[persistClaudeAxes] commitments insert failed:', e?.message);
     }
+  }
+  try {
+    await writer.finish();
+  } catch (e: any) {
+    console.warn('[persistClaudeAxes] commitments retract failed:', e?.message);
   }
 }
 
@@ -379,10 +383,11 @@ async function persistDecisions(
   rows: any[],
   pmap: Record<string, string>,
 ): Promise<void> {
+  const writer = await NodeIdentityWriter.load(deps.db, NODE_SPECS.decisions, meetingIdUuid, AUTO_SOURCES);
   for (const it of rows) {
     const proposerId = resolvePersonId(it?.who, pmap);
     try {
-      await deps.db.query(
+      await writer.write(
         `INSERT INTO mn_decisions
            (meeting_id, title, proposer_person_id, based_on_ids, superseded_by_id,
             confidence, is_current, rationale, metadata, source)
@@ -398,10 +403,17 @@ async function persistDecisions(
           JSON.stringify({ src_id: it?.id ?? null, supersededBy: it?.supersededBy ?? null }),
           SOURCE(),
         ],
+        String(it?.title ?? '').slice(0, 400) || '(untitled decision)',
+        extractAnchorTurns(it),
       );
     } catch (e: any) {
       console.warn('[persistClaudeAxes] decisions insert failed:', e?.message);
     }
+  }
+  try {
+    await writer.finish();
+  } catch (e: any) {
+    console.warn('[persistClaudeAxes] decisions retract failed:', e?.message);
   }
 }
 
@@ -411,10 +423,11 @@ async function persistAssumptions(
   rows: any[],
   pmap: Record<string, string>,
 ): Promise<void> {
+  const writer = await NodeIdentityWriter.load(deps.db, NODE_SPECS.assumptions, meetingIdUuid, AUTO_SOURCES);
   for (const it of rows) {
     const verifierId = resolvePersonId(it?.verifier, pmap);
     try {
-      await deps.db.query(
+      await writer.write(
         `INSERT INTO mn_assumptions
            (meeting_id, text, evidence_grade, verification_state, verifier_person_id,
             due_at, underpins_decision_ids, confidence, metadata, source)
@@ -431,10 +444,17 @@ async function persistAssumptions(
           JSON.stringify({ src_id: it?.id ?? null, underpinsRaw: it?.underpins ?? [] }),
           SOURCE(),
         ],
+        String(it?.text ?? '').trim() || '(empty assumption)',
+        extractAnchorTurns(it),
       );
     } catch (e: any) {
       console.warn('[persistClaudeAxes] assumptions insert failed:', e?.message);
     }
+  }
+  try {
+    await writer.finish();
+  } catch (e: any) {
+    console.warn('[persistClaudeAxes] assumptions retract failed:', e?.message);
   }
 }
 
@@ -444,10 +464,11 @@ async function persistOpenQuestions(
   rows: any[],
   pmap: Record<string, string>,
 ): Promise<void> {
+  const writer = await NodeIdentityWriter.load(deps.db, NODE_SPECS.open_questions, meetingIdUuid, AUTO_SOURCES);
   for (const it of rows) {
     const ownerId = resolvePersonId(it?.owner, pmap);
     try {
-      await deps.db.query(
+      await writer.write(
         // workspace_id: trigger 037 期望从 scope_id 反查, 但本表 INSERT 不带 scope_id;
         // 走 subquery 从 assets.workspace_id 显式注入, 避开 NOT NULL 违规.
         `INSERT INTO mn_open_questions
@@ -473,10 +494,17 @@ async function persistOpenQuestions(
           }),
           SOURCE(),
         ],
+        String(it?.text ?? '').trim() || '(empty question)',
+        extractAnchorTurns(it),
       );
     } catch (e: any) {
       console.warn('[persistClaudeAxes] open_questions insert failed:', e?.message);
     }
+  }
+  try {
+    await writer.finish();
+  } catch (e: any) {
+    console.warn('[persistClaudeAxes] open_questions retract failed:', e?.message);
   }
 }
 
@@ -486,9 +514,10 @@ async function persistRisks(
   meetingIdStr: string,
   rows: any[],
 ): Promise<void> {
+  const writer = await NodeIdentityWriter.load(deps.db, NODE_SPECS.risks, meetingIdStr, AUTO_SOURCES);
   for (const it of rows) {
     try {
-      await deps.db.query(
+      await writer.write(
         // workspace_id: 同 mn_open_questions, 用 subquery 从 meeting 关联的 asset 取
         `INSERT INTO mn_risks
            (text, severity, mention_count, heat_score, trend, action_taken, metadata, source, workspace_id)
@@ -512,12 +541,19 @@ async function persistRisks(
           SOURCE(),
           meetingIdStr, // for workspace_id subquery
         ],
+        String(it?.text ?? '').trim() || '(empty risk)',
+        extractAnchorTurns(it),
       );
     } catch (e: any) {
       console.warn('[persistClaudeAxes] risks insert failed:', e?.message);
     }
   }
   void meetingIdUuid; // 暂未使用 mn_risks 没有 meeting_id 列
+  try {
+    await writer.finish();
+  } catch (e: any) {
+    console.warn('[persistClaudeAxes] risks retract failed:', e?.message);
+  }
 }
 
 async function persistJudgments(
@@ -526,10 +562,11 @@ async function persistJudgments(
   rows: any[],
   pmap: Record<string, string>,
 ): Promise<void> {
+  const writer = await NodeIdentityWriter.load(deps.db, NODE_SPECS.judgments, meetingIdUuid, AUTO_SOURCES);
   for (const it of rows) {
     // author 字段是字符串 'EXX-XX 专家提炼'，不是 person id
     try {
-      await deps.db.query(
+      await writer.write(
         `INSERT INTO mn_judgments
            (text, abstracted_from_meeting_id, author_person_id, domain, generality_score,
             reuse_count, linked_meeting_ids, metadata, source)
@@ -550,12 +587,19 @@ async function persistJudgments(
           }),
           SOURCE(),
         ],
+        String(it?.text ?? '').trim() || '(empty judgment)',
+        extractAnchorTurns(it),
       );
     } catch (e: any) {
       console.warn('[persistClaudeAxes] judgments insert failed:', e?.message);
     }
   }
   void pmap;
+  try {
+    await writer.finish();
+  } catch (e: any) {
+    console.warn('[persistClaudeAxes] judgments retract failed:', e?.message);
+  }
 }
 
 async function persistMentalModels(
@@ -656,11 +700,12 @@ async function persistCounterfactuals(
   rows: any[],
   pmap: Record<string, string>,
 ): Promise<void> {
+  const writer = await NodeIdentityWriter.load(deps.db, NODE_SPECS.counterfactuals, meetingIdUuid, AUTO_SOURCES);
   for (const it of rows) {
     const byArr = Array.isArray(it?.rejectedBy) ? it.rejectedBy : [];
     const byPersonId = byArr.length > 0 ? resolvePersonId(byArr[0], pmap) : null;
     try {
-      await deps.db.query(
+      await writer.write(
         `INSERT INTO mn_counterfactuals
            (meeting_id, rejected_path, rejected_by_person_id, tracking_note,
             next_validity_check_at, current_validity, source)
@@ -673,10 +718,17 @@ async function persistCounterfactuals(
           toTs(it?.validityCheckAt),
           SOURCE(),
         ],
+        String(it?.path ?? '').trim() || '(empty path)',
+        extractAnchorTurns(it),
       );
     } catch (e: any) {
       console.warn('[persistClaudeAxes] counterfactuals insert failed:', e?.message);
     }
+  }
+  try {
+    await writer.finish();
+  } catch (e: any) {
+    console.warn('[persistClaudeAxes] counterfactuals retract failed:', e?.message);
   }
 }
 

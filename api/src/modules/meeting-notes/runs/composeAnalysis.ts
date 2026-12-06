@@ -181,23 +181,24 @@ export async function composeAnalysisFromAxes(
   ] = await Promise.all([
     db.query(
       `SELECT id, title, rationale FROM mn_decisions
-        WHERE meeting_id = $1 AND is_current = TRUE
+        WHERE meeting_id = $1 AND is_current = TRUE AND node_status = 'active'
         ORDER BY confidence DESC, created_at ASC`,
       [meetingId],
     ),
     db.query(
       `SELECT id, person_id, text, due_at FROM mn_commitments
-        WHERE meeting_id = $1
+        WHERE meeting_id = $1 AND node_status = 'active'
         ORDER BY due_at NULLS LAST, created_at ASC`,
       [meetingId],
     ),
     db.query(
       `SELECT r.id, r.text FROM mn_risks r
-        WHERE r.scope_id IN (SELECT scope_id FROM mn_scope_members WHERE meeting_id = $1)
+        WHERE (r.scope_id IN (SELECT scope_id FROM mn_scope_members WHERE meeting_id = $1)
            OR EXISTS (
              SELECT 1 FROM mn_risks rr
               WHERE rr.id = r.id AND rr.scope_id IS NULL
-           )
+           ))
+          AND r.node_status = 'active'
         ORDER BY r.heat_score DESC NULLS LAST
         LIMIT 12`,
       [meetingId],
@@ -212,13 +213,13 @@ export async function composeAnalysisFromAxes(
     db.query(
       `SELECT id, rejected_path, rejected_by_person_id, tracking_note
          FROM mn_counterfactuals
-        WHERE meeting_id = $1
+        WHERE meeting_id = $1 AND node_status = 'active'
         ORDER BY id`,
       [meetingId],
     ).catch(() => ({ rows: [] as any[] })),
     db.query(
       `SELECT id, text, domain FROM mn_judgments
-        WHERE $1 = ANY(linked_meeting_ids)
+        WHERE $1 = ANY(linked_meeting_ids) AND node_status = 'active'
         ORDER BY generality_score DESC NULLS LAST
         LIMIT 8`,
       [meetingId],
@@ -250,7 +251,7 @@ export async function composeAnalysisFromAxes(
     db.query(
       `SELECT id, text, evidence_grade, verification_state, confidence
          FROM mn_assumptions
-        WHERE meeting_id = $1
+        WHERE meeting_id = $1 AND node_status = 'active'
         ORDER BY confidence DESC NULLS LAST
         LIMIT 16`,
       [meetingId],
@@ -259,7 +260,7 @@ export async function composeAnalysisFromAxes(
     db.query(
       `SELECT id, text, status, times_raised, category, owner_person_id
          FROM mn_open_questions
-        WHERE first_raised_meeting_id = $1 OR last_raised_meeting_id = $1
+        WHERE (first_raised_meeting_id = $1 OR last_raised_meeting_id = $1) AND node_status = 'active'
         ORDER BY times_raised DESC NULLS LAST
         LIMIT 16`,
       [meetingId],

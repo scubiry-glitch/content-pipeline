@@ -145,7 +145,7 @@ export class MeetingNotesEngine {
       tensionsR,
     ] = await Promise.all([
       q(`SELECT id, person_id, text, due_at, state, progress, created_at
-           FROM mn_commitments WHERE meeting_id = $1 ORDER BY due_at NULLS LAST`),
+           FROM mn_commitments WHERE meeting_id = $1 AND node_status = 'active' ORDER BY due_at NULLS LAST`),
       q(`SELECT person_id, role_label, confidence
            FROM mn_role_trajectory_points WHERE meeting_id = $1`),
       q(`SELECT person_id, entropy_pct, followed_up_count, quality_score, sample_quotes
@@ -153,25 +153,26 @@ export class MeetingNotesEngine {
       q(`SELECT person_id, topic_id, state, anomaly_score
            FROM mn_silence_signals WHERE meeting_id = $1 AND state <> 'spoke'`),
       q(`SELECT id, title, proposer_person_id, confidence, is_current, rationale, based_on_ids, superseded_by_id
-           FROM mn_decisions WHERE meeting_id = $1 ORDER BY created_at`),
+           FROM mn_decisions WHERE meeting_id = $1 AND node_status = 'active' ORDER BY created_at`),
       q(`SELECT id, text, evidence_grade, verification_state, confidence, underpins_decision_ids
-           FROM mn_assumptions WHERE meeting_id = $1 ORDER BY evidence_grade`),
+           FROM mn_assumptions WHERE meeting_id = $1 AND node_status = 'active' ORDER BY evidence_grade`),
       q(`SELECT id, text, category, status, times_raised, owner_person_id
            FROM mn_open_questions
-          WHERE first_raised_meeting_id = $1 OR last_raised_meeting_id = $1`),
+          WHERE (first_raised_meeting_id = $1 OR last_raised_meeting_id = $1) AND node_status = 'active'`),
       q(`SELECT id, text, severity, mention_count, heat_score, trend, action_taken
            FROM mn_risks
           WHERE scope_id IN (SELECT scope_id FROM mn_scope_members WHERE meeting_id = $1)
+            AND node_status = 'active'
           ORDER BY heat_score DESC`),
       q(`SELECT id, text, domain, generality_score, reuse_count
-           FROM mn_judgments WHERE $1 = ANY(linked_meeting_ids) ORDER BY generality_score DESC`),
+           FROM mn_judgments WHERE $1 = ANY(linked_meeting_ids) AND node_status = 'active' ORDER BY generality_score DESC`),
       q(`SELECT id, model_name, invoked_by_person_id, correctly_used, outcome, confidence
            FROM mn_mental_model_invocations WHERE meeting_id = $1`),
       q(`SELECT id, bias_type, where_excerpt, by_person_id, severity, mitigated
            FROM mn_cognitive_biases WHERE meeting_id = $1 ORDER BY severity DESC`),
       q(`SELECT id, rejected_path, rejected_by_person_id, tracking_note,
                 next_validity_check_at, current_validity
-           FROM mn_counterfactuals WHERE meeting_id = $1`),
+           FROM mn_counterfactuals WHERE meeting_id = $1 AND node_status = 'active'`),
       q(`SELECT dist_a, dist_b, dist_c, dist_d, weighted_score
            FROM mn_evidence_grades WHERE meeting_id = $1`),
       q(`SELECT overall, clarity, actionable, traceable, falsifiable, aligned, notes
