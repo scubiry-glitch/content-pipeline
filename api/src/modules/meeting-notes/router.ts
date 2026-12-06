@@ -1422,6 +1422,8 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           axis: body.axis,
           subDims: body.subDims,
           mode,
+          provider: typeof body.provider === 'string' ? body.provider : undefined,
+          model: typeof body.model === 'string' ? body.model : undefined,
           triggeredBy: 'manual',
         });
         if (!r.ok) {
@@ -3944,6 +3946,8 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         triggeredBy: body.triggeredBy,
         parentRunId: body.parentRunId,
         mode,
+        provider: typeof body.provider === 'string' ? body.provider : undefined,
+        model: typeof body.model === 'string' ? body.model : undefined,
         expertRoles,
         workspaceId: currentWorkspaceId(request) ?? undefined,
       });

@@ -25,7 +25,7 @@ describe('ScopeService.list', () => {
     const svc = new ScopeService(deps);
     const rows = await svc.list();
     expect(rows).toHaveLength(2);
-    expect(query.mock.calls[0][0]).toContain('ORDER BY created_at DESC');
+    expect(query.mock.calls[0][0]).toContain('ORDER BY s.created_at DESC');
     expect(query.mock.calls[0][0]).not.toContain('WHERE');
   });
 
@@ -82,7 +82,9 @@ describe('ScopeService.membership', () => {
     query.mockResolvedValueOnce({ rows: [] });
     const svc = new ScopeService(deps);
     await svc.bindMeeting('s1', 'm1', { reason: 'initial' });
-    expect(query.mock.calls[0][0]).toContain('ON CONFLICT (scope_id, meeting_id) DO NOTHING');
+    // calls[0] 先删同 kind 的旧 binding，calls[1] 才是幂等 INSERT
+    const insert = query.mock.calls.map((c: any[]) => c[0] as string).find((q) => q.includes('INSERT INTO mn_scope_members'));
+    expect(insert).toContain('ON CONFLICT (scope_id, meeting_id) DO NOTHING');
   });
 
   it('listMeetings returns ordered ids', async () => {

@@ -228,7 +228,9 @@ describe('runOneshotMode', () => {
       hooks,
     );
 
-    expect(deps.db.query).not.toHaveBeenCalled();
+    // 允许读写 mn_runs（续跑提示 / 进度），但不得加载转写（assets）
+    const sqls = (deps.db.query as any).mock.calls.map((c: any[]) => String(c[0]));
+    expect(sqls.some((q: string) => /\bassets\b/.test(q))).toBe(false);
     expect(llmStub).toHaveBeenCalledTimes(1);
     expect(result.scopeUpdates).toEqual({ judgmentsToReuse: [] });
     expect(result.sessionId).toBeNull();

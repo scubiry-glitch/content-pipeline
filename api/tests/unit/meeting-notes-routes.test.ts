@@ -135,7 +135,7 @@ describe('meeting-notes routes', () => {
       const app = await makeApp(svc);
       const res = await app.inject({
         method: 'PUT',
-        url: '/api/v1/quality/meeting-note-sources/missing',
+        url: '/api/v1/quality/meeting-note-sources/00000000-0000-4000-8000-0000000000ff',
         headers: authHeaders,
         payload: { name: 'x' },
       });
@@ -150,7 +150,7 @@ describe('meeting-notes routes', () => {
       const app = await makeApp(svc);
       const res = await app.inject({
         method: 'PUT',
-        url: '/api/v1/quality/meeting-note-sources/s1',
+        url: '/api/v1/quality/meeting-note-sources/00000000-0000-4000-8000-000000000001',
         headers: authHeaders,
         payload: { name: 'renamed' },
       });
@@ -166,7 +166,7 @@ describe('meeting-notes routes', () => {
       const app = await makeApp(svc);
       const res = await app.inject({
         method: 'DELETE',
-        url: '/api/v1/quality/meeting-note-sources/x',
+        url: '/api/v1/quality/meeting-note-sources/00000000-0000-4000-8000-0000000000ff',
         headers: authHeaders,
       });
       expect(res.statusCode).toBe(404);
@@ -178,7 +178,7 @@ describe('meeting-notes routes', () => {
       const app = await makeApp(svc);
       const res = await app.inject({
         method: 'DELETE',
-        url: '/api/v1/quality/meeting-note-sources/s1',
+        url: '/api/v1/quality/meeting-note-sources/00000000-0000-4000-8000-000000000001',
         headers: authHeaders,
       });
       expect(res.statusCode).toBe(200);
@@ -271,7 +271,7 @@ describe('meeting-notes routes', () => {
       const app = await makeApp(svc);
       const res = await app.inject({
         method: 'POST',
-        url: '/api/v1/quality/meeting-note-sources/s1/ingest-text',
+        url: '/api/v1/quality/meeting-note-sources/00000000-0000-4000-8000-000000000001/ingest-text',
         headers: authHeaders,
         payload: { title: '2026-Q2 架构评审', content: '讨论了 transformer 层数...' },
       });
@@ -296,7 +296,7 @@ describe('meeting-notes routes', () => {
       const app = await makeApp(svc);
       const res = await app.inject({
         method: 'POST',
-        url: '/api/v1/quality/meeting-note-sources/s1/ingest-text',
+        url: '/api/v1/quality/meeting-note-sources/00000000-0000-4000-8000-000000000001/ingest-text',
         headers: { ...authHeaders, 'content-type': 'text/plain', 'x-title': '访谈记录' },
         payload: '问：规模？\n答：200 人',
       });
@@ -311,7 +311,7 @@ describe('meeting-notes routes', () => {
       const app = await makeApp(svc);
       const res = await app.inject({
         method: 'POST',
-        url: '/api/v1/quality/meeting-note-sources/s1/ingest-text',
+        url: '/api/v1/quality/meeting-note-sources/00000000-0000-4000-8000-000000000001/ingest-text',
         headers: authHeaders,
         payload: { title: 'x', content: '' },
       });
@@ -324,7 +324,7 @@ describe('meeting-notes routes', () => {
       const app = await makeApp(svc);
       const res = await app.inject({
         method: 'POST',
-        url: '/api/v1/quality/meeting-note-sources/ghost/ingest-text',
+        url: '/api/v1/quality/meeting-note-sources/00000000-0000-4000-8000-0000000000ff/ingest-text',
         headers: authHeaders,
         payload: { title: 'x', content: 'hello' },
       });
@@ -348,7 +348,7 @@ describe('meeting-notes routes', () => {
       });
       const res = await app.inject({
         method: 'POST',
-        url: '/api/v1/quality/meeting-note-sources/s1/upload',
+        url: '/api/v1/quality/meeting-note-sources/00000000-0000-4000-8000-000000000001/upload',
         headers: { ...authHeaders, 'content-type': 'application/json' },
         payload: '{}',
       });
@@ -364,7 +364,7 @@ describe('meeting-notes routes', () => {
       const app = await makeApp(svc);
       const res = await app.inject({
         method: 'POST',
-        url: '/api/v1/quality/meeting-note-sources/ghost/upload',
+        url: '/api/v1/quality/meeting-note-sources/00000000-0000-4000-8000-0000000000ff/upload',
         headers: authHeaders,
       });
       expect(res.statusCode).toBe(404);

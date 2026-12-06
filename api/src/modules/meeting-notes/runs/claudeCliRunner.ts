@@ -53,6 +53,10 @@ export interface ClaudeCliRunnerCtx {
   /** scope id (UUID)，meeting 类型下 = meetingId；project/client/topic 下 = scope row uuid。
    *  跟 scopeKind 一起决定 cwd 路径。 */
   scopeId?: string | null;
+  /** 覆盖 LLM provider（如 'glm'）：非空时 spawn 保留主进程 ANTHROPIC_* 网关 env，让 claude CLI 打到覆盖网关；缺省剥掉走 OAuth */
+  llmProvider?: string | null;
+  /** 覆盖模型名（--model）；缺省 CLAUDE_CLI_MODEL（'opus'），provider 覆盖时缺省回退 ANTHROPIC_MODEL */
+  llmModel?: string | null;
 }
 
 export interface ClaudeCliRunnerHooks {
@@ -136,12 +140,14 @@ export interface ClaudeCliRunnerResult {
 // 工具
 // ============================================================
 
-const DEFAULT_TIMEOUT_MS = Number(process.env.CLAUDE_CLI_TIMEOUT_MS ?? 600_000);
-const CLAUDE_BIN = process.env.CLAUDE_CLI_BIN ?? 'claude';
+// 注：必须惰性读取 —— server.ts 的静态 import 会先于 dotenv.config() 求值，
+// 模块级常量在加载时看不到 .env（曾导致 CLAUDE_CLI_TIMEOUT_MS 永远 fallback 600s）。
+const cliTimeoutMs = () => Number(process.env.CLAUDE_CLI_TIMEOUT_MS ?? 600_000);
+const cliBin = () => process.env.CLAUDE_CLI_BIN?.trim() || 'claude';
 // 默认 opus —— 16K context + 17 axes + facts + wikiMarkdown 单次输出, 需要 opus 级深度
 // 'opus' / 'sonnet' alias 或完整 model id (claude-opus-4-7 等) 都行
 // 设为空字符串可以走 CLI 自带的 default
-const CLAUDE_MODEL = process.env.CLAUDE_CLI_MODEL ?? 'opus';
+const claudeModel = () => process.env.CLAUDE_CLI_MODEL?.trim() || 'opus';
 
 async function loadTranscript(deps: MeetingNotesDeps, assetId: string): Promise<string> {
   const r = await deps.db.query(
@@ -190,12 +196,33 @@ function truncate(s: string, n: number): string {
  *  从 spawn 子进程环境里剥掉企业网关三件套，让 CLI 回退到 ~/.claude/.credentials.json 的 OAuth。
  *  —— 主进程 process.env 保留这些变量给 HTTP provider（专家库/oneshot 走 gateway），只在 CLI 子进程删除。
  *  背景：api/.env 把 ANTHROPIC_BASE_URL 钉到 gateway.meizu.life，该网关间歇 500/524/空结果；OAuth 直连实测健康。 */
-export function claudeCliOAuthEnv(): NodeJS.ProcessEnv {
+/**
+ * 构造 claude CLI 子进程 env。
+ * 默认（无 provider 覆盖）：剥掉企业网关三件套，让 CLI 回退到 ~/.claude/.credentials.json 的 OAuth。
+ * —— 主进程 process.env 保留这些变量给 HTTP provider（专家库/oneshot 走 gateway），只在 CLI 子进程删除。
+ * 背景：api/.env 把 ANTHROPIC_BASE_URL 钉到 gateway，该网关间歇 500/524/空结果；OAuth 直连实测健康。
+ *
+ * provider 覆盖（如 run.metadata.provider='glm'）：保留 ANTHROPIC_* 网关 env，让 claude CLI
+ * 直打覆盖网关（智谱 Anthropic 兼容端点）；并关 thinking（GLM thinking 块会吃掉输出预算拖慢生成）。
+ */
+export function claudeCliEnv(providerOverride?: string | null): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
+  if (providerOverride && providerOverride.trim()) {
+    // 网关默认自适应 thinking：复杂 prompt 会长时间思考拖穿 600s 超时（实测 run 5d4971d7）。
+    // MAX_THINKING_TOKENS>0 → CLI 发 thinking:{type:'enabled',budget_tokens:N}，zhipu 网关支持。
+    env.MAX_THINKING_TOKENS = '1024';
+    console.warn(`[claudeCliRunner] provider override='${providerOverride.trim()}' → 保留 ANTHROPIC_* 网关 env (base=${env.ANTHROPIC_BASE_URL ?? 'default'}, thinking budget=1024)`);
+    return env;
+  }
   delete env.ANTHROPIC_BASE_URL;
   delete env.ANTHROPIC_AUTH_TOKEN;
   delete env.ANTHROPIC_API_KEY;
   return env;
+}
+
+/** 旧名兼容：无覆盖 = OAuth 直连 */
+export function claudeCliOAuthEnv(): NodeJS.ProcessEnv {
+  return claudeCliEnv(null);
 }
 
 /**
@@ -367,8 +394,10 @@ async function attemptResumeRepair(opts: {
   cwd: string | undefined;
   runId: string;
   originalError: string;
+  /** provider 覆盖：非空时 repair spawn 同样走覆盖网关 env */
+  provider?: string | null;
 }): Promise<any | null> {
-  const { cliBin, model, sessionId, cwd, runId, originalError } = opts;
+  const { cliBin, model, sessionId, cwd, runId, originalError, provider } = opts;
   const tag = `[claudeCliRunner ${runId.slice(0, 8)}] resume-repair`;
 
   const fixPrompt = [
@@ -395,7 +424,7 @@ async function attemptResumeRepair(opts: {
   const cmd = `${cliBinShell} -p --resume '${sessionId}'${modelFlag} --disallowed-tools '${NO_TOOLS}' --setting-sources project,user --output-format json --max-turns 1 < '${promptFile}'`;
   console.warn(`${tag} spawn (sid=${sessionId.slice(0, 8)})`);
 
-  const proc = spawn('sh', ['-c', cmd], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, cwd, env: claudeCliOAuthEnv() });
+  const proc = spawn('sh', ['-c', cmd], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, cwd, env: claudeCliEnv(provider) });
   const TIMEOUT = Number(process.env.CLAUDE_CLI_REPAIR_TIMEOUT_MS ?? 180_000);
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -693,8 +722,12 @@ export async function runClaudeCliMode(
   await writeFile(promptFile, prompt, 'utf8');
 
   // shell escape：path 用单引号包住即可（runId 是 UUID，无 ' " 等特殊字符）
-  const cliBinShell = CLAUDE_BIN.includes(' ') ? `"${CLAUDE_BIN}"` : CLAUDE_BIN;
-  const modelFlag = CLAUDE_MODEL && CLAUDE_MODEL.trim() ? ` --model '${CLAUDE_MODEL.replace(/'/g, "'\\''")}'` : '';
+  const bin = cliBin();
+  const cliBinShell = bin.includes(' ') ? `"${bin}"` : bin;
+  // 模型解析：run 显式指定 > provider 覆盖时的网关默认模型 > 全局 CLAUDE_CLI_MODEL
+  const cliModel = ctx.llmModel?.trim()
+    || (ctx.llmProvider?.trim() ? (process.env.ANTHROPIC_MODEL?.trim() || claudeModel()) : claudeModel());
+  const modelFlag = cliModel && cliModel.trim() ? ` --model '${cliModel.replace(/'/g, "'\\''")}'` : '';
   // session resume：sessionId 是 UUID，shell-safe
   const resumeFlag = ctx.resumeSessionId ? ` --resume '${ctx.resumeSessionId}'` : '';
   // --disallowed-tools '...': 禁用所有内置工具, 强制单 turn 直接输出 JSON。
@@ -744,7 +777,7 @@ export async function runClaudeCliMode(
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
     cwd,
-    env: claudeCliOAuthEnv(),
+    env: claudeCliEnv(ctx.llmProvider),
   });
 
   // 持久化 cliPid/cliPgid/apiPid 到 mn_runs.metadata，让后续 API 进程在 recoverOrphanCliRuns
@@ -797,10 +830,11 @@ export async function runClaudeCliMode(
   };
 
   // 软超时：到时间杀整组
-  const softTimer = setTimeout(() => killGroup(`soft timeout ${DEFAULT_TIMEOUT_MS}ms`), DEFAULT_TIMEOUT_MS);
+  const TIMEOUT_MS = cliTimeoutMs();
+  const softTimer = setTimeout(() => killGroup(`soft timeout ${TIMEOUT_MS}ms`), TIMEOUT_MS);
   // 硬截止：软超时后再给 30s 缓冲让进程退；还没退就再杀一次 + 让 await 链路彻底放手
   const HARD_GRACE_MS = 30_000;
-  const hardTimer = setTimeout(() => killGroup(`hard deadline ${DEFAULT_TIMEOUT_MS + HARD_GRACE_MS}ms`), DEFAULT_TIMEOUT_MS + HARD_GRACE_MS);
+  const hardTimer = setTimeout(() => killGroup(`hard deadline ${TIMEOUT_MS + HARD_GRACE_MS}ms`), TIMEOUT_MS + HARD_GRACE_MS);
 
   // best-effort：API 进程正常 exit 时顺手收掉孤儿（tsx watch 用 SIGKILL 重启 API 这条路救不了，
   // 那种情况只能靠 startup 时的 zombie 兜底，不在本 runner 范围内）
@@ -826,7 +860,7 @@ export async function runClaudeCliMode(
   const t0 = Date.now();
   // 终极兜底：硬截止 + 5s 后还没 resolve 就强 reject —— 防止 stdio 在内核层泄漏到无关进程时
   // 'close' 事件永不到。能走到这一步说明系统已经处于不可恢复状态，throw 出去让 runEngine 写 failed。
-  const ABANDON_MS = DEFAULT_TIMEOUT_MS + HARD_GRACE_MS + 5_000;
+  const ABANDON_MS = TIMEOUT_MS + HARD_GRACE_MS + 5_000;
   let stdout = '', stderr = '', exitCode = -1;
   try {
     [stdout, stderr, exitCode] = await Promise.race([
@@ -964,12 +998,13 @@ export async function runClaudeCliMode(
       // 自救二（P1a）：sessionId 已落库 → --resume 让 claude 自己重发修复后的 JSON
       await hooks.writeStep('parsing', 0.92, '静态修复失败，--resume 让 claude 自修复');
       const fixed = await attemptResumeRepair({
-        cliBin: CLAUDE_BIN,
-        model: CLAUDE_MODEL,
+        cliBin: cliBin(),
+        model: cliModel,
         sessionId,
         cwd,
         runId: payload.runId,
         originalError: (e as Error).message,
+        provider: ctx.llmProvider ?? null,
       });
       if (fixed !== null) {
         console.warn(

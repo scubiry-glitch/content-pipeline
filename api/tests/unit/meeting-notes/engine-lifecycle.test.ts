@@ -129,14 +129,14 @@ describe('computeAxis dispatch', () => {
     expect(r.results.length).toBeGreaterThanOrEqual(16);
   });
 
-  it('axis=people limits to 4 sub-dims', async () => {
+  it('axis=people limits to its 6 sub-dims', async () => {
     const { deps } = makeDeps();
     const engine = new MeetingNotesEngine(deps);
     const r = await engine.computeAxis({ meetingId: 'm1', axis: 'people' });
-    expect(r.results.length).toBe(4);
+    expect(r.results.length).toBe(6);
     const subDims = r.results.map((x: any) => x.subDim);
     expect(subDims).toEqual(
-      expect.arrayContaining(['commitments', 'role_trajectory', 'speech_quality', 'silence_signal']),
+      expect.arrayContaining(['commitments', 'role_trajectory', 'speech_quality', 'silence_signal', 'affect_curve', 'intra_meeting']),
     );
   });
 

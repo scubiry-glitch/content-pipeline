@@ -8,6 +8,7 @@ import { KimiProvider } from './kimi';
 import { DashboardLlmProvider } from './dashboardLlm';
 import { SiliconFlowProvider } from './siliconFlow';
 import { VolcanoEngineProvider } from './volcanoEngine';
+import { CodexProvider, codexCliAvailable } from './codex';
 import { GenerationParams, GenerationResult } from '../types/index.js';
 
 export { LLMProvider, ClaudeProvider, OpenAIProvider, ClaudeCodeProvider, KimiProvider, DashboardLlmProvider, SiliconFlowProvider, VolcanoEngineProvider };
@@ -91,6 +92,17 @@ export class LLMRouter {
     taskType: string = 'default',
     customParams?: GenerationParams
   ): Promise<GenerationResult> {
+    // per-call provider 覆盖：customParams.provider 已注册时直接用它，不查 routing 表
+    const providerOverride = customParams?.provider?.trim();
+    if (providerOverride) {
+      const ov = this.providers.get(providerOverride);
+      if (ov) {
+        console.log(`[LLM Router] params.provider='${providerOverride}' override (task=${taskType})`);
+        return ov.generate(prompt, customParams);
+      }
+      console.warn(`[LLM Router] params.provider='${providerOverride}' 未注册，回退 routing 表 (task=${taskType})`);
+    }
+
     const rule = this.routingRules.find(r => r.taskType === taskType) || {
       taskType: 'default',
       priority: 'quality',
@@ -314,6 +326,13 @@ export function initLLMRouter(config?: LLMRouterConfig): LLMRouter {
   // OpenAI (用于 Embedding 等)
   if (cfg.openaiApiKey || process.env.OPENAI_API_KEY) {
     router.registerProvider(new OpenAIProvider(cfg.openaiApiKey || process.env.OPENAI_API_KEY!));
+  }
+
+  // Codex CLI（本地 codex exec，OpenAI Codex 模型）· 默认注册但不进 routing 表，
+  // 仅当 run 显式指定 provider='codex'（params.provider）时使用；CODEX_CLI_ENABLED=false 关闭
+  if (process.env.CODEX_CLI_ENABLED !== 'false' && codexCliAvailable()) {
+    console.log('[LLM Router] 注册 Codex Provider (codex exec)');
+    router.registerProvider(new CodexProvider());
   }
 
   // 确保至少有一个 Provider

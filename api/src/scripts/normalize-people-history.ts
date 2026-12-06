@@ -14,6 +14,7 @@
  */
 import 'dotenv/config';
 import { query } from '../db/connection.js';
+import { initLLMRouter } from '../providers/index.js';
 import { createPipelineDBAdapter, createPipelineDeps, createSemanticEmbeddingAdapter } from '../modules/meeting-notes/adapters/pipeline.js';
 import { normalizeName, matchKey, cleanAlias, isJunkAlias, parseNameExpression } from '../modules/meeting-notes/parse/nameNormalize.js';
 import { findDuplicatePairs } from '../modules/meeting-notes/review/peopleDedupe.js';
@@ -152,6 +153,7 @@ const NAME_KINDS = new Set<string | null>([null, 'person', 'unclear']);
     const after = await scanPeopleDuplicates(db, { workspaceId: wsArg });
     console.log(`\n4. 候选入队：${after.filter((p) => !p.auto).length} 对待人工复核（/meeting/review/people-dedupe）`);
     if (useLlm) {
+      try { initLLMRouter(); } catch (e) { console.warn(`   LLM Router 初始化失败：${(e as Error).message}`); }
       const deps = createPipelineDeps({
         db, embedding: createSemanticEmbeddingAdapter(),
         experts: { invoke: async () => ({ success: false, error: 'stub' }) } as any,

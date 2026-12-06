@@ -119,6 +119,8 @@ export interface LLMResponse {
 // Generation types for LLM providers
 export interface GenerationParams {
   model?: string;
+  /** 本次调用的 provider 覆盖（如 'codex'）；需已注册，否则回退 routing 表 */
+  provider?: string;
   temperature?: number;
   maxTokens?: number;
   systemPrompt?: string;

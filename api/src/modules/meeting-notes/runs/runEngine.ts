@@ -52,6 +52,10 @@ interface QueuePayload {
   expertRoles?: ExpertRoleAssignment | null;
   /** 生成模式：'multi-axis'（默认 16 轴循环）/ 'claude-cli'（一次性 spawn claude -p）/ 'api-oneshot'（一次性 SDK 调用） */
   mode?: 'multi-axis' | 'claude-cli' | 'api-oneshot';
+  /** per-run LLM provider 覆盖（mn_runs.metadata.provider）；仅 api-oneshot 消费 */
+  provider?: string;
+  /** per-run 模型名覆盖（mn_runs.metadata.model）；仅 api-oneshot 消费 */
+  model?: string;
 }
 
 const RUN_TRIGGERS = new Set<RunTrigger>(['auto', 'manual', 'schedule', 'cascade']);
@@ -293,6 +297,8 @@ export class RunEngine {
             meetingId: row.scope_kind === 'meeting' ? row.scope_id : undefined,
             expertRoles: undefined,
             mode,
+            provider: typeof meta.provider === 'string' ? meta.provider : undefined,
+            model: typeof meta.model === 'string' ? meta.model : undefined,
           },
           enqueuedAt: Date.now(),
         });
@@ -715,6 +721,9 @@ export class RunEngine {
       : req.mode === 'api-oneshot' ? 'api-oneshot'
       : 'multi-axis';
     if (runMode !== 'multi-axis') initialMeta.mode = runMode;
+    // per-run LLM provider/model 覆盖（仅 api-oneshot 消费）；execute() 时透传 params.provider
+    if (req.provider?.trim()) initialMeta.provider = req.provider.trim();
+    if (req.model?.trim()) initialMeta.model = req.model.trim();
 
     // 改动三 (DAG)：stage / depends_on / trigger_meeting_id 为可选字段
     // claude-cli / api-oneshot 模式强制 stage=NULL（一次性跑全部，不参与 DAG 校验）
@@ -828,6 +837,8 @@ export class RunEngine {
         meetingId: scopeNorm.kind === 'meeting' ? scopeNorm.id : undefined,
         expertRoles,
         mode: runMode,
+        provider: req.provider?.trim() || undefined,
+        model: req.model?.trim() || undefined,
       },
       enqueuedAt: Date.now(),
     });
@@ -1387,6 +1398,8 @@ export class RunEngine {
               meetingTitle,
               participantsFromParse: (parseResult.participants ?? []).map((p) => ({ id: p.id, name: p.name })),
               resumeSessionId: meetingSessionId,
+              llmProvider: payload.provider ?? null,
+              llmModel: payload.model ?? null,
               promptKind: 'meeting',
               scopeKind: payload.scope.kind,
               scopeId: payload.scope.id ?? payload.meetingId,
@@ -1866,6 +1879,8 @@ export class RunEngine {
               meetingTitle,
               participantsFromParse: (parseResult.participants ?? []).map((p) => ({ id: p.id, name: p.name })),
               promptKind: 'meeting',
+              llmProvider: payload.provider ?? null,
+              llmModel: payload.model ?? null,
             },
             {
               writeStep: async (key, ratio, msg) => {

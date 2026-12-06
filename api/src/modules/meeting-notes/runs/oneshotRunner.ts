@@ -31,6 +31,10 @@ export interface OneshotRunnerCtx {
   /** 'meeting'：runner 自己拼 prompt；'scope'：用 ctx.prebuiltPrompt */
   promptKind?: 'meeting' | 'scope';
   prebuiltPrompt?: string;
+  /** 覆盖 LLM provider（router params.provider，如 'codex'）；缺省走 routing 表 */
+  llmProvider?: string | null;
+  /** 覆盖模型名；缺省 MN_ONESHOT_MODEL / provider 默认 */
+  llmModel?: string | null;
 }
 
 export interface OneshotRunnerHooks {
@@ -266,7 +270,7 @@ function condenseTranscriptForOneshot(transcript: string): { text: string; compr
 }
 
 /** 解析 LLM 返回文本里的 JSON：先尝试直接 parse；失败则去 markdown 围栏；再失败找 { } 边界 */
-function parseInnerJson(raw: string): { ok: true; value: any } | { ok: false; reason: string } {
+async function parseInnerJson(raw: string): Promise<{ ok: true; value: any } | { ok: false; reason: string }> {
   if (!raw || typeof raw !== 'string') return { ok: false, reason: 'empty raw' };
   let text = raw.trim();
   try {
@@ -284,7 +288,17 @@ function parseInnerJson(raw: string): { ok: true; value: any } | { ok: false; re
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch (e) {
-    return { ok: false, reason: (e as Error).message };
+    // GLM 等模型偶发 JS 风格对象字面量（键名不带引号/单引号字符串），
+    // 用 jsonrepair 修复后再 parse；修复成功时打 warn 保持可观测。
+    try {
+      const mod = await import('jsonrepair');
+      const repaired = mod.jsonrepair(text);
+      const value = JSON.parse(repaired);
+      console.warn('[parseInnerJson] strict parse failed, jsonRepair salvaged output:', (e as Error).message);
+      return { ok: true, value };
+    } catch {
+      return { ok: false, reason: (e as Error).message };
+    }
   }
 }
 
@@ -453,7 +467,8 @@ export async function runOneshotMode(
     await hooks.writeStep('streaming', 0.5, `等待 LLM 响应（temp=${temperature}）`);
     let raw = '';
     try {
-      const oneshotModel = getOneshotModel();
+      const oneshotModel = ctx.llmModel?.trim() || getOneshotModel();
+      const oneshotProvider = ctx.llmProvider?.trim() || undefined;
       const maxTok = getOneshotMaxTokens();
       // ── 流式落库节流状态（断点保护，被 SIGKILL 后 raw 仍在 DB） ──
       const persistEnabled = isOneshotPersistRawEnabled();
@@ -512,6 +527,7 @@ export async function runOneshotMode(
         maxTokens: maxTok,
         onProgress,
         ...(oneshotModel ? { model: oneshotModel } : {}),
+        ...(oneshotProvider ? { provider: oneshotProvider } : {}),
       });
       // 收尾：确保最终全量也落一次（弥补 stream 末尾不到 interval 阈值的尾巴）
       if (persistEnabled && raw && raw.length > 0) {
@@ -524,7 +540,7 @@ export async function runOneshotMode(
       return { ok: false, reason: 'LLM returned empty', raw };
     }
     await hooks.writeStep('parsing', 0.85, '解析 JSON');
-    const parsed = parseInnerJson(raw);
+    const parsed = await parseInnerJson(raw);
     if (!parsed.ok) return { ok: false, reason: `JSON.parse: ${parsed.reason}`, raw };
     const v = validateOneshotSchema(parsed.value, promptKind);
     if (!v.ok) return { ok: false, reason: `schema: ${v.reason}`, raw };

@@ -19,6 +19,8 @@ export interface LLMOptions {
   temperature?: number;
   maxTokens?: number;
   model?: string;
+  /** 本次调用的 provider 覆盖（如 'codex'）；需已注册，否则回退 routing 表 */
+  provider?: string;
   responseFormat?: 'text' | 'json';
   /**
    * 流式生成进度回调，每收到 N 个 token 时触发。
@@ -195,6 +197,13 @@ export interface EnqueueRunRequest {
    *   三种模式都会走完 parseMeeting + 专家加载 + strategy 解析的共享上下文。
    */
   mode?: RunMode;
+  /**
+   * per-run LLM provider 覆盖（如 'codex'）；仅 api-oneshot 模式消费。
+   * 写入 mn_runs.metadata.provider，execute() 时透传给 LLMRouter params.provider。
+   */
+  provider?: string;
+  /** per-run 模型名覆盖（配合 provider 使用）；仅 api-oneshot 模式消费 */
+  model?: string;
   /** 当前请求所在 workspace；不传时由 mn_runs 表的 DEFAULT (default ws) 兜底 */
   workspaceId?: string;
   /**

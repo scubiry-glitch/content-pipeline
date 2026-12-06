@@ -32,6 +32,15 @@
     "node": ">=18.0.0",
     "npm": ">=9.0.0"
   },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "bcrypt",
+      "core-js",
+      "esbuild",
+      "msgpackr-extract",
+      "tesseract.js"
+    ]
+  },
   "dependencies": {
     "jsonrepair": "^3.14.0",
     "openai": "^4.104.0",

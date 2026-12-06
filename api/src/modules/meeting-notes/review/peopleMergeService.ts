@@ -199,7 +199,12 @@ export async function adjudicateCandidatesWithLLM(deps: MeetingNotesDeps, opts: 
       await db.query(`UPDATE mn_people_merge_candidates SET llm_verdict = $2, llm_reason = $3 WHERE id = $1`, [c.id, verdict, String(j?.reason ?? '').slice(0, 500)]);
       n++;
     } catch (e) {
-      console.warn(`[adjudicate] candidate ${c.id} 失败: ${(e as Error).message}`);
+      const msg = (e as Error).message;
+      if (/No LLM provider/i.test(msg)) {
+        console.warn('[adjudicate] 没有可用的 LLM provider（未配置 KIMI/CLAUDE/OPENAI/SILICONFLOW/VOLCANO/LLM_API_TOKEN），跳过裁决');
+        break;
+      }
+      console.warn(`[adjudicate] candidate ${c.id} 失败: ${msg}`);
     }
   }
   return n;

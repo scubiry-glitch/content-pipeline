@@ -35,6 +35,7 @@ function toRouterParams(options?: LLMOptions, systemPrompt?: string): Generation
     temperature: options?.temperature,
     maxTokens: options?.maxTokens,
     model: options?.model,
+    provider: options?.provider,
     onProgress: options?.onProgress,
   };
   if (systemPrompt) p.systemPrompt = systemPrompt;
