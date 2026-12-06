@@ -31,6 +31,7 @@ import {
   rejectPeopleMergeCandidate, mergePeopleLogged, undoPeopleMerge, listMergeLog,
 } from './review/peopleMergeService.js';
 import { listPeopleRoster, getPersonMeetings } from './review/peopleRosterService.js';
+import { listRelationsForReview, confirmRelation, rejectRelation } from './review/relationReviewService.js';
 import { mergeContentEntities } from '../content-library/consolidation/mergeEntities.js';
 import { ensurePersonByName } from './parse/participantExtractor.js';
 import { reassignMeetingPerson } from './review/reassignMeetingPerson.js';
@@ -2869,6 +2870,45 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       reply.status(status);
       return { error: status === 500 ? 'Internal Server Error' : 'Bad Request', code: e?.code, message: e?.message ?? String(e) };
     };
+
+    // ===== ADR-005 G2.4 复核：待确认关系（Stage 2 低于门槛的 L2 边）=====
+    fastify.get('/relations/review', { preHandler: authenticate }, async (request) => {
+      const q = request.query as { status?: string; rel?: string; meetingId?: string; limit?: string };
+      const items = await listRelationsForReview(engine.deps.db, {
+        workspaceId: currentWorkspaceId(request),
+        status: q.status,
+        rel: q.rel || undefined,
+        meetingId: q.meetingId && UUID_RE.test(q.meetingId) ? q.meetingId : undefined,
+        limit: q.limit ? parseInt(q.limit, 10) : undefined,
+      });
+      return { items };
+    });
+
+    fastify.post('/relations/:id/confirm', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      if (!UUID_RE.test(id)) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
+      try {
+        const relation = await confirmRelation(engine.deps.db, id, {
+          workspaceId: currentWorkspaceId(request),
+          userId: request.auth?.user?.id ?? null,
+        });
+        return { ok: true, relation };
+      } catch (e) { return reviewError(reply, e); }
+    });
+
+    fastify.post('/relations/:id/reject', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { reason } = (request.body ?? {}) as { reason?: string };
+      if (!UUID_RE.test(id)) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
+      try {
+        const relation = await rejectRelation(engine.deps.db, id, {
+          workspaceId: currentWorkspaceId(request),
+          userId: request.auth?.user?.id ?? null,
+          reason: reason ?? null,
+        });
+        return { ok: true, relation };
+      } catch (e) { return reviewError(reply, e); }
+    });
 
     fastify.post('/unresolved-mentions/:id/bind', { preHandler: authenticate }, async (request, reply) => {
       const { id } = request.params as { id: string };
