@@ -5,8 +5,8 @@
 
 ## 当前状态
 
-- 下一个 goal：**G3.5**
-- 最近一轮：2026-12-06T22:56Z 开始
+- 下一个 goal：**G4.1**
+- 最近一轮：2026-12-06T23:16Z 开始
 
 ## 待用户决定
 
@@ -36,7 +36,7 @@
 | G3.2 传播 | ✅ | `b0ce6350` | `l3/propagation.ts`：事件 `mn.relation.changed`（载荷 workspaceId / relationIds / meetingIds / cause），`registerRelationPropagation` 在 MeetingNotesEngine 构造时注册（每个 eventBus 一次，同 workspace 进程内串行，`MN_L3_PROPAGATION=0` 关闭）。传播：加载变化的边（含 rejected / retracted）→ 两端 `refreshDerived` → 决策 `needs_review` 写成 **L3 规则边**（created_by='rule'，src = 原因节点：被证伪的假设 / 被推翻或待复核的依赖决策，attrs.reason / depth）：第 1 层 = 边上的决策 + 变化假设 underpins 的决策，逐层沿 based_on 找下游，上限 `MN_L3_PROPAGATE_MAX_DEPTH`（默认 3）；原因消失的旧规则边标 retracted → 有 threatens / inverse_of 边指向这些决策或变化假设的风险重算热度（目标决策 needs_review 或假设被证伪时 × `MN_L3_REVIEW_HEAT_BOOST`，默认 1.5，`metadata.review_boost`）→ 边所在会议 + 节点所属会议 / scope 标记 `mn_scopes.dirty_at`（reason `relation.changed:<cause>`），完成后发 `mn.scope.dirty`（CEO 房间级 dirty 留给 G4.3 订阅）。接入点：stagedRunner 结束时发（本场 + 被重放的会议，cause = stage2 / stage15）；复核 confirm / reject 传 eventBus 后发（路由已接）。**顺带修了 G3.1 的一个缺口**：非 staged 行的派生规则只在有 active 边时改写，边被驳回 / 撤回后状态回不去（真实库验证时发现）；现在曾有相关边、但都已 rejected / retracted 的行也回到基线（承诺 → on_track、决策 → 当前有效、假设 → unverified、问题 → open/assigned）——代价是 oneshot 原先自带的状态不会恢复（例如 LLM 当初标的 confirmed 会变成 unverified），请用户留意。本地库 BEGIN/ROLLBACK 实测：证伪 → 2 层 needs_review（v_decision_lineage 两条都为 true）、风险热度 3.00 → 4.50、4 个 scope dirty、7ms；重复传播幂等；驳回证伪边后假设回到 unverified、2 条规则边 retracted、热度回 3.00；supersedes / completes / resolves 驳回后决策 / 承诺 / 问题也都回到基线。**未做**：风险加权系数 1.5 是自定的（预设未覆盖，可调）；needs_review 只沿 based_on 传递，没有沿 implements 把承诺标为待复核；无 scope 的会议没有 workspace 级 dirty 存储；`person.bound` / `entity.merged` 事件（§7.3）未接。 |
 | G3.3 每日规则 | ✅ | `366bc1e9` | `l3/dailyRules.ts`（`runDailyRules`）挂到 meeting-notes scheduler（`startMeetingNotesScheduler`，默认开启，`MN_L3_DAILY_RULES=0` 关闭，cron `MN_L3_DAILY_CRON` 默认每天 03:30；`runDailyRulesNow()` 手动触发）。**标记类规则写 L3 规则边，src = dst = 节点本身**（meeting_id 为空 → 每个节点一条，幂等；attrs 没变不更新，不产生事件；不再满足的标 retracted；human / rejected 不动）：`slipped`（承诺过期、未完成，之后 ≥ `MN_L3_SLIPPED_MIN_MEETINGS`=2 场相关会议都没有 progresses/completes/cancels 边；相关会议 = 同 scope，无 scope 时同 workspace；**`MN_L3_SLIPPED_ALIGNED_ONLY` 默认 1，只数跑过 Stage 2 的会议**——没对齐过的会议无从判断“没提到”）、`chronic`（times_raised ≥ `MN_L3_CHRONIC_MIN`=3 且未解决，不看是否有负责人）、`review_due`（新增 L3 关系类型：反事实复查日期已到且之后没有 validates/invalidates 边）。`endangered`：mn_topic_lineage 超过 30 天没提 → endangered，超过 90 天 → dead（只降级，天数可配），所在 scope 标 dirty。完整性检查：端点不存在或节点已 retracted 的边，非 human 的 retracted（attrs.integrity），human 的只报告。有变化的边按 workspace 发 relation.changed（cause `rule.daily`）→ G3.2 传播；DERIVED_RULES 增加：active slipped → 承诺 state=slipped、active chronic → 问题 status=chronic（resolved 优先），标记撤回后（staged 或曾有边）回到 on_track / open|assigned。**顺带修了 G3.1 的计数缺口**：还没有会议集合的历史问题 / 风险被派生规则首次刷新时，times_raised / mention_count 会掉到 1（chronic 会来回翻）；现在首次刷新把旧计数冻结为 `*_legacy_count`。本地库 BEGIN/ROLLBACK 实测（now=2026-12-07）：chronic 标记 87、review_due 187、slipped 0（只数已对齐会议；改为数全部会议是 99）、完整性 0 条悬空、821 个议题降为 dead（本地数据最近一次提及在 2026-07，按规则全部超过 90 天）；传播后 slipped 承诺 1 → 100、chronic 问题 105 → 147、标记与状态 0 不一致；再跑一次 0 变化；全量规则约 1.4s。**未做 / 需留意**：议题 endangered 只改 mn_topic_lineage.health_state，没有写成边（议题不是图节点）；“统计关联”（§4.4 L3 correlates_with）未做；每日报告只打日志，没有落表。 |
 | G3.4 跨轴链接 | ✅ | `12000aba` | `CrossAxisLinkResolver`：`recomputeForScope` 默认**不再跑 PR4 的 4 条旧规则**（同会议笛卡尔积，本地库 1.5 万行里 `decision_yields_judgment` 占 1.37 万；`MN_CROSSLINK_LEGACY_RULES=1` 可恢复），改为把 `v_cross_axis_links` 同步进 `mn_cross_axis_links`（兼容层，给按 scope 读表的 renderMultiDim）：同步行 `metadata.source='v_cross_axis_links'`，count = 边数、score = 平均置信度 × 100；视图里消失的同步行**清零（count = 0, metadata.stale）不删除**；scope 运行按成员会议过滤、meeting 运行按 meeting_ids 过滤。`listBySource`（`getCrossAxisLinks`）直接读视图的出边 + 入边（新增 `direction`），再并上兼容表里的旧规则行（排除同步行和清零行）。**顺带修了**：旧 upsert 的 `count = count + EXCLUDED.count`（每次重算都累加）改为取新值；renderMultiDim 读兼容表时跳过清零行；`/meetings/:id/cross-axis-clues` 与 `/cross-axis-clues` 的 12 处节点表查询过滤 retracted（G3.1 遗留）。本地库 BEGIN/ROLLBACK 实测：library 同步 7 条（5ms），重跑 0 新增、7 更新；meeting / project 范围各 2 条；listBySource 出 / 入边都能取到，旧 bias 行仍可读；撤回一条边后对应同步行清零。**需留意**：旧规则默认关闭后，oneshot 模式新会议不再产生 bias / decision_yields_judgment 这类跨轴行（旧行保留可读）；staged 模式要到 G4.1（Stage 3 产出 affects / supports / abstracted_from / contested_by 边）后，知识轴 / meta 轴的跨轴链接才会多起来。cross-axis-clues 的 3 条线索仍是原 SQL（只加了过滤），没有改成读视图。 |
-| G3.5 替换占位计算 | ⬜ | | |
+| G3.5 替换占位计算 | ✅ | `41d443ec` | 纯函数集中在 `l3/knowledgeDerivations.ts`。**consensus_track** 按议题分别计算：议题 = 本场提起过的 active 问题（含 G0.2 会议集合）+ 本场决策 + 本场张力（相似度 ≥0.85 合并）；分数 = 0.5 基线，有对应决策（议题本身 / resolves 边 / 文本相近）+0.3（决策带 contested_by 边只 +0.1），命中张力 − 最大强度×0.5 − 每多一条 0.05，议题上的异常沉默每人 −0.05（上限 −0.15），夹在 0–1；`divergence_persons` = 张力参与人，`dominant_view` = 对应决策标题，`evidence_refs` 记录依据。**topic_lineage** 链条补全：birth / mention（metadata.raised_meeting_ids + first/last_raised + re_raises 边）/ decision（resolves 边，带 decision_id）/ death（已解决时）；日期改取 `v_mn_meeting.meeting_date`（不再读 assets.created_at）；mention_count = 链条中的不同会议数（不低于 times_raised）；只读 active 问题。**beliefDrift** 改用真实数据：本人提出的决策 + 本人判断（active），按 L2 边 / about 主体 / 判断 domain 聚成话题；首点 +1，reaffirms / based_on / reuses / confirms 等同向，supersedes / invalidates / falsifies / cancels 翻转，无边沿用前值（置信度 0.4，note `[no-relation]`）；同场本人参与张力 → 强度 ×(1−强度/2)；少于 2 个点不产出；**别人推翻本人决策不算本人立场变化**。**命中率合并**：迁移 043（本地库执行两次验证幂等）给 `mn_mental_model_hit_stats` 加 DEPRECATED 注释（不删表、不删数据），旧 550 行一次性拷贝到 `mn_model_hitrates(window_label='all')`（ON CONFLICT DO NOTHING，`metadata.merged_from`）；`MentalModelHitRate` 改写新表（flag / trend_30d / hits_30d 进 metadata），`listForScope` 从新表读出旧形状；wiki 命中率表只展示 6m（避免 all 行重复）。本地库 BEGIN/ROLLBACK 实测：张力最多的会议 18 个议题 9 种分数（旧实现全部相同），重跑仍 18 行；某 scope 200 个议题链条正常（本地库几乎没有 re_raises / resolves 边，平均链长 1.05）；beliefDrift 某 scope 80 → 2 条序列；hit_stats 行数不变。**行为变化 / 需留意**：①beliefDrift 重算会**删除本 scope 下没再产出的旧序列**（派生缓存，旧值是占位值；本地库实测一个 scope 从 80 条变 2 条），router 的“自认矛盾”线索会随之变少；②consensus 张力匹配门槛 0.3、决策 0.35、沉默 0.3、各项加减分系数都是自定的（预设未覆盖），集中在 `knowledgeDerivations.ts` 顶部常量；③topic_lineage 的 library 维度仍不按 workspace 过滤（ComputeArgs 没有 workspaceId，沿用旧行为）。**未做**：ADR §6 Phase 3 列表里的“沉默基线”（silence 的历史基线）不在本计划 G3.5 范围内，未做；consensus 没有改成读 Stage 3 的 tension 产出（G4.1 之后 contested_by 边才会出现）。 |
 | G4.1 Stage 3 并行 | ⬜ | | |
 | G4.2 Stage 5 渲染 | ⬜ | | |
 | G4.3 CEO L4 改造 | ⬜ | | |
@@ -88,6 +88,18 @@
 - **需要用户留意**：①中风险关系门槛 0.6 是自定的（预设只覆盖高风险 0.8）；②本地库 embedding 全为空，召回的语义信号只有文本相似度；③workspace 锁只在单进程有效；④复核前端未做。
 - **测试**：meeting-notes 352 → 404，全量 814 → 866，失败数保持基线 12 个。
 
+### Phase 3 · L3 视图与传播（G3.1–G3.5，2026-12-07 完成）
+
+- **迁移 042–043 已在本地库执行（各两次验证幂等）**：042 承诺 state 增加 `cancelled`、mn_relations active 部分索引、§5.5 全部 9 个 `v_*` 视图；043 命中率表合并（旧表只加弃用注释）。
+- **派生字段**：`l3/derivedRefresher.ts` 由边推导承诺 / 决策 / 假设 / 问题 / 风险 / 判断的缓存字段；CEO 全部改读 `v_commitment_ledger` / `v_judgment_reuse` 等视图（契约测试锁定）。
+- **传播**：`mn.relation.changed` → 两端刷新 → 决策 needs_review（L3 规则边，沿 based_on 最多 3 层）→ 风险热度加权 → scope dirty；来源：staged 运行结束、人工复核、每日规则。
+- **每日规则**：slipped / chronic / review_due（L3 规则边）、议题 endangered/dead、关系完整性检查；挂在 meeting-notes scheduler，`MN_L3_DAILY_RULES=0` 关闭。
+- **跨轴链接**：`mn_cross_axis_links` 降为兼容层（同步自 `v_cross_axis_links`），PR4 的 4 条笛卡尔积旧规则默认关闭。
+- **占位计算替换**：consensus_track 按议题、topic_lineage 链条补全、beliefDrift 用真实节点 + 关系、命中率并入 `mn_model_hitrates`。
+- **测试**：meeting-notes 404 → 463，全量 866 → 908（并行任务修复了 12 个既有失败，现为全绿）。
+- **需要用户留意的口径 / 行为变化**：①非 staged 行在相关边全部被驳回 / 撤回后回到基线，oneshot 原先自带的状态不会恢复（G3.2）；②风险热度复核加权 1.5、slipped 只数已对齐会议、chronic ≥3 次等阈值均为自定且可配（G3.2 / G3.3）；③本地数据最近提及在 2026-07，821 个议题被每日规则降为 dead（G3.3）；④旧跨轴规则默认关闭后 oneshot 新会议不再产生 bias 类跨轴行（G3.4）；⑤beliefDrift 重算删除本 scope 未再产出的旧占位序列（G3.5）；⑥consensus 打分系数为自定（G3.5）。
+- **未做**：沉默信号的历史基线；议题 endangered 没有写成边；统计关联 correlates_with；每日报告未落表；router 中部分节点表查询（today/stats、grep、people/*）仍未过滤 retracted；`person.bound` / `entity.merged` 事件。
+
 ## 运行日志
 - 2026-12-06T16:16Z G0.0 ✅ 依赖、.env、基线（mn 256/256，全量 696/708）、本地库可连
 - 2026-12-06 G0.1 ✅ CEO 读取契约（migration 037；新增 10 个单测；本地库实跑：team 棱镜 0.561，boardroom 有 scope 时 mn 承诺 50 条）
@@ -115,3 +127,5 @@
 - 2026-12-07 G3.3 ✅ 每日规则任务（14 个新单测；meeting-notes 440/440；全量 891/903）
 - 2026-12-07 G3.4 ✅ 跨轴链接改读 v_cross_axis_links（6 个新单测；meeting-notes 446/446；全量 897/909）
 - 2026-12-07 本轮收尾：完成 G3.2–G3.4，下一个 goal G3.5；在 goal 边界收尾（G3.5 含 3 个占位计算替换 + 命中率表合并 + Phase 3 总结，留给下一轮完整上下文）；待用户决定：无
+- 2026-12-07 G3.5 ✅ 替换占位计算 + 合并命中率表（迁移 043；17 个新单测；meeting-notes 463/463；全量 908/908——并行任务已修复 12 个既有失败）。Phase 3 完成。
+- 2026-12-07 本轮收尾：完成 G3.5（Phase 3），下一个 goal G4.1；在 Phase 边界收尾（G4.1 Stage 3 四路并行涉及 prompt、专家人设与装饰器，留给下一轮完整上下文）；待用户决定：无
