@@ -41,6 +41,7 @@ live Postgres). Not regressions introduced by this branch.
 | G2.1 候选召回 | 371 / 371 🟢 | 821 / 833（同 12 个既有失败） | 新增 `staged-stage2-recall.test.ts` 19 个 |
 | G2.2 Stage 2 判定 | 386 / 386 🟢 | 836 / 848（同 12 个既有失败） | 新增 `staged-stage2.test.ts` 13 个；`staged-runner.test.ts` 新增 2 个 |
 | G2.3 串行锁 + 重放 | 397 / 397 🟢 | 847 / 859（同 12 个既有失败） | 新增 `staged-stage2-serial.test.ts` 11 个 |
+| G2.4 复核接口 | 404 / 404 🟢 | 854 / 866（同 12 个既有失败） | 新增 `relation-review.test.ts` 7 个（含路由 inject） |
 
 ---
 

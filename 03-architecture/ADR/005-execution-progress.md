@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 下一个 goal：**G2.4**
+- 下一个 goal：**G3.1**
 - 最近一轮：2026-12-06T22:16Z 开始
 
 ## 待用户决定
@@ -31,7 +31,7 @@
 | G2.1 候选召回 | ✅ | `b525bf2a` | `runs/staged/stage2Recall.ts`：`buildRecallAnchor`（骨架人物 / 未解析原名 / 注册表主体及别名 / 会议 scope / 节点文本）→ `loadRecallPool`（每类一条 SQL：workspace 必须、`meeting_date <` 本场、时间窗默认 180 天、排除本场、active、未关闭条件；每类池 ≤200，按日期倒序）→ `selectCandidates`（人物 / 主体（about 边或文本提及）/ 文本 bigram ≥0.4 / embedding ≥0.75 至少命中一项；scope +0.2 只加权；近期加分；同类文本相似 ≥0.9 视为重复；每类 8 条、总 40 条；H01… 标签按类别 + 时间升序）。参数走 `MN_STAGED_RECALL_*`。本地库 3 场会议实测：0 条晚于本场，单类查询 <100ms。**注意**：本地库 decisions / judgments 的 embedding 全为空，语义信号目前只有文本相似度；大 workspace 里池上限 200 会截掉时间窗内较早的节点。尚未接入 stagedRunner（G2.2 接入）。 |
 | G2.2 Stage 2 判定 | ✅ | `d39b1fa3` | `runs/staged/prompts/align.ts`（`stage2@v1`，14 种 L2 关系 + src/dst 约束，`M` = 本场会议，类型 `mn.meeting`）+ `runs/staged/stage2.ts`：证据 turn = 骨架 anchor 优先 + 与候选文本 bigram 覆盖 ≥50% 的 turn，预算 1.5 万字；`parseAlignment` 校验关系类型 / src·dst 类别（same_as 要求同类）/ 本场 anchor / 引文逐字（不符置空）/ 置信度夹取 / 去重，标签映射回 UUID；**高风险门槛 0.8（预设），中风险（resolves / validates / invalidates / same_as）门槛 0.6**——中风险门槛预设未覆盖，按 ADR "中" 取 0.6 并做成 `MN_STAGED_L2_MID_THRESHOLD` 可调，请用户留意；低风险直接 active。写入走 `replaceRelationsForSource(layer=L2)`，只写边。stagedRunner 在 Stage 1.5 后接 Stage 2（`MN_STAGED_STAGE2=0` 关闭，出错不让 run 失败），统计写 `metadata.staged.stage2`。本地库事务内验证（ROLLBACK、fake LLM）：22 个候选、completes 0.7 → proposed、重跑幂等、目标承诺 state 不变。**暂未做**：G2.3 的 workspace 串行锁（目前 Stage 2 跟随 run 并发执行）。 |
 | G2.3 串行锁 + 重放 | ✅ | `1effe8c1` | `runs/workspaceLock.ts`：进程内按 key 串行的优先级锁（等待者按会议日期升序获得锁，同优先级先来先得）。**只锁 Stage 2**，没有给 RunQueue 整体加锁——否则 Stage 0/1/4 也会被串行化，与 ADR §7.2"Stage 0/1/3/4/5 完全并行"不符。stagedRunner 的 Stage 2（召回 + 判定 + 重放）在 `stage2WorkspaceLock` 内执行，key = workspace，priority = meeting_date。`runs/staged/stage2Replay.ts`：`findReplayTargets`（同 workspace、日期晚于本场、已对齐过 = 有 staged stage2 记录或 stage2 L2 边、人物 / 原名 / about 主体有交集，升序，上限 `MN_STAGED_REPLAY_MAX` 默认 5，0 关闭）、`loadPersistedSkeleton`（从 source='staged' 的 active 节点重建骨架与 id 映射）、`replayStage2ForMeeting`（只重放 Stage 2，不级联）。新增 `stagedInput.ts`（runner 与重放共用的 Stage 0 准备）。本地库事务内验证（ROLLBACK、fake LLM）通过。**局限**：锁只在单进程内有效，多 worker 部署需换 DB advisory lock；"已对齐"的判定依赖 mn_runs.metadata.staged.stage2，G2.2 之前的 staged 运行不计入。 |
-| G2.4 复核接口 | ⬜ | | |
+| G2.4 复核接口 | ✅ | `e52a9e15` | `review/relationReviewService.ts` + 路由 `GET /relations/review`（默认 proposed；`status=proposed\|active\|rejected\|all`、`rel`、`meetingId`、`limit`；按当前 workspace 过滤，api-key 视图不过滤；两端节点文本按类型批量取）、`POST /relations/:id/confirm`（→ active）、`POST /relations/:id/reject`（→ rejected，body `{reason}`）。确认 / 驳回都写 `created_by='human'`，复核信息记 `attrs.review`（action / by / at / reason / 原 status 与 created_by）。错误码复用 reviewError（404 / 422 / 409）。本地库事务内验证：确认 / 驳回后重跑 Stage 2，两条 human 边都被跳过。**前端未做**（计划允许）：复核工作台需要新增"待确认关系"标签页，调用上述 3 个接口即可。`relation.changed` 事件在 G3.2 接入。 |
 | G3.1 派生刷新 + 视图 | ⬜ | | |
 | G3.2 传播 | ⬜ | | |
 | G3.3 每日规则 | ⬜ | | |
@@ -77,6 +77,17 @@
 - **建议在 Phase 2 前后择机处理的修正项**（不阻塞，按计划继续推进）：Stage 4 修复调用按 ≤10 条分批并抢救截断的 JSON；Stage 0 把超过约 400 字的发言切成子 turn；评估成本时关注主体注册表的注入量。
 - **测试**：meeting-notes 334 → 352，全量 796 → 814，失败数保持基线 12 个。
 
+### Phase 2 · 跨会议对齐（G2.1–G2.4，2026-12-07 完成）
+
+- **无新迁移**（全部复用 040 `mn_relations`）。
+- **Stage 2 接入 staged 流水线**：Stage 1.5 落库后 → 召回（`stage2Recall.ts`：同 workspace、日期早于本场、180 天窗、未关闭节点；人物 / 主体 / 文本 / embedding 信号，scope 只加权；每类 8 条、总 40 条，H01 标签）→ 判定（`stage2.ts`，`stage2@v1`，1 次 LLM 调用，14 种 L2 关系，必须引用本场 turn）→ 写边（高风险门槛 0.8、中风险 0.6，低于门槛为 proposed；只写边）。
+- **顺序**：Stage 2 在进程内 workspace 锁里执行，等待者按会议日期升序；补导入较早会议时，对已对齐、人物 / 主体有交集的更晚会议只重放 Stage 2（上限 5，不级联）。
+- **人工复核**：`/relations/review` + confirm / reject，结果为 human 边，重跑不覆盖、驳回的不再生成。
+- **开关**：`MN_STAGED_STAGE2=0`、`MN_STAGED_RECALL_*`、`MN_STAGED_L2_HIGH_THRESHOLD` / `MN_STAGED_L2_MID_THRESHOLD`、`MN_STAGED_REPLAY_MAX`。
+- **ADR 的 Phase 2 验收（人工抽样评审 L2 关系准确率 ≥85%）尚未进行**：需要用户在真实运行 staged 后抽样复核；Phase 2 期间没有真实 LLM 调用（计划里 G2.x 都不是 💰 goal），L2 判定质量要等 G4.5 的最终评估或用户手动跑。
+- **需要用户留意**：①中风险关系门槛 0.6 是自定的（预设只覆盖高风险 0.8）；②本地库 embedding 全为空，召回的语义信号只有文本相似度；③workspace 锁只在单进程有效；④复核前端未做。
+- **测试**：meeting-notes 352 → 404，全量 814 → 866，失败数保持基线 12 个。
+
 ## 运行日志
 - 2026-12-06T16:16Z G0.0 ✅ 依赖、.env、基线（mn 256/256，全量 696/708）、本地库可连
 - 2026-12-06 G0.1 ✅ CEO 读取契约（migration 037；新增 10 个单测；本地库实跑：team 棱镜 0.561，boardroom 有 scope 时 mn 承诺 50 条）
@@ -96,3 +107,4 @@
 - 2026-12-07 G2.1 ✅ Stage 2 候选召回（19 个新单测；meeting-notes 371/371；全量 821/833）
 - 2026-12-07 G2.2 ✅ Stage 2 判定（15 个新单测，LLM 全 mock；meeting-notes 386/386；全量 836/848）
 - 2026-12-07 G2.3 ✅ workspace 串行锁 + 补导入重放（11 个新单测；meeting-notes 397/397；全量 847/859）
+- 2026-12-07 G2.4 ✅ 待确认关系复核接口（7 个新单测；meeting-notes 404/404；全量 854/866）。Phase 2 完成。
