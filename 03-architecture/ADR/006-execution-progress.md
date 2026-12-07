@@ -1,7 +1,7 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：0 · 下一个 goal：**P0.1**
+> 当前 Phase：0 · 下一个 goal：**P0.4**
 
 ## 待用户决定
 
@@ -21,8 +21,8 @@
 
 | Goal | 状态 | 提交 | 备注 |
 |---|---|---|---|
-| P0.0 基线与收口 | ✅ | `HEAD` | worktree + `.env` + 依赖就绪；全量 108 文件 / 1018 用例全绿；本地库可连；ADR-005 定时任务已确认 `enabled=false` 可删 |
-| P0.1 租户隔离盘点 + 守卫测试 | ⬜ | | |
+| P0.0 基线与收口 | ✅ | `afbb351d` | worktree + `.env` + 依赖就绪；全量 108 文件 / 1018 用例全绿；本地库可连；ADR-005 定时任务已确认 `enabled=false` 可删 |
+| P0.1 租户隔离盘点 + 守卫测试 | ✅ | `HEAD` | 159 表盘点完成：72 合规（均 fail-open）、17 全局白名单、70 项 `KNOWN_GAPS`（覆盖 ADR §3.5 全 8 表）；守卫测试 `rls-guard.db.test.ts` 4/4 通过 |
 | ~~P0.2~~ | ➡️ | | 移到隔离线 T4 |
 | ~~P0.3~~ | ➡️ | | 移到隔离线 T1 |
 | P0.4 事务性 outbox | ⬜ | | |
@@ -81,3 +81,27 @@
 - 2026-12-07 计划创建。
 - 2026-12-07 租户隔离拆成独立线（用户确认）：主线 41 → 38 个 goal，隔离线 5 个 goal；P0.4 / P1.7 / P0.10 前置调整。
 - 2026-12-07 P0.0 ✅ 建 worktree `feat/adr006-p0`，全量测试 108 文件 / 1018 用例全绿，本地库 `postgres@author`（159 表）可连，ADR-005 收尾项与定时任务状态已登记。
+- 2026-12-07 P0.1 ✅ 租户隔离盘点与守卫测试 `api/tests/integration/tenancy/rls-guard.db.test.ts`（4 用例通过）；159 表中 72 合规（fail-open）、17 全局白名单、70 项 `KNOWN_GAPS`。
+
+## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
+
+| 分类 | 数量 | 说明 |
+|---|---|---|
+| 已合规（`workspace_id NOT NULL` + `FORCE RLS`） | 72 | 全部策略当前为 **fail-open**（`current_setting('app.workspace_id', true) IS NULL` 放行，留待隔离线 T4 切 fail-closed） |
+| 全局白名单（系统 / 认证拓扑 / 公共字典） | 17 | `migrations`, `checkpoint_*`(4), `users`, `user_identities`, `auth_sessions`, `auth_audit_log`, `workspaces`, `workspace_members`, `taxonomy_domains`, `taxonomy_audit_log`, `compliance_rules`, `sensitive_words`, `source_authority`, `translation_cache` |
+| `KNOWN_GAPS`（不合规业务表，ratchet 只减不增） | 70 | 按模块汇总见下表（已覆盖 ADR §3.5 全部 8 张核心表） |
+
+### `KNOWN_GAPS` 按模块盘点
+
+| 模块 | 表名 | `workspace_id` | RLS | fail-open | 归属计划 |
+|---|---|---|---|---|---|
+| `content-library` (核心 5) | `content_entities`, `content_facts`, `content_beliefs`, `content_entity_relations`, `content_production_log` | 缺失 | OFF | 否 | 隔离线 T2 |
+| `content-library` (附属 5) | `content_entity_merge_candidates`, `content_keyword_relations`, `content_synthesis_cache`, `content_topic_enrichments`, `task_purpose_docs` | 缺失 | OFF | 否 | 隔离线 T2 / 后续清理 |
+| `expert-library` (核心 3) | `expert_knowledge_sources`, `expert_invocations`, `expert_feedback` | 缺失 | OFF | 否 | 隔离线 T3 |
+| `expert-library` (旧表 3) | `expert_library`, `expert_task_assignments`, `experts` | 缺失 | OFF | 否 | 隔离线 T3 / 后续清理 |
+| `meeting-notes` (有列缺 RLS · 2) | `mn_relations`, `mn_name_ignore` | NOT NULL | OFF | 否 | 补开 RLS（隔离线 T2/T4 顺带） |
+| `meeting-notes` (可空缺 RLS · 4) | `mn_unresolved_mentions`, `mn_people_merge_candidates`, `mn_people_not_same`, `mn_people_backup_20261206` | NULLABLE | OFF | 否 | 隔离线 / 备份表待清 |
+| `meeting-notes` (缺列缺 RLS · 8) | `mn_topic_lineage`, `mn_model_hitrates`, `mn_consensus_tracks`, `mn_concept_drifts`, `mn_external_experts`, `mn_meeting_participants`, `mn_meeting_shares`, `mn_merge_log` | 缺失 | OFF | 否 | 隔离线 / P4.4 迁移 |
+| `ceo` (1) | `ceo_l4_dirty` | NULLABLE | OFF | 否 | 隔离线 T4 前收口 |
+| `assets / archive` (12) | `asset_ai_analysis`, `asset_content_chunks`, `asset_deep_analysis`, `asset_directory_bindings`, `asset_embeddings`, `asset_library`, `asset_quotes`, `asset_themes`, `asset_tracked_files`, `archive_ingest_runs`, `archive_raw_record_paths`, `archive_raw_records` | 缺失 | OFF | 否 | 隔离线 / 经主表 `assets` 关联 |
+| `core / studio` (27) | `ai_task_recommendations`, `blue_team_reviews`, `draft_edits`, `draft_generation_progress`, `draft_intermediate_versions`, `draft_revision_progress`, `draft_revisions`, `keyword_stats`, `outline_comments`, `outputs`, `pipeline_tasks`, `production_tasks`, `question_decisions`, `recommendation_logs`, `report_hot_topic_relations`, `reports`, `research_annotations`, `research_reports`, `rss_fetch_logs`, `sentiment_analysis`, `task_archives`, `task_logs`, `task_queue`, `task_review_progress`, `themes`, `web_search_results`, `workflow_rules` | 缺失 | OFF | 否 | App 4 后续阶段 |
