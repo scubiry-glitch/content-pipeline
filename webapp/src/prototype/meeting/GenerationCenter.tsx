@@ -2,6 +2,7 @@
 // 原型来源：/tmp/mn-proto/axis-regenerate.jsx GenerationCenter
 
 import { useState, useEffect } from 'react';
+import useSWR from 'swr';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon, Chip, MonoMeta, SectionLabel, MockBadge } from './_atoms';
 import { meetingNotesApi } from '../../api/meetingNotes';
@@ -14,8 +15,83 @@ import { AXIS_SUB } from './_axisRegistry';
 // R5 · 粒度 1：sub_dim → 主驱动 tab 反向表（panel 已建好，复用避免双写）
 import { SUB_AFFECTS, AXIS_SHORT_LABEL } from './AxisRegeneratePanel';
 
+export function StagedRunDetails({ runId }: { runId: string }) {
+  const [open, setOpen] = useState(false);
+  const { data, error, isLoading } = useSWR(
+    open ? ['meeting-notes/staged-report', runId] : null,
+    () => meetingNotesApi.getStagedRunReport(runId),
+    { refreshInterval: (report) => report?.status === 'running' || report?.status === 'queued' ? 5000 : 0 },
+  );
+  const stages = data?.staged;
+  const { stage0, stage1, stage15, stage2, stage3, stage4, stage5 } = stages ?? {};
+  const branchOk = stage3?.groups != null && stage3.failedGroups != null
+    ? stage3.groups - stage3.failedGroups : undefined;
+  const quoteHitRate = stage4?.quoteHitRate ?? stage4?.qualityReport?.quotes?.hitRate;
+  const dropped = stage4?.qualityReport?.dropped;
+  const rows = [
+    { label: '0 · 准备上下文', stage: stage0, metrics: { 发言: stage0?.turnCount, 分段: stage0?.segmentCount } },
+    {
+      label: '1 · 骨架抽取', stage: stage1,
+      status: stage1?.failedSegments ? (stage1.failedSegments === stage1.segments ? '失败' : '部分失败') : undefined,
+      metrics: { 节点: stage1?.nodes, 关系: stage1?.relations, 失败分段: stage1?.failedSegments, 调用: stage1?.calls },
+    },
+    { label: '1.5 · 身份解析', stage: stage15, metrics: { 已解析: stage15?.peopleResolved, 待解析: stage15?.peopleUnresolved } },
+    {
+      label: '2 · 跨会议对齐', stage: stage2,
+      status: stage2?.skipped ? '已跳过' : stage2?.errors?.length ? '有错误' : undefined,
+      metrics: { 候选: stage2?.candidates, 关系: stage2?.edges },
+    },
+    {
+      label: '3 · 并行解读', stage: stage3,
+      status: stage3?.failedGroups ? (branchOk === 0 ? '失败' : '部分失败') : undefined,
+      metrics: { 成功分支: branchOk, 失败分支: stage3?.failedGroups },
+    },
+    {
+      label: '4 · 证据校验', stage: stage4,
+      metrics: {
+        引文命中率: quoteHitRate == null ? undefined : `${(quoteHitRate * 100).toFixed(1)}%`,
+        丢弃节点: stage4?.droppedNodes ?? dropped?.nodes,
+        丢弃字段: stage4?.droppedFields ?? dropped?.fields,
+        丢弃关系: stage4?.droppedRelations ?? dropped?.relations,
+      },
+    },
+    {
+      label: '5 · 渲染', stage: stage5,
+      status: stage5?.analysis === 'failed' ? '失败' : undefined,
+      metrics: { 分析: stage5?.analysis, 叙述: stage5?.narrative },
+    },
+  ];
+
+  return (
+    <details
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      style={{ padding: '8px 12px', margin: '8px 0', border: '1px solid var(--line-2)', borderRadius: 6, fontSize: 12, color: 'var(--ink-2)' }}
+    >
+      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>staged 运行详情</summary>
+      {isLoading && <div role="status">加载中…</div>}
+      {error && <div role="status">运行报告加载失败</div>}
+      {data && (
+        <dl style={{ display: 'grid', gap: 6, margin: '8px 0 0' }}>
+          {rows.map(({ label, stage, status, metrics }) => (
+            <div key={label} style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 10px' }}>
+              <dt style={{ flexBasis: 108 }}>{label}</dt>
+              <dd style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 10px', margin: 0, color: 'var(--ink-3)' }}>
+                <span>{stage?.status ?? (stage?.error ? '失败' : status ?? (stage ? '已完成' : '—'))}</span>
+                <span>耗时 {stage?.durationMs == null ? '—' : `${stage.durationMs.toLocaleString()} ms`}</span>
+                {Object.entries(metrics).map(([name, value]) => <span key={name}>{name} {value ?? '—'}</span>)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </details>
+  );
+}
+
 interface MockRun {
   id: string;
+  staged?: boolean;
+  scopeId?: string;
   // F5 · 加 'succeeded' / 'cancelled' 对齐后端 mn_runs.state 真实取值；
   //      之前只有 'done'，把后端的 'succeeded' 强转过来后 counts.done filter 永远 0
   state: 'running' | 'queued' | 'succeeded' | 'done' | 'failed' | 'cancelled';
@@ -136,6 +212,8 @@ function mapApiRun(it: Record<string, unknown>): MockRun {
   const metadata = it.metadata as Record<string, unknown> | undefined;
   return {
     id: String(it.id ?? ''),
+    staged: metadata?.mode === 'staged',
+    scopeId: scopeIdResolved,
     state: (it.state as MockRun['state']) ?? 'queued',
     axis: String(it.axis ?? ''),
     subs: sub,
@@ -250,7 +328,13 @@ function QueueView() {
     if (r.state === 'failed') {
       try {
         // 后端 router L605 校验 allowedKinds 全小写 ['library','project','client','topic','meeting']
-        await meetingNotesApi.enqueueRun({ scope: { kind: r.scope.toLowerCase() }, axis: r.axis, subDims: r.subs, preset: r.preset });
+        await meetingNotesApi.enqueueRun({
+          scope: { kind: r.scope.toLowerCase(), id: r.staged ? r.scopeId : undefined },
+          axis: r.axis,
+          subDims: r.subs,
+          preset: r.preset,
+          mode: r.staged ? 'staged' : undefined,
+        });
         refetch();
       } catch { alert('重试失败'); }
       return;
@@ -497,6 +581,7 @@ function QueueView() {
                 background: 'var(--paper-2)',
                 borderTop: '1px dashed var(--line-2)',
               }}>
+                {r.staged && <StagedRunDetails runId={r.id} />}
                 {/* 上下文标签条：展开后也能看到此 run 属于哪个 轴 / 会议(scope) / DAG 阶段 / CEO 棱镜 */}
                 <div style={{
                   display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 12px',

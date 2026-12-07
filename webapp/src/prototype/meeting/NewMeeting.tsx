@@ -5,10 +5,11 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon, Chip, MonoMeta, SectionLabel } from './_atoms';
 import { EXPERTS, ExpertMock, AXIS_TOTAL_COUNT } from './_fixtures';
-import { meetingNotesApi, streamRunProgress } from '../../api/meetingNotes';
+import { meetingNotesApi, streamRunProgress, type MeetingRunMode } from '../../api/meetingNotes';
 import { bindingsApi, expertLibraryApi } from '../../api/client';
 import { EXPERT_API_KEYS } from '../../hooks/useExpertApi';
 import { useCachedData } from '../../hooks/useSWRConfig';
+import { StagedRunDetails } from './GenerationCenter';
 import { useForceMock } from './_mockToggle';
 
 function adaptExpertFullRow(e: Record<string, unknown>): ExpertMock {
@@ -153,8 +154,8 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
     p.trim().replace(/\\/g, '/').replace(/\/+$/, '');
   const forceMock = useForceMock();
   const [mode, setMode] = useState<'files' | 'folder' | 'recent' | 'json'>('files');
-  // 分析模式（透传到 upload-task 的 mode 字段）：默认 claude-cli（深度），用户可切 api-oneshot（快）
-  const [analysisMode, setAnalysisMode] = useState<'claude-cli' | 'api-oneshot'>('claude-cli');
+  // 分析模式（透传到 upload-task 的 mode 字段）：默认 claude-cli
+  const [analysisMode, setAnalysisMode] = useState<Exclude<MeetingRunMode, 'multi-axis'>>('claude-cli');
   const [uploading, setUploading] = useState(false);
   const [uploadDone, setUploadDone] = useState(false);
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
@@ -534,12 +535,13 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
       </div>
 
       {mode === 'files' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, fontSize: 12.5, color: 'var(--ink-3)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14, fontSize: 12.5, color: 'var(--ink-3)' }}>
           <span>分析模式</span>
           <div style={{ display: 'flex', gap: 3, border: '1px solid var(--line-2)', borderRadius: 6, padding: 2, background: 'var(--paper)' }}>
             {[
               { id: 'claude-cli' as const, label: 'Claude CLI', hint: '深度，5-20 分钟' },
               { id: 'api-oneshot' as const, label: 'API Oneshot', hint: '快，1-3 分钟' },
+              { id: 'staged' as const, label: '分层流水线（staged）', hint: '分阶段抽取、对齐、解读、校验和渲染' },
             ].map((opt) => (
               <button
                 key={opt.id}
@@ -557,7 +559,11 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
             ))}
           </div>
           <span style={{ color: 'var(--ink-4)', fontSize: 11 }}>
-            {analysisMode === 'claude-cli' ? '· 走 claude code cli' : '· 走 SDK 直连 API'}
+            {{
+              'claude-cli': '· 走 claude code cli',
+              'api-oneshot': '· 走 SDK 直连 API',
+              staged: '· 分阶段抽取与跨会议对齐',
+            }[analysisMode]}
           </span>
         </div>
       )}
@@ -987,7 +993,7 @@ function FlowExperts({ onNext, onBack, onSubmit }: {
     presetId: string;
     expertIds: string[];
     expertRoles: Record<MnRoleId, string[]>;
-    mode: 'multi-axis' | 'claude-cli' | 'api-oneshot';
+    mode: MeetingRunMode;
   }) => Promise<boolean>;
 }) {
   const pageSize = 8;
@@ -1002,17 +1008,9 @@ function FlowExperts({ onNext, onBack, onSubmit }: {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [roleMap, setRoleMap] = useState<Record<string, MnRoleId>>({});
   const [presetId, setPresetId] = useState('standard');
-  /** Claude CLI 一次性生成模式：开了之后 preset 仍然保留（作为 strategy 解析的 fallback），
-      但生成路径不走 22 子维度循环，spawn 一次 claude -p 完成全部。
-      R3-A：subdim 总数从 _axisRegistry 派生（AXIS_TOTAL_COUNT），不再硬写 16。 */
-  // 三态生成模式：
-  //  - 'multi-axis'（默认）：按 22 子维度循环（L1 体征 4 + L2 人 4 + 项 4 + 知识 9 + 张力 1）
-  //    R3-B：multi-axis 模式入队时拆 L1 + L2 两条 run，由调度器 DAG gate 串行
-  //  - 'claude-cli'：spawn claude 二进制，stage=NULL 一次性跑全部
-  //  - 'api-oneshot'：SDK 一次性 API 调用，stage=NULL 一次性跑全部
-  const [genMode, setGenMode] = useState<'multi-axis' | 'claude-cli' | 'api-oneshot'>('multi-axis');
-  // 旧 useClaudeCli 兼容：派生量，给下方 preset 卡片透明度等用
-  const useClaudeCli = genMode !== 'multi-axis';
+  const [genMode, setGenMode] = useState<MeetingRunMode>('multi-axis');
+  // Preset 卡片为多轴模式显示当前选中项。
+  const usesAxisPreset = genMode === 'multi-axis';
   const [nameKeyword, setNameKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [slowHint, setSlowHint] = useState(false);
@@ -1452,14 +1450,14 @@ function FlowExperts({ onNext, onBack, onSubmit }: {
             <SectionLabel>调用预设</SectionLabel>
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
               {PRESETS_FLOW.map(p => {
-                const active = !useClaudeCli && p.id === presetId;
+                const active = usesAxisPreset && p.id === presetId;
                 return (
                   <div key={p.id} onClick={() => setPresetId(p.id)} style={{
                     padding: '10px 12px', borderRadius: 6,
                     border: active ? '1px solid var(--accent)' : '1px solid var(--line-2)',
                     background: active ? 'var(--accent-soft)' : 'transparent',
                     cursor: 'pointer',
-                    opacity: useClaudeCli ? 0.55 : 1,
+                    opacity: usesAxisPreset ? 1 : 0.55,
                   }}>
                     <div style={{ fontFamily: 'var(--serif)', fontSize: 13.5, fontWeight: 600 }}>{p.id}</div>
                     <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 2, lineHeight: 1.4 }}>{p.position}</div>
@@ -1467,14 +1465,15 @@ function FlowExperts({ onNext, onBack, onSubmit }: {
                 );
               })}
 
-              {/* 一次性生成模式（三选一：multi-axis 默认 / claude-cli / api-oneshot） */}
+              {/* 其他生成模式 */}
               <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ fontSize: 11, color: 'var(--ink-3)', fontFamily: 'var(--mono)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                  一次性生成（实验）
+                  其他生成模式
                 </div>
                 {[
                   { id: 'claude-cli' as const, label: '🤖 Claude CLI · 一次性', desc: 'spawn claude 二进制，一次出全套；需装 claude + 登录态' },
                   { id: 'api-oneshot' as const, label: '⚡ API Oneshot · 一次性', desc: '同拓扑但走 Node SDK 直连 API，无需 claude 二进制（多 provider）' },
+                  { id: 'staged' as const, label: '分层流水线（staged）', desc: '分阶段抽取、跨会议对齐、解读、校验和渲染' },
                 ].map(opt => {
                   const active = genMode === opt.id;
                   return (
@@ -1573,7 +1572,7 @@ function FlowProcessing({
   onGoMultiView: (meetingId: string) => void;
   onRetry: () => Promise<boolean>;
   onAssetIdRecovered?: (assetId: string) => void;
-  onRunMetaRecovered?: (meta: { preset: string; mode: 'multi-axis' | 'claude-cli' | 'api-oneshot' }) => void;
+  onRunMetaRecovered?: (meta: { preset: string; mode: MeetingRunMode }) => void;
 }) {
   const [tick, setTick] = useState(0);
   const [done, setDone] = useState(false);
@@ -1602,8 +1601,8 @@ function FlowProcessing({
   const [realLlmCalls, setRealLlmCalls] = useState<number | null>(null);
   const [realState, setRealState] = useState<string | null>(null);
   const [realErrorMessage, setRealErrorMessage] = useState<string | null>(null);
-  /** 'multi-axis' (默认) / 'claude-cli' / 'api-oneshot' — 从 mn_runs.metadata.mode 拉到，UI 用来显示对应 chip */
-  const [realMode, setRealMode] = useState<'multi-axis' | 'claude-cli' | 'api-oneshot' | null>(null);
+  /** 从 mn_runs.metadata.mode 读取，用于显示当前运行模式。 */
+  const [realMode, setRealMode] = useState<MeetingRunMode | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [startedAt] = useState(() => Date.now());
@@ -1655,7 +1654,7 @@ function FlowProcessing({
           currentStep?: string;
           currentStepKey?: string;
           llmCalls?: number;
-          metadata?: { currentStep?: string; currentStepKey?: string; llmCalls?: number; mode?: 'multi-axis' | 'claude-cli' | 'api-oneshot' };
+          metadata?: { currentStep?: string; currentStepKey?: string; llmCalls?: number; mode?: MeetingRunMode };
           surfaces?: { dispatchPlan?: any; decorators?: any; synthesis?: any; render?: any };
           errorMessage?: string;
           preset?: string;
@@ -1683,7 +1682,7 @@ function FlowProcessing({
         const stepKey = r.currentStepKey ?? r.metadata?.currentStepKey ?? null;
         if (stepKey) setRealCurrentStepKey(stepKey);
         const md = r.metadata?.mode;
-        if (md === 'multi-axis' || md === 'claude-cli' || md === 'api-oneshot') setRealMode(md);
+        if (md === 'multi-axis' || md === 'claude-cli' || md === 'api-oneshot' || md === 'staged') setRealMode(md);
         if (r.surfaces) setRealSurfaces(r.surfaces);
         const llmCount = typeof r.llmCalls === 'number' ? r.llmCalls : (typeof r.metadata?.llmCalls === 'number' ? r.metadata.llmCalls : null);
         if (llmCount != null) setRealLlmCalls(llmCount);
@@ -1697,7 +1696,7 @@ function FlowProcessing({
         // 首次 poll 成功时把 preset / mode 回传父组件，恢复 lastSubmitBody
         if (!metaRecoveredRef.current && r.preset) {
           metaRecoveredRef.current = true;
-          const recoveredMode: 'multi-axis' | 'claude-cli' | 'api-oneshot' =
+          const recoveredMode: MeetingRunMode =
             r.metadata?.mode ?? 'api-oneshot';
           onRunMetaRecovered?.({ preset: r.preset, mode: recoveredMode });
         }
@@ -1775,7 +1774,16 @@ function FlowProcessing({
   // 序列是 ingest → segment → dec(spawn) → axes(streaming) → synth(parsing) → render(persisting)。
   // dispatch 阶段在 CLI 路径下不被 emit（专家/策略解析在 ingest 之前同步完成），所以
   // dispatch 行用作"解析专家 + 策略链 + scope 配置"的占位说明。
-  const stepDefs = realMode === 'claude-cli'
+  const stepDefs = realMode === 'staged'
+    ? [
+        { id: 'ingest', label: '准备会议上下文', sub: '' },
+        { id: 'segment', label: '整理发言与分段', sub: '' },
+        { id: 'dispatch', label: '抽取骨架', sub: '' },
+        { id: 'dec', label: '校验证据与解析身份', sub: '' },
+        { id: 'synth', label: '跨会议对齐与并行解读', sub: '' },
+        { id: 'render', label: '渲染会议纪要', sub: '' },
+      ] as const
+    : realMode === 'claude-cli'
     ? [
         { id: 'ingest',    label: '原始素材解析（CLI 模式）',                       sub: 'transcript / DOCX 清洗 + 参与者抽取' },
         { id: 'segment',   label: '参与者归并 · mn_people 反查',                   sub: '' },
@@ -1971,6 +1979,7 @@ function FlowProcessing({
                 border: '1px solid oklch(0.80 0.10 280)', marginLeft: 4,
               }}>Claude CLI · 一次性生成</span>
             )}
+            {realMode === 'staged' && <Chip tone="accent">分层流水线（staged）</Chip>}
             {realMode === 'api-oneshot' && (
               <span style={{
                 fontSize: 10.5, padding: '2px 8px', borderRadius: 3, fontFamily: 'var(--mono)',
@@ -1990,6 +1999,8 @@ function FlowProcessing({
           </div>
 
           <StepBar step={3} />
+
+          {realMode === 'staged' && runId && <StagedRunDetails key={runId} runId={runId} />}
 
           <div style={{ fontSize: 13, color: 'var(--ink-3)', marginBottom: 18, maxWidth: 720 }}>
             每一步可观察 · 每一次专家调用都记录 strategy + decorator stack + cost。中途可暂停或切换到 lite。
@@ -2253,7 +2264,7 @@ export function NewMeeting() {
     presetId: string;
     expertIds: string[];
     expertRoles: Record<MnRoleId, string[]>;
-    mode: 'multi-axis' | 'claude-cli' | 'api-oneshot';
+    mode: MeetingRunMode;
   } | null>(null);
 
   // Persist runId → URL so refresh / back-button keep state.
@@ -2275,7 +2286,7 @@ export function NewMeeting() {
     presetId: string;
     expertIds: string[];
     expertRoles: Record<MnRoleId, string[]>;
-    mode: 'multi-axis' | 'claude-cli' | 'api-oneshot';
+    mode: MeetingRunMode;
   }): Promise<boolean> {
     setLastSubmitBody(body);
     if (forceMock) return true;
@@ -2351,7 +2362,7 @@ export function NewMeeting() {
 //
 // - multi-axis：1 L1(meta+tension) + 3 L2(people/projects/knowledge)，DAG 串行（gate 校验）
 // - claude-cli / api-oneshot：单条 stage=NULL 的 run，一次跑完全部 22 子维度
-function DagPreviewCard({ mode }: { mode: 'multi-axis' | 'claude-cli' | 'api-oneshot' }) {
+function DagPreviewCard({ mode }: { mode: MeetingRunMode }) {
   const isDag = mode === 'multi-axis';
   const total = AXIS_TOTAL_COUNT;
   return (
@@ -2387,7 +2398,11 @@ function DagPreviewCard({ mode }: { mode: 'multi-axis' | 'claude-cli' | 'api-one
       ) : (
         <div>
           <span style={{ fontFamily: 'var(--mono)', fontWeight: 700 }}>1 条</span>
-          <span style={{ color: 'var(--ink-3)' }}> {mode === 'claude-cli' ? 'claude-cli spawn' : 'api-oneshot LLM'} · 一次跑完 {total} 个子维度（不参与 DAG）</span>
+          <span style={{ color: 'var(--ink-3)' }}>
+            {mode === 'staged'
+              ? ' 分层流水线 · 抽取、校验、跨会议对齐、解读和渲染'
+              : ` ${mode === 'claude-cli' ? 'claude-cli spawn' : 'api-oneshot LLM'} · 一次跑完 ${total} 个子维度（不参与 DAG）`}
+          </span>
         </div>
       )}
     </div>

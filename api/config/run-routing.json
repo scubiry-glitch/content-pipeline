@@ -74,9 +74,9 @@
   },
 
   "axis_recompute": {
-    "$comment": "AxisRegeneratePanel 触发轴重算时的可选模式。multi-axis = 旧路径 (POST /compute/axis 同步多次小 LLM 调用，按 axis × sub_dim × chunk 展开)；claude-cli = POST /runs 异步走 Claude CLI 一次大调用（不撞火山 RPM 但占 Claude 配额）；api-oneshot = POST /runs 异步走 LLM HTTP API 一次大调用。default_mode = UI 默认勾选项；presets = 按 axis 名覆盖默认。",
+    "$comment": "AxisRegeneratePanel 触发轴重算时的可选模式。multi-axis = 旧路径 (POST /compute/axis 同步多次小 LLM 调用，按 axis × sub_dim × chunk 展开)；claude-cli = POST /runs 异步走 Claude CLI 一次大调用（不撞火山 RPM 但占 Claude 配额）；api-oneshot = POST /runs 异步走 LLM HTTP API 一次大调用；staged = POST /runs 异步分析单场会议。default_mode = UI 默认勾选项；presets = 按 axis 名覆盖默认。",
     "default_mode": "multi-axis",
-    "modes": ["multi-axis", "claude-cli", "api-oneshot"],
+    "modes": ["multi-axis", "claude-cli", "api-oneshot", "staged"],
     "presets": {
       "people":    { "default_mode": "multi-axis" },
       "projects":  { "default_mode": "multi-axis" },

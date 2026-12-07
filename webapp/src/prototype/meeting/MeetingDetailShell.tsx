@@ -6,9 +6,10 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { NavLink, Outlet, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { Icon, MonoMeta, Chip } from './_atoms';
 import { MEETING } from './_fixtures';
-import { meetingNotesApi } from '../../api/meetingNotes';
+import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
 import { MockToggleProvider, MockToggleBar, useForceMock } from './_mockToggle';
 import { useIsMobile } from '../_useIsMobile';
+import { StagedRunDetails } from './GenerationCenter';
 import { AxisVersionPanel } from './AxisVersionPanel';
 import './_tokens.css';
 
@@ -81,7 +82,7 @@ export function MeetingDetailShell() {
   const [runSource, setRunSource] = useState<{
     runId?: string;
     state?: string;
-    mode?: 'multi-axis' | 'claude-cli' | 'api-oneshot';
+    mode?: MeetingRunMode;
     modelName?: string;
   } | null>(null);
   const [triggering, setTriggering] = useState(false);
@@ -352,6 +353,7 @@ export function MeetingDetailShell() {
                   Multi-axis
                 </span>
               )}
+              {runSource?.mode === 'staged' && <Chip tone="accent">分层流水线（staged）</Chip>}
               {runSource?.mode === 'api-oneshot' && (
                 <span
                   title={`API Oneshot run · ${runSource.runId?.slice(0, 8) ?? '-'} · ${runSource.state ?? 'unknown'}\n模型: ${runSource.modelName ?? 'unknown'}`}
@@ -408,6 +410,12 @@ export function MeetingDetailShell() {
 
       {/* R3-A · 改动一：4 徽章 status bar — 决策质量 / 必要性 / 情绪峰 / 张力峰 */}
       <MeetingHealthBadges health={health} />
+
+      {runSource?.mode === 'staged' && runSource.runId && (
+        <div style={{ padding: '0 16px' }}>
+          <StagedRunDetails key={runSource.runId} runId={runSource.runId} />
+        </div>
+      )}
 
       {/* 尚未成功运行时的分析启动横幅 */}
       {!forceMock && UUID_RE.test(id) && apiState === 'ok' && runSource?.state !== 'succeeded' && (

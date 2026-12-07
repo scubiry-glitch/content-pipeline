@@ -4,7 +4,9 @@
 // PR3: /ingest/parse + /meetings/:id/axes + /meetings/:id/detail + /compute/axis
 // PR4: /scopes + /runs + /versions + /crosslinks
 
-import { RunMode, parseRunMode } from './types.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { RUN_MODES, RunMode, parseRunMode } from './types.js';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import type { MeetingNotesEngine } from './MeetingNotesEngine.js';
 import { meetingNotesRoutes as ingestRoutes } from './ingest/routes.js';
@@ -1441,10 +1443,6 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     // 暴露 axis_recompute 配置给前端——AxisRegeneratePanel 读它来渲染 mode 选择项
     fastify.get('/config/axis-recompute', async () => {
       try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { readFileSync } = require('node:fs') as typeof import('node:fs');
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { resolve } = require('node:path') as typeof import('node:path');
         const path = resolve(process.cwd(), 'config/run-routing.json');
         const j = JSON.parse(readFileSync(path, 'utf8')) as { axis_recompute?: unknown };
         const cfg = (j.axis_recompute && typeof j.axis_recompute === 'object')
@@ -1452,13 +1450,13 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           : {};
         return {
           default_mode: typeof cfg.default_mode === 'string' ? cfg.default_mode : 'multi-axis',
-          modes: Array.isArray(cfg.modes) ? cfg.modes : ['multi-axis', 'claude-cli', 'api-oneshot'],
+          modes: Array.isArray(cfg.modes) ? cfg.modes : RUN_MODES,
           presets: (cfg.presets && typeof cfg.presets === 'object') ? cfg.presets : {},
         };
       } catch {
         return {
           default_mode: 'multi-axis',
-          modes: ['multi-axis', 'claude-cli', 'api-oneshot'],
+          modes: RUN_MODES,
           presets: {},
         };
       }
@@ -4121,6 +4119,32 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         const r = await engine.getRun(id);
         if (!r) { reply.status(404); return { error: 'Not Found' }; }
         return r;
+      } catch (error) {
+        if (isConnectionError(error)) {
+          reply.status(503);
+          return { error: 'Service Unavailable', message: 'database temporarily unavailable, please retry' };
+        }
+        throw error;
+      }
+    });
+
+    fastify.get('/runs/:id/staged-report', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      if (!UUID_RE.test(id)) {
+        reply.status(404);
+        return { error: 'Not Found', message: 'Invalid run id format' };
+      }
+      try {
+        const run = await engine.getRun(id);
+        if (!run) { reply.status(404); return { error: 'Not Found' }; }
+        return {
+          runId: run.id,
+          mode: parseRunMode(run.metadata?.mode),
+          status: run.state,
+          startedAt: run.startedAt ?? null,
+          finishedAt: run.finishedAt ?? null,
+          staged: run.metadata?.staged ?? null,
+        };
       } catch (error) {
         if (isConnectionError(error)) {
           reply.status(503);

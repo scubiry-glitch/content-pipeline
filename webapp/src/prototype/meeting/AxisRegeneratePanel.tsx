@@ -3,12 +3,12 @@
 
 import { useState, useEffect } from 'react';
 import { Icon, Chip, MonoMeta, SectionLabel } from './_atoms';
-import { meetingNotesApi } from '../../api/meetingNotes';
+import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
 import { useMeetingScope } from './_scopeContext';
 import { AXIS_REGISTRY, ALL_AXES } from './_axisRegistry';
 
-// 三种生成模式的展示元信息（label / 简介），按 axis_recompute.modes 顺序渲染
-const MODE_META: Record<'multi-axis' | 'claude-cli' | 'api-oneshot', { label: string; desc: string }> = {
+// 生成模式的展示元信息（label / 简介），按 axis_recompute.modes 顺序渲染
+const MODE_META: Record<MeetingRunMode, { label: string; desc: string }> = {
   'multi-axis': {
     label: '多轴循环（默认）',
     desc: '按 16 轴循环 LLM · 多次小调用 · 走火山 deepseek-v3-2 · 受 RPM 限流影响（已加全局 token-bucket）',
@@ -21,7 +21,17 @@ const MODE_META: Record<'multi-axis' | 'claude-cli' | 'api-oneshot', { label: st
     label: 'API Oneshot',
     desc: '一次 HTTP 调用产 16 轴 JSON · 走 services/llm.ts 多 provider · 异步入 mn_runs',
   },
+  staged: {
+    label: '分层流水线（staged）',
+    desc: '分阶段抽取 → 跨会议对齐 → 解读 → 校验 → 渲染；调用次数多、无截断、带关系',
+  },
 };
+
+const RECOMPUTE_MODES = Object.keys(MODE_META) as MeetingRunMode[];
+
+function isRecomputeMode(mode: unknown): mode is MeetingRunMode {
+  return typeof mode === 'string' && Object.prototype.hasOwnProperty.call(MODE_META, mode);
+}
 
 // P1：把后端 4xx 的 code 翻成给用户看的中文文案
 function mapEnqueueError(raw: string): string {
@@ -288,30 +298,23 @@ export function AxisRegeneratePanel({
   const axisMeta = AXIS_SUB[axis];
 
   // mode 选择：从 /config/axis-recompute 拉默认值与可选项；按 axis 走 presets[axis].default_mode 覆盖
-  type RecomputeMode = 'multi-axis' | 'claude-cli' | 'api-oneshot';
   const [modeConfig, setModeConfig] = useState<{
-    default_mode: RecomputeMode;
-    modes: RecomputeMode[];
-    presets: Record<string, { default_mode?: RecomputeMode }>;
-  }>({ default_mode: 'multi-axis', modes: ['multi-axis', 'claude-cli', 'api-oneshot'], presets: {} });
-  const [mode, setMode] = useState<RecomputeMode>('multi-axis');
+    default_mode: MeetingRunMode;
+    modes: MeetingRunMode[];
+    presets: Record<string, { default_mode?: MeetingRunMode }>;
+  }>({ default_mode: 'multi-axis', modes: RECOMPUTE_MODES, presets: {} });
+  const [mode, setMode] = useState<MeetingRunMode>('multi-axis');
   useEffect(() => {
     let cancel = false;
     meetingNotesApi.getAxisRecomputeConfig()
       .then((cfg) => {
         if (cancel) return;
-        const safeModes: RecomputeMode[] = (cfg.modes ?? ['multi-axis', 'claude-cli', 'api-oneshot'])
-          .filter((m): m is RecomputeMode =>
-            m === 'multi-axis' || m === 'claude-cli' || m === 'api-oneshot');
-        const safeDefault: RecomputeMode = (
-          cfg.default_mode === 'claude-cli' ? 'claude-cli'
-          : cfg.default_mode === 'api-oneshot' ? 'api-oneshot'
-          : 'multi-axis'
-        );
-        const safePresets: Record<string, { default_mode?: RecomputeMode }> = {};
+        const safeModes = (cfg.modes ?? RECOMPUTE_MODES).filter(isRecomputeMode);
+        const safeDefault = isRecomputeMode(cfg.default_mode) ? cfg.default_mode : 'multi-axis';
+        const safePresets: Record<string, { default_mode?: MeetingRunMode }> = {};
         for (const [k, v] of Object.entries(cfg.presets ?? {})) {
           const dm = v?.default_mode;
-          if (dm === 'multi-axis' || dm === 'claude-cli' || dm === 'api-oneshot') {
+          if (isRecomputeMode(dm)) {
             safePresets[k] = { default_mode: dm };
           }
         }
@@ -326,6 +329,32 @@ export function AxisRegeneratePanel({
     if (modeConfig.modes.includes(preferred)) setMode(preferred);
   }, [axis, modeConfig]);
 
+  const [meetingId, setMeetingId] = useState('');
+  const [meetings, setMeetings] = useState<Array<{ id: string; title?: string }>>([]);
+  const [meetingListStatus, setMeetingListStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const meetingScope = useMeetingScope();
+  const isStaged = mode === 'staged';
+  const runScope = isStaged
+    ? { kind: 'meeting', id: meetingId }
+    : scope === 'library' ? { kind: 'library' } : { kind: scope, id: meetingScope.effectiveScopeId };
+  const runAxis = isStaged ? 'all' : axis;
+  const canSubmit = isStaged
+    ? meetingListStatus === 'loaded' && Boolean(meetingId)
+    : selected.length > 0;
+  useEffect(() => {
+    if (!isStaged) return;
+    let cancelled = false;
+    setMeetingListStatus('loading');
+    meetingNotesApi.listMeetings({ limit: 200, status: 'active' })
+      .then(({ items }) => {
+        if (cancelled) return;
+        setMeetings(items);
+        setMeetingListStatus('loaded');
+      })
+      .catch(() => { if (!cancelled) setMeetingListStatus('error'); });
+    return () => { cancelled = true; };
+  }, [isStaged]);
+
   const total = selected.reduce((acc, id) => {
     const sub = axisMeta.subs.find(s => s.id === id);
     if (!sub) return acc;
@@ -336,7 +365,6 @@ export function AxisRegeneratePanel({
   const toggle = (id: string) =>
     setSelected(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id]);
 
-  const meetingScope = useMeetingScope();
   const [submitting, setSubmitting] = useState(false);
   // 确认对话框：LLM 重算会 DELETE 现有 axis 数据后重写，是不可撤销的覆盖动作
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -354,16 +382,16 @@ export function AxisRegeneratePanel({
   const [snapshot, setSnapshot] = useState<SnapshotState>({ kind: 'idle' });
 
   async function openConfirm() {
-    if (selected.length === 0) return;
+    if (!canSubmit) return;
     setConfirmText('');
     setConfirmCheck(false);
     setSnapshot({ kind: 'saving' });
     setConfirmOpen(true);
     try {
       const r = await meetingNotesApi.createVersion({
-        scopeKind: scope, // 'project' | 'library'
-        scopeId: scope === 'library' ? null : meetingScope.effectiveScopeId,
-        axis,
+        scopeKind: runScope.kind,
+        scopeId: runScope.id ?? null,
+        axis: runAxis,
       });
       setSnapshot({
         kind: 'saved',
@@ -386,11 +414,9 @@ export function AxisRegeneratePanel({
       // P1 闸门：必须显式传 scope.id（仅 library 例外）
       // jsonb_typeof 把 undefined 编码为缺字段；library 时不传 id，其它必传
       const r: { runId?: string } = await meetingNotesApi.enqueueRun({
-        scope: scope === 'library'
-          ? { kind: 'library' }
-          : { kind: scope, id: meetingScope.effectiveScopeId },
-        axis,
-        subDims: selected,
+        scope: runScope,
+        axis: runAxis,
+        subDims: isStaged ? undefined : selected,
         preset,
         mode,
         triggeredBy: 'axis-regenerate-panel',
@@ -576,7 +602,24 @@ export function AxisRegeneratePanel({
         <aside style={{ display: 'flex', flexDirection: 'column', gap: 14, overflow: 'auto' }}>
           <div style={cardBase}>
             <SectionLabel>③ 作用 scope</SectionLabel>
-            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {isStaged ? (
+              <label style={{ display: 'grid', gap: 6, marginTop: 10, fontSize: 12 }}>
+                本次分析的会议
+                <select
+                  value={meetingId}
+                  onChange={(event) => setMeetingId(event.target.value)}
+                  disabled={meetingListStatus !== 'loaded'}
+                  style={linkBtnStyle}
+                >
+                  <option value="">
+                    {{ loading: '加载会议…', loaded: meetings.length ? '请选择会议' : '暂无会议', error: '会议列表加载失败' }[meetingListStatus]}
+                  </option>
+                  {meetings.map((meeting) => (
+                    <option key={meeting.id} value={meeting.id}>{meeting.title || meeting.id}</option>
+                  ))}
+                </select>
+              </label>
+            ) : <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
               {[
                 { id: 'project' as const, label: '项目层', auto: true,  sub: '当前项目内跨会议增量' },
                 { id: 'library' as const, label: '库层',   auto: false, sub: '全库跨项目重扫 · 慢且贵' },
@@ -598,7 +641,7 @@ export function AxisRegeneratePanel({
                   </button>
                 );
               })}
-            </div>
+            </div>}
           </div>
 
           <div style={cardBase}>
@@ -664,10 +707,10 @@ export function AxisRegeneratePanel({
               marginTop: 10, padding: '14px 12px', background: 'var(--paper-2)', borderRadius: 6,
               display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10,
             }}>
-              <Stat label="子维度" v={`${selected.length} / ${axisMeta.subs.length}`} />
-              <Stat label="tokens (估)" v={`${total.toFixed(0)}k`} />
+              <Stat label="子维度" v={isStaged ? '全部' : `${selected.length} / ${axisMeta.subs.length}`} />
+              <Stat label="tokens (估)" v={isStaged ? '—' : `${total.toFixed(0)}k`} />
               <Stat label="preset" v={preset} />
-              <Stat label="scope" v={scope} />
+              <Stat label="scope" v={runScope.kind} />
             </div>
           </div>
 
@@ -676,8 +719,8 @@ export function AxisRegeneratePanel({
             <button style={{
               flex: 1, padding: '11px 18px', border: '1px solid var(--ink)', background: 'var(--ink)',
               color: 'var(--paper)', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer',
-              opacity: (selected.length === 0 || submitting) ? 0.4 : 1,
-            }} disabled={selected.length === 0 || submitting} onClick={openConfirm}>
+              opacity: (!canSubmit || submitting) ? 0.4 : 1,
+            }} disabled={!canSubmit || submitting} onClick={openConfirm}>
               {submitting ? '入队中…' : '入队 · 开始重算 →'}
             </button>
           </div>
@@ -774,25 +817,31 @@ export function AxisRegeneratePanel({
                 </div>
               )}
 
-              <div style={{ marginBottom: 10 }}>
-                即将对 <b>「{axisMeta.label}」</b> · scope=<b>{scope}</b> · 子维度
-                {' '}<b>{selected.length}</b> 个 触发 LLM 重算。开始后将发生：
-              </div>
-              <ul style={{ margin: '0 0 12px', paddingLeft: 18, fontSize: 12.5 }}>
-                <li>
-                  对每个所选子维度，<b style={{ color: '#991b1b' }}>先 DELETE 现有 mn_* 行</b>，再用 LLM 抽取重写
-                  （后端 <code style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>replaceExisting=true</code>）
-                </li>
-                <li>
-                  调用真实 LLM（DeepSeek/Kimi）· 估算 <b>~{total.toFixed(0)}k tokens</b> · 不可中途回滚
-                </li>
-                <li>
-                  会议 transcript（<code style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>assets.content</code>）必须有内容，否则抽取空集 → 旧数据被删却没新数据填回
-                </li>
-                <li style={{ color: '#991b1b' }}>
-                  <b>已手工导入的高质量人工聚合数据将永久丢失</b>，被 LLM 自动抽取（质量较低）替换
-                </li>
-              </ul>
+              {isStaged ? (
+                <div style={{ marginBottom: 10 }}>
+                  即将对 <b>{meetings.find((meeting) => meeting.id === meetingId)?.title || meetingId}</b> 运行分层流水线并更新分析结果。
+                </div>
+              ) : <>
+                <div style={{ marginBottom: 10 }}>
+                  即将对 <b>「{axisMeta.label}」</b> · scope=<b>{scope}</b> · 子维度
+                  {' '}<b>{selected.length}</b> 个 触发 LLM 重算。开始后将发生：
+                </div>
+                <ul style={{ margin: '0 0 12px', paddingLeft: 18, fontSize: 12.5 }}>
+                  <li>
+                    对每个所选子维度，<b style={{ color: '#991b1b' }}>先 DELETE 现有 mn_* 行</b>，再用 LLM 抽取重写
+                    （后端 <code style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>replaceExisting=true</code>）
+                  </li>
+                  <li>
+                    调用真实 LLM（DeepSeek/Kimi）· 估算 <b>~{total.toFixed(0)}k tokens</b> · 不可中途回滚
+                  </li>
+                  <li>
+                    会议 transcript（<code style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>assets.content</code>）必须有内容，否则抽取空集 → 旧数据被删却没新数据填回
+                  </li>
+                  <li style={{ color: '#991b1b' }}>
+                    <b>已手工导入的高质量人工聚合数据将永久丢失</b>，被 LLM 自动抽取（质量较低）替换
+                  </li>
+                </ul>
+              </>}
 
               <div style={{
                 background: 'var(--paper-2)', borderRadius: 6, padding: '10px 12px', marginBottom: 12,

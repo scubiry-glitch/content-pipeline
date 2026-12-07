@@ -73,7 +73,7 @@ Ask the user (if not already provided in their message):
 - **文件路径**（必填）— 本地 `.txt`、`.md` 或 `.docx` 文件的绝对路径
 - **scopeId**（可选）— 关联业务对象的 UUID；如需生成，运行 `uuidgen | tr '[:upper:]' '[:lower:]'`
 - **scopeKind**（可选）— 若与 config 中 `defaultScopeKind` 不同才需要询问，否则直接用 config 值
-- **mode**（可选）— 仅在用户明确要求 `multi-axis` / `claude-cli` 时询问；默认走 config 的 `defaultMode`（即 `api-oneshot`）
+- **mode**（可选）— 支持 `api-oneshot`、`multi-axis`、`claude-cli`、`staged`（分层流水线）。用户明确指定时透传，否则使用 config 的 `defaultMode`（初始为 `api-oneshot`）
 
 ---
 
@@ -206,7 +206,7 @@ Location: `.claude/skills/meeting-notes-upload/config.json`
 | `defaultUserId` | 否 | 审计用用户标识（员工号、邮箱等） |
 | `defaultScopeKind` | 否 | 默认业务场景分类，缺省 `meeting` |
 | `sourceId` | 否 | 固定上传来源 UUID；留 `null` 由系统自动选择或创建 |
-| `defaultMode` | 否 | 默认分析模式；推荐 `api-oneshot`（一次 LLM 调用出 16 轴 JSON，速度快） |
+| `defaultMode` | 否 | 默认分析模式，可选 `api-oneshot`、`multi-axis`、`claude-cli`、`staged`；推荐 `api-oneshot`（一次 LLM 调用出 16 轴 JSON，速度快） |
 | `defaultPreset` | 否 | 默认 `standard`；`lite` 更快、`max` 更深 |
 
 To update a single field, read the file, modify the value, and write it back.
