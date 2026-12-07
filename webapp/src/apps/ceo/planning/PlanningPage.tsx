@@ -1,0 +1,530 @@
+// webapp/src/apps/ceo/planning/PlanningPage.tsx
+// App 3 CEO 规划台：今日焦点（3–5 条）+ 本周复盘草稿 + 依据下钻 App 1 + 保密外发门禁（ADR-006 P3.4）
+
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ViewMetaBar } from '../../../shared/ViewMetaBar';
+import { meetingTopicsLink, personDossierLink, relationReviewLink } from '../../../shared/appLinks';
+import {
+  ceoPlanningApi,
+  type ConfidentialityLevel,
+  type EgressAuditRow,
+  type EgressGateInfo,
+  type PlanningBundle,
+} from './planningApi';
+
+const PRIORITY_STYLE: Record<'P0' | 'P1' | 'P2', { bg: string; fg: string; bd: string }> = {
+  P0: { bg: 'rgba(239, 68, 68, 0.16)', fg: '#fca5a5', bd: 'rgba(239, 68, 68, 0.4)' },
+  P1: { bg: 'rgba(245, 158, 11, 0.16)', fg: '#fcd34d', bd: 'rgba(245, 158, 11, 0.4)' },
+  P2: { bg: 'rgba(217, 184, 142, 0.16)', fg: '#e7cba5', bd: 'rgba(217, 184, 142, 0.36)' },
+};
+
+const CONF_BADGE: Record<ConfidentialityLevel, { label: string; bg: string; fg: string }> = {
+  public:   { label: 'PUBLIC',   bg: 'rgba(16, 185, 129, 0.16)', fg: '#6ee7b7' },
+  internal: { label: 'INTERNAL', bg: 'rgba(148, 163, 184, 0.16)', fg: '#cbd5e1' },
+  secret:   { label: 'SECRET',   bg: 'rgba(239, 68, 68, 0.22)', fg: '#fca5a5' },
+};
+
+const CATEGORY_LABEL: Record<string, string> = {
+  overdue_commitment: '逾期承诺',
+  falsified_assumption: '证伪假设',
+  decision_review: '决议复核',
+  due_soon_commitment: '临近到期',
+  attention_gap: '精力校准',
+};
+
+export function PlanningPage() {
+  const navigate = useNavigate();
+  const [bundle, setBundle] = useState<PlanningBundle | null>(null);
+  const [audits, setAudits] = useState<EgressAuditRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [showMd, setShowMd] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    action: 'export' | 'feishu';
+    gate: EgressGateInfo;
+    message: string;
+  } | null>(null);
+  const [confirmReason, setConfirmReason] = useState('');
+  const [busyAction, setBusyAction] = useState(false);
+
+  const loadAll = useCallback(async (refresh = false) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [plan, auditRows] = await Promise.all([
+        ceoPlanningApi.getPlanning({ refresh }),
+        ceoPlanningApi.listEgressAudit(12).catch(() => []),
+      ]);
+      setBundle(plan);
+      setAudits(auditRows);
+    } catch (e: any) {
+      setError(e?.message || '规划数据加载失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll(false);
+  }, [loadAll]);
+
+  const triggerDownload = (filename: string, content: string) => {
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExport = async (confirmed = false) => {
+    setBusyAction(true);
+    setToast(null);
+    try {
+      const res = await ceoPlanningApi.exportMarkdown({
+        humanConfirmed: confirmed,
+        confirmationReason: confirmed ? confirmReason || 'CEO 规划台人工二次确认' : undefined,
+      });
+      if (res.blocked) {
+        setPendingConfirm({ action: 'export', gate: res.gate, message: res.message });
+      } else {
+        setPendingConfirm(null);
+        setConfirmReason('');
+        triggerDownload(res.filename, res.markdown);
+        setToast(`已通过外发门禁（${res.gate.decision}），导出 ${res.filename}`);
+      }
+      setAudits(await ceoPlanningApi.listEgressAudit(12).catch(() => audits));
+    } catch (e: any) {
+      setToast(`导出失败：${e?.message}`);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleFeishuPreview = async (confirmed = false) => {
+    setBusyAction(true);
+    setToast(null);
+    try {
+      const res = await ceoPlanningApi.pushFeishu({
+        dryRun: true,
+        humanConfirmed: confirmed,
+        confirmationReason: confirmed ? confirmReason || 'CEO 飞书预览二次确认' : undefined,
+      });
+      if (res.blocked) {
+        setPendingConfirm({ action: 'feishu', gate: res.gate, message: res.message });
+      } else {
+        setPendingConfirm(null);
+        setConfirmReason('');
+        setToast(`飞书卡片已通过外发门禁（${res.gate.decision} · dry-run 预演完成，已记审计）`);
+      }
+      setAudits(await ceoPlanningApi.listEgressAudit(12).catch(() => audits));
+    } catch (e: any) {
+      setToast(`飞书预演失败：${e?.message}`);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleSetConfidentiality = async (nodeType: string, id: string, level: ConfidentialityLevel) => {
+    try {
+      await ceoPlanningApi.updateConfidentiality(nodeType, id, level);
+      setToast(`已更新节点密级为 ${level.toUpperCase()}`);
+      await loadAll(true);
+    } catch (e: any) {
+      setToast(`密级更新失败：${e?.message}`);
+    }
+  };
+
+  if (loading && !bundle) {
+    return <div style={{ padding: 36, color: 'rgba(244,238,225,0.65)', fontSize: 13 }}>正在从账本聚合今日焦点与本周复盘…</div>;
+  }
+  if (error || !bundle) {
+    return (
+      <div style={{ padding: 36, color: '#fca5a5', fontSize: 13 }}>
+        规划台加载失败：{error ?? '未知错误'}
+      </div>
+    );
+  }
+
+  const sc = bundle.weeklyReview.commitmentScorecard;
+  const confStyle = CONF_BADGE[bundle.highestConfidentiality];
+
+  return (
+    <div
+      data-testid="ceo-planning-page"
+      style={{
+        padding: '24px 32px 64px',
+        maxWidth: 1220,
+        margin: '0 auto',
+        color: '#F4EEE1',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 20,
+      }}
+    >
+      {/* 顶部栏 */}
+      <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, paddingBottom: 16, borderBottom: '1px solid rgba(217,184,142,0.16)' }}>
+        <div>
+          <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, letterSpacing: '0.16em', color: '#D9B88E', textTransform: 'uppercase' }}>
+            APP 3 · LEDGER TO PLANNING LOOP
+          </div>
+          <h1 style={{ margin: '6px 0 4px', fontFamily: 'var(--serif, Georgia, serif)', fontSize: 28, fontWeight: 500, letterSpacing: '-0.01em' }}>
+            每日焦点 & 每周复盘台
+          </h1>
+          <div style={{ fontSize: 13, color: 'rgba(244,238,225,0.72)' }}>
+            {bundle.weeklyReview.weekStart} ~ {bundle.weeklyReview.weekEnd} · 完全由 App 1 账本确定性生成（零 LLM 漂移）
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <span style={{ padding: '3px 9px', borderRadius: 999, fontSize: 10.5, fontFamily: 'var(--mono, monospace)', background: confStyle.bg, color: confStyle.fg, fontWeight: 600 }}>
+            最高密级 {confStyle.label}
+          </span>
+          <span style={{ padding: '3px 9px', borderRadius: 999, fontSize: 10.5, fontFamily: 'var(--mono, monospace)', border: '1px solid rgba(217,184,142,0.28)', color: '#D9B88E' }}>
+            {bundle.cached ? 'memberHash 命中缓存' : '已重算指纹'}
+          </span>
+          <button type="button" onClick={() => void loadAll(true)} style={secondaryBtnStyle}>↻ 刷新</button>
+          <button type="button" disabled={busyAction} onClick={() => void handleExport(false)} style={secondaryBtnStyle}>
+            导出复盘 MD
+          </button>
+          <button type="button" disabled={busyAction} onClick={() => void handleFeishuPreview(false)} style={primaryBtnStyle}>
+            飞书推送预演（经门禁）
+          </button>
+        </div>
+      </header>
+
+      {/* ViewMeta + 依据已变化提醒 + Toast */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <ViewMetaBar
+          meta={bundle.meta}
+          sourceRefs={['v_commitment_ledger', 'v_decision_lineage', 'v_assumption_status']}
+          dirty={bundle.dirty}
+          onOpenReview={() => navigate(relationReviewLink())}
+        />
+        {toast && (
+          <div style={{ fontSize: 12, color: '#6ee7b7', background: 'rgba(16,185,129,0.14)', border: '1px solid rgba(16,185,129,0.35)', padding: '5px 12px', borderRadius: 6 }}>
+            {toast}
+          </div>
+        )}
+      </div>
+
+      {bundle.basisChanged && (
+        <div
+          data-testid="planning-basis-changed-banner"
+          style={{
+            padding: '12px 16px',
+            borderRadius: 10,
+            border: '1px solid rgba(245,158,11,0.5)',
+            background: 'rgba(245,158,11,0.14)',
+            color: '#fde68a',
+            fontSize: 13,
+          }}
+        >
+          ⚠️ <strong>前置依据已变化</strong>：有 {bundle.basisChangedIds.length} 项底层账本节点已撤回或变更，下方对应焦点已标注「依据已变化」，请优先复核。
+        </div>
+      )}
+
+      {/* 主体双栏 */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: 20 }}>
+        {/* 左栏：今日焦点 3–5 条 */}
+        <section style={panelStyle}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+            <h2 style={panelTitleStyle}>今日焦点（{bundle.dailyFocus.length} 条）</h2>
+            <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: 'rgba(244,238,225,0.5)' }}>
+              点击依据芯片直达 App 1 议题 / 人物页
+            </span>
+          </div>
+
+          {bundle.dailyFocus.length === 0 ? (
+            <div style={{ fontSize: 13, color: 'rgba(244,238,225,0.6)', padding: '18px 0' }}>
+              当前账本无逾期承诺、证伪假设或高优待复核决策，今日可专注既定推进。
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {bundle.dailyFocus.map((item) => {
+                const ps = PRIORITY_STYLE[item.priority];
+                const cs = CONF_BADGE[item.confidentiality];
+                return (
+                  <article
+                    key={item.id}
+                    data-testid="daily-focus-card"
+                    style={{
+                      padding: '14px 16px',
+                      borderRadius: 10,
+                      border: `1px solid ${item.basisChanged ? 'rgba(245,158,11,0.55)' : 'rgba(217,184,142,0.16)'}`,
+                      background: 'rgba(255,255,255,0.03)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 7 }}>
+                      <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: 'rgba(244,238,225,0.5)' }}>
+                        #{item.rank}
+                      </span>
+                      <span style={{ padding: '2px 7px', borderRadius: 4, fontSize: 11, fontFamily: 'var(--mono, monospace)', fontWeight: 700, background: ps.bg, color: ps.fg, border: `1px solid ${ps.bd}` }}>
+                        {item.priority}
+                      </span>
+                      <span style={{ padding: '2px 7px', borderRadius: 4, fontSize: 11, background: 'rgba(255,255,255,0.06)', color: 'rgba(244,238,225,0.78)' }}>
+                        {CATEGORY_LABEL[item.category] ?? item.category}
+                      </span>
+                      <span style={{ padding: '2px 7px', borderRadius: 4, fontSize: 10.5, fontFamily: 'var(--mono, monospace)', background: cs.bg, color: cs.fg }}>
+                        {cs.label}
+                      </span>
+                      {item.basisChanged && (
+                        <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 600, background: 'rgba(245,158,11,0.2)', color: '#fde68a' }}>
+                          ⚠️ {item.basisNotice ?? '依据已变化'}
+                        </span>
+                      )}
+                    </div>
+
+                    <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, lineHeight: 1.45 }}>{item.title}</h3>
+                    <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.76)' }}>{item.rationale}</div>
+                    <div style={{ fontSize: 12, color: '#D9B88E' }}>建议动作：{item.actionHint}</div>
+
+                    {item.dependencies.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4, alignItems: 'center' }}>
+                        <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'rgba(244,238,225,0.45)' }}>依据下钻:</span>
+                        {item.dependencies.map((dep) => (
+                          <span key={dep.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            {dep.meetingId && (
+                              <button
+                                type="button"
+                                onClick={() => navigate(meetingTopicsLink(dep.meetingId!))}
+                                style={drillChipStyle}
+                              >
+                                议题脉络 ↗
+                              </button>
+                            )}
+                            {dep.personId && (
+                              <button
+                                type="button"
+                                onClick={() => navigate(personDossierLink(dep.personId!))}
+                                style={drillChipStyle}
+                              >
+                                人物档案 ↗
+                              </button>
+                            )}
+                            <select
+                              aria-label="调整保密级别"
+                              value={dep.confidentiality}
+                              onChange={(e) => void handleSetConfidentiality(dep.type, dep.id, e.target.value as ConfidentialityLevel)}
+                              style={{
+                                background: 'rgba(15,14,21,0.9)',
+                                color: '#F4EEE1',
+                                border: '1px solid rgba(217,184,142,0.24)',
+                                borderRadius: 4,
+                                fontSize: 10.5,
+                                padding: '2px 5px',
+                                fontFamily: 'var(--mono, monospace)',
+                              }}
+                            >
+                              <option value="public">public</option>
+                              <option value="internal">internal</option>
+                              <option value="secret">secret</option>
+                            </select>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* 右栏：本周复盘 + 注意力 + 审计 */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <section style={panelStyle}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <h2 style={panelTitleStyle}>本周复盘草稿</h2>
+              <button type="button" onClick={() => setShowMd((v) => !v)} style={drillChipStyle}>
+                {showMd ? '收起 Markdown' : '查看 Markdown'}
+              </button>
+            </div>
+            <p style={{ margin: '0 0 12px', fontSize: 13, color: '#e7cba5', lineHeight: 1.55 }}>
+              {bundle.weeklyReview.headline}
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 12 }}>
+              <MiniStat label="承诺总数" value={sc.total} />
+              <MiniStat label="已兑现" value={sc.done} accent="#6ee7b7" />
+              <MiniStat label="已逾期" value={sc.slipped} accent="#fca5a5" />
+            </div>
+            {showMd && (
+              <pre style={{
+                margin: '10px 0 0',
+                padding: 12,
+                borderRadius: 8,
+                background: 'rgba(0,0,0,0.35)',
+                border: '1px solid rgba(217,184,142,0.16)',
+                fontSize: 11.5,
+                lineHeight: 1.6,
+                whiteSpace: 'pre-wrap',
+                fontFamily: 'var(--mono, monospace)',
+                maxHeight: 260,
+                overflowY: 'auto',
+              }}>
+                {bundle.weeklyReview.markdown}
+              </pre>
+            )}
+          </section>
+
+          <section style={panelStyle}>
+            <h2 style={{ ...panelTitleStyle, marginBottom: 10 }}>注意力分布（Tower）</h2>
+            {bundle.weeklyReview.attentionSummary.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.55)' }}>近 28 天暂无 Tower 注意力工时记录。</div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {bundle.weeklyReview.attentionSummary.map((a) => (
+                  <div key={a.projectName}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                      <span>{a.projectName}</span>
+                      <span style={{ fontFamily: 'var(--mono, monospace)', color: '#D9B88E' }}>{a.hours}h ({a.sharePct}%)</span>
+                    </div>
+                    <div style={{ height: 6, borderRadius: 99, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+                      <div style={{ width: `${Math.min(100, a.sharePct)}%`, height: '100%', background: '#D9B88E' }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section style={panelStyle}>
+            <h2 style={{ ...panelTitleStyle, marginBottom: 10 }}>外发门禁审计日志（kernel_egress_audit）</h2>
+            {audits.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.55)' }}>暂无外发审计记录。</div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 220, overflowY: 'auto' }}>
+                {audits.map((a) => (
+                  <div key={a.id} style={{ fontSize: 11.5, padding: '7px 9px', borderRadius: 6, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontFamily: 'var(--mono, monospace)' }}>
+                      <span>{a.channel} · {a.highestConfidentiality.toUpperCase()}</span>
+                      <span style={{ color: a.decision === 'blocked' ? '#fca5a5' : '#6ee7b7', fontWeight: 600 }}>{a.decision}</span>
+                    </div>
+                    {a.reason && <div style={{ color: 'rgba(244,238,225,0.65)', marginTop: 3 }}>{a.reason}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {/* Secret 外发人工二次确认门禁弹窗 */}
+      {pendingConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="egress-confirm-modal"
+          style={{
+            position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(0,0,0,0.65)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+          }}
+          onClick={() => setPendingConfirm(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%', maxWidth: 480, borderRadius: 12,
+              background: '#191522', border: '1px solid rgba(239,68,68,0.45)',
+              padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 12,
+            }}
+          >
+            <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: '#fca5a5' }}>
+              EGRESS GATE BLOCKED · SECRET CONFIRMATION REQUIRED
+            </div>
+            <h3 style={{ margin: 0, fontSize: 17 }}>包含绝密（secret）内容，需人工二次确认</h3>
+            <p style={{ margin: 0, fontSize: 13, color: 'rgba(244,238,225,0.8)', lineHeight: 1.55 }}>
+              {pendingConfirm.message}
+            </p>
+            <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: 'rgba(244,238,225,0.6)' }}>
+              命中节点：{pendingConfirm.gate.secretItemIds.join(', ')}
+            </div>
+            <input
+              value={confirmReason}
+              onChange={(e) => setConfirmReason(e.target.value)}
+              placeholder="填写放行理由（记入 kernel_egress_audit）…"
+              style={{
+                padding: '8px 10px', borderRadius: 6,
+                border: '1px solid rgba(217,184,142,0.3)', background: '#0F0E15', color: '#F4EEE1', fontSize: 13,
+              }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+              <button type="button" onClick={() => setPendingConfirm(null)} style={secondaryBtnStyle}>取消</button>
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => void (pendingConfirm.action === 'export' ? handleExport(true) : handleFeishuPreview(true))}
+                style={{ ...primaryBtnStyle, background: '#dc2626', color: '#fff' }}
+              >
+                确认放行并记录审计
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MiniStat({ label, value, accent }: { label: string; value: number; accent?: string }) {
+  return (
+    <div style={{ padding: '10px 12px', borderRadius: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
+      <div style={{ fontSize: 11, color: 'rgba(244,238,225,0.58)' }}>{label}</div>
+      <div style={{ fontFamily: 'var(--serif, Georgia, serif)', fontSize: 22, fontWeight: 600, color: accent ?? '#F4EEE1', marginTop: 2 }}>{value}</div>
+    </div>
+  );
+}
+
+const panelStyle: React.CSSProperties = {
+  padding: '18px 20px',
+  borderRadius: 12,
+  border: '1px solid rgba(217,184,142,0.16)',
+  background: 'rgba(255,255,255,0.025)',
+};
+
+const panelTitleStyle: React.CSSProperties = {
+  margin: 0,
+  fontFamily: 'var(--serif, Georgia, serif)',
+  fontSize: 17,
+  fontWeight: 600,
+  color: '#F4EEE1',
+};
+
+const primaryBtnStyle: React.CSSProperties = {
+  padding: '7px 14px',
+  borderRadius: 7,
+  border: 0,
+  background: '#D9B88E',
+  color: '#17121E',
+  fontWeight: 600,
+  fontSize: 12.5,
+  cursor: 'pointer',
+};
+
+const secondaryBtnStyle: React.CSSProperties = {
+  padding: '7px 12px',
+  borderRadius: 7,
+  border: '1px solid rgba(217,184,142,0.32)',
+  background: 'transparent',
+  color: '#F4EEE1',
+  fontSize: 12.5,
+  cursor: 'pointer',
+};
+
+const drillChipStyle: React.CSSProperties = {
+  padding: '2px 8px',
+  borderRadius: 4,
+  border: '1px solid rgba(217,184,142,0.3)',
+  background: 'rgba(217,184,142,0.1)',
+  color: '#e7cba5',
+  fontSize: 11,
+  cursor: 'pointer',
+};
+
+export default PlanningPage;

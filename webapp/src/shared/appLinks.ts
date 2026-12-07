@@ -62,3 +62,7 @@ export function relationReviewLink(meetingId?: string | null): string {
 export function unresolvedReviewLink(): string {
   return '/meeting/review/unresolved';
 }
+
+export function ceoPlanningLink(): string {
+  return '/ceo/internal/ceo/planning';
+}

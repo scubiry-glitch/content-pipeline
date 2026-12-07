@@ -15,14 +15,18 @@ import { MockToggleProvider, MockToggleBar } from '../meeting/_mockToggle';
 
 type Mode = 'external' | 'internal';
 type ExtTab = 'meetings' | 'library';
-type IntTab = 'ceo' | 'brain';
+type IntTab = 'ceo' | 'planning' | 'brain';
 
 function useModeFromPath(): { mode: Mode; extTab: ExtTab; intTab: IntTab } {
   const { pathname } = useLocation();
   const isInternal = pathname.startsWith('/ceo/internal');
   const mode: Mode = isInternal ? 'internal' : 'external';
   const extTab: ExtTab = pathname.includes('/external/library') ? 'library' : 'meetings';
-  const intTab: IntTab = pathname.includes('/internal/brain') ? 'brain' : 'ceo';
+  const intTab: IntTab = pathname.includes('/internal/brain')
+    ? 'brain'
+    : pathname.includes('/internal/ceo/planning')
+      ? 'planning'
+      : 'ceo';
   return { mode, extTab, intTab };
 }
 
@@ -88,6 +92,7 @@ export function WorldShell() {
           <SubNav
             items={[
               { id: 'ceo', label: '👤 CEO 主页', sub: '六棱镜六房间', path: '/ceo/internal/ceo' },
+              { id: 'planning', label: '📋 规划台', sub: '今日焦点 · 每周复盘', path: '/ceo/internal/ceo/planning' },
               { id: 'brain', label: '🧠 外脑图书馆', sub: '永久的认知资产', path: '/ceo/internal/brain' },
             ]}
             active={intTab}
