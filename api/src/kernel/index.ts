@@ -4,3 +4,4 @@ export * from './workspace/index.js';
 export * from './events/index.js';
 export * from './contracts/index.js';
 export * from './wiki/index.js';
+export * from './egress/index.js';
