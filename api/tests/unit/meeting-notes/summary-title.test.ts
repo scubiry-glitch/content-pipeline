@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import {
+  composeTitle,
+  pickTitleDate,
+  needsTopicTitle,
+  parseTopicTitles,
+  summaryDigest,
+} from '../../../src/modules/meeting-notes/titles/summaryTitle.js';
+
+describe('needsTopicTitle', () => {
+  it('通用会议名（快速会议 / 预定的会议 / 个人会议室 / 录音 / 空）需要起名；具体标题不动', () => {
+    expect(needsTopicTitle('20261125153919-转写_赵一濛(千丈松)的快速会议-逐字稿文本-1')).toBe(true);
+    expect(needsTopicTitle('2026-11-26 赵一濛(千丈松)的快速会议-逐字稿文本-1')).toBe(true);
+    expect(needsTopicTitle('20260909155623-赵一濛(千丈松)预定的会议-逐字稿文本-1')).toBe(true);
+    expect(needsTopicTitle('20261022142825-803-乘风破浪的个人会议室-逐字稿文本-1')).toBe(true);
+    expect(needsTopicTitle('20261125153916-20261125录音文件-逐字稿文本-1')).toBe(true);
+    expect(needsTopicTitle('meeting_clean')).toBe(true);
+    expect(needsTopicTitle('20261113105921-转写_贵阳旅居例会-逐字稿文本-1')).toBe(false);
+    expect(needsTopicTitle('2026-11-26 贵阳旅居产品内容规划与一月上线讨论-会议纪要')).toBe(false);
+  });
+});
+
+describe('summaryDigest', () => {
+  it('取结论 + 前几条行动项，截断；没有结论返回空', () => {
+    const d = summaryDigest({ decision: '会议明确只做15天以上中长期旅居。', actionItems: [{ what: '12月31日前签上海合同' }, { what: 'B' }, { what: 'C' }, { what: 'D' }] });
+    expect(d).toContain('只做15天以上中长期旅居');
+    expect(d).toContain('12月31日前签上海合同');
+    expect(d).not.toContain('D');
+    expect(summaryDigest({})).toBe('');
+    expect(summaryDigest({ decision: '（本次会议未抽取出明确决议）' })).toBe('');
+    expect(summaryDigest(null)).toBe('');
+  });
+});
+
+describe('parseTopicTitles', () => {
+  it('只收合法 id、6–24 字、去掉日期 / 引号 / 句号', () => {
+    const raw = '```json\n{"titles":[{"id":"a","title":"「旅居定位：只做15天以上中长期」。"},{"id":"b","title":"2026-11-25 商机定价"},{"id":"x","title":"幻觉会议的标题很长"},{"id":"c","title":"短"},{"id":"d","title":"这是一个非常非常非常非常非常非常非常非常长的标题超过二十四字"}]}\n```';
+    expect(parseTopicTitles(raw, ['a', 'b', 'c', 'd'])).toEqual({
+      a: '旅居定位：只做15天以上中长期',
+    });
+  });
+
+  it('过长的标题在 24 字内最后一个逗号处截断；截不短就丢弃', () => {
+    const raw = JSON.stringify({ titles: [
+      { id: 'a', title: '旅居定位：只做15天以上中长期住宿供给，不做间夜日租，与OTA错位竞争' },
+      { id: 'b', title: '这是一个没有任何标点而且非常非常非常非常非常长的会议主题标题' },
+    ] });
+    expect(parseTopicTitles(raw, ['a', 'b'])).toEqual({ a: '旅居定位：只做15天以上中长期住宿供给' });
+  });
+
+  it('坏 JSON 返回空对象', () => {
+    expect(parseTopicTitles('oops', ['a'])).toEqual({});
+  });
+});
+
+describe('composeTitle', () => {
+  it('「YYYY-MM-DD 主题」，日期按悉尼', () => {
+    expect(composeTitle('2026-11-24T13:00:00Z', '旅居定位')).toBe('2026-11-25 旅居定位');
+    expect(composeTitle('2026-07-15', '旅居定位')).toBe('2026-07-15 旅居定位');
+    expect(composeTitle(null, '旅居定位')).toBe('旅居定位');
+  });
+});
+
+describe('pickTitleDate', () => {
+  it('原标题日期 > 文件名日期 > occurred_at > 视图日期（导入日常常不是开会日）', () => {
+    expect(pickTitleDate({ title: '2026-07-15 meeting beike_participant_val', meetingDate: '2026-07-20T00:00:00Z' })).toBe('2026-07-15');
+    expect(pickTitleDate({ title: '20261125153919-转写_赵一濛(千丈松)的快速会议', meetingDate: '2026-12-01T00:00:00Z' })).toBe('2026-11-25');
+    expect(pickTitleDate({ title: '智能纪要：微信录音 语音通话_20261124190350 2026年11月24日' })).toBe('2026-11-24');
+    expect(pickTitleDate({ title: 'meeting_jsyh_part1', filename: '20260518_江苏银行.md', meetingDate: '2026-05-18T00:00:00Z' })).toBe('2026-05-18');
+    expect(pickTitleDate({ title: '赵一濛(千丈松)的快速会议', occurredAt: '2026-11-13', meetingDate: '2026-12-06T00:00:00Z' })).toBe('2026-11-13');
+    expect(pickTitleDate({ title: 'meeting raw', meetingDate: '2026-07-19T14:30:00Z' })).toBe('2026-07-20');
+    expect(pickTitleDate({ title: '805-洽谈室2的个人会议室' })).toBeNull();
+  });
+});
