@@ -1,0 +1,321 @@
+/* 04 · 三幕剧场（清水灰泥 × 枯山水墨 × 晨昼暮天光） */
+
+.pk-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 24px 28px 28px;
+  border-radius: 14px;
+  border: 1px solid rgba(31, 34, 32, 0.12);
+  transition: background 260ms ease;
+}
+
+.pk-wrap[data-act="morning"] {
+  background:
+    radial-gradient(ellipse 640px 300px at 14% 0%, rgba(217, 155, 78, 0.16), transparent 72%),
+    #F3F0EA;
+}
+
+.pk-wrap[data-act="noon"] {
+  background:
+    radial-gradient(ellipse 640px 300px at 50% 0%, rgba(45, 106, 96, 0.14), transparent 72%),
+    #EFF2EF;
+}
+
+.pk-wrap[data-act="dusk"] {
+  background:
+    radial-gradient(ellipse 640px 300px at 86% 0%, rgba(120, 92, 145, 0.16), transparent 72%),
+    #EEEBF2;
+}
+
+.pk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.pk-head-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--p-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #575C58;
+}
+
+.pk-ws {
+  color: #828783;
+}
+
+.pk-cadence {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 99px;
+  border: 1px solid rgba(31, 34, 32, 0.16);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.pk-act-btn {
+  border: 0;
+  background: transparent;
+  padding: 7px 16px;
+  border-radius: 99px;
+  font-size: 12.5px;
+  color: #575C58;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.pk-act-btn:hover {
+  color: #1F2220;
+}
+
+.pk-act-btn.is-on {
+  background: #1F2220;
+  color: #F5F2EB;
+  font-weight: 500;
+}
+
+/* 单焦点高留白剧场舞台 */
+.pk-stage {
+  border-top: 1px solid rgba(31, 34, 32, 0.18);
+  border-bottom: 1px solid rgba(31, 34, 32, 0.18);
+  padding: 40px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1.2fr);
+  gap: 40px;
+  align-items: center;
+  min-height: 310px;
+}
+
+.pk-act-num {
+  font-family: var(--p-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  color: #7A7F7B;
+  margin-bottom: 14px;
+}
+
+.pk-stage-title {
+  margin: 0;
+  font-family: var(--p-serif);
+  font-size: 38px;
+  font-weight: 500;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  color: #1F2220;
+}
+
+.pk-stage-desc {
+  margin: 14px 0 0;
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: #525753;
+  max-width: 500px;
+}
+
+.pk-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.pk-btn-solid {
+  padding: 10px 18px;
+  border: 1px solid #1F2220;
+  border-radius: 4px;
+  background: #1F2220;
+  color: #F5F2EB;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pk-btn-solid:hover {
+  background: #333834;
+}
+
+.pk-btn-line {
+  padding: 10px 16px;
+  border: 1px solid rgba(31, 34, 32, 0.25);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.5);
+  color: #1F2220;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pk-btn-line:hover {
+  border-color: #1F2220;
+  background: #FFFFFF;
+}
+
+.pk-stage-right {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pk-card {
+  width: 100%;
+  text-align: left;
+  padding: 20px 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(31, 34, 32, 0.13);
+  background: rgba(255, 255, 255, 0.74);
+  color: #1F2220;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.pk-card:hover {
+  border-color: #1F2220;
+  background: #FFFFFF;
+  transform: translateY(-2px);
+}
+
+.pk-card-k {
+  font-family: var(--p-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #6E7470;
+  margin-bottom: 6px;
+}
+
+.pk-card-t {
+  font-family: var(--p-serif);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.38;
+}
+
+.pk-card-s {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #575C58;
+  margin-top: 6px;
+}
+
+/* 底部四柱建筑门廊 */
+.pk-colonnade {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pk-pillar {
+  text-align: left;
+  padding: 16px 18px;
+  border-radius: 4px;
+  border: 1px solid rgba(31, 34, 32, 0.16);
+  background: rgba(255, 255, 255, 0.48);
+  color: #1F2220;
+  cursor: pointer;
+  transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.pk-pillar:hover {
+  transform: translateY(-2px);
+  border-color: #1F2220;
+  background: #FFFFFF;
+}
+
+.pk-pillar.is-main {
+  background: #1F2220;
+  border-color: #1F2220;
+  color: #F5F2EB;
+}
+
+.pk-pillar.is-main:hover {
+  background: #2E332F;
+}
+
+.pk-pillar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--p-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  opacity: 0.65;
+}
+
+.pk-pillar-title {
+  font-family: var(--p-serif);
+  font-size: 17px;
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+.pk-pillar-sub {
+  font-size: 12px;
+  opacity: 0.74;
+  margin-top: 4px;
+}
+
+.pk-directory {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(31, 34, 32, 0.12);
+}
+
+.pk-dir-title {
+  font-family: var(--p-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #7A7F7B;
+  margin-bottom: 8px;
+}
+
+.pk-dir-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.pk-dir-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  font-size: 12.5px;
+  color: #4B504C;
+  cursor: pointer;
+}
+
+.pk-dir-link:hover {
+  color: #1F2220;
+  text-decoration: underline;
+}
+
+@media (max-width: 1024px) {
+  .pk-stage,
+  .pk-directory {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .pk-colonnade {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .pk-wrap {
+    padding: 16px;
+  }
+  .pk-stage {
+    padding: 24px 0;
+  }
+  .pk-stage-title {
+    font-size: 26px;
+  }
+  .pk-colonnade {
+    grid-template-columns: 1fr;
+  }
+}

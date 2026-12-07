@@ -1,40 +1,24 @@
-/* Portal Atlas — 建筑级石膏石灰岩 × 深松墨绿 × 拉丝暖铜
-   与 Meeting（暖纸陶土）和 CEO（深夜月金）并列为系统的第三种视觉语言：中枢大厅 */
+/* Portal Shell — 中枢大厅公共壳层、顶栏、4 套内核架构切换器与 ⌘K 直达面板 */
 
 .portal-atlas {
   --p-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
   --p-serif: "Source Serif 4", "Noto Serif SC", Georgia, "Songti SC", serif;
   --p-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* 建筑石灰岩基底 */
-  --p-bg: #F2F1EC;
-  --p-bg-2: #EAE8E0;
-  --p-surface: #FBFAF7;
-  --p-surface-hover: #FFFFFF;
-  --p-ink: #16201D;
-  --p-ink-2: #3A4743;
-  --p-ink-3: #63706B;
-  --p-ink-4: #8B9691;
-  --p-line: rgba(22, 32, 29, 0.11);
-  --p-line-2: rgba(22, 32, 29, 0.065);
-
-  /* 中枢特色主色：深松墨绿 + 铜绿 + 拉丝暖铜 */
-  --p-pine: #132A25;
-  --p-pine-soft: rgba(19, 42, 37, 0.07);
-  --p-verdigris: #23685C;
-  --p-verdigris-soft: rgba(35, 104, 92, 0.09);
-  --p-brass: #A67546;
-  --p-brass-soft: rgba(166, 117, 70, 0.11);
-
-  /* 四大模块原生气质色 */
-  --p-meeting: #BD5337;
-  --p-meeting-soft: rgba(189, 83, 55, 0.09);
-  --p-ceo-bg: #12101A;
-  --p-ceo-bg-2: #1B1726;
-  --p-ceo-gold: #D9B88E;
-  --p-ceo-ink: #F3ECDD;
-  --p-studio: #2D4A6B;
-  --p-studio-soft: rgba(45, 74, 107, 0.09);
+  /* 默认亮色壳层 token（首席参谋案头：宣纸青黛） */
+  --p-bg: #F5F2EB;
+  --p-surface: #FDFBF7;
+  --p-ink: #18242C;
+  --p-ink-2: #3F4E58;
+  --p-ink-3: #5B6770;
+  --p-ink-4: #849098;
+  --p-line: rgba(24, 36, 44, 0.14);
+  --p-line-2: rgba(24, 36, 44, 0.08);
+  --p-pine: #18242C;
+  --p-pine-soft: rgba(24, 36, 44, 0.06);
+  --p-topbar-bg: rgba(245, 242, 235, 0.88);
+  --p-accent-active-bg: #18242C;
+  --p-accent-active-fg: #FAF8F3;
 
   position: relative;
   min-height: 100vh;
@@ -43,6 +27,7 @@
   font-family: var(--p-sans);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 220ms ease, color 220ms ease;
 }
 
 .portal-atlas *,
@@ -51,83 +36,110 @@
   box-sizing: border-box;
 }
 
-/* 建筑方格坐标网 + 天光漫射 */
-.portal-atlas-backdrop {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background-image:
-    radial-gradient(ellipse 680px 420px at 12% 4%, rgba(35, 104, 92, 0.075) 0%, transparent 65%),
-    radial-gradient(ellipse 640px 420px at 88% 8%, rgba(166, 117, 70, 0.085) 0%, transparent 65%),
-    radial-gradient(ellipse 800px 500px at 50% 100%, rgba(19, 42, 37, 0.05) 0%, transparent 70%);
+/* 02 时间复利星轨：冷钛银灰壳层 */
+.portal-atlas[data-layout="spine"] {
+  --p-bg: #ECEEF0;
+  --p-surface: #FFFFFF;
+  --p-ink: #111418;
+  --p-ink-2: #38414C;
+  --p-ink-3: #5C6672;
+  --p-ink-4: #8A939E;
+  --p-line: #D5D9DF;
+  --p-line-2: #E4E7EC;
+  --p-pine: #111418;
+  --p-pine-soft: rgba(17, 20, 24, 0.06);
+  --p-topbar-bg: rgba(236, 238, 240, 0.9);
+  --p-accent-active-bg: #111418;
+  --p-accent-active-fg: #FFFFFF;
 }
 
-.portal-atlas-grid {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background-size: 56px 56px;
+/* 03 深海指挥台：深松夜墨壳层 */
+.portal-atlas[data-layout="command"] {
+  --p-bg: #0C1110;
+  --p-surface: #121917;
+  --p-ink: #ECE9E2;
+  --p-ink-2: #C2C9C5;
+  --p-ink-3: #8A9691;
+  --p-ink-4: #606C67;
+  --p-line: rgba(236, 233, 226, 0.12);
+  --p-line-2: rgba(236, 233, 226, 0.07);
+  --p-pine: #C8A878;
+  --p-pine-soft: rgba(200, 168, 120, 0.12);
+  --p-topbar-bg: rgba(12, 17, 16, 0.86);
+  --p-accent-active-bg: #C8A878;
+  --p-accent-active-fg: #0C1110;
   background-image:
-    linear-gradient(to right, rgba(22, 32, 29, 0.038) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(22, 32, 29, 0.038) 1px, transparent 1px);
-  mask-image: radial-gradient(ellipse 88% 72% at 50% 28%, black 35%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 88% 72% at 50% 28%, black 35%, transparent 100%);
+    radial-gradient(ellipse 680px 340px at 50% 0%, rgba(52, 211, 153, 0.075), transparent 70%),
+    radial-gradient(ellipse 620px 380px at 90% 95%, rgba(200, 168, 120, 0.085), transparent 70%);
 }
 
-/* 顶栏 */
+/* 04 三幕剧场：清水灰泥壳层 */
+.portal-atlas[data-layout="cadence"] {
+  --p-bg: #EFECE6;
+  --p-surface: #F8F6F1;
+  --p-ink: #1F2220;
+  --p-ink-2: #4B504C;
+  --p-ink-3: #6E7470;
+  --p-ink-4: #969B97;
+  --p-line: rgba(31, 34, 32, 0.14);
+  --p-line-2: rgba(31, 34, 32, 0.08);
+  --p-pine: #1F2220;
+  --p-pine-soft: rgba(31, 34, 32, 0.06);
+  --p-topbar-bg: rgba(239, 236, 230, 0.86);
+  --p-accent-active-bg: #1F2220;
+  --p-accent-active-fg: #F5F2EB;
+}
+
+/* 顶部导航带 */
 .portal-topbar {
   position: sticky;
   top: 0;
   z-index: 40;
   height: 58px;
   border-bottom: 1px solid var(--p-line-2);
-  background: rgba(242, 241, 236, 0.82);
+  background: var(--p-topbar-bg);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
 }
 
 .portal-topbar-inner {
-  max-width: 1320px;
+  max-width: 1340px;
   height: 100%;
   margin: 0 auto;
-  padding: 0 32px;
+  padding: 0 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
 }
 
 .portal-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .portal-crest {
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  background: var(--p-pine);
-  color: #F4EFE6;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: var(--p-accent-active-bg);
+  color: var(--p-accent-active-fg);
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--p-serif);
   font-style: italic;
-  font-size: 17px;
-  font-weight: 500;
-  box-shadow:
-    0 0 0 1px rgba(166, 117, 70, 0.45) inset,
-    0 4px 12px -4px rgba(19, 42, 37, 0.45);
+  font-size: 16px;
+  font-weight: 600;
   flex-shrink: 0;
 }
 
 .portal-brand-title {
   font-family: var(--p-serif);
-  font-size: 15.5px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--p-ink);
@@ -136,39 +148,88 @@
 
 .portal-brand-sub {
   font-family: var(--p-mono);
-  font-size: 9.5px;
+  font-size: 9px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--p-ink-3);
   margin-top: 2px;
 }
 
-.portal-search-trigger {
+/* 4 套内核布局切换器 */
+.portal-style-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--p-line);
+  background: var(--p-surface);
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.portal-style-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--p-ink-3);
+  font-family: var(--p-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.portal-style-btn:hover {
+  color: var(--p-ink);
+}
+
+.portal-style-btn[data-active="true"] {
+  background: var(--p-accent-active-bg);
+  color: var(--p-accent-active-fg);
+}
+
+.portal-style-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+
+.portal-topbar-right {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 7px;
+  flex-shrink: 0;
+}
+
+.portal-search-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
   border: 1px solid var(--p-line);
-  background: rgba(251, 250, 247, 0.85);
+  background: var(--p-surface);
   color: var(--p-ink-3);
   font-family: var(--p-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
-  min-width: 248px;
-  transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+  transition: border-color 160ms ease, color 160ms ease;
 }
 
 .portal-search-trigger:hover {
-  border-color: rgba(35, 104, 92, 0.35);
-  background: #FFFFFF;
+  border-color: var(--p-ink-3);
   color: var(--p-ink);
-  box-shadow: 0 2px 10px -4px rgba(19, 42, 37, 0.12);
 }
 
 .portal-kbd {
-  margin-left: auto;
   font-family: var(--p-mono);
   font-size: 10px;
   padding: 2px 6px;
@@ -179,534 +240,86 @@
   letter-spacing: 0.04em;
 }
 
-/* 主体容器 */
-.portal-container {
-  position: relative;
-  z-index: 1;
-  max-width: 1320px;
-  margin: 0 auto;
-  padding: 40px 32px 72px;
-}
-
-/* Masthead 非对称头图区 */
-.portal-masthead {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: 28px;
-  align-items: end;
-  margin-bottom: 36px;
-  padding-bottom: 28px;
-  border-bottom: 1px solid var(--p-line-2);
-}
-
-.portal-eyebrow {
+.portal-user-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-family: var(--p-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--p-verdigris);
-  margin-bottom: 10px;
-}
-
-.portal-eyebrow-dot {
-  width: 6px;
-  height: 6px;
+  gap: 7px;
+  padding: 3px 10px 3px 4px;
   border-radius: 99px;
-  background: var(--p-verdigris);
-  box-shadow: 0 0 0 3px rgba(35, 104, 92, 0.16);
-}
-
-.portal-title {
-  margin: 0;
-  font-family: var(--p-serif);
-  font-size: 40px;
-  font-weight: 500;
-  line-height: 1.16;
-  letter-spacing: -0.02em;
-  color: var(--p-ink);
-}
-
-.portal-title em {
-  font-style: italic;
-  color: var(--p-pine);
-  font-weight: 500;
-}
-
-.portal-subtitle {
-  margin: 12px 0 0;
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--p-ink-2);
-  max-width: 580px;
-}
-
-/* 实时脉搏仪 */
-.portal-telemetry {
-  background: var(--p-surface);
   border: 1px solid var(--p-line);
-  border-radius: 10px;
-  padding: 16px 18px;
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.7) inset,
-    0 14px 32px -22px rgba(19, 42, 37, 0.22);
-}
-
-.portal-telemetry-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-  font-family: var(--p-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--p-ink-4);
-}
-
-.portal-telemetry-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.portal-metric {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 10px 12px;
-  border-radius: 7px;
-  border: 1px solid var(--p-line-2);
-  background: var(--p-bg);
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 180ms ease, background 180ms ease, transform 180ms ease;
-}
-
-.portal-metric:hover {
-  border-color: rgba(35, 104, 92, 0.3);
-  background: #FFFFFF;
-  transform: translateY(-1px);
-}
-
-.portal-metric-val {
-  font-family: var(--p-serif);
-  font-size: 23px;
-  font-weight: 600;
-  line-height: 1.1;
-  color: var(--p-ink);
-  letter-spacing: -0.02em;
-}
-
-.portal-metric-label {
-  font-size: 11.5px;
-  color: var(--p-ink-3);
-  margin-top: 4px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-/* 章节小标题 */
-.portal-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.portal-section-tag {
-  font-family: var(--p-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--p-ink-3);
-}
-
-.portal-section-tag strong {
-  color: var(--p-brass);
-  font-weight: 600;
-  margin-right: 6px;
-}
-
-.portal-section-hint {
-  font-family: var(--p-mono);
-  font-size: 10.5px;
-  color: var(--p-ink-4);
-}
-
-/* 四大展馆 12 列非对称画廊 */
-.portal-pavilions {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 18px;
-  margin-bottom: 34px;
-}
-
-.portal-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: 282px;
-  padding: 26px 28px 22px;
-  border-radius: 12px;
   background: var(--p-surface);
-  border: 1px solid var(--p-line);
-  overflow: hidden;
   cursor: pointer;
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.75) inset,
-    0 18px 42px -30px rgba(19, 42, 37, 0.25);
-  transition:
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 220ms ease;
+  color: var(--p-ink);
+  font-size: 12px;
+  font-family: var(--p-sans);
 }
 
-.portal-card:hover {
-  transform: translateY(-3px);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.85) inset,
-    0 26px 54px -26px rgba(19, 42, 37, 0.28);
-}
-
-.portal-card:hover .portal-card-arrow {
-  transform: translateX(4px);
-}
-
-.portal-card:hover .portal-artwork {
-  transform: scale(1.04) rotate(1.2deg);
-  opacity: 0.24;
-}
-
-.portal-card-span-7 { grid-column: span 7; }
-.portal-card-span-5 { grid-column: span 5; }
-
-/* 顶部特征色细线 */
-.portal-card-rule {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2.5px;
-  opacity: 0.85;
-}
-
-/* CEO 暗夜棱镜专属质感卡（在日光大厅中的一扇暗夜之门） */
-.portal-card-nocturne {
-  background:
-    radial-gradient(ellipse 260px 200px at 92% 8%, rgba(217, 184, 142, 0.17) 0%, transparent 65%),
-    radial-gradient(ellipse 300px 240px at 10% 95%, rgba(78, 52, 112, 0.22) 0%, transparent 70%),
-    linear-gradient(155deg, #171422 0%, #0F0E16 100%);
-  border-color: rgba(217, 184, 142, 0.26);
-  color: var(--p-ceo-ink);
-  box-shadow:
-    0 1px 0 rgba(217, 184, 142, 0.14) inset,
-    0 24px 52px -24px rgba(10, 8, 18, 0.65);
-}
-
-.portal-card-nocturne:hover {
-  border-color: rgba(217, 184, 142, 0.48);
-  box-shadow:
-    0 1px 0 rgba(217, 184, 142, 0.22) inset,
-    0 28px 60px -22px rgba(10, 8, 18, 0.78),
-    0 0 28px -10px rgba(217, 184, 142, 0.25);
-}
-
-.portal-artwork {
-  position: absolute;
-  right: -12px;
-  bottom: -14px;
-  width: 170px;
-  height: 170px;
-  opacity: 0.14;
-  pointer-events: none;
-  z-index: 0;
-  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;
-}
-
-.portal-card-top {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.portal-card-index {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--p-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.portal-keycap {
+.portal-user-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 99px;
+  background: var(--p-accent-active-bg);
+  color: var(--p-accent-active-fg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 21px;
-  height: 21px;
-  border-radius: 5px;
-  font-family: var(--p-mono);
-  font-size: 10px;
-  font-weight: 500;
-  border: 1px solid var(--p-line);
-  color: var(--p-ink-3);
-  background: rgba(255, 255, 255, 0.6);
-}
-
-.portal-card-nocturne .portal-keycap {
-  border-color: rgba(217, 184, 142, 0.26);
-  color: rgba(217, 184, 142, 0.85);
-  background: rgba(217, 184, 142, 0.08);
-}
-
-.portal-card-body {
-  position: relative;
-  z-index: 2;
-  flex: 1;
-}
-
-.portal-card-title {
-  margin: 0;
   font-family: var(--p-serif);
-  font-size: 27px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.2;
-}
-
-.portal-card-nocturne .portal-card-title {
+  font-size: 11.5px;
   font-style: italic;
-  color: #F3ECDD;
 }
 
-.portal-card-desc {
-  margin: 8px 0 0;
-  font-size: 13.5px;
-  line-height: 1.6;
-  max-width: 440px;
-  color: var(--p-ink-2);
-}
-
-.portal-card-nocturne .portal-card-desc {
-  color: rgba(232, 227, 216, 0.68);
-}
-
-/* 卡片内部实时信号条 */
-.portal-card-signal {
-  margin-top: 16px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 11px;
-  border-radius: 6px;
-  font-size: 12px;
-  max-width: 100%;
-  border: 1px solid var(--p-line-2);
-  background: var(--p-bg);
-  color: var(--p-ink-2);
-}
-
-.portal-card-nocturne .portal-card-signal {
-  border-color: rgba(217, 184, 142, 0.18);
-  background: rgba(217, 184, 142, 0.06);
-  color: rgba(243, 236, 221, 0.85);
-}
-
-/* 快捷入口胶囊组 */
-.portal-card-footer {
-  position: relative;
-  z-index: 2;
-  margin-top: 20px;
-  padding-top: 14px;
-  border-top: 1px solid var(--p-line-2);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.portal-card-nocturne .portal-card-footer {
-  border-top-color: rgba(217, 184, 142, 0.14);
-}
-
-.portal-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.portal-chip {
-  padding: 5px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--p-line);
-  background: rgba(242, 241, 236, 0.65);
-  color: var(--p-ink-2);
-  font-family: var(--p-sans);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
-}
-
-.portal-chip:hover {
-  background: var(--p-pine);
-  border-color: var(--p-pine);
-  color: #F4EFE6;
-}
-
-.portal-card-nocturne .portal-chip {
-  border-color: rgba(217, 184, 142, 0.22);
-  background: rgba(217, 184, 142, 0.07);
-  color: rgba(243, 236, 221, 0.85);
-}
-
-.portal-card-nocturne .portal-chip:hover {
-  background: #D9B88E;
-  border-color: #D9B88E;
-  color: #12101A;
-}
-
-.portal-card-enter {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--p-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.portal-card-arrow {
-  display: inline-block;
-  transition: transform 200ms ease;
-}
-
-/* 认知闭环链路条 */
-.portal-flow {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 34px;
-}
-
-.portal-flow-step {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 16px 18px;
-  border-radius: 10px;
+.portal-user-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 210px;
   background: var(--p-surface);
-  border: 1px solid var(--p-line-2);
+  border: 1px solid var(--p-line);
+  border-radius: 10px;
+  box-shadow: 0 20px 48px -18px rgba(0, 0, 0, 0.32);
+  padding: 6px;
+  z-index: 60;
+}
+
+.portal-user-menu-btn {
+  width: 100%;
   text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   cursor: pointer;
-  transition: border-color 180ms ease, transform 180ms ease, background 180ms ease;
+  font-size: 12.5px;
+  color: var(--p-ink-2);
 }
 
-.portal-flow-step:hover {
-  border-color: rgba(35, 104, 92, 0.35);
-  background: #FFFFFF;
-  transform: translateY(-2px);
-}
-
-.portal-flow-num {
-  font-family: var(--p-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  color: var(--p-brass);
-}
-
-.portal-flow-title {
-  font-family: var(--p-serif);
-  font-size: 16px;
-  font-weight: 600;
+.portal-user-menu-btn:hover {
+  background: var(--p-pine-soft);
   color: var(--p-ink);
 }
 
-.portal-flow-sub {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--p-ink-3);
+.portal-user-menu-btn.is-danger {
+  color: #C44536;
 }
 
-/* 博物馆楼层索引式底栏 */
-.portal-directory {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-  padding: 24px 26px;
-  border-radius: 12px;
-  background: rgba(251, 250, 247, 0.72);
-  border: 1px solid var(--p-line-2);
+.portal-user-menu-btn.is-danger:hover {
+  background: rgba(196, 69, 54, 0.1);
 }
 
-.portal-dir-col-title {
-  font-family: var(--p-mono);
-  font-size: 10px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--p-ink-4);
-  padding-bottom: 10px;
-  margin-bottom: 10px;
-  border-bottom: 1px solid var(--p-line-2);
-}
-
-.portal-dir-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-}
-
-.portal-dir-link {
-  border: 0;
-  background: transparent;
-  padding: 4px 0;
-  font-family: var(--p-sans);
-  font-size: 13px;
-  color: var(--p-ink-2);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  transition: color 150ms ease;
-}
-
-.portal-dir-link:hover {
-  color: var(--p-verdigris);
-}
-
-.portal-dir-link::before {
-  content: "";
-  width: 4px;
-  height: 4px;
-  border-radius: 99px;
-  background: var(--p-line);
-  transition: background 150ms ease;
-}
-
-.portal-dir-link:hover::before {
-  background: var(--p-verdigris);
+/* 主舞台外框 */
+.portal-container {
+  position: relative;
+  z-index: 1;
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 28px 28px 64px;
 }
 
 /* 交错入场动效 */
 @keyframes portalReveal {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -715,21 +328,15 @@
 }
 
 .portal-reveal {
-  animation: portalReveal 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: portalReveal 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-
-.portal-reveal-d1 { animation-delay: 40ms; }
-.portal-reveal-d2 { animation-delay: 100ms; }
-.portal-reveal-d3 { animation-delay: 160ms; }
-.portal-reveal-d4 { animation-delay: 220ms; }
-.portal-reveal-d5 { animation-delay: 280ms; }
 
 /* Command Palette 模态框 */
 .portal-cmd-backdrop {
   position: fixed;
   inset: 0;
   z-index: 120;
-  background: rgba(16, 24, 22, 0.42);
+  background: rgba(10, 14, 16, 0.48);
   backdrop-filter: blur(6px);
   display: flex;
   align-items: flex-start;
@@ -743,7 +350,7 @@
   background: var(--p-surface);
   border: 1px solid var(--p-line);
   border-radius: 12px;
-  box-shadow: 0 32px 72px -24px rgba(10, 20, 18, 0.45);
+  box-shadow: 0 32px 72px -24px rgba(0, 0, 0, 0.5);
   overflow: hidden;
 }
 
@@ -792,413 +399,25 @@
   background: var(--p-pine-soft);
 }
 
-/* =====================================================================
-   主题变体 B：黑曜黄铜（Obsidian Observatory · 精密钟表 / 极夜藏书阁）
-   ===================================================================== */
-.portal-atlas[data-style="obsidian"] {
-  --p-bg: #0A0C0E;
-  --p-bg-2: #111418;
-  --p-surface: #12161A;
-  --p-surface-hover: #171C21;
-  --p-ink: #F1EEE8;
-  --p-ink-2: #C2C7C4;
-  --p-ink-3: #86908C;
-  --p-ink-4: #5C6662;
-  --p-line: rgba(241, 238, 232, 0.11);
-  --p-line-2: rgba(241, 238, 232, 0.065);
-
-  --p-pine: #C9A16B;
-  --p-pine-soft: rgba(201, 161, 107, 0.12);
-  --p-verdigris: #54B4A2;
-  --p-verdigris-soft: rgba(84, 180, 162, 0.12);
-  --p-brass: #D4AE7A;
-  --p-brass-soft: rgba(212, 174, 122, 0.14);
-
-  --p-meeting: #E07A5F;
-  --p-studio: #7EA6D4;
-}
-
-.portal-atlas[data-style="obsidian"] .portal-atlas-backdrop {
-  background-image:
-    radial-gradient(ellipse 700px 440px at 14% 0%, rgba(84, 180, 162, 0.10) 0%, transparent 65%),
-    radial-gradient(ellipse 680px 420px at 86% 6%, rgba(201, 161, 107, 0.11) 0%, transparent 65%),
-    radial-gradient(ellipse 900px 520px at 50% 100%, rgba(45, 74, 107, 0.12) 0%, transparent 70%);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-atlas-grid {
-  background-size: 64px 64px;
-  background-image:
-    linear-gradient(to right, rgba(241, 238, 232, 0.032) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(241, 238, 232, 0.032) 1px, transparent 1px);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-topbar {
-  background: rgba(10, 12, 14, 0.80);
-  border-bottom-color: rgba(241, 238, 232, 0.08);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-crest {
-  background: linear-gradient(145deg, #1E2328, #0E1114);
-  color: #D4AE7A;
-  box-shadow:
-    0 0 0 1px rgba(212, 174, 122, 0.45) inset,
-    0 4px 16px -4px rgba(212, 174, 122, 0.28);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-search-trigger {
-  background: rgba(23, 28, 33, 0.85);
-  border-color: rgba(241, 238, 232, 0.12);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-search-trigger:hover {
-  background: #1B2127;
-  border-color: rgba(212, 174, 122, 0.42);
-  box-shadow: 0 0 20px -8px rgba(212, 174, 122, 0.25);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-title em {
-  color: #D4AE7A;
-}
-
-.portal-atlas[data-style="obsidian"] .portal-telemetry {
-  background: linear-gradient(160deg, #151A1F 0%, #101317 100%);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.06) inset,
-    0 20px 44px -24px rgba(0, 0, 0, 0.7);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-metric {
-  background: rgba(255, 255, 255, 0.025);
-  border-color: rgba(241, 238, 232, 0.07);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-metric:hover {
-  background: rgba(212, 174, 122, 0.07);
-  border-color: rgba(212, 174, 122, 0.35);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-card {
-  background: linear-gradient(160deg, #151A1F 0%, #101317 100%);
-  border-color: rgba(241, 238, 232, 0.09);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.06) inset,
-    0 22px 48px -28px rgba(0, 0, 0, 0.8);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-card:hover {
-  border-color: rgba(212, 174, 122, 0.36);
-  box-shadow:
-    0 1px 0 rgba(212, 174, 122, 0.14) inset,
-    0 28px 58px -24px rgba(0, 0, 0, 0.9),
-    0 0 26px -12px rgba(212, 174, 122, 0.22);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-card-nocturne {
-  background:
-    radial-gradient(ellipse 260px 200px at 90% 8%, rgba(212, 174, 122, 0.20) 0%, transparent 65%),
-    linear-gradient(155deg, #1D1823 0%, #110F18 100%);
-  border-color: rgba(212, 174, 122, 0.34);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-keycap {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(241, 238, 232, 0.14);
-  color: #C2C7C4;
-}
-
-.portal-atlas[data-style="obsidian"] .portal-card-signal {
-  background: rgba(255, 255, 255, 0.035);
-  border-color: rgba(241, 238, 232, 0.08);
-  color: #D5D9D6;
-}
-
-.portal-atlas[data-style="obsidian"] .portal-chip {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(241, 238, 232, 0.11);
-  color: #D0D4D1;
-}
-
-.portal-atlas[data-style="obsidian"] .portal-chip:hover {
-  background: #D4AE7A;
-  border-color: #D4AE7A;
-  color: #0B0D0E;
-}
-
-.portal-atlas[data-style="obsidian"] .portal-flow-step {
-  background: #12161A;
-  border-color: rgba(241, 238, 232, 0.08);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-flow-step:hover {
-  background: #171D22;
-  border-color: rgba(84, 180, 162, 0.40);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-directory {
-  background: rgba(18, 22, 26, 0.82);
-  border-color: rgba(241, 238, 232, 0.08);
-}
-
-.portal-atlas[data-style="obsidian"] .portal-cmd-dialog {
-  background: #14181D;
-  border-color: rgba(241, 238, 232, 0.14);
-}
-
-/* =====================================================================
-   主题变体 C：墨蓝印局（Cobalt & Ivory · 瑞士印刷局 / Monocle 季刊）
-   ===================================================================== */
-.portal-atlas[data-style="editorial"] {
-  --p-bg: #FAF9F4;
-  --p-bg-2: #F2EFE6;
-  --p-surface: #FFFFFF;
-  --p-surface-hover: #FFFFFF;
-  --p-ink: #111520;
-  --p-ink-2: #363D4E;
-  --p-ink-3: #646C7E;
-  --p-ink-4: #8E95A5;
-  --p-line: rgba(22, 43, 92, 0.22);
-  --p-line-2: rgba(22, 43, 92, 0.11);
-
-  --p-pine: #162B5C;
-  --p-pine-soft: rgba(22, 43, 92, 0.07);
-  --p-verdigris: #162B5C;
-  --p-verdigris-soft: rgba(22, 43, 92, 0.08);
-  --p-brass: #C83E2B;
-  --p-brass-soft: rgba(200, 62, 43, 0.10);
-
-  --p-meeting: #C83E2B;
-  --p-studio: #162B5C;
-}
-
-.portal-atlas[data-style="editorial"] .portal-atlas-backdrop,
-.portal-atlas[data-style="editorial"] .portal-atlas-grid {
-  background-image: none;
-  opacity: 0;
-}
-
-.portal-atlas[data-style="editorial"] .portal-topbar {
-  background: rgba(250, 249, 244, 0.94);
-  border-bottom: 1.5px solid #162B5C;
-}
-
-.portal-atlas[data-style="editorial"] .portal-crest {
-  border-radius: 3px;
-  background: #162B5C;
-  color: #FAF9F4;
-  box-shadow: none;
-}
-
-.portal-atlas[data-style="editorial"] .portal-search-trigger {
-  border-radius: 3px;
-  background: #FFFFFF;
-  border-color: rgba(22, 43, 92, 0.28);
-}
-
-.portal-atlas[data-style="editorial"] .portal-search-trigger:hover {
-  border-color: #162B5C;
-  box-shadow: 3px 3px 0 rgba(22, 43, 92, 0.12);
-}
-
-.portal-atlas[data-style="editorial"] .portal-masthead {
-  border-bottom: 2px solid #162B5C;
-  padding-bottom: 30px;
-}
-
-.portal-atlas[data-style="editorial"] .portal-eyebrow {
-  color: #C83E2B;
-}
-
-.portal-atlas[data-style="editorial"] .portal-eyebrow-dot {
-  border-radius: 1px;
-  background: #C83E2B;
-  box-shadow: none;
-}
-
-.portal-atlas[data-style="editorial"] .portal-title {
-  font-size: 42px;
-  letter-spacing: -0.025em;
-}
-
-.portal-atlas[data-style="editorial"] .portal-title em {
-  color: #162B5C;
-  text-decoration: underline;
-  text-decoration-color: rgba(200, 62, 43, 0.45);
-  text-underline-offset: 6px;
-  text-decoration-thickness: 2px;
-}
-
-.portal-atlas[data-style="editorial"] .portal-telemetry {
-  border-radius: 3px;
-  background: #FFFFFF;
-  border: 1px solid #162B5C;
-  box-shadow: 4px 4px 0 rgba(22, 43, 92, 0.10);
-}
-
-.portal-atlas[data-style="editorial"] .portal-metric {
-  border-radius: 2px;
-  background: #FAF9F4;
-  border-color: rgba(22, 43, 92, 0.14);
-}
-
-.portal-atlas[data-style="editorial"] .portal-metric:hover {
-  background: #FFFFFF;
-  border-color: #162B5C;
-  transform: none;
-}
-
-.portal-atlas[data-style="editorial"] .portal-card {
-  border-radius: 4px;
-  background: #FFFFFF;
-  border: 1px solid rgba(22, 43, 92, 0.24);
-  box-shadow: 0 2px 0 rgba(22, 43, 92, 0.06);
-}
-
-.portal-atlas[data-style="editorial"] .portal-card:hover {
-  transform: translate(-2px, -2px);
-  border-color: #162B5C;
-  box-shadow: 5px 5px 0 rgba(22, 43, 92, 0.14);
-}
-
-.portal-atlas[data-style="editorial"] .portal-card-nocturne {
-  background: #122147;
-  border-color: #122147;
-  color: #FAF9F4;
-  box-shadow: 4px 4px 0 rgba(200, 62, 43, 0.22);
-}
-
-.portal-atlas[data-style="editorial"] .portal-card-nocturne:hover {
-  border-color: #162B5C;
-  box-shadow: 6px 6px 0 rgba(200, 62, 43, 0.34);
-}
-
-.portal-atlas[data-style="editorial"] .portal-keycap,
-.portal-atlas[data-style="editorial"] .portal-chip,
-.portal-atlas[data-style="editorial"] .portal-card-signal,
-.portal-atlas[data-style="editorial"] .portal-flow-step,
-.portal-atlas[data-style="editorial"] .portal-directory {
-  border-radius: 3px;
-}
-
-.portal-atlas[data-style="editorial"] .portal-chip {
-  background: #FAF9F4;
-  border-color: rgba(22, 43, 92, 0.22);
-}
-
-.portal-atlas[data-style="editorial"] .portal-chip:hover {
-  background: #162B5C;
-  border-color: #162B5C;
-  color: #FAF9F4;
-}
-
-.portal-atlas[data-style="editorial"] .portal-flow-step {
-  border: 1px solid rgba(22, 43, 92, 0.18);
-}
-
-.portal-atlas[data-style="editorial"] .portal-flow-step:hover {
-  border-color: #162B5C;
-  box-shadow: 3px 3px 0 rgba(22, 43, 92, 0.12);
-}
-
-.portal-atlas[data-style="editorial"] .portal-directory {
-  background: #FFFFFF;
-  border: 1px solid rgba(22, 43, 92, 0.20);
-}
-
-/* 风格切换胶囊 */
-.portal-style-switcher {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 8px;
-  border: 1px solid var(--p-line);
-  background: var(--p-surface);
-}
-
-.portal-atlas[data-style="editorial"] .portal-style-switcher {
-  border-radius: 3px;
-}
-
-.portal-style-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--p-ink-3);
-  font-family: var(--p-sans);
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 160ms ease, color 160ms ease;
-}
-
-.portal-atlas[data-style="editorial"] .portal-style-btn {
-  border-radius: 2px;
-}
-
-.portal-style-btn[data-active="true"] {
-  background: var(--p-pine);
-  color: #FAF9F4;
-}
-
-.portal-atlas[data-style="obsidian"] .portal-style-btn[data-active="true"] {
-  background: #D4AE7A;
-  color: #0B0D0E;
-}
-
-.portal-style-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 99px;
-  flex-shrink: 0;
-}
-
-/* 响应式 */
-@media (max-width: 1024px) {
-  .portal-masthead {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-  .portal-card-span-7,
-  .portal-card-span-5 {
-    grid-column: span 12;
-  }
-  .portal-flow {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .portal-directory {
-    grid-template-columns: 1fr;
+@media (max-width: 960px) {
+  .portal-search-label,
+  .portal-brand-sub {
+    display: none;
   }
 }
 
 @media (max-width: 720px) {
   .portal-topbar-inner {
-    padding: 0 16px;
+    padding: 0 14px;
+    gap: 8px;
   }
-  .portal-search-trigger {
-    min-width: 0;
-    padding: 0 10px;
+  .portal-container {
+    padding: 18px 14px 48px;
   }
-  .portal-search-label,
-  .portal-topbar-date,
   .portal-style-text {
     display: none;
   }
-  .portal-container {
-    padding: 24px 16px 52px;
-  }
-  .portal-title {
-    font-size: 28px;
-  }
-  .portal-card {
-    padding: 20px 20px 18px;
-    min-height: 240px;
-  }
-  .portal-flow {
-    grid-template-columns: 1fr;
+  .portal-user-name {
+    display: none;
   }
 }

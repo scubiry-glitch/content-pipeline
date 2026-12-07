@@ -1,0 +1,603 @@
+/* 01 · 首席参谋案头（宣纸青黛 × 朱砂批注） */
+
+.pd-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.pd-masthead {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.85fr);
+  gap: 28px;
+  align-items: end;
+  padding-bottom: 24px;
+  border-bottom: 2px solid #18242C;
+}
+
+.pd-issue-tag {
+  display: inline-block;
+  font-family: var(--p-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: #B83B28;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.pd-headline {
+  margin: 0;
+  font-family: var(--p-serif);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  color: #18242C;
+}
+
+.pd-headline em {
+  font-style: normal;
+  color: #B83B28;
+  border-bottom: 2px solid rgba(184, 59, 40, 0.35);
+}
+
+.pd-deck {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #4A5963;
+  max-width: 640px;
+}
+
+.pd-vault-card {
+  background: #FDFBF7;
+  border: 1px solid rgba(24, 36, 44, 0.18);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pd-vault-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--p-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: #1F4E46;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(24, 36, 44, 0.1);
+}
+
+.pd-vault-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: #1F4E46;
+}
+
+.pd-vault-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: #5B6770;
+}
+
+.pd-vault-row strong {
+  font-family: var(--p-mono);
+  font-size: 12px;
+  color: #18242C;
+}
+
+/* 主体 62 / 38 分栏 */
+.pd-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.pd-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--p-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #5B6770;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(24, 36, 44, 0.14);
+}
+
+.pd-inline-link {
+  border: 0;
+  background: transparent;
+  font-family: var(--p-mono);
+  font-size: 10.5px;
+  color: #1F4E46;
+  cursor: pointer;
+  padding: 0;
+}
+
+.pd-inline-link:hover {
+  text-decoration: underline;
+}
+
+.pd-hint-mono {
+  font-size: 10px;
+  color: #849098;
+}
+
+/* 左侧参谋简报条目 */
+.pd-brief-item {
+  padding: 16px 14px;
+  margin: 0 -14px;
+  border-bottom: 1px dashed rgba(24, 36, 44, 0.16);
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.pd-brief-item:hover {
+  background: rgba(253, 251, 247, 0.9);
+}
+
+.pd-brief-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.pd-stamp {
+  font-family: var(--p-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
+}
+
+.pd-stamp-red {
+  background: #B83B28;
+  color: #FAF8F3;
+}
+
+.pd-stamp-ink {
+  background: #18242C;
+  color: #FAF8F3;
+}
+
+.pd-stamp-teal {
+  background: #1F4E46;
+  color: #FAF8F3;
+}
+
+.pd-cite {
+  font-family: var(--p-mono);
+  font-size: 11px;
+  color: #1F4E46;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pd-brief-title {
+  margin: 0;
+  font-family: var(--p-serif);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: #18242C;
+}
+
+.pd-brief-sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #52606A;
+}
+
+.pd-prism-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.pd-prism-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid rgba(24, 36, 44, 0.16);
+  background: #FDFBF7;
+  color: #18242C;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.pd-prism-pill:hover {
+  border-color: #18242C;
+  background: #FFFFFF;
+}
+
+.pd-prism-pill.is-dirty {
+  border-color: #B83B28;
+  background: rgba(184, 59, 40, 0.06);
+}
+
+.pd-prism-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+}
+
+.pd-prism-flag {
+  font-family: var(--p-mono);
+  font-size: 9.5px;
+  color: #B83B28;
+  font-weight: 600;
+}
+
+.pd-recent-strip {
+  margin-top: 18px;
+  padding-top: 14px;
+}
+
+.pd-recent-label {
+  font-family: var(--p-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #849098;
+  margin-bottom: 8px;
+}
+
+.pd-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pd-recent-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgba(24, 36, 44, 0.1);
+  background: rgba(253, 251, 247, 0.65);
+  color: #18242C;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.pd-recent-item:hover {
+  border-color: #18242C;
+  background: #FFFFFF;
+}
+
+.pd-recent-date {
+  font-family: var(--p-mono);
+  font-size: 11px;
+  color: #5B6770;
+  flex-shrink: 0;
+}
+
+.pd-recent-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+/* 右栏 · 参谋部功能室脊椎 */
+.pd-wing {
+  border-left: 1px solid rgba(24, 36, 44, 0.16);
+  padding-left: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.pd-spine {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 18px;
+}
+
+.pd-spine::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 16px;
+  bottom: 16px;
+  width: 1.5px;
+  background: rgba(24, 36, 44, 0.24);
+}
+
+.pd-room {
+  position: relative;
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+  border: 1px solid rgba(24, 36, 44, 0.18);
+  background: #FDFBF7;
+  color: #18242C;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.pd-room::before {
+  content: "";
+  position: absolute;
+  left: -17px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 9px;
+  height: 9px;
+  border-radius: 99px;
+  background: #18242C;
+  border: 2px solid #F5F2EB;
+}
+
+.pd-room:hover {
+  transform: translateX(2px);
+  border-color: #18242C;
+  box-shadow: 4px 4px 0 rgba(24, 36, 44, 0.09);
+}
+
+.pd-room-hot::before {
+  background: #B83B28;
+}
+
+.pd-room-ceo {
+  background: #18242C;
+  border-color: #18242C;
+  color: #FAF8F3;
+}
+
+.pd-room-ceo .pd-room-kicker {
+  color: #D9B88E;
+}
+
+.pd-room-ceo .pd-room-sub {
+  color: rgba(250, 248, 243, 0.72);
+}
+
+.pd-room-ceo .pd-room-badge {
+  color: #D9B88E;
+  border-color: rgba(217, 184, 142, 0.35);
+}
+
+.pd-room-main {
+  min-width: 0;
+}
+
+.pd-room-kicker {
+  font-family: var(--p-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  color: #5B6770;
+  margin-bottom: 3px;
+}
+
+.pd-room-title {
+  font-family: var(--p-serif);
+  font-size: 16.5px;
+  font-weight: 600;
+}
+
+.pd-room-sub {
+  font-size: 12px;
+  color: #5B6770;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pd-room-badge {
+  font-family: var(--p-mono);
+  font-size: 11px;
+  padding: 3px 8px;
+  border: 1px solid rgba(24, 36, 44, 0.18);
+  color: #18242C;
+  flex-shrink: 0;
+}
+
+.pd-room-badge.is-alert {
+  border-color: #B83B28;
+  color: #B83B28;
+  background: rgba(184, 59, 40, 0.08);
+  font-weight: 600;
+}
+
+.pd-quick-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding-left: 18px;
+}
+
+.pd-btn-primary {
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid #18242C;
+  background: #18242C;
+  color: #FAF8F3;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pd-btn-primary:hover {
+  background: #263844;
+}
+
+.pd-btn-ghost {
+  padding: 9px 14px;
+  border: 1px solid rgba(24, 36, 44, 0.25);
+  background: transparent;
+  color: #18242C;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.pd-btn-ghost:hover {
+  background: #FDFBF7;
+}
+
+.pd-base-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pd-mini-card {
+  text-align: left;
+  padding: 12px 13px;
+  border: 1px solid rgba(24, 36, 44, 0.15);
+  background: rgba(253, 251, 247, 0.72);
+  color: #18242C;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.pd-mini-card:hover {
+  border-color: #18242C;
+  background: #FFFFFF;
+}
+
+.pd-mini-kicker {
+  font-family: var(--p-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  color: #1F4E46;
+  margin-bottom: 4px;
+}
+
+.pd-mini-title {
+  font-family: var(--p-serif);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.pd-mini-sub {
+  font-size: 11.5px;
+  color: #5B6770;
+  margin-top: 3px;
+}
+
+.pd-ext-bar {
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border: 1px dashed rgba(24, 36, 44, 0.25);
+  background: transparent;
+  color: #3F4E58;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pd-ext-bar:hover {
+  border-style: solid;
+  border-color: #18242C;
+  background: #FDFBF7;
+}
+
+.pd-ext-kicker {
+  font-family: var(--p-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  color: #849098;
+}
+
+.pd-ext-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #18242C;
+  margin-top: 2px;
+}
+
+.pd-ext-stat {
+  font-family: var(--p-mono);
+  font-size: 11px;
+  color: #5B6770;
+  white-space: nowrap;
+}
+
+.pd-directory {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(24, 36, 44, 0.16);
+}
+
+.pd-dir-title {
+  font-family: var(--p-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #849098;
+  margin-bottom: 8px;
+}
+
+.pd-dir-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.pd-dir-link {
+  border: 0;
+  background: transparent;
+  padding: 3px 0;
+  font-size: 12.5px;
+  color: #3F4E58;
+  cursor: pointer;
+}
+
+.pd-dir-link:hover {
+  color: #B83B28;
+  text-decoration: underline;
+}
+
+@media (max-width: 1024px) {
+  .pd-masthead,
+  .pd-grid,
+  .pd-directory {
+    grid-template-columns: 1fr;
+  }
+  .pd-wing {
+    border-left: 0;
+    border-top: 1px solid rgba(24, 36, 44, 0.16);
+    padding-left: 0;
+    padding-top: 22px;
+  }
+}
+
+@media (max-width: 640px) {
+  .pd-headline {
+    font-size: 24px;
+  }
+  .pd-base-grid {
+    grid-template-columns: 1fr;
+  }
+}
