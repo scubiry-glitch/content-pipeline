@@ -126,6 +126,17 @@ export async function ingestTopicLineage(
       out.membersWritten++;
     }
 
+    // 语义组解散（比如会议映射后只剩 1 场）：锚点问题重新单独成线时，收起旧的 sem:<锚点> 合并线
+    if (!topic.identityKey && topic.sourceQuestionId) {
+      await db.query(
+        `UPDATE content_storylines SET merged_into = $4::uuid, updated_at = NOW()
+          WHERE workspace_id = $1::uuid
+            AND COALESCE(scope_id, '${ZERO_UUID}'::uuid) = COALESCE($2::uuid, '${ZERO_UUID}'::uuid)
+            AND topic_key = $3 AND id <> $4::uuid AND label_source <> 'manual' AND merged_into IS NULL`,
+        [workspaceId, args.scopeId, `sem:${topic.sourceQuestionId}`, storylineId],
+      );
+    }
+
     const absorbs = (topic.absorbs ?? []).map((k) => String(k).slice(0, 200)).filter((k) => k && k !== key);
     if (absorbs.length > 0) {
       await db.query(
@@ -141,6 +152,69 @@ export async function ingestTopicLineage(
     }
   }
   return out;
+}
+
+/**
+ * 同一场会议的多份文档映射到规范会议后，修正已有故事线成员（护栏 2 唯一的例外：这是更正身份，不是删证据）。
+ * 成员的会议 id 改为规范会议；改完重复的（同线、同会议、同角色、同决策）只留一条（pinned 优先、原本就是规范会议的优先）；
+ * 受影响线的 mention_count 重算为不同会议数，birth_meeting_id 同步映射。
+ */
+export async function remapStorylineMeetings(
+  db: StorylineQueryClient,
+  workspaceId: string,
+  scopeId: string | null,
+  sameAs: Map<string, string>,
+): Promise<{ deleted: number; updated: number }> {
+  const ws = String(workspaceId ?? '').trim();
+  if (!ws) throw new Error('remapStorylineMeetings: workspaceId is required');
+  if (sameAs.size === 0) return { deleted: 0, updated: 0 };
+  const from = [...sameAs.keys()];
+  const to = from.map((f) => sameAs.get(f)!);
+  const scopeCond = `COALESCE(s.scope_id, '${ZERO_UUID}'::uuid) = COALESCE($4::uuid, '${ZERO_UUID}'::uuid)`;
+
+  const affected = await db.query(
+    `SELECT DISTINCT m.storyline_id::text AS id
+       FROM content_storyline_members m JOIN content_storylines s ON s.id = m.storyline_id
+      WHERE m.workspace_id = $1::uuid AND m.source_kind = 'meeting' AND m.source_id = ANY($2::text[]) AND ${scopeCond}
+        AND $3::text[] IS NOT NULL`,
+    [ws, from, to, scopeId],
+  );
+  const ids = affected.rows.map((r: any) => r.id);
+  if (ids.length === 0) return { deleted: 0, updated: 0 };
+
+  const del = await db.query(
+    `WITH p AS (SELECT * FROM unnest($2::text[], $3::text[]) AS p(f, t)),
+          x AS (
+            SELECT m.ctid AS c,
+                   row_number() OVER (
+                     PARTITION BY m.storyline_id, COALESCE(p.t, m.source_id), m.role, COALESCE(m.decision_id, '')
+                     ORDER BY m.pinned DESC, (p.f IS NULL) DESC, m.at NULLS LAST, m.source_id
+                   ) AS rn
+              FROM content_storyline_members m LEFT JOIN p ON p.f = m.source_id
+             WHERE m.workspace_id = $1::uuid AND m.source_kind = 'meeting' AND m.storyline_id = ANY($4::uuid[]))
+     DELETE FROM content_storyline_members WHERE ctid IN (SELECT c FROM x WHERE rn > 1)`,
+    [ws, from, to, ids],
+  );
+  const upd = await db.query(
+    `UPDATE content_storyline_members m
+        SET source_id = p.t,
+            event = CASE WHEN m.event ? 'meeting_id' THEN jsonb_set(m.event, '{meeting_id}', to_jsonb(p.t)) ELSE m.event END
+       FROM unnest($2::text[], $3::text[]) AS p(f, t)
+      WHERE m.workspace_id = $1::uuid AND m.source_kind = 'meeting' AND m.source_id = p.f AND m.storyline_id = ANY($4::uuid[])`,
+    [ws, from, to, ids],
+  );
+  await db.query(
+    `UPDATE content_storylines s
+        SET mention_count = GREATEST(1, (SELECT count(DISTINCT m.source_id) FROM content_storyline_members m
+                                          WHERE m.storyline_id = s.id AND m.source_kind = 'meeting')),
+            birth_meeting_id = COALESCE(
+              (SELECT p.t::uuid FROM unnest($2::text[], $3::text[]) AS p(f, t) WHERE p.f = s.birth_meeting_id::text LIMIT 1),
+              s.birth_meeting_id),
+            updated_at = NOW()
+      WHERE s.workspace_id = $1::uuid AND s.id = ANY($4::uuid[])`,
+    [ws, from, to, ids],
+  );
+  return { deleted: del.rowCount ?? 0, updated: upd.rowCount ?? 0 };
 }
 
 export interface DecayRow {

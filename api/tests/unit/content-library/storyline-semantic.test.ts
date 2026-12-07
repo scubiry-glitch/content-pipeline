@@ -96,6 +96,11 @@ describe('applySemanticGroups', () => {
     expect(out).toEqual(topics.slice(1));
   });
 
+  it('应用时组内只剩 1 场会议（文档已被映射为同一场）→ 不合并', () => {
+    const sameMeeting = [topic('q2', Q[1].text, 'm2', '2026-11-26T00:00:00Z'), topic('q3', Q[2].text, 'm2', '2026-11-26T00:00:00Z')];
+    expect(applySemanticGroups(sameMeeting, [{ label: 'x', questionIds: ['q2', 'q3'] }])).toEqual(sameMeeting);
+  });
+
   it('没有分组时原样返回', () => {
     expect(applySemanticGroups(topics, [])).toEqual(topics);
   });

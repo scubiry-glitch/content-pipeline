@@ -25,7 +25,7 @@ const t = (qid: string, text: string, meeting: string, at: string): TopicLineage
   chain: [{ meeting_id: meeting, role: 'birth', at }], mentionCount: 1,
 });
 
-it('合并线吸收旧的单条线：视图只剩合并线；组解散后单条线重新出现', async () => {
+it('合并线吸收旧的单条线：视图只剩合并线；组解散后锚点线重新出现、合并线收起', async () => {
   const { ws, scope } = await setup();
   const a = t('qa', '上线亮点选哪个', m1, '2026-11-13T00:00:00Z');
   const b = t('qb', '发布会讲什么亮点', m2, '2026-11-26T00:00:00Z');
@@ -53,8 +53,53 @@ it('合并线吸收旧的单条线：视图只剩合并线；组解散后单条�
   const noLlm = await semanticGroupTopics(tx, { workspaceId: ws, scopeId: scope, topics: [a, b], questions: qs });
   expect(noLlm.topics).toHaveLength(1);
 
-  // 组解散（单条线被重新写入）→ 取消吸收
+  // 组解散（锚点问题重新单独写入）→ 锚点线重新出现，旧合并线被它收起
   await ingestTopicLineage(tx, { workspaceId: ws, scopeId: scope, topics: [a] });
   const after = await tx.query(`SELECT topic FROM v_content_storyline_lineage WHERE workspace_id = $1 ORDER BY topic`, [ws]);
-  expect(after.rows.map((r) => r.topic)).toEqual(['上线亮点', '上线亮点选哪个']);
+  expect(after.rows.map((r) => r.topic)).toEqual(['上线亮点选哪个']);
+});
+
+it('同一场会议映射：成员改写为规范会议、重复合并、mention_count 重算；语义组解散后旧合并线被锚点收起', async () => {
+  const { ws, scope } = await setup();
+  const { remapStorylineMeetings } = await import('../../../src/modules/content-library/storylines/repository.js');
+  const tx1 = randomUUID();  // 逐字稿（规范会议）
+  const min1 = randomUUID(); // 同一场会议的纪要
+  const a = t('qa', '商机承接角色怎么设', tx1, '2026-11-26T00:00:00Z');
+  const b = t('qb', '线下收口人放平台还是门店', min1, '2026-11-26T01:00:00Z');
+  // 当时两份文档被当成两场会议：语义合并成一条“2 场”的线
+  await ingestTopicLineage(tx, { workspaceId: ws, scopeId: scope, topics: [
+    { ...b, chain: [...b.chain, { meeting_id: tx1, role: 'mention', at: '2026-11-26T00:00:00Z' }] },
+  ] });
+  const merged = await semanticGroupTopics(tx, { workspaceId: ws, scopeId: scope, topics: [a, b], questions: [
+    { id: 'qa', text: a.topic, meetingId: tx1, at: a.lastActiveAt }, { id: 'qb', text: b.topic, meetingId: min1, at: b.lastActiveAt },
+  ], llm: { async completeWithSystem() { return JSON.stringify({ groups: [{ label: '商机承接', question_ids: ['qa', 'qb'] }] }); }, async complete() { return ''; } } as any });
+  await ingestTopicLineage(tx, { workspaceId: ws, scopeId: scope, topics: merged.topics });
+  expect((await tx.query(`SELECT topic, mention_count FROM v_content_storyline_lineage WHERE workspace_id = $1`, [ws])).rows)
+    .toEqual([{ topic: '商机承接', mention_count: 2 }]);
+
+  // 建立映射：纪要 → 逐字稿
+  const sameAs = new Map([[min1, tx1]]);
+  const r = await remapStorylineMeetings(tx, ws, scope, sameAs);
+  expect(r.updated).toBeGreaterThan(0);
+  const lines = await tx.query(
+    `SELECT s.label, s.mention_count, array_agg(DISTINCT m.source_id) ms FROM content_storylines s JOIN content_storyline_members m ON m.storyline_id = s.id
+      WHERE s.workspace_id = $1 GROUP BY s.label, s.mention_count ORDER BY s.label`, [ws]);
+  for (const row of lines.rows) {
+    expect(row.ms).toEqual([tx1]);
+    expect(row.mention_count).toBe(1);
+  }
+
+  // 重算：两个问题都映射到同一场会议 → 组不再成立，单独成线，旧合并线被锚点 qa 收起
+  const a2 = { ...a };
+  const b2 = { ...b, birthMeetingId: tx1, chain: [{ meeting_id: tx1, role: 'birth', at: '2026-11-26T00:00:00Z' }] };
+  const again = await semanticGroupTopics(tx, { workspaceId: ws, scopeId: scope, topics: [a2, b2], questions: [
+    { id: 'qa', text: a.topic, meetingId: tx1, at: a.lastActiveAt }, { id: 'qb', text: b.topic, meetingId: tx1, at: b.lastActiveAt },
+  ] });
+  expect(again.topics).toHaveLength(2);
+  await ingestTopicLineage(tx, { workspaceId: ws, scopeId: scope, topics: again.topics });
+  const visible = await tx.query(`SELECT topic, mention_count FROM v_content_storyline_lineage WHERE workspace_id = $1 ORDER BY topic`, [ws]);
+  expect(visible.rows).toEqual([
+    { topic: '商机承接角色怎么设', mention_count: 1 },
+    { topic: '线下收口人放平台还是门店', mention_count: 1 },
+  ]);
 });

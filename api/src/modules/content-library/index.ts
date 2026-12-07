@@ -108,6 +108,7 @@ export { renderFrontmatter } from './wiki/wikiFrontmatter.js';
 // Storylines (ADR-006 P4.4 — 议题谱系 / 故事线唯一写入方；读走视图 v_content_storyline_lineage)
 export {
   ingestTopicLineage,
+  remapStorylineMeetings,
   decayStorylineHealth,
   type IngestTopicLineageArgs,
   type IngestTopicLineageResult,

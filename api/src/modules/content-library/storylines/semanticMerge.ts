@@ -108,6 +108,9 @@ export function applySemanticGroups(topics: TopicLineageInput[], groups: Semanti
   for (const g of groups) {
     const members = g.questionIds.map((id) => byQ.get(id)).filter((t): t is TopicLineageInput => !!t && !consumed.has(t));
     if (members.length < 2) continue;
+    // 分组缓存是 LLM 当时校验的；会议映射（同一场会议的多份文档）可能之后才建立 → 应用时再查一次跨 ≥2 场
+    const meetingsOf = new Set(members.flatMap((m) => m.chain.map((e) => e.meeting_id)));
+    if (meetingsOf.size < 2) continue;
     members.sort((a, b) => birthAt(a) - birthAt(b) || String(a.sourceQuestionId).localeCompare(String(b.sourceQuestionId)));
     const anchor = members[0];
     for (const m of members) consumed.add(m);
