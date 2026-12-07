@@ -111,3 +111,33 @@ describe('兼容层读取 + cross-axis-clues', () => {
     expect(filters.length).toBeGreaterThanOrEqual(froms.length);
   });
 });
+
+describe('migration 045 · tension 是独立的轴（ADR §4.3）', () => {
+  const MIG = join(__dirname, '../../../src/modules/meeting-notes/migrations/045-cross-axis-tension-axis.sql');
+  const sql = () => readFileSync(MIG, 'utf8');
+
+  it('重建 v_cross_axis_links：mn.tension 归 tension 轴，不再归 meta', () => {
+    const s = sql();
+    expect(s).toMatch(/CREATE OR REPLACE VIEW v_cross_axis_links/);
+    expect(s).toMatch(/WHEN r\.src_type IN \([^)]*'mn\.tension'[^)]*\) THEN 'tension'/);
+    expect(s).toMatch(/WHEN r\.dst_type IN \([^)]*'mn\.tension'[^)]*\) THEN 'tension'/);
+    expect(s).not.toMatch(/'mn\.tension'\) THEN 'meta'/);
+    expect(s).not.toMatch(/^\s*DROP\s+(TABLE|COLUMN)/im);
+    expect(s).toMatch(/回滚/);
+  });
+
+  it('列与 042 一致（CREATE OR REPLACE 要求列名 / 顺序不变）', () => {
+    const cols = (text: string) => {
+      const body = text.slice(text.indexOf('CREATE OR REPLACE VIEW v_cross_axis_links'));
+      const sel = body.slice(body.indexOf('SELECT t.workspace_id'), body.indexOf('FROM typed t'));
+      return sel.split('\n').map((l) => l.trim().replace(/,$/, '').split(/\s+AS\s+/i).pop()!.replace(/^t\./, '').replace(/\(.*$/, '')).filter(Boolean);
+    };
+    const old = readFileSync(join(__dirname, '../../../src/modules/meeting-notes/migrations/042-l3-views.sql'), 'utf8');
+    expect(cols(sql())).toEqual(cols(old));
+  });
+
+  it('已注册到 ensureMeetingNotesSchema 的 FILES', () => {
+    const src = readFileSync(join(__dirname, '../../../src/db/ensureMeetingNotesSchema.ts'), 'utf8');
+    expect(src).toContain("'045-cross-axis-tension-axis.sql'");
+  });
+});
