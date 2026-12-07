@@ -116,6 +116,15 @@ export { inferLineCausality, classifyDomain, type LineCausality, type DomainCaus
 export { getLineCausality, getDomainCausality } from './storylines/causalityRepository.js';
 export { explainLineCausality, getDomainCausalGraph, storylineMemberHash } from './storylines/causalityExplain.js';
 export {
+  semanticGroupTopics,
+  applySemanticGroups,
+  parseSemanticGroups,
+  questionSetHash,
+  type SemanticQuestion,
+  type SemanticGroup,
+  type SemanticGroupResult,
+} from './storylines/semanticMerge.js';
+export {
   mergeStoryline,
   topicKey,
   type TopicLineageInput,

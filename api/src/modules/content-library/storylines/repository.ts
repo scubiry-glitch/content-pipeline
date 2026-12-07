@@ -80,7 +80,7 @@ export async function ingestTopicLineage(
   const out: IngestTopicLineageResult = { upserted: 0, membersWritten: 0, skipped: 0 };
 
   for (const topic of args.topics) {
-    const key = topicKey(topic.topic);
+    const key = topic.identityKey ? String(topic.identityKey).slice(0, 200) : topicKey(topic.topic);
     if (!key) {
       out.skipped++;
       continue;
@@ -100,6 +100,7 @@ export async function ingestTopicLineage(
          health_state = EXCLUDED.health_state,
          last_active_at = EXCLUDED.last_active_at,
          mention_count = GREATEST(content_storylines.mention_count, EXCLUDED.mention_count),
+         merged_into = NULL,
          updated_at = NOW()
        RETURNING id::text AS id`,
       [workspaceId, args.scopeId, key, next.label, next.labelSource, next.birthMeetingId,
@@ -123,6 +124,20 @@ export async function ingestTopicLineage(
           JSON.stringify(m.event), m.pinned],
       );
       out.membersWritten++;
+    }
+
+    const absorbs = (topic.absorbs ?? []).map((k) => String(k).slice(0, 200)).filter((k) => k && k !== key);
+    if (absorbs.length > 0) {
+      await db.query(
+        `UPDATE content_storylines SET merged_into = $4::uuid, updated_at = NOW()
+          WHERE workspace_id = $1::uuid
+            AND COALESCE(scope_id, '${ZERO_UUID}'::uuid) = COALESCE($2::uuid, '${ZERO_UUID}'::uuid)
+            AND topic_key = ANY($3::text[])
+            AND id <> $4::uuid
+            AND label_source <> 'manual'
+            AND merged_into IS DISTINCT FROM $4::uuid`,
+        [workspaceId, args.scopeId, absorbs, storylineId],
+      );
     }
   }
   return out;

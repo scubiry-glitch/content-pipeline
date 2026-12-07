@@ -10,18 +10,27 @@
 // （每日规则 l3/dailyRules.ts 的 endangered 会随时间继续降级）。
 // ADR-006 P4.4：本模块只计算，写入经 App 2 ingestTopicLineage（content_storylines），按工作区分组；
 // mn_topic_lineage 只读保留到观察期结束。
+// 语义合并：有 scope 时，项目里绑定会议的会议级问题（scope_id 为空）也算进来——但某场会议已有挂在本 scope
+// 下的问题时只用那些，避免同一会议两份抽取重复成线；然后经 App 2 semanticGroupTopics 按意思合并
+// （不传 semanticLlm 时只用缓存的分组，不调 LLM）。
 
 import { emptyResult, type ComputeArgs, type ComputeResult, normalizeScopeIdForPersist } from '../_shared.js';
 import type { MeetingNotesDeps } from '../../types.js';
 import { buildTopicLineage } from '../../l3/knowledgeDerivations.js';
-import { ingestTopicLineage, type TopicLineageInput } from '../../../content-library/index.js';
+import { ingestTopicLineage, semanticGroupTopics, type SemanticQuestion, type TopicLineageInput } from '../../../content-library/index.js';
 
 const MAX_TOPICS = 200;
+
+export interface TopicLineageOptions {
+  /** 传入才会在缓存未命中时调 LLM 做语义分组（手动合并脚本 / 接口）；会议运行时不传 */
+  semanticLlm?: Parameters<typeof semanticGroupTopics>[1]['llm'];
+}
 
 export async function computeTopicLineage(
   deps: MeetingNotesDeps,
   args: ComputeArgs,
-): Promise<ComputeResult> {
+  opts: TopicLineageOptions = {},
+): Promise<ComputeResult & { semanticLlmCalls?: number; semanticGroups?: number }> {
   const out = emptyResult('topic_lineage');
   const scopeId = normalizeScopeIdForPersist(args);
 
@@ -32,7 +41,18 @@ export async function computeTopicLineage(
     ? await deps.db.query(
         `SELECT ${cols}
            FROM mn_open_questions q LEFT JOIN mn_scopes s ON s.id = q.scope_id
-          WHERE q.scope_id = $1::uuid AND q.node_status = 'active'
+          WHERE q.node_status = 'active'
+            AND (
+              q.scope_id = $1::uuid
+              OR (
+                q.scope_id IS NULL
+                AND q.workspace_id = (SELECT workspace_id FROM mn_scopes WHERE id = $1::uuid)
+                AND q.first_raised_meeting_id::text IN (SELECT meeting_id::text FROM mn_scope_members WHERE scope_id = $1::uuid)
+                AND q.first_raised_meeting_id::text NOT IN (
+                  SELECT first_raised_meeting_id::text FROM mn_open_questions
+                   WHERE scope_id = $1::uuid AND node_status = 'active' AND first_raised_meeting_id IS NOT NULL)
+              )
+            )
           ORDER BY q.updated_at DESC
           LIMIT ${MAX_TOPICS}`,
         [scopeId],
@@ -120,6 +140,7 @@ export async function computeTopicLineage(
     const list = byWorkspace.get(workspaceId) ?? [];
     list.push({
       topic,
+      sourceQuestionId: String(row.id),
       birthMeetingId: row.birth
         ? String(row.birth)
         : lineage.chain.find((e) => e.role === 'birth')?.meeting_id ?? null,
@@ -131,11 +152,32 @@ export async function computeTopicLineage(
     byWorkspace.set(workspaceId, list);
   }
 
-  for (const [workspaceId, topics] of byWorkspace) {
+  const byId = new Map(rows.map((row: any) => [String(row.id), row]));
+  let semanticLlmCalls = 0;
+  let semanticGroups = 0;
+  for (const [workspaceId, rawTopics] of byWorkspace) {
+    let topics = rawTopics;
+    if (scopeId) {
+      const questions: SemanticQuestion[] = rawTopics.map((t) => {
+        const row = byId.get(String(t.sourceQuestionId)) as any;
+        const birth = row?.birth ? String(row.birth) : t.birthMeetingId;
+        const d = birth ? meetingDates.get(birth) : null;
+        return {
+          id: String(t.sourceQuestionId),
+          text: t.topic,
+          meetingId: birth ?? null,
+          at: d ? new Date(d as any).toISOString() : t.lastActiveAt,
+        };
+      });
+      const sem = await semanticGroupTopics(deps.db, { workspaceId, scopeId, topics: rawTopics, questions, llm: opts.semanticLlm });
+      topics = sem.topics;
+      semanticLlmCalls += sem.llmCalls;
+      semanticGroups += sem.groups.length;
+    }
     const res = await ingestTopicLineage(deps.db, { workspaceId, scopeId, topics });
     out.created += res.upserted;
     out.skipped += res.skipped;
   }
 
-  return out;
+  return { ...out, semanticLlmCalls, semanticGroups };
 }

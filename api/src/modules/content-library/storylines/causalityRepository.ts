@@ -48,6 +48,7 @@ export async function getDomainCausality(
   const r = await db.query(
     `SELECT id::text AS id, label FROM content_storylines
       WHERE workspace_id = $1::uuid
+        AND merged_into IS NULL
         AND COALESCE(scope_id, '${ZERO_UUID}'::uuid) = COALESCE($2::uuid, '${ZERO_UUID}'::uuid)
       ORDER BY last_active_at DESC NULLS LAST, id
       LIMIT $3`,

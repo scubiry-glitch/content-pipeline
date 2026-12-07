@@ -4,7 +4,8 @@
 //   1. 确定性 relabel：自动标签取同一身份键下字典序最小的原文；人工命名（manual）永不覆盖。
 //   2. 成员只增不减：重算只做并集，没有新证据不会移除成员；pinned 成员的事件不被替换。
 //   3. 乱序 / 重放得到相同结果：成员按 (at, 角色序, 来源, 决策) 排序，同键取最早事件。
-//   4. 防碎线：身份键做 NFKC + 空白折叠 + 小写；同义但文字不同的议题不自动合并（语义合并单独评审）。
+//   4. 防碎线：身份键做 NFKC + 空白折叠 + 小写；同义但文字不同的议题由 semanticMerge.ts 按 scope 合并
+//      （LLM 分组、代码校验、缓存），合并线身份键为 sem:<锚点问题 id>，被吸收的单条线标 merged_into、不删除。
 //   5. 真异质桶：身份键包含 workspace 与 scope，同名异义（不同 scope / 工作区）各自成线。
 
 export type HealthState = 'alive' | 'endangered' | 'dead';
@@ -48,6 +49,12 @@ export interface TopicLineageInput {
   mentionCount: number;
   /** 文档等非会议证据（只在同一身份键下归入） */
   extraMembers?: StorylineMember[];
+  /** 来源开放问题 id（语义合并用） */
+  sourceQuestionId?: string;
+  /** 显式身份键（语义合并线：sem:<锚点问题 id>）；缺省为 topicKey(topic) */
+  identityKey?: string;
+  /** 本线吸收的其他线的身份键（写入后把它们标 merged_into） */
+  absorbs?: string[];
 }
 
 const ROLE_RANK: Record<string, number> = { birth: 0, mention: 1, decision: 2, death: 3 };
