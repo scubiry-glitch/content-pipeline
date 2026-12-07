@@ -10,6 +10,7 @@ import {
   planStage3Groups,
   stage3BranchesFromEnv,
   stage3WarmupFromEnv,
+  stage3WarmupDelayFromEnv,
   buildStage3SharedPrefix,
   buildStage3BranchTask,
   renderTranscriptForStage3,
@@ -347,5 +348,26 @@ describe('Stage 3 · 预热后并行（前缀缓存）', () => {
     });
     for (const c of llm.mock.calls) expect((c as any[])[2]?.cachePrefix).toBeUndefined();
     expect(out.stats.warmup).toBe(false);
+  });
+});
+
+describe('Stage 3 · 预热后等待（智谱缓存异步生效）', () => {
+  it('warmupDelayMs：第 1 路结束后至少等这么久才发其余路', async () => {
+    const { stage0, resolved, persistedIds } = ctx();
+    const { query } = fakeDb();
+    const inner = fakeLLM();
+    const t: number[] = [];
+    const llm = vi.fn(async (s: string, u: string, o?: any) => { t.push(Date.now()); return inner(s, u, o); });
+    const out = await runStage3({ db: { query }, llm: { completeWithSystem: llm } } as any, {
+      meetingId: M, workspaceId: 'ws-1', runId: 'run-1', title: '周会', stage0, resolved, persistedIds,
+      branches: 4, warmup: true, warmupDelayMs: 60,
+    });
+    expect(t[1] - t[0]).toBeGreaterThanOrEqual(55);
+    expect(out.stats.failedGroups).toBe(0);
+  });
+  it('MN_STAGED_STAGE3_WARMUP_DELAY_MS 读取；默认 0', () => {
+    expect(stage3WarmupDelayFromEnv({} as any)).toBe(0);
+    expect(stage3WarmupDelayFromEnv({ MN_STAGED_STAGE3_WARMUP_DELAY_MS: '3000' } as any)).toBe(3000);
+    expect(stage3WarmupDelayFromEnv({ MN_STAGED_STAGE3_WARMUP_DELAY_MS: 'x' } as any)).toBe(0);
   });
 });

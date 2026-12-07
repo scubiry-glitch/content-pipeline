@@ -731,6 +731,8 @@ export interface Stage3Input {
   branches?: 2 | 4;
   /** 先跑 1 路写前缀缓存，再并行其余路（MN_STAGED_STAGE3_WARMUP=1） */
   warmup?: boolean;
+  /** 预热路结束后等待多久再并行其余路（智谱缓存异步生效） */
+  warmupDelayMs?: number;
   personaByAxis?: Record<string, string>;
   decorators?: string[];
   maxTranscriptChars?: number;
@@ -825,6 +827,7 @@ export async function runStage3(deps: Pick<MeetingNotesDeps, 'llm' | 'db'>, inpu
   if (warmup) {
     // 第 1 路单独跑完（写入前缀缓存），其余路并行复用；预热路失败不影响其余路
     await runGroup(groups[0]);
+    if (input.warmupDelayMs && input.warmupDelayMs > 0) await new Promise((r) => setTimeout(r, input.warmupDelayMs));
     await Promise.all(groups.slice(1).map(runGroup));
   } else {
     await Promise.all(groups.map(runGroup));

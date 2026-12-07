@@ -36,6 +36,12 @@ export function stage3WarmupFromEnv(env: NodeJS.ProcessEnv = process.env): boole
   return String(env.MN_STAGED_LLM ?? '').trim() === 'claude-cli';
 }
 
+/** 预热路结束后等待多久再并行其余路（毫秒）。智谱隐式缓存异步生效，官方建议稍等再发后续请求 */
+export function stage3WarmupDelayFromEnv(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.MN_STAGED_STAGE3_WARMUP_DELAY_MS ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 export function stage3BranchesFromEnv(env: NodeJS.ProcessEnv = process.env): 2 | 4 {
   return String(env.MN_STAGED_STAGE3_BRANCHES ?? '').trim() === '2' ? 2 : 4;
 }

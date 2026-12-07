@@ -25,7 +25,7 @@ import { runStage4, type Stage4Result, type QualityReport } from './stage4.js';
 import { recallCandidates } from './stage2Recall.js';
 import { runStage2, type Stage2Result } from './stage2.js';
 import { runStage3, type Stage3Result } from './stage3.js';
-import { stage3BranchesFromEnv, stage3WarmupFromEnv } from './prompts/interpret.js';
+import { stage3BranchesFromEnv, stage3WarmupFromEnv, stage3WarmupDelayFromEnv } from './prompts/interpret.js';
 import { stagedLlmProviderFromEnv, withProviderOverride } from './stagedLlm.js';
 import { splitDecorators } from '../../axes/decoratorStack.js';
 import { emitRelationChanged } from '../../l3/propagation.js';
@@ -285,6 +285,7 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
         roster,
         branches,
         warmup,
+        warmupDelayMs: stage3WarmupDelayFromEnv(),
         personaByAxis: ctx.personaByAxis,
         decorators: splitDecorators(ctx.strategySpec ?? null),
       });

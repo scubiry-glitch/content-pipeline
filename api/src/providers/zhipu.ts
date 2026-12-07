@@ -34,9 +34,15 @@ export class ZhipuProvider extends LLMProvider {
   async generate(prompt: string, params?: GenerationParams): Promise<GenerationResult> {
     const model = this.model(params);
     const thinking = String(process.env.ZHIPU_THINKING ?? '').trim() === 'enabled' ? 'enabled' : 'disabled';
+    // 官方建议：长文档放 system、变化部分放 user（隐式缓存按重复的长前缀命中）。
+    // prompt 以 cachePrefix 开头时，把前缀并进 system 消息，user 只留余下部分。
+    const prefix = params?.cachePrefix;
+    const usePrefix = !!prefix && !!prompt && prompt.startsWith(prefix);
+    const systemText = [params?.systemPrompt ?? '', usePrefix ? prefix! : ''].filter(Boolean).join('\n\n');
+    const userText = usePrefix ? prompt.slice(prefix!.length) : prompt;
     const messages: Array<{ role: 'system' | 'user'; content: string }> = [];
-    if (params?.systemPrompt) messages.push({ role: 'system', content: params.systemPrompt });
-    messages.push({ role: 'user', content: prompt || params?.systemPrompt || '' });
+    if (systemText) messages.push({ role: 'system', content: systemText });
+    messages.push({ role: 'user', content: userText || params?.systemPrompt || ' ' });
     const body: Record<string, unknown> = {
       model,
       messages,

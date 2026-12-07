@@ -58,3 +58,15 @@ describe('ZhipuProvider', () => {
     expect(zhipuKeyFromEnv({ ANTHROPIC_AUTH_TOKEN: 'a', ANTHROPIC_BASE_URL: 'https://api.anthropic.com' } as any)).toBe('');
   });
 });
+
+describe('ZhipuProvider · cachePrefix 移入 system 消息（官方建议：长文档放 system）', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('prompt 以 cachePrefix 开头：system = systemPrompt + 前缀，user = 余下部分', async () => {
+    const f = mockFetch(OK);
+    await new ZhipuProvider('k').generate('PREFIX\n## 本路任务：people', { systemPrompt: 'S', cachePrefix: 'PREFIX' });
+    expect(JSON.parse(f.mock.calls[0][1].body).messages).toEqual([
+      { role: 'system', content: 'S\n\nPREFIX' },
+      { role: 'user', content: '\n## 本路任务：people' },
+    ]);
+  });
+});
