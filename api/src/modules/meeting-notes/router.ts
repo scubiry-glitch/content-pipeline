@@ -3948,6 +3948,9 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         mode,
         provider: typeof body.provider === 'string' ? body.provider : undefined,
         model: typeof body.model === 'string' ? body.model : undefined,
+        stage: body.stage === 'L1_meeting' || body.stage === 'L2_aggregate' ? body.stage : undefined,
+        dependsOn: Array.isArray(body.dependsOn) ? body.dependsOn.filter((x: unknown) => typeof x === 'string') : undefined,
+        triggerMeetingId: typeof body.triggerMeetingId === 'string' ? body.triggerMeetingId : undefined,
         expertRoles,
         workspaceId: currentWorkspaceId(request) ?? undefined,
       });

@@ -12,23 +12,23 @@
 -- ============================================================
 ALTER TABLE mn_tensions
   ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'llm_extracted'
-  CHECK (source IN ('llm_extracted','manual_import','human_edit','restored','claude_cli'));
+  CHECK (source IN ('llm_extracted','manual_import','human_edit','restored','claude_cli','staged'));
 
 ALTER TABLE mn_tension_moments
   ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'llm_extracted'
-  CHECK (source IN ('llm_extracted','manual_import','human_edit','restored','claude_cli'));
+  CHECK (source IN ('llm_extracted','manual_import','human_edit','restored','claude_cli','staged'));
 
 ALTER TABLE mn_consensus_items
   ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'llm_extracted'
-  CHECK (source IN ('llm_extracted','manual_import','human_edit','restored','claude_cli'));
+  CHECK (source IN ('llm_extracted','manual_import','human_edit','restored','claude_cli','staged'));
 
 ALTER TABLE mn_consensus_sides
   ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'llm_extracted'
-  CHECK (source IN ('llm_extracted','manual_import','human_edit','restored','claude_cli'));
+  CHECK (source IN ('llm_extracted','manual_import','human_edit','restored','claude_cli','staged'));
 
 ALTER TABLE mn_focus_map
   ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'llm_extracted'
-  CHECK (source IN ('llm_extracted','manual_import','human_edit','restored','claude_cli'));
+  CHECK (source IN ('llm_extracted','manual_import','human_edit','restored','claude_cli','staged'));
 
 -- ============================================================
 -- 2. 扩展 013 已加表的 CHECK 约束，接受 'claude_cli'
@@ -60,7 +60,7 @@ BEGIN
     END IF;
     -- 重新加上扩展后的 CHECK
     EXECUTE format(
-      'ALTER TABLE %I ADD CONSTRAINT %I CHECK (source IN (''llm_extracted'',''manual_import'',''human_edit'',''restored'',''claude_cli''))',
+      'ALTER TABLE %I ADD CONSTRAINT %I CHECK (source IN (''llm_extracted'',''manual_import'',''human_edit'',''restored'',''claude_cli'',''staged''))',
       tbl, tbl || '_source_check'
     );
   END LOOP;
