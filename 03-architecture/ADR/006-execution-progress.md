@@ -41,7 +41,7 @@
 | P1.6 Stage 5 修复 + wiki 原子写盘 | ✅ | `e27b51b9` | 升级 `stage5.ts` 宽松 JSON 修复 + `buildTemplateNarrative` 模板兜底（10 种畸形 LLM 输出均零报错降级）；将 `wikiFrontmatter` 与 `writeFileAtomic`（临时文件+`fsync`+`rename`，异常自动清理）迁入 `api/src/kernel/wiki/`，同时把跨模块内部 import 白名单从 15 收紧至 **10**；32/32 测试全绿 |
 | P1.7 /api/v1 契约 + 跨域认证 | ✅ | `2f9f7f22` | 新增独立 `/api/v1` 契约路由（`meetings`、`meetings/:id`、`ledger/:kind`、`ceo/rooms/:room/summary`，全带 `ViewMeta` 与显式 `workspaceId`）；`auth.ts` 支持 `Authorization: Bearer`；`corsConfig.ts` 支持 `CORS_ALLOWED_ORIGINS` 白名单；`webapp/src/api/client.ts` 支持 `VITE_API_BASE` + Bearer；OpenAPI 快照 + 跨域模拟冒烟 8/8 通过 |
 | P1.8 legacy 引擎物理隔离 | ✅ | `cbe3b584` | 将 `oneshotRunner`、`claudeCliRunner`、`persistClaudeAxes`、`persistClaudeFacts` 迁入 `meeting-notes/runs/legacy/`，原路径保留 1 行兼容 re-export；在 `module-contracts.test.ts` 新增规则 4 禁止 `runs/staged/**` 与 `kernel/**` 引用 `runs/legacy/**`；全量测试 **120 文件 / 1073 用例全绿（0 失败）** |
-| P1.9 staged 试点 + L2 抽样 🧑💰 | 🟡 | `HEAD` | 已选定管理员 `Default`（`61307c1b-f493-45d2-803d-1250ad26c14c`）为试点工作区；`modePolicy.ts` 新增 `MN_STAGED_PILOT_WORKSPACES` 按工作区启用 `staged` 并写入本地 `api/.env`；顺手修复 `/api/v1/meetings` 改读 `v_mn_meeting`；待积累 ≥5 场新会议后重跑 `why-baseline.ts --sample 30` 供人工标注 |
+| P1.9 staged 试点 + L2 抽样 🧑💰 | 🟡 | `HEAD` | 已选定管理员 `Default`（`61307c1b-f493-45d2-803d-1250ad26c14c`）为试点工作区；`modePolicy.ts` 新增 `MN_STAGED_PILOT_WORKSPACES` 按工作区启用 `staged` 并写入本地 `api/.env`；顺手修复 `/api/v1/meetings` 改读 `v_mn_meeting`；本地复测：试点开始后 1 场新会议完成 staged，工作区已有 76 条 L2；待积累 ≥5 场新会议后重跑 `why-baseline.ts --sample 30` 供人工标注 |
 | P2.1 routes/ 拆壳 + 前端 shared/ | ✅ | f13fe9f6 | 已合入 main |
 | P2.2 议题视图后端 | ✅ | 7c3a233b | 已合入 main |
 | P2.3 议题视图前端 | ✅ | 9a9256f6 | 已合入 main |
@@ -51,9 +51,9 @@
 | P3.2 保密分级 + 外发门禁 | ✅ | 771d3fba | 在 feat/adr006-p3 |
 | P3.3 飞书每日推送 🧑 | 🟡 | bb01ce03 | 测试卡已投递；群内实际收件待确认 |
 | P3.4 规划页面 | 🟡 | 6521ecc4 | 已提供登录保护的临时公网入口；用户自报规划耗时未测 |
-| P4.1 领域骨架 | ✅ |  | 三级 UUID、改名留别名、奠基文档保护；本地迁移两遍，数据库与隔离守卫 5/5 通过 |
-| P4.2 Facet + 待确认主体队列 | ✅ | | 项目 / 城市 / 参与方文档筛选，主体首次出现进入所属工作区队列，重复观测保留人工决定。API 回归 1085/1085。 |
-| P4.3 多源轻量 L1 入库 | ⬜ | | |
+| P4.1 领域骨架 | ✅ | `2333dbd6` | 三级 UUID、改名留别名、奠基文档保护；本地迁移两遍，数据库与隔离守卫 5/5 通过 |
+| P4.2 Facet + 待确认主体队列 | ✅ | `36284853` | 项目 / 城市 / 参与方文档筛选，主体首次出现进入所属工作区队列，重复观测保留人工决定。API 回归 1085/1085。 |
+| P4.3 多源轻量 L1 入库 | ✅ | | PDF、DOCX、PPTX 夹具；实际 multipart 上传、带定位的 L1、同工作区 SHA-256 去重以及同事务 doc.ingested。127 个测试文件、1090 个用例通过。 |
 | P4.4 lineage 归属转移 + 故事线 🧑 | ⬜ | | |
 | P4.5 能力×项目矩阵 + 深链 | ⬜ | | |
 | P4.6 跨源检索 + 共识分歧图 | ⬜ | | |

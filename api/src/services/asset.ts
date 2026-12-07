@@ -4,6 +4,8 @@
 import { v4 as uuidv4 } from 'uuid';
 import { createHash } from 'crypto';
 import { query } from '../db/connection.js';
+import { withWorkspaceTx } from '../kernel/workspace/index.js';
+import { documentFormat, extractDocument, findDocument, storeDocument } from '../modules/content-library/index.js';
 import { generate, generateEmbedding } from './llm.js';
 
 export interface UploadAssetInput {
@@ -65,8 +67,20 @@ export class AssetService {
   async upload(input: UploadAssetInput) {
     const assetId = `asset_${uuidv4().slice(0, 8)}`;
 
-    // 提取文本内容
-    const content = await this.extractContent(input.buffer, input.mimetype);
+    const format = documentFormat(input.filename, input.mimetype);
+    // Legacy API-key uploads use the same Default workspace as the assets table.
+    const workspaceId = input.workspaceId || (format
+      ? (await query("SELECT id FROM workspaces WHERE slug='default'")).rows[0]?.id : undefined);
+    if (format && !workspaceId) throw new Error('文档入库需要工作区');
+    const sha256 = format ? createHash('sha256').update(input.buffer).digest('hex') : null;
+    if (sha256 && workspaceId) {
+      const existing = await withWorkspaceTx(workspaceId, tx => findDocument(tx, workspaceId, sha256));
+      if (existing) return existing;
+    }
+    const document = format ? await extractDocument(format, input.buffer).catch(() => {
+      throw Object.assign(new Error('无法提取文档文字，请检查格式或使用带文字层的文档'), { statusCode: 422 });
+    }) : undefined;
+    const content = document?.text ?? await this.extractContent(input.buffer, input.mimetype);
 
     // 生成向量嵌入
     const embedding = await generateEmbedding(content.substring(0, 8000));
@@ -76,6 +90,15 @@ export class AssetService {
 
     // 计算质量评分
     const qualityScore = this.calculateQualityScore(content, input.source);
+
+    if (format && document && sha256 && workspaceId) {
+      return withWorkspaceTx(workspaceId, tx => storeDocument(tx, workspaceId, {
+        id: assetId, title: input.title, filename: input.filename, format, text: content,
+        source: input.source, assetType: input.asset_type, tags: input.tags, autoTags,
+        quality: qualityScore, embedding, domain: input.domain, taxonomyCode: input.taxonomy_code,
+        themeId: input.theme_id, sha256, points: document.points, signalTier: document.signalTier,
+      }));
+    }
 
     // workspace_id 显式传入；不传时由表的 DEFAULT (default workspace) 兜底
     if (input.workspaceId) {
@@ -805,17 +828,6 @@ export class AssetService {
   private async extractContent(buffer: Buffer, mimetype: string): Promise<string> {
     if (mimetype === 'text/plain' || mimetype === 'text/markdown') {
       return buffer.toString('utf-8');
-    }
-
-    if (mimetype === 'application/pdf') {
-      try {
-        const pdfParse = (await import('pdf-parse')).default;
-        const result = await pdfParse(buffer);
-        return result.text;
-      } catch (error) {
-        console.error('[Asset] PDF parsing failed:', error);
-        return '[PDF parsing failed]';
-      }
     }
 
     return `[Binary content: ${mimetype}]`;

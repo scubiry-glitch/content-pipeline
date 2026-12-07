@@ -80,6 +80,9 @@ export type {
 
 export { CONTENT_LIBRARY_EVENTS } from './types.js';
 
+export { documentFormat, extractDocument, type DocumentSourceAdapter } from './documents/extract.js';
+export { findDocument, storeDocument } from './documents/store.js';
+
 // Singleton
 export { initContentLibraryEngineSingleton, getContentLibraryEngine, isContentLibraryInitialized } from './singleton.js';
 
