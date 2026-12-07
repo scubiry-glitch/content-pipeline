@@ -84,8 +84,9 @@ export async function getPlanningBundle(
       return safeQuery<PlanningCommitmentRow>(
         `SELECT v.id::text AS id, v.text, v.owner_name, v.person_id::text AS person_id,
                 v.meeting_id::text AS meeting_id, v.state, v.progress, v.due_at, v.overdue_days,
-                v.unowned, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count
+                v.unowned, v.source, v.created_at, v.updated_at,
+                CASE WHEN v.source = 'staged' THEN 'ok' ELSE 'degraded' END AS display_state,
+                0 AS proposed_relation_count
            FROM v_commitment_ledger v
            ${cF.where}
           ORDER BY v.updated_at DESC NULLS LAST
@@ -116,8 +117,9 @@ export async function getPlanningBundle(
         `SELECT v.id::text AS id, v.title, v.rationale, v.meeting_id::text AS meeting_id,
                 v.proposer_person_id::text AS proposer_person_id, v.proposer_name,
                 v.is_current, v.needs_review, v.review_reason,
-                v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count
+                v.source, v.created_at, v.updated_at,
+                CASE WHEN v.source = 'staged' THEN 'ok' ELSE 'degraded' END AS display_state,
+                0 AS proposed_relation_count
            FROM v_decision_lineage v
            ${dF.where}
           ORDER BY v.updated_at DESC NULLS LAST
@@ -146,8 +148,9 @@ export async function getPlanningBundle(
       return safeQuery<PlanningAssumptionRow>(
         `SELECT v.id::text AS id, v.text, v.meeting_id::text AS meeting_id,
                 v.grade, v.state, v.affected_decisions,
-                v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count
+                v.source, v.created_at, v.updated_at,
+                CASE WHEN v.source = 'staged' THEN 'ok' ELSE 'degraded' END AS display_state,
+                0 AS proposed_relation_count
            FROM v_assumption_status v
            ${aF.where}
           ORDER BY v.updated_at DESC NULLS LAST

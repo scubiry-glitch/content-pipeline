@@ -163,6 +163,43 @@ describe('P3.3 · 飞书每日焦点卡片与外发门禁', () => {
     expect(String(fetchMock.mock.calls[1][0])).toContain('receive_id_type=chat_id');
   });
 
+  it('支持 lark_cli 通道发送至 chat_id，且同样受 secret 外发门禁拦截', async () => {
+    const dbQuery = vi.fn(async () => ({ rows: [{ id: 'aud-cli' }], rowCount: 1 }));
+    const runner = vi.fn(async () => ({ messageId: 'om_cli_999' }));
+    const bundle = makeSecretBundle();
+
+    await expect(
+      pushDailyFocusToFeishu(
+        { query: dbQuery },
+        {
+          workspaceId: WS,
+          bundle,
+          chatId: 'oc_90fe169394b698161ee561e9df226ff8',
+          useLarkCli: true,
+          larkCliRunner: runner,
+        },
+      ),
+    ).rejects.toBeInstanceOf(EgressBlockedError);
+    expect(runner).not.toHaveBeenCalled();
+
+    const ok = await pushDailyFocusToFeishu(
+      { query: dbQuery },
+      {
+        workspaceId: WS,
+        bundle,
+        chatId: 'oc_90fe169394b698161ee561e9df226ff8',
+        useLarkCli: true,
+        humanConfirmed: true,
+        confirmedBy: 'ceo@example.com',
+        larkCliRunner: runner,
+      },
+    );
+    expect(ok.mode).toBe('lark_cli');
+    expect(ok.delivered).toBe(true);
+    expect(ok.messageId).toBe('om_cli_999');
+    expect(runner).toHaveBeenCalledTimes(1);
+  });
+
   it('HTTP POST /api/v1/ceo/planning/export 对未确认 secret 返回 403，确认后返回 200 Markdown', async () => {
     const dbQuery = vi.fn(async (sql: string) => {
       if (sql.includes('FROM v_commitment_ledger')) {

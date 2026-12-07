@@ -4,14 +4,18 @@
 //   1) 飞书开放平台应用机器人（FEISHU_APP_ID + FEISHU_APP_SECRET + chat_id，如 oc_xxx）
 //   2) 飞书自定义群机器人 Webhook（CEO_FEISHU_DAILY_WEBHOOK_URL）
 
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { DatabaseAdapter } from '../types.js';
 import {
   enforceEgressGate,
+  publish as publishOutboxEvent,
   type EgressCheckResult,
   type EgressItem,
-  type OutboxEventBus,
 } from '../../../kernel/index.js';
 import type { PlanningBundle } from './types.js';
+
+const execFileAsync = promisify(execFile);
 
 export const CEO_DAILY_PUSHED_EVENT = 'ceo.planning.daily_pushed';
 
@@ -22,6 +26,8 @@ export interface FeishuPushOptions {
   appId?: string | null;
   appSecret?: string | null;
   webhookUrl?: string | null;
+  useLarkCli?: boolean;
+  larkCliBin?: string;
   destinationLabel?: string | null;
   actorId?: string | null;
   humanConfirmed?: boolean;
@@ -30,12 +36,13 @@ export interface FeishuPushOptions {
   dryRun?: boolean;
   appBaseUrl?: string | null;
   fetchFn?: typeof fetch;
-  outboxBus?: OutboxEventBus | null;
+  larkCliRunner?: (args: { chatId: string; cardJson: string; idempotencyKey: string }) => Promise<{ messageId: string | null }>;
+  publishToOutbox?: boolean;
 }
 
 export interface FeishuPushResult {
   gate: EgressCheckResult;
-  mode: 'chat_api' | 'webhook' | 'dry_run';
+  mode: 'chat_api' | 'webhook' | 'lark_cli' | 'dry_run';
   destination: string;
   dryRun: boolean;
   delivered: boolean;
@@ -165,6 +172,43 @@ async function sendViaFeishuChatApi(
   return { httpStatus: msgRes.status, messageId: msgJson.data?.message_id ?? null };
 }
 
+async function sendViaLarkCli(args: {
+  bin: string;
+  chatId: string;
+  cardJson: string;
+  idempotencyKey: string;
+}): Promise<{ messageId: string | null }> {
+  const { stdout } = await execFileAsync(
+    args.bin,
+    [
+      'im',
+      '+messages-send',
+      '--as',
+      'bot',
+      '--chat-id',
+      args.chatId,
+      '--msg-type',
+      'interactive',
+      '--content',
+      args.cardJson,
+      '--idempotency-key',
+      args.idempotencyKey.slice(0, 50),
+      '--format',
+      'json',
+    ],
+    { timeout: 20_000 },
+  );
+  const parsed = JSON.parse(stdout || '{}') as {
+    ok?: boolean;
+    error?: { message?: string };
+    data?: { message_id?: string };
+  };
+  if (parsed.ok === false) {
+    throw new Error(`lark-cli send failed: ${parsed.error?.message ?? stdout.slice(0, 200)}`);
+  }
+  return { messageId: parsed.data?.message_id ?? null };
+}
+
 export async function pushDailyFocusToFeishu(
   db: DatabaseAdapter,
   opts: FeishuPushOptions,
@@ -176,11 +220,15 @@ export async function pushDailyFocusToFeishu(
   const appId = (opts.appId ?? process.env.FEISHU_APP_ID ?? process.env.LARK_APP_ID ?? '').trim();
   const appSecret = (opts.appSecret ?? process.env.FEISHU_APP_SECRET ?? process.env.LARK_APP_SECRET ?? '').trim();
   const webhookUrl = (opts.webhookUrl ?? process.env.CEO_FEISHU_DAILY_WEBHOOK_URL ?? '').trim();
+  const useLarkCli = Boolean(
+    opts.useLarkCli ?? (process.env.CEO_FEISHU_TRANSPORT === 'lark_cli' || (chatId && !appId && !webhookUrl)),
+  );
 
   const canChatApi = Boolean(chatId && appId && appSecret);
   const canWebhook = Boolean(webhookUrl);
-  const mode: 'chat_api' | 'webhook' | 'dry_run' =
-    opts.dryRun ? 'dry_run' : canChatApi ? 'chat_api' : canWebhook ? 'webhook' : 'dry_run';
+  const canLarkCli = Boolean(chatId && useLarkCli);
+  const mode: 'chat_api' | 'webhook' | 'lark_cli' | 'dry_run' =
+    opts.dryRun ? 'dry_run' : canChatApi ? 'chat_api' : canWebhook ? 'webhook' : canLarkCli ? 'lark_cli' : 'dry_run';
   const destination =
     opts.destinationLabel ||
     (chatId ? `feishu:chat:${chatId}` : webhookUrl ? 'feishu:webhook' : 'feishu:dry-run');
@@ -210,6 +258,19 @@ export async function pushDailyFocusToFeishu(
         const res = await sendViaFeishuChatApi(doFetch, { appId, appSecret, chatId, card });
         httpStatus = res.httpStatus;
         messageId = res.messageId;
+      } else if (mode === 'lark_cli') {
+        const cardJson = JSON.stringify(card.card ?? card);
+        const idempotencyKey = `ceo-daily-${opts.bundle.generatedAt.slice(0, 10)}-${opts.bundle.memberHash.slice(0, 12)}`;
+        const res = opts.larkCliRunner
+          ? await opts.larkCliRunner({ chatId, cardJson, idempotencyKey })
+          : await sendViaLarkCli({
+              bin: opts.larkCliBin || process.env.LARK_CLI_BIN || 'lark-cli',
+              chatId,
+              cardJson,
+              idempotencyKey,
+            });
+        httpStatus = 200;
+        messageId = res.messageId;
       } else {
         const resp = await doFetch(webhookUrl, {
           method: 'POST',
@@ -223,21 +284,19 @@ export async function pushDailyFocusToFeishu(
         httpStatus = resp.status;
       }
 
-      if (opts.outboxBus) {
-        await opts.outboxBus
-          .publish(db, {
-            workspaceId: opts.workspaceId,
-            eventType: CEO_DAILY_PUSHED_EVENT,
-            payload: {
-              mode,
-              destination,
-              messageId,
-              memberHash: opts.bundle.memberHash,
-              focusCount: opts.bundle.dailyFocus.length,
-              highestConfidentiality: opts.bundle.highestConfidentiality,
-            },
-          })
-          .catch(() => { /* best effort */ });
+      if (opts.publishToOutbox !== false) {
+        await publishOutboxEvent(db, {
+          workspaceId: opts.workspaceId,
+          type: CEO_DAILY_PUSHED_EVENT,
+          payload: {
+            mode,
+            destination,
+            messageId,
+            memberHash: opts.bundle.memberHash,
+            focusCount: opts.bundle.dailyFocus.length,
+            highestConfidentiality: opts.bundle.highestConfidentiality,
+          },
+        }).catch(() => { /* best effort in unit mocks */ });
       }
       return { delivered: true, httpStatus, messageId };
     },

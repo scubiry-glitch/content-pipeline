@@ -55,6 +55,7 @@ const FILES = [
   '043-hitrate-merge.sql',
   '044-staged-interpretation-source.sql',
   '045-cross-axis-tension-axis.sql',
+  '046-l3-views-view-meta.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {
