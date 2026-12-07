@@ -28,7 +28,8 @@ import { runStage3, type Stage3Result } from './stage3.js';
 import { stage3BranchesFromEnv, stage3WarmupFromEnv, stage3WarmupDelayFromEnv } from './prompts/interpret.js';
 import { stagedLlmProviderFromEnv, withProviderOverride } from './stagedLlm.js';
 import { splitDecorators } from '../../axes/decoratorStack.js';
-import { emitRelationChanged } from '../../l3/propagation.js';
+import { emitRelationChanged, emitMeetingAnalyzed } from '../../l3/propagation.js';
+import { createPool } from '../../../../db/connection.js';
 import * as stage5Mod from './stage5.js';
 import type { Stage5Result } from './stage5.js';
 
@@ -61,7 +62,13 @@ export interface StagedRunResult {
 
 export { ENTITY_REGISTRY_TYPES };
 /** Stage 2 的 workspace 串行锁（进程内单例） */
-export const stage2WorkspaceLock = new WorkspaceLock();
+export const stage2WorkspaceLock = new WorkspaceLock({
+  lockPrefix: 'mn:',
+  pool: () =>
+    process.env.VITEST === 'true' || process.env.MN_ADVISORY_LOCK === '0'
+      ? null
+      : createPool(),
+});
 
 export async function mergeStagedMetadata(
   deps: MeetingNotesDeps,
@@ -345,12 +352,19 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
     }
   }
 
-  // ── relation.changed：本场 L1 / L2 边 + 被重放会议的 L2 边 → L3 传播 ──
+  // ── relation.changed & meeting.analyzed：经 outbox 投递 ──
   const s3Edges = (stage3 as Stage3Result | null)?.persisted?.relations?.written ?? 0;
+  const wsId = asset.workspace_id ? String(asset.workspace_id) : null;
   await emitRelationChanged(deps, {
-    workspaceId: asset.workspace_id ? String(asset.workspace_id) : null,
+    workspaceId: wsId,
     meetingIds: [ctx.meetingId, ...replayedMeetings],
     cause: stage2 ? 'stage2' : s3Edges > 0 ? 'stage3' : 'stage15',
+  });
+  await emitMeetingAnalyzed(deps, {
+    workspaceId: wsId,
+    meetingId: ctx.meetingId,
+    runId: ctx.runId,
+    mode: 'staged',
   });
 
   await recordPromptCacheUsage(deps, ctx.runId);

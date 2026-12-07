@@ -16,8 +16,7 @@
 //      （DERIVED_RULES['mn.risk']：目标决策 needs_review 或假设被证伪时乘 MN_L3_REVIEW_HEAT_BOOST）
 //   5. 标记 dirty：边所在会议 + 受影响节点所属会议 / scope → mn_scopes.dirty_at；
 //      完成后发 'mn.scope.dirty'
-//   6. CEO L4 dirty（G4.3）：涉及的节点类型 → CEO 房间 → 命名生成项，写 ceo_l4_dirty
-//      （scope 级 + workspace 级；MN_L3_CEO_DIRTY=0 关闭；CEO 表缺失时只记 error，不影响传播）
+//   (CEO L4 dirty 由 CEO 模块通过订阅 mn.relation.changed 独立处理，App 1 不再 import CEO — ADR-006 P0.6)
 //
 // 传播过程中写的规则边不再发 relation.changed（同一轮内已处理），避免循环。
 // MN_L3_PROPAGATION=0 关闭订阅处理。同一 workspace 的传播在进程内串行。
@@ -26,10 +25,18 @@ import type { DatabaseAdapter, EventBusAdapter } from '../types.js';
 import { refreshDerived, affectedNodesFromRelations, type NodeRef } from './derivedRefresher.js';
 import { upsertRelation } from '../relations/relationStore.js';
 import { WorkspaceLock } from '../runs/workspaceLock.js';
-import { markCeoL4Dirty, type MarkCeoDirtyResult } from '../../ceo/l4/dirty.js';
+import { createPool } from '../../../db/connection.js';
 
 export const RELATION_CHANGED_EVENT = 'mn.relation.changed';
+export const MEETING_ANALYZED_EVENT = 'meeting.analyzed';
 export const SCOPE_DIRTY_EVENT = 'mn.scope.dirty';
+
+export interface MeetingAnalyzedPayload {
+  workspaceId?: string | null;
+  meetingId: string;
+  runId?: string | null;
+  mode?: string;
+}
 
 export interface RelationChangedPayload {
   workspaceId?: string | null;
@@ -49,8 +56,8 @@ export interface PropagationResult {
   dirtyScopes: string[];
   /** 达到层数上限，仍有更下游的决策没有处理 */
   truncated: boolean;
-  /** CEO L4 dirty 标记结果（G4.3）；关闭或没有相关节点时为 undefined */
-  ceoDirty?: MarkCeoDirtyResult;
+  /** 本轮传播涉及的节点类型（供事件载荷消费，不直接依赖 CEO） */
+  affectedNodeTypes?: string[];
 }
 
 const MAX_RELATIONS = 5000;
@@ -310,24 +317,10 @@ export async function propagateRelationChange(
     out.dirtyScopes = uniq((res.rows ?? []).map((r: any) => r.id));
   }
 
-  // 6. CEO L4 dirty
-  if (process.env.MN_L3_CEO_DIRTY !== '0') {
-    const nodeTypes = uniq([
-      ...rels.flatMap((r) => [r.src_type, r.dst_type]),
-      ...nodes.map((n) => n.type),
-    ]);
-    try {
-      const res = await markCeoL4Dirty(db, {
-        workspaceId: payload.workspaceId ?? null,
-        scopeIds: uniq([...out.dirtyScopes, ...dirtyScopeIds]),
-        nodeTypes,
-        cause: payload.cause,
-      });
-      if (res.axes.length > 0) out.ceoDirty = res;
-    } catch (e) {
-      out.ceoDirty = { rooms: [], axes: [], rows: 0, error: (e as Error).message };
-    }
-  }
+  out.affectedNodeTypes = uniq([
+    ...rels.flatMap((r) => [r.src_type, r.dst_type]),
+    ...nodes.map((n) => n.type),
+  ]);
   return out;
 }
 
@@ -346,9 +339,29 @@ export async function emitRelationChanged(
   }
 }
 
+/** 发出 meeting.analyzed（经 OutboxEventBus 跨进程投递）；无 eventBus 时跳过 */
+export async function emitMeetingAnalyzed(
+  deps: { eventBus?: EventBusAdapter | null } | null | undefined,
+  payload: MeetingAnalyzedPayload,
+): Promise<void> {
+  const bus = deps?.eventBus;
+  if (!bus || !payload.meetingId) return;
+  try {
+    await bus.publish(MEETING_ANALYZED_EVENT, payload);
+  } catch (e) {
+    console.warn('[l3/propagation] meeting.analyzed 发布失败:', (e as Error).message);
+  }
+}
+
 const registered = new WeakSet<object>();
-/** 同一 workspace 的传播串行（进程内） */
-export const propagationLock = new WorkspaceLock();
+/** 同一 workspace 的传播串行（运行时叠加 pg_advisory_xact_lock 跨进程互斥） */
+export const propagationLock = new WorkspaceLock({
+  lockPrefix: 'mn:l3:',
+  pool: () =>
+    process.env.VITEST === 'true' || process.env.MN_ADVISORY_LOCK === '0'
+      ? null
+      : createPool(),
+});
 
 /** 在 eventBus 上订阅 relation.changed（每个 eventBus 只注册一次） */
 export function registerRelationPropagation(deps: { db: DatabaseAdapter; eventBus: EventBusAdapter }): void {

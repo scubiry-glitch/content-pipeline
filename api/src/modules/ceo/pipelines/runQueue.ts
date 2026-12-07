@@ -8,7 +8,7 @@
 
 import type { CeoEngineDeps } from '../types.js';
 import { handleCeoRun, type CeoRunRow } from './runHandlers.js';
-import { getWorkerId, resolveTargetWorker, workerAcceptsModule } from '../../run-routing/service.js';
+import { getWorkerId, resolveTargetWorker, workerAcceptsModule } from '../../run-routing/index.js';
 
 const POLL_INTERVAL_MS = Number(process.env.CEO_RUN_POLL_MS ?? 15000);
 

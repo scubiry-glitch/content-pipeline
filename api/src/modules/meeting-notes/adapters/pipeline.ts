@@ -5,7 +5,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { getLLMRouter } from '../../../providers/index.js';
 import { getEmbeddingService, type EmbeddingService } from '../../../services/assets-ai/embedding.js';
 import type { GenerationParams } from '../../../types/index.js';
-import { LocalEventBus } from './local-event-bus.js';
+import { createPool } from '../../../db/connection.js';
+import { createOutboxEventBus, type OutboxPool } from '../../../kernel/events/index.js';
 import { PostgresTextSearch } from './postgres-text-search.js';
 import { parseTranscript } from '../parse/transcriptParser.js';
 import type {
@@ -279,6 +280,13 @@ export interface PipelineDepsInput {
   assetsAi?: AssetsAiAdapter;
   eventBus?: EventBusAdapter;
   textSearch?: TextSearchAdapter;
+  /** 可选 Postgres 连接池，供 OutboxEventBus 持久化发布/消费；测试未传时回退同进程 shim */
+  outboxPool?: OutboxPool | null;
+}
+
+function defaultRuntimeOutboxPool(): OutboxPool | null {
+  if (process.env.VITEST === 'true' || process.env.KERNEL_OUTBOX === '0') return null;
+  return createPool();
 }
 
 export function createPipelineDeps(input: PipelineDepsInput): MeetingNotesDeps {
@@ -289,7 +297,12 @@ export function createPipelineDeps(input: PipelineDepsInput): MeetingNotesDeps {
     experts: input.experts,
     expertApplication: input.expertApplication,
     assetsAi: input.assetsAi ?? createNoopAssetsAiAdapter(),
-    eventBus: input.eventBus ?? new LocalEventBus(),
+    eventBus:
+      input.eventBus ??
+      createOutboxEventBus({
+        consumerPrefix: 'meeting-notes',
+        pool: input.outboxPool !== undefined ? input.outboxPool : defaultRuntimeOutboxPool,
+      }),
     textSearch: input.textSearch ?? new PostgresTextSearch(input.db),
   };
 }

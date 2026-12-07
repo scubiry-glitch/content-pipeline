@@ -15,6 +15,7 @@
 
 import { createHash } from 'node:crypto';
 import type { MeetingNotesDeps } from '../../types.js';
+import { ingestFacts } from '../../../content-library/index.js';
 import { safeJsonParse } from '../../axes/_shared.js';
 import { NODE_SPECS, NodeIdentityWriter } from '../nodeIdentity.js';
 import {
@@ -522,23 +523,38 @@ export async function persistStage3(
         [id, meetingId, m.name, person(m.invokedBy), m.correctly, m.outcome, 0.7, STAGED_SOURCE]);
       if (r) items.mentalModels += 1;
     }
-    // facts（SPO）→ content_facts，主体尽量引用实体 id
-    await exec('facts.cleanup', `DELETE FROM content_facts WHERE asset_id = $1 AND context->>'source' = $2`, [meetingId, STAGED_SOURCE]);
-    for (const f of out.facts) {
-      const objText = typeof f.object === 'string' ? f.object : f.object.name;
-      const r = await exec('fact', `INSERT INTO content_facts (id, asset_id, subject, predicate, object, context, confidence, is_current)
-         VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, true)
-         ON CONFLICT (id) DO NOTHING`,
-        [stableNodeId(meetingId, 'fact', `${f.subject.name}|${f.predicate}|${objText}`, f.anchorTurns[0]), meetingId,
-          f.subject.name || f.subject.refId, f.predicate, objText,
-          JSON.stringify({
-            source: STAGED_SOURCE, stage: STAGE3_PROMPT_VERSION, runId: args.runId, meetingId,
-            anchorTurns: f.anchorTurns, quote: f.quote,
-            subjectEntityId: entity(f.subject), objectEntityId: typeof f.object === 'string' ? null : entity(f.object),
-          }),
-          f.confidence]);
-      if (r) items.facts += 1;
-    }
+    // facts（SPO）→ 统一经 App 2 ingestFacts 接口落 content_facts（ADR-006 P0.7）
+    const factRes = await ingestFacts(
+      db,
+      args.workspaceId ?? null,
+      out.facts.map((f) => {
+        const objText = typeof f.object === 'string' ? f.object : f.object.name;
+        return {
+          id: stableNodeId(meetingId, 'fact', `${f.subject.name}|${f.predicate}|${objText}`, f.anchorTurns[0]),
+          subject: f.subject.name || f.subject.refId,
+          predicate: f.predicate,
+          object: objText,
+          confidence: f.confidence,
+          anchorTurns: f.anchorTurns,
+          quote: f.quote,
+          subjectEntityId: entity(f.subject),
+          objectEntityId: typeof f.object === 'string' ? null : entity(f.object),
+        };
+      }),
+      {
+        assetId: meetingId,
+        sourceTag: STAGED_SOURCE,
+        replaceSourceTags: [STAGED_SOURCE],
+        includeEntityIds: true,
+        baseContext: {
+          stage: STAGE3_PROMPT_VERSION,
+          runId: args.runId,
+          meetingId,
+        },
+      },
+    );
+    items.facts += factRes.inserted;
+    for (const err of factRes.errors) errors.push(err);
   }
 
   if (okBranches.has('tension')) {

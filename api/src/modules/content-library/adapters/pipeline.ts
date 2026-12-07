@@ -11,7 +11,8 @@ import type {
   EmbeddingAdapter,
 } from '../types.js';
 import { PostgresTextSearch } from './postgres-text-search.js';
-import { LocalEventBus } from './local-event-bus.js';
+import { createPool } from '../../../db/connection.js';
+import { createOutboxEventBus, type OutboxPool } from '../../../kernel/events/index.js';
 
 function contentLibraryRouterParams(
   options?: LLMOptions,
@@ -55,7 +56,8 @@ function coerceVec768(v: number[]): number[] {
 export function createContentLibraryPipelineDeps(
   queryFn: (sql: string, params?: any[]) => Promise<{ rows: any[] }>,
   _legacyGenerate?: (prompt: string, taskType?: string, options?: any) => Promise<{ content: string }>,
-  embedFn?: (text: string) => Promise<number[]>
+  embedFn?: (text: string) => Promise<number[]>,
+  outboxPool?: OutboxPool | null,
 ): ContentLibraryDeps {
   void _legacyGenerate;
   const db: DatabaseAdapter = { query: queryFn };
@@ -97,11 +99,19 @@ export function createContentLibraryPipelineDeps(
     },
   };
 
+  const resolvePool =
+    outboxPool !== undefined
+      ? outboxPool
+      : () => (process.env.VITEST === 'true' || process.env.KERNEL_OUTBOX === '0' ? null : createPool());
+
   return {
     db,
     llm,
     embedding,
     textSearch: new PostgresTextSearch(db),
-    eventBus: new LocalEventBus(),
+    eventBus: createOutboxEventBus({
+      consumerPrefix: 'content-library',
+      pool: resolvePool,
+    }),
   };
 }

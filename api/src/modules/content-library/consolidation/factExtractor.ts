@@ -221,7 +221,7 @@ export class FactExtractor {
     if (result.facts.length === 0) return result;
 
     const { matchExpertForTopic } = await import('../../../services/expert-library-helpers/matchExpertForTopic.js');
-    const { getExpertEngine } = await import('../../../modules/expert-library/singleton.js');
+    const { getExpertEngine } = await import('../../expert-library/index.js');
     const { createStrategyResolver, resolveSpecString } = await import('../../../services/expert-application/index.js');
 
     const expertEngine = getExpertEngine();

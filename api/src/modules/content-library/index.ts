@@ -56,6 +56,7 @@ export type {
   StorageAdapter,
   ContentFact,
   ContentEntity,
+  EntityType,
   ContentFactsPage,
   ContentEntitiesPage,
   ContentBelief,
@@ -88,3 +89,15 @@ export { createContentLibraryPipelineDeps } from './adapters/pipeline.js';
 // Scheduler
 export { ContentLibraryScheduler, startContentLibraryScheduler } from './scheduler.js';
 export type { SchedulerConfig } from './scheduler.js';
+
+// Facts Ingestion (ADR-006 P0.7 — 唯一 content_facts 写入公开接口)
+export {
+  ingestFacts,
+  type IngestFactsQueryClient,
+  type IngestFactInput,
+  type IngestFactsSource,
+  type IngestFactsResult,
+} from './facts/ingestFacts.js';
+
+// Wiki Frontmatter 公开工具（P1.1 将迁入 kernel/wiki）
+export { renderFrontmatter } from './wiki/wikiFrontmatter.js';

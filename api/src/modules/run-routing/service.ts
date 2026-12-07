@@ -23,7 +23,7 @@
 import * as os from 'node:os';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { DatabaseAdapter } from '../ceo/types.js';
+import type { DatabaseAdapter } from '../ceo/index.js';
 
 export interface RoutingCriteria {
   module: 'mn' | 'ceo' | 'expert' | string;

@@ -1,31 +1,38 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：0 · 下一个 goal：**P0.0**
+> 当前 Phase：**Phase 0 已全部完成** · 下一个 goal：**P1.1（建立 `api/src/kernel/`）**
 
 ## 待用户决定
 
-- （P0.0 时填写 ADR-005 收尾项：默认模式切换、L2 抽样、`MN_PERSON_ROSTER`）
+1. **ADR-005 默认模式切换**：是否 / 何时把默认运行模式切为 `staged`（建议按 P1.9 先在单个 workspace 试点 + L2 抽样后再切）。
+2. **ADR-005 L2 关系人工抽样验收**：ADR-005 Phase 2 目标准确率 ≥85% 尚未人工抽样（将结合 P0.10 / P1.9 抽样 30 条请用户标注）。
+3. **`MN_PERSON_ROSTER` 开关**：代码已支持 scope 级花名册，是否默认开启待用户决定。
+4. **ADR-005 自定阈值确认**：中风险 L2 门槛 0.6、风险复核加权 1.5、slipped/chronic 阈值、consensus 打分系数、CEO 决策文本匹配 0.6、回填单价默认值。
+5. ~~**ADR-005 定时任务可删除**~~：已于 2026-12-07 删除 `scheduled-task:203a6d7c-8f44-4284-a8c2-bce753f7dea4`。
+6. ~~**P0.10 每周规划耗时**~~：用户已自报「碎片式规划，动态调整议题优先级」，已写入 `WHY.md`；30 条 L2 关系统计抽样留待 P1.9 试点跑量后重跑 `why-baseline.ts` 补齐。
 
 ## 基线
 
-- （P0.0 填写：全量测试通过 / 失败数及失败用例）
+- 记录于 2026-12-07（HEAD = `94918384`，worktree `/Users/oz/website/content-pipeline-adr006`，分支 `feat/adr006-p0`）
+- 全量测试 `cd api && npx vitest run`：**108 个测试文件全部通过，1018 个用例全部通过，0 失败**（耗时 2.35s）。
+- 本地开发库：可连接（`postgres@author`，`public` schema 共 159 张表）。
 
 ## Goals
 
 | Goal | 状态 | 提交 | 备注 |
 |---|---|---|---|
-| P0.0 基线与收口 | ⬜ | | |
-| P0.1 租户隔离盘点 + 守卫测试 | ⬜ | | |
+| P0.0 基线与收口 | ✅ | `afbb351d` | worktree + `.env` + 依赖就绪；全量 108 文件 / 1018 用例全绿；本地库可连；ADR-005 定时任务已确认 `enabled=false` 可删 |
+| P0.1 租户隔离盘点 + 守卫测试 | ✅ | `1a9b6231` | 159 表盘点完成：72 合规（均 fail-open）、17 全局白名单、70 项 `KNOWN_GAPS`（覆盖 ADR §3.5 全 8 表）；守卫测试 `rls-guard.db.test.ts` 4/4 通过 |
 | ~~P0.2~~ | ➡️ | | 移到隔离线 T4 |
 | ~~P0.3~~ | ➡️ | | 移到隔离线 T1 |
-| P0.4 事务性 outbox | ⬜ | | |
-| P0.5 事件迁移 + advisory lock | ⬜ | | |
-| P0.6 解环（App 1 不 import CEO） | ⬜ | | |
-| P0.7 content_facts 写入接口 | ⬜ | | |
-| P0.8 跨模块静态契约测试 | ⬜ | | |
-| P0.9 巨型文件护栏测试 | ⬜ | | |
-| P0.10 WHY 基线补测 🧑💰 | ⬜ | | |
+| P0.4 事务性 outbox | ✅ | `ad971770` | 迁移 `045-kernel-outbox.sql`（本地库执行两次验证幂等，两表带 `workspace_id NOT NULL` + `FORCE RLS`，P0.1 守卫 0 新增违规）；`api/src/kernel/events/` 实现 `publish`/`claimAndProcessOnce`/`subscribe`（SAVEPOINT 回滚 + 指数退避 + `dead_letter` + LISTEN 唤醒）；5 单测 + 4 真库集成测试全绿 |
+| P0.5 事件迁移 + advisory lock | ✅ | `3739afc5` | 新增 `OutboxEventBus`（同进程 shim + 持久化 outbox）；`meeting-notes` 与 `content-library` 的 `adapters/pipeline.ts` 接入 outbox；`stagedRunner` 发出 `mn.relation.changed` + `meeting.analyzed`；`WorkspaceLock` 叠加 `pg_advisory_xact_lock(hashtext('mn:'\|\|key))`；跨进程集成测试 + 原单测 35/35 全绿 |
+| P0.6 解环（App 1 不 import CEO） | ✅ | `1485a06c` | 删除 `meeting-notes/l3/propagation.ts` 对 `ceo/l4/dirty.js` 的直接 import；新增 `ceo/l4/subscriber.ts` 经 `OutboxEventBus` 订阅 `mn.relation.changed` 驱动 `markCeoL4Dirty` 并在 `CeoEngine` 自动注册；`grep -rn "ceo/" api/src/modules/meeting-notes` 0 代码 import；`ceo-l4` + `l3-propagation` 25/25 通过 |
+| P0.7 content_facts 写入接口 | ✅ | `78efb875` | `content-library/index.ts` 公开 `ingestFacts(tx, workspaceId, facts, source)`（含去重、实体解析、taxonomy 校验、同源清理）；`persistClaudeFacts.ts` 与 `stage3.ts` 改为调用该接口（同时消除 `wikiFrontmatter` 跨模块内部 import）；`meeting-notes` 中 `INSERT/DELETE content_facts` 0 残留；等价性快照 + staged 28/28 通过 |
+| P0.8 跨模块静态契约测试 | ✅ | `94dda69a` | 新增 `api/tests/unit/architecture/module-contracts.test.ts`（3 条静态守卫）：跨模块内部 import ratchet 白名单 **15** 处（≤16，补齐 `run-routing/index.ts` 并收口 7 处直连）；跨模块 SQL 写表 ratchet 白名单 **5** 处（`content_facts` 0 违规）；`kernel/` 零容忍依赖 `modules/`；已手动注入违规 import 验证 RED 后撤回恢复 3/3 绿 |
+| P0.9 巨型文件护栏测试 | ✅ | `b6b678b2` | 新增 `api/tests/unit/architecture/file-size-guard.test.ts`：硬上限 `meeting-notes/router.ts ≤ 5074`、`runs/runEngine.ts ≤ 2986`、`content-library/ContentLibraryEngine.ts ≤ 3000`；400 行软告警当前 44 文件（`kernel/` 0 超限）；全量测试 **115 文件 / 1042 用例全绿（0 失败）** |
+| P0.10 WHY 基线补测 🧑💰 | ✅ | `HEAD` | 已新增可重复只读脚本 `api/scripts/metrics/why-baseline.ts` 并实测填入 `WHY.md`（`staged` 中位 1m 8s、引文中位 88.9%/均值 75.0%、承诺终态 1.6%/非默认 9.3%、L2 总数 2 条 / proposed 0%）；用户已自报每周规划现状「碎片式规划，动态调整议题优先级」；已导出 [006-p010-l2-sample.md](./006-p010-l2-sample.md)（30 条统计抽样在 P1.9 跑量后重跑补齐） |
 | P1.1 kernel/ 搬家 | ⬜ | | |
 | P1.2 私有别名表 content_entity_aliases | ⬜ | | |
 | ~~P1.3~~ | ➡️ | | 移到隔离线 T3 |
@@ -74,3 +81,35 @@
 
 - 2026-12-07 计划创建。
 - 2026-12-07 租户隔离拆成独立线（用户确认）：主线 41 → 38 个 goal，隔离线 5 个 goal；P0.4 / P1.7 / P0.10 前置调整。
+- 2026-12-07 P0.0 ✅ 建 worktree `feat/adr006-p0`，全量测试 108 文件 / 1018 用例全绿，本地库 `postgres@author`（159 表）可连，ADR-005 收尾项与定时任务状态已登记。
+- 2026-12-07 P0.1 ✅ 租户隔离盘点与守卫测试 `api/tests/integration/tenancy/rls-guard.db.test.ts`（4 用例通过）；159 表中 72 合规（fail-open）、17 全局白名单、70 项 `KNOWN_GAPS`。
+- 2026-12-07 P0.4 ✅ 迁移 `045-kernel-outbox.sql`（本地库幂等验证 + 通过 P0.1 RLS 守卫）；`api/src/kernel/events/` 事务性 outbox（5 单测 + 4 真库集成测试全部通过）。
+- 2026-12-07 P0.5 ✅ `OutboxEventBus` 接入 `meeting-notes` / `content-library`，`stagedRunner` 发布 `meeting.analyzed` + `mn.relation.changed`，`WorkspaceLock` 升级 `pg_advisory_xact_lock`（跨进程集成测试 + 原锁/传播单测 35/35 全绿）。
+- 2026-12-07 P0.6 ✅ 解除 `meeting-notes` → `ceo` 反向 import；新增 `ceo/l4/subscriber.ts` 订阅 `mn.relation.changed` 并接入 `CeoEngine` + `OutboxEventBus`（`ceo-l4` + `l3-propagation` 25/25 全绿）。
+- 2026-12-07 P0.7 ✅ `content-library` 公开 `ingestFacts()`，App 1 两处 `content_facts` 写入（`persistClaudeFacts.ts` / `stage3.ts`）全部迁移（等价性快照 + staged 28/28 全绿，0 残留 SQL 写入）。
+- 2026-12-07 P0.8 ✅ 新增 `api/tests/unit/architecture/module-contracts.test.ts`：跨模块内部 import 白名单收紧至 15 处（≤16），跨模块 SQL 写表白名单 5 处，`kernel/` 零依赖 `modules/`（含违规注入 RED 验证，3/3 全绿）。
+- 2026-12-07 P0.9 ✅ 新增 `api/tests/unit/architecture/file-size-guard.test.ts`（`router.ts ≤ 5074` / `runEngine.ts ≤ 2986` / `ContentLibraryEngine.ts ≤ 3000`，400 行软告警 44 文件、`kernel/` 0 超限）；全量回归 **115 文件 / 1042 用例全绿**。Phase 0 自动 goal 全部完成，暂停于 `P0.10 🧑💰` 与 Phase 0 出口验收。
+- 2026-12-07 P0.10 ✅ 已删除停用的 ADR-005 定时任务；实现并运行只读脚本 `api/scripts/metrics/why-baseline.ts`，系统实测基线与用户自报每周规划现状均已填入 `WHY.md` 并导出 `03-architecture/ADR/006-p010-l2-sample.md`。Phase 0 全部达标，合入 `main`。
+
+## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
+
+| 分类 | 数量 | 说明 |
+|---|---|---|
+| 已合规（`workspace_id NOT NULL` + `FORCE RLS`） | 72 | 全部策略当前为 **fail-open**（`current_setting('app.workspace_id', true) IS NULL` 放行，留待隔离线 T4 切 fail-closed） |
+| 全局白名单（系统 / 认证拓扑 / 公共字典） | 17 | `migrations`, `checkpoint_*`(4), `users`, `user_identities`, `auth_sessions`, `auth_audit_log`, `workspaces`, `workspace_members`, `taxonomy_domains`, `taxonomy_audit_log`, `compliance_rules`, `sensitive_words`, `source_authority`, `translation_cache` |
+| `KNOWN_GAPS`（不合规业务表，ratchet 只减不增） | 70 | 按模块汇总见下表（已覆盖 ADR §3.5 全部 8 张核心表） |
+
+### `KNOWN_GAPS` 按模块盘点
+
+| 模块 | 表名 | `workspace_id` | RLS | fail-open | 归属计划 |
+|---|---|---|---|---|---|
+| `content-library` (核心 5) | `content_entities`, `content_facts`, `content_beliefs`, `content_entity_relations`, `content_production_log` | 缺失 | OFF | 否 | 隔离线 T2 |
+| `content-library` (附属 5) | `content_entity_merge_candidates`, `content_keyword_relations`, `content_synthesis_cache`, `content_topic_enrichments`, `task_purpose_docs` | 缺失 | OFF | 否 | 隔离线 T2 / 后续清理 |
+| `expert-library` (核心 3) | `expert_knowledge_sources`, `expert_invocations`, `expert_feedback` | 缺失 | OFF | 否 | 隔离线 T3 |
+| `expert-library` (旧表 3) | `expert_library`, `expert_task_assignments`, `experts` | 缺失 | OFF | 否 | 隔离线 T3 / 后续清理 |
+| `meeting-notes` (有列缺 RLS · 2) | `mn_relations`, `mn_name_ignore` | NOT NULL | OFF | 否 | 补开 RLS（隔离线 T2/T4 顺带） |
+| `meeting-notes` (可空缺 RLS · 4) | `mn_unresolved_mentions`, `mn_people_merge_candidates`, `mn_people_not_same`, `mn_people_backup_20261206` | NULLABLE | OFF | 否 | 隔离线 / 备份表待清 |
+| `meeting-notes` (缺列缺 RLS · 8) | `mn_topic_lineage`, `mn_model_hitrates`, `mn_consensus_tracks`, `mn_concept_drifts`, `mn_external_experts`, `mn_meeting_participants`, `mn_meeting_shares`, `mn_merge_log` | 缺失 | OFF | 否 | 隔离线 / P4.4 迁移 |
+| `ceo` (1) | `ceo_l4_dirty` | NULLABLE | OFF | 否 | 隔离线 T4 前收口 |
+| `assets / archive` (12) | `asset_ai_analysis`, `asset_content_chunks`, `asset_deep_analysis`, `asset_directory_bindings`, `asset_embeddings`, `asset_library`, `asset_quotes`, `asset_themes`, `asset_tracked_files`, `archive_ingest_runs`, `archive_raw_record_paths`, `archive_raw_records` | 缺失 | OFF | 否 | 隔离线 / 经主表 `assets` 关联 |
+| `core / studio` (27) | `ai_task_recommendations`, `blue_team_reviews`, `draft_edits`, `draft_generation_progress`, `draft_intermediate_versions`, `draft_revision_progress`, `draft_revisions`, `keyword_stats`, `outline_comments`, `outputs`, `pipeline_tasks`, `production_tasks`, `question_decisions`, `recommendation_logs`, `report_hot_topic_relations`, `reports`, `research_annotations`, `research_reports`, `rss_fetch_logs`, `sentiment_analysis`, `task_archives`, `task_logs`, `task_queue`, `task_review_progress`, `themes`, `web_search_results`, `workflow_rules` | 缺失 | OFF | 否 | App 4 后续阶段 |

@@ -22,7 +22,13 @@ import {
 } from '../../src/modules/ceo/l4/dirty.js';
 import { handleCeoRun } from '../../src/modules/ceo/pipelines/runHandlers.js';
 import { resolveDecisionRef } from '../../src/modules/ceo/prompts/l3Context.js';
-import { propagateRelationChange } from '../../src/modules/meeting-notes/l3/propagation.js';
+import {
+  CEO_RELATION_CHANGED_EVENT,
+  handleRelationChangedForCeo,
+  registerCeoRelationDirtySubscriber,
+} from '../../src/modules/ceo/l4/subscriber.js';
+import { emitRelationChanged } from '../../src/modules/meeting-notes/l3/propagation.js';
+import { createOutboxEventBus } from '../../src/kernel/events/index.js';
 
 const WS = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const SCOPE = 'e4e4e4e4-e4e4-e4e4-e4e4-e4e4e4e4e4e4';
@@ -268,12 +274,11 @@ describe('CEO 批注层 · 真实 mn id', () => {
   });
 });
 
-describe('relation.changed → CEO L4 dirty', () => {
+describe('relation.changed → CEO L4 dirty（事件驱动解耦，ADR-006 P0.6）', () => {
   function fakeDb(rels: any[], scopes: string[]) {
     return makeDb((sql) => {
-      if (sql.includes('l3:load-relations')) return { rows: rels };
-      if (sql.includes('l3:node-meetings')) return { rows: scopes.map((sid) => ({ mid: 'm1', sid })) };
-      if (sql.includes('l3:mark-dirty')) return { rows: scopes.map((id) => ({ id })) };
+      if (sql.includes('ceo:l4-sub-load-relations')) return { rows: rels };
+      if (sql.includes('ceo:l4-sub-load-scopes')) return { rows: scopes.map((scope_id) => ({ scope_id })) };
       return undefined;
     });
   }
@@ -282,32 +287,51 @@ describe('relation.changed → CEO L4 dirty', () => {
     rel: 'same_as', meeting_id: 'm1', status: 'active',
   };
 
-  it('传播结束时按节点类型写 ceo_l4_dirty（scope + workspace 级）', async () => {
+  it('通过 eventBus 发布 mn.relation.changed 后，CEO 订阅者按节点类型写 ceo_l4_dirty（scope + workspace 级）', async () => {
     const { db, calls } = fakeDb([rel], [SCOPE]);
-    const out = await propagateRelationChange(db, { workspaceId: WS, relationIds: ['r1'], cause: 'stage2' });
-    const c = calls.find((x) => /INSERT INTO ceo_l4_dirty/.test(x.sql));
-    expect(c).toBeTruthy();
-    expect(c!.params[1]).toEqual([null, SCOPE]);
-    expect(c!.params[2]).toContain('situation-signal');
-    expect(out.ceoDirty?.axes).toContain('situation-signal');
+    const bus = createOutboxEventBus({ pool: null, consumerPrefix: 'ceo-test' });
+    registerCeoRelationDirtySubscriber({ db, eventBus: bus });
+    // 重复注册应幂等
+    registerCeoRelationDirtySubscriber({ db, eventBus: bus });
+
+    await emitRelationChanged(
+      { eventBus: bus as any },
+      { workspaceId: WS, relationIds: ['r1'], cause: 'stage2' },
+    );
+    await new Promise((r) => setTimeout(r, 20));
+
+    const dirtyCalls = calls.filter((x) => /INSERT INTO ceo_l4_dirty/.test(x.sql));
+    expect(dirtyCalls).toHaveLength(1);
+    expect(dirtyCalls[0].params[1]).toEqual([null, SCOPE]);
+    expect(dirtyCalls[0].params[2]).toContain('situation-signal');
+    expect(CEO_RELATION_CHANGED_EVENT).toBe('mn.relation.changed');
+    await bus.stop();
   });
 
-  it('MN_L3_CEO_DIRTY=0 关闭；ceo 表缺失时不影响传播', async () => {
+  it('MN_L3_CEO_DIRTY=0 关闭；ceo 表缺失时容错返回 error 不抛出', async () => {
     process.env.MN_L3_CEO_DIRTY = '0';
     const a = fakeDb([rel], [SCOPE]);
-    await propagateRelationChange(a.db, { workspaceId: WS, relationIds: ['r1'], cause: 'stage2' });
+    const disabled = await handleRelationChangedForCeo(a.db, {
+      workspaceId: WS,
+      relationIds: ['r1'],
+      cause: 'stage2',
+    });
+    expect(disabled).toBeNull();
     expect(a.calls.some((x) => /ceo_l4_dirty/.test(x.sql))).toBe(false);
     delete process.env.MN_L3_CEO_DIRTY;
 
     const b = makeDb((sql) => {
       if (/ceo_l4_dirty/.test(sql)) throw new Error('relation "ceo_l4_dirty" does not exist');
-      if (sql.includes('l3:load-relations')) return { rows: [rel] };
-      if (sql.includes('l3:mark-dirty')) return { rows: [{ id: SCOPE }] };
-      if (sql.includes('l3:node-meetings')) return { rows: [{ mid: 'm1', sid: SCOPE }] };
+      if (sql.includes('ceo:l4-sub-load-relations')) return { rows: [rel] };
+      if (sql.includes('ceo:l4-sub-load-scopes')) return { rows: [{ scope_id: SCOPE }] };
       return undefined;
     });
-    const out = await propagateRelationChange(b.db, { workspaceId: WS, relationIds: ['r1'], cause: 'stage2' });
-    expect(out.dirtyScopes).toEqual([SCOPE]);
-    expect(out.ceoDirty?.error).toMatch(/ceo_l4_dirty/);
+    const out = await handleRelationChangedForCeo(b.db, {
+      workspaceId: WS,
+      relationIds: ['r1'],
+      cause: 'stage2',
+    });
+    expect(out?.error).toMatch(/ceo_l4_dirty/);
+    expect(out?.rows).toBe(0);
   });
 });

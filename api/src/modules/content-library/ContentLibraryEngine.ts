@@ -1232,7 +1232,7 @@ export class ContentLibraryEngine {
     if (topItems.length === 0) return;
 
     const { matchExpertForTopic } = await import('../../services/expert-library-helpers/matchExpertForTopic.js');
-    const { getExpertEngine } = await import('../expert-library/singleton.js');
+    const { getExpertEngine } = await import('../expert-library/index.js');
     const { createStrategyResolver } = await import('../../services/expert-application/index.js');
 
     const expertEngine = getExpertEngine();
@@ -1871,7 +1871,7 @@ export class ContentLibraryEngine {
     strategy?: string;
   }> {
     const { matchExpertForTopic } = await import('../../services/expert-library-helpers/matchExpertForTopic.js');
-    const { getExpertEngine } = await import('../expert-library/singleton.js');
+    const { getExpertEngine } = await import('../expert-library/index.js');
     const { createStrategyResolver, resolveSpecString } = await import('../../services/expert-application/index.js');
 
     const expertEngine = getExpertEngine();

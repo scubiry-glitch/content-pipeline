@@ -54,6 +54,12 @@ export interface CeoLLMAdapter {
   isAvailable(): boolean;
 }
 
+export interface CeoEventBusAdapter {
+  publish(event: string, payload: any): Promise<void>;
+  subscribe(event: string, handler: (payload: any) => Promise<void>): void;
+  unsubscribe?(event: string): void;
+}
+
 /** CeoEngine 注入的全部外部依赖 */
 export interface CeoEngineDeps {
   db: DatabaseAdapter;
@@ -62,6 +68,8 @@ export interface CeoEngineDeps {
   contentLibrary?: ContentLibraryEngineHandle;
   /** g3/g4 LLM 任务用；不注入则 stub 兜底 */
   llm?: CeoLLMAdapter;
+  /** 可选跨模块事件总线（消费 mn.relation.changed 等事件） */
+  eventBus?: CeoEventBusAdapter;
 }
 
 // ============================================================

@@ -26,7 +26,7 @@ import { authenticate } from '../../middleware/auth.js';
 import type { MeetingNotesEngine } from './MeetingNotesEngine.js';
 import { readClaudeSessionMessages } from './runs/claudeSessionFiles.js';
 import { claudeCliOAuthEnv } from './runs/claudeCliRunner.js';
-import { renderFrontmatter } from '../content-library/wiki/wikiFrontmatter.js';
+import { renderFrontmatter } from '../content-library/index.js';
 import { resolveWikiSubPath, resolveWikiRoot, resolveWorkspaceSlug } from '../../lib/wikiRoot.js';
 import { relative } from 'node:path';
 

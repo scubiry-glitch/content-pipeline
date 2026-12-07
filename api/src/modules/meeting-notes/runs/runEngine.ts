@@ -240,7 +240,7 @@ export class RunEngine {
       // module='mn' 过滤：CEO 模块的 run (module='ceo') 由 ceoEngine 自己接管
       // 改动三 (DAG)：select 同时拉 stage / depends_on，L2 必须等所有 depends_on 都 succeeded 才 pickup
       // 路由过滤 (025-run-routing.sql)：target_worker IS NULL（兼容老 run）或匹配本进程 WORKER_ID
-      const { getWorkerId, workerAcceptsModule } = await import('../../run-routing/service.js');
+      const { getWorkerId, workerAcceptsModule } = await import('../../run-routing/index.js');
       // accept_modules 安全网：本 worker spec 配置不接 'mn' module → 跳过本轮
       if (!workerAcceptsModule('mn')) {
         return { recovered: 0 };
@@ -502,7 +502,7 @@ export class RunEngine {
       // 会立刻被本 sweeper 秒杀（实测 d0604fff 第一次 resume 后 21 秒内被错误 cancel）。
       // F8 · target_worker 过滤：只取消路由给本 worker 的 run（或 target_worker IS NULL 的通用 run）。
       // 防止 accept_modules=[] 的机器（TencentNodeDB 等）误杀路由给其他 worker 的任务。
-      const { getWorkerId, workerAcceptsModule } = await import('../../run-routing/service.js');
+      const { getWorkerId, workerAcceptsModule } = await import('../../run-routing/index.js');
       if (workerAcceptsModule('mn')) {
         const workerId = getWorkerId();
         const r2 = await this.deps.db.query(
@@ -735,7 +735,7 @@ export class RunEngine {
     //   runMode='api-oneshot'  → model='api-oneshot' → huoshanpro
     //   runMode='multi-axis'   → model=null         → 兜底 local-mac
     // metadata.workerHint 短路所有规则（显式声明）
-    const { resolveTargetWorker } = await import('../../run-routing/service.js');
+    const { resolveTargetWorker } = await import('../../run-routing/index.js');
     const _routingCriteria = {
       module: 'mn' as const,
       scopeId: scopeNorm.id ?? null,
@@ -812,7 +812,7 @@ export class RunEngine {
     // 路由保护：若 target_worker 已钉到非本机 WORKER_ID，不要本机 in-memory pickup（否则绕过 routing）。
     // 让远端 worker 自己通过 60s reaper 从 DB 拉。
     if (targetWorker) {
-      const { getWorkerId } = await import('../../run-routing/service.js');
+      const { getWorkerId } = await import('../../run-routing/index.js');
       const localWorkerId = getWorkerId();
       if (targetWorker !== localWorkerId) {
         console.log(`[runEngine.enqueue] target_worker=${targetWorker} ≠ local=${localWorkerId} → skip in-memory enqueue, remote reaper will pick up`);
