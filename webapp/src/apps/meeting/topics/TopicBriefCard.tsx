@@ -1,0 +1,553 @@
+// webapp/src/apps/meeting/topics/TopicBriefCard.tsx
+// 单议题 4 段完整脉络卡（ADR-006 P2.3 / P2.5 / PRD-014 M1）
+// 结构：背景事实 → 决议与执行承接 → 各方立场（论据/顾虑/待澄清/进展）→ 未决问题与风险；
+// 支持下钻三轴、引文回溯原话，以及内联复核钩子（unowned 绑定 / proposed 关系确认）。
+
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  axisKnowledgeLink,
+  axisPeopleLink,
+  axisProjectsLink,
+  meetingTranscriptTurnLink,
+  personDossierLink,
+} from '../../../shared/appLinks';
+import type { TopicBrief } from '../v1Api';
+
+export interface TranscriptTurnLike {
+  index?: number;
+  turn?: number;
+  speaker?: string;
+  text?: string;
+  content?: string;
+}
+
+export interface TopicBriefCardProps {
+  topic: TopicBrief;
+  defaultExpanded?: boolean;
+  meetingId?: string | null;
+  scopeId?: string | null;
+  transcriptTurns?: TranscriptTurnLike[];
+  /** P2.5 内联复核回调：打开指定节点的待确认关系浮层 */
+  onReviewProposed?: (node: { id: string; title: string; meetingId: string | null }) => void;
+  /** P2.5 内联复核回调：打开无主承诺人物绑定浮层 */
+  onBindUnowned?: (commitment: { id: string; text: string; rawName: string | null; meetingId: string | null }) => void;
+}
+
+const DECISION_STATE_STYLE: Record<string, { label: string; bg: string; fg: string }> = {
+  active:        { label: '有效',   bg: 'rgba(16,185,129,0.12)', fg: '#047857' },
+  needs_review:  { label: '待复核', bg: 'rgba(245,158,11,0.16)', fg: '#b45309' },
+  weak_evidence: { label: '弱证据', bg: 'rgba(234,88,12,0.12)',  fg: '#c2410c' },
+  superseded:    { label: '已推翻', bg: 'rgba(100,116,139,0.14)', fg: '#475569' },
+};
+
+const STANCE_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
+  support:  { label: '推进 / 支持', bg: 'rgba(16,185,129,0.12)', fg: '#047857' },
+  oppose:   { label: '质疑 / 顾虑', bg: 'rgba(220,38,38,0.12)',  fg: '#b91c1c' },
+  mixed:    { label: '双向权衡',    bg: 'rgba(245,158,11,0.14)', fg: '#b45309' },
+  reserved: { label: '待澄清',      bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
+};
+
+const CMT_STATE_LABEL: Record<string, string> = {
+  done: '已兑现',
+  on_track: '进行中',
+  at_risk: '有风险',
+  slipped: '已逾期',
+  cancelled: '已取消',
+};
+
+export function TopicBriefCard({
+  topic,
+  defaultExpanded = false,
+  meetingId,
+  scopeId,
+  transcriptTurns,
+  onReviewProposed,
+  onBindUnowned,
+}: TopicBriefCardProps) {
+  const navigate = useNavigate();
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [activeTurn, setActiveTurn] = useState<{ turn: number; meetingId: string | null } | null>(null);
+
+  const findTurnText = (turnNum: number): { speaker?: string; text: string } | null => {
+    if (!Array.isArray(transcriptTurns) || transcriptTurns.length === 0) return null;
+    const hit = transcriptTurns.find((t, i) => (t.index ?? t.turn ?? i) === turnNum) ?? transcriptTurns[turnNum];
+    if (!hit) return null;
+    const text = String(hit.text ?? hit.content ?? '').trim();
+    if (!text) return null;
+    return { speaker: hit.speaker, text };
+  };
+
+  const renderAnchorChips = (anchors: number[], itemMeetingId?: string | null) => {
+    if (!anchors || anchors.length === 0) return null;
+    const targetMid = itemMeetingId || meetingId || null;
+    return (
+      <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap', marginLeft: 6 }}>
+        {anchors.slice(0, 4).map((t) => {
+          const isSelected = activeTurn?.turn === t;
+          return (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setActiveTurn(isSelected ? null : { turn: t, meetingId: targetMid })}
+              title={`查看原话锚点 #T${t}`}
+              style={{
+                border: `1px solid ${isSelected ? 'var(--accent, #23685c)' : 'var(--line, #d6d3cd)'}`,
+                background: isSelected ? 'var(--accent-soft, rgba(35,104,92,0.12))' : 'var(--paper, #fff)',
+                color: isSelected ? 'var(--accent, #23685c)' : 'var(--ink-3, #64748b)',
+                borderRadius: 4,
+                padding: '1px 5px',
+                fontFamily: 'var(--mono, monospace)',
+                fontSize: 10,
+                cursor: 'pointer',
+              }}
+            >
+              #T{t}
+            </button>
+          );
+        })}
+      </span>
+    );
+  };
+
+  const activeTurnPreview = activeTurn ? findTurnText(activeTurn.turn) : null;
+
+  return (
+    <article
+      data-testid="topic-brief-card"
+      style={{
+        border: '1px solid var(--line, #e2dfd8)',
+        borderRadius: 10,
+        background: 'var(--paper, #fff)',
+        overflow: 'hidden',
+      }}
+    >
+      {/* 卡片顶栏摘要 */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => setExpanded((e) => !e)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded((x) => !x); } }}
+        style={{
+          padding: '16px 20px',
+          cursor: 'pointer',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+          background: expanded ? 'var(--paper-2, #f8f7f3)' : 'transparent',
+          borderBottom: expanded ? '1px solid var(--line-2, #eae7e1)' : 'none',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h3 style={{
+              margin: 0,
+              fontFamily: 'var(--serif, Georgia, serif)',
+              fontSize: 17,
+              fontWeight: 600,
+              lineHeight: 1.35,
+              color: 'var(--ink, #111827)',
+            }}>
+              {topic.title}
+            </h3>
+            {topic.summary && topic.summary !== topic.title && (
+              <p style={{ margin: '5px 0 0', fontSize: 13, color: 'var(--ink-2, #475569)', lineHeight: 1.55 }}>
+                {topic.summary}
+              </p>
+            )}
+          </div>
+          <span style={{
+            fontFamily: 'var(--mono, monospace)', fontSize: 11, color: 'var(--ink-3, #64748b)',
+            padding: '2px 8px', borderRadius: 4, border: '1px solid var(--line-2, #e2e8f0)', flexShrink: 0,
+          }}>
+            {expanded ? '收起' : '展开脉络'}
+          </span>
+        </div>
+
+        {/* 状态与主体标签行 */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          <Badge bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">决议 {topic.decisions.length}</Badge>
+          <Badge bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">立场 {topic.stances.length}</Badge>
+          <Badge bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">未决 {topic.openQuestions.length}</Badge>
+          {topic.hasTension && <Badge bg="rgba(220,38,38,0.12)" fg="#b91c1c">存在分歧张力</Badge>}
+          {topic.needsReview && <Badge bg="rgba(245,158,11,0.16)" fg="#b45309">需复核</Badge>}
+          {topic.hasChronicQuestion && <Badge bg="rgba(180,83,9,0.16)" fg="#92400e">顽疾问题</Badge>}
+          {topic.unownedCount > 0 && <Badge bg="rgba(234,88,12,0.14)" fg="#c2410c">无主承诺 {topic.unownedCount}</Badge>}
+          {topic.proposedRelationCount > 0 && (
+            <Badge bg="rgba(217,119,6,0.16)" fg="#92400e">待确认关系 {topic.proposedRelationCount}</Badge>
+          )}
+          {topic.tags.map((tag) => (
+            <Badge key={tag} bg="rgba(35,104,92,0.09)" fg="#1d5b50">#{tag}</Badge>
+          ))}
+        </div>
+      </div>
+
+      {/* 展开 · 4 段完整脉络 */}
+      {expanded && (
+        <div style={{ padding: '18px 20px 20px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* 引文原话预览条（点击任意 #T 锚点展开） */}
+          {activeTurn && (
+            <div style={{
+              padding: '10px 14px',
+              borderRadius: 8,
+              border: '1px solid var(--accent, #23685c)',
+              background: 'var(--accent-soft, rgba(35,104,92,0.08))',
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: 12,
+            }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'var(--accent, #23685c)', fontWeight: 600 }}>
+                  原话引文锚点 #T{activeTurn.turn}
+                  {activeTurnPreview?.speaker ? ` · ${activeTurnPreview.speaker}` : ''}
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--ink, #111827)', marginTop: 4, lineHeight: 1.6 }}>
+                  {activeTurnPreview?.text ?? '当前视图未内嵌完整转写原文，点击右侧按钮直达三栏工作台定位该发言段。'}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                {activeTurn.meetingId && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(meetingTranscriptTurnLink(activeTurn.meetingId!, activeTurn.turn))}
+                    style={linkBtnStyle}
+                  >
+                    回到原话 →
+                  </button>
+                )}
+                <button type="button" onClick={() => setActiveTurn(null)} style={ghostBtnStyle}>关闭</button>
+              </div>
+            </div>
+          )}
+
+          {/* ① 背景与可核对事实 */}
+          <SectionBlock
+            num="01"
+            title="议题背景与可核对事实"
+            actionLabel="知识轴 · 证据层级 →"
+            onAction={() => navigate(axisKnowledgeLink('evidence', scopeId))}
+          >
+            {topic.backgroundFacts.length === 0 ? (
+              <EmptyHint text="暂无已抽取的背景事实或前提假设。" />
+            ) : (
+              <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {topic.backgroundFacts.map((f) => (
+                  <li key={f.id} style={{ fontSize: 13, color: 'var(--ink, #111827)', lineHeight: 1.55 }}>
+                    {f.grade && <Badge bg="var(--paper-3, #f1f5f9)" fg="var(--ink-2, #334155)" style={{ marginRight: 6 }}>{f.grade} 级</Badge>}
+                    {f.state && <Badge bg="var(--paper-3, #f1f5f9)" fg="var(--ink-3, #475569)" style={{ marginRight: 6 }}>{f.state}</Badge>}
+                    <span>{f.text}</span>
+                    {renderAnchorChips(f.anchors, meetingId)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SectionBlock>
+
+          {/* ② 决议与执行承接 */}
+          <SectionBlock
+            num="02"
+            title="决议与执行承接"
+            actionLabel="项目轴 · 决策溯源 →"
+            onAction={() => navigate(axisProjectsLink('provenance', scopeId))}
+          >
+            {topic.decisions.length === 0 ? (
+              <EmptyHint text="该议题尚未形成明确决议。" />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {topic.decisions.map((d) => {
+                  const st = DECISION_STATE_STYLE[d.displayState] ?? DECISION_STATE_STYLE.active;
+                  return (
+                    <div key={d.id} style={{
+                      padding: '12px 14px', borderRadius: 8,
+                      border: '1px solid var(--line-2, #e5e7eb)', background: 'var(--paper-2, #fafaf9)',
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                        <Badge bg={st.bg} fg={st.fg}>{st.label}</Badge>
+                        <strong style={{ fontSize: 13.5, color: 'var(--ink, #111827)' }}>{d.title}</strong>
+                        {d.proposerName && (
+                          <button
+                            type="button"
+                            disabled={!d.proposerPersonId}
+                            onClick={() => d.proposerPersonId && navigate(personDossierLink(d.proposerPersonId, { scopeId, meetingId: d.meetingId }))}
+                            style={{
+                              border: 0, background: 'transparent', padding: 0,
+                              fontSize: 11.5, color: d.proposerPersonId ? 'var(--accent, #23685c)' : 'var(--ink-3, #64748b)',
+                              cursor: d.proposerPersonId ? 'pointer' : 'default',
+                              textDecoration: d.proposerPersonId ? 'underline' : 'none',
+                            }}
+                          >
+                            提出：{d.proposerName}
+                          </button>
+                        )}
+                        {renderAnchorChips(d.anchors, d.meetingId)}
+                        {d.proposedRelationCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onReviewProposed?.({ id: d.id, title: d.title, meetingId: d.meetingId })}
+                            style={reviewChipBtnStyle}
+                          >
+                            {d.proposedRelationCount} 条关系待确认
+                          </button>
+                        )}
+                      </div>
+                      {d.rationale && (
+                        <div style={{ fontSize: 12.5, color: 'var(--ink-2, #475569)', marginTop: 5, lineHeight: 1.5 }}>
+                          理由：{d.rationale}
+                        </div>
+                      )}
+                      {d.commitments.length > 0 && (
+                        <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--line-2, #e2e8f0)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {d.commitments.map((c) => (
+                            <div key={c.id} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 12.5 }}>
+                              <Badge bg="var(--paper, #fff)" fg="var(--ink-2, #334155)">
+                                {CMT_STATE_LABEL[c.state] ?? c.state}
+                              </Badge>
+                              <span style={{ color: 'var(--ink, #111827)' }}>{c.text}</span>
+                              {c.unowned ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onBindUnowned?.({ id: c.id, text: c.text, rawName: c.rawName, meetingId: c.meetingId })}
+                                  style={unownedChipBtnStyle}
+                                >
+                                  待绑定人物{c.rawName ? `（原名：${c.rawName}）` : ''}
+                                </button>
+                              ) : (
+                                c.ownerName && (
+                                  <button
+                                    type="button"
+                                    disabled={!c.personId}
+                                    onClick={() => c.personId && navigate(personDossierLink(c.personId, { scopeId, meetingId: c.meetingId }))}
+                                    style={{
+                                      border: 0, background: 'transparent', padding: 0,
+                                      fontSize: 11.5, color: c.personId ? 'var(--accent, #23685c)' : 'var(--ink-3, #64748b)',
+                                      cursor: c.personId ? 'pointer' : 'default',
+                                    }}
+                                  >
+                                    @{c.ownerName}
+                                  </button>
+                                )
+                              )}
+                              {c.overdueDays != null && c.overdueDays > 0 && (
+                                <Badge bg="rgba(220,38,38,0.12)" fg="#b91c1c">逾期 {c.overdueDays} 天</Badge>
+                              )}
+                              {c.proposedRelationCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => onReviewProposed?.({ id: c.id, title: c.text, meetingId: c.meetingId })}
+                                  style={reviewChipBtnStyle}
+                                >
+                                  {c.proposedRelationCount} 条待确认
+                                </button>
+                              )}
+                              {renderAnchorChips(c.anchors, c.meetingId)}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </SectionBlock>
+
+          {/* ③ 各方立场 */}
+          <SectionBlock
+            num="03"
+            title="各方立场（论据 / 顾虑 / 进展）"
+            actionLabel="人物轴 · 承诺与画像 →"
+            onAction={() => navigate(axisPeopleLink('commitments', scopeId))}
+          >
+            {topic.stances.length === 0 ? (
+              <EmptyHint text="暂无已归属到具体人物的立场记录。" />
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+                {topic.stances.map((s) => {
+                  const sb = STANCE_BADGE[s.stance] ?? STANCE_BADGE.reserved;
+                  return (
+                    <div key={`${s.personId ?? 'anon'}-${s.name}`} style={{
+                      padding: '12px 14px', borderRadius: 8,
+                      border: '1px solid var(--line-2, #e5e7eb)', background: 'var(--paper-2, #fafaf9)',
+                      display: 'flex', flexDirection: 'column', gap: 6,
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <button
+                          type="button"
+                          disabled={!s.personId}
+                          onClick={() => s.personId && navigate(personDossierLink(s.personId, { scopeId, meetingId }))}
+                          style={{
+                            border: 0, background: 'transparent', padding: 0, textAlign: 'left',
+                            fontWeight: 600, fontSize: 13.5,
+                            color: s.personId ? 'var(--accent, #23685c)' : 'var(--ink, #111827)',
+                            cursor: s.personId ? 'pointer' : 'default',
+                          }}
+                        >
+                          {s.name}{s.personId ? ' ↗' : ''}
+                        </button>
+                        <Badge bg={sb.bg} fg={sb.fg}>{sb.label}</Badge>
+                      </div>
+                      {s.claims.length > 0 && (
+                        <div style={{ fontSize: 12, color: 'var(--ink-2, #334155)' }}>
+                          <strong style={{ color: 'var(--ink, #111827)' }}>论据：</strong>
+                          {s.claims.map((c) => c.text).join('；')}
+                        </div>
+                      )}
+                      {s.concerns.length > 0 && (
+                        <div style={{ fontSize: 12, color: '#991b1b' }}>
+                          <strong>顾虑：</strong>
+                          {s.concerns.map((c) => c.text).join('；')}
+                        </div>
+                      )}
+                      {s.openQuestions.length > 0 && (
+                        <div style={{ fontSize: 12, color: '#92400e' }}>
+                          <strong>待澄清：</strong>
+                          {s.openQuestions.map((q) => q.text).join('；')}
+                        </div>
+                      )}
+                      {s.progress.length > 0 && (
+                        <div style={{ fontSize: 12, color: 'var(--ink-3, #475569)' }}>
+                          <strong>推进：</strong>
+                          {s.progress.map((p) => `${p.text} (${CMT_STATE_LABEL[p.state] ?? p.state})`).join('；')}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </SectionBlock>
+
+          {/* ④ 未决问题与风险阻塞 */}
+          <SectionBlock
+            num="04"
+            title="未决问题与风险阻塞"
+            actionLabel="项目轴 · 未解问题 →"
+            onAction={() => navigate(axisProjectsLink('questions', scopeId))}
+          >
+            {topic.openQuestions.length === 0 && topic.risks.length === 0 ? (
+              <EmptyHint text="该议题暂无未决问题或高热风险。" />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {topic.openQuestions.map((q) => (
+                  <div key={q.id} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 13 }}>
+                    <Badge bg={q.chronic ? 'rgba(180,83,9,0.16)' : 'var(--paper-3, #f1f5f9)'} fg={q.chronic ? '#92400e' : 'var(--ink-2, #334155)'}>
+                      {q.chronic ? `顽疾 ×${q.timesRaised}` : `问题 ×${q.timesRaised}`}
+                    </Badge>
+                    <span style={{ color: 'var(--ink, #111827)' }}>{q.text}</span>
+                    {q.ownerName && <span style={{ fontSize: 11.5, color: 'var(--ink-3, #64748b)' }}>负责：{q.ownerName}</span>}
+                    {q.proposedRelationCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onReviewProposed?.({ id: q.id, title: q.text, meetingId: q.meetingId })}
+                        style={reviewChipBtnStyle}
+                      >
+                        {q.proposedRelationCount} 条待确认
+                      </button>
+                    )}
+                    {renderAnchorChips(q.anchors, q.meetingId)}
+                  </div>
+                ))}
+                {topic.risks.map((r) => (
+                  <div key={r.id} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 13 }}>
+                    <Badge bg="rgba(220,38,38,0.12)" fg="#b91c1c">
+                      风险{r.severity ? ` · ${r.severity}` : ''}
+                    </Badge>
+                    <span style={{ color: 'var(--ink, #111827)' }}>{r.text}</span>
+                    {r.heat != null && <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: '#b91c1c' }}>热度 {r.heat.toFixed(2)}</span>}
+                    {renderAnchorChips(r.anchors, meetingId)}
+                  </div>
+                ))}
+              </div>
+            )}
+          </SectionBlock>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function SectionBlock({
+  num,
+  title,
+  actionLabel,
+  onAction,
+  children,
+}: {
+  num: string;
+  title: string;
+  actionLabel: string;
+  onAction: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'var(--ink-4, #94a3b8)' }}>{num}</span>
+          <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: 'var(--ink, #111827)' }}>{title}</h4>
+        </div>
+        <button type="button" onClick={onAction} style={ghostBtnStyle}>{actionLabel}</button>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Badge({ bg, fg, children, style }: { bg: string; fg: string; children: React.ReactNode; style?: React.CSSProperties }) {
+  return (
+    <span style={{
+      display: 'inline-flex', alignItems: 'center', padding: '2px 7px', borderRadius: 4,
+      background: bg, color: fg, fontSize: 11, fontFamily: 'var(--mono, monospace)', fontWeight: 500,
+      ...style,
+    }}>
+      {children}
+    </span>
+  );
+}
+
+function EmptyHint({ text }: { text: string }) {
+  return <div style={{ fontSize: 12.5, color: 'var(--ink-3, #64748b)', fontStyle: 'italic' }}>{text}</div>;
+}
+
+const linkBtnStyle: React.CSSProperties = {
+  border: '1px solid var(--accent, #23685c)',
+  background: 'var(--accent, #23685c)',
+  color: '#fff',
+  borderRadius: 5,
+  padding: '4px 10px',
+  fontSize: 11.5,
+  cursor: 'pointer',
+};
+
+const ghostBtnStyle: React.CSSProperties = {
+  border: '1px solid var(--line-2, #e2e8f0)',
+  background: 'transparent',
+  color: 'var(--ink-2, #475569)',
+  borderRadius: 5,
+  padding: '3px 8px',
+  fontSize: 11,
+  cursor: 'pointer',
+};
+
+const reviewChipBtnStyle: React.CSSProperties = {
+  border: '1px solid rgba(217,119,6,0.45)',
+  background: 'rgba(217,119,6,0.12)',
+  color: '#92400e',
+  borderRadius: 999,
+  padding: '2px 8px',
+  fontSize: 11,
+  fontWeight: 600,
+  cursor: 'pointer',
+};
+
+const unownedChipBtnStyle: React.CSSProperties = {
+  border: '1px solid rgba(234,88,12,0.45)',
+  background: 'rgba(234,88,12,0.12)',
+  color: '#c2410c',
+  borderRadius: 999,
+  padding: '2px 8px',
+  fontSize: 11,
+  fontWeight: 600,
+  cursor: 'pointer',
+};

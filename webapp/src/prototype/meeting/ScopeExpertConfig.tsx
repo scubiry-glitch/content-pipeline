@@ -1,10 +1,13 @@
 // ScopeExpertConfig — 专家调用系统的作用层配置
 // 原型来源：/tmp/mn-proto/scope-expert-config.jsx
 
-import { useState, useEffect, useRef, Fragment } from 'react';
+import { useState, useEffect, useRef, Fragment, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Icon, Chip, MonoMeta, SectionLabel, MockBadge } from './_atoms';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useForceMock } from './_mockToggle';
+import { useMeetingScope } from './_scopeContext';
+import { TopicBriefsView } from '../../apps/meeting/topics/TopicBriefsView';
 
 // ── Mock data ────────────────────────────────────────────────────────────────
 
@@ -116,6 +119,42 @@ const SCOPE_TO_API_ID: Record<ScopeId, string> = {
 };
 
 export function ScopeExpertConfig() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const meetingScope = useMeetingScope();
+  const [pageTab, setPageTab] = useState<'topics' | 'config'>(() =>
+    searchParams.get('tab') === 'topics' ? 'topics' : 'config',
+  );
+  const allScopeInstances = useMemo(
+    () =>
+      meetingScope.kinds.flatMap((g) =>
+        g.instances.map((inst) => ({ ...inst, kindLabel: g.label, kind: g.kind })),
+      ),
+    [meetingScope.kinds],
+  );
+  const [selectedTopicScopeId, setSelectedTopicScopeId] = useState<string>(
+    () => searchParams.get('scopeId') || meetingScope.effectiveScopeId || '',
+  );
+  useEffect(() => {
+    const qTab = searchParams.get('tab');
+    if (qTab === 'topics' || qTab === 'config') setPageTab(qTab);
+    const qScope = searchParams.get('scopeId');
+    if (qScope) setSelectedTopicScopeId(qScope);
+  }, [searchParams]);
+  useEffect(() => {
+    if (!selectedTopicScopeId && meetingScope.effectiveScopeId) {
+      setSelectedTopicScopeId(meetingScope.effectiveScopeId);
+    }
+  }, [meetingScope.effectiveScopeId, selectedTopicScopeId]);
+
+  const switchPageTab = (next: 'topics' | 'config') => {
+    setPageTab(next);
+    setSearchParams((prev) => {
+      const p = new URLSearchParams(prev);
+      p.set('tab', next);
+      return p;
+    }, { replace: true });
+  };
+
   const [scope, setScope] = useState<ScopeId>('meeting');
   const [preset, setPreset] = useState('standard');
   const forceMock = useForceMock();
@@ -164,20 +203,78 @@ export function ScopeExpertConfig() {
       overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--sans)',
     }}>
       <header style={{ padding: '26px 36px 18px', borderBottom: '1px solid var(--line-2)' }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
-          <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: 26, margin: 0, letterSpacing: '-0.01em' }}>
-            专家调用 · 作用层配置
-          </h2>
-          <MonoMeta>presets.scope.ts</MonoMeta>
-          {isMockPersistence && (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <MockBadge />
-              <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>
-                后端 #19 未上线 · 刷新将丢失修改
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
+            <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: 26, margin: 0, letterSpacing: '-0.01em' }}>
+              {pageTab === 'topics' ? 'Scope · 议题脉络' : '专家调用 · 作用层配置'}
+            </h2>
+            <MonoMeta>{pageTab === 'topics' ? 'GET /api/v1/scopes/:id/topics' : 'presets.scope.ts'}</MonoMeta>
+            {pageTab === 'config' && isMockPersistence && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <MockBadge />
+                <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>
+                  后端 #19 未上线 · 刷新将丢失修改
+                </span>
               </span>
-            </span>
-          )}
+            )}
+          </div>
+          <div style={{
+            display: 'inline-flex', gap: 2, padding: 3, borderRadius: 6,
+            border: '1px solid var(--line)', background: 'var(--paper-2)',
+          }}>
+            {([
+              { id: 'topics' as const, label: '议题脉络' },
+              { id: 'config' as const, label: '专家调用配置' },
+            ]).map((t) => {
+              const active = pageTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => switchPageTab(t.id)}
+                  style={{
+                    border: 0, cursor: 'pointer', padding: '5px 12px', borderRadius: 4,
+                    fontSize: 12.5, fontWeight: active ? 600 : 450,
+                    background: active ? 'var(--ink)' : 'transparent',
+                    color: active ? 'var(--paper)' : 'var(--ink-2)',
+                  }}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
+        {pageTab === 'topics' ? (
+          <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--ink-3)' }}>选择 Scope:</span>
+            {allScopeInstances.length === 0 ? (
+              <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>当前工作区暂无已配置的 Scope 实例</span>
+            ) : (
+              allScopeInstances.map((inst) => {
+                const active = inst.id === selectedTopicScopeId;
+                return (
+                  <button
+                    key={inst.id}
+                    type="button"
+                    onClick={() => setSelectedTopicScopeId(inst.id)}
+                    style={{
+                      padding: '4px 10px', borderRadius: 999, fontSize: 12, cursor: 'pointer',
+                      border: `1px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
+                      background: active ? 'var(--accent-soft)' : 'var(--paper)',
+                      color: active ? 'var(--ink)' : 'var(--ink-2)',
+                      fontWeight: active ? 600 : 400,
+                    }}
+                  >
+                    <span style={{ opacity: 0.65, marginRight: 4 }}>[{inst.kindLabel}]</span>
+                    {inst.label}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        ) : (
+        <>
         <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 6, maxWidth: 820, lineHeight: 1.55 }}>
           同一套专家 × 三个作用层：会议 → 项目 → 库。切换 scope 时，策略、装饰器、预设都会切到对应层。
           专家本身是共享的（E09-09 / E11-03 / E04-12…），变的是<i>装配方式</i>。
@@ -213,9 +310,15 @@ export function ScopeExpertConfig() {
             );
           })}
         </div>
+        </>
+        )}
       </header>
 
       <div style={{ flex: 1, overflow: 'auto', padding: '22px 36px 30px' }}>
+        {pageTab === 'topics' ? (
+          <TopicBriefsView targetKind="scope" targetId={selectedTopicScopeId || null} />
+        ) : (
+        <>
         {/* Presets row */}
         <div style={{ marginBottom: 24 }}>
           <SectionLabel>Presets · {scopeMeta.label}的 3 档</SectionLabel>
@@ -403,6 +506,8 @@ export function ScopeExpertConfig() {
             ))}
           </div>
         </div>
+        </>
+        )}
       </div>
     </div>
   );
