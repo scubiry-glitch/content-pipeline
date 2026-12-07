@@ -24,7 +24,7 @@ import { existsSync } from 'node:fs';
 // generatedBy 默认 'claude-cli'；通过 AsyncLocalStorage 让 api-oneshot 调用方覆盖成 'API Oneshot'，
 // 与前端展示 / mn_runs.metadata.mode 标签保持一致。
 // 影响范围：frontmatter (generatedBy/firstCreatedBy/lastEditedBy) + blockMeta.via + block 头注释
-type GeneratorLabel = 'claude-cli' | 'API Oneshot';
+type GeneratorLabel = 'claude-cli' | 'API Oneshot' | 'staged';
 const generatedByStorage = new AsyncLocalStorage<GeneratorLabel>();
 function generatedByLabel(): GeneratorLabel {
   return generatedByStorage.getStore() ?? 'claude-cli';

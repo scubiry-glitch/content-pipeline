@@ -36,7 +36,7 @@ import { composeAnalysisFromAxes, persistAnalysisToAsset } from './composeAnalys
 import { autoMatchAndBindScopes } from './scopeMatcher.js';
 import { parseMeeting } from '../parse/meetingParser.js';
 import { emitProgress, emitTerminal } from './runStreamRegistry.js';
-import { resolveWorkspaceSlug } from '../../../lib/wikiRoot.js';
+import { resolveWorkspaceSlug, resolveWikiRoot } from '../../../lib/wikiRoot.js';
 import { PersonRoster } from './personRoster.js';
 
 interface QueuePayload {
@@ -2196,6 +2196,7 @@ export class RunEngine {
           writeStep: (step, ratio, label) => writeStep(step, ratio, label),
           strategySpec: payload.strategySpec ?? null,
           personaByAxis: expertPersonaByAxis,
+          wikiRoot: resolveWikiRoot({ workspaceSlug: runWikiSlug }),
         });
       } else {
       // ─── 默认 multi-axis 模式 ──────────────────────────────

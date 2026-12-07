@@ -8,7 +8,8 @@
 //                         MN_STAGED_STAGE2=0 关闭；出错只记 metadata，不让 run 失败
 // Stage 3  解读层 ─────── 4 路并行 LLM（stage3.ts），与 Stage 2 并行（都只依赖 Stage 1.5）；
 //                         MN_STAGED_STAGE3=0 关闭，MN_STAGED_STAGE3_BRANCHES=2 合并为 2 路；出错不让 run 失败
-// Stage 5 ─────────────── 后续 goal
+// Stage 5  渲染 ───────── 模板（analysis / metrics / sourceEntry / wiki 主体页）+ 1 次叙述调用（stage5.ts）；
+//                         MN_STAGED_STAGE5=0 关闭；ctx.wikiRoot 为空时不写 wiki；出错不让 run 失败
 // 事件 ────────────────── 写完边后发 relation.changed（本场 + 被重放的会议）→ L3 传播（l3/propagation.ts）
 //
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
@@ -27,6 +28,8 @@ import { runStage3, type Stage3Result } from './stage3.js';
 import { stage3BranchesFromEnv } from './prompts/interpret.js';
 import { splitDecorators } from '../../axes/decoratorStack.js';
 import { emitRelationChanged } from '../../l3/propagation.js';
+import * as stage5Mod from './stage5.js';
+import type { Stage5Result } from './stage5.js';
 
 export type StagedStepKey = 'ingest' | 'segment' | 'dispatch' | 'dec' | 'axes' | 'synth' | 'render';
 
@@ -38,6 +41,8 @@ export interface StagedContext {
   strategySpec?: string | null;
   /** axis → 专家人设（buildExpertPersonaByAxis），Stage 3 按分路注入 */
   personaByAxis?: Record<string, string>;
+  /** Stage 5 写 wiki 的根目录（runEngine 按 workspace 解析）；为空时 Stage 5 只写 analysis */
+  wikiRoot?: string | null;
 }
 
 export interface StagedRunResult {
@@ -49,6 +54,8 @@ export interface StagedRunResult {
   stage2: Stage2Result | null;
   /** Stage 3 结果；关闭或出错时为 null */
   stage3: Stage3Result | null;
+  /** Stage 5 结果；关闭或出错时为 null */
+  stage5: Stage5Result | null;
 }
 
 export { ENTITY_REGISTRY_TYPES };
@@ -299,6 +306,38 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
 
   await Promise.all([runStage2Block(), runStage3Block()]);
 
+  // ── Stage 5 渲染：analysis / sourceEntry / wiki 主体页（模板）+ tldr / SCQA / 决议叙述（1 次调用）──
+  let stage5: Stage5Result | null = null;
+  if (process.env.MN_STAGED_STAGE5 !== '0') {
+    await ctx.writeStep('render', 0.1, 'staged · Stage 5 渲染');
+    try {
+      const s5 = await stage5Mod.runStage5(deps, {
+        meetingId: ctx.meetingId,
+        runId: ctx.runId,
+        title: String(asset.title ?? ''),
+        stage0,
+        resolved,
+        stage3: stage3 as Stage3Result | null,
+        roster,
+        wikiRoot: ctx.wikiRoot ?? null,
+      });
+      stage5 = s5;
+      await mergeStagedMetadata(deps, ctx.runId, {
+        stage5: { promptVersion: s5.promptVersion, ...s5.stats, errors: s5.errors.slice(0, 10) },
+      });
+      await ctx.writeStep(
+        'render',
+        1.0,
+        `staged · Stage 5 完成：analysis ${s5.stats.analysis}，叙述 ${s5.stats.narrative}` +
+          (s5.stats.entityPages ? `，wiki 主体页 ${s5.stats.entityPages.created + s5.stats.entityPages.updated} 个` : ''),
+      );
+    } catch (e) {
+      console.warn('[stagedRunner] Stage 5 失败（不影响本次 run）:', (e as Error).message);
+      await mergeStagedMetadata(deps, ctx.runId, { stage5: { error: (e as Error).message } });
+      stage5 = null;
+    }
+  }
+
   // ── relation.changed：本场 L1 / L2 边 + 被重放会议的 L2 边 → L3 传播 ──
   const s3Edges = (stage3 as Stage3Result | null)?.persisted?.relations?.written ?? 0;
   await emitRelationChanged(deps, {
@@ -307,5 +346,5 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
     cause: stage2 ? 'stage2' : s3Edges > 0 ? 'stage3' : 'stage15',
   });
 
-  return { stage0, stage1, stage4, persisted, stage2, stage3 };
+  return { stage0, stage1, stage4, persisted, stage2, stage3, stage5 };
 }
