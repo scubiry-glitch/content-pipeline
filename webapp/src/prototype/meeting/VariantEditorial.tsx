@@ -2,8 +2,9 @@
 // 原型来源：/tmp/mn-proto/variant-a.jsx VariantEditorial
 
 import { useState, useEffect, useMemo } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meetingNotes';
+import { TopicBriefsView } from '../../apps/meeting/topics/TopicBriefsView';
 import { MEETING, EXPERTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
 import { Icon, Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, momentToText } from './_atoms';
@@ -512,9 +513,25 @@ interface ApiMeetingMeta {
 // ── VariantEditorial ──
 export function VariantEditorial() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const forceMock = useForceMock();
   const isMobile = useIsMobile();
-  const [dim, setDim] = useState('minutes');
+  const initialDim = searchParams.get('dim') || 'minutes';
+  const [dim, setDimState] = useState(initialDim);
+  const setDim = (next: string) => {
+    setDimState(next);
+    setSearchParams((prev) => {
+      const p = new URLSearchParams(prev);
+      if (next === 'minutes') p.delete('dim');
+      else p.set('dim', next);
+      return p;
+    }, { replace: true });
+  };
+  useEffect(() => {
+    const qDim = searchParams.get('dim');
+    if (qDim && qDim !== dim) setDimState(qDim);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
   const [a, setA] = useState<typeof ANALYSIS>(ANALYSIS);
   // 默认与 forceMock 同步：API 模式下初值为 false，避免在 API 加载完成前误把 fixture 标成 mock 数据回填到 UI
   const [usingMock, setUsingMock] = useState(forceMock);
@@ -653,6 +670,7 @@ export function VariantEditorial() {
   }, [apiMeta, partReview, personNames, usingMock]);
 
   const navItems = [
+    { id: 'topics',        label: '〇、议题脉络',   num: '00' },
     { id: 'minutes',       label: '一、常规纪要',   num: '01' },
     { id: 'tension',       label: '二、张力',        num: '02' },
     { id: 'new_cognition', label: '三、新认知',      num: '03' },
@@ -858,6 +876,13 @@ export function VariantEditorial() {
         <div style={{ height: 1, background: 'var(--line-2)', margin: isMobile ? '16px 0 24px' : '36px 0 44px', maxWidth: 860 }} />
 
         {/* Dimension content */}
+        {dim === 'topics' && (
+          <TopicBriefsView
+            targetKind="meeting"
+            targetId={id}
+            transcriptTurns={shellDetail?.transcript ?? shellDetail?.turns ?? shellDetail?.analysis?.turns}
+          />
+        )}
         {dim === 'minutes'       && <SecMinutes       a={a} P={P} />}
         {dim === 'tension'       && <SecTension       a={a} isMock={tensionMock} P={P} />}
         {dim === 'new_cognition' && <SecNewCognition  a={a} P={P} />}

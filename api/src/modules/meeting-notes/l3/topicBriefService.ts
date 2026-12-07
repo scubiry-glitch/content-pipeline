@@ -1,0 +1,364 @@
+// api/src/modules/meeting-notes/l3/topicBriefService.ts
+// 议题优先视图 DB 聚合读取服务（ADR-006 P2.2，纯 L1/L2 + v_* 查询，零 LLM）
+
+import type { DatabaseAdapter } from '../types.js';
+import {
+  assembleTopicBriefs,
+  type RawAssumptionRow,
+  type RawCommitmentRow,
+  type RawCounterfactualRow,
+  type RawDecisionRow,
+  type RawJudgmentRow,
+  type RawQuestionRow,
+  type RawRelationRow,
+  type RawRiskRow,
+  type RawTensionRow,
+  type TopicBriefsResult,
+} from './topicCluster.js';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function wsClause(col: string, paramIndex: number): string {
+  return `(${col} = $${paramIndex}::uuid OR ${col} IN (SELECT id FROM workspaces WHERE is_shared))`;
+}
+
+async function fetchQuoteHitRate(
+  db: DatabaseAdapter,
+  workspaceId: string | null,
+  scopeKind: 'meeting' | 'scope',
+  targetId: string,
+): Promise<number | null> {
+  if (!UUID_RE.test(targetId)) return null;
+  try {
+    const res = await db.query(
+      `SELECT (metadata->'qualityReport'->>'quoteMatchRate')::numeric AS rate
+         FROM mn_runs
+        WHERE ($1::uuid IS NULL OR workspace_id = $1::uuid)
+          AND (
+            ($2 = 'meeting' AND (scope_id = $3::uuid OR trigger_meeting_id = $3::uuid))
+            OR ($2 = 'scope' AND scope_id = $3::uuid)
+          )
+          AND metadata ? 'qualityReport'
+        ORDER BY created_at DESC
+        LIMIT 1`,
+      [workspaceId, scopeKind, targetId],
+    );
+    const val = res.rows?.[0]?.rate;
+    const num = val == null ? null : Number(val);
+    return num !== null && Number.isFinite(num) ? num : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getMeetingTopicBriefs(
+  db: DatabaseAdapter,
+  workspaceId: string | null,
+  meetingId: string,
+): Promise<TopicBriefsResult | null> {
+  // 1. 校验会议存在与工作区归属
+  const mParams: unknown[] = workspaceId ? [meetingId, workspaceId] : [meetingId];
+  const mRes = await db.query(
+    `SELECT m.id::text AS id, m.title
+       FROM v_mn_meeting m
+      WHERE m.id::text = $1
+        ${workspaceId ? `AND ${wsClause('m.workspace_id', 2)}` : ''}
+      LIMIT 1`,
+    mParams,
+  );
+  const meeting = mRes.rows?.[0];
+  if (!meeting) return null;
+
+  const wsFilter = workspaceId ? `AND ${wsClause('v.workspace_id', 2)}` : '';
+  const params: unknown[] = workspaceId ? [meetingId, workspaceId] : [meetingId];
+
+  const safeQuery = async <T>(sql: string, p: unknown[]): Promise<T[]> => {
+    try {
+      const r = await db.query(sql, p);
+      return (r.rows ?? []) as T[];
+    } catch {
+      return [];
+    }
+  };
+
+  const [decisions, commitments, assumptions, questions, risks, judgments, tensions, counterfactuals, relations, quoteHitRate] =
+    await Promise.all([
+      safeQuery<RawDecisionRow>(
+        `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.title, v.rationale,
+                v.proposer_person_id::text AS proposer_person_id, v.proposer_name,
+                v.is_current, v.needs_review, v.review_reason, v.weakest_assumption_grade,
+                v.source, v.created_at, v.updated_at, v.display_state, v.proposed_relation_count,
+                d.anchor_turns
+           FROM v_decision_lineage v
+           JOIN mn_decisions d ON d.id = v.id
+          WHERE v.meeting_id::text = $1 ${wsFilter}`,
+        params,
+      ),
+      safeQuery<RawCommitmentRow>(
+        `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.person_id::text AS person_id,
+                v.owner_name, v.raw_name, v.text, v.state, v.progress, v.due_at, v.overdue_days,
+                v.unowned, v.source, v.created_at, v.updated_at, v.display_state, v.proposed_relation_count,
+                c.anchor_turns
+           FROM v_commitment_ledger v
+           JOIN mn_commitments c ON c.id = v.id
+          WHERE v.meeting_id::text = $1 ${wsFilter}`,
+        params,
+      ),
+      safeQuery<RawAssumptionRow>(
+        `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.text, v.grade, v.state,
+                v.affected_decisions, v.source, v.created_at, v.updated_at, v.display_state,
+                v.proposed_relation_count, a.anchor_turns
+           FROM v_assumption_status v
+           JOIN mn_assumptions a ON a.id = v.id
+          WHERE v.meeting_id::text = $1 ${wsFilter}`,
+        params,
+      ),
+      safeQuery<RawQuestionRow>(
+        `SELECT v.id::text AS id, v.first_meeting::text AS first_meeting, v.last_meeting::text AS last_meeting,
+                v.text, v.status, v.times_raised, v.owner_person_id::text AS owner_person_id,
+                v.owner_name, v.source, v.created_at, v.updated_at, v.display_state,
+                v.proposed_relation_count, q.anchor_turns
+           FROM v_question_ledger v
+           JOIN mn_open_questions q ON q.id = v.id
+          WHERE (v.first_meeting::text = $1 OR v.last_meeting::text = $1) ${wsFilter}`,
+        params,
+      ),
+      safeQuery<RawRiskRow>(
+        `SELECT v.id::text AS id, v.first_meeting, v.text, v.severity, v.heat, v.trend,
+                v.has_action, v.source, v.created_at, v.updated_at, v.display_state,
+                v.proposed_relation_count, r.anchor_turns
+           FROM v_risk_heat v
+           JOIN mn_risks r ON r.id = v.id
+          WHERE v.first_meeting = $1 ${wsFilter}`,
+        params,
+      ),
+      safeQuery<RawJudgmentRow>(
+        `SELECT v.id::text AS id, v.abstracted_from_meeting_id::text AS abstracted_from_meeting_id,
+                v.author_person_id::text AS author_person_id, p.canonical_name AS author_name,
+                v.text, v.domain, v.source, v.created_at, v.updated_at, v.display_state,
+                v.proposed_relation_count, j.anchor_turns
+           FROM v_judgment_reuse v
+           JOIN mn_judgments j ON j.id = v.id
+           LEFT JOIN mn_people p ON p.id = v.author_person_id
+          WHERE v.abstracted_from_meeting_id::text = $1 ${wsFilter}`,
+        params,
+      ),
+      safeQuery<RawTensionRow>(
+        `SELECT t.id::text AS id, t.meeting_id, t.topic, t.summary, t.intensity,
+                t.between_ids, t.source,
+                COALESCE(
+                  (SELECT array_agg(mp.canonical_name)
+                     FROM mn_people mp
+                    WHERE mp.id::text = ANY(COALESCE(t.between_ids, '{}'::text[]))),
+                  '{}'::text[]
+                ) AS between_names
+           FROM mn_tensions t
+          WHERE t.meeting_id::text = $1
+            ${workspaceId ? `AND ${wsClause('t.workspace_id', 2)}` : ''}`,
+        params,
+      ),
+      safeQuery<RawCounterfactualRow>(
+        `SELECT cf.id::text AS id, cf.meeting_id::text AS meeting_id, cf.rejected_path,
+                cf.rejected_at_decision_id::text AS rejected_at_decision_id,
+                cf.rejected_by_person_id::text AS rejected_by_person_id,
+                p.canonical_name AS rejected_by_name, cf.anchor_turns
+           FROM mn_counterfactuals cf
+           LEFT JOIN mn_people p ON p.id = cf.rejected_by_person_id
+          WHERE cf.node_status = 'active'
+            AND cf.meeting_id::text = $1
+            ${workspaceId ? `AND ${wsClause('cf.workspace_id', 2)}` : ''}`,
+        params,
+      ),
+      safeQuery<RawRelationRow>(
+        `SELECT r.id::text AS id, r.src_type, r.src_id::text AS src_id,
+                r.dst_type, r.dst_id::text AS dst_id, r.rel, r.status,
+                ce.canonical_name AS entity_name
+           FROM mn_relations r
+           LEFT JOIN content_entities ce
+             ON r.dst_type IN ('content.entity', 'ce.entity') AND ce.id = r.dst_id
+          WHERE r.meeting_id::text = $1
+            AND r.status IN ('active', 'proposed')
+            ${workspaceId ? `AND ${wsClause('r.workspace_id', 2)}` : ''}`,
+        params,
+      ),
+      fetchQuoteHitRate(db, workspaceId, 'meeting', meetingId),
+    ]);
+
+  return assembleTopicBriefs({
+    targetKind: 'meeting',
+    targetId: String(meeting.id),
+    title: meeting.title ? String(meeting.title) : null,
+    quoteHitRate,
+    decisions,
+    commitments,
+    assumptions,
+    questions,
+    risks,
+    judgments,
+    tensions,
+    counterfactuals,
+    relations,
+  });
+}
+
+export async function getScopeTopicBriefs(
+  db: DatabaseAdapter,
+  workspaceId: string | null,
+  scopeIdOrSlug: string,
+): Promise<TopicBriefsResult | null> {
+  const isUuid = UUID_RE.test(scopeIdOrSlug);
+  const sParams: unknown[] = workspaceId ? [scopeIdOrSlug, workspaceId] : [scopeIdOrSlug];
+  const sRes = await db.query(
+    `SELECT id::text AS id, name
+       FROM mn_scopes
+      WHERE ${isUuid ? 'id = $1::uuid' : 'slug = $1'}
+        ${workspaceId ? `AND ${wsClause('workspace_id', 2)}` : ''}
+      LIMIT 1`,
+    sParams,
+  );
+  const scope = sRes.rows?.[0];
+  if (!scope) return null;
+  const scopeId = String(scope.id);
+
+  const wsFilter = workspaceId ? `AND ${wsClause('v.workspace_id', 2)}` : '';
+  const params: unknown[] = workspaceId ? [scopeId, workspaceId] : [scopeId];
+
+  const safeQuery = async <T>(sql: string, p: unknown[]): Promise<T[]> => {
+    try {
+      const r = await db.query(sql, p);
+      return (r.rows ?? []) as T[];
+    } catch {
+      return [];
+    }
+  };
+
+  const [decisions, commitments, assumptions, questions, risks, judgments, tensions, counterfactuals, relations, quoteHitRate] =
+    await Promise.all([
+      safeQuery<RawDecisionRow>(
+        `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.title, v.rationale,
+                v.proposer_person_id::text AS proposer_person_id, v.proposer_name,
+                v.is_current, v.needs_review, v.review_reason, v.weakest_assumption_grade,
+                v.source, v.created_at, v.updated_at, v.display_state, v.proposed_relation_count,
+                d.anchor_turns
+           FROM v_decision_lineage v
+           JOIN mn_decisions d ON d.id = v.id
+          WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}
+          ORDER BY v.updated_at DESC NULLS LAST
+          LIMIT 120`,
+        params,
+      ),
+      safeQuery<RawCommitmentRow>(
+        `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.person_id::text AS person_id,
+                v.owner_name, v.raw_name, v.text, v.state, v.progress, v.due_at, v.overdue_days,
+                v.unowned, v.source, v.created_at, v.updated_at, v.display_state, v.proposed_relation_count,
+                c.anchor_turns
+           FROM v_commitment_ledger v
+           JOIN mn_commitments c ON c.id = v.id
+          WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}
+          ORDER BY v.updated_at DESC NULLS LAST
+          LIMIT 150`,
+        params,
+      ),
+      safeQuery<RawAssumptionRow>(
+        `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.text, v.grade, v.state,
+                v.affected_decisions, v.source, v.created_at, v.updated_at, v.display_state,
+                v.proposed_relation_count, a.anchor_turns
+           FROM v_assumption_status v
+           JOIN mn_assumptions a ON a.id = v.id
+          WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}
+          LIMIT 120`,
+        params,
+      ),
+      safeQuery<RawQuestionRow>(
+        `SELECT v.id::text AS id, v.first_meeting::text AS first_meeting, v.last_meeting::text AS last_meeting,
+                v.text, v.status, v.times_raised, v.owner_person_id::text AS owner_person_id,
+                v.owner_name, v.source, v.created_at, v.updated_at, v.display_state,
+                v.proposed_relation_count, q.anchor_turns
+           FROM v_question_ledger v
+           JOIN mn_open_questions q ON q.id = v.id
+          WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}
+          LIMIT 120`,
+        params,
+      ),
+      safeQuery<RawRiskRow>(
+        `SELECT v.id::text AS id, v.first_meeting, v.text, v.severity, v.heat, v.trend,
+                v.has_action, v.source, v.created_at, v.updated_at, v.display_state,
+                v.proposed_relation_count, r.anchor_turns
+           FROM v_risk_heat v
+           JOIN mn_risks r ON r.id = v.id
+          WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}
+          LIMIT 120`,
+        params,
+      ),
+      safeQuery<RawJudgmentRow>(
+        `SELECT v.id::text AS id, v.abstracted_from_meeting_id::text AS abstracted_from_meeting_id,
+                v.author_person_id::text AS author_person_id, p.canonical_name AS author_name,
+                v.text, v.domain, v.source, v.created_at, v.updated_at, v.display_state,
+                v.proposed_relation_count, j.anchor_turns
+           FROM v_judgment_reuse v
+           JOIN mn_judgments j ON j.id = v.id
+           LEFT JOIN mn_people p ON p.id = v.author_person_id
+          WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}
+          LIMIT 100`,
+        params,
+      ),
+      safeQuery<RawTensionRow>(
+        `SELECT t.id::text AS id, t.meeting_id, t.topic, t.summary, t.intensity,
+                t.between_ids, t.source,
+                COALESCE(
+                  (SELECT array_agg(mp.canonical_name)
+                     FROM mn_people mp
+                    WHERE mp.id::text = ANY(COALESCE(t.between_ids, '{}'::text[]))),
+                  '{}'::text[]
+                ) AS between_names
+           FROM mn_tensions t
+          WHERE (t.scope_id = $1::uuid OR t.meeting_id::text IN (SELECT meeting_id::text FROM mn_scope_members WHERE scope_id = $1::uuid))
+            ${workspaceId ? `AND ${wsClause('t.workspace_id', 2)}` : ''}
+          LIMIT 80`,
+        params,
+      ),
+      safeQuery<RawCounterfactualRow>(
+        `SELECT cf.id::text AS id, cf.meeting_id::text AS meeting_id, cf.rejected_path,
+                cf.rejected_at_decision_id::text AS rejected_at_decision_id,
+                cf.rejected_by_person_id::text AS rejected_by_person_id,
+                p.canonical_name AS rejected_by_name, cf.anchor_turns
+           FROM mn_counterfactuals cf
+           LEFT JOIN mn_people p ON p.id = cf.rejected_by_person_id
+          WHERE cf.node_status = 'active'
+            AND cf.meeting_id IN (SELECT meeting_id FROM mn_scope_members WHERE scope_id = $1::uuid)
+            ${workspaceId ? `AND ${wsClause('cf.workspace_id', 2)}` : ''}
+          LIMIT 80`,
+        params,
+      ),
+      safeQuery<RawRelationRow>(
+        `SELECT r.id::text AS id, r.src_type, r.src_id::text AS src_id,
+                r.dst_type, r.dst_id::text AS dst_id, r.rel, r.status,
+                ce.canonical_name AS entity_name
+           FROM mn_relations r
+           LEFT JOIN content_entities ce
+             ON r.dst_type IN ('content.entity', 'ce.entity') AND ce.id = r.dst_id
+          WHERE r.meeting_id IN (SELECT meeting_id FROM mn_scope_members WHERE scope_id = $1::uuid)
+            AND r.status IN ('active', 'proposed')
+            ${workspaceId ? `AND ${wsClause('r.workspace_id', 2)}` : ''}
+          LIMIT 500`,
+        params,
+      ),
+      fetchQuoteHitRate(db, workspaceId, 'scope', scopeId),
+    ]);
+
+  return assembleTopicBriefs({
+    targetKind: 'scope',
+    targetId: scopeId,
+    title: scope.name ? String(scope.name) : null,
+    quoteHitRate,
+    decisions,
+    commitments,
+    assumptions,
+    questions,
+    risks,
+    judgments,
+    tensions,
+    counterfactuals,
+    relations,
+  });
+}

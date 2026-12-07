@@ -83,6 +83,7 @@ import { UnresolvedReview } from './prototype/meeting/UnresolvedReview';
 import { RelationReview } from './prototype/meeting/RelationReview';
 import { PeopleRoster } from './prototype/meeting/PeopleRoster';
 import { PeopleDedupeReview } from './prototype/meeting/PeopleDedupeReview';
+import { PersonDossierPage } from './apps/meeting/person/PersonDossierPage';
 import { WorldShell as CeoWorldShell } from './prototype/ceo/WorldShell';
 import { ExternalMeetingsPane as CeoExternalMeetingsPane } from './prototype/ceo/external/ExternalMeetingsPane';
 import { ExternalLibraryPane as CeoExternalLibraryPane } from './prototype/ceo/external/ExternalLibraryPane';
@@ -284,6 +285,7 @@ function App() {
               <Route path="review/relations" element={<RelationReview />} />
               <Route path="relations/review" element={<Navigate to="/meeting/review/relations" replace />} />
               <Route path="people-roster" element={<PeopleRoster />} />
+              <Route path="people/:id" element={<PersonDossierPage />} />
               <Route path="review/people-dedupe" element={<PeopleDedupeReview />} />
               <Route path="axes/meta-legacy" element={<AxisMetaProto />} />
             </Route>

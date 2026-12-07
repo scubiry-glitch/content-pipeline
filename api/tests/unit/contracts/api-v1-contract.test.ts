@@ -80,6 +80,10 @@ describe('P1.7 · OpenAPI v1 契约快照锁定', () => {
         "paths": [
           "/api/v1/meetings",
           "/api/v1/meetings/{id}",
+          "/api/v1/meetings/{id}/topics",
+          "/api/v1/scopes/{id}/topics",
+          "/api/v1/people",
+          "/api/v1/people/{id}/dossier",
           "/api/v1/ledger/{kind}",
           "/api/v1/ceo/rooms/{room}/summary",
         ],

@@ -73,3 +73,40 @@ export {
   type ReadL3ViewParams,
   type ReadL3ViewResult,
 } from './l3/viewReader.js';
+
+// Topic-First View Service (ADR-006 P2.2)
+export {
+  getMeetingTopicBriefs,
+  getScopeTopicBriefs,
+} from './l3/topicBriefService.js';
+export {
+  assembleTopicBriefs,
+  bigramJaccard,
+  type TopicBrief,
+  type TopicBriefsResult,
+} from './l3/topicCluster.js';
+
+// Person Dossier Service (ADR-006 P2.4)
+export {
+  getPersonDossier,
+  listPeopleV1,
+  type PersonDossierOptions,
+  type PersonDossierResult,
+} from './l3/personDossierService.js';
+
+// Inline Review Services for /api/v1 (ADR-006 P2.5)
+export {
+  listRelationsForReview,
+  confirmRelation,
+  rejectRelation,
+  type ReviewRelation,
+} from './review/relationReviewService.js';
+export {
+  listUnresolvedMentions,
+  bindUnresolvedMention,
+  createPersonFromMention,
+} from './review/unresolvedReviewService.js';
+export {
+  bindUnownedCommitment,
+  type BindUnownedCommitmentResult,
+} from './review/inlineReviewService.js';
