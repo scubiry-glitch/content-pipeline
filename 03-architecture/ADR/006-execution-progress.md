@@ -1,7 +1,7 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：0 · 下一个 goal：**P0.9**
+> 当前 Phase：0 · 下一个 goal：**P0.10 🧑💰**（Phase 0 自动执行项已全部完成，待用户确认 P0.10 与 Phase 0 出口）
 
 ## 待用户决定
 
@@ -29,8 +29,8 @@
 | P0.5 事件迁移 + advisory lock | ✅ | `3739afc5` | 新增 `OutboxEventBus`（同进程 shim + 持久化 outbox）；`meeting-notes` 与 `content-library` 的 `adapters/pipeline.ts` 接入 outbox；`stagedRunner` 发出 `mn.relation.changed` + `meeting.analyzed`；`WorkspaceLock` 叠加 `pg_advisory_xact_lock(hashtext('mn:'\|\|key))`；跨进程集成测试 + 原单测 35/35 全绿 |
 | P0.6 解环（App 1 不 import CEO） | ✅ | `1485a06c` | 删除 `meeting-notes/l3/propagation.ts` 对 `ceo/l4/dirty.js` 的直接 import；新增 `ceo/l4/subscriber.ts` 经 `OutboxEventBus` 订阅 `mn.relation.changed` 驱动 `markCeoL4Dirty` 并在 `CeoEngine` 自动注册；`grep -rn "ceo/" api/src/modules/meeting-notes` 0 代码 import；`ceo-l4` + `l3-propagation` 25/25 通过 |
 | P0.7 content_facts 写入接口 | ✅ | `78efb875` | `content-library/index.ts` 公开 `ingestFacts(tx, workspaceId, facts, source)`（含去重、实体解析、taxonomy 校验、同源清理）；`persistClaudeFacts.ts` 与 `stage3.ts` 改为调用该接口（同时消除 `wikiFrontmatter` 跨模块内部 import）；`meeting-notes` 中 `INSERT/DELETE content_facts` 0 残留；等价性快照 + staged 28/28 通过 |
-| P0.8 跨模块静态契约测试 | ✅ | `HEAD` | 新增 `api/tests/unit/architecture/module-contracts.test.ts`（3 条静态守卫）：跨模块内部 import ratchet 白名单 **15** 处（≤16，补齐 `run-routing/index.ts` 并收口 7 处直连）；跨模块 SQL 写表 ratchet 白名单 **5** 处（`content_facts` 0 违规）；`kernel/` 零容忍依赖 `modules/`；已手动注入违规 import 验证 RED 后撤回恢复 3/3 绿 |
-| P0.9 巨型文件护栏测试 | ⬜ | | |
+| P0.8 跨模块静态契约测试 | ✅ | `94dda69a` | 新增 `api/tests/unit/architecture/module-contracts.test.ts`（3 条静态守卫）：跨模块内部 import ratchet 白名单 **15** 处（≤16，补齐 `run-routing/index.ts` 并收口 7 处直连）；跨模块 SQL 写表 ratchet 白名单 **5** 处（`content_facts` 0 违规）；`kernel/` 零容忍依赖 `modules/`；已手动注入违规 import 验证 RED 后撤回恢复 3/3 绿 |
+| P0.9 巨型文件护栏测试 | ✅ | `HEAD` | 新增 `api/tests/unit/architecture/file-size-guard.test.ts`：硬上限 `meeting-notes/router.ts ≤ 5074`、`runs/runEngine.ts ≤ 2986`、`content-library/ContentLibraryEngine.ts ≤ 3000`；400 行软告警当前 44 文件（`kernel/` 0 超限）；全量测试 **115 文件 / 1042 用例全绿（0 失败）** |
 | P0.10 WHY 基线补测 🧑💰 | ⬜ | | |
 | P1.1 kernel/ 搬家 | ⬜ | | |
 | P1.2 私有别名表 content_entity_aliases | ⬜ | | |
@@ -87,6 +87,7 @@
 - 2026-12-07 P0.6 ✅ 解除 `meeting-notes` → `ceo` 反向 import；新增 `ceo/l4/subscriber.ts` 订阅 `mn.relation.changed` 并接入 `CeoEngine` + `OutboxEventBus`（`ceo-l4` + `l3-propagation` 25/25 全绿）。
 - 2026-12-07 P0.7 ✅ `content-library` 公开 `ingestFacts()`，App 1 两处 `content_facts` 写入（`persistClaudeFacts.ts` / `stage3.ts`）全部迁移（等价性快照 + staged 28/28 全绿，0 残留 SQL 写入）。
 - 2026-12-07 P0.8 ✅ 新增 `api/tests/unit/architecture/module-contracts.test.ts`：跨模块内部 import 白名单收紧至 15 处（≤16），跨模块 SQL 写表白名单 5 处，`kernel/` 零依赖 `modules/`（含违规注入 RED 验证，3/3 全绿）。
+- 2026-12-07 P0.9 ✅ 新增 `api/tests/unit/architecture/file-size-guard.test.ts`（`router.ts ≤ 5074` / `runEngine.ts ≤ 2986` / `ContentLibraryEngine.ts ≤ 3000`，400 行软告警 44 文件、`kernel/` 0 超限）；全量回归 **115 文件 / 1042 用例全绿**。Phase 0 自动 goal 全部完成，暂停于 `P0.10 🧑💰` 与 Phase 0 出口验收。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 
