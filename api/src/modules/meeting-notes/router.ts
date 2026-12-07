@@ -127,6 +127,14 @@ function getMeetingRunModelHint(mode: RunMode): string {
   if (mode === 'multi-axis') {
     return 'deepseek-v3-2-251201 (volcano-engine, fallback: Pro/deepseek-ai/DeepSeek-V3.2)';
   }
+  if (mode === 'staged') {
+    // staged Stage0-5 走 deps.llm（LLMRouter mn 路由），模型名不落 run；
+    // 允许 MN_STAGED_MODEL 覆盖展示文案，避免 fallback 到 CLI 文案造成误导。
+    if (process.env.MN_STAGED_MODEL && process.env.MN_STAGED_MODEL.trim()) {
+      return process.env.MN_STAGED_MODEL.trim();
+    }
+    return 'LLM router (mn 路由 · staged Stage 0–5)';
+  }
   return 'Claude Code CLI session model';
 }
 

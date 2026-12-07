@@ -371,7 +371,7 @@ export function MeetingDetailShell() {
                   API Oneshot
                 </span>
               )}
-              {claudeSession?.sessionId && (
+              {(claudeSession?.sessionId && (!runSource || runSource.mode === 'claude-cli')) && (
                 <span
                   title={`Claude CLI session ${claudeSession.sessionId}${claudeSession.runCount ? ` · ${claudeSession.runCount} runs` : ''}${claudeSession.lastResumedAt ? ` · last ${claudeSession.lastResumedAt}` : ''}`}
                   style={{
