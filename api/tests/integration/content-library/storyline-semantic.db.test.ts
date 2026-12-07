@@ -8,7 +8,8 @@ import { semanticGroupTopics, type SemanticQuestion } from '../../../src/modules
 import type { TopicLineageInput } from '../../../src/modules/content-library/storylines/engine.js';
 
 let tx: PoolClient;
-beforeEach(async () => { tx = await getClient(); await tx.query('BEGIN'); });
+// 故事线相关 DB 测试串行：有的会重放迁移（DDL），并行时会交叉加锁死锁
+beforeEach(async () => { tx = await getClient(); await tx.query('BEGIN'); await tx.query('SELECT pg_advisory_xact_lock(7006)'); });
 afterEach(async () => { await tx.query('ROLLBACK'); tx.release(); });
 
 async function setup() {

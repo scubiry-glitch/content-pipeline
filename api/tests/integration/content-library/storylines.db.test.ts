@@ -12,7 +12,10 @@ let tx: PoolClient;
 beforeEach(async () => {
   tx = await getClient();
   await tx.query('BEGIN');
+  // 故事线相关 DB 测试串行：重放迁移是 DDL，并行时会交叉加锁死锁
+  await tx.query('SELECT pg_advisory_xact_lock(7006)');
   await tx.query(readFileSync('src/modules/content-library/migrations/013-storylines.sql', 'utf8'));
+  await tx.query(readFileSync('src/modules/content-library/migrations/017-storyline-semantic.sql', 'utf8'));
 });
 afterEach(async () => {
   await tx.query('ROLLBACK');
@@ -59,6 +62,10 @@ describe('content_storylines 写入接口（真实本地库）', () => {
   });
 
   it('旧表回填后逐行对账无差异，且 SQL 身份键与 topicKey 一致', async () => {
+    // 切换（12-06）后旧表冻结、新表继续演进（语义合并 / 同场会议映射），
+    // 对账只在“切换时刻”成立：事务内清空新表再回填（ROLLBACK 后不影响真实数据）
+    await tx.query('DELETE FROM content_storyline_members WHERE storyline_id IN (SELECT id FROM mn_topic_lineage)');
+    await tx.query('DELETE FROM content_storylines WHERE id IN (SELECT id FROM mn_topic_lineage)');
     const p = await preflight(tx);
     const copied = await copyLegacyLineage(tx);
     const r = await reconcile(tx);
