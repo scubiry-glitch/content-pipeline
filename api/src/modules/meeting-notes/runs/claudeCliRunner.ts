@@ -142,7 +142,8 @@ export interface ClaudeCliRunnerResult {
 
 // 注：必须惰性读取 —— server.ts 的静态 import 会先于 dotenv.config() 求值，
 // 模块级常量在加载时看不到 .env（曾导致 CLAUDE_CLI_TIMEOUT_MS 永远 fallback 600s）。
-const cliTimeoutMs = () => Number(process.env.CLAUDE_CLI_TIMEOUT_MS ?? 600_000);
+// 默认 1200s（2026-12-07 从 600s 上调：cp 输出 4.5–7.3 万 token，实测 360–590s，600s 常撞线）
+const cliTimeoutMs = () => Number(process.env.CLAUDE_CLI_TIMEOUT_MS ?? 1_200_000);
 const cliBin = () => process.env.CLAUDE_CLI_BIN?.trim() || 'claude';
 // 默认 opus —— 16K context + 17 axes + facts + wikiMarkdown 单次输出, 需要 opus 级深度
 // 'opus' / 'sonnet' alias 或完整 model id (claude-opus-4-7 等) 都行

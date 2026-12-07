@@ -23,6 +23,7 @@ import { hostname as osHostname } from 'node:os';
 import { ALL_AXES, AXIS_SUBDIMS, runAxisAll } from '../axes/registry.js';
 import type { ComputeResult } from '../axes/_shared.js';
 import { llmUsageStorage, type LLMUsageCounter } from '../adapters/pipeline.js';
+import { autoCpFallbackToStaged } from './cpFallback.js';
 import { buildDispatchPlan, type DispatchPlan, type ExpertSlot } from './dispatchPlan.js';
 import {
   loadExpertSnapshots,
@@ -2883,11 +2884,26 @@ export class RunEngine {
           WHERE id = $1`,
         [payload.runId, Date.now() - startedAt, msg, counter.input + counter.output, counter.input, counter.output, counter.calls],
       );
+      // 策略自动选中的 cp 失败（任何原因）→ 改跑一次 staged；成功入队时跳过下面的 P2 降级
+      let autoCpFallback = false;
+      try {
+        const fbr = await autoCpFallbackToStaged(
+          { db: this.deps.db, enqueue: (q) => this.enqueue(q) },
+          { runId: payload.runId, mode: payload.mode, scope: payload.scope, axis: payload.axis, preset: payload.preset, expertRoles: payload.expertRoles, error: msg },
+        );
+        if (fbr.enqueued) {
+          autoCpFallback = true;
+          console.warn(`[runEngine] auto cp fallback: claude-cli ${payload.runId.slice(0, 8)} failed → enqueued staged ${fbr.runId.slice(0, 8)}`);
+        }
+      } catch (e) {
+        console.warn('[runEngine] auto cp fallback failed:', (e as Error).message);
+      }
       // P2: claude-cli 因 inner JSON 屡次解析失败时，自动以 api-oneshot 重新入队同 scope 任务。
       // 触发条件：① 当前 run mode='claude-cli'；② 失败原因是 JSON parse / output malformed；
       //          ③ 同 scope 24h 内（含本次）累计 ≥ 2 次同样失败 — 避免单次偶发就降级。
       // 不影响原 run state（保持 failed）；新 run 通过 metadata.fallback 关联。
       if (
+        !autoCpFallback &&
         payload.mode === 'claude-cli' &&
         /inner JSON\.parse failed|output malformed/i.test(msg)
       ) {
