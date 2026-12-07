@@ -1,0 +1,148 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`共识 / 分歧图 > 结构快照 1`] = `
+{
+  "commentary": [
+    {
+      "expertId": "E04-05",
+      "shared": false,
+      "snippet": "……",
+      "sourceId": "expert_knowledge:k1",
+      "title": "专家笔记",
+    },
+  ],
+  "edges": [
+    {
+      "from": "doc1",
+      "to": "mtg1",
+      "topicKey": "个贷不良率|趋势",
+      "type": "agree",
+    },
+    {
+      "from": "doc1",
+      "to": "doc2",
+      "topicKey": "个贷不良率|趋势",
+      "type": "disagree",
+    },
+    {
+      "from": "doc2",
+      "to": "mtg1",
+      "topicKey": "个贷不良率|趋势",
+      "type": "disagree",
+    },
+    {
+      "from": "doc1",
+      "to": "mtg2",
+      "topicKey": "汽车分期|规模",
+      "type": "agree",
+    },
+  ],
+  "nodes": [
+    {
+      "id": "doc1",
+      "kind": "document",
+      "label": "doc1",
+    },
+    {
+      "id": "doc2",
+      "kind": "document",
+      "label": "doc2",
+    },
+    {
+      "id": "doc3",
+      "kind": "document",
+      "label": "doc3",
+    },
+    {
+      "id": "expert_knowledge:k1",
+      "kind": "expert_knowledge",
+      "label": "专家笔记",
+    },
+    {
+      "id": "mtg1",
+      "kind": "meeting",
+      "label": "mtg1",
+    },
+    {
+      "id": "mtg2",
+      "kind": "meeting",
+      "label": "mtg2",
+    },
+  ],
+  "summary": {
+    "consensus": 1,
+    "disagreement": 1,
+    "single": 1,
+  },
+  "topics": [
+    {
+      "key": "个贷不良率|趋势",
+      "positions": [
+        {
+          "avgConfidence": 0.7,
+          "factIds": [
+            "f1",
+            "f2",
+          ],
+          "object": "上升",
+          "sources": [
+            "doc1",
+            "mtg1",
+          ],
+        },
+        {
+          "avgConfidence": 0.8,
+          "factIds": [
+            "f3",
+          ],
+          "object": "企稳",
+          "sources": [
+            "doc2",
+          ],
+        },
+      ],
+      "predicate": "趋势",
+      "status": "disagreement",
+      "subject": "个贷不良率",
+    },
+    {
+      "key": "汽车分期|规模",
+      "positions": [
+        {
+          "avgConfidence": 0.8,
+          "factIds": [
+            "f4",
+            "f5",
+          ],
+          "object": "扩张",
+          "sources": [
+            "doc1",
+            "mtg2",
+          ],
+        },
+      ],
+      "predicate": "规模",
+      "status": "consensus",
+      "subject": "汽车分期",
+    },
+    {
+      "key": "信用卡|额度",
+      "positions": [
+        {
+          "avgConfidence": 0.8,
+          "factIds": [
+            "f6",
+          ],
+          "object": "收紧",
+          "sources": [
+            "doc3",
+          ],
+        },
+      ],
+      "predicate": "额度",
+      "status": "single",
+      "subject": "信用卡",
+    },
+  ],
+}
+`;

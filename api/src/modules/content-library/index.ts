@@ -120,6 +120,10 @@ export {
   type StorylineMember,
 } from './storylines/engine.js';
 
+// Cross-source search + consensus graph (ADR-006 P4.6，按工作区过滤)
+export { searchKnowledge, type KnowledgeSearchHit, type KnowledgeSourceKind } from './retrieval/knowledgeSearch.js';
+export { loadConsensusGraph, buildConsensusGraph, type ConsensusGraph } from './retrieval/consensusGraph.js';
+
 // Capability × Project Matrix (ADR-006 P4.5)
 export { buildCapabilityMatrix, assembleMatrix, type CapabilityMatrix } from './matrix/capabilityMatrix.js';
 

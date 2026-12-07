@@ -23,6 +23,8 @@ export async function inKnowledgeWorkspace<T>(req: FastifyRequest, reply: Fastif
 }
 
 import { addFacet, listFacets, decideReview, listReviews } from '../facets/repository.js';
+import { searchKnowledge, KNOWLEDGE_SOURCE_KINDS } from '../retrieval/knowledgeSearch.js';
+import { loadConsensusGraph } from '../retrieval/consensusGraph.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
 
 const nodeName = z.string().trim().min(1).max(250);
@@ -56,6 +58,20 @@ export async function knowledgeRoutes(app: FastifyInstance) {
     (db, ws) => createNode(db, ws, nodeInput.parse(req.body))));
   app.patch<{ Params: { id: string } }>('/taxonomy/nodes/:id', (req, reply) => inKnowledgeWorkspace(req, reply,
     (db, ws) => renameNode(db, ws, req.params.id, z.object({ name: nodeName }).parse(req.body).name)));
+  // 专家库 × 内容库跨源检索 + 共识 / 分歧图（ADR-006 P4.6）
+  const searchQuery = z.object({
+    q: z.string().trim().min(1).max(200),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+    sources: z.string().optional().transform((v) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : undefined))
+      .pipe(z.array(z.enum(KNOWLEDGE_SOURCE_KINDS as [string, ...string[]])).optional()),
+  });
+  app.get('/search', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = searchQuery.parse(req.query);
+    return searchKnowledge(db, ws, { query: q.q, limit: q.limit, sources: q.sources as any });
+  }));
+  app.get('/consensus', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) =>
+    loadConsensusGraph(db, ws, z.object({ q: z.string().trim().min(1).max(200) }).parse(req.query).q)));
+
   // 能力 × 项目矩阵（ADR-006 P4.5）
   app.get('/matrix/capability-project', (req, reply) => inKnowledgeWorkspace(req, reply, buildCapabilityMatrix));
   app.get('/matrix/cell', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
