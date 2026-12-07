@@ -209,4 +209,42 @@ describe('ADR-006 P0.8 · 跨模块静态契约测试', () => {
       `kernel/ 严禁依赖业务 modules/、routes/ 或 services/：\n${violations.join('\n')}`,
     ).toEqual([]);
   });
+
+  it('规则 4（P1.8）：runs/staged/** 与 kernel/** 禁止 import runs/legacy/** 或 4 个旧引擎兼容入口', () => {
+    const legacyDir = path.join(MODULES_ROOT, 'meeting-notes', 'runs', 'legacy');
+    const legacyFiles = ['oneshotRunner', 'claudeCliRunner', 'persistClaudeAxes', 'persistClaudeFacts'];
+    for (const name of legacyFiles) {
+      expect(fs.existsSync(path.join(legacyDir, `${name}.ts`)), `缺少 runs/legacy/${name}.ts`).toBe(true);
+    }
+
+    const forbiddenTargets = new Set([
+      ...legacyFiles.map((n) => `modules/meeting-notes/runs/${n}`),
+      ...legacyFiles.map((n) => `modules/meeting-notes/runs/legacy/${n}`),
+    ]);
+
+    const scanRoots = [
+      path.join(MODULES_ROOT, 'meeting-notes', 'runs', 'staged'),
+      KERNEL_ROOT,
+    ];
+    const violations: string[] = [];
+
+    for (const root of scanRoots) {
+      for (const file of walkTsFiles(root)) {
+        const text = fs.readFileSync(file, 'utf8');
+        const relFile = toPosix(path.relative(SRC_ROOT, file));
+        for (const spec of extractRelativeImports(text)) {
+          const resolved = path.resolve(path.dirname(file), spec);
+          const relNoExt = toPosix(path.relative(SRC_ROOT, resolved)).replace(/\.(js|ts|mts|mjs)$/, '');
+          if (relNoExt.startsWith('modules/meeting-notes/runs/legacy/') || forbiddenTargets.has(relNoExt)) {
+            violations.push(`${relFile} -> ${relNoExt}`);
+          }
+        }
+      }
+    }
+
+    expect(
+      violations,
+      `runs/staged/** 或 kernel/** 严禁反向引用 legacy 引擎：\n${violations.join('\n')}`,
+    ).toEqual([]);
+  });
 });
