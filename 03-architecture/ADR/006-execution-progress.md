@@ -1,7 +1,7 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：1 · 下一个 goal：**P1.5（L4 增量：`memberHash` 跳过 + `dependsOnIds` 失效传播）**
+> 当前 Phase：1 · 下一个 goal：**P1.6（Stage 5 修复 + Wiki 原子写盘入内核）**
 
 ## 待用户决定
 
@@ -36,8 +36,8 @@
 | P1.1 kernel/ 搬家 | ✅ | `17a5d141` | 建立 `api/src/kernel/{workspace,events,contracts,wiki}/`；迁入 `withWorkspace`、`WorkspaceLock`、`createWorkspaceGuard`（`ceo/workspaceGuard.ts` 改为调用内核，旧路径保留 re-export）；增强 `module-contracts.test.ts` 校验 `kernel/` 四子域及零依赖 `modules/routes/services`；全量 115 文件 / 1042 用例全绿 |
 | P1.2 私有别名表 content_entity_aliases | ✅ | `4dcb70ad` | 迁移 `046-content-entity-aliases.sql`（本地库两次执行幂等，`workspace_id NOT NULL` + `FORCE RLS`，P0.1 守卫 0 新增违规）；新增 `entityAliases.ts` 并接入 `EntityResolver`（有 `workspaceId` 时绝不写回 `content_entities.aliases`，读路径显式按 `workspace_id` 合并）；真库跨租户别名隔离测试 + RLS 守卫 8/8 通过 |
 | ~~P1.3~~ | ➡️ | | 移到隔离线 T3 |
-| P1.4 ViewMeta + v_* 追加列 | ✅ | `HEAD` | 在 `kernel/contracts/viewMeta.ts` 定义 `ViewMeta` 与 `buildViewMeta()`；迁移 `047-l3-views-view-meta.sql`（本地库两次执行幂等）在 8 个 `v_*` 视图末尾追加 `display_state`、`proposed_relation_count`；App 1 公开 `readL3View()` 返回 `{ items, meta }`；`view-meta` + `ceo-read-contract` + `ceo-l4` 29/29 通过 |
-| P1.5 memberHash + dependsOnIds | ⬜ | | |
+| P1.4 ViewMeta + v_* 追加列 | ✅ | `48f28dc6` | 在 `kernel/contracts/viewMeta.ts` 定义 `ViewMeta` 与 `buildViewMeta()`；迁移 `047-l3-views-view-meta.sql`（本地库两次执行幂等）在 8 个 `v_*` 视图末尾追加 `display_state`、`proposed_relation_count`；App 1 公开 `readL3View()` 返回 `{ items, meta }`；`view-meta` + `ceo-read-contract` + `ceo-l4` 29/29 通过 |
+| P1.5 memberHash + dependsOnIds | ✅ | `HEAD` | 迁移 `048-ceo-l4-incremental.sql`（幂等追加 `member_hash` / `depends_on_ids` / `basis_changed`）；新增 `ceo/l4/incremental.ts` 并接入 `handleCeoRun` 与 `l4/subscriber.ts`；单测覆盖输入不变 0 次 LLM、局部变化只重算受影响部分、依赖撤回展示「依据已变化」（28/28 通过） |
 | P1.6 Stage 5 修复 + wiki 原子写盘 | ⬜ | | |
 | P1.7 /api/v1 契约 + 跨域认证 | ⬜ | | |
 | P1.8 legacy 引擎物理隔离 | ⬜ | | |
@@ -93,6 +93,7 @@
 - 2026-12-07 P1.1 ✅ 建立 `api/src/kernel/{workspace,events,contracts,wiki}/`，迁入 `withWorkspace`/`WorkspaceLock`/`createWorkspaceGuard`，旧路径保留 re-export，全量回归 115 文件 / 1042 用例全绿。
 - 2026-12-07 P1.2 ✅ 新增 `content_entity_aliases`（`046-content-entity-aliases.sql`，FORCE RLS + 幂等）与 `entityAliases.ts`，`EntityResolver` 私有别名不再污染公共主体（真库隔离测试 + RLS 守卫 8/8 全绿）。
 - 2026-12-07 P1.4 ✅ `kernel/contracts/viewMeta.ts` + 迁移 `047-l3-views-view-meta.sql`（8 个 `v_*` 视图末尾追加 `display_state`/`proposed_relation_count`，幂等验证）+ App 1 `readL3View()`（29/29 全绿）。
+- 2026-12-07 P1.5 ✅ CEO L4 增量更新（`048-ceo-l4-incremental.sql` + `ceo/l4/incremental.ts`）：`memberHash` 命中跳过 LLM、`dependsOnIds` 精准失效与「依据已变化」提示（28/28 全绿）。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 
