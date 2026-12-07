@@ -78,4 +78,16 @@ describe('decideUploadMode（上传入口：请求 > 来源默认 > 策略）', 
   it('来源默认是非法值：忽略，走策略', () => {
     expect(decideUploadMode({ ...base, sourceDefaultMode: 'bogus' })).toMatchObject({ ok: true, mode: 'staged' });
   });
+  it('P1.9 试点工作区命中 MN_STAGED_PILOT_WORKSPACES 时，即使是重要会议也默认走 staged；显式请求仍优先生效', () => {
+    const pilotWs = '61307c1b-f493-45d2-803d-1250ad26c14c';
+    const env = { MN_STAGED_PILOT_WORKSPACES: pilotWs } as any;
+    const autoRes = decideUploadMode({ title: '董事会战略会', content: plain, workspaceId: pilotWs }, env);
+    expect(autoRes).toMatchObject({ ok: true, mode: 'staged', decision: { auto: true } });
+
+    const otherWs = decideUploadMode({ title: '董事会战略会', content: plain, workspaceId: '00000000-0000-0000-0000-000000000001' }, env);
+    expect(otherWs).toMatchObject({ ok: true, mode: 'claude-cli' });
+
+    const explicit = decideUploadMode({ title: '董事会战略会', content: plain, workspaceId: pilotWs, requestedMode: 'claude-cli' }, env);
+    expect(explicit).toEqual({ ok: true, mode: 'claude-cli', decision: null });
+  });
 });

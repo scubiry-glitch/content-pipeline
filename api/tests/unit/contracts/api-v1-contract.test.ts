@@ -130,8 +130,8 @@ describe('P1.7 · 跨域 CORS 白名单 + Bearer Token 认证 + 主链路端点'
     const calls: Array<{ sql: string; params: any[] }> = [];
     const dbQuery = vi.fn(async (sql: string, params: any[] = []) => {
       calls.push({ sql, params });
-      if (/COUNT\(\*\)::int AS total FROM assets/.test(sql)) return { rows: [{ total: 1 }] };
-      if (/FROM assets/.test(sql)) {
+      if (/COUNT\(\*\)::int AS total FROM v_mn_meeting/.test(sql)) return { rows: [{ total: 1 }] };
+      if (/FROM v_mn_meeting/.test(sql)) {
         return {
           rows: [
             {

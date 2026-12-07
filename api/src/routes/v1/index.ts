@@ -48,8 +48,8 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
       const offset = Math.max(0, Number(q.offset) || 0);
 
       const where = wsId
-        ? `WHERE asset_type = 'meeting_note' AND (workspace_id = $1::uuid OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))`
-        : `WHERE asset_type = 'meeting_note'`;
+        ? `WHERE (m.workspace_id = $1::uuid OR m.workspace_id IN (SELECT id FROM workspaces WHERE is_shared))`
+        : ``;
       const listParams = wsId ? [wsId, limit, offset] : [limit, offset];
       const countParams = wsId ? [wsId] : [];
       const limitIdx = wsId ? 2 : 1;
@@ -57,16 +57,17 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
 
       const [rowsRes, countRes] = await Promise.all([
         dbQuery(
-          `SELECT id::text AS id, title, metadata->>'meetingDate' AS meeting_date,
-                  metadata->'analysis'->'_generated'->>'by' AS source,
-                  created_at, updated_at
-             FROM assets
+          `SELECT m.id::text AS id, m.title, m.meeting_date,
+                  a.metadata->'analysis'->'_generated'->>'by' AS source,
+                  m.created_at, a.updated_at
+             FROM v_mn_meeting m
+             LEFT JOIN assets a ON a.id::text = m.id::text
              ${where}
-            ORDER BY created_at DESC
+            ORDER BY m.created_at DESC
             LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
           listParams,
         ),
-        dbQuery(`SELECT COUNT(*)::int AS total FROM assets ${where}`, countParams),
+        dbQuery(`SELECT COUNT(*)::int AS total FROM v_mn_meeting m ${where}`, countParams),
       ]);
 
       const items = rowsRes.rows ?? [];
@@ -83,22 +84,22 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
       const wsId = currentWorkspaceId(request);
       const { id } = request.params;
       const sql = wsId
-        ? `SELECT id::text AS id, title, content, metadata,
-                  metadata->>'meetingDate' AS meeting_date,
-                  metadata->'analysis'->'_generated'->>'by' AS source,
-                  created_at, updated_at
-             FROM assets
-            WHERE id::text = $1
-              AND asset_type = 'meeting_note'
-              AND (workspace_id = $2::uuid OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
+        ? `SELECT m.id::text AS id, m.title, a.content, a.metadata,
+                  m.meeting_date,
+                  a.metadata->'analysis'->'_generated'->>'by' AS source,
+                  m.created_at, a.updated_at
+             FROM v_mn_meeting m
+             LEFT JOIN assets a ON a.id::text = m.id::text
+            WHERE m.id::text = $1
+              AND (m.workspace_id = $2::uuid OR m.workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
             LIMIT 1`
-        : `SELECT id::text AS id, title, content, metadata,
-                  metadata->>'meetingDate' AS meeting_date,
-                  metadata->'analysis'->'_generated'->>'by' AS source,
-                  created_at, updated_at
-             FROM assets
-            WHERE id::text = $1
-              AND asset_type = 'meeting_note'
+        : `SELECT m.id::text AS id, m.title, a.content, a.metadata,
+                  m.meeting_date,
+                  a.metadata->'analysis'->'_generated'->>'by' AS source,
+                  m.created_at, a.updated_at
+             FROM v_mn_meeting m
+             LEFT JOIN assets a ON a.id::text = m.id::text
+            WHERE m.id::text = $1
             LIMIT 1`;
 
       const res = await dbQuery(sql, wsId ? [id, wsId] : [id]);

@@ -527,7 +527,7 @@ export async function meetingNotesRoutes(
     const requestedAxisRaw = fieldValue((mp as any).fields, 'axis') ?? '';
     const requestedExpertRolesRaw = fieldValue((mp as any).fields, 'expertRoles');
 
-    // 模式：请求显式 > 来源默认 > 策略（重要会议 → claude-cli，其余 → staged；见 runs/modePolicy.ts）
+    // 模式：请求显式 > 来源默认 > 策略（重要会议 → claude-cli，其余 → staged；试点 workspace → staged）
     const modeResult = decideUploadMode({
       requestedMode: requestedMode ?? null,
       sourceDefaultMode: typeof sourceDefaults.mode === 'string' ? sourceDefaults.mode : null,
@@ -535,6 +535,7 @@ export async function meetingNotesRoutes(
       title: originalFilename,
       content,
       meetingKind: classifyMeeting(originalFilename, content).kind,
+      workspaceId: effectiveWorkspaceId ?? (source as any).workspaceId ?? null,
     });
     if (!modeResult.ok) {
       reply.status(400);

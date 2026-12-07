@@ -29,6 +29,8 @@ export interface ImportanceInput {
   meetingKind?: string | null;
   /** 上传时手动勾选；undefined = 未勾选，交给自动识别 */
   manual?: boolean;
+  /** 可选 workspaceId；若命中 MN_STAGED_PILOT_WORKSPACES 则优先启用 staged 试点（ADR-006 P1.9） */
+  workspaceId?: string | null;
 }
 
 export interface ImportanceResult {
@@ -67,9 +69,27 @@ export interface ModeDecision {
   reason: string;
 }
 
+export function isStagedPilotWorkspace(
+  workspaceId: string | null | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const ws = String(workspaceId ?? '').trim().toLowerCase();
+  if (!ws) return false;
+  const raw = String(env.MN_STAGED_PILOT_WORKSPACES ?? '').trim();
+  if (!raw) return false;
+  return raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(ws);
+}
+
 export function resolveAutoMode(input: ImportanceInput, env: NodeJS.ProcessEnv = process.env): ModeDecision {
   const imp = detectImportance(input);
   const base = { important: imp.important, importanceSource: imp.source, auto: true as const };
+  if (isStagedPilotWorkspace(input.workspaceId, env)) {
+    return { ...base, mode: 'staged', reason: `试点工作区 (${input.workspaceId}) 已启用 staged` };
+  }
   if (!imp.important) return { ...base, mode: 'staged', reason: imp.reason };
   if (String(env.MN_AUTO_CP ?? '').trim() === '0') return { ...base, mode: 'staged', reason: `${imp.reason}；MN_AUTO_CP=0，cp 已关闭` };
   const maxRaw = Number(env.MN_CP_MAX_CHARS);
@@ -103,7 +123,13 @@ export function decideUploadMode(args: ImportanceInput & {
 }, env: NodeJS.ProcessEnv = process.env): UploadModeResult {
   const req = (args.requestedMode ?? '').trim();
   const policy = (): UploadModeResult => {
-    const decision = resolveAutoMode({ title: args.title, content: args.content, meetingKind: args.meetingKind, manual: args.important ?? args.manual }, env);
+    const decision = resolveAutoMode({
+      title: args.title,
+      content: args.content,
+      meetingKind: args.meetingKind,
+      manual: args.important ?? args.manual,
+      workspaceId: args.workspaceId ?? null,
+    }, env);
     return { ok: true, mode: decision.mode, decision };
   };
   if (req === 'auto') return policy();
