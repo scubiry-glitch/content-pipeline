@@ -175,7 +175,7 @@ describe('runDailyRules', () => {
     const { db, calls } = fakeDb({});
     await runDailyRules({ db });
     const en = calls.find((c) => c.sql.includes('l3:daily:endangered'))!;
-    expect(en.sql).toMatch(/UPDATE mn_topic_lineage/);
+    expect(en.sql).toMatch(/UPDATE content_storylines/);
     expect(en.sql).toMatch(/health_state <> 'dead'/);
     expect(en.params.slice(1)).toEqual([30, 90]);
     const ig = calls.find((c) => c.sql.includes('l3:daily:integrity'))!;

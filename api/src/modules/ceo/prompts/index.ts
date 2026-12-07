@@ -343,7 +343,7 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
     counterfactuals = [];
   }
 
-  // topicLineages — 知识轴 mn_topic_lineage，scope 内 + 全局
+  // topicLineages — App 2 故事线公开视图（ADR-006 P4.4），scope 内 + 全局，限定本工作区
   // 同一 topic 在 scope-bound + scope=NULL 都存在时, 按 (topic) 去重保留 scope-bound 那条
   // (mn 把 scope 内主题同时写到 NULL 全局表里，不去重会让 LLM 看重复条目)
   let topicLineages: PromptCtx['topicLineages'] = [];
@@ -356,14 +356,15 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
               mention_count,
               last_active_at,
               birth_meeting_id::text AS birth_meeting_id
-         FROM mn_topic_lineage
+         FROM v_content_storyline_lineage
         WHERE ($1::uuid IS NULL OR scope_id IS NULL OR scope_id = $1::uuid)
+          AND ($2::uuid IS NULL OR workspace_id = $2::uuid)
           AND mention_count >= 2
         ORDER BY topic,
                  -- 优先选 scope-bound 行 (NULLS LAST 把 NULL 排到后面)
                  scope_id NULLS LAST,
                  last_active_at DESC NULLS LAST`,
-      [scopeId],
+      [scopeId, workspaceId ?? null],
     );
     topicLineages = (r.rows as any[])
       .map((row) => ({

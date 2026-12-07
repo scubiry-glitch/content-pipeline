@@ -23,3 +23,31 @@
 同一批输入乱序、重放，生成相同标签与成员。人工命名与固定归属优先；没有新证据的重算不会移除成员。测试同时覆盖同义议题、同名异义议题及相互独立的文档，避免把无关内容归入同一条线。端到端对照一条 App 1 议题、一条 CEO 读取和一个重复 outbox 事件。
 
 迁移的人工决策是是否同意本地库按以上证据规则、逐行保留 UUID 并切换写入职责。本阶段尚未复制或修改历史谱系。
+
+## 执行记录（2026-12-07，用户确认"核对无差异后切换"）
+
+本地开发库执行结果：
+
+| 步骤 | 结果 |
+|---|---|
+| 迁移 `content-library/migrations/013-storylines.sql` | 执行两遍，幂等。新表 `content_storylines`、`content_storyline_members` 已开 FORCE RLS |
+| `lineage-backfill.ts`（dry-run） | 盘点 1,021 / 1,021 可唯一归属；对账 0 差异，未提交 |
+| `lineage-backfill.ts --apply` | 锁住旧表写入后回填 1,021 条故事线、1,021 个成员，分布在 3 个工作区；对账 0 差异后提交。重复执行仍为 0 差异 |
+| `--verify` | 只读复核通过 |
+
+对账内容：按工作区 + scope 核对计数；双向 EXCEPT 逐行比对 ID、工作区、scope、名称、出生会议、健康状态、最后活跃、原始链 JSON、mention_count、创建与更新时间；逐成员比对会议、角色、决策和顺序。
+
+写入切换：
+
+- 议题谱系计算（App 1）只计算，按工作区分组后调用 App 2 的 `ingestTopicLineage()` 写入。全局（scope 为空）计算不再跨工作区去重。
+- 每日健康降级改为调用 App 2 的 `decayStorylineHealth()`。
+- 读方（App 1 议题谱系接口、Wiki 知识轴、CEO Compass 提示词）改读公开视图 `v_content_storyline_lineage`，字段与旧表同形。CEO 读取额外限定本工作区。
+- 静态测试保证没有代码再写 `mn_topic_lineage`，并且只有 `content-library/storylines` 写新表。
+- `mn_topic_lineage` 保留，不再更新；切换后 `--verify` 出现差异属预期。
+
+与草案的差异：
+
+- 第 4 步原计划经 outbox 异步消费。实际采用与 P0.7 `ingestFacts` 相同的同步公开写入接口。原因：议题数据来自 App 1 自己的节点和关系表，App 2 无法单独从 `meeting.analyzed` 事件重算。写入接口按身份键幂等、成员只增不减，以后改挂 outbox 消费者时不需要改数据。
+- 文档成员（`source_kind = 'document'`）的表结构和合并规则已就位，但还没有接入 `doc.ingested`。等 P4.5/P4.6 有使用场景时再接。
+
+回滚：先停写入，执行 [lineage-rollback.sql](../../api/scripts/knowledge/lineage-rollback.sql) 把兼容字段同步回旧表，再 revert 读写代码。退役旧表需另行确认。

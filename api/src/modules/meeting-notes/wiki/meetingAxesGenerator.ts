@@ -358,7 +358,7 @@ export class MeetingAxesGenerator {
 
         ['topic-lineage', () => this.deps.db.query(
           `SELECT scope_id, topic, birth_meeting_id, health_state, last_active_at, mention_count
-             FROM mn_topic_lineage ORDER BY last_active_at DESC NULLS LAST LIMIT $1`,
+             FROM v_content_storyline_lineage ORDER BY last_active_at DESC NULLS LAST LIMIT $1`,
           [limit],
         ), rows => this.renderJsonRows(rows, '议题谱系', 'mn_topic_lineage')],
 

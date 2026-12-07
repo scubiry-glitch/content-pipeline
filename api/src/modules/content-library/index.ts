@@ -105,6 +105,21 @@ export {
 // Wiki Frontmatter 公开工具（P1.1 将迁入 kernel/wiki）
 export { renderFrontmatter } from './wiki/wikiFrontmatter.js';
 
+// Storylines (ADR-006 P4.4 — 议题谱系 / 故事线唯一写入方；读走视图 v_content_storyline_lineage)
+export {
+  ingestTopicLineage,
+  decayStorylineHealth,
+  type IngestTopicLineageArgs,
+  type IngestTopicLineageResult,
+} from './storylines/repository.js';
+export {
+  mergeStoryline,
+  topicKey,
+  type TopicLineageInput,
+  type StorylineState,
+  type StorylineMember,
+} from './storylines/engine.js';
+
 // Private Entity Aliases (ADR-006 P1.2)
 export {
   addPrivateEntityAliases,
