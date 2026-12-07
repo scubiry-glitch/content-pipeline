@@ -38,7 +38,7 @@ export function questionSetHash(questions: SemanticQuestion[]): string {
   return createHash('sha256').update(canon).digest('hex');
 }
 
-const SYSTEM_PROMPT = `你是会议知识整理助手。下面是同一个项目里、来自不同会议的“未决问题”。
+export const SEMANTIC_SYSTEM_PROMPT = `你是会议知识整理助手。下面是同一个项目里、来自不同会议的“未决问题”。
 请找出在讲同一件事的问题（同一个待决事项在不同会议里被换了说法、或被推进 / 细化），把它们归为一组。
 要求：
 - 只归并确实是同一件事的问题；只是同一大领域（比如都和“房源”有关）但不是同一个待决事项的，不要归并；
@@ -65,8 +65,14 @@ function extractJson(raw: string): any {
 
 /** 校验 LLM 输出：id 合法、不重复使用、每组 ≥2 条且跨 ≥2 场会议 */
 export function parseSemanticGroups(raw: string, questions: SemanticQuestion[]): SemanticGroup[] {
+  return tryParseSemanticGroups(raw, questions) ?? [];
+}
+
+/** 同上，但输出不是合法 JSON（被截断 / 格式错）时返回 null——调用方据此不写缓存、下次重试 */
+export function tryParseSemanticGroups(raw: string, questions: SemanticQuestion[]): SemanticGroup[] | null {
   const parsed = extractJson(raw);
-  const groups = Array.isArray(parsed?.groups) ? parsed.groups : [];
+  if (!parsed || !Array.isArray(parsed.groups)) return null;
+  const groups = parsed.groups;
   const byId = new Map(questions.map((q) => [q.id, q]));
   const used = new Set<string>();
   const out: SemanticGroup[] = [];
@@ -201,11 +207,19 @@ export async function semanticGroupTopics(db: StorylineQueryClient, args: Semant
   let llmCalls = 0;
 
   if (!groups && args.llm) {
-    const raw = await args.llm.completeWithSystem(SYSTEM_PROMPT, buildGroupingPrompt(questions), {
-      temperature: 0, maxTokens: 4000, responseFormat: 'json',
+    // 提示词里用 q1..qN 短编号：长 UUID 让输出过长被截断、也容易被模型改写，整组解析失败
+    const keyed = questions.map((q, i) => ({ ...q, id: `q${i + 1}` }));
+    const back = new Map(keyed.map((q, i) => [q.id, questions[i].id]));
+    const raw = await args.llm.completeWithSystem(SEMANTIC_SYSTEM_PROMPT, buildGroupingPrompt(keyed), {
+      temperature: 0, maxTokens: 8000, responseFormat: 'json',
     });
     llmCalls = 1;
-    groups = parseSemanticGroups(raw, questions);
+    const parsed = tryParseSemanticGroups(raw, keyed);
+    if (parsed === null) {
+      console.warn(`[semanticMerge] scope ${args.scopeId} LLM 输出无法解析（${String(raw ?? '').length} 字），不写缓存，下次重试`);
+      return { topics: args.topics, groups: [], llmCalls, source: 'none' };
+    }
+    groups = parsed.map((g) => ({ label: g.label, questionIds: g.questionIds.map((k) => back.get(k)!) }));
     source = 'llm';
     await db.query(
       `INSERT INTO content_storyline_groupings (workspace_id, scope_id, input_hash, question_count, groups, model)

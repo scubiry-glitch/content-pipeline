@@ -31,7 +31,7 @@ it('合并线吸收旧的单条线：视图只剩合并线；组解散后锚点�
   const b = t('qb', '发布会讲什么亮点', m2, '2026-11-26T00:00:00Z');
   await ingestTopicLineage(tx, { workspaceId: ws, scopeId: scope, topics: [a, b] });
 
-  const llm = { calls: 0, async completeWithSystem() { this.calls++; return JSON.stringify({ groups: [{ label: '上线亮点', question_ids: ['qa', 'qb'] }] }); }, async complete() { return ''; } };
+  const llm = { calls: 0, async completeWithSystem() { this.calls++; return JSON.stringify({ groups: [{ label: '上线亮点', question_ids: ['q1', 'q2'] }] }); }, async complete() { return ''; } };
   const qs: SemanticQuestion[] = [
     { id: 'qa', text: a.topic, meetingId: m1, at: a.lastActiveAt }, { id: 'qb', text: b.topic, meetingId: m2, at: b.lastActiveAt },
   ];
@@ -72,7 +72,7 @@ it('同一场会议映射：成员改写为规范会议、重复合并、mention
   ] });
   const merged = await semanticGroupTopics(tx, { workspaceId: ws, scopeId: scope, topics: [a, b], questions: [
     { id: 'qa', text: a.topic, meetingId: tx1, at: a.lastActiveAt }, { id: 'qb', text: b.topic, meetingId: min1, at: b.lastActiveAt },
-  ], llm: { async completeWithSystem() { return JSON.stringify({ groups: [{ label: '商机承接', question_ids: ['qa', 'qb'] }] }); }, async complete() { return ''; } } as any });
+  ], llm: { async completeWithSystem() { return JSON.stringify({ groups: [{ label: '商机承接', question_ids: ['q1', 'q2'] }] }); }, async complete() { return ''; } } as any });
   await ingestTopicLineage(tx, { workspaceId: ws, scopeId: scope, topics: merged.topics });
   expect((await tx.query(`SELECT topic, mention_count FROM v_content_storyline_lineage WHERE workspace_id = $1`, [ws])).rows)
     .toEqual([{ topic: '商机承接', mention_count: 2 }]);
@@ -102,4 +102,19 @@ it('同一场会议映射：成员改写为规范会议、重复合并、mention
     { topic: '商机承接角色怎么设', mention_count: 1 },
     { topic: '线下收口人放平台还是门店', mention_count: 1 },
   ]);
+});
+
+it('LLM 输出无法解析（被截断）时不写缓存，下次重新调用', async () => {
+  const { ws, scope } = await setup();
+  const a = t('qa', '甲问题', m1, '2026-11-13T00:00:00Z');
+  const b = t('qb', '乙问题', m2, '2026-11-26T00:00:00Z');
+  const qs: SemanticQuestion[] = [{ id: 'qa', text: a.topic, meetingId: m1, at: a.lastActiveAt }, { id: 'qb', text: b.topic, meetingId: m2, at: b.lastActiveAt }];
+  let calls = 0;
+  const llm = { async completeWithSystem() { calls++; return '{"groups":[{"label":"x","question_ids":["q1",'; }, async complete() { return ''; } };
+  const r1 = await semanticGroupTopics(tx, { workspaceId: ws, scopeId: scope, topics: [a, b], questions: qs, llm: llm as any });
+  expect(r1).toMatchObject({ llmCalls: 1, source: 'none' });
+  expect(r1.topics).toHaveLength(2);
+  expect((await tx.query(`SELECT count(*)::int n FROM content_storyline_groupings WHERE workspace_id = $1`, [ws])).rows[0].n).toBe(0);
+  await semanticGroupTopics(tx, { workspaceId: ws, scopeId: scope, topics: [a, b], questions: qs, llm: llm as any });
+  expect(calls).toBe(2);
 });
