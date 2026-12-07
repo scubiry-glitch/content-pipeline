@@ -5,11 +5,11 @@
 import type { FastifyInstance } from 'fastify';
 import { query as defaultQuery } from '../../db/connection.js';
 import { authenticate } from '../../middleware/auth.js';
-import { currentWorkspaceId } from '../../kernel/workspace/index.js';
+import { currentWorkspaceId, NO_WORKSPACE_SENTINEL, withWorkspaceTx } from '../../kernel/workspace/index.js';
 import { buildViewMeta } from '../../kernel/contracts/index.js';
 import { EgressBlockedError, listEgressAudit } from '../../kernel/egress/index.js';
 import {
-  getPlanningBundle,
+  getPlanningBundle, agendaCommand, AgendaError, saveAgendaItem, type GetPlanningOptions,
   pushDailyFocusToFeishu,
   exportPlanningMarkdown,
 } from '../../modules/ceo/index.js';
@@ -55,6 +55,13 @@ const ROOM_PRIMARY_VIEW: Record<(typeof V1_CEO_ROOMS)[number], L3ViewName> = {
 export function createV1Routes(deps: V1RoutesDeps = {}) {
   const dbQuery = deps.dbQuery ?? defaultQuery;
   const db = { query: dbQuery };
+
+  function inPlanningWorkspace<T>(id: string | null, task: (connection: typeof db) => Promise<T>) {
+    return id && !deps.dbQuery ? withWorkspaceTx(id, task) : task(db);
+  }
+  function readPlan(id: string | null, opts: GetPlanningOptions) {
+    return inPlanningWorkspace(id, connection => getPlanningBundle(connection, id, opts));
+  }
 
   return async function v1Routes(fastify: FastifyInstance): Promise<void> {
     fastify.addHook('preHandler', authenticate);
@@ -347,10 +354,27 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
     fastify.get('/ceo/planning', async (request) => {
       const wsId = currentWorkspaceId(request);
       const q = (request.query as Record<string, string | undefined>) ?? {};
-      return getPlanningBundle(db, wsId, {
+      return readPlan(wsId, {
         scopeId: q.scopeId ?? null,
         forceRefresh: q.refresh === '1' || q.refresh === 'true',
       });
+    });
+
+    fastify.put<{ Params: { key: string } }>('/ceo/planning/items/:key', async (request, reply) => {
+      const ws = currentWorkspaceId(request);
+      if (!ws || ws === NO_WORKSPACE_SENTINEL) return reply.code(403).send({ message: '请先选择工作区' });
+      const parsed = agendaCommand.safeParse(request.body);
+      if (!parsed.success || request.params.key.length > 350) return reply.code(400).send({ message: '请检查规划事项、负责人和回看日期' });
+      try {
+        await inPlanningWorkspace(ws, async connection => {
+          const plan = await getPlanningBundle(connection, ws, { scopeId: parsed.data.scopeId });
+          await saveAgendaItem(connection, ws, request.params.key, parsed.data, plan);
+        });
+        return { ok: true };
+      } catch (error) {
+        if (error instanceof AgendaError) return reply.code(error.status).send({ message: error.message });
+        throw error;
+      }
     });
 
     fastify.post('/ceo/planning/export', async (request, reply) => {
@@ -361,7 +385,7 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
         humanConfirmed?: boolean;
         confirmationReason?: string | null;
       };
-      const bundle = await getPlanningBundle(db, wsId, { scopeId: body.scopeId ?? null });
+      const bundle = await readPlan(wsId, { scopeId: body.scopeId ?? null });
       const actor = request.auth?.user?.email || request.auth?.user?.id || 'api-key';
       try {
         return await exportPlanningMarkdown(db, {
@@ -397,7 +421,7 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
         humanConfirmed?: boolean;
         confirmationReason?: string | null;
       };
-      const bundle = await getPlanningBundle(db, wsId, { scopeId: body.scopeId ?? null });
+      const bundle = await readPlan(wsId, { scopeId: body.scopeId ?? null });
       const actor = request.auth?.user?.email || request.auth?.user?.id || 'api-key';
       try {
         return await pushDailyFocusToFeishu(db, {

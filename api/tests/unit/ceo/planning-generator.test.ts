@@ -23,6 +23,7 @@ const BASE_FIXTURE = {
       unowned: false,
       source: 'staged',
       updated_at: FIXED_NOW,
+      evidence_at: FIXED_NOW,
       display_state: 'ok',
       confidentiality: 'internal' as const,
     },
@@ -39,6 +40,7 @@ const BASE_FIXTURE = {
       unowned: false,
       source: 'staged',
       updated_at: FIXED_NOW,
+      evidence_at: FIXED_NOW,
       display_state: 'ok',
       confidentiality: 'secret' as const,
     },
@@ -55,6 +57,7 @@ const BASE_FIXTURE = {
       unowned: false,
       source: 'staged',
       updated_at: FIXED_NOW,
+      evidence_at: FIXED_NOW,
       display_state: 'ok',
       confidentiality: 'public' as const,
     },
@@ -72,6 +75,7 @@ const BASE_FIXTURE = {
       review_reason: 'assumption_falsified',
       source: 'staged',
       updated_at: FIXED_NOW,
+      evidence_at: FIXED_NOW,
       display_state: 'ok',
       confidentiality: 'internal' as const,
     },
@@ -86,13 +90,14 @@ const BASE_FIXTURE = {
       affected_decisions: ['d-review'],
       source: 'staged',
       updated_at: FIXED_NOW,
+      evidence_at: FIXED_NOW,
       display_state: 'ok',
       confidentiality: 'internal' as const,
     },
   ],
   attention: [
-    { project_id: 'proj-1', project_name: 'AI 基础设施', hours: 18, kind: 'deep_work' },
-    { project_id: 'proj-2', project_name: 'LP 募资沟通', hours: 6, kind: 'meeting' },
+    { week_start: '2026-12-07', project_id: 'proj-1', project_name: 'AI 基础设施', hours: 18, kind: 'deep_work' },
+    { week_start: '2026-12-07', project_id: 'proj-2', project_name: 'LP 募资沟通', hours: 6, kind: 'meeting' },
   ],
 };
 
@@ -136,24 +141,24 @@ describe('P3.1 · 每日焦点 / 每周复盘生成器快照与增量哈希', ()
         ],
         "focus": [
           {
-            "category": "overdue_commitment",
-            "confidentiality": "internal",
-            "dependsOnIds": [
-              "c-overdue",
-            ],
-            "priority": "P0",
-            "rank": 1,
-            "title": "跟进逾期承诺：完成推理层 3 家标的尽调包并提交投委会",
-          },
-          {
             "category": "falsified_assumption",
             "confidentiality": "internal",
             "dependsOnIds": [
               "a-false",
             ],
             "priority": "P0",
-            "rank": 2,
+            "rank": 1,
             "title": "前提已被证伪：下半年推理芯片供货缺口将维持 30% 以上",
+          },
+          {
+            "category": "overdue_commitment",
+            "confidentiality": "internal",
+            "dependsOnIds": [
+              "c-overdue",
+            ],
+            "priority": "P0",
+            "rank": 2,
+            "title": "跟进逾期承诺：完成推理层 3 家标的尽调包并提交投委会",
           },
           {
             "category": "decision_review",
@@ -184,12 +189,8 @@ describe('P3.1 · 每日焦点 / 每周复盘生成器快照与增量哈希', ()
             "title": "校准精力分配：「AI 基础设施」占比 75%",
           },
         ],
-        "headline": "本周核心信号：1 项逾期承诺、1 条证伪假设、1 项待复核/变更决议",
-        "nextWeekFocus": [
-          "[P0] 跟进逾期承诺：完成推理层 3 家标的尽调包并提交投委会",
-          "[P0] 前提已被证伪：下半年推理芯片供货缺口将维持 30% 以上",
-          "[P1] 决议待复核：Q2 单笔投资上限锁定为 6000 万美元",
-        ],
+        "headline": "本周涉及 3 项承诺，其中 1 项已兑现。1 项决议待复核或已变更，1 个前提已证伪。",
+        "nextWeekFocus": [],
         "scorecard": {
           "atRisk": 1,
           "cancelled": 0,
@@ -239,5 +240,52 @@ describe('P3.1 · 每日焦点 / 每周复盘生成器快照与增量哈希', ()
     expect(hit?.basisNotice).toBe(BASIS_CHANGED_NOTICE);
     expect(invalidatedBundle.weeklyReview.basisChanged).toBe(true);
     expect(invalidatedBundle.weeklyReview.basisNotice).toBe(BASIS_CHANGED_NOTICE);
+  });
+});
+
+describe('规划采用业务日与已保存的取舍', () => {
+  const nowIso = '2026-12-07T14:00:00Z'; // 悉尼 12 月 8 日
+  const base = { nowIso, decisions: [], assumptions: [], attention: [], commitments: [] };
+  const risk = { id: 'c1', text: '确认首发亮点', state: 'at_risk', meeting_id: 'm1', evidence_at: '2026-12-07T03:00:00Z' };
+
+  it('按有效证据和交付日选焦点，归档补跑的更新时间不改变本周复盘', () => {
+    const plan = generatePlanningFromLedger({ ...base, commitments: [
+      risk, { ...risk, id: 'old', state: 'slipped', evidence_at: '2026-04-01', due_at: '2026-04-08', updated_at: nowIso },
+      { ...risk, id: 'soon', state: 'on_track', evidence_at: '2026-04-01', due_at: '2026-12-10' },
+    ] });
+    expect(plan.dailyFocus.map(f => f.category)).toEqual(expect.arrayContaining(['at_risk_commitment', 'due_soon_commitment']));
+    expect(plan.dailyFocus.flatMap(f => f.dependsOnIds)).not.toContain('old');
+    expect(plan.weeklyReview.commitmentScorecard.total).toBe(2);
+    expect(plan.weeklyReview.nextWeekFocus).toEqual([]);
+  });
+
+  it('按悉尼的周一切周，并由真实的下周截止日生成下周事项', () => {
+    const plan = generatePlanningFromLedger({ ...base, nowIso: '2026-12-06T13:30:00Z', commitments: [
+      { ...risk, state: 'on_track', due_at: '2026-12-15', evidence_at: '2026-12-06T13:05:00Z' },
+    ] });
+    expect(plan.weeklyReview.weekStart).toBe('2026-12-07');
+    expect(plan.weeklyReview.nextWeekFocus.join('')).toContain('2026-12-15');
+  });
+
+  it('交办后安静等待，证据变动或回看日到达才重新出现', () => {
+    const input = { ...base, commitments: [risk] };
+    const card = generatePlanningFromLedger(input).dailyFocus[0];
+    const item = { sourceKey: card.sourceKey, title: card.title, state: 'delegated' as const,
+      owner: '项目组', reviewOn: '2026-12-10', weekStart: '2026-12-07', basisVersion: card.basisVersion,
+      scopeId: null, confidentiality: 'internal' as const };
+    const saved = { ...input, agenda: [item] };
+    expect(generatePlanningFromLedger(saved).dailyFocus).toEqual([]);
+    expect(generatePlanningFromLedger({ ...saved, nowIso: '2026-12-09T13:01:00Z' }).dailyFocus[0]?.category).toBe('follow_up');
+    expect(generatePlanningFromLedger({ ...saved, commitments: [{ ...risk, state: 'done' }] }).dailyFocus[0]?.rationale).toContain('兑现');
+    expect(generatePlanningFromLedger({ ...saved, agenda: [{ ...item, state: 'planned' }] }).agenda[0].state).toBe('planned');
+  });
+
+  it('上周已办结的事项只在有新依据时重新进入候选', () => {
+    const sunday = { ...base, nowIso: '2026-12-06T01:00:00Z', commitments: [{ ...risk, evidence_at: '2026-12-06' }] };
+    const [closed] = generatePlanningFromLedger(sunday).dailyFocus;
+    const monday = { ...sunday, nowIso: '2026-12-07T01:00:00Z', priorCompletions: { [closed.sourceKey]: closed.basisVersion } };
+    expect(generatePlanningFromLedger(monday).dailyFocus).toEqual([]);
+    const changed = { ...sunday.commitments[0], evidence_at: '2026-12-07' };
+    expect(generatePlanningFromLedger({ ...monday, commitments: [changed] }).dailyFocus[0].sourceKey).toBe(closed.sourceKey);
   });
 });

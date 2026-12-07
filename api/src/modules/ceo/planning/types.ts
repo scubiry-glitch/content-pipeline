@@ -5,7 +5,13 @@ import type { ViewMeta, ViewMetaRowLike } from '../../../kernel/contracts/index.
 
 export type ConfidentialityLevel = 'public' | 'internal' | 'secret';
 
-export interface PlanningCommitmentRow extends ViewMetaRowLike {
+interface EvidenceRow extends ViewMetaRowLike {
+  evidence_at?: string | Date | null;
+  evidence_meeting_id?: string | null;
+  evidence_id?: string | null;
+}
+
+export interface PlanningCommitmentRow extends EvidenceRow {
   id: string;
   text: string;
   owner_name?: string | null;
@@ -19,7 +25,7 @@ export interface PlanningCommitmentRow extends ViewMetaRowLike {
   confidentiality?: ConfidentialityLevel | null;
 }
 
-export interface PlanningDecisionRow extends ViewMetaRowLike {
+export interface PlanningDecisionRow extends EvidenceRow {
   id: string;
   title: string;
   rationale?: string | null;
@@ -32,7 +38,7 @@ export interface PlanningDecisionRow extends ViewMetaRowLike {
   confidentiality?: ConfidentialityLevel | null;
 }
 
-export interface PlanningAssumptionRow extends ViewMetaRowLike {
+export interface PlanningAssumptionRow extends EvidenceRow {
   id: string;
   text: string;
   meeting_id?: string | null;
@@ -57,6 +63,8 @@ export interface PlanningLedgerInput {
   assumptions: PlanningAssumptionRow[];
   attention: PlanningAttentionRow[];
   basisChangedIds?: string[];
+  agenda?: AgendaItem[];
+  priorCompletions?: Record<string, string>;
 }
 
 export interface PlanningDependencyRef {
@@ -68,15 +76,36 @@ export interface PlanningDependencyRef {
   confidentiality: ConfidentialityLevel;
 }
 
+export interface AgendaItem {
+  sourceKey: string;
+  title: string;
+  state: 'planned' | 'delegated' | 'done';
+  weekStart: string;
+  revision?: string;
+  nextStep?: string | null;
+  currentBasisVersion?: string;
+  owner: string | null;
+  reviewOn: string | null;
+  basisVersion: string;
+  confidentiality: ConfidentialityLevel;
+  scopeId: string | null;
+}
+
 export interface DailyFocusItem {
   id: string;
   rank: number;
+  sourceKey: string;
+  basisVersion: string;
+  evidenceDay: string | null;
   priority: 'P0' | 'P1' | 'P2';
   category:
     | 'overdue_commitment'
     | 'falsified_assumption'
     | 'decision_review'
     | 'due_soon_commitment'
+    | 'at_risk_commitment'
+    | 'recent_commitment'
+    | 'follow_up'
     | 'attention_gap';
   title: string;
   rationale: string;
@@ -122,6 +151,7 @@ export interface WeeklyReviewDraft {
     sharePct: number;
   }>;
   nextWeekFocus: string[];
+  egressItems: Array<{ id: string; confidentiality: ConfidentialityLevel }>;
   markdown: string;
   confidentiality: ConfidentialityLevel;
   dependsOnIds: string[];
@@ -138,6 +168,7 @@ export interface PlanningBundle {
   basisChanged: boolean;
   basisChangedIds: string[];
   highestConfidentiality: ConfidentialityLevel;
+  agenda: AgendaItem[];
   dailyFocus: DailyFocusItem[];
   weeklyReview: WeeklyReviewDraft;
   dependsOnIds: string[];

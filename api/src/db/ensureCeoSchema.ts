@@ -19,6 +19,9 @@ const FILES = [
   '009-ceo-annotations.sql',
   '010-stakeholder-escalation.sql',
   '011-l4-dirty.sql',
+  '012-planning-items.sql',
+  '048-ceo-l4-incremental.sql',
+  '049-confidentiality-and-egress-audit.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {
@@ -49,7 +52,9 @@ export async function ensureCeoModuleSchema(
 ): Promise<void> {
   const migrationsDir = resolveCeoMigrationsDir();
   for (const name of FILES) {
-    const path = join(migrationsDir, name);
+    // 源码树中的公共迁移在 db/migrations，运行时镜像将这些 SQL 一同打包。
+    const bundled = join(migrationsDir, name);
+    const path = existsSync(bundled) ? bundled : join(migrationsDir, '../../../db/migrations', name);
     const sql = readFileSync(path, 'utf8');
     try {
       await runSql(sql);

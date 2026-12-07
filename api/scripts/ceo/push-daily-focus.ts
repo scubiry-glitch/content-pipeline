@@ -4,6 +4,7 @@
 // 用法：npx tsx scripts/ceo/push-daily-focus.ts [--workspace <uuid>] [--chat <oc_xxx>] [--dry-run]
 
 import 'dotenv/config';
+import { withWorkspaceTx } from '../../src/kernel/workspace/index.js';
 import { query } from '../../src/db/connection.js';
 import { getPlanningBundle, pushDailyFocusToFeishu } from '../../src/modules/ceo/index.js';
 
@@ -18,7 +19,7 @@ async function main() {
   const chatId = flag('--chat') || process.env.CEO_FEISHU_DAILY_CHAT_ID || 'oc_90fe169394b698161ee561e9df226ff8';
 
   const db = { query };
-  const bundle = await getPlanningBundle(db, workspaceId, { forceRefresh: true });
+  const bundle = await withWorkspaceTx(workspaceId, client => getPlanningBundle(client, workspaceId, { forceRefresh: true }));
 
   const res = await pushDailyFocusToFeishu(db, {
     workspaceId,

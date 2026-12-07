@@ -260,6 +260,21 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/ceo/planning/items/{key}': {
+      put: {
+        operationId: 'saveCeoPlanningItem',
+        parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: {
+          type: 'object', required: ['state'], properties: {
+            state: { type: 'string', enum: ['planned', 'delegated', 'done'] }, title: { type: 'string' },
+            owner: { type: 'string' }, reviewOn: { type: 'string', format: 'date' }, nextStep: { type: 'string' },
+            revision: { type: 'string', format: 'uuid' }, basisVersion: { type: 'string' }, scopeId: { type: 'string', format: 'uuid' },
+          },
+        } } } },
+        responses: { 200: { description: 'Saved' }, 400: { description: 'Invalid planning action' },
+          403: { description: 'Workspace required' }, 404: { description: 'Item unavailable' }, 409: { description: 'Item changed' } },
+      },
+    },
     '/api/v1/ceo/planning/export': {
       post: {
         operationId: 'exportCeoPlanningV1',

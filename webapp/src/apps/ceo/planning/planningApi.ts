@@ -15,15 +15,36 @@ export interface PlanningDependencyRef {
   confidentiality: ConfidentialityLevel;
 }
 
+export interface AgendaItem {
+  sourceKey: string;
+  title: string;
+  state: 'planned' | 'delegated' | 'done';
+  weekStart: string;
+  revision?: string;
+  nextStep?: string | null;
+  currentBasisVersion?: string;
+  owner: string | null;
+  reviewOn: string | null;
+  basisVersion: string;
+  confidentiality: ConfidentialityLevel;
+  scopeId: string | null;
+}
+
 export interface DailyFocusItem {
   id: string;
   rank: number;
+  sourceKey: string;
+  basisVersion: string;
+  evidenceDay: string | null;
   priority: 'P0' | 'P1' | 'P2';
   category:
     | 'overdue_commitment'
     | 'falsified_assumption'
     | 'decision_review'
     | 'due_soon_commitment'
+    | 'at_risk_commitment'
+    | 'recent_commitment'
+    | 'follow_up'
     | 'attention_gap';
   title: string;
   rationale: string;
@@ -85,6 +106,7 @@ export interface PlanningBundle {
   basisChanged: boolean;
   basisChangedIds: string[];
   highestConfidentiality: ConfidentialityLevel;
+  agenda: AgendaItem[];
   dailyFocus: DailyFocusItem[];
   weeklyReview: WeeklyReviewDraft;
   dependsOnIds: string[];
@@ -126,7 +148,7 @@ function buildHeaders(hasBody: boolean): Record<string, string> {
   return h;
 }
 
-async function callV1<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<{ status: number; data: T }> {
+async function callV1<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, body?: unknown): Promise<{ status: number; data: T }> {
   const hasBody = body !== undefined;
   const res = await fetch(`${BASE_URL.replace(/\/$/, '')}${path}`, {
     method,
@@ -135,13 +157,20 @@ async function callV1<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: 
     body: hasBody ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok && res.status !== 403) {
+  if (!res.ok && !(res.status === 403 && (data as any).code === 'EGRESS_SECRET_CONFIRMATION_REQUIRED')) {
     throw new Error((data as any)?.message || (data as any)?.error || `HTTP ${res.status}`);
   }
   return { status: res.status, data: data as T };
 }
 
 export const ceoPlanningApi = {
+  async saveItem(key: string, input: {
+    state: AgendaItem['state']; title?: string; owner?: string; reviewOn?: string; nextStep?: string;
+    revision?: string; basisVersion?: string; scopeId?: string | null;
+  }) {
+    await callV1('PUT', '/ceo/planning/items/' + encodeURIComponent(key), input);
+  },
+
   async getPlanning(opts?: { scopeId?: string | null; refresh?: boolean }): Promise<PlanningBundle> {
     const q = new URLSearchParams();
     if (opts?.scopeId) q.set('scopeId', opts.scopeId);

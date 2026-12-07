@@ -1,8 +1,10 @@
 // webapp/src/apps/ceo/planning/PlanningPage.tsx
 // App 3 CEO 规划台：今日焦点（3–5 条）+ 本周复盘草稿 + 依据下钻 App 1 + 保密外发门禁（ADR-006 P3.4）
 
-import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AgendaPanel, PlanActions } from './AgendaPanel';
+import { useAuth } from '../../../contexts/AuthContext';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
 import { meetingTopicsLink, personDossierLink, relationReviewLink } from '../../../shared/appLinks';
 import {
@@ -31,10 +33,21 @@ const CATEGORY_LABEL: Record<string, string> = {
   decision_review: '决议复核',
   due_soon_commitment: '临近到期',
   attention_gap: '精力校准',
+  at_risk_commitment: '履约风险',
+  recent_commitment: '近期承诺',
+  follow_up: '回看安排',
 };
 
 export function PlanningPage() {
+  const { currentWorkspace } = useAuth();
+  const [params] = useSearchParams();
+  const scopeId = params.get('scopeId');
+  return <WorkspacePlanningPage key={[currentWorkspace?.id, scopeId].join('/')} scopeId={scopeId} canSave={!!currentWorkspace} />;
+}
+
+function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; canSave: boolean }) {
   const navigate = useNavigate();
+  const lastLoad = useRef(0);
   const [bundle, setBundle] = useState<PlanningBundle | null>(null);
   const [audits, setAudits] = useState<EgressAuditRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,21 +63,28 @@ export function PlanningPage() {
   const [busyAction, setBusyAction] = useState(false);
 
   const loadAll = useCallback(async (refresh = false) => {
+    const sequence = ++lastLoad.current;
     setLoading(true);
     setError(null);
     try {
       const [plan, auditRows] = await Promise.all([
-        ceoPlanningApi.getPlanning({ refresh }),
+        ceoPlanningApi.getPlanning({ refresh, scopeId }),
         ceoPlanningApi.listEgressAudit(12).catch(() => []),
       ]);
+      if (sequence !== lastLoad.current) return;
       setBundle(plan);
       setAudits(auditRows);
     } catch (e: any) {
-      setError(e?.message || '规划数据加载失败');
+      if (sequence === lastLoad.current) setError(e?.message || '规划数据加载失败');
     } finally {
-      setLoading(false);
+      if (sequence === lastLoad.current) setLoading(false);
     }
-  }, []);
+  }, [scopeId]);
+
+  const save: typeof ceoPlanningApi.saveItem = async (key, action) => {
+    await ceoPlanningApi.saveItem(key, { ...action, scopeId });
+    await loadAll();
+  };
 
   useEffect(() => {
     void loadAll(false);
@@ -85,6 +105,7 @@ export function PlanningPage() {
     setToast(null);
     try {
       const res = await ceoPlanningApi.exportMarkdown({
+        scopeId,
         humanConfirmed: confirmed,
         confirmationReason: confirmed ? confirmReason || 'CEO 规划台人工二次确认' : undefined,
       });
@@ -109,6 +130,7 @@ export function PlanningPage() {
     setToast(null);
     try {
       const res = await ceoPlanningApi.pushFeishu({
+        scopeId,
         dryRun: true,
         humanConfirmed: confirmed,
         confirmationReason: confirmed ? confirmReason || 'CEO 飞书预览二次确认' : undefined,
@@ -149,6 +171,7 @@ export function PlanningPage() {
     );
   }
 
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date(bundle.generatedAt));
   const sc = bundle.weeklyReview.commitmentScorecard;
   const confStyle = CONF_BADGE[bundle.highestConfidentiality];
 
@@ -168,14 +191,11 @@ export function PlanningPage() {
       {/* 顶部栏 */}
       <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, paddingBottom: 16, borderBottom: '1px solid rgba(217,184,142,0.16)' }}>
         <div>
-          <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, letterSpacing: '0.16em', color: '#D9B88E', textTransform: 'uppercase' }}>
-            APP 3 · LEDGER TO PLANNING LOOP
-          </div>
           <h1 style={{ margin: '6px 0 4px', fontFamily: 'var(--serif, Georgia, serif)', fontSize: 28, fontWeight: 500, letterSpacing: '-0.01em' }}>
-            每日焦点 & 每周复盘台
+            CEO 规划台
           </h1>
           <div style={{ fontSize: 13, color: 'rgba(244,238,225,0.72)' }}>
-            {bundle.weeklyReview.weekStart} ~ {bundle.weeklyReview.weekEnd} · 完全由 App 1 账本确定性生成（零 LLM 漂移）
+            {bundle.weeklyReview.weekStart} ~ {bundle.weeklyReview.weekEnd} · 悉尼时间
           </div>
         </div>
 
@@ -227,8 +247,10 @@ export function PlanningPage() {
         </div>
       )}
 
+      {canSave && <AgendaPanel items={bundle.agenda} today={today} save={save} />}
+
       {/* 主体双栏 */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: 20 }}>
+      <div className="planning-columns">
         {/* 左栏：今日焦点 3–5 条 */}
         <section style={panelStyle}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
@@ -240,13 +262,14 @@ export function PlanningPage() {
 
           {bundle.dailyFocus.length === 0 ? (
             <div style={{ fontSize: 13, color: 'rgba(244,238,225,0.6)', padding: '18px 0' }}>
-              当前账本无逾期承诺、证伪假设或高优待复核决策，今日可专注既定推进。
+              今天没有需要新增处理的事项。
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {bundle.dailyFocus.map((item) => {
                 const ps = PRIORITY_STYLE[item.priority];
                 const cs = CONF_BADGE[item.confidentiality];
+                const saved = bundle.agenda.find(a => a.sourceKey === item.sourceKey);
                 return (
                   <article
                     key={item.id}
@@ -285,6 +308,9 @@ export function PlanningPage() {
                     <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.76)' }}>{item.rationale}</div>
                     <div style={{ fontSize: 12, color: '#D9B88E' }}>建议动作：{item.actionHint}</div>
 
+                    {item.evidenceDay && <small>最近依据 · {item.evidenceDay}</small>}
+                    {canSave && <PlanActions key={saved?.revision} sourceKey={item.sourceKey} basisVersion={item.basisVersion}
+                      saved={saved} today={today} save={save} />}
                     {item.dependencies.length > 0 && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4, alignItems: 'center' }}>
                         <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'rgba(244,238,225,0.45)' }}>依据下钻:</span>
@@ -350,9 +376,9 @@ export function PlanningPage() {
               {bundle.weeklyReview.headline}
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 12 }}>
-              <MiniStat label="承诺总数" value={sc.total} />
+              <MiniStat label="本周涉及承诺" value={sc.total} />
               <MiniStat label="已兑现" value={sc.done} accent="#6ee7b7" />
-              <MiniStat label="已逾期" value={sc.slipped} accent="#fca5a5" />
+              <MiniStat label="账本标记脱轨" value={sc.slipped} accent="#fca5a5" />
             </div>
             {showMd && (
               <pre style={{
@@ -376,7 +402,7 @@ export function PlanningPage() {
           <section style={panelStyle}>
             <h2 style={{ ...panelTitleStyle, marginBottom: 10 }}>注意力分布（Tower）</h2>
             {bundle.weeklyReview.attentionSummary.length === 0 ? (
-              <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.55)' }}>近 28 天暂无 Tower 注意力工时记录。</div>
+              <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.55)' }}>本周暂无注意力工时记录。</div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {bundle.weeklyReview.attentionSummary.map((a) => (

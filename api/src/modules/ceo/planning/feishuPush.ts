@@ -1,3 +1,4 @@
+import { planningDay } from './calendar.js';
 // api/src/modules/ceo/planning/feishuPush.ts
 // 飞书每日焦点推送 & Markdown 导出（统一经由 kernel/egress 门禁 + OutboxEventBus，ADR-006 P3.2 / P3.3）
 // 支持两种飞书通道：
@@ -68,6 +69,10 @@ export function collectBundleEgressItems(bundle: PlanningBundle): EgressItem[] {
   for (const a of bundle.weeklyReview.falsifiedAssumptions) {
     map.set(a.id, { id: a.id, confidentiality: a.confidentiality, label: a.text });
   }
+  for (const item of bundle.weeklyReview.egressItems) {
+    const previous = map.get(item.id);
+    if (!previous || item.confidentiality === 'secret' || previous.confidentiality === 'public') map.set(item.id, item);
+  }
   return [...map.values()];
 }
 
@@ -76,7 +81,7 @@ export function buildFeishuDailyFocusCard(
   opts: { appBaseUrl?: string | null; timezoneLabel?: string } = {},
 ): Record<string, unknown> {
   const tz = opts.timezoneLabel ?? 'Australia/Sydney';
-  const dateLabel = bundle.generatedAt.slice(0, 10);
+  const dateLabel = planningDay(bundle.generatedAt);
   const focusLines =
     bundle.dailyFocus.length > 0
       ? bundle.dailyFocus.map(
@@ -260,7 +265,7 @@ export async function pushDailyFocusToFeishu(
         messageId = res.messageId;
       } else if (mode === 'lark_cli') {
         const cardJson = JSON.stringify(card.card ?? card);
-        const idempotencyKey = `ceo-daily-${opts.bundle.generatedAt.slice(0, 10)}-${opts.bundle.memberHash.slice(0, 12)}`;
+        const idempotencyKey = `ceo-daily-${planningDay(opts.bundle.generatedAt)}-${opts.bundle.memberHash.slice(0, 12)}`;
         const res = opts.larkCliRunner
           ? await opts.larkCliRunner({ chatId, cardJson, idempotencyKey })
           : await sendViaLarkCli({
