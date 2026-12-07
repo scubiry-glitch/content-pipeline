@@ -1131,12 +1131,15 @@ export class RunEngine {
     // F5 · 用 RETURNING 确认 UPDATE 命中：若 0 行说明 run 已不是 queued
     //      （被 reaper cancel / 已 succeeded / 重复入队的 stale 副本），直接 skip 不跑 LLM
     const claim = await this.deps.db.query(
+      // apiHost / apiPid：启动孤儿清理（reapPriorOrphans 等）按 apiHost 只清本机的 run。
+      // 不写的话所有 run 都被当成“老 run 缺字段”，多台机器跑 worker 时任何一台重启都会把别台在跑的 run 标成失败。
       `UPDATE mn_runs
           SET state = 'running', started_at = NOW(),
-              worker_id = $2, last_heartbeat_at = NOW()
+              worker_id = $2, last_heartbeat_at = NOW(),
+              metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('apiHost', $3::text, 'apiPid', $4::int)
         WHERE id = $1 AND state = 'queued'
         RETURNING id`,
-      [payload.runId, this.workerId],
+      [payload.runId, this.workerId, osHostname(), process.pid],
     );
     const claimed = ((claim as any).rowCount ?? claim.rows?.length ?? 0) > 0;
     if (!claimed) {
