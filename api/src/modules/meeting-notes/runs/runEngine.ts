@@ -740,6 +740,7 @@ export class RunEngine {
     if (req.provider?.trim()) initialMeta.provider = req.provider.trim();
     if (req.model?.trim()) initialMeta.model = req.model.trim();
     if (req.modeDecision) initialMeta.modeDecision = req.modeDecision;
+    if (req.workerHint?.trim()) initialMeta.workerHint = req.workerHint.trim();
 
     // 改动三 (DAG)：stage / depends_on / trigger_meeting_id 为可选字段
     // claude-cli / api-oneshot 模式强制 stage=NULL（一次性跑全部，不参与 DAG 校验）
