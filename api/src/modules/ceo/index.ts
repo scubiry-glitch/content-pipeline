@@ -24,6 +24,14 @@ export { createRouter } from './router.js';
 export { createCeoPipelineDeps } from './adapters/pipeline.js';
 export { NullCeoLLMAdapter, createClaudeCliCeoLLMAdapter } from './adapters/llm.js';
 
+// L4 Dirty Event Subscriber (ADR-006 P0.6)
+export {
+  CEO_RELATION_CHANGED_EVENT,
+  handleRelationChangedForCeo,
+  registerCeoRelationDirtySubscriber,
+  type CeoRelationChangedEvent,
+} from './l4/subscriber.js';
+
 // Singleton
 export {
   initCeoEngineSingleton,

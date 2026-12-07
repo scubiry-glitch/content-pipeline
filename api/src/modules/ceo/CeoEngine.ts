@@ -6,6 +6,7 @@
 import type { CeoEngineDeps } from './types.js';
 import { CeoRunQueue, enqueueCeoRun } from './pipelines/runQueue.js';
 import { CeoScheduler } from './pipelines/scheduler.js';
+import { registerCeoRelationDirtySubscriber } from './l4/subscriber.js';
 
 export interface CeoEngineOptions {
   /** 是否启动内置 cron 调度器（PR12 起：g5 棱镜聚合 + g3/g4 LLM 任务入队） */
@@ -20,7 +21,11 @@ export class CeoEngine {
   constructor(
     public readonly deps: CeoEngineDeps,
     private readonly options: CeoEngineOptions = {},
-  ) {}
+  ) {
+    if (this.deps.eventBus) {
+      registerCeoRelationDirtySubscriber({ db: this.deps.db, eventBus: this.deps.eventBus });
+    }
+  }
 
   /** 健康检查 */
   async health(): Promise<{
