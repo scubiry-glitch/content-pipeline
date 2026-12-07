@@ -84,6 +84,7 @@ import { RelationReview } from './prototype/meeting/RelationReview';
 import { PeopleRoster } from './prototype/meeting/PeopleRoster';
 import { PeopleDedupeReview } from './prototype/meeting/PeopleDedupeReview';
 import { PersonDossierPage } from './apps/meeting/person/PersonDossierPage';
+import { CapabilityMatrixPage } from './apps/knowledge';
 import { WorldShell as CeoWorldShell } from './prototype/ceo/WorldShell';
 import { ExternalMeetingsPane as CeoExternalMeetingsPane } from './prototype/ceo/external/ExternalMeetingsPane';
 import { ExternalLibraryPane as CeoExternalLibraryPane } from './prototype/ceo/external/ExternalLibraryPane';
@@ -235,6 +236,7 @@ function App() {
               <Route path="i18n" element={<I18nManager />} />
               <Route path="rss-sources" element={<RSSSources />} />
               <Route path="meeting-note-sources" element={<MeetingNoteSources />} />
+              <Route path="knowledge/matrix" element={<CapabilityMatrixPage />} />
 <Route path="rss-items" element={<RSSItems />} />
               <Route path="archive/hidden" element={<HiddenTasks />} />
               <Route path="archive/recycle-bin" element={<RecycleBin />} />

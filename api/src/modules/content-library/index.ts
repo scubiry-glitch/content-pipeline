@@ -120,6 +120,9 @@ export {
   type StorylineMember,
 } from './storylines/engine.js';
 
+// Capability × Project Matrix (ADR-006 P4.5)
+export { buildCapabilityMatrix, assembleMatrix, type CapabilityMatrix } from './matrix/capabilityMatrix.js';
+
 // Private Entity Aliases (ADR-006 P1.2)
 export {
   addPrivateEntityAliases,

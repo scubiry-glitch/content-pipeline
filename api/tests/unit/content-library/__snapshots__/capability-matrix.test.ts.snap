@@ -1,0 +1,118 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`能力 × 项目矩阵 > 结构快照 1`] = `
+{
+  "holes": 6,
+  "projects": [
+    {
+      "key": "scope:s2",
+      "label": "个贷季报",
+      "scopeId": "s2",
+      "source": "scope",
+    },
+    {
+      "key": "program:城市更新",
+      "label": "城市更新",
+      "scopeId": null,
+      "source": "facet",
+    },
+    {
+      "key": "scope:s1",
+      "label": "江苏银行合作",
+      "scopeId": "s1",
+      "source": "both",
+    },
+  ],
+  "rows": [
+    {
+      "capabilityId": "c3",
+      "capabilityName": "空间规划",
+      "cells": [
+        {
+          "assetIds": [],
+          "documentCount": 0,
+          "meetingCount": 0,
+          "projectKey": "scope:s2",
+        },
+        {
+          "assetIds": [
+            "doc-b",
+          ],
+          "documentCount": 1,
+          "meetingCount": 0,
+          "projectKey": "program:城市更新",
+        },
+        {
+          "assetIds": [],
+          "documentCount": 0,
+          "meetingCount": 0,
+          "projectKey": "scope:s1",
+        },
+      ],
+      "domainId": "d2",
+      "domainName": "城市",
+      "total": 1,
+    },
+    {
+      "capabilityId": "c2",
+      "capabilityName": "渠道运营",
+      "cells": [
+        {
+          "assetIds": [
+            "mtg-2",
+          ],
+          "documentCount": 1,
+          "meetingCount": 1,
+          "projectKey": "scope:s2",
+        },
+        {
+          "assetIds": [],
+          "documentCount": 0,
+          "meetingCount": 0,
+          "projectKey": "program:城市更新",
+        },
+        {
+          "assetIds": [],
+          "documentCount": 0,
+          "meetingCount": 0,
+          "projectKey": "scope:s1",
+        },
+      ],
+      "domainId": "d1",
+      "domainName": "金融",
+      "total": 1,
+    },
+    {
+      "capabilityId": "c1",
+      "capabilityName": "风控建模",
+      "cells": [
+        {
+          "assetIds": [],
+          "documentCount": 0,
+          "meetingCount": 0,
+          "projectKey": "scope:s2",
+        },
+        {
+          "assetIds": [],
+          "documentCount": 0,
+          "meetingCount": 0,
+          "projectKey": "program:城市更新",
+        },
+        {
+          "assetIds": [
+            "doc-a",
+            "mtg-1",
+          ],
+          "documentCount": 2,
+          "meetingCount": 1,
+          "projectKey": "scope:s1",
+        },
+      ],
+      "domainId": "d1",
+      "domainName": "金融",
+      "total": 2,
+    },
+  ],
+  "untaggedDocuments": 0,
+}
+`;

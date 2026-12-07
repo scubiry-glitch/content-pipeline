@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const migrations = ['010-knowledge-taxonomy.sql', '011-knowledge-facets.sql', '012-document-l1.sql', '013-storylines.sql'];
+const migrations = ['010-knowledge-taxonomy.sql', '011-knowledge-facets.sql', '012-document-l1.sql', '013-storylines.sql', '014-capability-links.sql'];
 export async function ensureKnowledgeSchema(query: (sql: string) => Promise<unknown>) {
   const dir = ['src/modules/content-library/migrations', 'api/src/modules/content-library/migrations', 'content-library-migrations']
     .find(path => existsSync(resolve(path, migrations[0])));

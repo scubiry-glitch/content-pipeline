@@ -5,7 +5,8 @@
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 import { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { knowledgeMatrixLink } from '../../shared/appLinks';
 import { Avatar, Chip, MonoMeta, Icon, MockBadge, SectionLabel } from './_atoms';
 import { DimShell, CalloutCard, RegenerateOverlay, useStickyTab, AxisLoadingSkeleton, useScopeUrlSync } from './_axisShared';
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
@@ -910,6 +911,11 @@ export function AxisProjects() {
     <>
       <DimShell axis="项目" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={isMock} version={version}>
         <ProjectBanner />
+        {UUID_RE.test(scopeId) && (
+          <div style={{ padding: '8px 28px 0', fontSize: 12 }}>
+            <Link to={knowledgeMatrixLink({ projectScopeId: scopeId })}>在能力 × 项目矩阵中查看 →</Link>
+          </div>
+        )}
         {tab === 'provenance'     && <ProvenanceChain scopeId={scopeId} />}
         {tab === 'assumptions'    && <AssumptionLedger scopeId={scopeId} />}
         {tab === 'questions'      && <OpenQuestions scopeId={scopeId} />}

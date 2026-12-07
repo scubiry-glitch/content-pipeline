@@ -23,6 +23,7 @@ export async function inKnowledgeWorkspace<T>(req: FastifyRequest, reply: Fastif
 }
 
 import { addFacet, listFacets, decideReview, listReviews } from '../facets/repository.js';
+import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
 
 const nodeName = z.string().trim().min(1).max(250);
 const facetKind = z.enum(['program','city','party']);
@@ -55,6 +56,19 @@ export async function knowledgeRoutes(app: FastifyInstance) {
     (db, ws) => createNode(db, ws, nodeInput.parse(req.body))));
   app.patch<{ Params: { id: string } }>('/taxonomy/nodes/:id', (req, reply) => inKnowledgeWorkspace(req, reply,
     (db, ws) => renameNode(db, ws, req.params.id, z.object({ name: nodeName }).parse(req.body).name)));
+  // 能力 × 项目矩阵（ADR-006 P4.5）
+  app.get('/matrix/capability-project', (req, reply) => inKnowledgeWorkspace(req, reply, buildCapabilityMatrix));
+  app.get('/matrix/cell', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
+    const q = z.object({ capabilityId: z.string().uuid(), projectKey: z.string().min(1).max(300) }).parse(req.query);
+    const matrix = await buildCapabilityMatrix(db, ws);
+    const cell = matrix.rows.find((r) => r.capabilityId === q.capabilityId)?.cells.find((c) => c.projectKey === q.projectKey);
+    if (!cell) return undefined;
+    return { ...cell, documents: await listCellDocuments(db, ws, cell.assetIds) };
+  }));
+  app.post<{ Params: { id: string } }>('/documents/:id/capabilities', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => linkDocumentCapability(db, ws, req.params.id, z.object({ nodeId: z.string().uuid() }).parse(req.body).nodeId)));
+  app.delete<{ Params: { id: string; nodeId: string } }>('/documents/:id/capabilities/:nodeId', (req, reply) =>
+    inKnowledgeWorkspace(req, reply, (db, ws) => unlinkDocumentCapability(db, ws, req.params.id, req.params.nodeId)));
   app.patch<{ Params: { id: string } }>('/documents/:id/pin', (req, reply) => inKnowledgeWorkspace(req, reply,
     (db, ws) => setDocumentPin(db, ws, req.params.id, z.object({ pinned: z.boolean() }).parse(req.body).pinned)));
 }
