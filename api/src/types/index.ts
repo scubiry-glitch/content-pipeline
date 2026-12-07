@@ -137,6 +137,11 @@ export interface GenerationParams {
    *                    供 oneshot 等需要"实时落库 / 断点续跑"的调用方消费。
    */
   onProgress?: (tokensSoFar: number, snippet: string, cumulative?: string) => void;
+  /**
+   * 前缀缓存断点：prompt 以此开头时，支持显式缓存的 provider（Anthropic Messages 兼容）
+   * 把它拆成单独的 text block 并加 cache_control；其余 provider 忽略（隐式前缀缓存仍可能命中）。
+   */
+  cachePrefix?: string;
 }
 
 export interface GenerationResult {
@@ -149,6 +154,12 @@ export interface GenerationResult {
     outputTokens: number;
     promptTokens?: number;
     completionTokens?: number;
+    /** 命中前缀缓存的输入 token（已含在 inputTokens 内） */
+    cacheReadTokens?: number;
+    /** 写入缓存的输入 token（已含在 inputTokens 内；仅显式缓存的 provider 报告） */
+    cacheWriteTokens?: number;
+    /** 思考消耗的输出 token（已含在 outputTokens 内） */
+    reasoningTokens?: number;
   };
 }
 

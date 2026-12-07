@@ -53,6 +53,7 @@ export class OpenAIProvider extends LLMProvider {
         model,
         usage: {
           inputTokens: data.usage?.prompt_tokens || 0,
+          cacheReadTokens: data.usage?.prompt_tokens_details?.cached_tokens || 0,
           outputTokens: data.usage?.completion_tokens || 0,
         },
       };

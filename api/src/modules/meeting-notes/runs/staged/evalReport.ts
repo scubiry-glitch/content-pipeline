@@ -16,6 +16,8 @@ export interface StagedEval {
   calls: number;
   inputTokens: number;
   outputTokens: number;
+  /** 命中前缀缓存的输入 token（含在 inputTokens 内；provider 不报告时为 0） */
+  cacheReadTokens?: number;
   ms: number;
   nodes: number;
   relations: number;
@@ -230,6 +232,9 @@ export function renderEvalReport(rows: EvalRow[], meta: { date: string; model: s
   L.push('|---|---:|---:|');
   L.push(`| LLM 调用 | ${sum(withO, (r) => r.staged.calls)} | ${sum(withO, (r) => r.oneshot!.calls)} |`);
   L.push(`| 输入 token | ${k(sum(withO, (r) => r.staged.inputTokens))} | ${k(sum(withO, (r) => r.oneshot!.inputTokens))} |`);
+  if (withO.some((r) => (r.staged.cacheReadTokens ?? 0) > 0)) {
+    L.push(`| 其中命中前缀缓存 | ${k(sum(withO, (r) => r.staged.cacheReadTokens ?? 0))} | – |`);
+  }
   L.push(`| 输出 token | ${k(sum(withO, (r) => r.staged.outputTokens))} | ${k(sum(withO, (r) => r.oneshot!.outputTokens))} |`);
   L.push(`| 耗时合计 | ${sec(sum(withO, (r) => r.staged.ms))} | ${sec(sum(withO, (r) => r.oneshot!.ms))} |`);
   L.push(`| 引文命中（全文逐字，合并计算） | ${hit(pooled(withO.map((r) => r.staged.quoteHitRateTranscript)))} | ${hit(pooled(withO.map((r) => r.oneshot!.quoteHitRateTranscript)))} |`);

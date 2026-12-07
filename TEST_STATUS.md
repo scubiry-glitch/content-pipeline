@@ -5,6 +5,10 @@
 
 ---
 
+## API 单测（2026-12-07，`feat/stage3-cache-warmup`）
+
+全量 `npx vitest run`（api/，有 .env）：981 passed / 0 skipped。新增：Stage 3 预热后并行（4）、Claude provider 前缀缓存（3）、pipeline adapter 缓存记账（1）、Zhipu 原生端点 provider（4）。
+
 ## Test Summary
 
 | Metric | Value |

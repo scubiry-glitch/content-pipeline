@@ -24,6 +24,18 @@ export function planStage3Groups(branches: 2 | 4): Stage3Branch[][] {
 }
 
 /** 读 MN_STAGED_STAGE3_BRANCHES（只认 2，其余一律 4） */
+/**
+ * 读 MN_STAGED_STAGE3_WARMUP（只认 1）：先单独跑第 1 路写入前缀缓存，再并行其余路。
+ * 各路 user 共享同一前缀（标题 / Stage 0 / 骨架 / 转写稿），后几路可命中缓存。
+ */
+export function stage3WarmupFromEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+  const v = String(env.MN_STAGED_STAGE3_WARMUP ?? '').trim();
+  if (v === '1') return true;
+  if (v === '0') return false;
+  // claude-cli 引擎（Anthropic 显式缓存）命中可靠 → 默认预热；glm 等实测不稳定 → 默认不预热
+  return String(env.MN_STAGED_LLM ?? '').trim() === 'claude-cli';
+}
+
 export function stage3BranchesFromEnv(env: NodeJS.ProcessEnv = process.env): 2 | 4 {
   return String(env.MN_STAGED_STAGE3_BRANCHES ?? '').trim() === '2' ? 2 : 4;
 }

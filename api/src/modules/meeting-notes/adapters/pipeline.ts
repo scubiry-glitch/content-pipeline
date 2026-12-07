@@ -40,6 +40,7 @@ function toRouterParams(options?: LLMOptions, systemPrompt?: string): Generation
   };
   if (systemPrompt) p.systemPrompt = systemPrompt;
   if (options?.responseFormat) p.responseFormat = options.responseFormat;
+  if (options?.cachePrefix) p.cachePrefix = options.cachePrefix;
   return p;
 }
 
@@ -52,10 +53,17 @@ export interface LLMUsageCounter {
   input: number;
   output: number;
   calls: number;
+  /** 命中前缀缓存的输入 token（含在 input 内） */
+  cacheRead?: number;
+  /** 写入缓存的输入 token（含在 input 内） */
+  cacheWrite?: number;
 }
 export const llmUsageStorage = new AsyncLocalStorage<LLMUsageCounter>();
 
-function recordUsage(usage: { inputTokens?: number; outputTokens?: number; promptTokens?: number; completionTokens?: number } | undefined) {
+function recordUsage(usage: {
+  inputTokens?: number; outputTokens?: number; promptTokens?: number; completionTokens?: number;
+  cacheReadTokens?: number; cacheWriteTokens?: number;
+} | undefined) {
   const counter = llmUsageStorage.getStore();
   if (!counter) return;
   const inp = usage?.inputTokens ?? usage?.promptTokens ?? 0;
@@ -63,6 +71,8 @@ function recordUsage(usage: { inputTokens?: number; outputTokens?: number; promp
   counter.input += inp;
   counter.output += out;
   counter.calls += 1;
+  if (usage?.cacheReadTokens) counter.cacheRead = (counter.cacheRead ?? 0) + usage.cacheReadTokens;
+  if (usage?.cacheWriteTokens) counter.cacheWrite = (counter.cacheWrite ?? 0) + usage.cacheWriteTokens;
 }
 
 export function createPipelineLLMAdapter(): LLMAdapter {

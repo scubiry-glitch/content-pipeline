@@ -140,6 +140,8 @@ export interface GenerateResult {
   usage?: {
     inputTokens: number;
     outputTokens: number;
+    /** 命中前缀缓存的输入 token（OpenAI 兼容 prompt_tokens_details.cached_tokens，已含在 inputTokens 内） */
+    cacheReadTokens?: number;
   };
 }
 
@@ -216,6 +218,7 @@ export async function generateWithOpenAI(
       model,
       usage: {
         inputTokens: response.usage?.prompt_tokens || 0,
+        cacheReadTokens: response.usage?.prompt_tokens_details?.cached_tokens || 0,
         outputTokens: response.usage?.completion_tokens || 0,
       },
     };
@@ -286,6 +289,7 @@ export async function generateWithKimi(
       model: response.model || model,
       usage: {
         inputTokens: response.usage?.prompt_tokens || 0,
+        cacheReadTokens: response.usage?.prompt_tokens_details?.cached_tokens || 0,
         outputTokens: response.usage?.completion_tokens || 0,
       },
     };

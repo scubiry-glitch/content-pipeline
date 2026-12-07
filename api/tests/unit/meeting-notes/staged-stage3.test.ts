@@ -9,6 +9,7 @@ import { emptySkeleton, type MergedSkeleton } from '../../../src/modules/meeting
 import {
   planStage3Groups,
   stage3BranchesFromEnv,
+  stage3WarmupFromEnv,
   buildStage3SharedPrefix,
   buildStage3BranchTask,
   renderTranscriptForStage3,
@@ -285,5 +286,66 @@ describe('Stage 3 · runStage3', () => {
     // 只剩 contested_by；知识路失败时不替换 stage3 旧边（避免误撤回）
     expect(out.stats.relations).toBe(1);
     expect(out.persisted?.relations?.skipped).toBe(true);
+  });
+});
+
+describe('Stage 3 · 预热后并行（前缀缓存）', () => {
+  it('MN_STAGED_STAGE3_WARMUP：只认 1，默认关闭', () => {
+    expect(stage3WarmupFromEnv({} as any)).toBe(false);
+    expect(stage3WarmupFromEnv({ MN_STAGED_STAGE3_WARMUP: '0' } as any)).toBe(false);
+    expect(stage3WarmupFromEnv({ MN_STAGED_STAGE3_WARMUP: '1' } as any)).toBe(true);
+  });
+
+  it('warmup=true：第 1 路完成后其余路才并行发出；每次调用带 cachePrefix（= user 的共享前缀）', async () => {
+    const { stage0, resolved, persistedIds } = ctx();
+    const { query } = fakeDb();
+    const inner = fakeLLM();
+    const events: string[] = [];
+    let n = 0;
+    const llm = vi.fn(async (system: string, user: string, opts?: any) => {
+      const i = n++;
+      events.push(`start${i}`);
+      await new Promise((r) => setTimeout(r, 5));
+      events.push(`end${i}`);
+      return inner(system, user, opts);
+    });
+    const out = await runStage3({ db: { query }, llm: { completeWithSystem: llm } } as any, {
+      meetingId: M, workspaceId: 'ws-1', runId: 'run-1', title: '周会', stage0, resolved, persistedIds,
+      branches: 4, warmup: true,
+    });
+    expect(llm).toHaveBeenCalledTimes(4);
+    expect(events.slice(0, 3)).toEqual(['start0', 'end0', 'start1']);
+    // 其余 3 路是并行的：都在任何一路结束前发出
+    expect(events.slice(2, 5)).toEqual(['start1', 'start2', 'start3']);
+    const prefixes = new Set(llm.mock.calls.map((c) => c[2]?.cachePrefix));
+    expect(prefixes.size).toBe(1);
+    const prefix = [...prefixes][0] as string;
+    expect(prefix.length).toBeGreaterThan(100);
+    for (const c of llm.mock.calls) expect(String(c[1]).startsWith(prefix)).toBe(true);
+    expect(out.stats).toMatchObject({ groups: 4, calls: 4, failedGroups: 0, warmup: true });
+  });
+
+  it('预热路失败：其余路仍照常执行', async () => {
+    const { stage0, resolved, persistedIds } = ctx();
+    const { query } = fakeDb();
+    const llm = fakeLLM(['people']);
+    const out = await runStage3({ db: { query }, llm: { completeWithSystem: llm } } as any, {
+      meetingId: M, workspaceId: 'ws-1', runId: 'run-1', title: '周会', stage0, resolved, persistedIds,
+      branches: 4, warmup: true,
+    });
+    expect(llm).toHaveBeenCalledTimes(5);
+    expect(out.stats.failedGroups).toBe(1);
+    expect(out.stats.okBranches).toEqual(expect.arrayContaining(['knowledge', 'tension', 'meta']));
+  });
+
+  it('默认（不预热）：不带 cachePrefix，行为不变', async () => {
+    const { stage0, resolved, persistedIds } = ctx();
+    const { query } = fakeDb();
+    const llm = fakeLLM();
+    const out = await runStage3({ db: { query }, llm: { completeWithSystem: llm } } as any, {
+      meetingId: M, workspaceId: 'ws-1', runId: 'run-1', title: '周会', stage0, resolved, persistedIds, branches: 4,
+    });
+    for (const c of llm.mock.calls) expect((c as any[])[2]?.cachePrefix).toBeUndefined();
+    expect(out.stats.warmup).toBe(false);
   });
 });

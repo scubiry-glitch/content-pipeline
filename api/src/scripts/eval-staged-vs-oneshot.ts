@@ -171,10 +171,12 @@ async function stagedEval(deps: ReturnType<typeof createPipelineDeps>, meetingId
     const ms = Date.now() - t0;
     await query(
       `UPDATE mn_runs SET state = 'succeeded', finished_at = NOW(), cost_ms = $2, cost_tokens = $3,
-              metadata = metadata || jsonb_build_object('inputTokens', $4::int, 'outputTokens', $5::int, 'llmCalls', $6::int)
+              metadata = metadata || jsonb_build_object('inputTokens', $4::int, 'outputTokens', $5::int, 'llmCalls', $6::int,
+                                                        'cacheReadTokens', $7::int, 'cacheWriteTokens', $8::int)
         WHERE id = $1`,
-      [runId, ms, counter.input + counter.output, counter.input, counter.output, counter.calls],
+      [runId, ms, counter.input + counter.output, counter.input, counter.output, counter.calls, counter.cacheRead ?? 0, counter.cacheWrite ?? 0],
     );
+    console.log(`  [${meetingId.slice(0, 8)}] tokens in=${counter.input} (cache read=${counter.cacheRead ?? 0}, write=${counter.cacheWrite ?? 0}) out=${counter.output} calls=${counter.calls}`);
     // Stage 1 原始引文（修复前）按全文校验，与 oneshot 同口径
     const sk = out.stage1.skeleton as any;
     const quotes: string[] = [];
@@ -193,6 +195,7 @@ async function stagedEval(deps: ReturnType<typeof createPipelineDeps>, meetingId
       calls: counter.calls,
       inputTokens: counter.input,
       outputTokens: counter.output,
+      cacheReadTokens: counter.cacheRead ?? 0,
       ms,
       nodes,
       relations: s4.relations?.length ?? 0,
