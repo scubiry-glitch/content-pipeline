@@ -61,8 +61,8 @@
 | P5.2 因果 B 💰 | ✅ | `7651b93b` | 机制解释只解释因果 A 已有的边，按 memberHash 缓存（迁移 015）；`POST /storylines/:id/causality/explain`、`GET /causality/domain/graph`（只读缓存，不调 LLM）。真实评估（5 次调用，第二遍 5 条全部命中缓存、0 次调用）：9 条候选边全部是同一场会议与随后导入的会议纪要（间隔 0–2.4 小时），不是因果；因此 P5.1 加了 12 小时同步窗口，之后本地没有真正跨会议的故事线，机制解释质量待新会议积累后复评（`scripts/knowledge/causality-eval.ts`） |
 | P5.3 CEO 融合 App 2 | ✅ | `891e7461` | App 2 新增 CEO 知识简报公开接口：能力空洞（矩阵里别处有、本项目没有）、外部佐证（非会议文档事实，按 signal_tier）、专家反馈闭环（调用 / 评分 / 人工反馈 / 内容生产质量 + 框架内心智模型在本工作区的命中率）。CEO 提示词上下文与罗盘提示词接入，新增 `GET /ceo/knowledge-brief`。契约规则 5：CEO 不直接查 content_* 表、只 import content-library/index。本地实测 55 ms：外部佐证 10 条、活跃专家 10 位、空洞 0（尚无能力树） |
 | P5.4 7 维 pipelineQC | 🟡 | (本次提交) | 7 个维度纯代码打分（不调 LLM）：运行成功率、数据新鲜度、关系复核积压、关系证据覆盖、承诺状态明确率、故事线引用完整性、文档结构化覆盖；ok 处 100 分、warn 处 60 分，线性、截断；总分取有数据维度的均分，总状态取最差。迁移 016 `content_qc_daily`（每工作区每天一行，重跑覆盖当天）；每天 04:15（悉尼）自动运行，`QC_DAILY=0` 关闭、`QC_DAILY_CRON` 改时间；`GET /qc/daily`、`POST /qc/run`；前端 `/knowledge/qc`；手动脚本 `scripts/knowledge/pipeline-qc.ts`。第 1 天（2026-12-07）：主工作区 `61307c1b` 97 分，6 项正常，文档结构化 45%（注意）。验收要求连续 3 天本地运行，待 12-08、12-09 自动运行后补记再改 ✅ |
-| P5.5 旧引擎退役 🧑 | ⬜ | | |
-| P5.6 目录清理 | ⬜ | | |
+| P5.5 旧引擎退役 🧑 | ⏸ | | 前置条件 P1.9 未满足，只做了只读盘点：重要会议仍走 `legacy/claudeCliRunner`，`mn_cross_axis_links` 仍被 `renderMultiDim` 读取；目前只有 `mn_mental_model_hit_stats` 可以删。顺序、备份命令和验收见 [006-p55-retirement-plan.md](./006-p55-retirement-plan.md)。未删除任何代码或表 |
+| P5.6 目录清理 | ⏸ | | 依赖 P5.5。已盘点 `lib/`、`libs/`、`utils/` 的文件和引用数，方案见同一文档 |
 
 ## 租户隔离线
 
