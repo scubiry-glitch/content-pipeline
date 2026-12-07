@@ -1,7 +1,7 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：5（Phase 4 已于 2026-12-07 合入 main @ `f84ee9f5`；分支 `feat/adr006-p5`） · 下一个 goal：**P5.4 7 维 pipelineQC**；等待用户的项：P1.9、P3.3、P3.4、P4.5 冒烟、P5.2 质量复评
+> 当前 Phase：5（Phase 4 已于 2026-12-07 合入 main @ `f84ee9f5`；分支 `feat/adr006-p5`） · 下一个 goal：**P5.5 旧引擎退役（需你确认）**；等待用户的项：P1.9、P3.3、P3.4、P4.5 冒烟、P5.2 质量复评、P5.4 连续 3 天记录
 
 ## 待用户决定
 
@@ -59,8 +59,8 @@
 | P4.6 跨源检索 + 共识分歧图 | ✅ | | `/search`（文档、会议、事实、专家知识，结果带来源与工作区，显式租户过滤）与 `/consensus`（按主体+谓词归组，共识 / 分歧 / 单一来源，专家知识作为评注）；跨租户集成测试通过；本地实测检索 0.3–0.6 秒。旧 `CrossSourceSearch` 无租户过滤，已标记废弃（无调用方） |
 | P5.1 因果 A | ✅ | `59b047fd` | 线内：按时间排步骤，同一时刻视为同时，相邻步骤连边（再次提起 / 促成决策 / 关闭），带间隔天数。域内（一个 scope 的故事线）：链式 / 并列 / mixed / single，单点线不参与判定。接口 `/storylines/:id/causality`、`/causality/domain`，不落库。本地 1,021 条历史线都只有 1 个事件，现阶段域判定均为 `insufficient`，需等新会议积累多事件的线 |
 | P5.2 因果 B 💰 | ✅ | `7651b93b` | 机制解释只解释因果 A 已有的边，按 memberHash 缓存（迁移 015）；`POST /storylines/:id/causality/explain`、`GET /causality/domain/graph`（只读缓存，不调 LLM）。真实评估（5 次调用，第二遍 5 条全部命中缓存、0 次调用）：9 条候选边全部是同一场会议与随后导入的会议纪要（间隔 0–2.4 小时），不是因果；因此 P5.1 加了 12 小时同步窗口，之后本地没有真正跨会议的故事线，机制解释质量待新会议积累后复评（`scripts/knowledge/causality-eval.ts`） |
-| P5.3 CEO 融合 App 2 | ✅ | | App 2 新增 CEO 知识简报公开接口：能力空洞（矩阵里别处有、本项目没有）、外部佐证（非会议文档事实，按 signal_tier）、专家反馈闭环（调用 / 评分 / 人工反馈 / 内容生产质量 + 框架内心智模型在本工作区的命中率）。CEO 提示词上下文与罗盘提示词接入，新增 `GET /ceo/knowledge-brief`。契约规则 5：CEO 不直接查 content_* 表、只 import content-library/index。本地实测 55 ms：外部佐证 10 条、活跃专家 10 位、空洞 0（尚无能力树） |
-| P5.4 7 维 pipelineQC | ⬜ | | |
+| P5.3 CEO 融合 App 2 | ✅ | `891e7461` | App 2 新增 CEO 知识简报公开接口：能力空洞（矩阵里别处有、本项目没有）、外部佐证（非会议文档事实，按 signal_tier）、专家反馈闭环（调用 / 评分 / 人工反馈 / 内容生产质量 + 框架内心智模型在本工作区的命中率）。CEO 提示词上下文与罗盘提示词接入，新增 `GET /ceo/knowledge-brief`。契约规则 5：CEO 不直接查 content_* 表、只 import content-library/index。本地实测 55 ms：外部佐证 10 条、活跃专家 10 位、空洞 0（尚无能力树） |
+| P5.4 7 维 pipelineQC | 🟡 | (本次提交) | 7 个维度纯代码打分（不调 LLM）：运行成功率、数据新鲜度、关系复核积压、关系证据覆盖、承诺状态明确率、故事线引用完整性、文档结构化覆盖；ok 处 100 分、warn 处 60 分，线性、截断；总分取有数据维度的均分，总状态取最差。迁移 016 `content_qc_daily`（每工作区每天一行，重跑覆盖当天）；每天 04:15（悉尼）自动运行，`QC_DAILY=0` 关闭、`QC_DAILY_CRON` 改时间；`GET /qc/daily`、`POST /qc/run`；前端 `/knowledge/qc`；手动脚本 `scripts/knowledge/pipeline-qc.ts`。第 1 天（2026-12-07）：主工作区 `61307c1b` 97 分，6 项正常，文档结构化 45%（注意）。验收要求连续 3 天本地运行，待 12-08、12-09 自动运行后补记再改 ✅ |
 | P5.5 旧引擎退役 🧑 | ⬜ | | |
 | P5.6 目录清理 | ⬜ | | |
 

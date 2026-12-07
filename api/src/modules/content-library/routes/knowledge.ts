@@ -28,6 +28,8 @@ import { loadConsensusGraph } from '../retrieval/consensusGraph.js';
 import { getDomainCausality, getLineCausality } from '../storylines/causalityRepository.js';
 import { explainLineCausality, getDomainCausalGraph } from '../storylines/causalityExplain.js';
 import { routerLlm } from '../storylines/routerLlm.js';
+import { listQcDaily, runPipelineQcForWorkspace } from '../qc/runner.js';
+import { QC_DIMENSIONS } from '../qc/dimensions.js';
 import type { LLMAdapter } from '../types.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
 
@@ -98,6 +100,13 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
     }).parse(req.query);
     return getDomainCausalGraph(db, ws, q.scopeId ?? null, { handoffToleranceDays: q.toleranceDays });
   }));
+
+  // 7 维 pipelineQC 每日体检卡（ADR-006 P5.4）
+  app.get('/qc/daily', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => ({
+    dimensions: QC_DIMENSIONS,
+    days: await listQcDaily(db, ws, z.object({ days: z.coerce.number().int().min(1).max(90).default(14) }).parse(req.query).days),
+  })));
+  app.post('/qc/run', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => runPipelineQcForWorkspace(db, ws)));
 
   // 能力 × 项目矩阵（ADR-006 P4.5）
   app.get('/matrix/capability-project', (req, reply) => inKnowledgeWorkspace(req, reply, buildCapabilityMatrix));

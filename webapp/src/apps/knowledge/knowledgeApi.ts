@@ -24,9 +24,13 @@ function headers(): Record<string, string> {
   return h;
 }
 
-async function get<T>(path: string): Promise<T> {
+export interface QcDimensionDef { key: string; label: string; app: 'app1' | 'app2'; direction: 'higher' | 'lower'; ok: number; warn: number; unit: 'ratio' | 'hours'; describe: string }
+export interface QcDimensionResult { key: string; label: string; app: 'app1' | 'app2'; value: number | null; score: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; raw: { num?: number; den?: number; value?: number | null } }
+export interface QcDay { day: string; overall: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; dimensions: QcDimensionResult[]; computed_at: string }
+
+async function get<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
   const base = BASE_URL.replace(/\/$/, '');
-  const res = await fetch(`${base}/content-library${path}`, { credentials: 'include', headers: headers() });
+  const res = await fetch(`${base}/content-library${path}`, { method, credentials: 'include', headers: headers() });
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json())?.message || msg; } catch { /* ignore */ }
@@ -38,6 +42,12 @@ async function get<T>(path: string): Promise<T> {
 export const knowledgeApi = {
   getCapabilityMatrix() {
     return get<CapabilityMatrix>('/matrix/capability-project');
+  },
+  getQcDaily(days = 14) {
+    return get<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/qc/daily?days=${days}`);
+  },
+  runQc() {
+    return get<QcDay>('/qc/run', 'POST');
   },
   getCell(capabilityId: string, projectKey: string) {
     const q = new URLSearchParams({ capabilityId, projectKey });

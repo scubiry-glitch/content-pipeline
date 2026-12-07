@@ -524,6 +524,14 @@ async function main() {
     });
     console.log('📚 内容库定时任务已启动（增量报告每6h，保鲜度每24h）');
 
+    // ADR-006 P5.4: 7 维 pipelineQC 每日体检卡（逐个工作区，结果写 content_qc_daily）
+    try {
+      const { startPipelineQcScheduler } = await import('./modules/content-library/qc/scheduler.js');
+      startPipelineQcScheduler({ query } as any);
+    } catch (err) {
+      console.warn('🩺 pipelineQC 调度器启动失败（不影响其他服务）:', (err as Error).message);
+    }
+
     // PR5: Meeting Notes 模块 scheduler
     //   - 订阅 'mn.meeting.parsed' → auto-enqueue project scope runs
     //   - 每月 1 日 02:00 全库重算
