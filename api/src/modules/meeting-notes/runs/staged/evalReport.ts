@@ -26,6 +26,19 @@ export interface StagedEval {
   relationFillRate: number | null;
   dropped: { nodes: number; fields: number; relations: number };
   retryCalls: number;
+  /** G4.5：完整流水线（Stage 2 / 3 / 5）的结果；G1.6 只跑骨架时为空 */
+  full?: FullPipelineEval;
+}
+
+export interface CallBreakdown { stage1: number; stage4: number; stage2: number; stage3: number; stage5: number; total: number }
+
+export interface FullPipelineEval {
+  callsByStage: CallBreakdown;
+  /** L2 填充率 = 本场 staged 节点中至少挂 1 条 Stage 2 边（active / proposed）的占比 */
+  l2: { candidates: number; edges: number; proposed: number; fillRate: number | null; skipped: string | null; error: string | null };
+  /** Stage 3 填充率 = 本场 staged 决策中至少挂 1 条 Stage 3 边的占比 */
+  stage3: { groups: number; failedGroups: number; relations: number; fillRate: number | null; error: string | null };
+  stage5: { analysis: string | null; narrative: string | boolean | null; error: string | null };
 }
 
 export interface OneshotEval {
@@ -106,6 +119,31 @@ export function stagedCoverage(turnCount: number, segments: Array<{ fromTurn: nu
   return Math.round((covered.size / turnCount) * 1000) / 10;
 }
 
+/** 节点中至少有一条边的占比；没有节点时为 null */
+export function fillRate(nodeIds: string[], endpoints: Set<string>): number | null {
+  const ids = [...new Set(nodeIds)];
+  if (ids.length === 0) return null;
+  return ids.filter((id) => endpoints.has(id)).length / ids.length;
+}
+
+/** 按 stage 汇总 LLM 调用次数（各 stage 的 stats 里已有 calls） */
+export function stagedCallBreakdown(s: {
+  stage1: { calls?: number } | null;
+  stage4: { retryCalls?: number } | null;
+  stage2: { calls?: number } | null;
+  stage3: { calls?: number } | null;
+  stage5: { llmCalls?: number } | null;
+}): CallBreakdown {
+  const b = {
+    stage1: s.stage1?.calls ?? 0,
+    stage4: s.stage4?.retryCalls ?? 0,
+    stage2: s.stage2?.calls ?? 0,
+    stage3: s.stage3?.calls ?? 0,
+    stage5: s.stage5?.llmCalls ?? 0,
+  };
+  return { ...b, total: b.stage1 + b.stage4 + b.stage2 + b.stage3 + b.stage5 };
+}
+
 // ---------- 渲染 ----------
 
 const pct = (x: number | null | undefined) => (x == null ? '—' : `${(Math.round(x * 1000) / 10).toFixed(1)}%`);
@@ -123,10 +161,15 @@ function pooled(hs: Array<HitRate | null | undefined>): HitRate {
   return { checked, matched, rate: checked > 0 ? matched / checked : null };
 }
 
-export function renderEvalReport(rows: EvalRow[], meta: { date: string; model: string; notes?: string[] }): string {
+export function renderEvalReport(rows: EvalRow[], meta: { date: string; model: string; notes?: string[]; full?: boolean }): string {
   const L: string[] = [];
-  L.push(`# staged vs oneshot A/B 评估（${meta.date}）`, '');
-  L.push(`> ADR-005 G1.6 · 脚本 \`api/src/scripts/eval-staged-vs-oneshot.ts\` 生成。staged 只跑 Stage 0 → 1 → 4 → 1.5（无 Stage 2/3/5），`);
+  if (meta.full) {
+    L.push(`# staged（Stage 0–5）vs oneshot 最终评估（${meta.date}）`, '');
+    L.push(`> ADR-005 G4.5 · 脚本 \`api/src/scripts/eval-staged-vs-oneshot.ts --full\` 生成。staged 跑完整流水线 Stage 0 → 1 → 4 → 1.5 → (2 ∥ 3) → 5，`);
+  } else {
+    L.push(`# staged vs oneshot A/B 评估（${meta.date}）`, '');
+    L.push(`> ADR-005 G1.6 · 脚本 \`api/src/scripts/eval-staged-vs-oneshot.ts\` 生成。staged 只跑 Stage 0 → 1 → 4 → 1.5（无 Stage 2/3/5），`);
+  }
   L.push(`> oneshot 数据**直接读库里已有的最近一次成功运行**，没有重跑。staged 模型：\`${meta.model}\`。`, '');
 
   L.push('## 每场明细', '');
@@ -163,6 +206,22 @@ export function renderEvalReport(rows: EvalRow[], meta: { date: string; model: s
   }
   L.push('');
 
+  const fulls = rows.filter((r) => r.staged.ok && r.staged.full);
+  if (meta.full && fulls.length > 0) {
+    L.push('## 全流程（Stage 2 / 3 / 5）', '');
+    L.push('| 会议 | 调用 S1 / S4 / S2 / S3 / S5 | L2 候选 → 关系（待确认） | L2 填充率 | Stage 3 分路 成功/总 | Stage 3 关系 | Stage 3 填充率 | Stage 5 analysis / 叙述 |');
+    L.push('|---|---|---:|---:|---:|---:|---:|---|');
+    for (const r of fulls) {
+      const f = r.staged.full!;
+      const c = f.callsByStage;
+      const l2 = f.l2.error ? `❌ ${f.l2.error.slice(0, 40)}` : f.l2.skipped ? `跳过：${f.l2.skipped}` : `${f.l2.candidates} → ${f.l2.edges}（${f.l2.proposed}）`;
+      const s3 = f.stage3.error ? `❌ ${f.stage3.error.slice(0, 40)}` : `${f.stage3.groups - f.stage3.failedGroups}/${f.stage3.groups}`;
+      const s5 = f.stage5.error ? `❌ ${f.stage5.error.slice(0, 40)}` : `${f.stage5.analysis ?? '—'} / ${f.stage5.narrative ?? '—'}`;
+      L.push(`| ${r.title.slice(0, 24)} | ${c.stage1} / ${c.stage4} / ${c.stage2} / ${c.stage3} / ${c.stage5} | ${l2} | ${pct(f.l2.fillRate)} | ${s3} | ${f.stage3.relations} | ${pct(f.stage3.fillRate)} | ${s5} |`);
+    }
+    L.push('');
+  }
+
   const ok = rows.filter((r) => r.staged.ok);
   const withO = ok.filter((r) => r.oneshot);
   L.push('## 汇总', '');
@@ -174,7 +233,11 @@ export function renderEvalReport(rows: EvalRow[], meta: { date: string; model: s
   L.push(`| 输出 token | ${k(sum(withO, (r) => r.staged.outputTokens))} | ${k(sum(withO, (r) => r.oneshot!.outputTokens))} |`);
   L.push(`| 耗时合计 | ${sec(sum(withO, (r) => r.staged.ms))} | ${sec(sum(withO, (r) => r.oneshot!.ms))} |`);
   L.push(`| 引文命中（全文逐字，合并计算） | ${hit(pooled(withO.map((r) => r.staged.quoteHitRateTranscript)))} | ${hit(pooled(withO.map((r) => r.oneshot!.quoteHitRateTranscript)))} |`);
-  L.push(`| 节点之间的显式关系 | ${sum(withO, (r) => r.staged.relations)} | ${sum(withO, (r) => r.oneshot!.relations)} |`);
+  L.push(`| 节点之间的显式关系${meta.full ? '（L1）' : ''} | ${sum(withO, (r) => r.staged.relations)} | ${sum(withO, (r) => r.oneshot!.relations)} |`);
+  if (meta.full) {
+    L.push(`| L2 关系（跨会议，含待确认） | ${sum(withO, (r) => r.staged.full?.l2.edges ?? 0)} | 0 |`);
+    L.push(`| Stage 3 关系（解读层 → 骨架） | ${sum(withO, (r) => r.staged.full?.stage3.relations ?? 0)} | 0 |`);
+  }
   L.push(`| 输出截断场次 | 0 | ${withO.filter((r) => r.oneshot!.loss.outputTruncated).length} |`);
   L.push(`| 转写被压缩场次 | 0 | ${withO.filter((r) => r.oneshot!.loss.condensed).length} |`);
   L.push('');

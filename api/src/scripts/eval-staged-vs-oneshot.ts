@@ -9,11 +9,18 @@
 //   npx tsx src/scripts/eval-staged-vs-oneshot.ts --list                 # 只列候选，不调用 LLM
 //   npx tsx src/scripts/eval-staged-vs-oneshot.ts --meetings id1,id2     # 指定会议（≤5）
 //   npx tsx src/scripts/eval-staged-vs-oneshot.ts                        # 自动选：有 oneshot 结果的会议里按字数取 5 场
+//
+// G4.5 --full：staged 跑完整流水线 Stage 0 → 1 → 4 → 1.5 → (2 ∥ 3) → 5 + L3 传播。每场会议在**单独的事务里执行并 ROLLBACK**
+// （真实 LLM 调用照常发生，但本地库不留任何写入；--keep 才提交）；Stage 5 的 wiki 写到临时目录（不碰 data/content-wiki）。
+// 报告写 api/docs/staged-eval-final-<日期>.md。
 
 import 'dotenv/config';
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { query, closePool } from '../db/connection.js';
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { dirname, resolve, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import type pg from 'pg';
+import { query, closePool, getClient } from '../db/connection.js';
+import { propagateRelationChange } from '../modules/meeting-notes/l3/propagation.js';
 import { initLLMRouter } from '../providers/index.js';
 import {
   createPipelineDeps,
@@ -28,6 +35,8 @@ import {
   oneshotLoss,
   stagedCoverage,
   renderEvalReport,
+  fillRate,
+  stagedCallBreakdown,
   type EvalRow,
   type StagedEval,
   type OneshotEval,
@@ -126,12 +135,15 @@ async function oneshotEval(meetingId: string, content: string): Promise<OneshotE
   };
 }
 
-async function stagedEval(deps: ReturnType<typeof createPipelineDeps>, meetingId: string, content: string, workspaceId: string | null): Promise<StagedEval> {
+interface StagedEvalOpts { full: boolean; wikiRoot: string | null; q: (sql: string, p?: any[]) => Promise<{ rows: any[] }> }
+
+async function stagedEval(deps: ReturnType<typeof createPipelineDeps>, meetingId: string, content: string, workspaceId: string | null, opts: StagedEvalOpts = { full: false, wikiRoot: null, q: query as any }): Promise<StagedEval> {
+  const query = opts.q;
   const ins = await query(
     `INSERT INTO mn_runs (scope_kind, scope_id, axis, sub_dims, preset, state, triggered_by, metadata, workspace_id, started_at)
      VALUES ('meeting', $1::uuid, 'all', '{}', 'standard', 'running', 'manual', $2::jsonb, $3, NOW())
      RETURNING id::text AS id`,
-    [meetingId, JSON.stringify({ mode: 'staged', eval: 'G1.6' }), workspaceId],
+    [meetingId, JSON.stringify({ mode: 'staged', eval: opts.full ? 'G4.5' : 'G1.6' }), workspaceId],
   );
   const runId = ins.rows[0].id as string;
   const counter: LLMUsageCounter = { input: 0, output: 0, calls: 0 };
@@ -142,8 +154,20 @@ async function stagedEval(deps: ReturnType<typeof createPipelineDeps>, meetingId
         runId,
         meetingId,
         writeStep: async (_s, _r, label) => { console.log(`  [${meetingId.slice(0, 8)}] ${label}`); },
+        wikiRoot: opts.wikiRoot,
       }),
     );
+    // 脚本里没有 eventBus：L3 传播同步执行，计入耗时
+    let propagation: unknown = null;
+    if (opts.full) {
+      try {
+        const p = await propagateRelationChange(deps.db, { workspaceId, meetingIds: [meetingId], cause: 'eval.G4.5' });
+        propagation = { relations: p.relations, dirtyScopes: p.dirtyScopes.length, needsReview: p.needsReview };
+      } catch (e) {
+        propagation = { error: (e as Error).message };
+      }
+      console.log(`  [${meetingId.slice(0, 8)}] L3 传播：${JSON.stringify(propagation)}`);
+    }
     const ms = Date.now() - t0;
     await query(
       `UPDATE mn_runs SET state = 'succeeded', finished_at = NOW(), cost_ms = $2, cost_tokens = $3,
@@ -177,6 +201,7 @@ async function stagedEval(deps: ReturnType<typeof createPipelineDeps>, meetingId
       relationFillRate: rep.relations.fillRate,
       dropped: rep.dropped,
       retryCalls: rep.retry.calls,
+      full: opts.full ? await fullMetrics(query, meetingId, out) : undefined,
     };
   } catch (e) {
     const msg = (e as Error).message;
@@ -187,6 +212,59 @@ async function stagedEval(deps: ReturnType<typeof createPipelineDeps>, meetingId
       quoteHitRateAnchored: null, quoteHitRateTranscript: { checked: 0, matched: 0, rate: null }, relationFillRate: null,
       dropped: { nodes: 0, fields: 0, relations: 0 }, retryCalls: 0,
     };
+  }
+}
+
+async function fullMetrics(q: StagedEvalOpts['q'], meetingId: string, out: any): Promise<NonNullable<StagedEval['full']>> {
+  const edges = await q(
+    `SELECT src_id::text AS src, dst_id::text AS dst, split_part(prompt_version, '@', 1) AS stage
+       FROM mn_relations
+      WHERE meeting_id = $1::uuid AND status IN ('active', 'proposed')
+        AND (prompt_version LIKE 'stage2@%' OR prompt_version LIKE 'stage3@%')`,
+    [meetingId],
+  );
+  const ends = { stage2: new Set<string>(), stage3: new Set<string>() } as Record<string, Set<string>>;
+  for (const e of edges.rows) { ends[e.stage]?.add(e.src); ends[e.stage]?.add(e.dst); }
+  const ids = Object.values(out.persisted?.ids ?? {}) as Array<{ type: string; id: string }>;
+  const s2 = out.stage2;
+  const s3 = out.stage3;
+  const s5 = out.stage5;
+  return {
+    callsByStage: stagedCallBreakdown({
+      stage1: out.stage1?.stats ?? null,
+      stage4: { retryCalls: out.stage4?.report?.retry?.calls ?? 0 },
+      stage2: s2?.stats ?? null,
+      stage3: s3?.stats ?? null,
+      stage5: s5?.stats ?? null,
+    }),
+    l2: {
+      candidates: s2?.stats?.candidates ?? 0, edges: s2?.stats?.edges ?? 0, proposed: s2?.stats?.proposed ?? 0,
+      fillRate: fillRate(ids.map((x) => x.id), ends.stage2),
+      skipped: s2?.skipped ?? null,
+      error: s2 ? (s2.errors?.[0] ?? null) : 'Stage 2 出错或关闭',
+    },
+    stage3: {
+      groups: s3?.stats?.groups ?? 0, failedGroups: s3?.stats?.failedGroups ?? 0, relations: s3?.stats?.relations ?? 0,
+      fillRate: fillRate(ids.filter((x) => x.type === 'mn.decision').map((x) => x.id), ends.stage3),
+      error: s3 ? null : 'Stage 3 出错或关闭',
+    },
+    stage5: { analysis: s5?.stats?.analysis ?? null, narrative: s5?.stats?.narrative ?? null, error: s5 ? (s5.errors?.[0] ?? null) : 'Stage 5 出错或关闭' },
+  };
+}
+
+/** --full：每场会议一个事务（默认 ROLLBACK），deps.db 绑定到这个连接 */
+async function inTransaction<T>(keep: boolean, fn: (q: StagedEvalOpts['q']) => Promise<T>): Promise<T> {
+  const client: pg.PoolClient = await getClient();
+  try {
+    await client.query('BEGIN');
+    const out = await fn((sql, p) => client.query(sql, p) as any);
+    await client.query(keep ? 'COMMIT' : 'ROLLBACK');
+    return out;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
   }
 }
 
@@ -208,24 +286,65 @@ async function main(): Promise<void> {
   }
   if (picked.length === 0) throw new Error('没有可评估的会议');
 
-  initLLMRouter();
+  if (!a['fake-llm']) initLLMRouter();
   const deps = createPipelineDeps({
     db: createPipelineDBAdapter(query),
     experts: { invoke: async () => ({ success: false, error: 'eval-stub' }) } as any,
     expertApplication: { resolveForMeetingKind: () => null, shouldSkipExpertAnalysis: () => false } as any,
   });
 
+  // --fake-llm：只验证管线 / SQL（不调用真实 LLM，报告写到 --out 或临时文件）
+  if (a['fake-llm']) {
+    (deps as any).llm = {
+      complete: async () => '{}',
+      completeWithSystem: async () => {
+        const c = llmUsageStorage.getStore();
+        if (c) c.calls++;
+        return '{}';
+      },
+    };
+  }
   const rows: EvalRow[] = [];
+  let totalCalls = 0;
   for (const c of picked) {
     const r = await query(`SELECT title, content, workspace_id::text AS ws FROM assets WHERE id = $1`, [c.meetingId]);
     const asset = r.rows[0];
     if (!asset?.content) { console.warn(`跳过 ${c.meetingId}：没有内容`); continue; }
     const content = String(asset.content);
     console.log(`▶ ${c.meetingId.slice(0, 8)} ${asset.title}（${content.length} 字）`);
-    const staged = await stagedEval(deps, c.meetingId, content, asset.ws ?? null);
+    let staged: StagedEval;
+    if (a.full) {
+      const wikiRoot = mkdtempSync(join(tmpdir(), 'staged-eval-wiki-'));
+      try {
+        let sqlErrors = 0;
+        staged = await inTransaction(!!a.keep, async (q0) => {
+          const q: StagedEvalOpts['q'] = async (sql, p) => {
+            try { return await q0(sql, p); } catch (e) { sqlErrors++; console.warn('  SQL 错误：', (e as Error).message.slice(0, 160)); throw e; }
+          };
+          const d = { ...deps, db: createPipelineDBAdapter(q as any), eventBus: undefined } as any;
+          let r = await stagedEval(d, c.meetingId, content, asset.ws ?? null, { full: true, wikiRoot, q });
+          if (!r.ok && /429|rate|timeout|ECONN|socket/i.test(r.error ?? '')) {
+            console.warn(`  重试一次（${r.error}）`);
+            await new Promise((res) => setTimeout(res, 20_000));
+            r = await stagedEval(d, c.meetingId, content, asset.ws ?? null, { full: true, wikiRoot, q });
+          }
+          return r;
+        });
+        if (sqlErrors > 0) console.warn(`  本场事务内 SQL 错误 ${sqlErrors} 条`);
+      } finally {
+        rmSync(wikiRoot, { recursive: true, force: true });
+      }
+      totalCalls += staged.calls;
+    } else {
+      staged = await stagedEval(deps, c.meetingId, content, asset.ws ?? null);
+    }
     const oneshot = await oneshotEval(c.meetingId, content);
     console.log(`  staged: ok=${staged.ok} calls=${staged.calls} nodes=${staged.nodes} rel=${staged.relations} ${staged.error ?? ''}`);
     rows.push({ meetingId: c.meetingId, title: String(asset.title ?? ''), chars: content.length, staged, oneshot });
+    // 每场结束就落一份中间结果（进程中途被杀时不丢已完成的场次）
+    if (a.full) {
+      try { writeFileSync(resolve(process.cwd(), 'docs/.staged-eval-final.partial.json'), JSON.stringify({ totalCalls, rows }, null, 2)); } catch { /* ignore */ }
+    }
   }
 
   const now = new Date();
@@ -233,8 +352,12 @@ async function main(): Promise<void> {
   const md = renderEvalReport(rows, {
     date,
     model: process.env.MN_STAGED_MODEL || process.env.ANTHROPIC_MODEL || '(router 默认)',
+    full: !!a.full,
+    notes: a.full ? [`本次真实 LLM 调用合计 ${totalCalls} 次（含重试）；每场会议在单独事务中执行${a.keep ? '并提交' : '后 ROLLBACK，本地库无残留'}；wiki 写入临时目录后删除。`] : [],
   });
-  const outPath = typeof a.out === 'string' ? resolve(a.out) : resolve(process.cwd(), `docs/staged-eval-${date}.md`);
+  const outPath = typeof a.out === 'string'
+    ? resolve(a.out)
+    : resolve(process.cwd(), a.full ? `docs/staged-eval-final-${date}.md` : `docs/staged-eval-${date}.md`);
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, md);
   writeFileSync(outPath.replace(/\.md$/, '.json'), JSON.stringify(rows, null, 2));

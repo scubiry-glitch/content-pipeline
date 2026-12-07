@@ -52,6 +52,8 @@ live Postgres). Not regressions introduced by this branch.
 | G4.2 Stage 5 渲染 | 490 / 490 🟢 | 935 / 935 🟢（97 文件） | 新增 `staged-stage5.test.ts` 13 个（LLM 全 mock，wiki 写临时目录）；`staged-runner.test.ts` 新增 1 个（Stage 5 接入 / 出错不失败 / 开关），Stage 4 用例的调用计数排除 Stage 5 叙述调用，runEngine 用例断言传 wikiRoot |
 | G4.3 CEO L4 改造 | 490 / 490 🟢 | 947 / 947 🟢（98 文件） | 新增 `tests/unit/ceo-l4.test.ts` 12 个（L3 上下文、按 axis 渲染、决策标签映射、dirty 标记 / 清除、批注层真实 mn id、传播写 CEO dirty；LLM 全 mock） |
 | G4.4 回填脚本 | 504 / 504 🟢 | 961 / 961 🟢（99 文件） | 新增 `meeting-notes/staged-backfill.test.ts` 14 个（参数必填 / limit 上限 / dry-run 默认、预估、目标选择 SQL、分批限流、token 预算、连续失败中止、l3 档；LLM / DB 全 mock） |
+| 修正 Stage 4 分批修复 | 506 / 506 🟢 | 963 / 963 🟢 | `staged-stage4.test.ts` 新增 2 个（分批调用、截断输出抢救） |
+| G4.5 最终评估 | 509 / 509 🟢 | 966 / 966 🟢（99 文件） | `staged-eval.test.ts` 新增 3 个（fillRate、分 stage 调用数、full 报告渲染）；评估脚本真实调用 LLM 5 场（不在单测里） |
 
 ---
 

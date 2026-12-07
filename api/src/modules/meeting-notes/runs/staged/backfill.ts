@@ -106,7 +106,7 @@ const num = (env: Env, k: string, d: number) => {
 };
 
 /**
- * 单场会议的量级估算。系数是粗估（G1.6 / G4.5 实测量级），可用 env 覆盖：
+ * 单场会议的量级估算。系数按 G4.5 实测（5 场 49 次调用、666k / 64k token）校准，可用 env 覆盖：
  * MN_BACKFILL_TOKENS_PER_CHAR（默认 0.75）。Stage 1 每段 ≤2 万字；Stage 3 转写上限 8 万字 × 分路数。
  */
 export function estimateMeeting(chars: number, mode: BackfillMode, env: Env = process.env): CallEstimate {
@@ -117,9 +117,10 @@ export function estimateMeeting(chars: number, mode: BackfillMode, env: Env = pr
   const segments = Math.max(1, Math.ceil(chars / 20_000));
   const branches = stage3BranchesFromEnv(env as NodeJS.ProcessEnv);
   const s3Chars = Math.min(chars, DEFAULT_STAGE3_MAX_CHARS);
-  const s1 = { calls: segments, inputTokens: Math.round(chars * tpc) + segments * 4_000, outputTokens: segments * 3_000 };
-  const s4 = { calls: 1, inputTokens: 8_000, outputTokens: 2_500 };
-  const s3 = { calls: branches, inputTokens: branches * (Math.round(s3Chars * tpc) + 5_000), outputTokens: branches * 3_500 };
+  const s1 = { calls: segments, inputTokens: Math.round(chars * tpc) + segments * 4_000, outputTokens: segments * 2_500 };
+  // Stage 4 修复按 ≤10 条一批，G4.5 实测约每段 1 批
+  const s4 = { calls: segments, inputTokens: segments * 6_000, outputTokens: segments * 1_500 };
+  const s3 = { calls: branches, inputTokens: branches * (Math.round(s3Chars * tpc) + 5_000), outputTokens: branches * 1_800 };
   const s5 = { calls: 1, inputTokens: 3_000, outputTokens: 800 };
   const parts = [s1, s4, stage2, s3, s5];
   return {

@@ -8,6 +8,8 @@ import {
   oneshotLoss,
   stagedCoverage,
   renderEvalReport,
+  fillRate,
+  stagedCallBreakdown,
   type EvalRow,
 } from '../../../src/modules/meeting-notes/runs/staged/evalReport.js';
 
@@ -80,5 +82,50 @@ describe('renderEvalReport', () => {
   it('staged 失败的会议在表格里标出错误', () => {
     const bad = { ...row, staged: { ...row.staged, ok: false, error: 'LLM 401' } };
     expect(renderEvalReport([bad], { date: 'd', model: 'm' })).toContain('LLM 401');
+  });
+});
+
+describe('G4.5 · 全流程（Stage 0–5）评估', () => {
+  it('fillRate：节点中至少有一条边的占比；没有节点为 null', () => {
+    expect(fillRate(['a', 'b', 'c', 'd'], new Set(['a', 'c', 'x']))).toBe(0.5);
+    expect(fillRate([], new Set(['a']))).toBeNull();
+  });
+
+  it('stagedCallBreakdown：按 stage 统计调用次数', () => {
+    const b = stagedCallBreakdown({
+      stage1: { calls: 4 },
+      stage4: { retryCalls: 2 },
+      stage2: { calls: 1 },
+      stage3: { calls: 5 },
+      stage5: { llmCalls: 1 },
+    });
+    expect(b).toEqual({ stage1: 4, stage4: 2, stage2: 1, stage3: 5, stage5: 1, total: 13 });
+    const none = stagedCallBreakdown({ stage1: { calls: 1 }, stage4: { retryCalls: 0 }, stage2: null, stage3: null, stage5: null });
+    expect(none).toEqual({ stage1: 1, stage4: 0, stage2: 0, stage3: 0, stage5: 0, total: 1 });
+  });
+
+  it('full 模式：标题、全流程表（L2 / Stage 3 / Stage 5）与汇总行', () => {
+    const base = {
+      meetingId: 'm-1', title: '周会', chars: 33684,
+      staged: {
+        ok: true, error: null, segments: 2, coveragePct: 100, failedSegments: 0, calls: 9, inputTokens: 90000, outputTokens: 15000, ms: 120000,
+        nodes: 20, relations: 8, quoteHitRateAnchored: 0.9, quoteHitRateTranscript: { checked: 18, matched: 17, rate: 0.944 },
+        relationFillRate: 0.6, dropped: { nodes: 1, fields: 2, relations: 0 }, retryCalls: 1,
+        full: {
+          callsByStage: { stage1: 2, stage4: 1, stage2: 1, stage3: 4, stage5: 1, total: 9 },
+          l2: { candidates: 22, edges: 5, proposed: 2, fillRate: 0.25, skipped: null, error: null },
+          stage3: { groups: 4, failedGroups: 0, relations: 7, fillRate: 0.4, error: null },
+          stage5: { analysis: 'written', narrative: true, error: null },
+        },
+      },
+      oneshot: null,
+    } as EvalRow;
+    const md = renderEvalReport([base], { date: '2026-12-07', model: 'm', full: true });
+    expect(md).toContain('最终评估');
+    expect(md).toMatch(/## 全流程/);
+    expect(md).toContain('25.0%');
+    expect(md).toContain('40.0%');
+    expect(md).toMatch(/L2 关系/);
+    expect(md).toMatch(/Stage 3 关系/);
   });
 });
