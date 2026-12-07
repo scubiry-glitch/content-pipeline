@@ -152,6 +152,32 @@ describe('runStage4（mock LLM 修复）', () => {
     expect(r.report.issues.some((i) => /timeout/.test(i))).toBe(true);
   });
 
+  it('修复按批调用（batchSize），每批各自解析', async () => {
+    const seen: string[] = [];
+    const completeWithSystem = vi.fn(async (_sys: string, user: string) => {
+      seen.push(user);
+      const fixes = [];
+      if (user.includes('D01')) fixes.push({ id: 'D01', quote: '那就先加 200 万预算', anchorTurns: [3] });
+      return JSON.stringify({ fixes });
+    });
+    const r = await runStage4({ llm: { completeWithSystem } } as any, { skeleton: broken(), stage0: s0, batchSize: 2 });
+    expect(completeWithSystem).toHaveBeenCalledTimes(2);
+    expect(seen[0]).toContain('D01');
+    expect(seen[1]).not.toContain('D01');
+    expect(r.skeleton.decisions[0].quote).toBe('那就先加 200 万预算');
+    expect(r.report.retry).toMatchObject({ attempted: 3, fixed: 1, calls: 2 });
+  });
+
+  it('修复输出被截断时，抢救已完整输出的条目', async () => {
+    const completeWithSystem = vi.fn(async () =>
+      '{"fixes":[{"id":"D01","quote":"那就先加 200 万预算","anchorTurns":[3]},{"id":"C01","quote":"我会尽快',
+    );
+    const r = await runStage4({ llm: { completeWithSystem } } as any, { skeleton: broken(), stage0: s0 });
+    expect(r.skeleton.decisions[0].quote).toBe('那就先加 200 万预算');
+    expect(r.report.retry.fixed).toBe(1);
+    expect(r.report.issues.some((i) => /截断|抢救/.test(i))).toBe(true);
+  });
+
   it('没有不合格字段时不调用 LLM；retry=false 时也不调用', async () => {
     const completeWithSystem = vi.fn();
     const a = await runStage4({ llm: { completeWithSystem } } as any, { skeleton: good(), stage0: s0 });

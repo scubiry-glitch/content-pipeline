@@ -8,7 +8,7 @@
 // 2. 证据校验：
 //    - anchorTurns 只保留存在的 turn；一个都不剩 → 记 anchorTurns failure
 //    - quote 必须逐字出现在 anchor turn 原文里（忽略空白 / 标点 / 全半角差异，可跨相邻 anchor）→ 否则记 quote failure
-// 3. 不合格字段一次性打回 LLM 修复（最多 1 次调用）；仍不合格：quote 置空，anchor 无效的节点/关系丢弃（连带关系）
+// 3. 不合格字段打回 LLM 修复（每个字段只修 1 次；按 MN_STAGED_STAGE4_BATCH 条一批调用，默认 10，截断输出抢救完整条目）；仍不合格：quote 置空，anchor 无效的节点/关系丢弃（连带关系）
 // 4. 产出 qualityReport：引文命中率、关系填充率、丢弃数、重试统计
 //
 // 说明：ADR 把 Stage 4 放在 Stage 3 之后；Phase 1 没有 Stage 3，先在 Stage 1 → 1.5 之间校验骨架，
@@ -335,15 +335,35 @@ export function buildRepairUserPrompt(sk: MergedSkeleton, stage0: Stage0Result, 
   return blocks.join('\n\n');
 }
 
+/** 修复调用每批条数（MN_STAGED_STAGE4_BATCH，默认 10） */
+export function repairBatchSizeFromEnv(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.MN_STAGED_STAGE4_BATCH);
+  return Number.isInteger(n) && n >= 1 ? n : 10;
+}
+
+/** 输出被截断（不是合法 JSON）时，取出所有已经完整输出的 {"id": …} 对象 */
+export function salvageFixes(raw: string): Array<{ id?: unknown; anchorTurns?: unknown; quote?: unknown }> {
+  const out: Array<{ id?: unknown; anchorTurns?: unknown; quote?: unknown }> = [];
+  const re = /\{[^{}]*"id"\s*:[^{}]*\}/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(raw))) {
+    try {
+      const o = JSON.parse(m[0]);
+      if (o && typeof o.id === 'string') out.push(o);
+    } catch { /* 不完整，跳过 */ }
+  }
+  return out;
+}
+
 export interface Stage4Result {
   skeleton: MergedSkeleton;
   report: QualityReport;
 }
 
-/** 校验 + 至多 1 次修复调用 + 丢弃仍不合格的字段 */
+/** 校验 + 按批修复（每个字段只修 1 次）+ 丢弃仍不合格的字段 */
 export async function runStage4(
   deps: Pick<MeetingNotesDeps, 'llm'>,
-  args: { skeleton: MergedSkeleton; stage0: Stage0Result; retry?: boolean; maxTokens?: number },
+  args: { skeleton: MergedSkeleton; stage0: Stage0Result; retry?: boolean; maxTokens?: number; batchSize?: number },
 ): Promise<Stage4Result> {
   const { stage0 } = args;
   const v = validateSkeleton(args.skeleton, stage0);
@@ -364,19 +384,32 @@ export async function runStage4(
 
   if (failures.length > 0 && args.retry !== false) {
     retry.attempted = failures.length;
-    retry.calls = 1;
     let fixes: Array<{ id?: unknown; anchorTurns?: unknown; quote?: unknown }> = [];
-    try {
-      const raw = await deps.llm.completeWithSystem(buildRepairSystemPrompt(), buildRepairUserPrompt(sk, stage0, failures), {
-        temperature: 0.1,
-        maxTokens: args.maxTokens ?? 3000,
-        responseFormat: 'json',
-      });
-      const j = safeJsonParse<any>(String(raw ?? ''), null);
-      if (j && Array.isArray(j.fixes)) fixes = j.fixes;
-      else c.issues.push('Stage 4 修复输出不可解析');
-    } catch (e) {
-      c.issues.push(`Stage 4 修复调用失败：${(e as Error).message}`);
+    // 按批修复（默认每批 ≤10 条）：一次塞 30+ 条时输出容易被 maxTokens 截断、整批不可解析（G1.6 实测）
+    const size = Math.max(1, args.batchSize ?? repairBatchSizeFromEnv());
+    for (let i = 0; i < failures.length; i += size) {
+      const batch = failures.slice(i, i + size);
+      retry.calls += 1;
+      try {
+        const raw = String(
+          (await deps.llm.completeWithSystem(buildRepairSystemPrompt(), buildRepairUserPrompt(sk, stage0, batch), {
+            temperature: 0.1,
+            maxTokens: args.maxTokens ?? 3000,
+            responseFormat: 'json',
+          })) ?? '',
+        );
+        const j = safeJsonParse<any>(raw, null);
+        if (j && Array.isArray(j.fixes)) fixes = fixes.concat(j.fixes);
+        else {
+          const salvaged = salvageFixes(raw);
+          if (salvaged.length > 0) {
+            fixes = fixes.concat(salvaged);
+            c.issues.push(`Stage 4 修复输出被截断，抢救 ${salvaged.length} 条`);
+          } else c.issues.push('Stage 4 修复输出不可解析');
+        }
+      } catch (e) {
+        c.issues.push(`Stage 4 修复调用失败：${(e as Error).message}`);
+      }
     }
     const byId = new Map<string, (typeof fixes)[number]>();
     for (const f of fixes) if (f && typeof f.id === 'string') byId.set(f.id.trim().toUpperCase(), f);

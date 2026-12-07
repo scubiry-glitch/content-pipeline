@@ -2,7 +2,7 @@
 //
 // Stage 0  准备上下文 ─── 纯代码（stage0.ts）
 // Stage 1  骨架抽取 ───── LLM（stage1.ts）
-// Stage 4  校验 ───────── 纯代码 + 至多 1 次修复调用（stage4.ts）；Phase 1 先放在 1 → 1.5 之间，保证落库节点有有效证据
+// Stage 4  校验 ───────── 纯代码 + 按批修复调用（每字段 1 次，stage4.ts）；Phase 1 先放在 1 → 1.5 之间，保证落库节点有有效证据
 // Stage 1.5 身份解析 ──── 纯代码 + 落库（stage15.ts）
 // Stage 2  跨会议对齐 ─── 代码召回（stage2Recall.ts）+ LLM 判定，只写 L2 边（stage2.ts）；
 //                         MN_STAGED_STAGE2=0 关闭；出错只记 metadata，不让 run 失败
