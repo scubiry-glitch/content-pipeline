@@ -719,6 +719,7 @@ export class RunEngine {
     // per-run LLM provider/model 覆盖（仅 api-oneshot 消费）；execute() 时透传 params.provider
     if (req.provider?.trim()) initialMeta.provider = req.provider.trim();
     if (req.model?.trim()) initialMeta.model = req.model.trim();
+    if (req.modeDecision) initialMeta.modeDecision = req.modeDecision;
 
     // 改动三 (DAG)：stage / depends_on / trigger_meeting_id 为可选字段
     // claude-cli / api-oneshot 模式强制 stage=NULL（一次性跑全部，不参与 DAG 校验）

@@ -7,6 +7,8 @@
 // 区别仅在 pathPrefix option：默认 '/meeting-note-sources' 保留历史兼容；
 // 新路由注册时传 pathPrefix: '/sources' 获得更短 URL。
 
+import { decideUploadMode, parseImportantField } from '../runs/modePolicy.js';
+import { classifyMeeting } from './meetingClassifier.js';
 import type { FastifyInstance, FastifyPluginOptions } from 'fastify';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -72,11 +74,6 @@ const VALID_RUN_MODES = ['multi-axis', 'claude-cli', 'api-oneshot', 'staged'] as
 const VALID_PRESETS = ['lite', 'standard', 'max'] as const;
 type RunModeT = typeof VALID_RUN_MODES[number];
 type PresetT = typeof VALID_PRESETS[number];
-
-function pickRunMode(value: string | undefined, fallback: RunModeT): RunModeT | null {
-  if (value === undefined || value === '') return fallback;
-  return (VALID_RUN_MODES as readonly string[]).includes(value) ? (value as RunModeT) : null;
-}
 
 function pickPreset(value: string | undefined, fallback: PresetT): PresetT | null {
   if (value === undefined || value === '') return fallback;
@@ -520,10 +517,6 @@ export async function meetingNotesRoutes(
 
     // 分析参数：请求级 > source.config.defaults > 系统默认
     const sourceDefaults = ((source.config as any)?.defaults ?? {}) as Record<string, any>;
-    const fallbackMode: RunModeT =
-      typeof sourceDefaults.mode === 'string' && (VALID_RUN_MODES as readonly string[]).includes(sourceDefaults.mode)
-        ? (sourceDefaults.mode as RunModeT)
-        : 'api-oneshot';
     const fallbackPreset: PresetT =
       typeof sourceDefaults.preset === 'string' && (VALID_PRESETS as readonly string[]).includes(sourceDefaults.preset)
         ? (sourceDefaults.preset as PresetT)
@@ -534,11 +527,21 @@ export async function meetingNotesRoutes(
     const requestedAxisRaw = fieldValue((mp as any).fields, 'axis') ?? '';
     const requestedExpertRolesRaw = fieldValue((mp as any).fields, 'expertRoles');
 
-    const runMode = pickRunMode(requestedMode, fallbackMode);
-    if (runMode === null) {
+    // 模式：请求显式 > 来源默认 > 策略（重要会议 → claude-cli，其余 → staged；见 runs/modePolicy.ts）
+    const modeResult = decideUploadMode({
+      requestedMode: requestedMode ?? null,
+      sourceDefaultMode: typeof sourceDefaults.mode === 'string' ? sourceDefaults.mode : null,
+      important: parseImportantField(fieldValue((mp as any).fields, 'important')),
+      title: originalFilename,
+      content,
+      meetingKind: classifyMeeting(originalFilename, content).kind,
+    });
+    if (!modeResult.ok) {
       reply.status(400);
-      return { error: 'Bad Request', message: `invalid mode (allowed: ${VALID_RUN_MODES.join('/')})` };
+      return { error: 'Bad Request', message: modeResult.error };
     }
+    const runMode = modeResult.mode as RunModeT;
+    const modeDecision = modeResult.decision;
     const runPreset = pickPreset(requestedPreset, fallbackPreset);
     if (runPreset === null) {
       reply.status(400);
@@ -616,6 +619,7 @@ export async function meetingNotesRoutes(
               preset: runPreset,
               triggeredBy: 'auto',
               mode: runMode,
+              modeDecision: modeDecision ?? undefined,
               expertRoles: runExpertRoles && typeof runExpertRoles === 'object' ? runExpertRoles : undefined,
               workspaceId: effectiveWorkspaceId ?? undefined,
               triggerMeetingId: assetId,

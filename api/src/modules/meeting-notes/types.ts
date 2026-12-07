@@ -215,6 +215,8 @@ export interface EnqueueRunRequest {
   model?: string;
   /** 当前请求所在 workspace；不传时由 mn_runs 表的 DEFAULT (default ws) 兜底 */
   workspaceId?: string;
+  /** 模式由策略自动决定时的依据（runs/modePolicy.ts）；写入 metadata.modeDecision，cp 失败兜底据此判断 */
+  modeDecision?: { mode: RunMode; important: boolean; importanceSource: 'manual' | 'auto'; auto: true; reason: string };
   /**
    * 改动三 (DAG)：可选 stage 标识。
    * - undefined（默认）：走老路径，不参与 DAG 校验，与历史完全兼容
