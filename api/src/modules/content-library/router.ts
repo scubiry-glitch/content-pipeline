@@ -30,8 +30,11 @@ import { currentWorkspaceId } from '../../db/repos/withWorkspace.js';
 import { authenticate } from '../../middleware/auth.js';
 import { dirname } from 'node:path';
 
+import { knowledgeRoutes } from './routes/knowledge.js';
+
 export function createRouter(engine: ContentLibraryEngine): FastifyPluginAsync {
   return async function contentLibraryRoutes(fastify: FastifyInstance) {
+    await fastify.register(knowledgeRoutes);
 
     // ============================================================
     // v7.3: Pipeline 统一统计 (流水线可视化页面)

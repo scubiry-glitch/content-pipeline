@@ -116,6 +116,7 @@ import { getDirectoryWatcherService } from './services/directoryWatcher.js';
 import { initLLMRouter, isClaudeCodeEnvironment } from './providers/index.js';
 import { ensureDbPoolConnected, ensureRuntimePerformanceIndexes, initDatabase, setupAuthSchema } from './db/connection.js';
 import { ensureCeoModuleSchema } from './db/ensureCeoSchema.js';
+import { ensureKnowledgeSchema } from './db/ensureKnowledgeSchema.js';
 import { ensureMeetingNotesModuleSchema } from './db/ensureMeetingNotesSchema.js';
 import { printAPICheckReport, validateRequiredConfig } from './services/apiCheck.js';
 
@@ -430,6 +431,7 @@ async function main() {
           //      mn_scopes.dirty_at 缺列，bindMeeting 全部 500。静默 warning ≠ 安全降级。
           await ensureMeetingNotesModuleSchema(query);
           await ensureCeoModuleSchema(query);
+          await ensureKnowledgeSchema(query);
         }
         // 账号体系基础表幂等建表 + 种子（与 DB_AUTO_MIGRATE 解耦：始终保证 auth 可用）
         try {

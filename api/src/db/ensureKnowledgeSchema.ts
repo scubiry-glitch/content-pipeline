@@ -1,0 +1,10 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const migrations = ['010-knowledge-taxonomy.sql'];
+export async function ensureKnowledgeSchema(query: (sql: string) => Promise<unknown>) {
+  const dir = ['src/modules/content-library/migrations', 'api/src/modules/content-library/migrations', 'content-library-migrations']
+    .find(path => existsSync(resolve(path, migrations[0])));
+  if (!dir) throw new Error('Content library migrations directory missing');
+  for (const file of migrations) await query(readFileSync(resolve(dir, file), 'utf8'));
+}

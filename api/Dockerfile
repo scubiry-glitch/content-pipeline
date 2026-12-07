@@ -19,6 +19,7 @@ RUN npm ci --only=production && npm cache clean --force
 COPY dist ./dist
 # meeting-notes：initDatabase 在运行时读取 001–009 SQL（dist 不含 src）
 COPY src/modules/meeting-notes/migrations ./meeting-notes-migrations
+COPY src/modules/content-library/migrations ./content-library-migrations
 
 # Create directories for uploads and logs
 RUN mkdir -p uploads logs

@@ -42,16 +42,16 @@
 | P1.7 /api/v1 契约 + 跨域认证 | ✅ | `2f9f7f22` | 新增独立 `/api/v1` 契约路由（`meetings`、`meetings/:id`、`ledger/:kind`、`ceo/rooms/:room/summary`，全带 `ViewMeta` 与显式 `workspaceId`）；`auth.ts` 支持 `Authorization: Bearer`；`corsConfig.ts` 支持 `CORS_ALLOWED_ORIGINS` 白名单；`webapp/src/api/client.ts` 支持 `VITE_API_BASE` + Bearer；OpenAPI 快照 + 跨域模拟冒烟 8/8 通过 |
 | P1.8 legacy 引擎物理隔离 | ✅ | `cbe3b584` | 将 `oneshotRunner`、`claudeCliRunner`、`persistClaudeAxes`、`persistClaudeFacts` 迁入 `meeting-notes/runs/legacy/`，原路径保留 1 行兼容 re-export；在 `module-contracts.test.ts` 新增规则 4 禁止 `runs/staged/**` 与 `kernel/**` 引用 `runs/legacy/**`；全量测试 **120 文件 / 1073 用例全绿（0 失败）** |
 | P1.9 staged 试点 + L2 抽样 🧑💰 | 🟡 | `HEAD` | 已选定管理员 `Default`（`61307c1b-f493-45d2-803d-1250ad26c14c`）为试点工作区；`modePolicy.ts` 新增 `MN_STAGED_PILOT_WORKSPACES` 按工作区启用 `staged` 并写入本地 `api/.env`；顺手修复 `/api/v1/meetings` 改读 `v_mn_meeting`；待积累 ≥5 场新会议后重跑 `why-baseline.ts --sample 30` 供人工标注 |
-| P2.1 routes/ 拆壳 + 前端 shared/ | ⬜ | | |
-| P2.2 议题视图后端 | ⬜ | | |
-| P2.3 议题视图前端 | ⬜ | | |
-| P2.4 人物单页 | ⬜ | | |
-| P2.5 内联复核 + 数据源指示条 | ⬜ | | |
-| P3.1 每日焦点 / 每周复盘 | ⬜ | | |
-| P3.2 保密分级 + 外发门禁 | ⬜ | | |
-| P3.3 飞书每日推送 🧑 | ⬜ | | |
-| P3.4 规划页面 | ⬜ | | |
-| P4.1 领域骨架 | ⬜ | | |
+| P2.1 routes/ 拆壳 + 前端 shared/ | ✅ | f13fe9f6 | 已合入 main |
+| P2.2 议题视图后端 | ✅ | 7c3a233b | 已合入 main |
+| P2.3 议题视图前端 | ✅ | 9a9256f6 | 已合入 main |
+| P2.4 人物单页 | ✅ | 8c9b9c16 | 已合入 main |
+| P2.5 内联复核 + 数据源指示条 | ✅ | 15c4c96f | 已合入 main |
+| P3.1 每日焦点 / 每周复盘 | ✅ | 09321ded | 在 feat/adr006-p3 |
+| P3.2 保密分级 + 外发门禁 | ✅ | 771d3fba | 在 feat/adr006-p3 |
+| P3.3 飞书每日推送 🧑 | 🟡 | bb01ce03 | 测试卡已投递；群内实际收件待确认 |
+| P3.4 规划页面 | 🟡 | 6521ecc4 | 已提供登录保护的临时公网入口；用户自报规划耗时未测 |
+| P4.1 领域骨架 | ✅ |  | 三级 UUID、改名留别名、奠基文档保护；本地迁移两遍，数据库与隔离守卫 5/5 通过 |
 | P4.2 Facet + 待确认主体队列 | ⬜ | | |
 | P4.3 多源轻量 L1 入库 | ⬜ | | |
 | P4.4 lineage 归属转移 + 故事线 🧑 | ⬜ | | |
