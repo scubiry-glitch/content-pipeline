@@ -1647,7 +1647,8 @@ export class RunEngine {
                    'factsWritten', $6::int,
                    'wikiSourceWritten', $7::boolean,
                    'participantsResolved', $8::int
-                 )
+                 ),
+                 'cliThinking', $9::jsonb
                ) WHERE id = $1`,
               [
                 payload.runId,
@@ -1658,6 +1659,10 @@ export class RunEngine {
                 Array.isArray(cliResult.facts) ? cliResult.facts.length : 0,
                 Boolean((cliResult.wikiMarkdown as any)?.sourceEntry),
                 Object.keys(cliPersonMap).length,
+                // 思考过程：截到 2 万字，供排查 / 评估 thinking 是否有用
+                JSON.stringify(cliResult.thinking
+                  ? { blocks: cliResult.thinking.blocks, chars: cliResult.thinking.text.length, text: cliResult.thinking.text.slice(0, 20_000) }
+                  : null),
               ],
             );
           } catch (e) {
