@@ -334,3 +334,7 @@
 | I0.5 | 补测 WHY v2.0 成功标准中的基线数值 | WHY.md 的"待测"项都填上实测值 |
 
 完成 Iteration 0 后，再按 §5 的 Iteration 1–4 推进；Iteration 1 中的多租户条目以 I0.2 为前提。
+
+> 可执行的 goal 拆分见 [006-execution-plan.md](./006-execution-plan.md)，进度记录在 [006-execution-progress.md](./006-execution-progress.md)。
+>
+> **修订（2026-12-07）**：评审第 1 条（租户隔离）的重活拆成独立的 [租户隔离线](./006-tenancy-track.md)，不再挡在 Iteration 0。主线只保留守卫测试和"新表必须带 `workspace_id`"的约定；隔离线必须在第二个真实用户或首个私有部署上线前完成。
