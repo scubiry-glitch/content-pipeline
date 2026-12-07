@@ -3874,6 +3874,8 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         triggerMeetingId: typeof body.triggerMeetingId === 'string' ? body.triggerMeetingId : undefined,
         expertRoles,
         workspaceId: currentWorkspaceId(request) ?? undefined,
+        workerHint: typeof body.workerHint === 'string' ? body.workerHint : undefined,
+        skipDuplicateMeetings: typeof body.skipDuplicateMeetings === 'boolean' ? body.skipDuplicateMeetings : undefined,
       });
       if (!r.ok) reply.status(400);
       return r;

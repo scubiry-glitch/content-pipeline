@@ -235,6 +235,8 @@ export interface EnqueueRunRequest {
    * 缺省 = 非手动触发时检查；true 强制检查；false 不检查。
    */
   skipDuplicateMeetings?: boolean;
+  /** 指定执行的 worker（写 metadata.workerHint，路由时短路所有规则），如批量归档全部交给笔记本 'laptop-worker' */
+  workerHint?: string;
 }
 
 export interface RunRecord {
