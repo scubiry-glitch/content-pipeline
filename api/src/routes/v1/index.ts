@@ -390,6 +390,7 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
       if (!wsId) return reply.code(422).send({ error: 'Workspace Required', code: 'NO_WORKSPACE' });
       const body = (request.body ?? {}) as {
         scopeId?: string | null;
+        chatId?: string | null;
         webhookUrl?: string | null;
         destinationLabel?: string | null;
         dryRun?: boolean;
@@ -402,9 +403,10 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
         return await pushDailyFocusToFeishu(db, {
           workspaceId: wsId,
           bundle,
+          chatId: body.chatId ?? null,
           webhookUrl: body.webhookUrl ?? null,
           destinationLabel: body.destinationLabel ?? null,
-          dryRun: body.dryRun !== false && !body.webhookUrl && !process.env.CEO_FEISHU_DAILY_WEBHOOK_URL,
+          dryRun: body.dryRun,
           actorId: actor,
           humanConfirmed: Boolean(body.humanConfirmed),
           confirmedBy: body.humanConfirmed ? actor : null,

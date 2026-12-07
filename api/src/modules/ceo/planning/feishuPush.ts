@@ -1,5 +1,8 @@
 // api/src/modules/ceo/planning/feishuPush.ts
 // 飞书每日焦点推送 & Markdown 导出（统一经由 kernel/egress 门禁 + OutboxEventBus，ADR-006 P3.2 / P3.3）
+// 支持两种飞书通道：
+//   1) 飞书开放平台应用机器人（FEISHU_APP_ID + FEISHU_APP_SECRET + chat_id，如 oc_xxx）
+//   2) 飞书自定义群机器人 Webhook（CEO_FEISHU_DAILY_WEBHOOK_URL）
 
 import type { DatabaseAdapter } from '../types.js';
 import {
@@ -15,6 +18,9 @@ export const CEO_DAILY_PUSHED_EVENT = 'ceo.planning.daily_pushed';
 export interface FeishuPushOptions {
   workspaceId: string;
   bundle: PlanningBundle;
+  chatId?: string | null;
+  appId?: string | null;
+  appSecret?: string | null;
   webhookUrl?: string | null;
   destinationLabel?: string | null;
   actorId?: string | null;
@@ -29,9 +35,12 @@ export interface FeishuPushOptions {
 
 export interface FeishuPushResult {
   gate: EgressCheckResult;
+  mode: 'chat_api' | 'webhook' | 'dry_run';
+  destination: string;
   dryRun: boolean;
   delivered: boolean;
   httpStatus: number | null;
+  messageId?: string | null;
   card: Record<string, unknown>;
 }
 
@@ -73,21 +82,9 @@ export function buildFeishuDailyFocusCard(
 
   const sc = bundle.weeklyReview.commitmentScorecard;
   const elements: Array<Record<string, unknown>> = [
-    {
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: `**${bundle.weeklyReview.headline}**`,
-      },
-    },
+    { tag: 'div', text: { tag: 'lark_md', content: `**${bundle.weeklyReview.headline}**` } },
     { tag: 'hr' },
-    {
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: focusLines.join('\n\n'),
-      },
-    },
+    { tag: 'div', text: { tag: 'lark_md', content: focusLines.join('\n\n') } },
     { tag: 'hr' },
     {
       tag: 'note',
@@ -127,14 +124,66 @@ export function buildFeishuDailyFocusCard(
   };
 }
 
+async function sendViaFeishuChatApi(
+  doFetch: typeof fetch,
+  args: { appId: string; appSecret: string; chatId: string; card: Record<string, unknown> },
+): Promise<{ httpStatus: number; messageId: string | null }> {
+  const tokenRes = await doFetch('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ app_id: args.appId, app_secret: args.appSecret }),
+  });
+  const tokenJson = (await tokenRes.json().catch(() => ({}))) as {
+    code?: number;
+    msg?: string;
+    tenant_access_token?: string;
+  };
+  if (!tokenRes.ok || !tokenJson.tenant_access_token) {
+    throw new Error(`Feishu tenant_access_token failed (HTTP ${tokenRes.status}, code=${tokenJson.code ?? 'n/a'}): ${tokenJson.msg ?? ''}`);
+  }
+
+  const msgRes = await doFetch('https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${tokenJson.tenant_access_token}`,
+    },
+    body: JSON.stringify({
+      receive_id: args.chatId,
+      msg_type: 'interactive',
+      content: JSON.stringify(args.card.card ?? args.card),
+    }),
+  });
+  const msgJson = (await msgRes.json().catch(() => ({}))) as {
+    code?: number;
+    msg?: string;
+    data?: { message_id?: string };
+  };
+  if (!msgRes.ok || (msgJson.code !== undefined && msgJson.code !== 0)) {
+    throw new Error(`Feishu im/v1/messages failed (HTTP ${msgRes.status}, code=${msgJson.code ?? 'n/a'}): ${msgJson.msg ?? ''}`);
+  }
+  return { httpStatus: msgRes.status, messageId: msgJson.data?.message_id ?? null };
+}
+
 export async function pushDailyFocusToFeishu(
   db: DatabaseAdapter,
   opts: FeishuPushOptions,
 ): Promise<FeishuPushResult> {
   const card = buildFeishuDailyFocusCard(opts.bundle, { appBaseUrl: opts.appBaseUrl });
   const items = collectBundleEgressItems(opts.bundle);
+
+  const chatId = (opts.chatId ?? process.env.CEO_FEISHU_DAILY_CHAT_ID ?? '').trim();
+  const appId = (opts.appId ?? process.env.FEISHU_APP_ID ?? process.env.LARK_APP_ID ?? '').trim();
+  const appSecret = (opts.appSecret ?? process.env.FEISHU_APP_SECRET ?? process.env.LARK_APP_SECRET ?? '').trim();
   const webhookUrl = (opts.webhookUrl ?? process.env.CEO_FEISHU_DAILY_WEBHOOK_URL ?? '').trim();
-  const destination = opts.destinationLabel || (webhookUrl ? 'feishu-webhook' : 'feishu-dry-run');
+
+  const canChatApi = Boolean(chatId && appId && appSecret);
+  const canWebhook = Boolean(webhookUrl);
+  const mode: 'chat_api' | 'webhook' | 'dry_run' =
+    opts.dryRun ? 'dry_run' : canChatApi ? 'chat_api' : canWebhook ? 'webhook' : 'dry_run';
+  const destination =
+    opts.destinationLabel ||
+    (chatId ? `feishu:chat:${chatId}` : webhookUrl ? 'feishu:webhook' : 'feishu:dry-run');
 
   const { gate, result } = await enforceEgressGate(
     db,
@@ -150,26 +199,39 @@ export async function pushDailyFocusToFeishu(
       confirmationReason: opts.confirmationReason ?? null,
     },
     async () => {
-      if (opts.dryRun || !webhookUrl) {
-        return { delivered: false, httpStatus: null };
+      if (mode === 'dry_run') {
+        return { delivered: false, httpStatus: null, messageId: null };
       }
       const doFetch = opts.fetchFn ?? globalThis.fetch;
-      const resp = await doFetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(card),
-      });
-      if (!resp.ok) {
-        const body = await resp.text().catch(() => '');
-        throw new Error(`Feishu webhook HTTP ${resp.status}: ${body.slice(0, 200)}`);
+      let httpStatus: number;
+      let messageId: string | null = null;
+
+      if (mode === 'chat_api') {
+        const res = await sendViaFeishuChatApi(doFetch, { appId, appSecret, chatId, card });
+        httpStatus = res.httpStatus;
+        messageId = res.messageId;
+      } else {
+        const resp = await doFetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(card),
+        });
+        if (!resp.ok) {
+          const body = await resp.text().catch(() => '');
+          throw new Error(`Feishu webhook HTTP ${resp.status}: ${body.slice(0, 200)}`);
+        }
+        httpStatus = resp.status;
       }
+
       if (opts.outboxBus) {
         await opts.outboxBus
           .publish(db, {
             workspaceId: opts.workspaceId,
             eventType: CEO_DAILY_PUSHED_EVENT,
             payload: {
+              mode,
               destination,
+              messageId,
               memberHash: opts.bundle.memberHash,
               focusCount: opts.bundle.dailyFocus.length,
               highestConfidentiality: opts.bundle.highestConfidentiality,
@@ -177,15 +239,18 @@ export async function pushDailyFocusToFeishu(
           })
           .catch(() => { /* best effort */ });
       }
-      return { delivered: true, httpStatus: resp.status };
+      return { delivered: true, httpStatus, messageId };
     },
   );
 
   return {
     gate,
-    dryRun: Boolean(opts.dryRun || !webhookUrl),
+    mode,
+    destination,
+    dryRun: mode === 'dry_run',
     delivered: result.delivered,
     httpStatus: result.httpStatus,
+    messageId: result.messageId,
     card,
   };
 }

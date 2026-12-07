@@ -107,6 +107,62 @@ describe('P3.3 · 飞书每日焦点卡片与外发门禁', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('支持通过飞书 Open API chat_id (oc_xxx) 换取 tenant_access_token 并发送交互卡片', async () => {
+    const dbQuery = vi.fn(async () => ({ rows: [{ id: 'aud-chat' }], rowCount: 1 }));
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('tenant_access_token')) {
+        return new Response(JSON.stringify({ code: 0, tenant_access_token: 't-mock-token' }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ code: 0, data: { message_id: 'om_test_123' } }), { status: 200 });
+    });
+
+    const bundle = {
+      ...generatePlanningFromLedger({
+        nowIso: NOW,
+        commitments: [
+          {
+            id: 'c-int',
+            text: '整理周会纪要',
+            owner_name: '陈默',
+            person_id: 'p2',
+            meeting_id: 'm1',
+            state: 'slipped',
+            overdue_days: 1,
+            source: 'staged',
+            updated_at: NOW,
+            display_state: 'ok',
+            confidentiality: 'internal',
+          },
+        ],
+        decisions: [],
+        assumptions: [],
+        attention: [],
+      }),
+      cached: false,
+      dirty: false,
+    };
+
+    const res = await pushDailyFocusToFeishu(
+      { query: dbQuery },
+      {
+        workspaceId: WS,
+        bundle,
+        chatId: 'oc_90fe169394b698161ee561e9df226ff8',
+        appId: 'cli_test_app',
+        appSecret: 'sec_test',
+        actorId: 'ceo@example.com',
+        fetchFn: fetchMock as any,
+      },
+    );
+
+    expect(res.mode).toBe('chat_api');
+    expect(res.delivered).toBe(true);
+    expect(res.messageId).toBe('om_test_123');
+    expect(res.destination).toBe('feishu:chat:oc_90fe169394b698161ee561e9df226ff8');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0])).toContain('receive_id_type=chat_id');
+  });
+
   it('HTTP POST /api/v1/ceo/planning/export 对未确认 secret 返回 403，确认后返回 200 Markdown', async () => {
     const dbQuery = vi.fn(async (sql: string) => {
       if (sql.includes('FROM v_commitment_ledger')) {
