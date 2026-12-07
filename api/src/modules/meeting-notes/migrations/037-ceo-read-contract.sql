@@ -27,6 +27,7 @@ END;
 $$;
 
 -- 会议：assets 中的会议类条目；meeting_date = occurred_at → meeting_date → analysis.date → created_at
+DROP VIEW IF EXISTS v_mn_meeting CASCADE;
 CREATE OR REPLACE VIEW v_mn_meeting AS
 SELECT a.id,
        a.workspace_id,
@@ -44,6 +45,7 @@ SELECT a.id,
     OR a.metadata ? 'meeting_kind';
 
 -- 承诺账本：status 暂时映射自 state（on_track→in_progress，slipped→late，其余原样）
+DROP VIEW IF EXISTS v_commitment_ledger CASCADE;
 CREATE OR REPLACE VIEW v_commitment_ledger AS
 SELECT c.id,
        c.workspace_id,
@@ -75,6 +77,7 @@ SELECT c.id,
   LEFT JOIN mn_people p ON p.id = c.person_id;
 
 -- 判断复用：domain AS kind
+DROP VIEW IF EXISTS v_judgment_reuse CASCADE;
 CREATE OR REPLACE VIEW v_judgment_reuse AS
 SELECT j.id,
        j.workspace_id,

@@ -86,6 +86,7 @@ CREATE INDEX IF NOT EXISTS idx_mn_decisions_meeting_active ON mn_decisions(meeti
 CREATE INDEX IF NOT EXISTS idx_mn_commitments_meeting_active ON mn_commitments(meeting_id) WHERE node_status = 'active';
 
 -- 视图过滤 retracted（列与 037 相同，只加 WHERE）
+DROP VIEW IF EXISTS v_commitment_ledger CASCADE;
 CREATE OR REPLACE VIEW v_commitment_ledger AS
 SELECT c.id,
        c.workspace_id,
@@ -117,6 +118,7 @@ SELECT c.id,
   LEFT JOIN mn_people p ON p.id = c.person_id
  WHERE c.node_status = 'active';
 
+DROP VIEW IF EXISTS v_judgment_reuse CASCADE;
 CREATE OR REPLACE VIEW v_judgment_reuse AS
 SELECT j.id,
        j.workspace_id,

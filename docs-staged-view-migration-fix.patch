@@ -1,0 +1,550 @@
+diff --git a/api/src/modules/meeting-notes/migrations/037-ceo-read-contract.sql b/api/src/modules/meeting-notes/migrations/037-ceo-read-contract.sql
+index 34a90f88..089d644e 100644
+--- a/api/src/modules/meeting-notes/migrations/037-ceo-read-contract.sql
++++ b/api/src/modules/meeting-notes/migrations/037-ceo-read-contract.sql
+@@ -27,6 +27,7 @@ END;
+ $$;
+ 
+ -- 会议：assets 中的会议类条目；meeting_date = occurred_at → meeting_date → analysis.date → created_at
++DROP VIEW IF EXISTS v_mn_meeting CASCADE;
+ CREATE OR REPLACE VIEW v_mn_meeting AS
+ SELECT a.id,
+        a.workspace_id,
+@@ -44,6 +45,7 @@ SELECT a.id,
+     OR a.metadata ? 'meeting_kind';
+ 
+ -- 承诺账本：status 暂时映射自 state（on_track→in_progress，slipped→late，其余原样）
++DROP VIEW IF EXISTS v_commitment_ledger CASCADE;
+ CREATE OR REPLACE VIEW v_commitment_ledger AS
+ SELECT c.id,
+        c.workspace_id,
+@@ -75,6 +77,7 @@ SELECT c.id,
+   LEFT JOIN mn_people p ON p.id = c.person_id;
+ 
+ -- 判断复用：domain AS kind
++DROP VIEW IF EXISTS v_judgment_reuse CASCADE;
+ CREATE OR REPLACE VIEW v_judgment_reuse AS
+ SELECT j.id,
+        j.workspace_id,
+diff --git a/api/src/modules/meeting-notes/migrations/038-node-identity.sql b/api/src/modules/meeting-notes/migrations/038-node-identity.sql
+index a60e4f6b..4964c84c 100644
+--- a/api/src/modules/meeting-notes/migrations/038-node-identity.sql
++++ b/api/src/modules/meeting-notes/migrations/038-node-identity.sql
+@@ -86,6 +86,7 @@ CREATE INDEX IF NOT EXISTS idx_mn_decisions_meeting_active ON mn_decisions(meeti
+ CREATE INDEX IF NOT EXISTS idx_mn_commitments_meeting_active ON mn_commitments(meeting_id) WHERE node_status = 'active';
+ 
+ -- 视图过滤 retracted（列与 037 相同，只加 WHERE）
++DROP VIEW IF EXISTS v_commitment_ledger CASCADE;
+ CREATE OR REPLACE VIEW v_commitment_ledger AS
+ SELECT c.id,
+        c.workspace_id,
+@@ -117,6 +118,7 @@ SELECT c.id,
+   LEFT JOIN mn_people p ON p.id = c.person_id
+  WHERE c.node_status = 'active';
+ 
++DROP VIEW IF EXISTS v_judgment_reuse CASCADE;
+ CREATE OR REPLACE VIEW v_judgment_reuse AS
+ SELECT j.id,
+        j.workspace_id,
+diff --git a/api/src/modules/meeting-notes/migrations/042-l3-views.sql b/api/src/modules/meeting-notes/migrations/042-l3-views.sql
+index 1e9a7157..d3a35084 100644
+--- a/api/src/modules/meeting-notes/migrations/042-l3-views.sql
++++ b/api/src/modules/meeting-notes/migrations/042-l3-views.sql
+@@ -25,6 +25,7 @@ CREATE INDEX IF NOT EXISTS idx_mn_relations_src_active
+ -- ============================================================
+ -- v_commitment_ledger（037/038 列 + raw_name / unowned / cancelled 状态 / 最近证据会议）
+ -- ============================================================
++DROP VIEW IF EXISTS v_commitment_ledger CASCADE;
+ CREATE OR REPLACE VIEW v_commitment_ledger AS
+ SELECT c.id,
+        c.workspace_id,
+@@ -69,6 +70,7 @@ SELECT c.id,
+ -- ============================================================
+ -- v_decision_lineage
+ -- ============================================================
++DROP VIEW IF EXISTS v_decision_lineage CASCADE;
+ CREATE OR REPLACE VIEW v_decision_lineage AS
+ SELECT d.id,
+        d.workspace_id,
+@@ -130,6 +132,7 @@ SELECT d.id,
+ -- ============================================================
+ -- v_assumption_status
+ -- ============================================================
++DROP VIEW IF EXISTS v_assumption_status CASCADE;
+ CREATE OR REPLACE VIEW v_assumption_status AS
+ SELECT a.id,
+        a.workspace_id,
+@@ -173,6 +176,7 @@ SELECT a.id,
+ -- ============================================================
+ -- v_question_ledger
+ -- ============================================================
++DROP VIEW IF EXISTS v_question_ledger CASCADE;
+ CREATE OR REPLACE VIEW v_question_ledger AS
+ SELECT q.id,
+        q.workspace_id,
+@@ -206,6 +210,7 @@ SELECT q.id,
+ -- ============================================================
+ -- v_risk_heat
+ -- ============================================================
++DROP VIEW IF EXISTS v_risk_heat CASCADE;
+ CREATE OR REPLACE VIEW v_risk_heat AS
+ SELECT r.id,
+        r.workspace_id,
+@@ -232,6 +237,7 @@ SELECT r.id,
+ -- ============================================================
+ -- v_judgment_reuse（同 038）
+ -- ============================================================
++DROP VIEW IF EXISTS v_judgment_reuse CASCADE;
+ CREATE OR REPLACE VIEW v_judgment_reuse AS
+ SELECT j.id,
+        j.workspace_id,
+@@ -259,6 +265,7 @@ SELECT j.id,
+ --   assumption_hit_rate  = 本人提出的决策所依赖的假设中 confirmed / (confirmed + falsified)
+ --   counterfactual_accuracy = 本人否掉的路径事后被判 invalid 的比例
+ -- ============================================================
++DROP VIEW IF EXISTS v_person_reliability CASCADE;
+ CREATE OR REPLACE VIEW v_person_reliability AS
+ SELECT p.id AS person_id,
+        p.workspace_id,
+@@ -297,6 +304,7 @@ SELECT p.id AS person_id,
+ -- ============================================================
+ -- v_entity_dossier：按 about 边聚合主体档案
+ -- ============================================================
++DROP VIEW IF EXISTS v_entity_dossier CASCADE;
+ CREATE OR REPLACE VIEW v_entity_dossier AS
+ SELECT e.id AS entity_id,
+        e.entity_type AS kind,
+@@ -323,6 +331,7 @@ SELECT e.id AS entity_id,
+ -- ============================================================
+ -- v_cross_axis_links：跨轴（人物 / 项目 / 知识 / 会议氛围）的 active 边，按端点 + rel 聚合
+ -- ============================================================
++DROP VIEW IF EXISTS v_cross_axis_links CASCADE;
+ CREATE OR REPLACE VIEW v_cross_axis_links AS
+ WITH typed AS (
+   SELECT r.*,
+diff --git a/api/src/modules/meeting-notes/migrations/045-cross-axis-tension-axis.sql b/api/src/modules/meeting-notes/migrations/045-cross-axis-tension-axis.sql
+index 3427baad..d608f695 100644
+--- a/api/src/modules/meeting-notes/migrations/045-cross-axis-tension-axis.sql
++++ b/api/src/modules/meeting-notes/migrations/045-cross-axis-tension-axis.sql
+@@ -7,6 +7,7 @@
+ --
+ -- 回滚：重新执行 042-l3-views.sql 中 v_cross_axis_links 一段（把 'tension' 两处改回 'meta' 即可）。
+ 
++DROP VIEW IF EXISTS v_cross_axis_links CASCADE;
+ CREATE OR REPLACE VIEW v_cross_axis_links AS
+ WITH typed AS (
+   SELECT r.*,
+diff --git a/api/src/modules/meeting-notes/migrations/037-ceo-read-contract.sql b/api/src/modules/meeting-notes/migrations/037-ceo-read-contract.sql
+index 34a90f88..089d644e 100644
+--- a/api/src/modules/meeting-notes/migrations/037-ceo-read-contract.sql
++++ b/api/src/modules/meeting-notes/migrations/037-ceo-read-contract.sql
+@@ -27,6 +27,7 @@ END;
+ $$;
+ 
+ -- 会议：assets 中的会议类条目；meeting_date = occurred_at → meeting_date → analysis.date → created_at
++DROP VIEW IF EXISTS v_mn_meeting CASCADE;
+ CREATE OR REPLACE VIEW v_mn_meeting AS
+ SELECT a.id,
+        a.workspace_id,
+@@ -44,6 +45,7 @@ SELECT a.id,
+     OR a.metadata ? 'meeting_kind';
+ 
+ -- 承诺账本：status 暂时映射自 state（on_track→in_progress，slipped→late，其余原样）
++DROP VIEW IF EXISTS v_commitment_ledger CASCADE;
+ CREATE OR REPLACE VIEW v_commitment_ledger AS
+ SELECT c.id,
+        c.workspace_id,
+@@ -75,6 +77,7 @@ SELECT c.id,
+   LEFT JOIN mn_people p ON p.id = c.person_id;
+ 
+ -- 判断复用：domain AS kind
++DROP VIEW IF EXISTS v_judgment_reuse CASCADE;
+ CREATE OR REPLACE VIEW v_judgment_reuse AS
+ SELECT j.id,
+        j.workspace_id,
+diff --git a/api/src/modules/meeting-notes/migrations/038-node-identity.sql b/api/src/modules/meeting-notes/migrations/038-node-identity.sql
+index a60e4f6b..4964c84c 100644
+--- a/api/src/modules/meeting-notes/migrations/038-node-identity.sql
++++ b/api/src/modules/meeting-notes/migrations/038-node-identity.sql
+@@ -86,6 +86,7 @@ CREATE INDEX IF NOT EXISTS idx_mn_decisions_meeting_active ON mn_decisions(meeti
+ CREATE INDEX IF NOT EXISTS idx_mn_commitments_meeting_active ON mn_commitments(meeting_id) WHERE node_status = 'active';
+ 
+ -- 视图过滤 retracted（列与 037 相同，只加 WHERE）
++DROP VIEW IF EXISTS v_commitment_ledger CASCADE;
+ CREATE OR REPLACE VIEW v_commitment_ledger AS
+ SELECT c.id,
+        c.workspace_id,
+@@ -117,6 +118,7 @@ SELECT c.id,
+   LEFT JOIN mn_people p ON p.id = c.person_id
+  WHERE c.node_status = 'active';
+ 
++DROP VIEW IF EXISTS v_judgment_reuse CASCADE;
+ CREATE OR REPLACE VIEW v_judgment_reuse AS
+ SELECT j.id,
+        j.workspace_id,
+diff --git a/api/src/modules/meeting-notes/migrations/042-l3-views.sql b/api/src/modules/meeting-notes/migrations/042-l3-views.sql
+index 1e9a7157..d3a35084 100644
+--- a/api/src/modules/meeting-notes/migrations/042-l3-views.sql
++++ b/api/src/modules/meeting-notes/migrations/042-l3-views.sql
+@@ -25,6 +25,7 @@ CREATE INDEX IF NOT EXISTS idx_mn_relations_src_active
+ -- ============================================================
+ -- v_commitment_ledger（037/038 列 + raw_name / unowned / cancelled 状态 / 最近证据会议）
+ -- ============================================================
++DROP VIEW IF EXISTS v_commitment_ledger CASCADE;
+ CREATE OR REPLACE VIEW v_commitment_ledger AS
+ SELECT c.id,
+        c.workspace_id,
+@@ -69,6 +70,7 @@ SELECT c.id,
+ -- ============================================================
+ -- v_decision_lineage
+ -- ============================================================
++DROP VIEW IF EXISTS v_decision_lineage CASCADE;
+ CREATE OR REPLACE VIEW v_decision_lineage AS
+ SELECT d.id,
+        d.workspace_id,
+@@ -130,6 +132,7 @@ SELECT d.id,
+ -- ============================================================
+ -- v_assumption_status
+ -- ============================================================
++DROP VIEW IF EXISTS v_assumption_status CASCADE;
+ CREATE OR REPLACE VIEW v_assumption_status AS
+ SELECT a.id,
+        a.workspace_id,
+@@ -173,6 +176,7 @@ SELECT a.id,
+ -- ============================================================
+ -- v_question_ledger
+ -- ============================================================
++DROP VIEW IF EXISTS v_question_ledger CASCADE;
+ CREATE OR REPLACE VIEW v_question_ledger AS
+ SELECT q.id,
+        q.workspace_id,
+@@ -206,6 +210,7 @@ SELECT q.id,
+ -- ============================================================
+ -- v_risk_heat
+ -- ============================================================
++DROP VIEW IF EXISTS v_risk_heat CASCADE;
+ CREATE OR REPLACE VIEW v_risk_heat AS
+ SELECT r.id,
+        r.workspace_id,
+@@ -232,6 +237,7 @@ SELECT r.id,
+ -- ============================================================
+ -- v_judgment_reuse（同 038）
+ -- ============================================================
++DROP VIEW IF EXISTS v_judgment_reuse CASCADE;
+ CREATE OR REPLACE VIEW v_judgment_reuse AS
+ SELECT j.id,
+        j.workspace_id,
+@@ -259,6 +265,7 @@ SELECT j.id,
+ --   assumption_hit_rate  = 本人提出的决策所依赖的假设中 confirmed / (confirmed + falsified)
+ --   counterfactual_accuracy = 本人否掉的路径事后被判 invalid 的比例
+ -- ============================================================
++DROP VIEW IF EXISTS v_person_reliability CASCADE;
+ CREATE OR REPLACE VIEW v_person_reliability AS
+ SELECT p.id AS person_id,
+        p.workspace_id,
+@@ -297,6 +304,7 @@ SELECT p.id AS person_id,
+ -- ============================================================
+ -- v_entity_dossier：按 about 边聚合主体档案
+ -- ============================================================
++DROP VIEW IF EXISTS v_entity_dossier CASCADE;
+ CREATE OR REPLACE VIEW v_entity_dossier AS
+ SELECT e.id AS entity_id,
+        e.entity_type AS kind,
+@@ -323,6 +331,7 @@ SELECT e.id AS entity_id,
+ -- ============================================================
+ -- v_cross_axis_links：跨轴（人物 / 项目 / 知识 / 会议氛围）的 active 边，按端点 + rel 聚合
+ -- ============================================================
++DROP VIEW IF EXISTS v_cross_axis_links CASCADE;
+ CREATE OR REPLACE VIEW v_cross_axis_links AS
+ WITH typed AS (
+   SELECT r.*,
+diff --git a/api/src/modules/meeting-notes/migrations/045-cross-axis-tension-axis.sql b/api/src/modules/meeting-notes/migrations/045-cross-axis-tension-axis.sql
+index 3427baad..d608f695 100644
+--- a/api/src/modules/meeting-notes/migrations/045-cross-axis-tension-axis.sql
++++ b/api/src/modules/meeting-notes/migrations/045-cross-axis-tension-axis.sql
+@@ -7,6 +7,7 @@
+ --
+ -- 回滚：重新执行 042-l3-views.sql 中 v_cross_axis_links 一段（把 'tension' 两处改回 'meta' 即可）。
+ 
++DROP VIEW IF EXISTS v_cross_axis_links CASCADE;
+ CREATE OR REPLACE VIEW v_cross_axis_links AS
+ WITH typed AS (
+   SELECT r.*,
+diff --git a/api/src/modules/meeting-notes/router.ts b/api/src/modules/meeting-notes/router.ts
+index 19960601..e12ea5e5 100644
+--- a/api/src/modules/meeting-notes/router.ts
++++ b/api/src/modules/meeting-notes/router.ts
+@@ -127,6 +127,14 @@ function getMeetingRunModelHint(mode: RunMode): string {
+   if (mode === 'multi-axis') {
+     return 'deepseek-v3-2-251201 (volcano-engine, fallback: Pro/deepseek-ai/DeepSeek-V3.2)';
+   }
++  if (mode === 'staged') {
++    // staged Stage0-5 走 deps.llm（LLMRouter mn 路由），模型名不落 run；
++    // 允许 MN_STAGED_MODEL 覆盖展示文案，避免 fallback 到 CLI 文案造成误导。
++    if (process.env.MN_STAGED_MODEL && process.env.MN_STAGED_MODEL.trim()) {
++      return process.env.MN_STAGED_MODEL.trim();
++    }
++    return 'LLM router (mn 路由 · staged Stage 0–5)';
++  }
+   return 'Claude Code CLI session model';
+ }
+ 
+diff --git "a/data/content-wiki/default/concepts/technology/Overview \351\241\265\351\235\242.md" "b/data/content-wiki/default/concepts/technology/Overview \351\241\265\351\235\242.md"
+index 4f11ccac..4ff13a12 100644
+--- "a/data/content-wiki/default/concepts/technology/Overview \351\241\265\351\235\242.md"	
++++ "b/data/content-wiki/default/concepts/technology/Overview \351\241\265\351\235\242.md"	
+@@ -1,35 +1,32 @@
+ ---
+ type: concept
+ subtype: technology
+-canonical_name: Overview 页面
++canonical_name: overview 页面
+ aliases:
+-  - overview
+-  - 概览页
+-slug: Overview 页面
++  - 单独 overview
++  - 总览页
++slug: overview 页面
+ app: meeting-notes
+ generatedBy: claude-cli
+ firstCreatedBy: claude-cli
+-firstCreatedAt: "2026-07-20T10:44:21.320Z"
++firstCreatedAt: "2026-07-23T15:39:20.703Z"
+ lastEditedBy: claude-cli
+-lastEditedAt: "2026-07-20T10:44:21.320Z"
++lastEditedAt: "2026-07-23T15:39:20.703Z"
+ blocks:
+-  - "{\"id\":\"meeting-85e5189b\",\"app\":\"meeting-notes\",\"via\":\"claude-cli\",\"meetingId\":\"85e5189b-9fbe-48a1-861f-b789a721c2ea\",\"addedAt\":\"2026-07-20T10:44:21.320Z\"}"
++  - "{\"id\":\"meeting-85e5189b\",\"app\":\"meeting-notes\",\"via\":\"claude-cli\",\"meetingId\":\"85e5189b-9fbe-48a1-861f-b789a721c2ea\",\"addedAt\":\"2026-07-23T15:39:20.703Z\"}"
+ ---
+ 
+-# Overview 页面
++# overview 页面
+ 
+-面向高层用户的概览视图，聚合少数关键指标，以降低认知负担并强化展示效果。
++overview 页面是市场数据驾驶舱中用于聚合核心指数、分离描述统计与关键判断的总览页面设想。
+ 
+ <!-- block:meeting-85e5189b -->
+-## claude-cli · meeting 85e5189b-9fbe-48a1-861f-b789a721c2ea · 2026-07-20
++## claude-cli · meeting 85e5189b-9fbe-48a1-861f-b789a721c2ea · 2026-07-23
+ 
+-本场会议更新
++在本场会议
+ 
+-作用定位
+-- 用来承接『三个指数』等高层核心指标。
+-- 作为多层明细页面之外的总览入口，帮助领导或客户快速理解市场状态。
+-
+-原话锚点
+-- 「价格指数，另外一个活跃度指数还有信心指数。」
+-- 「我们做一个单独的 overview 那页面把这几个拿来看一下就可以。」
++产品更新
++- 说话人03提出拿到数据后做一个单独 overview 页面。
++- 页面承接三个指数和描述统计分离。
++- 该页用于让领导快速获得总结论和少量细分指标。
+ <!-- /block:meeting-85e5189b -->
+diff --git "a/data/content-wiki/default/sources/meeting/20261204_\351\223\266\350\201\224\303\227\346\261\237\350\213\217\351\223\266\350\241\214\344\274\232\350\260\210\345\275\225\351\237\263\346\226\207\346\234\254-8cc43b7a/_index.md" "b/data/content-wiki/default/sources/meeting/20261204_\351\223\266\350\201\224\303\227\346\261\237\350\213\217\351\223\266\350\241\214\344\274\232\350\260\210\345\275\225\351\237\263\346\226\207\346\234\254-8cc43b7a/_index.md"
+index 3dbaabcb..9e803cac 100644
+--- "a/data/content-wiki/default/sources/meeting/20261204_\351\223\266\350\201\224\303\227\346\261\237\350\213\217\351\223\266\350\241\214\344\274\232\350\260\210\345\275\225\351\237\263\346\226\207\346\234\254-8cc43b7a/_index.md"
++++ "b/data/content-wiki/default/sources/meeting/20261204_\351\223\266\350\201\224\303\227\346\261\237\350\213\217\351\223\266\350\241\214\344\274\232\350\260\210\345\275\225\351\237\263\346\226\207\346\234\254-8cc43b7a/_index.md"
+@@ -2,104 +2,112 @@
+ type: source
+ subtype: meeting
+ meetingId: 8cc43b7a-7f75-4f12-940b-8ae93f1c6682
+-date: 2026-12-04
+-title: 银联×江苏银行会谈(国补续作/境外碰一碰/代际额度/订单支付)
+-participants: [银联方主讲人(机主), 江苏银行方(刘总/丁总等)]
++date: 2026-12-06
++title: 20261204_银联×江苏银行会谈录音文本.txt
+ app: meeting-notes
+-generatedBy: claude-cli
+-lastEditedAt: 2026-12-06T00:00:00+08:00
++generatedBy: staged
++lastEditedAt: "2026-12-07T04:00:35.733Z"
+ ---
+ 
++# 20261204_银联×江苏银行会谈录音文本.txt
++
++> 会议确定企业委托收款直连银行、年底上线境外碰一碰、推进备付金入出金额度关联新办法。
++
+ ## 一、决议
+-本场会议是银联对江苏银行的年度合作路演, 核心决议围绕四个方向。其一, 2027年国补合作: 延续连云港「银联网络+国补存款落江苏银行+云网用户经营」的三角结构, 银联方称应标策略「基本上定下来了」, 并探索向其他有交通行资源的地市复制——该模式对政府的卖点是平台对微信支付宝开放、压力小, 对银行的卖点是「老百姓是不知道的, 这个是江苏银行的资源」。
+ 
+-其二, 境外碰一碰: 基于云闪付绑定, 银联+visa双网全球受理, 见码自动转碰一碰; 计费按刷卡交易且按白金卡级别, 银联方称测算收益「比visa的卡在境外收益还高一点」。计划年底正式上发, 银联网络成功率已达92%, visa侧略低但在改。江苏银行需完成三个第一: 反制裁筛查能力确认、借记/信用卡跨境限额梳理、动员出境客户实测。
++会议就三项业务方向形成决议。首先，企业委托收款业务建议不通过支付机构，直接与银行合作，依据在于支付机构在业务流程中的必要性存疑、合规合理性不足，且监管要求合规放第一；若后续监管口径松动或出现完全合规的转接通道，该路径应重新评估。其次，计划年底正式上线境外碰一碰业务，依托银联与visa全球网络实现受理无障碍；但会议同时认识到预授权因素可能导致境外交易失败，全球测试中已发现问题，江苏银行方将回去梳理信用卡和借记卡是否设置跨境限额，并动员使用自有卡在境外测试预授权交易以验证业务就绪度。第三，备付金数据需要更新，并推进入金与出金额度关联的新办法，入金增加可按比例增加出金额度，属纯增量、不影响现状。
+ 
+-其三, 代际结算额度: 江苏银行今年代际交易约13万亿、账户排前三, 但出金额度按准备金折算已从2000多亿降至一千七七八百亿。银联给出四项对策——银行购买准备金抬基数、入金按比例放大出金(纯增量结构)、设增压额度、政策落地前临时条款(中邮基金先例)。其四, 订单支付路径确认: 江苏银行上半年增长300倍(中信30倍), 「银联迁入银行、银行服务企业」路径被验证, 明年围绕服务银行事务部继续放大。
++- **S** 银联与江苏银行围绕企业收款、境外碰一碰及政府促消费等合作事项进行会谈，个人侧跨行代收业务已成熟，订单支付嵌入银行服务企业客户的路径被认可可行。
++- **C** 企业侧跨行代收通道难以打开，通过支付机构转接存在合规风险且合规合理性不足；境外碰一碰因预授权因素在测试中已发现交易失败问题，成功率仅约92%左右；寄存金验证与穿透监管监控等通道建设尚不完善。
++- **Q** 在监管合规优先的前提下，企业收款通道如何打通，境外碰一碰业务能否按时上线，备付金管理如何优化？
++- **A** 企业委托收款绕开支付机构直接与银行合作；境外碰一碰定于年底正式上线并继续全球测试；备付金数据更新并推进入金与出金额度关联的新办法，入金增加按比例提升出金额度，属纯增量不影响现状。
+ 
+ ## 二、主要张力 · Tensions
+-### T1 · 企业收款通道: 支付机构 vs 银企直连 (强度 0.68)
+-江苏银行侧有真实企业收款需求, 但跨行收款通道「大行基本上是不肯开」, 银联与工行等多家银行洽谈未果。银联建议委托收款绕开支付机构直接银企直连, 理由是支付机构参与「合理性不足」且必然在链条里另寻盈利点; 但银联同时承认通道打开「可能需要时间」。机主原话:「那个大行基本上是不肯开」「我们建议是不要通过支付机构建议是跟银行来直接做」「这个可能我们下次再好好商量对」。银行侧未当场表态, 议题挂起至下次专题。
+-### T2 · 寄存金验证: 合规 vs 增长 (强度 0.62)
+-寄存金是银联今年增长20~40%里最大的一块, 但验证通道在市场上均由工行农行建行通过第三方(支付机构)跑通。监管口径(二手转述)是「可能还是把合规放第一」, 银联因此「不太敢从那个支付机构去转接」; 同时银联披露全市场中行既无合规也无违规先例, 该功能「功功能键是有的」。机主原话:「市场上实际上现在是以这个工行农行建行的通道是有的」「曾经行长那边说, 说说那个可能还是把合规放第一」「那个这块我们再评估一下吧」。增长与合规双目标冲突未解。
+-### T3 · 代际出金额度逼近红线 (强度 0.55)
+-书记总「最关心的那个额度」: 准备金基数从2000多亿降至一千七七八百亿, 银联判断「按照这个速度下去的话」额度将不足。四项对策全部由银联单方面输出, 银行是否买准备金、监管是否接受出入金挂钩结构均无回音。机主原话:「如果是这个入金增加的话, 可以按照入金的一定比例去那个增加这个出金的这个额度, 因为这个是一个纯增量嘛」。
+-### T4 · 境外碰一碰上线急迫 vs 前置条件未完成 (强度 0.5)
+-银联定年底上发节点, 但反制裁筛查(仅凭「应该是没问题有的」推测)、跨境限额梳理、预授权失败问题三项银行侧确认均无答案。机主原话:「我们计划是在年底正式的上发」「目前的成功率还略低一些, 但正在改」「希望咱们回去梳理一下……我们有没有设置跨境的限额的问题」。任一项不达标, 先受损的是发卡行口碑。
+-### T5 · 2027国补应标不确定性 (强度 0.45)
+-连云港模式今年跑通, 但2027招标结果不受两家控制; 联合应标中银行侧分工未确认, 复制地市范围模糊。机主原话:「眼看着2027年的这个国补的又要开始招标了」「我们希望一个呢连云港能够继续明年的今年的这个合作模式」「也可以在其他的我们交通行有一些资源的历史也可以参照这样的模式做」。
+-### T6 · 个人代收成熟 vs 企业代收不可用 (强度 0.42)
+-个人跨行代收(京东场景工行/浙商银行通道)成功率极高、增长好, 「就个人没问题, 就是企业这次来说是现在是不行的」。两类业务在推介中被并列提出, 企业侧成熟度易被高估。
++
++### T1 · 境外碰一碰年底上线的时机 vs 业务成功率与预授权风险
++
++- 当事人：[[机主]] · 强度 0.60
++
++决策上定年底正式上线境外碰一碰，但同一段陈述中承认预授权因素导致境外交易失败、全球测试仍发现问题、银联网络成功率仅92%左右，上线时间与业务就绪度存在张力。
++- 机主：可能会导致交易失败的问题，目前我们正在紧锣密鼓的在全球范围内测试
++
++### T2 · 企业委托收款是否引入支付机构
++
++- 当事人：[[机主]] · 强度 0.50
++
++企业侧确有收款需求且通道难开，建议中先承认支付机构'里面是有好处'，又以合规合理性不足否决该路径，存在商业便利与合规要求的正面权衡。
++- 机主：就是里面是有好处，但是那个就是合规上这个不管是从证监会还是从人行这的要求
+ 
+ ## 三、共识 · Consensus
+-- C1 · 2027年国补延续连云港模式并探索地市复制 · 支持: [[银联方主讲人(机主)]] / [[江苏银行方(刘总/丁总等)]]
+-- C2 · 促消费合作是战略级方向, 明年继续深化(有奖发票/智能营销/大数据) · 支持: [[银联方主讲人(机主)]] / [[江苏银行方(刘总/丁总等)]]
+-- C3 · 代际平台结算是公司级重点项目, 2027继续增长并满足额度需求 · 支持: [[银联方主讲人(机主)]] / [[江苏银行方(刘总/丁总等)]]
+-- C4 · 订单支付「银联迁入银行、银行服务企业」路径可行 · 支持: [[银联方主讲人(机主)]] / [[江苏银行方(刘总/丁总等)]]
+-- C5 · 境外碰一碰值得双方一起做, 江苏银行参与发卡侧 · 支持: [[银联方主讲人(机主)]] / [[江苏银行方(刘总/丁总等)]]
+-- C6 · 资源权利交换共享, 聚焦文旅体 · 支持: [[银联方主讲人(机主)]] / [[江苏银行方(刘总/丁总等)]]
+-- D1 · 企业委托收款是否绕开支付机构? 银联主张直连(合规合理性), 银行侧未表态、下次专题 · 分歧: [[银联方主讲人(机主)]] vs [[江苏银行方(刘总/丁总等)]]
+-- D2 · 寄存金验证是否走支付机构转接? 银联主张合规第一不走, 市场先例(工农中建)构成业务压力 · 分歧: [[银联方主讲人(机主)]] vs [[江苏银行方(刘总/丁总等)]]
++
++- D1 · （分歧）企业侧跨行代收通道：个人侧已成熟可继续扩张，企业侧各方均认可存在通道瓶颈但解决路径未定
++  - 个人侧通道已可用，应推进江苏银行APP基金理财跨行代收：工行、浙商银行等代收成功率约90%，业务增长好 — [[机主]]
++  - 企业侧收款通道应直接与银行合作、绕开支付机构：支付机构在业务流程中合理性不足，监管合规优先 — [[机主]]
++- C1 · 订单支付嵌入银行服务企业客户的路径可行，明年继续推进 · 支持: [[机主]]
++- D2 · （分歧）寄存金验证通道是否可通过第三方转接
++  - 市场上有工行、农行、建行等第三方通道可用：业务增长快、寄存金是重要一块 — [[机主]]
++  - 监管要求合规放第一，不敢从支付机构转接，需再评估：合规经营担忧，行长明确合规优先 — [[机主]]
+ 
+ ## 四、决策链 · Decision Chain
+-### D1 · 2027年国补延续连云港模式并探索复制
+-提出: 银联方主讲人(机主) · 基于: 连云港三角结构今年跑通, 对政府压力小、存款归银行 · 承接: 今年连云港合作
+-### D2 · 境外碰一碰年底上发, 银行做三个第一
+-提出: 银联方主讲人(机主) · 基于: 银联+visa双网覆盖、白金卡级计费收益高、银联网成功率92% · 承接: 银联visa全球合作落地
+-### D3 · 代际出金额度四项对策
+-提出: 银联方主讲人(机主) · 基于: 准备金基数下滑至一千七七八百亿, 纯增量挂钩结构监管易接受 · 承接: 书记总额度关切
+-### D4 · 企业委托收款绕开支付机构、银企直连(下次专题)
+-提出: 银联方主讲人(机主) · 基于: 支付机构合规合理性不足、大行收款通道未开 · 承接: 数据总收款需求
+-### D5 · 订单支付按既定路径明年放大
+-提出: 银联方主讲人(机主) · 基于: 江苏银行300倍、中信30倍增长验证路径 · 承接: 恒通悦达等500强接入实践
++
++### D1 · 企业委托收款业务建议不通过支付机构，直接与银行合作
++
++- 提出：[[机主]]
++- 基于：—
++- 承接：—
++- 理由：支付机构参与在业务流程中必要性存疑，合规合理性不足
++
++### D2 · 计划年底正式上线境外碰一碰业务
++
++- 提出：[[机主]]
++- 基于：—
++- 承接：—
++
++### D3 · 备付金数据需要更新，并推进入金与出金额度关联的新办法
++
++- 提出：[[机主]]
++- 基于：—
++- 承接：—
++- 理由：入金增加可按比例增加出金额度，属纯增量不影响现状
+ 
+ ## 五、关键判断 · Reusable Judgments
+-- [[政府国补项目银政银三方结构]] · 支付网络归平台、资金沉淀归本地银行、用户经营归网络运营方, 政府压力最小 (通用度 0.78) — by [[银联方主讲人(机主)]]
+-- [[银联迁入银行服务企业路径]] · 增长弹性可达数量级(30~300倍), 关键变量是银行好企业密度 (通用度 0.72) — by [[银联方主讲人(机主)]]
+-- [[支付机构存管合理性不足]] · 合理性不足的中介必然在链条里另寻盈利点, 当前监管形势下应绕开 (通用度 0.85) — by [[银联方主讲人(机主)]]
+-- [[企业收款通道打开周期以年计]] · 大行基本不肯开, 依赖该通道的产品规划必须预留等待期 (通用度 0.7) — by [[银联方主讲人(机主)]]
+-- [[交易质量优先于笔数]] · 几百万几千万大额单笔不可持续, 场景化小额高频才是健康结构 (通用度 0.8) — by [[银联方主讲人(机主)]]
+-- [[纯增量结构绕开额度约束]] · 入金按比例放大出金, 不动存量, 监管更易接受 (通用度 0.65) — by [[银联方主讲人(机主)]]
+-- [[智能体时代账户组件化]] · 移动支付时代用户选工具, 智能体时代选择权转移给智能体, 账户被AI重组 (通用度 0.75) — by [[银联方主讲人(机主)]]
++
++- 支付机构在代收付流程中若缺乏业务必要性（合理性不足），其存在会引入合规风险，宜直接与银行合作 (通用度 0.70) · 支付合规
++- 企业侧跨行代收通道是个人侧成熟通道（90%成功率）之外的明显短板，需专门开辟 (通用度 0.60) · 支付基础设施
++- 银联平台嵌入银行、由银行服务其优质企业客户的订单支付路径是可行的增长路径 (通用度 0.60) · 对公支付业务
++- 跨境受理业务通过银联+visa双网络互补可覆盖全球部署终端，实现受理无障碍 (通用度 0.50) · 跨境支付
+ 
+ ## 六、假设 + 待决问题
++
+ **假设**:
+-- A1 · 江苏银行因visa既有合作已具备反制裁筛查能力 · 证据等级 C
+-- A2 · 连云港模式在2027招标中可被政府继续接受并可复制 · 证据等级 B
+-- A3 · 出入金按比例挂钩会被监管接受为纯增量 · 证据等级 C
+-- A4 · visa侧成功率可在年底上发前追平92% · 证据等级 A
++- A1 · 境外碰一碰依托银联+visa全球网络可做到受理无障碍 · 证据等级 B
++- A2 · 银联迁入银行服务企业客户的订单支付路径可行 · 证据等级 B
++
+ **待决**:
+-- Q1 · 江苏银行是否存在影响境外碰一碰的跨境限额 · 类别: operational · 状态: assigned
+-- Q2 · 企业收款通道能否打开、走支付机构还是直连 · 类别: strategic · 状态: open
+-- Q3 · 寄存金验证合规可行路径(全市场无完全合规先例) · 类别: governance · 状态: open
+-- Q4 · 2027国补招标归属与可复制地市 · 类别: strategic · 状态: open
++- Q1 · 企业侧跨行代收通道难以打开，收款业务通道问题待解决 · 类别: operational · 负责人: [[机主]]
++- Q2 · 寄存金验证通道如何合规评估待讨论 · 类别: governance · 负责人: [[机主]]
++- Q3 · 穿透监管全流程实时监控系统尚在建设中，机构开发还没怎么做 · 类别: operational · 负责人: [[机主]]
+ 
+ ## 七、心智模型 · Mental Models
+-- [[二阶效应]] · invoked by [[银联方主讲人(机主)]] · 正确使用: ✓
+-- [[网络效应]] · invoked by [[银联方主讲人(机主)]] · 正确使用: ✓
+-- [[让利换规模]] · invoked by [[银联方主讲人(机主)]] · 正确使用: ✓
+-- [[纯增量谈判]] · invoked by [[银联方主讲人(机主)]] · 正确使用: ✓
+-- [[场景分层]] · invoked by [[银联方主讲人(机主)]] · 正确使用: ✓
++
++- [[监管合规优先模型]] · invoked by [[null]] · 正确使用: ✓
++- [[交易质量优于交易规模]] · invoked by [[null]] · 正确使用: ?
++- [[资源权益交换共享]] · invoked by [[null]] · 正确使用: ?
+ 
+ ## 八、认知偏误 · Cognitive Biases
+-- [[过度自信]] · severity: med · 处: 「这个业务的体验, 包括受理的无障碍, 目前来说无与伦比」 · by [[银联方主讲人(机主)]]
+-- [[幸存者偏差]] · severity: med · 处: 只讲中信30倍/江苏银行300倍成功案例支撑路径可行 · by [[银联方主讲人(机主)]]
+-- [[确认偏误]] · severity: med · 处: 「跟visa有合作应该是没问题有的」用推测确认反制裁能力 · by [[银联方主讲人(机主)]]
+-- [[乐观计划偏误]] · severity: med · 处: 年底上发时间表与「成功率还略低一些」同段出现 · by [[银联方主讲人(机主)]]
++
++- [[确认偏误]] · severity: med · by [[null]]
++- [[乐观锚定]] · severity: low · by [[null]]
+ 
+ ## 九、反事实 · Counterfactuals
+-- [[支付机构委托收款路径]] · 拒绝: 委托收款通过支付机构转接快速起量 · 跟踪: 若监管口径松动或出现完全合规通道则重评, 2027-06-30复核
+-- [[寄存金第三方转接路径]] · 拒绝: 复制工行农行建行的第三方通道做法 · 跟踪: 监管行长口径合规第一, 2027-03-31复核
+-- [[境外碰一碰单网方案]] · 拒绝: 只依赖银联单网不与visa合作 · 跟踪: 若银联海外网络覆盖追平双网水平可再谈, 2027-12-31复核
++
++- 拒绝: 企业委托收款通过支付机构转接 · 跟踪: 观察后续企业收款业务是否直接走银行通道，及支付机构是否被证明有合规参与空间 · 复查: 2027-06-30 · by [[null]]
++- 拒绝: 寄存金验证通过第三方支付机构通道 · 跟踪: 观察寄存金验证是否改走工行/农行/建行或中行等银行直连通道 · 复查: 2027-06-30 · by [[null]]
+ 
+ ## 引用关键人物
+-- [[银联方主讲人(机主)]]
+-- [[江苏银行方(刘总/丁总等)]]
++
++（本场无）
+ 
+ ## Wiki 实体引用
+-- [[连云港国补项目]] · 在 fact #1, #2 中提及
+-- [[境外碰一碰]] · 在 fact #3, #4, #5, #19, #20 中提及
+-- [[江苏银行]] · 在 fact #6, #7, #8, #18 中提及
+-- [[中国银联]] · 在 fact #9, #10, #11, #12, #13 中提及
+-- [[留学生卡]] · 在 fact #15 中提及
+-- [[绿色低碳卡]] · 在 fact #16 中提及
+\ No newline at end of file
++
++- [[6c849a35-7dfb-4dab-b736-fe19689e613a|境外碰一碰]] · 提及于 R1, R2
+diff --git a/webapp/src/prototype/meeting/MeetingDetailShell.tsx b/webapp/src/prototype/meeting/MeetingDetailShell.tsx
+index 8e19424f..e1ade893 100644
+--- a/webapp/src/prototype/meeting/MeetingDetailShell.tsx
++++ b/webapp/src/prototype/meeting/MeetingDetailShell.tsx
+@@ -371,7 +371,7 @@ export function MeetingDetailShell() {
+                   API Oneshot
+                 </span>
+               )}
+-              {claudeSession?.sessionId && (
++              {(claudeSession?.sessionId && (!runSource || runSource.mode === 'claude-cli')) && (
+                 <span
+                   title={`Claude CLI session ${claudeSession.sessionId}${claudeSession.runCount ? ` · ${claudeSession.runCount} runs` : ''}${claudeSession.lastResumedAt ? ` · last ${claudeSession.lastResumedAt}` : ''}`}
+                   style={{

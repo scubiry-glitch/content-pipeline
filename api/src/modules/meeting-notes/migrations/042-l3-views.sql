@@ -25,6 +25,7 @@ CREATE INDEX IF NOT EXISTS idx_mn_relations_src_active
 -- ============================================================
 -- v_commitment_ledger（037/038 列 + raw_name / unowned / cancelled 状态 / 最近证据会议）
 -- ============================================================
+DROP VIEW IF EXISTS v_commitment_ledger CASCADE;
 CREATE OR REPLACE VIEW v_commitment_ledger AS
 SELECT c.id,
        c.workspace_id,
@@ -69,6 +70,7 @@ SELECT c.id,
 -- ============================================================
 -- v_decision_lineage
 -- ============================================================
+DROP VIEW IF EXISTS v_decision_lineage CASCADE;
 CREATE OR REPLACE VIEW v_decision_lineage AS
 SELECT d.id,
        d.workspace_id,
@@ -130,6 +132,7 @@ SELECT d.id,
 -- ============================================================
 -- v_assumption_status
 -- ============================================================
+DROP VIEW IF EXISTS v_assumption_status CASCADE;
 CREATE OR REPLACE VIEW v_assumption_status AS
 SELECT a.id,
        a.workspace_id,
@@ -173,6 +176,7 @@ SELECT a.id,
 -- ============================================================
 -- v_question_ledger
 -- ============================================================
+DROP VIEW IF EXISTS v_question_ledger CASCADE;
 CREATE OR REPLACE VIEW v_question_ledger AS
 SELECT q.id,
        q.workspace_id,
@@ -206,6 +210,7 @@ SELECT q.id,
 -- ============================================================
 -- v_risk_heat
 -- ============================================================
+DROP VIEW IF EXISTS v_risk_heat CASCADE;
 CREATE OR REPLACE VIEW v_risk_heat AS
 SELECT r.id,
        r.workspace_id,
@@ -232,6 +237,7 @@ SELECT r.id,
 -- ============================================================
 -- v_judgment_reuse（同 038）
 -- ============================================================
+DROP VIEW IF EXISTS v_judgment_reuse CASCADE;
 CREATE OR REPLACE VIEW v_judgment_reuse AS
 SELECT j.id,
        j.workspace_id,
@@ -259,6 +265,7 @@ SELECT j.id,
 --   assumption_hit_rate  = 本人提出的决策所依赖的假设中 confirmed / (confirmed + falsified)
 --   counterfactual_accuracy = 本人否掉的路径事后被判 invalid 的比例
 -- ============================================================
+DROP VIEW IF EXISTS v_person_reliability CASCADE;
 CREATE OR REPLACE VIEW v_person_reliability AS
 SELECT p.id AS person_id,
        p.workspace_id,
@@ -297,6 +304,7 @@ SELECT p.id AS person_id,
 -- ============================================================
 -- v_entity_dossier：按 about 边聚合主体档案
 -- ============================================================
+DROP VIEW IF EXISTS v_entity_dossier CASCADE;
 CREATE OR REPLACE VIEW v_entity_dossier AS
 SELECT e.id AS entity_id,
        e.entity_type AS kind,
@@ -323,6 +331,7 @@ SELECT e.id AS entity_id,
 -- ============================================================
 -- v_cross_axis_links：跨轴（人物 / 项目 / 知识 / 会议氛围）的 active 边，按端点 + rel 聚合
 -- ============================================================
+DROP VIEW IF EXISTS v_cross_axis_links CASCADE;
 CREATE OR REPLACE VIEW v_cross_axis_links AS
 WITH typed AS (
   SELECT r.*,
