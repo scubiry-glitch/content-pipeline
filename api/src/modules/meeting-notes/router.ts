@@ -1359,10 +1359,14 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 
         // 最近一次 meeting run 来源（mode + model）：
         // 供 /meeting/:id/b 顶栏展示模式标签，并在 hover 中显示模型名。
+        // staged 也是一等公民：不归一成 multi-axis，避免徽章与实际生成者不符。
         try {
           const rr = await engine.deps.db.query(
             `SELECT id::text AS id, state,
-                    COALESCE(metadata->>'mode', 'multi-axis') AS mode
+                    COALESCE(metadata->>'mode', 'multi-axis') AS mode,
+                    metadata->>'llmCalls' AS llm_calls,
+                    metadata->>'inputTokens' AS input_tokens,
+                    metadata->>'outputTokens' AS output_tokens
                FROM mn_runs
               WHERE scope_kind = 'meeting'
                 AND scope_id::text = $1
@@ -1383,6 +1387,9 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
                 state: row.state,
                 mode,
                 modelName: getMeetingRunModelHint(mode),
+                llmCalls: Number(row.llm_calls) > 0 ? Number(row.llm_calls) : undefined,
+                inputTokens: Number(row.input_tokens) > 0 ? Number(row.input_tokens) : undefined,
+                outputTokens: Number(row.output_tokens) > 0 ? Number(row.output_tokens) : undefined,
               },
             };
           }
