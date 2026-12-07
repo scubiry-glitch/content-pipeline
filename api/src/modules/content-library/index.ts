@@ -120,6 +120,7 @@ export {
   semanticGroupTopics,
   applySemanticGroups,
   parseSemanticGroups,
+  tryParseSemanticGroups,
   questionSetHash,
   type SemanticQuestion,
   type SemanticGroup,
