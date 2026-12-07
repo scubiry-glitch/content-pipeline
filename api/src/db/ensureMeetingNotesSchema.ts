@@ -56,6 +56,7 @@ const FILES = [
   '044-staged-interpretation-source.sql',
   '045-cross-axis-tension-axis.sql',
   '047-meeting-same-as.sql',
+  '048-meeting-hygiene-daily.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {

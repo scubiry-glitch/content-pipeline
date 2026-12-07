@@ -126,6 +126,7 @@ export {
   type SemanticGroup,
   type SemanticGroupResult,
 } from './storylines/semanticMerge.js';
+export { routerLlm } from './storylines/routerLlm.js';
 export {
   mergeStoryline,
   topicKey,

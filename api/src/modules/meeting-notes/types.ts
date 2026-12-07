@@ -230,6 +230,11 @@ export interface EnqueueRunRequest {
   dependsOn?: string[];
   /** 触发该 run 的 meeting id（L1 = 来源会议；L2 = fan-out 自哪场会议） */
   triggerMeetingId?: string;
+  /**
+   * 单场会议分析：这份文档若是“已分析过的同一场会议”的重复件则跳过（dedupe/duplicateGate.ts）。
+   * 缺省 = 非手动触发时检查；true 强制检查；false 不检查。
+   */
+  skipDuplicateMeetings?: boolean;
 }
 
 export interface RunRecord {

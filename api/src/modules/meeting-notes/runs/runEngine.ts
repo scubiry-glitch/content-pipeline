@@ -687,6 +687,25 @@ export class RunEngine {
       // 查重失败不阻塞，继续走正常 INSERT 路径
     }
 
+    // 0.5 同一场会议的重复文档（重复导入 / 逐字稿 + 纪要 / 同一录音再转写）：规范文档已分析过就不再跑
+    if (scopeNorm.kind === 'meeting' && scopeNorm.id) {
+      const check = req.skipDuplicateMeetings ?? (triggeredBy !== 'manual');
+      if (check) {
+        try {
+          const { duplicateGateEnabled, findAnalyzedDuplicate } = await import('../dedupe/duplicateGate.js');
+          if (duplicateGateEnabled()) {
+            const dup = await findAnalyzedDuplicate(this.deps.db, scopeNorm.id);
+            if (dup) {
+              console.log(`[RunEngine] skip duplicate meeting ${scopeNorm.id} → ${dup.canonicalMeetingId} (${dup.reason}, ${dup.source})`);
+              return { ok: false, reason: `duplicate-of:${dup.canonicalMeetingId}` };
+            }
+          }
+        } catch (e) {
+          console.warn('[RunEngine] duplicate-meeting check failed (continue):', (e as Error).message);
+        }
+      }
+    }
+
     // 1. 解析 strategy / preset
     //    优先级：req.strategy > meetingKind 映射的 default > preset 兜底默认
     //    最后这层兜底是关键：workshop / general 这种 kind 在 MEETING_KIND_STRATEGY 里
