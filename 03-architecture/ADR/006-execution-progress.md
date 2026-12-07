@@ -1,7 +1,7 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：0 · 下一个 goal：**P0.4**
+> 当前 Phase：0 · 下一个 goal：**P0.5**
 
 ## 待用户决定
 
@@ -22,10 +22,10 @@
 | Goal | 状态 | 提交 | 备注 |
 |---|---|---|---|
 | P0.0 基线与收口 | ✅ | `afbb351d` | worktree + `.env` + 依赖就绪；全量 108 文件 / 1018 用例全绿；本地库可连；ADR-005 定时任务已确认 `enabled=false` 可删 |
-| P0.1 租户隔离盘点 + 守卫测试 | ✅ | `HEAD` | 159 表盘点完成：72 合规（均 fail-open）、17 全局白名单、70 项 `KNOWN_GAPS`（覆盖 ADR §3.5 全 8 表）；守卫测试 `rls-guard.db.test.ts` 4/4 通过 |
+| P0.1 租户隔离盘点 + 守卫测试 | ✅ | `1a9b6231` | 159 表盘点完成：72 合规（均 fail-open）、17 全局白名单、70 项 `KNOWN_GAPS`（覆盖 ADR §3.5 全 8 表）；守卫测试 `rls-guard.db.test.ts` 4/4 通过 |
 | ~~P0.2~~ | ➡️ | | 移到隔离线 T4 |
 | ~~P0.3~~ | ➡️ | | 移到隔离线 T1 |
-| P0.4 事务性 outbox | ⬜ | | |
+| P0.4 事务性 outbox | ✅ | `HEAD` | 迁移 `045-kernel-outbox.sql`（本地库执行两次验证幂等，两表带 `workspace_id NOT NULL` + `FORCE RLS`，P0.1 守卫 0 新增违规）；`api/src/kernel/events/` 实现 `publish`/`claimAndProcessOnce`/`subscribe`（SAVEPOINT 回滚 + 指数退避 + `dead_letter` + LISTEN 唤醒）；5 单测 + 4 真库集成测试全绿 |
 | P0.5 事件迁移 + advisory lock | ⬜ | | |
 | P0.6 解环（App 1 不 import CEO） | ⬜ | | |
 | P0.7 content_facts 写入接口 | ⬜ | | |
@@ -82,6 +82,7 @@
 - 2026-12-07 租户隔离拆成独立线（用户确认）：主线 41 → 38 个 goal，隔离线 5 个 goal；P0.4 / P1.7 / P0.10 前置调整。
 - 2026-12-07 P0.0 ✅ 建 worktree `feat/adr006-p0`，全量测试 108 文件 / 1018 用例全绿，本地库 `postgres@author`（159 表）可连，ADR-005 收尾项与定时任务状态已登记。
 - 2026-12-07 P0.1 ✅ 租户隔离盘点与守卫测试 `api/tests/integration/tenancy/rls-guard.db.test.ts`（4 用例通过）；159 表中 72 合规（fail-open）、17 全局白名单、70 项 `KNOWN_GAPS`。
+- 2026-12-07 P0.4 ✅ 迁移 `045-kernel-outbox.sql`（本地库幂等验证 + 通过 P0.1 RLS 守卫）；`api/src/kernel/events/` 事务性 outbox（5 单测 + 4 真库集成测试全部通过）。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 
