@@ -25,6 +25,7 @@ export async function inKnowledgeWorkspace<T>(req: FastifyRequest, reply: Fastif
 import { addFacet, listFacets, decideReview, listReviews } from '../facets/repository.js';
 import { searchKnowledge, KNOWLEDGE_SOURCE_KINDS } from '../retrieval/knowledgeSearch.js';
 import { loadConsensusGraph } from '../retrieval/consensusGraph.js';
+import { getDomainCausality, getLineCausality } from '../storylines/causalityRepository.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
 
 const nodeName = z.string().trim().min(1).max(250);
@@ -71,6 +72,17 @@ export async function knowledgeRoutes(app: FastifyInstance) {
   }));
   app.get('/consensus', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) =>
     loadConsensusGraph(db, ws, z.object({ q: z.string().trim().min(1).max(200) }).parse(req.query).q)));
+
+  // 因果 A：确定性时序（ADR-006 P5.1）
+  app.get<{ Params: { id: string } }>('/storylines/:id/causality', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => getLineCausality(db, ws, z.string().uuid().parse(req.params.id))));
+  app.get('/causality/domain', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = z.object({
+      scopeId: z.string().uuid().optional(),
+      toleranceDays: z.coerce.number().min(0).max(90).optional(),
+    }).parse(req.query);
+    return getDomainCausality(db, ws, q.scopeId ?? null, { handoffToleranceDays: q.toleranceDays });
+  }));
 
   // 能力 × 项目矩阵（ADR-006 P4.5）
   app.get('/matrix/capability-project', (req, reply) => inKnowledgeWorkspace(req, reply, buildCapabilityMatrix));
