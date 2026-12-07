@@ -1,10 +1,11 @@
 // api/src/modules/ceo/planning/service.ts
 // 规划生成器 DB 聚合 + memberHash 增量缓存 + P1.5 dirty 联动（ADR-006 P3.1）
 
+import { randomUUID } from 'node:crypto';
 import type { DatabaseAdapter } from '../types.js';
 import {
   getStoredL4MemberHash,
-  recordL4GenerationFingerprint,
+  saveL4Fingerprint,
 } from '../l4/incremental.js';
 import { generatePlanningFromLedger } from './generator.js';
 import type {
@@ -209,10 +210,11 @@ export async function getPlanningBundle(
 
   const isHashMatch = Boolean(storedHash && storedHash === generated.memberHash && !opts.forceRefresh);
   if (!isHashMatch && generated.dependsOnIds.length > 0) {
-    await recordL4GenerationFingerprint(db, {
+    await saveL4Fingerprint(db, {
       workspaceId,
       scopeId,
       axis: PLANNING_AXIS,
+      runId: randomUUID(),
       memberHash: generated.memberHash,
       dependsOnIds: generated.dependsOnIds,
     }).catch(() => { /* best effort */ });

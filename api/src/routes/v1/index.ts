@@ -7,6 +7,12 @@ import { query as defaultQuery } from '../../db/connection.js';
 import { authenticate } from '../../middleware/auth.js';
 import { currentWorkspaceId } from '../../kernel/workspace/index.js';
 import { buildViewMeta } from '../../kernel/contracts/index.js';
+import { EgressBlockedError, listEgressAudit } from '../../kernel/egress/index.js';
+import {
+  getPlanningBundle,
+  pushDailyFocusToFeishu,
+  exportPlanningMarkdown,
+} from '../../modules/ceo/index.js';
 import {
   readL3View,
   getMeetingTopicBriefs,
@@ -335,6 +341,126 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
         items: viewRes.items,
         meta: viewRes.meta,
       };
+    });
+
+    // 5. CEO 规划台（每日焦点 + 每周复盘 + 保密外发门禁，ADR-006 P3.1–P3.3）
+    fastify.get('/ceo/planning', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const q = (request.query as Record<string, string | undefined>) ?? {};
+      return getPlanningBundle(db, wsId, {
+        scopeId: q.scopeId ?? null,
+        forceRefresh: q.refresh === '1' || q.refresh === 'true',
+      });
+    });
+
+    fastify.post('/ceo/planning/export', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(422).send({ error: 'Workspace Required', code: 'NO_WORKSPACE' });
+      const body = (request.body ?? {}) as {
+        scopeId?: string | null;
+        humanConfirmed?: boolean;
+        confirmationReason?: string | null;
+      };
+      const bundle = await getPlanningBundle(db, wsId, { scopeId: body.scopeId ?? null });
+      const actor = request.auth?.user?.email || request.auth?.user?.id || 'api-key';
+      try {
+        return await exportPlanningMarkdown(db, {
+          workspaceId: wsId,
+          bundle,
+          actorId: actor,
+          humanConfirmed: Boolean(body.humanConfirmed),
+          confirmedBy: body.humanConfirmed ? actor : null,
+          confirmationReason: body.confirmationReason ?? null,
+        });
+      } catch (e) {
+        if (e instanceof EgressBlockedError) {
+          return reply.code(403).send({
+            error: 'Egress Blocked',
+            code: e.code,
+            message: e.message,
+            gate: e.gate,
+          });
+        }
+        throw e;
+      }
+    });
+
+    fastify.post('/ceo/planning/push/feishu', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(422).send({ error: 'Workspace Required', code: 'NO_WORKSPACE' });
+      const body = (request.body ?? {}) as {
+        scopeId?: string | null;
+        webhookUrl?: string | null;
+        destinationLabel?: string | null;
+        dryRun?: boolean;
+        humanConfirmed?: boolean;
+        confirmationReason?: string | null;
+      };
+      const bundle = await getPlanningBundle(db, wsId, { scopeId: body.scopeId ?? null });
+      const actor = request.auth?.user?.email || request.auth?.user?.id || 'api-key';
+      try {
+        return await pushDailyFocusToFeishu(db, {
+          workspaceId: wsId,
+          bundle,
+          webhookUrl: body.webhookUrl ?? null,
+          destinationLabel: body.destinationLabel ?? null,
+          dryRun: body.dryRun !== false && !body.webhookUrl && !process.env.CEO_FEISHU_DAILY_WEBHOOK_URL,
+          actorId: actor,
+          humanConfirmed: Boolean(body.humanConfirmed),
+          confirmedBy: body.humanConfirmed ? actor : null,
+          confirmationReason: body.confirmationReason ?? null,
+          appBaseUrl: process.env.APP_BASE_URL ?? null,
+        });
+      } catch (e) {
+        if (e instanceof EgressBlockedError) {
+          return reply.code(403).send({
+            error: 'Egress Blocked',
+            code: e.code,
+            message: e.message,
+            gate: e.gate,
+          });
+        }
+        throw e;
+      }
+    });
+
+    fastify.get('/ceo/planning/egress-audit', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return { items: [] };
+      const q = (request.query as Record<string, string | undefined>) ?? {};
+      const items = await listEgressAudit(db, wsId, q.limit ? Number(q.limit) : 30);
+      return { items };
+    });
+
+    const CONF_TABLE_MAP: Record<string, string> = {
+      'mn.commitment': 'mn_commitments',
+      'mn.decision': 'mn_decisions',
+      'mn.assumption': 'mn_assumptions',
+      'mn.question': 'mn_open_questions',
+      'mn.risk': 'mn_risks',
+      'mn.judgment': 'mn_judgments',
+      asset: 'assets',
+    };
+
+    fastify.patch('/ceo/planning/confidentiality', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      const body = (request.body ?? {}) as { nodeType?: string; id?: string; confidentiality?: string };
+      const table = body.nodeType ? CONF_TABLE_MAP[body.nodeType] : undefined;
+      if (!table || !body.id || !['public', 'internal', 'secret'].includes(String(body.confidentiality))) {
+        return reply.code(400).send({ error: 'Bad Request', code: 'INVALID_CONFIDENTIALITY_INPUT' });
+      }
+      const res = await dbQuery(
+        `UPDATE ${table}
+            SET confidentiality = $2
+          WHERE id::text = $1
+            ${wsId ? `AND workspace_id = $3::uuid` : ''}
+          RETURNING id::text AS id, confidentiality`,
+        wsId ? [body.id, body.confidentiality, wsId] : [body.id, body.confidentiality],
+      );
+      if (!res.rows?.[0]) {
+        return reply.code(404).send({ error: 'Not Found', code: 'NODE_NOT_FOUND' });
+      }
+      return { ok: true, node: res.rows[0] };
     });
   };
 }

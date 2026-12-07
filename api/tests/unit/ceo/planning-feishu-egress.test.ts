@@ -1,0 +1,163 @@
+/**
+ * ADR-006 P3.2 / P3.3 · 飞书每日推送与 Markdown 导出经由 kernel/egress 门禁单测
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
+
+const { resolveSessionMock } = vi.hoisted(() => ({
+  resolveSessionMock: vi.fn(),
+}));
+
+vi.mock('../../../src/services/auth/sessions.js', () => ({
+  SESSION_COOKIE_NAME: 'cp_session',
+  resolveSession: resolveSessionMock,
+}));
+
+import { generatePlanningFromLedger } from '../../../src/modules/ceo/planning/generator.js';
+import { pushDailyFocusToFeishu, buildFeishuDailyFocusCard } from '../../../src/modules/ceo/planning/feishuPush.js';
+import { EgressBlockedError } from '../../../src/kernel/egress/index.js';
+import { createV1Routes } from '../../../src/routes/v1/index.js';
+
+const WS = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const NOW = '2026-12-07T02:00:00.000Z';
+
+function makeSecretBundle() {
+  return {
+    ...generatePlanningFromLedger({
+      nowIso: NOW,
+      commitments: [
+        {
+          id: 'c-sec',
+          text: '与核心 LP 沟通保密估值条款',
+          owner_name: '林远',
+          person_id: 'p1',
+          meeting_id: 'm1',
+          state: 'slipped',
+          overdue_days: 3,
+          source: 'staged',
+          updated_at: NOW,
+          display_state: 'ok',
+          confidentiality: 'secret',
+        },
+      ],
+      decisions: [],
+      assumptions: [],
+      attention: [],
+    }),
+    cached: false,
+    dirty: false,
+  };
+}
+
+describe('P3.3 · 飞书每日焦点卡片与外发门禁', () => {
+  beforeEach(() => {
+    resolveSessionMock.mockReset();
+    resolveSessionMock.mockResolvedValue({
+      sessionId: 's1',
+      expiresAt: new Date(Date.now() + 3600_000),
+      user: { id: 'u1', email: 'ceo@example.com', name: 'CEO', isSuperAdmin: false, mustChangePassword: false },
+      currentWorkspace: { id: WS, name: 'Default', slug: 'default', role: 'owner' },
+      workspaces: [{ id: WS, name: 'Default', slug: 'default', role: 'owner' }],
+    });
+  });
+
+  it('buildFeishuDailyFocusCard 生成飞书 interactive 卡片并含深度回链', () => {
+    const card = buildFeishuDailyFocusCard(makeSecretBundle(), { appBaseUrl: 'https://atelier.local' });
+    expect(card.msg_type).toBe('interactive');
+    const serialized = JSON.stringify(card);
+    expect(serialized).toContain('每日焦点 · 2026-12-07');
+    expect(serialized).toContain('https://atelier.local/ceo/internal/ceo/planning');
+  });
+
+  it('含 secret 条目且未确认时拦截飞书推送（不触发 fetch），确认后正常推送', async () => {
+    const dbQuery = vi.fn(async () => ({ rows: [{ id: 'aud-1' }], rowCount: 1 }));
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ code: 0 }), { status: 200 }));
+    const bundle = makeSecretBundle();
+
+    await expect(
+      pushDailyFocusToFeishu(
+        { query: dbQuery },
+        {
+          workspaceId: WS,
+          bundle,
+          webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/test',
+          actorId: 'ceo@example.com',
+          fetchFn: fetchMock as any,
+        },
+      ),
+    ).rejects.toBeInstanceOf(EgressBlockedError);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const pushed = await pushDailyFocusToFeishu(
+      { query: dbQuery },
+      {
+        workspaceId: WS,
+        bundle,
+        webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/test',
+        actorId: 'ceo@example.com',
+        humanConfirmed: true,
+        confirmedBy: 'ceo@example.com',
+        fetchFn: fetchMock as any,
+      },
+    );
+    expect(pushed.delivered).toBe(true);
+    expect(pushed.httpStatus).toBe(200);
+    expect(pushed.gate.decision).toBe('confirmed_allowed');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('HTTP POST /api/v1/ceo/planning/export 对未确认 secret 返回 403，确认后返回 200 Markdown', async () => {
+    const dbQuery = vi.fn(async (sql: string) => {
+      if (sql.includes('FROM v_commitment_ledger')) {
+        return {
+          rows: [
+            {
+              id: 'c-sec',
+              text: '保密项目交付',
+              owner_name: '林远',
+              person_id: 'p1',
+              meeting_id: 'm1',
+              state: 'slipped',
+              overdue_days: 2,
+              unowned: false,
+              source: 'staged',
+              updated_at: NOW,
+              display_state: 'ok',
+              proposed_relation_count: 0,
+              confidentiality: 'secret',
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('INSERT INTO kernel_egress_audit')) {
+        return { rows: [{ id: 'aud-http' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const app = Fastify();
+    await app.register(cookie);
+    await app.register(createV1Routes({ dbQuery }), { prefix: '/api/v1' });
+
+    const blocked = await app.inject({
+      method: 'POST',
+      url: '/api/v1/ceo/planning/export',
+      headers: { authorization: 'Bearer tok' },
+      payload: {},
+    });
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json().code).toBe('EGRESS_SECRET_CONFIRMATION_REQUIRED');
+
+    const ok = await app.inject({
+      method: 'POST',
+      url: '/api/v1/ceo/planning/export',
+      headers: { authorization: 'Bearer tok' },
+      payload: { humanConfirmed: true, confirmationReason: 'CEO 复盘确认' },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().markdown).toContain('每周复盘草稿');
+    expect(ok.json().gate.decision).toBe('confirmed_allowed');
+  });
+});
