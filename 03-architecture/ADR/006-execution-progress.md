@@ -1,7 +1,7 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：0 · 下一个 goal：**P0.10 🧑💰**（Phase 0 自动执行项已全部完成，待用户确认 P0.10 与 Phase 0 出口）
+> 当前 Phase：0（**自动项与自动基线已全部完成**） · 下一步：**用户补填 P0.10 人工项 + Phase 0 出口合入 `main`**
 
 ## 待用户决定
 
@@ -9,7 +9,8 @@
 2. **ADR-005 L2 关系人工抽样验收**：ADR-005 Phase 2 目标准确率 ≥85% 尚未人工抽样（将结合 P0.10 / P1.9 抽样 30 条请用户标注）。
 3. **`MN_PERSON_ROSTER` 开关**：代码已支持 scope 级花名册，是否默认开启待用户决定。
 4. **ADR-005 自定阈值确认**：中风险 L2 门槛 0.6、风险复核加权 1.5、slipped/chronic 阈值、consensus 打分系数、CEO 决策文本匹配 0.6、回填单价默认值。
-5. **ADR-005 定时任务可删除**：`scheduled-task:203a6d7c-8f44-4284-a8c2-bce753f7dea4`（「ADR-005 staged 方案自动推进」）当前已停用（`enabled=false`），ADR-005 全部完成且已合入 `main`，可删除。
+5. ~~**ADR-005 定时任务可删除**~~：已于 2026-12-07 删除 `scheduled-task:203a6d7c-8f44-4284-a8c2-bce753f7dea4`。
+6. **P0.10 人工补填两项**：① 每周规划与复盘耗时自报值；② 核对 [006-p010-l2-sample.md](./006-p010-l2-sample.md)（当前仅 2 条 L2 关系，30 条统计样本待 P1.9 试点跑量后重跑脚本补齐）。
 
 ## 基线
 
@@ -30,8 +31,8 @@
 | P0.6 解环（App 1 不 import CEO） | ✅ | `1485a06c` | 删除 `meeting-notes/l3/propagation.ts` 对 `ceo/l4/dirty.js` 的直接 import；新增 `ceo/l4/subscriber.ts` 经 `OutboxEventBus` 订阅 `mn.relation.changed` 驱动 `markCeoL4Dirty` 并在 `CeoEngine` 自动注册；`grep -rn "ceo/" api/src/modules/meeting-notes` 0 代码 import；`ceo-l4` + `l3-propagation` 25/25 通过 |
 | P0.7 content_facts 写入接口 | ✅ | `78efb875` | `content-library/index.ts` 公开 `ingestFacts(tx, workspaceId, facts, source)`（含去重、实体解析、taxonomy 校验、同源清理）；`persistClaudeFacts.ts` 与 `stage3.ts` 改为调用该接口（同时消除 `wikiFrontmatter` 跨模块内部 import）；`meeting-notes` 中 `INSERT/DELETE content_facts` 0 残留；等价性快照 + staged 28/28 通过 |
 | P0.8 跨模块静态契约测试 | ✅ | `94dda69a` | 新增 `api/tests/unit/architecture/module-contracts.test.ts`（3 条静态守卫）：跨模块内部 import ratchet 白名单 **15** 处（≤16，补齐 `run-routing/index.ts` 并收口 7 处直连）；跨模块 SQL 写表 ratchet 白名单 **5** 处（`content_facts` 0 违规）；`kernel/` 零容忍依赖 `modules/`；已手动注入违规 import 验证 RED 后撤回恢复 3/3 绿 |
-| P0.9 巨型文件护栏测试 | ✅ | `HEAD` | 新增 `api/tests/unit/architecture/file-size-guard.test.ts`：硬上限 `meeting-notes/router.ts ≤ 5074`、`runs/runEngine.ts ≤ 2986`、`content-library/ContentLibraryEngine.ts ≤ 3000`；400 行软告警当前 44 文件（`kernel/` 0 超限）；全量测试 **115 文件 / 1042 用例全绿（0 失败）** |
-| P0.10 WHY 基线补测 🧑💰 | ⬜ | | |
+| P0.9 巨型文件护栏测试 | ✅ | `b6b678b2` | 新增 `api/tests/unit/architecture/file-size-guard.test.ts`：硬上限 `meeting-notes/router.ts ≤ 5074`、`runs/runEngine.ts ≤ 2986`、`content-library/ContentLibraryEngine.ts ≤ 3000`；400 行软告警当前 44 文件（`kernel/` 0 超限）；全量测试 **115 文件 / 1042 用例全绿（0 失败）** |
+| P0.10 WHY 基线补测 🧑💰 | 🟡 | `HEAD` | 已新增可重复只读脚本 `api/scripts/metrics/why-baseline.ts` 并实测填入 `WHY.md`（`staged` 中位 1m 8s、引文中位 88.9%/均值 75.0%、承诺终态 1.6%/非默认 9.3%、L2 总数 2 条 / proposed 0%）；已导出 [006-p010-l2-sample.md](./006-p010-l2-sample.md)；仅剩用户自报「每周规划耗时」及 P1.9 跑量后补足 30 条 L2 人工抽样 |
 | P1.1 kernel/ 搬家 | ⬜ | | |
 | P1.2 私有别名表 content_entity_aliases | ⬜ | | |
 | ~~P1.3~~ | ➡️ | | 移到隔离线 T3 |
@@ -88,6 +89,7 @@
 - 2026-12-07 P0.7 ✅ `content-library` 公开 `ingestFacts()`，App 1 两处 `content_facts` 写入（`persistClaudeFacts.ts` / `stage3.ts`）全部迁移（等价性快照 + staged 28/28 全绿，0 残留 SQL 写入）。
 - 2026-12-07 P0.8 ✅ 新增 `api/tests/unit/architecture/module-contracts.test.ts`：跨模块内部 import 白名单收紧至 15 处（≤16），跨模块 SQL 写表白名单 5 处，`kernel/` 零依赖 `modules/`（含违规注入 RED 验证，3/3 全绿）。
 - 2026-12-07 P0.9 ✅ 新增 `api/tests/unit/architecture/file-size-guard.test.ts`（`router.ts ≤ 5074` / `runEngine.ts ≤ 2986` / `ContentLibraryEngine.ts ≤ 3000`，400 行软告警 44 文件、`kernel/` 0 超限）；全量回归 **115 文件 / 1042 用例全绿**。Phase 0 自动 goal 全部完成，暂停于 `P0.10 🧑💰` 与 Phase 0 出口验收。
+- 2026-12-07 P0.10 🟡 已删除停用的 ADR-005 定时任务；实现并运行只读脚本 `api/scripts/metrics/why-baseline.ts`，将系统实测基线填入 `WHY.md` 并导出 `03-architecture/ADR/006-p010-l2-sample.md`（当前库内 L2 仅 2 条），待用户自报「每周规划耗时」及确认 Phase 0 合入 `main`。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 
