@@ -36,6 +36,7 @@ export function TopicBriefsView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<TopicFilter>('all');
+  const [visibleLimit, setVisibleLimit] = useState(20);
   const [inlineTarget, setInlineTarget] = useState<InlineReviewTarget | null>(null);
 
   const load = useCallback(async () => {
@@ -178,7 +179,7 @@ export function TopicBriefsView({
         <div style={emptyBoxStyle}>当前筛选条件下没有匹配的议题，请切换回「全部议题」。</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {filteredTopics.map((topic, i) => (
+          {filteredTopics.slice(0, visibleLimit).map((topic, i) => (
             <TopicBriefCard
               key={topic.id}
               topic={topic}
@@ -209,6 +210,24 @@ export function TopicBriefsView({
               }
             />
           ))}
+          {filteredTopics.length > visibleLimit && (
+            <button
+              type="button"
+              onClick={() => setVisibleLimit((n) => n + 20)}
+              style={{
+                alignSelf: 'center',
+                padding: '7px 16px',
+                borderRadius: 999,
+                border: '1px solid var(--line, #cbd5e1)',
+                background: 'var(--paper, #fff)',
+                color: 'var(--ink-2, #334155)',
+                fontSize: 12.5,
+                cursor: 'pointer',
+              }}
+            >
+              展开更多议题（已显示 {visibleLimit} / {filteredTopics.length}）
+            </button>
+          )}
         </div>
       )}
 
