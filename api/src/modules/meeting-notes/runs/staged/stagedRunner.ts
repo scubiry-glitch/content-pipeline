@@ -25,7 +25,7 @@ import { runStage4, type Stage4Result, type QualityReport } from './stage4.js';
 import { recallCandidates } from './stage2Recall.js';
 import { runStage2, type Stage2Result } from './stage2.js';
 import { runStage3, type Stage3Result } from './stage3.js';
-import { stage3BranchesFromEnv } from './prompts/interpret.js';
+import { stage3BranchesFromEnv, stage3WarmupFromEnv } from './prompts/interpret.js';
 import { splitDecorators } from '../../axes/decoratorStack.js';
 import { emitRelationChanged } from '../../l3/propagation.js';
 import * as stage5Mod from './stage5.js';
@@ -267,7 +267,8 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
   const runStage3Block = async (): Promise<void> => {
     if (process.env.MN_STAGED_STAGE3 === '0') return;
     const branches = stage3BranchesFromEnv();
-    await ctx.writeStep('axes', 0.1, `staged · Stage 3 解读层（${branches} 路并行）`);
+    const warmup = stage3WarmupFromEnv();
+    await ctx.writeStep('axes', 0.1, `staged · Stage 3 解读层（${warmup ? `预热 1 路后并行 ${branches - 1} 路` : `${branches} 路并行`}）`);
     try {
       const s3 = await runStage3(deps, {
         meetingId: ctx.meetingId,
@@ -279,6 +280,7 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
         persistedIds: persisted.ids,
         roster,
         branches,
+        warmup,
         personaByAxis: ctx.personaByAxis,
         decorators: splitDecorators(ctx.strategySpec ?? null),
       });
@@ -346,5 +348,21 @@ export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext):
     cause: stage2 ? 'stage2' : s3Edges > 0 ? 'stage3' : 'stage15',
   });
 
+  await recordPromptCacheUsage(deps, ctx.runId);
+
   return { stage0, stage1, stage4, persisted, stage2, stage3, stage5 };
+}
+
+/** 把本 run 的前缀缓存命中量写进 metadata.staged.promptCache（provider 不报告时为 0）；失败不影响 run */
+async function recordPromptCacheUsage(deps: MeetingNotesDeps, runId: string): Promise<void> {
+  try {
+    const { llmUsageStorage } = await import('../../adapters/pipeline.js');
+    const c = llmUsageStorage.getStore();
+    if (!c) return;
+    await mergeStagedMetadata(deps, runId, {
+      promptCache: { cacheReadTokens: c.cacheRead ?? 0, cacheWriteTokens: c.cacheWrite ?? 0, inputTokens: c.input },
+    });
+  } catch (e) {
+    console.warn('[stagedRunner] promptCache 用量记录失败:', (e as Error).message);
+  }
 }

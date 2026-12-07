@@ -29,6 +29,8 @@ export interface LLMOptions {
    * @param cumulative  完整累计 content（仅 streaming provider 提供）。供"实时落库 / 断点续跑"消费。
    */
   onProgress?: (tokensSoFar: number, snippet: string, cumulative?: string) => void;
+  /** 前缀缓存断点（见 GenerationParams.cachePrefix） */
+  cachePrefix?: string;
 }
 
 export interface EmbeddingAdapter {

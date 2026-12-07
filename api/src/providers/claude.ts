@@ -15,6 +15,39 @@ function normalizeOrigin(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
+/**
+ * 前缀缓存：user 以 cachePrefix 开头时拆成两个 text block，前缀块加 cache_control（ephemeral）。
+ * 断点之前的 system + 前缀一起进缓存；不匹配时保持纯字符串（与旧请求逐字节一致）。
+ */
+export function splitForCache(
+  user: string,
+  cachePrefix?: string,
+): string | Array<{ type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }> {
+  // generate() 会 trim user，前缀同样去掉开头空白再比较
+  cachePrefix = cachePrefix?.trimStart();
+  if (!cachePrefix || !user.startsWith(cachePrefix)) return user;
+  const rest = user.slice(cachePrefix.length);
+  const blocks: Array<{ type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }> = [
+    { type: 'text', text: cachePrefix, cache_control: { type: 'ephemeral' } },
+  ];
+  if (rest) blocks.push({ type: 'text', text: rest });
+  return blocks;
+}
+
+/** Anthropic usage.input_tokens 不含缓存部分；归一为总输入，缓存读/写另报 */
+export function normalizeAnthropicUsage(u: any): {
+  inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number;
+} {
+  const read = Number(u?.cache_read_input_tokens ?? 0) || 0;
+  const write = Number(u?.cache_creation_input_tokens ?? 0) || 0;
+  return {
+    inputTokens: (Number(u?.input_tokens ?? 0) || 0) + read + write,
+    outputTokens: Number(u?.output_tokens ?? 0) || 0,
+    cacheReadTokens: read,
+    cacheWriteTokens: write,
+  };
+}
+
 export class ClaudeProvider extends LLMProvider {
   private modelCosts: Record<string, number> = {
     'claude-3-opus-20240229': 0.015,
@@ -57,21 +90,17 @@ export class ClaudeProvider extends LLMProvider {
 
     const systemText = params?.systemPrompt?.trim();
     const userText = prompt?.trim();
+    const userContent =
+      userText ||
+      (systemText
+        ? 'Follow the system instructions and produce the required output exactly as specified.'
+        : '');
     const body: Record<string, unknown> = {
       model,
       max_tokens: params?.maxTokens || 4000,
       temperature: params?.temperature ?? 0.7,
       top_p: params?.topP ?? 1,
-      messages: [
-        {
-          role: 'user',
-          content:
-            userText ||
-            (systemText
-              ? 'Follow the system instructions and produce the required output exactly as specified.'
-              : ''),
-        },
-      ],
+      messages: [{ role: 'user', content: splitForCache(userContent, params?.cachePrefix) }],
     };
     if (systemText) body.system = systemText;
     // deepseek / glm 推理模型默认烧思考占 token 预算（实测 2000 全烧在 thinking、正文被饿空）；
@@ -99,10 +128,7 @@ export class ClaudeProvider extends LLMProvider {
               data.content[0]?.text)) ||
           '',
         model,
-        usage: {
-          inputTokens: data.usage?.input_tokens || 0,
-          outputTokens: data.usage?.output_tokens || 0,
-        },
+        usage: normalizeAnthropicUsage(data.usage),
       };
     } catch (error) {
       throw new Error(`Claude generation failed: ${error}`);

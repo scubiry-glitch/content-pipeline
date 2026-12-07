@@ -729,6 +729,8 @@ export interface Stage3Input {
   persistedIds: Record<string, { type: string; id: string }>;
   roster?: Pick<RosterLike, 'resolve'> | null;
   branches?: 2 | 4;
+  /** 先跑 1 路写前缀缓存，再并行其余路（MN_STAGED_STAGE3_WARMUP=1） */
+  warmup?: boolean;
   personaByAxis?: Record<string, string>;
   decorators?: string[];
   maxTranscriptChars?: number;
@@ -757,6 +759,8 @@ export interface Stage3Result {
     quotes: QuoteStats;
     transcriptChars: number;
     transcriptTruncated: boolean;
+    /** 是否用了「预热后并行」 */
+    warmup: boolean;
     durationMs: number;
   };
 }
@@ -786,13 +790,19 @@ export async function runStage3(deps: Pick<MeetingNotesDeps, 'llm' | 'db'>, inpu
   let failedGroups = 0;
   let droppedItems = 0;
 
-  await Promise.all(groups.map(async (group) => {
+  const warmup = input.warmup === true && groups.length > 1;
+  const runGroup = async (group: Stage3Branch[]): Promise<void> => {
     const user = prefix + '\n' + buildStage3BranchTask({ branches: group, personaByAxis: input.personaByAxis, decorators: input.decorators });
     let lastErr = '';
     for (const temperature of [0.2, 0.4]) {
       calls += 1;
       try {
-        const raw = await deps.llm.completeWithSystem(system, user, { temperature, maxTokens: input.maxTokens ?? 4000, responseFormat: 'json' });
+        const raw = await deps.llm.completeWithSystem(system, user, {
+          temperature,
+          maxTokens: input.maxTokens ?? 4000,
+          responseFormat: 'json',
+          ...(warmup ? { cachePrefix: prefix } : {}),
+        });
         const parsed = parseStage3Output(raw, group, ctx);
         if (!parsed.ok) { lastErr = `${group.join('+')}: ${parsed.issues.join('; ')}`; continue; }
         for (const b of group) {
@@ -810,7 +820,15 @@ export async function runStage3(deps: Pick<MeetingNotesDeps, 'llm' | 'db'>, inpu
     }
     failedGroups += 1;
     errors.push(lastErr);
-  }));
+  };
+
+  if (warmup) {
+    // 第 1 路单独跑完（写入前缀缓存），其余路并行复用；预热路失败不影响其余路
+    await runGroup(groups[0]);
+    await Promise.all(groups.slice(1).map(runGroup));
+  } else {
+    await Promise.all(groups.map(runGroup));
+  }
 
   const rel = buildStage3Relations(output, input.persistedIds);
   let persisted: Stage3PersistResult | null = null;
@@ -854,6 +872,7 @@ export async function runStage3(deps: Pick<MeetingNotesDeps, 'llm' | 'db'>, inpu
       quotes,
       transcriptChars: tr.chars,
       transcriptTruncated: tr.truncated,
+      warmup,
       durationMs: Date.now() - t0,
     },
   };
