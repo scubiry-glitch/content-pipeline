@@ -2,6 +2,7 @@
 // 技术栈: Fastify + TypeScript + PostgreSQL + BullMQ
 
 // 首先加载环境变量，确保在所有模块导入前完成
+import { withWorkspaceTx } from './kernel/workspace/index.js';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
@@ -261,7 +262,7 @@ async function main() {
 
   // Content Library 独立模块 (v7.0) — 结构化记忆与层级检索
   const contentLibraryEngine = createContentLibraryEngine(
-    createContentLibraryPipelineDeps(query, undefined, generateEmbedding)
+    createContentLibraryPipelineDeps(query, undefined, generateEmbedding, undefined, withWorkspaceTx)
   );
   initContentLibraryEngineSingleton(contentLibraryEngine);
   await fastify.register(createContentLibraryRouter(contentLibraryEngine), { prefix: '/api/v1/content-library' });
@@ -269,7 +270,7 @@ async function main() {
   // Meeting Notes 独立模块 (PR1 骨架) — 一库多视图 (人物/项目/知识/会议本身) + 运行/版本 + 跨会议纵向
   // 依赖 expert-library（experts.invoke）与 services/expert-application（strategy resolver）
   // PR1 仅暴露 /health；后续 PR 逐步补齐 parse / axes / runs / longitudinal
-  const mnDbAdapter = createMeetingNotesDBAdapter(query);
+  const mnDbAdapter = createMeetingNotesDBAdapter(query, withWorkspaceTx);
   // 共享 event bus — meeting-notes publish, CEO subscribe (g1 auto-enqueue 等跨模块联动)
   const sharedEventBus = new LocalEventBus();
   const meetingNotesEngine = createMeetingNotesEngine(

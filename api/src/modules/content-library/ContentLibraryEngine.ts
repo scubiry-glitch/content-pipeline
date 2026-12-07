@@ -286,7 +286,7 @@ export class ContentLibraryEngine {
 
     // Step 2: 实体归一化
     for (const entity of extraction.entities) {
-      await this.entityResolver.resolveAndRegister(entity);
+      await this.entityResolver.resolveAndRegister(entity, { sourceAssetId: request.assetId });
     }
 
     // Step 3: Delta 压缩 — 与既有事实比对
@@ -409,7 +409,7 @@ export class ContentLibraryEngine {
       const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
       params.push(limit);
       // v7.3 调整3: 同时取 ai_theme_id, ai_quality_score 供后续使用
-      let sql = `SELECT id, content, ai_theme_id, ai_quality_score FROM assets ${where} ORDER BY created_at DESC LIMIT $${idx}`;
+      let sql = `SELECT id, content, ai_theme_id, ai_quality_score, workspace_id FROM assets ${where} ORDER BY created_at DESC LIMIT $${idx}`;
       try {
         var assets = await this.deps.db.query(sql, params);
       } catch {
@@ -467,7 +467,7 @@ export class ContentLibraryEngine {
         });
 
         for (const entity of extraction.entities) {
-          await this.entityResolver.resolveAndRegister(entity);
+          await this.entityResolver.resolveAndRegister(entity, { workspaceId: row.workspace_id });
         }
 
         const highQuality = extraction.facts.filter(f => f.confidence >= minConf);

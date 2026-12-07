@@ -6,7 +6,7 @@ describe('backfillPeopleContentEntity', () => {
     const updates: any[] = [];
     const db = {
       query: vi.fn(async (sql: string, params: any[] = []) => {
-        if (/SELECT id, canonical_name, aliases FROM mn_people/i.test(sql))
+        if (/SELECT id, canonical_name, aliases, workspace_id FROM mn_people/i.test(sql))
           return { rows: [
             { id: 'mp-1', canonical_name: '张伟', aliases: [] },
             { id: 'mp-2', canonical_name: '李娜', aliases: ['小李'] },

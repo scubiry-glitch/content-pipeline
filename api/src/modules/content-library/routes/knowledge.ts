@@ -22,7 +22,11 @@ export async function inKnowledgeWorkspace<T>(req: FastifyRequest, reply: Fastif
   }
 }
 
+import { addFacet, listFacets, decideReview, listReviews } from '../facets/repository.js';
+
 const nodeName = z.string().trim().min(1).max(250);
+const facetKind = z.enum(['program','city','party']);
+const facetQuery = z.object({ kind: facetKind.optional(), value: nodeName.optional(), assetId: z.string().optional() });
 const nodeInput = z.object({
   name: nodeName, kind: z.enum(['domain','capability','concept']),
   parentId: z.string().uuid().optional(), sourceAssetId: z.string().min(1).max(50).optional(),
@@ -30,6 +34,22 @@ const nodeInput = z.object({
 
 export async function knowledgeRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
+  app.get('/facets', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = facetQuery.parse(req.query);
+    return listFacets(db, ws, q.assetId, q.kind, q.value);
+  }));
+  app.post<{ Params: { id: string } }>('/documents/:id/facets', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const facet = z.object({ kind: facetKind, value: nodeName }).parse(req.body);
+    return addFacet(db, ws, req.params.id, facet.kind, facet.value);
+  }));
+  app.get('/entity-reviews', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = z.object({ status: z.enum(['pending','confirmed','rejected']).default('pending') }).parse(req.query);
+    return listReviews(db, ws, q.status);
+  }));
+  app.patch<{ Params: { id: string } }>('/entity-reviews/:id', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const { status } = z.object({ status: z.enum(['confirmed','rejected']) }).parse(req.body);
+    return decideReview(db, ws, req.params.id, status);
+  }));
   app.get('/taxonomy/nodes', (req, reply) => inKnowledgeWorkspace(req, reply, listNodes));
   app.post('/taxonomy/nodes', (req, reply) => inKnowledgeWorkspace(req, reply,
     (db, ws) => createNode(db, ws, nodeInput.parse(req.body))));

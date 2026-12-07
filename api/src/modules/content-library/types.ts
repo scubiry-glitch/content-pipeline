@@ -7,6 +7,7 @@
 // ============================================================
 
 export interface DatabaseAdapter {
+  withWorkspace?<T>(workspaceId: string, fn: (db: DatabaseAdapter) => Promise<T>): Promise<T>;
   query(sql: string, params?: any[]): Promise<{ rows: any[] }>;
 }
 

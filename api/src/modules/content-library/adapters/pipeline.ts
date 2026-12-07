@@ -58,9 +58,10 @@ export function createContentLibraryPipelineDeps(
   _legacyGenerate?: (prompt: string, taskType?: string, options?: any) => Promise<{ content: string }>,
   embedFn?: (text: string) => Promise<number[]>,
   outboxPool?: OutboxPool | null,
+  withWorkspace?: DatabaseAdapter['withWorkspace'],
 ): ContentLibraryDeps {
   void _legacyGenerate;
-  const db: DatabaseAdapter = { query: queryFn };
+  const db: DatabaseAdapter = { query: queryFn, withWorkspace };
 
   const llm: LLMAdapter = {
     async complete(prompt: string, options?: LLMOptions): Promise<string> {

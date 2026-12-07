@@ -7,16 +7,16 @@ export async function backfillPeopleContentEntity(
 ): Promise<{ scanned: number; linked: number }> {
   const resolver = new EntityResolver(deps.db, deps.embedding);
   const { rows } = await deps.db.query(
-    `SELECT id, canonical_name, aliases FROM mn_people WHERE content_entity_id IS NULL`,
+    `SELECT id, canonical_name, aliases, workspace_id FROM mn_people WHERE content_entity_id IS NULL`,
   );
   let linked = 0;
-  for (const r of rows as Array<{ id: string; canonical_name: string; aliases: string[] }>) {
+  for (const r of rows as Array<{ id: string; canonical_name: string; aliases: string[]; workspace_id: string }>) {
     const entity = await resolver.resolveAndRegister({
       canonicalName: r.canonical_name,
       aliases: r.aliases ?? [],
       entityType: 'person',
       metadata: {},
-    });
+    }, { workspaceId: r.workspace_id });
     await deps.db.query(
       `UPDATE mn_people SET content_entity_id = $2 WHERE id = $1`,
       [r.id, entity.id],
