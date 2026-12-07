@@ -13,11 +13,13 @@
 // 语义合并：有 scope 时，项目里绑定会议的会议级问题（scope_id 为空）也算进来——但某场会议已有挂在本 scope
 // 下的问题时只用那些，避免同一会议两份抽取重复成线；然后经 App 2 semanticGroupTopics 按意思合并
 // （不传 semanticLlm 时只用缓存的分组，不调 LLM）。
+// 同一场会议的多份文档（重复导入 / 分段 / 逐字稿 + 纪要，mn_meeting_same_as）先映射到规范会议再计数。
 
 import { emptyResult, type ComputeArgs, type ComputeResult, normalizeScopeIdForPersist } from '../_shared.js';
 import type { MeetingNotesDeps } from '../../types.js';
 import { buildTopicLineage } from '../../l3/knowledgeDerivations.js';
-import { ingestTopicLineage, semanticGroupTopics, type SemanticQuestion, type TopicLineageInput } from '../../../content-library/index.js';
+import { loadSameMeetingMap } from '../../dedupe/sameMeetingRepository.js';
+import { ingestTopicLineage, remapStorylineMeetings, semanticGroupTopics, type SemanticQuestion, type TopicLineageInput } from '../../../content-library/index.js';
 
 const MAX_TOPICS = 200;
 
@@ -68,6 +70,14 @@ export async function computeTopicLineage(
   const rows = r.rows.filter((row: any) => String(row.topic || '').trim());
   if (rows.length === 0) return out;
 
+  let sameAs = new Map<string, string>();
+  try {
+    sameAs = await loadSameMeetingMap(deps.db, rows.map((row: any) => (row.workspace_id ? String(row.workspace_id) : '')));
+  } catch (e) {
+    console.warn('[topicLineage] mn_meeting_same_as 不可用，按原会议计数:', (e as Error).message);
+  }
+  const canon = (id: string): string => sameAs.get(id) ?? id;
+
   const ids = rows.map((row: any) => String(row.id));
   const relR = await deps.db.query(
     `SELECT rel, src_id, dst_id, meeting_id
@@ -85,11 +95,11 @@ export async function computeTopicLineage(
     if (!e.meeting_id) continue;
     if (e.rel === 're_raises') {
       const l = reRaises.get(q) ?? [];
-      l.push(String(e.meeting_id));
+      l.push(canon(String(e.meeting_id)));
       reRaises.set(q, l);
     } else {
       const l = resolutions.get(q) ?? [];
-      l.push({ meetingId: String(e.meeting_id), decisionId: String(e.src_id) });
+      l.push({ meetingId: canon(String(e.meeting_id)), decisionId: String(e.src_id) });
       resolutions.set(q, l);
     }
   }
@@ -97,9 +107,9 @@ export async function computeTopicLineage(
   const raisedOf = (row: any): string[] => {
     const set = new Set<string>();
     const raised = Array.isArray(row.raised) ? row.raised : [];
-    for (const m of raised) if (m) set.add(String(m));
-    if (row.birth) set.add(String(row.birth));
-    if (row.last_raised_meeting_id) set.add(String(row.last_raised_meeting_id));
+    for (const m of raised) if (m) set.add(canon(String(m)));
+    if (row.birth) set.add(canon(String(row.birth)));
+    if (row.last_raised_meeting_id) set.add(canon(String(row.last_raised_meeting_id)));
     return [...set];
   };
 
@@ -129,7 +139,7 @@ export async function computeTopicLineage(
     }
     seenTopics.add(`${workspaceId}|${topic}`);
     const lineage = buildTopicLineage({
-      birthMeetingId: row.birth ? String(row.birth) : null,
+      birthMeetingId: row.birth ? canon(String(row.birth)) : null,
       raisedMeetingIds: raisedOf(row),
       reRaiseMeetingIds: reRaises.get(String(row.id)) ?? [],
       resolutions: resolutions.get(String(row.id)) ?? [],
@@ -142,7 +152,7 @@ export async function computeTopicLineage(
       topic,
       sourceQuestionId: String(row.id),
       birthMeetingId: row.birth
-        ? String(row.birth)
+        ? canon(String(row.birth))
         : lineage.chain.find((e) => e.role === 'birth')?.meeting_id ?? null,
       healthState: lineage.healthState,
       lastActiveAt: lineage.lastActiveAt,
@@ -160,7 +170,7 @@ export async function computeTopicLineage(
     if (scopeId) {
       const questions: SemanticQuestion[] = rawTopics.map((t) => {
         const row = byId.get(String(t.sourceQuestionId)) as any;
-        const birth = row?.birth ? String(row.birth) : t.birthMeetingId;
+        const birth = row?.birth ? canon(String(row.birth)) : t.birthMeetingId;
         const d = birth ? meetingDates.get(birth) : null;
         return {
           id: String(t.sourceQuestionId),
@@ -174,6 +184,7 @@ export async function computeTopicLineage(
       semanticLlmCalls += sem.llmCalls;
       semanticGroups += sem.groups.length;
     }
+    if (sameAs.size > 0) await remapStorylineMeetings(deps.db, workspaceId, scopeId, sameAs);
     const res = await ingestTopicLineage(deps.db, { workspaceId, scopeId, topics });
     out.created += res.upserted;
     out.skipped += res.skipped;
