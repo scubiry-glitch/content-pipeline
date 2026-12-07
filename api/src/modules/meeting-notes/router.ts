@@ -111,7 +111,9 @@ function emptyAxes(meetingId: string) {
   };
 }
 
-function getMeetingRunModelHint(mode: 'multi-axis' | 'claude-cli' | 'api-oneshot'): string {
+export type DetailRunMode = 'multi-axis' | 'claude-cli' | 'api-oneshot' | 'staged';
+
+function getMeetingRunModelHint(mode: DetailRunMode): string {
   // multi-axis / api-oneshot 都经由 meeting-notes deps.llm（taskType=expert_library）路由。
   // 默认首选 volcano-engine/deepseek-v3-2-251201，失败回退 siliconflow/DeepSeek-V3.2。
   if (mode === 'api-oneshot') {
@@ -122,6 +124,14 @@ function getMeetingRunModelHint(mode: 'multi-axis' | 'claude-cli' | 'api-oneshot
   }
   if (mode === 'multi-axis') {
     return 'deepseek-v3-2-251201 (volcano-engine, fallback: Pro/deepseek-ai/DeepSeek-V3.2)';
+  }
+  if (mode === 'staged') {
+    // staged Stage0-5 走 deps.llm（LLMRouter mn 路由），模型名不落 run；
+    // 允许 MN_STAGED_MODEL 覆盖展示文案，避免显示与实际不符的默认模型。
+    if (process.env.MN_STAGED_MODEL && process.env.MN_STAGED_MODEL.trim()) {
+      return process.env.MN_STAGED_MODEL.trim();
+    }
+    return 'LLM router (mn 路由 · staged Stage 0–5)';
   }
   return 'Claude Code CLI session model';
 }
@@ -1347,10 +1357,14 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 
         // 最近一次 meeting run 来源（mode + model）：
         // 供 /meeting/:id/b 顶栏展示模式标签，并在 hover 中显示模型名。
+        // staged 也是一等公民：不归一成 multi-axis，避免徽章与实际生成者不符。
         try {
           const rr = await engine.deps.db.query(
             `SELECT id::text AS id, state,
-                    COALESCE(metadata->>'mode', 'multi-axis') AS mode
+                    COALESCE(metadata->>'mode', 'multi-axis') AS mode,
+                    metadata->>'llmCalls' AS llm_calls,
+                    metadata->>'inputTokens' AS input_tokens,
+                    metadata->>'outputTokens' AS output_tokens
                FROM mn_runs
               WHERE scope_kind = 'meeting'
                 AND scope_id::text = $1
@@ -1363,9 +1377,10 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
             payload = { ...payload, runSource: null };
           } else {
             const rawMode = String(row.mode || 'multi-axis');
-            const mode: 'multi-axis' | 'claude-cli' | 'api-oneshot' =
+            const mode: DetailRunMode =
               rawMode === 'claude-cli' ? 'claude-cli'
               : rawMode === 'api-oneshot' ? 'api-oneshot'
+              : rawMode === 'staged' ? 'staged'
               : 'multi-axis';
             payload = {
               ...payload,
@@ -1374,6 +1389,9 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
                 state: row.state,
                 mode,
                 modelName: getMeetingRunModelHint(mode),
+                llmCalls: Number(row.llm_calls) > 0 ? Number(row.llm_calls) : undefined,
+                inputTokens: Number(row.input_tokens) > 0 ? Number(row.input_tokens) : undefined,
+                outputTokens: Number(row.output_tokens) > 0 ? Number(row.output_tokens) : undefined,
               },
             };
           }

@@ -81,8 +81,11 @@ export function MeetingDetailShell() {
   const [runSource, setRunSource] = useState<{
     runId?: string;
     state?: string;
-    mode?: 'multi-axis' | 'claude-cli' | 'api-oneshot';
+    mode?: 'multi-axis' | 'claude-cli' | 'api-oneshot' | 'staged';
     modelName?: string;
+    llmCalls?: number;
+    inputTokens?: number;
+    outputTokens?: number;
   } | null>(null);
   const [triggering, setTriggering] = useState(false);
 
@@ -369,7 +372,25 @@ export function MeetingDetailShell() {
                   API Oneshot
                 </span>
               )}
-              {claudeSession?.sessionId && (
+              {runSource?.mode === 'staged' && (
+                <span
+                  title={`Staged 分层流水线 run · ${runSource.runId?.slice(0, 8) ?? '-'} · ${runSource.state ?? 'unknown'}\n模型: ${runSource.modelName ?? 'unknown'}${runSource.llmCalls != null ? `\nLLM 调用: ${runSource.llmCalls} 次${runSource.inputTokens != null ? ` · 输入 ${runSource.inputTokens.toLocaleString()} tok` : ''}${runSource.outputTokens != null ? ` · 输出 ${runSource.outputTokens.toLocaleString()} tok` : ''}` : ''}`}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: 6,
+                    padding: '3px 8px', borderRadius: 4,
+                    background: 'oklch(0.93 0.05 70)',
+                    color: 'oklch(0.35 0.10 70)',
+                    border: '1px solid oklch(0.80 0.09 70)',
+                    fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
+                    letterSpacing: 0.2,
+                  }}
+                >
+                  <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.60 0.15 70)' }} />
+                  Staged 分层流水线
+                  <span style={{ opacity: 0.6, fontWeight: 500 }}>· {runSource.runId?.slice(0, 8)}…</span>
+                </span>
+              )}
+              {(claudeSession?.sessionId && (!runSource || runSource.mode === 'claude-cli')) && (
                 <span
                   title={`Claude CLI session ${claudeSession.sessionId}${claudeSession.runCount ? ` · ${claudeSession.runCount} runs` : ''}${claudeSession.lastResumedAt ? ` · last ${claudeSession.lastResumedAt}` : ''}`}
                   style={{
