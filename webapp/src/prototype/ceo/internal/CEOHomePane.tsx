@@ -6,11 +6,14 @@ import { useNavigate } from 'react-router-dom';
 import { PRISM_ROOMS, type PrismRoom } from '../shared/PrismRegistry';
 import { RoomVisual } from '../shared/RoomVisual';
 import { useIsMobile } from '../../_useIsMobile';
+import { useCeoDirty, CeoDirtyBadge } from '../shared/CeoDirtyBar';
+import type { CeoDirtyItem } from '../../../api/ceoDirty';
 
 export function CEOHomePane() {
   const [hovered, setHovered] = useState<string | null>(null);
   const navigate = useNavigate();
   const isMobile = useIsMobile();
+  const { items: dirtyItems } = useCeoDirty();
   return (
     <div style={{
       padding: isMobile ? '18px 14px 40px' : '34px 44px 60px',
@@ -82,6 +85,7 @@ export function CEOHomePane() {
           <RoomCard
             key={room.id}
             room={room}
+            dirtyItems={dirtyItems}
             hovered={hovered === room.id}
             onHover={() => setHovered(room.id)}
             onLeave={() => setHovered(null)}
@@ -242,13 +246,14 @@ export function CEOHomePane() {
 
 interface CardProps {
   room: PrismRoom;
+  dirtyItems: CeoDirtyItem[];
   hovered: boolean;
   onHover: () => void;
   onLeave: () => void;
   onEnter: () => void;
 }
 
-function RoomCard({ room, hovered, onHover, onLeave, onEnter }: CardProps) {
+function RoomCard({ room, dirtyItems, hovered, onHover, onLeave, onEnter }: CardProps) {
   return (
     <div
       onClick={onEnter}
@@ -277,6 +282,11 @@ function RoomCard({ room, hovered, onHover, onLeave, onEnter }: CardProps) {
       <RoomVisual kind={room.id} color={room.tone} />
 
       <div style={{ position: 'relative', zIndex: 2 }}>
+        {dirtyItems.some((d) => d.room === room.slug) && (
+          <div style={{ position: 'absolute', top: -6, right: 0 }}>
+            <CeoDirtyBadge room={room.slug} items={dirtyItems} />
+          </div>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
           <span style={{ fontSize: 24 }}>{room.icon}</span>
           <div>

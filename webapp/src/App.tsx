@@ -79,6 +79,7 @@ import { VariantWorkbench } from './prototype/meeting/VariantWorkbench';
 import { VariantThreads } from './prototype/meeting/VariantThreads';
 import { EntityMergeReview } from './prototype/meeting/EntityMergeReview';
 import { UnresolvedReview } from './prototype/meeting/UnresolvedReview';
+import { RelationReview } from './prototype/meeting/RelationReview';
 import { PeopleRoster } from './prototype/meeting/PeopleRoster';
 import { PeopleDedupeReview } from './prototype/meeting/PeopleDedupeReview';
 import { WorldShell as CeoWorldShell } from './prototype/ceo/WorldShell';
@@ -277,6 +278,8 @@ function App() {
               <Route path="axes/meta" element={<Navigate to="/meeting/longitudinal?tab=health" replace />} />
               <Route path="review/merges" element={<EntityMergeReview />} />
               <Route path="review/unresolved" element={<UnresolvedReview />} />
+              <Route path="review/relations" element={<RelationReview />} />
+              <Route path="relations/review" element={<Navigate to="/meeting/review/relations" replace />} />
               <Route path="people-roster" element={<PeopleRoster />} />
               <Route path="review/people-dedupe" element={<PeopleDedupeReview />} />
               <Route path="axes/meta-legacy" element={<AxisMetaProto />} />

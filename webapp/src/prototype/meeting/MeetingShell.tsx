@@ -34,6 +34,7 @@ const NAV: NavItem[] = [
   { to: '/meeting/generation-center',  label: '生成中心',      icon: 'play',     group: '专家系统' },
   { to: '/meeting/review/merges',      label: '实体合并复核',  icon: 'git',      group: '复核' },
   { to: '/meeting/review/unresolved',  label: '待认领人名',    icon: 'users',    group: '复核' },
+  { to: '/meeting/review/relations',   label: '关系复核',      icon: 'git',      group: '复核' },
   { to: '/meeting/people-roster',      label: '人物花名册',    icon: 'users',    group: '复核' },
   { to: '/meeting/review/people-dedupe', label: '疑似重复人物', icon: 'users',    group: '复核' },
 ];
