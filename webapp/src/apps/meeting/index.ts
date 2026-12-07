@@ -4,3 +4,4 @@
 export * from './v1Api';
 export * from './topics/TopicBriefCard';
 export * from './topics/TopicBriefsView';
+export * from './person/PersonDossierPage';

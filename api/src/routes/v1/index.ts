@@ -11,6 +11,13 @@ import {
   readL3View,
   getMeetingTopicBriefs,
   getScopeTopicBriefs,
+  getPersonDossier,
+  listPeopleV1,
+  listRelationsForReview,
+  confirmRelation,
+  rejectRelation,
+  listUnresolvedMentions,
+  bindUnresolvedMention,
   type L3ViewName,
 } from '../../modules/meeting-notes/index.js';
 import { V1_CEO_ROOMS, V1_LEDGER_KINDS } from './schema.js';
@@ -136,6 +143,100 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
         return reply.code(404).send({ error: 'Not Found', code: 'SCOPE_NOT_FOUND' });
       }
       return res;
+    });
+
+    // 2d. 人物列表与人物单页（ADR-006 P2.4，零 LLM）
+    fastify.get('/people', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const q = (request.query as Record<string, string | undefined>) ?? {};
+      return listPeopleV1(db, wsId, { q: q.q, limit: q.limit ? Number(q.limit) : undefined });
+    });
+
+    fastify.get<{ Params: { id: string } }>('/people/:id/dossier', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      const q = (request.query as Record<string, string | undefined>) ?? {};
+      const dossier = await getPersonDossier(db, wsId, request.params.id, {
+        scopeId: q.scopeId ?? null,
+        meetingId: q.meetingId ?? null,
+        days: q.days ? Number(q.days) : null,
+      });
+      if (!dossier) {
+        return reply.code(404).send({ error: 'Not Found', code: 'PERSON_NOT_FOUND' });
+      }
+      return dossier;
+    });
+
+    // 2e. 内联复核通道（ADR-006 P2.5：复用 G2.4 关系确认/驳回 + 未解析人名绑定，全走 /api/v1）
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    fastify.get('/relations/review', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const q = (request.query as Record<string, string | undefined>) ?? {};
+      const items = await listRelationsForReview(db, {
+        workspaceId: wsId,
+        status: q.status,
+        rel: q.rel || undefined,
+        meetingId: q.meetingId && UUID_RE.test(q.meetingId) ? q.meetingId : undefined,
+        limit: q.limit ? Number(q.limit) : undefined,
+      });
+      const nodeId = q.nodeId && UUID_RE.test(q.nodeId) ? q.nodeId : null;
+      const filtered = nodeId ? items.filter((r) => r.src.id === nodeId || r.dst.id === nodeId) : items;
+      return { items: filtered };
+    });
+
+    fastify.post<{ Params: { id: string } }>('/relations/:id/confirm', async (request, reply) => {
+      const { id } = request.params;
+      if (!UUID_RE.test(id)) return reply.code(400).send({ error: 'Bad Request', code: 'INVALID_ID' });
+      try {
+        const relation = await confirmRelation(db, id, {
+          workspaceId: currentWorkspaceId(request),
+          userId: request.auth?.user?.id ?? null,
+        });
+        return { ok: true, relation };
+      } catch (e: any) {
+        const status = e?.code === 'NOT_FOUND' ? 404 : e?.code === 'NOT_PENDING' ? 409 : e?.code === 'WS_MISMATCH' ? 422 : 500;
+        return reply.code(status).send({ error: 'Review Failed', code: e?.code, message: e?.message ?? String(e) });
+      }
+    });
+
+    fastify.post<{ Params: { id: string } }>('/relations/:id/reject', async (request, reply) => {
+      const { id } = request.params;
+      const { reason } = (request.body ?? {}) as { reason?: string };
+      if (!UUID_RE.test(id)) return reply.code(400).send({ error: 'Bad Request', code: 'INVALID_ID' });
+      try {
+        const relation = await rejectRelation(db, id, {
+          workspaceId: currentWorkspaceId(request),
+          userId: request.auth?.user?.id ?? null,
+          reason: reason ?? null,
+        });
+        return { ok: true, relation };
+      } catch (e: any) {
+        const status = e?.code === 'NOT_FOUND' ? 404 : e?.code === 'NOT_PENDING' ? 409 : e?.code === 'WS_MISMATCH' ? 422 : 500;
+        return reply.code(status).send({ error: 'Review Failed', code: e?.code, message: e?.message ?? String(e) });
+      }
+    });
+
+    fastify.get('/unresolved-mentions', async (request) => {
+      const q = (request.query as Record<string, string | undefined>) ?? {};
+      const items = await listUnresolvedMentions(db, {
+        status: q.status,
+        limit: q.limit ? Number(q.limit) : undefined,
+      });
+      const meetingId = q.meetingId && UUID_RE.test(q.meetingId) ? q.meetingId : null;
+      return { items: meetingId ? items.filter((m: any) => String(m.meetingId ?? m.meeting_id) === meetingId) : items };
+    });
+
+    fastify.post<{ Params: { id: string } }>('/unresolved-mentions/:id/bind', async (request, reply) => {
+      const { id } = request.params;
+      const { personId } = (request.body ?? {}) as { personId?: string };
+      if (!UUID_RE.test(id) || !personId || !UUID_RE.test(personId)) {
+        return reply.code(400).send({ error: 'Bad Request', code: 'INVALID_ID' });
+      }
+      try {
+        return await bindUnresolvedMention(db, id, personId);
+      } catch (e: any) {
+        const status = e?.code === 'NOT_FOUND' || e?.code === 'PERSON_NOT_FOUND' ? 404 : 422;
+        return reply.code(status).send({ error: 'Bind Failed', code: e?.code, message: e?.message ?? String(e) });
+      }
     });
 
     // 3. L3 账本读取

@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { meetingNotesApi, type PersonRosterRow, type PersonMeeting } from '../../api/meetingNotes';
+import { personDossierLink } from '../../shared/appLinks';
 
 const PAGE_SIZE = 50;
 
@@ -13,6 +15,7 @@ const KIND_COLOR: Record<string, { bg: string; fg: string }> = {
 };
 
 export function PeopleRoster() {
+  const navigate = useNavigate();
   const [items, setItems] = useState<PersonRosterRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -253,7 +256,20 @@ export function PeopleRoster() {
                         <input type="checkbox" checked={selected.includes(p.id)} readOnly style={{ cursor: 'pointer' }} />
                       </td>
                       <td style={{ ...td, color: '#94a3b8', width: 24 }}>{open ? '▾' : '▸'}</td>
-                      <td style={{ ...td, fontWeight: 600 }}>{p.canonicalName}</td>
+                      <td style={{ ...td, fontWeight: 600 }}>
+                        <span>{p.canonicalName}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); navigate(personDossierLink(p.id)); }}
+                          title="查看人物单页档案"
+                          style={{
+                            marginLeft: 8, padding: '1px 7px', fontSize: 11, borderRadius: 4,
+                            border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f766e', cursor: 'pointer',
+                          }}
+                        >
+                          档案 ↗
+                        </button>
+                      </td>
                       <td style={td}>
                         <span style={{ ...badge, background: kc.bg, color: kc.fg }}>{KIND_LABEL[p.personKind || ''] || p.personKind || '—'}</span>
                       </td>

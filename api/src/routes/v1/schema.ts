@@ -166,6 +166,35 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/people': {
+      get: {
+        operationId: 'listPeopleV1',
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string' } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, minimum: 1, maximum: 200 } },
+        ],
+        responses: {
+          200: { description: 'People list with ViewMeta' },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
+    '/api/v1/people/{id}/dossier': {
+      get: {
+        operationId: 'getPersonDossierV1',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+          { name: 'meetingId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+          { name: 'days', in: 'query', schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          200: { description: 'Person dossier with reliability, topics, stance evolution, commitment ledger, meetings, and ViewMeta' },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          404: { description: 'Not Found', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
     '/api/v1/ledger/{kind}': {
       get: {
         operationId: 'readLedgerV1',

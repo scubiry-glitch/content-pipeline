@@ -85,3 +85,24 @@ export {
   type TopicBrief,
   type TopicBriefsResult,
 } from './l3/topicCluster.js';
+
+// Person Dossier Service (ADR-006 P2.4)
+export {
+  getPersonDossier,
+  listPeopleV1,
+  type PersonDossierOptions,
+  type PersonDossierResult,
+} from './l3/personDossierService.js';
+
+// Inline Review Services for /api/v1 (ADR-006 P2.5)
+export {
+  listRelationsForReview,
+  confirmRelation,
+  rejectRelation,
+  type ReviewRelation,
+} from './review/relationReviewService.js';
+export {
+  listUnresolvedMentions,
+  bindUnresolvedMention,
+  createPersonFromMention,
+} from './review/unresolvedReviewService.js';
