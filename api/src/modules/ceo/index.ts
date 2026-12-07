@@ -24,13 +24,23 @@ export { createRouter } from './router.js';
 export { createCeoPipelineDeps } from './adapters/pipeline.js';
 export { NullCeoLLMAdapter, createClaudeCliCeoLLMAdapter } from './adapters/llm.js';
 
-// L4 Dirty Event Subscriber (ADR-006 P0.6)
+// L4 Dirty Event Subscriber & Incremental (ADR-006 P0.6 / P1.5)
 export {
   CEO_RELATION_CHANGED_EVENT,
   handleRelationChangedForCeo,
   registerCeoRelationDirtySubscriber,
   type CeoRelationChangedEvent,
 } from './l4/subscriber.js';
+export {
+  BASIS_CHANGED_NOTICE,
+  computeMemberHash,
+  extractAxisFingerprint,
+  executeL4WithMemberHash,
+  applyDependencyInvalidation,
+  markDependentCeoL4Dirty,
+  type L4Fingerprint,
+  type L4SuggestionRecord,
+} from './l4/incremental.js';
 
 // Singleton
 export {

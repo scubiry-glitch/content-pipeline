@@ -1,7 +1,7 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：**Phase 0 已全部完成** · 下一个 goal：**P1.1（建立 `api/src/kernel/`）**
+> 当前 Phase：1（**自动项 P1.1–P1.8 已全部完成**） · 下一个 goal：**P1.9 🧑💰（staged 试点 + L2 抽样验收）**
 
 ## 待用户决定
 
@@ -33,15 +33,15 @@
 | P0.8 跨模块静态契约测试 | ✅ | `94dda69a` | 新增 `api/tests/unit/architecture/module-contracts.test.ts`（3 条静态守卫）：跨模块内部 import ratchet 白名单 **15** 处（≤16，补齐 `run-routing/index.ts` 并收口 7 处直连）；跨模块 SQL 写表 ratchet 白名单 **5** 处（`content_facts` 0 违规）；`kernel/` 零容忍依赖 `modules/`；已手动注入违规 import 验证 RED 后撤回恢复 3/3 绿 |
 | P0.9 巨型文件护栏测试 | ✅ | `b6b678b2` | 新增 `api/tests/unit/architecture/file-size-guard.test.ts`：硬上限 `meeting-notes/router.ts ≤ 5074`、`runs/runEngine.ts ≤ 2986`、`content-library/ContentLibraryEngine.ts ≤ 3000`；400 行软告警当前 44 文件（`kernel/` 0 超限）；全量测试 **115 文件 / 1042 用例全绿（0 失败）** |
 | P0.10 WHY 基线补测 🧑💰 | ✅ | `HEAD` | 已新增可重复只读脚本 `api/scripts/metrics/why-baseline.ts` 并实测填入 `WHY.md`（`staged` 中位 1m 8s、引文中位 88.9%/均值 75.0%、承诺终态 1.6%/非默认 9.3%、L2 总数 2 条 / proposed 0%）；用户已自报每周规划现状「碎片式规划，动态调整议题优先级」；已导出 [006-p010-l2-sample.md](./006-p010-l2-sample.md)（30 条统计抽样在 P1.9 跑量后重跑补齐） |
-| P1.1 kernel/ 搬家 | ⬜ | | |
-| P1.2 私有别名表 content_entity_aliases | ⬜ | | |
+| P1.1 kernel/ 搬家 | ✅ | `17a5d141` | 建立 `api/src/kernel/{workspace,events,contracts,wiki}/`；迁入 `withWorkspace`、`WorkspaceLock`、`createWorkspaceGuard`（`ceo/workspaceGuard.ts` 改为调用内核，旧路径保留 re-export）；增强 `module-contracts.test.ts` 校验 `kernel/` 四子域及零依赖 `modules/routes/services`；全量 115 文件 / 1042 用例全绿 |
+| P1.2 私有别名表 content_entity_aliases | ✅ | `4dcb70ad` | 迁移 `046-content-entity-aliases.sql`（本地库两次执行幂等，`workspace_id NOT NULL` + `FORCE RLS`，P0.1 守卫 0 新增违规）；新增 `entityAliases.ts` 并接入 `EntityResolver`（有 `workspaceId` 时绝不写回 `content_entities.aliases`，读路径显式按 `workspace_id` 合并）；真库跨租户别名隔离测试 + RLS 守卫 8/8 通过 |
 | ~~P1.3~~ | ➡️ | | 移到隔离线 T3 |
-| P1.4 ViewMeta + v_* 追加列 | ⬜ | | |
-| P1.5 memberHash + dependsOnIds | ⬜ | | |
-| P1.6 Stage 5 修复 + wiki 原子写盘 | ⬜ | | |
-| P1.7 /api/v1 契约 + 跨域认证 | ⬜ | | |
-| P1.8 legacy 引擎物理隔离 | ⬜ | | |
-| P1.9 staged 试点 + L2 抽样 🧑💰 | ⬜ | | |
+| P1.4 ViewMeta + v_* 追加列 | ✅ | `48f28dc6` | 在 `kernel/contracts/viewMeta.ts` 定义 `ViewMeta` 与 `buildViewMeta()`；迁移 `047-l3-views-view-meta.sql`（本地库两次执行幂等）在 8 个 `v_*` 视图末尾追加 `display_state`、`proposed_relation_count`；App 1 公开 `readL3View()` 返回 `{ items, meta }`；`view-meta` + `ceo-read-contract` + `ceo-l4` 29/29 通过 |
+| P1.5 memberHash + dependsOnIds | ✅ | `9af61030` | 迁移 `048-ceo-l4-incremental.sql`（幂等追加 `member_hash` / `depends_on_ids` / `basis_changed`）；新增 `ceo/l4/incremental.ts` 并接入 `handleCeoRun` 与 `l4/subscriber.ts`；单测覆盖输入不变 0 次 LLM、局部变化只重算受影响部分、依赖撤回展示「依据已变化」（28/28 通过） |
+| P1.6 Stage 5 修复 + wiki 原子写盘 | ✅ | `e27b51b9` | 升级 `stage5.ts` 宽松 JSON 修复 + `buildTemplateNarrative` 模板兜底（10 种畸形 LLM 输出均零报错降级）；将 `wikiFrontmatter` 与 `writeFileAtomic`（临时文件+`fsync`+`rename`，异常自动清理）迁入 `api/src/kernel/wiki/`，同时把跨模块内部 import 白名单从 15 收紧至 **10**；32/32 测试全绿 |
+| P1.7 /api/v1 契约 + 跨域认证 | ✅ | `2f9f7f22` | 新增独立 `/api/v1` 契约路由（`meetings`、`meetings/:id`、`ledger/:kind`、`ceo/rooms/:room/summary`，全带 `ViewMeta` 与显式 `workspaceId`）；`auth.ts` 支持 `Authorization: Bearer`；`corsConfig.ts` 支持 `CORS_ALLOWED_ORIGINS` 白名单；`webapp/src/api/client.ts` 支持 `VITE_API_BASE` + Bearer；OpenAPI 快照 + 跨域模拟冒烟 8/8 通过 |
+| P1.8 legacy 引擎物理隔离 | ✅ | `cbe3b584` | 将 `oneshotRunner`、`claudeCliRunner`、`persistClaudeAxes`、`persistClaudeFacts` 迁入 `meeting-notes/runs/legacy/`，原路径保留 1 行兼容 re-export；在 `module-contracts.test.ts` 新增规则 4 禁止 `runs/staged/**` 与 `kernel/**` 引用 `runs/legacy/**`；全量测试 **120 文件 / 1073 用例全绿（0 失败）** |
+| P1.9 staged 试点 + L2 抽样 🧑💰 | 🟡 | `HEAD` | 已选定管理员 `Default`（`61307c1b-f493-45d2-803d-1250ad26c14c`）为试点工作区；`modePolicy.ts` 新增 `MN_STAGED_PILOT_WORKSPACES` 按工作区启用 `staged` 并写入本地 `api/.env`；顺手修复 `/api/v1/meetings` 改读 `v_mn_meeting`；待积累 ≥5 场新会议后重跑 `why-baseline.ts --sample 30` 供人工标注 |
 | P2.1 routes/ 拆壳 + 前端 shared/ | ⬜ | | |
 | P2.2 议题视图后端 | ⬜ | | |
 | P2.3 议题视图前端 | ⬜ | | |
@@ -90,6 +90,13 @@
 - 2026-12-07 P0.8 ✅ 新增 `api/tests/unit/architecture/module-contracts.test.ts`：跨模块内部 import 白名单收紧至 15 处（≤16），跨模块 SQL 写表白名单 5 处，`kernel/` 零依赖 `modules/`（含违规注入 RED 验证，3/3 全绿）。
 - 2026-12-07 P0.9 ✅ 新增 `api/tests/unit/architecture/file-size-guard.test.ts`（`router.ts ≤ 5074` / `runEngine.ts ≤ 2986` / `ContentLibraryEngine.ts ≤ 3000`，400 行软告警 44 文件、`kernel/` 0 超限）；全量回归 **115 文件 / 1042 用例全绿**。Phase 0 自动 goal 全部完成，暂停于 `P0.10 🧑💰` 与 Phase 0 出口验收。
 - 2026-12-07 P0.10 ✅ 已删除停用的 ADR-005 定时任务；实现并运行只读脚本 `api/scripts/metrics/why-baseline.ts`，系统实测基线与用户自报每周规划现状均已填入 `WHY.md` 并导出 `03-architecture/ADR/006-p010-l2-sample.md`。Phase 0 全部达标，合入 `main`。
+- 2026-12-07 P1.1 ✅ 建立 `api/src/kernel/{workspace,events,contracts,wiki}/`，迁入 `withWorkspace`/`WorkspaceLock`/`createWorkspaceGuard`，旧路径保留 re-export，全量回归 115 文件 / 1042 用例全绿。
+- 2026-12-07 P1.2 ✅ 新增 `content_entity_aliases`（`046-content-entity-aliases.sql`，FORCE RLS + 幂等）与 `entityAliases.ts`，`EntityResolver` 私有别名不再污染公共主体（真库隔离测试 + RLS 守卫 8/8 全绿）。
+- 2026-12-07 P1.4 ✅ `kernel/contracts/viewMeta.ts` + 迁移 `047-l3-views-view-meta.sql`（8 个 `v_*` 视图末尾追加 `display_state`/`proposed_relation_count`，幂等验证）+ App 1 `readL3View()`（29/29 全绿）。
+- 2026-12-07 P1.5 ✅ CEO L4 增量更新（`048-ceo-l4-incremental.sql` + `ceo/l4/incremental.ts`）：`memberHash` 命中跳过 LLM、`dependsOnIds` 精准失效与「依据已变化」提示（28/28 全绿）。
+- 2026-12-07 P1.6 ✅ Stage 5 叙述容错解析 + 模板兜底（10 种畸形输出全通过）；`wikiFrontmatter` + `writeFileAtomic` 迁入 `api/src/kernel/wiki/`，跨模块内部 import 白名单进一步收紧至 10 处（32/32 全绿）。
+- 2026-12-07 P1.7 ✅ 新增 `/api/v1` 独立契约路由 + OpenAPI 快照测试 + `Authorization: Bearer` 认证 + `CORS_ALLOWED_ORIGINS` 白名单 + `webapp` `VITE_API_BASE` 透传（8/8 全绿，含模拟跨域主链路冒烟）。
+- 2026-12-07 P1.8 ✅ 将 4 个旧引擎文件物理隔离至 `runs/legacy/`（原路径保留 re-export），静态契约新增规则 4 禁止 `runs/staged/**` 与 `kernel/**` 引用 legacy；全量回归 **120 文件 / 1073 用例全绿**。Phase 1 自动项全部收口，暂停于 `P1.9 🧑💰` 试点与 Phase 1 出口验收。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 

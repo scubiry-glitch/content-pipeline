@@ -17,7 +17,14 @@ import { computeFormationHealth } from '../rooms/war-room/aggregator.js';
 import { computeCoverage } from '../rooms/situation/aggregator.js';
 import { computeWeeklyRoi } from '../rooms/balcony/aggregator.js';
 import { PROMPT_HANDLERS } from './promptHandlers.js';
+import { PROMPTS, loadPromptCtx } from '../prompts/index.js';
 import { clearCeoL4Dirty, roomOfAxis } from '../l4/dirty.js';
+import {
+  extractAxisFingerprint,
+  getStoredL4MemberHash,
+  saveL4Fingerprint,
+  type L4Fingerprint,
+} from '../l4/incremental.js';
 import { wsFilterClause } from '../shared/wsFilter.js';
 
 export type CeoAxis = 'g1' | 'g2' | 'g3' | 'g4' | 'g5';
@@ -749,14 +756,59 @@ export async function handleCeoRun(
     return { ok: false, result: null, error: `[CEO] unknown axis: ${run.axis}` };
   }
   const startedAt = new Date();
+  const force = run.metadata?.force === true;
+
+  // ADR-006 P1.5：L4 生成前比对 memberHash，输入无变化直接跳过 LLM（0 次调用）
+  let fingerprint: L4Fingerprint | null = null;
+  if (PROMPTS[run.axis]) {
+    try {
+      const ctx = await loadPromptCtx(deps.db, {
+        scopeId: run.scope_id ?? null,
+        runId: run.id,
+        workspaceId: run.workspace_id ?? null,
+      });
+      fingerprint = extractAxisFingerprint(ctx, run.axis);
+      if (!force && fingerprint.dependsOnIds.length > 0) {
+        const prevHash = await getStoredL4MemberHash(deps.db, {
+          workspaceId: run.workspace_id ?? null,
+          scopeId: run.scope_id ?? null,
+          axis: run.axis,
+        });
+        if (prevHash && prevHash === fingerprint.memberHash) {
+          return {
+            ok: true,
+            result: {
+              skipped: true,
+              reason: 'member_hash_unchanged',
+              memberHash: fingerprint.memberHash,
+              dependsOnIds: fingerprint.dependsOnIds,
+            },
+          };
+        }
+      }
+    } catch {
+      fingerprint = null;
+    }
+  }
+
   let res: { ok: boolean; result: any; error?: string };
   try {
     res = await handler(deps, run);
   } catch (e) {
     return { ok: false, result: null, error: (e as Error).message };
   }
-  // G4.3：L4 生成项成功 → 清掉本 axis 在开跑前被 relation.changed 标的 dirty
+  // G4.3 + P1.5：L4 生成项成功 → 保存最新 memberHash / dependsOnIds 并清掉开跑前标的 dirty
   if (res.ok && roomOfAxis(run.axis)) {
+    if (fingerprint && fingerprint.dependsOnIds.length > 0) {
+      await saveL4Fingerprint(deps.db, {
+        workspaceId: run.workspace_id ?? null,
+        scopeId: run.scope_id ?? null,
+        axis: run.axis,
+        runId: run.id,
+        memberHash: fingerprint.memberHash,
+        dependsOnIds: fingerprint.dependsOnIds,
+      });
+    }
     try {
       await clearCeoL4Dirty(deps.db, {
         workspaceId: run.workspace_id ?? null,

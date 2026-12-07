@@ -12,9 +12,9 @@
 //   失败 / 不可解析时保留模板结果；MN_STAGED_STAGE5_NARRATIVE=0 关闭。
 // 写 wiki 需要调用方显式传 wikiRoot（runEngine 按 workspace 解析）；不传则只写 analysis。
 
-import { writeFile, readFile, mkdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import type { MeetingNotesDeps } from '../../types.js';
 import { safeJsonParse } from '../../axes/_shared.js';
 import { normalizeName } from '../../parse/nameNormalize.js';
@@ -31,9 +31,10 @@ import {
   renderFrontmatter,
   upsertBlock,
   wrapBlock,
+  writeFileAtomic,
   type WikiFrontmatter,
   type WikiBlockMeta,
-} from '../../../content-library/wiki/wikiFrontmatter.js';
+} from '../../../../kernel/wiki/index.js';
 import type { Stage0Result } from './stage0.js';
 import type { ResolvedSkeleton, ResolveResult } from './stage15.js';
 import type { Stage3Output, Stage3Result, S3Ref } from './stage3.js';
@@ -252,17 +253,174 @@ export function buildStage5Prompts(input: Record<string, unknown>): { system: st
   return { system, user };
 }
 
+function repairJsonCandidate(raw: string): string {
+  let txt = String(raw ?? '').trim();
+  const fence = txt.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) txt = fence[1].trim();
+  const firstBrace = txt.indexOf('{');
+  const lastBrace = txt.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    txt = txt.slice(firstBrace, lastBrace + 1);
+  }
+  // 把 JSON 字符串字面量内部的裸换行转义成 \n
+  let out = '';
+  let inStr = false;
+  let escaped = false;
+  for (let i = 0; i < txt.length; i++) {
+    const ch = txt[i];
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && inStr) {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = !inStr;
+      out += ch;
+      continue;
+    }
+    if (inStr && (ch === '\n' || ch === '\r')) {
+      out += ch === '\n' ? '\\n' : '';
+      continue;
+    }
+    out += ch;
+  }
+  // 去掉尾部多余逗号
+  return out.replace(/,\s*([}\]])/g, '$1');
+}
+
+function extractLenientField(raw: string, keys: string[]): string | null {
+  for (const k of keys) {
+    // 尝试匹配被截断的 JSON 键值："tldr": "..."
+    const jsonLike = new RegExp(`"${k}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*?)(?:"|$)`, 'i');
+    const jm = raw.match(jsonLike);
+    if (jm && jm[1]?.trim()) {
+      return jm[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').trim();
+    }
+    // 尝试匹配 Markdown / YAML 键值：tldr: ... 或 **tldr**：...
+    const kvLike = new RegExp(`(?:^|\\n)\\s*(?:[-*]\\s*)?(?:\\*\\*)?${k}(?:\\*\\*)?\\s*[:：]\\s*(.+)`, 'i');
+    const km = raw.match(kvLike);
+    if (km && km[1]?.trim()) {
+      return km[1].replace(/^["'`]+|["'`,]+$/g, '').trim();
+    }
+  }
+  return null;
+}
+
 export function parseNarrative(raw: string): Narrative | null {
-  const o = safeJsonParse<any>(String(raw ?? ''), null);
-  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
-  const tldr = s(o.tldr).slice(0, 120) || null;
-  const decision = s(o.decision) || null;
-  const q = o.scqa;
-  const scqa = q && typeof q === 'object' && ['situation', 'complication', 'question', 'answer'].every((k) => s(q[k]))
-    ? { situation: s(q.situation), complication: s(q.complication), question: s(q.question), answer: s(q.answer) }
-    : null;
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+
+  // 1) 严格 / 修复后 JSON 解析
+  const direct = safeJsonParse<any>(text, null);
+  const o =
+    direct && typeof direct === 'object' && !Array.isArray(direct)
+      ? direct
+      : safeJsonParse<any>(repairJsonCandidate(text), null);
+
+  if (o && typeof o === 'object' && !Array.isArray(o)) {
+    const tldr = s(o.tldr).slice(0, 120) || null;
+    const decision = s(o.decision) || null;
+    const q = o.scqa;
+    const scqa =
+      q &&
+      typeof q === 'object' &&
+      ['situation', 'complication', 'question', 'answer'].every((k) => s(q[k]))
+        ? {
+            situation: s(q.situation),
+            complication: s(q.complication),
+            question: s(q.question),
+            answer: s(q.answer),
+          }
+        : null;
+    if (!tldr && !decision && !scqa) return null;
+    return { tldr, decision, scqa };
+  }
+
+  // 2) 宽松键值兜底解析（处理截断 JSON 或 YAML/Markdown 键值形态，纯无结构文本仍返回 null 交由模板降级）
+  const tldr = extractLenientField(text, ['tldr'])?.slice(0, 120) || null;
+  const decision = extractLenientField(text, ['decision']) || null;
+  const situation = extractLenientField(text, ['situation']);
+  const complication = extractLenientField(text, ['complication']);
+  const question = extractLenientField(text, ['question']);
+  const answer = extractLenientField(text, ['answer']);
+  const scqa =
+    situation && complication && question && answer
+      ? { situation, complication, question, answer }
+      : null;
+
   if (!tldr && !decision && !scqa) return null;
   return { tldr, decision, scqa };
+}
+
+/** 确定性模板叙述兜底（ADR-006 P1.6：当 LLM 叙述输出畸形/不可解析时零报错退回模板） */
+export function buildTemplateNarrative(args: {
+  title: string;
+  analysis: AnalysisObject;
+  skeleton: ResolvedSkeleton;
+  people: PersonResolver;
+}): Narrative {
+  const { title, analysis, skeleton: sk, people } = args;
+  const decisionTitles = sk.decisions.map((d) => s(d.title)).filter(Boolean);
+  const riskTexts = analysis.summary.risks.filter(Boolean);
+  const questionTexts = sk.openQuestions.map((q) => s(q.text)).filter(Boolean);
+  const tensionTopics = analysis.tension.map((t) => s(t.topic)).filter(Boolean);
+
+  const tldrBase =
+    decisionTitles.length > 0
+      ? `${title || '本场会议'}形成 ${decisionTitles.length} 项决议：${decisionTitles[0]}`
+      : questionTexts.length > 0
+        ? `${title || '本场会议'}未形成明确决议，核心待决：${questionTexts[0]}`
+        : `${title || '本场会议'}已整理结构化议题与行动项`;
+
+  const decisionLines: string[] = [];
+  if (decisionTitles.length > 0) {
+    decisionLines.push(
+      `本场会议共形成 ${decisionTitles.length} 项明确决议：${decisionTitles.join('；')}。`,
+    );
+  } else {
+    decisionLines.push(
+      questionTexts.length > 0
+        ? `本场会议未形成明确决议，当前悬而未决问题包括：${questionTexts.slice(0, 3).join('；')}。`
+        : '本场会议未形成明确决议。',
+    );
+  }
+  if (analysis.summary.actionItems.length > 0) {
+    const owners = uniq(
+      analysis.summary.actionItems.map((a) => people.nameById(a.who) || a.who).filter(Boolean),
+    );
+    decisionLines.push(
+      `后续拆解出 ${analysis.summary.actionItems.length} 项行动承诺${owners.length > 0 ? `（涉及 ${owners.slice(0, 4).join('、')}）` : ''}。`,
+    );
+  }
+
+  const scqa: AnalysisSummaryScqa = {
+    situation: `围绕「${title || '本次议题'}」展开讨论，共沉淀 ${sk.decisions.length} 项决议与 ${sk.commitments.length} 项行动承诺。`,
+    complication:
+      tensionTopics.length > 0
+        ? `讨论中的主要张力集中在：${tensionTopics.slice(0, 2).join('、')}。`
+        : riskTexts.length > 0
+          ? `当前识别出的核心风险为：${riskTexts[0]}。`
+          : '各方围绕执行路径与关键前提存在待对齐点。',
+    question:
+      questionTexts.length > 0
+        ? questionTexts[0]
+        : '如何在控制风险的前提下推进下一阶段落地？',
+    answer:
+      decisionTitles.length > 0
+        ? `会议达成决议：${decisionTitles.slice(0, 2).join('；')}。`
+        : '暂未形成最终拍板，需先完成待办验证后再议。',
+  };
+
+  return {
+    tldr: tldrBase.slice(0, 120),
+    decision: decisionLines.join('\n\n'),
+    scqa,
+  };
 }
 
 export function applyNarrative(a: AnalysisObject, n: Narrative | null): AnalysisObject {
@@ -421,8 +579,7 @@ export async function writeEntityPages(
           lastEditedAt: now,
           blocks: [blockMeta],
         };
-        await mkdir(dirname(file), { recursive: true });
-        await writeFile(file, `${renderFrontmatter(fm)}\n\n# ${p.name}\n\n${wrapBlock(blockId, blockBody)}\n`, 'utf8');
+        await writeFileAtomic(file, `${renderFrontmatter(fm)}\n\n# ${p.name}\n\n${wrapBlock(blockId, blockBody)}\n`);
         created += 1;
       } else {
         const cur = await readFile(file, 'utf8');
@@ -430,7 +587,7 @@ export async function writeEntityPages(
         const blocks = ((frontmatter.blocks ?? []) as WikiBlockMeta[]).filter((b) => b?.id !== blockId);
         blocks.push(blockMeta);
         const fm: WikiFrontmatter = { ...frontmatter, blocks, lastEditedBy: GEN, lastEditedAt: now };
-        await writeFile(file, `${renderFrontmatter(fm)}\n\n${upsertBlock(body, blockId, blockBody).trimStart()}`, 'utf8');
+        await writeFileAtomic(file, `${renderFrontmatter(fm)}\n\n${upsertBlock(body, blockId, blockBody).trimStart()}`);
         updated += 1;
       }
     } catch (e) {
@@ -617,7 +774,7 @@ export interface Stage5Result {
   errors: string[];
   stats: {
     analysis: 'written' | 'skipped-manual' | 'failed';
-    narrative: 'ok' | 'unparsable' | 'failed' | 'disabled' | 'skipped';
+    narrative: 'ok' | 'fallback' | 'unparsable' | 'failed' | 'disabled' | 'skipped';
     llmCalls: number;
     sourceWritten: boolean;
     entityPages: { created: number; updated: number } | null;
@@ -664,8 +821,12 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
         analysis = applyNarrative(analysis, n);
         narrative = 'ok';
       } else {
-        narrative = 'unparsable';
-        errors.push('narrative: 输出不可解析');
+        // ADR-006 P1.6：不可解析时确定性降级为模板叙述，保证 tldr/scqa/decision 完整可用且不报错
+        analysis = applyNarrative(
+          analysis,
+          buildTemplateNarrative({ title: input.title, analysis, skeleton: sk, people }),
+        );
+        narrative = 'fallback';
       }
     } catch (e) {
       narrative = 'failed';

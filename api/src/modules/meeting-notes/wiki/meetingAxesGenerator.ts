@@ -22,7 +22,7 @@ import type { MeetingNotesDeps } from '../types.js';
 import {
   renderFrontmatter,
   type WikiFrontmatter,
-} from '../../content-library/wiki/wikiFrontmatter.js';
+} from '../../../kernel/wiki/index.js';
 import { slugify } from '../../content-library/wiki/templates.js';
 
 export interface MeetingAxesGenerateOptions {

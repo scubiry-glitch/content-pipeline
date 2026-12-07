@@ -5,7 +5,8 @@ export type { Task, Asset, AssetTheme, Expert, OutlineComment, OutlineVersion, R
 // 优先使用环境变量，否则使用相对路径（通过 Vite proxy 转发到后端）
 // API_KEY 仅作为 fallback 凭证使用（首次未登录时调用 /auth/me 等场景）；登录后浏览器靠 cookie 维持身份。
 export const API_KEY = import.meta.env.VITE_API_KEY || 'dev-api-key';
-export const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+export const BASE_URL =
+  import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_URL || '/api/v1';
 
 const client = axios.create({
   baseURL: BASE_URL,
@@ -16,9 +17,16 @@ const client = axios.create({
   withCredentials: true,
 });
 
-// 请求拦截器
+// 请求拦截器（支持跨域私有前端携带 Bearer token）
 client.interceptors.request.use(
   (config) => {
+    try {
+      const bearer = typeof localStorage !== 'undefined' ? localStorage.getItem('cp_bearer_token') : null;
+      if (bearer && !config.headers?.Authorization) {
+        config.headers = config.headers ?? ({} as any);
+        (config.headers as any).Authorization = `Bearer ${bearer}`;
+      }
+    } catch { /* ignore */ }
     console.log(`[API] ${config.method?.toUpperCase()} ${config.url}`);
     return config;
   },

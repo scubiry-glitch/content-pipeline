@@ -19,7 +19,7 @@ const SRC_ROOT = path.resolve(__dirname, '../../../src');
 const MODULES_ROOT = path.join(SRC_ROOT, 'modules');
 const KERNEL_ROOT = path.join(SRC_ROOT, 'kernel');
 
-/** 现存跨模块内部 import 白名单（目标 ≤ 16，ratchet 只减不增） */
+/** 现存跨模块内部 import 白名单（目标 ≤ 16，ratchet 只减不增；P1.6 已收紧至 10） */
 const KNOWN_CROSS_MODULE_IMPORTS: readonly string[] = [
   'modules/ceo/panorama/service.ts -> meeting-notes/axes/registry.js',
   'modules/ceo/prompts/l3Context.ts -> meeting-notes/runs/nodeIdentity.js',
@@ -27,15 +27,10 @@ const KNOWN_CROSS_MODULE_IMPORTS: readonly string[] = [
   'modules/meeting-notes/review/entityReviewService.ts -> content-library/consolidation/mergeEntities.js',
   'modules/meeting-notes/runs/persistClaudeWiki.ts -> content-library/consolidation/entityResolver.js',
   'modules/meeting-notes/runs/persistClaudeWiki.ts -> content-library/wiki/templates.js',
-  'modules/meeting-notes/runs/persistClaudeWiki.ts -> content-library/wiki/wikiFrontmatter.js',
-  'modules/meeting-notes/runs/promptTemplates/claudeCliFullPipeline.ts -> content-library/wiki/wikiFrontmatter.js',
   'modules/meeting-notes/runs/runEngine.ts -> content-library/wiki/wikiGenerator.js',
-  'modules/meeting-notes/runs/staged/stage5.ts -> content-library/wiki/wikiFrontmatter.js',
   'modules/meeting-notes/scripts/backfillPeopleContentEntity.ts -> content-library/consolidation/entityResolver.js',
   'modules/meeting-notes/wiki/meetingAxesGenerator.ts -> content-library/wiki/templates.js',
-  'modules/meeting-notes/wiki/meetingAxesGenerator.ts -> content-library/wiki/wikiFrontmatter.js',
   'modules/meeting-notes/wiki/meetingScopeGenerator.ts -> content-library/wiki/templates.js',
-  'modules/meeting-notes/wiki/meetingScopeGenerator.ts -> content-library/wiki/wikiFrontmatter.js',
 ];
 
 /** 现存跨模块 SQL 写表白名单（ratchet 只减不增） */
@@ -184,7 +179,16 @@ describe('ADR-006 P0.8 · 跨模块静态契约测试', () => {
     expect([...actualSet].some((v) => v.includes('content_facts'))).toBe(false);
   });
 
-  it('规则 3：kernel/ 不得 import 任何 modules/（零容忍）', () => {
+  it('规则 3：kernel/ 成形且不得 import 任何 modules/、routes/ 或 services/（零容忍）', () => {
+    // 校验 P1.1 kernel 四大子域齐备
+    for (const sub of ['workspace', 'events', 'contracts', 'wiki']) {
+      expect(
+        fs.existsSync(path.join(KERNEL_ROOT, sub, 'index.ts')),
+        `缺少 kernel/${sub}/index.ts`,
+      ).toBe(true);
+    }
+
+    const forbiddenRoots = ['modules', 'routes', 'services'];
     const violations: string[] = [];
 
     for (const file of walkTsFiles(KERNEL_ROOT)) {
@@ -192,16 +196,55 @@ describe('ADR-006 P0.8 · 跨模块静态契约测试', () => {
       const relFile = toPosix(path.relative(SRC_ROOT, file));
       for (const spec of extractRelativeImports(text)) {
         const resolved = path.resolve(path.dirname(file), spec);
-        const relToModules = path.relative(MODULES_ROOT, resolved);
-        if (!relToModules.startsWith('..')) {
-          violations.push(`${relFile} -> modules/${toPosix(relToModules)}`);
+        const relToSrc = toPosix(path.relative(SRC_ROOT, resolved));
+        const topDir = relToSrc.split('/')[0];
+        if (forbiddenRoots.includes(topDir)) {
+          violations.push(`${relFile} -> ${relToSrc}`);
         }
       }
     }
 
     expect(
       violations,
-      `kernel/ 严禁依赖业务 modules/：\n${violations.join('\n')}`,
+      `kernel/ 严禁依赖业务 modules/、routes/ 或 services/：\n${violations.join('\n')}`,
+    ).toEqual([]);
+  });
+
+  it('规则 4（P1.8）：runs/staged/** 与 kernel/** 禁止 import runs/legacy/** 或 4 个旧引擎兼容入口', () => {
+    const legacyDir = path.join(MODULES_ROOT, 'meeting-notes', 'runs', 'legacy');
+    const legacyFiles = ['oneshotRunner', 'claudeCliRunner', 'persistClaudeAxes', 'persistClaudeFacts'];
+    for (const name of legacyFiles) {
+      expect(fs.existsSync(path.join(legacyDir, `${name}.ts`)), `缺少 runs/legacy/${name}.ts`).toBe(true);
+    }
+
+    const forbiddenTargets = new Set([
+      ...legacyFiles.map((n) => `modules/meeting-notes/runs/${n}`),
+      ...legacyFiles.map((n) => `modules/meeting-notes/runs/legacy/${n}`),
+    ]);
+
+    const scanRoots = [
+      path.join(MODULES_ROOT, 'meeting-notes', 'runs', 'staged'),
+      KERNEL_ROOT,
+    ];
+    const violations: string[] = [];
+
+    for (const root of scanRoots) {
+      for (const file of walkTsFiles(root)) {
+        const text = fs.readFileSync(file, 'utf8');
+        const relFile = toPosix(path.relative(SRC_ROOT, file));
+        for (const spec of extractRelativeImports(text)) {
+          const resolved = path.resolve(path.dirname(file), spec);
+          const relNoExt = toPosix(path.relative(SRC_ROOT, resolved)).replace(/\.(js|ts|mts|mjs)$/, '');
+          if (relNoExt.startsWith('modules/meeting-notes/runs/legacy/') || forbiddenTargets.has(relNoExt)) {
+            violations.push(`${relFile} -> ${relNoExt}`);
+          }
+        }
+      }
+    }
+
+    expect(
+      violations,
+      `runs/staged/** 或 kernel/** 严禁反向引用 legacy 引擎：\n${violations.join('\n')}`,
     ).toEqual([]);
   });
 });

@@ -39,10 +39,20 @@ export function setupAuth(_fastify: FastifyInstance) {
   // 注册由 server.ts 完成（@fastify/cookie + 路由）
 }
 
+function extractBearerToken(request: FastifyRequest): string | null {
+  const raw = request.headers.authorization;
+  if (typeof raw !== 'string') return null;
+  const m = raw.match(/^Bearer\s+(.+)$/i);
+  const token = m?.[1]?.trim();
+  return token && token.length > 0 ? token : null;
+}
+
 async function tryResolveAuth(request: FastifyRequest): Promise<RequestAuth | null> {
-  const cookieToken = request.cookies?.[SESSION_COOKIE_NAME];
-  if (cookieToken) {
-    const session = await resolveSession(cookieToken).catch(() => null);
+  // 1) Cookie session 或 Authorization: Bearer <session-token>（支持前端跨域私有部署）
+  const bearerToken = extractBearerToken(request);
+  const sessionToken = request.cookies?.[SESSION_COOKIE_NAME] || bearerToken;
+  if (sessionToken) {
+    const session = await resolveSession(sessionToken).catch(() => null);
     if (session) {
       return {
         user: session.user,
@@ -55,8 +65,9 @@ async function tryResolveAuth(request: FastifyRequest): Promise<RequestAuth | nu
     }
   }
 
+  // 2) X-API-Key 或 Authorization: Bearer <api-key>
   if (!isApiKeyDisabled()) {
-    const apiKey = request.headers['x-api-key'];
+    const apiKey = request.headers['x-api-key'] || bearerToken;
     if (apiKey && apiKey === getAPIKey()) {
       return {
         user: {

@@ -15,7 +15,7 @@ import type {
   ExpertRoleAssignment,
   ExpertRoleId,
 } from '../expertProfileLoader.js';
-import { renderTaxonomyForPrompt } from '../../../content-library/wiki/wikiFrontmatter.js';
+import { renderTaxonomyForPrompt } from '../../../../kernel/wiki/index.js';
 
 // ============================================================
 // 入参类型

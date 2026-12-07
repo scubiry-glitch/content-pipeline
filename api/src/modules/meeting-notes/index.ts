@@ -65,3 +65,11 @@ export type {
 } from './types.js';
 
 export { MEETING_NOTES_EVENTS } from './types.js';
+
+// L3 View Reader with ViewMeta (ADR-006 P1.4)
+export {
+  readL3View,
+  type L3ViewName,
+  type ReadL3ViewParams,
+  type ReadL3ViewResult,
+} from './l3/viewReader.js';

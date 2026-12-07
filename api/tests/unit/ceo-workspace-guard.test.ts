@@ -23,7 +23,7 @@ const { currentWorkspaceIdMock, assertRowInWorkspaceMock, queryMock } = vi.hoist
   queryMock: vi.fn(),
 }));
 
-vi.mock('../../src/db/repos/withWorkspace.js', () => ({
+vi.mock('../../src/kernel/workspace/withWorkspace.js', () => ({
   currentWorkspaceId: currentWorkspaceIdMock,
   assertRowInWorkspace: assertRowInWorkspaceMock,
   requireWorkspaceId: vi.fn(),
