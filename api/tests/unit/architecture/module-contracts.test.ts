@@ -19,7 +19,7 @@ const SRC_ROOT = path.resolve(__dirname, '../../../src');
 const MODULES_ROOT = path.join(SRC_ROOT, 'modules');
 const KERNEL_ROOT = path.join(SRC_ROOT, 'kernel');
 
-/** 现存跨模块内部 import 白名单（目标 ≤ 16，ratchet 只减不增） */
+/** 现存跨模块内部 import 白名单（目标 ≤ 16，ratchet 只减不增；P1.6 已收紧至 10） */
 const KNOWN_CROSS_MODULE_IMPORTS: readonly string[] = [
   'modules/ceo/panorama/service.ts -> meeting-notes/axes/registry.js',
   'modules/ceo/prompts/l3Context.ts -> meeting-notes/runs/nodeIdentity.js',
@@ -27,15 +27,10 @@ const KNOWN_CROSS_MODULE_IMPORTS: readonly string[] = [
   'modules/meeting-notes/review/entityReviewService.ts -> content-library/consolidation/mergeEntities.js',
   'modules/meeting-notes/runs/persistClaudeWiki.ts -> content-library/consolidation/entityResolver.js',
   'modules/meeting-notes/runs/persistClaudeWiki.ts -> content-library/wiki/templates.js',
-  'modules/meeting-notes/runs/persistClaudeWiki.ts -> content-library/wiki/wikiFrontmatter.js',
-  'modules/meeting-notes/runs/promptTemplates/claudeCliFullPipeline.ts -> content-library/wiki/wikiFrontmatter.js',
   'modules/meeting-notes/runs/runEngine.ts -> content-library/wiki/wikiGenerator.js',
-  'modules/meeting-notes/runs/staged/stage5.ts -> content-library/wiki/wikiFrontmatter.js',
   'modules/meeting-notes/scripts/backfillPeopleContentEntity.ts -> content-library/consolidation/entityResolver.js',
   'modules/meeting-notes/wiki/meetingAxesGenerator.ts -> content-library/wiki/templates.js',
-  'modules/meeting-notes/wiki/meetingAxesGenerator.ts -> content-library/wiki/wikiFrontmatter.js',
   'modules/meeting-notes/wiki/meetingScopeGenerator.ts -> content-library/wiki/templates.js',
-  'modules/meeting-notes/wiki/meetingScopeGenerator.ts -> content-library/wiki/wikiFrontmatter.js',
 ];
 
 /** 现存跨模块 SQL 写表白名单（ratchet 只减不增） */

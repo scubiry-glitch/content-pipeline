@@ -41,7 +41,7 @@ import {
   wrapBlock,
   type WikiFrontmatter,
   type WikiBlockMeta,
-} from '../../content-library/wiki/wikiFrontmatter.js';
+} from '../../../kernel/wiki/index.js';
 import { EntityResolver } from '../../content-library/consolidation/entityResolver.js';
 import { isLikelyNonPerson } from '../parse/participantExtractor.js';
 import { slugify } from '../../content-library/wiki/templates.js';
