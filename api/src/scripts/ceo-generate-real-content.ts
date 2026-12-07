@@ -601,8 +601,9 @@ async function cleanGeneratedContent(query: any, scope: ScopeRow): Promise<void>
     // 迭代 2 新增表
     `DELETE FROM ceo_formation_snapshots WHERE scope_id = $1::uuid`,
     `DELETE FROM ceo_decisions WHERE scope_id = $1::uuid`,
-    // ceo_board_promises: 仅删 LLM 生成的（source_decision_id 以 'generated:' 开头）
-    `DELETE FROM ceo_board_promises WHERE brief_id IN (SELECT id FROM ceo_briefs WHERE scope_id = $1::uuid) AND source_decision_id LIKE 'generated:%'`,
+    // ceo_board_promises: 仅删 LLM 生成的（source_decision_id 以 'generated:' 开头，
+    // 或 G4.3 之后挂了真实 mn 决策 id、来源 run 记在 generated_run_id 的）
+    `DELETE FROM ceo_board_promises WHERE brief_id IN (SELECT id FROM ceo_briefs WHERE scope_id = $1::uuid) AND (source_decision_id LIKE 'generated:%' OR generated_run_id IS NOT NULL)`,
     // ceo_attention_alloc: 仅删派生计算的行（source='aggregated'），保留 demo 手填的 source='manual'
     `DELETE FROM ceo_attention_alloc WHERE scope_id = $1::uuid AND source = 'aggregated'`,
     // ceo_briefs: 重置 LLM 写入的 body_md/toc/page_count，保留 brief 行 metadata

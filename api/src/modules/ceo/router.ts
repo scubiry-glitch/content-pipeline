@@ -14,6 +14,7 @@ import { createBrainRouter } from './brain/router.js';
 import { createPeopleAgentsRouter } from './rooms/people-agents/router.js';
 import { getRecommendedScopes, getDefaultScopes } from './recommendation/service.js';
 import { ceoWorkspaceGuard } from './workspaceGuard.js';
+import { listCeoL4Dirty } from './l4/dirty.js';
 import { currentWorkspaceId } from '../../db/repos/withWorkspace.js';
 import { authenticate } from '../../middleware/auth.js';
 
@@ -41,6 +42,21 @@ export function createRouter(engine: CeoEngine): FastifyPluginAsync {
         limit: q.limit ? Number(q.limit) : undefined,
         minScore: q.minScore ? Number(q.minScore) : undefined,
       });
+    });
+
+    // L4 dirty（ADR-005 G4.3）— relation.changed 之后需要重新生成的 CEO 命名生成项
+    // GET /api/v1/ceo/l4/dirty?scopeId=<uuid>  → { items: [{ scopeId, axis, room, dirtyAt, reason, markCount }] }
+    fastify.get('/l4/dirty', async (request) => {
+      const { scopeId } = (request.query ?? {}) as { scopeId?: string };
+      try {
+        const items = await listCeoL4Dirty(engine.deps.db, {
+          workspaceId: currentWorkspaceId(request),
+          scopeId: scopeId && /^[0-9a-f-]{36}$/i.test(scopeId) ? scopeId : null,
+        });
+        return { items };
+      } catch {
+        return { items: [] }; // 011 迁移未执行
+      }
     });
 
     // 默认 scope — 优先 CEO_PREFERRED_SCOPES 名字精确匹配，回退动态评分

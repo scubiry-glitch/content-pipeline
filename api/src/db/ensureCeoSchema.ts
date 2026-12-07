@@ -18,6 +18,7 @@ const FILES = [
   '008-sandbox-runs.sql',
   '009-ceo-annotations.sql',
   '010-stakeholder-escalation.sql',
+  '011-l4-dirty.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {

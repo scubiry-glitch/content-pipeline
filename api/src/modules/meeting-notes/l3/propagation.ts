@@ -15,7 +15,9 @@
 //   4. 风险热度：有 threatens / inverse_of 边指向上述决策或变化假设的风险 → 重算热度
 //      （DERIVED_RULES['mn.risk']：目标决策 needs_review 或假设被证伪时乘 MN_L3_REVIEW_HEAT_BOOST）
 //   5. 标记 dirty：边所在会议 + 受影响节点所属会议 / scope → mn_scopes.dirty_at；
-//      完成后发 'mn.scope.dirty'（CEO 房间级 dirty 在 G4.3 订阅这个事件）
+//      完成后发 'mn.scope.dirty'
+//   6. CEO L4 dirty（G4.3）：涉及的节点类型 → CEO 房间 → 命名生成项，写 ceo_l4_dirty
+//      （scope 级 + workspace 级；MN_L3_CEO_DIRTY=0 关闭；CEO 表缺失时只记 error，不影响传播）
 //
 // 传播过程中写的规则边不再发 relation.changed（同一轮内已处理），避免循环。
 // MN_L3_PROPAGATION=0 关闭订阅处理。同一 workspace 的传播在进程内串行。
@@ -24,6 +26,7 @@ import type { DatabaseAdapter, EventBusAdapter } from '../types.js';
 import { refreshDerived, affectedNodesFromRelations, type NodeRef } from './derivedRefresher.js';
 import { upsertRelation } from '../relations/relationStore.js';
 import { WorkspaceLock } from '../runs/workspaceLock.js';
+import { markCeoL4Dirty, type MarkCeoDirtyResult } from '../../ceo/l4/dirty.js';
 
 export const RELATION_CHANGED_EVENT = 'mn.relation.changed';
 export const SCOPE_DIRTY_EVENT = 'mn.scope.dirty';
@@ -46,6 +49,8 @@ export interface PropagationResult {
   dirtyScopes: string[];
   /** 达到层数上限，仍有更下游的决策没有处理 */
   truncated: boolean;
+  /** CEO L4 dirty 标记结果（G4.3）；关闭或没有相关节点时为 undefined */
+  ceoDirty?: MarkCeoDirtyResult;
 }
 
 const MAX_RELATIONS = 5000;
@@ -303,6 +308,25 @@ export async function propagateRelationChange(
   if (dirtyMeetings.length > 0 || dirtyScopeIds.length > 0) {
     const res = await db.query(SQL_MARK_DIRTY, [dirtyMeetings, dirtyScopeIds, `relation.changed:${payload.cause}`]);
     out.dirtyScopes = uniq((res.rows ?? []).map((r: any) => r.id));
+  }
+
+  // 6. CEO L4 dirty
+  if (process.env.MN_L3_CEO_DIRTY !== '0') {
+    const nodeTypes = uniq([
+      ...rels.flatMap((r) => [r.src_type, r.dst_type]),
+      ...nodes.map((n) => n.type),
+    ]);
+    try {
+      const res = await markCeoL4Dirty(db, {
+        workspaceId: payload.workspaceId ?? null,
+        scopeIds: uniq([...out.dirtyScopes, ...dirtyScopeIds]),
+        nodeTypes,
+        cause: payload.cause,
+      });
+      if (res.axes.length > 0) out.ceoDirty = res;
+    } catch (e) {
+      out.ceoDirty = { rooms: [], axes: [], rows: 0, error: (e as Error).message };
+    }
   }
   return out;
 }

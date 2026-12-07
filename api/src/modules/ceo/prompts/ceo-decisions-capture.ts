@@ -15,6 +15,8 @@ const Decision = z.object({
   reversibility: z.enum(['reversible', 'one_way']),
   confidence: z.number().int().min(1).max(5),
   decided_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'decided_on 必须 YYYY-MM-DD'),
+  // G4.3：对应的会议决策标签（L3 片段里的 [MDxx]），没有就 null
+  linked_mn_decision_ref: z.string().max(60).nullable().optional(),
 }).strict();
 
 const Out = z.object({
@@ -52,8 +54,9 @@ H4. decided_on 必须是过去 90 天内的 YYYY-MM-DD
 - confidence ∈ [1..5]（1=高度不确定，5=非常笃定）
 - decided_on YYYY-MM-DD 必须在过去 90 天内
 - 至少 1 条 reversibility=one_way（不可逆决策必须显式标记）
+- linked_mn_decision_ref 写对应的会议决策标签（如 "MD02"，来自【L3 事实】的决策列表；被推翻 / 待复核的决策要在 context 里说明）；没有对应写 null，不可编造
 - 不允许"建议/应该/推荐"开头
-仅输出 JSON：{"decisions":[{title, context, options:[...], chosen_option, rationale, reversibility, confidence, decided_on}, ...]}`,
+仅输出 JSON：{"decisions":[{title, context, options:[...], chosen_option, rationale, reversibility, confidence, decided_on, linked_mn_decision_ref}, ...]}`,
 
   userPrompt: (ctx) => {
     const today = new Date().toISOString().slice(0, 10);

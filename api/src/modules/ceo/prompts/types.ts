@@ -8,6 +8,7 @@
 //      避免 LLM 输出"务虚 / 无据"内容污染前端展示
 
 import type { z } from 'zod';
+import type { L3Context } from './l3Context.js';
 
 /** prompt 加工时可用的全部上下文 — 由 loadPromptCtx 在 runHandlers 里组装 */
 export interface PromptCtx {
@@ -85,6 +86,8 @@ export interface PromptCtx {
     dominantView: string | null;
     meetingId: string;
   }[];
+  /** ADR-005 G4.3 · L3 视图事实（决策 / 假设带 MD01 / MA01 标签，见 l3Context.ts） */
+  l3: L3Context;
   /** runId — 写表时挂 generated_run_id */
   runId: string;
   /** axis-specific extra fields — handler 可通过 metadata 注入 */

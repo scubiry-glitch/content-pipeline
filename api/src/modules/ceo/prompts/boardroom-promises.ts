@@ -52,6 +52,8 @@ const Promise = z.object({
   ),
   linked_concern_topic: z.string().nullable(),
   rationale: z.string().min(20).max(240),
+  // G4.3：承诺源自哪条会议决策（L3 片段里的 [MDxx] 标签），没有就 null
+  source_decision_ref: z.string().max(60).nullable().optional(),
 }).strict();
 
 const Out = z.object({
@@ -84,10 +86,11 @@ H4. owner 必须是真实姓名 / 角色 (来自 directors 列表), ≥2 字, �
 - owner 必须是真实角色（"陈汀" / "Wei + 陈汀" / "Sara M."），≥2 字
 - due_at 是 YYYY-MM-DD 真实日期（必须晚于今天且早于今年底）
 - linked_concern_topic 把承诺挂在某条董事关切话题上（不挂留 null）
+- source_decision_ref 写承诺所落实的会议决策标签（如 "MD03"，来自【L3 事实】的决策列表；没有对应决策写 null，不可编造）
 - rationale 一句话讲为什么值得作为 boardroom 承诺（不是 mn_commitments 那种会议派生承诺），≥30 字
 - 至少 1 条 status='in_progress'，至少 1 条 due_at 在 60 天内
 - 不允许"建议/应该/推荐"开头
-仅输出 JSON：{"promises":[{what, owner, due_at, status, linked_concern_topic, rationale}, ...]}`,
+仅输出 JSON：{"promises":[{what, owner, due_at, status, linked_concern_topic, rationale, source_decision_ref}, ...]}`,
 
   userPrompt: (ctx) => {
     const today = new Date().toISOString().slice(0, 10);

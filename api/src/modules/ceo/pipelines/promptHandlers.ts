@@ -14,6 +14,7 @@
 import { writeFileSync } from 'node:fs';
 import type { CeoEngineDeps, CeoLLMInvokeResult } from '../types.js';
 import { PROMPTS, loadPromptCtx, type PromptCtx, type PromptDef } from '../prompts/index.js';
+import { renderL3Context, resolveDecisionRef, matchDecisionByText } from '../prompts/l3Context.js';
 
 export interface PromptRunRow {
   id: string;
@@ -62,7 +63,8 @@ async function invokeAndValidate<T>(
   try {
     result = await deps.llm.invoke({
       system: def.systemPrompt(ctx) + JSON_ESCAPE_RULE,
-      prompt: def.userPrompt(ctx),
+      // G4.3：L4 生成项的输入以 L3 视图为准，按 axis 附上所需片段
+      prompt: def.userPrompt(ctx) + renderL3Context(ctx, def.axis),
       responseFormat: 'json',
       maxTokens: def.maxTokens ?? 1500,
       temperature: def.temperature ?? 0.6,
@@ -210,7 +212,7 @@ async function recordLlmCost(
 /** compass-stars → ceo_strategic_lines */
 export async function handleCompassStars(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['compass-stars'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
   const inserted: string[] = [];
@@ -229,7 +231,7 @@ export async function handleCompassStars(deps: CeoEngineDeps, run: PromptRunRow)
 /** compass-drift-alert → ceo_strategic_echos (fate=refute) */
 export async function handleCompassDriftAlert(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['compass-drift-alert'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   if (ctx.strategicLines.length === 0) {
     return { ok: false, error: '无战略线 — 先跑 compass-stars' };
   }
@@ -261,7 +263,7 @@ export async function handleCompassDriftAlert(deps: CeoEngineDeps, run: PromptRu
 /** compass-echo → ceo_strategic_echos (batch) */
 export async function handleCompassEcho(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['compass-echo'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   if (ctx.strategicLines.length === 0) {
     return { ok: false, error: '无战略线 — 先跑 compass-stars' };
   }
@@ -284,7 +286,7 @@ export async function handleCompassEcho(deps: CeoEngineDeps, run: PromptRunRow):
 /** boardroom-rebuttal → ceo_rebuttal_rehearsals (batch 2-5 条) */
 export async function handleBoardroomRebuttal(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['boardroom-rebuttal'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   if (ctx.directors.length === 0) {
     return { ok: false, error: '无 ceo_directors — 先 seed' };
   }
@@ -320,6 +322,7 @@ export async function handleBoardroomAnnotation(deps: CeoEngineDeps, run: Prompt
   const ctx = await loadPromptCtx(deps.db, {
     scopeId: run.scope_id,
     runId: run.id,
+    workspaceId: run.workspace_id,
     extra: { expertId, expertName, contextHint: meta.contextHint },
   });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
@@ -338,7 +341,7 @@ export async function handleBoardroomAnnotation(deps: CeoEngineDeps, run: Prompt
 /** boardroom-concerns → ceo_director_concerns */
 export async function handleBoardroomConcerns(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['boardroom-concerns'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   if (ctx.directors.length === 0) {
     return { ok: false, error: '无 ceo_directors — 先 seed' };
   }
@@ -362,7 +365,7 @@ export async function handleBoardroomConcerns(deps: CeoEngineDeps, run: PromptRu
 /** situation-signal → ceo_external_signals */
 export async function handleSituationSignal(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['situation-signal'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   if (ctx.stakeholders.length === 0) {
     return { ok: false, error: '无 ceo_stakeholders — 先 seed' };
   }
@@ -391,7 +394,7 @@ export async function handleSituationSignal(deps: CeoEngineDeps, run: PromptRunR
  */
 export async function handleSituationRubric(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['situation-rubric'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
 
@@ -449,6 +452,7 @@ export async function handleBalconyPrompt(deps: CeoEngineDeps, run: PromptRunRow
   const ctx = await loadPromptCtx(deps.db, {
     scopeId: run.scope_id,
     runId: run.id,
+    workspaceId: run.workspace_id,
     extra: { question: reflection.question, prismId, weekStart },
   });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
@@ -463,7 +467,7 @@ export async function handleBalconyPrompt(deps: CeoEngineDeps, run: PromptRunRow
 /** war-room-spark → ceo_war_room_sparks */
 export async function handleWarRoomSpark(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['war-room-spark'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
   const inserted: string[] = [];
@@ -487,7 +491,7 @@ export async function handleWarRoomSpark(deps: CeoEngineDeps, run: PromptRunRow)
 /** compass-narrative → 更新 ceo_briefs.body_md（一页纸战略叙事） */
 export async function handleCompassNarrative(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['compass-narrative'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   if (!ctx.brief) return { ok: false, error: '无 draft brief — 先 ensurePrerequisites' };
   if (ctx.strategicLines.length === 0) return { ok: false, error: '无战略线 — 先跑 compass-stars' };
   const r = await invokeAndValidate(deps, def, ctx, run.id);
@@ -518,7 +522,7 @@ export async function handleCompassNarrative(deps: CeoEngineDeps, run: PromptRun
 /** boardroom-brief-toc → 更新 ceo_briefs.toc + page_count */
 export async function handleBoardroomBriefToc(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['boardroom-brief-toc'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   if (!ctx.brief) return { ok: false, error: '无 draft brief' };
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
@@ -542,18 +546,24 @@ export async function handleBoardroomBriefToc(deps: CeoEngineDeps, run: PromptRu
 /** boardroom-promises → ceo_board_promises (CEO 主动承诺) */
 export async function handleBoardroomPromises(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['boardroom-promises'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   if (!ctx.brief) return { ok: false, error: '无 draft brief — board_promises 必须挂 brief' };
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
   const inserted: string[] = [];
   for (const p of r.out.promises) {
     const ins = await deps.db.query(
+      // G4.3 批注层：source_decision_id = LLM 引用的 mn 决策（MDxx 标签映射回 UUID）；
+      // 没引用或引用不认识时保留旧的 generated:<run> 占位；来源 run 另记 generated_run_id
       `INSERT INTO ceo_board_promises
-         (brief_id, what, owner, due_at, status, source_decision_id, workspace_id)
-       VALUES ($1::uuid, $2, $3, $4::date, $5, $6, $7::uuid)
+         (brief_id, what, owner, due_at, status, source_decision_id, workspace_id, generated_run_id)
+       VALUES ($1::uuid, $2, $3, $4::date, $5, $6, $7::uuid, $8::uuid)
        RETURNING id::text`,
-      [ctx.brief.id, p.what, p.owner, p.due_at, p.status ?? 'in_progress', `generated:${run.id}`, run.workspace_id],
+      [
+        ctx.brief.id, p.what, p.owner, p.due_at, p.status ?? 'in_progress',
+        resolveDecisionRef(ctx, p.source_decision_ref) ?? `generated:${run.id}`,
+        run.workspace_id, run.id,
+      ],
     );
     inserted.push(String(ins.rows[0]?.id));
   }
@@ -563,7 +573,7 @@ export async function handleBoardroomPromises(deps: CeoEngineDeps, run: PromptRu
 /** war-room-formation → ceo_formation_snapshots */
 export async function handleWarRoomFormation(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['war-room-formation'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
   // 本周一开始 (Mon = 1)
@@ -595,15 +605,16 @@ export async function handleWarRoomFormation(deps: CeoEngineDeps, run: PromptRun
 /** ceo-decisions-capture → ceo_decisions */
 export async function handleCeoDecisionsCapture(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['ceo-decisions-capture'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id });
+  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
   const inserted: string[] = [];
   for (const d of r.out.decisions) {
     const ins = await deps.db.query(
       `INSERT INTO ceo_decisions
-         (scope_id, title, context, options, chosen_option, rationale, reversibility, confidence, decided_at, workspace_id)
-       VALUES ($1::uuid, $2, $3, $4::jsonb, $5, $6, $7, $8, $9::date, $10::uuid)
+         (scope_id, title, context, options, chosen_option, rationale, reversibility, confidence, decided_at, workspace_id,
+          linked_mn_decision_id)
+       VALUES ($1::uuid, $2, $3, $4::jsonb, $5, $6, $7, $8, $9::date, $10::uuid, $11)
        RETURNING id::text`,
       [
         run.scope_id,
@@ -616,6 +627,8 @@ export async function handleCeoDecisionsCapture(deps: CeoEngineDeps, run: Prompt
         d.confidence,
         d.decided_on,
         run.workspace_id,
+        // G4.3 批注层：LLM 引用的 mn 决策标签 → UUID；没引用时按标题相近兜底
+        resolveDecisionRef(ctx, d.linked_mn_decision_ref) ?? matchDecisionByText(ctx, d.title),
       ],
     );
     inserted.push(String(ins.rows[0]?.id));

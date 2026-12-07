@@ -196,9 +196,13 @@ export async function listPromises(
     const ceo = await deps.db.query(
       `SELECT p.id::text, p.brief_id::text, p.what, p.owner, p.due_at, p.status,
               p.source_decision_id, 'ceo' AS source,
-              NULL::text AS person_id, NULL::text AS person_role
+              NULL::text AS person_id, NULL::text AS person_role,
+              -- G4.3 批注层：挂到真实 mn 决策时带出决策标题与 L3 状态
+              d.title AS source_decision_title, d.is_current AS source_decision_current,
+              d.needs_review AS source_decision_needs_review
          FROM ceo_board_promises p
          LEFT JOIN ceo_briefs b ON b.id = p.brief_id
+         LEFT JOIN v_decision_lineage d ON d.id::text = p.source_decision_id
         WHERE ($1::uuid[] IS NULL OR b.scope_id = ANY($1::uuid[]))
           AND ${wsFilterClause(2, 'p.workspace_id')}
         ORDER BY p.status, p.due_at NULLS LAST

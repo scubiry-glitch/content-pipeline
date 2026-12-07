@@ -17,6 +17,7 @@ import { computeFormationHealth } from '../rooms/war-room/aggregator.js';
 import { computeCoverage } from '../rooms/situation/aggregator.js';
 import { computeWeeklyRoi } from '../rooms/balcony/aggregator.js';
 import { PROMPT_HANDLERS } from './promptHandlers.js';
+import { clearCeoL4Dirty, roomOfAxis } from '../l4/dirty.js';
 import { wsFilterClause } from '../shared/wsFilter.js';
 
 export type CeoAxis = 'g1' | 'g2' | 'g3' | 'g4' | 'g5';
@@ -747,9 +748,26 @@ export async function handleCeoRun(
   if (!handler) {
     return { ok: false, result: null, error: `[CEO] unknown axis: ${run.axis}` };
   }
+  const startedAt = new Date();
+  let res: { ok: boolean; result: any; error?: string };
   try {
-    return await handler(deps, run);
+    res = await handler(deps, run);
   } catch (e) {
     return { ok: false, result: null, error: (e as Error).message };
   }
+  // G4.3：L4 生成项成功 → 清掉本 axis 在开跑前被 relation.changed 标的 dirty
+  if (res.ok && roomOfAxis(run.axis)) {
+    try {
+      await clearCeoL4Dirty(deps.db, {
+        workspaceId: run.workspace_id ?? null,
+        scopeId: run.scope_id ?? null,
+        axis: run.axis,
+        runId: run.id,
+        startedAt,
+      });
+    } catch (e) {
+      console.warn('[ceo/l4] 清除 dirty 失败:', (e as Error).message);
+    }
+  }
+  return res;
 }

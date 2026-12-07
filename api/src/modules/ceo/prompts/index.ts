@@ -27,6 +27,7 @@ import { balconyPromptPrompt } from './balcony-prompt.js';
 import { warRoomSparkPrompt } from './war-room-spark.js';
 import { warRoomFormationPrompt } from './war-room-formation.js';
 import { ceoDecisionsCapturePrompt } from './ceo-decisions-capture.js';
+import { loadL3Context } from './l3Context.js';
 
 export type { PromptDef, PromptCtx } from './types.js';
 
@@ -59,6 +60,8 @@ export const PROMPT_AXES = Object.keys(PROMPTS);
 interface LoadCtxArgs {
   scopeId: string | null;
   runId: string;
+  /** mn_runs.workspace_id — 无 scope 时 L3 视图按 workspace 过滤（G4.3） */
+  workspaceId?: string | null;
   /** 把 mn_runs.metadata 里的 axis-specific 字段透传给 prompt（如 expertId/briefId/weekStart）*/
   extra?: Record<string, unknown>;
 }
@@ -68,7 +71,7 @@ interface DbHandle {
 }
 
 export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<PromptCtx> {
-  const { scopeId, runId, extra } = args;
+  const { scopeId, runId, extra, workspaceId } = args;
 
   // scope name
   let scopeName: string | null = null;
@@ -410,9 +413,13 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
     consensusTracks = [];
   }
 
+  // L3 视图（G4.3）：决策 / 假设 / 问题 / 风险 / 个人可靠度 / 主体档案
+  const l3 = await loadL3Context(db, { scopeId, workspaceId: workspaceId ?? null });
+
   return {
     scopeId,
     scopeName,
+    l3,
     meetings,
     judgments,
     commitments,
