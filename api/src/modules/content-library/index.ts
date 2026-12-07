@@ -101,3 +101,12 @@ export {
 
 // Wiki Frontmatter 公开工具（P1.1 将迁入 kernel/wiki）
 export { renderFrontmatter } from './wiki/wikiFrontmatter.js';
+
+// Private Entity Aliases (ADR-006 P1.2)
+export {
+  addPrivateEntityAliases,
+  listPrivateEntityAliases,
+  getMergedEntityAliases,
+  findEntityIdByPrivateAlias,
+} from './consolidation/entityAliases.js';
+export { EntityResolver, type ResolveEntityOptions } from './consolidation/entityResolver.js';

@@ -1,7 +1,7 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：1 · 下一个 goal：**P1.2（公共主体私有别名表 `content_entity_aliases`）**
+> 当前 Phase：1 · 下一个 goal：**P1.4（`ViewMeta` 降级契约 + `v_*` 追加列）**
 
 ## 待用户决定
 
@@ -33,8 +33,8 @@
 | P0.8 跨模块静态契约测试 | ✅ | `94dda69a` | 新增 `api/tests/unit/architecture/module-contracts.test.ts`（3 条静态守卫）：跨模块内部 import ratchet 白名单 **15** 处（≤16，补齐 `run-routing/index.ts` 并收口 7 处直连）；跨模块 SQL 写表 ratchet 白名单 **5** 处（`content_facts` 0 违规）；`kernel/` 零容忍依赖 `modules/`；已手动注入违规 import 验证 RED 后撤回恢复 3/3 绿 |
 | P0.9 巨型文件护栏测试 | ✅ | `b6b678b2` | 新增 `api/tests/unit/architecture/file-size-guard.test.ts`：硬上限 `meeting-notes/router.ts ≤ 5074`、`runs/runEngine.ts ≤ 2986`、`content-library/ContentLibraryEngine.ts ≤ 3000`；400 行软告警当前 44 文件（`kernel/` 0 超限）；全量测试 **115 文件 / 1042 用例全绿（0 失败）** |
 | P0.10 WHY 基线补测 🧑💰 | ✅ | `HEAD` | 已新增可重复只读脚本 `api/scripts/metrics/why-baseline.ts` 并实测填入 `WHY.md`（`staged` 中位 1m 8s、引文中位 88.9%/均值 75.0%、承诺终态 1.6%/非默认 9.3%、L2 总数 2 条 / proposed 0%）；用户已自报每周规划现状「碎片式规划，动态调整议题优先级」；已导出 [006-p010-l2-sample.md](./006-p010-l2-sample.md)（30 条统计抽样在 P1.9 跑量后重跑补齐） |
-| P1.1 kernel/ 搬家 | ✅ | `HEAD` | 建立 `api/src/kernel/{workspace,events,contracts,wiki}/`；迁入 `withWorkspace`、`WorkspaceLock`、`createWorkspaceGuard`（`ceo/workspaceGuard.ts` 改为调用内核，旧路径保留 re-export）；增强 `module-contracts.test.ts` 校验 `kernel/` 四子域及零依赖 `modules/routes/services`；全量 115 文件 / 1042 用例全绿 |
-| P1.2 私有别名表 content_entity_aliases | ⬜ | | |
+| P1.1 kernel/ 搬家 | ✅ | `17a5d141` | 建立 `api/src/kernel/{workspace,events,contracts,wiki}/`；迁入 `withWorkspace`、`WorkspaceLock`、`createWorkspaceGuard`（`ceo/workspaceGuard.ts` 改为调用内核，旧路径保留 re-export）；增强 `module-contracts.test.ts` 校验 `kernel/` 四子域及零依赖 `modules/routes/services`；全量 115 文件 / 1042 用例全绿 |
+| P1.2 私有别名表 content_entity_aliases | ✅ | `HEAD` | 迁移 `046-content-entity-aliases.sql`（本地库两次执行幂等，`workspace_id NOT NULL` + `FORCE RLS`，P0.1 守卫 0 新增违规）；新增 `entityAliases.ts` 并接入 `EntityResolver`（有 `workspaceId` 时绝不写回 `content_entities.aliases`，读路径显式按 `workspace_id` 合并）；真库跨租户别名隔离测试 + RLS 守卫 8/8 通过 |
 | ~~P1.3~~ | ➡️ | | 移到隔离线 T3 |
 | P1.4 ViewMeta + v_* 追加列 | ⬜ | | |
 | P1.5 memberHash + dependsOnIds | ⬜ | | |
@@ -91,6 +91,7 @@
 - 2026-12-07 P0.9 ✅ 新增 `api/tests/unit/architecture/file-size-guard.test.ts`（`router.ts ≤ 5074` / `runEngine.ts ≤ 2986` / `ContentLibraryEngine.ts ≤ 3000`，400 行软告警 44 文件、`kernel/` 0 超限）；全量回归 **115 文件 / 1042 用例全绿**。Phase 0 自动 goal 全部完成，暂停于 `P0.10 🧑💰` 与 Phase 0 出口验收。
 - 2026-12-07 P0.10 ✅ 已删除停用的 ADR-005 定时任务；实现并运行只读脚本 `api/scripts/metrics/why-baseline.ts`，系统实测基线与用户自报每周规划现状均已填入 `WHY.md` 并导出 `03-architecture/ADR/006-p010-l2-sample.md`。Phase 0 全部达标，合入 `main`。
 - 2026-12-07 P1.1 ✅ 建立 `api/src/kernel/{workspace,events,contracts,wiki}/`，迁入 `withWorkspace`/`WorkspaceLock`/`createWorkspaceGuard`，旧路径保留 re-export，全量回归 115 文件 / 1042 用例全绿。
+- 2026-12-07 P1.2 ✅ 新增 `content_entity_aliases`（`046-content-entity-aliases.sql`，FORCE RLS + 幂等）与 `entityAliases.ts`，`EntityResolver` 私有别名不再污染公共主体（真库隔离测试 + RLS 守卫 8/8 全绿）。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 
