@@ -108,6 +108,8 @@ import { assetsAIProcessingRoutes } from './routes/assets-ai-processing.js';
 import { taxonomyRoutes } from './routes/taxonomy.js';
 import { ensureTaxonomySchema, sync as taxonomySync } from './services/taxonomyService.js';
 import { setupAuth } from './middleware/auth.js';
+import { buildCorsOptions } from './middleware/corsConfig.js';
+import { v1Routes } from './routes/v1/index.js';
 // RSS 自动采集已整合到 rssCollector.ts，不再使用 rssCrawler.js
 import { errorHandler } from './middleware/errorHandler.js';
 import { getDirectoryWatcherService } from './services/directoryWatcher.js';
@@ -154,13 +156,8 @@ async function main() {
     }
   });
 
-  // Register plugins
-  await fastify.register(cors, {
-    origin: true,
-    credentials: true,
-    allowedHeaders: ['Content-Type', 'X-API-Key', 'Authorization'],
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']
-  });
+  // Register plugins (CORS 支持 CORS_ALLOWED_ORIGINS 白名单配置 — ADR-006 P1.7)
+  await fastify.register(cors, buildCorsOptions());
 
   await fastify.register(multipart, {
     limits: {
@@ -178,6 +175,8 @@ async function main() {
 
   // 认证与 workspace 路由（公开 + 受保护混合，由各路由内部 preHandler 控制）
   await fastify.register(authRoutes, { prefix: '/api/auth' });
+  // ADR-006 P1.7: /api/v1 稳定契约路由（会议列表/详情、L3 账本、CEO 房间摘要）
+  await fastify.register(v1Routes, { prefix: '/api/v1' });
   await fastify.register(workspaceRoutes, { prefix: '/api/workspaces' });
   await fastify.register(adminUserRoutes, { prefix: '/api/admin/users' });
   await fastify.register(adminAuditRoutes, { prefix: '/api/admin/audit' });

@@ -1,0 +1,170 @@
+// api/src/routes/v1/schema.ts
+// /api/v1 稳定契约 OpenAPI 3.1 定义（ADR-006 P1.7，由快照测试锁定结构）
+
+export const V1_LEDGER_KINDS = [
+  'commitments',
+  'decisions',
+  'assumptions',
+  'questions',
+  'risks',
+  'judgments',
+] as const;
+
+export const V1_CEO_ROOMS = [
+  'compass',
+  'boardroom',
+  'tower',
+  'war-room',
+  'situation',
+  'balcony',
+  'panorama',
+] as const;
+
+export const V1_OPENAPI_SPEC = {
+  openapi: '3.1.0',
+  info: {
+    title: 'Atelier Cognitive Workspace API',
+    version: '1.0.0',
+  },
+  security: [{ bearerAuth: [] }, { cookieAuth: [] }, { apiKeyAuth: [] }],
+  components: {
+    securitySchemes: {
+      bearerAuth: { type: 'http', scheme: 'bearer' },
+      cookieAuth: { type: 'apiKey', in: 'cookie', name: 'cp_session' },
+      apiKeyAuth: { type: 'apiKey', in: 'header', name: 'X-API-Key' },
+    },
+    schemas: {
+      ViewMeta: {
+        type: 'object',
+        required: ['source', 'freshness', 'display_state'],
+        properties: {
+          source: { type: 'string', enum: ['staged', 'legacy', 'mixed', 'unknown'] },
+          freshness: { type: ['string', 'null'], format: 'date-time' },
+          display_state: { type: 'string', enum: ['ok', 'degraded', 'empty'] },
+          quote_hit_rate: { type: ['number', 'null'] },
+          proposed_relation_count: { type: 'integer', minimum: 0 },
+        },
+      },
+      MeetingSummary: {
+        type: 'object',
+        required: ['id', 'title', 'meeting_date', 'created_at'],
+        properties: {
+          id: { type: 'string' },
+          title: { type: 'string' },
+          meeting_date: { type: ['string', 'null'] },
+          source: { type: ['string', 'null'] },
+          created_at: { type: 'string', format: 'date-time' },
+          updated_at: { type: ['string', 'null'], format: 'date-time' },
+        },
+      },
+      ErrorEnvelope: {
+        type: 'object',
+        required: ['error', 'code'],
+        properties: {
+          error: { type: 'string' },
+          message: { type: 'string' },
+          code: { type: 'string' },
+        },
+      },
+    },
+  },
+  paths: {
+    '/api/v1/meetings': {
+      get: {
+        operationId: 'listMeetingsV1',
+        parameters: [
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, minimum: 1, maximum: 100 } },
+          { name: 'offset', in: 'query', schema: { type: 'integer', default: 0, minimum: 0 } },
+        ],
+        responses: {
+          200: {
+            description: 'Meeting list with ViewMeta',
+            schema: {
+              type: 'object',
+              required: ['items', 'total', 'meta'],
+              properties: {
+                items: { type: 'array', items: { $ref: '#/components/schemas/MeetingSummary' } },
+                total: { type: 'integer' },
+                meta: { $ref: '#/components/schemas/ViewMeta' },
+              },
+            },
+          },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
+    '/api/v1/meetings/{id}': {
+      get: {
+        operationId: 'getMeetingV1',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: {
+            description: 'Meeting detail with ViewMeta',
+            schema: {
+              type: 'object',
+              required: ['meeting', 'meta'],
+              properties: {
+                meeting: { $ref: '#/components/schemas/MeetingSummary' },
+                meta: { $ref: '#/components/schemas/ViewMeta' },
+              },
+            },
+          },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          404: { description: 'Not Found', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
+    '/api/v1/ledger/{kind}': {
+      get: {
+        operationId: 'readLedgerV1',
+        parameters: [
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: [...V1_LEDGER_KINDS] } },
+          { name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, minimum: 1, maximum: 500 } },
+        ],
+        responses: {
+          200: {
+            description: 'L3 ledger items with ViewMeta',
+            schema: {
+              type: 'object',
+              required: ['kind', 'items', 'meta'],
+              properties: {
+                kind: { type: 'string', enum: [...V1_LEDGER_KINDS] },
+                items: { type: 'array', items: { type: 'object' } },
+                meta: { $ref: '#/components/schemas/ViewMeta' },
+              },
+            },
+          },
+          400: { description: 'Invalid ledger kind', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
+    '/api/v1/ceo/rooms/{room}/summary': {
+      get: {
+        operationId: 'getCeoRoomSummaryV1',
+        parameters: [
+          { name: 'room', in: 'path', required: true, schema: { type: 'string', enum: [...V1_CEO_ROOMS] } },
+          { name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+        ],
+        responses: {
+          200: {
+            description: 'CEO room read summary with dirty indicators and ViewMeta',
+            schema: {
+              type: 'object',
+              required: ['room', 'dirty', 'items', 'meta'],
+              properties: {
+                room: { type: 'string', enum: [...V1_CEO_ROOMS] },
+                dirty: { type: 'array', items: { type: 'object' } },
+                items: { type: 'array', items: { type: 'object' } },
+                meta: { $ref: '#/components/schemas/ViewMeta' },
+              },
+            },
+          },
+          400: { description: 'Invalid room', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
+  },
+} as const;
