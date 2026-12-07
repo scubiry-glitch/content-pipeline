@@ -18,6 +18,7 @@ import {
   rejectRelation,
   listUnresolvedMentions,
   bindUnresolvedMention,
+  bindUnownedCommitment,
   type L3ViewName,
 } from '../../modules/meeting-notes/index.js';
 import { V1_CEO_ROOMS, V1_LEDGER_KINDS } from './schema.js';
@@ -239,6 +240,22 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
       }
     });
 
+    fastify.post<{ Params: { id: string } }>('/commitments/:id/bind-person', async (request, reply) => {
+      const { id } = request.params;
+      const { personId } = (request.body ?? {}) as { personId?: string };
+      if (!UUID_RE.test(id) || !personId || !UUID_RE.test(personId)) {
+        return reply.code(400).send({ error: 'Bad Request', code: 'INVALID_ID' });
+      }
+      try {
+        return await bindUnownedCommitment(db, id, personId, {
+          workspaceId: currentWorkspaceId(request),
+        });
+      } catch (e: any) {
+        const status = e?.code === 'NOT_FOUND' || e?.code === 'PERSON_NOT_FOUND' ? 404 : e?.code === 'WS_MISMATCH' ? 422 : 500;
+        return reply.code(status).send({ error: 'Bind Failed', code: e?.code, message: e?.message ?? String(e) });
+      }
+    });
+
     // 3. L3 账本读取
     fastify.get<{ Params: { kind: string } }>('/ledger/:kind', async (request, reply) => {
       const kind = request.params.kind as (typeof V1_LEDGER_KINDS)[number];
@@ -252,10 +269,25 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
       }
       const wsId = currentWorkspaceId(request);
       const q = (request.query as Record<string, string | undefined>) ?? {};
+      let quoteHitRate: number | null | undefined;
+      try {
+        const qr = await dbQuery(
+          `SELECT (metadata->'qualityReport'->>'quoteMatchRate')::numeric AS rate
+             FROM mn_runs
+            WHERE ($1::uuid IS NULL OR workspace_id = $1::uuid)
+              AND metadata ? 'qualityReport'
+            ORDER BY created_at DESC
+            LIMIT 1`,
+          [wsId],
+        );
+        const val = qr.rows?.[0]?.rate;
+        if (val != null && Number.isFinite(Number(val))) quoteHitRate = Number(val);
+      } catch { /* optional */ }
       const res = await readL3View(db, view, {
         workspaceId: wsId,
         scopeId: q.scopeId ?? null,
         limit: Number(q.limit) || 50,
+        quoteHitRate,
       });
       return {
         kind,

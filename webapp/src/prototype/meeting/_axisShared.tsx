@@ -12,6 +12,7 @@ import { AxisVersionPanel } from './AxisVersionPanel';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useForceMock } from './_mockToggle';
 import { useIsMobile } from '../_useIsMobile';
+import { AxisSourceIndicator } from '../../apps/meeting/review/AxisSourceIndicator';
 
 export type AxisName = '人物' | '项目' | '知识' | '会议本身' | '纵向视图 · 跨会议';
 
@@ -910,6 +911,9 @@ export function DimShell({
                 {subLabel}
               </span>
             )}
+            <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
+              <AxisSourceIndicator axis={axis} tab={tab} />
+            </div>
           </div>
         </header>
       )}

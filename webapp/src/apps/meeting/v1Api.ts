@@ -325,6 +325,13 @@ export const meetingV1Api = {
   bindUnresolvedMention(id: string, personId: string) {
     return v1Fetch<{ ok: boolean }>('POST', `/unresolved-mentions/${encodeURIComponent(id)}/bind`, { personId });
   },
+  bindUnownedCommitment(commitmentId: string, personId: string) {
+    return v1Fetch<{ ok: boolean; commitmentId: string; personId: string; ownerName: string; addedAlias: string | null }>(
+      'POST',
+      `/commitments/${encodeURIComponent(commitmentId)}/bind-person`,
+      { personId },
+    );
+  },
   createPersonFromMention(id: string, canonicalName?: string) {
     return v1Fetch<{ ok: boolean; personId?: string }>(
       'POST',

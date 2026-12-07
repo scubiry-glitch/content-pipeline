@@ -106,3 +106,7 @@ export {
   bindUnresolvedMention,
   createPersonFromMention,
 } from './review/unresolvedReviewService.js';
+export {
+  bindUnownedCommitment,
+  type BindUnownedCommitmentResult,
+} from './review/inlineReviewService.js';

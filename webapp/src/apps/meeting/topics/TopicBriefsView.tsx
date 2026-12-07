@@ -8,6 +8,7 @@ import { ViewMetaBar } from '../../../shared/ViewMetaBar';
 import { relationReviewLink } from '../../../shared/appLinks';
 import { meetingV1Api, type TopicBriefsResponse } from '../v1Api';
 import { TopicBriefCard, type TranscriptTurnLike } from './TopicBriefCard';
+import { InlineReviewModal, type InlineReviewTarget } from '../review/InlineReviewModal';
 
 export interface TopicBriefsViewProps {
   targetKind: 'meeting' | 'scope';
@@ -35,6 +36,7 @@ export function TopicBriefsView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<TopicFilter>('all');
+  const [inlineTarget, setInlineTarget] = useState<InlineReviewTarget | null>(null);
 
   const load = useCallback(async () => {
     if (!targetId) {
@@ -184,11 +186,38 @@ export function TopicBriefsView({
               meetingId={targetKind === 'meeting' ? targetId : null}
               scopeId={targetKind === 'scope' ? targetId : null}
               transcriptTurns={transcriptTurns}
-              onReviewProposed={onReviewProposed}
-              onBindUnowned={onBindUnowned}
+              onReviewProposed={
+                onReviewProposed ??
+                ((node) =>
+                  setInlineTarget({
+                    kind: 'proposed',
+                    nodeId: node.id,
+                    title: node.title,
+                    meetingId: node.meetingId,
+                  }))
+              }
+              onBindUnowned={
+                onBindUnowned ??
+                ((cmt) =>
+                  setInlineTarget({
+                    kind: 'unowned',
+                    commitmentId: cmt.id,
+                    text: cmt.text,
+                    rawName: cmt.rawName,
+                    meetingId: cmt.meetingId,
+                  }))
+              }
             />
           ))}
         </div>
+      )}
+
+      {inlineTarget && (
+        <InlineReviewModal
+          target={inlineTarget}
+          onClose={() => setInlineTarget(null)}
+          onCompleted={() => { void load(); }}
+        />
       )}
     </div>
   );
