@@ -158,6 +158,8 @@ export interface GenerationResult {
     cacheReadTokens?: number;
     /** 写入缓存的输入 token（已含在 inputTokens 内；仅显式缓存的 provider 报告） */
     cacheWriteTokens?: number;
+    /** 思考消耗的输出 token（已含在 outputTokens 内） */
+    reasoningTokens?: number;
   };
 }
 

@@ -9,6 +9,7 @@ import { DashboardLlmProvider } from './dashboardLlm';
 import { SiliconFlowProvider } from './siliconFlow';
 import { VolcanoEngineProvider } from './volcanoEngine';
 import { CodexProvider, codexCliAvailable } from './codex';
+import { ZhipuProvider, zhipuKeyFromEnv } from './zhipu';
 import { GenerationParams, GenerationResult } from '../types/index.js';
 
 export { LLMProvider, ClaudeProvider, OpenAIProvider, ClaudeCodeProvider, KimiProvider, DashboardLlmProvider, SiliconFlowProvider, VolcanoEngineProvider };
@@ -333,6 +334,13 @@ export function initLLMRouter(config?: LLMRouterConfig): LLMRouter {
   if (process.env.CODEX_CLI_ENABLED !== 'false' && codexCliAvailable()) {
     console.log('[LLM Router] 注册 Codex Provider (codex exec)');
     router.registerProvider(new CodexProvider());
+  }
+
+  // 智谱原生端点（隐式前缀缓存）· 最后注册：不进 routing 表，也不会成为「第一个可用」兜底；
+  // 只在调用方显式指定 provider='zhipu' 时使用
+  if (zhipuKeyFromEnv()) {
+    console.log('[LLM Router] 注册 Zhipu Provider（原生端点，仅 provider=zhipu 时使用）');
+    router.registerProvider(new ZhipuProvider());
   }
 
   // 确保至少有一个 Provider
