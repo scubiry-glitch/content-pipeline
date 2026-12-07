@@ -62,7 +62,7 @@ export async function probeProvider(
 }
 
 const VERDICT_LABEL: Record<ProbeVerdict, string> = {
-  hit: '稳定命中', partial: '部分命中', miss: '未命中', unreported: '不报告缓存字段', error: '调用失败',
+  hit: '命中（单次探测，稳定性需多次复测）', partial: '部分命中', miss: '未命中', unreported: '不报告缓存字段', error: '调用失败',
 };
 
 export function renderProbeReport(results: ProbeResult[], date: string): string {

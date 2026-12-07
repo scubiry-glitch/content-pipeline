@@ -131,6 +131,25 @@
 
 **行为变化（影响非 staged 模式的）**：CEO 查询口径改读视图（war-room 计入 mn_tensions、tower 承诺列表修复后有数据）；计数改为不同会议数；节点重跑软删除而非删除；非 staged 行在相关边被驳回 / 撤回后回到基线；每日规则会把长期未提的议题降为 dead、把问题标 chronic、承诺标 slipped；旧跨轴规则默认关闭；beliefDrift 重算会删掉占位序列；Stage 3 / Stage 5 写入的每场一行表与 analysis 为“最后一次运行覆盖”；CEO prompt 变长。
 
+## 默认配置表（2026-12-07 用户决定 + 实测）
+
+| 场景 | 引擎模式 | 模型 / 通路 | 要点 |
+|---|---|---|---|
+| 重要会议（手动勾选，或自动识别：标题关键词 / 战略路演类 / 正文强信号 ≥3 次），转写 ≤ 4 万字 | **cp（claude-cli）** | opus（OAuth） | `CLAUDE_CLI_TIMEOUT_MS` 默认 1200s；失败自动改跑一次 staged（`MN_AUTO_CP_FALLBACK=0` 关） |
+| 其余会议（含超长的重要会议） | **staged** | 路由表默认（本地 glm-5.3-flash / 生产 deepseek-v3.2）；有 claude CLI 的 worker 可设 `MN_STAGED_LLM=claude-cli`（sonnet） | Stage 3 4 路；claude-cli 引擎下自动预热后并行 |
+| 跨会议 scope（项目 / 客户 / 知识库） | multi-axis | 路由表默认 | 不变 |
+| api-oneshot | 只作手动选择 / 兜底 | — | 输出上限 16384 会截断 |
+| thinking | 关 | — | Stage 3 开 thinking 正文被饿空 |
+
+上传入口：请求显式模式 > 来源 `config.defaults.mode` > 策略（`mode=auto` 强制走策略）。前端默认「自动（推荐）」+「重要会议」勾选。
+**注意**：外部上传如果显式传 `mode=api-oneshot`（如 meeting-notes-upload skill 的默认值），不受默认切换影响。
+
+**prompt cache 实测（`api/docs/prompt-cache-probe-2026-12-07.md`，脚本 `src/scripts/probe-prompt-cache.ts` 可复测）**：
+- 智谱 Anthropic 兼容端点：不缓存（含 claude CLI 打该网关：读写均为 0）。
+- 智谱原生端点（`zhipu` provider）：单次探针命中 12992/13005，但 Stage 3 实测时有时无、与请求顺序无关 → 不依赖。
+- claude CLI（OAuth，sonnet）：共享前缀必须放 `--system-prompt-file`（放 user 只命中自带系统提示）。Stage 3 同一场会议（3.9 万字）：4 路并行缓存读 0、写 27.1 万，61 秒；预热后并行后 3 路各读 61416（约 90%），总读 20.5 万 / 写 6.7 万，106 秒。产出 88–90 条、引文 68/68、71/71 全部逐字命中（glm 同场 63 条、23/49）。
+- claude CLI 用 `--tools "" --strict-mcp-config --disable-slash-commands` 后单次固定开销从 23503 token 降到 1003。
+
 **已知缺口 / 后续**：
 1. L2 准确率未人工验收；L2 召回偏弱（本地库 embedding 全空）。
 2. Stage 5 叙述 2/5 不可解析，需要重试或更宽松的解析。

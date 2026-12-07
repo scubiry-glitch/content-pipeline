@@ -26,8 +26,11 @@ export type ClaudeCliExec = (
   timeoutMs: number,
 ) => Promise<string>;
 
-/** 与 claudeCliRunner 相同的工具隔离：只要一次纯文本回答 */
-const NO_TOOLS = 'Bash,Read,Write,Edit,Grep,Glob,WebFetch,WebSearch,NotebookEdit,Task,TodoWrite,KillShell,BashOutput,Skill,ExitPlanMode,Agent';
+/**
+ * 只要一次纯文本回答：--tools "" 关掉全部内置工具、--strict-mcp-config 不加载 MCP、--disable-slash-commands 不加载 skills。
+ * 实测（2026-12-07）每次调用的固定开销从 23503 token 降到 1003（--disallowed-tools 只禁用、工具定义仍随请求发送）。
+ */
+const ISOLATION_FLAGS = ['--tools', '', '--strict-mcp-config', '--disable-slash-commands'];
 
 const defaultExec: ClaudeCliExec = (bin, args, stdin, env, timeoutMs) =>
   new Promise((resolve, reject) => {
@@ -79,7 +82,7 @@ export class ClaudeCliLLMProvider extends LLMProvider {
     const dir = mkdtempSync(join(tmpdir(), 'mn-claude-cli-'));
     try {
       const args = ['-p', '--output-format', 'json', '--max-turns', '1', '--model', model,
-        '--disallowed-tools', NO_TOOLS, '--setting-sources', 'project,user'];
+        ...ISOLATION_FLAGS, '--setting-sources', 'project,user'];
       if (system) {
         const f = join(dir, 'system.txt');
         writeFileSync(f, system);

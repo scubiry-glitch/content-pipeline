@@ -7,7 +7,7 @@
 
 ## API 单测（2026-12-07，`feat/stage3-cache-warmup`）
 
-全量 `npx vitest run`（api/，有 .env）：981 passed / 0 skipped。新增：Stage 3 预热后并行（4）、Claude provider 前缀缓存（3）、pipeline adapter 缓存记账（1）、Zhipu 原生端点 provider（4）。
+全量 `npx vitest run`（api/，有 .env）：1015 passed / 0 skipped。新增：Stage 3 预热后并行（4）、Claude provider 前缀缓存（3）、pipeline adapter 缓存记账（1）、Zhipu provider（4）、模式策略（16）、cp 兜底（5）、claude CLI provider（5）、staged LLM 开关（3）、缓存探针（5）。webapp tsc 0 错误。
 
 ## Test Summary
 

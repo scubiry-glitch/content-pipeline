@@ -23,7 +23,8 @@ describe('ClaudeCliLLMProvider', () => {
     const r = await p.generate('PREFIX\n## 本路任务：people', { systemPrompt: 'SYS', cachePrefix: 'PREFIX', model: 'sonnet' });
     expect(cap.system).toBe('SYS\n\nPREFIX');
     expect(cap.stdin).toBe('\n## 本路任务：people');
-    expect(cap.args).toEqual(expect.arrayContaining(['-p', '--output-format', 'json', '--max-turns', '1', '--model', 'sonnet', '--disallowed-tools']));
+    expect(cap.args).toEqual(expect.arrayContaining(['-p', '--output-format', 'json', '--max-turns', '1', '--model', 'sonnet', '--strict-mcp-config', '--disable-slash-commands']));
+    expect(cap.args[cap.args.indexOf('--tools') + 1]).toBe('');
     expect(r.content).toBe('{"ok":true}');
     expect(r.usage).toMatchObject({ inputTokens: 9105, outputTokens: 20, cacheReadTokens: 9000, cacheWriteTokens: 100 });
   });
