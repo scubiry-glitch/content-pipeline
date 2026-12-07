@@ -15,6 +15,7 @@ import { createPeopleAgentsRouter } from './rooms/people-agents/router.js';
 import { getRecommendedScopes, getDefaultScopes } from './recommendation/service.js';
 import { ceoWorkspaceGuard } from './workspaceGuard.js';
 import { listCeoL4Dirty } from './l4/dirty.js';
+import { getCeoKnowledgeBrief } from '../content-library/index.js';
 import { currentWorkspaceId } from '../../db/repos/withWorkspace.js';
 import { authenticate } from '../../middleware/auth.js';
 
@@ -57,6 +58,18 @@ export function createRouter(engine: CeoEngine): FastifyPluginAsync {
       } catch {
         return { items: [] }; // 011 迁移未执行
       }
+    });
+
+    // App 2 知识简报（ADR-006 P5.3）：能力空洞 + 外部佐证 + 专家反馈闭环
+    // GET /api/v1/ceo/knowledge-brief?scopeId=<uuid>&terms=a,b
+    fastify.get('/knowledge-brief', async (request, reply) => {
+      const workspaceId = currentWorkspaceId(request);
+      if (!workspaceId) return reply.code(403).send({ message: '请选择工作区' });
+      const q = (request.query ?? {}) as { scopeId?: string; terms?: string };
+      return getCeoKnowledgeBrief(engine.deps.db as any, workspaceId, {
+        scopeId: q.scopeId && /^[0-9a-f-]{36}$/i.test(q.scopeId) ? q.scopeId : null,
+        terms: q.terms ? q.terms.split(',').slice(0, 5) : [],
+      });
     });
 
     // 默认 scope — 优先 CEO_PREFERRED_SCOPES 名字精确匹配，回退动态评分

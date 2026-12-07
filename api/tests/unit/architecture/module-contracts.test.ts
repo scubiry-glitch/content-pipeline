@@ -7,6 +7,7 @@
  *   2. 各模块不得通过 SQL 字面量写（INSERT/UPDATE/DELETE）其他模块拥有的表
  *      （现存 5 处技术债登记于 KNOWN_CROSS_MODULE_SQL_WRITES，只减不增；content_facts 已清零）
  *   3. api/src/kernel/** 不得 import 任何 api/src/modules/**（零容忍，无白名单）
+ *   5. CEO 只经 content-library/index 与 v_content_* 视图读取 App 2（P5.3，零容忍）
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -246,5 +247,26 @@ describe('ADR-006 P0.8 · 跨模块静态契约测试', () => {
       violations,
       `runs/staged/** 或 kernel/** 严禁反向引用 legacy 引擎：\n${violations.join('\n')}`,
     ).toEqual([]);
+  });
+  it('规则 5（P5.3）：CEO 只经 App 2 公开接口（content-library/index）与 v_content_* 视图读取 App 2，不直接查 content_* 表', () => {
+    const ceoRoot = path.join(MODULES_ROOT, 'ceo');
+    const violations: string[] = [];
+    for (const file of walkTsFiles(ceoRoot)) {
+      const text = fs.readFileSync(file, 'utf8');
+      const relFile = toPosix(path.relative(SRC_ROOT, file));
+      for (const m of text.matchAll(/\b(?:FROM|JOIN)\s+(content_[a-z_]+)/gi)) {
+        violations.push(`${relFile}: SQL 直接读取 ${m[1]}`);
+      }
+      for (const spec of extractRelativeImports(text)) {
+        const rel = toPosix(path.relative(SRC_ROOT, path.resolve(path.dirname(file), spec))).replace(/\.(js|ts|mts|mjs)$/, '');
+        if (rel.startsWith('modules/content-library/') && rel !== 'modules/content-library/index') {
+          violations.push(`${relFile} -> ${rel}`);
+        }
+      }
+    }
+    expect(violations, `CEO 越过 App 2 公开接口：\n${violations.join('\n')}`).toEqual([]);
+    // 正向确认：CEO 确实在用 App 2 的简报接口
+    const prompts = fs.readFileSync(path.join(ceoRoot, 'prompts', 'index.ts'), 'utf8');
+    expect(prompts).toMatch(/getCeoKnowledgeBrief/);
   });
 });

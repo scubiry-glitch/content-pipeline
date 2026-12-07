@@ -28,6 +28,7 @@ import { warRoomSparkPrompt } from './war-room-spark.js';
 import { warRoomFormationPrompt } from './war-room-formation.js';
 import { ceoDecisionsCapturePrompt } from './ceo-decisions-capture.js';
 import { loadL3Context } from './l3Context.js';
+import { getCeoKnowledgeBrief } from '../../content-library/index.js';
 
 export type { PromptDef, PromptCtx } from './types.js';
 
@@ -431,6 +432,9 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
     conceptDrifts,
     counterfactuals,
     topicLineages,
+    knowledgeBrief: workspaceId
+      ? await getCeoKnowledgeBrief(db, workspaceId, { scopeId, terms: topicLineages.slice(0, 3).map((t) => t.topic.slice(0, 20)) })
+      : undefined,
     consensusTracks,
     runId,
     extra: extra ?? {},

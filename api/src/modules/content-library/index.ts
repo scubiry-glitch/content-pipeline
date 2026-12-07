@@ -127,6 +127,19 @@ export {
 export { searchKnowledge, type KnowledgeSearchHit, type KnowledgeSourceKind } from './retrieval/knowledgeSearch.js';
 export { loadConsensusGraph, buildConsensusGraph, type ConsensusGraph } from './retrieval/consensusGraph.js';
 
+// CEO 知识简报（ADR-006 P5.3 — CEO 读取 App 2 的唯一公开接口）
+export {
+  getCeoKnowledgeBrief,
+  getStrategicGaps,
+  getExternalEvidence,
+  getExpertFeedbackLoop,
+  deriveStrategicGaps,
+  type CeoKnowledgeBrief,
+  type StrategicGap,
+  type ExternalEvidence,
+  type ExpertLoopRow,
+} from './ceoBridge/knowledgeBrief.js';
+
 // Capability × Project Matrix (ADR-006 P4.5)
 export { buildCapabilityMatrix, assembleMatrix, type CapabilityMatrix } from './matrix/capabilityMatrix.js';
 
