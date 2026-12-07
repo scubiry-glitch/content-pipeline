@@ -21,6 +21,8 @@ vi.mock('../../../src/kernel/workspace/index.js', async (importOriginal) => ({
 beforeEach(async () => {
   tx = await getClient();
   await tx.query('BEGIN');
+  // 故事线相关 DB 测试串行：重放迁移是 DDL，并行时会交叉加锁死锁
+  await tx.query('SELECT pg_advisory_xact_lock(7006)');
   await tx.query(readFileSync('src/modules/content-library/migrations/015-storyline-explanations.sql', 'utf8'));
 });
 afterEach(async () => { await tx.query('ROLLBACK'); tx.release(); });
