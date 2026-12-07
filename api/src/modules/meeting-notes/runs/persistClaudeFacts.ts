@@ -10,7 +10,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { MeetingNotesDeps } from '../types.js';
-import { isValidTaxonomyCode } from '../../content-library/wiki/wikiFrontmatter.js';
+import { ingestFacts } from '../../content-library/index.js';
 
 // SOURCE_TAG 默认 'claude_cli'；通过 AsyncLocalStorage 让 api-oneshot 调用方覆盖成 'API Oneshot'
 const sourceStorage = new AsyncLocalStorage<string>();
@@ -34,71 +34,41 @@ export interface ClaudeFact {
   [k: string]: unknown;
 }
 
-const TAXONOMY_FALLBACK = 'E99.OTHER';
-
 /**
- * 把 facts 写入 content_facts。每条带 context.source='claude_cli' 标记，重跑只清这批不动别的。
+ * 把 facts 写入 content_facts（经 App 2 公开接口 ingestFacts，ADR-006 P0.7）。
+ * 每条带 context.source='claude_cli'（或覆盖标签）标记，重跑只清这批不动别的。
  */
 export async function persistClaudeFacts(
   deps: MeetingNotesDeps,
   meetingId: string,
   facts: ClaudeFact[],
+  workspaceId?: string | null,
 ): Promise<{ inserted: number; deleted: number }> {
-  // 1) 先 DELETE 同一 meeting 之前由 claude_cli / API Oneshot 写的行
-  //   维持「最近一次 LLM 自动跑覆盖之前所有自动 facts」的语义
-  let deleted = 0;
-  try {
-    const r = await deps.db.query(
-      `DELETE FROM content_facts
-        WHERE asset_id = $1
-          AND context->>'source' = ANY($2::text[])
-        RETURNING id`,
-      [meetingId, ['claude_cli', 'API Oneshot']],
-    );
-    deleted = (r as any).rowCount ?? r.rows?.length ?? 0;
-  } catch (e: any) {
-    console.warn('[persistClaudeFacts] cleanup failed:', e?.message);
-  }
-
-  // 2) 批量 INSERT
-  let inserted = 0;
-  for (const f of facts) {
-    const subject = String(f?.subject ?? '').trim();
-    const predicate = String(f?.predicate ?? '').trim();
-    const object = String(f?.object ?? '').trim();
-    if (!subject || !predicate || !object) continue;
-
-    const confidence = clamp(Number(f?.confidence ?? 0.5), 0, 1, 0.5);
-    // Phase H · taxonomy_code 必填 + 校验 (84 个 L2 候选), 不合法降级 E99.OTHER
-    const rawCode = typeof f?.taxonomy_code === 'string' ? f.taxonomy_code.trim() : '';
-    const taxonomy_code = rawCode && isValidTaxonomyCode(rawCode) ? rawCode : TAXONOMY_FALLBACK;
-    const context = {
-      meetingId,
-      source: SOURCE_TAG(),
+  const result = await ingestFacts(
+    deps.db,
+    workspaceId ?? null,
+    (facts ?? []).map((f) => ({
+      subject: f?.subject,
+      predicate: f?.predicate,
+      object: f?.object,
+      confidence: f?.confidence,
+      taxonomyCode: f?.taxonomy_code ?? null,
       quote: typeof f?.context?.quote === 'string' ? f.context.quote : null,
-      taxonomy_code,
-    };
+    })),
+    {
+      assetId: meetingId,
+      sourceTag: SOURCE_TAG(),
+      replaceSourceTags: ['claude_cli', 'API Oneshot'],
+      validateTaxonomy: true,
+      baseContext: { meetingId },
+    },
+  );
 
-    try {
-      await deps.db.query(
-        `INSERT INTO content_facts
-           (asset_id, subject, predicate, object, context, confidence, is_current)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6, true)`,
-        [meetingId, subject, predicate, object, JSON.stringify(context), confidence],
-      );
-      inserted += 1;
-    } catch (e: any) {
-      console.warn('[persistClaudeFacts] insert failed:', e?.message, '| spo:', subject, predicate, object);
-    }
+  for (const err of result.errors) {
+    console.warn('[persistClaudeFacts] ingest error:', err);
   }
-
-  if (inserted > 0 || deleted > 0) {
-    console.log(`[persistClaudeFacts] meeting ${meetingId}: cleaned ${deleted}, inserted ${inserted}`);
+  if (result.inserted > 0 || result.deleted > 0) {
+    console.log(`[persistClaudeFacts] meeting ${meetingId}: cleaned ${result.deleted}, inserted ${result.inserted}`);
   }
-  return { inserted, deleted };
-}
-
-function clamp(v: number, min: number, max: number, fallback: number): number {
-  if (!Number.isFinite(v)) return fallback;
-  return Math.min(max, Math.max(min, v));
+  return { inserted: result.inserted, deleted: result.deleted };
 }
