@@ -647,6 +647,9 @@ export async function meetingNotesRoutes(
                   console.warn('[autoParse] persist run callback failed:', (e as Error).message);
                 }
               }
+            } else if (String(enq.reason ?? '').startsWith('duplicate-of:')) {
+              // 同一场会议的重复文档，规范文档已分析过：不再重复分析
+              runEntries.push({ id: null, assetId, state: 'duplicate', mode: runMode });
             } else {
               runEntries.push({ id: null, assetId, state: 'enqueue-failed', mode: runMode });
               console.warn('[autoParse] enqueue rejected:', enq.reason);

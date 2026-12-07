@@ -33,8 +33,9 @@ export async function refreshSameMeetings(
 ): Promise<RefreshSameMeetingsResult> {
   const ws = String(workspaceId ?? '').trim();
   if (!ws) throw new Error('refreshSameMeetings: workspaceId is required');
+  // 标题用改名前的原标题：录音时间戳、导入文件名才是识别依据（摘要起的新标题不带这些）
   const r = await db.query(
-    `SELECT v.id::text AS id, v.meeting_date, a.title, a.content
+    `SELECT v.id::text AS id, v.meeting_date, COALESCE(a.metadata->>'originalTitle', a.title) AS title, a.content
        FROM v_mn_meeting v JOIN assets a ON a.id::text = v.id::text
       WHERE a.workspace_id = $1::uuid`,
     [ws],
