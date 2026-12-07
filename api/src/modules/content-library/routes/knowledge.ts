@@ -26,6 +26,9 @@ import { addFacet, listFacets, decideReview, listReviews } from '../facets/repos
 import { searchKnowledge, KNOWLEDGE_SOURCE_KINDS } from '../retrieval/knowledgeSearch.js';
 import { loadConsensusGraph } from '../retrieval/consensusGraph.js';
 import { getDomainCausality, getLineCausality } from '../storylines/causalityRepository.js';
+import { explainLineCausality, getDomainCausalGraph } from '../storylines/causalityExplain.js';
+import { routerLlm } from '../storylines/routerLlm.js';
+import type { LLMAdapter } from '../types.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
 
 const nodeName = z.string().trim().min(1).max(250);
@@ -36,7 +39,8 @@ const nodeInput = z.object({
   parentId: z.string().uuid().optional(), sourceAssetId: z.string().min(1).max(50).optional(),
 });
 
-export async function knowledgeRoutes(app: FastifyInstance) {
+export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAdapter } = {}) {
+  const llm = opts.llm ?? routerLlm;
   app.addHook('preHandler', authenticate);
   app.get('/facets', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
     const q = facetQuery.parse(req.query);
@@ -82,6 +86,17 @@ export async function knowledgeRoutes(app: FastifyInstance) {
       toleranceDays: z.coerce.number().min(0).max(90).optional(),
     }).parse(req.query);
     return getDomainCausality(db, ws, q.scopeId ?? null, { handoffToleranceDays: q.toleranceDays });
+  }));
+
+  // 因果 B：LLM 机制解释（💰，按 memberHash 缓存）+ 域级因果图（只读缓存）（ADR-006 P5.2）
+  app.post<{ Params: { id: string } }>('/storylines/:id/causality/explain', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => explainLineCausality(db, llm, ws, z.string().uuid().parse(req.params.id))));
+  app.get('/causality/domain/graph', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = z.object({
+      scopeId: z.string().uuid().optional(),
+      toleranceDays: z.coerce.number().min(0).max(90).optional(),
+    }).parse(req.query);
+    return getDomainCausalGraph(db, ws, q.scopeId ?? null, { handoffToleranceDays: q.toleranceDays });
   }));
 
   // 能力 × 项目矩阵（ADR-006 P4.5）

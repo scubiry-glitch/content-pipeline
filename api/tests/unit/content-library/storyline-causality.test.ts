@@ -27,6 +27,15 @@ describe('线内时序因果', () => {
     expect(r.edges).toEqual([]);
   });
 
+  it('12 小时内的事件（如会议与随后导入的纪要）算同一步，不连边；窗口可调', () => {
+    const events = [ev('mtg', 'birth', '2026-04-27T10:09:00.000Z'), ev('minutes', 'birth', '2026-04-27T10:20:34.000Z'),
+      ev('next', 'mention', '2026-05-10T09:00:00.000Z')];
+    const r = inferLineCausality(events);
+    expect(r.steps.map((s) => s.eventIds)).toEqual([['minutes', 'mtg'], ['next']]);
+    expect(r.edges.map((e) => `${e.from}->${e.to}`)).toEqual(['minutes->next', 'mtg->next']);
+    expect(inferLineCausality(events, 0).edges.map((e) => `${e.from}->${e.to}`)).toEqual(["mtg->minutes", "minutes->next"]);
+  });
+
   it('没有时间的事件不参与推断；输入顺序不影响结果', () => {
     const events = [ev('x', 'mention', null), ev('a', 'birth', d('10-01')), ev('b', 'mention', d('10-05'))];
     const r = inferLineCausality(events);

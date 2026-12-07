@@ -114,6 +114,7 @@ export {
 } from './storylines/repository.js';
 export { inferLineCausality, classifyDomain, type LineCausality, type DomainCausality } from './storylines/causality.js';
 export { getLineCausality, getDomainCausality } from './storylines/causalityRepository.js';
+export { explainLineCausality, getDomainCausalGraph, storylineMemberHash } from './storylines/causalityExplain.js';
 export {
   mergeStoryline,
   topicKey,

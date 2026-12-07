@@ -2,7 +2,8 @@
 //
 // 只用时间先后推断"候选因果"，不调用 LLM（机制解释是 P5.2 的因果 B）。
 //
-// 线内：成员按 (时间, 角色序) 排列；同一时刻（通常是同一场会议）的事件视为同时发生，彼此不连边；
+// 线内：成员按 (时间, 角色序) 排列；相距不超过 simultaneousHours（默认 12 小时）的事件视为同一步、同时发生，彼此不连边
+//       （实测：同一场会议的录音与随后导入的会议纪要相差几分钟到几小时，不能当成因果）；
 //       每个时刻的事件连向下一个时刻的事件。边的类型由目标事件的角色决定：
 //         mention → raised_again，decision → led_to_decision，death → closed，其他 → followed。
 // 域内（一组故事线，如同一 scope）：比较各线的活跃区间 [首事件, 末事件]：
@@ -54,20 +55,25 @@ function roundDays(ms: number): number {
   return Math.round((ms / DAY) * 10) / 10;
 }
 
-export function inferLineCausality(events: CausalEvent[]): LineCausality {
-  const dated = events.filter((e) => e.at && Number.isFinite(Date.parse(e.at)));
-  const undated = events.filter((e) => !dated.includes(e)).map((e) => e.id).sort(cmp);
-  const byTime = new Map<number, CausalEvent[]>();
-  for (const e of dated) {
-    const t = Date.parse(e.at!);
-    const list = byTime.get(t) ?? [];
-    list.push(e);
-    byTime.set(t, list);
+export const DEFAULT_SIMULTANEOUS_HOURS = 12;
+
+export function inferLineCausality(events: CausalEvent[], simultaneousHours = DEFAULT_SIMULTANEOUS_HOURS): LineCausality {
+  const dated = events
+    .filter((e) => e.at && Number.isFinite(Date.parse(e.at)))
+    .map((e) => ({ e, t: Date.parse(e.at!) }))
+    .sort((a, b) => a.t - b.t || cmp(a.e.id, b.e.id));
+  const datedIds = new Set(dated.map((x) => x.e.id));
+  const undated = events.filter((e) => !datedIds.has(e.id)).map((e) => e.id).sort(cmp);
+  const window = Math.max(0, simultaneousHours) * 3_600_000;
+  const groups: Array<{ t: number; events: CausalEvent[] }> = [];
+  for (const x of dated) {
+    const last = groups[groups.length - 1];
+    if (last && x.t - last.t <= window) last.events.push(x.e);
+    else groups.push({ t: x.t, events: [x.e] });
   }
-  const times = [...byTime.keys()].sort((a, b) => a - b);
-  const steps = times.map((t) => ({
-    t,
-    events: byTime.get(t)!.sort((a, b) => (ROLE_RANK[a.role] ?? 9) - (ROLE_RANK[b.role] ?? 9) || cmp(a.id, b.id)),
+  const steps = groups.map((g) => ({
+    t: g.t,
+    events: g.events.sort((a, b) => (ROLE_RANK[a.role] ?? 9) - (ROLE_RANK[b.role] ?? 9) || cmp(a.id, b.id)),
   }));
 
   const edges: CausalEdge[] = [];

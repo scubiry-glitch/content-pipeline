@@ -1,7 +1,7 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：5（Phase 4 已于 2026-12-07 合入 main @ `f84ee9f5`；分支 `feat/adr006-p5`） · 下一个 goal：**P5.2 💰（因果 B，需批准调用真实 LLM）**；等待用户的项：P1.9、P3.3、P3.4、P4.5 冒烟
+> 当前 Phase：5（Phase 4 已于 2026-12-07 合入 main @ `f84ee9f5`；分支 `feat/adr006-p5`） · 下一个 goal：**P5.3 CEO 融合 App 2**；等待用户的项：P1.9、P3.3、P3.4、P4.5 冒烟、P5.2 质量复评
 
 ## 待用户决定
 
@@ -57,8 +57,8 @@
 | P4.4 lineage 归属转移 + 故事线 🧑 | ✅ | `e485fbdd` | 用户确认后在本地库回填 1,021 条（3 个工作区），逐行与逐成员对账 0 差异后切换为 App 2 单写；旧表只读保留。见[执行记录](./006-lineage-transfer.md#执行记录2026-12-07用户确认核对无差异后切换) |
 | P4.5 能力×项目矩阵 + 深链 | 🟡 | `1b7c2eb1` | 矩阵接口 + 快照测试、文档↔能力标注（迁移 014）、前端 `/knowledge/matrix`、App 1 项目轴 ↔ 矩阵双向深链已完成；本地库暂无能力节点和项目标注，往返跳转的手动冒烟待用户确认 |
 | P4.6 跨源检索 + 共识分歧图 | ✅ | | `/search`（文档、会议、事实、专家知识，结果带来源与工作区，显式租户过滤）与 `/consensus`（按主体+谓词归组，共识 / 分歧 / 单一来源，专家知识作为评注）；跨租户集成测试通过；本地实测检索 0.3–0.6 秒。旧 `CrossSourceSearch` 无租户过滤，已标记废弃（无调用方） |
-| P5.1 因果 A | ✅ | | 线内：按时间排步骤，同一时刻视为同时，相邻步骤连边（再次提起 / 促成决策 / 关闭），带间隔天数。域内（一个 scope 的故事线）：链式 / 并列 / mixed / single，单点线不参与判定。接口 `/storylines/:id/causality`、`/causality/domain`，不落库。本地 1,021 条历史线都只有 1 个事件，现阶段域判定均为 `insufficient`，需等新会议积累多事件的线 |
-| P5.2 因果 B 💰 | ⬜ | | |
+| P5.1 因果 A | ✅ | `59b047fd` | 线内：按时间排步骤，同一时刻视为同时，相邻步骤连边（再次提起 / 促成决策 / 关闭），带间隔天数。域内（一个 scope 的故事线）：链式 / 并列 / mixed / single，单点线不参与判定。接口 `/storylines/:id/causality`、`/causality/domain`，不落库。本地 1,021 条历史线都只有 1 个事件，现阶段域判定均为 `insufficient`，需等新会议积累多事件的线 |
+| P5.2 因果 B 💰 | ✅ | | 机制解释只解释因果 A 已有的边，按 memberHash 缓存（迁移 015）；`POST /storylines/:id/causality/explain`、`GET /causality/domain/graph`（只读缓存，不调 LLM）。真实评估（5 次调用，第二遍 5 条全部命中缓存、0 次调用）：9 条候选边全部是同一场会议与随后导入的会议纪要（间隔 0–2.4 小时），不是因果；因此 P5.1 加了 12 小时同步窗口，之后本地没有真正跨会议的故事线，机制解释质量待新会议积累后复评（`scripts/knowledge/causality-eval.ts`） |
 | P5.3 CEO 融合 App 2 | ⬜ | | |
 | P5.4 7 维 pipelineQC | ⬜ | | |
 | P5.5 旧引擎退役 🧑 | ⬜ | | |
@@ -121,3 +121,4 @@
 | `assets / archive` (12) | `asset_ai_analysis`, `asset_content_chunks`, `asset_deep_analysis`, `asset_directory_bindings`, `asset_embeddings`, `asset_library`, `asset_quotes`, `asset_themes`, `asset_tracked_files`, `archive_ingest_runs`, `archive_raw_record_paths`, `archive_raw_records` | 缺失 | OFF | 否 | 隔离线 / 经主表 `assets` 关联 |
 | `core / studio` (27) | `ai_task_recommendations`, `blue_team_reviews`, `draft_edits`, `draft_generation_progress`, `draft_intermediate_versions`, `draft_revision_progress`, `draft_revisions`, `keyword_stats`, `outline_comments`, `outputs`, `pipeline_tasks`, `production_tasks`, `question_decisions`, `recommendation_logs`, `report_hot_topic_relations`, `reports`, `research_annotations`, `research_reports`, `rss_fetch_logs`, `sentiment_analysis`, `task_archives`, `task_logs`, `task_queue`, `task_review_progress`, `themes`, `web_search_results`, `workflow_rules` | 缺失 | OFF | 否 | App 4 后续阶段 |
 - 2026-12-07 Phase 4 快进合入 main（`f84ee9f5`），main 已按锁文件安装新增依赖；Phase 5 开分支 `feat/adr006-p5`。
+- 2026-12-07 P5.2 真实评估前，用 `causality-eval.ts --recompute` 对 scope `c0c7a625…`、`9e92d4c2…` 重算议题谱系（无 LLM，只增不减），各写入 200 条故事线。
