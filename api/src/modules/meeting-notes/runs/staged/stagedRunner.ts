@@ -26,6 +26,7 @@ import { recallCandidates } from './stage2Recall.js';
 import { runStage2, type Stage2Result } from './stage2.js';
 import { runStage3, type Stage3Result } from './stage3.js';
 import { stage3BranchesFromEnv, stage3WarmupFromEnv } from './prompts/interpret.js';
+import { stagedLlmProviderFromEnv, withProviderOverride } from './stagedLlm.js';
 import { splitDecorators } from '../../axes/decoratorStack.js';
 import { emitRelationChanged } from '../../l3/propagation.js';
 import * as stage5Mod from './stage5.js';
@@ -97,7 +98,10 @@ export async function writeQualityReport(deps: MeetingNotesDeps, runId: string, 
   }
 }
 
-export async function runStagedMode(deps: MeetingNotesDeps, ctx: StagedContext): Promise<StagedRunResult> {
+export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedContext): Promise<StagedRunResult> {
+  // MN_STAGED_LLM：staged 全部 LLM 调用改走指定 provider（如 claude-cli，可稳定命中 prompt cache）
+  const stagedProvider = stagedLlmProviderFromEnv();
+  const deps: MeetingNotesDeps = stagedProvider ? { ...baseDeps, llm: withProviderOverride(baseDeps.llm, stagedProvider) } : baseDeps;
   // ── Stage 0 ──────────────────────────────────────────────
   await ctx.writeStep('ingest', 0.1, 'staged · Stage 0 准备上下文');
   const { asset, roster, stage0 } = await prepareStagedInput(deps, ctx.meetingId);

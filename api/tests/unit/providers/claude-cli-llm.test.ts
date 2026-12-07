@@ -1,0 +1,59 @@
+/**
+ * claude CLI 作为普通 LLM provider（staged 用）：system + 共享前缀写进 --system-prompt-file（可缓存），
+ * 其余 user 走 stdin；OAuth（剥掉 ANTHROPIC_* 网关 env）；usage 含缓存读写
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { ClaudeCliLLMProvider, type ClaudeCliExec } from '../../../src/providers/claudeCliLlm.js';
+
+function fakeExec(out: any, capture: any = {}): ClaudeCliExec {
+  return vi.fn(async (bin, args, stdin, env) => {
+    const i = args.indexOf('--system-prompt-file');
+    capture.system = i >= 0 ? readFileSync(args[i + 1], 'utf8') : null;
+    Object.assign(capture, { bin, args, stdin, env });
+    return JSON.stringify(out);
+  }) as any;
+}
+const OK = { type: 'result', is_error: false, result: '{"ok":true}', usage: { input_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 9000, output_tokens: 20 } };
+
+describe('ClaudeCliLLMProvider', () => {
+  it('cachePrefix 匹配：system+前缀进 system 文件，余下走 stdin；usage 归一', async () => {
+    const cap: any = {};
+    const p = new ClaudeCliLLMProvider({ exec: fakeExec(OK, cap) });
+    const r = await p.generate('PREFIX\n## 本路任务：people', { systemPrompt: 'SYS', cachePrefix: 'PREFIX', model: 'sonnet' });
+    expect(cap.system).toBe('SYS\n\nPREFIX');
+    expect(cap.stdin).toBe('\n## 本路任务：people');
+    expect(cap.args).toEqual(expect.arrayContaining(['-p', '--output-format', 'json', '--max-turns', '1', '--model', 'sonnet', '--disallowed-tools']));
+    expect(r.content).toBe('{"ok":true}');
+    expect(r.usage).toMatchObject({ inputTokens: 9105, outputTokens: 20, cacheReadTokens: 9000, cacheWriteTokens: 100 });
+  });
+
+  it('无 cachePrefix：system 文件只有 system，prompt 全走 stdin', async () => {
+    const cap: any = {};
+    const p = new ClaudeCliLLMProvider({ exec: fakeExec(OK, cap) });
+    await p.generate('hello', { systemPrompt: 'SYS' });
+    expect(cap.system).toBe('SYS');
+    expect(cap.stdin).toBe('hello');
+  });
+
+  it('子进程 env 剥掉 ANTHROPIC_* 网关变量（走 OAuth）', async () => {
+    const cap: any = {};
+    process.env.ANTHROPIC_BASE_URL = 'https://gw';
+    try {
+      await new ClaudeCliLLMProvider({ exec: fakeExec(OK, cap) }).generate('x', {});
+    } finally { delete process.env.ANTHROPIC_BASE_URL; }
+    expect(cap.env.ANTHROPIC_BASE_URL).toBeUndefined();
+    expect(cap.env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+  });
+
+  it('模型：params.model 非 claude 系（如 glm / deepseek）时用 MN_STAGED_CLAUDE_MODEL，默认 sonnet', async () => {
+    const cap: any = {};
+    await new ClaudeCliLLMProvider({ exec: fakeExec(OK, cap) }).generate('x', { model: 'glm-5.3-flash' });
+    expect(cap.args[cap.args.indexOf('--model') + 1]).toBe('sonnet');
+  });
+
+  it('is_error → 抛错', async () => {
+    const p = new ClaudeCliLLMProvider({ exec: fakeExec({ is_error: true, result: 'rate limited' }) });
+    await expect(p.generate('x', {})).rejects.toThrow(/rate limited/);
+  });
+});
