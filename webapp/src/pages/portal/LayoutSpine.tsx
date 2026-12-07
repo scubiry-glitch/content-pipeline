@@ -4,6 +4,10 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import useSWR from 'swr';
+import { ceoPlanningApi } from '../../apps/ceo/planning/planningApi';
+import { useAuth } from '../../contexts/AuthContext';
+import { ceoPlanningLink } from '../../shared/appLinks';
 import './layout-spine.css';
 import {
   CEO_PRISM_ROOMS,
@@ -26,6 +30,11 @@ export function LayoutSpine({
   const navigate = useNavigate();
   const [slice, setSlice] = useState<TimeSlice>('today');
   const [focusTrack, setFocusTrack] = useState<'commitments' | 'relations'>('commitments');
+  const { currentWorkspace } = useAuth();
+  const { data: agenda, error: agendaError } = useSWR(
+    slice === 'week' && currentWorkspace ? ['portal-week-agenda', currentWorkspace.id] : null,
+    async () => (await ceoPlanningApi.getPlanning()).agenda.filter(item => item.state !== 'done'),
+  );
 
   const dueThisWeek = briefing.commitmentsDueThisWeek ?? 0;
   const openCommitments = briefing.commitmentsTotal ?? 0;
@@ -134,6 +143,21 @@ export function LayoutSpine({
           </div>
 
           <div className="ps-col-body">
+            {slice === 'week' && currentWorkspace && (
+              <section className="ps-node" aria-label="本周安排">
+                <div className="ps-node-k"><strong>本周安排</strong>
+                  <button type="button" className="ps-text-link" onClick={() => navigate(ceoPlanningLink())}>打开规划台 →</button>
+                </div>
+                {agenda?.slice(0, 3).map(item => (
+                  <div className="ps-node-t" key={item.sourceKey}>
+                    {item.title}
+                    {item.state === 'delegated' && <small className="ps-node-s"> · {item.owner} · {item.reviewOn} 回看</small>}
+                  </div>
+                ))}
+                {agenda?.length === 0 && <div className="ps-node-s">本周暂无待推进或待回看的安排。</div>}
+                {!agenda && <div className="ps-node-s" role="status">{agendaError ? '本周安排暂时无法读取。' : '正在读取本周安排…'}</div>}
+              </section>
+            )}
             {/* 承诺收口警报卡 */}
             <div
               className={`ps-node ps-node-ledger ${focusTrack === 'commitments' ? 'is-lit-amber' : ''}`}

@@ -3,6 +3,7 @@
 // 空间布局：顶部参谋指令穹顶 + 左 70% 决策仪器盘（2×2 异常与水位） + 右 30% 1–5 空间电梯与 RLS 隐私盾牌
 
 import { useNavigate } from 'react-router-dom';
+import { ceoPlanningLink } from '../../shared/appLinks';
 import './layout-command.css';
 import {
   CEO_PRISM_ROOMS,
@@ -64,7 +65,7 @@ export function LayoutCommand({
           <button
             type="button"
             className="pc-chip pc-chip-gold"
-            onClick={() => navigate('/ceo/internal/ceo/compass')}
+            onClick={() => navigate(ceoPlanningLink())}
           >
             ✦ 启动本周 30 分钟复盘
           </button>

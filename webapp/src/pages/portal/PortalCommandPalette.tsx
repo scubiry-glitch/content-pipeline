@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ceoPlanningLink } from '../../shared/appLinks';
 
 export interface CommandEntry {
   id: string;
@@ -31,6 +32,7 @@ const STATIC_ENTRIES: CommandEntry[] = [
   { id: 'ceo-compass', label: '方向 · Compass', sub: '/ceo/internal/ceo/compass', group: 'CEO 棱镜', path: '/ceo/internal/ceo/compass', keywords: 'compass 罗盘 方向 战略' },
   { id: 'ceo-boardroom', label: '董事会 · Boardroom', sub: '/ceo/internal/ceo/boardroom', group: 'CEO 棱镜', path: '/ceo/internal/ceo/boardroom', keywords: 'boardroom 董事会 承诺' },
   { id: 'ceo-tower', label: '协调 · Tower', sub: '/ceo/internal/ceo/tower', group: 'CEO 棱镜', path: '/ceo/internal/ceo/tower', keywords: 'tower 塔台 协调' },
+  { id: 'ceo-planning', label: 'CEO 规划台', sub: ceoPlanningLink(), group: 'CEO 棱镜', path: ceoPlanningLink(), keywords: 'planning 今日焦点 本周安排 交办 回看 复盘' },
   { id: 'ceo-warroom', label: '团队 · War Room', sub: '/ceo/internal/ceo/war-room', group: 'CEO 棱镜', path: '/ceo/internal/ceo/war-room', keywords: 'warroom 作战室 团队 沙盘' },
   { id: 'ceo-situation', label: '各方 · Situation', sub: '/ceo/internal/ceo/situation', group: 'CEO 棱镜', path: '/ceo/internal/ceo/situation', keywords: 'situation 局势 外部 各方' },
   { id: 'ceo-balcony', label: '个人 · Balcony', sub: '/ceo/internal/ceo/balcony', group: 'CEO 棱镜', path: '/ceo/internal/ceo/balcony', keywords: 'balcony 阳台 复盘 反思' },
