@@ -1,4 +1,4 @@
-# CLAUDE.md - 内容生产流水线项目
+# CLAUDE.md - 超级个体知识管理与工作规划系统
 
 项目级 Claude Code 协作指南
 
@@ -8,7 +8,7 @@
 
 | 项目 | 内容 |
 |------|------|
-| 名称 | 内容生产流水线 v2.0 |
+| 名称 | 超级个体知识管理与工作规划系统（WHY v2.0，2026-12-07 冻结） |
 | 路径 | `/Users/行业研究/demo-project/` |
 | 代码 | `/Users/行业研究/demo-project/content-pipeline/` |
 | 技术栈 | TypeScript + Node.js + PostgreSQL |
