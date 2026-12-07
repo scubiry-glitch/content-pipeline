@@ -22,10 +22,12 @@ export function ledgerSignals(input: PlanningLedgerInput, period: Period): Signa
     const evidenceDay = planningDay(row.evidence_at);
     const confidentiality = row.confidentiality ?? 'internal';
     const meetingId = row.evidence_meeting_id ?? row.meeting_id ?? null;
-    signals.push({ ...fields, sourceKey: type + ':' + row.id, evidenceDay: evidenceDay || null,
+    const signal: Signal = { ...fields, sourceKey: type + ':' + row.id, evidenceDay: evidenceDay || null,
       basisVersion: fingerprint([label, row.evidence_at, meetingId, row.evidence_id, personId, ...material]),
       sortDay: sortDay || evidenceDay, confidentiality, outcome, dependsOnIds: [row.id],
-      dependencies: [{ type, id: row.id, label, meetingId, personId, confidentiality }] });
+      dependencies: [{ type, id: row.id, label, meetingId, personId, confidentiality }] };
+    signals.push(signal);
+    return signal;
   }
   function recent(day: string) { return day >= period.recentStart && day <= period.today; }
 
@@ -60,11 +62,19 @@ export function ledgerSignals(input: PlanningLedgerInput, period: Period): Signa
       priority = 'P1';
     }
     const eligible = !closed && (recent(evidence) || (due >= period.recentStart && due <= period.dueSoonEnd));
-    record(c, 'mn.commitment', c.text, c.person_id ?? null, [c.state, c.progress, due, owner], {
+    const signal = record(c, 'mn.commitment', c.text, c.person_id ?? null, [c.state, c.progress, due, owner], {
       id, category, title, priority, actionHint, eligible,
       rationale: [`负责人 ${owner}`, due ? `截止 ${due}` : '未约定截止日',
         c.state === 'at_risk' && category !== 'at_risk_commitment' ? '账本标记有风险' : ''].filter(Boolean).join(' · '),
     }, sortDay, c.state === 'done' ? '账本已记录兑现' : c.state === 'cancelled' ? '账本已记录取消' : null);
+    if (c.planning_members) {
+      signal.dependsOnIds = c.planning_members.map(member => member.id);
+      signal.dependencies = c.planning_members.map(member => ({ type: 'mn.commitment', id: member.id, label: member.text,
+        meetingId: member.evidence_meeting_id ?? member.meeting_id ?? null, personId: member.person_id ?? null,
+        confidentiality: member.confidentiality ?? 'internal' }));
+      signal.basisVersion = fingerprint(c.planning_members.map(member => [member.id, member.text, member.evidence_at,
+        member.evidence_id, member.state, member.progress, planningDay(member.due_at), member.person_id, member.owner_name]));
+    }
   }
   for (const d of input.decisions) {
     const replaced = d.is_current === false;

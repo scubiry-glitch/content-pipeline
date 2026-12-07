@@ -314,7 +314,7 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
                     {item.dependencies.length > 0 && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4, alignItems: 'center' }}>
                         <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'rgba(244,238,225,0.45)' }}>依据下钻:</span>
-                        {item.dependencies.map((dep) => (
+                        {item.dependencies.map((dep, index) => (
                           <span key={dep.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                             {dep.meetingId && (
                               <button
@@ -322,7 +322,7 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
                                 onClick={() => navigate(meetingTopicsLink(dep.meetingId!))}
                                 style={drillChipStyle}
                               >
-                                议题脉络 ↗
+                                {item.dependencies.length > 1 ? `会议依据 ${index + 1} ↗` : '议题脉络 ↗'}
                               </button>
                             )}
                             {dep.personId && (

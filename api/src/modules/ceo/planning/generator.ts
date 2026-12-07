@@ -46,15 +46,18 @@ export function generatePlanningFromLedger(input: PlanningLedgerInput): Omit<Pla
   }
 
   const sources = new Map(signals.map(s => [s.sourceKey, s]));
+  for (const signal of signals) {
+    for (const dep of signal.dependencies) sources.set(dep.type + ':' + dep.id, signal);
+  }
   const agenda = (input.agenda ?? []).map(item => {
     const source = sources.get(item.sourceKey);
     const currentBasisVersion = source?.basisVersion ?? (item.sourceKey.startsWith('mn.') ? 'withdrawn' : item.basisVersion);
     return { ...item, currentBasisVersion,
       confidentiality: maxConfidentiality([item.confidentiality, source?.confidentiality ?? item.confidentiality]) };
   });
-  const selected = new Set(agenda.map(item => item.sourceKey));
+  const selected = new Set(agenda.map(item => sources.get(item.sourceKey)?.sourceKey ?? item.sourceKey));
   const candidates = signals.filter(s => s.eligible && !selected.has(s.sourceKey)
-    && input.priorCompletions?.[s.sourceKey] !== s.basisVersion);
+    && !s.dependencies.some(dep => input.priorCompletions?.[dep.type + ':' + dep.id] === s.basisVersion));
   for (const item of agenda) {
     if (item.state === 'done') continue;
     const basisChanged = item.basisVersion !== item.currentBasisVersion;
@@ -97,11 +100,12 @@ export function generatePlanningFromLedger(input: PlanningLedgerInput): Omit<Pla
     ...agenda.filter(a => a.state === 'delegated' && nextWeek(a.reviewOn ?? '')).map(a => `${a.reviewOn} 回看 · ${a.title}`),
   ].sort();
 
-  const egressItems = [...weeklyCommitments, ...nextDue, ...decisionChanges, ...falsifiedAssumptions]
+  const commitmentRefs = [...weeklyCommitments, ...nextDue].flatMap(c => c.planning_members ?? [c]);
+  const egressItems = [...commitmentRefs, ...decisionChanges, ...falsifiedAssumptions]
     .map(row => ({ id: row.id, confidentiality: normalizeConfidentiality(row.confidentiality) }));
   egressItems.push(...agenda.map(a => ({ id: a.sourceKey, confidentiality: a.confidentiality })));
-  const dependsOnIds = [...new Set([...dailyFocus.flatMap(f => f.dependsOnIds), ...weeklyCommitments.map(c => c.id),
-    ...nextDue.map(c => c.id), ...decisionChanges.map(d => d.id), ...falsifiedAssumptions.map(a => a.id),
+  const dependsOnIds = [...new Set([...dailyFocus.flatMap(f => f.dependsOnIds), ...commitmentRefs.map(c => c.id),
+    ...decisionChanges.map(d => d.id), ...falsifiedAssumptions.map(a => a.id),
     ...agenda.flatMap(a => sources.get(a.sourceKey)?.dependsOnIds ?? [])])].sort();
   const basisChangedIds = dependsOnIds.filter(id => changed.has(id));
   const highestConfidentiality = maxConfidentiality([...dailyFocus.map(f => f.confidentiality), ...egressItems.map(e => e.confidentiality)]);

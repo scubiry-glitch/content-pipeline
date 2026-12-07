@@ -45,7 +45,8 @@ describe('规划页面 HTTP + PostgreSQL', () => {
         CREATE TABLE ceo_war_room_sparks (id uuid PRIMARY KEY, workspace_id uuid, scope_id uuid, headline text);
         CREATE TABLE ceo_attention_alloc (workspace_id uuid, scope_id uuid, project_id uuid, kind text, week_start date, hours numeric);
         CREATE TABLE mn_scopes (id uuid, workspace_id uuid, name text);
-        CREATE TABLE mn_commitments (id uuid, confidentiality text);
+        CREATE TABLE mn_commitments (id uuid, confidentiality text, workspace_id uuid, meeting_id uuid);
+        CREATE TABLE mn_meeting_same_as (workspace_id uuid, meeting_id text, canonical_meeting_id text);
         CREATE TABLE mn_decisions (id uuid, confidentiality text);
         CREATE TABLE mn_assumptions (id uuid, confidentiality text);
         CREATE TABLE v_commitment_ledger (id uuid, workspace_id uuid, meeting_id uuid, scope_ids uuid[], text text,
@@ -71,7 +72,7 @@ describe('规划页面 HTTP + PostgreSQL', () => {
         UNION ALL SELECT gen_random_uuid(),$1::uuid,$3::uuid,'未知发生日','at_risk'`, [workspace,oldMeeting,undated]);
       await db.query(`INSERT INTO v_commitment_ledger (id,workspace_id,meeting_id,text,state,updated_at)
         VALUES ($1,$2,$3,'需要拍板的事项','at_risk','2020-01-01')`, [node, workspace, oldMeeting]);
-      await db.query("INSERT INTO mn_commitments SELECT id, 'internal' FROM v_commitment_ledger");
+      await db.query("INSERT INTO mn_commitments SELECT id, 'internal', workspace_id, meeting_id FROM v_commitment_ledger");
       // 旧解析器也会把归档时间记入关系的 meeting_date。
       await db.query(`INSERT INTO mn_relations (id,workspace_id,dst_id,dst_type,status,rel,meeting_id,meeting_date)
         SELECT gen_random_uuid(),v.workspace_id,v.id,'mn.commitment','active','progresses',v.meeting_id,
@@ -123,6 +124,28 @@ describe('规划页面 HTTP + PostgreSQL', () => {
       expect((await get('second')).agenda).toEqual([]);
       expect((await put(sparkKey, {state:'planned'}, 'second')).statusCode).toBe(404);
       expect((await put(card.sourceKey, {state:'delegated',owner:'另一组',reviewOn:today}, 'second')).statusCode).toBe(404);
+      await db.query("SELECT set_config('app.workspace_id', $1, true)", [workspace]);
+      const minutes = randomUUID();
+      const original = randomUUID();
+      const copy = randomUUID();
+      const separate = randomUUID();
+      await db.query(`INSERT INTO assets (id,workspace_id,type,metadata)
+        VALUES ($1,$2,'meeting_minutes',jsonb_build_object('occurred_at',$3::text))`, [minutes,workspace,now]);
+      await db.query("INSERT INTO mn_meeting_same_as VALUES ($1,$2,$3)", [workspace,minutes,meeting]);
+      await db.query(`INSERT INTO v_commitment_ledger (id,workspace_id,meeting_id,text,state,due_at) VALUES
+        ($1,$4,$5,'团队12月10日前全员到贵阳访客户、业主和商家，走店做业','on_track',$7),
+        ($2,$4,$6,'全团队12月10日前到贵阳，访客户/业主/商家、走店做业、体验城市生活','on_track',$7),
+        ($3,$4,$6,'同日向财务提交本季预算','on_track',$7)`, [original,copy,separate,workspace,meeting,minutes,now]);
+      await db.query(`INSERT INTO mn_commitments SELECT id,'internal',workspace_id,meeting_id FROM v_commitment_ledger
+        WHERE id=ANY($1::uuid[])`, [[original,copy,separate]]);
+      const deduped = await get();
+      expect(deduped.dailyFocus).toHaveLength(2);
+      expect(deduped.weeklyReview.commitmentScorecard.total).toBe(3);
+      const delivery = deduped.dailyFocus.find((i: {sourceKey:string}) => i.sourceKey === 'mn.commitment:' + original);
+      expect(delivery.dependsOnIds).toEqual([original,copy]);
+      expect(delivery.confidentiality).toBe('secret');
+      expect((await put(delivery.sourceKey,{state:'delegated',owner:'项目组',reviewOn:nextStart,basisVersion:delivery.basisVersion})).statusCode).toBe(200);
+      expect((await get()).dailyFocus.map((i:{sourceKey:string})=>i.sourceKey)).toEqual(['mn.commitment:'+separate]);
     } finally {
       await db.query('ROLLBACK');
       db.release();

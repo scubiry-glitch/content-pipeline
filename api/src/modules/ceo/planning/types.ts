@@ -23,6 +23,7 @@ export interface PlanningCommitmentRow extends EvidenceRow {
   overdue_days?: number | null;
   unowned?: boolean;
   confidentiality?: ConfidentialityLevel | null;
+  planning_members?: PlanningCommitmentRow[];
 }
 
 export interface PlanningDecisionRow extends EvidenceRow {

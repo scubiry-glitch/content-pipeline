@@ -21,7 +21,7 @@ export async function getPlanningBundle(db: DatabaseAdapter, workspaceId: string
   });
   const ledger = await readPlanningLedger(db, { workspaceId, scopeId, nowIso, recentStart, nextEnd, savedIds });
   const visibleKeys = new Set([
-    ...ledger.commitments.map(row => 'mn.commitment:' + row.id),
+    ...ledger.commitments.flatMap(row => (row.planning_members ?? [row]).map(member => 'mn.commitment:' + member.id)),
     ...ledger.decisions.map(row => 'mn.decision:' + row.id),
     ...ledger.assumptions.map(row => 'mn.assumption:' + row.id),
   ]);
