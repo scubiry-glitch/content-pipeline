@@ -854,14 +854,18 @@ export const meetingNotesApi = {
     sourceId: string,
     file: File,
     opts?: {
-      mode?: MeetingRunMode;
+      /** 'auto' = 服务端策略决定（重要会议 → claude-cli，其余 → staged） */
+      mode?: MeetingRunMode | 'auto';
       preset?: 'lite' | 'standard' | 'max';
+      /** 手动标记重要会议（仅 mode=auto 时影响选择）；不传 = 服务端自动识别 */
+      important?: boolean;
     },
   ) => {
     const fd = new FormData();
     fd.append('file', file);
     if (opts?.mode) fd.append('mode', opts.mode);
     if (opts?.preset) fd.append('preset', opts.preset);
+    if (opts?.important !== undefined) fd.append('important', String(opts.important));
     const r = await fetch(`${API_BASE}/sources/${sourceId}/upload`, {
       method: 'POST',
       headers: { 'X-API-Key': (import.meta as any).env?.VITE_API_KEY || 'dev-api-key' },

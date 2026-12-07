@@ -154,8 +154,10 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
     p.trim().replace(/\\/g, '/').replace(/\/+$/, '');
   const forceMock = useForceMock();
   const [mode, setMode] = useState<'files' | 'folder' | 'recent' | 'json'>('files');
-  // 分析模式（透传到 upload-task 的 mode 字段）：默认 claude-cli
-  const [analysisMode, setAnalysisMode] = useState<Exclude<MeetingRunMode, 'multi-axis'>>('claude-cli');
+  // 分析模式（透传到 upload 的 mode 字段）：默认 auto = 服务端策略（重要会议 → claude-cli，其余 → staged）
+  const [analysisMode, setAnalysisMode] = useState<Exclude<MeetingRunMode, 'multi-axis'> | 'auto'>('auto');
+  // 「重要会议」手动勾选：勾上 → important=true；不勾 → 交给服务端自动识别
+  const [markImportant, setMarkImportant] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadDone, setUploadDone] = useState(false);
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
@@ -331,7 +333,10 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
         status?: string;
         errorMessage?: string | null;
         itemsImported?: number;
-      } = await meetingNotesApi.uploadToSource(sourceId, file, { mode: analysisMode });
+      } = await meetingNotesApi.uploadToSource(sourceId, file, {
+        mode: analysisMode,
+        important: analysisMode === 'auto' && markImportant ? true : undefined,
+      });
       // /sources/:id/upload 返回的是 import 记录，id 通常是 importId，不是 assets.id。
       // 这里必须优先使用 assetIds[0]（或显式 assetId），否则 parse 会拿错 id 返回 404。
       let resolvedAssetId = r.assetId ?? (Array.isArray(r.assetIds) ? (r.assetIds[0] ?? null) : null);
@@ -539,6 +544,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
           <span>分析模式</span>
           <div style={{ display: 'flex', gap: 3, border: '1px solid var(--line-2)', borderRadius: 6, padding: 2, background: 'var(--paper)' }}>
             {[
+              { id: 'auto' as const, label: '自动（推荐）', hint: '重要会议走 Claude CLI（深度），其余走分层流水线；cp 失败自动改跑分层' },
               { id: 'claude-cli' as const, label: 'Claude CLI', hint: '深度，5-20 分钟' },
               { id: 'api-oneshot' as const, label: 'API Oneshot', hint: '快，1-3 分钟' },
               { id: 'staged' as const, label: '分层流水线（staged）', hint: '分阶段抽取、对齐、解读、校验和渲染' },
@@ -560,11 +566,19 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
           </div>
           <span style={{ color: 'var(--ink-4)', fontSize: 11 }}>
             {{
+              auto: '· 重要会议 → Claude CLI，其余 → 分层流水线',
               'claude-cli': '· 走 claude code cli',
               'api-oneshot': '· 走 SDK 直连 API',
               staged: '· 分阶段抽取与跨会议对齐',
             }[analysisMode]}
           </span>
+          {analysisMode === 'auto' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer', color: 'var(--ink-2)' }}
+              title="勾选后按重要会议处理（走 Claude CLI 深度分析）；不勾则按标题/内容自动识别">
+              <input type="checkbox" checked={markImportant} onChange={(e) => setMarkImportant(e.target.checked)} />
+              重要会议
+            </label>
+          )}
         </div>
       )}
 
