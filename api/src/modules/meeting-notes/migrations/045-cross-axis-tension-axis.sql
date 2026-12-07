@@ -7,6 +7,7 @@
 --
 -- 回滚：重新执行 042-l3-views.sql 中 v_cross_axis_links 一段（把 'tension' 两处改回 'meta' 即可）。
 
+DROP VIEW IF EXISTS v_cross_axis_links CASCADE;
 CREATE OR REPLACE VIEW v_cross_axis_links AS
 WITH typed AS (
   SELECT r.*,
