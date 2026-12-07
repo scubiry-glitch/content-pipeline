@@ -134,7 +134,7 @@
 **已知缺口 / 后续**：
 1. L2 准确率未人工验收；L2 召回偏弱（本地库 embedding 全空）。
 2. Stage 5 叙述 2/5 不可解析，需要重试或更宽松的解析。
-3. 成本：staged 输入 token 约 5.4× oneshot；provider 前缀缓存未实测（ADR §14.1）。
+3. 成本：staged 输入 token 约 5.4× oneshot。**前缀缓存已实测（2026-12-07，提交 `6e24d764`）**：新增 `MN_STAGED_STAGE3_WARMUP=1`（第 1 路跑完再并行其余 3 路，各路带 `cachePrefix`，Anthropic 兼容 provider 加 `cache_control`），usage 记录 cacheRead / cacheWrite（写 `metadata.staged.promptCache`）。真实 LLM（glm-5.3-flash，会议 db866879，约 3.9 万字，单路输入约 2.46 万 token）：4 路并行与预热后并行的缓存命中**都是 0**；预热多花约 15 秒。探针确认：智谱 **Anthropic 兼容端点（/api/anthropic）不做前缀缓存**（带 cache_control、前缀相同、串行两次，cache_read_input_tokens 仍为 0）；**原生端点（/api/paas/v4/chat/completions）有隐式缓存**，第 2 次命中 32768/32778 token。要省钱需新增一个走原生端点的 OpenAI 兼容 provider（现有 openai provider 路径写死 /v1/chat/completions），再开预热开关。
 4. Stage 0 长发言未切子 turn（G1.6 问题②）。
 5. workspace 锁只在单进程有效，多 worker 需换 advisory lock。
 6. 前端：模式选择器没有 staged、关系复核工作台、CEO dirty / 刷新按钮均未做。
