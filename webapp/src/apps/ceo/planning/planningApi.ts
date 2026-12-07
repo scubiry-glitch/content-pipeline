@@ -1,0 +1,224 @@
+// webapp/src/apps/ceo/planning/planningApi.ts
+// App 3 CEO 规划台 /api/v1 客户端（ADR-006 P3.1–P3.4）
+
+import { API_KEY, BASE_URL } from '../../../api/client';
+import type { ViewMeta } from '../../../shared/viewMeta';
+
+export type ConfidentialityLevel = 'public' | 'internal' | 'secret';
+
+export interface PlanningDependencyRef {
+  type: 'mn.commitment' | 'mn.decision' | 'mn.assumption';
+  id: string;
+  label: string;
+  meetingId: string | null;
+  personId: string | null;
+  confidentiality: ConfidentialityLevel;
+}
+
+export interface AgendaItem {
+  sourceKey: string;
+  title: string;
+  state: 'planned' | 'delegated' | 'done';
+  weekStart: string;
+  revision?: string;
+  nextStep?: string | null;
+  currentBasisVersion?: string;
+  owner: string | null;
+  reviewOn: string | null;
+  basisVersion: string;
+  confidentiality: ConfidentialityLevel;
+  scopeId: string | null;
+}
+
+export interface DailyFocusItem {
+  id: string;
+  rank: number;
+  sourceKey: string;
+  basisVersion: string;
+  evidenceDay: string | null;
+  priority: 'P0' | 'P1' | 'P2';
+  category:
+    | 'overdue_commitment'
+    | 'falsified_assumption'
+    | 'decision_review'
+    | 'due_soon_commitment'
+    | 'at_risk_commitment'
+    | 'recent_commitment'
+    | 'follow_up'
+    | 'attention_gap';
+  title: string;
+  rationale: string;
+  actionHint: string;
+  confidentiality: ConfidentialityLevel;
+  dependsOnIds: string[];
+  dependencies: PlanningDependencyRef[];
+  basisChanged: boolean;
+  basisNotice: string | null;
+}
+
+export interface WeeklyReviewDraft {
+  weekStart: string;
+  weekEnd: string;
+  headline: string;
+  commitmentScorecard: {
+    total: number;
+    done: number;
+    onTrack: number;
+    atRisk: number;
+    slipped: number;
+    cancelled: number;
+  };
+  decisionChanges: Array<{
+    id: string;
+    title: string;
+    status: 'superseded' | 'needs_review';
+    reason: string | null;
+    meetingId: string | null;
+    confidentiality: ConfidentialityLevel;
+  }>;
+  falsifiedAssumptions: Array<{
+    id: string;
+    text: string;
+    affectedDecisionCount: number;
+    meetingId: string | null;
+    confidentiality: ConfidentialityLevel;
+  }>;
+  attentionSummary: Array<{
+    projectId: string | null;
+    projectName: string;
+    hours: number;
+    sharePct: number;
+  }>;
+  nextWeekFocus: string[];
+  markdown: string;
+  confidentiality: ConfidentialityLevel;
+  dependsOnIds: string[];
+  basisChanged: boolean;
+  basisNotice: string | null;
+}
+
+export interface PlanningBundle {
+  axis: 'planning-daily-weekly';
+  generatedAt: string;
+  cached: boolean;
+  memberHash: string;
+  dirty: boolean;
+  basisChanged: boolean;
+  basisChangedIds: string[];
+  highestConfidentiality: ConfidentialityLevel;
+  agenda: AgendaItem[];
+  dailyFocus: DailyFocusItem[];
+  weeklyReview: WeeklyReviewDraft;
+  dependsOnIds: string[];
+  meta: ViewMeta;
+}
+
+export interface EgressGateInfo {
+  allowed: boolean;
+  decision: 'allowed' | 'blocked' | 'confirmed_allowed';
+  highestConfidentiality: ConfidentialityLevel;
+  requiresHumanConfirmation: boolean;
+  secretItemIds: string[];
+  auditId: string | null;
+  reason: string;
+}
+
+export interface EgressAuditRow {
+  id: string;
+  channel: string;
+  destination: string | null;
+  highestConfidentiality: ConfidentialityLevel;
+  decision: 'allowed' | 'blocked' | 'confirmed_allowed';
+  humanConfirmed: boolean;
+  confirmedBy: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+function buildHeaders(hasBody: boolean): Record<string, string> {
+  const h: Record<string, string> = {};
+  if (hasBody) h['Content-Type'] = 'application/json';
+  try {
+    const bearer = typeof localStorage !== 'undefined' ? localStorage.getItem('cp_bearer_token') : null;
+    if (bearer) h.Authorization = `Bearer ${bearer}`;
+    else if (API_KEY) h['X-API-Key'] = API_KEY;
+  } catch {
+    if (API_KEY) h['X-API-Key'] = API_KEY;
+  }
+  return h;
+}
+
+async function callV1<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, body?: unknown): Promise<{ status: number; data: T }> {
+  const hasBody = body !== undefined;
+  const res = await fetch(`${BASE_URL.replace(/\/$/, '')}${path}`, {
+    method,
+    credentials: 'include',
+    headers: buildHeaders(hasBody),
+    body: hasBody ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && !(res.status === 403 && (data as any).code === 'EGRESS_SECRET_CONFIRMATION_REQUIRED')) {
+    throw new Error((data as any)?.message || (data as any)?.error || `HTTP ${res.status}`);
+  }
+  return { status: res.status, data: data as T };
+}
+
+export const ceoPlanningApi = {
+  async saveItem(key: string, input: {
+    state: AgendaItem['state']; title?: string; owner?: string; reviewOn?: string; nextStep?: string;
+    revision?: string; basisVersion?: string; scopeId?: string | null;
+  }) {
+    await callV1('PUT', '/ceo/planning/items/' + encodeURIComponent(key), input);
+  },
+
+  async getPlanning(opts?: { scopeId?: string | null; refresh?: boolean }): Promise<PlanningBundle> {
+    const q = new URLSearchParams();
+    if (opts?.scopeId) q.set('scopeId', opts.scopeId);
+    if (opts?.refresh) q.set('refresh', '1');
+    const qs = q.toString();
+    const { data } = await callV1<PlanningBundle>('GET', `/ceo/planning${qs ? `?${qs}` : ''}`);
+    return data;
+  },
+
+  async exportMarkdown(opts?: { scopeId?: string | null; humanConfirmed?: boolean; confirmationReason?: string }) {
+    const { status, data } = await callV1<any>('POST', '/ceo/planning/export', opts ?? {});
+    if (status === 403) {
+      return { blocked: true as const, gate: data.gate as EgressGateInfo, message: String(data.message ?? '') };
+    }
+    return { blocked: false as const, gate: data.gate as EgressGateInfo, filename: String(data.filename), markdown: String(data.markdown) };
+  },
+
+  async pushFeishu(opts?: {
+    scopeId?: string | null;
+    webhookUrl?: string | null;
+    dryRun?: boolean;
+    humanConfirmed?: boolean;
+    confirmationReason?: string;
+  }) {
+    const { status, data } = await callV1<any>('POST', '/ceo/planning/push/feishu', opts ?? {});
+    if (status === 403) {
+      return { blocked: true as const, gate: data.gate as EgressGateInfo, message: String(data.message ?? '') };
+    }
+    return {
+      blocked: false as const,
+      gate: data.gate as EgressGateInfo,
+      dryRun: Boolean(data.dryRun),
+      delivered: Boolean(data.delivered),
+      card: data.card,
+    };
+  },
+
+  async listEgressAudit(limit = 15): Promise<EgressAuditRow[]> {
+    const { data } = await callV1<{ items: EgressAuditRow[] }>('GET', `/ceo/planning/egress-audit?limit=${limit}`);
+    return data.items ?? [];
+  },
+
+  async updateConfidentiality(nodeType: string, id: string, confidentiality: ConfidentialityLevel) {
+    const { data } = await callV1<{ ok: boolean }>('PATCH', '/ceo/planning/confidentiality', {
+      nodeType,
+      id,
+      confidentiality,
+    });
+    return data;
+  },
+};

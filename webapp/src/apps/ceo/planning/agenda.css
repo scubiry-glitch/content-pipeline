@@ -1,0 +1,18 @@
+.planning-agenda { padding: 16px; border: 1px solid rgba(217,184,142,.22); border-radius: 10px; }
+.planning-agenda h2 { margin: 0 0 12px; font-size: 17px; }
+.plan-group h3 { margin: 14px 0 6px; font-size: 14px; }
+.plan-group ul { list-style: none; margin: 0; padding: 0; }
+.plan-group li { padding: 10px 0; border-top: 1px solid rgba(217,184,142,.14); overflow-wrap: anywhere; }
+.plan-group li > div { margin-top: 5px; }
+.plan-controls, .plan-handoff { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.plan-handoff { margin-top: 8px; }
+.plan-handoff label { display: grid; gap: 3px; font-size: 12px; }
+.planning-agenda input, .plan-actions input { min-width: 0; max-width: 100%; color-scheme: dark; }
+.planning-agenda input, .plan-actions input, .plan-controls button, .plan-actions button {
+  padding: 6px 10px; border-radius: 5px; border: 1px solid rgba(217,184,142,.35); color: inherit; background: #211d24; font: inherit;
+}
+.plan-controls button, .plan-actions button { cursor: pointer; }
+.plan-controls button:disabled, .plan-actions button:disabled { opacity: .55; cursor: default; }
+.plan-actions [role=alert], .planning-agenda [role=alert] { color: #fca5a5; }
+.planning-columns { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: 20px; }
+@media (max-width: 760px) { .planning-columns { grid-template-columns: minmax(0,1fr); } }

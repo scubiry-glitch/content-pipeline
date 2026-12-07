@@ -247,5 +247,51 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/ceo/planning': {
+      get: {
+        operationId: 'getCeoPlanningV1',
+        parameters: [
+          { name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+          { name: 'refresh', in: 'query', schema: { type: 'boolean' } },
+        ],
+        responses: {
+          200: { description: 'Daily focus (3-5 items) and weekly review draft with memberHash, dependsOnIds, and ViewMeta' },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
+    '/api/v1/ceo/planning/items/{key}': {
+      put: {
+        operationId: 'saveCeoPlanningItem',
+        parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: {
+          type: 'object', required: ['state'], properties: {
+            state: { type: 'string', enum: ['planned', 'delegated', 'done'] }, title: { type: 'string' },
+            owner: { type: 'string' }, reviewOn: { type: 'string', format: 'date' }, nextStep: { type: 'string' },
+            revision: { type: 'string', format: 'uuid' }, basisVersion: { type: 'string' }, scopeId: { type: 'string', format: 'uuid' },
+          },
+        } } } },
+        responses: { 200: { description: 'Saved' }, 400: { description: 'Invalid planning action' },
+          403: { description: 'Workspace required' }, 404: { description: 'Item unavailable' }, 409: { description: 'Item changed' } },
+      },
+    },
+    '/api/v1/ceo/planning/export': {
+      post: {
+        operationId: 'exportCeoPlanningV1',
+        responses: {
+          200: { description: 'Weekly review Markdown export passing kernel/egress gate' },
+          403: { description: 'Blocked: secret content requires human confirmation', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
+    '/api/v1/ceo/planning/push/feishu': {
+      post: {
+        operationId: 'pushCeoPlanningFeishuV1',
+        responses: {
+          200: { description: 'Feishu daily focus push or dry-run passing kernel/egress gate' },
+          403: { description: 'Blocked: secret content requires human confirmation', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
   },
 } as const;

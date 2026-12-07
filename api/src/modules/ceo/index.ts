@@ -42,6 +42,26 @@ export {
   type L4SuggestionRecord,
 } from './l4/incremental.js';
 
+// Planning Engine & Feishu Egress Push (ADR-006 P3.1–P3.3)
+export { agendaCommand, AgendaError, saveAgendaItem } from './planning/agenda.js';
+export { generatePlanningFromLedger } from './planning/generator.js';
+export { getPlanningBundle, PLANNING_AXIS, type GetPlanningOptions } from './planning/service.js';
+export {
+  CEO_DAILY_PUSHED_EVENT,
+  buildFeishuDailyFocusCard,
+  pushDailyFocusToFeishu,
+  exportPlanningMarkdown,
+  type FeishuPushOptions,
+  type FeishuPushResult,
+} from './planning/feishuPush.js';
+export type {
+  ConfidentialityLevel,
+  DailyFocusItem,
+  WeeklyReviewDraft,
+  PlanningBundle,
+  PlanningDependencyRef,
+} from './planning/types.js';
+
 // Singleton
 export {
   initCeoEngineSingleton,

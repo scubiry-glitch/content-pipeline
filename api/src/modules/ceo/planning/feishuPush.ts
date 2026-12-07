@@ -1,0 +1,353 @@
+import { planningDay } from './calendar.js';
+// api/src/modules/ceo/planning/feishuPush.ts
+// 飞书每日焦点推送 & Markdown 导出（统一经由 kernel/egress 门禁 + OutboxEventBus，ADR-006 P3.2 / P3.3）
+// 支持两种飞书通道：
+//   1) 飞书开放平台应用机器人（FEISHU_APP_ID + FEISHU_APP_SECRET + chat_id，如 oc_xxx）
+//   2) 飞书自定义群机器人 Webhook（CEO_FEISHU_DAILY_WEBHOOK_URL）
+
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import type { DatabaseAdapter } from '../types.js';
+import {
+  enforceEgressGate,
+  publish as publishOutboxEvent,
+  type EgressCheckResult,
+  type EgressItem,
+} from '../../../kernel/index.js';
+import type { PlanningBundle } from './types.js';
+
+const execFileAsync = promisify(execFile);
+
+export const CEO_DAILY_PUSHED_EVENT = 'ceo.planning.daily_pushed';
+
+export interface FeishuPushOptions {
+  workspaceId: string;
+  bundle: PlanningBundle;
+  chatId?: string | null;
+  appId?: string | null;
+  appSecret?: string | null;
+  webhookUrl?: string | null;
+  useLarkCli?: boolean;
+  larkCliBin?: string;
+  destinationLabel?: string | null;
+  actorId?: string | null;
+  humanConfirmed?: boolean;
+  confirmedBy?: string | null;
+  confirmationReason?: string | null;
+  dryRun?: boolean;
+  appBaseUrl?: string | null;
+  fetchFn?: typeof fetch;
+  larkCliRunner?: (args: { chatId: string; cardJson: string; idempotencyKey: string }) => Promise<{ messageId: string | null }>;
+  publishToOutbox?: boolean;
+}
+
+export interface FeishuPushResult {
+  gate: EgressCheckResult;
+  mode: 'chat_api' | 'webhook' | 'lark_cli' | 'dry_run';
+  destination: string;
+  dryRun: boolean;
+  delivered: boolean;
+  httpStatus: number | null;
+  messageId?: string | null;
+  card: Record<string, unknown>;
+}
+
+export function collectBundleEgressItems(bundle: PlanningBundle): EgressItem[] {
+  const map = new Map<string, EgressItem>();
+  for (const f of bundle.dailyFocus) {
+    if (f.dependencies.length === 0) {
+      map.set(f.id, { id: f.id, confidentiality: f.confidentiality, label: f.title });
+    } else {
+      for (const dep of f.dependencies) {
+        map.set(dep.id, { id: dep.id, confidentiality: dep.confidentiality, label: dep.label });
+      }
+    }
+  }
+  for (const d of bundle.weeklyReview.decisionChanges) {
+    map.set(d.id, { id: d.id, confidentiality: d.confidentiality, label: d.title });
+  }
+  for (const a of bundle.weeklyReview.falsifiedAssumptions) {
+    map.set(a.id, { id: a.id, confidentiality: a.confidentiality, label: a.text });
+  }
+  for (const item of bundle.weeklyReview.egressItems) {
+    const previous = map.get(item.id);
+    if (!previous || item.confidentiality === 'secret' || previous.confidentiality === 'public') map.set(item.id, item);
+  }
+  return [...map.values()];
+}
+
+export function buildFeishuDailyFocusCard(
+  bundle: PlanningBundle,
+  opts: { appBaseUrl?: string | null; timezoneLabel?: string } = {},
+): Record<string, unknown> {
+  const tz = opts.timezoneLabel ?? 'Australia/Sydney';
+  const dateLabel = planningDay(bundle.generatedAt);
+  const focusLines =
+    bundle.dailyFocus.length > 0
+      ? bundle.dailyFocus.map(
+          (f) =>
+            `**${f.rank}. [${f.priority}] ${f.title}**${f.basisChanged ? ' ⚠️ _依据已变化_' : ''}\n` +
+            `  - ${f.rationale}\n` +
+            `  - 建议动作：${f.actionHint}`,
+        )
+      : ['今日账本无高优阻塞项，可按既定节奏推进。'];
+
+  const sc = bundle.weeklyReview.commitmentScorecard;
+  const elements: Array<Record<string, unknown>> = [
+    { tag: 'div', text: { tag: 'lark_md', content: `**${bundle.weeklyReview.headline}**` } },
+    { tag: 'hr' },
+    { tag: 'div', text: { tag: 'lark_md', content: focusLines.join('\n\n') } },
+    { tag: 'hr' },
+    {
+      tag: 'note',
+      elements: [
+        {
+          tag: 'plain_text',
+          content: `承诺盘点：总 ${sc.total} · 兑现 ${sc.done} · 逾期 ${sc.slipped} · 有风险 ${sc.atRisk} | 密级：${bundle.highestConfidentiality} | 时区：${tz}`,
+        },
+      ],
+    },
+  ];
+
+  if (opts.appBaseUrl) {
+    const clean = opts.appBaseUrl.replace(/\/$/, '');
+    elements.push({
+      tag: 'action',
+      actions: [
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '打开规划台下钻依据 →' },
+          type: 'primary',
+          url: `${clean}/ceo/internal/ceo/planning`,
+        },
+      ],
+    });
+  }
+
+  return {
+    msg_type: 'interactive',
+    card: {
+      header: {
+        title: { tag: 'plain_text', content: `每日焦点 · ${dateLabel}` },
+        template: bundle.dailyFocus.some((f) => f.priority === 'P0') ? 'orange' : 'wathet',
+      },
+      elements,
+    },
+  };
+}
+
+async function sendViaFeishuChatApi(
+  doFetch: typeof fetch,
+  args: { appId: string; appSecret: string; chatId: string; card: Record<string, unknown> },
+): Promise<{ httpStatus: number; messageId: string | null }> {
+  const tokenRes = await doFetch('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ app_id: args.appId, app_secret: args.appSecret }),
+  });
+  const tokenJson = (await tokenRes.json().catch(() => ({}))) as {
+    code?: number;
+    msg?: string;
+    tenant_access_token?: string;
+  };
+  if (!tokenRes.ok || !tokenJson.tenant_access_token) {
+    throw new Error(`Feishu tenant_access_token failed (HTTP ${tokenRes.status}, code=${tokenJson.code ?? 'n/a'}): ${tokenJson.msg ?? ''}`);
+  }
+
+  const msgRes = await doFetch('https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${tokenJson.tenant_access_token}`,
+    },
+    body: JSON.stringify({
+      receive_id: args.chatId,
+      msg_type: 'interactive',
+      content: JSON.stringify(args.card.card ?? args.card),
+    }),
+  });
+  const msgJson = (await msgRes.json().catch(() => ({}))) as {
+    code?: number;
+    msg?: string;
+    data?: { message_id?: string };
+  };
+  if (!msgRes.ok || (msgJson.code !== undefined && msgJson.code !== 0)) {
+    throw new Error(`Feishu im/v1/messages failed (HTTP ${msgRes.status}, code=${msgJson.code ?? 'n/a'}): ${msgJson.msg ?? ''}`);
+  }
+  return { httpStatus: msgRes.status, messageId: msgJson.data?.message_id ?? null };
+}
+
+async function sendViaLarkCli(args: {
+  bin: string;
+  chatId: string;
+  cardJson: string;
+  idempotencyKey: string;
+}): Promise<{ messageId: string | null }> {
+  const { stdout } = await execFileAsync(
+    args.bin,
+    [
+      'im',
+      '+messages-send',
+      '--as',
+      'bot',
+      '--chat-id',
+      args.chatId,
+      '--msg-type',
+      'interactive',
+      '--content',
+      args.cardJson,
+      '--idempotency-key',
+      args.idempotencyKey.slice(0, 50),
+      '--format',
+      'json',
+    ],
+    { timeout: 20_000 },
+  );
+  const parsed = JSON.parse(stdout || '{}') as {
+    ok?: boolean;
+    error?: { message?: string };
+    data?: { message_id?: string };
+  };
+  if (parsed.ok === false) {
+    throw new Error(`lark-cli send failed: ${parsed.error?.message ?? stdout.slice(0, 200)}`);
+  }
+  return { messageId: parsed.data?.message_id ?? null };
+}
+
+export async function pushDailyFocusToFeishu(
+  db: DatabaseAdapter,
+  opts: FeishuPushOptions,
+): Promise<FeishuPushResult> {
+  const card = buildFeishuDailyFocusCard(opts.bundle, { appBaseUrl: opts.appBaseUrl });
+  const items = collectBundleEgressItems(opts.bundle);
+
+  const chatId = (opts.chatId ?? process.env.CEO_FEISHU_DAILY_CHAT_ID ?? '').trim();
+  const appId = (opts.appId ?? process.env.FEISHU_APP_ID ?? process.env.LARK_APP_ID ?? '').trim();
+  const appSecret = (opts.appSecret ?? process.env.FEISHU_APP_SECRET ?? process.env.LARK_APP_SECRET ?? '').trim();
+  const webhookUrl = (opts.webhookUrl ?? process.env.CEO_FEISHU_DAILY_WEBHOOK_URL ?? '').trim();
+  const useLarkCli = Boolean(
+    opts.useLarkCli ?? (process.env.CEO_FEISHU_TRANSPORT === 'lark_cli' || (chatId && !appId && !webhookUrl)),
+  );
+
+  const canChatApi = Boolean(chatId && appId && appSecret);
+  const canWebhook = Boolean(webhookUrl);
+  const canLarkCli = Boolean(chatId && useLarkCli);
+  const mode: 'chat_api' | 'webhook' | 'lark_cli' | 'dry_run' =
+    opts.dryRun ? 'dry_run' : canChatApi ? 'chat_api' : canWebhook ? 'webhook' : canLarkCli ? 'lark_cli' : 'dry_run';
+  const destination =
+    opts.destinationLabel ||
+    (chatId ? `feishu:chat:${chatId}` : webhookUrl ? 'feishu:webhook' : 'feishu:dry-run');
+
+  const { gate, result } = await enforceEgressGate(
+    db,
+    {
+      workspaceId: opts.workspaceId,
+      channel: 'feishu',
+      destination,
+      items,
+      payloadSummary: `${opts.bundle.generatedAt}|${opts.bundle.memberHash}`,
+      actorId: opts.actorId ?? null,
+      humanConfirmed: opts.humanConfirmed,
+      confirmedBy: opts.confirmedBy ?? null,
+      confirmationReason: opts.confirmationReason ?? null,
+    },
+    async () => {
+      if (mode === 'dry_run') {
+        return { delivered: false, httpStatus: null, messageId: null };
+      }
+      const doFetch = opts.fetchFn ?? globalThis.fetch;
+      let httpStatus: number;
+      let messageId: string | null = null;
+
+      if (mode === 'chat_api') {
+        const res = await sendViaFeishuChatApi(doFetch, { appId, appSecret, chatId, card });
+        httpStatus = res.httpStatus;
+        messageId = res.messageId;
+      } else if (mode === 'lark_cli') {
+        const cardJson = JSON.stringify(card.card ?? card);
+        const idempotencyKey = `ceo-daily-${planningDay(opts.bundle.generatedAt)}-${opts.bundle.memberHash.slice(0, 12)}`;
+        const res = opts.larkCliRunner
+          ? await opts.larkCliRunner({ chatId, cardJson, idempotencyKey })
+          : await sendViaLarkCli({
+              bin: opts.larkCliBin || process.env.LARK_CLI_BIN || 'lark-cli',
+              chatId,
+              cardJson,
+              idempotencyKey,
+            });
+        httpStatus = 200;
+        messageId = res.messageId;
+      } else {
+        const resp = await doFetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(card),
+        });
+        if (!resp.ok) {
+          const body = await resp.text().catch(() => '');
+          throw new Error(`Feishu webhook HTTP ${resp.status}: ${body.slice(0, 200)}`);
+        }
+        httpStatus = resp.status;
+      }
+
+      if (opts.publishToOutbox !== false) {
+        await publishOutboxEvent(db, {
+          workspaceId: opts.workspaceId,
+          type: CEO_DAILY_PUSHED_EVENT,
+          payload: {
+            mode,
+            destination,
+            messageId,
+            memberHash: opts.bundle.memberHash,
+            focusCount: opts.bundle.dailyFocus.length,
+            highestConfidentiality: opts.bundle.highestConfidentiality,
+          },
+        }).catch(() => { /* best effort in unit mocks */ });
+      }
+      return { delivered: true, httpStatus, messageId };
+    },
+  );
+
+  return {
+    gate,
+    mode,
+    destination,
+    dryRun: mode === 'dry_run',
+    delivered: result.delivered,
+    httpStatus: result.httpStatus,
+    messageId: result.messageId,
+    card,
+  };
+}
+
+export async function exportPlanningMarkdown(
+  db: DatabaseAdapter,
+  opts: {
+    workspaceId: string;
+    bundle: PlanningBundle;
+    actorId?: string | null;
+    humanConfirmed?: boolean;
+    confirmedBy?: string | null;
+    confirmationReason?: string | null;
+  },
+): Promise<{ gate: EgressCheckResult; filename: string; markdown: string }> {
+  const filename = `weekly-review-${opts.bundle.weeklyReview.weekStart}.md`;
+  const items = collectBundleEgressItems(opts.bundle);
+
+  const { gate, result } = await enforceEgressGate(
+    db,
+    {
+      workspaceId: opts.workspaceId,
+      channel: 'markdown_export',
+      destination: filename,
+      items,
+      payloadSummary: `${filename}|${opts.bundle.memberHash}`,
+      actorId: opts.actorId ?? null,
+      humanConfirmed: opts.humanConfirmed,
+      confirmedBy: opts.confirmedBy ?? null,
+      confirmationReason: opts.confirmationReason ?? null,
+    },
+    async () => opts.bundle.weeklyReview.markdown,
+  );
+
+  return { gate, filename, markdown: result };
+}

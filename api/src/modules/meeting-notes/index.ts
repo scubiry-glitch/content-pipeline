@@ -66,6 +66,8 @@ export type {
 
 export { MEETING_NOTES_EVENTS } from './types.js';
 
+export { readPlanningLedger } from './l3/planningLedger.js';
+
 // L3 View Reader with ViewMeta (ADR-006 P1.4)
 export {
   readL3View,

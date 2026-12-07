@@ -3,6 +3,9 @@
 // R2-5: Sparks tab 升级为 3D 翻面卡 + reroll 骰子动画 + 后端真数据
 
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ceoPlanningApi } from '../../../../../apps/ceo/planning/planningApi';
+import { ceoPlanningLink } from '../../../../../shared/appLinks';
 import { GAPS, type GapCard } from './_warRoomFixtures';
 import { SparkCard, type SparkRow } from './SparkCardComponent';
 
@@ -15,6 +18,7 @@ const DICE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 export function FormationAnalysis({ gaps = GAPS }: Props) {
   const [tab, setTab] = useState<'gaps' | 'sparks'>('gaps');
   const [sparks, setSparks] = useState<SparkRow[]>([]);
+  const [notice, setNotice] = useState('');
   const [seed, setSeed] = useState(0);
   const [rolling, setRolling] = useState(false);
   const [diceFace, setDiceFace] = useState(2);
@@ -204,19 +208,18 @@ export function FormationAnalysis({ gaps = GAPS }: Props) {
             </div>
           )}
 
+          {notice && <p role="status">{notice} · <Link to={ceoPlanningLink()}>查看本周安排</Link></p>}
           {!loading && sparks.length > 0 && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
               {sparks.map((s) => (
                 <SparkCard
                   key={s.id}
                   spark={s}
-                  onAdopt={(id) => {
-                    const t = document.createElement('div');
-                    t.textContent = `✓ 采纳: ${id.slice(0, 8)} (后续接入议程系统)`;
-                    t.style.cssText =
-                      'position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:#1A0E0E;color:#C8A15C;border:1px solid #C8A15C;padding:10px 18px;border-radius:4px;font-family:var(--serif);font-style:italic;font-size:13px;z-index:9999';
-                    document.body.appendChild(t);
-                    setTimeout(() => t.remove(), 2500);
+                  onAdopt={async id => {
+                    try {
+                      await ceoPlanningApi.saveItem('spark:' + id, { state: 'planned' });
+                      setNotice('已纳入本周安排');
+                    } catch (error) { setNotice(error instanceof Error ? error.message : '保存失败，请重试'); }
                   }}
                   onReplace={() => setSeed((s) => s + 1)}
                 />

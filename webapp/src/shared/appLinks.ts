@@ -77,3 +77,7 @@ export function knowledgeMatrixLink(opts?: { projectScopeId?: string | null; pro
 export function projectAxisLink(scopeId: string): string {
   return axisProjectsLink(undefined, scopeId);
 }
+
+export function ceoPlanningLink(): string {
+  return '/ceo/internal/ceo/planning';
+}
