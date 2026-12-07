@@ -1,21 +1,27 @@
 # ADR-006 执行进度
 
 > 计划：[006-execution-plan.md](./006-execution-plan.md) · 租户隔离线：[006-tenancy-track.md](./006-tenancy-track.md)
-> 当前 Phase：0 · 下一个 goal：**P0.0**
+> 当前 Phase：0 · 下一个 goal：**P0.1**
 
 ## 待用户决定
 
-- （P0.0 时填写 ADR-005 收尾项：默认模式切换、L2 抽样、`MN_PERSON_ROSTER`）
+1. **ADR-005 默认模式切换**：是否 / 何时把默认运行模式切为 `staged`（建议按 P1.9 先在单个 workspace 试点 + L2 抽样后再切）。
+2. **ADR-005 L2 关系人工抽样验收**：ADR-005 Phase 2 目标准确率 ≥85% 尚未人工抽样（将结合 P0.10 / P1.9 抽样 30 条请用户标注）。
+3. **`MN_PERSON_ROSTER` 开关**：代码已支持 scope 级花名册，是否默认开启待用户决定。
+4. **ADR-005 自定阈值确认**：中风险 L2 门槛 0.6、风险复核加权 1.5、slipped/chronic 阈值、consensus 打分系数、CEO 决策文本匹配 0.6、回填单价默认值。
+5. **ADR-005 定时任务可删除**：`scheduled-task:203a6d7c-8f44-4284-a8c2-bce753f7dea4`（「ADR-005 staged 方案自动推进」）当前已停用（`enabled=false`），ADR-005 全部完成且已合入 `main`，可删除。
 
 ## 基线
 
-- （P0.0 填写：全量测试通过 / 失败数及失败用例）
+- 记录于 2026-12-07（HEAD = `94918384`，worktree `/Users/oz/website/content-pipeline-adr006`，分支 `feat/adr006-p0`）
+- 全量测试 `cd api && npx vitest run`：**108 个测试文件全部通过，1018 个用例全部通过，0 失败**（耗时 2.35s）。
+- 本地开发库：可连接（`postgres@author`，`public` schema 共 159 张表）。
 
 ## Goals
 
 | Goal | 状态 | 提交 | 备注 |
 |---|---|---|---|
-| P0.0 基线与收口 | ⬜ | | |
+| P0.0 基线与收口 | ✅ | `HEAD` | worktree + `.env` + 依赖就绪；全量 108 文件 / 1018 用例全绿；本地库可连；ADR-005 定时任务已确认 `enabled=false` 可删 |
 | P0.1 租户隔离盘点 + 守卫测试 | ⬜ | | |
 | ~~P0.2~~ | ➡️ | | 移到隔离线 T4 |
 | ~~P0.3~~ | ➡️ | | 移到隔离线 T1 |
@@ -74,3 +80,4 @@
 
 - 2026-12-07 计划创建。
 - 2026-12-07 租户隔离拆成独立线（用户确认）：主线 41 → 38 个 goal，隔离线 5 个 goal；P0.4 / P1.7 / P0.10 前置调整。
+- 2026-12-07 P0.0 ✅ 建 worktree `feat/adr006-p0`，全量测试 108 文件 / 1018 用例全绿，本地库 `postgres@author`（159 表）可连，ADR-005 收尾项与定时任务状态已登记。
