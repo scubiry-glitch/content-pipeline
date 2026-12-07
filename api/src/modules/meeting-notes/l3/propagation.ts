@@ -26,10 +26,19 @@ import type { DatabaseAdapter, EventBusAdapter } from '../types.js';
 import { refreshDerived, affectedNodesFromRelations, type NodeRef } from './derivedRefresher.js';
 import { upsertRelation } from '../relations/relationStore.js';
 import { WorkspaceLock } from '../runs/workspaceLock.js';
+import { createPool } from '../../../db/connection.js';
 import { markCeoL4Dirty, type MarkCeoDirtyResult } from '../../ceo/l4/dirty.js';
 
 export const RELATION_CHANGED_EVENT = 'mn.relation.changed';
+export const MEETING_ANALYZED_EVENT = 'meeting.analyzed';
 export const SCOPE_DIRTY_EVENT = 'mn.scope.dirty';
+
+export interface MeetingAnalyzedPayload {
+  workspaceId?: string | null;
+  meetingId: string;
+  runId?: string | null;
+  mode?: string;
+}
 
 export interface RelationChangedPayload {
   workspaceId?: string | null;
@@ -346,9 +355,29 @@ export async function emitRelationChanged(
   }
 }
 
+/** 发出 meeting.analyzed（经 OutboxEventBus 跨进程投递）；无 eventBus 时跳过 */
+export async function emitMeetingAnalyzed(
+  deps: { eventBus?: EventBusAdapter | null } | null | undefined,
+  payload: MeetingAnalyzedPayload,
+): Promise<void> {
+  const bus = deps?.eventBus;
+  if (!bus || !payload.meetingId) return;
+  try {
+    await bus.publish(MEETING_ANALYZED_EVENT, payload);
+  } catch (e) {
+    console.warn('[l3/propagation] meeting.analyzed 发布失败:', (e as Error).message);
+  }
+}
+
 const registered = new WeakSet<object>();
-/** 同一 workspace 的传播串行（进程内） */
-export const propagationLock = new WorkspaceLock();
+/** 同一 workspace 的传播串行（运行时叠加 pg_advisory_xact_lock 跨进程互斥） */
+export const propagationLock = new WorkspaceLock({
+  lockPrefix: 'mn:l3:',
+  pool: () =>
+    process.env.VITEST === 'true' || process.env.MN_ADVISORY_LOCK === '0'
+      ? null
+      : createPool(),
+});
 
 /** 在 eventBus 上订阅 relation.changed（每个 eventBus 只注册一次） */
 export function registerRelationPropagation(deps: { db: DatabaseAdapter; eventBus: EventBusAdapter }): void {
