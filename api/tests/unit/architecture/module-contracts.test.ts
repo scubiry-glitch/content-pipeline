@@ -184,7 +184,16 @@ describe('ADR-006 P0.8 · 跨模块静态契约测试', () => {
     expect([...actualSet].some((v) => v.includes('content_facts'))).toBe(false);
   });
 
-  it('规则 3：kernel/ 不得 import 任何 modules/（零容忍）', () => {
+  it('规则 3：kernel/ 成形且不得 import 任何 modules/、routes/ 或 services/（零容忍）', () => {
+    // 校验 P1.1 kernel 四大子域齐备
+    for (const sub of ['workspace', 'events', 'contracts', 'wiki']) {
+      expect(
+        fs.existsSync(path.join(KERNEL_ROOT, sub, 'index.ts')),
+        `缺少 kernel/${sub}/index.ts`,
+      ).toBe(true);
+    }
+
+    const forbiddenRoots = ['modules', 'routes', 'services'];
     const violations: string[] = [];
 
     for (const file of walkTsFiles(KERNEL_ROOT)) {
@@ -192,16 +201,17 @@ describe('ADR-006 P0.8 · 跨模块静态契约测试', () => {
       const relFile = toPosix(path.relative(SRC_ROOT, file));
       for (const spec of extractRelativeImports(text)) {
         const resolved = path.resolve(path.dirname(file), spec);
-        const relToModules = path.relative(MODULES_ROOT, resolved);
-        if (!relToModules.startsWith('..')) {
-          violations.push(`${relFile} -> modules/${toPosix(relToModules)}`);
+        const relToSrc = toPosix(path.relative(SRC_ROOT, resolved));
+        const topDir = relToSrc.split('/')[0];
+        if (forbiddenRoots.includes(topDir)) {
+          violations.push(`${relFile} -> ${relToSrc}`);
         }
       }
     }
 
     expect(
       violations,
-      `kernel/ 严禁依赖业务 modules/：\n${violations.join('\n')}`,
+      `kernel/ 严禁依赖业务 modules/、routes/ 或 services/：\n${violations.join('\n')}`,
     ).toEqual([]);
   });
 });
