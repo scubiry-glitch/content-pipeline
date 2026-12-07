@@ -114,6 +114,58 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/meetings/{id}/topics': {
+      get: {
+        operationId: 'getMeetingTopicsV1',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: {
+            description: 'Topic-first briefs aggregated from L1/L2 + L3 views (zero LLM)',
+            schema: {
+              type: 'object',
+              required: ['targetKind', 'targetId', 'topics', 'meta'],
+              properties: {
+                targetKind: { type: 'string', enum: ['meeting'] },
+                targetId: { type: 'string' },
+                title: { type: ['string', 'null'] },
+                topics: { type: 'array', items: { type: 'object' } },
+                pendingProposedCount: { type: 'integer' },
+                pendingUnownedCount: { type: 'integer' },
+                meta: { $ref: '#/components/schemas/ViewMeta' },
+              },
+            },
+          },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          404: { description: 'Not Found', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
+    '/api/v1/scopes/{id}/topics': {
+      get: {
+        operationId: 'getScopeTopicsV1',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: {
+            description: 'Scope topic-first briefs aggregated from L1/L2 + L3 views (zero LLM)',
+            schema: {
+              type: 'object',
+              required: ['targetKind', 'targetId', 'topics', 'meta'],
+              properties: {
+                targetKind: { type: 'string', enum: ['scope'] },
+                targetId: { type: 'string' },
+                title: { type: ['string', 'null'] },
+                topics: { type: 'array', items: { type: 'object' } },
+                pendingProposedCount: { type: 'integer' },
+                pendingUnownedCount: { type: 'integer' },
+                meta: { $ref: '#/components/schemas/ViewMeta' },
+              },
+            },
+          },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          404: { description: 'Not Found', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
     '/api/v1/ledger/{kind}': {
       get: {
         operationId: 'readLedgerV1',

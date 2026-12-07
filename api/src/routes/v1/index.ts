@@ -7,7 +7,12 @@ import { query as defaultQuery } from '../../db/connection.js';
 import { authenticate } from '../../middleware/auth.js';
 import { currentWorkspaceId } from '../../kernel/workspace/index.js';
 import { buildViewMeta } from '../../kernel/contracts/index.js';
-import { readL3View, type L3ViewName } from '../../modules/meeting-notes/index.js';
+import {
+  readL3View,
+  getMeetingTopicBriefs,
+  getScopeTopicBriefs,
+  type L3ViewName,
+} from '../../modules/meeting-notes/index.js';
 import { V1_CEO_ROOMS, V1_LEDGER_KINDS } from './schema.js';
 
 export interface V1RoutesDeps {
@@ -111,6 +116,26 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
         meeting,
         meta: buildViewMeta([meeting]),
       };
+    });
+
+    // 2b. 会议议题优先视图（ADR-006 P2.2，零 LLM）
+    fastify.get<{ Params: { id: string } }>('/meetings/:id/topics', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      const res = await getMeetingTopicBriefs(db, wsId, request.params.id);
+      if (!res) {
+        return reply.code(404).send({ error: 'Not Found', code: 'MEETING_NOT_FOUND' });
+      }
+      return res;
+    });
+
+    // 2c. Scope 议题优先视图（ADR-006 P2.2，零 LLM）
+    fastify.get<{ Params: { id: string } }>('/scopes/:id/topics', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      const res = await getScopeTopicBriefs(db, wsId, request.params.id);
+      if (!res) {
+        return reply.code(404).send({ error: 'Not Found', code: 'SCOPE_NOT_FOUND' });
+      }
+      return res;
     });
 
     // 3. L3 账本读取

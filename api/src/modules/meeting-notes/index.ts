@@ -73,3 +73,15 @@ export {
   type ReadL3ViewParams,
   type ReadL3ViewResult,
 } from './l3/viewReader.js';
+
+// Topic-First View Service (ADR-006 P2.2)
+export {
+  getMeetingTopicBriefs,
+  getScopeTopicBriefs,
+} from './l3/topicBriefService.js';
+export {
+  assembleTopicBriefs,
+  bigramJaccard,
+  type TopicBrief,
+  type TopicBriefsResult,
+} from './l3/topicCluster.js';

@@ -1,0 +1,332 @@
+/**
+ * ADR-006 P2.2 · 议题优先视图（Topic-First）聚类与 HTTP 契约单测（零 LLM）
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
+
+const { resolveSessionMock } = vi.hoisted(() => ({
+  resolveSessionMock: vi.fn(),
+}));
+
+vi.mock('../../../src/services/auth/sessions.js', () => ({
+  SESSION_COOKIE_NAME: 'cp_session',
+  resolveSession: resolveSessionMock,
+}));
+
+import { assembleTopicBriefs, bigramJaccard } from '../../../src/modules/meeting-notes/l3/topicCluster.js';
+import { createV1Routes } from '../../../src/routes/v1/index.js';
+
+const WS = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const M1 = '11111111-1111-4111-8111-111111111111';
+const S1 = '22222222-2222-4222-8222-222222222222';
+const NOW = '2026-12-07T06:00:00.000Z';
+
+describe('P2.2 · assembleTopicBriefs 纯函数聚类与 ViewMeta', () => {
+  it('空数据返回 topics=[] 且 display_state=empty', () => {
+    const res = assembleTopicBriefs({
+      targetKind: 'meeting',
+      targetId: M1,
+      title: '空会议',
+      decisions: [],
+      commitments: [],
+      assumptions: [],
+      questions: [],
+      risks: [],
+      judgments: [],
+      tensions: [],
+      counterfactuals: [],
+      relations: [],
+    });
+
+    expect(res.topics).toEqual([]);
+    expect(res.pendingProposedCount).toBe(0);
+    expect(res.pendingUnownedCount).toBe(0);
+    expect(res.meta.display_state).toBe('empty');
+    expect(res.meta.source).toBe('unknown');
+  });
+
+  it('图关系连通分量 + 共享 about 主体 + bigram 聚合出完整 4 段议题脉络', () => {
+    const res = assembleTopicBriefs({
+      targetKind: 'meeting',
+      targetId: M1,
+      title: 'Q2 推理层投决会',
+      quoteHitRate: 0.91,
+      decisions: [
+        {
+          id: 'd1',
+          meeting_id: M1,
+          title: '单笔投资上限锁定为 6000 万美元',
+          rationale: '兼顾 LP 风险敞口与头部推理层份额',
+          proposer_person_id: 'p1',
+          proposer_name: '林远',
+          is_current: true,
+          needs_review: false,
+          source: 'staged',
+          updated_at: NOW,
+          display_state: 'ok',
+          proposed_relation_count: 1,
+          anchor_turns: [12, 18],
+        },
+      ],
+      commitments: [
+        {
+          id: 'c1',
+          meeting_id: M1,
+          person_id: 'p2',
+          owner_name: '陈默',
+          text: '两周内提交推理层 3 家候选标的尽调包',
+          state: 'on_track',
+          progress: 0.5,
+          unowned: false,
+          source: 'staged',
+          updated_at: NOW,
+          display_state: 'ok',
+          proposed_relation_count: 0,
+          anchor_turns: [24],
+        },
+        {
+          id: 'c2',
+          meeting_id: M1,
+          person_id: null,
+          raw_name: '神秘分析师',
+          text: '整理单笔投资上限锁定为 6000 万美元的 LP 沟通材料',
+          state: 'on_track',
+          progress: 0,
+          unowned: true,
+          source: 'staged',
+          updated_at: NOW,
+          display_state: 'ok',
+          proposed_relation_count: 0,
+          anchor_turns: [28],
+        },
+      ],
+      assumptions: [
+        {
+          id: 'a1',
+          meeting_id: M1,
+          text: '头部推理芯片下半年供货缺口持续超过 30%',
+          grade: 'A',
+          state: 'confirmed',
+          affected_decisions: ['d1'],
+          source: 'staged',
+          updated_at: NOW,
+          display_state: 'ok',
+          proposed_relation_count: 0,
+          anchor_turns: [9],
+        },
+      ],
+      questions: [
+        {
+          id: 'q1',
+          first_meeting: M1,
+          last_meeting: M1,
+          text: '二级市场退出窗口是否足以覆盖 6000 万上限',
+          status: 'open',
+          times_raised: 3,
+          owner_person_id: 'p3',
+          owner_name: '周岚',
+          source: 'staged',
+          updated_at: NOW,
+          display_state: 'ok',
+          proposed_relation_count: 0,
+          anchor_turns: [31],
+        },
+      ],
+      risks: [
+        {
+          id: 'r1',
+          first_meeting: M1,
+          text: '估值倍数回调导致 IRR 下滑',
+          severity: 'high',
+          heat: 0.85,
+          trend: 'rising',
+          has_action: false,
+          source: 'staged',
+          updated_at: NOW,
+          display_state: 'ok',
+          proposed_relation_count: 0,
+          anchor_turns: [33],
+        },
+      ],
+      judgments: [],
+      tensions: [
+        {
+          id: 't1',
+          meeting_id: M1,
+          topic: '单笔投资上限',
+          summary: '风控侧认为 6000 万偏激进，业务侧认为不设此上限抢不到份额',
+          intensity: 0.8,
+          between_ids: ['p1', 'p3'],
+          between_names: ['林远', '周岚'],
+          source: 'staged',
+        },
+      ],
+      counterfactuals: [
+        {
+          id: 'cf1',
+          meeting_id: M1,
+          rejected_path: '维持 4000 万上限保守方案',
+          rejected_at_decision_id: 'd1',
+          rejected_by_person_id: 'p3',
+          rejected_by_name: '周岚',
+          anchor_turns: [19],
+        },
+      ],
+      relations: [
+        { id: 'rel1', src_type: 'mn.commitment', src_id: 'c1', dst_type: 'mn.decision', dst_id: 'd1', rel: 'implements', status: 'active' },
+        { id: 'rel2', src_type: 'mn.question', src_id: 'q1', dst_type: 'mn.decision', dst_id: 'd1', rel: 'blocks', status: 'active' },
+        { id: 'rel3', src_type: 'mn.risk', src_id: 'r1', dst_type: 'mn.decision', dst_id: 'd1', rel: 'threatens', status: 'active' },
+        { id: 'rel4', src_type: 'mn.decision', src_id: 'd1', dst_type: 'content.entity', dst_id: 'e1', rel: 'about', status: 'active', entity_name: 'AI 推理层' },
+        { id: 'rel5', src_type: 'mn.tension', src_id: 't1', dst_type: 'content.entity', dst_id: 'e1', rel: 'about', status: 'active', entity_name: 'AI 推理层' },
+      ],
+    });
+
+    expect(res.topics.length).toBe(1);
+    const t = res.topics[0];
+    expect(t.title).toContain('6000 万美元');
+    expect(t.tags).toContain('AI 推理层');
+    expect(t.hasTension).toBe(true);
+    expect(t.hasChronicQuestion).toBe(true);
+    expect(t.needsReview).toBe(true); // proposed_relation_count = 1
+    expect(t.backgroundFacts.length).toBe(1);
+    expect(t.decisions.length).toBe(1);
+    expect(t.decisions[0].commitments.length).toBe(2); // c1 via implements + c2 via bigram >= 0.35
+    expect(t.openQuestions.length).toBe(1);
+    expect(t.openQuestions[0].chronic).toBe(true);
+    expect(t.risks.length).toBe(1);
+    expect(t.stances.length).toBeGreaterThanOrEqual(3); // 林远, 陈默, 周岚, 神秘分析师
+    expect(t.anchors).toEqual([9, 12, 18, 24, 28, 31, 33]);
+    expect(res.pendingProposedCount).toBe(1);
+    expect(res.pendingUnownedCount).toBe(1);
+    expect(res.meta.display_state).toBe('ok');
+    expect(res.meta.source).toBe('staged');
+    expect(res.meta.quote_hit_rate).toBe(0.91);
+  });
+
+  it('旧版数据或低引文命中率触发 display_state=degraded', () => {
+    const legacy = assembleTopicBriefs({
+      targetKind: 'scope',
+      targetId: S1,
+      title: '测试 Scope',
+      quoteHitRate: 0.45,
+      decisions: [
+        {
+          id: 'd-old',
+          title: '历史决策',
+          source: 'oneshot',
+          updated_at: NOW,
+          display_state: 'degraded',
+          proposed_relation_count: 0,
+        },
+      ],
+      commitments: [],
+      assumptions: [],
+      questions: [],
+      risks: [],
+      judgments: [],
+      tensions: [],
+      counterfactuals: [],
+      relations: [],
+    });
+
+    expect(legacy.topics.length).toBe(1);
+    expect(legacy.meta.source).toBe('legacy');
+    expect(legacy.meta.display_state).toBe('degraded');
+    expect(legacy.meta.quote_hit_rate).toBe(0.45);
+  });
+
+  it('bigramJaccard 对高度相似中文文本返回 >= 0.35，对无关文本返回 < 0.1', () => {
+    expect(bigramJaccard('单笔投资上限锁定6000万', '单笔投资上限6000万LP沟通')).toBeGreaterThanOrEqual(0.35);
+    expect(bigramJaccard('单笔投资上限锁定6000万', '前端部署流程与暗黑主题切换')).toBeLessThan(0.1);
+  });
+});
+
+describe('P2.2 · /api/v1/meetings/:id/topics & /api/v1/scopes/:id/topics HTTP 契约', () => {
+  beforeEach(() => {
+    resolveSessionMock.mockReset();
+    resolveSessionMock.mockResolvedValue({
+      sessionId: 's1',
+      expiresAt: new Date(Date.now() + 3600_000),
+      user: { id: 'u1', email: 'ceo@example.com', name: 'CEO', isSuperAdmin: false, mustChangePassword: false },
+      currentWorkspace: { id: WS, name: 'Default', slug: 'default', role: 'owner' },
+      workspaces: [{ id: WS, name: 'Default', slug: 'default', role: 'owner' }],
+    });
+  });
+
+  it('会议不存在时返回 404；存在且无节点时返回 200 + display_state=empty', async () => {
+    const dbQuery = vi.fn(async (sql: string, params?: any[]) => {
+      if (sql.includes('FROM v_mn_meeting') && params?.[0] === M1) {
+        return { rows: [{ id: M1, title: '例会' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const app = Fastify();
+    await app.register(cookie);
+    await app.register(createV1Routes({ dbQuery }), { prefix: '/api/v1' });
+
+    const notFound = await app.inject({
+      method: 'GET',
+      url: '/api/v1/meetings/00000000-0000-0000-0000-000000000000/topics',
+      headers: { authorization: 'Bearer tok' },
+    });
+    expect(notFound.statusCode).toBe(404);
+
+    const ok = await app.inject({
+      method: 'GET',
+      url: `/api/v1/meetings/${M1}/topics`,
+      headers: { authorization: 'Bearer tok' },
+    });
+    expect(ok.statusCode).toBe(200);
+    const body = ok.json();
+    expect(body.targetKind).toBe('meeting');
+    expect(body.title).toBe('例会');
+    expect(body.topics).toEqual([]);
+    expect(body.meta.display_state).toBe('empty');
+  });
+
+  it('GET /api/v1/scopes/:id/topics 返回 Scope 议题列表与 ViewMeta', async () => {
+    const dbQuery = vi.fn(async (sql: string) => {
+      if (sql.includes('FROM mn_scopes')) {
+        return { rows: [{ id: S1, name: 'AI 基础设施' }], rowCount: 1 };
+      }
+      if (sql.includes('FROM v_decision_lineage')) {
+        return {
+          rows: [
+            {
+              id: 'd1',
+              meeting_id: M1,
+              title: '推进算力合作',
+              is_current: true,
+              needs_review: false,
+              source: 'staged',
+              updated_at: NOW,
+              display_state: 'ok',
+              proposed_relation_count: 0,
+              anchor_turns: [5],
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const app = Fastify();
+    await app.register(cookie);
+    await app.register(createV1Routes({ dbQuery }), { prefix: '/api/v1' });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/v1/scopes/${S1}/topics`,
+      headers: { authorization: 'Bearer tok' },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.targetKind).toBe('scope');
+    expect(body.title).toBe('AI 基础设施');
+    expect(body.topics.length).toBe(1);
+    expect(body.meta.display_state).toBe('ok');
+  });
+});
