@@ -15,6 +15,7 @@ import { WorkspaceDetail } from './pages/settings/WorkspaceDetail';
 import { initTheme } from './themes';
 
 // 直接导入所有页面组件（不使用懒加载）
+import { PortalHome } from './pages/portal/PortalHome';
 import { Dashboard } from './pages/Dashboard';
 import { QualityDashboard } from './pages/QualityDashboard';
 import { Tasks } from './pages/Tasks';
@@ -151,10 +152,12 @@ function App() {
                 <Route path="c" element={<VariantThreads />} />
               </Route>
               <Route element={<RequireAuth />}>
-              <Route path="/" element={<Layout />}>
+              {/* 登录后中枢导航大堂 — 独立于旧 Layout 的全屏入口 */}
+              <Route path="/" element={<PortalHome />} />
+              <Route element={<Layout />}>
+              <Route path="dashboard" element={<Dashboard />} />
               <Route path="settings/workspaces" element={<WorkspaceList />} />
               <Route path="settings/workspaces/:id" element={<WorkspaceDetail />} />
-              <Route index element={<Dashboard />} />
               <Route path="tasks" element={<Tasks />} />
               <Route path="tasks/:id" element={<TaskDetailLayout />}>
                 <Route index element={<Navigate to="overview" replace />} />

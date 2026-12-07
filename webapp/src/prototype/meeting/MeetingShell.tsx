@@ -94,15 +94,20 @@ export function MeetingShell() {
       overflowX: 'hidden',
       boxSizing: 'border-box',
     }}>
-      {/* Logo */}
+      {/* Logo — 点击返回中枢导航大堂 */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: isCollapsed ? 'center' : 'flex-start' }}>
-        <div style={{
-          width: 32, height: 32, borderRadius: 6,
-          background: 'var(--ink)', color: 'var(--paper)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontFamily: 'var(--serif)', fontStyle: 'italic', fontWeight: 500, fontSize: 18,
-          flexShrink: 0,
-        }}>M</div>
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          title="返回中枢导航大堂"
+          style={{
+            width: 32, height: 32, borderRadius: 6, border: 0, cursor: 'pointer',
+            background: 'var(--ink)', color: 'var(--paper)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontFamily: 'var(--serif)', fontStyle: 'italic', fontWeight: 500, fontSize: 18,
+            flexShrink: 0,
+          }}
+        >M</button>
         {!isCollapsed && (
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: 'var(--serif)', fontWeight: 600, fontSize: 15 }}>Minutes</div>

@@ -115,6 +115,7 @@ interface SwitcherProps {
 function WorldSwitcher({ mode, onSwitch }: SwitcherProps) {
   const isEx = mode === 'external';
   const isMobile = useIsMobile();
+  const navigate = useNavigate();
   return (
     <div
       style={{
@@ -131,11 +132,17 @@ function WorldSwitcher({ mode, onSwitch }: SwitcherProps) {
       }}
     >
       <div
+        onClick={() => navigate('/')}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && navigate('/')}
+        title="返回中枢导航大堂"
         style={{
           padding: isMobile ? '8px 10px' : '12px 20px',
           display: 'flex',
           alignItems: 'center',
           gap: isMobile ? 8 : 10,
+          cursor: 'pointer',
           borderRight: isEx
             ? '1px solid rgba(0,0,0,0.06)'
             : '1px solid rgba(217,184,142,0.1)',

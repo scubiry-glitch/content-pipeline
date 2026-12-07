@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { GlobalSearch } from './GlobalSearch';
 import { NotificationBell } from './NotificationBell';
 import { ThemeSwitcher, ThemeSwitcherMini } from './ThemeSwitcher';
@@ -14,6 +14,7 @@ export function Layout() {
   const [isSystemMenuOpen, setIsSystemMenuOpen] = useState(false);
   const { currentTheme, setTheme } = useTheme();
   const location = useLocation();
+  const navigate = useNavigate();
 
   // 获取当前激活的父导航项
   const activeParentItem = mainNavItems.find(item => 
@@ -51,7 +52,15 @@ export function Layout() {
       <header className="sticky top-0 z-50 flex justify-between items-center w-full px-6 h-16 bg-white dark:bg-slate-900 shadow-sm dark:shadow-none border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center justify-between w-full mx-auto max-w-[1600px]">
           <div className="flex items-center gap-4">
-            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-50 tracking-tight font-headline" style={{ margin: 0 }}>Content Pipeline</h1>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              title="返回中枢导航大堂"
+              className="text-xl font-bold text-slate-900 dark:text-slate-50 tracking-tight font-headline hover:opacity-80 transition-opacity cursor-pointer bg-transparent border-0 p-0 text-left"
+              style={{ margin: 0 }}
+            >
+              Content Pipeline
+            </button>
             <WorkspaceSwitcher />
           </div>
 

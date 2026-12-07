@@ -2,7 +2,8 @@
 // 新增/修改路径时统一在此处更新，避免散落的字符串
 
 export const ROUTES = {
-  dashboard: '/',
+  portal: '/',
+  dashboard: '/dashboard',
 
   tasks: {
     list: '/tasks',

@@ -8,7 +8,7 @@ import '../prototype/ceo/_tokens.css';
 // ───────────────────────────────────────────────────────────────
 // 应用入口表 — 下拉项 → 着陆路径 + 主题
 // ───────────────────────────────────────────────────────────────
-type ThemeId = 'meeting' | 'ceo';
+type ThemeId = 'portal' | 'meeting' | 'ceo';
 
 interface AppEntry {
   id: string;
@@ -20,13 +20,14 @@ interface AppEntry {
 }
 
 const APPS: AppEntry[] = [
-  { id: 'meeting',   label: '会议纪要',   sub: 'Minutes · 三轴视图', path: '/meeting/today',          theme: 'meeting', glyph: 'M' },
-  { id: 'ceo',       label: 'CEO 应用',   sub: '六棱镜 · 内部世界',  path: '/ceo/internal/ceo',     theme: 'ceo',     glyph: 'C' },
-  { id: 'library',   label: '内容库',     sub: '事实 · 实体 · 知识', path: '/content-library',       theme: 'meeting', glyph: 'L' },
-  { id: 'pipeline',  label: '任务流水线', sub: 'Dashboard',          path: '/',                       theme: 'meeting', glyph: 'P' },
+  { id: 'portal',    label: '中枢导航',   sub: 'Atelier · 全域工作台', path: '/',                     theme: 'portal',  glyph: 'A' },
+  { id: 'meeting',   label: '会议纪要',   sub: 'Minutes · 三轴视图',   path: '/meeting/today',        theme: 'meeting', glyph: 'M' },
+  { id: 'ceo',       label: 'CEO 应用',   sub: '六棱镜 · 内部世界',    path: '/ceo/internal/ceo',     theme: 'ceo',     glyph: 'C' },
+  { id: 'library',   label: '内容库',     sub: '事实 · 实体 · 知识',   path: '/content-library',      theme: 'meeting', glyph: 'L' },
+  { id: 'pipeline',  label: '任务流水线', sub: 'Dashboard',            path: '/dashboard',            theme: 'meeting', glyph: 'P' },
 ];
 
-const DEFAULT_APP_ID = 'meeting';
+const DEFAULT_APP_ID = 'portal';
 
 // ───────────────────────────────────────────────────────────────
 // 主题 token 解析（避开 var(--…) 因为不在对应 className 容器下）
@@ -73,6 +74,43 @@ const SERIF = '"Source Serif 4", "Noto Serif SC", Georgia, serif';
 const MONO = '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace';
 
 const THEMES: Record<ThemeId, ThemeTokens> = {
+  portal: {
+    pageBg: '#F2F1EC',
+    pageGradient: `
+      radial-gradient(ellipse 640px 420px at 14% 10%, rgba(35,104,92,0.11) 0%, transparent 60%),
+      radial-gradient(ellipse 680px 440px at 86% 88%, rgba(166,117,70,0.11) 0%, transparent 60%)
+    `,
+    paper: '#FBFAF7',
+    paper2: '#F2F1EC',
+    ink: '#16201D',
+    ink2: '#3A4743',
+    ink3: '#63706B',
+    ink4: '#8B9691',
+    line: 'rgba(22,32,29,0.14)',
+    line2: 'rgba(22,32,29,0.08)',
+    accent: '#132A25',
+    accentSoft: 'rgba(35,104,92,0.10)',
+    accentInk: '#F4EFE6',
+    monoLabel: '#23685C',
+    serif: SERIF,
+    sans: SANS,
+    mono: MONO,
+    cardShadow: '0 1px 0 rgba(255,255,255,0.75) inset, 0 28px 64px -30px rgba(19,42,37,0.22), 0 4px 16px -6px rgba(19,42,37,0.08)',
+    buttonShadow: '0 1px 0 rgba(166,117,70,0.35) inset, 0 4px 14px -4px rgba(19,42,37,0.35)',
+    logoBg: '#132A25',
+    logoFg: '#F4EFE6',
+    logoFontFamily: SERIF,
+    logoFontStyle: 'italic',
+    logoBorder: '1px solid rgba(166,117,70,0.45)',
+    logoRadius: 8,
+    cardRadius: 10,
+    titleItalic: false,
+    errorBg: 'rgba(181,61,48,0.07)',
+    errorFg: '#962E23',
+    errorBorder: 'rgba(181,61,48,0.25)',
+    errorBar: '#B53D30',
+    metaTopRight: 'atlas · hub',
+  },
   meeting: {
     pageBg: '#f0eee9',
     pageGradient: `

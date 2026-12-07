@@ -15,7 +15,7 @@ function DashboardTabs() {
   const location = useLocation();
   
   const tabs = [
-    { id: 'overview', label: '概览', icon: '📊', path: '/' },
+    { id: 'overview', label: '概览', icon: '📊', path: '/dashboard' },
     { id: 'quality', label: '质量看板', icon: '✨', path: '/quality-dashboard' },
     { id: 'sentiment', label: '情感分析', icon: '😊', path: '/sentiment' },
   ];
