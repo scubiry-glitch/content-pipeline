@@ -127,6 +127,7 @@ export async function loadKnowledgeProjection(
     domains: graphCatalog.tree,
     graphCatalog,
     routeGoals: new Map(inputs.rules.filter(r => r.goal?.trim()).map(r => [routeKey(r.id), r.goal!.trim()])),
+    routeDimensions: new Map(inputs.rules.filter(r => r.dimension?.trim()).map(r => [routeKey(r.id), r.dimension!.trim()])),
     groups: view.groups,
     origins: view.origins,
     counts: diagnostics.counts,

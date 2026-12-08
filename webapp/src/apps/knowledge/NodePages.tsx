@@ -1,3 +1,4 @@
+import { nodeLink } from '../../shared/appLinks';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { knowledgeRequest, type PivotSource } from './knowledgeApi';
@@ -47,11 +48,7 @@ type Evidence = {
     };
   };
 };
-export function nodeLink(id: string, kind: PivotSource, scopeId?: string) {
-  const q = new URLSearchParams({ kind });
-  if (scopeId) q.set('scopeId', scopeId);
-  return '/knowledge/nodes/' + encodeURIComponent(id) + '?' + q;
-}
+export { nodeLink } from '../../shared/appLinks';
 function pin(ctx: BoardContext, n: Node) {
   return knowledgeRequest(boardUrl('documents/' + encodeURIComponent(n.id) + '/pin', ctx), 'PATCH', undefined, {
     pinned: !n.pinned,

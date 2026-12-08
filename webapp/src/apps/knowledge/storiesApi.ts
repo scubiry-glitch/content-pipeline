@@ -88,13 +88,7 @@ export interface StorySummary {
   } | null;
   coverage: { members: number; available: number; sampled: number; sampledMembers: number };
 }
-export function storyLink(key: string, ctx: Pick<StoryContext, 'scopeId' | 'source'>, listQuery = '') {
-  const q = new URLSearchParams(listQuery);
-  q.delete('tab');
-  if (ctx.scopeId) q.set('scopeId', ctx.scopeId);
-  if (ctx.source) q.set('source', ctx.source);
-  return '/knowledge/storylines/' + encodeURIComponent(key) + (q.size ? '?' + q : '');
-}
+export { storyLink } from '../../shared/appLinks';
 function query(ctx: StoryContext) {
   const p = new URLSearchParams({ workspaceId: ctx.workspaceId });
   if (ctx.scopeId) p.set('scopeId', ctx.scopeId);

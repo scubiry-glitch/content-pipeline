@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AgendaPanel, PlanActions } from './AgendaPanel';
+import { GoalBoardPanel } from './GoalBoardPanel';
 import { TopicCandidatePanel } from './TopicCandidatePanel';
 import { CommitmentTriagePanel } from './CommitmentTriagePanel';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -257,6 +258,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
         </div>
       )}
 
+      {workspaceId && <GoalBoardPanel workspaceId={workspaceId} scopeId={scopeId} />}
       {workspaceId && <TopicCandidatePanel workspaceId={workspaceId} scopeId={scopeId} />}
       {canSave && <AgendaPanel items={bundle.agenda} today={today} save={save} />}
       {canSave && <CommitmentTriagePanel scopeId={scopeId} today={today} onChanged={onTriageChanged} />}

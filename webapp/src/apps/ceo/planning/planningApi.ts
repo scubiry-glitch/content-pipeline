@@ -148,10 +148,11 @@ function buildHeaders(hasBody: boolean): Record<string, string> {
   return h;
 }
 
-async function callV1<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, body?: unknown): Promise<{ status: number; data: T }> {
+async function callV1<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, body?: unknown, signal?: AbortSignal): Promise<{ status: number; data: T }> {
   const hasBody = body !== undefined;
   const res = await fetch(`${BASE_URL.replace(/\/$/, '')}${path}`, {
     method,
+    signal,
     credentials: 'include',
     headers: buildHeaders(hasBody),
     body: hasBody ? JSON.stringify(body) : undefined,
@@ -182,6 +183,15 @@ export interface CommitmentTriage {
   noDue: TriageCommitment[];
 }
 
+export type GoalSection = 'goals' | 'tensions' | 'facts';
+export interface GoalBoardData {
+  summary: { lines: number; confirmed: number; highTensions: number; tensions: number; pendingFacts: number };
+  offset: number; total: number; limit: number;
+  goals: { key: string; label: string; subjects: string[]; dimensions: string[]; goal: string; confirmed: boolean;
+    status: string; members: number; lastAt: string | null; highTensions: number; pendingFacts: number; riskAlerts: string[] }[];
+  items: { text: string; status: string; intensity: string; evidence: string; dimensions: string[]; lineKeys: string[];
+    node: { kind: 'document' | 'discussion'; id: string; title: string; at: string | null } }[];
+}
 export interface ReviewTopic {
   topicId: string;
   scopeId: string;
@@ -198,6 +208,14 @@ function reviewQuery(workspaceId: string, scopeId: string | null) {
 }
 
 export const ceoPlanningApi = {
+  async goalBoard(ws: string, scope: string | null, section: GoalSection, dimension: string, allTensions: boolean, offset: number, signal: AbortSignal) {
+    const q = reviewQuery(ws, scope);
+    q.set('section', section);
+    q.set('offset', String(offset));
+    if (dimension) q.set('dimension', dimension);
+    if (section === 'tensions' && allTensions) q.set('severity', 'all');
+    return (await callV1<{ data: GoalBoardData; meta: ViewMeta }>('GET', '/knowledge/goal-board?' + q, undefined, signal)).data;
+  },
   async reviewTopics(ws: string, scope: string | null) {
     const path = '/content-library/topic-candidates?' + reviewQuery(ws, scope);
     return (await callV1<{ available: boolean; items: ReviewTopic[] }>('GET', path)).data;

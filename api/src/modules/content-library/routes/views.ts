@@ -1,3 +1,4 @@
+import { boardDimensions, goalBoard } from '../views/goalBoard.js';
 import { editorialReady } from '../storylines/editorial.js';
 import { nodeEvidence } from '../views/nodeEvidence.js';
 import { registerOperations } from './operations.js';
@@ -80,6 +81,11 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     },
     meta: p.meta(p.nodes),
   }));
+  register('/goal-board', common.extend({
+    section: z.enum(['goals','tensions','facts']).default('goals'),
+    severity: z.enum(['high','all']).default('high'), dimension: z.enum(boardDimensions).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(25), offset: z.coerce.number().int().min(0).max(2147483647).default(0),
+  }), (p, q, _req, db, ws) => goalBoard(db, ws, q.scopeId ?? null, p, q));
   const stories = listing.extend({ tier: z.enum(['high', 'mid', 'low']).optional() });
   register('/storylines/stream', stories, (p, q) => storyStream(p, q));
   register('/storylines', stories, (p, q) => {
