@@ -11,7 +11,7 @@ function fakeExec(out: any, capture: any = {}): ClaudeCliExec {
     const i = args.indexOf('--system-prompt-file');
     capture.system = i >= 0 ? readFileSync(args[i + 1], 'utf8') : null;
     Object.assign(capture, { bin, args, stdin, env });
-    return JSON.stringify(out);
+    return { code: 0, stdout: JSON.stringify(out), stderr: '' };
   }) as any;
 }
 const OK = { type: 'result', is_error: false, result: '{"ok":true}', usage: { input_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 9000, output_tokens: 20 } };
