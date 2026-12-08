@@ -21,7 +21,8 @@ export interface OkrKrConfig {
 export interface OkrStorylineSnapshot {
   key: string;
   label: string;
-  topicId: string;
+  /** 故事线投影里没有主议题的线为 null（仍可经 subjectIds / groupIds 命中锚点） */
+  topicId: string | null;
   subjectIds: string[];
   groupIds: string[];
   memberCount: number;
@@ -145,7 +146,7 @@ export function computeOkrCoverage(
       for (const line of storylines) {
         if (matchedKeys.has(line.key)) continue;
         const hit =
-          anchorIdSet.has(line.topicId) ||
+          (line.topicId !== null && anchorIdSet.has(line.topicId)) ||
           line.subjectIds.some((id) => anchorIdSet.has(id)) ||
           line.groupIds.some((id) => anchorIdSet.has(id));
         if (hit) {

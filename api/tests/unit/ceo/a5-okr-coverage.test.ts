@@ -154,6 +154,18 @@ describe('A5.1 OKR coverage & idempotent concept-anchored config', () => {
     expect(o1.krs[0].anchorConcepts[0]).toEqual({ id: 'concept-search', name: 'AI 检索' });
   });
 
+  it('storylines without a topic (topicId null) still match KRs via subject / group anchors', () => {
+    const untopiced: OkrStorylineSnapshot[] = [
+      { ...storylines[0], key: 'line-no-topic', topicId: null, subjectIds: ['subj-finance'], groupIds: [] },
+    ];
+    const result = computeOkrCoverage(
+      [{ ...krs[2], anchorConceptIds: ['subj-finance'], minEvidenceCount: 1 }],
+      untopiced,
+    );
+    expect(result.objectives[0].krs[0].matchedLines.map((l) => l.key)).toEqual(['line-no-topic']);
+    expect(computeOkrCoverage([{ ...krs[2], anchorConceptIds: ['other'] }], untopiced).summary.uncoveredKrs).toBe(1);
+  });
+
   it('honors preferredLineKey manual override when matching KR to storyline', () => {
     const withPref: OkrKrConfig[] = [
       {
