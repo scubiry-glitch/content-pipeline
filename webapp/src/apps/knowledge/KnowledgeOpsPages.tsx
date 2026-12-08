@@ -1,13 +1,16 @@
 // webapp/src/apps/knowledge/KnowledgeOpsPages.tsx
 // A3.6 五类知识运营与详情页：文档节点、节点详情、路由/概念管理、入库进度、运行状况
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
-import { knowledgeApi, type QcDay } from './knowledgeApi';
+import { KbDiscussionDeepDive, KbNodeEvidenceSection } from './KbNodeEvidencePanel';
+import { knowledgeApi, knowledgeRequest, type QcDay } from './knowledgeApi';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
+import { boardUrl, pageSize, tierLabel, type BoardContext } from './OperationsControls';
+import { storiesApi } from './storiesApi';
 import {
   DocumentsTableView,
   IngestProgressView,
@@ -25,54 +28,146 @@ import type { KnowledgeSourceKind } from './pivotModel';
 
 const pageStyle = { padding: '24px 16px', maxWidth: 1320, margin: '0 auto' } as const;
 
-/* ---------- 1. 文档节点页 (/knowledge/documents) ---------- */
+interface DocumentsBoardResponse {
+  data: {
+    items: Array<
+      Omit<KnowledgeNodeItem, 'parties' | 'groupId' | 'confidentiality'> & {
+        parties?: string[];
+        groupId?: string | null;
+        confidentiality?: string | null;
+      }
+    >;
+    total: number;
+    lines: { key: string; label: string }[];
+    editable: boolean;
+  };
+  meta?: ViewMeta;
+}
+
+/* ---------- 1. 文档节点页 (/knowledge/documents & /kb/documents) ---------- */
 export function DocumentsPage() {
   const { basePath } = useKnowledgeShell();
   const { workspaceId } = useWorkspaceContext();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
+  const scopeId = params.get('scopeId') || undefined;
+  const boardCtx: BoardContext = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
+
   const [q, setQ] = useState('');
-  const [onlyPinned, setOnlyPinned] = useState(false);
+  const [tier, setTier] = useState('');
+  const [membership, setMembership] = useState('');
+  const [pinned, setPinned] = useState('');
+  const [groupBy, setGroupBy] = useState<'none' | 'tier' | 'line' | 'subject'>('none');
+  const [offset, setOffset] = useState(0);
+
   const [items, setItems] = useState<KnowledgeNodeItem[]>([]);
+  const [lines, setLines] = useState<{ key: string; label: string }[]>([]);
+  const [editable, setEditable] = useState(false);
   const [total, setTotal] = useState(0);
   const [meta, setMeta] = useState<ViewMeta | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
-    knowledgeApi
-      .listNodes({ source: 'document', q: q.trim() || undefined, limit: 100 })
+    knowledgeRequest<DocumentsBoardResponse>(
+      boardUrl('documents', boardCtx, {
+        q: q.trim(),
+        tier,
+        membership,
+        pinned,
+        limit: pageSize,
+        offset,
+      }),
+      'GET',
+      controller.signal,
+    )
       .then((res) => {
-        if (cancelled) return;
-        setItems(res.data.items);
-        setTotal(res.data.total);
-        setMeta(res.meta);
+        if (controller.signal.aborted) return;
+        const normalized: KnowledgeNodeItem[] = (res.data?.items ?? []).map((it) => ({
+          ...it,
+          parties: it.parties ?? [],
+          groupId: it.groupId ?? null,
+          confidentiality: it.confidentiality ?? null,
+        }));
+        setItems(normalized);
+        setTotal(res.data?.total ?? normalized.length);
+        setLines(res.data?.lines ?? []);
+        setEditable(Boolean(res.data?.editable));
+        setMeta(res.meta ?? null);
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e?.message ?? e));
+        if (!controller.signal.aborted) setError(String(e?.message ?? e));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId, q]);
+    return () => controller.abort();
+  }, [boardCtx, q, tier, membership, pinned, offset]);
 
   useEffect(() => load(), [load]);
 
-  const visible = onlyPinned ? items.filter((i) => i.pinned) : items;
+  const lineLabels = useMemo(() => new Map(lines.map((l) => [l.key, l.label])), [lines]);
+
+  const grouped = useMemo(() => {
+    if (groupBy === 'none') return null;
+    const map = new Map<string, KnowledgeNodeItem[]>();
+    for (const item of items) {
+      const keys =
+        groupBy === 'tier'
+          ? [tierLabel(item.signalTier)]
+          : groupBy === 'line'
+            ? item.lineKeys
+            : item.subjects;
+      for (const key of new Set(keys.length ? keys : [''])) {
+        map.set(key, [...(map.get(key) ?? []), item]);
+      }
+    }
+    return [...map.entries()];
+  }, [items, groupBy]);
 
   const handleTogglePin = async (id: string, nextPinned: boolean) => {
+    setFeedback(null);
     try {
-      await knowledgeApi.setDocumentPin(id, nextPinned);
+      await knowledgeRequest(boardUrl(`documents/${encodeURIComponent(id)}/pin`, boardCtx), 'PATCH', undefined, {
+        pinned: nextPinned,
+      });
       setItems((prev) => prev.map((it) => (it.id === id ? { ...it, pinned: nextPinned } : it)));
+      setFeedback(nextPinned ? '已设为关键文档。' : '已取消关键标记。');
     } catch (e: any) {
       setError(String(e?.message ?? e));
     }
   };
+
+  const handleRemoveFromStoryline = async (docId: string, lineKey: string) => {
+    const kId = `${docId}:${lineKey}`;
+    setBusyKey(kId);
+    setFeedback(null);
+    try {
+      await storiesApi.save(boardCtx, lineKey, 'members', { kind: 'document', id: docId, included: false });
+      setFeedback(`已从「${lineLabels.get(lineKey) ?? lineKey}」移出文档。`);
+      load();
+    } catch (e: any) {
+      setError(String(e?.message ?? e));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const selectStyle = {
+    padding: '6px 8px',
+    borderRadius: 6,
+    border: '1px solid var(--kb-line, #d1d5db)',
+    background: 'var(--kb-surface, #ffffff)',
+    color: 'var(--kb-ink, #111827)',
+    fontSize: 13,
+  } as const;
+
+  const hasMore = offset + pageSize < total;
 
   return (
     <div style={pageStyle}>
@@ -80,41 +175,160 @@ export function DocumentsPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>文档节点</h1>
-          <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>检索工作区已入库文档节点，支持关键标记（Pin）与下钻节点详情。</p>
+          <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
+            检索工作区已入库文档节点，支持信号层级/归属/关键筛选、按维分组、关键标记与故事线快速调整。
+          </p>
         </div>
-        <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes?source=document']} compact />
+        <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/documents']} compact />
       </div>
 
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
         <input
           type="search"
           aria-label="搜索文档节点"
           placeholder="搜索文档标题…"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 240, fontSize: 13 }}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOffset(0);
+          }}
+          style={{ ...selectStyle, width: 220 }}
         />
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, cursor: 'pointer' }}>
-          <input type="checkbox" checked={onlyPinned} onChange={(e) => setOnlyPinned(e.target.checked)} />
-          <span>仅看关键文档</span>
-        </label>
-        <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginLeft: 'auto' }}>共 {total} 份文档节点</span>
+        <select
+          aria-label="按信号层级筛选"
+          value={tier}
+          onChange={(e) => {
+            setTier(e.target.value);
+            setOffset(0);
+          }}
+          style={selectStyle}
+        >
+          <option value="">全部信号</option>
+          <option value="high">高信号</option>
+          <option value="mid">中信号</option>
+          <option value="low">低信号</option>
+        </select>
+        <select
+          aria-label="按故事线归属筛选"
+          value={membership}
+          onChange={(e) => {
+            setMembership(e.target.value);
+            setOffset(0);
+          }}
+          style={selectStyle}
+        >
+          <option value="">全部归属</option>
+          <option value="assigned">已有故事线</option>
+          <option value="unassigned">待归属</option>
+        </select>
+        <select
+          aria-label="按关键标记筛选"
+          value={pinned}
+          onChange={(e) => {
+            setPinned(e.target.value);
+            setOffset(0);
+          }}
+          style={selectStyle}
+        >
+          <option value="">全部标记</option>
+          <option value="true">仅关键文档</option>
+          <option value="false">仅普通文档</option>
+        </select>
+        <select
+          aria-label="本页分组方式"
+          value={groupBy}
+          onChange={(e) => setGroupBy(e.target.value as 'none' | 'tier' | 'line' | 'subject')}
+          style={selectStyle}
+        >
+          <option value="none">不分组（列表）</option>
+          <option value="tier">按信号层级分组</option>
+          <option value="line">按故事线分组</option>
+          <option value="subject">按主体分组</option>
+        </select>
+        <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginLeft: 'auto' }}>
+          共 {total} 份可见文档 · 本页 {items.length} 份
+        </span>
       </div>
 
+      {feedback && (
+        <div role="status" style={{ marginBottom: 10, padding: '7px 12px', borderRadius: 6, background: 'var(--kb-sage-soft, #ecfdf5)', color: 'var(--kb-sage, #047857)', fontSize: 12 }}>
+          {feedback}
+        </div>
+      )}
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
       {loading && items.length === 0 && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
-      {!loading && (
+
+      {!loading && grouped === null && (
         <DocumentsTableView
-          items={visible}
+          items={items}
+          lineLabels={lineLabels}
+          editable={editable}
+          busyKey={busyKey}
           onTogglePin={handleTogglePin}
           onOpenNode={(id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=document`)}
+          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
+          onRemoveFromStoryline={handleRemoveFromStoryline}
         />
+      )}
+
+      {!loading && grouped !== null && (
+        grouped.length === 0 ? (
+          <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, border: '1px dashed var(--kb-line, #d1d5db)', borderRadius: 8, padding: 20, textAlign: 'center' }}>
+            当前条件下没有文档节点。
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {grouped.map(([key, groupItems]) => (
+              <section key={key || '__unassigned'}>
+                <h2 style={{ fontSize: 14, margin: '0 0 8px', color: 'var(--kb-ink-2, #4b5563)' }}>
+                  {(groupBy === 'line' ? lineLabels.get(key) : key) || '待归属'}（{groupItems.length}）
+                </h2>
+                <DocumentsTableView
+                  items={groupItems}
+                  lineLabels={lineLabels}
+                  editable={editable}
+                  busyKey={busyKey}
+                  onTogglePin={handleTogglePin}
+                  onOpenNode={(id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=document`)}
+                  onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
+                  onRemoveFromStoryline={handleRemoveFromStoryline}
+                />
+              </section>
+            ))}
+          </div>
+        )
+      )}
+
+      {(offset > 0 || hasMore) && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, gap: 10 }}>
+          <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
+            第 {Math.floor(offset / pageSize) + 1} 页（{offset + 1}–{Math.min(offset + items.length, total)} / {total}）
+          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              disabled={offset === 0 || loading}
+              onClick={() => setOffset(Math.max(0, offset - pageSize))}
+              style={{ ...selectStyle, cursor: offset === 0 ? 'default' : 'pointer', opacity: offset === 0 ? 0.5 : 1 }}
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              disabled={!hasMore || loading}
+              onClick={() => setOffset(offset + pageSize)}
+              style={{ ...selectStyle, cursor: !hasMore ? 'default' : 'pointer', opacity: !hasMore ? 0.5 : 1 }}
+            >
+              下一页
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
-/* ---------- 2. 节点详情页 (/knowledge/nodes/:id?kind=...) ---------- */
+/* ---------- 2. 节点详情页 (/knowledge/nodes/:id?kind=... & /kb/nodes/:id?kind=...) ---------- */
 export function NodeDetailPage() {
   const { basePath } = useKnowledgeShell();
   const { id } = useParams<{ id: string }>();
@@ -124,13 +338,15 @@ export function NodeDetailPage() {
   const rawKind = params.get('kind');
   const kind: KnowledgeSourceKind =
     rawKind === 'meeting_question' || rawKind === 'discussion' ? rawKind : 'document';
+  const scopeId = params.get('scopeId') || undefined;
+  const boardCtx: BoardContext = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
 
   const [node, setNode] = useState<KnowledgeNodeItem | null>(null);
   const [meta, setMeta] = useState<ViewMeta | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadNode = useCallback(() => {
     if (!id) return;
     let cancelled = false;
     setLoading(true);
@@ -153,6 +369,8 @@ export function NodeDetailPage() {
     };
   }, [workspaceId, id, kind]);
 
+  useEffect(() => loadNode(), [loadNode]);
+
   const handleTogglePin = async (nextPinned: boolean) => {
     if (!node) return;
     try {
@@ -170,18 +388,31 @@ export function NodeDetailPage() {
         <Link to={`${basePath}/documents`} style={{ fontSize: 13, color: 'var(--kb-ink-2, #4b5563)', textDecoration: 'none' }}>
           ← 返回文档节点
         </Link>
-        <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes/:id']} compact />
+        <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes/:id', '/api/v1/knowledge/nodes/:id/evidence']} compact />
       </div>
 
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
       {loading && !node && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
-      {node && (
-        <NodeDetailView
-          node={node}
-          onTogglePin={node.kind === 'document' ? handleTogglePin : undefined}
-          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
-        />
-      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {node && (
+          <NodeDetailView
+            node={node}
+            onTogglePin={node.kind === 'document' ? handleTogglePin : undefined}
+            onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
+          />
+        )}
+        {id && (
+          <KbNodeEvidenceSection
+            ctx={boardCtx}
+            nodeId={id}
+            kind={kind}
+            onMembershipChanged={loadNode}
+          />
+        )}
+        {id && kind === 'discussion' && (
+          <KbDiscussionDeepDive ctx={boardCtx} id={id} />
+        )}
+      </div>
     </div>
   );
 }

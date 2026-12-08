@@ -81,10 +81,20 @@ export function DocumentsTableView({
   items,
   onTogglePin,
   onOpenNode,
+  lineLabels,
+  editable,
+  onOpenStoryline,
+  onRemoveFromStoryline,
+  busyKey,
 }: {
   items: KnowledgeNodeItem[];
   onTogglePin: (id: string, nextPinned: boolean) => void;
   onOpenNode?: (id: string) => void;
+  lineLabels?: Map<string, string>;
+  editable?: boolean;
+  onOpenStoryline?: (lineKey: string) => void;
+  onRemoveFromStoryline?: (docId: string, lineKey: string) => void;
+  busyKey?: string | null;
 }) {
   if (items.length === 0) {
     return (
@@ -127,11 +137,66 @@ export function DocumentsTableView({
                   </span>
                 )}
               </td>
-              <td style={{ padding: '8px 10px' }}>{item.signalTier ? formatPivotCellLabel('signalTier', item.signalTier) : '—'}</td>
-              <td style={{ padding: '8px 10px' }}>{item.confidentiality ? formatPivotCellLabel('confidential', item.confidentiality) : '公开'}</td>
-              <td style={{ padding: '8px 10px', color: 'var(--kb-ink-3, #6b7280)' }}>{item.at ? item.at.slice(0, 10) : '—'}</td>
-              <td style={{ padding: '8px 10px', color: 'var(--kb-ink-3, #6b7280)' }}>{item.lineKeys.length} 条</td>
-              <td style={{ padding: '8px 10px', textAlign: 'right' }}>
+              <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{item.signalTier ? formatPivotCellLabel('signalTier', item.signalTier) : '—'}</td>
+              <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{item.confidentiality ? formatPivotCellLabel('confidential', item.confidentiality) : '公开'}</td>
+              <td style={{ padding: '8px 10px', color: 'var(--kb-ink-3, #6b7280)', whiteSpace: 'nowrap' }}>{item.at ? item.at.slice(0, 10) : '—'}</td>
+              <td style={{ padding: '8px 10px', color: 'var(--kb-ink-3, #6b7280)' }}>
+                {item.lineKeys.length === 0 ? (
+                  <span>待归属</span>
+                ) : onOpenStoryline ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                    {item.lineKeys.map((lk) => {
+                      const kId = `${item.id}:${lk}`;
+                      return (
+                        <span
+                          key={lk}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            fontSize: 11,
+                            padding: '2px 7px',
+                            borderRadius: 999,
+                            background: 'var(--kb-surface-2, #f3f4f6)',
+                            border: '1px solid var(--kb-line, #e5e7eb)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onOpenStoryline(lk)}
+                            style={{ background: 'none', border: 'none', padding: 0, fontSize: 11, color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer' }}
+                          >
+                            {lineLabels?.get(lk) ?? lk}
+                          </button>
+                          {editable && onRemoveFromStoryline && (
+                            <button
+                              type="button"
+                              title="从此故事线移出"
+                              aria-label={`将 ${item.title} 从 ${lineLabels?.get(lk) ?? lk} 移出`}
+                              disabled={busyKey === kId}
+                              onClick={() => onRemoveFromStoryline(item.id, lk)}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: '0 2px',
+                                fontSize: 11,
+                                color: 'var(--kb-rose, #b91c1c)',
+                                cursor: 'pointer',
+                                lineHeight: 1,
+                              }}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <span>{item.lineKeys.length} 条</span>
+                )}
+              </td>
+              <td style={{ padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                 <button type="button" style={btnStyle} onClick={() => onTogglePin(item.id, !item.pinned)}>
                   {item.pinned ? '取消关键' : '设为关键'}
                 </button>
