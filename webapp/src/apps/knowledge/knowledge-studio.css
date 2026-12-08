@@ -410,6 +410,24 @@
   border-color: var(--kb-accent);
 }
 
+/* 纯展示的指标卡（不可点）不做悬停浮起 */
+.kb-kpi-card.is-static:hover {
+  transform: none;
+  box-shadow: var(--kb-shadow-sm);
+  border-color: var(--kb-line);
+}
+
+.kb-kpi-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+@media (max-width: 700px) {
+  .kb-kpi-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
 .kb-kpi-label {
   font-size: 12px;
   color: var(--kb-ink-3);
@@ -929,6 +947,23 @@
   margin-top: 12px;
 }
 
+/* 体检卡历史表：单维得分状态块 */
+.kb-qc-cell {
+  display: inline-block;
+  min-width: 40px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  text-align: center;
+  font-family: var(--kb-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.kb-qc-cell.is-ok { background: var(--kb-sage-soft); color: var(--kb-sage); }
+.kb-qc-cell.is-warn { background: var(--kb-amber-soft); color: var(--kb-amber); }
+.kb-qc-cell.is-fail { background: var(--kb-rose-soft); color: var(--kb-rose); }
+.kb-qc-cell.is-na { background: var(--kb-surface-2); color: var(--kb-ink-4); }
+
 /* ── Mobile drawer pieces (hidden on desktop) ───────────────────── */
 .kb-menu-btn {
   display: none;
@@ -973,6 +1008,8 @@
   border: 1px solid var(--kb-line) !important;
   border-radius: var(--kb-radius) !important;
   box-shadow: var(--kb-shadow-sm);
+  /* 旧页面里没写行内 padding 的区块（标题会贴边）给个默认内边距；写了行内 padding 的以行内为准 */
+  padding: 16px 18px;
 }
 
 .kb-content table {

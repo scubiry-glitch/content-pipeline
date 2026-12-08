@@ -101,6 +101,34 @@ describe('A3.6 五类知识运营与详情组件渲染', () => {
     expect(html).toContain('768');
     expect(html).toContain('核心方案');
     expect(html).toContain('document-l1');
+    // 旧 /knowledge 路由保留原来的每日表格
+    expect(html).toContain('每日入库统计');
+    expect(html).not.toContain('kb-ingest-bars');
+  });
+
+  it('IngestProgressView 在 /kb 新壳里用堆叠柱展示每日入库，表格收进"查看数据表"', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(IngestProgressView, {
+        variant: 'studio',
+        progress: {
+          meeting: { ingested: 97 },
+          document: { ingested: 768, archiveRecords: 773, cited: 522, factsDeferred: 246 },
+          discussion: { ingested: 3, sourceConnected: true },
+        },
+        daily: [
+          { day: '2026-12-07', meeting: 1, document: 2, discussion: 0 },
+          { day: '2026-12-08', meeting: 2, document: 14, discussion: 1 },
+        ],
+        pins: [],
+        failures: [],
+      }),
+    );
+    expect(html).toContain('kb-ingest-bars');
+    expect(html).toContain('合计 <strong>20</strong> 份');
+    expect(html).toContain('查看数据表');
+    expect(html).toContain('kb-kpi-card');
+    expect(html).toContain('768');
+    expect(html).not.toContain('每日入库统计');
   });
 
   it('RunsStatusView 准确展示质检状态、失败任务与待重拆队列', () => {

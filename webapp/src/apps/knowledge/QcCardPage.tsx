@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useWorkspaceContext } from '../../shared';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
+import { useKnowledgeShell } from './KnowledgeShell';
+import { QcTrendChart, qcPercent } from './KnowledgeCharts';
 import {
   knowledgeApi,
   type GoldStandardItem,
@@ -33,6 +35,81 @@ function formatValue(def: QcDimensionDef | undefined, d: QcDimensionResult): str
   return `${Math.round(d.value * 1000) / 10}%`;
 }
 
+type QcVariant = 'classic' | 'studio';
+
+const TREND_PILL: Record<QcHistorySummary['trend'], string> = {
+  improving: 'kb-pill-sage',
+  stable: 'kb-pill-muted',
+  regressing: 'kb-pill-rose',
+  na: 'kb-pill-muted',
+};
+
+/** 近 N 天质检历史：studio 画走势图，classic 保留原来的一行文字摘要 */
+export function QcHistoryPanel({ history, variant }: { history: QcHistorySummary; variant: QcVariant }) {
+  if (variant === 'studio') {
+    const delta = history.deltaOverall;
+    return (
+      <section className="kb-panel" aria-label={`近 ${history.windowDays} 天质检历史`} style={{ marginBottom: 20 }}>
+        <div className="kb-panel-head">
+          <h2 className="kb-panel-title">近 {history.windowDays} 天走势</h2>
+          <span className={`kb-pill ${TREND_PILL[history.trend]}`}>
+            趋势{TREND_LABEL[history.trend].text}
+            {delta !== null && ` ${delta >= 0 ? '▲' : '▼'} ${qcPercent(Math.abs(delta))}`}
+          </span>
+        </div>
+        {history.series?.length ? (
+          <QcTrendChart qc={history} height={120} />
+        ) : (
+          <div className="kb-empty">这段时间还没有体检记录</div>
+        )}
+      </section>
+    );
+  }
+  return (
+    <section
+      aria-label="近 30 天质检历史摘要"
+      style={{
+        border: '1px solid var(--kb-line, #e5e7eb)',
+        borderRadius: 8,
+        padding: 12,
+        marginBottom: 16,
+        display: 'flex',
+        gap: 20,
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        fontSize: 13,
+      }}
+    >
+      <span>
+        趋势：<strong style={{ color: TREND_LABEL[history.trend].color }}>{TREND_LABEL[history.trend].text}</strong>
+        {history.deltaOverall !== null && ` (${history.deltaOverall >= 0 ? '+' : ''}${history.deltaOverall})`}
+      </span>
+      <span>样本天数：{history.windowDays} 天</span>
+      <span style={{ color: 'var(--kb-sage, #166534)' }}>正常 {history.okDays}</span>
+      <span style={{ color: 'var(--kb-amber, #92400e)' }}>注意 {history.warnDays}</span>
+      <span style={{ color: 'var(--kb-rose, #991b1b)' }}>异常 {history.failDays}</span>
+    </section>
+  );
+}
+
+const CELL_ICON: Partial<Record<QcDay['status'], string>> = { warn: '!', fail: '✕' };
+
+/** 历史表格里的单维得分：studio 用状态底色块（预警 / 异常另带符号，不只靠颜色），classic 只给文字色 */
+export function QcScoreCell({ score, status, variant }: { score: number | null | undefined; status: QcDay['status']; variant: QcVariant }) {
+  const s = STATUS_STYLE[status];
+  if (variant === 'studio') {
+    return (
+      <td style={{ padding: '6px 8px' }}>
+        <span className={`kb-qc-cell is-${status}`} title={s.text}>
+          {CELL_ICON[status] && <span aria-hidden>{CELL_ICON[status]} </span>}
+          {score ?? '—'}
+        </span>
+      </td>
+    );
+  }
+  return <td style={{ padding: '6px 8px', color: s.fg }}>{score ?? '—'}</td>;
+}
+
 function Badge({ status }: { status: QcDay['status'] }) {
   const s = STATUS_STYLE[status];
   return <span style={{ background: s.bg, color: s.fg, borderRadius: 999, padding: '2px 8px', fontSize: 12 }}>{s.text}</span>;
@@ -40,6 +117,8 @@ function Badge({ status }: { status: QcDay['status'] }) {
 
 export function QcCardPage() {
   const { workspaceId } = useWorkspaceContext();
+  const { insideShell } = useKnowledgeShell();
+  const variant: QcVariant = insideShell ? 'studio' : 'classic';
   const [defs, setDefs] = useState<QcDimensionDef[]>([]);
   const [days, setDays] = useState<QcDay[] | null>(null);
   const [history, setHistory] = useState<QcHistorySummary | null>(null);
@@ -128,37 +207,13 @@ export function QcCardPage() {
       {!error && !days && <div style={{ color: 'var(--kb-ink-3, #6b7280)' }}>加载中…</div>}
       {days && days.length === 0 && <div style={{ color: 'var(--kb-ink-3, #6b7280)', marginBottom: 16 }}>还没有体检记录，点"立即体检"生成第一份。</div>}
 
-      {history && history.windowDays > 0 && (
-        <section
-          aria-label="近 30 天质检历史摘要"
-          style={{
-            border: '1px solid var(--kb-line, #e5e7eb)',
-            borderRadius: 8,
-            padding: 12,
-            marginBottom: 16,
-            display: 'flex',
-            gap: 20,
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            fontSize: 13,
-          }}
-        >
-          <span>
-            趋势：<strong style={{ color: TREND_LABEL[history.trend].color }}>{TREND_LABEL[history.trend].text}</strong>
-            {history.deltaOverall !== null && ` (${history.deltaOverall >= 0 ? '+' : ''}${history.deltaOverall})`}
-          </span>
-          <span>样本天数：{history.windowDays} 天</span>
-          <span style={{ color: 'var(--kb-sage, #166534)' }}>正常 {history.okDays}</span>
-          <span style={{ color: 'var(--kb-amber, #92400e)' }}>注意 {history.warnDays}</span>
-          <span style={{ color: 'var(--kb-rose, #991b1b)' }}>异常 {history.failDays}</span>
-        </section>
-      )}
+      {history && history.windowDays > 0 && <QcHistoryPanel history={history} variant={variant} />}
 
       {today && (
         <>
           <section style={{ border: '1px solid var(--kb-line, #e5e7eb)', borderRadius: 8, padding: 16, marginBottom: 16 }}>
             <div style={{ display: 'flex', gap: 12, alignItems: 'baseline', flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: 28 }}>{today.overall ?? '—'}</strong>
+              <strong style={{ fontSize: 28 }}>{variant === 'studio' ? qcPercent(today.overall) : (today.overall ?? '—')}</strong>
               <Badge status={today.status} />
               <span style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>{today.day}</span>
             </div>
@@ -198,11 +253,10 @@ export function QcCardPage() {
                   {days!.map((day) => (
                     <tr key={day.day}>
                       <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>{day.day}</td>
-                      <td style={{ padding: '6px 8px' }}>{day.overall ?? '—'}</td>
+                      <td style={{ padding: '6px 8px' }}>{variant === 'studio' ? qcPercent(day.overall) : (day.overall ?? '—')}</td>
                       {defs.map((def) => {
                         const d = day.dimensions.find((x) => x.key === def.key);
-                        const s = STATUS_STYLE[d?.status ?? 'na'];
-                        return <td key={def.key} style={{ padding: '6px 8px', color: s.fg }}>{d?.score ?? '—'}</td>;
+                        return <QcScoreCell key={def.key} score={d?.score} status={d?.status ?? 'na'} variant={variant} />;
                       })}
                     </tr>
                   ))}

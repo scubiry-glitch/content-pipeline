@@ -2,6 +2,7 @@
 // A3.6 纯渲染视图：文档节点、节点详情、路由/概念管理、入库进度、运行状况
 import React, { useState } from 'react';
 import type { QcDay } from './knowledgeApi';
+import { IngestLegend, IngestTrendChart } from './KnowledgeCharts';
 import { formatPivotCellLabel, type KnowledgeSourceKind } from './pivotModel';
 
 export interface KnowledgeNodeItem {
@@ -325,14 +326,63 @@ export function IngestProgressView({
   daily,
   pins,
   failures,
+  variant = 'classic',
 }: {
   progress: IngestProgressData;
   daily: DailyIngestRow[];
   pins: IngestPinRow[];
   failures: IngestFailureRow[];
+  /** studio：/kb 新壳里用 KPI 卡 + 堆叠柱；classic：旧 /knowledge 路由原样 */
+  variant?: 'classic' | 'studio';
 }) {
+  const discussionFoot = progress.discussion.sourceConnected ? '已接入自动同步' : '尚未开启自动同步（A0.5 预演中）';
+  const studioTop = (
+    <>
+      <div className="kb-kpi-grid kb-kpi-grid-3" role="group" aria-label="三类来源入库">
+        <div className="kb-kpi-card is-static">
+          <div className="kb-kpi-label">
+            <span>
+              <i className="kb-swatch kb-series-meeting" /> 会议来源
+            </span>
+          </div>
+          <div className="kb-kpi-value">{progress.meeting.ingested}</div>
+          <div className="kb-kpi-foot">已入库可见会议资产</div>
+        </div>
+        <div className="kb-kpi-card is-static">
+          <div className="kb-kpi-label">
+            <span>
+              <i className="kb-swatch kb-series-document" /> 文档来源
+            </span>
+          </div>
+          <div className="kb-kpi-value">{progress.document.ingested}</div>
+          <div className="kb-kpi-foot">
+            归档记录 {progress.document.archiveRecords} · 已引述 {progress.document.cited} · 受限延后 {progress.document.factsDeferred}
+          </div>
+        </div>
+        <div className="kb-kpi-card is-static">
+          <div className="kb-kpi-label">
+            <span>
+              <i className="kb-swatch kb-series-discussion" /> 群讨论来源
+            </span>
+          </div>
+          <div className="kb-kpi-value">{progress.discussion.ingested}</div>
+          <div className="kb-kpi-foot">{discussionFoot}</div>
+        </div>
+      </div>
+      <section className="kb-panel" aria-labelledby="kb-ingest-daily-title">
+        <div className="kb-panel-head">
+          <h2 className="kb-panel-title" id="kb-ingest-daily-title">
+            近 {daily.length} 天入库
+          </h2>
+          <IngestLegend />
+        </div>
+        {daily.length > 0 ? <IngestTrendChart rows={daily} height={168} /> : <div className="kb-empty">这段时间没有入库记录</div>}
+      </section>
+    </>
+  );
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: variant === 'studio' ? 20 : 16 }}>
+      {variant === 'studio' ? studioTop : (<>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
         <div style={cardStyle}>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>会议来源</div>
@@ -350,7 +400,7 @@ export function IngestProgressView({
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>群讨论来源</div>
           <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{progress.discussion.ingested}</div>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginTop: 4 }}>
-            {progress.discussion.sourceConnected ? '已接入自动同步' : '尚未开启自动同步（A0.5 预演中）'}
+            {discussionFoot}
           </div>
         </div>
       </div>
@@ -380,8 +430,9 @@ export function IngestProgressView({
           </table>
         </div>
       </section>
+      </>)}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: 12 }}>
         <section style={cardStyle}>
           <h2 style={{ fontSize: 15, margin: '0 0 10px' }}>关键文档（Pin，{pins.length}）</h2>
           {pins.length === 0 ? (

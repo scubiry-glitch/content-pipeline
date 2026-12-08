@@ -320,6 +320,7 @@ export function RoutesRegistryPage() {
 /* ---------- 4. 入库进度页 (/knowledge/ingest) ---------- */
 export function IngestProgressPage() {
   const { workspaceId } = useWorkspaceContext();
+  const { insideShell } = useKnowledgeShell();
   const [progress, setProgress] = useState<IngestProgressData | null>(null);
   const [daily, setDaily] = useState<DailyIngestRow[]>([]);
   const [pins, setPins] = useState<IngestPinRow[]>([]);
@@ -365,7 +366,15 @@ export function IngestProgressPage() {
 
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
       {loading && !progress && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
-      {progress && <IngestProgressView progress={progress} daily={daily} pins={pins} failures={failures} />}
+      {progress && (
+        <IngestProgressView
+          progress={progress}
+          daily={daily}
+          pins={pins}
+          failures={failures}
+          variant={insideShell ? 'studio' : 'classic'}
+        />
+      )}
     </div>
   );
 }
