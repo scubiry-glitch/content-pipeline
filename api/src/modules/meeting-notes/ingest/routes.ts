@@ -586,125 +586,118 @@ export async function meetingNotesRoutes(
         },
       }],
     };
-    const ad = (svc as any).adapters as Record<string, any>;
-    const previous = ad?.[source.kind];
-    if (ad) ad[source.kind] = oneShot;
-    try {
-      const result = await svc.runImport(source.id, 'upload');
-      const autoParse = parseBooleanField((mp as any).fields, 'autoParse');
-      const effectiveCallbackUrl = callbackUrl || (source.config as any)?.callbackUrl || null;
-      const effectiveCallbackSecret = callbackSecret || (source.config as any)?.callbackSecret || null;
-      const callbackContext = {
-        workspaceId: effectiveWorkspaceId,
-        userId,
-        scopeKind,
-        scopeId: scopeIdRaw === '__invalid__' ? null : scopeIdRaw,
-      };
+    const result = await svc.runImport(source.id, 'upload', oneShot);
+    const autoParse = parseBooleanField((mp as any).fields, 'autoParse');
+    const effectiveCallbackUrl = callbackUrl || (source.config as any)?.callbackUrl || null;
+    const effectiveCallbackSecret = callbackSecret || (source.config as any)?.callbackSecret || null;
+    const callbackContext = {
+      workspaceId: effectiveWorkspaceId,
+      userId,
+      scopeKind,
+      scopeId: scopeIdRaw === '__invalid__' ? null : scopeIdRaw,
+    };
 
-      // autoParse=true：parseMeeting + enqueue 分析 run；同时把回调配置写进 mn_runs.metadata.callback
-      // 让 stage 2 webhook 订阅器能读到。autoParse=false：assetId 列表里 runId 全部为 null。
-      const runEntries: Array<{ id: string | null; assetId: string; state: string; mode: string }> = [];
-      if (autoParse && engine && result.assetIds && result.assetIds.length > 0) {
-        for (const assetId of result.assetIds) {
-          // parseMeeting 异步启动；run 入队不等它（worker 取到 run 时会兜底抽取参与者）
-          setImmediate(() => {
-            engine.parseMeeting(assetId).catch((err) => {
-              console.warn('[autoParse] parseMeeting failed:', err);
-            });
-          });
-
-          try {
-            const enq = await engine.runEngine.enqueue({
-              scope: { kind: 'meeting', id: assetId },
-              axis: runAxis as any,
-              preset: runPreset,
-              triggeredBy: 'auto',
-              mode: runMode,
-              modeDecision: modeDecision ?? undefined,
-              expertRoles: runExpertRoles && typeof runExpertRoles === 'object' ? runExpertRoles : undefined,
-              workspaceId: effectiveWorkspaceId ?? undefined,
-              triggerMeetingId: assetId,
-            });
-            if (enq.ok && enq.runId) {
-              runEntries.push({ id: enq.runId, assetId, state: 'queued', mode: runMode });
-              // 持久化 callback 配置到 mn_runs.metadata.callback；分析完成时订阅器会读
-              if (effectiveCallbackUrl) {
-                try {
-                  await engine.deps.db.query(
-                    `UPDATE mn_runs
-                        SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('callback', $2::jsonb)
-                      WHERE id = $1::uuid`,
-                    [
-                      enq.runId,
-                      JSON.stringify({
-                        callbackUrl: effectiveCallbackUrl,
-                        callbackSecret: effectiveCallbackSecret,
-                        context: callbackContext,
-                      }),
-                    ],
-                  );
-                } catch (e) {
-                  console.warn('[autoParse] persist run callback failed:', (e as Error).message);
-                }
-              }
-            } else if (String(enq.reason ?? '').startsWith('duplicate-of:')) {
-              // 同一场会议的重复文档，规范文档已分析过：不再重复分析
-              runEntries.push({ id: null, assetId, state: 'duplicate', mode: runMode });
-            } else {
-              runEntries.push({ id: null, assetId, state: 'enqueue-failed', mode: runMode });
-              console.warn('[autoParse] enqueue rejected:', enq.reason);
-            }
-          } catch (err) {
-            runEntries.push({ id: null, assetId, state: 'enqueue-error', mode: runMode });
-            console.warn('[autoParse] enqueue threw:', (err as Error).message);
-          }
-        }
-      } else if (result.assetIds && result.assetIds.length > 0) {
-        for (const assetId of result.assetIds) {
-          runEntries.push({ id: null, assetId, state: 'skipped', mode: runMode });
-        }
-      }
-
-      // Stage 1 webhook：会议纪要已上传
-      if (effectiveCallbackUrl) {
-        const webhookAssets = runEntries.map((r) => ({
-          assetId: r.assetId,
-          runId: r.id,
-          mode: r.id ? r.mode : null,
-        }));
+    // autoParse=true：parseMeeting + enqueue 分析 run；同时把回调配置写进 mn_runs.metadata.callback
+    // 让 stage 2 webhook 订阅器能读到。autoParse=false：assetId 列表里 runId 全部为 null。
+    const runEntries: Array<{ id: string | null; assetId: string; state: string; mode: string }> = [];
+    let duplicateOf: string | undefined;
+    if (autoParse && engine && result.assetIds && result.assetIds.length > 0) {
+      for (const assetId of result.assetIds) {
+        // parseMeeting 异步启动；run 入队不等它（worker 取到 run 时会兜底抽取参与者）
         setImmediate(() => {
-          void emitUploadedWebhook({
-            sourceId: source.id,
-            sourceName: source.name,
-            fileTitle: originalFilename,
-            triggeredBy: 'upload',
-            importResult: result as any,
-            assets: webhookAssets,
-            callbackUrl: effectiveCallbackUrl,
-            callbackSecret: effectiveCallbackSecret,
-            context: callbackContext,
+          engine.parseMeeting(assetId).catch((err) => {
+            console.warn('[autoParse] parseMeeting failed:', err);
           });
         });
-      }
 
-      reply.code(202);
-      return {
-        sourceId: source.id,
-        context: callbackContext,
-        import: result,
-        runs: runEntries.filter((r) => r.id).map((r) => ({
-          id: r.id,
-          assetId: r.assetId,
-          state: r.state,
-          mode: r.mode,
-        })),
-        callback: effectiveCallbackUrl ? { sentAsync: true, callbackUrl: effectiveCallbackUrl } : null,
-      };
-    } finally {
-      if (ad) {
-        if (previous) ad[source.kind] = previous;
-        else delete ad[source.kind];
+        try {
+          const enq = await engine.runEngine.enqueue({
+            scope: { kind: 'meeting', id: assetId },
+            axis: runAxis as any,
+            preset: runPreset,
+            triggeredBy: 'auto',
+            mode: runMode,
+            modeDecision: modeDecision ?? undefined,
+            expertRoles: runExpertRoles && typeof runExpertRoles === 'object' ? runExpertRoles : undefined,
+            workspaceId: effectiveWorkspaceId ?? undefined,
+            triggerMeetingId: assetId,
+          });
+          if (enq.ok && enq.runId) {
+            runEntries.push({ id: enq.runId, assetId, state: 'queued', mode: runMode });
+            // 持久化 callback 配置到 mn_runs.metadata.callback；分析完成时订阅器会读
+            if (effectiveCallbackUrl) {
+              try {
+                await engine.deps.db.query(
+                  `UPDATE mn_runs
+                      SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('callback', $2::jsonb)
+                    WHERE id = $1::uuid`,
+                  [
+                    enq.runId,
+                    JSON.stringify({
+                      callbackUrl: effectiveCallbackUrl,
+                      callbackSecret: effectiveCallbackSecret,
+                      context: callbackContext,
+                    }),
+                  ],
+                );
+              } catch (e) {
+                console.warn('[autoParse] persist run callback failed:', (e as Error).message);
+              }
+            }
+          } else if (enq.reason?.startsWith('duplicate-of:')) {
+            // 同一场会议的重复文档，规范文档已分析过：不再重复分析
+            duplicateOf = enq.reason.slice('duplicate-of:'.length);
+            runEntries.push({ id: null, assetId, state: 'duplicate', mode: runMode });
+          } else {
+            runEntries.push({ id: null, assetId, state: 'enqueue-failed', mode: runMode });
+            console.warn('[autoParse] enqueue rejected:', enq.reason);
+          }
+        } catch (err) {
+          runEntries.push({ id: null, assetId, state: 'enqueue-error', mode: runMode });
+          console.warn('[autoParse] enqueue threw:', (err as Error).message);
+        }
+      }
+    } else if (result.assetIds && result.assetIds.length > 0) {
+      for (const assetId of result.assetIds) {
+        runEntries.push({ id: null, assetId, state: 'skipped', mode: runMode });
       }
     }
+
+    // Stage 1 webhook：会议纪要已上传
+    if (effectiveCallbackUrl) {
+      const webhookAssets = runEntries.map((r) => ({
+        assetId: r.assetId,
+        runId: r.id,
+        mode: r.id ? r.mode : null,
+      }));
+      setImmediate(() => {
+        void emitUploadedWebhook({
+          sourceId: source.id,
+          sourceName: source.name,
+          fileTitle: originalFilename,
+          triggeredBy: 'upload',
+          importResult: result as any,
+          assets: webhookAssets,
+          callbackUrl: effectiveCallbackUrl,
+          callbackSecret: effectiveCallbackSecret,
+          context: callbackContext,
+        });
+      });
+    }
+
+    reply.code(202);
+    return {
+      sourceId: source.id,
+      context: callbackContext,
+      import: result,
+      ...(duplicateOf ? { duplicateOf } : {}),
+      runs: runEntries.filter((r) => r.id).map((r) => ({
+        id: r.id,
+        assetId: r.assetId,
+        state: r.state,
+        mode: r.mode,
+      })),
+      callback: effectiveCallbackUrl ? { sentAsync: true, callbackUrl: effectiveCallbackUrl } : null,
+    };
   });
 }

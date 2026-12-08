@@ -97,6 +97,9 @@ describe('写回后的 staged 质检', () => {
 describe('staged 展示标题',()=>{
   it.each([
     ['贝壳与江苏银行会议逐字稿', 'title_parties_only'],
+    ['20260102_青研x云禾_AI专题会议纪要', 'title_parties_only'],
+    ['云禾与示例银行的AI专题会', 'title_parties_only'],
+    ['人工智能专题会议', 'title_meeting_template'],
     ['贝壳与江苏银行会议逐字稿_清理删节版', 'title_parties_only'],
     ['贝壳与江苏银行业务交流整理稿_删节版', 'title_parties_only'],
     ['江苏银行与贝壳（逐字稿·清理删节版）', 'title_parties_only'],
@@ -119,7 +122,8 @@ describe('staged 展示标题',()=>{
     expect(titleVariant('20260102123456-转写_示例资料中心-转写原文版-1')).toBe('（转写原文版）');
     expect(titleVariant('20260102123456-转写_测试项目-逐字稿文本-1 (1).docx')).toBe('（逐字稿）');
     for(const title of ['贝壳与江苏银行资产盘活及业务合作会议逐字稿','赵一濛的快速会议：江苏银行授信审批',
-      '房贷审批快速会议','关于住房租赁的快速会议','成本与收益会议逐字稿','供给与需求会议逐字稿']) expect(needsTopicTitle(title)).toBe(false);
+      '房贷审批快速会议','关于住房租赁的快速会议','成本与收益会议逐字稿','供给与需求会议逐字稿',
+      '算力采购 AI 专题会','青研x云禾_AI陪练接入专题会议']) expect(needsTopicTitle(title)).toBe(false);
     const s=buildStage0({content:'小周：小周与橙子公司讨论过房贷审批，阿橙也参与了。',entities:[{id:'org',type:'brand',name:'橙子公司',aliases:['阿橙']}]});
     expect(titleNames(s).entities).toContain('阿橙');
     expect(topicTitleIssue('小周和阿橙的会议',titleNames(s))).toBe('title_parties_only');

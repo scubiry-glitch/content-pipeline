@@ -10,6 +10,7 @@ import { MeetingPicker } from './_meetingPicker';
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
 import { PARTICIPANTS, P, MEETING, pickPerson } from './_fixtures';
 import { meetingNotesApi, type PersonMeeting } from '../../api/meetingNotes';
+import { sourceParticipant } from './_participantRefs';
 import { useForceMock } from './_mockToggle';
 import { useMeetingScope } from './_scopeContext';
 import { useIsMobile } from '../_useIsMobile';
@@ -512,7 +513,7 @@ function PSpeech({ meetingId }: { meetingId: string }) {
         <span style={{ textAlign: 'right' }}>QUALITY</span>
       </div>
       {rows.map((s, idx) => {
-        const p = P(s.who);
+        const p = (isMock ? P : sourceParticipant)(s.who);
         const qualityScore = Math.round((s.speechHighEntropy * 0.6 + (s.beingFollowedUp / 30) * 0.4) * 100);
         return (
           <div key={s.who} style={{
@@ -558,14 +559,14 @@ function PSpeech({ meetingId }: { meetingId: string }) {
        </div>
       </div>
 
-      <div style={{ marginTop: 24, padding: '14px 18px', background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6, maxWidth: 720 }}>
+      {isMock && <div style={{ marginTop: 24, padding: '14px 18px', background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6, maxWidth: 720 }}>
         <SectionLabel>批判提醒</SectionLabel>
         <div style={{ fontFamily: 'var(--serif)', fontSize: 14, lineHeight: 1.65, marginTop: 8, color: 'var(--ink-2)' }}>
           沈岚的发言量最高(51)、质量也最高(65)。但这不是对她的褒奖，而是对团队的
           <b style={{ color: 'var(--accent)' }}>警告</b>：她若离场，信息生产力下降的中位估计是 34%。
           分散信息生产是团队韧性的核心。
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -657,7 +658,7 @@ function PSilence({ meetingId }: { meetingId: string }) {
         ))}
         {matrix.map(row => {
           const displayName = personNames[row.who];
-          const p = displayName ? { id: row.who, name: displayName, role: '', initials: displayName.slice(0, 2), tone: 'neutral' as const, speakingPct: 0 } : P(row.who);
+          const p = displayName ? { id: row.who, name: displayName, role: '', initials: displayName.slice(0, 2), tone: 'neutral' as const, speakingPct: 0 } : (isMock ? P : sourceParticipant)(row.who);
           return (
             <Fragment key={row.who}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -723,7 +724,7 @@ function PSilence({ meetingId }: { meetingId: string }) {
             return (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
                 {abnormalFindings.map((it) => {
-                  const displayName = it.person_name || personNames[it.person_id] || P(it.person_id).name || it.person_id.slice(0, 8);
+                  const displayName = sourceParticipant(it.person_name || personNames[it.person_id] || it.person_id).name;
                   const initials = displayName.slice(0, 2);
                   const synthP = { id: it.person_id, name: displayName, role: '', initials, tone: 'neutral' as const, speakingPct: 0 };
                   const prior = Number(it.prior_topics_spoken ?? 0);
@@ -748,12 +749,13 @@ function PSilence({ meetingId }: { meetingId: string }) {
             (Responsible / Accountable / Support / Informed / Consulted)
           v1 lite：从 mock 派生（spoke→R, abnormalSilence→A, normalSilence→I, absent→—），
           后续可换成 LLM 抽取的真实角色矩阵。 */}
-      <RasicMatrixSection topics={topics} matrix={matrix} personNames={personNames} />
+      <RasicMatrixSection topics={topics} matrix={matrix} personNames={personNames} isMock={isMock} />
     </div>
   );
 }
 
-function RasicMatrixSection({ topics, matrix, personNames }: {
+function RasicMatrixSection({ topics, matrix, personNames, isMock }: {
+  isMock: boolean;
   topics: string[];
   matrix: Array<{ who: string; vals: string[] }>;
   personNames: Record<string, string>;
@@ -791,7 +793,7 @@ function RasicMatrixSection({ topics, matrix, personNames }: {
           </thead>
           <tbody>
             {matrix.map((row) => {
-              const name = personNames[row.who] || P(row.who).name;
+              const name = personNames[row.who] || (isMock ? P : sourceParticipant)(row.who).name;
               return (
                 <tr key={row.who}>
                   <td style={{ padding: '4px 8px', whiteSpace: 'nowrap', color: 'var(--ink-2)' }}>{name}</td>
