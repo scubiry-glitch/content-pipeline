@@ -106,6 +106,9 @@ export async function claimAndProcessOnce<TPayload extends Record<string, unknow
     await client.query('BEGIN');
     inTx = true;
 
+    const claimParams = [eventType, consumerName];
+    const workspaceFilter = options?.workspaceId ? `AND o.workspace_id = $${claimParams.push(options.workspaceId)}::uuid` : '';
+    const eventFilter = options?.eventId ? `AND o.id = $${claimParams.push(options.eventId)}::uuid` : '';
     const claimed = await client.query<OutboxRow>(
       `SELECT o.id::text AS id,
               o.workspace_id::text AS workspace_id,
@@ -116,6 +119,7 @@ export async function claimAndProcessOnce<TPayload extends Record<string, unknow
               o.created_at::text AS created_at
          FROM kernel_outbox o
         WHERE o.type = $1
+          ${workspaceFilter} ${eventFilter}
           AND o.status = 'pending'
           AND o.available_at <= NOW()
           AND NOT EXISTS (
@@ -125,7 +129,7 @@ export async function claimAndProcessOnce<TPayload extends Record<string, unknow
         ORDER BY o.available_at ASC, o.created_at ASC
         LIMIT 1
         FOR UPDATE OF o SKIP LOCKED`,
-      [eventType, consumerName],
+      claimParams,
     );
 
     const row = claimed.rows[0];
@@ -147,18 +151,18 @@ export async function claimAndProcessOnce<TPayload extends Record<string, unknow
 
     await client.query('SAVEPOINT outbox_before_handler');
     try {
-      await handler(event, {
-        tx: client,
-        workspaceId: event.workspaceId,
-        consumer: consumerName,
-      });
-      await client.query('RELEASE SAVEPOINT outbox_before_handler');
-      await client.query(
+      // The SELECT snapshot can predate a competing consumer's COMMIT. Reserve the receipt
+      // before invoking the handler; errors roll both the receipt and its effects back.
+      const receipt = await client.query(
         `INSERT INTO kernel_outbox_consumed (event_id, consumer, workspace_id)
          VALUES ($1, $2, $3)
-         ON CONFLICT (event_id, consumer) DO NOTHING`,
+         ON CONFLICT (event_id, consumer) DO NOTHING RETURNING event_id`,
         [event.id, consumerName, event.workspaceId],
       );
+      if (receipt.rows.length) {
+        await handler(event, {tx:client,workspaceId:event.workspaceId,consumer:consumerName});
+      }
+      await client.query('RELEASE SAVEPOINT outbox_before_handler');
       await client.query('COMMIT');
       inTx = false;
       return true;

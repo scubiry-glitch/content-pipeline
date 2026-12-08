@@ -60,6 +60,8 @@ export type OutboxHandler<TPayload extends Record<string, unknown> = Record<stri
 ) => Promise<void> | void;
 
 export interface OutboxClaimOptions {
+  workspaceId?: string;
+  eventId?: string;
   baseBackoffMs?: number;
   maxBackoffMs?: number;
 }

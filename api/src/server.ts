@@ -116,8 +116,10 @@ import { v1Routes } from './routes/v1/index.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { getDirectoryWatcherService } from './services/directoryWatcher.js';
 import { initLLMRouter, isClaudeCodeEnvironment } from './providers/index.js';
-import { ensureDbPoolConnected, ensureRuntimePerformanceIndexes, initDatabase, setupAuthSchema } from './db/connection.js';
+import { createPool, ensureDbPoolConnected, ensureRuntimePerformanceIndexes, initDatabase, setupAuthSchema } from './db/connection.js';
 import { ensureCeoModuleSchema } from './db/ensureCeoSchema.js';
+import { subscribe, type OutboxSubscription } from './kernel/events/index.js';
+import { DOCUMENT_CONSUMER, consumeDocument } from './modules/content-library/documents/consumer.js';
 import { ensureKnowledgeSchema } from './db/ensureKnowledgeSchema.js';
 import { ensureMeetingNotesModuleSchema } from './db/ensureMeetingNotesSchema.js';
 import { printAPICheckReport, validateRequiredConfig } from './services/apiCheck.js';
@@ -158,6 +160,9 @@ async function main() {
       level: 'info'
     }
   });
+
+  let docSubscription: OutboxSubscription | undefined;
+  fastify.addHook('onClose', async () => { await docSubscription?.stop(); });
 
   // Register plugins (CORS 支持 CORS_ALLOWED_ORIGINS 白名单配置 — ADR-006 P1.7)
   await fastify.register(cors, buildCorsOptions());
@@ -462,6 +467,10 @@ async function main() {
     } catch (e) {
       console.error('[Server] Database init failed:', e);
       process.exit(1);
+    }
+    if (!workerOnly && (process.env.DATABASE_URL || process.env.DB_HOST) && process.env.KERNEL_OUTBOX !== '0') {
+      docSubscription = subscribe(createPool(), DOCUMENT_CONSUMER, 'doc.ingested', consumeDocument,
+        { onError: err => fastify.log.error(err, 'Document outbox consumer failed') });
     }
     resolveDbReady();
 
