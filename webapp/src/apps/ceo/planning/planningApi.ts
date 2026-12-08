@@ -236,10 +236,92 @@ export interface DailyPushSettingsView {
   updatedAt: string | null;
 }
 
+export interface OkrKrConfigInput {
+  id: string;
+  objectiveId: string;
+  objectiveTitle: string;
+  title: string;
+  owner?: string | null;
+  anchorConceptIds: string[];
+  anchorConceptNames?: string[];
+  preferredLineKey?: string | null;
+  minEvidenceCount?: number;
+}
+
+export interface OkrKrCoverageView {
+  id: string;
+  objectiveId: string;
+  objectiveTitle: string;
+  title: string;
+  owner: string | null;
+  anchorConcepts: Array<{ id: string; name: string }>;
+  preferredLineKey: string | null;
+  minEvidenceCount: number;
+  coverageStatus: 'covered' | 'weak' | 'uncovered';
+  needsEvidence: boolean;
+  gapReason: string | null;
+  totalMembers: number;
+  qualifiedLines: number;
+  maxSignalScore5: number;
+  matchedLines: Array<{
+    key: string;
+    label: string;
+    memberCount: number;
+    signalScore5: number;
+    signalTier: string;
+    contentQualified: boolean;
+    status: string;
+    matchReason: 'preferred' | 'concept_anchor' | 'name_fallback';
+  }>;
+}
+
+export interface CeoOkrCoverageView {
+  objectives: Array<{
+    objectiveId: string;
+    objectiveTitle: string;
+    totalKrs: number;
+    coveredKrs: number;
+    weakKrs: number;
+    uncoveredKrs: number;
+    coveragePct: number;
+    krs: OkrKrCoverageView[];
+  }>;
+  needsEvidenceKrs: OkrKrCoverageView[];
+  summary: {
+    totalObjectives: number;
+    totalKrs: number;
+    coveredKrs: number;
+    weakKrs: number;
+    uncoveredKrs: number;
+    coveragePct: number;
+    needsEvidenceCount: number;
+  };
+  availableLines: Array<{ key: string; label: string }>;
+  meta: ViewMeta;
+}
+
 export const ceoPlanningApi = {
   async getGoalBoard(scopeId?: string | null): Promise<CeoGoalBoardAggregate> {
     const qs = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
     return (await callV1<CeoGoalBoardAggregate>('GET', `/ceo/planning/goal-board${qs}`)).data;
+  },
+  async getOkrCoverage(scopeId?: string | null): Promise<CeoOkrCoverageView> {
+    const qs = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
+    return (await callV1<CeoOkrCoverageView>('GET', `/ceo/okr/coverage${qs}`)).data;
+  },
+  async saveOkrConfig(krs: OkrKrConfigInput[]) {
+    return (await callV1<{ total: number; inserted: number; updated: number; unchanged: number; anchoredCount: number }>(
+      'POST',
+      '/ceo/okr/config',
+      { krs },
+    )).data;
+  },
+  async setOkrPreferredLine(krId: string, preferredLineKey: string | null) {
+    return (await callV1<{ id: string; preferredLineKey: string | null }>(
+      'PATCH',
+      `/ceo/okr/krs/${encodeURIComponent(krId)}/preferred-line`,
+      { preferredLineKey },
+    )).data;
   },
   async getPushSettings(): Promise<DailyPushSettingsView> {
     return (await callV1<DailyPushSettingsView>('GET', '/ceo/planning/push/settings')).data;

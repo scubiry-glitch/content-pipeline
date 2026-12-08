@@ -7,6 +7,7 @@ import { AgendaPanel, PlanActions } from './AgendaPanel';
 import { CommitmentTriagePanel } from './CommitmentTriagePanel';
 import { DailyPushSettingsPanel } from './DailyPushSettingsPanel';
 import { GoalBoardPanel } from './GoalBoardPanel';
+import { OkrCoveragePanel } from './OkrCoveragePanel';
 import { RoomsChallengesStrip } from './RoomsChallengesStrip';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
@@ -267,6 +268,7 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
           await save(`manual:goal-${lineKey}`, { state: 'planned', title, nextStep });
         } : undefined}
       />
+      <OkrCoveragePanel scopeId={scopeId} canEdit={canSave} onStatusMessage={(m) => setToast(m)} />
       {canSave && <DailyPushSettingsPanel scopeId={scopeId} onPushed={(m) => setToast(m)} />}
       {canSave && <CommitmentTriagePanel scopeId={scopeId} today={today} onChanged={onTriageChanged} />}
 

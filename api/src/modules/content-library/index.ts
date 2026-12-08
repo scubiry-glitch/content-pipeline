@@ -207,3 +207,21 @@ export {
   type PendingFactCheckItem,
   type UnresolvedTensionItem,
 } from './ceoBridge/goalBoard.js';
+
+// CEO OKR Coverage & Concept Anchoring Bridge (ADR-006 A5.1 — 公开接口)
+export {
+  computeOkrCoverage,
+  importOkrConfig,
+  setOkrPreferredLine,
+  readCeoOkrCoverage,
+  type OkrCoverageStatus,
+  type OkrKrConfig,
+  type OkrStorylineSnapshot,
+  type OkrMatchedLine,
+  type OkrKrCoverageItem,
+  type OkrObjectiveCoverage,
+  type OkrCoverageSummary,
+  type OkrCoverageReport,
+  type CeoOkrCoverageResponse,
+  type ImportOkrConfigResult,
+} from './ceoBridge/okrCoverage.js';

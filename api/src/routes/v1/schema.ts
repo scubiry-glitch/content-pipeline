@@ -305,6 +305,32 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/ceo/okr/coverage': {
+      get: {
+        operationId: 'getCeoOkrCoverageV1',
+        parameters: [{ name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'OKR coverage by concept-anchored storylines and needs-evidence KR list' } },
+      },
+    },
+    '/api/v1/ceo/okr/config': {
+      post: {
+        operationId: 'importCeoOkrConfigV1',
+        responses: {
+          200: { description: 'Idempotent OKR config upsert with kernel concept resolution' },
+          400: { description: 'Invalid OKR payload' },
+        },
+      },
+    },
+    '/api/v1/ceo/okr/krs/{id}/preferred-line': {
+      patch: {
+        operationId: 'setCeoOkrPreferredLineV1',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Updated preferred storyline override for a KR' },
+          404: { description: 'KR not found' },
+        },
+      },
+    },
     '/api/v1/commitments/{id}/status': {
       patch: {
         operationId: 'setCommitmentStatus',

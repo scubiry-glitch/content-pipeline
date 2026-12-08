@@ -198,7 +198,8 @@
 | A4.1 | ✅ 两张表已通过隔离验收，正式迁移待定 | 见 §4.15 | 8 个任务默认关闭，单日配额、工作区隔离和缓存重放均已用模拟模型验收 |
 | A4.3 | ✅ 评分与周期自愈已完成隔离验收 | 见 §4.17 | 模型异常回退规则评分，B1 排队、B2 复评与 B3 低信号归档均已验证 |
 | A4.4 | ✅ 线内多来源与线间因果已完成隔离验收 | 见 §4.16 | 模拟模型验证空结果缓存、成员变化重算及跨工作区拒绝 |
-| A4.7 | ✅ 金标准范例与质检历史并入 7 维 QC 已验收 | 本次提交 | 新增 `026-gold-standards.sql`（幂等建表 + FORCE RLS）与 `qc/goldStandards.ts`（范例 CRUD、漂移评估与 30 天趋势汇总），挂载 `/qc/history` 与 `/qc/gold-standards` 并接入 `QcCardPage`；22/22 后端单测 + `vite build` 全绿 |
+| A4.7 | ✅ 金标准范例与质检历史并入 7 维 QC 已验收 | `8a58342a` | 新增 `026-gold-standards.sql`（幂等建表 + FORCE RLS）与 `qc/goldStandards.ts`（范例 CRUD、漂移评估与 30 天趋势汇总），挂载 `/qc/history` 与 `/qc/gold-standards` 并接入 `QcCardPage`；22/22 后端单测 + `vite build` 全绿 |
+| A5.1 | ✅ OKR 覆盖度计算、概念锚定接口与看板已验收（115 配置实数导入待确认） | 本次提交 | 新增 App 2 公开桥 `ceoBridge/okrCoverage.ts`（`computeOkrCoverage` / 幂等 `importOkrConfig` / `setOkrPreferredLine`）与 CEO 门面 `ceo/planning/okrCoverage.ts`，挂载 `/api/v1/ceo/okr/{coverage,config,krs/:id/preferred-line}` 与规划台 `OkrCoveragePanel`；单测验证两遍导入零差异且保留首选故事线，115 业务配置正式写入待用户确认 |
 | A5.2 | ✅ 目标看板与全局聚合并入 CEO 规划台已验收 | `4560ec7b` | App 2 公开桥 `ceoBridge/goalBoard.ts` 汇总故事线目标、未解高张力与待核查事实；CEO 经 `/api/v1/ceo/planning/goal-board` 只读消费并在规划台挂载 `GoalBoardPanel`；跨模块与只读契约 23/23 全绿 |
 | A5.3 | ✅ 每日焦点方法升级与推送设置已验收 | `a5d96c34` | 新增 `ceo.daily_focus.v2` 逐条生成再汇总 + 模型失败规则兜底标低置信度（`dailyFocusSynthesis.ts`）、Webhook 来源优先级与脱敏配置读写及立即推送（`pushSettings.ts` + `DailyPushSettingsPanel`）；API 46 文件 209/209 + Webapp 26/26 全绿 |
 | A5.4 | ✅ 专家匹配、分类与统计已验收 | 40b03539 | 新入口使用所选工作区内可见的专家，见 §4.13 |

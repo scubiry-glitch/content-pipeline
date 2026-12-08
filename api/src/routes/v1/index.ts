@@ -10,6 +10,10 @@ import { buildViewMeta } from '../../kernel/contracts/index.js';
 import { EgressBlockedError, listEgressAudit } from '../../kernel/egress/index.js';
 import {
   getPlanningBundle, getCeoPlanningGoalBoard, agendaCommand, AgendaError, saveAgendaItem, type GetPlanningOptions,
+  getCeoOkrCoverage,
+  saveCeoOkrConfig,
+  setCeoOkrPreferredLine,
+  type OkrKrConfig,
   pushDailyFocusToFeishu,
   exportPlanningMarkdown,
   synthesizeDailyFocusReport,
@@ -399,6 +403,54 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
       const q = (request.query as Record<string, string | undefined>) ?? {};
       if (!wsId) return getCeoPlanningGoalBoard(db, null, { scopeId: q.scopeId ?? null });
       return inPlanningWorkspace(wsId, (conn) => getCeoPlanningGoalBoard(conn, wsId, { scopeId: q.scopeId ?? null }));
+    });
+
+    // A5.1 OKR 覆盖度、概念锚定配置导入（幂等）与首选故事线覆盖
+    fastify.get('/ceo/okr/coverage', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const q = (request.query as Record<string, string | undefined>) ?? {};
+      if (!wsId || wsId === NO_WORKSPACE_SENTINEL) return getCeoOkrCoverage(db, null, { scopeId: q.scopeId ?? null });
+      return inPlanningWorkspace(wsId, (conn) => getCeoOkrCoverage(conn, wsId, { scopeId: q.scopeId ?? null }));
+    });
+
+    fastify.post('/ceo/okr/config', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId || wsId === NO_WORKSPACE_SENTINEL) {
+        return reply.code(422).send({ error: 'Workspace Required', code: 'NO_WORKSPACE' });
+      }
+      const body = (request.body ?? {}) as { krs?: OkrKrConfig[] };
+      if (!Array.isArray(body.krs)) {
+        return reply.code(400).send({ error: 'Bad Request', code: 'INVALID_OKR_CONFIG', message: 'krs array is required' });
+      }
+      for (const item of body.krs) {
+        if (!item?.id || !item?.objectiveId || !item?.objectiveTitle || !item?.title) {
+          return reply.code(400).send({
+            error: 'Bad Request',
+            code: 'INVALID_OKR_ITEM',
+            message: 'Each KR requires id, objectiveId, objectiveTitle, and title',
+          });
+        }
+      }
+      return inPlanningWorkspace(wsId, (conn) => saveCeoOkrConfig(conn, wsId, body.krs!));
+    });
+
+    fastify.patch<{ Params: { id: string } }>('/ceo/okr/krs/:id/preferred-line', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId || wsId === NO_WORKSPACE_SENTINEL) {
+        return reply.code(422).send({ error: 'Workspace Required', code: 'NO_WORKSPACE' });
+      }
+      const krId = request.params.id?.trim();
+      if (!krId || krId.length > 200) {
+        return reply.code(400).send({ error: 'Bad Request', code: 'INVALID_KR_ID' });
+      }
+      const body = (request.body ?? {}) as { preferredLineKey?: string | null };
+      const updated = await inPlanningWorkspace(wsId, (conn) =>
+        setCeoOkrPreferredLine(conn, wsId, krId, body.preferredLineKey ? String(body.preferredLineKey).trim() : null),
+      );
+      if (!updated) {
+        return reply.code(404).send({ error: 'Not Found', code: 'KR_NOT_FOUND' });
+      }
+      return updated;
     });
 
     // A5.3 版本化每日焦点（逐个生成再汇总 + 规则兜底 + 置信度）

@@ -48,6 +48,14 @@ export { generatePlanningFromLedger } from './planning/generator.js';
 export { getPlanningBundle, PLANNING_AXIS, type GetPlanningOptions } from './planning/service.js';
 export { getCeoPlanningGoalBoard, type CeoGoalBoardAggregate } from './planning/goalBoard.js';
 export {
+  getCeoOkrCoverage,
+  saveCeoOkrConfig,
+  setCeoOkrPreferredLine,
+  type CeoOkrCoverageResponse,
+  type ImportOkrConfigResult,
+  type OkrKrConfig,
+} from './planning/okrCoverage.js';
+export {
   DAILY_FOCUS_SCHEMA_VERSION,
   synthesizeDailyFocusReport,
   type DailyFocusReportV2,
