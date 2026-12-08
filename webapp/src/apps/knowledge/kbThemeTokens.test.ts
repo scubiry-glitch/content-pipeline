@@ -22,6 +22,7 @@ const FILES = [
   'KnowledgeOpsPages.tsx',
   'KnowledgeOpsViews.tsx',
   'KbNodeEvidencePanel.tsx',
+  'KbPipelineRunsSection.tsx',
   'QcCardPage.tsx',
   '../../shared/ViewMetaBar.tsx',
 ];

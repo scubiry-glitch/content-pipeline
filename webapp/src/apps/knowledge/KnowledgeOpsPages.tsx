@@ -7,6 +7,7 @@ import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
 import { KbDiscussionDeepDive, KbNodeEvidenceSection } from './KbNodeEvidencePanel';
+import { KbPipelineRunsSection } from './KbPipelineRunsSection';
 import { knowledgeApi, knowledgeRequest, type QcDay } from './knowledgeApi';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { boardUrl, pageSize, tierLabel, type BoardContext } from './OperationsControls';
@@ -610,7 +611,7 @@ export function IngestProgressPage() {
   );
 }
 
-/* ---------- 5. 运行状况页 (/knowledge/runs) ---------- */
+/* ---------- 5. 运行状况页 (/knowledge/runs & /kb/runs) ---------- */
 export function RunsStatusPage() {
   const { workspaceId } = useWorkspaceContext();
   const [latestQc, setLatestQc] = useState<QcDay | null>(null);
@@ -619,7 +620,10 @@ export function RunsStatusPage() {
   const [reviewCount, setReviewCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [runningQc, setRunningQc] = useState(false);
+  const [runsTick, setRunsTick] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  const runsCtx: BoardContext = useMemo(() => ({ workspaceId }), [workspaceId]);
 
   const load = useCallback(() => {
     let cancelled = false;
@@ -656,6 +660,7 @@ export function RunsStatusPage() {
     try {
       const day = await knowledgeApi.runQc();
       setLatestQc(day);
+      setRunsTick((v) => v + 1);
     } catch (e: any) {
       setError(String(e?.message ?? e));
     } finally {
@@ -668,7 +673,7 @@ export function RunsStatusPage() {
       <KnowledgeNavBar />
       <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识流水线运行状况</h1>
       <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: '0 0 14px' }}>
-        汇总每日质检体检、入库死信、自愈重拆队列与待人工复核积压。
+        汇总每日质检体检、入库死信、自愈重拆队列、待人工复核积压与各后台流水线真实运行记录。
       </p>
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
       {loading && !latestQc && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
@@ -680,6 +685,7 @@ export function RunsStatusPage() {
         onTriggerQc={handleRunQc}
         runningQc={runningQc}
       />
+      <KbPipelineRunsSection ctx={runsCtx} refreshSignal={runsTick} />
     </div>
   );
 }
