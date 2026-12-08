@@ -392,6 +392,8 @@ export function IngestProgressView({
   pins,
   failures,
   variant = 'classic',
+  pinsPager,
+  failuresPager,
 }: {
   progress: IngestProgressData;
   daily: DailyIngestRow[];
@@ -399,6 +401,8 @@ export function IngestProgressView({
   failures: IngestFailureRow[];
   /** studio：/kb 新壳里用 KPI 卡 + 堆叠柱；classic：旧 /knowledge 路由原样 */
   variant?: 'classic' | 'studio';
+  pinsPager?: React.ReactNode;
+  failuresPager?: React.ReactNode;
 }) {
   const discussionFoot = progress.discussion.sourceConnected ? '已接入自动同步' : '尚未开启自动同步（A0.5 预演中）';
   const studioTop = (
@@ -512,6 +516,7 @@ export function IngestProgressView({
               ))}
             </ul>
           )}
+          {pinsPager}
         </section>
 
         <section style={cardStyle}>
@@ -528,6 +533,7 @@ export function IngestProgressView({
               ))}
             </ul>
           )}
+          {failuresPager}
         </section>
       </div>
     </div>

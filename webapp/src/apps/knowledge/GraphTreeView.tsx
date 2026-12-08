@@ -1,6 +1,7 @@
 // webapp/src/apps/knowledge/GraphTreeView.tsx
 // 纯展示层：8 类生长诊断条 + 领域/主体/故事线层级树 + 改主体/移领域/移线触发按钮
 import React from 'react';
+import type { GraphMember } from './graphApi';
 import {
   DIAGNOSTIC_BY_KEY,
   DIAGNOSTIC_LIST,
@@ -10,6 +11,13 @@ import {
   type KnowledgeGraphData,
   type KnowledgeGraphTree,
 } from './graphModel';
+import { sourceLabels } from './storiesApi';
+
+export interface ExpandedLineMembersState {
+  loading: boolean;
+  members?: GraphMember[];
+  error?: string;
+}
 
 export interface GraphTreeViewProps {
   graph: KnowledgeGraphData;
@@ -19,7 +27,11 @@ export interface GraphTreeViewProps {
   onRenameSubject: (subject: GraphTreeSubjectNode) => void;
   onMoveSubjectDomain: (subject: GraphTreeSubjectNode, currentDomainId: string) => void;
   onMoveStoryline: (line: GraphLineSummary) => void;
+  onMoveStorylineSubject?: (line: GraphLineSummary) => void;
   onOpenStoryline?: (lineKey: string) => void;
+  expandedLineMembers?: Record<string, ExpandedLineMembersState>;
+  onToggleLineMembers?: (lineKey: string) => void;
+  onOpenNode?: (kind: string, id: string) => void;
 }
 
 const TONE_STYLE: Record<'info' | 'ok' | 'muted' | 'warn' | 'accent', { bg: string; fg: string; bd: string }> = {
@@ -48,7 +60,11 @@ export function GraphTreeView({
   onRenameSubject,
   onMoveSubjectDomain,
   onMoveStoryline,
+  onMoveStorylineSubject,
   onOpenStoryline,
+  expandedLineMembers,
+  onToggleLineMembers,
+  onOpenNode,
 }: GraphTreeViewProps) {
   const topicLabels = new Map(graph.topics.map((t) => [t.id, t.label]));
 
@@ -169,70 +185,127 @@ export function GraphTreeView({
                     </div>
 
                     <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {subject.lines.map((line) => (
-                        <li
-                          key={line.key}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 10,
-                            flexWrap: 'wrap',
-                            padding: '6px 10px',
-                            borderRadius: 6,
-                            background: 'var(--kb-surface-2, #f9fafb)',
-                            border: '1px solid var(--kb-line-soft, #f3f4f6)',
-                            fontSize: 13,
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            {onOpenStoryline ? (
-                              <button
-                                type="button"
-                                onClick={() => onOpenStoryline(line.key)}
-                                style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
-                              >
-                                {line.label}
-                              </button>
-                            ) : (
-                              <span style={{ fontWeight: 600 }}>{line.label}</span>
-                            )}
-                            {line.topicId && topicLabels.get(line.topicId) && (
-                              <span style={{ fontSize: 11, color: 'var(--kb-ink-2, #4b5563)', background: 'var(--kb-line, #e5e7eb)', padding: '1px 6px', borderRadius: 4 }}>
-                                议题：{topicLabels.get(line.topicId)}
-                              </span>
-                            )}
-                            {line.flags.map((f) => {
-                              const def = DIAGNOSTIC_BY_KEY[f];
-                              const t = TONE_STYLE[def.tone];
-                              return (
-                                <span
-                                  key={f}
-                                  style={{
-                                    fontSize: 11,
-                                    padding: '1px 6px',
-                                    borderRadius: 999,
-                                    background: t.bg,
-                                    color: t.fg,
-                                    border: `1px solid ${t.bd}`,
-                                  }}
-                                >
-                                  {def.label}
-                                </span>
-                              );
-                            })}
-                          </div>
+                      {subject.lines.map((line) => {
+                        const expanded = expandedLineMembers?.[line.key];
+                        return (
+                          <li
+                            key={line.key}
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 8,
+                              padding: '6px 10px',
+                              borderRadius: 6,
+                              background: 'var(--kb-surface-2, #f9fafb)',
+                              border: '1px solid var(--kb-line-soft, #f3f4f6)',
+                              fontSize: 13,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                {onOpenStoryline ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenStoryline(line.key)}
+                                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
+                                  >
+                                    {line.label}
+                                  </button>
+                                ) : (
+                                  <span style={{ fontWeight: 600 }}>{line.label}</span>
+                                )}
+                                {line.topicId && topicLabels.get(line.topicId) && (
+                                  <span style={{ fontSize: 11, color: 'var(--kb-ink-2, #4b5563)', background: 'var(--kb-line, #e5e7eb)', padding: '1px 6px', borderRadius: 4 }}>
+                                    议题：{topicLabels.get(line.topicId)}
+                                  </span>
+                                )}
+                                {line.flags.map((f) => {
+                                  const def = DIAGNOSTIC_BY_KEY[f];
+                                  const t = TONE_STYLE[def.tone];
+                                  return (
+                                    <span
+                                      key={f}
+                                      style={{
+                                        fontSize: 11,
+                                        padding: '1px 6px',
+                                        borderRadius: 999,
+                                        background: t.bg,
+                                        color: t.fg,
+                                        border: `1px solid ${t.bd}`,
+                                      }}
+                                    >
+                                      {def.label}
+                                    </span>
+                                  );
+                                })}
+                              </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
-                            <span>{line.memberCount} 份证据</span>
-                            <span>分 {line.signal.score5.toFixed(1)}</span>
-                            <span>{line.content.qualified ? '内容达标' : '待补厚'}</span>
-                            <button type="button" style={btnStyle} onClick={() => onMoveStoryline(line)}>
-                              移线
-                            </button>
-                          </div>
-                        </li>
-                      ))}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
+                                <span>{line.memberCount} 份证据</span>
+                                <span>分 {line.signal.score5.toFixed(1)}</span>
+                                <span>{line.content.qualified ? '内容达标' : '待补厚'}</span>
+                                {onToggleLineMembers && (
+                                  <button type="button" style={btnStyle} onClick={() => onToggleLineMembers(line.key)}>
+                                    {expanded ? '收起证据' : '展开证据'}
+                                  </button>
+                                )}
+                                {onMoveStorylineSubject && graph.subjects.length > 0 && (
+                                  <button type="button" style={btnStyle} onClick={() => onMoveStorylineSubject(line)}>
+                                    移到主体
+                                  </button>
+                                )}
+                                <button type="button" style={btnStyle} onClick={() => onMoveStoryline(line)}>
+                                  移线
+                                </button>
+                              </div>
+                            </div>
+
+                            {expanded && (
+                              <div
+                                style={{
+                                  paddingTop: 8,
+                                  borderTop: '1px dashed var(--kb-line, #e5e7eb)',
+                                  fontSize: 12,
+                                }}
+                              >
+                                {expanded.loading && (
+                                  <span style={{ color: 'var(--kb-ink-3, #6b7280)' }}>正在加载故事线证据成员…</span>
+                                )}
+                                {expanded.error && (
+                                  <span role="alert" style={{ color: 'var(--kb-rose, #b91c1c)' }}>
+                                    加载成员失败：{expanded.error}
+                                  </span>
+                                )}
+                                {!expanded.loading && !expanded.error && (expanded.members?.length ?? 0) === 0 && (
+                                  <span style={{ color: 'var(--kb-ink-3, #6b7280)' }}>当前范围下暂无可见证据成员。</span>
+                                )}
+                                {!expanded.loading && expanded.members && expanded.members.length > 0 && (
+                                  <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                    {expanded.members.map((m) => (
+                                      <li key={`${m.kind}:${m.id}`}>
+                                        <span style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)', marginRight: 6 }}>
+                                          [{sourceLabels[m.kind] ?? m.kind}]
+                                        </span>
+                                        {onOpenNode ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => onOpenNode(m.kind, m.id)}
+                                            style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer', fontSize: 12, textAlign: 'left' }}
+                                          >
+                                            {m.title}
+                                          </button>
+                                        ) : (
+                                          <span>{m.title}</span>
+                                        )}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 ))}
