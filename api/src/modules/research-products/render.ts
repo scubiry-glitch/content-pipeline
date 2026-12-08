@@ -81,7 +81,12 @@ export function reportBlocks(r: Run, result: Record<string, any>, annex = false)
       blocks.push(
         {
           heading: t.tier + ' · ' + t.title,
-          lines: [t.mechanism, t.responsible + ' · ' + t.action, cite(t.evidenceIds)],
+          lines: [
+            t.mechanism,
+            ...(t.incremental ? ['本期增量 · ' + t.incremental] : []),
+            t.responsible + ' · ' + t.action,
+            cite(t.evidenceIds),
+          ],
         },
         {
           heading: '选题验收',
