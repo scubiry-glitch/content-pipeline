@@ -12,6 +12,7 @@ import {
   type StoryContext,
 } from './storiesApi';
 import { StoryView, StoryOverview, DocLink, tabs, type Tab } from './StoryViews';
+import { nodeLink } from './NodePages';
 import { GoalEditor, MemberEditor } from './StoryEdits';
 import './stories.css';
 function useStoriesContext() {
@@ -67,7 +68,7 @@ function Feed({ events, ctx, query }: { events: StreamEvent[]; ctx: StoryContext
         <li key={e.key}>
           <time>{e.at?.slice(0, 10) ?? '日期未记录'}</time>
           <div>
-            {e.kind === 'document' ? <DocLink id={e.id} title={e.title} /> : e.title} · {sourceLabels[e.kind]}
+            {e.kind === 'document' ? <DocLink id={e.id} title={e.title} /> : e.title} · <Link to={nodeLink(e.id,e.kind,ctx.scopeId)}>{sourceLabels[e.kind]}节点</Link>
             <p>
               {e.lines.length
                 ? e.lines.map((l) => (

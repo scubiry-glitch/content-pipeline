@@ -193,10 +193,13 @@ it('QC 使用同一诊断口径，显式运行后历史记录可读；已保存�
 it('定时质检逐工作区采集，空工作区的指标分母为 0', async () => {
   const query = vi.fn((sql: string) => fixture.pool.query(sql));
   const withWorkspace = vi.fn(withWorkspaceTx);
+  await fixture.pool.query(readFileSync('src/modules/content-library/migrations/028-content-pipeline-runs.sql','utf8'));
   const day = '2021-06-01';
   const results = await runPipelineQcAll({ query, withWorkspace }, new Date(day + 'T10:00:00Z'));
   expect(query).toHaveBeenCalledTimes(1);
-  expect(withWorkspace.mock.calls.map(([id]) => id).sort()).toEqual([ws, foreign].sort());
+  const runs=(await fixture.pool.query("SELECT workspace_id,counts,status FROM content_pipeline_runs WHERE task='quality_check'")).rows;
+  expect(runs.map(r=>r.workspace_id).sort()).toEqual([ws,foreign].sort());
+  expect(runs.every(r=>r.status==='succeeded' && r.counts.dimensions>0)).toBe(true);
   expect(results.every((r) => !r.error)).toBe(true);
   const { rows } = await fixture.pool.query(
     `SELECT workspace_id, d->'raw' AS raw FROM content_qc_daily

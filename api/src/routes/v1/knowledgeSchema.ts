@@ -85,22 +85,21 @@ const goalFields = { text, revision: integer, confirmedAt: nullableText };
 const decision = object({ kind: kinds, id: text, included: bool });
 const temporal = { const: 'temporal' };
 const number = { type: 'number' };
+const analysisRow = object({
+  id: text,
+  fiveW2H: { type: 'object', additionalProperties: text },
+  consensus: strings,
+  divergence: strings,
+  tensions: strings,
+  claims: list(object({ claim: text, status: text, evidence: text })),
+});
 const storyDetail = object({
   ...lineFields,
   ...storyLabels,
   members: list(object({ ...brief, origins: strings, memberIds: strings })),
   goal: object({ ...goalFields, confirmed: bool }),
   editable: bool,
-  analysis: list(
-    object({
-      id: text,
-      fiveW2H: { type: 'object', additionalProperties: text },
-      consensus: strings,
-      divergence: strings,
-      tensions: strings,
-      claims: list(object({ claim: text, status: text, evidence: text })),
-    }),
-  ),
+  analysis: list(analysisRow),
   causality: object({
     steps: list(object({ at: text, eventIds: strings })),
     edges: list(object({ from: text, to: text, kind: text, lagDays: number, basis: temporal })),
@@ -128,14 +127,14 @@ function readView(
   description: string,
   data: Schema,
   params: typeof listing = [],
-  sourceParam = source,
+  sourceParam: typeof source | null = source,
 ) {
   return {
     get: {
       operationId,
       description,
       security: [{ bearerAuth: [] }, { cookieAuth: [] }],
-      parameters: [workspace, scope, sourceParam, ...params],
+      parameters: [workspace, scope, ...(sourceParam ? [sourceParam] : []), ...params],
       responses: {
         200: {
           description,
@@ -224,6 +223,63 @@ const { requestBody: _unusedRuleBody, ...deleteRule } = graphEdit(
   {},
   object({ id: uuid, deleted: bool }),
 ).patch;
+const runTask = { type: 'string', enum: ['archive_import', 'storyline_rebuild', 'quality_check', 'self_heal'] };
+const runStatus = { type: 'string', enum: ['running', 'succeeded', 'partial', 'failed'] };
+const runRow = object({
+  id: uuid,
+  task: runTask,
+  status: runStatus,
+  startedAt: text,
+  finishedAt: nullableText,
+  counts: { type: 'object', additionalProperties: { type: 'integer', minimum: 0 } },
+});
+const registryConcept = object({
+  id: uuid,
+  name: text,
+  kind: { enum: ['axis', 'topic'] },
+  axis: nullableText,
+  parentId: nullableText,
+});
+const routeRule = {
+  type: 'object',
+  properties: {
+    id: text,
+    subjectId: uuid,
+    topicId: uuid,
+    label: text,
+    priority: integer,
+    subjectsAny: strings,
+    matchAny: strings,
+    excludeAny: strings,
+    goal: text,
+    signal: text,
+  },
+};
+const conceptWrite = {
+  oneOf: [
+    object({ kind: { const: 'topic' }, name: text }),
+    {
+      ...object({
+        kind: { const: 'axis' },
+        axis: { enum: ['people', 'projects', 'knowledge'] },
+        name: text,
+        parentId: uuid,
+      }),
+      required: ['kind', 'axis', 'name'],
+    },
+  ],
+};
+function workspaceRead(operationId: string, description: string, schema: Schema, params: typeof listing = []) {
+  const base = readView(operationId, description, schema).get;
+  return {
+    get: {
+      ...base,
+      parameters: [workspace, ...params],
+      responses: { ...base.responses, 200: { description, content: { 'application/json': { schema } } } },
+    },
+  };
+}
+const createConcept = graphEdit('createWorkspaceConcept', conceptWrite, entry).patch;
 export const knowledgeViewPaths = {
   '/api/v1/knowledge/graph': readView(
     'getKnowledgeGraph',
@@ -383,4 +439,82 @@ export const knowledgeViewPaths = {
       parameters: [...deleteRule.parameters, query('revision', { type: 'integer', minimum: 1 }, true)],
     },
   },
+  '/api/v1/knowledge/documents': readView(
+    'listKnowledgeDocuments',
+    'Visible public cited documents',
+    object({
+      items: list(node),
+      total: integer,
+      limit: integer,
+      offset: integer,
+      editable: bool,
+      lines: list(lineLink),
+    }),
+    [
+      ...storyFilters,
+      query('membership', { enum: ['assigned', 'unassigned'] }),
+      query('pinned', { enum: ['true', 'false'] }),
+    ],
+    null,
+  ),
+  '/api/v1/knowledge/nodes/{id}/evidence': readView(
+    'getKnowledgeNodeEvidence',
+    'Typed source evidence and confirmed storyline membership',
+    object({
+      node,
+      summary: text,
+      points: list(object({ unit: text, index: integer, text })),
+      upstream: list(object({ id: text, label: text })),
+      analysis: analysisRow,
+      lines: list(object({ key: text, label: text, subjects: strings })),
+      choices: list(lineLink),
+      editable: bool,
+    }),
+    [id, query('kind', kinds, true)],
+    null,
+  ),
+  '/api/v1/knowledge/documents/{id}/pin': graphEdit(
+    'pinKnowledgeDocument',
+    object({ pinned: bool }),
+    object({ id: text, pinned: bool }),
+    true,
+  ),
+  '/api/v1/knowledge/concepts': {
+    ...workspaceRead(
+      'listWorkspaceConcepts',
+      'Confirmed private concepts, mounts and route seeds',
+      object({
+        entries: list(registryConcept),
+        mounts: list(object({ topic_id: uuid, node_id: uuid })),
+        rules: list(routeRule),
+      }),
+    ),
+    post: { ...createConcept, parameters: [{ ...workspace, required: true }] },
+  },
+  '/api/v1/knowledge/concepts/{id}': graphEdit('renameWorkspaceConcept', object({ name: text }), entry),
+  '/api/v1/knowledge/concepts/{id}/mounts': graphEdit(
+    'setWorkspaceConceptMount',
+    object({ nodeId: uuid, active: bool }),
+    object({ topicId: uuid, nodeId: uuid, active: bool }),
+  ),
+  '/api/v1/knowledge/runs': workspaceRead(
+    'listContentPipelineRuns',
+    'Actual attempts and separately attributed daily QC and consumption receipts',
+    object({
+      tracking: bool,
+      total: integer,
+      runs: list(runRow),
+      latest: list(runRow),
+      daily: list(
+        object({ day: text, status: text, overall: { type: ['number', 'string', 'null'] }, computedAt: text }),
+      ),
+      receipts: list(object({ count: integer, latest: text })),
+    }),
+    [
+      ...listing.slice(1),
+      query('task', runTask),
+      query('status', runStatus),
+      query('days', { type: 'integer', minimum: 1, maximum: 366 }),
+    ],
+  ),
 };

@@ -11,20 +11,21 @@ function text(v: unknown) {
 function object(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
-function strings(v: unknown) {
-  return Array.isArray(v) ? v.map(text).filter(Boolean) : [];
+function strings(v: unknown, key: string) {
+  return Array.isArray(v) ? v.map((item) => text(item) || text(object(item)[key])).filter(Boolean) : [];
 }
-function analysis(id: string, raw: unknown) {
+export function nodeAnalysis(id: string, raw: unknown) {
   const e = object(raw),
     five = object(e.fiveW2H),
     map = object(e.consensusMap),
     claims = object(e.factCheck).claims;
+  const values = fields.map((k) => [k, text(five[k]) || text(object(five[k]).value)]);
   return {
     id,
-    fiveW2H: Object.fromEntries(fields.filter((k) => text(five[k])).map((k) => [k, text(five[k])])),
-    consensus: strings(map.consensus),
-    divergence: strings(map.divergence),
-    tensions: strings(map.tensions),
+    fiveW2H: Object.fromEntries(values.filter(([, value]) => value)),
+    consensus: strings(map.consensus, 'point'),
+    divergence: strings(map.divergence, 'topic'),
+    tensions: strings(map.tensions, 'topic'),
     claims: Array.isArray(claims)
       ? claims
           .map(object)
@@ -177,7 +178,7 @@ export async function storylineDetail(
       ).rows
     : [];
   const cites = rows
-    .map((r) => analysis(r.id, r.enrichment))
+    .map((r) => nodeAnalysis(r.id, r.enrichment))
     .filter(
       (r) =>
         Object.keys(r.fiveW2H).length ||

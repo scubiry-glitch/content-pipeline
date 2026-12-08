@@ -1,0 +1,248 @@
+import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { act, create } from 'react-test-renderer';
+import { expect, it, vi } from 'vitest';
+import { RunsPage } from '../src/apps/knowledge/RunsPage';
+const session = vi.hoisted(() => ({ workspaceId: 'alpha', loading: false }));
+vi.mock('../src/shared/workspaceContext', () => ({ useWorkspaceContext: () => session }));
+it('运行页切换工作区时清掉旧记录，并明确展示旧库状态', async () => {
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', async (input: string) => {
+    urls.push(input);
+    const tracked = input.includes('workspaceId=alpha');
+    return new Response(
+      JSON.stringify({
+        tracking: tracked,
+        total: tracked ? 1 : 0,
+        runs: tracked
+          ? [
+              {
+                id: 'r',
+                task: 'self_heal',
+                status: 'failed',
+                startedAt: '2026-12-07T00:00:00Z',
+                finishedAt: '2026-12-07T00:00:01Z',
+                counts: {},
+              },
+            ]
+          : [],
+        latest: [],
+        daily: [],
+        receipts: [],
+      }),
+    );
+  });
+  let root!: ReturnType<typeof create>;
+  const view = () => (
+    <MemoryRouter>
+      <RunsPage />
+    </MemoryRouter>
+  );
+  try {
+    await act(async () => {
+      root = create(view());
+    });
+    expect(JSON.stringify(root.toJSON())).toContain('2026-12-07');
+    session.workspaceId = 'beta';
+    await act(async () => {
+      root.update(view());
+    });
+    expect(JSON.stringify(root.toJSON())).not.toContain('2026-12-07');
+    expect(JSON.stringify(root.toJSON())).toContain('尚未启用运行记录');
+    expect(urls.at(-1)).toContain('workspaceId=beta');
+  } finally {
+    act(() => root?.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+it('文档页按范围读取，设为关键和移出故事线后刷新，详情保留来源类型', async () => {
+  const { DocumentsPage, NodePage } = await import('../src/apps/knowledge/NodePages');
+  const { Route, Routes } = await import('react-router-dom');
+  session.workspaceId = 'one';
+  const node = {
+    id: 'a',
+    kind: 'document',
+    title: '验收文档',
+    signalTier: 'medium',
+    pinned: false,
+    lineKeys: ['line'],
+    subjects: [],
+  };
+  const calls: { path: string; method: string; body: any }[] = [];
+  vi.stubGlobal('fetch', async (input, init) => {
+    const u = new URL(input, 'http://local'),
+      body = init.body && JSON.parse(init.body);
+    expect(u.searchParams.get('workspaceId')).toBe('one');
+    expect(u.searchParams.get('scopeId')).toBe('scope');
+    calls.push({ path: u.pathname, method: init.method, body });
+    if (init.method === 'PATCH') {
+      if (u.pathname.endsWith('/pin')) node.pinned = body.pinned;
+      else node.lineKeys = body.included ? ['line'] : [];
+      return new Response('{}');
+    }
+    const lines = node.lineKeys.map((key) => ({ key, label: '验收线', subjects: ['试点主体'] }));
+    if (u.pathname.endsWith('/evidence')) {
+      expect(u.searchParams.get('kind')).toBe('document');
+      return new Response(
+        JSON.stringify({
+          data: {
+            node,
+            editable: true,
+            lines,
+            choices: [{ key: 'line', label: '验收线' }],
+            points: [{ unit: 'paragraph', index: 1, text: '实际原文' }],
+            summary: '',
+            upstream: [],
+            analysis: { fiveW2H: {}, consensus: [], divergence: [], tensions: [], claims: [] },
+          },
+        }),
+      );
+    }
+    return new Response(JSON.stringify({ data: { items: [node], total: 1, editable: true, lines } }));
+  });
+  let root!: ReturnType<typeof create>;
+  const click = async (label: string) =>
+    act(async () => {
+      await root.root
+        .findAllByType('button')
+        .find((b) => b.children.includes(label))!
+        .props.onClick();
+    });
+  try {
+    await act(async () => {
+      root = create(
+        <MemoryRouter initialEntries={['/knowledge/documents?scopeId=scope']}>
+          <DocumentsPage />
+        </MemoryRouter>,
+      );
+    });
+    expect(root.root.findAllByType('a').map((a) => a.props.href)).toContain(
+      '/knowledge/nodes/a?kind=document&scopeId=scope',
+    );
+    await click('设为关键');
+    expect(node.pinned).toBe(true);
+    await click('从此线移出');
+    expect(node.lineKeys).toHaveLength(0);
+    act(() => root.unmount());
+    await act(async () => {
+      root = create(
+        <MemoryRouter initialEntries={['/knowledge/nodes/a?scopeId=scope&kind=document']}>
+          <Routes>
+            <Route path="/knowledge/nodes/:id" element={<NodePage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+    expect(JSON.stringify(root.toJSON())).toContain('实际原文');
+    await click('确认纳入');
+    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
+      { pinned: true },
+      { id: 'a', kind: 'document', included: false },
+      { id: 'a', kind: 'document', included: true },
+    ]);
+  } finally {
+    act(() => root?.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+it('概念页通过工作区入口新增议题、改名、挂载并撤回', async () => {
+  const { ConceptsPage } = await import('../src/apps/knowledge/ConceptsPage');
+  session.workspaceId = 'two';
+  const entries = [{ id: 'axis', name: '交付', kind: 'axis', axis: 'projects', parentId: null }];
+  let mounts: object[] = [];
+  vi.stubGlobal('fetch', async (input, init) => {
+    const u = new URL(input, 'http://local');
+    expect(u.searchParams.get('workspaceId')).toBe('two');
+    const body = init.body && JSON.parse(init.body);
+    if (init.method === 'POST') {
+      entries.push({ id: 'topic', name: body.name, kind: 'topic', axis: null as any, parentId: null });
+      return new Response('{"id":"topic"}');
+    }
+    if (init.method === 'PATCH') {
+      if (u.pathname.endsWith('/mounts')) mounts = body.active ? [{ topic_id: 'topic', node_id: 'axis' }] : [];
+      else entries[1].name = body.name;
+      return new Response('{}');
+    }
+    return new Response(JSON.stringify({ entries, mounts, rules: [] }));
+  });
+  let root!: ReturnType<typeof create>;
+  try {
+    await act(async () => {
+      root = create(
+        <MemoryRouter>
+          <ConceptsPage />
+        </MemoryRouter>,
+      );
+    });
+    const change = (i: number, v: string) =>
+      act(() => root.root.findAllByType('input')[i].props.onChange({ target: { value: v } }));
+    const submit = async (i: number) =>
+      act(async () => {
+        root.root.findAllByType('form')[i].props.onSubmit({ preventDefault() {} });
+      });
+    change(1, '验收议题');
+    await submit(0);
+    change(2, '交付议题');
+    await submit(1);
+    expect(entries[1].name).toBe('交付议题');
+    for (const label of ['确认挂载', '移出挂载']) {
+      await act(async () => {
+        await root.root
+          .findAllByType('button')
+          .find((b) => b.children.includes(label))!
+          .props.onClick();
+      });
+      expect(mounts.length).toBe(label === '确认挂载' ? 1 : 0);
+    }
+  } finally {
+    act(() => root?.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+it('入库页从四个本地接口取数，跨页时分别保留关键引用和失败记录的游标', async () => {
+  const { IngestPage } = await import('../src/apps/knowledge/IngestPage');
+  const calls: URL[] = [];
+  vi.stubGlobal('fetch', async (input) => {
+    const u = new URL(input, 'http://local');
+    calls.push(u);
+    const page = u.pathname.split('/').at(-1);
+    const data =
+      page === 'progress'
+        ? {
+            meeting: { ingested: 2 },
+            document: { ingested: 4, archiveRecords: 5, cited: 2, factsDeferred: 2 },
+            discussion: { ingested: 0, sourceConnected: false },
+          }
+        : page === 'daily'
+          ? [{ day: '2026-12-01', meeting: 1, document: 2, discussion: 0 }]
+          : page === 'pins' && !Number(u.searchParams.get('offset'))
+            ? Array.from({ length: 26 }, (_, i) => ({ origin: '115', key: 'pin' + i, status: 'unresolved' }))
+            : [];
+    return new Response(JSON.stringify(data));
+  });
+  let root!: ReturnType<typeof create>;
+  try {
+    await act(async () => {
+      root = create(
+        <MemoryRouter>
+          <IngestPage />
+        </MemoryRouter>,
+      );
+    });
+    expect(calls.map((u) => u.pathname.split('/').at(-1)).sort()).toEqual([
+      'daily',
+      'failures',
+      'pins',
+      'progress',
+    ]);
+    expect(JSON.stringify(root.toJSON())).toContain('尚未连接');
+    const next = root.root.findAllByType('button').filter((b) => b.children.includes('下一页'));
+    expect(next[1].props.disabled).toBe(true);
+    await act(async () => next[0].props.onClick());
+    expect(calls.at(-1)?.pathname).toMatch(/\/pins$/);
+    expect(calls.at(-1)?.searchParams.get('offset')).toBe('25');
+  } finally {
+    act(() => root?.unmount());
+    vi.unstubAllGlobals();
+  }
+});

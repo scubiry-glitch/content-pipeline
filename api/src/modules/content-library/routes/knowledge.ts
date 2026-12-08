@@ -7,6 +7,9 @@ import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { createNode, listNodes, renameNode, setDocumentPin } from '../taxonomy/nodes.js';
 
 async function knowledgeRequest<T>(req: FastifyRequest, reply: FastifyReply, run: (ws: string) => Promise<T>) {
+  const requested = (req.query as { workspaceId?: string } | undefined)?.workspaceId;
+  if (requested && req.auth?.workspace && requested !== req.auth.workspace.id)
+    return reply.code(403).send({ message: '请求的工作区与当前会话不一致' });
   const workspaceId = req.auth?.workspace?.id;
   if (!workspaceId) return reply.code(403).send({ message: '请选择工作区' });
   try {
@@ -24,9 +27,6 @@ async function knowledgeRequest<T>(req: FastifyRequest, reply: FastifyReply, run
 
 export function inKnowledgeWorkspace<T>(req: FastifyRequest, reply: FastifyReply,
   run: (db: PoolClient, workspaceId: string) => Promise<T>) {
-  const requested = (req.query as { workspaceId?: string } | undefined)?.workspaceId;
-  if (requested && req.auth?.workspace && requested !== req.auth.workspace.id)
-    return reply.code(403).send({ message: '请求的工作区与当前会话不一致' });
   return knowledgeRequest(req, reply, ws => withWorkspaceTx(ws, db => run(db, ws)));
 }
 
@@ -40,7 +40,7 @@ import { assignStorylineTopic, readStorylineEvidence } from '../storylines/topic
 import { readStorylineDiagnostics } from '../storylines/diagnosticRepository.js';
 import { readAggregation } from '../storylines/aggregationRepository.js';
 import { routerLlm } from '../storylines/routerLlm.js';
-import { listQcDaily, runPipelineQcForWorkspace } from '../qc/runner.js';
+import { listQcDaily, runRecordedQc } from '../qc/runner.js';
 import { QC_DIMENSIONS } from '../qc/dimensions.js';
 import type { LLMAdapter } from '../types.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
@@ -164,7 +164,7 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
     dimensions: QC_DIMENSIONS,
     days: await listQcDaily(db, ws, z.object({ days: z.coerce.number().int().min(1).max(90).default(14) }).parse(req.query).days),
   })));
-  app.post('/qc/run', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => runPipelineQcForWorkspace(db, ws)));
+  app.post('/qc/run', (req, reply) => knowledgeRequest(req, reply, ws => runRecordedQc(ws, new Date(), withWorkspaceTx)));
 
   // 能力 × 项目矩阵（ADR-006 P4.5）
   app.get('/matrix/capability-project', (req, reply) => inKnowledgeWorkspace(req, reply, buildCapabilityMatrix));

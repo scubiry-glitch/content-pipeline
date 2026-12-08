@@ -7,3 +7,8 @@ export { QcCardPage } from './QcCardPage';
 export { knowledgeApi } from './knowledgeApi';
 
 export { TimelinePage } from './TimelinePage';
+
+export { DocumentsPage, NodePage } from './NodePages';
+export { ConceptsPage } from './ConceptsPage';
+export { IngestPage } from './IngestPage';
+export { RunsPage } from './RunsPage';

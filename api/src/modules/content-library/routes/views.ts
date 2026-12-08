@@ -1,3 +1,6 @@
+import { editorialReady } from '../storylines/editorial.js';
+import { nodeEvidence } from '../views/nodeEvidence.js';
+import { registerOperations } from './operations.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
@@ -54,6 +57,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
       });
     });
   }
+  registerOperations(app);
   registerGraphActions(app);
   registerStorylineEdits(app);
   registerTimelineRules(app);
@@ -107,6 +111,41 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
   register('/timeline/rules', discussions, (p, _q, _req, db, ws) => discussionRuleView(db, ws, p));
   register('/timeline/chains', discussions,
     (p, _q, _req, db, ws) => discussionChains(db, ws, p));
+  const documents = listing
+    .omit({ source: true })
+    .extend({
+      tier: z.enum(['low', 'mid', 'high']).optional(),
+      membership: z.enum(['assigned', 'unassigned']).optional(),
+      pinned: z.enum(['true', 'false']).optional(),
+    });
+  register('/documents', documents, async (p, q, _req, db) => {
+    const search = q.q?.toLowerCase();
+    const matched = p.nodes.filter(
+      (n) =>
+        n.kind === 'document' &&
+        (!search || n.title.toLowerCase().includes(search) || n.id === q.q) &&
+        (!q.tier || (n.signalTier === 'medium' ? 'mid' : n.signalTier) === q.tier) &&
+        (!q.membership || (q.membership === 'assigned') === !!n.lineKeys.length) &&
+        (q.pinned === undefined || n.pinned === (q.pinned === 'true')),
+    );
+    const items = matched.slice(q.offset, q.offset + q.limit);
+    const keys = new Set(items.flatMap((item) => item.lineKeys));
+    return {
+      data: {
+        items,
+        total: matched.length,
+        offset: q.offset,
+        limit: q.limit,
+        editable: await editorialReady(db),
+        lines: p.lines.filter((line) => keys.has(line.key)).map(({ key, label }) => ({ key, label })),
+      },
+      meta: p.meta(items),
+    };
+  });
+  register('/nodes/:id/evidence', nodeDetail.omit({ source: true }), (p, q, req, db, ws) => {
+    const node = p.nodeByKey.get(sourceKey({ kind: q.kind, id: idOf(req) }));
+    return node && nodeEvidence(db, ws, p, node);
+  });
   register('/nodes', listing, (p, q) => {
     const matched = p.nodes.filter((n) => !q.q || n.id === q.q || n.title.toLowerCase().includes(q.q.toLowerCase()));
     const items = matched.slice(q.offset, q.offset + q.limit);
