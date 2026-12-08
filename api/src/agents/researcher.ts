@@ -7,8 +7,11 @@ import { query } from '../db/connection';
 import { ResearchReport, CleanData, Insight, AnalysisResult, OutlineSection } from '../types/index.js';
 import { getWebSearchService, SearchResult } from '../services/webSearch.js';
 import { getResearcherContext } from './contentLibraryContext.js';
+import {withWorkspaceTx} from '../kernel/workspace/withWorkspace.js';
+import {readWorkspaceSources} from './workspaceResearchSources.js';
 
 export interface ResearcherInput {
+  workspaceId?: string;
   topicId: string;
   topic: string;
   outline: any[];
@@ -39,6 +42,22 @@ interface CoverageReport {
 }
 
 export class ResearchAgent extends BaseAgent {
+  /** Study jobs already have a frozen, workspace-scoped evidence set. */
+  static async analyzeWorkspaceEvidence(
+    workspaceId: string,
+    evidence: ReadonlyArray<{id:string; title:string; quote:string; origin:string; verification:string}>,
+    topic: string,
+    generateJson: (task:string, instructions:string, data:unknown)=>Promise<unknown>,
+  ) {
+    if (!workspaceId || !evidence.length) throw new Error('专题研究缺少工作区或证据');
+    const first = await generateJson('analysis',
+      '梳理研究全貌，按章节列出结论、所引证据 ID、互相独立的原始信源和仍待解释的差异。输出 {sections:[],gaps:[]}。',
+      {topic, evidence});
+    return generateJson('analysis',
+      '逐项核对第一轮缺口，寻找相反证据，给出可检验的机制，清楚标注未解决问题。输出 {sections:[],gaps:[],counterarguments:[]}。',
+      {topic, evidence, first});
+  }
+
   constructor(llmRouter: LLMRouter) {
     super('ResearchAgent', llmRouter);
   }
@@ -62,7 +81,7 @@ export class ResearchAgent extends BaseAgent {
 
       // 内容库: topic 全局检索
       if (useAssetLibrary) {
-        const globalAssets = await this.searchAssetLibrary(input.topic);
+        const globalAssets = await this.searchAssetLibrary(input.topic,input.workspaceId);
         dataPackage.push(...this.assetsToCleanData(globalAssets));
         this.log('info', `Round 1: Found ${globalAssets.length} assets from global search`);
       }
@@ -83,7 +102,7 @@ export class ResearchAgent extends BaseAgent {
         // 内容库: 用章节的 coreQuestion 做语义检索
         if (useAssetLibrary) {
           const queryText = section.coreQuestion || section.title;
-          const sectionAssets = await this.searchAssetLibrary(queryText);
+          const sectionAssets = await this.searchAssetLibrary(queryText,input.workspaceId);
           const newAssets = this.assetsToCleanData(sectionAssets, section.title);
           dataPackage.push(...newAssets);
         }
@@ -129,7 +148,7 @@ export class ResearchAgent extends BaseAgent {
       const analysis = await this.analyzeData(input.topic, dataPackage);
 
       this.log('info', 'Generating insights');
-      const insights = await this.generateInsights(input.topic, analysis, dataPackage);
+      const insights = await this.generateInsights(input.topic, analysis, dataPackage, input.workspaceId);
 
       this.log('info', 'Saving research report');
       const reportId = await this.saveReport(input.topicId, dataPackage, analysis, insights);
@@ -138,7 +157,7 @@ export class ResearchAgent extends BaseAgent {
       const assetIds = dataPackage
         .filter(d => d.metadata?.assetId)
         .map(d => d.metadata.assetId as string);
-      if (assetIds.length > 0) {
+      if (assetIds.length > 0 && !input.workspaceId) {
         await this.updateAssetWeights(assetIds);
       }
 
@@ -268,7 +287,11 @@ export class ResearchAgent extends BaseAgent {
   /**
    * 章节级内容库检索 — 用章节问题而非全局 topic
    */
-  private async searchAssetLibrary(queryText: string): Promise<any[]> {
+  private async searchAssetLibrary(queryText: string, workspaceId?:string): Promise<any[]> {
+    if(workspaceId){
+      const rows=await withWorkspaceTx(workspaceId,db=>readWorkspaceSources(db,workspaceId,[queryText],new Date().toISOString(),5));
+      return rows.map(row=>({...row,content_type:'workspace_asset',source:row.title}));
+    }
     try {
       const embedding = await this.llmRouter.embed(queryText);
 
@@ -494,10 +517,10 @@ ${realData.slice(0, 15).map((d, i) => `
   private async generateInsights(
     topic: string,
     analysis: AnalysisResult,
-    dataPackage: CleanData[]
+    dataPackage: CleanData[], workspaceId?:string
   ): Promise<Insight[]> {
     // v7.1: 注入 Content Library ⑤⑥⑦⑨ 产出物
-    const clContext = await getResearcherContext(topic).catch(() => '');
+    const clContext = await getResearcherContext(topic,undefined,workspaceId).catch(() => '');
 
     const prompt = `基于分析结果，生成研究洞察。
 ${clContext}

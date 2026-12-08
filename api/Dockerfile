@@ -4,7 +4,11 @@ FROM node:18-alpine
 # Install dependencies
 RUN apk add --no-cache \
     curl \
-    postgresql-client
+    postgresql-client \
+    chromium \
+    poppler-utils \
+    font-noto-cjk
+ENV RESEARCH_CHROME_BIN=/usr/bin/chromium
 
 # Set working directory
 WORKDIR /app
@@ -21,6 +25,7 @@ COPY dist ./dist
 COPY src/modules/meeting-notes/migrations ./meeting-notes-migrations
 COPY src/modules/content-library/migrations ./content-library-migrations
 COPY src/db/migrations/050-kernel-registry.sql ./kernel-migrations/
+COPY src/db/migrations/052-workspace-research.sql ./kernel-migrations/
 COPY src/modules/ceo/migrations ./ceo-migrations
 COPY src/db/migrations/048-ceo-l4-incremental.sql src/db/migrations/049-confidentiality-and-egress-audit.sql ./ceo-migrations/
 

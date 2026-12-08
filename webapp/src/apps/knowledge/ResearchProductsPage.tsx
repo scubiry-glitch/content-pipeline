@@ -1,0 +1,439 @@
+import { useCallback, useEffect, useState } from 'react';
+import client, { BASE_URL } from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
+import { KnowledgeNavBar } from './KnowledgeNavBar';
+import './research-products.css';
+
+const root = '/research-products';
+const names: Record<string, string> = { learning: '深度学习', 'credit-daily': '消费金融日报' };
+const states: Record<string, string> = {
+  queued: '等待处理',
+  running: '生成中',
+  awaiting_card: '等待立项确认',
+  awaiting_final: '等待终稿确认',
+  ready: '已验收',
+  failed: '执行失败',
+  sending: '发送中 / 待对账',
+  uncertain: '发送结果待核对',
+  delivered: '已送达',
+  rejected: '发送被拒绝',
+};
+interface Config {
+  enabled: boolean;
+  owner: string;
+  scope: string;
+  rules: string;
+  timezone: string;
+  scheduledAt: string | null;
+  cutoff: string;
+  channels: string[];
+  delivery: { mode: 'shadow' | 'live'; account: string | null; chat: string | null };
+  approverRoles: string[];
+  [key: string]: unknown;
+}
+interface Product {
+  product: string;
+  config: Config;
+  revision: number;
+}
+interface Run {
+  id: string;
+  issue_date: string;
+  product: string;
+  kind: string;
+  version: number;
+  state: string;
+  error?: string;
+}
+interface Detail extends Run {
+  result: any;
+  input: {
+    config: Config;
+    topic?: { title: string };
+    evidence: { id: string; title: string; origin: string; quote: string }[];
+    gaps?: string[];
+  };
+  artifacts: { name: string }[];
+  receipts: { id: string; state: string; message_id: string | null }[];
+}
+type Action = (f: () => Promise<unknown>) => Promise<void>;
+function ProductSettings({
+  row,
+  save,
+  disabled,
+}: {
+  row: Product;
+  save: (c: Config) => void;
+  disabled: boolean;
+}) {
+  const [c, set] = useState(row.config);
+  useEffect(() => set(row.config), [row.revision, row.product]);
+  return (
+    <details>
+      <summary>产品设置</summary>
+      <div className="research-fields">
+        <label>
+          负责人
+          <input value={c.owner} onChange={(e) => set({ ...c, owner: e.target.value })} />
+        </label>
+        <label>
+          业务范围
+          <input value={c.scope} onChange={(e) => set({ ...c, scope: e.target.value })} />
+        </label>
+        <label>
+          选题或编辑规则
+          <textarea value={c.rules} onChange={(e) => set({ ...c, rules: e.target.value })} />
+        </label>
+        <label>
+          采集方向（每行一项）
+          <textarea
+            value={c.channels.join('\n')}
+            onChange={(e) => set({ ...c, channels: e.target.value.split('\n') })}
+          />
+        </label>
+        <label>
+          时区
+          <input value={c.timezone} onChange={(e) => set({ ...c, timezone: e.target.value })} />
+        </label>
+        <label>
+          截稿时间
+          <input type="time" value={c.cutoff} onChange={(e) => set({ ...c, cutoff: e.target.value })} />
+        </label>
+        <label>
+          定时运行
+          <input
+            type="time"
+            value={c.scheduledAt ?? ''}
+            onChange={(e) => set({ ...c, scheduledAt: e.target.value || null })}
+          />
+        </label>
+        <label>
+          交付方式
+          <select
+            value={c.delivery.mode}
+            onChange={(e) =>
+              set({ ...c, delivery: { ...c.delivery, mode: e.target.value as 'shadow' | 'live' } })
+            }
+          >
+            <option value="shadow">仅生成和验收</option>
+            <option value="live">正式投递</option>
+          </select>
+        </label>
+        <label>
+          飞书账号
+          <input
+            value={c.delivery.account ?? ''}
+            onChange={(e) => set({ ...c, delivery: { ...c.delivery, account: e.target.value || null } })}
+          />
+        </label>
+        <label>
+          目标群 ID
+          <input
+            value={c.delivery.chat ?? ''}
+            onChange={(e) => set({ ...c, delivery: { ...c.delivery, chat: e.target.value || null } })}
+          />
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={c.enabled}
+            onChange={(e) => set({ ...c, enabled: e.target.checked })}
+          />
+          启用产品
+        </label>
+        <button
+          disabled={disabled}
+          onClick={() => save({ ...c, channels: c.channels.map((s) => s.trim()).filter(Boolean) })}
+        >
+          保存设置
+        </button>
+      </div>
+    </details>
+  );
+}
+function Body({ r, action, select }: { r: Detail; action: Action; select: (id: string) => void }) {
+  const [note, setNote] = useState('');
+  const { currentWorkspace } = useAuth();
+  const admin = currentWorkspace?.role !== 'member';
+  const canDecide = r.input.config.approverRoles.includes(currentWorkspace?.role ?? '');
+  const stage = r.state === 'awaiting_card' ? 'card' : 'final';
+  const post = (s: string, body: unknown = {}) => client.post(root + '/runs/' + r.id + '/' + s, body);
+  const decide = (accept: boolean) =>
+    action(() => post('decision', { stage, accept, digest: r.result.approvalDigest, note }));
+  return (
+    <article>
+      <h2>
+        {r.input.topic?.title ?? names[r.product]} · {r.issue_date}
+      </h2>
+      <p>
+        {states[r.state]} · v{r.version}
+      </p>
+      {r.error && <p role="alert">{r.error}</p>}
+      {r.state === 'failed' && <button onClick={() => action(() => post('retry'))}>重试本期</button>}
+      {r.result.topics?.map((t: any) => (
+        <section key={t.key}>
+          <h3>
+            {t.tier} · {t.title}
+          </h3>
+          <p>{t.mechanism}</p>
+          <p>
+            {t.responsible} · {t.action}
+          </p>
+          <details>
+            <summary>选题依据</summary>
+            {Object.entries(t.gates).map(([k, g]: [string, any]) => (
+              <p key={k}>
+                {k} {g.status} · {g.reason}
+              </p>
+            ))}
+            <p>{t.incremental}</p>
+          </details>
+          <button
+            disabled={r.state !== 'ready'}
+            onClick={() =>
+              action(async () => {
+                const task: any = await post('select', { key: t.key });
+                select(task.id);
+              })
+            }
+          >
+            选中深挖
+          </button>
+        </section>
+      ))}
+      {r.result.rejected?.length > 0 && (
+        <details>
+          <summary>观察及淘汰记录</summary>
+          {r.result.rejected.map((t: any, i: number) => (
+            <p key={i}>
+              {t.title} · {t.reason}
+            </p>
+          ))}
+        </details>
+      )}
+      {r.result.card && (
+        <section>
+          <h3>立项论点卡</h3>
+          <p>{r.result.card.claim}</p>
+          <p>
+            {r.result.card.decision} · {r.result.card.counterargument}
+          </p>
+          {r.result.card.figures.map((f: any, i: number) => (
+            <p key={i}>
+              {f.metric} · {f.basis}
+            </p>
+          ))}
+          {r.result.card.gaps.map((g: string) => (
+            <p key={g}>待补证 · {g}</p>
+          ))}
+        </section>
+      )}
+      {r.result.draft && (
+        <section>
+          <h3>{r.result.draft.title}</h3>
+          <p>{r.result.draft.summary.text}</p>
+          <details>
+            <summary>评审记录</summary>
+            {r.result.reviews.map((v: any) => (
+              <section key={v.round}>
+                <h4>第 {v.round} 轮</h4>
+                {v.experts.flatMap((e: any) =>
+                  e.questions.map((q: any, i: number) => (
+                    <p key={e.role + i}>
+                      {e.role} · {q.question} {q.suggestion}
+                    </p>
+                  )),
+                )}
+              </section>
+            ))}
+          </details>
+        </section>
+      )}
+      {r.artifacts.map((a) => (
+        <a
+          key={a.name}
+          href={BASE_URL.replace(/\/$/, '') + root + '/runs/' + r.id + '/files/' + a.name}
+          download
+        >
+          {a.name}
+        </a>
+      ))}
+      {canDecide && ['awaiting_card', 'awaiting_final'].includes(r.state) && (
+        <section>
+          <label>
+            确认或修订意见
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          <button onClick={() => decide(true)}>{stage === 'card' ? '确认立项' : '确认终稿'}</button>
+          <button disabled={!note.trim()} onClick={() => decide(false)}>
+            退回修订
+          </button>
+        </section>
+      )}
+      {!!r.input.evidence?.length && (
+        <details>
+          <summary>本期证据（{r.input.evidence.length}）</summary>
+          {r.input.evidence.map((e) => (
+            <p key={e.id}>
+              {e.title} · {e.origin}
+              <br />
+              {e.quote}
+            </p>
+          ))}
+        </details>
+      )}
+      {r.input.gaps?.map((g) => (
+        <p key={g}>待核验 · {g}</p>
+      ))}
+      {r.receipts.map((row) => (
+        <p key={row.id}>
+          {states[row.state]} {row.message_id ?? ''}{' '}
+          {admin && ['uncertain', 'sending'].includes(row.state) && (
+            <button
+              onClick={() => {
+                const messageId = window.prompt('填入已核对的飞书消息 ID');
+                if (messageId) void action(() => post('reconcile', { receipt: row.id, messageId }));
+              }}
+            >
+              登记已核实回执
+            </button>
+          )}
+        </p>
+      ))}
+      {canDecide &&
+        r.state === 'ready' &&
+        r.input.config.delivery.mode === 'live' &&
+        (!r.receipts.length || r.receipts.every((row) => row.state === 'rejected')) && (
+          <button
+            onClick={() => {
+              if (window.confirm('确认此次投递的内容和目标群？'))
+                void action(() => post('send', { confirmed: true }));
+            }}
+          >
+            确认投递
+          </button>
+        )}
+    </article>
+  );
+}
+function WorkspacePage({ role }: { role: string }) {
+  const [products, setProducts] = useState<Product[]>([]),
+    [runs, setRuns] = useState<Run[]>([]),
+    [selected, select] = useState('');
+  const [detail, setDetail] = useState<Detail | null>(null),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false),
+    [version, refresh] = useState(0);
+  const [day, setDay] = useState(new Date().toLocaleDateString('sv-SE'));
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const [p, list, d]: any[] = await Promise.all([
+          client.get(root + '/products'),
+          client.get(root + '/runs'),
+          selected ? client.get(root + '/runs/' + selected) : null,
+        ]);
+        if (!active) return;
+        const all = [
+          ...p.products,
+          ...Object.entries(p.templates)
+            .filter(([k]) => !p.products.some((x: Product) => x.product === k))
+            .map(([product, config]) => ({ product, config, revision: 0 })),
+        ];
+        setProducts(all);
+        setRuns(list);
+        setDetail(d);
+      } catch (e: any) {
+        if (active) setError(e.response?.data?.message ?? e.message);
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 10000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [selected, version]);
+  const action: Action = useCallback(async (f) => {
+    setBusy(true);
+    setError('');
+    try {
+      await f();
+      refresh((n) => n + 1);
+    } catch (e: any) {
+      setError(e.response?.data?.message ?? e.message);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  return (
+    <main className="research-products">
+      <KnowledgeNavBar />
+      <h1>研究产品</h1>
+      {error && <p role="alert">{error}</p>}
+      <label>
+        报期 <input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+      </label>
+      <div className="research-configs">
+        {products.map((p) => (
+          <article key={p.product}>
+            <h2>{names[p.product]}</h2>
+            <p>
+              {p.config.owner} · {p.config.enabled ? '已启用' : '已停用'}
+            </p>
+            <button
+              disabled={busy || !day || !p.config.enabled}
+              onClick={() =>
+                action(async () => {
+                  const r: any = await client.post(root + '/runs', { product: p.product, date: day });
+                  select(r.id);
+                })
+              }
+            >
+              生成本期
+            </button>
+            {role !== 'member' && (
+              <ProductSettings
+                row={p}
+                disabled={busy}
+                save={(config) =>
+                  void action(() =>
+                    client.put(root + '/products/' + p.product, { config, previous: p.revision }),
+                  )
+                }
+              />
+            )}
+          </article>
+        ))}
+      </div>
+      <div className="research-work">
+        <aside>
+          <h2>运行记录</h2>
+          {runs.length === 0 && <p>当前工作区暂无记录</p>}
+          {runs.map((r) => (
+            <button
+              key={r.id}
+              aria-pressed={r.id === selected}
+              onClick={() => {
+                setDetail(null);
+                select(r.id);
+              }}
+            >
+              {r.issue_date} · {r.kind === 'study' ? '专题研究' : names[r.product]} · {states[r.state]}
+            </button>
+          ))}
+        </aside>
+        {detail && <Body key={detail.id} r={detail} select={select} action={action} />}
+      </div>
+    </main>
+  );
+}
+export function ResearchProductsPage() {
+  const { currentWorkspace } = useAuth();
+  return currentWorkspace ? (
+    <WorkspacePage key={currentWorkspace.id} role={currentWorkspace.role} />
+  ) : (
+    <p>请选择研究工作区。</p>
+  );
+}

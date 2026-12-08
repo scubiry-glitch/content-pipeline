@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { ResearchProductsPage } from './apps/knowledge/ResearchProductsPage';
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { TasksProvider } from './contexts/TasksContext';
 import { SettingsProvider } from './contexts/SettingsContext';
@@ -187,6 +188,7 @@ function App() {
                 <Route path="routes" element={<RoutesRegistryPage />} />
                 <Route path="ingest" element={<IngestProgressPage />} />
                 <Route path="runs" element={<RunsStatusPage />} />
+                <Route path="research-products" element={<ResearchProductsPage />} />
                 <Route path="matrix" element={<CapabilityMatrixPage />} />
                 <Route path="qc" element={<QcCardPage />} />
               </Route>
@@ -283,6 +285,7 @@ function App() {
               <Route path="knowledge/routes" element={<RoutesRegistryPage />} />
               <Route path="knowledge/ingest" element={<IngestProgressPage />} />
               <Route path="knowledge/runs" element={<RunsStatusPage />} />
+              <Route path="knowledge/research-products" element={<ResearchProductsPage />} />
               <Route path="knowledge/matrix" element={<CapabilityMatrixPage />} />
               <Route path="knowledge/qc" element={<WorkspaceQcCardPage />} />
 <Route path="rss-items" element={<RSSItems />} />

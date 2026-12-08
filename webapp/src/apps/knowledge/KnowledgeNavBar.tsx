@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { to: '/knowledge/routes', label: '概念路由' },
   { to: '/knowledge/ingest', label: '入库进度' },
   { to: '/knowledge/runs', label: '运行状况' },
+  { to: '/knowledge/research-products', label: '研究产品' },
   { to: '/knowledge/qc', label: '质检卡' },
 ] as const;
 

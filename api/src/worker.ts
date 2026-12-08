@@ -3,6 +3,8 @@
 
 import { getQueue } from './utils/queue-manager.js';
 import { PipelineService } from './services/pipeline.js';
+import { query } from './db/connection.js';
+import { withWorkspaceTx } from './kernel/workspace/withWorkspace.js';
 
 console.log('[Worker] Starting task processor...');
 
@@ -12,9 +14,18 @@ const pipelineService = new PipelineService();
 const taskQueue = getQueue('production');
 const outputQueue = getQueue('generate-outputs');
 
+async function workspaceForJob(taskId: string, supplied?: string) {
+  const ws = supplied ?? (await query('SELECT workspace_id FROM tasks WHERE id=$1', [taskId])).rows[0]?.workspace_id;
+  if (!ws) throw new Error('无法确定任务工作区');
+  const owned = await withWorkspaceTx(ws, db=>db.query('SELECT id FROM tasks WHERE workspace_id=$1 AND id=$2',[ws,taskId]));
+  if (!owned.rowCount) throw new Error('任务与队列工作区不符');
+  return ws as string;
+}
+
 // Process production tasks
 taskQueue.process(async (job) => {
-  const { taskId, topic, sourceMaterials } = job.data;
+  const { taskId, topic, workspaceId } = job.data;
+  const workspace = await workspaceForJob(taskId,workspaceId);
   console.log(`[Worker] Processing task ${taskId}: ${topic}`);
 
   try {
@@ -45,11 +56,10 @@ taskQueue.process(async (job) => {
     console.error(`[Worker] Task ${taskId} failed:`, error);
 
     // Update task status to failed
-    const { query } = await import('./db/connection.js');
-    await query(
-      `UPDATE tasks SET status = 'failed', current_stage = 'error', updated_at = NOW() WHERE id = $1`,
-      [taskId]
-    );
+    await withWorkspaceTx(workspace, db=>db.query(
+      `UPDATE tasks SET status = 'failed', current_stage = 'error', updated_at = NOW() WHERE id = $1 AND workspace_id=$2`,
+      [taskId,workspace]
+    ));
 
     throw error;
   }
@@ -57,7 +67,8 @@ taskQueue.process(async (job) => {
 
 // Process output generation tasks
 outputQueue.process(async (job) => {
-  const { taskId } = job.data;
+  const { taskId,workspaceId } = job.data;
+  await workspaceForJob(taskId,workspaceId);
   console.log(`[Worker] Generating output for task ${taskId}`);
 
   try {

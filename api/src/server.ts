@@ -40,6 +40,7 @@ import { workspaceRoutes } from './routes/workspaces.js';
 import { adminUserRoutes } from './routes/admin/users.js';
 import { adminAuditRoutes } from './routes/admin/audit.js';
 import { productionRoutes } from './routes/production.js';
+import { researchRoutes as researchProductRoutes } from './modules/research-products/routes.js';
 import { assetRoutes } from './routes/assets.js';
 import { outputRoutes } from './routes/outputs.js';
 import { rssRoutes } from './routes/rss.js';
@@ -210,6 +211,7 @@ async function main() {
 
   // API routes (v1)
   await fastify.register(productionRoutes, { prefix: '/api/v1/production' });
+  await fastify.register(researchProductRoutes, { prefix: '/api/v1/research-products' });
   await fastify.register(assetRoutes, { prefix: '/api/v1/assets' });
   await fastify.register(outputRoutes, { prefix: '/api/v1/outputs' });
   // 同一父级下挂载 RSS + 会议纪要：避免对同一 prefix 连续 register 时子插件封装导致部分路由未挂到根实例（本地曾出现 meeting-note-sources 404）。

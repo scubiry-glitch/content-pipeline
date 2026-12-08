@@ -21,6 +21,8 @@ export interface SearchResult {
 }
 
 export interface SearchOptions {
+  /** Research publications must record an upstream failure instead of illustrative search results. */
+  verifiedSearchOnly?: boolean;
   query: string;
   maxResults?: number;
   includeContent?: boolean;
@@ -79,6 +81,7 @@ export class WebSearchService {
   private async searchWithTavily(options: SearchOptions, maxResults: number): Promise<SearchResult[]> {
     try {
       const response = await fetch(`${this.baseUrl}/search`, {
+        ...(options.verifiedSearchOnly ? { signal: AbortSignal.timeout(30_000) } : {}),
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -90,6 +93,7 @@ export class WebSearchService {
           search_depth: 'advanced',
           include_answer: true,
           include_raw_content: options.includeContent || false,
+          ...(options.verifiedSearchOnly ? { topic: 'news', time_range: options.filters?.dateRange ?? 'week' } : {}),
         }),
       });
 
@@ -118,6 +122,7 @@ export class WebSearchService {
       });
     } catch (error) {
       console.error('[WebSearch] Tavily search failed:', error);
+      if (options.verifiedSearchOnly) throw error;
       return this.generateMockResults(options, maxResults);
     }
   }
@@ -128,6 +133,7 @@ export class WebSearchService {
   private async searchWithSerper(options: SearchOptions, maxResults: number): Promise<SearchResult[]> {
     try {
       const response = await fetch('https://google.serper.dev/search', {
+        ...(options.verifiedSearchOnly ? { signal: AbortSignal.timeout(30_000) } : {}),
         method: 'POST',
         headers: {
           'X-API-KEY': process.env.SERPER_API_KEY!,
@@ -192,6 +198,7 @@ export class WebSearchService {
       return results.slice(0, maxResults);
     } catch (error) {
       console.error('[WebSearch] Serper search failed:', error);
+      if (options.verifiedSearchOnly) throw error;
       return this.generateMockResults(options, maxResults);
     }
   }

@@ -75,7 +75,13 @@ export async function getPlannerContext(topic: string, domain?: string): Promise
  * Researcher Agent — 研究执行
  * 产出物: ⑤ 关键事实 + ⑥ 实体图谱 + ⑦ 信息增量 + ⑨ 知识卡片
  */
-export async function getResearcherContext(topic: string, domain?: string): Promise<string> {
+export async function getResearcherContext(topic: string, domain?: string, workspaceId?:string): Promise<string> {
+  if(workspaceId){
+    const {withWorkspaceTx}=await import('../kernel/workspace/withWorkspace.js');
+    const {readWorkspaceSources}=await import('./workspaceResearchSources.js');
+    const sources=await withWorkspaceTx(workspaceId,db=>readWorkspaceSources(db,workspaceId,[topic],new Date().toISOString(),8));
+    return sources.map(s=>s.title+' · '+s.content.slice(0,600)).join('\n');
+  }
   if (!isContentLibraryInitialized()) return '';
   const engine = getContentLibraryEngine();
 

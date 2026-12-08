@@ -1,0 +1,233 @@
+import type { PoolClient } from 'pg';
+import { getWebSearchService } from '../../services/webSearch.js';
+import {
+  claimRun,
+  dueIssues,
+  finish,
+  freeze,
+  getProduct,
+  owned,
+  saveEvidence,
+  type Artifact,
+  type Run,
+  type Tx,
+} from './store.js';
+import { compose, generate, type ResearchModel } from './composition.js';
+import { render } from './render.js';
+import { fail } from './contracts.js';
+import { readWorkspaceSources } from '../../agents/workspaceResearchSources.js';
+import { searchChannel } from './publicSearch.js';
+
+export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
+  const gaps: string[] = [];
+  if (r.product === 'learning') {
+    const terms = [r.input.config.scope, ...r.input.config.channels, r.input.topic?.title ?? ''];
+    try {
+      await tx(ws, async (db) => {
+        await owned(db, r);
+        const local = await readWorkspaceSources(db, ws, terms, r.input.cutoff);
+        const ids: string[] = [];
+        for (const asset of local)
+          ids.push(
+            await saveEvidence(db, ws, {
+              entry: {
+                title: asset.title,
+                quote: asset.content,
+                locator: '工作区文档正文节选',
+                origin: 'asset:' + asset.id,
+                observedAt: asset.source_date.toISOString(),
+                channel: '',
+                confidentiality: asset.confidentiality,
+                verification: 'single',
+                figure: '',
+                basis: '',
+              },
+            }),
+          );
+        await db.query(
+          "UPDATE research_runs SET input=jsonb_set(input,'{localEvidenceIds}',$3::jsonb) WHERE workspace_id=$1 AND id=$2",
+          [ws, r.id, JSON.stringify(ids)],
+        );
+        if (!local.length) gaps.push('工作区知识库暂无匹配材料');
+      });
+    } catch {
+      gaps.push('工作区知识库检索未完成');
+    }
+  }
+  for (const channel of r.input.config.channels) {
+    try {
+      const hits = await searchChannel(tx, ws, channel, () =>
+        getWebSearchService().search({
+          query: channel,
+          maxResults: 6,
+          includeContent: true,
+          verifiedSearchOnly: true,
+          filters: { dateRange: 'week' },
+        }),
+      );
+      let found = 0;
+      for (const hit of hits) {
+        const at = hit.publishedAt ? new Date(hit.publishedAt) : null;
+        if (!at || !Number.isFinite(at.getTime()) || at.getTime() > Date.parse(r.input.cutoff)) continue;
+        const content = hit.content || hit.snippet;
+        if (!content || !/^https?:\/\//.test(hit.url)) continue;
+        const host = new URL(hit.url).hostname;
+        const direct =
+          hit.content && r.input.config.primaryDomains.some((d) => host === d || host.endsWith('.' + d));
+        await tx(ws, async (db) => {
+          await owned(db, r);
+          await saveEvidence(db, ws, {
+            publication: {
+              url: hit.url,
+              publisher: hit.source || new URL(hit.url).hostname,
+              publishedAt: at.toISOString(),
+              content: content.slice(0, 200000),
+            },
+            entry: {
+              title: hit.title.slice(0, 4000),
+              quote: content.slice(0, 4000),
+              locator: hit.content ? '检索返回正文' : '检索摘要',
+              figure: '',
+              basis: '',
+              verification: direct ? 'single' : 'pending',
+              confidentiality: 'public',
+              channel,
+              origin: hit.url,
+              observedAt: at.toISOString(),
+            },
+          });
+        });
+        found++;
+      }
+      if (!found) gaps.push(channel + ' · 缺少可核日期和正文的条目');
+    } catch {
+      gaps.push(channel + ' · 检索未完成');
+    }
+  }
+  return gaps;
+}
+export interface WorkerDeps {
+  tx: Tx;
+  model?: ResearchModel;
+  collect?: (ws: string, r: Run, tx: Tx) => Promise<string[]>;
+  render?: (r: Run, result: Record<string, any>, annex?: boolean) => Promise<Artifact[]>;
+}
+export async function processNext(ws: string, deps: WorkerDeps, kind?: Run['kind']) {
+  const run = await deps.tx(ws, (db) => claimRun(db, ws, kind));
+  if (!run) return null;
+  const heartbeat = setInterval(() => {
+    void deps
+      .tx(ws, (db) =>
+        db.query(
+          "UPDATE research_runs SET lease_until=now()+interval '5 minutes' WHERE workspace_id=$1 AND id=$2 AND state='running' AND claim=$3",
+          [ws, run.id, run.claim],
+        ),
+      )
+      .catch(() => {});
+  }, 60000);
+  heartbeat.unref();
+  try {
+    const alreadyFrozen =
+      run.input.evidence?.length &&
+      (run.kind !== 'study' || run.step !== 'draft' || run.result.studyEvidenceFrozen);
+    const gaps = alreadyFrozen ? [] : await (deps.collect ?? collect)(ws, run, deps.tx);
+    const frozen = await deps.tx(ws, (db) => freeze(db, run, gaps));
+    const result: Record<string, any> = await compose(frozen, deps.model ?? generate);
+    const pendingCard = frozen.kind === 'study' && frozen.step === 'card';
+    const needsAnnex = frozen.kind === 'study' && frozen.step === 'draft' && frozen.input.config.fullPackage;
+    const artifacts: Artifact[] = [];
+    if (!pendingCard) {
+      const renderReport = deps.render ?? render;
+      artifacts.push(...(await renderReport(frozen, result, frozen.step === 'annex')));
+    }
+    const state = pendingCard
+      ? 'awaiting_card'
+      : needsAnnex
+        ? 'queued'
+        : frozen.kind === 'study'
+          ? 'awaiting_final'
+          : 'ready';
+    await deps.tx(ws, async (db) => {
+      if (!(await getProduct(db, ws, frozen.product)).config.enabled) fail(409, '执行期间产品已停用');
+      await finish(db, frozen, state, result, artifacts, needsAnnex ? 'annex' : frozen.step);
+    });
+    return { id: run.id, state };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : '研究任务失败';
+    await deps.tx(ws, async (db) => {
+      const params = [ws, run.id, run.claim, message.slice(0, 2000)];
+      const changed = await db.query(
+        "UPDATE research_runs SET state='failed',error=$4,claim=NULL,lease_until=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2 AND claim=$3",
+        params,
+      );
+      if (changed.rowCount)
+        await db.query(
+          "UPDATE research_attempts SET state='failed',error=$4,finished_at=now() WHERE workspace_id=$1 AND run_id=$2 AND claim=$3",
+          params,
+        );
+    });
+    return { id: run.id, state: 'failed', error: message };
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+export async function retry(db: PoolClient, ws: string, id: string, refreshEvidence = false) {
+  // A failed run retains its locked inputs. An empty snapshot must be rebuilt after evidence arrives.
+  const r = await db.query(
+    `UPDATE research_runs r SET state='queued',error=NULL,
+    input=CASE WHEN ($3 AND step<>'annex') OR jsonb_array_length(coalesce(input->'evidence','[]'::jsonb))=0 THEN input-'evidence' ELSE input END
+    WHERE workspace_id=$1 AND id=$2 AND state='failed' AND EXISTS
+    (SELECT 1 FROM research_products p WHERE p.workspace_id=r.workspace_id AND p.product=r.product AND (p.config->>'enabled')::boolean)
+    RETURNING id`,
+    [ws, id, refreshEvidence],
+  );
+  if (!r.rowCount) fail(409, '仅可重试已启用产品的失败任务');
+}
+export function startResearchWorker(
+  deps: WorkerDeps,
+  workspaces: () => Promise<string[]>,
+  deliverReady: (ws: string) => Promise<void>,
+) {
+  let active = false,
+    stopped = false;
+  const running = new Map<string, Promise<unknown>>();
+  function start(key: string, work: () => Promise<unknown>) {
+    if (stopped || running.has(key)) return;
+    running.set(
+      key,
+      work()
+        .catch((e) => console.error('[研究产品]', key, e instanceof Error ? e.message : 'unknown'))
+        .finally(() => running.delete(key)),
+    );
+  }
+  async function tick() {
+    if (active || stopped) return;
+    active = true;
+    try {
+      const ids = await workspaces();
+      for (const ws of ids) {
+        if (stopped) break;
+        try {
+          await deps.tx(ws, (db) => dueIssues(db, ws, new Date()));
+          for (const kind of ['topics', 'daily', 'study'] as const)
+            start(ws + '/' + kind, () => processNext(ws, deps, kind));
+          start(ws + '/delivery', () => deliverReady(ws));
+        } catch (e) {
+          console.error('[研究产品] 工作区运行失败', ws, e instanceof Error ? e.message : 'unknown');
+        }
+      }
+    } catch (e) {
+      console.error('[研究产品] 调度失败', e instanceof Error ? e.message : 'unknown');
+    } finally {
+      active = false;
+    }
+  }
+  const timer = setInterval(() => void tick(), 30000);
+  timer.unref();
+  void tick();
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    await Promise.allSettled(running.values());
+  };
+}

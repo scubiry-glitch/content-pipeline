@@ -196,6 +196,7 @@ export class PipelineService {
     console.log(`[Pipeline] Starting ResearchAgent for ${taskId}, topic: ${task.topic}, sections: ${(outline?.sections || []).length}, dataReqs: ${(outline?.dataRequirements || []).length}`);
     const researchResult = await this.researchAgent.execute({
       topicId: taskId,
+      workspaceId: task.workspace_id,
       topic: task.topic,
       outline: outline?.sections || [],
       dataRequirements: outline?.dataRequirements || [],
