@@ -221,7 +221,7 @@ export async function readCeoGoalBoardAndAggregate(
       });
     }
   } catch {
-    /* 025-storyline-goals.sql 未执行时安全降级 */
+    /* 027-storyline-goals.sql 未执行时安全降级 */
   }
 
   // 读取当前工作区文档的预计算富化结果（factCheck / consensusMap）

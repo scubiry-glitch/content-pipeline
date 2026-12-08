@@ -53,8 +53,8 @@ describe('A4.7 质检历史趋势汇总', () => {
     expect(history.series.map((s) => s.day)).toEqual(['2026-12-06', '2026-12-07', '2026-12-08']);
   });
 
-  it('026-gold-standards.sql 迁移幂等且强制 FORCE RLS', () => {
-    const sqlPath = path.resolve(__dirname, '../../../src/modules/content-library/migrations/026-gold-standards.sql');
+  it('028-gold-standards.sql 迁移幂等且强制 FORCE RLS', () => {
+    const sqlPath = path.resolve(__dirname, '../../../src/modules/content-library/migrations/028-gold-standards.sql');
     const sql = fs.readFileSync(sqlPath, 'utf8');
     expect(sql).toMatch(/CREATE TABLE IF NOT EXISTS content_gold_standards/i);
     expect(sql).toMatch(/ENABLE ROW LEVEL SECURITY/i);

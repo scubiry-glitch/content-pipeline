@@ -101,8 +101,8 @@ describe('A3.4 故事线目标确认防覆盖契约', () => {
     expect(manual2.record.goal).toBe('2026Q4 完成支付通道与存量迁移');
   });
 
-  it('025-storyline-goals.sql 迁移幂等且强制开启 FORCE RLS', () => {
-    const sqlPath = path.resolve(__dirname, '../../../src/modules/content-library/migrations/025-storyline-goals.sql');
+  it('027-storyline-goals.sql 迁移幂等且强制开启 FORCE RLS', () => {
+    const sqlPath = path.resolve(__dirname, '../../../src/modules/content-library/migrations/027-storyline-goals.sql');
     const sql = fs.readFileSync(sqlPath, 'utf8');
     expect(sql).toMatch(/CREATE TABLE IF NOT EXISTS content_storyline_goals/i);
     expect(sql).toMatch(/ENABLE ROW LEVEL SECURITY/i);
