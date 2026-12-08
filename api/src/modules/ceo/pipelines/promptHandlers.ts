@@ -49,29 +49,56 @@ const JSON_ESCAPE_RULE = `
 - 仅输出 JSON, 输出完毕直接结束（不要 "以下是 JSON：" 前导文字）。
 `;
 
-/** 通用 LLM 调用 + 校验流水线 */
-async function invokeAndValidate<T>(
+type InvokeOutcome<T> = { ok: true; out: T; result: CeoLLMInvokeResult } | { ok: false; error: string };
+
+/**
+ * 通用 LLM 调用 + 校验流水线。
+ * 输出非 JSON / 格式校验 / 质量校验不过时，带上失败原因让模型再改一次（CEO_PROMPT_RETRIES，默认 1，0 关闭）：
+ * 2026-12-08 实跑 drift-alert / decisions-capture 都是模型已经生成完才被质量校验拒掉，一次失败就整轮作废。
+ * 模型调用本身报错（超时 / 密钥）不重试。每次调用的 token 都累加进 mn_runs.cost_tokens / metadata.llmCalls。
+ */
+export async function invokeAndValidate<T>(
   deps: CeoEngineDeps,
   def: PromptDef<T>,
   ctx: PromptCtx,
   runId: string,
-): Promise<{ ok: true; out: T; result: CeoLLMInvokeResult } | { ok: false; error: string }> {
+): Promise<InvokeOutcome<T>> {
+  const parsedRetries = Number((process.env.CEO_PROMPT_RETRIES ?? '1').trim());
+  const retries = Number.isFinite(parsedRetries) ? Math.max(0, Math.min(2, Math.floor(parsedRetries))) : 1;
+  let feedback = '';
+  let last: InvokeOutcome<T> & { retryable?: boolean } = { ok: false, error: '[LLM] 未调用' };
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    last = await invokeOnce(deps, def, ctx, runId, feedback);
+    if (last.ok || !last.retryable) break;
+    feedback = `\n\n【上一次输出未通过校验，请针对下面的问题修正后重新输出完整 JSON】\n- ${last.error.slice(0, 600)}`;
+  }
+  if (last.ok) return last;
+  return { ok: false, error: last.error };
+}
+
+async function invokeOnce<T>(
+  deps: CeoEngineDeps,
+  def: PromptDef<T>,
+  ctx: PromptCtx,
+  runId: string,
+  feedback: string,
+): Promise<{ ok: true; out: T; result: CeoLLMInvokeResult } | { ok: false; error: string; retryable: boolean }> {
   if (!deps.llm?.isAvailable()) {
-    return { ok: false, error: '[LLM] 未配置 (设置 CLAUDE_API_KEY/KIMI_API_KEY/OPENAI_API_KEY 任一)' };
+    return { ok: false, retryable: false, error: '[LLM] 未配置 (设置 CLAUDE_API_KEY/KIMI_API_KEY/OPENAI_API_KEY 任一)' };
   }
   let result: CeoLLMInvokeResult;
   try {
     result = await deps.llm.invoke({
       system: def.systemPrompt(ctx) + JSON_ESCAPE_RULE,
       // G4.3：L4 生成项的输入以 L3 视图为准，按 axis 附上所需片段
-      prompt: def.userPrompt(ctx) + renderL3Context(ctx, def.axis),
+      prompt: def.userPrompt(ctx) + renderL3Context(ctx, def.axis) + feedback,
       responseFormat: 'json',
       maxTokens: def.maxTokens ?? 1500,
       temperature: def.temperature ?? 0.6,
       taskTag: def.axis,
     });
   } catch (e) {
-    return { ok: false, error: `[LLM invoke] ${(e as Error).message}` };
+    return { ok: false, retryable: false, error: `[LLM invoke] ${(e as Error).message}` };
   }
   // 记 cost
   await recordLlmCost(deps, runId, result);
@@ -95,6 +122,7 @@ async function invokeAndValidate<T>(
     }
     return {
       ok: false,
+      retryable: true,
       error: `[LLM 输出非 JSON] ${(e as Error).message}; head=${stripped.slice(0, 200)}`,
     };
   }
@@ -102,11 +130,11 @@ async function invokeAndValidate<T>(
   try {
     out = def.outputSchema.parse(parsed);
   } catch (e) {
-    return { ok: false, error: `[zod 校验] ${(e as Error).message}` };
+    return { ok: false, retryable: true, error: `[zod 校验] ${(e as Error).message}` };
   }
   for (const check of def.qualityChecks) {
     const err = check(out, ctx);
-    if (err) return { ok: false, error: `[quality] ${err}` };
+    if (err) return { ok: false, retryable: true, error: `[quality] ${err}` };
   }
   return { ok: true, out, result };
 }
