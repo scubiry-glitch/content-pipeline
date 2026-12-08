@@ -25,6 +25,7 @@ const FILES = [
   'KbPipelineRunsSection.tsx',
   'KbConceptMountsSection.tsx',
   'QcCardPage.tsx',
+  'KbGoldQcSection.tsx',
   '../../shared/ViewMetaBar.tsx',
 ];
 
