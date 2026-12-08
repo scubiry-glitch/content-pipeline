@@ -57,6 +57,23 @@ describe('WHY 对齐收口 · 身份边界 / 抽取质量 / 反向闭环 / 主�
     expect(user).toContain('陈默');
     expect(user).not.toContain('- 机主');
     expect(user).not.toContain('- 全团队');
+
+    // Schema 容错：兼容模型把 severity 拆成相邻对象或输出 high/medium/low
+    const parsed = warRoomFormationPrompt.outputSchema.parse({
+      nodes: [
+        { id: 'n1', label: '李总', role: 'CEO', weight: 1 },
+        { id: 'n2', label: '林远', role: '业务负责人', weight: 0.8 },
+      ],
+      links: [{ source: 'n1', target: 'n2', kind: 'conflicts', temp: 0.6 }],
+      conflict_kinds: { 推进节奏分歧: 2 },
+      gaps: [
+        { text: '近 4 周 60% 承诺无明确截止日', action: '下次周会强制补齐截止日' },
+        { severity: 'high' },
+      ],
+      conflict_temp: 0.6,
+    });
+    expect(parsed.gaps).toHaveLength(1);
+    expect(parsed.gaps[0].severity).toBe('critical');
   });
 
   it('3. Stage1 parseSkeleton 保留中文相对日期供 Stage15 解析，并清洗 无/待定', () => {
