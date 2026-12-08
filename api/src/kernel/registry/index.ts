@@ -1,0 +1,116 @@
+// Public registry contract. Mutating operations use a workspace transaction supplied by the caller.
+export interface RegistryTx {
+  query(sql: string, params?: any[]): Promise<{rows: any[]}>;
+}
+export type RegistryKind = 'axis' | 'topic' | 'entity';
+export type RegistryAxis = 'people' | 'projects' | 'knowledge';
+export interface NewEntry {
+  kind: RegistryKind;
+  name: string;
+  role?: string;
+  axis?: RegistryAxis;
+  parentId?: string;
+  externalKey?: string;
+  state?: 'candidate' | 'confirmed';
+}
+const visible = '(workspace_id=$1 OR workspace_id IN (SELECT id FROM _shared_workspace_ids))';
+
+export async function createEntry(tx: RegistryTx, ws: string, entry: NewEntry) {
+  const {rows} = await tx.query(`INSERT INTO kernel_registry_entries
+    (workspace_id,kind,name,role,axis,parent_id,external_key,state)
+    SELECT $1,$2,btrim($3),$4,$5,$6,$7,$8 WHERE $6::uuid IS NULL OR EXISTS (
+      SELECT 1 FROM kernel_registry_entries WHERE id=$6 AND ${visible} AND kind='axis' AND axis=$5 AND state='confirmed'
+    ) RETURNING *`, [ws,entry.kind,entry.name,entry.role ?? '',entry.axis ?? null,entry.parentId ?? null,entry.externalKey ?? null,entry.state ?? 'candidate']);
+  if (!rows.length) throw Object.assign(new Error('Invalid registry parent'),{code:'23514'});
+  return rows[0];
+}
+
+export async function addAlias(tx: RegistryTx, ws: string, id: string, alias: string) {
+  await tx.query(`INSERT INTO kernel_registry_aliases(workspace_id,entry_id,alias) SELECT $1,id,$3
+    FROM kernel_registry_entries WHERE id=$2 AND ${visible} AND state IN ('candidate','confirmed')
+    ON CONFLICT DO NOTHING`, [ws,id,alias]);
+}
+
+export async function renameEntry(tx: RegistryTx, ws: string, id: string, name: string) {
+  const {rows} = await tx.query(`WITH old AS MATERIALIZED (
+      SELECT * FROM kernel_registry_entries WHERE workspace_id=$1 AND id=$2 AND state IN ('candidate','confirmed') FOR UPDATE
+    ), alias AS (INSERT INTO kernel_registry_aliases(workspace_id,entry_id,alias)
+      SELECT workspace_id,id,name FROM old WHERE name<>btrim($3) ON CONFLICT DO NOTHING)
+    UPDATE kernel_registry_entries n SET name=btrim($3) FROM old WHERE n.id=old.id RETURNING n.*`, [ws,id,name]);
+  return rows[0];
+}
+
+export async function decideEntry(tx: RegistryTx, ws: string, id: string, state: 'confirmed'|'rejected') {
+  return (await tx.query(`UPDATE kernel_registry_entries SET state=$3 WHERE workspace_id=$1 AND id=$2
+    AND state IN ('candidate',$3) AND $3 IN ('confirmed','rejected') RETURNING *`, [ws,id,state])).rows[0];
+}
+
+export async function listReviewQueue(tx: RegistryTx, ws: string) {
+  return (await tx.query("SELECT * FROM kernel_registry_entries WHERE workspace_id=$1 AND state='candidate' ORDER BY created_at,id",[ws])).rows;
+}
+
+/** Matched identities in stable order. Homonyms in different branches stay distinct. */
+export async function matchEntries(tx: RegistryTx, ws: string,
+  match: {kind:RegistryKind; name:string; axis?:RegistryAxis; parentId?:string; role?:string}) {
+  return (await tx.query(`WITH RECURSIVE available AS (
+    SELECT * FROM kernel_registry_entries WHERE ${visible}
+  ), matches(id) AS (
+    SELECT n.id FROM available n WHERE n.kind=$2 AND ($4::text IS NULL OR n.axis=$4)
+      AND ($5::uuid IS NULL OR n.parent_id=$5) AND ($6::text IS NULL OR n.role=$6)
+      AND (n.name_key=kernel_registry_key($3) OR n.id IN (
+        SELECT entry_id FROM kernel_registry_aliases WHERE ${visible} AND alias_key=kernel_registry_key($3)))
+    UNION
+    SELECT n.merged_into FROM available n JOIN matches m ON m.id=n.id WHERE n.state='merged'
+  ) SELECT n.* FROM available n JOIN matches m ON m.id=n.id WHERE n.state='confirmed'
+    ORDER BY (n.workspace_id=$1) DESC,n.name_key,n.id`, [ws,match.kind,match.name,match.axis??null,match.parentId??null,match.role??null])).rows;
+}
+
+export async function mergeEntries(tx: RegistryTx, ws: string, source: string, target: string) {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtext('registry-merge:'||$1))",[ws]);
+  const {rows} = await tx.query(`WITH pair AS MATERIALIZED (
+      SELECT s.id,s.state,t.id AS target_id FROM kernel_registry_entries s JOIN kernel_registry_entries t
+        ON t.workspace_id=s.workspace_id AND t.kind=s.kind AND t.axis IS NOT DISTINCT FROM s.axis
+        AND t.parent_id IS NOT DISTINCT FROM s.parent_id AND t.role=s.role
+      WHERE s.workspace_id=$1 AND s.id=$2 AND t.id=$3 AND s.id<>t.id AND s.state IN ('confirmed','candidate')
+        AND t.state='confirmed' FOR UPDATE OF s,t
+    ), moved AS (UPDATE kernel_registry_entries n SET state='merged',merged_into=pair.target_id FROM pair
+      WHERE n.id=pair.id RETURNING n.id)
+    INSERT INTO kernel_registry_merges(workspace_id,source_id,target_id,previous_state)
+      SELECT $1,pair.id,pair.target_id,pair.state FROM pair JOIN moved USING(id) RETURNING *`,[ws,source,target]);
+  if (!rows.length) throw new Error('Merge requires compatible entries and a confirmed target in this workspace');
+  return rows[0];
+}
+
+export async function undoMerge(tx: RegistryTx, ws: string, logId: string) {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtext('registry-merge:'||$1))",[ws]);
+  return (await tx.query(`WITH undone AS (UPDATE kernel_registry_merges SET undone_at=now()
+    WHERE workspace_id=$1 AND id=$2 AND undone_at IS NULL RETURNING *)
+    UPDATE kernel_registry_entries n SET state=u.previous_state,merged_into=NULL FROM undone u
+      WHERE n.workspace_id=$1 AND n.id=u.source_id AND n.merged_into=u.target_id RETURNING n.*`,[ws,logId])).rows[0];
+}
+
+export async function attachTopic(tx: RegistryTx, ws: string, topic: string, node: string,
+  state: 'proposed'|'active'|'rejected'|'retracted') {
+  return (await tx.query(`INSERT INTO kernel_registry_mounts(workspace_id,topic_id,node_id,state)
+    SELECT $1,$2,$3,$4 WHERE EXISTS(SELECT 1 FROM kernel_registry_entries WHERE ${visible} AND id=$2 AND kind='topic'
+      AND state IN ('candidate','confirmed')) AND EXISTS(SELECT 1 FROM kernel_registry_entries
+      WHERE ${visible} AND id=$3 AND kind='axis' AND state='confirmed')
+    ON CONFLICT(workspace_id,topic_id,node_id) DO UPDATE SET state=EXCLUDED.state
+      WHERE EXCLUDED.state<>'proposed' OR kernel_registry_mounts.state='proposed' RETURNING *`,[ws,topic,node,state])).rows[0];
+}
+
+/** Follow merge pointers when reading assignments; undo restores the original links verbatim. */
+export async function listMounts(tx: RegistryTx, ws: string, topicId: string) {
+  return (await tx.query(`WITH RECURSIVE entries AS (
+      SELECT id,state,merged_into FROM kernel_registry_entries WHERE ${visible}
+    ), roots(origin,id,state,merged_into) AS (
+      SELECT id,id,state,merged_into FROM entries
+      UNION ALL SELECT r.origin,n.id,n.state,n.merged_into FROM roots r JOIN entries n ON n.id=r.merged_into
+    ), resolved AS (SELECT origin,id FROM roots WHERE state IN ('confirmed','candidate'))
+    SELECT DISTINCT ON (m.topic_id,m.node_id) m.topic_id AS original_topic_id,m.node_id AS original_node_id,
+      topic.id AS topic_id,node.id AS node_id,m.state,m.workspace_id
+    FROM (SELECT * FROM kernel_registry_mounts WHERE ${visible}) m
+    JOIN resolved topic ON topic.origin=m.topic_id JOIN resolved node ON node.origin=m.node_id
+    WHERE topic.id=(SELECT id FROM resolved WHERE origin=$2)
+    ORDER BY m.topic_id,m.node_id,(m.workspace_id=$1) DESC,m.workspace_id`,[ws,topicId])).rows;
+}

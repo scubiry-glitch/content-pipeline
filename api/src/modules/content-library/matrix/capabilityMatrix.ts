@@ -157,7 +157,7 @@ export function assembleMatrix(input: {
 /** 读取当前工作区数据并组装矩阵（所有查询显式按 workspace_id 过滤）。 */
 export async function buildCapabilityMatrix(db: DatabaseAdapter, ws: string): Promise<CapabilityMatrix> {
   const [nodes, scopes, facets, scopeMembers, links] = await Promise.all([
-    db.query(`SELECT id::text, kind, name, parent_id::text FROM content_taxonomy_nodes WHERE workspace_id = $1`, [ws]),
+    db.query(`SELECT id::text, kind, name, parent_id::text FROM v_content_registry_taxonomy WHERE workspace_id = $1`, [ws]),
     db.query(`SELECT id::text, name FROM mn_scopes WHERE workspace_id = $1 AND kind = 'project'
                AND COALESCE(status, 'active') <> 'archived'`, [ws]),
     db.query(`SELECT asset_id, value FROM content_document_facets WHERE workspace_id = $1 AND kind = 'program'`, [ws]),
@@ -197,7 +197,7 @@ export async function listCellDocuments(db: DatabaseAdapter, ws: string, assetId
 export async function linkDocumentCapability(db: DatabaseAdapter, ws: string, assetId: string, nodeId: string) {
   const r = await db.query(
     `INSERT INTO content_document_capabilities (workspace_id, asset_id, node_id)
-     SELECT $1, $2, n.id FROM content_taxonomy_nodes n
+     SELECT $1, $2, n.id FROM v_content_registry_taxonomy n
       WHERE n.workspace_id = $1 AND n.id = $3 AND n.kind IN ('capability', 'concept')
      ON CONFLICT DO NOTHING
      RETURNING asset_id, node_id::text`, [ws, assetId, nodeId],
