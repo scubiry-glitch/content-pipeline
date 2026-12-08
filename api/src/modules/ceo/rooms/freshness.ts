@@ -4,6 +4,8 @@
 
 import type { DatabaseAdapter } from '../types.js';
 import { wsFilterClause } from '../shared/wsFilter.js';
+import type { ViewMeta } from '../../../kernel/contracts/index.js';
+import { roomViewMeta } from './viewMeta.js';
 
 export type RoomId = 'compass' | 'boardroom' | 'tower' | 'war-room' | 'situation' | 'balcony';
 
@@ -35,14 +37,22 @@ const SOURCES: Record<string, SourceDef> = {
   ceo_prisms: { table: 'ceo_prisms', tsExpr: 'computed_at', label: '六棱镜' },
   ceo_balcony_reflections: { table: 'ceo_balcony_reflections', tsExpr: 'created_at', label: '阳台反思' },
   ceo_balcony_three_questions: { table: 'ceo_balcony_three_questions', tsExpr: 'generated_at', label: '三个问题' },
+  // 房间标志 AI 功能（P5）：各自是本房间的数据源
+  ceo_say_do_audits: { table: 'ceo_say_do_audits', tsExpr: 'generated_at', label: '言行对账' },
+  ceo_blindspot_radars: { table: 'ceo_blindspot_radars', tsExpr: 'generated_at', label: '盲区雷达' },
+  ceo_tower_delay_shapes: { table: 'ceo_tower_delay_shapes', tsExpr: 'generated_at', label: '拖延的形状' },
+  ceo_war_room_premortems: { table: 'ceo_war_room_premortems', tsExpr: 'generated_at', label: '风险预演' },
+  ceo_boardroom_consistency: { table: 'ceo_boardroom_consistency', tsExpr: 'generated_at', label: '口径一致性审查' },
 };
 
+// 塔台不含 ceo_time_roi：时间 ROI 面板已隐藏（P1 去伪，VITE_CEO_TIME_PANELS=1 才显示），
+// 不能让一个看不见的面板把页头标成"过期"。
 export const ROOM_FRESHNESS_SOURCES: Record<RoomId, string[]> = {
-  compass: ['ceo_strategic_lines', 'ceo_strategic_echos', 'ceo_attention_alloc', 'ceo_briefs'],
-  boardroom: ['ceo_briefs', 'mn_commitments', 'ceo_rebuttal_rehearsals', 'ceo_boardroom_annotations'],
-  tower: ['mn_commitments', 'ceo_attention_alloc', 'ceo_time_roi'],
-  'war-room': ['ceo_formation_snapshots', 'ceo_war_room_sparks', 'ceo_sandbox_runs'],
-  situation: ['assets', 'v_mn_meeting', 'ceo_external_signals', 'ceo_rubric_scores'],
+  compass: ['ceo_strategic_lines', 'ceo_strategic_echos', 'ceo_attention_alloc', 'ceo_briefs', 'ceo_say_do_audits'],
+  boardroom: ['ceo_briefs', 'mn_commitments', 'ceo_rebuttal_rehearsals', 'ceo_boardroom_annotations', 'ceo_boardroom_consistency'],
+  tower: ['mn_commitments', 'ceo_attention_alloc', 'ceo_tower_delay_shapes'],
+  'war-room': ['ceo_formation_snapshots', 'ceo_war_room_sparks', 'ceo_sandbox_runs', 'ceo_war_room_premortems'],
+  situation: ['assets', 'v_mn_meeting', 'ceo_external_signals', 'ceo_rubric_scores', 'ceo_blindspot_radars'],
   balcony: ['ceo_prisms', 'ceo_balcony_three_questions'],
 };
 
@@ -58,6 +68,8 @@ export interface RoomFreshness {
   stale: boolean;
   sources: SourceFreshness[];
   staleSources: SourceFreshness[];
+  /** 房间级 ViewMeta（ADR-006 P1.4）：empty / degraded / ok */
+  meta: ViewMeta;
 }
 
 export interface RoomFreshnessResult {
@@ -109,11 +121,13 @@ export async function getRoomFreshness(
     const dates = sources.map((s) => s.latest).filter((v): v is string => !!v).sort();
     const asOf = dates.length ? dates[dates.length - 1] : null;
     const staleSources = sources.filter((s) => s.stale);
+    const stale = degraded ? false : isStale(asOf ? new Date(asOf) : null);
     rooms[room] = {
       asOf,
-      stale: degraded ? false : isStale(asOf ? new Date(asOf) : null),
+      stale,
       sources,
       staleSources,
+      meta: roomViewMeta({ asOf, stale }, degraded),
     };
   }
 

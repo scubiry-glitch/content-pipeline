@@ -15,6 +15,7 @@ import {
 } from './sandbox-service.js';
 import { getLatestPremortem } from './premortemRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
+import { signatureViewMeta } from '../viewMeta.js';
 
 export function createWarRoomRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function warRoomRoutes(fastify: FastifyInstance) {
@@ -29,7 +30,8 @@ export function createWarRoomRouter(engine: CeoEngine): FastifyPluginAsync {
     // 事前验尸（房间标志 AI 功能 P5-4）：读最新验尸；POST 入队重跑
     fastify.get('/premortem', async (request) => {
       const wsId = currentWorkspaceId(request);
-      return { audit: await getLatestPremortem(engine.deps.db, wsId) };
+      const audit = await getLatestPremortem(engine.deps.db, wsId);
+      return { audit, meta: signatureViewMeta(audit) };
     });
 
     fastify.post('/premortem/run', async (request, reply) => {
