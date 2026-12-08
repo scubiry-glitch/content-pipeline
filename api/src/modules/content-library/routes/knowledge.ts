@@ -43,6 +43,12 @@ import { QC_DIMENSIONS } from '../qc/dimensions.js';
 import type { LLMAdapter } from '../types.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
 import { moveSubjectToDomain, renameSubjectEntry } from '../views/mutations.js';
+import {
+  addWorkspaceRegistryAlias,
+  createWorkspaceRegistryEntry,
+  decideWorkspaceRegistryEntry,
+  listWorkspaceRegistryEntries,
+} from '../views/registryAdmin.js';
 
 const nodeName = z.string().trim().min(1).max(250);
 const facetKind = z.enum(['program','city','party']);
@@ -201,5 +207,36 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
       source: 'manual',
       updatedBy: req.auth?.user?.id ?? 'manual',
     });
+  }));
+
+  // A3.6 概念 / 路由注册表管理入口（写入均委托 kernel/registry 公开接口）
+  app.get('/registry/entries', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = z.object({
+      kind: z.enum(['axis', 'topic', 'entity']).optional(),
+      state: z.enum(['candidate', 'confirmed', 'rejected', 'merged']).optional(),
+      q: z.string().trim().max(200).optional(),
+      limit: z.coerce.number().int().min(1).max(500).default(200),
+    }).parse(req.query);
+    return listWorkspaceRegistryEntries(db, ws, q);
+  }));
+  app.post('/registry/entries', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const body = z.object({
+      kind: z.enum(['axis', 'topic', 'entity']),
+      name: nodeName,
+      axis: z.enum(['people', 'projects', 'knowledge']).optional(),
+      parentId: z.string().uuid().optional(),
+      state: z.enum(['candidate', 'confirmed']).default('confirmed'),
+    }).parse(req.body);
+    return createWorkspaceRegistryEntry(db, ws, body);
+  }));
+  app.patch<{ Params: { id: string } }>('/registry/entries/:id/decision', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const id = z.string().uuid().parse(req.params.id);
+    const { state } = z.object({ state: z.enum(['confirmed', 'rejected']) }).parse(req.body);
+    return decideWorkspaceRegistryEntry(db, ws, id, state);
+  }));
+  app.post<{ Params: { id: string } }>('/registry/entries/:id/aliases', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const id = z.string().uuid().parse(req.params.id);
+    const { alias } = z.object({ alias: nodeName }).parse(req.body);
+    return addWorkspaceRegistryAlias(db, ws, id, alias);
   }));
 }

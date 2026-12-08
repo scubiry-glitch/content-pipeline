@@ -8,6 +8,14 @@ export { StorylinesPage, StorylineDetailPage } from './StorylinesPage';
 export { StorylineDetailView } from './StorylineDetailView';
 export { TimelinePage } from './TimelinePage';
 export { TimelineCanvasView } from './TimelineCanvasView';
+export { KnowledgeNavBar } from './KnowledgeNavBar';
+export {
+  DocumentsPage,
+  NodeDetailPage,
+  RoutesRegistryPage,
+  IngestProgressPage,
+  RunsStatusPage,
+} from './KnowledgeOpsPages';
 export { QcCardPage } from './QcCardPage';
 export { knowledgeApi } from './knowledgeApi';
 export * from './graphModel';

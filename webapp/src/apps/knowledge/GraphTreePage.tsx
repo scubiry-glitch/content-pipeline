@@ -13,6 +13,7 @@ import {
   type KnowledgeGraphData,
 } from './graphModel';
 import { GraphTreeView } from './GraphTreeView';
+import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { knowledgeApi } from './knowledgeApi';
 
 type ActionModal =
@@ -101,6 +102,7 @@ export function GraphTreePage() {
 
   return (
     <div style={{ padding: '24px 16px', maxWidth: 1320, margin: '0 auto' }}>
+      <KnowledgeNavBar />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识图谱树与生长诊断</h1>

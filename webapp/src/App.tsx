@@ -84,7 +84,20 @@ import { RelationReview } from './prototype/meeting/RelationReview';
 import { PeopleRoster } from './prototype/meeting/PeopleRoster';
 import { PeopleDedupeReview } from './prototype/meeting/PeopleDedupeReview';
 import { PersonDossierPage } from './apps/meeting/person/PersonDossierPage';
-import { CapabilityMatrixPage, GraphTreePage, PivotMatrixPage, QcCardPage, StorylineDetailPage, StorylinesPage, TimelinePage } from './apps/knowledge';
+import {
+  CapabilityMatrixPage,
+  DocumentsPage,
+  GraphTreePage,
+  IngestProgressPage,
+  NodeDetailPage,
+  PivotMatrixPage,
+  QcCardPage,
+  RoutesRegistryPage,
+  RunsStatusPage,
+  StorylineDetailPage,
+  StorylinesPage,
+  TimelinePage,
+} from './apps/knowledge';
 import { WorldShell as CeoWorldShell } from './prototype/ceo/WorldShell';
 import { ExternalMeetingsPane as CeoExternalMeetingsPane } from './prototype/ceo/external/ExternalMeetingsPane';
 import { ExternalLibraryPane as CeoExternalLibraryPane } from './prototype/ceo/external/ExternalLibraryPane';
@@ -242,6 +255,11 @@ function App() {
               <Route path="knowledge/storylines/:id" element={<StorylineDetailPage />} />
               <Route path="knowledge/timeline" element={<TimelinePage />} />
               <Route path="knowledge/pivot" element={<PivotMatrixPage />} />
+              <Route path="knowledge/documents" element={<DocumentsPage />} />
+              <Route path="knowledge/nodes/:id" element={<NodeDetailPage />} />
+              <Route path="knowledge/routes" element={<RoutesRegistryPage />} />
+              <Route path="knowledge/ingest" element={<IngestProgressPage />} />
+              <Route path="knowledge/runs" element={<RunsStatusPage />} />
               <Route path="knowledge/matrix" element={<CapabilityMatrixPage />} />
               <Route path="knowledge/qc" element={<QcCardPage />} />
 <Route path="rss-items" element={<RSSItems />} />

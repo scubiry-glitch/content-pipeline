@@ -10,6 +10,7 @@ import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
 import { CapabilityMatrixPage } from './CapabilityMatrixPage';
+import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { knowledgeApi } from './knowledgeApi';
 import {
   PIVOT_DIMENSION_LABELS,
@@ -127,6 +128,7 @@ export function PivotMatrixPage() {
 
   return (
     <div style={{ padding: '24px 16px', maxWidth: 1360, margin: '0 auto' }}>
+      <KnowledgeNavBar />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识透视矩阵</h1>

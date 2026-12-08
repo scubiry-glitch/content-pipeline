@@ -6,6 +6,7 @@ import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
 import { knowledgeApi } from './knowledgeApi';
+import { KnowledgeNavBar } from './KnowledgeNavBar';
 import type { KnowledgeSourceKind } from './pivotModel';
 import { TimelineCanvasView } from './TimelineCanvasView';
 import { buildTimelineLayout, extractTimeChains, type KnowledgeTimelineData } from './timelineModel';
@@ -61,6 +62,7 @@ export function TimelinePage() {
 
   return (
     <div style={{ padding: '24px 16px', maxWidth: 1360, margin: '0 auto' }}>
+      <KnowledgeNavBar />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识时间轴与时间链</h1>

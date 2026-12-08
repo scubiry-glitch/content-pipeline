@@ -7,6 +7,14 @@ import type { GraphLineSummary, KnowledgeGraphData } from './graphModel';
 import type { KnowledgePivotData, KnowledgeSourceKind, PivotDimension } from './pivotModel';
 import type { StorylineDetailData, StorylineGoalView } from './storylinesModel';
 import type { KnowledgeTimelineData } from './timelineModel';
+import type {
+  DailyIngestRow,
+  IngestFailureRow,
+  IngestPinRow,
+  IngestProgressData,
+  KnowledgeNodeItem,
+  RegistryEntryItem,
+} from './KnowledgeOpsViews';
 
 export interface KnowledgeViewResponse<T> {
   data: T;
@@ -119,6 +127,56 @@ export const knowledgeApi = {
     if (params.scopeId) q.set('scopeId', params.scopeId);
     const qs = q.toString();
     return request<KnowledgeViewResponse<KnowledgeTimelineData>>(`/knowledge/timeline${qs ? `?${qs}` : ''}`);
+  },
+  listNodes(params: { source?: KnowledgeSourceKind; q?: string; limit?: number; offset?: number } = {}) {
+    const q = new URLSearchParams();
+    if (params.source) q.set('source', params.source);
+    if (params.q) q.set('q', params.q);
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.offset) q.set('offset', String(params.offset));
+    const qs = q.toString();
+    return request<KnowledgeViewResponse<{ items: KnowledgeNodeItem[]; total: number; limit: number; offset: number }>>(
+      `/knowledge/nodes${qs ? `?${qs}` : ''}`,
+    );
+  },
+  getNodeDetail(id: string, kind: KnowledgeSourceKind) {
+    const q = new URLSearchParams({ kind });
+    return request<KnowledgeViewResponse<KnowledgeNodeItem>>(`/knowledge/nodes/${encodeURIComponent(id)}?${q}`);
+  },
+  setDocumentPin(id: string, pinned: boolean) {
+    return get(`/documents/${encodeURIComponent(id)}/pin`, 'PATCH', { pinned });
+  },
+  listRegistryEntries(params: { kind?: 'axis' | 'topic' | 'entity'; state?: string; q?: string } = {}) {
+    const q = new URLSearchParams();
+    if (params.kind) q.set('kind', params.kind);
+    if (params.state) q.set('state', params.state);
+    if (params.q) q.set('q', params.q);
+    const qs = q.toString();
+    return get<RegistryEntryItem[]>(`/registry/entries${qs ? `?${qs}` : ''}`);
+  },
+  createRegistryEntry(body: { kind: 'axis' | 'topic' | 'entity'; name: string; axis?: 'people' | 'projects' | 'knowledge'; state?: 'candidate' | 'confirmed' }) {
+    return get(`/registry/entries`, 'POST', body);
+  },
+  decideRegistryEntry(id: string, state: 'confirmed' | 'rejected') {
+    return get(`/registry/entries/${encodeURIComponent(id)}/decision`, 'PATCH', { state });
+  },
+  addRegistryAlias(id: string, alias: string) {
+    return get(`/registry/entries/${encodeURIComponent(id)}/aliases`, 'POST', { alias });
+  },
+  getIngestProgress() {
+    return request<IngestProgressData>('/knowledge/ingest/progress');
+  },
+  getIngestDaily(days = 30) {
+    return request<DailyIngestRow[]>(`/knowledge/ingest/daily?days=${days}`);
+  },
+  getIngestPins(limit = 50, offset = 0) {
+    return request<IngestPinRow[]>(`/knowledge/ingest/pins?limit=${limit}&offset=${offset}`);
+  },
+  getIngestFailures(limit = 50, offset = 0) {
+    return request<IngestFailureRow[]>(`/knowledge/ingest/failures?limit=${limit}&offset=${offset}`);
+  },
+  getPendingResplits() {
+    return get<unknown[]>('/quality/resplits');
   },
   getPivot(params: {
     row: PivotDimension;

@@ -7,6 +7,7 @@ import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
 import { DIAGNOSTIC_BY_KEY, type GraphLineSummary } from './graphModel';
 import { knowledgeApi } from './knowledgeApi';
+import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { formatPivotCellLabel, type KnowledgeSourceKind } from './pivotModel';
 import { StorylineDetailView } from './StorylineDetailView';
 import {
@@ -70,6 +71,7 @@ export function StorylinesPage() {
 
   return (
     <div style={{ padding: '24px 16px', maxWidth: 1280, margin: '0 auto' }}>
+      <KnowledgeNavBar />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>故事线列表</h1>
