@@ -27,6 +27,7 @@
   --kb-accent: #C25E3B;          /* Terracotta */
   --kb-accent-dark: #A1492A;
   --kb-accent-soft: rgba(194, 94, 59, 0.11);
+  --kb-on-accent: #FFFFFF;          /* 强调色底上的文字 */
   --kb-sage: #4F7A65;
   --kb-sage-soft: rgba(79, 122, 101, 0.12);
   --kb-amber: #B87B22;
@@ -80,6 +81,7 @@
   --kb-accent: #D9A773;          /* Warm Gold */
   --kb-accent-dark: #E8BD8F;
   --kb-accent-soft: rgba(217, 167, 115, 0.14);
+  --kb-on-accent: #13181D;
   --kb-sage: #68B894;
   --kb-sage-soft: rgba(104, 184, 148, 0.14);
   --kb-amber: #F0B85A;
@@ -406,6 +408,24 @@
   transform: translateY(-2px);
   box-shadow: var(--kb-shadow-md);
   border-color: var(--kb-accent);
+}
+
+/* 纯展示的指标卡（不可点）不做悬停浮起 */
+.kb-kpi-card.is-static:hover {
+  transform: none;
+  box-shadow: var(--kb-shadow-sm);
+  border-color: var(--kb-line);
+}
+
+.kb-kpi-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+@media (max-width: 700px) {
+  .kb-kpi-grid-3 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .kb-kpi-label {
@@ -927,6 +947,23 @@
   margin-top: 12px;
 }
 
+/* 体检卡历史表：单维得分状态块 */
+.kb-qc-cell {
+  display: inline-block;
+  min-width: 40px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  text-align: center;
+  font-family: var(--kb-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.kb-qc-cell.is-ok { background: var(--kb-sage-soft); color: var(--kb-sage); }
+.kb-qc-cell.is-warn { background: var(--kb-amber-soft); color: var(--kb-amber); }
+.kb-qc-cell.is-fail { background: var(--kb-rose-soft); color: var(--kb-rose); }
+.kb-qc-cell.is-na { background: var(--kb-surface-2); color: var(--kb-ink-4); }
+
 /* ── Mobile drawer pieces (hidden on desktop) ───────────────────── */
 .kb-menu-btn {
   display: none;
@@ -971,6 +1008,8 @@
   border: 1px solid var(--kb-line) !important;
   border-radius: var(--kb-radius) !important;
   box-shadow: var(--kb-shadow-sm);
+  /* 旧页面里没写行内 padding 的区块（标题会贴边）给个默认内边距；写了行内 padding 的以行内为准 */
+  padding: 16px 18px;
 }
 
 .kb-content table {
@@ -1030,6 +1069,10 @@
   font-family: var(--kb-sans);
   border-radius: var(--kb-radius-sm) !important;
   transition: all 140ms ease;
+  /* 没写行内颜色的按钮不再落回浏览器默认的白底黑字；写了行内样式的以行内为准 */
+  color: var(--kb-ink-2);
+  background-color: var(--kb-surface);
+  border-color: var(--kb-line);
 }
 
 .kb-studio[data-kb-theme="dark"] .kb-content a:not([class*="kb-"]) {

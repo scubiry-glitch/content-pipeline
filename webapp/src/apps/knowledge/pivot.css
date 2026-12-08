@@ -2,7 +2,7 @@
   max-width: 80rem;
   margin: 0 auto;
   padding: 24px 16px;
-  color: var(--text, #172033);
+  color: var(--text, var(--kb-ink, #172033));
 }
 .knowledge-pivot h1 {
   margin: 0 0 12px;
@@ -22,26 +22,26 @@
   gap: 10px 16px;
 }
 .knowledge-pivot nav {
-  border-bottom: 1px solid var(--divider, #d5dbe5);
+  border-bottom: 1px solid var(--divider, var(--kb-line, #d5dbe5));
 }
 .knowledge-pivot nav a {
   padding: 6px 0;
   text-decoration: none;
 }
 .knowledge-pivot a {
-  color: var(--primary, #164e9c);
+  color: var(--primary, var(--kb-accent, #164e9c));
 }
 .knowledge-pivot nav [aria-current] {
-  color: var(--text, #172033);
-  border-bottom: 2px solid var(--primary, #245eb3);
+  color: var(--text, var(--kb-ink, #172033));
+  border-bottom: 2px solid var(--primary, var(--kb-accent, #245eb3));
   font-weight: 600;
 }
 .knowledge-pivot p,
 .knowledge-pivot small {
-  color: var(--text-secondary, #4b576a);
+  color: var(--text-secondary, var(--kb-ink-2, #4b576a));
 }
 .knowledge-pivot [role='alert'] {
-  color: #a12424;
+  color: var(--kb-rose, #a12424);
 }
 .pivot-controls {
   margin: 12px 0;
@@ -59,7 +59,7 @@
 .pivot-controls select,
 .knowledge-pivot button {
   min-height: 32px;
-  border: 1px solid var(--divider, #bec7d4);
+  border: 1px solid var(--divider, var(--kb-line, #bec7d4));
   border-radius: 4px;
   padding: 4px 8px;
   background: var(--surface, white);
@@ -79,7 +79,7 @@
 .pivot-scroll {
   max-height: 65vh;
   overflow: auto;
-  border: 1px solid var(--divider, #d5dbe5);
+  border: 1px solid var(--divider, var(--kb-line, #d5dbe5));
   border-radius: 6px;
 }
 .pivot-scroll table {
@@ -93,7 +93,7 @@
   padding: 6px 10px;
   text-align: right;
   white-space: nowrap;
-  border-bottom: 1px solid var(--divider, #e1e5eb);
+  border-bottom: 1px solid var(--divider, var(--kb-line, #e1e5eb));
 }
 .pivot-scroll th:first-child {
   position: sticky;
@@ -114,7 +114,7 @@
 .pivot-scroll tfoot th:first-child,
 .pivot-scroll tfoot td,
 .pivot-total {
-  background: var(--surface-alt, #f3f5f8);
+  background: var(--surface-alt, var(--kb-surface-2, #f3f5f8));
   font-weight: 600;
 }
 .pivot-scroll td button {
@@ -123,12 +123,12 @@
   background: transparent;
 }
 .pivot-scroll [data-focused] {
-  box-shadow: inset 0 0 0 2px var(--primary, #245eb3);
+  box-shadow: inset 0 0 0 2px var(--primary, var(--kb-accent, #245eb3));
 }
 .pivot-docs {
   margin-top: 16px;
   padding: 12px 16px;
-  border: 1px solid var(--divider, #d5dbe5);
+  border: 1px solid var(--divider, var(--kb-line, #d5dbe5));
   border-radius: 6px;
 }
 .pivot-docs header {

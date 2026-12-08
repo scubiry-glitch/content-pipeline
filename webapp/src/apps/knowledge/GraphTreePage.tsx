@@ -108,13 +108,13 @@ export function GraphTreePage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识图谱树与生长诊断</h1>
-          <p style={{ color: '#6b7280', fontSize: 13, margin: 0 }}>
+          <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
             只读展示八类生长诊断；改主体、移领域、移线全部经内核注册表与故事线公开接口写入，受人工保护。
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/graph']} compact />
-          <Link to={`${basePath}/pivot`} style={{ fontSize: 13, color: '#1d4ed8', textDecoration: 'none' }}>
+          <Link to={`${basePath}/pivot`} style={{ fontSize: 13, color: 'var(--kb-accent, #1d4ed8)', textDecoration: 'none' }}>
             透视矩阵 →
           </Link>
         </div>
@@ -127,10 +127,10 @@ export function GraphTreePage() {
           placeholder="搜索主体或故事线…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #d1d5db', width: 260, fontSize: 13 }}
+          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 260, fontSize: 13 }}
         />
         {graph && (
-          <span style={{ fontSize: 12, color: '#6b7280' }}>
+          <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
             {graph.domains.length} 个领域 · {graph.subjects.length} 个主体 · {graph.lines.length} 条故事线 · 待复核 {graph.reviewCount} 条
           </span>
         )}
@@ -143,8 +143,8 @@ export function GraphTreePage() {
             marginBottom: 12,
             padding: '8px 12px',
             borderRadius: 8,
-            background: actionFeedback.startsWith('操作失败') ? '#fef2f2' : '#ecfdf5',
-            color: actionFeedback.startsWith('操作失败') ? '#b91c1c' : '#047857',
+            background: actionFeedback.startsWith('操作失败') ? 'var(--kb-rose-soft, #fef2f2)' : 'var(--kb-sage-soft, #ecfdf5)',
+            color: actionFeedback.startsWith('操作失败') ? 'var(--kb-rose, #b91c1c)' : 'var(--kb-sage, #047857)',
             fontSize: 13,
           }}
         >
@@ -153,11 +153,11 @@ export function GraphTreePage() {
       )}
 
       {error && (
-        <div role="alert" style={{ color: '#b91c1c', marginBottom: 12, fontSize: 13 }}>
+        <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', marginBottom: 12, fontSize: 13 }}>
           加载图谱失败：{error}
         </div>
       )}
-      {loading && !graph && <div style={{ color: '#6b7280', fontSize: 13 }}>加载中…</div>}
+      {loading && !graph && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
 
       {graph && tree && (
         <GraphTreeView
@@ -193,7 +193,7 @@ export function GraphTreePage() {
             padding: 16,
           }}
         >
-          <div style={{ background: '#fff', borderRadius: 10, padding: 20, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.18)' }}>
+          <div style={{ background: 'var(--kb-surface, #fff)', borderRadius: 10, padding: 20, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.18)' }}>
             <h2 style={{ fontSize: 16, margin: '0 0 12px' }}>
               {action.type === 'rename_subject'
                 ? `改主体名称：${action.subject.name}`
@@ -207,7 +207,7 @@ export function GraphTreePage() {
                 type="text"
                 value={action.name}
                 onChange={(e) => setAction({ ...action, name: e.target.value })}
-                style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #d1d5db', boxSizing: 'border-box' }}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', boxSizing: 'border-box' }}
               />
             )}
 
@@ -215,7 +215,7 @@ export function GraphTreePage() {
               <select
                 value={action.domainId}
                 onChange={(e) => setAction({ ...action, domainId: e.target.value })}
-                style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #d1d5db' }}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)' }}
               >
                 {graph.domains.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -229,7 +229,7 @@ export function GraphTreePage() {
               <select
                 value={action.topicId}
                 onChange={(e) => setAction({ ...action, topicId: e.target.value })}
-                style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #d1d5db' }}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)' }}
               >
                 <option value="">（清空议题归属）</option>
                 {graph.topics.map((t) => (
@@ -245,7 +245,7 @@ export function GraphTreePage() {
                 type="button"
                 disabled={saving}
                 onClick={() => setAction(null)}
-                style={{ padding: '6px 12px', borderRadius: 6, border: '1px solid #d1d5db', background: '#fff', cursor: 'pointer' }}
+                style={{ padding: '6px 12px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)', cursor: 'pointer' }}
               >
                 取消
               </button>
@@ -253,7 +253,7 @@ export function GraphTreePage() {
                 type="button"
                 disabled={saving}
                 onClick={handleConfirmAction}
-                style={{ padding: '6px 14px', borderRadius: 6, border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer', fontWeight: 600 }}
+                style={{ padding: '6px 14px', borderRadius: 6, border: 'none', background: 'var(--kb-accent, #2563eb)', color: 'var(--kb-on-accent, #fff)', cursor: 'pointer', fontWeight: 600 }}
               >
                 {saving ? '保存中…' : '确认写入'}
               </button>

@@ -15,7 +15,7 @@
 
 ## Webapp 知识看板 /kb（2026-12-08，`feat/adr006-a3-knowledge-api`）
 
-`npx vitest run src/apps/knowledge`（webapp/）：36 passed。新增 `overviewModel.test.ts`（7：故事线雷达排序、主体分布、诊断计数、一句话结论、入库合计、迷你折线）与 `KnowledgeOverviewPage.test.ts`（3：渲染与 /kb 内链接、分块失败空态、QC 百分比口径）。webapp tsc 剩 3 个既有错误（`StorylinesPage.tsx` 信息图返回值联合类型未收窄，HEAD 上即存在）。
+`npx vitest run src/apps/knowledge`（webapp/）：55 passed（新增 `QcCardPage.test.ts` 3 个、入库进度新壳版 1 个；含 `kbThemeTokens.test.ts` 15 个：/kb 嵌入页面不得写死颜色，必须写成 `var(--kb-*, #原色)`）。此前：36 passed。新增 `overviewModel.test.ts`（7：故事线雷达排序、主体分布、诊断计数、一句话结论、入库合计、迷你折线）与 `KnowledgeOverviewPage.test.ts`（3：渲染与 /kb 内链接、分块失败空态、QC 百分比口径）。webapp tsc 剩 3 个既有错误（`StorylinesPage.tsx` 信息图返回值联合类型未收窄，HEAD 上即存在）。
 
 ## API 单测（2026-12-07，`feat/stage3-cache-warmup`）
 

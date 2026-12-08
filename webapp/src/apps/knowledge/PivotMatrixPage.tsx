@@ -132,7 +132,7 @@ export function PivotMatrixPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识透视矩阵</h1>
-          <p style={{ color: '#6b7280', fontSize: 13, margin: 0 }}>
+          <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
             任意选择 17 个维度做行列交叉统计，支持互换、筛选、隐藏 0 与实时合计；能力 × 项目矩阵已作为预设视图收口。
           </p>
         </div>
@@ -156,9 +156,9 @@ export function PivotMatrixPage() {
                 borderRadius: 999,
                 fontSize: 13,
                 cursor: 'pointer',
-                border: active ? '1px solid #2563eb' : '1px solid #d1d5db',
-                background: active ? '#eff6ff' : '#ffffff',
-                color: active ? '#1d4ed8' : '#374151',
+                border: active ? '1px solid var(--kb-accent, #2563eb)' : '1px solid var(--kb-line, #d1d5db)',
+                background: active ? 'var(--kb-accent-soft, #eff6ff)' : 'var(--kb-surface, #ffffff)',
+                color: active ? 'var(--kb-accent, #1d4ed8)' : 'var(--kb-ink-2, #374151)',
                 fontWeight: active ? 600 : 400,
               }}
             >
@@ -180,15 +180,15 @@ export function PivotMatrixPage() {
               flexWrap: 'wrap',
               alignItems: 'center',
               padding: '10px 12px',
-              background: '#f9fafb',
-              border: '1px solid #e5e7eb',
+              background: 'var(--kb-surface-2, #f9fafb)',
+              border: '1px solid var(--kb-line, #e5e7eb)',
               borderRadius: 8,
               marginBottom: 12,
               fontSize: 13,
             }}
           >
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ color: '#4b5563', fontWeight: 600 }}>行</span>
+              <span style={{ color: 'var(--kb-ink-2, #4b5563)', fontWeight: 600 }}>行</span>
               <DimensionSelect
                 ariaLabel="行维度"
                 value={rowDim}
@@ -203,8 +203,8 @@ export function PivotMatrixPage() {
               style={{
                 padding: '5px 10px',
                 borderRadius: 6,
-                border: '1px solid #d1d5db',
-                background: '#fff',
+                border: '1px solid var(--kb-line, #d1d5db)',
+                background: 'var(--kb-surface, #fff)',
                 cursor: 'pointer',
                 fontSize: 13,
               }}
@@ -213,7 +213,7 @@ export function PivotMatrixPage() {
             </button>
 
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ color: '#4b5563', fontWeight: 600 }}>列</span>
+              <span style={{ color: 'var(--kb-ink-2, #4b5563)', fontWeight: 600 }}>列</span>
               <DimensionSelect
                 ariaLabel="列维度"
                 value={colDim}
@@ -222,12 +222,12 @@ export function PivotMatrixPage() {
             </label>
 
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ color: '#4b5563' }}>来源</span>
+              <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>来源</span>
               <select
                 aria-label="来源过滤"
                 value={source}
                 onChange={(e) => updateParams({ source: e.target.value || null })}
-                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #d1d5db', background: '#fff' }}
+                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
               >
                 {SOURCE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -243,7 +243,7 @@ export function PivotMatrixPage() {
               placeholder={`筛选${PIVOT_DIMENSION_LABELS[rowDim]}…`}
               value={rowFilter}
               onChange={(e) => setRowFilter(e.target.value)}
-              style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #d1d5db', width: 140 }}
+              style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 140 }}
             />
 
             <input
@@ -252,7 +252,7 @@ export function PivotMatrixPage() {
               placeholder={`筛选${PIVOT_DIMENSION_LABELS[colDim]}…`}
               value={colFilter}
               onChange={(e) => setColFilter(e.target.value)}
-              style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #d1d5db', width: 140 }}
+              style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 140 }}
             />
 
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
@@ -265,12 +265,12 @@ export function PivotMatrixPage() {
             </label>
 
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
-              <span style={{ color: '#4b5563' }}>排序</span>
+              <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>排序</span>
               <select
                 aria-label="排序方式"
                 value={sortBy}
                 onChange={(e) => updateParams({ sort: e.target.value === 'label_asc' ? 'label_asc' : null })}
-                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #d1d5db', background: '#fff' }}
+                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
               >
                 <option value="total_desc">按合计降序</option>
                 <option value="label_asc">按名称排序</option>
@@ -279,16 +279,16 @@ export function PivotMatrixPage() {
           </div>
 
           {error && (
-            <div role="alert" style={{ color: '#b91c1c', padding: '10px 12px', background: '#fef2f2', borderRadius: 8, marginBottom: 12 }}>
+            <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', padding: '10px 12px', background: 'var(--kb-rose-soft, #fef2f2)', borderRadius: 8, marginBottom: 12 }}>
               加载透视数据失败：{error}
             </div>
           )}
 
-          {loading && !data && <div style={{ color: '#6b7280', fontSize: 13 }}>加载中…</div>}
+          {loading && !data && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
 
           {data && table && (
             <>
-              <div style={{ color: '#6b7280', fontSize: 12, marginBottom: 8, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+              <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, marginBottom: 8, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
                 <span>
                   显示 {table.rows.length} 行 × {table.cols.length} 列（非空 {table.nonZeroCells}/{table.totalCells} 格）
                 </span>
@@ -312,8 +312,8 @@ export function PivotMatrixPage() {
                   style={{
                     marginTop: 12,
                     padding: '12px 14px',
-                    border: '1px solid #dbeafe',
-                    background: '#eff6ff',
+                    border: '1px solid var(--kb-accent-soft, #dbeafe)',
+                    background: 'var(--kb-accent-soft, #eff6ff)',
                     borderRadius: 8,
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -327,11 +327,11 @@ export function PivotMatrixPage() {
                     <strong>
                       {PIVOT_DIMENSION_LABELS[rowDim]}「{selectedCell.rowLabel}」 × {PIVOT_DIMENSION_LABELS[colDim]}「{selectedCell.colLabel}」
                     </strong>
-                    <span style={{ marginLeft: 10, color: '#1d4ed8', fontWeight: 700 }}>
+                    <span style={{ marginLeft: 10, color: 'var(--kb-accent, #1d4ed8)', fontWeight: 700 }}>
                       命中 {selectedCell.count} 条证据配对
                     </span>
                     {table.grandTotal > 0 && (
-                      <span style={{ marginLeft: 10, color: '#4b5563' }}>
+                      <span style={{ marginLeft: 10, color: 'var(--kb-ink-2, #4b5563)' }}>
                         占当前表 {((selectedCell.count / table.grandTotal) * 100).toFixed(1)}%
                       </span>
                     )}
@@ -339,7 +339,7 @@ export function PivotMatrixPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedCell(null)}
-                    style={{ fontSize: 12, padding: '3px 8px', borderRadius: 4, border: '1px solid #93c5fd', background: '#fff', cursor: 'pointer' }}
+                    style={{ fontSize: 12, padding: '3px 8px', borderRadius: 4, border: '1px solid var(--kb-accent, #93c5fd)', background: 'var(--kb-surface, #fff)', cursor: 'pointer' }}
                   >
                     取消选中
                   </button>
@@ -367,7 +367,7 @@ function DimensionSelect({
       aria-label={ariaLabel}
       value={value}
       onChange={(e) => onChange(e.target.value as PivotDimension)}
-      style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #d1d5db', background: '#fff' }}
+      style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
     >
       {DIMENSION_GROUPS.map((group) => (
         <optgroup key={group} label={group}>
