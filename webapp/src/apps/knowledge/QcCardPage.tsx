@@ -3,12 +3,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useWorkspaceContext } from '../../shared';
+import { goldQcApi, type GoldReport } from './goldQcApi';
+import { KbGoldQcSection } from './KbGoldQcSection';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { useKnowledgeShell } from './KnowledgeShell';
 import { QcTrendChart, qcPercent } from './KnowledgeCharts';
 import {
   knowledgeApi,
-  type GoldStandardItem,
   type QcDay,
   type QcDimensionDef,
   type QcDimensionResult,
@@ -122,68 +123,76 @@ export function QcCardPage() {
   const [defs, setDefs] = useState<QcDimensionDef[]>([]);
   const [days, setDays] = useState<QcDay[] | null>(null);
   const [history, setHistory] = useState<QcHistorySummary | null>(null);
-  const [goldStandards, setGoldStandards] = useState<GoldStandardItem[]>([]);
+  const [goldReport, setGoldReport] = useState<GoldReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
 
-  const [kind, setKind] = useState<GoldStandardItem['kind']>('storyline');
-  const [targetId, setTargetId] = useState('');
-  const [title, setTitle] = useState('');
-  const [expectedScore, setExpectedScore] = useState('4.5');
-  const [expectedTier, setExpectedTier] = useState<'high' | 'mid' | 'low'>('high');
-  const [rubricNotes, setRubricNotes] = useState('');
-  const [savingGold, setSavingGold] = useState(false);
-
   const load = useCallback(() => {
+    const controller = new AbortController();
     setError(null);
-    Promise.all([knowledgeApi.getQcDaily(14), knowledgeApi.getQcHistory(30)])
-      .then(([daily, hist]) => {
+    Promise.all([
+      knowledgeApi.getQcDaily(14),
+      knowledgeApi.getQcHistory(30),
+      goldQcApi.read(workspaceId, controller.signal).catch(() => null),
+    ])
+      .then(([daily, hist, gold]) => {
+        if (controller.signal.aborted) return;
         setDefs(daily.dimensions);
         setDays(daily.days);
         setHistory(hist.history);
-        setGoldStandards(hist.goldStandards);
+        if (gold) {
+          setGoldReport(gold);
+        } else {
+          setGoldReport({
+            editable: true,
+            goldStandards: hist.goldStandards.map((g) => ({
+              id: g.id,
+              kind: g.kind,
+              target_id: g.target_id,
+              title: g.title,
+              expected_score: g.expected_score,
+              expected_tier: g.expected_tier,
+              rubric_notes: g.rubric_notes,
+              tags: g.tags ?? [],
+            })),
+            rubric: [],
+            history: {
+              trend: hist.history.trend,
+              deltaOverall: hist.history.deltaOverall,
+              windowDays: hist.history.windowDays,
+              series: [],
+            },
+            evaluation: {
+              total: hist.goldStandards.length,
+              evaluated: 0,
+              matched: 0,
+              driftCount: 0,
+              items: [],
+            },
+            calibration: [],
+          });
+        }
       })
-      .catch((e) => setError(String(e?.message ?? e)));
-  }, []);
-  useEffect(() => { setDays(null); load(); }, [workspaceId, load]);
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(String(e?.message ?? e));
+      });
+    return () => controller.abort();
+  }, [workspaceId]);
+
+  useEffect(() => {
+    setDays(null);
+    return load();
+  }, [load]);
 
   const runNow = async () => {
     setRunning(true);
-    try { await knowledgeApi.runQc(); load(); } catch (e: any) { setError(String(e?.message ?? e)); } finally { setRunning(false); }
-  };
-
-  const addGoldStandard = async () => {
-    if (!targetId.trim() || !title.trim()) return;
-    setSavingGold(true);
-    setError(null);
     try {
-      const scoreNum = expectedScore.trim() ? Number(expectedScore) : null;
-      await knowledgeApi.upsertGoldStandard({
-        kind,
-        targetId: targetId.trim(),
-        title: title.trim(),
-        expectedScore: Number.isFinite(scoreNum) ? scoreNum : null,
-        expectedTier,
-        rubricNotes: rubricNotes.trim() || null,
-      });
-      setTargetId('');
-      setTitle('');
-      setRubricNotes('');
+      await knowledgeApi.runQc();
       load();
     } catch (e: any) {
       setError(String(e?.message ?? e));
     } finally {
-      setSavingGold(false);
-    }
-  };
-
-  const removeGoldStandard = async (id: string) => {
-    setError(null);
-    try {
-      await knowledgeApi.deleteGoldStandard(id);
-      load();
-    } catch (e: any) {
-      setError(String(e?.message ?? e));
+      setRunning(false);
     }
   };
 
@@ -267,88 +276,9 @@ export function QcCardPage() {
         </>
       )}
 
-      <section aria-label="金标准范例" style={{ border: '1px solid var(--kb-line, #e5e7eb)', borderRadius: 8, padding: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 10 }}>
-          <h2 style={{ fontSize: 16, margin: 0 }}>金标准范例（{goldStandards.length}）</h2>
-          <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>用于校准故事线、文档与综合判断评分漂移</span>
-        </div>
-
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-          <select value={kind} onChange={(e) => setKind(e.target.value as GoldStandardItem['kind'])} style={{ fontSize: 12, padding: '4px 6px' }}>
-            <option value="storyline">故事线</option>
-            <option value="document">文档</option>
-            <option value="synthesis">综合判断</option>
-          </select>
-          <input
-            value={targetId}
-            onChange={(e) => setTargetId(e.target.value)}
-            placeholder="目标 ID / Key"
-            style={{ fontSize: 12, padding: '4px 8px', width: 160 }}
-          />
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="范例标题"
-            style={{ fontSize: 12, padding: '4px 8px', flex: '1 1 180px' }}
-          />
-          <input
-            value={expectedScore}
-            onChange={(e) => setExpectedScore(e.target.value)}
-            placeholder="期望分(0-5)"
-            style={{ fontSize: 12, padding: '4px 8px', width: 90 }}
-          />
-          <select value={expectedTier} onChange={(e) => setExpectedTier(e.target.value as 'high' | 'mid' | 'low')} style={{ fontSize: 12, padding: '4px 6px' }}>
-            <option value="high">high</option>
-            <option value="mid">mid</option>
-            <option value="low">low</option>
-          </select>
-          <input
-            value={rubricNotes}
-            onChange={(e) => setRubricNotes(e.target.value)}
-            placeholder="评判依据（可选）"
-            style={{ fontSize: 12, padding: '4px 8px', flex: '1 1 180px' }}
-          />
-          <button type="button" onClick={addGoldStandard} disabled={savingGold || !targetId.trim() || !title.trim()} style={{ fontSize: 12 }}>
-            {savingGold ? '保存中…' : '添加/更新范例'}
-          </button>
-        </div>
-
-        {goldStandards.length === 0 ? (
-          <div style={{ fontSize: 13, color: 'var(--kb-ink-3, #6b7280)' }}>暂无金标准范例，可在上方录入基准条目。</div>
-        ) : (
-          <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
-            <thead>
-              <tr>
-                <th style={{ textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--kb-line, #e5e7eb)' }}>类型</th>
-                <th style={{ textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--kb-line, #e5e7eb)' }}>标题 / Target</th>
-                <th style={{ textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--kb-line, #e5e7eb)' }}>期望分 / 档位</th>
-                <th style={{ textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--kb-line, #e5e7eb)' }}>依据</th>
-                <th style={{ textAlign: 'right', padding: '6px 8px', borderBottom: '1px solid var(--kb-line, #e5e7eb)' }}>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {goldStandards.map((item) => (
-                <tr key={item.id}>
-                  <td style={{ padding: '6px 8px', borderBottom: '1px solid var(--kb-line-soft, #f3f4f6)' }}>{item.kind}</td>
-                  <td style={{ padding: '6px 8px', borderBottom: '1px solid var(--kb-line-soft, #f3f4f6)' }}>
-                    <div style={{ fontWeight: 500 }}>{item.title}</div>
-                    <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>{item.target_id}</div>
-                  </td>
-                  <td style={{ padding: '6px 8px', borderBottom: '1px solid var(--kb-line-soft, #f3f4f6)' }}>
-                    {item.expected_score ?? '—'} / {item.expected_tier ?? '—'}
-                  </td>
-                  <td style={{ padding: '6px 8px', borderBottom: '1px solid var(--kb-line-soft, #f3f4f6)', color: 'var(--kb-ink-2, #4b5563)' }}>
-                    {item.rubric_notes || '—'}
-                  </td>
-                  <td style={{ padding: '6px 8px', borderBottom: '1px solid var(--kb-line-soft, #f3f4f6)', textAlign: 'right' }}>
-                    <button type="button" onClick={() => removeGoldStandard(item.id)} style={{ fontSize: 12 }}>删除</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      {goldReport && (
+        <KbGoldQcSection report={goldReport} workspaceId={workspaceId} onChanged={load} />
+      )}
     </div>
   );
 }
