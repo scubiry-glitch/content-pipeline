@@ -528,16 +528,6 @@ async function checkDuplicate(item: RSSItem): Promise<boolean> {
 async function saveRSSItem(item: RSSItem): Promise<void> {
   console.log(`[RSS] Saving item: ${item.title.substring(0, 50)}...`);
   try {
-    // 生成 embedding
-    let embedding: number[] | null = null;
-    try {
-      const textToEmbed = `${item.title} ${item.summary || item.content?.slice(0, 1000) || ''}`;
-      embedding = await getEmbedding(textToEmbed);
-    } catch (error) {
-      // 忽略 embedding 错误
-      console.log(`[RSS] Embedding generation failed, continuing without embedding`);
-    }
-
     console.log(`[RSS] Inserting item with id=${item.id}, source=${item.sourceName}`);
     await query(
       `INSERT INTO rss_items (
@@ -565,7 +555,7 @@ async function saveRSSItem(item: RSSItem): Promise<void> {
         item.hotScore,
         item.trend,
         item.sentiment,
-        embedding ? JSON.stringify(embedding) : null,
+        null, // RSS 当前没有接入语义向量服务。
       ]
     );
     console.log(`[RSS] Item saved successfully: ${item.id}`);
@@ -813,11 +803,6 @@ export async function getRecentHotTopics(limit: number = 20): Promise<any[]> {
   } catch (error) {
     return [];
   }
-}
-
-async function getEmbedding(text: string): Promise<number[]> {
-  // 返回随机向量作为占位符
-  return new Array(1536).fill(0).map(() => Math.random() * 2 - 1);
 }
 
 // ========== 优化的热度计算 ==========

@@ -88,16 +88,13 @@ export function createContentLibraryPipelineDeps(
     },
   };
 
+  async function embed(text: string): Promise<number[]> {
+    if (!embedFn) throw new Error('Content library embedding is not configured');
+    return coerceVec768(await embedFn(text));
+  }
   const embedding: EmbeddingAdapter = {
-    async embed(text: string): Promise<number[]> {
-      if (!embedFn) return new Array(768).fill(0);
-      return coerceVec768(await embedFn(text));
-    },
-    async embedBatch(texts: string[]): Promise<number[][]> {
-      if (!embedFn) return texts.map(() => new Array(768).fill(0));
-      const rows = await Promise.all(texts.map((t) => embedFn(t)));
-      return rows.map(coerceVec768);
-    },
+    embed,
+    embedBatch: texts => Promise.all(texts.map(embed)),
   };
 
   const resolvePool =

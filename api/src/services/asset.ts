@@ -83,7 +83,7 @@ export class AssetService {
     const content = document?.text ?? await this.extractContent(input.buffer, input.mimetype);
 
     // 生成向量嵌入
-    const embedding = await generateEmbedding(content.substring(0, 8000));
+    const embedding = await generateEmbedding(content.substring(0, 8000)).catch(() => null);
 
     // 自动生成标签
     const autoTags = await this.generateTags(content, input.tags);
@@ -95,11 +95,12 @@ export class AssetService {
       return withWorkspaceTx(workspaceId, tx => storeDocument(tx, workspaceId, {
         id: assetId, title: input.title, filename: input.filename, format, text: content,
         source: input.source, assetType: input.asset_type, tags: input.tags, autoTags,
-        quality: qualityScore, embedding, domain: input.domain, taxonomyCode: input.taxonomy_code,
+        quality: qualityScore, embedding: embedding ?? [], domain: input.domain, taxonomyCode: input.taxonomy_code,
         themeId: input.theme_id, sha256, points: document.points, signalTier: document.signalTier,
       }));
     }
 
+    const storedEmbedding = embedding ? JSON.stringify(embedding) : null;
     // workspace_id 显式传入；不传时由表的 DEFAULT (default workspace) 兜底
     if (input.workspaceId) {
       await query(
@@ -119,7 +120,7 @@ export class AssetService {
           JSON.stringify(input.tags),
           JSON.stringify(autoTags),
           qualityScore,
-          `[${embedding.join(',')}]`,
+          storedEmbedding,
           input.asset_type || 'file',
           input.domain || null,
           input.taxonomy_code || null,
@@ -145,7 +146,7 @@ export class AssetService {
           JSON.stringify(input.tags),
           JSON.stringify(autoTags),
           qualityScore,
-          `[${embedding.join(',')}]`,
+          storedEmbedding,
           input.asset_type || 'file',
           input.domain || null,
           input.taxonomy_code || null,
@@ -494,11 +495,13 @@ export class AssetService {
 
     // 如果有搜索词，使用向量相似度搜索
     if (searchQuery) {
-      const queryEmbedding = await generateEmbedding(searchQuery);
-      return this.vectorSearch(queryEmbedding, tags, limit, offset, { domain, taxonomy_code, asset_type }, visibility, workspaceId);
+      const queryEmbedding = await generateEmbedding(searchQuery).catch(() => null);
+      if (queryEmbedding) {
+        return this.vectorSearch(queryEmbedding, tags, limit, offset, { domain, taxonomy_code, asset_type }, visibility, workspaceId);
+      }
     }
 
-    // 否则使用普通标签搜索
+    // 向量不可用时，在相同的可见范围内按关键词匹配标题和正文。
     let sql = `
       SELECT id, title, content_type, content, tags, auto_tags, source, quality_score,
              ai_quality_score, ai_processing_status, ai_analyzed_at, theme_id, domain, taxonomy_code, type,
@@ -524,6 +527,14 @@ export class AssetService {
       const cond = ` AND (workspace_id = $${params.length} OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))`;
       sql += cond;
       countSql += cond;
+    }
+
+    if (searchQuery) {
+      params.push(searchQuery);
+      const term = `lower($${params.length}::text)`;
+      const matches = ` AND (strpos(lower(title), ${term}) > 0 OR strpos(lower(content), ${term}) > 0)`;
+      sql += matches;
+      countSql += matches;
     }
 
     if (tags && tags.length > 0) {

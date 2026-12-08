@@ -17,7 +17,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async importOriginal => ({
   ...await importOriginal<object>(),
   withWorkspaceTx: async (_ws: string, work: (db: PoolClient) => unknown) => work(tx),
 }));
-vi.mock('../../../src/services/llm.js', () => ({ generateEmbedding: async () => [], generate: vi.fn() }));
+vi.mock('../../../src/services/llm.js', () => ({ generateEmbedding: async () => { throw new Error('embedding unavailable'); }, generate: vi.fn() }));
 
 it('uploads a document, retrieves its L1 and handles a retry with one event and no overwrite', async () => {
   tx = await getClient();
@@ -41,6 +41,7 @@ it('uploads a document, retrieves its L1 and handles a retry with one event and 
     await app.close();
     expect(response.statusCode, response.body).toBe(201);
     const first = response.json();
+    expect((await tx.query('SELECT embedding FROM assets WHERE id=$1', [first.id])).rows[0].embedding).toBeNull();
     await tx.query('UPDATE assets SET pinned=true WHERE id=$1', [first.id]);
     expect((await assetService.upload({ ...input, title: 'Retry' })).id).toBe(first.id);
     const loader = new TieredLoader(tx, { l0MaxChars: 100, l1MaxPoints: 5 } as any);
