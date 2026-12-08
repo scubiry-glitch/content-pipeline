@@ -143,7 +143,7 @@ export async function runPremortem(
   args: { workspaceId: string; runId?: string | null; force?: boolean; weeks?: number; now?: Date },
 ): Promise<{ ok: boolean; result: any; error?: string }> {
   const facts = await collectPremortemFacts(deps.db, args.workspaceId, { weeks: args.weeks, now: args.now });
-  if (facts.cases.length === 0) return { ok: false, result: null, error: '[premortem] 窗口内没有可预演的决策会议' };
+  if (facts.cases.length === 0) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '窗口内没有可预演的决策会议' } };
 
   const memberHash = premortemMemberHash(facts);
   if (!args.force) {

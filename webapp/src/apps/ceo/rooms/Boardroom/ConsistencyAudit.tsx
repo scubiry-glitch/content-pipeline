@@ -1,3 +1,4 @@
+import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 // Boardroom · 口径一致性审查（CEO 房间标志 AI 功能 P5-5）
 // 对照上次董事会简报 / 决策沿革 / 董事反复关切 / 逾期承诺，指出前后对不上的口径与最可能被追问的一句。
 // 数据：GET /api/v1/ceo/boardroom/consistency
@@ -33,7 +34,6 @@ const MUTED = 'rgba(240,232,214,0.6)';
 export function ConsistencyAudit() {
   const [audit, setAudit] = useState<Audit | null>(null);
   const [loading, setLoading] = useState(true);
-  const [queued, setQueued] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -45,33 +45,13 @@ export function ConsistencyAudit() {
   }, []);
   useEffect(load, [load]);
 
-  const rerun = async () => {
-    setQueued(true);
-    try {
-      await fetch('/api/v1/ceo/boardroom/consistency/run', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }),
-      });
-      window.setTimeout(() => { load(); setQueued(false); }, 30_000);
-    } catch {
-      setQueued(false);
-    }
-  };
-
-  const rerunBtn = (
-    <button
-      onClick={rerun}
-      disabled={queued}
-      style={{ border: '1px solid rgba(212,168,75,0.55)', background: 'rgba(212,168,75,0.08)', color: GOLD, padding: '5px 12px', borderRadius: 3, fontSize: 12, cursor: queued ? 'default' : 'pointer', opacity: queued ? 0.6 : 1 }}
-    >
-      {queued ? '口径核查中…' : '重新审查'}
-    </button>
-  );
+  const rerunBtn = <EnqueueRunButton axis="boardroom-consistency" endpoint="/api/v1/ceo/boardroom/consistency/run" scopeKind="library" metadata={{ force: true }} label="重新审查" productName="口径一致性审查" onCompleted={load} />;
 
   if (loading && !audit) return <EmptyHint>加载中…</EmptyHint>;
   if (!audit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <EmptyHint>还没有做过口径一致性审查。每周自动运行，也可以现在手动触发。</EmptyHint>
+        <EmptyHint>暂无口径一致性审查报告。需要本工作区的简报、决策或董事关切记录。</EmptyHint>
         {rerunBtn}
       </div>
     );

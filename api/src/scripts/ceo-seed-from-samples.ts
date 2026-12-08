@@ -355,7 +355,7 @@ async function seedBalcony(client: PoolClient, balcony: Json) {
     await client.query(
       `INSERT INTO ceo_balcony_reflections (user_id, week_start, prism_id, question, prompt, workspace_id)
        VALUES ($1, $2::date, $3, $4, $5, $6::uuid)
-       ON CONFLICT (user_id, week_start, prism_id) DO UPDATE SET
+       ON CONFLICT (workspace_id, user_id, week_start, prism_id) DO UPDATE SET
          question = EXCLUDED.question, prompt = EXCLUDED.prompt`,
       [
         (row.user_id as string) ?? 'system',

@@ -16,6 +16,7 @@ export function CEOHomePane() {
   const [revision, setRevision] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
+  const [runIds, setRunIds] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
   const { items } = useCeoDirty();
 
@@ -30,10 +31,36 @@ export function CEOHomePane() {
   }, [revision]);
 
   useEffect(() => {
-    if (!refreshing) return;
-    const timer = window.setTimeout(() => { setRevision(n => n + 1); setRefreshing(false); }, 15_000);
-    return () => window.clearTimeout(timer);
-  }, [refreshing]);
+    if (!runIds.length) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const res = await fetch('/api/v1/ceo/brain/tasks?ids=' + runIds.join(',') + '&limit=6', { signal: controller.signal });
+        if (!res.ok) throw new Error('无法读取任务进度');
+        const { items } = await res.json() as { items: { id: string; state: string; metadata?: { ceoResult?: { skipped?: boolean; reason?: string } } }[] };
+        if (controller.signal.aborted) return;
+        const done = items.filter(r => ['failed', 'succeeded', 'cancelled'].includes(r.state));
+        if (done.length === runIds.length) {
+          const failed = done.filter(r => r.state !== 'succeeded').length;
+          const missing = done.filter(r => r.metadata?.ceoResult?.reason === 'missing_inputs').length;
+          const skipped = done.filter(r => r.metadata?.ceoResult?.skipped).length;
+          setNotice(`已更新 ${done.length - failed - skipped} 个房间，${skipped - missing} 个输入无变化，${missing} 个待补资料，${failed} 个失败。`);
+          setRefreshing(false);
+          setRunIds([]);
+          setRevision(n => n + 1);
+          return;
+        }
+        setNotice(`已结束 ${done.length} / ${runIds.length} 个任务`);
+      } catch {
+        if (controller.signal.aborted) return;
+        setNotice('暂时无法读取进度，正在重连…');
+      }
+      timer = setTimeout(poll, 1800);
+    }
+    void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [runIds]);
 
   async function refresh() {
     setRefreshing(true);
@@ -44,6 +71,7 @@ export function CEOHomePane() {
       });
       const result = await res.json();
       if (!res.ok || !result.ok) throw new Error();
+      setRunIds(result.items.filter((r: { runId?: string }) => r.runId).map((r: { runId: string }) => r.runId));
       setNotice(`已提交 ${result.enqueued} 个房间的更新请求`);
     } catch {
       setNotice('更新请求失败，请稍后重试');

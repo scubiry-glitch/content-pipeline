@@ -128,6 +128,10 @@ export async function runContentModelJob(input: ModelJobInput, deps: Dependencie
     let output: string;
     try {
       output = await provider.completeWithSystem(input.system, input.prompt, { ...input.options, allowFallback: false });
+      if (input.options?.responseFormat === 'json') {
+        const fenced = output.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+        if (fenced) output = fenced[1].trim();
+      }
       if (deps.validate) deps.validate(output);
       else if (input.options?.responseFormat === 'json') JSON.parse(output);
     } catch (error) {

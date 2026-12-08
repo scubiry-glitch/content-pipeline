@@ -7,7 +7,7 @@ import { planningPeriod } from '../../planning/calendar.js';
 import { fingerprint } from '../../planning/signals.js';
 import type { CeoEngineDeps, PrismKind } from '../../types.js';
 import { computeWeeklyRoi, computePrismScores } from './aggregator.js';
-import { enqueueCeoRun } from '../../pipelines/runQueue.js';
+import { resolveTargetWorker } from '../../../run-routing/index.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
 import { getCeoIdentity, type CeoIdentity } from '../../shared/identity.js';
 
@@ -34,53 +34,47 @@ export async function listReflections(
   const userId = filter.userId ?? 'system';
   const weekStart = filter.weekStart ?? thisWeekStart();
   const wsId = filter.workspaceId ?? null;
-  const r = await deps.db.query(
-    `SELECT id::text, user_id, week_start, prism_id, question, prompt, user_answer, mood, answered_at
-       FROM ceo_balcony_reflections
-      WHERE user_id = $1 AND week_start = $2
-        AND ($3::uuid IS NULL OR workspace_id = $3 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
-      ORDER BY prism_id`,
-    [userId, weekStart, wsId],
-  );
-
-  if (r.rows.length === 0) {
-    // 按周从模板池轮换 3 张 (week-of-year 决定 startIdx, 让每周问题不同)
-    const wk = weekOfYear(weekStart);
-    const startIdx = wk % REFLECTION_TEMPLATES.length;
-    const picks: typeof REFLECTION_TEMPLATES = [];
-    for (let i = 0; i < 3; i++) {
-      picks.push(REFLECTION_TEMPLATES[(startIdx + i) % REFLECTION_TEMPLATES.length]);
-    }
-    const seeded = [];
-    for (const t of picks) {
-      const ins = await deps.db.query(
-        `INSERT INTO ceo_balcony_reflections (user_id, week_start, prism_id, question, workspace_id)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (user_id, week_start, prism_id) DO UPDATE SET question = EXCLUDED.question
-         RETURNING id::text, user_id, week_start, prism_id, question, prompt, user_answer, mood, answered_at`,
-        [userId, weekStart, t.prism, t.question, wsId],
-      );
-      seeded.push(ins.rows[0]);
-    }
-    // 后台异步 enqueue g4-balcony-prompt 填充每条 prompt (不阻塞首次响应)
-    if (deps.llm?.isAvailable()) {
-      for (const row of seeded) {
-        enqueueCeoRun(deps, {
-          axis: 'balcony-prompt',
-          workspaceId: wsId,
-          metadata: {
-            kind: 'balcony-prompt',
-            userId,
-            weekStart,
-            prismId: row.prism_id,
-            currentStep: 'queued',
-          },
-        }).catch(() => {/* 非致命: 失败 → 下次再试 */});
-      }
-    }
-    return { items: seeded, weekStart };
+  const read = () => deps.db.query(
+    `SELECT id::text, user_id, week_start::text, prism_id, question, prompt, user_answer, mood, answered_at,
+            (SELECT r.id FROM mn_runs r WHERE r.workspace_id=f.workspace_id AND r.module='ceo' AND r.axis='balcony-prompt'
+              AND r.id::text=f.generated_run_id AND r.state IN ('running','queued') LIMIT 1) AS run_id
+       FROM ceo_balcony_reflections f WHERE user_id=$1 AND week_start=$2 AND ($3::uuid IS NULL OR workspace_id=$3)
+       ORDER BY prism_id`, [userId, weekStart, wsId]);
+  const first = await read();
+  if (first.rows.length || !wsId) return { items: first.rows, weekStart };
+  const start = weekOfYear(weekStart) % REFLECTION_TEMPLATES.length;
+  for (let i = 0; i < 3; i++) {
+    const t = REFLECTION_TEMPLATES[(start+i) % REFLECTION_TEMPLATES.length];
+    const inserted = await deps.db.query(
+      `INSERT INTO ceo_balcony_reflections(user_id,week_start,prism_id,question,workspace_id)
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (workspace_id,user_id,week_start,prism_id) DO NOTHING RETURNING id`,
+      [userId, weekStart, t.prism, t.question, wsId]);
+    if (inserted.rows.length && deps.llm?.isAvailable()) await enqueueReflectionPrompt(deps, wsId, inserted.rows[0].id);
   }
-  return { items: r.rows, weekStart };
+  return { items: (await read()).rows, weekStart };
+}
+
+export async function enqueueReflectionPrompt(deps: CeoEngineDeps, ws: string, id: string) {
+  const worker = await resolveTargetWorker(deps.db, { module: 'ceo', axis: 'balcony-prompt', scopeId: null, model: null, workerHint: null });
+  const existing = await deps.db.query(
+    `SELECT f.generated_run_id,r.state FROM ceo_balcony_reflections f LEFT JOIN mn_runs r
+         ON r.id::text=f.generated_run_id AND r.workspace_id=f.workspace_id
+       WHERE f.id=$1::uuid AND f.workspace_id=$2`, [id, ws]);
+  if (!existing.rows.length) return { ok: false, error: '找不到本工作区的反思记录' };
+  const previous = existing.rows[0];
+  if (previous.state === 'queued' || previous.state === 'running') return { ok: true, runId: previous.generated_run_id };
+  const runId = randomUUID();
+  const inserted = await deps.db.query(
+    `WITH claimed AS (
+       UPDATE ceo_balcony_reflections SET generated_run_id=$4::text WHERE id=$1::uuid AND workspace_id=$2::uuid
+         AND generated_run_id IS NOT DISTINCT FROM $5::text RETURNING *
+     ) INSERT INTO mn_runs(id,module,scope_kind,axis,state,triggered_by,preset,sub_dims,workspace_id,metadata,target_worker)
+     SELECT $4::uuid,'ceo','library','balcony-prompt','queued','manual','lite','{}',workspace_id,
+            jsonb_build_object('reflectionId',id,'weekStart',week_start,'userId',user_id,'prismId',prism_id),$3
+       FROM claimed RETURNING id`, [id, ws, worker, runId, previous.generated_run_id]);
+  const row = inserted.rows[0] ?? (await deps.db.query(
+    'SELECT generated_run_id AS id FROM ceo_balcony_reflections WHERE id=$1::uuid AND workspace_id=$2', [id, ws])).rows[0];
+  return row ? { ok: true, runId: row.id } : { ok: false, error: '找不到本工作区的反思记录' };
 }
 
 function weekOfYear(weekStart: string): number {
@@ -122,7 +116,7 @@ export async function upsertReflection(
     `INSERT INTO ceo_balcony_reflections
        (user_id, week_start, prism_id, question, user_answer, mood, answered_at, workspace_id)
      VALUES ($1, $2::date, $3, $4, $5, $6, NOW(), $7::uuid)
-     ON CONFLICT (user_id, week_start, prism_id) DO UPDATE
+     ON CONFLICT (workspace_id, user_id, week_start, prism_id) DO UPDATE
        SET question = COALESCE(NULLIF(EXCLUDED.question, ''), ceo_balcony_reflections.question),
            user_answer = EXCLUDED.user_answer,
            mood = EXCLUDED.mood,

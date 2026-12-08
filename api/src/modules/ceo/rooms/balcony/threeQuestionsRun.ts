@@ -253,7 +253,7 @@ export async function runThreeQuestions(
     facts.selfCommitments.open === 0 &&
     (facts.previousReflections?.length ?? 0) === 0
   ) {
-    return { ok: false, result: null, error: '[balcony-three-questions] 缺少个人发言、重提问题或承诺数据' };
+    return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '缺少个人发言、重提问题或承诺数据' } };
   }
 
   const memberHash = threeQuestionsMemberHash(facts);

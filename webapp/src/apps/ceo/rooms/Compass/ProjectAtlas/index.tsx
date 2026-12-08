@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWorkspaceContext } from '../../../../../shared/workspaceContext';
 import { fetchProjectAtlas, ATLAS_FALLBACK, type AtlasData, type AtlasStar } from './_atlasApi';
-import { AtlasDecisionEchoes, AtlasTensions } from './EvidencePanels';
+import { AtlasDecisionEchoes, AtlasTensions, MilestoneRiver } from './EvidencePanels';
 import './atlas.css';
 
 const HEALTH_FILL: Record<AtlasStar['health'], string> = {
@@ -215,8 +215,8 @@ function AtlasView() {
           <DangerBoard cards={data.dangerBoard} />
         </Block>
 
-        <Block num="③ milestone river" title="里程碑长河" meta="点击节点 → 跳到该会议纪要" spanFull>
-          <MilestoneRiver stars={data.stars} />
+        <Block num="③ milestone river" title="里程碑长河" meta="最近 4 个项目 · 各取最近 5 条会议决策" spanFull>
+          <MilestoneRiver />
         </Block>
 
         <Block num="④ decision echo" title="决策回声" meta="最近更新的 5 条判断">
@@ -417,110 +417,6 @@ function DangerBoard({ cards }: { cards: AtlasData['dangerBoard'] }) {
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function MilestoneRiver({ stars }: { stars: AtlasStar[] }) {
-  // 简化版：每个 star 一行，时间轴 8 月 (Jan-Aug) 上画一条带 + 4-6 个 mark
-  // 真实里程碑数据待 mn_decisions + mn_meetings 接入
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'];
-  // 只展示主线 + 支线项目 (drift 太多杂)
-  const rows = stars.filter((s) => s.kind !== 'drift').slice(0, 4);
-  return (
-    <div>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '80px 1fr',
-          gap: 8,
-          fontFamily: 'var(--mono)',
-          fontSize: 9.5,
-          color: 'rgba(232,238,242,0.4)',
-          marginBottom: 4,
-          letterSpacing: 0.2,
-        }}
-      >
-        <div />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', textAlign: 'center' }}>
-          {months.map((m) => (
-            <div key={m}>{m}</div>
-          ))}
-        </div>
-      </div>
-      {rows.map((s) => (
-        <div
-          key={s.id}
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '80px 1fr',
-            gap: 8,
-            alignItems: 'center',
-            padding: '6px 0',
-            borderBottom: '1px solid rgba(79,179,169,0.08)',
-          }}
-        >
-          <span
-            style={{
-              fontFamily: 'var(--serif)',
-              fontStyle: 'italic',
-              fontSize: 12.5,
-              color: '#E8EEF2',
-              textAlign: 'right',
-              paddingRight: 8,
-            }}
-          >
-            {s.name}
-          </span>
-          <div
-            style={{
-              position: 'relative',
-              height: 24,
-              background: 'rgba(79,179,169,0.04)',
-              borderRadius: 4,
-            }}
-          >
-            <div
-              style={{
-                position: 'absolute',
-                left: '5%',
-                width: '80%',
-                top: 8,
-                bottom: 8,
-                background: HEALTH_FILL[s.health],
-                borderRadius: 99,
-              }}
-            />
-            {[12, 28, 42, 60, 75].map((pct, i) => (
-              <span
-                key={i}
-                style={{
-                  position: 'absolute',
-                  left: `${pct}%`,
-                  top: '50%',
-                  transform: 'translate(-50%, -50%)',
-                  width: 8,
-                  height: 8,
-                  borderRadius: 99,
-                  background: i === 1 || i === 3 ? HEALTH_STROKE[s.health] : '#0A1414',
-                  border: `1.5px solid ${HEALTH_STROKE[s.health]}`,
-                }}
-              />
-            ))}
-          </div>
-        </div>
-      ))}
-      <div
-        style={{
-          marginTop: 10,
-          fontFamily: 'var(--mono)',
-          fontSize: 10,
-          color: 'rgba(232,238,242,0.45)',
-          letterSpacing: 0.2,
-        }}
-      >
-        ● 里程碑 · ◯ 会议节点 · 详细数据待接 mn_decisions / mn_meetings
-      </div>
     </div>
   );
 }

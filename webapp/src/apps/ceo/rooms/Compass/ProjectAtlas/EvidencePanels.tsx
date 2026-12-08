@@ -119,3 +119,20 @@ export function AtlasTensions() {
     <TensionRecords selected={selected} clear={() => setSelected(null)} />
   </>;
 }
+
+interface Milestone { id: string; title: string; date: string; projectId: string; project: string; meetingId: string }
+export function MilestoneRiver() {
+  const { data, ...request } = useAtlasResource<{ items: Milestone[] }>('milestones');
+  if (!data) return <RequestStatus {...request} />;
+  if (!data.items.length) return <p className="atlas-note">暂无关联项目会议的决策。会议归入项目并记录决策后，会显示在这里。</p>;
+  const rows = new Map<string, Milestone[]>();
+  for (const event of data.items) {
+    const project = rows.get(event.projectId) ?? [];
+    project.push(event);
+    rows.set(event.projectId, project);
+  }
+  return <div className="atlas-river">{[...rows].map(([id, events]) => <section key={id}>
+    <h3>{events[0].project}</h3><ol>{events.map(e => <li key={e.id}>
+      <time dateTime={e.date}>{dateLabel(e.date)}</time><Link to={meetingDetailLink(e.meetingId)}>{e.title}</Link>
+    </li>)}</ol></section>)}</div>;
+}

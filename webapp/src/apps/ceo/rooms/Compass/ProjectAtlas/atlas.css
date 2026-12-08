@@ -42,3 +42,10 @@
   .atlas-echo dl { grid-template-columns: 1fr; gap: 2px; }
   .atlas-echo dd + dt { margin-top: 5px; }
 }
+
+.atlas-river section { margin: 10px 0 20px; }
+.atlas-river ol { display: flex; list-style: none; gap: 12px; overflow-x: auto; margin: 8px 0 0; padding: 0 0 6px; }
+.atlas-river li { position: relative; flex: 1 0 140px; padding: 10px 6px 0; border-top: 2px solid #476e69; }
+.atlas-river li::before { content: ''; position: absolute; top: -2px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: #86c9bf; }
+.atlas-river time { display: block; color: #b4c8c7; font-size: 12px; }
+.atlas-river a { display: block; font-size: 13px; line-height: 1.5; }

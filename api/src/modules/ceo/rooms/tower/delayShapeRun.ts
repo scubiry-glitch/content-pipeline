@@ -101,7 +101,7 @@ export async function runDelayShape(
   args: { workspaceId: string; runId?: string | null; force?: boolean },
 ): Promise<{ ok: boolean; result: any; error?: string }> {
   const facts = await collectDelayShapeFacts(deps.db, args.workspaceId);
-  if (facts.commitments.length === 0) return { ok: false, result: null, error: '[delay-shape] 承诺账本为空' };
+  if (facts.commitments.length === 0) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '承诺账本为空' } };
 
   const memberHash = delayShapeMemberHash(facts);
   if (!args.force) {

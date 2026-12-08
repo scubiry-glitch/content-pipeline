@@ -1,3 +1,4 @@
+import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 // Balcony · 三个问题（CEO 房间标志 AI 功能 P5-6）
 // 基于你的发言、异常沉默、反复重提的问题、往周反思与自我承诺，只问你 3 个苏格拉底式问题，不给答案。
 // 数据：GET /api/v1/ceo/balcony/three-questions
@@ -44,7 +45,6 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
   const navigate = useNavigate();
   const [audit, setAudit] = useState<ThreeQuestionsAuditView | null>(null);
   const [loading, setLoading] = useState(true);
-  const [queued, setQueued] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -63,33 +63,13 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
   }, [onAuditLoaded]);
   useEffect(load, [load]);
 
-  const rerun = async () => {
-    setQueued(true);
-    try {
-      await fetch('/api/v1/ceo/balcony/three-questions/run', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }),
-      });
-      window.setTimeout(() => { load(); setQueued(false); }, 25_000);
-    } catch {
-      setQueued(false);
-    }
-  };
-
-  const rerunBtn = (
-    <button
-      onClick={rerun}
-      disabled={queued}
-      style={{ border: `1px solid rgba(217,184,142,0.5)`, background: 'rgba(217,184,142,0.06)', color: GOLD, padding: '5px 12px', borderRadius: 4, fontSize: 12, cursor: queued ? 'default' : 'pointer', opacity: queued ? 0.6 : 1 }}
-    >
-      {queued ? '静心整理中…' : '重新提问'}
-    </button>
-  );
+  const rerunBtn = <EnqueueRunButton axis="balcony-three-questions" endpoint="/api/v1/ceo/balcony/three-questions/run" scopeKind="library" metadata={{ force: true }} label="重新提问" productName="三个问题" onCompleted={load} />;
 
   if (loading && !audit) return <EmptyHint>加载中…</EmptyHint>;
   if (!audit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, textAlign: 'left' }}>
-        <EmptyHint>本周的三个问题尚未生成。每周自动生成，也可以现在触发。</EmptyHint>
+        <EmptyHint>暂无三个问题报告。需要本工作区的个人发言、重提问题或承诺。</EmptyHint>
         {rerunBtn}
       </div>
     );

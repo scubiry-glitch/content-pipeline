@@ -6,6 +6,22 @@ export function TopicCandidatePanel({ workspaceId, scopeId }: { workspaceId: str
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0);
+  const [notice, setNotice] = useState('');
+  async function generate() {
+    setBusy(true); setNotice(''); setError('');
+    try {
+      const res = await fetch('/api/v1/ceo/planning/topic-candidates/generate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, scopeId }),
+      });
+      if (!res.ok) throw new Error('生成请求失败');
+      const result = await res.json();
+      const messages: Record<string, string> = { disabled: '当前工作区尚未启用模型候选。', failed: '模型生成失败，可以重试。',
+        limited: '已达到今日调用额度。', in_flight: '已有相同任务正在生成。', candidate_limit: '待审候选已满，请先复核。' };
+      setNotice((result.created ? `新增 ${result.created} 个候选议题。 ` : '') + (messages[result.status] ||
+        (result.created ? '' : result.scopes ? '已检查近期问题，暂无新增候选。' : '暂无已启用的项目，请先建立项目并关联会议。')));
+      setRevision(n => n + 1);
+    } catch (e) { setError(e instanceof Error ? e.message : '生成请求失败'); } finally { setBusy(false); }
+  }
   const load = useCallback(() => ceoPlanningApi.reviewTopics(workspaceId, scopeId), [workspaceId, scopeId]);
   useEffect(() => {
     let current = true;
@@ -38,6 +54,8 @@ export function TopicCandidatePanel({ workspaceId, scopeId }: { workspaceId: str
   return (
     <section aria-label="今日待确认议题概念">
       <h2>今日待确认议题概念</h2>
+      <button type="button" disabled={busy} onClick={generate}>{busy ? '处理中…' : '生成候选议题'}</button>
+      {notice && <p role="status">{notice}</p>}
       {error && (
         <p role="alert">
           {error} <button onClick={() => setRevision((n) => n + 1)}>重新加载</button>

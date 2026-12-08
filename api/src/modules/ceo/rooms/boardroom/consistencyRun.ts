@@ -136,7 +136,7 @@ export async function runConsistencyCheck(
 ): Promise<{ ok: boolean; result: any; error?: string }> {
   const facts = await collectConsistencyFacts(deps.db, args.workspaceId);
   if (facts.repeatedConcerns.length === 0 && facts.recentDecisions.length === 0 && !facts.latestBrief) {
-    return { ok: false, result: null, error: '[boardroom-consistency] 缺少简报、决策或董事关切数据' };
+    return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '缺少简报、决策或董事关切数据' } };
   }
 
   const memberHash = consistencyMemberHash(facts);

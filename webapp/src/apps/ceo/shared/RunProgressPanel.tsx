@@ -2,7 +2,7 @@
 // 轮询 /api/v1/ceo/brain/tasks?ids=runId 直到 succeeded/failed/cancelled
 // 1s 间隔；显示 progress / currentStep / llmCalls / tokens / duration
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface RunRow {
   id: string;
@@ -20,7 +20,7 @@ interface RunRow {
     llmCalls?: number;
     inputTokens?: number;
     outputTokens?: number;
-    ceoResult?: unknown;
+    ceoResult?: { skipped?: boolean; reason?: string; message?: string };
   } | null;
 }
 
@@ -46,20 +46,27 @@ export function RunProgressPanel({ runId, tone = '#D9B88E', onCompleted, autoHid
   const [pollCount, setPollCount] = useState(0);
   const [transport, setTransport] = useState<'sse' | 'poll'>('sse');
 
+  const complete = useRef(onCompleted);
+  complete.current = onCompleted;
   useEffect(() => {
+    setHidden(false);
+    setRun(null);
     if (!runId) return;
     let cancelled = false;
     let stopAfter: ReturnType<typeof setTimeout> | null = null;
     let es: EventSource | null = null;
     let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
+    let terminal = false;
+    let polling = false;
     const handleRow = (row: RunRow) => {
-      if (cancelled) return;
+      if (cancelled || terminal) return terminal;
       setRun(row);
       setPollCount((c) => c + 1);
       if (['succeeded', 'failed', 'cancelled'].includes(row.state)) {
-        onCompleted?.(row);
-        if (autoHide) {
+        terminal = true;
+        complete.current?.(row);
+        if (autoHide && row.state === 'succeeded' && !row.metadata?.ceoResult?.skipped) {
           stopAfter = setTimeout(() => !cancelled && setHidden(true), 3000);
         }
         return true;
@@ -68,6 +75,8 @@ export function RunProgressPanel({ runId, tone = '#D9B88E', onCompleted, autoHid
     };
 
     const startPolling = () => {
+      if (polling || terminal || cancelled) return;
+      polling = true;
       setTransport('poll');
       const poll = async () => {
         if (cancelled) return;
@@ -118,7 +127,7 @@ export function RunProgressPanel({ runId, tone = '#D9B88E', onCompleted, autoHid
       es.onerror = () => {
         // SSE 失败 → 退到轮询
         es?.close();
-        if (!cancelled && transport === 'sse') startPolling();
+        if (!cancelled) startPolling();
       };
     } catch {
       // EventSource 不可用 → 直接轮询
@@ -131,7 +140,7 @@ export function RunProgressPanel({ runId, tone = '#D9B88E', onCompleted, autoHid
       if (pollTimer) clearTimeout(pollTimer);
       if (stopAfter) clearTimeout(stopAfter);
     };
-  }, [runId, onCompleted, autoHide]);
+  }, [runId, autoHide]);
 
   if (hidden || !runId) return null;
 
@@ -193,7 +202,7 @@ export function RunProgressPanel({ runId, tone = '#D9B88E', onCompleted, autoHid
             fontWeight: 600,
           }}
         >
-          {run.module} · {run.axis} · {stateTone.label}
+          {run.module} · {run.axis} · {meta.ceoResult?.reason === 'missing_inputs' ? '待补资料' : meta.ceoResult?.skipped ? '无变化' : stateTone.label}
         </span>
         <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: 'rgba(232,227,216,0.5)' }}>
           run {run.id.slice(0, 8)} · {transport === 'sse' ? 'SSE' : 'poll'} #{pollCount}
@@ -269,7 +278,7 @@ export function RunProgressPanel({ runId, tone = '#D9B88E', onCompleted, autoHid
             overflowY: 'auto',
           }}
         >
-          {JSON.stringify(meta.ceoResult, null, 2)}
+          {meta.ceoResult.message || (meta.ceoResult.skipped ? '输入未变化，保留上次结果。' : '结果已保存。')}
         </div>
       )}
     </div>

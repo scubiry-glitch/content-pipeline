@@ -28,6 +28,7 @@ const FILES = [
   '018-balcony-three-questions.sql',
   '048-ceo-l4-incremental.sql',
   '049-confidentiality-and-egress-audit.sql',
+  '019-reflection-workspace.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {

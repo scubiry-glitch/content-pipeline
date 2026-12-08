@@ -87,7 +87,7 @@ export async function generateAnnotation(
   },
 ): Promise<{ runId: string }> {
   const enq = await enqueueCeoRun(deps, {
-    axis: 'boardroom-annotations',
+    axis: 'boardroom-annotation',
     scopeId: payload.scopeId ?? null,
     workspaceId: payload.workspaceId ?? null,
     metadata: {

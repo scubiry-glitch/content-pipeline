@@ -1,3 +1,4 @@
+import { WeeklyReflectionPrompts } from './WeeklyReflectionPrompts';
 // Balcony 房间 · 个人 主壳
 // hero (云月远山动画) + 3 reflection cards + 周度反思闭环（回答→可选转自我承诺入规划台）+ 抽屉 (沉默+自我承诺兑现+往周反思)
 
@@ -495,6 +496,7 @@ export function Balcony() {
           </div>
         )}
 
+        {!forceMock && <WeeklyReflectionPrompts />}
         {!forceMock ? (
           <ThreeQuestions
             onAuditLoaded={setAudit}

@@ -95,6 +95,7 @@ export function SandboxDetail() {
   const handleStart = useCallback(async () => {
     if (!id) return;
     try {
+      setError(null);
       const res = await fetch(`/api/v1/ceo/war-room/sandbox/${id}/run`, { method: 'POST' });
       if (!res.ok) {
         setError(`启动失败: ${res.status}`);
@@ -120,7 +121,7 @@ export function SandboxDetail() {
       </Shell>
     );
   }
-  if (error || !row) {
+  if (!row) {
     return (
       <Shell title="出错">
         <div style={{ padding: 40, color: '#FFB89A', fontFamily: 'var(--serif)' }}>
@@ -172,6 +173,7 @@ export function SandboxDetail() {
       {/* 操作 + 进度 */}
       <section style={sectionStyle}>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          {error && <p role="alert">{error}</p>}
           <button
             onClick={handleStart}
             disabled={row.status === 'running'}
@@ -195,7 +197,8 @@ export function SandboxDetail() {
           <RunProgressPanel
             runId={activeRunId}
             tone={TONE}
-            onCompleted={() => {
+            onCompleted={r => {
+              if (r.state === 'failed') setError(r.error_message || '推演失败，可以重试');
               setActiveRunId(null);
               void fetchRow();
             }}

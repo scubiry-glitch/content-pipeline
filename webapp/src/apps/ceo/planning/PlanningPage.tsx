@@ -304,7 +304,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
 
           {bundle.focusReport && bundle.dailyFocus.length > 0 && <div style={{ marginBottom: 16 }}>
             <p style={{ lineHeight: 1.6, margin: '0 0 6px' }}>{bundle.focusReport.headline}</p>
-            <small>{methodLabel[bundle.focusReport.method]}汇总 · {confidenceLabel[bundle.focusReport.confidence]}置信</small>
+            <small>{bundle.dailyFocus.some(item => item.confidentiality !== 'public' || item.dependencies.some(d => d.confidentiality !== 'public')) && '含非公开事项，按规则汇总 · '}{methodLabel[bundle.focusReport.method]}汇总 · {confidenceLabel[bundle.focusReport.confidence]}置信</small>
             {workspaceId && <button style={{ ...secondaryBtnStyle, marginLeft: 10 }} disabled={generating} onClick={generateFocus}>
               {generating ? '生成中…' : '重新生成焦点简报'}
             </button>}

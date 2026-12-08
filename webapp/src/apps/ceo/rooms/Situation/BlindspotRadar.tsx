@@ -1,3 +1,4 @@
+import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 // Situation · 盲区雷达（CEO 房间标志 AI 功能 P5-2）
 // App 2 知识库外部议题 × L5 会议议题差集：外部资料沉淀丰富，但你近期会议里没在看的盲区。
 // 数据：GET /api/v1/ceo/situation/blindspot-radar（每周自动刷新；按钮手动重新扫描）
@@ -67,7 +68,6 @@ export function BlindspotRadar() {
   const navigate = useNavigate();
   const [radar, setRadar] = useState<RadarData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [queued, setQueued] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -79,44 +79,13 @@ export function BlindspotRadar() {
   }, []);
   useEffect(load, [load]);
 
-  const rerun = async () => {
-    setQueued(true);
-    try {
-      await fetch('/api/v1/ceo/situation/blindspot-radar/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force: true }),
-      });
-      window.setTimeout(() => { load(); setQueued(false); }, 45_000);
-    } catch {
-      setQueued(false);
-    }
-  };
-
-  const rerunBtn = (
-    <button
-      onClick={rerun}
-      disabled={queued}
-      style={{
-        border: `1px solid rgba(255,200,87,0.55)`,
-        background: 'rgba(255,200,87,0.08)',
-        color: AMBER,
-        padding: '5px 12px',
-        borderRadius: 3,
-        fontSize: 12,
-        cursor: queued ? 'default' : 'pointer',
-        opacity: queued ? 0.6 : 1,
-      }}
-    >
-      {queued ? '扫描中，约 30 秒…' : '重新扫描'}
-    </button>
-  );
+  const rerunBtn = <EnqueueRunButton axis="situation-blindspot" endpoint="/api/v1/ceo/situation/blindspot-radar/run" scopeKind="library" metadata={{ force: true }} label="重新扫描" productName="盲区雷达" onCompleted={load} />;
 
   if (loading && !radar) return <EmptyHint>加载中…</EmptyHint>;
   if (!radar) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <EmptyHint>还没有扫描过外部盲区。每周会自动跑一次，也可以现在手动扫描。</EmptyHint>
+        <EmptyHint>暂无盲区雷达报告。需要当前工作区的外部资料和近期会议，才能对照哪些议题被忽略。</EmptyHint>
         {rerunBtn}
       </div>
     );

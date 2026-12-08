@@ -203,6 +203,14 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
       return r;
     });
 
+    fastify.get('/annotation-experts', async request => {
+      const { rows } = await engine.deps.db.query(
+        `SELECT expert_id,name,domain,persona,method FROM expert_profiles WHERE is_active AND
+          ($1::uuid IS NULL OR workspace_id=$1 OR workspace_id IS NULL OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
+          ORDER BY name,expert_id`, [currentWorkspaceId(request)]);
+      return { experts: rows };
+    });
+
     fastify.post('/annotations/generate', async (request, reply) => {
       const body = (request.body ?? {}) as {
         briefId?: string | null;
@@ -211,16 +219,22 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
         expertName?: string;
         contextHint?: string;
       };
-      if (!body.expertId || !body.expertName) {
+      if (!body.expertId) {
         reply.code(400);
-        return { error: 'expertId and expertName required' };
+        return { error: '请先选择专家' };
       }
       try {
+        const ws = currentWorkspaceId(request);
+        if (!ws) return reply.code(400).send({ error: '请选择工作区' });
+        const { rows } = await engine.deps.db.query(
+          `SELECT name FROM expert_profiles WHERE expert_id=$1 AND is_active AND
+           (workspace_id=$2 OR workspace_id IS NULL OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))`, [body.expertId, ws]);
+        if (!rows.length) return reply.code(404).send({ error: '当前工作区找不到这位专家，请重新选择' });
         return await generateAnnotation(engine.deps, {
           briefId: body.briefId ?? null,
           scopeId: body.scopeId ?? null,
           expertId: body.expertId,
-          expertName: body.expertName,
+          expertName: rows[0].name,
           contextHint: body.contextHint,
           workspaceId: currentWorkspaceId(request),
         });

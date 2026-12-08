@@ -36,17 +36,12 @@ export const balconyPromptPrompt: PromptDef<OutT> = {
     const reflectionQuestion = (ctx.extra?.question as string | undefined) ?? '本周你最满意 / 最遗憾的一个决定？';
     const prismId = (ctx.extra?.prismId as string | undefined) ?? 'self';
     const weekStart = (ctx.extra?.weekStart as string | undefined) ?? '本周';
-    const ctxLines = [
-      `本周关键判断（${ctx.judgments.length}）:`,
-      ...ctx.judgments.slice(0, 10).map((j) => `- [${j.kind}] ${j.text.slice(0, 120)}`),
-      `本周新承诺（${ctx.commitments.length}）:`,
-      ...ctx.commitments.slice(0, 10).map((c) => `- ${c.text.slice(0, 120)}${c.dueAt ? ` (due ${c.dueAt.slice(0, 10)})` : ''}`),
-    ].join('\n');
+    const ctxLines = JSON.stringify(ctx.extra?.weeklyMeetings ?? []);
     return `Prism: ${prismId}
 Week: ${weekStart}
 反思问题: ${reflectionQuestion}
 
-本周数据:
+所列会议的日期、标题、已记录的决策和承诺数量（仅使用这些事实，不推测发言行为）:
 ${ctxLines || '(本周暂无明显信号)'}`;
   },
 

@@ -13,6 +13,7 @@ import { hasScope, lockTopics, topicAssignmentsReady } from './review.js';
 const policySchema = z.object({
   enabled: z.literal(true),
   dailyLimit: z.number().int().min(0).max(2147483647),
+  includeActiveProjects: z.boolean().optional(),
   scopeIds: z.array(
     z
       .string()
@@ -57,7 +58,9 @@ async function prepare(db: Db, ws: string, scope: string) {
     [ws],
   );
   const cfg = policySchema.safeParse(row?.policy);
-  if (!cfg.success || !cfg.data.scopeIds.includes(scope) || !(await topicAssignmentsReady(db)))
+  const allowed = cfg.success && (cfg.data.scopeIds.includes(scope) || (cfg.data.includeActiveProjects &&
+    (await db.query("SELECT 1 FROM mn_scopes WHERE workspace_id=$1 AND id=$2 AND kind='project' AND status='active'", [ws, scope])).rows.length > 0));
+  if (!cfg.success || !allowed || !(await topicAssignmentsReady(db)))
     return { enabled: false as const };
   const questions: Question[] = (
     await db.query(
@@ -109,7 +112,7 @@ async function prepare(db: Db, ws: string, scope: string) {
     job: 'topic_candidates',
     revision: questionSetHash(unmatched),
     system:
-      '将同一范围内指向同一待决事项的问题归纳成待审议题。只返回 JSON {"topics":[{"name":"议题名","questionIds":[],"axisIds":[]}]}。每个问题最多选一次，只引用输入中的标识；从人员、项目、知识三轴选择确实相关的位置，允许留空。最多十项。',
+      '将同一范围内指向同一待决事项的问题归纳成待审议题。只返回 JSON {"topics":[{"name":"议题名","questionIds":[],"axisIds":[]}]}。questionIds 和 axisIds 必须逐字复制输入中的 UUID，不能输出名称、序号或额外字段。每个问题最多选一次，只引用输入中的标识；从人员、项目、知识三轴选择确实相关的位置，允许留空。最多十项。',
     prompt: JSON.stringify({
       scopeId: scope,
       questions: unmatched.map((q) => ({
@@ -245,6 +248,34 @@ export async function runScopeTopicCandidates(ws: string, scope: string, provide
     };
   });
 }
+async function candidateScopes(db: Db, ws: string, policy: z.infer<typeof policySchema>) {
+  const ids = new Set(policy.scopeIds);
+  if (policy.includeActiveProjects) {
+    const projects = await db.query("SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='project' AND status='active' ORDER BY id", [ws]);
+    for (const project of projects.rows) ids.add(project.id);
+  }
+  return [...ids];
+}
+
+export async function generateWorkspaceCandidates(db: Db, ws: string, scope?: string | null) {
+  const { rows } = await db.query("SELECT settings->'contentLibraryModelJobs'->'topic_candidates' AS policy FROM workspaces WHERE id=$1", [ws]);
+  const cfg = policySchema.safeParse(rows[0]?.policy);
+  if (!cfg.success) return { status: 'disabled', scopes: 0, created: 0, calls: 0 };
+  const allowed = await candidateScopes(db, ws, cfg.data);
+  const ids = scope ? allowed.filter(id => id === scope) : allowed;
+  let created = 0, calls = 0;
+  const states = new Set<string>();
+  for (const id of ids) {
+    const result = await runScopeTopicCandidates(ws, id);
+    if (!result) continue;
+    states.add(result.status);
+    created += result.created;
+    calls += result.calls;
+  }
+  const issue = ['failed','limited','in_flight','disabled','candidate_limit'].find(state => states.has(state));
+  return { status: issue ?? (created ? 'generated' : 'reviewed'), scopes: ids.length, created, calls };
+}
+
 export async function runDailyTopicCandidates(db: Db, provider?: LLMAdapter) {
   const totals = { scopes: 0, calls: 0, created: 0, errors: 0 };
   const tenants =
@@ -253,7 +284,7 @@ export async function runDailyTopicCandidates(db: Db, provider?: LLMAdapter) {
   for (const tenant of tenants.rows) {
     const cfg = policySchema.safeParse(tenant.policy);
     if (!cfg.success) continue;
-    for (const scope of new Set(cfg.data.scopeIds)) {
+    for (const scope of await candidateScopes(db, tenant.id, cfg.data)) {
       try {
         const r = await runScopeTopicCandidates(tenant.id, scope, provider);
         if (r) {

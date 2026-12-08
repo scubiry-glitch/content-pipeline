@@ -66,3 +66,23 @@ export async function getAtlasTensionRecords(
   );
   return { total: rows[0]?.total ?? 0, items: rows.map(({ total, ...record }) => record) };
 }
+
+export async function getAtlasMilestones(db: DatabaseAdapter, workspaceId: string | null) {
+  const { rows } = await db.query(
+    `WITH decisions AS (
+       SELECT d.id, d.title, m.id AS meeting_id, m.meeting_date, s.id AS project_id, s.name AS project
+       FROM mn_decisions d JOIN v_mn_meeting m ON m.id=d.meeting_id::text AND m.workspace_id=d.workspace_id
+       JOIN mn_scopes s ON s.workspace_id=m.workspace_id AND s.kind='project'
+        AND (s.id=d.scope_id OR (d.scope_id IS NULL AND EXISTS (
+          SELECT 1 FROM mn_scope_members sm WHERE sm.workspace_id=m.workspace_id AND sm.scope_id=s.id AND sm.meeting_id::text=m.id)))
+       WHERE ${wsFilterClause(1,'m.workspace_id')} AND ${businessMeeting('m')}
+         AND d.retracted_at IS NULL AND m.meeting_date IS NOT NULL AND NULLIF(trim(d.title),'') IS NOT NULL
+     ), recent_projects AS (
+       SELECT project_id FROM decisions GROUP BY project_id ORDER BY max(meeting_date) DESC, project_id LIMIT 4
+     ), ranked AS (
+       SELECT d.*, row_number() OVER (PARTITION BY project_id ORDER BY meeting_date DESC,id) AS n
+       FROM decisions d JOIN recent_projects USING(project_id)
+     ) SELECT id,title,meeting_id AS "meetingId",meeting_date AS date,project_id AS "projectId",project
+         FROM ranked WHERE n<=5 ORDER BY project,meeting_date,id`, [workspaceId]);
+  return { items: rows };
+}

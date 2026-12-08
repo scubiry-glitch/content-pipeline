@@ -1,3 +1,4 @@
+import { businessMeeting } from '../rooms/meetingEvidence.js';
 // CEO 棱镜 prompt handlers — 用 prompts/ 模块跑 LLM 并写表
 //
 // 与 runHandlers.ts 老 stub-fallback 路径并存：
@@ -348,12 +349,19 @@ export async function handleBoardroomAnnotation(deps: CeoEngineDeps, run: Prompt
   if (!expertId || !expertName) {
     return { ok: false, error: 'metadata.expertId / expertName 必填' };
   }
+  const { rows: profiles } = await deps.db.query(
+    `SELECT name, persona, method, signature_phrases AS "signaturePhrases" FROM expert_profiles
+      WHERE expert_id=$1 AND is_active AND (workspace_id=$2 OR workspace_id IS NULL OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))`,
+    [expertId, run.workspace_id]);
+  const profile = profiles[0];
+  if (!profile) return { ok: false, error: '工作区专家不可用，请重新选择' };
   const ctx = await loadPromptCtx(deps.db, {
     scopeId: run.scope_id,
     runId: run.id,
     workspaceId: run.workspace_id,
-    extra: { expertId, expertName, contextHint: meta.contextHint },
+    extra: { expertId, expertName: profile.name, expertProfile: profile, contextHint: meta.contextHint },
   });
+  if (!ctx.meetings.length) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '请先添加可引用的会议记录。' } };
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
   const briefId = ctx.brief?.id ?? null;
@@ -362,7 +370,7 @@ export async function handleBoardroomAnnotation(deps: CeoEngineDeps, run: Prompt
        (brief_id, scope_id, expert_id, expert_name, mode, highlight, body_md, citations, generated_run_id, workspace_id)
      VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::uuid)
      RETURNING id::text`,
-    [briefId, run.scope_id, expertId, expertName, r.out.mode, r.out.highlight, r.out.body_md, JSON.stringify(r.out.citations), run.id, run.workspace_id],
+    [briefId, run.scope_id, expertId, profile.name, r.out.mode, r.out.highlight, r.out.body_md, JSON.stringify(r.out.citations), run.id, run.workspace_id],
   );
   return { ok: true, result: { mode: 'llm', annotationId: String(ins.rows[0]?.id) } };
 }
@@ -471,18 +479,23 @@ export async function handleBalconyPrompt(deps: CeoEngineDeps, run: PromptRunRow
   }
   const reflectionRes = await deps.db.query(
     `SELECT id::text AS id, question FROM ceo_balcony_reflections
-      WHERE user_id = $1 AND week_start = $2 AND prism_id = $3 LIMIT 1`,
-    [userId, weekStart, prismId],
+      WHERE user_id = $1 AND week_start = $2 AND prism_id = $3 AND workspace_id=$4::uuid LIMIT 1`,
+    [userId, weekStart, prismId, run.workspace_id],
   );
   const reflection = reflectionRes.rows[0];
   if (!reflection) {
     return { ok: false, error: 'reflection 行不存在' };
   }
+  const weekly = await deps.db.query(
+    `SELECT m.title,m.meeting_date::date::text AS day,
+            (SELECT count(*)::int FROM mn_decisions d WHERE d.workspace_id=m.workspace_id AND d.meeting_id::text=m.id AND d.is_current) AS decisions,
+            (SELECT count(*)::int FROM v_commitment_ledger c WHERE c.workspace_id=m.workspace_id AND c.meeting_id::text=m.id) AS commitments
+       FROM v_mn_meeting m WHERE m.workspace_id=$1 AND m.meeting_date >= $2::date AND m.meeting_date < $2::date + 7
+        AND ${businessMeeting('m')} ORDER BY m.meeting_date DESC,m.id LIMIT 12`, [run.workspace_id, weekStart]);
+  if (!weekly.rows.length) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '当周没有会议记录，暂时无法生成事实提示。' } };
   const ctx = await loadPromptCtx(deps.db, {
-    scopeId: run.scope_id,
-    runId: run.id,
-    workspaceId: run.workspace_id,
-    extra: { question: reflection.question, prismId, weekStart },
+    scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id,
+    extra: { question: reflection.question, prismId, weekStart, weeklyMeetings: weekly.rows },
   });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };

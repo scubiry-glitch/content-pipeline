@@ -126,8 +126,8 @@ export async function runSayDoAudit(
   args: { workspaceId: string; runId?: string | null; force?: boolean; weeks?: number; now?: Date },
 ): Promise<{ ok: boolean; result: any; error?: string }> {
   const facts = await collectSayDoFacts(deps.db, args.workspaceId, { weeks: args.weeks, now: args.now });
-  if (facts.lines.length === 0) return { ok: false, result: null, error: '[say-do] 没有战略线，无法对账' };
-  if (facts.meetings.length === 0) return { ok: false, result: null, error: '[say-do] 窗口内没有会议' };
+  if (facts.lines.length === 0) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '没有战略线，无法对账' } };
+  if (facts.meetings.length === 0) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '窗口内没有会议' } };
   const memberHash = sayDoMemberHash(facts);
   if (!args.force) {
     const prev = await deps.db.query(

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 // CEO 模块 LLM 任务处理器 — PR12
 //
 // 5 组加工步骤接生成中心：
@@ -156,109 +157,38 @@ async function handleG3Sandbox(
   deps: CeoEngineDeps,
   run: CeoRunRow,
 ): Promise<{ ok: boolean; result: any }> {
-  const meta = run.metadata ?? {};
-  const sandboxId = meta.sandboxId as string | undefined;
-  const topicText = (meta.topicText as string | undefined) ?? '未命名推演';
-
-  if (!sandboxId) {
-    return { ok: false, result: { error: 'sandbox: metadata.sandboxId required' } };
+  const sandboxId = run.metadata?.sandboxId;
+  const { rows } = await deps.db.query(
+    `SELECT topic_text FROM ceo_sandbox_runs WHERE id=$1::uuid AND workspace_id=$2::uuid
+       AND status='running' AND generated_run_id=$3`, [sandboxId, run.workspace_id, run.id]);
+  if (!rows[0]) throw new Error('推演不存在或已被替换');
+  try {
+    if (!deps.llm?.isAvailable()) throw new Error('推演模型尚未配置');
+    const option = z.object({ id: z.string().min(1), label: z.string().min(1), confidence: z.number().min(0).max(1), expected: z.string().min(1) });
+    const schema = z.object({
+      options: z.array(option).min(2).max(5),
+      evaluation: z.object({ recommendedPath: z.string(), recommendedLabel: z.string().min(1),
+        riskScore: z.number().min(0).max(1), expectedReversibility: z.enum(['low','medium','high']), summaryMd: z.string().min(1) }),
+    });
+    const result = await deps.llm.invoke({
+      system: '你是企业经营决策助理。根据输入主题，给出三个可比较的经营方案，列明假设与风险。不要虚构已发生的结果。仅输出 JSON，格式为 {"options":[{"id":"a","label":"方案","confidence":0.6,"expected":"预期和前提"}],"evaluation":{"recommendedPath":"a","recommendedLabel":"方案","riskScore":0.5,"expectedReversibility":"medium","summaryMd":"选择依据与不确定性"}}。recommendedPath 必须是一个 option id。',
+      prompt: rows[0].topic_text, responseFormat: 'json', maxTokens: 2200, taskTag: 'g3-sandbox',
+    });
+    await recordLlmCost(deps, run.id, result);
+    const { options, evaluation } = schema.parse(JSON.parse(result.text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')));
+    const recommended = options.find(o => o.id === evaluation.recommendedPath);
+    if (!recommended || new Set(options.map(o => o.id)).size !== options.length) throw new Error('推演返回了无效的方案引用，请重试');
+    const branches = [{ id: 'root', label: rows[0].topic_text, options }];
+    const saved = await deps.db.query(
+      `UPDATE ceo_sandbox_runs SET status='completed', branches=$1::jsonb, evaluation=$2::jsonb, completed_at=NOW()
+        WHERE id=$3::uuid AND workspace_id=$4::uuid AND generated_run_id=$5 AND status='running' RETURNING id`,
+      [JSON.stringify(branches), JSON.stringify({ ...evaluation, recommendedLabel: recommended.label }), sandboxId, run.workspace_id, run.id]);
+    if (!saved.rows.length) throw new Error('推演已取消或已被替换');
+    return { ok: true, result: { mode: 'llm', sandboxId, optionsCount: options.length } };
+  } catch (error) {
+    await deps.db.query(`UPDATE ceo_sandbox_runs SET status='failed' WHERE id=$1::uuid AND workspace_id=$2::uuid AND generated_run_id=$3 AND status='running'`, [sandboxId, run.workspace_id, run.id]);
+    throw error;
   }
-
-  let branches: unknown = [
-    {
-      id: 'r0',
-      label: topicText,
-      options: [
-        {
-          id: 'r0-a',
-          label: '路径 A · 激进',
-          confidence: 0.55,
-          expected: '[stub] LLM 未配置 — 输出占位推演',
-          children: [],
-        },
-        {
-          id: 'r0-b',
-          label: '路径 B · 折衷',
-          confidence: 0.7,
-          expected: '[stub] LLM 未配置 — 输出占位推演',
-          children: [],
-        },
-        {
-          id: 'r0-c',
-          label: '路径 C · 保守',
-          confidence: 0.42,
-          expected: '[stub] LLM 未配置 — 输出占位推演',
-          children: [],
-        },
-      ],
-    },
-  ];
-  let evaluation: any = {
-    recommendedPath: 'r0 → r0-b',
-    recommendedLabel: '路径 B · 折衷',
-    riskScore: 0.5,
-    expectedReversibility: 'medium',
-    summaryMd: `### 推演结论 (stub)\n\nLLM 未配置时的占位输出。配置 \`CLAUDE_API_KEY\` / \`KIMI_API_KEY\` / \`OPENAI_API_KEY\` 后将基于 topic 实际生成 3 路径决策树。\n\n**主题**: ${topicText}`,
-  };
-  let mode: 'stub' | 'llm' = 'stub';
-
-  if (deps.llm?.isAvailable()) {
-    try {
-      const result = await deps.llm.invoke({
-        system:
-          '你是 CEO 的兵棋推演助理。基于推演主题，输出一棵 2-3 层的决策树 (3 个根选项, 每个 0-2 个子选项) + 总评估。\n输出 JSON 格式: {"branches":[{...}], "evaluation":{recommendedPath, recommendedLabel, riskScore (0..1), expectedReversibility (low|medium|high), summaryMd}}\n每个 option 字段: {id, label, confidence (0..1), expected, children}',
-        prompt: `推演主题: ${topicText}\n\n请生成决策树 JSON。`,
-        responseFormat: 'json',
-        maxTokens: 1500,
-        taskTag: 'g3-sandbox',
-      });
-      await recordLlmCost(deps, run.id, result);
-      const parsed = JSON.parse(result.text) as {
-        branches?: unknown;
-        evaluation?: any;
-      };
-      if (Array.isArray(parsed.branches) && parsed.branches.length > 0) {
-        branches = parsed.branches;
-      }
-      if (parsed.evaluation && typeof parsed.evaluation === 'object') {
-        evaluation = { ...evaluation, ...parsed.evaluation };
-      }
-      mode = 'llm';
-    } catch (e) {
-      console.warn('[g3-sandbox] LLM invoke failed, fallback to stub:', (e as Error).message);
-    }
-  } else {
-    await recordStubProvider(deps, run.id);
-  }
-
-  await deps.db.query(
-    `UPDATE ceo_sandbox_runs
-        SET status = 'completed',
-            branches = $1::jsonb,
-            evaluation = $2::jsonb,
-            completed_at = NOW()
-      WHERE id = $3::uuid`,
-    [JSON.stringify(branches), JSON.stringify(evaluation), sandboxId],
-  );
-
-  return { ok: true, result: { mode, sandboxId, optionsCount: countOptions(branches) } };
-}
-
-function countOptions(branches: unknown): number {
-  if (!Array.isArray(branches)) return 0;
-  let count = 0;
-  const walk = (nodes: any[]) => {
-    for (const n of nodes) {
-      if (Array.isArray(n.options)) {
-        count += n.options.length;
-        n.options.forEach((opt: any) => {
-          if (Array.isArray(opt.children)) walk([{ options: opt.children }]);
-        });
-      }
-    }
-  };
-  walk(branches as any[]);
-  return count;
 }
 
 /** g3 — 矛盾&专家：deps.llm 注入则真调，否则 stub
@@ -327,204 +257,20 @@ async function handleG3(deps: CeoEngineDeps, run: CeoRunRow): Promise<{ ok: bool
  *   metadata.briefId / expertId / expertName / contextHint
  *   输出: 写 ceo_boardroom_annotations
  */
-async function handleG4Annotations(
-  deps: CeoEngineDeps,
-  run: CeoRunRow,
-): Promise<{ ok: boolean; result: any }> {
-  const meta = run.metadata ?? {};
-  const briefId = (meta.briefId as string | undefined) ?? null;
-  const expertId = meta.expertId as string | undefined;
-  const expertName = meta.expertName as string | undefined;
-  const contextHint = (meta.contextHint as string | undefined) ?? '';
-
-  if (!expertId || !expertName) {
-    return { ok: false, result: { error: 'g4-annotations: expertId/expertName required' } };
-  }
-
-  let highlight = `[stub g4-annotations] LLM 未配置时的占位批注 — by ${expertName}`;
-  let bodyMd = `## 外脑批注 (stub)\n\nLLM 未配置 — 真接 \`CLAUDE_API_KEY\` / \`KIMI_API_KEY\` / \`OPENAI_API_KEY\` 后将基于预读包+专家画像生成具体批注。\n\n**专家**: ${expertName}\n**模式**: synthesis`;
-  let mode: 'synthesis' | 'contrast' | 'counter' | 'extension' = 'synthesis';
-  let citations: Array<{ type: string; id?: string; label: string }> = [];
-  let llmMode: 'stub' | 'llm' = 'stub';
-
-  if (deps.llm?.isAvailable()) {
-    try {
-      // 拉 brief toc + 最近董事关切
-      let briefContext = '';
-      if (briefId) {
-        const r = await deps.db.query(
-          `SELECT board_session, version, toc, page_count FROM ceo_briefs WHERE id = $1::uuid`,
-          [briefId],
-        );
-        if (r.rows[0]) {
-          briefContext = `预读包: ${r.rows[0].board_session} v${r.rows[0].version}, ${r.rows[0].page_count} 页\nTOC: ${JSON.stringify(r.rows[0].toc)}`;
-        }
-      }
-      const concerns = await deps.db.query(
-        `SELECT topic FROM ceo_director_concerns WHERE status = 'pending' ORDER BY raised_count DESC LIMIT 5`,
-      );
-      const topicLines = concerns.rows.map((r) => `- ${r.topic}`).join('\n');
-
-      const result = await deps.llm.invoke({
-        system:
-          '你是被聘请的外部专家，给 CEO 的董事会预读包写一条专家批注。你必须有立场、有锚点、有数据。\n输出 JSON: {"mode":"synthesis|contrast|counter|extension","highlight":"一句话核心观点 (不超过 40 字)","body_md":"完整批注正文 200-400 字","citations":[{"type":"meeting|asset|echo","label":"引用名"}]}',
-        prompt: `专家画像: ${expertName} (id: ${expertId})\n${contextHint ? `上下文提示: ${contextHint}\n` : ''}${briefContext}\n董事关切:\n${topicLines}\n\n请基于专家身份给出一条批注。`,
-        responseFormat: 'json',
-        maxTokens: 800,
-        taskTag: 'g4-annotations',
-      });
-      await recordLlmCost(deps, run.id, result);
-      const parsed = JSON.parse(result.text) as {
-        mode?: string;
-        highlight?: string;
-        body_md?: string;
-        citations?: any[];
-      };
-      if (parsed.highlight) highlight = parsed.highlight;
-      if (parsed.body_md) bodyMd = parsed.body_md;
-      if (
-        parsed.mode === 'synthesis' ||
-        parsed.mode === 'contrast' ||
-        parsed.mode === 'counter' ||
-        parsed.mode === 'extension'
-      ) {
-        mode = parsed.mode;
-      }
-      if (Array.isArray(parsed.citations)) citations = parsed.citations;
-      llmMode = 'llm';
-    } catch (e) {
-      console.warn('[g4-annotations] LLM invoke failed, fallback to stub:', (e as Error).message);
-    }
-  } else {
-    await recordStubProvider(deps, run.id);
-  }
-
-  const ins = await deps.db.query(
-    `INSERT INTO ceo_boardroom_annotations
-       (brief_id, scope_id, expert_id, expert_name, mode, highlight, body_md, citations, generated_run_id, workspace_id)
-     VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::uuid)
-     RETURNING id::text`,
-    [
-      briefId,
-      run.scope_id,
-      expertId,
-      expertName,
-      mode,
-      highlight,
-      bodyMd,
-      JSON.stringify(citations),
-      run.id,
-      run.workspace_id,
-    ],
-  );
-
-  return {
-    ok: true,
-    result: { annotationId: ins.rows[0]?.id, mode: llmMode, expertName, llmMode: mode },
-  };
+async function handleLegacyPrompt(deps: CeoEngineDeps, run: CeoRunRow, axis: 'boardroom-annotation' | 'balcony-prompt') {
+  const response = await PROMPT_HANDLERS[axis](deps, { ...run, axis });
+  return { ...response, result: response.result ?? null };
 }
 
-/**
- * g4 balcony-prompt — 阳台反思 prompt 填充
- *   metadata.userId / weekStart / prismId
- *   把 ceo_balcony_reflections.prompt 字段从空填到具体的本周 context
- */
-async function handleG4BalconyPrompt(
-  deps: CeoEngineDeps,
-  run: CeoRunRow,
-): Promise<{ ok: boolean; result: any }> {
-  const meta = run.metadata ?? {};
-  const userId = (meta.userId as string | undefined) ?? 'system';
-  const weekStart = meta.weekStart as string | undefined;
-  const prismId = meta.prismId as string | undefined;
-
-  if (!weekStart || !prismId) {
-    return { ok: false, result: { error: 'balcony-prompt: weekStart/prismId required' } };
-  }
-
-  // 拉本周 reflection question
-  const r = await deps.db.query(
-    `SELECT id::text, question FROM ceo_balcony_reflections
-      WHERE user_id = $1 AND week_start = $2 AND prism_id = $3 LIMIT 1`,
-    [userId, weekStart, prismId],
-  );
-  const reflection = r.rows[0];
-  if (!reflection) {
-    return { ok: false, result: { error: 'reflection row not found' } };
-  }
-
-  let promptText =
-    '[stub g4-balcony-prompt] LLM 未配置 — 真接配置后将基于本周会议+承诺+张力信号生成具体 context';
-  let mode: 'stub' | 'llm' = 'stub';
-
-  if (deps.llm?.isAvailable()) {
-    try {
-      // 拉本周 mn_judgments + commitments + sparks 作 context
-      const judgments = await deps.db.query(
-        `SELECT kind, text FROM v_judgment_reuse
-          WHERE created_at > $1::timestamptz - INTERVAL '8 days'
-            AND created_at < $1::timestamptz + INTERVAL '8 days'
-          LIMIT 8`,
-        [weekStart],
-      );
-      const commitments = await deps.db.query(
-        `SELECT text, due_at FROM v_commitment_ledger
-          WHERE created_at > $1::timestamptz - INTERVAL '8 days'
-          LIMIT 8`,
-        [weekStart],
-      );
-      const ctx = [
-        `本周关键判断 (${judgments.rows.length}):`,
-        ...judgments.rows.map((j) => `- [${j.kind}] ${j.text}`),
-        `本周新承诺 (${commitments.rows.length}):`,
-        ...commitments.rows.map((c) => `- ${c.text}${c.due_at ? ` (due ${c.due_at})` : ''}`),
-      ].join('\n');
-
-      const result = await deps.llm.invoke({
-        system:
-          '你是 CEO 的反思教练。基于本周的判断/承诺/张力数据，给出一段具体、有钩子、唤起记忆的 prompt 文本，作为该 prism 反思问题的上下文。\n要求:\n- 直接陈述事实（如"周三下午 2:14 你在陈汀发言时沉默 2 分 14 秒"），不要"建议"\n- 80-150 字\n- 输出纯文本, 不要 markdown',
-        prompt: `Prism: ${prismId}\n反思问题: ${reflection.question}\n\n本周数据:\n${ctx || '(本周暂无明显信号)'}`,
-        maxTokens: 400,
-        taskTag: 'g4-balcony-prompt',
-      });
-      await recordLlmCost(deps, run.id, result);
-      promptText = result.text.trim();
-      mode = 'llm';
-    } catch (e) {
-      console.warn(
-        '[g4-balcony-prompt] LLM invoke failed, fallback to stub:',
-        (e as Error).message,
-      );
-    }
-  } else {
-    await recordStubProvider(deps, run.id);
-  }
-
-  await deps.db.query(
-    `UPDATE ceo_balcony_reflections SET prompt = $1 WHERE id = $2::uuid`,
-    [promptText, reflection.id],
-  );
-
-  return { ok: true, result: { reflectionId: reflection.id, mode } };
-}
-
-/**
- * g4 — 跨会&批注：deps.llm 注入则真调，否则 stub
- *
- * metadata.kind:
- *   undefined / 'echo'      → 战略回响 (默认, 写 ceo_strategic_echos)
- *   'annotations'           → 外脑批注 (写 ceo_boardroom_annotations)
- *   'balcony-prompt'        → 阳台反思 prompt (更新 ceo_balcony_reflections.prompt)
- */
 async function handleG4(deps: CeoEngineDeps, run: CeoRunRow): Promise<{ ok: boolean; result: any }> {
   const meta = run.metadata ?? {};
   const kind = (meta.kind as string | undefined) ?? 'echo';
 
   if (kind === 'annotations') {
-    return handleG4Annotations(deps, run);
+    return handleLegacyPrompt(deps, run, 'boardroom-annotation');
   }
   if (kind === 'balcony-prompt') {
-    return handleG4BalconyPrompt(deps, run);
+    return handleLegacyPrompt(deps, run, 'balcony-prompt');
   }
 
   const lines = await deps.db.query(
@@ -735,7 +481,7 @@ const HANDLERS: Record<string, Handler> = {
   // ─── 语义化命名 (2026-05-01+) — 保留为 legacy fallback ─────────────
   'warroom-sandbox': handleG3Sandbox,
   // 'boardroom-annotations' 复数版保留，给老 enqueue 调用方
-  'boardroom-annotations': handleG4Annotations,
+  'boardroom-annotations': (deps, run) => handleLegacyPrompt(deps, run, 'boardroom-annotation'),
   'panorama-aggregate': handleG5,
   // 罗盘 · 言行对账（房间标志 AI 功能 P5-1）：workspace 级
   'compass-say-do': (deps, run) => run.workspace_id
@@ -790,7 +536,7 @@ export async function handleCeoRun(
 
   // ADR-006 P1.5：L4 生成前比对 memberHash，输入无变化直接跳过 LLM（0 次调用）
   let fingerprint: L4Fingerprint | null = null;
-  if (PROMPTS[run.axis]) {
+  if (PROMPTS[run.axis] && !['balcony-prompt','boardroom-annotation'].includes(run.axis)) {
     try {
       const ctx = await loadPromptCtx(deps.db, {
         scopeId: run.scope_id ?? null,

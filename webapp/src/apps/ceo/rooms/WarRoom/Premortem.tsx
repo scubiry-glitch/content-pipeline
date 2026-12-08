@@ -1,3 +1,4 @@
+import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 // War Room · 风险预演（CEO 房间标志 AI 功能 P5-4）
 // 假设近期最重大的决策 6 个月后受挫：最可能的 3 个核心诱因 + 哪条被否方案其实更对 + 谁全程没发言。
 // 数据：GET /api/v1/ceo/war-room/premortem
@@ -37,7 +38,6 @@ export function Premortem() {
   const navigate = useNavigate();
   const [audit, setAudit] = useState<Audit | null>(null);
   const [loading, setLoading] = useState(true);
-  const [queued, setQueued] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -49,33 +49,13 @@ export function Premortem() {
   }, []);
   useEffect(load, [load]);
 
-  const rerun = async () => {
-    setQueued(true);
-    try {
-      await fetch('/api/v1/ceo/war-room/premortem/run', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }),
-      });
-      window.setTimeout(() => { load(); setQueued(false); }, 30_000);
-    } catch {
-      setQueued(false);
-    }
-  };
-
-  const rerunBtn = (
-    <button
-      onClick={rerun}
-      disabled={queued}
-      style={{ border: '1px solid rgba(214,69,69,0.55)', background: 'rgba(214,69,69,0.1)', color: PEACH, padding: '5px 12px', borderRadius: 3, fontSize: 12, cursor: queued ? 'default' : 'pointer', opacity: queued ? 0.6 : 1 }}
-    >
-      {queued ? '风险预演中…' : '重新预演'}
-    </button>
-  );
+  const rerunBtn = <EnqueueRunButton axis="war-room-premortem" endpoint="/api/v1/ceo/war-room/premortem/run" scopeKind="library" metadata={{ force: true }} label="重新预演" productName="风险预演" onCompleted={load} />;
 
   if (loading && !audit) return <EmptyHint>加载中…</EmptyHint>;
   if (!audit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <EmptyHint>还没有做过风险预演。每周自动运行，也可以现在手动触发。</EmptyHint>
+        <EmptyHint>暂无风险预演报告。需要近期会议里记录的决策。</EmptyHint>
         {rerunBtn}
       </div>
     );

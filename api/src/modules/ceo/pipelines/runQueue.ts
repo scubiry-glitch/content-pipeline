@@ -63,14 +63,15 @@ export class CeoRunQueue {
         const run = r.rows[0] as CeoRunRow;
 
         // 标 running
-        await this.deps.db.query(
+        const claimed = await this.deps.db.query(
           `UPDATE mn_runs
               SET state = 'running', started_at = NOW(),
                   metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('ceoRunStartedAt', NOW()::text)
-            WHERE id = $1::uuid`,
+            WHERE id = $1::uuid AND state='queued' RETURNING id`,
           [run.id],
         );
 
+        if (!claimed.rows.length) continue;
         const result = await handleCeoRun(this.deps, run);
 
         if (result.ok) {

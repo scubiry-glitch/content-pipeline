@@ -25,7 +25,7 @@ import {
   restoreStrategicLine,
 } from './service.js';
 import { getProjectAtlas } from './atlas.js';
-import { getAtlasEchoes, getAtlasTensionGrid, getAtlasTensionRecords } from './atlasEvidence.js';
+import { getAtlasMilestones, getAtlasEchoes, getAtlasTensionGrid, getAtlasTensionRecords } from './atlasEvidence.js';
 import { readLineTargets, saveLineTargets } from './lineTargets.js';
 import { getLatestSayDo } from './sayDoRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
@@ -106,6 +106,7 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       return getProjectAtlas(engine.deps, wsId, scopeId);
     });
 
+    fastify.get('/atlas/milestones', request => getAtlasMilestones(engine.deps.db, currentWorkspaceId(request)));
     fastify.get('/atlas/echoes', request => getAtlasEchoes(engine.deps.db, currentWorkspaceId(request)));
     fastify.get('/atlas/tensions', request => getAtlasTensionGrid(engine.deps.db, currentWorkspaceId(request)));
     fastify.get<{ Querystring: { projectId?: string; personId?: string } }>('/atlas/tensions/records', {

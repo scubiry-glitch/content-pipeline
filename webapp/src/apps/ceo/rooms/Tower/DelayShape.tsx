@@ -1,3 +1,4 @@
+import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 // Tower · 拖延的形状（CEO 房间标志 AI 功能 P5-3）
 // 规则统计承诺账本结构性病根（无死线 / 单点过载 / 未点名 / 逾期聚类 / 销账断层）+ 1 次模型归因提问。
 // 数据：GET /api/v1/ceo/tower/delay-shape
@@ -35,7 +36,6 @@ export function DelayShape() {
   const navigate = useNavigate();
   const [audit, setAudit] = useState<Audit | null>(null);
   const [loading, setLoading] = useState(true);
-  const [queued, setQueued] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -47,33 +47,13 @@ export function DelayShape() {
   }, []);
   useEffect(load, [load]);
 
-  const rerun = async () => {
-    setQueued(true);
-    try {
-      await fetch('/api/v1/ceo/tower/delay-shape/run', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }),
-      });
-      window.setTimeout(() => { load(); setQueued(false); }, 25_000);
-    } catch {
-      setQueued(false);
-    }
-  };
-
-  const rerunBtn = (
-    <button
-      onClick={rerun}
-      disabled={queued}
-      style={{ border: `1px solid rgba(95,163,158,0.55)`, background: 'rgba(95,163,158,0.08)', color: TEAL, padding: '5px 12px', borderRadius: 3, fontSize: 12, cursor: queued ? 'default' : 'pointer', opacity: queued ? 0.6 : 1 }}
-    >
-      {queued ? '诊断中，约 15 秒…' : '重新诊断'}
-    </button>
-  );
+  const rerunBtn = <EnqueueRunButton axis="tower-delay-shape" endpoint="/api/v1/ceo/tower/delay-shape/run" scopeKind="library" metadata={{ force: true }} label="重新诊断" productName="拖延诊断" onCompleted={load} />;
 
   if (loading && !audit) return <EmptyHint>加载中…</EmptyHint>;
   if (!audit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <EmptyHint>还没有诊断过拖延结构。每周自动运行，也可以现在手动触发。</EmptyHint>
+        <EmptyHint>暂无拖延诊断报告。需要本工作区的会议承诺。</EmptyHint>
         {rerunBtn}
       </div>
     );

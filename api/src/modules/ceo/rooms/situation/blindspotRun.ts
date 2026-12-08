@@ -180,8 +180,8 @@ export async function runBlindspotRadar(
   args: { workspaceId: string; runId?: string | null; force?: boolean; weeks?: number; now?: Date },
 ): Promise<{ ok: boolean; result: any; error?: string }> {
   const facts = await collectBlindspotFacts(deps.db, args.workspaceId, { weeks: args.weeks, now: args.now });
-  if (facts.kbTopics.length === 0) return { ok: false, result: null, error: '[blindspot] 知识库没有非会议外部资料，无法扫描盲区' };
-  if (facts.meetings.length === 0) return { ok: false, result: null, error: '[blindspot] 窗口内没有会议，无法做差集' };
+  if (facts.kbTopics.length === 0) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '知识库没有非会议外部资料，无法扫描盲区' } };
+  if (facts.meetings.length === 0) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '窗口内没有会议，无法做差集' } };
 
   const memberHash = blindspotMemberHash(facts);
   if (!args.force) {
