@@ -18,6 +18,7 @@ const FILES = [
   'pivot.css',
   'TimelinePage.tsx',
   'TimelineCanvasView.tsx',
+  'KbTimelineExtensions.tsx',
   'KnowledgeOpsPages.tsx',
   'KnowledgeOpsViews.tsx',
   'KbNodeEvidencePanel.tsx',
