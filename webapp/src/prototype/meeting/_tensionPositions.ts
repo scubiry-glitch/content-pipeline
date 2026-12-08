@@ -1,6 +1,6 @@
 import { momentBody, momentSpeaker } from './_atoms';
 
-type Party = { id?: string; name?: string } | null;
+type Party = { id?: string; name?: string; ref?: string } | null;
 const clean = (s: string) => s.normalize('NFKC').trim();
 const escapeName = (s: string) => s.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\$&');
 
@@ -8,7 +8,7 @@ const escapeName = (s: string) => s.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\$&');
 export function tensionPositions(summary: string, moments: string[], parties: [Party, Party]): [string, string] {
   const texts: [string, string] = ['', ''];
   const markers: Array<{ i: 0 | 1; start: number; body: number }> = [];
-  const labels = parties.map(p => new Set([p?.id, p?.name].filter((s): s is string => !!s).map(clean)));
+  const labels = parties.map(p => new Set([p?.id, p?.name, p?.ref].filter((s): s is string => !!s).map(clean)));
   const source = clean(summary);
   for (const i of [0, 1] as const) {
     const name = clean(parties[i]?.name || '');

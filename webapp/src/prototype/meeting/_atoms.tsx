@@ -72,11 +72,17 @@ export function momentToText(m: Moment): string {
   return who ? `${who}：${text}` : text;
 }
 
+function momentSeparator(text: string): number {
+  const start = /^\s*local:\d+/i.exec(text)?.[0].length ?? 0;
+  const next = text.slice(start).search(/[:：]/);
+  return next < 0 ? -1 : start + next;
+}
+
 /** 用法等价：moment = { who: '永邦', text: '...' } → "永邦" / "永邦：..."  */
 export function momentSpeaker(m: Moment): string {
   if (m == null) return '';
   if (typeof m === 'string') {
-    const colon = m.search(/[:：]/);
+    const colon = momentSeparator(m);
     return colon > 0 ? m.slice(0, colon).trim() : '';
   }
   if (typeof m === 'object') return String((m as any).who ?? '').trim();
@@ -87,7 +93,7 @@ export function momentSpeaker(m: Moment): string {
 export function momentBody(m: Moment): string {
   if (m == null) return '';
   if (typeof m === 'string') {
-    const colon = m.search(/[:：]/);
+    const colon = momentSeparator(m);
     return colon > 0 ? m.slice(colon + 1).trim() : m.trim();
   }
   if (typeof m === 'object') return String((m as any).text ?? '').trim();
@@ -106,13 +112,13 @@ export const TONE: Record<Tone, { bg: string; fg: string }> = {
 export function Avatar({
   p, size = 28, radius = 6, style,
 }: {
-  p: { initials: string; tone: Tone };
+  p: { initials: string; tone: Tone; name?: string };
   size?: number;
   radius?: number;
   style?: CSSProperties;
 }) {
   return (
-    <div style={{
+    <div title={p.name} aria-label={p.name} role={p.name ? 'img' : undefined} style={{
       width: size, height: size, borderRadius: radius,
       background: TONE[p.tone].bg, color: TONE[p.tone].fg,
       fontFamily: 'var(--sans)', fontWeight: 600,

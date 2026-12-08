@@ -11,6 +11,7 @@ import { CrossAxisLinkInline } from './_axisShared';
 import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments } from './_apiAdapters';
 import { tensionPositions } from './_tensionPositions';
+import { makeMeetingParticipantLookup, type ReviewedName } from './_participantRefs';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { MeetingChatDrawer } from './MeetingChatDrawer';
 import { useIsMobile } from '../_useIsMobile';
@@ -18,13 +19,6 @@ import { useIsMobile } from '../_useIsMobile';
 type PFn = (id: string) => Participant;
 
 const NO_QUOTE_NOTE = '这份分析尚缺可归属到该方的立场或引文。';
-
-// 张力/共识的 between_ids 可能引用已被花名册重建替换的旧 person UUID（跨会议约 12 个悬空 id、
-// 波及 41 场），LEFT JOIN 解析为 NULL。永不把裸 UUID 当人名显示，兜底成中性占位。
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function nonUuidParticipant(p: Participant): Participant {
-  return UUID_RE.test(p.name) ? { ...p, name: '参会人', initials: '?' } : p;
-}
 
 // ── Mock transcript (right pane) ──
 const TRANSCRIPT = [
@@ -77,8 +71,8 @@ type TensionInterp = {
   judgments: Array<{ id: string; text: string; domain?: string; generality_score?: number }>;
   peakNote?: string;
 };
-function WBTension({ a, selected, setSelected, isMock, P = defaultP, interp, onAskAboutTension }: {
-  a: typeof ANALYSIS; selected: string; setSelected: (id: string) => void; isMock?: boolean; P?: PFn;
+function WBTension({ a, selected, setSelected, isMock, P, interp, onAskAboutTension }: {
+  a: typeof ANALYSIS; selected: string; setSelected: (id: string) => void; isMock?: boolean; P: PFn;
   interp?: Record<string, TensionInterp>;
   onAskAboutTension?: (t: typeof ANALYSIS.tension[number]) => void;
 }) {
@@ -139,7 +133,9 @@ function WBTension({ a, selected, setSelected, isMock, P = defaultP, interp, onA
           const between = t.between ?? [];
           const p1 = between.length > 0 ? P(between[0]) : null;
           const p2 = between.length > 1 ? P(between[1]) : null;
-          const stanceText = tensionPositions(t.summary ?? '', t.moments ?? [], [p1, p2]);
+          const stanceText = tensionPositions(t.summary ?? '', t.moments ?? [], [
+            p1 && { ...p1, ref: between[0] }, p2 && { ...p2, ref: between[1] },
+          ]);
           return (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
@@ -205,7 +201,7 @@ function WBTension({ a, selected, setSelected, isMock, P = defaultP, interp, onA
                       fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 14,
                       color: 'var(--ink-2)', padding: '8px 14px',
                       background: 'var(--paper-2)', borderLeft: '2px solid var(--accent)', borderRadius: 3,
-                    }}>{momentToText(m)}</div>
+                    }}>{isMock || !momentSpeaker(m) ? momentToText(m) : P(momentSpeaker(m)).name + '：' + momentBody(m)}</div>
                   ))}
                 </div>
               )}
@@ -313,7 +309,7 @@ function WBTension({ a, selected, setSelected, isMock, P = defaultP, interp, onA
 }
 
 // ── WBMinutes ──
-function WBMinutes({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
+function WBMinutes({ a, P }: { a: typeof ANALYSIS; P: PFn }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ padding: '16px 20px', background: 'var(--paper)', border: '1px solid var(--line-2)', borderRadius: 6 }}>
@@ -354,7 +350,7 @@ function WBMinutes({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
 }
 
 // ── WBNewCognition ──
-function WBNewCognition({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
+function WBNewCognition({ a, P }: { a: typeof ANALYSIS; P: PFn }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {a.newCognition.map((n) => {
@@ -396,7 +392,7 @@ function WBNewCognition({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
 }
 
 // ── WBFocusMap ──
-function WBFocusMap({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
+function WBFocusMap({ a, P }: { a: typeof ANALYSIS; P: PFn }) {
   const maxR = Math.max(...a.focusMap.map((x) => x.returnsTo));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -440,7 +436,7 @@ function WBFocusMap({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
 }
 
 // ── WBConsensus ──
-function WBConsensus({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
+function WBConsensus({ a, P }: { a: typeof ANALYSIS; P: PFn }) {
   const cons = a.consensus.filter((x) => x.kind === 'consensus');
   const divs = a.consensus.filter((x) => x.kind === 'divergence');
   return (
@@ -493,7 +489,7 @@ function WBConsensus({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
 }
 
 // ── WBCrossView ──
-function WBCrossView({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
+function WBCrossView({ a, P }: { a: typeof ANALYSIS; P: PFn }) {
   const tones: Record<string, 'accent' | 'teal' | 'amber' | 'ghost'> = {
     support: 'accent', oppose: 'teal', partial: 'amber', neutral: 'ghost',
   };
@@ -553,54 +549,44 @@ export function VariantWorkbench() {
   const [mobilePane, setMobilePane] = useState<'left' | 'center' | 'right'>('center');
   const [dim, setDim] = useState('tension');
   const [selectedT, setSelectedT] = useState('T1');
-  const [detailAnalysis, setA] = useState<typeof ANALYSIS>(ANALYSIS);
-  const [axisTensions, setAxisTensions] = useState<{ id: string; cards: typeof ANALYSIS.tension } | null>(null);
+  const { detail: shellDetail, state: shellDetailState } = useMeetingDetail();
+  const payload = shellDetail?.analysis;
+  const current = !id || payload?.meetingId === id ? payload : undefined;
+  const detailAnalysis = useMemo(() => forceMock ? ANALYSIS : adaptApiAnalysis(current), [forceMock, current]);
+  const [axisTensions, setAxisTensions] = useState<{ id: string; cards: typeof ANALYSIS.tension; names: Record<string, string> } | null>(null);
   const a = !forceMock && id && axisTensions?.id === id
     ? { ...detailAnalysis, tension: axisTensions.cards } : detailAnalysis;
-  // 与 forceMock 同步：API 模式下初值为 false，避免 API 数据未到达前 UI 把 fixture 当真实数据
-  const [usingMock, setUsingMock] = useState(forceMock);
-  const [tensionMock, setTensionMock] = useState(forceMock);
-  const [apiState, setApiState] = useState<'loading' | 'ok' | 'error' | 'skipped'>('skipped');
-  const [apiParticipants, setApiParticipants] = useState<Array<{ id?: string; name: string; role?: string; initials?: string; tone?: string; speakingPct?: number }>>([]);
-  // 会议级 person-id(UUID) → 姓名，覆盖共识/分歧（tension 已在下方单独注入，此处补齐 consensus/sides）
-  const [personNames, setPersonNames] = useState<Record<string, string>>({});
+  const apiState = shellDetailState === 'ok' && !current ? 'loading' : shellDetailState;
+  const [personNames, setPersonNames] = useState<{ id: string; names: Record<string, string> } | null>(null);
   // Phase: 张力 → 解读（从 axes.knowledge + meta.affect_curve 抽取，按主题关键词与强度排名近似匹配）
   const [apiAxes, setApiAxes] = useState<any>(null);
   // 专家栈：detail API 透传的 expertRoles + JOIN expert_profiles 后的卡片数据
-  const [apiExperts, setApiExperts] = useState<Array<{
+  const apiExperts: Array<{
     id: string; name: string; role: 'people' | 'projects' | 'knowledge';
     roleLabel: string; field: string; style: string; mentalModels: string[]; match: number;
-  }>>([]);
+  }> = Array.isArray(current?.experts) ? current.experts : [];
   const shellTitle = useMeetingShellTitle();
-  const displayTitle = shellTitle || MEETING.title;
-  // 复用 Shell 已经抓的 detail 响应 — 避免重复 fetch
-  const { detail: shellDetail, state: shellDetailState } = useMeetingDetail();
-
-  // 参会人 → 花名册审核状态（key = participant.name）；花名册制定后用规范名替换本场名(与 A 视图一致)
-  const [partReview, setPartReview] = useState<Record<string, { reviewed: boolean; canonicalName: string | null }>>({});
+  const displayTitle = shellTitle || (forceMock ? MEETING.title : current?.title || '会议');
+  const [partReview, setPartReview] = useState<{ id: string; labels: Record<string, ReviewedName> } | null>(null);
   useEffect(() => {
-    if (!id) return;
+    if (forceMock || !id) return;
     let cancelled = false;
     meetingNotesApi.getParticipantsReview(id)
       .then((r) => {
         if (cancelled) return;
-        const m: Record<string, { reviewed: boolean; canonicalName: string | null }> = {};
+        const m: Record<string, ReviewedName> = {};
         (r.items ?? []).forEach((it) => {
           m[it.rawLabel] = {
             reviewed: it.status === 'confirmed',
             canonicalName: it.confirmedPerson?.canonicalName ?? null,
+            confirmedId: it.confirmedPerson?.id ?? null,
           };
         });
-        setPartReview(m);
+        setPartReview({ id, labels: m });
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [id]);
-  const rosterName = (raw: string | undefined | null): string => {
-    if (!raw) return raw ?? '';
-    const rv = partReview[raw];
-    return rv?.reviewed && rv.canonicalName ? rv.canonicalName : raw;
-  };
+  }, [id, forceMock]);
 
   // 「追问此会」抽屉：drawerTension=null 时为会议级（顶栏入口）；非空为张力级（详情按钮入口）
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
@@ -610,27 +596,15 @@ export function VariantWorkbench() {
     setChatDrawerOpen(true);
   };
 
-  // 把 API 提供的 participants（带真实 id/name/role/tone）映射成局部 P()，
-  // 让 WB* 子组件按 'p1'/'p2'… 查询到真实人名（永邦、赵一濛…），而不是 fixture 的陈汀/王校长。
   const P = useMemo<PFn>(() => {
-    const map = new Map<string, Participant>();
-    apiParticipants.forEach((p) => {
-      if (typeof p.id !== 'string' || !p.id) return;
-      map.set(p.id, {
-        id: p.id,
-        name: rosterName(p.name || p.id), // 花名册制定后显示规范名
-        role: p.role ?? '',
-        initials: p.initials ?? p.name.slice(0, 2),
-        tone: (p.tone as 'warm' | 'cool' | 'neutral') ?? 'neutral',
-        speakingPct: p.speakingPct ?? 0,
-      });
-    });
-    // 补种共识/分歧里的人物 UUID → 姓名（不在 apiParticipants 的 p1..pN 空间里）
-    for (const [pid, name] of Object.entries(personNames)) {
-      if (!map.has(pid)) map.set(pid, { id: pid, name: rosterName(name), role: '', initials: name.slice(0, 1), tone: 'neutral', speakingPct: 0 });
-    }
-    return (id: string) => nonUuidParticipant(map.get(id) ?? defaultP(id));
-  }, [apiParticipants, partReview, personNames]);
+    if (forceMock) return defaultP;
+    const names = { ...(id && axisTensions?.id === id ? axisTensions.names : {}),
+      ...(id && personNames?.id === id ? personNames.names : {}) };
+    return makeMeetingParticipantLookup(
+      Array.isArray(current?.participants) ? current.participants : [], names,
+      id && partReview?.id === id ? partReview.labels : {},
+    );
+  }, [forceMock, current, id, axisTensions, personNames, partReview]);
 
   // 张力解读：用主题关键词（停用词过滤后 ≥2 char tokens）匹配 axes 的 where_excerpt / outcome；
   // tension_peaks 按 intensity 排名映射到 analysis.tension 同 rank 那条。
@@ -722,35 +696,6 @@ export function VariantWorkbench() {
     return out;
   }, [apiAxes, a]);
 
-  // 同步 Shell 已抓取的 detail —— 不再单独 fetch（dev StrictMode 下避免重复请求）
-  useEffect(() => {
-    if (forceMock) {
-      setA(ANALYSIS);
-      setUsingMock(true);
-      setTensionMock(true);
-      setApiState('skipped');
-      setApiParticipants([]);
-      return;
-    }
-    if (shellDetailState === 'loading') { setApiState('loading'); return; }
-    if (shellDetailState === 'skipped') { setApiState('skipped'); return; }
-    const data = shellDetail;
-    if (shellDetailState === 'error' || !data?.analysis) { setApiState('error'); return; }
-    setA(adaptApiAnalysis(data.analysis));
-    setUsingMock(false);
-    setApiState('ok');
-    if (Array.isArray(data.analysis.participants)) {
-      setApiParticipants(data.analysis.participants);
-    }
-    if (Array.isArray(data.analysis.experts)) {
-      setApiExperts(data.analysis.experts);
-    }
-    const tensionsInAnalysis = Array.isArray(data.analysis.tension) && data.analysis.tension.length > 0;
-    const sectionTension = (data.analysis.sections ?? []).find((s: any) => s.id === 'tension');
-    const tensionsInSections = Array.isArray(sectionTension?.body) && sectionTension.body.length > 0;
-    if (tensionsInAnalysis || tensionsInSections) setTensionMock(false);
-  }, [forceMock, shellDetail, shellDetailState]);
-
   // 独立 endpoint —— axes (cognitive_biases / mental_models / affect_curve · 用于张力解读)
   // 与 Shell 抓的 detail 互不重叠，保持单独 fetch
   // 共享场景下没有 :id 路由参数,从 shellDetail.analysis.axes 兜底(server 已嵌入)
@@ -772,24 +717,14 @@ export function VariantWorkbench() {
     meetingNotesApi.getMeetingTensions(id)
       .then((data) => {
         if (active && data?.items?.length) {
-          // 把 between_ids（mn_people UUID）→ canonical_name 注入 apiParticipants，
-          // 让 P(uuid) 能解析出真实姓名而非显示原始 UUID。
-          const uuidEntries: Array<{ id: string; name: string }> = [];
-          data.items.forEach((t) => {
+          const names: Record<string, string> = {};
+          for (const t of data.items) {
             (t.between_ids ?? []).forEach((uid, i) => {
               const name = t.between_names?.[i];
-              if (uid && name) uuidEntries.push({ id: uid, name });
-            });
-          });
-          if (uuidEntries.length) {
-            setApiParticipants((prev) => {
-              const existing = new Set(prev.map((p) => p.id));
-              const newEntries = uuidEntries.filter((e) => !existing.has(e.id));
-              return newEntries.length ? [...prev, ...newEntries] : prev;
+              if (uid && name) names[uid] = name;
             });
           }
-
-          setAxisTensions({ id, cards: data.items.map((t) => ({
+          setAxisTensions({ id, names, cards: data.items.map((t) => ({
             id: t.tension_key,
             between: tensionPartyIds(t),
             topic: t.topic,
@@ -797,7 +732,6 @@ export function VariantWorkbench() {
             summary: t.summary ?? '',
             moments: normalizeTensionMoments(t.moments),
           })) });
-          setTensionMock(false);
         }
       })
       .catch(() => {});
@@ -807,9 +741,11 @@ export function VariantWorkbench() {
   // 会议级 person-id → 姓名 解析 map（补齐共识/分歧的人物 UUID，tension 已在上方注入）
   useEffect(() => {
     if (forceMock || !id) return;
+    let active = true;
     meetingNotesApi.getMeetingPersonNames(id)
-      .then((data) => { if (data?.map) setPersonNames(data.map); })
+      .then((data) => { if (active && data?.map) setPersonNames({ id, names: data.map }); })
       .catch(() => {});
+    return () => { active = false; };
   }, [id, forceMock]);
 
   const dimList = [
@@ -823,7 +759,7 @@ export function VariantWorkbench() {
 
   const activeDim = dimList.find((x) => x.id === dim) ?? dimList[0];
 
-  if (apiState === 'loading') {
+  if (!forceMock && apiState === 'loading') {
     return (
       <div style={{
         width: '100%', height: '100%', background: 'var(--paper-2)',
@@ -879,9 +815,9 @@ export function VariantWorkbench() {
           </div>
         </>}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
-          {usingMock && <MockBadge />}
+          {forceMock && <MockBadge />}
           {/* mock-only chips — desktop 显示完整一组，mobile 省略以节省顶栏空间 */}
-          {usingMock && !isMobile && <>
+          {forceMock && !isMobile && <>
             <Chip tone="ghost"><Icon name="mic" size={11} />m4a + docx</Chip>
             <Chip tone="ghost">preset: standard</Chip>
             <Chip tone="accent">3 experts active</Chip>
@@ -971,7 +907,7 @@ export function VariantWorkbench() {
             <SectionLabel>专家栈 Experts</SectionLabel>
           </div>
           <div style={{ padding: '0 10px', display: 'flex', flexDirection: 'column', gap: 6, overflowY: 'auto' }}>
-            {usingMock ? (
+            {forceMock ? (
               <>
                 {EXPERTS.filter((e) => e.selected).map((e) => (
                   <div key={e.id} style={{
@@ -1066,14 +1002,14 @@ export function VariantWorkbench() {
                 : '知识' /* tension / new_cognition / cross_view 都归到知识轴 */
               } />
               {/* 知识锚定 / 置信度 当前没有真实指标来源 · 仅 mock 模式展示 */}
-              {usingMock && <>
+              {forceMock && <>
                 <Chip tone="ghost"><Icon name="sparkle" size={10} />知识锚定已启用</Chip>
                 <Chip tone="ghost">置信度: 0.78</Chip>
               </>}
             </div>
           </div>
           <div style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
-            {dim === 'tension'       && <WBTension       a={a} selected={selectedT} setSelected={setSelectedT} isMock={tensionMock} P={P} interp={tensionInterp} onAskAboutTension={openChatDrawer} />}
+            {dim === 'tension'       && <WBTension       a={a} selected={selectedT} setSelected={setSelectedT} isMock={forceMock} P={P} interp={tensionInterp} onAskAboutTension={openChatDrawer} />}
             {dim === 'minutes'       && <WBMinutes        a={a} P={P} />}
             {dim === 'new_cognition' && <WBNewCognition   a={a} P={P} />}
             {dim === 'focus_map'     && <WBFocusMap       a={a} P={P} />}
@@ -1094,14 +1030,14 @@ export function VariantWorkbench() {
           <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--line)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <SectionLabel>原文锚点 Evidence</SectionLabel>
-              {usingMock && <MockBadge />}
+              {forceMock && <MockBadge />}
             </div>
             <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>
               每一条分析都回溯到 2-3 个原文段落
             </div>
           </div>
           <div style={{ flex: 1, overflow: 'auto', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {usingMock && TRANSCRIPT.map((t, i) => (
+            {forceMock && TRANSCRIPT.map((t, i) => (
               <div key={i} style={{
                 borderLeft: t.highlight ? '2px solid var(--accent)' : '2px solid var(--line-2)',
                 paddingLeft: 12,
@@ -1130,18 +1066,15 @@ export function VariantWorkbench() {
                 · new_cog     → 每条 newCognition 的 trigger
                 · cross_view  → claim 的发言（claimBy + claim）+ responses
                 · 其他 dim 暂无逐句锚点，显示提示。 */}
-            {!usingMock && (() => {
-              const blocks: Array<{ who: string; name?: string; text: string; tag?: string }> = [];
+            {!forceMock && (() => {
+              const blocks: Array<{ who: string; text: string; tag?: string }> = [];
               if (dim === 'tension') {
                 const t = a.tension.find((x) => x.id === selectedT) ?? a.tension[0];
                 for (const raw of (t?.moments ?? [])) {
                   const speaker = momentSpeaker(raw) || '?';
                   const quote = momentBody(raw);
                   if (!quote) continue;
-                  // 通过名字反查 pid（apiParticipants 名字前缀匹配）；匹配不到时保留原始标签直接展示（机构侧标签等），
-                  // 不再回退成「参会人」——那会把「江苏银行拟定/吉利反馈」这类真实方名丢掉
-                  const hit = apiParticipants.find((pp) => pp.name && (pp.name.includes(speaker) || speaker.includes(pp.name)));
-                  blocks.push({ who: hit?.id ?? speaker, name: hit ? undefined : speaker, text: quote, tag: t?.id });
+                  blocks.push({ who: speaker, text: quote, tag: t?.id });
                 }
               } else if (dim === 'new_cognition') {
                 for (const n of a.newCognition) {
@@ -1167,9 +1100,7 @@ export function VariantWorkbench() {
                 );
               }
               return blocks.map((b, i) => {
-                const p = b.name
-                  ? { id: b.who, name: b.name, role: '', initials: b.name.slice(0, 1), tone: 'neutral' as const, speakingPct: 0 }
-                  : P(b.who);
+                const p = P(b.who);
                 return (
                   <div key={i} style={{
                     borderLeft: '2px solid var(--accent)', paddingLeft: 12,
