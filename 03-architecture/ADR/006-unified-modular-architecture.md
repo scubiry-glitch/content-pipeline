@@ -10,6 +10,8 @@
 - 外部借鉴：`scubiry-glitch/sopenbot@Neil`（`workspace/99wiki` 能力建模法、故事线防分裂、7 维 QC 与 `dashboard` 降级契约）
 
 > **评审提示（2026-12-07）**：本 ADR 已经过一轮代码核对评审，部分前提与现状不符，见文末 [§7 评审意见与修订](#7-评审意见与修订2026-12-07)。执行前请先完成 §7.3 的 Iteration 0。
+>
+> **修订（2026-12-08）**：L0 坐标注册表（实体名词 + 概念名词）定为内核的一层；故事线重新定义为"议题概念 × 问题谱系"，议题概念每日复盘出候选、人工确认后挂到三轴概念下。见 [§8](#8-修订2026-12-08l0-注册表入内核--议题概念与故事线)。
 
 ---
 
@@ -57,6 +59,8 @@
     │  3. L0 统一坐标（不可变 UUID）：                                       │
     │     • mn_people(人+别名)  • content_entities(主体+别名+embedding)     │
     │     • taxonomy_anchors(领域/能力 C1-Cn/概念 + program·city·party)     │
+    │     ⇒ 2026-12-08 修订：收拢为 kernel/registry（§8）                    │
+    │        实体名词(花名册/机构…) + 概念名词(三轴概念树 + 议题概念)        │
     │  4. 专家顾问底座（`expert-library`）：                                 │
     │     • expert_profiles(WHO/HOW/EMM/DNA) + expert_knowledge_sources    │
     │     • expertMatcher / debateEngine / feedbackLoop 校准闭环            │
@@ -81,7 +85,7 @@
 | **App 2 · `content-library`** | 宏观、多源知识整合与领域能力图谱 | `content_facts`、`content_beliefs`、`content_entity_relations`、领域骨架、故事线、概念群、文档 Facet、宏观因果、Wiki、7 维 QC | 吸收 `99wiki` 的领域能力建模、故事线防分裂、能力×项目矩阵与质检卡 |
 | **App 3 · `ceo`** | 管理者视角的跨源汇总、异常预警与决策批注 | `ceo_*` 批注表与 L4 房间建议（`dependsOnIds`） | 吸收 `dashboard` 的每日焦点摘要、降级回退与飞书定时推送；严禁直改底表 |
 | **App 4 · 内容生产** | 基于内容库与专家库产出研报/深度文章 | `tasks`、`outline_versions`、`draft_versions`、`expert_reviews`、`blue_team_reviews` | 终稿与质量反馈回流 `assets`、`content_production_log`、`expert_feedback` |
-| **Shared Kernel** | 跨应用坐标、专家引擎、模型路由与工程契约 | `workspaces`、`assets`、L0 坐标注册表、`expert_*`、`mn_relations`（按命名空间鉴权） | 物理同库同仓；研发 DevOps 监控（PM2/部署日志）剥离出本业务系统 |
+| **Shared Kernel** | 跨应用坐标、专家引擎、模型路由与工程契约 | `workspaces`、`assets`、L0 坐标注册表、`expert_*`、`mn_relations`（按命名空间鉴权） | 物理同库同仓；研发 DevOps 监控（PM2/部署日志）剥离出本业务系统。**2026-12-08 修订**：L0 坐标注册表 = `kernel/registry`（实体名词 + 概念名词），只管身份与生命周期，不调 LLM；候选由各 App 产出后经其公开接口写入（§8） |
 
 ---
 
@@ -119,6 +123,8 @@
       │        • 自上而下：3–7 篇 pinned 核心文档立出 领域 › 能力(C1–Cn) › 概念群 不可变 UUID 骨架
       │        • 自下而上：消费 meeting.analyzed & doc.ingested → 挂能力主干 + 横切 Facet(program/city/party)
       │                   → 生长/归并故事线（带防碎线与真异质桶护栏）→ 透视矩阵 + 双层因果(A时序+B机制)
+      │        • 修订（2026-12-08，§8）：故事线 = 已确认的议题概念 × 名下问题谱系；
+      │          议题概念每日复盘产出候选 → 人工确认 → 挂到三轴（people / projects / knowledge）各自的概念下（每轴 0..n）
       │      → 输出：15 类标准产出物 API + 故事线/矩阵视图 + Obsidian Wiki + 7 维 pipelineQC
       │
       └──► 路径 C · 专家顾问加工（Shared Kernel · expert-library）
@@ -335,6 +341,79 @@
 
 完成 Iteration 0 后，再按 §5 的 Iteration 1–4 推进；Iteration 1 中的多租户条目以 I0.2 为前提。
 
+> **第 5 条处理结论（2026-12-08）**：内核分两层。`kernel/` 基础设施层（workspace、事件 outbox、契约、wiki、egress）保持纯基础设施；新增 `kernel/registry` 注册表层，收拢 L0 坐标（实体名词 + 概念名词），因为 App 1 / App 2 / CEO / App 4 都要用。注册表层只放身份、别名、生命周期与确定性匹配，不调 LLM、不 import 任何业务模块。expert-library 仍按原结论作为共享业务模块。详见 §8。
+
 > 可执行的 goal 拆分见 [006-execution-plan.md](./006-execution-plan.md)，进度记录在 [006-execution-progress.md](./006-execution-progress.md)。
 >
 > **修订（2026-12-07）**：评审第 1 条（租户隔离）的重活拆成独立的 [租户隔离线](./006-tenancy-track.md)，不再挡在 Iteration 0。主线只保留守卫测试和"新表必须带 `workspace_id`"的约定；隔离线必须在第二个真实用户或首个私有部署上线前完成。
+
+---
+
+## 8. 修订（2026-12-08）：L0 注册表入内核 · 议题概念与故事线
+
+### 8.1 背景（实测，默认库 2026-12-08）
+
+- 故事线 3,627 条（3 个工作区、32 个 scope），其中只有 1 场会议的 **3,554 条（98%）**；语义合并产出 53 条；文档成员 0；人工命名 0；健康状态 dead 3,495 / endangered 51 / alive 81。
+- 原因：故事线身份 = "一个开放问题的谱系"，问题原文几乎不重复，所以一个问题一条线。
+- 开放问题 5,991 个，三轴坐标覆盖：projects 轴 `scope_id` 27%（另有 `blocks` 217、`resolves` 110 条边）；people 轴 `owner_person_id` 14%，提出人基本未存；knowledge 轴只有 4 条 `about → content.entity`，`category` 仅 4 个大类。
+- `content_taxonomy_nodes`、`content_document_capabilities` 均为 0 行。
+- 花名册（`mn_people`、`runs/personRoster.ts`、`mn_merge_log`、`mn_people_merge_candidates`）在 meeting-notes 内部，其他 App 使用需要穿墙引用。
+
+### 8.2 决定
+
+1. **L0 坐标注册表放进内核**，新增 `kernel/registry`。理由：App 1（Stage 0 注入、解析）、App 2（故事线、文档）、CEO（每日复盘、规划）、App 4 都要用同一套坐标。
+2. 注册表分两类名词，共用一套生命周期：
+   - **实体名词**：人（花名册）、机构、地点……按名字 / 别名认身份。
+   - **概念名词**：三轴（people / projects / knowledge）各自的概念树，以及议题概念。按语义 + 树位置认身份。
+3. **注册表只管身份与生命周期**：不可变 UUID、规范名 + 别名、工作区隔离、候选 → 确认 / 驳回 / 合并（可撤销）、合并日志、复核队列、确定性匹配。**不调 LLM，不 import 任何业务模块。**
+4. **候选由各 App 产出**，只经 `kernel/registry` 的公开接口写入：App 1 从问题谱系 / 人名，App 2 从文档，CEO 在每日焦点里展示候选并收集确认。
+5. **故事线重新定义**：故事线 = 一个已确认的议题概念 × 名下的问题谱系。问题谱系本身保持原子、不改（出生 / 提及 / 决议 / 终结），App 1 读的 `v_content_storyline_lineage` 契约不变。
+6. **三轴平等**：议题概念挂到三轴各自的概念下，每轴 0..n 个，不设主轴、不分主次。一条故事线同时出现在项目、人物、知识三个切面里，用这一点解释它的多元性。
+
+### 8.3 结构
+
+```
+kernel/registry/
+├── 公共生命周期   UUID · 规范名 + 别名 · workspace_id + RLS · 状态(candidate/confirmed/rejected/merged)
+│                  合并日志 + 撤销 · 复核队列 · 确定性匹配（规范化 + 别名）
+├── entities/      实体名词：人（花名册迁入，见 8.6 第 3 步）、机构、地点…
+└── concepts/      概念名词：
+                   ├ 三轴概念树  axis ∈ {people, projects, knowledge}，parent_id 成树
+                   └ 议题概念    挂到三轴概念（每轴 0..n，边带状态）
+                                 名下问题谱系（只增不减）
+
+问题谱系（App 1 计算，原子）──归入──► 议题概念 ──挂到──► 三轴概念
+```
+
+- 挂载与归入用边表达，沿用 `mn_relations` 的状态语义（`proposed` / `active` / `rejected` / `retracted`），人工确认或驳回的边不被重跑覆盖。具体落在 `mn_relations`（按命名空间鉴权，见 §7 第 3 条）还是内核独立边表，在迁移设计时定。
+- 租户边界沿用 §7 第 10 条：公共概念只读继承；私有工作区加的别名、子概念放在租户私有映射里，不写回公共层。
+- `content_taxonomy_nodes` 现为 0 行，并入内核概念表（迁移设计时确认），`content_document_capabilities` 随之改指向。
+
+### 8.4 每日候选流程
+
+1. **时间**：每日规则（`l3/dailyRules.ts`）之后运行，与 04:15 QC、04:30 CEO 刷新错开。
+2. **输入**：当天有变化的问题（新出生、再次提及、被决议）。
+3. **先匹配**：与已确认的议题概念做确定性 / 缓存匹配，命中即归入（`proposed`），不调 LLM。
+4. **再生成**：未命中的问题按 scope 聚一次，产出候选议题概念，并为每个候选给出三轴建议位置。输入集合 hash 不变则不调 LLM（沿用 `questionSetHash` 缓存）。
+5. **上限**：每工作区每天候选数有上限（默认 10，可配置），避免没人审。
+6. **确认**：候选进入复核队列（复用 L2 内联复核与 `content_entity_reviews` 的交互形态），在 CEO 每日焦点 / 规划台露出"今日待确认议题概念"。确认后成为故事线。
+
+### 8.5 对既有内容的影响
+
+- §2.2 Layer 5：故事线不再由"开放问题谱系"直接成线；P4.4 的护栏（成员只增不减、人工命名保护、乱序重放一致）继续适用于议题概念。
+- `semanticMerge.ts`：从"整 scope 重新分组"改为"新问题匹配已有议题概念，匹配不上才产候选"。
+- `dailyRules.ts` 的 endangered / dead 降级改为作用在议题概念（故事线）上，不再作用在单个问题谱系上。
+- 7 维 QC 增加"单点故事线占比""已确认议题概念数""候选积压"。
+
+### 8.6 分步（每步做完停下确认）
+
+| 步 | 内容 | 验收 |
+|---|---|---|
+| R1 | 建 `kernel/registry` 公共生命周期 + 概念名词（三轴概念树、议题概念、挂载边、复核队列）；花名册不动 | 迁移幂等、带 `workspace_id` + FORCE RLS；契约测试：registry 不 import 业务模块；单测覆盖候选 → 确认 / 驳回 / 合并 / 撤销 |
+| R2 | 每日候选流程，在一个 scope 试点 | 试点 scope 的单点故事线占比明显下降（记录前后值）；第二次运行同一输入 0 次 LLM；人工决定不被重跑覆盖 |
+| R3 | 花名册迁入 `kernel/registry/entities`（单独写迁移计划） | `mn_people` 引用全部切换；`normalized_label` 仍用 `legacyNormalizeName`；合并 / 撤销行为不变 |
+| R4 | 故事线视图与接口切换到议题概念；QC 新维度 | `/api/v1` 故事线列表 / 详情带 ViewMeta；三轴切面可查 |
+
+### 8.7 吸收 115 看板（99wiki 故事线站点）
+
+决定：在 App 2 边界内重写，不新建应用，不改 `ContentLibraryEngine.ts`；尽可能完整地吸收方法、人工配置和界面，管理者视角并入 CEO。完整清单、待定项和交付顺序见 [006-115-dashboard-absorption.md](./006-115-dashboard-absorption.md)。

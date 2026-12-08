@@ -52,7 +52,7 @@ export function buildViewMeta(
     return {
       source: 'unknown',
       freshness: null,
-      display_state: 'empty',
+      display_state: opts.forceDegraded ? 'degraded' : 'empty',
       ...(opts.quoteHitRate !== undefined ? { quote_hit_rate: opts.quoteHitRate } : {}),
       proposed_relation_count: opts.proposedRelationCount ?? 0,
     };

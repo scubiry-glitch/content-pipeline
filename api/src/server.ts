@@ -298,6 +298,8 @@ async function main() {
         shouldSkipExpertAnalysis,
       }),
     }),
+    // GLM 并行会 429——批量导入时用 MN_RUN_CONCURRENCY=1 串行
+    { runConcurrency: Number(process.env.MN_RUN_CONCURRENCY ?? 2) },
   );
   initMeetingNotesEngineSingleton(meetingNotesEngine);
   await fastify.register(createMeetingNotesRouter(meetingNotesEngine), { prefix: '/api/v1/meeting-notes' });
