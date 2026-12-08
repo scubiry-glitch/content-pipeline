@@ -4,6 +4,7 @@
 
 import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { SIGNALS, type SignalCard } from './_situationFixtures';
 import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
@@ -15,9 +16,18 @@ interface ApiSignal {
   stakeholder_name: string | null;
   kind: string | null;
   signal_text: string;
-  sentiment: string | null;       // positive | negative | neutral | urgent | ...
-  captured_at: string;            // ISO
+  sentiment: string | number | null;
+  captured_at: string;
   source_url?: string | null;
+  ref_asset_id?: string | null;
+  asset_title?: string | null;
+  source_type?: 'ceo_signal' | 'kb';
+}
+
+interface RichSignalCard extends SignalCard {
+  sourceType?: 'ceo_signal' | 'kb';
+  refAssetId?: string | null;
+  assetTitle?: string | null;
 }
 
 const TONE_STYLES: Record<SignalCard['tone'], { bg: string; border: string; ink: string }> = {
@@ -27,26 +37,38 @@ const TONE_STYLES: Record<SignalCard['tone'], { bg: string; border: string; ink:
   neutral: { bg: 'rgba(102,121,181,0.05)', border: 'rgba(102,121,181,0.25)', ink: 'rgba(253,243,212,0.65)' },
 };
 
-function sentimentToTone(s: string | null): SignalCard['tone'] {
-  const v = (s ?? '').toLowerCase();
-  if (v.includes('pos') || v === 'positive')    return 'pos';
-  if (v.includes('neg') || v === 'negative')    return 'neg';
-  if (v.includes('urgent') || v === 'warn' || v === 'warning') return 'warn';
-  return 'neutral';
+function sentimentToTone(s: string | number | null, sourceType?: string): SignalCard['tone'] {
+  if (s != null && s !== '') {
+    const num = Number(s);
+    if (!Number.isNaN(num)) {
+      if (num >= 0.2) return 'pos';
+      if (num <= -0.2) return 'neg';
+      return 'neutral';
+    }
+    const v = String(s).toLowerCase();
+    if (v.includes('pos')) return 'pos';
+    if (v.includes('neg')) return 'neg';
+    if (v.includes('urgent') || v.includes('warn')) return 'warn';
+  }
+  return sourceType === 'kb' ? 'warn' : 'neutral';
 }
 
-function adapt(items: ApiSignal[]): SignalCard[] {
+function adapt(items: ApiSignal[]): RichSignalCard[] {
   return items.map((s) => ({
-    source: s.stakeholder_name ?? '匿名信号',
-    date: s.captured_at?.slice(5, 10) ?? '?',
+    source: s.stakeholder_name ?? '外部信号',
+    date: s.captured_at?.slice(0, 10) ?? '?',
     text: s.signal_text,
-    tag: s.kind ?? '?',
+    tag: s.source_type === 'kb' ? '知识库研报' : (s.kind ?? '会议外部信号'),
     impact: '',
-    tone: sentimentToTone(s.sentiment),
+    tone: sentimentToTone(s.sentiment, s.source_type),
+    sourceType: s.source_type,
+    refAssetId: s.ref_asset_id ?? null,
+    assetTitle: s.asset_title ?? null,
   }));
 }
 
 export function SignalWall() {
+  const navigate = useNavigate();
   const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
@@ -64,8 +86,8 @@ export function SignalWall() {
   }, [scopeKey, forceMock]);
 
   const cards = useMemo(() => {
-    if (forceMock || !items) return SIGNALS;
-    if (items.length === 0) return SIGNALS;
+    if (forceMock || !items) return SIGNALS as RichSignalCard[];
+    if (items.length === 0) return SIGNALS as RichSignalCard[];
     return adapt(items);
   }, [forceMock, items]);
 
@@ -78,6 +100,8 @@ export function SignalWall() {
         display: 'grid',
         gridTemplateColumns: 'repeat(2, 1fr)',
         gap: 8,
+        maxHeight: 420,
+        overflowY: 'auto',
       }}
     >
       {cards.map((s, i) => {
@@ -120,12 +144,24 @@ export function SignalWall() {
             </div>
             <div
               style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 6,
                 fontFamily: 'var(--mono)',
                 fontSize: 9.5,
                 color: 'rgba(253,243,212,0.55)',
               }}
             >
-              {s.tag}{s.impact ? ` · ` : ''}{s.impact && (<span style={{ color: t.ink }}>→ {s.impact}</span>)}
+              <span>{s.tag}{s.impact ? ` · ` : ''}{s.impact && (<span style={{ color: t.ink }}>→ {s.impact}</span>)}</span>
+              {s.refAssetId && (
+                <button
+                  onClick={() => navigate(`/assets/${s.refAssetId}`)}
+                  style={{ border: '1px solid rgba(255,200,87,0.35)', background: 'transparent', color: '#FFC857', borderRadius: 3, padding: '1px 6px', fontSize: 9.5, cursor: 'pointer' }}
+                >
+                  查看原资料 →
+                </button>
+              )}
             </div>
           </div>
         );
