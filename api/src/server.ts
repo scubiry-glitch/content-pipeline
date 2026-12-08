@@ -563,6 +563,8 @@ async function main() {
 
     const { startSelfHealScheduler } = await import('./modules/content-library/quality/scheduler.js');
     startSelfHealScheduler({ query });
+    const { startDiscussionAnalysisScheduler } = await import('./modules/content-library/discussions/scheduler.js');
+    startDiscussionAnalysisScheduler({ query });
 
     // ADR-006 P5.4: pipelineQC 每日体检卡（逐个工作区，结果写 content_qc_daily）
     try {
@@ -577,7 +579,13 @@ async function main() {
     //   - 每月 1 日 02:00 全库重算
     try {
       const { startMeetingNotesScheduler } = await import('./modules/meeting-notes/scheduler.js');
-      const mnModuleSched = startMeetingNotesScheduler(meetingNotesEngine);
+      const { runDailyTopicCandidates } = await import('./modules/content-library/topics/candidates.js');
+      const mnModuleSched = startMeetingNotesScheduler(meetingNotesEngine, {
+        afterDailyRules: async () => {
+          const report = await runDailyTopicCandidates({ query });
+          if (report.scopes || report.errors) console.info('[content-library] daily topic candidates', report);
+        },
+      });
       await mnModuleSched.start();
       console.log('🗓️ Meeting Notes 模块 scheduler 启动（project auto / library monthly）');
     } catch (err) {

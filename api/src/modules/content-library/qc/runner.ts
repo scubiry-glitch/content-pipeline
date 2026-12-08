@@ -1,3 +1,5 @@
+import { recordRun } from '../operations/runs.js';
+import { goldReport, goldSnapshot } from './goldStandards.js';
 // qc/runner.ts — 采集运行、内容及故事线指标、评分并按 (工作区, 日期) 入库（ADR-006 P5.4）
 // 只读业务表；所有采集 SQL 显式按 workspace_id 过滤。同一天重复运行覆盖当天结果（幂等）。
 
@@ -111,6 +113,7 @@ export function qcDay(now: Date, timeZone = process.env.QC_TIMEZONE || 'Australi
 
 export async function runPipelineQcForWorkspace(db: DatabaseAdapter, ws: string, now = new Date()): Promise<QcCard & { day: string }> {
   const card = buildCard(await collectQcRaw(db, ws, now));
+  card.dimensions.push(...goldSnapshot(await goldReport(db,ws)));
   const day = qcDay(now);
   await db.query(
     `INSERT INTO content_qc_daily (workspace_id, day, overall, status, dimensions, computed_at)
@@ -122,6 +125,16 @@ export async function runPipelineQcForWorkspace(db: DatabaseAdapter, ws: string,
   return { ...card, day };
 }
 
+export function runRecordedQc(ws: string, now: Date, tx: NonNullable<DatabaseAdapter['withWorkspace']>) {
+  return recordRun(
+    ws,
+    'quality_check',
+    () => tx(ws, (db) => runPipelineQcForWorkspace(db, ws, now)),
+    (card) => ({ dimensions: card.dimensions.length }),
+    tx,
+  );
+}
+
 /** 系统任务：逐个工作区运行（跨租户批处理按租户循环）。单个工作区失败不影响其他。 */
 export async function runPipelineQcAll(db: DatabaseAdapter, now = new Date()) {
   const { rows } = await db.query(`SELECT id::text FROM workspaces ORDER BY id`);
@@ -129,7 +142,7 @@ export async function runPipelineQcAll(db: DatabaseAdapter, now = new Date()) {
   for (const w of rows) {
     try {
       const card = db.withWorkspace
-        ? await db.withWorkspace(w.id, tx => runPipelineQcForWorkspace(tx, w.id, now))
+        ? await runRecordedQc(w.id, now, db.withWorkspace.bind(db))
         : await runPipelineQcForWorkspace(db, w.id, now);
       results.push({ workspaceId: w.id, overall: card.overall, status: card.status });
     } catch (err) {

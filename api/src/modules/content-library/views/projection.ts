@@ -26,7 +26,7 @@ export async function loadKnowledgeProjection(
   scope: string | null,
   source?: SourceKind,
 ) {
-  const { inputs, view, catalog, diagnostics } = await readDiagnosedAggregation(
+  const { inputs, view, catalog, diagnostics, byLine } = await readDiagnosedAggregation(
     db,
     ws,
     scope,
@@ -111,9 +111,9 @@ export async function loadKnowledgeProjection(
   });
   const nodeByKey = new Map(nodes.map((n) => [sourceKey(n), n]));
   // Count a source's outstanding relations once even when it appears on several lines.
-  function meta(refs: Iterable<SourceRef>) {
+  function meta(refs: Iterable<SourceRef>, additionalRows: ViewMetaRowLike[] = []) {
     const keys = new Set(Array.from(refs, sourceKey));
-    return buildViewMeta([...keys].map((k) => details.get(k) ?? {}));
+    return buildViewMeta([...Array.from(keys, k => details.get(k) ?? {}), ...additionalRows]);
   }
   const usedSubjects = new Set(lines.flatMap((l) => l.subjectIds));
   const usedTopics = new Set(lines.map((l) => l.topicId));
@@ -126,7 +126,9 @@ export async function loadKnowledgeProjection(
     meta,
     domains: graphCatalog.tree,
     graphCatalog,
+    okrRouting: { rules: inputs.rules, byLine },
     routeGoals: new Map(inputs.rules.filter(r => r.goal?.trim()).map(r => [routeKey(r.id), r.goal!.trim()])),
+    routeDimensions: new Map(inputs.rules.filter(r => r.dimension?.trim()).map(r => [routeKey(r.id), r.dimension!.trim()])),
     groups: view.groups,
     origins: view.origins,
     counts: diagnostics.counts,

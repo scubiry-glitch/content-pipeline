@@ -22,6 +22,7 @@ export interface ConfirmedRoute {
   label: string;
   priority: number;
   goal?: string;
+  dimension?: string;
   subjectsAny: string[];
   matchAny: string[];
   excludeAny?: string[];

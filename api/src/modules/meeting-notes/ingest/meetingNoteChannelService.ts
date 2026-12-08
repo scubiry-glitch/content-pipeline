@@ -244,6 +244,7 @@ export class MeetingNoteChannelService {
   async runImport(
     sourceId: string,
     triggeredBy: string = 'manual',
+    requestAdapter?: MeetingNoteAdapter,
   ): Promise<MeetingNoteImport> {
     const source = await this.getSource(sourceId);
     if (!source) {
@@ -263,7 +264,7 @@ export class MeetingNoteChannelService {
     let drafts: ImportedMeetingNoteDraft[] = [];
     let fetchError: Error | null = null;
     try {
-      const adapter = this.adapters[source.kind];
+      const adapter = requestAdapter ?? this.adapters[source.kind];
       drafts = adapter ? await adapter.fetchDrafts(source) : [];
     } catch (err) {
       fetchError = err instanceof Error ? err : new Error(String(err));

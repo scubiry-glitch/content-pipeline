@@ -13,6 +13,13 @@ const ws = randomUUID(),
   key = routeKey('test-delivery');
 let fixture: Awaited<ReturnType<typeof routingTestDatabase>>;
 const app = Fastify();
+const completeWithSystem = vi.fn(async (_system: string, _prompt: string) =>
+  JSON.stringify({ judgment: { text: '需要补齐回执', refs: [1] }, conclusion: null, goal: null }),
+);
+vi.mock('../../../src/db/connection.js', async (original) => ({
+  ...(await original<object>()),
+  getClient: () => fixture.pool.connect(),
+}));
 vi.mock('../../../src/middleware/auth.js', () => ({
   authenticate: async (req: any) => {
     req.auth = { workspace: { id: ws }, user: { id: 'user' } };
@@ -50,7 +57,7 @@ beforeAll(async () => {
   fixture = await routingTestDatabase([ws, other]);
   const db = fixture.pool;
   await db.query(`CREATE TABLE mn_scopes(id uuid PRIMARY KEY,workspace_id uuid);
-    ALTER TABLE assets ADD COLUMN updated_at timestamptz, ADD COLUMN created_at timestamptz;
+    ALTER TABLE assets ADD COLUMN updated_at timestamptz, ADD COLUMN created_at timestamptz, ADD COLUMN content text;
     ALTER TABLE v_question_ledger ADD COLUMN source text,ADD COLUMN updated_at timestamptz,ADD COLUMN created_at timestamptz,ADD COLUMN display_state text,ADD COLUMN proposed_relation_count integer`);
   await db.query('INSERT INTO mn_scopes VALUES ($1,$2),($3,$4)', [scope, ws, foreignScope, other]);
   await db.query("UPDATE workspaces SET slug='detail' WHERE id=$1", [ws]);
@@ -89,11 +96,135 @@ beforeAll(async () => {
     "INSERT INTO v_question_ledger(workspace_id,id,text,scope_ids) VALUES ($1,'same','待归属问题',ARRAY[$2]::uuid[])",
     [ws, scope],
   );
-  await app.register(knowledgeViewRoutes, { prefix: '/api/v1/knowledge' });
+  await db.query(
+    "UPDATE assets SET content='原单验收', metadata=metadata || $1::jsonb WHERE workspace_id=$2 AND id='same'",
+    [
+      {
+        documentL1: {
+          points: [
+            { unit: 'page', index: 2, text: '原单验收' },
+            { unit: 'page', index: 3, text: '未出现的话' },
+          ],
+        },
+      },
+      ws,
+    ],
+  );
+  await app.register(knowledgeViewRoutes, {
+    prefix: '/api/v1/knowledge',
+    llm: { complete: vi.fn(), completeWithSystem },
+  });
 });
 afterAll(async () => {
   await app.close();
   await fixture?.close();
+});
+it('综述复用历史文档、会议问题与公开讨论，排除私聊', async () => {
+  const db = fixture.pool;
+  const path = 'storylines/' + key + '/summary';
+  await db.query("UPDATE assets SET source_kind=NULL WHERE workspace_id=$1 AND id='same'", [ws]);
+  try {
+    const legacy = (await get(path, params + '&source=document')).json().data;
+    expect(legacy.sections.facts).toContainEqual(expect.objectContaining({ text: '原单验收' }));
+  } finally {
+    await db.query("UPDATE assets SET source_kind='document' WHERE workspace_id=$1 AND id='same'", [ws]);
+  }
+  await db.query(
+    "INSERT INTO v_question_ledger(workspace_id,id,text,scope_ids) VALUES ($1,'team-q','团队交付何时完成',ARRAY[$2]::uuid[])",
+    [ws, scope],
+  );
+  for (const [id, isDM] of [
+    ['public-disc', false],
+    ['dm-disc', true],
+  ] as const)
+    await db.query(
+      "INSERT INTO assets(workspace_id,id,title,source_kind,confidentiality,metadata) VALUES ($1,$2,'团队交付讨论','discussion','public',$3)",
+      [ws, id, { discussion: { scopeId: scope, isDM, summary: id, subjects: ['团队'] } }],
+    );
+  try {
+    const mixed = (await get(path)).json().data.sections;
+    expect(mixed.judgments).toContainEqual(
+      expect.objectContaining({ text: 'public-disc', source: expect.objectContaining({ kind: 'discussion' }) }),
+    );
+    expect(JSON.stringify(mixed)).not.toContain('dm-disc');
+    expect(mixed.checks).toContainEqual(
+      expect.objectContaining({ text: '团队交付何时完成', label: '待解会议问题' }),
+    );
+    expect((await get(path, params + '&source=meeting_question')).json().data.sections.facts).toEqual([]);
+  } finally {
+    await db.query("DELETE FROM assets WHERE workspace_id=$1 AND id IN ('public-disc','dm-disc')", [ws]);
+    await db.query("DELETE FROM v_question_ledger WHERE workspace_id=$1 AND id='team-q'", [ws]);
+  }
+});
+it('综述在旧库复用来源，随后仅按需综合，保留已确认目标并拦住失效证据', async () => {
+  const db = fixture.pool;
+  const path = 'storylines/' + key + '/summary';
+  const generate = (query = params) => app.inject({ method: 'POST', url: '/api/v1/knowledge/' + path + query });
+  const initial = await get(path);
+  expect(initial.statusCode, initial.body).toBe(200);
+  const data = initial.json().data;
+  expect(data.status).toBe('evidence');
+  expect(data.sections.facts).toContainEqual(expect.objectContaining({ text: '原单验收', label: '第 2 页' }));
+  expect(data.sections.checks).toContainEqual(
+    expect.objectContaining({ text: '已签收', label: 'unverified', detail: '待查回执' }),
+  );
+  expect(initial.body).not.toContain('未出现的话');
+  expect((await generate()).json().data.status).toBe('disabled');
+  expect(completeWithSystem).not.toHaveBeenCalled();
+  expect((await generate(params.replace(ws, other))).statusCode).toBe(403);
+  expect((await generate(params.replace(scope, foreignScope))).statusCode).toBe(404);
+  expect((await generate('?scopeId=' + scope)).statusCode).toBe(400);
+  await db.query(readFileSync('src/modules/content-library/migrations/023-model-jobs.sql', 'utf8'));
+  await db.query(readFileSync('src/modules/content-library/migrations/026-storyline-editorial.sql', 'utf8'));
+  try {
+    expect((await patch('goal', { text: '人工保留', revision: 0 })).statusCode).toBe(200);
+    await db.query('UPDATE workspaces SET settings=$2 WHERE id=$1', [
+      ws,
+      { contentLibraryModelJobs: { summary: { enabled: true, dailyLimit: 5 } } },
+    ]);
+    completeWithSystem.mockResolvedValueOnce(
+      JSON.stringify({
+        goal: { text: '覆盖人工目标', refs: [1] },
+        judgment: { text: '伪造证据', refs: [99999] },
+        conclusion: null,
+      }),
+    );
+    expect((await generate()).json().data.status).toBe('failed');
+    completeWithSystem.mockImplementationOnce(async (_system, prompt) => {
+      const { evidence } = JSON.parse(prompt);
+      const ref = (s: string) => evidence.find((e: any) => e.section === s).ref;
+      return JSON.stringify({
+        judgment: { text: '需要补齐回执', refs: [ref('checks')] },
+        conclusion: null,
+        goal: { text: '模型新目标', refs: [ref('facts')] },
+        highlights: { facts: [ref('facts')], fiveW2H: [ref('fiveW2H')], checks: [ref('checks')] },
+      });
+    });
+    const first = (await generate()).json().data;
+    expect(first.status).toBe('generated');
+    expect(first.goal).toMatchObject({ text: '人工保留', confirmed: true, revision: 1 });
+    expect(first.synthesis.judgment.text).toBe('需要补齐回执');
+    expect(first.synthesis.goal).toBeNull();
+    expect(first.synthesis.highlights.checks[0]).toMatchObject({ text: '已签收', label: 'unverified' });
+    expect(first.synthesis.highlights.facts[0].text).toBe('原单验收');
+    expect((await get(path)).json().data.status).toBe('cached');
+    expect((await generate()).json().data.status).toBe('cached');
+    expect(completeWithSystem).toHaveBeenCalledTimes(2);
+    await patch('goal', { text: '新目标', revision: 1 });
+    expect((await get(path)).json().data.status).toBe('evidence');
+    completeWithSystem.mockImplementationOnce(async () => {
+      await db.query("UPDATE assets SET confidentiality='internal' WHERE workspace_id=$1 AND id='same'", [ws]);
+      return JSON.stringify({ judgment: { text: '过期判断', refs: [1] }, goal: null, conclusion: null });
+    });
+    const changed = await generate();
+    expect(changed.json().data.status).toBe('changed');
+    expect(changed.body).not.toContain('原单验收');
+    expect(changed.body).not.toContain('过期判断');
+    expect((await detail()).goal.text).toBe('新目标');
+  } finally {
+    await db.query("UPDATE assets SET confidentiality='public' WHERE workspace_id=$1 AND id='same'", [ws]);
+    await db.query('DROP TABLE content_storyline_member_decisions, content_storyline_confirmed_goals');
+  }
 });
 it('旧库可读八个详情的数据、保留来源和无日期节点，时间流在分页前排序', async () => {
   const d = await detail();
@@ -132,7 +263,7 @@ it('目标确认与成员决定按范围持久化，可逆地更改展示，重�
       .rows;
   const rows = await original();
   expect(rows.length).toBeGreaterThan(0);
-  expect(rows.some(row => row.source_id === 'extra')).toBe(false);
+  expect(rows.some((row) => row.source_id === 'extra')).toBe(false);
   expect((await decide('document', 'held', true)).statusCode).toBe(404);
   expect(
     (await patch('goal', { text: '外域', revision: 0 }, params.replace(scope, foreignScope))).statusCode,

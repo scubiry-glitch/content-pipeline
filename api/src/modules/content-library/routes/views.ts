@@ -1,9 +1,18 @@
+import { registerInfographic } from './infographic.js';
+import type { InfographicRenderer } from '../infographics/renderer.js';
+import { boardDimensions, goalBoard } from '../views/goalBoard.js';
+import { okrCoverage } from '../views/okrCoverage.js';
+import { editorialReady } from '../storylines/editorial.js';
+import { nodeEvidence } from '../views/nodeEvidence.js';
+import { registerOperations } from './operations.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { authenticate } from '../../../middleware/auth.js';
 import { sourceKey } from '../storylines/aggregation.js';
-import { inferLineCausality } from '../storylines/causality.js';
+import { timeline, timelineAxis } from '../views/timeline.js';
+import { registerTimelineRules } from './timelineRules.js';
+import { discussionChains, discussionRuleView } from '../views/discussionChains.js';
 import { registrySubjectDomainReady } from '../../../kernel/registry/index.js';
 import { graphAssignmentsReady } from '../storylines/subjectAssignments.js';
 import { registerGraphActions } from './graphActions.js';
@@ -12,6 +21,8 @@ import { storyCards, storyStream, storylineDetail } from '../views/storylineDeta
 import { registerStorylineEdits } from './storylineEdits.js';
 import { lineSummary, loadKnowledgeProjection, type KnowledgeProjection } from '../views/projection.js';
 import { inKnowledgeWorkspace } from './knowledge.js';
+import type { LLMAdapter } from '../types.js';
+import { registerStorylineSummary } from './storylineSummary.js';
 
 const kind = z.enum(['document', 'meeting_question', 'discussion']);
 const common = z.object({
@@ -30,36 +41,7 @@ const pivot = common.extend({
 });
 const nodeDetail = common.extend({ kind });
 const idOf = (req: FastifyRequest) => z.object({ id: z.string().min(1) }).parse(req.params).id;
-function timeline(p: KnowledgeProjection) {
-  const events = p.nodes.map((n) => ({
-    key: sourceKey(n),
-    kind: n.kind,
-    id: n.id,
-    title: n.title,
-    at: n.at,
-    lineKeys: n.lineKeys,
-  }));
-  const dated = events
-    .filter((e) => Number.isFinite(Date.parse(e.at ?? '')))
-    .sort((a, b) => Date.parse(a.at!) - Date.parse(b.at!) || a.key.localeCompare(b.key));
-  const lanes = p.lines.map((l) => ({ key: l.key, label: l.label }));
-  const edges = p.lines.flatMap((l) =>
-    inferLineCausality(
-      l.members.map((m) => ({
-        id: sourceKey(m),
-        sourceId: m.id,
-        role: m.kind === 'meeting_question' ? 'question' : 'evidence',
-        at: p.nodeByKey.get(sourceKey(m))!.at,
-      })),
-    ).edges.map((e) => ({ ...e, lineKey: l.key })),
-  );
-  return {
-    data: { lanes, events: dated, undated: events.filter((e) => !Number.isFinite(Date.parse(e.at ?? ''))), edges },
-    meta: p.meta(p.nodes),
-  };
-}
-
-export async function knowledgeViewRoutes(app: FastifyInstance) {
+export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LLMAdapter; infographicRenderer?: InfographicRenderer } = {}) {
   app.addHook('preHandler', authenticate);
   function register<T extends z.ZodRawShape>(
     path: string,
@@ -81,8 +63,12 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
       });
     });
   }
+  registerOperations(app);
   registerGraphActions(app);
   registerStorylineEdits(app);
+  registerStorylineSummary(app, opts.llm);
+  registerInfographic(app, opts.infographicRenderer);
+  registerTimelineRules(app);
   register('/graph', common, async (p, _q, _req, db) => ({
     data: {
       domains: p.domains,
@@ -99,6 +85,18 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
     },
     meta: p.meta(p.nodes),
   }));
+  register('/okr-coverage', common, (p, _q, _req, db, ws) => okrCoverage(db, ws, p));
+  register('/okr-coverage/:objectiveId/:krId', common, async (p, _q, req, db, ws) => {
+    const { objectiveId, krId } = z.object({ objectiveId: z.string(), krId: z.string() }).parse(req.params);
+    const view = await okrCoverage(db, ws, p);
+    const kr = view.data.objectives.find(o => o.id === objectiveId)?.krs.find(k => k.id === krId);
+    if (kr) return { data: { id: kr.id, status: kr.status, linkCount: kr.linkCount } };
+  });
+  register('/goal-board', common.extend({
+    section: z.enum(['goals','tensions','facts']).default('goals'),
+    severity: z.enum(['high','all']).default('high'), dimension: z.enum(boardDimensions).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(25), offset: z.coerce.number().int().min(0).max(2147483647).default(0),
+  }), (p, q, _req, db, ws) => goalBoard(db, ws, q.scopeId ?? null, p, q));
   const stories = listing.extend({ tier: z.enum(['high', 'mid', 'low']).optional() });
   register('/storylines/stream', stories, (p, q) => storyStream(p, q));
   register('/storylines', stories, (p, q) => {
@@ -128,6 +126,46 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
   });
   register('/pivot', pivot, (p, q) => knowledgePivot(p, q.row, q.col));
   register('/timeline', common, timeline);
+  register('/timeline/axis', common, (p, q, _req, db, ws) => timelineAxis(db, ws, q.scopeId ?? null, p));
+  const discussions = common.extend({ source: z.literal('discussion').default('discussion') });
+  register('/timeline/rules', discussions, (p, _q, _req, db, ws) => discussionRuleView(db, ws, p));
+  register('/timeline/chains', discussions,
+    (p, _q, _req, db, ws) => discussionChains(db, ws, p));
+  const documents = listing
+    .omit({ source: true })
+    .extend({
+      tier: z.enum(['low', 'mid', 'high']).optional(),
+      membership: z.enum(['assigned', 'unassigned']).optional(),
+      pinned: z.enum(['true', 'false']).optional(),
+    });
+  register('/documents', documents, async (p, q, _req, db) => {
+    const search = q.q?.toLowerCase();
+    const matched = p.nodes.filter(
+      (n) =>
+        n.kind === 'document' &&
+        (!search || n.title.toLowerCase().includes(search) || n.id === q.q) &&
+        (!q.tier || (n.signalTier === 'medium' ? 'mid' : n.signalTier) === q.tier) &&
+        (!q.membership || (q.membership === 'assigned') === !!n.lineKeys.length) &&
+        (q.pinned === undefined || n.pinned === (q.pinned === 'true')),
+    );
+    const items = matched.slice(q.offset, q.offset + q.limit);
+    const keys = new Set(items.flatMap((item) => item.lineKeys));
+    return {
+      data: {
+        items,
+        total: matched.length,
+        offset: q.offset,
+        limit: q.limit,
+        editable: await editorialReady(db),
+        lines: p.lines.filter((line) => keys.has(line.key)).map(({ key, label }) => ({ key, label })),
+      },
+      meta: p.meta(items),
+    };
+  });
+  register('/nodes/:id/evidence', nodeDetail.omit({ source: true }), (p, q, req, db, ws) => {
+    const node = p.nodeByKey.get(sourceKey({ kind: q.kind, id: idOf(req) }));
+    return node && nodeEvidence(db, ws, p, node);
+  });
   register('/nodes', listing, (p, q) => {
     const matched = p.nodes.filter((n) => !q.q || n.id === q.q || n.title.toLowerCase().includes(q.q.toLowerCase()));
     const items = matched.slice(q.offset, q.offset + q.limit);

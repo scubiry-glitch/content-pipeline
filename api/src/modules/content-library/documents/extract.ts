@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import JSZip from 'jszip';
 import { DOMParser } from '@xmldom/xmldom';
 import mammoth from 'mammoth';
+import type PdfParse from 'pdf-parse';
 
 const mimeTypes = {
   pdf: 'application/pdf',
@@ -60,9 +61,13 @@ async function slideTexts(buffer: Buffer) {
 }
 
 async function pageTexts(buffer: Buffer) {
-  const parse = (await import('pdf-parse')).default;
+  // PDF.js expects Uint8Array.slice to copy. Node Buffer.slice returns a shared view.
+  const parse = (await import('pdf-parse')).default as (
+    data: Uint8Array, options: PdfParse.Options,
+  ) => Promise<PdfParse.Result>;
+  const bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   const pages: string[] = [];
-  await parse(buffer, { pagerender: async page => {
+  await parse(bytes, { pagerender: async page => {
     const { items } = await page.getTextContent();
     let lastY: number | undefined;
     let text = '';

@@ -5,6 +5,7 @@ import { runContentModelJob, type ModelJobInput, type ModelJobResult } from '../
 import type { StorylineQueryClient } from './repository.js';
 import { readStorylineGoal, upsertStorylineGoal } from './goalStore.js';
 import { loadKnowledgeProjection } from '../views/projection.js';
+import { sourceKey } from './aggregation.js';
 
 export const STORYLINE_SYNTHESIS_REVISION = 'a4.2-v1';
 
@@ -369,13 +370,16 @@ export async function synthesizeStorylineByKey(
     }
   }
 
-  const members: StorylineSynthesisMember[] = line.members.map((m) => ({
-    id: m.id,
-    kind: m.kind,
-    title: m.title,
-    at: m.at ?? null,
-    enrichment: enrichByAsset.get(m.id) ?? null,
-  }));
+  const members: StorylineSynthesisMember[] = line.members.map((member) => {
+    const node = projection.nodeByKey.get(sourceKey(member))!;
+    return {
+      id: node.id,
+      kind: node.kind,
+      title: node.title,
+      at: node.at ?? null,
+      enrichment: node.kind === 'meeting_question' ? null : enrichByAsset.get(node.id) ?? null,
+    };
+  });
 
   return synthesizeStoryline(db, { workspaceId, lineKey: line.key, label: line.label, members }, { runJob: opts.runJob });
 }

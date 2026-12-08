@@ -90,7 +90,7 @@ export async function prepareSubjectCausality(db: StorylineQueryClient, ws: stri
     system:'根据输入的议题、目标和证据，找出同一主体各线之间有依据的驱动、赋能、阻碍、前提或反馈关系。只使用输入中的故事线 ID。只输出 JSON {"edges":[{"from":"线ID","to":"另一条线ID","type":"赋能","mechanism":"简要证据与机制"}]}。缺少证据时返回空数组。',
     options:{ temperature:0, maxTokens:3000, responseFormat:'json' },
   };
-  return { input, base:{subjectId,scopeId,memberHash,lines:lines.map(l => ({id:l.id,label:l.label})),crossMembership:sharedMembers(evidence)} };
+  return { input, evidenceByLine: byLine, base:{subjectId,scopeId,memberHash,lines:lines.map(l => ({id:l.id,label:l.label})),crossMembership:sharedMembers(evidence)} };
 }
 
 type Prepared = NonNullable<Awaited<ReturnType<typeof prepareSubjectCausality>>>;

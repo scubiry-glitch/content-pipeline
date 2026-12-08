@@ -83,7 +83,10 @@ export async function readWorkspacePushSettings(
   workspaceId: string,
 ): Promise<WorkspacePushSettings> {
   const res = await db.query(`SELECT settings FROM workspaces WHERE id = $1::uuid`, [workspaceId]);
-  const raw = res.rows[0]?.settings?.ceoDailyPush;
+  return directSettings(res.rows[0]?.settings?.ceoDailyPush);
+}
+
+function directSettings(raw: Partial<WorkspacePushSettings> | null | undefined): WorkspacePushSettings {
   if (!raw || typeof raw !== 'object') {
     return { webhookUrl: null, chatId: null, enabled: true, updatedAt: null };
   }
@@ -100,18 +103,20 @@ export async function saveWorkspacePushSettings(
   workspaceId: string,
   input: { webhookUrl?: string | null; chatId?: string | null; enabled?: boolean },
 ): Promise<WorkspacePushSettings> {
-  const next: WorkspacePushSettings = {
-    webhookUrl: cleanStr(input.webhookUrl),
-    chatId: cleanStr(input.chatId),
-    enabled: input.enabled !== false,
+  const patch = {
+    ...(input.webhookUrl !== undefined && { webhookUrl: cleanStr(input.webhookUrl) }),
+    ...(input.chatId !== undefined && { chatId: cleanStr(input.chatId) }),
+    ...(input.enabled !== undefined && { enabled: input.enabled }),
     updatedAt: new Date().toISOString(),
   };
-  await db.query(
+  const res = await db.query(
     `UPDATE workspaces
-     SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{ceoDailyPush}', $2::jsonb, true),
-         updated_at = NOW()
-     WHERE id = $1::uuid`,
-    [workspaceId, JSON.stringify(next)],
+       SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{ceoDailyPush}',
+             (CASE WHEN jsonb_typeof(settings->'ceoDailyPush') = 'object'
+                   THEN settings->'ceoDailyPush' ELSE '{}'::jsonb END) || $2::jsonb, true),
+           updated_at = NOW()
+       WHERE id = $1::uuid RETURNING settings`,
+    [workspaceId, JSON.stringify(patch)],
   );
-  return next;
+  return directSettings(res.rows[0]?.settings?.ceoDailyPush);
 }

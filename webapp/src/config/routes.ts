@@ -38,6 +38,11 @@ export const ROUTES = {
   contentLibrary: {
     overview: '/content-library',
     storylines: '/knowledge/storylines',
+    timeline: '/knowledge/timeline',
+    documents: '/knowledge/documents',
+    concepts: '/knowledge/story-topic-routes',
+    ingest: '/knowledge/kb-ingest',
+    runs: '/knowledge/scheduler-runs',
     graph: '/knowledge/graph',
     pivot: '/knowledge/pivot',
     topics: '/content-library/topics',

@@ -281,7 +281,7 @@ export function StorylineDetailPage() {
         humanConfirmed: confirmed,
         confirmationReason: confirmed ? confirmReason || '故事线详情页人工二次确认放行' : undefined,
       });
-      if (res.blocked) {
+      if (res.blocked === true) {
         setEgressBlock({ message: res.message, secretItemIds: res.secretItemIds });
       } else {
         setEgressBlock(null);

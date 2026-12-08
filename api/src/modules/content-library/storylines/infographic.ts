@@ -9,6 +9,7 @@ import {
 import { runContentModelJob, type ModelJobInput, type ModelJobResult } from '../model/jobs.js';
 import type { StorylineQueryClient } from './repository.js';
 import { loadKnowledgeProjection } from '../views/projection.js';
+import { sourceKey } from './aggregation.js';
 
 export const INFOGRAPHIC_REVISION = 'a4.6-v1';
 
@@ -204,14 +205,13 @@ export async function generateStorylineInfographicByKey(
   const line = projection.lines.find((l) => l.key === lineKey);
   if (!line) return undefined;
 
-  const nodeById = new Map(projection.nodes.map((n) => [`${n.kind}:${n.id}`, n]));
   const members: InfographicMemberInput[] = line.members.map((m) => {
-    const node = nodeById.get(`${m.kind}:${m.id}`);
+    const node = projection.nodeByKey.get(sourceKey(m))!;
     return {
       id: m.id,
-      title: m.title,
-      at: m.at ?? null,
-      confidentiality: node?.confidentiality ?? 'internal',
+      title: node.title,
+      at: node.at ?? null,
+      confidentiality: node.confidentiality ?? 'internal',
     };
   });
 

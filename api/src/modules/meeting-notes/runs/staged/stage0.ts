@@ -77,6 +77,10 @@ export interface Stage0Input {
 export const DEFAULT_MAX_SEGMENT_CHARS = 20000;
 export const DEFAULT_OVERLAP_TURNS = 2;
 const AUTO_BIND_TIERS = new Set(['meeting_binding', 'exact', 'honorific', 'given', 'pinyin']);
+// These labels can describe any speaker's organization. Only distinctive aliases identify an entity.
+const GENERIC_ENTITY_ALIASES = new Set([
+  '我们', '你们', '他们', '我方', '对方', '甲方', '乙方', '本公司', '我司', '贵司', '公司', '集团', '企业',
+]);
 
 export function renderTurn(t: Stage0Turn): string {
   return t.speaker ? `[#t${t.n} ${t.speaker}] ${t.text}` : `[#t${t.n}] ${t.text}`;
@@ -195,18 +199,20 @@ export function buildStage0(input: Stage0Input): Stage0Result {
   // ---- entity registry ----
   const maxEntities = input.maxEntities ?? 60;
   const scored = (input.entities ?? [])
-    .map((e) => ({
-      e,
-      hits: [e.name, ...(e.aliases ?? [])].reduce((s, n) => s + countOccurrences(content, String(n ?? '')), 0),
-    }))
+    .map((e) => {
+      const aliases = (e.aliases ?? []).map(alias => String(alias ?? '').trim())
+        .filter(alias => alias && !GENERIC_ENTITY_ALIASES.has(alias.normalize('NFKC')));
+      const hits = [e.name, ...aliases].reduce((sum, name) => sum + countOccurrences(content, name), 0);
+      return { e, aliases, hits };
+    })
     .filter((x) => x.hits > 0)
     .sort((a, b) => b.hits - a.hits || (a.e.name < b.e.name ? -1 : a.e.name > b.e.name ? 1 : 0) || (a.e.id < b.e.id ? -1 : 1));
   const entities: RegistryEntry[] = [];
   const seenEnt = new Set<string>();
-  for (const { e } of scored) {
+  for (const { e, aliases } of scored) {
     if (seenEnt.has(e.id) || entities.length >= maxEntities) continue;
     seenEnt.add(e.id);
-    entities.push({ ref: `E:${pad2(entities.length + 1)}`, id: e.id, name: e.name, aliases: [...(e.aliases ?? [])], type: e.type ?? null });
+    entities.push({ ref: `E:${pad2(entities.length + 1)}`, id: e.id, name: e.name, aliases, type: e.type ?? null });
   }
 
   // ---- segments ----

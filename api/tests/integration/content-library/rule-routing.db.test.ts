@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { routingTestDatabase } from '../../helpers/routingTestDatabase.js';
@@ -164,7 +165,9 @@ it('独立进程可复用指纹，范围和工作区独立，写入失败整体�
   const snapshot = async (table: string) => (await db.query(
     'SELECT to_jsonb(t) AS data,xmin::text AS version FROM ' + table + ' t ORDER BY to_jsonb(t)::text')).rows;
   const state = () => Promise.all(['content_storylines','content_storyline_members','content_storyline_subject_hashes'].map(snapshot));
+  await db.query(readFileSync('src/modules/content-library/migrations/028-content-pipeline-runs.sql','utf8'));
   const preview = await fixture.runCli('sample-a');
+  expect((await db.query('SELECT * FROM content_pipeline_runs')).rows).toHaveLength(0);
   expect(preview).toMatchObject({ preview: true, matched: 2 });
   expect(await state()).toEqual([[],[],[]]);
   const first = await fixture.runCli('sample-a','--apply');
@@ -186,6 +189,7 @@ it('独立进程可复用指纹，范围和工作区独立，写入失败整体�
   try {
     await expect(fixture.runCli('sample-a','--apply')).rejects.toThrow(/fixture rejects fingerprint/);
     expect(await state()).toEqual(beforeFailure);
+    expect((await db.query("SELECT status FROM content_pipeline_runs WHERE workspace_id=$1 AND task='storyline_rebuild' ORDER BY started_at DESC LIMIT 1",[ws])).rows[0].status).toBe('failed');
   } finally {
     await db.query('DROP TRIGGER reject_hash ON content_storyline_subject_hashes');
   }

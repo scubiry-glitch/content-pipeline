@@ -7,13 +7,14 @@ import {
   type Evidence,
   type Issue,
 } from './aggregation.js';
-import { applyDecisions, readDecisions, type MemberDecision } from './editorial.js';
+import { applyDecisions, editorialReady, readDecisions, type MemberDecision } from './editorial.js';
 import { assignGraphLineSubject, graphAssignmentsReady, readSubjectAssignments } from './subjectAssignments.js';
 import { ingestTopicLineage, type StorylineQueryClient } from './repository.js';
+import { scopedQuestionLines } from '../topics/projection.js';
 import { loadRoutingInputs } from './routingInputs.js';
 import { planSubjectRoutes, routeKey, type RoutedLine } from './ruleRouting.js';
 
-async function loadCatalog(db: StorylineQueryClient, ws: string): Promise<Catalog> {
+export async function loadCatalog(db: StorylineQueryClient, ws: string): Promise<Catalog> {
   const subjects = await db.query(
     `SELECT id,name FROM kernel_registry_entries WHERE workspace_id=$1 AND kind='entity'
     AND role='subject' AND state='confirmed' ORDER BY id`,
@@ -94,7 +95,24 @@ export async function prepareAggregation(
   const stored = new Map(rows.map((row) => [row.topic_key, row]));
   const visible = new Map(inputs.candidates.map((n) => [sourceKey(n), n]));
   const routeSubjects = new Map(inputs.rules.map((r) => [r.id, r.subjectId]));
-  const anchors = routes.filter((l) => !stored.get(routeKey(l.route.id))?.merged_into).map(routeAnchor);
+  const reviewed = await scopedQuestionLines(db, ws, scope, catalog, visible);
+  const assignments = await readSubjectAssignments(db, ws, scope);
+  const edits = decisions ?? await readDecisions(db, ws, scope);
+  const editedKeys = new Set([...assignments.keys(), ...edits.map(e => e.key)]);
+  if (reviewed.assigned.size && await editorialReady(db)) {
+    const goals = await db.query(
+      'SELECT line_key FROM content_storyline_confirmed_goals WHERE workspace_id=$1 AND scope_id=$2', [ws, scope],
+    );
+    for (const goal of goals.rows) editedKeys.add(goal.line_key);
+  }
+  const routeLines = routes.filter((l) => !stored.get(routeKey(l.route.id))?.merged_into).map(routeAnchor);
+  const anchors = [
+    ...reviewed.lines,
+    ...routeLines.map(line => ({
+      ...line,
+      members: line.members.filter(m => !reviewed.blocked(m.node, line.topicId)),
+    })).filter(line => line.members.length),
+  ];
   const base: AggregateLine[] = [];
   const previousEvidence = new Set<string>();
   const currentSubjects = new Map(catalog.subjects.map((s) => [s.name, s.id]));
@@ -103,9 +121,21 @@ export async function prepareAggregation(
   );
   for (const row of rows) {
     if (row.merged_into) continue;
+    const keepOriginal = row.fixed || editedKeys.has(row.topic_key);
     const members = row.members.flatMap((m) => {
       const node = visible.get(sourceKey(m));
-      return node ? [{ node, origins: [row.topic_key], memberIds: [m.memberId] }] : [];
+      if (!node) return [];
+      const destination = node.kind === 'meeting_question' && reviewed.assigned.get(node.id);
+      if (destination && !keepOriginal && row.topic_key.startsWith('agg:')) {
+        // Preserve raw source links when the reviewed line replaces an automatic grouping.
+        for (const member of destination) {
+          member.origins.push(row.topic_key);
+          (member.memberIds ??= []).push(m.memberId);
+        }
+        return [];
+      }
+      if (!keepOriginal && reviewed.blocked(node, issues.get(row.topic_id ?? '')?.id ?? null)) return [];
+      return [{ node, origins: [row.topic_key], memberIds: [m.memberId] }];
     });
     if (!members.length) continue;
     const subjects = [
@@ -148,6 +178,7 @@ export async function prepareAggregation(
     inputs.candidates.filter((n) => !previousEvidence.has(sourceKey(n))),
     catalog,
     [...fixedByKey.values()],
+    reviewed.blocked,
   );
   const writable = derived.lines.filter((l) => !l.fixed && !stored.get(l.key)?.merged_into);
   // Hide already merged managed keys. Retain unmatched current evidence as references for review.
@@ -166,8 +197,6 @@ export async function prepareAggregation(
     ...result.lines.flatMap((l) => l.members.flatMap((m) => m.origins)),
     ...result.review.flatMap((r) => r.origins),
   ]);
-  const assignments = await readSubjectAssignments(db, ws, scope);
-  const edits = decisions ?? await readDecisions(db, ws, scope);
   const adjusted = applyDecisions(result.lines, result.review, edits, visible);
   const view = {
     lines: adjusted.lines.map((l) => ({

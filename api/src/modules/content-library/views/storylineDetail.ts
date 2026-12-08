@@ -11,20 +11,21 @@ function text(v: unknown) {
 function object(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
-function strings(v: unknown) {
-  return Array.isArray(v) ? v.map(text).filter(Boolean) : [];
+function strings(v: unknown, key: string) {
+  return Array.isArray(v) ? v.map((item) => text(item) || text(object(item)[key])).filter(Boolean) : [];
 }
-function analysis(id: string, raw: unknown) {
+export function nodeAnalysis(id: string, raw: unknown) {
   const e = object(raw),
     five = object(e.fiveW2H),
     map = object(e.consensusMap),
     claims = object(e.factCheck).claims;
+  const values = fields.map((k) => [k, text(five[k]) || text(object(five[k]).value)]);
   return {
     id,
-    fiveW2H: Object.fromEntries(fields.filter((k) => text(five[k])).map((k) => [k, text(five[k])])),
-    consensus: strings(map.consensus),
-    divergence: strings(map.divergence),
-    tensions: strings(map.tensions),
+    fiveW2H: Object.fromEntries(values.filter(([, value]) => value)),
+    consensus: strings(map.consensus, 'point'),
+    divergence: strings(map.divergence, 'topic'),
+    tensions: strings(map.tensions, 'topic'),
     claims: Array.isArray(claims)
       ? claims
           .map(object)
@@ -83,6 +84,30 @@ export function storyStream(
   const items = events.slice(q.offset, q.offset + q.limit);
   return { data: { items, total: events.length, limit: q.limit, offset: q.offset }, meta: p.meta(items) };
 }
+export function lineRouteValues(line: KnowledgeLine, values: Map<string, string>) {
+  return [...new Set([line.key, ...line.members.flatMap(m => m.origins)].flatMap(key => values.get(key) ?? []))];
+}
+export function suggestedLineGoal(line: KnowledgeLine, p: KnowledgeProjection) {
+  const goals = lineRouteValues(line, p.routeGoals);
+  return goals.length === 1 ? goals[0] : '';
+}
+export async function storylineGoal(
+  db: StorylineQueryClient,
+  ws: string,
+  scope: string | null,
+  p: KnowledgeProjection,
+  line: KnowledgeLine,
+) {
+  const editable = await editorialReady(db);
+  const confirmed = editable ? await readConfirmedGoal(db, ws, scope, line.key) : undefined;
+  const goal = {
+    text: confirmed?.text ?? suggestedLineGoal(line, p),
+    confirmed: !!confirmed,
+    revision: confirmed?.revision ?? 0,
+    confirmedAt: confirmed?.confirmedAt ?? null,
+  };
+  return { editable, goal };
+}
 export async function storylineDetail(
   db: StorylineQueryClient,
   ws: string,
@@ -96,17 +121,7 @@ export async function storylineDetail(
     memberIds: m.memberIds,
   }));
   const own = new Set(members.map((m) => m.key));
-  const editable = await editorialReady(db);
-  const confirmed = editable ? await readConfirmedGoal(db, ws, scope, line.key) : undefined;
-  const suggestions = [
-    ...new Set([line.key, ...members.flatMap((m) => m.origins)].flatMap((k) => p.routeGoals.get(k) ?? [])),
-  ];
-  const goal = {
-    text: confirmed?.text ?? (suggestions.length === 1 ? suggestions[0] : ''),
-    confirmed: !!confirmed,
-    revision: confirmed?.revision ?? 0,
-    confirmedAt: confirmed?.confirmedAt ?? null,
-  };
+  const { editable, goal } = await storylineGoal(db, ws, scope, p, line);
   const causality = inferLineCausality(
     members.map((m) => ({
       id: m.key,
@@ -177,7 +192,7 @@ export async function storylineDetail(
       ).rows
     : [];
   const cites = rows
-    .map((r) => analysis(r.id, r.enrichment))
+    .map((r) => nodeAnalysis(r.id, r.enrichment))
     .filter(
       (r) =>
         Object.keys(r.fiveW2H).length ||

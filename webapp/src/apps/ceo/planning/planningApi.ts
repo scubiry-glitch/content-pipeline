@@ -97,7 +97,15 @@ export interface WeeklyReviewDraft {
   basisNotice: string | null;
 }
 
+export interface DailyFocusReport {
+  schemaVersion:'ceo.daily_focus.v2'; memberHash:string; headline:string; actions:string[];
+  confidence:'high'|'medium'|'low'; method:'model'|'rule'|'fallback';
+  items:{id:string;brief:string;action:string;confidence:'high'|'medium'|'low';method:'model'|'rule'|'fallback'}[];
+}
+export type DailyPushSettings = {canEdit:boolean;destinations:string[];overrideRef:string|null;defaultRef:string|null;
+  effective:{ref:string;source:'environment'|'override'|'default'}|null};
 export interface PlanningBundle {
+  focusReport?: DailyFocusReport;
   axis: 'planning-daily-weekly';
   generatedAt: string;
   cached: boolean;
@@ -114,6 +122,7 @@ export interface PlanningBundle {
 }
 
 export interface EgressGateInfo {
+  payloadHash:string;
   allowed: boolean;
   decision: 'allowed' | 'blocked' | 'confirmed_allowed';
   highestConfidentiality: ConfidentialityLevel;
@@ -148,10 +157,11 @@ function buildHeaders(hasBody: boolean): Record<string, string> {
   return h;
 }
 
-async function callV1<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, body?: unknown): Promise<{ status: number; data: T }> {
+async function callV1<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, body?: unknown, signal?: AbortSignal): Promise<{ status: number; data: T }> {
   const hasBody = body !== undefined;
   const res = await fetch(`${BASE_URL.replace(/\/$/, '')}${path}`, {
     method,
+    signal,
     credentials: 'include',
     headers: buildHeaders(hasBody),
     body: hasBody ? JSON.stringify(body) : undefined,
@@ -300,6 +310,38 @@ export interface CeoOkrCoverageView {
   meta: ViewMeta;
 }
 
+export type GoalSection = 'goals' | 'tensions' | 'facts';
+export interface OkrCoverageData {
+  summary: { total:number; covered:number; partial:number; missing:number };
+  objectives: { id:string; groupTitle:string; title:string; target:string; krs: {
+    id:string; title:string; target:string; status:'covered'|'partial'|'missing';
+    activeAnchors:number; linkCount:number; strongLinks:number;
+    anchors: { id:string; label:string; state:string; links:{ key:string; label:string; memberCount:number; preferred:boolean }[] }[];
+  }[] }[];
+}
+export interface GoalBoardData {
+  summary: { lines: number; confirmed: number; highTensions: number; tensions: number; pendingFacts: number };
+  offset: number; total: number; limit: number;
+  goals: { key: string; label: string; subjects: string[]; dimensions: string[]; goal: string; confirmed: boolean;
+    status: string; members: number; lastAt: string | null; highTensions: number; pendingFacts: number; riskAlerts: string[] }[];
+  items: { text: string; status: string; intensity: string; evidence: string; dimensions: string[]; lineKeys: string[];
+    node: { kind: 'document' | 'discussion'; id: string; title: string; at: string | null } }[];
+}
+export interface ReviewTopic {
+  topicId: string;
+  scopeId: string;
+  scopeName: string;
+  name: string;
+  questions: { id: string; text: string; origin: 'rule' | 'model' }[];
+  axes: { id: string; name: string; axis: 'people' | 'projects' | 'knowledge'; state: string }[];
+}
+
+function reviewQuery(workspaceId: string, scopeId: string | null) {
+  const q = new URLSearchParams({ workspaceId });
+  if (scopeId) q.set('scopeId', scopeId);
+  return q;
+}
+
 export const ceoPlanningApi = {
   async getGoalBoard(scopeId?: string | null): Promise<CeoGoalBoardAggregate> {
     const qs = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
@@ -341,6 +383,35 @@ export const ceoPlanningApi = {
       destinationSource: data.destinationSource as DailyPushSettingsView['source'],
     };
   },
+  async getBoundPushSettings(ws:string,signal?:AbortSignal){
+    return (await callV1<DailyPushSettings>('GET','/ceo/planning/push/settings?'+reviewQuery(ws,null),undefined,signal)).data;
+  },
+  async saveBoundPushSettings(ws:string,overrideRef:string|null,defaultRef:string|null){
+    return (await callV1<DailyPushSettings>('PUT','/ceo/planning/push/settings?'+reviewQuery(ws,null),{overrideRef,defaultRef})).data;
+  },
+  async dailyFocus(workspaceId:string,scopeId:string|null) {
+    return (await callV1<DailyFocusReport>('POST','/ceo/planning/daily-focus',{workspaceId,scopeId})).data;
+  },
+  async okrCoverage(ws: string, scope: string | null, signal: AbortSignal) {
+    const path = '/knowledge/okr-coverage?' + reviewQuery(ws, scope);
+    return (await callV1<{ data: OkrCoverageData; meta: ViewMeta }>('GET', path, undefined, signal)).data;
+  },
+  async goalBoard(ws: string, scope: string | null, section: GoalSection, dimension: string, allTensions: boolean, offset: number, signal: AbortSignal) {
+    const q = reviewQuery(ws, scope);
+    q.set('section', section);
+    q.set('offset', String(offset));
+    if (dimension) q.set('dimension', dimension);
+    if (section === 'tensions' && allTensions) q.set('severity', 'all');
+    return (await callV1<{ data: GoalBoardData; meta: ViewMeta }>('GET', '/knowledge/goal-board?' + q, undefined, signal)).data;
+  },
+  async reviewTopics(ws: string, scope: string | null) {
+    const path = '/content-library/topic-candidates?' + reviewQuery(ws, scope);
+    return (await callV1<{ available: boolean; items: ReviewTopic[] }>('GET', path)).data;
+  },
+  async decideTopic(ws: string, topic: ReviewTopic, id: string, state: 'confirmed' | 'rejected') {
+    const path = '/content-library/topic-candidates/' + encodeURIComponent(topic.topicId) + '?' + reviewQuery(ws, topic.scopeId);
+    return callV1('PATCH', path, { questionIds: [id], state });
+  },
   async getCommitmentTriage(opts?: { scopeId?: string | null; limit?: number }): Promise<CommitmentTriage> {
     const q = new URLSearchParams();
     if (opts?.scopeId) q.set('scopeId', opts.scopeId);
@@ -379,6 +450,11 @@ export const ceoPlanningApi = {
   },
 
   async pushFeishu(opts?: {
+    workspaceId?:string;
+    destinationRef?:string;
+    expectedRef?:string;
+    confirmationHash?:string;
+    useModelReport?:boolean;
     scopeId?: string | null;
     webhookUrl?: string | null;
     dryRun?: boolean;
@@ -394,6 +470,7 @@ export const ceoPlanningApi = {
       gate: data.gate as EgressGateInfo,
       dryRun: Boolean(data.dryRun),
       delivered: Boolean(data.delivered),
+      destination: String(data.destination ?? ''),
       card: data.card,
     };
   },

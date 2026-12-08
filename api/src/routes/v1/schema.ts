@@ -289,7 +289,7 @@ export const V1_OPENAPI_SPEC = {
     '/api/v1/ceo/planning/push/settings': {
       get: {
         operationId: 'getCeoDailyPushSettingsV1',
-        responses: { 200: { description: 'Resolved daily push webhook/chat source priority (masked)' } },
+        responses: { 200: { description: 'Masked daily push settings; a workspaceId query selects the bound destination references' } },
       },
       put: {
         operationId: 'saveCeoDailyPushSettingsV1',
@@ -329,6 +329,15 @@ export const V1_OPENAPI_SPEC = {
           200: { description: 'Updated preferred storyline override for a KR' },
           404: { description: 'KR not found' },
         },
+      },
+    },
+    '/api/v1/ceo/planning/daily-focus': {
+      post: {
+        operationId: 'generateDailyFocusReport',
+        requestBody: { required: true, content: { 'application/json': { schema: {
+          type:'object', required:['workspaceId'], properties:{workspaceId:{type:'string',format:'uuid'},scopeId:{type:['string','null'],format:'uuid'}},
+        } } } },
+        responses: { 200:{description:'Versioned daily focus report with source keys, method and confidence'},403:{description:'Workspace mismatch'},404:{description:'Scope unavailable'} },
       },
     },
     '/api/v1/commitments/{id}/status': {
@@ -382,8 +391,16 @@ export const V1_OPENAPI_SPEC = {
     '/api/v1/ceo/planning/push/feishu': {
       post: {
         operationId: 'pushCeoPlanningFeishuV1',
+        requestBody: { content:{'application/json':{schema:{type:'object',properties:{
+          workspaceId:{type:'string',format:'uuid'},scopeId:{type:['string','null'],format:'uuid'},
+          destinationRef:{type:'string'},expectedRef:{type:'string'},dryRun:{type:'boolean'},useModelReport:{type:'boolean'},
+          humanConfirmed:{type:'boolean'},confirmationHash:{type:'string'},confirmationReason:{type:'string'},
+        }}}}},
         responses: {
           200: { description: 'Feishu daily focus push or dry-run passing kernel/egress gate' },
+          409: { description: 'No bound destination or changed confirmation' },
+          422: { description: 'Explicit destination is not bound to this workspace' },
+          502: { description: 'Receiver did not acknowledge delivery' },
           403: { description: 'Blocked: secret content requires human confirmation', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
         },
       },

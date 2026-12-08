@@ -1,3 +1,5 @@
+import { withWorkspaceTx } from '../../../../kernel/workspace/index.js';
+import { recordRun } from '../../operations/runs.js';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { storeDocument } from '../../documents/store.js';
@@ -117,4 +119,25 @@ export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
     afterId = last.id;
   }
   return { ...stats, fingerprint: fingerprint.digest('hex') };
+}
+
+/** Operational apply owns the commit boundary, including the operator's preview fingerprint check. */
+export async function applyArchiveImport(ws: string, options: Omit<ImportOptions, 'apply'>, expected?: string) {
+  return recordRun(
+    ws,
+    'archive_import',
+    () =>
+      withWorkspaceTx(ws, async (db) => {
+        const target = await db.query('SELECT id FROM workspaces WHERE id=$1 AND slug=$2 FOR SHARE', [
+          ws,
+          archiveWorkspaces[options.domain],
+        ]);
+        if (!target.rowCount) throw Error('归档目标工作区已变更');
+        const stats = await runArchiveImport(db, { ...options, apply: true });
+        if (expected && stats.fingerprint !== expected) throw Error('当前批次与已确认的预演不同，整批回滚');
+        if (stats.failed) throw Error('归档校验失败，整批回滚: ' + JSON.stringify(stats.errors));
+        return stats;
+      }),
+    ({ created, duplicates, refreshed, held }) => ({ created, duplicates, refreshed, held }),
+  );
 }

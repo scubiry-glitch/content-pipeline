@@ -79,6 +79,7 @@ it('工作区公开节点评分失败回退，逐项开关、自愈归档、重�
 it('周期任务只扫描启用的工作区，完成的低分节点再次执行不会重复归档', async () => {
   const { runSelfHealPass } = await import('../../../src/modules/content-library/quality/scheduler.js');
   const db = fixture.pool;
+  await db.query(readFileSync('src/modules/content-library/migrations/028-content-pipeline-runs.sql','utf8'));
   const scheduledWs = randomUUID();
   await db.query("UPDATE workspaces SET settings='{}'");
   await db.query("INSERT INTO workspaces(id,settings) VALUES ($1,$2)", [scheduledWs, { contentLibraryModelJobs: { self_heal: { enabled: true, dailyLimit: 4 } } }]);
@@ -86,6 +87,8 @@ it('周期任务只扫描启用的工作区，完成的低分节点再次执行�
   const never = { complete: async () => { throw Error('unexpected'); }, completeWithSystem: async () => { throw Error('unexpected'); } };
   expect(await runSelfHealPass(db, never)).toMatchObject({ workspaces: 1, changed: 1, llmCalls: 0, errors: 0 });
   expect(await runSelfHealPass(db, never)).toMatchObject({ workspaces: 1, changed: 0, llmCalls: 0, errors: 0 });
+  const receipts=(await db.query("SELECT workspace_id,status,counts FROM content_pipeline_runs WHERE task='self_heal' ORDER BY started_at")).rows;
+  expect(receipts).toEqual([1,0].map(changed=>({workspace_id:scheduledWs,status:'succeeded',counts:{changed,errors:0,llmCalls:0}})));
   expect((await db.query("SELECT metadata FROM assets WHERE id='foreign-periodic'")).rows[0].metadata).toEqual({});
 });
 

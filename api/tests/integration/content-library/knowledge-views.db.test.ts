@@ -59,7 +59,7 @@ beforeAll(async () => {
   const db = fixture.pool;
   await db.query(`CREATE TABLE mn_scopes(id uuid PRIMARY KEY, workspace_id uuid);
     ALTER TABLE assets ADD COLUMN created_at timestamptz, ADD COLUMN updated_at timestamptz;
-    ALTER TABLE v_question_ledger ADD COLUMN source text, ADD COLUMN updated_at timestamptz, ADD COLUMN created_at timestamptz,
+    ALTER TABLE v_question_ledger ADD COLUMN last_meeting uuid, ADD COLUMN source text, ADD COLUMN updated_at timestamptz, ADD COLUMN created_at timestamptz,
       ADD COLUMN display_state text, ADD COLUMN proposed_relation_count integer`);
   await db.query('INSERT INTO mn_scopes VALUES ($1,$2),($3,$4)', [scope, owner, otherScope, other]);
   const subject = await createEntry(db, owner, {
@@ -395,4 +395,91 @@ it('稳定线键在落库前可移线，人工主体跨重建保留，改名和�
   expect(current.domains.find((d: any) => d.id === domain.id).subjectIds).toEqual([newSubject.id]);
   const detail = (await get('storylines/' + key + '?scopeId=' + scope)).json().data;
   expect(detail.members.every((m: any) => m.title)).toBe(true);
+});
+
+it('时间轴沿用有效成员，同时给出主体、概念和信号；隔离其他范围',async()=>{
+  const url='timeline/axis?source=document&scopeId='+scope;
+  const axis=await get(url);expect(axis.statusCode,axis.body).toBe(200);
+  const view=axis.json().data,base=(await get('timeline?source=document&scopeId='+scope)).json().data;
+  for(const k of ['events','edges','undated'])expect(view[k]).toEqual(base[k]);
+  expect(view.lanes.length).toBe(2);
+  expect(view.lanes.every((l:any)=>l.subjects.length===1&&l.concepts.some((c:any)=>c.name==='专项组')&&l.tier==='high')).toBe(true);
+  expect(view.lineEdges).toEqual([]);
+  expect((await get(url,other)).statusCode).toBe(404);
+});
+
+it('从当前可见讨论的源事件读取时间链，保留日期缺失与事件出处',async()=>{
+  const db=fixture.pool;
+  const timeline=[{date:'2026-04-03',event:'复盘',summary:'回看',newFacts:['已验收'],newDecisions:[{id:'d',content:'发版'}],expertReview:{author:'评审',comment:'须回访'},decisionTracking:[{decision:'发版',actualOutcome:'完成'}],causation:{causedBy:['试点']}},
+    {date:'',summary:'待补日期'},{date:'2026-04-01',event:'试点'}];
+  try{
+    for(const [id,kind,conf,flags] of [['chain','discussion','public',{}],['private','discussion','internal',{}],['dm','discussion','public',{isDM:true}]] as const){
+      await db.query('INSERT INTO assets(workspace_id,id,title,source_kind,confidentiality,metadata) VALUES ($1,$2,$2,$3,$4,$5)',
+        [owner,id,kind,conf,{discussion:{scopeId:scope,groupId:'g1',timeline,...flags}}]);
+    }
+    const r=await get('timeline/chains?scopeId='+scope);expect(r.statusCode,r.body).toBe(200);
+    const {chains}=r.json().data;expect(chains.map((c:any)=>c.id)).toEqual(['chain']);
+    const c=chains[0];expect(c.groupId).toBe('g1');
+    expect(c.entries.map((e:any)=>e.ordinal)).toEqual([2,0,1]);
+    expect(c.entries[1]).toMatchObject({event:'复盘',facts:['已验收'],decisions:['发版'],causedBy:['试点'],expertReview:{author:'评审',comment:'须回访'},tracking:[{decision:'发版',actualOutcome:'完成'}]});
+    expect(c.entries[2].at).toBe(null);
+    expect((await get('timeline/chains?scopeId='+otherScope)).statusCode).toBe(404);
+    expect((await get('timeline/chains',other)).json().data.chains).toEqual([]);
+  }finally{await db.query("DELETE FROM assets WHERE workspace_id=$1 AND id=ANY($2::text[])",[owner,['chain','private','dm']]);}
+});
+it('运维视图按来源类型和范围查证据，私有概念写入隔离，关键标记兼容旧列', async () => {
+  const docs = await get('documents?membership=unassigned');
+  expect(docs.statusCode).toBe(200);
+  expect(docs.json().data.items.map((x: any) => x.id)).toContain('orphan');
+  expect((await get('nodes/held/evidence?kind=document')).statusCode).toBe(404);
+  expect((await get('nodes/same/evidence?kind=document&scopeId=' + otherScope)).statusCode).toBe(404);
+  await fixture.pool.query('ALTER TABLE assets ADD COLUMN IF NOT EXISTS content text');
+  await fixture.pool.query(
+    "UPDATE assets SET content='原文片段',is_pinned=true,metadata=metadata||$2 WHERE workspace_id=$1 AND id='same'",
+    [
+      owner,
+      JSON.stringify({
+        documentL1: {
+          points: [
+            { unit: 'paragraph', index: 1, text: '原文片段' },
+            { unit: 'paragraph', index: 2, text: '失效引文' },
+          ],
+        },
+      }),
+    ],
+  );
+  const doc = (await get('nodes/same/evidence?kind=document')).json().data;
+  expect(doc.points.map((p: any) => p.text)).toEqual(['原文片段']);
+  expect((await get('nodes/same/evidence?kind=meeting_question')).json().data.node.title).toContain('班次');
+  const catalog = (await get('concepts')).json();
+  expect(catalog.rules.some((r: any) => r.topicId === topicId)).toBe(true);
+  expect((await get('concepts', other)).json().rules).toEqual([]);
+  expect((await get('runs?workspaceId=' + other)).statusCode).toBe(403);
+  testingWrite = true;
+  const edit = (url: string, payload: object, method: 'PATCH' | 'POST' = 'PATCH', token = owner) =>
+    app.inject({
+      method,
+      url: '/api/v1/knowledge/' + url + '?workspaceId=' + token,
+      payload,
+      headers: { authorization: 'Bearer ' + token },
+    });
+  try {
+    expect((await edit('documents/same/pin', { pinned: false })).json()).toMatchObject({ pinned: false });
+    expect((await edit('documents/held/pin', { pinned: true })).statusCode).toBe(404);
+    const added = (await edit('concepts', { kind: 'axis', axis: 'projects', name: '试运行' }, 'POST')).json();
+    expect(added.id).toBeTruthy();
+    expect((await edit('concepts/' + added.id, { name: '覆盖' }, 'PATCH', other)).statusCode).toBe(404);
+    for (const active of [true, false]) {
+      expect((await edit('concepts/' + topicId + '/mounts', { nodeId: added.id, active })).statusCode).toBe(
+        200,
+      );
+      expect(
+        (await get('concepts'))
+          .json()
+          .mounts.some((m: any) => m.topic_id === topicId && m.node_id === added.id),
+      ).toBe(active);
+    }
+  } finally {
+    testingWrite = false;
+  }
 });

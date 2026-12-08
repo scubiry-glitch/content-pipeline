@@ -97,3 +97,17 @@ export function projectAxisLink(scopeId: string): string {
 export function ceoPlanningLink(): string {
   return '/ceo/internal/ceo/planning';
 }
+
+export function nodeLink(id: string, kind: 'document' | 'discussion' | 'meeting_question', scopeId?: string) {
+  const q = new URLSearchParams({ kind });
+  if (scopeId) q.set('scopeId', scopeId);
+  return '/knowledge/nodes/' + encodeURIComponent(id) + '?' + q;
+}
+
+export function storyLink(key: string, ctx: { scopeId?: string; source?: string }, listQuery = '') {
+  const q = new URLSearchParams(listQuery);
+  q.delete('tab');
+  if (ctx.scopeId) q.set('scopeId', ctx.scopeId);
+  if (ctx.source) q.set('source', ctx.source);
+  return '/knowledge/storylines/' + encodeURIComponent(key) + (q.size ? '?' + q : '');
+}
