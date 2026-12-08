@@ -3,6 +3,7 @@
 
 import type { CeoEngineDeps } from '../../types.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
+import { listDerivedExternalStakeholders } from '../../../content-library/index.js';
 
 export const REQUIRED_KINDS = ['customer', 'regulator', 'investor', 'press', 'partner'] as const;
 const KIND_LABELS: Record<string, string> = {
@@ -18,14 +19,22 @@ export async function computeCoverage(
   workspaceId: string | null,
   scopeId?: string,
 ): Promise<{ covered: number; total: number; missing: string[] }> {
-  const r = await deps.db.query(
-    `SELECT DISTINCT kind
-       FROM ceo_stakeholders
-      WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
-        AND ${wsFilterClause(2)}`,
-    [scopeId ?? null, workspaceId],
-  );
-  const present = new Set(r.rows.map((row) => row.kind));
+  const present = new Set<string>();
+  try {
+    const derived = await listDerivedExternalStakeholders(deps.db as any, workspaceId, { scopeId, limit: 30 });
+    for (const d of derived) present.add(d.kind);
+  } catch { /* mock db 或视图不可用时退回 ceo_stakeholders */ }
+
+  if (present.size === 0) {
+    const r = await deps.db.query(
+      `SELECT DISTINCT kind
+         FROM ceo_stakeholders
+        WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+          AND ${wsFilterClause(2)}`,
+      [scopeId ?? null, workspaceId],
+    );
+    for (const row of r.rows) present.add(row.kind);
+  }
   const missing = REQUIRED_KINDS.filter((k) => !present.has(k)).map((k) => KIND_LABELS[k] ?? k);
   return {
     covered: REQUIRED_KINDS.length - missing.length,

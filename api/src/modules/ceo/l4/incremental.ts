@@ -121,7 +121,7 @@ export function extractAxisFingerprint(ctx: PromptCtx, axis: string): L4Fingerpr
   }
   if (sections.includes('entities')) {
     for (const e of l3.entities ?? []) {
-      push(`entity:${e.name}`, `${e.totalMentions}:${e.meetings}:${e.latestDecision ?? ''}`);
+      push(`entity:${e.name}`, `${e.totalMentions}:${e.meetings}:${e.latestDecisionId ?? ''}`);
     }
   }
 

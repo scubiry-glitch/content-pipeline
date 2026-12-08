@@ -13,6 +13,8 @@ import {
   createSandboxRun,
   startSandboxRun,
 } from './sandbox-service.js';
+import { getLatestPremortem } from './premortemRun.js';
+import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 
 export function createWarRoomRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function warRoomRoutes(fastify: FastifyInstance) {
@@ -22,6 +24,24 @@ export function createWarRoomRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const { scopeId } = (request.query ?? {}) as { scopeId?: string };
       return getWarRoomDashboard(engine.deps, wsId, scopeId);
+    });
+
+    // 事前验尸（房间标志 AI 功能 P5-4）：读最新验尸；POST 入队重跑
+    fastify.get('/premortem', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      return { audit: await getLatestPremortem(engine.deps.db, wsId) };
+    });
+
+    fastify.post('/premortem/run', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ error: 'WORKSPACE_REQUIRED' });
+      const { force } = (request.body ?? {}) as { force?: boolean };
+      return enqueueCeoRun(engine.deps, {
+        axis: 'war-room-premortem',
+        workspaceId: wsId,
+        scopeKind: 'library',
+        metadata: { source: 'manual', force: force === true },
+      });
     });
 
     fastify.get('/formation', async (request) => {

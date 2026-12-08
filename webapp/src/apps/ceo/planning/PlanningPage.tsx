@@ -7,6 +7,7 @@ import { AgendaPanel, PlanActions } from './AgendaPanel';
 import { CommitmentTriagePanel } from './CommitmentTriagePanel';
 import { DailyPushSettingsPanel } from './DailyPushSettingsPanel';
 import { GoalBoardPanel } from './GoalBoardPanel';
+import { RoomsChallengesStrip } from './RoomsChallengesStrip';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
 import { meetingTopicsLink, personDossierLink, relationReviewLink } from '../../../shared/appLinks';
@@ -259,6 +260,7 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
       )}
 
       {canSave && <AgendaPanel items={bundle.agenda} today={today} save={save} />}
+      <RoomsChallengesStrip agenda={bundle.agenda} canSave={canSave} save={save} />
       <GoalBoardPanel
         scopeId={scopeId}
         onAddToAgenda={canSave ? async (lineKey, title, nextStep) => {

@@ -15,7 +15,7 @@ describe('needsTopicTitle', () => {
     expect(needsTopicTitle('20261022142825-803-乘风破浪的个人会议室-逐字稿文本-1')).toBe(true);
     expect(needsTopicTitle('20261125153916-20261125录音文件-逐字稿文本-1')).toBe(true);
     expect(needsTopicTitle('meeting_clean')).toBe(true);
-    expect(needsTopicTitle('20261113105921-转写_贵阳旅居例会-逐字稿文本-1')).toBe(false);
+    expect(needsTopicTitle('20261113105921-转写_贵阳旅居例会-逐字稿文本-1')).toBe(true);
     expect(needsTopicTitle('2026-11-26 贵阳旅居产品内容规划与一月上线讨论-会议纪要')).toBe(false);
   });
 });

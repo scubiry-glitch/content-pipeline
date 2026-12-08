@@ -151,6 +151,21 @@ export {
   type ExternalEvidence,
   type ExpertLoopRow,
 } from './ceoBridge/knowledgeBrief.js';
+export {
+  listDerivedExternalStakeholders,
+  listKnowledgeBaseSignals,
+  collectKbExternalTopics,
+  classifyExternalStakeholderKind,
+  computeExternalStakeholderHeat,
+  isNoiseEntityName,
+  isStopKbTopic,
+  type StakeholderKind,
+  type DerivedStakeholder,
+  type KbExternalSignal,
+  type KbAssetRef,
+  type KbExternalTopic,
+  type KbExternalCorpus,
+} from './ceoBridge/situationFeed.js';
 
 // pipelineQC（ADR-006 P5.4）
 export { QC_DIMENSIONS, buildCard, evaluateDimension, type QcCard, type QcResult } from './qc/dimensions.js';

@@ -9,7 +9,7 @@ import type { Participant } from './_fixtures';
 import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge, momentToText, momentSpeaker, momentBody } from './_atoms';
 import { CrossAxisLinkInline } from './_axisShared';
 import { useForceMock } from './_mockToggle';
-import { adaptApiAnalysis, normalizeTensionMoments } from './_apiAdapters';
+import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments } from './_apiAdapters';
 import { tensionPositions } from './_tensionPositions';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { MeetingChatDrawer } from './MeetingChatDrawer';
@@ -553,7 +553,10 @@ export function VariantWorkbench() {
   const [mobilePane, setMobilePane] = useState<'left' | 'center' | 'right'>('center');
   const [dim, setDim] = useState('tension');
   const [selectedT, setSelectedT] = useState('T1');
-  const [a, setA] = useState<typeof ANALYSIS>(ANALYSIS);
+  const [detailAnalysis, setA] = useState<typeof ANALYSIS>(ANALYSIS);
+  const [axisTensions, setAxisTensions] = useState<{ id: string; cards: typeof ANALYSIS.tension } | null>(null);
+  const a = !forceMock && id && axisTensions?.id === id
+    ? { ...detailAnalysis, tension: axisTensions.cards } : detailAnalysis;
   // 与 forceMock 同步：API 模式下初值为 false，避免 API 数据未到达前 UI 把 fixture 当真实数据
   const [usingMock, setUsingMock] = useState(forceMock);
   const [tensionMock, setTensionMock] = useState(forceMock);
@@ -765,9 +768,10 @@ export function VariantWorkbench() {
   // 共享场景下没有 :id;adapter 已通过 data.tensions fallback 把真张力填进 a.tension,无需重抓
   useEffect(() => {
     if (forceMock || !id) return;
+    let active = true;
     meetingNotesApi.getMeetingTensions(id)
       .then((data) => {
-        if (data?.items?.length) {
+        if (active && data?.items?.length) {
           // 把 between_ids（mn_people UUID）→ canonical_name 注入 apiParticipants，
           // 让 P(uuid) 能解析出真实姓名而非显示原始 UUID。
           const uuidEntries: Array<{ id: string; name: string }> = [];
@@ -785,18 +789,19 @@ export function VariantWorkbench() {
             });
           }
 
-          setA((prev) => ({ ...prev, tension: data.items.map((t) => ({
+          setAxisTensions({ id, cards: data.items.map((t) => ({
             id: t.tension_key,
-            between: t.between_ids,
+            between: tensionPartyIds(t),
             topic: t.topic,
             intensity: t.intensity,
             summary: t.summary ?? '',
             moments: normalizeTensionMoments(t.moments),
-          })) }));
+          })) });
           setTensionMock(false);
         }
       })
       .catch(() => {});
+    return () => { active = false; };
   }, [id, forceMock]);
 
   // 会议级 person-id → 姓名 解析 map（补齐共识/分歧的人物 UUID，tension 已在上方注入）

@@ -17,6 +17,8 @@ import {
   deleteStakeholder,
   createSignal,
 } from './service.js';
+import { getLatestBlindspotRadar } from './blindspotRun.js';
+import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 
 export function createSituationRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function situationRoutes(fastify: FastifyInstance) {
@@ -26,6 +28,24 @@ export function createSituationRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const { scopeId } = (request.query ?? {}) as { scopeId?: string };
       return getSituationDashboard(engine.deps, wsId, scopeId);
+    });
+
+    // 盲区雷达（房间标志 AI 功能 P5-2）：读最新结果；POST 入队重新扫描（force 跳过指纹）
+    fastify.get('/blindspot-radar', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      return { radar: await getLatestBlindspotRadar(engine.deps.db, wsId) };
+    });
+
+    fastify.post('/blindspot-radar/run', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ error: 'WORKSPACE_REQUIRED' });
+      const { force } = (request.body ?? {}) as { force?: boolean };
+      return enqueueCeoRun(engine.deps, {
+        axis: 'situation-blindspot',
+        workspaceId: wsId,
+        scopeKind: 'library',
+        metadata: { source: 'manual', force: force === true },
+      });
     });
 
     fastify.get('/stakeholders', async (request) => {

@@ -27,6 +27,11 @@ import {
 } from '../l4/incremental.js';
 import { wsFilterClause } from '../shared/wsFilter.js';
 import { runSayDoAudit } from '../rooms/compass/sayDoRun.js';
+import { runBlindspotRadar } from '../rooms/situation/blindspotRun.js';
+import { runDelayShape } from '../rooms/tower/delayShapeRun.js';
+import { runPremortem } from '../rooms/war-room/premortemRun.js';
+import { runConsistencyCheck } from '../rooms/boardroom/consistencyRun.js';
+import { runThreeQuestions } from '../rooms/balcony/threeQuestionsRun.js';
 
 export type CeoAxis = 'g1' | 'g2' | 'g3' | 'g4' | 'g5';
 
@@ -736,6 +741,26 @@ const HANDLERS: Record<string, Handler> = {
   'compass-say-do': (deps, run) => run.workspace_id
     ? runSayDoAudit(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
     : Promise.resolve({ ok: false, result: null, error: '[say-do] 缺 workspace_id' }),
+  // 态势 · 盲区雷达（房间标志 AI 功能 P5-2）：workspace 级
+  'situation-blindspot': (deps, run) => run.workspace_id
+    ? runBlindspotRadar(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
+    : Promise.resolve({ ok: false, result: null, error: '[blindspot] 缺 workspace_id' }),
+  // 塔台 · 拖延的形状（房间标志 AI 功能 P5-3）：workspace 级
+  'tower-delay-shape': (deps, run) => run.workspace_id
+    ? runDelayShape(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
+    : Promise.resolve({ ok: false, result: null, error: '[delay-shape] 缺 workspace_id' }),
+  // 作战室 · 事前验尸（房间标志 AI 功能 P5-4）：workspace 级
+  'war-room-premortem': (deps, run) => run.workspace_id
+    ? runPremortem(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
+    : Promise.resolve({ ok: false, result: null, error: '[premortem] 缺 workspace_id' }),
+  // 董事会 · 口径一致性审查（房间标志 AI 功能 P5-5）：workspace 级
+  'boardroom-consistency': (deps, run) => run.workspace_id
+    ? runConsistencyCheck(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
+    : Promise.resolve({ ok: false, result: null, error: '[boardroom-consistency] 缺 workspace_id' }),
+  // 阳台 · 三个问题（房间标志 AI 功能 P5-6）：workspace 级
+  'balcony-three-questions': (deps, run) => run.workspace_id
+    ? runThreeQuestions(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
+    : Promise.resolve({ ok: false, result: null, error: '[balcony-three-questions] 缺 workspace_id' }),
 
   // ─── Legacy 数字命名 (向后兼容, 通过 metadata.kind 内部分流) ─
   g1: handleG1,

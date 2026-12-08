@@ -4,6 +4,10 @@
 import type { CeoEngineDeps } from '../../types.js';
 import { computeCoverage, computeHorizon, computeBlindspots, REQUIRED_KINDS } from './aggregator.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
+import {
+  listDerivedExternalStakeholders,
+  listKnowledgeBaseSignals,
+} from '../../../content-library/index.js';
 
 const STAKEHOLDER_KINDS = ['customer', 'regulator', 'investor', 'press', 'partner', 'employee'] as const;
 
@@ -11,7 +15,19 @@ export async function listStakeholders(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { scopeId?: string; kind?: string },
-): Promise<{ items: any[] }> {
+): Promise<{ items: any[]; derivedCount: number }> {
+  // P4 态势外部化：优先从 L0 外部实体 + App 2 知识库实时推导利益相关方，替代停在 4-5 月的手工示例数据
+  let derived: any[] = [];
+  try {
+    derived = await listDerivedExternalStakeholders(deps.db as any, workspaceId, {
+      scopeId: filter.scopeId,
+      kind: filter.kind,
+      limit: 16,
+    });
+  } catch {
+    derived = [];
+  }
+
   const where: string[] = [];
   const params: any[] = [];
   if (filter.scopeId) {
@@ -21,6 +37,10 @@ export async function listStakeholders(
   if (filter.kind) {
     params.push(filter.kind);
     where.push(`h.kind = $${params.length}`);
+  }
+  if (derived.length > 0) {
+    // 已有 L0+知识库推导数据时，只合并近 90 天内人工维护的记录，过滤停在 4-5 月的旧 seed 数据
+    where.push(`(h.created_at > NOW() - INTERVAL '90 days' OR h.last_signal_at > NOW() - INTERVAL '90 days')`);
   }
   params.push(workspaceId);
   where.push(wsFilterClause(params.length, 'h.workspace_id'));
@@ -40,28 +60,43 @@ export async function listStakeholders(
       ORDER BY h.heat DESC, h.last_signal_at DESC NULLS LAST`,
     params,
   );
-  return { items: r.rows };
+  const seen = new Set(derived.map((d) => String(d.name).toLowerCase()));
+  const manual = r.rows
+    .filter((row) => !seen.has(String(row.name ?? '').toLowerCase()))
+    .map((row) => ({ ...row, heat: Number(row.heat ?? 0), source: 'manual' }));
+
+  const items = [...derived, ...manual].sort(
+    (a, b) => Number(b.heat ?? 0) - Number(a.heat ?? 0),
+  );
+  return { items, derivedCount: derived.length };
 }
 
 export async function listSignals(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { stakeholderId?: string },
-): Promise<{ items: any[] }> {
+): Promise<{ items: any[]; kbCount: number }> {
   if (!filter.stakeholderId) {
-    // 默认返回最近 7 天所有信号
+    // 最近 14 天会议外部信号 + App 2 知识库非会议资料外部事实（去重）
     const r = await deps.db.query(
       `SELECT s.id::text, s.stakeholder_id::text, s.signal_text, s.source_url,
-              s.sentiment, s.captured_at, h.name AS stakeholder_name, h.kind
+              s.sentiment, s.captured_at, s.ref_asset_id, h.name AS stakeholder_name, h.kind
          FROM ceo_external_signals s
          LEFT JOIN ceo_stakeholders h ON h.id = s.stakeholder_id
-        WHERE s.captured_at > NOW() - INTERVAL '7 days'
+        WHERE s.captured_at > NOW() - INTERVAL '14 days'
           AND ${wsFilterClause(1, 's.workspace_id')}
         ORDER BY s.captured_at DESC
-        LIMIT 30`,
+        LIMIT 12`,
       [workspaceId],
     );
-    return { items: r.rows };
+    let kbSignals: any[] = [];
+    try {
+      kbSignals = await listKnowledgeBaseSignals(deps.db as any, workspaceId, { limit: 10 });
+    } catch {
+      kbSignals = [];
+    }
+    const ceoItems = r.rows.map((row) => ({ ...row, source_type: 'ceo_signal' }));
+    return { items: [...ceoItems, ...kbSignals], kbCount: kbSignals.length };
   }
   const r = await deps.db.query(
     `SELECT id::text, signal_text, source_url, sentiment, captured_at, ref_asset_id
@@ -72,7 +107,7 @@ export async function listSignals(
       LIMIT 30`,
     [filter.stakeholderId, workspaceId],
   );
-  return { items: r.rows };
+  return { items: r.rows, kbCount: 0 };
 }
 
 export async function getRubricMatrix(
@@ -126,48 +161,29 @@ export async function getSituationDashboard(
   horizon: { near_7d: number; mid_30d: number; far_90d: number };
 }> {
   const coverage = await computeCoverage(deps, workspaceId, scopeId);
-
-  const present = await deps.db.query(
-    `SELECT DISTINCT kind FROM ceo_stakeholders
-      WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
-        AND ${wsFilterClause(2)}`,
-    [scopeId ?? null, workspaceId],
-  );
-  const coveredKinds = present.rows.map((r) => String(r.kind));
+  const { items: stakeholders } = await listStakeholders(deps, workspaceId, { scopeId });
+  const coveredKinds = [...new Set(stakeholders.map((s) => String(s.kind)))];
   const missingKinds = STAKEHOLDER_KINDS.filter((k) => !coveredKinds.includes(k));
+  const topHeat = stakeholders.slice(0, 5).map((s) => ({
+    name: String(s.name),
+    kind: String(s.kind),
+    heat: Number(s.heat ?? 0),
+  }));
 
-  const top = await deps.db.query(
-    `SELECT name, kind, heat
-       FROM ceo_stakeholders
-      WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
-        AND ${wsFilterClause(2)}
-      ORDER BY heat DESC
-      LIMIT 5`,
-    [scopeId ?? null, workspaceId],
-  );
-
-  // signalCount (近 7 天) + horizon
+  // signalCount (近 14 天外部信号 + 知识库外部信号) + horizon
   let signalCount = 0;
   try {
-    const r = await deps.db.query(
-      `SELECT COUNT(*)::int AS n FROM ceo_external_signals s
-         LEFT JOIN ceo_stakeholders h ON h.id = s.stakeholder_id
-        WHERE s.captured_at > NOW() - INTERVAL '7 days'
-          AND ($1::uuid IS NULL OR h.scope_id = $1::uuid)
-          AND ${wsFilterClause(2, 's.workspace_id')}`,
-      [scopeId ?? null, workspaceId],
-    );
-    signalCount = Number(r.rows[0]?.n ?? 0);
+    const sigRes = await listSignals(deps, workspaceId, {});
+    signalCount = sigRes.items.length;
   } catch { /* ignore */ }
   const horizon = await computeHorizon(deps, workspaceId, scopeId);
 
-  const missing = missingKinds[0] ?? '';
   return {
-    question: '外部世界怎么看我?',
+    question: '外面在发生什么?',
     metric: {
       label: '覆盖度',
-      value: `${coveredKinds.length}/${STAKEHOLDER_KINDS.length}`,
-      delta: missing ? `缺${missingKindLabel(missing)}` : '齐',
+      value: `${coverage.covered}/${coverage.total}`,
+      delta: coverage.missing[0] ? `缺${coverage.missing[0]}` : '齐',
     },
     coverage: {
       ...coverage,
@@ -175,11 +191,7 @@ export async function getSituationDashboard(
     },
     coveredKinds,
     missingKinds,
-    topHeat: top.rows.map((r) => ({
-      name: String(r.name),
-      kind: String(r.kind),
-      heat: Number(r.heat),
-    })),
+    topHeat,
     signalCount,
     horizon,
   };
@@ -292,18 +304,6 @@ export async function getHorizon(
     $range: `${now.toISOString().slice(0, 10)} ~ ${end.toISOString().slice(0, 10)}`,
     events,
   };
-}
-
-function missingKindLabel(k: string): string {
-  switch (k) {
-    case 'customer': return '客户';
-    case 'regulator': return '监管';
-    case 'investor': return '投资人';
-    case 'press': return '媒体';
-    case 'partner': return '合作方';
-    case 'employee': return '员工';
-    default: return k;
-  }
 }
 
 // ─── 写入端点 (Phase 1 输入接入层) ──────────────────────────

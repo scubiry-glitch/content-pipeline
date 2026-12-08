@@ -11,8 +11,8 @@
 import type { CeoEngineDeps } from '../types.js';
 import { enqueueCeoRun } from '../pipelines/runQueue.js';
 
-/** 需要人工输入（专家 / 周 / 棱镜）的生成项：只标 dirty 提示过期，不自动入队 */
-export const MANUAL_ONLY_AXES = ['balcony-prompt', 'boardroom-annotation'] as const;
+/** 需要人工输入或已停用自动生成的生成项：不自动入队（P2：boardroom-promises 已停用，承诺单一出处为 v_commitment_ledger） */
+export const MANUAL_ONLY_AXES = ['balcony-prompt', 'boardroom-annotation', 'boardroom-promises'] as const;
 
 export interface AutoRefreshOptions {
   minIntervalDays?: number;
