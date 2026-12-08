@@ -1,0 +1,246 @@
+// webapp/src/apps/knowledge/GraphTreeView.tsx
+// 纯展示层：8 类生长诊断条 + 领域/主体/故事线层级树 + 改主体/移领域/移线触发按钮
+import React from 'react';
+import {
+  DIAGNOSTIC_BY_KEY,
+  DIAGNOSTIC_LIST,
+  type DiagnosticFlag,
+  type GraphLineSummary,
+  type GraphTreeSubjectNode,
+  type KnowledgeGraphData,
+  type KnowledgeGraphTree,
+} from './graphModel';
+
+export interface GraphTreeViewProps {
+  graph: KnowledgeGraphData;
+  tree: KnowledgeGraphTree;
+  activeDiagnostic: DiagnosticFlag | 'all';
+  onSelectDiagnostic: (flag: DiagnosticFlag | 'all') => void;
+  onRenameSubject: (subject: GraphTreeSubjectNode) => void;
+  onMoveSubjectDomain: (subject: GraphTreeSubjectNode, currentDomainId: string) => void;
+  onMoveStoryline: (line: GraphLineSummary) => void;
+  onOpenStoryline?: (lineKey: string) => void;
+}
+
+const TONE_STYLE: Record<'info' | 'ok' | 'muted' | 'warn' | 'accent', { bg: string; fg: string; bd: string }> = {
+  info: { bg: '#eff6ff', fg: '#1d4ed8', bd: '#bfdbfe' },
+  ok: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
+  muted: { bg: '#f3f4f6', fg: '#4b5563', bd: '#d1d5db' },
+  warn: { bg: '#fffbeb', fg: '#b45309', bd: '#fde68a' },
+  accent: { bg: '#f5f3ff', fg: '#6d28d9', bd: '#ddd6fe' },
+};
+
+const btnStyle: React.CSSProperties = {
+  fontSize: 12,
+  padding: '2px 8px',
+  borderRadius: 4,
+  border: '1px solid #d1d5db',
+  background: '#ffffff',
+  color: '#374151',
+  cursor: 'pointer',
+};
+
+export function GraphTreeView({
+  graph,
+  tree,
+  activeDiagnostic,
+  onSelectDiagnostic,
+  onRenameSubject,
+  onMoveSubjectDomain,
+  onMoveStoryline,
+  onOpenStoryline,
+}: GraphTreeViewProps) {
+  const topicLabels = new Map(graph.topics.map((t) => [t.id, t.label]));
+
+  return (
+    <div>
+      {/* 8 类生长诊断筛选条（只读诊断，不自动改动） */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }} role="tablist" aria-label="生长诊断筛选">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeDiagnostic === 'all'}
+          onClick={() => onSelectDiagnostic('all')}
+          style={{
+            padding: '5px 11px',
+            borderRadius: 999,
+            fontSize: 12,
+            cursor: 'pointer',
+            border: activeDiagnostic === 'all' ? '1px solid #1d4ed8' : '1px solid #d1d5db',
+            background: activeDiagnostic === 'all' ? '#eff6ff' : '#fff',
+            color: activeDiagnostic === 'all' ? '#1d4ed8' : '#374151',
+            fontWeight: activeDiagnostic === 'all' ? 700 : 500,
+          }}
+        >
+          全部（{graph.lines.length}）
+        </button>
+        {DIAGNOSTIC_LIST.map((def) => {
+          const count = graph.diagnostics[def.key] ?? 0;
+          const active = activeDiagnostic === def.key;
+          const tone = TONE_STYLE[def.tone];
+          return (
+            <button
+              key={def.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              data-diag={`${def.key}:${count}`}
+              title={def.description}
+              onClick={() => onSelectDiagnostic(def.key)}
+              style={{
+                padding: '5px 11px',
+                borderRadius: 999,
+                fontSize: 12,
+                cursor: 'pointer',
+                border: active ? `2px solid ${tone.fg}` : `1px solid ${tone.bd}`,
+                background: tone.bg,
+                color: tone.fg,
+                fontWeight: active ? 700 : 500,
+              }}
+            >
+              {def.label} · {count}
+            </button>
+          );
+        })}
+      </div>
+
+      {tree.domains.length === 0 ? (
+        <div
+          role="status"
+          style={{
+            color: '#6b7280',
+            fontSize: 13,
+            border: '1px dashed #d1d5db',
+            borderRadius: 8,
+            padding: 20,
+            textAlign: 'center',
+          }}
+        >
+          当前条件下没有匹配的知识图谱节点。
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {tree.domains.map((domain) => (
+            <section
+              key={domain.id}
+              style={{ border: '1px solid #e5e7eb', borderRadius: 10, overflow: 'hidden', background: '#fff' }}
+            >
+              <header
+                style={{
+                  padding: '10px 14px',
+                  background: domain.unassigned ? '#f9fafb' : '#f8fafc',
+                  borderBottom: '1px solid #e5e7eb',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <strong style={{ fontSize: 15 }}>
+                  {domain.name}
+                </strong>
+                <span style={{ fontSize: 12, color: '#6b7280' }}>
+                  {domain.subjects.length} 个主体 · {domain.lineCount} 条故事线
+                </span>
+              </header>
+
+              <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {domain.subjects.map((subject) => (
+                  <div
+                    key={subject.id}
+                    style={{ borderLeft: '3px solid #dbeafe', paddingLeft: 12 }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                      <span style={{ fontWeight: 600, fontSize: 14 }}>{subject.name}</span>
+                      <span style={{ fontSize: 12, color: '#6b7280' }}>({subject.lines.length} 条线)</span>
+                      {!subject.unassigned && (
+                        <>
+                          <button type="button" style={btnStyle} onClick={() => onRenameSubject(subject)}>
+                            改主体
+                          </button>
+                          <button
+                            type="button"
+                            style={btnStyle}
+                            onClick={() => onMoveSubjectDomain(subject, domain.id)}
+                          >
+                            移领域
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {subject.lines.map((line) => (
+                        <li
+                          key={line.key}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                            flexWrap: 'wrap',
+                            padding: '6px 10px',
+                            borderRadius: 6,
+                            background: '#f9fafb',
+                            border: '1px solid #f3f4f6',
+                            fontSize: 13,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            {onOpenStoryline ? (
+                              <button
+                                type="button"
+                                onClick={() => onOpenStoryline(line.key)}
+                                style={{ background: 'none', border: 'none', padding: 0, color: '#1d4ed8', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
+                              >
+                                {line.label}
+                              </button>
+                            ) : (
+                              <span style={{ fontWeight: 600 }}>{line.label}</span>
+                            )}
+                            {line.topicId && topicLabels.get(line.topicId) && (
+                              <span style={{ fontSize: 11, color: '#4b5563', background: '#e5e7eb', padding: '1px 6px', borderRadius: 4 }}>
+                                议题：{topicLabels.get(line.topicId)}
+                              </span>
+                            )}
+                            {line.flags.map((f) => {
+                              const def = DIAGNOSTIC_BY_KEY[f];
+                              const t = TONE_STYLE[def.tone];
+                              return (
+                                <span
+                                  key={f}
+                                  style={{
+                                    fontSize: 11,
+                                    padding: '1px 6px',
+                                    borderRadius: 999,
+                                    background: t.bg,
+                                    color: t.fg,
+                                    border: `1px solid ${t.bd}`,
+                                  }}
+                                >
+                                  {def.label}
+                                </span>
+                              );
+                            })}
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#6b7280' }}>
+                            <span>{line.memberCount} 份证据</span>
+                            <span>分 {line.signal.score5.toFixed(1)}</span>
+                            <span>{line.content.qualified ? '内容达标' : '待补厚'}</span>
+                            <button type="button" style={btnStyle} onClick={() => onMoveStoryline(line)}>
+                              移线
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

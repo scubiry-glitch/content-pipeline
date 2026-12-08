@@ -1,0 +1,131 @@
+// A3.3 知识图谱树 + 生长诊断组件与模型测试（ADR-006 吸收计划）
+import { describe, it, expect } from 'vitest';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  DIAGNOSTIC_LIST,
+  buildKnowledgeGraphTree,
+  type KnowledgeGraphData,
+} from './graphModel';
+import { GraphTreeView } from './GraphTreeView';
+
+function sampleGraph(): KnowledgeGraphData {
+  return {
+    domains: [
+      { id: 'd1', name: '金融合作', subjectIds: ['s1'] },
+    ],
+    subjects: [
+      { id: 's1', name: '江苏银行' },
+      { id: 's2', name: '贵阳旅居' },
+    ],
+    topics: [
+      { id: 't1', label: '协议与风控' },
+      { id: 't2', label: '房源上线' },
+    ],
+    groups: [],
+    lines: [
+      {
+        key: 'line-1',
+        label: '江苏银行支付通道合作',
+        subjectIds: ['s1'],
+        topicId: 't1',
+        fixed: false,
+        facet: null,
+        groupIds: [],
+        memberCount: 6,
+        status: 'active',
+        flags: ['active', 'okr_candidate'],
+        signal: { count: 6, high: 3, score5: 4.3, tier: 'high' },
+        content: { qualified: true, reasons: [] },
+      },
+      {
+        key: 'line-2',
+        label: '未分类讨论',
+        subjectIds: ['s2'],
+        topicId: null,
+        fixed: false,
+        facet: null,
+        groupIds: [],
+        memberCount: 1,
+        status: 'dirty',
+        flags: ['dirty', 'new'],
+        signal: { count: 1, high: 0, score5: 2.7, tier: 'mid' },
+        content: { qualified: false, reasons: ['证据厚度不足'] },
+      },
+    ],
+    diagnostics: {
+      new: 1,
+      active: 1,
+      stable: 0,
+      dirty: 1,
+      split_review: 0,
+      anchor_candidate: 0,
+      archived: 0,
+      okr_candidate: 1,
+    },
+    reviewCount: 2,
+  };
+}
+
+describe('A3.3 知识图谱树模型', () => {
+  it('覆盖全部 8 类生长诊断标志', () => {
+    expect(DIAGNOSTIC_LIST.map((d) => d.key)).toEqual([
+      'new',
+      'active',
+      'stable',
+      'dirty',
+      'split_review',
+      'anchor_candidate',
+      'archived',
+      'okr_candidate',
+    ]);
+  });
+
+  it('按 领域 -> 主体 -> 故事线 分层组织，未分领域主体归入未归属领域而不丢失', () => {
+    const tree = buildKnowledgeGraphTree(sampleGraph(), { diagnostic: 'all', query: '' });
+    expect(tree.totalLines).toBe(2);
+    expect(tree.domains.map((d) => d.name)).toEqual(['金融合作', '未归属领域']);
+    expect(tree.domains[0].subjects[0].name).toBe('江苏银行');
+    expect(tree.domains[0].subjects[0].lines.map((l) => l.key)).toEqual(['line-1']);
+    expect(tree.domains[1].subjects[0].name).toBe('贵阳旅居');
+    expect(tree.domains[1].subjects[0].lines.map((l) => l.key)).toEqual(['line-2']);
+  });
+
+  it('按诊断状态（dirty）或关键词过滤准确收窄树节点', () => {
+    const dirtyOnly = buildKnowledgeGraphTree(sampleGraph(), { diagnostic: 'dirty', query: '' });
+    expect(dirtyOnly.totalLines).toBe(1);
+    expect(dirtyOnly.domains).toHaveLength(1);
+    expect(dirtyOnly.domains[0].subjects[0].lines[0].key).toBe('line-2');
+
+    const byKw = buildKnowledgeGraphTree(sampleGraph(), { diagnostic: 'all', query: '支付通道' });
+    expect(byKw.totalLines).toBe(1);
+    expect(byKw.domains[0].subjects[0].lines[0].key).toBe('line-1');
+  });
+});
+
+describe('A3.3 GraphTreeView 组件渲染', () => {
+  it('渲染 8 类诊断计数、树节点与改主体/移领域/移线操作入口', () => {
+    const graph = sampleGraph();
+    const tree = buildKnowledgeGraphTree(graph, { diagnostic: 'all', query: '' });
+    const html = renderToStaticMarkup(
+      React.createElement(GraphTreeView, {
+        graph,
+        tree,
+        activeDiagnostic: 'all',
+        onSelectDiagnostic: () => {},
+        onRenameSubject: () => {},
+        onMoveSubjectDomain: () => {},
+        onMoveStoryline: () => {},
+      }),
+    );
+
+    expect(html).toContain('金融合作');
+    expect(html).toContain('江苏银行');
+    expect(html).toContain('江苏银行支付通道合作');
+    expect(html).toContain('data-diag="dirty:1"');
+    expect(html).toContain('data-diag="okr_candidate:1"');
+    expect(html).toContain('改主体');
+    expect(html).toContain('移领域');
+    expect(html).toContain('移线');
+  });
+});

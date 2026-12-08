@@ -41,6 +41,7 @@ import { listQcDaily, runPipelineQcForWorkspace } from '../qc/runner.js';
 import { QC_DIMENSIONS } from '../qc/dimensions.js';
 import type { LLMAdapter } from '../types.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
+import { moveSubjectToDomain, renameSubjectEntry } from '../views/mutations.js';
 
 const nodeName = z.string().trim().min(1).max(250);
 const facetKind = z.enum(['program','city','party']);
@@ -178,4 +179,10 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
     inKnowledgeWorkspace(req, reply, (db, ws) => unlinkDocumentCapability(db, ws, req.params.id, req.params.nodeId)));
   app.patch<{ Params: { id: string } }>('/documents/:id/pin', (req, reply) => inKnowledgeWorkspace(req, reply,
     (db, ws) => setDocumentPin(db, ws, req.params.id, z.object({ pinned: z.boolean() }).parse(req.body).pinned)));
+
+  // A3.3 图谱人工操作：改主体（走 kernel/registry）与移领域（写 content_dashboard_config override）
+  app.patch<{ Params: { id: string } }>('/subjects/:id', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) =>
+    renameSubjectEntry(db, ws, z.string().uuid().parse(req.params.id), z.object({ name: nodeName }).parse(req.body).name)));
+  app.patch<{ Params: { id: string } }>('/subjects/:id/domain', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) =>
+    moveSubjectToDomain(db, ws, z.string().uuid().parse(req.params.id), z.object({ domainId: nodeName }).parse(req.body).domainId)));
 }

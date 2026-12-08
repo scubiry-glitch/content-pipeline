@@ -63,6 +63,11 @@ export function unresolvedReviewLink(): string {
   return '/meeting/review/unresolved';
 }
 
+/** App 2 图谱树与生长诊断（ADR-006 A3.3）。 */
+export function knowledgeGraphLink(diag?: string): string {
+  return diag ? `/knowledge/graph?diag=${encodeURIComponent(diag)}` : '/knowledge/graph';
+}
+
 /** App 2 透视矩阵（ADR-006 A3.2）。可传入行列维度或 preset=capability-matrix。 */
 export function knowledgePivotLink(opts?: { row?: string; col?: string; preset?: string; source?: string }): string {
   const q = new URLSearchParams();

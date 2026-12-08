@@ -3,6 +3,7 @@
 
 import { API_KEY, BASE_URL } from '../../api/client';
 import type { ViewMeta } from '../../shared/viewMeta';
+import type { KnowledgeGraphData } from './graphModel';
 import type { KnowledgePivotData, KnowledgeSourceKind, PivotDimension } from './pivotModel';
 
 export interface KnowledgeViewResponse<T> {
@@ -35,9 +36,20 @@ export interface QcDimensionDef { key: string; label: string; app: 'app1' | 'app
 export interface QcDimensionResult { key: string; label: string; app: 'app1' | 'app2'; value: number | null; score: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; raw: { num?: number; den?: number; value?: number | null } }
 export interface QcDay { day: string; overall: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; dimensions: QcDimensionResult[]; computed_at: string }
 
-async function request<T>(fullPath: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
+async function request<T>(
+  fullPath: string,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
+  body?: unknown,
+): Promise<T> {
   const base = BASE_URL.replace(/\/$/, '');
-  const res = await fetch(`${base}${fullPath}`, { method, credentials: 'include', headers: headers() });
+  const h = headers();
+  if (body !== undefined) h['Content-Type'] = 'application/json';
+  const res = await fetch(`${base}${fullPath}`, {
+    method,
+    credentials: 'include',
+    headers: h,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json())?.message || msg; } catch { /* ignore */ }
@@ -46,11 +58,27 @@ async function request<T>(fullPath: string, method: 'GET' | 'POST' = 'GET'): Pro
   return res.json() as Promise<T>;
 }
 
-function get<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
-  return request<T>(`/content-library${path}`, method);
+function get<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: unknown): Promise<T> {
+  return request<T>(`/content-library${path}`, method, body);
 }
 
 export const knowledgeApi = {
+  getGraph(params: { source?: KnowledgeSourceKind; scopeId?: string } = {}) {
+    const q = new URLSearchParams();
+    if (params.source) q.set('source', params.source);
+    if (params.scopeId) q.set('scopeId', params.scopeId);
+    const qs = q.toString();
+    return request<KnowledgeViewResponse<KnowledgeGraphData>>(`/knowledge/graph${qs ? `?${qs}` : ''}`);
+  },
+  renameSubject(subjectId: string, name: string) {
+    return get(`/subjects/${encodeURIComponent(subjectId)}`, 'PATCH', { name });
+  },
+  moveSubjectDomain(subjectId: string, domainId: string) {
+    return get(`/subjects/${encodeURIComponent(subjectId)}/domain`, 'PATCH', { domainId });
+  },
+  assignStorylineTopic(storylineId: string, topicId: string | null) {
+    return get(`/storylines/${encodeURIComponent(storylineId)}/topic`, 'PATCH', { topicId });
+  },
   getPivot(params: {
     row: PivotDimension;
     col: PivotDimension;
