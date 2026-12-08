@@ -1,4 +1,4 @@
-// qc/runner.ts — 采集 7 维原始计数、评分并按 (工作区, 日期) 入库（ADR-006 P5.4）
+// qc/runner.ts — 采集 11 维原始计数、评分并按 (工作区, 日期) 入库（ADR-006 P5.4）
 // 只读业务表；所有采集 SQL 显式按 workspace_id 过滤。同一天重复运行覆盖当天结果（幂等）。
 
 import type { DatabaseAdapter } from '../types.js';
@@ -31,9 +31,35 @@ export async function collectQcRaw(db: DatabaseAdapter, ws: string, now: Date): 
   );
   const com = await db.query(
     `SELECT count(*) AS total,
-            count(*) FILTER (WHERE state IN ('on_track', 'at_risk', 'slipped', 'done', 'cancelled')) AS clear
+            count(*) FILTER (WHERE state IN ('at_risk', 'slipped', 'done', 'cancelled')
+                             OR (state = 'on_track' AND (due_at IS NULL OR due_at >= $2::timestamptz))) AS clear,
+            count(*) FILTER (WHERE state IN ('on_track', 'at_risk', 'slipped') AND due_at IS NOT NULL) AS open_due,
+            count(*) FILTER (WHERE state IN ('on_track', 'at_risk', 'slipped') AND due_at < $2::timestamptz) AS overdue
        FROM mn_commitments WHERE workspace_id = $1::uuid AND node_status = 'active'`,
+    [ws, nowIso],
+  );
+  const owner = await db.query(
+    `SELECT count(*) AS open, count(*) FILTER (WHERE unowned) AS unowned
+       FROM v_commitment_ledger
+      WHERE workspace_id = $1::uuid AND state IN ('on_track', 'at_risk', 'slipped')`,
     [ws],
+  );
+  const mention = await db.query(
+    `SELECT count(*) AS total,
+            count(*) FILTER (WHERE status = 'pending' AND created_at < $2::timestamptz - interval '14 days') AS stale
+       FROM mn_unresolved_mentions WHERE workspace_id = $1::uuid`,
+    [ws, nowIso],
+  );
+  const ceo = await db.query(
+    `SELECT EXTRACT(EPOCH FROM ($2::timestamptz - COALESCE(
+              (SELECT max(finished_at) FROM mn_runs
+                WHERE module = 'ceo' AND workspace_id = $1::uuid AND state = 'succeeded'
+                  AND finished_at <= $2::timestamptz
+                  AND axis NOT IN ('g1', 'g2', 'g3', 'g4', 'g5', 'panorama-aggregate', 'warroom-sandbox')),
+              (SELECT min(created_at) FROM ceo_l4_dirty
+                WHERE workspace_id = $1::uuid AND (cleared_at IS NULL OR dirty_at > cleared_at))
+            ))) / 3600 AS hours`,
+    [ws, nowIso],
   );
   const story = await db.query(
     `SELECT count(*) AS total,
@@ -56,12 +82,19 @@ export async function collectQcRaw(db: DatabaseAdapter, ws: string, now: Date): 
   const c = com.rows[0] ?? {};
   const s = story.rows[0] ?? {};
   const d = docs.rows[0] ?? {};
+  const o = owner.rows[0] ?? {};
+  const m = mention.rows[0] ?? {};
+  const ceoHours = ceo.rows[0]?.hours;
   return {
     run_success: { num: n(r.ok), den: n(r.ok) + n(r.failed) },
     freshness: { value: h == null ? null : Math.round(Number(h) * 10) / 10 },
     relation_backlog: { num: n(x.proposed), den: n(x.active) + n(x.proposed) },
     relation_evidence: { num: n(x.with_evidence), den: n(x.active) },
     commitment_clarity: { num: n(c.clear), den: n(c.total) },
+    commitment_overdue: { num: n(c.overdue), den: n(c.open_due) },
+    commitment_unowned: { num: n(o.unowned), den: n(o.open) },
+    mention_backlog: { num: n(m.stale), den: n(m.total) },
+    ceo_room_freshness: { value: ceoHours == null ? null : Math.round(Number(ceoHours) * 10) / 10 },
     storyline_integrity: { num: n(s.dangling), den: n(s.total) },
     document_structuring: { num: n(d.structured), den: n(d.total) },
   };

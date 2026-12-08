@@ -60,6 +60,36 @@ describe('7 个维度', () => {
   });
 });
 
+describe('2026-12-08 新增维度（让 QC 不再给假绿灯）', () => {
+  it('commitment_overdue 承诺逾期率（越低越好）', () => {
+    expect(ev('commitment_overdue', { num: 3, den: 100 })).toMatchObject({ status: 'ok' });
+    expect(ev('commitment_overdue', { num: 10, den: 100 })).toMatchObject({ status: 'warn', score: 80 });
+    expect(ev('commitment_overdue', { num: 210, den: 1000 })).toMatchObject({ status: 'fail' });
+  });
+
+  it('commitment_unowned 承诺无负责人比例（越低越好）', () => {
+    expect(ev('commitment_unowned', { num: 5, den: 100 })).toMatchObject({ status: 'ok' });
+    expect(ev('commitment_unowned', { num: 449, den: 1788 })).toMatchObject({ status: 'fail' });
+  });
+
+  it('mention_backlog L0 人名待解析积压（越低越好）', () => {
+    expect(ev('mention_backlog', { num: 10, den: 100 })).toMatchObject({ status: 'ok' });
+    expect(ev('mention_backlog', { num: 279, den: 299 })).toMatchObject({ status: 'fail' });
+  });
+
+  it('ceo_room_freshness CEO 房间生成项新鲜度（小时，越低越好）', () => {
+    const d = QC_DIMENSIONS.find((x) => x.key === 'ceo_room_freshness')!;
+    expect(d.app).toBe('app3');
+    expect(ev('ceo_room_freshness', { value: 24 })).toMatchObject({ status: 'ok' });
+    expect(ev('ceo_room_freshness', { value: 200 })).toMatchObject({ status: 'warn' });
+    expect(ev('ceo_room_freshness', { value: 5000 })).toMatchObject({ status: 'fail' });
+  });
+
+  it('commitment_clarity 的描述说明「已过期仍显示进行中」不算明确', () => {
+    expect(QC_DIMENSIONS.find((x) => x.key === 'commitment_clarity')!.describe).toMatch(/已过截止日仍为 on_track/);
+  });
+});
+
 describe('体检卡', () => {
   it('总分取有数据维度的均分，总状态取最差，全 na 为 na', () => {
     const card = buildCard({
@@ -67,7 +97,7 @@ describe('体检卡', () => {
       freshness: { value: 108 },
       relation_backlog: { num: 0, den: 0 },
     });
-    expect(card.dimensions).toHaveLength(7);
+    expect(card.dimensions).toHaveLength(11);
     expect(card.overall).toBe(90);
     expect(card.status).toBe('warn');
     expect(buildCard({})).toMatchObject({ overall: null, status: 'na' });
