@@ -294,16 +294,17 @@ export async function importOkrConfig(
   const conceptIdByName = new Map<string, string>();
   try {
     const regRes = await db.query(
-      `SELECT e.id::text AS id, e.canonical_name, a.alias
+      `SELECT e.id::text AS id, e.name, a.alias
        FROM kernel_registry_entries e
        LEFT JOIN kernel_registry_aliases a
          ON a.workspace_id = e.workspace_id AND a.entry_id = e.id
        WHERE e.workspace_id = $1::uuid AND e.state IN ('confirmed', 'candidate')`,
       [workspaceId],
     );
-    for (const r of regRes.rows as Array<{ id: string; canonical_name: string; alias?: string | null }>) {
+    for (const r of regRes.rows as Array<{ id: string; name?: string; canonical_name?: string; alias?: string | null }>) {
+      const label = r.name ?? r.canonical_name ?? '';
       validConceptIds.add(r.id);
-      if (r.canonical_name) conceptIdByName.set(normalizeText(r.canonical_name), r.id);
+      if (label) conceptIdByName.set(normalizeText(label), r.id);
       if (r.alias) conceptIdByName.set(normalizeText(r.alias), r.id);
     }
   } catch {
@@ -549,11 +550,11 @@ export async function readCeoOkrCoverage(
 
   try {
     const regRes = await db.query(
-      `SELECT id::text AS id, canonical_name FROM kernel_registry_entries WHERE workspace_id = $1::uuid`,
+      `SELECT id::text AS id, name FROM kernel_registry_entries WHERE workspace_id = $1::uuid`,
       [workspaceId],
     );
-    for (const r of regRes.rows as Array<{ id: string; canonical_name: string }>) {
-      conceptNamesById.set(r.id, r.canonical_name);
+    for (const r of regRes.rows as Array<{ id: string; name: string }>) {
+      conceptNamesById.set(r.id, r.name);
     }
   } catch {
     /* safe fallback */
