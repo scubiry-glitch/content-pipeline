@@ -62,6 +62,18 @@ describe('buildStage0 · turns 与发言统计', () => {
 });
 
 describe('buildStage0 · 花名册与主体注册表', () => {
+  it('泛称不能单独引入机构，明确提及时只传递可辨别的别名', () => {
+    const entities = [{ id: 'org-a', name: '远山科技', aliases: ['我们', '公司', ' 集团 ', '企业', '远山云'] }];
+    const generic = buildStage0({ entities, content: '我们公司和集团本周有企业培训。' });
+    expect(generic.entities).toEqual([]);
+    expect(generic.refMap.entities).toEqual({});
+    for (const mention of ['远山科技', '远山云']) {
+      const named = buildStage0({ entities, content: `我们与${mention}确认了日期。` });
+      expect(named.entities).toMatchObject([{ id: 'org-a', aliases: ['远山云'] }]);
+      expect(named.refMap.entities).toEqual({ 'E:01': 'org-a' });
+    }
+  });
+
   const people = [
     { id: 'u-li', canonicalName: '李四', aliases: ['老李'] },
     { id: 'u-zhang', canonicalName: '张三', aliases: [] },
