@@ -194,16 +194,17 @@ describe('replayAfterBackfill', () => {
 
 describe('stagedRunner · Stage 2 走 workspace 锁', () => {
   it('以 workspace 为 key、本场日期为优先级进入锁；重放结果写 metadata.staged.stage2.replay', async () => {
+    const runId = '22222222-2222-4222-8222-222222222222';
     const sqls: Array<{ sql: string; params: any[] }> = [];
     const query = vi.fn(async (sql: string, params: any[] = []) => {
       sqls.push({ sql, params });
-      if (/UPDATE mn_runs AS r/i.test(sql) && sql.includes("'qualityGate'")) {
-        return { rows: [{ id: params[0] }], rowCount: 1 };
-      }
       if (/FROM assets/i.test(sql) && /content IS NOT NULL/.test(sql)) {
         return { rows: [{ id: M, title: 't', content: '张三：好的。', metadata: {}, workspace_id: WS }] };
       }
       if (/FROM v_mn_meeting\s+WHERE id/i.test(sql)) return { rows: [{ meeting_date: DATE, workspace_id: WS }] };
+      if (sql.includes("jsonb_build_object('qualityGate'") && params[0] === runId && params[2] === M && params[3] === WS) {
+        return { rows: [{ id: runId }], rowCount: 1 };
+      }
       return { rows: [], rowCount: 0 };
     });
     vi.spyOn(PersonRoster, 'build').mockRejectedValue(new Error('no roster'));
@@ -213,7 +214,9 @@ describe('stagedRunner · Stage 2 走 workspace 锁', () => {
       llm: { complete: vi.fn(), completeWithSystem: vi.fn().mockResolvedValue('{}') },
       embedding: { embed: vi.fn(), embedBatch: vi.fn() },
     };
-    await stagedRunner.runStagedMode(deps, { runId: 'run-l', meetingId: M, writeStep: async () => {} });
+    await stagedRunner.runStagedMode(deps, { runId, meetingId: M, writeStep: async () => {} });
+    const receipt = sqls.find(x => x.sql.includes("jsonb_build_object('qualityGate'"));
+    expect(Object.keys(JSON.parse(receipt!.params[1]).checks).sort()).toEqual(['beliefs', 'participants', 'tensions', 'title', 'topics']);
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0][0]).toBe(WS);
     expect(spy.mock.calls[0][1]).toBe(new Date(DATE).getTime());
