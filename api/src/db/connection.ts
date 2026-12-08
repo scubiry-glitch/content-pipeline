@@ -4,6 +4,7 @@
 import { Pool, PoolClient, QueryResult } from 'pg';
 import { ensureMeetingNotesModuleSchema } from './ensureMeetingNotesSchema.js';
 import { ensureCeoModuleSchema } from './ensureCeoSchema.js';
+import { ensureKnowledgeSchema } from './ensureKnowledgeSchema.js';
 
 let pool: Pool | null = null;
 const SLOW_QUERY_THRESHOLD_MS = parseInt(process.env.DB_SLOW_QUERY_THRESHOLD_MS || '1000', 10);
@@ -1250,6 +1251,7 @@ async function setupMVPSchema(): Promise<void> {
 
   await setupContentLibrarySchema();
   await setupAuthSchema();
+  await ensureKnowledgeSchema(query);
 
   console.log('[DB] MVP Schema initialized successfully');
 }

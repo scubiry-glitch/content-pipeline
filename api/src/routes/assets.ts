@@ -65,6 +65,9 @@ export async function assetRoutes(fastify: FastifyInstance) {
   // Upload asset
   fastify.post('/', { preHandler: authenticate }, async (request, reply) => {
     try {
+      if (request.auth?.via === 'session' && !request.auth.workspace) {
+        return reply.code(403).send({ message: '请选择工作区' });
+      }
       const data = await request.file();
 
       if (!data) {
@@ -108,7 +111,7 @@ export async function assetRoutes(fastify: FastifyInstance) {
       return asset;
     } catch (error: any) {
       console.error('[Assets] Upload failed:', error);
-      reply.status(500);
+      reply.status(error?.statusCode === 422 ? 422 : 500);
       return { error: 'Upload failed', message: error?.message || 'Unknown error' };
     }
   });

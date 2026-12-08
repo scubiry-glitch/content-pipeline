@@ -86,6 +86,10 @@ describe('P1.7 · OpenAPI v1 契约快照锁定', () => {
           "/api/v1/people/{id}/dossier",
           "/api/v1/ledger/{kind}",
           "/api/v1/ceo/rooms/{room}/summary",
+          "/api/v1/ceo/planning",
+          "/api/v1/ceo/planning/items/{key}",
+          "/api/v1/ceo/planning/export",
+          "/api/v1/ceo/planning/push/feishu",
         ],
         "schemas": [
           "ViewMeta",

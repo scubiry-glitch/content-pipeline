@@ -2,6 +2,7 @@
 // 技术栈: Fastify + TypeScript + PostgreSQL + BullMQ
 
 // 首先加载环境变量，确保在所有模块导入前完成
+import { withWorkspaceTx } from './kernel/workspace/index.js';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
@@ -81,6 +82,7 @@ import {
   createSemanticEmbeddingAdapter,
 } from './modules/meeting-notes/adapters/pipeline.js';
 import { initMeetingNotesEngineSingleton } from './modules/meeting-notes/singleton.js';
+import { RunQueue } from './modules/meeting-notes/runs/runQueue.js';
 import {
   createCeoEngine,
   createRouter as createCeoRouter,
@@ -116,6 +118,7 @@ import { getDirectoryWatcherService } from './services/directoryWatcher.js';
 import { initLLMRouter, isClaudeCodeEnvironment } from './providers/index.js';
 import { ensureDbPoolConnected, ensureRuntimePerformanceIndexes, initDatabase, setupAuthSchema } from './db/connection.js';
 import { ensureCeoModuleSchema } from './db/ensureCeoSchema.js';
+import { ensureKnowledgeSchema } from './db/ensureKnowledgeSchema.js';
 import { ensureMeetingNotesModuleSchema } from './db/ensureMeetingNotesSchema.js';
 import { printAPICheckReport, validateRequiredConfig } from './services/apiCheck.js';
 
@@ -260,7 +263,7 @@ async function main() {
 
   // Content Library 独立模块 (v7.0) — 结构化记忆与层级检索
   const contentLibraryEngine = createContentLibraryEngine(
-    createContentLibraryPipelineDeps(query, undefined, generateEmbedding)
+    createContentLibraryPipelineDeps(query, undefined, generateEmbedding, undefined, withWorkspaceTx)
   );
   initContentLibraryEngineSingleton(contentLibraryEngine);
   await fastify.register(createContentLibraryRouter(contentLibraryEngine), { prefix: '/api/v1/content-library' });
@@ -268,7 +271,7 @@ async function main() {
   // Meeting Notes 独立模块 (PR1 骨架) — 一库多视图 (人物/项目/知识/会议本身) + 运行/版本 + 跨会议纵向
   // 依赖 expert-library（experts.invoke）与 services/expert-application（strategy resolver）
   // PR1 仅暴露 /health；后续 PR 逐步补齐 parse / axes / runs / longitudinal
-  const mnDbAdapter = createMeetingNotesDBAdapter(query);
+  const mnDbAdapter = createMeetingNotesDBAdapter(query, withWorkspaceTx);
   // 共享 event bus — meeting-notes publish, CEO subscribe (g1 auto-enqueue 等跨模块联动)
   const sharedEventBus = new LocalEventBus();
   const meetingNotesEngine = createMeetingNotesEngine(
@@ -413,6 +416,17 @@ async function main() {
       console.log(`📚 Health Check: http://${HOST}:${PORT}/health`);
     } else {
       console.log(`👷 Meeting-notes worker process started (MN_WORKER_ONLY=true) — no HTTP server`);
+      // 2026-12-08 laptop-worker：起 localhost-only 诊断端点（queue.concurrency / worker 路由，
+      // 无正文无密钥）+ 并发热更新监听（MN_RUN_CONCURRENCY_FILE，默认 ~/worker/.mn-run-concurrency）
+      try {
+        const { startWorkerDiagnosticsServer, startConcurrencyFileSync } =
+          await import('./modules/meeting-notes/runs/workerDiagnostics.js');
+        const envConcurrency = RunQueue.concurrencyFromEnv();
+        startWorkerDiagnosticsServer({ runEngine: meetingNotesEngine.runEngine, envConcurrency, port: PORT });
+        startConcurrencyFileSync(meetingNotesEngine.runEngine);
+      } catch (e) {
+        console.warn('[Server] worker diagnostics server failed to start:', (e as Error).message);
+      }
     }
 
     try {
@@ -430,6 +444,7 @@ async function main() {
           //      mn_scopes.dirty_at 缺列，bindMeeting 全部 500。静默 warning ≠ 安全降级。
           await ensureMeetingNotesModuleSchema(query);
           await ensureCeoModuleSchema(query);
+          await ensureKnowledgeSchema(query);
         }
         // 账号体系基础表幂等建表 + 种子（与 DB_AUTO_MIGRATE 解耦：始终保证 auth 可用）
         try {
@@ -465,6 +480,13 @@ async function main() {
       console.log('📁 Directory watcher enabled');
     } else {
       console.log('📁 Directory watcher disabled (set DIRECTORY_WATCHER_ENABLED=true to enable)');
+    }
+
+    // Worker-only 进程只负责消费 mn_runs（RunEngine 构造时已启动轮询），不跑任何定时任务：
+    // 定时任务（会议每日整理、pipelineQC、热度、内容库…）由 API 进程负责，否则多台机器会重复执行。
+    if (workerOnly) {
+      console.log('👷 worker-only：跳过所有定时任务（由 API 进程负责）');
+      return;
     }
 
     // 启动后台任务（错峰，降低数据库瞬时压力）
@@ -520,6 +542,14 @@ async function main() {
       factMaxAgeDays: 90,
     });
     console.log('📚 内容库定时任务已启动（增量报告每6h，保鲜度每24h）');
+
+    // ADR-006 P5.4: 7 维 pipelineQC 每日体检卡（逐个工作区，结果写 content_qc_daily）
+    try {
+      const { startPipelineQcScheduler } = await import('./modules/content-library/qc/scheduler.js');
+      startPipelineQcScheduler({ query } as any);
+    } catch (err) {
+      console.warn('🩺 pipelineQC 调度器启动失败（不影响其他服务）:', (err as Error).message);
+    }
 
     // PR5: Meeting Notes 模块 scheduler
     //   - 订阅 'mn.meeting.parsed' → auto-enqueue project scope runs
