@@ -3,6 +3,7 @@
 
 import { isConnectionError, query } from '../db/connection.js';
 import { getQueue } from '../utils/queue-manager.js';
+import { decodeCursor, encodeCursor } from '../utils/listCursor.js';
 import { PipelineService } from './pipeline.js';
 import { generate } from './llm.js';
 import { evaluateSource } from './sourceCredibility.js';
@@ -25,29 +26,6 @@ export interface AnnotationInput {
   url?: string;
   asset_id?: string;
   title: string;
-}
-
-function encodeCursor(createdAt: string, id: string): string {
-  return Buffer.from(JSON.stringify({ createdAt, id }), 'utf8').toString('base64url');
-}
-
-function decodeCursor(cursor?: string): { createdAt: string; id: string } | null {
-  if (!cursor) return null;
-  try {
-    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-    if (
-      parsed
-      && typeof parsed.createdAt === 'string'
-      && parsed.createdAt.length > 0
-      && typeof parsed.id === 'string'
-      && parsed.id.length > 0
-    ) {
-      return { createdAt: parsed.createdAt, id: parsed.id };
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 export class ProductionService {

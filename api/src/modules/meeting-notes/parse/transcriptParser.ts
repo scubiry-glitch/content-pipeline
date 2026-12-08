@@ -53,6 +53,10 @@ function cleanText(raw: string): string {
     // 把时间戳后的内容当 name 切，结果产出几十上百个假 "说话人N MM" 参与者。
     // 这里在 speaker label 后强插换行，让 RE_CN_SPEAKER 单行命中。
     .replace(/(说话人\s*\d+\s+\d{1,2}:\d{2}(?::\d{2})?)\s*(?=\S)/g, '$1\n')
+    // 飞书逐字稿导出：说话人行是 Markdown 标题（"### 说话人1 00:41" / "### 张三 12:00"），
+    // 剥掉 # 前缀与加粗包裹，让 RE_CN_SPEAKER 能单行命中。要求行尾有时间戳，
+    // 避免 "## 出席人员" 这类结构标题被误伤。
+    .replace(/^#{1,6}\s+\*{0,2}((?:说话人\s*\d+|[一-龥A-Za-z][一-龥A-Za-z0-9_·\s]{0,30}?)\s+\d{1,2}:\d{2}(?::\d{2})?)\*{0,2}\s*$/gm, '$1')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -61,9 +65,14 @@ function cleanText(raw: string): string {
 const RE_CN_SPEAKER = /^(说话人\s*\d+|[一-龥A-Za-z][一-龥A-Za-z0-9_·\s]{0,30}?)\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*$/;
 const RE_BRACKET_SPEAKER = /^\[\s*([^\]]{1,30})\s*\]\s*(\d{1,2}:\d{2}(?::\d{2})?)?\s*[:：]?\s*(.*)$/;
 const RE_COLON_SPEAKER = /^([一-龥A-Za-z][一-龥A-Za-z0-9_·\s]{0,30})[:：]\s*(.+)$/;
+// 飞书妙记导出："刘卫萍(南鱼)(00:01:29):" —— 名字(花名)(时间戳):，正文在下一行
+const RE_PAREN_TIME_SPEAKER = /^([一-龥A-Za-z][一-龥A-Za-z0-9_·（）()\s]{0,40}?)\s*\((\d{1,2}:\d{2}(?::\d{2})?)\)\s*[:：]\s*(.*)$/;
 
 // 中文短填充词（嗯/哦/对/啊/呃 等）若被误判为 speaker 会过度切段，过滤之
 const ZH_FILLER_SPEAKER = /^(嗯|哦|对|啊|呃|额|那|这)$/;
+// 智能纪要小节标题行（「关键决策：」「问题：」「会议图片引用：」「决策依据：」等）
+// 会被 RE_COLON_SPEAKER 误判为 speaker（名字≤12字无标点），产出假参会人。人名极少含这些字。
+const ZH_SECTION_HINT = /(会议图片|引用|决策|问题|依据|议程|纪要|记录|总结|摘要|名单|出席|参会|背景|目标|议题|结论|风险|行动|下一步|备注|附[件录]|议题|开场|收尾|要点|亮点|资源|需求|方案|计划)/;
 
 /**
  * 急救#3 fallback：当 3 个 speaker 正则全没命中时，把全文按段落切。
@@ -140,6 +149,17 @@ export function parseTranscript(raw: string): ParseTranscriptResult {
       cur = { speaker: mCN[1].replace(/\s+/g, ''), start: timeToSec(mCN[2]), text: '' };
       continue;
     }
+    // 模式 5："名字(花名)(00:01:29):" —— 飞书妙记，正文可在同行或下一行
+    const mParen = line.match(RE_PAREN_TIME_SPEAKER);
+    if (
+      mParen &&
+      !ZH_FILLER_SPEAKER.test(mParen[1].trim()) &&
+      !/[，。？！,.?!]/.test(mParen[1])
+    ) {
+      flush();
+      cur = { speaker: mParen[1].trim(), start: timeToSec(mParen[2]), text: (mParen[3] || '').trim() };
+      continue;
+    }
     const mBracket = line.match(RE_BRACKET_SPEAKER);
     if (mBracket && (mBracket[2] || mBracket[3])) {
       flush();
@@ -155,7 +175,9 @@ export function parseTranscript(raw: string): ParseTranscriptResult {
       mColon &&
       mColon[1].length <= 12 &&
       !/[，。？！,.?!]/.test(mColon[1]) &&
-      !ZH_FILLER_SPEAKER.test(mColon[1].trim())
+      !ZH_FILLER_SPEAKER.test(mColon[1].trim()) &&
+      // 纪要小节标题（「关键决策：」等）不是人名
+      !ZH_SECTION_HINT.test(mColon[1])
     ) {
       flush();
       cur = { speaker: mColon[1].trim(), text: mColon[2].trim() };

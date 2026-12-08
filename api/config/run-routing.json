@@ -1,7 +1,6 @@
 {
   "$schema": "./run-routing.schema.json",
   "$comment": "Worker 路由配置 — 入队时按 priority 升序匹配第一条命中的规则，把 worker_id 写入 mn_runs.target_worker。Worker 进程根据 WORKER_ID env 过滤要消费的任务。匹配字段缺省 = 通配。axis_pattern / model_pattern 用 glob 风格 (*/?)，不是 SQL LIKE。metadata.workerHint 在配置之外作为最高优先级强制覆盖（resolveTargetWorker 内置短路）。",
-
   "strategy": [
     "0. 显式 metadata.workerHint='local-mac'|'prod-tencent'|... → 直接用之 (代码内置短路)",
     "1. 纯规则计算 (g5 panorama-aggregate) → worker_id=null (target_worker=NULL，任意 worker 可拿)",
@@ -10,7 +9,6 @@
     "4. expert-library → null (本地跑，不限定 worker)",
     "5. 兜底 → null (不限定 worker，任意 self-hosted-node 均可消费)"
   ],
-
   "rules": [
     {
       "axis_pattern": "panorama-aggregate",
@@ -62,36 +60,66 @@
       "notes": "兜底：其他全部不限定 worker，谁先轮询到谁跑"
     }
   ],
-
   "providers": {
     "$comment": "LLM provider 的全局 token-bucket 速率限额（每秒补 N 个 slot 上限 = 同时 burst 上限）。同一进程里所有 axis 共享同一只桶。0 / 缺省 = 不限速（旧行为）。providers/rateLimiter.ts 在第一次调用时 lazy 加载本配置。线上账号 deepseek-v3-2 RPM 限额 60-120 RPM ≈ 1-2 RPS。",
-    "volcano-engine": { "rps": 2 },
-    "kimi": { "rps": 2 },
-    "siliconflow": { "rps": 2 },
-    "openai": { "rps": 0 },
-    "claude": { "rps": 0 },
-    "dashboard-llm": { "rps": 0 }
-  },
-
-  "axis_recompute": {
-    "$comment": "AxisRegeneratePanel 触发轴重算时的可选模式。multi-axis = 旧路径 (POST /compute/axis 同步多次小 LLM 调用，按 axis × sub_dim × chunk 展开)；claude-cli = POST /runs 异步走 Claude CLI 一次大调用（不撞火山 RPM 但占 Claude 配额）；api-oneshot = POST /runs 异步走 LLM HTTP API 一次大调用；staged = POST /runs 异步分析单场会议。default_mode = UI 默认勾选项；presets = 按 axis 名覆盖默认。",
-    "default_mode": "multi-axis",
-    "modes": ["multi-axis", "claude-cli", "api-oneshot", "staged"],
-    "presets": {
-      "people":    { "default_mode": "multi-axis" },
-      "projects":  { "default_mode": "multi-axis" },
-      "knowledge": { "default_mode": "multi-axis" },
-      "meta":      { "default_mode": "multi-axis" },
-      "tension":   { "default_mode": "multi-axis" }
+    "volcano-engine": {
+      "rps": 2
+    },
+    "kimi": {
+      "rps": 2
+    },
+    "siliconflow": {
+      "rps": 2
+    },
+    "openai": {
+      "rps": 0
+    },
+    "claude": {
+      "rps": 0
+    },
+    "dashboard-llm": {
+      "rps": 0
     }
   },
-
+  "axis_recompute": {
+    "$comment": "AxisRegeneratePanel 触发轴重算时的可选模式。multi-axis = 旧路径 (POST /compute/axis 同步多次小 LLM 调用，按 axis × sub_dim × chunk 展开)；claude-cli = POST /runs 异步走 Claude CLI 一次大调用（不撞火山 RPM 但占 Claude 配额）；api-oneshot = POST /runs 异步走 LLM HTTP API 一次大调用；staged = POST /runs 异步分析单场会议。default_mode = UI 默认勾选项；presets = 按 axis 名覆盖默认。",
+    "default_mode": "staged",
+    "modes": [
+      "multi-axis",
+      "claude-cli",
+      "api-oneshot",
+      "staged"
+    ],
+    "presets": {
+      "people": {
+        "default_mode": "multi-axis"
+      },
+      "projects": {
+        "default_mode": "multi-axis"
+      },
+      "knowledge": {
+        "default_mode": "multi-axis"
+      },
+      "meta": {
+        "default_mode": "multi-axis"
+      },
+      "tension": {
+        "default_mode": "multi-axis"
+      }
+    }
+  },
   "workers": {
     "local-mac": {
       "enabled": true,
-      "tags": ["dev", "fallback"],
+      "tags": [
+        "dev",
+        "fallback"
+      ],
       "host": "localhost",
-      "host_aliases": ["YimengdeMacBook-Pro.local", "192.168.75.220"],
+      "host_aliases": [
+        "YimengdeMacBook-Pro.local",
+        "192.168.75.220"
+      ],
       "deploy": {
         "api_dir": "/Users/scubiry/Documents/Scubiry/lab/pipeline/api"
       },
@@ -101,16 +129,26 @@
           "WORKER_ID": "local-mac"
         }
       },
-      "health": { "url": "http://localhost:3006/health" },
+      "health": {
+        "url": "http://localhost:3006/health"
+      },
       "notes": "本地 macOS PM2 跑的 content-pipeline-api (开发 / 兜底，能消费任意 module)。host=localhost 让 self-check 跳过比对；aliases 提供给 auto-detect 路径用 (.env WORKER_ID 不设时按 hostname / LAN IP 反查)"
     },
-
     "prod-TencentOpenClaw": {
       "enabled": true,
-      "tags": ["claude-cli", "ssh-accessible"],
+      "tags": [
+        "claude-cli",
+        "ssh-accessible"
+      ],
       "host": "43.156.49.59",
-      "host_aliases": ["VM-4-6-opencloudos", "10.3.4.6"],
-      "ssh": { "user": "root", "port": 22 },
+      "host_aliases": [
+        "VM-4-6-opencloudos",
+        "10.3.4.6"
+      ],
+      "ssh": {
+        "user": "root",
+        "port": 22
+      },
       "deploy": {
         "repo": "/proweb/run/pipeline",
         "api_dir": "/proweb/run/pipeline/api",
@@ -126,24 +164,34 @@
       },
       "runtime": {
         "concurrency": 2,
-        "accept_modules": ["mn"],
+        "accept_modules": [
+          "mn"
+        ],
         "env_extra": {
           "MN_WORKER_ONLY": "true",
           "CEO_WORKER_DISABLE": "true",
           "WORKER_ID": "prod-TencentOpenClaw"
         }
       },
-      "health": { "url": null, "comment": "nohup 跑的，没 HTTP 探活；靠 mn_runs.heartbeat 判断" },
+      "health": {
+        "url": null,
+        "comment": "nohup 跑的，没 HTTP 探活；靠 mn_runs.heartbeat 判断"
+      },
       "notes": "腾讯云 nohup 跑的 mn-worker，专门消费 Claude CLI 任务"
     },
-
     "huoshanpro": {
       "enabled": true,
-      "tags": ["llm-api", "fast-network"],
+      "tags": [
+        "llm-api",
+        "fast-network"
+      ],
       "host": "115.190.221.164",
       "host_aliases": [],
       "_host_aliases_pending": "在该机跑 scripts/worker-host-info.sh，把输出的 hostname + 内网 IPv4 填进 host_aliases 数组（NAT 场景必须；非 NAT 可保持空数组，self-check 直接命中 host 即通过）",
-      "ssh": { "user": "root", "port": 22 },
+      "ssh": {
+        "user": "root",
+        "port": 22
+      },
       "deploy": {
         "repo": "/proweb/run/Pipeline/content-pipeline/",
         "api_dir": "/proweb/run/Pipeline/content-pipeline/api",
@@ -151,33 +199,47 @@
         "pm2_app": "content-pipeline-api",
         "sync_mode": "scp",
         "_sync_mode_comment": "火山机 git 拉 GitHub 不稳时用 scp：本机维护 git 真源，脚本比较本机 HEAD 与远端 .pipeline-deploy-rev 再 rsync；其余 worker 默认 sync_mode=git",
-        "rebuild_dist": ["webapp"]
+        "rebuild_dist": [
+          "webapp"
+        ]
       },
       "runtime": {
         "concurrency": 4,
-        "accept_modules": ["ceo", "mn"],
+        "accept_modules": [
+          "ceo",
+          "mn"
+        ],
         "env_extra": {
           "MN_WORKER_ONLY": "true",
           "WORKER_ID": "huoshanpro"
         }
       },
-      "health": { "url": "http://115.190.221.164:3006/health" },
+      "health": {
+        "url": "http://115.190.221.164:3006/health"
+      },
       "notes": "火山云专跑 LLM HTTP API 调用的 worker，承担 CEO + mn api-oneshot 任务"
     },
-
     "TencentNodeDB": {
       "enabled": true,
-      "tags": ["db-host", "self-hosted-node"],
+      "tags": [
+        "db-host",
+        "self-hosted-node"
+      ],
       "host": "124.156.192.230",
       "host_aliases": [],
       "_host_aliases_pending": "accept_modules=[] 不接活，self-check 失败 fallback 也无害；但建议在该机跑 scripts/worker-host-info.sh 后填入以保持注册表整洁",
-      "ssh": { "user": "root", "port": 22 },
+      "ssh": {
+        "user": "root",
+        "port": 22
+      },
       "deploy": {
         "repo": "/newdata/pipeline",
         "api_dir": "/newdata/pipeline/api",
         "worker_log": "/tmp/worker-self.log",
         "pm2_app": "pipeline-api",
-        "rebuild_dist": ["webapp"]
+        "rebuild_dist": [
+          "webapp"
+        ]
       },
       "runtime": {
         "comment": "暂无路由进来的任务；只跑该机自己 node 应用本地任务，不参与全局 mn/ceo 调度",
@@ -186,7 +248,9 @@
           "WORKER_ID": "TencentNodeDB"
         }
       },
-      "health": { "url": null },
+      "health": {
+        "url": null
+      },
       "notes": "DB 同主机的 node 应用所在机器 (Postgres 124.156.192.230 也住这)。`/newdata/pipeline/` 是项目位置。当前没接入全局调度，accept_modules=[] 显式拒收所有外来任务，避免误抢"
     }
   }

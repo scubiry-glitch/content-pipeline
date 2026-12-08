@@ -27,19 +27,26 @@ async function fetchQuoteHitRate(
   workspaceId: string | null,
   scopeKind: 'meeting' | 'scope',
   targetId: string,
+  onReadError: () => void,
 ): Promise<number | null> {
   if (!UUID_RE.test(targetId)) return null;
   try {
     const res = await db.query(
-      `SELECT (metadata->'qualityReport'->>'quoteMatchRate')::numeric AS rate
-         FROM mn_runs
-        WHERE ($1::uuid IS NULL OR workspace_id = $1::uuid)
+      `SELECT COALESCE(r.metadata #>> '{qualityReport,quotes,hitRate}',
+                       r.metadata #>> '{qualityReport,quoteMatchRate}') AS rate
+         FROM mn_runs r
+         LEFT JOIN assets a ON $2 = 'meeting' AND a.id = ($3::uuid)::text AND a.workspace_id = r.workspace_id
+        WHERE ($1::uuid IS NULL OR r.workspace_id = $1::uuid)
           AND (
-            ($2 = 'meeting' AND (scope_id = $3::uuid OR trigger_meeting_id = $3::uuid))
-            OR ($2 = 'scope' AND scope_id = $3::uuid)
+            ($2 = 'meeting' AND (r.scope_id = $3::uuid OR r.trigger_meeting_id = $3::uuid))
+            OR ($2 = 'scope' AND r.scope_id = $3::uuid)
           )
-          AND metadata ? 'qualityReport'
-        ORDER BY created_at DESC
+          AND (r.state = 'succeeded' OR ($2 = 'meeting' AND r.state = 'running'
+               AND a.metadata #>> '{analysis,_generated,runId}' = r.id::text))
+          AND r.metadata ? 'qualityReport'
+          AND (a.metadata #>> '{analysis,_generated,runId}' IS NULL
+               OR r.id::text = a.metadata #>> '{analysis,_generated,runId}')
+        ORDER BY r.created_at DESC
         LIMIT 1`,
       [workspaceId, scopeKind, targetId],
     );
@@ -47,6 +54,7 @@ async function fetchQuoteHitRate(
     const num = val == null ? null : Number(val);
     return num !== null && Number.isFinite(num) ? num : null;
   } catch {
+    onReadError();
     return null;
   }
 }
@@ -72,11 +80,13 @@ export async function getMeetingTopicBriefs(
   const wsFilter = workspaceId ? `AND ${wsClause('v.workspace_id', 2)}` : '';
   const params: unknown[] = workspaceId ? [meetingId, workspaceId] : [meetingId];
 
+  let aggregationFailed = false;
   const safeQuery = async <T>(sql: string, p: unknown[]): Promise<T[]> => {
     try {
       const r = await db.query(sql, p);
       return (r.rows ?? []) as T[];
     } catch {
+      aggregationFailed = true;
       return [];
     }
   };
@@ -145,12 +155,12 @@ export async function getMeetingTopicBriefs(
       ),
       safeQuery<RawTensionRow>(
         `SELECT t.id::text AS id, t.meeting_id, t.topic, t.summary, t.intensity,
-                t.between_ids, t.source,
-                COALESCE(
-                  (SELECT array_agg(mp.canonical_name)
-                     FROM mn_people mp
-                    WHERE mp.id::text = ANY(COALESCE(t.between_ids, '{}'::text[]))),
-                  '{}'::text[]
+                t.between_ids, t.source, t.computed_at AS updated_at, t.moments,
+                ARRAY(
+                  SELECT mp.canonical_name
+                    FROM unnest(t.between_ids) WITH ORDINALITY AS party(person_id, ord)
+                    LEFT JOIN mn_people mp ON mp.id = party.person_id
+                   ORDER BY party.ord
                 ) AS between_names
            FROM mn_tensions t
           WHERE t.meeting_id::text = $1
@@ -161,7 +171,7 @@ export async function getMeetingTopicBriefs(
         `SELECT cf.id::text AS id, cf.meeting_id::text AS meeting_id, cf.rejected_path,
                 cf.rejected_at_decision_id::text AS rejected_at_decision_id,
                 cf.rejected_by_person_id::text AS rejected_by_person_id,
-                p.canonical_name AS rejected_by_name, cf.anchor_turns
+                p.canonical_name AS rejected_by_name, cf.anchor_turns, cf.source, cf.updated_at
            FROM mn_counterfactuals cf
            LEFT JOIN mn_people p ON p.id = cf.rejected_by_person_id
           WHERE cf.node_status = 'active'
@@ -181,14 +191,15 @@ export async function getMeetingTopicBriefs(
             ${workspaceId ? `AND ${wsClause('r.workspace_id', 2)}` : ''}`,
         params,
       ),
-      fetchQuoteHitRate(db, workspaceId, 'meeting', meetingId),
+      fetchQuoteHitRate(db, workspaceId, 'meeting', meetingId, () => { aggregationFailed = true; }),
     ]);
 
-  return assembleTopicBriefs({
+  const result = assembleTopicBriefs({
     targetKind: 'meeting',
     targetId: String(meeting.id),
     title: meeting.title ? String(meeting.title) : null,
     quoteHitRate,
+    forceDegraded: aggregationFailed,
     decisions,
     commitments,
     assumptions,
@@ -199,6 +210,7 @@ export async function getMeetingTopicBriefs(
     counterfactuals,
     relations,
   });
+  return { ...result, aggregationComplete: !aggregationFailed };
 }
 
 export async function getScopeTopicBriefs(
@@ -223,11 +235,13 @@ export async function getScopeTopicBriefs(
   const wsFilter = workspaceId ? `AND ${wsClause('v.workspace_id', 2)}` : '';
   const params: unknown[] = workspaceId ? [scopeId, workspaceId] : [scopeId];
 
+  let aggregationFailed = false;
   const safeQuery = async <T>(sql: string, p: unknown[]): Promise<T[]> => {
     try {
       const r = await db.query(sql, p);
       return (r.rows ?? []) as T[];
     } catch {
+      aggregationFailed = true;
       return [];
     }
   };
@@ -304,12 +318,12 @@ export async function getScopeTopicBriefs(
       ),
       safeQuery<RawTensionRow>(
         `SELECT t.id::text AS id, t.meeting_id, t.topic, t.summary, t.intensity,
-                t.between_ids, t.source,
-                COALESCE(
-                  (SELECT array_agg(mp.canonical_name)
-                     FROM mn_people mp
-                    WHERE mp.id::text = ANY(COALESCE(t.between_ids, '{}'::text[]))),
-                  '{}'::text[]
+                t.between_ids, t.source, t.computed_at AS updated_at, t.moments,
+                ARRAY(
+                  SELECT mp.canonical_name
+                    FROM unnest(t.between_ids) WITH ORDINALITY AS party(person_id, ord)
+                    LEFT JOIN mn_people mp ON mp.id = party.person_id
+                   ORDER BY party.ord
                 ) AS between_names
            FROM mn_tensions t
           WHERE (t.scope_id = $1::uuid OR t.meeting_id::text IN (SELECT meeting_id::text FROM mn_scope_members WHERE scope_id = $1::uuid))
@@ -321,7 +335,7 @@ export async function getScopeTopicBriefs(
         `SELECT cf.id::text AS id, cf.meeting_id::text AS meeting_id, cf.rejected_path,
                 cf.rejected_at_decision_id::text AS rejected_at_decision_id,
                 cf.rejected_by_person_id::text AS rejected_by_person_id,
-                p.canonical_name AS rejected_by_name, cf.anchor_turns
+                p.canonical_name AS rejected_by_name, cf.anchor_turns, cf.source, cf.updated_at
            FROM mn_counterfactuals cf
            LEFT JOIN mn_people p ON p.id = cf.rejected_by_person_id
           WHERE cf.node_status = 'active'
@@ -343,7 +357,7 @@ export async function getScopeTopicBriefs(
           LIMIT 500`,
         params,
       ),
-      fetchQuoteHitRate(db, workspaceId, 'scope', scopeId),
+      fetchQuoteHitRate(db, workspaceId, 'scope', scopeId, () => { aggregationFailed = true; }),
     ]);
 
   return assembleTopicBriefs({
@@ -351,6 +365,7 @@ export async function getScopeTopicBriefs(
     targetId: scopeId,
     title: scope.name ? String(scope.name) : null,
     quoteHitRate,
+    forceDegraded: aggregationFailed,
     decisions,
     commitments,
     assumptions,

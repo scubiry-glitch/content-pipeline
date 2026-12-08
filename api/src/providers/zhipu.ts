@@ -52,11 +52,23 @@ export class ZhipuProvider extends LLMProvider {
     };
     if (params?.responseFormat === 'json') body.response_format = { type: 'json_object' };
 
-    const response = await fetchWithTimeout(`${this.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
-      body: JSON.stringify(body),
-    });
+    let response: Response;
+    let attempt = 0;
+    // GLM flash 并发/高频会 429：指数退避重试（10s/30s/60s）
+    for (;;) {
+      response = await fetchWithTimeout(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
+        body: JSON.stringify(body),
+      });
+      if (response.status !== 429 || attempt >= 3) break;
+      attempt++;
+      const retryAfterRaw = response.headers.get('retry-after');
+      const waitSec = Number(retryAfterRaw);
+      const waitMs = Number.isFinite(waitSec) && waitSec > 0 ? waitSec * 1000 : Math.min(60_000, 10_000 * 2 ** (attempt - 1));
+      console.warn(`[ZhipuProvider] 429, backing off ${waitMs}ms (attempt ${attempt}/3)`);
+      await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
+    }
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
       throw new Error(`Zhipu API error: ${response.status} ${errText.slice(0, 500)}`);

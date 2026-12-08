@@ -511,6 +511,7 @@ export class RunEngine {
   async reapPriorOrphans(): Promise<{ failedRuns: number; ids: string[]; resumableIds: string[] }> {
     const myHost = osHostname();
     try {
+      const { getWorkerId } = await import('../../run-routing/index.js');
       // Step 3 · 区分两类孤儿：
       //   (a) metadata.oneshotRaw 长度 ≥ 200 chars → 标 resumable=true，
       //       error_message 提示可走 POST /runs/:id/resume 续跑（Step 4 端点）
@@ -544,9 +545,11 @@ export class RunEngine {
             AND module = 'mn'
             AND started_at IS NOT NULL
             AND started_at < ($2::timestamptz - INTERVAL '30 seconds')
-            AND (metadata->>'apiHost' = $1::text OR NOT (metadata ? 'apiHost'))
+            AND (metadata->>'apiHost' = $1::text OR (
+              NOT (metadata ? 'apiHost') AND (target_worker IS NULL OR target_worker = $4::text)
+            ))
           RETURNING id, COALESCE(length(metadata->>'oneshotRaw'), 0) >= $3::int AS resumable`,
-        [myHost, this.processStartedAt.toISOString(), RESUMABLE_MIN_CHARS],
+        [myHost, this.processStartedAt.toISOString(), RESUMABLE_MIN_CHARS, getWorkerId()],
       );
       const rows = (r.rows ?? []) as Array<{ id: string; resumable: boolean }>;
       const ids = rows.map((row) => row.id);
@@ -655,6 +658,9 @@ export class RunEngine {
     if (req.model?.trim()) initialMeta.model = req.model.trim();
     if (req.modeDecision) initialMeta.modeDecision = req.modeDecision;
     if (req.workerHint?.trim()) initialMeta.workerHint = req.workerHint.trim();
+    if (runMode === 'staged' && scopeNorm.kind === 'meeting' && req.archiveBatchId) {
+      initialMeta.archiveBatchId = req.archiveBatchId;
+    }
 
     // 改动三 (DAG)：stage / depends_on / trigger_meeting_id 为可选字段
     // claude-cli / api-oneshot 模式强制 stage=NULL（一次性跑全部，不参与 DAG 校验）

@@ -2,7 +2,7 @@
 // 💰 每 15 场 1 次 LLM；没有分析摘要的会议跳过（等有摘要后下次再起）。
 // 原标题备份到 metadata.originalTitle，metadata.titleSource='summary'（可回滚，见 scripts/meetings/title-from-summary.ts）。
 import {
-  TITLE_SYSTEM_PROMPT, buildTitlePrompt, composeTitle, needsTopicTitle, parseTopicTitles, pickTitleDate, summaryDigest,
+  TITLE_SYSTEM_PROMPT, buildTitlePrompt, composeTitle, isGenericExportTitle, needsTopicTitle, parseTopicTitles, pickTitleDate, summaryDigest, titleProtected, titleVariant,
 } from './summaryTitle.js';
 
 export interface TitleDb {
@@ -34,11 +34,12 @@ export async function applySummaryTitles(
   if (!ws) throw new Error('applySummaryTitles: workspaceId is required');
   const r = await db.query(
     `SELECT a.id::text AS id, a.title, v.meeting_date, a.metadata->>'filename' AS filename, a.metadata->>'occurred_at' AS occurred_at,
-            a.metadata->'analysis'->'summary' AS summary
+            a.metadata->'analysis'->'summary' AS summary,
+            jsonb_build_object('titleSource',a.metadata->'titleSource','titleLocked',a.metadata->'titleLocked','manualTitle',a.metadata->'manualTitle') AS title_meta
        FROM v_mn_meeting v JOIN assets a ON a.id::text = v.id::text
       WHERE a.workspace_id = $1::uuid AND (a.metadata->>'titleSource') IS DISTINCT FROM 'summary'
       ORDER BY v.meeting_date NULLS LAST, a.id`, [ws]);
-  const generic = r.rows.filter((x: any) => needsTopicTitle(String(x.title ?? '')));
+  const generic = r.rows.filter((x: any) => !titleProtected(x.title_meta) && isGenericExportTitle(String(x.title ?? '')));
   const all = generic.map((x: any) => ({ ...x, digest: summaryDigest(x.summary) })).filter((x: any) => x.digest);
   const list = opts.limit && opts.limit > 0 ? all.slice(0, opts.limit) : all;
   const out: ApplySummaryTitlesResult = {
@@ -59,17 +60,19 @@ export async function applySummaryTitles(
     const titles = parseTopicTitles(raw, keys);
     for (const [k, b] of batch.entries()) {
       const topic = titles[keys[k]];
-      if (!topic) { out.rejected.push({ id: b.id, title: String(b.title ?? '') }); continue; }
-      const next = composeTitle(pickTitleDate({ title: b.title, filename: b.filename, occurredAt: b.occurred_at, meetingDate: b.meeting_date }), topic);
+      if (!topic || needsTopicTitle(topic)) { out.rejected.push({ id: b.id, title: String(b.title ?? '') }); continue; }
+      const next = composeTitle(pickTitleDate({ title: b.title, filename: b.filename, occurredAt: b.occurred_at, meetingDate: b.meeting_date }), topic) + titleVariant(b.title);
       out.renamed.push({ id: b.id, title: String(b.title ?? ''), next });
       if (!opts.execute) continue;
       const u = await db.query(
         `UPDATE assets SET title = $3,
                 metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
-                  'originalTitle', COALESCE(metadata->>'originalTitle', metadata->>'filename', title),
+                  'originalTitle', COALESCE(metadata->>'originalTitle', title),
                   'titleSource', 'summary', 'titleTopic', $4::text)
-          WHERE id::text = $1 AND workspace_id = $2::uuid AND (metadata->>'titleSource') IS DISTINCT FROM 'summary'`,
-        [b.id, ws, next, topic]);
+          WHERE id::text = $1 AND workspace_id = $2::uuid AND title = $5
+            AND lower(coalesce(metadata->>'titleSource','')) <> ALL(ARRAY['summary','user','human','manual','edited','人工'])
+            AND coalesce(metadata->>'titleLocked','false') <> 'true' AND coalesce(metadata->>'manualTitle','false') <> 'true'`,
+        [b.id, ws, next, topic, b.title]);
       out.written += u.rowCount ?? 0;
     }
   }

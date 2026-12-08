@@ -56,7 +56,8 @@ export interface TopicDecisionItem {
 export interface TopicStanceCard {
   personId: string | null;
   name: string;
-  stance: 'support' | 'oppose' | 'reserved' | 'mixed';
+  stance: 'support' | 'oppose' | 'reserved' | 'mixed' | 'stated';
+  positions?: Array<{ id: string; text: string; reported: boolean; anchors: number[] }>;
   claims: Array<{ id: string; text: string; kind: 'decision' | 'judgment'; anchors: number[] }>;
   concerns: Array<{ id: string; text: string; kind: 'tension' | 'counterfactual' | 'risk'; anchors: number[] }>;
   openQuestions: Array<{ id: string; text: string; status: string; anchors: number[] }>;

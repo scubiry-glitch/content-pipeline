@@ -42,6 +42,7 @@ const DECISION_STATE_STYLE: Record<string, { label: string; bg: string; fg: stri
 };
 
 const STANCE_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
+  stated:   { label: '已表态', bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
   support:  { label: '推进 / 支持', bg: 'rgba(16,185,129,0.12)', fg: '#047857' },
   oppose:   { label: '质疑 / 顾虑', bg: 'rgba(220,38,38,0.12)',  fg: '#b91c1c' },
   mixed:    { label: '双向权衡',    bg: 'rgba(245,158,11,0.14)', fg: '#b45309' },
@@ -399,6 +400,11 @@ export function TopicBriefCard({
                           {s.concerns.map((c) => c.text).join('；')}
                         </div>
                       )}
+                      {s.positions?.map((p) => (
+                        <div key={p.id + ':' + p.text} style={{ fontSize: 12, color: 'var(--ink-2, #334155)' }}>
+                          <strong>{p.reported ? '转述' : '立场引文'}</strong>　{p.text}
+                        </div>
+                      ))}
                       {s.openQuestions.length > 0 && (
                         <div style={{ fontSize: 12, color: '#92400e' }}>
                           <strong>待澄清：</strong>

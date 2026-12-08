@@ -10,11 +10,14 @@ import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge, momentToText, mo
 import { CrossAxisLinkInline } from './_axisShared';
 import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis, normalizeTensionMoments } from './_apiAdapters';
+import { tensionPositions } from './_tensionPositions';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { MeetingChatDrawer } from './MeetingChatDrawer';
 import { useIsMobile } from '../_useIsMobile';
 
 type PFn = (id: string) => Participant;
+
+const NO_QUOTE_NOTE = '这份分析尚缺可归属到该方的立场或引文。';
 
 // 张力/共识的 between_ids 可能引用已被花名册重建替换的旧 person UUID（跨会议约 12 个悬空 id、
 // 波及 41 场），LEFT JOIN 解析为 NULL。永不把裸 UUID 当人名显示，兜底成中性占位。
@@ -136,31 +139,7 @@ function WBTension({ a, selected, setSelected, isMock, P = defaultP, interp, onA
           const between = t.between ?? [];
           const p1 = between.length > 0 ? P(between[0]) : null;
           const p2 = between.length > 1 ? P(between[1]) : null;
-          // 立场文本来源优先级（fixture 用「；」分隔, API 用「;」/逗号 + moments）：
-          //   1) summary 用「；」/「;」/「。」可拆成两半 → 直接对半分
-          //   2) moments 里抽 "<name>:「quote」" 形式按 P(pid).name 前缀匹配
-          //   3) summary 第一句给 p1, 第二句兜底
-          const stanceText = (() => {
-            const s = String(t.summary ?? '');
-            // 先尝试 ；/ ; / 。 三种分隔
-            const m = s.split(/[；;]\s*/);
-            if (m.length >= 2) return [m[0], m.slice(1).join('；').trim()] as const;
-            // 从 moments 里抽 per-person 引用
-            const quoteFor = (name: string): string => {
-              if (!name) return '';
-              for (const mom of (t.moments ?? [])) {
-                const speaker = momentSpeaker(mom);
-                if (!speaker) continue;
-                if (speaker.includes(name) || name.includes(speaker)) return momentBody(mom);
-              }
-              return '';
-            };
-            const q1 = p1 ? quoteFor(p1.name) : '';
-            const q2 = p2 ? quoteFor(p2.name) : '';
-            if (q1 || q2) return [q1, q2] as const;
-            // 最后兜底：summary 全文给 p1
-            return [s, ''] as const;
-          })();
+          const stanceText = tensionPositions(t.summary ?? '', t.moments ?? [], [p1, p2]);
           return (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
@@ -197,8 +176,8 @@ function WBTension({ a, selected, setSelected, isMock, P = defaultP, interp, onA
                 alignItems: 'stretch', marginBottom: 20,
               }}>
                 {p1 ? (
-                  <Stance p={p1} stance={`${p1.name} 立场`} text={stanceText[0] || '（无对应引用段落）'} tone="accent" />
-                ) : <div />}
+                  <Stance p={p1} stance={`${p1.name} 立场`} text={stanceText[0] || NO_QUOTE_NOTE} tone="accent" />
+                ) : <div style={{ alignSelf: 'center', color: 'var(--ink-3)' }}>这条记录尚未关联到可辨认的一方。</div>}
                 <div style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   ...(isMobile ? { padding: '4px 0' } : {}),
@@ -212,8 +191,8 @@ function WBTension({ a, selected, setSelected, isMock, P = defaultP, interp, onA
                   }}>vs</div>
                 </div>
                 {p2 ? (
-                  <Stance p={p2} stance={`${p2.name} 立场`} text={stanceText[1] || '（无对应引用段落）'} tone="teal" />
-                ) : <div />}
+                  <Stance p={p2} stance={`${p2.name} 立场`} text={stanceText[1] || NO_QUOTE_NOTE} tone="teal" />
+                ) : <div style={{ alignSelf: 'center', color: 'var(--ink-3)' }}>这条记录尚未关联到可辨认的对方。</div>}
               </div>
               <p style={{ fontSize: 14, lineHeight: 1.65, color: 'var(--ink-2)', fontFamily: 'var(--serif)' }}>
                 {t.summary}
@@ -985,7 +964,6 @@ export function VariantWorkbench() {
 
           <div style={{ padding: '22px 16px 10px', display: 'flex', alignItems: 'center', gap: 6 }}>
             <SectionLabel>专家栈 Experts</SectionLabel>
-            {!usingMock && <MockBadge />}
           </div>
           <div style={{ padding: '0 10px', display: 'flex', flexDirection: 'column', gap: 6, overflowY: 'auto' }}>
             {usingMock ? (
@@ -1111,7 +1089,7 @@ export function VariantWorkbench() {
           <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--line)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <SectionLabel>原文锚点 Evidence</SectionLabel>
-              {!usingMock && <MockBadge />}
+              {usingMock && <MockBadge />}
             </div>
             <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>
               每一条分析都回溯到 2-3 个原文段落
@@ -1148,16 +1126,17 @@ export function VariantWorkbench() {
                 · cross_view  → claim 的发言（claimBy + claim）+ responses
                 · 其他 dim 暂无逐句锚点，显示提示。 */}
             {!usingMock && (() => {
-              const blocks: Array<{ who: string; text: string; tag?: string }> = [];
+              const blocks: Array<{ who: string; name?: string; text: string; tag?: string }> = [];
               if (dim === 'tension') {
                 const t = a.tension.find((x) => x.id === selectedT) ?? a.tension[0];
                 for (const raw of (t?.moments ?? [])) {
                   const speaker = momentSpeaker(raw) || '?';
                   const quote = momentBody(raw);
                   if (!quote) continue;
-                  // 通过名字反查 pid（apiParticipants 名字前缀匹配）
-                  const pid = apiParticipants.find((pp) => pp.name && (pp.name.includes(speaker) || speaker.includes(pp.name)))?.id ?? '?';
-                  blocks.push({ who: pid, text: quote, tag: t?.id });
+                  // 通过名字反查 pid（apiParticipants 名字前缀匹配）；匹配不到时保留原始标签直接展示（机构侧标签等），
+                  // 不再回退成「参会人」——那会把「江苏银行拟定/吉利反馈」这类真实方名丢掉
+                  const hit = apiParticipants.find((pp) => pp.name && (pp.name.includes(speaker) || speaker.includes(pp.name)));
+                  blocks.push({ who: hit?.id ?? speaker, name: hit ? undefined : speaker, text: quote, tag: t?.id });
                 }
               } else if (dim === 'new_cognition') {
                 for (const n of a.newCognition) {
@@ -1183,7 +1162,9 @@ export function VariantWorkbench() {
                 );
               }
               return blocks.map((b, i) => {
-                const p = P(b.who);
+                const p = b.name
+                  ? { id: b.who, name: b.name, role: '', initials: b.name.slice(0, 1), tone: 'neutral' as const, speakingPct: 0 }
+                  : P(b.who);
                 return (
                   <div key={i} style={{
                     borderLeft: '2px solid var(--accent)', paddingLeft: 12,

@@ -40,6 +40,14 @@ describe('GET /runs/:id/staged-report', () => {
     expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM mn_runs'), [runId]);
   });
 
+  it('展示该次运行的产出质检回执', async () => {
+    const qualityGate = { runId, version: 'staged-quality@v1', level: 'review', checks: { title: { state: 'needs_review' } } };
+    await register([{ id: runId, state: 'running', metadata: { mode: 'staged', qualityGate } }]);
+    const res = await app.inject({ url, headers });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().qualityGate).toEqual(qualityGate);
+  });
+
   it('兼容没有 staged 元数据的旧运行', async () => {
     await register([{ id: runId, state: 'succeeded' }]);
     const res = await app.inject({ url, headers });

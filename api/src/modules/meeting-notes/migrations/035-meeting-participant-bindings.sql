@@ -28,30 +28,32 @@ CREATE INDEX IF NOT EXISTS idx_mn_meeting_participants_confirmed_person
   ON mn_meeting_participants(confirmed_person_id);
 
 -- 从历史 metadata.participants 回填本场观察到的参会人标签
+-- DISTINCT ON：同场同 normalize 后的重复标签只取一条，防 ON CONFLICT 同行两次报 21000 卡启动
 INSERT INTO mn_meeting_participants (meeting_id, raw_label, normalized_label, label_kind, role, occurrences, metadata)
-SELECT
-  a.id,
-  p.raw_label,
-  p.normalized_label,
+SELECT DISTINCT ON (src.meeting_id, src.normalized_label)
+  src.meeting_id,
+  src.raw_label,
+  src.normalized_label,
   CASE
-    WHEN p.normalized_label ~* '^(说话人|speaker)\s*[0-9]+$' THEN 'generic_asr'
+    WHEN src.normalized_label ~* '^(说话人|speaker)\s*[0-9]+$' THEN 'generic_asr'
     ELSE 'named'
   END,
-  p.role,
+  src.role,
   1,
   jsonb_build_object('seededFrom', 'assets.metadata.participants')
-FROM assets a
-CROSS JOIN LATERAL (
+FROM (
   SELECT
+    a.id AS meeting_id,
     COALESCE(NULLIF(trim(x->>'name'), ''), trim(x::text, '"')) AS raw_label,
     NULLIF(trim(regexp_replace(COALESCE(NULLIF(trim(x->>'name'), ''), trim(x::text, '"')), '[（(][^）)]*[)）]', '', 'g')), '') AS normalized_label,
     NULLIF(trim(x->>'role'), '') AS role
-  FROM jsonb_array_elements(COALESCE(a.metadata->'participants', '[]'::jsonb)) x
-) p
-WHERE p.raw_label IS NOT NULL
-  AND p.raw_label <> ''
-  AND p.normalized_label IS NOT NULL
-  AND p.normalized_label <> ''
+  FROM assets a
+  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(a.metadata->'participants', '[]'::jsonb)) x
+) src
+WHERE src.raw_label IS NOT NULL
+  AND src.raw_label <> ''
+  AND src.normalized_label IS NOT NULL
+  AND src.normalized_label <> ''
 ON CONFLICT (meeting_id, normalized_label)
 DO UPDATE SET
   raw_label = EXCLUDED.raw_label,
@@ -87,18 +89,26 @@ DO UPDATE SET
 
 -- 没有 metadata.participants、但 unresolved mentions 里已有的，也建出本场 review 记录
 INSERT INTO mn_meeting_participants (meeting_id, raw_label, normalized_label, label_kind, occurrences, metadata)
-SELECT
-  um.meeting_id::text,
-  um.raw_name,
-  um.normalized_name,
+SELECT DISTINCT ON (src.meeting_id, src.normalized_label)
+  src.meeting_id::text,
+  src.raw_name,
+  src.normalized_label,
   CASE
-    WHEN um.normalized_name ~* '^(说话人|speaker)\s*[0-9]+$' THEN 'generic_asr'
+    WHEN src.normalized_label ~* '^(说话人|speaker)\s*[0-9]+$' THEN 'generic_asr'
     ELSE 'unknown'
   END,
-  um.occurrences,
+  src.occurrences,
   jsonb_build_object('seededFrom', 'mn_unresolved_mentions')
-FROM mn_unresolved_mentions um
-WHERE um.meeting_id IS NOT NULL
+FROM (
+  SELECT DISTINCT ON (um.meeting_id, um.normalized_name)
+    um.meeting_id,
+    um.raw_name,
+    um.normalized_name AS normalized_label,
+    um.occurrences
+  FROM mn_unresolved_mentions um
+  WHERE um.meeting_id IS NOT NULL
+  ORDER BY um.meeting_id, um.normalized_name, um.occurrences DESC
+) src
 ON CONFLICT (meeting_id, normalized_label)
 DO UPDATE SET
   occurrences = GREATEST(mn_meeting_participants.occurrences, EXCLUDED.occurrences),

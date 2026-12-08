@@ -36,14 +36,15 @@ export async function loadEntityCandidates(
 }
 
 export interface StagedInput {
-  asset: { id: string; title: string | null; content: string; metadata: any; workspace_id: string | null };
+  asset: { id: string; title: string | null; content: string; metadata: any; workspace_id: string | null; page_version: string };
   roster: PersonRoster | null;
   stage0: Stage0Result;
 }
 
 export async function prepareStagedInput(deps: MeetingNotesDeps, meetingId: string): Promise<StagedInput> {
   const a = await deps.db.query(
-    `SELECT id, title, content, metadata, workspace_id
+    `SELECT id, title, content, metadata, workspace_id,
+            md5(jsonb_build_array(metadata->'analysis', metadata->'participants')::text) AS page_version
        FROM assets
       WHERE id = $1 AND content IS NOT NULL AND length(content) > 0`,
     [meetingId],

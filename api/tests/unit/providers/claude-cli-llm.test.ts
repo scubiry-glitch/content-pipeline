@@ -57,4 +57,20 @@ describe('ClaudeCliLLMProvider', () => {
     const p = new ClaudeCliLLMProvider({ exec: fakeExec({ is_error: true, result: 'rate limited' }) });
     await expect(p.generate('x', {})).rejects.toThrow(/rate limited/);
   });
+
+  it('从事件数组读取最后一条 result 的正文和用量', async () => {
+    const p = new ClaudeCliLLMProvider({ exec: fakeExec([
+      { type: 'result', result: 'earlier' }, { type: 'assistant' }, OK, { type: 'system' },
+    ]) });
+    const r = await p.generate('x');
+    expect(r.content).toBe(OK.result);
+    expect(r.usage?.outputTokens).toBe(20);
+  });
+
+  it('拒绝缺少 result 的事件列表和空正文', async () => {
+    const events = new ClaudeCliLLMProvider({ exec: fakeExec([{ type: 'assistant' }]) });
+    await expect(events.generate('x')).rejects.toThrow('缺少结果对象');
+    const empty = new ClaudeCliLLMProvider({ exec: fakeExec({ type: 'result', result: ' ' }) });
+    await expect(empty.generate('x')).rejects.toThrow('结果正文为空');
+  });
 });

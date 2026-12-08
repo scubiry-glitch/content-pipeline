@@ -91,9 +91,13 @@ export class ClaudeCliLLMProvider extends LLMProvider {
       const timeout = Number(process.env.MN_STAGED_CLAUDE_TIMEOUT_MS ?? 600_000);
       const raw = await this.exec(process.env.CLAUDE_CLI_BIN?.trim() || 'claude', args, stdin || ' ', oauthEnv(), timeout);
       let j: any;
-      try { j = JSON.parse(raw); } catch { throw new Error(`claude CLI 输出不是 JSON：${raw.slice(0, 200)}`); }
+      try { j = JSON.parse(raw); } catch { throw new Error('claude CLI 输出不是 JSON'); }
+      // Some CLI configurations emit the full event list, including the final result.
+      if (Array.isArray(j)) j = j.reverse().find((event) => event?.type === 'result');
+      if (!j || typeof j !== 'object') throw new Error('claude CLI 缺少结果对象');
       if (j.is_error) throw new Error(`claude CLI error: ${String(j.result ?? j.subtype ?? 'unknown').slice(0, 300)}`);
-      return { content: String(j.result ?? ''), model, usage: normalizeAnthropicUsage(j.usage) };
+      if (typeof j.result !== 'string' || !j.result.trim()) throw new Error('claude CLI 结果正文为空');
+      return { content: j.result, model, usage: normalizeAnthropicUsage(j.usage) };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

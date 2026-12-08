@@ -14,6 +14,8 @@
 //
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
 
+import { createHash } from 'node:crypto';
+import { checkMeetingQuality, persistQualityGate, gateSummaryLine, type QualityGateResult } from './qualityGate.js';
 import type { MeetingNotesDeps } from '../../types.js';
 import type { Stage0Result } from './stage0.js';
 import { ENTITY_REGISTRY_TYPES, prepareStagedInput } from './stagedInput.js';
@@ -58,6 +60,7 @@ export interface StagedRunResult {
   stage3: Stage3Result | null;
   /** Stage 5 结果；关闭或出错时为 null */
   stage5: Stage5Result | null;
+  qualityGate: QualityGateResult;
 }
 
 export { ENTITY_REGISTRY_TYPES };
@@ -112,6 +115,7 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
   // ── Stage 0 ──────────────────────────────────────────────
   await ctx.writeStep('ingest', 0.1, 'staged · Stage 0 准备上下文');
   const { asset, roster, stage0 } = await prepareStagedInput(deps, ctx.meetingId);
+  const sourceHash = createHash('sha256').update(asset.content).digest('hex');
 
   await mergeStagedMetadata(deps, ctx.runId, {
     stage0: {
@@ -334,6 +338,8 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
         stage3: stage3 as Stage3Result | null,
         roster,
         wikiRoot: ctx.wikiRoot ?? null,
+        expectedPage: { sourceHash, version: asset.page_version },
+        assetMetadata: asset.metadata,
       });
       stage5 = s5;
       await mergeStagedMetadata(deps, ctx.runId, {
@@ -352,9 +358,14 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
     }
   }
 
+  const wsId = asset.workspace_id ? String(asset.workspace_id) : null;
+  const qualityGate = await checkMeetingQuality(deps.db, { runId: ctx.runId, meetingId: ctx.meetingId, workspaceId: wsId,
+    sourceHash, stage0, stage3, writeStatus: process.env.MN_STAGED_STAGE5 === '0' ? 'disabled' : stage5?.stats.analysis ?? 'failed' });
+  if (!await persistQualityGate(deps.db, qualityGate)) throw new Error('staged：本次会议运行的质检回执未写入');
+  await ctx.writeStep('render', 1, `staged · 产出质检 ${qualityGate.level} · ${gateSummaryLine(qualityGate)}`);
+
   // ── relation.changed & meeting.analyzed：经 outbox 投递 ──
   const s3Edges = (stage3 as Stage3Result | null)?.persisted?.relations?.written ?? 0;
-  const wsId = asset.workspace_id ? String(asset.workspace_id) : null;
   await emitRelationChanged(deps, {
     workspaceId: wsId,
     meetingIds: [ctx.meetingId, ...replayedMeetings],
@@ -369,7 +380,7 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
 
   await recordPromptCacheUsage(deps, ctx.runId);
 
-  return { stage0, stage1, stage4, persisted, stage2, stage3, stage5 };
+  return { stage0, stage1, stage4, persisted, stage2, stage3, stage5, qualityGate };
 }
 
 /** 把本 run 的前缀缓存命中量写进 metadata.staged.promptCache（provider 不报告时为 0）；失败不影响 run */

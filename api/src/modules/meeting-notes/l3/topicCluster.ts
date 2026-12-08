@@ -6,6 +6,7 @@ import type {
   RawAssumptionRow,
   RawCommitmentRow,
   RawDecisionRow,
+  RawTensionRow,
   TopicAssemblyInput,
   TopicBrief,
   TopicBriefsResult,
@@ -40,6 +41,38 @@ export function bigramJaccard(a: string, b: string): number {
 function toAnchors(v: unknown): number[] {
   if (!Array.isArray(v)) return [];
   return Array.from(new Set(v.map((x) => Number(x)).filter((n) => Number.isFinite(n) && n >= 0))).sort((a, b) => a - b);
+}
+
+function attributedPositions(t: RawTensionRow) {
+  const ids = t.between_ids ?? [];
+  const names = t.between_names ?? [];
+  const positions: Array<{ index: number; text: string; reported: boolean; anchors: number[] }> = [];
+  for (const moment of Array.isArray(t.moments) ? t.moments : []) {
+    let speaker: string, text: string, reported = false, turn: number | undefined;
+    if (typeof moment === 'string') {
+      const match = /^([^:：\n]+?)(?:\s*[（(]#t(\d+)[)）])?\s*[:：]\s*(.+)$/su.exec(moment.trim());
+      if (!match) continue;
+      speaker = match[1].trim();
+      text = match[3].trim();
+      if (match[2]) turn = Number(match[2]);
+      if (/^转述[:：]/u.test(text)) { reported = true; text = text.slice(3).trim(); }
+    } else if (moment && typeof moment === 'object') {
+      speaker = String(moment.who || moment.by || '').trim();
+      const body = moment.quote || moment.text;
+      if (typeof body !== 'string') continue;
+      text = body.trim();
+      reported = moment.reported === true;
+      if (Number.isInteger(moment.turn)) turn = moment.turn;
+    } else continue;
+    if (!speaker || !text) continue;
+    const matches = names.flatMap((name, i) => name && (name === speaker || ids[i] === speaker) ? [i] : []);
+    if (matches.length !== 1) continue;
+    const index = matches[0];
+    if (!positions.some(p => p.index === index && p.text === text)) {
+      positions.push({ index, text, reported, anchors: turn === undefined ? [] : toAnchors([turn]) });
+    }
+  }
+  return positions.filter(p => !positions.some(other => other.index !== p.index && other.text === p.text));
 }
 
 function toIsoDate(v: string | Date | null | undefined): string | null {
@@ -102,7 +135,7 @@ function mapCommitment(c: RawCommitmentRow) {
 export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResult {
   const allMetaRows: ViewMetaRowLike[] = [
     ...input.decisions, ...input.commitments, ...input.assumptions,
-    ...input.questions, ...input.risks, ...input.judgments,
+    ...input.questions, ...input.risks, ...input.judgments, ...input.tensions, ...input.counterfactuals,
   ];
 
   const uf = new UnionFind();
@@ -215,7 +248,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
     const tens = members.filter((m) => m.kind === 'tension').map((m) => tenMap.get(m.id)!).filter(Boolean);
     const cfs = members.filter((m) => m.kind === 'counterfactual').map((m) => cfMap.get(m.id)!).filter(Boolean);
 
-    const title = decs[0]?.title ?? tens[0]?.topic ?? qs[0]?.text ?? risks[0]?.text ?? cmts[0]?.text ?? asms[0]?.text ?? jdgs[0]?.text ?? `议题 #${idx}`;
+    const title = decs[0]?.title ?? tens[0]?.topic ?? qs[0]?.text ?? risks[0]?.text ?? cmts[0]?.text ?? asms[0]?.text ?? jdgs[0]?.text ?? cfs[0]?.rejected_path ?? `议题 #${idx}`;
     const summary = decs[0]?.rationale || tens[0]?.summary || (decs.length > 0 ? `形成 ${decs.length} 项决议，承接 ${cmts.length} 项承诺` : '') || (qs.length > 0 ? `存在 ${qs.length} 项待澄清问题` : '') || title;
 
     const tagSet = new Set<string>();
@@ -249,7 +282,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       const key = personId ? `pid:${personId}` : `name:${cleanName}`;
       return stanceMap.get(key) ?? stanceMap.set(key, {
         personId: personId ?? null, name: cleanName, stance: 'reserved',
-        claims: [], concerns: [], openQuestions: [], progress: [],
+        claims: [], concerns: [], positions: [], openQuestions: [], progress: [],
       }).get(key)!;
     };
 
@@ -263,9 +296,9 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       ensurePerson(cf.rejected_by_person_id, cf.rejected_by_name).concerns.push({ id: cf.id, text: cf.rejected_path, kind: 'counterfactual', anchors: toAnchors(cf.anchor_turns) });
     }
     for (const t of tens) {
-      const names = Array.isArray(t.between_names) && t.between_names.length > 0 ? t.between_names : ['相关方'];
-      const ids = Array.isArray(t.between_ids) ? t.between_ids : [];
-      names.forEach((nm, i) => ensurePerson(ids[i] ?? null, nm).concerns.push({ id: t.id, text: t.summary || t.topic || '存在分歧张力', kind: 'tension', anchors: [] }));
+      for (const { index, text, reported, anchors } of attributedPositions(t)) {
+        ensurePerson(t.between_ids?.[index], t.between_names?.[index]).positions.push({ id: t.id, text, reported, anchors });
+      }
     }
     for (const q of qs) if (q.owner_person_id || q.owner_name) {
       ensurePerson(q.owner_person_id, q.owner_name).openQuestions.push({ id: q.id, text: q.text, status: q.status, anchors: toAnchors(q.anchor_turns) });
@@ -279,7 +312,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
     const stances = [...stanceMap.values()].map((s) => {
       const hasClaims = s.claims.length > 0 || s.progress.length > 0;
       const hasConcerns = s.concerns.length > 0;
-      s.stance = hasClaims && hasConcerns ? 'mixed' : hasClaims ? 'support' : hasConcerns ? 'oppose' : 'reserved';
+      s.stance = hasClaims && hasConcerns ? 'mixed' : hasClaims ? 'support' : hasConcerns ? 'oppose' : s.positions.length ? 'stated' : 'reserved';
       return s;
     });
 
@@ -300,7 +333,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       anchors: toAnchors(r.anchor_turns),
     }));
 
-    const topicRows: ViewMetaRowLike[] = [...decs, ...cmts, ...asms, ...qs, ...risks, ...jdgs];
+    const topicRows: ViewMetaRowLike[] = [...decs, ...cmts, ...asms, ...qs, ...risks, ...jdgs, ...tens, ...cfs];
     const proposedRelationCount = topicRows.reduce((s, r) => s + Number(r.proposed_relation_count ?? 0), 0);
     const unownedCount = cmts.filter((c) => Boolean(c.unowned ?? !c.person_id)).length;
     const anchors = Array.from(new Set([
@@ -308,6 +341,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       ...formattedDecisions.flatMap((x) => [...x.anchors, ...x.commitments.flatMap((c) => c.anchors)]),
       ...formattedQuestions.flatMap((x) => x.anchors),
       ...formattedRisks.flatMap((x) => x.anchors),
+      ...stances.flatMap((s) => s.positions.flatMap((p) => p.anchors)),
     ])).sort((a, b) => a - b);
 
     topics.push({

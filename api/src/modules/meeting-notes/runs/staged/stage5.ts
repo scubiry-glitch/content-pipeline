@@ -18,6 +18,10 @@ import { join } from 'node:path';
 import type { MeetingNotesDeps } from '../../types.js';
 import { safeJsonParse } from '../../axes/_shared.js';
 import { normalizeName } from '../../parse/nameNormalize.js';
+import { groundedTitle, saveStagedTitle, titleNames, type TitlePhrase, type TitleStatus } from '../../titles/stagedTitle.js';
+import { needsTopicTitle, titleProtected } from '../../titles/summaryTitle.js';
+import { readConfirmedMeetingPeople } from '../../l3/meetingViewRows.js';
+import { quoteMatches } from './stage4.js';
 import {
   composeAnalysisFromAxes,
   persistAnalysisToAsset,
@@ -35,12 +39,12 @@ import {
   type WikiFrontmatter,
   type WikiBlockMeta,
 } from '../../../../kernel/wiki/index.js';
-import type { Stage0Result } from './stage0.js';
+import { hasAttendanceEvidence, type Stage0Result } from './stage0.js';
 import type { ResolvedSkeleton, ResolveResult } from './stage15.js';
 import type { Stage3Output, Stage3Result, S3Ref } from './stage3.js';
 import type { Stage3Branch } from './prompts/interpret.js';
 
-export const STAGE5_PROMPT_VERSION = 'stage5@v1';
+export const STAGE5_PROMPT_VERSION = 'stage5@v2';
 const GEN = 'staged';
 
 // ---------- 人物 ----------
@@ -104,11 +108,24 @@ const toDate = (v: unknown): string => {
   return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : '—';
 };
 
-function speakerOfQuote(stage0: Pick<Stage0Result, 'turns'> | null, anchors: number[], quote: string): string {
+function speakerOfQuote(stage0: Pick<Stage0Result, 'turns' | 'speakers'> | null, anchors: number[], quote: string): string {
   if (!stage0) return '';
-  const turns = anchors.map((n) => stage0.turns.find((t) => t.n === n)).filter(Boolean) as Stage0Result['turns'];
-  const hit = turns.find((t) => t.text.includes(quote)) ?? turns[0];
-  return s(hit?.speaker);
+  const hits = stage0.turns.filter(t => anchors.includes(t.n) && quoteMatches(quote, [t.text]));
+  const speakers = new Set(hits.map(t => t.speaker));
+  if (speakers.size !== 1) return '';
+  return stage0.speakers.find(person => person.key === hits[0].speaker)?.label || '';
+}
+
+/** 把原始说话人标签规范化成花名册规范名（别名→canonical）；解析不出则原样返回 */
+function canonName(people: PersonResolver, label: string): string {
+  const l = s(label);
+  if (!l) return '';
+  try {
+    const id = people.idOf({ name: l } as any);
+    const canon = id ? people.nameById(id) : '';
+    if (canon && !/^[0-9a-f]{8}-[0-9a-f]{4}/i.test(canon)) return canon;
+  } catch { /* 解析失败用原始标签 */ }
+  return l;
 }
 
 export interface RenderAnalysisArgs {
@@ -117,14 +134,61 @@ export interface RenderAnalysisArgs {
   stage3: Stage3Output | null;
   okBranches: Stage3Branch[];
   people: PersonResolver;
-  stage0?: Pick<Stage0Result, 'turns'> | null;
+  stage0?: Pick<Stage0Result, 'turns' | 'speakers'> | null;
   runId?: string;
 }
 
 export function renderStagedAnalysis(args: RenderAnalysisArgs): AnalysisObject {
   const { base, skeleton: sk, people } = args;
+  console.log('[stage5] renderStagedAnalysis v3 loaded · speakers=', args.stage0?.speakers?.length ?? 0, 's3people=', args.stage3?.people?.length ?? 0);
   const ok = (b: Stage3Branch) => !!args.stage3 && args.okBranches.includes(b);
   const o = args.stage3;
+
+  // 参会人：stage0.speakers（有 personId 用规范名，否则用规范化后的标签）
+  // 过滤：纪要小节标题误判的伪 speaker（「关键决策：」等冒号行被当成说话人）
+  const SECTION_HINT = /(会议图片|引用|决策|问题|依据|议程|纪要|记录|总结|摘要|名单|出席|参会|背景|目标|议题|结论|风险|行动|下一步|备注|附[件录]|开场|收尾|要点)/;
+  // 匿名说话人标签 → 真名绑定：Stage 3 LLM 从上下文推断的 speakerLabels（说话人1 → 赵一濛）
+  const labelBinding = new Map<string, string>();
+  for (const p of o?.people ?? []) {
+    const nm = canonName(people, s(p.person.name));
+    if (!nm) continue;
+    for (const lb of p.speakerLabels ?? []) {
+      const speaker = args.stage0?.speakers.find(s => s.label === lb);
+      const source = args.stage0;
+      if (!source || !speaker || labelBinding.has(lb)) continue;
+      if (source.turns.some(t => t.speaker === speaker.key && (t.text.includes('我是' + nm) || t.text.includes('我叫' + nm)))) labelBinding.set(lb, nm);
+    }
+  }
+  const seenP = new Set<string>();
+  const participants: Array<{ id: string; name: string }> = [];
+  for (const sp of args.stage0?.speakers ?? []) {
+    if (!sp.personId && !(sp.speakingPct > 0)) continue;
+    const rawName = sp.personId ? people.nameById(sp.personId)
+      : labelBinding.get(sp.label) || canonName(people, sp.label) || '';
+    if (rawName && SECTION_HINT.test(rawName)) continue;
+    const name = rawName;
+    const id = sp.personId ?? (people.idOf({ name }) || name);
+    if (!name || seenP.has(id) || seenP.has(name)) continue;
+    seenP.add(id);
+    seenP.add(name);
+    participants.push({ id, name });
+  }
+  // 回退与合并：纪要类无逐字标签（stage0 speakers 全空/全零）→ 用 Stage 3 识别人；
+  // 逐字稿匿名标签（说话人1-5）无法解析真名时 → 用 Stage 3 LLM 从上下文推断的真名补齐（去重合并）。
+  // 过滤：纪要小节标题误判成人名（「关键决策」「问题」「会议图片引用」「决策依据」等）
+  const speakerCount = (args.stage0?.speakers ?? []).length;
+  for (const p of o?.people ?? []) {
+    if (participants.length >= Math.max(speakerCount + 2, 4)) break; // 防幻觉人物刷屏
+    // 只补「实际发言」的人（有发言质量或样例引文），被点名未到场的不计
+    if (p.speechQuality == null && (p.sampleQuotes?.length ?? 0) === 0) continue;
+    const name = canonName(people, s(p.person.name));
+    if (!name || seenP.has(name) || (args.stage0 && !hasAttendanceEvidence(args.stage0, name))) continue;
+    if (name.length > 12 || SECTION_HINT.test(name) || /[纪要图片引用决策问题依据议程记录总结摘要名单出席参会]/.test(name)) continue;
+    seenP.add(name);
+    participants.push({ id: people.idOf({ name }) || name, name });
+  }
+  // 展示排序：真名在前，匿名标签（说话人N）在后
+  participants.sort((a, b) => Number(/^说话人\d+$/.test(a.name)) - Number(/^说话人\d+$/.test(b.name)));
 
   const tension = ok('tension')
     ? o!.tensions.map((t, i) => ({
@@ -133,9 +197,26 @@ export function renderStagedAnalysis(args: RenderAnalysisArgs): AnalysisObject {
         topic: s(t.topic),
         intensity: Math.max(0, Math.min(1, Number(t.intensity) || 0)),
         summary: s(t.summary),
-        moments: t.quote
-          ? [`${speakerOfQuote(args.stage0 ?? null, t.anchorTurns, t.quote) || people.nameOf(t.between[0])}：${t.quote}`.replace(/^：/, '')]
-          : [],
+        evidence: (t as any).evidence === 'inferred' ? 'inferred' : 'stated' as 'stated' | 'inferred',
+        inferredFrom: s((t as any).inferredFrom) || null,
+        ...(t.conflict ? { conflict: t.conflict } : {}),
+        ...(t.quotes?.length ? { positions: t.quotes.map(q => ({
+          who: people.idOf(q.side), turn: q.turn, quote: q.quote, stance: q.stance, reported: !!q.reported,
+        })) } : {}),
+        // moments：优先用双侧 quotes（每方一条，名字规范化），退回单 quote 锚点
+        moments: (() => {
+          const sideName = (ref: any): string => {
+            const n = s(ref?.name);
+            // 防线：对象被字符串化的「[object Object]」不是人名
+            const resolved = n && n !== '[object Object]' ? canonName(people, n) : '';
+            return resolved || people.nameOf(ref) || '';
+          };
+          const list = (t.quotes ?? []).map((q) => `${sideName(q.side)}：${q.reported ? '转述：' : ''}${q.quote}`.replace(/^：/, ''));
+          if (list.length > 0) return list;
+          return t.quote
+            ? [`${canonName(people, speakerOfQuote(args.stage0 ?? null, t.anchorTurns, t.quote))}：${t.quote}`.replace(/^：/, '')]
+            : [];
+        })(),
       }))
     : base?.tension ?? [];
 
@@ -166,7 +247,7 @@ export function renderStagedAnalysis(args: RenderAnalysisArgs): AnalysisObject {
     : base?.focusMap ?? [];
 
   const newCognition = ok('people')
-    ? o!.newCognition.map((n, i) => ({ id: `N${i + 1}`, who: people.idOf(n.person), before: s(n.before), after: s(n.after), trigger: s(n.trigger) }))
+    ? o!.newCognition.map((n, i) => ({ id: `N${i + 1}`, who: people.idOf(n.person), before: s(n.before), after: s(n.after), trigger: s(n.trigger), ...(n.evidence ? { evidence: n.evidence } : {}) }))
     : base?.newCognition ?? [];
 
   const titles = sk.decisions.map((d) => s(d.title)).filter(Boolean);
@@ -206,6 +287,7 @@ export function renderStagedAnalysis(args: RenderAnalysisArgs): AnalysisObject {
     focusMap,
     consensus,
     crossView,
+    participants,
     _generated: { by: 'staged', runId: args.runId, at: new Date().toISOString(), phase: 2 },
   };
 }
@@ -213,6 +295,7 @@ export function renderStagedAnalysis(args: RenderAnalysisArgs): AnalysisObject {
 // ---------- 叙述调用（tldr / SCQA / 决议叙述）----------
 
 export interface Narrative {
+  titlePhrases?: TitlePhrase[];
   tldr: string | null;
   decision: string | null;
   scqa: AnalysisSummaryScqa | null;
@@ -233,7 +316,7 @@ export function buildNarrativeInput(args: {
     assumptions: sk.assumptions.map((x) => ({ text: x.text, evidenceGrade: x.evidenceGrade })),
     openQuestions: sk.openQuestions.map((q) => q.text),
     risks: a.summary.risks,
-    tensions: a.tension.map((t) => ({ topic: t.topic, between: names(t.between), intensity: t.intensity, summary: t.summary })),
+    tensions: a.tension.map((t) => ({ topic: t.topic, between: names(t.between), intensity: t.intensity, summary: t.summary, evidence: (t as any).evidence ?? 'stated', inferredFrom: (t as any).inferredFrom ?? null })),
     consensus: a.consensus.map((c) => ({ kind: c.kind, text: c.text })),
     newCognition: a.newCognition.map((n) => ({ who: people.nameById(n.who), before: n.before, after: n.after })),
     metrics: a.summary.metrics,
@@ -243,6 +326,7 @@ export function buildNarrativeInput(args: {
 export function buildStage5Prompts(input: Record<string, unknown>): { system: string; user: string } {
   const system = [
     '你是会议叙述撰写器。只根据给定的结构化会议结果写叙述，不得引入结构化结果里没有的事实、人名或数字。',
+    ...(input.titleEvidence ? ['原标题过于笼统。可选 titlePhrases 数组，从 titleEvidence 的原文中逐字选一至两个最能区别本场的议题短语，每项 {turn,text}。优先主要讨论的问题或待决选择，保留条件和疑问，不把提议写成已定结论。避开人名、机构名和空泛动词。不确定就留空。'] : []),
     '输出一个 JSON 对象，字段：',
     '  "tldr": 不超过 50 字的一句话核心结论；',
     '  "scqa": {"situation": 背景, "complication": 冲突, "question": 核心问题, "answer": 会议给出的回答}，每项 1-3 句；',
@@ -338,7 +422,9 @@ export function parseNarrative(raw: string): Narrative | null {
           }
         : null;
     if (!tldr && !decision && !scqa) return null;
-    return { tldr, decision, scqa };
+    const titlePhrases = Array.isArray(o.titlePhrases) ? o.titlePhrases.filter((p: any) =>
+      p && typeof p.text === 'string' && Number.isInteger(p.turn)).slice(0, 4) : undefined;
+    return { tldr, decision, scqa, ...(titlePhrases ? { titlePhrases } : {}) };
   }
 
   // 2) 宽松键值兜底解析（处理截断 JSON 或 YAML/Markdown 键值形态，纯无结构文本仍返回 null 交由模板降级）
@@ -649,7 +735,10 @@ export function renderSourceEntry(args: {
   out.push('## 二、主要张力 · Tensions', '');
   if (a.tension.length === 0) out.push(NONE, '');
   for (const t of a.tension) {
-    out.push(`### ${t.id} · ${t.topic}`, '', `- 当事人：${t.between.map((x) => link(nm(x))).join(' / ') || '—'} · 强度 ${t.intensity.toFixed(2)}`);
+    const latent = (t as any).evidence === 'inferred';
+    const latentFrom = s((t as any).inferredFrom);
+    out.push(`### ${t.id} · ${t.topic}${latent ? ' · 推断' : ''}`, '', `- 当事人：${t.between.map((x) => link(nm(x))).join(' / ') || '—'} · 强度 ${t.intensity.toFixed(2)}${latent ? ' · 未言明的分歧' : ''}`);
+    if (latent && latentFrom) out.push(`- 推断依据：${latentFrom}`);
     if (t.summary) out.push('', t.summary);
     for (const m of t.moments) out.push(`- ${m}`);
     out.push('');
@@ -763,6 +852,8 @@ export interface Stage5Input {
   stage3: Pick<Stage3Result, 'output' | 'stats'> | null;
   roster?: { resolve(name: string): string | null } | null;
   /** 显式传入才写 wiki（runEngine 按 workspace 解析；测试传临时目录） */
+  expectedPage?: { sourceHash: string; version: string };
+  assetMetadata?: Record<string, unknown>;
   wikiRoot?: string | null;
 }
 
@@ -773,7 +864,8 @@ export interface Stage5Result {
   entityPages: EntityPage[];
   errors: string[];
   stats: {
-    analysis: 'written' | 'skipped-manual' | 'failed';
+    analysis: 'written' | 'skipped-manual' | 'superseded' | 'failed';
+    title?: TitleStatus;
     narrative: 'ok' | 'fallback' | 'unparsable' | 'failed' | 'disabled' | 'skipped';
     llmCalls: number;
     sourceWritten: boolean;
@@ -804,6 +896,15 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
     runId: input.runId ?? undefined,
   });
 
+  const needsTitle = needsTopicTitle(input.title, titleNames(input.stage0));
+  let titleStatus: TitleStatus = titleProtected(input.assetMetadata) ? 'protected' : needsTitle ? 'needs_evidence' : 'specific';
+  const titleNodes = [...sk.decisions.map(d => ({ ...d, label: d.title })), ...sk.openQuestions.map(q => ({ ...q, label: q.text })),
+    ...sk.commitments.map(c => ({ ...c, label: c.text })), ...sk.claims.map(c => ({ ...c, label: c.text }))];
+  const titleTurns = new Set(titleNodes.flatMap(n => n.anchorTurns));
+  const titleEvidence = titleStatus === 'needs_evidence' ? input.stage0.turns.filter(t => titleTurns.has(t.n)).slice(0, 18)
+    .map(t => ({ turn: t.n, text: t.text.slice(0, 500) })) : [];
+  let titlePhrases: TitlePhrase[] = [];
+
   // 叙述：1 次小调用
   let narrative: Stage5Result['stats']['narrative'] = 'skipped';
   let llmCalls = 0;
@@ -812,12 +913,15 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
   if (process.env.MN_STAGED_STAGE5_NARRATIVE === '0') {
     narrative = 'disabled';
   } else if (hasContent) {
-    const { system, user } = buildStage5Prompts(buildNarrativeInput({ title: input.title, analysis, skeleton: sk, people }));
+    const narrativeInput = buildNarrativeInput({ title: input.title, analysis, skeleton: sk, people });
+    if (titleEvidence.length) narrativeInput.titleEvidence = titleEvidence;
+    const { system, user } = buildStage5Prompts(narrativeInput);
     llmCalls += 1;
     try {
       const raw = await deps.llm.completeWithSystem(system, user, { temperature: 0.3, maxTokens: 1500, responseFormat: 'json' });
       const n = parseNarrative(raw);
       if (n) {
+        titlePhrases = n.titlePhrases ?? [];
         analysis = applyNarrative(analysis, n);
         narrative = 'ok';
       } else {
@@ -834,14 +938,40 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
     }
   }
 
-  const analysisStatus = await persistAnalysisToAsset(deps.db, input.meetingId, analysis);
+  // Keep human identities when regenerating the displayed roster, including quiet participants.
+  const confirmed = await readConfirmedMeetingPeople(deps.db, input.meetingId);
+  if (confirmed.length) {
+    const people = [...(analysis.participants ?? [])];
+    for (const binding of confirmed) {
+      const matches = people.filter(p => p.id === binding.id || p.name === binding.raw_label || p.name === binding.name);
+      const person = { ...matches[0], id: binding.id, name: binding.name, ...(binding.role ? { role: binding.role } : {}) };
+      if (!matches.length) people.push(person);
+      else {
+        people[people.indexOf(matches[0])] = person;
+        for (const duplicate of matches.slice(1)) people.splice(people.indexOf(duplicate), 1);
+      }
+    }
+    analysis.participants = people;
+  }
+  const analysisStatus = await persistAnalysisToAsset(deps.db, input.meetingId, analysis, input.expectedPage);
+
+  if (analysisStatus === 'written' && titleStatus === 'needs_evidence' && input.expectedPage && input.runId) {
+    const fallback = titleNodes.flatMap(n => n.anchorTurns.map(turn => ({ turn, text: n.label })));
+    const candidate = groundedTitle(titlePhrases, input.stage0, titleTurns) ?? groundedTitle(fallback, input.stage0, titleTurns);
+    if (candidate) {
+      try {
+        titleStatus = await saveStagedTitle(deps.db, { meetingId: input.meetingId, runId: input.runId, oldTitle: input.title,
+          meta: input.assetMetadata, sourceHash: input.expectedPage.sourceHash, ...candidate });
+      } catch { errors.push('title: 展示标题未写入'); }
+    }
+  }
 
   // wiki：sourceEntry + 主体页
   let sourceEntry: string | null = null;
   let sourceWritten = false;
   let entityStats: { created: number; updated: number } | null = null;
   let entityPages: EntityPage[] = [];
-  if (input.wikiRoot) {
+  if (analysisStatus === 'written' && input.wikiRoot) {
     let date: string | null = null;
     try {
       const r = await deps.db.query(`SELECT meeting_date FROM v_mn_meeting WHERE id = $1::text`, [input.meetingId]);
@@ -875,6 +1005,7 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
     errors,
     stats: {
       analysis: analysisStatus,
+      title: titleStatus,
       narrative,
       llmCalls,
       sourceWritten,

@@ -22,15 +22,24 @@ export function presentationText(value: unknown): string {
 /** API 可能返回 string[] 或 { who, text }[]，统一成 ANALYSIS 的 string[] 形态 */
 export function normalizeTensionMoments(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
-  return raw.map((x) => {
-    if (typeof x === 'string') return x;
-    if (x && typeof x === 'object' && 'text' in (x as object)) {
-      const o = x as { who?: string; text?: string };
-      const t = o.text ?? '';
-      return o.who ? `${o.who}：${t}` : t;
+  const out: string[] = [];
+  for (const x of raw) {
+    if (typeof x === 'string') { out.push(x); continue; }
+    if (x && typeof x === 'object') {
+      const o = x as Record<string, unknown>;
+      // {who,text} 主形态；{turn,quote}/{by,quote} 为 mn_tensions jsonb 锚点形态；纯 {turn} 无文本可展示 → 跳过
+      const excerpt = typeof o.text === 'string' ? o.text : typeof o.quote === 'string' ? o.quote : '';
+      if (!excerpt.trim()) continue;
+      const text = o.reported === true ? '转述：' + excerpt : excerpt;
+      const who = typeof o.who === 'string' && o.who.trim() ? o.who.trim() : typeof o.by === 'string' && o.by.trim() ? o.by.trim() : '';
+      const turn = typeof o.turn === 'number' ? `（#t${o.turn}）` : '';
+      out.push(who ? `${who}${turn ? ` ${turn}：` : '：'}${text}` : `${turn}${turn ? '：' : ''}${text}`);
+      continue;
     }
-    return String(x);
-  });
+    // 其余原始类型（number 等）保留，仅对象不再 String() 出 [object Object]
+    if (x != null && typeof x !== 'object') out.push(String(x));
+  }
+  return out;
 }
 
 export interface ApiMeetingMeta {
