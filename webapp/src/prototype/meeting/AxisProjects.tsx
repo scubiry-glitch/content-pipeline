@@ -12,6 +12,7 @@ import { DimShell, CalloutCard, RegenerateOverlay, useStickyTab, AxisLoadingSkel
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
 import { P, MEETING, pickPerson } from './_fixtures';
 import { meetingNotesApi } from '../../api/meetingNotes';
+import { sourceParticipant } from './_participantRefs';
 import { useForceMock } from './_mockToggle';
 import { useMeetingScope } from './_scopeContext';
 import { useIsMobile } from '../_useIsMobile';
@@ -227,7 +228,7 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
       <div style={{ position: 'relative' }}>
         <div style={{ position: 'absolute', left: 26, top: 14, bottom: 14, width: 2, background: 'var(--line)' }} />
         {rows.map((d) => {
-          const p = P(d.who);
+          const p = (isMock ? P : sourceParticipant)(d.who);
           const currentColor = d.current ? 'var(--accent)' : d.superseded ? 'var(--ink-4)' : 'var(--ink)';
           return (
             <div key={d.id} style={{
@@ -452,7 +453,7 @@ function AssumptionLedger({ scopeId }: { scopeId: string }) {
       {rows.map((a, i) => {
         const e = EVIDENCE_TONE[a.evidenceGrade];
         const v = VERIFY_TONE[a.verificationState] ?? { bg: 'var(--paper-3)', fg: 'var(--ink-3)' };
-        const verifier = a.verifier === '—' ? null : P(a.verifier);
+        const verifier = a.verifier === '—' ? null : (isMock ? P : sourceParticipant)(a.verifier);
         return (
           <div key={a.id} style={{
             display: 'grid', gridTemplateColumns: '80px minmax(280px,1fr) 110px 140px 140px 80px',
@@ -613,8 +614,8 @@ function OpenQuestions({ scopeId }: { scopeId: string }) {
         {sorted.map(q => {
           const cat = QCATEGORY[q.category] ?? { label: q.category, tone: 'ghost' as const };
           const st = QSTATUS[q.status] ?? { label: q.status, fg: 'var(--ink-3)' };
-          const raiser = P(q.by);
-          const owner = q.owner && q.owner !== '—' ? P(q.owner) : null;
+          const raiser = (isMock ? P : sourceParticipant)(q.by);
+          const owner = q.owner && q.owner !== '—' ? (isMock ? P : sourceParticipant)(q.owner) : null;
           const chronic = q.status === 'chronic';
           return (
             <div key={q.id} style={{

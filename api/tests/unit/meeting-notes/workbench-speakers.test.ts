@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { makeMeetingParticipantLookup } from '../../../../webapp/src/prototype/meeting/_participantRefs.js';
+import { makeLaneResolver, makeMeetingParticipantLookup, sourceParticipant } from '../../../../webapp/src/prototype/meeting/_participantRefs.js';
+import { pickPerson } from '../../../../webapp/src/prototype/meeting/_fixtures.js';
 import { momentBody, momentSpeaker } from '../../../../webapp/src/prototype/meeting/_atoms.js';
 import { tensionPositions } from '../../../../webapp/src/prototype/meeting/_tensionPositions.js';
 
@@ -34,5 +35,13 @@ describe('meeting workbench speaker attribution', () => {
       { id: 'local:1', name: '主持人', ref: 'p1' },
       { id: 'local:2', name: '项目代表', ref: 'p2' },
     ])).toEqual(['要求先审议。', '建议先试点。']);
+  });
+
+  it('uses the same source identity for belief lanes and cross-meeting labels', () => {
+    const resolve = makeLaneResolver([{ id: 'local:2', name: '乙方' }, { id: 'local:1', name: '甲方' }], {}, {});
+    expect(resolve('p1')).toBe('local:1');
+    expect(resolve('p3')).toBeUndefined();
+    expect(sourceParticipant(pickPerson('p1', '经办代表')).name).toBe('经办代表');
+    expect(sourceParticipant(pickPerson('p1', null)).name).toBe('参会人（待确认）');
   });
 });

@@ -447,7 +447,7 @@ export function MeetingDetailShell() {
       )}
 
       <main style={{ flex: 1, minWidth: 0, width: '100%', maxWidth: '100%', overflow: 'auto' }}>
-        <Outlet context={{
+        <Outlet key={id + (forceMock ? '/demo' : '/live')} context={{
           shellTitle: effectiveTitle,
           meetingDetail: apiDetail,
           detailState: apiState,

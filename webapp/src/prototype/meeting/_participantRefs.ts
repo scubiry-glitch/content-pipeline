@@ -15,14 +15,12 @@ export function makeMeetingParticipantLookup(
   return (value) => {
     const ref = String(value ?? '').replace(/\s*[（(]#t\d+[)）]\s*$/i, '').trim();
     let person = byId.get(resolveLane(ref) ?? ref);
-    // Earlier analyses number participants p1…pN in the meeting's original roster.
-    const slot = /^p([1-9]\d*)$/i.exec(ref)?.[1];
-    if (!person && slot) {
-      person = byId.get('local:' + slot);
-      const ordered = roster[Number(slot) - 1];
-      if (!person && ordered && !/^(?:local:|p)\d+$/i.test(ordered.id || '')) person = ordered;
+    if (!person) {
+      const slot = /^p([1-9]\d*)$/i.exec(ref)?.[1];
+      const ordered = slot ? roster[Number(slot) - 1] : undefined;
+      if (ordered && !ordered.id) person = ordered;
     }
-    const raw = person?.name || names[ref] || ref;
+    const raw = person?.name || (typeof names[ref] === 'string' ? names[ref] : ref);
     const review = reviews[raw];
     const label = review?.reviewed && review.canonicalName ? review.canonicalName : raw;
     const name = label && !internalRef.test(label) && label !== '?' ? label : '参会人（待确认）';
@@ -34,3 +32,6 @@ export function makeMeetingParticipantLookup(
     };
   };
 }
+
+/** Cross-meeting views receive a public label or an unresolved identifier, without a meeting roster. */
+export const sourceParticipant = makeMeetingParticipantLookup([], {}, {});

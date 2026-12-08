@@ -10,6 +10,7 @@ import { MeetingPicker } from './_meetingPicker';
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
 import { P, MEETING } from './_fixtures';
 import { meetingNotesApi } from '../../api/meetingNotes';
+import { sourceParticipant } from './_participantRefs';
 import { useForceMock } from './_mockToggle';
 import { useMeetingScope } from './_scopeContext';
 import { useIsMobile } from '../_useIsMobile';
@@ -244,7 +245,7 @@ function MentalModels({ scopeId }: { scopeId: string }) {
         <span>模型</span><span>激活者</span><span>次数</span><span>使用</span><span>产出 / 说明</span><span>来源专家</span>
       </div>
       {rows.map((m, i) => {
-        const p = m.invokedBy === '—' ? null : P(m.invokedBy);
+        const p = m.invokedBy === '—' ? null : (isMock ? P : sourceParticipant)(m.invokedBy);
         // mock 模式 · '—' 表示真"未激活"；API 模式 · 后端无 invoker 字段
         const noInvokerLabel = isMock ? (m.invokedCount === 0 ? '未激活' : '无人激活') : '后端未提供';
         return (
@@ -394,7 +395,7 @@ function Biases({ meetingId }: { meetingId: string }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {rows.map(b => {
           const sev = BIAS_SEV[b.severity];
-          const p = P(b.by[0]);
+          const p = (isMock ? P : sourceParticipant)(b.by[0]);
           return (
             <div key={b.id} style={{
               background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6,
