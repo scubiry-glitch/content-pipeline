@@ -1,5 +1,5 @@
-// War Room · 事前验尸（CEO 房间标志 AI 功能 P5-4）
-// 假设近期最重大的决策 6 个月后失败了：最可能的 3 个死因 + 哪条被否方案其实更对 + 谁全程没发言。
+// War Room · 风险预演（CEO 房间标志 AI 功能 P5-4）
+// 假设近期最重大的决策 6 个月后受挫：最可能的 3 个核心诱因 + 哪条被否方案其实更对 + 谁全程没发言。
 // 数据：GET /api/v1/ceo/war-room/premortem
 
 import { useCallback, useEffect, useState } from 'react';
@@ -65,7 +65,7 @@ export function Premortem() {
       disabled={queued}
       style={{ border: '1px solid rgba(214,69,69,0.55)', background: 'rgba(214,69,69,0.1)', color: PEACH, padding: '5px 12px', borderRadius: 3, fontSize: 12, cursor: queued ? 'default' : 'pointer', opacity: queued ? 0.6 : 1 }}
     >
-      {queued ? '验尸推演中…' : '重新验尸'}
+      {queued ? '风险预演中…' : '重新预演'}
     </button>
   );
 
@@ -73,7 +73,7 @@ export function Premortem() {
   if (!audit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <EmptyHint>还没有做过事前验尸。每周自动运行，也可以现在手动触发。</EmptyHint>
+        <EmptyHint>还没有做过风险预演。每周自动运行，也可以现在手动触发。</EmptyHint>
         {rerunBtn}
       </div>
     );
@@ -124,10 +124,10 @@ export function Premortem() {
           ))}
         </div>
 
-        {/* 右：6 个月后最可能的 3 个死因 + 高分歧会议清单 */}
+        {/* 右：6 个月后最可能的 3 个核心诱因 + 高分歧会议清单 */}
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>
-            假设 6 个月后失败 · 最可能的 3 个死因
+            假设 6 个月后受挫 · 最可能的 3 个核心诱因
           </div>
           {audit.failureModes.map((fm, i) => (
             <div key={i} style={{ padding: '10px 12px', background: 'rgba(214,69,69,0.07)', border: '1px solid rgba(214,69,69,0.28)', borderRadius: 4, marginBottom: 8 }}>
@@ -155,7 +155,7 @@ export function Premortem() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, gap: 8 }}>
             <span style={{ fontSize: 11, color: MUTED }}>
-              {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 验尸
+              {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 预演
             </span>
             {rerunBtn}
           </div>

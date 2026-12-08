@@ -15,7 +15,7 @@ export const FLAGSHIP_ROOM_SPECS: ReadonlyArray<{
   { room: 'compass',   axis: 'compass-say-do',          table: 'ceo_say_do_audits',           featureName: '言行对账',       prismKey: 'direction' },
   { room: 'boardroom', axis: 'boardroom-consistency',   table: 'ceo_boardroom_consistency',   featureName: '口径一致性审查', prismKey: 'board' },
   { room: 'tower',     axis: 'tower-delay-shape',       table: 'ceo_tower_delay_shapes',      featureName: '拖延的形状',     prismKey: 'coord' },
-  { room: 'war-room',  axis: 'war-room-premortem',      table: 'ceo_war_room_premortems',     featureName: '事前验尸',       prismKey: 'team' },
+  { room: 'war-room',  axis: 'war-room-premortem',      table: 'ceo_war_room_premortems',     featureName: '风险预演',       prismKey: 'team' },
   { room: 'situation', axis: 'situation-blindspot',     table: 'ceo_blindspot_radars',        featureName: '盲区雷达',       prismKey: 'ext' },
   { room: 'balcony',   axis: 'balcony-three-questions', table: 'ceo_balcony_three_questions', featureName: '三个问题',       prismKey: 'self' },
 ];

@@ -119,12 +119,12 @@ export async function collectPremortemFacts(
   return { windowWeeks: weeks, cases };
 }
 
-const PREMORTEM_SYSTEM = `你是一位冷峻的事前验尸官（Gary Klein Premortem 风格）。
-假设下面这些近期重大决策在 6 个月后彻底失败了。基于真实的会议决策、被否掉的替代方案、团队冲突张力和全程异常沉默者：
-1. 写一句话结论（headline，≤36 字，直指最致命的脆弱点）
-2. 列出恰好 3 个最可能的失败死因（failureModes，严格 3 条，不多不少；每条含 title ≤16 字、cause ≤55 字）
+const PREMORTEM_SYSTEM = `你是一位冷静的战略风险预演官（Gary Klein Premortem 反向推演风格）。
+假设下面这些近期重大决策在 6 个月后受挫未达预期。基于真实的会议决策、被否掉的替代方案、团队冲突张力和全程异常沉默者：
+1. 写一句话结论（headline，≤36 字，直指最关键的脆弱点）
+2. 列出恰好 3 个最可能的失利诱因（failureModes，严格 3 条，不多不少；每条含 title ≤16 字、cause ≤55 字）
 3. 挑出 1 条被否掉的方案，说明它为什么可能比拍板方案更对（strongerRejected，≤70 字）
-4. 提恰好 3 个尖锐问题（questions，严格 3 条，不多不少），逼 CEO 在出事之前正面回应；只提问，不给建议；不得编造未给出的人名或数字。
+4. 提恰好 3 个尖锐问题（questions，严格 3 条，不多不少），逼 CEO 在风险爆发前正面回应；只提问，不给建议；不得编造未给出的人名或数字。
 只输出紧凑合法 JSON：{"headline":"...","failureModes":[{"title":"...","cause":"..."}],"strongerRejected":"...","questions":[{"q":"...","finding":"high_friction_decision|counterfactual_shadow|silent_stakeholders|weak_assumption_warning"}]}`;
 
 export interface PremortemResult extends PremortemAudit {
@@ -142,7 +142,7 @@ export async function runPremortem(
   args: { workspaceId: string; runId?: string | null; force?: boolean; weeks?: number; now?: Date },
 ): Promise<{ ok: boolean; result: any; error?: string }> {
   const facts = await collectPremortemFacts(deps.db, args.workspaceId, { weeks: args.weeks, now: args.now });
-  if (facts.cases.length === 0) return { ok: false, result: null, error: '[premortem] 窗口内没有可验尸的决策会议' };
+  if (facts.cases.length === 0) return { ok: false, result: null, error: '[premortem] 窗口内没有可预演的决策会议' };
 
   const memberHash = premortemMemberHash(facts);
   if (!args.force) {
