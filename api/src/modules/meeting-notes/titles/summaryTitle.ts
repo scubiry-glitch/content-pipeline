@@ -12,6 +12,10 @@ const MAX_LEN = 24;
 
 export interface TitleNames { people?: string[]; entities?: string[] }
 const editedExport = /[\s_（(-]*(逐字稿|整理稿|纪要)[\s_（(·-]*(清理删节版|删节版|删减版|脱敏版|清理版|校订版|精简版)[\s_）)-]*$/u;
+const recordingFile = /^(?:20\d{12}|20\d{2}-\d{2}-\d{2})[\s_-]+(?:.*?[\s_-]+)?(逐字稿文本|转写原文版)[_-]\d+(?:\s*\(\d+\))?(?:\.(?:txt|md|docx?|pdf))?$/iu;
+function recordingMaterial(title: string): string | undefined {
+  return recordingFile.exec(String(title ?? '').normalize('NFKC').trim())?.[1];
+}
 function cleanTitleCore(title: string): string {
   const cleaned = String(title ?? '').normalize('NFKC').replace(/\.(txt|md|docx?|pdf)$/i, '')
     .replace(/[ _-]+v\d+$/i, '')
@@ -35,6 +39,7 @@ const compact = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s_]/
 
 /** Report which evidence is missing when a title identifies attendees or its export template only. */
 export function topicTitleIssue(title: string, names: TitleNames = {}): 'title_parties_only' | 'title_meeting_template' | null {
+  if (recordingMaterial(title)) return 'title_meeting_template';
   const core = cleanTitleCore(title);
   const form = core.match(meetingForm)?.[0];
   const subject = compact((form ? core.slice(0, -form.length) : core).replace(/(?:业务|工作)?(?:合作|洽谈|交流|对接|沟通)(?:事宜)?$/u, '').replace(/的$/u, ''));
@@ -71,6 +76,8 @@ export function titleProtected(meta: any): boolean {
 
 /** Preserve the import variant so several records of the same meeting remain distinguishable. */
 export function titleVariant(title: string): string {
+  const recording = recordingMaterial(title);
+  if (recording) return recording === '逐字稿文本' ? '（逐字稿）' : '（转写原文版）';
   const value = String(title).replace(/\.(txt|md|docx?|pdf)$/i, '');
   const edited = editedExport.exec(value);
   if (edited) return '（' + edited[1] + '·' + edited[2] + '）';
