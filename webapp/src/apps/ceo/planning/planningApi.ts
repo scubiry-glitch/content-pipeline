@@ -163,7 +163,39 @@ async function callV1<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string,
   return { status: res.status, data: data as T };
 }
 
+export type CommitmentManualStatus = 'done' | 'cancelled' | 'on_track' | 'slipped';
+
+export interface TriageCommitment {
+  id: string;
+  text: string;
+  ownerName: string | null;
+  dueAt: string | null;
+  state: string;
+  meetingId: string | null;
+  overdueDays: number | null;
+  createdAt: string | null;
+}
+
+export interface CommitmentTriage {
+  counts: { overdue: number; noDue: number; unowned: number; openTotal: number; closed7d: number };
+  overdue: TriageCommitment[];
+  noDue: TriageCommitment[];
+}
+
 export const ceoPlanningApi = {
+  async getCommitmentTriage(opts?: { scopeId?: string | null; limit?: number }): Promise<CommitmentTriage> {
+    const q = new URLSearchParams();
+    if (opts?.scopeId) q.set('scopeId', opts.scopeId);
+    if (opts?.limit) q.set('limit', String(opts.limit));
+    const qs = q.toString();
+    return (await callV1<CommitmentTriage>('GET', '/ceo/planning/commitments/triage' + (qs ? '?' + qs : ''))).data;
+  },
+
+  /** 人工更新承诺状态（写 human 关系边，账本派生 state 随之刷新） */
+  async setCommitmentStatus(id: string, input: { status: CommitmentManualStatus; newDue?: string; note?: string }) {
+    return (await callV1<{ id: string; state: string; dueAt: string | null }>('PATCH', '/commitments/' + encodeURIComponent(id) + '/status', input)).data;
+  },
+
   async saveItem(key: string, input: {
     state: AgendaItem['state']; title?: string; owner?: string; reviewOn?: string; nextStep?: string;
     revision?: string; basisVersion?: string; scopeId?: string | null;

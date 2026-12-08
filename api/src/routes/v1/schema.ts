@@ -260,6 +260,30 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/commitments/{id}/status': {
+      patch: {
+        operationId: 'setCommitmentStatus',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: {
+          type: 'object', required: ['status'], properties: {
+            status: { type: 'string', enum: ['done', 'cancelled', 'on_track', 'slipped'] },
+            newDue: { type: 'string', format: 'date' }, note: { type: 'string' },
+          },
+        } } } },
+        responses: { 200: { description: 'Updated (derived state)' }, 400: { description: 'Invalid status or due date' },
+          403: { description: 'Workspace required' }, 404: { description: 'Commitment not found' }, 422: { description: 'Workspace mismatch' } },
+      },
+    },
+    '/api/v1/ceo/planning/commitments/triage': {
+      get: {
+        operationId: 'getCommitmentTriage',
+        parameters: [
+          { name: 'scopeId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' } },
+          { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 50 } },
+        ],
+        responses: { 200: { description: 'Overdue and no-due commitment queues with counts' }, 403: { description: 'Workspace required' } },
+      },
+    },
     '/api/v1/ceo/planning/items/{key}': {
       put: {
         operationId: 'saveCeoPlanningItem',

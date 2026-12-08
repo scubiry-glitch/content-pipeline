@@ -1,0 +1,109 @@
+// 规划台 · 承诺清理：逾期未结 / 久无截止日，一键 完成 · 延期 · 取消
+// 写回走 PATCH /api/v1/commitments/:id/status（human 关系边，重跑分析不会覆盖）
+
+import { useCallback, useEffect, useState } from 'react';
+import { ceoPlanningApi, type CommitmentManualStatus, type CommitmentTriage, type TriageCommitment } from './planningApi';
+
+type Tab = 'overdue' | 'noDue';
+
+function addDays(day: string, n: number): string {
+  const d = new Date(day + 'T00:00:00');
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+export function CommitmentTriagePanel({ scopeId, today, onChanged }: {
+  scopeId: string | null; today: string; onChanged?: () => void;
+}) {
+  const [data, setData] = useState<CommitmentTriage | null>(null);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState<Tab>('overdue');
+
+  const load = useCallback(async () => {
+    try {
+      setError('');
+      setData(await ceoPlanningApi.getCommitmentTriage({ scopeId, limit: 15 }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '承诺清理队列加载失败');
+    }
+  }, [scopeId]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const handled = useCallback((id: string, closed: boolean) => {
+    setData(prev => {
+      if (!prev) return prev;
+      const inOverdue = prev.overdue.some(c => c.id === id);
+      return {
+        counts: {
+          ...prev.counts,
+          overdue: prev.counts.overdue - (inOverdue ? 1 : 0),
+          noDue: prev.counts.noDue - (inOverdue ? 0 : 1),
+          closed7d: prev.counts.closed7d + (closed ? 1 : 0),
+        },
+        overdue: prev.overdue.filter(c => c.id !== id),
+        noDue: prev.noDue.filter(c => c.id !== id),
+      };
+    });
+    onChanged?.();
+  }, [onChanged]);
+
+  if (error) return <section className="planning-agenda commitment-triage"><h2>承诺清理</h2><span role="alert">{error}</span></section>;
+  if (!data) return <section className="planning-agenda commitment-triage"><h2>承诺清理</h2><p className="triage-muted">加载中…</p></section>;
+
+  const list = tab === 'overdue' ? data.overdue : data.noDue;
+  return <section className="planning-agenda commitment-triage">
+    <h2>承诺清理</h2>
+    <p className="triage-muted">
+      未结 {data.counts.openTotal} 条 · 逾期 {data.counts.overdue} · 久无截止日 {data.counts.noDue} · 无主 {data.counts.unowned} · 近 7 天办结 {data.counts.closed7d}
+    </p>
+    <div className="plan-controls triage-tabs" role="tablist">
+      <button type="button" role="tab" aria-selected={tab === 'overdue'} onClick={() => setTab('overdue')}>逾期未结（{data.counts.overdue}）</button>
+      <button type="button" role="tab" aria-selected={tab === 'noDue'} onClick={() => setTab('noDue')}>超 30 天无截止日（{data.counts.noDue}）</button>
+    </div>
+    {list.length === 0
+      ? <p className="triage-muted">这一栏已清空 ✓</p>
+      : <ul className="plan-group">{list.map(c => <TriageRow key={c.id} item={c} today={today} tab={tab} onDone={handled} />)}</ul>}
+    {list.length > 0 && <p className="triage-muted">每次显示最新 15 条，处理完自动补位（刷新）。</p>}
+  </section>;
+}
+
+function TriageRow({ item, today, tab, onDone }: {
+  item: TriageCommitment; today: string; tab: Tab; onDone: (id: string, closed: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [due, setDue] = useState(addDays(today, 7));
+
+  async function act(status: CommitmentManualStatus, newDue?: string) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await ceoPlanningApi.setCommitmentStatus(item.id, { status, ...(newDue && { newDue }) });
+      onDone(item.id, status === 'done' || status === 'cancelled');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '更新失败');
+      setBusy(false);
+    }
+  }
+
+  const meta = [
+    item.ownerName || '无负责人',
+    item.dueAt ? `截止 ${item.dueAt.slice(0, 10)}` : `创建于 ${item.createdAt?.slice(0, 10) ?? '—'}`,
+    item.overdueDays ? `逾期 ${item.overdueDays} 天` : null,
+    item.state === 'slipped' ? '已标逾期' : null,
+  ].filter(Boolean).join(' · ');
+
+  return <li>
+    <div>{item.text}</div>
+    <div className="triage-muted">{meta}</div>
+    <div className="plan-controls">
+      <button type="button" disabled={busy} onClick={() => void act('done')}>已完成</button>
+      <input type="date" aria-label="新截止日" min={today} value={due} disabled={busy} onChange={e => setDue(e.target.value)} />
+      <button type="button" disabled={busy || !due} onClick={() => void act('on_track', due)}>{tab === 'overdue' ? '延期到此日' : '设截止日'}</button>
+      <button type="button" disabled={busy} onClick={() => void act('cancelled')}>不做了</button>
+    </div>
+    {error && <span role="alert">{error}</span>}
+  </li>;
+}

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AgendaPanel, PlanActions } from './AgendaPanel';
+import { CommitmentTriagePanel } from './CommitmentTriagePanel';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
 import { meetingTopicsLink, personDossierLink, relationReviewLink } from '../../../shared/appLinks';
@@ -89,6 +90,14 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
   useEffect(() => {
     void loadAll(false);
   }, [loadAll]);
+
+  // 承诺清理连续操作时合并刷新：停手 1.5 秒后重算今日焦点
+  const triageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onTriageChanged = useCallback(() => {
+    if (triageTimer.current) clearTimeout(triageTimer.current);
+    triageTimer.current = setTimeout(() => { void loadAll(true); }, 1500);
+  }, [loadAll]);
+  useEffect(() => () => { if (triageTimer.current) clearTimeout(triageTimer.current); }, []);
 
   const triggerDownload = (filename: string, content: string) => {
     const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
@@ -248,6 +257,7 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
       )}
 
       {canSave && <AgendaPanel items={bundle.agenda} today={today} save={save} />}
+      {canSave && <CommitmentTriagePanel scopeId={scopeId} today={today} onChanged={onTriageChanged} />}
 
       {/* 主体双栏 */}
       <div className="planning-columns">

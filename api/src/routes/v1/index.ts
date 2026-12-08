@@ -25,6 +25,8 @@ import {
   listUnresolvedMentions,
   bindUnresolvedMention,
   bindUnownedCommitment,
+  setCommitmentStatus,
+  readCommitmentTriage,
   type L3ViewName,
 } from '../../modules/meeting-notes/index.js';
 import { V1_CEO_ROOMS, V1_LEDGER_KINDS } from './schema.js';
@@ -269,6 +271,25 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
       }
     });
 
+    // 承诺状态人工更新（规划台"承诺清理"）：写 human 关系边后刷新派生 state
+    fastify.patch<{ Params: { id: string } }>('/commitments/:id/status', async (request, reply) => {
+      const { id } = request.params;
+      const body = (request.body ?? {}) as { status?: string; newDue?: string | null; note?: string | null };
+      if (!UUID_RE.test(id)) return reply.code(400).send({ error: 'Bad Request', code: 'INVALID_ID' });
+      const workspaceId = currentWorkspaceId(request);
+      if (!workspaceId) return reply.code(403).send({ error: 'Forbidden', code: 'WORKSPACE_REQUIRED' });
+      try {
+        return await setCommitmentStatus(db, id, { status: body.status as any, newDue: body.newDue ?? null, note: body.note ?? null }, {
+          workspaceId,
+          actor: (request as any).auth?.user?.id ?? null,
+        });
+      } catch (e: any) {
+        const code = e?.code;
+        const status = code === 'NOT_FOUND' ? 404 : code === 'INVALID_STATUS' || code === 'INVALID_DUE' ? 400 : code === 'WS_MISMATCH' ? 422 : 500;
+        return reply.code(status).send({ error: 'Update Failed', code, message: e?.message ?? String(e) });
+      }
+    });
+
     // 3. L3 账本读取
     fastify.get<{ Params: { kind: string } }>('/ledger/:kind', async (request, reply) => {
       const kind = request.params.kind as (typeof V1_LEDGER_KINDS)[number];
@@ -351,6 +372,14 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
     });
 
     // 5. CEO 规划台（每日焦点 + 每周复盘 + 保密外发门禁，ADR-006 P3.1–P3.3）
+    // 承诺清理队列：逾期未结 + 久无截止日（规划台一键 完成/延期/取消）
+    fastify.get('/ceo/planning/commitments/triage', async (request, reply) => {
+      const workspaceId = currentWorkspaceId(request);
+      if (!workspaceId) return reply.code(403).send({ error: 'Forbidden', code: 'WORKSPACE_REQUIRED' });
+      const q = (request.query ?? {}) as { scopeId?: string; limit?: string };
+      return readCommitmentTriage(db, { workspaceId, scopeId: q.scopeId ?? null, limit: q.limit ? Number(q.limit) : undefined });
+    });
+
     fastify.get('/ceo/planning', async (request) => {
       const wsId = currentWorkspaceId(request);
       const q = (request.query as Record<string, string | undefined>) ?? {};

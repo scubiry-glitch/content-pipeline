@@ -2,6 +2,7 @@
 // 周日反思 + 时间 ROI + 棱镜雷达
 // R3-6: prompt 字段为空时 lazy enqueue g4-balcony-prompt LLM 任务填充
 
+import { planningPeriod } from '../../planning/calendar.js';
 import type { CeoEngineDeps, PrismKind } from '../../types.js';
 import { computeWeeklyRoi, computePrismScores } from './aggregator.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
@@ -365,13 +366,18 @@ export async function getEchos(
  * GET /balcony/self-promises — 自我承诺 vs 兑现
  * 把 ceo_balcony_reflections 含 user_answer 的记录按 keep/partial/broken 分类
  */
+/**
+ * 自我承诺 vs 兑现：读规划台本人议程（ceo_planning_items，近 4 周）。
+ * done → 已兑现；本周未完成 → 进行中；往周未完成 → 未兑现。兑现率只算往周（已到期）的事项。
+ * （原实现按反思心情猜测兑现，已废弃）
+ */
 export async function getSelfPromises(
   deps: CeoEngineDeps,
-  filter: { userId?: string; workspaceId?: string | null },
+  filter: { userId?: string; workspaceId?: string | null; nowIso?: string },
 ): Promise<{
   items: Array<{
     id: string;
-    type: '已兑现' | '自批评' | '未兑现';
+    type: '已兑现' | '进行中' | '未兑现';
     tick: 'kept' | 'partial' | 'broken';
     what: string;
     evidence: string;
@@ -379,49 +385,47 @@ export async function getSelfPromises(
   }>;
   summary: { kept_count: number; partial_count: number; broken_count: number; kept_rate: number };
 }> {
-  const userId = filter.userId ?? 'system';
   const wsId = filter.workspaceId ?? null;
+  const { weekStart } = planningPeriod(filter.nowIso ?? new Date().toISOString());
   const r = await deps.db.query(
-    `SELECT id::text, prism_id, mood, user_answer, week_start::text AS week_start
-       FROM ceo_balcony_reflections
-      WHERE user_id = $1 AND user_answer IS NOT NULL
-        AND ($2::uuid IS NULL OR workspace_id = $2 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
-      ORDER BY week_start DESC
+    `SELECT id::text, title, state, week_start::text AS week_start, owner, review_on::text AS review_on
+       FROM ceo_planning_items
+      WHERE week_start >= ($2::date - INTERVAL '21 days')
+        AND ($1::uuid IS NULL OR workspace_id = $1 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
+      ORDER BY week_start DESC, updated_at DESC
       LIMIT 30`,
-    [userId, wsId],
+    [wsId, weekStart],
   );
-  // 简化分类: mood='clear'→kept, 'grateful'→kept, 'tense'/'tired'/'restless'→broken, 其他→partial
-  const items = r.rows.map((row) => {
-    const mood = String(row.mood ?? '');
-    let tick: 'kept' | 'partial' | 'broken' = 'partial';
-    let type: '已兑现' | '自批评' | '未兑现' = '自批评';
-    if (mood === 'clear' || mood === 'grateful' || mood === 'focused') {
-      tick = 'kept';
-      type = '已兑现';
-    } else if (mood === 'tense' || mood === 'tired' || mood === 'restless') {
-      tick = 'broken';
-      type = '未兑现';
-    }
+  const items = r.rows.map((row: any) => {
+    const ws = String(row.week_start ?? '').slice(0, 10);
+    const done = row.state === 'done';
+    const current = ws >= weekStart;
+    const tick: 'kept' | 'partial' | 'broken' = done ? 'kept' : current ? 'partial' : 'broken';
+    const type = done ? '已兑现' : current ? '进行中' : '未兑现';
+    const how = row.state === 'delegated'
+      ? `交办给 ${row.owner ?? '—'}${row.review_on ? ` · ${String(row.review_on).slice(5, 10)} 回看` : ''}`
+      : done ? '已办结' : '本人推进';
     return {
-      id: `sp-${row.id}`,
-      type,
+      id: `pi-${row.id}`,
+      type: type as '已兑现' | '进行中' | '未兑现',
       tick,
-      what: String(row.user_answer ?? '').slice(0, 80),
-      evidence: `${row.week_start} · prism=${row.prism_id ?? '—'}`,
-      linked_reflection_ids: [String(row.id)],
+      what: String(row.title ?? '').slice(0, 80),
+      evidence: `${ws} 周 · ${how}`,
+      linked_reflection_ids: [] as string[],
     };
   });
   const kept_count = items.filter((x) => x.tick === 'kept').length;
   const partial_count = items.filter((x) => x.tick === 'partial').length;
   const broken_count = items.filter((x) => x.tick === 'broken').length;
-  const total = items.length || 1;
+  // 兑现率 = 已兑现 /（已兑现 + 未兑现），本周进行中的不计入
+  const maturedTotal = kept_count + broken_count;
   return {
     items,
     summary: {
       kept_count,
       partial_count,
       broken_count,
-      kept_rate: Number((kept_count / total).toFixed(2)),
+      kept_rate: maturedTotal > 0 ? Number((kept_count / maturedTotal).toFixed(2)) : 0,
     },
   };
 }

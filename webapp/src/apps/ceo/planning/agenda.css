@@ -16,3 +16,8 @@
 .plan-actions [role=alert], .planning-agenda [role=alert] { color: #fca5a5; }
 .planning-columns { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: 20px; }
 @media (max-width: 760px) { .planning-columns { grid-template-columns: minmax(0,1fr); } }
+.commitment-triage { margin-top: 16px; }
+.commitment-triage .triage-muted { margin: 4px 0; font-size: 12px; opacity: .7; }
+.commitment-triage .triage-tabs { margin: 8px 0 4px; }
+.commitment-triage .triage-tabs [aria-selected=true] { border-color: #D9B88E; background: rgba(217,184,142,.16); }
+.commitment-triage .plan-controls input { padding: 5px 8px; border-radius: 5px; border: 1px solid rgba(217,184,142,.35); color: inherit; background: #211d24; font: inherit; color-scheme: dark; }

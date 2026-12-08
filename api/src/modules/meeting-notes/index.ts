@@ -67,6 +67,7 @@ export type {
 export { MEETING_NOTES_EVENTS } from './types.js';
 
 export { readPlanningLedger } from './l3/planningLedger.js';
+export { readCommitmentTriage, type CommitmentTriage, type TriageCommitment } from './l3/commitmentTriage.js';
 
 // L3 View Reader with ViewMeta (ADR-006 P1.4)
 export {
@@ -112,3 +113,10 @@ export {
   bindUnownedCommitment,
   type BindUnownedCommitmentResult,
 } from './review/inlineReviewService.js';
+export {
+  setCommitmentStatus,
+  CommitmentStatusError,
+  COMMITMENT_MANUAL_STATUSES,
+  type CommitmentManualStatus,
+  type SetCommitmentStatusResult,
+} from './review/commitmentStatusService.js';

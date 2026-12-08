@@ -87,6 +87,8 @@ describe('P1.7 · OpenAPI v1 契约快照锁定', () => {
           "/api/v1/ledger/{kind}",
           "/api/v1/ceo/rooms/{room}/summary",
           "/api/v1/ceo/planning",
+          "/api/v1/commitments/{id}/status",
+          "/api/v1/ceo/planning/commitments/triage",
           "/api/v1/ceo/planning/items/{key}",
           "/api/v1/ceo/planning/export",
           "/api/v1/ceo/planning/push/feishu",
@@ -238,5 +240,21 @@ describe('P1.7 · 跨域 CORS 白名单 + Bearer Token 认证 + 主链路端点'
     // 规则 9 验证：所有查询都显式带上了 workspaceId
     expect(calls.every((c) => c.params.includes(WS))).toBe(true);
     await app.close();
+  });
+});
+
+describe('承诺状态人工更新 · PATCH /api/v1/commitments/:id/status', () => {
+  const headers = { origin: ALLOWED_ORIGIN, authorization: 'Bearer valid-bearer-session', 'content-type': 'application/json' };
+  const CMT = 'c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1';
+
+  it('非法状态 400；承诺不存在 404；未认证 401', async () => {
+    const dbQuery = vi.fn(async () => ({ rows: [] }));
+    const app = await buildTestApp(dbQuery);
+    const bad = await app.inject({ method: 'PATCH', url: `/api/v1/commitments/${CMT}/status`, headers, payload: { status: 'bogus' } });
+    expect(bad.statusCode).toBe(400);
+    const missing = await app.inject({ method: 'PATCH', url: `/api/v1/commitments/${CMT}/status`, headers, payload: { status: 'done' } });
+    expect(missing.statusCode).toBe(404);
+    const unauth = await app.inject({ method: 'PATCH', url: `/api/v1/commitments/${CMT}/status`, headers: { origin: ALLOWED_ORIGIN }, payload: { status: 'done' } });
+    expect(unauth.statusCode).toBe(401);
   });
 });
