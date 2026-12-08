@@ -20,6 +20,7 @@ const FILES = [
   'TimelineCanvasView.tsx',
   'KnowledgeOpsPages.tsx',
   'KnowledgeOpsViews.tsx',
+  'KbNodeEvidencePanel.tsx',
   'QcCardPage.tsx',
   '../../shared/ViewMetaBar.tsx',
 ];
