@@ -2,15 +2,23 @@
 //
 // - g5 棱镜聚合：每周日 21:00 自动入队 (PR12 起生效)
 // - 开发期：进程启动后 30 秒入队一次，便于本地验证
+// - 派生数据（不走 LLM）：每日 04:30（服务器本地时间 = 悉尼）刷新注意力分配，供 Compass / Tower / 规划台
 
 import type { CeoEngineDeps } from '../types.js';
 import { enqueueCeoRun } from './runQueue.js';
+import { refreshAttentionForActiveScopes } from '../aggregators/attention-alloc.js';
+
+interface SchedulerHooks {
+  refreshAttention?: (deps: CeoEngineDeps) => Promise<{ scopes: number; inserted: number; failed: number }>;
+}
 
 export class CeoScheduler {
   private weeklyTimer: NodeJS.Timeout | null = null;
   private bootTimer: NodeJS.Timeout | null = null;
+  private dailyTimer: NodeJS.Timeout | null = null;
+  private lastDerivedDay: string | null = null;
 
-  constructor(private readonly deps: CeoEngineDeps) {}
+  constructor(private readonly deps: CeoEngineDeps, private readonly hooks: SchedulerHooks = {}) {}
 
   start(): void {
     // 启动 30 秒后跑一次 g5 (开发期方便验证)
@@ -23,12 +31,18 @@ export class CeoScheduler {
     this.weeklyTimer = setInterval(() => this.maybeWeeklyTick(), 60 * 60 * 1000);
     if (typeof this.weeklyTimer.unref === 'function') this.weeklyTimer.unref();
 
-    console.log('[CeoScheduler] started (g5 boot tick + hourly check)');
+    // 每 10 分钟检查一次是否到 04:30 档（派生数据日刷新）
+    this.dailyTimer = setInterval(() => { void this.maybeDailyDerivedTick(new Date()); }, 10 * 60 * 1000);
+    if (typeof this.dailyTimer.unref === 'function') this.dailyTimer.unref();
+
+    console.log('[CeoScheduler] started (g5 boot tick + hourly check + daily derived 04:30)');
   }
 
   stop(): void {
     if (this.bootTimer) clearTimeout(this.bootTimer);
     if (this.weeklyTimer) clearInterval(this.weeklyTimer);
+    if (this.dailyTimer) clearInterval(this.dailyTimer);
+    this.dailyTimer = null;
     this.bootTimer = null;
     this.weeklyTimer = null;
   }
@@ -46,6 +60,21 @@ export class CeoScheduler {
       if (r.rows.length === 0) {
         await enqueueCeoRun(this.deps, { axis: 'panorama-aggregate', metadata: { source: 'weekly-tick' } });
       }
+    }
+  }
+
+  /** 每日 04:30 起的 04 点档刷新派生数据；同一天只跑一次（进程内记忆，重复跑也是幂等的） */
+  async maybeDailyDerivedTick(now: Date): Promise<void> {
+    if (now.getHours() !== 4 || now.getMinutes() < 30) return;
+    const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+    if (this.lastDerivedDay === day) return;
+    this.lastDerivedDay = day;
+    try {
+      const refresh = this.hooks.refreshAttention ?? refreshAttentionForActiveScopes;
+      const res = await refresh(this.deps);
+      console.log(`[CeoScheduler] attention-alloc refreshed: ${res.scopes} scopes, ${res.inserted} rows, ${res.failed} failed`);
+    } catch (err) {
+      console.warn('[CeoScheduler] attention-alloc refresh failed:', (err as Error)?.message ?? err);
     }
   }
 }
