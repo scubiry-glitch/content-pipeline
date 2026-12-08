@@ -97,7 +97,15 @@ export interface WeeklyReviewDraft {
   basisNotice: string | null;
 }
 
+export interface DailyFocusReport {
+  schemaVersion:'ceo.daily_focus.v2'; memberHash:string; headline:string; actions:string[];
+  confidence:'high'|'medium'|'low'; method:'model'|'rule'|'fallback';
+  items:{id:string;brief:string;action:string;confidence:'high'|'medium'|'low';method:'model'|'rule'|'fallback'}[];
+}
+export type DailyPushSettings = {canEdit:boolean;destinations:string[];overrideRef:string|null;defaultRef:string|null;
+  effective:{ref:string;source:'environment'|'override'|'default'}|null};
 export interface PlanningBundle {
+  focusReport?: DailyFocusReport;
   axis: 'planning-daily-weekly';
   generatedAt: string;
   cached: boolean;
@@ -114,6 +122,7 @@ export interface PlanningBundle {
 }
 
 export interface EgressGateInfo {
+  payloadHash:string;
   allowed: boolean;
   decision: 'allowed' | 'blocked' | 'confirmed_allowed';
   highestConfidentiality: ConfidentialityLevel;
@@ -216,6 +225,15 @@ function reviewQuery(workspaceId: string, scopeId: string | null) {
 }
 
 export const ceoPlanningApi = {
+  async getPushSettings(ws:string,signal?:AbortSignal){
+    return (await callV1<DailyPushSettings>('GET','/ceo/planning/push/settings?'+reviewQuery(ws,null),undefined,signal)).data;
+  },
+  async savePushSettings(ws:string,overrideRef:string|null,defaultRef:string|null){
+    return (await callV1<DailyPushSettings>('PUT','/ceo/planning/push/settings?'+reviewQuery(ws,null),{overrideRef,defaultRef})).data;
+  },
+  async dailyFocus(workspaceId:string,scopeId:string|null) {
+    return (await callV1<DailyFocusReport>('POST','/ceo/planning/daily-focus',{workspaceId,scopeId})).data;
+  },
   async okrCoverage(ws: string, scope: string | null, signal: AbortSignal) {
     const path = '/knowledge/okr-coverage?' + reviewQuery(ws, scope);
     return (await callV1<{ data: OkrCoverageData; meta: ViewMeta }>('GET', path, undefined, signal)).data;
@@ -274,6 +292,11 @@ export const ceoPlanningApi = {
   },
 
   async pushFeishu(opts?: {
+    workspaceId?:string;
+    destinationRef?:string;
+    expectedRef?:string;
+    confirmationHash?:string;
+    useModelReport?:boolean;
     scopeId?: string | null;
     webhookUrl?: string | null;
     dryRun?: boolean;
@@ -289,6 +312,7 @@ export const ceoPlanningApi = {
       gate: data.gate as EgressGateInfo,
       dryRun: Boolean(data.dryRun),
       delivered: Boolean(data.delivered),
+      destination: String(data.destination ?? ''),
       card: data.card,
     };
   },

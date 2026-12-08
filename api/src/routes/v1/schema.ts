@@ -262,6 +262,15 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/ceo/planning/daily-focus': {
+      post: {
+        operationId: 'generateDailyFocusReport',
+        requestBody: { required: true, content: { 'application/json': { schema: {
+          type:'object', required:['workspaceId'], properties:{workspaceId:{type:'string',format:'uuid'},scopeId:{type:['string','null'],format:'uuid'}},
+        } } } },
+        responses: { 200:{description:'Versioned daily focus report with source keys, method and confidence'},403:{description:'Workspace mismatch'},404:{description:'Scope unavailable'} },
+      },
+    },
     '/api/v1/commitments/{id}/status': {
       patch: {
         operationId: 'setCommitmentStatus',
@@ -310,11 +319,25 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/ceo/planning/push/settings': {
+      get:{operationId:'getDailyPushSettings',parameters:[{name:'workspaceId',in:'query',required:true,schema:{type:'string',format:'uuid'}}],responses:{200:{description:'Workspace destination references and effective source'}}},
+      put:{operationId:'saveDailyPushSettings',parameters:[{name:'workspaceId',in:'query',required:true,schema:{type:'string',format:'uuid'}}],
+        requestBody:{required:true,content:{'application/json':{schema:{type:'object',required:['overrideRef','defaultRef'],properties:{overrideRef:{type:['string','null']},defaultRef:{type:['string','null']}}}}}},
+        responses:{200:{description:'Saved'},403:{description:'Workspace administrator required'},422:{description:'Unknown destination'}}},
+    },
     '/api/v1/ceo/planning/push/feishu': {
       post: {
         operationId: 'pushCeoPlanningFeishuV1',
+        requestBody: { content:{'application/json':{schema:{type:'object',properties:{
+          workspaceId:{type:'string',format:'uuid'},scopeId:{type:['string','null'],format:'uuid'},
+          destinationRef:{type:'string'},expectedRef:{type:'string'},dryRun:{type:'boolean'},useModelReport:{type:'boolean'},
+          humanConfirmed:{type:'boolean'},confirmationHash:{type:'string'},confirmationReason:{type:'string'},
+        }}}}},
         responses: {
           200: { description: 'Feishu daily focus push or dry-run passing kernel/egress gate' },
+          409: { description: 'No bound destination or changed confirmation' },
+          422: { description: 'Explicit destination is not bound to this workspace' },
+          502: { description: 'Receiver did not acknowledge delivery' },
           403: { description: 'Blocked: secret content requires human confirmation', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
         },
       },

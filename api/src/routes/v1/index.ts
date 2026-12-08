@@ -3,6 +3,9 @@
 // 独立存放，严格遵循规则 9：从认证上下文取 workspaceId 并显式传给查询层，所有列表/详情附带 ViewMeta。
 
 import type { FastifyInstance } from 'fastify';
+import { registerDailyPush } from './dailyPush.js';
+import { registerDailyFocusReport } from './dailyFocus.js';
+import { dailyFocusReport } from '../../modules/ceo/planning/dailyFocusReport.js';
 import { query as defaultQuery } from '../../db/connection.js';
 import { authenticate } from '../../middleware/auth.js';
 import { currentWorkspaceId, NO_WORKSPACE_SENTINEL, withWorkspaceTx } from '../../kernel/workspace/index.js';
@@ -10,7 +13,6 @@ import { buildViewMeta } from '../../kernel/contracts/index.js';
 import { EgressBlockedError, listEgressAudit } from '../../kernel/egress/index.js';
 import {
   getPlanningBundle, agendaCommand, AgendaError, saveAgendaItem, type GetPlanningOptions,
-  pushDailyFocusToFeishu,
   exportPlanningMarkdown,
 } from '../../modules/ceo/index.js';
 import {
@@ -67,6 +69,12 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
 
   return async function v1Routes(fastify: FastifyInstance): Promise<void> {
     fastify.addHook('preHandler', authenticate);
+    const readScopedPlan = (ws:string, scope:string|null) => inPlanningWorkspace(ws, async connection => {
+      if (scope && !(await connection.query('SELECT 1 FROM mn_scopes WHERE workspace_id=$1 AND id=$2',[ws,scope])).rows.length) return undefined;
+      return getPlanningBundle(connection, ws, { scopeId: scope });
+    });
+    registerDailyFocusReport(fastify, readScopedPlan);
+    registerDailyPush(fastify, db, readScopedPlan);
 
     // 1. 会议列表
     fastify.get('/meetings', async (request) => {
@@ -383,10 +391,11 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
     fastify.get('/ceo/planning', async (request) => {
       const wsId = currentWorkspaceId(request);
       const q = (request.query as Record<string, string | undefined>) ?? {};
-      return readPlan(wsId, {
+      const bundle = await readPlan(wsId, {
         scopeId: q.scopeId ?? null,
         forceRefresh: q.refresh === '1' || q.refresh === 'true',
       });
+      return { ...bundle, focusReport: await dailyFocusReport(bundle) };
     });
 
     fastify.put<{ Params: { key: string } }>('/ceo/planning/items/:key', async (request, reply) => {
@@ -424,47 +433,6 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
           humanConfirmed: Boolean(body.humanConfirmed),
           confirmedBy: body.humanConfirmed ? actor : null,
           confirmationReason: body.confirmationReason ?? null,
-        });
-      } catch (e) {
-        if (e instanceof EgressBlockedError) {
-          return reply.code(403).send({
-            error: 'Egress Blocked',
-            code: e.code,
-            message: e.message,
-            gate: e.gate,
-          });
-        }
-        throw e;
-      }
-    });
-
-    fastify.post('/ceo/planning/push/feishu', async (request, reply) => {
-      const wsId = currentWorkspaceId(request);
-      if (!wsId) return reply.code(422).send({ error: 'Workspace Required', code: 'NO_WORKSPACE' });
-      const body = (request.body ?? {}) as {
-        scopeId?: string | null;
-        chatId?: string | null;
-        webhookUrl?: string | null;
-        destinationLabel?: string | null;
-        dryRun?: boolean;
-        humanConfirmed?: boolean;
-        confirmationReason?: string | null;
-      };
-      const bundle = await readPlan(wsId, { scopeId: body.scopeId ?? null });
-      const actor = request.auth?.user?.email || request.auth?.user?.id || 'api-key';
-      try {
-        return await pushDailyFocusToFeishu(db, {
-          workspaceId: wsId,
-          bundle,
-          chatId: body.chatId ?? null,
-          webhookUrl: body.webhookUrl ?? null,
-          destinationLabel: body.destinationLabel ?? null,
-          dryRun: body.dryRun,
-          actorId: actor,
-          humanConfirmed: Boolean(body.humanConfirmed),
-          confirmedBy: body.humanConfirmed ? actor : null,
-          confirmationReason: body.confirmationReason ?? null,
-          appBaseUrl: process.env.APP_BASE_URL ?? null,
         });
       } catch (e) {
         if (e instanceof EgressBlockedError) {

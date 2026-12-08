@@ -1,4 +1,8 @@
 import { planningDay } from './calendar.js';
+import { createHash } from 'node:crypto';
+import { egressPayloadHash } from '../../../kernel/egress/index.js';
+import { dailyFocusReport, type FocusModel } from './dailyFocusReport.js';
+import { boundDestinations, DailyPushError, readPushRefs, resolveDailyDestination } from './dailyPushSettings.js';
 // api/src/modules/ceo/planning/feishuPush.ts
 // 飞书每日焦点推送 & Markdown 导出（统一经由 kernel/egress 门禁 + OutboxEventBus，ADR-006 P3.2 / P3.3）
 // 支持两种飞书通道：
@@ -27,6 +31,11 @@ export interface FeishuPushOptions {
   appId?: string | null;
   appSecret?: string | null;
   webhookUrl?: string | null;
+  destinationRef?: string | null;
+  expectedRef?: string;
+  confirmationHash?: string;
+  scopeId?: string|null;
+  reportModel?: FocusModel;
   useLarkCli?: boolean;
   larkCliBin?: string;
   destinationLabel?: string | null;
@@ -42,6 +51,7 @@ export interface FeishuPushOptions {
 }
 
 export interface FeishuPushResult {
+  destinationSource: 'explicit'|'environment'|'override'|'default'|'none';
   gate: EgressCheckResult;
   mode: 'chat_api' | 'webhook' | 'lark_cli' | 'dry_run';
   destination: string;
@@ -54,35 +64,34 @@ export interface FeishuPushResult {
 
 export function collectBundleEgressItems(bundle: PlanningBundle): EgressItem[] {
   const map = new Map<string, EgressItem>();
+  function add(item:EgressItem) {
+    const previous = map.get(item.id);
+    if (!previous || item.confidentiality === 'secret' || previous.confidentiality === 'public') map.set(item.id,item);
+  }
   for (const f of bundle.dailyFocus) {
-    if (f.dependencies.length === 0) {
-      map.set(f.id, { id: f.id, confidentiality: f.confidentiality, label: f.title });
-    } else {
-      for (const dep of f.dependencies) {
-        map.set(dep.id, { id: dep.id, confidentiality: dep.confidentiality, label: dep.label });
-      }
-    }
+    add({id:f.id,confidentiality:f.confidentiality,label:f.title});
+    for (const dep of f.dependencies) add({id:dep.id,confidentiality:dep.confidentiality,label:dep.label});
   }
   for (const d of bundle.weeklyReview.decisionChanges) {
-    map.set(d.id, { id: d.id, confidentiality: d.confidentiality, label: d.title });
+    add({ id: d.id, confidentiality: d.confidentiality, label: d.title });
   }
   for (const a of bundle.weeklyReview.falsifiedAssumptions) {
-    map.set(a.id, { id: a.id, confidentiality: a.confidentiality, label: a.text });
+    add({ id: a.id, confidentiality: a.confidentiality, label: a.text });
   }
-  for (const item of bundle.weeklyReview.egressItems) {
-    const previous = map.get(item.id);
-    if (!previous || item.confidentiality === 'secret' || previous.confidentiality === 'public') map.set(item.id, item);
-  }
+  for (const item of bundle.weeklyReview.egressItems) add(item);
   return [...map.values()];
 }
 
 export function buildFeishuDailyFocusCard(
   bundle: PlanningBundle,
-  opts: { appBaseUrl?: string | null; timezoneLabel?: string } = {},
+  opts: { appBaseUrl?: string | null; timezoneLabel?: string; report?: Awaited<ReturnType<typeof dailyFocusReport>> } = {},
 ): Record<string, unknown> {
   const tz = opts.timezoneLabel ?? 'Australia/Sydney';
   const dateLabel = planningDay(bundle.generatedAt);
-  const focusLines =
+  const confidenceLabel = {low:'低',medium:'中',high:'高'};
+  const focusLines = opts.report?.items.length ? opts.report.items.map(f =>
+    `**${f.rank}. [${f.priority}] ${f.title}**${f.basisChanged ? ' · 依据已变化' : ''}\n  - ${f.brief}\n  - 建议动作：${f.action} · ${confidenceLabel[f.confidence]}置信`
+  ) :
     bundle.dailyFocus.length > 0
       ? bundle.dailyFocus.map(
           (f) =>
@@ -94,7 +103,7 @@ export function buildFeishuDailyFocusCard(
 
   const sc = bundle.weeklyReview.commitmentScorecard;
   const elements: Array<Record<string, unknown>> = [
-    { tag: 'div', text: { tag: 'lark_md', content: `**${bundle.weeklyReview.headline}**` } },
+    { tag: 'div', text: { tag: 'lark_md', content: [opts.report?.headline,bundle.weeklyReview.headline].filter(Boolean).join('\n') } },
     { tag: 'hr' },
     { tag: 'div', text: { tag: 'lark_md', content: focusLines.join('\n\n') } },
     { tag: 'hr' },
@@ -218,13 +227,18 @@ export async function pushDailyFocusToFeishu(
   db: DatabaseAdapter,
   opts: FeishuPushOptions,
 ): Promise<FeishuPushResult> {
-  const card = buildFeishuDailyFocusCard(opts.bundle, { appBaseUrl: opts.appBaseUrl });
   const items = collectBundleEgressItems(opts.bundle);
 
-  const chatId = (opts.chatId ?? process.env.CEO_FEISHU_DAILY_CHAT_ID ?? '').trim();
+  const selected = resolveDailyDestination(boundDestinations(opts.workspaceId),await readPushRefs(db,opts.workspaceId),opts);
+  if (!selected && !opts.dryRun) throw new DailyPushError(409,'当前工作区未配置日报目的地');
+  if(opts.expectedRef && selected?.ref!==opts.expectedRef) throw new DailyPushError(409,'日报目的地已变更，请刷新后再发送');
+  const report = await dailyFocusReport(opts.bundle,opts.reportModel);
+  const card = buildFeishuDailyFocusCard(opts.bundle, { appBaseUrl: opts.appBaseUrl, report });
+  const address = selected?.address;
+  const chatId = address && 'chatId' in address ? address.chatId : '';
   const appId = (opts.appId ?? process.env.FEISHU_APP_ID ?? process.env.LARK_APP_ID ?? '').trim();
   const appSecret = (opts.appSecret ?? process.env.FEISHU_APP_SECRET ?? process.env.LARK_APP_SECRET ?? '').trim();
-  const webhookUrl = (opts.webhookUrl ?? process.env.CEO_FEISHU_DAILY_WEBHOOK_URL ?? '').trim();
+  const webhookUrl = address && 'webhookUrl' in address ? address.webhookUrl : '';
   const useLarkCli = Boolean(
     opts.useLarkCli ?? (process.env.CEO_FEISHU_TRANSPORT === 'lark_cli' || (chatId && !appId && !webhookUrl)),
   );
@@ -234,23 +248,24 @@ export async function pushDailyFocusToFeishu(
   const canLarkCli = Boolean(chatId && useLarkCli);
   const mode: 'chat_api' | 'webhook' | 'lark_cli' | 'dry_run' =
     opts.dryRun ? 'dry_run' : canChatApi ? 'chat_api' : canWebhook ? 'webhook' : canLarkCli ? 'lark_cli' : 'dry_run';
-  const destination =
-    opts.destinationLabel ||
-    (chatId ? `feishu:chat:${chatId}` : webhookUrl ? 'feishu:webhook' : 'feishu:dry-run');
+  const destination = selected ? 'feishu:'+selected.ref : 'feishu:dry-run';
+  if (!opts.dryRun && mode==='dry_run') throw new DailyPushError(409,'当前工作区的日报发送通道未就绪');
 
-  const { gate, result } = await enforceEgressGate(
-    db,
-    {
+  const payloadSummary = createHash('sha256').update(JSON.stringify([opts.workspaceId,opts.scopeId,opts.actorId,address,opts.bundle.memberHash,card,items.map(i=>[i.id,i.confidentiality]).sort()])).digest('hex');
+  const gateInput = {
       workspaceId: opts.workspaceId,
-      channel: 'feishu',
+      channel: 'feishu' as const,
       destination,
       items,
-      payloadSummary: `${opts.bundle.generatedAt}|${opts.bundle.memberHash}`,
+      payloadSummary,
       actorId: opts.actorId ?? null,
       humanConfirmed: opts.humanConfirmed,
       confirmedBy: opts.confirmedBy ?? null,
       confirmationReason: opts.confirmationReason ?? null,
-    },
+  };
+  if (opts.confirmationHash && opts.confirmationHash !== egressPayloadHash(gateInput)) throw new DailyPushError(409,'日报内容或目的地已变更，请重新确认');
+  const { gate, result } = await enforceEgressGate(
+    db,gateInput,
     async () => {
       if (mode === 'dry_run') {
         return { delivered: false, httpStatus: null, messageId: null };
@@ -279,13 +294,12 @@ export async function pushDailyFocusToFeishu(
       } else {
         const resp = await doFetch(webhookUrl, {
           method: 'POST',
+          redirect:'error',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(card),
         });
-        if (!resp.ok) {
-          const body = await resp.text().catch(() => '');
-          throw new Error(`Feishu webhook HTTP ${resp.status}: ${body.slice(0, 200)}`);
-        }
+        const receipt = await resp.json().catch(()=>null) as {code?:number;StatusCode?:number}|null;
+        if (!resp.ok || (receipt?.code ?? receipt?.StatusCode) !== 0) throw new DailyPushError(502,'飞书 Webhook 未确认收件');
         httpStatus = resp.status;
       }
 
@@ -311,6 +325,7 @@ export async function pushDailyFocusToFeishu(
     gate,
     mode,
     destination,
+    destinationSource:selected?.source ?? 'none',
     dryRun: mode === 'dry_run',
     delivered: result.delivered,
     httpStatus: result.httpStatus,
