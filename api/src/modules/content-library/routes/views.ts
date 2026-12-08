@@ -61,9 +61,6 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
     read: (p: KnowledgeProjection, q: z.output<z.ZodObject<T>>, req: FastifyRequest) => unknown,
   ) {
     app.get(path, (req, reply) => {
-      const requested = (req.query as { workspaceId?: string }).workspaceId;
-      if (requested && req.auth?.workspace && requested !== req.auth.workspace.id)
-        return reply.code(403).send({ message: '请求的工作区与当前会话不一致' });
       return inKnowledgeWorkspace(req, reply, async (db, ws) => {
         await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
         const query = schema.strict().parse(req.query);

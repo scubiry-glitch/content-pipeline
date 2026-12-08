@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { routingTestDatabase } from '../../helpers/routingTestDatabase.js';
 import { attachTopic, createEntry } from '../../../src/kernel/registry/index.js';
 import { routeKey } from '../../../src/modules/content-library/storylines/ruleRouting.js';
+import { knowledgeRoutes } from '../../../src/modules/content-library/routes/knowledge.js';
 import { knowledgeViewRoutes } from '../../../src/modules/content-library/routes/views.js';
 
 const owner = randomUUID(),
@@ -116,6 +117,7 @@ beforeAll(async () => {
       VALUES ($1,'same','试点团队增加班次？',ARRAY[$2::uuid],'legacy','2026-10-05T00:00:00Z','degraded',2)`,
     [owner, scope],
   );
+  await app.register(knowledgeRoutes, { prefix: '/api/v1/content-library' });
   await app.register(knowledgeViewRoutes, { prefix: '/api/v1/knowledge' });
 });
 afterAll(async () => {
@@ -296,5 +298,17 @@ it('私有工作区为空时五个视图都返回空集合和内核的 empty 元
       expect(data).toMatchObject({ domains: [], subjects: [], topics: [], groups: [], lines: [], reviewCount: 0 });
     if (name === 'timeline') expect(data).toEqual({ lanes: [], events: [], undated: [], edges: [] });
     if (name === 'storylines' || name === 'nodes') expect(data).toMatchObject({ items: [], total: 0 });
+  }
+});
+
+
+it('能力预设与文档下钻拒绝页面工作区和会话工作区不一致的请求', async () => {
+  for (const path of ['capability-project', 'cell']) {
+    const result = await app.inject({
+      method: 'GET',
+      url: '/api/v1/content-library/matrix/' + path + '?workspaceId=' + other,
+      headers: { authorization: 'Bearer ' + owner },
+    });
+    expect(result.statusCode).toBe(403);
   }
 });

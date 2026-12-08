@@ -1,7 +1,8 @@
 // webapp/src/apps/knowledge/knowledgeApi.ts
-// App 2 知识应用客户端（ADR-006 P4.5）：能力 × 项目矩阵。
+// App 2 知识应用客户端。
 
 import { API_KEY, BASE_URL } from '../../api/client';
+import type { ViewMeta } from '../../shared/viewMeta';
 
 export interface MatrixProject { key: string; label: string; scopeId: string | null; source: 'scope' | 'facet' | 'both' }
 export interface MatrixCell { projectKey: string; documentCount: number; meetingCount: number; assetIds: string[] }
@@ -28,9 +29,18 @@ export interface QcDimensionDef { key: string; label: string; app: 'app1' | 'app
 export interface QcDimensionResult { key: string; label: string; app: 'app1' | 'app2'; value: number | null; score: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; raw: { num?: number; den?: number; value?: number | null } }
 export interface QcDay { day: string; overall: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; dimensions: QcDimensionResult[]; computed_at: string }
 
-async function get<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
+export interface PivotAxisValue { id: string; label: string; total: number }
+export interface PivotCount { row: string; col: string; count: number }
+export interface KnowledgePivot {
+  row: string; col: string; dimensions: string[];
+  rows: PivotAxisValue[]; cols: PivotAxisValue[]; cells: PivotCount[];
+  pairCount: number; countedPairs: number; grandTotal: number;
+}
+export type PivotSource = 'document' | 'discussion' | 'meeting_question';
+
+async function get<T>(path: string, method: 'GET' | 'POST' = 'GET', signal?: AbortSignal): Promise<T> {
   const base = BASE_URL.replace(/\/$/, '');
-  const res = await fetch(`${base}/content-library${path}`, { method, credentials: 'include', headers: headers() });
+  const res = await fetch(`${base}${path}`, { method, credentials: 'include', headers: headers(), signal });
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json())?.message || msg; } catch { /* ignore */ }
@@ -40,17 +50,24 @@ async function get<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> 
 }
 
 export const knowledgeApi = {
-  getCapabilityMatrix() {
-    return get<CapabilityMatrix>('/matrix/capability-project');
+  getPivot(workspaceId: string, row: string, col: string, source: PivotSource | '', signal?: AbortSignal) {
+    const q = new URLSearchParams({ workspaceId, row, col });
+    if (source) q.set('source', source);
+    return get<{ data: KnowledgePivot; meta: ViewMeta }>(`/knowledge/pivot?${q}`, 'GET', signal);
+  },
+  getCapabilityMatrix(workspaceId?: string, signal?: AbortSignal) {
+    const query = workspaceId ? '?' + new URLSearchParams({ workspaceId }) : '';
+    return get<CapabilityMatrix>('/content-library/matrix/capability-project' + query, 'GET', signal);
   },
   getQcDaily(days = 14) {
-    return get<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/qc/daily?days=${days}`);
+    return get<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/content-library/qc/daily?days=${days}`);
   },
   runQc() {
-    return get<QcDay>('/qc/run', 'POST');
+    return get<QcDay>('/content-library/qc/run', 'POST');
   },
-  getCell(capabilityId: string, projectKey: string) {
+  getCell(capabilityId: string, projectKey: string, workspaceId?: string, signal?: AbortSignal) {
     const q = new URLSearchParams({ capabilityId, projectKey });
-    return get<MatrixCell & { documents: CellDocument[] }>(`/matrix/cell?${q}`);
+    if (workspaceId) q.set('workspaceId', workspaceId);
+    return get<MatrixCell & { documents: CellDocument[] }>(`/content-library/matrix/cell?${q}`, 'GET', signal);
   },
 };

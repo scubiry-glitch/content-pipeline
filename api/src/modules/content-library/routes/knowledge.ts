@@ -24,6 +24,9 @@ async function knowledgeRequest<T>(req: FastifyRequest, reply: FastifyReply, run
 
 export function inKnowledgeWorkspace<T>(req: FastifyRequest, reply: FastifyReply,
   run: (db: PoolClient, workspaceId: string) => Promise<T>) {
+  const requested = (req.query as { workspaceId?: string } | undefined)?.workspaceId;
+  if (requested && req.auth?.workspace && requested !== req.auth.workspace.id)
+    return reply.code(403).send({ message: '请求的工作区与当前会话不一致' });
   return knowledgeRequest(req, reply, ws => withWorkspaceTx(ws, db => run(db, ws)));
 }
 

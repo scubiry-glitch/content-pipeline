@@ -1,0 +1,391 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { meetingDetailLink, projectAxisLink, useWorkspaceContext, ViewMetaBar } from '../../shared';
+import { knowledgeApi, type CapabilityMatrix, type KnowledgePivot, type PivotSource } from './knowledgeApi';
+import { PivotGrid, type AxisFilters, type GridData } from './PivotGrid';
+import './pivot.css';
+
+type Preset = 'story' | 'capability';
+const dimensions: Record<string, string> = {
+  domain: '领域',
+  subject: '主体',
+  topic: '议题',
+  storyline: '故事线',
+  nodeType: '来源类型',
+  signalTier: '信号等级',
+  month: '月份',
+  quarter: '季度',
+  people: '人物轴',
+  projects: '项目轴',
+  knowledge: '知识轴',
+  program: '文档项目',
+  party: '相关方',
+  city: '城市',
+  groupTag: '讨论群',
+  confidential: '密级',
+  pinned: '置顶状态',
+};
+const sourceNames: Record<PivotSource, string> = {
+  document: '文档',
+  discussion: '讨论',
+  meeting_question: '会议问题',
+};
+const valueNames: Record<string, Record<string, string>> = {
+  nodeType: sourceNames,
+  pinned: { pinned: '置顶', ordinary: '普通' },
+  signalTier: { high: '高', mid: '中', low: '低' },
+};
+
+function storyGrid(pivot: KnowledgePivot): GridData {
+  const labels = (axis: string, items: KnowledgePivot['rows']) =>
+    items.map((v) => ({ ...v, label: valueNames[axis]?.[v.id] ?? v.label }));
+  return { rows: labels(pivot.row, pivot.rows), cols: labels(pivot.col, pivot.cols), cells: pivot.cells };
+}
+
+function capabilityGrid(matrix: CapabilityMatrix, swapped: boolean): GridData {
+  const capabilities = matrix.rows.map((r) => ({
+    id: r.capabilityId,
+    label: r.capabilityName,
+    prefix: r.domainName ?? undefined,
+    title: `该能力共覆盖 ${r.total} 份不同文档`,
+  }));
+  const projects = matrix.projects.map((p) => ({
+    id: p.key,
+    label: p.label,
+    href: p.scopeId ? projectAxisLink(p.scopeId) : undefined,
+  }));
+  const cells = matrix.rows.flatMap((r) =>
+    r.cells
+      .filter((c) => c.documentCount > 0)
+      .map((c) => ({
+        row: swapped ? c.projectKey : r.capabilityId,
+        col: swapped ? r.capabilityId : c.projectKey,
+        count: c.documentCount,
+      })),
+  );
+  return { rows: swapped ? projects : capabilities, cols: swapped ? capabilities : projects, cells };
+}
+
+// 切换请求时在渲染阶段清除旧结果，晚到的响应也不能恢复旧工作区的内容。
+function useRead<T>(read: (signal: AbortSignal) => Promise<T>) {
+  const [result, setResult] = useState<{ read: typeof read; data?: T; error?: string } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    read(controller.signal).then(
+      (data) => {
+        if (!controller.signal.aborted) setResult({ read, data });
+      },
+      (error) => {
+        if (!controller.signal.aborted) setResult({ read, error: String(error?.message ?? error) });
+      },
+    );
+    return () => controller.abort();
+  }, [read]);
+  return result?.read === read ? result : null;
+}
+
+function Pending({ error }: { error?: string }) {
+  return error ? <p role="alert">加载失败：{error}</p> : <p role="status">加载中…</p>;
+}
+
+function CellDocuments({
+  workspaceId,
+  capabilityId,
+  projectKey,
+  title,
+  close,
+}: {
+  workspaceId: string;
+  capabilityId: string;
+  projectKey: string;
+  title: string;
+  close: () => void;
+}) {
+  const read = useCallback(
+    (signal: AbortSignal) => knowledgeApi.getCell(capabilityId, projectKey, workspaceId, signal),
+    [capabilityId, projectKey, workspaceId],
+  );
+  const result = useRead(read);
+  const docs = result?.data?.documents;
+  return (
+    <section className="pivot-docs" aria-label="单元格文档">
+      <header>
+        <h2>{title}</h2>
+        <button onClick={close}>关闭</button>
+      </header>
+      {!docs ? (
+        <Pending error={result?.error} />
+      ) : docs.length === 0 ? (
+        <p>这个项目还没有该能力的材料。</p>
+      ) : (
+        <ul>
+          {docs.map((d) => (
+            <li key={d.id}>
+              <Link to={d.is_meeting ? meetingDetailLink(d.id) : '/assets/' + encodeURIComponent(d.id)}>
+                {d.title || d.id}
+              </Link>
+              <small>{d.is_meeting ? '会议' : '文档'}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+type Filters = { filters: AxisFilters; hideZero: boolean };
+
+function CapabilityPreset({
+  workspaceId,
+  swapped,
+  filters,
+  hideZero,
+}: Filters & { workspaceId: string; swapped: boolean }) {
+  const read = useCallback(
+    (signal: AbortSignal) => knowledgeApi.getCapabilityMatrix(workspaceId, signal),
+    [workspaceId],
+  );
+  const result = useRead(read);
+  const [params, setParams] = useSearchParams();
+  const matrix = result?.data;
+  const grid = useMemo(() => matrix && capabilityGrid(matrix, swapped), [matrix, swapped]);
+  if (!matrix || !grid) return <Pending error={result?.error} />;
+  const project = params.get('project'),
+    capability = params.get('capability');
+  const selectedProject = matrix.projects.find((p) => p.key === project);
+  const selectedRow = matrix.rows.find((r) => r.capabilityId === capability);
+  function pick(row: string, col: string) {
+    const next = new URLSearchParams(params);
+    next.set('capability', swapped ? col : row);
+    next.set('project', swapped ? row : col);
+    setParams(next);
+  }
+  function close() {
+    const next = new URLSearchParams(params);
+    next.delete('capability');
+    setParams(next);
+  }
+  return (
+    <>
+      <p className="pivot-summary">
+        {matrix.rows.length} 个能力 · {matrix.projects.length} 个项目 · 空格 {matrix.holes} 个
+        {matrix.untaggedDocuments > 0 && ` · ${matrix.untaggedDocuments} 份项目文档未标注能力`}
+      </p>
+      {!matrix.rows.length ? (
+        <p role="status">当前工作区还没有能力节点。</p>
+      ) : !matrix.projects.length ? (
+        <p role="status">当前工作区还没有会议项目或文档项目标注。</p>
+      ) : (
+        <PivotGrid
+          data={grid}
+          rowLabel={swapped ? '项目' : '能力'}
+          colLabel={swapped ? '能力' : '项目'}
+          filters={filters}
+          hideZero={hideZero}
+          focusRow={swapped ? project : capability}
+          focusCol={swapped ? capability : project}
+          onPick={pick}
+        />
+      )}
+      {selectedRow && selectedProject && (
+        <CellDocuments
+          workspaceId={workspaceId}
+          capabilityId={selectedRow.capabilityId}
+          projectKey={selectedProject.key}
+          title={selectedRow.capabilityName + ' × ' + selectedProject.label}
+          close={close}
+        />
+      )}
+    </>
+  );
+}
+
+function StoryPivot({
+  workspaceId,
+  row,
+  col,
+  source,
+  filters,
+  hideZero,
+}: Filters & {
+  workspaceId: string;
+  row: string;
+  col: string;
+  source: PivotSource | '';
+}) {
+  const read = useCallback(
+    (signal: AbortSignal) => knowledgeApi.getPivot(workspaceId, row, col, source, signal),
+    [workspaceId, row, col, source],
+  );
+  const result = useRead(read);
+  const pivot = result?.data?.data;
+  const grid = useMemo(() => pivot && storyGrid(pivot), [pivot]);
+  if (!pivot || !grid) return <Pending error={result?.error} />;
+  return (
+    <>
+      <div className="pivot-stats">
+        <p className="pivot-summary">
+          来源配对 {pivot.pairCount} · 行列均有值 {pivot.countedPairs} · 筛选行列前合计 {pivot.grandTotal}
+        </p>
+        <ViewMetaBar meta={result!.data!.meta} compact />
+      </div>
+      <PivotGrid
+        data={grid}
+        rowLabel={dimensions[row]}
+        colLabel={dimensions[col]}
+        filters={filters}
+        hideZero={hideZero}
+      />
+    </>
+  );
+}
+
+function Controls({ workspaceId, preset }: { workspaceId: string; preset: Preset }) {
+  const [row, setRow] = useState('subject'),
+    [col, setCol] = useState('nodeType');
+  const [source, setSource] = useState<PivotSource | ''>('');
+  const [swapped, setSwapped] = useState(false);
+  const [filters, setFilters] = useState<AxisFilters>({ row: '', col: '' });
+  const [hideZero, setHideZero] = useState(false);
+  const story = preset === 'story';
+  function swap() {
+    if (story) {
+      setRow(col);
+      setCol(row);
+    } else setSwapped(!swapped);
+    setFilters({ row: filters.col, col: filters.row });
+  }
+  const options = Object.entries(dimensions).map(([key, name]) => (
+    <option value={key} key={key}>
+      {name}
+    </option>
+  ));
+  return (
+    <>
+      <div className="pivot-controls">
+        {story ? (
+          <>
+            <label>
+              行维度
+              <select
+                aria-label="行维度"
+                value={row}
+                onChange={(e) => {
+                  setRow(e.target.value);
+                  setFilters({ ...filters, row: '' });
+                }}
+              >
+                {options}
+              </select>
+            </label>
+            <label>
+              列维度
+              <select
+                aria-label="列维度"
+                value={col}
+                onChange={(e) => {
+                  setCol(e.target.value);
+                  setFilters({ ...filters, col: '' });
+                }}
+              >
+                {options}
+              </select>
+            </label>
+          </>
+        ) : (
+          <strong>{swapped ? '项目 × 能力' : '能力 × 项目'}</strong>
+        )}
+        <button type="button" aria-label="互换行列" onClick={swap}>
+          互换行列
+        </button>
+        {story && (
+          <label>
+            来源类型
+            <select
+              aria-label="来源类型筛选"
+              value={source}
+              onChange={(e) => setSource(e.target.value as PivotSource | '')}
+            >
+              <option value="">全部来源</option>
+              {Object.entries(sourceNames).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      <div className="pivot-controls">
+        <label>
+          筛选行
+          <input
+            type="search"
+            aria-label="筛选行"
+            value={filters.row}
+            onChange={(e) => setFilters({ ...filters, row: e.target.value })}
+          />
+        </label>
+        <label>
+          筛选列
+          <input
+            type="search"
+            aria-label="筛选列"
+            value={filters.col}
+            onChange={(e) => setFilters({ ...filters, col: e.target.value })}
+          />
+        </label>
+        <label className="pivot-checkbox">
+          <input
+            type="checkbox"
+            aria-label="隐藏零值"
+            checked={hideZero}
+            onChange={(e) => setHideZero(e.target.checked)}
+          />
+          隐藏零值
+        </label>
+      </div>
+      {story ? (
+        <StoryPivot
+          workspaceId={workspaceId}
+          row={row}
+          col={col}
+          source={source}
+          filters={filters}
+          hideZero={hideZero}
+        />
+      ) : (
+        <CapabilityPreset workspaceId={workspaceId} swapped={swapped} filters={filters} hideZero={hideZero} />
+      )}
+    </>
+  );
+}
+
+export function PivotPage({ preset = 'story' }: { preset?: Preset }) {
+  const { workspaceId, loading } = useWorkspaceContext();
+  return (
+    <div className="knowledge-pivot">
+      <h1>透视矩阵</h1>
+      <nav aria-label="矩阵预设">
+        <Link to="/knowledge/pivot" aria-current={preset === 'story' ? 'page' : undefined}>
+          故事线成员
+        </Link>
+        <Link to="/knowledge/matrix" aria-current={preset === 'capability' ? 'page' : undefined}>
+          能力 × 项目
+        </Link>
+      </nav>
+      <p>
+        {preset === 'story'
+          ? '每个格子统计故事线与成员的配对。同一配对有多个维度值时，会计入多个格子。'
+          : '每个格子统计该项目下标注此能力的不同文档。点选格子可查看文档，合计为当前可见格子的文档数之和。'}
+      </p>
+      {loading ? (
+        <Pending />
+      ) : workspaceId ? (
+        <Controls key={workspaceId + preset} workspaceId={workspaceId} preset={preset} />
+      ) : (
+        <p role="status">请选择工作区。</p>
+      )}
+    </div>
+  );
+}
