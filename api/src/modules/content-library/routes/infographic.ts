@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { knowledgeRequest } from './knowledge.js';
 import { generateInfographic } from '../infographics/generate.js';
 import { configuredInfographicRenderer, type InfographicRenderer } from '../infographics/renderer.js';
+import {
+  configuredRemoteInfographicWorker,
+  readRemoteInfographicJob,
+} from '../infographics/remoteQueue.js';
 
 const kind = z.enum(['document', 'discussion', 'meeting_question']);
 const body = z
@@ -31,6 +35,7 @@ export function registerInfographic(app: FastifyInstance, renderer?: Infographic
         .parse(req.query);
       const lineKey = z.object({ id: z.string().min(1).max(200) }).parse(req.params).id;
       const input = body.parse(req.body);
+      const localRenderer = renderer ?? configuredInfographicRenderer();
       const result = await generateInfographic(
         {
           ws,
@@ -41,11 +46,37 @@ export function registerInfographic(app: FastifyInstance, renderer?: Infographic
           actor: req.auth!.user.id,
           sessionActor: req.auth!.via === 'session',
         },
-        renderer ?? configuredInfographicRenderer(),
+        localRenderer,
+        localRenderer ? undefined : configuredRemoteInfographicWorker(),
       );
       if (result?.status === 'blocked') reply.code(403);
       if (result?.status === 'changed') reply.code(409);
       return result;
+    }),
+  );
+
+  app.get('/storylines/:id/infographic/jobs/:jobId', (req, reply) =>
+    knowledgeRequest(req, reply, async (ws) => {
+      reply.header('Cache-Control', 'private, no-store');
+      z.object({
+        workspaceId: z.string().uuid(),
+        scopeId: z.string().uuid().optional(),
+        source: kind.optional(),
+      })
+        .strict()
+        .parse(req.query);
+      const params = z
+        .object({
+          id: z.string().min(1).max(200),
+          jobId: z.string().uuid(),
+        })
+        .parse(req.params);
+      return readRemoteInfographicJob({
+        workspaceId: ws,
+        lineKey: params.id,
+        jobId: params.jobId,
+        actorId: req.auth!.user.id,
+      });
     }),
   );
 }

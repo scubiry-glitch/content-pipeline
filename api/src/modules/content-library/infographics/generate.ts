@@ -11,6 +11,10 @@ import { loadKnowledgeProjection } from '../views/projection.js';
 import { verifiedDocumentPoints } from '../views/nodeEvidence.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { readRaster, type InfographicRenderer } from './renderer.js';
+import {
+  enqueueRemoteInfographicJob,
+  type RemoteInfographicWorkerTarget,
+} from './remoteQueue.js';
 
 type Kind = 'meeting_question' | 'document' | 'discussion';
 export type EvidenceSelection = { kind: Kind; id: string };
@@ -132,11 +136,16 @@ async function snapshot(req: Request, destination: string) {
     };
   });
 }
-export async function generateInfographic(req: Request, renderer?: InfographicRenderer) {
-  const basis = await snapshot(req, renderer?.destination ?? '');
+export async function generateInfographic(
+  req: Request,
+  renderer?: InfographicRenderer,
+  remoteWorker?: RemoteInfographicWorkerTarget,
+) {
+  const destination = renderer?.destination ?? remoteWorker?.destination ?? '';
+  const basis = await snapshot(req, destination);
   if (!basis) return;
   if (!basis.enabled) return { status: 'disabled' as const, modelCalls: 0 };
-  if (!renderer) return { status: 'unconfigured' as const, modelCalls: 0 };
+  if (!renderer && !remoteWorker) return { status: 'unconfigured' as const, modelCalls: 0 };
   const gate = await withWorkspaceTx(req.ws, async (db) => {
     await db.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
     const decision = await evaluateSingleUseEgress(
@@ -144,7 +153,7 @@ export async function generateInfographic(req: Request, renderer?: InfographicRe
       {
         workspaceId: req.ws,
         channel: 'infographic',
-        destination: renderer.destination,
+        destination,
         items: basis.items,
         payloadSummary: basis.revision,
         actorId: req.actor,
@@ -158,15 +167,44 @@ export async function generateInfographic(req: Request, renderer?: InfographicRe
   if (!gate.allowed && !gate.requiresHumanConfirmation)
     return { status: 'changed' as const, modelCalls: 0, gate };
   if (!gate.allowed)
-    return { status: 'blocked' as const, modelCalls: 0, gate, destination: renderer.destination };
-  let changed = false,
-    modelCalls = 0;
-  const destination = renderer.destination,
-    revision = basis.revision;
+    return { status: 'blocked' as const, modelCalls: 0, gate, destination };
+  const revision = basis.revision;
   async function stillAuthorized() {
     const latest = await snapshot(req, destination);
     return latest?.enabled === true && latest.revision === revision;
   }
+
+  // 无本地出图凭证时，将已过商密门禁的快照入队给远程 Worker（如 laptop-worker）执行 Bella Seedream
+  if (!renderer && remoteWorker) {
+    if (!(await stillAuthorized())) return { status: 'changed' as const, gate, modelCalls: 0 };
+    const queued = await enqueueRemoteInfographicJob({
+      workspaceId: req.ws,
+      lineKey: req.lineKey,
+      actorId: req.actor,
+      revision: basis.revision,
+      system: instructions,
+      prompt: basis.prompt,
+      target: remoteWorker,
+    });
+    if (queued.status === 'cached') {
+      return { status: 'cached' as const, gate, modelCalls: 0, destination: queued.destination, image: queued.image };
+    }
+    if (queued.status === 'in_flight') {
+      return {
+        status: 'in_flight' as const,
+        gate,
+        modelCalls: 0,
+        jobId: queued.jobId,
+        workerId: queued.workerId,
+        destination: queued.destination,
+      };
+    }
+    return { status: queued.status, gate, modelCalls: 0, destination };
+  }
+
+  let changed = false,
+    modelCalls = 0;
+  const localRenderer = renderer!;
   const result = await runContentModelJob(
     {
       workspaceId: req.ws,
@@ -186,7 +224,7 @@ export async function generateInfographic(req: Request, renderer?: InfographicRe
             throw Error('所选证据已变化');
           }
           modelCalls++;
-          return JSON.stringify(await renderer.render(system, prompt));
+          return JSON.stringify(await localRenderer.render(system, prompt));
         },
       },
       validate: (raw) => {
