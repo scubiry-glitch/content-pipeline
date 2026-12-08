@@ -6,6 +6,7 @@ import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
+import { graphApi, type GraphContext } from './graphApi';
 import {
   buildKnowledgeGraphTree,
   type DiagnosticFlag,
@@ -13,14 +14,15 @@ import {
   type GraphTreeSubjectNode,
   type KnowledgeGraphData,
 } from './graphModel';
-import { GraphTreeView } from './GraphTreeView';
+import { GraphTreeView, type ExpandedLineMembersState } from './GraphTreeView';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { knowledgeApi } from './knowledgeApi';
 
 type ActionModal =
   | { type: 'rename_subject'; subject: GraphTreeSubjectNode; name: string }
   | { type: 'move_domain'; subject: GraphTreeSubjectNode; domainId: string }
-  | { type: 'move_line'; line: GraphLineSummary; topicId: string };
+  | { type: 'move_line'; line: GraphLineSummary; topicId: string }
+  | { type: 'move_line_subject'; line: GraphLineSummary; subjectId: string };
 
 export function GraphTreePage() {
   const { basePath } = useKnowledgeShell();
@@ -37,6 +39,37 @@ export function GraphTreePage() {
   const [action, setAction] = useState<ActionModal | null>(null);
   const [saving, setSaving] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [expandedMembers, setExpandedMembers] = useState<Record<string, ExpandedLineMembersState>>({});
+
+  const scopeId = params.get('scopeId') || undefined;
+  const graphCtx: GraphContext = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
+
+  const handleToggleLineMembers = useCallback(
+    (lineKey: string) => {
+      setExpandedMembers((prev) => {
+        if (prev[lineKey]) {
+          const next = { ...prev };
+          delete next[lineKey];
+          return next;
+        }
+        const controller = new AbortController();
+        void graphApi
+          .members(graphCtx, lineKey, controller.signal)
+          .then((res) => {
+            setExpandedMembers((cur) =>
+              cur[lineKey] ? { ...cur, [lineKey]: { loading: false, members: res.data.members } } : cur,
+            );
+          })
+          .catch((e) => {
+            setExpandedMembers((cur) =>
+              cur[lineKey] ? { ...cur, [lineKey]: { loading: false, error: e instanceof Error ? e.message : String(e) } } : cur,
+            );
+          });
+        return { ...prev, [lineKey]: { loading: true } };
+      });
+    },
+    [graphCtx],
+  );
 
   const load = useCallback(() => {
     let cancelled = false;
@@ -92,6 +125,15 @@ export function GraphTreePage() {
       } else if (action.type === 'move_line') {
         await knowledgeApi.assignStorylineTopic(action.line.key, action.topicId || null);
         setActionFeedback(`已手动更新故事线「${action.line.label}」的归属议题（重跑受人工保护）。`);
+      } else if (action.type === 'move_line_subject') {
+        if (!action.subjectId) throw new Error('请选择目标主体');
+        await graphApi.edit(
+          graphCtx,
+          { kind: 'subject', id: action.line.key, label: action.line.label },
+          action.subjectId,
+        );
+        const targetName = graph?.subjects.find((s) => s.id === action.subjectId)?.name ?? action.subjectId;
+        setActionFeedback(`已将故事线「${action.line.label}」迁移至主体「${targetName}」。`);
       }
       setAction(null);
       load();
@@ -174,7 +216,17 @@ export function GraphTreePage() {
             })
           }
           onMoveStoryline={(line) => setAction({ type: 'move_line', line, topicId: line.topicId ?? '' })}
+          onMoveStorylineSubject={(line) =>
+            setAction({
+              type: 'move_line_subject',
+              line,
+              subjectId: graph.subjects.find((s) => !line.subjectIds.includes(s.id))?.id ?? graph.subjects[0]?.id ?? '',
+            })
+          }
           onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
+          expandedLineMembers={expandedMembers}
+          onToggleLineMembers={handleToggleLineMembers}
+          onOpenNode={(kind, id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}`)}
         />
       )}
 
@@ -199,7 +251,9 @@ export function GraphTreePage() {
                 ? `改主体名称：${action.subject.name}`
                 : action.type === 'move_domain'
                   ? `移领域：${action.subject.name}`
-                  : `移线归属：${action.line.label}`}
+                  : action.type === 'move_line_subject'
+                    ? `移线到主体：${action.line.label}`
+                    : `移线归属：${action.line.label}`}
             </h2>
 
             {action.type === 'rename_subject' && (
@@ -235,6 +289,20 @@ export function GraphTreePage() {
                 {graph.topics.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.label}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {action.type === 'move_line_subject' && (
+              <select
+                value={action.subjectId}
+                onChange={(e) => setAction({ ...action, subjectId: e.target.value })}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)' }}
+              >
+                {graph.subjects.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
                   </option>
                 ))}
               </select>

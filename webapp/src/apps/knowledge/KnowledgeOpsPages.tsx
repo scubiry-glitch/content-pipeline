@@ -1,13 +1,22 @@
 // webapp/src/apps/knowledge/KnowledgeOpsPages.tsx
 // A3.6 五类知识运营与详情页：文档节点、节点详情、路由/概念管理、入库进度、运行状况
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
-import { knowledgeApi, type QcDay } from './knowledgeApi';
+import {
+  KbConceptMountsPanel,
+  KbConfirmedRoutingRulesPanel,
+  useConceptCatalog,
+} from './KbConceptMountsSection';
+import { KbDiscussionDeepDive, KbNodeEvidenceSection } from './KbNodeEvidencePanel';
+import { KbPipelineRunsSection } from './KbPipelineRunsSection';
+import { knowledgeApi, knowledgeRequest, type QcDay } from './knowledgeApi';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
+import { boardUrl, pageSize, tierLabel, type BoardContext } from './OperationsControls';
+import { storiesApi } from './storiesApi';
 import {
   DocumentsTableView,
   IngestProgressView,
@@ -25,54 +34,146 @@ import type { KnowledgeSourceKind } from './pivotModel';
 
 const pageStyle = { padding: '24px 16px', maxWidth: 1320, margin: '0 auto' } as const;
 
-/* ---------- 1. 文档节点页 (/knowledge/documents) ---------- */
+interface DocumentsBoardResponse {
+  data: {
+    items: Array<
+      Omit<KnowledgeNodeItem, 'parties' | 'groupId' | 'confidentiality'> & {
+        parties?: string[];
+        groupId?: string | null;
+        confidentiality?: string | null;
+      }
+    >;
+    total: number;
+    lines: { key: string; label: string }[];
+    editable: boolean;
+  };
+  meta?: ViewMeta;
+}
+
+/* ---------- 1. 文档节点页 (/knowledge/documents & /kb/documents) ---------- */
 export function DocumentsPage() {
   const { basePath } = useKnowledgeShell();
   const { workspaceId } = useWorkspaceContext();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
+  const scopeId = params.get('scopeId') || undefined;
+  const boardCtx: BoardContext = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
+
   const [q, setQ] = useState('');
-  const [onlyPinned, setOnlyPinned] = useState(false);
+  const [tier, setTier] = useState('');
+  const [membership, setMembership] = useState('');
+  const [pinned, setPinned] = useState('');
+  const [groupBy, setGroupBy] = useState<'none' | 'tier' | 'line' | 'subject'>('none');
+  const [offset, setOffset] = useState(0);
+
   const [items, setItems] = useState<KnowledgeNodeItem[]>([]);
+  const [lines, setLines] = useState<{ key: string; label: string }[]>([]);
+  const [editable, setEditable] = useState(false);
   const [total, setTotal] = useState(0);
   const [meta, setMeta] = useState<ViewMeta | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
-    knowledgeApi
-      .listNodes({ source: 'document', q: q.trim() || undefined, limit: 100 })
+    knowledgeRequest<DocumentsBoardResponse>(
+      boardUrl('documents', boardCtx, {
+        q: q.trim(),
+        tier,
+        membership,
+        pinned,
+        limit: pageSize,
+        offset,
+      }),
+      'GET',
+      controller.signal,
+    )
       .then((res) => {
-        if (cancelled) return;
-        setItems(res.data.items);
-        setTotal(res.data.total);
-        setMeta(res.meta);
+        if (controller.signal.aborted) return;
+        const normalized: KnowledgeNodeItem[] = (res.data?.items ?? []).map((it) => ({
+          ...it,
+          parties: it.parties ?? [],
+          groupId: it.groupId ?? null,
+          confidentiality: it.confidentiality ?? null,
+        }));
+        setItems(normalized);
+        setTotal(res.data?.total ?? normalized.length);
+        setLines(res.data?.lines ?? []);
+        setEditable(Boolean(res.data?.editable));
+        setMeta(res.meta ?? null);
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e?.message ?? e));
+        if (!controller.signal.aborted) setError(String(e?.message ?? e));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId, q]);
+    return () => controller.abort();
+  }, [boardCtx, q, tier, membership, pinned, offset]);
 
   useEffect(() => load(), [load]);
 
-  const visible = onlyPinned ? items.filter((i) => i.pinned) : items;
+  const lineLabels = useMemo(() => new Map(lines.map((l) => [l.key, l.label])), [lines]);
+
+  const grouped = useMemo(() => {
+    if (groupBy === 'none') return null;
+    const map = new Map<string, KnowledgeNodeItem[]>();
+    for (const item of items) {
+      const keys =
+        groupBy === 'tier'
+          ? [tierLabel(item.signalTier)]
+          : groupBy === 'line'
+            ? item.lineKeys
+            : item.subjects;
+      for (const key of new Set(keys.length ? keys : [''])) {
+        map.set(key, [...(map.get(key) ?? []), item]);
+      }
+    }
+    return [...map.entries()];
+  }, [items, groupBy]);
 
   const handleTogglePin = async (id: string, nextPinned: boolean) => {
+    setFeedback(null);
     try {
-      await knowledgeApi.setDocumentPin(id, nextPinned);
+      await knowledgeRequest(boardUrl(`documents/${encodeURIComponent(id)}/pin`, boardCtx), 'PATCH', undefined, {
+        pinned: nextPinned,
+      });
       setItems((prev) => prev.map((it) => (it.id === id ? { ...it, pinned: nextPinned } : it)));
+      setFeedback(nextPinned ? '已设为关键文档。' : '已取消关键标记。');
     } catch (e: any) {
       setError(String(e?.message ?? e));
     }
   };
+
+  const handleRemoveFromStoryline = async (docId: string, lineKey: string) => {
+    const kId = `${docId}:${lineKey}`;
+    setBusyKey(kId);
+    setFeedback(null);
+    try {
+      await storiesApi.save(boardCtx, lineKey, 'members', { kind: 'document', id: docId, included: false });
+      setFeedback(`已从「${lineLabels.get(lineKey) ?? lineKey}」移出文档。`);
+      load();
+    } catch (e: any) {
+      setError(String(e?.message ?? e));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const selectStyle = {
+    padding: '6px 8px',
+    borderRadius: 6,
+    border: '1px solid var(--kb-line, #d1d5db)',
+    background: 'var(--kb-surface, #ffffff)',
+    color: 'var(--kb-ink, #111827)',
+    fontSize: 13,
+  } as const;
+
+  const hasMore = offset + pageSize < total;
 
   return (
     <div style={pageStyle}>
@@ -80,41 +181,160 @@ export function DocumentsPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>文档节点</h1>
-          <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>检索工作区已入库文档节点，支持关键标记（Pin）与下钻节点详情。</p>
+          <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
+            检索工作区已入库文档节点，支持信号层级/归属/关键筛选、按维分组、关键标记与故事线快速调整。
+          </p>
         </div>
-        <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes?source=document']} compact />
+        <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/documents']} compact />
       </div>
 
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
         <input
           type="search"
           aria-label="搜索文档节点"
           placeholder="搜索文档标题…"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 240, fontSize: 13 }}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOffset(0);
+          }}
+          style={{ ...selectStyle, width: 220 }}
         />
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, cursor: 'pointer' }}>
-          <input type="checkbox" checked={onlyPinned} onChange={(e) => setOnlyPinned(e.target.checked)} />
-          <span>仅看关键文档</span>
-        </label>
-        <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginLeft: 'auto' }}>共 {total} 份文档节点</span>
+        <select
+          aria-label="按信号层级筛选"
+          value={tier}
+          onChange={(e) => {
+            setTier(e.target.value);
+            setOffset(0);
+          }}
+          style={selectStyle}
+        >
+          <option value="">全部信号</option>
+          <option value="high">高信号</option>
+          <option value="mid">中信号</option>
+          <option value="low">低信号</option>
+        </select>
+        <select
+          aria-label="按故事线归属筛选"
+          value={membership}
+          onChange={(e) => {
+            setMembership(e.target.value);
+            setOffset(0);
+          }}
+          style={selectStyle}
+        >
+          <option value="">全部归属</option>
+          <option value="assigned">已有故事线</option>
+          <option value="unassigned">待归属</option>
+        </select>
+        <select
+          aria-label="按关键标记筛选"
+          value={pinned}
+          onChange={(e) => {
+            setPinned(e.target.value);
+            setOffset(0);
+          }}
+          style={selectStyle}
+        >
+          <option value="">全部标记</option>
+          <option value="true">仅关键文档</option>
+          <option value="false">仅普通文档</option>
+        </select>
+        <select
+          aria-label="本页分组方式"
+          value={groupBy}
+          onChange={(e) => setGroupBy(e.target.value as 'none' | 'tier' | 'line' | 'subject')}
+          style={selectStyle}
+        >
+          <option value="none">不分组（列表）</option>
+          <option value="tier">按信号层级分组</option>
+          <option value="line">按故事线分组</option>
+          <option value="subject">按主体分组</option>
+        </select>
+        <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginLeft: 'auto' }}>
+          共 {total} 份可见文档 · 本页 {items.length} 份
+        </span>
       </div>
 
+      {feedback && (
+        <div role="status" style={{ marginBottom: 10, padding: '7px 12px', borderRadius: 6, background: 'var(--kb-sage-soft, #ecfdf5)', color: 'var(--kb-sage, #047857)', fontSize: 12 }}>
+          {feedback}
+        </div>
+      )}
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
       {loading && items.length === 0 && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
-      {!loading && (
+
+      {!loading && grouped === null && (
         <DocumentsTableView
-          items={visible}
+          items={items}
+          lineLabels={lineLabels}
+          editable={editable}
+          busyKey={busyKey}
           onTogglePin={handleTogglePin}
           onOpenNode={(id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=document`)}
+          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
+          onRemoveFromStoryline={handleRemoveFromStoryline}
         />
+      )}
+
+      {!loading && grouped !== null && (
+        grouped.length === 0 ? (
+          <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, border: '1px dashed var(--kb-line, #d1d5db)', borderRadius: 8, padding: 20, textAlign: 'center' }}>
+            当前条件下没有文档节点。
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {grouped.map(([key, groupItems]) => (
+              <section key={key || '__unassigned'}>
+                <h2 style={{ fontSize: 14, margin: '0 0 8px', color: 'var(--kb-ink-2, #4b5563)' }}>
+                  {(groupBy === 'line' ? lineLabels.get(key) : key) || '待归属'}（{groupItems.length}）
+                </h2>
+                <DocumentsTableView
+                  items={groupItems}
+                  lineLabels={lineLabels}
+                  editable={editable}
+                  busyKey={busyKey}
+                  onTogglePin={handleTogglePin}
+                  onOpenNode={(id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=document`)}
+                  onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
+                  onRemoveFromStoryline={handleRemoveFromStoryline}
+                />
+              </section>
+            ))}
+          </div>
+        )
+      )}
+
+      {(offset > 0 || hasMore) && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, gap: 10 }}>
+          <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
+            第 {Math.floor(offset / pageSize) + 1} 页（{offset + 1}–{Math.min(offset + items.length, total)} / {total}）
+          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              disabled={offset === 0 || loading}
+              onClick={() => setOffset(Math.max(0, offset - pageSize))}
+              style={{ ...selectStyle, cursor: offset === 0 ? 'default' : 'pointer', opacity: offset === 0 ? 0.5 : 1 }}
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              disabled={!hasMore || loading}
+              onClick={() => setOffset(offset + pageSize)}
+              style={{ ...selectStyle, cursor: !hasMore ? 'default' : 'pointer', opacity: !hasMore ? 0.5 : 1 }}
+            >
+              下一页
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
-/* ---------- 2. 节点详情页 (/knowledge/nodes/:id?kind=...) ---------- */
+/* ---------- 2. 节点详情页 (/knowledge/nodes/:id?kind=... & /kb/nodes/:id?kind=...) ---------- */
 export function NodeDetailPage() {
   const { basePath } = useKnowledgeShell();
   const { id } = useParams<{ id: string }>();
@@ -124,13 +344,15 @@ export function NodeDetailPage() {
   const rawKind = params.get('kind');
   const kind: KnowledgeSourceKind =
     rawKind === 'meeting_question' || rawKind === 'discussion' ? rawKind : 'document';
+  const scopeId = params.get('scopeId') || undefined;
+  const boardCtx: BoardContext = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
 
   const [node, setNode] = useState<KnowledgeNodeItem | null>(null);
   const [meta, setMeta] = useState<ViewMeta | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadNode = useCallback(() => {
     if (!id) return;
     let cancelled = false;
     setLoading(true);
@@ -153,6 +375,8 @@ export function NodeDetailPage() {
     };
   }, [workspaceId, id, kind]);
 
+  useEffect(() => loadNode(), [loadNode]);
+
   const handleTogglePin = async (nextPinned: boolean) => {
     if (!node) return;
     try {
@@ -170,25 +394,44 @@ export function NodeDetailPage() {
         <Link to={`${basePath}/documents`} style={{ fontSize: 13, color: 'var(--kb-ink-2, #4b5563)', textDecoration: 'none' }}>
           ← 返回文档节点
         </Link>
-        <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes/:id']} compact />
+        <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes/:id', '/api/v1/knowledge/nodes/:id/evidence']} compact />
       </div>
 
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
       {loading && !node && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
-      {node && (
-        <NodeDetailView
-          node={node}
-          onTogglePin={node.kind === 'document' ? handleTogglePin : undefined}
-          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
-        />
-      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {node && (
+          <NodeDetailView
+            node={node}
+            onTogglePin={node.kind === 'document' ? handleTogglePin : undefined}
+            onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
+          />
+        )}
+        {id && (
+          <KbNodeEvidenceSection
+            ctx={boardCtx}
+            nodeId={id}
+            kind={kind}
+            onMembershipChanged={loadNode}
+          />
+        )}
+        {id && kind === 'discussion' && (
+          <KbDiscussionDeepDive ctx={boardCtx} id={id} />
+        )}
+      </div>
     </div>
   );
 }
 
-/* ---------- 3. 路由 / 概念管理页 (/knowledge/routes) ---------- */
+/* ---------- 3. 路由 / 概念管理页 (/knowledge/routes & /kb/routes) ---------- */
 export function RoutesRegistryPage() {
   const { workspaceId } = useWorkspaceContext();
+  const [params, setParams] = useSearchParams();
+  const rawTab = params.get('tab');
+  const activeTab: 'registry' | 'mounts' | 'rules' =
+    rawTab === 'mounts' || rawTab === 'rules' ? rawTab : 'registry';
+  const boardCtx: BoardContext = useMemo(() => ({ workspaceId }), [workspaceId]);
+
   const [kindFilter, setKindFilter] = useState<'' | 'axis' | 'topic' | 'entity'>('');
   const [q, setQ] = useState('');
   const [newKind, setNewKind] = useState<'topic' | 'entity' | 'axis'>('topic');
@@ -198,6 +441,9 @@ export function RoutesRegistryPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [catalogTick, setCatalogTick] = useState(0);
+
+  const catalog = useConceptCatalog(boardCtx, catalogTick);
 
   const load = useCallback(() => {
     let cancelled = false;
@@ -235,6 +481,7 @@ export function RoutesRegistryPage() {
       setNewName('');
       setFeedback(`已写入内核注册表：${trimmed}`);
       load();
+      setCatalogTick((v) => v + 1);
     } catch (e: any) {
       setFeedback(`写入失败：${e?.message ?? String(e)}`);
     }
@@ -245,6 +492,7 @@ export function RoutesRegistryPage() {
       await knowledgeApi.decideRegistryEntry(id, state);
       setFeedback(state === 'confirmed' ? '候选已确认。' : '候选已驳回。');
       load();
+      setCatalogTick((v) => v + 1);
     } catch (e: any) {
       setFeedback(`复核失败：${e?.message ?? String(e)}`);
     }
@@ -260,73 +508,152 @@ export function RoutesRegistryPage() {
     }
   };
 
+  const switchTab = (tab: 'registry' | 'mounts' | 'rules') => {
+    const next = new URLSearchParams(params);
+    if (tab === 'registry') next.delete('tab');
+    else next.set('tab', tab);
+    setParams(next, { replace: false });
+  };
+
+  const tabBtn = (tab: 'registry' | 'mounts' | 'rules', label: string, first = false) => {
+    const active = activeTab === tab;
+    return (
+      <button
+        key={tab}
+        type="button"
+        onClick={() => switchTab(tab)}
+        style={{
+          padding: '6px 12px',
+          border: 'none',
+          borderLeft: first ? 'none' : '1px solid var(--kb-line, #d1d5db)',
+          cursor: 'pointer',
+          fontSize: 13,
+          background: active ? 'var(--kb-accent, #2563eb)' : 'var(--kb-surface, #fff)',
+          color: active ? 'var(--kb-on-accent, #fff)' : 'var(--kb-ink-2, #374151)',
+          fontWeight: active ? 600 : 400,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {label}
+      </button>
+    );
+  };
+
+  const candidateCount = entries.filter((e) => e.state === 'candidate').length;
+  const rulesCount = catalog.data?.rules.length ?? 0;
+
   return (
     <div style={pageStyle}>
       <KnowledgeNavBar />
       <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>概念与路由管理</h1>
       <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: '0 0 14px' }}>
-        管理当前工作区的三轴概念、议题概念与主体条目；复核候选、追加私有别名均经内核注册表公开接口写入。
+        管理当前工作区的三轴概念、议题概念与主体条目；支持候选审批、别名维护、三轴父子挂载及已确认路由规则浏览。
       </p>
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, padding: 12, background: 'var(--kb-surface-2, #f9fafb)', borderRadius: 8, border: '1px solid var(--kb-line, #e5e7eb)' }}>
-        <select value={newKind} onChange={(e) => setNewKind(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13 }}>
-          <option value="topic">新增议题概念 (topic)</option>
-          <option value="entity">新增主体 (entity)</option>
-          <option value="axis">新增三轴节点 (axis)</option>
-        </select>
-        {newKind === 'axis' && (
-          <select value={newAxis} onChange={(e) => setNewAxis(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13 }}>
-            <option value="knowledge">知识轴</option>
-            <option value="projects">项目轴</option>
-            <option value="people">人物轴</option>
-          </select>
-        )}
-        <input
-          type="text"
-          placeholder="输入规范名…"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 220, fontSize: 13 }}
-        />
-        <button type="button" onClick={handleCreate} style={{ padding: '6px 14px', borderRadius: 6, border: 'none', background: 'var(--kb-accent, #2563eb)', color: 'var(--kb-on-accent, #fff)', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}>
-          新增并确认
-        </button>
-
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          <select aria-label="按类型筛选" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13 }}>
-            <option value="">全部类型</option>
-            <option value="topic">议题</option>
-            <option value="entity">主体</option>
-            <option value="axis">三轴节点</option>
-          </select>
-          <input
-            type="search"
-            placeholder="搜索规范名…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 160, fontSize: 13 }}
-          />
+      <div style={{ marginBottom: 14 }}>
+        <div style={{ display: 'inline-flex', border: '1px solid var(--kb-line, #d1d5db)', borderRadius: 6, overflow: 'hidden', flexWrap: 'wrap' }}>
+          {tabBtn('registry', `注册表与候选审批${candidateCount ? `（${candidateCount}）` : ''}`, true)}
+          {tabBtn('mounts', '三轴概念与挂载')}
+          {tabBtn('rules', `已确认路由规则（${rulesCount}）`)}
         </div>
       </div>
 
-      {feedback && <div role="status" style={{ marginBottom: 10, padding: '8px 12px', borderRadius: 6, background: 'var(--kb-sage-soft, #ecfdf5)', color: 'var(--kb-sage, #047857)', fontSize: 13 }}>{feedback}</div>}
-      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
-      {loading && entries.length === 0 && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
-      {!loading && <RoutesRegistryView entries={entries} onDecide={handleDecide} onAddAlias={handleAddAlias} />}
+      {activeTab === 'registry' && (
+        <>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, padding: 12, background: 'var(--kb-surface-2, #f9fafb)', borderRadius: 8, border: '1px solid var(--kb-line, #e5e7eb)' }}>
+            <select value={newKind} onChange={(e) => setNewKind(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13 }}>
+              <option value="topic">新增议题概念 (topic)</option>
+              <option value="entity">新增主体 (entity)</option>
+              <option value="axis">新增三轴节点 (axis)</option>
+            </select>
+            {newKind === 'axis' && (
+              <select value={newAxis} onChange={(e) => setNewAxis(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13 }}>
+                <option value="knowledge">知识轴</option>
+                <option value="projects">项目轴</option>
+                <option value="people">人物轴</option>
+              </select>
+            )}
+            <input
+              type="text"
+              placeholder="输入规范名…"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 220, fontSize: 13 }}
+            />
+            <button type="button" onClick={handleCreate} style={{ padding: '6px 14px', borderRadius: 6, border: 'none', background: 'var(--kb-accent, #2563eb)', color: 'var(--kb-on-accent, #fff)', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}>
+              新增并确认
+            </button>
+
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <select aria-label="按类型筛选" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13 }}>
+                <option value="">全部类型</option>
+                <option value="topic">议题</option>
+                <option value="entity">主体</option>
+                <option value="axis">三轴节点</option>
+              </select>
+              <input
+                type="search"
+                placeholder="搜索规范名…"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 160, fontSize: 13 }}
+              />
+            </div>
+          </div>
+
+          {feedback && <div role="status" style={{ marginBottom: 10, padding: '8px 12px', borderRadius: 6, background: 'var(--kb-sage-soft, #ecfdf5)', color: 'var(--kb-sage, #047857)', fontSize: 13 }}>{feedback}</div>}
+          {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
+          {loading && entries.length === 0 && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
+          {!loading && <RoutesRegistryView entries={entries} onDecide={handleDecide} onAddAlias={handleAddAlias} />}
+        </>
+      )}
+
+      {activeTab === 'mounts' && (
+        <KbConceptMountsPanel
+          ctx={boardCtx}
+          catalog={catalog.data}
+          loading={catalog.loading}
+          error={catalog.error}
+          onMutated={() => {
+            catalog.reload();
+            load();
+          }}
+        />
+      )}
+
+      {activeTab === 'rules' && (
+        <KbConfirmedRoutingRulesPanel
+          rules={catalog.data?.rules ?? []}
+          loading={catalog.loading}
+          error={catalog.error}
+        />
+      )}
     </div>
   );
 }
 
-/* ---------- 4. 入库进度页 (/knowledge/ingest) ---------- */
+/* ---------- 4. 入库进度页 (/knowledge/ingest & /kb/ingest) ---------- */
 export function IngestProgressPage() {
   const { workspaceId } = useWorkspaceContext();
   const { insideShell } = useKnowledgeShell();
+  const [days, setDays] = useState<7 | 30 | 90>(30);
+  const [pinsOffset, setPinsOffset] = useState(0);
+  const [failuresOffset, setFailuresOffset] = useState(0);
+  const [refreshTick, setRefreshTick] = useState(0);
+
   const [progress, setProgress] = useState<IngestProgressData | null>(null);
   const [daily, setDaily] = useState<DailyIngestRow[]>([]);
   const [pins, setPins] = useState<IngestPinRow[]>([]);
+  const [hasMorePins, setHasMorePins] = useState(false);
   const [failures, setFailures] = useState<IngestFailureRow[]>([]);
+  const [hasMoreFailures, setHasMoreFailures] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPinsOffset(0);
+    setFailuresOffset(0);
+  }, [workspaceId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -334,16 +661,18 @@ export function IngestProgressPage() {
     setError(null);
     Promise.all([
       knowledgeApi.getIngestProgress(),
-      knowledgeApi.getIngestDaily(30),
-      knowledgeApi.getIngestPins(50, 0),
-      knowledgeApi.getIngestFailures(50, 0),
+      knowledgeApi.getIngestDaily(days),
+      knowledgeApi.getIngestPins(pageSize + 1, pinsOffset),
+      knowledgeApi.getIngestFailures(pageSize + 1, failuresOffset),
     ])
       .then(([p, d, pn, f]) => {
         if (cancelled) return;
         setProgress(p);
         setDaily(d);
-        setPins(pn);
-        setFailures(f);
+        setHasMorePins(pn.length > pageSize);
+        setPins(pn.slice(0, pageSize));
+        setHasMoreFailures(f.length > pageSize);
+        setFailures(f.slice(0, pageSize));
       })
       .catch((e) => {
         if (!cancelled) setError(String(e?.message ?? e));
@@ -354,15 +683,69 @@ export function IngestProgressPage() {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+  }, [workspaceId, days, pinsOffset, failuresOffset, refreshTick]);
+
+  const ctrlStyle = {
+    padding: '5px 10px',
+    borderRadius: 6,
+    border: '1px solid var(--kb-line, #d1d5db)',
+    background: 'var(--kb-surface, #ffffff)',
+    color: 'var(--kb-ink, #111827)',
+    fontSize: 12,
+    cursor: 'pointer',
+  } as const;
+
+  const renderPager = (offset: number, hasMore: boolean, onChange: (next: number) => void) =>
+    offset > 0 || hasMore ? (
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--kb-line-soft, #f3f4f6)', fontSize: 12 }}>
+        <span style={{ color: 'var(--kb-ink-3, #6b7280)' }}>第 {Math.floor(offset / pageSize) + 1} 页</span>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            disabled={offset === 0 || loading}
+            onClick={() => onChange(Math.max(0, offset - pageSize))}
+            style={{ ...ctrlStyle, opacity: offset === 0 ? 0.5 : 1 }}
+          >
+            上一页
+          </button>
+          <button
+            type="button"
+            disabled={!hasMore || loading}
+            onClick={() => onChange(offset + pageSize)}
+            style={{ ...ctrlStyle, opacity: !hasMore ? 0.5 : 1 }}
+          >
+            下一页
+          </button>
+        </div>
+      </div>
+    ) : null;
 
   return (
     <div style={pageStyle}>
       <KnowledgeNavBar />
-      <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识入库进度</h1>
-      <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: '0 0 14px' }}>
-        实测展示会议、文档、群讨论三类来源的工作区入库计数、近 30 天趋势、关键文档与失败清单。
-      </p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+        <div>
+          <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识入库进度</h1>
+          <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
+            实测展示会议、文档、群讨论三类来源的工作区入库计数、近 {days} 天趋势、关键文档与失败清单。
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <select
+            aria-label="入库趋势时间范围"
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value) as 7 | 30 | 90)}
+            style={ctrlStyle}
+          >
+            <option value={7}>近 7 天</option>
+            <option value={30}>近 30 天</option>
+            <option value={90}>近 90 天</option>
+          </select>
+          <button type="button" disabled={loading} onClick={() => setRefreshTick((v) => v + 1)} style={ctrlStyle}>
+            {loading ? '刷新中…' : '刷新进度'}
+          </button>
+        </div>
+      </div>
 
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
       {loading && !progress && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
@@ -373,13 +756,15 @@ export function IngestProgressPage() {
           pins={pins}
           failures={failures}
           variant={insideShell ? 'studio' : 'classic'}
+          pinsPager={renderPager(pinsOffset, hasMorePins, setPinsOffset)}
+          failuresPager={renderPager(failuresOffset, hasMoreFailures, setFailuresOffset)}
         />
       )}
     </div>
   );
 }
 
-/* ---------- 5. 运行状况页 (/knowledge/runs) ---------- */
+/* ---------- 5. 运行状况页 (/knowledge/runs & /kb/runs) ---------- */
 export function RunsStatusPage() {
   const { workspaceId } = useWorkspaceContext();
   const [latestQc, setLatestQc] = useState<QcDay | null>(null);
@@ -388,7 +773,10 @@ export function RunsStatusPage() {
   const [reviewCount, setReviewCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [runningQc, setRunningQc] = useState(false);
+  const [runsTick, setRunsTick] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  const runsCtx: BoardContext = useMemo(() => ({ workspaceId }), [workspaceId]);
 
   const load = useCallback(() => {
     let cancelled = false;
@@ -425,6 +813,7 @@ export function RunsStatusPage() {
     try {
       const day = await knowledgeApi.runQc();
       setLatestQc(day);
+      setRunsTick((v) => v + 1);
     } catch (e: any) {
       setError(String(e?.message ?? e));
     } finally {
@@ -437,7 +826,7 @@ export function RunsStatusPage() {
       <KnowledgeNavBar />
       <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识流水线运行状况</h1>
       <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: '0 0 14px' }}>
-        汇总每日质检体检、入库死信、自愈重拆队列与待人工复核积压。
+        汇总每日质检体检、入库死信、自愈重拆队列、待人工复核积压与各后台流水线真实运行记录。
       </p>
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
       {loading && !latestQc && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
@@ -449,6 +838,7 @@ export function RunsStatusPage() {
         onTriggerQc={handleRunQc}
         runningQc={runningQc}
       />
+      <KbPipelineRunsSection ctx={runsCtx} refreshSignal={runsTick} />
     </div>
   );
 }
