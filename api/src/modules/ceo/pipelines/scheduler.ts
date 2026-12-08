@@ -10,11 +10,48 @@ import { enqueueCeoRun } from './runQueue.js';
 import { refreshAttentionForActiveScopes } from '../aggregators/attention-alloc.js';
 import { aggregateTimeRoi } from '../aggregators/time-roi.js';
 import { enqueueDirtyCeoL4, type AutoRefreshResult } from '../l4/autoRefresh.js';
+import { getPlanningBundle } from '../planning/service.js';
+import { pushDailyFocusToFeishu } from '../planning/feishuPush.js';
+import { boundDestinations } from '../planning/dailyPushSettings.js';
 
 interface SchedulerHooks {
   refreshAttention?: (deps: CeoEngineDeps) => Promise<{ scopes: number; inserted: number; failed: number }>;
   refreshTimeRoi?: (deps: CeoEngineDeps) => Promise<{ inserted: number; weeks: string[] }>;
   refreshL4?: (deps: CeoEngineDeps) => Promise<AutoRefreshResult>;
+  runDailyPush?: (deps: CeoEngineDeps) => Promise<{ pushed: number; skipped: number }>;
+}
+
+async function runAutoDailyPushForActiveWorkspaces(deps: CeoEngineDeps): Promise<{ pushed: number; skipped: number }> {
+  const wsRes = await deps.db.query(`SELECT id::text FROM workspaces WHERE is_shared IS NOT TRUE LIMIT 20`).catch(() => ({ rows: [] as any[] }));
+  let pushed = 0;
+  let skipped = 0;
+  for (const row of wsRes.rows as Array<{ id: string }>) {
+    const dests = boundDestinations(row.id);
+    if (dests.size === 0) {
+      skipped++;
+      continue;
+    }
+    try {
+      const bundle = await getPlanningBundle(deps.db, row.id);
+      // 含 secret 条目必须人工确认，自动定时通道不绕过外发门禁
+      if (bundle.highestConfidentiality === 'secret') {
+        skipped++;
+        continue;
+      }
+      const res = await pushDailyFocusToFeishu(deps.db, {
+        workspaceId: row.id,
+        bundle,
+        boundDestinationsOnly: true,
+        actorId: 'system:ceo-scheduler',
+        appBaseUrl: process.env.APP_PUBLIC_BASE_URL ?? null,
+      });
+      if (res.delivered) pushed++;
+      else skipped++;
+    } catch {
+      skipped++;
+    }
+  }
+  return { pushed, skipped };
 }
 
 export class CeoScheduler {
@@ -22,6 +59,7 @@ export class CeoScheduler {
   private bootTimer: NodeJS.Timeout | null = null;
   private dailyTimer: NodeJS.Timeout | null = null;
   private lastDerivedDay: string | null = null;
+  private lastWorkdayPushDay: string | null = null;
 
   constructor(private readonly deps: CeoEngineDeps, private readonly hooks: SchedulerHooks = {}) {}
 
@@ -36,11 +74,15 @@ export class CeoScheduler {
     this.weeklyTimer = setInterval(() => this.maybeWeeklyTick(), 60 * 60 * 1000);
     if (typeof this.weeklyTimer.unref === 'function') this.weeklyTimer.unref();
 
-    // 每 10 分钟检查一次是否到 04:30 档（派生数据日刷新）
-    this.dailyTimer = setInterval(() => { void this.maybeDailyDerivedTick(new Date()); }, 10 * 60 * 1000);
+    // 每 10 分钟检查一次：04:30 档（派生数据日刷新）+ 工作日 08:30 档（可选晨间飞书推送）
+    this.dailyTimer = setInterval(() => {
+      const now = new Date();
+      void this.maybeDailyDerivedTick(now);
+      void this.maybeWorkdayPushTick(now);
+    }, 10 * 60 * 1000);
     if (typeof this.dailyTimer.unref === 'function') this.dailyTimer.unref();
 
-    console.log('[CeoScheduler] started (g5 boot tick + hourly check + daily derived 04:30)');
+    console.log('[CeoScheduler] started (g5 boot tick + hourly check + daily derived 04:30 + optional workday push 08:30)');
   }
 
   stop(): void {
@@ -65,6 +107,25 @@ export class CeoScheduler {
       if (r.rows.length === 0) {
         await enqueueCeoRun(this.deps, { axis: 'panorama-aggregate', metadata: { source: 'weekly-tick' } });
       }
+    }
+  }
+
+  /** 工作日（周一至周五）08:30 档主动推送晨间焦点卡；默认需显式开启 CEO_DAILY_PUSH_AUTO=1 */
+  async maybeWorkdayPushTick(now: Date): Promise<void> {
+    const enabled = process.env.CEO_DAILY_PUSH_AUTO === '1' || Boolean(this.hooks.runDailyPush);
+    if (!enabled) return;
+    const dow = now.getDay();
+    if (dow === 0 || dow === 6) return; // 周末不推晨间焦点
+    if (now.getHours() !== 8 || now.getMinutes() < 30) return;
+    const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+    if (this.lastWorkdayPushDay === day) return;
+    this.lastWorkdayPushDay = day;
+    try {
+      const runner = this.hooks.runDailyPush ?? runAutoDailyPushForActiveWorkspaces;
+      const res = await runner(this.deps);
+      console.log(`[CeoScheduler] workday daily push: pushed=${res.pushed}, skipped=${res.skipped}`);
+    } catch (err) {
+      console.warn('[CeoScheduler] workday daily push failed:', (err as Error)?.message ?? err);
     }
   }
 

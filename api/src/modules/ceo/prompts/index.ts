@@ -81,7 +81,7 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
     scopeName = r.rows[0]?.name ?? null;
   }
 
-  // meetings — 该 scope 绑定的会议（带 title）
+  // meetings — 该 scope 绑定的会议（带 title）；无 scope 时按 workspace_id 严格隔离
   const meetingsRes = await db.query(
     scopeId
       ? `SELECT a.id::text AS id,
@@ -96,9 +96,10 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
                 COALESCE(NULLIF(trim(m.title), ''), '未命名会议') AS title,
                 m.created_at
            FROM v_mn_meeting m
+          WHERE ($1::uuid IS NULL OR m.workspace_id = $1::uuid)
           ORDER BY m.meeting_date DESC NULLS LAST
           LIMIT 20`,
-    scopeId ? [scopeId] : [],
+    scopeId ? [scopeId] : [workspaceId ?? null],
   );
   const meetings = (meetingsRes.rows as any[]).map((r) => ({
     id: String(r.id),
@@ -163,14 +164,15 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
     commitments = [];
   }
 
-  // directors
+  // directors — 严格按 workspace_id 隔离，避免跨工作区串入其他项目的董事或外脑名人
   let directors: PromptCtx['directors'] = [];
   try {
     const r = await db.query(
       `SELECT id::text AS id, name, role, weight FROM ceo_directors
         WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+          AND ($2::uuid IS NULL OR workspace_id = $2::uuid)
         ORDER BY weight DESC NULLS LAST LIMIT 12`,
-      [scopeId],
+      [scopeId, workspaceId ?? null],
     );
     directors = (r.rows as any[]).map((row) => ({
       id: String(row.id),
@@ -182,15 +184,17 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
     directors = [];
   }
 
-  // brief — 当前 draft
+  // brief — 当前 draft（按 workspace_id 隔离）
   let brief: PromptCtx['brief'] = null;
   try {
     const r = await db.query(
       `SELECT id::text AS id, board_session, version, toc, page_count
          FROM ceo_briefs
-        WHERE status = 'draft' AND ($1::uuid IS NULL OR scope_id = $1::uuid)
+        WHERE status = 'draft'
+          AND ($1::uuid IS NULL OR scope_id = $1::uuid)
+          AND ($2::uuid IS NULL OR workspace_id = $2::uuid)
         ORDER BY version DESC LIMIT 1`,
-      [scopeId],
+      [scopeId, workspaceId ?? null],
     );
     if (r.rows[0]) {
       brief = {

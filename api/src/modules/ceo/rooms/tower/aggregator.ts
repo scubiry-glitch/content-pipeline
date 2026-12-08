@@ -19,7 +19,7 @@ export async function computeResponsibilityClarity(
           SUM(CASE
             WHEN owner_name IS NOT NULL
              AND trim(owner_name) <> ''
-             AND owner_name !~ '^(说话人|Speaker|未知|匿名|待定|挂名)'
+             AND owner_name !~ '^(说话人|Speaker|未知|匿名|待定|挂名|待确认|机主|全团队|双方)'
              AND due_at IS NOT NULL
             THEN 1 ELSE 0
           END)::int AS clear_n,

@@ -51,8 +51,8 @@ export const warRoomFormationPrompt: PromptDef<OutT> = {
     `你是 CEO 的团队动力学观察员。从近 90 天会议中抽出团队阵型：谁支持谁、谁冲突谁、谁沉默、谁汇报谁。
 
 【硬约束 — 违反任何一条都会被判失败重新生成】
-H1. nodes 中 CEO 节点 role 必须是 "CEO"; 其他节点优先从下方真实团队成员（commitments 责任人，排除 "说话人N"/"Speaker" 占位标签）及董事/顾问列表中选取，给出符合其真实职责的 role（如 "业务负责人" / "产品负责人" / "合作方代表" 或董事列表中的 role），禁止全部写成 "team-member" 且禁止凭空捏造不存在的基金或人名
-H2. label 必须是真实姓名（来自下方 CEO 姓名、承诺责任人或董事列表）；CEO 节点 label 必须严格使用下方提供的 CEO 姓名
+H1. nodes 中 CEO 节点 role 必须是 "CEO"; 其他节点必须从下方真实内部参会人/承诺责任人（排除 "说话人N"/"Speaker"/"机主"/"双方"/"全团队" 等占位词）或本工作区真实董事列表中选取，给出符合其真实职责的 role（如 "业务负责人" / "产品负责人" / "合作方代表"），禁止全部写成 "team-member"；严禁将外脑名人/历史人物（如 Andrej Karpathy、张磊、左晖、林毅夫、王慧文等非本团队真实参会人）或虚拟基金角色放进内部团队阵型节点
+H2. label 必须是真实姓名（来自下方 CEO 姓名、近期会议核心参会人/责任人或本工作区真实董事列表）；CEO 节点 label 必须严格使用下方提供的 CEO 姓名
 H3. weight ∈ [0..1], 必须有梯度差异: CEO=1.0, 核心业务/合伙负责人 ≥0.75, 关键协作者/董事 0.5-0.75, 外围/沉默节点 ≤0.4
 H4. links 至少 1 条 kind="conflicts" (没冲突信号也要从 judgments 反方/质疑表述中识别一条)
 
@@ -71,22 +71,27 @@ H4. links 至少 1 条 kind="conflicts" (没冲突信号也要从 judgments 反�
     const ceoName = typeof ctx.extra?.ceoName === 'string' && ctx.extra.ceoName.trim()
       ? ctx.extra.ceoName.trim()
       : 'CEO';
-    const placeholderRe = /^(说话人|Speaker|未知|匿名|待定|挂名)/i;
+    const placeholderRe = /^(说话人|Speaker|未知|匿名|待定|挂名|待确认|机主|全团队|双方)/i;
+    const extraTeam = Array.isArray(ctx.extra?.teamMembers)
+      ? (ctx.extra.teamMembers as Array<{ name: string; role?: string | null; count?: number }>)
+      : [];
     const realOwners = Array.from(
-      new Set(
-        ctx.commitments
-          .map((c) => (c.ownerName ?? '').trim())
-          .filter((name) => name.length >= 2 && !placeholderRe.test(name)),
-      ),
+      new Set([
+        ...extraTeam.map((t) => t.name.trim()),
+        ...ctx.commitments.map((c) => (c.ownerName ?? '').trim()),
+      ].filter((name) => name.length >= 2 && !placeholderRe.test(name) && name !== ceoName)),
     );
     return `Scope: ${ctx.scopeName ?? '(综合)'}
 CEO 姓名: ${ceoName}
 
-近期会议核心责任人（来自 commitments，${realOwners.length} 位）:
-${realOwners.length > 0 ? realOwners.map((n) => `- ${n}`).join('\n') : '(无具名责任人)'}
+近期会议核心团队成员（已排除占位词与外脑名人，${realOwners.length} 位）:
+${realOwners.length > 0 ? realOwners.slice(0, 12).map((n) => {
+  const meta = extraTeam.find((t) => t.name === n);
+  return `- ${n}${meta?.role ? ` (${meta.role})` : ''}${meta?.count ? ` · 活跃承诺/发言 ${meta.count} 次` : ''}`;
+}).join('\n') : '(无具名团队成员)'}
 
-董事/核心成员列表（${ctx.directors.length}）：
-${ctx.directors.map((d) => `- ${d.name} (${d.role ?? '核心成员'}, weight=${d.weight})`).join('\n')}
+本工作区董事列表（${ctx.directors.length}）：
+${ctx.directors.length > 0 ? ctx.directors.map((d) => `- ${d.name} (${d.role ?? '核心成员'}, weight=${d.weight})`).join('\n') : '(当前工作区未配置董事，仅使用上方真实团队成员构建阵型)'}
 
 近 90 天 judgments（${ctx.judgments.length}）：
 ${ctx.judgments.slice(0, 30).map((j) => `- [${j.kind}] ${j.text.slice(0, 120)}`).join('\n')}
@@ -94,7 +99,7 @@ ${ctx.judgments.slice(0, 30).map((j) => `- [${j.kind}] ${j.text.slice(0, 120)}`)
 近 90 天 commitments：
 ${ctx.commitments.slice(0, 15).map((c) => `- [${c.status}] ${c.text.slice(0, 100)} (owner=${c.ownerName ?? '?'})`).join('\n')}
 
-请输出基于真实团队与业务上下文的阵型快照。`;
+请输出基于本工作区真实团队与业务上下文的阵型快照。`;
   },
 
   qualityChecks: [

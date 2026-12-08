@@ -29,6 +29,7 @@ interface RoomsPulse {
   weekStart: string;
   plannedCount: number;
   savedSourceKeys: string[];
+  doneSourceKeys?: string[];
   prismComputedAt: string | null;
   rooms: Record<string, RoomPulseItem>;
 }
@@ -90,6 +91,7 @@ export function CEOHomePane() {
   };
 
   const savedSet = new Set(pulse?.savedSourceKeys ?? []);
+  const doneSet = new Set(pulse?.doneSourceKeys ?? []);
 
   return (
     <div style={{
@@ -157,12 +159,14 @@ export function CEOHomePane() {
       >
         {PRISM_ROOMS.map((room) => {
           const rp = pulse?.rooms?.[room.slug] ?? null;
+          const isDone = !!(rp?.rowId && doneSet.has(`manual:${rp.rowId}`));
           const isSaved = !!(rp?.rowId && savedSet.has(`manual:${rp.rowId}`));
           return (
             <RoomCard
               key={room.id}
               room={room}
               pulse={rp}
+              isDone={isDone}
               isSaved={isSaved}
               saving={savingRoom === room.slug}
               dirtyItems={dirtyItems}
@@ -253,6 +257,7 @@ export function CEOHomePane() {
 interface CardProps {
   room: PrismRoom;
   pulse: RoomPulseItem | null;
+  isDone?: boolean;
   isSaved: boolean;
   saving: boolean;
   dirtyItems: CeoDirtyItem[];
@@ -263,7 +268,7 @@ interface CardProps {
   onPlan?: () => void;
 }
 
-function RoomCard({ room, pulse, isSaved, saving, dirtyItems, hovered, onHover, onLeave, onEnter, onPlan }: CardProps) {
+function RoomCard({ room, pulse, isDone, isSaved, saving, dirtyItems, hovered, onHover, onLeave, onEnter, onPlan }: CardProps) {
   const dateTag = pulse?.generatedAt
     ? new Date(pulse.generatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
     : null;
@@ -378,23 +383,23 @@ function RoomCard({ room, pulse, isSaved, saving, dirtyItems, hovered, onHover, 
         {onPlan ? (
           <button
             type="button"
-            disabled={isSaved || saving}
+            disabled={isDone || isSaved || saving}
             onClick={(e) => {
               e.stopPropagation();
               onPlan();
             }}
             style={{
-              border: `1px solid ${room.tone}70`,
-              background: isSaved ? `${room.tone}22` : 'transparent',
-              color: isSaved ? room.tone : room.ink,
+              border: isDone ? '1px solid rgba(16,185,129,0.55)' : `1px solid ${room.tone}70`,
+              background: isDone ? 'rgba(16,185,129,0.16)' : isSaved ? `${room.tone}22` : 'transparent',
+              color: isDone ? '#6ee7b7' : isSaved ? room.tone : room.ink,
               borderRadius: 4,
               padding: '3px 8px',
               fontSize: 10.5,
-              cursor: isSaved || saving ? 'default' : 'pointer',
+              cursor: isDone || isSaved || saving ? 'default' : 'pointer',
               whiteSpace: 'nowrap',
             }}
           >
-            {isSaved ? '✓ 已入本周规划' : saving ? '写入中…' : '+ 转入本周规划'}
+            {isDone ? '✓ 已收口' : isSaved ? '✓ 已入本周规划' : saving ? '写入中…' : '+ 转入本周规划'}
           </button>
         ) : (
           <span style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 11, color: room.tone }}>

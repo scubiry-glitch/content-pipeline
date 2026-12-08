@@ -41,7 +41,8 @@ export function buildSkeletonSystemPrompt(): string {
    - blocks：问题 Q → 决策 D（问题卡住了决策）；resolves：决策 D → 问题 Q（决策解决了问题）
    - threatens：风险 R → 决策 D / 假设 A；inverse_of：风险 R ↔ 假设 A（互为反面）
    - about：任意节点 → 主体 E:xx
-7. localId 用 D1/C1/A1/Q1/R1/K1 递增编号，只在本次输出内有效。`;
+7. localId 用 D1/C1/A1/Q1/R1/K1 递增编号，只在本次输出内有效。
+8. commitments 严格限定为「己方团队或联合项目组明确要交付的行动项」：第三方机构/行业/竞品的既定动向或新闻（如「银联计划年底上线某业务」「某银行正在建设某系统」）属于 claims 事实陈述，严禁抽入 commitments；若原文有明确相对日期（如「周五前」「下周」「月底」「12月10日前」），保留在 due 字段供后续换算，不要擅自丢弃。`;
 }
 
 export function buildSkeletonUserPrompt(args: {

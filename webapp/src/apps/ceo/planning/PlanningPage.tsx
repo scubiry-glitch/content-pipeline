@@ -16,6 +16,7 @@ import { OkrCoveragePanel } from './OkrCoveragePanel';
 import { RoomsChallengesStrip } from './RoomsChallengesStrip';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
+import { newUuid } from '../../../shared/newUuid';
 import { meetingTopicsLink, personDossierLink, relationReviewLink } from '../../../shared/appLinks';
 import {
   ceoPlanningApi,
@@ -282,38 +283,10 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
         </div>
       )}
 
-      {workspaceId && <TopicCandidatePanel workspaceId={workspaceId} scopeId={scopeId} />}
+      {/* 首屏行动区：本周安排置顶，随后直接进入今日焦点 + 本周复盘双栏 */}
       {canSave && <AgendaPanel items={bundle.agenda} today={today} save={save} />}
-      <RoomsChallengesStrip agenda={bundle.agenda} canSave={canSave} save={save} />
-      <GoalBoardPanel
-        scopeId={scopeId}
-        onAddToAgenda={canSave ? async (lineKey, title, nextStep) => {
-          await save(`manual:goal-${lineKey}`, { state: 'planned', title, nextStep });
-        } : undefined}
-      />
-      <OkrCoveragePanel scopeId={scopeId} canEdit={canSave} onStatusMessage={(m) => setToast(m)} />
-      {canSave && <SelfIdentitySettingsPanel onSaved={(m) => setToast(m)} />}
-      {canSave && <DailyPushSettingsPanel scopeId={scopeId} onPushed={(m) => setToast(m)} />}
-      {workspaceId && (
-        <details onToggle={event => setShowWorkspaceDetails(event.currentTarget.open)}>
-          <summary>工作区目标证据、KR 链接与推送目的地</summary>
-          {showWorkspaceDetails && (
-            <>
-              <GoalEvidencePanel workspaceId={workspaceId} scopeId={scopeId} />
-              <OkrLinksPanel workspaceId={workspaceId} scopeId={scopeId} />
-              <BoundPushSettingsPanel
-                workspaceId={workspaceId}
-                scopeId={scopeId}
-                useModelReport={!!bundle.focusReport && (bundle.focusReport.method !== 'rule' ||
-                  bundle.focusReport.items.some(item => item.method !== 'rule'))}
-              />
-            </>
-          )}
-        </details>
-      )}
-      {canSave && <CommitmentTriagePanel scopeId={scopeId} today={today} onChanged={onTriageChanged} />}
 
-      {/* 主体双栏 */}
+      {/* 主体双栏（首屏核心：今日焦点 + 本周复盘） */}
       <div className="planning-columns">
         {/* 左栏：今日焦点 3–5 条 */}
         <section style={panelStyle}>
@@ -511,6 +484,39 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
           </section>
         </div>
       </div>
+
+      {/* 第二屏：六室待决挑战 + 承诺清理 */}
+      <RoomsChallengesStrip agenda={bundle.agenda} canSave={canSave} save={save} />
+      {canSave && <CommitmentTriagePanel scopeId={scopeId} today={today} onChanged={onTriageChanged} />}
+
+      {/* 第三屏：战略背景（无数据时自动折叠）与工作区配置 */}
+      {workspaceId && <TopicCandidatePanel workspaceId={workspaceId} scopeId={scopeId} />}
+      <GoalBoardPanel
+        scopeId={scopeId}
+        onAddToAgenda={canSave ? async (_lineKey, title, nextStep) => {
+          await save(`manual:${newUuid()}`, { state: 'planned', title, nextStep });
+        } : undefined}
+      />
+      <OkrCoveragePanel scopeId={scopeId} canEdit={canSave} onStatusMessage={(m) => setToast(m)} />
+      {canSave && <SelfIdentitySettingsPanel onSaved={(m) => setToast(m)} />}
+      {canSave && <DailyPushSettingsPanel scopeId={scopeId} onPushed={(m) => setToast(m)} />}
+      {workspaceId && (
+        <details onToggle={event => setShowWorkspaceDetails(event.currentTarget.open)}>
+          <summary>工作区目标证据、KR 链接与推送目的地</summary>
+          {showWorkspaceDetails && (
+            <>
+              <GoalEvidencePanel workspaceId={workspaceId} scopeId={scopeId} />
+              <OkrLinksPanel workspaceId={workspaceId} scopeId={scopeId} />
+              <BoundPushSettingsPanel
+                workspaceId={workspaceId}
+                scopeId={scopeId}
+                useModelReport={!!bundle.focusReport && (bundle.focusReport.method !== 'rule' ||
+                  bundle.focusReport.items.some(item => item.method !== 'rule'))}
+              />
+            </>
+          )}
+        </details>
+      )}
 
       {/* Secret 外发人工二次确认门禁弹窗 */}
       {pendingConfirm && (

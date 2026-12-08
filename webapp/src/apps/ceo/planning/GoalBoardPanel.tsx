@@ -25,7 +25,14 @@ export function GoalBoardPanel({
     ceoPlanningApi
       .getGoalBoard(scopeId)
       .then((res) => {
-        if (!cancelled) setData(res);
+        if (!cancelled) {
+          setData(res);
+          const isEmpty =
+            (res.summary.totalLines ?? 0) === 0 &&
+            (res.summary.unresolvedTensionCount ?? 0) === 0 &&
+            (res.summary.pendingFactCheckCount ?? 0) === 0;
+          if (isEmpty) setCollapsed(true);
+        }
       })
       .catch((e) => {
         if (!cancelled) setError(String(e?.message ?? e));

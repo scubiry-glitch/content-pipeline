@@ -184,7 +184,7 @@ export async function batchTriageCommitments(
 
   const extraWhere =
     mode === 'archive_placeholder_owners'
-      ? `AND (c.owner_name IS NULL OR trim(c.owner_name) = '' OR c.owner_name ~ '^(说话人|Speaker|未知|匿名|待定|挂名)')`
+      ? `AND (c.owner_name IS NULL OR trim(c.owner_name) = '' OR c.owner_name ~ '^(说话人|Speaker|未知|匿名|待定|挂名|待确认|机主|全团队|双方)')`
       : '';
 
   const cand = await db.query(

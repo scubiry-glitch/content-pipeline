@@ -603,11 +603,39 @@ export async function handleBoardroomPromises(deps: CeoEngineDeps, run: PromptRu
 export async function handleWarRoomFormation(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['war-room-formation'];
   const identity = await getCeoIdentity(deps.db, run.workspace_id).catch(() => null);
+  // 拉取本工作区近期真实活跃团队成员（排除外脑名人表与说话人/机主占位词）
+  let teamMembers: Array<{ name: string; role: string | null; count: number }> = [];
+  if (run.workspace_id) {
+    try {
+      const tm = await deps.db.query(
+        `SELECT c.owner_name AS name, MAX(p.role) AS role, COUNT(*)::int AS cnt
+           FROM v_commitment_ledger c
+           LEFT JOIN mn_people p ON p.id = c.person_id
+          WHERE c.workspace_id = $1::uuid
+            AND c.owner_name IS NOT NULL
+            AND trim(c.owner_name) <> ''
+            AND c.owner_name !~ '^(说话人|Speaker|未知|匿名|待定|挂名|待确认|机主|全团队|双方)'
+            AND NOT EXISTS (
+              SELECT 1 FROM experts e WHERE lower(trim(e.name)) = lower(trim(c.owner_name))
+            )
+            AND c.created_at > NOW() - INTERVAL '90 days'
+          GROUP BY c.owner_name
+          ORDER BY cnt DESC
+          LIMIT 10`,
+        [run.workspace_id],
+      );
+      teamMembers = tm.rows.map((r: any) => ({
+        name: String(r.name),
+        role: r.role ? String(r.role) : null,
+        count: Number(r.cnt ?? 0),
+      }));
+    } catch { /* ignore */ }
+  }
   const ctx = await loadPromptCtx(deps.db, {
     scopeId: run.scope_id,
     runId: run.id,
     workspaceId: run.workspace_id,
-    extra: { ceoName: identity?.selfPersonName ?? 'CEO' },
+    extra: { ceoName: identity?.selfPersonName ?? 'CEO', teamMembers },
   });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };

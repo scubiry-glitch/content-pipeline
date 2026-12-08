@@ -55,10 +55,13 @@ export async function collectConsistencyFacts(db: Db, workspaceId: string): Prom
     ),
     db.query(
       `SELECT c.id::text, c.topic, c.raised_count, c.raised_at,
-              COALESCE(d.name, '董事') AS director_name, COALESCE(d.role, '董事') AS role
+              d.name AS director_name, COALESCE(d.role, '董事') AS role
          FROM ceo_director_concerns c
-         LEFT JOIN ceo_directors d ON d.id = c.director_id
-        WHERE c.workspace_id = $1::uuid AND c.status = 'pending' AND c.raised_count >= 2
+         JOIN ceo_directors d ON d.id = c.director_id AND d.workspace_id = c.workspace_id
+        WHERE c.workspace_id = $1::uuid
+          AND c.status = 'pending'
+          AND c.raised_count >= 2
+          AND NOT EXISTS (SELECT 1 FROM experts e WHERE lower(trim(e.name)) = lower(trim(d.name)))
         ORDER BY c.raised_count DESC, c.raised_at DESC LIMIT 15`,
       [workspaceId],
     ),
@@ -154,10 +157,31 @@ export async function runConsistencyCheck(
   let degraded = false;
 
   if (deps.llm?.isAvailable()) {
+    let resolvedInPlanning: string[] = [];
+    try {
+      const doneRes = await deps.db.query(
+        `SELECT title, next_step
+           FROM ceo_planning_items
+          WHERE workspace_id = $1::uuid
+            AND state = 'done'
+            AND updated_at > NOW() - INTERVAL '14 days'
+          ORDER BY updated_at DESC
+          LIMIT 8`,
+        [args.workspaceId],
+      );
+      resolvedInPlanning = doneRes.rows.map((r: any) =>
+        `${String(r.title ?? '')}${r.next_step ? `（${String(r.next_step).slice(0, 60)}）` : ''}`.trim(),
+      ).filter(Boolean);
+    } catch { /* ignore */ }
+
     try {
       const prompt = JSON.stringify({
         latestBrief: facts.latestBrief,
         previousBrief: facts.previousBrief,
+        resolvedInPlanningNote: resolvedInPlanning.length > 0
+          ? '以下事项 CEO 已在近 14 天规划台标记收口办结，除非有更新的反证，勿作为未决悬案重复追问'
+          : undefined,
+        resolvedInPlanning: resolvedInPlanning.length > 0 ? resolvedInPlanning : undefined,
         supersededDecisions: facts.supersededDecisions.slice(0, 6).map((d) => ({ date: d.date, title: d.title, supersededBy: d.supersededByTitle })),
         recentDecisions: facts.recentDecisions.slice(0, 14).map((d) => ({ date: d.date, title: d.title })),
         repeatedConcerns: facts.repeatedConcerns.slice(0, 8).map((c) => ({ director: c.directorName, count: c.raisedCount, topic: c.topic })),
