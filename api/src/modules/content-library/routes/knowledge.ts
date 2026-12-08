@@ -35,6 +35,7 @@ import { explainLineCausality, getDomainCausalGraph } from '../storylines/causal
 import { domainSharedMembers, prepareSubjectCausality, subjectCausality } from '../storylines/subjectCausality.js';
 import { assignStorylineTopic, readStorylineEvidence } from '../storylines/topics.js';
 import { readStorylineGoal, upsertStorylineGoal } from '../storylines/goalStore.js';
+import { synthesizeStorylineByKey } from '../storylines/synthesis.js';
 import { readStorylineDiagnostics } from '../storylines/diagnosticRepository.js';
 import { readAggregation } from '../storylines/aggregationRepository.js';
 import { routerLlm } from '../storylines/routerLlm.js';
@@ -229,6 +230,13 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
       source: 'manual',
       updatedBy: req.auth?.user?.id ?? 'manual',
     });
+  }));
+
+  // A4.2 故事线综述（走 A4.1 开关与配额，文档优先复用预计算，人工确认目标不覆盖）
+  app.post<{ Params: { id: string } }>('/storylines/:id/synthesize', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const key = z.string().trim().min(1).max(200).parse(req.params.id);
+    const q = z.object({ scopeId: z.string().uuid().optional() }).parse(req.query);
+    return synthesizeStorylineByKey(db, ws, key, { scopeId: q.scopeId ?? null });
   }));
 
   // A3.6 概念 / 路由注册表管理入口（写入均委托 kernel/registry 公开接口）
