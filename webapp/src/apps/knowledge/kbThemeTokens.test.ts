@@ -11,6 +11,7 @@ const FILES = [
   'GraphTreeView.tsx',
   'StorylinesPage.tsx',
   'StorylineDetailView.tsx',
+  'KbStorylineEnhancements.tsx',
   'PivotMatrixPage.tsx',
   'PivotTableView.tsx',
   'PivotPage.tsx',

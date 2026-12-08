@@ -9,7 +9,13 @@ import type { ViewMeta } from '../../shared/viewMeta';
 import { DIAGNOSTIC_BY_KEY, type GraphLineSummary } from './graphModel';
 import { knowledgeApi } from './knowledgeApi';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
+import {
+  KbStorylineInfographicPanel,
+  KbStorylineMemberAdder,
+  KbStorylineSummaryCard,
+} from './KbStorylineEnhancements';
 import { formatPivotCellLabel, type KnowledgeSourceKind } from './pivotModel';
+import { storiesApi, type Detail as RichStorylineDetail, type StoryContext } from './storiesApi';
 import { StorylineDetailView } from './StorylineDetailView';
 import {
   sortStorylines,
@@ -206,22 +212,28 @@ export function StorylineDetailPage() {
   const activeTab = (params.get('tab') as StorylineDetailTabKey) || 'overview';
 
   const [detail, setDetail] = useState<StorylineDetailData | null>(null);
+  const [richDetail, setRichDetail] = useState<RichStorylineDetail | null>(null);
   const [meta, setMeta] = useState<ViewMeta | null>(null);
   const [goal, setGoal] = useState<StorylineGoalView | null>(null);
   const [causalityEdges, setCausalityEdges] = useState<StorylineCausalEdge[]>([]);
   const [consensusItems, setConsensusItems] = useState<StorylineConsensusItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [savingGoal, setSavingGoal] = useState(false);
+  const [removingKey, setRemovingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [infographicSvg, setInfographicSvg] = useState<string | null>(null);
-  const [infographicBusy, setInfographicBusy] = useState(false);
-  const [egressBlock, setEgressBlock] = useState<{ message: string; secretItemIds: string[] } | null>(null);
-  const [confirmReason, setConfirmReason] = useState('');
+  const [showInfographic, setShowInfographic] = useState(false);
+
+  const scopeId = params.get('scopeId') || undefined;
+  const storyCtx: StoryContext | null = useMemo(
+    () => (workspaceId ? { workspaceId, scopeId } : null),
+    [workspaceId, scopeId],
+  );
 
   const load = useCallback(() => {
     if (!id) return;
     let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
     knowledgeApi
@@ -230,8 +242,14 @@ export function StorylineDetailPage() {
         if (cancelled) return;
         setDetail(res.data);
         setMeta(res.meta);
-        // 并发读取目标、因果与共识（局部失败降级为空列表）
+        // 并发读取目标、因果、共识与 /detail 完整分析（局部失败安全降级）
         knowledgeApi.getStorylineGoal(id).then((g) => { if (!cancelled) setGoal(g.goal); }).catch(() => {});
+        if (storyCtx) {
+          storiesApi
+            .detail(storyCtx, id, controller.signal)
+            .then((r) => { if (!cancelled) setRichDetail(r.data); })
+            .catch(() => { if (!cancelled) setRichDetail(null); });
+        }
         if (/^[0-9a-f-]{36}$/i.test(id)) {
           knowledgeApi.getStorylineCausality(id).then((c: any) => {
             if (!cancelled) setCausalityEdges(Array.isArray(c?.edges) ? c.edges : []);
@@ -252,8 +270,9 @@ export function StorylineDetailPage() {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [workspaceId, id]);
+  }, [workspaceId, id, storyCtx]);
 
   useEffect(() => load(), [load]);
 
@@ -262,9 +281,16 @@ export function StorylineDetailPage() {
     setSavingGoal(true);
     setFeedback(null);
     try {
-      const res = await knowledgeApi.saveStorylineGoal(id, goalText, confirmed);
-      setGoal(res.record);
+      if (storyCtx && richDetail?.editable) {
+        await storiesApi.save(storyCtx, id, 'goal', {
+          text: goalText,
+          revision: richDetail.goal.revision,
+        });
+      }
+      const res = await knowledgeApi.saveStorylineGoal(id, goalText, confirmed).catch(() => null);
+      if (res?.record) setGoal(res.record);
       setFeedback('目标已确认保存，后续自动重跑不会覆盖。');
+      load();
     } catch (e: any) {
       setFeedback(`保存目标失败：${e?.message ?? String(e)}`);
     } finally {
@@ -272,27 +298,19 @@ export function StorylineDetailPage() {
     }
   };
 
-  const handleGenerateInfographic = async (confirmed = false) => {
-    if (!id) return;
-    setInfographicBusy(true);
+  const handleRemoveMember = async (kind: 'document' | 'discussion' | 'meeting_question', memberId: string) => {
+    if (!id || !storyCtx) return;
+    const key = `${kind}:${memberId}`;
+    setRemovingKey(key);
     setFeedback(null);
     try {
-      const res = await knowledgeApi.generateStorylineInfographic(id, {
-        humanConfirmed: confirmed,
-        confirmationReason: confirmed ? confirmReason || '故事线详情页人工二次确认放行' : undefined,
-      });
-      if (res.blocked === true) {
-        setEgressBlock({ message: res.message, secretItemIds: res.secretItemIds });
-      } else {
-        setEgressBlock(null);
-        setConfirmReason('');
-        setInfographicSvg(res.svg);
-        setFeedback(`信息图已生成（外发门禁：${res.decision} · 来源：${res.source}）。`);
-      }
+      await storiesApi.save(storyCtx, id, 'members', { kind, id: memberId, included: false });
+      setFeedback('已将该成员从本故事线移出（保留原始证据记录）。');
+      load();
     } catch (e: any) {
-      setFeedback(`生成信息图失败：${e?.message ?? String(e)}`);
+      setFeedback(`移出成员失败：${e?.message ?? String(e)}`);
     } finally {
-      setInfographicBusy(false);
+      setRemovingKey(null);
     }
   };
 
@@ -313,54 +331,24 @@ export function StorylineDetailPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <button
             type="button"
-            disabled={infographicBusy || !detail}
-            onClick={() => void handleGenerateInfographic(false)}
-            style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-accent, #2563eb)', background: 'var(--kb-accent-soft, #eff6ff)', color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer' }}
+            disabled={!detail}
+            onClick={() => setShowInfographic((v) => !v)}
+            style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-accent, #2563eb)', background: 'var(--kb-accent-soft, #eff6ff)', color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer', fontWeight: 600 }}
           >
-            {infographicBusy ? '生成信息图中…' : '一键信息图（经门禁）'}
+            {showInfographic ? '收起信息图面板' : '一键信息图（按证据勾选 · 经门禁）'}
           </button>
           <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/storylines/:id']} compact />
         </div>
       </div>
 
-      {egressBlock && (
-        <div role="alert" style={{ marginBottom: 14, padding: 12, borderRadius: 8, border: '1px solid var(--kb-rose, #ef4444)', background: 'var(--kb-rose-soft, #fef2f2)', fontSize: 13 }}>
-          <strong style={{ color: 'var(--kb-rose, #991b1b)' }}>商密外发门禁拦截：{egressBlock.message}</strong>
-          {egressBlock.secretItemIds.length > 0 && (
-            <div style={{ fontSize: 12, color: 'var(--kb-rose, #7f1d1d)', marginTop: 4 }}>命中商密节点：{egressBlock.secretItemIds.join(', ')}</div>
-          )}
-          <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-            <input
-              value={confirmReason}
-              onChange={(e) => setConfirmReason(e.target.value)}
-              placeholder="填写人工二次确认放行理由（记入 kernel_egress_audit）"
-              style={{ flex: '1 1 260px', fontSize: 12, padding: '4px 8px', borderRadius: 5, border: '1px solid var(--kb-rose-soft, #fca5a5)' }}
-            />
-            <button type="button" onClick={() => setEgressBlock(null)} style={{ fontSize: 12 }}>取消</button>
-            <button
-              type="button"
-              disabled={infographicBusy}
-              onClick={() => void handleGenerateInfographic(true)}
-              style={{ fontSize: 12, background: 'var(--kb-rose, #dc2626)', color: 'var(--kb-on-accent, #fff)', border: 'none', borderRadius: 5, padding: '4px 10px', cursor: 'pointer' }}
-            >
-              确认放行并生成
-            </button>
-          </div>
-        </div>
-      )}
-
-      {infographicSvg && (
-        <section style={{ marginBottom: 16, border: '1px solid var(--kb-line, #e5e7eb)', borderRadius: 10, padding: 12, background: 'var(--kb-surface-2, #f8fafc)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <strong style={{ fontSize: 13 }}>故事线信息图预览</strong>
-            <button type="button" onClick={() => setInfographicSvg(null)} style={{ fontSize: 12 }}>收起</button>
-          </div>
-          <img
-            alt={`${detail?.label ?? id} 信息图`}
-            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(infographicSvg)}`}
-            style={{ maxWidth: '100%', height: 'auto', borderRadius: 8 }}
-          />
-        </section>
+      {showInfographic && detail && storyCtx && id && (
+        <KbStorylineInfographicPanel
+          ctx={storyCtx}
+          lineKey={id}
+          label={detail.label}
+          members={detail.members}
+          onClose={() => setShowInfographic(false)}
+        />
       )}
 
       {feedback && (
@@ -374,6 +362,7 @@ export function StorylineDetailPage() {
       {detail && (
         <StorylineDetailView
           detail={detail}
+          richDetail={richDetail}
           activeTab={activeTab}
           onSelectTab={(tab) => {
             const next = new URLSearchParams(params);
@@ -386,6 +375,15 @@ export function StorylineDetailPage() {
           onSaveGoal={handleSaveGoal}
           savingGoal={savingGoal}
           onOpenNode={(kind, nodeId) => navigate(`${basePath}/nodes/${encodeURIComponent(nodeId)}?kind=${encodeURIComponent(kind)}`)}
+          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
+          summarySlot={storyCtx && id ? <KbStorylineSummaryCard ctx={storyCtx} lineKey={id} basePath={basePath} /> : null}
+          memberAdderSlot={
+            storyCtx && id && (richDetail?.editable ?? true) ? (
+              <KbStorylineMemberAdder ctx={storyCtx} lineKey={id} onChanged={load} />
+            ) : null
+          }
+          onRemoveMember={storyCtx && (richDetail?.editable ?? true) ? handleRemoveMember : undefined}
+          removingMemberKey={removingKey}
         />
       )}
     </div>
