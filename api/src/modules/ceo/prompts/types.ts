@@ -9,6 +9,7 @@
 
 import type { z } from 'zod';
 import type { L3Context } from './l3Context.js';
+import type { CeoKnowledgeBrief } from '../../content-library/index.js';
 
 /** prompt 加工时可用的全部上下文 — 由 loadPromptCtx 在 runHandlers 里组装 */
 export interface PromptCtx {
@@ -70,6 +71,8 @@ export interface PromptCtx {
   }[];
   /** 知识轴 · 议题谱系（mn_topic_lineage）— 跨会议反复出现的同一主题
    *  compass-stars 用它做"主线候选脊柱"（mention_count 高 + alive 的更可能是真主线） */
+  /** App 2 知识简报（ADR-006 P5.3）：能力空洞 / 外部佐证 / 专家反馈闭环；无工作区或读取失败时为空 */
+  knowledgeBrief?: CeoKnowledgeBrief;
   topicLineages: {
     topic: string;
     scopeId: string | null;

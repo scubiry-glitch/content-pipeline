@@ -83,6 +83,18 @@ export const compassStarsPrompt: PromptDef<OutT> = {
           endangered.slice(0, 5).map((t) => `- [mention=${t.mentionCount}] ${t.topic}`).join('\n')
         }`
       : '';
+    const gaps = ctx.knowledgeBrief?.gaps ?? [];
+    const gapBlock = gaps.length > 0
+      ? `\n\n能力空洞（App 2 能力 × 项目矩阵：别的项目有材料、本项目没有，${gaps.length} 处）：\n${
+          gaps.slice(0, 5).map((g) => `- ${g.domainName ? `${g.domainName} › ` : ''}${g.capabilityName} × ${g.projectLabel}（其他 ${g.coveredProjects} 个项目已覆盖）`).join('\n')
+        }`
+      : '';
+    const evidence = ctx.knowledgeBrief?.evidence ?? [];
+    const evidenceBlock = evidence.length > 0
+      ? `\n\n外部佐证（研报等非会议材料中的事实，可用于给战略线补量化数据）：\n${
+          evidence.slice(0, 5).map((e) => `- [${e.signalTier ?? '-'}] ${e.statement.slice(0, 120)}（${e.assetTitle ?? e.assetId}）`).join('\n')
+        }`
+      : '';
     const consensusHigh = ctx.consensusTracks.filter((c) => c.consensusScore >= 0.7);
     const consensusLow = ctx.consensusTracks.filter((c) => c.consensusScore <= 0.35);
     const consHighBlock = consensusHigh.length > 0
@@ -106,7 +118,7 @@ export const compassStarsPrompt: PromptDef<OutT> = {
 ${meetingsBlock(ctx)}
 
 近 90 天 judgments 摘录（${ctx.judgments.length} 条）：
-${ctx.judgments.slice(0, 30).map((j) => `- [${j.kind}] ${j.text.slice(0, 120)}`).join('\n')}${lineageBlock}${endBlock}${consHighBlock}${consLowBlock}
+${ctx.judgments.slice(0, 30).map((j) => `- [${j.kind}] ${j.text.slice(0, 120)}`).join('\n')}${lineageBlock}${endBlock}${gapBlock}${evidenceBlock}${consHighBlock}${consLowBlock}
 
 请生成 5-6 条战略线（至少 1 条 main + 至少 1 条 drift）。`;
   },

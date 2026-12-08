@@ -38,6 +38,7 @@ export const NODE_TYPE_ROOMS: Record<string, CeoRoom[]> = {
 /** 房间级之外的生成项（不在 PROMPTS 里） */
 const EXTRA_AXES: Record<string, CeoRoom> = {
   'panorama-aggregate': 'panorama',
+  'planning-daily-weekly': 'tower',
 };
 
 export function roomsForNodeTypes(types: Iterable<string>): CeoRoom[] {
