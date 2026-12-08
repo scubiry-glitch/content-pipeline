@@ -1,4 +1,5 @@
 import React from 'react';
+import { DailyPushSettingsPanel as DirectPushSettingsPanel } from '../src/apps/ceo/planning/DailyPushSettingsPanel';
 import { act, create } from 'react-test-renderer';
 import { it, expect, vi } from 'vitest';
 import { BoundPushSettingsPanel as DailyPushSettingsPanel } from '../src/apps/ceo/planning/BoundPushSettingsPanel';
@@ -75,6 +76,36 @@ it('读取脱敏设置，保存引用、本次目的地和商密确认各经相�
     expect(button('立即推送日报').props.disabled).toBe(true);
     expect(JSON.stringify(root.toJSON())).not.toContain('team');
     expect(sent).toHaveLength(2);
+  } finally {
+    if (root) act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+
+it('主线表单修改启用状态时保留已保存的 Webhook，明确清除时才提交空值', async () => {
+  const writes: Record<string, unknown>[] = [];
+  const settings = {
+    source: 'workspace_setting', enabled: true, webhookMasked: 'https://example.test/...team',
+    hasWorkspaceWebhook: true, chatId: 'oc_test',
+  };
+  vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+    if (options.method === 'PUT') writes.push(JSON.parse(String(options.body)));
+    return new Response(JSON.stringify(settings));
+  });
+  let root!: ReturnType<typeof create>;
+  try {
+    await act(async () => { root = create(<DirectPushSettingsPanel scopeId={null} />); });
+    const buttons = () => root.root.findAllByType('button');
+    await act(async () => buttons().find(b => b.children.includes('配置通道'))!.props.onClick());
+    const checkboxes = () => root.root.findAllByProps({ type: 'checkbox' });
+    const save = () => buttons().find(b => b.children.includes('保存配置'))!.props.onClick();
+    await act(async () => checkboxes()[1].props.onChange({ target: { checked: false } }));
+    await act(save);
+    expect(writes[0]).toEqual({ enabled: false });
+    await act(async () => checkboxes()[0].props.onChange({ target: { checked: true } }));
+    await act(save);
+    expect(writes[1]).toEqual({ enabled: false, webhookUrl: null });
   } finally {
     if (root) act(() => root.unmount());
     vi.unstubAllGlobals();

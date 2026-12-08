@@ -20,6 +20,7 @@ export function DailyPushSettingsPanel({
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState<DailyPushSettingsView | null>(null);
   const [webhookUrl, setWebhookUrl] = useState('');
+  const [clearWebhook, setClearWebhook] = useState(false);
   const [chatId, setChatId] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -46,12 +47,14 @@ export function DailyPushSettingsPanel({
     setStatusMsg(null);
     try {
       const next = await ceoPlanningApi.savePushSettings({
-        webhookUrl: webhookUrl.trim() || null,
-        chatId: chatId.trim() || null,
+        webhookUrl: clearWebhook ? null : webhookUrl.trim() || undefined,
+        ...(chatId !== (settings?.chatId ?? '') && { chatId: chatId.trim() || null }),
         enabled,
       });
       setSettings(next);
+      setChatId(next.chatId ?? '');
       setWebhookUrl('');
+      setClearWebhook(false);
       setStatusMsg(`推送设置已保存（当前生效来源：${SOURCE_LABEL[next.source]}）。`);
     } catch (e: any) {
       setStatusMsg(`保存失败：${e?.message ?? String(e)}`);
@@ -135,9 +138,25 @@ export function DailyPushSettingsPanel({
             type="url"
             placeholder="工作区飞书 Webhook URL（覆盖环境变量）"
             value={webhookUrl}
-            onChange={(e) => setWebhookUrl(e.target.value)}
+            onChange={(e) => {
+              setWebhookUrl(e.target.value);
+              setClearWebhook(false);
+            }}
             style={{ flex: 1, minWidth: 240, padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(244,238,225,0.25)', background: 'rgba(0,0,0,0.25)', color: '#fff', fontSize: 12 }}
           />
+          {settings?.hasWorkspaceWebhook && (
+            <label>
+              <input
+                type="checkbox"
+                checked={clearWebhook}
+                onChange={(event) => {
+                  setClearWebhook(event.target.checked);
+                  setWebhookUrl('');
+                }}
+              />
+              清除已保存的 Webhook
+            </label>
+          )}
           <input
             type="text"
             placeholder="飞书群 Chat ID（可选，如 oc_xxx）"
@@ -151,7 +170,7 @@ export function DailyPushSettingsPanel({
           </label>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !settings}
             onClick={handleSave}
             style={{ padding: '5px 12px', borderRadius: 6, border: '1px solid #d9b88e', background: 'rgba(217,184,142,0.18)', color: '#f4eee1', cursor: 'pointer', fontSize: 12 }}
           >
