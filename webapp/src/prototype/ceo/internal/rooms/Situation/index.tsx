@@ -23,7 +23,6 @@ interface DashboardData {
 // fixture BLINDSPOTS 是 {kind, text}. 适配字段.
 interface BlindspotApi { name?: string; kind?: string; narrative?: string; text?: string; severity?: string; suggested_action?: string }
 interface HorizonEvent { date: string; kind: string; title: string }
-interface ObserverApi { id: string; observer: string; role: string; quote: string; tone?: string; captured_at?: string }
 
 const HORIZON_TAB_TO_RANGE: Record<string, 'near' | 'mid' | 'far'> = {
   now: 'near',
@@ -36,7 +35,6 @@ export function Situation() {
   const forceMock = useForceMock();
   const [dash, setDash] = useState<DashboardData | null>(null);
   const [blindspots, setBlindspots] = useState<BlindspotApi[] | null>(null);
-  const [observers, setObservers] = useState<ObserverApi[] | null>(null);
   const [horizonEvents, setHorizonEvents] = useState<HorizonEvent[] | null>(null);
   const [horizon, setHorizon] = useState<string>(HORIZON_TABS[0].id);
   const { scopeIds } = useGlobalScope();
@@ -49,12 +47,10 @@ export function Situation() {
     Promise.all([
       fetch(`/api/v1/ceo/situation/dashboard${q}`).then((r) => r.json()).catch(() => null),
       fetch(`/api/v1/ceo/situation/blindspots${q}`).then((r) => r.json()).catch(() => null),
-      fetch(`/api/v1/ceo/situation/observers${q}`).then((r) => r.json()).catch(() => null),
-    ]).then(([d, b, o]) => {
+    ]).then(([d, b]) => {
       if (cancelled) return;
       if (d) setDash(d);
       if (b?.items) setBlindspots(b.items as BlindspotApi[]);
-      if (o?.items) setObservers(o.items as ObserverApi[]);
     }).catch(() => {});
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -220,7 +216,7 @@ export function Situation() {
           <RubricMatrix />
         </Block>
 
-        <Block num="④ blindspot alarms" title="盲点警报" meta={`自动检测 · ${forceMock ? BLINDSPOTS.length : (blindspots?.length ?? 0)} 条`}>
+        <Block num="④ blindspot alarms" title="盲点警报" meta={`自动检测 · ${forceMock ? BLINDSPOTS.length : (blindspots?.length ?? 0)} 条`} spanFull>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {(forceMock ? BLINDSPOTS : (blindspots ?? [])).map((b: any, i) => {
               // API 字段 {name, narrative, severity, suggested_action}; fixture {kind, text}
@@ -251,41 +247,9 @@ export function Situation() {
           </div>
         </Block>
 
-        <Block num="⑤ outside observer" title="外脑视角 · 一句话" meta={`${forceMock ? '示例' : `${observers?.length ?? 0} 条`}`}>
-          {forceMock ? (
-            <Placeholder>
-              从外部观察者视角生成的一句话总结，每 3 周由 g4 跨会 LLM 任务自动产出。
-              示例："你正在从'好基金'变成'流程严谨的基金' — 可能是好事，但 LP 还没收到信号。"
-            </Placeholder>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {(observers ?? []).map((o) => (
-                <div key={o.id} style={{ padding: '10px 12px', background: 'rgba(102,121,181,0.05)', border: '1px solid rgba(102,121,181,0.25)', borderLeft: '3px solid rgba(102,121,181,0.6)', borderRadius: '0 3px 3px 0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#8B9BC8', fontWeight: 600 }}>
-                      {o.observer} · {o.role}
-                    </span>
-                    {o.captured_at && (
-                      <span style={{ fontFamily: 'var(--mono)', fontSize: 9, color: 'rgba(253,243,212,0.4)' }}>
-                        {String(o.captured_at).slice(0, 10)}
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 13, color: 'rgba(253,243,212,0.85)', lineHeight: 1.5 }}>
-                    "{o.quote}"
-                  </div>
-                </div>
-              ))}
-              {(!observers || observers.length === 0) && (
-                <div style={{ padding: '12px', fontSize: 12, color: 'rgba(253,243,212,0.45)', fontStyle: 'italic', fontFamily: 'var(--serif)' }}>
-                  暂无外脑视角 — 等待 raised_count ≥2 的董事关切积累。
-                </div>
-              )}
-            </div>
-          )}
-        </Block>
+        {/* P3：外脑视角归入董事会「外脑批注」，态势只保留外部数据视图 */}
 
-        <Block num="⑥ horizon" title="视野时序" meta="回看近 7 / 30 / 90 天信号" spanFull>
+        <Block num="⑤ horizon" title="视野时序" meta="回看近 7 / 30 / 90 天信号" spanFull>
           <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
             {HORIZON_TABS.map((t) => {
               const active = horizon === t.id;

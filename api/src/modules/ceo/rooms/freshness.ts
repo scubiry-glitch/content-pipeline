@@ -38,7 +38,7 @@ const SOURCES: Record<string, SourceDef> = {
 
 export const ROOM_FRESHNESS_SOURCES: Record<RoomId, string[]> = {
   compass: ['ceo_strategic_lines', 'ceo_strategic_echos', 'ceo_attention_alloc', 'ceo_briefs'],
-  boardroom: ['ceo_briefs', 'ceo_board_promises', 'ceo_rebuttal_rehearsals', 'ceo_boardroom_annotations'],
+  boardroom: ['ceo_briefs', 'mn_commitments', 'ceo_rebuttal_rehearsals', 'ceo_boardroom_annotations'],
   tower: ['mn_commitments', 'ceo_attention_alloc', 'ceo_time_roi'],
   'war-room': ['ceo_formation_snapshots', 'ceo_war_room_sparks', 'ceo_sandbox_runs'],
   situation: ['assets', 'v_mn_meeting', 'ceo_external_signals', 'ceo_rubric_scores'],

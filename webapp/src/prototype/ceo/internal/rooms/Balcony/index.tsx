@@ -392,12 +392,11 @@ export function Balcony() {
               margin: '0 auto',
             }}
           >
-            {/* P1 去伪：六棱镜移到总览（Panorama）；时间 ROI / 阳台时光节奏依赖日历（无来源）默认隐藏 */}
+            {/* P1 去伪：六棱镜移到总览；时间面板默认隐藏；P3：决策回声归罗盘「战略回响」 */}
             {visiblePanels([
               { key: 'roi', title: '时间 ROI · 估算', time: true, en: 'time roi', node: <RoiGauge roiTrend={drawer.roiTrend} /> },
               { key: 'rhythm', title: '阳台时光节奏', time: true, en: 'balcony rhythm', node: <BalconyRhythm rhythm={drawer.rhythm} /> },
               { key: 'silence', title: '沉默 vs 发言', en: 'silence ratio', node: <SilenceRow silence={drawer.silence} /> },
-              { key: 'echo', title: '决策回声轨迹', en: 'echo', node: <EchoList echos={drawer.echos} /> },
               { key: 'self', title: '自我承诺 vs 兑现', en: 'self promises', node: <SelfPromiseList selfPromises={drawer.selfPromises} /> },
             ], timePanelsEnabled(import.meta.env, forceMock)).map((p) => (
               <DBlock key={p.key} num={`${p.mark} ${p.en}`} title={p.title}>

@@ -42,7 +42,7 @@ describe('enqueueDirtyCeoL4', () => {
     const pick = db.calls.find((c) => c.sql.includes('ceo:l4-auto-refresh-pick'))!;
     expect(pick.sql).toMatch(/state IN \('queued', 'running'\)/);
     expect(pick.sql).toMatch(/created_at > NOW\(\) - make_interval\(days => \$1::int\)/);
-    expect(pick.params).toEqual([7, 5, ['balcony-prompt', 'boardroom-annotation']]);
+    expect(pick.params).toEqual([7, 5, ['balcony-prompt', 'boardroom-annotation', 'boardroom-promises']]);
     expect(pick.sql).toMatch(/d\.axis <> ALL\(\$3::text\[\]\)/);
   });
 

@@ -177,11 +177,11 @@ export function Boardroom() {
           <PrebriefDraft />
         </Block>
 
-        <Block num="③ external annotations" title="外脑批注摘要" meta="外部专家批注">
+        <Block num="③ external annotations" title="外脑批注 · 外部视角" meta="外部专家与观察者批注">
           <AnnotationsList />
         </Block>
 
-        <Block num="④ promise tracking" title="上次董事会承诺 · 追踪" meta="承诺账本 + 董事会承诺" spanFull>
+        <Block num="④ promise tracking" title="董事会承诺 · 追踪" meta="承诺账本 · 单一出处（与塔台实时一致）" spanFull>
           <PlanningTriageLink />
           <PromiseTable />
         </Block>
