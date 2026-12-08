@@ -9,6 +9,7 @@ import type { Participant } from './_fixtures';
 import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge } from './_atoms';
 import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis } from './_apiAdapters';
+import { makeLaneResolver } from './_participantRefs';
 import { useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { useIsMobile } from '../_useIsMobile';
 
@@ -183,7 +184,7 @@ function ThreadView({ a, isMock, P = defaultP, participants, events }: {
     });
   };
 
-  const lanePeople = participants && participants.length > 0 ? participants : PARTICIPANTS;
+  const lanePeople = participants ?? [];
   const eventDict = events ?? EVENTS;
   const W = 1440 - 56 * 2;
   const laneH = 72;
@@ -191,6 +192,26 @@ function ThreadView({ a, isMock, P = defaultP, participants, events }: {
   const endX = W - 60;
   const MIN = 118;
   const xFor = (min: number) => startX + (min / MIN) * (endX - startX);
+
+  // 空态提前返回：API 模式 participants 缺失时不再回落 mock 人物，显式提示
+  if (lanePeople.length === 0) {
+    return (
+      <div style={{ padding: isMobile ? '16px 14px 22px' : '26px 56px 32px', overflowY: 'auto' }}>
+        <h2 style={{
+          fontFamily: 'var(--serif)', fontWeight: 500, fontSize: isMobile ? 20 : 26,
+          margin: '0 0 18px', letterSpacing: '-0.01em',
+        }}>
+          信念演化 · Belief threads {isMock && <MockBadge style={{ verticalAlign: 'middle', marginLeft: 6 }} />}
+        </h2>
+        <div style={{
+          border: '1px dashed var(--line-2)', borderRadius: 8, padding: '40px 28px',
+          fontSize: 12.5, color: 'var(--ink-3)', fontFamily: 'var(--mono)', textAlign: 'center',
+        }}>
+          本会议未写入参会人名单 · 元数据 participants 为空，无信念轨迹可渲染
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={{ padding: isMobile ? '16px 14px 22px' : '26px 56px 32px', overflowY: 'auto' }}>
@@ -759,17 +780,18 @@ export function VariantThreads() {
   const { detail: shellDetail, state: shellDetailState } = useMeetingDetail();
 
   // 参会人 → 花名册审核状态（key = participant.name）；花名册制定后用规范名替换本场名(与 A 视图一致)
-  const [partReview, setPartReview] = useState<Record<string, { reviewed: boolean; canonicalName: string | null }>>({});
+  const [partReview, setPartReview] = useState<Record<string, { reviewed: boolean; canonicalName: string | null; confirmedId?: string | null }>>({});
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     meetingNotesApi.getParticipantsReview(id)
       .then((r) => {
         if (cancelled) return;
-        const m: Record<string, { reviewed: boolean; canonicalName: string | null }> = {};
+        const m: typeof partReview = {};
         (r.items ?? []).forEach((it) => {
           m[it.rawLabel] = {
             reviewed: it.status === 'confirmed',
+            confirmedId: it.confirmedPerson?.id ?? null,
             canonicalName: it.confirmedPerson?.canonicalName ?? null,
           };
         });
@@ -795,6 +817,8 @@ export function VariantThreads() {
     () => apiParticipants.map((p) => ({ ...p, name: rosterName(p.name) })),
     [apiParticipants, partReview],
   );
+  const resolveLane = useMemo(() => makeLaneResolver(apiParticipants, personNames, partReview),
+    [apiParticipants, personNames, partReview]);
 
   const P = useMemo<PFn>(() => {
     const map = new Map<string, Participant>();
@@ -812,7 +836,7 @@ export function VariantThreads() {
       if (!map.has(pid)) map.set(pid, { id: pid, name: rosterName(name), role: '', initials: name.slice(0, 1), tone: 'neutral', speakingPct: 0 });
     }
     return (id: string) => {
-      const direct = map.get(id);
+      const direct = map.get(resolveLane(id) ?? id);
       if (direct) return direct;
       // Shared/API analysis may contain legacy p1/p2 keys. Resolve by the
       // current meeting participant order; never use fixture names in API mode.
@@ -827,25 +851,25 @@ export function VariantThreads() {
       };
       return usingMock ? nonUuidParticipant(defaultP(id)) : { id, name: '参会人', role: '', initials: '?', tone: 'neutral', speakingPct: 0 };
     };
-  }, [rosterParticipants, personNames, usingMock]);
+  }, [rosterParticipants, personNames, usingMock, resolveLane]);
 
-  // 把 lanePeople 在 mock / API 间切换；API 但 participants 缺失则保留 fixture 占位
+  // 把 lanePeople 在 mock / API 间切换；API 但 participants 缺失 → 空（ThreadView 渲染空态，不再用 fixture 占位）
   const lanePeople: Participant[] = useMemo(() => {
     if (usingMock) return PARTICIPANTS;
     const fromApi = apiParticipants
       .filter((p): p is typeof p & { id: string } => typeof p.id === 'string' && p.id.length > 0)
       .map((p) => P(p.id));
-    return fromApi.length > 0 ? fromApi : PARTICIPANTS;
+    return fromApi;
   }, [usingMock, apiParticipants, P]);
 
   // API 模式下从 a（已 adapt）派生信念事件 dict — 没有真实时间戳，按数组序号匀分到 0~118m
   const derivedEvents = useMemo<Record<string, ThreadEvent[]>>(() => {
     if (usingMock) return EVENTS;
-    const dict: Record<string, ThreadEvent[]> = {};
+    const dict: Record<string, ThreadEvent[]> = Object.create(null);
     const push = (who: string, e: ThreadEvent) => {
-      if (!who) return;
-      if (!dict[who]) dict[who] = [];
-      dict[who].push(e);
+      const lane = resolveLane(who);
+      if (!lane) return;
+      (dict[lane] ??= []).push(e);
     };
     const trim = (s: string, n = 22) => (s.length > n ? s.slice(0, n) + '…' : s);
     // claim: crossView.claimBy
@@ -874,7 +898,7 @@ export function VariantThreads() {
     // 每条按 t 排序，避免视觉上交错
     Object.keys(dict).forEach((k) => dict[k].sort((x, y) => x.t - y.t));
     return dict;
-  }, [usingMock, a]);
+  }, [usingMock, a, resolveLane]);
 
   // 同步 Shell 已抓取的 detail —— 不再单独 fetch（dev StrictMode 下省掉 4 次重复请求）
   useEffect(() => {
@@ -1213,14 +1237,19 @@ function AffectiveTrace({ isMock }: { isMock: boolean }) {
                 fill="var(--ink-3)" textAnchor="end">0</text>
               <text x={PAD.L - 8} y={H - PAD.B - 3} fontFamily="var(--mono)" fontSize="9"
                 fill="var(--ink-3)" textAnchor="end">−1</text>
-              {/* 时间轴 ticks */}
-              {[0, 30, 60, 90, 118].map((m) => (
-                <g key={m}>
-                  <line x1={xFor(m)} y1={H - PAD.B} x2={xFor(m)} y2={H - PAD.B + 6} stroke="var(--line)" />
-                  <text x={xFor(m)} y={H - PAD.B + 18} fontFamily="var(--mono)" fontSize="10"
-                    fill="var(--ink-3)" textAnchor="middle">{m}m</text>
-                </g>
-              ))}
+              {/* 时间轴 ticks — 按数据域自适应（maxT 已含 5% padding），不再写死 mock 的 118m */}
+              {(() => {
+                const niceStep = maxT <= 15 ? 5 : maxT <= 40 ? 10 : maxT <= 90 ? 15 : 30;
+                const tickList: number[] = [];
+                for (let m = 0; m <= Math.floor(maxT / niceStep) * niceStep; m += niceStep) tickList.push(m);
+                return tickList.map((m) => (
+                  <g key={m}>
+                    <line x1={xFor(m)} y1={H - PAD.B} x2={xFor(m)} y2={H - PAD.B + 6} stroke="var(--line)" />
+                    <text x={xFor(m)} y={H - PAD.B + 18} fontFamily="var(--mono)" fontSize="10"
+                      fill="var(--ink-3)" textAnchor="middle">{m}m</text>
+                  </g>
+                ));
+              })()}
               {/* 竖条 intensity — 正向（暖） */}
               {show('warm') && samples.filter((s) => Number(s.v ?? 0) >= 0).map((s, i) => {
                 const t = Number(s.t ?? 0);

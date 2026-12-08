@@ -6,13 +6,79 @@
 
 import { titleCore } from '../dedupe/sameMeeting.js';
 
-const GENERIC = /(快速会议|预定的会议|个人会议室|洽谈室|录音|语音通话|^meeting|test|^会议$|^会议纪要$|^文件$)/i;
+const GENERIC = /(?:快速会议|预定的会议|个人会议室|洽谈室|语音通话)(?:[\s\d年月日_()时间轴-]*)$|^(?:meeting(?:[\s_-]|$)|test(?:[\s_-]|$))|^(?:会议|会议纪要|文件)$|(?:^|微信|电话|会谈|沟通|\d)录音(?:文件|文本)?[\s\d_-]*$/i;
 const MIN_LEN = 6;
 const MAX_LEN = 24;
 
-export function needsTopicTitle(title: string): boolean {
-  const core = titleCore(title);
+export interface TitleNames { people?: string[]; entities?: string[] }
+const editedExport = /[\s_（(-]*(逐字稿|整理稿|纪要)[\s_（(·-]*(清理删节版|删节版|删减版|脱敏版|清理版|校订版|精简版)[\s_）)-]*$/u;
+function cleanTitleCore(title: string): string {
+  const cleaned = String(title ?? '').normalize('NFKC').replace(/\.(txt|md|docx?|pdf)$/i, '')
+    .replace(/[ _-]+v\d+$/i, '')
+    .replace(editedExport, '')
+    .replace(/[\s(_·-]*(?:清理删节版|删节版|删减版|脱敏版|清理版|校订版|精简版)[\s)_-]*$/u, '')
+    .replace(/[\s(_-]*整理稿[\s)_-]*$/u, '')
+    .replace(/[（(](?:完整逐字稿|逐字稿|修订纪要|纪要)(?:\s*v\d+)?[）)]$/i, '');
+  return titleCore(cleaned).trim();
+}
+
+/** Existing daily digest workflow handles generic recording/export names. */
+export function isGenericExportTitle(title: string): boolean {
+  const core = cleanTitleCore(title);
   return !core || GENERIC.test(core);
+}
+
+const meetingForm = /(?:快速会议|(?:预定的|预订的)会议|个人会议室|洽谈室|语音通话|(?:业务|工作|日常|例行|线上|线下)?(?:碰头|沟通|对接|座谈|会谈|会面|交流|会晤|洽谈|讨论)(?:会议|会)?|例会|会议)$/u;
+const organisation = /^[\p{Script=Han}a-z\d·]{2,32}(?:集团|控股|公司|银行|分行|支行|研究院|大学|医院|委员会|事业部|事务所|中心|人社厅|住建厅)$/u;
+const topicWords = /关于|围绕|如何|是否|方案|项目|评审|规划|试点|预算|收费|采购|收购|签约|复盘|迁移|改造|落地|上线|交付|推进|风险|融资|估值|定价|授信|审批|招聘|培训|训练|盘活|治理|计算|成本|收益|客群|隐私|产品|库存|房贷|租赁|政策|数据共享|需求|供给|价格|利率|成交|住房/u;
+const compact = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s_]/gu, '');
+
+/** Report which evidence is missing when a title identifies attendees or its export template only. */
+export function topicTitleIssue(title: string, names: TitleNames = {}): 'title_parties_only' | 'title_meeting_template' | null {
+  const core = cleanTitleCore(title);
+  const form = core.match(meetingForm)?.[0];
+  const subject = compact((form ? core.slice(0, -form.length) : core).replace(/(?:业务|工作)?(?:合作|洽谈|交流|对接|沟通)(?:事宜)?$/u, '').replace(/的$/u, ''));
+  const known = [...(names.people ?? []), ...(names.entities ?? [])].filter(n => typeof n === 'string' && n.trim().length >= 2).map(compact);
+  // Mask whole registered names before splitting. A name can itself contain 和 or a topic word.
+  let remainder = subject;
+  for (const n of [...new Set(known)].sort((a, b) => b.length - a.length)) remainder = remainder.replaceAll(n, '@');
+  if (!core || !subject || (GENERIC.test(core) && !form)) return 'title_meeting_template';
+  const owner = /^([^:：，,]+?)的(?:快速会议|个人会议室)$/u.exec(core)?.[1]?.replace(/\([^()]*\)$/u, '');
+  if (owner && !/(?:关于|围绕|针对)/u.test(owner) && (!topicWords.test(owner) || /(?:团队|部门|小组|集团|银行)$/u.test(owner))) return 'title_meeting_template';
+  if (form && GENERIC.test(core) && !topicWords.test(remainder)) return 'title_meeting_template';
+  const parties = remainder.split(/(?:[与和及、&×+/]|对话)/u);
+  const unlabelled = parties.map(p => p.replace(/[@()·-]/gu, ''));
+  if (unlabelled.every(p => !p)) return 'title_parties_only';
+  if (unlabelled.some(p => topicWords.test(p) || /[:：，,？?]/u.test(p))) return null;
+  const identifiable = (p: string) => !p || organisation.test(p);
+  if (unlabelled.every(identifiable)) return 'title_parties_only';
+  // Short counterpart labels may be absent from the registry, e.g. 贝壳与江苏银行.
+  // Require a separately identifiable party. Two arbitrary short nouns may be a genuine topic.
+  const shortLabel = (p: string) => /^[\p{Script=Han}]{2,4}$|^[a-z][a-z\d.]{1,15}$/u.test(p);
+  if (parties.length > 1 && unlabelled.some(identifiable) &&
+      unlabelled.every(p => identifiable(p) || shortLabel(p))) return 'title_parties_only';
+  return null;
+}
+
+export function needsTopicTitle(title: string, names: TitleNames = {}): boolean {
+  return topicTitleIssue(title, names) !== null;
+}
+
+export function titleProtected(meta: any): boolean {
+  const source = String(meta?.titleSource ?? '').toLowerCase();
+  return meta?.titleLocked === true || meta?.manualTitle === true || ['user','manual','human','edited','人工'].includes(source);
+}
+
+/** Preserve the import variant so several records of the same meeting remain distinguishable. */
+export function titleVariant(title: string): string {
+  const value = String(title).replace(/\.(txt|md|docx?|pdf)$/i, '');
+  const edited = editedExport.exec(value);
+  if (edited) return '（' + edited[1] + '·' + edited[2] + '）';
+  const attached = /会议(逐字稿|纪要)$/u.exec(value);
+  if (attached) return '（' + attached[1] + '）';
+  const match = /(?:[_ -]|^)(纪要|逐字稿)(?:[_ -](完整版|v\d+))?[_ -]*$/i.exec(value);
+  if (!match) return '';
+  return match[2] === '完整版' ? '（完整逐字稿）' : `（${match[1]}${match[2] ? ' '+match[2] : ''}）`;
 }
 
 /** 摘要要点：结论 + 前 3 条行动项，最多 400 字 */

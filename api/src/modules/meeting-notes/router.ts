@@ -1,3 +1,4 @@
+import { readMeetingTensions, readMeetingPersonNames } from './l3/meetingViewRows.js';
 // Meeting Notes — Fastify 路由适配层
 // PR1: /health + 模块自检
 // PR2: /sources/*（ingest 路由）
@@ -21,6 +22,7 @@ import { getLLMRouter } from '../../providers/index.js';
 import { importSharedMeeting, ImportSharedMeetingError } from './services/import.js';
 import { writeAuditEvent, type AuditEvent } from '../../services/auth/audit.js';
 import { createRateLimiter } from '../../utils/inMemoryRateLimit.js';
+import { decodeCursor, encodeCursor } from '../../utils/listCursor.js';
 import {
   listMergeCandidates, approveMergeCandidate, rejectMergeCandidate,
 } from './review/entityReviewService.js';
@@ -34,6 +36,7 @@ import { registerTopicBriefsRoutes } from './routes/topicBriefs.js';
 import { registerPersonDossierRoutes } from './routes/personDossier.js';
 import { mergeContentEntities } from '../content-library/consolidation/mergeEntities.js';
 import { ensurePersonByName } from './parse/participantExtractor.js';
+import { parseTranscript } from './parse/transcriptParser.js';
 import { reassignMeetingPerson } from './review/reassignMeetingPerson.js';
 import {
   confirmMeetingParticipantBinding,
@@ -298,9 +301,16 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     // --------------------------------------------------------
     // Meetings CRUD (list + create, detail in /meetings/:id/*)
     // --------------------------------------------------------
-    fastify.get('/meetings', { preHandler: authenticate }, async (request) => {
-      const q = request.query as { limit?: string; status?: string };
-      const limit = Math.min(100, parseInt(q.limit ?? '50', 10));
+    fastify.get('/meetings', { preHandler: authenticate }, async (request, reply) => {
+      const q = request.query as { limit?: string; status?: string; cursor?: string };
+      const limit = Math.min(100, Number(q.limit ?? 50));
+      const cursor = decodeCursor(q.cursor);
+      if (!Number.isInteger(limit) || limit < 0) {
+        return reply.code(400).send({ error: 'Invalid meeting list limit' });
+      }
+      if (q.cursor && (!cursor || (cursor.createdAt !== 'infinity' && !Number.isFinite(Date.parse(cursor.createdAt))))) {
+        return reply.code(400).send({ error: 'Invalid meeting list cursor' });
+      }
       // ?status=active（默认 · 排除归档）/ archived（仅归档）/ all（全部）
       const status = q.status === 'archived' || q.status === 'all' ? q.status : 'active';
       const wsId = currentWorkspaceId(request);
@@ -311,6 +321,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
            COALESCE(a.title, a.metadata->>'title', 'Untitled') AS title,
            a.metadata->>'meeting_kind' AS meeting_kind,
            a.created_at,
+           COALESCE(a.created_at, 'infinity'::timestamptz)::text AS cursor_created_at,
            a.metadata AS metadata,
            COALESCE((a.metadata->>'archived')::boolean, false) AS archived,
            a.metadata->>'archived_at' AS archived_at,
@@ -384,12 +395,17 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
              OR a.workspace_id = $3::uuid
              OR a.workspace_id IN (SELECT id FROM workspaces WHERE is_shared)
            )
-         ORDER BY a.created_at DESC
+           AND ($4::timestamptz IS NULL OR
+                (COALESCE(a.created_at, 'infinity'::timestamptz), a.id) < ($4::timestamptz, $5::varchar))
+         ORDER BY COALESCE(a.created_at, 'infinity'::timestamptz) DESC, a.id DESC
          LIMIT $1`,
-          [limit, status, wsId],
+          [limit + 1, status, wsId, cursor?.createdAt ?? null, cursor?.id ?? null],
         );
+        const pageRows = r.rows.slice(0, limit);
+        const last = pageRows[pageRows.length - 1];
+        const nextCursor = last && r.rows.length > limit ? encodeCursor(last.cursor_created_at, String(last.id)) : null;
         // library-scoped runs (not attached to a specific meeting asset)
-        const libR = await engine.deps.db.query(
+        const libR = cursor ? { rows: [] } : await engine.deps.db.query(
           `SELECT id, scope_kind, axis, state, created_at, finished_at, error_message, metadata
          FROM mn_runs
          WHERE scope_kind = 'library'
@@ -404,7 +420,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 
         // Phase 16 · 库列表 mini-stat：count tension / consensus / divergence
         // 单独查 · 表未迁移时静默降级为 0，不影响 /meetings 主响应
-        const meetingIds: string[] = (r.rows as any[]).map((row) => String(row.id));
+        const meetingIds: string[] = pageRows.map((row) => String(row.id));
         const counts: Record<string, { tension: number; consensus: number; divergence: number }> = {};
         if (meetingIds.length > 0) {
           const [tensionRes, consensusRes] = await Promise.allSettled([
@@ -441,7 +457,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         }
         // JSON fallback：metadata.analysis.{tension,consensus} 旧路径写入时
         // 取数组长度填补为 0 的字段；consensus JSON 是合并数组，按 type 字段拆分
-        const items = (r.rows as any[]).map((row) => {
+        const items = pageRows.map((row) => {
           const id = String(row.id);
           const c = counts[id] ?? { tension: 0, consensus: 0, divergence: 0 };
           const analysis = row.metadata?.analysis;
@@ -456,14 +472,15 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
             }
           }
           // metadata 字段对前端无用，剥离回历史响应形状
-          const { metadata: _drop, ...rest } = row;
+          const { metadata: _drop, cursor_created_at: _cursorDate, ...rest } = row;
           return { ...rest, tension_count: c.tension, consensus_count: c.consensus, divergence_count: c.divergence };
         });
-        return { items, libraryRuns: libR.rows };
+        return { items, nextCursor, libraryRuns: libR.rows };
       } catch (error) {
         if (isConnectionError(error)) {
           request.log.warn({ err: error }, 'meeting list degraded: database unavailable');
-          return { items: [], libraryRuns: [] };
+          if (cursor) return reply.code(503).send({ error: 'Meeting list unavailable' });
+          return { items: [], nextCursor: null, libraryRuns: [] };
         }
         throw error;
       }
@@ -1462,13 +1479,13 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           ? j.axis_recompute as Record<string, unknown>
           : {};
         return {
-          default_mode: typeof cfg.default_mode === 'string' ? cfg.default_mode : 'multi-axis',
+          default_mode: typeof cfg.default_mode === 'string' ? cfg.default_mode : 'staged',
           modes: Array.isArray(cfg.modes) ? cfg.modes : RUN_MODES,
           presets: (cfg.presets && typeof cfg.presets === 'object') ? cfg.presets : {},
         };
       } catch {
         return {
-          default_mode: 'multi-axis',
+          default_mode: 'staged',
           modes: RUN_MODES,
           presets: {},
         };
@@ -3355,36 +3372,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     fastify.get('/meetings/:id/tensions', { preHandler: authenticate }, async (request) => {
       const { id } = request.params as { id: string };
       if (!UUID_RE.test(id)) return { items: [] };
-      const r = await engine.deps.db.query(
-        `SELECT t.id, t.tension_key, t.between_ids, t.topic, t.intensity, t.summary,
-                -- 把 between_ids（mn_people.id UUID）解析成真实姓名数组，顺序与 between_ids 严格一致
-                -- （WITH ORDINALITY + ORDER BY，LEFT JOIN 无匹配时占位空串——旧 person 被花名册重建替换后
-                --  会悬空，绝不把裸 UUID 当人名返回；前端再兜底成中性占位）
-                ARRAY(
-                  SELECT COALESCE(p.canonical_name, '')
-                    FROM unnest(t.between_ids) WITH ORDINALITY AS u(bid, ord)
-                    LEFT JOIN mn_people p ON p.id = u.bid
-                   ORDER BY u.ord
-                ) AS between_names,
-                COALESCE(
-                  NULLIF(t.moments, '[]'::jsonb),
-                  NULLIF(t.meta->'moments', 'null'::jsonb),
-                  COALESCE(
-                    json_agg(
-                      json_build_object('who', m.person_id::text, 'text', m.quote)
-                      ORDER BY m.seq
-                    ) FILTER (WHERE m.id IS NOT NULL),
-                    '[]'::json
-                  )::jsonb
-                ) AS moments
-           FROM mn_tensions t
-           LEFT JOIN mn_tension_moments m ON m.tension_id = t.id
-          WHERE t.meeting_id = $1
-          GROUP BY t.id
-          ORDER BY t.intensity DESC`,
-        [id],
-      );
-      return { items: r.rows };
+      return { items: await readMeetingTensions(engine.deps.db, id) };
     });
 
     // 会议级 person-id → 姓名 解析器：把该会议所有轴行里出现的 person UUID
@@ -3394,36 +3382,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     fastify.get('/meetings/:id/person-names', { preHandler: authenticate }, async (request) => {
       const { id } = request.params as { id: string };
       if (!UUID_RE.test(id)) return { map: {} };
-      // 候选 person UUID 来自两处：
-      //  (1) 轴表数组列 between_ids / supported_by / by_ids；
-      //  (2) metadata.analysis JSON —— A 视图直接读它，focusMap/newCognition/crossView 等段里的
-      //      人物 UUID 不在轴表里，必须一并收集，否则前端解析不出而被兜底成泛「参会人」。
-      // 两处 union 后一次性 JOIN mn_people；非人物 UUID（会议 id / 条目 id）JOIN 不上，自然丢弃。
-      const candidates = new Set<string>();
-      const axis = await engine.deps.db.query(
-        `SELECT DISTINCT unnest(between_ids)::text AS pid FROM mn_tensions WHERE meeting_id = $1
-         UNION SELECT DISTINCT unnest(supported_by)::text FROM mn_consensus_items WHERE meeting_id = $1
-         UNION SELECT DISTINCT unnest(s.by_ids)::text
-           FROM mn_consensus_sides s JOIN mn_consensus_items ci ON ci.id = s.item_id
-          WHERE ci.meeting_id = $1`,
-        [id],
-      );
-      for (const row of axis.rows as Array<{ pid: string | null }>) if (row.pid) candidates.add(row.pid.toLowerCase());
-      const anRes = await engine.deps.db.query(`SELECT metadata->'analysis' AS an FROM assets WHERE id::text = $1`, [id]);
-      const anRaw = anRes.rows[0]?.an ? JSON.stringify(anRes.rows[0].an) : '';
-      const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-      for (const m of anRaw.matchAll(UUID_G)) candidates.add(m[0].toLowerCase());
-      const ids = [...candidates];
-      const map: Record<string, string> = {};
-      if (ids.length === 0) return { map };
-      const r = await engine.deps.db.query(
-        `SELECT id::text AS id, canonical_name AS name FROM mn_people WHERE id::text = ANY($1::text[])`,
-        [ids],
-      );
-      for (const row of r.rows as Array<{ id: string; name: string }>) {
-        if (row.name) map[row.id] = row.name;
-      }
-      return { map };
+      return { map: await readMeetingPersonNames(engine.deps.db, id) };
     });
 
     // Phase 15.10 · AxisKnowledge · Judgments (mn_judgments) + Mental Model Hit Rate (mn_mental_model_hit_stats)
@@ -3742,6 +3701,14 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         return { error: 'Bad Request', message: 'scope and axis are required' };
       }
       let scope = body.scope as { kind?: string; id?: string };
+      // 默认引擎 = staged（分层流水线）。未显式传 mode 的调用一律走 staged；
+      // 历史兼容：显式传 multi-axis / api-oneshot / claude-cli 仍然生效。
+      const mode: RunMode = parseRunMode(body.mode, 'staged');
+      const archiveBatchId = body.archiveBatchId;
+      if (archiveBatchId !== undefined && (mode !== 'staged' || scope.kind !== 'meeting' ||
+          typeof archiveBatchId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(archiveBatchId))) {
+        return reply.status(400).send({ error: 'Bad Request', code: 'INVALID_ARCHIVE_BATCH_ID' });
+      }
       const allowedKinds = new Set(['library', 'project', 'client', 'topic', 'meeting']);
       if (scope?.kind === 'scope' && scope?.id) {
         const r = await engine.deps.db.query(
@@ -3829,13 +3796,25 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           [meetingIds],
         );
         const totalChars = sumLen.rows[0]?.total ?? 0;
-        if (totalChars < getMinTranscriptChars()) {
+        const requiredMin = getMinTranscriptChars();
+        let hasShortBody = false;
+        if (totalChars > 0 && totalChars < requiredMin && body.allowShortTranscript === true &&
+            body.mode === 'staged' && scope.kind === 'meeting') {
+          const short = await engine.deps.db.query(
+            `SELECT content FROM assets WHERE id::text = $1
+               AND ($2::uuid IS NULL OR workspace_id = $2::uuid)`,
+            [scope.id, currentWorkspaceId(request)],
+          );
+          hasShortBody = parseTranscript(short.rows[0]?.content ?? '').segments
+            .some((segment) => /[\p{L}\p{N}]/u.test(segment.text));
+        }
+        if (totalChars < requiredMin && !hasShortBody) {
           reply.status(400);
           return {
             error: 'Bad Request',
             code: 'INSUFFICIENT_TRANSCRIPT',
-            message: `scope 下 ${meetingIds.length} 场会议 transcript 共 ${totalChars} 字符，不足 ${getMinTranscriptChars()}。请先上传完整文本到 assets.content（或调小 MN_MIN_TRANSCRIPT_CHARS）。`,
-            detail: { totalChars, meetingCount: meetingIds.length, requiredMin: getMinTranscriptChars() },
+            message: `scope 下 ${meetingIds.length} 场会议 transcript 共 ${totalChars} 字符，不足 ${requiredMin}。请先上传完整文本到 assets.content（或调小 MN_MIN_TRANSCRIPT_CHARS）。`,
+            detail: { totalChars, meetingCount: meetingIds.length, requiredMin },
           };
         }
       }
@@ -3856,8 +3835,6 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       }
 
       // mode：默认 'multi-axis'；接受 'multi-axis' / 'claude-cli' / 'api-oneshot'
-      const mode: RunMode = parseRunMode(body.mode);
-
       const r = await engine.enqueueRun({
         scope: scope as any,
         axis: body.axis,
@@ -3875,6 +3852,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         expertRoles,
         workspaceId: currentWorkspaceId(request) ?? undefined,
         workerHint: typeof body.workerHint === 'string' ? body.workerHint : undefined,
+        archiveBatchId,
         skipDuplicateMeetings: typeof body.skipDuplicateMeetings === 'boolean' ? body.skipDuplicateMeetings : undefined,
       });
       if (!r.ok) reply.status(400);
@@ -4034,6 +4012,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           startedAt: run.startedAt ?? null,
           finishedAt: run.finishedAt ?? null,
           staged: run.metadata?.staged ?? null,
+          ...(run.metadata?.qualityGate?.runId === run.id ? { qualityGate: run.metadata.qualityGate } : {}),
         };
       } catch (error) {
         if (isConnectionError(error)) {

@@ -255,3 +255,14 @@ export function buildStage0(input: Stage0Input): Stage0Result {
     },
   };
 }
+
+/** Direct speaker labels, verified identities and explicitly listed attendees are meeting evidence. */
+export function hasAttendanceEvidence(source: Pick<Stage0Result, 'turns' | 'speakers'> & Partial<Pick<Stage0Result, 'people'>>, name: string): boolean {
+  if (!name) return false;
+  if (source.speakers.some(s => s.label === name || (s.personId && source.people?.some(p => p.id === s.personId && [p.name, ...p.aliases].includes(name))))) return true;
+  return source.turns.some(t => t.text.split(/[。；;\n]/u).some(line => {
+    const marker = /(?:参会(?:人(?:员)?)?|出席(?:人(?:员)?)?|与会(?:人(?:员)?)?|主持人|发言人|记录人)[：:]\s*/u.exec(line);
+    if (marker && line.slice(marker.index + marker[0].length).split(/[、,，与和\s]/u).includes(name)) return true;
+    return line.includes('我是' + name) || line.includes('我叫' + name);
+  }));
+}

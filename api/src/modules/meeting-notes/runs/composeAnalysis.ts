@@ -18,6 +18,7 @@
 // Phase 2（未来）：加 1-2 次 LLM 调用专门抽取 newCognition 的 before→after→trigger 三元组
 // 与 crossView 的 claim+responses。
 
+import type { BeliefEvidence } from './staged/stage3.js';
 import type { DatabaseAdapter } from '../types.js';
 
 // ── 与 webapp/src/prototype/meeting/_fixtures.ts ANALYSIS 对齐的 schema ──
@@ -43,6 +44,7 @@ export interface AnalysisNewCognition {
   before: string;
   after: string;
   trigger: string;
+  evidence?: BeliefEvidence;
 }
 
 export interface AnalysisFocusMapEntry {
@@ -98,6 +100,8 @@ export interface AnalysisObject {
   focusMap: AnalysisFocusMapEntry[];
   consensus: AnalysisConsensusItem[];
   crossView: AnalysisCrossView[];
+  /** 参会人名单（staged Stage 5 从 stage0.speakers 组装；id 可能为非 UUID 的原始名） */
+  participants?: Array<{ id: string; name: string }>;
   /** 元信息：标记 run 自动产出，区别于手工注入。runEngine 写入前用它做 manualOverride 守护 */
   _generated?: {
     by: 'compose-analysis' | 'claude-cli' | 'api-oneshot' | 'staged';
@@ -597,7 +601,8 @@ export async function persistAnalysisToAsset(
   db: DatabaseAdapter,
   meetingId: string,
   analysis: AnalysisObject,
-): Promise<'written' | 'skipped-manual' | 'failed'> {
+  expectedPage?: { sourceHash: string; version: string },
+): Promise<'written' | 'skipped-manual' | 'superseded' | 'failed'> {
   // 先读现状
   let existing: any = null;
   try {
@@ -621,14 +626,20 @@ export async function persistAnalysisToAsset(
   }
 
   try {
-    await db.query(
-      `UPDATE assets
-          SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
-            'analysis', $2::jsonb
-          )
-        WHERE id = $1`,
-      [meetingId, JSON.stringify(analysis)],
+    const parts = Array.isArray(analysis.participants) ? analysis.participants : [];
+    const r = await db.query(
+      `UPDATE assets SET metadata = COALESCE(metadata, '{}'::jsonb)
+          || jsonb_build_object('analysis', $2::jsonb)
+          || CASE WHEN jsonb_array_length($3::jsonb) > 0 THEN jsonb_build_object('participants', $3::jsonb) ELSE '{}'::jsonb END
+        WHERE id = $1
+          AND ((metadata->'analysis' IS NULL OR metadata->'analysis' = 'null'::jsonb) OR
+               (jsonb_typeof(metadata #> '{analysis,_generated}') = 'object' AND (metadata #>> '{analysis,manualOverride}') IS DISTINCT FROM 'true'))
+          AND ($4::text IS NULL OR (md5(jsonb_build_array(metadata->'analysis', metadata->'participants')::text) = $4
+               AND encode(sha256(convert_to(content, 'UTF8')), 'hex') = $5))
+        RETURNING id`,
+      [meetingId, JSON.stringify(analysis), JSON.stringify(parts), expectedPage?.version ?? null, expectedPage?.sourceHash ?? null],
     );
+    if (!r.rows.length) return 'superseded';
     return 'written';
   } catch (e) {
     console.warn('[composeAnalysis] write failed:', (e as Error).message);

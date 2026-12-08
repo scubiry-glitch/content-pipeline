@@ -82,12 +82,16 @@ export interface RawTensionRow {
   summary?: string | null;
   intensity?: number | null;
   between_ids?: string[] | null;
-  between_names?: string[] | null;
+  between_names?: Array<string | null> | null;
+  moments?: unknown;
   source?: string | null;
+  updated_at?: string | Date | null;
 }
 
 export interface RawCounterfactualRow {
   id: string;
+  source?: string | null;
+  updated_at?: string | Date | null;
   meeting_id?: string | null;
   rejected_path: string;
   rejected_at_decision_id?: string | null;
@@ -173,7 +177,8 @@ export interface TopicBrief {
   stances: Array<{
     personId: string | null;
     name: string;
-    stance: 'support' | 'oppose' | 'reserved' | 'mixed';
+    stance: 'support' | 'oppose' | 'reserved' | 'mixed' | 'stated';
+    positions: Array<{ id: string; text: string; reported: boolean; anchors: number[] }>;
     claims: Array<{ id: string; text: string; kind: 'decision' | 'judgment'; anchors: number[] }>;
     concerns: Array<{ id: string; text: string; kind: 'tension' | 'counterfactual' | 'risk'; anchors: number[] }>;
     openQuestions: Array<{ id: string; text: string; status: string; anchors: number[] }>;
@@ -208,6 +213,8 @@ export interface TopicBrief {
 }
 
 export interface TopicBriefsResult {
+  /** False when at least one meeting-view query failed. */
+  aggregationComplete?: boolean;
   targetKind: 'meeting' | 'scope';
   targetId: string;
   title: string | null;

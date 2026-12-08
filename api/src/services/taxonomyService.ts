@@ -71,27 +71,37 @@ export async function ensureTaxonomySchema(): Promise<void> {
   await query(`CREATE INDEX IF NOT EXISTS idx_taxonomy_audit_created ON taxonomy_audit_log(created_at DESC)`);
 
   // Join columns — tolerant of tables missing (fresh DB not initialised yet)
-  const alters: Array<{ table: string; sql: string; index?: string }> = [
+  const alters = [
     {
       table: 'asset_themes',
+      column: 'taxonomy_code', indexName: 'idx_asset_themes_taxcode',
       sql: `ALTER TABLE asset_themes   ADD COLUMN IF NOT EXISTS taxonomy_code  VARCHAR(20)`,
       index: `CREATE INDEX IF NOT EXISTS idx_asset_themes_taxcode ON asset_themes(taxonomy_code)`,
     },
     {
       table: 'assets',
+      column: 'taxonomy_code', indexName: 'idx_assets_taxcode',
       sql: `ALTER TABLE assets         ADD COLUMN IF NOT EXISTS taxonomy_code  VARCHAR(20)`,
       index: `CREATE INDEX IF NOT EXISTS idx_assets_taxcode       ON assets(taxonomy_code)`,
     },
     {
       table: 'expert_library',
+      column: 'taxonomy_codes', indexName: 'idx_experts_taxcodes',
       sql: `ALTER TABLE expert_library ADD COLUMN IF NOT EXISTS taxonomy_codes VARCHAR(20)[]`,
       index: `CREATE INDEX IF NOT EXISTS idx_experts_taxcodes     ON expert_library USING GIN(taxonomy_codes)`,
     },
   ];
   for (const a of alters) {
     try {
-      await query(a.sql);
-      if (a.index) await query(a.index);
+      // Even ADD COLUMN IF NOT EXISTS queues an exclusive lock behind a live meeting run.
+      const existing = await query(
+        `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass($1)
+                        AND attname = $2 AND attnum > 0 AND NOT attisdropped) AS has_column,
+                to_regclass($3) IS NOT NULL AS has_index`,
+        [a.table, a.column, a.indexName],
+      );
+      if (!existing.rows[0].has_column) await query(a.sql);
+      if (!existing.rows[0].has_index) await query(a.index);
     } catch (err) {
       // Table may not exist yet on first bootstrap; skip silently.
       console.warn(`[taxonomy] skipped ${a.table}: ${(err as Error).message}`);

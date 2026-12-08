@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { Avatar, Chip, Dot, Icon, MonoMeta, SectionLabel, MockBadge } from './_atoms';
 import type { IconName } from './_atoms';
 import { meetingNotesApi } from '../../api/meetingNotes';
+import { useAuth } from '../../contexts/AuthContext';
 import { useForceMock } from './_mockToggle';
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -177,6 +178,18 @@ function adaptApiMeeting(api: any): Meeting {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
+
+async function loadMeetingLibrary(archived: boolean, signal: AbortSignal): Promise<Meeting[]> {
+  const status = archived ? 'archived' : 'active';
+  const meetings: Meeting[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await meetingNotesApi.listMeetings({ limit: 100, status, cursor }, signal);
+    meetings.push(...page.items.map(adaptApiMeeting));
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return meetings;
+}
 
 function findNode(nodes: TreeNode[], id: string): TreeNode | null {
   for (const n of nodes) {
@@ -931,6 +944,7 @@ function PreviewPanel({ m, tree, groupBy, onAction, onClose, busy }: {
 
 export function Library() {
   const navigate = useNavigate();
+  const { currentWorkspace } = useAuth();
   const [groupBy, setGroupBy] = useState<GroupKey>('project');
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -963,15 +977,17 @@ export function Library() {
     parent_scope_id?: string | null;
   };
   const [apiScopes, setApiScopes] = useState<Record<GroupKey, ApiScope[]> | null>(null);
-  const [scopeReloadTick, setScopeReloadTick] = useState(0);
+  const [reloadTick, setReloadTick] = useState(0);
+  const reloadLibrary = () => setReloadTick((t) => t + 1);
   useEffect(() => {
     if (forceMock) { setApiMeetings(null); setApiState('ok'); setScopesOk(false); setApiScopes(null); return; }
     let cancelled = false;
+    const controller = new AbortController();
     setApiState('loading');
-    meetingNotesApi.listMeetings({ limit: 100, status: showArchived ? 'archived' : 'active' })
-      .then((r) => {
+    loadMeetingLibrary(showArchived, controller.signal)
+      .then((meetings) => {
         if (cancelled) return;
-        setApiMeetings((r?.items ?? []).map(adaptApiMeeting));
+        setApiMeetings(meetings);
         setApiState('ok');
       })
       .catch(() => {
@@ -996,8 +1012,8 @@ export function Library() {
       setScopesOk(anyOk);
       setApiScopes(anyOk ? next : null);
     });
-    return () => { cancelled = true; };
-  }, [forceMock, showArchived, scopeReloadTick]);
+    return () => { cancelled = true; controller.abort(); };
+  }, [forceMock, showArchived, reloadTick, currentWorkspace?.id]);
   // 严格 API 模式：forceMock=true → fixture；否则一律走 API（loading/error/empty 都展示空，不再 fallback 到 mock）
   const meetingsDisplay = forceMock
     ? MEETINGS
@@ -1144,7 +1160,6 @@ export function Library() {
     const tail = Date.now().toString(36).slice(-5);
     return ascii ? `${ascii}-${tail}` : `s-${tail}`;
   };
-  const reloadScopes = () => setScopeReloadTick((t) => t + 1);
   // 顶层创建：内联表单 toggle（不再用 window.prompt）
   const [addingRoot, setAddingRoot] = useState(false);
   // 子层创建：当前正在某 scope 下显示创建表单的 scope.id
@@ -1162,7 +1177,7 @@ export function Library() {
       });
       setAddingRoot(false);
       setAddingChildId(null);
-      reloadScopes();
+      reloadLibrary();
     } catch (e: any) { alert(`创建失败：${e?.message ?? e}`); }
   };
   // 拖拽落到 scope 上 → bind meeting；已绑定时静默跳过；非 UUID 给明确提示
@@ -1189,8 +1204,7 @@ export function Library() {
     }
     try {
       await meetingNotesApi.bindMeeting(scopeId, meetingId, '由 library 拖拽');
-      const r = await meetingNotesApi.listMeetings({ limit: 100, status: showArchived ? 'archived' : 'active' });
-      setApiMeetings((r?.items ?? []).map(adaptApiMeeting));
+      reloadLibrary();
     } catch (e: any) {
       alert(`绑定失败：${e?.message ?? e}`);
     }
@@ -1208,7 +1222,7 @@ export function Library() {
     }
     try {
       await meetingNotesApi.updateScope(id, { name });
-      reloadScopes();
+      reloadLibrary();
     } catch (e: any) { alert(`改名失败：${e?.message ?? e}`); }
   };
   const handleDeleteScope = async (node: TreeNode) => {
@@ -1227,7 +1241,7 @@ export function Library() {
     try {
       await meetingNotesApi.deleteScope(node.id);
       if (activeGroup === node.id) setActiveGroup(null);
-      reloadScopes();
+      reloadLibrary();
     } catch (e: any) { alert(`删除失败：${e?.message ?? e}`); }
   };
 
@@ -1261,7 +1275,8 @@ export function Library() {
       } else if (action === 'unarchive') {
         setBusyAction('unarchive');
         await meetingNotesApi.unarchiveMeeting(m.id);
-        setApiMeetings((prev) => (prev ?? []).map((x) => x.id === m.id ? { ...x, archived: false } : x));
+        setApiMeetings((prev) => (prev ?? []).filter((x) => x.id !== m.id));
+        if (selectedId === m.id) setSelectedId(null);
       } else if (action === 'delete') {
         const ok = window.confirm(`确认永久删除会议「${m.title}」？\n\n此操作将从数据库删除会议及其全部解析记录（张力 / 共识 / 决策 / 假设 / …），不可恢复。`);
         if (!ok) return;
@@ -1278,10 +1293,6 @@ export function Library() {
   };
 
   // MoveToScopeModal 回调：bind / unbind / 关闭 + 重拉 meetings
-  const reloadMeetings = async () => {
-    const r = await meetingNotesApi.listMeetings({ limit: 100, status: showArchived ? 'archived' : 'active' });
-    setApiMeetings((r?.items ?? []).map(adaptApiMeeting));
-  };
   const handleModalBind = async (scopeId: string) => {
     const meet = moveModalMeeting;
     if (!meet) return;
@@ -1294,7 +1305,7 @@ export function Library() {
         try { await meetingNotesApi.unbindScope(currentScopeId, meet.id); } catch { /* 旧绑可能不存在 */ }
       }
       await meetingNotesApi.bindMeeting(scopeId, meet.id, '由 library modal 移动');
-      await reloadMeetings();
+      reloadLibrary();
       setMoveModalMeeting(null);
     } catch (e: any) {
       alert(`绑定失败：${e?.message ?? e}`);
@@ -1313,7 +1324,7 @@ export function Library() {
     try {
       setBusyAction('move');
       await meetingNotesApi.unbindScope(currentScopeId, meet.id);
-      await reloadMeetings();
+      reloadLibrary();
       setMoveModalMeeting(null);
     } catch (e: any) {
       alert(`解绑失败：${e?.message ?? e}`);

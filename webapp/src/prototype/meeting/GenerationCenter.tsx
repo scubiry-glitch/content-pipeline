@@ -15,6 +15,8 @@ import { AXIS_SUB } from './_axisRegistry';
 // R5 · 粒度 1：sub_dim → 主驱动 tab 反向表（panel 已建好，复用避免双写）
 import { SUB_AFFECTS, AXIS_SHORT_LABEL } from './AxisRegeneratePanel';
 
+const gateLabels = { title: '标题', participants: '参会人', topics: '议题脉络', tensions: '张力双方', beliefs: '信念演化' } as const;
+const gateStates = { passed: '通过', needs_review: '待复核', not_observed: '已查未见', insufficient_source: '原文不足', read_error: '核验失败', skipped: '已跳过' } as const;
 export function StagedRunDetails({ runId }: { runId: string }) {
   const [open, setOpen] = useState(false);
   const { data, error, isLoading } = useSWR(
@@ -82,6 +84,17 @@ export function StagedRunDetails({ runId }: { runId: string }) {
               </dd>
             </div>
           ))}
+          <div>
+            <dt>产出质检</dt>
+            <dd style={{ margin: '3px 0', display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
+              {data.qualityGate ? <>
+                {(Object.keys(gateLabels) as Array<keyof typeof gateLabels>).map(key => (
+                  <span key={key}>{gateLabels[key]} · {gateStates[data.qualityGate!.checks[key]?.state] ?? '待核验'}</span>
+                ))}
+                {data.qualityGate.repair?.attempted && <span>定向补查 · {data.qualityGate.repair.failed ? '失败' : `采纳 ${data.qualityGate.repair.accepted} 项`}</span>}
+              </> : <span>{data.status === 'running' || data.status === 'queued' ? '等待写回' : '该次运行没有质检回执'}</span>}
+            </dd>
+          </div>
         </dl>
       )}
     </details>

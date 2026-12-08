@@ -5,6 +5,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { MeetingNotesEngine } from '../../../src/modules/meeting-notes/MeetingNotesEngine.js';
 import * as stagedRunner from '../../../src/modules/meeting-notes/runs/staged/stagedRunner.js';
+import { STAGE3_PROMPT_VERSION } from '../../../src/modules/meeting-notes/runs/staged/prompts/interpret.js';
 import { PersonRoster } from '../../../src/modules/meeting-notes/runs/personRoster.js';
 import * as stage5Mod from '../../../src/modules/meeting-notes/runs/staged/stage5.js';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -24,7 +25,11 @@ function makeEventBus() {
 
 function baseDeps(query: any) {
   return {
-    db: { query },
+    db: { query: async (sql: string, params: any[] = []) => {
+      const result = await query(sql, params);
+      if (/UPDATE mn_runs AS r SET metadata|UPDATE assets SET metadata/.test(sql)) return { rows: [{ id: params[0] }] };
+      return result;
+    } },
     llm: { complete: vi.fn(), completeWithSystem: vi.fn().mockResolvedValue('') },
     embedding: { embed: vi.fn().mockResolvedValue([]), embedBatch: vi.fn() },
     experts: { invoke: vi.fn() },
@@ -228,7 +233,8 @@ describe('runStagedMode · Stage 0', () => {
         strategySpec: 'failure_check|base', personaByAxis: { tension: '【专家】冲突调解者' },
       });
       const s3calls = deps.llm.completeWithSystem.mock.calls.filter((c: any[]) => /解读层分析器/.test(String(c[0])));
-      expect(s3calls).toHaveLength(4);
+      expect(s3calls).toHaveLength(5);
+      expect(out.stage3?.stats.evidenceRepair).toMatchObject({ attempted: true, accepted: 0 });
       const tensionCall = s3calls.find((c: any[]) => /本路任务：张力轴/.test(String(c[1])))!;
       expect(String(tensionCall[1])).toMatch(/冲突调解者/);
       expect(String(tensionCall[1])).toMatch(/failure_check — /);
@@ -237,7 +243,7 @@ describe('runStagedMode · Stage 0', () => {
       const rel = sqls.filter((x) => /INSERT INTO mn_relations/.test(x.sql) && x.params.includes('contested_by'));
       expect(rel).toHaveLength(1);
       const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
-      expect(metas.find((m) => m.stage3)!.stage3).toMatchObject({ promptVersion: 'stage3@v1', groups: 4, relations: 1 });
+      expect(metas.find((m) => m.stage3)!.stage3).toMatchObject({ promptVersion: STAGE3_PROMPT_VERSION, groups: 4, relations: 1 });
       expect(steps.some((s) => /Stage 3 完成：4\/4 路成功/.test(s))).toBe(true);
       const ev = deps.eventBus.publish.mock.calls.find((c: any[]) => c[0] === 'mn.relation.changed');
       expect(ev?.[1]).toMatchObject({ cause: 'stage3' });
@@ -282,7 +288,7 @@ describe('runStagedMode · Stage 0', () => {
       expect(JSON.parse(upd.params[1])).toMatchObject({ summary: { tldr: '先做华东试点', decision: '会议决定先做华东试点。' }, _generated: { by: 'staged' } });
       expect(out.stage5?.stats).toMatchObject({ analysis: 'written', narrative: 'ok', sourceWritten: true });
       const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
-      expect(metas.find((m) => m.stage5)!.stage5).toMatchObject({ promptVersion: 'stage5@v1', analysis: 'written', narrative: 'ok', llmCalls: 1 });
+      expect(metas.find((m) => m.stage5)!.stage5).toMatchObject({ promptVersion: 'stage5@v2', analysis: 'written', narrative: 'ok', llmCalls: 1 });
       expect(steps.some((s) => /Stage 5 完成/.test(s))).toBe(true);
       expect(await readdir(join(dir, 'sources', 'meeting'))).toHaveLength(1);
       // Stage 5 出错不让 run 失败

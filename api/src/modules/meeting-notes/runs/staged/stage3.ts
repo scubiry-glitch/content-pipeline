@@ -24,9 +24,10 @@ import {
   type RelationInput,
   type ReplaceResult,
 } from '../../relations/relationStore.js';
+import { identifiableName } from '../../review/participantLane.js';
 import { normalizeName } from '../../parse/nameNormalize.js';
-import type { Stage0Result } from './stage0.js';
-import { quoteMatches } from './stage4.js';
+import { hasAttendanceEvidence, type Stage0Result } from './stage0.js';
+import { normalizeQuoteText, quoteMatches } from './stage4.js';
 import { STAGED_SOURCE, ENTITY_NODE_TYPE, type ResolveResult, type RosterLike } from './stage15.js';
 import {
   STAGE3_PROMPT_VERSION,
@@ -41,6 +42,10 @@ import {
 // ---------- 类型 ----------
 
 export interface S3Ref { name: string; refId: string | null }
+export type SourceExcerpt = { turn: number; quote: string; reported?: boolean };
+export type BeliefEvidence = Record<'before' | 'trigger' | 'after', SourceExcerpt>;
+export type AbsenceReview = { finding: 'not_observed' | 'insufficient_source'; turns: number[] };
+export type SourceReview = Partial<Record<'tension' | 'belief', AbsenceReview>>;
 interface Anchored { anchorTurns: number[]; quote: string | null }
 
 export interface S3Person {
@@ -52,14 +57,17 @@ export interface S3Person {
   followedUp: number;
   sampleQuotes: Array<{ turn: number; quote: string }>;
   silence: Array<{ topic: string; state: 'spoke' | 'normal_silence' | 'abnormal_silence' | 'absent'; anomalyScore: number }>;
+  /** 匿名说话人标签（「说话人1」等）→ 该真名的绑定；仅 LLM 有明确上下文依据时才填 */
+  speakerLabels?: string[];
 }
-export interface S3NewCognition extends Anchored { person: S3Ref | null; before: string; after: string; trigger: string | null }
+export interface S3NewCognition extends Anchored { person: S3Ref | null; before: string; after: string; trigger: string | null; evidence?: BeliefEvidence }
 export interface S3Judgment extends Anchored { localId: string; text: string; domain: string | null; generality: number; abstractedFrom: string[] }
 export interface S3MentalModel extends Anchored { localId: string; name: string; invokedBy: S3Ref | null; correctly: boolean | null; outcome: string | null; supports: string[] }
 export interface S3Bias extends Anchored { localId: string; type: string; by: S3Ref | null; severity: 'low' | 'med' | 'high'; mitigated: boolean; mitigation: string | null; affects: string[] }
 export interface S3Counterfactual extends Anchored { localId: string; path: string; rejectedBy: S3Ref | null; trackingNote: string | null; validityCheckAt: string | null; rejectedAt: string[] }
 export interface S3Fact extends Anchored { subject: S3Ref; predicate: string; object: S3Ref | string; confidence: number }
-export interface S3Tension extends Anchored { localId: string; topic: string; between: S3Ref[]; intensity: number; summary: string | null; contests: string[] }
+export interface S3SideQuote { stance?: string; side: S3Ref; quote: string; turn?: number; reported?: boolean }
+export interface S3Tension extends Anchored { localId: string; topic: string; between: S3Ref[]; intensity: number; summary: string | null; contests: string[]; quotes: S3SideQuote[]; evidence?: 'stated' | 'inferred'; inferredFrom?: string | null; conflict?: string }
 export interface S3Consensus { kind: 'consensus' | 'divergence'; text: string; supportedBy: S3Ref[]; sides: Array<{ stance: string; reason: string | null; by: S3Ref[] }>; anchorTurns: number[] }
 export interface S3CrossView { claim: string; by: S3Ref | null; responses: Array<{ by: S3Ref | null; stance: 'support' | 'oppose' | 'neutral'; text: string }>; anchorTurns: number[] }
 export interface S3Focus { person: S3Ref | null; themes: string[]; returnsTo: number }
@@ -113,7 +121,14 @@ function ref(v: unknown): S3Ref | null {
   if (typeof v === 'string') return v.trim() ? { name: v.trim(), refId: null } : null;
   if (typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
-  const name = str(o.name);
+  // LLM 有时把名字放错键（who/by/label/speaker…）或嵌成对象——先取常见键，纯对象直接弃名，防 String(obj) 产出「[object Object]」
+  let rawName: unknown = o.name;
+  if (rawName == null || typeof rawName !== 'string') {
+    const alt = o as Record<string, unknown>;
+    rawName = [alt.label, alt.who, alt.by, alt.person, alt.speaker, alt.side]
+      .find((x) => typeof x === 'string' && x.trim()) ?? '';
+  }
+  const name = typeof rawName === 'string' ? rawName.trim() : '';
   const r = typeof o.refId === 'string' ? o.refId.trim().toUpperCase() : '';
   const refId = /^[PE]:\d+$/.test(r) ? r : null;
   if (!name && !refId) return null;
@@ -121,6 +136,79 @@ function ref(v: unknown): S3Ref | null {
 }
 const refs = (v: unknown): S3Ref[] => arr(v).map(ref).filter((x): x is S3Ref => !!x);
 const ids = (v: unknown): string[] => Array.from(new Set(arr(v).map((x) => str(x).toUpperCase()).filter(Boolean)));
+
+export function validateSideQuotes(raw: unknown, anchors: number[], stage0: Stage0Result, stats: QuoteStats): S3SideQuote[] {
+  const matched: S3SideQuote[] = [];
+  for (const item of arr(raw)) {
+    const side = ref(item?.side), excerpt = typeof item?.quote === 'string' ? item.quote.trim() : '';
+    if (!excerpt) continue;
+    stats.checked++;
+    if (!side) continue;
+    const explicit = Number(item.turn);
+    const turns = stage0.turns.filter(t => (t.n === explicit || anchors.includes(t.n)) && quoteMatches(excerpt, [t.text]));
+    const located = turns.find(t => t.n === explicit) ?? (turns.length === 1 ? turns[0] : undefined);
+    if (!located) continue;
+    const speaker = stage0.speakers.find(s => s.key === located.speaker);
+    const registryId = side.refId ? stage0.refMap.people[side.refId] : undefined;
+    const registryPerson = registryId ? stage0.people.find(p => p.id === registryId) : undefined;
+    if (registryPerson && side.name && ![registryPerson.name, ...registryPerson.aliases].includes(side.name) &&
+        !(speaker && speaker.personId === registryId && speaker.label === side.name)) continue;
+    const direct = speaker && (registryId && speaker.personId ? registryId === speaker.personId :
+      speaker.label === side.name || speaker.key === side.name);
+    let reported = item.reported === true;
+    if (!direct || reported) {
+      const personName = side.name || stage0.people.find(p => p.id === registryId)?.name;
+      if (!personName) continue;
+      const marker = new RegExp(personName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(?:认为|提出|表示|要求|建议|指出|担心|主张|答复|反对|同意|说|[：:])', 'u');
+      // The reported statement and the named attribution must occupy the same clause.
+      const clause = located.text.split(/[。！？!?；;\n]/u).find(s => {
+        const m = marker.exec(s);
+        if (!m) return false;
+        const after = s.slice(m.index + m[0].length).split(/[,，](?:但|而|可是|不过|我(?:认为|主张|建议))/u)[0];
+        return quoteMatches(excerpt, [after]) || (excerpt.includes(m[0]) && quoteMatches(excerpt, [m[0] + after]));
+      });
+      if (!clause) continue;
+      reported = true;
+    }
+    stats.matched++;
+    const stance = typeof item.stance === 'string' && quoteMatches(item.stance, [excerpt]) ? item.stance.trim() : '';
+    matched.push({ ...(stance ? { stance } : {}), side: {...side, name: registryPerson?.name || (speaker?.key === side.name ? speaker.label : side.name) || ''}, quote: excerpt, turn: located.n, reported });
+  }
+  return matched.filter(q => !matched.some(other =>
+    (q.side.refId || q.side.name) !== (other.side.refId || other.side.name) &&
+    normalizeQuoteText(q.quote) === normalizeQuoteText(other.quote)));
+}
+
+/** Before and after must belong to the same person. The trigger may be another speaker's evidence. */
+export function validateBeliefEvidence(raw: any, person: S3Ref, source: Stage0Result, claims?: { before: string; trigger: string; after: string }): BeliefEvidence | undefined {
+  if (!raw || !person) return undefined;
+  const parts: Partial<BeliefEvidence> = {};
+  for (const key of ['before', 'trigger', 'after'] as const) {
+    const e = raw[key];
+    const turn = source.turns.find(t => t.n === Number(e?.turn));
+    if (!turn || typeof e.quote !== 'string' || !quoteMatches(e.quote, [turn.text])) return undefined;
+    if (claims && normalizeQuoteText(claims[key]) !== normalizeQuoteText(e.quote)) return undefined;
+    const excerpt: SourceExcerpt = { turn: turn.n, quote: e.quote.trim() };
+    if (key !== 'trigger') {
+      const [matched] = validateSideQuotes([{ ...excerpt, side: person, reported: e.reported }], [turn.n], source, { checked: 0, matched: 0 });
+      if (!matched) return undefined;
+      if (matched.reported) excerpt.reported = true;
+    }
+    parts[key] = excerpt;
+  }
+  const evidence = parts as BeliefEvidence;
+  const distinct = new Set(Object.values(evidence).map(e => normalizeQuoteText(e.quote)));
+  return distinct.size === 3 && evidence.before.turn <= evidence.after.turn && evidence.trigger.turn <= evidence.after.turn ? evidence : undefined;
+}
+
+export function hasTwoPositions(t: S3Tension): boolean {
+  const sides = (r: S3Ref) => r.refId || r.name;
+  const parties = new Set(t.between.map(sides));
+  if (!t.conflict || t.evidence === 'inferred') return false;
+  return t.quotes.some((a, i) => a.stance && parties.has(sides(a.side)) && t.quotes.slice(i + 1).some(b =>
+    b.stance && parties.has(sides(b.side)) && sides(a.side) !== sides(b.side) &&
+    normalizeQuoteText(a.quote) !== normalizeQuoteText(b.quote) && normalizeQuoteText(a.stance!) !== normalizeQuoteText(b.stance)));
+}
 
 function makeAnchorTools(stage0: Stage0Result, quotes: QuoteStats) {
   const byN = new Map(stage0.turns.map((t) => [t.n, t.text]));
@@ -153,6 +241,8 @@ const BRANCH_KEYS: Record<Stage3Branch, Array<keyof Stage3Output>> = {
 
 export interface ParseStage3Result {
   ok: boolean;
+  review?: SourceReview;
+  rejectedClaims?: { belief: boolean; tension: boolean };
   output: Stage3Output;
   issues: string[];
   quotes: QuoteStats;
@@ -210,6 +300,8 @@ export function parseStage3Output(raw: string, branches: Stage3Branch[], ctx: St
         silence: arr(it?.silence)
           .map((s) => ({ topic: str(s?.topic), state: SIL.has(str(s?.state)) ? str(s.state) : 'abnormal_silence', anomalyScore: clamp(s?.anomalyScore, 0, 1, 0.5) }))
           .filter((s) => s.topic) as S3Person['silence'],
+        // 匿名说话人标签绑定：只收「说话人xx」形态，防 LLM 把任意文本当标签
+        speakerLabels: arr(it?.speakerLabels).map((x: unknown) => str(x)).filter((x) => /^说话人[0-9A-Za-z]{1,3}$/.test(x)),
       });
     }
   }
@@ -219,7 +311,15 @@ export function parseStage3Output(raw: string, branches: Stage3Branch[], ctx: St
       const before = str(it?.before);
       const after = str(it?.after);
       if (!a || !after) return;
-      out.newCognition.push({ ...a, person: ref(it?.person ?? it?.who), before, after, trigger: str(it?.trigger) || null });
+      const person = ref(it?.person ?? it?.who), trigger = str(it?.trigger);
+      if (!person || !before || !trigger || normalizeQuoteText(before) === normalizeQuoteText(after)) {
+        issues.push(`newCognition#${i + 1}: 人物、原判断、触发依据或新判断不完整，未列入信念变化（发言 ${a.anchorTurns.join(',')}）`);
+        dropped++;
+        return;
+      }
+      const evidence = validateBeliefEvidence(it.evidence, person, ctx.stage0, { before, after, trigger });
+      if (!evidence) issues.push(`newCognition#${i + 1}: 原判断、触发、新判断缺少可核对引文`);
+      out.newCognition.push({ ...a, person, before, after, trigger, ...(evidence ? { evidence } : {}) });
     });
   }
   if (want.has('judgments')) {
@@ -272,7 +372,14 @@ export function parseStage3Output(raw: string, branches: Stage3Branch[], ctx: St
       const topic = str(it?.topic);
       const a = anchored(it, `tension ${str(it?.localId) || i + 1}`);
       if (!a || !topic) return;
-      out.tensions.push({ ...a, localId: localId(it?.localId, 'T', i), topic, between: refs(it?.between), intensity: clamp(it?.intensity, 0, 1, 0.5), summary: str(it?.summary) || null, contests: ids(it?.contests) });
+      const attributed = validateSideQuotes(it?.quotes, a.anchorTurns, ctx.stage0, quotes);
+      if (new Set(attributed.map(q => q.side.refId || q.side.name)).size < 2) {
+        issues.push(`tension#${i + 1}: 双方引文尚未完整归属`);
+      }
+      out.tensions.push({ ...a, localId: localId(it?.localId, 'T', i), topic, between: refs(it?.between), intensity: clamp(it?.intensity, 0, 1, 0.5), summary: str(it?.summary) || null, contests: ids(it?.contests),
+        evidence: str(it?.evidence) === 'inferred' ? 'inferred' : 'stated',
+        inferredFrom: str(it?.inferredFrom) || null,
+        ...(it?.positionRelation === 'opposed' && str(it?.conflict) ? { conflict: str(it.conflict) } : {}), quotes: attributed });
     });
   }
   if (want.has('consensus')) {
@@ -336,7 +443,18 @@ export function parseStage3Output(raw: string, branches: Stage3Branch[], ctx: St
     }
     out.emotionCurve.sort((a, b) => a.turn - b.turn);
   }
-  return { ok: true, output: out, issues, quotes, dropped };
+  const review: SourceReview = {};
+  for (const [branch, key] of [['people', 'belief'], ['tension', 'tension']] as const) {
+    if (!branches.includes(branch)) continue;
+    const value = obj[`${key}Review`];
+    const turns = anchors(value?.turns);
+    if (turns.length && ['not_observed', 'insufficient_source'].includes(value?.finding)) {
+      review[key] = { finding: value.finding, turns };
+    }
+  }
+  const rejectedClaims = { belief: want.has('newCognition') && arr(obj.newCognition).length > out.newCognition.length,
+    tension: want.has('tensions') && arr(obj.tensions).length > out.tensions.length };
+  return { ok: true, output: out, issues, quotes, dropped, review, rejectedClaims };
 }
 
 // ---------- L1 关系 ----------
@@ -571,8 +689,18 @@ export async function persistStage3(
            WHERE ${NOT_HUMAN('mn_tensions')}
          RETURNING id`,
         [id, meetingId, `S3-${id.slice(0, 8)}`, persons(t.between), t.topic, t.intensity, t.summary,
-          JSON.stringify(t.anchorTurns.map((turn, i) => ({ turn, ...(i === 0 && t.quote ? { quote: t.quote } : {}) }))),
-          meta({ localId: t.localId }), STAGED_SOURCE]);
+          // moments：优先按 quotes 存 {turn, who, quote}（前端可直接展示「who（#tN）：quote」）；
+          // 无 quotes 时退回纯 turn 锚点
+          JSON.stringify((t.quotes ?? []).length > 0
+            ? t.quotes.map((q) => ({
+                turn: q.turn ?? null,
+                who: str(q.side?.name) || null,
+                quote: q.quote,
+                reported: q.reported === true,
+                ...(q.stance ? { stance: q.stance } : {}),
+              }))
+            : t.anchorTurns.map((turn) => ({ turn }))),
+          meta({ localId: t.localId, conflict: t.conflict ?? null, evidence: t.evidence ?? 'stated', inferredFrom: t.inferredFrom ?? null, quotes: (t.quotes ?? []).map((q) => ({ by: str(q.side?.name) || null, quote: q.quote, turn: q.turn ?? null, reported: q.reported === true })) }), STAGED_SOURCE]);
       const realId = r?.rows?.[0]?.id ? String(r.rows[0].id) : null;
       if (realId) {
         nodeIds.set(t.localId, { type: STAGE3_NODE_TYPES.T, id: realId });
@@ -673,14 +801,22 @@ export async function persistStage3(
     }
     if (out.emotionCurve.length > 0) {
       const startByN = new Map(stage0.turns.map((t) => [t.n, t.start]));
-      // 与 persistAffectCurve 同形：[{t_sec, valence, intensity, tag?}]；没有时间戳时 t_sec 用 turn 序号
-      const samples = out.emotionCurve.map((e) => ({
-        t_sec: Math.floor(Number(startByN.get(e.turn) ?? e.turn)),
-        turn: e.turn,
-        valence: e.valence,
-        intensity: e.intensity,
-        ...(e.label ? { tag: e.label } : {}),
-      }));
+      // 无真实时间戳时按 turn 均分到建议时长（秒），不得把 turn 序号直接当秒——
+      // 那会把曲线压缩到左端 16%（turn 1~10 vs 时长 3600s）
+      const totalSec = Math.max(60, Number(out.necessity?.suggestedDurationMin ?? 60) * 60);
+      const maxTurn = Math.max(1, ...out.emotionCurve.map((e) => Number(e.turn) || 0));
+      const unit = totalSec / maxTurn;
+      const samples = out.emotionCurve.map((e) => {
+        const st = startByN.get(e.turn);
+        const tSec = st != null && Number.isFinite(st) && st > 0 ? Math.floor(Number(st)) : Math.round((Number(e.turn) - 0.5) * unit);
+        return {
+          t_sec: tSec,
+          turn: e.turn,
+          valence: e.valence,
+          intensity: e.intensity,
+          ...(e.label ? { tag: e.label } : {}),
+        };
+      });
       const peaks = samples.filter((s) => s.valence < 0 && s.intensity >= 0.6).map((s) => ({ t_sec: s.t_sec, turn: s.turn, intensity: s.intensity }));
       const r = await exec('affectCurve', `INSERT INTO mn_affect_curve (meeting_id, samples, tension_peaks, insight_points, source)
          VALUES ($1::uuid, $2::jsonb, $3::jsonb, '[]'::jsonb, $4)
@@ -777,6 +913,9 @@ export interface Stage3Result {
     quotes: QuoteStats;
     transcriptChars: number;
     transcriptTruncated: boolean;
+    evidenceReview?: SourceReview;
+    unverifiedBeliefClaims?: number;
+    evidenceRepair?: { attempted: boolean; accepted: number; failed: boolean };
     /** 是否用了「预热后并行」 */
     warmup: boolean;
     durationMs: number;
@@ -805,14 +944,18 @@ export async function runStage3(deps: Pick<MeetingNotesDeps, 'llm' | 'db'>, inpu
   const quotes: QuoteStats = { checked: 0, matched: 0 };
   const okBranches = new Set<Stage3Branch>();
   let calls = 0;
+  const evidenceReview: SourceReview = {};
+  let rejectedBelief = false, rejectedTension = false;
   let failedGroups = 0;
   let droppedItems = 0;
 
   const warmup = input.warmup === true && groups.length > 1;
   const runGroup = async (group: Stage3Branch[]): Promise<void> => {
     const user = prefix + '\n' + buildStage3BranchTask({ branches: group, personaByAxis: input.personaByAxis, decorators: input.decorators });
+    // 张力/共识是解读型任务：低温下模型倾向交白卷（tension_empty），起点更高、重试再升
+    const temps = group.includes('tension') ? [0.45, 0.6] : [0.2, 0.4];
     let lastErr = '';
-    for (const temperature of [0.2, 0.4]) {
+    for (const temperature of temps) {
       calls += 1;
       try {
         const raw = await deps.llm.completeWithSystem(system, user, {
@@ -823,6 +966,9 @@ export async function runStage3(deps: Pick<MeetingNotesDeps, 'llm' | 'db'>, inpu
         });
         const parsed = parseStage3Output(raw, group, ctx);
         if (!parsed.ok) { lastErr = `${group.join('+')}: ${parsed.issues.join('; ')}`; continue; }
+        Object.assign(evidenceReview, parsed.review);
+        rejectedBelief ||= !!parsed.rejectedClaims?.belief;
+        rejectedTension ||= !!parsed.rejectedClaims?.tension;
         for (const b of group) {
           for (const k of BRANCH_KEYS[b]) (output as any)[k] = (parsed.output as any)[k];
           okBranches.add(b);
@@ -847,6 +993,94 @@ export async function runStage3(deps: Pick<MeetingNotesDeps, 'llm' | 'db'>, inpu
     await Promise.all(groups.slice(1).map(runGroup));
   } else {
     await Promise.all(groups.map(runGroup));
+  }
+
+  // One joint evidence lookup per meeting. Merge only additions that survive source validation.
+  const evidenceRepair = { attempted: false, accepted: 0, failed: false };
+  const weakTensions = output.tensions.filter(t => !hasTwoPositions(t));
+  const weakBeliefs = output.newCognition.filter(n => !n.evidence);
+  const noPeople = !input.stage0.speakers.some(s => s.personId || identifiableName(s.label)) &&
+    !output.people.some(p => identifiableName(p.person.name) && hasAttendanceEvidence(input.stage0, p.person.name));
+  const checkPeople = okBranches.has('people') && (noPeople || rejectedBelief || weakBeliefs.length > 0 ||
+    (!output.newCognition.length && !evidenceReview.belief));
+  const checkTensions = okBranches.has('tension') && (rejectedTension || weakTensions.length > 0 ||
+    (!output.tensions.length && !evidenceReview.tension));
+  if (rejectedBelief && !output.newCognition.length) delete evidenceReview.belief;
+  if (rejectedTension && !output.tensions.length) delete evidenceReview.tension;
+  if ((checkPeople || checkTensions) && input.stage0.turns.length) {
+    evidenceRepair.attempted = true;
+    const branchesToCheck: Stage3Branch[] = [];
+    if (checkPeople) branchesToCheck.push('people');
+    if (checkTensions) branchesToCheck.push('tension');
+    const questions = {
+      tension: weakTensions.map(t => ({ localId: t.localId, topic: t.topic, between: t.between })),
+      belief: weakBeliefs.map(b => ({ person: b.person, before: b.before, after: b.after })),
+    };
+    const task = buildStage3BranchTask({ branches: branchesToCheck });
+    const instruction = '复核缺项一次。只补有原文依据的缺项，保留已有议题及人物标识。核对不同主张、人物和变化过程。原文不足时填写 Review，禁止把沉默当表态。';
+    try {
+      calls++;
+      const raw = await deps.llm.completeWithSystem(system, [prefix, task, instruction, JSON.stringify(questions)].join('\n'), {
+        temperature: 0.1, maxTokens: input.maxTokens ?? 4000, responseFormat: 'json', ...(warmup ? { cachePrefix: prefix } : {}),
+      });
+      const patch = parseStage3Output(raw, branchesToCheck, ctx);
+      if (!patch.ok) throw new Error('invalid evidence response');
+      const key = normalizeQuoteText;
+      if (checkTensions) {
+        const wasEmpty = !output.tensions.length;
+        for (const candidate of patch.output.tensions) {
+          const original = weakTensions.find(t => t.localId === candidate.localId && key(t.topic) === key(candidate.topic));
+          if (original) {
+            const merged = [...original.quotes];
+            for (const q of candidate.quotes) {
+              const match = merged.findIndex(m => (m.side.refId || m.side.name) === (q.side.refId || q.side.name) && key(m.quote) === key(q.quote));
+              if (match < 0) merged.push(q);
+              else if (q.stance && !merged[match].stance) merged[match] = q;
+            }
+            if (!hasTwoPositions({ ...original, evidence: candidate.evidence, conflict: candidate.conflict || original.conflict, quotes: merged })) continue;
+            original.evidence = candidate.evidence;
+            original.inferredFrom = null;
+            original.conflict = candidate.conflict || original.conflict;
+            original.quotes = merged;
+            original.anchorTurns = [...new Set([...original.anchorTurns, ...merged.flatMap(q => q.turn ? [q.turn] : [])])];
+          } else if (wasEmpty && hasTwoPositions(candidate) &&
+              !output.tensions.some(t => t.localId === candidate.localId || key(t.topic) === key(candidate.topic))) {
+            output.tensions.push(candidate);
+          } else continue;
+          evidenceRepair.accepted++;
+        }
+        if (!output.tensions.length && !patch.output.tensions.length && !patch.rejectedClaims?.tension && patch.review?.tension) evidenceReview.tension = patch.review.tension;
+      }
+      if (checkPeople) {
+        const wasEmpty = !output.newCognition.length;
+        for (const candidate of patch.output.newCognition.filter(n => n.evidence)) {
+          const matches = weakBeliefs.filter(n => (n.person?.refId || n.person?.name) === (candidate.person?.refId || candidate.person?.name)
+            && ((key(n.before) === key(candidate.before) && key(n.after) === key(candidate.after)) || n.anchorTurns.some(t => candidate.anchorTurns.includes(t))));
+          const original = matches.length === 1 ? matches[0] : undefined;
+          if (original) Object.assign(original, candidate);
+          else if (wasEmpty && !output.newCognition.some(n => n.person?.name === candidate.person?.name && key(n.after) === key(candidate.after))) output.newCognition.push(candidate);
+          else continue;
+          evidenceRepair.accepted++;
+        }
+        if (noPeople) for (const p of patch.output.people) {
+          if (!identifiableName(p.person.name) || !p.sampleQuotes.length || output.people.some(n => n.person.name === p.person.name)) continue;
+          const attributed = validateSideQuotes(p.sampleQuotes.map(q => ({ ...q, side: p.person })), [], input.stage0, { checked: 0, matched: 0 });
+          if (!attributed.some(q => !q.reported)) continue;
+          output.people.push(p);
+          evidenceRepair.accepted++;
+        }
+        if (!output.newCognition.length && !patch.output.newCognition.length && !patch.rejectedClaims?.belief && patch.review?.belief) evidenceReview.belief = patch.review.belief;
+      }
+    } catch {
+      evidenceRepair.failed = true;
+      issues.push('证据复核未取得可解析结果');
+    }
+  }
+
+  const unverifiedBeliefClaims = output.newCognition.filter(n => !n.evidence).length;
+  if (unverifiedBeliefClaims) {
+    output.newCognition = output.newCognition.filter(n => n.evidence);
+    delete evidenceReview.belief;
   }
 
   const rel = buildStage3Relations(output, input.persistedIds);
@@ -891,6 +1125,7 @@ export async function runStage3(deps: Pick<MeetingNotesDeps, 'llm' | 'db'>, inpu
       quotes,
       transcriptChars: tr.chars,
       transcriptTruncated: tr.truncated,
+      evidenceReview, evidenceRepair, unverifiedBeliefClaims,
       warmup,
       durationMs: Date.now() - t0,
     },

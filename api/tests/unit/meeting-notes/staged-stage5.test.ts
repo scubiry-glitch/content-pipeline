@@ -108,7 +108,8 @@ describe('renderStagedAnalysis · View A schema', () => {
       { who: '王五', stance: 'partial', text: '再看看' },
     ]);
     expect(a.tension[0]).toMatchObject({ id: 'T1', between: ['u-z', 'u-l'], topic: '扩张节奏', intensity: 0.7, summary: '速度与成本之争' });
-    expect(a.tension[0].moments).toEqual(['张三：我反对现在就扩']);
+    // 该 fixture 缺少来源发言，保留引句并留空说话人。
+    expect(a.tension[0].moments).toEqual(['我反对现在就扩']);
     expect(a.consensus.map((c) => [c.id, c.kind])).toEqual([['C1', 'consensus'], ['D1', 'divergence']]);
     expect(a.consensus[1].sides).toEqual([{ stance: '立即', reason: '窗口期', by: ['u-l'] }]);
     expect(a.focusMap[0]).toEqual({ who: 'u-z', themes: ['成本', '节奏'], returnsTo: 2 });
@@ -150,7 +151,7 @@ describe('Stage 5 叙述调用（tldr / SCQA / 决议叙述）', () => {
     expect(user).toContain('李四'); // 人物以名字呈现
     expect(user).not.toContain('贝壳那边已经签了，我觉得应该扩'); // 转写原文不进入
     expect(system).toMatch(/会议叙述撰写器/);
-    expect(STAGE5_PROMPT_VERSION).toBe('stage5@v1');
+    expect(STAGE5_PROMPT_VERSION).toBe('stage5@v2');
   });
 
   it('parseNarrative：合法输出 → tldr / scqa / decision；不合法 → null', () => {
@@ -258,6 +259,7 @@ describe('runStage5 · 编排', () => {
     const sqls: Array<{ sql: string; params: any[] }> = [];
     const query = vi.fn(async (sql: string, params: any[] = []) => {
       sqls.push({ sql, params });
+      if (/UPDATE assets SET metadata/.test(sql)) return { rows: [{ id: params[0] }] };
       if (/FROM v_mn_meeting/.test(sql)) return { rows: [{ meeting_date: '2026-12-01' }] };
       return { rows: [], rowCount: 0 };
     });

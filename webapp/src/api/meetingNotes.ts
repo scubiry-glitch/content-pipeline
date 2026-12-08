@@ -11,6 +11,13 @@ export interface StagedRunReport {
   status: string;
   startedAt: string | null;
   finishedAt: string | null;
+  qualityGate?: {
+    level: 'ok' | 'review' | 'error' | 'skipped' | 'source_limited';
+    checks: Record<'title' | 'participants' | 'topics' | 'tensions' | 'beliefs', {
+      state: 'passed' | 'needs_review' | 'not_observed' | 'insufficient_source' | 'read_error' | 'skipped';
+    }>;
+    repair?: { attempted: boolean; accepted: number; failed: boolean } | null;
+  };
   staged: {
     stage0?: StageMetrics & { turnCount?: number; segmentCount?: number };
     stage1?: StageMetrics & { segments?: number; nodes?: number; relations?: number; failedSegments?: number; calls?: number };
@@ -64,8 +71,8 @@ async function throwHttpError(method: string, path: string, r: Response): Promis
   throw err;
 }
 
-async function jget<T>(path: string): Promise<T> {
-  const r = await fetch(`${API_BASE}${path}`, { headers: authHeader() });
+async function jget<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const r = await fetch(`${API_BASE}${path}`, { headers: authHeader(), signal });
   if (!r.ok) await throwHttpError('GET', path, r);
   return r.json();
 }
@@ -176,14 +183,14 @@ export const meetingNotesApi = {
   // Meeting-level
   parseMeeting: (assetId: string) => jpost<any>('/ingest/parse', { assetId }),
   /** 列最近 meetings（assets WHERE type='meeting_note' OR metadata?'meeting_kind'），含 title / meeting_kind / last_run / scope_bindings */
-  listMeetings: (q: { limit?: number; status?: 'active' | 'archived' | 'all' } = {}) => {
+  listMeetings: (q: { limit?: number; status?: 'active' | 'archived' | 'all'; cursor?: string } = {}, signal?: AbortSignal) => {
     const qs = new URLSearchParams(
       Object.entries(q).reduce((acc: Record<string, string>, [k, v]) => {
         if (v !== undefined && v !== null && String(v) !== '') acc[k] = String(v);
         return acc;
       }, {}),
     ).toString();
-    return jget<{ items: any[]; libraryRuns?: any[] }>(`/meetings${qs ? '?' + qs : ''}`);
+    return jget<{ items: any[]; nextCursor?: string | null; libraryRuns?: any[] }>(`/meetings${qs ? '?' + qs : ''}`, signal);
   },
   getMeetingAxes: (id: string) => jget<any>(`/meetings/${id}/axes`),
   getMeetingDetail: (id: string, view: 'A' | 'B' | 'C' = 'A') =>

@@ -82,7 +82,7 @@ const KNOWLEDGE = {
   facts: [{ subject: { name: '贝壳', refId: 'E:01' }, predicate: '提供经验', object: '小范围试点', anchorTurns: [3], quote: '贝壳的经验', confidence: 0.7 }],
 };
 const TENSION = {
-  tensions: [{ localId: 'T1', topic: '华东试点时机', between: [{ name: '张三', refId: 'P:01' }, { name: '李四', refId: 'P:02' }], intensity: 0.6, summary: '渠道准备度分歧', anchorTurns: [2, 6], quote: '我不同意', contests: ['D01'] }],
+  tensions: [{ localId: 'T1', topic: '华东试点时机', between: [{ name: '张三', refId: 'P:01' }, { name: '李四', refId: 'P:02' }], intensity: 0.6, summary: '渠道准备度分歧', positionRelation: 'opposed', conflict: '现在做试点还是等渠道就绪', quotes: [{ side: { name:'张三',refId:'P:01' }, turn:1, quote:'先在华东做试点', stance:'先在华东做试点' }, { side: { name:'李四',refId:'P:02' }, turn:2, quote:'华东的渠道还没准备好', stance:'华东的渠道还没准备好' }], anchorTurns: [2, 6], quote: '我不同意', contests: ['D01'] }],
   consensus: [{ kind: 'divergence', text: '试点时机', supportedBy: [], sides: [{ stance: '先试点', reason: '风险可控', by: [{ name: '张三', refId: 'P:01' }] }, { stance: '暂缓', reason: '渠道未就绪', by: [{ name: '李四', refId: 'P:02' }] }], anchorTurns: [2] }],
   crossView: [],
   focusMap: [{ person: { name: '李四', refId: 'P:02' }, themes: ['渠道'], returnsTo: 2 }],
@@ -92,7 +92,7 @@ const PEOPLE = {
     { person: { name: '张三', refId: 'P:01' }, role: '拍板人', roleConfidence: 0.8, speechQuality: 0.7, entropyPct: 60, followedUp: 1, sampleQuotes: [{ turn: 1, quote: '先在华东做试点' }], silence: [] },
     { person: { name: '王五', refId: null }, role: '质疑者', roleConfidence: 0.6, speechQuality: 0.5, entropyPct: 20, followedUp: 0, sampleQuotes: [], silence: [] },
   ],
-  newCognition: [{ person: { name: '李四', refId: 'P:02' }, before: '反对试点', after: '接受先华东', trigger: '小范围', anchorTurns: [6], quote: '那就先华东' }],
+  newCognition: [{ person: { name: '李四', refId: 'P:02' }, before: '华东的渠道还没准备好', after: '那就先华东', trigger: '先小范围试点再放量', evidence: {before:{turn:2,quote:'华东的渠道还没准备好'},trigger:{turn:3,quote:'先小范围试点再放量'},after:{turn:6,quote:'那就先华东'}}, anchorTurns: [6], quote: '那就先华东' }],
 };
 const META = {
   decisionQuality: { overall: 0.7, clarity: 0.8, actionable: 0.7, traceable: 0.6, falsifiable: 0.5, aligned: 0.6, notes: ['缺少量化目标'] },
@@ -140,6 +140,24 @@ describe('Stage 3 · 分路规划与 prompt', () => {
 });
 
 describe('Stage 3 · 解析与校验', () => {
+  it('逐侧核对真实说话人、引文与轮次，分别保存直接发言和转述', () => {
+    const transcript = ['甲方：我主张本月交付。', '乙方：下月才完成测试。', '甲方：乙方表示测试需要两周。'].join('\n');
+    const stage0=buildStage0({content:transcript});
+    const raw={tensions:[{topic:'交付时间',between:['甲方','乙方'],anchorTurns:[1,2,3],quotes:[
+      {side:'乙方',turn:2,quote:'下月才完成测试'},{side:'甲方',turn:2,quote:'下月才完成测试'},
+      {side:'甲方',turn:1,quote:'我主张本月交付'},{side:'乙方',turn:3,reported:true,quote:'测试需要两周'},
+      {side:'甲方',turn:1,quote:'这句话没有出现'},
+    ]}]};
+    const r=parseStage3Output(JSON.stringify(raw),['tension'],{stage0,skeletonIds:{}});
+    expect(r.output.tensions[0].quotes.map(q=>[q.side.name,q.turn,q.reported])).toEqual([['乙方',2,false],['甲方',1,false],['乙方',3,true]]);
+  });
+  it('缺原判断、触发依据或人物时记录缺项', () => {
+    const { stage0,persistedIds }=ctx();
+    const base={...PEOPLE.newCognition[0],before:'',trigger:''};
+    const r=parseStage3Output(JSON.stringify({newCognition:[base]}),['people'],{stage0,skeletonIds:persistedIds});
+    expect(r.output.newCognition).toEqual([]);
+    expect(r.issues.some(s=>s.includes('信念变化'))).toBe(true);
+  });
   it('越界 anchor 的条目丢弃；引文不符置空；只解析本路字段', () => {
     const { stage0, persistedIds } = ctx();
     const r = parseStage3Output(JSON.stringify({ ...KNOWLEDGE, tensions: TENSION.tensions }), ['knowledge'], { stage0, skeletonIds: persistedIds });
@@ -205,7 +223,27 @@ function fakeDb() {
 }
 
 describe('Stage 3 · runStage3', () => {
-  it('4 路并行：system 相同、共享前缀相同；产出落库（source=staged）并写 L1 边（stage3@v1）', async () => {
+  it('同一会议的单侧张力与信念缺证只补查一次，合并通过原文校验的部分', async () => {
+    const { stage0, resolved, persistedIds } = ctx(), db = fakeDb();
+    const initial = fakeLLM(), completeWithSystem = vi.fn(async (system: string, user: string) => {
+      if (user.includes('复核缺项一次')) return JSON.stringify({ ...TENSION, ...PEOPLE });
+      const out = JSON.parse(await initial(system, user));
+      if (out.tensions?.length) out.tensions[0].quotes = out.tensions[0].quotes.slice(0, 1);
+      if (out.newCognition?.length) delete out.newCognition[0].evidence;
+      return JSON.stringify(out);
+    });
+    const result = await runStage3({ db, llm: { completeWithSystem } } as any, {
+      meetingId: M, workspaceId: 'ws-1', runId: 'review', title: '测试', stage0, resolved, persistedIds, persist: false,
+    });
+    expect(completeWithSystem.mock.calls.filter(([,u]) => u.includes('复核缺项一次'))).toHaveLength(1);
+    expect(result.stats.evidenceRepair).toEqual({ attempted: true, accepted: 2, failed: false });
+    expect(result.output.tensions).toHaveLength(1);
+    expect(result.output.tensions[0].quotes).toHaveLength(2);
+    expect(result.output.newCognition[0].evidence?.after.turn).toBe(6);
+    expect(result.output.judgments).toHaveLength(1);
+  });
+
+  it('4 路并行：system 相同、共享前缀相同；产出落库（source=staged）并写带实际提示版本的 L1 边', async () => {
     const { stage0, resolved, persistedIds } = ctx();
     const { sqls, query } = fakeDb();
     const llm = fakeLLM();
@@ -248,7 +286,7 @@ describe('Stage 3 · runStage3', () => {
     const rel = ins(/INSERT INTO mn_relations/);
     expect(rel).toHaveLength(6);
     const contested = rel.find((x) => x.params.includes('contested_by'))!;
-    expect(contested.params).toEqual(expect.arrayContaining(['mn.decision', D_ID, 'mn.tension', 'L1', 'stage3@v1']));
+    expect(contested.params).toEqual(expect.arrayContaining(['mn.decision', D_ID, 'mn.tension', 'L1', STAGE3_PROMPT_VERSION]));
     const affects = rel.find((x) => x.params.includes('affects'))!;
     expect(affects.params).toEqual(expect.arrayContaining(['mn.bias', 'mn.assumption', A_ID]));
     // bias id 稳定：同一场同一文本 → 同一个 uuid

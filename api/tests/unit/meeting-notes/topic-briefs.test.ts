@@ -15,6 +15,7 @@ vi.mock('../../../src/services/auth/sessions.js', () => ({
 }));
 
 import { assembleTopicBriefs, bigramJaccard } from '../../../src/modules/meeting-notes/l3/topicCluster.js';
+import { getMeetingTopicBriefs } from '../../../src/modules/meeting-notes/l3/topicBriefService.js';
 import { createV1Routes } from '../../../src/routes/v1/index.js';
 
 const WS = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -23,6 +24,34 @@ const S1 = '22222222-2222-4222-8222-222222222222';
 const NOW = '2026-12-07T06:00:00.000Z';
 
 describe('P2.2 · assembleTopicBriefs 纯函数聚类与 ViewMeta', () => {
+  it('分别显示能归属到一方的引句，保留转述并剔除两方重复引用', () => {
+    const res = assembleTopicBriefs({
+      targetKind: 'meeting', targetId: M1, title: '双方立场',
+      decisions: [], commitments: [], assumptions: [], questions: [], risks: [], judgments: [], counterfactuals: [], relations: [],
+      tensions: [{ id: 't1', topic: '交付时间', summary: '双方尚未商定日期', source: 'staged',
+        between_ids: ['p1', 'p2', 'p3'], between_names: ['甲', null, '乙'],
+        moments: [{ by: 'p1', quote: '请本月交付', turn: 2 }, '乙（#t4）：转述：测试需要两周',
+          { who: '甲', quote: '收到材料' }, { who: '乙', quote: '收到材料' }, '未具名的说明'] }],
+    });
+    const t = res.topics[0];
+    expect(t.stances.map(s => [s.personId, s.stance, s.positions.map(p => [p.text, p.reported])])).toEqual([
+      ['p1', 'stated', [['请本月交付', false]]], ['p3', 'stated', [['测试需要两周', true]]],
+    ]);
+    expect(t.anchors).toEqual([2, 4]);
+    expect(t.meta.display_state).toBe('ok');
+  });
+
+  it('分项查询故障时仍返回议题结果并标记降级', async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('FROM v_mn_meeting')) return {rows: [{id: M1, title: '测试'}]};
+      if (sql.includes('FROM mn_tensions')) throw Error('unavailable');
+      return {rows: []};
+    });
+    const res = await getMeetingTopicBriefs({ query } as any, WS, M1);
+    expect(res?.topics).toEqual([]);
+    expect(res?.meta.display_state).toBe('degraded');
+  });
+
   it('空数据返回 topics=[] 且 display_state=empty', () => {
     const res = assembleTopicBriefs({
       targetKind: 'meeting',
