@@ -3,13 +3,16 @@
 // - g5 棱镜聚合：每周日 21:00 自动入队 (PR12 起生效)
 // - 开发期：进程启动后 30 秒入队一次，便于本地验证
 // - 派生数据（不走 LLM）：每日 04:30（服务器本地时间 = 悉尼）刷新注意力分配，供 Compass / Tower / 规划台
+// - 同一档把 dirty 的房间 L4 生成项入队（l4/autoRefresh.ts，每项每 7 天最多一次）
 
 import type { CeoEngineDeps } from '../types.js';
 import { enqueueCeoRun } from './runQueue.js';
 import { refreshAttentionForActiveScopes } from '../aggregators/attention-alloc.js';
+import { enqueueDirtyCeoL4, type AutoRefreshResult } from '../l4/autoRefresh.js';
 
 interface SchedulerHooks {
   refreshAttention?: (deps: CeoEngineDeps) => Promise<{ scopes: number; inserted: number; failed: number }>;
+  refreshL4?: (deps: CeoEngineDeps) => Promise<AutoRefreshResult>;
 }
 
 export class CeoScheduler {
@@ -75,6 +78,14 @@ export class CeoScheduler {
       console.log(`[CeoScheduler] attention-alloc refreshed: ${res.scopes} scopes, ${res.inserted} rows, ${res.failed} failed`);
     } catch (err) {
       console.warn('[CeoScheduler] attention-alloc refresh failed:', (err as Error)?.message ?? err);
+    }
+    // L4：把过期的房间生成项入队（每个生成项最多每 7 天一次；输入没变时 runHandlers 跳过 LLM）
+    try {
+      const refreshL4 = this.hooks.refreshL4 ?? enqueueDirtyCeoL4;
+      const res = await refreshL4(this.deps);
+      if (!res.disabled) console.log(`[CeoScheduler] l4 auto-refresh: picked ${res.picked}, enqueued ${res.enqueued}, failed ${res.failed}`);
+    } catch (err) {
+      console.warn('[CeoScheduler] l4 auto-refresh failed:', (err as Error)?.message ?? err);
     }
   }
 }

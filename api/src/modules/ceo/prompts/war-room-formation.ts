@@ -7,12 +7,14 @@ import { z } from 'zod';
 import type { PromptDef, PromptCtx } from './types.js';
 
 // .passthrough() 允许 LLM 多带合理但未声明的字段（color/description/owner 等），不被 zod 拒掉
-const Node = z.object({
+// 模型有时只给 label 不给 id（2026-12-08 实跑）→ 缺 id 时用 label 补，links 也按 label 引用
+const Node = z.preprocess((v: any) => (v && typeof v === 'object' && !v.id && typeof v.label === 'string'
+  ? { ...v, id: v.label.slice(0, 40) } : v), z.object({
   id: z.string().min(1).max(40),
   label: z.string().min(2).max(40),
   role: z.string().min(2).max(30).optional().default('team-member'),
   weight: z.number().min(0).max(1).optional().default(0.5),
-}).passthrough();
+}).passthrough());
 
 const Link = z.object({
   source: z.string().min(1).max(40),

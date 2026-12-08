@@ -34,15 +34,15 @@ export interface ServiceLLMHandle {
   available: () => { kimi: boolean; claude: boolean; openai: boolean };
   generateWithClaude: (
     prompt: string,
-    opts: { systemPrompt?: string; maxTokens?: number; temperature?: number; responseFormat?: 'json' | 'text' },
+    opts: { systemPrompt?: string; maxTokens?: number; temperature?: number; responseFormat?: 'json' | 'text'; disableThinking?: boolean },
   ) => Promise<{ content: string; model: string; usage?: { inputTokens: number; outputTokens: number } }>;
   generateWithKimi?: (
     prompt: string,
-    opts: { systemPrompt?: string; maxTokens?: number; temperature?: number; responseFormat?: 'json' | 'text' },
+    opts: { systemPrompt?: string; maxTokens?: number; temperature?: number; responseFormat?: 'json' | 'text'; disableThinking?: boolean },
   ) => Promise<{ content: string; model: string; usage?: { inputTokens: number; outputTokens: number } }>;
   generateWithOpenAI?: (
     prompt: string,
-    opts: { systemPrompt?: string; maxTokens?: number; temperature?: number; responseFormat?: 'json' | 'text' },
+    opts: { systemPrompt?: string; maxTokens?: number; temperature?: number; responseFormat?: 'json' | 'text'; disableThinking?: boolean },
   ) => Promise<{ content: string; model: string; usage?: { inputTokens: number; outputTokens: number } }>;
 }
 
@@ -75,6 +75,8 @@ export function createServiceLLMCeoAdapter(handle: ServiceLLMHandle): CeoLLMAdap
         maxTokens: input.maxTokens ?? 800,
         temperature: input.temperature ?? 0.7,
         responseFormat: input.responseFormat ?? 'text',
+        // 推理模型（如 glm-5.3-flash）会把 max_tokens 全部用在 thinking 上、正文为空 → 默认关闭；CEO_LLM_THINKING=on 恢复
+        disableThinking: (process.env.CEO_LLM_THINKING ?? '').trim().toLowerCase() !== 'on',
       };
 
       const avail = handle.available();

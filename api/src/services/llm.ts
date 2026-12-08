@@ -130,6 +130,8 @@ export interface GenerateOptions {
   systemPrompt?: string;
   /** OpenAI/Kimi 兼容：强制 JSON 对象输出（能减少解说性废话） */
   responseFormat?: 'json' | 'text';
+  /** Anthropic 兼容端点：显式关闭 extended thinking（推理模型会把 max_tokens 全耗在 thinking 上） */
+  disableThinking?: boolean;
 }
 
 export interface GenerateResult {
@@ -168,6 +170,7 @@ export async function generateWithClaude(
       temperature: options.temperature ?? 0.7,
       system: options.systemPrompt,
       messages: [{ role: 'user', content: prompt }],
+      ...(options.disableThinking ? { thinking: { type: 'disabled' as const } } : {}),
     });
 
     const content = response.content
