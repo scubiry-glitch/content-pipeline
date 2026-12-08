@@ -8,6 +8,7 @@ import { PrebriefDraft } from './PrebriefDraft';
 import { AnnotationsList } from './AnnotationsList';
 import { PromiseTable } from './PromiseTable';
 import { VersionsTabs } from './VersionsTabs';
+import { BriefArchives } from './BriefArchives';
 import { RebuttalRehearsal } from './RebuttalRehearsal';
 import { ConsistencyAudit } from './ConsistencyAudit';
 import { useSelectedScopes } from '../../shared/ScopePicker';
@@ -200,8 +201,12 @@ export function Boardroom() {
           <RebuttalRehearsal />
         </Block>
 
-        <Block num="⑥ versions" title="两个版本" meta="ceo_briefs latest" spanFull>
+        <Block num="⑥ versions" title="一页纸摘要与完整套版" meta="ceo_briefs latest" spanFull>
           <VersionsTabs />
+        </Block>
+
+        <Block num="⑦ brief archives" title="历史简报档案" meta="按 board session" spanFull>
+          <BriefArchives />
         </Block>
       </main>
     </div>

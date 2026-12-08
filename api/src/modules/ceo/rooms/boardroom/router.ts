@@ -23,6 +23,7 @@ import {
 } from './service.js';
 import { listAnnotations, generateAnnotation } from './annotations-service.js';
 import { getLatestConsistency } from './consistencyRun.js';
+import { getOnePager, getArchives } from '../compass/service.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
 
@@ -95,6 +96,25 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
       const { session } = (request.query ?? {}) as { session?: string };
       const scopeIds = parseScopeIds((request.query ?? {}) as Record<string, unknown>);
       return listBriefs(engine.deps, wsId, { scopeIds, session });
+    });
+
+    // 一页纸摘要与历史档案已归位至董事会厅（保留 /compass/* 兼容路由）
+    fastify.get('/one-pager', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      const scopeIds = parseScopeIds((request.query ?? {}) as Record<string, unknown>);
+      const data = await getOnePager(engine.deps, wsId, scopeIds?.[0]);
+      if (!data) {
+        reply.code(404);
+        return { error: 'no-brief-available' };
+      }
+      return data;
+    });
+
+    fastify.get('/archives', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const { tab } = (request.query ?? {}) as { tab?: string };
+      const scopeIds = parseScopeIds((request.query ?? {}) as Record<string, unknown>);
+      return getArchives(engine.deps, wsId, tab === 'drift' ? 'drift' : 'main', scopeIds?.[0]);
     });
 
     fastify.get('/promises', async (request) => {
