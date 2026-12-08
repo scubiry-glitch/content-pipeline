@@ -1,0 +1,415 @@
+import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { z } from 'zod';
+import {
+  configSchema,
+  date,
+  evidenceEntry,
+  fail,
+  hash,
+  localClock,
+  publication,
+  thesisSchema,
+  topicsSchema,
+  type Config,
+  type Evidence,
+  type Product,
+  type Topic,
+} from './contracts.js';
+
+export type Tx = <T>(workspace: string, fn: (client: PoolClient) => Promise<T>) => Promise<T>;
+export type DB = Pick<PoolClient, 'query'>;
+type Actor = { id: string; role: string };
+export interface Input {
+  config: Config;
+  configRevision: number;
+  cutoff: string;
+  evidence?: Evidence[];
+  gaps?: string[];
+  history?: { key: string; title: string; mechanism: string; date: string }[];
+  parent?: string;
+  topic?: Topic;
+  cardVersion?: number;
+  localEvidenceIds?: string[];
+  priorFacts?: string[];
+}
+export interface Run {
+  id: string;
+  workspace_id: string;
+  product: Product;
+  kind: 'daily' | 'topics' | 'study';
+  business_key: string;
+  version: number;
+  issue_date: string;
+  state: string;
+  step: string;
+  input: Input;
+  result: Record<string, any>;
+  decisions: any[];
+  claim: string | null;
+  attempts: number;
+  error: string | null;
+}
+export type Artifact = { name: string; mime: string; data: Buffer };
+const columns = "*, to_char(issue_date,'YYYY-MM-DD') AS issue_date";
+export async function getRun(db: DB, ws: string, id: string, lock = false): Promise<Run> {
+  const r = await db.query(
+    'SELECT ' + columns + ' FROM research_runs WHERE workspace_id=$1 AND id=$2' + (lock ? ' FOR UPDATE' : ''),
+    [ws, id],
+  );
+  return r.rows[0] ?? fail(404, '研究任务不存在');
+}
+export async function getProduct(
+  db: DB,
+  ws: string,
+  key: Product,
+  lock = false,
+): Promise<{ config: Config; revision: number }> {
+  const r = await db.query(
+    'SELECT config,revision FROM research_products WHERE workspace_id=$1 AND product=$2' +
+      (lock ? ' FOR UPDATE' : ''),
+    [ws, key],
+  );
+  return r.rows[0] ?? fail(404, '本工作区未配置此产品');
+}
+export async function requireIsolatedDeliveryRole(db: DB) {
+  const result = await db.query(
+    "SELECT current_setting('row_security')='on' AND row_security_active('research_deliveries'::regclass) AS isolated",
+  );
+  if (!result.rows[0]?.isolated) fail(409, '正式投递需要启用行级隔离的应用角色');
+}
+export async function putProduct(db: DB, ws: string, key: Product, input: Config, previous: number) {
+  const config = configSchema.parse(input);
+  if (config.enabled && config.delivery.mode === 'live') await requireIsolatedDeliveryRole(db);
+  const r =
+    previous === 0
+      ? await db.query(
+          'INSERT INTO research_products(workspace_id,product,config) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING revision',
+          [ws, key, config],
+        )
+      : await db.query(
+          'UPDATE research_products SET config=$3,revision=revision+1 WHERE workspace_id=$1 AND product=$2 AND revision=$4 RETURNING revision',
+          [ws, key, config, previous],
+        );
+  return r.rows[0] ?? fail(409, '产品配置已有新版本，请重新载入');
+}
+export const intake = z.object({ entry: evidenceEntry, publication: publication.optional() }).strict();
+export async function saveEvidence(db: DB, ws: string, body: z.infer<typeof intake>) {
+  const { entry, publication: pub } = intake.parse(body);
+  let sourceId: string | null = null;
+  let ref = entry.origin.trim();
+  let sourceDigest = '';
+  if (pub) {
+    if (!pub.content.includes(entry.quote)) fail(422, '证据摘录须能定位到所附公开原文');
+    const url = new URL(pub.url);
+    if (url.username || url.password) fail(422, '公开原文地址不能携带凭证');
+    url.hash = '';
+    sourceDigest = hash(JSON.stringify([pub.publisher, pub.publishedAt, pub.content]));
+    // Only the explicitly public original enters this store. Notes and queries are stored per workspace.
+    await db.query(
+      'INSERT INTO research_source_versions(url,publisher,published_at,content,digest) VALUES($1,$2,$3,$4,$5) ON CONFLICT(url,digest) DO NOTHING',
+      [url.href, pub.publisher, pub.publishedAt, pub.content, sourceDigest],
+    );
+    sourceId = (
+      await db.query('SELECT id FROM research_source_versions WHERE url=$1 AND digest=$2', [
+        url.href,
+        sourceDigest,
+      ])
+    ).rows[0].id;
+  }
+  const digest = hash(JSON.stringify([sourceDigest, entry]));
+  await db.query(
+    'INSERT INTO research_evidence(workspace_id,source_id,source_ref,source_date,digest,entry) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(workspace_id,digest) DO NOTHING',
+    [ws, sourceId, ref, entry.observedAt, digest, entry],
+  );
+  const r = await db.query('SELECT id FROM research_evidence WHERE workspace_id=$1 AND digest=$2', [
+    ws,
+    digest,
+  ]);
+  return r.rows[0].id as string;
+}
+export async function createIssue(
+  db: DB,
+  ws: string,
+  key: Product,
+  day: string,
+  previousVersion?: number,
+): Promise<Run> {
+  date.parse(day);
+  const p = await getProduct(db, ws, key, true);
+  if (!p.config.enabled) fail(409, '本工作区产品已停用');
+  const k = key === 'learning' ? 'topics' : 'daily';
+  const r = await db.query(
+    'SELECT ' +
+      columns +
+      ' FROM research_runs WHERE workspace_id=$1 AND product=$2 AND kind=$3 AND business_key=$4 ORDER BY version DESC LIMIT 1',
+    [ws, key, k, day],
+  );
+  const last: Run | undefined = r.rows[0];
+  if (last && previousVersion === undefined) return last;
+  if (
+    previousVersion !== undefined &&
+    (!last || last.version !== previousVersion || !['ready', 'failed'].includes(last.state))
+  )
+    fail(409, '重评需要当前已结束版本');
+  const c = await db.query('SELECT ($1::date + $2::time) AT TIME ZONE $3 AS cutoff', [
+    day,
+    p.config.cutoff,
+    p.config.timezone,
+  ]);
+  const cutoff: Date = c.rows[0].cutoff;
+  if (cutoff.getTime() > Date.now()) fail(409, '本期尚未到截稿时间');
+  const input: Input = { config: p.config, configRevision: p.revision, cutoff: cutoff.toISOString() };
+  return (
+    await db.query(
+      "INSERT INTO research_runs(workspace_id,product,kind,business_key,issue_date,version,state,step,input) VALUES($1,$2,$3,$4,$4::text::date,$5,'queued','compose',$6) RETURNING " +
+        columns,
+      [ws, key, k, day, (last?.version ?? 0) + 1, input],
+    )
+  ).rows[0];
+}
+export async function claimRun(db: DB, ws: string, kind?: Run['kind']): Promise<Run | undefined> {
+  const r = await db.query(
+    `WITH candidate AS (
+    SELECT r.id FROM research_runs r JOIN research_products p USING(workspace_id,product)
+    WHERE r.workspace_id=$1 AND ($3::text IS NULL OR r.kind=$3) AND (p.config->>'enabled')::boolean
+      AND (r.state='queued' OR (r.state='running' AND r.lease_until<now()))
+    ORDER BY r.created_at FOR UPDATE OF r SKIP LOCKED LIMIT 1)
+    UPDATE research_runs r SET state='running',claim=$2,lease_until=now()+interval '5 minutes',attempts=attempts+1,error=NULL,updated_at=now()
+    FROM candidate c WHERE r.workspace_id=$1 AND r.id=c.id RETURNING r.*,to_char(r.issue_date,'YYYY-MM-DD') AS issue_date`,
+    [ws, randomUUID(), kind ?? null],
+  );
+  const job = r.rows[0];
+  if (job) {
+    await db.query(
+      "UPDATE research_attempts SET state='expired',finished_at=now() WHERE workspace_id=$1 AND run_id=$2 AND state='running'",
+      [ws, job.id],
+    );
+    await db.query(
+      "INSERT INTO research_attempts(workspace_id,run_id,claim,step,state) VALUES($1,$2,$3,$4,'running')",
+      [ws, job.id, job.claim, job.step],
+    );
+  }
+  return r.rows[0];
+}
+export async function owned(db: DB, run: Run) {
+  const current = await getRun(db, run.workspace_id, run.id, true);
+  if (!run.claim || current.claim !== run.claim || current.state !== 'running')
+    fail(409, '本次执行租约已结束');
+  return current;
+}
+export async function freeze(db: DB, run: Run, gaps: string[]) {
+  const ws = run.workspace_id;
+  const r = await owned(db, run);
+  if (r.input.evidence && (r.kind !== 'study' || r.step !== 'draft' || r.result.studyEvidenceFrozen))
+    return r;
+  const ev = await db.query(
+    `SELECT e.id,e.digest,e.entry,e.source_id AS "sourceId",s.url,s.publisher FROM research_evidence e
+    LEFT JOIN research_source_versions s ON s.id=e.source_id
+    WHERE workspace_id=$1 AND source_date<=$2::timestamptz
+    AND (source_date>=$2::timestamptz-($3::int*interval '1 day') OR (source_ref LIKE 'asset:%' AND $5='learning'))
+    AND (source_ref NOT LIKE 'asset:%' OR e.id=ANY($6::uuid[]))
+    AND (entry->>'channel'='' OR entry->>'channel'=ANY($4::text[])) ORDER BY source_date DESC,e.id LIMIT 250`,
+    [
+      ws,
+      r.input.cutoff,
+      r.input.config.lookbackDays,
+      r.input.config.channels,
+      r.product,
+      r.input.localEvidenceIds ?? [],
+    ],
+  );
+  const entries = new Map((r.input.evidence ?? []).map((e) => [e.id, e]));
+  for (const row of ev.rows)
+    entries.set(row.id, {
+      ...row.entry,
+      id: row.id,
+      sourceId: row.sourceId,
+      digest: row.digest,
+      sourceUrl: row.url,
+      publisher: row.publisher,
+    });
+  const h = await db.query(
+    `SELECT DISTINCT ON(business_key) result,issue_date::text AS day FROM research_runs
+    WHERE workspace_id=$1 AND product=$2 AND kind='topics' AND state='ready'
+    AND issue_date<$3 AND issue_date>=$3::date-30 ORDER BY business_key,version DESC`,
+    [ws, r.product, r.issue_date],
+  );
+  const archives = await db.query(
+    `SELECT DISTINCT ON(issue_date) archive,issue_date::text AS day FROM research_topic_archives
+    WHERE workspace_id=$1 AND issue_date<$2 AND issue_date>=$2::date-30 ORDER BY issue_date,imported_at DESC`,
+    [ws, r.issue_date],
+  );
+  const currentDays = new Set(h.rows.map((row) => row.day));
+  const history = h.rows.flatMap((row) =>
+    (row.result.topics ?? []).map((t: Topic) => ({
+      key: t.key,
+      title: t.title,
+      mechanism: t.mechanism,
+      date: row.day,
+    })),
+  );
+  for (const row of archives.rows) {
+    if (currentDays.has(row.day)) continue;
+    for (const t of row.archive.selected)
+      history.push({ key: t.title, title: t.title, mechanism: t.gates.T6 ?? t.title, date: row.day });
+  }
+  const priorFacts =
+    r.kind === 'study'
+      ? (
+          await db.query(
+            `SELECT fact->>'fact' AS text FROM research_runs previous
+    CROSS JOIN LATERAL jsonb_array_elements(coalesce(previous.result->'draft'->'newFacts','[]'::jsonb)) fact
+    WHERE previous.workspace_id=$1 AND previous.kind='study' AND previous.state='ready' AND previous.id<>$2
+    ORDER BY previous.updated_at DESC LIMIT 300`,
+            [ws, r.id],
+          )
+        ).rows.map((row) => row.text)
+      : [];
+  r.input = {
+    ...r.input,
+    evidence: [...entries.values()],
+    gaps: [...new Set([...(r.input.gaps ?? []), ...gaps])],
+    history,
+    priorFacts,
+  };
+  if (r.kind === 'study' && r.step === 'draft') r.result.studyEvidenceFrozen = true;
+  await db.query('UPDATE research_runs SET input=$3,result=$4 WHERE workspace_id=$1 AND id=$2', [
+    ws,
+    r.id,
+    r.input,
+    r.result,
+  ]);
+  return r;
+}
+export async function finish(
+  db: DB,
+  run: Run,
+  state: string,
+  result: Run['result'],
+  artifacts: Artifact[] = [],
+  step = run.step,
+) {
+  await owned(db, run);
+  if (artifacts.length) {
+    const prefix = run.step === 'annex' ? 'annex-page-%' : 'report-page-%';
+    await db.query(
+      'DELETE FROM research_artifacts WHERE workspace_id=$1 AND run_id=$2 AND name LIKE $3 AND NOT(name=ANY($4::text[]))',
+      [run.workspace_id, run.id, prefix, artifacts.map((a) => a.name)],
+    );
+  }
+  for (const a of artifacts) {
+    await db.query(
+      'INSERT INTO research_artifacts(workspace_id,run_id,name,mime,digest,content) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(workspace_id,run_id,name) DO UPDATE SET digest=excluded.digest,content=excluded.content,mime=excluded.mime',
+      [run.workspace_id, run.id, a.name, a.mime, hash(a.data), a.data],
+    );
+  }
+  await db.query(
+    'UPDATE research_runs SET state=$3,result=$4,step=$5,claim=NULL,lease_until=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2',
+    [run.workspace_id, run.id, state, result, step],
+  );
+  await db.query(
+    "UPDATE research_attempts SET state='completed',finished_at=now() WHERE workspace_id=$1 AND run_id=$2 AND claim=$3",
+    [run.workspace_id, run.id, run.claim],
+  );
+}
+export async function selectTopic(db: DB, ws: string, id: string, key: string): Promise<Run> {
+  const parent = await getRun(db, ws, id, true);
+  if (parent.kind !== 'topics' || parent.state !== 'ready') fail(409, '请从已验收的选题单中选题');
+  const p = await getProduct(db, ws, 'learning');
+  if (!p.config.enabled) fail(409, '产品已停用');
+  const topic =
+    topicsSchema.parse(parent.result).topics.find((t) => t.key === key) ?? fail(404, '选题不存在');
+  const business = parent.id + '/' + topic.key;
+  const input: Input = { ...parent.input, parent: id, topic, cardVersion: 1 };
+  await db.query(
+    `INSERT INTO research_runs(workspace_id,product,kind,business_key,issue_date,version,state,step,input)
+    VALUES($1,'learning','study',$2,$3,1,'queued','card',$4) ON CONFLICT DO NOTHING`,
+    [ws, business, parent.issue_date, input],
+  );
+  return (
+    await db.query(
+      'SELECT ' +
+        columns +
+        " FROM research_runs WHERE workspace_id=$1 AND business_key=$2 AND kind='study' AND version=1",
+      [ws, business],
+    )
+  ).rows[0];
+}
+export async function decide(
+  db: DB,
+  ws: string,
+  id: string,
+  actor: Actor,
+  stage: 'card' | 'final',
+  expected: string,
+  accept: boolean,
+  note: string,
+) {
+  const r = await getRun(db, ws, id, true);
+  const p = await getProduct(db, ws, r.product);
+  if (!p.config.enabled) fail(409, '产品已停用');
+  if (!p.config.approverRoles.includes(actor.role as Config['approverRoles'][number]))
+    fail(403, '本工作区角色无确认权限');
+  const prev = r.decisions.find((d) => d.stage === stage && d.digest === expected);
+  if (prev) {
+    if (prev.accept === accept && prev.actor === actor.id) return r;
+    fail(409, '版本已有决定');
+  }
+  if (
+    r.kind !== 'study' ||
+    r.state !== (stage === 'card' ? 'awaiting_card' : 'awaiting_final') ||
+    r.result.approvalDigest !== expected
+  )
+    fail(409, '请重新读取待确认版本');
+  if (stage === 'card' && accept && thesisSchema.parse(r.result.card).decision === 'NO-GO')
+    fail(409, '证据不足，请先补证并修订论点卡');
+  const decisions = [
+    ...r.decisions,
+    {
+      stage,
+      digest: expected,
+      actor: actor.id,
+      at: new Date().toISOString(),
+      accept,
+      note,
+      document:
+        stage === 'card'
+          ? r.result.card
+          : { draft: r.result.draft, main: r.result.main, annex: r.result.annex, reviews: r.result.reviews },
+    },
+  ];
+  const step = stage === 'card' ? (accept ? 'draft' : 'card') : 'draft';
+  const state = stage === 'final' && accept ? 'ready' : 'queued';
+  if (!accept) {
+    r.result.revisionRequest = note;
+    delete r.result.studyEvidenceFrozen;
+    if (stage === 'card') delete r.input.evidence;
+    if (stage === 'final')
+      await db.query(
+        `INSERT INTO research_artifacts(workspace_id,run_id,name,mime,digest,content)
+      SELECT workspace_id,run_id,$3||name,mime,digest,content FROM research_artifacts
+      WHERE workspace_id=$1 AND run_id=$2 AND name NOT LIKE 'revision-%' ON CONFLICT DO NOTHING`,
+        [ws, id, 'revision-' + decisions.length + '-'],
+      );
+  }
+  if (stage === 'card' && !accept) r.input.cardVersion = (r.input.cardVersion ?? 1) + 1;
+  if (state === 'queued' && (step === 'draft' || !accept)) r.input.cutoff = new Date().toISOString();
+  return (
+    await db.query(
+      'UPDATE research_runs SET input=$3,result=$4,decisions=$5,state=$6,step=$7,updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING ' +
+        columns,
+      [ws, id, r.input, r.result, JSON.stringify(decisions), state, step],
+    )
+  ).rows[0];
+}
+export async function dueIssues(db: DB, ws: string, now: Date) {
+  const rows = (await db.query('SELECT product,config FROM research_products WHERE workspace_id=$1', [ws]))
+    .rows;
+  for (const { product, config } of rows) {
+    if (!config.enabled || !config.scheduledAt) continue;
+    const clock = localClock(now, config.timezone);
+    if (clock.time >= config.scheduledAt && clock.time >= config.cutoff)
+      await createIssue(db, ws, product, clock.day);
+  }
+}

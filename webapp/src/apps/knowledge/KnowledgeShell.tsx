@@ -52,6 +52,7 @@ const NAV_GROUPS: ReadonlyArray<{ label: string; items: readonly NavItem[] }> = 
       { to: '/kb/ingest', label: '入库进度', icon: '⇣' },
       { to: '/kb/runs', label: '运行状况', icon: '◉' },
       { to: '/kb/qc', label: '流水线体检卡', icon: '✦' },
+      { to: '/kb/research-products', label: '研究产品', icon: '◈' },
     ],
   },
 ];

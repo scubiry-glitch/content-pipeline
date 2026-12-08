@@ -12,6 +12,7 @@
     "build": "tsc",
     "demo": "tsx src/demo.ts",
     "db:init": "tsx src/scripts/init-db.ts",
+    "db:research-products": "tsx src/scripts/install-research-products.ts",
     "content-library:extract-sample": "tsx src/scripts/content-library-extract-from-asset.ts",
     "content-library:extract-top10": "tsx src/scripts/content-library-extract-from-asset.ts --top=10",
     "content-library:extract-top10:fast": "CONTENT_LIBRARY_SKIP_SCHEMA=1 tsx src/scripts/content-library-extract-from-asset.ts --top=10",
