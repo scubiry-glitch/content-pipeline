@@ -3,7 +3,7 @@ import { topicKey } from './engine.js';
 import type { RoutingCandidate } from './ruleRouting.js';
 
 export type Evidence = RoutingCandidate;
-interface Concept {
+export interface Concept {
   id: string;
   name: string;
   axis: string;
