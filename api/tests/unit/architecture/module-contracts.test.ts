@@ -20,10 +20,8 @@ const SRC_ROOT = path.resolve(__dirname, '../../../src');
 const MODULES_ROOT = path.join(SRC_ROOT, 'modules');
 const KERNEL_ROOT = path.join(SRC_ROOT, 'kernel');
 
-/** 现存跨模块内部 import 白名单（目标 ≤ 16，ratchet 只减不增；P1.6 已收紧至 10） */
+/** 现存跨模块内部 import 白名单（目标 ≤ 16，ratchet 只减不增；P1.6 已收紧至 10，2026-12-08 CEO 清零后 8） */
 const KNOWN_CROSS_MODULE_IMPORTS: readonly string[] = [
-  'modules/ceo/panorama/service.ts -> meeting-notes/axes/registry.js',
-  'modules/ceo/prompts/l3Context.ts -> meeting-notes/runs/nodeIdentity.js',
   'modules/meeting-notes/parse/participantExtractor.ts -> content-library/consolidation/entityResolver.js',
   'modules/meeting-notes/review/entityReviewService.ts -> content-library/consolidation/mergeEntities.js',
   'modules/meeting-notes/runs/persistClaudeWiki.ts -> content-library/consolidation/entityResolver.js',

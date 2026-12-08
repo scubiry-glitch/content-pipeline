@@ -12,7 +12,7 @@ import { computeResponsibilityClarity } from '../rooms/tower/aggregator.js';
 import { computeFormationHealth } from '../rooms/war-room/aggregator.js';
 import { computeCoverage } from '../rooms/situation/aggregator.js';
 import { computeWeeklyRoi } from '../rooms/balcony/aggregator.js';
-import { ALL_PRODUCES, ALL_CONSUMES } from '../../meeting-notes/axes/registry.js';
+import { ALL_PRODUCES, ALL_CONSUMES } from '../../meeting-notes/index.js';
 import { wsFilterClause } from '../shared/wsFilter.js';
 
 export interface PanoramaData {

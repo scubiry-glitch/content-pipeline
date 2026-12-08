@@ -68,6 +68,9 @@ export { MEETING_NOTES_EVENTS } from './types.js';
 
 export { readPlanningLedger } from './l3/planningLedger.js';
 export { readCommitmentTriage, type CommitmentTriage, type TriageCommitment } from './l3/commitmentTriage.js';
+// CEO 只读消费（ADR-006 P0.8 契约：跨模块只经 index）：全景轴清单、节点文本相似度
+export { ALL_PRODUCES, ALL_CONSUMES } from './axes/registry.js';
+export { textSimilarity } from './runs/nodeIdentity.js';
 
 // L3 View Reader with ViewMeta (ADR-006 P1.4)
 export {
