@@ -18,6 +18,8 @@ export function CommitmentTriagePanel({ scopeId, today, onChanged }: {
   const [data, setData] = useState<CommitmentTriage | null>(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('overdue');
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchNotice, setBatchNotice] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -60,7 +62,35 @@ export function CommitmentTriagePanel({ scopeId, today, onChanged }: {
     <div className="plan-controls triage-tabs" role="tablist">
       <button type="button" role="tab" aria-selected={tab === 'overdue'} onClick={() => setTab('overdue')}>逾期未结（{data.counts.overdue}）</button>
       <button type="button" role="tab" aria-selected={tab === 'noDue'} onClick={() => setTab('noDue')}>超 30 天无截止日（{data.counts.noDue}）</button>
+      {tab === 'noDue' && data.counts.noDue > 0 && (
+        <button
+          type="button"
+          disabled={batchBusy}
+          onClick={async () => {
+            setBatchBusy(true);
+            setBatchNotice('');
+            try {
+              const res = await ceoPlanningApi.batchTriageCommitments({
+                mode: 'archive_stale_undated',
+                olderThanDays: 60,
+                scopeId,
+                limit: 100,
+              });
+              setBatchNotice(res.updated > 0 ? `已批量归档 ${res.updated} 条超 60 天无截止日承诺` : '没有超 60 天无截止日的待清理条目');
+              await load();
+              onChanged?.();
+            } catch (err) {
+              setBatchNotice(err instanceof Error ? err.message : '批量清理失败');
+            } finally {
+              setBatchBusy(false);
+            }
+          }}
+        >
+          {batchBusy ? '批量清理中…' : '一键归档 60 天前无死线（最多 100 条）'}
+        </button>
+      )}
     </div>
+    {batchNotice && <p className="triage-muted" role="status">{batchNotice}</p>}
     {list.length === 0
       ? <p className="triage-muted">这一栏已清空 ✓</p>
       : <ul className="plan-group">{list.map(c => <TriageRow key={c.id} item={c} today={today} tab={tab} onDone={handled} />)}</ul>}

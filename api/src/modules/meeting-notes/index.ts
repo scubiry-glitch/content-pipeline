@@ -118,8 +118,12 @@ export {
 } from './review/inlineReviewService.js';
 export {
   setCommitmentStatus,
+  batchTriageCommitments,
   CommitmentStatusError,
   COMMITMENT_MANUAL_STATUSES,
   type CommitmentManualStatus,
   type SetCommitmentStatusResult,
+  type BatchTriageMode,
+  type BatchTriageInput,
+  type BatchTriageResult,
 } from './review/commitmentStatusService.js';

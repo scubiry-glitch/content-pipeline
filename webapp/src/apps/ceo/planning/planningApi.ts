@@ -425,6 +425,25 @@ export const ceoPlanningApi = {
     return (await callV1<{ id: string; state: string; dueAt: string | null }>('PATCH', '/commitments/' + encodeURIComponent(id) + '/status', input)).data;
   },
 
+  /** 批量清理陈年无死线 / 无具名真人承诺（写 human cancels 边） */
+  async batchTriageCommitments(input: {
+    mode: 'archive_stale_undated' | 'archive_placeholder_owners';
+    olderThanDays?: number;
+    scopeId?: string | null;
+    limit?: number;
+    dryRun?: boolean;
+    note?: string;
+  }) {
+    return (await callV1<{
+      mode: string;
+      olderThanDays: number;
+      dryRun: boolean;
+      matched: number;
+      updated: number;
+      updatedIds: string[];
+    }>('POST', '/commitments/batch-triage', input)).data;
+  },
+
   async saveItem(key: string, input: {
     state: AgendaItem['state']; title?: string; owner?: string; reviewOn?: string; nextStep?: string;
     revision?: string; basisVersion?: string; scopeId?: string | null;

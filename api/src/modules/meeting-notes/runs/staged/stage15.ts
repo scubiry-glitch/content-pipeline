@@ -11,6 +11,7 @@ import type { DatabaseAdapter, MeetingNotesDeps } from '../../types.js';
 import { NODE_SPECS, NodeIdentityWriter } from '../nodeIdentity.js';
 import { replaceRelationsForSource, type RelationInput, type ReplaceResult } from '../../relations/relationStore.js';
 import { normalizeName } from '../../parse/nameNormalize.js';
+import { resolveCommitmentDueDate } from '../../parse/dueDateResolver.js';
 import type { Stage0Result } from './stage0.js';
 import type { MergedSkeleton, SkRef } from './stage1.js';
 
@@ -177,15 +178,26 @@ export async function persistStagedSkeleton(
     retracted += (await w.finish()).length;
   }
 
-  // 承诺：负责人未解析时 person_id 为空、raw_name 保留原名
+  // 承诺：负责人未解析时 person_id 为空、raw_name 保留原名；相对截止日基于会议日期确定性换算
   {
+    let meetingDateIso: string | null = null;
+    if (sk.commitments.length > 0) {
+      try {
+        const mr = await db.query(
+          `SELECT COALESCE(NULLIF(metadata->>'meeting_date', ''), created_at::text) AS dt FROM assets WHERE id = $1::text LIMIT 1`,
+          [meetingId],
+        );
+        if (mr.rows[0]?.dt) meetingDateIso = new Date(mr.rows[0].dt).toISOString();
+      } catch { /* fallback to today */ }
+    }
     const w = await NodeIdentityWriter.load(db, NODE_SPECS.commitments, meetingId, S);
     for (const c of sk.commitments) {
+      const resolvedDue = resolveCommitmentDueDate(c.due ?? null, c.text, meetingDateIso);
       const id = await w.write(
         `INSERT INTO mn_commitments
            (meeting_id, person_id, raw_name, text, due_at, state, progress, evidence_refs, source_turn, source)
          VALUES ($1::uuid, $2::uuid, $3, $4, $5::timestamptz, $6, $7, $8::jsonb, $9, $10)`,
-        [meetingId, c.owner?.personId ?? null, c.owner?.name || null, c.text, c.due ?? null, 'on_track', 0,
+        [meetingId, c.owner?.personId ?? null, c.owner?.name || null, c.text, resolvedDue, 'on_track', 0,
           JSON.stringify(c.quote ? [{ turn: c.anchorTurns[0], quote: c.quote }] : []), c.anchorTurns[0] ?? null, STAGED_SOURCE],
         c.text, c.anchorTurns, { assignId: true },
       );

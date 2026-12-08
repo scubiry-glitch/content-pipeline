@@ -72,9 +72,12 @@ export function generatePlanningFromLedger(input: PlanningLedgerInput): Omit<Pla
       dependencies: source?.dependencies ?? [], eligible: true, outcome: null });
   }
   candidates.sort((a, b) => Number(b.category === 'follow_up') - Number(a.category === 'follow_up')
-    || a.priority.localeCompare(b.priority) || b.sortDay.localeCompare(a.sortDay) || a.id.localeCompare(b.id));
+    || a.priority.localeCompare(b.priority)
+    || (b.actionability ?? 2) - (a.actionability ?? 2)
+    || b.sortDay.localeCompare(a.sortDay)
+    || a.id.localeCompare(b.id));
   const dailyFocus: DailyFocusItem[] = candidates.slice(0, 5).map((signal, idx) => {
-    const { sortDay, eligible, outcome, ...item } = signal;
+    const { sortDay, eligible, outcome, actionability: _act, ...item } = signal;
     const basisChanged = item.dependsOnIds.some(id => changed.has(id)) ||
       (item.category === 'follow_up' && agenda.some(a => a.sourceKey === item.sourceKey && a.basisVersion !== a.currentBasisVersion));
     return { ...item, rank: idx + 1, basisChanged, basisNotice: basisChanged ? BASIS_CHANGED_NOTICE : null };

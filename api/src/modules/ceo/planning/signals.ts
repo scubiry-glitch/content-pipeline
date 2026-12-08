@@ -7,7 +7,16 @@ export type Signal = Omit<DailyFocusItem, 'rank' | 'basisChanged' | 'basisNotice
   eligible: boolean;
   sortDay: string;
   outcome: string | null;
+  /** 可执行度权重：2 = 有明确截止日或非普通近期承诺；1 = 具名真人无截止日；0 = 占位符/无主且无截止日 */
+  actionability?: number;
 };
+
+const PLACEHOLDER_OWNER_RE = /^(说话人|Speaker|未知|匿名|待定|挂名|待确认)/i;
+
+export function isPlaceholderOwnerName(name?: string | null): boolean {
+  const s = (name ?? '').trim();
+  return !s || PLACEHOLDER_OWNER_RE.test(s);
+}
 
 export function fingerprint(fields: unknown[]): string {
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
@@ -62,11 +71,14 @@ export function ledgerSignals(input: PlanningLedgerInput, period: Period): Signa
       priority = 'P1';
     }
     const eligible = !closed && (recent(evidence) || (due >= period.recentStart && due <= period.dueSoonEnd));
+    const hasRealOwner = !isPlaceholderOwnerName(c.owner_name);
+    const actionability = due || category !== 'recent_commitment' ? 2 : hasRealOwner ? 1 : 0;
     const signal = record(c, 'mn.commitment', c.text, c.person_id ?? null, [c.state, c.progress, due, owner], {
       id, category, title, priority, actionHint, eligible,
       rationale: [`负责人 ${owner}`, due ? `截止 ${due}` : '未约定截止日',
         c.state === 'at_risk' && category !== 'at_risk_commitment' ? '账本标记有风险' : ''].filter(Boolean).join(' · '),
     }, sortDay, c.state === 'done' ? '账本已记录兑现' : c.state === 'cancelled' ? '账本已记录取消' : null);
+    signal.actionability = actionability;
     if (c.planning_members) {
       signal.dependsOnIds = c.planning_members.map(member => member.id);
       signal.dependencies = c.planning_members.map(member => ({ type: 'mn.commitment', id: member.id, label: member.text,

@@ -16,6 +16,7 @@ import {
 } from './service.js';
 import { getTeamHeatmap, getPersonalRhythm } from './heatmap-service.js';
 import { getLatestDelayShape } from './delayShapeRun.js';
+import { aggregateTimeRoi } from '../../aggregators/time-roi.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
 
@@ -97,6 +98,14 @@ export function createTowerRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/deficit', async (request) => {
       const { userId } = (request.query ?? {}) as { userId?: string };
       return getDeficit(engine.deps, { userId, workspaceId: currentWorkspaceId(request) });
+    });
+
+    fastify.post('/deficit/refresh', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const { userId } = (request.body ?? {}) as { userId?: string };
+      const agg = await aggregateTimeRoi(engine.deps, userId ?? 'system', wsId);
+      const deficit = await getDeficit(engine.deps, { userId, workspaceId: wsId });
+      return { ok: true, ...agg, deficit };
     });
 
     // ─── 输入接入层 (Phase 1) ─────────────────────────────────
