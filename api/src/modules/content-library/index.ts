@@ -243,6 +243,7 @@ export {
 // CEO OKR Coverage & Concept Anchoring Bridge (ADR-006 A5.1 — 公开接口)
 export {
   computeOkrCoverage,
+  expandDashboardOkrRows,
   importOkrConfig,
   setOkrPreferredLine,
   readCeoOkrCoverage,

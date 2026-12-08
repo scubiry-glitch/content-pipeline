@@ -481,7 +481,7 @@ A2.2 的确认路由优先归位。一条路由对应一条固定线。其余可
 | **A2 故事线引擎** | 主体指纹增量重建、拆分/收碎/去重、8 类诊断、质量门 | `storylines/{ruleRouting,aggregation,diagnostics}` + `storyline-rule-rebuild.ts` + 每日 QC 新增单点线占比/达标线数 + 与 115 逐项对账（A2.5） | ✅ 代码全对等 | `024` 指纹表已就绪，开启增量重建待切流时触发 |
 | **A3 知识库界面** | 透视矩阵、图谱树、故事线列表与 8 视图详情、时间轴、运营 5 页 | `/knowledge/{pivot,graph,storylines,storylines/:id,timeline,documents,nodes/:id,routes,ingest,runs,matrix,qc}` 全 12 页 + 统一 `KnowledgeNavBar` + `ViewMetaBar` | ✅ 全对等 | 无代码缺口；本地 `author` 库已完成迁移验证 |
 | **A4 模型加工** | 综述、语义评分、自愈 B1–B3、因果、讨论深挖、一键信息图、金标准 QC | 统一入口 `runContentModelJob`（A4.1 默认关、配额与哈希缓存）+ A4.2 综述（预计算复用+目标防覆盖）+ A4.3/A4.4 + A4.5 讨论深挖 + A4.6 信息图（强制 `kernel/egress` 商密拦截）+ A4.7 金标准与 30 天趋势 | ✅ 全对等（安全高于 115） | 按工作区手动开启对应模型任务开关与每日上限 |
-| **A5 管理者视角** | OKR 覆盖度、目标看板、每日焦点与飞书推送、专家库匹配 | `/api/v1/ceo/okr/{coverage,config,krs/:id/preferred-line}` + `OkrCoveragePanel`（A5.1）；`/api/v1/ceo/planning/goal-board` + `GoalBoardPanel`（A5.2）；`daily-focus/v2` + `push/{settings,now}` + `DailyPushSettingsPanel`（A5.3）；专家匹配（A5.4）；全部 6 房间迁入 `apps/ceo/`（P6） | ✅ 全对等（严守跨模块只读契约） | 115 真实 OKR 配置 JSON 导入至 `POST /api/v1/ceo/okr/config`、生产飞书 Webhook 配置 |
+| **A5 管理者视角** | OKR 覆盖度、目标看板、每日焦点与飞书推送、专家库匹配 | `/api/v1/ceo/okr/{coverage,config,krs/:id/preferred-line}` + `OkrCoveragePanel`（A5.1，已在 `default` 实测真实 115 OKR：6 目标 / 22 KR，已覆盖 11 / 弱覆盖 10 / 未覆盖 1，覆盖率 50%）；`/api/v1/ceo/planning/goal-board` + `GoalBoardPanel`（A5.2）；`daily-focus/v2` + `push/{settings,now}` + `DailyPushSettingsPanel`（A5.3）；专家匹配（A5.4）；全部 6 房间迁入 `apps/ceo/`（P6） | ✅ 全对等（已实库验证） | 生产飞书 Webhook 配置与 `99wiki` 工作区按需建库 |
 
 ### A6.2 切换建议（供用户拍板）
 1. **代码与契约层面已具备完全替代 115 的能力**，且补齐了 115 缺失的三大护栏：工作区级 `FORCE ROW LEVEL SECURITY`、人工目标/关系防覆盖、`kernel/egress` 商密外发拦截与审计。

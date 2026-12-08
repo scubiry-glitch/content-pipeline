@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeOkrCoverage,
+  expandDashboardOkrRows,
   importOkrConfig,
   setOkrPreferredLine,
   type OkrKrConfig,
@@ -233,5 +234,30 @@ describe('A5.1 OKR coverage & idempotent concept-anchored config', () => {
     });
     expect(savedCount).toBe(3);
     expect(importRes.inserted).toBe(3);
+  });
+
+  it('expands real 115 nested Objective rows and resolves routeIds to kernel concept UUIDs', () => {
+    const expanded = expandDashboardOkrRows(
+      [
+        {
+          external_id: 'BK-O1',
+          entry_id: null,
+          data: {
+            id: 'BK-O1',
+            title: '房+人项目',
+            groupTitle: '贝壳',
+            krs: [
+              { id: 'BK-O1-KR1', title: '南京保租房项目', routeIds: ['gg-o1-kr1-nanjing'] },
+              { id: 'BK-O1-KR2', title: '沈阳东博项目', routeIds: ['gg-o1-kr2-shenyang'] },
+            ],
+          },
+        },
+      ],
+      new Map([['gg-o1-kr1-nanjing', 'aacfac18-c215-4a87-a6ab-ee3741c0a06d']]),
+    );
+    expect(expanded).toHaveLength(2);
+    expect(expanded[0].objectiveTitle).toBe('[贝壳] 房+人项目');
+    expect(expanded[0].anchorConceptIds).toEqual(['aacfac18-c215-4a87-a6ab-ee3741c0a06d']);
+    expect(expanded[1].anchorConceptIds).toEqual([]);
   });
 });
