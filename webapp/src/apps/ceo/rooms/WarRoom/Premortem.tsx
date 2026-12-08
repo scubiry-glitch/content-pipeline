@@ -4,6 +4,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { RoomAgendaAction, HeroQuestions, MeetingEvidence } from '../_shared/RoomHeroShared';
+import { formatMeetingChip, isTestMeeting } from '../_shared/meetingTitle';
 import { EmptyHint } from '../_shared/DataState';
 
 interface Evidence { meetingId: string; title: string; date: string; note?: string }
@@ -87,80 +89,69 @@ export function Premortem() {
         </p>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.2fr) minmax(0,1fr)', gap: 24 }}>
-        {/* 左：3 个尖锐问题 + 确定性摩擦证据 */}
-        <div style={{ minWidth: 0 }}>
-          {audit.questions.length > 0 && (
-            <ol style={{ margin: '0 0 16px', paddingLeft: 20 }}>
-              {audit.questions.map((q, i) => (
-                <li key={i} style={{ fontSize: 14.5, lineHeight: 1.62, marginBottom: 8 }}>{q.q}</li>
-              ))}
-            </ol>
-          )}
-          {audit.strongerRejected && (
-            <div style={{ padding: '10px 12px', background: 'rgba(212,168,75,0.08)', border: '1px solid rgba(212,168,75,0.32)', borderLeft: `3px solid ${GOLD}`, borderRadius: '0 3px 3px 0', marginBottom: 14 }}>
-              <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: GOLD, marginBottom: 4 }}>被否掉的方案里，哪条可能更对？</div>
-              <div style={{ fontSize: 13, lineHeight: 1.55 }}>{audit.strongerRejected}</div>
-            </div>
-          )}
-          {audit.findings.map((f, i) => (
-            <div key={i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? CRIMSON : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 11 }}>
-              <div style={{ fontSize: 13, lineHeight: 1.55, color: 'rgba(245,217,217,0.9)' }}>{f.text}</div>
-              {f.evidence.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                  {f.evidence.map((e) => (
-                    <button
-                      key={e.meetingId}
-                      onClick={() => navigate(`/meeting/${e.meetingId}/a`)}
-                      title={e.note ? `${e.title}\n${e.note}` : e.title}
-                      style={{ border: '1px solid rgba(214,69,69,0.38)', background: 'rgba(214,69,69,0.08)', color: PEACH, borderRadius: 3, padding: '2px 8px', fontSize: 11.5, cursor: 'pointer', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    >
-                      {e.date.slice(5)} {e.title}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-
-        {/* 右：6 个月后最可能的 3 个核心诱因 + 高分歧会议清单 */}
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>
-            假设 6 个月后受挫 · 最可能的 3 个核心诱因
-          </div>
-          {audit.failureModes.map((fm, i) => (
-            <div key={i} style={{ padding: '10px 12px', background: 'rgba(214,69,69,0.07)', border: '1px solid rgba(214,69,69,0.28)', borderRadius: 4, marginBottom: 8 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: PEACH, marginBottom: 3 }}>
-                #{i + 1} {fm.title}
-              </div>
-              <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'rgba(245,217,217,0.85)' }}>{fm.cause}</div>
-            </div>
-          ))}
-
-          <div style={{ fontSize: 11.5, color: MUTED, margin: '12px 0 6px' }}>近 {audit.windowWeeks} 周高摩擦决策场</div>
-          {audit.cases.map((c) => (
-            <div key={c.meetingId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '5px 0', borderBottom: '1px solid rgba(214,69,69,0.14)', fontSize: 12 }}>
-              <button
-                onClick={() => navigate(`/meeting/${c.meetingId}/a`)}
-                style={{ border: 'none', background: 'transparent', color: INK, cursor: 'pointer', textAlign: 'left', padding: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-              >
-                {c.meetingDate.slice(5)} {c.meetingTitle}
-              </button>
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: MUTED, whiteSpace: 'nowrap' }}>
-                {c.counterfactuals}否 · {c.tensions}冲突 · {c.silences}沉默
-              </span>
-            </div>
-          ))}
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, gap: 8 }}>
-            <span style={{ fontSize: 11, color: MUTED }}>
-              {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 预演
-            </span>
-            {rerunBtn}
-          </div>
-        </div>
+      <div className="ceo-hero-actions">
+        {audit.headline && <RoomAgendaAction slug="war-room" generatedAt={audit.generatedAt} />}
+        {rerunBtn}
       </div>
+      <HeroQuestions questions={audit.questions} />
+
+      <details className="ceo-room-details">
+        <summary>风险诱因与分歧会议</summary>
+        <div className="ceo-findings-grid">
+          {/* 左：3 个尖锐问题 + 确定性摩擦证据 */}
+          <div style={{ minWidth: 0 }}>
+            {audit.strongerRejected && (
+              <div style={{ padding: '10px 12px', background: 'rgba(212,168,75,0.08)', border: '1px solid rgba(212,168,75,0.32)', borderLeft: `3px solid ${GOLD}`, borderRadius: '0 3px 3px 0', marginBottom: 14 }}>
+                <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: GOLD, marginBottom: 4 }}>被否掉的方案里，哪条可能更对？</div>
+                <div style={{ fontSize: 13, lineHeight: 1.55 }}>{audit.strongerRejected}</div>
+              </div>
+            )}
+            {audit.findings.map((f, i) => (
+              <div key={i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? CRIMSON : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 11 }}>
+                <div style={{ fontSize: 13, lineHeight: 1.55, color: 'rgba(245,217,217,0.9)' }}>{f.text}</div>
+                <MeetingEvidence evidence={f.evidence} />
+              </div>
+            ))}
+          </div>
+
+          {/* 右：6 个月后最可能的 3 个核心诱因 + 高分歧会议清单 */}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>
+              假设 6 个月后受挫 · 最可能的 3 个核心诱因
+            </div>
+            {audit.failureModes.map((fm, i) => (
+              <div key={i} style={{ padding: '10px 12px', background: 'rgba(214,69,69,0.07)', border: '1px solid rgba(214,69,69,0.28)', borderRadius: 4, marginBottom: 8 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: PEACH, marginBottom: 3 }}>
+                  #{i + 1} {fm.title}
+                </div>
+                <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'rgba(245,217,217,0.85)' }}>{fm.cause}</div>
+              </div>
+            ))}
+
+            <div style={{ fontSize: 11.5, color: MUTED, margin: '12px 0 6px' }}>近 {audit.windowWeeks} 周高摩擦决策场</div>
+            {audit.cases.filter(c => !isTestMeeting(c.meetingTitle)).map((c) => (
+              <div key={c.meetingId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '5px 0', borderBottom: '1px solid rgba(214,69,69,0.14)', fontSize: 12 }}>
+                <button
+                  onClick={() => navigate(`/meeting/${c.meetingId}/a`)}
+                  style={{ border: 'none', background: 'transparent', color: INK, cursor: 'pointer', textAlign: 'left', padding: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {formatMeetingChip(c.meetingTitle, c.meetingDate)}
+                </button>
+                <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: MUTED, whiteSpace: 'nowrap' }}>
+                  {c.counterfactuals}否 · {c.tensions}冲突 · {c.silences}沉默
+                </span>
+              </div>
+            ))}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, gap: 8 }}>
+              <span style={{ fontSize: 11, color: MUTED }}>
+                {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 预演
+              </span>
+
+            </div>
+          </div>
+        </div>
+      </details>
     </div>
   );
 }

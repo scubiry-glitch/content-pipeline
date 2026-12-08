@@ -38,7 +38,7 @@ export function OkrCoveragePanel({
     try {
       const res = await ceoPlanningApi.getOkrCoverage(scopeId);
       setData(res);
-      if ((res.krs?.length ?? 0) === 0) setCollapsed(true);
+      setCollapsed(res.summary.totalKrs === 0);
     } catch (e: any) {
       setError(String(e?.message ?? e));
     } finally {

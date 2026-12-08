@@ -20,6 +20,7 @@ export function CommitmentTriagePanel({ scopeId, today, onChanged }: {
   const [tab, setTab] = useState<Tab>('overdue');
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchNotice, setBatchNotice] = useState('');
+  const [candidateIds, setCandidateIds] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -49,6 +50,33 @@ export function CommitmentTriagePanel({ scopeId, today, onChanged }: {
     });
     onChanged?.();
   }, [onChanged]);
+
+  async function reviewHistory(confirmedIds?: string[]) {
+    setBatchBusy(true);
+    setCandidateIds([]);
+    setBatchNotice('');
+    try {
+      const result = await ceoPlanningApi.batchTriageCommitments({
+        mode: 'archive_placeholder_owners', olderThanDays: 90, scopeId, limit: 100,
+        dryRun: !confirmedIds, candidateIds: confirmedIds,
+      });
+      if (confirmedIds) {
+        setBatchNotice(`已归档 ${result.updated} 条历史承诺。`);
+        await load();
+        onChanged?.();
+      } else {
+        const ids = result.candidateIds ?? [];
+        setCandidateIds(ids);
+        setBatchNotice(ids.length
+          ? `本批 ${ids.length} 条承诺已超过 90 天，均无具名负责人和截止日。确认后将移出在途清单。`
+          : '没有符合清账条件的历史承诺。');
+      }
+    } catch (err) {
+      setBatchNotice(err instanceof Error ? err.message : '历史清账失败，请重试');
+    } finally {
+      setBatchBusy(false);
+    }
+  }
 
   if (error) return <section className="planning-agenda commitment-triage"><h2>承诺清理</h2><span role="alert">{error}</span></section>;
   if (!data) return <section className="planning-agenda commitment-triage"><h2>承诺清理</h2><p className="triage-muted">加载中…</p></section>;
@@ -89,7 +117,17 @@ export function CommitmentTriagePanel({ scopeId, today, onChanged }: {
           {batchBusy ? '批量清理中…' : '一键归档 60 天前无死线（最多 100 条）'}
         </button>
       )}
+
     </div>
+    {data.counts.unowned > 0 && <div className="plan-controls">
+      <button type="button" disabled={batchBusy} onClick={() => void reviewHistory()}>
+        {batchBusy ? '处理中…' : '预览历史清账'}
+      </button>
+      {candidateIds.length > 0 && <>
+        <button type="button" disabled={batchBusy} onClick={() => void reviewHistory(candidateIds)}>确认归档这 {candidateIds.length} 条</button>
+        <button type="button" disabled={batchBusy} onClick={() => { setCandidateIds([]); setBatchNotice(''); }}>取消</button>
+      </>}
+    </div>}
     {batchNotice && <p className="triage-muted" role="status">{batchNotice}</p>}
     {list.length === 0
       ? <p className="triage-muted">这一栏已清空 ✓</p>

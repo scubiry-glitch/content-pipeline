@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { RoomAgendaAction, MeetingEvidence } from '../_shared/RoomHeroShared';
 import { EmptyHint } from '../_shared/DataState';
 
 interface Evidence { meetingId: string; title: string; date: string; note?: string }
@@ -102,6 +103,11 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
         </div>
       )}
 
+      <div className="ceo-hero-actions">
+        {audit.headline && <RoomAgendaAction slug="balcony" generatedAt={audit.generatedAt} />}
+        {rerunBtn}
+      </div>
+
       {audit.questions.map((q, i) => {
         const isSelected = selectedIndex === i;
         return (
@@ -170,20 +176,7 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
           {audit.observations.map((obs, idx) => (
             <div key={idx} style={{ marginBottom: 8 }}>
               <div style={{ fontSize: 12.5, color: 'rgba(232,220,196,0.82)', lineHeight: 1.55 }}>{obs.text}</div>
-              {obs.evidence.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 5 }}>
-                  {obs.evidence.map((e, eIdx) => (
-                    <button
-                      key={`${e.meetingId}-${eIdx}`}
-                      onClick={() => navigate(`/meeting/${e.meetingId}/a`)}
-                      title={e.note ? `${e.title}\n${e.note}` : e.title}
-                      style={{ border: '1px solid rgba(217,184,142,0.28)', background: 'rgba(217,184,142,0.05)', color: GOLD, borderRadius: 3, padding: '1px 7px', fontSize: 11, cursor: 'pointer', maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    >
-                      {e.date.slice(5)} {e.title}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <MeetingEvidence evidence={obs.evidence} />
             </div>
           ))}
         </div>
@@ -193,7 +186,7 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
         <span>
           {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 生成 · 只问不答
         </span>
-        {rerunBtn}
+
       </div>
     </div>
   );

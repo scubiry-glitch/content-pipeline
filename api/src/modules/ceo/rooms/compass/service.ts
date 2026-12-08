@@ -929,6 +929,27 @@ export async function archiveStrategicLine(
   return { ok: true, sayDoRunId: re.sayDoRunId };
 }
 
+/** Only archive selected, still-active mainlines with zero meetings in the latest workspace audit. */
+export async function archiveInactiveMainlines(deps: CeoEngineDeps, workspaceId: string, ids: string[]) {
+  const result = await deps.db.query(
+    `WITH latest AS (
+       SELECT payload FROM ceo_say_do_audits WHERE workspace_id = $1::uuid
+        ORDER BY generated_at DESC LIMIT 1
+     )
+     UPDATE ceo_strategic_lines l SET status = 'retired', updated_at = NOW()
+      WHERE l.workspace_id = $1::uuid AND l.status = 'active' AND l.kind = 'main'
+        AND l.id::text = ANY($2::text[])
+        AND EXISTS (
+          SELECT 1 FROM latest, jsonb_array_elements(latest.payload->'lines') line
+           WHERE line->>'id' = l.id::text AND line->>'kind' = 'main' AND line->>'meetings' = '0'
+        )
+      RETURNING l.id`,
+    [workspaceId, ids],
+  );
+  if (result.rows.length) await triggerMainlineReclassification(deps, workspaceId);
+  return { ok: true, archived: result.rows.length };
+}
+
 /** 恢复一条已归档战略线（status='active'），并自动重分类会议 */
 export async function restoreStrategicLine(
   deps: CeoEngineDeps,

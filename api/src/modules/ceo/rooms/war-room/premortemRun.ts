@@ -1,6 +1,8 @@
 // War Room · 事前验尸：采集近 N 周高分歧决策会议（决策 + 被否方案 + 团队张力 + 异常沉默）→ 确定性发现 → 1 次模型事前验尸 → 入库
 // 纯计算在 premortem.ts。每次最多 1 次模型调用；输入指纹不变则 0 次。
 
+import { businessMeeting } from '../meetingEvidence.js';
+import { planningDay as day } from '../../planning/calendar.js';
 import type { CeoEngineDeps } from '../../types.js';
 import {
   buildPremortemAudit,
@@ -13,7 +15,6 @@ import {
 
 interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }
 
-const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : '');
 
 export async function collectPremortemFacts(
   db: Db,
@@ -35,7 +36,7 @@ export async function collectPremortemFacts(
               WHERE s.meeting_id::text = m.id::text) AS s_cnt
        FROM v_mn_meeting m
        JOIN v_decision_lineage d ON d.meeting_id::text = m.id::text AND d.is_current IS TRUE
-      WHERE m.workspace_id = $1::uuid
+      WHERE m.workspace_id = $1::uuid AND ${businessMeeting('m')}
         AND m.meeting_date > $2::timestamptz - make_interval(weeks => $3::int)
         AND m.meeting_date <= $2::timestamptz
       GROUP BY m.id, m.title, m.meeting_date

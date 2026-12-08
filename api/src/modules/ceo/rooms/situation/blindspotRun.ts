@@ -1,6 +1,8 @@
 // Situation · 盲区雷达：取数（经 App 2 公开桥 + v_mn_meeting + v_content_storyline_lineage）→ 模型语义差集 → 确定性发现 → 模型提 3 个尖锐问题 → 入库
 // 纯计算在 blindspot.ts。每次最多 2 次模型调用；输入指纹不变则 0 次。
 
+import { businessMeeting } from '../meetingEvidence.js';
+import { planningDay as day } from '../../planning/calendar.js';
 import type { CeoEngineDeps } from '../../types.js';
 import { collectKbExternalTopics } from '../../../content-library/index.js';
 import {
@@ -17,7 +19,6 @@ interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> 
 
 const MAX_MEETINGS = 120;
 const MAX_L5_TOPICS = 60;
-const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : '');
 
 export async function collectBlindspotFacts(
   db: Db,
@@ -38,7 +39,7 @@ export async function collectBlindspotFacts(
        FROM v_mn_meeting m
        LEFT JOIN mn_scope_members sm ON sm.meeting_id::text = m.id::text
        LEFT JOIN mn_scopes s ON s.id = sm.scope_id
-      WHERE m.workspace_id = $1::uuid
+      WHERE ${businessMeeting('m')} AND m.workspace_id = $1::uuid
         AND m.meeting_date > $2::timestamptz - make_interval(weeks => $3::int)
         AND m.meeting_date <= $2::timestamptz
       GROUP BY m.id, m.title, m.meeting_date

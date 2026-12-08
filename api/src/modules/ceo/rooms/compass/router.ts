@@ -21,6 +21,7 @@ import {
   deleteStrategicLine,
   promoteToMainline,
   archiveStrategicLine,
+  archiveInactiveMainlines,
   restoreStrategicLine,
 } from './service.js';
 import { getProjectAtlas } from './atlas.js';
@@ -140,6 +141,16 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       const r = await promoteToMainline(engine.deps, wsId, body);
       if (!r.ok) { reply.code(400); }
       return r;
+    });
+
+    fastify.post('/lines/archive-inactive', async (request, reply) => {
+      const workspaceId = currentWorkspaceId(request);
+      if (!workspaceId) return reply.code(403).send({ error: '请先选择工作区' });
+      const { ids } = (request.body ?? {}) as { ids?: unknown };
+      if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string')) {
+        return reply.code(400).send({ error: '请选择要归档的主线' });
+      }
+      return archiveInactiveMainlines(engine.deps, workspaceId, ids);
     });
 
     fastify.post('/lines/:id/archive', async (request, reply) => {

@@ -1,3 +1,4 @@
+import { RoomDetails } from '../_shared/RoomHeroShared';
 // Boardroom 房间 · 董事会厅 主壳
 // 6 个 block 网格布局 (暗色金线主题)
 
@@ -175,39 +176,41 @@ export function Boardroom() {
           <ConsistencyAudit />
         </Block>
 
-        <Block num="① concerns radar" title="董事关切雷达 · 每位董事最近 3 次提的问题" meta="滚动 90 天" tall>
-          <ConcernsRadar />
-        </Block>
+        <RoomDetails label="董事关切、预读包与历史简报">
+          <Block num="① concerns radar" title="董事关切雷达 · 每位董事最近 3 次提的问题" meta="滚动 90 天" tall>
+            <ConcernsRadar />
+          </Block>
 
-        <Block num="② pre-brief draft" title="预读包草稿" meta="自 4 周 readings">
-          <PrebriefDraft />
-        </Block>
+          <Block num="② pre-brief draft" title="预读包草稿" meta="根据近四周资料">
+            <PrebriefDraft />
+          </Block>
 
-        <Block num="③ external annotations" title="外脑批注 · 外部视角" meta="外部专家与观察者批注">
-          <AnnotationsList />
-        </Block>
+          <Block num="③ external annotations" title="外脑批注 · 外部视角" meta="外部专家与观察者批注">
+            <AnnotationsList />
+          </Block>
 
-        <Block num="④ promise tracking" title="董事会承诺 · 追踪" meta="承诺账本 · 单一出处（与塔台实时一致）" spanFull>
-          <PlanningTriageLink />
-          <PromiseTable />
-        </Block>
+          <Block num="④ promise tracking" title="董事会承诺 · 追踪" meta="承诺账本 · 单一出处（与塔台实时一致）" spanFull>
+            <PlanningTriageLink />
+            <PromiseTable />
+          </Block>
 
-        <Block
-          num="⑤ rebuttal rehearsal"
-          title="反对论点演练 · 三个最尖锐的攻击"
-          meta="基于关切雷达 + 棱镜推演 · g3 LLM"
-          spanFull
-        >
-          <RebuttalRehearsal />
-        </Block>
+          <Block
+            num="⑤ rebuttal rehearsal"
+            title="反对论点演练 · 三个最尖锐的攻击"
+            meta="基于关切雷达 + 棱镜推演 · g3 LLM"
+            spanFull
+          >
+            <RebuttalRehearsal />
+          </Block>
 
-        <Block num="⑥ versions" title="一页纸摘要与完整套版" meta="ceo_briefs latest" spanFull>
-          <VersionsTabs />
-        </Block>
+          <Block num="⑥ versions" title="一页纸摘要与完整套版" meta="最近一次简报" spanFull>
+            <VersionsTabs />
+          </Block>
 
-        <Block num="⑦ brief archives" title="历史简报档案" meta="按 board session" spanFull>
-          <BriefArchives />
-        </Block>
+          <Block num="⑦ brief archives" title="历史简报档案" meta="按董事会场次" spanFull>
+            <BriefArchives />
+          </Block>
+        </RoomDetails>
       </main>
     </div>
   );

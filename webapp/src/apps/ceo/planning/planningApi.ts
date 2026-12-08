@@ -432,6 +432,7 @@ export const ceoPlanningApi = {
     scopeId?: string | null;
     limit?: number;
     dryRun?: boolean;
+    candidateIds?: string[];
     note?: string;
   }) {
     return (await callV1<{
@@ -441,6 +442,7 @@ export const ceoPlanningApi = {
       matched: number;
       updated: number;
       updatedIds: string[];
+      candidateIds?: string[];
     }>('POST', '/commitments/batch-triage', input)).data;
   },
 

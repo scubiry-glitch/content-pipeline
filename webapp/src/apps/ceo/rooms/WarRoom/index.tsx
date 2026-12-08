@@ -1,3 +1,4 @@
+import { RoomDetails } from '../_shared/RoomHeroShared';
 // War Room 房间 · 团队战情 主壳
 // 4 block (深红主题) - formation / sandbox / conflict thermo / formation analysis tabs
 // 来源: 07-archive/会议纪要 (20260501)/war-room.html
@@ -176,28 +177,31 @@ export function WarRoom() {
         <Block num="⓪ premortem" title="风险预演 · 假设 6 个月后受挫" meta="被否方案 × 团队冲突 × 异常沉默 · 每周自动" spanFull>
           <Premortem />
         </Block>
-        <Block num="① formation" title="阵型图 · 作战桌俯视" meta="最新阵型快照" tall>
-          <FormationMap />
-        </Block>
 
-        <Block num="② sandbox" title="兵棋推演入口" meta="辅助决策 · 非预言">
-          <SandboxList />
-        </Block>
+        <RoomDetails label="团队阵型、冲突与兵棋推演">
+          <Block num="① formation" title="阵型图 · 作战桌俯视" meta="最新阵型快照" tall>
+            <FormationMap />
+          </Block>
 
-        <Block num="③ conflict temp" title="冲突温度计" meta="本月 · 4 周">
-          <ConflictThermo
-            total={dash?.conflictKinds.total}
-            build={dash?.conflictKinds.build}
-            destructive={dash?.conflictKinds.destructive}
-            silent={dash?.conflictKinds.silent}
-            verdict={dash?.verdict}
-            temp={dash?.conflictTemp}
-          />
-        </Block>
+          <Block num="② sandbox" title="兵棋推演入口" meta="辅助决策 · 非预言">
+            <SandboxList />
+          </Block>
 
-        <Block num="④⑤ diagnose · spark" title="阵型分析" spanFull>
-          <FormationAnalysis />
-        </Block>
+          <Block num="③ conflict temp" title="冲突温度计" meta="本月 · 4 周">
+            <ConflictThermo
+              total={dash?.conflictKinds.total}
+              build={dash?.conflictKinds.build}
+              destructive={dash?.conflictKinds.destructive}
+              silent={dash?.conflictKinds.silent}
+              verdict={dash?.verdict}
+              temp={dash?.conflictTemp}
+            />
+          </Block>
+
+          <Block num="④⑤ diagnose · spark" title="阵型分析" spanFull>
+            <FormationAnalysis />
+          </Block>
+        </RoomDetails>
       </main>
     </div>
   );

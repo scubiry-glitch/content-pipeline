@@ -1,3 +1,4 @@
+import { RoomDetails } from '../_shared/RoomHeroShared';
 // Compass 房间 · 方向罗盘 主壳
 // 专注「方向对不对」：言行对账+主线维护、战略星盘、四段时间饼、近 4 周漂移雷达、Project Atlas、战略回响。
 // 董事会简报（一页纸摘要与历史档案）已归位至 Boardroom，此处仅留入口链接。
@@ -233,7 +234,7 @@ export function Compass() {
                 color: '#3E6E8C',
               }}
             >
-              对齐度 {alignment.toFixed(2)}
+              对齐度 {Math.round(alignment * 100)} 分
             </span>
           )}
         </div>
@@ -273,90 +274,92 @@ export function Compass() {
         }}
       >
         {/* ⓪ 言行对账 + 主线维护 */}
-        <Block num="⓪ say ↔ do" title="言行对账 · 你说的 vs 你做的" meta="模型归类会议 · 支持一键主线维护" spanFull>
+        <Block num="⓪ say ↔ do" title="言行对账 · 你说的 vs 你做的" meta="对照战略主线与会议时间" spanFull>
           <SayDoAudit onLinesChanged={loadAll} />
         </Block>
 
-        {/* ① 战略星盘 */}
-        <Block num="① astrolabe" title="战略星盘 · 主线 / 支线 / 漂移" meta="指针 = 本周注意力实际朝向" tall>
-          {forceMock || astroNodes ? <Astrolabe nodes={astroNodes} /> : <EmptyHint style={{ height: 480, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
-          <Legend />
-        </Block>
+        <RoomDetails label="战略星盘、时间分配与项目档案">
+          {/* ① 战略星盘 */}
+          <Block num="① astrolabe" title="战略星盘 · 主线 / 支线 / 漂移" meta="指针 = 本周注意力实际朝向" tall>
+            {forceMock || astroNodes ? <Astrolabe nodes={astroNodes} /> : <EmptyHint style={{ height: 480, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
+            <Legend />
+          </Block>
 
-        {/* ② 时间分配饼（含未归入主线 + 周初自动回退近 7 天） */}
-        <Block
-          num="② time pie"
-          title="时间分配 · 战略主线 vs 救火 vs 未归属"
-          meta={
-            piePropsApi
-              ? `${piePropsApi.windowLabel} · ${piePropsApi.total}h 实测`
-              : forceMock
-              ? '本周 · 示例'
-              : '近 7 天 · 无记录'
-          }
-        >
-          {forceMock || piePropsApi ? <TimePie {...(piePropsApi ?? {})} /> : <EmptyHint>{loading ? '加载中…' : '近 7 天还没有会议时长记录'}</EmptyHint>}
-        </Block>
+          {/* ② 时间分配饼（含未归入主线 + 周初自动回退近 7 天） */}
+          <Block
+            num="② time pie"
+            title="时间分配 · 战略主线 vs 救火 vs 未归属"
+            meta={
+              piePropsApi
+                ? `${piePropsApi.windowLabel} · ${piePropsApi.total}h 实测`
+                : forceMock
+                ? '本周 · 示例'
+                : '近 7 天 · 无记录'
+            }
+          >
+            {forceMock || piePropsApi ? <TimePie {...(piePropsApi ?? {})} /> : <EmptyHint>{loading ? '加载中…' : '近 7 天还没有会议时长记录'}</EmptyHint>}
+          </Block>
 
-        {/* ③ 漂移雷达（只展示近 4 周更新过的漂移，旧条目折叠收起） */}
-        <Block num="③ drift radar" title="近期漂移 · 近 4 周偏离了哪些主线" meta="仅近 4 周 · 旧记录可归档">
-          {forceMock ? (
-            <DriftRadar />
-          ) : loading ? (
-            <EmptyHint>加载中…</EmptyHint>
-          ) : (
-            <DriftRadar
-              cards={driftCards ?? []}
-              historicalCards={historicalDriftCards}
-              onArchive={handleArchiveDrift}
-            />
-          )}
-        </Block>
+          {/* ③ 漂移雷达（只展示近 4 周更新过的漂移，旧条目折叠收起） */}
+          <Block num="③ drift radar" title="近期漂移 · 近 4 周偏离了哪些主线" meta="仅近 4 周 · 旧记录可归档">
+            {forceMock ? (
+              <DriftRadar />
+            ) : loading ? (
+              <EmptyHint>加载中…</EmptyHint>
+            ) : (
+              <DriftRadar
+                cards={driftCards ?? []}
+                historicalCards={historicalDriftCards}
+                onArchive={handleArchiveDrift}
+              />
+            )}
+          </Block>
 
-        {/* ④ Project Atlas */}
-        <ProjectAtlasCard stats={forceMock ? undefined : (atlasStats ?? { active: 0, danger: 0, warn: 0, healthy: 0 })} />
+          {/* ④ Project Atlas */}
+          <ProjectAtlasCard stats={forceMock ? undefined : (atlasStats ?? { active: 0, danger: 0, warn: 0, healthy: 0 })} />
 
-        {/* ⑤ 战略回响 Sankey — 接 ceo_strategic_echos 真数据 */}
-        <Block num="⑤ strategic echo" title="战略回响 · 假设 ↔ 现实" meta="hypothesis ↔ fact ↔ fate" spanFull>
-          <StrategicEchoSankey />
-        </Block>
+          {/* ⑤ 战略回响 Sankey — 接 ceo_strategic_echos 真数据 */}
+          <Block num="⑤ strategic echo" title="战略回响 · 假设 ↔ 现实" meta="hypothesis ↔ fact ↔ fate" spanFull>
+            <StrategicEchoSankey />
+          </Block>
 
-        {/* 一页纸摘要与历史档案已归位至董事会厅，此处只留直达链接 */}
-        <section
-          style={{
-            gridColumn: '1 / -1',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
-            padding: '14px 20px',
-            background: '#FAF7F0',
-            border: '1px dashed #C8BCA8',
-            borderRadius: 4,
-          }}
-        >
-          <div style={{ fontSize: 13, color: 'rgba(26,46,61,0.72)' }}>
-            <strong style={{ color: '#1A2E3D' }}>董事会简报（一页纸摘要与历史档案）</strong>
-            已归位至董事会厅，罗盘只专注「方向对不对」与战略主线维护。
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/ceo/internal/boardroom')}
+          {/* 一页纸摘要与历史档案已归位至董事会厅，此处只留直达链接 */}
+          <section
             style={{
-              padding: '6px 14px',
-              border: '1px solid #3E6E8C',
-              background: '#fff',
-              color: '#3E6E8C',
-              borderRadius: 3,
-              fontSize: 12.5,
-              fontWeight: 600,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
+              gridColumn: '1 / -1',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+              padding: '14px 20px',
+              background: '#FAF7F0',
+              border: '1px dashed #C8BCA8',
+              borderRadius: 4,
             }}
           >
-            前往董事会厅查看 →
-          </button>
-        </section>
+            <div style={{ fontSize: 13, color: 'rgba(26,46,61,0.72)' }}>
+              <strong style={{ color: '#1A2E3D' }}>董事会简报（一页纸摘要与历史档案）</strong>
+              已归位至董事会厅，罗盘只专注「方向对不对」与战略主线维护。
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/ceo/internal/ceo/boardroom')}
+              style={{
+                padding: '6px 14px',
+                border: '1px solid #3E6E8C',
+                background: '#fff',
+                color: '#3E6E8C',
+                borderRadius: 3,
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              前往董事会厅查看 →
+            </button>
+          </section>
+        </RoomDetails>
       </main>
     </div>
   );

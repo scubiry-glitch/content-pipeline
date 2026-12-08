@@ -2,7 +2,7 @@
 // 数据：GET /api/v1/ceo/compass/say-do、GET /api/v1/ceo/compass/lines
 
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { RoomAgendaAction, HeroQuestions, MeetingEvidence } from '../_shared/RoomHeroShared';
 import { EmptyHint } from '../_shared/DataState';
 
 interface MeetingRef { meetingId: string; title: string; date: string; quote?: string }
@@ -50,7 +50,6 @@ function extractLegacyHotspotNames(findings: Finding[]): string[] {
 }
 
 export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) {
-  const navigate = useNavigate();
   const [audit, setAudit] = useState<Audit | null>(null);
   const [allLines, setAllLines] = useState<StrategicLineItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,6 +59,7 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
   const [managerOpen, setManagerOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<
     | { type: 'promote'; name: string }
+    | { type: 'archiveInactive'; lines: Array<{ id: string; name: string }> }
     | { type: 'archive'; id: string; name: string }
     | { type: 'restore'; id: string; name: string }
     | null
@@ -110,6 +110,14 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.ok) throw new Error(data?.error || '升级主线失败');
         setNotice(`已将「${confirmAction.name}」升为战略主线，并已自动刷新时间分配、入队重新归类近期会议。`);
+      } else if (confirmAction.type === 'archiveInactive') {
+        const res = await fetch('/api/v1/ceo/compass/lines/archive-inactive', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: confirmAction.lines.map(line => line.id) }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || '归档失败');
+        setNotice(`已归档 ${data.archived} 条主线，可在主线维护中恢复。`);
       } else if (confirmAction.type === 'archive') {
         const res = await fetch(`/api/v1/ceo/compass/lines/${encodeURIComponent(confirmAction.id)}/archive`, {
           method: 'POST',
@@ -201,11 +209,10 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
     );
   }
 
-  const goMeeting = (id: string) => navigate(`/meeting/${id}/a`);
   const activeMainNames = new Set(
     allLines.filter((l) => l.status === 'active' && l.kind === 'main').map((l) => l.name.trim().toLowerCase()),
   );
-  const activeLineIds = new Set(allLines.filter((l) => l.status === 'active').map((l) => l.id));
+  const activeLineIds = new Set(allLines.filter((l) => l.status === 'active' && l.kind === 'main').map((l) => l.id));
 
   // 未归属热点候选（过滤掉已经升为主线的）
   const hotspotCandidates: Array<{ name: string; meetings?: number }> = (
@@ -216,7 +223,7 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
 
   // 近 N 周 0 场会的活跃主线（可一键归档）
   const starvedMainlines = audit.lines.filter(
-    (l) => l.kind === 'main' && l.meetings === 0 && (allLines.length === 0 || activeLineIds.has(l.id)),
+    (l) => l.kind === 'main' && l.meetings === 0 && activeLineIds.has(l.id),
   );
 
   const topLines = audit.lines.filter((l) => l.meetings > 0).slice(0, 6);
@@ -230,6 +237,12 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
       {audit.headline && (
         <p style={{ fontFamily: 'var(--serif)', fontSize: 22, lineHeight: 1.35, margin: '0 0 16px', fontWeight: 600 }}>{audit.headline}</p>
       )}
+
+      <div className="ceo-hero-actions">
+        {audit.headline && <RoomAgendaAction slug="compass" generatedAt={audit.generatedAt} />}
+        {rerunBtn}
+      </div>
+      <HeroQuestions questions={audit.questions} />
 
       {/* 确认栏 */}
       {confirmAction && (
@@ -251,6 +264,7 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
           <span>
             {confirmAction.type === 'promote' && `确认将热点「${confirmAction.name}」升为战略主线，并自动重新归类近期会议？`}
             {confirmAction.type === 'archive' && `确认归档战略线「${confirmAction.name}」（可随时恢复），并重新归类会议？`}
+            {confirmAction.type === 'archiveInactive' && `确认归档以下主线？${confirmAction.lines.map(line => line.name).join('、')}。归档后可在主线维护中恢复。`}
             {confirmAction.type === 'restore' && `确认恢复战略线「${confirmAction.name}」为活跃状态，并重新归类会议？`}
           </span>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -290,138 +304,99 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.2fr) minmax(0,1fr)', gap: 24 }}>
-        {/* 左：三个问题 + 发现 + 一键维护动作 */}
-        <div style={{ minWidth: 0 }}>
-          {audit.questions.length > 0 && (
-            <ol style={{ margin: '0 0 18px', paddingLeft: 20 }}>
-              {audit.questions.map((q, i) => (
-                <li key={i} style={{ fontSize: 15, lineHeight: 1.6, marginBottom: 8 }}>{q.q}</li>
-              ))}
-            </ol>
-          )}
-          {audit.degraded && <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>本次问题生成失败，只展示数据发现。</div>}
-          {audit.findings.map((f, i) => (
-            <div key={i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? RED : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 12 }}>
-              <div style={{ fontSize: 13.5, lineHeight: 1.55 }}>{f.text}</div>
+      <details className="ceo-room-details">
+        <summary>会议流向与主线维护</summary>
+        <div className="ceo-findings-grid">
+          {/* 左：三个问题 + 发现 + 一键维护动作 */}
+          <div style={{ minWidth: 0 }}>
+            {starvedMainlines.length > 0 && <button type="button" disabled={busyAction}
+              onClick={() => setConfirmAction({ type: 'archiveInactive', lines: starvedMainlines })}>
+              归档近 {audit.windowWeeks} 周无会议的主线（{starvedMainlines.length} 条）
+            </button>}
+            {audit.degraded && <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>本次问题生成失败，只展示数据发现。</div>}
+            {audit.findings.map((f, i) => (
+              <div key={i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? RED : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 12 }}>
+                <div style={{ fontSize: 13.5, lineHeight: 1.55 }}>{f.text}</div>
 
-              {/* 热点一键升为主线 */}
-              {f.kind === 'unmapped_hotspot' && hotspotCandidates.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                  {hotspotCandidates.map((h) => (
-                    <button
-                      key={h.name}
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() => setConfirmAction({ type: 'promote', name: h.name })}
-                      style={{
-                        border: `1px solid ${BLUE}`,
-                        background: 'rgba(62,110,140,0.1)',
-                        color: BLUE,
-                        borderRadius: 3,
-                        padding: '3px 10px',
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      ↑ 将「{h.name}」升为主线{h.meetings ? `（${h.meetings} 场）` : ''}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* 饿死的主线一键归档 */}
-              {f.kind === 'main_starved' && starvedMainlines.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                  {starvedMainlines.slice(0, 12).map((l) => (
-                    <button
-                      key={l.id}
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() => setConfirmAction({ type: 'archive', id: l.id, name: l.name })}
-                      style={{
-                        border: '1px solid #C8BCA8',
-                        background: '#fff',
-                        color: '#6E675C',
-                        borderRadius: 3,
-                        padding: '2px 8px',
-                        fontSize: 11.5,
-                        cursor: 'pointer',
-                      }}
-                      title="点击后需二次确认，归档后可随时恢复"
-                    >
-                      归档「{l.name}」
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {f.evidence.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                  {f.evidence.map((e) => (
-                    <button
-                      key={e.meetingId}
-                      onClick={() => goMeeting(e.meetingId)}
-                      title={e.quote ?? e.title}
-                      style={{ border: '1px solid #D8CFBF', background: '#fff', color: INK, borderRadius: 3, padding: '2px 8px', fontSize: 12, cursor: 'pointer', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    >
-                      {e.date.slice(5)} {e.title}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-
-        {/* 右：会议实际流向 + 主线维护入口 */}
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 12, color: MUTED, marginBottom: 8 }}>
-            近 {audit.windowWeeks} 周 {audit.totals.meetings} 场会实际流向 · 主线占 {pct(audit.totals.mainShare)}
-          </div>
-          {[...topLines.map((l) => ({ key: l.id, name: l.name, tag: KIND_LABEL[l.kind] ?? l.kind, color: KIND_COLOR[l.kind] ?? GOLD, n: l.meetings, share: l.share })),
-            { key: '_none', name: '不属于任何战略线', tag: '战略外', color: '#8A8170', n: audit.totals.meetings - audit.totals.mapped, share: audit.totals.unmappedShare }]
-            .sort((a, b) => b.share - a.share)
-            .map((r) => (
-              <div key={r.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 8, alignItems: 'center', marginBottom: 7 }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    <span style={{ color: r.color, fontWeight: 600, marginRight: 6 }}>{r.tag}</span>{r.name}
+                {/* 热点一键升为主线 */}
+                {f.kind === 'unmapped_hotspot' && hotspotCandidates.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    {hotspotCandidates.map((h) => (
+                      <button
+                        key={h.name}
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => setConfirmAction({ type: 'promote', name: h.name })}
+                        style={{
+                          border: `1px solid ${BLUE}`,
+                          background: 'rgba(62,110,140,0.1)',
+                          color: BLUE,
+                          borderRadius: 3,
+                          padding: '3px 10px',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ↑ 将「{h.name}」升为主线{h.meetings ? `（${h.meetings} 场）` : ''}
+                      </button>
+                    ))}
                   </div>
-                  <div style={{ height: 6, background: '#EDE6D8', borderRadius: 3, marginTop: 3 }}>
-                    <div style={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', background: r.color, borderRadius: 3 }} />
-                  </div>
-                </div>
-                <span style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{r.n} 场</span>
+                )}
+
+                <MeetingEvidence evidence={f.evidence} />
               </div>
             ))}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 11.5, color: MUTED }}>
-              {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 对账
-            </span>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => setManagerOpen((v) => !v)}
-                style={{
-                  border: `1px solid ${BLUE}`,
-                  background: managerOpen ? BLUE : 'rgba(62,110,140,0.08)',
-                  color: managerOpen ? '#fff' : BLUE,
-                  padding: '5px 12px',
-                  borderRadius: 3,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {managerOpen ? '收起主线维护' : `主线维护 (${activeLines.length})`}
-              </button>
-              {rerunBtn}
+          </div>
+
+          {/* 右：会议实际流向 + 主线维护入口 */}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 12, color: MUTED, marginBottom: 8 }}>
+              近 {audit.windowWeeks} 周 {audit.totals.meetings} 场会实际流向 · 主线占 {pct(audit.totals.mainShare)}
+            </div>
+            {[...topLines.map((l) => ({ key: l.id, name: l.name, tag: KIND_LABEL[l.kind] ?? l.kind, color: KIND_COLOR[l.kind] ?? GOLD, n: l.meetings, share: l.share })),
+              { key: '_none', name: '不属于任何战略线', tag: '战略外', color: '#8A8170', n: audit.totals.meetings - audit.totals.mapped, share: audit.totals.unmappedShare }]
+              .sort((a, b) => b.share - a.share)
+              .map((r) => (
+                <div key={r.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 8, alignItems: 'center', marginBottom: 7 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 12.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <span style={{ color: r.color, fontWeight: 600, marginRight: 6 }}>{r.tag}</span>{r.name}
+                    </div>
+                    <div style={{ height: 6, background: '#EDE6D8', borderRadius: 3, marginTop: 3 }}>
+                      <div style={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', background: r.color, borderRadius: 3 }} />
+                    </div>
+                  </div>
+                  <span style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{r.n} 场</span>
+                </div>
+              ))}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 11.5, color: MUTED }}>
+                {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 对账
+              </span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setManagerOpen((v) => !v)}
+                  style={{
+                    border: `1px solid ${BLUE}`,
+                    background: managerOpen ? BLUE : 'rgba(62,110,140,0.08)',
+                    color: managerOpen ? '#fff' : BLUE,
+                    padding: '5px 12px',
+                    borderRadius: 3,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {managerOpen ? '收起主线维护' : `主线维护 (${activeLines.length})`}
+                </button>
+
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </details>
 
       {/* 可展开的主线维护面板：新增 / 调整主线支线 / 归档 / 恢复 */}
       {managerOpen && (
