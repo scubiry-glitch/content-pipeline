@@ -142,3 +142,130 @@ export async function setCommitmentStatus(
     progress: row.progress == null ? null : Number(row.progress),
   };
 }
+
+export type BatchTriageMode = 'archive_stale_undated' | 'archive_placeholder_owners';
+
+export interface BatchTriageInput {
+  mode: BatchTriageMode;
+  olderThanDays?: number;
+  scopeId?: string | null;
+  limit?: number;
+  dryRun?: boolean;
+  note?: string | null;
+}
+
+export interface BatchTriageResult {
+  mode: BatchTriageMode;
+  olderThanDays: number;
+  dryRun: boolean;
+  matched: number;
+  updated: number;
+  updatedIds: string[];
+}
+
+/**
+ * 批量清理陈年无死线 / 无具名真人承诺（写 human cancels 边，重跑 LLM 不会覆盖）。
+ * 单次最多处理 200 条，支持 dryRun 预览命中数。
+ */
+export async function batchTriageCommitments(
+  db: DatabaseAdapter,
+  workspaceId: string,
+  input: BatchTriageInput,
+  opts: { actor?: string | null } = {},
+): Promise<BatchTriageResult> {
+  const mode = input.mode;
+  if (mode !== 'archive_stale_undated' && mode !== 'archive_placeholder_owners') {
+    throw new CommitmentStatusError('INVALID_STATUS', `Unsupported batch triage mode: ${String(mode)}`);
+  }
+  const olderThanDays = Math.max(7, Math.min(365, Math.floor(input.olderThanDays ?? (mode === 'archive_stale_undated' ? 60 : 30))));
+  const limit = Math.max(1, Math.min(200, Math.floor(input.limit ?? 100)));
+  const dryRun = input.dryRun === true;
+  const scopeIds = input.scopeId ? [input.scopeId] : null;
+
+  const extraWhere =
+    mode === 'archive_placeholder_owners'
+      ? `AND (c.owner_name IS NULL OR trim(c.owner_name) = '' OR c.owner_name ~ '^(说话人|Speaker|未知|匿名|待定|挂名)')`
+      : '';
+
+  const cand = await db.query(
+    `SELECT c.id::text AS id
+       FROM v_commitment_ledger c
+      WHERE c.workspace_id = $1::uuid
+        AND ($2::uuid[] IS NULL OR c.scope_ids && $2::uuid[])
+        AND c.state IN ('on_track', 'at_risk', 'slipped')
+        AND c.due_at IS NULL
+        AND c.created_at < NOW() - make_interval(days => $3::int)
+        ${extraWhere}
+      ORDER BY c.created_at ASC
+      LIMIT $4`,
+    [workspaceId, scopeIds, olderThanDays, limit],
+  );
+
+  const ids = (cand.rows ?? []).map((r: any) => String(r.id)).filter(Boolean);
+  if (dryRun || ids.length === 0) {
+    return {
+      mode,
+      olderThanDays,
+      dryRun,
+      matched: ids.length,
+      updated: 0,
+      updatedIds: [],
+    };
+  }
+
+  const now = new Date().toISOString();
+  const note = input.note ?? (mode === 'archive_stale_undated'
+    ? `批量归档超过 ${olderThanDays} 天且无截止日承诺`
+    : `批量归档超过 ${olderThanDays} 天且无具名责任人/无截止日承诺`);
+
+  await db.query(
+    `UPDATE mn_relations
+        SET status = 'retracted', updated_at = NOW()
+      WHERE src_type = $1
+        AND src_id = ANY($2::uuid[])
+        AND dst_type = 'mn.commitment'
+        AND dst_id = src_id
+        AND rel = ANY($3::text[])
+        AND rel <> 'cancels'
+        AND status = 'active'`,
+    [HUMAN_STATUS_SRC_TYPE, ids, STATUS_RELS],
+  );
+
+  for (const id of ids) {
+    await upsertRelation(db, {
+      workspaceId,
+      srcType: HUMAN_STATUS_SRC_TYPE,
+      srcId: id,
+      dstType: 'mn.commitment',
+      dstId: id,
+      rel: 'cancels',
+      layer: 'L2',
+      meetingId: null,
+      meetingDate: now,
+      attrs: {
+        manual: true,
+        batch: mode,
+        status: 'cancelled',
+        actor: opts.actor ?? null,
+        note,
+      },
+      confidence: 1,
+      createdBy: 'human',
+      status: 'active',
+    });
+  }
+
+  await refreshDerived(
+    db,
+    ids.map((id) => ({ type: 'mn.commitment' as const, id })),
+  );
+
+  return {
+    mode,
+    olderThanDays,
+    dryRun: false,
+    matched: ids.length,
+    updated: ids.length,
+    updatedIds: ids,
+  };
+}

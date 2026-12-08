@@ -36,6 +36,7 @@ import {
   bindUnresolvedMention,
   bindUnownedCommitment,
   setCommitmentStatus,
+  batchTriageCommitments,
   readCommitmentTriage,
   type L3ViewName,
 } from '../../modules/meeting-notes/index.js';
@@ -303,6 +304,38 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
         const code = e?.code;
         const status = code === 'NOT_FOUND' ? 404 : code === 'INVALID_STATUS' || code === 'INVALID_DUE' ? 400 : code === 'WS_MISMATCH' ? 422 : 500;
         return reply.code(status).send({ error: 'Update Failed', code, message: e?.message ?? String(e) });
+      }
+    });
+
+    // 批量清理陈年无死线 / 无具名真人承诺（写 human cancels 边）
+    fastify.post('/commitments/batch-triage', async (request, reply) => {
+      const workspaceId = currentWorkspaceId(request);
+      if (!workspaceId) return reply.code(403).send({ error: 'Forbidden', code: 'WORKSPACE_REQUIRED' });
+      const body = (request.body ?? {}) as {
+        mode?: string;
+        olderThanDays?: number;
+        scopeId?: string | null;
+        limit?: number;
+        dryRun?: boolean;
+        note?: string | null;
+      };
+      try {
+        return await batchTriageCommitments(
+          db,
+          workspaceId,
+          {
+            mode: body.mode as any,
+            olderThanDays: body.olderThanDays,
+            scopeId: body.scopeId ?? null,
+            limit: body.limit,
+            dryRun: body.dryRun === true,
+            note: body.note ?? null,
+          },
+          { actor: (request as any).auth?.user?.id ?? null },
+        );
+      } catch (e: any) {
+        const status = e?.code === 'INVALID_STATUS' ? 400 : 500;
+        return reply.code(status).send({ error: 'Batch Triage Failed', code: e?.code, message: e?.message ?? String(e) });
       }
     });
 

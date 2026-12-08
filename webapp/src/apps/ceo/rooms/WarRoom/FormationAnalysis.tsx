@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ceoPlanningApi } from '../../planning/planningApi';
 import { ceoPlanningLink } from '../../../../shared/appLinks';
+import { newUuid } from '../../../../shared/newUuid';
 import { GAPS, type GapCard } from './_warRoomFixtures';
 import { SparkCard, type SparkRow } from './SparkCardComponent';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
@@ -182,7 +183,7 @@ export function FormationAnalysis({ gaps: propGaps }: Props) {
                       setGapBusyIdx(i);
                       setGapNotice(null);
                       try {
-                        const slug = `manual:gap-${Date.now()}-${i}`;
+                        const slug = `manual:${newUuid()}`;
                         const plainText = g.text.replace(/<[^>]+>/g, '').slice(0, 160);
                         await ceoPlanningApi.saveItem(slug, {
                           state: 'planned',

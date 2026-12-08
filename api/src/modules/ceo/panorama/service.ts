@@ -102,7 +102,7 @@ const PRISM_META: Record<PrismKind, { target: string | number; tooltipFn: (val: 
   },
   coord: {
     target: '85%',
-    tooltipFn: (v) => `责任清晰度 = 三要素齐 (owner+due+criteria) 的承诺 / 全部承诺 · 当前 ${v}`,
+    tooltipFn: (v) => `责任清晰度 = 近 90 天具名真人且有明确截止日的活跃承诺 / 活跃承诺总数 · 当前 ${v}`,
   },
   team: {
     target: 80,

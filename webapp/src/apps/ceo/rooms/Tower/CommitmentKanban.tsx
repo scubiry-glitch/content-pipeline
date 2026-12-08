@@ -102,6 +102,7 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
   const [historicalCount, setHistoricalCount] = useState(0);
   const [includeHistory, setIncludeHistory] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -221,6 +222,42 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
             >
               含历史积压{!includeHistory && historicalCount > 0 ? `（另有 ${historicalCount} 条未维护）` : ''}
             </button>
+            {historicalCount > 0 && (
+              <button
+                type="button"
+                disabled={batchBusy}
+                onClick={async () => {
+                  setBatchBusy(true);
+                  setToast(null);
+                  try {
+                    const res = await ceoPlanningApi.batchTriageCommitments({
+                      mode: 'archive_stale_undated',
+                      olderThanDays: 60,
+                      scopeId: scopeIds.length === 1 ? scopeIds[0] : null,
+                      limit: 100,
+                    });
+                    setToast(res.updated > 0 ? `已批量归档 ${res.updated} 条超 60 天无死线历史承诺` : '没有可归档的超 60 天无死线承诺');
+                    load();
+                    onChanged?.();
+                  } catch (e: any) {
+                    setToast(`批量清理失败：${e?.message ?? '请稍后重试'}`);
+                  } finally {
+                    setBatchBusy(false);
+                  }
+                }}
+                style={{
+                  padding: '3px 10px',
+                  borderRadius: 4,
+                  border: '1px solid rgba(196,106,80,0.45)',
+                  background: 'rgba(196,106,80,0.12)',
+                  color: '#FFB89A',
+                  fontSize: 11.5,
+                  cursor: batchBusy ? 'wait' : 'pointer',
+                }}
+              >
+                {batchBusy ? '清理中…' : '批量清理 60 天前无死线'}
+              </button>
+            )}
           </div>
           {toast && (
             <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: '#7FD6A0' }}>{toast}</span>

@@ -8,10 +8,12 @@
 import type { CeoEngineDeps } from '../types.js';
 import { enqueueCeoRun } from './runQueue.js';
 import { refreshAttentionForActiveScopes } from '../aggregators/attention-alloc.js';
+import { aggregateTimeRoi } from '../aggregators/time-roi.js';
 import { enqueueDirtyCeoL4, type AutoRefreshResult } from '../l4/autoRefresh.js';
 
 interface SchedulerHooks {
   refreshAttention?: (deps: CeoEngineDeps) => Promise<{ scopes: number; inserted: number; failed: number }>;
+  refreshTimeRoi?: (deps: CeoEngineDeps) => Promise<{ inserted: number; weeks: string[] }>;
   refreshL4?: (deps: CeoEngineDeps) => Promise<AutoRefreshResult>;
 }
 
@@ -78,6 +80,13 @@ export class CeoScheduler {
       console.log(`[CeoScheduler] attention-alloc refreshed: ${res.scopes} scopes, ${res.inserted} rows, ${res.failed} failed`);
     } catch (err) {
       console.warn('[CeoScheduler] attention-alloc refresh failed:', (err as Error)?.message ?? err);
+    }
+    try {
+      const refreshRoi = this.hooks.refreshTimeRoi ?? ((d) => aggregateTimeRoi(d, 'system'));
+      const res = await refreshRoi(this.deps);
+      console.log(`[CeoScheduler] time-roi refreshed: ${res.inserted} weeks`);
+    } catch (err) {
+      console.warn('[CeoScheduler] time-roi refresh failed:', (err as Error)?.message ?? err);
     }
     // L4：把过期的房间生成项入队（每个生成项最多每 7 天一次；输入没变时 runHandlers 跳过 LLM）
     try {
