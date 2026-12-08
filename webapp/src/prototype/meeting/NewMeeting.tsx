@@ -59,7 +59,7 @@ const PRESETS_FLOW = [
 // ── Step indicator ────────────────────────────────────────────────────────────
 
 function StepBar({ step }: { step: number }) {
-  const steps = ['① 上传', '② 选专家', '③ 处理中'];
+  const steps = ['① 上传', '② 选专家（可选）', '③ 处理中'];
   return (
     <div style={{ display: 'flex', gap: 3, alignSelf: 'flex-start', marginBottom: 18 }}>
       {steps.map((s, i) => (
@@ -145,7 +145,8 @@ interface JsonPreview {
   participants: number;
 }
 
-function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
+function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
+  onRunQueued: (runId: string) => void;
   onNext: () => void;
   onUploaded: (assetId: string | null) => void;
   onScopeSelected?: (scope: { id: string; kind: string; name: string } | null) => void;
@@ -155,7 +156,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
   const forceMock = useForceMock();
   const [mode, setMode] = useState<'files' | 'folder' | 'recent' | 'json'>('files');
   // 分析模式（透传到 upload 的 mode 字段）：默认 auto = 服务端策略（重要会议 → claude-cli，其余 → staged）
-  const [analysisMode, setAnalysisMode] = useState<Exclude<MeetingRunMode, 'multi-axis'> | 'auto'>('auto');
+  const [analysisMode, setAnalysisMode] = useState<Exclude<MeetingRunMode, 'multi-axis'> | 'auto' | 'custom'>('auto');
   // 「重要会议」手动勾选：勾上 → important=true；不勾 → 交给服务端自动识别
   const [markImportant, setMarkImportant] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -185,6 +186,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
   const [folderPreviewItems, setFolderPreviewItems] = useState<string[]>([]);
   const [activeBindingId, setActiveBindingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadInFlight = useRef(false);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const navigate = useNavigate();
   const [jsonFile, setJsonFile] = useState<File | null>(null);
@@ -300,7 +302,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
   };
 
   async function handleFiles(files: FileList | null) {
-    if (!files || files.length === 0) return;
+    if (!files?.length || uploadInFlight.current) return;
     const file = files[0];
     setUploadedName(file.name);
     setUploadDone(false);
@@ -311,63 +313,39 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
       setUploadDone(true);
       return;
     }
+    uploadInFlight.current = true;
     setUploading(true);
+    onUploaded(null);
     try {
-      const sources = await meetingNotesApi.listSources();
-      let sourceId = sources.items?.[0]?.id as string | undefined;
-      if (!sourceId) {
-        // 首次上传自动兜底：当前 workspace 无 source 时，自动创建一个 upload source。
-        const created = await meetingNotesApi.createSource({
-          name: '默认上传来源',
-          kind: 'upload',
-          config: {},
-          isActive: true,
-        });
-        sourceId = created?.id;
-      }
-      if (!sourceId) throw new Error('自动创建上传来源失败，请到「会议来源」页手动创建 upload source');
-      const r: {
-        assetId?: string;
-        assetIds?: string[];
-        id?: string;
-        status?: string;
-        errorMessage?: string | null;
-        itemsImported?: number;
-      } = await meetingNotesApi.uploadToSource(sourceId, file, {
-        mode: analysisMode,
-        important: analysisMode === 'auto' && markImportant ? true : undefined,
+      const custom = analysisMode === 'custom';
+      const result = await meetingNotesApi.uploadMeetingTask(file, custom ? 'auto' : analysisMode, {
+        important: analysisMode === 'auto' && markImportant,
+        autoParse: !custom,
       });
-      // /sources/:id/upload 返回的是 import 记录，id 通常是 importId，不是 assets.id。
-      // 这里必须优先使用 assetIds[0]（或显式 assetId），否则 parse 会拿错 id 返回 404。
-      let resolvedAssetId = r.assetId ?? (Array.isArray(r.assetIds) ? (r.assetIds[0] ?? null) : null);
-      // 某些后端分支可能返回导入记录但未内联 assetIds，这里立刻从历史补一次。
-      if (!resolvedAssetId) {
-        try {
-          const history = await meetingNotesApi.getSourceHistory({ sourceId, limit: 5 });
-          resolvedAssetId = (history.items ?? [])
-            .flatMap((item: any) => (Array.isArray(item?.assetIds) ? item.assetIds : []))
-            .find((id: unknown) => typeof id === 'string' && id.length > 0) ?? null;
-        } catch (historyErr) {
-          console.warn('fallback getSourceHistory failed:', historyErr);
-        }
+      const assetId = result.import.assetIds[0];
+      if (!assetId) throw new Error(result.import.errorMessage || '未能导入这份会议资料');
+      if (!custom && result.duplicateOf) {
+        navigate(`/meeting/${result.duplicateOf}/a`);
+        return;
       }
-      const finalAssetId = resolvedAssetId ?? null;
-      setSelectedAssetId(finalAssetId);
-      onUploaded(finalAssetId);
-      if (!finalAssetId) {
-        setUploadIssue(
-          r.errorMessage
-            || (r.status && r.status !== 'succeeded'
-              ? `上传入库失败（${r.status}）`
-              : '上传完成，但后端未返回可解析资产 ID')
-        );
+      const run = result.runs.find(entry => entry.assetId === assetId);
+      if (!custom && !run) throw new Error('文件已入库，生成任务未入队。可从历史中选择该文件重试。');
+      setSelectedAssetId(assetId);
+      onUploaded(assetId);
+      if (run) {
+        if (selectedScope) {
+          void meetingNotesApi.bindMeeting(selectedScope.id, assetId, 'pre-bound-at-creation')
+            .catch(err => console.warn('绑定会议失败', err));
+        }
+        onRunQueued(run.id);
+      } else {
+        onNext();
       }
     } catch (e) {
-      console.warn('upload failed, demo fallback:', e);
-      setSelectedAssetId(null);
-      onUploaded(null);
       setUploadIssue(e instanceof Error ? e.message : '上传请求失败');
     } finally {
+      uploadInFlight.current = false;
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setUploading(false);
       setUploadDone(true);
     }
@@ -530,7 +508,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
 
       <div style={{ display: 'flex', gap: 3, border: '1px solid var(--line)', borderRadius: 6, padding: 3, alignSelf: 'flex-start', marginBottom: 18, background: 'var(--paper)' }}>
         {[{ id: 'files' as const, label: '上传文件' }, { id: 'folder' as const, label: '绑定目录' }, { id: 'recent' as const, label: '从历史中选' }, { id: 'json' as const, label: 'JSON / TS 导入' }].map(x => (
-          <button key={x.id} onClick={() => setMode(x.id)} style={{
+          <button key={x.id} disabled={uploading} onClick={() => setMode(x.id)} style={{
             padding: '6px 14px', border: 0, borderRadius: 4, fontSize: 12.5,
             background: mode === x.id ? 'var(--ink)' : 'transparent',
             color: mode === x.id ? 'var(--paper)' : 'var(--ink-2)', cursor: 'pointer',
@@ -548,9 +526,11 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
               { id: 'claude-cli' as const, label: 'Claude CLI', hint: '深度，5-20 分钟' },
               { id: 'api-oneshot' as const, label: 'API Oneshot', hint: '快，1-3 分钟' },
               { id: 'staged' as const, label: '分层流水线（staged）', hint: '分阶段抽取、对齐、解读、校验和渲染' },
+              { id: 'custom' as const, label: '自选专家', hint: '上传后选择专家和生成方式' },
             ].map((opt) => (
               <button
                 key={opt.id}
+                disabled={uploading}
                 title={opt.hint}
                 onClick={() => setAnalysisMode(opt.id)}
                 style={{
@@ -570,12 +550,13 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
               'claude-cli': '· 走 claude code cli',
               'api-oneshot': '· 走 SDK 直连 API',
               staged: '· 分阶段抽取与跨会议对齐',
+              custom: '· 上传后选择专家和生成方式',
             }[analysisMode]}
           </span>
           {analysisMode === 'auto' && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer', color: 'var(--ink-2)' }}
               title="勾选后按重要会议处理（走 Claude CLI 深度分析）；不勾则按标题/内容自动识别">
-              <input type="checkbox" checked={markImportant} onChange={(e) => setMarkImportant(e.target.checked)} />
+              <input type="checkbox" disabled={uploading} checked={markImportant} onChange={(e) => setMarkImportant(e.target.checked)} />
               重要会议
             </label>
           )}
@@ -607,7 +588,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
             <Icon name="upload" size={26} />
           </div>
           <div style={{ fontFamily: 'var(--serif)', fontSize: 18, fontWeight: 500 }}>
-            {uploading ? '上传中…' : uploadedName ? `已上传：${uploadedName}` : '拖拽文件到此处 · 或点击上传'}
+            {uploading ? '上传中…' : uploadIssue ? '重新上传' : uploadedName ? `已上传：${uploadedName}` : analysisMode === 'custom' ? '上传后选择专家' : '上传并自动生成纪要'}
           </div>
           <div style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>
             支持 m4a / mp3 / wav · docx / md / txt · pdf · vtt / srt
@@ -933,7 +914,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected }: {
       </div>
       )}
 
-      {mode !== 'json' && (
+      {mode !== 'json' && (mode !== 'files' || forceMock) && (
       <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 22 }}>
         <button style={btnGhost}>稍后</button>
         <button
@@ -1578,7 +1559,7 @@ function StepDot({ state, tick }: { state: string; tick: number }) {
 }
 
 function FlowProcessing({
-  onBack, runId, onViewRun, onGoMultiView, onRetry, onAssetIdRecovered, onRunMetaRecovered,
+  onBack, runId, onViewRun, onGoMultiView, onRetry, onAssetIdRecovered, onRunMetaRecovered, onFallbackRun,
 }: {
   onBack: () => void;
   runId: string | null;
@@ -1586,6 +1567,7 @@ function FlowProcessing({
   onGoMultiView: (meetingId: string) => void;
   onRetry: () => Promise<boolean>;
   onAssetIdRecovered?: (assetId: string) => void;
+  onFallbackRun: (runId: string) => void;
   onRunMetaRecovered?: (meta: { preset: string; mode: MeetingRunMode }) => void;
 }) {
   const [tick, setTick] = useState(0);
@@ -1649,6 +1631,7 @@ function FlowProcessing({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let consecutiveErrors = 0;
+    let fallbackChecks = 0;
     const maxConsecutiveErrors = 3;
     const scheduleNext = (ms: number) => {
       if (cancelled) return;
@@ -1668,7 +1651,8 @@ function FlowProcessing({
           currentStep?: string;
           currentStepKey?: string;
           llmCalls?: number;
-          metadata?: { currentStep?: string; currentStepKey?: string; llmCalls?: number; mode?: MeetingRunMode };
+          metadata?: { currentStep?: string; currentStepKey?: string; llmCalls?: number; mode?: MeetingRunMode;
+            modeDecision?: { auto?: boolean }; fallback?: { runId?: string } };
           surfaces?: { dispatchPlan?: any; decorators?: any; synthesis?: any; render?: any };
           errorMessage?: string;
           preset?: string;
@@ -1678,6 +1662,18 @@ function FlowProcessing({
         consecutiveErrors = 0;
         setRealRunId(runId);
         const state = (r.state ?? '').toLowerCase();
+        if (state === 'failed') {
+          const replacement = r.metadata?.fallback?.runId;
+          if (replacement && replacement !== runId) {
+            onFallbackRun(replacement);
+            return;
+          }
+          // The worker marks the original run failed before enqueuing its replacement.
+          if (r.metadata?.mode === 'claude-cli' && r.metadata.modeDecision?.auto && fallbackChecks++ < 5) {
+            scheduleNext(2000);
+            return;
+          }
+        }
         setRealState(state || null);
         setRealErrorMessage(typeof r.errorMessage === 'string' ? r.errorMessage : null);
         const pct = typeof r.progress === 'number'
@@ -2347,10 +2343,12 @@ export function NewMeeting() {
 
   return (
     <div style={{ width: '100%', height: '100%' }}>
-      {step === 1 && <FlowUpload onNext={() => setStep(2)} onUploaded={setAssetId} onScopeSelected={setPreBoundScope} />}
+      {step === 1 && <FlowUpload onNext={() => setStep(2)} onUploaded={setAssetId} onScopeSelected={setPreBoundScope} onRunQueued={id => { setRunId(id); setStep(3); }} />}
       {step === 2 && <FlowExperts onNext={() => setStep(3)} onBack={() => setStep(1)} onSubmit={handleSubmit} />}
       {step === 3 && (
         <FlowProcessing
+          key={runId}
+          onFallbackRun={id => { setLastSubmitBody(null); setRunId(id); }}
           onBack={() => setStep(2)}
           runId={runId}
           onViewRun={(rid) => navigate(`/meeting/generation-center?run=${rid}`)}

@@ -182,6 +182,27 @@ export const meetingNotesApi = {
 
   // Meeting-level
   parseMeeting: (assetId: string) => jpost<any>('/ingest/parse', { assetId }),
+  uploadMeetingTask: async (
+    file: File,
+    mode: MeetingRunMode | 'auto',
+    options: { important?: boolean; autoParse?: boolean } = {},
+  ): Promise<{
+    import: { assetIds: string[]; errorMessage?: string | null };
+    runs: Array<{ id: string; assetId: string; mode: MeetingRunMode }>;
+    duplicateOf?: string;
+  }> => {
+    const form = new FormData();
+    form.append('mode', mode);
+    if (options.important) form.append('important', 'true');
+    if (options.autoParse === false) form.append('autoParse', 'false');
+    form.append('file', file);
+    const path = '/sources/upload-task';
+    const response = await fetch(API_BASE + path, {
+      method: 'POST', headers: authHeader(), credentials: 'include', body: form,
+    });
+    if (!response.ok) return throwHttpError('POST', path, response);
+    return response.json();
+  },
   /** 列最近 meetings（assets WHERE type='meeting_note' OR metadata?'meeting_kind'），含 title / meeting_kind / last_run / scope_bindings */
   listMeetings: (q: { limit?: number; status?: 'active' | 'archived' | 'all'; cursor?: string } = {}, signal?: AbortSignal) => {
     const qs = new URLSearchParams(
