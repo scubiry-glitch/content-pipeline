@@ -27,6 +27,7 @@
   --kb-accent: #C25E3B;          /* Terracotta */
   --kb-accent-dark: #A1492A;
   --kb-accent-soft: rgba(194, 94, 59, 0.11);
+  --kb-on-accent: #FFFFFF;          /* 强调色底上的文字 */
   --kb-sage: #4F7A65;
   --kb-sage-soft: rgba(79, 122, 101, 0.12);
   --kb-amber: #B87B22;
@@ -80,6 +81,7 @@
   --kb-accent: #D9A773;          /* Warm Gold */
   --kb-accent-dark: #E8BD8F;
   --kb-accent-soft: rgba(217, 167, 115, 0.14);
+  --kb-on-accent: #13181D;
   --kb-sage: #68B894;
   --kb-sage-soft: rgba(104, 184, 148, 0.14);
   --kb-amber: #F0B85A;
@@ -1030,6 +1032,10 @@
   font-family: var(--kb-sans);
   border-radius: var(--kb-radius-sm) !important;
   transition: all 140ms ease;
+  /* 没写行内颜色的按钮不再落回浏览器默认的白底黑字；写了行内样式的以行内为准 */
+  color: var(--kb-ink-2);
+  background-color: var(--kb-surface);
+  border-color: var(--kb-line);
 }
 
 .kb-studio[data-kb-theme="dark"] .kb-content a:not([class*="kb-"]) {

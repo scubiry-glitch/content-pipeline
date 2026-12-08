@@ -23,20 +23,20 @@ export interface GraphTreeViewProps {
 }
 
 const TONE_STYLE: Record<'info' | 'ok' | 'muted' | 'warn' | 'accent', { bg: string; fg: string; bd: string }> = {
-  info: { bg: '#eff6ff', fg: '#1d4ed8', bd: '#bfdbfe' },
-  ok: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
-  muted: { bg: '#f3f4f6', fg: '#4b5563', bd: '#d1d5db' },
-  warn: { bg: '#fffbeb', fg: '#b45309', bd: '#fde68a' },
-  accent: { bg: '#f5f3ff', fg: '#6d28d9', bd: '#ddd6fe' },
+  info: { bg: 'var(--kb-accent-soft, #eff6ff)', fg: 'var(--kb-accent, #1d4ed8)', bd: 'var(--kb-accent-soft, #bfdbfe)' },
+  ok: { bg: 'var(--kb-sage-soft, #ecfdf5)', fg: 'var(--kb-sage, #047857)', bd: 'var(--kb-sage-soft, #a7f3d0)' },
+  muted: { bg: 'var(--kb-surface-2, #f3f4f6)', fg: 'var(--kb-ink-2, #4b5563)', bd: 'var(--kb-ink-4, #d1d5db)' },
+  warn: { bg: 'var(--kb-amber-soft, #fffbeb)', fg: 'var(--kb-amber, #b45309)', bd: 'var(--kb-amber-soft, #fde68a)' },
+  accent: { bg: 'var(--kb-indigo-soft, #f5f3ff)', fg: 'var(--kb-indigo, #6d28d9)', bd: 'var(--kb-indigo-soft, #ddd6fe)' },
 };
 
 const btnStyle: React.CSSProperties = {
   fontSize: 12,
   padding: '2px 8px',
   borderRadius: 4,
-  border: '1px solid #d1d5db',
-  background: '#ffffff',
-  color: '#374151',
+  border: '1px solid var(--kb-line, #d1d5db)',
+  background: 'var(--kb-surface, #ffffff)',
+  color: 'var(--kb-ink-2, #374151)',
   cursor: 'pointer',
 };
 
@@ -66,9 +66,9 @@ export function GraphTreeView({
             borderRadius: 999,
             fontSize: 12,
             cursor: 'pointer',
-            border: activeDiagnostic === 'all' ? '1px solid #1d4ed8' : '1px solid #d1d5db',
-            background: activeDiagnostic === 'all' ? '#eff6ff' : '#fff',
-            color: activeDiagnostic === 'all' ? '#1d4ed8' : '#374151',
+            border: activeDiagnostic === 'all' ? '1px solid var(--kb-accent, #1d4ed8)' : '1px solid var(--kb-line, #d1d5db)',
+            background: activeDiagnostic === 'all' ? 'var(--kb-accent-soft, #eff6ff)' : 'var(--kb-surface, #fff)',
+            color: activeDiagnostic === 'all' ? 'var(--kb-accent, #1d4ed8)' : 'var(--kb-ink-2, #374151)',
             fontWeight: activeDiagnostic === 'all' ? 700 : 500,
           }}
         >
@@ -108,9 +108,9 @@ export function GraphTreeView({
         <div
           role="status"
           style={{
-            color: '#6b7280',
+            color: 'var(--kb-ink-3, #6b7280)',
             fontSize: 13,
-            border: '1px dashed #d1d5db',
+            border: '1px dashed var(--kb-line, #d1d5db)',
             borderRadius: 8,
             padding: 20,
             textAlign: 'center',
@@ -123,13 +123,13 @@ export function GraphTreeView({
           {tree.domains.map((domain) => (
             <section
               key={domain.id}
-              style={{ border: '1px solid #e5e7eb', borderRadius: 10, overflow: 'hidden', background: '#fff' }}
+              style={{ border: '1px solid var(--kb-line, #e5e7eb)', borderRadius: 10, overflow: 'hidden', background: 'var(--kb-surface, #fff)' }}
             >
               <header
                 style={{
                   padding: '10px 14px',
-                  background: domain.unassigned ? '#f9fafb' : '#f8fafc',
-                  borderBottom: '1px solid #e5e7eb',
+                  background: domain.unassigned ? 'var(--kb-surface-2, #f9fafb)' : 'var(--kb-surface-2, #f8fafc)',
+                  borderBottom: '1px solid var(--kb-line, #e5e7eb)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
@@ -138,7 +138,7 @@ export function GraphTreeView({
                 <strong style={{ fontSize: 15 }}>
                   {domain.name}
                 </strong>
-                <span style={{ fontSize: 12, color: '#6b7280' }}>
+                <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
                   {domain.subjects.length} 个主体 · {domain.lineCount} 条故事线
                 </span>
               </header>
@@ -147,11 +147,11 @@ export function GraphTreeView({
                 {domain.subjects.map((subject) => (
                   <div
                     key={subject.id}
-                    style={{ borderLeft: '3px solid #dbeafe', paddingLeft: 12 }}
+                    style={{ borderLeft: '3px solid var(--kb-accent-soft, #dbeafe)', paddingLeft: 12 }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
                       <span style={{ fontWeight: 600, fontSize: 14 }}>{subject.name}</span>
-                      <span style={{ fontSize: 12, color: '#6b7280' }}>({subject.lines.length} 条线)</span>
+                      <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>({subject.lines.length} 条线)</span>
                       {!subject.unassigned && (
                         <>
                           <button type="button" style={btnStyle} onClick={() => onRenameSubject(subject)}>
@@ -180,8 +180,8 @@ export function GraphTreeView({
                             flexWrap: 'wrap',
                             padding: '6px 10px',
                             borderRadius: 6,
-                            background: '#f9fafb',
-                            border: '1px solid #f3f4f6',
+                            background: 'var(--kb-surface-2, #f9fafb)',
+                            border: '1px solid var(--kb-line-soft, #f3f4f6)',
                             fontSize: 13,
                           }}
                         >
@@ -190,7 +190,7 @@ export function GraphTreeView({
                               <button
                                 type="button"
                                 onClick={() => onOpenStoryline(line.key)}
-                                style={{ background: 'none', border: 'none', padding: 0, color: '#1d4ed8', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
+                                style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
                               >
                                 {line.label}
                               </button>
@@ -198,7 +198,7 @@ export function GraphTreeView({
                               <span style={{ fontWeight: 600 }}>{line.label}</span>
                             )}
                             {line.topicId && topicLabels.get(line.topicId) && (
-                              <span style={{ fontSize: 11, color: '#4b5563', background: '#e5e7eb', padding: '1px 6px', borderRadius: 4 }}>
+                              <span style={{ fontSize: 11, color: 'var(--kb-ink-2, #4b5563)', background: 'var(--kb-line, #e5e7eb)', padding: '1px 6px', borderRadius: 4 }}>
                                 议题：{topicLabels.get(line.topicId)}
                               </span>
                             )}
@@ -223,7 +223,7 @@ export function GraphTreeView({
                             })}
                           </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#6b7280' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
                             <span>{line.memberCount} 份证据</span>
                             <span>分 {line.signal.score5.toFixed(1)}</span>
                             <span>{line.content.qualified ? '内容达标' : '待补厚'}</span>

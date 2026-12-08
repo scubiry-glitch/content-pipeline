@@ -26,10 +26,10 @@ export interface StorylineDetailViewProps {
 }
 
 const cardStyle: React.CSSProperties = {
-  border: '1px solid #e5e7eb',
+  border: '1px solid var(--kb-line, #e5e7eb)',
   borderRadius: 10,
   padding: 16,
-  background: '#ffffff',
+  background: 'var(--kb-surface, #ffffff)',
 };
 
 export function StorylineDetailView({
@@ -55,7 +55,7 @@ export function StorylineDetailView({
       <div
         role="tablist"
         aria-label="故事线详情视图"
-        style={{ display: 'flex', gap: 6, flexWrap: 'wrap', borderBottom: '1px solid #e5e7eb', paddingBottom: 10, marginBottom: 14 }}
+        style={{ display: 'flex', gap: 6, flexWrap: 'wrap', borderBottom: '1px solid var(--kb-line, #e5e7eb)', paddingBottom: 10, marginBottom: 14 }}
       >
         {STORYLINE_DETAIL_TABS.map((t) => {
           const active = activeTab === t.key;
@@ -71,9 +71,9 @@ export function StorylineDetailView({
                 borderRadius: 6,
                 fontSize: 13,
                 cursor: 'pointer',
-                border: active ? '1px solid #2563eb' : '1px solid #e5e7eb',
-                background: active ? '#eff6ff' : '#fff',
-                color: active ? '#1d4ed8' : '#374151',
+                border: active ? '1px solid var(--kb-accent, #2563eb)' : '1px solid var(--kb-line, #e5e7eb)',
+                background: active ? 'var(--kb-accent-soft, #eff6ff)' : 'var(--kb-surface, #fff)',
+                color: active ? 'var(--kb-accent, #1d4ed8)' : 'var(--kb-ink-2, #374151)',
                 fontWeight: active ? 600 : 400,
               }}
             >
@@ -90,15 +90,15 @@ export function StorylineDetailView({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
               <h2 style={{ fontSize: 16, margin: 0 }}>故事线目标（人工确认防覆盖）</h2>
               {goal?.confirmed ? (
-                <span style={{ fontSize: 12, padding: '2px 8px', borderRadius: 999, background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', fontWeight: 600 }}>
+                <span style={{ fontSize: 12, padding: '2px 8px', borderRadius: 999, background: 'var(--kb-sage-soft, #ecfdf5)', color: 'var(--kb-sage, #047857)', border: '1px solid var(--kb-sage-soft, #a7f3d0)', fontWeight: 600 }}>
                   人工已确认 · 重跑不覆盖
                 </span>
               ) : (
-                <span style={{ fontSize: 12, color: '#6b7280' }}>尚未人工确认</span>
+                <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>尚未人工确认</span>
               )}
             </div>
             {goal?.goal && (
-              <p style={{ margin: '0 0 10px', fontSize: 14, color: '#111827', background: '#f9fafb', padding: '10px 12px', borderRadius: 6 }}>
+              <p style={{ margin: '0 0 10px', fontSize: 14, color: 'var(--kb-ink, #111827)', background: 'var(--kb-surface-2, #f9fafb)', padding: '10px 12px', borderRadius: 6 }}>
                 {goal.goal}
               </p>
             )}
@@ -109,13 +109,13 @@ export function StorylineDetailView({
                 placeholder="输入并确认本故事线的清晰目标…"
                 value={goalDraft}
                 onChange={(e) => setGoalDraft(e.target.value)}
-                style={{ flex: 1, minWidth: 260, padding: '7px 10px', borderRadius: 6, border: '1px solid #d1d5db', fontSize: 13 }}
+                style={{ flex: 1, minWidth: 260, padding: '7px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13 }}
               />
               <button
                 type="button"
                 disabled={savingGoal || !goalDraft.trim()}
                 onClick={() => onSaveGoal(goalDraft.trim(), true)}
-                style={{ padding: '7px 14px', borderRadius: 6, border: 'none', background: '#2563eb', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}
+                style={{ padding: '7px 14px', borderRadius: 6, border: 'none', background: 'var(--kb-accent, #2563eb)', color: 'var(--kb-on-accent, #fff)', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}
               >
                 {savingGoal ? '保存中…' : '确认目标'}
               </button>
@@ -132,7 +132,7 @@ export function StorylineDetailView({
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
               {detail.flags.map((f) => (
-                <span key={f} style={{ fontSize: 12, padding: '2px 8px', borderRadius: 999, background: '#f3f4f6', color: '#374151' }}>
+                <span key={f} style={{ fontSize: 12, padding: '2px 8px', borderRadius: 999, background: 'var(--kb-surface-2, #f3f4f6)', color: 'var(--kb-ink-2, #374151)' }}>
                   {DIAGNOSTIC_BY_KEY[f]?.label ?? f}
                 </span>
               ))}
@@ -146,20 +146,20 @@ export function StorylineDetailView({
         <section style={cardStyle}>
           <h2 style={{ fontSize: 15, margin: '0 0 12px' }}>按时间演进（{orderedMembers.length} 条）</h2>
           {orderedMembers.length === 0 ? (
-            <div style={{ color: '#6b7280', fontSize: 13 }}>暂无成员时间记录。</div>
+            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>暂无成员时间记录。</div>
           ) : (
             <ol style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {orderedMembers.map((m) => (
                 <li key={`${m.kind}:${m.id}`} style={{ fontSize: 13 }}>
-                  <span style={{ color: '#6b7280', marginRight: 8 }}>{m.at ? m.at.slice(0, 10) : '无日期'}</span>
-                  <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: '#eff6ff', color: '#1d4ed8', marginRight: 8 }}>
+                  <span style={{ color: 'var(--kb-ink-3, #6b7280)', marginRight: 8 }}>{m.at ? m.at.slice(0, 10) : '无日期'}</span>
+                  <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--kb-accent-soft, #eff6ff)', color: 'var(--kb-accent, #1d4ed8)', marginRight: 8 }}>
                     {formatPivotCellLabel('nodeType', m.kind)}
                   </span>
                   {onOpenNode ? (
                     <button
                       type="button"
                       onClick={() => onOpenNode(m.kind, m.id)}
-                      style={{ background: 'none', border: 'none', padding: 0, color: '#1d4ed8', cursor: 'pointer', fontWeight: 500 }}
+                      style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer', fontWeight: 500 }}
                     >
                       {m.title || m.id}
                     </button>
@@ -178,14 +178,14 @@ export function StorylineDetailView({
         <section style={cardStyle}>
           <h2 style={{ fontSize: 15, margin: '0 0 12px' }}>线内因果边（{causalityEdges.length} 条）</h2>
           {causalityEdges.length === 0 ? (
-            <div style={{ color: '#6b7280', fontSize: 13 }}>当前故事线暂无可计算的时序因果边。</div>
+            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>当前故事线暂无可计算的时序因果边。</div>
           ) : (
             <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
               {causalityEdges.map((e, i) => (
                 <li key={`${e.from}-${e.to}-${i}`}>
                   <code>{e.from}</code> → <code>{e.to}</code>
-                  {e.relation && <span style={{ marginLeft: 8, color: '#4b5563' }}>({e.relation})</span>}
-                  {typeof e.gapDays === 'number' && <span style={{ marginLeft: 8, color: '#6b7280' }}>间隔 {e.gapDays} 天</span>}
+                  {e.relation && <span style={{ marginLeft: 8, color: 'var(--kb-ink-2, #4b5563)' }}>({e.relation})</span>}
+                  {typeof e.gapDays === 'number' && <span style={{ marginLeft: 8, color: 'var(--kb-ink-3, #6b7280)' }}>间隔 {e.gapDays} 天</span>}
                 </li>
               ))}
             </ul>
@@ -198,11 +198,11 @@ export function StorylineDetailView({
         <section style={cardStyle}>
           <h2 style={{ fontSize: 15, margin: '0 0 12px' }}>全部成员节点（{detail.members.length}）</h2>
           {detail.members.length === 0 ? (
-            <div style={{ color: '#6b7280', fontSize: 13 }}>暂无成员节点。</div>
+            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>暂无成员节点。</div>
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
-                <tr style={{ textAlign: 'left', borderBottom: '1px solid #e5e7eb', color: '#6b7280' }}>
+                <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--kb-line, #e5e7eb)', color: 'var(--kb-ink-3, #6b7280)' }}>
                   <th style={{ padding: '6px 8px' }}>类型</th>
                   <th style={{ padding: '6px 8px' }}>标题 / ID</th>
                   <th style={{ padding: '6px 8px' }}>日期</th>
@@ -211,14 +211,14 @@ export function StorylineDetailView({
               </thead>
               <tbody>
                 {detail.members.map((m) => (
-                  <tr key={`${m.kind}:${m.id}`} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                  <tr key={`${m.kind}:${m.id}`} style={{ borderBottom: '1px solid var(--kb-line-soft, #f3f4f6)' }}>
                     <td style={{ padding: '6px 8px' }}>{formatPivotCellLabel('nodeType', m.kind)}</td>
                     <td style={{ padding: '6px 8px' }}>
                       {onOpenNode ? (
                         <button
                           type="button"
                           onClick={() => onOpenNode(m.kind, m.id)}
-                          style={{ background: 'none', border: 'none', padding: 0, color: '#1d4ed8', cursor: 'pointer' }}
+                          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer' }}
                         >
                           {m.title || m.id}
                         </button>
@@ -226,8 +226,8 @@ export function StorylineDetailView({
                         m.title || m.id
                       )}
                     </td>
-                    <td style={{ padding: '6px 8px', color: '#6b7280' }}>{m.at ? m.at.slice(0, 10) : '—'}</td>
-                    <td style={{ padding: '6px 8px', color: '#6b7280' }}>{m.origins?.length ?? 0}</td>
+                    <td style={{ padding: '6px 8px', color: 'var(--kb-ink-3, #6b7280)' }}>{m.at ? m.at.slice(0, 10) : '—'}</td>
+                    <td style={{ padding: '6px 8px', color: 'var(--kb-ink-3, #6b7280)' }}>{m.origins?.length ?? 0}</td>
                   </tr>
                 ))}
               </tbody>
@@ -241,11 +241,11 @@ export function StorylineDetailView({
         <section style={cardStyle}>
           <h2 style={{ fontSize: 15, margin: '0 0 10px' }}>5W2H 结构化要素</h2>
           {fiveW2HList.length === 0 ? (
-            <div style={{ color: '#6b7280', fontSize: 13 }}>
+            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>
               当前成员尚无预计算的 5W2H 数据（待归档文档富化或 A4.2 综述开启后自动呈现）。
             </div>
           ) : (
-            <pre style={{ fontSize: 12, background: '#f9fafb', padding: 12, borderRadius: 6, overflow: 'auto' }}>
+            <pre style={{ fontSize: 12, background: 'var(--kb-surface-2, #f9fafb)', padding: 12, borderRadius: 6, overflow: 'auto' }}>
               {JSON.stringify(fiveW2HList, null, 2)}
             </pre>
           )}
@@ -257,7 +257,7 @@ export function StorylineDetailView({
         <section style={cardStyle}>
           <h2 style={{ fontSize: 15, margin: '0 0 10px' }}>共识与分歧</h2>
           {consensusItems.length === 0 ? (
-            <div style={{ color: '#6b7280', fontSize: 13 }}>当前主题尚未检索到跨源共识或分歧记录。</div>
+            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>当前主题尚未检索到跨源共识或分歧记录。</div>
           ) : (
             <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
               {consensusItems.map((c, idx) => (
@@ -276,11 +276,11 @@ export function StorylineDetailView({
         <section style={cardStyle}>
           <h2 style={{ fontSize: 15, margin: '0 0 10px' }}>事实核查</h2>
           {factCheckList.length === 0 ? (
-            <div style={{ color: '#6b7280', fontSize: 13 }}>
+            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>
               当前成员尚无预计算的事实核查记录（待归档富化或 A4.2 综述开启后呈现）。
             </div>
           ) : (
-            <pre style={{ fontSize: 12, background: '#f9fafb', padding: 12, borderRadius: 6, overflow: 'auto' }}>
+            <pre style={{ fontSize: 12, background: 'var(--kb-surface-2, #f9fafb)', padding: 12, borderRadius: 6, overflow: 'auto' }}>
               {JSON.stringify(factCheckList, null, 2)}
             </pre>
           )}
@@ -292,7 +292,7 @@ export function StorylineDetailView({
         <section style={cardStyle}>
           <h2 style={{ fontSize: 15, margin: '0 0 10px' }}>相关文档（{docMembers.length} 份）</h2>
           {docMembers.length === 0 ? (
-            <div style={{ color: '#6b7280', fontSize: 13 }}>本故事线暂未关联文档类型成员。</div>
+            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>本故事线暂未关联文档类型成员。</div>
           ) : (
             <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
               {docMembers.map((d) => (
@@ -301,14 +301,14 @@ export function StorylineDetailView({
                     <button
                       type="button"
                       onClick={() => onOpenNode('document', d.id)}
-                      style={{ background: 'none', border: 'none', padding: 0, color: '#1d4ed8', cursor: 'pointer', fontWeight: 500 }}
+                      style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer', fontWeight: 500 }}
                     >
                       {d.title || d.id}
                     </button>
                   ) : (
                     <span>{d.title || d.id}</span>
                   )}
-                  <span style={{ marginLeft: 8, color: '#6b7280' }}>{d.at ? d.at.slice(0, 10) : '无日期'}</span>
+                  <span style={{ marginLeft: 8, color: 'var(--kb-ink-3, #6b7280)' }}>{d.at ? d.at.slice(0, 10) : '无日期'}</span>
                 </li>
               ))}
             </ul>
