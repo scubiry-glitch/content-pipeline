@@ -39,6 +39,7 @@ export const NODE_TYPE_ROOMS: Record<string, CeoRoom[]> = {
 const EXTRA_AXES: Record<string, CeoRoom> = {
   'panorama-aggregate': 'panorama',
   'planning-daily-weekly': 'tower',
+  'compass-say-do': 'compass',
 };
 
 export function roomsForNodeTypes(types: Iterable<string>): CeoRoom[] {

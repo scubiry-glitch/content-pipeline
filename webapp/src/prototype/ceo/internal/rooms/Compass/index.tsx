@@ -13,6 +13,7 @@ import { ProjectAtlasCard } from './ProjectAtlasCard';
 import { StrategicEchoSankey } from './StrategicEchoSankey';
 import { OnePagerPaper } from './OnePagerPaper';
 import { ArchivesTabs } from './ArchivesTabs';
+import { SayDoAudit } from './SayDoAudit';
 import { useForceMock } from '../../../../meeting/_mockToggle';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
 import { fractionToPercent } from '../_shared/freshnessMath';
@@ -252,6 +253,11 @@ export function Compass() {
           margin: '0 auto',
         }}
       >
+        {/* ⓪ 言行对账 — 房间标志 AI 功能：你说的主线 vs 你实际开的会 */}
+        <Block num="⓪ say ↔ do" title="言行对账 · 你说的 vs 你做的" meta="模型归类会议 · 每周自动" spanFull>
+          <SayDoAudit />
+        </Block>
+
         {/* ① 战略星盘 */}
         <Block num="① astrolabe" title="战略星盘 · 主线 / 支线 / 漂移" meta="指针 = 本周注意力实际朝向" tall>
           {forceMock || astroNodes ? <Astrolabe nodes={astroNodes} /> : <EmptyHint style={{ height: 480, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}

@@ -21,6 +21,8 @@ import {
   deleteStrategicLine,
 } from './service.js';
 import { getProjectAtlas } from './atlas.js';
+import { getLatestSayDo } from './sayDoRun.js';
+import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 
 export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function compassRoutes(fastify: FastifyInstance) {
@@ -30,6 +32,22 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const { scopeId } = (request.query ?? {}) as { scopeId?: string };
       return getCompassDashboard(engine.deps, wsId, scopeId);
+    });
+
+    // 言行对账（房间标志 AI 功能 P5-1）：读最新结果；POST 入队重新对账（force 跳过指纹）
+    fastify.get('/say-do', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      return { audit: await getLatestSayDo(engine.deps.db, wsId) };
+    });
+
+    fastify.post('/say-do/run', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ error: 'WORKSPACE_REQUIRED' });
+      const { force } = (request.body ?? {}) as { force?: boolean };
+      return enqueueCeoRun(engine.deps, {
+        axis: 'compass-say-do', workspaceId: wsId, scopeKind: 'library',
+        metadata: { source: 'manual', force: force === true },
+      });
     });
 
     fastify.get('/lines', async (request) => {
