@@ -194,12 +194,13 @@
 | A3.3 | ✅ 图谱树、生长诊断与人工操作已验收 | `3fca2c1e` | `/knowledge/graph` 展示领域→主体→故事线层级与 8 类只读诊断；改主体走 `kernel/registry` `renameEntry`，移领域写 `override`，移线走 `assignStorylineTopic('manual')`；API 4 项 + Webapp 4 项单测与契约全绿 |
 | A3.4 | ✅ 故事线列表与详情 8 视图已验收 | `856ee3ea` | `/knowledge/storylines` 支持专题 / 时间流双模式；`/knowledge/storylines/:id` 提供 8 个视图（概览、时间线、因果图、节点管理、5W2H、共识分歧、事实核查、相关文档）与目标人工确认防覆盖（`025-storyline-goals.sql` + `goalStore.ts`）；API 2 项 + Webapp 5 项单测通过 |
 | A3.5 | ✅ 时间轴泳道与时间链已验收 | `d9f39a7c` | `/knowledge/timeline` 支持泳道 × 真实时间 × SVG 因果箭头、时间链提取与无日期诚实分区；3 项布局与渲染单测 + `vite build` 通过 |
-| A3.6 | ✅ 节点、文档、路由、入库与运行状况页已验收 | 本次提交 | 新增 `/knowledge/{documents,nodes/:id,routes,ingest,runs}` 五页及统一顶部导航栏 `KnowledgeNavBar`，注册表管理写入全走 `kernel/registry`；API 26 文件 133/133 + Webapp 5 文件 26/26 + `vite build` 全绿 |
+| A3.6 | ✅ 节点、文档、路由、入库与运行状况页已验收 | `d698abc0` | 新增 `/knowledge/{documents,nodes/:id,routes,ingest,runs}` 五页及统一顶部导航栏 `KnowledgeNavBar`，注册表管理写入全走 `kernel/registry`；API 26 文件 133/133 + Webapp 5 文件 26/26 + `vite build` 全绿 |
 | A4.1 | ✅ 两张表已通过隔离验收，正式迁移待定 | 见 §4.15 | 8 个任务默认关闭，单日配额、工作区隔离和缓存重放均已用模拟模型验收 |
 | A4.3 | ✅ 评分与周期自愈已完成隔离验收 | 见 §4.17 | 模型异常回退规则评分，B1 排队、B2 复评与 B3 低信号归档均已验证 |
 | A4.4 | ✅ 线内多来源与线间因果已完成隔离验收 | 见 §4.16 | 模拟模型验证空结果缓存、成员变化重算及跨工作区拒绝 |
+| A4.7 | ✅ 金标准范例与质检历史并入 7 维 QC 已验收 | 本次提交 | 新增 `026-gold-standards.sql`（幂等建表 + FORCE RLS）与 `qc/goldStandards.ts`（范例 CRUD、漂移评估与 30 天趋势汇总），挂载 `/qc/history` 与 `/qc/gold-standards` 并接入 `QcCardPage`；22/22 后端单测 + `vite build` 全绿 |
 | A5.2 | ✅ 目标看板与全局聚合并入 CEO 规划台已验收 | `4560ec7b` | App 2 公开桥 `ceoBridge/goalBoard.ts` 汇总故事线目标、未解高张力与待核查事实；CEO 经 `/api/v1/ceo/planning/goal-board` 只读消费并在规划台挂载 `GoalBoardPanel`；跨模块与只读契约 23/23 全绿 |
-| A5.3 | ✅ 每日焦点方法升级与推送设置已验收 | 本次提交 | 新增 `ceo.daily_focus.v2` 逐条生成再汇总 + 模型失败规则兜底标低置信度（`dailyFocusSynthesis.ts`）、Webhook 来源优先级与脱敏配置读写及立即推送（`pushSettings.ts` + `DailyPushSettingsPanel`）；API 46 文件 209/209 + Webapp 26/26 全绿 |
+| A5.3 | ✅ 每日焦点方法升级与推送设置已验收 | `a5d96c34` | 新增 `ceo.daily_focus.v2` 逐条生成再汇总 + 模型失败规则兜底标低置信度（`dailyFocusSynthesis.ts`）、Webhook 来源优先级与脱敏配置读写及立即推送（`pushSettings.ts` + `DailyPushSettingsPanel`）；API 46 文件 209/209 + Webapp 26/26 全绿 |
 | A5.4 | ✅ 专家匹配、分类与统计已验收 | 40b03539 | 新入口使用所选工作区内可见的专家，见 §4.13 |
 
 ---

@@ -45,6 +45,28 @@ function headers(): Record<string, string> {
 export interface QcDimensionDef { key: string; label: string; app: 'app1' | 'app2'; direction: 'higher' | 'lower'; ok: number; warn: number; unit: 'ratio' | 'hours'; describe: string }
 export interface QcDimensionResult { key: string; label: string; app: 'app1' | 'app2'; value: number | null; score: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; raw: { num?: number; den?: number; value?: number | null } }
 export interface QcDay { day: string; overall: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; dimensions: QcDimensionResult[]; computed_at: string }
+export interface GoldStandardItem {
+  id: string;
+  kind: 'storyline' | 'document' | 'synthesis';
+  target_id: string;
+  title: string;
+  expected_score: number | null;
+  expected_tier: 'high' | 'mid' | 'low' | null;
+  rubric_notes: string | null;
+  tags: string[];
+  updated_at: string;
+}
+export interface QcHistorySummary {
+  windowDays: number;
+  latestOverall: number | null;
+  previousOverall: number | null;
+  deltaOverall: number | null;
+  trend: 'improving' | 'stable' | 'regressing' | 'na';
+  okDays: number;
+  warnDays: number;
+  failDays: number;
+  series: Array<{ day: string; overall: number | null; status: string }>;
+}
 
 async function request<T>(
   fullPath: string,
@@ -194,6 +216,23 @@ export const knowledgeApi = {
   },
   getQcDaily(days = 14) {
     return get<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/qc/daily?days=${days}`);
+  },
+  getQcHistory(days = 30) {
+    return get<{ history: QcHistorySummary; goldStandards: GoldStandardItem[] }>(`/qc/history?days=${days}`);
+  },
+  upsertGoldStandard(body: {
+    kind: 'storyline' | 'document' | 'synthesis';
+    targetId: string;
+    title: string;
+    expectedScore?: number | null;
+    expectedTier?: 'high' | 'mid' | 'low' | null;
+    rubricNotes?: string | null;
+    tags?: string[];
+  }) {
+    return get<GoldStandardItem>('/qc/gold-standards', 'POST', body);
+  },
+  deleteGoldStandard(id: string) {
+    return get<{ ok: boolean }>(`/qc/gold-standards/${encodeURIComponent(id)}`, 'DELETE');
   },
   runQc() {
     return get<QcDay>('/qc/run', 'POST');

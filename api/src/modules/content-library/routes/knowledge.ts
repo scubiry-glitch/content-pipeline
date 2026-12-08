@@ -40,6 +40,7 @@ import { readAggregation } from '../storylines/aggregationRepository.js';
 import { routerLlm } from '../storylines/routerLlm.js';
 import { listQcDaily, runPipelineQcForWorkspace } from '../qc/runner.js';
 import { QC_DIMENSIONS } from '../qc/dimensions.js';
+import { deleteGoldStandard, getQcHistoryReport, listGoldStandards, upsertGoldStandard } from '../qc/goldStandards.js';
 import type { LLMAdapter } from '../types.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
 import { moveSubjectToDomain, renameSubjectEntry } from '../views/mutations.js';
@@ -164,12 +165,33 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
     return basis && subjectCausality(basis, llm);
   }));
 
-  // pipelineQC 每日体检卡（ADR-006 P5.4）
+  // pipelineQC 每日体检卡（ADR-006 P5.4 / A4.7 金标准与质检历史）
   app.get('/qc/daily', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => ({
     dimensions: QC_DIMENSIONS,
     days: await listQcDaily(db, ws, z.object({ days: z.coerce.number().int().min(1).max(90).default(14) }).parse(req.query).days),
   })));
   app.post('/qc/run', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => runPipelineQcForWorkspace(db, ws)));
+  app.get('/qc/history', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const days = z.object({ days: z.coerce.number().int().min(1).max(90).default(30) }).parse(req.query).days;
+    return getQcHistoryReport(db, ws, days);
+  }));
+  app.get('/qc/gold-standards', (req, reply) => inKnowledgeWorkspace(req, reply, listGoldStandards));
+  app.post('/qc/gold-standards', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const body = z.object({
+      kind: z.enum(['storyline', 'document', 'synthesis']),
+      targetId: z.string().trim().min(1).max(200),
+      title: nodeName,
+      expectedScore: z.number().min(0).max(5).nullable().optional(),
+      expectedTier: z.enum(['high', 'mid', 'low']).nullable().optional(),
+      rubricNotes: z.string().max(1000).nullable().optional(),
+      tags: z.array(z.string().max(50)).max(20).optional(),
+    }).parse(req.body);
+    return upsertGoldStandard(db, ws, { ...body, createdBy: req.auth?.user?.id ?? 'manual' });
+  }));
+  app.delete<{ Params: { id: string } }>('/qc/gold-standards/:id', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
+    const ok = await deleteGoldStandard(db, ws, z.string().uuid().parse(req.params.id));
+    return ok ? { ok: true } : undefined;
+  }));
 
   // 能力 × 项目矩阵（ADR-006 P4.5）
   app.get('/matrix/capability-project', (req, reply) => inKnowledgeWorkspace(req, reply, buildCapabilityMatrix));

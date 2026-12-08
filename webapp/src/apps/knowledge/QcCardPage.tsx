@@ -1,15 +1,30 @@
 // webapp/src/apps/knowledge/QcCardPage.tsx
-// 7 维 pipelineQC 每日体检卡（ADR-006 P5.4）：今日卡片 + 近 14 天趋势。
+// 7 维 pipelineQC 每日体检卡（ADR-006 P5.4 / A4.7）：今日卡片 + 历史趋势 + 金标准范例。
 
 import { useCallback, useEffect, useState } from 'react';
 import { useWorkspaceContext } from '../../shared';
-import { knowledgeApi, type QcDay, type QcDimensionDef, type QcDimensionResult } from './knowledgeApi';
+import { KnowledgeNavBar } from './KnowledgeNavBar';
+import {
+  knowledgeApi,
+  type GoldStandardItem,
+  type QcDay,
+  type QcDimensionDef,
+  type QcDimensionResult,
+  type QcHistorySummary,
+} from './knowledgeApi';
 
 const STATUS_STYLE: Record<QcDay['status'], { bg: string; fg: string; text: string }> = {
   ok: { bg: '#dcfce7', fg: '#166534', text: '正常' },
   warn: { bg: '#fef3c7', fg: '#92400e', text: '注意' },
   fail: { bg: '#fee2e2', fg: '#991b1b', text: '异常' },
   na: { bg: '#f3f4f6', fg: '#4b5563', text: '无数据' },
+};
+
+const TREND_LABEL: Record<QcHistorySummary['trend'], { text: string; color: string }> = {
+  improving: { text: '上升', color: '#166534' },
+  stable: { text: '持平', color: '#4b5563' },
+  regressing: { text: '回落', color: '#991b1b' },
+  na: { text: '无对比', color: '#6b7280' },
 };
 
 function formatValue(def: QcDimensionDef | undefined, d: QcDimensionResult): string {
@@ -27,13 +42,28 @@ export function QcCardPage() {
   const { workspaceId } = useWorkspaceContext();
   const [defs, setDefs] = useState<QcDimensionDef[]>([]);
   const [days, setDays] = useState<QcDay[] | null>(null);
+  const [history, setHistory] = useState<QcHistorySummary | null>(null);
+  const [goldStandards, setGoldStandards] = useState<GoldStandardItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
 
+  const [kind, setKind] = useState<GoldStandardItem['kind']>('storyline');
+  const [targetId, setTargetId] = useState('');
+  const [title, setTitle] = useState('');
+  const [expectedScore, setExpectedScore] = useState('4.5');
+  const [expectedTier, setExpectedTier] = useState<'high' | 'mid' | 'low'>('high');
+  const [rubricNotes, setRubricNotes] = useState('');
+  const [savingGold, setSavingGold] = useState(false);
+
   const load = useCallback(() => {
     setError(null);
-    knowledgeApi.getQcDaily(14)
-      .then((r) => { setDefs(r.dimensions); setDays(r.days); })
+    Promise.all([knowledgeApi.getQcDaily(14), knowledgeApi.getQcHistory(30)])
+      .then(([daily, hist]) => {
+        setDefs(daily.dimensions);
+        setDays(daily.days);
+        setHistory(hist.history);
+        setGoldStandards(hist.goldStandards);
+      })
       .catch((e) => setError(String(e?.message ?? e)));
   }, []);
   useEffect(() => { setDays(null); load(); }, [workspaceId, load]);
@@ -43,11 +73,47 @@ export function QcCardPage() {
     try { await knowledgeApi.runQc(); load(); } catch (e: any) { setError(String(e?.message ?? e)); } finally { setRunning(false); }
   };
 
+  const addGoldStandard = async () => {
+    if (!targetId.trim() || !title.trim()) return;
+    setSavingGold(true);
+    setError(null);
+    try {
+      const scoreNum = expectedScore.trim() ? Number(expectedScore) : null;
+      await knowledgeApi.upsertGoldStandard({
+        kind,
+        targetId: targetId.trim(),
+        title: title.trim(),
+        expectedScore: Number.isFinite(scoreNum) ? scoreNum : null,
+        expectedTier,
+        rubricNotes: rubricNotes.trim() || null,
+      });
+      setTargetId('');
+      setTitle('');
+      setRubricNotes('');
+      load();
+    } catch (e: any) {
+      setError(String(e?.message ?? e));
+    } finally {
+      setSavingGold(false);
+    }
+  };
+
+  const removeGoldStandard = async (id: string) => {
+    setError(null);
+    try {
+      await knowledgeApi.deleteGoldStandard(id);
+      load();
+    } catch (e: any) {
+      setError(String(e?.message ?? e));
+    }
+  };
+
   const today = days?.[0] ?? null;
   const defByKey = new Map(defs.map((d) => [d.key, d]));
 
   return (
     <div style={{ padding: '24px 16px', maxWidth: 1080, margin: '0 auto' }}>
+      <KnowledgeNavBar />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <h1 style={{ fontSize: 22, margin: 0 }}>流水线体检卡</h1>
         <button type="button" onClick={runNow} disabled={running} style={{ fontSize: 13 }}>
@@ -55,12 +121,38 @@ export function QcCardPage() {
         </button>
       </div>
       <p style={{ color: '#6b7280', fontSize: 13, margin: '4px 0 16px' }}>
-        每天自动运行一次，纯代码打分，覆盖会议（App 1）和知识库（App 2）。
+        每天自动运行一次，纯代码打分，覆盖会议（App 1）和知识库（App 2），并支持近 30 天质检历史与金标准范例维护。
       </p>
 
-      {error && <div role="alert" style={{ color: '#b91c1c' }}>加载失败：{error}</div>}
+      {error && <div role="alert" style={{ color: '#b91c1c', marginBottom: 12 }}>加载失败：{error}</div>}
       {!error && !days && <div style={{ color: '#6b7280' }}>加载中…</div>}
-      {days && days.length === 0 && <div style={{ color: '#6b7280' }}>还没有体检记录，点"立即体检"生成第一份。</div>}
+      {days && days.length === 0 && <div style={{ color: '#6b7280', marginBottom: 16 }}>还没有体检记录，点"立即体检"生成第一份。</div>}
+
+      {history && history.windowDays > 0 && (
+        <section
+          aria-label="近 30 天质检历史摘要"
+          style={{
+            border: '1px solid #e5e7eb',
+            borderRadius: 8,
+            padding: 12,
+            marginBottom: 16,
+            display: 'flex',
+            gap: 20,
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            fontSize: 13,
+          }}
+        >
+          <span>
+            趋势：<strong style={{ color: TREND_LABEL[history.trend].color }}>{TREND_LABEL[history.trend].text}</strong>
+            {history.deltaOverall !== null && ` (${history.deltaOverall >= 0 ? '+' : ''}${history.deltaOverall})`}
+          </span>
+          <span>样本天数：{history.windowDays} 天</span>
+          <span style={{ color: '#166534' }}>正常 {history.okDays}</span>
+          <span style={{ color: '#92400e' }}>注意 {history.warnDays}</span>
+          <span style={{ color: '#991b1b' }}>异常 {history.failDays}</span>
+        </section>
+      )}
 
       {today && (
         <>
@@ -91,7 +183,7 @@ export function QcCardPage() {
             </div>
           </section>
 
-          <section aria-label="近 14 天">
+          <section aria-label="近 14 天" style={{ marginBottom: 20 }}>
             <h2 style={{ fontSize: 16 }}>近 {days!.length} 天</h2>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ borderCollapse: 'collapse', fontSize: 13, minWidth: '100%' }}>
@@ -120,6 +212,89 @@ export function QcCardPage() {
           </section>
         </>
       )}
+
+      <section aria-label="金标准范例" style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 10 }}>
+          <h2 style={{ fontSize: 16, margin: 0 }}>金标准范例（{goldStandards.length}）</h2>
+          <span style={{ fontSize: 12, color: '#6b7280' }}>用于校准故事线、文档与综合判断评分漂移</span>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          <select value={kind} onChange={(e) => setKind(e.target.value as GoldStandardItem['kind'])} style={{ fontSize: 12, padding: '4px 6px' }}>
+            <option value="storyline">故事线</option>
+            <option value="document">文档</option>
+            <option value="synthesis">综合判断</option>
+          </select>
+          <input
+            value={targetId}
+            onChange={(e) => setTargetId(e.target.value)}
+            placeholder="目标 ID / Key"
+            style={{ fontSize: 12, padding: '4px 8px', width: 160 }}
+          />
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="范例标题"
+            style={{ fontSize: 12, padding: '4px 8px', flex: '1 1 180px' }}
+          />
+          <input
+            value={expectedScore}
+            onChange={(e) => setExpectedScore(e.target.value)}
+            placeholder="期望分(0-5)"
+            style={{ fontSize: 12, padding: '4px 8px', width: 90 }}
+          />
+          <select value={expectedTier} onChange={(e) => setExpectedTier(e.target.value as 'high' | 'mid' | 'low')} style={{ fontSize: 12, padding: '4px 6px' }}>
+            <option value="high">high</option>
+            <option value="mid">mid</option>
+            <option value="low">low</option>
+          </select>
+          <input
+            value={rubricNotes}
+            onChange={(e) => setRubricNotes(e.target.value)}
+            placeholder="评判依据（可选）"
+            style={{ fontSize: 12, padding: '4px 8px', flex: '1 1 180px' }}
+          />
+          <button type="button" onClick={addGoldStandard} disabled={savingGold || !targetId.trim() || !title.trim()} style={{ fontSize: 12 }}>
+            {savingGold ? '保存中…' : '添加/更新范例'}
+          </button>
+        </div>
+
+        {goldStandards.length === 0 ? (
+          <div style={{ fontSize: 13, color: '#6b7280' }}>暂无金标准范例，可在上方录入基准条目。</div>
+        ) : (
+          <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid #e5e7eb' }}>类型</th>
+                <th style={{ textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid #e5e7eb' }}>标题 / Target</th>
+                <th style={{ textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid #e5e7eb' }}>期望分 / 档位</th>
+                <th style={{ textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid #e5e7eb' }}>依据</th>
+                <th style={{ textAlign: 'right', padding: '6px 8px', borderBottom: '1px solid #e5e7eb' }}>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {goldStandards.map((item) => (
+                <tr key={item.id}>
+                  <td style={{ padding: '6px 8px', borderBottom: '1px solid #f3f4f6' }}>{item.kind}</td>
+                  <td style={{ padding: '6px 8px', borderBottom: '1px solid #f3f4f6' }}>
+                    <div style={{ fontWeight: 500 }}>{item.title}</div>
+                    <div style={{ fontSize: 11, color: '#6b7280' }}>{item.target_id}</div>
+                  </td>
+                  <td style={{ padding: '6px 8px', borderBottom: '1px solid #f3f4f6' }}>
+                    {item.expected_score ?? '—'} / {item.expected_tier ?? '—'}
+                  </td>
+                  <td style={{ padding: '6px 8px', borderBottom: '1px solid #f3f4f6', color: '#4b5563' }}>
+                    {item.rubric_notes || '—'}
+                  </td>
+                  <td style={{ padding: '6px 8px', borderBottom: '1px solid #f3f4f6', textAlign: 'right' }}>
+                    <button type="button" onClick={() => removeGoldStandard(item.id)} style={{ fontSize: 12 }}>删除</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
     </div>
   );
 }
