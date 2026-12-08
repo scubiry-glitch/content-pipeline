@@ -20,6 +20,7 @@ const FILES = [
   '010-stakeholder-escalation.sql',
   '011-l4-dirty.sql',
   '012-planning-items.sql',
+  '013-say-do-audits.sql',
   '048-ceo-l4-incremental.sql',
   '049-confidentiality-and-egress-audit.sql',
 ] as const;

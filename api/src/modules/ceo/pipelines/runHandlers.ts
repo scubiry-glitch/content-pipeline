@@ -26,6 +26,7 @@ import {
   type L4Fingerprint,
 } from '../l4/incremental.js';
 import { wsFilterClause } from '../shared/wsFilter.js';
+import { runSayDoAudit } from '../rooms/compass/sayDoRun.js';
 
 export type CeoAxis = 'g1' | 'g2' | 'g3' | 'g4' | 'g5';
 
@@ -731,6 +732,10 @@ const HANDLERS: Record<string, Handler> = {
   // 'boardroom-annotations' 复数版保留，给老 enqueue 调用方
   'boardroom-annotations': handleG4Annotations,
   'panorama-aggregate': handleG5,
+  // 罗盘 · 言行对账（房间标志 AI 功能 P5-1）：workspace 级
+  'compass-say-do': (deps, run) => run.workspace_id
+    ? runSayDoAudit(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
+    : Promise.resolve({ ok: false, result: null, error: '[say-do] 缺 workspace_id' }),
 
   // ─── Legacy 数字命名 (向后兼容, 通过 metadata.kind 内部分流) ─
   g1: handleG1,
