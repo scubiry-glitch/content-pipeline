@@ -34,6 +34,7 @@ import { getDomainCausality, getLineCausality } from '../storylines/causalityRep
 import { explainLineCausality, getDomainCausalGraph } from '../storylines/causalityExplain.js';
 import { domainSharedMembers, prepareSubjectCausality, subjectCausality } from '../storylines/subjectCausality.js';
 import { assignStorylineTopic, readStorylineEvidence } from '../storylines/topics.js';
+import { readStorylineGoal, upsertStorylineGoal } from '../storylines/goalStore.js';
 import { readStorylineDiagnostics } from '../storylines/diagnosticRepository.js';
 import { readAggregation } from '../storylines/aggregationRepository.js';
 import { routerLlm } from '../storylines/routerLlm.js';
@@ -185,4 +186,20 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
     renameSubjectEntry(db, ws, z.string().uuid().parse(req.params.id), z.object({ name: nodeName }).parse(req.body).name)));
   app.patch<{ Params: { id: string } }>('/subjects/:id/domain', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) =>
     moveSubjectToDomain(db, ws, z.string().uuid().parse(req.params.id), z.object({ domainId: nodeName }).parse(req.body).domainId)));
+
+  // A3.4 故事线目标读写与人工确认（confirmed=true 后重跑不覆盖）
+  app.get<{ Params: { id: string } }>('/storylines/:id/goal', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
+    const key = z.string().trim().min(1).max(200).parse(req.params.id);
+    return { goal: await readStorylineGoal(db, ws, key) };
+  }));
+  app.patch<{ Params: { id: string } }>('/storylines/:id/goal', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
+    const key = z.string().trim().min(1).max(200).parse(req.params.id);
+    const body = z.object({ goal: z.string().trim().min(1).max(2000), confirmed: z.boolean().default(true) }).parse(req.body);
+    return upsertStorylineGoal(db, ws, key, {
+      goal: body.goal,
+      confirmed: body.confirmed,
+      source: 'manual',
+      updatedBy: req.auth?.user?.id ?? 'manual',
+    });
+  }));
 }

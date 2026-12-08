@@ -1,0 +1,106 @@
+// A3.4 故事线列表（专题 / 时间流）与详情 8 视图组件单测
+import { describe, it, expect } from 'vitest';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  STORYLINE_DETAIL_TABS,
+  sortStorylines,
+  sortStorylineMembersByTime,
+  type StorylineDetailData,
+} from './storylinesModel';
+import { StorylineDetailView } from './StorylineDetailView';
+
+function sampleDetail(): StorylineDetailData {
+  return {
+    key: 'line-jsb',
+    label: '江苏银行支付通道合作',
+    subjectIds: ['s1'],
+    topicId: 't1',
+    fixed: true,
+    facet: null,
+    groupIds: [],
+    memberCount: 2,
+    status: 'active',
+    flags: ['active'],
+    signal: { count: 2, high: 2, score5: 4.5, tier: 'high' },
+    content: { qualified: true, reasons: [] },
+    members: [
+      { kind: 'document', id: 'doc-2', title: '二期协议草案', at: '2026-11-20T08:00:00Z', origins: ['o1'] },
+      { kind: 'meeting_question', id: 'q-1', title: '授信范围如何界定？', at: '2026-11-10T08:00:00Z', origins: ['o1'] },
+    ],
+    origins: [{ key: 'o1', label: '原始路由' }],
+  };
+}
+
+describe('A3.4 故事线模型', () => {
+  it('详情视图严格包含 8 个页签（不含 A4.6 信息图）', () => {
+    expect(STORYLINE_DETAIL_TABS.map((t) => t.key)).toEqual([
+      'overview',
+      'timeline',
+      'causality',
+      'members',
+      'fiveW2H',
+      'consensus',
+      'factCheck',
+      'relatedDocs',
+    ]);
+  });
+
+  it('sortStorylines 区分专题视图（高分/厚证据优先）与时间流视图（活跃优先）', () => {
+    const list = [
+      { key: 'a', label: 'A', memberCount: 2, status: 'new' as const, flags: ['new' as const], signal: { count: 2, high: 0, score5: 2.5, tier: 'low' as const }, content: { qualified: false, reasons: [] }, subjectIds: [], topicId: null, fixed: false, facet: null, groupIds: [] },
+      { key: 'b', label: 'B', memberCount: 8, status: 'active' as const, flags: ['active' as const], signal: { count: 8, high: 4, score5: 4.6, tier: 'high' as const }, content: { qualified: true, reasons: [] }, subjectIds: [], topicId: null, fixed: true, facet: null, groupIds: [] },
+    ];
+    expect(sortStorylines(list, 'topic').map((l) => l.key)).toEqual(['b', 'a']);
+    expect(sortStorylines(list, 'stream').map((l) => l.key)).toEqual(['b', 'a']);
+  });
+
+  it('sortStorylineMembersByTime 按时间升序排列成员', () => {
+    const ordered = sortStorylineMembersByTime(sampleDetail().members);
+    expect(ordered.map((m) => m.id)).toEqual(['q-1', 'doc-2']);
+  });
+});
+
+describe('A3.4 StorylineDetailView 组件渲染', () => {
+  it('概览视图展示全部 8 个页签与已确认目标防覆盖标记', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(StorylineDetailView, {
+        detail: sampleDetail(),
+        activeTab: 'overview',
+        onSelectTab: () => {},
+        goal: {
+          line_key: 'line-jsb',
+          goal: '2026Q4 完成支付通道签约',
+          confirmed: true,
+          source: 'manual',
+          updated_at: '2026-12-08T00:00:00Z',
+        },
+        causalityEdges: [],
+        consensusItems: [],
+        onSaveGoal: () => {},
+      }),
+    );
+
+    for (const tab of STORYLINE_DETAIL_TABS) {
+      expect(html).toContain(tab.label);
+    }
+    expect(html).toContain('2026Q4 完成支付通道签约');
+    expect(html).toContain('人工已确认 · 重跑不覆盖');
+  });
+
+  it('相关文档视图仅列出 document 类型成员且包含节点链接', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(StorylineDetailView, {
+        detail: sampleDetail(),
+        activeTab: 'relatedDocs',
+        onSelectTab: () => {},
+        goal: null,
+        causalityEdges: [],
+        consensusItems: [],
+        onSaveGoal: () => {},
+      }),
+    );
+    expect(html).toContain('二期协议草案');
+    expect(html).not.toContain('授信范围如何界定');
+  });
+});

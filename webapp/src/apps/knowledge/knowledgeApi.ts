@@ -3,8 +3,9 @@
 
 import { API_KEY, BASE_URL } from '../../api/client';
 import type { ViewMeta } from '../../shared/viewMeta';
-import type { KnowledgeGraphData } from './graphModel';
+import type { GraphLineSummary, KnowledgeGraphData } from './graphModel';
 import type { KnowledgePivotData, KnowledgeSourceKind, PivotDimension } from './pivotModel';
+import type { StorylineDetailData, StorylineGoalView } from './storylinesModel';
 
 export interface KnowledgeViewResponse<T> {
   data: T;
@@ -78,6 +79,38 @@ export const knowledgeApi = {
   },
   assignStorylineTopic(storylineId: string, topicId: string | null) {
     return get(`/storylines/${encodeURIComponent(storylineId)}/topic`, 'PATCH', { topicId });
+  },
+  listStorylines(params: { q?: string; source?: KnowledgeSourceKind; scopeId?: string; limit?: number; offset?: number } = {}) {
+    const q = new URLSearchParams();
+    if (params.q) q.set('q', params.q);
+    if (params.source) q.set('source', params.source);
+    if (params.scopeId) q.set('scopeId', params.scopeId);
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.offset) q.set('offset', String(params.offset));
+    const qs = q.toString();
+    return request<KnowledgeViewResponse<{ items: GraphLineSummary[]; total: number; limit: number; offset: number }>>(
+      `/knowledge/storylines${qs ? `?${qs}` : ''}`,
+    );
+  },
+  getStorylineDetail(lineKey: string) {
+    return request<KnowledgeViewResponse<StorylineDetailData>>(`/knowledge/storylines/${encodeURIComponent(lineKey)}`);
+  },
+  getStorylineGoal(lineKey: string) {
+    return get<{ goal: StorylineGoalView | null }>(`/storylines/${encodeURIComponent(lineKey)}/goal`);
+  },
+  saveStorylineGoal(lineKey: string, goal: string, confirmed = true) {
+    return get<{ record: StorylineGoalView; updated: boolean; preserved: boolean }>(
+      `/storylines/${encodeURIComponent(lineKey)}/goal`,
+      'PATCH',
+      { goal, confirmed },
+    );
+  },
+  getStorylineCausality(storylineId: string) {
+    return get(`/storylines/${encodeURIComponent(storylineId)}/causality`);
+  },
+  getConsensus(query: string) {
+    const q = new URLSearchParams({ q: query });
+    return get(`/consensus?${q}`);
   },
   getPivot(params: {
     row: PivotDimension;
