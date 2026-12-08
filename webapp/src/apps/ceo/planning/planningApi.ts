@@ -227,10 +227,37 @@ export interface CeoGoalBoardAggregate {
   meta: ViewMeta;
 }
 
+export interface DailyPushSettingsView {
+  source: 'request_override' | 'workspace_setting' | 'env_default' | 'none';
+  enabled: boolean;
+  webhookMasked: string | null;
+  hasWorkspaceWebhook: boolean;
+  chatId: string | null;
+  updatedAt: string | null;
+}
+
 export const ceoPlanningApi = {
   async getGoalBoard(scopeId?: string | null): Promise<CeoGoalBoardAggregate> {
     const qs = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
     return (await callV1<CeoGoalBoardAggregate>('GET', `/ceo/planning/goal-board${qs}`)).data;
+  },
+  async getPushSettings(): Promise<DailyPushSettingsView> {
+    return (await callV1<DailyPushSettingsView>('GET', '/ceo/planning/push/settings')).data;
+  },
+  async savePushSettings(input: { webhookUrl?: string | null; chatId?: string | null; enabled?: boolean }): Promise<DailyPushSettingsView> {
+    return (await callV1<DailyPushSettingsView>('PUT', '/ceo/planning/push/settings', input)).data;
+  },
+  async pushNow(opts?: { scopeId?: string | null; dryRun?: boolean; humanConfirmed?: boolean; confirmationReason?: string }) {
+    const { status, data } = await callV1<any>('POST', '/ceo/planning/push/now', opts ?? {});
+    if (status === 403) {
+      return { blocked: true as const, gate: data.gate as EgressGateInfo, message: String(data.message ?? '') };
+    }
+    return {
+      blocked: false as const,
+      mode: String(data.mode),
+      delivered: Boolean(data.delivered),
+      destinationSource: data.destinationSource as DailyPushSettingsView['source'],
+    };
   },
   async getCommitmentTriage(opts?: { scopeId?: string | null; limit?: number }): Promise<CommitmentTriage> {
     const q = new URLSearchParams();

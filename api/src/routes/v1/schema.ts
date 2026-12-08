@@ -274,6 +274,37 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/ceo/planning/daily-focus/v2': {
+      get: {
+        operationId: 'getCeoDailyFocusV2',
+        parameters: [
+          { name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+          { name: 'refresh', in: 'query', schema: { type: 'boolean' } },
+        ],
+        responses: {
+          200: { description: 'Versioned ceo.daily_focus.v2 report with per-item synthesis, rule fallback, and confidence' },
+        },
+      },
+    },
+    '/api/v1/ceo/planning/push/settings': {
+      get: {
+        operationId: 'getCeoDailyPushSettingsV1',
+        responses: { 200: { description: 'Resolved daily push webhook/chat source priority (masked)' } },
+      },
+      put: {
+        operationId: 'saveCeoDailyPushSettingsV1',
+        responses: { 200: { description: 'Updated workspace daily push configuration' } },
+      },
+    },
+    '/api/v1/ceo/planning/push/now': {
+      post: {
+        operationId: 'pushCeoDailyFocusNowV1',
+        responses: {
+          200: { description: 'Immediate push via resolved source priority and egress gate' },
+          403: { description: 'Blocked by secret egress gate' },
+        },
+      },
+    },
     '/api/v1/commitments/{id}/status': {
       patch: {
         operationId: 'setCommitmentStatus',

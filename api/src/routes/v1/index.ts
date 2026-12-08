@@ -12,6 +12,11 @@ import {
   getPlanningBundle, getCeoPlanningGoalBoard, agendaCommand, AgendaError, saveAgendaItem, type GetPlanningOptions,
   pushDailyFocusToFeishu,
   exportPlanningMarkdown,
+  synthesizeDailyFocusReport,
+  maskWebhookUrl,
+  resolvePushDestination,
+  readWorkspacePushSettings,
+  saveWorkspacePushSettings,
 } from '../../modules/ceo/index.js';
 import {
   readL3View,
@@ -394,6 +399,86 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
       const q = (request.query as Record<string, string | undefined>) ?? {};
       if (!wsId) return getCeoPlanningGoalBoard(db, null, { scopeId: q.scopeId ?? null });
       return inPlanningWorkspace(wsId, (conn) => getCeoPlanningGoalBoard(conn, wsId, { scopeId: q.scopeId ?? null }));
+    });
+
+    // A5.3 版本化每日焦点（逐个生成再汇总 + 规则兜底 + 置信度）
+    fastify.get('/ceo/planning/daily-focus/v2', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const q = (request.query as Record<string, string | undefined>) ?? {};
+      const bundle = await readPlan(wsId, {
+        scopeId: q.scopeId ?? null,
+        forceRefresh: q.refresh === '1' || q.refresh === 'true',
+      });
+      return synthesizeDailyFocusReport(bundle);
+    });
+
+    // A5.3 推送设置（Webhook 来源优先级与脱敏读取）与立即推送
+    fastify.get('/ceo/planning/push/settings', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(422).send({ error: 'Workspace Required', code: 'NO_WORKSPACE' });
+      const wsSettings = await readWorkspacePushSettings(db, wsId);
+      const resolved = resolvePushDestination({}, wsSettings);
+      return {
+        source: resolved.source,
+        enabled: resolved.enabled,
+        webhookMasked: maskWebhookUrl(resolved.webhookUrl),
+        hasWorkspaceWebhook: Boolean(wsSettings.webhookUrl),
+        chatId: resolved.chatId,
+        updatedAt: wsSettings.updatedAt ?? null,
+      };
+    });
+
+    fastify.put('/ceo/planning/push/settings', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(422).send({ error: 'Workspace Required', code: 'NO_WORKSPACE' });
+      const body = (request.body ?? {}) as { webhookUrl?: string | null; chatId?: string | null; enabled?: boolean };
+      const saved = await saveWorkspacePushSettings(db, wsId, body);
+      const resolved = resolvePushDestination({}, saved);
+      return {
+        source: resolved.source,
+        enabled: resolved.enabled,
+        webhookMasked: maskWebhookUrl(resolved.webhookUrl),
+        hasWorkspaceWebhook: Boolean(saved.webhookUrl),
+        chatId: resolved.chatId,
+        updatedAt: saved.updatedAt ?? null,
+      };
+    });
+
+    fastify.post('/ceo/planning/push/now', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(422).send({ error: 'Workspace Required', code: 'NO_WORKSPACE' });
+      const body = (request.body ?? {}) as {
+        scopeId?: string | null;
+        chatId?: string | null;
+        webhookUrl?: string | null;
+        dryRun?: boolean;
+        humanConfirmed?: boolean;
+        confirmationReason?: string | null;
+      };
+      const wsSettings = await readWorkspacePushSettings(db, wsId);
+      const resolved = resolvePushDestination({ webhookUrl: body.webhookUrl, chatId: body.chatId }, wsSettings);
+      const bundle = await readPlan(wsId, { scopeId: body.scopeId ?? null });
+      const actor = request.auth?.user?.email || request.auth?.user?.id || 'api-key';
+      try {
+        const result = await pushDailyFocusToFeishu(db, {
+          workspaceId: wsId,
+          bundle,
+          chatId: resolved.chatId,
+          webhookUrl: resolved.webhookUrl,
+          dryRun: body.dryRun ?? resolved.source === 'none',
+          actorId: actor,
+          humanConfirmed: Boolean(body.humanConfirmed),
+          confirmedBy: body.humanConfirmed ? actor : null,
+          confirmationReason: body.confirmationReason ?? null,
+          appBaseUrl: process.env.APP_BASE_URL ?? null,
+        });
+        return { ...result, destinationSource: resolved.source };
+      } catch (e) {
+        if (e instanceof EgressBlockedError) {
+          return reply.code(403).send({ error: 'Egress Blocked', code: e.code, message: e.message, gate: e.gate });
+        }
+        throw e;
+      }
     });
 
     fastify.put<{ Params: { key: string } }>('/ceo/planning/items/:key', async (request, reply) => {

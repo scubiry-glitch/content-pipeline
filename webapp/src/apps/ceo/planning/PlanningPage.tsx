@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AgendaPanel, PlanActions } from './AgendaPanel';
 import { CommitmentTriagePanel } from './CommitmentTriagePanel';
+import { DailyPushSettingsPanel } from './DailyPushSettingsPanel';
 import { GoalBoardPanel } from './GoalBoardPanel';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
@@ -264,6 +265,7 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
           await save(`manual:goal-${lineKey}`, { state: 'planned', title, nextStep });
         } : undefined}
       />
+      {canSave && <DailyPushSettingsPanel scopeId={scopeId} onPushed={(m) => setToast(m)} />}
       {canSave && <CommitmentTriagePanel scopeId={scopeId} today={today} onChanged={onTriageChanged} />}
 
       {/* 主体双栏 */}
