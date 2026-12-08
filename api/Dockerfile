@@ -20,6 +20,7 @@ COPY dist ./dist
 # meeting-notes：initDatabase 在运行时读取 001–009 SQL（dist 不含 src）
 COPY src/modules/meeting-notes/migrations ./meeting-notes-migrations
 COPY src/modules/content-library/migrations ./content-library-migrations
+COPY src/db/migrations/050-kernel-registry.sql ./kernel-migrations/
 COPY src/modules/ceo/migrations ./ceo-migrations
 COPY src/db/migrations/048-ceo-l4-incremental.sql src/db/migrations/049-confidentiality-and-egress-audit.sql ./ceo-migrations/
 
