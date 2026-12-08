@@ -15,7 +15,12 @@ import {
   KbStorylineSummaryCard,
 } from './KbStorylineEnhancements';
 import { formatPivotCellLabel, type KnowledgeSourceKind } from './pivotModel';
-import { storiesApi, type Detail as RichStorylineDetail, type StoryContext } from './storiesApi';
+import {
+  storiesApi,
+  type Detail as RichStorylineDetail,
+  type StoryContext,
+  type StreamEvent,
+} from './storiesApi';
 import { StorylineDetailView } from './StorylineDetailView';
 import {
   sortStorylines,
@@ -27,6 +32,18 @@ import {
   type StorylineListMode,
 } from './storylinesModel';
 
+const STREAM_DOT_COLOR: Record<KnowledgeSourceKind, string> = {
+  document: 'var(--kb-series-2, #2563eb)',
+  meeting_question: 'var(--kb-series-1, #059669)',
+  discussion: 'var(--kb-series-3, #d97706)',
+};
+
+const STREAM_SOFT_BG: Record<KnowledgeSourceKind, string> = {
+  document: 'var(--kb-accent-soft, #eff6ff)',
+  meeting_question: 'var(--kb-sage-soft, #ecfdf5)',
+  discussion: 'var(--kb-amber-soft, #fef3c7)',
+};
+
 export function StorylinesPage() {
   const { basePath } = useKnowledgeShell();
   const { workspaceId } = useWorkspaceContext();
@@ -37,41 +54,78 @@ export function StorylinesPage() {
     sourceParam === 'document' || sourceParam === 'meeting_question' || sourceParam === 'discussion'
       ? sourceParam
       : '';
+  const tierParam = params.get('tier');
+  const tier: '' | 'high' | 'mid' | 'low' =
+    tierParam === 'high' || tierParam === 'mid' || tierParam === 'low' ? tierParam : '';
+  const scopeId = params.get('scopeId') || undefined;
+  const rawPage = Number(params.get('page') ?? 1);
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
   const [q, setQ] = useState(params.get('q') ?? '');
+
+  const storyCtx: StoryContext | null = useMemo(
+    () => (workspaceId ? { workspaceId, scopeId, source: source || undefined } : null),
+    [workspaceId, scopeId, source],
+  );
 
   const [items, setItems] = useState<GraphLineSummary[]>([]);
   const [total, setTotal] = useState(0);
+  const [streamEvents, setStreamEvents] = useState<StreamEvent[]>([]);
+  const [streamTotal, setStreamTotal] = useState(0);
   const [meta, setMeta] = useState<ViewMeta | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
-    knowledgeApi
-      .listStorylines({ q: q.trim() || undefined, source: source || undefined, limit: 100 })
-      .then((res) => {
-        if (cancelled) return;
-        setItems(res.data.items);
-        setTotal(res.data.total);
-        setMeta(res.meta);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(String(e?.message ?? e));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+
+    if (mode === 'stream' && storyCtx) {
+      storiesApi
+        .list(storyCtx, true, q.trim(), tier, (page - 1) * 30, controller.signal)
+        .then((res) => {
+          if (cancelled || controller.signal.aborted) return;
+          setStreamEvents((res.data.items as StreamEvent[]) ?? []);
+          setStreamTotal(res.data.total ?? 0);
+          setMeta(res.meta);
+        })
+        .catch((e) => {
+          if (!cancelled && !controller.signal.aborted) setError(String(e?.message ?? e));
+        })
+        .finally(() => {
+          if (!cancelled && !controller.signal.aborted) setLoading(false);
+        });
+    } else {
+      knowledgeApi
+        .listStorylines({ q: q.trim() || undefined, source: source || undefined, limit: 100 })
+        .then((res) => {
+          if (cancelled) return;
+          setItems(res.data.items);
+          setTotal(res.data.total);
+          setMeta(res.meta);
+        })
+        .catch((e) => {
+          if (!cancelled) setError(String(e?.message ?? e));
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [workspaceId, q, source]);
+  }, [workspaceId, storyCtx, mode, q, source, tier, page]);
 
-  const ordered = useMemo(() => sortStorylines(items, mode), [items, mode]);
+  const ordered = useMemo(() => {
+    const filtered = tier ? items.filter((l) => l.signal.tier === tier) : items;
+    return sortStorylines(filtered, mode);
+  }, [items, tier, mode]);
 
   const updateParam = (key: string, val: string | null) => {
     const next = new URLSearchParams(params);
+    if (key !== 'page') next.delete('page');
     if (!val) next.delete(key);
     else next.set(key, val);
     setParams(next, { replace: false });
@@ -84,11 +138,14 @@ export function StorylinesPage() {
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>故事线列表</h1>
           <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
-            支持「专题视图」与「时间流视图」双模式切换，点击进入 8 视图故事线详情页。
+            支持「专题视图」与「时间流视图（按发生时间纵向展开来源脉络）」双模式切换，点击进入 8 视图故事线详情页。
           </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/storylines']} compact />
+          <Link to={`${basePath}/timeline`} style={{ fontSize: 13, color: 'var(--kb-accent, #1d4ed8)', textDecoration: 'none' }}>
+            泳道时间轴 →
+          </Link>
           <Link to={`${basePath}/graph`} style={{ fontSize: 13, color: 'var(--kb-accent, #1d4ed8)', textDecoration: 'none' }}>
             图谱树 →
           </Link>
@@ -133,10 +190,10 @@ export function StorylinesPage() {
         <input
           type="search"
           aria-label="搜索故事线"
-          placeholder="按故事线标题筛选…"
+          placeholder={mode === 'stream' ? '按来源标题或关键词筛选…' : '按故事线标题筛选…'}
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 240, fontSize: 13 }}
+          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 220, fontSize: 13 }}
         />
 
         <select
@@ -151,54 +208,260 @@ export function StorylinesPage() {
           <option value="discussion">群讨论</option>
         </select>
 
-        <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginLeft: 'auto' }}>共 {total} 条故事线</span>
+        <select
+          aria-label="信号等级筛选"
+          value={tier}
+          onChange={(e) => updateParam('tier', e.target.value || null)}
+          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13, background: 'var(--kb-surface, #fff)' }}
+        >
+          <option value="">全部信号</option>
+          <option value="high">高信号</option>
+          <option value="mid">中信号</option>
+          <option value="low">低信号</option>
+        </select>
+
+        <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginLeft: 'auto' }}>
+          {mode === 'stream' ? `共 ${streamTotal} 个时间流来源` : `共 ${tier ? ordered.length : total} 条故事线`}
+        </span>
       </div>
 
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 12 }}>加载失败：{error}</div>}
-      {loading && items.length === 0 && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
-      {!loading && !error && ordered.length === 0 && (
-        <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, border: '1px dashed var(--kb-line, #d1d5db)', borderRadius: 8, padding: 20, textAlign: 'center' }}>
-          当前工作区暂无匹配的故事线。
-        </div>
+      {loading && (mode === 'stream' ? streamEvents.length === 0 : items.length === 0) && (
+        <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: mode === 'topic' ? 'repeat(auto-fill, minmax(340px, 1fr))' : '1fr', gap: 12 }}>
-        {ordered.map((line) => (
-          <Link
-            key={line.key}
-            to={`${basePath}/storylines/${encodeURIComponent(line.key)}`}
-            style={{
-              display: 'block',
-              textDecoration: 'none',
-              color: 'inherit',
-              border: '1px solid var(--kb-line, #e5e7eb)',
-              borderRadius: 10,
-              padding: 14,
-              background: 'var(--kb-surface, #fff)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-              <strong style={{ fontSize: 15, color: 'var(--kb-ink, #111827)' }}>{line.label}</strong>
-              <span style={{ fontSize: 12, color: 'var(--kb-accent, #1d4ed8)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                {line.signal.score5.toFixed(1)} 分
-              </span>
+      {mode === 'stream' ? (
+        <>
+          {!loading && !error && streamEvents.length === 0 && (
+            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, border: '1px dashed var(--kb-line, #d1d5db)', borderRadius: 10, padding: 24, textAlign: 'center', background: 'var(--kb-surface, #fff)' }}>
+              当前筛选条件下暂无时间流记录。
             </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-              {line.flags.map((f) => (
-                <span key={f} style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: 'var(--kb-surface-2, #f3f4f6)', color: 'var(--kb-ink-2, #374151)' }}>
-                  {DIAGNOSTIC_BY_KEY[f]?.label ?? f}
-                </span>
-              ))}
-              <span style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: 'var(--kb-accent-soft, #eff6ff)', color: 'var(--kb-accent, #1d4ed8)' }}>
-                {formatPivotCellLabel('signalTier', line.signal.tier)}
-              </span>
+          )}
+
+          {streamEvents.length > 0 && (
+            <section
+              aria-label="故事线时间流"
+              style={{
+                border: '1px solid var(--kb-line, #e5e7eb)',
+                borderRadius: 12,
+                padding: '16px 16px 14px',
+                background: 'var(--kb-surface, #fff)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14, paddingBottom: 10, borderBottom: '1px solid var(--kb-line-soft, #f3f4f6)', fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
+                <span>按来源发生时间倒序排列 · 点击标题进入节点详情，点击标签进入故事线</span>
+                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                  {(['document', 'meeting_question', 'discussion'] as const).map((k) => (
+                    <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: STREAM_DOT_COLOR[k], display: 'inline-block' }} />
+                      {formatPivotCellLabel('nodeType', k)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' }}>
+                {streamEvents.map((ev, idx) => {
+                  const isLast = idx === streamEvents.length - 1;
+                  const dotColor = STREAM_DOT_COLOR[ev.kind] ?? 'var(--kb-accent, #2563eb)';
+                  const softBg = STREAM_SOFT_BG[ev.kind] ?? 'var(--kb-accent-soft, #eff6ff)';
+                  return (
+                    <li
+                      key={ev.key}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(74px, 94px) 24px 1fr',
+                        gap: '0 10px',
+                        alignItems: 'stretch',
+                      }}
+                    >
+                      <time
+                        style={{
+                          paddingTop: 10,
+                          textAlign: 'right',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          fontVariantNumeric: 'tabular-nums',
+                          color: ev.at ? 'var(--kb-ink-2, #4b5563)' : 'var(--kb-ink-3, #6b7280)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {ev.at ? ev.at.slice(0, 10) : '日期未记录'}
+                      </time>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <span
+                          style={{
+                            width: 11,
+                            height: 11,
+                            borderRadius: '50%',
+                            background: dotColor,
+                            border: '2px solid var(--kb-surface, #fff)',
+                            boxShadow: '0 0 0 2px var(--kb-line, #e5e7eb)',
+                            marginTop: 13,
+                            flexShrink: 0,
+                          }}
+                        />
+                        {!isLast && (
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              width: 2,
+                              flex: 1,
+                              minHeight: 22,
+                              background: 'var(--kb-line, #e5e7eb)',
+                              marginTop: 4,
+                            }}
+                          />
+                        )}
+                      </div>
+
+                      <div
+                        style={{
+                          marginBottom: isLast ? 0 : 12,
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          border: '1px solid var(--kb-line-soft, #f3f4f6)',
+                          borderLeft: `3px solid ${dotColor}`,
+                          background: 'var(--kb-surface-2, #f9fafb)',
+                          minWidth: 0,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+                          <span style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: softBg, color: dotColor, fontWeight: 600 }}>
+                            {formatPivotCellLabel('nodeType', ev.kind)}
+                          </span>
+                          {ev.signalTier && (
+                            <span style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: 'var(--kb-surface, #fff)', border: '1px solid var(--kb-line, #e5e7eb)', color: 'var(--kb-ink-2, #4b5563)' }}>
+                              {formatPivotCellLabel('signalTier', ev.signalTier)}
+                            </span>
+                          )}
+                          {ev.pinned && (
+                            <span style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: 'var(--kb-amber-soft, #fef3c7)', color: 'var(--kb-amber, #b45309)', fontWeight: 600 }}>
+                              关键
+                            </span>
+                          )}
+                        </div>
+
+                        <Link
+                          to={`${basePath}/nodes/${encodeURIComponent(ev.id)}?kind=${encodeURIComponent(ev.kind)}`}
+                          style={{
+                            display: 'inline-block',
+                            fontSize: 14,
+                            fontWeight: 600,
+                            color: 'var(--kb-ink, #111827)',
+                            textDecoration: 'none',
+                            lineHeight: 1.45,
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
+                          {ev.title || ev.id}
+                        </Link>
+
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                          {ev.lines.length > 0 ? (
+                            ev.lines.map((l) => (
+                              <Link
+                                key={l.key}
+                                to={`${basePath}/storylines/${encodeURIComponent(l.key)}`}
+                                style={{
+                                  fontSize: 11.5,
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                  background: 'var(--kb-accent-soft, #eff6ff)',
+                                  color: 'var(--kb-accent, #1d4ed8)',
+                                  textDecoration: 'none',
+                                  fontWeight: 500,
+                                }}
+                              >
+                                {l.label} →
+                              </Link>
+                            ))
+                          ) : (
+                            <span style={{ fontSize: 11.5, color: 'var(--kb-ink-3, #6b7280)' }}>待归属</span>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {(streamTotal > 30 || page > 1) && (
+                <nav aria-label="时间流分页" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--kb-line-soft, #f3f4f6)', fontSize: 12 }}>
+                  <span style={{ color: 'var(--kb-ink-3, #6b7280)' }}>
+                    第 {page} 页 · 共 {streamTotal} 条
+                  </span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      disabled={page <= 1 || loading}
+                      onClick={() => updateParam('page', page - 1 <= 1 ? null : String(page - 1))}
+                      style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)', color: 'var(--kb-ink, #111827)', cursor: page <= 1 ? 'default' : 'pointer', opacity: page <= 1 ? 0.5 : 1 }}
+                    >
+                      上一页
+                    </button>
+                    <button
+                      type="button"
+                      disabled={page * 30 >= streamTotal || loading}
+                      onClick={() => updateParam('page', String(page + 1))}
+                      style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)', color: 'var(--kb-ink, #111827)', cursor: page * 30 >= streamTotal ? 'default' : 'pointer', opacity: page * 30 >= streamTotal ? 0.5 : 1 }}
+                    >
+                      下一页
+                    </button>
+                  </div>
+                </nav>
+              )}
+            </section>
+          )}
+        </>
+      ) : (
+        <>
+          {!loading && !error && ordered.length === 0 && (
+            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, border: '1px dashed var(--kb-line, #d1d5db)', borderRadius: 8, padding: 20, textAlign: 'center' }}>
+              当前工作区暂无匹配的故事线。
             </div>
-            <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginTop: 8 }}>
-              {line.memberCount} 份证据（高信号 {line.signal.high}） · {line.content.qualified ? '内容达标' : '待补厚'}
-            </div>
-          </Link>
-        ))}
-      </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12 }}>
+            {ordered.map((line) => (
+              <Link
+                key={line.key}
+                to={`${basePath}/storylines/${encodeURIComponent(line.key)}`}
+                style={{
+                  display: 'block',
+                  textDecoration: 'none',
+                  color: 'inherit',
+                  border: '1px solid var(--kb-line, #e5e7eb)',
+                  borderRadius: 10,
+                  padding: 14,
+                  background: 'var(--kb-surface, #fff)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                  <strong style={{ fontSize: 15, color: 'var(--kb-ink, #111827)' }}>{line.label}</strong>
+                  <span style={{ fontSize: 12, color: 'var(--kb-accent, #1d4ed8)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                    {line.signal.score5.toFixed(1)} 分
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                  {line.flags.map((f) => (
+                    <span key={f} style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: 'var(--kb-surface-2, #f3f4f6)', color: 'var(--kb-ink-2, #374151)' }}>
+                      {DIAGNOSTIC_BY_KEY[f]?.label ?? f}
+                    </span>
+                  ))}
+                  <span style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: 'var(--kb-accent-soft, #eff6ff)', color: 'var(--kb-accent, #1d4ed8)' }}>
+                    {formatPivotCellLabel('signalTier', line.signal.tier)}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginTop: 8 }}>
+                  {line.memberCount} 份证据（高信号 {line.signal.high}） · {line.content.qualified ? '内容达标' : '待补厚'}
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
