@@ -3,7 +3,7 @@
  *
  * 1. 硬门槛（ratchet，只减不增）：
  *    - api/src/modules/meeting-notes/router.ts <= 5074
- *    - api/src/modules/meeting-notes/runs/runEngine.ts <= 2986
+ *    - api/src/modules/meeting-notes/runs/runEngine.ts <= 2929（2026-12-08 拆出 runEngineHelpers.ts）
  *    - api/src/modules/content-library/ContentLibraryEngine.ts <= 3000
  * 2. 软告警（不阻断 CI）：
  *    - 扫描 api/src/modules 与 api/src/kernel 下超过 400 行的 TS 文件，输出告警统计，
@@ -20,7 +20,7 @@ const SRC_ROOT = path.resolve(__dirname, '../../../src');
 
 export const MEGA_FILE_LINE_CEILINGS: Readonly<Record<string, number>> = {
   'modules/meeting-notes/router.ts': 5074,
-  'modules/meeting-notes/runs/runEngine.ts': 2986,
+  'modules/meeting-notes/runs/runEngine.ts': 2929,
   'modules/content-library/ContentLibraryEngine.ts': 3000,
 };
 
