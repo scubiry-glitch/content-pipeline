@@ -10,6 +10,7 @@ import { normalizeQuoteText } from './stage4.js';
 import type { Stage5Result } from './stage5.js';
 
 type Axis = 'title' | 'participants' | 'topics' | 'tensions' | 'beliefs';
+const qualityGateVersion = 'staged-quality@v3';
 type CheckState = 'passed' | 'needs_review' | 'not_observed' | 'insufficient_source' | 'read_error' | 'skipped';
 interface Check { state: CheckState; reasons: string[]; counts: Record<string, number>; turns: number[] }
 export interface QualityGateInput {
@@ -22,7 +23,7 @@ export interface QualityGateInput {
   writeStatus: Stage5Result['stats']['analysis'] | 'disabled';
 }
 export interface QualityGateResult {
-  version: 'staged-quality@v2';
+  version: typeof qualityGateVersion;
   runId: string;
   meetingId: string;
   workspaceId: string | null;
@@ -187,7 +188,7 @@ async function readCheck(fn: () => Promise<Check>): Promise<Check> {
   try { return await fn(); } catch { return check('read_error', ['view_read_failed']); }
 }
 export async function checkMeetingQuality(db: DatabaseAdapter, input: QualityGateInput): Promise<QualityGateResult> {
-  const result: QualityGateResult = { version: 'staged-quality@v2', runId: input.runId, meetingId: input.meetingId, workspaceId: input.workspaceId,
+  const result: QualityGateResult = { version: qualityGateVersion, runId: input.runId, meetingId: input.meetingId, workspaceId: input.workspaceId,
     sourceHash: input.sourceHash, pageVersion: null, checkedAt: new Date().toISOString(), level: 'error', checks: all('read_error', 'asset_read_failed'),
     repair: input.stage3?.stats.evidenceRepair ?? null };
   if (input.writeStatus !== 'written') {
