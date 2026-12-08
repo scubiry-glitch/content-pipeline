@@ -26,7 +26,7 @@ export async function getFormationSnapshot(
   const sql = `SELECT id::text, scope_id::text, week_start, formation_data, conflict_temp, computed_at
                  FROM ceo_formation_snapshots
                 WHERE ${where.join(' AND ')}
-                ORDER BY week_start DESC
+                ORDER BY week_start DESC, computed_at DESC NULLS LAST
                 LIMIT 1`;
   const r = await deps.db.query(sql, params);
   if (r.rows.length === 0) return { snapshot: null, computedAt: null };
@@ -107,7 +107,7 @@ export async function getWarRoomDashboard(
            FROM ceo_formation_snapshots
           WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
             AND ${wsFilterClause(2)}
-          ORDER BY week_start DESC LIMIT 1`,
+          ORDER BY week_start DESC, computed_at DESC NULLS LAST LIMIT 1`,
         [scopeId ?? null, workspaceId],
       );
       const row = r.rows[0];

@@ -378,8 +378,8 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
               按人物汇总待回应关切分布（实测）
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              {groups.map((g) => (
-                <div key={g.directorId} style={{ display: 'grid', gridTemplateColumns: '90px 1fr 54px', gap: 8, alignItems: 'center', fontSize: 11.5 }}>
+              {groups.map((g, idx) => (
+                <div key={`${g.directorId}-${idx}`} style={{ display: 'grid', gridTemplateColumns: '90px 1fr 54px', gap: 8, alignItems: 'center', fontSize: 11.5 }}>
                   <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: '#F0E8D6' }}>{g.name}</span>
                   <div style={{ height: 6, background: 'rgba(240,232,214,0.08)', borderRadius: 3, overflow: 'hidden' }}>
                     <div style={{ width: `${Math.max(6, ((g.pendingCount || g.totalRaised) / maxCount) * 100)}%`, height: '100%', background: g.warn ? '#D4A84B' : '#8C8275', borderRadius: 3 }} />
@@ -394,9 +394,9 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
 
           {/* 关切卡片 + 就地回应/归档 */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {groups.map((d) => (
+            {groups.map((d, idx) => (
               <div
-                key={d.directorId}
+                key={`${d.directorId}-${idx}`}
                 style={{
                   padding: '10px 12px',
                   background: d.warn

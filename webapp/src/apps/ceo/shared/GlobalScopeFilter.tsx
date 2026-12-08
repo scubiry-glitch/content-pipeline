@@ -40,7 +40,8 @@ const AXIS_LABEL: Record<Axis, string> = {
 // 写入时机: (1) 首次自动套用后  (2) 用户点 ✕ 清除 (= 明确表示要"全部")
 const AUTO_PICK_SENTINEL_KEY = 'ceo:scopes:auto-picked:v1';
 
-export function GlobalScopeFilter() {
+export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light' } = {}) {
+  const isLight = theme === 'light';
   const [params, setParams] = useSearchParams();
   const [scopes, setScopes] = useState<ScopeRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -181,8 +182,8 @@ export function GlobalScopeFilter() {
     <div
       style={{
         flexShrink: 0,
-        background: 'rgba(217,184,142,0.04)',
-        borderBottom: '1px solid rgba(217,184,142,0.15)',
+        background: isLight ? 'rgba(31,46,61,0.03)' : 'rgba(217,184,142,0.04)',
+        borderBottom: isLight ? '1px solid #D8CFBF' : '1px solid rgba(217,184,142,0.15)',
         fontFamily: 'var(--sans)',
       }}
     >
@@ -200,9 +201,11 @@ export function GlobalScopeFilter() {
           onClick={() => setExpanded((v) => !v)}
           style={{
             padding: '4px 10px',
-            background: expanded ? 'rgba(217,184,142,0.12)' : 'transparent',
-            border: '1px solid rgba(217,184,142,0.4)',
-            color: '#D9B88E',
+            background: expanded
+              ? (isLight ? 'rgba(62,110,140,0.12)' : 'rgba(217,184,142,0.12)')
+              : (isLight ? '#fff' : 'transparent'),
+            border: isLight ? '1px solid #C8BCA8' : '1px solid rgba(217,184,142,0.4)',
+            color: isLight ? '#2C4A5E' : '#D9B88E',
             fontFamily: 'var(--mono)',
             fontSize: 10.5,
             borderRadius: 4,
@@ -212,16 +215,16 @@ export function GlobalScopeFilter() {
         >
           {expanded ? '▾ 收起 scope' : '▸ 范围筛选'}
         </button>
-        <span style={{ color: 'rgba(232,227,216,0.55)', fontSize: 10.5 }}>{summary}</span>
+        <span style={{ color: isLight ? 'rgba(26,46,61,0.68)' : 'rgba(232,227,216,0.55)', fontSize: 10.5 }}>{summary}</span>
         {autoPickHint && (
           <span
             style={{
               padding: '2px 8px',
               fontSize: 9.5,
               fontFamily: 'var(--mono)',
-              color: '#A6CC9A',
-              background: 'rgba(166,204,154,0.10)',
-              border: '1px solid rgba(166,204,154,0.35)',
+              color: isLight ? '#2E6B46' : '#A6CC9A',
+              background: isLight ? 'rgba(46,107,70,0.08)' : 'rgba(166,204,154,0.10)',
+              border: isLight ? '1px solid rgba(46,107,70,0.35)' : '1px solid rgba(166,204,154,0.35)',
               borderRadius: 4,
               letterSpacing: 0.2,
             }}
@@ -244,9 +247,9 @@ export function GlobalScopeFilter() {
                     style={{
                       padding: '2px 8px',
                       borderRadius: 99,
-                      background: k ? `${k.tone}20` : 'transparent',
-                      border: `1px solid ${k ? k.tone : 'rgba(232,227,216,0.18)'}`,
-                      color: k?.tone ?? 'rgba(232,227,216,0.7)',
+                      background: k ? (isLight ? `${k.tone}18` : `${k.tone}20`) : 'transparent',
+                      border: `1px solid ${k ? k.tone : (isLight ? '#C8BCA8' : 'rgba(232,227,216,0.18)')}`,
+                      color: isLight ? '#1F2E3D' : (k?.tone ?? 'rgba(232,227,216,0.7)'),
                       fontSize: 10,
                       whiteSpace: 'nowrap',
                     }}
@@ -256,7 +259,7 @@ export function GlobalScopeFilter() {
                 );
               })}
             {selected.size > 4 && (
-              <span style={{ color: 'rgba(232,227,216,0.45)', fontSize: 10 }}>+{selected.size - 4}</span>
+              <span style={{ color: isLight ? 'rgba(26,46,61,0.55)' : 'rgba(232,227,216,0.45)', fontSize: 10 }}>+{selected.size - 4}</span>
             )}
             <button
               onClick={async () => {

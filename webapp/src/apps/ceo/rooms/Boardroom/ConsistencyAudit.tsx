@@ -112,9 +112,9 @@ export function ConsistencyAudit() {
               <div style={{ fontSize: 13, lineHeight: 1.55, color: 'rgba(240,232,214,0.9)' }}>{f.text}</div>
               {f.evidence.length > 0 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                  {f.evidence.map((e) => (
+                  {Array.from(new Map(f.evidence.map((ev) => [ev.meetingId, ev])).values()).map((e, eIdx) => (
                     <button
-                      key={e.meetingId}
+                      key={`${e.meetingId}-${eIdx}`}
                       onClick={() => navigate(`/meeting/${e.meetingId}/a`)}
                       title={e.note ? `${e.title}\n${e.note}` : e.title}
                       style={{ border: '1px solid rgba(212,168,75,0.35)', background: 'rgba(212,168,75,0.06)', color: '#F3D27A', borderRadius: 3, padding: '2px 8px', fontSize: 11.5, cursor: 'pointer', maxWidth: 250, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}

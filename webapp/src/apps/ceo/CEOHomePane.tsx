@@ -296,15 +296,10 @@ function RoomCard({ room, pulse, isSaved, saving, dirtyItems, hovered, onHover, 
       <RoomVisual kind={room.id} color={room.tone} />
 
       <div style={{ position: 'relative', zIndex: 2 }}>
-        {dirtyItems.some((d) => d.room === room.slug) && (
-          <div style={{ position: 'absolute', top: -4, right: 0 }}>
-            <CeoDirtyBadge room={room.slug} items={dirtyItems} />
-          </div>
-        )}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <span style={{ fontSize: 22 }}>{room.icon}</span>
-            <div>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+            <span style={{ fontSize: 22, flexShrink: 0 }}>{room.icon}</span>
+            <div style={{ minWidth: 0 }}>
               <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 19, fontWeight: 600, lineHeight: 1.15 }}>
                 {room.label}
               </div>
@@ -313,11 +308,16 @@ function RoomCard({ room, pulse, isSaved, saving, dirtyItems, hovered, onHover, 
               </div>
             </div>
           </div>
-          {dateTag && (
-            <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: room.ink, opacity: 0.5 }}>
-              {dateTag}
-            </span>
-          )}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
+            {dirtyItems.some((d) => d.room === room.slug) && (
+              <CeoDirtyBadge room={room.slug} items={dirtyItems} />
+            )}
+            {dateTag && (
+              <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: room.ink, opacity: 0.55 }}>
+                {dateTag}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* 真实标志 AI 一句话结论 */}

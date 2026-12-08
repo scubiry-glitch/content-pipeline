@@ -327,38 +327,45 @@ export function Balcony() {
         <path d="M 0 200 Q 300 150 600 180 T 1200 170 L 1200 200 L 0 200 Z" fill="#9A856B" />
       </svg>
 
-      <button
-        onClick={() => navigate('/ceo/internal/ceo')}
+      <GlobalScopeFilter />
+
+      {/* 顶部返回与新鲜度条：走正常文档流，不与范围筛选条重叠 */}
+      <div
         style={{
-          position: 'absolute',
-          top: 24,
-          left: 36,
-          fontFamily: 'var(--mono)',
-          fontSize: 11,
-          letterSpacing: '0.18em',
-          color: 'rgba(232,220,196,0.65)',
-          textTransform: 'uppercase',
-          padding: '6px 14px',
-          border: '1px solid rgba(217,184,142,0.3)',
-          borderRadius: 3,
-          background: 'rgba(217,184,142,0.05)',
-          cursor: 'pointer',
-          zIndex: 10,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          padding: '14px 36px 0',
+          position: 'relative',
+          zIndex: 5,
         }}
       >
-        ← 回到 CEO 主页
-      </button>
-      <div style={{ position: 'absolute', top: 26, right: 36, zIndex: 10 }}>
+        <button
+          onClick={() => navigate('/ceo/internal/ceo')}
+          style={{
+            fontFamily: 'var(--mono)',
+            fontSize: 11,
+            letterSpacing: '0.18em',
+            color: 'rgba(232,220,196,0.72)',
+            textTransform: 'uppercase',
+            padding: '6px 14px',
+            border: '1px solid rgba(217,184,142,0.3)',
+            borderRadius: 3,
+            background: 'rgba(217,184,142,0.05)',
+            cursor: 'pointer',
+          }}
+        >
+          ← 回到 CEO 主页
+        </button>
         <FreshnessBadge room="balcony" style={{ marginLeft: 0 }} />
       </div>
-
-      <GlobalScopeFilter />
 
       <main
         style={{
           maxWidth: 720,
           margin: '0 auto',
-          padding: '80px 36px 200px',
+          padding: '32px 36px 110px',
           textAlign: 'center',
           position: 'relative',
           zIndex: 2,
@@ -826,32 +833,56 @@ export function Balcony() {
             先跳过
           </button>
         </div>
+
+        {/* 抽屉触发：收起时置于正文下方，避免悬浮遮挡问题卡片 */}
+        {!drawerOpen && (
+          <div style={{ marginTop: 40, display: 'flex', justifyContent: 'center' }}>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              style={{
+                padding: '10px 28px',
+                background: 'rgba(15,14,21,0.9)',
+                color: '#D9B88E',
+                border: '1px solid rgba(217,184,142,0.35)',
+                borderRadius: 6,
+                fontFamily: 'var(--mono)',
+                fontSize: 11,
+                letterSpacing: '0.15em',
+                cursor: 'pointer',
+              }}
+            >
+              数据底 · 这一周的痕迹 ▲
+            </button>
+          </div>
+        )}
       </main>
 
-      {/* 抽屉触发 */}
-      <button
-        onClick={() => setDrawerOpen(!drawerOpen)}
-        style={{
-          position: 'fixed',
-          bottom: drawerOpen ? 'calc(100% - 70px)' : 0,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          padding: '10px 28px',
-          background: '#0F0E15',
-          color: '#D9B88E',
-          border: '1px solid rgba(217,184,142,0.3)',
-          borderBottom: drawerOpen ? '1px solid rgba(217,184,142,0.3)' : 'none',
-          borderRadius: '6px 6px 0 0',
-          fontFamily: 'var(--mono)',
-          fontSize: 11,
-          letterSpacing: '0.15em',
-          cursor: 'pointer',
-          zIndex: 99,
-          transition: 'bottom 400ms ease',
-        }}
-      >
-        数据底 · 这一周的痕迹 {drawerOpen ? '▼' : '▲'}
-      </button>
+      {/* 抽屉展开后的顶部收起触发 */}
+      {drawerOpen && (
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(false)}
+          style={{
+            position: 'fixed',
+            bottom: 'calc(100% - 70px)',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            padding: '10px 28px',
+            background: '#0F0E15',
+            color: '#D9B88E',
+            border: '1px solid rgba(217,184,142,0.3)',
+            borderRadius: '6px 6px 0 0',
+            fontFamily: 'var(--mono)',
+            fontSize: 11,
+            letterSpacing: '0.15em',
+            cursor: 'pointer',
+            zIndex: 99,
+          }}
+        >
+          数据底 · 这一周的痕迹 ▼
+        </button>
+      )}
 
       {/* 抽屉 */}
       {drawerOpen && (

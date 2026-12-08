@@ -257,7 +257,7 @@ export function Compass() {
         </button>
       </header>
 
-      <GlobalScopeFilter />
+      <GlobalScopeFilter theme="light" />
 
       {/* main grid */}
       <main
