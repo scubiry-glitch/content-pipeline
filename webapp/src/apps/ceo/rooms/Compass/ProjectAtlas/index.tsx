@@ -4,7 +4,10 @@
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useWorkspaceContext } from '../../../../../shared/workspaceContext';
 import { fetchProjectAtlas, ATLAS_FALLBACK, type AtlasData, type AtlasStar } from './_atlasApi';
+import { AtlasDecisionEchoes, AtlasTensions } from './EvidencePanels';
+import './atlas.css';
 
 const HEALTH_FILL: Record<AtlasStar['health'], string> = {
   healthy: 'rgba(79,179,169,0.35)',
@@ -20,6 +23,12 @@ const HEALTH_STROKE: Record<AtlasStar['health'], string> = {
 };
 
 export function ProjectAtlas() {
+  const { workspaceId, loading } = useWorkspaceContext();
+  if (loading) return <p role="status">正在读取工作区…</p>;
+  return <AtlasView key={workspaceId} />;
+}
+
+function AtlasView() {
   const navigate = useNavigate();
   const [data, setData] = useState<AtlasData>(ATLAS_FALLBACK);
   const [loaded, setLoaded] = useState(false);
@@ -40,6 +49,7 @@ export function ProjectAtlas() {
 
   return (
     <div
+      className="project-atlas"
       style={{
         minHeight: '100vh',
         background: '#0E1A1A',
@@ -49,14 +59,13 @@ export function ProjectAtlas() {
       }}
     >
       <header
+        className="atlas-header"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          padding: '18px 36px',
           borderBottom: '1px solid rgba(79,179,169,0.18)',
           background: 'rgba(14,26,26,0.85)',
-          position: 'sticky',
           top: 0,
           zIndex: 5,
         }}
@@ -106,8 +115,8 @@ export function ProjectAtlas() {
         </div>
 
         <div
+          className="atlas-header-summary"
           style={{
-            flex: 1,
             textAlign: 'center',
             fontFamily: 'var(--serif)',
             fontStyle: 'italic',
@@ -154,11 +163,10 @@ export function ProjectAtlas() {
       </header>
 
       <main
+        className="atlas-panels"
         style={{
           display: 'grid',
-          gridTemplateColumns: '1.4fr 1fr',
           gap: 20,
-          padding: '24px 36px 50px',
           maxWidth: 1480,
           margin: '0 auto',
         }}
@@ -211,17 +219,12 @@ export function ProjectAtlas() {
           <MilestoneRiver stars={data.stars} />
         </Block>
 
-        <Block num="④ decision echo" title="决策回声" meta="链接 ceo_strategic_echos">
-          <Placeholder>
-            决策回声列表 — 列出最近 5 条 ceo_strategic_echos 行（hypothesis ↔ fact ↔ fate）。
-            数据已 seed (5 条)，待接 /api/v1/ceo/compass/echos UI 后渲染。
-          </Placeholder>
+        <Block num="④ decision echo" title="决策回声" meta="最近更新的 5 条判断">
+          <AtlasDecisionEchoes />
         </Block>
 
-        <Block num="⑤ tensions" title="张力网格" meta="项目间分歧与对垒">
-          <Placeholder>
-            待接 mn_judgments + ceo_director_concerns 跨项目张力图。
-          </Placeholder>
+        <Block num="⑤ tensions" title="张力网络" meta="项目 × 参与人">
+          <AtlasTensions />
         </Block>
 
         <Block num="⑥ verdict" title="救活 vs 安乐死" meta="高风险项目处置建议" spanFull>
@@ -591,11 +594,11 @@ interface BlockProps {
 function Block({ num, title, meta, tall, spanFull, children }: BlockProps) {
   return (
     <section
+      className="atlas-block"
       style={{
         background: 'rgba(0,0,0,0.25)',
         border: '1px solid rgba(79,179,169,0.18)',
         borderRadius: 4,
-        padding: '20px 22px',
         gridRow: tall ? 'span 2' : undefined,
         gridColumn: spanFull ? '1 / -1' : undefined,
         minHeight: tall ? 580 : undefined,

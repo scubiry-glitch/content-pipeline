@@ -25,6 +25,7 @@ import {
   restoreStrategicLine,
 } from './service.js';
 import { getProjectAtlas } from './atlas.js';
+import { getAtlasEchoes, getAtlasTensionGrid, getAtlasTensionRecords } from './atlasEvidence.js';
 import { readLineTargets, saveLineTargets } from './lineTargets.js';
 import { getLatestSayDo } from './sayDoRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
@@ -103,6 +104,19 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const { scopeId } = (request.query ?? {}) as { scopeId?: string };
       return getProjectAtlas(engine.deps, wsId, scopeId);
+    });
+
+    fastify.get('/atlas/echoes', request => getAtlasEchoes(engine.deps.db, currentWorkspaceId(request)));
+    fastify.get('/atlas/tensions', request => getAtlasTensionGrid(engine.deps.db, currentWorkspaceId(request)));
+    fastify.get<{ Querystring: { projectId?: string; personId?: string } }>('/atlas/tensions/records', {
+      schema: { querystring: {
+        type: 'object',
+        properties: { projectId: { type: 'string', format: 'uuid' }, personId: { type: 'string', format: 'uuid' } },
+        dependencies: { projectId: ['personId'], personId: ['projectId'] },
+      } },
+    }, request => {
+      const { projectId, personId } = request.query;
+      return getAtlasTensionRecords(engine.deps.db, currentWorkspaceId(request), projectId && personId ? { projectId, personId } : undefined);
     });
 
     // ─── samples-s 对齐：5 个新 GET endpoint ───────────────────

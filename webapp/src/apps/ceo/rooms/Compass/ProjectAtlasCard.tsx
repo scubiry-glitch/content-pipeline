@@ -66,7 +66,7 @@ export function ProjectAtlasCard({ stats = ATLAS_STATS }: Props) {
           }}
         >
           从"方向"切到"项目":每个项目作为星体,看哪个最危险、哪个该停、哪个该加注。
-          星图 / 濒危看板 / 里程碑长河 / 决策回声 / 张力网格 / 救活 vs 安乐死。
+          星图 / 濒危看板 / 里程碑长河 / 决策回声 / 张力网络 / 救活 vs 安乐死。
         </div>
         <div style={{ display: 'flex', gap: 24 }}>
           {[
