@@ -94,3 +94,8 @@
 .echo-outcomes button { text-align: left; color: #253f4a; padding: 3px 8px; border: 1px solid transparent; background: none; cursor: pointer; font-size: 14px; }
 .echo-outcomes button[aria-pressed=true] { border-color: #638395; border-radius: 4px; background: #e5eced; }
 .echo-outcomes button:disabled { color: #606a70; cursor: default; }
+
+@media (max-width: 600px) {
+  .compass-room > header > div:nth-child(2) { order: 1; flex: 1 0 100% !important; display: flex; flex-wrap: wrap; align-items: center; justify-content: start; gap: 6px; padding: 0 !important; text-align: left !important; }
+  .compass-room > header > div:nth-child(2) span { margin-left: 0 !important; }
+}
