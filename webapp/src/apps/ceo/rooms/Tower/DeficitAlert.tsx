@@ -5,7 +5,7 @@
 import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { DEFICIT } from './_towerFixtures';
-import { useGlobalScope } from '../../../../prototype/ceo/shared/GlobalScopeFilter';
+import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface DeficitApi {

@@ -10,8 +10,8 @@ import { PromiseTable } from './PromiseTable';
 import { VersionsTabs } from './VersionsTabs';
 import { RebuttalRehearsal } from './RebuttalRehearsal';
 import { ConsistencyAudit } from './ConsistencyAudit';
-import { useSelectedScopes } from '../../../../prototype/ceo/shared/ScopePicker';
-import { GlobalScopeFilter } from '../../../../prototype/ceo/shared/GlobalScopeFilter';
+import { useSelectedScopes } from '../../shared/ScopePicker';
+import { GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
 
 interface DashboardData {

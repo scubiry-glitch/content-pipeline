@@ -3,8 +3,8 @@
 // PR4-PR9 各自替换为完整房间组件
 
 import { useNavigate, useParams } from 'react-router-dom';
-import { findRoomBySlug, PRISM_ROOMS } from '../shared/PrismRegistry';
-import { RoomVisual } from '../shared/RoomVisual';
+import { findRoomBySlug, PRISM_ROOMS } from './shared/PrismRegistry';
+import { RoomVisual } from './shared/RoomVisual';
 
 export function RoomStub() {
   const { room: slug } = useParams<{ room: string }>();

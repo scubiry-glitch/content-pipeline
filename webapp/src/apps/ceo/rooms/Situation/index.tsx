@@ -8,8 +8,8 @@ import { SignalWall } from './SignalWall';
 import { RubricMatrix } from './RubricMatrix';
 import { BlindspotRadar } from './BlindspotRadar';
 import { BLINDSPOTS, HORIZON_TABS } from './_situationFixtures';
-import { useGlobalScope, GlobalScopeFilter } from '../../../../prototype/ceo/shared/GlobalScopeFilter';
-import { buildScopeQuery } from '../../../../prototype/ceo/_apiAdapters';
+import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
+import { buildScopeQuery } from '../../_apiAdapters';
 import { FreshnessBadge } from '../_shared/DataState';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 

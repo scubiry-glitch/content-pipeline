@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ANNOTATIONS } from './_boardroomFixtures';
 import { BindExpertModal } from './BindExpertModal';
-import { RunProgressPanel } from '../../../../prototype/ceo/shared/RunProgressPanel';
+import { RunProgressPanel } from '../../shared/RunProgressPanel';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface RealAnnotation {

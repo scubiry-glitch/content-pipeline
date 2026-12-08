@@ -9,8 +9,8 @@
 //   hover tooltip + 底部解读
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ceoApi } from '../../../../prototype/ceo/_apiAdapters';
-import { EnqueueRunButton } from '../../../../prototype/ceo/shared/EnqueueRunButton';
+import { ceoApi } from '../../_apiAdapters';
+import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 
 interface Echo {
   id: string;

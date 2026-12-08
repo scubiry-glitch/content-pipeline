@@ -4,9 +4,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { KANBAN, type KanbanCard } from './_towerFixtures';
-import { PersonChip } from '../../../../prototype/ceo/shared/PersonChip';
-import { useGlobalScope } from '../../../../prototype/ceo/shared/GlobalScopeFilter';
-import { buildScopeQuery } from '../../../../prototype/ceo/_apiAdapters';
+import { PersonChip } from '../../shared/PersonChip';
+import { useGlobalScope } from '../../shared/GlobalScopeFilter';
+import { buildScopeQuery } from '../../_apiAdapters';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface ApiCommitment {

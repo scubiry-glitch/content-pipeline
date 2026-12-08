@@ -5,8 +5,8 @@
 import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { PULSE_WEEKS } from './_towerFixtures';
-import { useGlobalScope } from '../../../../prototype/ceo/shared/GlobalScopeFilter';
-import { buildScopeQuery } from '../../../../prototype/ceo/_apiAdapters';
+import { useGlobalScope } from '../../shared/GlobalScopeFilter';
+import { buildScopeQuery } from '../../_apiAdapters';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface PulseApi {

@@ -5,8 +5,8 @@
 import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { RUBRIC_DIMS, RUBRIC_ROWS } from './_situationFixtures';
-import { useGlobalScope } from '../../../../prototype/ceo/shared/GlobalScopeFilter';
-import { buildScopeQuery } from '../../../../prototype/ceo/_apiAdapters';
+import { useGlobalScope } from '../../shared/GlobalScopeFilter';
+import { buildScopeQuery } from '../../_apiAdapters';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface RubricApi {

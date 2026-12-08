@@ -4,8 +4,8 @@
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ceoApi, buildScopeQuery } from '../../../../prototype/ceo/_apiAdapters';
-import { useGlobalScope, GlobalScopeFilter } from '../../../../prototype/ceo/shared/GlobalScopeFilter';
+import { ceoApi, buildScopeQuery } from '../../_apiAdapters';
+import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { Astrolabe } from './Astrolabe';
 import { TimePie } from './TimePie';
 import { DriftRadar } from './DriftRadar';

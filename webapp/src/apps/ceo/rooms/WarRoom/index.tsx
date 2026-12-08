@@ -9,8 +9,8 @@ import { SandboxList } from './SandboxList';
 import { ConflictThermo } from './ConflictThermo';
 import { FormationAnalysis } from './FormationAnalysis';
 import { Premortem } from './Premortem';
-import { useGlobalScope, GlobalScopeFilter } from '../../../../prototype/ceo/shared/GlobalScopeFilter';
-import { buildScopeQuery } from '../../../../prototype/ceo/_apiAdapters';
+import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
+import { buildScopeQuery } from '../../_apiAdapters';
 import { FreshnessBadge } from '../_shared/DataState';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 

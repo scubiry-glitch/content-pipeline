@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import { REBUTTALS, type RebuttalCard } from './_boardroomFixtures';
-import { EnqueueRunButton } from '../../../../prototype/ceo/shared/EnqueueRunButton';
+import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface Props {

@@ -13,8 +13,8 @@ import {
   SELF_PROMISES,
   TIME_ROI,
 } from './_balconyFixtures';
-import { useGlobalScope, GlobalScopeFilter } from '../../../../prototype/ceo/shared/GlobalScopeFilter';
-import { buildScopeQuery } from '../../../../prototype/ceo/_apiAdapters';
+import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
+import { buildScopeQuery } from '../../_apiAdapters';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
 import { timePanelsEnabled, visiblePanels } from '../_shared/roomPanels';

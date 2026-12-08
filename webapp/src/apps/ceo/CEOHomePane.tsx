@@ -3,10 +3,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PRISM_ROOMS, type PrismRoom } from '../../prototype/ceo/shared/PrismRegistry';
-import { RoomVisual } from '../../prototype/ceo/shared/RoomVisual';
+import { PRISM_ROOMS, type PrismRoom } from './shared/PrismRegistry';
+import { RoomVisual } from './shared/RoomVisual';
 import { useIsMobile } from '../../prototype/_useIsMobile';
-import { useCeoDirty, CeoDirtyBadge } from '../../prototype/ceo/shared/CeoDirtyBar';
+import { useCeoDirty, CeoDirtyBadge } from './shared/CeoDirtyBar';
 import type { CeoDirtyItem } from '../../api/ceoDirty';
 import { ceoPlanningApi } from './planning/planningApi';
 

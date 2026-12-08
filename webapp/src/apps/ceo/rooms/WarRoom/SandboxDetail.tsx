@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
-import { RunProgressPanel } from '../../../../prototype/ceo/shared/RunProgressPanel';
+import { RunProgressPanel } from '../../shared/RunProgressPanel';
 
 interface SandboxOption {
   id: string;

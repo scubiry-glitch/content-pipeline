@@ -6,8 +6,8 @@ import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SIGNALS, type SignalCard } from './_situationFixtures';
-import { useGlobalScope } from '../../../../prototype/ceo/shared/GlobalScopeFilter';
-import { buildScopeQuery } from '../../../../prototype/ceo/_apiAdapters';
+import { useGlobalScope } from '../../shared/GlobalScopeFilter';
+import { buildScopeQuery } from '../../_apiAdapters';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface ApiSignal {

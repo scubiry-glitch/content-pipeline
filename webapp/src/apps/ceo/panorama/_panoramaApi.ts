@@ -4,7 +4,7 @@
 // 改为从 prototype/meeting/_axisRegistry 派生（消除 service.ts 与本文件双写）。
 // CEO 自己的 g1..g5 产物（转写/rehash/外脑批注/...）由 CEO_PRODUCES 局部维护。
 
-import { ALL_PRODUCES, ALL_CONSUMES } from '../../../meeting/_axisRegistry';
+import { ALL_PRODUCES, ALL_CONSUMES } from '../../../prototype/meeting/_axisRegistry';
 
 export type PrismKind = 'direction' | 'board' | 'coord' | 'team' | 'ext' | 'self';
 

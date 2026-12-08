@@ -4,8 +4,8 @@
 
 import { useEffect, useState } from 'react';
 import { PROMISES } from './_boardroomFixtures';
-import { useSelectedScopes } from '../../../../prototype/ceo/shared/ScopePicker';
-import { PersonChip } from '../../../../prototype/ceo/shared/PersonChip';
+import { useSelectedScopes } from '../../shared/ScopePicker';
+import { PersonChip } from '../../shared/PersonChip';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface ApiPromise {
