@@ -85,6 +85,10 @@ async function pageTexts(buffer: Buffer) {
 export async function extractDocument(format: DocumentFormat, bytes: Buffer) {
   const sections = format === 'pdf' ? await pageTexts(bytes) : format === 'pptx' ? await slideTexts(bytes)
     : (await mammoth.extractRawText({ buffer: bytes })).value.split(/\n\s*\n/);
+  return documentSections(format, sections);
+}
+
+export function documentSections(format: DocumentFormat, sections: string[]) {
   const unit = { pdf: 'page', docx: 'paragraph', pptx: 'slide' } as const;
   const text = sections.join('\n\n').trim();
   if (!text) throw new Error('文档没有可提取的文字');
