@@ -96,9 +96,10 @@ export function EnqueueRunButton({
       )}
       {activeRunId && (
         <RunProgressPanel
+          key={activeRunId}
           runId={activeRunId}
           tone={tone}
-          onCompleted={() => onCompleted?.()}
+          onCompleted={onCompleted}
         />
       )}
     </div>

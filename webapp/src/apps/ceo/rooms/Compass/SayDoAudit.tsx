@@ -1,562 +1,209 @@
-// Compass · 言行对账（CEO 房间标志 AI 功能 P5-1）+ 主线维护（热点一键升为主线、零会议主线一键归档、自动重分类）
-// 数据：GET /api/v1/ceo/compass/say-do、GET /api/v1/ceo/compass/lines
-
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { newUuid } from '../../../../shared/newUuid';
+import { WorkspaceObjectives } from '../../shared/WorkspaceObjectives';
 import { RoomAgendaAction, HeroQuestions, MeetingEvidence } from '../_shared/RoomHeroShared';
-import { EmptyHint } from '../_shared/DataState';
+import { LineTargets, type AuditLine } from './LineTargets';
+import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 
 interface MeetingRef { meetingId: string; title: string; date: string; quote?: string }
-interface Finding { kind: string; severity: 'high' | 'medium' | 'low'; text: string; lineIds?: string[]; evidence: MeetingRef[] }
-interface Hotspot { name: string; meetings: number; evidence: MeetingRef[] }
+interface Finding { kind: string; severity: string; text: string; evidence: MeetingRef[] }
 interface Audit {
-  headline: string | null;
-  questions: Array<{ q: string; finding: string }>;
-  findings: Finding[];
-  lines: Array<{ id: string; name: string; kind: string; meetings: number; share: number }>;
+  headline: string | null; questions: Array<{ q: string; finding: string }>; findings: Finding[]; lines: AuditLine[];
   totals: { meetings: number; mapped: number; mainShare: number; unmappedShare: number };
-  hotspots?: Hotspot[];
-  windowWeeks: number;
-  generatedAt: string;
-  degraded: boolean;
+  hotspots?: Array<{ name: string; meetings: number; evidence: MeetingRef[] }>;
+  windowWeeks: number; generatedAt: string; degraded: boolean;
 }
+type Kind = 'main' | 'branch' | 'drift';
+interface Line { id: string; name: string; kind: Kind; status: string; editable: boolean }
+const label = { main: '主线', branch: '支线', drift: '漂移', retired: '已归档' };
+const base = '/api/v1/ceo/compass/';
+const normalize = (s: string) => s.trim().toLocaleLowerCase();
 
-interface StrategicLineItem {
-  id: string;
-  name: string;
-  kind: 'main' | 'branch' | 'drift';
-  status: 'active' | 'paused' | 'retired';
-  alignment_score: number | null;
-  description: string | null;
-}
-
-const INK = '#2B2620';
-const GOLD = '#B89348';
-const RED = '#A8452F';
-const BLUE = '#3E6E8C';
-const MUTED = 'rgba(43,38,32,0.6)';
-const KIND_COLOR: Record<string, string> = { main: BLUE, branch: GOLD, drift: RED };
-const KIND_LABEL: Record<string, string> = { main: '主线', branch: '支线', drift: '漂移' };
-const pct = (x: number) => `${Math.round((x ?? 0) * 100)}%`;
-
-/** 从旧版缓存的对账文案中兜底提取热点名称（如「集中在「贵阳旅居」」） */
-function extractLegacyHotspotNames(findings: Finding[]): string[] {
-  const names: string[] = [];
-  for (const f of findings) {
-    if (f.kind !== 'unmapped_hotspot') continue;
-    const m = f.text.match(/集中在「([^」]+)」/);
-    if (m?.[1]) names.push(m[1]);
+async function request(path: string, options?: RequestInit) {
+  const response = await fetch(base + path, options);
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data || data.ok === false) {
+    throw Error(data?.message || data?.error || ('请求失败（' + response.status + '），请重试。'));
   }
-  return [...new Set(names)];
+  return data;
+}
+function write(method: string, body?: object): RequestInit {
+  return body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method };
 }
 
 export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) {
   const [audit, setAudit] = useState<Audit | null>(null);
-  const [allLines, setAllLines] = useState<StrategicLineItem[]>([]);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [readError, setReadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [queued, setQueued] = useState(false);
-
-  // 主线维护交互状态
-  const [managerOpen, setManagerOpen] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<
-    | { type: 'promote'; name: string }
-    | { type: 'archiveInactive'; lines: Array<{ id: string; name: string }> }
-    | { type: 'archive'; id: string; name: string }
-    | { type: 'restore'; id: string; name: string }
-    | null
-  >(null);
-  const [busyAction, setBusyAction] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
-  const [newKind, setNewKind] = useState<'main' | 'branch'>('main');
-  const [newDesc, setNewDesc] = useState('');
+  const [kind, setKind] = useState<'main' | 'branch'>('main');
+  const [description, setDescription] = useState('');
+  const [filter, setFilter] = useState<Kind | 'retired'>('main');
+  const [recentId, setRecentId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [notice, setNotice] = useState<{ area: string; text: string; error?: boolean } | null>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const submission = useRef({ payload: '', id: '' });
+  const reload = useCallback(() => setAttempt(n => n + 1), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    setReadError('');
+    Promise.allSettled(['lines', 'say-do'].map(path => request(path, { signal: controller.signal }))).then(([ls, sd]) => {
+      if (controller.signal.aborted) return;
+      if (ls.status === 'fulfilled') setLines(ls.value.items);
+      if (sd.status === 'fulfilled') setAudit(sd.value.audit);
+      const errors = [ls, sd].flatMap((result, i) => result.status === 'rejected' ? [i === 0 ? '战略线清单' : '对账报告'] : []);
+      if (errors.length) setReadError(errors.join('、') + '读取失败');
+      setLoading(false);
+    });
+    return () => controller.abort();
+  }, [attempt]);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    Promise.all([
-      fetch('/api/v1/ceo/compass/say-do').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('/api/v1/ceo/compass/lines').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    ])
-      .then(([sd, ln]) => {
-        setAudit(sd?.audit ?? null);
-        setAllLines(Array.isArray(ln?.items) ? ln.items : []);
-      })
-      .finally(() => setLoading(false));
-  }, []);
-  useEffect(load, [load]);
-
-  const rerun = async () => {
-    setQueued(true);
-    try {
-      await fetch('/api/v1/ceo/compass/say-do/run', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }),
-      });
-      window.setTimeout(() => { load(); setQueued(false); }, 35_000);
-    } catch {
-      setQueued(false);
+  useEffect(() => {
+    if (!loading && typeof location !== 'undefined' && (location.hash === '#line-manager' || location.hash === '#line-targets')) {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
     }
-  };
+  }, [loading]);
 
-  const executeConfirmed = async () => {
-    if (!confirmAction) return;
-    setBusyAction(true);
-    setNotice(null);
-    try {
-      if (confirmAction.type === 'promote') {
-        const res = await fetch('/api/v1/ceo/compass/lines/promote', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: confirmAction.name }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.ok) throw new Error(data?.error || '升级主线失败');
-        setNotice(`已将「${confirmAction.name}」升为战略主线，并已自动刷新时间分配、入队重新归类近期会议。`);
-      } else if (confirmAction.type === 'archiveInactive') {
-        const res = await fetch('/api/v1/ceo/compass/lines/archive-inactive', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids: confirmAction.lines.map(line => line.id) }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || '归档失败');
-        setNotice(`已归档 ${data.archived} 条主线，可在主线维护中恢复。`);
-      } else if (confirmAction.type === 'archive') {
-        const res = await fetch(`/api/v1/ceo/compass/lines/${encodeURIComponent(confirmAction.id)}/archive`, {
-          method: 'POST',
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.ok) throw new Error(data?.error || '归档失败');
-        setNotice(`已归档「${confirmAction.name}」，并已触发会议重新归类。`);
-      } else if (confirmAction.type === 'restore') {
-        const res = await fetch(`/api/v1/ceo/compass/lines/${encodeURIComponent(confirmAction.id)}/restore`, {
-          method: 'POST',
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.ok) throw new Error(data?.error || '恢复失败');
-        setNotice(`已恢复「${confirmAction.name}」，并已触发会议重新归类。`);
-      }
-      setConfirmAction(null);
-      load();
-      onLinesChanged?.();
-    } catch (e: any) {
-      setNotice(`操作失败：${e?.message ?? '请稍后重试'}`);
-    } finally {
-      setBusyAction(false);
+  const active = lines.filter(l => l.status === 'active');
+  const mains = active.filter(l => l.kind === 'main' && l.editable);
+  const samples = new Map(audit?.lines.map(l => [l.id, l]));
+  const starved = mains.filter(l => samples.get(l.id)?.meetings === 0);
+  const names = new Set(active.filter(l => l.kind === 'main').map(l => normalize(l.name)));
+  const candidates = new Map<string, { name: string; reason: string; meetings: number; id?: string; evidence?: MeetingRef[] }>();
+  for (const item of active) {
+    const n = samples.get(item.id)?.meetings ?? 0;
+    if (item.kind !== 'main' && item.editable && n >= 2 && !names.has(normalize(item.name))) {
+      candidates.set(normalize(item.name), { name: item.name, reason: label[item.kind], meetings: n, id: item.id });
     }
-  };
-
-  const handleAddLine = async () => {
-    const trimmed = newName.trim();
-    if (!trimmed) return;
-    setBusyAction(true);
-    setNotice(null);
-    try {
-      const res = await fetch('/api/v1/ceo/compass/lines', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: trimmed, kind: newKind, description: newDesc.trim() || null }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.ok) throw new Error(data?.error || '新增失败');
-      setNewName('');
-      setNewDesc('');
-      setNotice(`已新增${KIND_LABEL[newKind]}「${trimmed}」，并已触发会议重新归类。`);
-      load();
-      onLinesChanged?.();
-    } catch (e: any) {
-      setNotice(`新增失败：${e?.message ?? '请稍后重试'}`);
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
-  const handleChangeKind = async (id: string, kind: 'main' | 'branch' | 'drift') => {
-    setBusyAction(true);
-    setNotice(null);
-    try {
-      const res = await fetch(`/api/v1/ceo/compass/lines/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.ok) throw new Error(data?.error || '调整分类失败');
-      setNotice(`已调整为「${KIND_LABEL[kind]}」，并已触发会议重新归类。`);
-      load();
-      onLinesChanged?.();
-    } catch (e: any) {
-      setNotice(`操作失败：${e?.message ?? '请稍后重试'}`);
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
-  const rerunBtn = (
-    <button
-      onClick={rerun}
-      disabled={queued}
-      style={{ border: `1px solid ${GOLD}`, background: 'transparent', color: INK, padding: '5px 12px', borderRadius: 3, fontSize: 12, cursor: queued ? 'default' : 'pointer', opacity: queued ? 0.6 : 1 }}
-    >
-      {queued ? '对账中，约 30 秒…' : '重新对账'}
-    </button>
-  );
-
-  if (loading && !audit) return <EmptyHint>加载中…</EmptyHint>;
-  if (!audit) {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <EmptyHint>还没有对过账。每周会自动跑一次，也可以现在手动跑。</EmptyHint>
-        {rerunBtn}
-      </div>
-    );
   }
-
-  const activeMainNames = new Set(
-    allLines.filter((l) => l.status === 'active' && l.kind === 'main').map((l) => l.name.trim().toLowerCase()),
-  );
-  const activeLineIds = new Set(allLines.filter((l) => l.status === 'active' && l.kind === 'main').map((l) => l.id));
-
-  // 未归属热点候选（过滤掉已经升为主线的）
-  const hotspotCandidates: Array<{ name: string; meetings?: number }> = (
-    audit.hotspots && audit.hotspots.length > 0
-      ? audit.hotspots.map((h) => ({ name: h.name, meetings: h.meetings }))
-      : extractLegacyHotspotNames(audit.findings).map((name) => ({ name }))
-  ).filter((h) => !activeMainNames.has(h.name.trim().toLowerCase()));
-
-  // 近 N 周 0 场会的活跃主线（可一键归档）
-  const starvedMainlines = audit.lines.filter(
-    (l) => l.kind === 'main' && l.meetings === 0 && activeLineIds.has(l.id),
-  );
-
-  const topLines = audit.lines.filter((l) => l.meetings > 0).slice(0, 6);
-  const maxShare = Math.max(audit.totals.unmappedShare, ...topLines.map((l) => l.share), 0.01);
-
-  const activeLines = allLines.filter((l) => l.status === 'active');
-  const retiredLines = allLines.filter((l) => l.status === 'retired');
-
-  return (
-    <div style={{ color: INK }}>
-      {audit.headline && (
-        <p style={{ fontFamily: 'var(--serif)', fontSize: 22, lineHeight: 1.35, margin: '0 0 16px', fontWeight: 600 }}>{audit.headline}</p>
-      )}
-
-      <div className="ceo-hero-actions">
-        {audit.headline && <RoomAgendaAction slug="compass" generatedAt={audit.generatedAt} />}
-        {rerunBtn}
-      </div>
+  for (const h of audit?.hotspots ?? []) {
+    const key = normalize(h.name);
+    if (!names.has(key) && !candidates.has(key)) {
+      const existing = active.find(l => normalize(l.name) === key);
+      if (!existing || existing.editable) candidates.set(key, { ...h, reason: '未归属的会议热点', id: existing?.id });
+    }
+  }
+  if (!audit?.hotspots) {
+    for (const f of audit?.findings ?? []) {
+      const name = f.kind === 'unmapped_hotspot' && f.text.match(/集中在「([^」]+)」/)?.[1];
+      if (name && !names.has(normalize(name)) && !candidates.has(normalize(name))) {
+        candidates.set(normalize(name), { name, reason: '对账发现的会议热点', meetings: 0, evidence: f.evidence });
+      }
+    }
+  }
+  const recommended = Array.from(candidates.values()).sort((a, b) => b.meetings - a.meetings).slice(0, 3);
+  const list = lines.filter(l => filter === 'retired' ? l.status === 'retired' : l.status === 'active' && l.kind === filter)
+    .sort((a, b) => Number(b.id === recentId) - Number(a.id === recentId));
+  async function mutate(area: string, fn: () => Promise<string>) {
+    if (busy) return;
+    setBusy(true); setNotice(null);
+    try {
+      const text = await fn();
+      setNotice({ area, text }); setConfirm(''); reload(); onLinesChanged?.();
+    } catch (e) {
+      setNotice({ area, text: e instanceof Error ? e.message : '操作失败，请重试。', error: true });
+    } finally { setBusy(false); }
+  }
+  const feedback = (area: string) => notice?.area === area &&
+    <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'compass-error' : 'compass-success'}>{notice.text}</p>;
+  const confirmation = (key: string, caption: string, action: () => void) => confirm === key
+    ? <span className="line-actions"><button disabled={busy} onClick={action}>确认{caption}</button><button disabled={busy} onClick={() => setConfirm('')}>取消</button></span>
+    : <button disabled={busy} onClick={() => setConfirm(key)}>{caption}</button>;
+  function add() {
+    const name = newName.trim();
+    if (!name) return;
+    const existing = active.find(l => l.kind === kind && normalize(l.name) === normalize(name));
+    if (existing) {
+      setFilter(kind); setRecentId(existing.id); setNotice({ area: 'add', text: '已存在同名' + label[kind] + '，已显示在清单首行。' });
+      return;
+    }
+    void mutate('add', async () => {
+      const payload = JSON.stringify([name, kind, description.trim()]);
+      if (submission.current.payload !== payload) submission.current = { payload, id: newUuid() };
+      const data = await request('lines', write('POST', { name, kind, description: description.trim() || null, requestId: submission.current.id }));
+      setLines(previous => [{ id: data.id, name, kind, status: 'active', editable: true }, ...previous.filter(l => l.id !== data.id)]);
+      setFilter(kind); setRecentId(data.id); setNewName(''); setDescription(''); submission.current = { payload: '', id: '' };
+      return '已添加' + label[kind] + '「' + name + '」。';
+    });
+  }
+  return <div className="compass-audit">
+    {readError && <p role="alert">{readError}。 <button onClick={reload}>重新读取</button></p>}
+    {audit ? <>
+      {audit.headline && <p className="audit-headline">{audit.headline}</p>}
       <HeroQuestions questions={audit.questions} />
-
-      {/* 确认栏 */}
-      {confirmAction && (
-        <div
-          style={{
-            marginBottom: 14,
-            padding: '10px 14px',
-            borderRadius: 4,
-            background: 'rgba(62,110,140,0.08)',
-            border: `1px solid ${BLUE}`,
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            fontSize: 13,
-          }}
-        >
-          <span>
-            {confirmAction.type === 'promote' && `确认将热点「${confirmAction.name}」升为战略主线，并自动重新归类近期会议？`}
-            {confirmAction.type === 'archive' && `确认归档战略线「${confirmAction.name}」（可随时恢复），并重新归类会议？`}
-            {confirmAction.type === 'archiveInactive' && `确认归档以下主线？${confirmAction.lines.map(line => line.name).join('、')}。归档后可在主线维护中恢复。`}
-            {confirmAction.type === 'restore' && `确认恢复战略线「${confirmAction.name}」为活跃状态，并重新归类会议？`}
-          </span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              disabled={busyAction}
-              onClick={() => void executeConfirmed()}
-              style={{ padding: '4px 12px', borderRadius: 3, border: 'none', background: BLUE, color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
-            >
-              {busyAction ? '处理中…' : '确认执行'}
-            </button>
-            <button
-              type="button"
-              disabled={busyAction}
-              onClick={() => setConfirmAction(null)}
-              style={{ padding: '4px 12px', borderRadius: 3, border: '1px solid #C8BCA8', background: '#fff', color: INK, fontSize: 12, cursor: 'pointer' }}
-            >
-              取消
-            </button>
-          </div>
-        </div>
-      )}
-
-      {notice && (
-        <div
-          style={{
-            marginBottom: 14,
-            padding: '8px 12px',
-            borderRadius: 4,
-            background: 'rgba(106,154,92,0.12)',
-            border: '1px solid rgba(106,154,92,0.45)',
-            color: '#2F5B25',
-            fontSize: 12.5,
-          }}
-        >
-          {notice}
-        </div>
-      )}
-
-      <details className="ceo-room-details">
-        <summary>会议流向与主线维护</summary>
-        <div className="ceo-findings-grid">
-          {/* 左：三个问题 + 发现 + 一键维护动作 */}
-          <div style={{ minWidth: 0 }}>
-            {starvedMainlines.length > 0 && <button type="button" disabled={busyAction}
-              onClick={() => setConfirmAction({ type: 'archiveInactive', lines: starvedMainlines })}>
-              归档近 {audit.windowWeeks} 周无会议的主线（{starvedMainlines.length} 条）
-            </button>}
-            {audit.degraded && <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>本次问题生成失败，只展示数据发现。</div>}
-            {audit.findings.map((f, i) => (
-              <div key={i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? RED : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 12 }}>
-                <div style={{ fontSize: 13.5, lineHeight: 1.55 }}>{f.text}</div>
-
-                {/* 热点一键升为主线 */}
-                {f.kind === 'unmapped_hotspot' && hotspotCandidates.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                    {hotspotCandidates.map((h) => (
-                      <button
-                        key={h.name}
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => setConfirmAction({ type: 'promote', name: h.name })}
-                        style={{
-                          border: `1px solid ${BLUE}`,
-                          background: 'rgba(62,110,140,0.1)',
-                          color: BLUE,
-                          borderRadius: 3,
-                          padding: '3px 10px',
-                          fontSize: 12,
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ↑ 将「{h.name}」升为主线{h.meetings ? `（${h.meetings} 场）` : ''}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <MeetingEvidence evidence={f.evidence} />
-              </div>
-            ))}
-          </div>
-
-          {/* 右：会议实际流向 + 主线维护入口 */}
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 12, color: MUTED, marginBottom: 8 }}>
-              近 {audit.windowWeeks} 周 {audit.totals.meetings} 场会实际流向 · 主线占 {pct(audit.totals.mainShare)}
-            </div>
-            {[...topLines.map((l) => ({ key: l.id, name: l.name, tag: KIND_LABEL[l.kind] ?? l.kind, color: KIND_COLOR[l.kind] ?? GOLD, n: l.meetings, share: l.share })),
-              { key: '_none', name: '不属于任何战略线', tag: '战略外', color: '#8A8170', n: audit.totals.meetings - audit.totals.mapped, share: audit.totals.unmappedShare }]
-              .sort((a, b) => b.share - a.share)
-              .map((r) => (
-                <div key={r.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 8, alignItems: 'center', marginBottom: 7 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 12.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      <span style={{ color: r.color, fontWeight: 600, marginRight: 6 }}>{r.tag}</span>{r.name}
-                    </div>
-                    <div style={{ height: 6, background: '#EDE6D8', borderRadius: 3, marginTop: 3 }}>
-                      <div style={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', background: r.color, borderRadius: 3 }} />
-                    </div>
-                  </div>
-                  <span style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{r.n} 场</span>
-                </div>
-              ))}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 11.5, color: MUTED }}>
-                {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 对账
-              </span>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  onClick={() => setManagerOpen((v) => !v)}
-                  style={{
-                    border: `1px solid ${BLUE}`,
-                    background: managerOpen ? BLUE : 'rgba(62,110,140,0.08)',
-                    color: managerOpen ? '#fff' : BLUE,
-                    padding: '5px 12px',
-                    borderRadius: 3,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {managerOpen ? '收起主线维护' : `主线维护 (${activeLines.length})`}
-                </button>
-
-              </div>
-            </div>
-          </div>
-        </div>
-      </details>
-
-      {/* 可展开的主线维护面板：新增 / 调整主线支线 / 归档 / 恢复 */}
-      {managerOpen && (
-        <div
-          style={{
-            marginTop: 18,
-            padding: '16px 18px',
-            background: '#fff',
-            border: '1px solid #D8CFBF',
-            borderRadius: 4,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
-            <div style={{ fontFamily: 'var(--serif)', fontSize: 15, fontWeight: 600, color: '#1A2E3D' }}>
-              战略主线清单维护（变更后自动刷新时间饼并重新归类会议）
-            </div>
-            <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: MUTED }}>
-              活跃 {activeLines.length} · 已归档 {retiredLines.length}
-            </span>
-          </div>
-
-          {/* 新增主线表单 */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="新增主线/支线名称（如：贵阳旅居）"
-              style={{ flex: '1 1 200px', padding: '6px 10px', border: '1px solid #C8BCA8', borderRadius: 3, fontSize: 12.5 }}
-            />
-            <select
-              value={newKind}
-              onChange={(e) => setNewKind(e.target.value as 'main' | 'branch')}
-              style={{ padding: '6px 10px', border: '1px solid #C8BCA8', borderRadius: 3, fontSize: 12.5, background: '#fff' }}
-            >
-              <option value="main">战略主线</option>
-              <option value="branch">支线</option>
-            </select>
-            <input
-              type="text"
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-              placeholder="一句话说明（选填）"
-              style={{ flex: '1.5 1 220px', padding: '6px 10px', border: '1px solid #C8BCA8', borderRadius: 3, fontSize: 12.5 }}
-            />
-            <button
-              type="button"
-              disabled={busyAction || !newName.trim()}
-              onClick={() => void handleAddLine()}
-              style={{ padding: '6px 14px', border: 'none', borderRadius: 3, background: BLUE, color: '#fff', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}
-            >
-              + 添加
-            </button>
-          </div>
-
-          {/* 活跃列表 */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
-            {activeLines.map((l) => {
-              const meetingCount = audit.lines.find((al) => al.id === l.id)?.meetings;
-              return (
-                <div
-                  key={l.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    padding: '6px 10px',
-                    background: '#FAF7F0',
-                    border: '1px solid #E4DCCD',
-                    borderRadius: 3,
-                    fontSize: 12.5,
-                  }}
-                >
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <span style={{ color: KIND_COLOR[l.kind] ?? GOLD, fontWeight: 600, marginRight: 6 }}>
-                      [{KIND_LABEL[l.kind] ?? l.kind}]
-                    </span>
-                    <span style={{ fontWeight: 500 }}>{l.name}</span>
-                    {meetingCount != null && (
-                      <span style={{ marginLeft: 8, fontFamily: 'var(--mono)', fontSize: 11, color: meetingCount === 0 ? RED : MUTED }}>
-                        近 {audit.windowWeeks} 周 {meetingCount} 场会
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    {l.kind !== 'main' && (
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => void handleChangeKind(l.id, 'main')}
-                        style={{ padding: '2px 8px', fontSize: 11, borderRadius: 3, border: `1px solid ${BLUE}`, background: '#fff', color: BLUE, cursor: 'pointer' }}
-                      >
-                        升为主线
-                      </button>
-                    )}
-                    {l.kind === 'main' && (
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => void handleChangeKind(l.id, 'branch')}
-                        style={{ padding: '2px 8px', fontSize: 11, borderRadius: 3, border: '1px solid #C8BCA8', background: '#fff', color: MUTED, cursor: 'pointer' }}
-                      >
-                        降为支线
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() => setConfirmAction({ type: 'archive', id: l.id, name: l.name })}
-                      style={{ padding: '2px 8px', fontSize: 11, borderRadius: 3, border: '1px solid #D8CFBF', background: '#fff', color: RED, cursor: 'pointer' }}
-                    >
-                      归档
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* 已归档列表（可随时恢复） */}
-          {retiredLines.length > 0 && (
-            <details style={{ marginTop: 10 }}>
-              <summary style={{ cursor: 'pointer', fontSize: 11.5, color: MUTED }}>
-                已归档战略线（{retiredLines.length} 条，可恢复）
-              </summary>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
-                {retiredLines.map((l) => (
-                  <div
-                    key={l.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '5px 10px',
-                      background: 'rgba(0,0,0,0.02)',
-                      border: '1px dashed #D8CFBF',
-                      borderRadius: 3,
-                      fontSize: 12,
-                      color: MUTED,
-                    }}
-                  >
-                    <span>
-                      [{KIND_LABEL[l.kind] ?? l.kind}] {l.name}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() => setConfirmAction({ type: 'restore', id: l.id, name: l.name })}
-                      style={{ padding: '2px 8px', fontSize: 11, borderRadius: 3, border: '1px solid #C8BCA8', background: '#fff', color: INK, cursor: 'pointer' }}
-                    >
-                      恢复
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </details>
-          )}
-        </div>
-      )}
+    </> : <p>{loading ? '正在读取对账报告…' : '还没有对账报告，可以先添加主线。'}</p>}
+    <div className="ceo-hero-actions">
+      {audit?.headline && <RoomAgendaAction slug="compass" generatedAt={audit.generatedAt} />}
+      <EnqueueRunButton axis="compass-say-do" scopeKind="library" label="重新对账" productName="言行对账" tone="#3E6E8C" metadata={{ force: true }} onCompleted={reload} />
     </div>
-  );
+    {audit && <div className="ceo-findings-grid">
+      <div>{audit.degraded && <p>本次仅生成了数据发现。</p>}{audit.findings.map((f, i) => <div key={i} className="audit-finding">
+        {f.text}<MeetingEvidence evidence={f.evidence} /></div>)}</div>
+      <div><h4>会议实际流向</h4><p className="compass-caption">近 {audit.windowWeeks} 周 · {audit.totals.meetings} 场会 · 主线占 {Math.round(audit.totals.mainShare * 100)}%</p>
+        {[...audit.lines.filter(l => l.meetings > 0).slice(0, 6),
+          { id: 'unmapped', name: '未归属战略线', meetings: audit.totals.meetings - audit.totals.mapped, share: audit.totals.unmappedShare }]
+          .sort((a, b) => b.share - a.share).map(l => <div className="audit-flow" key={l.id}><span>{l.name}</span><small>{l.meetings} 场</small>
+            <div><i style={{ width: (l.share * 100) + '%' }} /></div></div>)}
+        {starved.length > 0 && confirmation('starved', '归档近 ' + audit.windowWeeks + ' 周无会议的主线（' + starved.length + ' 条）', () =>
+          void mutate('starved', async () => {
+            const data = await request('lines/archive-inactive', write('POST', { ids: starved.map(l => l.id) }));
+            return '已归档 ' + data.archived + ' 条主线。';
+          }))}
+        {confirm === 'starved' && <p>{starved.map(l => l.name).join('、')}</p>}{feedback('starved')}
+      </div>
+    </div>}
+    <section id="line-manager" className="compass-section">
+      <h3>主线维护</h3>
+      <form className="line-create" onSubmit={e => { e.preventDefault(); add(); }}>
+        <label>名称<input ref={nameField} value={newName} type="text" onChange={e => setNewName(e.target.value)} placeholder="输入战略线名称" required disabled={busy} /></label>
+        <label>分类<select value={kind} onChange={e => setKind(e.target.value as 'main' | 'branch')} disabled={busy}><option value="main">主线</option><option value="branch">支线</option></select></label>
+        <label>说明（选填）<input value={description} onChange={e => setDescription(e.target.value)} disabled={busy} /></label>
+        <button className="compass-primary" type="submit" disabled={!newName.trim() || busy}>{busy && !notice ? '处理中…' : '添加'}</button>
+      </form>
+      {feedback('add')}
+      {!loading && (!audit || mains.length === 0) && <WorkspaceObjectives existingNames={names} onChoose={objective => {
+        setNewName(objective.objectiveTitle); setKind('main'); setDescription('来源：工作区 OKR · ' + objective.objectiveId);
+        setNotice({ area: 'add', text: '已填入目标，可修改名称和说明后点击添加。' });
+        nameField.current?.focus();
+      }} />}
+      <div className="line-recommend"><h4>推荐升为主线</h4>
+        {recommended.length ? recommended.map(c => <div key={c.name} className="line-suggestion">
+          <div><strong>{c.name}</strong><small>{c.reason}{c.meetings > 0 && ' · 近 ' + audit?.windowWeeks + ' 周 ' + c.meetings + ' 场会'}</small>
+            {c.evidence?.length ? <MeetingEvidence evidence={c.evidence.slice(0, 1)} /> : null}</div>
+          <button disabled={busy} onClick={() => void mutate('promote', async () => {
+            const data = c.id ? await request('lines/' + c.id, write('PATCH', { kind: 'main' }))
+              : await request('lines/promote', write('POST', { name: c.name }));
+            setFilter('main'); setRecentId(c.id ?? data.id); return '已将「' + c.name + '」升为主线。';
+          })}>升为主线</button>
+        </div>) : <p className="compass-caption">{audit ? '本次对账没有新的高频候选。' : '对账后，这里会列出反复投入会议的支线和未归属项目。'}</p>}
+        {feedback('promote')}
+      </div>
+      <div className="line-filters" aria-label="战略线分类">{(['main', 'branch', 'drift', 'retired'] as const).map(k =>
+        <button key={k} type="button" aria-pressed={filter === k} onClick={() => { setFilter(k); setConfirm(''); }}>
+          {label[k]} {lines.filter(l => k === 'retired' ? l.status === 'retired' : l.kind === k && l.status === 'active').length}
+        </button>)}</div>
+      {feedback('list')}
+      <ul className="line-list" key={filter + recentId}>{list.map(l => <li key={l.id} className={l.id === recentId ? 'recent' : ''}>
+        <span>{l.name}</span>
+        {l.editable ? <span className="line-actions">
+          {l.status === 'active' && <button disabled={busy} onClick={() => void mutate('list', async () => {
+            const next = l.kind === 'main' ? 'branch' : 'main';
+            await request('lines/' + l.id, write('PATCH', { kind: next })); setFilter(next); setRecentId(l.id);
+            return '「' + l.name + '」已调整为' + label[next] + '。';
+          })}>{l.kind === 'main' ? '降为支线' : '升为主线'}</button>}
+          {confirmation(l.id, l.status === 'active' ? '归档' : '恢复', () => void mutate('list', async () => {
+            const archive = l.status === 'active';
+            await request('lines/' + l.id + (archive ? '/archive' : '/restore'), write('POST'));
+            setFilter(archive ? 'retired' : l.kind); setRecentId(l.id); return '已' + (archive ? '归档' : '恢复') + '「' + l.name + '」。';
+          }))}
+        </span> : <small>来自共享工作区</small>}
+      </li>)}</ul>
+      {!list.length && <p className="compass-caption">暂无{label[filter]}记录</p>}
+    </section>
+    <LineTargets lines={mains} audit={audit} />
+  </div>;
 }

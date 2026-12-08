@@ -1,3 +1,4 @@
+import './compass.css';
 import { RoomDetails } from '../_shared/RoomHeroShared';
 // Compass 房间 · 方向罗盘 主壳
 // 专注「方向对不对」：言行对账+主线维护、战略星盘、四段时间饼、近 4 周漂移雷达、Project Atlas、战略回响。
@@ -17,7 +18,7 @@ import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
 import { fractionToPercent } from '../_shared/freshnessMath';
 
-interface AstroApi { stars: Array<{ id: string; name: string; kind: 'main'|'branch'|'drift'; alignment_score: number | null; cx: number; cy: number; r: number }>; }
+interface AstroApi { stars: Array<{ id: string; scope_id?: string | null; name: string; kind: 'main'|'branch'|'drift'; alignment_score: number | null; cx: number; cy: number; r: number }>; }
 interface PieApi {
   windowLabel?: string;
   meetingCount?: number;
@@ -34,6 +35,7 @@ interface AtlasApi { active?: number; danger?: number; warn?: number; healthy?: 
 export function Compass() {
   const navigate = useNavigate();
   const forceMock = useForceMock();
+  const [revision, setRevision] = useState(0);
   const [alignment, setAlignment] = useState<number | null>(null);
   const [astroData, setAstroData] = useState<AstroApi | null>(null);
   const [pieData, setPieData] = useState<PieApi | null>(null);
@@ -78,17 +80,7 @@ export function Compass() {
   };
 
   // ─── adapters: API → view shape ───────────────────────────────
-  const astroNodes = (() => {
-    if (forceMock || !astroData?.stars || astroData.stars.length === 0) return undefined;
-    return astroData.stars.map((s) => ({
-      name: s.name,
-      kind: s.kind,
-      share: Math.round((s.alignment_score ?? 0.5) * 100),
-      cx: s.cx,
-      cy: s.cy,
-      r: s.r,
-    }));
-  })();
+  const astroNodes = astroData?.stars.filter(s => !scopeIds.length || (s.scope_id && scopeIds.includes(s.scope_id)));
   const piePropsApi = (() => {
     if (forceMock || !pieData?.segments || !(pieData.totalHours > 0)) return undefined;
     const find = (kind: string) => pieData.segments.find((s) => s.kind === kind)?.pct ?? 0;
@@ -130,7 +122,7 @@ export function Compass() {
   })();
 
   return (
-    <div
+    <div className="compass-room"
       style={{
         minHeight: '100%',
         background: '#F4F1EC',
@@ -260,7 +252,10 @@ export function Compass() {
 
       <GlobalScopeFilter theme="light" />
 
-      {/* main grid */}
+      <nav className="compass-jumps" aria-label="罗盘章节">
+        <a href="#line-manager">主线维护</a><a href="#line-targets">精力分配</a>
+        <a href="#strategy-stars">战略星盘</a><a href="#strategy-echo">战略回响</a>
+      </nav>
       <main
         style={{
           position: 'relative',
@@ -274,15 +269,14 @@ export function Compass() {
         }}
       >
         {/* ⓪ 言行对账 + 主线维护 */}
-        <Block num="⓪ say ↔ do" title="言行对账 · 你说的 vs 你做的" meta="对照战略主线与会议时间" spanFull>
-          <SayDoAudit onLinesChanged={loadAll} />
+        <Block num="⓪ say ↔ do" title="言行对账 · 你说的 vs 你做的" meta="全工作区 · 最近一次对账" spanFull>
+          <SayDoAudit onLinesChanged={() => { setRevision(n => n + 1); loadAll(); }} />
         </Block>
 
         <RoomDetails label="战略星盘、时间分配与项目档案">
           {/* ① 战略星盘 */}
-          <Block num="① astrolabe" title="战略星盘 · 主线 / 支线 / 漂移" meta="指针 = 本周注意力实际朝向" tall>
-            {forceMock || astroNodes ? <Astrolabe nodes={astroNodes} /> : <EmptyHint style={{ height: 480, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
-            <Legend />
+          <Block num="① astrolabe" title="战略星盘 · 主线 / 支线 / 漂移" id="strategy-stars" spanFull>
+            {forceMock || astroNodes?.length ? <Astrolabe nodes={forceMock ? undefined : astroNodes} /> : <EmptyHint >{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
           </Block>
 
           {/* ② 时间分配饼（含未归入主线 + 周初自动回退近 7 天） */}
@@ -291,7 +285,7 @@ export function Compass() {
             title="时间分配 · 战略主线 vs 救火 vs 未归属"
             meta={
               piePropsApi
-                ? `${piePropsApi.windowLabel} · ${piePropsApi.total}h 实测`
+                ? `${piePropsApi.windowLabel} · ${piePropsApi.total}h · 缺时长按 1h 估算`
                 : forceMock
                 ? '本周 · 示例'
                 : '近 7 天 · 无记录'
@@ -319,8 +313,8 @@ export function Compass() {
           <ProjectAtlasCard stats={forceMock ? undefined : (atlasStats ?? { active: 0, danger: 0, warn: 0, healthy: 0 })} />
 
           {/* ⑤ 战略回响 Sankey — 接 ceo_strategic_echos 真数据 */}
-          <Block num="⑤ strategic echo" title="战略回响 · 假设 ↔ 现实" meta="hypothesis ↔ fact ↔ fate" spanFull>
-            <StrategicEchoSankey />
+          <Block num="⑤ strategic echo" id="strategy-echo" title="战略回响 · 假设与事实" spanFull>
+            <StrategicEchoSankey revision={revision} scopeIds={scopeIds} />
           </Block>
 
           {/* 一页纸摘要与历史档案已归位至董事会厅，此处只留直达链接 */}
@@ -369,28 +363,29 @@ interface BlockProps {
   num: string;
   title: string;
   meta?: string;
-  tall?: boolean;
+  id?: string;
   spanFull?: boolean;
   children: React.ReactNode;
 }
 
-function Block({ num, title, meta, tall, spanFull, children }: BlockProps) {
+function Block({ num, title, meta, id, spanFull, children }: BlockProps) {
   return (
-    <section
+    <section id={id} className="compass-block"
       style={{
         background: '#FAF7F0',
         border: '1px solid #D8CFBF',
         borderRadius: 4,
         padding: '22px 24px',
-        gridRow: tall ? 'span 2' : undefined,
+        minWidth: 0,
         gridColumn: spanFull ? '1 / -1' : undefined,
-        minHeight: tall ? 580 : undefined,
+
       }}
     >
       <div
         style={{
           display: 'flex',
           alignItems: 'baseline',
+          flexWrap: 'wrap',
           gap: 12,
           marginBottom: 14,
           paddingBottom: 10,
@@ -435,63 +430,6 @@ function Block({ num, title, meta, tall, spanFull, children }: BlockProps) {
       </div>
       {children}
     </section>
-  );
-}
-
-function Legend() {
-  return (
-    <div
-      style={{
-        display: 'flex',
-        gap: 18,
-        marginTop: 14,
-        flexWrap: 'wrap',
-        fontFamily: 'var(--mono)',
-        fontSize: 10,
-        color: 'rgba(26,46,61,0.62)',
-      }}
-    >
-      <div>
-        <span
-          style={{
-            display: 'inline-block',
-            width: 10,
-            height: 10,
-            borderRadius: '50%',
-            background: '#3E6E8C',
-            marginRight: 6,
-          }}
-        />
-        主线项目 (N 极)
-      </div>
-      <div>
-        <span
-          style={{
-            display: 'inline-block',
-            width: 10,
-            height: 10,
-            borderRadius: '50%',
-            background: '#B89348',
-            marginRight: 6,
-          }}
-        />
-        支线 (E/W)
-      </div>
-      <div>
-        <span
-          style={{
-            display: 'inline-block',
-            width: 10,
-            height: 10,
-            borderRadius: '50%',
-            background: 'rgba(176,90,74,0.5)',
-            border: '1px dashed #B05A4A',
-            marginRight: 6,
-          }}
-        />
-        漂移 (S 极)
-      </div>
-    </div>
   );
 }
 

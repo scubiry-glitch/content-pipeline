@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 export type LineKind = 'main' | 'branch' | 'drift' | string;
 
 export interface SayDoLine { id: string; name: string; kind: LineKind; description: string }
-export interface SayDoMeeting { id: string; title: string; date: string; scopes: string[] }
+export interface SayDoMeeting { id: string; title: string; date: string; scopes: string[]; durationMin?: number | null }
 export interface MeetingRef { meetingId: string; title: string; date: string; quote?: string }
 export interface Overturned {
   counterfactualId: string;
@@ -47,7 +47,7 @@ export interface SayDoHotspot {
 export interface SayDoAudit {
   windowWeeks: number;
   totals: { meetings: number; mapped: number; mainShare: number; unmappedShare: number };
-  lines: Array<{ id: string; name: string; kind: LineKind; meetings: number; share: number }>;
+  lines: Array<{ id: string; name: string; kind: LineKind; meetings: number; share: number; minutes?: number; timedMeetings?: number }>;
   findings: SayDoFinding[];
   overturned: Overturned[];
   /** 未归入任何战略线、但高频开会的项目热点（供罗盘一键“升为主线”） */
@@ -97,8 +97,10 @@ export function buildSayDoAudit(facts: SayDoFacts, assignments: Map<string, stri
   }
   const share = (n: number) => (total > 0 ? n / total : 0);
   const lines = facts.lines.map((l) => {
-    const n = byLine.get(l.id)?.length ?? 0;
-    return { id: l.id, name: l.name, kind: l.kind, meetings: n, share: share(n) };
+    const meetings = byLine.get(l.id) ?? [];
+    const durations = meetings.map(m => m.durationMin).filter((n): n is number => n != null && Number.isFinite(n) && n > 0);
+    return { id: l.id, name: l.name, kind: l.kind, meetings: meetings.length, share: share(meetings.length),
+      timedMeetings: durations.length, minutes: durations.reduce((sum, n) => sum + n, 0) };
   });
   const sumKind = (k: string) => lines.filter((l) => l.kind === k).reduce((a, l) => a + l.meetings, 0);
   const mainMeetings = sumKind('main');
@@ -183,7 +185,7 @@ export function buildSayDoAudit(facts: SayDoFacts, assignments: Map<string, stri
 export function sayDoMemberHash(facts: SayDoFacts): string {
   const canon = JSON.stringify({
     l: facts.lines.map((l) => `${l.id}:${l.kind}`).sort(),
-    m: facts.meetings.map((m) => m.id).sort(),
+    m: facts.meetings.map((m) => [m.id, m.durationMin ?? null].join(':')).sort(),
     o: facts.overturned.map((o) => o.counterfactualId).sort(),
     w: facts.windowWeeks,
   });

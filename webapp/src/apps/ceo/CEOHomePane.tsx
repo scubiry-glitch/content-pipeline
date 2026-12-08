@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { PRISM_ROOMS, findRoomBySlug, type PrismRoom } from './shared/PrismRegistry';
+import { WorkspaceObjectives } from './shared/WorkspaceObjectives';
 import { RoomVisual } from './shared/RoomVisual';
 import { useCeoDirty, CeoDirtyBadge } from './shared/CeoDirtyBar';
 import { agendaState, fetchRoomsPulse, priorityRoom, prismPoints, type RoomsPulse } from './shared/roomPulse';
@@ -61,6 +62,10 @@ export function CEOHomePane() {
     </header>
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">房间概览暂时无法读取。 <button onClick={() => setRevision(n => n + 1)}>重试</button></p>}
+    {pulse && !error && Object.values(pulse.rooms).every(room => !room?.rowId) && <div className="ceo-workspace-start">
+      <p>六室尚未生成分析报告。可以先从本工作区的目标建立主线，再用会议记录对账。</p>
+      <WorkspaceObjectives />
+    </div>}
     {priority && <Link className="ceo-priority" to={HOME + '/' + priority.room}>
       <span>今日先看 <b>{findRoomBySlug(priority.room)?.label}</b></span>
       <strong>{priority.topQuestion || priority.headline}</strong><span aria-hidden="true">→</span>

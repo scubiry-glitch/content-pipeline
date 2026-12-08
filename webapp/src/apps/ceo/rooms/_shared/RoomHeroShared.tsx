@@ -68,18 +68,14 @@ export function HeroQuestions({ questions }: { questions: Array<{ q: string }> }
 }
 
 export function EvidenceDetails({ label, children }: { label: string; children: ReactNode }) {
-  return <details className="ceo-evidence">
+  return <details open className="ceo-evidence">
     <summary>{label}</summary>
     <div>{children}</div>
   </details>;
 }
 
 export function RoomDetails({ label, children }: { label: string; children: ReactNode }) {
-  const [visited, setVisited] = useState(false);
-  return <details className="ceo-room-details" onToggle={event => { if (event.currentTarget.open) setVisited(true); }}>
-    <summary>{label}</summary>
-    {visited && <div className="ceo-room-panels">{children}</div>}
-  </details>;
+  return <section aria-label={label} className="ceo-room-panels">{children}</section>;
 }
 
 interface MeetingRef { meetingId: string; title: string; date: string; note?: string; quote?: string }
@@ -87,7 +83,7 @@ interface MeetingRef { meetingId: string; title: string; date: string; note?: st
 export function MeetingEvidence({ evidence }: { evidence: MeetingRef[] }) {
   const refs = new Map(evidence.filter(e => e.meetingId && !isTestMeeting(e.title)).map(e => [e.meetingId, e]));
   if (!refs.size) return null;
-  return <EvidenceDetails label={`查看依据（${refs.size} 场会）`}>
+  return <EvidenceDetails label={`会议依据（${refs.size} 场会）`}>
     {Array.from(refs.values(), e => <Link key={e.meetingId} to={`/meeting/${e.meetingId}/a`}
       title={e.note || e.quote || e.title}>{formatMeetingChip(e.title, e.date)}</Link>)}
   </EvidenceDetails>;

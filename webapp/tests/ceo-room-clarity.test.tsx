@@ -43,11 +43,11 @@ it('房间内按当前报告入议程，失败可重试，保存后禁止重复�
   act(() => root.unmount());
 });
 
-it('会议依据折叠、去重，并保留原会议链接与文件名中的本地日期', () => {
+it('会议依据默认展开、去重，并保留原会议链接与文件名中的本地日期', () => {
   const entry = { meetingId: 'm', title: '20261026_项目复盘_得到大脑会议纪要', date: '2026-10-25' };
   expect(formatMeetingChip(entry.title, entry.date)).toBe('10-26 项目复盘');
   const root = create(<MemoryRouter><MeetingEvidence evidence={[entry, entry, { ...entry, title: 'test-meeting', meetingId: 't' }]} /></MemoryRouter>);
-  expect(root.root.findByType('details').props.open).toBeFalsy();
+  expect(root.root.findByType('details').props.open).toBe(true);
   expect(root.root.findByType('summary').children.join('')).toContain('1 场会');
   expect(root.root.findByType('a').props.href).toBe('/meeting/m/a');
   root.unmount();

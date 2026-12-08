@@ -25,6 +25,7 @@ import {
   restoreStrategicLine,
 } from './service.js';
 import { getProjectAtlas } from './atlas.js';
+import { readLineTargets, saveLineTargets } from './lineTargets.js';
 import { getLatestSayDo } from './sayDoRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
@@ -60,6 +61,21 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const { scopeId, kind } = (request.query ?? {}) as { scopeId?: string; kind?: string };
       return listStrategicLines(engine.deps, wsId, { scopeId, kind });
+    });
+
+    fastify.get('/line-targets', async (request, reply) => {
+      const ws = currentWorkspaceId(request);
+      if (!ws) return reply.code(403).send({ error: '请先选择工作区。' });
+      const plan = await readLineTargets(engine.deps.db, ws);
+      return plan ?? reply.code(403).send({ error: '请先选择工作区。' });
+    });
+
+    fastify.put('/line-targets', async (request, reply) => {
+      const ws = currentWorkspaceId(request);
+      if (!ws) return reply.code(403).send({ error: '请先选择工作区。' });
+      const result = await saveLineTargets(engine.deps.db, ws, request.body ?? {});
+      if (!result.ok) reply.code(result.status ?? 400);
+      return result;
     });
 
     fastify.get('/echos', async (request) => {

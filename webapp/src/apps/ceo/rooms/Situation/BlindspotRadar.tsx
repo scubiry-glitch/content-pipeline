@@ -140,8 +140,8 @@ export function BlindspotRadar() {
       </div>
       <HeroQuestions questions={radar.questions} />
 
-      <details className="ceo-room-details">
-        <summary>外部资料与讨论盲区</summary>
+      <section className="ceo-room-details">
+        <h3>外部资料与讨论盲区</h3>
         <div className="ceo-findings-grid">
           {/* 左：三个尖锐问题 + 确定性盲区发现 */}
           <div style={{ minWidth: 0 }}>
@@ -156,7 +156,7 @@ export function BlindspotRadar() {
                 <div key={i} style={{ borderLeft: `3px solid ${bar}`, padding: '4px 0 4px 12px', marginBottom: 12 }}>
                   <div style={{ fontSize: 13, lineHeight: 1.58, color: 'rgba(253,243,212,0.9)' }}>{f.text}</div>
                   {f.evidence.length > 0 && (
-                    <EvidenceDetails label={`查看依据（${f.evidence.length} 份资料）`}>
+                    <EvidenceDetails label={`资料依据（${f.evidence.length} 份资料）`}>
                       {f.evidence.map((e) => (
                         <button
                           key={e.assetId}
@@ -236,7 +236,7 @@ export function BlindspotRadar() {
             </div>
           </div>
         </div>
-      </details>
+      </section>
     </div>
   );
 }

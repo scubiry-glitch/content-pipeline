@@ -209,14 +209,16 @@ export async function aggregateAttentionAlloc(
 /** 刷新所有近 120 天有会议的项目 scope（调度器每日调用 + 主线维护后触发） */
 export async function refreshAttentionForActiveScopes(
   deps: CeoEngineDeps,
+  workspaceId: string | null = null,
 ): Promise<{ scopes: number; inserted: number; failed: number }> {
   const s = await deps.db.query(
     `SELECT DISTINCT s.id::text AS id
        FROM mn_scopes s
        JOIN mn_scope_members sm ON sm.scope_id = s.id
        JOIN v_mn_meeting m ON m.id::text = sm.meeting_id::text
-      WHERE s.kind = 'project'
+      WHERE s.kind = 'project' AND ($1::uuid IS NULL OR s.workspace_id = $1::uuid)
         AND m.meeting_date > NOW() - INTERVAL '120 days'`,
+    [workspaceId],
   );
   let inserted = 0;
   let failed = 0;

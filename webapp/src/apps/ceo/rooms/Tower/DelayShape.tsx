@@ -100,8 +100,8 @@ export function DelayShape() {
       </div>
       <HeroQuestions questions={audit.questions} />
 
-      <details className="ceo-room-details">
-        <summary>承诺分布与责任人负载</summary>
+      <section className="ceo-room-details">
+        <h3>承诺分布与责任人负载</h3>
         <div className="ceo-findings-grid">
           {/* 左：3 个尖锐问题 + 结构性发现 */}
           <div style={{ minWidth: 0 }}>
@@ -155,7 +155,7 @@ export function DelayShape() {
             </div>
           </div>
         </div>
-      </details>
+      </section>
     </div>
   );
 }

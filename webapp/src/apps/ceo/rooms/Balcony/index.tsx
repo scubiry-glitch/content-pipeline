@@ -37,13 +37,11 @@ interface DashboardData {
   weeklyRoi?: number;
   weakest?: { prism?: string; score?: number };
   strongest?: { prism?: string; score?: number };
-  prismScores?: Record<string, number>;
   identity?: IdentityInfo;
   thisWeekReflection?: ThisWeekReflection;
 }
 
 interface DrawerApiData {
-  prismScores?: Record<string, number>;
   roiTrend?: {
     metrics?: {
       weekly_roi?: { value: number };
@@ -92,7 +90,6 @@ function formatSydneyHeaderDate(): string {
 export function Balcony() {
   const navigate = useNavigate();
   const forceMock = useForceMock();
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [dash, setDash] = useState<DashboardData | null>(null);
   const [drawer, setDrawer] = useState<DrawerApiData>({});
   const [audit, setAudit] = useState<ThreeQuestionsAuditView | null>(null);
@@ -138,20 +135,15 @@ export function Balcony() {
       fetch('/api/v1/ceo/balcony/self-promises').then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]).then(([roiTrend, rhythm, silence, selfPromises]) => {
       setDrawer({
-        prismScores: dash?.prismScores,
         roiTrend: roiTrend ?? undefined,
         rhythm: rhythm ?? undefined,
         silence: silence ?? undefined,
         selfPromises: selfPromises ?? undefined,
       });
     });
-  }, [dash?.prismScores, forceMock]);
+  }, [forceMock]);
 
-  // 抽屉打开时拉数据 (lazy)
-  useEffect(() => {
-    if (!drawerOpen) return;
-    loadDrawer();
-  }, [drawerOpen, loadDrawer]);
+  useEffect(loadDrawer, [loadDrawer]);
 
   const openIdentityPicker = async () => {
     const next = !identityPickerOpen;
@@ -240,7 +232,7 @@ export function Balcony() {
         promoted: Boolean(data.promotedSourceKey),
       });
       loadDashboard();
-      if (drawerOpen) loadDrawer();
+      loadDrawer();
     } catch {
       setFeedback({ kind: 'err', text: '网络异常，保存失败。' });
     } finally {
@@ -291,7 +283,7 @@ export function Balcony() {
         color: '#E8DCC4',
         position: 'relative',
         fontFamily: 'var(--sans)',
-        overflow: drawerOpen ? 'hidden' : 'auto',
+        overflow: 'auto',
       }}
     >
       {/* 月光晕 */}
@@ -314,7 +306,7 @@ export function Balcony() {
         preserveAspectRatio="none"
         style={{
           position: 'fixed',
-          bottom: drawerOpen ? 280 : 0,
+          bottom: 0,
           left: 0,
           right: 0,
           height: 200,
@@ -832,91 +824,13 @@ export function Balcony() {
           </button>
         </div>
 
-        {/* 抽屉触发：收起时置于正文下方，避免悬浮遮挡问题卡片 */}
-        {!drawerOpen && (
-          <div style={{ marginTop: 40, display: 'flex', justifyContent: 'center' }}>
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              style={{
-                padding: '10px 28px',
-                background: 'rgba(15,14,21,0.9)',
-                color: '#D9B88E',
-                border: '1px solid rgba(217,184,142,0.35)',
-                borderRadius: 6,
-                fontFamily: 'var(--mono)',
-                fontSize: 11,
-                letterSpacing: '0.15em',
-                cursor: 'pointer',
-              }}
-            >
-              数据底 · 这一周的痕迹 ▲
-            </button>
-          </div>
-        )}
       </main>
-
-      {/* 抽屉展开后的顶部收起触发 */}
-      {drawerOpen && (
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(false)}
-          style={{
-            position: 'fixed',
-            bottom: 'calc(100% - 70px)',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            padding: '10px 28px',
-            background: '#0F0E15',
-            color: '#D9B88E',
-            border: '1px solid rgba(217,184,142,0.3)',
-            borderRadius: '6px 6px 0 0',
-            fontFamily: 'var(--mono)',
-            fontSize: 11,
-            letterSpacing: '0.15em',
-            cursor: 'pointer',
-            zIndex: 99,
-          }}
-        >
-          数据底 · 这一周的痕迹 ▼
-        </button>
-      )}
-
-      {/* 抽屉 */}
-      {drawerOpen && (
-        <aside
-          style={{
-            position: 'fixed',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: '70vh',
-            background: '#0A0912',
-            borderTop: '1px solid rgba(217,184,142,0.3)',
-            padding: '24px 36px 36px',
-            overflowY: 'auto',
-            zIndex: 98,
-          }}
-        >
-          <div
-            style={{
-              fontFamily: 'var(--serif)',
-              fontStyle: 'italic',
-              fontSize: 14,
-              color: 'rgba(232,220,196,0.6)',
-              textAlign: 'center',
-              marginBottom: 24,
-              lineHeight: 1.6,
-            }}
-          >
-            月亮是 <em style={{ color: '#D9B88E' }}>正面</em>,数据是 <em style={{ color: '#D9B88E' }}>背面</em>。
-            <br />
-            这周你走过的脚印。
-          </div>
+      <section aria-label="这一周的痕迹" style={{ position: 'relative', padding: '20px clamp(16px, 4vw, 48px) 40px', background: '#100f18' }}>
+          <h2 style={{ maxWidth: 1200, margin: '0 auto 18px', fontSize: 19 }}>这一周的痕迹</h2>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
               gap: 16,
               maxWidth: 1200,
               margin: '0 auto',
@@ -934,8 +848,7 @@ export function Balcony() {
               </DBlock>
             ))}
           </div>
-        </aside>
-      )}
+      </section>
     </div>
   );
 }

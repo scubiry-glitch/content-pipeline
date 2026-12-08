@@ -1,133 +1,48 @@
-// Compass · ① 战略星盘 SVG
-// 来源: 07-archive/会议纪要 (20260501)/compass.html .astrolabe block
-// 渲染主线 (北极)、支线 (东西)、漂移 (南极) 三类项目，中心罗盘 + 摇摆指针
+import { useState } from 'react';
+import { COMPASS_NODES } from './_compassFixtures';
 
-import { COMPASS_NODES, type CompassNode } from './_compassFixtures';
+type Kind = 'main' | 'branch' | 'drift';
+interface Star { id?: string; name: string; kind: Kind; alignment_score?: number | null }
 
-interface Props {
-  nodes?: CompassNode[];
-}
+const groups = [
+  { kind: 'main', label: '主线', radius: 26, color: '#37627d' },
+  { kind: 'branch', label: '支线', radius: 44, color: '#886524' },
+  { kind: 'drift', label: '漂移', radius: 62, color: '#994e40' },
+] as const;
 
-const COLORS = {
-  blue: '#3E6E8C',
-  blueSoft: '#7BA7C4',
-  gold: '#B89348',
-  goldSoft: 'rgba(184,147,72,0.4)',
-  crimson: '#B05A4A',
-  crimsonSoft: 'rgba(176,90,74,0.25)',
-  ink: '#1A2E3D',
-};
-
-export function Astrolabe({ nodes = COMPASS_NODES }: Props) {
-  return (
-    <div
-      style={{
-        width: '100%',
-        height: 520,
-        background:
-          'radial-gradient(circle at center, #fff 0%, #ECE6DC 80%)',
-        border: '1px solid #C8BCA8',
-        borderRadius: '50%/4%',
-        position: 'relative',
-        boxShadow: 'inset 0 0 50px rgba(62,110,140,0.08)',
-      }}
-    >
-      <svg viewBox="0 0 600 500" style={{ width: '100%', height: '100%' }}>
-        {/* 同心圆刻度 */}
-        <circle cx="300" cy="250" r="60"  fill="none" stroke="rgba(62,110,140,0.25)" strokeDasharray="2 4" />
-        <circle cx="300" cy="250" r="140" fill="none" stroke="rgba(62,110,140,0.25)" strokeDasharray="2 4" />
-        <circle cx="300" cy="250" r="220" fill="none" stroke="rgba(62,110,140,0.25)" strokeDasharray="2 4" />
-
-        <text x="300" y="36"  textAnchor="middle" fontFamily="var(--mono)" fontSize="8.5" letterSpacing="2.5" fill={COLORS.blue}>N · 主线</text>
-        <text x="568" y="254" textAnchor="middle" fontFamily="var(--mono)" fontSize="8.5" letterSpacing="2.5" fill={COLORS.blue}>E</text>
-        <text x="300" y="475" textAnchor="middle" fontFamily="var(--mono)" fontSize="8.5" letterSpacing="2.5" fill={COLORS.blue}>S · 漂移</text>
-        <text x="32"  y="254" textAnchor="middle" fontFamily="var(--mono)" fontSize="8.5" letterSpacing="2.5" fill={COLORS.blue}>W</text>
-
-        {/* 8 条放射线 */}
-        <g stroke="rgba(62,110,140,0.1)" strokeWidth="0.8">
-          <line x1="300" y1="50"  x2="300" y2="450" />
-          <line x1="100" y1="250" x2="500" y2="250" />
-          <line x1="158" y1="108" x2="442" y2="392" />
-          <line x1="442" y1="108" x2="158" y2="392" />
-        </g>
-
-        {/* 项目节点 */}
-        {nodes.map((n) => (
-          <g key={n.name}>
-            <circle
-              cx={n.cx}
-              cy={n.cy}
-              r={n.r}
-              fill={
-                n.kind === 'main'
-                  ? 'rgba(62,110,140,0.45)'
-                  : n.kind === 'branch'
-                  ? COLORS.goldSoft
-                  : COLORS.crimsonSoft
-              }
-              stroke={
-                n.kind === 'main'
-                  ? COLORS.blue
-                  : n.kind === 'branch'
-                  ? COLORS.gold
-                  : COLORS.crimson
-              }
-              strokeWidth={n.kind === 'drift' ? 1.2 : n.kind === 'branch' ? 1.2 : 1.8}
-              strokeDasharray={n.kind === 'drift' ? '3 3' : undefined}
-            />
-            <text
-              x={n.cx}
-              y={n.cy + 4}
-              textAnchor="middle"
-              fontFamily="var(--serif)"
-              fontStyle="italic"
-              fontSize={n.r >= 18 ? 12 : 11}
-              fill={
-                n.kind === 'main' ? '#fff' : n.kind === 'branch' ? '#5a4520' : COLORS.crimson
-              }
-            >
-              {n.name}
-            </text>
-            <text
-              x={n.cx}
-              y={n.cy + n.r + 12}
-              textAnchor="middle"
-              fontFamily="var(--mono)"
-              fontSize="9"
-              fill={
-                n.kind === 'main' ? COLORS.blue : n.kind === 'branch' ? COLORS.gold : COLORS.crimson
-              }
-            >
-              {n.kind === 'main' ? '主线' : n.kind === 'branch' ? '支线' : '漂移'} · {n.share}%
-            </text>
-          </g>
-        ))}
-
-        {/* 中心罗盘 + 摇摆指针 */}
-        <circle cx="300" cy="250" r="32" fill="#fff" stroke={COLORS.blue} strokeWidth="1.8" />
-        <text x="300" y="247" textAnchor="middle" fontFamily="var(--mono)" fontSize="8" letterSpacing="2" fill="rgba(26,46,61,0.4)">
-          YOU
-        </text>
-        <text x="300" y="261" textAnchor="middle" fontFamily="var(--serif)" fontStyle="italic" fontSize="11" fill={COLORS.blue}>
-          CEO
-        </text>
-        <line
-          x1="300" y1="250" x2="300" y2="170"
-          stroke={COLORS.blue} strokeWidth="2.5" strokeLinecap="round"
-          style={{
-            transformOrigin: '300px 250px',
-            animation: 'compass-needle 8s ease-in-out infinite',
-          }}
-        />
-        <circle cx="300" cy="250" r="4" fill={COLORS.blue} />
+export function Astrolabe({ nodes = COMPASS_NODES }: { nodes?: Star[] }) {
+  const [picked, setPicked] = useState<string>();
+  const orbits = groups.map(g => ({ ...g, stars: nodes.filter(n => n.kind === g.kind) }));
+  const current = nodes.find(n => (n.id ?? n.name) === picked) ?? nodes[0];
+  return <>
+    <div className="star-overview">
+      <svg viewBox="0 0 144 144" aria-hidden="true">
+        {orbits.map(({ kind, radius, color, stars }) => <g key={kind}>
+          <circle cx="72" cy="72" r={radius} stroke={color} opacity=".3" fill="none" />
+          {stars.map((n, i) => {
+            const angle = 2 * Math.PI * i / stars.length - Math.PI / 2;
+            const active = n === current;
+            return <circle key={n.id ?? n.name} cx={72 + radius * Math.cos(angle)} cy={72 + radius * Math.sin(angle)}
+              r={active ? 5 : Math.min(3.2, 2.5 * radius / stars.length)} fill={color}
+              stroke={active ? '#142e40' : undefined} strokeWidth="1.8" onClick={() => setPicked(n.id ?? n.name)} />;
+          })}
+        </g>)}
       </svg>
-
-      <style>{`
-        @keyframes compass-needle {
-          0%, 100% { transform: rotate(-8deg); }
-          50% { transform: rotate(6deg); }
-        }
-      `}</style>
+      <div><small>内圈主线 · 中圈支线 · 外圈漂移</small>
+        {current && <p><strong>{current.name}</strong><small>{groups.find(g => g.kind === current.kind)?.label}
+          {current.alignment_score != null && ' · 对齐 ' + Math.round(current.alignment_score * 100) + ' 分'}</small></p>}
+      </div>
     </div>
-  );
+    <div className="compass-stars">
+      {orbits.map(({ kind, label, stars }) => <section className={'compass-orbit ' + kind} key={kind} aria-label={label}>
+        <h3>{label}<small>{stars.length} 条</small></h3>
+        {stars.length === 0 && <p>暂无{label}</p>}
+        <ul>{stars.map(star => <li key={star.id ?? star.name}>
+          <button type="button" aria-pressed={star === current} onClick={() => setPicked(star.id ?? star.name)}>
+            {star.name}{star.alignment_score != null && <small>对齐 {Math.round(star.alignment_score * 100)} 分</small>}
+          </button>
+        </li>)}</ul>
+      </section>)}
+    </div>
+  </>;
 }

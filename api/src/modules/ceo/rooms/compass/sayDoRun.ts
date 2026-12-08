@@ -28,14 +28,21 @@ export async function collectSayDoFacts(db: Db, workspaceId: string, opts: { wee
   );
   const meetings = await db.query(
     `SELECT m.id::text, COALESCE(m.title, '') AS title, m.meeting_date,
+            COALESCE(
+              CASE WHEN a.metadata->>'duration_min' ~ '^[0-9]+([.][0-9]+)?$'
+                   THEN NULLIF((a.metadata->>'duration_min')::numeric, 0) END,
+              (SELECT MAX((c.samples->-1->>'t_sec')::numeric) / 60 FROM mn_affect_curve c
+                WHERE c.meeting_id::text = m.id::text AND c.samples->-1->>'t_sec' ~ '^[0-9]+([.][0-9]+)?$')
+            ) AS duration_min,
             COALESCE(array_agg(DISTINCT s.name) FILTER (WHERE s.name IS NOT NULL), '{}') AS scopes
        FROM v_mn_meeting m
+       LEFT JOIN assets a ON a.id::text = m.id::text
        LEFT JOIN mn_scope_members sm ON sm.meeting_id::text = m.id::text
        LEFT JOIN mn_scopes s ON s.id = sm.scope_id
       WHERE ${businessMeeting('m')} AND m.workspace_id = $1::uuid
         AND m.meeting_date > $2::timestamptz - make_interval(weeks => $3::int)
         AND m.meeting_date <= $2::timestamptz
-      GROUP BY m.id, m.title, m.meeting_date
+      GROUP BY m.id, m.title, m.meeting_date, a.metadata
       ORDER BY m.meeting_date DESC
       LIMIT ${MAX_MEETINGS}`,
     [workspaceId, now, weeks],
@@ -64,7 +71,7 @@ export async function collectSayDoFacts(db: Db, workspaceId: string, opts: { wee
   return {
     windowWeeks: weeks,
     lines: lines.rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, description: r.description })),
-    meetings: meetings.rows.map((r) => ({ id: r.id, title: r.title, date: day(r.meeting_date), scopes: r.scopes ?? [] })),
+    meetings: meetings.rows.map((r) => ({ id: r.id, title: r.title, date: day(r.meeting_date), scopes: r.scopes ?? [], durationMin: Number(r.duration_min) || null })),
     overturned: overturned.rows.map((r) => ({
       counterfactualId: r.cf_id,
       rejectedPath: r.rejected_path,

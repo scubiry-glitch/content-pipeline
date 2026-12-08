@@ -91,8 +91,8 @@ export function ConsistencyAudit() {
       </div>
       <HeroQuestions questions={audit.questions} />
 
-      <details className="ceo-room-details">
-        <summary>董事追问与口径对照</summary>
+      <section className="ceo-room-details">
+        <h3>董事追问与口径对照</h3>
         {audit.toughestSentence && (
           <div style={{ padding: '12px 16px', background: 'rgba(196,106,80,0.1)', border: '1px solid rgba(196,106,80,0.4)', borderLeft: `3px solid ${RED}`, borderRadius: '0 4px 4px 0', marginBottom: 18 }}>
             <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#FFB89A', marginBottom: 4 }}>
@@ -140,7 +140,7 @@ export function ConsistencyAudit() {
             </div>
           </div>
         </div>
-      </details>
+      </section>
     </div>
   );
 }

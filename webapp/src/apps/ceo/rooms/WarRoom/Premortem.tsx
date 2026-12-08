@@ -95,8 +95,8 @@ export function Premortem() {
       </div>
       <HeroQuestions questions={audit.questions} />
 
-      <details className="ceo-room-details">
-        <summary>风险诱因与分歧会议</summary>
+      <section className="ceo-room-details">
+        <h3>风险诱因与分歧会议</h3>
         <div className="ceo-findings-grid">
           {/* 左：3 个尖锐问题 + 确定性摩擦证据 */}
           <div style={{ minWidth: 0 }}>
@@ -151,7 +151,7 @@ export function Premortem() {
             </div>
           </div>
         </div>
-      </details>
+      </section>
     </div>
   );
 }

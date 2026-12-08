@@ -40,3 +40,12 @@
   .ceo-priority { flex-wrap: wrap; gap: 5px; }
   .ceo-priority span:first-child { width: 100%; }
 }
+
+.ceo-workspace-start { border: 1px solid #665b4c; border-radius: 6px; padding: 16px 20px; margin: 0 0 16px; background: #242124; }
+.ceo-workspace-start > p { margin: 0 0 14px; color: #dfd3c1; font-size: 14px; }
+.workspace-objectives { margin: 14px 0; }
+.workspace-objectives h3 { margin: 0; font-size: 17px; }.workspace-objectives p { margin: 4px 0 10px; font-size: 13px; }
+.workspace-objectives ul { margin: 0 0 12px; padding: 0; list-style: none; }
+.workspace-objectives li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; padding: 6px 0; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+.workspace-objectives li > span { flex: 1 1 160px; overflow-wrap: anywhere; }
+.workspace-objectives small { font-size: 12px; }.ceo-workspace-start a { text-decoration: underline; text-underline-offset: 4px; }
