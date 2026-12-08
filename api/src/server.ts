@@ -2,6 +2,7 @@
 // 技术栈: Fastify + TypeScript + PostgreSQL + BullMQ
 
 // 首先加载环境变量，确保在所有模块导入前完成
+import { withBootLockTimeout } from './db/bootDdl.js';
 import { withWorkspaceTx } from './kernel/workspace/index.js';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -430,9 +431,11 @@ async function main() {
           // 失败必须直接抛 → 外层 catch 走 process.exit(1)。
           // Why: 早先这里包了 try/console.warn，结果 028 因 schema 权限失败被静默吞掉，
           //      mn_scopes.dirty_at 缺列，bindMeeting 全部 500。静默 warning ≠ 安全降级。
-          await ensureMeetingNotesModuleSchema(query);
-          await ensureCeoModuleSchema(query);
-          await ensureKnowledgeSchema(query);
+          // 启动迁移带 lock_timeout：表被其它会话长事务占用时让出锁队列并重试，避免整个 API 挂死
+          const bootSql = withBootLockTimeout(query);
+          await ensureMeetingNotesModuleSchema(bootSql);
+          await ensureCeoModuleSchema(bootSql);
+          await ensureKnowledgeSchema(bootSql);
         }
         // 账号体系基础表幂等建表 + 种子（与 DB_AUTO_MIGRATE 解耦：始终保证 auth 可用）
         try {

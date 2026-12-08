@@ -156,17 +156,56 @@ export async function ensureDbPoolConnected(): Promise<void> {
  * 在关闭全量迁移时依然可以执行，避免热点列表查询走慢路径。
  */
 export async function ensureRuntimePerformanceIndexes(): Promise<void> {
-  await query(`CREATE INDEX IF NOT EXISTS idx_tasks_created_at ON tasks(created_at DESC)`).catch(() => {});
-  await query(`CREATE INDEX IF NOT EXISTS idx_tasks_visible_created_partial ON tasks(created_at DESC) WHERE COALESCE(is_hidden, false) = false`).catch(() => {});
-  await query(`CREATE INDEX IF NOT EXISTS idx_tasks_status_visible_created_partial ON tasks(status, created_at DESC) WHERE COALESCE(is_hidden, false) = false`).catch(() => {});
-  await query(`CREATE INDEX IF NOT EXISTS idx_tasks_hidden_created_partial ON tasks(created_at DESC) WHERE COALESCE(is_hidden, false) = true`).catch(() => {});
-  await query(`CREATE INDEX IF NOT EXISTS idx_mn_scopes_kind_created ON mn_scopes(kind, created_at DESC)`).catch(() => {});
-  await query(`CREATE INDEX IF NOT EXISTS idx_assets_type_created ON assets(type, created_at DESC)`).catch(() => {});
-  await query(`CREATE INDEX IF NOT EXISTS idx_mn_runs_scope_axis_created ON mn_runs(scope_kind, axis, created_at DESC)`).catch(() => {});
-  await query(`CREATE INDEX IF NOT EXISTS idx_mn_runs_workspace_time ON mn_runs(workspace_id, COALESCE(started_at, created_at) DESC)`).catch(() => {});
-  await query(`CREATE INDEX IF NOT EXISTS idx_mn_scope_members_meeting ON mn_scope_members(meeting_id)`).catch(() => {});
-  await query(`CREATE INDEX IF NOT EXISTS idx_mn_risks_scope_heat ON mn_risks(scope_id, heat_score DESC)`).catch(() => {});
-  await query(`CREATE INDEX IF NOT EXISTS idx_mn_open_questions_meetings ON mn_open_questions(first_raised_meeting_id, last_raised_meeting_id)`).catch(() => {});
+  const statements = [
+    `CREATE INDEX IF NOT EXISTS idx_tasks_created_at ON tasks(created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_tasks_visible_created_partial ON tasks(created_at DESC) WHERE COALESCE(is_hidden, false) = false`,
+    `CREATE INDEX IF NOT EXISTS idx_tasks_status_visible_created_partial ON tasks(status, created_at DESC) WHERE COALESCE(is_hidden, false) = false`,
+    `CREATE INDEX IF NOT EXISTS idx_tasks_hidden_created_partial ON tasks(created_at DESC) WHERE COALESCE(is_hidden, false) = true`,
+    `CREATE INDEX IF NOT EXISTS idx_mn_scopes_kind_created ON mn_scopes(kind, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_assets_type_created ON assets(type, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_mn_runs_scope_axis_created ON mn_runs(scope_kind, axis, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_mn_runs_workspace_time ON mn_runs(workspace_id, COALESCE(started_at, created_at) DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_mn_scope_members_meeting ON mn_scope_members(meeting_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_mn_risks_scope_heat ON mn_risks(scope_id, heat_score DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_mn_open_questions_meetings ON mn_open_questions(first_raised_meeting_id, last_raised_meeting_id)`,
+  ];
+  try {
+    const client = await getClient();
+    const res = await runIndexDdlWithLockTimeout(client, statements, parseInt(process.env.DB_BOOT_DDL_LOCK_TIMEOUT_MS || '3000'));
+    if (res.skipped.length) console.warn(`[DB] 启动补索引：${res.skipped.length} 条因表被占用而跳过（下次启动再补）`);
+  } catch (err) {
+    console.warn('[DB] 启动补索引失败（不影响服务）:', (err as Error)?.message ?? err);
+  }
+}
+
+/**
+ * 在单个连接上执行"补索引"DDL，带 lock_timeout。
+ * Why: CREATE INDEX 需要 ShareLock；若别的会话（如笔记本 worker 长事务）持有该表写锁，
+ *      DDL 会无限等待，后续所有该表查询排在它后面，连接池被占满 → 整个 API 挂死。
+ *      拿不到锁就跳过（IF NOT EXISTS 的索引通常早已存在）。
+ */
+export async function runIndexDdlWithLockTimeout(
+  client: Pick<PoolClient, 'query' | 'release'>,
+  statements: string[],
+  lockTimeoutMs = 3000,
+): Promise<{ applied: number; skipped: string[] }> {
+  const skipped: string[] = [];
+  let applied = 0;
+  try {
+    await client.query(`SET lock_timeout = '${Math.max(100, Math.floor(lockTimeoutMs))}ms'`);
+    for (const sql of statements) {
+      try {
+        await client.query(sql);
+        applied += 1;
+      } catch {
+        skipped.push(sql);
+      }
+    }
+  } finally {
+    try { await client.query('RESET lock_timeout'); } catch { /* 连接即将归还 */ }
+    client.release();
+  }
+  return { applied, skipped };
 }
 
 async function withConnectionRetry<T>(
