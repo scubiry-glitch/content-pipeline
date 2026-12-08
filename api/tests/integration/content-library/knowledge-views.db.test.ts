@@ -396,3 +396,34 @@ it('稳定线键在落库前可移线，人工主体跨重建保留，改名和�
   const detail = (await get('storylines/' + key + '?scopeId=' + scope)).json().data;
   expect(detail.members.every((m: any) => m.title)).toBe(true);
 });
+
+it('时间轴沿用有效成员，同时给出主体、概念和信号；隔离其他范围',async()=>{
+  const url='timeline/axis?source=document&scopeId='+scope;
+  const axis=await get(url);expect(axis.statusCode,axis.body).toBe(200);
+  const view=axis.json().data,base=(await get('timeline?source=document&scopeId='+scope)).json().data;
+  for(const k of ['events','edges','undated'])expect(view[k]).toEqual(base[k]);
+  expect(view.lanes.length).toBe(2);
+  expect(view.lanes.every((l:any)=>l.subjects.length===1&&l.concepts.some((c:any)=>c.name==='专项组')&&l.tier==='high')).toBe(true);
+  expect(view.lineEdges).toEqual([]);
+  expect((await get(url,other)).statusCode).toBe(404);
+});
+
+it('从当前可见讨论的源事件读取时间链，保留日期缺失与事件出处',async()=>{
+  const db=fixture.pool;
+  const timeline=[{date:'2026-04-03',event:'复盘',summary:'回看',newFacts:['已验收'],newDecisions:[{id:'d',content:'发版'}],expertReview:{author:'评审',comment:'须回访'},decisionTracking:[{decision:'发版',actualOutcome:'完成'}],causation:{causedBy:['试点']}},
+    {date:'',summary:'待补日期'},{date:'2026-04-01',event:'试点'}];
+  try{
+    for(const [id,kind,conf,flags] of [['chain','discussion','public',{}],['private','discussion','internal',{}],['dm','discussion','public',{isDM:true}]] as const){
+      await db.query('INSERT INTO assets(workspace_id,id,title,source_kind,confidentiality,metadata) VALUES ($1,$2,$2,$3,$4,$5)',
+        [owner,id,kind,conf,{discussion:{scopeId:scope,groupId:'g1',timeline,...flags}}]);
+    }
+    const r=await get('timeline/chains?scopeId='+scope);expect(r.statusCode,r.body).toBe(200);
+    const {chains}=r.json().data;expect(chains.map((c:any)=>c.id)).toEqual(['chain']);
+    const c=chains[0];expect(c.groupId).toBe('g1');
+    expect(c.entries.map((e:any)=>e.ordinal)).toEqual([2,0,1]);
+    expect(c.entries[1]).toMatchObject({event:'复盘',facts:['已验收'],decisions:['发版'],causedBy:['试点'],expertReview:{author:'评审',comment:'须回访'},tracking:[{decision:'发版',actualOutcome:'完成'}]});
+    expect(c.entries[2].at).toBe(null);
+    expect((await get('timeline/chains?scopeId='+otherScope)).statusCode).toBe(404);
+    expect((await get('timeline/chains',other)).json().data.chains).toEqual([]);
+  }finally{await db.query("DELETE FROM assets WHERE workspace_id=$1 AND id=ANY($2::text[])",[owner,['chain','private','dm']]);}
+});

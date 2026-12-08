@@ -123,13 +123,19 @@ const storyDetail = object({
 });
 const axis = object({ id: text, label: text, total: integer });
 
-function readView(operationId: string, description: string, data: Schema, params: typeof listing = []) {
+function readView(
+  operationId: string,
+  description: string,
+  data: Schema,
+  params: typeof listing = [],
+  sourceParam = source,
+) {
   return {
     get: {
       operationId,
       description,
       security: [{ bearerAuth: [] }, { cookieAuth: [] }],
-      parameters: [workspace, scope, source, ...params],
+      parameters: [workspace, scope, sourceParam, ...params],
       responses: {
         200: {
           description,
@@ -163,12 +169,61 @@ function graphEdit(operationId: string, payload: Schema, response: Schema, scope
         400: { description: 'Invalid parameters' },
         401: { description: 'Authentication required' },
         403: { description: 'Workspace mismatch' },
-        404: { description: 'Unknown line, subject, domain or scope' },
-        409: { description: 'Conflicting name, stale revision or pending migration' },
+        404: { description: 'Unknown record or scope' },
+        409: { description: 'Name conflict, stale revision or pending migration' },
       },
     },
   };
 }
+const discussionOnly = query('source', { type: 'string', enum: ['discussion'], default: 'discussion' });
+const timeFields = {
+  events: list(timeEvent),
+  undated: list(timeEvent),
+  edges: list(object({ from: text, to: text, kind: text, basis: temporal, lagDays: number, lineKey: text })),
+};
+const ruleFields = {
+  name: text,
+  type: { type: 'string', enum: ['group-keyword', 'cross-group-keyword'] },
+  groupIds: strings,
+  keywords: strings,
+  enabled: bool,
+};
+const storedRule = { ...ruleFields, id: uuid, createdAt: text, updatedAt: text, revision: integer };
+const detailEvent = object({
+  ordinal: integer,
+  at: nullableText,
+  event: text,
+  summary: text,
+  facts: strings,
+  decisions: strings,
+  actions: strings,
+  viewpoints: list(object({ author: text, content: text, stance: text })),
+  causedBy: strings,
+  ledTo: strings,
+  tension: text,
+  perspectiveShift: text,
+  expertReview: { anyOf: [object({ author: text, comment: text }), { type: 'null' }] },
+  tracking: list(
+    object({
+      decision: text,
+      rationale: text,
+      expectedOutcome: text,
+      actualOutcome: text,
+      expectedDate: text,
+      verifiedDate: text,
+    }),
+  ),
+});
+const putRule = graphEdit(
+  'saveTimelineRule',
+  object({ ...ruleFields, revision: { type: 'integer', minimum: 0 } }),
+  object(storedRule),
+).patch;
+const { requestBody: _unusedRuleBody, ...deleteRule } = graphEdit(
+  'deleteTimelineRule',
+  {},
+  object({ id: uuid, deleted: bool }),
+).patch;
 export const knowledgeViewPaths = {
   '/api/v1/knowledge/graph': readView(
     'getKnowledgeGraph',
@@ -219,18 +274,7 @@ export const knowledgeViewPaths = {
     'Chronological evidence, undated nodes and temporal edges by storyline',
     object({
       lanes: list(object({ key: text, label: text })),
-      events: list(timeEvent),
-      undated: list(timeEvent),
-      edges: list(
-        object({
-          from: text,
-          to: text,
-          kind: text,
-          basis: { const: 'temporal' },
-          lagDays: { type: 'number' },
-          lineKey: text,
-        }),
-      ),
+      ...timeFields,
     }),
   ),
   '/api/v1/knowledge/nodes': readView(
@@ -279,4 +323,64 @@ export const knowledgeViewPaths = {
     true,
   ),
   '/api/v1/knowledge/storylines/{id}/members': graphEdit('decideStorylineMember', decision, decision, true),
+  '/api/v1/knowledge/timeline/axis': readView(
+    'getKnowledgeTimelineAxis',
+    'Dated evidence by storyline, temporal candidates and cached, visible inter-line mechanisms',
+    object({
+      ...timeFields,
+      lanes: list(
+        object({
+          key: text,
+          label: text,
+          subjects: list(entry),
+          concepts: list(object({ id: text, name: text })),
+          tier: text,
+        }),
+      ),
+      lineEdges: list(
+        object({ from: text, to: text, type: text, basis: { enum: ['cached', 'temporal'] }, mechanism: text }),
+      ),
+    }),
+  ),
+  '/api/v1/knowledge/timeline/chains': readView(
+    'getDiscussionChains',
+    'Source events grouped by discussion, with active matching rules',
+    object({
+      rules: list(entry),
+      chains: list(
+        object({
+          id: text,
+          title: text,
+          groupId: nullableText,
+          signalTier: nullableText,
+          lineKeys: strings,
+          lines: list(lineLink),
+          ruleIds: strings,
+          entries: list(detailEvent),
+        }),
+      ),
+    }),
+    [],
+    discussionOnly,
+  ),
+  '/api/v1/knowledge/timeline/rules': readView(
+    'listTimelineRules',
+    'Workspace rules and matching discussions in the selected scope',
+    object({
+      editable: bool,
+      groups: strings,
+      rules: list(
+        object({ ...storedRule, matches: list(object({ id: text, title: text, hasTimeline: bool })) }),
+      ),
+    }),
+    [],
+    discussionOnly,
+  ),
+  '/api/v1/knowledge/timeline/rules/{id}': {
+    put: putRule,
+    delete: {
+      ...deleteRule,
+      parameters: [...deleteRule.parameters, query('revision', { type: 'integer', minimum: 1 }, true)],
+    },
+  },
 };

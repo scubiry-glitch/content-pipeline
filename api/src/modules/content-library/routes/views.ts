@@ -3,7 +3,9 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { authenticate } from '../../../middleware/auth.js';
 import { sourceKey } from '../storylines/aggregation.js';
-import { inferLineCausality } from '../storylines/causality.js';
+import { timeline, timelineAxis } from '../views/timeline.js';
+import { registerTimelineRules } from './timelineRules.js';
+import { discussionChains, discussionRuleView } from '../views/discussionChains.js';
 import { registrySubjectDomainReady } from '../../../kernel/registry/index.js';
 import { graphAssignmentsReady } from '../storylines/subjectAssignments.js';
 import { registerGraphActions } from './graphActions.js';
@@ -30,35 +32,6 @@ const pivot = common.extend({
 });
 const nodeDetail = common.extend({ kind });
 const idOf = (req: FastifyRequest) => z.object({ id: z.string().min(1) }).parse(req.params).id;
-function timeline(p: KnowledgeProjection) {
-  const events = p.nodes.map((n) => ({
-    key: sourceKey(n),
-    kind: n.kind,
-    id: n.id,
-    title: n.title,
-    at: n.at,
-    lineKeys: n.lineKeys,
-  }));
-  const dated = events
-    .filter((e) => Number.isFinite(Date.parse(e.at ?? '')))
-    .sort((a, b) => Date.parse(a.at!) - Date.parse(b.at!) || a.key.localeCompare(b.key));
-  const lanes = p.lines.map((l) => ({ key: l.key, label: l.label }));
-  const edges = p.lines.flatMap((l) =>
-    inferLineCausality(
-      l.members.map((m) => ({
-        id: sourceKey(m),
-        sourceId: m.id,
-        role: m.kind === 'meeting_question' ? 'question' : 'evidence',
-        at: p.nodeByKey.get(sourceKey(m))!.at,
-      })),
-    ).edges.map((e) => ({ ...e, lineKey: l.key })),
-  );
-  return {
-    data: { lanes, events: dated, undated: events.filter((e) => !Number.isFinite(Date.parse(e.at ?? ''))), edges },
-    meta: p.meta(p.nodes),
-  };
-}
-
 export async function knowledgeViewRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
   function register<T extends z.ZodRawShape>(
@@ -83,6 +56,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
   }
   registerGraphActions(app);
   registerStorylineEdits(app);
+  registerTimelineRules(app);
   register('/graph', common, async (p, _q, _req, db) => ({
     data: {
       domains: p.domains,
@@ -128,6 +102,11 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
   });
   register('/pivot', pivot, (p, q) => knowledgePivot(p, q.row, q.col));
   register('/timeline', common, timeline);
+  register('/timeline/axis', common, (p, q, _req, db, ws) => timelineAxis(db, ws, q.scopeId ?? null, p));
+  const discussions = common.extend({ source: z.literal('discussion').default('discussion') });
+  register('/timeline/rules', discussions, (p, _q, _req, db, ws) => discussionRuleView(db, ws, p));
+  register('/timeline/chains', discussions,
+    (p, _q, _req, db, ws) => discussionChains(db, ws, p));
   register('/nodes', listing, (p, q) => {
     const matched = p.nodes.filter((n) => !q.q || n.id === q.q || n.title.toLowerCase().includes(q.q.toLowerCase()));
     const items = matched.slice(q.offset, q.offset + q.limit);

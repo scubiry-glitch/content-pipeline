@@ -5,3 +5,5 @@ export { PivotPage } from './PivotPage';
 export { CapabilityMatrixPage } from './CapabilityMatrixPage';
 export { QcCardPage } from './QcCardPage';
 export { knowledgeApi } from './knowledgeApi';
+
+export { TimelinePage } from './TimelinePage';

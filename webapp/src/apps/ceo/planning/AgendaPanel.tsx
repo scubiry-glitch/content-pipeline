@@ -1,18 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { ceoPlanningApi, type AgendaItem } from './planningApi';
+import { newUuid } from '../../../shared/newUuid';
 import './agenda.css';
 
 type Save = typeof ceoPlanningApi.saveItem;
-
-function newGoalId() {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  // 局域网 HTTP 仍提供 getRandomValues，可生成同样的 v4 UUID。
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
-}
 
 export function PlanActions({ sourceKey, basisVersion, saved, today, save }: {
   sourceKey: string; basisVersion: string; saved?: AgendaItem; today: string; save: Save;
@@ -60,7 +51,7 @@ export function AgendaPanel({ items, today, save }: { items: AgendaItem[]; today
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [key, setKey] = useState(newGoalId);
+  const [key, setKey] = useState(newUuid);
   async function add(event: FormEvent) {
     event.preventDefault();
     if (!title.trim() || busy) return;
@@ -69,7 +60,7 @@ export function AgendaPanel({ items, today, save }: { items: AgendaItem[]; today
     try {
       await save('manual:' + key, { state: 'planned', title: title.trim() });
       setTitle('');
-      setKey(newGoalId());
+      setKey(newUuid());
     } catch (err) { setError(err instanceof Error ? err.message : '保存失败，请重试'); }
     finally { setBusy(false); }
   }
