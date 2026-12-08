@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -16,6 +17,7 @@ const route = routeKey('capacity');
 const app = Fastify();
 let fixture: Awaited<ReturnType<typeof routingTestDatabase>>;
 let topicId: string;
+let testingWrite = false;
 vi.mock('../../../src/services/auth/sessions.js', () => ({
   SESSION_COOKIE_NAME: 'cp_session',
   resolveSession: async (token: string) => {
@@ -35,7 +37,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
       await client.query('BEGIN');
       await client.query(`SET LOCAL app.workspace_id='${id}'`);
       const value = await run(client);
-      expect((await client.query('SHOW transaction_read_only')).rows[0].transaction_read_only).toBe('on');
+      if (!testingWrite) expect((await client.query('SHOW transaction_read_only')).rows[0].transaction_read_only).toBe('on');
       await client.query('COMMIT');
       return value;
     } catch (error) {
@@ -145,6 +147,7 @@ it('五类 HTTP 契约使用相同的来源、成员和真实更新日期', asyn
       "graph": [
         "diagnostics",
         "domains",
+        "editing",
         "groups",
         "lines",
         "reviewCount",
@@ -182,6 +185,7 @@ it('五类 HTTP 契约使用相同的来源、成员和真实更新日期', asyn
       ],
     }
   `);
+  expect(out.graph.editing).toMatchObject({moveLine:false,moveDomain:false});
   expect(out.graph.lines).toHaveLength(2);
   expect(out.graph.diagnostics.stable).toBe(2);
   expect(out.graph.subjects.map((s: any) => s.name)).toEqual(['试点团队']);
@@ -311,4 +315,84 @@ it('能力预设与文档下钻拒绝页面工作区和会话工作区不一致�
     });
     expect(result.statusCode).toBe(403);
   }
+});
+
+it('稳定线键在落库前可移线，人工主体跨重建保留，改名和移领域即时回读', async () => {
+  const db = fixture.pool;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const file of [
+      'src/db/migrations/051-registry-subject-domain.sql',
+      'src/modules/content-library/migrations/025-graph-subject-assignments.sql',
+    ])
+      await db.query(readFileSync(file, 'utf8'));
+  }
+  const newSubject = await createEntry(db, owner, {
+    kind: 'entity',
+    role: 'subject',
+    name: '调度团队',
+    state: 'confirmed',
+  });
+  const domain = await createEntry(db, owner, {
+    kind: 'axis',
+    axis: 'knowledge',
+    role: 'domain',
+    name: '调度域',
+    state: 'confirmed',
+  });
+  const foreign = await createEntry(db, other, {
+    kind: 'entity',
+    role: 'subject',
+    name: '私有目标',
+    state: 'confirmed',
+  });
+  const initial = (await get('graph?scopeId=' + scope)).json().data;
+  const source = initial.subjects[0];
+  const { key } = initial.lines[0];
+  expect(initial.editing.subjects.map((s: any) => s.id)).toContain(newSubject.id);
+  expect(initial.editing.domains.map((d: any) => d.id)).toContain(domain.id);
+  expect(initial.editing.subjects.map((s: any) => s.id)).not.toContain(foreign.id);
+  const patch = async (path: string, payload: object, query = '') => {
+    testingWrite = true;
+    try {
+      return await app.inject({
+        method: 'PATCH',
+        url: '/api/v1/knowledge/' + path + '?workspaceId=' + owner + query,
+        headers: { authorization: 'Bearer ' + owner },
+        payload,
+      });
+    } finally {
+      testingWrite = false;
+    }
+  };
+  const line = 'storylines/' + encodeURIComponent(key) + '/subject';
+  const move = (id: string, s = scope) => patch(line, { subjectId: id }, '&scopeId=' + s);
+  expect((await move(foreign.id)).statusCode).toBe(404);
+  expect((await move(newSubject.id, otherScope)).statusCode).toBe(404);
+  expect((await patch('storylines/missing/subject', { subjectId: newSubject.id })).statusCode).toBe(404);
+  for (let i = 0; i < 2; i++) expect((await move(newSubject.id)).statusCode).toBe(200);
+  expect((await db.query('SELECT count(*)::int n FROM content_storyline_subject_assignments')).rows[0].n).toBe(
+    1,
+  );
+  expect((await db.query('SELECT count(*)::int n FROM content_storylines')).rows[0].n).toBe(0);
+  expect((await get('storylines/' + key)).json().data.subjectIds).toEqual([source.id]);
+  expect((await patch('subjects/' + source.id + '/name', { name: '旧团队新名' })).statusCode).toBe(200);
+  const renamed = (await get('graph')).json().data;
+  expect(renamed.subjects.find((s: any) => s.id === source.id).name).toBe('旧团队新名');
+  expect(renamed.domains[0].subjectIds).toContain(source.id);
+  expect(
+    (await db.query('SELECT alias FROM kernel_registry_aliases WHERE entry_id=$1', [source.id])).rows,
+  ).toContainEqual({ alias: source.name });
+  expect((await patch('subjects/' + source.id + '/domain', { domainId: foreign.id })).statusCode).toBe(404);
+  expect((await patch('subjects/' + foreign.id + '/name', { name: '不允许' })).statusCode).toBe(404);
+  expect((await patch('subjects/' + newSubject.id + '/domain', { domainId: domain.id })).statusCode).toBe(200);
+  await db.query("UPDATE workspaces SET slug='graph-test' WHERE id=$1", [owner]);
+  await fixture.runCli('graph-test', '--scope', scope, '--apply', '--full');
+  const current = (await get('graph?scopeId=' + scope)).json().data;
+  const moved = current.lines.find((l: any) => l.key === key);
+  expect(moved.subjectIds).toEqual([newSubject.id]);
+  expect(moved.dirtyReasons).toContain('与确认路由归属不一致');
+  expect(moved.memberCount).toBe(initial.lines[0].memberCount);
+  expect(current.domains.find((d: any) => d.id === domain.id).subjectIds).toEqual([newSubject.id]);
+  const detail = (await get('storylines/' + key + '?scopeId=' + scope)).json().data;
+  expect(detail.members.every((m: any) => m.title)).toBe(true);
 });

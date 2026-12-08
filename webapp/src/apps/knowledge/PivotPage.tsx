@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { meetingDetailLink, projectAxisLink, useWorkspaceContext, ViewMetaBar } from '../../shared';
 import { knowledgeApi, type CapabilityMatrix, type KnowledgePivot, type PivotSource } from './knowledgeApi';
 import { PivotGrid, type AxisFilters, type GridData } from './PivotGrid';
+import { useRead, Pending } from './useKnowledgeRead';
 import './pivot.css';
 
 type Preset = 'story' | 'capability';
@@ -64,28 +65,6 @@ function capabilityGrid(matrix: CapabilityMatrix, swapped: boolean): GridData {
       })),
   );
   return { rows: swapped ? projects : capabilities, cols: swapped ? capabilities : projects, cells };
-}
-
-// 切换请求时在渲染阶段清除旧结果，晚到的响应也不能恢复旧工作区的内容。
-function useRead<T>(read: (signal: AbortSignal) => Promise<T>) {
-  const [result, setResult] = useState<{ read: typeof read; data?: T; error?: string } | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    read(controller.signal).then(
-      (data) => {
-        if (!controller.signal.aborted) setResult({ read, data });
-      },
-      (error) => {
-        if (!controller.signal.aborted) setResult({ read, error: String(error?.message ?? error) });
-      },
-    );
-    return () => controller.abort();
-  }, [read]);
-  return result?.read === read ? result : null;
-}
-
-function Pending({ error }: { error?: string }) {
-  return error ? <p role="alert">加载失败：{error}</p> : <p role="status">加载中…</p>;
 }
 
 function CellDocuments({

@@ -7,6 +7,7 @@ import {
   type Evidence,
   type Issue,
 } from './aggregation.js';
+import { assignGraphLineSubject, graphAssignmentsReady, readSubjectAssignments } from './subjectAssignments.js';
 import { ingestTopicLineage, type StorylineQueryClient } from './repository.js';
 import { loadRoutingInputs } from './routingInputs.js';
 import { planSubjectRoutes, routeKey, type RoutedLine } from './ruleRouting.js';
@@ -163,12 +164,13 @@ export async function prepareAggregation(
     ...result.lines.flatMap((l) => l.members.flatMap((m) => m.origins)),
     ...result.review.flatMap((r) => r.origins),
   ]);
+  const assignments = await readSubjectAssignments(db, ws, scope);
   const view = {
     lines: result.lines.map((l) => ({
       key: l.key,
       topicId: l.topicId,
       label: l.label,
-      subjects: l.subjects,
+      subjects: assignments.has(l.key) ? [assignments.get(l.key)!] : l.subjects,
       fixed: l.fixed,
       facet: l.facet,
       members: l.members.map((m) => ({
@@ -248,4 +250,22 @@ export async function readAggregation(db: StorylineQueryClient, ws: string, scop
   const inputs = await loadRoutingInputs(db, ws, scope);
   const routes = planSubjectRoutes(inputs.rules, inputs.candidates).changed.flatMap((s) => s.lines);
   return (await prepareAggregation(db, ws, scope, inputs, routes)).view;
+}
+
+// Validate the displayed key under the same lock used by rule rebuilds. The caller owns the workspace transaction.
+export async function moveGraphLine(
+  db: StorylineQueryClient, ws: string, scopeId: string | null, key: string, subjectId: string,
+) {
+  if (!(await graphAssignmentsReady(db))) {
+    throw Object.assign(new Error('当前库尚未启用故事线移线'), { statusCode: 409 });
+  }
+  if (scopeId) {
+    const scope = await db.query('SELECT 1 FROM mn_scopes WHERE workspace_id=$1 AND id=$2 FOR SHARE', [ws,scopeId]);
+    if (!scope.rows.length) return undefined;
+  }
+  const lock = JSON.stringify(['storyline-rules', ws, scopeId]);
+  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [lock]);
+  const view = await readAggregation(db, ws, scopeId);
+  if (!view.lines.some(l => l.key === key)) return undefined;
+  return assignGraphLineSubject(db, ws, scopeId, key, subjectId);
 }

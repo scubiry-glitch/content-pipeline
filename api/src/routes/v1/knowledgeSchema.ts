@@ -39,10 +39,11 @@ const lineFields = {
   memberCount: integer,
   status: text,
   flags: strings,
+  dirtyReasons: strings, splitPeers: strings, okrMatches: list(object({routeId:text,score:integer,krIds:strings})),
   signal: object({ count: integer, high: integer, score5: { type: 'number' }, tier: text }),
   content: object({ qualified: bool, reasons: strings }),
 };
-const member = object({ kind: kinds, id: text, origins: strings, memberIds: strings });
+const member = object({ kind: kinds, id: text, title:text, origins: strings, memberIds: strings });
 const node = object({
   id: text,
   kind: kinds,
@@ -83,6 +84,30 @@ function readView(operationId: string, description: string, data: Schema, params
     },
   };
 }
+const uuid = { type: 'string', format: 'uuid' };
+const entry = object({ id: uuid, name: text });
+function graphEdit(operationId: string, payload: Schema, response: Schema, scoped = false) {
+  return {
+    patch: {
+      operationId,
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+      parameters: [
+        { ...workspace, required: true },
+        scoped ? id : { ...id, schema: uuid },
+        ...(scoped ? [scope] : []),
+      ],
+      requestBody: { required: true, content: { 'application/json': { schema: payload } } },
+      responses: {
+        200: { description: 'Saved assignment or name', content: { 'application/json': { schema: response } } },
+        400: { description: 'Invalid parameters' },
+        401: { description: 'Authentication required' },
+        403: { description: 'Workspace mismatch' },
+        404: { description: 'Unknown line, subject, domain or scope' },
+        409: { description: 'Name conflict or assignment migration pending' },
+      },
+    },
+  };
+}
 export const knowledgeViewPaths = {
   '/api/v1/knowledge/graph': readView(
     'getKnowledgeGraph',
@@ -95,6 +120,7 @@ export const knowledgeViewPaths = {
       lines: list(object(lineFields)),
       diagnostics: { type: 'object', additionalProperties: integer },
       reviewCount: integer,
+      editing: object({ subjects: list(entry), domains: list(entry), moveLine: bool, moveDomain: bool }),
     }),
   ),
   '/api/v1/knowledge/storylines': readView(
@@ -157,5 +183,17 @@ export const knowledgeViewPaths = {
     'Single visible node identified by source kind and ID',
     node,
     [id, query('kind', kinds, true)],
+  ),
+  '/api/v1/knowledge/subjects/{id}/name': graphEdit('renameGraphSubject', object({ name: text }), entry),
+  '/api/v1/knowledge/subjects/{id}/domain': graphEdit(
+    'moveGraphSubjectDomain',
+    object({ domainId: uuid }),
+    object({ id: uuid, domainId: uuid }),
+  ),
+  '/api/v1/knowledge/storylines/{id}/subject': graphEdit(
+    'moveGraphStoryline',
+    object({ subjectId: uuid }),
+    object({ key: text, subjectId: uuid }),
+    true,
   ),
 };

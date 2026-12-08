@@ -37,6 +37,7 @@ export const ROUTES = {
 
   contentLibrary: {
     overview: '/content-library',
+    graph: '/knowledge/graph',
     pivot: '/knowledge/pivot',
     topics: '/content-library/topics',
     trends: '/content-library/trends',

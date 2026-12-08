@@ -1,8 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { authenticate } from '../../../middleware/auth.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { inferLineCausality } from '../storylines/causality.js';
+import { registrySubjectDomainReady } from '../../../kernel/registry/index.js';
+import { graphAssignmentsReady } from '../storylines/subjectAssignments.js';
+import { registerGraphActions } from './graphActions.js';
 import { knowledgePivot, pivotDimensions } from '../views/pivot.js';
 import { lineSummary, loadKnowledgeProjection, type KnowledgeProjection } from '../views/projection.js';
 import { inKnowledgeWorkspace } from './knowledge.js';
@@ -58,7 +62,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
   function register<T extends z.ZodRawShape>(
     path: string,
     schema: z.ZodObject<T>,
-    read: (p: KnowledgeProjection, q: z.output<z.ZodObject<T>>, req: FastifyRequest) => unknown,
+    read: (p: KnowledgeProjection, q: z.output<z.ZodObject<T>>, req: FastifyRequest, db: PoolClient) => unknown,
   ) {
     app.get(path, (req, reply) => {
       return inKnowledgeWorkspace(req, reply, async (db, ws) => {
@@ -71,11 +75,12 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
         )
           return undefined;
         const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source);
-        return read(projection, query, req);
+        return read(projection, query, req, db);
       });
     });
   }
-  register('/graph', common, (p) => ({
+  registerGraphActions(app);
+  register('/graph', common, async (p, _q, _req, db) => ({
     data: {
       domains: p.domains,
       subjects: p.subjects,
@@ -84,6 +89,10 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
       lines: p.lines.map(lineSummary),
       diagnostics: p.counts,
       reviewCount: p.reviewCount,
+      editing: {
+        subjects: p.graphCatalog.subjects, domains: p.graphCatalog.domains,
+        moveLine: await graphAssignmentsReady(db), moveDomain: await registrySubjectDomainReady(db),
+      },
     },
     meta: p.meta(p.nodes),
   }));
@@ -100,7 +109,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
     const line = p.lines.find((l) => l.key === id);
     if (!line) return undefined;
     const keys = new Set(line.members.flatMap((m) => m.origins));
-    return { data: { ...line, origins: p.origins.filter((o) => keys.has(o.key)) }, meta: p.meta(line.members) };
+    return { data: { ...line, members: line.members.map(m => ({ ...m, title: p.nodeByKey.get(sourceKey(m))!.title })), origins: p.origins.filter((o) => keys.has(o.key)) }, meta: p.meta(line.members) };
   });
   register('/pivot', pivot, (p, q) => knowledgePivot(p, q.row, q.col));
   register('/timeline', common, timeline);

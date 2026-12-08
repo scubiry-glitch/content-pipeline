@@ -38,9 +38,9 @@ export interface KnowledgePivot {
 }
 export type PivotSource = 'document' | 'discussion' | 'meeting_question';
 
-async function get<T>(path: string, method: 'GET' | 'POST' = 'GET', signal?: AbortSignal): Promise<T> {
+export async function knowledgeRequest<T>(path: string, method: 'GET' | 'POST' | 'PATCH' = 'GET', signal?: AbortSignal, body?: unknown): Promise<T> {
   const base = BASE_URL.replace(/\/$/, '');
-  const res = await fetch(`${base}${path}`, { method, credentials: 'include', headers: headers(), signal });
+  const res = await fetch(`${base}${path}`, { method, credentials: 'include', headers: body === undefined ? headers() : { ...headers(), 'Content-Type': 'application/json' }, signal, body: JSON.stringify(body) });
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json())?.message || msg; } catch { /* ignore */ }
@@ -53,21 +53,21 @@ export const knowledgeApi = {
   getPivot(workspaceId: string, row: string, col: string, source: PivotSource | '', signal?: AbortSignal) {
     const q = new URLSearchParams({ workspaceId, row, col });
     if (source) q.set('source', source);
-    return get<{ data: KnowledgePivot; meta: ViewMeta }>(`/knowledge/pivot?${q}`, 'GET', signal);
+    return knowledgeRequest<{ data: KnowledgePivot; meta: ViewMeta }>(`/knowledge/pivot?${q}`, 'GET', signal);
   },
   getCapabilityMatrix(workspaceId?: string, signal?: AbortSignal) {
     const query = workspaceId ? '?' + new URLSearchParams({ workspaceId }) : '';
-    return get<CapabilityMatrix>('/content-library/matrix/capability-project' + query, 'GET', signal);
+    return knowledgeRequest<CapabilityMatrix>('/content-library/matrix/capability-project' + query, 'GET', signal);
   },
   getQcDaily(days = 14) {
-    return get<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/content-library/qc/daily?days=${days}`);
+    return knowledgeRequest<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/content-library/qc/daily?days=${days}`);
   },
   runQc() {
-    return get<QcDay>('/content-library/qc/run', 'POST');
+    return knowledgeRequest<QcDay>('/content-library/qc/run', 'POST');
   },
   getCell(capabilityId: string, projectKey: string, workspaceId?: string, signal?: AbortSignal) {
     const q = new URLSearchParams({ capabilityId, projectKey });
     if (workspaceId) q.set('workspaceId', workspaceId);
-    return get<MatrixCell & { documents: CellDocument[] }>(`/content-library/matrix/cell?${q}`, 'GET', signal);
+    return knowledgeRequest<MatrixCell & { documents: CellDocument[] }>(`/content-library/matrix/cell?${q}`, 'GET', signal);
   },
 };
