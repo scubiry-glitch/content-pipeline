@@ -1,8 +1,12 @@
 import type { DatabaseAdapter } from '../types.js';
+import { identifiableName, makeLaneResolver, type ReviewedName } from '../review/participantLane.js';
 
 export async function readMeetingTensions(db: DatabaseAdapter, id: string) {
   const r = await db.query(
-    `SELECT t.id, t.tension_key, t.between_ids, t.topic, t.intensity, t.summary, t.meta->>'conflict' AS conflict, t.meta->>'evidence' AS evidence,
+    `SELECT t.id, t.tension_key, t.between_ids, t.topic, t.intensity, t.summary, t.computed_at,
+            t.meta->>'conflict' AS conflict, t.meta->>'evidence' AS evidence,
+            CASE WHEN t.source = 'staged' THEN t.meta->>'runId' END AS stage_run,
+            t.meta->>'localId' AS stage_card,
             -- 把 between_ids（mn_people.id UUID）解析成真实姓名数组，顺序与 between_ids 严格一致
             -- （WITH ORDINALITY + ORDER BY，LEFT JOIN 无匹配时占位空串——旧 person 被花名册重建替换后
             --  会悬空，绝不把裸 UUID 当人名返回；前端再兜底成中性占位）
@@ -30,7 +34,56 @@ export async function readMeetingTensions(db: DatabaseAdapter, id: string) {
       ORDER BY t.intensity DESC`,
     [id],
   );
-  return r.rows;
+  return withTensionDisplayParties(db, id, r.rows);
+}
+
+/** Resolve card-local participant references without changing global person bindings. */
+export async function withTensionDisplayParties(db: DatabaseAdapter, id: string, rows: Record<string, any>[]): Promise<Record<string, any>[]> {
+  const needsParties = (r: Record<string, any>) => r.stage_run && r.stage_card && (r.between_ids?.length ?? 0) < 2;
+  let displayParties: ((r: any) => string[] | undefined) | undefined;
+  if (rows.some(needsParties)) {
+    const [asset, confirmed] = await Promise.all([db.query(
+      `SELECT metadata#>>'{analysis,_generated,runId}' AS run,
+              metadata#>'{analysis,tension}' AS cards, metadata->'participants' AS roster
+         FROM assets WHERE id=$1 AND metadata#>>'{analysis,manualOverride}' IS DISTINCT FROM 'true'`, [id]),
+      readConfirmedMeetingPeople(db, id)]);
+    const current = asset.rows[0];
+    if (Array.isArray(current?.cards) && Array.isArray(current.roster)) {
+      const roster = current.roster.filter((p: any) => typeof p?.id === 'string' && typeof p.name === 'string');
+      const reviews: Record<string, ReviewedName> = Object.create(null);
+      for (const p of confirmed) reviews[p.raw_label] = { reviewed: true, confirmedId: p.id, canonicalName: p.name };
+      const resolve = makeLaneResolver(roster, {}, reviews);
+      displayParties = row => {
+        if (row.stage_run !== current.run) return;
+        const matches = current.cards.filter((c: any) => c?.id === row.stage_card && c.topic === row.topic);
+        if (matches.length !== 1 || !Array.isArray(matches[0].between) || matches[0].between.length !== 2) return;
+        const pair: string[] = [];
+        const identities = new Set<string>();
+        for (const ref of matches[0].between) {
+          const lane = resolve(ref);
+          const people = roster.filter((p: any) => p.id === lane);
+          if (people.length !== 1) return;
+          const name = identifiableName(reviews[people[0].name]?.canonicalName || people[0].name);
+          if (!name || identities.has(name)) return;
+          identities.add(name);
+          pair.push(people[0].id);
+        }
+        // Keep an existing global binding in its original party's slot.
+        if (row.between_ids?.length) {
+          const id = row.between_ids[0];
+          const lane = resolve(id) || resolve(row.between_names?.[0]);
+          const slot = pair.indexOf(lane ?? '');
+          if (slot < 0) return;
+          pair[slot] = id;
+        }
+        return pair;
+      };
+    }
+  }
+  return rows.map(row => {
+    const { stage_run, stage_card, ...item } = row;
+    return { ...item, display_between: (needsParties(row) && displayParties?.(row)) || item.between_ids };
+  });
 }
 
 export async function readMeetingPersonNames(db: DatabaseAdapter, id: string): Promise<Record<string, string>> {

@@ -9,7 +9,7 @@ import { MEETING, EXPERTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
 import { Icon, Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, momentToText } from './_atoms';
 import { useForceMock } from './_mockToggle';
-import { adaptApiAnalysis, normalizeTensionMoments, presentationText } from './_apiAdapters';
+import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments, presentationText } from './_apiAdapters';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { ParticipantMergeModal } from './ParticipantMergeModal';
 import { useIsMobile } from '../_useIsMobile';
@@ -532,7 +532,10 @@ export function VariantEditorial() {
     if (qDim && qDim !== dim) setDimState(qDim);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
-  const [a, setA] = useState<typeof ANALYSIS>(ANALYSIS);
+  const [detailAnalysis, setA] = useState<typeof ANALYSIS>(ANALYSIS);
+  const [axisTensions, setAxisTensions] = useState<{ id: string; cards: typeof ANALYSIS.tension } | null>(null);
+  const a = !forceMock && id && axisTensions?.id === id
+    ? { ...detailAnalysis, tension: axisTensions.cards } : detailAnalysis;
   // 默认与 forceMock 同步：API 模式下初值为 false，避免在 API 加载完成前误把 fixture 标成 mock 数据回填到 UI
   const [usingMock, setUsingMock] = useState(forceMock);
   const [tensionMock, setTensionMock] = useState(forceMock);
@@ -608,21 +611,23 @@ export function VariantEditorial() {
   // Phase 15.15 · C.1 · tension probe（独立 endpoint，与 Shell 抓的 detail 互不重叠）
   useEffect(() => {
     if (forceMock || !id) return;
+    let active = true;
     meetingNotesApi.getMeetingTensions(id)
       .then((data) => {
-        if (data?.items?.length) {
-          setA((prev) => ({ ...prev, tension: data.items.map((t) => ({
+        if (active && data?.items?.length) {
+          setAxisTensions({ id, cards: data.items.map((t) => ({
             id: t.tension_key,
-            between: t.between_ids,
+            between: tensionPartyIds(t),
             topic: t.topic,
             intensity: t.intensity,
             summary: t.summary ?? '',
             moments: normalizeTensionMoments(t.moments),
-          })) }));
+          })) });
           setTensionMock(false);
         }
       })
       .catch(() => {});
+    return () => { active = false; };
   }, [id, forceMock]);
 
   // 会议级 person-id → 姓名 解析 map（张力/共识里的人物 UUID）

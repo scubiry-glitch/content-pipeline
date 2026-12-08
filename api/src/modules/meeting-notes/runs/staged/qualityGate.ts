@@ -146,7 +146,7 @@ function tensionCheck(input: QualityGateInput, analysis: any, rows: any[], roste
   }
   for (const row of rows) {
     // A and B can display different data, so verify every persisted axis row too.
-    inspect(list(row.between_ids), list(row.moments), list(row.moments), row.evidence === 'inferred', row.conflict);
+    inspect(list(row.display_between ?? row.between_ids), list(row.moments), list(row.moments), row.evidence === 'inferred', row.conflict);
     if (!cards.some(t => str(t.topic) === str(row.topic))) counts.absentFromView++;
   }
   if (counts.singleSided || counts.noAttributedPosition) reasons.push('opposing_position_unverified');
