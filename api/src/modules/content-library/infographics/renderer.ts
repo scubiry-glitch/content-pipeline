@@ -1,3 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
 export type RasterImage = { mimeType: 'image/png' | 'image/jpeg'; data: string };
 export interface InfographicRenderer {
   destination: string;
@@ -6,7 +10,7 @@ export interface InfographicRenderer {
 const maxBytes = 8 * 1024 * 1024;
 const maxResponseBytes = 4 * Math.ceil(maxBytes / 3) + 256 * 1024;
 export const DEFAULT_BELLA_GATEWAY = 'https://bella-openapi.ke.com';
-export const DEFAULT_BELLA_INFOGRAPHIC_MODEL = 'seedream';
+export const DEFAULT_BELLA_INFOGRAPHIC_MODEL = 'doubao-seedream-5.0-pro-gen';
 
 export function readRaster(value: unknown): RasterImage {
   const v = value as Partial<RasterImage> | null;
@@ -112,6 +116,7 @@ export function createBellaSeedreamRenderer(
         model,
         prompt: `${instructions}\n\n${prompt}`,
         response_format: 'b64_json',
+        watermark: false,
       };
       if (size && /^[A-Za-z0-9x:_-]{1,32}$/.test(size)) {
         payload.size = size;
@@ -199,16 +204,45 @@ function isBellaGatewayUrl(raw: string | undefined): boolean {
   }
 }
 
-export function configuredInfographicRenderer(env: NodeJS.ProcessEnv = process.env): InfographicRenderer | undefined {
+export function readClaudeSettingsBella(
+  settingsPath: string = join(homedir(), '.claude', 'settings.json'),
+): { baseUrl: string; apiKey: string } | null {
+  try {
+    if (!existsSync(settingsPath)) return null;
+    const raw = JSON.parse(readFileSync(settingsPath, 'utf8')) as {
+      env?: Record<string, unknown>;
+    };
+    const baseUrl = typeof raw?.env?.ANTHROPIC_BASE_URL === 'string' ? raw.env.ANTHROPIC_BASE_URL.trim() : '';
+    const apiKey = typeof raw?.env?.ANTHROPIC_AUTH_TOKEN === 'string' ? raw.env.ANTHROPIC_AUTH_TOKEN.trim() : '';
+    if (!apiKey || !isBellaGatewayUrl(baseUrl)) return null;
+    return { baseUrl, apiKey };
+  } catch {
+    return null;
+  }
+}
+
+export function configuredInfographicRenderer(
+  env: NodeJS.ProcessEnv = process.env,
+  opts: { claudeSettingsPath?: string } = {},
+): InfographicRenderer | undefined {
   const provider = env.CONTENT_INFOGRAPHIC_PROVIDER?.trim().toLowerCase();
+  const fromSettings =
+    provider === 'gemini' || env.BELLA_DISABLE_CLAUDE_SETTINGS === 'true'
+      ? null
+      : readClaudeSettingsBella(opts.claudeSettingsPath);
+
   const bellaKey =
     env.BELLA_API_KEY?.trim() ||
     env.BELLA_AUTH_TOKEN?.trim() ||
-    (isBellaGatewayUrl(env.ANTHROPIC_BASE_URL) ? env.ANTHROPIC_AUTH_TOKEN?.trim() : '');
+    (isBellaGatewayUrl(env.ANTHROPIC_BASE_URL) ? env.ANTHROPIC_AUTH_TOKEN?.trim() : '') ||
+    fromSettings?.apiKey ||
+    '';
   const bellaBaseUrl =
     env.BELLA_BASE_URL?.trim() ||
     env.BELLA_API_BASE_URL?.trim() ||
-    (isBellaGatewayUrl(env.ANTHROPIC_BASE_URL) ? env.ANTHROPIC_BASE_URL!.trim() : DEFAULT_BELLA_GATEWAY);
+    (isBellaGatewayUrl(env.ANTHROPIC_BASE_URL) ? env.ANTHROPIC_BASE_URL!.trim() : '') ||
+    fromSettings?.baseUrl ||
+    DEFAULT_BELLA_GATEWAY;
   const bellaModel =
     env.CONTENT_INFOGRAPHIC_MODEL?.trim() ||
     env.BELLA_INFOGRAPHIC_MODEL?.trim() ||
