@@ -113,6 +113,8 @@ export {
   type IngestTopicLineageArgs,
   type IngestTopicLineageResult,
 } from './storylines/repository.js';
+export { editStoryline } from './storylines/detailActions.js';
+export { moveGraphLine } from './storylines/aggregationRepository.js';
 export { inferLineCausality, classifyDomain, type LineCausality, type DomainCausality } from './storylines/causality.js';
 export { getLineCausality, getDomainCausality } from './storylines/causalityRepository.js';
 export { explainLineCausality, getDomainCausalGraph, storylineMemberHash } from './storylines/causalityExplain.js';
@@ -167,10 +169,21 @@ export {
   type KbExternalCorpus,
 } from './ceoBridge/situationFeed.js';
 
-// 7 维 pipelineQC（ADR-006 P5.4）
+// pipelineQC（ADR-006 P5.4）
 export { QC_DIMENSIONS, buildCard, evaluateDimension, type QcCard, type QcResult } from './qc/dimensions.js';
 export { runPipelineQcAll, runPipelineQcForWorkspace, listQcDaily } from './qc/runner.js';
 export { startPipelineQcScheduler } from './qc/scheduler.js';
+export {
+  evaluateGoldStandards,
+  summarizeQcHistory,
+  listGoldStandards,
+  upsertGoldStandard,
+  deleteGoldStandard,
+  getQcHistoryReport,
+  type GoldStandardRow,
+  type GoldStandardEvalReport,
+  type QcHistorySummary,
+} from './qc/goldStandards.js';
 
 // Capability × Project Matrix (ADR-006 P4.5)
 export { buildCapabilityMatrix, assembleMatrix, type CapabilityMatrix } from './matrix/capabilityMatrix.js';
@@ -183,3 +196,65 @@ export {
   findEntityIdByPrivateAlias,
 } from './consolidation/entityAliases.js';
 export { EntityResolver, type ResolveEntityOptions } from './consolidation/entityResolver.js';
+
+export { runContentModelJob, type ModelJobInput, type ModelJobResult } from './model/jobs.js';
+export {
+  STORYLINE_SYNTHESIS_REVISION,
+  extractPrecomputedEnrichments,
+  synthesizeStoryline,
+  runBatchStorylineSynthesis,
+  synthesizeStorylineByKey,
+  type StorylineSynthesisMember,
+  type StorylineSynthesisResult,
+  type PrecomputedEnrichmentBundle,
+} from './storylines/synthesis.js';
+export {
+  DISCUSSION_ANALYSIS_REVISION,
+  matchRelatedDocuments,
+  deterministicDiscussionAnalysis,
+  analyzeDiscussionDeep,
+  analyzeDiscussionByAssetId,
+  type DiscussionInput,
+  type RelatedDocumentCandidate,
+  type RelatedDocumentMatch,
+  type DiscussionDeepAnalysisResult,
+} from './discussions/deepAnalysis.js';
+export {
+  INFOGRAPHIC_REVISION,
+  buildDeterministicInfographicSvg,
+  generateStorylineInfographic,
+  generateStorylineInfographicByKey,
+  type InfographicMemberInput,
+  type GenerateInfographicInput,
+  type InfographicGenerationResult,
+} from './storylines/infographic.js';
+
+// CEO Goal Board & Global Aggregate Bridge (ADR-006 A5.2 — 公开只读接口)
+export {
+  buildGoalBoardAndAggregate,
+  readCeoGoalBoardAndAggregate,
+  type CeoGoalBoardAggregate,
+  type GoalBoardItem,
+  type GoalBoardProjectionInput,
+  type PendingFactCheckItem,
+  type UnresolvedTensionItem,
+} from './ceoBridge/goalBoard.js';
+
+// CEO OKR Coverage & Concept Anchoring Bridge (ADR-006 A5.1 — 公开接口)
+export {
+  computeOkrCoverage,
+  expandDashboardOkrRows,
+  importOkrConfig,
+  setOkrPreferredLine,
+  readCeoOkrCoverage,
+  type OkrCoverageStatus,
+  type OkrKrConfig,
+  type OkrStorylineSnapshot,
+  type OkrMatchedLine,
+  type OkrKrCoverageItem,
+  type OkrObjectiveCoverage,
+  type OkrCoverageSummary,
+  type OkrCoverageReport,
+  type CeoOkrCoverageResponse,
+  type ImportOkrConfigResult,
+} from './ceoBridge/okrCoverage.js';

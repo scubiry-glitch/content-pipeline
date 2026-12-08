@@ -84,23 +84,38 @@ import { RelationReview } from './prototype/meeting/RelationReview';
 import { PeopleRoster } from './prototype/meeting/PeopleRoster';
 import { PeopleDedupeReview } from './prototype/meeting/PeopleDedupeReview';
 import { PersonDossierPage } from './apps/meeting/person/PersonDossierPage';
-import { CapabilityMatrixPage, QcCardPage } from './apps/knowledge';
+import {
+  CapabilityMatrixPage,
+  DocumentsPage,
+  GraphTreePage,
+  IngestProgressPage,
+  KnowledgeOverviewPage,
+  KnowledgeShell,
+  NodeDetailPage,
+  PivotMatrixPage,
+  QcCardPage,
+  RoutesRegistryPage,
+  RunsStatusPage,
+  StorylineDetailPage,
+  StorylinesPage,
+  TimelinePage,
+} from './apps/knowledge';
 import { WorldShell as CeoWorldShell } from './prototype/ceo/WorldShell';
 import { ExternalMeetingsPane as CeoExternalMeetingsPane } from './prototype/ceo/external/ExternalMeetingsPane';
 import { ExternalLibraryPane as CeoExternalLibraryPane } from './prototype/ceo/external/ExternalLibraryPane';
-import { CEOHomePane } from './prototype/ceo/internal/CEOHomePane';
-import { RoomStub as CeoRoomStub } from './prototype/ceo/internal/RoomStub';
-import { Panorama as CeoPanorama } from './prototype/ceo/internal/Panorama';
+import { CEOHomePane } from './apps/ceo/CEOHomePane';
+import { RoomStub as CeoRoomStub } from './apps/ceo/RoomStub';
+import { Panorama as CeoPanorama } from './apps/ceo/panorama';
 import { BrainShell as CeoBrainShell } from './prototype/ceo/brain/BrainShell';
 import { BrainStub as CeoBrainStub } from './prototype/ceo/brain/BrainStub';
-import { Compass as CeoCompass } from './prototype/ceo/internal/rooms/Compass';
-import { ProjectAtlas as CeoProjectAtlas } from './prototype/ceo/internal/rooms/Compass/ProjectAtlas';
-import { Boardroom as CeoBoardroom } from './prototype/ceo/internal/rooms/Boardroom';
-import { Tower as CeoTower } from './prototype/ceo/internal/rooms/Tower';
-import { WarRoom as CeoWarRoom } from './prototype/ceo/internal/rooms/WarRoom';
-import { SandboxDetail as CeoSandboxDetail } from './prototype/ceo/internal/rooms/WarRoom/SandboxDetail';
-import { Situation as CeoSituation } from './prototype/ceo/internal/rooms/Situation';
-import { Balcony as CeoBalcony } from './prototype/ceo/internal/rooms/Balcony';
+import { Compass as CeoCompass } from './apps/ceo/rooms/Compass';
+import { ProjectAtlas as CeoProjectAtlas } from './apps/ceo/rooms/Compass/ProjectAtlas';
+import { Boardroom as CeoBoardroom } from './apps/ceo/rooms/Boardroom';
+import { Tower as CeoTower } from './apps/ceo/rooms/Tower';
+import { WarRoom as CeoWarRoom } from './apps/ceo/rooms/WarRoom';
+import { SandboxDetail as CeoSandboxDetail } from './apps/ceo/rooms/WarRoom/SandboxDetail';
+import { Situation as CeoSituation } from './apps/ceo/rooms/Situation';
+import { Balcony as CeoBalcony } from './apps/ceo/rooms/Balcony';
 import { PlanningPage as CeoPlanningPage } from './apps/ceo/planning/PlanningPage';
 import { SentimentAnalysisPage } from './pages/SentimentAnalysis';
 import { Compliance } from './pages/Compliance';
@@ -157,6 +172,22 @@ function App() {
               <Route element={<RequireAuth />}>
               {/* 登录后中枢导航大堂 — 独立于旧 Layout 的全屏入口 */}
               <Route path="/" element={<PortalHome />} />
+              {/* 知识库独立看板（新版前端，兼容移动端）；旧 /knowledge/* 仍保留在主布局内 */}
+              <Route path="/kb" element={<KnowledgeShell />}>
+                <Route index element={<KnowledgeOverviewPage />} />
+                <Route path="graph" element={<GraphTreePage />} />
+                <Route path="storylines" element={<StorylinesPage />} />
+                <Route path="storylines/:id" element={<StorylineDetailPage />} />
+                <Route path="timeline" element={<TimelinePage />} />
+                <Route path="pivot" element={<PivotMatrixPage />} />
+                <Route path="documents" element={<DocumentsPage />} />
+                <Route path="nodes/:id" element={<NodeDetailPage />} />
+                <Route path="routes" element={<RoutesRegistryPage />} />
+                <Route path="ingest" element={<IngestProgressPage />} />
+                <Route path="runs" element={<RunsStatusPage />} />
+                <Route path="matrix" element={<CapabilityMatrixPage />} />
+                <Route path="qc" element={<QcCardPage />} />
+              </Route>
               <Route element={<Layout />}>
               <Route path="dashboard" element={<Dashboard />} />
               <Route path="settings/workspaces" element={<WorkspaceList />} />
@@ -237,6 +268,16 @@ function App() {
               <Route path="i18n" element={<I18nManager />} />
               <Route path="rss-sources" element={<RSSSources />} />
               <Route path="meeting-note-sources" element={<MeetingNoteSources />} />
+              <Route path="knowledge/graph" element={<GraphTreePage />} />
+              <Route path="knowledge/storylines" element={<StorylinesPage />} />
+              <Route path="knowledge/storylines/:id" element={<StorylineDetailPage />} />
+              <Route path="knowledge/timeline" element={<TimelinePage />} />
+              <Route path="knowledge/pivot" element={<PivotMatrixPage />} />
+              <Route path="knowledge/documents" element={<DocumentsPage />} />
+              <Route path="knowledge/nodes/:id" element={<NodeDetailPage />} />
+              <Route path="knowledge/routes" element={<RoutesRegistryPage />} />
+              <Route path="knowledge/ingest" element={<IngestProgressPage />} />
+              <Route path="knowledge/runs" element={<RunsStatusPage />} />
               <Route path="knowledge/matrix" element={<CapabilityMatrixPage />} />
               <Route path="knowledge/qc" element={<QcCardPage />} />
 <Route path="rss-items" element={<RSSItems />} />

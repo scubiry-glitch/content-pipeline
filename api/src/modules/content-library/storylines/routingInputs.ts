@@ -1,0 +1,144 @@
+import { gateSignals } from './diagnostics.js';
+import type { StorylineQueryClient } from './repository.js';
+import { planSubjectRoutes, type ConfirmedRoute, type RoutingCandidate } from './ruleRouting.js';
+
+const normalize = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Explicit subjects take precedence. Leave ambiguous aliases unresolved for the review queue. */
+export function routingSubjects(names: string[], aliases: Array<[string, string]>) {
+  const dictionary = new Map<string, Set<string>>();
+  for (const [alias, canonical] of [...names.map(name => [name, name]), ...aliases]) {
+    const key = normalize(alias);
+    if (!key) continue;
+    const entries = dictionary.get(key) ?? new Set<string>();
+    entries.add(canonical);
+    dictionary.set(key, entries);
+  }
+  const searchable = [...dictionary.keys()].filter(key => key.length >= 2);
+  return (explicit: string[], title: string): string[] => {
+    const text = normalize(title);
+    const keys = explicit.length ? explicit.map(normalize) : searchable.filter(key => text.includes(key));
+    return [...new Set(keys.flatMap(key => {
+      const names = dictionary.get(key);
+      return names?.size === 1 ? [...names] : [];
+    }))].sort();
+  };
+}
+
+// The imported configuration keeps its original UUIDs. Resolve both ends of later registry merges in the same workspace.
+const resolvedEntries = `WITH RECURSIVE resolved(origin, id, state, name, kind, merged_into) AS (
+  SELECT id, id, state, name, kind, merged_into FROM kernel_registry_entries WHERE workspace_id=$1 AND (kind='topic' OR (kind='entity' AND role='subject'))
+  UNION ALL
+  SELECT r.origin, e.id, e.state, e.name, e.kind, e.merged_into FROM resolved r
+    JOIN kernel_registry_entries e ON e.workspace_id=$1 AND e.id=r.merged_into AND e.kind=r.kind WHERE r.state='merged'
+)`;
+
+export async function loadRoutingRules(db: StorylineQueryClient, workspaceId: string) {
+  const config = await db.query(resolvedEntries + `
+    SELECT c.external_id, c.data, topic.id AS topic_id, topic.name AS label, s.id AS subject_id, s.name AS subject
+    FROM content_dashboard_config c
+    JOIN resolved topic ON topic.origin=c.entry_id AND topic.kind='topic' AND topic.state='confirmed'
+    JOIN resolved s ON s.origin=c.subject_id AND s.kind='entity' AND s.state='confirmed'
+    WHERE c.workspace_id=$1 AND c.kind='route' ORDER BY c.external_id`, [workspaceId]);
+  const aliasRows = await db.query(resolvedEntries + `
+    SELECT a.alias, r.name FROM kernel_registry_aliases a JOIN resolved r ON r.origin=a.entry_id
+    WHERE a.workspace_id=$1 AND r.kind='entity' AND r.state='confirmed'
+    UNION SELECT old.name, r.name FROM resolved r JOIN kernel_registry_entries old ON old.id=r.origin AND old.workspace_id=$1
+    WHERE r.kind='entity' AND r.state='confirmed'`, [workspaceId]);
+  const aliases: Array<[string, string]> = aliasRows.rows.map(r => [r.alias, r.name]);
+  const normalizeRegistered = routingSubjects([], aliases);
+  const rules: ConfirmedRoute[] = config.rows.map(r => {
+    const raw: string[] = r.data.subjectsAny ?? [];
+    const names = raw.length ? raw : [r.subject];
+    return {
+      id: r.external_id, subjectId: r.subject_id, topicId: r.topic_id, label: r.label, priority: r.data.priority, goal: r.data.goal,
+      subjectsAny: [...new Set(names.map(name => normalizeRegistered([name], '')[0] ?? name))].sort(),
+      matchAny: r.data.matchAny, excludeAny: r.data.excludeAny, backbone: r.data.isBackbone,
+      backboneMatchAny: r.data.backboneMatchAny, reserved: r.data.isReserved, signal: r.data.signal,
+    };
+  });
+  const resolve = routingSubjects(rules.flatMap(rule => rule.subjectsAny), aliases);
+  return { rules, resolve };
+}
+
+type SourceKind = RoutingCandidate['kind'];
+export async function loadRoutingInputs(
+  db: StorylineQueryClient, workspaceId: string, scopeId: string | null, kinds: readonly SourceKind[] = ['document', 'meeting_question', 'discussion'],
+) {
+  const { rules, resolve } = await loadRoutingRules(db, workspaceId);
+  const policy = await db.query("SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled FROM workspaces WHERE id=$1", [workspaceId]);
+  const enabled = policy.rows[0]?.enabled === true;
+  const candidates: RoutingCandidate[] = [];
+  if (kinds.includes('document')) {
+    // Only cited public candidates are released from the archive phase. Re-check current visibility at read time.
+    const documents = await db.query(`SELECT a.id, a.title, a.signal_tier, (a.pinned IS TRUE OR a.is_pinned IS TRUE) AS pinned,
+        ARRAY(SELECT DISTINCT (CASE f.kind WHEN 'city' THEN '城市 · ' ELSE '项目 · ' END || f.value) AS facet FROM content_document_facets f WHERE f.workspace_id=a.workspace_id AND f.asset_id=a.id
+              AND f.kind IN ('program','city') ORDER BY facet) AS facets, a.metadata->'archive'->>'documentDate' AS at, a.metadata->'archive'->'signalScore' AS score,
+        a.metadata->'archive'->'enrichment'->'fiveW2H' AS context,
+        ARRAY(SELECT f.value FROM content_document_facets f WHERE f.workspace_id=a.workspace_id AND f.asset_id=a.id
+              AND f.kind IN ('party','program') ORDER BY f.value) AS subjects
+      FROM content_document_candidates c JOIN assets a ON (a.workspace_id,a.id)=(c.workspace_id,c.asset_id)
+      WHERE c.workspace_id=$1 AND c.facts_state='cited' AND a.confidentiality='public'
+        AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
+        AND ($2::text IS NULL OR a.metadata->>'scopeId'=$2) ORDER BY a.id`, [workspaceId, scopeId]);
+    for (const row of documents.rows) {
+      const context = row.context ?? {};
+      const goal = typeof context.why === 'string' ? context.why : '';
+      const summary = typeof context.what === 'string' ? context.what : '';
+      const who = typeof context.who === 'string' ? context.who : '';
+      candidates.push({ kind: 'document', id: row.id, title: row.title, goal, summary, at: row.at,
+        facets: row.facets, score5: typeof row.score === 'number' ? row.score : undefined, signalTier: row.signal_tier ?? undefined, pinned: row.pinned, subjects: resolve(row.subjects, row.title + '\n' + who) });
+    }
+  }
+  if (kinds.includes('meeting_question')) {
+    const questions = await db.query(`SELECT q.id, q.text AS title, m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
+      FROM v_question_ledger q LEFT JOIN v_mn_meeting m ON m.workspace_id=q.workspace_id AND m.id::text=q.first_meeting::text
+      WHERE q.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(q.scope_ids)) ORDER BY q.id`, [workspaceId, scopeId]);
+    for (const row of questions.rows) {
+      candidates.push({ kind: 'meeting_question', id: row.id, title: row.title, at: row.at,
+        subjects: resolve([], [row.title, row.meeting].join('\n')) });
+    }
+  }
+  if (kinds.includes('discussion')) {
+    const discussions = await db.query(`SELECT a.id, a.title, a.metadata->'discussion' AS discussion, a.signal_tier,
+        (a.pinned IS TRUE OR a.is_pinned IS TRUE OR EXISTS (
+          SELECT 1 FROM content_dashboard_config c WHERE c.workspace_id=a.workspace_id AND c.kind='pin'
+          AND c.external_id=a.id AND c.data->'pinned'='true'::jsonb)
+        OR EXISTS (SELECT 1 FROM content_storyline_members m JOIN content_storylines s
+          ON s.workspace_id=m.workspace_id AND s.id=m.storyline_id
+          WHERE m.workspace_id=a.workspace_id AND m.source_kind='discussion' AND m.source_id=a.id AND m.pinned
+            AND s.merged_into IS NULL AND s.scope_id IS NOT DISTINCT FROM $2::uuid)) AS pinned,
+        a.metadata->'qualityReview'->'score'->'score5' AS review_score,
+        a.metadata->'qualityReview'->>'needsResplit' = 'true' AS resplit
+      FROM assets a WHERE a.workspace_id=$1 AND a.source_kind='discussion' AND a.confidentiality='public'
+        AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
+        AND coalesce(a.metadata->'discussion'->>'isDM','false') <> 'true'
+        AND coalesce(a.metadata->'discussion'->>'archivedBySelfHeal','false') <> 'true'
+        AND coalesce(a.metadata->'qualityReview'->>'archivedBySelfHeal','false') <> 'true'
+        AND ($2::uuid IS NULL OR coalesce(a.metadata->'discussion'->>'scopeId', a.metadata->>'scopeId')=($2::uuid)::text)
+      ORDER BY a.id`, [workspaceId, scopeId]);
+    for (const row of discussions.rows) {
+      const data = row.discussion ?? {};
+      const score5 = typeof row.review_score === 'number' && !row.resplit ? row.review_score
+        : typeof data.score5 === 'number' ? data.score5
+        : typeof data.signalScore === 'number' && data.signalScore >= 0 && data.signalScore <= 1 ? data.signalScore * 5 : undefined;
+      const summary = typeof data.summary === 'string' ? data.summary : '';
+      // A queued re-split re-evaluates source text against confirmed names and aliases.
+      const explicit = !row.resplit && Array.isArray(data.subjects) ? data.subjects.filter((s: unknown) => typeof s === 'string') : [];
+      candidates.push({ kind: 'discussion', id: row.id, title: row.title, summary, score5,
+        signalTier: row.signal_tier ?? undefined, pinned: row.pinned, at: typeof data.date === 'string' ? data.date : null, subjects: resolve(explicit, [row.title, summary].join('\n')) });
+    }
+  }
+  const { kept, excluded } = gateSignals(candidates, enabled);
+  return { rules, candidates: kept, gate: { enabled, kept: kept.length, excluded } };
+}
+
+export function previewRouting(rules: ConfirmedRoute[], candidates: RoutingCandidate[], changed = planSubjectRoutes(rules, candidates).changed) {
+  const lines = changed.flatMap(subject => subject.lines);
+  const matched = new Set(lines.flatMap(line => line.nodes.map(node => JSON.stringify([node.kind, node.id]))));
+  return {
+    rules: rules.length, subjects: changed.length, examined: candidates.length, withSubject: candidates.filter(n => n.subjects.length > 0).length,
+    matched: matched.size,
+    unmatched: candidates.length - matched.size, lines: lines.length, memberships: lines.reduce((n, line) => n + line.nodes.length, 0),
+  };
+}

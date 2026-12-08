@@ -4,11 +4,11 @@
 
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import './_tokens.css';
-import { PersonDrawerProvider } from './shared/PersonDrawerProvider';
-import { PersonDrawer } from './shared/PersonDrawer';
+import { PersonDrawerProvider } from '../../apps/ceo/shared/PersonDrawerProvider';
+import { PersonDrawer } from '../../apps/ceo/shared/PersonDrawer';
 import { useIsMobile } from '../_useIsMobile';
 import { WorkspacePill } from '../../components/WorkspacePill';
-import { CeoDirtyBar } from './shared/CeoDirtyBar';
+import { CeoDirtyBar } from '../../apps/ceo/shared/CeoDirtyBar';
 // 复用 meeting prototype 的 mock 开关 (右下角 pill, Alt+M 切换);
 // CEO 各房间 fixture 兜底改成"只有 forceMock=true 时显示", 默认 API 空就空.
 import { MockToggleProvider, MockToggleBar } from '../meeting/_mockToggle';

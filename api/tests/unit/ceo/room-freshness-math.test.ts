@@ -2,7 +2,7 @@
  * CEO 房间前端数据状态纯函数（webapp/.../rooms/_shared/freshnessMath.ts）
  */
 import { describe, it, expect } from 'vitest';
-import { fractionToPercent, staleness, latestDate } from '../../../../webapp/src/prototype/ceo/internal/rooms/_shared/freshnessMath.js';
+import { fractionToPercent, staleness, latestDate } from '../../../../webapp/src/apps/ceo/rooms/_shared/freshnessMath.js';
 
 describe('freshnessMath', () => {
   it('fractionToPercent: 0–1 比例转 0–100；已是百分比不放大；空值为 0', () => {

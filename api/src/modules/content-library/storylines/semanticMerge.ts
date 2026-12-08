@@ -12,7 +12,7 @@
 
 import { createHash } from 'node:crypto';
 import type { LLMAdapter } from '../types.js';
-import { topicKey, type LineageChainEvent, type TopicLineageInput, type HealthState } from './engine.js';
+import { topicKey, unionMembers, type LineageChainEvent, type TopicLineageInput, type HealthState } from './engine.js';
 import type { StorylineQueryClient } from './repository.js';
 
 export interface SemanticQuestion {
@@ -155,6 +155,7 @@ export function applySemanticGroups(topics: TopicLineageInput[], groups: Semanti
       healthState,
       lastActiveAt: latest.lastActiveAt,
       chain,
+      extraMembers: unionMembers(members.flatMap(m => m.extraMembers ?? [])),
       mentionCount: new Set(chain.map((e) => e.meeting_id)).size,
       absorbs: [...absorbs],
     });

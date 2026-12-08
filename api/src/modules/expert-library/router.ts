@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { withWorkspaceTx } from '../../kernel/workspace/index.js';
 // Expert Library Router — Fastify 插件
 // 挂载: fastify.register(createRouter(engine), { prefix: '/api/v1/expert-library' })
 
@@ -11,6 +13,7 @@ import { submitFeedback, applyCalibration } from './feedbackLoop.js';
 import { addKnowledgeSource, listKnowledgeSources, deleteKnowledgeSource } from './knowledgeService.js';
 import { OutlineExpertReviewer } from './outlineReviewer.js';
 import { DebateEngine } from './debateEngine.js';
+import { expertDisplayProfile } from './expertProfileDb.js';
 import { ExpertMatcher } from './expertMatcher.js';
 import { SchedulingService } from './schedulingService.js';
 import { HotTopicExpertService } from './hotTopicExpertService.js';
@@ -26,20 +29,13 @@ import {
 } from './mentalModelGraph.js';
 import { getExpertOverviewStats } from './statsService.js';
 
-/** JSONB / 脏字符串兼容，避免 JSON.parse 抛错导致 GET /experts/full 500 */
-function coerceJsonObject(val: unknown): Record<string, unknown> {
-  if (val == null) return {};
-  if (typeof val === 'object' && !Array.isArray(val)) return val as Record<string, unknown>;
-  if (typeof val === 'string') {
-    try {
-      const p = JSON.parse(val);
-      return typeof p === 'object' && p !== null && !Array.isArray(p) ? (p as Record<string, unknown>) : {};
-    } catch {
-      return {};
-    }
-  }
-  return {};
-}
+const discussionMatchInput = z.object({
+  text: z.string().trim().min(1).max(64000),
+  topK: z.number().int().min(1).max(200).optional(),
+  domainFilter: z.string().trim().min(1).max(100).optional(),
+  angleFilter: z.enum(['challenger','expander','synthesizer']).optional(),
+  preferSenior: z.boolean().optional(),
+});
 
 export function createRouter(engine: ExpertEngine) {
   // Phase 8: mental model 图谱缓存 — lazy build + 可刷新
@@ -336,54 +332,7 @@ export function createRouter(engine: ExpertEngine) {
           `SELECT * FROM expert_profiles WHERE is_active = true ORDER BY name`
         );
 
-        const experts = result.rows.map((row: any) => {
-          const dm = coerceJsonObject(row.display_metadata);
-          const persona = coerceJsonObject(row.persona);
-          const method = coerceJsonObject(row.method);
-          const emm = coerceJsonObject(row.emm);
-
-          // dm.philosophy 在旧档案里可能只存了部分字段（只有 core 没有 quotes）
-          // 这里逐字段兜底，避免 UI 端 .length / .map 直接炸
-          const dmPhilosophy =
-            dm.philosophy && typeof dm.philosophy === 'object' ? (dm.philosophy as any) : {};
-          const philosophy = {
-            core: Array.isArray(dmPhilosophy.core)
-              ? dmPhilosophy.core
-              : Array.isArray(persona.bias)
-                ? persona.bias
-                : [],
-            quotes: Array.isArray(dmPhilosophy.quotes)
-              ? dmPhilosophy.quotes
-              : Array.isArray(row.signature_phrases)
-                ? row.signature_phrases
-                : [],
-          };
-          return {
-            id: row.expert_id,
-            name: row.name,
-            code: dm.code || row.expert_id,
-            level: dm.level || (row.expert_id.startsWith('S-') ? 'senior' : 'domain'),
-            domainCode: dm.domainCode || row.expert_id.split('-')[0],
-            domainName: dm.domainName || (Array.isArray(row.domain) ? row.domain[0] : ''),
-            profile: dm.profile || {
-              title: persona.tone || '',
-              background: persona.tone || '',
-              personality: persona.style || '',
-            },
-            philosophy,
-            achievements: Array.isArray(dm.achievements) ? dm.achievements : [],
-            reviewDimensions: Array.isArray(dm.reviewDimensions)
-              ? dm.reviewDimensions
-              : Array.isArray(emm?.critical_factors)
-                ? emm.critical_factors
-                : [],
-            status: dm.status || 'active',
-            totalReviews: dm.totalReviews || 0,
-            acceptanceRate: dm.acceptanceRate || 0,
-            avgResponseTime: dm.avgResponseTime || 0,
-            angle: dm.angle || undefined,
-          };
-        });
+        const experts = result.rows.map(expertDisplayProfile);
 
         // 前端 domain 过滤（支持 taxonomy_code 前缀匹配）
         const filtered = filterCode
@@ -662,18 +611,36 @@ export function createRouter(engine: ExpertEngine) {
 
     // ===== 专家匹配接口 =====
 
-    /** POST /match — 根据任务信息匹配专家 */
-    fastify.post('/match', async (request: FastifyRequest, reply: FastifyReply) => {
+    async function inExpertWorkspace<T>(req: FastifyRequest, reply: FastifyReply, read: (matcher: ExpertMatcher, ws:string) => Promise<T>) {
+      const ws=req.auth?.workspace?.id;
+      if (!ws) return reply.code(403).send({status:'error',error:'请选择工作区'});
+      return withWorkspaceTx(ws, db=>read(new ExpertMatcher(engine,{...engine.getDeps(),db}),ws));
+    }
+    fastify.get('/stats',{preHandler:authenticate},(req,reply)=>inExpertWorkspace(req,reply,async (matcher,ws)=>({
+      status:'success',data:await matcher.discussionStats(ws),
+    })));
+
+    /** POST /match — 讨论文本与生产任务分别沿用各自的结果契约。 */
+    fastify.post('/match', {preHandler:authenticate}, async (request: FastifyRequest, reply: FastifyReply) => {
       try {
-        const { topic, industry, taskType, importance } = request.body as any;
+        const body = (request.body ?? {}) as Record<string,unknown>;
+        if ('text' in body && !('topic' in body)) {
+          const input = discussionMatchInput.safeParse(body);
+          if (!input.success) return reply.code(400).send({status:'error',error:'讨论文本或匹配参数无效'});
+          const {text,...options} = input.data;
+          return await inExpertWorkspace(request,reply,async (matcher,ws)=>({
+            status:'success',data:await matcher.matchDiscussion(ws,text,options),
+          }));
+        }
+        const { topic, industry, taskType, importance } = body as any;
 
         if (!topic) {
           return reply.status(400).send({ error: 'Missing required field: topic' });
         }
 
-        const matcher = new ExpertMatcher(engine, engine['deps']);
-        const result = await matcher.match({ topic, industry, taskType, importance });
-        return reply.send(result);
+        const task = {topic, industry, taskType, importance};
+        if (request.auth?.via === 'api-key') return await new ExpertMatcher(engine,engine.getDeps()).match(task);
+        return await inExpertWorkspace(request,reply,(matcher,ws)=>matcher.match(task,ws));
       } catch (error: any) {
         console.error('[ExpertLibrary] Match error:', error);
         return reply.status(500).send({ error: error.message });

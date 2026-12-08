@@ -141,10 +141,8 @@ export async function listBriefs(
 }
 
 /**
- * 承诺 union: ceo_board_promises (CEO 自填) + mn_commitments (人物轴抽取)
- * - briefId 给定 → 优先 ceo 源
- * - briefId 不给 → 默认拉 mn_commitments union ceo_board_promises (按 scope/scopeIds 过滤)
- * 每行加 source: 'mn' | 'ceo'，前端区分配色
+ * P2 承诺单一出处：董事会承诺统一从 v_commitment_ledger 读取，与塔台状态保持实时一致，
+ * 不再把 ceo_board_promises 与承诺账本混拼成两份口径。
  */
 export async function listPromises(
   deps: CeoEngineDeps,
@@ -152,29 +150,12 @@ export async function listPromises(
   filter: { briefId?: string; scopeIds?: string[] },
 ): Promise<{ items: any[] }> {
   const ids = scopeIdsParam(filter.scopeIds);
-
-  if (filter.briefId) {
-    // 单 brief 模式：只看 ceo 源
-    const r = await deps.db.query(
-      `SELECT id::text, brief_id::text, what, owner, due_at, status,
-              source_decision_id, 'ceo' AS source, NULL::text AS person_id, NULL::text AS person_role
-         FROM ceo_board_promises
-        WHERE brief_id = $1::uuid
-          AND ${wsFilterClause(2)}
-        ORDER BY status, due_at NULLS LAST`,
-      [filter.briefId, workspaceId],
-    );
-    return { items: r.rows };
-  }
-
-  // 全局模式: union mn_commitments + ceo_board_promises
   const items: any[] = [];
 
-  // mn 源
   try {
     const mn = await deps.db.query(
       `SELECT c.id::text, c.text AS what, c.owner_name AS owner,
-              c.due_at, c.state AS status, c.progress,
+              c.due_at, COALESCE(c.status, c.state) AS status, c.progress,
               c.meeting_id::text AS source_decision_id,
               'mn' AS source,
               p.id::text AS person_id, p.role AS person_role
@@ -189,29 +170,6 @@ export async function listPromises(
     items.push(...mn.rows);
   } catch {
     /* mn schema 不可用时跳过 */
-  }
-
-  // ceo 源
-  try {
-    const ceo = await deps.db.query(
-      `SELECT p.id::text, p.brief_id::text, p.what, p.owner, p.due_at, p.status,
-              p.source_decision_id, 'ceo' AS source,
-              NULL::text AS person_id, NULL::text AS person_role,
-              -- G4.3 批注层：挂到真实 mn 决策时带出决策标题与 L3 状态
-              d.title AS source_decision_title, d.is_current AS source_decision_current,
-              d.needs_review AS source_decision_needs_review
-         FROM ceo_board_promises p
-         LEFT JOIN ceo_briefs b ON b.id = p.brief_id
-         LEFT JOIN v_decision_lineage d ON d.id::text = p.source_decision_id
-        WHERE ($1::uuid[] IS NULL OR b.scope_id = ANY($1::uuid[]))
-          AND ${wsFilterClause(2, 'p.workspace_id')}
-        ORDER BY p.status, p.due_at NULLS LAST
-        LIMIT 30`,
-      [ids, workspaceId],
-    );
-    items.push(...ceo.rows);
-  } catch {
-    /* ignore */
   }
 
   return { items };
@@ -310,7 +268,7 @@ export async function getBoardroomDashboard(
   // forwardPct 当前用 brief.toc 算，scope 多选时取并集 (单 scope 兼容: 用 ids[0])
   const forwardPct = await computeForwardPct(deps, workspaceId, ids?.[0]);
 
-  // promiseStats: union mn + ceo (映射 mn.state → in_progress/done/late/proposed)
+  // P2 承诺单一出处：promiseStats 仅从 v_commitment_ledger 聚合（与塔台保持一致）
   const mnPs = await deps.db.query(
     `SELECT c.status, COUNT(*)::int AS n
        FROM v_commitment_ledger c
@@ -319,18 +277,9 @@ export async function getBoardroomDashboard(
       GROUP BY c.status`,
     [ids, workspaceId],
   ).catch(() => ({ rows: [] as any[] }));
-  const ceoPs = await deps.db.query(
-    `SELECT p.status, COUNT(*)::int AS n
-       FROM ceo_board_promises p
-       LEFT JOIN ceo_briefs b ON b.id = p.brief_id
-      WHERE ($1::uuid[] IS NULL OR b.scope_id = ANY($1::uuid[]))
-        AND ${wsFilterClause(2, 'p.workspace_id')}
-      GROUP BY p.status`,
-    [ids, workspaceId],
-  ).catch(() => ({ rows: [] as any[] }));
 
   const promiseStats = { total: 0, done: 0, in_progress: 0, late: 0 };
-  for (const r of [...mnPs.rows, ...ceoPs.rows]) {
+  for (const r of mnPs.rows) {
     const status = String(r.status);
     const n = Number(r.n);
     promiseStats.total += n;

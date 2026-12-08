@@ -1,3 +1,4 @@
+import { dbRowToProfile } from './expertProfileDb.js';
 // Expert Engine — 核心调度中心
 // 调度流程: 加载专家 → 输入增强 → 知识检索 → prompt组装 → LLM调用 → EMM门控 → 输出格式化
 
@@ -490,20 +491,6 @@ function calculateConfidence(emmResult: EMMGateResult, formatValid: boolean): nu
   return Math.max(0.1, Math.min(1.0, confidence));
 }
 
-function dbRowToProfile(row: any): ExpertProfile {
-  return {
-    expert_id: row.expert_id,
-    name: row.name,
-    domain: row.domain || [],
-    persona: row.persona || { style: '', tone: '', bias: [] },
-    method: row.method || { frameworks: [], reasoning: '', analysis_steps: [] },
-    emm: row.emm || undefined,
-    constraints: row.constraints_config || { must_conclude: true, allow_assumption: false },
-    output_schema: row.output_schema || { format: 'structured_report', sections: [] },
-    anti_patterns: row.anti_patterns || [],
-    signature_phrases: row.signature_phrases || [],
-  };
-}
 
 /**
  * Phase 5: 从 analysis 任务的 LLM 输出中解析结构化 model_applications JSON 块

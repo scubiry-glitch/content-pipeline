@@ -182,7 +182,165 @@ export interface CommitmentTriage {
   noDue: TriageCommitment[];
 }
 
+export interface CeoGoalBoardItem {
+  lineKey: string;
+  label: string;
+  domainName: string | null;
+  subjectNames: string[];
+  goal: string | null;
+  goalConfirmed: boolean;
+  status: string;
+  flags: string[];
+  signalScore5: number;
+  signalTier: string;
+  memberCount: number;
+  contentQualified: boolean;
+  riskAlerts: string[];
+}
+
+export interface CeoGoalBoardAggregate {
+  goalBoard: CeoGoalBoardItem[];
+  unresolvedTensions: Array<{
+    id: string;
+    lineKey: string | null;
+    title: string;
+    reason: string;
+    severity: 'high' | 'medium';
+    source: string;
+    at: string | null;
+  }>;
+  pendingFactChecks: Array<{
+    assetId: string;
+    title: string;
+    claim: string;
+    status: string;
+    lineKeys: string[];
+    at: string | null;
+  }>;
+  summary: {
+    totalLines: number;
+    confirmedGoals: number;
+    linesWithRisks: number;
+    unresolvedTensionCount: number;
+    pendingFactCheckCount: number;
+  };
+  meta: ViewMeta;
+}
+
+export interface DailyPushSettingsView {
+  source: 'request_override' | 'workspace_setting' | 'env_default' | 'none';
+  enabled: boolean;
+  webhookMasked: string | null;
+  hasWorkspaceWebhook: boolean;
+  chatId: string | null;
+  updatedAt: string | null;
+}
+
+export interface OkrKrConfigInput {
+  id: string;
+  objectiveId: string;
+  objectiveTitle: string;
+  title: string;
+  owner?: string | null;
+  anchorConceptIds: string[];
+  anchorConceptNames?: string[];
+  preferredLineKey?: string | null;
+  minEvidenceCount?: number;
+}
+
+export interface OkrKrCoverageView {
+  id: string;
+  objectiveId: string;
+  objectiveTitle: string;
+  title: string;
+  owner: string | null;
+  anchorConcepts: Array<{ id: string; name: string }>;
+  preferredLineKey: string | null;
+  minEvidenceCount: number;
+  coverageStatus: 'covered' | 'weak' | 'uncovered';
+  needsEvidence: boolean;
+  gapReason: string | null;
+  totalMembers: number;
+  qualifiedLines: number;
+  maxSignalScore5: number;
+  matchedLines: Array<{
+    key: string;
+    label: string;
+    memberCount: number;
+    signalScore5: number;
+    signalTier: string;
+    contentQualified: boolean;
+    status: string;
+    matchReason: 'preferred' | 'concept_anchor' | 'name_fallback';
+  }>;
+}
+
+export interface CeoOkrCoverageView {
+  objectives: Array<{
+    objectiveId: string;
+    objectiveTitle: string;
+    totalKrs: number;
+    coveredKrs: number;
+    weakKrs: number;
+    uncoveredKrs: number;
+    coveragePct: number;
+    krs: OkrKrCoverageView[];
+  }>;
+  needsEvidenceKrs: OkrKrCoverageView[];
+  summary: {
+    totalObjectives: number;
+    totalKrs: number;
+    coveredKrs: number;
+    weakKrs: number;
+    uncoveredKrs: number;
+    coveragePct: number;
+    needsEvidenceCount: number;
+  };
+  availableLines: Array<{ key: string; label: string }>;
+  meta: ViewMeta;
+}
+
 export const ceoPlanningApi = {
+  async getGoalBoard(scopeId?: string | null): Promise<CeoGoalBoardAggregate> {
+    const qs = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
+    return (await callV1<CeoGoalBoardAggregate>('GET', `/ceo/planning/goal-board${qs}`)).data;
+  },
+  async getOkrCoverage(scopeId?: string | null): Promise<CeoOkrCoverageView> {
+    const qs = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
+    return (await callV1<CeoOkrCoverageView>('GET', `/ceo/okr/coverage${qs}`)).data;
+  },
+  async saveOkrConfig(krs: OkrKrConfigInput[]) {
+    return (await callV1<{ total: number; inserted: number; updated: number; unchanged: number; anchoredCount: number }>(
+      'POST',
+      '/ceo/okr/config',
+      { krs },
+    )).data;
+  },
+  async setOkrPreferredLine(krId: string, preferredLineKey: string | null) {
+    return (await callV1<{ id: string; preferredLineKey: string | null }>(
+      'PATCH',
+      `/ceo/okr/krs/${encodeURIComponent(krId)}/preferred-line`,
+      { preferredLineKey },
+    )).data;
+  },
+  async getPushSettings(): Promise<DailyPushSettingsView> {
+    return (await callV1<DailyPushSettingsView>('GET', '/ceo/planning/push/settings')).data;
+  },
+  async savePushSettings(input: { webhookUrl?: string | null; chatId?: string | null; enabled?: boolean }): Promise<DailyPushSettingsView> {
+    return (await callV1<DailyPushSettingsView>('PUT', '/ceo/planning/push/settings', input)).data;
+  },
+  async pushNow(opts?: { scopeId?: string | null; dryRun?: boolean; humanConfirmed?: boolean; confirmationReason?: string }) {
+    const { status, data } = await callV1<any>('POST', '/ceo/planning/push/now', opts ?? {});
+    if (status === 403) {
+      return { blocked: true as const, gate: data.gate as EgressGateInfo, message: String(data.message ?? '') };
+    }
+    return {
+      blocked: false as const,
+      mode: String(data.mode),
+      delivered: Boolean(data.delivered),
+      destinationSource: data.destinationSource as DailyPushSettingsView['source'],
+    };
+  },
   async getCommitmentTriage(opts?: { scopeId?: string | null; limit?: number }): Promise<CommitmentTriage> {
     const q = new URLSearchParams();
     if (opts?.scopeId) q.set('scopeId', opts.scopeId);

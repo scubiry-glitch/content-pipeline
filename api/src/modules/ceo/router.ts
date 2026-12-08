@@ -18,6 +18,8 @@ import { listCeoL4Dirty } from './l4/dirty.js';
 import { getCeoKnowledgeBrief } from '../content-library/index.js';
 import { currentWorkspaceId } from '../../db/repos/withWorkspace.js';
 import { getRoomFreshness } from './rooms/freshness.js';
+import { FLAGSHIP_ROOM_SPECS, getRoomsPulse } from './rooms/pulse.js';
+import { enqueueCeoRun } from './pipelines/runQueue.js';
 import { authenticate } from '../../middleware/auth.js';
 
 export function createRouter(engine: CeoEngine): FastifyPluginAsync {
@@ -77,6 +79,29 @@ export function createRouter(engine: CeoEngine): FastifyPluginAsync {
     // GET /api/v1/ceo/rooms/freshness
     fastify.get('/rooms/freshness', async (request) => {
       return getRoomFreshness(engine.deps.db, currentWorkspaceId(request));
+    });
+
+    // 六房间实时脉冲总览（6 个标志 AI 功能最新结论 + 真实六棱镜分 + 本周规划台状态；零 LLM）
+    fastify.get('/rooms/pulse', async (request) => {
+      return getRoomsPulse(engine.deps.db, currentWorkspaceId(request));
+    });
+
+    // 一键刷新全部 6 个房间标志 AI（输入指纹不变自动 0 调用跳过，force=true 强制重算）
+    fastify.post('/rooms/pulse/refresh', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ error: 'WORKSPACE_REQUIRED' });
+      const { force } = (request.body ?? {}) as { force?: boolean };
+      const results = [];
+      for (const spec of FLAGSHIP_ROOM_SPECS) {
+        const r = await enqueueCeoRun(engine.deps, {
+          axis: spec.axis,
+          workspaceId: wsId,
+          scopeKind: 'library',
+          metadata: { source: 'pulse-refresh', force: force === true },
+        });
+        results.push({ room: spec.room, axis: spec.axis, ok: r.ok, runId: r.runId });
+      }
+      return { ok: results.some((r) => r.ok), enqueued: results.filter((r) => r.ok).length, items: results };
     });
 
     // 默认 scope — 优先 CEO_PREFERRED_SCOPES 名字精确匹配，回退动态评分

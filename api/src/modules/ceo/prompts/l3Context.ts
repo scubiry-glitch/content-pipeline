@@ -8,7 +8,7 @@
 //     （resolveDecisionRef），CEO 批注表因此能挂上真实的 mn id。
 // 每个视图单独 try/catch：视图缺失（迁移未执行）时退化为空数组，不影响生成项本身。
 
-import { textSimilarity } from '../../meeting-notes/runs/nodeIdentity.js';
+import { textSimilarity } from '../../meeting-notes/index.js';
 
 interface DbHandle {
   query: (sql: string, params?: any[]) => Promise<{ rows: any[] }>;

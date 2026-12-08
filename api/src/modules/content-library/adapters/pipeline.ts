@@ -1,36 +1,15 @@
 // Pipeline Adapter — 桥接 pipeline 已有服务到 Content Library 模块
 // 嵌入式部署时使用
 
-import { getLLMRouter } from '../../../providers/index.js';
-import type { GenerationParams } from '../../../types/index.js';
+import { routerLlm } from '../model/provider.js';
 import type {
   ContentLibraryDeps,
   DatabaseAdapter,
-  LLMAdapter,
-  LLMOptions,
   EmbeddingAdapter,
 } from '../types.js';
 import { PostgresTextSearch } from './postgres-text-search.js';
 import { createPool } from '../../../db/connection.js';
 import { createOutboxEventBus, type OutboxPool } from '../../../kernel/events/index.js';
-
-function contentLibraryRouterParams(
-  options?: LLMOptions,
-  systemPrompt?: string
-): GenerationParams {
-  const p: GenerationParams = {
-    temperature: options?.temperature,
-    maxTokens: options?.maxTokens,
-    model: options?.model,
-  };
-  if (systemPrompt !== undefined && systemPrompt !== '') {
-    p.systemPrompt = systemPrompt;
-  }
-  if (options?.responseFormat) {
-    p.responseFormat = options.responseFormat;
-  }
-  return p;
-}
 
 /** 内容库表为 vector(768)；主站 embedding 多为 1536，需对齐维度 */
 function coerceVec768(v: number[]): number[] {
@@ -63,31 +42,6 @@ export function createContentLibraryPipelineDeps(
   void _legacyGenerate;
   const db: DatabaseAdapter = { query: queryFn, withWorkspace };
 
-  const llm: LLMAdapter = {
-    async complete(prompt: string, options?: LLMOptions): Promise<string> {
-      const router = getLLMRouter();
-      const result = await router.generate(
-        prompt,
-        'content_library',
-        contentLibraryRouterParams(options)
-      );
-      return result.content;
-    },
-    async completeWithSystem(
-      systemPrompt: string,
-      userPrompt: string,
-      options?: LLMOptions
-    ): Promise<string> {
-      const router = getLLMRouter();
-      const result = await router.generate(
-        userPrompt,
-        'content_library',
-        contentLibraryRouterParams(options, systemPrompt)
-      );
-      return result.content;
-    },
-  };
-
   async function embed(text: string): Promise<number[]> {
     if (!embedFn) throw new Error('Content library embedding is not configured');
     return coerceVec768(await embedFn(text));
@@ -104,7 +58,7 @@ export function createContentLibraryPipelineDeps(
 
   return {
     db,
-    llm,
+    llm: routerLlm,
     embedding,
     textSearch: new PostgresTextSearch(db),
     eventBus: createOutboxEventBus({

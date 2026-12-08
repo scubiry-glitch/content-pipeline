@@ -63,7 +63,23 @@ export function unresolvedReviewLink(): string {
   return '/meeting/review/unresolved';
 }
 
-/** App 2 能力 × 项目矩阵（ADR-006 P4.5）。projectScopeId 来自 App 1 的 project scope，用于定位列。 */
+/** App 2 图谱树与生长诊断（ADR-006 A3.3）。 */
+export function knowledgeGraphLink(diag?: string): string {
+  return diag ? `/knowledge/graph?diag=${encodeURIComponent(diag)}` : '/knowledge/graph';
+}
+
+/** App 2 透视矩阵（ADR-006 A3.2）。可传入行列维度或 preset=capability-matrix。 */
+export function knowledgePivotLink(opts?: { row?: string; col?: string; preset?: string; source?: string }): string {
+  const q = new URLSearchParams();
+  if (opts?.preset) q.set('preset', opts.preset);
+  if (opts?.row) q.set('row', opts.row);
+  if (opts?.col) q.set('col', opts.col);
+  if (opts?.source) q.set('source', opts.source);
+  const qs = q.toString();
+  return `/knowledge/pivot${qs ? `?${qs}` : ''}`;
+}
+
+/** App 2 能力 × 项目矩阵（ADR-006 P4.5，已收敛为透视矩阵预设）。projectScopeId 来自 App 1 的 project scope，用于定位列。 */
 export function knowledgeMatrixLink(opts?: { projectScopeId?: string | null; projectKey?: string | null; capabilityId?: string | null }): string {
   const q = new URLSearchParams();
   const key = opts?.projectKey ?? (opts?.projectScopeId ? `scope:${opts.projectScopeId}` : null);

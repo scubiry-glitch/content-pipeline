@@ -1,6 +1,8 @@
 // Expert Matcher — 任务-专家智能匹配
 // 基于主题、行业、重要性匹配最合适的专家
 
+import { dbRowToProfile } from './expertProfileDb.js';
+import { discussionProfile, expertStats, matchDiscussion, type DiscussionOptions } from './discussionClassifier.js';
 import type { ExpertEngine } from './ExpertEngine.js';
 import type {
   ExpertProfile,
@@ -18,16 +20,32 @@ export class ExpertMatcher {
     this.deps = deps;
   }
 
+  private async visibleRows(workspaceId: string) {
+    const { rows } = await this.deps.db.query(
+      `SELECT * FROM expert_profiles
+        WHERE is_active AND (workspace_id=$1::uuid OR workspace_id IN (SELECT id FROM _shared_workspace_ids))
+        ORDER BY expert_id`, [workspaceId]);
+    return rows;
+  }
+
+  async matchDiscussion(workspaceId: string, text: string, options: DiscussionOptions = {}) {
+    return matchDiscussion((await this.visibleRows(workspaceId)).map(discussionProfile), text, options);
+  }
+
+  async discussionStats(workspaceId: string) {
+    return expertStats((await this.visibleRows(workspaceId)).map(discussionProfile));
+  }
+
   /**
    * 根据任务信息匹配最合适的专家
    * Phase 4 升级：
    *   - calculateMatchScore 新增 mentalModels.applicationContext 匹配（+0-30）
    *   - domainExperts 选取改为"相关度 top N + 认知互补"两步走
    */
-  async match(request: ExpertMatchRequest): Promise<ExpertMatchResult> {
+  async match(request: ExpertMatchRequest, workspaceId?: string): Promise<ExpertMatchResult> {
     const { topic, industry, taskType, importance = 0.5 } = request;
 
-    const allExperts = await this.engine.listExperts();
+    const allExperts = workspaceId ? (await this.visibleRows(workspaceId)).map(dbRowToProfile) : await this.engine.listExperts();
     if (allExperts.length === 0) {
       return { domainExperts: [], matchReasons: ['暂无可用专家'] };
     }

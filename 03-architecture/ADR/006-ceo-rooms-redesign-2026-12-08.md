@@ -41,3 +41,20 @@
 | P6 随改随迁 | 不做一次性搬家 | 每改到一个房间，把它迁到 `webapp/src/apps/ceo/rooms/` | 滚动进行，无单独验收 |
 
 每个阶段单独提交；涉及后端的走 TDD。
+
+## 4. 实施状态（2026-12-08）
+
+| 阶段 | 状态 | 提交 | 说明 |
+|---|---|---|---|
+| P1 去伪 | ✅ 已完成 | `48f182ed` | 隐藏无数据源时间面板，六棱镜归总览 |
+| P2 承诺单一出处 | ✅ 已完成 | `77ae3ffc` | 董事会承诺统一读 `v_commitment_ledger`，停用 `boardroom-promises` 自动生成 |
+| P3 回声与外脑归位 | ✅ 已完成 | `77ae3ffc` | 阳台去决策回声（归罗盘），态势去外脑视角（归董事会） |
+| P4 态势外部化 | ✅ 已完成 | `e9f01a8f` | 经 `content-library/index.ts` 公开桥接入 L0 外部实体 × App 2 知识库，信号墙接去重研报 |
+| P5-1 罗盘「言行对账」 | ✅ 已完成 | `fab1be3e` | `ceo_say_do_audits`（迁移 013），真实库 97 场会实跑通过 |
+| P5-2 态势「盲区雷达」 | ✅ 已完成 | `75349bc2` | `ceo_blindspot_radars`（迁移 014），真实库 869 份外部资料 × 97 场会实跑通过 |
+| P5-3 塔台「拖延的形状」 | ✅ 已完成 | `dbfb4cd7` | `ceo_tower_delay_shapes`（迁移 015），真实库 1796 条承诺实跑通过 |
+| P5-4 作战室「事前验尸」 | ✅ 已完成 | `24e2f0ff` | `ceo_war_room_premortems`（迁移 016），真实库高分歧决策场实跑通过 |
+| P5-5 董事会「口径一致性审查」 | ✅ 已完成 | `37a8fb69` | `ceo_boardroom_consistency`（迁移 017），真实库实跑通过 |
+| P5-6 阳台「三个问题」 | ✅ 已完成 | `3784c016` | `ceo_balcony_three_questions`（迁移 018），填补阳台真实模式空白 |
+| 驾驶舱闭环（主页 × 规划台） | ✅ 已完成 | `815fed08` | `/api/v1/ceo/rooms/pulse` 驱动 CEO 主页（去硬编码假数）与规划台「六室待决挑战」一键入议程 |
+| P6 随改随迁 | ✅ 已完成 | 本次提交 | 全部 6 个房间 + `_shared` + `CEOHomePane` 已从 `prototype/ceo/internal/` 迁移至 `webapp/src/apps/ceo/` |

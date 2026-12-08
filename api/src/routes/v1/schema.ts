@@ -1,3 +1,5 @@
+import { knowledgeViewPaths } from './knowledgeSchema.js';
+
 // api/src/routes/v1/schema.ts
 // /api/v1 稳定契约 OpenAPI 3.1 定义（ADR-006 P1.7，由快照测试锁定结构）
 
@@ -260,6 +262,75 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/ceo/planning/goal-board': {
+      get: {
+        operationId: 'getCeoPlanningGoalBoardV1',
+        parameters: [
+          { name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+        ],
+        responses: {
+          200: { description: 'Storyline goal board and global aggregate (unresolved tensions and pending fact checks) via App 2 public interface' },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
+    '/api/v1/ceo/planning/daily-focus/v2': {
+      get: {
+        operationId: 'getCeoDailyFocusV2',
+        parameters: [
+          { name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+          { name: 'refresh', in: 'query', schema: { type: 'boolean' } },
+        ],
+        responses: {
+          200: { description: 'Versioned ceo.daily_focus.v2 report with per-item synthesis, rule fallback, and confidence' },
+        },
+      },
+    },
+    '/api/v1/ceo/planning/push/settings': {
+      get: {
+        operationId: 'getCeoDailyPushSettingsV1',
+        responses: { 200: { description: 'Resolved daily push webhook/chat source priority (masked)' } },
+      },
+      put: {
+        operationId: 'saveCeoDailyPushSettingsV1',
+        responses: { 200: { description: 'Updated workspace daily push configuration' } },
+      },
+    },
+    '/api/v1/ceo/planning/push/now': {
+      post: {
+        operationId: 'pushCeoDailyFocusNowV1',
+        responses: {
+          200: { description: 'Immediate push via resolved source priority and egress gate' },
+          403: { description: 'Blocked by secret egress gate' },
+        },
+      },
+    },
+    '/api/v1/ceo/okr/coverage': {
+      get: {
+        operationId: 'getCeoOkrCoverageV1',
+        parameters: [{ name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'OKR coverage by concept-anchored storylines and needs-evidence KR list' } },
+      },
+    },
+    '/api/v1/ceo/okr/config': {
+      post: {
+        operationId: 'importCeoOkrConfigV1',
+        responses: {
+          200: { description: 'Idempotent OKR config upsert with kernel concept resolution' },
+          400: { description: 'Invalid OKR payload' },
+        },
+      },
+    },
+    '/api/v1/ceo/okr/krs/{id}/preferred-line': {
+      patch: {
+        operationId: 'setCeoOkrPreferredLineV1',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Updated preferred storyline override for a KR' },
+          404: { description: 'KR not found' },
+        },
+      },
+    },
     '/api/v1/commitments/{id}/status': {
       patch: {
         operationId: 'setCommitmentStatus',
@@ -317,5 +388,6 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    ...knowledgeViewPaths,
   },
 } as const;

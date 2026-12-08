@@ -97,7 +97,7 @@ describe('体检卡', () => {
       freshness: { value: 108 },
       relation_backlog: { num: 0, den: 0 },
     });
-    expect(card.dimensions).toHaveLength(11);
+    expect(card.dimensions).toHaveLength(13);
     expect(card.overall).toBe(90);
     expect(card.status).toBe('warn');
     expect(buildCard({})).toMatchObject({ overall: null, status: 'na' });

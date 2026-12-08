@@ -3,6 +3,7 @@
 // App 1 的议题谱系计算只产出数据，经 ingestTopicLineage() 写入；每日健康降级经 decayStorylineHealth()。
 // workspaceId 为必填显式参数（规则 9），所有查询显式按 workspace_id 过滤。
 
+import { assignStorylineTopic } from './topics.js';
 import { mergeStoryline, topicKey, type HealthState, type StorylineMember, type StorylineState, type TopicLineageInput } from './engine.js';
 
 export interface StorylineQueryClient {
@@ -88,6 +89,7 @@ export async function ingestTopicLineage(
     const existing = await loadExisting(db, workspaceId, args.scopeId, key);
     const next = mergeStoryline(existing?.state ?? null, topic);
 
+    const ruleLine = topic.confirmedTopicId !== undefined;
     const ins = await db.query(
       `INSERT INTO content_storylines
          (workspace_id, scope_id, topic_key, label, label_source, birth_meeting_id, health_state,
@@ -102,11 +104,17 @@ export async function ingestTopicLineage(
          mention_count = GREATEST(content_storylines.mention_count, EXCLUDED.mention_count),
          merged_into = NULL,
          updated_at = NOW()
+       WHERE NOT $10::boolean OR content_storylines.merged_into IS NULL
        RETURNING id::text AS id`,
-      [workspaceId, args.scopeId, key, next.label, next.labelSource, next.birthMeetingId,
-        next.healthState, next.lastActiveAt, next.mentionCount],
+      [workspaceId, args.scopeId, key, ruleLine ? topic.topic : next.label, next.labelSource, next.birthMeetingId,
+        next.healthState, next.lastActiveAt, ruleLine ? next.members.length : next.mentionCount, ruleLine],
     );
-    const storylineId = String(ins.rows[0]?.id ?? existing?.id);
+    if (!ins.rows.length) {
+      out.skipped++;
+      continue;
+    }
+    const storylineId = String(ins.rows[0].id);
+    if (topic.confirmedTopicId) await assignStorylineTopic(db, workspaceId, storylineId, topic.confirmedTopicId, 'rule');
     out.upserted++;
 
     for (let i = 0; i < next.members.length; i++) {

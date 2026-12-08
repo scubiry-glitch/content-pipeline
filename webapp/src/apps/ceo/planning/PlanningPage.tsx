@@ -5,6 +5,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AgendaPanel, PlanActions } from './AgendaPanel';
 import { CommitmentTriagePanel } from './CommitmentTriagePanel';
+import { DailyPushSettingsPanel } from './DailyPushSettingsPanel';
+import { GoalBoardPanel } from './GoalBoardPanel';
+import { OkrCoveragePanel } from './OkrCoveragePanel';
+import { RoomsChallengesStrip } from './RoomsChallengesStrip';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
 import { meetingTopicsLink, personDossierLink, relationReviewLink } from '../../../shared/appLinks';
@@ -257,6 +261,15 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
       )}
 
       {canSave && <AgendaPanel items={bundle.agenda} today={today} save={save} />}
+      <RoomsChallengesStrip agenda={bundle.agenda} canSave={canSave} save={save} />
+      <GoalBoardPanel
+        scopeId={scopeId}
+        onAddToAgenda={canSave ? async (lineKey, title, nextStep) => {
+          await save(`manual:goal-${lineKey}`, { state: 'planned', title, nextStep });
+        } : undefined}
+      />
+      <OkrCoveragePanel scopeId={scopeId} canEdit={canSave} onStatusMessage={(m) => setToast(m)} />
+      {canSave && <DailyPushSettingsPanel scopeId={scopeId} onPushed={(m) => setToast(m)} />}
       {canSave && <CommitmentTriagePanel scopeId={scopeId} today={today} onChanged={onTriageChanged} />}
 
       {/* 主体双栏 */}

@@ -1,7 +1,8 @@
-// qc/runner.ts — 采集 11 维原始计数、评分并按 (工作区, 日期) 入库（ADR-006 P5.4）
+// qc/runner.ts — 采集运行、内容及故事线指标、评分并按 (工作区, 日期) 入库（ADR-006 P5.4）
 // 只读业务表；所有采集 SQL 显式按 workspace_id 过滤。同一天重复运行覆盖当天结果（幂等）。
 
 import type { DatabaseAdapter } from '../types.js';
+import { readStorylineDiagnostics } from '../storylines/diagnosticRepository.js';
 import { buildCard, type QcCard, type QcRaw } from './dimensions.js';
 
 const n = (v: unknown) => Number(v) || 0;
@@ -76,6 +77,7 @@ export async function collectQcRaw(db: DatabaseAdapter, ws: string, now: Date): 
         AND NOT EXISTS (SELECT 1 FROM v_mn_meeting v WHERE v.id::text = a.id)`,
     [ws],
   );
+  const { qc: storylines } = await readStorylineDiagnostics(db, ws, null, now);
   const r = runs.rows[0] ?? {};
   const h = lastOk.rows[0]?.hours;
   const x = rel.rows[0] ?? {};
@@ -95,6 +97,8 @@ export async function collectQcRaw(db: DatabaseAdapter, ws: string, now: Date): 
     commitment_unowned: { num: n(o.unowned), den: n(o.open) },
     mention_backlog: { num: n(m.stale), den: n(m.total) },
     ceo_room_freshness: { value: ceoHours == null ? null : Math.round(Number(ceoHours) * 10) / 10 },
+    singleton_storyline_ratio: { num: storylines.singletons, den: storylines.total },
+    qualified_storyline_count: { num: storylines.qualified, den: storylines.total },
     storyline_integrity: { num: n(s.dangling), den: n(s.total) },
     document_structuring: { num: n(d.structured), den: n(d.total) },
   };
@@ -124,7 +128,9 @@ export async function runPipelineQcAll(db: DatabaseAdapter, now = new Date()) {
   const results: Array<{ workspaceId: string; overall: number | null; status: string; error?: string }> = [];
   for (const w of rows) {
     try {
-      const card = await runPipelineQcForWorkspace(db, w.id, now);
+      const card = db.withWorkspace
+        ? await db.withWorkspace(w.id, tx => runPipelineQcForWorkspace(tx, w.id, now))
+        : await runPipelineQcForWorkspace(db, w.id, now);
       results.push({ workspaceId: w.id, overall: card.overall, status: card.status });
     } catch (err) {
       results.push({ workspaceId: w.id, overall: null, status: 'error', error: (err as Error).message });

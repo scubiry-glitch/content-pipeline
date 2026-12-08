@@ -1,9 +1,17 @@
 # Test Status Dashboard
 
-**Last Updated:** 2026-12-07
+**Last Updated:** 2026-12-08
 **Project:** Content Pipeline System with TDD
 
 ---
+
+## CEO 房间生成项校验失败重试（2026-12-08，`feat/adr006-a3-knowledge-api`）
+
+`npx vitest run tests/unit/ceo tests/unit/architecture`（api/）：34 文件 / 157 passed（含新增 `ceo-prompt-retry.test.ts` 9 个：校验失败带原因重试一次、格式错也重试、最多 2 次、模型调用报错不重试、`CEO_PROMPT_RETRIES=0` 关闭；drift-alert 硬证据关键词写进 prompt 且与校验同源）。api tsc 有 5 个既有错误（`content-library` 的 `okrCoverage.ts` / `infographic.ts` / `synthesis.ts`，HEAD 上即存在，非本次引入）。
+
+## Webapp 知识看板 /kb（2026-12-08，`feat/adr006-a3-knowledge-api`）
+
+`npx vitest run src/apps/knowledge`（webapp/）：36 passed。新增 `overviewModel.test.ts`（7：故事线雷达排序、主体分布、诊断计数、一句话结论、入库合计、迷你折线）与 `KnowledgeOverviewPage.test.ts`（3：渲染与 /kb 内链接、分块失败空态、QC 百分比口径）。webapp tsc 剩 3 个既有错误（`StorylinesPage.tsx` 信息图返回值联合类型未收窄，HEAD 上即存在）。
 
 ## API 单测（2026-12-07，`feat/stage3-cache-warmup`）
 

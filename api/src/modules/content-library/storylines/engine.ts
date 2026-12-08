@@ -10,7 +10,8 @@
 //   5. 真异质桶：身份键包含 workspace 与 scope，同名异义（不同 scope / 工作区）各自成线。
 
 export type HealthState = 'alive' | 'endangered' | 'dead';
-export type MemberSourceKind = 'meeting' | 'document';
+/** Legacy meeting events use the meeting ID. Atomic questions use their own durable ID. */
+export type MemberSourceKind = 'meeting' | 'meeting_question' | 'document' | 'discussion';
 
 export interface StorylineMember {
   sourceKind: MemberSourceKind;
@@ -48,8 +49,10 @@ export interface TopicLineageInput {
   lastActiveAt: string | null;
   chain: LineageChainEvent[];
   mentionCount: number;
-  /** 文档等非会议证据（只在同一身份键下归入） */
+  /** 开放问题、文档、讨论等独立证据（只在同一身份键下归入） */
   extraMembers?: StorylineMember[];
+  /** Rule-backed lines follow this confirmed registry topic unless the assignment was edited manually. */
+  confirmedTopicId?: string;
   /** 来源开放问题 id（语义合并用） */
   sourceQuestionId?: string;
   /** 显式身份键（语义合并线：sem:<锚点问题 id>）；缺省为 topicKey(topic) */

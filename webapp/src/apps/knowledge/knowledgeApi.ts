@@ -1,7 +1,25 @@
 // webapp/src/apps/knowledge/knowledgeApi.ts
-// App 2 知识应用客户端（ADR-006 P4.5）：能力 × 项目矩阵。
+// App 2 知识应用客户端。
 
 import { API_KEY, BASE_URL } from '../../api/client';
+import type { ViewMeta } from '../../shared/viewMeta';
+import type { GraphLineSummary, KnowledgeGraphData } from './graphModel';
+import type { KnowledgePivotData, KnowledgeSourceKind, PivotDimension } from './pivotModel';
+import type { StorylineDetailData, StorylineGoalView } from './storylinesModel';
+import type { KnowledgeTimelineData } from './timelineModel';
+import type {
+  DailyIngestRow,
+  IngestFailureRow,
+  IngestPinRow,
+  IngestProgressData,
+  KnowledgeNodeItem,
+  RegistryEntryItem,
+} from './KnowledgeOpsViews';
+
+export interface KnowledgeViewResponse<T> {
+  data: T;
+  meta: ViewMeta;
+}
 
 export interface MatrixProject { key: string; label: string; scopeId: string | null; source: 'scope' | 'facet' | 'both' }
 export interface MatrixCell { projectKey: string; documentCount: number; meetingCount: number; assetIds: string[] }
@@ -27,10 +45,52 @@ function headers(): Record<string, string> {
 export interface QcDimensionDef { key: string; label: string; app: 'app1' | 'app2'; direction: 'higher' | 'lower'; ok: number; warn: number; unit: 'ratio' | 'hours'; describe: string }
 export interface QcDimensionResult { key: string; label: string; app: 'app1' | 'app2'; value: number | null; score: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; raw: { num?: number; den?: number; value?: number | null } }
 export interface QcDay { day: string; overall: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; dimensions: QcDimensionResult[]; computed_at: string }
+export interface GoldStandardItem {
+  id: string;
+  kind: 'storyline' | 'document' | 'synthesis';
+  target_id: string;
+  title: string;
+  expected_score: number | null;
+  expected_tier: 'high' | 'mid' | 'low' | null;
+  rubric_notes: string | null;
+  tags: string[];
+  updated_at: string;
+}
+export interface QcHistorySummary {
+  windowDays: number;
+  latestOverall: number | null;
+  previousOverall: number | null;
+  deltaOverall: number | null;
+  trend: 'improving' | 'stable' | 'regressing' | 'na';
+  okDays: number;
+  warnDays: number;
+  failDays: number;
+  series: Array<{ day: string; overall: number | null; status: string }>;
+}
 
-async function get<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
+export interface PivotAxisValue { id: string; label: string; total: number }
+export interface PivotCount { row: string; col: string; count: number }
+export interface KnowledgePivot {
+  row: string; col: string; dimensions: string[];
+  rows: PivotAxisValue[]; cols: PivotAxisValue[]; cells: PivotCount[];
+  pairCount: number; countedPairs: number; grandTotal: number;
+}
+export type PivotSource = 'document' | 'discussion' | 'meeting_question';
+
+export async function knowledgeRequest<T>(
+  path: string,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
+  signal?: AbortSignal,
+  body?: unknown,
+): Promise<T> {
   const base = BASE_URL.replace(/\/$/, '');
-  const res = await fetch(`${base}/content-library${path}`, { method, credentials: 'include', headers: headers() });
+  const res = await fetch(`${base}${path}`, {
+    method,
+    credentials: 'include',
+    headers: body === undefined ? headers() : { ...headers(), 'Content-Type': 'application/json' },
+    signal,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json())?.message || msg; } catch { /* ignore */ }
@@ -39,18 +99,237 @@ async function get<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> 
   return res.json() as Promise<T>;
 }
 
+function request<T>(
+  fullPath: string,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
+  body?: unknown,
+): Promise<T> {
+  return knowledgeRequest<T>(fullPath, method, undefined, body);
+}
+
+function get<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: unknown): Promise<T> {
+  return request<T>(`/content-library${path}`, method, body);
+}
+
+function getPivot(params: {
+  row: PivotDimension;
+  col: PivotDimension;
+  source?: KnowledgeSourceKind;
+  scopeId?: string;
+}): Promise<KnowledgeViewResponse<KnowledgePivotData>>;
+function getPivot(
+  workspaceId: string,
+  row: string,
+  col: string,
+  source: PivotSource | '',
+  signal?: AbortSignal,
+): Promise<{ data: KnowledgePivot; meta: ViewMeta }>;
+function getPivot(
+  first:
+    | string
+    | { row: PivotDimension; col: PivotDimension; source?: KnowledgeSourceKind; scopeId?: string },
+  row?: string,
+  col?: string,
+  source?: PivotSource | '',
+  signal?: AbortSignal,
+) {
+  if (typeof first === 'string') {
+    const q = new URLSearchParams({ workspaceId: first, row: row ?? '', col: col ?? '' });
+    if (source) q.set('source', source);
+    return knowledgeRequest<{ data: KnowledgePivot; meta: ViewMeta }>(`/knowledge/pivot?${q}`, 'GET', signal);
+  }
+  const q = new URLSearchParams({ row: first.row, col: first.col });
+  if (first.source) q.set('source', first.source);
+  if (first.scopeId) q.set('scopeId', first.scopeId);
+  return request<KnowledgeViewResponse<KnowledgePivotData>>(`/knowledge/pivot?${q}`);
+}
+
 export const knowledgeApi = {
-  getCapabilityMatrix() {
-    return get<CapabilityMatrix>('/matrix/capability-project');
+  getGraph(params: { source?: KnowledgeSourceKind; scopeId?: string } = {}) {
+    const q = new URLSearchParams();
+    if (params.source) q.set('source', params.source);
+    if (params.scopeId) q.set('scopeId', params.scopeId);
+    const qs = q.toString();
+    return request<KnowledgeViewResponse<KnowledgeGraphData>>(`/knowledge/graph${qs ? `?${qs}` : ''}`);
+  },
+  renameSubject(subjectId: string, name: string) {
+    return get(`/subjects/${encodeURIComponent(subjectId)}`, 'PATCH', { name });
+  },
+  moveSubjectDomain(subjectId: string, domainId: string) {
+    return get(`/subjects/${encodeURIComponent(subjectId)}/domain`, 'PATCH', { domainId });
+  },
+  assignStorylineTopic(storylineId: string, topicId: string | null) {
+    return get(`/storylines/${encodeURIComponent(storylineId)}/topic`, 'PATCH', { topicId });
+  },
+  listStorylines(params: { q?: string; source?: KnowledgeSourceKind; scopeId?: string; limit?: number; offset?: number } = {}) {
+    const q = new URLSearchParams();
+    if (params.q) q.set('q', params.q);
+    if (params.source) q.set('source', params.source);
+    if (params.scopeId) q.set('scopeId', params.scopeId);
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.offset) q.set('offset', String(params.offset));
+    const qs = q.toString();
+    return request<KnowledgeViewResponse<{ items: GraphLineSummary[]; total: number; limit: number; offset: number }>>(
+      `/knowledge/storylines${qs ? `?${qs}` : ''}`,
+    );
+  },
+  getStorylineDetail(lineKey: string) {
+    return request<KnowledgeViewResponse<StorylineDetailData>>(`/knowledge/storylines/${encodeURIComponent(lineKey)}`);
+  },
+  getStorylineGoal(lineKey: string) {
+    return get<{ goal: StorylineGoalView | null }>(`/storylines/${encodeURIComponent(lineKey)}/goal`);
+  },
+  saveStorylineGoal(lineKey: string, goal: string, confirmed = true) {
+    return get<{ record: StorylineGoalView; updated: boolean; preserved: boolean }>(
+      `/storylines/${encodeURIComponent(lineKey)}/goal`,
+      'PATCH',
+      { goal, confirmed },
+    );
+  },
+  synthesizeStoryline(lineKey: string) {
+    return get<{
+      lineKey: string;
+      jobStatus: string;
+      modelCalls: number;
+      source: string;
+      goal: string | null;
+      goalPreserved: boolean;
+      judgment: string;
+      conclusions: string[];
+      keyFacts: string[];
+    }>(`/storylines/${encodeURIComponent(lineKey)}/synthesize`, 'POST', {});
+  },
+  async generateStorylineInfographic(
+    lineKey: string,
+    opts: { humanConfirmed?: boolean; confirmationReason?: string } = {},
+  ): Promise<
+    | { blocked: true; message: string; secretItemIds: string[] }
+    | { blocked: false; svg: string; headline: string; highlights: string[]; source: string; decision: string }
+  > {
+    const base = BASE_URL.replace(/\/$/, '');
+    const h = headers();
+    h['Content-Type'] = 'application/json';
+    const res = await fetch(`${base}/content-library/storylines/${encodeURIComponent(lineKey)}/infographic`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: h,
+      body: JSON.stringify(opts),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 403 && data?.code === 'EGRESS_SECRET_CONFIRMATION_REQUIRED') {
+      return {
+        blocked: true,
+        message: String(data.message ?? '包含商密内容，需人工二次确认'),
+        secretItemIds: Array.isArray(data?.gate?.secretItemIds) ? data.gate.secretItemIds.map(String) : [],
+      };
+    }
+    if (!res.ok) {
+      throw new Error(data?.message || res.statusText);
+    }
+    return {
+      blocked: false,
+      svg: String(data.svg ?? ''),
+      headline: String(data.headline ?? ''),
+      highlights: Array.isArray(data.highlights) ? data.highlights.map(String) : [],
+      source: String(data.source ?? 'deterministic_fallback'),
+      decision: String(data?.gate?.decision ?? 'allowed'),
+    };
+  },
+  getStorylineCausality(storylineId: string) {
+    return get(`/storylines/${encodeURIComponent(storylineId)}/causality`);
+  },
+  getConsensus(query: string) {
+    const q = new URLSearchParams({ q: query });
+    return get(`/consensus?${q}`);
+  },
+  getTimeline(params: { source?: KnowledgeSourceKind; scopeId?: string } = {}) {
+    const q = new URLSearchParams();
+    if (params.source) q.set('source', params.source);
+    if (params.scopeId) q.set('scopeId', params.scopeId);
+    const qs = q.toString();
+    return request<KnowledgeViewResponse<KnowledgeTimelineData>>(`/knowledge/timeline${qs ? `?${qs}` : ''}`);
+  },
+  listNodes(params: { source?: KnowledgeSourceKind; q?: string; limit?: number; offset?: number } = {}) {
+    const q = new URLSearchParams();
+    if (params.source) q.set('source', params.source);
+    if (params.q) q.set('q', params.q);
+    if (params.limit) q.set('limit', String(params.limit));
+    if (params.offset) q.set('offset', String(params.offset));
+    const qs = q.toString();
+    return request<KnowledgeViewResponse<{ items: KnowledgeNodeItem[]; total: number; limit: number; offset: number }>>(
+      `/knowledge/nodes${qs ? `?${qs}` : ''}`,
+    );
+  },
+  getNodeDetail(id: string, kind: KnowledgeSourceKind) {
+    const q = new URLSearchParams({ kind });
+    return request<KnowledgeViewResponse<KnowledgeNodeItem>>(`/knowledge/nodes/${encodeURIComponent(id)}?${q}`);
+  },
+  setDocumentPin(id: string, pinned: boolean) {
+    return get(`/documents/${encodeURIComponent(id)}/pin`, 'PATCH', { pinned });
+  },
+  listRegistryEntries(params: { kind?: 'axis' | 'topic' | 'entity'; state?: string; q?: string } = {}) {
+    const q = new URLSearchParams();
+    if (params.kind) q.set('kind', params.kind);
+    if (params.state) q.set('state', params.state);
+    if (params.q) q.set('q', params.q);
+    const qs = q.toString();
+    return get<RegistryEntryItem[]>(`/registry/entries${qs ? `?${qs}` : ''}`);
+  },
+  createRegistryEntry(body: { kind: 'axis' | 'topic' | 'entity'; name: string; axis?: 'people' | 'projects' | 'knowledge'; state?: 'candidate' | 'confirmed' }) {
+    return get(`/registry/entries`, 'POST', body);
+  },
+  decideRegistryEntry(id: string, state: 'confirmed' | 'rejected') {
+    return get(`/registry/entries/${encodeURIComponent(id)}/decision`, 'PATCH', { state });
+  },
+  addRegistryAlias(id: string, alias: string) {
+    return get(`/registry/entries/${encodeURIComponent(id)}/aliases`, 'POST', { alias });
+  },
+  getIngestProgress() {
+    return request<IngestProgressData>('/knowledge/ingest/progress');
+  },
+  getIngestDaily(days = 30) {
+    return request<DailyIngestRow[]>(`/knowledge/ingest/daily?days=${days}`);
+  },
+  getIngestPins(limit = 50, offset = 0) {
+    return request<IngestPinRow[]>(`/knowledge/ingest/pins?limit=${limit}&offset=${offset}`);
+  },
+  getIngestFailures(limit = 50, offset = 0) {
+    return request<IngestFailureRow[]>(`/knowledge/ingest/failures?limit=${limit}&offset=${offset}`);
+  },
+  getPendingResplits() {
+    return get<unknown[]>('/quality/resplits');
+  },
+  getPivot,
+  getCapabilityMatrix(workspaceId?: string, signal?: AbortSignal) {
+    const query = workspaceId ? '?' + new URLSearchParams({ workspaceId }) : '';
+    return knowledgeRequest<CapabilityMatrix>('/content-library/matrix/capability-project' + query, 'GET', signal);
   },
   getQcDaily(days = 14) {
-    return get<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/qc/daily?days=${days}`);
+    return knowledgeRequest<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/content-library/qc/daily?days=${days}`);
+  },
+  getQcHistory(days = 30) {
+    return get<{ history: QcHistorySummary; goldStandards: GoldStandardItem[] }>(`/qc/history?days=${days}`);
+  },
+  upsertGoldStandard(body: {
+    kind: 'storyline' | 'document' | 'synthesis';
+    targetId: string;
+    title: string;
+    expectedScore?: number | null;
+    expectedTier?: 'high' | 'mid' | 'low' | null;
+    rubricNotes?: string | null;
+    tags?: string[];
+  }) {
+    return get<GoldStandardItem>('/qc/gold-standards', 'POST', body);
+  },
+  deleteGoldStandard(id: string) {
+    return get<{ ok: boolean }>(`/qc/gold-standards/${encodeURIComponent(id)}`, 'DELETE');
   },
   runQc() {
-    return get<QcDay>('/qc/run', 'POST');
+    return knowledgeRequest<QcDay>('/content-library/qc/run', 'POST');
   },
-  getCell(capabilityId: string, projectKey: string) {
+  getCell(capabilityId: string, projectKey: string, workspaceId?: string, signal?: AbortSignal) {
     const q = new URLSearchParams({ capabilityId, projectKey });
-    return get<MatrixCell & { documents: CellDocument[] }>(`/matrix/cell?${q}`);
+    if (workspaceId) q.set('workspaceId', workspaceId);
+    return knowledgeRequest<MatrixCell & { documents: CellDocument[] }>(`/content-library/matrix/cell?${q}`, 'GET', signal);
   },
 };

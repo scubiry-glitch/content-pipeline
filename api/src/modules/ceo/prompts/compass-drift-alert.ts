@@ -21,6 +21,27 @@ const Out = z.object({
 
 type OutT = z.infer<typeof Out>;
 
+/**
+ * 硬证据关键词：① 已推翻反事实的 rejected_path 前 8 字 ② scope 绑定（非 NULL-scope）的 high/critical 漂移术语。
+ * 全局 (NULL scope) 漂移术语的使用案例可能与本 scope 战略线无关，不算硬证据 —— 避免逼模型编造牵强联系。
+ * userPrompt 与质量校验共用这一份：校验要求逐字命中，prompt 就必须把这些字告诉模型（2026-12-08 实跑因此失败）。
+ */
+export function driftHardEvidenceFragments(ctx: Pick<PromptCtx, 'counterfactuals' | 'conceptDrifts'>): string[] {
+  const fragments: string[] = [];
+  for (const c of (ctx.counterfactuals ?? [])) {
+    if (c.currentValidity === 'invalid') {
+      const f = c.rejectedPath.trim().slice(0, 8);
+      if (f.length >= 4) fragments.push(f);
+    }
+  }
+  for (const d of (ctx.conceptDrifts ?? [])) {
+    if ((d.severity === 'high' || d.severity === 'critical') && d.scopeId !== null) {
+      if (d.term && d.term.length >= 2) fragments.push(d.term);
+    }
+  }
+  return fragments;
+}
+
 export const compassDriftAlertPrompt: PromptDef<OutT> = {
   axis: 'compass-drift-alert',
   label: 'Compass · 战略漂移告警',
@@ -67,7 +88,8 @@ export const compassDriftAlertPrompt: PromptDef<OutT> = {
     const driftBlock = ctx.conceptDrifts.length > 0
       ? `\n\n概念漂移术语（${ctx.conceptDrifts.length}，high/critical 优先；usage=总使用次数, misuse=用错次数）：\n${
           ctx.conceptDrifts.slice(0, 8).map((d) => {
-            const lines = [`- [${d.severity}] ${d.term} (usage=${d.usageCount}, misuse=${d.misuseCount})`];
+            const where = d.scopeId !== null ? 'scope 内' : '跨 scope';
+            const lines = [`- [${d.severity}·${where}] ${d.term} (usage=${d.usageCount}, misuse=${d.misuseCount})`];
             for (const u of d.usages.slice(0, 3)) {
               const tag = u.correctlyUsed ? '✓' : '✗';
               const mid = u.meetingId ? u.meetingId.slice(0, 8) : '?';
@@ -75,6 +97,12 @@ export const compassDriftAlertPrompt: PromptDef<OutT> = {
             }
             return lines.join('\n');
           }).join('\n')
+        }`
+      : '';
+    const fragments = driftHardEvidenceFragments(ctx);
+    const mustCiteBlock = fragments.length > 0
+      ? `\n\n硬证据关键词（至少 1 条 alert 的 hypothesis_text 或 fact_text 必须逐字引用其中之一，原样照抄、不要改写）：\n${
+          fragments.map((f) => `- 「${f}」`).join('\n')
         }`
       : '';
     return `Scope: ${ctx.scopeName ?? '(未命名)'}
@@ -85,7 +113,7 @@ ${ctx.strategicLines.map((l) => `- [${l.id}] ${l.name} (${l.kind}): ${l.descript
 ${ctx.meetings.slice(0, 12).map((m) => `- [${m.id}] ${m.title}`).join('\n')}
 
 近 90 天 judgments：
-${ctx.judgments.slice(0, 25).map((j) => `- [${j.kind}] ${j.text.slice(0, 120)}`).join('\n')}${cfBlock}${driftBlock}
+${ctx.judgments.slice(0, 25).map((j) => `- [${j.kind}] ${j.text.slice(0, 120)}`).join('\n')}${cfBlock}${driftBlock}${mustCiteBlock}
 
 请输出 2-4 条最值得 CEO 当晚关注的漂移。`;
   },
@@ -118,19 +146,7 @@ ${ctx.judgments.slice(0, 25).map((j) => `- [${j.kind}] ${j.text.slice(0, 120)}`)
       return null;
     },
     (out, ctx) => {
-      const fragments: string[] = [];
-      for (const c of (ctx.counterfactuals ?? [])) {
-        if (c.currentValidity === 'invalid') {
-          const f = c.rejectedPath.trim().slice(0, 8);
-          if (f.length >= 4) fragments.push(f);
-        }
-      }
-      for (const d of (ctx.conceptDrifts ?? [])) {
-        // 只把 scope 绑定的高漂移术语当硬证据；NULL-scope 全局漂移仅作软参考
-        if ((d.severity === 'high' || d.severity === 'critical') && d.scopeId !== null) {
-          if (d.term && d.term.length >= 2) fragments.push(d.term);
-        }
-      }
+      const fragments = driftHardEvidenceFragments(ctx);
       if (fragments.length === 0) return null;
       const hit = out.alerts.some((a) =>
         fragments.some((f) => a.fact_text.includes(f) || a.hypothesis_text.includes(f)),

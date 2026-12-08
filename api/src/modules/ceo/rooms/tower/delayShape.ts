@@ -1,0 +1,266 @@
+// Tower · 拖延的形状（CEO 房间标志 AI 功能 P5-3，见 03-architecture/ADR/006-ceo-rooms-redesign-2026-12-08.md）
+//
+// 核心问题：逾期不是随机的——哪一类承诺总在逾期（无日期 / 未点名 / 单点过载 / 某类项目）？根因在会上还是会后？
+// 本文件只放纯函数：规则统计、结构归因、确定性发现、输入指纹。查库与 1 次模型归因在 delayShapeRun.ts。
+
+import { createHash } from 'node:crypto';
+
+export interface DelayCommitment {
+  id: string;
+  text: string;
+  ownerName: string | null;
+  unowned: boolean;
+  status: string; // in_progress | late | at_risk | done
+  dueAt: string | null;
+  overdueDays: number;
+  meetingId: string | null;
+  meetingTitle: string;
+  meetingDate: string;
+  scopes: string[];
+  slipped: boolean;
+}
+
+export interface DelayShapeFacts {
+  commitments: DelayCommitment[];
+  slippedEdges: number;
+}
+
+export interface DelayEvidence {
+  meetingId: string;
+  title: string;
+  date: string;
+  note?: string;
+}
+
+export type DelayFindingKind =
+  | 'no_due_date_epidemic'
+  | 'owner_bottleneck'
+  | 'unassigned_responsibility'
+  | 'chronic_slipped_cluster'
+  | 'closure_gap';
+
+export interface DelayFinding {
+  kind: DelayFindingKind;
+  severity: 'high' | 'medium' | 'low';
+  text: string;
+  evidence: DelayEvidence[];
+}
+
+export interface OwnerHotspot {
+  owner: string;
+  total: number;
+  lateOrRisk: number;
+  noDue: number;
+  isSpeakerPlaceholder: boolean;
+}
+
+export interface ScopeHotspot {
+  scope: string;
+  total: number;
+  lateOrRisk: number;
+  noDue: number;
+}
+
+export interface DelayShapeAudit {
+  totals: {
+    total: number;
+    open: number;
+    done: number;
+    late: number;
+    atRisk: number;
+    noDue: number;
+    noDueShare: number;
+    unownedOrSpeaker: number;
+    unownedShare: number;
+    slippedEdges: number;
+  };
+  rootCause: {
+    inMeetingShare: number;
+    postMeetingShare: number;
+    verdict: 'in_meeting' | 'post_meeting' | 'mixed';
+  };
+  ownerHotspots: OwnerHotspot[];
+  scopeHotspots: ScopeHotspot[];
+  findings: DelayFinding[];
+}
+
+const SPEAKER_RE = /^(?:说话人\s*\d+|speaker\s*\d+|未知|待定|团队|大家|所有人)/i;
+const SEVERITY_ORDER = { high: 0, medium: 1, low: 2 } as const;
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+export function isSpeakerPlaceholder(name: string | null | undefined): boolean {
+  const s = String(name ?? '').trim();
+  if (!s) return true;
+  return SPEAKER_RE.test(s);
+}
+
+function toEvidence(items: DelayCommitment[], max = 6): DelayEvidence[] {
+  const seen = new Set<string>();
+  const out: DelayEvidence[] = [];
+  for (const c of items) {
+    if (!c.meetingId || seen.has(c.meetingId)) continue;
+    seen.add(c.meetingId);
+    out.push({
+      meetingId: c.meetingId,
+      title: c.meetingTitle || '会议记录',
+      date: c.meetingDate || '',
+      note: c.text.slice(0, 80),
+    });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+export function buildDelayShape(facts: DelayShapeFacts): DelayShapeAudit {
+  const all = facts.commitments;
+  const total = all.length;
+  const doneItems = all.filter((c) => c.status === 'done' || c.status === 'completed');
+  const openItems = all.filter((c) => c.status !== 'done' && c.status !== 'completed');
+  const lateItems = openItems.filter((c) => c.status === 'late' || c.status === 'slipped' || c.overdueDays > 0);
+  const atRiskItems = openItems.filter((c) => c.status === 'at_risk' && !lateItems.includes(c));
+  const problemItems = [...lateItems, ...atRiskItems];
+  const noDueItems = openItems.filter((c) => !c.dueAt);
+  const unownedItems = openItems.filter((c) => c.unowned || isSpeakerPlaceholder(c.ownerName));
+
+  // 会上根因（无截止日或无明确具名责任人）vs 会后执行拖延（有死线、有具名责任人但仍逾期/slipped）
+  const inMeetingDefects = openItems.filter((c) => !c.dueAt || c.unowned || isSpeakerPlaceholder(c.ownerName)).length;
+  const postMeetingDefects = lateItems.filter((c) => !!c.dueAt && !c.unowned && !isSpeakerPlaceholder(c.ownerName)).length;
+  const defectBase = inMeetingDefects + postMeetingDefects;
+  const inMeetingShare = defectBase > 0 ? inMeetingDefects / defectBase : 0;
+  const postMeetingShare = defectBase > 0 ? postMeetingDefects / defectBase : 0;
+  const verdict: 'in_meeting' | 'post_meeting' | 'mixed' =
+    inMeetingShare >= 0.65 ? 'in_meeting' : postMeetingShare >= 0.65 ? 'post_meeting' : 'mixed';
+
+  // 按责任人聚合
+  const byOwner = new Map<string, { total: number; lateOrRisk: number; noDue: number; items: DelayCommitment[]; speaker: boolean }>();
+  for (const c of openItems) {
+    const raw = (c.ownerName ?? '').trim();
+    const label = raw || '未指派';
+    const cur = byOwner.get(label) ?? { total: 0, lateOrRisk: 0, noDue: 0, items: [], speaker: c.unowned || isSpeakerPlaceholder(raw) };
+    cur.total += 1;
+    if (c.status === 'late' || c.status === 'at_risk' || c.overdueDays > 0 || c.slipped) cur.lateOrRisk += 1;
+    if (!c.dueAt) cur.noDue += 1;
+    cur.items.push(c);
+    byOwner.set(label, cur);
+  }
+  const ownerHotspots: OwnerHotspot[] = [...byOwner.entries()]
+    .map(([owner, v]) => ({
+      owner,
+      total: v.total,
+      lateOrRisk: v.lateOrRisk,
+      noDue: v.noDue,
+      isSpeakerPlaceholder: v.speaker,
+    }))
+    .sort((a, b) => b.lateOrRisk - a.lateOrRisk || b.total - a.total)
+    .slice(0, 8);
+
+  // 按项目/scope 聚合
+  const byScope = new Map<string, { total: number; lateOrRisk: number; noDue: number; items: DelayCommitment[] }>();
+  for (const c of openItems) {
+    const scopes = c.scopes.length > 0 ? c.scopes : ['未归类项目'];
+    for (const sc of scopes) {
+      const cur = byScope.get(sc) ?? { total: 0, lateOrRisk: 0, noDue: 0, items: [] };
+      cur.total += 1;
+      if (c.status === 'late' || c.status === 'at_risk' || c.overdueDays > 0 || c.slipped) cur.lateOrRisk += 1;
+      if (!c.dueAt) cur.noDue += 1;
+      cur.items.push(c);
+      byScope.set(sc, cur);
+    }
+  }
+  const scopeHotspots: ScopeHotspot[] = [...byScope.entries()]
+    .map(([scope, v]) => ({ scope, total: v.total, lateOrRisk: v.lateOrRisk, noDue: v.noDue }))
+    .sort((a, b) => b.lateOrRisk - a.lateOrRisk || b.total - a.total)
+    .slice(0, 8);
+
+  const findings: DelayFinding[] = [];
+  const openCount = openItems.length;
+  const noDueShare = openCount > 0 ? noDueItems.length / openCount : 0;
+  const unownedShare = openCount > 0 ? unownedItems.length / openCount : 0;
+
+  // 1. 无截止日期泛滥（会上根因）
+  if (openCount > 0 && noDueShare >= 0.4) {
+    findings.push({
+      kind: 'no_due_date_epidemic',
+      severity: noDueShare >= 0.6 ? 'high' : 'medium',
+      text: `${pct(noDueShare)} 的在途承诺（${noDueItems.length}/${openCount}）没有截止日期——根因在会上：答应了事却不定死线，会后自然无从追责。`,
+      evidence: toEvidence(noDueItems.slice(0, 12), 5),
+    });
+  }
+
+  // 2. 单点责任人过载
+  const namedOwners = ownerHotspots.filter((o) => !o.isSpeakerPlaceholder);
+  const topNamed = namedOwners[0];
+  if (topNamed && openCount > 0 && (topNamed.total / openCount >= 0.18 || topNamed.lateOrRisk >= 8)) {
+    const share = topNamed.total / openCount;
+    findings.push({
+      kind: 'owner_bottleneck',
+      severity: share >= 0.25 || topNamed.lateOrRisk >= 15 ? 'high' : 'medium',
+      text: `「${topNamed.owner}」一人背负 ${topNamed.total} 条在途承诺（占全公司 ${pct(share)}），其中 ${topNamed.lateOrRisk} 条逾期/风险、${topNamed.noDue} 条无截止日——执行卡点高度集中在单人身上。`,
+      evidence: toEvidence(byOwner.get(topNamed.owner)?.items.filter((x) => x.status === 'late' || x.status === 'at_risk' || !x.dueAt) ?? [], 5),
+    });
+  }
+
+  // 3. 责任悬空 / 停留在「说话人 N」
+  if (openCount > 0 && (unownedShare >= 0.08 || unownedItems.length >= 20)) {
+    findings.push({
+      kind: 'unassigned_responsibility',
+      severity: unownedShare >= 0.15 ? 'high' : 'medium',
+      text: `${unownedItems.length} 条在途承诺（${pct(unownedShare)}）没有具名责任人（空缺或停留在「说话人 1/2」），会上说了要做却没落到具体人头。`,
+      evidence: toEvidence(unownedItems, 5),
+    });
+  }
+
+  // 4. 明确逾期/滑坡热点聚类
+  if (problemItems.length >= 5 || facts.slippedEdges >= 5) {
+    const topScope = scopeHotspots.find((s) => s.scope !== '未归类项目' && s.lateOrRisk >= 2);
+    const worst = [...lateItems].sort((a, b) => b.overdueDays - a.overdueDays)[0];
+    findings.push({
+      kind: 'chronic_slipped_cluster',
+      severity: lateItems.length >= 20 || facts.slippedEdges >= 20 ? 'high' : 'medium',
+      text: `共 ${lateItems.length} 条已逾期、${atRiskItems.length} 条风险中（含 ${facts.slippedEdges} 条滑坡记录）`
+        + (topScope ? `，最集中在「${topScope.scope}」（${topScope.lateOrRisk} 条逾期/风险）` : '')
+        + (worst && worst.overdueDays > 0 ? `；最长单条逾期 ${worst.overdueDays} 天（「${worst.text.slice(0, 26)}」）。` : '。'),
+      evidence: toEvidence(lateItems.sort((a, b) => b.overdueDays - a.overdueDays), 6),
+    });
+  }
+
+  // 5. 闭环销账断层
+  if (total >= 20 && doneItems.length / total < 0.05) {
+    findings.push({
+      kind: 'closure_gap',
+      severity: 'medium',
+      text: `${total} 条累计承诺中仅 ${doneItems.length} 条被标记完成（${((doneItems.length / total) * 100).toFixed(1)}%）——要么执行普遍烂尾，要么会后没人回账本销账，导致真实逾期被淹没在旧条目里。`,
+      evidence: [],
+    });
+  }
+
+  findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+
+  return {
+    totals: {
+      total,
+      open: openCount,
+      done: doneItems.length,
+      late: lateItems.length,
+      atRisk: atRiskItems.length,
+      noDue: noDueItems.length,
+      noDueShare,
+      unownedOrSpeaker: unownedItems.length,
+      unownedShare,
+      slippedEdges: facts.slippedEdges,
+    },
+    rootCause: { inMeetingShare, postMeetingShare, verdict },
+    ownerHotspots,
+    scopeHotspots,
+    findings,
+  };
+}
+
+/** 输入指纹：承诺 id+status+dueAt 与 slipped 边数不变 → 跳过模型调用 */
+export function delayShapeMemberHash(facts: DelayShapeFacts): string {
+  const canon = JSON.stringify({
+    c: facts.commitments.map((x) => `${x.id}:${x.status}:${x.dueAt ?? ''}`).sort(),
+    s: facts.slippedEdges,
+  });
+  return createHash('sha256').update(canon).digest('hex');
+}

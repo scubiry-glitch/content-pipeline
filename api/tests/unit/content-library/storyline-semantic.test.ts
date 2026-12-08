@@ -101,6 +101,18 @@ describe('applySemanticGroups', () => {
     expect(applySemanticGroups(sameMeeting, [{ label: 'x', questionIds: ['q2', 'q3'] }])).toEqual(sameMeeting);
   });
 
+  it('已带入的文档和讨论保留在合并线上，同一引用只出现一次', () => {
+    const evidence = (sourceKind: 'document' | 'discussion') => ({
+      sourceKind, sourceId: 'same', role: 'evidence', decisionId: null, at: null, pinned: false, event: {},
+    });
+    const source = [
+      { ...topics[0], extraMembers: [evidence('document')] },
+      { ...topics[1], extraMembers: [evidence('document'), evidence('discussion')] },
+    ];
+    const [line] = applySemanticGroups(source, [{ label: '共同议题', questionIds: ['q1','q2'] }]);
+    expect(line.extraMembers?.map(m => m.sourceKind).sort()).toEqual(['discussion','document']);
+  });
+
   it('没有分组时原样返回', () => {
     expect(applySemanticGroups(topics, [])).toEqual(topics);
   });
