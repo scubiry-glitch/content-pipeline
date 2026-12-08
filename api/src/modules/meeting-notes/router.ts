@@ -1,4 +1,4 @@
-import { readMeetingTensions, readMeetingPersonNames } from './l3/meetingViewRows.js';
+import { readMeetingTensions, readMeetingPersonNames, withTensionDisplayParties } from './l3/meetingViewRows.js';
 // Meeting Notes — Fastify 路由适配层
 // PR1: /health + 模块自检
 // PR2: /sources/*（ingest 路由）
@@ -907,12 +907,13 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       try {
         const tListR = await db.query(
           `SELECT id::text, tension_key, between_ids::text[], topic, intensity::float, summary,
+                  CASE WHEN source = 'staged' THEN meta->>'runId' END AS stage_run, meta->>'localId' AS stage_card,
                   COALESCE(NULLIF(moments, '[]'::jsonb), NULLIF(meta->'moments', 'null'::jsonb), '[]'::jsonb) AS moments,
                   computed_at
              FROM mn_tensions WHERE meeting_id = $1 ORDER BY intensity DESC`,
           [mid],
         );
-        sharedTensions = tListR.rows;
+        sharedTensions = await withTensionDisplayParties(db, mid, tListR.rows);
       } catch {/* 不阻塞 */}
       try {
         sharedAxes = (await engine.getMeetingAxes(mid)) as Record<string, unknown>;

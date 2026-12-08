@@ -42,6 +42,11 @@ export function normalizeTensionMoments(raw: unknown): string[] {
   return out;
 }
 
+/** Global axis IDs and legacy analysis IDs are fallbacks for older responses. */
+export function tensionPartyIds(row: { display_between?: string[]; between_ids?: string[]; between?: string[] }): string[] {
+  return [row.display_between, row.between_ids, row.between].find(Array.isArray) ?? [];
+}
+
 export interface ApiMeetingMeta {
   title: string | null;
   date: string | null;
@@ -119,7 +124,7 @@ export function adaptApiAnalysis(data: any): typeof ANALYSIS {
     },
     tension: tensionBody.map((t: any) => ({
       id: t.id ?? String(Math.random()),
-      between: Array.isArray(t.between_ids) ? t.between_ids : (Array.isArray(t.between) ? t.between : []),
+      between: tensionPartyIds(t),
       topic: presentationText(t.topic ?? t.bias_type),
       intensity: typeof t.intensity === 'number' ? t.intensity : 0.5,
       summary: presentationText(t.summary ?? t.where_excerpt),
