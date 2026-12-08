@@ -8,14 +8,10 @@ import { DIAGNOSTIC_LIST, type DiagnosticFlag, type GraphLineSummary, type Knowl
 import { knowledgeApi, type QcHistorySummary } from './knowledgeApi';
 import type { DailyIngestRow, IngestProgressData } from './KnowledgeOpsViews';
 import { useKnowledgeShell } from './KnowledgeShell';
-import {
-  diagnosticTiles,
-  ingestTotals,
-  overviewHeadline,
-  sparkPath,
-  subjectDistribution,
-  topStorylines,
-} from './overviewModel';
+import { IngestLegend, IngestTrendChart, QC_STATUS, QcTrendChart, qcPercent } from './KnowledgeCharts';
+import { diagnosticTiles, overviewHeadline, subjectDistribution, topStorylines } from './overviewModel';
+
+export { qcPercent } from './KnowledgeCharts';
 
 export interface OverviewData {
   graph: KnowledgeGraphData | null;
@@ -38,18 +34,6 @@ const TONE_PILL: Record<string, string> = {
 const FLAG_PRIORITY: DiagnosticFlag[] = ['okr_candidate', 'anchor_candidate', 'split_review', 'dirty', 'new', 'active', 'stable'];
 const DIAG_BY_KEY = new Map(DIAGNOSTIC_LIST.map((d) => [d.key, d]));
 
-const INGEST_SERIES = [
-  { key: 'meeting', label: '会议' },
-  { key: 'document', label: '文档' },
-  { key: 'discussion', label: '讨论' },
-] as const;
-
-const QC_STATUS: Record<string, { icon: string; label: string; pill: string }> = {
-  ok: { icon: '✓', label: '正常', pill: 'kb-pill-sage' },
-  warn: { icon: '!', label: '预警', pill: 'kb-pill-amber' },
-  fail: { icon: '✕', label: '失败', pill: 'kb-pill-rose' },
-};
-
 const TREND_LABEL: Record<QcHistorySummary['trend'], string> = {
   improving: '在变好',
   stable: '持平',
@@ -57,18 +41,8 @@ const TREND_LABEL: Record<QcHistorySummary['trend'], string> = {
   na: '数据不足',
 };
 
-/** QC 总分统一显示为百分比（接口给 0–1；若已是 0–100 则原样） */
-export function qcPercent(v: number | null | undefined): string {
-  if (v == null || !Number.isFinite(v)) return '—';
-  return `${Math.round(v <= 1 ? v * 100 : v)}%`;
-}
-
 function primaryFlag(line: GraphLineSummary): DiagnosticFlag | null {
   return FLAG_PRIORITY.find((f) => line.flags.includes(f)) ?? null;
-}
-
-function shortDay(day: string): string {
-  return day.length >= 10 ? `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}` : day;
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
@@ -91,7 +65,6 @@ export function KnowledgeOverviewView({
   const stories = useMemo(() => (graph ? topStorylines(graph.lines, 8) : []), [graph]);
   const tiles = useMemo(() => (graph ? diagnosticTiles(graph) : []), [graph]);
   const subjects = useMemo(() => (graph ? subjectDistribution(graph, 6) : []), [graph]);
-  const ingest = useMemo(() => ingestTotals(daily ?? []), [daily]);
 
   const diag = graph?.diagnostics;
   const toConfirm = (diag?.anchor_candidate ?? 0) + (diag?.okr_candidate ?? 0);
@@ -317,78 +290,12 @@ export function KnowledgeOverviewView({
             <h2 className="kb-panel-title" id="kb-ingest-title">
               近 30 天入库
             </h2>
-            <div className="kb-legend" aria-label="来源图例">
-              {INGEST_SERIES.map((s) => (
-                <span key={s.key}>
-                  <i className={`kb-swatch kb-series-${s.key}`} />
-                  {s.label}
-                </span>
-              ))}
-            </div>
+            <IngestLegend />
           </div>
-          {ingest.days.length === 0 ? (
-            <Empty>{errors.daily ? `入库趋势加载失败：${errors.daily}` : loading.daily ? '加载中…' : '近 30 天没有入库记录'}</Empty>
+          {daily && daily.length > 0 ? (
+            <IngestTrendChart rows={daily} />
           ) : (
-            <>
-              <div className="kb-chart-caption">
-                合计 <strong>{ingest.total}</strong> 份 · 单日峰值 {ingest.peak}
-              </div>
-              <div className="kb-ingest-bars" role="img" aria-label={`近 ${ingest.days.length} 天入库 ${ingest.total} 份`}>
-                {ingest.days.map((d) => (
-                  <div key={d.day} className="kb-ingest-col" tabIndex={0}>
-                    <div
-                      className="kb-ingest-stack"
-                      style={{ height: `${ingest.peak > 0 ? (d.total / ingest.peak) * 100 : 0}%` }}
-                    >
-                      {INGEST_SERIES.map((s) =>
-                        d[s.key] > 0 ? (
-                          <span key={s.key} className={`kb-series-${s.key}`} style={{ flexGrow: d[s.key] }} />
-                        ) : null,
-                      )}
-                    </div>
-                    <div className="kb-tip" role="tooltip">
-                      <strong>{shortDay(d.day)}</strong>
-                      {INGEST_SERIES.map((s) => (
-                        <span key={s.key}>
-                          <i className={`kb-swatch kb-series-${s.key}`} />
-                          {s.label} {d[s.key]}
-                        </span>
-                      ))}
-                      <span>合计 {d.total}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="kb-axis-row">
-                <span>{shortDay(ingest.days[0].day)}</span>
-                <span>{shortDay(ingest.days[ingest.days.length - 1].day)}</span>
-              </div>
-              <details className="kb-data-table">
-                <summary>查看数据表</summary>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>日期</th>
-                      {INGEST_SERIES.map((s) => (
-                        <th key={s.key}>{s.label}</th>
-                      ))}
-                      <th>合计</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...ingest.days].reverse().map((d) => (
-                      <tr key={d.day}>
-                        <td>{d.day}</td>
-                        {INGEST_SERIES.map((s) => (
-                          <td key={s.key}>{d[s.key]}</td>
-                        ))}
-                        <td>{d.total}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </details>
-            </>
+            <Empty>{errors.daily ? `入库趋势加载失败：${errors.daily}` : loading.daily ? '加载中…' : '近 30 天没有入库记录'}</Empty>
           )}
         </section>
 
@@ -397,9 +304,6 @@ export function KnowledgeOverviewView({
     </div>
   );
 }
-
-const SPARK_W = 320;
-const SPARK_H = 72;
 
 function QcTrendPanel({
   qc,
@@ -412,24 +316,6 @@ function QcTrendPanel({
   loading: boolean;
   error?: string;
 }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const series = qc?.series ?? [];
-  const values = series.map((p) => (p.overall == null ? null : p.overall));
-  const path = sparkPath(values, SPARK_W, SPARK_H);
-  const nums = values.filter((v): v is number => v != null);
-  const min = nums.length ? Math.min(...nums) : 0;
-  const max = nums.length ? Math.max(...nums) : 0;
-  const span = series.length - 1 || 1;
-  const yOf = (v: number) => (max === min ? SPARK_H / 2 : SPARK_H - ((v - min) / (max - min)) * SPARK_H);
-  const hovered = hover != null ? series[hover] : null;
-
-  const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width === 0 || series.length === 0) return;
-    const idx = Math.round(((e.clientX - rect.left) / rect.width) * span);
-    setHover(Math.max(0, Math.min(series.length - 1, idx)));
-  };
-
   return (
     <section className="kb-panel" aria-labelledby="kb-qc-title">
       <div className="kb-panel-head">
@@ -440,64 +326,10 @@ function QcTrendPanel({
           体检卡 →
         </Link>
       </div>
-      {!qc || series.length === 0 ? (
-        <Empty>{error ? `质检历史加载失败：${error}` : loading ? '加载中…' : '还没有质检记录'}</Empty>
+      {qc && qc.series?.length ? (
+        <QcTrendChart qc={qc} />
       ) : (
-        <>
-          <div className="kb-chart-caption">
-            {hovered ? (
-              <>
-                {shortDay(hovered.day)} · 总分 <strong>{qcPercent(hovered.overall)}</strong>
-                {QC_STATUS[hovered.status] && (
-                  <span className={`kb-pill ${QC_STATUS[hovered.status].pill}`}>
-                    {QC_STATUS[hovered.status].icon} {QC_STATUS[hovered.status].label}
-                  </span>
-                )}
-              </>
-            ) : (
-              <>
-                最新 <strong>{qcPercent(qc.latestOverall)}</strong> · 区间 {qcPercent(min)}–{qcPercent(max)}
-              </>
-            )}
-          </div>
-          {path ? (
-            <svg
-              className="kb-spark"
-              viewBox={`-4 -6 ${SPARK_W + 8} ${SPARK_H + 12}`}
-              preserveAspectRatio="none"
-              role="img"
-              aria-label={`近 ${series.length} 天质检总分走势，最新 ${qcPercent(qc.latestOverall)}`}
-              onMouseMove={onMove}
-              onMouseLeave={() => setHover(null)}
-            >
-              <path d={path} className="kb-spark-line" vectorEffect="non-scaling-stroke" />
-              {hovered && hovered.overall != null && (
-                <>
-                  <line
-                    x1={(hover! / span) * SPARK_W}
-                    x2={(hover! / span) * SPARK_W}
-                    y1={-6}
-                    y2={SPARK_H + 6}
-                    className="kb-spark-cross"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <circle cx={(hover! / span) * SPARK_W} cy={yOf(hovered.overall)} r={4} className="kb-spark-dot" />
-                </>
-              )}
-            </svg>
-          ) : (
-            <Empty>只有 1 天数据，暂不成线</Empty>
-          )}
-          <div className="kb-axis-row">
-            <span>{shortDay(series[0].day)}</span>
-            <span>{shortDay(series[series.length - 1].day)}</span>
-          </div>
-          <div className="kb-qc-days">
-            <span className="kb-pill kb-pill-sage">✓ 正常 {qc.okDays} 天</span>
-            <span className="kb-pill kb-pill-amber">! 预警 {qc.warnDays} 天</span>
-            <span className="kb-pill kb-pill-rose">✕ 失败 {qc.failDays} 天</span>
-          </div>
-        </>
+        <Empty>{error ? `质检历史加载失败：${error}` : loading ? '加载中…' : '还没有质检记录'}</Empty>
       )}
     </section>
   );

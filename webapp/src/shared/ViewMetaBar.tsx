@@ -27,9 +27,9 @@ export interface ViewMetaBarProps {
 }
 
 const STATE_PALETTE: Record<'ok' | 'degraded' | 'empty', { bg: string; fg: string; bd: string }> = {
-  ok:       { bg: 'rgba(16, 185, 129, 0.10)', fg: '#047857', bd: 'rgba(16, 185, 129, 0.28)' },
-  degraded: { bg: 'rgba(245, 158, 11, 0.14)', fg: '#b45309', bd: 'rgba(245, 158, 11, 0.36)' },
-  empty:    { bg: 'rgba(100, 116, 139, 0.10)', fg: '#475569', bd: 'rgba(100, 116, 139, 0.24)' },
+  ok:       { bg: 'rgba(16, 185, 129, 0.10)', fg: 'var(--kb-sage, #047857)', bd: 'rgba(16, 185, 129, 0.28)' },
+  degraded: { bg: 'rgba(245, 158, 11, 0.14)', fg: 'var(--kb-amber, #b45309)', bd: 'rgba(245, 158, 11, 0.36)' },
+  empty:    { bg: 'rgba(100, 116, 139, 0.10)', fg: 'var(--kb-ink-2, #475569)', bd: 'rgba(100, 116, 139, 0.24)' },
 };
 
 export function ViewMetaBar({
@@ -58,8 +58,8 @@ export function ViewMetaBar({
     lineHeight: 1.3,
     whiteSpace: 'nowrap',
     border: '1px solid var(--line, rgba(15, 23, 42, 0.12))',
-    background: 'var(--paper-2, #f8fafc)',
-    color: 'var(--ink-2, #334155)',
+    background: 'var(--paper-2, var(--kb-surface-2, #f8fafc))',
+    color: 'var(--ink-2, var(--kb-ink-2, #334155))',
   };
 
   return (
@@ -92,7 +92,7 @@ export function ViewMetaBar({
           style={{
             ...chipStyle,
             borderColor: (meta?.quote_hit_rate ?? 1) < 0.7 ? 'rgba(245, 158, 11, 0.4)' : undefined,
-            color: (meta?.quote_hit_rate ?? 1) < 0.7 ? '#b45309' : chipStyle.color,
+            color: (meta?.quote_hit_rate ?? 1) < 0.7 ? 'var(--kb-amber, #b45309)' : chipStyle.color,
           }}
           title="Stage 4 原话引文逐字命中率"
         >
@@ -135,7 +135,7 @@ export function ViewMetaBar({
           style={{
             ...chipStyle,
             background: 'rgba(245, 158, 11, 0.12)',
-            color: '#b45309',
+            color: 'var(--kb-amber, #b45309)',
             borderColor: 'rgba(245, 158, 11, 0.35)',
           }}
           title="底层关系已更新，L4 摘要待重算"
@@ -159,7 +159,7 @@ export function ViewMetaBar({
           style={{
             ...chipStyle,
             background: 'rgba(217, 119, 6, 0.12)',
-            color: '#92400e',
+            color: 'var(--kb-amber, #92400e)',
             borderColor: 'rgba(217, 119, 6, 0.42)',
             cursor: onOpenReview ? 'pointer' : 'default',
             fontWeight: 600,

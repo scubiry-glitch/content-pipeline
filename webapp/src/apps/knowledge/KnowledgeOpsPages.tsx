@@ -80,7 +80,7 @@ export function DocumentsPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>文档节点</h1>
-          <p style={{ color: '#6b7280', fontSize: 13, margin: 0 }}>检索工作区已入库文档节点，支持关键标记（Pin）与下钻节点详情。</p>
+          <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>检索工作区已入库文档节点，支持关键标记（Pin）与下钻节点详情。</p>
         </div>
         <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes?source=document']} compact />
       </div>
@@ -92,17 +92,17 @@ export function DocumentsPage() {
           placeholder="搜索文档标题…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #d1d5db', width: 240, fontSize: 13 }}
+          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 240, fontSize: 13 }}
         />
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, cursor: 'pointer' }}>
           <input type="checkbox" checked={onlyPinned} onChange={(e) => setOnlyPinned(e.target.checked)} />
           <span>仅看关键文档</span>
         </label>
-        <span style={{ fontSize: 12, color: '#6b7280', marginLeft: 'auto' }}>共 {total} 份文档节点</span>
+        <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginLeft: 'auto' }}>共 {total} 份文档节点</span>
       </div>
 
-      {error && <div role="alert" style={{ color: '#b91c1c', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
-      {loading && items.length === 0 && <div style={{ color: '#6b7280', fontSize: 13 }}>加载中…</div>}
+      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
+      {loading && items.length === 0 && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
       {!loading && (
         <DocumentsTableView
           items={visible}
@@ -167,14 +167,14 @@ export function NodeDetailPage() {
     <div style={pageStyle}>
       <KnowledgeNavBar />
       <div style={{ marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <Link to={`${basePath}/documents`} style={{ fontSize: 13, color: '#4b5563', textDecoration: 'none' }}>
+        <Link to={`${basePath}/documents`} style={{ fontSize: 13, color: 'var(--kb-ink-2, #4b5563)', textDecoration: 'none' }}>
           ← 返回文档节点
         </Link>
         <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes/:id']} compact />
       </div>
 
-      {error && <div role="alert" style={{ color: '#b91c1c', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
-      {loading && !node && <div style={{ color: '#6b7280', fontSize: 13 }}>加载中…</div>}
+      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
+      {loading && !node && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
       {node && (
         <NodeDetailView
           node={node}
@@ -264,18 +264,18 @@ export function RoutesRegistryPage() {
     <div style={pageStyle}>
       <KnowledgeNavBar />
       <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>概念与路由管理</h1>
-      <p style={{ color: '#6b7280', fontSize: 13, margin: '0 0 14px' }}>
+      <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: '0 0 14px' }}>
         管理当前工作区的三轴概念、议题概念与主体条目；复核候选、追加私有别名均经内核注册表公开接口写入。
       </p>
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, padding: 12, background: '#f9fafb', borderRadius: 8, border: '1px solid #e5e7eb' }}>
-        <select value={newKind} onChange={(e) => setNewKind(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #d1d5db', fontSize: 13 }}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, padding: 12, background: 'var(--kb-surface-2, #f9fafb)', borderRadius: 8, border: '1px solid var(--kb-line, #e5e7eb)' }}>
+        <select value={newKind} onChange={(e) => setNewKind(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13 }}>
           <option value="topic">新增议题概念 (topic)</option>
           <option value="entity">新增主体 (entity)</option>
           <option value="axis">新增三轴节点 (axis)</option>
         </select>
         {newKind === 'axis' && (
-          <select value={newAxis} onChange={(e) => setNewAxis(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #d1d5db', fontSize: 13 }}>
+          <select value={newAxis} onChange={(e) => setNewAxis(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13 }}>
             <option value="knowledge">知识轴</option>
             <option value="projects">项目轴</option>
             <option value="people">人物轴</option>
@@ -286,14 +286,14 @@ export function RoutesRegistryPage() {
           placeholder="输入规范名…"
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #d1d5db', width: 220, fontSize: 13 }}
+          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 220, fontSize: 13 }}
         />
-        <button type="button" onClick={handleCreate} style={{ padding: '6px 14px', borderRadius: 6, border: 'none', background: '#2563eb', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}>
+        <button type="button" onClick={handleCreate} style={{ padding: '6px 14px', borderRadius: 6, border: 'none', background: 'var(--kb-accent, #2563eb)', color: 'var(--kb-on-accent, #fff)', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}>
           新增并确认
         </button>
 
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          <select aria-label="按类型筛选" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #d1d5db', fontSize: 13 }}>
+          <select aria-label="按类型筛选" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as any)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', fontSize: 13 }}>
             <option value="">全部类型</option>
             <option value="topic">议题</option>
             <option value="entity">主体</option>
@@ -304,14 +304,14 @@ export function RoutesRegistryPage() {
             placeholder="搜索规范名…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid #d1d5db', width: 160, fontSize: 13 }}
+            style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 160, fontSize: 13 }}
           />
         </div>
       </div>
 
-      {feedback && <div role="status" style={{ marginBottom: 10, padding: '8px 12px', borderRadius: 6, background: '#ecfdf5', color: '#047857', fontSize: 13 }}>{feedback}</div>}
-      {error && <div role="alert" style={{ color: '#b91c1c', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
-      {loading && entries.length === 0 && <div style={{ color: '#6b7280', fontSize: 13 }}>加载中…</div>}
+      {feedback && <div role="status" style={{ marginBottom: 10, padding: '8px 12px', borderRadius: 6, background: 'var(--kb-sage-soft, #ecfdf5)', color: 'var(--kb-sage, #047857)', fontSize: 13 }}>{feedback}</div>}
+      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
+      {loading && entries.length === 0 && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
       {!loading && <RoutesRegistryView entries={entries} onDecide={handleDecide} onAddAlias={handleAddAlias} />}
     </div>
   );
@@ -320,6 +320,7 @@ export function RoutesRegistryPage() {
 /* ---------- 4. 入库进度页 (/knowledge/ingest) ---------- */
 export function IngestProgressPage() {
   const { workspaceId } = useWorkspaceContext();
+  const { insideShell } = useKnowledgeShell();
   const [progress, setProgress] = useState<IngestProgressData | null>(null);
   const [daily, setDaily] = useState<DailyIngestRow[]>([]);
   const [pins, setPins] = useState<IngestPinRow[]>([]);
@@ -359,13 +360,21 @@ export function IngestProgressPage() {
     <div style={pageStyle}>
       <KnowledgeNavBar />
       <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识入库进度</h1>
-      <p style={{ color: '#6b7280', fontSize: 13, margin: '0 0 14px' }}>
+      <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: '0 0 14px' }}>
         实测展示会议、文档、群讨论三类来源的工作区入库计数、近 30 天趋势、关键文档与失败清单。
       </p>
 
-      {error && <div role="alert" style={{ color: '#b91c1c', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
-      {loading && !progress && <div style={{ color: '#6b7280', fontSize: 13 }}>加载中…</div>}
-      {progress && <IngestProgressView progress={progress} daily={daily} pins={pins} failures={failures} />}
+      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
+      {loading && !progress && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
+      {progress && (
+        <IngestProgressView
+          progress={progress}
+          daily={daily}
+          pins={pins}
+          failures={failures}
+          variant={insideShell ? 'studio' : 'classic'}
+        />
+      )}
     </div>
   );
 }
@@ -427,11 +436,11 @@ export function RunsStatusPage() {
     <div style={pageStyle}>
       <KnowledgeNavBar />
       <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识流水线运行状况</h1>
-      <p style={{ color: '#6b7280', fontSize: 13, margin: '0 0 14px' }}>
+      <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: '0 0 14px' }}>
         汇总每日质检体检、入库死信、自愈重拆队列与待人工复核积压。
       </p>
-      {error && <div role="alert" style={{ color: '#b91c1c', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
-      {loading && !latestQc && <div style={{ color: '#6b7280', fontSize: 13 }}>加载中…</div>}
+      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>加载失败：{error}</div>}
+      {loading && !latestQc && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
       <RunsStatusView
         latestQc={latestQc}
         failureCount={failureCount}
