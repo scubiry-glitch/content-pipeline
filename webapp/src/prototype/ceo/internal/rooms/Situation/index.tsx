@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { StakeholderHeatmap } from './StakeholderHeatmap';
 import { SignalWall } from './SignalWall';
 import { RubricMatrix } from './RubricMatrix';
+import { BlindspotRadar } from './BlindspotRadar';
 import { BLINDSPOTS, HORIZON_TABS } from './_situationFixtures';
 import { useGlobalScope, GlobalScopeFilter } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
@@ -151,7 +152,7 @@ export function Situation() {
             padding: '0 30px',
           }}
         >
-          "外部世界怎么看我?"
+          "外面在发生什么?"
           <FreshnessBadge room="situation" />
           {dash && (
             <span
@@ -203,11 +204,15 @@ export function Situation() {
           margin: '0 auto',
         }}
       >
-        <Block num="① stakeholder heat" title="利益相关方热力图 · 谁在升温" meta="滚动 30 天 · 6 类" spanFull>
+        <Block num="⓪ blindspot radar" title="盲区雷达 · 外面有资料，会上没在看" meta="知识库 × 会议 L5 差集 · 每周自动" spanFull>
+          <BlindspotRadar />
+        </Block>
+
+        <Block num="① stakeholder heat" title="利益相关方热力图 · 谁在升温" meta="L0 外部实体 × 知识库 · 实时推导" spanFull>
           <StakeholderHeatmap />
         </Block>
 
-        <Block num="② signal wall" title="外部信号墙" meta={`7 天 · ${dash?.signalCount ?? (forceMock ? 8 : 0)} 条`}>
+        <Block num="② signal wall" title="外部信号墙" meta={`会议外部信号 + 知识库研报 · ${dash?.signalCount ?? (forceMock ? 8 : 0)} 条`}>
           <SignalWall />
         </Block>
 
