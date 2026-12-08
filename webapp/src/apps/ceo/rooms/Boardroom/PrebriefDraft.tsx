@@ -138,9 +138,9 @@ export function PrebriefDraft() {
         {view.title}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {view.sections.map((s) => (
+        {view.sections.map((s, idx) => (
           <div
-            key={s.num}
+            key={`${s.num}-${idx}`}
             style={{
               display: 'flex',
               alignItems: 'baseline',
