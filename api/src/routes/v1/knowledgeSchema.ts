@@ -280,6 +280,40 @@ function workspaceRead(operationId: string, description: string, schema: Schema,
   };
 }
 const createConcept = graphEdit('createWorkspaceConcept', conceptWrite, entry).patch;
+const summaryEvidence = list(
+  object({ text, label: text, detail: text, source: object({ id: text, kind: kinds, title: text }) }),
+);
+const statement = { anyOf: [object({ text, citations: summaryEvidence }), { type: 'null' }] };
+const highlights = { facts: summaryEvidence, fiveW2H: summaryEvidence, checks: summaryEvidence };
+const summaryRead = readView(
+  'readStorylineSummary',
+  'Source-backed storyline summary and matching cached synthesis',
+  object({
+    goal: object({ ...goalFields, confirmed: bool }),
+    sections: object({ judgments: summaryEvidence, conclusions: summaryEvidence, ...highlights }),
+    synthesis: {
+      anyOf: [
+        object({ goal: statement, judgment: statement, conclusion: statement, highlights: object(highlights) }),
+        { type: 'null' },
+      ],
+    },
+    status: {
+      enum: [
+        'evidence',
+        'cached',
+        'generated',
+        'disabled',
+        'limited',
+        'in_flight',
+        'failed',
+        'empty',
+        'changed',
+      ],
+    },
+    coverage: object({ members: integer, available: integer, sampled: integer, sampledMembers: integer }),
+  }),
+  [id],
+).get;
 export const knowledgeViewPaths = {
   '/api/v1/knowledge/graph': readView(
     'getKnowledgeGraph',
@@ -369,6 +403,15 @@ export const knowledgeViewPaths = {
     storyDetail,
     [id],
   ),
+  '/api/v1/knowledge/storylines/{id}/summary': {
+    get: summaryRead,
+    post: {
+      ...summaryRead,
+      operationId: 'generateStorylineSummary',
+      description: 'Generate a cited synthesis using the workspace summary policy and daily budget',
+      parameters: [{ ...workspace, required: true }, scope, source, id],
+    },
+  },
   '/api/v1/knowledge/storylines/{id}/goal': graphEdit(
     'confirmStorylineGoal',
     object({

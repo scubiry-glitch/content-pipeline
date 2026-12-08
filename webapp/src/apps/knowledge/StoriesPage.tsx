@@ -14,6 +14,7 @@ import {
 import { StoryView, StoryOverview, DocLink, tabs, type Tab } from './StoryViews';
 import { nodeLink } from './NodePages';
 import { GoalEditor, MemberEditor } from './StoryEdits';
+import { StorylineSummary } from './StorylineSummary';
 import './stories.css';
 function useStoriesContext() {
   const { workspaceId, loading } = useWorkspaceContext();
@@ -263,6 +264,7 @@ function DetailBody({ ctx, lineKey }: { ctx: StoryContext; lineKey: string }) {
               <>
                 <StoryOverview data={data} />
                 <GoalEditor data={data} ctx={ctx} reload={reload} />
+                <StorylineSummary ctx={ctx} lineKey={lineKey} />
               </>
             ) : tab === 'members' ? (
               <MemberEditor data={data} ctx={ctx} reload={reload} />

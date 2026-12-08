@@ -3,6 +3,11 @@ import type { StorylineQueryClient } from '../storylines/repository.js';
 import type { KnowledgeProjection, KnowledgeNode } from './projection.js';
 import { nodeAnalysis } from './storylineDetail.js';
 
+export const verifiedDocumentPoints = `ARRAY(SELECT jsonb_build_object('unit',pt->>'unit','index',pt->'index','text',pt->>'text')
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.metadata->'documentL1'->'points')='array' THEN a.metadata->'documentL1'->'points' ELSE '[]' END) pt
+        WHERE pt->>'unit' IN ('page','paragraph','slide') AND jsonb_typeof(pt->'index')='number'
+          AND length(trim(pt->>'text'))>0 AND strpos(a.content,pt->>'text')>0 LIMIT 20)`;
+
 export async function nodeEvidence(
   db: StorylineQueryClient,
   ws: string,
@@ -27,10 +32,7 @@ export async function nodeEvidence(
       rows: [doc],
     } = await db.query(
       `SELECT a.metadata->'archive'->'enrichment' AS enrichment,
-      ARRAY(SELECT jsonb_build_object('unit',pt->>'unit','index',pt->'index','text',pt->>'text')
-        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.metadata->'documentL1'->'points')='array' THEN a.metadata->'documentL1'->'points' ELSE '[]' END) pt
-        WHERE pt->>'unit' IN ('page','paragraph','slide') AND jsonb_typeof(pt->'index')='number'
-          AND length(trim(pt->>'text'))>0 AND strpos(a.content,pt->>'text')>0 LIMIT 20) AS points
+      ${verifiedDocumentPoints} AS points
       FROM assets a WHERE a.workspace_id=$1 AND a.id=$2`,
       [ws, id],
     );

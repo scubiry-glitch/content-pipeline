@@ -6,7 +6,7 @@ import { authenticate } from '../../../middleware/auth.js';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { createNode, listNodes, renameNode, setDocumentPin } from '../taxonomy/nodes.js';
 
-async function knowledgeRequest<T>(req: FastifyRequest, reply: FastifyReply, run: (ws: string) => Promise<T>) {
+export async function knowledgeRequest<T>(req: FastifyRequest, reply: FastifyReply, run: (ws: string) => Promise<T>) {
   const requested = (req.query as { workspaceId?: string } | undefined)?.workspaceId;
   if (requested && req.auth?.workspace && requested !== req.auth.workspace.id)
     return reply.code(403).send({ message: '请求的工作区与当前会话不一致' });

@@ -47,6 +47,25 @@ beforeEach(() => {
         method = opt.method,
         body = opt.body && JSON.parse(opt.body);
       calls.push({ url, method, body });
+      if (url.pathname.endsWith('/summary'))
+        return new Response(
+          JSON.stringify({
+            meta,
+            data: {
+              goal,
+              status: method === 'GET' ? 'evidence' : 'disabled',
+              synthesis: null,
+              coverage: { members: 1, available: 1, sampled: 1, sampledMembers: 1 },
+              sections: {
+                judgments: [],
+                conclusions: [],
+                facts: [{ text: '单据原文', label: '第 1 页', detail: '', source: node }],
+                fiveW2H: [],
+                checks: [],
+              },
+            },
+          }),
+        );
       if (method === 'PATCH') {
         if (failed) return new Response(JSON.stringify({ message: '目标已变更' }), { status: 409 });
         if (url.pathname.endsWith('/goal')) goal = { text: body.text, confirmed: true, revision: 1 };
@@ -111,6 +130,16 @@ const click = (label: string) => act(async () => by(label).props.onClick());
 const change = (label: string, value: string) =>
   act(async () => by(label).props.onChange({ target: { value } }));
 const screen = () => JSON.stringify(root.toJSON());
+it('打开综述只读来源，显式生成才发起模型任务', async () => {
+  await visit('/knowledge/storylines/route%3Aa?scopeId=s&source=document');
+  await click('查看故事线综述');
+  expect(screen()).toContain('单据原文');
+  expect(calls.at(-1)?.method).toBe('GET');
+  await click('生成综合判断');
+  expect(calls.at(-1)?.method).toBe('POST');
+  expect(calls.at(-1)?.url.searchParams.get('source')).toBe('document');
+  expect(screen()).toContain('工作区未开启综述模型');
+});
 it('pages topics, changes to a chronological source stream, preserves scope in drilldowns', async () => {
   await visit('/knowledge/storylines?scopeId=s');
   expect(screen()).toContain('交付');
@@ -132,6 +161,42 @@ it('pages topics, changes to a chronological source stream, preserves scope in d
       (c) => c.url.searchParams.get('workspaceId') === 'w' && c.url.searchParams.get('scopeId') === 's',
     ),
   ).toBe(true);
+});
+it('模型判断带回节点引用，保留核查标签，记录失去访问权限后清除画面', async () => {
+  await visit('/knowledge/storylines/route%3Aa?scopeId=s');
+  await click('查看故事线综述');
+  const item = { text: '本批收货记录', label: '待核验', detail: '待签收', source: node };
+  const statement = { text: '交接仍需回执', citations: [item] };
+  vi.mocked(fetch).mockResolvedValueOnce(
+    new Response(
+      JSON.stringify({
+        data: {
+          goal: { text: '人工目标', confirmed: true },
+          status: 'generated',
+          coverage: { members: 1, available: 1, sampled: 1, sampledMembers: 1 },
+          synthesis: {
+            goal: null,
+            judgment: statement,
+            conclusion: null,
+            highlights: { facts: [], fiveW2H: [], checks: [item] },
+          },
+          sections: { judgments: [], conclusions: [], facts: [], fiveW2H: [], checks: [item] },
+        },
+      }),
+    ),
+  );
+  await click('生成综合判断');
+  expect(screen()).toContain('交接仍需回执');
+  expect(screen()).toContain('待核验');
+  expect(screen()).toContain('人工目标');
+  expect(
+    root.root
+      .findAllByType('a')
+      .some((a) => a.props.href.includes('/knowledge/nodes/d?') && a.props.href.includes('scopeId=s')),
+  ).toBe(true);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 404 }));
+  await click('生成综合判断');
+  expect(screen()).not.toContain('交接仍需回执');
 });
 it('renders each evidence tab from the detail response and saves a confirmed goal and typed membership edits', async () => {
   await visit('/knowledge/storylines/route%3Aa?scopeId=s');

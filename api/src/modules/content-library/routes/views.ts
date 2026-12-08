@@ -17,6 +17,8 @@ import { storyCards, storyStream, storylineDetail } from '../views/storylineDeta
 import { registerStorylineEdits } from './storylineEdits.js';
 import { lineSummary, loadKnowledgeProjection, type KnowledgeProjection } from '../views/projection.js';
 import { inKnowledgeWorkspace } from './knowledge.js';
+import type { LLMAdapter } from '../types.js';
+import { registerStorylineSummary } from './storylineSummary.js';
 
 const kind = z.enum(['document', 'meeting_question', 'discussion']);
 const common = z.object({
@@ -35,7 +37,7 @@ const pivot = common.extend({
 });
 const nodeDetail = common.extend({ kind });
 const idOf = (req: FastifyRequest) => z.object({ id: z.string().min(1) }).parse(req.params).id;
-export async function knowledgeViewRoutes(app: FastifyInstance) {
+export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LLMAdapter } = {}) {
   app.addHook('preHandler', authenticate);
   function register<T extends z.ZodRawShape>(
     path: string,
@@ -60,6 +62,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
   registerOperations(app);
   registerGraphActions(app);
   registerStorylineEdits(app);
+  registerStorylineSummary(app, opts.llm);
   registerTimelineRules(app);
   register('/graph', common, async (p, _q, _req, db) => ({
     data: {
