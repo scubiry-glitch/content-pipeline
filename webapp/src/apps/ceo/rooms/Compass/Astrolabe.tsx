@@ -3,46 +3,93 @@ import { COMPASS_NODES } from './_compassFixtures';
 
 type Kind = 'main' | 'branch' | 'drift';
 interface Star { id?: string; name: string; kind: Kind; alignment_score?: number | null }
+const kinds = ['main', 'branch', 'drift'] as const;
+const labels = { main: '主线', branch: '支线', drift: '漂移' };
+const perSector = 18;
+const starKey = (s: Star) => s.id ?? s.kind + ':' + s.name;
 
-const groups = [
-  { kind: 'main', label: '主线', radius: 26, color: '#37627d' },
-  { kind: 'branch', label: '支线', radius: 44, color: '#886524' },
-  { kind: 'drift', label: '漂移', radius: 62, color: '#994e40' },
-] as const;
+// Leave a clear lane around the needle. More populated sectors use up to three concentric arcs.
+function position(kind: Kind, index: number, count: number) {
+  const side = kind === 'branch';
+  const axis = side ? (index % 2 === 0 ? 180 : 0) : kind === 'main' ? -90 : 90;
+  const n = side ? Math.ceil((count - index % 2) / 2) : count;
+  const i = side ? Math.floor(index / 2) : index;
+  let radius = 146;
+  let slot = i;
+  let slots = n;
+  if (n > 5) {
+    const ring = i < 4 ? 0 : i < 10 ? 1 : 2;
+    const start = [0, 4, 10][ring];
+    radius = [91, 149, 202][ring];
+    slot -= start;
+    slots = Math.min(n - start, [4, 6, 8][ring]);
+  }
+  const spread = side ? 54 : 82;
+  const angle = (axis + (slots === 1 ? 0 : (slot / (slots - 1) - .5) * spread)) * Math.PI / 180;
+  return { x: 300 + radius * Math.cos(angle), y: 250 + radius * Math.sin(angle), angle: angle * 180 / Math.PI + 90 };
+}
 
 export function Astrolabe({ nodes = COMPASS_NODES }: { nodes?: Star[] }) {
-  const [picked, setPicked] = useState<string>();
-  const orbits = groups.map(g => ({ ...g, stars: nodes.filter(n => n.kind === g.kind) }));
-  const current = nodes.find(n => (n.id ?? n.name) === picked) ?? nodes[0];
-  return <>
-    <div className="star-overview">
-      <svg viewBox="0 0 144 144" aria-hidden="true">
-        {orbits.map(({ kind, radius, color, stars }) => <g key={kind}>
-          <circle cx="72" cy="72" r={radius} stroke={color} opacity=".3" fill="none" />
-          {stars.map((n, i) => {
-            const angle = 2 * Math.PI * i / stars.length - Math.PI / 2;
-            const active = n === current;
-            return <circle key={n.id ?? n.name} cx={72 + radius * Math.cos(angle)} cy={72 + radius * Math.sin(angle)}
-              r={active ? 5 : Math.min(3.2, 2.5 * radius / stars.length)} fill={color}
-              stroke={active ? '#142e40' : undefined} strokeWidth="1.8" onClick={() => setPicked(n.id ?? n.name)} />;
-          })}
-        </g>)}
+  const [picked, setPicked] = useState('');
+  const [pageIndex, setPageIndex] = useState(0);
+  const sectors = kinds.map(kind => ({ kind, stars: nodes.filter(n => n.kind === kind) }));
+  const pages = Math.max(1, ...sectors.map(s => Math.ceil(s.stars.length / perSector)));
+  const page = Math.min(pageIndex, pages - 1);
+  const stars = sectors.flatMap(({ kind, stars: all }) => {
+    const slice = all.slice(page * perSector, (page + 1) * perSector);
+    return slice.map((star, i) => ({ ...star, ...position(kind, i, slice.length), key: starKey(star) }));
+  });
+  const sparse = sectors.every(s => s.stars.length <= 2);
+  const current = stars.find(s => s.key === picked);
+  return <div className="astro-layout">
+    <div className="astro-dial">
+      <svg viewBox="0 0 600 500" role="group" aria-label="战略星盘，北方为主线，东西为支线，南方为漂移">
+        {[60, 140, 220].map(r => <circle key={r} cx="300" cy="250" r={r} fill="none" stroke="#3E6E8C" opacity=".27" strokeDasharray="2 4" />)}
+        <g stroke="#3E6E8C" opacity=".13">
+          <path d="M300 50V450 M100 250H500 M158 108L442 392 M442 108L158 392" />
+        </g>
+        <g className="astro-directions" textAnchor="middle">
+          <text x="300" y="24">N · 主线</text><text x="567" y="254">E</text>
+          <text x="300" y="482">S · 漂移</text><text x="32" y="254">W</text>
+        </g>
+        <circle cx="300" cy="250" r="32" fill="#fff" stroke="#3E6E8C" strokeWidth="1.8" />
+        <g className={'astro-needle' + (current ? ' pointed' : '')} style={current ? { transform: 'rotate(' + current.angle + 'deg)' } : undefined}>
+          <path d="M300 245V170" fill="none" stroke="#3E6E8C" strokeWidth="2.5" strokeLinecap="round" />
+        </g>
+        <circle cx="300" cy="250" r="4" fill="#3E6E8C" />
+        <text x="300" y="267" textAnchor="middle" fill="#3E6E8C" fontFamily="var(--serif)" fontStyle="italic" fontSize="13">CEO</text>
+        {stars.map((s, i) => {
+          const radius = sparse ? (s.kind === 'main' ? 22 : 18) : 14;
+          const number = String(i + 1).padStart(2, '0');
+          return <g key={s.key} className={'astro-star ' + s.kind} transform={`translate(${s.x} ${s.y})`}
+            onClick={() => setPicked(s.key)} aria-hidden="true">
+            <title>{labels[s.kind]} · {s.name}</title>
+            {current?.key === s.key && <circle className="astro-halo" r={radius + 4} />}
+            <circle className="astro-marker" r={radius} />
+            <text textAnchor="middle" y="4" className="astro-marker-text">{number}</text>
+            {sparse && <foreignObject x="-80" y={radius + 3} width="160" height="46">
+              <div className="astro-label">{s.name}</div>
+            </foreignObject>}
+          </g>;
+        })}
       </svg>
-      <div><small>内圈主线 · 中圈支线 · 外圈漂移</small>
-        {current && <p><strong>{current.name}</strong><small>{groups.find(g => g.kind === current.kind)?.label}
-          {current.alignment_score != null && ' · 对齐 ' + Math.round(current.alignment_score * 100) + ' 分'}</small></p>}
-      </div>
     </div>
-    <div className="compass-stars">
-      {orbits.map(({ kind, label, stars }) => <section className={'compass-orbit ' + kind} key={kind} aria-label={label}>
-        <h3>{label}<small>{stars.length} 条</small></h3>
-        {stars.length === 0 && <p>暂无{label}</p>}
-        <ul>{stars.map(star => <li key={star.id ?? star.name}>
-          <button type="button" aria-pressed={star === current} onClick={() => setPicked(star.id ?? star.name)}>
-            {star.name}{star.alignment_score != null && <small>对齐 {Math.round(star.alignment_score * 100)} 分</small>}
-          </button>
-        </li>)}</ul>
+    <div className="astro-key">
+      {sectors.map(({ kind, stars: all }) => <section key={kind} aria-label={labels[kind]}>
+        <h3 className={'astro-key-head ' + kind}>{labels[kind]} <small>{all.length} 条</small></h3>
+        {stars.map((s, i) => s.kind === kind && <button key={s.key} type="button" aria-pressed={s.key === picked} onClick={() => setPicked(s.key)}>
+          <span className={'astro-key-number ' + kind}>{String(i + 1).padStart(2, '0')}</span><span>{s.name}</span>
+          {s.alignment_score != null && <small>对齐 {Math.round(s.alignment_score * 100)} 分</small>}
+        </button>)}
       </section>)}
     </div>
-  </>;
+    <div className="astro-caption">
+      <span aria-live="polite">{current ? labels[current.kind] + ' · ' + current.name : '选择星点或名称，可查看对应战略线。'}</span>
+      {pages > 1 && <span className="chart-pager">
+        <button disabled={page === 0} onClick={() => { setPageIndex(page - 1); setPicked(''); }}>上一页</button>
+        {page + 1} / {pages}
+        <button disabled={page === pages - 1} onClick={() => { setPageIndex(page + 1); setPicked(''); }}>下一页</button>
+      </span>}
+    </div>
+  </div>;
 }
