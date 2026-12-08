@@ -42,6 +42,7 @@ import { readAggregation } from '../storylines/aggregationRepository.js';
 import { routerLlm } from '../storylines/routerLlm.js';
 import { listQcDaily, runRecordedQc } from '../qc/runner.js';
 import { QC_DIMENSIONS } from '../qc/dimensions.js';
+import { registerGoldQc } from './goldQc.js';
 import type { LLMAdapter } from '../types.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
 
@@ -160,6 +161,7 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
   }));
 
   // pipelineQC 每日体检卡（ADR-006 P5.4）
+  registerGoldQc(app);
   app.get('/qc/daily', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => ({
     dimensions: QC_DIMENSIONS,
     days: await listQcDaily(db, ws, z.object({ days: z.coerce.number().int().min(1).max(90).default(14) }).parse(req.query).days),

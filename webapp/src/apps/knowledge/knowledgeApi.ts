@@ -25,8 +25,8 @@ function headers(): Record<string, string> {
   return h;
 }
 
-export interface QcDimensionDef { key: string; label: string; app: 'app1' | 'app2'; direction: 'higher' | 'lower'; ok: number; warn: number; unit: 'ratio' | 'hours'; describe: string }
-export interface QcDimensionResult { key: string; label: string; app: 'app1' | 'app2'; value: number | null; score: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; raw: { num?: number; den?: number; value?: number | null } }
+export interface QcDimensionDef { key: string; label: string; app: 'app1' | 'app2' | 'app3'; direction: 'higher' | 'lower'; ok: number; warn: number; unit: 'ratio' | 'hours' | 'count'; describe: string }
+export interface QcDimensionResult { key: string; label: string; app: 'app1' | 'app2' | 'app3'; value: number | null; score: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; raw: { num?: number; den?: number; value?: number | null } }
 export interface QcDay { day: string; overall: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; dimensions: QcDimensionResult[]; computed_at: string }
 
 export interface PivotAxisValue { id: string; label: string; total: number }
@@ -57,17 +57,34 @@ export const knowledgeApi = {
   },
   getCapabilityMatrix(workspaceId?: string, signal?: AbortSignal) {
     const query = workspaceId ? '?' + new URLSearchParams({ workspaceId }) : '';
-    return knowledgeRequest<CapabilityMatrix>('/content-library/matrix/capability-project' + query, 'GET', signal);
+    return knowledgeRequest<CapabilityMatrix>(
+      '/content-library/matrix/capability-project' + query,
+      'GET',
+      signal,
+    );
   },
-  getQcDaily(days = 14) {
-    return knowledgeRequest<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/content-library/qc/daily?days=${days}`);
+  getQcDaily(days = 14, workspaceId?: string, signal?: AbortSignal) {
+    const q = new URLSearchParams({ days: String(days) });
+    if (workspaceId) q.set('workspaceId', workspaceId);
+    return knowledgeRequest<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(
+      '/content-library/qc/daily?' + q,
+      'GET',
+      signal,
+    );
   },
-  runQc() {
-    return knowledgeRequest<QcDay>('/content-library/qc/run', 'POST');
+  runQc(workspaceId?: string) {
+    return knowledgeRequest<QcDay>(
+      '/content-library/qc/run' + (workspaceId ? '?' + new URLSearchParams({ workspaceId }) : ''),
+      'POST',
+    );
   },
   getCell(capabilityId: string, projectKey: string, workspaceId?: string, signal?: AbortSignal) {
     const q = new URLSearchParams({ capabilityId, projectKey });
     if (workspaceId) q.set('workspaceId', workspaceId);
-    return knowledgeRequest<MatrixCell & { documents: CellDocument[] }>(`/content-library/matrix/cell?${q}`, 'GET', signal);
+    return knowledgeRequest<MatrixCell & { documents: CellDocument[] }>(
+      `/content-library/matrix/cell?${q}`,
+      'GET',
+      signal,
+    );
   },
 };

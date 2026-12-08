@@ -1,4 +1,5 @@
 import { recordRun } from '../operations/runs.js';
+import { goldReport, goldSnapshot } from './goldStandards.js';
 // qc/runner.ts — 采集运行、内容及故事线指标、评分并按 (工作区, 日期) 入库（ADR-006 P5.4）
 // 只读业务表；所有采集 SQL 显式按 workspace_id 过滤。同一天重复运行覆盖当天结果（幂等）。
 
@@ -112,6 +113,7 @@ export function qcDay(now: Date, timeZone = process.env.QC_TIMEZONE || 'Australi
 
 export async function runPipelineQcForWorkspace(db: DatabaseAdapter, ws: string, now = new Date()): Promise<QcCard & { day: string }> {
   const card = buildCard(await collectQcRaw(db, ws, now));
+  card.dimensions.push(...goldSnapshot(await goldReport(db,ws)));
   const day = qcDay(now);
   await db.query(
     `INSERT INTO content_qc_daily (workspace_id, day, overall, status, dimensions, computed_at)
