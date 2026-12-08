@@ -98,3 +98,19 @@ export async function attachTopic(tx: RegistryTx, ws: string, topic: string, nod
     ON CONFLICT(workspace_id,topic_id,node_id) DO UPDATE SET state=EXCLUDED.state
       WHERE EXCLUDED.state<>'proposed' OR kernel_registry_mounts.state='proposed' RETURNING *`,[ws,topic,node,state])).rows[0];
 }
+
+/** Follow merge pointers when reading assignments; undo restores the original links verbatim. */
+export async function listMounts(tx: RegistryTx, ws: string, topicId: string) {
+  return (await tx.query(`WITH RECURSIVE entries AS (
+      SELECT id,state,merged_into FROM kernel_registry_entries WHERE ${visible}
+    ), roots(origin,id,state,merged_into) AS (
+      SELECT id,id,state,merged_into FROM entries
+      UNION ALL SELECT r.origin,n.id,n.state,n.merged_into FROM roots r JOIN entries n ON n.id=r.merged_into
+    ), resolved AS (SELECT origin,id FROM roots WHERE state IN ('confirmed','candidate'))
+    SELECT DISTINCT ON (m.topic_id,m.node_id) m.topic_id AS original_topic_id,m.node_id AS original_node_id,
+      topic.id AS topic_id,node.id AS node_id,m.state,m.workspace_id
+    FROM (SELECT * FROM kernel_registry_mounts WHERE ${visible}) m
+    JOIN resolved topic ON topic.origin=m.topic_id JOIN resolved node ON node.origin=m.node_id
+    WHERE topic.id=(SELECT id FROM resolved WHERE origin=$2)
+    ORDER BY m.topic_id,m.node_id,(m.workspace_id=$1) DESC,m.workspace_id`,[ws,topicId])).rows;
+}
