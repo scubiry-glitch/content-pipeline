@@ -23,17 +23,50 @@ const Link = z.object({
   temp: z.number().min(0).max(1),
 }).passthrough();
 
-const Gap = z.object({
-  text: z.string().min(15).max(200),
-  action: z.string().min(8).max(100),
+const Gap = z.preprocess((v: any) => {
+  if (!v || typeof v !== 'object') return v;
+  const text = v.text ?? v.description ?? v.gap ?? v.issue ?? v.summary;
+  const action = v.action ?? v.suggestion ?? v.recommendation ?? v.next_step ?? '安排专项对齐并明确责任人';
+  const rawSev = String(v.severity ?? 'warn').toLowerCase();
+  const severity = rawSev === 'high' || rawSev === 'critical'
+    ? 'critical'
+    : rawSev === 'low' || rawSev === 'info'
+      ? 'info'
+      : 'warn';
+  return { ...v, text, action, severity };
+}, z.object({
+  text: z.string().min(8).max(240),
+  action: z.string().min(4).max(140),
   severity: z.enum(['warn', 'critical', 'info']),
-}).passthrough();
+}).passthrough());
+
+/** 兼容模型偶发把 severity 拆成相邻独立对象（[{text,action},{severity}]）的情况 */
+const GapsArray = z.preprocess((arr: unknown) => {
+  if (!Array.isArray(arr)) return arr;
+  const merged: any[] = [];
+  for (const item of arr) {
+    if (
+      item &&
+      typeof item === 'object' &&
+      !(item as any).text &&
+      !(item as any).description &&
+      (item as any).severity &&
+      merged.length > 0 &&
+      !merged[merged.length - 1].severity
+    ) {
+      merged[merged.length - 1] = { ...merged[merged.length - 1], severity: (item as any).severity };
+    } else if (item && typeof item === 'object' && ((item as any).text || (item as any).description || (item as any).gap)) {
+      merged.push(item);
+    }
+  }
+  return merged;
+}, z.array(Gap).min(1).max(6));
 
 const Out = z.object({
   nodes: z.array(Node).min(2).max(12),
   links: z.array(Link).min(1).max(20),
   conflict_kinds: z.record(z.string(), z.number().int().min(0)),
-  gaps: z.array(Gap).min(2).max(6),
+  gaps: GapsArray,
   conflict_temp: z.number().min(0).max(1),
 }).strict();
 
@@ -65,7 +98,7 @@ H4. links 至少 1 条 kind="conflicts" (没冲突信号也要从 judgments 反�
   - action 是具体可执行动作（"安排一次反方推演"）
 - conflict_temp ∈ [0..1] = links 平均 temp + 加权惩罚
 - 没冲突信号时也要有 nodes（≥2）和至少 1 条 link
-仅输出 JSON：{"nodes":[...], "links":[...], "conflict_kinds":{...}, "gaps":[...], "conflict_temp":0.x}`,
+仅输出 JSON：{"nodes":[{"id":"...","label":"...","role":"...","weight":0.8}], "links":[{"source":"...","target":"...","kind":"conflicts","temp":0.6}], "conflict_kinds":{"主题":2}, "gaps":[{"text":"...","action":"...","severity":"warn"}], "conflict_temp":0.5}`,
 
   userPrompt: (ctx) => {
     const ceoName = typeof ctx.extra?.ceoName === 'string' && ctx.extra.ceoName.trim()
