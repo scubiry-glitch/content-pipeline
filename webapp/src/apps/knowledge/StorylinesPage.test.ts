@@ -103,4 +103,55 @@ describe('A3.4 StorylineDetailView 组件渲染', () => {
     expect(html).toContain('二期协议草案');
     expect(html).not.toContain('授信范围如何界定');
   });
+
+  it('因果图正确解析 JSON 元组节点键为可读标题，绝不泄漏原始 ["meeting_question",...] 字符串', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(StorylineDetailView, {
+        detail: sampleDetail(),
+        activeTab: 'causality',
+        onSelectTab: () => {},
+        goal: null,
+        causalityEdges: [],
+        consensusItems: [],
+        onSaveGoal: () => {},
+        richDetail: {
+          line: {
+            key: 'line-jsb',
+            label: '江苏银行支付通道合作',
+            topicId: 't1',
+            topicLabel: '协议与风控',
+            subjectNames: ['江苏银行'],
+            memberCount: 2,
+            lastAt: '2026-11-20T08:00:00Z',
+            flags: ['active'],
+            content: { qualified: true, reasons: [] },
+          },
+          goal: { text: '', confirmed: false },
+          editable: { goal: true, members: true },
+          members: [
+            { key: '["meeting_question","q-1"]', kind: 'meeting_question', id: 'q-1', title: '授信范围如何界定？', at: '2026-11-10T08:00:00Z' },
+            { key: '["document","doc-2"]', kind: 'document', id: 'doc-2', title: '二期协议草案', at: '2026-11-20T08:00:00Z' },
+          ],
+          causality: {
+            steps: [
+              { at: '2026-11-10T08:00:00Z', eventIds: ['["meeting_question","q-1"]'] },
+              { at: '2026-11-20T08:00:00Z', eventIds: ['["document","doc-2"]'] },
+            ],
+            edges: [
+              { from: '["meeting_question","q-1"]', to: '["document","doc-2"]', lagDays: 10 },
+            ],
+          },
+          handoffs: [],
+          relatedLines: [],
+          analysis: [],
+          documents: [],
+        },
+      }),
+    );
+    expect(html).toContain('授信范围如何界定？');
+    expect(html).toContain('二期协议草案');
+    expect(html).toContain('时序推断 · 10 天');
+    expect(html).not.toContain('[&quot;meeting_question&quot;');
+    expect(html).not.toContain('["meeting_question"');
+  });
 });

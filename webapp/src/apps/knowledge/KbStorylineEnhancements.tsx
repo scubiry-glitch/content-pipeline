@@ -51,14 +51,14 @@ const SUMMARY_STATUS_TEXT: Record<StorySummary['status'], string> = {
 };
 
 const INFOGRAPHIC_STATUS_TEXT: Record<string, string> = {
-  disabled: '当前工作区尚未启用模型出图任务',
-  unconfigured: '尚未配置外部出图模型',
+  disabled: '当前工作区尚未启用模型出图任务（可在工作区 settings.contentLibraryModelJobs.infographic 开启）',
+  unconfigured: '服务端尚未配置 Bella 网关出图凭证（请在 api/.env 配置 BELLA_API_KEY，默认走 https://bella-openapi.ke.com · seedream 模型）',
   limited: '今日出图额度已用完',
-  in_flight: '同一份材料正在出图，请稍后重试',
-  failed: '模型出图失败，可重试或使用本地 SVG 卡片',
+  in_flight: '正在通过 Bella 网关（seedream）出图，请稍后重试',
+  failed: 'Bella 出图失败，可重试或使用下方本地 SVG 概览卡兜底',
   changed: '证据或密级已变化，请重新核对所选材料',
-  generated: '模型信息图已生成',
-  cached: '已读取该组证据的缓存图片',
+  generated: '已通过 Bella 网关（seedream）生成模型信息图',
+  cached: '已读取该组证据的 Bella 缓存信息图',
 };
 
 const panelBox: React.CSSProperties = {
@@ -513,9 +513,9 @@ export function KbStorylineInfographicPanel({
     <section style={{ ...panelBox, marginBottom: 16 }} aria-label="信息图按证据生成">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
         <div>
-          <strong style={{ fontSize: 15 }}>一键信息图 · 按证据勾选（已选 {selected.size} / 最多 20 项）</strong>
+          <strong style={{ fontSize: 15 }}>一键信息图 · Bella 网关（seedream）· 已选 {selected.size} / 最多 20 项</strong>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
-            强制经过 kernel/egress 外发门禁，包含商密材料须逐次填写理由二次确认。
+            默认经 Bella 网关（seedream）出图并强制经过 kernel/egress 外发门禁，包含商密材料须逐次填写理由二次确认。
           </div>
         </div>
         <button
