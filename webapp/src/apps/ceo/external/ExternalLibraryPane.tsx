@@ -2,7 +2,7 @@
 // 来源: 07-archive/会议纪要 (20260501)/world-shell.jsx ExternalLibraryPane
 
 import { useNavigate } from 'react-router-dom';
-import { useIsMobile } from '../../_useIsMobile';
+import { useIsMobile } from '../../../prototype/_useIsMobile';
 
 interface AxisCard {
   axis: string;

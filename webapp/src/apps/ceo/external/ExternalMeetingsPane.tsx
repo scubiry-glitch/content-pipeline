@@ -3,7 +3,7 @@
 // 与现有 /meeting/* 原型保持深链接关系，不复制其复杂功能
 
 import { useNavigate } from 'react-router-dom';
-import { useIsMobile } from '../../_useIsMobile';
+import { useIsMobile } from '../../../prototype/_useIsMobile';
 
 interface SummaryCard {
   t: string;
