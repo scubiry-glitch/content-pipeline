@@ -23,7 +23,7 @@ function cellColor(count: number, max: number): string {
   return `rgba(37, 99, 235, ${0.12 + 0.55 * t})`;
 }
 
-export function CapabilityMatrixPage() {
+export function CapabilityMatrixPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { workspaceId } = useWorkspaceContext();
   const [params, setParams] = useSearchParams();
   const focusProject = params.get('project');
@@ -63,11 +63,32 @@ export function CapabilityMatrixPage() {
   const focusedRow = data?.rows.find((r) => r.capabilityId === focusCapability) ?? null;
 
   return (
-    <div style={s.page}>
-      <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>能力 × 项目矩阵</h1>
-      <p style={{ ...s.muted, margin: '0 0 16px' }}>
-        行是领域下的能力，列是项目（会议项目 + 文档标注的项目）。空格表示这个项目还没有该能力的材料。
-      </p>
+    <div style={embedded ? undefined : s.page}>
+      {!embedded && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+          <div>
+            <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>能力 × 项目矩阵</h1>
+            <p style={{ ...s.muted, margin: 0 }}>
+              行是领域下的能力，列是项目（会议项目 + 文档标注的项目）。空格表示这个项目还没有该能力的材料。
+            </p>
+          </div>
+          <Link
+            to="/knowledge/pivot"
+            style={{
+              fontSize: 13,
+              padding: '6px 12px',
+              borderRadius: 999,
+              border: '1px solid #d1d5db',
+              color: '#1d4ed8',
+              textDecoration: 'none',
+              background: '#eff6ff',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            打开 17 维自由透视矩阵 →
+          </Link>
+        </div>
+      )}
 
       {error && <div role="alert" style={{ color: '#b91c1c' }}>加载失败：{error}</div>}
       {!error && !data && <div style={s.muted}>加载中…</div>}

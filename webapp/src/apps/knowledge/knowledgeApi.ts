@@ -2,6 +2,13 @@
 // App 2 知识应用客户端（ADR-006 P4.5）：能力 × 项目矩阵。
 
 import { API_KEY, BASE_URL } from '../../api/client';
+import type { ViewMeta } from '../../shared/viewMeta';
+import type { KnowledgePivotData, KnowledgeSourceKind, PivotDimension } from './pivotModel';
+
+export interface KnowledgeViewResponse<T> {
+  data: T;
+  meta: ViewMeta;
+}
 
 export interface MatrixProject { key: string; label: string; scopeId: string | null; source: 'scope' | 'facet' | 'both' }
 export interface MatrixCell { projectKey: string; documentCount: number; meetingCount: number; assetIds: string[] }
@@ -28,9 +35,9 @@ export interface QcDimensionDef { key: string; label: string; app: 'app1' | 'app
 export interface QcDimensionResult { key: string; label: string; app: 'app1' | 'app2'; value: number | null; score: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; raw: { num?: number; den?: number; value?: number | null } }
 export interface QcDay { day: string; overall: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; dimensions: QcDimensionResult[]; computed_at: string }
 
-async function get<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
+async function request<T>(fullPath: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
   const base = BASE_URL.replace(/\/$/, '');
-  const res = await fetch(`${base}/content-library${path}`, { method, credentials: 'include', headers: headers() });
+  const res = await fetch(`${base}${fullPath}`, { method, credentials: 'include', headers: headers() });
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json())?.message || msg; } catch { /* ignore */ }
@@ -39,7 +46,22 @@ async function get<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> 
   return res.json() as Promise<T>;
 }
 
+function get<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
+  return request<T>(`/content-library${path}`, method);
+}
+
 export const knowledgeApi = {
+  getPivot(params: {
+    row: PivotDimension;
+    col: PivotDimension;
+    source?: KnowledgeSourceKind;
+    scopeId?: string;
+  }) {
+    const q = new URLSearchParams({ row: params.row, col: params.col });
+    if (params.source) q.set('source', params.source);
+    if (params.scopeId) q.set('scopeId', params.scopeId);
+    return request<KnowledgeViewResponse<KnowledgePivotData>>(`/knowledge/pivot?${q}`);
+  },
   getCapabilityMatrix() {
     return get<CapabilityMatrix>('/matrix/capability-project');
   },
