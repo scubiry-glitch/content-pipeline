@@ -9,6 +9,9 @@ export interface RoutingCandidate {
   goal?: string;
   summary?: string;
   at: string | null;
+  facets?: string[];
+  signalTier?: string;
+  pinned?: boolean;
 }
 
 export interface ConfirmedRoute {
@@ -143,6 +146,8 @@ export function planSubjectRoutes(
   return { changed, skipped };
 }
 
+export const routeKey = (id: string) => 'route:' + createHash('sha256').update(id).digest('hex');
+
 /** The existing story writer owns merge order, manual names and pinned members. Store references only. */
 export function routeLineInput({ route, nodes }: RoutedLine): TopicLineageInput {
   const extraMembers = nodes.map(node => ({
@@ -153,7 +158,7 @@ export function routeLineInput({ route, nodes }: RoutedLine): TopicLineageInput 
   }));
   const dates = extraMembers.flatMap(member => member.at ? [member.at] : []).sort();
   return {
-    identityKey: 'route:' + createHash('sha256').update(route.id).digest('hex'),
+    identityKey: routeKey(route.id),
     confirmedTopicId: route.topicId, topic: [...route.label].slice(0, 200).join(''), birthMeetingId: null, healthState: 'alive', mentionCount: nodes.length,
     lastActiveAt: dates.at(-1) ?? null, chain: [], extraMembers,
   };

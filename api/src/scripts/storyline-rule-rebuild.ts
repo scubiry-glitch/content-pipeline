@@ -2,6 +2,8 @@ import 'dotenv/config';
 import { parseArgs } from 'node:util';
 import { closePool, getClient } from '../db/connection.js';
 import { loadRoutingInputs, previewRouting } from '../modules/content-library/storylines/routingInputs.js';
+import { prepareAggregation } from '../modules/content-library/storylines/aggregationRepository.js';
+import { planSubjectRoutes } from '../modules/content-library/storylines/ruleRouting.js';
 import { rebuildRuleStorylines } from '../modules/content-library/storylines/ruleRebuild.js';
 
 async function main() {
@@ -28,10 +30,14 @@ async function main() {
     if (!values.apply) {
       await client.query("SELECT set_config('app.workspace_id',$1,true)", [workspaceId]);
       const { rules, candidates } = await loadRoutingInputs(client, workspaceId, scope, source ? [source] : undefined);
-      const summary = previewRouting(rules, candidates);
+      const { changed } = planSubjectRoutes(rules, candidates);
+      const summary = previewRouting(rules, candidates, changed);
+      const { summary: aggregation } = await prepareAggregation(
+        client, workspaceId, scope, { rules, candidates }, changed.flatMap(subject => subject.lines),
+      );
       await client.query('COMMIT');
       discard = false;
-      console.log(JSON.stringify({ preview: true, workspace: values.workspace, scope, ...summary }));
+      console.log(JSON.stringify({ preview: true, workspace: values.workspace, scope, ...summary, aggregation }));
       return;
     }
     await client.query('COMMIT');

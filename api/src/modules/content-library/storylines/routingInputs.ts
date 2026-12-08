@@ -68,7 +68,9 @@ export async function loadRoutingInputs(
   const candidates: RoutingCandidate[] = [];
   if (kinds.includes('document')) {
     // Only cited public candidates are released from the archive phase. Re-check current visibility at read time.
-    const documents = await db.query(`SELECT a.id, a.title, a.metadata->'archive'->>'documentDate' AS at,
+    const documents = await db.query(`SELECT a.id, a.title, a.signal_tier, (a.pinned IS TRUE OR a.is_pinned IS TRUE) AS pinned,
+        ARRAY(SELECT DISTINCT (CASE f.kind WHEN 'city' THEN '城市 · ' ELSE '项目 · ' END || f.value) AS facet FROM content_document_facets f WHERE f.workspace_id=a.workspace_id AND f.asset_id=a.id
+              AND f.kind IN ('program','city') ORDER BY facet) AS facets, a.metadata->'archive'->>'documentDate' AS at,
         a.metadata->'archive'->'enrichment'->'fiveW2H' AS context,
         ARRAY(SELECT f.value FROM content_document_facets f WHERE f.workspace_id=a.workspace_id AND f.asset_id=a.id
               AND f.kind IN ('party','program') ORDER BY f.value) AS subjects
@@ -82,7 +84,7 @@ export async function loadRoutingInputs(
       const summary = typeof context.what === 'string' ? context.what : '';
       const who = typeof context.who === 'string' ? context.who : '';
       candidates.push({ kind: 'document', id: row.id, title: row.title, goal, summary, at: row.at,
-        subjects: resolve(row.subjects, row.title + '\n' + who) });
+        facets: row.facets, signalTier: row.signal_tier ?? undefined, pinned: row.pinned, subjects: resolve(row.subjects, row.title + '\n' + who) });
     }
   }
   if (kinds.includes('meeting_question')) {
@@ -95,7 +97,7 @@ export async function loadRoutingInputs(
     }
   }
   if (kinds.includes('discussion')) {
-    const discussions = await db.query(`SELECT a.id, a.title, a.metadata->'discussion' AS discussion,
+    const discussions = await db.query(`SELECT a.id, a.title, a.metadata->'discussion' AS discussion, a.signal_tier, (a.pinned IS TRUE OR a.is_pinned IS TRUE) AS pinned,
         a.metadata->'qualityReview'->>'needsResplit' = 'true' AS resplit
       FROM assets a WHERE a.workspace_id=$1 AND a.source_kind='discussion' AND a.confidentiality='public'
         AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
@@ -110,14 +112,13 @@ export async function loadRoutingInputs(
       // A queued re-split re-evaluates source text against confirmed names and aliases.
       const explicit = !row.resplit && Array.isArray(data.subjects) ? data.subjects.filter((s: unknown) => typeof s === 'string') : [];
       candidates.push({ kind: 'discussion', id: row.id, title: row.title, summary,
-        at: typeof data.date === 'string' ? data.date : null, subjects: resolve(explicit, [row.title, summary].join('\n')) });
+        signalTier: row.signal_tier ?? undefined, pinned: row.pinned, at: typeof data.date === 'string' ? data.date : null, subjects: resolve(explicit, [row.title, summary].join('\n')) });
     }
   }
   return { rules, candidates };
 }
 
-export function previewRouting(rules: ConfirmedRoute[], candidates: RoutingCandidate[]) {
-  const { changed } = planSubjectRoutes(rules, candidates);
+export function previewRouting(rules: ConfirmedRoute[], candidates: RoutingCandidate[], changed = planSubjectRoutes(rules, candidates).changed) {
   const lines = changed.flatMap(subject => subject.lines);
   const matched = new Set(lines.flatMap(line => line.nodes.map(node => JSON.stringify([node.kind, node.id]))));
   return {

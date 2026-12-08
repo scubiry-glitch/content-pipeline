@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { prepareAggregation, writeAggregationEvidence } from './aggregationRepository.js';
 import { getClient } from '../../../db/connection.js';
 import { ingestTopicLineage } from './repository.js';
 import { loadRoutingInputs } from './routingInputs.js';
@@ -47,5 +48,7 @@ async function rebuildTransaction(db: PoolClient, workspaceId: string, scopeId: 
     [workspaceId, scopeId, subject.subjectId, subject.hash]);
     totals.hashesWritten += hash.rowCount ?? 0;
   }
-  return totals;
+  const prepared = await prepareAggregation(db, workspaceId, scopeId, { rules, candidates }, []);
+  const aggregation = await writeAggregationEvidence(db, workspaceId, scopeId, prepared);
+  return { ...totals, aggregation };
 }

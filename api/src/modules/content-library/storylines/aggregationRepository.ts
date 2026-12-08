@@ -1,0 +1,249 @@
+import {
+  deriveIssueLines,
+  projectAggregation,
+  sourceKey,
+  type AggregateLine,
+  type Catalog,
+  type Evidence,
+  type Issue,
+} from './aggregation.js';
+import { ingestTopicLineage, type StorylineQueryClient } from './repository.js';
+import { loadRoutingInputs } from './routingInputs.js';
+import { planSubjectRoutes, routeKey, type RoutedLine } from './ruleRouting.js';
+
+async function loadCatalog(db: StorylineQueryClient, ws: string): Promise<Catalog> {
+  const subjects = await db.query(
+    `SELECT id,name FROM kernel_registry_entries WHERE workspace_id=$1 AND kind='entity'
+    AND role='subject' AND state='confirmed' ORDER BY id`,
+    [ws],
+  );
+  const issues = await db.query(
+    `WITH RECURSIVE entries AS (
+      SELECT id,workspace_id,kind,name,state,merged_into,axis FROM kernel_registry_entries
+      WHERE workspace_id=$1 OR workspace_id IN (SELECT id FROM _shared_workspace_ids)
+    ), resolved(origin,id) AS (
+      SELECT id,id FROM entries WHERE kind IN ('topic','axis')
+      UNION SELECT r.origin,n.merged_into FROM resolved r JOIN entries n ON n.id=r.id WHERE n.state='merged'
+    ) SELECT t.id,t.name AS label, ARRAY(SELECT origin FROM resolved WHERE id=t.id ORDER BY origin) AS origins,
+      ARRAY(SELECT DISTINCT name FROM (
+        SELECT old.name FROM resolved r JOIN entries old ON old.id=r.origin WHERE r.id=t.id
+        UNION SELECT a.alias FROM resolved r JOIN kernel_registry_aliases a ON a.entry_id=r.origin
+        WHERE r.id=t.id AND (a.workspace_id=$1 OR a.workspace_id IN (SELECT id FROM _shared_workspace_ids))
+      ) names ORDER BY name) AS aliases,
+      coalesce((SELECT jsonb_agg(g ORDER BY g.id) FROM (SELECT DISTINCT axis.id,axis.name,axis.axis
+        FROM resolved topic JOIN kernel_registry_mounts m ON m.topic_id=topic.origin AND m.state='active'
+        JOIN resolved target ON target.origin=m.node_id JOIN entries axis ON axis.id=target.id
+        WHERE topic.id=t.id AND axis.kind='axis' AND axis.state='confirmed'
+          AND (m.workspace_id=$1 OR m.workspace_id IN (SELECT id FROM _shared_workspace_ids))) g),'[]') AS groups
+    FROM entries t WHERE t.kind='topic' AND t.state='confirmed' ORDER BY t.id`,
+    [ws],
+  );
+  return { subjects: subjects.rows as Catalog['subjects'], issues: issues.rows as Issue[] };
+}
+
+interface Stored {
+  id: string;
+  topic_key: string;
+  label: string;
+  topic_id: string | null;
+  fixed: boolean;
+  merged_into: string | null;
+  members: { memberId: string; kind: string; id: string; subject: string | null; route: string | null }[];
+}
+async function readStored(db: StorylineQueryClient, ws: string, scope: string | null): Promise<Stored[]> {
+  return (
+    await db.query(
+      `SELECT s.id,s.topic_key,s.label,s.topic_id,s.merged_into,
+      (s.label_source='manual' OR s.topic_assignment='manual' OR s.health_state='dead' OR coalesce(bool_or(m.pinned),false)) AS fixed,
+      coalesce(jsonb_agg(jsonb_build_object('memberId',m.id,'kind',m.source_kind,'id',m.source_id,'subject',m.event->>'subjectId',
+        'route',m.event->>'routeId') ORDER BY m.ordinal,m.id) FILTER (WHERE m.id IS NOT NULL),'[]') AS members
+    FROM content_storylines s LEFT JOIN content_storyline_members m ON m.workspace_id=s.workspace_id AND m.storyline_id=s.id
+    WHERE s.workspace_id=$1 AND s.scope_id IS NOT DISTINCT FROM $2::uuid AND (s.topic_id IS NOT NULL OR s.topic_key LIKE 'agg:%' OR s.topic_key LIKE 'route:%')
+    GROUP BY s.id ORDER BY s.topic_key`,
+      [ws, scope],
+    )
+  ).rows as Stored[];
+}
+
+type Inputs = Awaited<ReturnType<typeof loadRoutingInputs>>;
+function routeAnchor(line: RoutedLine): AggregateLine {
+  const key = routeKey(line.route.id);
+  return {
+    key,
+    label: line.route.label,
+    topicId: line.route.topicId,
+    subjects: [line.route.subjectId],
+    fixed: true,
+    members: line.nodes.map((node) => ({ node, origins: [key] })),
+  };
+}
+
+export async function prepareAggregation(
+  db: StorylineQueryClient,
+  ws: string,
+  scope: string | null,
+  inputs: Inputs,
+  routes: RoutedLine[],
+) {
+  const catalog = await loadCatalog(db, ws);
+  const rows = await readStored(db, ws, scope);
+  const stored = new Map(rows.map((row) => [row.topic_key, row]));
+  const visible = new Map(inputs.candidates.map((n) => [sourceKey(n), n]));
+  const routeSubjects = new Map(inputs.rules.map((r) => [r.id, r.subjectId]));
+  const anchors = routes.filter((l) => !stored.get(routeKey(l.route.id))?.merged_into).map(routeAnchor);
+  const base: AggregateLine[] = [];
+  const previousEvidence = new Set<string>();
+  const currentSubjects = new Map(catalog.subjects.map((s) => [s.name, s.id]));
+  const issues = new Map(
+    catalog.issues.flatMap((issue) => (issue.origins ?? [issue.id]).map((origin) => [origin, issue] as const)),
+  );
+  for (const row of rows) {
+    if (row.merged_into) continue;
+    const members = row.members.flatMap((m) => {
+      const node = visible.get(sourceKey(m));
+      return node ? [{ node, origins: [row.topic_key], memberIds: [m.memberId] }] : [];
+    });
+    if (!members.length) continue;
+    const subjects = [
+      ...new Set(
+        row.members.flatMap((m) => (m.subject ? [m.subject] : m.route ? (routeSubjects.get(m.route) ?? []) : [])),
+      ),
+    ].sort();
+    if (!subjects.length) {
+      for (const subject of new Set(
+        members.flatMap((m) => m.node.subjects.flatMap((s) => currentSubjects.get(s) ?? [])),
+      ))
+        subjects.push(subject);
+      subjects.sort();
+    }
+    // Manually assigned legacy lines may have an atomic meeting chain as well. Keep such lines intact.
+    const line = {
+      key: row.topic_key,
+      topicId: issues.get(row.topic_id ?? '')?.id ?? null,
+      label: row.label,
+      subjects,
+      members,
+      fixed:
+        row.fixed ||
+        row.topic_key.startsWith('route:') ||
+        members.length !== row.members.length ||
+        !subjects.length ||
+        !issues.has(row.topic_id ?? ''),
+    };
+    if (!row.topic_key.startsWith('agg:')) for (const m of members) previousEvidence.add(sourceKey(m.node));
+    if (line.fixed) anchors.push(line);
+    else base.push(line);
+  }
+  // Stored manual names and topic clears take precedence over simulated route labels.
+  const fixedByKey = new Map<string, AggregateLine>();
+  for (const anchor of anchors) {
+    const prior = fixedByKey.get(anchor.key);
+    fixedByKey.set(anchor.key, prior ? { ...anchor, members: [...prior.members, ...anchor.members] } : anchor);
+  }
+  const derived = deriveIssueLines(
+    inputs.candidates.filter((n) => !previousEvidence.has(sourceKey(n))),
+    catalog,
+    [...fixedByKey.values()],
+  );
+  const writable = derived.lines.filter((l) => !l.fixed && !stored.get(l.key)?.merged_into);
+  // Hide already merged managed keys. Retain unmatched current evidence as references for review.
+  const held = derived.lines
+    .filter((l) => stored.get(l.key)?.merged_into)
+    .flatMap((l) =>
+      l.members.map(({ node }) => ({ kind: node.kind, id: node.id, origins: [], reason: 'topic' as const })),
+    );
+  const existingMembers = new Set(base.flatMap((line) => line.members.map((m) => sourceKey(m.node))));
+  const result = projectAggregation(
+    [...base, ...derived.lines.filter((l) => !stored.get(l.key)?.merged_into)],
+    catalog,
+    [...derived.review.filter((ref) => !existingMembers.has(sourceKey(ref))), ...held],
+  );
+  const rawKeys = new Set([
+    ...result.lines.flatMap((l) => l.members.flatMap((m) => m.origins)),
+    ...result.review.flatMap((r) => r.origins),
+  ]);
+  const view = {
+    lines: result.lines.map((l) => ({
+      key: l.key,
+      topicId: l.topicId,
+      label: l.label,
+      subjects: l.subjects,
+      fixed: l.fixed,
+      facet: l.facet,
+      members: l.members.map((m) => ({
+        kind: m.node.kind,
+        id: m.node.id,
+        origins: m.origins,
+        memberIds: m.memberIds ?? [],
+      })),
+    })),
+    groups: result.groups,
+    review: result.review,
+    origins: [...rawKeys].sort().map((key) => ({ key, id: stored.get(key)?.id ?? null })),
+  };
+  return {
+    writable,
+    stored,
+    view,
+    summary: {
+      lines: view.lines.length,
+      groups: view.groups.length,
+      review: view.review.length,
+      memberships: view.lines.reduce((sum, l) => sum + l.members.length, 0),
+    },
+  };
+}
+
+/** The database retains the canonical issue/evidence edges. Splits and deduplication project these durable origins. */
+export async function writeAggregationEvidence(
+  db: StorylineQueryClient,
+  ws: string,
+  scope: string | null,
+  prepared: Awaited<ReturnType<typeof prepareAggregation>>,
+) {
+  const topics = [];
+  for (const line of prepared.writable) {
+    const prior = prepared.stored.get(line.key);
+    if (prior?.fixed || prior?.merged_into || !line.topicId) continue;
+    const known = new Set(prior?.members.map(sourceKey));
+    const label = [...line.label].slice(0, 200).join('');
+    if (
+      prior?.topic_id === line.topicId &&
+      prior.label === label &&
+      line.members.every((m) => known.has(sourceKey(m.node)))
+    )
+      continue;
+    const extraMembers = line.members.map(({ node }) => ({
+      sourceKind: node.kind,
+      sourceId: node.id,
+      role: node.kind === 'meeting_question' ? 'question' : 'evidence',
+      decisionId: null,
+      at: node.at && Number.isFinite(Date.parse(node.at)) ? new Date(node.at).toISOString() : null,
+      pinned: false,
+      event: { sourceKind: node.kind, sourceId: node.id, subjectId: line.subjects[0] },
+    }));
+    topics.push({
+      identityKey: line.key,
+      topic: label,
+      confirmedTopicId: line.topicId,
+      birthMeetingId: null,
+      healthState: 'alive' as const,
+      lastActiveAt:
+        extraMembers
+          .flatMap((m) => m.at ?? [])
+          .sort()
+          .at(-1) ?? null,
+      mentionCount: extraMembers.length,
+      chain: [],
+      extraMembers,
+    });
+  }
+  const written = await ingestTopicLineage(db, { workspaceId: ws, scopeId: scope, topics });
+  return { ...prepared.summary, evidenceLinesWritten: written.upserted, membersWritten: written.membersWritten };
+}
+
+export async function readAggregation(db: StorylineQueryClient, ws: string, scope: string | null) {
+  const inputs = await loadRoutingInputs(db, ws, scope);
+  const routes = planSubjectRoutes(inputs.rules, inputs.candidates).changed.flatMap((s) => s.lines);
+  return (await prepareAggregation(db, ws, scope, inputs, routes)).view;
+}

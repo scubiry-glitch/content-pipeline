@@ -1,9 +1,6 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { workspaceTestDatabase } from '../../helpers/workspaceTestDatabase.js';
+import { routingTestDatabase } from '../../helpers/routingTestDatabase.js';
 import { createEntry, addAlias, mergeEntries, undoMerge } from '../../../src/kernel/registry/index.js';
 import { assignStorylineTopic, readStorylineEvidence } from '../../../src/modules/content-library/storylines/topics.js';
 import { planSubjectRoutes, routeLineInput, type RoutingCandidate, type ConfirmedRoute } from '../../../src/modules/content-library/storylines/ruleRouting.js';
@@ -11,24 +8,8 @@ import { ingestTopicLineage } from '../../../src/modules/content-library/storyli
 import { loadRoutingInputs, previewRouting } from '../../../src/modules/content-library/storylines/routingInputs.js';
 
 const ws = randomUUID(), other = randomUUID(), scope = randomUUID();
-let fixture: Awaited<ReturnType<typeof workspaceTestDatabase>>;
-const migration = (name: string) => readFileSync('src/modules/content-library/migrations/' + name, 'utf8');
-beforeAll(async () => {
-  fixture = await workspaceTestDatabase([ws, other]);
-  const db = fixture.pool;
-  await db.query('CREATE VIEW _shared_workspace_ids AS SELECT id FROM workspaces WHERE false');
-  await db.query(readFileSync('src/db/migrations/050-kernel-registry.sql', 'utf8'));
-  for (const name of ['013-storylines.sql','017-storyline-semantic.sql','021-dashboard-config.sql','022-storyline-topics.sql','024-storyline-subject-hashes.sql','024-storyline-subject-hashes.sql']) {
-    await db.query(migration(name));
-  }
-  await db.query(`ALTER TABLE workspaces ADD COLUMN slug text UNIQUE;
-     CREATE TABLE assets(workspace_id uuid, id text, title text, metadata jsonb, confidentiality text,
-       is_deleted boolean, is_hidden boolean, source_kind text, PRIMARY KEY (workspace_id,id));
-     CREATE TABLE content_document_candidates(workspace_id uuid,asset_id text,facts_state text);
-     CREATE TABLE content_document_facets(workspace_id uuid,asset_id text,kind text,value text);
-     CREATE TABLE v_question_ledger(workspace_id uuid,id text,text text,first_meeting uuid,scope_ids uuid[]);
-     CREATE TABLE v_mn_meeting(workspace_id uuid,id uuid,title text,meeting_date timestamptz)`);
-});
+let fixture: Awaited<ReturnType<typeof routingTestDatabase>>;
+beforeAll(async () => { fixture = await routingTestDatabase([ws, other]); });
 afterAll(async () => { await fixture?.close(); });
 
 it('只加载当前工作区的确认路由和可用证据，禁用、跨域、撤回及未释放的文档不参算，确认议题可合并和撤销', async () => {
@@ -167,14 +148,6 @@ it('两个主体增量只写一个，重放零写入，强制全量与增量的�
   }
 });
 
-async function runCli(slug: string, ...args: string[]) {
-  const { stdout } = await promisify(execFile)(process.execPath, [
-    '--import', './node_modules/tsx/dist/esm/index.mjs', 'src/scripts/storyline-rule-rebuild.ts',
-    '--workspace', slug, ...args,
-  ], { env: fixture.cliEnv });
-  return JSON.parse(stdout.trim());
-}
-
 it('独立进程可复用指纹，范围和工作区独立，写入失败整体回滚，并发重建只提交一次增量', async () => {
   const db = fixture.pool;
   for (const [owner, slug] of [[ws, 'sample-a'], [other, 'sample-b']]) {
@@ -191,19 +164,19 @@ it('独立进程可复用指纹，范围和工作区独立，写入失败整体�
   const snapshot = async (table: string) => (await db.query(
     'SELECT to_jsonb(t) AS data,xmin::text AS version FROM ' + table + ' t ORDER BY to_jsonb(t)::text')).rows;
   const state = () => Promise.all(['content_storylines','content_storyline_members','content_storyline_subject_hashes'].map(snapshot));
-  const preview = await runCli('sample-a');
+  const preview = await fixture.runCli('sample-a');
   expect(preview).toMatchObject({ preview: true, matched: 2 });
   expect(await state()).toEqual([[],[],[]]);
-  const first = await runCli('sample-a','--apply');
+  const first = await fixture.runCli('sample-a','--apply');
   expect(first).toMatchObject({ changedSubjects: 2, skippedSubjects: 0, linesWritten: 2, membersWritten: 2, hashesWritten: 2 });
   const baseline = await state();
-  expect(await runCli('sample-a','--apply')).toMatchObject({ changedSubjects: 0, skippedSubjects: 2, linesWritten: 0, membersWritten: 0, hashesWritten: 0 });
+  expect(await fixture.runCli('sample-a','--apply')).toMatchObject({ changedSubjects: 0, skippedSubjects: 2, linesWritten: 0, membersWritten: 0, hashesWritten: 0 });
   expect(await state()).toEqual(baseline);
-  await expect(runCli('sample-a','--apply','--source','document')).rejects.toThrow(/source/);
+  await expect(fixture.runCli('sample-a','--apply','--source','document')).rejects.toThrow(/source/);
 
-  expect(await runCli('sample-a','--apply','--scope',scope)).toMatchObject({ changedSubjects: 2, linesWritten: 2 });
-  expect(await runCli('sample-a','--apply','--scope',randomUUID())).toMatchObject({ changedSubjects: 2, linesWritten: 0 });
-  expect(await runCli('sample-b','--apply')).toMatchObject({ changedSubjects: 2, linesWritten: 2 });
+  expect(await fixture.runCli('sample-a','--apply','--scope',scope)).toMatchObject({ changedSubjects: 2, linesWritten: 2 });
+  expect(await fixture.runCli('sample-a','--apply','--scope',randomUUID())).toMatchObject({ changedSubjects: 2, linesWritten: 0 });
+  expect(await fixture.runCli('sample-b','--apply')).toMatchObject({ changedSubjects: 2, linesWritten: 2 });
   const beforeFailure = await state();
   await db.query("INSERT INTO v_question_ledger VALUES ($1,'new','甲方增长',NULL,'{}')", [ws]);
   await db.query(`CREATE FUNCTION reject_hash() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -211,12 +184,12 @@ it('独立进程可复用指纹，范围和工作区独立，写入失败整体�
     CREATE TRIGGER reject_hash BEFORE INSERT OR UPDATE ON content_storyline_subject_hashes
     FOR EACH ROW EXECUTE FUNCTION reject_hash()`);
   try {
-    await expect(runCli('sample-a','--apply')).rejects.toThrow(/fixture rejects fingerprint/);
+    await expect(fixture.runCli('sample-a','--apply')).rejects.toThrow(/fixture rejects fingerprint/);
     expect(await state()).toEqual(beforeFailure);
   } finally {
     await db.query('DROP TRIGGER reject_hash ON content_storyline_subject_hashes');
   }
-  const concurrent = await Promise.all([runCli('sample-a','--apply'),runCli('sample-a','--apply')]);
+  const concurrent = await Promise.all([fixture.runCli('sample-a','--apply'),fixture.runCli('sample-a','--apply')]);
   expect(concurrent.map(r => [r.changedSubjects,r.hashesWritten,r.linesWritten,r.membersWritten]).sort())
     .toEqual([[0,0,0,0],[1,1,1,2]]);
   const incremental = await state();
@@ -226,12 +199,12 @@ it('独立进程可复用指纹，范围和工作区独立，写入失败整体�
     const { updated_at, ...stable } = data;
     return stable;
   }).sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
-  expect(await runCli('sample-a','--apply','--full')).toMatchObject({ changedSubjects: 2, linesWritten: 2, hashesWritten: 0 });
+  expect(await fixture.runCli('sample-a','--apply','--full')).toMatchObject({ changedSubjects: 2, linesWritten: 2, hashesWritten: 0 });
   expect(semantic(await state())).toEqual(semantic(incremental));
   // Retiring a rule records the empty input once. Previously linked evidence is retained.
   await db.query("DELETE FROM content_dashboard_config WHERE workspace_id=$1 AND external_id='甲方'", [ws]);
-  expect(await runCli('sample-a','--apply')).toMatchObject({ changedSubjects: 1, skippedSubjects: 1, linesWritten: 0, hashesWritten: 1 });
-  expect(await runCli('sample-a','--apply')).toMatchObject({ changedSubjects: 0, skippedSubjects: 2, hashesWritten: 0 });
+  expect(await fixture.runCli('sample-a','--apply')).toMatchObject({ changedSubjects: 1, skippedSubjects: 1, linesWritten: 0, hashesWritten: 1 });
+  expect(await fixture.runCli('sample-a','--apply')).toMatchObject({ changedSubjects: 0, skippedSubjects: 2, hashesWritten: 0 });
   expect(semantic(await state()).slice(0,2)).toEqual(semantic(incremental).slice(0,2));
 }, 40000);
 

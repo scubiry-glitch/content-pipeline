@@ -34,6 +34,7 @@ import { getDomainCausality, getLineCausality } from '../storylines/causalityRep
 import { explainLineCausality, getDomainCausalGraph } from '../storylines/causalityExplain.js';
 import { domainSharedMembers, prepareSubjectCausality, subjectCausality } from '../storylines/subjectCausality.js';
 import { assignStorylineTopic, readStorylineEvidence } from '../storylines/topics.js';
+import { readAggregation } from '../storylines/aggregationRepository.js';
 import { routerLlm } from '../storylines/routerLlm.js';
 import { listQcDaily, runPipelineQcForWorkspace } from '../qc/runner.js';
 import { QC_DIMENSIONS } from '../qc/dimensions.js';
@@ -96,7 +97,11 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
   app.get('/consensus', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) =>
     loadConsensusGraph(db, ws, z.object({ q: z.string().trim().min(1).max(200) }).parse(req.query).q)));
 
-  // 因果 A：确定性时序（ADR-006 P5.1）
+  app.get('/storylines/aggregation', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
+    await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const { scopeId } = z.object({ scopeId: z.string().uuid().optional() }).parse(req.query);
+    return readAggregation(db, ws, scopeId ?? null);
+  }));
   app.get<{ Params: { id: string } }>('/storylines/:id/members', (req, reply) =>
     inKnowledgeWorkspace(req, reply, (db, ws) => readStorylineEvidence(db, ws, z.string().uuid().parse(req.params.id))));
   app.patch<{ Params: { id: string } }>('/storylines/:id/topic', (req, reply) =>
@@ -106,6 +111,7 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
       await assignStorylineTopic(db, ws, id, topicId, 'manual');
       return readStorylineEvidence(db, ws, id);
     }));
+  // 因果 A：确定性时序（ADR-006 P5.1）
   app.get<{ Params: { id: string } }>('/storylines/:id/causality', (req, reply) => inKnowledgeWorkspace(req, reply,
     (db, ws) => getLineCausality(db, ws, z.string().uuid().parse(req.params.id))));
   app.get('/causality/domain', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
