@@ -4,6 +4,7 @@
 
 import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { HEATMAP_NODES, STAKEHOLDERS, type StakeholderNode, type StakeholderRow } from './_situationFixtures';
 import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
@@ -20,7 +21,32 @@ interface ApiStakeholder {
   escalation_path: string | null;
   signals_30d_count: number;
   last_signal_summary: string | null;
+  source?: 'l0_kb' | 'manual';
+  meetings_90d?: number;
+  kb_docs_count?: number;
+  latest_meeting_id?: string | null;
+  latest_meeting_title?: string | null;
+  latest_asset_id?: string | null;
+  latest_asset_title?: string | null;
 }
+
+interface RichStakeholderRow extends StakeholderRow {
+  source?: 'l0_kb' | 'manual';
+  lastDate?: string;
+  meetingId?: string | null;
+  meetingTitle?: string | null;
+  assetId?: string | null;
+  assetTitle?: string | null;
+}
+
+const KIND_ZH: Record<string, string> = {
+  partner: '合作/同行',
+  investor: '资金/机构',
+  regulator: '监管/国资',
+  customer: '客户/租客',
+  press: '媒体',
+  employee: '团队',
+};
 
 /** 由 kind 决定颜色 + 形状 */
 function kindStyle(kind: string): { fill: string; stroke: string; arrowColor: string } {
@@ -79,22 +105,33 @@ function placeNodes(items: ApiStakeholder[]): StakeholderNode[] {
 }
 
 /** 右栏富文本行 */
-function makeRows(items: ApiStakeholder[]): StakeholderRow[] {
+function makeRows(items: ApiStakeholder[]): RichStakeholderRow[] {
   return items.map((s) => {
     const t = heatTemp(s.heat, s.signals_30d_count);
+    const kindLabel = KIND_ZH[s.kind] ?? s.kind;
+    const stats = s.source === 'l0_kb'
+      ? `热度 ${Math.round(s.heat * 100)} · ${s.meetings_90d ?? 0} 场会/90天${(s.kb_docs_count ?? 0) > 0 ? ` · ${s.kb_docs_count} 份研报` : ''}`
+      : t.temp;
     return {
       name: s.name,
-      scope: s.kind + (s.description ? ` · ${s.description.slice(0, 28)}` : ''),
-      temp: t.temp,
+      scope: kindLabel + (s.description ? ` · ${s.description.slice(0, 32)}` : ''),
+      temp: stats,
       text: s.last_signal_summary ?? s.escalation_path ?? '尚无 30 天内外部信号',
       hot: t.hot,
       warm: t.warm,
       calm: t.calm,
+      source: s.source,
+      lastDate: s.last_signal_at ? String(s.last_signal_at).slice(0, 10) : undefined,
+      meetingId: s.latest_meeting_id ?? null,
+      meetingTitle: s.latest_meeting_title ?? null,
+      assetId: s.latest_asset_id ?? null,
+      assetTitle: s.latest_asset_title ?? null,
     };
   });
 }
 
 export function StakeholderHeatmap() {
+  const navigate = useNavigate();
   const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
@@ -112,8 +149,8 @@ export function StakeholderHeatmap() {
   }, [scopeKey, forceMock]);
 
   const { nodes, rows } = useMemo(() => {
-    if (forceMock || !items) return { nodes: HEATMAP_NODES, rows: STAKEHOLDERS };
-    if (items.length === 0) return { nodes: HEATMAP_NODES, rows: STAKEHOLDERS }; // 空 = 用 fixture 占位
+    if (forceMock || !items) return { nodes: HEATMAP_NODES, rows: STAKEHOLDERS as RichStakeholderRow[] };
+    if (items.length === 0) return { nodes: HEATMAP_NODES, rows: STAKEHOLDERS as RichStakeholderRow[] };
     return { nodes: placeNodes(items.slice(0, 8)), rows: makeRows(items) };
   }, [forceMock, items]);
 
@@ -147,7 +184,7 @@ export function StakeholderHeatmap() {
         </svg>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 380, overflowY: 'auto' }}>
         {rows.map((s, i) => (
           <div
             key={i}
@@ -159,18 +196,43 @@ export function StakeholderHeatmap() {
               borderRadius: '0 3px 3px 0',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 3 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 3 }}>
               <span style={{ fontFamily: 'var(--serif)', fontSize: 12.5, color: '#FDF3D4' }}>
                 <b>{s.name}</b>
                 <span style={{ opacity: 0.65, marginLeft: 4 }}>· {s.scope}</span>
+                {s.source === 'l0_kb' && (
+                  <span style={{ marginLeft: 6, fontFamily: 'var(--mono)', fontSize: 9, padding: '1px 5px', borderRadius: 3, background: 'rgba(255,200,87,0.12)', color: '#FFC857' }}>
+                    L0+知识库
+                  </span>
+                )}
               </span>
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: s.hot ? '#FFB89A' : s.warm ? '#FFE7BA' : 'rgba(253,243,212,0.6)' }}>
-                {s.temp}
+              <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: s.hot ? '#FFB89A' : s.warm ? '#FFE7BA' : 'rgba(253,243,212,0.6)', whiteSpace: 'nowrap' }}>
+                {s.lastDate ? `${s.lastDate.slice(5)} · ` : ''}{s.temp}
               </span>
             </div>
-            <div style={{ fontSize: 11, color: 'rgba(253,243,212,0.7)', lineHeight: 1.45 }}>
+            <div style={{ fontSize: 11, color: 'rgba(253,243,212,0.75)', lineHeight: 1.45 }}>
               {s.text}
             </div>
+            {(s.meetingId || s.assetId) && (
+              <div style={{ display: 'flex', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
+                {s.meetingId && (
+                  <button
+                    onClick={() => navigate(`/meeting/${s.meetingId}/a`)}
+                    style={{ border: '1px solid rgba(255,200,87,0.3)', background: 'rgba(255,200,87,0.06)', color: '#FFE7BA', borderRadius: 3, padding: '1px 7px', fontSize: 10.5, cursor: 'pointer', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  >
+                    会议：{s.meetingTitle ?? s.meetingId.slice(0, 8)}
+                  </button>
+                )}
+                {s.assetId && (
+                  <button
+                    onClick={() => navigate(`/assets/${s.assetId}`)}
+                    style={{ border: '1px solid rgba(95,163,158,0.35)', background: 'rgba(95,163,158,0.08)', color: '#A5DDD7', borderRadius: 3, padding: '1px 7px', fontSize: 10.5, cursor: 'pointer', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  >
+                    研报：{s.assetTitle ?? s.assetId}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ))}
       </div>

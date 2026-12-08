@@ -28,6 +28,8 @@ const SOURCES: Record<string, SourceDef> = {
   ceo_war_room_sparks: { table: 'ceo_war_room_sparks', tsExpr: 'created_at', label: '灵光卡片' },
   ceo_sandbox_runs: { table: 'ceo_sandbox_runs', tsExpr: 'created_at', label: '兵棋推演' },
   ceo_stakeholders: { table: 'ceo_stakeholders', tsExpr: 'created_at', label: '利益相关方' },
+  assets: { table: 'assets', tsExpr: 'GREATEST(created_at, updated_at)', label: '知识库资料' },
+  v_mn_meeting: { table: 'v_mn_meeting', tsExpr: 'meeting_date', label: 'L0 外部实体' },
   ceo_external_signals: { table: 'ceo_external_signals', tsExpr: 'captured_at', label: '外部信号' },
   ceo_rubric_scores: { table: 'ceo_rubric_scores', tsExpr: 'computed_at', label: 'Rubric 评分' },
   ceo_prisms: { table: 'ceo_prisms', tsExpr: 'computed_at', label: '六棱镜' },
@@ -39,7 +41,7 @@ export const ROOM_FRESHNESS_SOURCES: Record<RoomId, string[]> = {
   boardroom: ['ceo_briefs', 'ceo_board_promises', 'ceo_rebuttal_rehearsals', 'ceo_boardroom_annotations'],
   tower: ['mn_commitments', 'ceo_attention_alloc', 'ceo_time_roi'],
   'war-room': ['ceo_formation_snapshots', 'ceo_war_room_sparks', 'ceo_sandbox_runs'],
-  situation: ['ceo_stakeholders', 'ceo_external_signals', 'ceo_rubric_scores'],
+  situation: ['assets', 'v_mn_meeting', 'ceo_external_signals', 'ceo_rubric_scores'],
   balcony: ['ceo_prisms', 'ceo_balcony_reflections', 'ceo_time_roi'],
 };
 
