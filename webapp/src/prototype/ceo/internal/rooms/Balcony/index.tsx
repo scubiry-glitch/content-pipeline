@@ -7,7 +7,6 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   REFLECTIONS,
-  PRISM_POINTS,
   BALCONY_RHYTHM,
   SILENCE_CARDS,
   ECHOS,
@@ -18,6 +17,7 @@ import { useGlobalScope, GlobalScopeFilter } from '../../../shared/GlobalScopeFi
 import { buildScopeQuery } from '../../../_apiAdapters';
 import { useForceMock } from '../../../../meeting/_mockToggle';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
+import { timePanelsEnabled, visiblePanels } from '../_shared/roomPanels';
 
 interface DashboardData {
   metric?: { label?: string; value?: string; delta?: string };
@@ -381,7 +381,7 @@ export function Balcony() {
           >
             月亮是 <em style={{ color: '#D9B88E' }}>正面</em>,数据是 <em style={{ color: '#D9B88E' }}>背面</em>。
             <br />
-            这周你走过的脚印,留在六处。
+            这周你走过的脚印。
           </div>
           <div
             style={{
@@ -392,24 +392,18 @@ export function Balcony() {
               margin: '0 auto',
             }}
           >
-            <DBlock num="① prism" title="六棱镜指标">
-              <PrismRadar prismScores={drawer.prismScores ?? dash?.prismScores} />
-            </DBlock>
-            <DBlock num="② time roi" title="时间 ROI · 估算">
-              <RoiGauge roiTrend={drawer.roiTrend} />
-            </DBlock>
-            <DBlock num="③ balcony rhythm" title="阳台时光节奏">
-              <BalconyRhythm rhythm={drawer.rhythm} />
-            </DBlock>
-            <DBlock num="④ silence ratio" title="沉默 vs 发言">
-              <SilenceRow silence={drawer.silence} />
-            </DBlock>
-            <DBlock num="⑤ echo" title="决策回声轨迹">
-              <EchoList echos={drawer.echos} />
-            </DBlock>
-            <DBlock num="⑥ self promises" title="自我承诺 vs 兑现">
-              <SelfPromiseList selfPromises={drawer.selfPromises} />
-            </DBlock>
+            {/* P1 去伪：六棱镜移到总览（Panorama）；时间 ROI / 阳台时光节奏依赖日历（无来源）默认隐藏 */}
+            {visiblePanels([
+              { key: 'roi', title: '时间 ROI · 估算', time: true, en: 'time roi', node: <RoiGauge roiTrend={drawer.roiTrend} /> },
+              { key: 'rhythm', title: '阳台时光节奏', time: true, en: 'balcony rhythm', node: <BalconyRhythm rhythm={drawer.rhythm} /> },
+              { key: 'silence', title: '沉默 vs 发言', en: 'silence ratio', node: <SilenceRow silence={drawer.silence} /> },
+              { key: 'echo', title: '决策回声轨迹', en: 'echo', node: <EchoList echos={drawer.echos} /> },
+              { key: 'self', title: '自我承诺 vs 兑现', en: 'self promises', node: <SelfPromiseList selfPromises={drawer.selfPromises} /> },
+            ], timePanelsEnabled(import.meta.env, forceMock)).map((p) => (
+              <DBlock key={p.key} num={`${p.mark} ${p.en}`} title={p.title}>
+                {p.node}
+              </DBlock>
+            ))}
           </div>
         </aside>
       )}
@@ -461,66 +455,6 @@ function DBlock({ num, title, children }: { num: string; title: string; children
         </span>
       </div>
       {children}
-    </div>
-  );
-}
-
-function PrismRadar({ prismScores }: { prismScores?: Record<string, number> }) {
-  const forceMock = useForceMock();
-  if (!forceMock && (!prismScores || Object.keys(prismScores).length === 0)) {
-    return <EmptyHint>暂无六棱镜评分</EmptyHint>;
-  }
-  // 用 API 的 prismScores 覆盖分数；顶点位置按分数缩放（原先位置固定，形状不随分数变化）
-  const points = (prismScores
-    ? PRISM_POINTS.map((p) => ({ ...p, score: prismScores[p.prism] ?? 0 }))
-    : PRISM_POINTS
-  ).map((p) => {
-    const len = Math.hypot(p.cx, p.cy) || 1;
-    const r = Math.max(0, Math.min(1, p.score)) * 80;
-    return { ...p, cx: Number(((p.cx / len) * r).toFixed(1)), cy: Number(((p.cy / len) * r).toFixed(1)) };
-  });
-  const polyPoints = points.map((p) => `${p.cx},${p.cy}`).join(' ');
-  const weakest = [...points].sort((a, b) => a.score - b.score)[0];
-  const strongest = [...points].sort((a, b) => b.score - a.score)[0];
-  return (
-    <div>
-      <svg viewBox="0 0 240 200" style={{ width: '100%', height: 180 }}>
-        <g transform="translate(120 100)">
-          <circle r="80" fill="none" stroke="rgba(232,220,196,0.1)" strokeWidth="0.6" />
-          <circle r="55" fill="none" stroke="rgba(232,220,196,0.08)" strokeWidth="0.6" />
-          <circle r="30" fill="none" stroke="rgba(232,220,196,0.06)" strokeWidth="0.6" />
-          <g stroke="rgba(232,220,196,0.12)" strokeWidth="0.6">
-            <line x1="0" y1="-80" x2="0" y2="80" />
-            <line x1="-69" y1="-40" x2="69" y2="40" />
-            <line x1="-69" y1="40" x2="69" y2="-40" />
-          </g>
-          <polygon points={polyPoints} fill="rgba(217,184,142,0.2)" stroke="#D9B88E" strokeWidth="1.4" />
-          <g fill="#D9B88E">
-            {points.map((p) => (
-              <circle key={p.prism} cx={p.cx} cy={p.cy} r="3" />
-            ))}
-          </g>
-          <g fontFamily="var(--mono)" fontSize="8.5" fill="rgba(232,220,196,0.55)" letterSpacing="0.1em">
-            {PRISM_POINTS.map((p) => (
-              <text key={p.prism} x={p.labelX} y={p.labelY} textAnchor={p.labelAnchor}>
-                {p.label}
-              </text>
-            ))}
-          </g>
-        </g>
-      </svg>
-      <div
-        style={{
-          textAlign: 'center',
-          fontFamily: 'var(--mono)',
-          fontSize: 10.5,
-          color: 'rgba(232,220,196,0.65)',
-          marginTop: 4,
-        }}
-      >
-        最弱:<b style={{ color: '#FFB89A' }}>{weakest.label}</b> ({weakest.score.toFixed(2)}) · 最强:
-        <b style={{ color: '#A6CC9A' }}> {strongest.label}</b> ({strongest.score.toFixed(2)})
-      </div>
     </div>
   );
 }

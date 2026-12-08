@@ -13,6 +13,7 @@ import { useGlobalScope, GlobalScopeFilter } from '../../../shared/GlobalScopeFi
 import { buildScopeQuery } from '../../../_apiAdapters';
 import { FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
 import { useForceMock } from '../../../../meeting/_mockToggle';
+import { timePanelsEnabled, visiblePanels } from '../_shared/roomPanels';
 
 interface DashboardData {
   metric: { label: string; value: string; delta: string };
@@ -28,6 +29,12 @@ interface PostMeetingApi {
 export function Tower() {
   const navigate = useNavigate();
   const forceMock = useForceMock();
+  // P1 去伪：透支预警依赖日历（无来源）默认隐藏；编号按可见面板重排
+  const showTime = timePanelsEnabled(import.meta.env, forceMock);
+  const mark = Object.fromEntries(visiblePanels([
+    { key: 'kanban', title: '' }, { key: 'blocker', title: '' }, { key: 'post', title: '' },
+    { key: 'pulse', title: '' }, { key: 'deficit', title: '', time: true }, { key: 'rhythms', title: '' },
+  ], showTime).map((x) => [x.key, x.mark])) as Record<string, string | undefined>;
   const [dash, setDash] = useState<DashboardData | null>(null);
   const [postMeeting, setPostMeeting] = useState<PostMeetingApi | null>(null);
   const { scopeIds } = useGlobalScope();
@@ -179,29 +186,31 @@ export function Tower() {
           margin: '0 auto',
         }}
       >
-        <Block num="① commitment kanban" title="承诺看板 · 谁欠谁什么" meta="从会议自动抽取 · 真实账本" spanFull>
+        <Block num={`${mark.kanban} commitment kanban`} title="承诺看板 · 谁欠谁什么" meta="从会议自动抽取 · 真实账本" spanFull>
           <PlanningTriageLink />
           <CommitmentKanban />
         </Block>
 
-        <Block num="② blocker radar" title="卡点雷达 · 超期/无人接" meta={`${(dash?.topBlockers.length ?? (forceMock ? BLOCKERS.length : 0))} 个红点`}>
+        <Block num={`${mark.blocker} blocker radar`} title="卡点雷达 · 超期/无人接" meta={`${(dash?.topBlockers.length ?? (forceMock ? BLOCKERS.length : 0))} 个红点`}>
           <BlockerList items={dash?.topBlockers ?? (forceMock ? BLOCKERS.map((b) => ({ name: b.name, days: parseInt(b.days), text: b.text, warn: !!b.warn })) : [])} />
         </Block>
 
-        <Block num="③ post-meeting card" title="会后 10 分钟卡 · 上次未关闭项" meta={postMeeting?.last_meeting?.title ?? (forceMock ? POST_MEETING.title : '近期无会议')}>
+        <Block num={`${mark.post} post-meeting card`} title="会后 10 分钟卡 · 上次未关闭项" meta={postMeeting?.last_meeting?.title ?? (forceMock ? POST_MEETING.title : '近期无会议')}>
           <PostMeetingCard api={postMeeting} forceMock={forceMock} />
         </Block>
 
-        <Block num="④ rhythm pulse" title="节奏脉搏 · 这周对吗" meta="滚动 8 周">
+        <Block num={`${mark.pulse} rhythm pulse`} title="节奏脉搏 · 这周对吗" meta="滚动 8 周">
           <RhythmPulse />
         </Block>
 
-        <Block num="⑤ deficit alert" title="透支预警 · 个人精力预算" meta="本周 · 估算（未接日历）">
-          <DeficitAlert />
-        </Block>
+        {mark.deficit && (
+          <Block num={`${mark.deficit} deficit alert`} title="透支预警 · 个人精力预算" meta="本周 · 估算（未接日历）">
+            <DeficitAlert />
+          </Block>
+        )}
 
-        <Block num="⑥ rhythms" title="节奏视图" meta="团队 / 个人 双 tab" spanFull>
-          <RhythmsTabs />
+        <Block num={`${mark.rhythms} rhythms`} title="节奏视图" meta={showTime ? '团队 / 个人 双 tab' : '团队'} spanFull>
+          <RhythmsTabs showPersonal={showTime} />
         </Block>
       </main>
     </div>
