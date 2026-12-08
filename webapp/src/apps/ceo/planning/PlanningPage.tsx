@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AgendaPanel, PlanActions } from './AgendaPanel';
+import { TopicCandidatePanel } from './TopicCandidatePanel';
 import { CommitmentTriagePanel } from './CommitmentTriagePanel';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
@@ -43,10 +44,10 @@ export function PlanningPage() {
   const { currentWorkspace } = useAuth();
   const [params] = useSearchParams();
   const scopeId = params.get('scopeId');
-  return <WorkspacePlanningPage key={[currentWorkspace?.id, scopeId].join('/')} scopeId={scopeId} canSave={!!currentWorkspace} />;
+  return <WorkspacePlanningPage key={[currentWorkspace?.id, scopeId].join('/')} scopeId={scopeId} workspaceId={currentWorkspace?.id} canSave={!!currentWorkspace} />;
 }
 
-function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; canSave: boolean }) {
+function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: string | null; workspaceId?: string; canSave: boolean }) {
   const navigate = useNavigate();
   const lastLoad = useRef(0);
   const [bundle, setBundle] = useState<PlanningBundle | null>(null);
@@ -256,6 +257,7 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
         </div>
       )}
 
+      {workspaceId && <TopicCandidatePanel workspaceId={workspaceId} scopeId={scopeId} />}
       {canSave && <AgendaPanel items={bundle.agenda} today={today} save={save} />}
       {canSave && <CommitmentTriagePanel scopeId={scopeId} today={today} onChanged={onTriageChanged} />}
 

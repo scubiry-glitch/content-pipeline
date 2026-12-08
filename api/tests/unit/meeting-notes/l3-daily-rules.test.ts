@@ -204,13 +204,17 @@ describe('scheduler 开关', () => {
     const { startMeetingNotesScheduler } = await import('../../../src/modules/meeting-notes/scheduler.js');
     const { db, calls } = fakeDb({});
     const engine = { deps: { db, eventBus: bus() } } as any;
-    const h = startMeetingNotesScheduler(engine, { libraryCron: null });
+    const afterDailyRules = vi.fn(async () => {
+      expect(calls.some(c => c.sql.includes('l3:daily:integrity'))).toBe(true);
+    });
+    const h = startMeetingNotesScheduler(engine, { libraryCron: null, afterDailyRules });
     await h.start();
     expect(spy.mock.calls.map((c) => c[0])).toContain(DEFAULT_DAILY_CRON);
     expect(spy.mock.calls.map((c) => c[0])).toContain('0 4 * * *'); // 会议每日整理
     await h.stop();
     expect(stop).toHaveBeenCalled();
     const rep = await h.runDailyRulesNow();
+    expect(afterDailyRules).toHaveBeenCalledOnce();
     expect(rep.errors).toEqual([]);
     expect(calls.some((c) => c.sql.includes('l3:daily:integrity'))).toBe(true);
 

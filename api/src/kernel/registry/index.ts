@@ -99,6 +99,25 @@ export async function attachTopic(tx: RegistryTx, ws: string, topic: string, nod
       WHERE EXCLUDED.state<>'proposed' OR kernel_registry_mounts.state='proposed' RETURNING *`,[ws,topic,node,state])).rows[0];
 }
 
+/** Read the current identity for each original UUID, including inherited confirmed topics. */
+export async function resolveTopicEntries(tx: RegistryTx, ws: string, ids: string[]) {
+  return (await tx.query(`WITH RECURSIVE topics(origin,id,name,state,merged_into) AS (
+    SELECT id,id,name,state,merged_into FROM kernel_registry_entries WHERE id=ANY($2::uuid[]) AND kind='topic' AND ${visible}
+    UNION SELECT t.origin,n.id,n.name,n.state,n.merged_into FROM topics t JOIN
+      (SELECT * FROM kernel_registry_entries WHERE kind='topic' AND ${visible}) n ON n.id=t.merged_into WHERE t.state='merged'
+  ) SELECT origin,id,name,state FROM topics WHERE state IN ('candidate','confirmed')`, [ws, ids])).rows;
+}
+
+/** Human confirmation activates only pending suggestions whose endpoints are still visible. */
+export async function confirmProposedMounts(tx: RegistryTx, ws: string, topic: string) {
+  const [entry] = await resolveTopicEntries(tx, ws, [topic]);
+  if (entry?.state !== 'confirmed') return [];
+  return (await tx.query(`UPDATE kernel_registry_mounts m SET state='active'
+    WHERE m.workspace_id=$1 AND m.topic_id=$2 AND m.state='proposed'
+    AND EXISTS(SELECT 1 FROM kernel_registry_entries WHERE id=m.node_id AND kind='axis' AND state='confirmed' AND ${visible})
+    RETURNING m.node_id`, [ws, topic])).rows;
+}
+
 /** Follow merge pointers when reading assignments; undo restores the original links verbatim. */
 export async function listMounts(tx: RegistryTx, ws: string, topicId?: string) {
   return (await tx.query(`WITH RECURSIVE entries AS (

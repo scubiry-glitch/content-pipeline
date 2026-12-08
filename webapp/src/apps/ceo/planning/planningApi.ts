@@ -182,7 +182,30 @@ export interface CommitmentTriage {
   noDue: TriageCommitment[];
 }
 
+export interface ReviewTopic {
+  topicId: string;
+  scopeId: string;
+  scopeName: string;
+  name: string;
+  questions: { id: string; text: string; origin: 'rule' | 'model' }[];
+  axes: { id: string; name: string; axis: 'people' | 'projects' | 'knowledge'; state: string }[];
+}
+
+function reviewQuery(workspaceId: string, scopeId: string | null) {
+  const q = new URLSearchParams({ workspaceId });
+  if (scopeId) q.set('scopeId', scopeId);
+  return q;
+}
+
 export const ceoPlanningApi = {
+  async reviewTopics(ws: string, scope: string | null) {
+    const path = '/content-library/topic-candidates?' + reviewQuery(ws, scope);
+    return (await callV1<{ available: boolean; items: ReviewTopic[] }>('GET', path)).data;
+  },
+  async decideTopic(ws: string, topic: ReviewTopic, id: string, state: 'confirmed' | 'rejected') {
+    const path = '/content-library/topic-candidates/' + encodeURIComponent(topic.topicId) + '?' + reviewQuery(ws, topic.scopeId);
+    return callV1('PATCH', path, { questionIds: [id], state });
+  },
   async getCommitmentTriage(opts?: { scopeId?: string | null; limit?: number }): Promise<CommitmentTriage> {
     const q = new URLSearchParams();
     if (opts?.scopeId) q.set('scopeId', opts.scopeId);
