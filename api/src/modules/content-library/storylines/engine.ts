@@ -51,6 +51,8 @@ export interface TopicLineageInput {
   mentionCount: number;
   /** 开放问题、文档、讨论等独立证据（只在同一身份键下归入） */
   extraMembers?: StorylineMember[];
+  /** Rule-backed lines follow this confirmed registry topic unless the assignment was edited manually. */
+  confirmedTopicId?: string;
   /** 来源开放问题 id（语义合并用） */
   sourceQuestionId?: string;
   /** 显式身份键（语义合并线：sem:<锚点问题 id>）；缺省为 topicKey(topic) */
