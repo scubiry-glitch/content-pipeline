@@ -39,6 +39,70 @@ const cardStyle: React.CSSProperties = {
   background: 'var(--kb-surface, #ffffff)',
 };
 
+const KIND_DOT_COLOR: Record<string, string> = {
+  document: 'var(--kb-series-2, #2563eb)',
+  meeting_question: 'var(--kb-series-1, #059669)',
+  discussion: 'var(--kb-series-3, #d97706)',
+};
+
+interface ResolvedMemberRef {
+  kind: string | null;
+  id: string;
+  title: string;
+  at: string | null;
+}
+
+function buildMemberLookup(
+  detail: StorylineDetailData,
+  richDetail?: RichStorylineDetail | null,
+): Map<string, ResolvedMemberRef> {
+  const map = new Map<string, ResolvedMemberRef>();
+  const put = (m: ResolvedMemberRef, extraKey?: string) => {
+    if (m.kind) {
+      map.set(JSON.stringify([m.kind, m.id]), m);
+      map.set(`${m.kind}:${m.id}`, m);
+    }
+    if (extraKey) map.set(extraKey, m);
+    if (!map.has(m.id)) map.set(m.id, m);
+  };
+  for (const m of detail.members) {
+    put({ kind: m.kind, id: m.id, title: m.title || m.id, at: m.at ?? null });
+  }
+  for (const m of richDetail?.members ?? []) {
+    put({ kind: m.kind, id: m.id, title: m.title || m.id, at: m.at ?? null }, m.key);
+  }
+  return map;
+}
+
+function resolveCausalNode(raw: string, lookup: Map<string, ResolvedMemberRef>): ResolvedMemberRef {
+  const direct = lookup.get(raw);
+  if (direct) return direct;
+  if (raw.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length >= 2 && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') {
+        const [kind, id] = parsed;
+        const found = lookup.get(`${kind}:${id}`) ?? lookup.get(id);
+        if (found) return found;
+        return { kind, id, title: id, at: null };
+      }
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+  const colonIdx = raw.indexOf(':');
+  if (colonIdx > 0) {
+    const kind = raw.slice(0, colonIdx);
+    const id = raw.slice(colonIdx + 1);
+    if (kind === 'document' || kind === 'meeting_question' || kind === 'discussion') {
+      const found = lookup.get(id);
+      if (found) return found;
+      return { kind, id, title: id, at: null };
+    }
+  }
+  return { kind: null, id: raw, title: raw, at: null };
+}
+
 export function StorylineDetailView({
   detail,
   activeTab,
@@ -59,7 +123,7 @@ export function StorylineDetailView({
   const [goalDraft, setGoalDraft] = useState(goal?.goal ?? richDetail?.goal?.text ?? '');
   const orderedMembers = sortStorylineMembersByTime(detail.members);
   const docMembers = orderedMembers.filter((m) => m.kind === 'document');
-  const titleById = new Map(detail.members.map((m) => [m.id, m.title || m.id]));
+  const memberLookup = buildMemberLookup(detail, richDetail);
   const richAnalysis = richDetail?.analysis ?? [];
   const fiveW2HFromRich = richAnalysis.filter((a) => Object.keys(a.fiveW2H ?? {}).length > 0);
   const consensusFromRich = richAnalysis.filter(
@@ -68,6 +132,56 @@ export function StorylineDetailView({
   const claimsFromRich = richAnalysis.filter((a) => (a.claims?.length ?? 0) > 0);
   const fiveW2HList = detail.members.map((m) => m.enrichment?.fiveW2H).filter(Boolean) as Record<string, unknown>[];
   const factCheckList = detail.members.map((m) => m.enrichment?.factCheck).filter(Boolean) as Record<string, unknown>[];
+
+  const renderNodeChip = (ref: ResolvedMemberRef) => {
+    const dot = (ref.kind && KIND_DOT_COLOR[ref.kind]) || 'var(--kb-accent, #2563eb)';
+    const clickable = Boolean(onOpenNode && ref.kind);
+    return (
+      <div
+        style={{
+          flex: '1 1 220px',
+          minWidth: 0,
+          padding: '8px 10px',
+          borderRadius: 8,
+          background: 'var(--kb-surface-2, #f9fafb)',
+          border: '1px solid var(--kb-line-soft, #f3f4f6)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 4,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>
+          <span style={{ width: 7, height: 7, borderRadius: '50%', background: dot, display: 'inline-block', flexShrink: 0 }} />
+          {ref.kind && <span>{formatPivotCellLabel('nodeType', ref.kind)}</span>}
+          {ref.at && <span>· {ref.at.slice(0, 10)}</span>}
+        </div>
+        {clickable ? (
+          <button
+            type="button"
+            onClick={() => onOpenNode?.(ref.kind!, ref.id)}
+            style={{
+              background: 'none',
+              border: 'none',
+              padding: 0,
+              color: 'var(--kb-ink, #111827)',
+              fontWeight: 600,
+              fontSize: 13,
+              lineHeight: 1.4,
+              textAlign: 'left',
+              cursor: 'pointer',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {ref.title}
+          </button>
+        ) : (
+          <span style={{ fontWeight: 600, fontSize: 13, lineHeight: 1.4, color: 'var(--kb-ink, #111827)', overflowWrap: 'anywhere' }}>
+            {ref.title}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div>
@@ -163,33 +277,133 @@ export function StorylineDetailView({
         </div>
       )}
 
-      {/* 2. 时间线 */}
+      {/* 2. 时间线（编辑部纵向时间脊样式） */}
       {activeTab === 'timeline' && (
         <section style={cardStyle}>
-          <h2 style={{ fontSize: 15, margin: '0 0 12px' }}>按时间演进（{orderedMembers.length} 条）</h2>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+            <h2 style={{ fontSize: 15, margin: 0 }}>按时间演进（{orderedMembers.length} 条）</h2>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>
+              {(['meeting_question', 'document', 'discussion'] as const).map((k) => (
+                <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: KIND_DOT_COLOR[k], display: 'inline-block' }} />
+                  {formatPivotCellLabel('nodeType', k)}
+                </span>
+              ))}
+            </div>
+          </div>
           {orderedMembers.length === 0 ? (
             <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>暂无成员时间记录。</div>
           ) : (
-            <ol style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {orderedMembers.map((m) => (
-                <li key={`${m.kind}:${m.id}`} style={{ fontSize: 13 }}>
-                  <span style={{ color: 'var(--kb-ink-3, #6b7280)', marginRight: 8 }}>{m.at ? m.at.slice(0, 10) : '无日期'}</span>
-                  <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--kb-accent-soft, #eff6ff)', color: 'var(--kb-accent, #1d4ed8)', marginRight: 8 }}>
-                    {formatPivotCellLabel('nodeType', m.kind)}
-                  </span>
-                  {onOpenNode ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpenNode(m.kind, m.id)}
-                      style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer', fontWeight: 500 }}
+            <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' }}>
+              {orderedMembers.map((m, idx) => {
+                const isLast = idx === orderedMembers.length - 1;
+                const dot = KIND_DOT_COLOR[m.kind] ?? 'var(--kb-accent, #2563eb)';
+                return (
+                  <li
+                    key={`${m.kind}:${m.id}`}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '92px 24px 1fr',
+                      gap: '0 8px',
+                      alignItems: 'stretch',
+                    }}
+                  >
+                    <time
+                      style={{
+                        fontSize: 12,
+                        fontVariantNumeric: 'tabular-nums',
+                        color: 'var(--kb-ink-3, #6b7280)',
+                        paddingTop: 10,
+                        textAlign: 'right',
+                        whiteSpace: 'nowrap',
+                      }}
                     >
-                      {m.title || m.id}
-                    </button>
-                  ) : (
-                    <span>{m.title || m.id}</span>
-                  )}
-                </li>
-              ))}
+                      {m.at ? m.at.slice(0, 10) : '日期未记录'}
+                    </time>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                      <span
+                        style={{
+                          width: 11,
+                          height: 11,
+                          borderRadius: '50%',
+                          background: dot,
+                          border: '2px solid var(--kb-surface, #ffffff)',
+                          boxShadow: '0 0 0 2px var(--kb-line, #e5e7eb)',
+                          marginTop: 13,
+                          flexShrink: 0,
+                        }}
+                      />
+                      {!isLast && (
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: 2,
+                            flex: 1,
+                            minHeight: 20,
+                            background: 'var(--kb-line, #e5e7eb)',
+                            marginTop: 4,
+                          }}
+                        />
+                      )}
+                    </div>
+                    <div
+                      style={{
+                        marginBottom: isLast ? 0 : 12,
+                        padding: '9px 12px',
+                        borderRadius: 8,
+                        background: 'var(--kb-surface-2, #f9fafb)',
+                        border: '1px solid var(--kb-line-soft, #f3f4f6)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            fontSize: 11,
+                            padding: '1px 7px',
+                            borderRadius: 999,
+                            background: 'var(--kb-accent-soft, #eff6ff)',
+                            color: 'var(--kb-accent, #1d4ed8)',
+                            fontWeight: 500,
+                          }}
+                        >
+                          {formatPivotCellLabel('nodeType', m.kind)}
+                        </span>
+                        {m.origins.length > 0 && (
+                          <span style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>
+                            {m.origins.length} 处来源
+                          </span>
+                        )}
+                      </div>
+                      {onOpenNode ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenNode(m.kind, m.id)}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            color: 'var(--kb-ink, #111827)',
+                            cursor: 'pointer',
+                            fontWeight: 600,
+                            fontSize: 13.5,
+                            lineHeight: 1.45,
+                            textAlign: 'left',
+                          }}
+                        >
+                          {m.title || m.id}
+                        </button>
+                      ) : (
+                        <span style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.45, color: 'var(--kb-ink, #111827)' }}>
+                          {m.title || m.id}
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
           )}
         </section>
@@ -198,29 +412,146 @@ export function StorylineDetailView({
       {/* 3. 因果图 */}
       {activeTab === 'causality' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {(richDetail?.causality?.steps?.length ?? 0) > 0 && (
+            <section style={cardStyle}>
+              <h2 style={{ fontSize: 15, margin: '0 0 12px' }}>
+                线内时间推进（{richDetail!.causality.steps.length} 个阶段）
+              </h2>
+              <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {richDetail!.causality.steps.map((step, idx) => (
+                  <li
+                    key={step.at}
+                    style={{
+                      borderLeft: '3px solid var(--kb-accent, #2563eb)',
+                      paddingLeft: 12,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--kb-ink-2, #4b5563)' }}>
+                      第 {idx + 1} 阶段 · {step.at.slice(0, 10)}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      {step.eventIds.map((rawKey) => (
+                        <React.Fragment key={rawKey}>
+                          {renderNodeChip(resolveCausalNode(rawKey, memberLookup))}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
           <section style={cardStyle}>
             <h2 style={{ fontSize: 15, margin: '0 0 12px' }}>
               线内因果边（{causalityEdges.length || richDetail?.causality?.edges?.length || 0} 条）
             </h2>
             {causalityEdges.length > 0 ? (
-              <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-                {causalityEdges.map((e, i) => (
-                  <li key={`${e.from}-${e.to}-${i}`}>
-                    <span>{titleById.get(e.from) ?? e.from}</span> → <span>{titleById.get(e.to) ?? e.to}</span>
-                    {e.relation && <span style={{ marginLeft: 8, color: 'var(--kb-ink-2, #4b5563)' }}>({e.relation})</span>}
-                    {typeof e.gapDays === 'number' && <span style={{ marginLeft: 8, color: 'var(--kb-ink-3, #6b7280)' }}>间隔 {e.gapDays} 天</span>}
-                  </li>
-                ))}
-              </ul>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {causalityEdges.map((e, i) => {
+                  const fromRef = resolveCausalNode(e.from, memberLookup);
+                  const toRef = resolveCausalNode(e.to, memberLookup);
+                  return (
+                    <div
+                      key={`${e.from}-${e.to}-${i}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                        padding: 10,
+                        borderRadius: 8,
+                        border: '1px solid var(--kb-line, #e5e7eb)',
+                        background: 'var(--kb-surface, #ffffff)',
+                      }}
+                    >
+                      {renderNodeChip(fromRef)}
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 2,
+                          minWidth: 96,
+                          fontSize: 11,
+                          color: 'var(--kb-ink-3, #6b7280)',
+                        }}
+                      >
+                        <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--kb-accent, #1d4ed8)' }}>→</span>
+                        {e.relation && (
+                          <span style={{ color: 'var(--kb-ink-2, #4b5563)', fontWeight: 500 }}>{e.relation}</span>
+                        )}
+                        {typeof e.gapDays === 'number' && (
+                          <span
+                            style={{
+                              padding: '1px 7px',
+                              borderRadius: 999,
+                              background: 'var(--kb-surface-2, #f3f4f6)',
+                              color: 'var(--kb-ink-2, #4b5563)',
+                            }}
+                          >
+                            间隔 {e.gapDays} 天
+                          </span>
+                        )}
+                      </div>
+                      {renderNodeChip(toRef)}
+                    </div>
+                  );
+                })}
+              </div>
             ) : (richDetail?.causality?.edges?.length ?? 0) > 0 ? (
-              <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-                {richDetail!.causality.edges.map((e, i) => (
-                  <li key={`${e.from}-${e.to}-${i}`}>
-                    <span>{titleById.get(e.from) ?? e.from}</span> → <span>{titleById.get(e.to) ?? e.to}</span>
-                    <span style={{ marginLeft: 8, color: 'var(--kb-ink-3, #6b7280)' }}>时序推断 · 间隔 {e.lagDays} 天</span>
-                  </li>
-                ))}
-              </ul>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {richDetail!.causality.edges.map((e, i) => {
+                  const fromRef = resolveCausalNode(e.from, memberLookup);
+                  const toRef = resolveCausalNode(e.to, memberLookup);
+                  return (
+                    <div
+                      key={`${e.from}-${e.to}-${i}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                        padding: 10,
+                        borderRadius: 8,
+                        border: '1px solid var(--kb-line, #e5e7eb)',
+                        background: 'var(--kb-surface, #ffffff)',
+                      }}
+                    >
+                      {renderNodeChip(fromRef)}
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 3,
+                          minWidth: 104,
+                          fontSize: 11,
+                          color: 'var(--kb-ink-3, #6b7280)',
+                        }}
+                      >
+                        <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--kb-accent, #1d4ed8)' }}>→</span>
+                        <span
+                          style={{
+                            padding: '1px 7px',
+                            borderRadius: 999,
+                            background: 'var(--kb-accent-soft, #eff6ff)',
+                            color: 'var(--kb-accent, #1d4ed8)',
+                            fontWeight: 500,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          时序推断 · {e.lagDays} 天
+                        </span>
+                      </div>
+                      {renderNodeChip(toRef)}
+                    </div>
+                  );
+                })}
+              </div>
             ) : (
               <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>当前故事线暂无可计算的时序因果边。</div>
             )}

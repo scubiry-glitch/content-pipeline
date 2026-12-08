@@ -24,6 +24,20 @@ const TIMELINE_MIN_WIDTH = 760;
 const LANE_COLUMNS = 'clamp(128px, 30vw, 220px) 1fr';
 const STICKY_LABEL = { position: 'sticky', left: 0, zIndex: 2 } as const;
 
+const KIND_SOFT_BG: Record<KnowledgeSourceKind, string> = {
+  document: 'var(--kb-accent-soft, #eff6ff)',
+  meeting_question: 'var(--kb-sage-soft, #ecfdf5)',
+  discussion: 'var(--kb-amber-soft, #fef3c7)',
+};
+
+function daysBetween(a: string | null, b: string | null): number | null {
+  if (!a || !b) return null;
+  const ta = Date.parse(a);
+  const tb = Date.parse(b);
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) return null;
+  return Math.max(0, Math.round((tb - ta) / 86_400_000));
+}
+
 export function TimelineCanvasView({
   layout,
   chains,
@@ -33,51 +47,265 @@ export function TimelineCanvasView({
   onOpenNode,
 }: TimelineCanvasViewProps) {
   if (mode === 'chains') {
+    const totalNodes = chains.reduce((acc, c) => acc + c.steps.length, 0);
+    const totalEdges = chains.reduce((acc, c) => acc + c.edgeCount, 0);
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {chains.length > 0 && (
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
+              padding: '10px 14px',
+              borderRadius: 10,
+              border: '1px solid var(--kb-line, #e5e7eb)',
+              background: 'var(--kb-surface-2, #f9fafb)',
+              fontSize: 12,
+              color: 'var(--kb-ink-2, #4b5563)',
+            }}
+          >
+            <div>
+              共 <strong>{chains.length}</strong> 条因果时间链 · <strong>{totalNodes}</strong> 个关键节点 ·{' '}
+              <strong>{totalEdges}</strong> 条因果边
+            </div>
+            <div aria-label="来源图例" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              {(Object.keys(KIND_COLOR) as KnowledgeSourceKind[]).map((kind) => (
+                <span key={kind} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: KIND_COLOR[kind], display: 'inline-block' }} />
+                  {formatPivotCellLabel('nodeType', kind)}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         {chains.length === 0 ? (
-          <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, border: '1px dashed var(--kb-line, #d1d5db)', borderRadius: 8, padding: 20, textAlign: 'center' }}>
+          <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, border: '1px dashed var(--kb-line, #d1d5db)', borderRadius: 10, padding: 24, textAlign: 'center', background: 'var(--kb-surface, #fff)' }}>
             当前工作区暂无成链的因果时间记录（至少需要同一泳道内 2 个有日期的关联事件）。
           </div>
         ) : (
-          chains.map((chain) => (
-            <section
-              key={chain.lineKey}
-              style={{ border: '1px solid var(--kb-line, #e5e7eb)', borderRadius: 10, padding: 14, background: 'var(--kb-surface, #fff)' }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <strong style={{ fontSize: 14 }}>{chain.lineLabel}</strong>
-                <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
-                  {chain.steps.length} 个节点 · {chain.edgeCount} 条因果边
-                </span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                {chain.steps.map((step, idx) => (
-                  <React.Fragment key={step.key}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenNode?.(step.kind, step.id)}
+          chains.map((chain) => {
+            const firstAt = chain.steps[0]?.at?.slice(0, 10) ?? null;
+            const lastAt = chain.steps[chain.steps.length - 1]?.at?.slice(0, 10) ?? null;
+            const spanDays = daysBetween(chain.steps[0]?.at ?? null, chain.steps[chain.steps.length - 1]?.at ?? null);
+            return (
+              <section
+                key={chain.lineKey}
+                style={{
+                  border: '1px solid var(--kb-line, #e5e7eb)',
+                  borderRadius: 12,
+                  overflow: 'hidden',
+                  background: 'var(--kb-surface, #fff)',
+                }}
+              >
+                <header
+                  style={{
+                    padding: '12px 16px',
+                    background: 'var(--kb-surface-2, #f9fafb)',
+                    borderBottom: '1px solid var(--kb-line, #e5e7eb)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    {onOpenLane ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenLane(chain.lineKey)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          fontSize: 15,
+                          fontWeight: 700,
+                          color: 'var(--kb-ink, #111827)',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        {chain.lineLabel} <span style={{ color: 'var(--kb-accent, #1d4ed8)', fontWeight: 500 }}>→</span>
+                      </button>
+                    ) : (
+                      <strong style={{ fontSize: 15, color: 'var(--kb-ink, #111827)' }}>{chain.lineLabel}</strong>
+                    )}
+                    {firstAt && lastAt && (
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontVariantNumeric: 'tabular-nums',
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: 'var(--kb-surface, #fff)',
+                          border: '1px solid var(--kb-line, #e5e7eb)',
+                          color: 'var(--kb-ink-3, #6b7280)',
+                        }}
+                      >
+                        {firstAt === lastAt ? firstAt : `${firstAt} → ${lastAt}`}
+                        {spanDays !== null && spanDays > 0 ? ` · 跨度 ${spanDays} 天` : ''}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11 }}>
+                    <span
                       style={{
-                        padding: '6px 10px',
-                        borderRadius: 6,
-                        border: `1px solid ${KIND_COLOR[step.kind]}`,
-                        background: 'var(--kb-surface, #fff)',
-                        cursor: onOpenNode ? 'pointer' : 'default',
-                        fontSize: 12,
-                        textAlign: 'left',
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        background: 'var(--kb-accent-soft, #eff6ff)',
+                        color: 'var(--kb-accent, #1d4ed8)',
+                        fontWeight: 600,
                       }}
                     >
-                      <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 11 }}>
-                        {step.at ? step.at.slice(0, 10) : '无日期'} · {formatPivotCellLabel('nodeType', step.kind)}
-                      </div>
-                      <div style={{ fontWeight: 600, color: 'var(--kb-ink, #111827)' }}>{step.title}</div>
-                    </button>
-                    {idx < chain.steps.length - 1 && <span style={{ color: 'var(--kb-ink-3, #6b7280)', fontWeight: 700 }}>→</span>}
-                  </React.Fragment>
-                ))}
-              </div>
-            </section>
-          ))
+                      {chain.steps.length} 节点
+                    </span>
+                    <span
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        background: 'var(--kb-surface, #fff)',
+                        border: '1px solid var(--kb-line, #e5e7eb)',
+                        color: 'var(--kb-ink-2, #4b5563)',
+                      }}
+                    >
+                      {chain.edgeCount} 因果边
+                    </span>
+                  </div>
+                </header>
+
+                <ol style={{ listStyle: 'none', margin: 0, padding: '16px 16px 14px', display: 'flex', flexDirection: 'column' }}>
+                  {chain.steps.map((step, idx) => {
+                    const isLast = idx === chain.steps.length - 1;
+                    const nextStep = !isLast ? chain.steps[idx + 1] : null;
+                    const gap = nextStep ? daysBetween(step.at, nextStep.at) : null;
+                    const dotColor = KIND_COLOR[step.kind];
+                    return (
+                      <li
+                        key={step.key}
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'minmax(74px, 92px) 24px 1fr',
+                          gap: '0 10px',
+                          alignItems: 'stretch',
+                        }}
+                      >
+                        <div style={{ paddingTop: 10, textAlign: 'right' }}>
+                          <time
+                            style={{
+                              display: 'block',
+                              fontSize: 12,
+                              fontWeight: 600,
+                              fontVariantNumeric: 'tabular-nums',
+                              color: 'var(--kb-ink-2, #4b5563)',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {step.at ? step.at.slice(0, 10) : '无日期'}
+                          </time>
+                          <span style={{ fontSize: 10.5, color: 'var(--kb-ink-3, #6b7280)' }}>
+                            #{String(idx + 1).padStart(2, '0')}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                          <span
+                            style={{
+                              width: 12,
+                              height: 12,
+                              borderRadius: '50%',
+                              background: dotColor,
+                              border: '2px solid var(--kb-surface, #fff)',
+                              boxShadow: '0 0 0 2px var(--kb-line, #e5e7eb)',
+                              marginTop: 12,
+                              flexShrink: 0,
+                            }}
+                          />
+                          {!isLast && (
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                width: 2,
+                                flex: 1,
+                                minHeight: 26,
+                                background: 'var(--kb-line, #e5e7eb)',
+                                marginTop: 4,
+                              }}
+                            />
+                          )}
+                        </div>
+
+                        <div style={{ paddingBottom: isLast ? 0 : 12, minWidth: 0 }}>
+                          <button
+                            type="button"
+                            onClick={() => onOpenNode?.(step.kind, step.id)}
+                            style={{
+                              width: '100%',
+                              padding: '10px 12px',
+                              borderRadius: 8,
+                              border: '1px solid var(--kb-line-soft, #f3f4f6)',
+                              borderLeft: `3px solid ${dotColor}`,
+                              background: 'var(--kb-surface-2, #f9fafb)',
+                              cursor: onOpenNode ? 'pointer' : 'default',
+                              textAlign: 'left',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 10,
+                            }}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
+                                <span
+                                  style={{
+                                    fontSize: 11,
+                                    padding: '1px 7px',
+                                    borderRadius: 999,
+                                    background: KIND_SOFT_BG[step.kind],
+                                    color: dotColor,
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {formatPivotCellLabel('nodeType', step.kind)}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--kb-ink, #111827)', lineHeight: 1.45, overflowWrap: 'anywhere' }}>
+                                {step.title}
+                              </div>
+                            </div>
+                            {onOpenNode && (
+                              <span aria-hidden="true" style={{ fontSize: 13, color: 'var(--kb-ink-3, #6b7280)', flexShrink: 0 }}>
+                                ↗
+                              </span>
+                            )}
+                          </button>
+
+                          {!isLast && (
+                            <div style={{ marginTop: 6, paddingLeft: 4, fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  padding: '1px 8px',
+                                  borderRadius: 999,
+                                  background: 'var(--kb-surface, #fff)',
+                                  border: '1px solid var(--kb-line-soft, #f3f4f6)',
+                                }}
+                              >
+                                ↓ {gap !== null ? (gap === 0 ? '同日推进' : `间隔 ${gap} 天`) : '后续关联'}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            );
+          })
         )}
       </div>
     );
