@@ -31,6 +31,7 @@ import { searchKnowledge, KNOWLEDGE_SOURCE_KINDS } from '../retrieval/knowledgeS
 import { loadConsensusGraph } from '../retrieval/consensusGraph.js';
 import { getDomainCausality, getLineCausality } from '../storylines/causalityRepository.js';
 import { explainLineCausality, getDomainCausalGraph } from '../storylines/causalityExplain.js';
+import { domainSharedMembers, prepareSubjectCausality, subjectCausality } from '../storylines/subjectCausality.js';
 import { assignStorylineTopic, readStorylineEvidence } from '../storylines/topics.js';
 import { routerLlm } from '../storylines/routerLlm.js';
 import { listQcDaily, runPipelineQcForWorkspace } from '../qc/runner.js';
@@ -116,6 +117,18 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
       toleranceDays: z.coerce.number().min(0).max(90).optional(),
     }).parse(req.query);
     return getDomainCausalGraph(db, ws, q.scopeId ?? null, { handoffToleranceDays: q.toleranceDays });
+  }));
+
+  const causalScope = (req: FastifyRequest) => z.object({ scopeId: z.string().uuid().optional() }).parse(req.query).scopeId ?? null;
+  app.get('/causality/domain/memberships', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => domainSharedMembers(db, ws, causalScope(req))));
+  app.get<{ Params: { id: string } }>('/causality/subjects/:id', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
+    const basis = await prepareSubjectCausality(db, ws, z.string().uuid().parse(req.params.id), causalScope(req));
+    return basis && subjectCausality(basis, llm, db);
+  }));
+  app.post<{ Params: { id: string } }>('/causality/subjects/:id/explain', (req, reply) => knowledgeRequest(req, reply, async ws => {
+    const basis = await withWorkspaceTx(ws, db => prepareSubjectCausality(db, ws, z.string().uuid().parse(req.params.id), causalScope(req)));
+    return basis && subjectCausality(basis, llm);
   }));
 
   // 7 维 pipelineQC 每日体检卡（ADR-006 P5.4）

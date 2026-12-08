@@ -34,6 +34,18 @@ function inputHash({ revision, system, prompt, options }: ModelJobInput, provide
   return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
 }
 
+const lookupCache = 'SELECT output FROM content_model_job_cache WHERE workspace_id = $1 AND job = $2 AND input_hash = $3';
+
+/** Read the exact generation input without admission, quota updates, or a provider call. */
+export async function readContentModelJobOutput(
+  db: { query(sql: string, params?: any[]): Promise<{ rows: any[] }> }, input: ModelJobInput, provider: LLMAdapter = routerLlm,
+): Promise<string | undefined> {
+  const installed = await db.query("SELECT to_regclass('content_model_job_cache') AS name");
+  if (!installed.rows[0].name) return undefined;
+  const result = await db.query(lookupCache, [input.workspaceId, input.job, inputHash(input, provider)]);
+  return result.rows[0]?.output;
+}
+
 /**
  * The session lock survives the reservation commit. The model runs outside a SQL transaction.
  * Disconnecting releases the lock, while the durable reservation still counts the attempted call.
@@ -94,7 +106,7 @@ export async function runContentModelJob(input: ModelJobInput, deps: Dependencie
       }
 
       const cached = await client.query(
-        `SELECT output FROM content_model_job_cache WHERE workspace_id = $1 AND job = $2 AND input_hash = $3`,
+        lookupCache,
         [workspaceId, job, hash],
       );
       if (cached.rowCount) return { status: 'cached', calls: 0, output: cached.rows[0].output };

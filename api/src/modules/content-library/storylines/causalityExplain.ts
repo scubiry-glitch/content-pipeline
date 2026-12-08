@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { runContentModelJob, type ModelJobResult } from '../model/jobs.js';
 import type { LLMAdapter } from '../types.js';
 import type { StorylineQueryClient } from './repository.js';
+import { evidenceHash, loadCausalEvidence, type CausalEvidence } from './causalEvidence.js';
 import { getDomainCausality, getLineCausality } from './causalityRepository.js';
 import type { CausalEdge } from './causality.js';
 
@@ -71,19 +72,10 @@ export function parseExplanations(raw: string, edges: CausalEdge[]): EdgeExplana
   return [...out.values()];
 }
 
-async function loadEventContext(db: StorylineQueryClient, workspaceId: string, storylineId: string) {
-  const r = await db.query(
-    `SELECT m.id::text AS id, m.decision_id, mt.title AS meeting_title, d.title AS decision_title, d.rationale
-       FROM content_storyline_members m
-       LEFT JOIN v_mn_meeting mt ON mt.id::text = m.source_id AND mt.workspace_id = m.workspace_id
-       LEFT JOIN v_decision_lineage d ON d.id::text = m.decision_id AND d.workspace_id = m.workspace_id
-      WHERE m.workspace_id = $1::uuid AND m.storyline_id = $2::uuid`,
-    [workspaceId, storylineId],
-  );
-  return new Map(r.rows.map((x: any) => [String(x.id), {
-    title: x.meeting_title ?? null,
-    detail: x.decision_title ? `决策：${x.decision_title}${x.rationale ? `（${String(x.rationale).slice(0, 120)}）` : ''}` : null,
-  }]));
+function explanationHash(line: NonNullable<Awaited<ReturnType<typeof getLineCausality>>>, context: CausalEvidence[]) {
+  // Historical meeting-only explanations retain the P5.2 cache key.
+  if (context.every(e => e.kind === 'meeting')) return storylineMemberHash(line.events);
+  return evidenceHash(line.label, context);
 }
 
 async function readCache(db: StorylineQueryClient, workspaceId: string, storylineId: string, hash: string) {
@@ -113,19 +105,22 @@ export async function explainLineCausality(
 ): Promise<ExplainResult | undefined> {
   const line = await getLineCausality(db, workspaceId, storylineId);
   if (!line) return undefined;
-  const memberHash = storylineMemberHash(line.events);
+  const context = await loadCausalEvidence(db, workspaceId, [storylineId]);
+  const memberHash = explanationHash(line, context);
   const base = { storylineId, memberHash };
   if (line.edges.length === 0) return { ...base, status: 'no_edges', llmCalls: 0, edges: [] };
 
   const cached = await readCache(db, workspaceId, storylineId, memberHash);
   if (cached) return { ...base, status: 'cached', llmCalls: 0, edges: attach(line.edges, cached) };
 
-  const ctx = await loadEventContext(db, workspaceId, storylineId);
+  const ctx = new Map(context.map(e => [e.id,e]));
   const prompt = buildExplainPrompt(
     line.label,
     line.steps.flatMap((s) => s.eventIds).map((id) => {
       const e = line.events.find((x) => x.id === id)!;
-      return { id, role: e.role, at: e.at, title: ctx.get(id)?.title ?? null, detail: ctx.get(id)?.detail ?? null };
+      const source = ctx.get(id);
+      return { id, role: source && source.kind !== 'meeting' ? source.kind + ' · ' + e.role : e.role,
+        at: e.at, title: source?.title ?? null, detail: source?.detail ?? null };
     }),
     line.edges,
   );
@@ -167,9 +162,15 @@ export async function getDomainCausalGraph(
 ): Promise<DomainCausalGraph> {
   const dom = await getDomainCausality(db, workspaceId, scopeId, opts);
   const nodes: DomainCausalGraph['nodes'] = [];
+  const contexts = new Map<string, CausalEvidence[]>();
+  for (const row of await loadCausalEvidence(db, workspaceId, dom.lines.map(l => l.id))) {
+    const list = contexts.get(row.lineId) ?? [];
+    list.push(row);
+    contexts.set(row.lineId, list);
+  }
   for (const l of dom.lines) {
     const line = await getLineCausality(db, workspaceId, l.id);
-    const cached = line ? await readCache(db, workspaceId, l.id, storylineMemberHash(line.events)) : null;
+    const cached = line ? await readCache(db, workspaceId, l.id, explanationHash(line, contexts.get(l.id) ?? [])) : null;
     nodes.push({
       id: l.id, label: l.label, order: l.order, span: l.span,
       edges: line?.edges.length ?? 0,
