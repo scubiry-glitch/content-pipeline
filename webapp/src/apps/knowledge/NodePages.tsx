@@ -14,6 +14,7 @@ import {
 } from './OperationsControls';
 import { Pending } from './useKnowledgeRead';
 import { DocLink } from './StoryViews';
+import { DiscussionAnalysis } from './DiscussionAnalysis';
 type Line = { key: string; label: string };
 type Node = {
   id: string;
@@ -250,6 +251,7 @@ function Details(ctx: BoardContext & { id: string; kind: PivotSource }) {
           <p>暂无上游记录</p>
         )}
       </section>
+      {n.kind === 'discussion' && <DiscussionAnalysis ctx={ctx} id={n.id} />}
       <section className="story-topic">
         <h2>分析综合</h2>
         {Object.keys(a.fiveW2H).length ? (

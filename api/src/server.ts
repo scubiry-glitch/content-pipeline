@@ -551,6 +551,8 @@ async function main() {
 
     const { startSelfHealScheduler } = await import('./modules/content-library/quality/scheduler.js');
     startSelfHealScheduler({ query });
+    const { startDiscussionAnalysisScheduler } = await import('./modules/content-library/discussions/scheduler.js');
+    startDiscussionAnalysisScheduler({ query });
 
     // ADR-006 P5.4: pipelineQC 每日体检卡（逐个工作区，结果写 content_qc_daily）
     try {

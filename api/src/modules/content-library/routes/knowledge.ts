@@ -43,6 +43,7 @@ import { routerLlm } from '../storylines/routerLlm.js';
 import { listQcDaily, runRecordedQc } from '../qc/runner.js';
 import { QC_DIMENSIONS } from '../qc/dimensions.js';
 import { registerGoldQc } from './goldQc.js';
+import { registerDiscussionAnalysis } from './discussionAnalysis.js';
 import type { LLMAdapter } from '../types.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
 
@@ -57,6 +58,7 @@ const nodeInput = z.object({
 export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAdapter } = {}) {
   const llm = opts.llm ?? routerLlm;
   app.addHook('preHandler', authenticate);
+  registerDiscussionAnalysis(app, opts.llm);
   const assetId = z.string().min(1).max(50);
   app.post('/quality/scores', (req, reply) => knowledgeRequest(req, reply, ws => {
     const { ids } = z.object({ ids: z.array(assetId).min(1).max(200) }).parse(req.body);
