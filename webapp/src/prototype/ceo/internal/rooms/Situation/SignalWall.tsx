@@ -2,6 +2,7 @@
 // 数据源: /api/v1/ceo/situation/signals → items: [{stakeholder_name, signal_text, sentiment, captured_at, kind}]
 // fallback: forceMock=true 或 API 空时, 用 _situationFixtures.SIGNALS
 
+import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { SIGNALS, type SignalCard } from './_situationFixtures';
 import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
@@ -57,7 +58,7 @@ export function SignalWall() {
     fetch(`/api/v1/ceo/situation/signals${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
       .then((d) => { if (!cancelled) setItems((d?.items as ApiSignal[]) ?? []); })
-      .catch(() => { /* fallback */ });
+      .catch(() => { if (!cancelled) setItems([]); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
@@ -68,6 +69,9 @@ export function SignalWall() {
     return adapt(items);
   }, [forceMock, items]);
 
+  if (!forceMock && (!items || items.length === 0)) {
+    return <EmptyHint>{items ? '暂无外部信号 · 尚未接入真实信号源' : '加载中…'}</EmptyHint>;
+  }
   return (
     <div
       style={{

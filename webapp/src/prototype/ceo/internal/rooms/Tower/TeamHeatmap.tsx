@@ -1,6 +1,7 @@
 // Tower · ⑥ 团队节奏 · 7×24 heatmap
 // 来源: 07-archive/会议纪要 (20260501)/tower.html .heatmap
 
+import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useState } from 'react';
 
 interface HeatmapCell {
@@ -12,7 +13,7 @@ interface HeatmapCell {
 interface HeatmapResponse {
   weekStart: string;
   cells: HeatmapCell[];
-  source?: 'real' | 'fallback' | 'mixed';
+  source?: 'real' | 'mixed' | 'none';
   counts?: { meetings: number; commitments: number };
 }
 
@@ -35,7 +36,7 @@ export function TeamHeatmap({ weekStart }: Props) {
   const [cells, setCells] = useState<HeatmapCell[]>([]);
   const [loading, setLoading] = useState(true);
   const [hoveredCell, setHoveredCell] = useState<HeatmapCell | null>(null);
-  const [source, setSource] = useState<HeatmapResponse['source']>('fallback');
+  const [source, setSource] = useState<HeatmapResponse['source']>('none');
   const [counts, setCounts] = useState<HeatmapResponse['counts']>({ meetings: 0, commitments: 0 });
 
   useEffect(() => {
@@ -47,7 +48,7 @@ export function TeamHeatmap({ weekStart }: Props) {
       .then((d: HeatmapResponse) => {
         if (cancelled) return;
         setCells(d.cells ?? []);
-        setSource(d.source ?? 'fallback');
+        setSource(d.source ?? 'none');
         setCounts(d.counts ?? { meetings: 0, commitments: 0 });
         setLoading(false);
       })
@@ -59,13 +60,17 @@ export function TeamHeatmap({ weekStart }: Props) {
 
   const sourceLabel: Record<NonNullable<HeatmapResponse['source']>, { label: string; tone: string }> = {
     real: { label: '真数据', tone: '#5FA39E' },
-    mixed: { label: '混合', tone: '#C49B4D' },
-    fallback: { label: '兜底', tone: 'rgba(232,239,242,0.5)' },
+    mixed: { label: '样本少', tone: '#C49B4D' },
+    none: { label: '无数据', tone: 'rgba(232,239,242,0.5)' },
   };
 
   // grid by [day][hour]
   const grid: number[][] = Array.from({ length: 7 }, () => Array(24).fill(0));
   for (const c of cells) grid[c.day][c.hour] = c.intensity;
+
+  if (!loading && cells.length === 0) {
+    return <EmptyHint>近 8 周会议 / 承诺信号不足，暂不绘制热力图</EmptyHint>;
+  }
 
   if (loading) {
     return (
@@ -91,14 +96,14 @@ export function TeamHeatmap({ weekStart }: Props) {
         <span
           style={{
             padding: '2px 8px',
-            background: `${(sourceLabel[source ?? 'fallback']).tone}20`,
-            color: sourceLabel[source ?? 'fallback'].tone,
-            border: `1px solid ${sourceLabel[source ?? 'fallback'].tone}55`,
+            background: `${(sourceLabel[source ?? 'none']).tone}20`,
+            color: sourceLabel[source ?? 'none'].tone,
+            border: `1px solid ${sourceLabel[source ?? 'none'].tone}55`,
             borderRadius: 99,
             letterSpacing: 0.2,
           }}
         >
-          {sourceLabel[source ?? 'fallback'].label}
+          {sourceLabel[source ?? 'none'].label}
         </span>
         {(counts?.meetings ?? 0) > 0 && <span>· 会议 {counts?.meetings}</span>}
         {(counts?.commitments ?? 0) > 0 && <span>· 承诺截止 {counts?.commitments}</span>}

@@ -2,6 +2,7 @@
 // 数据源: /api/v1/ceo/situation/rubric → { dimensions: string[], rows: [{stakeholderName, kind, scores, avg}] }
 // fallback: forceMock=true 或 API 空 / 单行无 stakeholder 时, 用 _situationFixtures.RUBRIC_*
 
+import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { RUBRIC_DIMS, RUBRIC_ROWS } from './_situationFixtures';
 import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
@@ -31,7 +32,7 @@ export function RubricMatrix() {
     fetch(`/api/v1/ceo/situation/rubric${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
       .then((d) => { if (!cancelled) setApi(d as RubricApi); })
-      .catch(() => { /* fallback */ });
+      .catch(() => { if (!cancelled) setApi({} as RubricApi); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
@@ -64,6 +65,9 @@ export function RubricMatrix() {
     };
   }, [forceMock, api]);
 
+  if (!forceMock && !(api?.rows?.some((r) => r.stakeholderName && r.stakeholderName !== '匿名'))) {
+    return <EmptyHint>{api ? '暂无具名利益相关方的 Rubric 评分' : '加载中…'}</EmptyHint>;
+  }
   return (
     <div style={{ overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>

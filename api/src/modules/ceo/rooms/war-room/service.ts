@@ -39,7 +39,7 @@ export async function listFormationGaps(
   scopeId?: string,
 ): Promise<{ items: Array<{ text: string; action: string; severity: 'warn' | 'info' | 'critical' }> }> {
   // 优先读 ceo_formation_snapshots.formation_data->>'gaps'（M1 war-room-formation
-  // handler 写入），缺失时再 fallback 到下面的硬编码 fixture（保持兼容）。
+  // handler 写入），缺失时返回空。
   try {
     const where: string[] = [];
     const params: any[] = [];
@@ -69,29 +69,11 @@ export async function listFormationGaps(
       };
     }
   } catch {
-    /* fall through to fixture */
+    /* 查询失败：返回空 */
   }
 
-  // Fallback fixture — 仅当 formation_snapshots 还没跑过 war-room-formation 时使用
-  return {
-    items: [
-      {
-        text: '团队连续 4 周缺少建设性反对意见',
-        action: '安排一次反方推演',
-        severity: 'warn',
-      },
-      {
-        text: '关键决策由单人主导比例 67%',
-        action: '把下一次评审主持权交叉',
-        severity: 'warn',
-      },
-      {
-        text: '本月最长沉默 2分14秒，值得回放',
-        action: '跳到张力流复盘',
-        severity: 'info',
-      },
-    ],
-  };
+  // 没有阵型快照：返回空（不再给写死的示例缺口；前端显示空状态）
+  return { items: [] };
 }
 
 export async function getWarRoomDashboard(

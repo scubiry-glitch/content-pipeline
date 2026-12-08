@@ -14,6 +14,8 @@ import { StrategicEchoSankey } from './StrategicEchoSankey';
 import { OnePagerPaper } from './OnePagerPaper';
 import { ArchivesTabs } from './ArchivesTabs';
 import { useForceMock } from '../../../../meeting/_mockToggle';
+import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
+import { fractionToPercent } from '../_shared/freshnessMath';
 
 interface AstroApi { stars: Array<{ id: string; name: string; kind: 'main'|'branch'|'drift'; alignment_score: number | null; cx: number; cy: number; r: number }>; }
 interface PieApi { totalHours: number; segments: Array<{ kind: string; label: string; hours: number; pct: number; color: string }>; verdict: string; }
@@ -75,13 +77,14 @@ export function Compass() {
     }));
   })();
   const piePropsApi = (() => {
-    if (forceMock || !pieData?.segments) return undefined;
+    if (forceMock || !pieData?.segments || !(pieData.totalHours > 0)) return undefined;
     const find = (kind: string) => pieData.segments.find((s) => s.kind === kind)?.pct ?? 0;
     return {
       total: Math.round(pieData.totalHours ?? 0),
-      main: Math.round(find('main')),
-      branch: Math.round(find('branch')),
-      firefighting: Math.round(find('firefighting')),
+      // 后端 pct 是 0–1 比例，这里转成 0–100（原先直接 round，导致每块只有 0 或 1）
+      main: fractionToPercent(find('main')),
+      branch: fractionToPercent(find('branch')),
+      firefighting: fractionToPercent(find('firefighting')),
       warning: pieData.verdict || '',
     };
   })();
@@ -196,6 +199,7 @@ export function Compass() {
           }}
         >
           "我把时间花在战略主线上了吗 ?"
+          <FreshnessBadge room="compass" />
           {!loading && alignment != null && (
             <span
               style={{
@@ -250,22 +254,22 @@ export function Compass() {
       >
         {/* ① 战略星盘 */}
         <Block num="① astrolabe" title="战略星盘 · 主线 / 支线 / 漂移" meta="指针 = 本周注意力实际朝向" tall>
-          <Astrolabe nodes={astroNodes} />
+          {forceMock || astroNodes ? <Astrolabe nodes={astroNodes} /> : <EmptyHint style={{ height: 480, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
           <Legend />
         </Block>
 
         {/* ② 时间分配饼 */}
-        <Block num="② time pie" title="时间分配 · 战略主线 vs 救火" meta={piePropsApi ? `本周 · ${piePropsApi.total}h 实测` : '本周 · 38h 实测'}>
-          <TimePie {...(piePropsApi ?? {})} />
+        <Block num="② time pie" title="时间分配 · 战略主线 vs 救火" meta={piePropsApi ? `本周 · ${piePropsApi.total}h 实测` : forceMock ? '本周 · 示例' : '本周 · 无记录'}>
+          {forceMock || piePropsApi ? <TimePie {...(piePropsApi ?? {})} /> : <EmptyHint>{loading ? '加载中…' : '本周还没有注意力分配记录'}</EmptyHint>}
         </Block>
 
         {/* ③ 漂移雷达 */}
         <Block num="③ drift radar" title="本周漂移 · 偏离了哪些主线" meta="基于 belief-drift 轴">
-          <DriftRadar cards={driftCards} />
+          {forceMock || (driftCards && driftCards.length > 0) ? <DriftRadar cards={driftCards} /> : <EmptyHint>{loading ? '加载中…' : '本周没有检测到漂移'}</EmptyHint>}
         </Block>
 
         {/* ④ Project Atlas */}
-        <ProjectAtlasCard stats={atlasStats} />
+        <ProjectAtlasCard stats={forceMock ? undefined : (atlasStats ?? { active: 0, danger: 0, warn: 0, healthy: 0 })} />
 
         {/* ⑤ 战略回响 Sankey — 接 ceo_strategic_echos 真数据 */}
         <Block num="⑤ strategic echo" title="战略回响 · 假设 ↔ 现实" meta="hypothesis ↔ fact ↔ fate" spanFull>

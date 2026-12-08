@@ -9,6 +9,7 @@ import { RubricMatrix } from './RubricMatrix';
 import { BLINDSPOTS, HORIZON_TABS } from './_situationFixtures';
 import { useGlobalScope, GlobalScopeFilter } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
+import { FreshnessBadge } from '../_shared/DataState';
 import { useForceMock } from '../../../../meeting/_mockToggle';
 
 interface DashboardData {
@@ -151,6 +152,7 @@ export function Situation() {
           }}
         >
           "外部世界怎么看我?"
+          <FreshnessBadge room="situation" />
           {dash && (
             <span
               style={{
@@ -205,7 +207,7 @@ export function Situation() {
           <StakeholderHeatmap />
         </Block>
 
-        <Block num="② signal wall" title="外部信号墙" meta={`7 天 · ${dash?.signalCount ?? 8} 条`}>
+        <Block num="② signal wall" title="外部信号墙" meta={`7 天 · ${dash?.signalCount ?? (forceMock ? 8 : 0)} 条`}>
           <SignalWall />
         </Block>
 
@@ -278,7 +280,7 @@ export function Situation() {
           )}
         </Block>
 
-        <Block num="⑥ horizon" title="视野时序" meta="本周 / Q3 / 长尾" spanFull>
+        <Block num="⑥ horizon" title="视野时序" meta="回看近 7 / 30 / 90 天信号" spanFull>
           <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
             {HORIZON_TABS.map((t) => {
               const active = horizon === t.id;

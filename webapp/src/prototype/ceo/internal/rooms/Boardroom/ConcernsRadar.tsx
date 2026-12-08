@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { DIRECTOR_CARDS, type DirectorCard } from './_boardroomFixtures';
+import { EmptyHint } from '../_shared/DataState';
 import { useForceMock } from '../../../../meeting/_mockToggle';
 import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
@@ -65,7 +66,7 @@ export function ConcernsRadar({ cards: propCards }: Props) {
     fetch(`/api/v1/ceo/boardroom/concerns${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
       .then((d) => { if (!cancelled) setItems((d?.items as ApiConcern[]) ?? []); })
-      .catch(() => { /* fallback */ });
+      .catch(() => { if (!cancelled) setItems([]); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock, propCards]);
@@ -73,10 +74,13 @@ export function ConcernsRadar({ cards: propCards }: Props) {
   const cards = useMemo<DirectorCard[]>(() => {
     if (propCards && propCards.length > 0) return propCards;
     if (forceMock) return DIRECTOR_CARDS;
-    if (!items) return DIRECTOR_CARDS; // 加载中, 临时显示 fixture 占位
+    if (!items) return []; // 加载中 / 失败：不再用示例董事占位
     if (items.length === 0) return [];
     return adaptToCards(items);
   }, [propCards, forceMock, items]);
+  if (cards.length === 0) {
+    return <EmptyHint>{items === null ? '加载中…' : '暂无董事关切记录'}</EmptyHint>;
+  }
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 18 }}>
       <div style={{ width: 320, height: 280 }}>
@@ -139,6 +143,7 @@ export function ConcernsRadar({ cards: propCards }: Props) {
               stroke="rgba(140,130,117,0.6)" strokeWidth="1" strokeDasharray="3 3"
             />
             <text x="126" y="268">上季</text>
+            {!forceMock && <text x="300" y="268" textAnchor="end">示意 · 非实测</text>}
           </g>
         </svg>
       </div>

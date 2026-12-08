@@ -17,6 +17,7 @@ import { ceoWorkspaceGuard } from './workspaceGuard.js';
 import { listCeoL4Dirty } from './l4/dirty.js';
 import { getCeoKnowledgeBrief } from '../content-library/index.js';
 import { currentWorkspaceId } from '../../db/repos/withWorkspace.js';
+import { getRoomFreshness } from './rooms/freshness.js';
 import { authenticate } from '../../middleware/auth.js';
 
 export function createRouter(engine: CeoEngine): FastifyPluginAsync {
@@ -70,6 +71,12 @@ export function createRouter(engine: CeoEngine): FastifyPluginAsync {
         scopeId: q.scopeId && /^[0-9a-f-]{36}$/i.test(q.scopeId) ? q.scopeId : null,
         terms: q.terms ? q.terms.split(',').slice(0, 5) : [],
       });
+    });
+
+    // 房间数据新鲜度：各房间关键表最新写入时间（页头"数据截至 X"）
+    // GET /api/v1/ceo/rooms/freshness
+    fastify.get('/rooms/freshness', async (request) => {
+      return getRoomFreshness(engine.deps.db, currentWorkspaceId(request));
     });
 
     // 默认 scope — 优先 CEO_PREFERRED_SCOPES 名字精确匹配，回退动态评分

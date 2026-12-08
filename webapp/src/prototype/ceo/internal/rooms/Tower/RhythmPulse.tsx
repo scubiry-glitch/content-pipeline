@@ -2,6 +2,7 @@
 // 数据源: /api/v1/ceo/tower/pulse?weeks=8 → weeks: [{weekStart, mainHours, firefightingHours}], planLine
 // fallback: forceMock=true 或 API 空时, 用 _towerFixtures.PULSE_WEEKS
 
+import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { PULSE_WEEKS } from './_towerFixtures';
 import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
@@ -34,7 +35,7 @@ export function RhythmPulse() {
     fetch(`/api/v1/ceo/tower/pulse${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
       .then((d) => { if (!cancelled) setApi(d as PulseApi); })
-      .catch(() => { /* keep null → fallback */ });
+      .catch(() => { if (!cancelled) setApi({ weeks: [] } as unknown as PulseApi); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
@@ -94,6 +95,10 @@ export function RhythmPulse() {
       planLabel: `PLAN ${planLine}h`,
     };
   }, [forceMock, api]);
+
+  if (!forceMock && (!api || !api.weeks || api.weeks.length === 0)) {
+    return <EmptyHint>{api ? '近 8 周没有注意力分配记录' : '加载中…'}</EmptyHint>;
+  }
 
   return (
     <div>

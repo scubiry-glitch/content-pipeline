@@ -43,19 +43,20 @@ export async function listStrategicLines(
 export async function listStrategicEchos(
   deps: CeoEngineDeps,
   workspaceId: string | null,
-  filter: { lineId?: string },
+  filter: { lineId?: string; lineIds?: string[] },
 ): Promise<{ items: any[] }> {
-  if (!filter.lineId) {
+  const ids = [...new Set([...(filter.lineIds ?? []), ...(filter.lineId ? [filter.lineId] : [])])].filter(Boolean);
+  if (ids.length === 0) {
     return { items: [] };
   }
   const r = await deps.db.query(
     `SELECT id::text, line_id::text, hypothesis_text, fact_text, fate,
             evidence_run_ids, source_meeting_id::text, updated_at
        FROM ceo_strategic_echos
-      WHERE line_id = $1
+      WHERE line_id::text = ANY($1::text[])
         AND ${wsFilterClause(2)}
       ORDER BY updated_at DESC`,
-    [filter.lineId, workspaceId],
+    [ids, workspaceId],
   );
   return { items: r.rows };
 }

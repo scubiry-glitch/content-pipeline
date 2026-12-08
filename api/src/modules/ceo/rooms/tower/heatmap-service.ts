@@ -1,6 +1,6 @@
 // Tower · 团队节奏 7×24 heatmap
 // 数据源: assets (会议) 时间分布 + ceo_attention_alloc 加权
-// fallback: 工作日 9-12 / 14-18 高活跃度的合成图（演示用）
+// 信号不足时返回空 cells + source='none'（不再合成演示图案；前端显示空状态）
 
 import type { CeoEngineDeps } from '../../types.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
@@ -11,31 +11,12 @@ export interface HeatmapCell {
   intensity: number; // 0..1
 }
 
-const FALLBACK_PATTERN = (day: number, hour: number): number => {
-  // 工作日 (0..4) vs 周末 (5..6)
-  const isWeekday = day < 5;
-  if (!isWeekday) {
-    // 周末整体偏低，仅 10-13 / 16-18 略热 (CEO 偶尔加班)
-    if (hour >= 10 && hour <= 13) return 0.25;
-    if (hour >= 16 && hour <= 18) return 0.35;
-    return 0.05;
-  }
-  // 工作日：上午 9-12 高，下午 14-18 高，晚上偶有过载
-  if (hour >= 9 && hour <= 11) return 0.85;
-  if (hour === 12) return 0.45;
-  if (hour >= 14 && hour <= 17) return 0.85;
-  if (hour === 18) return 0.55;
-  if (hour >= 19 && hour <= 21) return day === 2 || day === 4 ? 0.95 : 0.5; // 周三周五偶尔过载
-  if (hour >= 7 && hour <= 8) return 0.4;
-  if (hour >= 22 && hour <= 23) return 0.15;
-  return 0.05;
-};
 
 export async function getTeamHeatmap(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { scopeIds?: string[]; weekStart?: string },
-): Promise<{ weekStart: string; cells: HeatmapCell[]; source: 'real' | 'fallback' | 'mixed'; counts: { meetings: number; commitments: number } }> {
+): Promise<{ weekStart: string; cells: HeatmapCell[]; source: 'real' | 'mixed' | 'none'; counts: { meetings: number; commitments: number } }> {
   const cells: HeatmapCell[] = [];
   // 三类信号加权：会议 (assets meeting_minutes) × 1.0, 承诺截止 (mn_commitments due_at) × 0.6, runs 起跑 × 0.3
   const grid: Record<string, number> = {};
@@ -132,30 +113,19 @@ export async function getTeamHeatmap(
 
   // 归一化 + 输出
   const totalSignals = meetingsCount + commitmentsCount;
-  const useReal = totalSignals >= 5;  // 阈值: 5 个信号以上才算"真数据"
-  let source: 'real' | 'fallback' | 'mixed' = 'fallback';
+  const useReal = totalSignals >= 5;  // 阈值: 5 个信号以上才画
+  let source: 'real' | 'mixed' | 'none' = 'none';
 
   if (useReal) {
     const max = Math.max(0, ...Object.values(grid));
     if (max > 0) {
+      // mixed = 信号偏少（<30），仍只用真实数据，前端标"样本少"
       source = totalSignals >= 30 ? 'real' : 'mixed';
-      // mixed 模式: 真数据 + fallback pattern 各占一半
-      const realBlend = source === 'real' ? 1.0 : 0.5;
       for (let day = 0; day < 7; day++) {
         for (let hour = 0; hour < 24; hour++) {
           const realIntensity = (grid[`${day}-${hour}`] ?? 0) / max;
-          const fallbackIntensity = FALLBACK_PATTERN(day, hour);
-          const blended = realBlend * realIntensity + (1 - realBlend) * fallbackIntensity;
-          cells.push({ day, hour, intensity: Number(blended.toFixed(3)) });
+          cells.push({ day, hour, intensity: Number(realIntensity.toFixed(3)) });
         }
-      }
-    }
-  }
-
-  if (cells.length === 0) {
-    for (let day = 0; day < 7; day++) {
-      for (let hour = 0; hour < 24; hour++) {
-        cells.push({ day, hour, intensity: FALLBACK_PATTERN(day, hour) });
       }
     }
   }
@@ -178,14 +148,18 @@ export interface PersonalRhythmDay {
 
 export interface PersonalRhythm {
   weekStart: string;
+  /** estimated = 来自 ceo_time_roi 周汇总（未接日历，按日按比例分摊）；none = 本周无记录 */
+  source: 'estimated' | 'none';
   days: PersonalRhythmDay[];
   stats: {
     deepFocus: { value: number; target: number; delta: string };
     meetings: { value: number; vsLastWeek: number };
     fire: { value: number; delta: string };
-    sleep: { value: number; vsTarget: number };
-    thinkBlocks: { value: number; target: number };
-  };
+    /** 无睡眠数据源 */
+    sleep: { value: number; vsTarget: number } | null;
+    /** 无日历思考块数据源 */
+    thinkBlocks: { value: number; target: number } | null;
+  } | null;
 }
 
 const FALLBACK_DAYS: PersonalRhythmDay[] = [
@@ -239,10 +213,14 @@ export async function getPersonalRhythm(
     /* ignore */
   }
 
-  const deep = Number(roiRow?.deep_focus_hours ?? 11);
-  const meeting = Number(roiRow?.meeting_hours ?? 29);
-  const totalHours = Number(roiRow?.total_hours ?? 56);
-  const target = Number(roiRow?.target_focus_hours ?? 18);
+  if (!roiRow) {
+    return { weekStart, source: 'none', days: [], stats: null };
+  }
+
+  const deep = Number(roiRow.deep_focus_hours ?? 0);
+  const meeting = Number(roiRow.meeting_hours ?? 0);
+  const totalHours = Number(roiRow.total_hours ?? 0);
+  const target = Number(roiRow.target_focus_hours ?? 18);
   const fire = Math.max(0, totalHours - deep - meeting);
 
   // 按比例分摊到 7 天 (周一-周五 占 75%，周末 占 25%)
@@ -267,6 +245,7 @@ export async function getPersonalRhythm(
 
   return {
     weekStart,
+    source: 'estimated',
     days,
     stats: {
       deepFocus: {
@@ -282,15 +261,8 @@ export async function getPersonalRhythm(
         value: fire,
         delta: fire >= 5 ? '过高' : fire >= 2.5 ? '正常' : '低',
       },
-      sleep: {
-        // 没有 sleep 字段，保持 fixture
-        value: 5.8,
-        vsTarget: -1.2,
-      },
-      thinkBlocks: {
-        value: 3,
-        target: 5,
-      },
+      sleep: null,
+      thinkBlocks: null,
     },
   };
 }

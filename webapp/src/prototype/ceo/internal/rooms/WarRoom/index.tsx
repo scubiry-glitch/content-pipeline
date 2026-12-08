@@ -10,6 +10,7 @@ import { ConflictThermo } from './ConflictThermo';
 import { FormationAnalysis } from './FormationAnalysis';
 import { useGlobalScope, GlobalScopeFilter } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
+import { FreshnessBadge } from '../_shared/DataState';
 import { useForceMock } from '../../../../meeting/_mockToggle';
 
 interface DashboardData {
@@ -121,6 +122,7 @@ export function WarRoom() {
           }}
         >
           "团队健康吗? 有建设性冲突吗?"
+          <FreshnessBadge room="war-room" />
           {dash && (
             <span
               style={{
@@ -170,7 +172,7 @@ export function WarRoom() {
           margin: '0 auto',
         }}
       >
-        <Block num="① formation" title="阵型图 · 作战桌俯视" meta="6 节点 · 5 类联结" tall>
+        <Block num="① formation" title="阵型图 · 作战桌俯视" meta="最新阵型快照" tall>
           <FormationMap />
         </Block>
 

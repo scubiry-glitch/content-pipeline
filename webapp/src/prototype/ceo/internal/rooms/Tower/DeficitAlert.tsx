@@ -2,6 +2,7 @@
 // 数据源: /api/v1/ceo/tower/deficit → { weekStart, energyGauge, metrics: [{key, actual, budget, unit, status, delta}] }
 // fallback: forceMock=true 或 API 空时, 用 _towerFixtures.DEFICIT
 
+import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { DEFICIT } from './_towerFixtures';
 import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
@@ -25,7 +26,7 @@ export function DeficitAlert() {
     fetch(`/api/v1/ceo/tower/deficit`)
       .then((r) => r.json())
       .then((d) => { if (!cancelled) setApi(d as DeficitApi); })
-      .catch(() => { /* fallback */ });
+      .catch(() => { if (!cancelled) setApi({} as DeficitApi); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
@@ -53,6 +54,10 @@ export function DeficitAlert() {
     else warning = `本周打平 (${totalH}h / ${budgetH}h budget)，${energy}.`;
     return { pct, totalH, budgetH, warning, color: api.energyGauge?.color ?? '#C46A50' };
   }, [forceMock, api]);
+
+  if (!forceMock && !api?.metrics?.length) {
+    return <EmptyHint>{api ? '本周没有时间记录（未接日历）' : '加载中…'}</EmptyHint>;
+  }
 
   const pctClamped = Math.min(150, view.pct);
   const dashLen = Math.round(2 * Math.PI * 42 * (pctClamped / 100));

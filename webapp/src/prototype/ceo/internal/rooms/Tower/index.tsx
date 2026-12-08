@@ -11,6 +11,7 @@ import { RhythmsTabs } from './RhythmsTabs';
 import { BLOCKERS, POST_MEETING } from './_towerFixtures';
 import { useGlobalScope, GlobalScopeFilter } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
+import { FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
 import { useForceMock } from '../../../../meeting/_mockToggle';
 
 interface DashboardData {
@@ -128,6 +129,7 @@ export function Tower() {
           }}
         >
           "谁欠谁什么? 卡在哪?"
+          <FreshnessBadge room="tower" />
           {dash && (
             <span
               style={{
@@ -177,7 +179,8 @@ export function Tower() {
           margin: '0 auto',
         }}
       >
-        <Block num="① commitment kanban" title="承诺看板 · 谁欠谁什么" meta="从会议自动抽取 · 21 项" spanFull>
+        <Block num="① commitment kanban" title="承诺看板 · 谁欠谁什么" meta="从会议自动抽取 · 真实账本" spanFull>
+          <PlanningTriageLink />
           <CommitmentKanban />
         </Block>
 
@@ -193,7 +196,7 @@ export function Tower() {
           <RhythmPulse />
         </Block>
 
-        <Block num="⑤ deficit alert" title="透支预警 · 个人精力预算" meta="本周 · 实测">
+        <Block num="⑤ deficit alert" title="透支预警 · 个人精力预算" meta="本周 · 估算（未接日历）">
           <DeficitAlert />
         </Block>
 

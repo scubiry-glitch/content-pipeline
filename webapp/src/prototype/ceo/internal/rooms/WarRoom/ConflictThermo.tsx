@@ -2,6 +2,8 @@
 // 来源: 07-archive/会议纪要 (20260501)/war-room.html .thermo-row
 
 import { CONFLICT } from './_warRoomFixtures';
+import { useForceMock } from '../../../../meeting/_mockToggle';
+import { EmptyHint } from '../_shared/DataState';
 
 interface Props {
   total?: number;
@@ -14,6 +16,13 @@ interface Props {
 }
 
 export function ConflictThermo(props: Props = {}) {
+  const forceMock = useForceMock();
+  if (!forceMock && props.total == null) {
+    return <EmptyHint>加载中…</EmptyHint>;
+  }
+  if (!forceMock && props.total === 0) {
+    return <EmptyHint>近 4 周没有记录到分歧或沉默信号</EmptyHint>;
+  }
   const total = props.total ?? CONFLICT.total;
   const build = props.build ?? CONFLICT.build;
   const destructive = props.destructive ?? CONFLICT.destructive;

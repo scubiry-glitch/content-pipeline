@@ -98,8 +98,8 @@ export function CommitmentKanban() {
 
   const columns = useMemo(() => {
     if (forceMock) return KANBAN;
-    if (!items) return KANBAN; // 加载中, 临时显示 fixture 占位
-    if (items.length === 0) {
+    if (!items || items.length === 0) {
+      // 加载中或真有 0 条承诺：给空列，不再用示例卡片占位
       // 真有 0 条承诺, 给 4 个空列
       return COLUMN_DEFS.map((d) => ({ name: d.name, tone: d.tone, count: 0, cards: [] }));
     }

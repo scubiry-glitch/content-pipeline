@@ -2,6 +2,7 @@
 // 数据源: /api/v1/ceo/situation/stakeholders → items: [{id, name, kind, heat, signals_30d_count, last_signal_summary, ...}]
 // fallback: forceMock=true 或 API 空时, 用 _situationFixtures.HEATMAP_NODES + STAKEHOLDERS
 
+import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { HEATMAP_NODES, STAKEHOLDERS, type StakeholderNode, type StakeholderRow } from './_situationFixtures';
 import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
@@ -105,7 +106,7 @@ export function StakeholderHeatmap() {
     fetch(`/api/v1/ceo/situation/stakeholders${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
       .then((d) => { if (!cancelled) setItems((d?.items as ApiStakeholder[]) ?? []); })
-      .catch(() => { /* fallback */ });
+      .catch(() => { if (!cancelled) setItems([]); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
@@ -116,6 +117,9 @@ export function StakeholderHeatmap() {
     return { nodes: placeNodes(items.slice(0, 8)), rows: makeRows(items) };
   }, [forceMock, items]);
 
+  if (!forceMock && (!items || items.length === 0)) {
+    return <EmptyHint>{items ? '暂无利益相关方数据' : '加载中…'}</EmptyHint>;
+  }
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 18 }}>
       <div style={{ width: 320, height: 300 }}>

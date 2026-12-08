@@ -8,6 +8,9 @@ import { ceoPlanningApi } from '../../../../../apps/ceo/planning/planningApi';
 import { ceoPlanningLink } from '../../../../../shared/appLinks';
 import { GAPS, type GapCard } from './_warRoomFixtures';
 import { SparkCard, type SparkRow } from './SparkCardComponent';
+import { useForceMock } from '../../../../meeting/_mockToggle';
+import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
+import { EmptyHint } from '../_shared/DataState';
 
 interface Props {
   gaps?: GapCard[];
@@ -15,8 +18,27 @@ interface Props {
 
 const DICE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 
-export function FormationAnalysis({ gaps = GAPS }: Props) {
+export function FormationAnalysis({ gaps: propGaps }: Props) {
+  const forceMock = useForceMock();
+  const { scopeIds } = useGlobalScope();
+  const scopeKey = scopeIds.join(',');
+  const [apiGaps, setApiGaps] = useState<GapCard[] | null>(null);
   const [tab, setTab] = useState<'gaps' | 'sparks'>('gaps');
+
+  // 阵型缺口：读 /war-room/gaps（来自 ceo_formation_snapshots），不再默认显示示例
+  useEffect(() => {
+    if (forceMock || propGaps) return;
+    let cancelled = false;
+    const q = scopeIds.length === 1 ? `?scopeId=${encodeURIComponent(scopeIds[0])}` : '';
+    fetch(`/api/v1/ceo/war-room/gaps${q}`)
+      .then((r) => r.json())
+      .then((d: { items?: GapCard[] }) => { if (!cancelled) setApiGaps(d.items ?? []); })
+      .catch(() => { if (!cancelled) setApiGaps([]); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey, forceMock, propGaps]);
+
+  const gaps: GapCard[] | null = propGaps ?? (forceMock ? GAPS : apiGaps);
   const [sparks, setSparks] = useState<SparkRow[]>([]);
   const [notice, setNotice] = useState('');
   const [seed, setSeed] = useState(0);
@@ -87,7 +109,10 @@ export function FormationAnalysis({ gaps = GAPS }: Props) {
 
       {tab === 'gaps' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {gaps.map((g, i) => (
+          {(!gaps || gaps.length === 0) && (
+            <EmptyHint>{gaps ? '还没有阵型快照 · 需运行 war-room-formation 分析' : '加载中…'}</EmptyHint>
+          )}
+          {(gaps ?? []).map((g, i) => (
             <div
               key={i}
               style={{

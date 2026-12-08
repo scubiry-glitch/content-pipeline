@@ -17,6 +17,7 @@ import {
 import { useGlobalScope, GlobalScopeFilter } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
 import { useForceMock } from '../../../../meeting/_mockToggle';
+import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
 
 interface DashboardData {
   metric?: { label?: string; value?: string; delta?: string };
@@ -166,6 +167,9 @@ export function Balcony() {
       >
         ← 回到 CEO 主页
       </button>
+      <div style={{ position: 'absolute', top: 26, right: 36, zIndex: 10 }}>
+        <FreshnessBadge room="balcony" style={{ marginLeft: 0 }} />
+      </div>
 
       <GlobalScopeFilter />
 
@@ -391,7 +395,7 @@ export function Balcony() {
             <DBlock num="① prism" title="六棱镜指标">
               <PrismRadar prismScores={drawer.prismScores ?? dash?.prismScores} />
             </DBlock>
-            <DBlock num="② time roi" title="时间 ROI">
+            <DBlock num="② time roi" title="时间 ROI · 估算">
               <RoiGauge roiTrend={drawer.roiTrend} />
             </DBlock>
             <DBlock num="③ balcony rhythm" title="阳台时光节奏">
@@ -462,10 +466,19 @@ function DBlock({ num, title, children }: { num: string; title: string; children
 }
 
 function PrismRadar({ prismScores }: { prismScores?: Record<string, number> }) {
-  // 用 API 的 prismScores (来自 /balcony/dashboard) 覆盖 fixture 的 score
-  const points = prismScores
-    ? PRISM_POINTS.map((p) => ({ ...p, score: prismScores[p.prism] ?? p.score }))
-    : PRISM_POINTS;
+  const forceMock = useForceMock();
+  if (!forceMock && (!prismScores || Object.keys(prismScores).length === 0)) {
+    return <EmptyHint>暂无六棱镜评分</EmptyHint>;
+  }
+  // 用 API 的 prismScores 覆盖分数；顶点位置按分数缩放（原先位置固定，形状不随分数变化）
+  const points = (prismScores
+    ? PRISM_POINTS.map((p) => ({ ...p, score: prismScores[p.prism] ?? 0 }))
+    : PRISM_POINTS
+  ).map((p) => {
+    const len = Math.hypot(p.cx, p.cy) || 1;
+    const r = Math.max(0, Math.min(1, p.score)) * 80;
+    return { ...p, cx: Number(((p.cx / len) * r).toFixed(1)), cy: Number(((p.cy / len) * r).toFixed(1)) };
+  });
   const polyPoints = points.map((p) => `${p.cx},${p.cy}`).join(' ');
   const weakest = [...points].sort((a, b) => a.score - b.score)[0];
   const strongest = [...points].sort((a, b) => b.score - a.score)[0];
@@ -483,7 +496,7 @@ function PrismRadar({ prismScores }: { prismScores?: Record<string, number> }) {
           </g>
           <polygon points={polyPoints} fill="rgba(217,184,142,0.2)" stroke="#D9B88E" strokeWidth="1.4" />
           <g fill="#D9B88E">
-            {PRISM_POINTS.map((p) => (
+            {points.map((p) => (
               <circle key={p.prism} cx={p.cx} cy={p.cy} r="3" />
             ))}
           </g>
@@ -513,7 +526,11 @@ function PrismRadar({ prismScores }: { prismScores?: Record<string, number> }) {
 }
 
 function RoiGauge({ roiTrend }: { roiTrend?: DrawerApiData['roiTrend'] }) {
+  const forceMock = useForceMock();
   const m = roiTrend?.metrics;
+  if (!forceMock && !m?.weekly_roi) {
+    return <EmptyHint>暂无时间 ROI · 未接日历</EmptyHint>;
+  }
   const roi = m?.weekly_roi?.value ?? TIME_ROI.roi;
   const high = m?.high_roi_block_h?.value ?? TIME_ROI.highRoi;
   const meet = m?.meeting_hours?.value ?? TIME_ROI.meetingH;
@@ -572,6 +589,7 @@ function RoiGauge({ roiTrend }: { roiTrend?: DrawerApiData['roiTrend'] }) {
 }
 
 function BalconyRhythm({ rhythm }: { rhythm?: DrawerApiData['rhythm'] }) {
+  const forceMock = useForceMock();
   // API 形态: items[{rate (0..1), answered}] → 转 fixture 的 {h, miss, now}
   const bars =
     rhythm?.items && rhythm.items.length > 0
@@ -582,7 +600,10 @@ function BalconyRhythm({ rhythm }: { rhythm?: DrawerApiData['rhythm'] }) {
         }))
       : BALCONY_RHYTHM;
   const avgRate = rhythm?.summary?.avg_rate;
-  const missCount = rhythm?.items?.filter((x) => x.answered === 0).length ?? 4;
+  const missCount = rhythm?.items?.filter((x) => x.answered === 0).length ?? 0;
+  if (!forceMock && !(rhythm?.items && rhythm.items.length > 0)) {
+    return <EmptyHint>还没有阳台反思记录</EmptyHint>;
+  }
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 80 }}>
@@ -625,6 +646,7 @@ function BalconyRhythm({ rhythm }: { rhythm?: DrawerApiData['rhythm'] }) {
 }
 
 function SilenceRow({ silence }: { silence?: DrawerApiData['silence'] }) {
+  const forceMock = useForceMock();
   const cards =
     silence?.items && silence.items.length > 0
       ? silence.items.map((it) => ({
@@ -634,6 +656,9 @@ function SilenceRow({ silence }: { silence?: DrawerApiData['silence'] }) {
           long: it.is_long,
         }))
       : SILENCE_CARDS;
+  if (!forceMock && !(silence?.items && silence.items.length > 0)) {
+    return <EmptyHint>暂无沉默信号</EmptyHint>;
+  }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {cards.map((s, i) => (
@@ -661,6 +686,7 @@ function SilenceRow({ silence }: { silence?: DrawerApiData['silence'] }) {
 }
 
 function EchoList({ echos }: { echos?: DrawerApiData['echos'] }) {
+  const forceMock = useForceMock();
   const items =
     echos?.items && echos.items.length > 0
       ? echos.items.map((it) => {
@@ -674,6 +700,9 @@ function EchoList({ echos }: { echos?: DrawerApiData['echos'] }) {
           };
         })
       : ECHOS;
+  if (!forceMock && !(echos?.items && echos.items.length > 0)) {
+    return <EmptyHint>暂无决策回声</EmptyHint>;
+  }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
       {items.map((e, i) => (
@@ -707,6 +736,7 @@ function EchoList({ echos }: { echos?: DrawerApiData['echos'] }) {
 }
 
 function SelfPromiseList({ selfPromises }: { selfPromises?: DrawerApiData['selfPromises'] }) {
+  const forceMock = useForceMock();
   const items =
     selfPromises?.items && selfPromises.items.length > 0
       ? selfPromises.items.map((it) => ({
@@ -715,6 +745,9 @@ function SelfPromiseList({ selfPromises }: { selfPromises?: DrawerApiData['selfP
           sub: it.evidence,
         }))
       : SELF_PROMISES;
+  if (!forceMock && !(selfPromises?.items && selfPromises.items.length > 0)) {
+    return <EmptyHint>暂无自我承诺记录</EmptyHint>;
+  }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {items.map((p, i) => (

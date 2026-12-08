@@ -81,16 +81,15 @@ export function StrategicEchoSankey() {
         const lineRows = ls.items as Line[];
         setLines(lineRows);
 
-        const all: Echo[] = [];
-        for (const l of lineRows) {
+        // 一次批量取齐所有主线的回响（原先按主线逐条请求，32 条主线 = 32 次往返）
+        let all: Echo[] = [];
+        if (lineRows.length > 0) {
           try {
-            const res = await fetch(`/api/v1/ceo/compass/echos?lineId=${encodeURIComponent(l.id)}`);
-            if (res.ok) {
-              const data = (await res.json()) as { items: Echo[] };
-              all.push(...data.items);
-            }
+            const ids = lineRows.map((l) => l.id).join(',');
+            const res = await fetch(`/api/v1/ceo/compass/echos?lineIds=${encodeURIComponent(ids)}`);
+            if (res.ok) all = ((await res.json()) as { items: Echo[] }).items ?? [];
           } catch {
-            /* ignore per-line failures */
+            /* 回响取失败时只显示主线 */
           }
         }
         if (!cancelled) {

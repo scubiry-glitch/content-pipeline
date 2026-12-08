@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PREBRIEF } from './_boardroomFixtures';
 import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
+import { EmptyHint } from '../_shared/DataState';
 import { useForceMock } from '../../../../meeting/_mockToggle';
 
 interface BriefItem {
@@ -63,6 +64,7 @@ export function PrebriefDraft() {
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [brief, setBrief] = useState<BriefItem | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     if (forceMock) return;
@@ -75,18 +77,23 @@ export function PrebriefDraft() {
         // 取第一个有 toc 且非空的 brief
         const first = items.find((b) => b.toc && (Array.isArray(b.toc) ? b.toc.length > 0 : true)) ?? items[0] ?? null;
         setBrief(first);
+        setLoaded(true);
       })
-      .catch(() => { /* fallback */ });
+      .catch(() => { if (!cancelled) setLoaded(true); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
 
-  const view = useMemo<PrebriefView>(() => {
-    if (forceMock || !brief) return PREBRIEF;
+  const view = useMemo<PrebriefView | null>(() => {
+    if (forceMock) return PREBRIEF;
+    if (!brief) return null;
     const adapted = adapt(brief);
-    if (adapted.sections.length === 0) return PREBRIEF;
-    return adapted;
+    return adapted.sections.length === 0 ? null : adapted;
   }, [forceMock, brief]);
+
+  if (!view) {
+    return <EmptyHint>{loaded ? '还没有预读包 · 董事会前运行一次 boardroom 分析生成' : '加载中…'}</EmptyHint>;
+  }
 
   return (
     <div

@@ -40,8 +40,10 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
 
     fastify.get('/echos', async (request) => {
       const wsId = currentWorkspaceId(request);
-      const { lineId } = (request.query ?? {}) as { lineId?: string };
-      return listStrategicEchos(engine.deps, wsId, { lineId });
+      const { lineId, lineIds } = (request.query ?? {}) as { lineId?: string; lineIds?: string };
+      // lineIds=a,b,c 批量（Compass Sankey 一次取齐，替代逐条请求）
+      const ids = (lineIds ?? '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 200);
+      return listStrategicEchos(engine.deps, wsId, { lineId, lineIds: ids });
     });
 
     fastify.get('/attention', async (request) => {

@@ -7,6 +7,7 @@ import { NODES, LINES, type FormationLine, type FormationNode } from './_warRoom
 import { useGlobalScope } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
 import { useForceMock } from '../../../../meeting/_mockToggle';
+import { EmptyHint } from '../_shared/DataState';
 
 interface ApiNode {
   id: string;
@@ -148,20 +149,24 @@ export function FormationMap() {
     fetch(`/api/v1/ceo/war-room/formation${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
       .then((d) => { if (!cancelled) setApi(d); })
-      .catch(() => { /* fallback */ });
+      .catch(() => { if (!cancelled) setApi({ snapshot: null }); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
 
   const { displayNodes, displayLines } = useMemo(() => {
     const formationData = api?.snapshot?.formation_data;
-    if (forceMock || !formationData || (formationData.nodes ?? []).length === 0) {
-      return { displayNodes: NODES, displayLines: LINES };
+    if (forceMock) return { displayNodes: NODES, displayLines: LINES };
+    if (!formationData || (formationData.nodes ?? []).length === 0) {
+      return { displayNodes: [] as typeof NODES, displayLines: [] as typeof LINES };
     }
     const adapted = adaptToFixture(formationData);
-    if (adapted.nodes.length === 0) return { displayNodes: NODES, displayLines: LINES };
     return { displayNodes: adapted.nodes, displayLines: adapted.lines };
   }, [forceMock, api]);
+
+  if (displayNodes.length === 0) {
+    return <EmptyHint style={{ minHeight: 360, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{api ? '还没有阵型快照 · 需运行 war-room-formation 分析' : '加载中…'}</EmptyHint>;
+  }
 
   return (
     <div>

@@ -11,6 +11,7 @@ import { VersionsTabs } from './VersionsTabs';
 import { RebuttalRehearsal } from './RebuttalRehearsal';
 import { useSelectedScopes } from '../../../shared/ScopePicker';
 import { GlobalScopeFilter } from '../../../shared/GlobalScopeFilter';
+import { FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
 
 interface DashboardData {
   metric: { label: string; value: string; delta: string };
@@ -116,6 +117,7 @@ export function Boardroom() {
           }}
         >
           "下次董事会我要带什么 ?"
+          <FreshnessBadge room="boardroom" />
           {dash && (
             <span
               style={{
@@ -167,7 +169,7 @@ export function Boardroom() {
       >
         {/* R3-7: scope filter 已上移到 WorldShell 全局栏 (顶部 ▸ 范围筛选) — 此处保留 hook 以读取选中 scopes */}
 
-        <Block num="① concerns radar" title="董事关切雷达 · 每位董事最近 3 次提的问题" meta="5 位董事 · 滚动 90 天" tall>
+        <Block num="① concerns radar" title="董事关切雷达 · 每位董事最近 3 次提的问题" meta="滚动 90 天" tall>
           <ConcernsRadar />
         </Block>
 
@@ -175,11 +177,12 @@ export function Boardroom() {
           <PrebriefDraft />
         </Block>
 
-        <Block num="③ external annotations" title="外脑批注摘要" meta="3 条新批注">
+        <Block num="③ external annotations" title="外脑批注摘要" meta="外部专家批注">
           <AnnotationsList />
         </Block>
 
-        <Block num="④ promise tracking" title="上次董事会承诺 · 追踪" meta="BOARD #13 · 6 项" spanFull>
+        <Block num="④ promise tracking" title="上次董事会承诺 · 追踪" meta="承诺账本 + 董事会承诺" spanFull>
+          <PlanningTriageLink />
           <PromiseTable />
         </Block>
 

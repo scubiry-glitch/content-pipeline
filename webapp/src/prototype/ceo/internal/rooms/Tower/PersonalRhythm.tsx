@@ -1,6 +1,7 @@
 // Tower · ⑥ 个人节奏 · 周一-周日 折线图 + 5 行 stat
 // 来源: 07-archive/会议纪要 (20260501)/tower.html .personal-svg + .personal-stats
 
+import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useState } from 'react';
 
 interface DayPoint {
@@ -15,13 +16,14 @@ interface Stats {
   deepFocus: { value: number; target: number; delta: string };
   meetings: { value: number; vsLastWeek: number };
   fire: { value: number; delta: string };
-  sleep: { value: number; vsTarget: number };
-  thinkBlocks: { value: number; target: number };
+  sleep: { value: number; vsTarget: number } | null;
+  thinkBlocks: { value: number; target: number } | null;
 }
 
 interface Data {
+  source?: 'estimated' | 'none';
   days: DayPoint[];
-  stats: Stats;
+  stats: Stats | null;
 }
 
 const COLORS = {
@@ -58,7 +60,11 @@ export function PersonalRhythm() {
     );
   }
 
-  const { days, stats } = data;
+  if (!data.stats || data.days.length === 0) {
+    return <EmptyHint>本周没有时间记录（未接日历）</EmptyHint>;
+  }
+  const days = data.days;
+  const stats = data.stats;
 
   // SVG 坐标
   const W = 360;
@@ -161,15 +167,15 @@ export function PersonalRhythm() {
         />
         <StatRow
           k="睡眠均值"
-          v={`${stats.sleep.value.toFixed(1)}h`}
-          delta={`${stats.sleep.vsTarget}h vs 目标`}
-          warn={stats.sleep.vsTarget < 0}
+          v={stats.sleep ? `${stats.sleep.value.toFixed(1)}h` : '—'}
+          delta={stats.sleep ? `${stats.sleep.vsTarget}h vs 目标` : '无数据源'}
+          warn={!!stats.sleep && stats.sleep.vsTarget < 0}
         />
         <StatRow
           k="思考块次数"
-          v={`${stats.thinkBlocks.value}`}
-          delta={`目标 ${stats.thinkBlocks.target}`}
-          warn={stats.thinkBlocks.value < stats.thinkBlocks.target}
+          v={stats.thinkBlocks ? `${stats.thinkBlocks.value}` : '—'}
+          delta={stats.thinkBlocks ? `目标 ${stats.thinkBlocks.target}` : '无数据源'}
+          warn={!!stats.thinkBlocks && stats.thinkBlocks.value < stats.thinkBlocks.target}
         />
       </div>
     </div>
