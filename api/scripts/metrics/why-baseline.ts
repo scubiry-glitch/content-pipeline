@@ -84,6 +84,9 @@ const NODE_TEXT_QUERIES: Record<string, string> = {
   'mn.commitment': `SELECT id::text AS id, COALESCE(text, '') AS label FROM mn_commitments WHERE id = ANY($1::uuid[])`,
   'mn.question': `SELECT id::text AS id, COALESCE(text, '') AS label FROM mn_open_questions WHERE id = ANY($1::uuid[])`,
   'mn.risk': `SELECT id::text AS id, COALESCE(text, '') AS label FROM mn_risks WHERE id = ANY($1::uuid[])`,
+  'mn.judgment': `SELECT id::text AS id, COALESCE(text, '') AS label FROM mn_judgments WHERE id = ANY($1::uuid[])`,
+  'mn.counterfactual': `SELECT id::text AS id, '被否决方案：' || COALESCE(rejected_path, '') AS label FROM mn_counterfactuals WHERE id = ANY($1::uuid[])`,
+  'mn.meeting': `SELECT id::text AS id, '会议《' || COALESCE(title, '') || '》' || COALESCE(' ' || to_char(meeting_date, 'YYYY-MM-DD'), '') AS label FROM v_mn_meeting WHERE id::text = ANY($1::text[])`,
 };
 
 async function resolveNodeLabels(
