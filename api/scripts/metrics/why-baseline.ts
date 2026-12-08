@@ -264,6 +264,10 @@ async function main() {
         evidence
       FROM mn_relations
       WHERE trim(layer) = 'L2'
+        -- 只抽系统当前仍主张的关系；retracted / rejected 已被撤回，不应计入准确率
+        AND status IN ('active', 'proposed')
+       -- 人工写入的边（如规划台承诺清理）不是 LLM 产出，不计入准确率抽样
+       AND created_by <> 'human'
       ORDER BY md5(id::text)
       LIMIT $1
       `,
