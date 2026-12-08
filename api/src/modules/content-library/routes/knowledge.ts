@@ -27,6 +27,7 @@ import { searchKnowledge, KNOWLEDGE_SOURCE_KINDS } from '../retrieval/knowledgeS
 import { loadConsensusGraph } from '../retrieval/consensusGraph.js';
 import { getDomainCausality, getLineCausality } from '../storylines/causalityRepository.js';
 import { explainLineCausality, getDomainCausalGraph } from '../storylines/causalityExplain.js';
+import { assignStorylineTopic, readStorylineEvidence } from '../storylines/topics.js';
 import { routerLlm } from '../storylines/routerLlm.js';
 import { listQcDaily, runPipelineQcForWorkspace } from '../qc/runner.js';
 import { QC_DIMENSIONS } from '../qc/dimensions.js';
@@ -80,6 +81,15 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
     loadConsensusGraph(db, ws, z.object({ q: z.string().trim().min(1).max(200) }).parse(req.query).q)));
 
   // 因果 A：确定性时序（ADR-006 P5.1）
+  app.get<{ Params: { id: string } }>('/storylines/:id/members', (req, reply) =>
+    inKnowledgeWorkspace(req, reply, (db, ws) => readStorylineEvidence(db, ws, z.string().uuid().parse(req.params.id))));
+  app.patch<{ Params: { id: string } }>('/storylines/:id/topic', (req, reply) =>
+    inKnowledgeWorkspace(req, reply, async (db, ws) => {
+      const id = z.string().uuid().parse(req.params.id);
+      const { topicId } = z.object({ topicId: z.string().uuid().nullable() }).parse(req.body);
+      await assignStorylineTopic(db, ws, id, topicId, 'manual');
+      return readStorylineEvidence(db, ws, id);
+    }));
   app.get<{ Params: { id: string } }>('/storylines/:id/causality', (req, reply) => inKnowledgeWorkspace(req, reply,
     (db, ws) => getLineCausality(db, ws, z.string().uuid().parse(req.params.id))));
   app.get('/causality/domain', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
