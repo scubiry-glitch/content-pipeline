@@ -6,8 +6,10 @@ import { useState } from 'react';
 import { TeamHeatmap } from './TeamHeatmap';
 import { PersonalRhythm } from './PersonalRhythm';
 
-export function RhythmsTabs() {
+export function RhythmsTabs({ showPersonal = true }: { showPersonal?: boolean }) {
   const [tab, setTab] = useState<'team' | 'self'>('team');
+  // 个人节奏依赖日历（无来源）→ 未开启时间面板时只显示团队节奏
+  if (!showPersonal) return <TeamHeatmap />;
 
   return (
     <div>
