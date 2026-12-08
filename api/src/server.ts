@@ -66,6 +66,7 @@ import { createExpertEngine, createRouter as createExpertLibraryRouter } from '.
 import { createPipelineDeps } from './modules/expert-library/adapters/pipeline.js';
 import { initExpertEngineSingleton } from './modules/expert-library/singleton.js';
 import { createContentLibraryEngine, createRouter as createContentLibraryRouter } from './modules/content-library/index.js';
+import { ingestRoutes } from './modules/content-library/routes/ingest.js';
 import { createContentLibraryPipelineDeps } from './modules/content-library/adapters/pipeline.js';
 import { initContentLibraryEngineSingleton } from './modules/content-library/singleton.js';
 import {
@@ -271,6 +272,7 @@ async function main() {
     createContentLibraryPipelineDeps(query, undefined, generateEmbedding, undefined, withWorkspaceTx)
   );
   initContentLibraryEngineSingleton(contentLibraryEngine);
+  await fastify.register(ingestRoutes, { prefix: '/api/v1/knowledge/ingest' });
   await fastify.register(createContentLibraryRouter(contentLibraryEngine), { prefix: '/api/v1/content-library' });
 
   // Meeting Notes 独立模块 (PR1 骨架) — 一库多视图 (人物/项目/知识/会议本身) + 运行/版本 + 跨会议纵向
