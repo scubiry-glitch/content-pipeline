@@ -5,7 +5,7 @@ import { RoomDetails } from '../_shared/RoomHeroShared';
 // 董事会简报（一页纸摘要与历史档案）已归位至 Boardroom，此处仅留入口链接。
 
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { Astrolabe } from './Astrolabe';
@@ -34,6 +34,7 @@ interface AtlasApi { active?: number; danger?: number; warn?: number; healthy?: 
 
 export function Compass() {
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const forceMock = useForceMock();
   const [revision, setRevision] = useState(0);
   const [alignment, setAlignment] = useState<number | null>(null);
@@ -73,6 +74,12 @@ export function Compass() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!loading && (hash === '#strategy-stars' || hash === '#strategy-echo')) {
+      document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+    }
+  }, [loading, hash]);
 
   const handleArchiveDrift = async (id: string) => {
     await fetch(`/api/v1/ceo/compass/lines/${encodeURIComponent(id)}/archive`, { method: 'POST' });

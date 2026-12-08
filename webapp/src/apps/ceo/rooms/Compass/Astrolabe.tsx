@@ -18,11 +18,12 @@ function position(kind: Kind, index: number, count: number) {
   let slot = i;
   let slots = n;
   if (n > 5) {
-    const ring = i < 4 ? 0 : i < 10 ? 1 : 2;
-    const start = [0, 4, 10][ring];
+    const capacity = side ? [3, 5, 1] : [4, 6, 8];
+    const ring = i < capacity[0] ? 0 : i < capacity[0] + capacity[1] ? 1 : 2;
+    const start = [0, capacity[0], capacity[0] + capacity[1]][ring];
     radius = [91, 149, 202][ring];
     slot -= start;
-    slots = Math.min(n - start, [4, 6, 8][ring]);
+    slots = Math.min(n - start, capacity[ring]);
   }
   const spread = side ? 54 : 82;
   const angle = (axis + (slots === 1 ? 0 : (slot / (slots - 1) - .5) * spread)) * Math.PI / 180;
