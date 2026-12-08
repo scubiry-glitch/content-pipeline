@@ -1,0 +1,205 @@
+import { sourceKey } from '../storylines/aggregation.js';
+import { inferLineCausality, classifyDomain } from '../storylines/causality.js';
+import { editorialReady, readConfirmedGoal } from '../storylines/editorial.js';
+import type { StorylineQueryClient } from '../storylines/repository.js';
+import { lineSummary, type KnowledgeProjection, type KnowledgeLine, type KnowledgeNode } from './projection.js';
+
+const fields = ['who', 'what', 'when', 'where', 'why', 'how', 'howMuch'] as const;
+function text(v: unknown) {
+  return typeof v === 'string' ? v.trim() : '';
+}
+function object(v: unknown): Record<string, unknown> {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+function strings(v: unknown) {
+  return Array.isArray(v) ? v.map(text).filter(Boolean) : [];
+}
+function analysis(id: string, raw: unknown) {
+  const e = object(raw),
+    five = object(e.fiveW2H),
+    map = object(e.consensusMap),
+    claims = object(e.factCheck).claims;
+  return {
+    id,
+    fiveW2H: Object.fromEntries(fields.filter((k) => text(five[k])).map((k) => [k, text(five[k])])),
+    consensus: strings(map.consensus),
+    divergence: strings(map.divergence),
+    tensions: strings(map.tensions),
+    claims: Array.isArray(claims)
+      ? claims
+          .map(object)
+          .filter((c) => text(c.claim))
+          .map((c) => ({
+            claim: text(c.claim),
+            status: text(c.status) || 'unverified',
+            evidence: text(c.evidence),
+          }))
+      : [],
+  };
+}
+function date(at: string | null) {
+  const ms = Date.parse(at ?? '');
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+function brief(n: KnowledgeNode) {
+  return {
+    key: sourceKey(n),
+    kind: n.kind,
+    id: n.id,
+    title: n.title,
+    at: date(n.at),
+    signalTier: n.signalTier,
+    pinned: n.pinned,
+  };
+}
+export function storyCards(p: KnowledgeProjection) {
+  const topics = new Map(p.topics.map((t) => [t.id, t.label])),
+    subjects = new Map(p.subjects.map((s) => [s.id, s.name]));
+  return p.lines.map((l) => {
+    const dates = l.members.flatMap((m) => date(p.nodeByKey.get(sourceKey(m))!.at) ?? []).sort();
+    return {
+      ...lineSummary(l),
+      topicLabel: topics.get(l.topicId ?? '') ?? null,
+      subjectNames: l.subjectIds.map((id) => subjects.get(id) ?? id),
+      lastAt: dates.at(-1) ?? null,
+    };
+  });
+}
+export function storyStream(
+  p: KnowledgeProjection,
+  q: { q?: string; tier?: string; limit: number; offset: number },
+) {
+  const labels = new Map(p.lines.map((l) => [l.key, l.label]));
+  const search = q.q?.toLocaleLowerCase();
+  const events = p.nodes
+    .map((n) => ({ ...brief(n), lines: n.lineKeys.map((key) => ({ key, label: labels.get(key)! })) }))
+    .filter(
+      (e) =>
+        (!q.tier || (e.signalTier === 'medium' ? 'mid' : e.signalTier) === q.tier) &&
+        (!search ||
+          [e.title, ...e.lines.map((l) => l.label)].some((s) => s.toLocaleLowerCase().includes(search))),
+    );
+  events.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '') || a.key.localeCompare(b.key));
+  const items = events.slice(q.offset, q.offset + q.limit);
+  return { data: { items, total: events.length, limit: q.limit, offset: q.offset }, meta: p.meta(items) };
+}
+export async function storylineDetail(
+  db: StorylineQueryClient,
+  ws: string,
+  scope: string | null,
+  p: KnowledgeProjection,
+  line: KnowledgeLine,
+) {
+  const members = line.members.map((m) => ({
+    ...brief(p.nodeByKey.get(sourceKey(m))!),
+    origins: m.origins,
+    memberIds: m.memberIds,
+  }));
+  const own = new Set(members.map((m) => m.key));
+  const editable = await editorialReady(db);
+  const confirmed = editable ? await readConfirmedGoal(db, ws, scope, line.key) : undefined;
+  const suggestions = [
+    ...new Set([line.key, ...members.flatMap((m) => m.origins)].flatMap((k) => p.routeGoals.get(k) ?? [])),
+  ];
+  const goal = {
+    text: confirmed?.text ?? (suggestions.length === 1 ? suggestions[0] : ''),
+    confirmed: !!confirmed,
+    revision: confirmed?.revision ?? 0,
+    confirmedAt: confirmed?.confirmedAt ?? null,
+  };
+  const causality = inferLineCausality(
+    members.map((m) => ({
+      id: m.key,
+      sourceId: m.id,
+      role: m.kind === 'meeting_question' ? 'question' : 'evidence',
+      at: m.at,
+    })),
+  );
+  const peers = p.lines.filter(
+    (l) => l.subjectIds.some((id) => line.subjectIds.includes(id)) || l.key === line.key,
+  );
+  const domain = classifyDomain(
+    peers.map((l) => {
+      const dates = l.members.flatMap((m) => date(p.nodeByKey.get(sourceKey(m))!.at) ?? []).sort();
+      return {
+        id: l.key,
+        label: l.label,
+        span: dates.length ? { start: dates[0], end: dates[dates.length - 1] } : null,
+      };
+    }),
+  );
+  const labels = new Map(peers.map((l) => [l.key, l.label]));
+  const handoffs = domain.handoffs
+    .filter((e) => e.from === line.key || e.to === line.key)
+    .map((e) => ({
+      ...e,
+      fromLabel: labels.get(e.from)!,
+      toLabel: labels.get(e.to)!,
+      basis: 'temporal' as const,
+    }));
+  const documents = new Map(
+    members
+      .filter((n) => n.kind === 'document')
+      .map((n) => [
+        n.id,
+        { id: n.id, title: n.title, relation: 'member', lineKey: line.key, lineLabel: line.label },
+      ]),
+  );
+  const relatedLines: { key: string; label: string; shared: number }[] = [];
+  for (const peer of p.lines) {
+    if (peer.key === line.key) continue;
+    const shared = peer.members.filter((m) => own.has(sourceKey(m))).length;
+    if (shared) relatedLines.push({ key: peer.key, label: peer.label, shared });
+    if (!shared && (!line.topicId || peer.topicId !== line.topicId)) continue;
+    for (const m of peer.members)
+      if (m.kind === 'document') {
+        const prior = documents.get(m.id);
+        if (!prior || (shared && prior.relation === 'topic'))
+          documents.set(m.id, {
+            id: m.id,
+            title: p.nodeByKey.get(sourceKey(m))!.title,
+            relation: shared ? 'shared' : 'topic',
+            lineKey: peer.key,
+            lineLabel: peer.label,
+          });
+      }
+  }
+  const ids = members.filter((n) => n.kind === 'document').map((n) => n.id);
+  const rows = ids.length
+    ? (
+        await db.query(
+          `SELECT a.id,a.metadata->'archive'->'enrichment' AS enrichment FROM assets a
+    JOIN content_document_candidates c ON (c.workspace_id,c.asset_id)=(a.workspace_id,a.id)
+    WHERE a.workspace_id=$1 AND a.id=ANY($2::text[]) AND c.facts_state='cited' AND a.confidentiality='public'
+    AND a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE ORDER BY a.id`,
+          [ws, ids],
+        )
+      ).rows
+    : [];
+  const cites = rows
+    .map((r) => analysis(r.id, r.enrichment))
+    .filter(
+      (r) =>
+        Object.keys(r.fiveW2H).length ||
+        r.consensus.length ||
+        r.divergence.length ||
+        r.tensions.length ||
+        r.claims.length,
+    );
+  return {
+    data: {
+      ...lineSummary(line),
+      members,
+      goal,
+      editable,
+      analysis: cites,
+      causality,
+      handoffs,
+      relatedLines,
+      documents: [...documents.values()],
+      topicLabel: p.topics.find((t) => t.id === line.topicId)?.label ?? null,
+      subjectNames: p.subjects.filter((s) => line.subjectIds.includes(s.id)).map((s) => s.name),
+    },
+    meta: p.meta(line.members),
+  };
+}

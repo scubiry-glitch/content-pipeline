@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -77,7 +78,7 @@ it('聚合通过同一入口预演和重建，三轴挂载、拆线溯源、人�
         i < 8 ? '上海' : '北京',
       ]);
   }
-  const { readAggregation } = await import(
+  const { readAggregation, moveGraphLine } = await import(
     '../../../src/modules/content-library/storylines/aggregationRepository.js'
   );
   const before = await fixture.runCli('aggregate-a', '--scope', scope);
@@ -114,6 +115,33 @@ it('聚合通过同一入口预演和重建，三轴挂载、拆线溯源、人�
   } finally {
     selectedWorkspace = null;
     await app.close();
+  }
+  // Sibling facet views share one durable origin, but a human move targets exactly one displayed key.
+  await db.query(
+    readFileSync('src/modules/content-library/migrations/025-graph-subject-assignments.sql', 'utf8'),
+  );
+  await db.query('CREATE TABLE mn_scopes(id uuid PRIMARY KEY,workspace_id uuid)');
+  await db.query('INSERT INTO mn_scopes VALUES ($1,$2)', [scope, id]);
+  const target = await createEntry(db, id, {
+    kind: 'entity',
+    role: 'subject',
+    name: '异地主体',
+    state: 'confirmed',
+  });
+  const selected = view.lines.find((l) => l.facet)!;
+  const conn = await db.connect();
+  try {
+    await conn.query('BEGIN');
+    await moveGraphLine(conn, id, scope, selected.key, target.id);
+    await conn.query('COMMIT');
+  } finally {
+    conn.release();
+  }
+  await fixture.runCli('aggregate-a', '--scope', scope, '--apply', '--full');
+  for (const line of (await read()).lines) {
+    const previous = view.lines.find((l) => l.key === line.key)!;
+    expect(line.members).toEqual(previous.members);
+    expect(line.subjects).toEqual(line.key === selected.key ? [target.id] : previous.subjects);
   }
   await db.query("UPDATE content_storylines SET label='人工定名', label_source='manual' WHERE id=$1", [
     roots[0].id,
@@ -167,7 +195,7 @@ it('读模型吸收已有的确认议题线，每条旧成员关系都可回溯�
     WHERE workspace_id=$1 AND topic_key='parent'`,
     [owner],
   );
-  const { readAggregation } = await import(
+  const { readAggregation, moveGraphLine } = await import(
     '../../../src/modules/content-library/storylines/aggregationRepository.js'
   );
   const result = await readAggregation(db, owner, null);

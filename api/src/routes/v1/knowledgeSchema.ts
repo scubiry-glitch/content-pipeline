@@ -39,10 +39,13 @@ const lineFields = {
   memberCount: integer,
   status: text,
   flags: strings,
+  dirtyReasons: strings,
+  splitPeers: strings,
+  okrMatches: list(object({ routeId: text, score: integer, krIds: strings })),
   signal: object({ count: integer, high: integer, score5: { type: 'number' }, tier: text }),
   content: object({ qualified: bool, reasons: strings }),
 };
-const member = object({ kind: kinds, id: text, origins: strings, memberIds: strings });
+const member = object({ kind: kinds, id: text, title: text, origins: strings, memberIds: strings });
 const node = object({
   id: text,
   kind: kinds,
@@ -58,7 +61,66 @@ const node = object({
   lineKeys: strings,
   reviewReason: nullableText,
 });
-const timeEvent = object({ key: text, id: text, kind: kinds, title: text, at: nullableText, lineKeys: strings });
+const timeEvent = object({
+  key: text,
+  id: text,
+  kind: kinds,
+  title: text,
+  at: nullableText,
+  lineKeys: strings,
+});
+const storyFilters = [...listing, query('tier', { type: 'string', enum: ['high', 'mid', 'low'] })];
+const storyLabels = { topicLabel: nullableText, subjectNames: strings };
+const brief = {
+  key: text,
+  kind: kinds,
+  id: text,
+  title: text,
+  at: nullableText,
+  signalTier: nullableText,
+  pinned: bool,
+};
+const lineLink = object({ key: text, label: text });
+const goalFields = { text, revision: integer, confirmedAt: nullableText };
+const decision = object({ kind: kinds, id: text, included: bool });
+const temporal = { const: 'temporal' };
+const number = { type: 'number' };
+const storyDetail = object({
+  ...lineFields,
+  ...storyLabels,
+  members: list(object({ ...brief, origins: strings, memberIds: strings })),
+  goal: object({ ...goalFields, confirmed: bool }),
+  editable: bool,
+  analysis: list(
+    object({
+      id: text,
+      fiveW2H: { type: 'object', additionalProperties: text },
+      consensus: strings,
+      divergence: strings,
+      tensions: strings,
+      claims: list(object({ claim: text, status: text, evidence: text })),
+    }),
+  ),
+  causality: object({
+    steps: list(object({ at: text, eventIds: strings })),
+    edges: list(object({ from: text, to: text, kind: text, lagDays: number, basis: temporal })),
+    undated: strings,
+    span: { anyOf: [object({ start: text, end: text }), { type: 'null' }] },
+  }),
+  handoffs: list(
+    object({ from: text, to: text, fromLabel: text, toLabel: text, gapDays: number, basis: temporal }),
+  ),
+  relatedLines: list(object({ key: text, label: text, shared: integer })),
+  documents: list(
+    object({
+      id: text,
+      title: text,
+      relation: { enum: ['member', 'shared', 'topic'] },
+      lineKey: text,
+      lineLabel: text,
+    }),
+  ),
+});
 const axis = object({ id: text, label: text, total: integer });
 
 function readView(operationId: string, description: string, data: Schema, params: typeof listing = []) {
@@ -83,6 +145,30 @@ function readView(operationId: string, description: string, data: Schema, params
     },
   };
 }
+const uuid = { type: 'string', format: 'uuid' };
+const entry = object({ id: uuid, name: text });
+function graphEdit(operationId: string, payload: Schema, response: Schema, scoped = false) {
+  return {
+    patch: {
+      operationId,
+      security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+      parameters: [
+        { ...workspace, required: true },
+        scoped ? id : { ...id, schema: uuid },
+        ...(scoped ? [scope] : []),
+      ],
+      requestBody: { required: true, content: { 'application/json': { schema: payload } } },
+      responses: {
+        200: { description: 'Saved change', content: { 'application/json': { schema: response } } },
+        400: { description: 'Invalid parameters' },
+        401: { description: 'Authentication required' },
+        403: { description: 'Workspace mismatch' },
+        404: { description: 'Unknown line, subject, domain or scope' },
+        409: { description: 'Conflicting name, stale revision or pending migration' },
+      },
+    },
+  };
+}
 export const knowledgeViewPaths = {
   '/api/v1/knowledge/graph': readView(
     'getKnowledgeGraph',
@@ -95,13 +181,14 @@ export const knowledgeViewPaths = {
       lines: list(object(lineFields)),
       diagnostics: { type: 'object', additionalProperties: integer },
       reviewCount: integer,
+      editing: object({ subjects: list(entry), domains: list(entry), moveLine: bool, moveDomain: bool }),
     }),
   ),
   '/api/v1/knowledge/storylines': readView(
     'listKnowledgeStorylines',
     'Paged aggregate storylines with evidence counts',
-    paged(object(lineFields)),
-    listing,
+    paged(object({ ...lineFields, ...storyLabels, lastAt: nullableText })),
+    storyFilters,
   ),
   '/api/v1/knowledge/storylines/{id}': readView(
     'getKnowledgeStoryline',
@@ -158,4 +245,38 @@ export const knowledgeViewPaths = {
     node,
     [id, query('kind', kinds, true)],
   ),
+  '/api/v1/knowledge/subjects/{id}/name': graphEdit('renameGraphSubject', object({ name: text }), entry),
+  '/api/v1/knowledge/subjects/{id}/domain': graphEdit(
+    'moveGraphSubjectDomain',
+    object({ domainId: uuid }),
+    object({ id: uuid, domainId: uuid }),
+  ),
+  '/api/v1/knowledge/storylines/{id}/subject': graphEdit(
+    'moveGraphStoryline',
+    object({ subjectId: uuid }),
+    object({ key: text, subjectId: uuid }),
+    true,
+  ),
+  '/api/v1/knowledge/storylines/stream': readView(
+    'getStorylineStream',
+    'Visible sources in descending date order, including unassigned and undated sources',
+    paged(object({ ...brief, lines: list(lineLink) })),
+    storyFilters,
+  ),
+  '/api/v1/knowledge/storylines/{id}/detail': readView(
+    'getStorylineDetail',
+    'Effective members, confirmed goal and evidence for the eight detail views',
+    storyDetail,
+    [id],
+  ),
+  '/api/v1/knowledge/storylines/{id}/goal': graphEdit(
+    'confirmStorylineGoal',
+    object({
+      text: { type: 'string', minLength: 1, maxLength: 2000 },
+      revision: { type: 'integer', minimum: 0 },
+    }),
+    object(goalFields),
+    true,
+  ),
+  '/api/v1/knowledge/storylines/{id}/members': graphEdit('decideStorylineMember', decision, decision, true),
 };

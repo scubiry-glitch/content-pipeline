@@ -1,0 +1,84 @@
+.knowledge-graph {
+  max-width: 76rem;
+  padding: 24px 16px;
+  margin: 0 auto;
+  color: var(--text);
+}
+.knowledge-graph h1 {
+  font-size: 1.5rem;
+  margin: 0 0 0.75rem;
+}
+.knowledge-graph h2 {
+  font-size: 1rem;
+}
+.graph-summary,
+.graph-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin: 0.6rem 0;
+}
+.graph-tree,
+.graph-tree ul {
+  list-style: none;
+  margin: 0.25rem 0;
+}
+.graph-tree {
+  padding: 0;
+}
+.graph-tree ul {
+  border-left: 1px solid var(--divider, #cdd4dd);
+  padding-left: clamp(0.55rem, 2vw, 1.4rem);
+}
+.graph-tree li {
+  padding: 0.15rem 0;
+}
+.graph-tree summary {
+  cursor: pointer;
+  padding: 0.25rem;
+}
+.graph-tree small,
+.graph-line span,
+.graph-summary span,
+.graph-line p {
+  color: var(--text-secondary, #596273);
+  font-size: 0.85rem;
+}
+.knowledge-graph button,
+.knowledge-graph select,
+.knowledge-graph input {
+  padding: 0.35rem 0.65rem;
+  background: var(--surface, white);
+  color: inherit;
+  border: 1px solid var(--divider, #cdd4dd);
+  border-radius: 4px;
+}
+.knowledge-graph button {
+  cursor: pointer;
+}
+.knowledge-graph button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.graph-line button,
+.graph-editor button {
+  margin: 0.2rem 0.4rem 0.2rem 0;
+}
+.graph-line p {
+  margin: 0.2rem 0;
+}
+.graph-editor {
+  border: 1px solid var(--divider, #cdd4dd);
+  padding: 0.6rem 1rem;
+  margin: 0.8rem 0;
+}
+.graph-editor label {
+  margin-right: 1rem;
+}
+.graph-branches {
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+}

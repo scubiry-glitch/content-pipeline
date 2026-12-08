@@ -1,4 +1,7 @@
-// webapp/src/apps/knowledge/index.ts — App 2 知识应用（ADR-006 P4.5 / A3.2）
+// webapp/src/apps/knowledge/index.ts — App 2 知识应用（ADR-006 P4.5 / A3.2–A3.6）
+export { StoriesPage, StoryDetailPage } from './StoriesPage';
+export { GraphPage } from './GraphPage';
+export { PivotPage } from './PivotPage';
 export { CapabilityMatrixPage } from './CapabilityMatrixPage';
 export { GraphTreePage } from './GraphTreePage';
 export { GraphTreeView } from './GraphTreeView';

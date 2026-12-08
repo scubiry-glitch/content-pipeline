@@ -1,8 +1,9 @@
+import { readGraphDomains } from './domains.js';
 import { buildViewMeta, type ViewMetaRowLike } from '../../../kernel/contracts/index.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { readDiagnosedAggregation } from '../storylines/diagnosticRepository.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
-import type { RoutingCandidate } from '../storylines/ruleRouting.js';
+import { routeKey, type RoutingCandidate } from '../storylines/ruleRouting.js';
 
 export type SourceKind = RoutingCandidate['kind'];
 export interface SourceRef {
@@ -81,6 +82,9 @@ export async function loadKnowledgeProjection(
       memberCount: l.members.length,
       status: d.status,
       flags: d.flags,
+      dirtyReasons: d.dirtyReasons,
+      splitPeers: d.splitPeers,
+      okrMatches: d.okrMatches,
       signal: d.signal,
       content: d.content,
       members: l.members,
@@ -114,32 +118,15 @@ export async function loadKnowledgeProjection(
   const usedSubjects = new Set(lines.flatMap((l) => l.subjectIds));
   const usedTopics = new Set(lines.map((l) => l.topicId));
   const subjects = catalog.subjects.filter((s) => usedSubjects.has(s.id));
-  const domainRows = await db.query(
-    `SELECT external_id AS id,kind,data FROM content_dashboard_config
-    WHERE workspace_id=$1 AND kind IN ('domain','override') ORDER BY external_id,kind`,
-    [ws],
-  );
-  const overrides = new Map(
-    domainRows.rows.filter((r) => r.kind === 'override').map((r) => [r.id, r.data.domainId]),
-  );
-  const domains = domainRows.rows
-    .filter((r) => r.kind === 'domain')
-    .map((r) => ({
-      id: String(r.id),
-      name: String(r.data.name ?? r.id),
-      subjectIds: subjects
-        .filter((s) =>
-          overrides.has(s.name) ? overrides.get(s.name) === r.id : (r.data.subjects ?? []).includes(s.name),
-        )
-        .map((s) => s.id),
-    }))
-    .filter((d) => d.subjectIds.length);
+  const graphCatalog = await readGraphDomains(db, ws, usedSubjects);
   return {
     lines,
     nodes,
     nodeByKey,
     meta,
-    domains,
+    domains: graphCatalog.tree,
+    graphCatalog,
+    routeGoals: new Map(inputs.rules.filter(r => r.goal?.trim()).map(r => [routeKey(r.id), r.goal!.trim()])),
     groups: view.groups,
     origins: view.origins,
     counts: diagnostics.counts,

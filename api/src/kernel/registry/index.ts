@@ -114,3 +114,16 @@ export async function listMounts(tx: RegistryTx, ws: string, topicId: string) {
     WHERE topic.id=(SELECT id FROM resolved WHERE origin=$2)
     ORDER BY m.topic_id,m.node_id,(m.workspace_id=$1) DESC,m.workspace_id`,[ws,topicId])).rows;
 }
+
+export { registryGraphCatalog, registrySubjectDomainReady, setRegistrySubjectDomain } from './subjectDomains.js';
+
+export async function renameSubject(tx: RegistryTx, ws: string, id: string, name: string) {
+  const subject = await tx.query(
+    `SELECT id FROM kernel_registry_entries WHERE workspace_id=$1 AND id=$2
+    AND kind='entity' AND role='subject' AND state='confirmed' FOR UPDATE`,
+    [ws, id],
+  );
+  if (!subject.rows.length) return undefined;
+  const row = await renameEntry(tx, ws, id, name);
+  return { id: row.id, name: row.name };
+}

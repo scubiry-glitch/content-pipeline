@@ -1,5 +1,5 @@
 // webapp/src/apps/knowledge/knowledgeApi.ts
-// App 2 知识应用客户端（ADR-006 P4.5）：能力 × 项目矩阵。
+// App 2 知识应用客户端。
 
 import { API_KEY, BASE_URL } from '../../api/client';
 import type { ViewMeta } from '../../shared/viewMeta';
@@ -68,19 +68,28 @@ export interface QcHistorySummary {
   series: Array<{ day: string; overall: number | null; status: string }>;
 }
 
-async function request<T>(
-  fullPath: string,
+export interface PivotAxisValue { id: string; label: string; total: number }
+export interface PivotCount { row: string; col: string; count: number }
+export interface KnowledgePivot {
+  row: string; col: string; dimensions: string[];
+  rows: PivotAxisValue[]; cols: PivotAxisValue[]; cells: PivotCount[];
+  pairCount: number; countedPairs: number; grandTotal: number;
+}
+export type PivotSource = 'document' | 'discussion' | 'meeting_question';
+
+export async function knowledgeRequest<T>(
+  path: string,
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
+  signal?: AbortSignal,
   body?: unknown,
 ): Promise<T> {
   const base = BASE_URL.replace(/\/$/, '');
-  const h = headers();
-  if (body !== undefined) h['Content-Type'] = 'application/json';
-  const res = await fetch(`${base}${fullPath}`, {
+  const res = await fetch(`${base}${path}`, {
     method,
     credentials: 'include',
-    headers: h,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: body === undefined ? headers() : { ...headers(), 'Content-Type': 'application/json' },
+    signal,
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
     let msg = res.statusText;
@@ -90,8 +99,49 @@ async function request<T>(
   return res.json() as Promise<T>;
 }
 
+function request<T>(
+  fullPath: string,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
+  body?: unknown,
+): Promise<T> {
+  return knowledgeRequest<T>(fullPath, method, undefined, body);
+}
+
 function get<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: unknown): Promise<T> {
   return request<T>(`/content-library${path}`, method, body);
+}
+
+function getPivot(params: {
+  row: PivotDimension;
+  col: PivotDimension;
+  source?: KnowledgeSourceKind;
+  scopeId?: string;
+}): Promise<KnowledgeViewResponse<KnowledgePivotData>>;
+function getPivot(
+  workspaceId: string,
+  row: string,
+  col: string,
+  source: PivotSource | '',
+  signal?: AbortSignal,
+): Promise<{ data: KnowledgePivot; meta: ViewMeta }>;
+function getPivot(
+  first:
+    | string
+    | { row: PivotDimension; col: PivotDimension; source?: KnowledgeSourceKind; scopeId?: string },
+  row?: string,
+  col?: string,
+  source?: PivotSource | '',
+  signal?: AbortSignal,
+) {
+  if (typeof first === 'string') {
+    const q = new URLSearchParams({ workspaceId: first, row: row ?? '', col: col ?? '' });
+    if (source) q.set('source', source);
+    return knowledgeRequest<{ data: KnowledgePivot; meta: ViewMeta }>(`/knowledge/pivot?${q}`, 'GET', signal);
+  }
+  const q = new URLSearchParams({ row: first.row, col: first.col });
+  if (first.source) q.set('source', first.source);
+  if (first.scopeId) q.set('scopeId', first.scopeId);
+  return request<KnowledgeViewResponse<KnowledgePivotData>>(`/knowledge/pivot?${q}`);
 }
 
 export const knowledgeApi = {
@@ -249,22 +299,13 @@ export const knowledgeApi = {
   getPendingResplits() {
     return get<unknown[]>('/quality/resplits');
   },
-  getPivot(params: {
-    row: PivotDimension;
-    col: PivotDimension;
-    source?: KnowledgeSourceKind;
-    scopeId?: string;
-  }) {
-    const q = new URLSearchParams({ row: params.row, col: params.col });
-    if (params.source) q.set('source', params.source);
-    if (params.scopeId) q.set('scopeId', params.scopeId);
-    return request<KnowledgeViewResponse<KnowledgePivotData>>(`/knowledge/pivot?${q}`);
-  },
-  getCapabilityMatrix() {
-    return get<CapabilityMatrix>('/matrix/capability-project');
+  getPivot,
+  getCapabilityMatrix(workspaceId?: string, signal?: AbortSignal) {
+    const query = workspaceId ? '?' + new URLSearchParams({ workspaceId }) : '';
+    return knowledgeRequest<CapabilityMatrix>('/content-library/matrix/capability-project' + query, 'GET', signal);
   },
   getQcDaily(days = 14) {
-    return get<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/qc/daily?days=${days}`);
+    return knowledgeRequest<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/content-library/qc/daily?days=${days}`);
   },
   getQcHistory(days = 30) {
     return get<{ history: QcHistorySummary; goldStandards: GoldStandardItem[] }>(`/qc/history?days=${days}`);
@@ -284,10 +325,11 @@ export const knowledgeApi = {
     return get<{ ok: boolean }>(`/qc/gold-standards/${encodeURIComponent(id)}`, 'DELETE');
   },
   runQc() {
-    return get<QcDay>('/qc/run', 'POST');
+    return knowledgeRequest<QcDay>('/content-library/qc/run', 'POST');
   },
-  getCell(capabilityId: string, projectKey: string) {
+  getCell(capabilityId: string, projectKey: string, workspaceId?: string, signal?: AbortSignal) {
     const q = new URLSearchParams({ capabilityId, projectKey });
-    return get<MatrixCell & { documents: CellDocument[] }>(`/matrix/cell?${q}`);
+    if (workspaceId) q.set('workspaceId', workspaceId);
+    return knowledgeRequest<MatrixCell & { documents: CellDocument[] }>(`/content-library/matrix/cell?${q}`, 'GET', signal);
   },
 };
