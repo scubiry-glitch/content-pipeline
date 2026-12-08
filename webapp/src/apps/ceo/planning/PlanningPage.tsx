@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AgendaPanel, PlanActions } from './AgendaPanel';
 import { CommitmentTriagePanel } from './CommitmentTriagePanel';
+import { RoomsChallengesStrip } from './RoomsChallengesStrip';
 import { useAuth } from '../../../contexts/AuthContext';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
 import { meetingTopicsLink, personDossierLink, relationReviewLink } from '../../../shared/appLinks';
@@ -257,6 +258,7 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
       )}
 
       {canSave && <AgendaPanel items={bundle.agenda} today={today} save={save} />}
+      <RoomsChallengesStrip agenda={bundle.agenda} canSave={canSave} save={save} />
       {canSave && <CommitmentTriagePanel scopeId={scopeId} today={today} onChanged={onTriageChanged} />}
 
       {/* 主体双栏 */}

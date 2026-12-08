@@ -1,22 +1,99 @@
-// Internal · CEO 主页 — 六棱镜六房间入口
-// 来源: 07-archive/会议纪要 (20260501)/world-shell.jsx CEOHomePane
+// Internal · CEO 主页 — 六房间实时驾驶舱
+// 聚合 /api/v1/ceo/rooms/pulse（6 个标志 AI 最新结论 + 真实六棱镜分 + 本周规划台已入项）
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PRISM_ROOMS, type PrismRoom } from '../shared/PrismRegistry';
 import { RoomVisual } from '../shared/RoomVisual';
 import { useIsMobile } from '../../_useIsMobile';
 import { useCeoDirty, CeoDirtyBadge } from '../shared/CeoDirtyBar';
 import type { CeoDirtyItem } from '../../../api/ceoDirty';
+import { ceoPlanningApi } from '../../../apps/ceo/planning/planningApi';
+
+interface RoomPulseItem {
+  room: string;
+  axis: string;
+  featureName: string;
+  rowId: string | null;
+  headline: string | null;
+  topQuestion: string | null;
+  findingCount: number;
+  highSeverityCount: number;
+  generatedAt: string | null;
+  degraded: boolean;
+  prismScore: number | null;
+}
+
+interface RoomsPulse {
+  generatedAt: string;
+  weekStart: string;
+  plannedCount: number;
+  savedSourceKeys: string[];
+  prismComputedAt: string | null;
+  rooms: Record<string, RoomPulseItem>;
+}
 
 export function CEOHomePane() {
   const [hovered, setHovered] = useState<string | null>(null);
+  const [pulse, setPulse] = useState<RoomsPulse | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [savingRoom, setSavingRoom] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const { items: dirtyItems } = useCeoDirty();
+
+  const loadPulse = useCallback(() => {
+    fetch('/api/v1/ceo/rooms/pulse')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.rooms) setPulse(d as RoomsPulse); })
+      .catch(() => {});
+  }, []);
+
+  useEffect(loadPulse, [loadPulse]);
+
+  const handleRefreshAll = async () => {
+    setRefreshing(true);
+    setToast(null);
+    try {
+      const r = await fetch('/api/v1/ceo/rooms/pulse/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: false }),
+      });
+      const d = await r.json().catch(() => null);
+      setToast(d?.ok ? `已入队 ${d.enqueued} 个房间刷新（输入未变的将 0 调用跳过）` : '刷新入队失败，请确认已选择工作区');
+      window.setTimeout(() => { loadPulse(); setRefreshing(false); }, 15_000);
+    } catch {
+      setRefreshing(false);
+      setToast('刷新请求失败');
+    }
+  };
+
+  const handlePlanRoom = async (room: PrismRoom, item: RoomPulseItem) => {
+    if (!item.rowId || !item.headline) return;
+    setSavingRoom(room.slug);
+    setToast(null);
+    try {
+      await ceoPlanningApi.saveItem(`manual:${item.rowId}`, {
+        state: 'planned',
+        title: `【${room.label}·${item.featureName}】${item.headline}`.slice(0, 280),
+        nextStep: item.topQuestion?.slice(0, 480) || undefined,
+      });
+      setToast(`已将「${room.label} · ${item.featureName}」纳入本周规划台`);
+      loadPulse();
+    } catch (e: any) {
+      setToast(`纳入规划台失败：${e?.message ?? '请稍后重试'}`);
+    } finally {
+      setSavingRoom(null);
+    }
+  };
+
+  const savedSet = new Set(pulse?.savedSourceKeys ?? []);
+
   return (
     <div style={{
-      padding: isMobile ? '18px 14px 40px' : '34px 44px 60px',
+      padding: isMobile ? '18px 14px 40px' : '30px 44px 60px',
       minHeight: '100%', position: 'relative',
     }}>
       {/* 月光 */}
@@ -28,50 +105,47 @@ export function CEOHomePane() {
           width: isMobile ? 56 : 80,
           height: isMobile ? 56 : 80,
           borderRadius: '50%',
-          background:
-            'radial-gradient(circle, rgba(217,184,142,0.25), transparent 70%)',
+          background: 'radial-gradient(circle, rgba(217,184,142,0.25), transparent 70%)',
           filter: 'blur(4px)',
           pointerEvents: 'none',
         }}
       />
-      <div
-        style={{
-          fontFamily: 'var(--mono)',
-          fontSize: 10.5,
-          color: '#D9B88E',
-          letterSpacing: '0.18em',
-          textTransform: 'uppercase',
-          opacity: 0.8,
-        }}
-      >
-        Internal · CEO 主页
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 14, maxWidth: 1200, marginBottom: isMobile ? 16 : 24 }}>
+        <div>
+          <div style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#D9B88E', letterSpacing: '0.18em', textTransform: 'uppercase', opacity: 0.85 }}>
+            Internal · CEO 主页 · 六室实时脉冲
+          </div>
+          <h1 style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: isMobile ? 24 : 34, fontWeight: 500, margin: '4px 0 6px', letterSpacing: '-0.015em', color: '#F3ECDD', lineHeight: 1.15 }}>
+            六个房间，六句最刺眼的实话。
+          </h1>
+          <p style={{ color: 'rgba(232,227,216,0.58)', fontSize: isMobile ? 12.5 : 13.5, margin: 0, lineHeight: 1.55 }}>
+            每张卡片直接呈现该房间标志 AI 的最新结论；看中哪条可直接转入本周规划台收口。
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <button
+            onClick={() => navigate('/ceo/internal/ceo/planning')}
+            style={{ padding: '8px 14px', background: 'rgba(217,184,142,0.14)', border: '1px solid rgba(217,184,142,0.45)', borderRadius: 6, color: '#F3ECDD', fontSize: 12.5, cursor: 'pointer' }}
+          >
+            📋 规划台{pulse ? `（本周 ${pulse.plannedCount} 项）` : ''} →
+          </button>
+          <button
+            onClick={handleRefreshAll}
+            disabled={refreshing}
+            style={{ padding: '8px 13px', background: 'transparent', border: '1px solid rgba(217,184,142,0.32)', borderRadius: 6, color: '#D9B88E', fontSize: 12, cursor: refreshing ? 'default' : 'pointer', opacity: refreshing ? 0.6 : 1 }}
+          >
+            {refreshing ? '刷新入队中…' : '⚡ 一键刷新 6 室'}
+          </button>
+        </div>
       </div>
-      <h1
-        style={{
-          fontFamily: 'var(--serif)',
-          fontStyle: 'italic',
-          fontSize: isMobile ? 24 : 38,
-          fontWeight: 500,
-          margin: '4px 0 6px',
-          letterSpacing: '-0.015em',
-          color: '#F3ECDD',
-          lineHeight: isMobile ? 1.25 : 1.1,
-        }}
-      >
-        欢迎回来,这是你本周的棱镜。
-      </h1>
-      <p
-        style={{
-          color: 'rgba(232,227,216,0.55)',
-          fontSize: isMobile ? 13 : 14,
-          maxWidth: 640,
-          lineHeight: 1.6,
-          marginBottom: isMobile ? 18 : 30,
-          fontStyle: 'italic',
-        }}
-      >
-        六个房间,六种问题。选择今天你想用哪种方式看世界。
-      </p>
+
+      {toast && (
+        <div style={{ maxWidth: 1200, marginBottom: 14, padding: '8px 14px', borderRadius: 6, background: 'rgba(95,163,158,0.14)', border: '1px solid rgba(95,163,158,0.35)', color: '#BFE4E1', fontSize: 12.5 }}>
+          {toast}
+        </div>
+      )}
 
       <div
         style={{
@@ -81,135 +155,67 @@ export function CEOHomePane() {
           maxWidth: 1200,
         }}
       >
-        {PRISM_ROOMS.map((room) => (
-          <RoomCard
-            key={room.id}
-            room={room}
-            dirtyItems={dirtyItems}
-            hovered={hovered === room.id}
-            onHover={() => setHovered(room.id)}
-            onLeave={() => setHovered(null)}
-            onEnter={() => navigate(`/ceo/internal/ceo/${room.slug}`)}
-          />
-        ))}
+        {PRISM_ROOMS.map((room) => {
+          const rp = pulse?.rooms?.[room.slug] ?? null;
+          const isSaved = !!(rp?.rowId && savedSet.has(`manual:${rp.rowId}`));
+          return (
+            <RoomCard
+              key={room.id}
+              room={room}
+              pulse={rp}
+              isSaved={isSaved}
+              saving={savingRoom === room.slug}
+              dirtyItems={dirtyItems}
+              hovered={hovered === room.id}
+              onHover={() => setHovered(room.id)}
+              onLeave={() => setHovered(null)}
+              onEnter={() => navigate(`/ceo/internal/ceo/${room.slug}`)}
+              onPlan={rp?.rowId && rp.headline ? () => void handlePlanRoom(room, rp) : undefined}
+            />
+          );
+        })}
       </div>
 
+      {/* 真实六棱镜分（来自 ceo_prisms，移除旧版硬编码假权重） */}
       <div
         style={{
-          marginTop: isMobile ? 20 : 30,
-          padding: isMobile ? '14px 14px' : '20px 24px',
+          marginTop: isMobile ? 20 : 28,
+          padding: isMobile ? '14px 14px' : '18px 24px',
           background: 'rgba(217,184,142,0.05)',
           border: '1px solid rgba(217,184,142,0.15)',
           borderRadius: 8,
           maxWidth: 1200,
         }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: isMobile ? 'flex-start' : 'center',
-            flexDirection: isMobile ? 'column' : 'row',
-            gap: isMobile ? 6 : 0,
-            justifyContent: 'space-between',
-            marginBottom: isMobile ? 12 : 14,
-          }}
-        >
+        <div style={{ display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', flexDirection: isMobile ? 'column' : 'row', gap: isMobile ? 6 : 0, justifyContent: 'space-between', marginBottom: 14 }}>
           <div>
-            <div
-              style={{
-                fontFamily: 'var(--mono)',
-                fontSize: 10,
-                color: '#D9B88E',
-                letterSpacing: 0.3,
-                textTransform: 'uppercase',
-                opacity: 0.8,
-              }}
-            >
-              棱镜权重 · Prism Weights
+            <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#D9B88E', letterSpacing: 0.3, textTransform: 'uppercase', opacity: 0.8 }}>
+              六棱镜实时分 · Live Prism Scores
             </div>
-            <div
-              style={{
-                fontFamily: 'var(--serif)',
-                fontStyle: 'italic',
-                fontSize: 16,
-                color: '#F3ECDD',
-                marginTop: 3,
-              }}
-            >
-              你希望自己花多少时间在每个棱镜上?
+            <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 15.5, color: '#F3ECDD', marginTop: 2 }}>
+              六个维度的真实聚合健康度（来自 ceo_prisms，零硬编码）
             </div>
           </div>
-          <div
-            style={{
-              fontSize: 11,
-              color: 'rgba(232,227,216,0.5)',
-              fontFamily: 'var(--mono)',
-            }}
-          >
-            本周实际 vs 你设定的权重
+          <div style={{ fontSize: 11, color: 'rgba(232,227,216,0.5)', fontFamily: 'var(--mono)' }}>
+            {pulse?.prismComputedAt
+              ? `快照截至 ${new Date(pulse.prismComputedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+              : '暂无棱镜快照'}
           </div>
         </div>
-        <div style={{
-          display: 'grid',
-          // mobile: 6 列权重条 → 3 列双行，文字仍可读，进度条仍清晰
-          gridTemplateColumns: isMobile ? 'repeat(3, 1fr)' : 'repeat(6, 1fr)',
-          gap: isMobile ? '14px 10px' : 12,
-        }}>
-          {PRISM_ROOMS.map((r, i) => {
-            const actual = [22, 18, 15, 20, 10, 15][i];
-            const target = [20, 15, 20, 20, 10, 15][i];
+        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(3, 1fr)' : 'repeat(6, 1fr)', gap: isMobile ? '14px 10px' : 12 }}>
+          {PRISM_ROOMS.map((r) => {
+            const score = pulse?.rooms?.[r.slug]?.prismScore ?? null;
+            const barPct = score == null ? 0 : Math.max(0, Math.min(100, Math.round(score * 100)));
             return (
-              <div key={r.id} style={{ textAlign: 'center' }}>
-                <div
-                  style={{
-                    fontSize: 11,
-                    color: r.tone,
-                    fontWeight: 600,
-                    marginBottom: 4,
-                  }}
-                >
+              <div key={r.id} style={{ textAlign: 'center', cursor: 'pointer' }} onClick={() => navigate(`/ceo/internal/ceo/${r.slug}`)}>
+                <div style={{ fontSize: 11.5, color: r.tone, fontWeight: 600, marginBottom: 5 }}>
                   {r.icon} {r.label}
                 </div>
-                <div
-                  style={{
-                    position: 'relative',
-                    height: 5,
-                    background: 'rgba(217,184,142,0.1)',
-                    borderRadius: 99,
-                    overflow: 'hidden',
-                  }}
-                >
-                  <div
-                    style={{
-                      position: 'absolute',
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      width: `${actual}%`,
-                      background: r.tone,
-                      opacity: 0.8,
-                    }}
-                  />
-                  <div
-                    style={{
-                      position: 'absolute',
-                      left: `${target}%`,
-                      top: -2,
-                      bottom: -2,
-                      width: 2,
-                      background: '#F3ECDD',
-                    }}
-                  />
+                <div style={{ position: 'relative', height: 6, background: 'rgba(217,184,142,0.1)', borderRadius: 99, overflow: 'hidden' }}>
+                  <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${barPct}%`, background: r.tone, opacity: 0.85 }} />
                 </div>
-                <div
-                  style={{
-                    fontFamily: 'var(--mono)',
-                    fontSize: 9.5,
-                    color: 'rgba(232,227,216,0.55)',
-                    marginTop: 3,
-                  }}
-                >
-                  {actual}% · 标 {target}%
+                <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(232,227,216,0.65)', marginTop: 4 }}>
+                  {score == null ? '暂无' : score.toFixed(2)}
                 </div>
               </div>
             );
@@ -238,7 +244,7 @@ export function CEOHomePane() {
       >
         {isMobile
           ? '🌐 全景画板 · Panorama →'
-          : '🌐 全景画板 · Panorama → 三视图（熔炉 / 时间轴 / 冰山）'}
+          : '🌐 全景画板 · Panorama → 六棱镜总览 + 三视图（熔炉 / 时间轴 / 冰山）'}
       </button>
     </div>
   );
@@ -246,14 +252,21 @@ export function CEOHomePane() {
 
 interface CardProps {
   room: PrismRoom;
+  pulse: RoomPulseItem | null;
+  isSaved: boolean;
+  saving: boolean;
   dirtyItems: CeoDirtyItem[];
   hovered: boolean;
   onHover: () => void;
   onLeave: () => void;
   onEnter: () => void;
+  onPlan?: () => void;
 }
 
-function RoomCard({ room, dirtyItems, hovered, onHover, onLeave, onEnter }: CardProps) {
+function RoomCard({ room, pulse, isSaved, saving, dirtyItems, hovered, onHover, onLeave, onEnter, onPlan }: CardProps) {
+  const dateTag = pulse?.generatedAt
+    ? new Date(pulse.generatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+    : null;
   return (
     <div
       onClick={onEnter}
@@ -264,139 +277,129 @@ function RoomCard({ room, dirtyItems, hovered, onHover, onLeave, onEnter }: Card
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onEnter()}
       style={{
         position: 'relative',
-        minHeight: 180,
+        minHeight: 235,
         background: room.bg,
         color: room.ink,
-        border: `1px solid ${room.tone}40`,
+        border: `1px solid ${room.tone}45`,
         borderRadius: 8,
-        padding: '20px 22px',
+        padding: '18px 20px',
         cursor: 'pointer',
         overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
         transform: hovered ? 'translateY(-3px)' : 'translateY(0)',
-        boxShadow: hovered
-          ? `0 12px 28px -8px ${room.tone}66`
-          : `0 4px 12px -4px rgba(0,0,0,0.3)`,
-        transition: 'all 300ms cubic-bezier(.2,.7,.3,1)',
+        boxShadow: hovered ? `0 12px 28px -8px ${room.tone}66` : '0 4px 12px -4px rgba(0,0,0,0.3)',
+        transition: 'all 260ms cubic-bezier(.2,.7,.3,1)',
       }}
     >
       <RoomVisual kind={room.id} color={room.tone} />
 
       <div style={{ position: 'relative', zIndex: 2 }}>
         {dirtyItems.some((d) => d.room === room.slug) && (
-          <div style={{ position: 'absolute', top: -6, right: 0 }}>
+          <div style={{ position: 'absolute', top: -4, right: 0 }}>
             <CeoDirtyBadge room={room.slug} items={dirtyItems} />
           </div>
         )}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-          <span style={{ fontSize: 24 }}>{room.icon}</span>
-          <div>
-            <div
-              style={{
-                fontFamily: 'var(--serif)',
-                fontStyle: 'italic',
-                fontSize: 20,
-                fontWeight: 600,
-                lineHeight: 1.2,
-              }}
-            >
-              {room.label}
-            </div>
-            <div
-              style={{
-                fontFamily: 'var(--mono)',
-                fontSize: 9.5,
-                color: room.tone,
-                letterSpacing: 0.3,
-                textTransform: 'uppercase',
-                marginTop: 2,
-              }}
-            >
-              {room.room}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <span style={{ fontSize: 22 }}>{room.icon}</span>
+            <div>
+              <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 19, fontWeight: 600, lineHeight: 1.15 }}>
+                {room.label}
+              </div>
+              <div style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: room.tone, letterSpacing: 0.25, textTransform: 'uppercase', marginTop: 2 }}>
+                {room.room} · {pulse?.featureName ?? room.visual}
+              </div>
             </div>
           </div>
+          {dateTag && (
+            <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: room.ink, opacity: 0.5 }}>
+              {dateTag}
+            </span>
+          )}
         </div>
 
+        {/* 真实标志 AI 一句话结论 */}
         <div
           style={{
             fontFamily: 'var(--serif)',
-            fontStyle: 'italic',
-            fontSize: 13.5,
-            lineHeight: 1.55,
+            fontSize: 14,
+            fontWeight: 600,
+            lineHeight: 1.48,
             color: room.ink,
-            opacity: 0.88,
-            marginTop: 12,
-            marginBottom: 16,
-            borderLeft: `2px solid ${room.tone}`,
+            marginTop: 10,
+            marginBottom: 8,
+            borderLeft: `2.5px solid ${room.tone}`,
             paddingLeft: 10,
           }}
         >
-          "{room.question}"
+          {pulse?.headline ?? `“${room.question}”`}
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
-            paddingTop: 10,
-            borderTop: `1px solid ${room.tone}30`,
-          }}
-        >
-          <div>
-            <div
-              style={{
-                fontFamily: 'var(--mono)',
-                fontSize: 9,
-                letterSpacing: 0.4,
-                color: room.ink,
-                opacity: 0.55,
-                textTransform: 'uppercase',
-              }}
-            >
-              {room.metric.label}
-            </div>
-            <div
-              style={{
-                fontFamily: 'var(--serif)',
-                fontSize: 22,
-                fontWeight: 600,
-                color: room.tone,
-                marginTop: 2,
-              }}
-            >
-              {room.metric.value}
-            </div>
-          </div>
+        {/* 第一条尖锐问题预览 */}
+        {pulse?.topQuestion && (
           <div
             style={{
-              fontFamily: 'var(--mono)',
-              fontSize: 10.5,
+              fontSize: 11.5,
+              lineHeight: 1.5,
               color: room.ink,
-              opacity: 0.55,
-              padding: '3px 8px',
-              borderRadius: 3,
-              background: `${room.tone}22`,
+              opacity: 0.72,
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              marginBottom: 10,
             }}
           >
-            Δ {room.metric.delta}
+            问：{pulse.topQuestion}
           </div>
+        )}
+      </div>
+
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 2,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          paddingTop: 10,
+          borderTop: `1px solid ${room.tone}30`,
+        }}
+      >
+        <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: room.ink, opacity: 0.68 }}>
+          {pulse?.headline
+            ? `${pulse.findingCount} 条发现${pulse.highSeverityCount > 0 ? ` · ${pulse.highSeverityCount} 高危` : ''}`
+            : '尚未运行标志 AI'}
         </div>
 
-        {hovered && (
-          <div
+        {onPlan ? (
+          <button
+            type="button"
+            disabled={isSaved || saving}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlan();
+            }}
             style={{
-              position: 'absolute',
-              bottom: -2,
-              right: -2,
-              fontFamily: 'var(--serif)',
-              fontStyle: 'italic',
-              fontSize: 11,
-              color: room.tone,
-              opacity: 0.9,
+              border: `1px solid ${room.tone}70`,
+              background: isSaved ? `${room.tone}22` : 'transparent',
+              color: isSaved ? room.tone : room.ink,
+              borderRadius: 4,
+              padding: '3px 8px',
+              fontSize: 10.5,
+              cursor: isSaved || saving ? 'default' : 'pointer',
+              whiteSpace: 'nowrap',
             }}
           >
-            进入 {room.visual} →
-          </div>
+            {isSaved ? '✓ 已入本周规划' : saving ? '写入中…' : '+ 转入本周规划'}
+          </button>
+        ) : (
+          <span style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 11, color: room.tone }}>
+            进入 {room.room} →
+          </span>
         )}
       </div>
     </div>
