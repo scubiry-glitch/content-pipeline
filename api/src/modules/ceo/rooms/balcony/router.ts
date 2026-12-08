@@ -19,6 +19,8 @@ import {
 import { getLatestThreeQuestions } from './threeQuestionsRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
+import { planningPeriod } from '../../planning/calendar.js';
+import { buildFeishuWeeklyBalconyCard } from '../../planning/feishuPush.js';
 
 export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function balconyRoutes(fastify: FastifyInstance) {
@@ -46,6 +48,22 @@ export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
         scopeKind: 'library',
         metadata: { source: 'manual', force: force === true },
       });
+    });
+
+    // 周末/周五阳台反思提醒卡片预览（零外发、不触发 LLM，供飞书主动触达预览）
+    fastify.post('/reflection-reminder/preview', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const { appBaseUrl } = (request.body ?? {}) as { appBaseUrl?: string | null };
+      const audit = await getLatestThreeQuestions(engine.deps.db, wsId);
+      const { weekStart } = planningPeriod(new Date().toISOString());
+      const questions = Array.isArray(audit?.questions) ? audit.questions : [];
+      const card = buildFeishuWeeklyBalconyCard({
+        weekStart,
+        headline: audit?.headline ?? null,
+        questions,
+        appBaseUrl: appBaseUrl ?? process.env.APP_PUBLIC_BASE_URL ?? null,
+      });
+      return { ok: true, weekStart, questionCount: questions.length, card };
     });
 
     fastify.get('/reflections', async (request) => {

@@ -109,7 +109,12 @@ function normalizeItem(kind: NodeKey, it: any, refs0: RefMap, unknownRefs: strin
     }
     case 'commitments': {
       const due = str(it?.due);
-      return { ...base, text: str(it?.text ?? it?.what), owner: nr(it?.owner ?? it?.who), due: /^\d{4}-\d{2}-\d{2}/.test(due) ? due.slice(0, 10) : null };
+      const cleanDue = /^\d{4}-\d{2}-\d{2}/.test(due)
+        ? due.slice(0, 10)
+        : due && !/^(null|none|无|待定|未定|n\/a)$/i.test(due)
+          ? due.slice(0, 40)
+          : null;
+      return { ...base, text: str(it?.text ?? it?.what), owner: nr(it?.owner ?? it?.who), due: cleanDue };
     }
     case 'assumptions': {
       const g = str(it?.evidenceGrade).toUpperCase();

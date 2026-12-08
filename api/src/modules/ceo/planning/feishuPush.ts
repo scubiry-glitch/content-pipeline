@@ -19,10 +19,56 @@ import {
   type EgressItem,
 } from '../../../kernel/index.js';
 import type { PlanningBundle } from './types.js';
+import { getRoomsPulse, type RoomsPulseResult } from '../rooms/pulse.js';
 
 const execFileAsync = promisify(execFile);
 
 export const CEO_DAILY_PUSHED_EVENT = 'ceo.planning.daily_pushed';
+
+const ROOM_CN_LABELS: Record<string, string> = {
+  compass: '罗盘',
+  boardroom: '董事会',
+  tower: '指挥塔',
+  'war-room': '作战室',
+  situation: '态势室',
+  balcony: '阳台',
+};
+
+export interface HardestRoomChallenge {
+  room: string;
+  roomLabel: string;
+  featureName: string;
+  headline: string;
+  topQuestion?: string | null;
+  highSeverityCount?: number;
+}
+
+/** 从六室脉冲中挑选 1 条最刺眼、尚未在规划台收口的房间追问（供晨间飞书卡附带） */
+export function pickHardestRoomChallenge(pulse: RoomsPulseResult | null | undefined): HardestRoomChallenge | null {
+  if (!pulse?.rooms) return null;
+  const doneSet = new Set(pulse.doneSourceKeys ?? []);
+  const candidates = Object.values(pulse.rooms)
+    .filter((item) => {
+      if (!item?.headline) return false;
+      const key = item.rowId ? `room.${item.room}:${item.rowId}` : `room.${item.room}:latest`;
+      return !doneSet.has(key);
+    })
+    .sort((a, b) => {
+      if (b.highSeverityCount !== a.highSeverityCount) return b.highSeverityCount - a.highSeverityCount;
+      if (b.findingCount !== a.findingCount) return b.findingCount - a.findingCount;
+      return (b.topQuestion ? 1 : 0) - (a.topQuestion ? 1 : 0);
+    });
+  const top = candidates[0];
+  if (!top || !top.headline) return null;
+  return {
+    room: top.room,
+    roomLabel: ROOM_CN_LABELS[top.room] ?? top.room,
+    featureName: top.featureName,
+    headline: top.headline,
+    topQuestion: top.topQuestion ?? null,
+    highSeverityCount: top.highSeverityCount,
+  };
+}
 
 export interface FeishuPushOptions {
   workspaceId: string;
@@ -37,6 +83,7 @@ export interface FeishuPushOptions {
   confirmationHash?: string;
   scopeId?: string|null;
   reportModel?: FocusModel;
+  hardestRoomChallenge?: HardestRoomChallenge | null;
   useLarkCli?: boolean;
   larkCliBin?: string;
   destinationLabel?: string | null;
@@ -85,7 +132,12 @@ export function collectBundleEgressItems(bundle: PlanningBundle): EgressItem[] {
 
 export function buildFeishuDailyFocusCard(
   bundle: PlanningBundle,
-  opts: { appBaseUrl?: string | null; timezoneLabel?: string; report?: Awaited<ReturnType<typeof dailyFocusReport>> } = {},
+  opts: {
+    appBaseUrl?: string | null;
+    timezoneLabel?: string;
+    report?: Awaited<ReturnType<typeof dailyFocusReport>>;
+    hardestRoomChallenge?: HardestRoomChallenge | null;
+  } = {},
 ): Record<string, unknown> {
   const tz = opts.timezoneLabel ?? 'Australia/Sydney';
   const dateLabel = planningDay(bundle.generatedAt);
@@ -107,6 +159,22 @@ export function buildFeishuDailyFocusCard(
     { tag: 'div', text: { tag: 'lark_md', content: [opts.report?.headline,bundle.weeklyReview.headline].filter(Boolean).join('\n') } },
     { tag: 'hr' },
     { tag: 'div', text: { tag: 'lark_md', content: focusLines.join('\n\n') } },
+  ];
+
+  if (opts.hardestRoomChallenge?.headline) {
+    const ch = opts.hardestRoomChallenge;
+    const challengeLines = [
+      `**🔥 六室最刺眼追问 · ${ch.roomLabel}（${ch.featureName}）**`,
+      `- ${ch.headline}`,
+      ...(ch.topQuestion ? [`- 追问：${ch.topQuestion}`] : []),
+    ];
+    elements.push(
+      { tag: 'hr' },
+      { tag: 'div', text: { tag: 'lark_md', content: challengeLines.join('\n') } },
+    );
+  }
+
+  elements.push(
     { tag: 'hr' },
     {
       tag: 'note',
@@ -117,7 +185,7 @@ export function buildFeishuDailyFocusCard(
         },
       ],
     },
-  ];
+  );
 
   if (opts.appBaseUrl) {
     const clean = opts.appBaseUrl.replace(/\/$/, '');
@@ -140,6 +208,76 @@ export function buildFeishuDailyFocusCard(
       header: {
         title: { tag: 'plain_text', content: `每日焦点 · ${dateLabel}` },
         template: bundle.dailyFocus.some((f) => f.priority === 'P0') ? 'orange' : 'wathet',
+      },
+      elements,
+    },
+  };
+}
+
+/** 周末/周五阳台反思提醒卡片（把阳台「三个问题」主动推到用户面前，形成 3 分钟周反思节律） */
+export function buildFeishuWeeklyBalconyCard(opts: {
+  weekStart: string;
+  headline: string | null;
+  questions: Array<{ q?: string; question?: string; why?: string; basis?: string }>;
+  appBaseUrl?: string | null;
+}): Record<string, unknown> {
+  const qs = opts.questions
+    .map((item) => ({
+      q: String(item.q ?? item.question ?? '').trim(),
+      why: String(item.why ?? item.basis ?? '').trim(),
+    }))
+    .filter((item) => item.q.length > 0)
+    .slice(0, 3);
+
+  const qLines = qs.length > 0
+    ? qs.map((item, idx) => `**${idx + 1}. ${item.q}**${item.why ? `\n  - 依据：${item.why}` : ''}`)
+    : ['本周尚未生成苏格拉底三问，可先进入阳台房间留下一句本周反思。'];
+
+  const elements: Array<Record<string, unknown>> = [
+    {
+      tag: 'div',
+      text: {
+        tag: 'lark_md',
+        content: opts.headline
+          ? `**本周阳台观察**：${opts.headline}`
+          : '**本周阳台反思**：花 3 分钟，只回答眼前最让你停顿的一问。',
+      },
+    },
+    { tag: 'hr' },
+    { tag: 'div', text: { tag: 'lark_md', content: qLines.join('\n\n') } },
+    { tag: 'hr' },
+    {
+      tag: 'note',
+      elements: [
+        {
+          tag: 'plain_text',
+          content: `周起始：${opts.weekStart} · 写完一句话反思，下周阳台与规划台会自动接续`,
+        },
+      ],
+    },
+  ];
+
+  if (opts.appBaseUrl) {
+    const clean = opts.appBaseUrl.replace(/\/$/, '');
+    elements.push({
+      tag: 'action',
+      actions: [
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '去阳台回答这一问 →' },
+          type: 'primary',
+          url: `${clean}/ceo/internal/ceo/balcony`,
+        },
+      ],
+    });
+  }
+
+  return {
+    msg_type: 'interactive',
+    card: {
+      header: {
+        title: { tag: 'plain_text', content: `周末阳台 · 三个问题（${opts.weekStart}）` },
+        template: 'indigo',
       },
       elements,
     },
@@ -238,7 +376,14 @@ export async function pushDailyFocusToFeishu(
   if (opts.expectedRef && selected?.ref !== opts.expectedRef)
     throw new DailyPushError(409, '日报目的地已变更，请刷新后再发送');
   const report = bound || opts.reportModel ? await dailyFocusReport(opts.bundle, opts.reportModel) : undefined;
-  const card = buildFeishuDailyFocusCard(opts.bundle, { appBaseUrl: opts.appBaseUrl, report });
+  const hardestRoomChallenge = opts.hardestRoomChallenge !== undefined
+    ? opts.hardestRoomChallenge
+    : await getRoomsPulse(db, opts.workspaceId).then(pickHardestRoomChallenge).catch(() => null);
+  const card = buildFeishuDailyFocusCard(opts.bundle, {
+    appBaseUrl: opts.appBaseUrl,
+    report,
+    hardestRoomChallenge,
+  });
   const address = selected?.address;
   const chatId = bound
     ? (address && 'chatId' in address ? address.chatId : '')

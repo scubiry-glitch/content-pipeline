@@ -39,6 +39,8 @@ export interface RoomsPulseResult {
   weekStart: string;
   plannedCount: number;
   savedSourceKeys: string[];
+  /** 近 14 天已在规划台标为 done 的 source_key（反向闭环：首页/房间展示“已收口”） */
+  doneSourceKeys: string[];
   prismComputedAt: string | null;
   rooms: Record<RoomId, RoomPulseItem>;
 }
@@ -134,16 +136,26 @@ export async function getRoomsPulse(
     }),
   );
 
-  // 3. 本周规划台已入项（用于首页/规划台展示“已纳入本周”）
+  // 3. 本周规划台已入项 + 近 14 天已办结项（反向闭环）
   let savedSourceKeys: string[] = [];
+  let doneSourceKeys: string[] = [];
   try {
     const ag = await db.query(
-      `SELECT source_key FROM ceo_planning_items
-        WHERE week_start = $2::date
+      `SELECT source_key, state, week_start::text AS wk
+         FROM ceo_planning_items
+        WHERE (week_start = $2::date OR (state = 'done' AND week_start >= ($2::date - INTERVAL '14 days')))
           AND ($1::uuid IS NULL OR workspace_id = $1::uuid)`,
       [workspaceId, weekStart],
     );
-    savedSourceKeys = ag.rows.map((r: any) => String(r.source_key));
+    const savedSet = new Set<string>();
+    const doneSet = new Set<string>();
+    for (const r of ag.rows as any[]) {
+      const k = String(r.source_key);
+      if (r.wk == null || String(r.wk).slice(0, 10) === weekStart) savedSet.add(k);
+      if (r.state === 'done') doneSet.add(k);
+    }
+    savedSourceKeys = [...savedSet];
+    doneSourceKeys = [...doneSet];
   } catch { /* ignore */ }
 
   const rooms = {} as Record<RoomId, RoomPulseItem>;
@@ -156,6 +168,7 @@ export async function getRoomsPulse(
     weekStart,
     plannedCount: savedSourceKeys.length,
     savedSourceKeys,
+    doneSourceKeys,
     prismComputedAt: prismRow?.computed_at ? new Date(prismRow.computed_at).toISOString() : null,
     rooms,
   };

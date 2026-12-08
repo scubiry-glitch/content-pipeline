@@ -53,7 +53,7 @@ export function RoomsChallengesStrip({
 
   if (rooms.length === 0) return null;
 
-  const savedKeys = new Set(agenda.map((a) => a.sourceKey));
+  const agendaByKey = new Map(agenda.map((a) => [a.sourceKey, a]));
 
   const addToAgenda = async (item: RoomPulseItem) => {
     if (!item.rowId || !item.headline) return;
@@ -103,7 +103,9 @@ export function RoomsChallengesStrip({
           {rooms.map((r) => {
             const meta = ROOM_META[r.room] ?? { label: r.room, icon: '•', tone: '#D9B88E' };
             const key = r.rowId ? `manual:${r.rowId}` : '';
-            const inAgenda = !!key && savedKeys.has(key);
+            const existing = key ? agendaByKey.get(key) : undefined;
+            const isDone = existing?.state === 'done';
+            const inAgenda = !!existing;
             return (
               <div
                 key={r.room}
@@ -150,16 +152,16 @@ export function RoomsChallengesStrip({
                       disabled={inAgenda || busyKey === key}
                       onClick={() => void addToAgenda(r)}
                       style={{
-                        border: `1px solid ${meta.tone}60`,
-                        background: inAgenda ? `${meta.tone}22` : 'transparent',
-                        color: inAgenda ? meta.tone : '#F4EEE1',
+                        border: `1px solid ${isDone ? 'rgba(110,231,183,0.55)' : `${meta.tone}60`}`,
+                        background: isDone ? 'rgba(16,185,129,0.16)' : inAgenda ? `${meta.tone}22` : 'transparent',
+                        color: isDone ? '#6ee7b7' : inAgenda ? meta.tone : '#F4EEE1',
                         borderRadius: 4,
                         padding: '3px 9px',
                         fontSize: 11,
                         cursor: inAgenda || busyKey === key ? 'default' : 'pointer',
                       }}
                     >
-                      {inAgenda ? '✓ 已在本周议程' : busyKey === key ? '加入中…' : '+ 纳入本周议程'}
+                      {isDone ? '✓ 已收口' : inAgenda ? '✓ 已在本周议程' : busyKey === key ? '加入中…' : '+ 纳入本周议程'}
                     </button>
                   </div>
                 )}

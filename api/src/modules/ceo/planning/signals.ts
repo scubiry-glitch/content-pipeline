@@ -11,7 +11,7 @@ export type Signal = Omit<DailyFocusItem, 'rank' | 'basisChanged' | 'basisNotice
   actionability?: number;
 };
 
-const PLACEHOLDER_OWNER_RE = /^(说话人|Speaker|未知|匿名|待定|挂名|待确认)/i;
+const PLACEHOLDER_OWNER_RE = /^(说话人|Speaker|未知|匿名|待定|挂名|待确认|机主|全团队|双方)/i;
 
 export function isPlaceholderOwnerName(name?: string | null): boolean {
   const s = (name ?? '').trim();

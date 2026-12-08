@@ -137,7 +137,7 @@ export async function listBlockers(
     return {
       items: r.rows.map((row) => {
         const rawOwner = String(row.owner_name ?? '').trim();
-        const ownerLabel = !rawOwner || /^(说话人|Speaker|未知)/.test(rawOwner) ? '未具名（待认领）' : rawOwner;
+        const ownerLabel = !rawOwner || /^(说话人|Speaker|未知|机主|全团队|双方)/.test(rawOwner) ? '未具名（待认领）' : rawOwner;
         const dueNote = row.due_at ? `截止 ${new Date(row.due_at).toISOString().slice(0, 10)}` : '无截止日';
         return {
           id: String(row.id ?? ''),

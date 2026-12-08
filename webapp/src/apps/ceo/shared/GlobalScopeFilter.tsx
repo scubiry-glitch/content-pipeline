@@ -69,38 +69,7 @@ export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light'
         }
         setScopes(merged);
         setLoading(false);
-
-        // 首屏自动套用最丰富的 scope —
-        // 仅当：URL 没有 ?scopes 参数 + localStorage 还没记录过自动套用
-        const urlHasScopes = !!params.get('scopes');
-        const alreadyPicked =
-          typeof window !== 'undefined' && window.localStorage.getItem(AUTO_PICK_SENTINEL_KEY);
-        if (urlHasScopes || alreadyPicked) return;
-
-        try {
-          // 优先用 /default-scopes (PREFERRED_SCOPE_NAMES 精确匹配，全部命中才返回)
-          // 没命中再回退动态推荐
-          const r = await fetch('/api/v1/ceo/default-scopes');
-          if (!r.ok) return;
-          const data = (await r.json()) as {
-            items?: Array<{ id: string; name: string; score: number }>;
-            mode?: 'preferred' | 'recommended' | 'empty';
-          };
-          const picks = data.items ?? [];
-          if (cancelled || picks.length === 0) return;
-          const ids = picks.map((p) => p.id).join(',');
-          const next = new URLSearchParams(params);
-          next.set('scopes', ids);
-          setParams(next, { replace: true });
-          window.localStorage.setItem(AUTO_PICK_SENTINEL_KEY, '1');
-          const summary = picks.map((p) => p.name).join(' + ');
-          const prefix = data.mode === 'preferred' ? '已默认选中部署偏好组合' : `已默认选中素材最丰富的 ${picks.length} 个 scope`;
-          setAutoPickHint(`${prefix}: ${summary}`);
-          // 6s 后淡出提示
-          window.setTimeout(() => !cancelled && setAutoPickHint(null), 6000);
-        } catch {
-          /* 推荐失败不影响首屏可用性 */
-        }
+        // 不再首次自动强选旧部署偏好 scope（避免把贵阳旅居/江苏银行等最新活跃业务挡在视野外）；默认保持「全部 scope」。
       })
       .catch(() => !cancelled && setLoading(false));
     return () => {
@@ -216,6 +185,11 @@ export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light'
           {expanded ? '▾ 收起 scope' : '▸ 范围筛选'}
         </button>
         <span style={{ color: isLight ? 'rgba(26,46,61,0.68)' : 'rgba(232,227,216,0.55)', fontSize: 10.5 }}>{summary}</span>
+        {selected.size > 0 && (
+          <span style={{ color: isLight ? 'rgba(26,46,61,0.52)' : 'rgba(232,227,216,0.42)', fontSize: 10 }}>
+            · 仅筛下方明细（顶部 ⓪ 标志审查为全工作区视角）
+          </span>
+        )}
         {autoPickHint && (
           <span
             style={{

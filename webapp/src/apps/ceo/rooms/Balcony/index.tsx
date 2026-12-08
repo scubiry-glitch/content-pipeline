@@ -10,7 +10,7 @@ import {
   SELF_PROMISES,
   TIME_ROI,
 } from './_balconyFixtures';
-import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
+import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
@@ -327,9 +327,7 @@ export function Balcony() {
         <path d="M 0 200 Q 300 150 600 180 T 1200 170 L 1200 200 L 0 200 Z" fill="#9A856B" />
       </svg>
 
-      <GlobalScopeFilter />
-
-      {/* 顶部返回与新鲜度条：走正常文档流，不与范围筛选条重叠 */}
+      {/* 顶部返回与新鲜度条：阳台是 CEO 个人全工作区反思空间，不挂多项目 ScopeFilter */}
       <div
         style={{
           display: 'flex',
