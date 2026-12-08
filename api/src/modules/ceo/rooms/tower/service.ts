@@ -16,8 +16,9 @@ import { wsFilterClause } from '../../shared/wsFilter.js';
 export async function listCommitmentsByStatus(
   deps: CeoEngineDeps,
   workspaceId: string | null,
-  filter: { scopeId?: string; status?: string },
-): Promise<{ items: any[]; source: 'mn' | 'empty' }> {
+  filter: { scopeId?: string; status?: string; windowDays?: number; includeHistory?: boolean },
+): Promise<{ items: any[]; historicalCount: number; windowDays: number; source: 'mn' | 'empty' }> {
+  const windowDays = filter.includeHistory ? 0 : (filter.windowDays ?? 60);
   try {
     const where: string[] = [];
     const params: any[] = [];
@@ -32,24 +33,57 @@ export async function listCommitmentsByStatus(
       params.push(states);
       where.push(`c.state = ANY($${params.length}::text[])`);
     }
+    if (filter.scopeId) {
+      params.push([filter.scopeId]);
+      where.push(`c.scope_ids && $${params.length}::uuid[]`);
+    }
     params.push(workspaceId);
-    where.push(wsFilterClause(params.length, 'c.workspace_id'));
-    const r = await deps.db.query(
-      `SELECT c.id::text, c.meeting_id::text AS source_meeting_id,
-              c.text AS what, c.due_at, c.state, c.created_at,
-              p.id::text AS owner_personId,
-              c.owner_name,
-              p.role AS owner_personRole,
-              a.title AS source_meeting_title,
-              EXTRACT(DAY FROM (NOW() - c.due_at))::int AS days_overdue_raw
-         FROM v_commitment_ledger c
-         LEFT JOIN mn_people p ON p.id = c.person_id
-         LEFT JOIN assets a ON a.id = c.meeting_id::text
-        WHERE ${where.join(' AND ')}
-        ORDER BY c.due_at NULLS LAST, c.created_at DESC
-        LIMIT 100`,
-      params,
-    );
+    const wsIdx = params.length;
+    where.push(wsFilterClause(wsIdx, 'c.workspace_id'));
+
+    const baseWhere = where.join(' AND ');
+    const windowClause =
+      windowDays > 0
+        ? ` AND (COALESCE(m.meeting_date, c.created_at) >= NOW() - make_interval(days => $${params.length + 1}::int) OR c.due_at >= NOW() - INTERVAL '30 days')`
+        : '';
+    const queryParams = windowDays > 0 ? [...params, windowDays] : params;
+
+    const [r, histRes] = await Promise.all([
+      deps.db.query(
+        `SELECT c.id::text, c.meeting_id::text AS source_meeting_id,
+                c.text AS what, c.due_at, c.state,
+                COALESCE(m.meeting_date, c.created_at) AS created_at,
+                p.id::text AS owner_personId,
+                c.owner_name,
+                p.role AS owner_personRole,
+                COALESCE(m.title, a.title) AS source_meeting_title,
+                CASE WHEN c.due_at IS NOT NULL AND c.due_at < NOW()
+                     THEN EXTRACT(DAY FROM (NOW() - c.due_at))::int ELSE 0 END AS days_overdue_raw
+           FROM v_commitment_ledger c
+           LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
+           LEFT JOIN mn_people p ON p.id = c.person_id
+           LEFT JOIN assets a ON a.id = c.meeting_id::text
+          WHERE ${baseWhere}${windowClause}
+          ORDER BY COALESCE(m.meeting_date, c.created_at) DESC NULLS LAST, c.due_at NULLS LAST
+          LIMIT 120`,
+        queryParams,
+      ),
+      windowDays > 0
+        ? deps.db
+            .query(
+              `SELECT COUNT(*)::int AS n
+                 FROM v_commitment_ledger c
+                 LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
+                WHERE ${baseWhere}
+                  AND c.state <> 'done' AND c.state <> 'cancelled'
+                  AND COALESCE(m.meeting_date, c.created_at) < NOW() - make_interval(days => $${params.length + 1}::int)
+                  AND (c.due_at IS NULL OR c.due_at < NOW() - INTERVAL '30 days')`,
+              queryParams,
+            )
+            .catch(() => ({ rows: [{ n: 0 }] }))
+        : Promise.resolve({ rows: [{ n: 0 }] }),
+    ]);
+
     const items = r.rows.map((row) => ({
       id: row.id,
       owner_name: row.owner_name,
@@ -60,47 +94,60 @@ export async function listCommitmentsByStatus(
       beneficiary_personRole: null,
       what: row.what,
       due_at: row.due_at,
+      created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
       days_overdue: Math.max(0, Number(row.days_overdue_raw ?? 0)),
       status: row.state,
       source_meeting_id: row.source_meeting_id,
       source_meeting_title: row.source_meeting_title ?? null,
     }));
-    return { items, source: 'mn' };
+    const historicalCount = Number(histRes.rows[0]?.n ?? 0);
+    return { items, historicalCount, windowDays, source: 'mn' };
   } catch {
-    return { items: [], source: 'empty' };
+    return { items: [], historicalCount: 0, windowDays, source: 'empty' };
   }
 }
 
 export async function listBlockers(
   deps: CeoEngineDeps,
   workspaceId: string | null,
-  _scopeId?: string,
+  scopeId?: string,
+  opts: { windowDays?: number } = {},
 ): Promise<{
-  items: Array<{ name: string; days: number; text: string; warn: boolean; ownerPersonId: string | null }>;
+  items: Array<{ id: string; name: string; days: number; text: string; warn: boolean; ownerPersonId: string | null }>;
 }> {
-  // 卡点定义：超过 14 天未更新的 in_progress (mn 用 state='on_track'/'at_risk') 承诺
+  // 卡点定义：近 90 天内产生、且已超期或停滞超过 14 天的活跃承诺（排除半年前未清理的陈年积压占坑）
+  const windowDays = opts.windowDays ?? 90;
   try {
     const r = await deps.db.query(
-      `SELECT c.text AS what, c.person_id::text AS owner_person_id,
+      `SELECT c.id::text AS id, c.text AS what, c.person_id::text AS owner_person_id,
               c.owner_name,
-              c.due_at, c.created_at,
-              EXTRACT(DAY FROM (NOW() - COALESCE(c.due_at, c.created_at)))::int AS days_late
+              c.due_at, COALESCE(m.meeting_date, c.created_at) AS eff_at,
+              EXTRACT(DAY FROM (NOW() - COALESCE(c.due_at, m.meeting_date, c.created_at)))::int AS days_late
          FROM v_commitment_ledger c
-        WHERE c.state IN ('on_track','at_risk')
-          AND COALESCE(c.due_at, c.created_at) < NOW() - INTERVAL '14 days'
+         LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
+        WHERE c.state IN ('on_track','at_risk','slipped')
+          AND ($2::uuid[] IS NULL OR c.scope_ids && $2::uuid[])
+          AND COALESCE(m.meeting_date, c.created_at) >= NOW() - make_interval(days => $3::int)
+          AND COALESCE(c.due_at, m.meeting_date, c.created_at) < NOW() - INTERVAL '14 days'
           AND ${wsFilterClause(1, 'c.workspace_id')}
-        ORDER BY days_late DESC NULLS LAST
+        ORDER BY (c.due_at IS NOT NULL AND c.due_at < NOW()) DESC, days_late DESC NULLS LAST
         LIMIT 8`,
-      [workspaceId],
+      [workspaceId, scopeId ? [scopeId] : null, windowDays],
     );
     return {
-      items: r.rows.map((row) => ({
-        name: row.what,
-        days: Number(row.days_late ?? 0),
-        text: `${row.owner_name ?? '?'} → ?`,
-        warn: Number(row.days_late ?? 0) >= 28,
-        ownerPersonId: row.owner_person_id ?? null,
-      })),
+      items: r.rows.map((row) => {
+        const rawOwner = String(row.owner_name ?? '').trim();
+        const ownerLabel = !rawOwner || /^(说话人|Speaker|未知)/.test(rawOwner) ? '未具名（待认领）' : rawOwner;
+        const dueNote = row.due_at ? `截止 ${new Date(row.due_at).toISOString().slice(0, 10)}` : '无截止日';
+        return {
+          id: String(row.id ?? ''),
+          name: row.what,
+          days: Math.max(0, Number(row.days_late ?? 0)),
+          text: `${ownerLabel} · ${dueNote}`,
+          warn: Number(row.days_late ?? 0) >= 28,
+          ownerPersonId: row.owner_person_id ?? null,
+        };
+      }),
     };
   } catch {
     return { items: [] };
@@ -195,9 +242,9 @@ export async function getTowerDashboard(
   return {
     question: '谁欠谁什么? 卡在哪?',
     metric: {
-      label: '责任清晰度',
+      label: '责任清晰度（真人+死线）',
       value: `${(responsibilityClarity * 100).toFixed(0)}%`,
-      delta: '本周',
+      delta: '近90天',
     },
     responsibilityClarity,
     commitmentStats: stats,
@@ -294,6 +341,7 @@ export async function getDeficit(
   filter: { userId?: string; workspaceId?: string | null },
 ): Promise<{
   weekStart: string;
+  stale: boolean;
   energyGauge: { value: number; label: string; color: string };
   metrics: Array<{ key: string; actual: number; budget: number; unit: string; status: string; delta: string }>;
 }> {
@@ -309,7 +357,11 @@ export async function getDeficit(
     [userId, wsId],
   );
   const row = r.rows[0];
-  const weekStart = row?.week_start ? String(row.week_start).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const weekDate = row?.week_start ? new Date(row.week_start) : null;
+  const weekStart = weekDate && Number.isFinite(weekDate.getTime())
+    ? weekDate.toISOString().slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+  const stale = !weekDate || (Date.now() - weekDate.getTime() > 14 * 86_400_000);
 
   const total = Number(row?.total_hours ?? 0);
   const deep = Number(row?.deep_focus_hours ?? 0);
@@ -339,7 +391,8 @@ export async function getDeficit(
 
   return {
     weekStart,
-    energyGauge: { value: energy, label, color },
+    stale,
+    energyGauge: { value: energy, label: stale ? '数据已过期' : label, color: stale ? '#8A8170' : color },
     metrics: [
       {
         key: '本周工时',

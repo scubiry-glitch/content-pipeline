@@ -20,6 +20,11 @@ export interface BlindspotL5Topic {
   lastActiveAt: string;
 }
 
+export interface BlindspotStrategicLine {
+  name: string;
+  kind: 'main' | 'branch' | 'drift' | string;
+}
+
 export interface BlindspotFacts {
   windowWeeks: number;
   asOfDate: string;
@@ -31,6 +36,8 @@ export interface BlindspotFacts {
   kbTopics: KbExternalTopic[];
   meetings: BlindspotMeeting[];
   l5Topics: BlindspotL5Topic[];
+  /** 当前工作区激活的战略主线/支线，用于校准外部议题相关度 */
+  strategicLines?: BlindspotStrategicLine[];
 }
 
 export type CoverageStatus = 'blindspot' | 'underdiscussed' | 'covered';
@@ -283,13 +290,90 @@ export function buildBlindspotRadar(
   };
 }
 
-/** 输入指纹：外部议题集、近 N 周会议 id、L5 议题 id 不变 → 跳过模型调用 */
+/** 输入指纹：外部议题集、近 N 周会议 id、L5 议题 id、战略主线不变 → 跳过模型调用 */
 export function blindspotMemberHash(facts: BlindspotFacts): string {
   const canon = JSON.stringify({
     k: facts.kbTopics.map((t) => `${t.topic}:${t.docCount}:${t.latestDate}`).sort(),
     m: facts.meetings.map((m) => m.id).sort(),
     l: facts.l5Topics.map((s) => `${s.id}:${s.mentionCount}`).sort(),
+    s: (facts.strategicLines ?? []).map((x) => `${x.kind}:${x.name}`).sort(),
     w: facts.windowWeeks,
   });
   return createHash('sha256').update(canon).digest('hex');
+}
+
+export interface BlindspotQuestionsPayload {
+  headline: string | null;
+  questions: Array<{ q: string; finding: string }>;
+}
+
+/**
+ * 确定性守卫：防止 LLM 在 headline / questions 中夸大盲区数量（例如实际 totalBlindspots=2 却写成 "12+ 个议题零讨论"）
+ * 或编造不存在的外部议题。返回所有违规描述；空数组表示通过。
+ */
+export function validateBlindspotOutput(
+  parsed: BlindspotQuestionsPayload | null,
+  radar: BlindspotRadar,
+): string[] {
+  if (!parsed) return ['输出不是合法 JSON'];
+  const errors: string[] = [];
+  const headline = (parsed.headline ?? '').trim();
+  if (!headline) {
+    errors.push('缺少 headline');
+  } else if (headline.length > 60) {
+    errors.push(`headline 超过 60 字（实际 ${headline.length} 字）`);
+  }
+
+  const maxClaimedBlindspots = Math.max(radar.totals.totalBlindspots, radar.blindspots.length);
+  // 检测 "12+个议题零讨论" / "15个盲区" / "10个零讨论议题" 等夸大表述
+  const countPatterns = [
+    /(\d+)\s*\+?\s*(?:个|项)\s*(?:外部|高相关|关键)?(?:议题|盲区|方向|主题)[^，。；]{0,10}(?:零讨论|未讨论|缺席|空白|盲区)/g,
+    /(\d+)\s*\+?\s*(?:个|项)\s*(?:外部|高相关)?盲区/g,
+  ];
+  const textsToCheck = [headline, ...parsed.questions.map((x) => x.q)];
+  for (const txt of textsToCheck) {
+    for (const pat of countPatterns) {
+      pat.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = pat.exec(txt)) !== null) {
+        const claimed = Number(m[1]);
+        if (Number.isFinite(claimed) && claimed > maxClaimedBlindspots) {
+          errors.push(
+            `文本声称 "${m[0]}"（${claimed}），但实际检出的相关盲区/偏浅议题仅 ${radar.totals.totalBlindspots} 项盲区 / ${radar.blindspots.length} 项合计`,
+          );
+        }
+      }
+    }
+  }
+
+  if (parsed.questions.length === 0) {
+    errors.push('至少需要 1 个尖锐问题');
+  } else {
+    const topicNames = radar.blindspots.map((b) => b.topic.toLowerCase()).filter(Boolean);
+    for (let i = 0; i < parsed.questions.length; i++) {
+      const q = parsed.questions[i].q;
+      const lower = q.toLowerCase();
+      const hasTopic = topicNames.some((t) => lower.includes(t));
+      const hasDigit = /\d/.test(q);
+      if (!hasTopic && !hasDigit) {
+        errors.push(`第 ${i + 1} 个问题缺少具体盲区议题名或量化数字锚点`);
+      }
+    }
+  }
+
+  return errors;
+}
+
+/** 当 LLM 校验二次失败时的确定性真实标题兜底（100% 源自 radar.totals） */
+export function buildDeterministicHeadline(radar: BlindspotRadar): string {
+  const topNames = radar.blindspots.slice(0, 2).map((b) => `「${b.topic}」`).join('、');
+  const blindCnt = radar.totals.totalBlindspots;
+  const gapCnt = radar.blindspots.length;
+  if (blindCnt > 0 && topNames) {
+    return `${radar.totals.uniqueExternalDocs}份研报对照${radar.totals.meetingsAnalyzed}场会：${blindCnt}项相关盲区（${topNames}）未上会桌`;
+  }
+  if (gapCnt > 0 && topNames) {
+    return `${radar.totals.uniqueExternalDocs}份研报对照${radar.totals.meetingsAnalyzed}场会：${gapCnt}项议题（${topNames}）讨论深度不足`;
+  }
+  return `近${radar.windowWeeks}周${radar.totals.meetingsAnalyzed}场会已基本覆盖知识库高相关议题`;
 }

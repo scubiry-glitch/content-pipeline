@@ -50,8 +50,13 @@ export function createTowerRouter(engine: CeoEngine): FastifyPluginAsync {
 
     fastify.get('/commitments', async (request) => {
       const wsId = currentWorkspaceId(request);
-      const { scopeId, status } = (request.query ?? {}) as { scopeId?: string; status?: string };
-      return listCommitmentsByStatus(engine.deps, wsId, { scopeId, status });
+      const q = (request.query ?? {}) as { scopeId?: string; status?: string; windowDays?: string; includeHistory?: string };
+      return listCommitmentsByStatus(engine.deps, wsId, {
+        scopeId: q.scopeId,
+        status: q.status,
+        windowDays: q.windowDays ? Number(q.windowDays) : undefined,
+        includeHistory: q.includeHistory === '1' || q.includeHistory === 'true',
+      });
     });
 
     fastify.get('/blockers', async (request) => {

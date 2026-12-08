@@ -183,6 +183,27 @@ export async function failSandboxRun(
   );
 }
 
+/**
+ * 归档（软删除）一条 sandbox run，从列表隐藏。
+ */
+export async function archiveSandboxRun(
+  deps: CeoEngineDeps,
+  workspaceId: string | null,
+  sandboxId: string,
+): Promise<{ archived: boolean }> {
+  if (!workspaceId) throw new Error('workspace required for write');
+  const r = await deps.db.query(
+    `UPDATE ceo_sandbox_runs
+        SET status = 'archived'
+      WHERE id = $1::uuid
+        AND workspace_id = $2::uuid
+        AND status <> 'archived'
+      RETURNING id::text`,
+    [sandboxId, workspaceId],
+  );
+  return { archived: r.rows.length > 0 };
+}
+
 function coerceRow(row: any): SandboxRun {
   return {
     id: row.id,

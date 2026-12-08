@@ -20,21 +20,29 @@ export async function computeCoverage(
   scopeId?: string,
 ): Promise<{ covered: number; total: number; missing: string[] }> {
   const present = new Set<string>();
+  let hasDerived = false;
   try {
     const derived = await listDerivedExternalStakeholders(deps.db as any, workspaceId, { scopeId, limit: 30 });
     for (const d of derived) present.add(d.kind);
+    hasDerived = derived.length > 0;
   } catch { /* mock db 或视图不可用时退回 ceo_stakeholders */ }
 
-  if (present.size === 0) {
+  // 合并手工维护的利益相关方（有推导数据时仅合并近 90 天活跃/新建的记录，与 listStakeholders 保持一致）
+  try {
+    const recentClause = hasDerived
+      ? `AND (created_at > NOW() - INTERVAL '90 days' OR last_signal_at > NOW() - INTERVAL '90 days')`
+      : '';
     const r = await deps.db.query(
       `SELECT DISTINCT kind
          FROM ceo_stakeholders
         WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+          ${recentClause}
           AND ${wsFilterClause(2)}`,
       [scopeId ?? null, workspaceId],
     );
     for (const row of r.rows) present.add(row.kind);
-  }
+  } catch { /* ignore */ }
+
   const missing = REQUIRED_KINDS.filter((k) => !present.has(k)).map((k) => KIND_LABELS[k] ?? k);
   return {
     covered: REQUIRED_KINDS.length - missing.length,

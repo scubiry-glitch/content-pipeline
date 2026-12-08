@@ -142,12 +142,13 @@ export async function getWarRoomDashboard(
     else verdict = '警告 — 团队回避真问题';
   }
 
-  // Sandbox 统计 (按 workspace 过滤)
+  // Sandbox 统计 (按 workspace 过滤，排除已归档)
   const sandboxStats = { draft: 0, running: 0, completed: 0, total: 0 };
   try {
     const r = await deps.db.query(
       `SELECT status, COUNT(*)::int AS n FROM ceo_sandbox_runs
         WHERE ${wsFilterClause(1)}
+          AND status <> 'archived'
         GROUP BY status`,
       [workspaceId],
     );

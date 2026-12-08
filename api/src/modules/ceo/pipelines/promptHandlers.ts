@@ -15,6 +15,7 @@ import { writeFileSync } from 'node:fs';
 import type { CeoEngineDeps, CeoLLMInvokeResult } from '../types.js';
 import { PROMPTS, loadPromptCtx, type PromptCtx, type PromptDef } from '../prompts/index.js';
 import { renderL3Context, resolveDecisionRef, matchDecisionByText } from '../prompts/l3Context.js';
+import { getCeoIdentity } from '../shared/identity.js';
 
 export interface PromptRunRow {
   id: string;
@@ -601,7 +602,13 @@ export async function handleBoardroomPromises(deps: CeoEngineDeps, run: PromptRu
 /** war-room-formation → ceo_formation_snapshots */
 export async function handleWarRoomFormation(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['war-room-formation'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
+  const identity = await getCeoIdentity(deps.db, run.workspace_id).catch(() => null);
+  const ctx = await loadPromptCtx(deps.db, {
+    scopeId: run.scope_id,
+    runId: run.id,
+    workspaceId: run.workspace_id,
+    extra: { ceoName: identity?.selfPersonName ?? 'CEO' },
+  });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
   // 本周一开始 (Mon = 1)

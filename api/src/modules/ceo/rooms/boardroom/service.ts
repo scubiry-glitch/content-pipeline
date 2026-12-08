@@ -76,8 +76,8 @@ export async function listDirectors(
 export async function listConcerns(
   deps: CeoEngineDeps,
   workspaceId: string | null,
-  filter: { directorId?: string; status?: string; scopeIds?: string[] },
-): Promise<{ items: any[] }> {
+  filter: { directorId?: string; status?: string; scopeIds?: string[]; includeResolved?: boolean },
+): Promise<{ items: any[]; counts: { pending: number; answered: number; superseded: number } }> {
   const where: string[] = [];
   const params: any[] = [];
   if (filter.directorId) {
@@ -87,6 +87,8 @@ export async function listConcerns(
   if (filter.status) {
     params.push(filter.status);
     where.push(`c.status = $${params.length}`);
+  } else if (!filter.includeResolved) {
+    where.push(`c.status = 'pending'`);
   }
   const ids = scopeIdsParam(filter.scopeIds);
   if (ids) {
@@ -95,19 +97,36 @@ export async function listConcerns(
   }
   params.push(workspaceId);
   where.push(wsFilterClause(params.length, 'c.workspace_id'));
-  const r = await deps.db.query(
-    `SELECT c.id::text, c.director_id::text, c.topic, c.status,
-            c.raised_count, c.raised_at, c.source_meeting_id::text,
-            c.resolution, c.resolved_at,
-            d.name AS director_name, d.role AS director_role
-       FROM ceo_director_concerns c
-       LEFT JOIN ceo_directors d ON d.id = c.director_id
-       WHERE ${where.join(' AND ')}
-       ORDER BY c.raised_at DESC
-       LIMIT 50`,
-    params,
-  );
-  return { items: r.rows };
+  const [r, cntRes] = await Promise.all([
+    deps.db.query(
+      `SELECT c.id::text, c.director_id::text, c.topic, c.status,
+              c.raised_count, c.raised_at, c.source_meeting_id::text,
+              c.resolution, c.resolved_at,
+              d.name AS director_name, d.role AS director_role
+         FROM ceo_director_concerns c
+         LEFT JOIN ceo_directors d ON d.id = c.director_id
+        WHERE ${where.join(' AND ')}
+        ORDER BY c.raised_at DESC
+        LIMIT 80`,
+      params,
+    ),
+    deps.db
+      .query(
+        `SELECT c.status, COUNT(*)::int AS n
+           FROM ceo_director_concerns c
+           LEFT JOIN ceo_directors d ON d.id = c.director_id
+          WHERE ($1::uuid[] IS NULL OR d.scope_id = ANY($1::uuid[]))
+            AND ${wsFilterClause(2, 'c.workspace_id')}
+          GROUP BY c.status`,
+        [ids, workspaceId],
+      )
+      .catch(() => ({ rows: [] as any[] })),
+  ]);
+  const counts = { pending: 0, answered: 0, superseded: 0 };
+  for (const row of cntRes.rows) {
+    if (row.status in counts) (counts as any)[row.status] = Number(row.n);
+  }
+  return { items: r.rows, counts };
 }
 
 export async function listBriefs(

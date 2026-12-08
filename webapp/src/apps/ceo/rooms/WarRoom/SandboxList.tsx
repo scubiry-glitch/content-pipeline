@@ -31,6 +31,7 @@ export function SandboxList() {
   const forceMock = useForceMock();
   const [rows, setRows] = useState<SandboxRow[] | null>(null);
   const [creating, setCreating] = useState(false);
+  const [archivingId, setArchivingId] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [topicInput, setTopicInput] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +81,23 @@ export function SandboxList() {
       setCreating(false);
     }
   }, [topicInput, nav]);
+
+  const handleArchive = useCallback(async (e: React.MouseEvent, id: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (archivingId) return;
+    setArchivingId(id);
+    try {
+      const res = await fetch(`/api/v1/ceo/war-room/sandbox/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setRows((prev) => (prev ? prev.filter((r) => r.id !== id) : prev));
+      }
+    } finally {
+      setArchivingId(null);
+    }
+  }, [archivingId]);
 
   // 用真实数据；forceMock=true 时显示 fixture (设计演示路径), 真空状态显示空提示
   // 之前 API 空 → fallback fixture, 但 fixture 都是 PE 基金假数据 (Halycon/Stellar),
@@ -156,22 +174,45 @@ export function SandboxList() {
               >
                 {s.topic}
               </div>
-              {tone && (
-                <span
-                  style={{
-                    fontFamily: 'var(--mono)',
-                    fontSize: 9,
-                    letterSpacing: 0.5,
-                    padding: '2px 8px',
-                    color: tone.ink,
-                    border: `1px solid ${tone.ink}55`,
-                    borderRadius: 99,
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {tone.label}
-                </span>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                {tone && (
+                  <span
+                    style={{
+                      fontFamily: 'var(--mono)',
+                      fontSize: 9,
+                      letterSpacing: 0.5,
+                      padding: '2px 8px',
+                      color: tone.ink,
+                      border: `1px solid ${tone.ink}55`,
+                      borderRadius: 99,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {tone.label}
+                  </span>
+                )}
+                {s.id && (
+                  <button
+                    type="button"
+                    title="归档移除此推演"
+                    disabled={archivingId === s.id}
+                    onClick={(e) => void handleArchive(e, s.id!)}
+                    style={{
+                      fontFamily: 'var(--mono)',
+                      fontSize: 10,
+                      lineHeight: 1,
+                      padding: '2px 6px',
+                      background: 'transparent',
+                      border: '1px solid rgba(245,217,217,0.18)',
+                      borderRadius: 3,
+                      color: 'rgba(245,217,217,0.45)',
+                      cursor: archivingId === s.id ? 'wait' : 'pointer',
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
             </div>
             <div
               style={{
@@ -311,9 +352,9 @@ function CreateModal({
             lineHeight: 1.6,
           }}
         >
-          描述要推演的决策主题。LLM 将基于关切雷达 + 战略主线生成 3 路径决策树 + 总评估。
+          描述要推演的决策主题。LLM 将基于近期会议分歧 + 战略主线生成 3 路径决策树 + 总评估。
           <br />
-          示例: "Q3 LP 大会前是否调整 Stellar 估值锚?"
+          示例: "贵阳旅居一期上线前，是否先开放商家自主入驻？"
         </p>
         <textarea
           value={topicInput}

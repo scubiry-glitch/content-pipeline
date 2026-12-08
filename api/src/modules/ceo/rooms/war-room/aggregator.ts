@@ -39,11 +39,14 @@ export async function classifyConflicts(
     // 视图不可用 — 跳过
   }
 
-  // 2) 会议里被明确说出来的分歧（mn_tensions）计为建设性冲突。
-  //    judgments.domain 基本不含 build/disagreement 标签，没有这一项 team 棱镜只剩沉默信号。
+  // 2) 会议里被明确说出来的分歧（mn_tensions）按烈度分流：
+  //    intensity >= 0.8 计为高烈度/破坏性张力（destructive），< 0.8 计为建设性交锋（build）。
+  //    judgments.domain 基本不含 build/emotional 标签，按烈度分流才能给出真实的破坏性信号读数。
   try {
     const r = await deps.db.query(
-      `SELECT COUNT(*)::int AS n
+      `SELECT
+          SUM(CASE WHEN COALESCE(t.intensity, 0.5) >= 0.8 THEN 1 ELSE 0 END)::int AS high_intensity,
+          SUM(CASE WHEN COALESCE(t.intensity, 0.5) < 0.8 THEN 1 ELSE 0 END)::int AS constructive
          FROM mn_tensions t
         WHERE ($1::uuid[] IS NULL OR t.scope_id = ANY($1::uuid[]) OR EXISTS (
                 SELECT 1 FROM mn_scope_members sm
@@ -52,7 +55,8 @@ export async function classifyConflicts(
           AND ${wsFilterClause(2, 't.workspace_id')}`,
       [scopeIds, workspaceId],
     );
-    build += Number(r.rows[0]?.n ?? 0);
+    build += Number(r.rows[0]?.constructive ?? 0);
+    destructive += Number(r.rows[0]?.high_intensity ?? 0);
   } catch {
     // mn_tensions 不可用 — 跳过
   }
