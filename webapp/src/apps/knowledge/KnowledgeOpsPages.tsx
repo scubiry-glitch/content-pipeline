@@ -2,6 +2,7 @@
 // A3.6 五类知识运营与详情页：文档节点、节点详情、路由/概念管理、入库进度、运行状况
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
@@ -26,6 +27,7 @@ const pageStyle = { padding: '24px 16px', maxWidth: 1320, margin: '0 auto' } as 
 
 /* ---------- 1. 文档节点页 (/knowledge/documents) ---------- */
 export function DocumentsPage() {
+  const { basePath } = useKnowledgeShell();
   const { workspaceId } = useWorkspaceContext();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
@@ -105,7 +107,7 @@ export function DocumentsPage() {
         <DocumentsTableView
           items={visible}
           onTogglePin={handleTogglePin}
-          onOpenNode={(id) => navigate(`/knowledge/nodes/${encodeURIComponent(id)}?kind=document`)}
+          onOpenNode={(id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=document`)}
         />
       )}
     </div>
@@ -114,6 +116,7 @@ export function DocumentsPage() {
 
 /* ---------- 2. 节点详情页 (/knowledge/nodes/:id?kind=...) ---------- */
 export function NodeDetailPage() {
+  const { basePath } = useKnowledgeShell();
   const { id } = useParams<{ id: string }>();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -164,7 +167,7 @@ export function NodeDetailPage() {
     <div style={pageStyle}>
       <KnowledgeNavBar />
       <div style={{ marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <Link to="/knowledge/documents" style={{ fontSize: 13, color: '#4b5563', textDecoration: 'none' }}>
+        <Link to={`${basePath}/documents`} style={{ fontSize: 13, color: '#4b5563', textDecoration: 'none' }}>
           ← 返回文档节点
         </Link>
         <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes/:id']} compact />
@@ -176,7 +179,7 @@ export function NodeDetailPage() {
         <NodeDetailView
           node={node}
           onTogglePin={node.kind === 'document' ? handleTogglePin : undefined}
-          onOpenStoryline={(lineKey) => navigate(`/knowledge/storylines/${encodeURIComponent(lineKey)}`)}
+          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
         />
       )}
     </div>

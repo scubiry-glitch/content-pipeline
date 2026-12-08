@@ -1,6 +1,7 @@
 // webapp/src/apps/knowledge/KnowledgeNavBar.tsx
-// App 2 知识应用顶部统一导航条（连接 A3.2–A3.6 全部页面）
+// App 2 知识应用顶部统一导航条（在独立壳 /kb/* 内自动隐身，保留旧 /knowledge/* 路由导航与直达新版入口）
 import { Link, useLocation } from 'react-router-dom';
+import { useKnowledgeShell } from './KnowledgeShell';
 
 const NAV_ITEMS = [
   { to: '/knowledge/graph', label: '图谱树' },
@@ -15,7 +16,9 @@ const NAV_ITEMS = [
 ] as const;
 
 export function KnowledgeNavBar() {
+  const { insideShell } = useKnowledgeShell();
   const { pathname } = useLocation();
+  if (insideShell) return null;
   return (
     <nav
       aria-label="知识库视图导航"
@@ -23,6 +26,7 @@ export function KnowledgeNavBar() {
         display: 'flex',
         gap: 6,
         flexWrap: 'wrap',
+        alignItems: 'center',
         paddingBottom: 12,
         marginBottom: 16,
         borderBottom: '1px solid #e5e7eb',
@@ -39,9 +43,9 @@ export function KnowledgeNavBar() {
               borderRadius: 6,
               fontSize: 13,
               textDecoration: 'none',
-              border: active ? '1px solid #2563eb' : '1px solid transparent',
-              background: active ? '#eff6ff' : 'transparent',
-              color: active ? '#1d4ed8' : '#4b5563',
+              border: active ? '1px solid #c25e3b' : '1px solid transparent',
+              background: active ? 'rgba(194, 94, 59, 0.1)' : 'transparent',
+              color: active ? '#c25e3b' : '#4b5563',
               fontWeight: active ? 600 : 400,
             }}
           >
@@ -49,6 +53,21 @@ export function KnowledgeNavBar() {
           </Link>
         );
       })}
+      <Link
+        to="/kb"
+        style={{
+          marginLeft: 'auto',
+          padding: '5px 12px',
+          borderRadius: 999,
+          fontSize: 12.5,
+          textDecoration: 'none',
+          background: '#1b242b',
+          color: '#fcfbf8',
+          fontWeight: 600,
+        }}
+      >
+        ✦ 进入新版知识看板
+      </Link>
     </nav>
   );
 }

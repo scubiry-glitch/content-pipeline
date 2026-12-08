@@ -12,6 +12,8 @@ export { StorylineDetailView } from './StorylineDetailView';
 export { TimelinePage } from './TimelinePage';
 export { TimelineCanvasView } from './TimelineCanvasView';
 export { KnowledgeNavBar } from './KnowledgeNavBar';
+export { KnowledgeShell, useKnowledgeShell } from './KnowledgeShell';
+export { KnowledgeOverviewPage, KnowledgeOverviewView } from './KnowledgeOverviewPage';
 export {
   DocumentsPage,
   NodeDetailPage,

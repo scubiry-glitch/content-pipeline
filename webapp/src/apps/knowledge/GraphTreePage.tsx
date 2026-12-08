@@ -2,6 +2,7 @@
 // App 2 · 知识图谱树 + 生长诊断 + 人工操作（改主体 / 移领域 / 移线）（ADR-006 A3.3）
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
@@ -22,6 +23,7 @@ type ActionModal =
   | { type: 'move_line'; line: GraphLineSummary; topicId: string };
 
 export function GraphTreePage() {
+  const { basePath } = useKnowledgeShell();
   const { workspaceId } = useWorkspaceContext();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -112,7 +114,7 @@ export function GraphTreePage() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/graph']} compact />
-          <Link to="/knowledge/pivot" style={{ fontSize: 13, color: '#1d4ed8', textDecoration: 'none' }}>
+          <Link to={`${basePath}/pivot`} style={{ fontSize: 13, color: '#1d4ed8', textDecoration: 'none' }}>
             透视矩阵 →
           </Link>
         </div>
@@ -172,7 +174,7 @@ export function GraphTreePage() {
             })
           }
           onMoveStoryline={(line) => setAction({ type: 'move_line', line, topicId: line.topicId ?? '' })}
-          onOpenStoryline={(lineKey) => navigate(`/knowledge/storylines/${encodeURIComponent(lineKey)}`)}
+          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
         />
       )}
 

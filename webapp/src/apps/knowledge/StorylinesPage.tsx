@@ -2,6 +2,7 @@
 // App 2 · 故事线列表（专题 / 时间流）与故事线详情（8 个视图 + 目标确认）（ADR-006 A3.4）
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
@@ -21,6 +22,7 @@ import {
 } from './storylinesModel';
 
 export function StorylinesPage() {
+  const { basePath } = useKnowledgeShell();
   const { workspaceId } = useWorkspaceContext();
   const [params, setParams] = useSearchParams();
   const mode: StorylineListMode = params.get('view') === 'stream' ? 'stream' : 'topic';
@@ -81,7 +83,7 @@ export function StorylinesPage() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/storylines']} compact />
-          <Link to="/knowledge/graph" style={{ fontSize: 13, color: '#1d4ed8', textDecoration: 'none' }}>
+          <Link to={`${basePath}/graph`} style={{ fontSize: 13, color: '#1d4ed8', textDecoration: 'none' }}>
             图谱树 →
           </Link>
         </div>
@@ -158,7 +160,7 @@ export function StorylinesPage() {
         {ordered.map((line) => (
           <Link
             key={line.key}
-            to={`/knowledge/storylines/${encodeURIComponent(line.key)}`}
+            to={`${basePath}/storylines/${encodeURIComponent(line.key)}`}
             style={{
               display: 'block',
               textDecoration: 'none',
@@ -196,6 +198,7 @@ export function StorylinesPage() {
 }
 
 export function StorylineDetailPage() {
+  const { basePath } = useKnowledgeShell();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { workspaceId } = useWorkspaceContext();
@@ -297,7 +300,7 @@ export function StorylineDetailPage() {
     <div style={{ padding: '24px 16px', maxWidth: 1200, margin: '0 auto' }}>
       <KnowledgeNavBar />
       <div style={{ marginBottom: 10 }}>
-        <Link to="/knowledge/storylines" style={{ fontSize: 13, color: '#4b5563', textDecoration: 'none' }}>
+        <Link to={`${basePath}/storylines`} style={{ fontSize: 13, color: '#4b5563', textDecoration: 'none' }}>
           ← 返回故事线列表
         </Link>
       </div>
@@ -382,7 +385,7 @@ export function StorylineDetailPage() {
           consensusItems={consensusItems}
           onSaveGoal={handleSaveGoal}
           savingGoal={savingGoal}
-          onOpenNode={(kind, nodeId) => navigate(`/knowledge/nodes/${encodeURIComponent(nodeId)}?kind=${encodeURIComponent(kind)}`)}
+          onOpenNode={(kind, nodeId) => navigate(`${basePath}/nodes/${encodeURIComponent(nodeId)}?kind=${encodeURIComponent(kind)}`)}
         />
       )}
     </div>

@@ -89,6 +89,8 @@ import {
   DocumentsPage,
   GraphTreePage,
   IngestProgressPage,
+  KnowledgeOverviewPage,
+  KnowledgeShell,
   NodeDetailPage,
   PivotMatrixPage,
   QcCardPage,
@@ -170,6 +172,22 @@ function App() {
               <Route element={<RequireAuth />}>
               {/* 登录后中枢导航大堂 — 独立于旧 Layout 的全屏入口 */}
               <Route path="/" element={<PortalHome />} />
+              {/* 知识库独立看板（新版前端，兼容移动端）；旧 /knowledge/* 仍保留在主布局内 */}
+              <Route path="/kb" element={<KnowledgeShell />}>
+                <Route index element={<KnowledgeOverviewPage />} />
+                <Route path="graph" element={<GraphTreePage />} />
+                <Route path="storylines" element={<StorylinesPage />} />
+                <Route path="storylines/:id" element={<StorylineDetailPage />} />
+                <Route path="timeline" element={<TimelinePage />} />
+                <Route path="pivot" element={<PivotMatrixPage />} />
+                <Route path="documents" element={<DocumentsPage />} />
+                <Route path="nodes/:id" element={<NodeDetailPage />} />
+                <Route path="routes" element={<RoutesRegistryPage />} />
+                <Route path="ingest" element={<IngestProgressPage />} />
+                <Route path="runs" element={<RunsStatusPage />} />
+                <Route path="matrix" element={<CapabilityMatrixPage />} />
+                <Route path="qc" element={<QcCardPage />} />
+              </Route>
               <Route element={<Layout />}>
               <Route path="dashboard" element={<Dashboard />} />
               <Route path="settings/workspaces" element={<WorkspaceList />} />

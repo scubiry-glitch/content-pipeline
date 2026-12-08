@@ -2,6 +2,7 @@
 // App 2 · 知识时间轴（泳道 × 真实时间 × 因果箭头 + 时间链）（ADR-006 A3.5）
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
@@ -12,6 +13,7 @@ import { TimelineCanvasView } from './TimelineCanvasView';
 import { buildTimelineLayout, extractTimeChains, type KnowledgeTimelineData } from './timelineModel';
 
 export function TimelinePage() {
+  const { basePath } = useKnowledgeShell();
   const { workspaceId } = useWorkspaceContext();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -72,7 +74,7 @@ export function TimelinePage() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/timeline']} compact />
-          <Link to="/knowledge/storylines" style={{ fontSize: 13, color: '#1d4ed8', textDecoration: 'none' }}>
+          <Link to={`${basePath}/storylines`} style={{ fontSize: 13, color: '#1d4ed8', textDecoration: 'none' }}>
             故事线列表 →
           </Link>
         </div>
@@ -150,8 +152,8 @@ export function TimelinePage() {
           chains={chains}
           undated={data.undated}
           mode={mode}
-          onOpenLane={(lineKey) => navigate(`/knowledge/storylines/${encodeURIComponent(lineKey)}`)}
-          onOpenNode={(kind, id) => navigate(`/knowledge/nodes/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}`)}
+          onOpenLane={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
+          onOpenNode={(kind, id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}`)}
         />
       )}
     </div>
