@@ -1,6 +1,7 @@
 import { registerInfographic } from './infographic.js';
 import type { InfographicRenderer } from '../infographics/renderer.js';
 import { boardDimensions, goalBoard } from '../views/goalBoard.js';
+import { okrCoverage } from '../views/okrCoverage.js';
 import { editorialReady } from '../storylines/editorial.js';
 import { nodeEvidence } from '../views/nodeEvidence.js';
 import { registerOperations } from './operations.js';
@@ -84,6 +85,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     },
     meta: p.meta(p.nodes),
   }));
+  register('/okr-coverage', common, (p, _q, _req, db, ws) => okrCoverage(db, ws, p));
   register('/goal-board', common.extend({
     section: z.enum(['goals','tensions','facts']).default('goals'),
     severity: z.enum(['high','all']).default('high'), dimension: z.enum(boardDimensions).optional(),

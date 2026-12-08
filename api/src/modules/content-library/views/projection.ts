@@ -26,7 +26,7 @@ export async function loadKnowledgeProjection(
   scope: string | null,
   source?: SourceKind,
 ) {
-  const { inputs, view, catalog, diagnostics } = await readDiagnosedAggregation(
+  const { inputs, view, catalog, diagnostics, byLine } = await readDiagnosedAggregation(
     db,
     ws,
     scope,
@@ -126,6 +126,7 @@ export async function loadKnowledgeProjection(
     meta,
     domains: graphCatalog.tree,
     graphCatalog,
+    okrRouting: { rules: inputs.rules, byLine },
     routeGoals: new Map(inputs.rules.filter(r => r.goal?.trim()).map(r => [routeKey(r.id), r.goal!.trim()])),
     routeDimensions: new Map(inputs.rules.filter(r => r.dimension?.trim()).map(r => [routeKey(r.id), r.dimension!.trim()])),
     groups: view.groups,

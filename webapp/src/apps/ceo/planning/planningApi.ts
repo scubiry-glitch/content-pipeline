@@ -184,6 +184,14 @@ export interface CommitmentTriage {
 }
 
 export type GoalSection = 'goals' | 'tensions' | 'facts';
+export interface OkrCoverageData {
+  summary: { total:number; covered:number; partial:number; missing:number };
+  objectives: { id:string; groupTitle:string; title:string; target:string; krs: {
+    id:string; title:string; target:string; status:'covered'|'partial'|'missing';
+    activeAnchors:number; linkCount:number; strongLinks:number;
+    anchors: { id:string; label:string; state:string; links:{ key:string; label:string; memberCount:number; preferred:boolean }[] }[];
+  }[] }[];
+}
 export interface GoalBoardData {
   summary: { lines: number; confirmed: number; highTensions: number; tensions: number; pendingFacts: number };
   offset: number; total: number; limit: number;
@@ -208,6 +216,10 @@ function reviewQuery(workspaceId: string, scopeId: string | null) {
 }
 
 export const ceoPlanningApi = {
+  async okrCoverage(ws: string, scope: string | null, signal: AbortSignal) {
+    const path = '/knowledge/okr-coverage?' + reviewQuery(ws, scope);
+    return (await callV1<{ data: OkrCoverageData; meta: ViewMeta }>('GET', path, undefined, signal)).data;
+  },
   async goalBoard(ws: string, scope: string | null, section: GoalSection, dimension: string, allTensions: boolean, offset: number, signal: AbortSignal) {
     const q = reviewQuery(ws, scope);
     q.set('section', section);
