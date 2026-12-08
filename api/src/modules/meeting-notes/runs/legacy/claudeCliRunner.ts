@@ -246,6 +246,12 @@ export function cliIsolationFlags(env: NodeJS.ProcessEnv = process.env): string 
   return " --tools '' --strict-mcp-config --disable-slash-commands --setting-sources project,user";
 }
 
+/** Positive integer passed to both fresh and resumed legacy CLI sessions. */
+export function cliMaxTurns(env: NodeJS.ProcessEnv = process.env): number {
+  const limit = Number(env.MN_CLI_MAX_TURNS);
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : 1;
+}
+
 /**
  * 从 claude CLI 的 session 记录（~/.claude/projects/<cwd>/<sid>.jsonl）读出 thinking 块。
  * --output-format json 的结果里没有 thinking，session 文件里有（GLM 网关 MAX_THINKING_TOKENS / Claude 自适应思考）。
@@ -470,7 +476,7 @@ async function attemptResumeRepair(opts: {
   //     含 Skill/ExitPlanMode/Agent：隔离用户全局插件(如 superpowers)自动激活的 Skill 工具，
   //     否则 sonnet 首个 turn 就调 Skill → 命中 --max-turns 1 → error_max_turns。
   // 工具隔离 / setting-sources 见 cliIsolationFlags()
-  const cmd = `${cliBinShell} -p --resume '${sessionId}'${modelFlag}${cliIsolationFlags()} --output-format json --max-turns 1 < '${promptFile}'`;
+  const cmd = `${cliBinShell} -p --resume '${sessionId}'${modelFlag}${cliIsolationFlags()} --output-format json --max-turns ${cliMaxTurns()} < '${promptFile}'`;
   console.warn(`${tag} spawn (sid=${sessionId.slice(0, 8)})`);
 
   const proc = spawn('sh', ['-c', cmd], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, cwd, env: claudeCliEnv(provider) });
@@ -794,7 +800,7 @@ export async function runClaudeCliMode(
   //     含 Skill/ExitPlanMode/Agent：隔离用户全局插件(如 superpowers)自动激活的 Skill 工具，
   //     否则 sonnet 首个 turn 就调 Skill → 命中 --max-turns 1 → error_max_turns。
   const isolationFlags = cliIsolationFlags();
-  const cmd = `${cliBinShell} -p${resumeFlag}${modelFlag}${isolationFlags} --output-format json --max-turns 1 < '${promptFile}'`;
+  const cmd = `${cliBinShell} -p${resumeFlag}${modelFlag}${isolationFlags} --output-format json --max-turns ${cliMaxTurns()} < '${promptFile}'`;
 
   // ─ 决定 cwd ─
   // 默认（env 未配置）继承 worker 进程的 cwd（一般 = repo/api），保留旧行为。

@@ -172,3 +172,7 @@ GLM 通道（`MAX_THINKING_TOKENS=1024`）与 OAuth Claude（自适应思考）�
 
 **thinking 内容**：英文为主，主要在推理说话人归属（模型根据转写中的称谓推断说话人所属的一方）、
 时间段切分和 schema 字段取舍，有实际价值，但篇幅远超预算。
+
+## 旧版 worker 的运行参数
+
+旧版 Claude CLI 新建和恢复会话默认使用一轮。部署环境可设置 `MN_CLI_MAX_TURNS=10` 允许最多十轮。旧版 oneshot 可以用现有的 `MN_ONESHOT_TRANSCRIPT_MAX_CHARS` 设置原文长度阈值。需要始终使用完整转写的部署可将它设为 `9007199254740991`，覆盖所有 JavaScript 字符串长度。

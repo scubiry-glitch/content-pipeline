@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cliIsolationFlags, readSessionThinking } from '../../../src/modules/meeting-notes/runs/claudeCliRunner.js';
+import { cliIsolationFlags, cliMaxTurns, readSessionThinking } from '../../../src/modules/meeting-notes/runs/claudeCliRunner.js';
 
 describe('cliIsolationFlags', () => {
   it('默认：关全部内置工具 / MCP / slash 命令，保留 setting-sources', () => {
@@ -21,6 +21,15 @@ describe('cliIsolationFlags', () => {
     const f = cliIsolationFlags({ MN_CLI_LEGACY_TOOL_FLAGS: '1' } as any);
     expect(f).toContain('--disallowed-tools');
     expect(f).not.toContain("--tools ''");
+  });
+});
+
+describe('cliMaxTurns', () => {
+  it('defaults to one turn and accepts the worker’s ten-turn override', () => {
+    expect(cliMaxTurns({})).toBe(1);
+    expect(cliMaxTurns({ MN_CLI_MAX_TURNS: '10' })).toBe(10);
+    expect(cliMaxTurns({ MN_CLI_MAX_TURNS: '1.5' })).toBe(1);
+    expect(cliMaxTurns({ MN_CLI_MAX_TURNS: '-1' })).toBe(1);
   });
 });
 
