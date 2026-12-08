@@ -36,6 +36,7 @@ import { domainSharedMembers, prepareSubjectCausality, subjectCausality } from '
 import { assignStorylineTopic, readStorylineEvidence } from '../storylines/topics.js';
 import { readStorylineGoal, upsertStorylineGoal } from '../storylines/goalStore.js';
 import { synthesizeStorylineByKey } from '../storylines/synthesis.js';
+import { analyzeDiscussionByAssetId } from '../discussions/deepAnalysis.js';
 import { readStorylineDiagnostics } from '../storylines/diagnosticRepository.js';
 import { readAggregation } from '../storylines/aggregationRepository.js';
 import { routerLlm } from '../storylines/routerLlm.js';
@@ -237,6 +238,12 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
     const key = z.string().trim().min(1).max(200).parse(req.params.id);
     const q = z.object({ scopeId: z.string().uuid().optional() }).parse(req.query);
     return synthesizeStorylineByKey(db, ws, key, { scopeId: q.scopeId ?? null });
+  }));
+
+  // A4.5 讨论深挖（走 A4.1 discussion_analysis 开关与缓存，关闭时确定性降级 + 相关文档匹配）
+  app.post<{ Params: { id: string } }>('/discussions/:id/analyze', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const id = z.string().trim().min(1).max(200).parse(req.params.id);
+    return analyzeDiscussionByAssetId(db, ws, id);
   }));
 
   // A3.6 概念 / 路由注册表管理入口（写入均委托 kernel/registry 公开接口）

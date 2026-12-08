@@ -206,6 +206,17 @@ export {
   type StorylineSynthesisResult,
   type PrecomputedEnrichmentBundle,
 } from './storylines/synthesis.js';
+export {
+  DISCUSSION_ANALYSIS_REVISION,
+  matchRelatedDocuments,
+  deterministicDiscussionAnalysis,
+  analyzeDiscussionDeep,
+  analyzeDiscussionByAssetId,
+  type DiscussionInput,
+  type RelatedDocumentCandidate,
+  type RelatedDocumentMatch,
+  type DiscussionDeepAnalysisResult,
+} from './discussions/deepAnalysis.js';
 
 // CEO Goal Board & Global Aggregate Bridge (ADR-006 A5.2 — 公开只读接口)
 export {
