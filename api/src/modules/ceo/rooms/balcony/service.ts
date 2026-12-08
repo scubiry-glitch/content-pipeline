@@ -37,7 +37,9 @@ export async function listReflections(
   const read = () => deps.db.query(
     `SELECT id::text, user_id, week_start::text, prism_id, question, prompt, user_answer, mood, answered_at,
             (SELECT r.id FROM mn_runs r WHERE r.workspace_id=f.workspace_id AND r.module='ceo' AND r.axis='balcony-prompt'
-              AND r.id::text=f.generated_run_id AND r.state IN ('running','queued') LIMIT 1) AS run_id
+              AND r.id::text=f.generated_run_id AND r.state IN ('running','queued') LIMIT 1) AS run_id,
+            (SELECT coalesce(r.error_message,r.metadata#>>'{ceoResult,message}') FROM mn_runs r
+              WHERE r.id::text=f.generated_run_id AND r.workspace_id=f.workspace_id) AS run_message
        FROM ceo_balcony_reflections f WHERE user_id=$1 AND week_start=$2 AND ($3::uuid IS NULL OR workspace_id=$3)
        ORDER BY prism_id`, [userId, weekStart, wsId]);
   const first = await read();

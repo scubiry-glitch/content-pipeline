@@ -4,6 +4,7 @@ export interface RoomPulseItem {
   room: PrismRoom['slug'];
   featureName: string;
   rowId: string | null;
+  inputHint?: string;
   headline: string | null;
   topQuestion: string | null;
   findingCount: number;

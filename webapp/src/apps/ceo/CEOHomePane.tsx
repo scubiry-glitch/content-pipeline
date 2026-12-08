@@ -127,6 +127,7 @@ function RoomCard({ room, pulse, dirty, onSaved }: { room: PrismRoom; pulse: Roo
       </span>
     </header>
     <p className="ceo-room-headline">{item?.headline || room.question}</p>
+    {item?.inputHint && <p>待补资料 · {item.inputHint}</p>}
     {item?.topQuestion && <p className="ceo-room-question">{item.topQuestion}</p>}
     <div className="ceo-card-footer">
       <div>

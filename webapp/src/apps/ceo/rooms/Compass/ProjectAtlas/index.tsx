@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWorkspaceContext } from '../../../../../shared/workspaceContext';
-import { fetchProjectAtlas, ATLAS_FALLBACK, type AtlasData, type AtlasStar } from './_atlasApi';
+import { fetchProjectAtlas, EMPTY_ATLAS, type AtlasData, type AtlasStar } from './_atlasApi';
 import { AtlasDecisionEchoes, AtlasTensions, MilestoneRiver } from './EvidencePanels';
 import './atlas.css';
 
@@ -30,22 +30,25 @@ export function ProjectAtlas() {
 
 function AtlasView() {
   const navigate = useNavigate();
-  const [data, setData] = useState<AtlasData>(ATLAS_FALLBACK);
+  const [data, setData] = useState<AtlasData>(EMPTY_ATLAS);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [hovered, setHovered] = useState<AtlasStar | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    setFailed(false);
     fetchProjectAtlas().then((d) => {
       if (!cancelled) {
         setData(d);
         setLoaded(true);
       }
-    });
+    }).catch(() => { if (!cancelled) setFailed(true); });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <div
@@ -172,6 +175,8 @@ function AtlasView() {
         }}
       >
         <Block num="① starmap" title="项目星图" meta="大小=投入 · 颜色=健康 · 距中心=战略相关性" tall>
+          {failed && <p role="alert">项目数据读取失败。 <button onClick={() => setAttempt(n => n + 1)}>重试</button></p>}
+          {loaded && !data.stars.length && <p className="atlas-note">当前工作区尚未建立战略线。</p>}
           <Starmap stars={data.stars} hovered={hovered} setHovered={setHovered} />
           <Legend legend={data.legend} />
           {hovered && (

@@ -22,7 +22,7 @@
 //   └─────────────────────────────────────────────────────┘
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, Link } from 'react-router-dom';
 import { RunProgressPanel } from '../../shared/RunProgressPanel';
 
 interface SandboxOption {
@@ -62,9 +62,10 @@ const INK = '#F5D9D9';
 export function SandboxDetail() {
   const { id } = useParams<{ id: string }>();
   const nav = useNavigate();
+  const location = useLocation();
   const [row, setRow] = useState<SandboxRow | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(location.state?.startError ?? null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
 

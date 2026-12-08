@@ -184,7 +184,7 @@ export async function archiveSandboxRun(
 }
 
 function coerceRow(row: any): SandboxRun {
-  const legacyStub = row.status === 'completed' && (/\bstub\b/i.test(JSON.stringify(row.evaluation)) || JSON.stringify(row.branches)?.includes('[stub]'));
+  const legacyStub = row.status === 'completed' && (/\(stub\)/i.test(JSON.stringify(row.evaluation)) || JSON.stringify(row.branches)?.includes('[stub]'));
   return {
     id: row.id,
     scope_id: row.scope_id ?? null,

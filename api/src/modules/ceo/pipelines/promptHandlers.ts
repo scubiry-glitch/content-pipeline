@@ -294,8 +294,8 @@ export async function handleCompassDriftAlert(deps: CeoEngineDeps, run: PromptRu
 export async function handleCompassEcho(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
   const def = PROMPTS['compass-echo'];
   const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
-  if (ctx.strategicLines.length === 0) {
-    return { ok: false, error: '无战略线 — 先跑 compass-stars' };
+  if (!ctx.strategicLines.length || (!ctx.meetings.length && !ctx.counterfactuals.some(c => c.meetingId))) {
+    return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '决策回声需要战略线和可以引用的会议记录。' } };
   }
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
@@ -499,10 +499,12 @@ export async function handleBalconyPrompt(deps: CeoEngineDeps, run: PromptRunRow
   });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };
-  await deps.db.query(
-    `UPDATE ceo_balcony_reflections SET prompt = $1, generated_run_id = $2 WHERE id = $3::uuid`,
-    [r.out.prompt_text, run.id, reflection.id],
+  const saved = await deps.db.query(
+    `UPDATE ceo_balcony_reflections SET prompt = $1, generated_run_id = $2 WHERE id=$3::uuid AND workspace_id=$4::uuid
+       AND ($5::boolean OR generated_run_id=$2) RETURNING id`,
+    [r.out.prompt_text, run.id, reflection.id, run.workspace_id, !meta.reflectionId],
   );
+  if (!saved.rows.length) return { ok: false, error: '反思记录已被更新，请重试' };
   return { ok: true, result: { mode: 'llm', reflectionId: reflection.id } };
 }
 

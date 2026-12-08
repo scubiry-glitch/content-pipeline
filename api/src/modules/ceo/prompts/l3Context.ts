@@ -45,6 +45,7 @@ const iso = (v: unknown): string | null => {
 
 /** scope 过滤：有 scope 用 scope_ids &&；否则按 workspace（workspace 也没有时不过滤） */
 function filterClause(alias: string, scopeId: string | null, workspaceId: string | null): { where: string; params: any[] } {
+  if (scopeId && workspaceId) return { where: `${alias}.scope_ids && ARRAY[$1::uuid] AND ${alias}.workspace_id=$2::uuid`, params: [scopeId, workspaceId] };
   if (scopeId) return { where: `${alias}.scope_ids && ARRAY[$1::uuid]`, params: [scopeId] };
   if (workspaceId) return { where: `${alias}.workspace_id = $1::uuid`, params: [workspaceId] };
   return { where: 'TRUE', params: [] };
@@ -169,9 +170,10 @@ export async function loadL3Context(
       params.push(scopeId);
       where += ` AND p.person_id IN (SELECT c.person_id FROM v_commitment_ledger c
                                       WHERE c.scope_ids && ARRAY[$1::uuid] AND c.person_id IS NOT NULL)`;
-    } else if (ws) {
+    }
+    if (ws) {
       params.push(ws);
-      where += ` AND p.workspace_id = $1::uuid`;
+      where += ` AND p.workspace_id = $${params.length}::uuid`;
     }
     const rows = await safeRows(
       db,

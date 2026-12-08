@@ -73,7 +73,7 @@ export async function getAtlasMilestones(db: DatabaseAdapter, workspaceId: strin
        SELECT d.id, d.title, m.id AS meeting_id, m.meeting_date, s.id AS project_id, s.name AS project
        FROM mn_decisions d JOIN v_mn_meeting m ON m.id=d.meeting_id::text AND m.workspace_id=d.workspace_id
        JOIN mn_scopes s ON s.workspace_id=m.workspace_id AND s.kind='project'
-        AND (s.id=d.scope_id OR (d.scope_id IS NULL AND EXISTS (
+        AND (s.id=d.scope_id OR (NOT EXISTS (SELECT 1 FROM mn_scopes direct WHERE direct.workspace_id=m.workspace_id AND direct.kind='project' AND direct.id=d.scope_id) AND EXISTS (
           SELECT 1 FROM mn_scope_members sm WHERE sm.workspace_id=m.workspace_id AND sm.scope_id=s.id AND sm.meeting_id::text=m.id)))
        WHERE ${wsFilterClause(1,'m.workspace_id')} AND ${businessMeeting('m')}
          AND d.retracted_at IS NULL AND m.meeting_date IS NOT NULL AND NULLIF(trim(d.title),'') IS NOT NULL

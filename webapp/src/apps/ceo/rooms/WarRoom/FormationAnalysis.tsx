@@ -223,13 +223,13 @@ export function FormationAnalysis({ gaps: propGaps }: Props) {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({
-                            topicText,
+                            start: true, topicText,
                             scopeId: scopeIds.length === 1 ? scopeIds[0] : null,
                           }),
                         });
                         if (!res.ok) throw new Error(`${res.status} 创建推演失败`);
-                        const created = (await res.json()) as { id: string };
-                        navigate(`/ceo/internal/ceo/war-room/sandbox/${created.id}`);
+                        const created = (await res.json()) as { id: string; startError?: string };
+                        navigate(`/ceo/internal/ceo/war-room/sandbox/${created.id}`, { state: { startError: created.startError } });
                       } catch (err) {
                         setGapNotice(err instanceof Error ? err.message : '创建推演失败');
                       } finally {
