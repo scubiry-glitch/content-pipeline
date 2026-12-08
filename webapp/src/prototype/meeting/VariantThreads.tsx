@@ -9,18 +9,12 @@ import type { Participant } from './_fixtures';
 import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge } from './_atoms';
 import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis } from './_apiAdapters';
-import { makeLaneResolver } from './_participantRefs';
+import { makeLaneResolver, makeMeetingParticipantLookup } from './_participantRefs';
 import { useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { useIsMobile } from '../_useIsMobile';
 
 type PFn = (id: string) => Participant;
 type ThreadEvent = { t: number; kind: string; label?: string; ref?: string };
-
-// 张力/共识 between_ids 可能引用被花名册重建替换的旧 person UUID（悬空引用），永不显示裸 UUID。
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function nonUuidParticipant(p: Participant): Participant {
-  return UUID_RE.test(p.name) ? { ...p, name: '参会人', initials: '?' } : p;
-}
 
 // ── Belief thread events (hardcoded per prototype) ──
 const EVENTS: Record<string, Array<{ t: number; kind: string; label?: string; ref?: string }>> = {
@@ -396,29 +390,14 @@ function ThreadView({ a, isMock, P = defaultP, participants, events }: {
 }
 
 // ── ConsensusGraph ──
-function ConsensusGraph({ a, isMock, apiParticipants, P = defaultP }: {
+function ConsensusGraph({ a, isMock, participants, P }: {
   a: typeof ANALYSIS; isMock?: boolean;
-  apiParticipants?: Array<{ id?: string; name: string; role?: string; initials?: string; tone?: string; speakingPct?: number }>;
-  P?: PFn;
+  participants: Participant[];
+  P: PFn;
 }) {
   const isMobile = useIsMobile();
   const cons = a.consensus.filter((x) => x.kind === 'consensus');
   const divs = a.consensus.filter((x) => x.kind === 'divergence');
-  // API 模式：participants 列表来自 /meetings/:id/detail.analysis.participants（含真实 UUID）
-  // 否则回落到 fixture PARTICIPANTS（id 是 p1-p6）
-  const participants = (apiParticipants && apiParticipants.length > 0)
-    ? apiParticipants
-        .filter((p): p is typeof p & { id: string } => typeof p.id === 'string' && p.id.length > 0)
-        .map((p) => nonUuidParticipant({
-          id: p.id,
-          name: p.name,
-          role: p.role ?? '',
-          initials: p.initials ?? p.name.slice(0, 2),
-          tone: (p.tone as 'warm' | 'cool' | 'neutral') ?? 'neutral',
-          speakingPct: p.speakingPct ?? 0,
-        }))
-    : PARTICIPANTS;
-
   const cx = 450, cy = 360, ringR = 180;
   const nodePos: Record<string, { x: number; y: number }> = {};
   participants.forEach((p, i) => {
@@ -438,6 +417,7 @@ function ConsensusGraph({ a, isMock, apiParticipants, P = defaultP }: {
         <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: isMobile ? 20 : 24, margin: '0 0 14px', letterSpacing: '-0.01em' }}>
           共识 · 分歧 · 图谱 {isMock && <MockBadge style={{ verticalAlign: 'middle', marginLeft: 6 }} />}
         </h2>
+        {!isMock && participants.length === 0 && <p style={{ color: 'var(--ink-3)', fontSize: 13 }}>本场尚无可确认的参会人。</p>}
         {/* mobile: 整张图谱（SVG + HTML 卡片）需要 900px 以保持坐标系，包进横滑容器 */}
         <div className={isMobile ? 'mp-scroll-h' : undefined} style={{
           position: 'relative', height: 720,
@@ -459,7 +439,7 @@ function ConsensusGraph({ a, isMock, apiParticipants, P = defaultP }: {
           <circle cx={cx} cy={cy} r={ringR} fill="none" stroke="var(--line)" strokeDasharray="2 4" />
           <circle cx={cx} cy={cy} r={44} fill="var(--paper)" stroke="var(--ink)" strokeWidth={1.5} />
           <text x={cx} y={cy - 4} textAnchor="middle" fontFamily="var(--serif)" fontSize="12" fontWeight="600" fill="var(--ink)">会议</text>
-          <text x={cx} y={cy + 12} textAnchor="middle" fontFamily="var(--mono)" fontSize="9" fill="var(--ink-3)">M-237</text>
+          {isMock && <text x={cx} y={cy + 12} textAnchor="middle" fontFamily="var(--mono)" fontSize="9" fill="var(--ink-3)">M-237</text>}
 
           {/* Divergence paths */}
           {divs.map((d, idx) => {
@@ -469,7 +449,7 @@ function ConsensusGraph({ a, isMock, apiParticipants, P = defaultP }: {
               <g key={d.id}>
                 {d.sides.map((s, sIdx) =>
                   s.by.map((pid) => {
-                    const from = nodePos[pid];
+                    const from = nodePos[P(pid).id];
                     if (!from) return null;
                     const toX = dx, toY = dy + 50 + sIdx * 70;
                     return (
@@ -493,7 +473,7 @@ function ConsensusGraph({ a, isMock, apiParticipants, P = defaultP }: {
             return (
               <g key={c.id}>
                 {c.supportedBy.map((pid) => {
-                  const from = nodePos[pid];
+                  const from = nodePos[P(pid).id];
                   if (!from) return null;
                   return (
                     <path key={pid}
@@ -769,9 +749,7 @@ export function VariantThreads() {
   const [view, setView] = useState<'threads' | 'consensus' | 'focus' | 'affect'>('threads');
   const [a, setA] = useState<typeof ANALYSIS>(ANALYSIS);
   // 与 forceMock 同步：API 模式下初值为 false，避免 API 数据未到达前 UI 把 fixture 当真实数据
-  const [usingMock, setUsingMock] = useState(forceMock);
-  const [consensusMock, setConsensusMock] = useState(forceMock);
-  const [focusMapMock, setFocusMapMock] = useState(forceMock);
+  const usingMock = forceMock;
   const [apiState, setApiState] = useState<'loading' | 'ok' | 'error' | 'skipped'>('skipped');
   const [apiParticipants, setApiParticipants] = useState<Array<{ id?: string; name: string; role?: string; initials?: string; tone?: string; speakingPct?: number }>>([]);
   // 会议级 person-id(UUID) → 姓名，覆盖共识/分歧/张力里的人物 UUID（不在 p1..pN 空间里）
@@ -807,51 +785,12 @@ export function VariantThreads() {
       .then((data) => { if (data?.map) setPersonNames(data.map); })
       .catch(() => {});
   }, [id, forceMock]);
-  const rosterName = (raw: string | undefined | null): string => {
-    if (!raw) return raw ?? '';
-    const rv = partReview[raw];
-    return rv?.reviewed && rv.canonicalName ? rv.canonicalName : raw;
-  };
-  // 把原始 participants 的本场名替换成花名册规范名(已审核真人),供 P()/lanePeople/ConsensusGraph 统一使用
-  const rosterParticipants = useMemo(
-    () => apiParticipants.map((p) => ({ ...p, name: rosterName(p.name) })),
-    [apiParticipants, partReview],
-  );
   const resolveLane = useMemo(() => makeLaneResolver(apiParticipants, personNames, partReview),
     [apiParticipants, personNames, partReview]);
 
-  const P = useMemo<PFn>(() => {
-    const map = new Map<string, Participant>();
-    rosterParticipants.forEach((p) => {
-      if (typeof p.id !== 'string' || !p.id) return;
-      map.set(p.id, {
-        id: p.id, name: p.name || p.id, role: p.role ?? '',
-        initials: p.initials ?? p.name.slice(0, 2),
-        tone: (p.tone as 'warm' | 'cool' | 'neutral') ?? 'neutral',
-        speakingPct: p.speakingPct ?? 0,
-      });
-    });
-    // 补种共识/分歧/张力里的人物 UUID → 姓名（不在 rosterParticipants 的 p1..pN 空间里）
-    for (const [pid, name] of Object.entries(personNames)) {
-      if (!map.has(pid)) map.set(pid, { id: pid, name: rosterName(name), role: '', initials: name.slice(0, 1), tone: 'neutral', speakingPct: 0 });
-    }
-    return (id: string) => {
-      const direct = map.get(resolveLane(id) ?? id);
-      if (direct) return direct;
-      // Shared/API analysis may contain legacy p1/p2 keys. Resolve by the
-      // current meeting participant order; never use fixture names in API mode.
-      const legacy = /^p(\d+)$/.exec(String(id));
-      const ordered = legacy ? rosterParticipants[Number(legacy[1]) - 1] : undefined;
-      if (ordered) return {
-        id: ordered.id ?? id,
-        name: ordered.name || '参会人', role: ordered.role ?? '',
-        initials: ordered.initials ?? ordered.name.slice(0, 2),
-        tone: (ordered.tone as 'warm' | 'cool' | 'neutral') ?? 'neutral',
-        speakingPct: ordered.speakingPct ?? 0,
-      };
-      return usingMock ? nonUuidParticipant(defaultP(id)) : { id, name: '参会人', role: '', initials: '?', tone: 'neutral', speakingPct: 0 };
-    };
-  }, [rosterParticipants, personNames, usingMock, resolveLane]);
+  const P = useMemo<PFn>(() => forceMock ? defaultP :
+    makeMeetingParticipantLookup(apiParticipants, personNames, partReview),
+    [forceMock, apiParticipants, personNames, partReview]);
 
   // 把 lanePeople 在 mock / API 间切换；API 但 participants 缺失 → 空（ThreadView 渲染空态，不再用 fixture 占位）
   const lanePeople: Participant[] = useMemo(() => {
@@ -904,9 +843,6 @@ export function VariantThreads() {
   useEffect(() => {
     if (forceMock) {
       setA(ANALYSIS);
-      setUsingMock(true);
-      setConsensusMock(true);
-      setFocusMapMock(true);
       setApiState('skipped');
       setApiParticipants([]);
       return;
@@ -916,17 +852,8 @@ export function VariantThreads() {
     const data = shellDetail;
     if (shellDetailState === 'error' || !data?.analysis) { setApiState('error'); return; }
     setA(adaptApiAnalysis(data.analysis));
-    setUsingMock(false);
     setApiState('ok');
-    if (Array.isArray(data.analysis.participants)) {
-      setApiParticipants(data.analysis.participants);
-    }
-    // analysis.consensus / analysis.focusMap 也是真实数据（即便 mn_* 表为空）· 不要被打上 MockBadge
-    const sectionAt = (sid: string) => (data.analysis.sections ?? []).find((s: any) => s.id === sid);
-    const cArr = Array.isArray(data.analysis.consensus) ? data.analysis.consensus : sectionAt('consensus')?.body;
-    if (Array.isArray(cArr) && cArr.length > 0) setConsensusMock(false);
-    const fArr = Array.isArray(data.analysis.focusMap) ? data.analysis.focusMap : sectionAt('focus-map')?.body;
-    if (Array.isArray(fArr) && fArr.length > 0) setFocusMapMock(false);
+    setApiParticipants(Array.isArray(data.analysis.participants) ? data.analysis.participants : []);
     // Phase 15.15 · C.2 · consensus fork（来自 detail 顶层 consensus 字段，与 Shell 同 endpoint，无额外请求）
     if (Array.isArray(data?.consensus) && data.consensus.length > 0) {
       const adapted = (data.consensus as any[]).map((c) => ({
@@ -941,16 +868,14 @@ export function VariantThreads() {
         })),
       }));
       setA((prev) => ({ ...prev, consensus: adapted }));
-      setConsensusMock(false);
     }
     // Phase 15.15 · C.3 · focus nebula
     if (Array.isArray(data?.focusMap) && data.focusMap.length > 0) {
       setA((prev) => ({ ...prev, focusMap: data.focusMap }));
-      setFocusMapMock(false);
     }
   }, [forceMock, shellDetail, shellDetailState]);
 
-  if (apiState === 'loading') {
+  if (!forceMock && (apiState === 'loading' || shellDetailState === 'loading' || (id && shellDetailState === 'ok' && shellDetail?.analysis?.meetingId !== id))) {
     return (
       <div style={{
         width: '100%', height: '100%', background: 'var(--paper)',
@@ -1026,8 +951,8 @@ export function VariantThreads() {
       </header>
 
       {view === 'threads'   && <ThreadView    a={a} isMock={usingMock} P={P} participants={lanePeople} events={derivedEvents} />}
-      {view === 'consensus' && <ConsensusGraph a={a} isMock={consensusMock} apiParticipants={rosterParticipants} P={P} />}
-      {view === 'focus'     && <FocusNebula   a={a} isMock={focusMapMock} P={P} />}
+      {view === 'consensus' && <ConsensusGraph a={a} isMock={forceMock} participants={lanePeople} P={P} />}
+      {view === 'focus'     && <FocusNebula   a={a} isMock={forceMock} P={P} />}
       {view === 'affect'    && <AffectiveTrace isMock={usingMock} />}
     </div>
   );

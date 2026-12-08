@@ -206,7 +206,7 @@ export function SharedMeetingDetailShell() {
       )}
 
       <main style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
-        <Outlet context={{
+        <Outlet key={token} context={{
           shellTitle: effectiveTitle,
           meetingDetail: apiDetail,
           detailState: apiState,

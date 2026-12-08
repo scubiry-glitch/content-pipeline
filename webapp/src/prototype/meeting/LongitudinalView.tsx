@@ -7,6 +7,7 @@ import { Avatar, Chip, MonoMeta, MockBadge } from './_atoms';
 import { DimShell, CalloutCard, RegenerateOverlay } from './_axisShared';
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
 import { P } from './_fixtures';
+import { sourceParticipant } from './_participantRefs';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useMeetingScope } from './_scopeContext';
 import { useForceMock } from './_mockToggle';
@@ -50,50 +51,58 @@ const MODEL_HITRATE = [
 interface DriftPoint { meeting: string; date: string; value: string; confidence: number; note: string; }
 interface DriftData { who: string; topic: string; points: DriftPoint[]; band?: { min: number; max: number }; confidenceTrace?: number[]; }
 
-// 返回 null 表示"形态不合 · 不能用"（保留 mock）
-// 返回对象（即使 points 为空）表示"形态合法 · API 可用"（切换到 API 数据 · 即使空）
-function adaptBeliefDrift(r: unknown): DriftData | null {
-  if (!r || typeof r !== 'object') return null;
-  const obj = r as Record<string, unknown>;
-  const points = obj.points as unknown[] | undefined;
-  if (!Array.isArray(points)) return null;
-  const who = String(obj.who ?? obj.personId ?? 'p1');
-  const topic = String(obj.topic ?? '—');
-  const mapped: DriftPoint[] = points.map((x: any) => ({
-    meeting: String(x.meeting ?? x.meetingId ?? ''),
-    date: String(x.date ?? ''),
-    value: String(x.value ?? ''),
-    confidence: Number(x.confidence ?? 0.5),
-    note: String(x.note ?? ''),
-  }));
-  const band = obj.band as { min?: number; max?: number } | undefined;
-  const confidenceTrace = obj.confidence_trace as number[] | undefined;
-  return { who, topic, points: mapped, band: band ? { min: Number(band.min ?? 30), max: Number(band.max ?? 90) } : undefined, confidenceTrace };
+function adaptBeliefDrift(row: any, names: Map<string, string>): DriftData | null {
+  if (!row || !Array.isArray(row.points)) return null;
+  const ref = String(row.person_id ?? row.personId ?? row.who ?? '');
+  const who = sourceParticipant(names.get(ref) || row.person_name || ref).name;
+  const topic = String(row.topic ?? row.topic_id ?? '议题待确认');
+  const points: DriftPoint[] = row.points.flatMap((point: any) => {
+    if (!point || point.value == null || !Number.isFinite(Number(point.value))) return [];
+    return [{
+      meeting: String(point.meeting_id ?? point.meetingId ?? point.meeting ?? ''),
+      date: String(point.date ?? ''), value: String(point.value),
+      confidence: Number(point.confidence) || 0, note: String(point.note ?? ''),
+    }];
+  });
+  return points.length ? { who, topic, points, band: row.band } : null;
 }
 
 function BeliefDrift({ scopeId }: { scopeId: string }) {
   const navigate = useNavigate();
   const forceMock = useForceMock();
-  const [d, setD] = useState<DriftData>(BELIEF_DRIFT);
-  const [isMock, setIsMock] = useState(true);
+  const [live, setLive] = useState<{ scopeId: string; rows: DriftData[]; failed?: boolean } | null>(null);
+  const [selected, setSelected] = useState(0);
   useEffect(() => {
-    if (forceMock) { setD(BELIEF_DRIFT); setIsMock(true); return; }
-    let cancelled = false;
-    meetingNotesApi.getLongitudinal(scopeId, 'belief_drift')
-      .then((r) => {
-        if (cancelled) return;
-        const adapted = adaptBeliefDrift(r);
-        if (adapted) setD(adapted);
-        setIsMock(false);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
+    if (forceMock || !scopeId) return;
+    let active = true;
+    Promise.all([
+      meetingNotesApi.getLongitudinal(scopeId, 'belief_drift'),
+      meetingNotesApi.listScopePeople(scopeId).catch(() => ({ items: [] })),
+    ]).then(([response, people]) => {
+      if (!active) return;
+      const names = new Map<string, string>();
+      for (const person of people.items) names.set(person.id, person.canonical_name);
+      const rows = (Array.isArray(response) ? response : [response])
+        .map(row => adaptBeliefDrift(row, names)).filter((row): row is DriftData => row !== null);
+      setLive({ scopeId, rows });
+      setSelected(0);
+    }).catch(() => { if (active) setLive({ scopeId, rows: [], failed: true }); });
+    return () => { active = false; };
   }, [scopeId, forceMock]);
 
-  const p = P(d.who);
+  const rows = live?.scopeId === scopeId ? live.rows : [];
+  const d: DriftData | undefined = forceMock ? BELIEF_DRIFT : (rows[selected] ?? rows[0]);
+  if (!d) {
+    const message = !scopeId ? '请选择会议范围。' : live?.scopeId !== scopeId ? '正在读取信念变化…'
+      : live.failed ? '信念变化读取失败。' : '当前范围暂无有据可查的信念变化。';
+    return <p role="status" style={{ padding: '22px 32px' }}>{message}</p>;
+  }
+  const p = forceMock ? P(d.who) : sourceParticipant(d.who);
   const W = 820, H = 260, PAD = 60;
-  const vals = d.points.map(pt => parseFloat(pt.value.replace(/[^0-9.]/g, '')));
-  const vMin = d.band?.min ?? 30, vMax = d.band?.max ?? 90;
+  const vals = d.points.map(pt => parseFloat(pt.value.replace(/[^0-9.-]/g, '')));
+  const vMin = forceMock ? 30 : Math.min(d.band?.min ?? -1, ...vals);
+  const vMax = forceMock ? 90 : Math.max(d.band?.max ?? 1, ...vals);
+  const ticks = forceMock ? [30, 50, 70, 90] : [vMin, (vMin + vMax) / 2, vMax];
   const xFor = (i: number) => PAD + (i / Math.max(1, d.points.length - 1)) * (W - PAD * 2);
   const yFor = (v: number) => H - PAD - ((v - vMin) / (vMax - vMin)) * (H - PAD * 1.5);
 
@@ -105,18 +114,23 @@ function BeliefDrift({ scopeId }: { scopeId: string }) {
           {p.name} · 信念漂移
         </h3>
         <Chip tone="ghost">议题: {d.topic}</Chip>
-        {isMock && <MockBadge />}
+        {forceMock && <MockBadge />}
+        {!forceMock && rows.length > 1 && (
+          <select aria-label="人物与议题" value={selected} onChange={e => setSelected(Number(e.target.value))}>
+            {rows.map((r, i) => <option key={i} value={i}>{r.who} · {r.topic}</option>)}
+          </select>
+        )}
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 18, maxWidth: 700 }}>
-        5 场会议跨 5 个月 · 观察<b>真实的心理价格区间</b>，而非某一次的表态。
+        {forceMock ? '5 场会议跨 5 个月' : `来自 ${new Set(d.points.map(pt => pt.meeting).filter(Boolean)).size} 场会议 · 立场强度`}
       </div>
 
       <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 8, padding: '18px' }}>
         <svg width={W} height={H} style={{ display: 'block' }}>
-          {[30, 50, 70, 90].map(v => (
+          {ticks.map(v => (
             <g key={v}>
               <line x1={PAD} x2={W - PAD / 2} y1={yFor(v)} y2={yFor(v)} stroke="var(--line-2)" strokeDasharray="2 4" />
-              <text x={PAD - 6} y={yFor(v) + 3} fontSize="9.5" fontFamily="var(--mono)" fill="var(--ink-4)" textAnchor="end">${v}M</text>
+              <text x={PAD - 6} y={yFor(v) + 3} fontSize="9.5" fontFamily="var(--mono)" fill="var(--ink-4)" textAnchor="end">{forceMock ? `$${v}M` : v.toFixed(1)}</text>
             </g>
           ))}
           <path
@@ -136,7 +150,7 @@ function BeliefDrift({ scopeId }: { scopeId: string }) {
             fill="none" stroke="var(--accent)" strokeWidth="2"
           />
           {d.points.map((pt, i) => (
-            <g key={i} onClick={() => navigate(`/meeting/${pt.meeting}/a`)} style={{ cursor: 'pointer' }}>
+            <g key={i} onClick={() => pt.meeting && navigate(`/meeting/${encodeURIComponent(pt.meeting)}/a`)} style={{ cursor: 'pointer' }}>
               <circle cx={xFor(i)} cy={yFor(vals[i])} r={i === d.points.length - 1 ? 7 : 5}
                 fill={i === d.points.length - 1 ? 'var(--accent)' : 'var(--paper)'}
                 stroke="var(--accent)" strokeWidth={2}>
@@ -156,7 +170,7 @@ function BeliefDrift({ scopeId }: { scopeId: string }) {
         </svg>
       </div>
 
-      <div style={{ marginTop: 18, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+      {forceMock && <div style={{ marginTop: 18, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <CalloutCard title="观察 · 锚定的真实价格">
           陈汀在讨论中反复漂向 $70-80M，最终落在 $60M。
           真实心理均衡值约 <b>$65M</b>，这与 LP 的隐含偏好非常接近。下次决议前参考这个值。
@@ -165,7 +179,7 @@ function BeliefDrift({ scopeId }: { scopeId: string }) {
           在 M-2026-03 置信度骤降（0.6）—— 正是从 $65M 跳到 $80M 的那次。
           <i>置信度下降 + 判断变激进</i> 通常是警示信号。
         </CalloutCard>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -536,7 +550,7 @@ export function LongitudinalView() {
   ];
   return (
     <>
-      <DimShell axis="纵向视图 · 跨会议" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={headerMock}>
+      <DimShell axis="纵向视图 · 跨会议" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={tab === 'drift' ? forceMock : headerMock}>
         {tab === 'drift'   && <BeliefDrift scopeId={scopeId} />}
         {tab === 'tree'    && <DecisionTree scopeId={scopeId} />}
         {tab === 'hitrate' && <ModelHitrate scopeId={scopeId} />}

@@ -9,18 +9,13 @@ import { MEETING, EXPERTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
 import { Icon, Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, momentToText } from './_atoms';
 import { useForceMock } from './_mockToggle';
+import { makeMeetingParticipantLookup } from './_participantRefs';
 import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments, presentationText } from './_apiAdapters';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { ParticipantMergeModal } from './ParticipantMergeModal';
 import { useIsMobile } from '../_useIsMobile';
 
 type PFn = (id: string) => Participant;
-
-// 花名册重建后残留的悬空 person UUID 绝不当人名显示——兜底成中性占位（与 B/C 视图一致）。
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function nonUuidParticipant(p: Participant): Participant {
-  return UUID_RE.test(p.name) ? { ...p, name: '参会人', initials: '?' } : p;
-}
 
 // ── Section header helper ──
 function sectionHeader(num: string, title: string, sub: string) {
@@ -537,8 +532,7 @@ export function VariantEditorial() {
   const a = !forceMock && id && axisTensions?.id === id
     ? { ...detailAnalysis, tension: axisTensions.cards } : detailAnalysis;
   // 默认与 forceMock 同步：API 模式下初值为 false，避免在 API 加载完成前误把 fixture 标成 mock 数据回填到 UI
-  const [usingMock, setUsingMock] = useState(forceMock);
-  const [tensionMock, setTensionMock] = useState(forceMock);
+  const usingMock = forceMock;
   const [apiMeta, setApiMeta] = useState<ApiMeetingMeta | null>(null);
   // 会议级 person-id(UUID) → 姓名，供 P() 补种（张力/共识里的人物 UUID 才解析得出「说话人N」）
   const [personNames, setPersonNames] = useState<Record<string, string>>({});
@@ -575,13 +569,8 @@ export function VariantEditorial() {
     return () => { cancelled = true; };
   }, [id]);
   const shellTitle = useMeetingShellTitle();
-  const displayTitle = shellTitle || apiMeta?.title || MEETING.title;
+  const displayTitle = shellTitle || apiMeta?.title || (forceMock ? MEETING.title : '会议');
   // 花名册制定后：把展示的原始参会人标签替换成花名册规范名(已审核真人)
-  const rosterName = (raw: string | undefined | null): string => {
-    if (!raw) return raw ?? '';
-    const rv = partReview[raw];
-    return rv?.reviewed && rv.canonicalName ? rv.canonicalName : raw;
-  };
   // Shell 已经统一拉了 detail —— 这里直接消费，避免重复 fetch（dev 下 StrictMode + 4 处 fetch 共 8 次）
   const { detail: shellDetail, state: shellDetailState } = useMeetingDetail();
 
@@ -590,8 +579,6 @@ export function VariantEditorial() {
     if (forceMock) {
       setA(ANALYSIS);
       setApiMeta(null);
-      setUsingMock(true);
-      setTensionMock(true);
       setApiState('skipped');
       return;
     }
@@ -604,7 +591,6 @@ export function VariantEditorial() {
       date: shellDetail.analysis.date ?? null,
       participants: Array.isArray(shellDetail.analysis.participants) ? shellDetail.analysis.participants : [],
     });
-    setUsingMock(false);
     setApiState('ok');
   }, [forceMock, shellDetail, shellDetailState]);
 
@@ -623,7 +609,6 @@ export function VariantEditorial() {
             summary: t.summary ?? '',
             moments: normalizeTensionMoments(t.moments),
           })) });
-          setTensionMock(false);
         }
       })
       .catch(() => {});
@@ -638,41 +623,9 @@ export function VariantEditorial() {
       .catch(() => {});
   }, [id, forceMock]);
 
-  // Build a P() that prefers API-provided participants (with id/initials/tone)
-  // over the mock _fixtures.PARTICIPANTS. Falls back to default P for unknown IDs.
-  const P = useMemo<PFn>(() => {
-    const map = new Map<string, Participant>();
-    (apiMeta?.participants ?? []).forEach((p) => {
-      if (!p.id) return;
-      map.set(p.id, {
-        id: p.id,
-        name: rosterName(p.name || p.id), // 花名册制定后显示规范名
-        role: p.role ?? '',
-        initials: p.initials ?? (p.name ? p.name.slice(0, 1) : '?'),
-        tone: (p.tone as Participant['tone']) ?? 'neutral',
-        speakingPct: typeof p.speakingPct === 'number' ? p.speakingPct : 0,
-      });
-    });
-    // 补种张力/共识里的人物 UUID → 姓名（这些 id 不在 apiMeta.participants 的 p1..pN 空间里）
-    for (const [pid, name] of Object.entries(personNames)) {
-      if (!map.has(pid)) map.set(pid, { id: pid, name: rosterName(name), role: '', initials: name.slice(0, 1), tone: 'neutral', speakingPct: 0 });
-    }
-    // 悬空 UUID（既不在 participants 也解析不出姓名）→ defaultP 会回落成 name=UUID，nonUuidParticipant 兜底成「参会人」
-    return (id: string) => {
-      const direct = map.get(id);
-      if (direct) return direct;
-      const legacy = /^p(\d+)$/.exec(String(id));
-      const ordered = legacy ? apiMeta?.participants[Number(legacy[1]) - 1] : undefined;
-      if (ordered) return {
-        id: ordered.id ?? id, name: rosterName(ordered.name || '参会人'), role: ordered.role ?? '',
-        initials: ordered.initials ?? ordered.name.slice(0, 2),
-        tone: (ordered.tone as Participant['tone']) ?? 'neutral',
-        speakingPct: ordered.speakingPct ?? 0,
-      };
-      return usingMock ? nonUuidParticipant(defaultP(id)) : { id, name: '参会人', role: '', initials: '?', tone: 'neutral', speakingPct: 0 };
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiMeta, partReview, personNames, usingMock]);
+  const P = useMemo<PFn>(() => forceMock ? defaultP :
+    makeMeetingParticipantLookup(apiMeta?.participants ?? [], personNames, partReview),
+    [forceMock, apiMeta, personNames, partReview]);
 
   const navItems = [
     { id: 'topics',        label: '〇、议题脉络',   num: '00' },
@@ -685,7 +638,7 @@ export function VariantEditorial() {
   ];
 
   // 严格 API 模式：loading / error / skipped(非 UUID id) 都不渲染 fixture，避免误把 mock 当真实数据
-  if (apiState === 'loading') {
+  if (!forceMock && (apiState === 'loading' || shellDetailState === 'loading' || (id && shellDetailState === 'ok' && shellDetail?.analysis?.meetingId !== id))) {
     return (
       <div style={{
         width: '100%', height: '100%', background: 'var(--paper)',
@@ -797,9 +750,10 @@ export function VariantEditorial() {
             <div>
               <SectionLabel>Participants · 在场</SectionLabel>
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {(apiMeta && apiMeta.participants.length > 0
-                  ? apiMeta.participants
-                  : EXPERTS.filter((e) => e.selected).map((e) => ({ name: e.name, role: e.field, id: undefined as string | undefined }))
+                {!forceMock && !apiMeta?.participants.length && <span style={{ color: 'var(--ink-3)', fontSize: 12 }}>本场尚无可确认的参会人。</span>}
+                {(forceMock
+                  ? EXPERTS.filter(e => e.selected).map(e => ({ name: e.name, role: e.field, id: undefined as string | undefined }))
+                  : apiMeta?.participants ?? []
                 ).map((p, i) => {
                   const pid = (p as { id?: string }).id;
                   return (
@@ -858,8 +812,7 @@ export function VariantEditorial() {
             }}>
               <Dot color="var(--accent)" />
               会议纪要 · 深度解析版
-              <span style={{ color: 'var(--ink-4)' }}>|</span>
-              由 3 位专家并行分析 · preset: standard
+              {forceMock && <><span style={{ color: 'var(--ink-4)' }}>|</span>由 3 位专家并行分析 · preset: standard</>}
             </div>
           )}
           <h1 style={{
@@ -889,7 +842,7 @@ export function VariantEditorial() {
           />
         )}
         {dim === 'minutes'       && <SecMinutes       a={a} P={P} />}
-        {dim === 'tension'       && <SecTension       a={a} isMock={tensionMock} P={P} />}
+        {dim === 'tension'       && <SecTension       a={a} isMock={forceMock} P={P} />}
         {dim === 'new_cognition' && <SecNewCognition  a={a} P={P} />}
         {dim === 'focus_map'     && <SecFocusMap      a={a} P={P} />}
         {dim === 'consensus'     && <SecConsensus     a={a} P={P} />}

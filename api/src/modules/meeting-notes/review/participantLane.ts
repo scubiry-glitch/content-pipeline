@@ -36,6 +36,13 @@ export function makeLaneResolver(
     const rawName = typeof names[ref] === 'string' && names[ref] ? names[ref] : ref;
     const review = reviews[rawName];
     const key = identifiableName(review?.reviewed ? review.canonicalName || rawName : rawName);
-    return byName.get(key) || undefined;
+    if (byName.has(key)) return byName.get(key) || undefined;
+    // Historical pN references use the current meeting's original roster numbering.
+    const slot = /^p([1-9]\d*)$/i.exec(ref)?.[1];
+    if (!slot) return undefined;
+    const localId = 'local:' + slot;
+    if (ids.has(localId)) return localId;
+    const ordered = participants[Number(slot) - 1]?.id;
+    return ordered && !/^(?:local:|p)\d+$/i.test(ordered) ? ordered : undefined;
   };
 }
