@@ -342,6 +342,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       ...formattedQuestions.flatMap((x) => x.anchors),
       ...formattedRisks.flatMap((x) => x.anchors),
       ...stances.flatMap((s) => s.positions.flatMap((p) => p.anchors)),
+      ...(input.targetKind === 'meeting' ? [...cmts, ...jdgs, ...cfs].flatMap(row => toAnchors(row.anchor_turns)) : []),
     ])).sort((a, b) => a - b);
 
     topics.push({

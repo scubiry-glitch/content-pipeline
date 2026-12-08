@@ -2,6 +2,7 @@
 // 议题优先视图 DB 聚合读取服务（ADR-006 P2.2，纯 L1/L2 + v_* 查询，零 LLM）
 
 import type { DatabaseAdapter } from '../types.js';
+import { buildStage0 } from '../runs/staged/stage0.js';
 import {
   assembleTopicBriefs,
   type RawAssumptionRow,
@@ -63,12 +64,15 @@ export async function getMeetingTopicBriefs(
   db: DatabaseAdapter,
   workspaceId: string | null,
   meetingId: string,
+  excerptAccess?: 'workspace' | 'admin',
 ): Promise<TopicBriefsResult | null> {
+  const includeSourceExcerpts = Boolean(workspaceId && excerptAccess === 'workspace') || (!workspaceId && excerptAccess === 'admin');
   // 1. 校验会议存在与工作区归属
   const mParams: unknown[] = workspaceId ? [meetingId, workspaceId] : [meetingId];
   const mRes = await db.query(
-    `SELECT m.id::text AS id, m.title
+    `SELECT m.id::text AS id, m.title ${includeSourceExcerpts ? ', a.content' : ''}
        FROM v_mn_meeting m
+       ${includeSourceExcerpts ? `LEFT JOIN assets a ON a.id = m.id AND a.workspace_id = m.workspace_id ${workspaceId ? 'AND a.workspace_id = $2::uuid' : ''}` : ''}
       WHERE m.id::text = $1
         ${workspaceId ? `AND ${wsClause('m.workspace_id', 2)}` : ''}
       LIMIT 1`,
@@ -146,7 +150,7 @@ export async function getMeetingTopicBriefs(
         `SELECT v.id::text AS id, v.abstracted_from_meeting_id::text AS abstracted_from_meeting_id,
                 v.author_person_id::text AS author_person_id, p.canonical_name AS author_name,
                 v.text, v.domain, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, j.anchor_turns
+                v.proposed_relation_count, j.anchor_turns, j.metadata->>'quote' AS source_quote
            FROM v_judgment_reuse v
            JOIN mn_judgments j ON j.id = v.id
            LEFT JOIN mn_people p ON p.id = v.author_person_id
@@ -210,6 +214,21 @@ export async function getMeetingTopicBriefs(
     counterfactuals,
     relations,
   });
+  if (includeSourceExcerpts && meeting.content && judgments.some(j => j.source_quote)) {
+    const { turns } = buildStage0({ content: meeting.content });
+    const excerpts: Record<number, string> = {};
+    for (const j of judgments) {
+      const quote = j.source_quote?.trim();
+      if (!quote) continue;
+      for (const n of j.anchor_turns ?? []) {
+        if (turns[n - 1]?.text.includes(quote)) {
+          const excerpt = Array.from(quote).slice(0, 240).join('');
+          if (!excerpts[n] || excerpt.length > excerpts[n].length) excerpts[n] = excerpt;
+        }
+      }
+    }
+    result.sourceExcerpts = excerpts;
+  }
   return { ...result, aggregationComplete: !aggregationFailed };
 }
 

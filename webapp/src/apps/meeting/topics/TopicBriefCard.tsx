@@ -28,6 +28,7 @@ export interface TopicBriefCardProps {
   meetingId?: string | null;
   scopeId?: string | null;
   transcriptTurns?: TranscriptTurnLike[];
+  sourceExcerpts?: Record<number, string>;
   /** P2.5 内联复核回调：打开指定节点的待确认关系浮层 */
   onReviewProposed?: (node: { id: string; title: string; meetingId: string | null }) => void;
   /** P2.5 内联复核回调：打开无主承诺人物绑定浮层 */
@@ -63,6 +64,7 @@ export function TopicBriefCard({
   meetingId,
   scopeId,
   transcriptTurns,
+  sourceExcerpts,
   onReviewProposed,
   onBindUnowned,
 }: TopicBriefCardProps) {
@@ -71,8 +73,10 @@ export function TopicBriefCard({
   const [activeTurn, setActiveTurn] = useState<{ turn: number; meetingId: string | null } | null>(null);
 
   const findTurnText = (turnNum: number): { speaker?: string; text: string } | null => {
+    const sourced = meetingId && sourceExcerpts?.[turnNum];
+    if (sourced) return { text: sourced };
     if (!Array.isArray(transcriptTurns) || transcriptTurns.length === 0) return null;
-    const hit = transcriptTurns.find((t, i) => (t.index ?? t.turn ?? i) === turnNum) ?? transcriptTurns[turnNum];
+    const hit = transcriptTurns.find((t, i) => (t.turn ?? t.index ?? i + 1) === turnNum);
     if (!hit) return null;
     const text = String(hit.text ?? hit.content ?? '').trim();
     if (!text) return null;
@@ -85,7 +89,7 @@ export function TopicBriefCard({
     return (
       <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap', marginLeft: 6 }}>
         {anchors.slice(0, 4).map((t) => {
-          const isSelected = activeTurn?.turn === t;
+          const isSelected = activeTurn?.turn === t && activeTurn.meetingId === targetMid;
           return (
             <button
               key={t}
@@ -111,7 +115,7 @@ export function TopicBriefCard({
     );
   };
 
-  const activeTurnPreview = activeTurn ? findTurnText(activeTurn.turn) : null;
+  const activeTurnPreview = activeTurn && activeTurn.meetingId === meetingId ? findTurnText(activeTurn.turn) : null;
 
   return (
     <article
@@ -186,6 +190,9 @@ export function TopicBriefCard({
       {/* 展开 · 4 段完整脉络 */}
       {expanded && (
         <div style={{ padding: '18px 20px 20px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {meetingId && topic.anchors?.length > 0 && (
+            <div style={{ fontSize: 12 }}>原文依据 {renderAnchorChips(topic.anchors, meetingId)}</div>
+          )}
           {/* 引文原话预览条（点击任意 #T 锚点展开） */}
           {activeTurn && (
             <div style={{

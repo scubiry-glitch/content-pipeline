@@ -1,10 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  listMeetingParticipantReview,
   observeMeetingParticipants,
   resolveConfirmedMeetingParticipant,
 } from '../../../src/modules/meeting-notes/review/meetingParticipantIdentity.js';
 
 describe('meetingParticipantIdentity', () => {
+  it('保留已排除标签的记录，并从待绑定人员中移出', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{
+      id: 'a1', raw_label: '采购流程', normalized_label: '采购流程', status: 'rejected',
+    }] });
+    const items = await listMeetingParticipantReview({db:{query}} as any, 'meeting-1');
+    expect(items[0]).toMatchObject({status:'rejected', needsReview:false, candidates:[]});
+    expect(query).toHaveBeenCalledTimes(1);
+  });
   it('stores generic ASR labels only as meeting-local observations', async () => {
     const query = vi.fn(async () => ({ rows: [] }));
     const deps = { db: { query } } as any;

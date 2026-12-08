@@ -67,6 +67,7 @@ export interface RawRiskRow extends ViewMetaRowLike {
 
 export interface RawJudgmentRow extends ViewMetaRowLike {
   id: string;
+  source_quote?: string | null;
   abstracted_from_meeting_id?: string | null;
   author_person_id?: string | null;
   author_name?: string | null;
@@ -213,6 +214,7 @@ export interface TopicBrief {
 }
 
 export interface TopicBriefsResult {
+  sourceExcerpts?: Record<number, string>;
   /** False when at least one meeting-view query failed. */
   aggregationComplete?: boolean;
   targetKind: 'meeting' | 'scope';

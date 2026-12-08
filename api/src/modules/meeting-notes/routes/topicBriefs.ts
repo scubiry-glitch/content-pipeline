@@ -13,7 +13,7 @@ export function registerTopicBriefsRoutes(fastify: FastifyInstance, { engine }: 
     { preHandler: authenticate },
     async (request, reply) => {
       const wsId = currentWorkspaceId(request);
-      const res = await getMeetingTopicBriefs(engine.deps.db, wsId, request.params.id);
+      const res = await getMeetingTopicBriefs(engine.deps.db, wsId, request.params.id, request.auth?.via === 'api-key' ? 'admin' : 'workspace');
       if (!res) {
         return reply.code(404).send({ error: 'Not Found', code: 'MEETING_NOT_FOUND' });
       }
