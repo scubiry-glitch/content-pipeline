@@ -168,3 +168,5 @@ export {
   findEntityIdByPrivateAlias,
 } from './consolidation/entityAliases.js';
 export { EntityResolver, type ResolveEntityOptions } from './consolidation/entityResolver.js';
+
+export { runContentModelJob, type ModelJobInput, type ModelJobResult } from './model/jobs.js';

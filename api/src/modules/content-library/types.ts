@@ -18,6 +18,7 @@ export interface LLMAdapter {
 }
 
 export interface LLMOptions {
+  allowFallback?: boolean;
   temperature?: number;
   maxTokens?: number;
   model?: string;

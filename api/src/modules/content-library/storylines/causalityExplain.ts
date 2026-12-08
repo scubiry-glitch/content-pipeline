@@ -6,6 +6,7 @@
 // - 域级因果图只读缓存，不触发 LLM；未解释的边标记 explained=false。
 
 import { createHash } from 'node:crypto';
+import { runContentModelJob, type ModelJobResult } from '../model/jobs.js';
 import type { LLMAdapter } from '../types.js';
 import type { StorylineQueryClient } from './repository.js';
 import { getDomainCausality, getLineCausality } from './causalityRepository.js';
@@ -21,7 +22,7 @@ export interface EdgeExplanation {
 export interface ExplainResult {
   storylineId: string;
   memberHash: string;
-  status: 'cached' | 'generated' | 'no_edges' | 'failed';
+  status: ModelJobResult['status'] | 'no_edges';
   llmCalls: number;
   edges: Array<CausalEdge & { mechanism: string | null; confidence: number | null }>;
   error?: string;
@@ -128,20 +129,24 @@ export async function explainLineCausality(
     }),
     line.edges,
   );
-  let explanations: EdgeExplanation[];
-  try {
-    const raw = await llm.completeWithSystem(SYSTEM_PROMPT, prompt, { temperature: 0, maxTokens: 1500, responseFormat: 'json' });
-    explanations = parseExplanations(raw, line.edges);
-  } catch (err) {
-    return { ...base, status: 'failed', llmCalls: 1, edges: attach(line.edges, null), error: (err as Error).message };
+  const generation = await runContentModelJob({
+    workspaceId, job: 'causality', revision: 'causality-v1:' + memberHash, system: SYSTEM_PROMPT, prompt,
+    options: { model: opts.model, temperature: 0, maxTokens: 1500, responseFormat: 'json' },
+  }, { provider: llm, validate: raw => { parseExplanations(raw, line.edges); } });
+  if (!('output' in generation)) {
+    return {
+      ...base, status: generation.status, llmCalls: generation.calls, edges: attach(line.edges, null),
+      ...(generation.status === 'failed' ? { error: generation.error } : {}),
+    };
   }
+  const explanations = parseExplanations(generation.output, line.edges);
   await db.query(
     `INSERT INTO content_storyline_explanations (workspace_id, storyline_id, member_hash, model, explanations)
      VALUES ($1::uuid, $2::uuid, $3, $4, $5::jsonb)
      ON CONFLICT (workspace_id, storyline_id, member_hash) DO NOTHING`,
     [workspaceId, storylineId, memberHash, opts.model ?? null, JSON.stringify(explanations)],
   );
-  return { ...base, status: 'generated', llmCalls: 1, edges: attach(line.edges, explanations) };
+  return { ...base, status: generation.status, llmCalls: generation.calls, edges: attach(line.edges, explanations) };
 }
 
 export interface DomainCausalGraph {

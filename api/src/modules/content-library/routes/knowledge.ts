@@ -5,12 +5,11 @@ import { authenticate } from '../../../middleware/auth.js';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { createNode, listNodes, renameNode, setDocumentPin } from '../taxonomy/nodes.js';
 
-export async function inKnowledgeWorkspace<T>(req: FastifyRequest, reply: FastifyReply,
-  run: (db: PoolClient, workspaceId: string) => Promise<T>) {
+async function knowledgeRequest<T>(req: FastifyRequest, reply: FastifyReply, run: (ws: string) => Promise<T>) {
   const workspaceId = req.auth?.workspace?.id;
   if (!workspaceId) return reply.code(403).send({ message: '请选择工作区' });
   try {
-    const result = await withWorkspaceTx(workspaceId, db => run(db, workspaceId));
+    const result = await run(workspaceId);
     if (result === undefined) return reply.code(404).send({ message: '记录不存在' });
     return result;
   } catch (err) {
@@ -20,6 +19,11 @@ export async function inKnowledgeWorkspace<T>(req: FastifyRequest, reply: Fastif
     if (['23503','23514','22P02'].includes(code ?? '')) return reply.code(400).send({ message: '无效的层级、文档或标识符' });
     throw err;
   }
+}
+
+export function inKnowledgeWorkspace<T>(req: FastifyRequest, reply: FastifyReply,
+  run: (db: PoolClient, workspaceId: string) => Promise<T>) {
+  return knowledgeRequest(req, reply, ws => withWorkspaceTx(ws, db => run(db, ws)));
 }
 
 import { addFacet, listFacets, decideReview, listReviews } from '../facets/repository.js';
@@ -101,8 +105,11 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
   }));
 
   // 因果 B：LLM 机制解释（💰，按 memberHash 缓存）+ 域级因果图（只读缓存）（ADR-006 P5.2）
-  app.post<{ Params: { id: string } }>('/storylines/:id/causality/explain', (req, reply) => inKnowledgeWorkspace(req, reply,
-    (db, ws) => explainLineCausality(db, llm, ws, z.string().uuid().parse(req.params.id))));
+  app.post<{ Params: { id: string } }>('/storylines/:id/causality/explain', (req, reply) => knowledgeRequest(req, reply, ws => {
+    // Release each read transaction before the separate, durable model reservation.
+    const db = { query: (sql: string, params?: any[]) => withWorkspaceTx(ws, client => client.query(sql, params)) };
+    return explainLineCausality(db, llm, ws, z.string().uuid().parse(req.params.id));
+  }));
   app.get('/causality/domain/graph', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
     const q = z.object({
       scopeId: z.string().uuid().optional(),

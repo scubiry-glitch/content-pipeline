@@ -155,7 +155,7 @@ export class LLMRouter {
       return await primary.generate(prompt, buildParams(primaryModel, true));
     } catch (err) {
       if (
-        triedPreferred &&
+        customParams?.allowFallback !== false && triedPreferred &&
         fallbackProv &&
         fallbackProv !== primary &&
         fallbackName
