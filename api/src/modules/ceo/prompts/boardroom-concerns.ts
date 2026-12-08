@@ -10,7 +10,7 @@ const Concern = z.object({
   director_id: z.string().uuid(),
   director_name: z.string(),
   topic: z.string().min(15).max(180),
-  raised_count: z.number().int().min(1).max(10),
+  raised_count: z.number().int().min(1).max(999),
   source_meeting_id: z.string().nullable(),
 }).strict();
 
