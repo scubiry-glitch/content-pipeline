@@ -1,0 +1,114 @@
+import { knowledgeRequest, type PivotSource } from './knowledgeApi';
+import type { GraphContext, Growth } from './graphApi';
+import type { ViewMeta } from '../../shared/viewMeta';
+export type StoryContext = GraphContext & { source?: PivotSource };
+export const sourceLabels: Record<PivotSource, string> = {
+  document: '文档',
+  discussion: '讨论',
+  meeting_question: '会议问题',
+};
+export interface Card {
+  key: string;
+  label: string;
+  topicId: string | null;
+  topicLabel: string | null;
+  subjectNames: string[];
+  memberCount: number;
+  lastAt: string | null;
+  signal: { tier: string; score5: number };
+  status: Growth;
+  content: { qualified: boolean; reasons: string[] };
+}
+export interface StoryNode {
+  key: string;
+  kind: PivotSource;
+  id: string;
+  title: string;
+  at: string | null;
+  signalTier: string | null;
+  pinned: boolean;
+}
+export interface StreamEvent extends StoryNode {
+  lines: { key: string; label: string }[];
+}
+interface Page<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+type Response<T> = { data: T; meta: ViewMeta };
+export interface Analysis {
+  id: string;
+  fiveW2H: Record<string, string>;
+  consensus: string[];
+  divergence: string[];
+  tensions: string[];
+  claims: { claim: string; status: string; evidence: string }[];
+}
+export interface Detail extends Omit<Card, 'lastAt'> {
+  members: StoryNode[];
+  goal: { text: string; confirmed: boolean; revision: number; confirmedAt: string | null };
+  editable: boolean;
+  analysis: Analysis[];
+  documents: { id: string; title: string; relation: string; lineKey: string; lineLabel: string }[];
+  causality: {
+    steps: { at: string; eventIds: string[] }[];
+    edges: { from: string; to: string; lagDays: number; basis: 'temporal' }[];
+    undated: string[];
+  };
+  handoffs: { from: string; to: string; fromLabel: string; toLabel: string; gapDays: number }[];
+  relatedLines: { key: string; label: string; shared: number }[];
+}
+export function storyLink(key: string, ctx: Pick<StoryContext, 'scopeId' | 'source'>, listQuery = '') {
+  const q = new URLSearchParams(listQuery);
+  q.delete('tab');
+  if (ctx.scopeId) q.set('scopeId', ctx.scopeId);
+  if (ctx.source) q.set('source', ctx.source);
+  return '/knowledge/storylines/' + encodeURIComponent(key) + (q.size ? '?' + q : '');
+}
+function query(ctx: StoryContext) {
+  const p = new URLSearchParams({ workspaceId: ctx.workspaceId });
+  if (ctx.scopeId) p.set('scopeId', ctx.scopeId);
+  if (ctx.source) p.set('source', ctx.source);
+  return p;
+}
+function storyBase(key: string) {
+  return '/knowledge/storylines/' + encodeURIComponent(key);
+}
+export const storiesApi = {
+  list(
+    ctx: StoryContext,
+    stream: boolean,
+    search: string,
+    tier: string,
+    offset: number,
+    signal: AbortSignal,
+  ): Promise<Response<Page<StreamEvent | Card>>> {
+    const p = query(ctx);
+    p.set('offset', String(offset));
+    p.set('limit', '30');
+    if (search) p.set('q', search);
+    if (tier) p.set('tier', tier);
+    return stream
+      ? knowledgeRequest<Response<Page<StreamEvent>>>('/knowledge/storylines/stream?' + p, 'GET', signal)
+      : knowledgeRequest<Response<Page<Card>>>('/knowledge/storylines?' + p, 'GET', signal);
+  },
+  detail(ctx: StoryContext, key: string, signal: AbortSignal) {
+    return knowledgeRequest<Response<Detail>>(storyBase(key) + '/detail?' + query(ctx), 'GET', signal);
+  },
+  candidates(ctx: StoryContext, kind: PivotSource, search: string, signal: AbortSignal) {
+    const q = query({ ...ctx, source: kind });
+    q.set('q', search);
+    q.set('limit', '20');
+    return knowledgeRequest<Response<Page<Pick<StoryNode, 'kind' | 'id' | 'title'>>>>(
+      '/knowledge/nodes?' + q,
+      'GET',
+      signal,
+    );
+  },
+  save(ctx: StoryContext, key: string, path: 'goal' | 'members', body: object) {
+    const p = query({ workspaceId: ctx.workspaceId, scopeId: ctx.scopeId });
+    return knowledgeRequest(storyBase(key) + '/' + path + '?' + p, 'PATCH', undefined, body);
+  },
+};

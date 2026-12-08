@@ -8,6 +8,8 @@ import { registrySubjectDomainReady } from '../../../kernel/registry/index.js';
 import { graphAssignmentsReady } from '../storylines/subjectAssignments.js';
 import { registerGraphActions } from './graphActions.js';
 import { knowledgePivot, pivotDimensions } from '../views/pivot.js';
+import { storyCards, storyStream, storylineDetail } from '../views/storylineDetail.js';
+import { registerStorylineEdits } from './storylineEdits.js';
 import { lineSummary, loadKnowledgeProjection, type KnowledgeProjection } from '../views/projection.js';
 import { inKnowledgeWorkspace } from './knowledge.js';
 
@@ -62,7 +64,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
   function register<T extends z.ZodRawShape>(
     path: string,
     schema: z.ZodObject<T>,
-    read: (p: KnowledgeProjection, q: z.output<z.ZodObject<T>>, req: FastifyRequest, db: PoolClient) => unknown,
+    read: (p: KnowledgeProjection, q: z.output<z.ZodObject<T>>, req: FastifyRequest, db: PoolClient, workspaceId: string) => unknown,
   ) {
     app.get(path, (req, reply) => {
       return inKnowledgeWorkspace(req, reply, async (db, ws) => {
@@ -75,11 +77,12 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
         )
           return undefined;
         const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source);
-        return read(projection, query, req, db);
+        return read(projection, query, req, db, ws);
       });
     });
   }
   registerGraphActions(app);
+  registerStorylineEdits(app);
   register('/graph', common, async (p, _q, _req, db) => ({
     data: {
       domains: p.domains,
@@ -96,13 +99,25 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
     },
     meta: p.meta(p.nodes),
   }));
-  register('/storylines', listing, (p, q) => {
-    const matched = p.lines.filter((l) => !q.q || l.label.toLowerCase().includes(q.q.toLowerCase()));
-    const page = matched.slice(q.offset, q.offset + q.limit);
+  const stories = listing.extend({ tier: z.enum(['high', 'mid', 'low']).optional() });
+  register('/storylines/stream', stories, (p, q) => storyStream(p, q));
+  register('/storylines', stories, (p, q) => {
+    const search = q.q?.toLocaleLowerCase();
+    const matched = storyCards(p).filter((line) =>
+      (!q.tier || line.signal.tier === q.tier) &&
+      (!search || [line.label, line.topicLabel ?? '', ...line.subjectNames].some(s => s.toLocaleLowerCase().includes(search))),
+    );
+    const items = matched.slice(q.offset, q.offset + q.limit);
+    const keys = new Set(items.map(l => l.key));
     return {
-      data: { items: page.map(lineSummary), total: matched.length, limit: q.limit, offset: q.offset },
-      meta: p.meta(page.flatMap((l) => l.members)),
+      data: { items, total: matched.length, limit: q.limit, offset: q.offset },
+      meta: p.meta(p.lines.filter(l => keys.has(l.key)).flatMap(l => l.members)),
     };
+  });
+  register('/storylines/:id/detail', common, (p, q, req, db, ws) => {
+    const key = idOf(req);
+    const line = p.lines.find(l => l.key === key);
+    if (line) return storylineDetail(db, ws, q.scopeId ?? null, p, line);
   });
   register('/storylines/:id', common, (p, _q, req) => {
     const id = idOf(req);
@@ -114,7 +129,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance) {
   register('/pivot', pivot, (p, q) => knowledgePivot(p, q.row, q.col));
   register('/timeline', common, timeline);
   register('/nodes', listing, (p, q) => {
-    const matched = p.nodes.filter((n) => !q.q || n.title.toLowerCase().includes(q.q.toLowerCase()));
+    const matched = p.nodes.filter((n) => !q.q || n.id === q.q || n.title.toLowerCase().includes(q.q.toLowerCase()));
     const items = matched.slice(q.offset, q.offset + q.limit);
     return { data: { items, total: matched.length, limit: q.limit, offset: q.offset }, meta: p.meta(items) };
   });

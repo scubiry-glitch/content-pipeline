@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { storyLink } from './storiesApi';
 import { useCallback, useState } from 'react';
 import {
   graphApi,
@@ -34,7 +36,7 @@ function Line({ line, graph, ctx, edit }: { line: GraphLine; graph: Graph; ctx: 
   return (
     <li className="graph-line">
       <div>
-        <strong>{line.label}</strong> <span>{line.flags.map((f) => growthNames[f]).join('、')}</span>
+        <strong><Link to={storyLink(line.key, ctx)}>{line.label}</Link></strong> <span>{line.flags.map((f) => growthNames[f]).join('、')}</span>
       </div>
       <p>{[...line.dirtyReasons, ...line.content.reasons].join('；') || '内容达标'}</p>
       {peers.length > 0 && <p>待核对的相似线 · {peers.join('、')}</p>}

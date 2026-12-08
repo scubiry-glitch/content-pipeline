@@ -7,6 +7,7 @@ import {
   type Evidence,
   type Issue,
 } from './aggregation.js';
+import { applyDecisions, readDecisions, type MemberDecision } from './editorial.js';
 import { assignGraphLineSubject, graphAssignmentsReady, readSubjectAssignments } from './subjectAssignments.js';
 import { ingestTopicLineage, type StorylineQueryClient } from './repository.js';
 import { loadRoutingInputs } from './routingInputs.js';
@@ -86,6 +87,7 @@ export async function prepareAggregation(
   scope: string | null,
   inputs: Inputs,
   routes: RoutedLine[],
+  decisions?: MemberDecision[],
 ) {
   const catalog = await loadCatalog(db, ws);
   const rows = await readStored(db, ws, scope);
@@ -165,8 +167,10 @@ export async function prepareAggregation(
     ...result.review.flatMap((r) => r.origins),
   ]);
   const assignments = await readSubjectAssignments(db, ws, scope);
+  const edits = decisions ?? await readDecisions(db, ws, scope);
+  const adjusted = applyDecisions(result.lines, result.review, edits, visible);
   const view = {
-    lines: result.lines.map((l) => ({
+    lines: adjusted.lines.map((l) => ({
       key: l.key,
       topicId: l.topicId,
       label: l.label,
@@ -181,7 +185,7 @@ export async function prepareAggregation(
       })),
     })),
     groups: result.groups,
-    review: result.review,
+    review: adjusted.review,
     origins: [...rawKeys].sort().map((key) => ({ key, id: stored.get(key)?.id ?? null })),
   };
   return {

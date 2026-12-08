@@ -3,7 +3,7 @@ import { buildViewMeta, type ViewMetaRowLike } from '../../../kernel/contracts/i
 import { sourceKey } from '../storylines/aggregation.js';
 import { readDiagnosedAggregation } from '../storylines/diagnosticRepository.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
-import type { RoutingCandidate } from '../storylines/ruleRouting.js';
+import { routeKey, type RoutingCandidate } from '../storylines/ruleRouting.js';
 
 export type SourceKind = RoutingCandidate['kind'];
 export interface SourceRef {
@@ -126,6 +126,7 @@ export async function loadKnowledgeProjection(
     meta,
     domains: graphCatalog.tree,
     graphCatalog,
+    routeGoals: new Map(inputs.rules.filter(r => r.goal?.trim()).map(r => [routeKey(r.id), r.goal!.trim()])),
     groups: view.groups,
     origins: view.origins,
     counts: diagnostics.counts,

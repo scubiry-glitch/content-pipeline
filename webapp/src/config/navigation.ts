@@ -102,6 +102,7 @@ export const mainNavItems: NavItem[] = [
       { to: ROUTES.contentLibrary.contradictions, label: '⑬ 争议话题', icon: '⚡' },
       { to: ROUTES.contentLibrary.beliefs, label: '⑭ 观点演化', icon: '🔀' },
       { to: ROUTES.contentLibrary.crossDomain, label: '⑮ 跨域关联', icon: '🌐' },
+      { to: ROUTES.contentLibrary.storylines, label: '故事线', icon: '📖' },
       { to: ROUTES.contentLibrary.graph, label: '知识图谱树', icon: '🌳' },
       { to: ROUTES.contentLibrary.pivot, label: '透视矩阵', icon: '▦' },
       { to: ROUTES.contentLibrary.wiki, label: 'Wiki 物化', icon: '📖' },

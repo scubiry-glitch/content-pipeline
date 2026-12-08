@@ -102,6 +102,10 @@ describe('P1.7 · OpenAPI v1 契约快照锁定', () => {
           "/api/v1/knowledge/subjects/{id}/name",
           "/api/v1/knowledge/subjects/{id}/domain",
           "/api/v1/knowledge/storylines/{id}/subject",
+          "/api/v1/knowledge/storylines/stream",
+          "/api/v1/knowledge/storylines/{id}/detail",
+          "/api/v1/knowledge/storylines/{id}/goal",
+          "/api/v1/knowledge/storylines/{id}/members",
         ],
         "schemas": [
           "ViewMeta",

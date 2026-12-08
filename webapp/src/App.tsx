@@ -84,7 +84,7 @@ import { RelationReview } from './prototype/meeting/RelationReview';
 import { PeopleRoster } from './prototype/meeting/PeopleRoster';
 import { PeopleDedupeReview } from './prototype/meeting/PeopleDedupeReview';
 import { PersonDossierPage } from './apps/meeting/person/PersonDossierPage';
-import { CapabilityMatrixPage, GraphPage, PivotPage, QcCardPage } from './apps/knowledge';
+import { CapabilityMatrixPage, GraphPage, PivotPage, QcCardPage, StoriesPage, StoryDetailPage } from './apps/knowledge';
 import { WorldShell as CeoWorldShell } from './prototype/ceo/WorldShell';
 import { ExternalMeetingsPane as CeoExternalMeetingsPane } from './prototype/ceo/external/ExternalMeetingsPane';
 import { ExternalLibraryPane as CeoExternalLibraryPane } from './prototype/ceo/external/ExternalLibraryPane';
@@ -237,6 +237,8 @@ function App() {
               <Route path="i18n" element={<I18nManager />} />
               <Route path="rss-sources" element={<RSSSources />} />
               <Route path="meeting-note-sources" element={<MeetingNoteSources />} />
+              <Route path="knowledge/storylines" element={<StoriesPage />} />
+              <Route path="knowledge/storylines/:key" element={<StoryDetailPage />} />
               <Route path="knowledge/graph" element={<GraphPage />} />
               <Route path="knowledge/pivot" element={<PivotPage />} />
               <Route path="knowledge/matrix" element={<CapabilityMatrixPage />} />
