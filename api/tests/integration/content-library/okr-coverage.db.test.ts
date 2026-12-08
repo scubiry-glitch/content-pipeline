@@ -141,3 +141,17 @@ it('同名概念按工作区 UUID 解析，公开与范围门控先于覆盖度�
   expect(other).toMatchObject({ id: 'kr-jiangsu-bank', status: 'missing', activeAnchors: 1, linkCount: 0 });
   expect(other.anchors[0].topicId).not.toBe(kr.anchors[0].topicId);
 });
+
+it('单个 KR 镜像只返回所选项的计数，按当前会话拒绝跨区读取', async () => {
+  const read = (id: string) => app.inject({
+    method: 'GET',
+    url: '/api/v1/knowledge/okr-coverage/goal-beike/' + id + '?workspaceId=' + home,
+  });
+  current = home;
+  const item = await read('kr-beike');
+  expect(item.statusCode).toBe(200);
+  expect(item.json()).toEqual({ data: { id: 'kr-beike', status: 'covered', linkCount: 1 } });
+  expect((await read('unknown')).statusCode).toBe(404);
+  current = bank;
+  expect((await read('kr-beike')).statusCode).toBe(403);
+});

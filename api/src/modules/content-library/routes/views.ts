@@ -86,6 +86,12 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     meta: p.meta(p.nodes),
   }));
   register('/okr-coverage', common, (p, _q, _req, db, ws) => okrCoverage(db, ws, p));
+  register('/okr-coverage/:objectiveId/:krId', common, async (p, _q, req, db, ws) => {
+    const { objectiveId, krId } = z.object({ objectiveId: z.string(), krId: z.string() }).parse(req.params);
+    const view = await okrCoverage(db, ws, p);
+    const kr = view.data.objectives.find(o => o.id === objectiveId)?.krs.find(k => k.id === krId);
+    if (kr) return { data: { id: kr.id, status: kr.status, linkCount: kr.linkCount } };
+  });
   register('/goal-board', common.extend({
     section: z.enum(['goals','tensions','facts']).default('goals'),
     severity: z.enum(['high','all']).default('high'), dimension: z.enum(boardDimensions).optional(),
