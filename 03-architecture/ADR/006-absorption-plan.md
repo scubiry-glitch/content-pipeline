@@ -196,13 +196,17 @@
 | A3.5 | ✅ 时间轴泳道与时间链已验收 | `d9f39a7c` | `/knowledge/timeline` 支持泳道 × 真实时间 × SVG 因果箭头、时间链提取与无日期诚实分区；3 项布局与渲染单测 + `vite build` 通过 |
 | A3.6 | ✅ 节点、文档、路由、入库与运行状况页已验收 | `d698abc0` | 新增 `/knowledge/{documents,nodes/:id,routes,ingest,runs}` 五页及统一顶部导航栏 `KnowledgeNavBar`，注册表管理写入全走 `kernel/registry`；API 26 文件 133/133 + Webapp 5 文件 26/26 + `vite build` 全绿 |
 | A4.1 | ✅ 两张表已通过隔离验收，正式迁移待定 | 见 §4.15 | 8 个任务默认关闭，单日配额、工作区隔离和缓存重放均已用模拟模型验收 |
+| A4.2 | ✅ 故事线综述已验收 | `9a7699d5` | 统一走 A4.1 `summary` 开关与缓存，优先复用文档预计算 5W2H/事实核查/共识图，人工确认目标防覆盖，批跑默认上限 5 条线；`POST /content-library/storylines/:id/synthesize` |
 | A4.3 | ✅ 评分与周期自愈已完成隔离验收 | 见 §4.17 | 模型异常回退规则评分，B1 排队、B2 复评与 B3 低信号归档均已验证 |
 | A4.4 | ✅ 线内多来源与线间因果已完成隔离验收 | 见 §4.16 | 模拟模型验证空结果缓存、成员变化重算及跨工作区拒绝 |
-| A4.7 | ✅ 金标准范例与质检历史并入 7 维 QC 已验收 | `8a58342a` | 新增 `026-gold-standards.sql`（幂等建表 + FORCE RLS）与 `qc/goldStandards.ts`（范例 CRUD、漂移评估与 30 天趋势汇总），挂载 `/qc/history` 与 `/qc/gold-standards` 并接入 `QcCardPage`；22/22 后端单测 + `vite build` 全绿 |
-| A5.1 | ✅ OKR 覆盖度计算、概念锚定接口与看板已验收（115 配置实数导入待确认） | 本次提交 | 新增 App 2 公开桥 `ceoBridge/okrCoverage.ts`（`computeOkrCoverage` / 幂等 `importOkrConfig` / `setOkrPreferredLine`）与 CEO 门面 `ceo/planning/okrCoverage.ts`，挂载 `/api/v1/ceo/okr/{coverage,config,krs/:id/preferred-line}` 与规划台 `OkrCoveragePanel`；单测验证两遍导入零差异且保留首选故事线，115 业务配置正式写入待用户确认 |
+| A4.5 | ✅ 讨论深挖已验收 | `94f8ee02` | 统一走 A4.1 `discussion_analysis` 开关，关闭时确定性降级提取评分、决策、目标与共识图，并按共享主体/关键词匹配工作区相关文档；`POST /content-library/discussions/:id/analyze` |
+| A4.6 | ✅ 一键信息图与商密外发门禁已验收 | `ce08b6e4` | 强制先过 `kernel/egress` `enforceEgressGate`，商密未经人工二次确认 403 拦截且 0 模型调用、审计落库 `kernel_egress_audit`；放行后走 A4.1 `infographic`（关闭时确定性 SVG 兜底），已接入故事线详情页 |
+| A4.7 | ✅ 金标准范例与质检历史并入 7 维 QC 已验收 | `8a58342a` | `026-gold-standards.sql` 与 `025-storyline-goals.sql` 已在本地 `author` 库双遍幂等执行并验证 FORCE RLS；`qc/goldStandards.ts` + `/qc/history` + `/qc/gold-standards` + `QcCardPage` 全绿 |
+| A5.1 | ✅ OKR 覆盖度计算、概念锚定接口与看板已验收（115 配置实数导入待确认） | `a2cb3615` | App 2 公开桥 `ceoBridge/okrCoverage.ts` + CEO 门面 `ceo/planning/okrCoverage.ts` + `/api/v1/ceo/okr/{coverage,config,krs/:id/preferred-line}` + 规划台 `OkrCoveragePanel`；单测验证两遍导入零差异且保留首选故事线 |
 | A5.2 | ✅ 目标看板与全局聚合并入 CEO 规划台已验收 | `4560ec7b` | App 2 公开桥 `ceoBridge/goalBoard.ts` 汇总故事线目标、未解高张力与待核查事实；CEO 经 `/api/v1/ceo/planning/goal-board` 只读消费并在规划台挂载 `GoalBoardPanel`；跨模块与只读契约 23/23 全绿 |
 | A5.3 | ✅ 每日焦点方法升级与推送设置已验收 | `a5d96c34` | 新增 `ceo.daily_focus.v2` 逐条生成再汇总 + 模型失败规则兜底标低置信度（`dailyFocusSynthesis.ts`）、Webhook 来源优先级与脱敏配置读写及立即推送（`pushSettings.ts` + `DailyPushSettingsPanel`）；API 46 文件 209/209 + Webapp 26/26 全绿 |
 | A5.4 | ✅ 专家匹配、分类与统计已验收 | 40b03539 | 新入口使用所选工作区内可见的专家，见 §4.13 |
+| A6.1 | ✅ 115 功能对等核对与差距表已完成 | 本次提交 | 见 §5：逐项核对 A0–A5 全部能力对等状态，明确剩余仅待用户拍板的运营与切换项（A6.2） |
 
 ---
 
@@ -431,3 +435,22 @@ A2.2 的确认路由优先归位。一条路由对应一条固定线。其余可
 隔离 PostgreSQL 和 Fastify 联合验收覆盖五类接口的响应快照、文档与会议问题同 ID、真实会话鉴权中间件、分页、空态、跨域及多值计数。匿名请求返回 401，未选工作区和显式请求其他工作区返回 403；其他工作区的私有范围、节点和故事线返回 404。
 
 业务库仅按文档来源只读试跑。`default` 的 522 个公开节点中，182 份命中 16 条线、9 个概念组，340 份待核对。「主体 × 来源类型」的格子合计和逐线成员数均为 216。259 份有日期，263 份进入无日期清单。`99wiki` 返回空文档视图。两次重放一致，历史 3,744 条线的归属摘要与 §4.18 相同。31 个相关测试文件共 156 项通过，API 类型检查维持既有三项诊断。
+
+---
+
+## 5. A6.1 功能对等核对与差距表（2026-12-08）
+
+以下按 115 业务范围清单逐项核对当前分支（`feat/adr006-a3-knowledge-api`）的代码落地状态、关键入口与剩余人工决策差距，供 **A6.2（115 改读我方接口还是退役）** 决策使用。
+
+| 维度 | 115 原能力 | 我方已落地实现（代码 / 路由 / 页面） | 对等状态 | 剩余差距（仅待运营 / 人工拍板） |
+|---|---|---|---|---|
+| **A0 数据接入** | 归档文档、群聊入库、入库进度监控、向量检索卫生 | `archive-import.ts` + `assets.embedding` 清噪（A0.0）+ `default` 768 文档入库（A0.3–A0.4）+ `/api/v1/knowledge/ingest/{progress,daily,pins,failures}`（A0.6） | ✅ 代码全对等 | `99wiki` 工作区创建与 922 文档正式导入、11 群讨论正式写入（A0.5 已预演）、69 条与会议重复记录暂缓清单待确认 |
+| **A1 概念与路由** | 规范概念、别名、三轴挂载、路由规则配置 | `kernel_registry_entries/aliases/merges/mounts`（A1.1）+ `content_dashboard_config`（A1.2）+ `/knowledge/routes` 管理页（A3.6） | ✅ 代码全对等 | `99wiki` 域路由配置待工作区建好后导入 |
+| **A2 故事线引擎** | 主体指纹增量重建、拆分/收碎/去重、8 类诊断、质量门 | `storylines/{ruleRouting,aggregation,diagnostics}` + `storyline-rule-rebuild.ts` + 每日 QC 新增单点线占比/达标线数 + 与 115 逐项对账（A2.5） | ✅ 代码全对等 | `024` 指纹表正式迁移与开启增量重建待切流时执行 |
+| **A3 知识库界面** | 透视矩阵、图谱树、故事线列表与 8 视图详情、时间轴、运营 5 页 | `/knowledge/{pivot,graph,storylines,storylines/:id,timeline,documents,nodes/:id,routes,ingest,runs,qc}` 全 11 页 + 统一 `KnowledgeNavBar` + `ViewMetaBar` | ✅ 全对等 | 无代码缺口；`025`/`026` 表已落地本地 `author` 库 |
+| **A4 模型加工** | 综述、语义评分、自愈 B1–B3、因果、讨论深挖、一键信息图、金标准 QC | 统一入口 `runContentModelJob`（A4.1 默认关、配额与哈希缓存）+ A4.2 综述（预计算复用+目标防覆盖）+ A4.3/A4.4 + A4.5 讨论深挖 + A4.6 信息图（强制 `kernel/egress` 商密拦截）+ A4.7 金标准与 30 天趋势 | ✅ 全对等（安全高于 115） | `023` 模型配额/缓存表正式迁移，以及按工作区手动开启对应模型任务开关与每日上限 |
+| **A5 管理者视角** | OKR 覆盖度、目标看板、每日焦点与飞书推送、专家库匹配 | `/api/v1/ceo/okr/{coverage,config,krs/:id/preferred-line}` + `OkrCoveragePanel`（A5.1）；`/api/v1/ceo/planning/goal-board` + `GoalBoardPanel`（A5.2）；`daily-focus/v2` + `push/{settings,now}` + `DailyPushSettingsPanel`（A5.3）；专家匹配（A5.4）；全部 6 房间迁入 `apps/ceo/`（P6） | ✅ 全对等（严守跨模块只读契约） | 115 真实 OKR 配置 JSON 导入至 `POST /api/v1/ceo/okr/config`、生产飞书 Webhook 配置 |
+
+### A6.2 切换建议（供用户拍板）
+1. **代码与契约层面已具备完全替代 115 的能力**，且补齐了 115 缺失的三大护栏：工作区级 `FORCE ROW LEVEL SECURITY`、人工目标/关系防覆盖、`kernel/egress` 商密外发拦截与审计。
+2. **推荐切换顺序**：先合流 `feat/adr006-absorption` 与 `feat/adr006-a3-knowledge-api` → 确认执行 `023`/`024` 正式迁移 → 导入 115 OKR 配置与（若需）`99wiki` 工作区数据 → 115 切换只读我方 `/api/v1/knowledge/*` 与 `/api/v1/ceo/*` 接口观察 1 周后再决定退役。
