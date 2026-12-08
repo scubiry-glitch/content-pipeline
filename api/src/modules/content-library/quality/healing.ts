@@ -38,7 +38,7 @@ export interface HealNode extends ScoreNode {
   priorScore5?: number;
   review: Review | null;
 }
-interface HealResult {
+export interface HealResult {
   status: Action | 'disabled' | 'protected' | 'limited' | 'in_flight';
   write: boolean;
   llmCalls: number;
