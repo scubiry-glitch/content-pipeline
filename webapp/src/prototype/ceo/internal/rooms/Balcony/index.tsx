@@ -18,6 +18,7 @@ import { buildScopeQuery } from '../../../_apiAdapters';
 import { useForceMock } from '../../../../meeting/_mockToggle';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
 import { timePanelsEnabled, visiblePanels } from '../_shared/roomPanels';
+import { ThreeQuestions } from './ThreeQuestions';
 
 interface DashboardData {
   metric?: { label?: string; value?: string; delta?: string };
@@ -242,8 +243,11 @@ export function Balcony() {
           </div>
         )}
 
+        {!forceMock ? (
+          <ThreeQuestions />
+        ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18, textAlign: 'left' }}>
-          {(forceMock ? REFLECTIONS : []).map((r, i) => (
+          {REFLECTIONS.map((r, i) => (
             <div
               key={i}
               style={{
@@ -292,6 +296,7 @@ export function Balcony() {
             </div>
           ))}
         </div>
+        )}
 
         <div style={{ marginTop: 40, display: 'flex', justifyContent: 'center', gap: 12 }}>
           <button

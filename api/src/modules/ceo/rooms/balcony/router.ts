@@ -16,6 +16,8 @@ import {
   getEchos,
   getSelfPromises,
 } from './service.js';
+import { getLatestThreeQuestions } from './threeQuestionsRun.js';
+import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 
 export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function balconyRoutes(fastify: FastifyInstance) {
@@ -24,6 +26,24 @@ export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/dashboard', async (request) => {
       const { userId } = (request.query ?? {}) as { userId?: string };
       return getBalconyDashboard(engine.deps, userId, currentWorkspaceId(request));
+    });
+
+    // 三个问题（房间标志 AI 功能 P5-6）：读最新苏格拉底三问；POST 入队重新生成
+    fastify.get('/three-questions', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      return { audit: await getLatestThreeQuestions(engine.deps.db, wsId) };
+    });
+
+    fastify.post('/three-questions/run', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ error: 'WORKSPACE_REQUIRED' });
+      const { force } = (request.body ?? {}) as { force?: boolean };
+      return enqueueCeoRun(engine.deps, {
+        axis: 'balcony-three-questions',
+        workspaceId: wsId,
+        scopeKind: 'library',
+        metadata: { source: 'manual', force: force === true },
+      });
     });
 
     fastify.get('/reflections', async (request) => {

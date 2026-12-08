@@ -31,6 +31,7 @@ import { runBlindspotRadar } from '../rooms/situation/blindspotRun.js';
 import { runDelayShape } from '../rooms/tower/delayShapeRun.js';
 import { runPremortem } from '../rooms/war-room/premortemRun.js';
 import { runConsistencyCheck } from '../rooms/boardroom/consistencyRun.js';
+import { runThreeQuestions } from '../rooms/balcony/threeQuestionsRun.js';
 
 export type CeoAxis = 'g1' | 'g2' | 'g3' | 'g4' | 'g5';
 
@@ -756,6 +757,10 @@ const HANDLERS: Record<string, Handler> = {
   'boardroom-consistency': (deps, run) => run.workspace_id
     ? runConsistencyCheck(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
     : Promise.resolve({ ok: false, result: null, error: '[boardroom-consistency] 缺 workspace_id' }),
+  // 阳台 · 三个问题（房间标志 AI 功能 P5-6）：workspace 级
+  'balcony-three-questions': (deps, run) => run.workspace_id
+    ? runThreeQuestions(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
+    : Promise.resolve({ ok: false, result: null, error: '[balcony-three-questions] 缺 workspace_id' }),
 
   // ─── Legacy 数字命名 (向后兼容, 通过 metadata.kind 内部分流) ─
   g1: handleG1,

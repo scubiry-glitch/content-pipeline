@@ -34,6 +34,7 @@ const SOURCES: Record<string, SourceDef> = {
   ceo_rubric_scores: { table: 'ceo_rubric_scores', tsExpr: 'computed_at', label: 'Rubric 评分' },
   ceo_prisms: { table: 'ceo_prisms', tsExpr: 'computed_at', label: '六棱镜' },
   ceo_balcony_reflections: { table: 'ceo_balcony_reflections', tsExpr: 'created_at', label: '阳台反思' },
+  ceo_balcony_three_questions: { table: 'ceo_balcony_three_questions', tsExpr: 'generated_at', label: '三个问题' },
 };
 
 export const ROOM_FRESHNESS_SOURCES: Record<RoomId, string[]> = {
@@ -42,7 +43,7 @@ export const ROOM_FRESHNESS_SOURCES: Record<RoomId, string[]> = {
   tower: ['mn_commitments', 'ceo_attention_alloc', 'ceo_time_roi'],
   'war-room': ['ceo_formation_snapshots', 'ceo_war_room_sparks', 'ceo_sandbox_runs'],
   situation: ['assets', 'v_mn_meeting', 'ceo_external_signals', 'ceo_rubric_scores'],
-  balcony: ['ceo_prisms', 'ceo_balcony_reflections', 'ceo_time_roi'],
+  balcony: ['ceo_prisms', 'ceo_balcony_three_questions'],
 };
 
 export interface SourceFreshness {
