@@ -132,7 +132,8 @@ export class HybridSearch {
   // ============================================================
 
   private async semanticSearch(request: HybridSearchRequest, limit: number): Promise<RankedCandidate[]> {
-    const queryEmbedding = await this.embedding.embed(request.query);
+    const queryEmbedding = await this.embedding.embed(request.query).catch(() => null);
+    if (!queryEmbedding?.some(n => n !== 0)) return [];
 
     const conditions: string[] = [];
     const params: any[] = [JSON.stringify(queryEmbedding), limit];

@@ -159,7 +159,7 @@ USE_KIMI=false                   # 强制禁用 Kimi（即使配置了 KIMI_API_
 
 可用的配置组合：
 - ✅ **仅 KIMI_API_KEY** - 推荐配置，所有功能正常工作
-- ✅ **仅 CLAUDE_API_KEY** - 可用，但 Embedding 会使用随机向量
+- ✅ **仅 CLAUDE_API_KEY** - 可用；缺少 OpenAI 向量服务时素材照常入库，按关键词检索
 - ✅ **仅 OPENAI_API_KEY** - 可用，但规划和蓝军评审质量可能不如 Kimi
 - ✅ **组合配置** - 系统会自动选择最佳模型
 ```

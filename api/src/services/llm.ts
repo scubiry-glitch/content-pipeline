@@ -615,23 +615,18 @@ export async function generate(
 // 生成向量嵌入
 export async function generateEmbedding(text: string): Promise<number[]> {
   const client = getOpenAIClient();
-  if (!client) {
-    console.log('[LLM] OpenAI not available, returning random embedding');
-    // 返回随机向量用于测试
-    return new Array(1536).fill(0).map(() => Math.random() - 0.5);
-  }
+  if (!client) throw new Error('Embedding unavailable: OPENAI_API_KEY is not configured');
 
-  try {
-    const response = await client.embeddings.create({
-      model: 'text-embedding-3-large',
-      input: text,
-    });
-
-    return response.data[0].embedding;
-  } catch (error) {
-    console.error('[LLM] Embedding generation failed:', error);
-    return new Array(1536).fill(0).map(() => Math.random() - 0.5);
+  const response = await client.embeddings.create({
+    model: 'text-embedding-3-large',
+    dimensions: 1536,
+    input: text,
+  });
+  const vector = response.data[0]?.embedding;
+  if (!Array.isArray(vector) || vector.length !== 1536 || !vector.every(Number.isFinite) || !vector.some(n => n !== 0)) {
+    throw new Error('Invalid embedding returned for vector(1536)');
   }
+  return vector;
 }
 
 // 健康检查

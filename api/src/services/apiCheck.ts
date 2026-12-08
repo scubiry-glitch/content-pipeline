@@ -87,7 +87,7 @@ export function printAPICheckReport(): void {
   } else if (hasOpenAIEmbedding) {
     console.log(`║   状态: ✅ OpenAI 已配置                                   ║`);
   } else {
-    console.log(`║   状态: ⚪ 未配置(使用随机向量)                ║`);
+    console.log(`║   状态: ⚪ 未配置（跳过向量生成）                ║`);
   }
 
   console.log('╠════════════════════════════════════════════════════════════╣');
