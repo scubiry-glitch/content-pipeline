@@ -48,7 +48,7 @@ const SOURCES: Record<string, SourceDef> = {
 // 塔台不含 ceo_time_roi：时间 ROI 面板已隐藏（P1 去伪，VITE_CEO_TIME_PANELS=1 才显示），
 // 不能让一个看不见的面板把页头标成"过期"。
 export const ROOM_FRESHNESS_SOURCES: Record<RoomId, string[]> = {
-  compass: ['ceo_strategic_lines', 'ceo_strategic_echos', 'ceo_attention_alloc', 'ceo_briefs', 'ceo_say_do_audits'],
+  compass: ['ceo_strategic_lines', 'ceo_strategic_echos', 'ceo_attention_alloc', 'ceo_say_do_audits'],
   boardroom: ['ceo_briefs', 'mn_commitments', 'ceo_rebuttal_rehearsals', 'ceo_boardroom_annotations', 'ceo_boardroom_consistency'],
   tower: ['mn_commitments', 'ceo_attention_alloc', 'ceo_tower_delay_shapes'],
   'war-room': ['ceo_formation_snapshots', 'ceo_war_room_sparks', 'ceo_sandbox_runs', 'ceo_war_room_premortems'],

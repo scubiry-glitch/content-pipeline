@@ -19,6 +19,9 @@ import {
   createStrategicLine,
   updateStrategicLine,
   deleteStrategicLine,
+  promoteToMainline,
+  archiveStrategicLine,
+  restoreStrategicLine,
 } from './service.js';
 import { getProjectAtlas } from './atlas.js';
 import { getLatestSayDo } from './sayDoRun.js';
@@ -122,7 +125,7 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       return getArchives(engine.deps, wsId, t, scopeId);
     });
 
-    // ─── 输入接入层 (Phase 1) ─────────────────────────────────
+    // ─── 输入与主线维护层 ─────────────────────────────────
     fastify.post('/lines', async (request, reply) => {
       const wsId = currentWorkspaceId(request);
       const body = (request.body ?? {}) as Record<string, any>;
@@ -131,17 +134,43 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       return r;
     });
 
+    fastify.post('/lines/promote', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      const body = (request.body ?? {}) as { name?: string; scopeId?: string | null; description?: string | null };
+      const r = await promoteToMainline(engine.deps, wsId, body);
+      if (!r.ok) { reply.code(400); }
+      return r;
+    });
+
+    fastify.post('/lines/:id/archive', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      const { id } = request.params as { id: string };
+      const r = await archiveStrategicLine(engine.deps, wsId, id);
+      if (!r.ok) { reply.code(404); }
+      return r;
+    });
+
+    fastify.post('/lines/:id/restore', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      const { id } = request.params as { id: string };
+      const r = await restoreStrategicLine(engine.deps, wsId, id);
+      if (!r.ok) { reply.code(404); }
+      return r;
+    });
+
     fastify.patch('/lines/:id', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
       const { id } = request.params as { id: string };
       const body = (request.body ?? {}) as Record<string, any>;
-      const r = await updateStrategicLine(engine.deps, id, body);
+      const r = await updateStrategicLine(engine.deps, id, { ...body, workspaceId: wsId });
       if (!r.ok) { reply.code(r.error === 'not found' ? 404 : 400); }
       return r;
     });
 
     fastify.delete('/lines/:id', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
       const { id } = request.params as { id: string };
-      const r = await deleteStrategicLine(engine.deps, id);
+      const r = await deleteStrategicLine(engine.deps, id, wsId);
       if (!r.ok) { reply.code(404); }
       return r;
     });

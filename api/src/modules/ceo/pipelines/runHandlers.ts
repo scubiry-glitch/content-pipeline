@@ -106,7 +106,7 @@ async function handleG5(deps: CeoEngineDeps, run: CeoRunRow): Promise<{ ok: bool
     computeResponsibilityClarity(deps, run.workspace_id, scopeId ?? undefined),
     computeFormationHealth(deps, run.workspace_id, scopeId ?? undefined),
     computeCoverage(deps, run.workspace_id, scopeId ?? undefined).then((c) => c.covered / Math.max(c.total, 1)),
-    computeWeeklyRoi(deps),
+    computeWeeklyRoi(deps, undefined, run.workspace_id).then((v) => Math.max(0, Math.min(1, v))),
   ]);
 
   // 写 ceo_prisms
