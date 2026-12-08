@@ -2,11 +2,14 @@
 // 周日反思 + 时间 ROI + 棱镜雷达
 // R3-6: prompt 字段为空时 lazy enqueue g4-balcony-prompt LLM 任务填充
 
+import { randomUUID } from 'node:crypto';
 import { planningPeriod } from '../../planning/calendar.js';
+import { fingerprint } from '../../planning/signals.js';
 import type { CeoEngineDeps, PrismKind } from '../../types.js';
 import { computeWeeklyRoi, computePrismScores } from './aggregator.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
+import { getCeoIdentity, type CeoIdentity } from '../../shared/identity.js';
 
 const REFLECTION_TEMPLATES: Array<{ prism: PrismKind; question: string }> = [
   { prism: 'direction', question: '你这周做的决定里，哪一个 是在承诺而非选择?' },
@@ -17,12 +20,11 @@ const REFLECTION_TEMPLATES: Array<{ prism: PrismKind; question: string }> = [
   { prism: 'ext', question: '上一次主动发声给外部世界，是什么时候?' },
 ];
 
-function thisWeekStart(): string {
-  const now = new Date();
-  const dow = (now.getDay() + 6) % 7; // 0 = Mon
-  const d = new Date(now);
-  d.setDate(now.getDate() - dow);
-  return d.toISOString().slice(0, 10);
+const VALID_PRISMS = new Set<PrismKind>(['direction', 'board', 'coord', 'team', 'ext', 'self']);
+const VALID_MOODS = new Set(['clear', 'tense', 'tired', 'grateful', 'restless', 'focused']);
+
+function thisWeekStart(nowIso?: string): string {
+  return planningPeriod(nowIso ?? new Date().toISOString()).weekStart;
 }
 
 export async function listReflections(
@@ -90,24 +92,66 @@ function weekOfYear(weekStart: string): number {
 
 export async function upsertReflection(
   deps: CeoEngineDeps,
-  body: { userId?: string; weekStart?: string; prismId?: PrismKind; userAnswer?: string; mood?: string; workspaceId?: string | null },
-): Promise<{ ok: boolean; id?: string }> {
+  body: {
+    userId?: string;
+    weekStart?: string;
+    prismId?: PrismKind;
+    question?: string;
+    userAnswer?: string | null;
+    mood?: string | null;
+    skipped?: boolean;
+    promoteToAgenda?: boolean;
+    commitmentTitle?: string | null;
+    workspaceId?: string | null;
+  },
+): Promise<{ ok: boolean; id?: string; skipped?: boolean; promotedSourceKey?: string | null; error?: string }> {
   const userId = body.userId ?? 'system';
   const weekStart = body.weekStart ?? thisWeekStart();
   const wsId = body.workspaceId ?? null;
-  if (!body.prismId) return { ok: false };
+  const prismId: PrismKind = body.prismId && VALID_PRISMS.has(body.prismId) ? body.prismId : 'self';
+  const skipped = body.skipped === true;
+  const answer = skipped ? '' : (body.userAnswer ?? '').trim();
+  if (!skipped && !answer) {
+    return { ok: false, error: '请写下一段反思内容，或选择先跳过' };
+  }
+  const mood = body.mood && VALID_MOODS.has(body.mood) ? body.mood : null;
+  const question = (body.question ?? '').trim() || '本周阳台反思';
+
+  // 若无工作区且表有 NOT NULL 约束，兜底回退 Default 工作区（仅当单工作区或 admin 调用）
   const r = await deps.db.query(
-    `UPDATE ceo_balcony_reflections
-        SET user_answer = $4,
-            mood = $5,
-            answered_at = NOW()
-      WHERE user_id = $1 AND week_start = $2 AND prism_id = $3
-        AND ($6::uuid IS NULL OR workspace_id = $6)
-      RETURNING id::text`,
-    [userId, weekStart, body.prismId, body.userAnswer ?? null, body.mood ?? null, wsId],
+    `INSERT INTO ceo_balcony_reflections
+       (user_id, week_start, prism_id, question, user_answer, mood, answered_at, workspace_id)
+     VALUES ($1, $2::date, $3, $4, $5, $6, NOW(), $7::uuid)
+     ON CONFLICT (user_id, week_start, prism_id) DO UPDATE
+       SET question = COALESCE(NULLIF(EXCLUDED.question, ''), ceo_balcony_reflections.question),
+           user_answer = EXCLUDED.user_answer,
+           mood = EXCLUDED.mood,
+           answered_at = NOW(),
+           workspace_id = COALESCE(EXCLUDED.workspace_id, ceo_balcony_reflections.workspace_id)
+     RETURNING id::text`,
+    [userId, weekStart, prismId, question, answer, mood, wsId],
   );
-  if (r.rows.length === 0) return { ok: false };
-  return { ok: true, id: r.rows[0].id };
+  if (r.rows.length === 0) return { ok: false, error: '保存反思失败' };
+
+  let promotedSourceKey: string | null = null;
+  if (!skipped && body.promoteToAgenda && wsId) {
+    const title = (body.commitmentTitle ?? '').trim() || answer.slice(0, 120);
+    if (title) {
+      const sourceKey = `manual:${randomUUID()}`;
+      const basisVersion = fingerprint([sourceKey, title]);
+      const nextStep = question ? `来自阳台反思：${question.slice(0, 140)}` : '来自阳台本周反思';
+      await deps.db.query(
+        `INSERT INTO ceo_planning_items
+           (workspace_id, week_start, source_key, title, state, owner, review_on, next_step, basis_version, confidentiality, scope_id)
+         VALUES ($1::uuid, $2::date, $3, $4, 'planned', NULL, NULL, $5, $6, 'internal', NULL)
+         ON CONFLICT (workspace_id, source_key, week_start) DO NOTHING`,
+        [wsId, weekStart, sourceKey, title.slice(0, 300), nextStep, basisVersion],
+      );
+      promotedSourceKey = sourceKey;
+    }
+  }
+
+  return { ok: true, id: r.rows[0].id, skipped, promotedSourceKey };
 }
 
 export async function getTimeRoi(
@@ -139,7 +183,7 @@ export async function getTimeRoi(
   };
 }
 
-const MOOD_ENUM = ['clear', 'cloudy', 'conflicted', 'grateful', 'spent'] as const;
+const MOOD_ENUM = ['clear', 'focused', 'grateful', 'tense', 'restless', 'tired'] as const;
 
 export async function getBalconyDashboard(
   deps: CeoEngineDeps,
@@ -153,17 +197,53 @@ export async function getBalconyDashboard(
   weakest: { prism: PrismKind; score: number };
   strongest: { prism: PrismKind; score: number };
   moodEnum: readonly string[];
+  identity: CeoIdentity;
+  thisWeekReflection: {
+    weekStart: string;
+    status: 'pending' | 'answered' | 'skipped';
+    question: string | null;
+    userAnswer: string | null;
+    mood: string | null;
+    answeredAt: string | null;
+  };
 }> {
-  const weeklyRoi = await computeWeeklyRoi(deps, userId, workspaceId);
-  const prismScores = await computePrismScores(deps, workspaceId);
+  const weekStart = thisWeekStart();
+  const uid = userId ?? 'system';
+  const [weeklyRoi, prismScores, identity, latestRef] = await Promise.all([
+    computeWeeklyRoi(deps, userId, workspaceId),
+    computePrismScores(deps, workspaceId),
+    getCeoIdentity(deps.db, workspaceId ?? null),
+    deps.db
+      .query(
+        `SELECT question, user_answer, mood, answered_at
+           FROM ceo_balcony_reflections
+          WHERE user_id = $1 AND week_start = $2::date
+            AND answered_at IS NOT NULL
+            AND ($3::uuid IS NULL OR workspace_id = $3 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
+          ORDER BY answered_at DESC
+          LIMIT 1`,
+        [uid, weekStart, workspaceId ?? null],
+      )
+      .then((r) => r.rows[0] ?? null)
+      .catch(() => null),
+  ]);
 
-  const entries = (Object.entries(prismScores) as Array<[PrismKind, number]>);
+  // self 维度对应已隐藏的时间 ROI（可能 > 1），比较最强/最弱维度时仅比较 5 个在用棱镜维度
+  const activePrisms: PrismKind[] = ['direction', 'board', 'coord', 'team', 'ext'];
+  const entries = activePrisms.map((p) => [p, Math.max(0, Math.min(1, prismScores[p] ?? 0))] as [PrismKind, number]);
   entries.sort((a, b) => a[1] - b[1]);
-  const weakest = { prism: entries[0]?.[0] ?? 'self', score: entries[0]?.[1] ?? 0 };
+  const weakest = { prism: entries[0]?.[0] ?? 'direction', score: entries[0]?.[1] ?? 0 };
   const strongest = {
-    prism: entries[entries.length - 1]?.[0] ?? 'self',
+    prism: entries[entries.length - 1]?.[0] ?? 'coord',
     score: entries[entries.length - 1]?.[1] ?? 0,
   };
+
+  const ansText = typeof latestRef?.user_answer === 'string' ? latestRef.user_answer.trim() : '';
+  const refStatus: 'pending' | 'answered' | 'skipped' = !latestRef
+    ? 'pending'
+    : ansText.length > 0
+      ? 'answered'
+      : 'skipped';
 
   return {
     question: '我还是我想成为的那个 CEO 吗?',
@@ -173,6 +253,15 @@ export async function getBalconyDashboard(
     weakest,
     strongest,
     moodEnum: MOOD_ENUM,
+    identity,
+    thisWeekReflection: {
+      weekStart,
+      status: refStatus,
+      question: latestRef?.question ?? null,
+      userAnswer: ansText || null,
+      mood: latestRef?.mood ?? null,
+      answeredAt: latestRef?.answered_at ? new Date(latestRef.answered_at).toISOString() : null,
+    },
   };
 }
 
@@ -248,36 +337,56 @@ export async function getReflectionsHistory(
   filter: { userId?: string; weeks?: number; workspaceId?: string | null },
 ): Promise<{
   items: Array<{ weekStart: string; total: number; answered: number; rate: number }>;
+  recentAnswers: Array<{ weekStart: string; question: string; userAnswer: string; mood: string | null; answeredAt: string | null }>;
   summary: { total_weeks: number; answered_weeks: number; avg_rate: number };
 }> {
   const userId = filter.userId ?? 'system';
   const weeks = filter.weeks ?? 12;
   const wsId = filter.workspaceId ?? null;
-  const r = await deps.db.query(
-    `SELECT week_start::text AS week_start,
-            COUNT(*)::int AS total,
-            SUM(CASE WHEN user_answer IS NOT NULL THEN 1 ELSE 0 END)::int AS answered
-       FROM ceo_balcony_reflections
-      WHERE user_id = $1
-        AND week_start > (NOW()::date - ($2::int * 7) * INTERVAL '1 day')
-        AND ($3::uuid IS NULL OR workspace_id = $3 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
-      GROUP BY week_start
-      ORDER BY week_start`,
-    [userId, weeks, wsId],
-  );
+  const [r, recent] = await Promise.all([
+    deps.db.query(
+      `SELECT week_start::text AS week_start,
+              COUNT(*)::int AS total,
+              SUM(CASE WHEN user_answer IS NOT NULL AND trim(user_answer) <> '' THEN 1 ELSE 0 END)::int AS answered
+         FROM ceo_balcony_reflections
+        WHERE user_id = $1
+          AND week_start > (NOW()::date - ($2::int * 7) * INTERVAL '1 day')
+          AND ($3::uuid IS NULL OR workspace_id = $3 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
+        GROUP BY week_start
+        ORDER BY week_start`,
+      [userId, weeks, wsId],
+    ),
+    deps.db.query(
+      `SELECT week_start::text AS week_start, question, user_answer, mood, answered_at
+         FROM ceo_balcony_reflections
+        WHERE user_id = $1
+          AND user_answer IS NOT NULL AND trim(user_answer) <> ''
+          AND ($2::uuid IS NULL OR workspace_id = $2 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
+        ORDER BY week_start DESC, answered_at DESC NULLS LAST
+        LIMIT 8`,
+      [userId, wsId],
+    ).catch(() => ({ rows: [] as any[] })),
+  ]);
   const items = r.rows.map((row) => {
     const total = Number(row.total);
     const answered = Number(row.answered);
     const rate = total > 0 ? Number((answered / total).toFixed(2)) : 0;
     return { weekStart: String(row.week_start).slice(0, 10), total, answered, rate };
   });
+  const recentAnswers = recent.rows.map((row: any) => ({
+    weekStart: String(row.week_start).slice(0, 10),
+    question: String(row.question ?? ''),
+    userAnswer: String(row.user_answer ?? ''),
+    mood: row.mood ?? null,
+    answeredAt: row.answered_at ? new Date(row.answered_at).toISOString() : null,
+  }));
   const total_weeks = items.length;
   const answered_weeks = items.filter((x) => x.answered > 0).length;
   const avg_rate =
     total_weeks > 0
       ? Number((items.reduce((s, x) => s + x.rate, 0) / total_weeks).toFixed(2))
       : 0;
-  return { items, summary: { total_weeks, answered_weeks, avg_rate } };
+  return { items, recentAnswers, summary: { total_weeks, answered_weeks, avg_rate } };
 }
 
 /**
@@ -388,11 +497,11 @@ export async function getSelfPromises(
   const wsId = filter.workspaceId ?? null;
   const { weekStart } = planningPeriod(filter.nowIso ?? new Date().toISOString());
   const r = await deps.db.query(
-    `SELECT id::text, title, state, week_start::text AS week_start, owner, review_on::text AS review_on
+    `SELECT source_key, title, state, week_start::text AS week_start, owner, review_on::text AS review_on
        FROM ceo_planning_items
       WHERE week_start >= ($2::date - INTERVAL '21 days')
         AND ($1::uuid IS NULL OR workspace_id = $1 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
-      ORDER BY week_start DESC, updated_at DESC
+      ORDER BY week_start DESC, source_key DESC
       LIMIT 30`,
     [wsId, weekStart],
   );
@@ -406,7 +515,7 @@ export async function getSelfPromises(
       ? `交办给 ${row.owner ?? '—'}${row.review_on ? ` · ${String(row.review_on).slice(5, 10)} 回看` : ''}`
       : done ? '已办结' : '本人推进';
     return {
-      id: `pi-${row.id}`,
+      id: `pi-${row.source_key ?? row.id ?? ''}`,
       type: type as '已兑现' | '进行中' | '未兑现',
       tick,
       what: String(row.title ?? '').slice(0, 80),

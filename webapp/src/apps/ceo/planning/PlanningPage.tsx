@@ -10,6 +10,7 @@ import { BoundPushSettingsPanel } from './BoundPushSettingsPanel';
 import { TopicCandidatePanel } from './TopicCandidatePanel';
 import { CommitmentTriagePanel } from './CommitmentTriagePanel';
 import { DailyPushSettingsPanel } from './DailyPushSettingsPanel';
+import { SelfIdentitySettingsPanel } from './SelfIdentitySettingsPanel';
 import { GoalBoardPanel } from './GoalBoardPanel';
 import { OkrCoveragePanel } from './OkrCoveragePanel';
 import { RoomsChallengesStrip } from './RoomsChallengesStrip';
@@ -291,6 +292,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
         } : undefined}
       />
       <OkrCoveragePanel scopeId={scopeId} canEdit={canSave} onStatusMessage={(m) => setToast(m)} />
+      {canSave && <SelfIdentitySettingsPanel onSaved={(m) => setToast(m)} />}
       {canSave && <DailyPushSettingsPanel scopeId={scopeId} onPushed={(m) => setToast(m)} />}
       {workspaceId && (
         <details onToggle={event => setShowWorkspaceDetails(event.currentTarget.open)}>

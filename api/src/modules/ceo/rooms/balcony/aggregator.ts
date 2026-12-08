@@ -50,12 +50,17 @@ export async function computePrismScores(
   );
   if (r.rows.length === 0) return { ...FALLBACK_PRISMS };
   const row = r.rows[0];
+  const clamp01 = (v: unknown, fallback: number) => {
+    const n = v == null ? fallback : Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(1, Number(n.toFixed(3))));
+  };
   return {
-    direction: Number(row.alignment ?? FALLBACK_PRISMS.direction),
-    board: Number(row.board_score ?? FALLBACK_PRISMS.board),
-    coord: Number(row.coord ?? FALLBACK_PRISMS.coord),
-    team: Number(row.team ?? FALLBACK_PRISMS.team),
-    ext: Number(row.ext ?? FALLBACK_PRISMS.ext),
-    self: Number(row.self ?? FALLBACK_PRISMS.self),
+    direction: clamp01(row.alignment, FALLBACK_PRISMS.direction),
+    board: clamp01(row.board_score, FALLBACK_PRISMS.board),
+    coord: clamp01(row.coord, FALLBACK_PRISMS.coord),
+    team: clamp01(row.team, FALLBACK_PRISMS.team),
+    ext: clamp01(row.ext, FALLBACK_PRISMS.ext),
+    self: clamp01(row.self, FALLBACK_PRISMS.self),
   };
 }

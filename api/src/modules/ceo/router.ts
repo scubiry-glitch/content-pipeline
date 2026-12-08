@@ -21,6 +21,7 @@ import { getRoomFreshness } from './rooms/freshness.js';
 import { FLAGSHIP_ROOM_SPECS, getRoomsPulse } from './rooms/pulse.js';
 import { enqueueCeoRun } from './pipelines/runQueue.js';
 import { authenticate } from '../../middleware/auth.js';
+import { getCeoIdentity, listIdentityCandidates, saveCeoIdentity } from './shared/identity.js';
 
 export function createRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function ceoRoutes(fastify: FastifyInstance) {
@@ -108,6 +109,27 @@ export function createRouter(engine: CeoEngine): FastifyPluginAsync {
     // GET /api/v1/ceo/default-scopes
     fastify.get('/default-scopes', async (request) => {
       return getDefaultScopes(engine.deps, currentWorkspaceId(request));
+    });
+
+    // "我是谁" 个人身份绑定 — 显式指定当前工作区对应的会议人物，不再靠发言次数盲猜
+    // GET /api/v1/ceo/settings/identity
+    fastify.get('/settings/identity', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const [identity, candidates] = await Promise.all([
+        getCeoIdentity(engine.deps.db, wsId),
+        listIdentityCandidates(engine.deps.db, wsId),
+      ]);
+      return { ...identity, candidates };
+    });
+
+    // PUT /api/v1/ceo/settings/identity { selfPersonId: string | null }
+    fastify.put('/settings/identity', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ ok: false, error: 'WORKSPACE_REQUIRED' });
+      const body = (request.body ?? {}) as { selfPersonId?: string | null };
+      const r = await saveCeoIdentity(engine.deps.db, wsId, body.selfPersonId ?? null);
+      if (!r.ok) return reply.code(400).send(r);
+      return r;
     });
 
     // 批量分析填充 — 对一组 scope 入队 g2/g3/g4/g5 全部任务

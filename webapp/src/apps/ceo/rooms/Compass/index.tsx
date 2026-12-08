@@ -1,27 +1,34 @@
 // Compass 房间 · 方向罗盘 主壳
-// 7 个 block 网格布局
-// 来源: 07-archive/会议纪要 (20260501)/compass.html
+// 专注「方向对不对」：言行对账+主线维护、战略星盘、四段时间饼、近 4 周漂移雷达、Project Atlas、战略回响。
+// 董事会简报（一页纸摘要与历史档案）已归位至 Boardroom，此处仅留入口链接。
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ceoApi, buildScopeQuery } from '../../_apiAdapters';
+import { buildScopeQuery } from '../../_apiAdapters';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { Astrolabe } from './Astrolabe';
 import { TimePie } from './TimePie';
-import { DriftRadar } from './DriftRadar';
+import { DriftRadar, type DriftRadarCard } from './DriftRadar';
 import { ProjectAtlasCard } from './ProjectAtlasCard';
 import { StrategicEchoSankey } from './StrategicEchoSankey';
-import { OnePagerPaper } from './OnePagerPaper';
-import { ArchivesTabs } from './ArchivesTabs';
 import { SayDoAudit } from './SayDoAudit';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
 import { fractionToPercent } from '../_shared/freshnessMath';
 
 interface AstroApi { stars: Array<{ id: string; name: string; kind: 'main'|'branch'|'drift'; alignment_score: number | null; cx: number; cy: number; r: number }>; }
-interface PieApi { totalHours: number; segments: Array<{ kind: string; label: string; hours: number; pct: number; color: string }>; verdict: string; }
-interface DriftApi { items: Array<{ name: string; drift_pct: number; weeks_off_ic: number; text: string; severity: 'danger'|'warn'|'info' }> }
-interface AtlasApi { active?: number; danger?: number; warn?: number; healthy?: number; counts?: { active: number; danger: number; warn: number; healthy: number } }
+interface PieApi {
+  windowLabel?: string;
+  meetingCount?: number;
+  totalHours: number;
+  segments: Array<{ kind: string; label: string; hours: number; pct: number; color: string }>;
+  verdict: string;
+}
+interface DriftApi {
+  items: Array<{ id?: string; name: string; drift_pct: number; weeks_off_ic: number; text: string; severity: 'danger'|'warn'|'info'; updatedAt?: string | null }>;
+  historicalItems?: Array<{ id?: string; name: string; drift_pct: number; weeks_off_ic: number; text: string; severity: 'danger'|'warn'|'info'; updatedAt?: string | null }>;
+}
+interface AtlasApi { active?: number; danger?: number; warn?: number; healthy?: number; counts?: { active: number; danger: number; warn: number; healthy: number }; meta?: { total: number; danger: number; warn: number; healthy: number } }
 
 export function Compass() {
   const navigate = useNavigate();
@@ -35,21 +42,19 @@ export function Compass() {
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
 
-  useEffect(() => {
+  const loadAll = useCallback(() => {
     if (forceMock) {
       setLoading(false);
       return;
     }
-    let cancelled = false;
     const q = buildScopeQuery(scopeIds);
     Promise.all([
-      fetch(`/api/v1/ceo/compass/dashboard${q}`).then((r) => r.json()).catch(() => null),
-      fetch(`/api/v1/ceo/compass/astrolabe${q}`).then((r) => r.json()).catch(() => null),
-      fetch(`/api/v1/ceo/compass/time-pie${q}`).then((r) => r.json()).catch(() => null),
-      fetch(`/api/v1/ceo/compass/drift-radar${q}`).then((r) => r.json()).catch(() => null),
-      fetch(`/api/v1/ceo/compass/atlas${q}`).then((r) => r.json()).catch(() => null),
+      fetch(`/api/v1/ceo/compass/dashboard${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`/api/v1/ceo/compass/astrolabe${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`/api/v1/ceo/compass/time-pie${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`/api/v1/ceo/compass/drift-radar${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`/api/v1/ceo/compass/atlas${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]).then(([dash, astro, pie, drift, atlas]) => {
-      if (cancelled) return;
       if (dash?.alignmentScore != null) setAlignment(dash.alignmentScore);
       if (astro) setAstroData(astro as AstroApi);
       if (pie) setPieData(pie as PieApi);
@@ -57,17 +62,23 @@ export function Compass() {
       if (atlas) setAtlasData(atlas as AtlasApi);
       setLoading(false);
     }).catch(() => {
-      if (!cancelled) setLoading(false);
+      setLoading(false);
     });
-    return () => {
-      cancelled = true;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
 
-  // ─── adapters: API → fixture shape ───────────────────────────────
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const handleArchiveDrift = async (id: string) => {
+    await fetch(`/api/v1/ceo/compass/lines/${encodeURIComponent(id)}/archive`, { method: 'POST' });
+    loadAll();
+  };
+
+  // ─── adapters: API → view shape ───────────────────────────────
   const astroNodes = (() => {
-    if (forceMock || !astroData?.stars || astroData.stars.length === 0) return undefined; // fixture default
+    if (forceMock || !astroData?.stars || astroData.stars.length === 0) return undefined;
     return astroData.stars.map((s) => ({
       name: s.name,
       kind: s.kind,
@@ -81,31 +92,39 @@ export function Compass() {
     if (forceMock || !pieData?.segments || !(pieData.totalHours > 0)) return undefined;
     const find = (kind: string) => pieData.segments.find((s) => s.kind === kind)?.pct ?? 0;
     return {
-      total: Math.round(pieData.totalHours ?? 0),
-      // 后端 pct 是 0–1 比例，这里转成 0–100（原先直接 round，导致每块只有 0 或 1）
+      total: Number(pieData.totalHours.toFixed(1)),
       main: fractionToPercent(find('main')),
       branch: fractionToPercent(find('branch')),
       firefighting: fractionToPercent(find('firefighting')),
+      unmapped: fractionToPercent(find('unmapped')),
+      windowLabel: pieData.windowLabel ?? '本周',
       warning: pieData.verdict || '',
     };
   })();
+  const mapDriftCard = (d: DriftApi['items'][number]): DriftRadarCard => ({
+    id: d.id,
+    name: d.name,
+    delta: `对齐 ${Math.round((d.drift_pct ?? 0) * 100)}% ${d.severity === 'danger' ? '↑' : d.severity === 'warn' ? '→' : '↓'}`,
+    text: d.text,
+    warn: d.severity !== 'danger',
+    updatedAt: d.updatedAt ?? null,
+  });
   const driftCards = (() => {
     if (forceMock || !driftData?.items) return undefined;
-    return driftData.items.slice(0, 6).map((d) => ({
-      name: d.name,
-      delta: `${d.drift_pct >= 0 ? '+' : ''}${d.drift_pct.toFixed(0)}% ${d.severity === 'danger' ? '↑' : d.severity === 'warn' ? '→' : '↓'}`,
-      text: d.text,
-      warn: d.severity !== 'danger',
-    }));
+    return driftData.items.slice(0, 6).map(mapDriftCard);
+  })();
+  const historicalDriftCards = (() => {
+    if (forceMock || !driftData?.historicalItems) return [];
+    return driftData.historicalItems.map(mapDriftCard);
   })();
   const atlasStats = (() => {
     if (forceMock || !atlasData) return undefined;
-    const c = atlasData.counts ?? atlasData;
+    const c = atlasData.counts ?? atlasData.meta ?? atlasData;
     return {
-      active: Number(c.active ?? 0),
-      danger: Number(c.danger ?? 0),
-      warn: Number(c.warn ?? 0),
-      healthy: Number(c.healthy ?? 0),
+      active: Number((c as any).active ?? (c as any).total ?? 0),
+      danger: Number((c as any).danger ?? 0),
+      warn: Number((c as any).warn ?? 0),
+      healthy: Number((c as any).healthy ?? 0),
     };
   })();
 
@@ -253,9 +272,9 @@ export function Compass() {
           margin: '0 auto',
         }}
       >
-        {/* ⓪ 言行对账 — 房间标志 AI 功能：你说的主线 vs 你实际开的会 */}
-        <Block num="⓪ say ↔ do" title="言行对账 · 你说的 vs 你做的" meta="模型归类会议 · 每周自动" spanFull>
-          <SayDoAudit />
+        {/* ⓪ 言行对账 + 主线维护 */}
+        <Block num="⓪ say ↔ do" title="言行对账 · 你说的 vs 你做的" meta="模型归类会议 · 支持一键主线维护" spanFull>
+          <SayDoAudit onLinesChanged={loadAll} />
         </Block>
 
         {/* ① 战略星盘 */}
@@ -264,14 +283,34 @@ export function Compass() {
           <Legend />
         </Block>
 
-        {/* ② 时间分配饼 */}
-        <Block num="② time pie" title="时间分配 · 战略主线 vs 救火" meta={piePropsApi ? `本周 · ${piePropsApi.total}h 实测` : forceMock ? '本周 · 示例' : '本周 · 无记录'}>
-          {forceMock || piePropsApi ? <TimePie {...(piePropsApi ?? {})} /> : <EmptyHint>{loading ? '加载中…' : '本周还没有注意力分配记录'}</EmptyHint>}
+        {/* ② 时间分配饼（含未归入主线 + 周初自动回退近 7 天） */}
+        <Block
+          num="② time pie"
+          title="时间分配 · 战略主线 vs 救火 vs 未归属"
+          meta={
+            piePropsApi
+              ? `${piePropsApi.windowLabel} · ${piePropsApi.total}h 实测`
+              : forceMock
+              ? '本周 · 示例'
+              : '近 7 天 · 无记录'
+          }
+        >
+          {forceMock || piePropsApi ? <TimePie {...(piePropsApi ?? {})} /> : <EmptyHint>{loading ? '加载中…' : '近 7 天还没有会议时长记录'}</EmptyHint>}
         </Block>
 
-        {/* ③ 漂移雷达 */}
-        <Block num="③ drift radar" title="本周漂移 · 偏离了哪些主线" meta="基于 belief-drift 轴">
-          {forceMock || (driftCards && driftCards.length > 0) ? <DriftRadar cards={driftCards} /> : <EmptyHint>{loading ? '加载中…' : '本周没有检测到漂移'}</EmptyHint>}
+        {/* ③ 漂移雷达（只展示近 4 周更新过的漂移，旧条目折叠收起） */}
+        <Block num="③ drift radar" title="近期漂移 · 近 4 周偏离了哪些主线" meta="仅近 4 周 · 旧记录可归档">
+          {forceMock ? (
+            <DriftRadar />
+          ) : loading ? (
+            <EmptyHint>加载中…</EmptyHint>
+          ) : (
+            <DriftRadar
+              cards={driftCards ?? []}
+              historicalCards={historicalDriftCards}
+              onArchive={handleArchiveDrift}
+            />
+          )}
         </Block>
 
         {/* ④ Project Atlas */}
@@ -282,15 +321,42 @@ export function Compass() {
           <StrategicEchoSankey />
         </Block>
 
-        {/* ⑥ 一页纸摘要 — 接 ceo_briefs 最新一份 */}
-        <Block num="⑥ one-pager" title="一页纸摘要" meta="ceo_briefs latest">
-          <OnePagerPaper />
-        </Block>
-
-        {/* ⑦ Archives — 接 ceo_briefs 历史版本 */}
-        <Block num="⑦ archives" title="历史档案" meta="按 board session" spanFull>
-          <ArchivesTabs />
-        </Block>
+        {/* 一页纸摘要与历史档案已归位至董事会厅，此处只留直达链接 */}
+        <section
+          style={{
+            gridColumn: '1 / -1',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+            padding: '14px 20px',
+            background: '#FAF7F0',
+            border: '1px dashed #C8BCA8',
+            borderRadius: 4,
+          }}
+        >
+          <div style={{ fontSize: 13, color: 'rgba(26,46,61,0.72)' }}>
+            <strong style={{ color: '#1A2E3D' }}>董事会简报（一页纸摘要与历史档案）</strong>
+            已归位至董事会厅，罗盘只专注「方向对不对」与战略主线维护。
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/ceo/internal/boardroom')}
+            style={{
+              padding: '6px 14px',
+              border: '1px solid #3E6E8C',
+              background: '#fff',
+              color: '#3E6E8C',
+              borderRadius: 3,
+              fontSize: 12.5,
+              fontWeight: 600,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            前往董事会厅查看 →
+          </button>
+        </section>
       </main>
     </div>
   );

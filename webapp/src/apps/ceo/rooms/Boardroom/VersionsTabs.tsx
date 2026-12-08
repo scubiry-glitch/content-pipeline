@@ -1,15 +1,16 @@
-// Boardroom · ⑥ versions Tabs
-// 两个版本: 一页纸版 vs 完整套版
-// 接 ceo_briefs 真数据，按 toc 长度切分
+// Boardroom · ⑥ 一页纸摘要与完整套版
+// 已从罗盘归位至董事会厅；接 /api/v1/ceo/boardroom/one-pager 与 /api/v1/ceo/boardroom/briefs 真实数据。
 
 import { useEffect, useState } from 'react';
+import { EmptyHint } from '../_shared/DataState';
 
 interface Brief {
   id: string;
   scope_id: string | null;
   board_session: string | null;
   version: number;
-  toc: Array<{ num?: string; title?: string; pages?: string; future_tagged?: boolean }>;
+  toc: Array<{ num?: string; section?: string; title?: string; pages?: string; future_tagged?: boolean }>;
+  body_md?: string | null;
   page_count: number | null;
   status: string;
   generated_at: string | null;
@@ -17,18 +18,39 @@ interface Brief {
   updated_at: string;
 }
 
+interface OnePagerData {
+  id: string;
+  title: string;
+  subtitle: string;
+  metrics: {
+    alignmentScore: number;
+    alignmentDelta: string | null;
+    mainSharePct: number;
+    firefightSharePct: number;
+  };
+  body_md: string | null;
+  sources_footer: string;
+  generated_at: string | null;
+  version: number;
+}
+
 export function VersionsTabs() {
   const [brief, setBrief] = useState<Brief | null>(null);
+  const [onePager, setOnePager] = useState<OnePagerData | null>(null);
   const [tab, setTab] = useState<'onepager' | 'deck'>('onepager');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/v1/ceo/boardroom/briefs')
-      .then((r) => r.json())
-      .then((d: { items: Brief[] }) => {
+    Promise.all([
+      fetch('/api/v1/ceo/boardroom/briefs').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/v1/ceo/boardroom/one-pager').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ])
+      .then(([bData, opData]) => {
         if (cancelled) return;
-        setBrief(d.items[0] ?? null);
+        const items = Array.isArray(bData?.items) ? (bData.items as Brief[]) : [];
+        setBrief(items[0] ?? null);
+        if (opData && !opData.error) setOnePager(opData as OnePagerData);
         setLoading(false);
       })
       .catch(() => !cancelled && setLoading(false));
@@ -40,34 +62,18 @@ export function VersionsTabs() {
   if (loading) {
     return <div style={{ fontSize: 13, color: 'rgba(240,232,214,0.5)', fontStyle: 'italic' }}>加载…</div>;
   }
-  if (!brief) {
-    return (
-      <div
-        style={{
-          padding: '20px 18px',
-          background: 'rgba(212,168,75,0.05)',
-          border: '1px dashed rgba(212,168,75,0.3)',
-          borderRadius: 4,
-          fontFamily: 'var(--serif)',
-          fontStyle: 'italic',
-          fontSize: 13,
-          color: 'rgba(240,232,214,0.6)',
-          lineHeight: 1.7,
-        }}
-      >
-        无简报数据。Seed 后会有一份草稿。
-      </div>
-    );
+  if (!brief && !onePager) {
+    return <EmptyHint>暂无董事会简报数据。生成预读包后会在这里展示一页纸摘要与完整套版。</EmptyHint>;
   }
 
-  const toc = brief.toc ?? [];
+  const toc = Array.isArray(brief?.toc) ? brief!.toc : [];
 
   return (
     <div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
         {(['onepager', 'deck'] as const).map((id) => {
           const isActive = tab === id;
-          const label = id === 'onepager' ? '📄 一页纸版' : `📚 完整套版 (${brief.page_count ?? '?'} 页)`;
+          const label = id === 'onepager' ? '📄 一页纸摘要' : `📚 完整套版 (${brief?.page_count ?? '?'} 页)`;
           return (
             <button
               key={id}
@@ -122,33 +128,82 @@ export function VersionsTabs() {
               textTransform: 'uppercase',
             }}
           >
-            {brief.board_session ?? 'BOARD'} · v{brief.version} · 一页纸版
+            {brief?.board_session ?? 'BOARD'} · v{onePager?.version ?? brief?.version ?? 1} · {brief?.status ?? 'draft'}
           </div>
           <div
             style={{
               fontStyle: 'italic',
-              fontSize: 18,
+              fontSize: 17,
               fontWeight: 600,
-              margin: '6px 0 16px',
+              margin: '6px 0 6px',
               lineHeight: 1.4,
             }}
           >
-            本季要董事会盖章的事:三件 — 节奏 / 退出 / Stellar
+            {onePager?.title ?? `${brief?.board_session ?? '董事会简报'} · 一页纸摘要`}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-            <Section title="① 主要进展">
-              <p>Halycon Q1 ARR +47%，新签 2 单战略客户。Beacon 退出协议主体条款达成，5 月签字。</p>
-            </Section>
-            <Section title="② 主要风险">
-              <p>Stellar 估值反复 5 次（流程层）。Crucible 创始人失联第 4 周（已建议止损）。</p>
-            </Section>
-            <Section title="③ 决定与承诺">
-              <p>《估值锚定五条》本月内书面化。Halycon 团队补员 3 人于 Q2 内完成。</p>
-            </Section>
-            <Section title="④ 下次议题">
-              <p>退出路径年度路线图。LP 反馈闭环机制（已逾期 28 天，须明确责任人）。</p>
-            </Section>
-          </div>
+          {onePager?.subtitle && (
+            <div style={{ fontSize: 11.5, color: 'rgba(26,20,16,0.6)', marginBottom: 12 }}>
+              {onePager.subtitle}
+            </div>
+          )}
+
+          {onePager?.body_md ? (
+            <div
+              style={{
+                fontSize: 13,
+                lineHeight: 1.75,
+                color: 'rgba(26,20,16,0.88)',
+                whiteSpace: 'pre-wrap',
+                maxHeight: 340,
+                overflowY: 'auto',
+              }}
+            >
+              {onePager.body_md}
+            </div>
+          ) : toc.length > 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {toc.slice(0, 6).map((s, i) => (
+                <div
+                  key={i}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'baseline',
+                    gap: 8,
+                    fontSize: 12.5,
+                    color: s.future_tagged ? '#A8451E' : 'inherit',
+                    fontWeight: s.future_tagged ? 600 : 500,
+                  }}
+                >
+                  <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: '#9E7423', width: 20 }}>
+                    {s.num ?? String(i + 1).padStart(2, '0')}
+                  </span>
+                  <span style={{ flex: 1 }}>{s.title ?? s.section ?? '—'}</span>
+                  <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: 'rgba(26,20,16,0.5)' }}>
+                    {s.pages ?? ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: 12.5, color: 'rgba(26,20,16,0.65)', fontStyle: 'italic' }}>
+              当前简报尚无正文内容。
+            </div>
+          )}
+
+          {onePager?.sources_footer && (
+            <div
+              style={{
+                marginTop: 12,
+                paddingTop: 8,
+                borderTop: '1px solid rgba(26,20,16,0.14)',
+                fontFamily: 'var(--mono)',
+                fontSize: 9.5,
+                color: 'rgba(26,20,16,0.5)',
+              }}
+            >
+              {onePager.sources_footer}
+            </div>
+          )}
         </div>
       )}
 
@@ -163,7 +218,7 @@ export function VersionsTabs() {
               letterSpacing: 0.2,
             }}
           >
-            完整版目录 · {toc.length} 章节 · {brief.page_count ?? '?'} 页
+            完整版目录 · {toc.length} 章节 · {brief?.page_count ?? '?'} 页
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {toc.map((s, i) => (
@@ -193,9 +248,9 @@ export function VersionsTabs() {
                     width: 22,
                   }}
                 >
-                  {s.num}
+                  {s.num ?? String(i + 1).padStart(2, '0')}
                 </span>
-                <span style={{ flex: 1 }}>{s.title}</span>
+                <span style={{ flex: 1 }}>{s.title ?? s.section ?? '—'}</span>
                 {s.future_tagged && (
                   <span
                     style={{
@@ -226,26 +281,6 @@ export function VersionsTabs() {
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div
-        style={{
-          fontFamily: 'var(--mono)',
-          fontSize: 9,
-          color: '#D4A84B',
-          letterSpacing: 0.3,
-          textTransform: 'uppercase',
-          marginBottom: 4,
-        }}
-      >
-        {title}
-      </div>
-      <div style={{ fontSize: 12, lineHeight: 1.7, color: 'rgba(26,20,16,0.85)' }}>{children}</div>
     </div>
   );
 }

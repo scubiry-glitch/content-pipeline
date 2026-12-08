@@ -38,12 +38,20 @@ export interface SayDoFinding {
   evidence: MeetingRef[];
 }
 
+export interface SayDoHotspot {
+  name: string;
+  meetings: number;
+  evidence: MeetingRef[];
+}
+
 export interface SayDoAudit {
   windowWeeks: number;
   totals: { meetings: number; mapped: number; mainShare: number; unmappedShare: number };
   lines: Array<{ id: string; name: string; kind: LineKind; meetings: number; share: number }>;
   findings: SayDoFinding[];
   overturned: Overturned[];
+  /** 未归入任何战略线、但高频开会的项目热点（供罗盘一键“升为主线”） */
+  hotspots?: SayDoHotspot[];
 }
 
 /** 模型输出 {"a":[[会议序号(1 起), 主线序号(1 起，0=不属于任何主线)], ...]} → meetingId → lineId | null */
@@ -114,10 +122,19 @@ export function buildSayDoAudit(facts: SayDoFacts, assignments: Map<string, stri
 
   // 2. 不在战略里的热点（按项目聚类）
   const unmappedShare = share(unmapped.length);
+  const byScope = new Map<string, SayDoMeeting[]>();
+  for (const m of unmapped) for (const s of m.scopes) byScope.set(s, [...(byScope.get(s) ?? []), m]);
+  const sortedScopes = [...byScope.entries()].sort((a, b) => b[1].length - a[1].length);
+  const hotspots: SayDoHotspot[] = sortedScopes
+    .filter(([, ms]) => ms.length >= 2)
+    .slice(0, 6)
+    .map(([name, ms]) => ({
+      name,
+      meetings: ms.length,
+      evidence: ms.slice(0, 6).map(ref),
+    }));
   if (total > 0 && unmappedShare >= 0.25) {
-    const byScope = new Map<string, SayDoMeeting[]>();
-    for (const m of unmapped) for (const s of m.scopes) byScope.set(s, [...(byScope.get(s) ?? []), m]);
-    const top = [...byScope.entries()].sort((a, b) => b[1].length - a[1].length)[0];
+    const top = sortedScopes[0];
     const cluster = top && top[1].length >= 2 ? top : null;
     findings.push({
       kind: 'unmapped_hotspot', severity: unmappedShare >= 0.4 ? 'high' : 'medium',
@@ -158,6 +175,7 @@ export function buildSayDoAudit(facts: SayDoFacts, assignments: Map<string, stri
     lines: lines.sort((a, b) => b.meetings - a.meetings),
     findings,
     overturned: facts.overturned,
+    hotspots,
   };
 }
 

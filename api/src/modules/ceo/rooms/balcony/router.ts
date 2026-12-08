@@ -53,9 +53,11 @@ export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
       return listReflections(engine.deps, { userId, weekStart, workspaceId: currentWorkspaceId(request) });
     });
 
-    fastify.post('/reflections', async (request) => {
+    fastify.post('/reflections', async (request, reply) => {
       const body = (request.body ?? {}) as Record<string, any>;
-      return upsertReflection(engine.deps, { ...body, workspaceId: currentWorkspaceId(request) });
+      const r = await upsertReflection(engine.deps, { ...body, workspaceId: currentWorkspaceId(request) });
+      if (!r.ok) reply.code(400);
+      return r;
     });
 
     fastify.get('/roi', async (request) => {
