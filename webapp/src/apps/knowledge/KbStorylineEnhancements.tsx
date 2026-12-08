@@ -52,12 +52,12 @@ const SUMMARY_STATUS_TEXT: Record<StorySummary['status'], string> = {
 
 const INFOGRAPHIC_STATUS_TEXT: Record<string, string> = {
   disabled: '当前工作区尚未启用模型出图任务（可在工作区 settings.contentLibraryModelJobs.infographic 开启）',
-  unconfigured: '服务端尚未配置 Bella 网关出图凭证（请在 api/.env 配置 BELLA_API_KEY，默认走 https://bella-openapi.ke.com · seedream 模型）',
+  unconfigured: '服务端尚未配置 Bella 网关出图凭证或远程出图队列',
   limited: '今日出图额度已用完',
-  in_flight: '正在通过 Bella 网关（seedream）出图，请稍后重试',
+  in_flight: '已派发给远程 Worker 通过 Bella 网关（doubao-seedream-5.0-pro-gen）出图中，将自动刷新结果…',
   failed: 'Bella 出图失败，可重试或使用下方本地 SVG 概览卡兜底',
   changed: '证据或密级已变化，请重新核对所选材料',
-  generated: '已通过 Bella 网关（seedream）生成模型信息图',
+  generated: '已通过 Bella 网关（doubao-seedream-5.0-pro-gen）生成模型信息图',
   cached: '已读取该组证据的 Bella 缓存信息图',
 };
 
@@ -443,6 +443,33 @@ export function KbStorylineInfographicPanel({
 
   useEffect(() => () => reqRef.current?.abort(), []);
 
+  // 远程 Worker 异步出图时自动每 3 秒轮询一次直到生成完毕或失败
+  useEffect(() => {
+    if (result?.status !== 'in_flight' || !result.jobId) return;
+    let cancelled = false;
+    const jobId = result.jobId;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      storiesApi
+        .infographicJob(ctx, lineKey, jobId, controller.signal)
+        .then((next) => {
+          if (cancelled || controller.signal.aborted) return;
+          if (next.status !== 'in_flight') {
+            setResult(next);
+            window.clearInterval(timer);
+          }
+        })
+        .catch(() => {
+          // 瞬时网络抖动不中断轮询，等待下一次 tick
+        });
+    }, 3000);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [ctx, lineKey, result?.status, result?.jobId]);
+
   const toggle = useCallback((k: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -615,8 +642,10 @@ export function KbStorylineInfographicPanel({
       {error && <div role="alert" style={{ fontSize: 12.5, color: 'var(--kb-rose, #b91c1c)', marginBottom: 8 }}>{error}</div>}
 
       {result && result.status !== 'blocked' && (
-        <div style={{ fontSize: 12.5, color: 'var(--kb-ink-2, #4b5563)', marginBottom: 8 }}>
+        <div style={{ fontSize: 12.5, color: result.status === 'failed' ? 'var(--kb-rose, #b91c1c)' : 'var(--kb-ink-2, #4b5563)', marginBottom: 8 }}>
           {INFOGRAPHIC_STATUS_TEXT[result.status] ?? result.status}
+          {result.status === 'in_flight' && result.workerId && `（执行节点：${result.workerId}）`}
+          {result.status === 'failed' && result.error && `：${result.error}`}
         </div>
       )}
 

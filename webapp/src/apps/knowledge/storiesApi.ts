@@ -65,6 +65,9 @@ export type InfographicResponse = {
   image?: { mimeType: 'image/png' | 'image/jpeg'; data: string };
   gate?: { auditId: string; secretItemIds: string[]; reason: string };
   destination?: string;
+  jobId?: string;
+  workerId?: string;
+  error?: string;
 };
 export interface SummaryEvidence {
   text: string;
@@ -135,6 +138,13 @@ export const storiesApi = {
       }
       throw error;
     }
+  },
+  infographicJob(ctx: StoryContext, key: string, jobId: string, signal?: AbortSignal) {
+    return knowledgeRequest<InfographicResponse>(
+      storyBase(key) + '/infographic/jobs/' + encodeURIComponent(jobId) + '?' + query(ctx),
+      'GET',
+      signal,
+    );
   },
   summary(ctx: StoryContext, key: string, method: 'GET' | 'POST', signal?: AbortSignal) {
     return knowledgeRequest<Response<StorySummary>>(storyBase(key) + '/summary?' + query(ctx), method, signal);

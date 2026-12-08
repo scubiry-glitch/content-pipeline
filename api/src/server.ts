@@ -502,9 +502,18 @@ async function main() {
       console.log('📁 Directory watcher disabled (set DIRECTORY_WATCHER_ENABLED=true to enable)');
     }
 
-    // Worker-only 进程只负责消费 mn_runs（RunEngine 构造时已启动轮询），不跑任何定时任务：
+    // Worker-only 进程只负责消费 mn_runs（RunEngine 构造时已启动轮询）与远程信息图队列，不跑任何定时任务：
     // 定时任务（会议每日整理、pipelineQC、热度、内容库…）由 API 进程负责，否则多台机器会重复执行。
     if (workerOnly) {
+      try {
+        const [{ startRemoteInfographicWorker }, { getWorkerId }] = await Promise.all([
+          import('./modules/content-library/infographics/remoteQueue.js'),
+          import('./modules/run-routing/index.js'),
+        ]);
+        startRemoteInfographicWorker({ query, workerId: getWorkerId() });
+      } catch (err) {
+        console.warn('[Server] remote infographic worker failed to start:', (err as Error).message);
+      }
       console.log('👷 worker-only：跳过所有定时任务（由 API 进程负责）');
       return;
     }

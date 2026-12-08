@@ -28,10 +28,17 @@ interface Dependencies {
   validate?: (output: string) => void;
 }
 
-function inputHash({ revision, system, prompt, options }: ModelJobInput, provider: LLMAdapter) {
-  const route = provider === routerLlm ? contentModelRouteIdentity() : null;
+export function contentModelJobInputHash(
+  { revision, system, prompt, options }: Pick<ModelJobInput, 'revision' | 'system' | 'prompt' | 'options'>,
+  route: unknown = null,
+) {
   const inputs = [revision, system, prompt, route, options?.model, options?.temperature, options?.maxTokens, options?.responseFormat];
   return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
+}
+
+function inputHash(input: ModelJobInput, provider: LLMAdapter) {
+  const route = provider === routerLlm ? contentModelRouteIdentity() : null;
+  return contentModelJobInputHash(input, route);
 }
 
 const lookupCache = 'SELECT output FROM content_model_job_cache WHERE workspace_id = $1 AND job = $2 AND input_hash = $3';
