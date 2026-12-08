@@ -1,4 +1,4 @@
-// qc/dimensions.ts — 7 维 pipelineQC 的维度定义与评分（纯函数，ADR-006 P5.4）
+// qc/dimensions.ts — 11 维 pipelineQC 的维度定义与评分（纯函数，ADR-006 P5.4）
 //
 // 每个维度把原始计数换成一个比值或数值，再按阈值评成 0–100 分和 ok / warn / fail / na：
 //   - higher：越高越好（value ≥ ok → ok；≥ warn → warn；否则 fail）
@@ -18,7 +18,7 @@ export interface QcRaw {
 export interface QcDimension {
   key: string;
   label: string;
-  app: 'app1' | 'app2';
+  app: 'app1' | 'app2' | 'app3';
   direction: QcDirection;
   ok: number;
   warn: number;
@@ -29,7 +29,7 @@ export interface QcDimension {
 export interface QcResult {
   key: string;
   label: string;
-  app: 'app1' | 'app2';
+  app: 'app1' | 'app2' | 'app3';
   value: number | null;
   score: number | null;
   status: QcStatus;
@@ -46,11 +46,19 @@ export const QC_DIMENSIONS: readonly QcDimension[] = [
   { key: 'relation_evidence', label: '关系证据覆盖', app: 'app1', direction: 'higher', ok: 0.8, warn: 0.5, unit: 'ratio',
     describe: 'active 关系中带证据的比例' },
   { key: 'commitment_clarity', label: '承诺状态明确率', app: 'app1', direction: 'higher', ok: 0.9, warn: 0.7, unit: 'ratio',
-    describe: 'active 承诺中状态为 on_track / at_risk / slipped / done / cancelled 的比例' },
+    describe: 'active 承诺中状态可信的比例：已过截止日仍为 on_track 的不算明确（2026-12-08 起）' },
+  { key: 'commitment_overdue', label: '承诺逾期率', app: 'app1', direction: 'lower', ok: 0.05, warn: 0.15, unit: 'ratio',
+    describe: '未关闭且有截止日的承诺中，已过截止日的比例' },
+  { key: 'commitment_unowned', label: '承诺无负责人', app: 'app1', direction: 'lower', ok: 0.1, warn: 0.25, unit: 'ratio',
+    describe: '未关闭承诺中没有对上具体负责人（L0 未解析）的比例' },
+  { key: 'mention_backlog', label: '人名待解析积压', app: 'app1', direction: 'lower', ok: 0.2, warn: 0.5, unit: 'ratio',
+    describe: 'L0：未解析人名中，挂起超过 14 天仍待处理的比例' },
   { key: 'storyline_integrity', label: '故事线引用完整性', app: 'app2', direction: 'lower', ok: 0, warn: 0.02, unit: 'ratio',
     describe: '故事线会议成员中找不到对应会议的比例' },
   { key: 'document_structuring', label: '文档结构化覆盖', app: 'app2', direction: 'higher', ok: 0.6, warn: 0.3, unit: 'ratio',
     describe: '非会议文档中至少抽出 1 条现行事实的比例' },
+  { key: 'ceo_room_freshness', label: 'CEO 房间新鲜度', app: 'app3', direction: 'lower', ok: 168, warn: 336, unit: 'hours',
+    describe: '距 CEO 房间生成项最近一次成功的小时数；从未成功则从最早的过期标记算起' },
 ] as const;
 
 function round(v: number, digits = 4): number {

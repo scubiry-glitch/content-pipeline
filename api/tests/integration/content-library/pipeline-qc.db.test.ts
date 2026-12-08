@@ -23,6 +23,10 @@ it('真实库：一个新工作区只算自己的数据，同一天重复运行�
   expect(byKey.document_structuring).toMatchObject({ value: 0.5, status: 'warn' });
   expect(byKey.run_success.status).toBe('na');
   expect(byKey.storyline_integrity.status).toBe('na');
+  // 新工作区：没有承诺 / 人名 / CEO 运行 → 新维度均为 na，不拉低总分
+  for (const k of ['commitment_overdue', 'commitment_unowned', 'mention_backlog', 'ceo_room_freshness']) {
+    expect(byKey[k].status).toBe('na');
+  }
   expect(card.day).toBe(qcDay(now));
 
   await tx.query(`INSERT INTO content_facts(asset_id, subject, predicate, object, confidence, is_current) VALUES ($1,'d','e','f',0.9,true)`, [docB]);

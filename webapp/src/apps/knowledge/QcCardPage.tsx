@@ -84,7 +84,7 @@ export function QcCardPage() {
                       {formatValue(def, d)}
                       {typeof d.raw.den === 'number' && d.raw.den > 0 && ` （${d.raw.num}/${d.raw.den}）`}
                     </div>
-                    {def && <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>{def.app === 'app1' ? '会议' : '知识库'} · {def.describe}</div>}
+                    {def && <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>{({ app1: '会议', app2: '知识库', app3: 'CEO' } as Record<string, string>)[def.app] ?? def.app} · {def.describe}</div>}
                   </div>
                 );
               })}
