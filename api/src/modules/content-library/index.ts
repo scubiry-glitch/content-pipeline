@@ -152,7 +152,7 @@ export {
   type ExpertLoopRow,
 } from './ceoBridge/knowledgeBrief.js';
 
-// 7 维 pipelineQC（ADR-006 P5.4）
+// pipelineQC（ADR-006 P5.4）
 export { QC_DIMENSIONS, buildCard, evaluateDimension, type QcCard, type QcResult } from './qc/dimensions.js';
 export { runPipelineQcAll, runPipelineQcForWorkspace, listQcDaily } from './qc/runner.js';
 export { startPipelineQcScheduler } from './qc/scheduler.js';

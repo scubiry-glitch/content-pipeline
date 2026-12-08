@@ -1,3 +1,4 @@
+import { gateSignals } from './diagnostics.js';
 import type { StorylineQueryClient } from './repository.js';
 import { planSubjectRoutes, type ConfirmedRoute, type RoutingCandidate } from './ruleRouting.js';
 
@@ -50,7 +51,7 @@ export async function loadRoutingRules(db: StorylineQueryClient, workspaceId: st
     const raw: string[] = r.data.subjectsAny ?? [];
     const names = raw.length ? raw : [r.subject];
     return {
-      id: r.external_id, subjectId: r.subject_id, topicId: r.topic_id, label: r.label, priority: r.data.priority,
+      id: r.external_id, subjectId: r.subject_id, topicId: r.topic_id, label: r.label, priority: r.data.priority, goal: r.data.goal,
       subjectsAny: [...new Set(names.map(name => normalizeRegistered([name], '')[0] ?? name))].sort(),
       matchAny: r.data.matchAny, excludeAny: r.data.excludeAny, backbone: r.data.isBackbone,
       backboneMatchAny: r.data.backboneMatchAny, reserved: r.data.isReserved, signal: r.data.signal,
@@ -65,12 +66,14 @@ export async function loadRoutingInputs(
   db: StorylineQueryClient, workspaceId: string, scopeId: string | null, kinds: readonly SourceKind[] = ['document', 'meeting_question', 'discussion'],
 ) {
   const { rules, resolve } = await loadRoutingRules(db, workspaceId);
+  const policy = await db.query("SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled FROM workspaces WHERE id=$1", [workspaceId]);
+  const enabled = policy.rows[0]?.enabled === true;
   const candidates: RoutingCandidate[] = [];
   if (kinds.includes('document')) {
     // Only cited public candidates are released from the archive phase. Re-check current visibility at read time.
     const documents = await db.query(`SELECT a.id, a.title, a.signal_tier, (a.pinned IS TRUE OR a.is_pinned IS TRUE) AS pinned,
         ARRAY(SELECT DISTINCT (CASE f.kind WHEN 'city' THEN '城市 · ' ELSE '项目 · ' END || f.value) AS facet FROM content_document_facets f WHERE f.workspace_id=a.workspace_id AND f.asset_id=a.id
-              AND f.kind IN ('program','city') ORDER BY facet) AS facets, a.metadata->'archive'->>'documentDate' AS at,
+              AND f.kind IN ('program','city') ORDER BY facet) AS facets, a.metadata->'archive'->>'documentDate' AS at, a.metadata->'archive'->'signalScore' AS score,
         a.metadata->'archive'->'enrichment'->'fiveW2H' AS context,
         ARRAY(SELECT f.value FROM content_document_facets f WHERE f.workspace_id=a.workspace_id AND f.asset_id=a.id
               AND f.kind IN ('party','program') ORDER BY f.value) AS subjects
@@ -84,7 +87,7 @@ export async function loadRoutingInputs(
       const summary = typeof context.what === 'string' ? context.what : '';
       const who = typeof context.who === 'string' ? context.who : '';
       candidates.push({ kind: 'document', id: row.id, title: row.title, goal, summary, at: row.at,
-        facets: row.facets, signalTier: row.signal_tier ?? undefined, pinned: row.pinned, subjects: resolve(row.subjects, row.title + '\n' + who) });
+        facets: row.facets, score5: typeof row.score === 'number' ? row.score : undefined, signalTier: row.signal_tier ?? undefined, pinned: row.pinned, subjects: resolve(row.subjects, row.title + '\n' + who) });
     }
   }
   if (kinds.includes('meeting_question')) {
@@ -97,25 +100,37 @@ export async function loadRoutingInputs(
     }
   }
   if (kinds.includes('discussion')) {
-    const discussions = await db.query(`SELECT a.id, a.title, a.metadata->'discussion' AS discussion, a.signal_tier, (a.pinned IS TRUE OR a.is_pinned IS TRUE) AS pinned,
+    const discussions = await db.query(`SELECT a.id, a.title, a.metadata->'discussion' AS discussion, a.signal_tier,
+        (a.pinned IS TRUE OR a.is_pinned IS TRUE OR EXISTS (
+          SELECT 1 FROM content_dashboard_config c WHERE c.workspace_id=a.workspace_id AND c.kind='pin'
+          AND c.external_id=a.id AND c.data->'pinned'='true'::jsonb)
+        OR EXISTS (SELECT 1 FROM content_storyline_members m JOIN content_storylines s
+          ON s.workspace_id=m.workspace_id AND s.id=m.storyline_id
+          WHERE m.workspace_id=a.workspace_id AND m.source_kind='discussion' AND m.source_id=a.id AND m.pinned
+            AND s.merged_into IS NULL AND s.scope_id IS NOT DISTINCT FROM $2::uuid)) AS pinned,
+        a.metadata->'qualityReview'->'score'->'score5' AS review_score,
         a.metadata->'qualityReview'->>'needsResplit' = 'true' AS resplit
       FROM assets a WHERE a.workspace_id=$1 AND a.source_kind='discussion' AND a.confidentiality='public'
         AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
         AND coalesce(a.metadata->'discussion'->>'isDM','false') <> 'true'
         AND coalesce(a.metadata->'discussion'->>'archivedBySelfHeal','false') <> 'true'
         AND coalesce(a.metadata->'qualityReview'->>'archivedBySelfHeal','false') <> 'true'
-        AND ($2::text IS NULL OR coalesce(a.metadata->'discussion'->>'scopeId', a.metadata->>'scopeId')=$2)
+        AND ($2::uuid IS NULL OR coalesce(a.metadata->'discussion'->>'scopeId', a.metadata->>'scopeId')=($2::uuid)::text)
       ORDER BY a.id`, [workspaceId, scopeId]);
     for (const row of discussions.rows) {
       const data = row.discussion ?? {};
+      const score5 = typeof row.review_score === 'number' && !row.resplit ? row.review_score
+        : typeof data.score5 === 'number' ? data.score5
+        : typeof data.signalScore === 'number' && data.signalScore >= 0 && data.signalScore <= 1 ? data.signalScore * 5 : undefined;
       const summary = typeof data.summary === 'string' ? data.summary : '';
       // A queued re-split re-evaluates source text against confirmed names and aliases.
       const explicit = !row.resplit && Array.isArray(data.subjects) ? data.subjects.filter((s: unknown) => typeof s === 'string') : [];
-      candidates.push({ kind: 'discussion', id: row.id, title: row.title, summary,
+      candidates.push({ kind: 'discussion', id: row.id, title: row.title, summary, score5,
         signalTier: row.signal_tier ?? undefined, pinned: row.pinned, at: typeof data.date === 'string' ? data.date : null, subjects: resolve(explicit, [row.title, summary].join('\n')) });
     }
   }
-  return { rules, candidates };
+  const { kept, excluded } = gateSignals(candidates, enabled);
+  return { rules, candidates: kept, gate: { enabled, kept: kept.length, excluded } };
 }
 
 export function previewRouting(rules: ConfirmedRoute[], candidates: RoutingCandidate[], changed = planSubjectRoutes(rules, candidates).changed) {

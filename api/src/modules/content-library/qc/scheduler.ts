@@ -1,4 +1,4 @@
-// qc/scheduler.ts — 每日自动运行 7 维 pipelineQC（ADR-006 P5.4）
+// qc/scheduler.ts — 每日自动运行 pipelineQC（ADR-006 P5.4）
 // 默认每天 04:15（服务器本地时区，Sydney）；QC_DAILY=0 关闭；QC_DAILY_CRON 可改时间。
 import cron from 'node-cron';
 import type { DatabaseAdapter } from '../types.js';

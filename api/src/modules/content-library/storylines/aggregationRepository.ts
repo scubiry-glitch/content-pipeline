@@ -47,14 +47,15 @@ interface Stored {
   label: string;
   topic_id: string | null;
   fixed: boolean;
+  archived: boolean;
   merged_into: string | null;
   members: { memberId: string; kind: string; id: string; subject: string | null; route: string | null }[];
 }
 async function readStored(db: StorylineQueryClient, ws: string, scope: string | null): Promise<Stored[]> {
   return (
     await db.query(
-      `SELECT s.id,s.topic_key,s.label,s.topic_id,s.merged_into,
-      (s.label_source='manual' OR s.topic_assignment='manual' OR s.health_state='dead' OR coalesce(bool_or(m.pinned),false)) AS fixed,
+      `SELECT s.id,s.topic_key,s.label,s.topic_id,s.merged_into,s.health_state IN ('dead','archived') AS archived,
+      (s.label_source='manual' OR s.topic_assignment='manual' OR s.health_state IN ('dead','archived') OR coalesce(bool_or(m.pinned),false)) AS fixed,
       coalesce(jsonb_agg(jsonb_build_object('memberId',m.id,'kind',m.source_kind,'id',m.source_id,'subject',m.event->>'subjectId',
         'route',m.event->>'routeId') ORDER BY m.ordinal,m.id) FILTER (WHERE m.id IS NOT NULL),'[]') AS members
     FROM content_storylines s LEFT JOIN content_storyline_members m ON m.workspace_id=s.workspace_id AND m.storyline_id=s.id
@@ -65,7 +66,7 @@ async function readStored(db: StorylineQueryClient, ws: string, scope: string | 
   ).rows as Stored[];
 }
 
-type Inputs = Awaited<ReturnType<typeof loadRoutingInputs>>;
+type Inputs = Pick<Awaited<ReturnType<typeof loadRoutingInputs>>, 'rules' | 'candidates'>;
 function routeAnchor(line: RoutedLine): AggregateLine {
   const key = routeKey(line.route.id);
   return {
@@ -182,6 +183,7 @@ export async function prepareAggregation(
     origins: [...rawKeys].sort().map((key) => ({ key, id: stored.get(key)?.id ?? null })),
   };
   return {
+    catalog,
     writable,
     stored,
     view,

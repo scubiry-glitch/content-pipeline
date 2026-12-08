@@ -1,4 +1,4 @@
-// qc/dimensions.ts — 11 维 pipelineQC 的维度定义与评分（纯函数，ADR-006 P5.4）
+// qc/dimensions.ts — pipelineQC 的维度定义与评分（纯函数，ADR-006 P5.4）
 //
 // 每个维度把原始计数换成一个比值或数值，再按阈值评成 0–100 分和 ok / warn / fail / na：
 //   - higher：越高越好（value ≥ ok → ok；≥ warn → warn；否则 fail）
@@ -22,7 +22,9 @@ export interface QcDimension {
   direction: QcDirection;
   ok: number;
   warn: number;
-  unit: 'ratio' | 'hours';
+  unit: 'ratio' | 'hours' | 'count';
+  /** Count metrics report the numerator but score its share of the eligible population. */
+  scoreUnit?: 'ratio';
   describe: string;
 }
 
@@ -57,6 +59,10 @@ export const QC_DIMENSIONS: readonly QcDimension[] = [
     describe: '故事线会议成员中找不到对应会议的比例' },
   { key: 'document_structuring', label: '文档结构化覆盖', app: 'app2', direction: 'higher', ok: 0.6, warn: 0.3, unit: 'ratio',
     describe: '非会议文档中至少抽出 1 条现行事实的比例' },
+  { key: 'singleton_storyline_ratio', label: '单点线占比', app: 'app2', direction: 'lower', ok: 0.2, warn: 0.4, unit: 'ratio',
+    describe: '全工作区聚合视图中，仅含一份有效来源的线占比，排除能力锚点' },
+  { key: 'qualified_storyline_count', label: '达标线数', app: 'app2', direction: 'higher', ok: 0.4, warn: 0.28, unit: 'count', scoreUnit: 'ratio',
+    describe: '同时满足单一议题、证据厚度和信号强度的线数，按其占有效故事线的比例评分' },
   { key: 'ceo_room_freshness', label: 'CEO 房间新鲜度', app: 'app3', direction: 'lower', ok: 168, warn: 336, unit: 'hours',
     describe: '距 CEO 房间生成项最近一次成功的小时数；从未成功则从最早的过期标记算起' },
 ] as const;
@@ -94,8 +100,9 @@ export function scoreValue(dim: Pick<QcDimension, 'direction' | 'ok' | 'warn'>, 
 }
 
 export function evaluateDimension(dim: QcDimension, raw: QcRaw): QcResult {
-  const value = valueOf(raw);
-  const { score, status } = scoreValue(dim, value);
+  const measure = dim.scoreUnit === 'ratio' ? valueOf({ num: raw.num, den: raw.den }) : valueOf(raw);
+  const value = dim.unit === 'count' && measure !== null ? raw.num ?? null : measure;
+  const { score, status } = scoreValue(dim, measure);
   return { key: dim.key, label: dim.label, app: dim.app, value: value === null ? null : round(value), score, status, raw };
 }
 

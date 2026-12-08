@@ -29,7 +29,7 @@ async function main() {
     workspaceId = result.rows[0].id;
     if (!values.apply) {
       await client.query("SELECT set_config('app.workspace_id',$1,true)", [workspaceId]);
-      const { rules, candidates } = await loadRoutingInputs(client, workspaceId, scope, source ? [source] : undefined);
+      const { rules, candidates, gate } = await loadRoutingInputs(client, workspaceId, scope, source ? [source] : undefined);
       const { changed } = planSubjectRoutes(rules, candidates);
       const summary = previewRouting(rules, candidates, changed);
       const { summary: aggregation } = await prepareAggregation(
@@ -37,7 +37,7 @@ async function main() {
       );
       await client.query('COMMIT');
       discard = false;
-      console.log(JSON.stringify({ preview: true, workspace: values.workspace, scope, ...summary, aggregation }));
+      console.log(JSON.stringify({ preview: true, workspace: values.workspace, scope, ...summary, aggregation, gate: { enabled: gate.enabled, kept: gate.kept, excluded: gate.excluded.length } }));
       return;
     }
     await client.query('COMMIT');

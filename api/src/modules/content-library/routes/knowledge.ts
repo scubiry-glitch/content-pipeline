@@ -34,6 +34,7 @@ import { getDomainCausality, getLineCausality } from '../storylines/causalityRep
 import { explainLineCausality, getDomainCausalGraph } from '../storylines/causalityExplain.js';
 import { domainSharedMembers, prepareSubjectCausality, subjectCausality } from '../storylines/subjectCausality.js';
 import { assignStorylineTopic, readStorylineEvidence } from '../storylines/topics.js';
+import { readStorylineDiagnostics } from '../storylines/diagnosticRepository.js';
 import { readAggregation } from '../storylines/aggregationRepository.js';
 import { routerLlm } from '../storylines/routerLlm.js';
 import { listQcDaily, runPipelineQcForWorkspace } from '../qc/runner.js';
@@ -97,6 +98,13 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
   app.get('/consensus', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) =>
     loadConsensusGraph(db, ws, z.object({ q: z.string().trim().min(1).max(200) }).parse(req.query).q)));
 
+  app.get('/storylines/diagnostics', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
+    await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const { scopeId, source } = z.object({
+      scopeId: z.string().uuid().optional(), source: z.enum(['document','meeting_question','discussion']).optional(),
+    }).parse(req.query);
+    return readStorylineDiagnostics(db, ws, scopeId ?? null, new Date(), source ? [source] : undefined);
+  }));
   app.get('/storylines/aggregation', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
     await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const { scopeId } = z.object({ scopeId: z.string().uuid().optional() }).parse(req.query);
@@ -148,7 +156,7 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
     return basis && subjectCausality(basis, llm);
   }));
 
-  // 7 维 pipelineQC 每日体检卡（ADR-006 P5.4）
+  // pipelineQC 每日体检卡（ADR-006 P5.4）
   app.get('/qc/daily', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => ({
     dimensions: QC_DIMENSIONS,
     days: await listQcDaily(db, ws, z.object({ days: z.coerce.number().int().min(1).max(90).default(14) }).parse(req.query).days),

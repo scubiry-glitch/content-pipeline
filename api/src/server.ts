@@ -550,10 +550,10 @@ async function main() {
     const { startSelfHealScheduler } = await import('./modules/content-library/quality/scheduler.js');
     startSelfHealScheduler({ query });
 
-    // ADR-006 P5.4: 7 维 pipelineQC 每日体检卡（逐个工作区，结果写 content_qc_daily）
+    // ADR-006 P5.4: pipelineQC 每日体检卡（逐个工作区，结果写 content_qc_daily）
     try {
       const { startPipelineQcScheduler } = await import('./modules/content-library/qc/scheduler.js');
-      startPipelineQcScheduler({ query } as any);
+      startPipelineQcScheduler({ query, withWorkspace: withWorkspaceTx });
     } catch (err) {
       console.warn('🩺 pipelineQC 调度器启动失败（不影响其他服务）:', (err as Error).message);
     }

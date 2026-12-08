@@ -11,6 +11,7 @@ export interface RoutingCandidate {
   at: string | null;
   facets?: string[];
   signalTier?: string;
+  score5?: number;
   pinned?: boolean;
 }
 
@@ -20,6 +21,7 @@ export interface ConfirmedRoute {
   topicId: string;
   label: string;
   priority: number;
+  goal?: string;
   subjectsAny: string[];
   matchAny: string[];
   excludeAny?: string[];
