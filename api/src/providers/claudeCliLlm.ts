@@ -204,7 +204,7 @@ export class ClaudeCliLLMProvider extends LLMProvider {
         return { ok: false as const, model, res, j, surf,
           error: new Error(`claude CLI exit ${res.code}${gateway}`) };
       }
-      if (j && j.is_error) {
+      if (j && (j.is_error || (typeof j.subtype === 'string' && j.subtype.startsWith('error_')))) {
         const reason = gateway || (/rate[ _]limit/i.test(surf) ? ' (rate limited)' : '');
         return { ok: false as const, model, res, j, surf,
           error: new Error(`claude CLI 返回错误${reason}`) };
