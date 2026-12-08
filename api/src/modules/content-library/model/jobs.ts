@@ -5,7 +5,7 @@ import type { LLMAdapter, LLMOptions } from '../types.js';
 import { contentModelRouteIdentity, routerLlm } from './provider.js';
 
 export type ModelJob = 'summary' | 'semantic_score' | 'self_heal' | 'causality' | 'discussion_analysis'
-  | 'infographic' | 'weekly_rebuild' | 'topic_candidates';
+  | 'infographic' | 'weekly_rebuild' | 'topic_candidates' | 'daily_focus';
 
 export interface ModelJobInput {
   workspaceId: string;

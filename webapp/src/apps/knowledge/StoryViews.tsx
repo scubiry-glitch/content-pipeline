@@ -10,6 +10,7 @@ export const tabs = {
   consensus: '共识分歧',
   fact: '事实核查',
   docs: '相关文档',
+  infographic: '信息图',
 };
 export type Tab = keyof typeof tabs;
 const fiveLabels: Record<string, string> = {
@@ -144,7 +145,7 @@ export function StoryView({
   ctx,
 }: {
   data: Detail;
-  tab: Exclude<Tab, 'members' | 'overview'>;
+  tab: Exclude<Tab, 'members' | 'overview' | 'infographic'>;
   ctx: StoryContext;
 }) {
   if (tab === 'five' || tab === 'consensus' || tab === 'fact') return <SourceAnalysis data={data} tab={tab} />;

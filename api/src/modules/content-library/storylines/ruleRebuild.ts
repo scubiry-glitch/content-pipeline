@@ -1,3 +1,4 @@
+import { recordRun } from '../operations/runs.js';
 import type { PoolClient } from 'pg';
 import { prepareAggregation, writeAggregationEvidence } from './aggregationRepository.js';
 import { getClient } from '../../../db/connection.js';
@@ -7,6 +8,12 @@ import { planSubjectRoutes, routeLineInput } from './ruleRouting.js';
 
 /** Each invocation owns its PG session from lock acquisition through commit and unlock. */
 export async function rebuildRuleStorylines(workspaceId: string, scopeId: string | null, full = false) {
+  return recordRun(workspaceId, 'storyline_rebuild', () => rebuildLocked(workspaceId, scopeId, full),
+    ({ changedSubjects, skippedSubjects, linesWritten, membersWritten, hashesWritten }) =>
+      ({ changedSubjects, skippedSubjects, linesWritten, membersWritten, hashesWritten }));
+}
+
+async function rebuildLocked(workspaceId: string, scopeId: string | null, full: boolean) {
   const db = await getClient();
   let discard = true;
   try {

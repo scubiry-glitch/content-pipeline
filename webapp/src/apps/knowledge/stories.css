@@ -132,3 +132,16 @@
 .story-page [role='alert'] {
   color: var(--danger, #a12424);
 }
+
+.node-relations, .node-relations ul {
+  list-style: none;
+  border-left: 1px solid var(--divider, #cbd3dd);
+  padding-left: 1rem;
+}
+.node-relations li::before {
+  content: '';
+  display: inline-block;
+  width: 0.7rem;
+  margin: 0 0.3rem 0.25rem -1rem;
+  border-top: 1px solid var(--divider, #cbd3dd);
+}

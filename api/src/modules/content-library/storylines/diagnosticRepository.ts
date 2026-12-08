@@ -85,8 +85,9 @@ export async function readDiagnosedAggregation(
   const evidence = new Map(inputs.candidates.map((n) => [sourceKey(n), n]));
   const lines: DiagnosticLine[] = view.lines.map((line) => {
     const origin = stored.get(line.key);
+    const visibleMembers = new Set(line.members.map(sourceKey));
     const recordedRoutes = [
-      ...new Set(origin?.members.flatMap((member) => (member.route ? [member.route] : []))),
+      ...new Set(origin?.members.flatMap(member => member.route && visibleMembers.has(sourceKey(member)) ? [member.route] : [])),
     ];
     const routeId = anchors.get(line.key) ?? (recordedRoutes.length === 1 ? recordedRoutes[0] : undefined);
     return {
@@ -97,7 +98,8 @@ export async function readDiagnosedAggregation(
       members: line.members.map((member) => evidence.get(sourceKey(member))!),
     };
   });
-  return { inputs, view, catalog, diagnostics: diagnoseGrowth(lines, routes, now) };
+  const byLine = new Map(lines.map(line => [line.key,line.routeId]));
+  return { inputs, view, catalog, diagnostics: diagnoseGrowth(lines, routes, now), byLine };
 }
 
 export async function readStorylineDiagnostics(

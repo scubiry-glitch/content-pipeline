@@ -51,7 +51,7 @@ export async function loadRoutingRules(db: StorylineQueryClient, workspaceId: st
     const raw: string[] = r.data.subjectsAny ?? [];
     const names = raw.length ? raw : [r.subject];
     return {
-      id: r.external_id, subjectId: r.subject_id, topicId: r.topic_id, label: r.label, priority: r.data.priority, goal: r.data.goal,
+      id: r.external_id, subjectId: r.subject_id, topicId: r.topic_id, label: r.label, priority: r.data.priority, goal: r.data.goal, dimension: r.data.dimension,
       subjectsAny: [...new Set(names.map(name => normalizeRegistered([name], '')[0] ?? name))].sort(),
       matchAny: r.data.matchAny, excludeAny: r.data.excludeAny, backbone: r.data.isBackbone,
       backboneMatchAny: r.data.backboneMatchAny, reserved: r.data.isReserved, signal: r.data.signal,
@@ -64,6 +64,7 @@ export async function loadRoutingRules(db: StorylineQueryClient, workspaceId: st
 type SourceKind = RoutingCandidate['kind'];
 export async function loadRoutingInputs(
   db: StorylineQueryClient, workspaceId: string, scopeId: string | null, kinds: readonly SourceKind[] = ['document', 'meeting_question', 'discussion'],
+  discussionId?: string,
 ) {
   const { rules, resolve } = await loadRoutingRules(db, workspaceId);
   const policy = await db.query("SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled FROM workspaces WHERE id=$1", [workspaceId]);
@@ -111,12 +112,13 @@ export async function loadRoutingInputs(
         a.metadata->'qualityReview'->'score'->'score5' AS review_score,
         a.metadata->'qualityReview'->>'needsResplit' = 'true' AS resplit
       FROM assets a WHERE a.workspace_id=$1 AND a.source_kind='discussion' AND a.confidentiality='public'
+        AND ($3::text IS NULL OR a.id=$3)
         AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
         AND coalesce(a.metadata->'discussion'->>'isDM','false') <> 'true'
         AND coalesce(a.metadata->'discussion'->>'archivedBySelfHeal','false') <> 'true'
         AND coalesce(a.metadata->'qualityReview'->>'archivedBySelfHeal','false') <> 'true'
         AND ($2::uuid IS NULL OR coalesce(a.metadata->'discussion'->>'scopeId', a.metadata->>'scopeId')=($2::uuid)::text)
-      ORDER BY a.id`, [workspaceId, scopeId]);
+      ORDER BY a.id`, [workspaceId, scopeId, discussionId ?? null]);
     for (const row of discussions.rows) {
       const data = row.discussion ?? {};
       const score5 = typeof row.review_score === 'number' && !row.resplit ? row.review_score

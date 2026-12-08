@@ -99,8 +99,27 @@ export async function attachTopic(tx: RegistryTx, ws: string, topic: string, nod
       WHERE EXCLUDED.state<>'proposed' OR kernel_registry_mounts.state='proposed' RETURNING *`,[ws,topic,node,state])).rows[0];
 }
 
+/** Read the current identity for each original UUID, including inherited confirmed topics. */
+export async function resolveTopicEntries(tx: RegistryTx, ws: string, ids: string[]) {
+  return (await tx.query(`WITH RECURSIVE topics(origin,id,name,state,merged_into) AS (
+    SELECT id,id,name,state,merged_into FROM kernel_registry_entries WHERE id=ANY($2::uuid[]) AND kind='topic' AND ${visible}
+    UNION SELECT t.origin,n.id,n.name,n.state,n.merged_into FROM topics t JOIN
+      (SELECT * FROM kernel_registry_entries WHERE kind='topic' AND ${visible}) n ON n.id=t.merged_into WHERE t.state='merged'
+  ) SELECT origin,id,name,state FROM topics WHERE state IN ('candidate','confirmed')`, [ws, ids])).rows;
+}
+
+/** Human confirmation activates only pending suggestions whose endpoints are still visible. */
+export async function confirmProposedMounts(tx: RegistryTx, ws: string, topic: string) {
+  const [entry] = await resolveTopicEntries(tx, ws, [topic]);
+  if (entry?.state !== 'confirmed') return [];
+  return (await tx.query(`UPDATE kernel_registry_mounts m SET state='active'
+    WHERE m.workspace_id=$1 AND m.topic_id=$2 AND m.state='proposed'
+    AND EXISTS(SELECT 1 FROM kernel_registry_entries WHERE id=m.node_id AND kind='axis' AND state='confirmed' AND ${visible})
+    RETURNING m.node_id`, [ws, topic])).rows;
+}
+
 /** Follow merge pointers when reading assignments; undo restores the original links verbatim. */
-export async function listMounts(tx: RegistryTx, ws: string, topicId: string) {
+export async function listMounts(tx: RegistryTx, ws: string, topicId?: string) {
   return (await tx.query(`WITH RECURSIVE entries AS (
       SELECT id,state,merged_into FROM kernel_registry_entries WHERE ${visible}
     ), roots(origin,id,state,merged_into) AS (
@@ -111,8 +130,8 @@ export async function listMounts(tx: RegistryTx, ws: string, topicId: string) {
       topic.id AS topic_id,node.id AS node_id,m.state,m.workspace_id
     FROM (SELECT * FROM kernel_registry_mounts WHERE ${visible}) m
     JOIN resolved topic ON topic.origin=m.topic_id JOIN resolved node ON node.origin=m.node_id
-    WHERE topic.id=(SELECT id FROM resolved WHERE origin=$2)
-    ORDER BY m.topic_id,m.node_id,(m.workspace_id=$1) DESC,m.workspace_id`,[ws,topicId])).rows;
+    WHERE ($2::uuid IS NULL OR topic.id=(SELECT id FROM resolved WHERE origin=$2))
+    ORDER BY m.topic_id,m.node_id,(m.workspace_id=$1) DESC,m.workspace_id`,[ws,topicId??null])).rows;
 }
 
 export { registryGraphCatalog, registrySubjectDomainReady, setRegistrySubjectDomain } from './subjectDomains.js';
@@ -126,4 +145,49 @@ export async function renameSubject(tx: RegistryTx, ws: string, id: string, name
   if (!subject.rows.length) return undefined;
   const row = await renameEntry(tx, ws, id, name);
   return { id: row.id, name: row.name };
+}
+
+/** Workspace-owned concepts, including unattached entries. Shared vocabulary stays outside this editor. */
+export async function workspaceConcepts(tx: RegistryTx, ws: string) {
+  const entries = (
+    await tx.query(
+      `SELECT id,name,kind,axis,parent_id AS "parentId" FROM kernel_registry_entries
+    WHERE workspace_id=$1 AND kind IN ('topic','axis') AND state='confirmed' ORDER BY kind,axis,name_key,id`,
+      [ws],
+    )
+  ).rows;
+  const mounts = (await listMounts(tx, ws)).filter((row) => row.workspace_id === ws && row.state === 'active');
+  const ids = new Set(entries.map((e) => e.id));
+  return { entries, mounts: mounts.filter((m) => ids.has(m.topic_id) && ids.has(m.node_id)) };
+}
+export async function renameConcept(tx: RegistryTx, ws: string, id: string, name: string) {
+  const row = await tx.query(
+    "SELECT 1 FROM kernel_registry_entries WHERE workspace_id=$1 AND id=$2 AND kind IN ('axis','topic') AND state='confirmed' FOR UPDATE",
+    [ws, id],
+  );
+  return row.rows.length ? renameEntry(tx, ws, id, name) : undefined;
+}
+export async function setConceptMount(
+  tx: RegistryTx,
+  ws: string,
+  topic: string,
+  node: string,
+  active: boolean,
+) {
+  const pair = await tx.query(
+    `SELECT id FROM kernel_registry_entries WHERE workspace_id=$1 AND state='confirmed'
+    AND ((id=$2 AND kind='topic') OR (id=$3 AND kind='axis')) ORDER BY id FOR UPDATE`,
+    [ws, topic, node],
+  );
+  if (pair.rows.length !== 2) return undefined;
+  if (!active) {
+    for (const m of await listMounts(tx, ws, topic)) {
+      if (m.workspace_id === ws && m.node_id === node && m.state === 'active')
+        await tx.query(
+          "UPDATE kernel_registry_mounts SET state='retracted' WHERE workspace_id=$1 AND topic_id=$2 AND node_id=$3",
+          [ws, m.original_topic_id, m.original_node_id],
+        );
+    }
+  }
+  return attachTopic(tx, ws, topic, node, active ? 'active' : 'retracted');
 }

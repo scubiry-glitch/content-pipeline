@@ -1,4 +1,4 @@
-import { knowledgeRequest, type PivotSource } from './knowledgeApi';
+import { KnowledgeRequestError, knowledgeRequest, type PivotSource } from './knowledgeApi';
 import type { GraphContext, Growth } from './graphApi';
 import type { ViewMeta } from '../../shared/viewMeta';
 export type StoryContext = GraphContext & { source?: PivotSource };
@@ -60,13 +60,41 @@ export interface Detail extends Omit<Card, 'lastAt'> {
   handoffs: { from: string; to: string; fromLabel: string; toLabel: string; gapDays: number }[];
   relatedLines: { key: string; label: string; shared: number }[];
 }
-export function storyLink(key: string, ctx: Pick<StoryContext, 'scopeId' | 'source'>, listQuery = '') {
-  const q = new URLSearchParams(listQuery);
-  q.delete('tab');
-  if (ctx.scopeId) q.set('scopeId', ctx.scopeId);
-  if (ctx.source) q.set('source', ctx.source);
-  return '/knowledge/storylines/' + encodeURIComponent(key) + (q.size ? '?' + q : '');
+export type InfographicResponse = {
+  status: string;
+  image?: { mimeType: 'image/png' | 'image/jpeg'; data: string };
+  gate?: { auditId: string; secretItemIds: string[]; reason: string };
+  destination?: string;
+};
+export interface SummaryEvidence {
+  text: string;
+  label: string;
+  detail: string;
+  source: Pick<StoryNode, 'id' | 'kind' | 'title'>;
 }
+type Statement = { text: string; citations: SummaryEvidence[] };
+export interface StorySummary {
+  goal: Detail['goal'];
+  status:
+    | 'evidence'
+    | 'generated'
+    | 'cached'
+    | 'disabled'
+    | 'empty'
+    | 'limited'
+    | 'in_flight'
+    | 'failed'
+    | 'changed';
+  sections: Record<'judgments' | 'conclusions' | 'facts' | 'fiveW2H' | 'checks', SummaryEvidence[]>;
+  synthesis: {
+    goal: Statement | null;
+    judgment: Statement | null;
+    conclusion: Statement | null;
+    highlights: Record<'facts' | 'fiveW2H' | 'checks', SummaryEvidence[]>;
+  } | null;
+  coverage: { members: number; available: number; sampled: number; sampledMembers: number };
+}
+export { storyLink } from '../../shared/appLinks';
 function query(ctx: StoryContext) {
   const p = new URLSearchParams({ workspaceId: ctx.workspaceId });
   if (ctx.scopeId) p.set('scopeId', ctx.scopeId);
@@ -96,6 +124,20 @@ export const storiesApi = {
   },
   detail(ctx: StoryContext, key: string, signal: AbortSignal) {
     return knowledgeRequest<Response<Detail>>(storyBase(key) + '/detail?' + query(ctx), 'GET', signal);
+  },
+  async infographic(ctx: StoryContext, key: string, members: Pick<StoryNode, 'kind'|'id'>[], confirmation?: { auditId: string; reason: string }, signal?: AbortSignal) {
+    try {
+      return await knowledgeRequest<InfographicResponse>(storyBase(key) + '/infographic?' + query(ctx), 'POST', signal, { members, confirmation });
+    } catch (error) {
+      if (error instanceof KnowledgeRequestError && (error.status === 403 || error.status === 409)) {
+        const details = error.details as InfographicResponse | null;
+        if ((details?.status === 'blocked' && details.gate?.auditId) || details?.status === 'changed') return details;
+      }
+      throw error;
+    }
+  },
+  summary(ctx: StoryContext, key: string, method: 'GET' | 'POST', signal?: AbortSignal) {
+    return knowledgeRequest<Response<StorySummary>>(storyBase(key) + '/summary?' + query(ctx), method, signal);
   },
   candidates(ctx: StoryContext, kind: PivotSource, search: string, signal: AbortSignal) {
     const q = query({ ...ctx, source: kind });

@@ -417,3 +417,5 @@ kernel/registry/
 ### 8.7 吸收 115 看板（99wiki 故事线站点）
 
 决定：在 App 2 边界内重写，不新建应用，不改 `ContentLibraryEngine.ts`；尽可能完整地吸收方法、人工配置和界面，管理者视角并入 CEO。完整清单、待定项和交付顺序见 [006-115-dashboard-absorption.md](./006-115-dashboard-absorption.md)。
+
+A6.2 已确认运行分工。本机是本体，保存权威业务状态。笔记本是 worker，执行任务并向本机回报结果。115 保留为镜像，按工作区权限只读展示本机结果。[阶段计划 §4.38](./006-absorption-plan.md#438-a62-三机分工决定)

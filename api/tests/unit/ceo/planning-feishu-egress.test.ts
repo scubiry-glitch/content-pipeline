@@ -1,7 +1,7 @@
 /**
  * ADR-006 P3.2 / P3.3 · 飞书每日推送与 Markdown 导出经由 kernel/egress 门禁单测
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 
@@ -15,12 +15,26 @@ vi.mock('../../../src/services/auth/sessions.js', () => ({
 }));
 
 import { generatePlanningFromLedger } from '../../../src/modules/ceo/planning/generator.js';
-import { pushDailyFocusToFeishu, buildFeishuDailyFocusCard } from '../../../src/modules/ceo/planning/feishuPush.js';
+import { pushDailyFocusToFeishu, buildFeishuDailyFocusCard, collectBundleEgressItems } from '../../../src/modules/ceo/planning/feishuPush.js';
+import { dailyFocusReport } from '../../../src/modules/ceo/planning/dailyFocusReport.js';
 import { EgressBlockedError } from '../../../src/kernel/egress/index.js';
 import { createV1Routes } from '../../../src/routes/v1/index.js';
 
 const WS = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const NOW = '2026-12-07T02:00:00.000Z';
+afterEach(()=>vi.unstubAllEnvs());
+
+it('推送卡片展示服务端简报，重复引用保留最高密级',async()=>{
+  const bundle=makeSecretBundle(), focus=bundle.dailyFocus[0];
+  const dep={id:'same',type:'mn.commitment' as const,label:'样本',meetingId:null,personId:null};
+  focus.dependencies=[{...dep,confidentiality:'secret'},{...dep,confidentiality:'public'}];
+  const items=collectBundleEgressItems(bundle);
+  expect(items.find(i=>i.id==='same')?.confidentiality).toBe('secret');
+  expect(items.find(i=>i.id===focus.id)?.confidentiality).toBe('secret');
+  const report=await dailyFocusReport(bundle);
+  const card=JSON.stringify(buildFeishuDailyFocusCard(bundle,{report}));
+  expect(card).toContain(report.headline);expect(card).toContain('中置信');
+});
 
 function makeSecretBundle() {
   return {
@@ -53,6 +67,7 @@ function makeSecretBundle() {
 
 describe('P3.3 · 飞书每日焦点卡片与外发门禁', () => {
   beforeEach(() => {
+    vi.stubEnv('CEO_DAILY_PUSH_BINDINGS',JSON.stringify({[WS]:{sample:{webhookUrl:'https://open.feishu.cn/open-apis/bot/v2/hook/test'},chat:{chatId:'oc_90fe169394b698161ee561e9df226ff8'}}}));
     resolveSessionMock.mockReset();
     resolveSessionMock.mockResolvedValue({
       sessionId: 's1',
@@ -149,6 +164,7 @@ describe('P3.3 · 飞书每日焦点卡片与外发门禁', () => {
       {
         workspaceId: WS,
         bundle,
+        boundDestinationsOnly: true,
         chatId: 'oc_90fe169394b698161ee561e9df226ff8',
         appId: 'cli_test_app',
         appSecret: 'sec_test',
@@ -160,7 +176,7 @@ describe('P3.3 · 飞书每日焦点卡片与外发门禁', () => {
     expect(res.mode).toBe('chat_api');
     expect(res.delivered).toBe(true);
     expect(res.messageId).toBe('om_test_123');
-    expect(res.destination).toBe('feishu:chat:oc_90fe169394b698161ee561e9df226ff8');
+    expect(res.destination).toBe('feishu:chat');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[1][0])).toContain('receive_id_type=chat_id');
   });

@@ -85,6 +85,8 @@ import { PeopleRoster } from './prototype/meeting/PeopleRoster';
 import { PeopleDedupeReview } from './prototype/meeting/PeopleDedupeReview';
 import { PersonDossierPage } from './apps/meeting/person/PersonDossierPage';
 import {
+  WorkspaceDocumentsPage, NodePage, ConceptsPage, IngestPage, RunsPage, WorkspaceTimelinePage, WorkspaceQcCardPage,
+  StoriesPage, StoryDetailPage, GraphPage, PivotPage,
   CapabilityMatrixPage,
   DocumentsPage,
   GraphTreePage,
@@ -268,18 +270,21 @@ function App() {
               <Route path="i18n" element={<I18nManager />} />
               <Route path="rss-sources" element={<RSSSources />} />
               <Route path="meeting-note-sources" element={<MeetingNoteSources />} />
-              <Route path="knowledge/graph" element={<GraphTreePage />} />
-              <Route path="knowledge/storylines" element={<StorylinesPage />} />
-              <Route path="knowledge/storylines/:id" element={<StorylineDetailPage />} />
-              <Route path="knowledge/timeline" element={<TimelinePage />} />
-              <Route path="knowledge/pivot" element={<PivotMatrixPage />} />
-              <Route path="knowledge/documents" element={<DocumentsPage />} />
-              <Route path="knowledge/nodes/:id" element={<NodeDetailPage />} />
+              <Route path="knowledge/documents" element={<WorkspaceDocumentsPage />} />
+              <Route path="knowledge/nodes/:id" element={<NodePage />} />
+              <Route path="knowledge/story-topic-routes" element={<ConceptsPage />} />
+              <Route path="knowledge/kb-ingest" element={<IngestPage />} />
+              <Route path="knowledge/scheduler-runs" element={<RunsPage />} />
+              <Route path="knowledge/timeline" element={<WorkspaceTimelinePage />} />
+              <Route path="knowledge/storylines" element={<StoriesPage />} />
+              <Route path="knowledge/storylines/:key" element={<StoryDetailPage />} />
+              <Route path="knowledge/graph" element={<GraphPage />} />
+              <Route path="knowledge/pivot" element={<PivotPage />} />
               <Route path="knowledge/routes" element={<RoutesRegistryPage />} />
               <Route path="knowledge/ingest" element={<IngestProgressPage />} />
               <Route path="knowledge/runs" element={<RunsStatusPage />} />
               <Route path="knowledge/matrix" element={<CapabilityMatrixPage />} />
-              <Route path="knowledge/qc" element={<QcCardPage />} />
+              <Route path="knowledge/qc" element={<WorkspaceQcCardPage />} />
 <Route path="rss-items" element={<RSSItems />} />
               <Route path="archive/hidden" element={<HiddenTasks />} />
               <Route path="archive/recycle-bin" element={<RecycleBin />} />

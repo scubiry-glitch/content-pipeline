@@ -37,7 +37,7 @@ const DEFAULT_LIBRARY_CRON = '0 2 1 * *';  // 每月 1 日 02:00
 
 export function startMeetingNotesScheduler(
   engine: MeetingNotesEngine,
-  options: { libraryCron?: string | null; dailyRulesCron?: string | null } = {},
+  options: { libraryCron?: string | null; dailyRulesCron?: string | null; afterDailyRules?: () => Promise<void> } = {},
 ): SchedulerHandle {
   const libraryCron = options.libraryCron === undefined
     ? DEFAULT_LIBRARY_CRON
@@ -97,9 +97,15 @@ export function startMeetingNotesScheduler(
     }
   };
 
+  const dailyRulesWithFollowup = async () => {
+    const report = await runDailyRules(deps);
+    try { await options.afterDailyRules?.(); }
+    catch (error) { console.warn('[MeetingNotes/Scheduler] after daily rules:', (error as Error).message); }
+    return report;
+  };
   const dailyTick = async () => {
     try {
-      const rep = await runDailyRules(deps);
+      const rep = await dailyRulesWithFollowup();
       console.log('[MeetingNotes/Scheduler] daily L3 rules:', JSON.stringify({
         markers: rep.markers, endangered: rep.endangered,
         integrity: { retracted: rep.integrity.retracted, humanDangling: rep.integrity.humanDangling },
@@ -196,7 +202,7 @@ export function startMeetingNotesScheduler(
     },
 
     async runDailyRulesNow() {
-      return runDailyRules(deps);
+      return dailyRulesWithFollowup();
     },
 
     async runHygieneNow() {

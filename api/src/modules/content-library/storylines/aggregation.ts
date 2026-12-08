@@ -84,7 +84,7 @@ function byIdentity(lines: AggregateLine[]) {
 }
 
 /** Only unambiguous, confirmed names/aliases in actual evidence can name a new issue line. */
-function issueMatcher(catalog: Catalog) {
+export function issueMatcher(catalog: Catalog) {
   const names = new Map<string, Set<Issue>>();
   for (const issue of catalog.issues) {
     if (generic(issue.label)) continue;
@@ -108,7 +108,9 @@ function issueMatcher(catalog: Catalog) {
   };
 }
 
-export function deriveIssueLines(nodes: Evidence[], catalog: Catalog, anchors: AggregateLine[]) {
+export function deriveIssueLines(
+  nodes: Evidence[], catalog: Catalog, anchors: AggregateLine[], blocked?: (node: Evidence, topic: string) => boolean,
+) {
   const fixedKeys = new Set(anchors.filter((l) => l.fixed).map((l) => l.key));
   const occupied = new Set(anchors.flatMap((l) => l.members.map((m) => sourceKey(m.node))));
   const match = issueMatcher(catalog);
@@ -118,7 +120,7 @@ export function deriveIssueLines(nodes: Evidence[], catalog: Catalog, anchors: A
   for (const node of nodes) {
     if (occupied.has(sourceKey(node))) continue;
     const owners = unique(node.subjects.flatMap((s) => subjects.get(s) ?? []));
-    const issues = owners.length ? match(node) : [];
+    const issues = owners.length ? match(node).filter(issue => !blocked?.(node, issue.id)) : [];
     let selected = false;
     for (const owner of owners)
       for (const issue of issues) {

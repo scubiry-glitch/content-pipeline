@@ -4,6 +4,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AgendaPanel, PlanActions } from './AgendaPanel';
+import { GoalEvidencePanel } from './GoalEvidencePanel';
+import { OkrLinksPanel } from './OkrLinksPanel';
+import { BoundPushSettingsPanel } from './BoundPushSettingsPanel';
+import { TopicCandidatePanel } from './TopicCandidatePanel';
 import { CommitmentTriagePanel } from './CommitmentTriagePanel';
 import { DailyPushSettingsPanel } from './DailyPushSettingsPanel';
 import { GoalBoardPanel } from './GoalBoardPanel';
@@ -47,10 +51,12 @@ export function PlanningPage() {
   const { currentWorkspace } = useAuth();
   const [params] = useSearchParams();
   const scopeId = params.get('scopeId');
-  return <WorkspacePlanningPage key={[currentWorkspace?.id, scopeId].join('/')} scopeId={scopeId} canSave={!!currentWorkspace} />;
+  return <WorkspacePlanningPage key={[currentWorkspace?.id, scopeId].join('/')} scopeId={scopeId} workspaceId={currentWorkspace?.id} canSave={!!currentWorkspace} />;
 }
 
-function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; canSave: boolean }) {
+const confidenceLabel = {high:'高',medium:'中',low:'低'};
+const methodLabel = {model:'模型',rule:'规则',fallback:'规则兜底'};
+function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: string | null; workspaceId?: string; canSave: boolean }) {
   const navigate = useNavigate();
   const lastLoad = useRef(0);
   const [bundle, setBundle] = useState<PlanningBundle | null>(null);
@@ -66,6 +72,21 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
   } | null>(null);
   const [confirmReason, setConfirmReason] = useState('');
   const [busyAction, setBusyAction] = useState(false);
+  const [showWorkspaceDetails, setShowWorkspaceDetails] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  async function generateFocus() {
+    if (!workspaceId) return;
+    const sequence = lastLoad.current;
+    setGenerating(true);
+    try {
+      const report = await ceoPlanningApi.dailyFocus(workspaceId,scopeId);
+      if (sequence !== lastLoad.current) return;
+      if (bundle?.memberHash === report.memberHash) setBundle(current => current && current.memberHash === report.memberHash ? {...current,focusReport:report} : current);
+      else await loadAll(true);
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : '每日焦点生成失败');
+    } finally { setGenerating(false); }
+  }
 
   const loadAll = useCallback(async (refresh = false) => {
     const sequence = ++lastLoad.current;
@@ -260,6 +281,7 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
         </div>
       )}
 
+      {workspaceId && <TopicCandidatePanel workspaceId={workspaceId} scopeId={scopeId} />}
       {canSave && <AgendaPanel items={bundle.agenda} today={today} save={save} />}
       <RoomsChallengesStrip agenda={bundle.agenda} canSave={canSave} save={save} />
       <GoalBoardPanel
@@ -270,6 +292,23 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
       />
       <OkrCoveragePanel scopeId={scopeId} canEdit={canSave} onStatusMessage={(m) => setToast(m)} />
       {canSave && <DailyPushSettingsPanel scopeId={scopeId} onPushed={(m) => setToast(m)} />}
+      {workspaceId && (
+        <details onToggle={event => setShowWorkspaceDetails(event.currentTarget.open)}>
+          <summary>工作区目标证据、KR 链接与推送目的地</summary>
+          {showWorkspaceDetails && (
+            <>
+              <GoalEvidencePanel workspaceId={workspaceId} scopeId={scopeId} />
+              <OkrLinksPanel workspaceId={workspaceId} scopeId={scopeId} />
+              <BoundPushSettingsPanel
+                workspaceId={workspaceId}
+                scopeId={scopeId}
+                useModelReport={!!bundle.focusReport && (bundle.focusReport.method !== 'rule' ||
+                  bundle.focusReport.items.some(item => item.method !== 'rule'))}
+              />
+            </>
+          )}
+        </details>
+      )}
       {canSave && <CommitmentTriagePanel scopeId={scopeId} today={today} onChanged={onTriageChanged} />}
 
       {/* 主体双栏 */}
@@ -283,6 +322,11 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
             </span>
           </div>
 
+          {bundle.focusReport && bundle.dailyFocus.length > 0 && <div>
+            <p>{bundle.focusReport.headline} · {methodLabel[bundle.focusReport.method]}汇总 · {confidenceLabel[bundle.focusReport.confidence]}置信</p>
+            {bundle.focusReport.actions.length>0 && <ul>{bundle.focusReport.actions.map((action,i)=><li key={i}>{action}</li>)}</ul>}
+            {workspaceId && <button disabled={generating} onClick={generateFocus}>{generating?'生成中…':'重新生成焦点简报'}</button>}
+          </div>}
           {bundle.dailyFocus.length === 0 ? (
             <div style={{ fontSize: 13, color: 'rgba(244,238,225,0.6)', padding: '18px 0' }}>
               今天没有需要新增处理的事项。
@@ -290,6 +334,7 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {bundle.dailyFocus.map((item) => {
+                const report = bundle.focusReport?.items.find(r=>r.id===item.id);
                 const ps = PRIORITY_STYLE[item.priority];
                 const cs = CONF_BADGE[item.confidentiality];
                 const saved = bundle.agenda.find(a => a.sourceKey === item.sourceKey);
@@ -328,8 +373,9 @@ function WorkspacePlanningPage({ scopeId, canSave }: { scopeId: string | null; c
                     </div>
 
                     <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, lineHeight: 1.45 }}>{item.title}</h3>
-                    <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.76)' }}>{item.rationale}</div>
-                    <div style={{ fontSize: 12, color: '#D9B88E' }}>建议动作：{item.actionHint}</div>
+                    <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.76)' }}>{report?.brief ?? item.rationale}</div>
+                    <div style={{ fontSize: 12, color: '#D9B88E' }}>建议动作：{report?.action ?? item.actionHint}</div>
+                    {report && <small>{methodLabel[report.method]} · {confidenceLabel[report.confidence]}置信</small>}
 
                     {item.evidenceDay && <small>最近依据 · {item.evidenceDay}</small>}
                     {canSave && <PlanActions key={saved?.revision} sourceKey={item.sourceKey} basisVersion={item.basisVersion}

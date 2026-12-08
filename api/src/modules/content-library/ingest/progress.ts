@@ -4,7 +4,7 @@ import { DOCUMENT_CONSUMER } from '../documents/consumer.js';
 type Reader = Pick<PoolClient,'query'>;
 
 // Intake counts refer to visible, locally registered assets. A legacy meeting can predate source_kind.
-const visible = `SELECT id,title,created_at,updated_at,pinned,ai_processing_status,
+const visible = `SELECT id,title,created_at,updated_at,(pinned IS TRUE OR is_pinned IS TRUE) AS pinned,ai_processing_status,
     CASE WHEN source_kind='discussion' THEN 'discussion'
          WHEN source_kind='meeting' OR type IN ('meeting_minutes','meeting_note','transcript') THEN 'meeting'
          WHEN document_sha256 IS NOT NULL OR source_kind IN ('document','research-report') THEN 'document' END AS kind

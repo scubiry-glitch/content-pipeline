@@ -42,8 +42,8 @@ function headers(): Record<string, string> {
   return h;
 }
 
-export interface QcDimensionDef { key: string; label: string; app: 'app1' | 'app2'; direction: 'higher' | 'lower'; ok: number; warn: number; unit: 'ratio' | 'hours'; describe: string }
-export interface QcDimensionResult { key: string; label: string; app: 'app1' | 'app2'; value: number | null; score: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; raw: { num?: number; den?: number; value?: number | null } }
+export interface QcDimensionDef { key: string; label: string; app: 'app1' | 'app2' | 'app3'; direction: 'higher' | 'lower'; ok: number; warn: number; unit: 'ratio' | 'hours' | 'count'; describe: string }
+export interface QcDimensionResult { key: string; label: string; app: 'app1' | 'app2' | 'app3'; value: number | null; score: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; raw: { num?: number; den?: number; value?: number | null } }
 export interface QcDay { day: string; overall: number | null; status: 'ok' | 'warn' | 'fail' | 'na'; dimensions: QcDimensionResult[]; computed_at: string }
 export interface GoldStandardItem {
   id: string;
@@ -77,12 +77,10 @@ export interface KnowledgePivot {
 }
 export type PivotSource = 'document' | 'discussion' | 'meeting_question';
 
-export async function knowledgeRequest<T>(
-  path: string,
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
-  signal?: AbortSignal,
-  body?: unknown,
-): Promise<T> {
+export class KnowledgeRequestError extends Error {
+  constructor(public status: number, public details: unknown, message: string) { super(message); }
+}
+export async function knowledgeRequest<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'GET', signal?: AbortSignal, body?: unknown): Promise<T> {
   const base = BASE_URL.replace(/\/$/, '');
   const res = await fetch(`${base}${path}`, {
     method,
@@ -93,8 +91,9 @@ export async function knowledgeRequest<T>(
   });
   if (!res.ok) {
     let msg = res.statusText;
-    try { msg = (await res.json())?.message || msg; } catch { /* ignore */ }
-    throw new Error(`${res.status}: ${msg}`);
+    let details;
+    try { details = await res.json(); msg = details?.message || msg; } catch { /* ignore */ }
+    throw new KnowledgeRequestError(res.status, details, `${res.status}: ${msg}`);
   }
   return res.json() as Promise<T>;
 }
@@ -302,10 +301,20 @@ export const knowledgeApi = {
   getPivot,
   getCapabilityMatrix(workspaceId?: string, signal?: AbortSignal) {
     const query = workspaceId ? '?' + new URLSearchParams({ workspaceId }) : '';
-    return knowledgeRequest<CapabilityMatrix>('/content-library/matrix/capability-project' + query, 'GET', signal);
+    return knowledgeRequest<CapabilityMatrix>(
+      '/content-library/matrix/capability-project' + query,
+      'GET',
+      signal,
+    );
   },
-  getQcDaily(days = 14) {
-    return knowledgeRequest<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(`/content-library/qc/daily?days=${days}`);
+  getQcDaily(days = 14, workspaceId?: string, signal?: AbortSignal) {
+    const q = new URLSearchParams({ days: String(days) });
+    if (workspaceId) q.set('workspaceId', workspaceId);
+    return knowledgeRequest<{ dimensions: QcDimensionDef[]; days: QcDay[] }>(
+      '/content-library/qc/daily?' + q,
+      'GET',
+      signal,
+    );
   },
   getQcHistory(days = 30) {
     return get<{ history: QcHistorySummary; goldStandards: GoldStandardItem[] }>(`/qc/history?days=${days}`);
@@ -324,12 +333,19 @@ export const knowledgeApi = {
   deleteGoldStandard(id: string) {
     return get<{ ok: boolean }>(`/qc/gold-standards/${encodeURIComponent(id)}`, 'DELETE');
   },
-  runQc() {
-    return knowledgeRequest<QcDay>('/content-library/qc/run', 'POST');
+  runQc(workspaceId?: string) {
+    return knowledgeRequest<QcDay>(
+      '/content-library/qc/run' + (workspaceId ? '?' + new URLSearchParams({ workspaceId }) : ''),
+      'POST',
+    );
   },
   getCell(capabilityId: string, projectKey: string, workspaceId?: string, signal?: AbortSignal) {
     const q = new URLSearchParams({ capabilityId, projectKey });
     if (workspaceId) q.set('workspaceId', workspaceId);
-    return knowledgeRequest<MatrixCell & { documents: CellDocument[] }>(`/content-library/matrix/cell?${q}`, 'GET', signal);
+    return knowledgeRequest<MatrixCell & { documents: CellDocument[] }>(
+      `/content-library/matrix/cell?${q}`,
+      'GET',
+      signal,
+    );
   },
 };

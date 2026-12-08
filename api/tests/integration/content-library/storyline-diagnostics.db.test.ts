@@ -4,7 +4,8 @@ import Fastify from 'fastify';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { routingTestDatabase } from '../../helpers/routingTestDatabase.js';
 import { createEntry } from '../../../src/kernel/registry/index.js';
-import { runPipelineQcAll } from '../../../src/modules/content-library/qc/runner.js';
+import { runPipelineQcAll,runPipelineQcForWorkspace,qcDay } from '../../../src/modules/content-library/qc/runner.js';
+import {upsertGoldStandard} from '../../../src/modules/content-library/qc/goldStandards.js';
 import { withWorkspaceTx } from '../../../src/kernel/workspace/index.js';
 import { routeKey } from '../../../src/modules/content-library/storylines/ruleRouting.js';
 
@@ -193,10 +194,13 @@ it('QC 使用同一诊断口径，显式运行后历史记录可读；已保存�
 it('定时质检逐工作区采集，空工作区的指标分母为 0', async () => {
   const query = vi.fn((sql: string) => fixture.pool.query(sql));
   const withWorkspace = vi.fn(withWorkspaceTx);
+  await fixture.pool.query(readFileSync('src/modules/content-library/migrations/028-content-pipeline-runs.sql','utf8'));
   const day = '2021-06-01';
   const results = await runPipelineQcAll({ query, withWorkspace }, new Date(day + 'T10:00:00Z'));
   expect(query).toHaveBeenCalledTimes(1);
-  expect(withWorkspace.mock.calls.map(([id]) => id).sort()).toEqual([ws, foreign].sort());
+  const runs=(await fixture.pool.query("SELECT workspace_id,counts,status FROM content_pipeline_runs WHERE task='quality_check'")).rows;
+  expect(runs.map(r=>r.workspace_id).sort()).toEqual([ws,foreign].sort());
+  expect(runs.every(r=>r.status==='succeeded' && r.counts.dimensions>0)).toBe(true);
   expect(results.every((r) => !r.error)).toBe(true);
   const { rows } = await fixture.pool.query(
     `SELECT workspace_id, d->'raw' AS raw FROM content_qc_daily
@@ -206,6 +210,71 @@ it('定时质检逐工作区采集，空工作区的指标分母为 0', async ()
   expect(rows).toHaveLength(2);
   expect(rows.find((r) => r.workspace_id === ws)?.raw).toEqual({ num: 1, den: 8 });
   expect(rows.find((r) => r.workspace_id === foreign)?.raw).toEqual({ num: 0, den: 0 });
+});
+it('每日体检按当时的范例实测值保存校准结果，同一天重跑保留一份日报', async () => {
+  selected = ws;
+  const db = fixture.pool;
+  const now = new Date(),
+    yesterday = new Date(now.getTime() - 86400000);
+  await db.query(readFileSync('src/modules/content-library/migrations/029-gold-standards.sql', 'utf8'));
+  await db.query(
+    "INSERT INTO assets(workspace_id,id,title,source_kind,confidentiality,metadata) VALUES ($1,'gold-doc','对照文档','document','public',$2)",
+    [ws, { archive: { signalScore: 4 } }],
+  );
+  await db.query("INSERT INTO content_document_candidates VALUES ($1,'gold-doc','cited')", [ws]);
+  expect(
+    await upsertGoldStandard(db, ws, {
+      kind: 'document',
+      targetId: 'gold-doc',
+      title: '质量样本',
+      expectedScore: 4,
+      tags: ['content'],
+    }),
+  ).toBeTruthy();
+  expect(
+    await upsertGoldStandard(db, ws, {
+      kind: 'storyline',
+      targetId: '强',
+      title: '线结构',
+      expectedTier: 'high',
+      tags: ['structure'],
+    }),
+  ).toBeTruthy();
+  expect(
+    await upsertGoldStandard(db, ws, {
+      kind: 'synthesis',
+      targetId: '强',
+      title: '线综述',
+      expectedScore: 4,
+      tags: ['tension'],
+    }),
+  ).toBeTruthy();
+  await runPipelineQcForWorkspace(db, ws, yesterday);
+  await db.query(
+    "UPDATE assets SET metadata=jsonb_set(metadata,'{archive,signalScore}','2') WHERE workspace_id=$1 AND id='gold-doc'",
+    [ws],
+  );
+  for (let i = 0; i < 2; i++)
+    expect((await app.inject({ method: 'POST', url: '/api/v1/content-library/qc/run' })).statusCode).toBe(200);
+  const report = (await app.inject({ method: 'GET', url: '/api/v1/content-library/qc/history' })).json();
+  const days = report.calibration.filter((d: any) => [qcDay(now), qcDay(yesterday)].includes(d.day));
+  expect(days).toHaveLength(2);
+  expect(days.map((d: any) => d.dimensions.find((x: any) => x.key === 'gold_content').score)).toEqual([100, 0]);
+  expect(report.evaluation.driftCount).toBe(1);
+  expect(report.evaluation.items.find((i: any) => i.kind === 'storyline')).toMatchObject({
+    actualTier: 'high',
+    passed: true,
+  });
+  expect(report.evaluation.items.find((i: any) => i.kind === 'synthesis')).toMatchObject({
+    actualScore: null,
+    passed: null,
+  });
+  await db.query(
+    "DELETE FROM content_gold_standards WHERE workspace_id=$1 AND target_id IN ('强','gold-doc')",
+    [ws],
+  );
+  await db.query("DELETE FROM content_document_candidates WHERE workspace_id=$1 AND asset_id='gold-doc'", [ws]);
+  await db.query("DELETE FROM assets WHERE workspace_id=$1 AND id='gold-doc'", [ws]);
 });
 it('低信号讨论过滤发生在归位前，固定成员、外部关键节点和本地固定节点豁免，私聊及受限证据不可见', async () => {
   const db = fixture.pool;
