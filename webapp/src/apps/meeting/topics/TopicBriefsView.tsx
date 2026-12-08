@@ -187,6 +187,7 @@ export function TopicBriefsView({
               meetingId={targetKind === 'meeting' ? targetId : null}
               scopeId={targetKind === 'scope' ? targetId : null}
               transcriptTurns={transcriptTurns}
+              sourceExcerpts={data?.targetId === targetId ? data.sourceExcerpts : undefined}
               onReviewProposed={
                 onReviewProposed ??
                 ((node) =>

@@ -108,6 +108,7 @@ export interface TopicBrief {
 }
 
 export interface TopicBriefsResponse {
+  sourceExcerpts?: Record<number, string>;
   targetKind: 'meeting' | 'scope';
   targetId: string;
   title: string | null;

@@ -57,6 +57,7 @@ describe('kernel/events outbox 单元测试', () => {
     const client = {
       query: vi.fn(async (sql: string) => {
         sqlLog.push(sql);
+        if (sql.includes('INSERT INTO kernel_outbox_consumed')) return { rows: [{ event_id: 'evt-1' }] };
         if (sql.includes('SKIP LOCKED')) {
           return {
             rows: [
@@ -102,6 +103,7 @@ describe('kernel/events outbox 单元测试', () => {
     const client = {
       query: vi.fn(async (sql: string, params?: any[]) => {
         if (sql.includes('UPDATE kernel_outbox')) updates.push({ sql, params });
+        if (sql.includes('INSERT INTO kernel_outbox_consumed')) return { rows: [{ event_id: 'evt-fail' }] };
         if (sql.includes('SKIP LOCKED')) {
           return {
             rows: [

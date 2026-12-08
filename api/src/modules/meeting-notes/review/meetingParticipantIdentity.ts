@@ -284,9 +284,10 @@ export async function listMeetingParticipantReview(
   );
   const items: MeetingParticipantReviewItem[] = [];
   for (const row of r.rows ?? []) {
-    const candidates = row.status === 'confirmed'
-      ? []
-      : await rankCandidates(deps, meetingId, String(row.raw_label), String(row.normalized_label), row.role ?? null);
+    const status: ParticipantStatus = row.status ?? 'pending';
+    const candidates = status === 'pending'
+      ? await rankCandidates(deps, meetingId, String(row.raw_label), String(row.normalized_label), row.role ?? null)
+      : [];
     items.push({
       participantId: String(row.id),
       rawLabel: String(row.raw_label),
@@ -294,7 +295,7 @@ export async function listMeetingParticipantReview(
       labelKind: (row.label_kind ?? 'unknown') as LabelKind,
       role: row.role ?? null,
       occurrences: Number(row.occurrences ?? 0),
-      status: (row.status ?? 'pending') as ParticipantStatus,
+      status,
       confirmedPerson: row.confirmed_person_id ? {
         id: String(row.confirmed_person_id),
         canonicalName: String(row.canonical_name ?? ''),
@@ -303,7 +304,7 @@ export async function listMeetingParticipantReview(
         personKind: row.confirmed_kind ?? null,
       } : null,
       candidates,
-      needsReview: row.status !== 'confirmed',
+      needsReview: status === 'pending',
     });
   }
   return items;

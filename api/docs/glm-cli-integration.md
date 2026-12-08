@@ -20,7 +20,7 @@ claudeCliRunner.spawnOneTurn()
         │  env = claudeCliEnv('glm')   ← 关键分流点
         ▼
 sh -c "claude -p [--resume <sid>] --model glm-5.3-flash
-       --disallowed-tools '<15 工具全禁>' --setting-sources project,user
+       --tools '' --strict-mcp-config --disable-slash-commands --setting-sources project,user
        --output-format json --max-turns 1 < <promptFile>"
         ▼
 智谱网关 (Anthropic /v1/messages 兼容) → glm-5.3-flash
@@ -78,7 +78,7 @@ export function claudeCliEnv(providerOverride?: string | null): NodeJS.ProcessEn
 | `-p` | 非交互一次性模式 |
 | `--resume <sid>`（可选） | repair 重发/续接上一会话；sid 是 UUID shell-safe |
 | `--model <name>` | 解析优先级：run.llmModel > `ANTHROPIC_MODEL`（provider 覆盖时）> `CLAUDE_CLI_MODEL`（默认 opus） |
-| `--disallowed-tools 'Bash,Read,Write,Edit,Grep,Glob,WebFetch,WebSearch,NotebookEdit,Task,TodoWrite,KillShell,BashOutput,Skill,ExitPlanMode,Agent'` | **全禁内置工具**强制单 turn 直出 JSON。不禁时模型会调工具 → 撞 `--max-turns 1` 被切断（stop_reason=tool_use）。注意**不含 SlashCommand**（CLI ≥2.1.x 已移除该名，传入会报 permission-rule 校验错误 exit 1）；含 Skill/ExitPlanMode/Agent 是为隔离用户全局插件自动激活的工具 |
+| `--tools '' --strict-mcp-config --disable-slash-commands`（`cliIsolationFlags()`） | **没有任何可用工具**，强制单 turn 直出 JSON（不会因调工具撞 `--max-turns 1`）。2026-12-07 起替代 `--disallowed-tools`：后者只禁止调用，**工具定义 / MCP / skills 仍随每次请求发送**，实测单次固定开销 23503 token → 1003。GLM 网关无缓存、全价计费，这部分省得最多。`MN_CLI_LEGACY_TOOL_FLAGS=1` 回退旧写法（旧写法注意：不含 SlashCommand，CLI ≥2.1.x 已移除该名，传入会 exit 1） |
 | `--setting-sources project,user` | 项目级隔离 + 允许读 user settings 的认证 |
 | `--output-format json` | 单个 result JSON（含 `result` 文本、`usage`、`session_id`） |
 | `--max-turns 1` | 强制一轮出结果 |
@@ -136,3 +136,43 @@ sessionId        = outerJson.session_id                  // 解析成功即早�
 4. 确认 `--model` 接受该网关的模型名；
 5. 灰度先跑一条短会议验证：JSON 可解析、session_id 落库、usage 三元组非零；
 6. 记录 `cache_read_input_tokens` —— 多数国产网关不支持缓存，成本按全价估。
+
+## 10. thinking 查看（2026-12-07）
+
+`--output-format json` 的结果里没有 thinking。claude CLI 会把完整对话写到
+`~/.claude/projects/<cwd>/<session_id>.jsonl`，其中 `type:'thinking'` 块就是思考过程。
+`readSessionThinking(sid)`（claudeCliRunner）读出来，cp 成功后写进
+`mn_runs.metadata.cliThinking = { blocks, chars, text(前 2 万字) }`。
+GLM 通道（`MAX_THINKING_TOKENS=1024`）与 OAuth Claude（自适应思考）都适用；读不到时为 null，不影响 run。
+
+## 11. staged 的 claude CLI 引擎与 prompt cache（2026-12-07）
+
+- `MN_STAGED_LLM=claude-cli`：staged 全部 LLM 调用走 `ClaudeCliLLMProvider`（OAuth 直连 Anthropic，模型 `MN_STAGED_CLAUDE_MODEL`，默认 sonnet）。
+- 共享前缀写进 `--system-prompt-file`（放 user 只命中 Claude Code 自带系统提示）；Stage 3 默认预热后并行：
+  同一场会议后 3 路各命中约 90%。
+- GLM 通道不适用：claude CLI 打智谱 Anthropic 兼容网关，缓存读写都是 0（与第 7 节一致）。
+  智谱原生端点（`zhipu` provider）单次小探针能命中，但 Stage 3 负载下 0–8%，前缀放 system、预热后等待都无改善。
+- 各通路复测：`npx tsx src/scripts/probe-prompt-cache.ts`（报告写 `docs/prompt-cache-probe-<日期>.md`）。
+
+## 12. 2026-12-07 实测（新参数，GLM 通道，同一场 6730 字会议）
+
+| 指标 | 值 |
+|---|---|
+| 固定开销（极短 prompt 的 input） | 旧 `--disallowed-tools` 20503 → 新 `--tools ''` 1707 |
+| 首轮 input | 16054（整段 prompt，几乎无额外开销） |
+| 结果 | **失败**：inner JSON.parse 失败，`--resume` 自修 180s 超时 |
+| 耗时 | 457s 生成 + 180s 自修 |
+
+**失败原因（从 session jsonl 读出）**：
+1. 首轮撞到 CLI 默认输出上限 32000 token（`stop_reason=max_tokens`）：其中 thinking 约 6 万字，
+   正文只写了 1.4 万字就被截断。
+2. CLI 自动续写（"Output token limit hit. Resume directly"），第二轮再写 3.9 万字；`--output-format json`
+   的 `result` 只含最后一段，JSON 从中间开始 → 解析失败。两段直接拼接也不是合法 JSON（接缝处有错位）。
+3. **`MAX_THINKING_TOKENS=1024` 在智谱网关上没有生效**：thinking 远超 1024（约 6 万字），第 3 节"网关支持 budget"的结论需要修正。
+
+**thinking 内容**：英文为主，主要在推理说话人归属（模型根据转写中的称谓推断说话人所属的一方）、
+时间段切分和 schema 字段取舍，有实际价值，但篇幅远超预算。
+
+## 旧版 worker 的运行参数
+
+旧版 Claude CLI 新建和恢复会话默认使用一轮。部署环境可设置 `MN_CLI_MAX_TURNS=10` 允许最多十轮。旧版 oneshot 可以用现有的 `MN_ONESHOT_TRANSCRIPT_MAX_CHARS` 设置原文长度阈值。需要始终使用完整转写的部署可将它设为 `9007199254740991`，覆盖所有 JavaScript 字符串长度。

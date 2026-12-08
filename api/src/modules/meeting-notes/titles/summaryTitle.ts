@@ -51,6 +51,16 @@ export function topicTitleIssue(title: string, names: TitleNames = {}): 'title_p
   const owner = /^([^:：，,]+?)的(?:快速会议|个人会议室)$/u.exec(core)?.[1]?.replace(/\([^()]*\)$/u, '');
   if (owner && !/(?:关于|围绕|针对)/u.test(owner) && (!topicWords.test(owner) || /(?:团队|部门|小组|集团|银行)$/u.test(owner))) return 'title_meeting_template';
   if (form && GENERIC.test(core) && !topicWords.test(remainder)) return 'title_meeting_template';
+  // Exported bilateral agendas sometimes substitute a broad field for the subject.
+  // Preserve a concrete topic before the suffix, e.g. 算力采购 AI 专题会.
+  const aiSession = /(?:的)?(?:ai|人工智能)专题(?:会)?$/u.exec(remainder);
+  if (aiSession) {
+    const prefix = remainder.slice(0, aiSession.index);
+    if (!prefix) return 'title_meeting_template';
+    const pair = prefix.split(/(?<=[\p{Script=Han}@])[x×](?=[\p{Script=Han}@])/u);
+    if (pair.length === 2 && pair.every(p => /^(?:@|[\p{Script=Han}]{2,4})$/u.test(p) && !topicWords.test(p))) return 'title_parties_only';
+    remainder = prefix;
+  }
   const parties = remainder.split(/(?:[与和及、&×+/]|对话)/u);
   const unlabelled = parties.map(p => p.replace(/[@()·-]/gu, ''));
   if (unlabelled.every(p => !p)) return 'title_parties_only';

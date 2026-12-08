@@ -21,6 +21,7 @@ import {
 } from './axes/registry.js';
 import type { ComputeResult } from './axes/_shared.js';
 import { RunEngine } from './runs/runEngine.js';
+import { RunQueue } from './runs/runQueue.js';
 import { VersionStore } from './runs/versionStore.js';
 import { ScopeService } from './scope/scopeService.js';
 import { CrossAxisLinkResolver } from './crosslinks/crossAxisLinkResolver.js';
@@ -61,7 +62,9 @@ export class MeetingNotesEngine {
     this.runEngine = new RunEngine(
       deps,
       (meetingId) => this.getMeetingAxes(meetingId),
-      { concurrency: options.runConcurrency ?? 2 },
+      // MN_RUN_CONCURRENCY：worker 执行并发（2026-12-08 laptop-worker 设 5）；
+      // options.runConcurrency 显式指定时优先（standalone/测试不受 env 影响）
+      { concurrency: options.runConcurrency ?? RunQueue.concurrencyFromEnv() },
     );
 
     // Run 完成后触发 crosslink 重算 +（若 scope 不是 meeting）longitudinal 重算

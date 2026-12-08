@@ -85,6 +85,7 @@ import {
   createSemanticEmbeddingAdapter,
 } from './modules/meeting-notes/adapters/pipeline.js';
 import { initMeetingNotesEngineSingleton } from './modules/meeting-notes/singleton.js';
+import { RunQueue } from './modules/meeting-notes/runs/runQueue.js';
 import {
   createCeoEngine,
   createRouter as createCeoRouter,
@@ -308,7 +309,7 @@ async function main() {
       }),
     }),
     // GLM 并行会 429——批量导入时用 MN_RUN_CONCURRENCY=1 串行
-    { runConcurrency: Number(process.env.MN_RUN_CONCURRENCY ?? 2) },
+    { runConcurrency: RunQueue.concurrencyFromEnv() },
   );
   initMeetingNotesEngineSingleton(meetingNotesEngine);
   await fastify.register(createMeetingNotesRouter(meetingNotesEngine), { prefix: '/api/v1/meeting-notes' });
@@ -427,6 +428,17 @@ async function main() {
       console.log(`📚 Health Check: http://${HOST}:${PORT}/health`);
     } else {
       console.log(`👷 Meeting-notes worker process started (MN_WORKER_ONLY=true) — no HTTP server`);
+      // 2026-12-08 laptop-worker：起 localhost-only 诊断端点（queue.concurrency / worker 路由，
+      // 无正文无密钥）+ 并发热更新监听（MN_RUN_CONCURRENCY_FILE，默认 ~/worker/.mn-run-concurrency）
+      try {
+        const { startWorkerDiagnosticsServer, startConcurrencyFileSync } =
+          await import('./modules/meeting-notes/runs/workerDiagnostics.js');
+        const envConcurrency = RunQueue.concurrencyFromEnv();
+        startWorkerDiagnosticsServer({ runEngine: meetingNotesEngine.runEngine, envConcurrency, port: PORT });
+        startConcurrencyFileSync(meetingNotesEngine.runEngine);
+      } catch (e) {
+        console.warn('[Server] worker diagnostics server failed to start:', (e as Error).message);
+      }
     }
 
     try {

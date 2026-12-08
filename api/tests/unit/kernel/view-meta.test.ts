@@ -97,12 +97,19 @@ describe('meeting-notes · readL3View', () => {
     });
   });
 
-  it('查询异常时安全降级为空列表 + display_state=empty', async () => {
+  it('查询成功且没有记录时显示 empty', async () => {
+    const query = vi.fn(async () => ({ rows: [] }));
+    const out = await readL3View({ query }, 'v_risk_heat', { workspaceId: WS });
+    expect(out.items).toEqual([]);
+    expect(out.meta.display_state).toBe('empty');
+  });
+
+  it('查询失败时返回空列表并标记 degraded', async () => {
     const query = vi.fn(async () => {
       throw new Error('relation does not exist');
     });
     const out = await readL3View({ query }, 'v_risk_heat', { workspaceId: WS });
     expect(out.items).toEqual([]);
-    expect(out.meta.display_state).toBe('empty');
+    expect(out.meta.display_state).toBe('degraded');
   });
 });

@@ -17,7 +17,8 @@
 
 import { spawn } from 'node:child_process';
 import { writeFile, unlink, mkdir } from 'node:fs/promises';
-import { tmpdir, hostname } from 'node:os';
+import { tmpdir, hostname, homedir } from 'node:os';
+import { readdirSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jsonrepair } from 'jsonrepair';
 import type { MeetingNotesDeps } from '../../types.js';
@@ -103,6 +104,8 @@ export interface ClaudeCliRunnerResult {
   inputTokens: number;
   /** 是否命中 prompt cache（cache_read_input_tokens > 0 的话说明 --resume 起作用了） */
   cacheReadTokens: number;
+  /** 模型思考过程（从 session jsonl 读出；没有 thinking 或读不到时为 null） */
+  thinking?: { text: string; blocks: number } | null;
   /** Claude 输出的 facts SPO 数组（直接透传，由 persistClaudeFacts 落 content_facts）
    *  Phase H: 每条多了 taxonomy_code (E07.LLM 等) */
   facts: Array<{
@@ -224,6 +227,60 @@ export function claudeCliEnv(providerOverride?: string | null): NodeJS.ProcessEn
 /** 旧名兼容：无覆盖 = OAuth 直连 */
 export function claudeCliOAuthEnv(): NodeJS.ProcessEnv {
   return claudeCliEnv(null);
+}
+
+/**
+ * 工具隔离参数（fresh 与 resume-repair 共用）。
+ * 默认 --tools '' 关掉全部内置工具 + --strict-mcp-config 不加载 MCP + --disable-slash-commands 不加载 skills：
+ *   模型没有可调用的工具 → 不会撞 --max-turns 1；且工具定义不再随每次请求发送。
+ *   实测（2026-12-07）单次固定开销 23503 → 1003 token；GLM 网关无缓存、全价计费，省得更多。
+ * 旧写法 --disallowed-tools 只是禁止调用，工具定义仍随请求发送；MN_CLI_LEGACY_TOOL_FLAGS=1 可回退。
+ *   （旧写法注意：不含 SlashCommand —— CLI ≥2.1.x 已移除该工具名，传入会 exit 1）
+ * --setting-sources project,user：保留项目级隔离，同时允许读取 user settings 中的认证（否则落回吊销凭据 401）。
+ */
+export function cliIsolationFlags(env: NodeJS.ProcessEnv = process.env): string {
+  if (String(env.MN_CLI_LEGACY_TOOL_FLAGS ?? '').trim() === '1') {
+    const NO_TOOLS = 'Bash,Read,Write,Edit,Grep,Glob,WebFetch,WebSearch,NotebookEdit,Task,TodoWrite,KillShell,BashOutput,Skill,ExitPlanMode,Agent';
+    return ` --disallowed-tools '${NO_TOOLS}' --setting-sources project,user`;
+  }
+  return " --tools '' --strict-mcp-config --disable-slash-commands --setting-sources project,user";
+}
+
+/** Positive integer passed to both fresh and resumed legacy CLI sessions. */
+export function cliMaxTurns(env: NodeJS.ProcessEnv = process.env): number {
+  const limit = Number(env.MN_CLI_MAX_TURNS);
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : 1;
+}
+
+/**
+ * 从 claude CLI 的 session 记录（~/.claude/projects/<cwd>/<sid>.jsonl）读出 thinking 块。
+ * --output-format json 的结果里没有 thinking，session 文件里有（GLM 网关 MAX_THINKING_TOKENS / Claude 自适应思考）。
+ * 找不到文件或没有 thinking → null；只读、不抛。
+ */
+export function readSessionThinking(
+  sessionId: string,
+  projectsDir: string = join(homedir(), '.claude', 'projects'),
+): { text: string; blocks: number } | null {
+  try {
+    let file: string | null = null;
+    for (const d of readdirSync(projectsDir)) {
+      const f = join(projectsDir, d, `${sessionId}.jsonl`);
+      if (existsSync(f)) { file = f; break; }
+    }
+    if (!file) return null;
+    const parts: string[] = [];
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      if (!line.trim()) continue;
+      let j: any;
+      try { j = JSON.parse(line); } catch { continue; }
+      const content = j?.message?.content;
+      if (!Array.isArray(content)) continue;
+      for (const b of content) if (b?.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) parts.push(b.thinking.trim());
+    }
+    return parts.length ? { text: parts.join('\n\n'), blocks: parts.length } : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -418,11 +475,8 @@ async function attemptResumeRepair(opts: {
   //     会触发 "Permission deny rule 'SlashCommand' matches no known tool" 校验错误 → exit 1。
   //     含 Skill/ExitPlanMode/Agent：隔离用户全局插件(如 superpowers)自动激活的 Skill 工具，
   //     否则 sonnet 首个 turn 就调 Skill → 命中 --max-turns 1 → error_max_turns。
-  const NO_TOOLS = 'Bash,Read,Write,Edit,Grep,Glob,WebFetch,WebSearch,NotebookEdit,Task,TodoWrite,KillShell,BashOutput,Skill,ExitPlanMode,Agent';
-  // --setting-sources project,user：保留项目级隔离，同时允许读取 user settings 中的
-  //   Claude 认证来源；否则会落回已吊销的 project/OAuth 凭据并稳定 401。配合 NO_TOOLS
-  //   仍可隔离全局插件/skill。
-  const cmd = `${cliBinShell} -p --resume '${sessionId}'${modelFlag} --disallowed-tools '${NO_TOOLS}' --setting-sources project,user --output-format json --max-turns 1 < '${promptFile}'`;
+  // 工具隔离 / setting-sources 见 cliIsolationFlags()
+  const cmd = `${cliBinShell} -p --resume '${sessionId}'${modelFlag}${cliIsolationFlags()} --output-format json --max-turns ${cliMaxTurns()} < '${promptFile}'`;
   console.warn(`${tag} spawn (sid=${sessionId.slice(0, 8)})`);
 
   const proc = spawn('sh', ['-c', cmd], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, cwd, env: claudeCliEnv(provider) });
@@ -745,10 +799,8 @@ export async function runClaudeCliMode(
   //     会触发 "Permission deny rule 'SlashCommand' matches no known tool" 校验错误 → exit 1。
   //     含 Skill/ExitPlanMode/Agent：隔离用户全局插件(如 superpowers)自动激活的 Skill 工具，
   //     否则 sonnet 首个 turn 就调 Skill → 命中 --max-turns 1 → error_max_turns。
-  const NO_TOOLS = "Bash,Read,Write,Edit,Grep,Glob,WebFetch,WebSearch,NotebookEdit,Task,TodoWrite,KillShell,BashOutput,Skill,ExitPlanMode,Agent";
-  // --setting-sources project,user：保留项目级隔离，同时允许读取 user settings 中的认证。
-  const isolationFlags = ` --disallowed-tools '${NO_TOOLS}' --setting-sources project,user`;
-  const cmd = `${cliBinShell} -p${resumeFlag}${modelFlag}${isolationFlags} --output-format json --max-turns 1 < '${promptFile}'`;
+  const isolationFlags = cliIsolationFlags();
+  const cmd = `${cliBinShell} -p${resumeFlag}${modelFlag}${isolationFlags} --output-format json --max-turns ${cliMaxTurns()} < '${promptFile}'`;
 
   // ─ 决定 cwd ─
   // 默认（env 未配置）继承 worker 进程的 cwd（一般 = repo/api），保留旧行为。
@@ -1045,6 +1097,8 @@ export async function runClaudeCliMode(
   // truncate 200KB; 单次会议典型 30-60KB, 留 buffer
   await hooks.recordCliRaw(truncate(JSON.stringify(inner), 200_000));
 
+  const thinking = sessionId ? readSessionThinking(sessionId) : null;
+
   // scope mode：跳过 meeting 字段构造
   if (promptKind === 'scope') {
     return {
@@ -1056,6 +1110,7 @@ export async function runClaudeCliMode(
       sessionId,
       inputTokens,
       cacheReadTokens,
+      thinking,
       facts: [],
       wikiMarkdown: {},
       scopeUpdates: inner.scopeUpdates ?? {},
@@ -1072,6 +1127,7 @@ export async function runClaudeCliMode(
     sessionId,
     inputTokens,
     cacheReadTokens,
+    thinking,
     facts: Array.isArray(inner.facts) ? inner.facts : [],
     wikiMarkdown: inner.wikiMarkdown && typeof inner.wikiMarkdown === 'object' ? inner.wikiMarkdown : {},
   };

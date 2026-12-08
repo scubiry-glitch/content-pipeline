@@ -153,7 +153,7 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
     // 2b. 会议议题优先视图（ADR-006 P2.2，零 LLM）
     fastify.get<{ Params: { id: string } }>('/meetings/:id/topics', async (request, reply) => {
       const wsId = currentWorkspaceId(request);
-      const res = await getMeetingTopicBriefs(db, wsId, request.params.id);
+      const res = await getMeetingTopicBriefs(db, wsId, request.params.id, request.auth?.via === 'api-key' ? 'admin' : 'workspace');
       if (!res) {
         return reply.code(404).send({ error: 'Not Found', code: 'MEETING_NOT_FOUND' });
       }

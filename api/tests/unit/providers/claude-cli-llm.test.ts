@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { takeBellaUsage, withRunArchive } from '../../../src/lib/archiveBatch.js';
 import { ClaudeCliLLMProvider, type ClaudeCliExec } from '../../../src/providers/claudeCliLlm.js';
 
 function fakeExec(out: any, capture: any = {}): ClaudeCliExec {
@@ -11,7 +12,7 @@ function fakeExec(out: any, capture: any = {}): ClaudeCliExec {
     const i = args.indexOf('--system-prompt-file');
     capture.system = i >= 0 ? readFileSync(args[i + 1], 'utf8') : null;
     Object.assign(capture, { bin, args, stdin, env });
-    return JSON.stringify(out);
+    return { code: 0, stdout: JSON.stringify(out), stderr: '' };
   }) as any;
 }
 const OK = { type: 'result', is_error: false, result: '{"ok":true}', usage: { input_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 9000, output_tokens: 20 } };
@@ -56,6 +57,28 @@ describe('ClaudeCliLLMProvider', () => {
   it('is_error → 抛错', async () => {
     const p = new ClaudeCliLLMProvider({ exec: fakeExec({ is_error: true, result: 'rate limited' }) });
     await expect(p.generate('x', {})).rejects.toThrow(/rate limited/);
+  });
+
+  it('接受只返回 stdout 的旧版 CLI 执行器', async () => {
+    const provider = new ClaudeCliLLMProvider({ exec: async () => JSON.stringify(OK) });
+    expect((await provider.generate('x')).content).toBe(OK.result);
+  });
+
+  it('未回传实际模型时不把请求模型记入 Bella 回执', async () => {
+    vi.stubEnv('MN_ARCHIVE_BATCH_ID', 'unit-batch');
+    try {
+      const provider = new ClaudeCliLLMProvider({ exec: fakeExec(OK) });
+      await withRunArchive({ runId: 'no-model-receipt', archiveBatchId: 'unit-batch' },
+        () => provider.generate('x', { model: 'sonnet' }));
+      expect(takeBellaUsage('no-model-receipt')).toBeNull();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('识别结构化错误并避免把响应正文拼入错误消息', async () => {
+    const provider = new ClaudeCliLLMProvider({ exec: fakeExec({
+      type: 'result', subtype: 'error_during_execution', result: 'private fixture text',
+    }) });
+    await expect(provider.generate('x')).rejects.toThrow(/^claude CLI 返回错误$/);
   });
 
   it('从事件数组读取最后一条 result 的正文和用量', async () => {

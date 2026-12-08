@@ -25,10 +25,8 @@ export class WorkspaceLock {
 
   constructor(options?: WorkspaceLockOptions) {
     this.lockPrefix = options?.lockPrefix ?? 'mn:';
-    this.poolProvider =
-      typeof options?.pool === 'function'
-        ? options.pool
-        : () => options?.pool ?? null;
+    const pool = options?.pool;
+    this.poolProvider = typeof pool === 'function' ? pool : () => pool ?? null;
   }
 
   /** 运行时注入或替换连接池（传 null 关闭跨进程锁） */
