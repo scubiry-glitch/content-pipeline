@@ -83,12 +83,32 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
 
     fastify.get('/concerns', async (request) => {
       const wsId = currentWorkspaceId(request);
-      const { directorId, status } = (request.query ?? {}) as {
+      const { directorId, status, includeResolved } = (request.query ?? {}) as {
         directorId?: string;
         status?: string;
+        includeResolved?: string;
       };
       const scopeIds = parseScopeIds((request.query ?? {}) as Record<string, unknown>);
-      return listConcerns(engine.deps, wsId, { directorId, status, scopeIds });
+      return listConcerns(engine.deps, wsId, {
+        directorId,
+        status,
+        scopeIds,
+        includeResolved: includeResolved === '1' || includeResolved === 'true',
+      });
+    });
+
+    fastify.post('/briefs/regenerate', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ ok: false, error: 'WORKSPACE_REQUIRED' });
+      const { scopeId } = (request.body ?? {}) as { scopeId?: string };
+      const r = await enqueueCeoRun(engine.deps, {
+        axis: 'boardroom-brief-toc',
+        workspaceId: wsId,
+        scopeKind: scopeId ? 'project' : 'library',
+        scopeId: scopeId ?? undefined,
+        metadata: { source: 'manual', force: true },
+      });
+      return r;
     });
 
     fastify.get('/briefs', async (request) => {

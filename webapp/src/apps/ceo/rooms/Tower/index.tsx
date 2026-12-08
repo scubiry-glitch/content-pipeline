@@ -2,7 +2,7 @@
 // 6 个 block (深绿色主题)
 // 来源: 07-archive/会议纪要 (20260501)/tower.html
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CommitmentKanban } from './CommitmentKanban';
 import { RhythmPulse } from './RhythmPulse';
@@ -41,21 +41,22 @@ export function Tower() {
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
 
-  useEffect(() => {
+  const loadTower = useCallback(() => {
     if (forceMock) return;
-    let cancelled = false;
     const q = buildScopeQuery(scopeIds);
     Promise.all([
-      fetch(`/api/v1/ceo/tower/dashboard${q}`).then((r) => r.json()).catch(() => null),
-      fetch(`/api/v1/ceo/tower/post-meeting${q}`).then((r) => r.json()).catch(() => null),
+      fetch(`/api/v1/ceo/tower/dashboard${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`/api/v1/ceo/tower/post-meeting${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]).then(([d, pm]) => {
-      if (cancelled) return;
       if (d) setDash(d);
       if (pm) setPostMeeting(pm as PostMeetingApi);
     }).catch(() => {});
-    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
+
+  useEffect(() => {
+    loadTower();
+  }, [loadTower]);
 
   return (
     <div
@@ -191,9 +192,9 @@ export function Tower() {
           <DelayShape />
         </Block>
 
-        <Block num={`${mark.kanban} commitment kanban`} title="承诺看板 · 谁欠谁什么" meta="从会议自动抽取 · 真实账本" spanFull>
+        <Block num={`${mark.kanban} commitment kanban`} title="承诺看板 · 谁欠谁什么" meta="默认近 60 天活跃 · 支持就地办结/排期/作废" spanFull>
           <PlanningTriageLink />
-          <CommitmentKanban />
+          <CommitmentKanban onChanged={loadTower} />
         </Block>
 
         <Block num={`${mark.blocker} blocker radar`} title="卡点雷达 · 超期/无人接" meta={`${(dash?.topBlockers.length ?? (forceMock ? BLOCKERS.length : 0))} 个红点`}>

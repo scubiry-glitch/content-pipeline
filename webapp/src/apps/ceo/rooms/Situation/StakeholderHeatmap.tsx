@@ -3,7 +3,7 @@
 // fallback: forceMock=true 或 API 空时, 用 _situationFixtures.HEATMAP_NODES + STAKEHOLDERS
 
 import { EmptyHint } from '../_shared/DataState';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { HEATMAP_NODES, STAKEHOLDERS, type StakeholderNode, type StakeholderRow } from './_situationFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
@@ -31,6 +31,7 @@ interface ApiStakeholder {
 }
 
 interface RichStakeholderRow extends StakeholderRow {
+  id?: string;
   source?: 'l0_kb' | 'manual';
   lastDate?: string;
   meetingId?: string | null;
@@ -38,6 +39,15 @@ interface RichStakeholderRow extends StakeholderRow {
   assetId?: string | null;
   assetTitle?: string | null;
 }
+
+const KIND_OPTIONS = [
+  { value: 'customer', label: '客户/租客' },
+  { value: 'partner', label: '合作/同行' },
+  { value: 'investor', label: '资金/机构' },
+  { value: 'regulator', label: '监管/国资' },
+  { value: 'press', label: '媒体' },
+  { value: 'employee', label: '团队' },
+] as const;
 
 const KIND_ZH: Record<string, string> = {
   partner: '合作/同行',
@@ -113,6 +123,7 @@ function makeRows(items: ApiStakeholder[]): RichStakeholderRow[] {
       ? `热度 ${Math.round(s.heat * 100)} · ${s.meetings_90d ?? 0} 场会/90天${(s.kb_docs_count ?? 0) > 0 ? ` · ${s.kb_docs_count} 份研报` : ''}`
       : t.temp;
     return {
+      id: s.id,
       name: s.name,
       scope: kindLabel + (s.description ? ` · ${s.description.slice(0, 32)}` : ''),
       temp: stats,
@@ -130,23 +141,111 @@ function makeRows(items: ApiStakeholder[]): RichStakeholderRow[] {
   });
 }
 
-export function StakeholderHeatmap() {
+export function StakeholderHeatmap({ onChanged }: { onChanged?: () => void } = {}) {
   const navigate = useNavigate();
   const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiStakeholder[] | null>(null);
+  const [showManage, setShowManage] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newKind, setNewKind] = useState<string>('partner');
+  const [newDesc, setNewDesc] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [signalForId, setSignalForId] = useState<string | null>(null);
+  const [signalText, setSignalText] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadStakeholders = useCallback(() => {
     if (forceMock) return;
-    let cancelled = false;
     fetch(`/api/v1/ceo/situation/stakeholders${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
-      .then((d) => { if (!cancelled) setItems((d?.items as ApiStakeholder[]) ?? []); })
-      .catch(() => { if (!cancelled) setItems([]); });
-    return () => { cancelled = true; };
+      .then((d) => setItems((d?.items as ApiStakeholder[]) ?? []))
+      .catch(() => setItems([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
+
+  useEffect(() => {
+    loadStakeholders();
+  }, [loadStakeholders]);
+
+  const handleAdd = async () => {
+    if (!newName.trim() || busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch('/api/v1/ceo/situation/stakeholders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newName.trim(),
+          kind: newKind,
+          description: newDesc.trim() || null,
+          heat: 0.5,
+          scopeId: scopeIds.length === 1 ? scopeIds[0] : null,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d.ok === false) {
+        setMsg(d.error || '添加失败');
+      } else {
+        setNewName('');
+        setNewDesc('');
+        setMsg('已添加关注方');
+        loadStakeholders();
+        onChanged?.();
+      }
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : '添加失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch(`/api/v1/ceo/situation/stakeholders/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        loadStakeholders();
+        onChanged?.();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddSignal = async (stakeholderId: string) => {
+    if (!signalText.trim() || busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch('/api/v1/ceo/situation/signals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          stakeholderId,
+          signalText: signalText.trim(),
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d.ok === false) {
+        setMsg(d.error || '记录信号失败');
+      } else {
+        setSignalText('');
+        setSignalForId(null);
+        setMsg('已记录外部信号');
+        loadStakeholders();
+        onChanged?.();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const { nodes, rows } = useMemo(() => {
     if (forceMock || !items) return { nodes: HEATMAP_NODES, rows: STAKEHOLDERS as RichStakeholderRow[] };
@@ -154,11 +253,122 @@ export function StakeholderHeatmap() {
     return { nodes: placeNodes(items.slice(0, 8)), rows: makeRows(items) };
   }, [forceMock, items]);
 
+  const manageToolbar = !forceMock && (
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+        <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(253,243,212,0.5)' }}>
+          {items ? `当前追踪 ${items.length} 个利益相关方` : ''}
+          {msg ? ` · ${msg}` : ''}
+        </span>
+        <button
+          type="button"
+          onClick={() => setShowManage((v) => !v)}
+          style={{
+            fontFamily: 'var(--mono)',
+            fontSize: 10,
+            padding: '3px 10px',
+            background: showManage ? 'rgba(255,200,87,0.16)' : 'transparent',
+            border: '1px solid rgba(255,200,87,0.4)',
+            color: '#FFC857',
+            borderRadius: 3,
+            cursor: 'pointer',
+          }}
+        >
+          {showManage ? '收起维护' : '+ 维护关注方'}
+        </button>
+      </div>
+      {showManage && (
+        <div
+          style={{
+            marginTop: 8,
+            padding: '10px 12px',
+            background: 'rgba(255,200,87,0.06)',
+            border: '1px solid rgba(255,200,87,0.25)',
+            borderRadius: 4,
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 8,
+            alignItems: 'center',
+          }}
+        >
+          <input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="名称（如：贵阳旅居合作商家 / 江苏银行）"
+            style={{
+              flex: '1 1 180px',
+              padding: '5px 8px',
+              background: 'rgba(0,0,0,0.35)',
+              border: '1px solid rgba(255,200,87,0.3)',
+              borderRadius: 3,
+              color: '#FDF3D4',
+              fontSize: 12,
+            }}
+          />
+          <select
+            value={newKind}
+            onChange={(e) => setNewKind(e.target.value)}
+            style={{
+              padding: '5px 8px',
+              background: '#111830',
+              border: '1px solid rgba(255,200,87,0.3)',
+              borderRadius: 3,
+              color: '#FDF3D4',
+              fontSize: 12,
+            }}
+          >
+            {KIND_OPTIONS.map((k) => (
+              <option key={k.value} value={k.value}>{k.label}</option>
+            ))}
+          </select>
+          <input
+            value={newDesc}
+            onChange={(e) => setNewDesc(e.target.value)}
+            placeholder="补充说明（可选）"
+            style={{
+              flex: '1 1 160px',
+              padding: '5px 8px',
+              background: 'rgba(0,0,0,0.35)',
+              border: '1px solid rgba(255,200,87,0.3)',
+              borderRadius: 3,
+              color: '#FDF3D4',
+              fontSize: 12,
+            }}
+          />
+          <button
+            type="button"
+            disabled={busy || !newName.trim()}
+            onClick={() => void handleAdd()}
+            style={{
+              padding: '5px 12px',
+              background: 'rgba(255,200,87,0.18)',
+              border: '1px solid #FFC857',
+              color: '#FDF3D4',
+              fontFamily: 'var(--mono)',
+              fontSize: 11,
+              borderRadius: 3,
+              cursor: busy || !newName.trim() ? 'not-allowed' : 'pointer',
+            }}
+          >
+            新增
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   if (!forceMock && (!items || items.length === 0)) {
-    return <EmptyHint>{items ? '暂无利益相关方数据' : '加载中…'}</EmptyHint>;
+    return (
+      <div>
+        {manageToolbar}
+        <EmptyHint>{items ? '暂无利益相关方数据，点击右上角「+ 维护关注方」添加' : '加载中…'}</EmptyHint>
+      </div>
+    );
   }
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 18 }}>
+    <div>
+      {manageToolbar}
+      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 18 }}>
       <div style={{ width: 320, height: 300 }}>
         <svg viewBox="0 0 320 300" style={{ width: '100%', height: '100%' }}>
           <g transform="translate(160 150)">
@@ -213,8 +423,8 @@ export function StakeholderHeatmap() {
             <div style={{ fontSize: 11, color: 'rgba(253,243,212,0.75)', lineHeight: 1.45 }}>
               {s.text}
             </div>
-            {(s.meetingId || s.assetId) && (
-              <div style={{ display: 'flex', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
+            {(s.meetingId || s.assetId || (s.source === 'manual' && s.id)) && (
+              <div style={{ display: 'flex', gap: 6, marginTop: 5, flexWrap: 'wrap', alignItems: 'center' }}>
                 {s.meetingId && (
                   <button
                     onClick={() => navigate(`/meeting/${s.meetingId}/a`)}
@@ -231,11 +441,69 @@ export function StakeholderHeatmap() {
                     研报：{s.assetTitle ?? s.assetId}
                   </button>
                 )}
+                {s.source === 'manual' && s.id && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignalForId(signalForId === s.id ? null : s.id!);
+                        setSignalText('');
+                      }}
+                      style={{ border: '1px solid rgba(255,200,87,0.3)', background: 'transparent', color: '#FFC857', borderRadius: 3, padding: '1px 7px', fontSize: 10, fontFamily: 'var(--mono)', cursor: 'pointer' }}
+                    >
+                      + 记信号
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDelete(s.id!)}
+                      style={{ border: '1px solid rgba(196,106,80,0.35)', background: 'transparent', color: 'rgba(255,184,154,0.75)', borderRadius: 3, padding: '1px 7px', fontSize: 10, fontFamily: 'var(--mono)', cursor: 'pointer' }}
+                    >
+                      移除
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {s.id && signalForId === s.id && (
+              <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                <input
+                  value={signalText}
+                  onChange={(e) => setSignalText(e.target.value)}
+                  placeholder="输入最新外部动态或反馈…"
+                  style={{
+                    flex: 1,
+                    padding: '4px 8px',
+                    background: 'rgba(0,0,0,0.4)',
+                    border: '1px solid rgba(255,200,87,0.3)',
+                    borderRadius: 3,
+                    color: '#FDF3D4',
+                    fontSize: 11.5,
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={busy || !signalText.trim()}
+                  onClick={() => void handleAddSignal(s.id!)}
+                  style={{
+                    padding: '4px 10px',
+                    background: 'rgba(255,200,87,0.18)',
+                    border: '1px solid #FFC857',
+                    color: '#FDF3D4',
+                    borderRadius: 3,
+                    fontSize: 10.5,
+                    fontFamily: 'var(--mono)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  保存
+                </button>
               </div>
             )}
           </div>
         ))}
       </div>
+    </div>
     </div>
   );
 }

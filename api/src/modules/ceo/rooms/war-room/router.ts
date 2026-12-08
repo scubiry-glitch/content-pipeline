@@ -12,6 +12,7 @@ import {
   getSandboxRun,
   createSandboxRun,
   startSandboxRun,
+  archiveSandboxRun,
 } from './sandbox-service.js';
 import { getLatestPremortem } from './premortemRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
@@ -132,6 +133,22 @@ export function createWarRoomRouter(engine: CeoEngine): FastifyPluginAsync {
         const notFound = /not found/i.test(msg);
         reply.code(notFound ? 404 : 500);
         return { error: msg };
+      }
+    });
+
+    fastify.delete('/sandbox/:id', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      const { id } = request.params as { id: string };
+      try {
+        const result = await archiveSandboxRun(engine.deps, wsId, id);
+        if (!result.archived) {
+          reply.code(404);
+          return { error: 'sandbox-not-found' };
+        }
+        return { ok: true, id };
+      } catch (e) {
+        reply.code(400);
+        return { error: (e as Error).message };
       }
     });
   };

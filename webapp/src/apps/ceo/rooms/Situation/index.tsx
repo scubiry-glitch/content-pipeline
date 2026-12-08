@@ -1,7 +1,7 @@
 // Situation 房间 · 各方 主壳 (navy + amber 主题)
 // 来源: 07-archive/会议纪要 (20260501)/situation.html
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { StakeholderHeatmap } from './StakeholderHeatmap';
 import { SignalWall } from './SignalWall';
@@ -40,21 +40,22 @@ export function Situation() {
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
 
-  useEffect(() => {
+  const loadSituation = useCallback(() => {
     if (forceMock) return;
-    let cancelled = false;
     const q = buildScopeQuery(scopeIds);
     Promise.all([
       fetch(`/api/v1/ceo/situation/dashboard${q}`).then((r) => r.json()).catch(() => null),
       fetch(`/api/v1/ceo/situation/blindspots${q}`).then((r) => r.json()).catch(() => null),
     ]).then(([d, b]) => {
-      if (cancelled) return;
       if (d) setDash(d);
       if (b?.items) setBlindspots(b.items as BlindspotApi[]);
     }).catch(() => {});
-    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, forceMock]);
+
+  useEffect(() => {
+    loadSituation();
+  }, [loadSituation]);
 
   // 切换 horizon tab 时重新拉对应 range 的事件
   useEffect(() => {
@@ -205,14 +206,14 @@ export function Situation() {
         </Block>
 
         <Block num="① stakeholder heat" title="利益相关方热力图 · 谁在升温" meta="L0 外部实体 × 知识库 · 实时推导" spanFull>
-          <StakeholderHeatmap />
+          <StakeholderHeatmap onChanged={loadSituation} />
         </Block>
 
         <Block num="② signal wall" title="外部信号墙" meta={`会议外部信号 + 知识库研报 · ${dash?.signalCount ?? (forceMock ? 8 : 0)} 条`}>
           <SignalWall />
         </Block>
 
-        <Block num="③ rubric matrix" title="Rubric 矩阵 · 各方对你的评分" meta="5 维 × 6 类利益方">
+        <Block num="③ rubric matrix" title="Rubric 矩阵 · 综合与业务线评分" meta="5 维 · 点击行查看评分依据">
           <RubricMatrix />
         </Block>
 

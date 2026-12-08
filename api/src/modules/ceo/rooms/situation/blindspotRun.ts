@@ -6,7 +6,9 @@ import { collectKbExternalTopics } from '../../../content-library/index.js';
 import {
   blindspotMemberHash,
   buildBlindspotRadar,
+  buildDeterministicHeadline,
   parseTopicAssessments,
+  validateBlindspotOutput,
   type BlindspotFacts,
   type BlindspotRadar,
 } from './blindspot.js';
@@ -56,6 +58,27 @@ export async function collectBlindspotFacts(
     [workspaceId, nowIso, weeks],
   );
 
+  // 4. 当前激活的战略主线/支线（用于校准外部议题与主营业务的相关度，排除无关行业研报噪声）
+  let strategicLines: Array<{ name: string; kind: string }> = [];
+  try {
+    const slRes = await db.query(
+      `SELECT name, kind
+         FROM ceo_strategic_lines
+        WHERE workspace_id = $1::uuid
+          AND status = 'active'
+          AND kind IN ('main', 'branch')
+        ORDER BY CASE kind WHEN 'main' THEN 0 ELSE 1 END, created_at DESC
+        LIMIT 12`,
+      [workspaceId],
+    );
+    strategicLines = slRes.rows.map((r) => ({
+      name: String(r.name ?? ''),
+      kind: String(r.kind ?? 'branch'),
+    }));
+  } catch {
+    strategicLines = [];
+  }
+
   return {
     windowWeeks: weeks,
     asOfDate: nowIso.slice(0, 10),
@@ -77,28 +100,33 @@ export async function collectBlindspotFacts(
       mentionCount: Number(r.mention_count ?? 1),
       lastActiveAt: day(r.last_active_at),
     })),
+    strategicLines,
   };
 }
 
 const ASSESS_SYSTEM = `你是 CEO 的外部视野雷达分析员。
-下面有两组清单：
-1) 外部知识库议题（来自非会议研报与外部资料，附带文档数与样本标题）
-2) CEO 近期的会议标题与 L5 会议议题
+下面有三组清单：
+1) CEO 当前激活的战略主线/支线（核心业务锚点）
+2) 外部知识库议题（来自非会议研报与外部资料，附带文档数与样本标题）
+3) CEO 近期的会议标题与 L5 会议议题
 
 任务：逐一评估每个外部知识库议题（T1..Tn）：
 - status：
   - "covered"：CEO 近期会议里已经重点讨论过该议题或其同义领域（如 旅居/酒店若已充分对标则算 covered）
   - "underdiscussed"：会议里只是顺带提过一两句，讨论深度远不如知识库储备
   - "blindspot"：近期会议与 L5 议题里基本没出现过
-- relevance：结合 CEO 近期会议呈现的真实主营业务判断该外部议题与当前业务的相关度：
-  - "high"：与当前业务、竞品、监管、资金/支付或核心转型高度相关，不看会有风险或错失机会
-  - "medium"：有一定关联或可借鉴
-  - "low"：明显属于无关行业的旧资料噪声（不该打扰 CEO）
+- relevance：严格对照「CEO 当前战略主线/支线」与近期会议的真实业务判断相关度：
+  - "high"：直接关系到某条激活主线/支线的竞品、监管、资金/银行合作、核心产品或商业模式
+  - "medium"：与当前业务有一定关联或跨行业可借鉴
+  - "low"：明显属于无关行业（如与主线无关的通用泛财经/消费/医疗研报）的存量噪声，一律标 low，不打扰 CEO
 - reason：≤24 字中文一句话说明判断依据
 
 只输出 JSON：{"m":[[序号,"blindspot"|"underdiscussed"|"covered","high"|"medium"|"low","简短依据"],...]}，每个外部议题恰好一项。`;
 
 export function buildAssessPrompt(facts: BlindspotFacts): string {
+  const lines = (facts.strategicLines ?? []).map(
+    (s) => `- [${s.kind === 'main' ? '主线' : '支线'}] ${s.name}`,
+  );
   const topics = facts.kbTopics.map((t, i) => {
     const sample = t.evidence.slice(0, 2).map((e) => e.title.slice(0, 32)).join(' / ');
     return `T${i + 1} [${t.kind}] ${t.topic}（${t.docCount}份资料${t.factCount ? `/${t.factCount}条事实` : ''}，最新${t.latestDate || '未知'}）样本：${sample}`;
@@ -109,12 +137,17 @@ export function buildAssessPrompt(facts: BlindspotFacts): string {
   const l5 = facts.l5Topics
     .slice(0, 35)
     .map((s) => `- (${s.mentionCount}次) ${s.topic.slice(0, 50)}`);
-  return `外部知识库议题（序号用数字，如 T3 → 3）：\n${topics.join('\n')}\n\n近 ${facts.windowWeeks} 周会议（抽样最新 ${meetings.length}/${facts.meetings.length} 场）：\n${meetings.join('\n')}\n\n近 ${facts.windowWeeks} 周 L5 会议议题（${l5.length} 条）：\n${l5.join('\n')}`;
+  const lineBlock = lines.length > 0
+    ? `当前激活的战略主线/支线（${lines.length} 条）：\n${lines.join('\n')}\n\n`
+    : '';
+  return `${lineBlock}外部知识库议题（序号用数字，如 T3 → 3）：\n${topics.join('\n')}\n\n近 ${facts.windowWeeks} 周会议（抽样最新 ${meetings.length}/${facts.meetings.length} 场）：\n${meetings.join('\n')}\n\n近 ${facts.windowWeeks} 周 L5 会议议题（${l5.length} 条）：\n${l5.join('\n')}`;
 }
 
 const QUESTIONS_SYSTEM = `你是一位不讨好人的外部战略观察员。下面是用知识库与会议记录做差集算出的「外部盲区」。
-任务：写一句话结论（headline，≤40 字，直指最刺眼的外部盲区），再提恰好 3 个尖锐问题，逼 CEO 正视自己没在看的外部变化、竞品教训或监管信号。
-规则：只能使用给出的事实、议题名、文档数和研报标题，不得编造；每个问题必须引用具体议题名或数字；只提问，不给建议；中文。
+任务：写一句话结论（headline，≤45 字，直指最刺眼的外部盲区），再提恰好 3 个尖锐问题，逼 CEO 正视自己没在看的外部变化、竞品教训或监管信号。
+【硬约束】
+1. 只能使用给出 JSON 里的精确数字（totals.totalBlindspots、totals.uniqueExternalDocs、totals.meetingsAnalyzed、topBlindspots 的 kbDocs/meetingHits），严禁夸大或编造盲区总数（例如 totalBlindspots 为 2 时绝不能写成"12+个议题零讨论"）。
+2. 每个问题必须引用 topBlindspots 中的真实议题名或量化数字；只提问，不给建议；中文。
 只输出 JSON：{"headline":"...","questions":[{"q":"...","finding":"zero_meeting_blindspot|entity_benchmark_ignored|underdiscussed_depth_gap|kb_freshness_gap"}]}`;
 
 export interface BlindspotResult extends BlindspotRadar {
@@ -179,32 +212,60 @@ export async function runBlindspotRadar(
   let questions: Array<{ q: string; finding: string }> = [];
   let degraded = false;
   if (radar.findings.length > 0 && radar.blindspots.length > 0) {
+    const qPayload = JSON.stringify({
+      totals: radar.totals,
+      findings: radar.findings.map((f) => ({ kind: f.kind, text: f.text })),
+      topBlindspots: radar.blindspots.slice(0, 8).map((b) => ({
+        topic: b.topic,
+        status: b.status,
+        relevance: b.relevance,
+        kbDocs: b.kbDocs,
+        kbFacts: b.kbFacts,
+        meetingHits: b.meetingHits,
+        reason: b.reason,
+        sampleTitle: b.evidence[0]?.title ?? null,
+      })),
+    });
     try {
       const q = await deps.llm.invoke({
         system: QUESTIONS_SYSTEM,
-        prompt: JSON.stringify({
-          totals: radar.totals,
-          findings: radar.findings.map((f) => ({ kind: f.kind, text: f.text })),
-          topBlindspots: radar.blindspots.slice(0, 8).map((b) => ({
-            topic: b.topic,
-            status: b.status,
-            relevance: b.relevance,
-            kbDocs: b.kbDocs,
-            kbFacts: b.kbFacts,
-            meetingHits: b.meetingHits,
-            reason: b.reason,
-            sampleTitle: b.evidence[0]?.title ?? null,
-          })),
-        }),
+        prompt: qPayload,
         responseFormat: 'json',
         maxTokens: 1200,
-        temperature: 0.5,
+        temperature: 0.4,
         taskTag: 'situation-blindspot:questions',
       });
-      const parsed = parseQuestions(q.text);
-      if (parsed && parsed.questions.length > 0) ({ headline, questions } = parsed);
-      else degraded = true;
+      let parsed = parseQuestions(q.text);
+      let violations = validateBlindspotOutput(parsed, radar);
+      if (violations.length > 0) {
+        // 校验不通过时带具体错误重试一次，防止数字夸大或失真
+        const retry = await deps.llm.invoke({
+          system: QUESTIONS_SYSTEM,
+          prompt: `${qPayload}\n\n【上一次输出未通过一致性校验，请严格修正以下问题后重新输出 JSON】\n- ${violations.join('\n- ')}`,
+          responseFormat: 'json',
+          maxTokens: 1200,
+          temperature: 0.2,
+          taskTag: 'situation-blindspot:questions-retry',
+        });
+        const retryParsed = parseQuestions(retry.text);
+        const retryViolations = validateBlindspotOutput(retryParsed, radar);
+        if (retryViolations.length === 0 && retryParsed) {
+          parsed = retryParsed;
+          violations = [];
+        } else if (retryParsed && retryParsed.questions.length > 0) {
+          parsed = retryParsed;
+          violations = retryViolations;
+        }
+      }
+      if (parsed && parsed.questions.length > 0) {
+        headline = violations.length === 0 ? parsed.headline : buildDeterministicHeadline(radar);
+        questions = parsed.questions;
+      } else {
+        headline = buildDeterministicHeadline(radar);
+        degraded = true;
+      }
     } catch {
+      headline = buildDeterministicHeadline(radar);
       degraded = true; // 问题生成失败不影响确定性盲区与证据：降级展示
     }
   }

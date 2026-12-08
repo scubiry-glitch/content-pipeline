@@ -116,33 +116,92 @@ export async function getRubricMatrix(
   scopeId?: string,
 ): Promise<{
   dimensions: string[];
-  rows: Array<{ stakeholderName: string; kind: string; scores: Record<string, number>; avg: number }>;
+  rows: Array<{
+    stakeholderName: string;
+    kind: string;
+    scores: Record<string, number>;
+    evidence: Record<string, string>;
+    avg: number;
+    computedAt: string | null;
+  }>;
 }> {
+  // 按 (评估主体, 维度) 取最新一次评分（同时兼容 stakeholder 维度与 scope/全局综合评估）
   const r = await deps.db.query(
-    `SELECT h.name AS stakeholder_name, h.kind, rs.dimension, AVG(rs.score)::float AS score
+    `SELECT DISTINCT ON (
+              COALESCE(h.name, s.name, '全局综合'),
+              rs.dimension
+            )
+            COALESCE(h.name, s.name, '全局综合') AS stakeholder_name,
+            COALESCE(h.kind, CASE WHEN s.id IS NOT NULL THEN '项目/业务线' ELSE '全局评估' END) AS kind,
+            rs.dimension,
+            rs.score::float AS score,
+            rs.evidence_text,
+            rs.computed_at
        FROM ceo_rubric_scores rs
        LEFT JOIN ceo_stakeholders h ON h.id = rs.stakeholder_id
+       LEFT JOIN mn_scopes s ON s.id = rs.scope_id
       WHERE ($1::uuid IS NULL OR rs.scope_id = $1::uuid)
         AND ${wsFilterClause(2, 'rs.workspace_id')}
-      GROUP BY h.name, h.kind, rs.dimension
-      ORDER BY h.name`,
+      ORDER BY COALESCE(h.name, s.name, '全局综合'), rs.dimension, rs.computed_at DESC NULLS LAST`,
     [scopeId ?? null, workspaceId],
   );
   const dimSet = new Set<string>();
-  const grouped = new Map<string, { kind: string; scores: Record<string, number> }>();
+  const grouped = new Map<
+    string,
+    {
+      kind: string;
+      scores: Record<string, number>;
+      evidence: Record<string, string>;
+      latestAt: string | null;
+    }
+  >();
   for (const row of r.rows) {
-    const key = String(row.stakeholder_name ?? '匿名');
-    dimSet.add(String(row.dimension));
-    const cur = grouped.get(key) ?? { kind: String(row.kind ?? 'other'), scores: {} };
-    cur.scores[String(row.dimension)] = Number(row.score);
+    const key = String(row.stakeholder_name ?? '全局综合');
+    const dim = String(row.dimension);
+    dimSet.add(dim);
+    const cur = grouped.get(key) ?? {
+      kind: String(row.kind ?? '全局评估'),
+      scores: {},
+      evidence: {},
+      latestAt: null,
+    };
+    cur.scores[dim] = Number(row.score);
+    if (row.evidence_text) cur.evidence[dim] = String(row.evidence_text);
+    const ts = row.computed_at ? new Date(row.computed_at).toISOString() : null;
+    if (ts && (!cur.latestAt || ts > cur.latestAt)) cur.latestAt = ts;
     grouped.set(key, cur);
   }
-  const dimensions = Array.from(dimSet);
-  const rows = Array.from(grouped.entries()).map(([stakeholderName, v]) => {
-    const ss = Object.values(v.scores);
-    const avg = ss.length > 0 ? ss.reduce((a, b) => a + b, 0) / ss.length : 0;
-    return { stakeholderName, kind: v.kind, scores: v.scores, avg: Number(avg.toFixed(1)) };
+  const PREFERRED_ORDER = ['战略清晰', '节奏匹配', '沟通透明', '流程严谨', '回应速度'];
+  const dimensions = Array.from(dimSet).sort((a, b) => {
+    const ia = PREFERRED_ORDER.indexOf(a);
+    const ib = PREFERRED_ORDER.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b);
   });
+  const rows = Array.from(grouped.entries())
+    .map(([stakeholderName, v]) => {
+      const ss = Object.values(v.scores);
+      const avg = ss.length > 0 ? ss.reduce((a, b) => a + b, 0) / ss.length : 0;
+      return {
+        stakeholderName,
+        kind: v.kind,
+        scores: v.scores,
+        evidence: v.evidence,
+        avg: Number(avg.toFixed(2)),
+        computedAt: v.latestAt,
+      };
+    })
+    .sort((a, b) => {
+      // 最新评估在前（如 12-07 全局综合排在历史评估之前）
+      if (a.computedAt && b.computedAt && a.computedAt !== b.computedAt) {
+        return b.computedAt.localeCompare(a.computedAt);
+      }
+      if (a.computedAt && !b.computedAt) return -1;
+      if (!a.computedAt && b.computedAt) return 1;
+      return a.stakeholderName.localeCompare(b.stakeholderName);
+    });
   return { dimensions, rows };
 }
 

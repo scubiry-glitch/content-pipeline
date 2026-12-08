@@ -84,10 +84,10 @@ export function ConflictThermo(props: Props = {}) {
         本月发生 <b style={{ color: '#F5D9D9', fontSize: 14 }}>{total} 次</b> 实质性分歧:
         <ul style={{ margin: '6px 0 0 18px', padding: 0, lineHeight: 1.85 }}>
           <li>
-            <b style={{ color: '#C8A15C' }}>建设性</b> {build} 次 (在议题上交锋,逻辑推进)
+            <b style={{ color: '#C8A15C' }}>建设性</b> {build} 次 (议题内常规交锋，逻辑推进)
           </li>
           <li>
-            <span style={{ color: '#FFB89A' }}>破坏性</span> {destructive} 次 (情绪化 / 离题 / 否决式)
+            <span style={{ color: '#FFB89A' }}>高烈度/破坏性</span> {destructive} 次 (高烈度张力 ≥0.8 / 情绪化否决)
           </li>
           <li>
             <span style={{ color: 'rgba(245,217,217,0.5)' }}>沉默回避</span> {silent} 次
@@ -106,21 +106,54 @@ export function ConflictThermo(props: Props = {}) {
         >
           {verdict}
         </div>
-        <svg viewBox="0 0 200 36" style={{ width: '100%', height: 36, marginTop: 10 }}>
-          <polyline
-            points="0,28 25,22 50,18 75,24 100,16 125,12 150,18 175,14 200,10"
-            fill="none"
-            stroke="#C8A15C"
-            strokeWidth="1.5"
-          />
-          <polyline
-            points="0,28 25,22 50,18 75,24 100,16 125,12 150,18 175,14 200,10"
-            fill="none"
-            stroke="#C8A15C"
-            strokeWidth="3"
-            opacity="0.2"
-          />
-        </svg>
+        {total > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                height: 8,
+                borderRadius: 99,
+                overflow: 'hidden',
+                background: 'rgba(245,217,217,0.08)',
+                gap: 2,
+              }}
+              aria-label={`建设性 ${build} / 高烈度 ${destructive} / 沉默 ${silent}`}
+            >
+              {build > 0 && (
+                <div
+                  style={{ width: `${(build / total) * 100}%`, background: '#C8A15C' }}
+                  title={`建设性 ${build} (${Math.round((build / total) * 100)}%)`}
+                />
+              )}
+              {destructive > 0 && (
+                <div
+                  style={{ width: `${(destructive / total) * 100}%`, background: '#D64545' }}
+                  title={`高烈度/破坏性 ${destructive} (${Math.round((destructive / total) * 100)}%)`}
+                />
+              )}
+              {silent > 0 && (
+                <div
+                  style={{ width: `${(silent / total) * 100}%`, background: 'rgba(245,217,217,0.3)' }}
+                  title={`沉默回避 ${silent} (${Math.round((silent / total) * 100)}%)`}
+                />
+              )}
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                marginTop: 4,
+                fontFamily: 'var(--mono)',
+                fontSize: 9.5,
+                color: 'rgba(245,217,217,0.5)',
+              }}
+            >
+              <span>建设性 {Math.round((build / total) * 100)}%</span>
+              <span>高烈度 {Math.round((destructive / total) * 100)}%</span>
+              <span>沉默 {Math.round((silent / total) * 100)}%</span>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

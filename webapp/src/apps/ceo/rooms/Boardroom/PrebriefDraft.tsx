@@ -65,6 +65,29 @@ export function PrebriefDraft() {
   const scopeKey = scopeIds.join(',');
   const [brief, setBrief] = useState<BriefItem | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenMsg, setRegenMsg] = useState<string | null>(null);
+
+  const handleRegenerate = async () => {
+    setRegenerating(true);
+    setRegenMsg(null);
+    try {
+      const res = await fetch('/api/v1/ceo/boardroom/briefs/regenerate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scopeId: scopeIds[0] }),
+      });
+      if (res.ok) {
+        setRegenMsg('已入队重新汇编预读包，约 30 秒后刷新可见');
+      } else {
+        setRegenMsg('入队失败，请确认已选择工作区');
+      }
+    } catch {
+      setRegenMsg('网络异常，请稍后重试');
+    } finally {
+      setRegenerating(false);
+    }
+  };
 
   useEffect(() => {
     if (forceMock) return;
@@ -138,13 +161,27 @@ export function PrebriefDraft() {
           </div>
         ))}
       </div>
-      <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid rgba(26,20,16,0.12)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid rgba(26,20,16,0.12)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: 'rgba(26,20,16,0.5)', letterSpacing: '0.15em' }}>
-          {view.footer}
+          {regenMsg ?? view.footer}
         </span>
-        <a href="#edit" onClick={(e) => e.preventDefault()} style={{ fontStyle: 'italic', fontSize: 12, color: '#A8451E', textDecoration: 'none' }}>
-          → 编辑预读包
-        </a>
+        <button
+          type="button"
+          disabled={regenerating}
+          onClick={() => void handleRegenerate()}
+          style={{
+            border: '1px solid rgba(168,69,30,0.45)',
+            background: 'rgba(168,69,30,0.06)',
+            color: '#A8451E',
+            borderRadius: 3,
+            padding: '3px 10px',
+            fontStyle: 'italic',
+            fontSize: 12,
+            cursor: regenerating ? 'default' : 'pointer',
+          }}
+        >
+          {regenerating ? '汇编中…' : '↻ 重新汇编预读包'}
+        </button>
       </div>
     </div>
   );

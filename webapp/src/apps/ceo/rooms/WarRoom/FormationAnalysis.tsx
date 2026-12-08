@@ -3,7 +3,7 @@
 // R2-5: Sparks tab 升级为 3D 翻面卡 + reroll 骰子动画 + 后端真数据
 
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ceoPlanningApi } from '../../planning/planningApi';
 import { ceoPlanningLink } from '../../../../shared/appLinks';
 import { GAPS, type GapCard } from './_warRoomFixtures';
@@ -19,11 +19,14 @@ interface Props {
 const DICE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 
 export function FormationAnalysis({ gaps: propGaps }: Props) {
+  const navigate = useNavigate();
   const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [apiGaps, setApiGaps] = useState<GapCard[] | null>(null);
   const [tab, setTab] = useState<'gaps' | 'sparks'>('gaps');
+  const [gapBusyIdx, setGapBusyIdx] = useState<number | null>(null);
+  const [gapNotice, setGapNotice] = useState<string | null>(null);
 
   // 阵型缺口：读 /war-room/gaps（来自 ceo_formation_snapshots），不再默认显示示例
   useEffect(() => {
@@ -109,6 +112,25 @@ export function FormationAnalysis({ gaps: propGaps }: Props) {
 
       {tab === 'gaps' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {gapNotice && (
+            <div
+              role="status"
+              style={{
+                padding: '7px 12px',
+                background: 'rgba(166,204,154,0.1)',
+                border: '1px solid rgba(166,204,154,0.35)',
+                borderRadius: 4,
+                fontFamily: 'var(--mono)',
+                fontSize: 11,
+                color: '#A6CC9A',
+              }}
+            >
+              {gapNotice} ·{' '}
+              <Link to={ceoPlanningLink()} style={{ color: '#FFE7BA', textDecoration: 'underline' }}>
+                查看本周安排
+              </Link>
+            </div>
+          )}
           {(!gaps || gaps.length === 0) && (
             <EmptyHint>{gaps ? '还没有阵型快照 · 需运行 war-room-formation 分析' : '加载中…'}</EmptyHint>
           )}
@@ -127,25 +149,107 @@ export function FormationAnalysis({ gaps: propGaps }: Props) {
                   fontSize: 12.5,
                   color: '#F5D9D9',
                   lineHeight: 1.55,
-                  marginBottom: 6,
+                  marginBottom: 8,
                 }}
                 dangerouslySetInnerHTML={{
                   __html: g.text.replace(/<b>(.+?)<\/b>/g, '<b style="color:#FFB89A;font-weight:600;">$1</b>'),
                 }}
               />
-              <a
-                href="#action"
-                onClick={(e) => e.preventDefault()}
+              <div
                 style={{
-                  fontFamily: 'var(--serif)',
-                  fontStyle: 'italic',
-                  fontSize: 11.5,
-                  color: '#D64545',
-                  textDecoration: 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 8,
                 }}
               >
-                → {g.action}
-              </a>
+                <span
+                  style={{
+                    fontFamily: 'var(--serif)',
+                    fontStyle: 'italic',
+                    fontSize: 11.5,
+                    color: '#FFB89A',
+                  }}
+                >
+                  → {g.action}
+                </span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    disabled={gapBusyIdx === i}
+                    onClick={async () => {
+                      setGapBusyIdx(i);
+                      setGapNotice(null);
+                      try {
+                        const slug = `manual:gap-${Date.now()}-${i}`;
+                        const plainText = g.text.replace(/<[^>]+>/g, '').slice(0, 160);
+                        await ceoPlanningApi.saveItem(slug, {
+                          state: 'planned',
+                          title: g.action || plainText,
+                          nextStep: plainText,
+                          scopeId: scopeIds.length === 1 ? scopeIds[0] : null,
+                        });
+                        setGapNotice(`已加入本周安排：${g.action}`);
+                      } catch (err) {
+                        setGapNotice(err instanceof Error ? err.message : '加入安排失败');
+                      } finally {
+                        setGapBusyIdx(null);
+                      }
+                    }}
+                    style={{
+                      fontFamily: 'var(--mono)',
+                      fontSize: 10,
+                      padding: '3px 9px',
+                      background: 'rgba(200,161,92,0.12)',
+                      border: '1px solid rgba(200,161,92,0.4)',
+                      color: '#FFE7BA',
+                      borderRadius: 3,
+                      cursor: gapBusyIdx === i ? 'wait' : 'pointer',
+                    }}
+                  >
+                    + 加入本周安排
+                  </button>
+                  <button
+                    type="button"
+                    disabled={gapBusyIdx === i}
+                    onClick={async () => {
+                      setGapBusyIdx(i);
+                      setGapNotice(null);
+                      try {
+                        const topicText = (g.action && g.action.length >= 4 ? g.action : g.text.replace(/<[^>]+>/g, '')).slice(0, 120);
+                        const res = await fetch('/api/v1/ceo/war-room/sandbox', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            topicText,
+                            scopeId: scopeIds.length === 1 ? scopeIds[0] : null,
+                          }),
+                        });
+                        if (!res.ok) throw new Error(`${res.status} 创建推演失败`);
+                        const created = (await res.json()) as { id: string };
+                        navigate(`/ceo/internal/ceo/war-room/sandbox/${created.id}`);
+                      } catch (err) {
+                        setGapNotice(err instanceof Error ? err.message : '创建推演失败');
+                      } finally {
+                        setGapBusyIdx(null);
+                      }
+                    }}
+                    style={{
+                      fontFamily: 'var(--mono)',
+                      fontSize: 10,
+                      padding: '3px 9px',
+                      background: 'rgba(214,69,69,0.15)',
+                      border: '1px solid rgba(214,69,69,0.45)',
+                      color: '#F5D9D9',
+                      borderRadius: 3,
+                      cursor: gapBusyIdx === i ? 'wait' : 'pointer',
+                    }}
+                  >
+                    ⚔️ 发起兵棋推演
+                  </button>
+                </div>
+              </div>
             </div>
           ))}
         </div>
@@ -169,7 +273,7 @@ export function FormationAnalysis({ gaps: propGaps }: Props) {
                 letterSpacing: 0.2,
               }}
             >
-              基于 12 位专家批注 · 87 场会议 · 34 个心智模型 · 第 {(seed % 3) + 1}/3 组
+              基于本工作区真实会议记录与跨议题心智模型组合 · 第 {(seed % 3) + 1}/3 组
             </span>
             <button
               onClick={reroll}
@@ -229,7 +333,7 @@ export function FormationAnalysis({ gaps: propGaps }: Props) {
                 borderRadius: 4,
               }}
             >
-              无候选。先 seed: cd api && npm run ceo:seed-demo
+              暂无灵光候选 — 需先积累足够会议记录并运行 war-room-spark 分析。
             </div>
           )}
 

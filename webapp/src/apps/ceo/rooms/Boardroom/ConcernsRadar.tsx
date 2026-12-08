@@ -1,8 +1,7 @@
-// Boardroom · ① 董事关切雷达
-// 5 维雷达 SVG (退出路径 / 基金节奏 / 人才流失 / 合规风险 / LP 关系)
-// 来源: 07-archive/会议纪要 (20260501)/boardroom.html .radar block
+// Boardroom · ① 董事关切雷达 + 董事名单维护 + 关切状态流转（已回应 / 归档）
+// 移除了写死的 PE 基金 5 维示意多边形，改用真实按董事聚合的关切分布条，并打通董事 CRUD 与关切闭环。
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DIRECTOR_CARDS, type DirectorCard } from './_boardroomFixtures';
 import { EmptyHint } from '../_shared/DataState';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
@@ -15,190 +14,438 @@ interface ApiConcern {
   director_name: string | null;
   director_role: string | null;
   topic: string;
-  status: string;
+  status: 'pending' | 'answered' | 'superseded' | string;
   raised_count: number;
   raised_at: string | null;
 }
 
-interface Props {
-  cards?: DirectorCard[];
+interface DirectorItem {
+  id: string;
+  name: string;
+  role: string | null;
+  weight: number | string;
 }
 
-/** 把 N 条 concerns 按 director 聚合, 取每位 director 最热那条作为代表 */
-function adaptToCards(items: ApiConcern[]): DirectorCard[] {
+interface RadarGroup {
+  directorId: string;
+  name: string;
+  role: string;
+  topConcernId: string;
+  topStatus: string;
+  pendingCount: number;
+  totalRaised: number;
+  topic: string;
+  warn: boolean;
+  calm: boolean;
+}
+
+interface Props {
+  cards?: DirectorCard[];
+  onChanged?: () => void;
+}
+
+function adaptToGroups(items: ApiConcern[]): RadarGroup[] {
   const byDir = new Map<string, ApiConcern[]>();
   for (const c of items) {
-    const arr = byDir.get(c.director_id) ?? [];
+    const key = c.director_id || 'unknown';
+    const arr = byDir.get(key) ?? [];
     arr.push(c);
-    byDir.set(c.director_id, arr);
+    byDir.set(key, arr);
   }
-  const cards: DirectorCard[] = [];
-  for (const arr of byDir.values()) {
-    arr.sort((a, b) => (b.raised_count ?? 0) - (a.raised_count ?? 0));
+  const groups: RadarGroup[] = [];
+  for (const [directorId, arr] of byDir.entries()) {
+    arr.sort((a, b) => {
+      const pa = a.status === 'pending' ? 1 : 0;
+      const pb = b.status === 'pending' ? 1 : 0;
+      if (pb !== pa) return pb - pa;
+      return (b.raised_count ?? 0) - (a.raised_count ?? 0);
+    });
     const top = arr[0];
     if (!top) continue;
     const totalRaised = arr.reduce((sum, c) => sum + (c.raised_count ?? 1), 0);
-    const isPending = arr.some((c) => c.status === 'pending');
-    const isResolved = arr.every((c) => c.status === 'resolved');
-    cards.push({
-      name: top.director_name ?? '?',
+    const pendingCount = arr.filter((c) => c.status === 'pending').length;
+    const isResolved = arr.every((c) => c.status === 'answered' || c.status === 'superseded');
+    groups.push({
+      directorId,
+      name: top.director_name ?? '匿名董事',
       role: top.director_role ?? '',
-      count: `${totalRaised} 次${isPending ? ' · 未回应' : isResolved ? ' · 已闭环' : ''}`,
-      text: top.topic,
-      warn: isPending && totalRaised >= 2,
+      topConcernId: top.id,
+      topStatus: top.status,
+      pendingCount,
+      totalRaised,
+      topic: top.topic,
+      warn: pendingCount > 0 && totalRaised >= 2,
       calm: isResolved,
     });
   }
-  cards.sort((a, b) => (b.warn ? 1 : 0) - (a.warn ? 1 : 0));
-  return cards.slice(0, 6);
+  groups.sort((a, b) => b.pendingCount - a.pendingCount || b.totalRaised - a.totalRaised);
+  return groups.slice(0, 8);
 }
 
-export function ConcernsRadar({ cards: propCards }: Props) {
+export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
   const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiConcern[] | null>(null);
+  const [counts, setCounts] = useState<{ pending: number; answered: number; superseded: number }>({ pending: 0, answered: 0, superseded: 0 });
+  const [includeResolved, setIncludeResolved] = useState(false);
+  const [directors, setDirectors] = useState<DirectorItem[]>([]);
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editRole, setEditRole] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newRole, setNewRole] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    if (forceMock || (propCards && propCards.length > 0)) return;
+    const baseQ = buildScopeQuery(scopeIds);
+    const sep = baseQ ? '&' : '?';
+    const resParam = includeResolved ? `${sep}includeResolved=1` : '';
+    Promise.all([
+      fetch(`/api/v1/ceo/boardroom/concerns${baseQ}${resParam}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`/api/v1/ceo/boardroom/directors${baseQ}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([cData, dData]) => {
+      setItems(Array.isArray(cData?.items) ? (cData.items as ApiConcern[]) : []);
+      if (cData?.counts) setCounts(cData.counts);
+      setDirectors(Array.isArray(dData?.items) ? (dData.items as DirectorItem[]) : []);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey, forceMock, propCards, includeResolved]);
 
   useEffect(() => {
-    if (forceMock) return;
-    if (propCards && propCards.length > 0) return;   // 父组件已传, 不再 fetch
-    let cancelled = false;
-    fetch(`/api/v1/ceo/boardroom/concerns${buildScopeQuery(scopeIds)}`)
-      .then((r) => r.json())
-      .then((d) => { if (!cancelled) setItems((d?.items as ApiConcern[]) ?? []); })
-      .catch(() => { if (!cancelled) setItems([]); });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock, propCards]);
+    load();
+  }, [load]);
 
-  const cards = useMemo<DirectorCard[]>(() => {
-    if (propCards && propCards.length > 0) return propCards;
-    if (forceMock) return DIRECTOR_CARDS;
-    if (!items) return []; // 加载中 / 失败：不再用示例董事占位
-    if (items.length === 0) return [];
-    return adaptToCards(items);
+  const handleConcernStatus = async (id: string, status: 'answered' | 'superseded') => {
+    setBusyId(id);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/v1/ceo/boardroom/concerns/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) throw new Error('更新失败');
+      setNotice(status === 'answered' ? '已标记该关切为「已回应」' : '已归档该关切');
+      load();
+      onChanged?.();
+    } catch (e: any) {
+      setNotice(`操作失败：${e?.message ?? '请稍后重试'}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveDirector = async (id: string) => {
+    if (!editName.trim()) return;
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/v1/ceo/boardroom/directors/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: editName.trim(), role: editRole.trim() || null }),
+      });
+      if (res.ok) {
+        setEditingId(null);
+        setNotice(`已更新董事「${editName.trim()}」`);
+        load();
+        onChanged?.();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAddDirector = async () => {
+    if (!newName.trim()) return;
+    setBusyId('new');
+    try {
+      const res = await fetch('/api/v1/ceo/boardroom/directors', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newName.trim(), role: newRole.trim() || null }),
+      });
+      if (res.ok) {
+        setNewName('');
+        setNewRole('');
+        setNotice(`已新增汇报对象「${newName.trim()}」`);
+        load();
+        onChanged?.();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteDirector = async (id: string, name: string) => {
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/v1/ceo/boardroom/directors/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) {
+        setNotice(`已删除「${name}」`);
+        load();
+        onChanged?.();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const groups = useMemo<RadarGroup[]>(() => {
+    if (propCards && propCards.length > 0) {
+      return propCards.map((c, i) => ({
+        directorId: `prop-${i}`,
+        name: c.name,
+        role: c.role,
+        topConcernId: '',
+        topStatus: c.calm ? 'answered' : 'pending',
+        pendingCount: c.calm ? 0 : 1,
+        totalRaised: 1,
+        topic: c.text,
+        warn: Boolean(c.warn),
+        calm: Boolean(c.calm),
+      }));
+    }
+    if (forceMock) {
+      return DIRECTOR_CARDS.map((c, i) => ({
+        directorId: `mock-${i}`,
+        name: c.name,
+        role: c.role,
+        topConcernId: '',
+        topStatus: c.calm ? 'answered' : 'pending',
+        pendingCount: c.calm ? 0 : 2,
+        totalRaised: 2,
+        topic: c.text,
+        warn: Boolean(c.warn),
+        calm: Boolean(c.calm),
+      }));
+    }
+    if (!items || items.length === 0) return [];
+    return adaptToGroups(items);
   }, [propCards, forceMock, items]);
-  if (cards.length === 0) {
-    return <EmptyHint>{items === null ? '加载中…' : '暂无董事关切记录'}</EmptyHint>;
-  }
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 18 }}>
-      <div style={{ width: 320, height: 280 }}>
-        <svg viewBox="0 0 320 280" style={{ width: '100%', height: '100%' }}>
-          <g transform="translate(160 140)">
-            <circle r="100" fill="none" stroke="rgba(212,168,75,0.15)" strokeWidth="0.8" />
-            <circle r="70" fill="none" stroke="rgba(212,168,75,0.12)" strokeWidth="0.8" />
-            <circle r="40" fill="none" stroke="rgba(212,168,75,0.1)" strokeWidth="0.8" />
-            <g stroke="rgba(212,168,75,0.18)" strokeWidth="0.8">
-              <line x1="0" y1="0" x2="0" y2="-100" />
-              <line x1="0" y1="0" x2="95" y2="-31" />
-              <line x1="0" y1="0" x2="59" y2="81" />
-              <line x1="0" y1="0" x2="-59" y2="81" />
-              <line x1="0" y1="0" x2="-95" y2="-31" />
-            </g>
-            <polygon
-              points="0,-90 76,-25 35,48 -47,65 -85,-28"
-              fill="rgba(212,168,75,0.18)"
-              stroke="#D4A84B"
-              strokeWidth="1.5"
-            />
-            <g fill="#D4A84B">
-              <circle cx="0" cy="-90" r="3.5" />
-              <circle cx="76" cy="-25" r="3.5" />
-              <circle cx="35" cy="48" r="3.5" />
-              <circle cx="-47" cy="65" r="3.5" />
-              <circle cx="-85" cy="-28" r="3.5" />
-            </g>
-            <polygon
-              points="0,-65 60,-20 30,42 -38,52 -65,-22"
-              fill="none"
-              stroke="rgba(140,130,117,0.6)"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
-            <g
-              fontFamily="var(--mono)"
-              fontSize="9"
-              fill="rgba(240,232,214,0.7)"
-              letterSpacing="0.1em"
-            >
-              <text x="0" y="-110" textAnchor="middle">退出路径</text>
-              <text x="105" y="-30" textAnchor="start">基金节奏</text>
-              <text x="42" y="68" textAnchor="start">人才流失</text>
-              <text x="-50" y="82" textAnchor="end">合规风险</text>
-              <text x="-105" y="-30" textAnchor="end">LP 关系</text>
-            </g>
-            <circle r="2" fill="#D4A84B" />
-          </g>
-          <g
-            fontFamily="var(--mono)"
-            fontSize="8"
-            fill="rgba(240,232,214,0.42)"
-            letterSpacing="0.1em"
-          >
-            <line x1="20" y1="265" x2="40" y2="265" stroke="#D4A84B" strokeWidth="1.5" />
-            <text x="46" y="268">本季</text>
-            <line
-              x1="100" y1="265" x2="120" y2="265"
-              stroke="rgba(140,130,117,0.6)" strokeWidth="1" strokeDasharray="3 3"
-            />
-            <text x="126" y="268">上季</text>
-            {!forceMock && <text x="300" y="268" textAnchor="end">示意 · 非实测</text>}
-          </g>
-        </svg>
-      </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {cards.map((d, i) => (
-          <div
-            key={i}
+  const maxCount = Math.max(1, ...groups.map((g) => g.pendingCount || g.totalRaised));
+
+  return (
+    <div>
+      {/* 顶部控制栏：待回应/全部切换 + 董事名单维护 */}
+      {!forceMock && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 11.5 }}>
+            <button
+              type="button"
+              onClick={() => setIncludeResolved(false)}
+              style={{
+                padding: '3px 9px',
+                borderRadius: 4,
+                border: `1px solid ${!includeResolved ? '#D4A84B' : 'rgba(212,168,75,0.25)'}`,
+                background: !includeResolved ? 'rgba(212,168,75,0.18)' : 'transparent',
+                color: '#F0E8D6',
+                fontSize: 11,
+                cursor: 'pointer',
+              }}
+            >
+              待回应 ({counts.pending})
+            </button>
+            <button
+              type="button"
+              onClick={() => setIncludeResolved(true)}
+              style={{
+                padding: '3px 9px',
+                borderRadius: 4,
+                border: `1px solid ${includeResolved ? '#D4A84B' : 'rgba(212,168,75,0.25)'}`,
+                background: includeResolved ? 'rgba(212,168,75,0.18)' : 'transparent',
+                color: 'rgba(240,232,214,0.8)',
+                fontSize: 11,
+                cursor: 'pointer',
+              }}
+            >
+              全部 (已回应 {counts.answered} · 归档 {counts.superseded})
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setManagerOpen((v) => !v)}
             style={{
-              padding: '10px 12px',
-              background: d.warn
-                ? 'rgba(212,168,75,0.08)'
-                : d.calm
-                ? 'rgba(140,130,117,0.05)'
-                : 'rgba(0,0,0,0.15)',
-              border: d.warn ? '1px solid rgba(212,168,75,0.4)' : '1px solid rgba(140,130,117,0.2)',
-              borderLeft: d.warn ? '3px solid #D4A84B' : '3px solid rgba(140,130,117,0.4)',
-              borderRadius: '0 3px 3px 0',
+              padding: '3px 10px',
+              borderRadius: 4,
+              border: '1px solid rgba(212,168,75,0.45)',
+              background: managerOpen ? 'rgba(212,168,75,0.22)' : 'transparent',
+              color: '#D4A84B',
+              fontSize: 11,
+              cursor: 'pointer',
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'baseline',
-                marginBottom: 4,
-              }}
+            {managerOpen ? '收起名单维护' : `维护董事/汇报对象 (${directors.length})`}
+          </button>
+        </div>
+      )}
+
+      {notice && (
+        <div style={{ marginBottom: 10, padding: '6px 10px', borderRadius: 4, background: 'rgba(106,154,92,0.16)', border: '1px solid rgba(106,154,92,0.45)', color: '#A6CC9A', fontSize: 11.5 }}>
+          {notice}
+        </div>
+      )}
+
+      {/* 董事/汇报对象维护面板（可一键把 Demo 占位人名改成真实汇报对象） */}
+      {managerOpen && (
+        <div style={{ marginBottom: 14, padding: '12px 14px', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(212,168,75,0.3)', borderRadius: 4 }}>
+          <div style={{ fontSize: 12, color: '#D4A84B', marginBottom: 8 }}>
+            维护真实董事 / 汇报对象（改名会保留既有会议关切记录）
+          </div>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+            <input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="新增姓名（如：某董事长 / 投委会）"
+              style={{ flex: 1, padding: '5px 8px', borderRadius: 3, border: '1px solid rgba(212,168,75,0.3)', background: '#1A1410', color: '#F0E8D6', fontSize: 12 }}
+            />
+            <input
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value)}
+              placeholder="角色（如：董事长 / 投资人）"
+              style={{ width: 130, padding: '5px 8px', borderRadius: 3, border: '1px solid rgba(212,168,75,0.3)', background: '#1A1410', color: '#F0E8D6', fontSize: 12 }}
+            />
+            <button
+              type="button"
+              disabled={busyId === 'new' || !newName.trim()}
+              onClick={() => void handleAddDirector()}
+              style={{ padding: '5px 12px', borderRadius: 3, border: 'none', background: '#D4A84B', color: '#1A1410', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
             >
-              <span style={{ fontFamily: 'var(--serif)', fontSize: 13.5, color: '#F0E8D6' }}>
-                <b>{d.name}</b>
-                <span style={{ opacity: 0.6, marginLeft: 6 }}>· {d.role}</span>
-              </span>
-              <span
-                style={{
-                  fontFamily: 'var(--mono)',
-                  fontSize: 10,
-                  color: d.warn ? '#D4A84B' : 'rgba(240,232,214,0.55)',
-                }}
-              >
-                {d.count}
-              </span>
+              + 添加
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {directors.map((d) => (
+              <div key={d.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '5px 8px', background: 'rgba(212,168,75,0.05)', borderRadius: 3, fontSize: 12 }}>
+                {editingId === d.id ? (
+                  <>
+                    <input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      style={{ flex: 1, padding: '3px 6px', borderRadius: 3, border: '1px solid #D4A84B', background: '#1A1410', color: '#F0E8D6', fontSize: 12 }}
+                    />
+                    <input
+                      value={editRole}
+                      onChange={(e) => setEditRole(e.target.value)}
+                      placeholder="角色"
+                      style={{ width: 110, padding: '3px 6px', borderRadius: 3, border: '1px solid #D4A84B', background: '#1A1410', color: '#F0E8D6', fontSize: 12 }}
+                    />
+                    <button type="button" onClick={() => void handleSaveDirector(d.id)} style={{ padding: '2px 8px', borderRadius: 3, border: 'none', background: '#D4A84B', color: '#1A1410', fontSize: 11, cursor: 'pointer' }}>保存</button>
+                    <button type="button" onClick={() => setEditingId(null)} style={{ padding: '2px 8px', borderRadius: 3, border: '1px solid rgba(240,232,214,0.3)', background: 'transparent', color: '#F0E8D6', fontSize: 11, cursor: 'pointer' }}>取消</button>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      <b>{d.name}</b>
+                      {d.role && <span style={{ opacity: 0.6, marginLeft: 6 }}>· {d.role}</span>}
+                    </span>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() => { setEditingId(d.id); setEditName(d.name); setEditRole(d.role ?? ''); }}
+                        style={{ padding: '2px 8px', borderRadius: 3, border: '1px solid rgba(212,168,75,0.35)', background: 'transparent', color: '#D4A84B', fontSize: 11, cursor: 'pointer' }}
+                      >
+                        改名/角色
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === d.id}
+                        onClick={() => void handleDeleteDirector(d.id, d.name)}
+                        style={{ padding: '2px 8px', borderRadius: 3, border: '1px solid rgba(196,106,80,0.4)', background: 'transparent', color: '#FFB89A', fontSize: 11, cursor: 'pointer' }}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {groups.length === 0 ? (
+        <EmptyHint>{items === null ? '加载中…' : '当前筛选下没有待回应的董事关切'}</EmptyHint>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {/* 真实关切分布条（替代原 PE 基金写死多边形） */}
+          <div style={{ padding: '10px 12px', background: 'rgba(212,168,75,0.04)', border: '1px solid rgba(212,168,75,0.16)', borderRadius: 4 }}>
+            <div style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: 'rgba(240,232,214,0.55)', marginBottom: 8 }}>
+              按人物汇总待回应关切分布（实测）
             </div>
-            <div
-              style={{
-                fontSize: 12,
-                color: 'rgba(240,232,214,0.75)',
-                lineHeight: 1.55,
-                fontStyle: 'italic',
-              }}
-            >
-              {d.text}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {groups.map((g) => (
+                <div key={g.directorId} style={{ display: 'grid', gridTemplateColumns: '90px 1fr 54px', gap: 8, alignItems: 'center', fontSize: 11.5 }}>
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: '#F0E8D6' }}>{g.name}</span>
+                  <div style={{ height: 6, background: 'rgba(240,232,214,0.08)', borderRadius: 3, overflow: 'hidden' }}>
+                    <div style={{ width: `${Math.max(6, ((g.pendingCount || g.totalRaised) / maxCount) * 100)}%`, height: '100%', background: g.warn ? '#D4A84B' : '#8C8275', borderRadius: 3 }} />
+                  </div>
+                  <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: g.warn ? '#D4A84B' : 'rgba(240,232,214,0.55)', textAlign: 'right' }}>
+                    {g.pendingCount} 待办
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
-        ))}
-      </div>
+
+          {/* 关切卡片 + 就地回应/归档 */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {groups.map((d) => (
+              <div
+                key={d.directorId}
+                style={{
+                  padding: '10px 12px',
+                  background: d.warn
+                    ? 'rgba(212,168,75,0.08)'
+                    : d.calm
+                    ? 'rgba(140,130,117,0.05)'
+                    : 'rgba(0,0,0,0.15)',
+                  border: d.warn ? '1px solid rgba(212,168,75,0.4)' : '1px solid rgba(140,130,117,0.2)',
+                  borderLeft: d.warn ? '3px solid #D4A84B' : '3px solid rgba(140,130,117,0.4)',
+                  borderRadius: '0 3px 3px 0',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4, gap: 8 }}>
+                  <span style={{ fontFamily: 'var(--serif)', fontSize: 13.5, color: '#F0E8D6' }}>
+                    <b>{d.name}</b>
+                    {d.role && <span style={{ opacity: 0.6, marginLeft: 6 }}>· {d.role}</span>}
+                  </span>
+                  <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: d.warn ? '#D4A84B' : 'rgba(240,232,214,0.55)' }}>
+                    {d.totalRaised} 次 · {d.calm ? '已闭环' : `${d.pendingCount} 待回应`}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: 'rgba(240,232,214,0.78)', lineHeight: 1.55, fontStyle: 'italic' }}>
+                  {d.topic}
+                </div>
+                {!forceMock && d.topConcernId && d.topStatus === 'pending' && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 8 }}>
+                    <button
+                      type="button"
+                      disabled={busyId === d.topConcernId}
+                      onClick={() => void handleConcernStatus(d.topConcernId, 'answered')}
+                      style={{ padding: '2px 8px', fontSize: 11, borderRadius: 3, border: '1px solid rgba(106,154,92,0.5)', background: 'rgba(106,154,92,0.14)', color: '#A6CC9A', cursor: 'pointer' }}
+                    >
+                      ✓ 标记已回应
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === d.topConcernId}
+                      onClick={() => void handleConcernStatus(d.topConcernId, 'superseded')}
+                      style={{ padding: '2px 8px', fontSize: 11, borderRadius: 3, border: '1px solid rgba(240,232,214,0.25)', background: 'transparent', color: 'rgba(240,232,214,0.65)', cursor: 'pointer' }}
+                    >
+                      归档
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
