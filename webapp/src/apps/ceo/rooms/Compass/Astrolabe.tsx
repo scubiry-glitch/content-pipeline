@@ -42,6 +42,12 @@ export function Astrolabe({ nodes = COMPASS_NODES }: { nodes?: Star[] }) {
   });
   const sparse = sectors.every(s => s.stars.length <= 2);
   const current = stars.find(s => s.key === picked);
+  // Use the open corners for a named landmark in each sector of a dense dial.
+  const callouts = [
+    { kind: 'main', x: 12, y: 40, endX: 140, endY: 74 },
+    { kind: 'branch', x: 8, y: 350, endX: 132, endY: 348 },
+    { kind: 'drift', x: 462, y: 405, endX: 460, endY: 415 },
+  ] as const;
   return <div className="astro-layout">
     <div className="astro-dial">
       <svg viewBox="0 0 600 500" role="group" aria-label="战略星盘，北方为主线，东西为支线，南方为漂移">
@@ -53,11 +59,22 @@ export function Astrolabe({ nodes = COMPASS_NODES }: { nodes?: Star[] }) {
           <text x="300" y="24">N · 主线</text><text x="567" y="254">E</text>
           <text x="300" y="482">S · 漂移</text><text x="32" y="254">W</text>
         </g>
+        {!sparse && callouts.map(({ kind, x, y, endX, endY }) => {
+          const distance = (s: { x: number; y: number }) => Math.hypot(s.x - endX, s.y - endY);
+          const nearest = stars.filter(s => s.kind === kind).sort((a, b) => distance(a) - distance(b))[0];
+          if (!nearest) return null;
+          return <g key={kind} className={'astro-callout ' + kind} onClick={() => setPicked(nearest.key)} aria-hidden="true">
+            <title>{nearest.name}</title>
+            <line x1={nearest.x} y1={nearest.y} x2={endX} y2={endY} stroke="var(--star-ink)" opacity=".5" />
+            <foreignObject x={x} y={y} width="127" height="48"><div className="astro-label">{nearest.name}</div></foreignObject>
+          </g>;
+        })}
         <circle cx="300" cy="250" r="32" fill="#fff" stroke="#3E6E8C" strokeWidth="1.8" />
         <g className={'astro-needle' + (current ? ' pointed' : '')} style={current ? { transform: 'rotate(' + current.angle + 'deg)' } : undefined}>
           <path d="M300 245V170" fill="none" stroke="#3E6E8C" strokeWidth="2.5" strokeLinecap="round" />
         </g>
         <circle cx="300" cy="250" r="4" fill="#3E6E8C" />
+        <text x="300" y="241" textAnchor="middle" fill="#526875" fontFamily="var(--mono)" fontSize="8" letterSpacing="2">YOU</text>
         <text x="300" y="267" textAnchor="middle" fill="#3E6E8C" fontFamily="var(--serif)" fontStyle="italic" fontSize="13">CEO</text>
         {stars.map((s, i) => {
           const radius = sparse ? (s.kind === 'main' ? 22 : 18) : 14;

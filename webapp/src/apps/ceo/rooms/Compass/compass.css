@@ -74,7 +74,8 @@
 .astro-layout .main { --star-ink: #305873; --star-fill: #b0c6d4; }
 .astro-layout .branch { --star-ink: #785a21; --star-fill: #e7d5a9; }
 .astro-layout .drift { --star-ink: #964d40; --star-fill: #e8c8bf; }
-.astro-star { cursor: pointer; }
+.astro-star, .astro-callout { cursor: pointer; }
+.astro-callout .astro-label { text-align: start; }
 .astro-marker { fill: var(--star-fill); stroke: var(--star-ink); stroke-width: 1.5; }
 .astro-star.drift .astro-marker { stroke-dasharray: 3 3; }
 .astro-halo { fill: none; stroke: var(--star-ink); stroke-width: 1.5; }
