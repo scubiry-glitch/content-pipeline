@@ -92,6 +92,13 @@ describe('P1.7 · OpenAPI v1 契约快照锁定', () => {
           "/api/v1/ceo/planning/items/{key}",
           "/api/v1/ceo/planning/export",
           "/api/v1/ceo/planning/push/feishu",
+          "/api/v1/knowledge/graph",
+          "/api/v1/knowledge/storylines",
+          "/api/v1/knowledge/storylines/{id}",
+          "/api/v1/knowledge/pivot",
+          "/api/v1/knowledge/timeline",
+          "/api/v1/knowledge/nodes",
+          "/api/v1/knowledge/nodes/{id}",
         ],
         "schemas": [
           "ViewMeta",

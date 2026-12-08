@@ -1,3 +1,5 @@
+import { knowledgeViewPaths } from './knowledgeSchema.js';
+
 // api/src/routes/v1/schema.ts
 // /api/v1 稳定契约 OpenAPI 3.1 定义（ADR-006 P1.7，由快照测试锁定结构）
 
@@ -317,5 +319,6 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    ...knowledgeViewPaths,
   },
 } as const;

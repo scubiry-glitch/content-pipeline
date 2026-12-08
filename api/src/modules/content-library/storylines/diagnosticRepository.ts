@@ -6,7 +6,7 @@ import { loadRoutingInputs } from './routingInputs.js';
 import { planSubjectRoutes, routeKey, type RoutingCandidate } from './ruleRouting.js';
 
 /** Diagnosis reads the exact evidence projection shown by A2.3, including manual edits and split views. */
-export async function readStorylineDiagnostics(
+export async function readDiagnosedAggregation(
   db: StorylineQueryClient,
   ws: string,
   scope: string | null,
@@ -52,5 +52,16 @@ export async function readStorylineDiagnostics(
       members: line.members.map((member) => evidence.get(sourceKey(member))!),
     };
   });
-  return { ...diagnoseGrowth(lines, routes, now), gate: inputs.gate };
+  return { inputs, view, catalog, diagnostics: diagnoseGrowth(lines, routes, now) };
+}
+
+export async function readStorylineDiagnostics(
+  db: StorylineQueryClient,
+  ws: string,
+  scope: string | null,
+  now = new Date(),
+  sources?: readonly RoutingCandidate['kind'][],
+) {
+  const { inputs, diagnostics } = await readDiagnosedAggregation(db, ws, scope, now, sources);
+  return { ...diagnostics, gate: inputs.gate };
 }
