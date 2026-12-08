@@ -1,4 +1,5 @@
 import { identifiableName } from '../../../meeting-notes/review/participantLane.js';
+import { isLikelyNonPerson } from '../../../meeting-notes/parse/participantExtractor.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
 import type { DatabaseAdapter } from '../../types.js';
 import { businessMeeting } from '../meetingEvidence.js';
@@ -41,11 +42,12 @@ export async function getAtlasTensionGrid(db: DatabaseAdapter, workspaceId: stri
        FROM links JOIN visible t ON t.id = links.id
        JOIN mn_scopes s ON s.id = links.project_id
        JOIN mn_people p ON p.id = ANY(t.between_ids) AND p.workspace_id = t.workspace_id
+                        AND (p.metadata->>'is_person') IS DISTINCT FROM 'false'
       GROUP BY s.id, s.name, p.id, p.canonical_name
       ORDER BY count DESC, s.id, p.id`, [workspaceId],
   );
-  // Anonymous labels are local to a meeting and cannot identify a person across projects.
-  return { cells: rows.filter(row => identifiableName(row.personName)) };
+  // Older rosters can contain document headings and meeting-local speaker numbers.
+  return { cells: rows.filter(row => identifiableName(row.personName) && !isLikelyNonPerson(row.personName)) };
 }
 
 export async function getAtlasTensionRecords(
@@ -57,7 +59,8 @@ export async function getAtlasTensionRecords(
             t.meeting_date AS "meetingDate", COUNT(*) OVER ()::int AS total
        FROM visible t
        ${cell ? `JOIN links ON links.id = t.id AND links.project_id = $2::uuid
-                 JOIN mn_people p ON p.id = $3::uuid AND p.id = ANY(t.between_ids) AND p.workspace_id = t.workspace_id` : ''}
+                 JOIN mn_people p ON p.id = $3::uuid AND p.id = ANY(t.between_ids) AND p.workspace_id = t.workspace_id
+                                  AND (p.metadata->>'is_person') IS DISTINCT FROM 'false'` : ''}
       ORDER BY t.meeting_date DESC NULLS LAST, t.meeting_id, t.id
       LIMIT 5`, cell ? [workspaceId, cell.projectId, cell.personId] : [workspaceId],
   );
