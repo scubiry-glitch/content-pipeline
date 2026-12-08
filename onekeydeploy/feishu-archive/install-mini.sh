@@ -18,17 +18,19 @@ case "${1:-}" in
     for f in sync.py bella_jobs.py manage.py broker.py; do copy "$f"; done
     node "$here/build-worker.cjs" "$runtime/worker.tar.gz"
     ;;
-  clearance)
+  clearance|writer|publisher)
     test -f "$2"  # Env file for the Mac mini's local author, never copied to laptop.
     node - "$here" "$runtime" "$1" <<'JS'
 const path=require('node:path'),fs=require('node:fs');
 const req=require('node:module').createRequire(path.resolve(process.argv[2],'../../api/package.json'));
 const build=require('node:module').createRequire(req.resolve('tsx'))('esbuild');
-const name='public-check';
+const files=process.argv[4]==='clearance'?['public-check']:['public-check','write-result'];
+for (const name of files) {
   const out=path.join(process.argv[3],name+'.cjs');
   build.buildSync({entryPoints:[path.join(process.argv[2],name+'.ts')],outfile:out+'.new',bundle:true,
     nodePaths:[path.resolve(process.argv[2],'../../api/node_modules')],platform:'node',format:'cjs',target:'node22',external:['pg-native']});
   fs.renameSync(out+'.new',out);
+}
 JS
     /usr/bin/python3 - "$runtime/local-db.json" "$(command -v node)" "$2" <<'PYCFG'
 import sys,json
@@ -38,6 +40,9 @@ tmp.write_text(json.dumps({'node':sys.argv[2],'env':str(Path(sys.argv[3]).resolv
 tmp.replace(p)
 PYCFG
     copy bella_jobs.py
+    if [ "$1" != publisher ]; then exit 0; fi
+    copy publish.py
+    /usr/bin/python3 "$here/launchd_agent.py" publish 60 "$runtime" /usr/bin/python3 "$runtime/publish.py" "$(command -v node)" "$2"
     ;;
-  *) echo "Expected sync | broker <holds-json> | clearance <local-env-file>" >&2; exit 2 ;;
+  *) echo "Expected sync | broker <holds-json> | clearance <local-env-file> | publisher <local-env-file>" >&2; exit 2 ;;
 esac
