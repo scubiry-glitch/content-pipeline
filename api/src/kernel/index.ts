@@ -5,3 +5,4 @@ export * from './events/index.js';
 export * from './contracts/index.js';
 export * from './wiki/index.js';
 export * from './egress/index.js';
+export * from './registry/index.js';
