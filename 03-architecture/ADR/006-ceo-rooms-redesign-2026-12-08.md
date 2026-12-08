@@ -56,5 +56,5 @@
 | P5-4 作战室「事前验尸」 | ✅ 已完成 | `24e2f0ff` | `ceo_war_room_premortems`（迁移 016），真实库高分歧决策场实跑通过 |
 | P5-5 董事会「口径一致性审查」 | ✅ 已完成 | `37a8fb69` | `ceo_boardroom_consistency`（迁移 017），真实库实跑通过 |
 | P5-6 阳台「三个问题」 | ✅ 已完成 | `3784c016` | `ceo_balcony_three_questions`（迁移 018），填补阳台真实模式空白 |
-| 驾驶舱闭环（主页 × 规划台） | ✅ 已完成 | 本次提交 | `/api/v1/ceo/rooms/pulse` 驱动 CEO 主页（去硬编码假数）与规划台「六室待决挑战」一键入议程 |
-| P6 随改随迁 | 🔄 滚动进行 | — | 新功能规划台已在 `webapp/src/apps/ceo/planning/`，其余房间按后续改版逐步迁移 |
+| 驾驶舱闭环（主页 × 规划台） | ✅ 已完成 | `815fed08` | `/api/v1/ceo/rooms/pulse` 驱动 CEO 主页（去硬编码假数）与规划台「六室待决挑战」一键入议程 |
+| P6 随改随迁 | ✅ 已完成 | 本次提交 | 全部 6 个房间 + `_shared` + `CEOHomePane` 已从 `prototype/ceo/internal/` 迁移至 `webapp/src/apps/ceo/` |

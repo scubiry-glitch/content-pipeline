@@ -3,7 +3,7 @@
  * （webapp/.../rooms/_shared/roomPanels.ts）
  */
 import { describe, it, expect } from 'vitest';
-import { timePanelsEnabled, visiblePanels } from '../../../../webapp/src/prototype/ceo/internal/rooms/_shared/roomPanels.js';
+import { timePanelsEnabled, visiblePanels } from '../../../../webapp/src/apps/ceo/rooms/_shared/roomPanels.js';
 
 describe('roomPanels', () => {
   it('时间面板：默认关；VITE_CEO_TIME_PANELS=1 或 mock 模式开', () => {
