@@ -54,6 +54,7 @@ WHERE src.raw_label IS NOT NULL
   AND src.raw_label <> ''
   AND src.normalized_label IS NOT NULL
   AND src.normalized_label <> ''
+ORDER BY src.meeting_id, src.normalized_label, src.role NULLS LAST, src.raw_label
 ON CONFLICT (meeting_id, normalized_label)
 DO UPDATE SET
   raw_label = EXCLUDED.raw_label,
@@ -64,7 +65,7 @@ DO UPDATE SET
 INSERT INTO mn_meeting_participants (
   meeting_id, raw_label, normalized_label, label_kind, status, confirmed_person_id, confirmed_at, metadata
 )
-SELECT
+SELECT DISTINCT ON (a.id, trim(regexp_replace(e.key, '[（(][^）)]*[)）]', '', 'g')))
   a.id,
   e.key,
   trim(regexp_replace(e.key, '[（(][^）)]*[)）]', '', 'g')),
@@ -79,6 +80,7 @@ SELECT
 FROM assets a
 CROSS JOIN LATERAL jsonb_each_text(COALESCE(a.metadata->'participantOverrides', '{}'::jsonb)) e
 WHERE e.value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+ORDER BY a.id, trim(regexp_replace(e.key, '[（(][^）)]*[)）]', '', 'g')), e.key
 ON CONFLICT (meeting_id, normalized_label)
 DO UPDATE SET
   confirmed_person_id = EXCLUDED.confirmed_person_id,

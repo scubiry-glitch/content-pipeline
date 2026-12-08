@@ -38,7 +38,13 @@ import { autoMatchAndBindScopes } from './scopeMatcher.js';
 import { parseMeeting } from '../parse/meetingParser.js';
 import { emitProgress, emitTerminal } from './runStreamRegistry.js';
 import { resolveWorkspaceSlug, resolveWikiRoot } from '../../../lib/wikiRoot.js';
+import {
+  resetBellaUsage,
+  takeBellaUsage,
+  withRunArchive,
+} from '../../../lib/archiveBatch.js';
 import { PersonRoster } from './personRoster.js';
+import { readRunDiagnostics } from './runDiagnostics.js';
 
 interface QueuePayload {
   runId: string;
@@ -821,112 +827,18 @@ export class RunEngine {
     return r.rows.map((row: any) => row.meeting_id);
   }
 
+  /** 2026-12-08 · MN_RUN_CONCURRENCY 热更新：安全动态调整执行并发（只提高/降低上限，不动在途 run） */
+  setRunConcurrency(n: number): void {
+    this.queue.setConcurrency(n);
+    console.log(`[RunEngine] run concurrency set to ${this.queue.stats().concurrency}`);
+  }
+
   /**
    * F4 · 运维诊断快照：把 in-memory queue + DB 状态打包返回
    * 用法：GET /api/v1/meeting-notes/runs/_diagnostics
    */
-  async getDiagnostics(): Promise<{
-    workerId: string;
-    queue: { pending: number; running: number; concurrency: number };
-    /** F5 · 内存队列里 pending items 的实际成分（dedupe 后 id → 出现次数）+ db 状态对照 */
-    queuePending?: Array<{
-      id: string;
-      enqueuedAt: number;
-      ageMs: number;
-      dbState?: string | null;
-    }>;
-    dbStateBreakdown: Array<{ state: string; n: number }>;
-    activeRuns: Array<{
-      id: string;
-      axis: string;
-      worker_id: string | null;
-      started_at: string | null;
-      heartbeat_age_s: number | null;
-      currentStep: string | null;
-    }>;
-    staleQueued: Array<{
-      id: string;
-      axis: string;
-      created_at: string;
-      age_s: number;
-    }>;
-  }> {
-    const queueStats = this.queue.stats();
-    const peekItems = this.queue.peek(50);
-
-    const breakdownR = await this.deps.db.query(
-      `SELECT state, count(*)::int AS n
-         FROM mn_runs
-        WHERE created_at > NOW() - INTERVAL '24 hours'
-        GROUP BY state ORDER BY state`,
-    );
-
-    const activeR = await this.deps.db.query(
-      `SELECT id::text, axis, worker_id,
-              started_at::text AS started_at,
-              EXTRACT(EPOCH FROM (NOW() - last_heartbeat_at))::int AS heartbeat_age_s,
-              metadata->>'currentStep' AS current_step
-         FROM mn_runs
-        WHERE state = 'running'
-        ORDER BY started_at DESC
-        LIMIT 20`,
-    );
-
-    const staleQR = await this.deps.db.query(
-      `SELECT id::text, axis, created_at::text,
-              EXTRACT(EPOCH FROM (NOW() - created_at))::int AS age_s
-         FROM mn_runs
-        WHERE state = 'queued'
-          AND created_at < NOW() - INTERVAL '5 minutes'
-        ORDER BY created_at ASC
-        LIMIT 20`,
-    );
-
-    // F5 · 把 peek 出的内存 pending items 跟 DB state 对照，让运维一眼看出有多少是 stale
-    let queuePending: Array<{ id: string; enqueuedAt: number; ageMs: number; dbState?: string | null }> = peekItems.map((p) => ({
-      id: p.id,
-      enqueuedAt: p.enqueuedAt,
-      ageMs: p.ageMs,
-    }));
-    if (peekItems.length > 0) {
-      const ids = peekItems.map((p) => p.id);
-      try {
-        const stateR = await this.deps.db.query(
-          `SELECT id::text, state FROM mn_runs WHERE id = ANY($1::uuid[])`,
-          [ids],
-        );
-        const stateMap = new Map<string, string>(stateR.rows.map((r: any) => [r.id, r.state]));
-        queuePending = peekItems.map((p) => ({
-          id: p.id,
-          enqueuedAt: p.enqueuedAt,
-          ageMs: p.ageMs,
-          dbState: stateMap.get(p.id) ?? null,
-        }));
-      } catch (e) {
-        console.warn('[RunEngine] queuePending dbState lookup failed:', (e as Error).message);
-      }
-    }
-
-    return {
-      workerId: this.workerId,
-      queue: queueStats,
-      queuePending,
-      dbStateBreakdown: breakdownR.rows,
-      activeRuns: activeR.rows.map((r: any) => ({
-        id: r.id,
-        axis: r.axis,
-        worker_id: r.worker_id,
-        started_at: r.started_at,
-        heartbeat_age_s: r.heartbeat_age_s,
-        currentStep: r.current_step,
-      })),
-      staleQueued: staleQR.rows.map((r: any) => ({
-        id: r.id,
-        axis: r.axis,
-        created_at: r.created_at,
-        age_s: r.age_s,
-      })),
-    };
+  getDiagnostics() {
+    return readRunDiagnostics(this.deps.db, this.workerId, this.queue);
   }
 
   async list(filter: {
@@ -985,6 +897,20 @@ export class RunEngine {
          WHERE id = $1 AND state IN ('queued','running')`,
       [id],
     );
+    // 归档审计：取消时若已有 bellaUsage 计数，冲正写回（无正文）
+    try {
+      const bellaUsage = takeBellaUsage(id);
+      if (bellaUsage) {
+        await this.deps.db.query(
+          `UPDATE mn_runs
+              SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('bellaUsage', $2::jsonb)
+            WHERE id = $1::uuid`,
+          [id, JSON.stringify(bellaUsage)],
+        );
+      }
+    } catch (e) {
+      console.warn('[RunEngine] bellaUsage flush on cancel failed:', (e as Error).message);
+    }
     return (r as any).rowCount > 0;
   }
 
@@ -1045,7 +971,28 @@ export class RunEngine {
   // 内部驱动
   // ============================================================
 
+  /**
+   * 2026-12-08 归档批次：claim 前先读 mn_runs.metadata.archiveBatchId，
+   * 用 AsyncLocalStorage 包住整个执行树（per-run 隔离，无进程级可变 runId）。
+   * staged 的所有 LLM 调用（providers/claudeCliLlm）据此判断 429/529 降级政策，
+   * 并把 bellaUsage 审计记到本 run 名下。
+   */
   private async execute(payload: QueuePayload): Promise<void> {
+    let archiveBatchId: string | null = null;
+    try {
+      const r = await this.deps.db.query(
+        `SELECT metadata->>'archiveBatchId' AS batch_id FROM mn_runs WHERE id = $1::uuid`,
+        [payload.runId],
+      );
+      archiveBatchId = (r.rows[0] as { batch_id?: string } | undefined)?.batch_id ?? null;
+    } catch (e) {
+      // 读不到就视为无批次 → 降级政策整体失效（安全默认）
+      console.warn('[RunEngine] read archiveBatchId failed:', (e as Error).message);
+    }
+    return withRunArchive({ runId: payload.runId, archiveBatchId }, () => this.executeClaimed(payload));
+  }
+
+  private async executeClaimed(payload: QueuePayload): Promise<void> {
     const startedAt = Date.now();
     // F3 · 标记 worker_id + 初次 heartbeat（也覆盖 resume 路径上 state='queued' 的回切）
     // F5 · 用 RETURNING 确认 UPDATE 命中：若 0 行说明 run 已不是 queued
@@ -1067,6 +1014,8 @@ export class RunEngine {
       return;
     }
     await this.deps.eventBus.publish('mn.run.started', { runId: payload.runId });
+    // 归档审计：run 开始时清一次 bellaUsage 计数（resume/重跑不串上一轮）
+    resetBellaUsage(payload.runId);
 
     // Per-ws wiki vault 路径派生 — 一次 SELECT, 后续所有 wiki 写入都基于此 slug
     // (本函数内 12 处 resolveWikiRoot 调用统一传 { workspaceSlug: runWikiSlug })
@@ -2745,6 +2694,8 @@ export class RunEngine {
       } // end of multi-axis else branch
 
       // Finalize: state=succeeded, progress=100, persist final tokens
+      // 归档审计（2026-12-08）：无正文 bellaUsage —— 真实网关 host、实际执行模型次数、429/529 切换次数
+      const bellaUsage = takeBellaUsage(payload.runId);
       await this.deps.db.query(
         `UPDATE mn_runs
             SET state = 'succeeded', finished_at = NOW(),
@@ -2756,8 +2707,11 @@ export class RunEngine {
                   'outputTokens', $5::int,
                   'llmCalls', $6::int
                 )
+                || CASE WHEN $7::jsonb IS NULL THEN '{}'::jsonb
+                        ELSE jsonb_build_object('bellaUsage', $7::jsonb) END
           WHERE id = $1`,
-        [payload.runId, Date.now() - startedAt, counter.input + counter.output, counter.input, counter.output, counter.calls],
+        [payload.runId, Date.now() - startedAt, counter.input + counter.output, counter.input, counter.output, counter.calls,
+         bellaUsage ? JSON.stringify(bellaUsage) : null],
       );
       // Opt-1 (O1+O2)：把 axis-level errorSamples / parseFailures 聚合到
        // metadata.axisIssues 让前端 / 运维能看到 silent-zero 的原因
@@ -2809,6 +2763,8 @@ export class RunEngine {
       });
     } catch (err) {
       const msg = (err as Error)?.message || String(err);
+      // 归档审计：失败 run 同样冲正 bellaUsage（部分调用可能已成功/切换）
+      const bellaUsageFail = takeBellaUsage(payload.runId);
       await this.deps.db.query(
         `UPDATE mn_runs
             SET state = 'failed', finished_at = NOW(),
@@ -2820,8 +2776,11 @@ export class RunEngine {
                   'outputTokens', $6::int,
                   'llmCalls', $7::int
                 )
+                || CASE WHEN $8::jsonb IS NULL THEN '{}'::jsonb
+                        ELSE jsonb_build_object('bellaUsage', $8::jsonb) END
           WHERE id = $1`,
-        [payload.runId, Date.now() - startedAt, msg, counter.input + counter.output, counter.input, counter.output, counter.calls],
+        [payload.runId, Date.now() - startedAt, msg, counter.input + counter.output, counter.input, counter.output, counter.calls,
+         bellaUsageFail ? JSON.stringify(bellaUsageFail) : null],
       );
       // 策略自动选中的 cp 失败（任何原因）→ 改跑一次 staged；成功入队时跳过下面的 P2 降级
       let autoCpFallback = false;
