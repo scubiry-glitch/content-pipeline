@@ -8,6 +8,7 @@ import { FormationMap } from './FormationMap';
 import { SandboxList } from './SandboxList';
 import { ConflictThermo } from './ConflictThermo';
 import { FormationAnalysis } from './FormationAnalysis';
+import { Premortem } from './Premortem';
 import { useGlobalScope, GlobalScopeFilter } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
 import { FreshnessBadge } from '../_shared/DataState';
@@ -172,6 +173,9 @@ export function WarRoom() {
           margin: '0 auto',
         }}
       >
+        <Block num="⓪ premortem" title="事前验尸 · 假设 6 个月后失败了" meta="被否方案 × 团队冲突 × 异常沉默 · 每周自动" spanFull>
+          <Premortem />
+        </Block>
         <Block num="① formation" title="阵型图 · 作战桌俯视" meta="最新阵型快照" tall>
           <FormationMap />
         </Block>

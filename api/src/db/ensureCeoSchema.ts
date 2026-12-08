@@ -23,6 +23,7 @@ const FILES = [
   '013-say-do-audits.sql',
   '014-blindspot-radars.sql',
   '015-tower-delay-shapes.sql',
+  '016-war-room-premortems.sql',
   '048-ceo-l4-incremental.sql',
   '049-confidentiality-and-egress-audit.sql',
 ] as const;

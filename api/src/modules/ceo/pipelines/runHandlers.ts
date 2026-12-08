@@ -29,6 +29,7 @@ import { wsFilterClause } from '../shared/wsFilter.js';
 import { runSayDoAudit } from '../rooms/compass/sayDoRun.js';
 import { runBlindspotRadar } from '../rooms/situation/blindspotRun.js';
 import { runDelayShape } from '../rooms/tower/delayShapeRun.js';
+import { runPremortem } from '../rooms/war-room/premortemRun.js';
 
 export type CeoAxis = 'g1' | 'g2' | 'g3' | 'g4' | 'g5';
 
@@ -746,6 +747,10 @@ const HANDLERS: Record<string, Handler> = {
   'tower-delay-shape': (deps, run) => run.workspace_id
     ? runDelayShape(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
     : Promise.resolve({ ok: false, result: null, error: '[delay-shape] 缺 workspace_id' }),
+  // 作战室 · 事前验尸（房间标志 AI 功能 P5-4）：workspace 级
+  'war-room-premortem': (deps, run) => run.workspace_id
+    ? runPremortem(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
+    : Promise.resolve({ ok: false, result: null, error: '[premortem] 缺 workspace_id' }),
 
   // ─── Legacy 数字命名 (向后兼容, 通过 metadata.kind 内部分流) ─
   g1: handleG1,
