@@ -3,8 +3,8 @@ import { publish } from '../../../kernel/events/index.js';
 import type { DocumentFormat, DocumentPoint, SignalTier } from './extract.js';
 
 export interface IngestedDocument {
-  id: string; title: string; text: string; format: DocumentFormat; filename: string;
-  source?: string; assetType?: string; tags: string[]; autoTags: string[]; quality: number;
+  id: string; title: string; text: string; format: DocumentFormat | 'md' | 'txt'; filename: string;
+  source?: string; assetType?: string; tags: string[]; autoTags: string[]; quality: number | null;
   embedding: number[]; domain?: string; taxonomyCode?: string; themeId?: string;
   sha256: string; points: DocumentPoint[]; signalTier: SignalTier;
 }
