@@ -19,6 +19,7 @@ import {
 } from './service.js';
 import { getLatestBlindspotRadar } from './blindspotRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
+import { signatureViewMeta } from '../viewMeta.js';
 
 export function createSituationRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function situationRoutes(fastify: FastifyInstance) {
@@ -33,7 +34,8 @@ export function createSituationRouter(engine: CeoEngine): FastifyPluginAsync {
     // 盲区雷达（房间标志 AI 功能 P5-2）：读最新结果；POST 入队重新扫描（force 跳过指纹）
     fastify.get('/blindspot-radar', async (request) => {
       const wsId = currentWorkspaceId(request);
-      return { radar: await getLatestBlindspotRadar(engine.deps.db, wsId) };
+      const radar = await getLatestBlindspotRadar(engine.deps.db, wsId);
+      return { radar, meta: signatureViewMeta(radar) };
     });
 
     fastify.post('/blindspot-radar/run', async (request, reply) => {

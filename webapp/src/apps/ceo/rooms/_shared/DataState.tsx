@@ -6,12 +6,19 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ceoPlanningLink } from '../../../../shared/appLinks';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
-import { staleness } from './freshnessMath';
+import { latestDate, roomBadge, type RoomViewMetaLike } from './freshnessMath';
 
 export type RoomId = 'compass' | 'boardroom' | 'tower' | 'war-room' | 'situation' | 'balcony';
 
 interface SourceFreshness { source: string; label: string; latest: string | null; stale: boolean }
-interface RoomFreshness { asOf: string | null; stale: boolean; sources: SourceFreshness[]; staleSources: SourceFreshness[] }
+interface RoomFreshness {
+  asOf: string | null;
+  stale: boolean;
+  sources: SourceFreshness[];
+  staleSources: SourceFreshness[];
+  /** 房间级 ViewMeta（ADR-006 P1.4）；旧后端没有 */
+  meta?: RoomViewMetaLike;
+}
 interface FreshnessResponse { degraded: boolean; rooms: Record<RoomId, RoomFreshness> }
 
 let cache: Promise<FreshnessResponse | null> | null = null;
@@ -55,15 +62,10 @@ export function FreshnessBadge({ room, style }: { room: RoomId; style?: CSSPrope
     return <span style={{ ...badgeBase, background: 'rgba(120,120,120,0.12)', color: '#555', ...style }}>示例数据</span>;
   }
   if (!f) return null;
-  const st = staleness(f.asOf);
+  const { text, warn } = roomBadge(f);
   const title = f.sources
-    .map((s) => `${s.label}：${s.latest ? s.latest.slice(0, 10) : '无数据'}${s.stale ? '（过期）' : ''}`)
+    .map((s) => `${s.label}：${latestDate([s.latest]) ?? '无数据'}${s.stale ? '（过期）' : ''}`)
     .join('\n');
-  const warn = f.stale || f.staleSources.length > 0;
-  const text = !st
-    ? '暂无数据'
-    : `数据截至 ${st.asOf}${st.days > 0 ? ` · ${st.days} 天前` : ' · 今天'}` +
-      (f.staleSources.length > 0 && !f.stale ? ` · ${f.staleSources.length} 项过期` : '');
   return (
     <span
       title={title}

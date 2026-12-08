@@ -24,6 +24,7 @@ import {
 import { listAnnotations, generateAnnotation } from './annotations-service.js';
 import { getLatestConsistency } from './consistencyRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
+import { signatureViewMeta } from '../viewMeta.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -57,7 +58,8 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
     // 口径一致性审查（房间标志 AI 功能 P5-5）：读最新审查；POST 入队重审
     fastify.get('/consistency', async (request) => {
       const wsId = currentWorkspaceId(request);
-      return { audit: await getLatestConsistency(engine.deps.db, wsId) };
+      const audit = await getLatestConsistency(engine.deps.db, wsId);
+      return { audit, meta: signatureViewMeta(audit) };
     });
 
     fastify.post('/consistency/run', async (request, reply) => {

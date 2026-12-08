@@ -102,14 +102,14 @@ import {
   StorylinesPage,
   TimelinePage,
 } from './apps/knowledge';
-import { WorldShell as CeoWorldShell } from './prototype/ceo/WorldShell';
-import { ExternalMeetingsPane as CeoExternalMeetingsPane } from './prototype/ceo/external/ExternalMeetingsPane';
-import { ExternalLibraryPane as CeoExternalLibraryPane } from './prototype/ceo/external/ExternalLibraryPane';
+import { WorldShell as CeoWorldShell } from './apps/ceo/WorldShell';
+import { ExternalMeetingsPane as CeoExternalMeetingsPane } from './apps/ceo/external/ExternalMeetingsPane';
+import { ExternalLibraryPane as CeoExternalLibraryPane } from './apps/ceo/external/ExternalLibraryPane';
 import { CEOHomePane } from './apps/ceo/CEOHomePane';
 import { RoomStub as CeoRoomStub } from './apps/ceo/RoomStub';
 import { Panorama as CeoPanorama } from './apps/ceo/panorama';
-import { BrainShell as CeoBrainShell } from './prototype/ceo/brain/BrainShell';
-import { BrainStub as CeoBrainStub } from './prototype/ceo/brain/BrainStub';
+import { BrainShell as CeoBrainShell } from './apps/ceo/brain/BrainShell';
+import { BrainStub as CeoBrainStub } from './apps/ceo/brain/BrainStub';
 import { Compass as CeoCompass } from './apps/ceo/rooms/Compass';
 import { ProjectAtlas as CeoProjectAtlas } from './apps/ceo/rooms/Compass/ProjectAtlas';
 import { Boardroom as CeoBoardroom } from './apps/ceo/rooms/Boardroom';

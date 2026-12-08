@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { authClient } from '../api/client';
 import '../prototype/meeting/_tokens.css';
-import '../prototype/ceo/_tokens.css';
+import '../apps/ceo/_tokens.css';
 
 // ───────────────────────────────────────────────────────────────
 // 应用入口表 — 下拉项 → 着陆路径 + 主题
@@ -148,7 +148,7 @@ const THEMES: Record<ThemeId, ThemeTokens> = {
     metaTopRight: 'v2.0',
   },
   // CEO 内部世界 — 暗色 / 月光 / 金色棱镜
-  // 来源: prototype/ceo/_tokens.css .ceo-proto-internal + CEOHomePane "欢迎回来" 头部
+  // 来源: apps/ceo/_tokens.css .ceo-proto-internal + CEOHomePane "欢迎回来" 头部
   ceo: {
     pageBg: '#0F0E15',
     pageGradient: `

@@ -40,11 +40,12 @@ describe('getRoomFreshness', () => {
     expect(res.rooms.compass.stale).toBe(true);
     expect(res.rooms.compass.staleSources.map((s) => s.source)).toContain('ceo_attention_alloc');
 
-    // Tower：账本是新鲜的，但注意力/时间 ROI 面板依旧过期或无数据
+    // Tower：账本是新鲜的，但注意力分配过期、「拖延的形状」从未生成；隐藏的时间 ROI 不计入
     expect(res.rooms.tower.asOf).toBe('2026-12-07T22:00:00.000Z');
     expect(res.rooms.tower.stale).toBe(false);
-    expect(res.rooms.tower.staleSources.map((s) => s.source).sort()).toEqual(['ceo_attention_alloc', 'ceo_time_roi']);
-    expect(res.rooms.tower.sources.find((s) => s.source === 'ceo_time_roi')?.latest).toBeNull();
+    expect(res.rooms.tower.staleSources.map((s) => s.source).sort()).toEqual(['ceo_attention_alloc', 'ceo_tower_delay_shapes']);
+    expect(res.rooms.tower.sources.find((s) => s.source === 'ceo_tower_delay_shapes')?.latest).toBeNull();
+    expect(res.rooms.tower.sources.some((s) => s.source === 'ceo_time_roi')).toBe(false);
   });
 
   it('查询带 workspace 过滤参数，且只发一条 SQL', async () => {

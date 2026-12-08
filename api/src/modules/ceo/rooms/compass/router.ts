@@ -23,6 +23,7 @@ import {
 import { getProjectAtlas } from './atlas.js';
 import { getLatestSayDo } from './sayDoRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
+import { signatureViewMeta } from '../viewMeta.js';
 
 export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function compassRoutes(fastify: FastifyInstance) {
@@ -37,7 +38,8 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
     // 言行对账（房间标志 AI 功能 P5-1）：读最新结果；POST 入队重新对账（force 跳过指纹）
     fastify.get('/say-do', async (request) => {
       const wsId = currentWorkspaceId(request);
-      return { audit: await getLatestSayDo(engine.deps.db, wsId) };
+      const audit = await getLatestSayDo(engine.deps.db, wsId);
+      return { audit, meta: signatureViewMeta(audit) };
     });
 
     fastify.post('/say-do/run', async (request, reply) => {

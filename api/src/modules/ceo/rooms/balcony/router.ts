@@ -18,6 +18,7 @@ import {
 } from './service.js';
 import { getLatestThreeQuestions } from './threeQuestionsRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
+import { signatureViewMeta } from '../viewMeta.js';
 
 export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function balconyRoutes(fastify: FastifyInstance) {
@@ -31,7 +32,8 @@ export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
     // 三个问题（房间标志 AI 功能 P5-6）：读最新苏格拉底三问；POST 入队重新生成
     fastify.get('/three-questions', async (request) => {
       const wsId = currentWorkspaceId(request);
-      return { audit: await getLatestThreeQuestions(engine.deps.db, wsId) };
+      const audit = await getLatestThreeQuestions(engine.deps.db, wsId);
+      return { audit, meta: signatureViewMeta(audit) };
     });
 
     fastify.post('/three-questions/run', async (request, reply) => {

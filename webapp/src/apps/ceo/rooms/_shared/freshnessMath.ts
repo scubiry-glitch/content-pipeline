@@ -19,11 +19,17 @@ function sydneyDay(d: Date): string {
   }).format(d);
 }
 
+/** 纯日期（YYYY-MM-DD）原样取；带时间的时间戳换算成悉尼日历日（否则悉尼上午写入的会被算成"昨天"）。 */
 function toDay(v: string | Date | null | undefined): string | null {
   if (v == null) return null;
-  const s = v instanceof Date ? v.toISOString() : String(v);
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : sydneyDay(v);
+  const s = String(v);
   const m = /^(\d{4}-\d{2}-\d{2})/.exec(s);
   if (!m || Number.isNaN(Date.parse(m[1]))) return null;
+  if (s.length > 10) {
+    const t = Date.parse(s);
+    if (!Number.isNaN(t)) return sydneyDay(new Date(t));
+  }
   return m[1];
 }
 
@@ -53,4 +59,30 @@ export function latestDate(values: Array<string | Date | null | undefined>): str
     if (d && (!best || d > best)) best = d;
   }
   return best;
+}
+
+/** 房间 ViewMeta（后端 /api/v1/ceo/rooms/freshness 的 rooms[room].meta） */
+export interface RoomViewMetaLike {
+  freshness: string | null;
+  display_state: 'ok' | 'degraded' | 'empty';
+}
+
+export interface RoomBadgeInput {
+  asOf: string | null;
+  stale: boolean;
+  staleSources: Array<{ label: string }>;
+  /** 新后端必带；旧后端没有时按 asOf / stale 推断 */
+  meta?: RoomViewMetaLike;
+}
+
+/** 页头徽标：empty → 暂无数据；否则"数据截至 X · N 天前"，degraded 或个别来源过期时告警。 */
+export function roomBadge(f: RoomBadgeInput, now: Date = new Date()): { text: string; warn: boolean } {
+  const state = f.meta?.display_state ?? (f.asOf ? (f.stale ? 'degraded' : 'ok') : 'empty');
+  const st = state === 'empty' ? null : staleness(f.meta?.freshness ?? f.asOf, now);
+  if (!st) return { text: '暂无数据', warn: true };
+  const partial = state === 'ok' && f.staleSources.length > 0;
+  return {
+    text: `数据截至 ${st.asOf}${st.days > 0 ? ` · ${st.days} 天前` : ' · 今天'}` + (partial ? ` · ${f.staleSources.length} 项过期` : ''),
+    warn: state !== 'ok' || partial,
+  };
 }
