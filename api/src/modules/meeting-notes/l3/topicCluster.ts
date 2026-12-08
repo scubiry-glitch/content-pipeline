@@ -339,7 +339,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
     const anchors = Array.from(new Set([
       ...backgroundFacts.flatMap((x) => x.anchors),
       ...formattedDecisions.flatMap((x) => [...x.anchors, ...x.commitments.flatMap((c) => c.anchors)]),
-      ...formattedQuestions.flatMap((x) => x.anchors),
+      ...formattedQuestions.flatMap(x => input.targetKind === 'meeting' && x.meetingId && x.meetingId !== input.targetId ? [] : x.anchors),
       ...formattedRisks.flatMap((x) => x.anchors),
       ...stances.flatMap((s) => s.positions.flatMap((p) => p.anchors)),
       ...(input.targetKind === 'meeting' ? [...cmts, ...jdgs, ...cfs].flatMap(row => toAnchors(row.anchor_turns)) : []),

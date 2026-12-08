@@ -28,12 +28,14 @@ describe('P2.2 · assembleTopicBriefs 纯函数聚类与 ViewMeta', () => {
     const query = vi.fn(async (sql: string) => {
       if (sql.includes('FROM v_mn_meeting m')) return {rows: [{
         id: M1, title: '研究纪要',
-        ...(sql.includes('a.content') ? {content: '甲方：第一项记录材料来源。\n乙方：第二项注明验收条件和交付期限。'} : {}),
+        ...(sql.includes('a.content') ? {content: '甲方：第一项记录材料来源。本次会议共同约定。\n乙方：第二项注明验收条件和交付期限。本次会议共同约定。'} : {}),
       }]};
       if (sql.includes('FROM v_judgment_reuse v')) return {rows: [
         {id: 'j1', text: '交付安排', source_quote: '验收条件和交付期限', anchor_turns: [2], source: 'staged'},
         {id: 'j2', text: '年度审查', source_quote: '验收条件和交付期限', anchor_turns: [1], source: 'staged'},
         {id: 'j3', text: '采购方案', source_quote: '从未提及的报价', anchor_turns: [7], source: 'staged'},
+        {id: 'j4', text: '修订依据', source_quote: '第一项记录材料来源', anchor_turns: [19], source: 'staged'},
+        {id: 'j5', text: '结算条件', source_quote: '本次会议共同约定', anchor_turns: [20], source: 'staged'},
       ]};
       return {rows: []};
     });
@@ -41,9 +43,13 @@ describe('P2.2 · assembleTopicBriefs 纯函数聚类与 ViewMeta', () => {
     const topic = res?.topics.find(t => t.title === '交付安排');
     expect(topic?.anchors).toEqual([2]);
     expect(topic?.stances).toEqual([]);
-    expect(res?.sourceExcerpts).toEqual({2:'验收条件和交付期限'});
+    expect(res?.topics.find(t => t.title === '采购方案')?.anchors).toEqual([]);
+    expect(res?.topics.find(t => t.title === '修订依据')?.anchors).toEqual([1]);
+    expect(res?.topics.find(t => t.title === '结算条件')?.anchors).toEqual([]);
+    const matchedExcerpts = {1: '第一项记录材料来源', 2: '验收条件和交付期限'};
+    expect(res?.sourceExcerpts).toEqual(matchedExcerpts);
     expect((await getMeetingTopicBriefs({query} as any, null, M1, 'workspace'))?.sourceExcerpts).toBeUndefined();
-    expect((await getMeetingTopicBriefs({query} as any, null, M1, 'admin'))?.sourceExcerpts).toEqual({2:'验收条件和交付期限'});
+    expect((await getMeetingTopicBriefs({query} as any, null, M1, 'admin'))?.sourceExcerpts).toEqual(matchedExcerpts);
   });
   it('分别显示能归属到一方的引句，保留转述并剔除两方重复引用', () => {
     const res = assembleTopicBriefs({

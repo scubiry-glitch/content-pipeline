@@ -198,26 +198,40 @@ export async function getMeetingTopicBriefs(
       fetchQuoteHitRate(db, workspaceId, 'meeting', meetingId, () => { aggregationFailed = true; }),
     ]);
 
+  const turns = includeSourceExcerpts && meeting.content ? buildStage0({ content: meeting.content }).turns : undefined;
+  const isSourceTurn = (n: number) => turns?.[n - 1]?.n === n;
+  function checkAnchors<T extends { anchor_turns?: number[] | null }>(row: T, quote?: string | null): T {
+    if (!turns || !row.anchor_turns?.length) return row;
+    const valid = row.anchor_turns.filter(isSourceTurn);
+    if (valid.length === row.anchor_turns.length) return row;
+    const literal = quote?.trim();
+    if (!valid.length && literal && literal.length >= 6) {
+      const matches = turns.filter(turn => turn.text.includes(literal));
+      if (matches.length === 1) valid.push(matches[0].n);
+    }
+    return { ...row, anchor_turns: valid };
+  }
+  const checkedJudgments = judgments.map(row => checkAnchors(row, row.source_quote));
   const result = assembleTopicBriefs({
     targetKind: 'meeting',
     targetId: String(meeting.id),
     title: meeting.title ? String(meeting.title) : null,
     quoteHitRate,
     forceDegraded: aggregationFailed,
-    decisions,
-    commitments,
-    assumptions,
-    questions,
-    risks,
-    judgments,
+    decisions: decisions.map(row => checkAnchors(row)),
+    commitments: commitments.map(row => checkAnchors(row)),
+    assumptions: assumptions.map(row => checkAnchors(row)),
+    questions: questions.map(row => (row.last_meeting ?? row.first_meeting) === meetingId ? checkAnchors(row) : row),
+    risks: risks.map(row => checkAnchors(row)),
+    judgments: checkedJudgments,
     tensions,
-    counterfactuals,
+    counterfactuals: counterfactuals.map(row => checkAnchors(row)),
     relations,
   });
-  if (includeSourceExcerpts && meeting.content && judgments.some(j => j.source_quote)) {
-    const { turns } = buildStage0({ content: meeting.content });
+  if (turns) {
+    for (const topic of result.topics) topic.anchors = topic.anchors.filter(isSourceTurn);
     const excerpts: Record<number, string> = {};
-    for (const j of judgments) {
+    for (const j of checkedJudgments) {
       const quote = j.source_quote?.trim();
       if (!quote) continue;
       for (const n of j.anchor_turns ?? []) {
