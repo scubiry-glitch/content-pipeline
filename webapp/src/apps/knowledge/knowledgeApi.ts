@@ -136,6 +136,55 @@ export const knowledgeApi = {
       { goal, confirmed },
     );
   },
+  synthesizeStoryline(lineKey: string) {
+    return get<{
+      lineKey: string;
+      jobStatus: string;
+      modelCalls: number;
+      source: string;
+      goal: string | null;
+      goalPreserved: boolean;
+      judgment: string;
+      conclusions: string[];
+      keyFacts: string[];
+    }>(`/storylines/${encodeURIComponent(lineKey)}/synthesize`, 'POST', {});
+  },
+  async generateStorylineInfographic(
+    lineKey: string,
+    opts: { humanConfirmed?: boolean; confirmationReason?: string } = {},
+  ): Promise<
+    | { blocked: true; message: string; secretItemIds: string[] }
+    | { blocked: false; svg: string; headline: string; highlights: string[]; source: string; decision: string }
+  > {
+    const base = BASE_URL.replace(/\/$/, '');
+    const h = headers();
+    h['Content-Type'] = 'application/json';
+    const res = await fetch(`${base}/content-library/storylines/${encodeURIComponent(lineKey)}/infographic`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: h,
+      body: JSON.stringify(opts),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 403 && data?.code === 'EGRESS_SECRET_CONFIRMATION_REQUIRED') {
+      return {
+        blocked: true,
+        message: String(data.message ?? '包含商密内容，需人工二次确认'),
+        secretItemIds: Array.isArray(data?.gate?.secretItemIds) ? data.gate.secretItemIds.map(String) : [],
+      };
+    }
+    if (!res.ok) {
+      throw new Error(data?.message || res.statusText);
+    }
+    return {
+      blocked: false,
+      svg: String(data.svg ?? ''),
+      headline: String(data.headline ?? ''),
+      highlights: Array.isArray(data.highlights) ? data.highlights.map(String) : [],
+      source: String(data.source ?? 'deterministic_fallback'),
+      decision: String(data?.gate?.decision ?? 'allowed'),
+    };
+  },
   getStorylineCausality(storylineId: string) {
     return get(`/storylines/${encodeURIComponent(storylineId)}/causality`);
   },

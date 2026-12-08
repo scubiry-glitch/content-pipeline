@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { assessAssets, healAsset, pendingResplits, readDiscussionReview } from '../quality/repository.js';
 import { authenticate } from '../../../middleware/auth.js';
+import { EgressBlockedError } from '../../../kernel/egress/index.js';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { createNode, listNodes, renameNode, setDocumentPin } from '../taxonomy/nodes.js';
 
@@ -14,6 +15,9 @@ async function knowledgeRequest<T>(req: FastifyRequest, reply: FastifyReply, run
     if (result === undefined) return reply.code(404).send({ message: '记录不存在' });
     return result;
   } catch (err) {
+    if (err instanceof EgressBlockedError) {
+      return reply.code(403).send({ error: 'Egress Blocked', code: err.code, message: err.message, gate: err.gate });
+    }
     if (err instanceof z.ZodError) return reply.code(400).send({ message: '请求参数无效', issues: err.issues });
     const code = (err as { code?: string }).code;
     if (code === '23505') return reply.code(409).send({ message: '记录已存在' });
@@ -36,6 +40,7 @@ import { domainSharedMembers, prepareSubjectCausality, subjectCausality } from '
 import { assignStorylineTopic, readStorylineEvidence } from '../storylines/topics.js';
 import { readStorylineGoal, upsertStorylineGoal } from '../storylines/goalStore.js';
 import { synthesizeStorylineByKey } from '../storylines/synthesis.js';
+import { generateStorylineInfographicByKey } from '../storylines/infographic.js';
 import { analyzeDiscussionByAssetId } from '../discussions/deepAnalysis.js';
 import { readStorylineDiagnostics } from '../storylines/diagnosticRepository.js';
 import { readAggregation } from '../storylines/aggregationRepository.js';
@@ -244,6 +249,24 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
   app.post<{ Params: { id: string } }>('/discussions/:id/analyze', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
     const id = z.string().trim().min(1).max(200).parse(req.params.id);
     return analyzeDiscussionByAssetId(db, ws, id);
+  }));
+
+  // A4.6 一键信息图（强制走 kernel/egress 外发门禁，商密未经人工二次确认 403 拦截且 0 调用）
+  app.post<{ Params: { id: string } }>('/storylines/:id/infographic', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const key = z.string().trim().min(1).max(200).parse(req.params.id);
+    const body = z.object({
+      scopeId: z.string().uuid().optional().nullable(),
+      humanConfirmed: z.boolean().optional(),
+      confirmationReason: z.string().max(500).optional().nullable(),
+    }).parse(req.body ?? {});
+    const actor = req.auth?.user?.email || req.auth?.user?.id || 'api-key';
+    return generateStorylineInfographicByKey(db, ws, key, {
+      scopeId: body.scopeId ?? null,
+      actorId: actor,
+      humanConfirmed: Boolean(body.humanConfirmed),
+      confirmedBy: body.humanConfirmed ? actor : null,
+      confirmationReason: body.confirmationReason ?? null,
+    });
   }));
 
   // A3.6 概念 / 路由注册表管理入口（写入均委托 kernel/registry 公开接口）

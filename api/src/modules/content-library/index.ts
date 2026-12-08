@@ -217,6 +217,15 @@ export {
   type RelatedDocumentMatch,
   type DiscussionDeepAnalysisResult,
 } from './discussions/deepAnalysis.js';
+export {
+  INFOGRAPHIC_REVISION,
+  buildDeterministicInfographicSvg,
+  generateStorylineInfographic,
+  generateStorylineInfographicByKey,
+  type InfographicMemberInput,
+  type GenerateInfographicInput,
+  type InfographicGenerationResult,
+} from './storylines/infographic.js';
 
 // CEO Goal Board & Global Aggregate Bridge (ADR-006 A5.2 — 公开只读接口)
 export {

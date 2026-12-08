@@ -211,6 +211,10 @@ export function StorylineDetailPage() {
   const [savingGoal, setSavingGoal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [infographicSvg, setInfographicSvg] = useState<string | null>(null);
+  const [infographicBusy, setInfographicBusy] = useState(false);
+  const [egressBlock, setEgressBlock] = useState<{ message: string; secretItemIds: string[] } | null>(null);
+  const [confirmReason, setConfirmReason] = useState('');
 
   const load = useCallback(() => {
     if (!id) return;
@@ -265,8 +269,33 @@ export function StorylineDetailPage() {
     }
   };
 
+  const handleGenerateInfographic = async (confirmed = false) => {
+    if (!id) return;
+    setInfographicBusy(true);
+    setFeedback(null);
+    try {
+      const res = await knowledgeApi.generateStorylineInfographic(id, {
+        humanConfirmed: confirmed,
+        confirmationReason: confirmed ? confirmReason || '故事线详情页人工二次确认放行' : undefined,
+      });
+      if (res.blocked) {
+        setEgressBlock({ message: res.message, secretItemIds: res.secretItemIds });
+      } else {
+        setEgressBlock(null);
+        setConfirmReason('');
+        setInfographicSvg(res.svg);
+        setFeedback(`信息图已生成（外发门禁：${res.decision} · 来源：${res.source}）。`);
+      }
+    } catch (e: any) {
+      setFeedback(`生成信息图失败：${e?.message ?? String(e)}`);
+    } finally {
+      setInfographicBusy(false);
+    }
+  };
+
   return (
     <div style={{ padding: '24px 16px', maxWidth: 1200, margin: '0 auto' }}>
+      <KnowledgeNavBar />
       <div style={{ marginBottom: 10 }}>
         <Link to="/knowledge/storylines" style={{ fontSize: 13, color: '#4b5563', textDecoration: 'none' }}>
           ← 返回故事线列表
@@ -278,8 +307,58 @@ export function StorylineDetailPage() {
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>{detail?.label ?? id}</h1>
           <p style={{ color: '#6b7280', fontSize: 12, margin: 0 }}>故事线标识：{id}</p>
         </div>
-        <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/storylines/:id']} compact />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            disabled={infographicBusy || !detail}
+            onClick={() => void handleGenerateInfographic(false)}
+            style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, border: '1px solid #2563eb', background: '#eff6ff', color: '#1d4ed8', cursor: 'pointer' }}
+          >
+            {infographicBusy ? '生成信息图中…' : '一键信息图（经门禁）'}
+          </button>
+          <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/storylines/:id']} compact />
+        </div>
       </div>
+
+      {egressBlock && (
+        <div role="alert" style={{ marginBottom: 14, padding: 12, borderRadius: 8, border: '1px solid #ef4444', background: '#fef2f2', fontSize: 13 }}>
+          <strong style={{ color: '#991b1b' }}>商密外发门禁拦截：{egressBlock.message}</strong>
+          {egressBlock.secretItemIds.length > 0 && (
+            <div style={{ fontSize: 12, color: '#7f1d1d', marginTop: 4 }}>命中商密节点：{egressBlock.secretItemIds.join(', ')}</div>
+          )}
+          <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+            <input
+              value={confirmReason}
+              onChange={(e) => setConfirmReason(e.target.value)}
+              placeholder="填写人工二次确认放行理由（记入 kernel_egress_audit）"
+              style={{ flex: '1 1 260px', fontSize: 12, padding: '4px 8px', borderRadius: 5, border: '1px solid #fca5a5' }}
+            />
+            <button type="button" onClick={() => setEgressBlock(null)} style={{ fontSize: 12 }}>取消</button>
+            <button
+              type="button"
+              disabled={infographicBusy}
+              onClick={() => void handleGenerateInfographic(true)}
+              style={{ fontSize: 12, background: '#dc2626', color: '#fff', border: 'none', borderRadius: 5, padding: '4px 10px', cursor: 'pointer' }}
+            >
+              确认放行并生成
+            </button>
+          </div>
+        </div>
+      )}
+
+      {infographicSvg && (
+        <section style={{ marginBottom: 16, border: '1px solid #e5e7eb', borderRadius: 10, padding: 12, background: '#f8fafc' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <strong style={{ fontSize: 13 }}>故事线信息图预览</strong>
+            <button type="button" onClick={() => setInfographicSvg(null)} style={{ fontSize: 12 }}>收起</button>
+          </div>
+          <img
+            alt={`${detail?.label ?? id} 信息图`}
+            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(infographicSvg)}`}
+            style={{ maxWidth: '100%', height: 'auto', borderRadius: 8 }}
+          />
+        </section>
+      )}
 
       {feedback && (
         <div role="status" style={{ marginBottom: 12, padding: '8px 12px', borderRadius: 6, background: '#ecfdf5', color: '#047857', fontSize: 13 }}>
