@@ -547,6 +547,9 @@ async function main() {
     });
     console.log('📚 内容库定时任务已启动（增量报告每6h，保鲜度每24h）');
 
+    const { startSelfHealScheduler } = await import('./modules/content-library/quality/scheduler.js');
+    startSelfHealScheduler({ query });
+
     // ADR-006 P5.4: 7 维 pipelineQC 每日体检卡（逐个工作区，结果写 content_qc_daily）
     try {
       const { startPipelineQcScheduler } = await import('./modules/content-library/qc/scheduler.js');

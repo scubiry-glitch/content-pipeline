@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { assessAssets, healAsset, pendingResplits, readDiscussionReview } from '../quality/repository.js';
 import { authenticate } from '../../../middleware/auth.js';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { createNode, listNodes, renameNode, setDocumentPin } from '../taxonomy/nodes.js';
@@ -50,6 +51,16 @@ const nodeInput = z.object({
 export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAdapter } = {}) {
   const llm = opts.llm ?? routerLlm;
   app.addHook('preHandler', authenticate);
+  const assetId = z.string().min(1).max(50);
+  app.post('/quality/scores', (req, reply) => knowledgeRequest(req, reply, ws => {
+    const { ids } = z.object({ ids: z.array(assetId).min(1).max(200) }).parse(req.body);
+    return assessAssets(ws, ids, llm);
+  }));
+  app.post<{ Params: { id: string } }>('/quality/discussions/:id/heal', (req, reply) =>
+    knowledgeRequest(req, reply, ws => healAsset(ws, assetId.parse(req.params.id), llm)));
+  app.get<{ Params: { id: string } }>('/quality/discussions/:id', (req, reply) =>
+    inKnowledgeWorkspace(req, reply, (db, ws) => readDiscussionReview(db, ws, assetId.parse(req.params.id))));
+  app.get('/quality/resplits', (req, reply) => inKnowledgeWorkspace(req, reply, pendingResplits));
   app.get('/facets', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
     const q = facetQuery.parse(req.query);
     return listFacets(db, ws, q.assetId, q.kind, q.value);
