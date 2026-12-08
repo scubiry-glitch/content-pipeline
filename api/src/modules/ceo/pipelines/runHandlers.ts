@@ -30,6 +30,7 @@ import { runSayDoAudit } from '../rooms/compass/sayDoRun.js';
 import { runBlindspotRadar } from '../rooms/situation/blindspotRun.js';
 import { runDelayShape } from '../rooms/tower/delayShapeRun.js';
 import { runPremortem } from '../rooms/war-room/premortemRun.js';
+import { runConsistencyCheck } from '../rooms/boardroom/consistencyRun.js';
 
 export type CeoAxis = 'g1' | 'g2' | 'g3' | 'g4' | 'g5';
 
@@ -751,6 +752,10 @@ const HANDLERS: Record<string, Handler> = {
   'war-room-premortem': (deps, run) => run.workspace_id
     ? runPremortem(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
     : Promise.resolve({ ok: false, result: null, error: '[premortem] 缺 workspace_id' }),
+  // 董事会 · 口径一致性审查（房间标志 AI 功能 P5-5）：workspace 级
+  'boardroom-consistency': (deps, run) => run.workspace_id
+    ? runConsistencyCheck(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
+    : Promise.resolve({ ok: false, result: null, error: '[boardroom-consistency] 缺 workspace_id' }),
 
   // ─── Legacy 数字命名 (向后兼容, 通过 metadata.kind 内部分流) ─
   g1: handleG1,

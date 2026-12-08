@@ -9,6 +9,7 @@ import { AnnotationsList } from './AnnotationsList';
 import { PromiseTable } from './PromiseTable';
 import { VersionsTabs } from './VersionsTabs';
 import { RebuttalRehearsal } from './RebuttalRehearsal';
+import { ConsistencyAudit } from './ConsistencyAudit';
 import { useSelectedScopes } from '../../../shared/ScopePicker';
 import { GlobalScopeFilter } from '../../../shared/GlobalScopeFilter';
 import { FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
@@ -168,6 +169,10 @@ export function Boardroom() {
         }}
       >
         {/* R3-7: scope filter 已上移到 WorldShell 全局栏 (顶部 ▸ 范围筛选) — 此处保留 hook 以读取选中 scopes */}
+
+        <Block num="⓪ consistency audit" title="口径一致性审查 · 前后哪里对不上" meta="决策沿革 × 董事关切 × 上次简报 · 每周自动" spanFull>
+          <ConsistencyAudit />
+        </Block>
 
         <Block num="① concerns radar" title="董事关切雷达 · 每位董事最近 3 次提的问题" meta="滚动 90 天" tall>
           <ConcernsRadar />

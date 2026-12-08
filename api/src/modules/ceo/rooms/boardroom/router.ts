@@ -22,6 +22,8 @@ import {
   updateConcernStatus,
 } from './service.js';
 import { listAnnotations, generateAnnotation } from './annotations-service.js';
+import { getLatestConsistency } from './consistencyRun.js';
+import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -50,6 +52,24 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const scopeIds = parseScopeIds((request.query ?? {}) as Record<string, unknown>);
       return getBoardroomDashboard(engine.deps, wsId, scopeIds);
+    });
+
+    // 口径一致性审查（房间标志 AI 功能 P5-5）：读最新审查；POST 入队重审
+    fastify.get('/consistency', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      return { audit: await getLatestConsistency(engine.deps.db, wsId) };
+    });
+
+    fastify.post('/consistency/run', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ error: 'WORKSPACE_REQUIRED' });
+      const { force } = (request.body ?? {}) as { force?: boolean };
+      return enqueueCeoRun(engine.deps, {
+        axis: 'boardroom-consistency',
+        workspaceId: wsId,
+        scopeKind: 'library',
+        metadata: { source: 'manual', force: force === true },
+      });
     });
 
     fastify.get('/directors', async (request) => {
