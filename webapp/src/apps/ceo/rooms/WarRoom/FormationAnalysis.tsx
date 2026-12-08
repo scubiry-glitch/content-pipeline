@@ -133,7 +133,7 @@ export function FormationAnalysis({ gaps: propGaps }: Props) {
             </div>
           )}
           {(!gaps || gaps.length === 0) && (
-            <EmptyHint>{gaps ? '还没有阵型快照 · 需运行 war-room-formation 分析' : '加载中…'}</EmptyHint>
+            <EmptyHint>{gaps ? '暂无团队阵型，请先生成阵型分析' : '加载中…'}</EmptyHint>
           )}
           {(gaps ?? []).map((g, i) => (
             <div

@@ -165,7 +165,7 @@ export function FormationMap() {
   }, [forceMock, api]);
 
   if (displayNodes.length === 0) {
-    return <EmptyHint style={{ minHeight: 360, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{api ? '还没有阵型快照 · 需运行 war-room-formation 分析' : '加载中…'}</EmptyHint>;
+    return <EmptyHint style={{ minHeight: 360, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{api ? '暂无团队阵型，请先生成阵型分析' : '加载中…'}</EmptyHint>;
   }
 
   return (
