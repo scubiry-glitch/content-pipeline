@@ -197,6 +197,9 @@ describe('stagedRunner · Stage 2 走 workspace 锁', () => {
     const sqls: Array<{ sql: string; params: any[] }> = [];
     const query = vi.fn(async (sql: string, params: any[] = []) => {
       sqls.push({ sql, params });
+      if (/UPDATE mn_runs AS r/i.test(sql) && sql.includes("'qualityGate'")) {
+        return { rows: [{ id: params[0] }], rowCount: 1 };
+      }
       if (/FROM assets/i.test(sql) && /content IS NOT NULL/.test(sql)) {
         return { rows: [{ id: M, title: 't', content: '张三：好的。', metadata: {}, workspace_id: WS }] };
       }

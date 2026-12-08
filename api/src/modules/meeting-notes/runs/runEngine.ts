@@ -1581,32 +1581,23 @@ export class RunEngine {
           //    早写阶段落到 assets.metadata.claudeSession，这里不重复）
           try {
             await this.deps.db.query(
-              `UPDATE mn_runs SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
-                 'cliPersonMap', $2::jsonb,
-                 'cliMeetingResult', jsonb_build_object(
-                   'sessionId', $3::text,
-                   'inputTokens', $4::int,
-                   'cacheReadTokens', $5::int,
-                   'factsWritten', $6::int,
-                   'wikiSourceWritten', $7::boolean,
-                   'participantsResolved', $8::int
-                 ),
-                 'cliThinking', $9::jsonb
-               ) WHERE id = $1`,
-              [
-                payload.runId,
-                JSON.stringify(cliPersonMap),
-                cliResult.sessionId,
-                cliResult.inputTokens,
-                cliResult.cacheReadTokens,
-                Array.isArray(cliResult.facts) ? cliResult.facts.length : 0,
-                Boolean((cliResult.wikiMarkdown as any)?.sourceEntry),
-                Object.keys(cliPersonMap).length,
-                // 思考过程：截到 2 万字，供排查 / 评估 thinking 是否有用
-                JSON.stringify(cliResult.thinking
-                  ? { blocks: cliResult.thinking.blocks, chars: cliResult.thinking.text.length, text: cliResult.thinking.text.slice(0, 20_000) }
-                  : null),
-              ],
+              `UPDATE mn_runs SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb WHERE id = $1`,
+              [payload.runId, JSON.stringify({
+                cliPersonMap,
+                cliMeetingResult: {
+                  sessionId: cliResult.sessionId,
+                  inputTokens: cliResult.inputTokens,
+                  cacheReadTokens: cliResult.cacheReadTokens,
+                  factsWritten: Array.isArray(cliResult.facts) ? cliResult.facts.length : 0,
+                  wikiSourceWritten: Boolean(cliResult.wikiMarkdown?.sourceEntry),
+                  participantsResolved: Object.keys(cliPersonMap).length,
+                },
+                cliThinking: cliResult.thinking ? {
+                  blocks: cliResult.thinking.blocks,
+                  chars: cliResult.thinking.text.length,
+                  text: cliResult.thinking.text.slice(0, 20_000),
+                } : null,
+              })],
             );
           } catch (e) {
             console.warn('[runEngine] write cliMeetingResult to mn_runs failed:', (e as Error).message);
