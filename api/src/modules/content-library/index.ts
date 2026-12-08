@@ -170,3 +170,14 @@ export {
 export { EntityResolver, type ResolveEntityOptions } from './consolidation/entityResolver.js';
 
 export { runContentModelJob, type ModelJobInput, type ModelJobResult } from './model/jobs.js';
+
+// CEO Goal Board & Global Aggregate Bridge (ADR-006 A5.2 — 公开只读接口)
+export {
+  buildGoalBoardAndAggregate,
+  readCeoGoalBoardAndAggregate,
+  type CeoGoalBoardAggregate,
+  type GoalBoardItem,
+  type GoalBoardProjectionInput,
+  type PendingFactCheckItem,
+  type UnresolvedTensionItem,
+} from './ceoBridge/goalBoard.js';

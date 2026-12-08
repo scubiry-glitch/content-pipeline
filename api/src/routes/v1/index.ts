@@ -9,7 +9,7 @@ import { currentWorkspaceId, NO_WORKSPACE_SENTINEL, withWorkspaceTx } from '../.
 import { buildViewMeta } from '../../kernel/contracts/index.js';
 import { EgressBlockedError, listEgressAudit } from '../../kernel/egress/index.js';
 import {
-  getPlanningBundle, agendaCommand, AgendaError, saveAgendaItem, type GetPlanningOptions,
+  getPlanningBundle, getCeoPlanningGoalBoard, agendaCommand, AgendaError, saveAgendaItem, type GetPlanningOptions,
   pushDailyFocusToFeishu,
   exportPlanningMarkdown,
 } from '../../modules/ceo/index.js';
@@ -387,6 +387,13 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
         scopeId: q.scopeId ?? null,
         forceRefresh: q.refresh === '1' || q.refresh === 'true',
       });
+    });
+
+    fastify.get('/ceo/planning/goal-board', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const q = (request.query as Record<string, string | undefined>) ?? {};
+      if (!wsId) return getCeoPlanningGoalBoard(db, null, { scopeId: q.scopeId ?? null });
+      return inPlanningWorkspace(wsId, (conn) => getCeoPlanningGoalBoard(conn, wsId, { scopeId: q.scopeId ?? null }));
     });
 
     fastify.put<{ Params: { key: string } }>('/ceo/planning/items/:key', async (request, reply) => {

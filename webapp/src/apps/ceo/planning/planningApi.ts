@@ -182,7 +182,56 @@ export interface CommitmentTriage {
   noDue: TriageCommitment[];
 }
 
+export interface CeoGoalBoardItem {
+  lineKey: string;
+  label: string;
+  domainName: string | null;
+  subjectNames: string[];
+  goal: string | null;
+  goalConfirmed: boolean;
+  status: string;
+  flags: string[];
+  signalScore5: number;
+  signalTier: string;
+  memberCount: number;
+  contentQualified: boolean;
+  riskAlerts: string[];
+}
+
+export interface CeoGoalBoardAggregate {
+  goalBoard: CeoGoalBoardItem[];
+  unresolvedTensions: Array<{
+    id: string;
+    lineKey: string | null;
+    title: string;
+    reason: string;
+    severity: 'high' | 'medium';
+    source: string;
+    at: string | null;
+  }>;
+  pendingFactChecks: Array<{
+    assetId: string;
+    title: string;
+    claim: string;
+    status: string;
+    lineKeys: string[];
+    at: string | null;
+  }>;
+  summary: {
+    totalLines: number;
+    confirmedGoals: number;
+    linesWithRisks: number;
+    unresolvedTensionCount: number;
+    pendingFactCheckCount: number;
+  };
+  meta: ViewMeta;
+}
+
 export const ceoPlanningApi = {
+  async getGoalBoard(scopeId?: string | null): Promise<CeoGoalBoardAggregate> {
+    const qs = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
+    return (await callV1<CeoGoalBoardAggregate>('GET', `/ceo/planning/goal-board${qs}`)).data;
+  },
   async getCommitmentTriage(opts?: { scopeId?: string | null; limit?: number }): Promise<CommitmentTriage> {
     const q = new URLSearchParams();
     if (opts?.scopeId) q.set('scopeId', opts.scopeId);

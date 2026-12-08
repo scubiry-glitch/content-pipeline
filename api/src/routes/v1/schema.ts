@@ -262,6 +262,18 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
+    '/api/v1/ceo/planning/goal-board': {
+      get: {
+        operationId: 'getCeoPlanningGoalBoardV1',
+        parameters: [
+          { name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+        ],
+        responses: {
+          200: { description: 'Storyline goal board and global aggregate (unresolved tensions and pending fact checks) via App 2 public interface' },
+          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+        },
+      },
+    },
     '/api/v1/commitments/{id}/status': {
       patch: {
         operationId: 'setCommitmentStatus',

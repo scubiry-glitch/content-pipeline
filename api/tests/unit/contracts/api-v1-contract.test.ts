@@ -87,6 +87,7 @@ describe('P1.7 · OpenAPI v1 契约快照锁定', () => {
           "/api/v1/ledger/{kind}",
           "/api/v1/ceo/rooms/{room}/summary",
           "/api/v1/ceo/planning",
+          "/api/v1/ceo/planning/goal-board",
           "/api/v1/commitments/{id}/status",
           "/api/v1/ceo/planning/commitments/triage",
           "/api/v1/ceo/planning/items/{key}",

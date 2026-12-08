@@ -46,6 +46,7 @@ export {
 export { agendaCommand, AgendaError, saveAgendaItem } from './planning/agenda.js';
 export { generatePlanningFromLedger } from './planning/generator.js';
 export { getPlanningBundle, PLANNING_AXIS, type GetPlanningOptions } from './planning/service.js';
+export { getCeoPlanningGoalBoard, type CeoGoalBoardAggregate } from './planning/goalBoard.js';
 export {
   CEO_DAILY_PUSHED_EVENT,
   buildFeishuDailyFocusCard,
