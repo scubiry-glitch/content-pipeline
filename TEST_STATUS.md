@@ -5,6 +5,10 @@
 
 ---
 
+## CEO 房间 ViewMeta + 页头日期按悉尼日（2026-12-08，`feat/ceo-rooms-viewmeta`）
+
+`npx vitest run --exclude 'tests/integration/**'`（api/）：188 文件 / 1436 passed。新增 `room-view-meta.test.ts`（13：房间级 empty / degraded / ok、查询失败降级、标志 AI 功能级 empty / ok / 模型降级 / 超 14 天 / 时间戳非法；六个标志功能表计入各房间数据源；塔台不再计入已隐藏的时间 ROI）、`room-signature-meta-routes.test.ts`（12：六个「读最新诊断」接口返回 `meta`，有诊断 ok、无诊断 empty；去掉接口改动时 12 个全红）、`room-freshness-math.test.ts` 新增 5（`roomBadge` 读 ViewMeta 并兼容旧后端；带时间的时间戳按悉尼日取日）。webapp：tsc 0 错误，`npx vitest run` 21 文件 / 68 passed。api tsc 0 错误。DB 集成测试未跑（无测试库配置）。
+
 ## CEO 房间生成项校验失败重试（2026-12-08，`feat/adr006-a3-knowledge-api`）
 
 `npx vitest run tests/unit/ceo tests/unit/architecture`（api/）：34 文件 / 157 passed（含新增 `ceo-prompt-retry.test.ts` 9 个：校验失败带原因重试一次、格式错也重试、最多 2 次、模型调用报错不重试、`CEO_PROMPT_RETRIES=0` 关闭；drift-alert 硬证据关键词写进 prompt 且与校验同源）。api tsc 有 5 个既有错误（`content-library` 的 `okrCoverage.ts` / `infographic.ts` / `synthesis.ts`，HEAD 上即存在，非本次引入）。
