@@ -8,6 +8,7 @@ import { CommitmentKanban } from './CommitmentKanban';
 import { RhythmPulse } from './RhythmPulse';
 import { DeficitAlert } from './DeficitAlert';
 import { RhythmsTabs } from './RhythmsTabs';
+import { DelayShape } from './DelayShape';
 import { BLOCKERS, POST_MEETING } from './_towerFixtures';
 import { useGlobalScope, GlobalScopeFilter } from '../../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../../_apiAdapters';
@@ -186,6 +187,10 @@ export function Tower() {
           margin: '0 auto',
         }}
       >
+        <Block num="⓪ delay shape" title="拖延的形状 · 逾期不是随机的" meta="规则统计 + 1 次归因 · 每周自动" spanFull>
+          <DelayShape />
+        </Block>
+
         <Block num={`${mark.kanban} commitment kanban`} title="承诺看板 · 谁欠谁什么" meta="从会议自动抽取 · 真实账本" spanFull>
           <PlanningTriageLink />
           <CommitmentKanban />

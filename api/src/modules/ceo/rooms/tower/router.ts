@@ -15,6 +15,8 @@ import {
   upsertAttentionAlloc,
 } from './service.js';
 import { getTeamHeatmap, getPersonalRhythm } from './heatmap-service.js';
+import { getLatestDelayShape } from './delayShapeRun.js';
+import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 
 export function createTowerRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function towerRoutes(fastify: FastifyInstance) {
@@ -24,6 +26,24 @@ export function createTowerRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const { scopeId } = (request.query ?? {}) as { scopeId?: string };
       return getTowerDashboard(engine.deps, wsId, scopeId);
+    });
+
+    // 拖延的形状（房间标志 AI 功能 P5-3）：读最新诊断；POST 入队重新诊断
+    fastify.get('/delay-shape', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      return { audit: await getLatestDelayShape(engine.deps.db, wsId) };
+    });
+
+    fastify.post('/delay-shape/run', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ error: 'WORKSPACE_REQUIRED' });
+      const { force } = (request.body ?? {}) as { force?: boolean };
+      return enqueueCeoRun(engine.deps, {
+        axis: 'tower-delay-shape',
+        workspaceId: wsId,
+        scopeKind: 'library',
+        metadata: { source: 'manual', force: force === true },
+      });
     });
 
     fastify.get('/commitments', async (request) => {

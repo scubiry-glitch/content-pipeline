@@ -28,6 +28,7 @@ import {
 import { wsFilterClause } from '../shared/wsFilter.js';
 import { runSayDoAudit } from '../rooms/compass/sayDoRun.js';
 import { runBlindspotRadar } from '../rooms/situation/blindspotRun.js';
+import { runDelayShape } from '../rooms/tower/delayShapeRun.js';
 
 export type CeoAxis = 'g1' | 'g2' | 'g3' | 'g4' | 'g5';
 
@@ -741,6 +742,10 @@ const HANDLERS: Record<string, Handler> = {
   'situation-blindspot': (deps, run) => run.workspace_id
     ? runBlindspotRadar(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
     : Promise.resolve({ ok: false, result: null, error: '[blindspot] 缺 workspace_id' }),
+  // 塔台 · 拖延的形状（房间标志 AI 功能 P5-3）：workspace 级
+  'tower-delay-shape': (deps, run) => run.workspace_id
+    ? runDelayShape(deps, { workspaceId: run.workspace_id, runId: run.id, force: run.metadata?.force === true })
+    : Promise.resolve({ ok: false, result: null, error: '[delay-shape] 缺 workspace_id' }),
 
   // ─── Legacy 数字命名 (向后兼容, 通过 metadata.kind 内部分流) ─
   g1: handleG1,
