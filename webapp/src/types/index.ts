@@ -560,7 +560,7 @@ export interface Expert {
   totalReviews: number;
   acceptanceRate: number;
   avgResponseTime: number;
-  angle?: 'challenger' | 'expander' | 'synthesizer' | 'reader'; // 评审风格角度
+  angle?: 'challenger' | 'expander' | 'synthesizer' | 'reader' | 'structuralist'; // 评审风格角度
   // 兼容旧版属性
   title?: string;
   company?: string;

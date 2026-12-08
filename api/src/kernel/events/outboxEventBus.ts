@@ -45,10 +45,8 @@ export class OutboxEventBus {
     this.pollIntervalMs = options.pollIntervalMs;
     this.enableListen = options.enableListen;
     this.onError = options.onError;
-    this.poolProvider =
-      typeof options.pool === 'function'
-        ? options.pool
-        : () => options.pool ?? null;
+    const pool = options.pool;
+    this.poolProvider = typeof pool === 'function' ? pool : () => pool ?? null;
   }
 
   private resolvePool(): OutboxPool | null {
