@@ -147,3 +147,17 @@
 ```sh
 OKR_PILOT_AUTHOR=1 OKR_PILOT_SSH="$MIRROR_SSH_TARGET" ../node_modules/.bin/vitest run tests/integration/content-library/okr-mirror-author.db.test.ts
 ```
+
+## 笔记本回报、重试与镜像更新
+
+2026-12-08，`YimengdeMacBook-Pro-2.local` 通过 T3 领取了合成任务 `3eb0b8d2-a152-4a3f-92f7-d5df9777e381`。笔记本使用 Python 计算文本的 SHA-256、生成一个段落摘录，再从临时文件重发同一结果。本机验收程序读取两次独立的 T3 回报，逐次校验任务 ID、worker、摘要和摘录，调用现有文档存储及 `doc.ingested` 消费入口。任务和规则使用合成样本，全部业务写入发生在 `postgres` 的一次性 schema。
+
+| 时点 | 本机 / 115 临时镜像的链接数 | 已落库的合成结果 |
+|---|---:|---|
+| 领取后、回报前 | 0 / 0 | 尚无文档 |
+| 首次回报并消费 | 1 / 1 | 1 份文档、1 条事实、1 个事件、1 条消费回执 |
+| 同一份回报重发 | 1 / 1 | 四项计数相同，文档、事实和回执 ID 与首次一致 |
+
+两次回报之间保持同一个 115 镜像进程。线上 dashboard 在试点前后均为同一 PID；随后再次只读查询 `author`，业务 KR 仍为 0。此次实测的任务交接和回报通过 T3 消息中转；笔记本的常驻自动领取、断线重连、租约回收仍待单独验收。
+
+可在 `api` 目录运行 `../node_modules/.bin/vitest run tests/integration/content-library/okr-worker-mirror.db.test.ts` 复核本地合成样本。实机复验额外设置 `OKR_PILOT_SSH` 与 `OKR_PILOT_WORKER_DIR`。后者为本机专用临时目录，放入本次的 `job.json` 和首次回报 `first.json`，待生成 `accepted.json` 后再放入笔记本重发的 `retry.json`。每次使用新的任务 ID 和临时目录。
