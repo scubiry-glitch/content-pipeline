@@ -6,6 +6,7 @@ import type { ViewMeta } from '../../shared/viewMeta';
 import type { GraphLineSummary, KnowledgeGraphData } from './graphModel';
 import type { KnowledgePivotData, KnowledgeSourceKind, PivotDimension } from './pivotModel';
 import type { StorylineDetailData, StorylineGoalView } from './storylinesModel';
+import type { KnowledgeTimelineData } from './timelineModel';
 
 export interface KnowledgeViewResponse<T> {
   data: T;
@@ -111,6 +112,13 @@ export const knowledgeApi = {
   getConsensus(query: string) {
     const q = new URLSearchParams({ q: query });
     return get(`/consensus?${q}`);
+  },
+  getTimeline(params: { source?: KnowledgeSourceKind; scopeId?: string } = {}) {
+    const q = new URLSearchParams();
+    if (params.source) q.set('source', params.source);
+    if (params.scopeId) q.set('scopeId', params.scopeId);
+    const qs = q.toString();
+    return request<KnowledgeViewResponse<KnowledgeTimelineData>>(`/knowledge/timeline${qs ? `?${qs}` : ''}`);
   },
   getPivot(params: {
     row: PivotDimension;
