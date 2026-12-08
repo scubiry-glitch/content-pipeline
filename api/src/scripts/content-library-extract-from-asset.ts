@@ -15,6 +15,7 @@
  * 若库已用 `npm run db:init` 初始化过，可跳过长迁移（大表 ALTER 可能十多分钟）:
  *   CONTENT_LIBRARY_SKIP_SCHEMA=1 npm run content-library:extract-top10
  */
+import { withWorkspaceTx } from '../kernel/workspace/index.js';
 import * as dotenv from 'dotenv';
 import * as path from 'path';
 import { ensureDbPoolConnected, initDatabase, query } from '../db/connection.js';
@@ -82,7 +83,7 @@ async function main() {
   /** 无 --id / --random / --top= 时，默认质量前 10 */
   const topN = topFromFlag ?? (!idArg && !wantRandom ? 10 : undefined);
 
-  const deps = createContentLibraryPipelineDeps(query, undefined, generateEmbedding);
+  const deps = createContentLibraryPipelineDeps(query, undefined, generateEmbedding, undefined, withWorkspaceTx);
   const engine = createContentLibraryEngine(deps);
 
   type AssetRow = { id: string; title: string; content: string };

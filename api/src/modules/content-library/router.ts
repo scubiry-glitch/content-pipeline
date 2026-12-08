@@ -26,12 +26,15 @@ import {
 } from './zepSyncJob.js';
 import { resolveWikiRoot, resolveWorkspaceSlug, DEFAULT_WIKI_ROOT_ABS } from '../../lib/wikiRoot.js';
 import { isPathInWorkspaceVault } from '../../lib/wikiVault.js';
-import { currentWorkspaceId } from '../../db/repos/withWorkspace.js';
+import { currentWorkspaceId, assertRowInWorkspace } from '../../db/repos/withWorkspace.js';
 import { authenticate } from '../../middleware/auth.js';
 import { dirname } from 'node:path';
 
+import { knowledgeRoutes } from './routes/knowledge.js';
+
 export function createRouter(engine: ContentLibraryEngine): FastifyPluginAsync {
   return async function contentLibraryRoutes(fastify: FastifyInstance) {
+    await fastify.register(knowledgeRoutes);
 
     // ============================================================
     // v7.3: Pipeline 统一统计 (流水线可视化页面)
@@ -168,8 +171,12 @@ export function createRouter(engine: ContentLibraryEngine): FastifyPluginAsync {
     // Layer 2: 层级加载
     // ============================================================
 
-    fastify.get('/assets/:assetId/tiered', async (request, reply) => {
+    fastify.get('/assets/:assetId/tiered', { preHandler: authenticate }, async (request, reply) => {
       const { assetId } = request.params as any;
+      const ws = currentWorkspaceId(request);
+      if (ws && !await assertRowInWorkspace('assets','id',assetId,ws,'read')) {
+        return reply.code(404).send({ message: '素材不存在' });
+      }
       const { level } = request.query as any;
       return engine.loadTiered(assetId, { level: level || 'L0' });
     });
@@ -178,8 +185,12 @@ export function createRouter(engine: ContentLibraryEngine): FastifyPluginAsync {
     // Layer 1: 事实 & 实体
     // ============================================================
 
-    fastify.post('/extract', async (request, reply) => {
+    fastify.post('/extract', { preHandler: authenticate }, async (request, reply) => {
       const body = request.body as any;
+      const ws = currentWorkspaceId(request);
+      if (ws && !await assertRowInWorkspace('assets','id',body.assetId,ws)) {
+        return reply.code(404).send({ message: '素材不存在' });
+      }
       return engine.extractFacts({
         content: body.content,
         assetId: body.assetId,

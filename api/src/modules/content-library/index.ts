@@ -80,6 +80,9 @@ export type {
 
 export { CONTENT_LIBRARY_EVENTS } from './types.js';
 
+export { documentFormat, extractDocument, type DocumentSourceAdapter } from './documents/extract.js';
+export { findDocument, storeDocument } from './documents/store.js';
+
 // Singleton
 export { initContentLibraryEngineSingleton, getContentLibraryEngine, isContentLibraryInitialized } from './singleton.js';
 
@@ -101,6 +104,61 @@ export {
 
 // Wiki Frontmatter 公开工具（P1.1 将迁入 kernel/wiki）
 export { renderFrontmatter } from './wiki/wikiFrontmatter.js';
+
+// Storylines (ADR-006 P4.4 — 议题谱系 / 故事线唯一写入方；读走视图 v_content_storyline_lineage)
+export {
+  ingestTopicLineage,
+  remapStorylineMeetings,
+  decayStorylineHealth,
+  type IngestTopicLineageArgs,
+  type IngestTopicLineageResult,
+} from './storylines/repository.js';
+export { inferLineCausality, classifyDomain, type LineCausality, type DomainCausality } from './storylines/causality.js';
+export { getLineCausality, getDomainCausality } from './storylines/causalityRepository.js';
+export { explainLineCausality, getDomainCausalGraph, storylineMemberHash } from './storylines/causalityExplain.js';
+export {
+  semanticGroupTopics,
+  applySemanticGroups,
+  parseSemanticGroups,
+  tryParseSemanticGroups,
+  questionSetHash,
+  type SemanticQuestion,
+  type SemanticGroup,
+  type SemanticGroupResult,
+} from './storylines/semanticMerge.js';
+export { routerLlm } from './storylines/routerLlm.js';
+export {
+  mergeStoryline,
+  topicKey,
+  type TopicLineageInput,
+  type StorylineState,
+  type StorylineMember,
+} from './storylines/engine.js';
+
+// Cross-source search + consensus graph (ADR-006 P4.6，按工作区过滤)
+export { searchKnowledge, type KnowledgeSearchHit, type KnowledgeSourceKind } from './retrieval/knowledgeSearch.js';
+export { loadConsensusGraph, buildConsensusGraph, type ConsensusGraph } from './retrieval/consensusGraph.js';
+
+// CEO 知识简报（ADR-006 P5.3 — CEO 读取 App 2 的唯一公开接口）
+export {
+  getCeoKnowledgeBrief,
+  getStrategicGaps,
+  getExternalEvidence,
+  getExpertFeedbackLoop,
+  deriveStrategicGaps,
+  type CeoKnowledgeBrief,
+  type StrategicGap,
+  type ExternalEvidence,
+  type ExpertLoopRow,
+} from './ceoBridge/knowledgeBrief.js';
+
+// 7 维 pipelineQC（ADR-006 P5.4）
+export { QC_DIMENSIONS, buildCard, evaluateDimension, type QcCard, type QcResult } from './qc/dimensions.js';
+export { runPipelineQcAll, runPipelineQcForWorkspace, listQcDaily } from './qc/runner.js';
+export { startPipelineQcScheduler } from './qc/scheduler.js';
+
+// Capability × Project Matrix (ADR-006 P4.5)
+export { buildCapabilityMatrix, assembleMatrix, type CapabilityMatrix } from './matrix/capabilityMatrix.js';
 
 // Private Entity Aliases (ADR-006 P1.2)
 export {

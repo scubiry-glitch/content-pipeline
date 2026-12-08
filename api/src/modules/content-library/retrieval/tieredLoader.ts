@@ -136,14 +136,14 @@ export class TieredLoader {
       SELECT
         ai.l1_key_points,
         ai.quality_key_insights,
-        ai.quality_summary
-      FROM asset_ai_analysis ai
-      WHERE ai.asset_id = $1
+        ai.quality_summary, a.signal_tier, a.metadata->'documentL1'->'points' AS document_points
+      FROM assets a LEFT JOIN asset_ai_analysis ai ON ai.asset_id = a.id
+      WHERE a.id = $1
     `, [assetId]);
 
     // 从分块中提取 abstract 和 conclusion
     const chunks = await this.db.query(`
-      SELECT chunk_type, content FROM asset_content_chunks
+      SELECT chunk_type, chunk_text AS content FROM asset_content_chunks
       WHERE asset_id = $1 AND chunk_type IN ('abstract', 'conclusion', 'chart')
       ORDER BY chunk_index ASC
     `, [assetId]);
@@ -151,9 +151,9 @@ export class TieredLoader {
     const aiRow = result.rows[0];
     const l0Data = l0.data as TierL0;
 
-    const keyPoints = aiRow?.l1_key_points
-      || aiRow?.quality_key_insights
-      || [];
+    const citations = Array.isArray(aiRow?.document_points) ? aiRow.document_points : [];
+    const keyPoints = [aiRow?.l1_key_points, aiRow?.quality_key_insights].find(points => Array.isArray(points) && points.length)
+      ?? citations.map((point: { text: string }) => point.text);
     const conclusion = chunks.rows.find((c: any) => c.chunk_type === 'conclusion')?.content;
     const chartDescs = chunks.rows
       .filter((c: any) => c.chunk_type === 'chart')
@@ -161,6 +161,7 @@ export class TieredLoader {
 
     const data: TierL1 = {
       ...l0Data,
+      ...(aiRow?.signal_tier ? { signalTier: aiRow.signal_tier, citations } : {}),
       keyPoints: Array.isArray(keyPoints) ? keyPoints.slice(0, this.options.l1MaxPoints) : [],
       keyData: [],
       conclusion: conclusion || aiRow?.quality_summary || undefined,
@@ -194,7 +195,7 @@ export class TieredLoader {
 
     // 获取所有分块
     const chunksResult = await this.db.query(`
-      SELECT chunk_index, chunk_type, content FROM asset_content_chunks
+      SELECT chunk_index, chunk_type, chunk_text AS content FROM asset_content_chunks
       WHERE asset_id = $1
       ORDER BY chunk_index ASC
     `, [assetId]);

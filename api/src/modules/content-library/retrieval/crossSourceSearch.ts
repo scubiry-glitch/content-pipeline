@@ -1,4 +1,5 @@
 // Layer 3: 跨源联合检索
+// @deprecated ADR-006 P4.6：没有租户过滤，不要再使用；改用 ./knowledgeSearch.ts 的 searchKnowledge(db, workspaceId, …)。
 // 打通 asset_embeddings + expert_knowledge_sources 两个数据孤岛
 
 import type {

@@ -1,0 +1,126 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
+import { z } from 'zod';
+import { authenticate } from '../../../middleware/auth.js';
+import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
+import { createNode, listNodes, renameNode, setDocumentPin } from '../taxonomy/nodes.js';
+
+export async function inKnowledgeWorkspace<T>(req: FastifyRequest, reply: FastifyReply,
+  run: (db: PoolClient, workspaceId: string) => Promise<T>) {
+  const workspaceId = req.auth?.workspace?.id;
+  if (!workspaceId) return reply.code(403).send({ message: '请选择工作区' });
+  try {
+    const result = await withWorkspaceTx(workspaceId, db => run(db, workspaceId));
+    if (result === undefined) return reply.code(404).send({ message: '记录不存在' });
+    return result;
+  } catch (err) {
+    if (err instanceof z.ZodError) return reply.code(400).send({ message: '请求参数无效', issues: err.issues });
+    const code = (err as { code?: string }).code;
+    if (code === '23505') return reply.code(409).send({ message: '记录已存在' });
+    if (['23503','23514','22P02'].includes(code ?? '')) return reply.code(400).send({ message: '无效的层级、文档或标识符' });
+    throw err;
+  }
+}
+
+import { addFacet, listFacets, decideReview, listReviews } from '../facets/repository.js';
+import { searchKnowledge, KNOWLEDGE_SOURCE_KINDS } from '../retrieval/knowledgeSearch.js';
+import { loadConsensusGraph } from '../retrieval/consensusGraph.js';
+import { getDomainCausality, getLineCausality } from '../storylines/causalityRepository.js';
+import { explainLineCausality, getDomainCausalGraph } from '../storylines/causalityExplain.js';
+import { routerLlm } from '../storylines/routerLlm.js';
+import { listQcDaily, runPipelineQcForWorkspace } from '../qc/runner.js';
+import { QC_DIMENSIONS } from '../qc/dimensions.js';
+import type { LLMAdapter } from '../types.js';
+import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
+
+const nodeName = z.string().trim().min(1).max(250);
+const facetKind = z.enum(['program','city','party']);
+const facetQuery = z.object({ kind: facetKind.optional(), value: nodeName.optional(), assetId: z.string().optional() });
+const nodeInput = z.object({
+  name: nodeName, kind: z.enum(['domain','capability','concept']),
+  parentId: z.string().uuid().optional(), sourceAssetId: z.string().min(1).max(50).optional(),
+});
+
+export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAdapter } = {}) {
+  const llm = opts.llm ?? routerLlm;
+  app.addHook('preHandler', authenticate);
+  app.get('/facets', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = facetQuery.parse(req.query);
+    return listFacets(db, ws, q.assetId, q.kind, q.value);
+  }));
+  app.post<{ Params: { id: string } }>('/documents/:id/facets', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const facet = z.object({ kind: facetKind, value: nodeName }).parse(req.body);
+    return addFacet(db, ws, req.params.id, facet.kind, facet.value);
+  }));
+  app.get('/entity-reviews', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = z.object({ status: z.enum(['pending','confirmed','rejected']).default('pending') }).parse(req.query);
+    return listReviews(db, ws, q.status);
+  }));
+  app.patch<{ Params: { id: string } }>('/entity-reviews/:id', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const { status } = z.object({ status: z.enum(['confirmed','rejected']) }).parse(req.body);
+    return decideReview(db, ws, req.params.id, status);
+  }));
+  app.get('/taxonomy/nodes', (req, reply) => inKnowledgeWorkspace(req, reply, listNodes));
+  app.post('/taxonomy/nodes', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => createNode(db, ws, nodeInput.parse(req.body))));
+  app.patch<{ Params: { id: string } }>('/taxonomy/nodes/:id', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => renameNode(db, ws, req.params.id, z.object({ name: nodeName }).parse(req.body).name)));
+  // 专家库 × 内容库跨源检索 + 共识 / 分歧图（ADR-006 P4.6）
+  const searchQuery = z.object({
+    q: z.string().trim().min(1).max(200),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+    sources: z.string().optional().transform((v) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : undefined))
+      .pipe(z.array(z.enum(KNOWLEDGE_SOURCE_KINDS as [string, ...string[]])).optional()),
+  });
+  app.get('/search', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = searchQuery.parse(req.query);
+    return searchKnowledge(db, ws, { query: q.q, limit: q.limit, sources: q.sources as any });
+  }));
+  app.get('/consensus', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) =>
+    loadConsensusGraph(db, ws, z.object({ q: z.string().trim().min(1).max(200) }).parse(req.query).q)));
+
+  // 因果 A：确定性时序（ADR-006 P5.1）
+  app.get<{ Params: { id: string } }>('/storylines/:id/causality', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => getLineCausality(db, ws, z.string().uuid().parse(req.params.id))));
+  app.get('/causality/domain', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = z.object({
+      scopeId: z.string().uuid().optional(),
+      toleranceDays: z.coerce.number().min(0).max(90).optional(),
+    }).parse(req.query);
+    return getDomainCausality(db, ws, q.scopeId ?? null, { handoffToleranceDays: q.toleranceDays });
+  }));
+
+  // 因果 B：LLM 机制解释（💰，按 memberHash 缓存）+ 域级因果图（只读缓存）（ADR-006 P5.2）
+  app.post<{ Params: { id: string } }>('/storylines/:id/causality/explain', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => explainLineCausality(db, llm, ws, z.string().uuid().parse(req.params.id))));
+  app.get('/causality/domain/graph', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
+    const q = z.object({
+      scopeId: z.string().uuid().optional(),
+      toleranceDays: z.coerce.number().min(0).max(90).optional(),
+    }).parse(req.query);
+    return getDomainCausalGraph(db, ws, q.scopeId ?? null, { handoffToleranceDays: q.toleranceDays });
+  }));
+
+  // 7 维 pipelineQC 每日体检卡（ADR-006 P5.4）
+  app.get('/qc/daily', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => ({
+    dimensions: QC_DIMENSIONS,
+    days: await listQcDaily(db, ws, z.object({ days: z.coerce.number().int().min(1).max(90).default(14) }).parse(req.query).days),
+  })));
+  app.post('/qc/run', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => runPipelineQcForWorkspace(db, ws)));
+
+  // 能力 × 项目矩阵（ADR-006 P4.5）
+  app.get('/matrix/capability-project', (req, reply) => inKnowledgeWorkspace(req, reply, buildCapabilityMatrix));
+  app.get('/matrix/cell', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
+    const q = z.object({ capabilityId: z.string().uuid(), projectKey: z.string().min(1).max(300) }).parse(req.query);
+    const matrix = await buildCapabilityMatrix(db, ws);
+    const cell = matrix.rows.find((r) => r.capabilityId === q.capabilityId)?.cells.find((c) => c.projectKey === q.projectKey);
+    if (!cell) return undefined;
+    return { ...cell, documents: await listCellDocuments(db, ws, cell.assetIds) };
+  }));
+  app.post<{ Params: { id: string } }>('/documents/:id/capabilities', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => linkDocumentCapability(db, ws, req.params.id, z.object({ nodeId: z.string().uuid() }).parse(req.body).nodeId)));
+  app.delete<{ Params: { id: string; nodeId: string } }>('/documents/:id/capabilities/:nodeId', (req, reply) =>
+    inKnowledgeWorkspace(req, reply, (db, ws) => unlinkDocumentCapability(db, ws, req.params.id, req.params.nodeId)));
+  app.patch<{ Params: { id: string } }>('/documents/:id/pin', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => setDocumentPin(db, ws, req.params.id, z.object({ pinned: z.boolean() }).parse(req.body).pinned)));
+}

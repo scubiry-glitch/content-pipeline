@@ -7,6 +7,7 @@
 // ============================================================
 
 export interface DatabaseAdapter {
+  withWorkspace?<T>(workspaceId: string, fn: (db: DatabaseAdapter) => Promise<T>): Promise<T>;
   query(sql: string, params?: any[]): Promise<{ rows: any[] }>;
 }
 
@@ -226,6 +227,8 @@ export interface TierL0 {
 
 /** L1: 结构化片段 (~300-500 tokens) */
 export interface TierL1 extends TierL0 {
+  signalTier?: import('./documents/extract.js').SignalTier;
+  citations?: import('./documents/extract.js').DocumentPoint[];
   keyPoints: string[];     // 核心观点 (最多5条)
   keyData: string[];       // 关键数据
   conclusion?: string;     // 结论

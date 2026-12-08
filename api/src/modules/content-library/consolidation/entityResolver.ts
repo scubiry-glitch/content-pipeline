@@ -4,7 +4,10 @@
 import type { DatabaseAdapter, EmbeddingAdapter, ContentEntity } from '../types.js';
 import { addPrivateEntityAliases, getMergedEntityAliases } from './entityAliases.js';
 
+import { observeEntity } from '../facets/repository.js';
+
 export interface ResolveEntityOptions {
+  sourceAssetId?: string;
   /** 租户 workspaceId；传入时私有别名只写 content_entity_aliases，不写回 content_entities */
   workspaceId?: string | null;
 }
@@ -23,7 +26,23 @@ export class EntityResolver {
     entity: Omit<ContentEntity, 'id' | 'createdAt' | 'updatedAt'>,
     opts?: ResolveEntityOptions,
   ): Promise<ContentEntity> {
-    const workspaceId = opts?.workspaceId?.trim() || null;
+    let workspaceId = opts?.workspaceId?.trim();
+    if (!workspaceId && opts?.sourceAssetId) {
+      const src = await this.db.query('SELECT workspace_id FROM assets WHERE id=$1', [opts.sourceAssetId]);
+      workspaceId = src.rows[0]?.workspace_id;
+    }
+    if (!workspaceId) return this.resolveEntity(entity, null);
+    const resolve = async (db: DatabaseAdapter) => {
+      const result = await new EntityResolver(db, this.embedding).resolveEntity(entity, workspaceId);
+      await observeEntity(db, workspaceId, result.id);
+      return result;
+    };
+    return this.db.withWorkspace ? this.db.withWorkspace(workspaceId, resolve) : resolve(this.db);
+  }
+
+  private async resolveEntity(
+    entity: Omit<ContentEntity, 'id' | 'createdAt' | 'updatedAt'>, workspaceId: string | null,
+  ): Promise<ContentEntity> {
 
     // Step 1: 尝试精确匹配 (canonical_name、公共 aliases、或当前租户私有 aliases)
     const exact = await this.findByNameOrAlias(entity.canonicalName, workspaceId);
