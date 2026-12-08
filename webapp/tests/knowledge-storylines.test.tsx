@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { StoriesPage, StoryDetailPage } from '../src/apps/knowledge/StoriesPage';
 const ctx = vi.hoisted(() => ({ workspaceId: 'w', loading: false }));
 vi.mock('../src/shared/workspaceContext', () => ({ useWorkspaceContext: () => ctx }));
-const tabs = ['概览', '时间线', '因果图', '节点管理', '5W2H', '共识分歧', '事实核查', '相关文档'];
+const tabs = ['概览', '时间线', '因果图', '节点管理', '5W2H', '共识分歧', '事实核查', '相关文档', '信息图'];
 const meta = { source: 'staged', display_state: 'ok', freshness: null };
 const line = {
   key: 'route:a',
@@ -216,6 +216,9 @@ it('renders each evidence tab from the detail response and saves a confirmed goa
     expect(screen()).toContain(content);
   }
   expect(root.root.findAllByType('a').some((a) => a.props.href === '/assets/d')).toBe(true);
+  await click('信息图');
+  expect(by('生成信息图')).toBeTruthy();
+  expect(calls.some(c => c.url.pathname.endsWith('/infographic'))).toBe(false);
   await click('节点管理');
   await click('移出 配送单据');
   await change('来源 ID', 'd');

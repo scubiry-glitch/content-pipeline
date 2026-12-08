@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 
 export type ConfidentialityLevel = 'public' | 'internal' | 'secret';
-export type EgressChannel = 'feishu' | 'markdown_export' | 'webhook';
+export type EgressChannel = 'feishu' | 'markdown_export' | 'webhook' | 'infographic';
 export type EgressDecision = 'allowed' | 'blocked' | 'confirmed_allowed';
 
 export interface EgressDbLike {
@@ -99,16 +99,19 @@ export class EgressBlockedError extends Error {
   }
 }
 
+export function egressPayloadHash(req: Pick<EgressCheckRequest, 'channel' | 'destination' | 'payloadSummary'>) {
+  return createHash('sha256').update(`${req.channel}|${req.destination ?? ''}|${req.payloadSummary}`).digest('hex');
+}
+
 export async function evaluateEgressGate(
   db: EgressDbLike,
   req: EgressCheckRequest,
+  audit: { confirmationFor?: string; blockReason?: string } = {},
 ): Promise<EgressCheckResult> {
   const { level, secretItemIds } = highestConfidentialityOf(req.items);
   const confirmedBy = (req.confirmedBy ?? '').trim() || null;
   const hasHumanConfirm = Boolean(req.humanConfirmed && confirmedBy);
-  const payloadHash = createHash('sha256')
-    .update(`${req.channel}|${req.destination ?? ''}|${req.payloadSummary}`)
-    .digest('hex');
+  const payloadHash = egressPayloadHash(req);
   const itemIds = Array.from(new Set((req.items ?? []).map((i) => String(i.id)).filter(Boolean)));
 
   let decision: EgressDecision;
@@ -116,7 +119,12 @@ export async function evaluateEgressGate(
   let requiresHumanConfirmation = false;
   let reason: string;
 
-  if (level === 'secret' && !hasHumanConfirm) {
+  if (audit.blockReason) {
+    decision = 'blocked';
+    allowed = false;
+    requiresHumanConfirmation = false;
+    reason = audit.blockReason;
+  } else if (level === 'secret' && !hasHumanConfirm) {
     decision = 'blocked';
     allowed = false;
     requiresHumanConfirmation = true;
@@ -132,6 +140,8 @@ export async function evaluateEgressGate(
     allowed = true;
     reason = `最高保密级别为 ${level}，自动放行`;
   }
+
+  if (decision === 'confirmed_allowed' && audit.confirmationFor) reason = '[' + audit.confirmationFor + '] ' + reason;
 
   let auditId: string | null = null;
   const res = await db.query(

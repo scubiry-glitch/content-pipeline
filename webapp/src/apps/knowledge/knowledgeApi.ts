@@ -38,13 +38,17 @@ export interface KnowledgePivot {
 }
 export type PivotSource = 'document' | 'discussion' | 'meeting_question';
 
+export class KnowledgeRequestError extends Error {
+  constructor(public status: number, public details: unknown, message: string) { super(message); }
+}
 export async function knowledgeRequest<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'GET', signal?: AbortSignal, body?: unknown): Promise<T> {
   const base = BASE_URL.replace(/\/$/, '');
   const res = await fetch(`${base}${path}`, { method, credentials: 'include', headers: body === undefined ? headers() : { ...headers(), 'Content-Type': 'application/json' }, signal, body: JSON.stringify(body) });
   if (!res.ok) {
     let msg = res.statusText;
-    try { msg = (await res.json())?.message || msg; } catch { /* ignore */ }
-    throw new Error(`${res.status}: ${msg}`);
+    let details;
+    try { details = await res.json(); msg = details?.message || msg; } catch { /* ignore */ }
+    throw new KnowledgeRequestError(res.status, details, `${res.status}: ${msg}`);
   }
   return res.json() as Promise<T>;
 }

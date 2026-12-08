@@ -14,6 +14,7 @@ import {
 import { StoryView, StoryOverview, DocLink, tabs, type Tab } from './StoryViews';
 import { nodeLink } from './NodePages';
 import { GoalEditor, MemberEditor } from './StoryEdits';
+import { InfographicPanel } from './InfographicPanel';
 import { StorylineSummary } from './StorylineSummary';
 import './stories.css';
 function useStoriesContext() {
@@ -266,6 +267,8 @@ function DetailBody({ ctx, lineKey }: { ctx: StoryContext; lineKey: string }) {
                 <GoalEditor data={data} ctx={ctx} reload={reload} />
                 <StorylineSummary ctx={ctx} lineKey={lineKey} />
               </>
+            ) : tab === 'infographic' ? (
+              <InfographicPanel ctx={ctx} lineKey={lineKey} members={data.members} />
             ) : tab === 'members' ? (
               <MemberEditor data={data} ctx={ctx} reload={reload} />
             ) : (

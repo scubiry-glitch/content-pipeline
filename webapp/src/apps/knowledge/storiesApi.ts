@@ -1,4 +1,4 @@
-import { knowledgeRequest, type PivotSource } from './knowledgeApi';
+import { KnowledgeRequestError, knowledgeRequest, type PivotSource } from './knowledgeApi';
 import type { GraphContext, Growth } from './graphApi';
 import type { ViewMeta } from '../../shared/viewMeta';
 export type StoryContext = GraphContext & { source?: PivotSource };
@@ -60,6 +60,12 @@ export interface Detail extends Omit<Card, 'lastAt'> {
   handoffs: { from: string; to: string; fromLabel: string; toLabel: string; gapDays: number }[];
   relatedLines: { key: string; label: string; shared: number }[];
 }
+export type InfographicResponse = {
+  status: string;
+  image?: { mimeType: 'image/png' | 'image/jpeg'; data: string };
+  gate?: { auditId: string; secretItemIds: string[]; reason: string };
+  destination?: string;
+};
 export interface SummaryEvidence {
   text: string;
   label: string;
@@ -118,6 +124,17 @@ export const storiesApi = {
   },
   detail(ctx: StoryContext, key: string, signal: AbortSignal) {
     return knowledgeRequest<Response<Detail>>(storyBase(key) + '/detail?' + query(ctx), 'GET', signal);
+  },
+  async infographic(ctx: StoryContext, key: string, members: Pick<StoryNode, 'kind'|'id'>[], confirmation?: { auditId: string; reason: string }, signal?: AbortSignal) {
+    try {
+      return await knowledgeRequest<InfographicResponse>(storyBase(key) + '/infographic?' + query(ctx), 'POST', signal, { members, confirmation });
+    } catch (error) {
+      if (error instanceof KnowledgeRequestError && (error.status === 403 || error.status === 409)) {
+        const details = error.details as InfographicResponse | null;
+        if ((details?.status === 'blocked' && details.gate?.auditId) || details?.status === 'changed') return details;
+      }
+      throw error;
+    }
   },
   summary(ctx: StoryContext, key: string, method: 'GET' | 'POST', signal?: AbortSignal) {
     return knowledgeRequest<Response<StorySummary>>(storyBase(key) + '/summary?' + query(ctx), method, signal);

@@ -1,3 +1,5 @@
+import { registerInfographic } from './infographic.js';
+import type { InfographicRenderer } from '../infographics/renderer.js';
 import { boardDimensions, goalBoard } from '../views/goalBoard.js';
 import { editorialReady } from '../storylines/editorial.js';
 import { nodeEvidence } from '../views/nodeEvidence.js';
@@ -38,7 +40,7 @@ const pivot = common.extend({
 });
 const nodeDetail = common.extend({ kind });
 const idOf = (req: FastifyRequest) => z.object({ id: z.string().min(1) }).parse(req.params).id;
-export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LLMAdapter } = {}) {
+export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LLMAdapter; infographicRenderer?: InfographicRenderer } = {}) {
   app.addHook('preHandler', authenticate);
   function register<T extends z.ZodRawShape>(
     path: string,
@@ -64,6 +66,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   registerGraphActions(app);
   registerStorylineEdits(app);
   registerStorylineSummary(app, opts.llm);
+  registerInfographic(app, opts.infographicRenderer);
   registerTimelineRules(app);
   register('/graph', common, async (p, _q, _req, db) => ({
     data: {
