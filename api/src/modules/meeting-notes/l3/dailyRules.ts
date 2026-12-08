@@ -11,7 +11,7 @@
 //   - review_due  反事实：next_validity_check_at 已到，之后没有 validates / invalidates 边（到期提醒）。
 //   不再满足条件的规则边标 retracted；human / rejected 边不动；attrs 没变化时不更新（不产生事件）。
 //  其他
-//   - endangered  议题（mn_topic_lineage）超过 MN_L3_ENDANGERED_DAYS（30）天没人提 → endangered，
+//   - endangered  议题（App 2 content_storylines）超过 MN_L3_ENDANGERED_DAYS（30）天没人提 → endangered，
 //                 超过 MN_L3_DEAD_DAYS（90）天 → dead。只降级（复活由 topicLineage 计算负责）；所在 scope 标 dirty。
 //   - integrity   关系完整性：端点不存在（或节点已 retracted）的边 → 非 human 的标 retracted，human 的只报告。
 //
@@ -20,6 +20,7 @@
 
 import type { DatabaseAdapter, EventBusAdapter } from '../types.js';
 import { emitRelationChanged } from './propagation.js';
+import { decayStorylineHealth } from '../../content-library/index.js';
 
 export const DEFAULT_DAILY_CRON = '30 3 * * *';
 export const DAILY_RULE_NAMES = ['slipped', 'chronic', 'review_due', 'endangered', 'integrity'] as const;
@@ -140,23 +141,7 @@ export const DAILY_MARKER_RULES: Record<
   },
 };
 
-const SQL_ENDANGERED = `/* l3:daily:endangered */
-WITH tgt AS (
-  SELECT t.id, t.scope_id,
-         CASE WHEN t.last_active_at < $1::timestamptz - make_interval(days => $3::int) THEN 'dead' ELSE 'endangered' END AS next_state
-    FROM mn_topic_lineage t
-   WHERE t.last_active_at IS NOT NULL
-     AND t.last_active_at < $1::timestamptz - make_interval(days => $2::int)
-     AND t.health_state <> 'dead'
-), upd AS (
-  UPDATE mn_topic_lineage t SET health_state = tgt.next_state, updated_at = NOW()
-    FROM tgt
-   WHERE t.id = tgt.id AND t.health_state <> tgt.next_state
-  RETURNING t.health_state, t.scope_id
-)
-SELECT health_state, count(*)::int AS n,
-       COALESCE(array_agg(DISTINCT scope_id::text) FILTER (WHERE scope_id IS NOT NULL), '{}'::text[]) AS scope_ids
-  FROM upd GROUP BY health_state`;
+// endangered：议题谱系已归 App 2 故事线（ADR-006 P4.4），降级经其公开写入接口 decayStorylineHealth。
 
 /** 端点检查：带 node_status 的节点表要求 active；其他只要求存在；不认识的类型不检查 */
 const ENDPOINT_CHECKS: Array<[string, string]> = [
@@ -253,11 +238,12 @@ export async function runDailyRules(
 
   if (want('endangered')) {
     try {
-      const rows = ((await deps.db.query(SQL_ENDANGERED, [
+      const rows = await decayStorylineHealth(
+        deps.db,
         now.toISOString(),
         envInt('MN_L3_ENDANGERED_DAYS', 30, 1),
         envInt('MN_L3_DEAD_DAYS', 90, 1),
-      ])).rows ?? []) as Array<{ health_state: string; n: number; scope_ids: string[] }>;
+      );
       const scopes = new Set<string>();
       for (const r of rows) {
         if (r.health_state === 'endangered') rep.endangered.endangered += Number(r.n) || 0;

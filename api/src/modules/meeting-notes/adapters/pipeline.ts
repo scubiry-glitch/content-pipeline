@@ -26,8 +26,9 @@ import type {
 // ---------- DB ----------
 export function createPipelineDBAdapter(
   queryFn: (sql: string, params?: any[]) => Promise<{ rows: any[] }>,
+  withWorkspace?: DatabaseAdapter['withWorkspace'],
 ): DatabaseAdapter {
-  return { query: queryFn };
+  return { query: queryFn, withWorkspace };
 }
 
 // ---------- LLM ----------

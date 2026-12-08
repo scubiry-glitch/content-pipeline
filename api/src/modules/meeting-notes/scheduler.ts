@@ -22,12 +22,15 @@ import cron from 'node-cron';
 import type { MeetingNotesEngine } from './MeetingNotesEngine.js';
 import type { MeetingNotesDeps } from './types.js';
 import { runDailyRules, dailyRulesEnabled, DEFAULT_DAILY_CRON, type DailyRulesReport } from './l3/dailyRules.js';
+import { runMeetingHygiene, hygieneDailyEnabled, DEFAULT_HYGIENE_CRON, type HygieneWorkspaceResult } from './hygiene/dailyHygiene.js';
+import { routerLlm } from '../content-library/index.js';
 
 export interface SchedulerHandle {
   start(): Promise<void>;
   stop(): Promise<void>;
   runLibraryNow(): Promise<string | null>;  // 手动立即触发 library 重算
   runDailyRulesNow(): Promise<DailyRulesReport>;  // ADR-005 G3.3：手动立即跑每日规则
+  runHygieneNow(): Promise<HygieneWorkspaceResult[]>;  // 手动立即跑会议每日整理
 }
 
 const DEFAULT_LIBRARY_CRON = '0 2 1 * *';  // 每月 1 日 02:00
@@ -42,6 +45,10 @@ export function startMeetingNotesScheduler(
 
   let libraryTask: ReturnType<typeof cron.schedule> | null = null;
   let dailyTask: ReturnType<typeof cron.schedule> | null = null;
+  let hygieneTask: ReturnType<typeof cron.schedule> | null = null;
+  // 会议每日整理（同场会议识别 → 通用标题起名 → 议题线语义合并）：默认每天 04:00，MN_HYGIENE_DAILY=0 关闭
+  const hygieneCron = process.env.MN_HYGIENE_CRON || DEFAULT_HYGIENE_CRON;
+  let hygieneRunning = false;
   // ADR-005 G3.3 · 每日规则（slipped / chronic / review_due / endangered / 完整性检查）：
   // 默认开启，MN_L3_DAILY_RULES=0 关闭；cron 取 options → MN_L3_DAILY_CRON → 每天 03:30
   const dailyCron = options.dailyRulesCron === undefined
@@ -103,6 +110,23 @@ export function startMeetingNotesScheduler(
     }
   };
 
+  const runHygiene = async () => {
+    if (hygieneRunning) return [];
+    hygieneRunning = true;
+    try {
+      return await runMeetingHygiene({ db: deps.db, llm: routerLlm as any });
+    } finally {
+      hygieneRunning = false;
+    }
+  };
+  const hygieneTick = async () => {
+    try {
+      await runHygiene();
+    } catch (e) {
+      console.error('[MeetingNotes/Scheduler] meeting hygiene failed:', (e as Error).message);
+    }
+  };
+
   return {
     async start() {
       if (running) return;
@@ -130,6 +154,15 @@ export function startMeetingNotesScheduler(
       } else if (dailyCron) {
         console.warn(`[MeetingNotes/Scheduler] invalid cron, daily L3 rules disabled: ${dailyCron}`);
       }
+
+      if (!hygieneDailyEnabled()) {
+        console.log('[MeetingNotes/Scheduler] meeting hygiene DISABLED (MN_HYGIENE_DAILY=0)');
+      } else if (cron.validate(hygieneCron)) {
+        hygieneTask = cron.schedule(hygieneCron, hygieneTick);
+        console.log(`[MeetingNotes/Scheduler] meeting hygiene cron active: ${hygieneCron}`);
+      } else {
+        console.warn(`[MeetingNotes/Scheduler] invalid cron, meeting hygiene disabled: ${hygieneCron}`);
+      }
     },
 
     async stop() {
@@ -146,6 +179,10 @@ export function startMeetingNotesScheduler(
         try { dailyTask.stop(); } catch { /* noop */ }
         dailyTask = null;
       }
+      if (hygieneTask) {
+        try { hygieneTask.stop(); } catch { /* noop */ }
+        hygieneTask = null;
+      }
     },
 
     async runLibraryNow() {
@@ -160,6 +197,10 @@ export function startMeetingNotesScheduler(
 
     async runDailyRulesNow() {
       return runDailyRules(deps);
+    },
+
+    async runHygieneNow() {
+      return runHygiene();
     },
   };
 }

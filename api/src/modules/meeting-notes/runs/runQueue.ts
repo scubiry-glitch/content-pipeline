@@ -18,7 +18,25 @@ export class RunQueue<T = any> {
   private active = 0;
   private handler: ((item: QueueItem<T>) => Promise<void>) | null = null;
 
-  constructor(private readonly concurrency: number = 2) {}
+  constructor(private concurrency: number = 2) {}
+
+  /**
+   * 2026-12-08 · 安全动态并发调整：提高上限时立即补位（tick 只会启动新 worker，
+   * 绝不动在途 run）；降低只影响后续拾取。供 MN_RUN_CONCURRENCY 热更新用。
+   */
+  setConcurrency(n: number): void {
+    const c = Math.max(1, Math.min(16, Math.floor(n)));
+    if (!Number.isFinite(c) || c === this.concurrency) return;
+    this.concurrency = c;
+    this.tick();
+  }
+
+  /** 从 MN_RUN_CONCURRENCY 读默认并发（默认 2，clamp 1..16） */
+  static concurrencyFromEnv(env: NodeJS.ProcessEnv = process.env): number {
+    const raw = parseInt(String(env.MN_RUN_CONCURRENCY ?? '').trim(), 10);
+    if (!Number.isFinite(raw)) return 2;
+    return Math.max(1, Math.min(16, raw));
+  }
 
   /**
    * 启动 worker pool。RunEngine 构造时调用一次。

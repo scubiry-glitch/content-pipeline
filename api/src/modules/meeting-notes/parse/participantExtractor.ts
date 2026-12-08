@@ -104,7 +104,7 @@ export async function ensurePersonByName(
       aliases: [],
       entityType: 'person',
       metadata: {},
-    });
+    }, { sourceAssetId: meetingId ?? undefined });
     contentEntityId = entity.id;
   } catch (err) {
     console.warn(

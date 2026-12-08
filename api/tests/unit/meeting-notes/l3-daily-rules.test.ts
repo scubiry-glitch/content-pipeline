@@ -175,7 +175,7 @@ describe('runDailyRules', () => {
     const { db, calls } = fakeDb({});
     await runDailyRules({ db });
     const en = calls.find((c) => c.sql.includes('l3:daily:endangered'))!;
-    expect(en.sql).toMatch(/UPDATE mn_topic_lineage/);
+    expect(en.sql).toMatch(/UPDATE content_storylines/);
     expect(en.sql).toMatch(/health_state <> 'dead'/);
     expect(en.params.slice(1)).toEqual([30, 90]);
     const ig = calls.find((c) => c.sql.includes('l3:daily:integrity'))!;
@@ -207,6 +207,7 @@ describe('scheduler 开关', () => {
     const h = startMeetingNotesScheduler(engine, { libraryCron: null });
     await h.start();
     expect(spy.mock.calls.map((c) => c[0])).toContain(DEFAULT_DAILY_CRON);
+    expect(spy.mock.calls.map((c) => c[0])).toContain('0 4 * * *'); // 会议每日整理
     await h.stop();
     expect(stop).toHaveBeenCalled();
     const rep = await h.runDailyRulesNow();
@@ -216,8 +217,10 @@ describe('scheduler 开关', () => {
     spy.mockClear();
     process.env.MN_L3_DAILY_RULES = '0';
     const h2 = startMeetingNotesScheduler(engine, { libraryCron: null });
+    process.env.MN_HYGIENE_DAILY = '0';
     await h2.start();
     expect(spy).not.toHaveBeenCalled();
     await h2.stop();
+    delete process.env.MN_HYGIENE_DAILY;
   });
 });

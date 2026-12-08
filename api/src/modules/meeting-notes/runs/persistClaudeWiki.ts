@@ -273,7 +273,7 @@ async function handleNewEntityUpdate(
         aliases: upd.aliases ?? [],
         entityType,
         metadata: {},
-      });
+      }, { sourceAssetId: meetingId });
     } catch (err) {
       console.warn(`[persistClaudeWiki] content_entities 注册失败(降级不影响写页): ${upd.canonicalName}`, err);
     }
@@ -377,7 +377,7 @@ async function handleLegacyEntityUpdate(
         aliases: [],
         entityType: 'concept', // 旧契约无 subtype，用中性 concept 兜底
         metadata: {},
-      });
+      }, { sourceAssetId: meetingId });
     } catch (err) {
       console.warn('[persistClaudeWiki/legacy] 注册失败(继续写页):', trimmedName, err);
     }

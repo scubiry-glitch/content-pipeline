@@ -29,7 +29,7 @@ CREATE INDEX IF NOT EXISTS idx_mn_meeting_participants_confirmed_person
 
 -- 从历史 metadata.participants 回填本场观察到的参会人标签
 INSERT INTO mn_meeting_participants (meeting_id, raw_label, normalized_label, label_kind, role, occurrences, metadata)
-SELECT
+SELECT DISTINCT ON (a.id, p.normalized_label)
   a.id,
   p.raw_label,
   p.normalized_label,
@@ -52,6 +52,7 @@ WHERE p.raw_label IS NOT NULL
   AND p.raw_label <> ''
   AND p.normalized_label IS NOT NULL
   AND p.normalized_label <> ''
+ORDER BY a.id, p.normalized_label, p.raw_label
 ON CONFLICT (meeting_id, normalized_label)
 DO UPDATE SET
   raw_label = EXCLUDED.raw_label,
@@ -62,7 +63,7 @@ DO UPDATE SET
 INSERT INTO mn_meeting_participants (
   meeting_id, raw_label, normalized_label, label_kind, status, confirmed_person_id, confirmed_at, metadata
 )
-SELECT
+SELECT DISTINCT ON (a.id, trim(regexp_replace(e.key, '[（(][^）)]*[)）]', '', 'g')))
   a.id,
   e.key,
   trim(regexp_replace(e.key, '[（(][^）)]*[)）]', '', 'g')),
@@ -77,6 +78,7 @@ SELECT
 FROM assets a
 CROSS JOIN LATERAL jsonb_each_text(COALESCE(a.metadata->'participantOverrides', '{}'::jsonb)) e
 WHERE e.value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+ORDER BY a.id, trim(regexp_replace(e.key, '[（(][^）)]*[)）]', '', 'g')), e.key
 ON CONFLICT (meeting_id, normalized_label)
 DO UPDATE SET
   confirmed_person_id = EXCLUDED.confirmed_person_id,
@@ -87,7 +89,7 @@ DO UPDATE SET
 
 -- 没有 metadata.participants、但 unresolved mentions 里已有的，也建出本场 review 记录
 INSERT INTO mn_meeting_participants (meeting_id, raw_label, normalized_label, label_kind, occurrences, metadata)
-SELECT
+SELECT DISTINCT ON (um.meeting_id, um.normalized_name)
   um.meeting_id::text,
   um.raw_name,
   um.normalized_name,
@@ -99,6 +101,7 @@ SELECT
   jsonb_build_object('seededFrom', 'mn_unresolved_mentions')
 FROM mn_unresolved_mentions um
 WHERE um.meeting_id IS NOT NULL
+ORDER BY um.meeting_id, um.normalized_name, um.occurrences DESC
 ON CONFLICT (meeting_id, normalized_label)
 DO UPDATE SET
   occurrences = GREATEST(mn_meeting_participants.occurrences, EXCLUDED.occurrences),

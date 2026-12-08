@@ -3527,7 +3527,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       const r = await engine.deps.db.query(
         `SELECT id, topic, birth_meeting_id, health_state, last_active_at,
                 lineage_chain, mention_count, updated_at
-           FROM mn_topic_lineage
+           FROM v_content_storyline_lineage
           WHERE scope_id = $1
           ORDER BY last_active_at DESC NULLS LAST, mention_count DESC`,
         [uuid],

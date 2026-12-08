@@ -24,6 +24,7 @@ const M3 = '33333333-3333-3333-3333-333333333333';
 const PA = 'aaaaaaaa-0000-0000-0000-000000000001';
 const PB = 'aaaaaaaa-0000-0000-0000-000000000002';
 const S1 = 'cccccccc-0000-0000-0000-000000000001';
+const WS1 = 'dddddddd-0000-0000-0000-000000000001';
 
 describe('scoreTopicConsensus（纯函数）', () => {
   const base = { tensions: [], silences: [], decisions: [], contestedDecisionIds: new Set<string>() };
@@ -256,10 +257,11 @@ describe('computeConsensusTrack：按议题分别写入', () => {
 describe('computeTopicLineage：链条补全', () => {
   it('写入 mention / decision / death，mention_count = 不同会议数，last_active 来自会议日期', async () => {
     const upserts: any[] = [];
+    const members: any[][] = [];
     const query = vi.fn(async (sql: string, params: any[] = []) => {
       if (/FROM mn_open_questions/i.test(sql)) {
         return { rows: [{ id: 'Q1', topic: '渠道定价策略', status: 'resolved', birth: M1,
-          last_raised_meeting_id: M2, times_raised: 2, raised: [M1, M2] }] };
+          last_raised_meeting_id: M2, times_raised: 2, raised: [M1, M2], workspace_id: WS1 }] };
       }
       if (/FROM mn_relations/i.test(sql)) {
         return { rows: [
@@ -275,18 +277,22 @@ describe('computeTopicLineage：链条补全', () => {
         ] };
       }
       if (/FROM assets/i.test(sql)) throw new Error('不应再读 assets.created_at');
-      if (/INSERT INTO mn_topic_lineage/i.test(sql)) { upserts.push(params); return { rows: [], rowCount: 1 }; }
+      if (/FROM content_storylines/i.test(sql)) return { rows: [] };
+      if (/INSERT INTO content_storylines/i.test(sql)) { upserts.push(params); return { rows: [{ id: 'SL1' }], rowCount: 1 }; }
+      if (/INSERT INTO content_storyline_members/i.test(sql)) { members.push(params); return { rows: [], rowCount: 1 }; }
       return { rows: [] };
     });
     await computeTopicLineage({ db: { query } } as any, { scopeId: S1, scopeKind: 'project' });
     expect(upserts).toHaveLength(1);
-    const [scopeId, topic, birth, health, lastActive, chainJson, mentionCount] = upserts[0];
+    // 经 App 2 ingestTopicLineage 写入 content_storylines（ADR-006 P4.4）
+    const [workspaceId, scopeId, , topic, , birth, health, lastActive, mentionCount] = upserts[0];
+    expect(workspaceId).toBe(WS1);
     expect(scopeId).toBe(S1);
     expect(topic).toBe('渠道定价策略');
     expect(birth).toBe(M1);
     expect(health).toBe('dead');
     expect(lastActive).toBe('2026-11-20T00:00:00.000Z');
-    expect(JSON.parse(chainJson).map((e: any) => e.role)).toEqual(['birth', 'mention', 'decision', 'death']);
+    expect(members.map((m) => m[5])).toEqual(['birth', 'mention', 'decision', 'death']);
     expect(mentionCount).toBe(3);
     // 只读 active 节点
     const qSql = query.mock.calls.find(([s]) => /FROM mn_open_questions/i.test(s))![0];
