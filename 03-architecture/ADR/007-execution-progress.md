@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前：G4.3 已完成（2026-12-09）。下一个：棘轮合并提交（G4.1 / G4.2 / G5.2 / G5.4，计划 §1.1）
+> 当前：ADR-007 按 §1.1 收窄范围全部完成（2026-12-09）。后续：G4.3a/G4.3b 成本记录补漏（用户同意顺手做）
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -37,15 +37,22 @@
 | G3.2 单一 runner 与账本表 🗄 | ✅ | c41d3f40 | `api/src/db/migrate.ts` + `pnpm db:migrate`；账本迁移是 **054**（053 已被占）。`author` 库已 baseline 42 个，apply 两次均 0 条；篡改校验和被拒（演练库验证）。18 个历史缺口经用户批准**登记为 baseline、不执行**（账本 60/60，`apply` 两次均 0 条）；演练库 `author_g32` 已删 |
 | G3.3 模块迁移纳入账本 🗄 | ✅ | 6ce82b8c、eff473c4 | `runBootSteps`：三个 `ensure*` 经账本，演练库第二次启动 0 条；`--database`；v43/v44/v45 下线，**v42 保留**（`/stage3/versions` 在用） |
 | G3.4 清理旧迁移目录 🧑 | ✅ 用户确认 | 8e385b29 | 删旧迁移 17 个 + v43–v45 残留 15 个；旧 `migrations` 表已 DROP；`author_g33` 已删。验收 `git ls-files` 只剩核心与模块迁移目录（另 `assets-ai/schema.sql` 仍被 `db:migrate:v6.2` 使用） |
-| G4.1 配置集中与校验 | ⬜ | | 收窄为棘轮 + 关键配置启动校验，基线 194 |
-| G4.2 日志统一 | ⬜ | | 收窄为棘轮，基线 1,901 |
+| G4.1 配置集中与校验 | ✅（收窄） | (本次提交) | `src/config/startupCheck.ts`：无数据库配置拒绝启动，LLM key 只打摘要；`process.env` 棘轮基线 387（不含 scripts/、config/） |
+| G4.2 日志统一 | ✅（收窄） | (本次提交) | `console.*` 棘轮基线 1,034（不含 scripts/），按文件只减不增 |
 | G4.3 LLM 成本可观测盘点 | ✅ | f5edc1f4 | [llm-cost-observability.md](../llm-cost-observability.md)：只有 `mn_runs.cost_tokens` 一处记录，30 天覆盖会议分析 7%、CEO 15%；无 token/金额上限。缺口 C1–C6 待立 goal |
 | G5.1 `server.ts` 拆分 | ✅（收窄） | 3489b383 | `api/src/jobs/registry.ts` 一张表：11 个任务 + 2 个引擎内执行器，标注 api / worker；`server.ts` 612 → 510 行；清单与顺序由 `tests/unit/jobs/registry.test.ts` 钉死 |
-| G5.2 旧壳归属 | ⬜ | | 收窄为 import 规则棘轮，不搬文件 |
+| G5.2 旧壳归属 | ✅（收窄） | (本次提交) | `modules/**` import `routes/`/`services/` 棘轮基线 12 处（11 个文件）；文件不搬 |
 | G5.3 巨型文件棘轮下调 | ➖ 不做 | | 见计划 §1.1：改到哪块顺手拆 |
-| G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
+| G5.4 `as any` 棘轮 | ✅ | (本次提交) | 基线 682（不含 scripts/） |
 
 ## 日志
+
+### 2026-12-09 · 棘轮合并提交（G4.1 / G4.2 / G5.2 / G5.4）
+
+- `tests/unit/architecture/ratchets.test.ts` + `ratchets.baseline.json`：四条规则统一按文件计数，任何文件不得超过基线，基线外的新文件视为 0。范围 `api/src/**`，不含 `src/scripts/`（命令行工具）；`process.env` 另不含 `src/config/`。基线：process.env 387 / console 1,034 / `as any` 682 / modules→旧壳 import 12。计划里的 194 / 1,901 / 725 是另一种口径（含 scripts、按行），以本基线为准。
+- 收紧：数字变少时测试提示，`RATCHET_UPDATE=1` 重写基线。人为注入违规（已有文件加 `as any`、新文件写 console 与 import services）均被拦下。
+- G4.1 关键配置：数据库配置缺失拒绝启动；LLM key 不拦（7 个 provider 按需配，worker 可只用 CLI），只打脱敏摘要；认证会话在库里，没有密钥类变量可查。与 §1.1 原文"缺失即失败"的差异在此说明。
+- 测试：全量 1556 通过，tsc 0 错。
 
 ### 2026-12-09 · LLM 成本可观测盘点（G4.3）
 

@@ -3,6 +3,7 @@
 
 // 首先加载环境变量，确保在所有模块导入前完成
 import { withBootLockTimeout } from './db/bootDdl.js';
+import { checkStartupConfig, logStartupConfig } from './config/startupCheck.js';
 import { roleFromEnv, startJobs, type JobContext } from './jobs/registry.js';
 import { withWorkspaceTx } from './kernel/workspace/index.js';
 import dotenv from 'dotenv';
@@ -124,6 +125,8 @@ import { ensureMeetingNotesModuleSchema } from './db/ensureMeetingNotesSchema.js
 import { printAPICheckReport, validateRequiredConfig } from './services/apiCheck.js';
 
 async function main() {
+  // 关键配置缺失直接退出（ADR-007 G4.1）；放在任何连库/起任务之前
+  logStartupConfig(checkStartupConfig());
   // 打印 API 配置检查报告
   printAPICheckReport();
 
