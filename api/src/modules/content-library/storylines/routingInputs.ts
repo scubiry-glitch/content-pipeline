@@ -92,12 +92,18 @@ export async function loadRoutingInputs(
     }
   }
   if (kinds.includes('meeting_question')) {
-    const questions = await db.query(`SELECT q.id, q.text AS title, m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
+    // 会议问题只带问题文本与会议名，主体靠文本子串命中已确认名称/别名；把所属主题 scope 的名称一并纳入扫描，
+    // 让「问题没提主体、但整场会挂在某个项目/客户 scope 下」的情况也能落到主体上。表未就绪时退化为空数组。
+    const questions = await db.query(`SELECT q.id, q.text AS title, m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
+        CASE WHEN to_regclass('mn_scopes') IS NOT NULL THEN
+          ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) ORDER BY s.name)
+        ELSE ARRAY[]::text[] END AS scopes
       FROM v_question_ledger q LEFT JOIN v_mn_meeting m ON m.workspace_id=q.workspace_id AND m.id::text=q.first_meeting::text
       WHERE q.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(q.scope_ids)) ORDER BY q.id`, [workspaceId, scopeId]);
     for (const row of questions.rows) {
+      const scopes = Array.isArray(row.scopes) ? row.scopes.filter((s: unknown) => typeof s === 'string') : [];
       candidates.push({ kind: 'meeting_question', id: row.id, title: row.title, at: row.at,
-        subjects: resolve([], [row.title, row.meeting].join('\n')) });
+        subjects: resolve([], [row.title, row.meeting, ...scopes].join('\n')) });
     }
   }
   if (kinds.includes('discussion')) {

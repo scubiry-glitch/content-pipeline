@@ -15,7 +15,7 @@ import {
 } from './storiesApi';
 import { CausalSpine } from './CausalSpine';
 import { StorylineIndexTree } from './StorylineIndexTree';
-import { StorylineLineLanes } from './StorylineLineLanes';
+import { LaneDimensionSwitch, StorylineLineLanes, type LaneDimension } from './StorylineLineLanes';
 import { StorylineAnalysisPanel } from './StorylineAnalysisPanel';
 import type { StorylineSynthesisView } from './storylinesModel';
 import {
@@ -81,6 +81,13 @@ export function StorylineWorkspace() {
   const [synthGenerating, setSynthGenerating] = useState(false);
   const [synthNote, setSynthNote] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<'spine' | 'analysis' | 'evidence'>('spine');
+  const [laneBy, setLaneBy] = useState<LaneDimension>(() => {
+    try {
+      return localStorage.getItem('kb_lane_by') === 'scope' ? 'scope' : 'kind';
+    } catch {
+      return 'kind';
+    }
+  });
   const [indexCollapsed, setIndexCollapsed] = useState(() => {
     try {
       return localStorage.getItem('kb_index_collapsed') === '1';
@@ -250,6 +257,14 @@ export function StorylineWorkspace() {
     },
     [params, setParams],
   );
+  const switchLaneBy = useCallback((next: LaneDimension) => {
+    setLaneBy(next);
+    try {
+      localStorage.setItem('kb_lane_by', next);
+    } catch {
+      /* ignore */
+    }
+  }, []);
   const switchView = useCallback(
     (v: 'detail' | 'lanes') => {
       const next = new URLSearchParams(params);
@@ -457,7 +472,10 @@ export function StorylineWorkspace() {
             <div style={{ fontSize: 13, color: INK3 }}>选择左侧故事线后查看泳道。</div>
           ) : (
             <div style={{ background: 'var(--kb-surface, #fff)', border: `1px solid ${LINE_SOFT}`, borderRadius: 8, padding: '12px 14px' }}>
-              <StorylineLineLanes label={detail.label} members={mergedMembers} />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
+                <LaneDimensionSwitch value={laneBy} onChange={switchLaneBy} />
+              </div>
+              <StorylineLineLanes label={detail.label} members={mergedMembers} laneBy={laneBy} />
             </div>
           )
         ) : detailError ? (
