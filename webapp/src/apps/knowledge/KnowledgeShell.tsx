@@ -43,6 +43,7 @@ const NAV_GROUPS: ReadonlyArray<{ label: string; items: readonly NavItem[] }> = 
     items: [
       { to: '/kb/documents', label: '文档节点', icon: '◫' },
       { to: '/kb/routes', label: '概念与路由', icon: '⌘' },
+      { to: '/kb/story-topic-routes', label: '概念主题路由', icon: '⌗' },
       { to: '/kb/matrix', label: '能力 × 项目', icon: '▦' },
     ],
   },
@@ -50,7 +51,9 @@ const NAV_GROUPS: ReadonlyArray<{ label: string; items: readonly NavItem[] }> = 
     label: '管道与质检',
     items: [
       { to: '/kb/ingest', label: '入库进度', icon: '⇣' },
+      { to: '/kb/ingest-board', label: '入库看板', icon: '▤' },
       { to: '/kb/runs', label: '运行状况', icon: '◉' },
+      { to: '/kb/scheduler-runs', label: '调度历史', icon: '⟳' },
       { to: '/kb/qc', label: '流水线体检卡', icon: '✦' },
       { to: '/kb/research-products', label: '研究产品', icon: '◈' },
     ],
