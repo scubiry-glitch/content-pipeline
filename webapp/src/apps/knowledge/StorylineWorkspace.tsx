@@ -77,10 +77,17 @@ export function StorylineWorkspace() {
   const [causalityEdges, setCausalityEdges] = useState<StorylineCausalEdge[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [synthesis, setSynthesis] = useState<StorylineSynthesisView | null>(null);
   const [synthGenerating, setSynthGenerating] = useState(false);
   const [synthNote, setSynthNote] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<'spine' | 'analysis' | 'evidence'>('spine');
+  const [indexCollapsed, setIndexCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('kb_index_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const handleGenerateAnalysis = async () => {
     if (!effectiveKey || synthGenerating) return;
@@ -173,9 +180,9 @@ export function StorylineWorkspace() {
     const controller = new AbortController();
     setDetailLoading(true);
     setDetailError(null);
-    setEvidenceOpen(false);
     setSynthesis(null);
     setSynthNote(null);
+    setDetailTab('spine');
     knowledgeApi
       .getStorylineDetail(effectiveKey)
       .then((res) => {
@@ -223,6 +230,17 @@ export function StorylineWorkspace() {
   );
   const unifiedStages = useMemo(() => unifyStages(richDetail?.causality?.steps), [richDetail]);
   const orderedMembers = useMemo(() => sortStorylineMembersByTime(mergedMembers), [mergedMembers]);
+
+  const toggleIndex = useCallback(() => {
+    setIndexCollapsed((v) => {
+      try {
+        localStorage.setItem('kb_index_collapsed', v ? '0' : '1');
+      } catch {
+        /* ignore */
+      }
+      return !v;
+    });
+  }, []);
 
   const selectLine = useCallback(
     (key: string) => {
@@ -277,44 +295,149 @@ export function StorylineWorkspace() {
     </button>
   );
 
+  const detailTabBtn = (v: 'spine' | 'analysis' | 'evidence', label: string): React.ReactNode => (
+    <button
+      key={v}
+      type="button"
+      onClick={() => setDetailTab(v)}
+      aria-pressed={detailTab === v}
+      style={{
+        fontSize: 12,
+        padding: '3px 12px',
+        borderRadius: 999,
+        border: `1px solid ${detailTab === v ? 'var(--kb-indigo, #395B8A)' : LINE_SOFT}`,
+        background: detailTab === v ? 'var(--kb-indigo-soft, rgba(57,91,138,0.10))' : 'transparent',
+        color: detailTab === v ? 'var(--kb-indigo, #395B8A)' : INK2,
+        fontWeight: detailTab === v ? 600 : 400,
+        cursor: 'pointer',
+      }}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-      {/* 左栏：紧凑索引（图谱树的导航形态） */}
+      {/* 左栏：紧凑索引（图谱树的导航形态）；可收窄为竖条 */}
       <aside
-        style={{
-          width: 296,
-          flexShrink: 0,
-          border: `1px solid ${LINE_SOFT}`,
-          borderRadius: 8,
-          background: 'var(--kb-surface-2, var(--kb-bg, #FAF8F3))',
-          padding: '8px 6px',
-          position: 'sticky',
-          top: 12,
-          maxHeight: 'calc(100vh - 24px)',
-          overflowY: 'auto',
-        }}
+        aria-label="故事线索引"
+        style={
+          indexCollapsed
+            ? {
+                width: 44,
+                flexShrink: 0,
+                border: `1px solid ${LINE_SOFT}`,
+                borderRadius: 8,
+                background: 'var(--kb-surface-2, var(--kb-bg, #FAF8F3))',
+                padding: '10px 0',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 10,
+                position: 'sticky',
+                top: 12,
+                maxHeight: 'calc(100vh - 24px)',
+              }
+            : {
+                width: 264,
+                flexShrink: 0,
+                border: `1px solid ${LINE_SOFT}`,
+                borderRadius: 8,
+                background: 'var(--kb-surface-2, var(--kb-bg, #FAF8F3))',
+                padding: '8px 6px',
+                position: 'sticky',
+                top: 12,
+                maxHeight: 'calc(100vh - 24px)',
+                overflowY: 'auto',
+              }
+        }
       >
-        <input
-          type="search"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="检索故事线…"
-          aria-label="检索故事线"
-          style={{
-            width: '100%',
-            boxSizing: 'border-box',
-            marginBottom: 8,
-            padding: '5px 10px',
-            fontSize: 12,
-            borderRadius: 6,
-            border: `1px solid ${LINE_SOFT}`,
-            background: 'var(--kb-surface, #fff)',
-            color: INK,
-          }}
-        />
-        {cardsLoading && <div style={{ padding: '6px 8px', fontSize: 12, color: INK3 }}>加载故事线…</div>}
-        {cardsError && <div style={{ padding: '6px 8px', fontSize: 12, color: 'var(--kb-rose, #b91c1c)' }}>加载失败：{cardsError}</div>}
-        <StorylineIndexTree cards={filteredCards} selectedKey={effectiveKey} onSelect={selectLine} />
+        {indexCollapsed ? (
+          <>
+            <button
+              type="button"
+              onClick={toggleIndex}
+              aria-label="展开故事线索引"
+              title="展开故事线索引"
+              style={{
+                font: 'inherit',
+                fontSize: 13,
+                color: INK2,
+                background: 'transparent',
+                border: `1px solid ${LINE_SOFT}`,
+                borderRadius: 6,
+                width: 26,
+                height: 26,
+                cursor: 'pointer',
+              }}
+            >
+              ›
+            </button>
+            <button
+              type="button"
+              onClick={toggleIndex}
+              style={{
+                font: 'inherit',
+                fontSize: 11,
+                letterSpacing: '0.18em',
+                color: INK3,
+                background: 'transparent',
+                border: 'none',
+                cursor: 'pointer',
+                writingMode: 'vertical-rl',
+              }}
+            >
+              故事线索引
+            </button>
+          </>
+        ) : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <input
+                type="search"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="检索故事线…"
+                aria-label="检索故事线"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  boxSizing: 'border-box',
+                  padding: '5px 10px',
+                  fontSize: 12,
+                  borderRadius: 6,
+                  border: `1px solid ${LINE_SOFT}`,
+                  background: 'var(--kb-surface, #fff)',
+                  color: INK,
+                }}
+              />
+              <button
+                type="button"
+                onClick={toggleIndex}
+                aria-label="收起故事线索引"
+                title="收起故事线索引"
+                style={{
+                  flexShrink: 0,
+                  font: 'inherit',
+                  fontSize: 13,
+                  color: INK2,
+                  background: 'transparent',
+                  border: `1px solid ${LINE_SOFT}`,
+                  borderRadius: 6,
+                  width: 24,
+                  height: 24,
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                }}
+              >
+                ‹
+              </button>
+            </div>
+            {cardsLoading && <div style={{ padding: '6px 8px', fontSize: 12, color: INK3 }}>加载故事线…</div>}
+            {cardsError && <div style={{ padding: '6px 8px', fontSize: 12, color: 'var(--kb-rose, #b91c1c)' }}>加载失败：{cardsError}</div>}
+            <StorylineIndexTree cards={filteredCards} selectedKey={effectiveKey} onSelect={selectLine} />
+          </>
+        )}
       </aside>
 
       {/* 右侧：视图切换 + 内容 */}
@@ -386,64 +509,53 @@ export function StorylineWorkspace() {
               </div>
             </div>
 
-            {/* 脉络：怎么走到今天 */}
-            <section style={{ borderTop: `1px solid ${LINE_SOFT}`, marginTop: 14, paddingTop: 12 }}>
-              <h3 style={{ margin: '0 0 8px', fontFamily: 'var(--kb-font-serif, Georgia, serif)', fontSize: 14 }}>
-                脉络 · 时间脊与因果
-              </h3>
-              {spineDetail && (
-                <CausalSpine
-                  detail={spineDetail}
-                  edges={unifiedEdges}
-                  stages={unifiedStages}
-                  richDetail={richDetail}
-                  onOpenNode={openNode}
-                  onOpenStoryline={selectLine}
-                />
-              )}
-            </section>
-
-            {/* 分析：so what */}
-            <section style={{ borderTop: `1px solid ${LINE_SOFT}`, marginTop: 14, paddingTop: 12 }}>
-              <h3 style={{ margin: '0 0 8px', fontFamily: 'var(--kb-font-serif, Georgia, serif)', fontSize: 14 }}>
-                分析 · so what
-              </h3>
-              <StorylineAnalysisPanel
-                richDetail={richDetail}
-                memberCount={card.memberCount}
-                synthesis={synthesis}
-                generating={synthGenerating}
-                generateNote={synthNote}
-                onGenerate={handleGenerateAnalysis}
-              />
-            </section>
-
-            {/* 证据：附录折叠 */}
-            <section style={{ borderTop: `1px solid ${LINE_SOFT}`, marginTop: 14, paddingTop: 12 }}>
-              <button
-                type="button"
-                onClick={() => setEvidenceOpen((v) => !v)}
-                aria-expanded={evidenceOpen}
-                style={{
-                  font: 'inherit',
-                  fontSize: 12.5,
-                  color: 'var(--kb-indigo, #395B8A)',
-                  background: 'var(--kb-indigo-soft, rgba(57,91,138,0.06))',
-                  border: `1px dashed var(--kb-indigo-soft, rgba(57,91,138,0.35))`,
-                  padding: '6px 12px',
-                  borderRadius: 6,
-                  cursor: 'pointer',
-                }}
-              >
-                {evidenceOpen ? '▾' : '▸'} 证据与成员（{mergedMembers.length}）
-                {mergedMembers.filter((m) => !m.at).length > 0 && (
-                  <span style={{ marginLeft: 8, fontSize: 11, color: INK3 }}>
-                    {mergedMembers.filter((m) => !m.at).length} 份缺日期
-                  </span>
+            {/* 二级 tab：脉络 / 分析 / 证据 平行放置，压平长卷（证据折叠升级为 tab） */}
+            <div
+              role="tablist"
+              aria-label="线详情内容分区"
+              style={{ borderTop: `1px solid ${LINE_SOFT}`, marginTop: 14, paddingTop: 10, display: 'flex', alignItems: 'center', gap: 6 }}
+            >
+              {detailTabBtn('spine', '脉络')}
+              {detailTabBtn('analysis', '分析')}
+              {detailTabBtn('evidence', `证据 ${mergedMembers.length}`)}
+              <span style={{ marginLeft: 'auto', fontSize: 11, color: INK3 }}>分析含 AI 综述与主张核查</span>
+            </div>
+            {detailTab === 'spine' && (
+              <section style={{ marginTop: 10 }}>
+                {spineDetail && (
+                  <CausalSpine
+                    detail={spineDetail}
+                    edges={unifiedEdges}
+                    stages={unifiedStages}
+                    richDetail={richDetail}
+                    onOpenNode={openNode}
+                    onOpenStoryline={selectLine}
+                  />
                 )}
-              </button>
-              {evidenceOpen && (
-                <div style={{ marginTop: 10, maxHeight: 420, overflowY: 'auto', fontSize: 12.5 }}>
+              </section>
+            )}
+            {detailTab === 'analysis' && (
+              <section style={{ marginTop: 10 }}>
+                <StorylineAnalysisPanel
+                  richDetail={richDetail}
+                  memberCount={card.memberCount}
+                  synthesis={synthesis}
+                  generating={synthGenerating}
+                  generateNote={synthNote}
+                  onGenerate={handleGenerateAnalysis}
+                />
+              </section>
+            )}
+
+            {/* 证据：tab 内容（原折叠升级） */}
+            {detailTab === 'evidence' && (
+              <section style={{ marginTop: 10 }}>
+                <div style={{ marginBottom: 8, fontSize: 11, color: INK3 }}>
+                  {mergedMembers.filter((m) => !m.at).length > 0
+                    ? `${mergedMembers.filter((m) => !m.at).length} 份缺日期 · 按时间排序，无日期在后`
+                    : '按时间排序'}
+                </div>
+                <div style={{ maxHeight: 460, overflowY: 'auto', fontSize: 12.5 }}>
                   {orderedMembers.length === 0 ? (
                     <div style={{ color: INK3 }}>暂无成员节点。</div>
                   ) : (
@@ -475,8 +587,8 @@ export function StorylineWorkspace() {
                     ))
                   )}
                 </div>
-              )}
-            </section>
+              </section>
+            )}
 
             <div style={{ marginTop: 12, fontSize: 11, color: INK3 }}>
               目标确认、成员增删、信息图等编辑操作在
