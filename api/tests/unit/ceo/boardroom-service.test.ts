@@ -14,6 +14,7 @@ import {
   updateDirector,
   deleteDirector,
   updateConcernStatus,
+  listConcerns,
 } from '../../../src/modules/ceo/rooms/boardroom/service.js';
 
 const WS = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -84,5 +85,59 @@ describe('P0-G2 · Boardroom 写路径 workspace 隔离', () => {
     expect(await updateConcernStatus(deps, WS, ID, { status: 'bogus' })).toEqual({ ok: false, error: 'invalid status' });
     expect(await updateDirector(deps, WS, ID, {})).toEqual({ ok: false, error: 'no fields to update' });
     expect(calls).toEqual([]);
+  });
+});
+
+const COUNTS_SQL_MARK = 'GROUP BY c.status';
+
+describe('P0-G3 · listConcerns 查询失败必须可区分', () => {
+  it('两个查询都成功时返回真实计数且不降级', async () => {
+    const { deps } = makeDeps((sql) =>
+      sql.includes(COUNTS_SQL_MARK)
+        ? { rows: [{ status: 'pending', n: 3 }, { status: 'answered', n: 2 }] }
+        : { rows: [{ id: ID, topic: 't', status: 'pending' }] },
+    );
+    const r = await listConcerns(deps, WS, {});
+    expect(r.degraded).toBe(false);
+    expect(r.itemsDegraded).toBe(false);
+    expect(r.counts).toEqual({ pending: 3, answered: 2, superseded: 0 });
+    expect(r.items).toHaveLength(1);
+  });
+
+  it('计数查询失败时 counts 为 null，而不是全 0', async () => {
+    const { deps } = makeDeps((sql) => {
+      if (sql.includes(COUNTS_SQL_MARK)) throw new Error('counts boom');
+      return { rows: [{ id: ID, status: 'pending' }] };
+    });
+    const r = await listConcerns(deps, WS, {});
+    expect(r.counts, '计数失败不能退化为 0').toBeNull();
+    expect(r.degraded).toBe(true);
+    expect(r.itemsDegraded).toBe(false);
+    expect(r.items).toHaveLength(1);
+    expect(r.errors.counts).toContain('counts boom');
+  });
+
+  it('列表查询失败时返回空列表并标记降级，计数仍可用', async () => {
+    const { deps } = makeDeps((sql) => {
+      if (sql.includes(COUNTS_SQL_MARK)) return { rows: [{ status: 'pending', n: 1 }] };
+      throw new Error('items boom');
+    });
+    const r = await listConcerns(deps, WS, {});
+    expect(r.items).toEqual([]);
+    expect(r.itemsDegraded).toBe(true);
+    expect(r.degraded).toBe(true);
+    expect(r.counts).toEqual({ pending: 1, answered: 0, superseded: 0 });
+    expect(r.errors.items).toContain('items boom');
+  });
+
+  it('两个查询都失败时不抛错，且两部分都标记降级', async () => {
+    const { deps } = makeDeps(() => {
+      throw new Error('db down');
+    });
+    const r = await listConcerns(deps, WS, {});
+    expect(r.items).toEqual([]);
+    expect(r.counts).toBeNull();
+    expect(r.degraded).toBe(true);
+    expect(r.itemsDegraded).toBe(true);
   });
 });

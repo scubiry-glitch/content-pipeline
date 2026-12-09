@@ -98,7 +98,8 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiConcern[] | null>(null);
-  const [counts, setCounts] = useState<{ pending: number; answered: number; superseded: number }>({ pending: 0, answered: 0, superseded: 0 });
+  const [counts, setCounts] = useState<{ pending: number; answered: number; superseded: number } | null>(null);
+  const [degraded, setDegraded] = useState<{ items: boolean; counts: boolean }>({ items: false, counts: false });
   const [includeResolved, setIncludeResolved] = useState(false);
   const [directors, setDirectors] = useState<DirectorItem[]>([]);
   const [managerOpen, setManagerOpen] = useState(false);
@@ -120,8 +121,19 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       fetch(`/api/v1/ceo/boardroom/concerns${baseQ}${resParam}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch(`/api/v1/ceo/boardroom/directors${baseQ}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]).then(([cData, dData]) => {
-      setItems(Array.isArray(cData?.items) ? (cData.items as ApiConcern[]) : []);
-      if (cData?.counts) setCounts(cData.counts);
+      if (cData === null) {
+        // 请求失败或非 2xx：必须与「真实空数据」区分开
+        setItems([]);
+        setCounts(null);
+        setDegraded({ items: true, counts: true });
+      } else {
+        setItems(Array.isArray(cData.items) ? (cData.items as ApiConcern[]) : []);
+        setCounts(cData.counts ?? null);
+        setDegraded({
+          items: cData.itemsDegraded === true || !Array.isArray(cData.items),
+          counts: cData.counts == null,
+        });
+      }
       setDirectors(Array.isArray(dData?.items) ? (dData.items as DirectorItem[]) : []);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -271,7 +283,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
                 cursor: 'pointer',
               }}
             >
-              待回应 ({counts.pending})
+              待回应 ({counts ? counts.pending : '—'})
             </button>
             <button
               type="button"
@@ -286,7 +298,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
                 cursor: 'pointer',
               }}
             >
-              全部 (已回应 {counts.answered} · 归档 {counts.superseded})
+              全部 (已回应 {counts ? counts.answered : '—'} · 归档 {counts ? counts.superseded : '—'})
             </button>
           </div>
           <button
@@ -320,6 +332,18 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
           }}
         >
           {notice}
+        </div>
+      )}
+
+      {/* 查询失败必须可区分：不能把「查不到」显示成「0 / 暂无」 */}
+      {(degraded.items || degraded.counts) && (
+        <div style={{ marginBottom: 10, padding: '6px 10px', borderRadius: 4, background: 'rgba(196,106,80,0.12)', border: '1px solid rgba(196,106,80,0.4)', color: '#FFB89A', fontSize: 11.5 }}>
+          {degraded.items && degraded.counts
+            ? '关切列表与计数查询失败'
+            : degraded.items
+              ? '关切列表查询失败'
+              : '关切计数查询失败，数字暂不可用'}
+          ，请稍后重试
         </div>
       )}
 
@@ -402,7 +426,9 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       )}
 
       {groups.length === 0 ? (
-        <EmptyHint>{items === null ? '加载中…' : '当前筛选下没有待回应的董事关切'}</EmptyHint>
+        <EmptyHint>
+          {items === null ? '加载中…' : degraded.items ? '关切查询失败，请稍后重试' : '当前筛选下没有待回应的董事关切'}
+        </EmptyHint>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* 真实关切分布条（替代原 PE 基金写死多边形） */}

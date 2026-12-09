@@ -73,11 +73,24 @@ export async function listDirectors(
   return { items };
 }
 
+export interface ConcernsCounts {
+  pending: number;
+  answered: number;
+  superseded: number;
+}
+
 export async function listConcerns(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { directorId?: string; status?: string; scopeIds?: string[]; includeResolved?: boolean },
-): Promise<{ items: any[]; counts: { pending: number; answered: number; superseded: number } }> {
+): Promise<{
+  items: any[];
+  /** null = 计数查询失败；调用方必须显示为「不可用」，不能退化成 0 */
+  counts: ConcernsCounts | null;
+  degraded: boolean;
+  itemsDegraded: boolean;
+  errors: { items?: string; counts?: string };
+}> {
   const where: string[] = [];
   const params: any[] = [];
   if (filter.directorId) {
@@ -97,9 +110,12 @@ export async function listConcerns(
   }
   params.push(workspaceId);
   where.push(wsFilterClause(params.length, 'c.workspace_id'));
-  const [r, cntRes] = await Promise.all([
-    deps.db.query(
-      `SELECT c.id::text, c.director_id::text, c.topic, c.status,
+  const settled = <T>(p: Promise<T>) =>
+    p.then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e }));
+  const [itemsRes, countsRes] = await Promise.all([
+    settled(
+      deps.db.query(
+        `SELECT c.id::text, c.director_id::text, c.topic, c.status,
               c.raised_count, c.raised_at, c.source_meeting_id::text,
               c.resolution, c.resolved_at,
               d.name AS director_name, d.role AS director_role
@@ -108,10 +124,11 @@ export async function listConcerns(
         WHERE ${where.join(' AND ')}
         ORDER BY c.raised_at DESC
         LIMIT 80`,
-      params,
+        params,
+      ),
     ),
-    deps.db
-      .query(
+    settled(
+      deps.db.query(
         `SELECT c.status, COUNT(*)::int AS n
            FROM ceo_director_concerns c
            LEFT JOIN ceo_directors d ON d.id = c.director_id
@@ -119,14 +136,27 @@ export async function listConcerns(
             AND ${wsFilterClause(2, 'c.workspace_id')}
           GROUP BY c.status`,
         [ids, workspaceId],
-      )
-      .catch(() => ({ rows: [] as any[] })),
+      ),
+    ),
   ]);
-  const counts = { pending: 0, answered: 0, superseded: 0 };
-  for (const row of cntRes.rows) {
-    if (row.status in counts) (counts as any)[row.status] = Number(row.n);
+  let counts: ConcernsCounts | null = null;
+  if (countsRes.ok) {
+    counts = { pending: 0, answered: 0, superseded: 0 };
+    for (const row of countsRes.v.rows) {
+      if (row.status in counts) (counts as any)[row.status] = Number(row.n);
+    }
   }
-  return { items: r.rows, counts };
+  const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  return {
+    items: itemsRes.ok ? itemsRes.v.rows : [],
+    counts,
+    degraded: !itemsRes.ok || !countsRes.ok,
+    itemsDegraded: !itemsRes.ok,
+    errors: {
+      ...(itemsRes.ok ? {} : { items: errMsg(itemsRes.e) }),
+      ...(countsRes.ok ? {} : { counts: errMsg(countsRes.e) }),
+    },
+  };
 }
 
 export async function listBriefs(
