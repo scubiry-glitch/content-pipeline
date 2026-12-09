@@ -1,6 +1,6 @@
 # 路由认证盘点
 
-> ADR-007 G1.1 · 生成于 2026-12-09 · 基准 `main @ 7b759ffd`
+> ADR-007 G1.1 · 生成于 2026-12-09 · 基准 `main @ main`
 > 生成脚本：`cd api && npx tsx scripts/audit/route-auth-inventory.ts`（只读、静态解析；局限见脚本头注释）
 > 用途：租户隔离线 T1 的输入。G1.2 已处理：除登记在 `tests/unit/contracts/route-auth.test.ts` PUBLIC_ROUTES 里的公开路由外全部需要登录；重跑本脚本后 none 应等于登记表条数（按挂载前缀计）。
 

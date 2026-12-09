@@ -1,12 +1,12 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：1 · **等待用户：G1.1 清单确认**（然后 G1.2）；可并行做 G1.3（🔒）
+> 当前 Phase：1 · 下一个：G1.3 私有数据出库（🔒）
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
 
-0. **G1.1 路由认证清单**：[route-auth-inventory.md](../route-auth-inventory.md) §「无认证路由清单」178 条，按文件分组确认：加认证 / 保持公开（给理由）/ 随 G2 下线。重点两组：`content-library/router.ts` 57 条（17 条前端在用）、`expert-library/router.ts` 41 条（15 条前端在用）。
+0. ~~G1.1 路由认证清单~~ 已按授权处理（G1.2）。保留公开的 18 条登记在 `api/tests/unit/contracts/route-auth.test.ts` 的 `PUBLIC_ROUTES`：`/health`×3、`/api/auth` 的 login 与 OAuth×3、`/meeting-notes/shared/:token`、`/api/v3` 的只读端点（RSS、热点、质量分、情感）。**请复核这一条**：`/api/v3` 作为公开只读 API，是我从命名和已有的 optionalAuth 推断的；如果它不该对外，一行改动即可加认证。
 1. **是否接受"冻结新功能"**，直到 ADR-006 的 P1.9、P3.4 有结论（计划 §1）。
 2. **`data/content-wiki` 与 `uploads/` 是否重写 git 历史**（G1.3 时确认；可先只做基线清零）。
 
@@ -18,8 +18,8 @@
 | G0.2 CI 跑类型检查和单元测试 | ✅ | (本次提交) | 新增 `.github/workflows/ci.yml`：两个 job（api：tsc + tests/unit；webapp：tsc），Node 20，与 Dockerfile 一致。本地按同一命令复跑通过；Actions 上的结果待 push 后确认 |
 | G0.3 测试分层：真库测试可识别、可跳过 | ✅ | (本次提交) | `npm test` 只跑 `tests/unit`（197 文件 / 1458 用例）；`npm run test:integration` 只认 `TEST_DATABASE_URL`，未设置时 `tests/integration/setup.ts` 抛错并清掉 `DB_*`/`DATABASE_*`、屏蔽 `.env`；`scripts/test-db-up.sh` 起 Docker 测试库（本机无 Docker，脚本未实测）。盘点：集成测试 54 个文件全部在 `tests/integration/`。写 `04-development/testing.md`；新增守卫 `contracts/layering.test.ts` |
 | G0.4 根文档与现状对齐 | ✅ | (本次提交) | 重写 `Agents.md`、`CLAUDE.md`、`README.md`、`PROJECT_STATUS.md`；旧版在 `07-archive/*-v1*` |
-| G1.1 未认证路由盘点 🧑 | ✅ 清单已出，**待确认** | (本次提交) | 脚本 `api/scripts/audit/route-auth-inventory.ts`，输出 [route-auth-inventory.md](../route-auth-inventory.md)。793 条挂载路由：已认证 614、可选 1、**无认证 178**（其中 webapp 在用 42）。另有 7 个 content-library 路由文件（21 条）源码里有但没挂载。**待用户逐组确认** |
-| G1.2 补齐认证 🔒 | ⬜ | | 生产环境默认密钥拒绝启动 |
+| G1.1 未认证路由盘点 🧑 | ✅ 清单已出；用户授权按我的判断执行 | (本次提交) | 脚本 `api/scripts/audit/route-auth-inventory.ts`，输出 [route-auth-inventory.md](../route-auth-inventory.md)。793 条挂载路由：已认证 614、可选 1、**无认证 178**（其中 webapp 在用 42）。另有 7 个 content-library 路由文件（21 条）源码里有但没挂载。**待用户逐组确认** |
+| G1.2 补齐认证 🔒 | ✅ | (本次提交) | 11 个路由文件整组 `addHook('preHandler', authenticate)`（content-library、expert-library、communityTopics、streaming×3、v45-i18n、sentiment、llm、langgraph、taxonomy）；零散 3 条加 preHandler（`/api/v3/sentiment/analyze`、`/meeting-notes/`、`/meeting-notes/config/axis-recompute`）。复核清单：无认证 178 → **18**（全是登记的公开路由）。生产环境默认/缺失密钥拒绝启动（`findInsecureProductionSecrets`）。守卫 `contracts/route-auth.test.ts` 含公开登记表 |
 | G1.3 私有数据出库 🔒 | ⬜ | | `data/content-wiki`、`uploads/` 基线清零；历史重写待定 |
 | G1.4 仓库垃圾清理 🧑 | ⬜ | | 清单待列 |
 | G1.5 死依赖与死代码 | ⬜ | | 已知 `bullmq`、`ioredis`、13 个 `.bak` |
@@ -46,6 +46,7 @@
 - 完成架构盘点，结论写入 [007-engineering-closure.md](./007-engineering-closure.md) §1。
 - 本机实测：`tsc --noEmit`（api / webapp）通过；`tests/unit` 193 文件中 1 个失败（`module-contracts.test.ts`，跨模块 import 2 处、跨模块 SQL 写表 2 处，均在 `ceo/rooms/`）。全量 `vitest run` 另有 48 个文件因连不上本机开发库失败（默认角色 `scubiry` 不存在），归入 G0.3。
 - G0.4 完成：根文档四份重写并归档旧版。
+- G1.2 完成：判据——除登记的公开路由外一律需要登录；没有按「前端是否在用」区别对待，因为无认证的写操作和会花钱的端点（`PUT /api/llm/model-config`、`POST /api/llm/chat/completions`、`POST …/invoke`）不管有没有人调用都不该开着。守卫测试同时锁住两端：该认证的文件必须有钩子，公开路由必须没有（防止登记表失真）。`tests/unit` 197 文件 / 1458 用例。
 - G1.1 完成（清单）：静态解析 `server.ts` 的 `register` 树（含 index.ts 再导出、`async function(instance)` 打包、`registerXxx(fastify)` 直调），793 条路由；与 grep 到的 824 处声明相差 31 = 未挂载 21 + standalone/workerDiagnostics 6 + `.route({})` 形式等。判定依据写在每条的「why」里，条件钩子（只在 `:id` 存在时 authenticate）单独成表。
 - G0.3 完成：原 `vitest run` 没有 config，unit + integration 一起跑，没库时 48 个文件报连接错误。现在两层分开。实测：未设变量时 `test:integration` 在 setup 处报错、0 个测试文件执行；设一个连不上的地址时错误是 `ECONNREFUSED 127.0.0.1:1`，证明没有回落到 `scubiry`。
 - G0.1 完成：`module-contracts.test.ts` 由 2 失败转为全绿。做法：meeting-notes 拥有 `INSERT INTO mn_runs … SELECT … FROM claimed` 片段（`ceoRunInsertFromClaimed`），CEO 只提供自己的 `WITH claimed AS (UPDATE … RETURNING)`，行为与参数顺序不变。新增单测 `ceo-run-insert.test.ts`。复测 `tests/unit`：196 文件 / 1455 用例通过；`tsc --noEmit` 通过。
