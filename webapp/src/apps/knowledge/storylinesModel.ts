@@ -402,3 +402,82 @@ export function sortStorylineMembersByTime(members: readonly StorylineMemberItem
     return a.id.localeCompare(b.id);
   });
 }
+
+// ---- 故事线工作区：左栏索引（主体 → 目标组 → 线） ----
+
+export interface StorylineIndexEntry {
+  key: string;
+  label: string;
+  memberCount: number;
+  status: string;
+}
+
+export interface StorylineIndexObjectiveGroup {
+  label: string;
+  entries: StorylineIndexEntry[];
+}
+
+export interface StorylineIndexSubjectGroup {
+  subject: string;
+  total: number;
+  directEntries: StorylineIndexEntry[];
+  objectiveGroups: StorylineIndexObjectiveGroup[];
+}
+
+const OBJECTIVE_LABEL_RE = /^(总览|O\d+)/;
+
+/**
+ * 解析线名的目标层前缀：公共事务线命名带 OKR 层级
+ * 「O1 房+人 · KR1 南京保租房」→「O1 房+人」，「总览·关键节点」→「总览」；普通线名 → null。
+ */
+export function parseObjectiveLabel(label: string): string | null {
+  const idx = label.indexOf('·');
+  if (idx <= 0) return null;
+  const head = label.slice(0, idx).trim();
+  return OBJECTIVE_LABEL_RE.test(head) ? head : null;
+}
+
+/** 左栏索引分组：主体按证据总量降序；主体内带目标前缀的线按目标再分组，O 组按序、组内按证据数降序。 */
+export function buildStorylineIndex(
+  cards: readonly { key: string; label: string; subjectNames: string[]; memberCount: number; status: string }[],
+): StorylineIndexSubjectGroup[] {
+  const bySubject = new Map<string, StorylineIndexSubjectGroup>();
+  for (const card of cards) {
+    const subject = card.subjectNames[0] ?? '未归属';
+    let group = bySubject.get(subject);
+    if (!group) {
+      group = { subject, total: 0, directEntries: [], objectiveGroups: [] };
+      bySubject.set(subject, group);
+    }
+    group.total += card.memberCount;
+    const entry: StorylineIndexEntry = {
+      key: card.key,
+      label: card.label,
+      memberCount: card.memberCount,
+      status: card.status,
+    };
+    const objective = parseObjectiveLabel(card.label);
+    if (objective) {
+      let og = group.objectiveGroups.find((x) => x.label === objective);
+      if (!og) {
+        og = { label: objective, entries: [] };
+        group.objectiveGroups.push(og);
+      }
+      og.entries.push(entry);
+    } else {
+      group.directEntries.push(entry);
+    }
+  }
+  const groups = [...bySubject.values()];
+  const byCount = (a: StorylineIndexEntry, b: StorylineIndexEntry) => b.memberCount - a.memberCount;
+  for (const group of groups) {
+    group.directEntries.sort(byCount);
+    for (const og of group.objectiveGroups) og.entries.sort(byCount);
+    group.objectiveGroups.sort((a, b) => {
+      if (a.label === '总览') return -1;
+      if (b.label === '总览') return 1;
+      return a.label.localeCompare(b.label, 'zh');
+    });
+  }
+  return groups.sort((a, b) => b.total - a.total);
+}
