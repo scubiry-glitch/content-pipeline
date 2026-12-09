@@ -20,7 +20,10 @@ import {
   parseStage3Output,
   buildStage3Relations,
   runStage3,
+  persistStage3,
   stableNodeId,
+  validateBeliefEvidence,
+  validateSideQuotes,
 } from '../../../src/modules/meeting-notes/runs/staged/stage3.js';
 
 const M = '11111111-1111-1111-1111-111111111111';
@@ -151,6 +154,34 @@ describe('Stage 3 · 解析与校验', () => {
     const r=parseStage3Output(JSON.stringify(raw),['tension'],{stage0,skeletonIds:{}});
     expect(r.output.tensions[0].quotes.map(q=>[q.side.name,q.turn,q.reported])).toEqual([['乙方',2,false],['甲方',1,false],['乙方',3,true]]);
   });
+  it('同一旧段落内按原文发言核对引文和判断变化', () => {
+    const content = ['Get达人', '📑 智能总结', '说话人2认为需要外部审批。', '原文', [
+      '🟢 说话人1 [00:00:01] 原先需要人工复核。双方均同意记录。',
+      '🟣 说话人2 [00:00:09] 新规则允许凭单核验。双方均同意记录。',
+      '🟢 说话人1 [00:00:24] 现在可以采用凭单核验。'
+    ].join('\n')].join('\n\n');
+    const source = buildStage0({content});
+    const turn = source.turns.find(t => t.text.includes('新规则允许'))!;
+    expect(turn.speaker).toBeNull();
+    const cite = (quote: string) => ({turn: turn.n, quote});
+    const proof = {before: cite('原先需要人工复核'), trigger: cite('新规则允许凭单核验'), after: cite('现在可以采用凭单核验')};
+    const who = {name: '说话人1', refId: null};
+    expect(validateBeliefEvidence(proof, who, source)?.trigger.turn).toBe(turn.n);
+    expect(validateBeliefEvidence(proof, {...who, name: '说话人2'}, source)).toBeUndefined();
+    const summary = source.turns.find(t => t.text.includes('需要外部审批'))!;
+    expect(validateBeliefEvidence({...proof, trigger: {turn: summary.n, quote: '需要外部审批'}}, who, source)).toBeUndefined();
+    const quote = {...cite('双方均同意记录'), side: who};
+    expect(validateSideQuotes([quote], [turn.n], source, {checked: 0, matched: 0})).toEqual([]);
+  });
+  it('超长混合段切成多个 turn 后仍能辨认末段的真实说话人', () => {
+    const rows = ['🟢 说话人1 [00:00:01] ' + '🟩讨论。'.repeat(160), '🟣 说话人2 [00:00:31] 我来核对最终价格。'];
+    const source = buildStage0({content: ['Get达人', '📑 智能总结', '原文', rows.join('\n')].join('\n\n'), maxSegmentChars: 1000});
+    const turn = source.turns.find(t => t.text.includes('我来核对最终价格'))!;
+    expect(turn.speaker).toBeNull();
+    const quote = {quote: '我来核对最终价格', turn: turn.n};
+    const result = validateSideQuotes(['说话人1','说话人2'].map(side => ({...quote, side})), [turn.n], source, {checked: 0, matched: 0});
+    expect(result.map(q => q.side.name)).toEqual(['说话人2']);
+  });
   it('缺原判断、触发依据或人物时记录缺项', () => {
     const { stage0,persistedIds }=ctx();
     const base={...PEOPLE.newCognition[0],before:'',trigger:''};
@@ -221,6 +252,20 @@ function fakeDb() {
   });
   return { sqls, query };
 }
+
+it('张力轴保留未绑定人物的会内标签和顺序', async () => {
+  const {stage0,persistedIds} = ctx();
+  const {query,sqls} = fakeDb();
+  const {output} = parseStage3Output(JSON.stringify(TENSION), ['tension'], {stage0,skeletonIds:persistedIds});
+  output.tensions[0].between = [{ name:'张三', refId:'P:01' }, { name:'801-云厅', refId:null }];
+  await persistStage3({db:{query}}, {meetingId:M, workspaceId:null, runId:'r1', out:output,
+    okBranches:new Set(['tension']), relations:[], skeletonIds:persistedIds, stage0});
+  const saved = sqls.find(r => r.sql.includes('INSERT INTO mn_tensions'))!;
+  expect(saved.params[3]).toEqual([stage0.refMap.people['P:01']]);
+  expect(JSON.parse(saved.params[8]).parties).toEqual([
+    { name:'张三', personId:stage0.refMap.people['P:01'] }, { name:'801-云厅', personId:null },
+  ]);
+});
 
 describe('Stage 3 · runStage3', () => {
   it('同一会议的单侧张力与信念缺证只补查一次，合并通过原文校验的部分', async () => {

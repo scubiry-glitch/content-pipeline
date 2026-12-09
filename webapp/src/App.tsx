@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { ResearchProductsPage } from './apps/knowledge/ResearchProductsPage';
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { TasksProvider } from './contexts/TasksContext';
 import { SettingsProvider } from './contexts/SettingsContext';
 import { NotificationProvider } from './contexts/NotificationContext';
@@ -86,8 +86,7 @@ import { PeopleRoster } from './prototype/meeting/PeopleRoster';
 import { PeopleDedupeReview } from './prototype/meeting/PeopleDedupeReview';
 import { PersonDossierPage } from './apps/meeting/person/PersonDossierPage';
 import {
-  WorkspaceDocumentsPage, NodePage, ConceptsPage, IngestPage, RunsPage, WorkspaceTimelinePage, WorkspaceQcCardPage,
-  StoriesPage, StoryDetailPage, GraphPage, PivotPage,
+  ConceptsPage, IngestPage, RunsPage,
   CapabilityMatrixPage,
   DocumentsPage,
   GraphTreePage,
@@ -148,6 +147,13 @@ import { FirstLoginGuide } from './components/FirstLoginGuide';
 
 import './App.css';
 
+/** 旧 /knowledge/* 路径 → /kb 新壳（保留子路径与查询参数，replace 避免污染历史记录） */
+function LegacyKnowledgeRedirect() {
+  const { pathname, search } = useLocation();
+  const rest = pathname.replace(/^\/knowledge/, '');
+  return <Navigate to={`/kb${rest || '/'}${search}`} replace />;
+}
+
 function App() {
   // 初始化主题系统
   useEffect(() => {
@@ -191,6 +197,10 @@ function App() {
                 <Route path="research-products" element={<ResearchProductsPage />} />
                 <Route path="matrix" element={<CapabilityMatrixPage />} />
                 <Route path="qc" element={<QcCardPage />} />
+                {/* 旧版独占页迁入新壳（原 /knowledge/kb-ingest 等） */}
+                <Route path="story-topic-routes" element={<ConceptsPage />} />
+                <Route path="ingest-board" element={<IngestPage />} />
+                <Route path="scheduler-runs" element={<RunsPage />} />
               </Route>
               <Route element={<Layout />}>
               <Route path="dashboard" element={<Dashboard />} />
@@ -272,22 +282,8 @@ function App() {
               <Route path="i18n" element={<I18nManager />} />
               <Route path="rss-sources" element={<RSSSources />} />
               <Route path="meeting-note-sources" element={<MeetingNoteSources />} />
-              <Route path="knowledge/documents" element={<WorkspaceDocumentsPage />} />
-              <Route path="knowledge/nodes/:id" element={<NodePage />} />
-              <Route path="knowledge/story-topic-routes" element={<ConceptsPage />} />
-              <Route path="knowledge/kb-ingest" element={<IngestPage />} />
-              <Route path="knowledge/scheduler-runs" element={<RunsPage />} />
-              <Route path="knowledge/timeline" element={<WorkspaceTimelinePage />} />
-              <Route path="knowledge/storylines" element={<StoriesPage />} />
-              <Route path="knowledge/storylines/:key" element={<StoryDetailPage />} />
-              <Route path="knowledge/graph" element={<GraphPage />} />
-              <Route path="knowledge/pivot" element={<PivotPage />} />
-              <Route path="knowledge/routes" element={<RoutesRegistryPage />} />
-              <Route path="knowledge/ingest" element={<IngestProgressPage />} />
-              <Route path="knowledge/runs" element={<RunsStatusPage />} />
-              <Route path="knowledge/research-products" element={<ResearchProductsPage />} />
-              <Route path="knowledge/matrix" element={<CapabilityMatrixPage />} />
-              <Route path="knowledge/qc" element={<WorkspaceQcCardPage />} />
+              {/* 旧版 /knowledge/* 前端路由已退役：统一 302 到 /kb 新壳，保留路径后缀与查询参数 */}
+              <Route path="knowledge/*" element={<LegacyKnowledgeRedirect />} />
 <Route path="rss-items" element={<RSSItems />} />
               <Route path="archive/hidden" element={<HiddenTasks />} />
               <Route path="archive/recycle-bin" element={<RecycleBin />} />

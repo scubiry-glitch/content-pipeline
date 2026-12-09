@@ -356,14 +356,16 @@ export function Login() {
         </div>
 
         <form onSubmit={onSubmit}>
-          <label style={labelStyle(t)}>邮箱</label>
+          <label style={labelStyle(t)}>用户名或邮箱</label>
           <input
-            type="email"
+            type="text"
+            inputMode="email"
+            autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             onFocus={() => setEmailFocus(true)}
             onBlur={() => setEmailFocus(false)}
-            placeholder="xx@abc.com"
+            placeholder="用户名或 xx@abc.com"
             required
             autoFocus
             disabled={submitting}

@@ -3,6 +3,7 @@ import { inferLineCausality, classifyDomain } from '../storylines/causality.js';
 import { editorialReady, readConfirmedGoal } from '../storylines/editorial.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import { lineSummary, type KnowledgeProjection, type KnowledgeLine, type KnowledgeNode } from './projection.js';
+import { narrateSteps } from './storylineStages.js';
 
 const fields = ['who', 'what', 'when', 'where', 'why', 'how', 'howMuch'] as const;
 function text(v: unknown) {
@@ -130,6 +131,12 @@ export async function storylineDetail(
       at: m.at,
     })),
   );
+  // 确定性阶段叙事：每个阶段取首要成员标题命名，总结=构成+到下一阶段的间隔（零成本，详见 storylineStages.ts）。
+  const stageDrafts = narrateSteps(causality.steps, causality.undated.length, (key) => {
+    const m = members.find((x) => x.key === key);
+    return m ? { kind: m.kind, title: m.title } : undefined;
+  });
+  const causalSteps = causality.steps.map((s, i) => ({ ...s, ...stageDrafts[i] }));
   const peers = p.lines.filter(
     (l) => l.subjectIds.some((id) => line.subjectIds.includes(id)) || l.key === line.key,
   );
@@ -208,7 +215,7 @@ export async function storylineDetail(
       goal,
       editable,
       analysis: cites,
-      causality,
+      causality: { ...causality, steps: causalSteps },
       handoffs,
       relatedLines,
       documents: [...documents.values()],

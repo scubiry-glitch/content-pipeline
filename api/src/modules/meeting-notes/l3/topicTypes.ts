@@ -46,6 +46,7 @@ export interface RawQuestionRow extends ViewMetaRowLike {
   id: string;
   first_meeting?: string | null;
   last_meeting?: string | null;
+  anchor_run_meeting?: string | null;
   text: string;
   status: string;
   times_raised?: number | null;
@@ -85,6 +86,9 @@ export interface RawTensionRow {
   between_ids?: string[] | null;
   between_names?: Array<string | null> | null;
   moments?: unknown;
+  stage_run?: string | null;
+  anchor_turns?: number[];
+  reviewedDisagreement?: boolean;
   source?: string | null;
   updated_at?: string | Date | null;
 }
@@ -178,10 +182,11 @@ export interface TopicBrief {
   stances: Array<{
     personId: string | null;
     name: string;
-    stance: 'support' | 'oppose' | 'reserved' | 'mixed' | 'stated';
+    stance: 'support' | 'oppose' | 'reserved' | 'mixed' | 'stated' | 'follow_up' | 'alternative';
     positions: Array<{ id: string; text: string; reported: boolean; anchors: number[] }>;
     claims: Array<{ id: string; text: string; kind: 'decision' | 'judgment'; anchors: number[] }>;
     concerns: Array<{ id: string; text: string; kind: 'tension' | 'counterfactual' | 'risk'; anchors: number[] }>;
+    rejectedAlternatives?: Array<{ id: string; text: string; anchors: number[] }>;
     openQuestions: Array<{ id: string; text: string; status: string; anchors: number[] }>;
     progress: Array<{ id: string; text: string; state: string; progress: number | null; unowned: boolean }>;
   }>;
@@ -190,6 +195,7 @@ export interface TopicBrief {
     text: string;
     status: string;
     timesRaised: number;
+    lastRaisedMeetingId?: string;
     chronic: boolean;
     ownerName: string | null;
     ownerPersonId: string | null;
@@ -215,6 +221,7 @@ export interface TopicBrief {
 
 export interface TopicBriefsResult {
   sourceExcerpts?: Record<number, string>;
+  alternativeSourceTurns?: Record<number, string>;
   /** False when at least one meeting-view query failed. */
   aggregationComplete?: boolean;
   targetKind: 'meeting' | 'scope';

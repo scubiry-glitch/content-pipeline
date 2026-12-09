@@ -9,7 +9,7 @@ import type { Participant } from './_fixtures';
 import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge } from './_atoms';
 import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis } from './_apiAdapters';
-import { makeLaneResolver, makeMeetingParticipantLookup } from './_participantRefs';
+import { makeLaneResolver, makeMeetingParticipantLookup, tensionSpeakerRefs } from './_participantRefs';
 import { useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { useIsMobile } from '../_useIsMobile';
 
@@ -201,7 +201,7 @@ function ThreadView({ a, isMock, P = defaultP, participants, events }: {
           border: '1px dashed var(--line-2)', borderRadius: 8, padding: '40px 28px',
           fontSize: 12.5, color: 'var(--ink-3)', fontFamily: 'var(--mono)', textAlign: 'center',
         }}>
-          本会议未写入参会人名单 · 元数据 participants 为空，无信念轨迹可渲染
+          个人参会名单待核，暂无可展示的个人信念轨迹。
         </div>
       </div>
     );
@@ -758,7 +758,7 @@ export function VariantThreads() {
   const { detail: shellDetail, state: shellDetailState } = useMeetingDetail();
 
   // 参会人 → 花名册审核状态（key = participant.name）；花名册制定后用规范名替换本场名(与 A 视图一致)
-  const [partReview, setPartReview] = useState<Record<string, { reviewed: boolean; canonicalName: string | null; confirmedId?: string | null }>>({});
+  const [partReview, setPartReview] = useState<Record<string, { reviewed: boolean; canonicalName: string | null; confirmedId?: string | null; rejected?: boolean }>>({});
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
@@ -769,6 +769,7 @@ export function VariantThreads() {
         (r.items ?? []).forEach((it) => {
           m[it.rawLabel] = {
             reviewed: it.status === 'confirmed',
+            rejected: it.status === 'rejected',
             confirmedId: it.confirmedPerson?.id ?? null,
             canonicalName: it.confirmedPerson?.canonicalName ?? null,
           };
@@ -816,11 +817,10 @@ export function VariantThreads() {
       const t = 6 + (i * 12) % 100;
       push(v.claimBy, { t, kind: 'claim', label: trim(String(v.claim ?? '')) });
     });
-    // clash: tension.between (取首两位)
+    // A source-reviewed account can mention another party without recording them speaking.
     (a.tension ?? []).forEach((tn: any, i: number) => {
       const t = 30 + (i * 14) % 70;
-      const between = tn.between ?? [];
-      between.slice(0, 2).forEach((pid: string) => {
+      tensionSpeakerRefs(tn, resolveLane).forEach((pid) => {
         push(pid, { t, kind: 'clash', label: trim(String(tn.topic ?? '')) });
       });
     });

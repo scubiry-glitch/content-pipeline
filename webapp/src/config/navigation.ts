@@ -115,7 +115,7 @@ export const mainNavItems: NavItem[] = [
       { to: ROUTES.contentLibrary.batchOps, label: '批量操作', icon: '⚡' },
       { to: ROUTES.contentLibrary.pipeline, label: '生产流水线', icon: '🔀' },
     ],
-    matchPrefixes: ['/meeting', '/knowledge/matrix'],
+    matchPrefixes: ['/meeting', '/kb/matrix'],
   },
   {
     to: ROUTES.hotTopics.list,

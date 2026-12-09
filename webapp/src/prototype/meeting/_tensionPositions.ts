@@ -1,4 +1,5 @@
 import { momentBody, momentSpeaker } from './_atoms';
+import { identifiableName } from '../../../../api/src/modules/meeting-notes/review/participantLane';
 
 type Party = { id?: string; name?: string; ref?: string } | null;
 const clean = (s: string) => s.normalize('NFKC').trim();
@@ -11,8 +12,8 @@ export function tensionPositions(summary: string, moments: string[], parties: [P
   const labels = parties.map(p => new Set([p?.id, p?.name, p?.ref].filter((s): s is string => !!s).map(clean)));
   const source = clean(summary);
   for (const i of [0, 1] as const) {
-    const name = clean(parties[i]?.name || '');
-    if (!name || labels[1 - i].has(name) || /^(?:参会人|未知|匿名|对方|我方)$/.test(name)) continue;
+    const name = identifiableName(parties[i]?.name);
+    if (!name || labels[1 - i].has(name) || /^(?:参会人\(待确认\)|待确认|\?)$/.test(name)) continue;
     const matcher = new RegExp('(?:^|[；;。\\n，,])\\s*' + escapeName(name) +
       '\\s*(?=[:：]|认为|指出|主张|提出|表示|坚持|倾向|建议|担忧|强调|反对|赞同|希望|要求|偏向|质疑|回应|解释)', 'gu');
     for (const match of source.matchAll(matcher)) {

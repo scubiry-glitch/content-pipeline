@@ -8,6 +8,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { buildStage0, renderTurn } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
+import { parseTranscript } from '../../../src/modules/meeting-notes/parse/transcriptParser.js';
 import { RUN_MODES, parseRunMode } from '../../../src/modules/meeting-notes/types.js';
 
 const TENCENT = `说话人 1 00:00:00
@@ -16,6 +17,20 @@ const TENCENT = `说话人 1 00:00:00
 华东两家门店已经开了，客单价比预期高。
 说话人 1 00:01:30
 那预算要不要再加？`;
+
+it('保留旧轮次、原文与人物编号，数字会议室账号只接受人工绑定', () => {
+  const room = '108-云厅(00:01:15):\n先把基础版本定下来。';
+  const content = ['小林(00:01:00):\n先试一下。', room, '小赵(00:01:20):\n请说明预算。'].join('\n\n');
+  const run = buildStage0({ content, matchSpeaker: () => ({ tier:'given', personId:'guess' }) });
+  expect(run.turns.map(t => [t.n,t.speaker,t.text])).toEqual([
+    [1,'p1','先试一下。'], [2,'p3',room], [3,'p2','请说明预算。'],
+  ]);
+  expect(run.speakers[2]).toMatchObject({ label:'108-云厅', personId:null, turnCount:1 });
+  const merged = parseTranscript('小林(00:01:00):\n先试一下。\n' + room);
+  expect(merged.segments).toHaveLength(1);
+  expect(merged.segments[0].speaker).toBeUndefined();
+  expect(parseTranscript('108-云厅(00:98:00):\n附录文字。').participants).toEqual([]);
+});
 
 describe('RunMode', () => {
   it('包含 staged，parseRunMode 未知值回退默认', () => {
@@ -28,6 +43,93 @@ describe('RunMode', () => {
 });
 
 describe('buildStage0 · turns 与发言统计', () => {
+  it('uses timestamped @speaker blocks in exported minutes without assigning upload metadata to a speaker', () => {
+    const content = ['# 智能纪要：接口交付', '上传时间：2026-06-03 16:00',
+      '@说话人 1  00:08\n收到。', '@说话人 2  01:15\n收到。',
+      '@说话人 1  01:26\n下周确认。', '> （注：部分内容可能由 AI 生成）'].join('\n\n');
+    const s = buildStage0({content, matchSpeaker: () => ({tier:'exact',personId:'other-meeting'})});
+    expect(s.speakers.map(p => [p.label, p.turnCount, p.personId])).toEqual([
+      ['说话人 1', 2, null], ['说话人 2', 1, null],
+    ]);
+    expect(s.turns.map(t => [t.n,t.speaker,t.text])).toEqual([
+      [1,null,'# 智能纪要：接口交付'],[2,null,'2026-06-03 16:00'],
+      [3,'p1','@说话人 1  00:08\n收到。'],[4,'p2','@说话人 2  01:15\n收到。'],
+      [5,'p1','@说话人 1  01:26\n下周确认。'],[6,null,'> （注：部分内容可能由 AI 生成）'],
+    ]);
+    expect(parseTranscript(content).sourceSpeech?.map(s => [s.line,s.start,s.text])).toEqual([
+      [6,8,'收到。'],[9,75,'收到。'],[12,86,'下周确认。'],
+    ]);
+  });
+  it('保留纯数字会议账号的原引文，只允许本场已确认的绑定', () => {
+    const line = '073(00:00:15):\n试点先做巡检。';
+    const content = ['小林(00:00:10):\n选哪个场景？',line,'小李(00:00:24):\n下周看效果。'].join('\n\n');
+    const run = buildStage0({content, matchSpeaker: () => ({tier:'exact', personId:'unrelated'})});
+    expect(run.turns.map(t=>[t.n,t.speaker,t.text])).toEqual([[1,'p1','选哪个场景？'],[2,'p3',line],[3,'p2','下周看效果。']]);
+    expect(run.speakers[2]).toMatchObject({label:'073',personId:null,turnCount:1});
+    expect(parseTranscript('073(00:99:10):\n附注。').participants).toEqual([]);
+  });
+
+  it('录音导出只采集逐字稿的发言，保留物理行号并换算跨日时间', () => {
+    const lines = ['---', 'cssclasses:', '  - voice-recording', 'date: 2026-11-26 23:59:55',
+      'duration: 20', 'meeting_id: example', 'speakers: 未发言', '---',
+      '## 实时总结', '`23:59:56` **假声道** 摘要。', '## 逐字稿', '',
+      '`23:59:58` **说话人A** 请核对。', '', '`00:00:03` **说话人B** 已核对。',
+      '## 备注', '`00:00:04` **未发言** 附注。'];
+    const content = lines.join('\r\n');
+    expect(parseTranscript(content).sourceSpeech?.map(s => [s.speaker, s.start, s.line])).toEqual([
+      ['说话人A', 3, 13], ['说话人B', 8, 15],
+    ]);
+    const run = buildStage0({content, matchSpeaker: () => ({tier: 'exact', personId: 'unrelated'})});
+    expect(run.speakers.map(s => [s.label, s.personId, s.turnCount])).toEqual([
+      ['说话人A', null, 1], ['说话人B', null, 1],
+    ]);
+    expect(parseTranscript(lines.slice(0, 10).join('\n')).participants).toEqual([]);
+  });
+
+  it('Get达人只按原文中的声道识别发言，并保留旧段落的引文位置', () => {
+    const lines = ['Get达人', '', '📑 智能总结', '', '渠道选择：两个团队讨论销售方式', '',
+      '原文', '', '', '🟢 说话人1 [00:00:02] 我来介绍渠道。', '',
+      '🟥 说话人2 [00:00:06] 先考虑经销商。', '', '🟢 说话人1 [00:00:10] 同意。'];
+    const content = lines.join('\r\n');
+    const parsed = parseTranscript(content);
+    expect(parsed.sourceSpeech?.map(s => s.line)).toEqual([10, 12, 14]);
+    const result = buildStage0({content, matchSpeaker: label => label === '说话人1'
+      ? {tier: 'exact', personId: 'other-meeting'} : {tier: 'meeting_binding', personId: 'confirmed-here'}});
+    expect(result.speakers.map(s => [s.label, s.personId, s.turnCount, s.durationSec])).toEqual([
+      ['说话人1', null, 2, 4], ['说话人2', 'confirmed-here', 1, 4],
+    ]);
+    expect(result.turns.map(t => [t.n, t.speaker, t.text])).toEqual([
+      [1, null, 'Get达人'], [2, null, '📑 智能总结'], [3, null, '两个团队讨论销售方式'],
+      [4, null, '原文'], [5, 'p1', lines[9]], [6, 'p2', lines[11]], [7, 'p1', lines[13]],
+    ]);
+  });
+
+  it('Get达人 Markdown 只从原文读取转义时间戳和跨行发言，目录时间不进入名单', () => {
+    const lines = ['Get达人', '', '# 智能总结', '', '[00:00:24](https://getnotes.seek:24) **议题**',
+      '', '# 原文', '', '🟢 说话人1 \\[00:00:02\\]', '先核对交付范围。', '', '也请确认期限。',
+      '', '🔵 说话人2 \\[00:00:08\\] 我来确认期限。', '', '🟢 说话人1 \\[00:00:19\\]',
+      '## 附注', '这行属于附注。'];
+    const content = lines.join('\r\n');
+    const speech = parseTranscript(content).sourceSpeech!;
+    expect(speech.map(s => [s.speaker, s.line, s.endLine, s.text])).toEqual([
+      ['说话人1', 10, 12, '先核对交付范围。\n也请确认期限。'], ['说话人2', 14, 14, '我来确认期限。'],
+    ]);
+    const stage0 = buildStage0({content});
+    expect(stage0.speakers.map(s => [s.label, s.turnCount])).toEqual([['说话人1', 1], ['说话人2', 1]]);
+    expect(stage0.turns.find(t => t.text === '也请确认期限。')?.speaker).toBe('p1');
+    expect(stage0.turns.find(t => t.text.includes('getnotes.seek'))?.speaker).toBeNull();
+    expect(parseTranscript(lines.slice(0, 9).join('\n')).participants).toEqual([]);
+  });
+
+  it('同一旧段落包含多个声道时保持原有文本与编号，每个声道仍有统计', () => {
+    const first = '🟢 说话人1 [00:00:03] 我有一个问题。';
+    const second = '🟣 说话人2 [00:00:12] 我来回答。';
+    const text = ['Get达人', '📑 智能总结', '原文', first + '\n' + second].join('\n\n');
+    const result = buildStage0({content: text});
+    expect(result.turns.at(-1)).toMatchObject({n: 4, speaker: null, text: first + '\n' + second});
+    expect(result.speakers.map(s => [s.label, s.turnCount])).toEqual([['说话人1', 1], ['说话人2', 1]]);
+  });
+
   it('腾讯会议格式：编号、speaker 键、按时长计算 speakingPct', () => {
     const s0 = buildStage0({ content: TENCENT });
     expect(s0.turns.map((t) => [t.n, t.speaker])).toEqual([[1, 'p1'], [2, 'p2'], [3, 'p1']]);

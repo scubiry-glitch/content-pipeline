@@ -26,7 +26,8 @@ import {
 } from '../../relations/relationStore.js';
 import { identifiableName } from '../../review/participantLane.js';
 import { normalizeName } from '../../parse/nameNormalize.js';
-import { hasAttendanceEvidence, type Stage0Result } from './stage0.js';
+import { sourceLabelIndex } from '../../parse/speakerLabels.js';
+import { hasAttendanceEvidence, meetingChannelPerson, type Stage0Result, type Stage0Turn } from './stage0.js';
 import { normalizeQuoteText, quoteMatches } from './stage4.js';
 import { STAGED_SOURCE, ENTITY_NODE_TYPE, type ResolveResult, type RosterLike } from './stage15.js';
 import {
@@ -137,8 +138,18 @@ function ref(v: unknown): S3Ref | null {
 const refs = (v: unknown): S3Ref[] => arr(v).map(ref).filter((x): x is S3Ref => !!x);
 const ids = (v: unknown): string[] => Array.from(new Set(arr(v).map((x) => str(x).toUpperCase()).filter(Boolean)));
 
+function quotedSpeech(turn: Stage0Turn, quote: string) {
+  if (!turn.speechSpans) return turn;
+  const text = normalizeQuoteText(turn.text), needle = normalizeQuoteText(quote);
+  const first = text.indexOf(needle);
+  if (needle.length < 2 || first < 0 || first !== text.lastIndexOf(needle)) return;
+  const span = turn.speechSpans.find(s => quoteMatches(quote, [turn.text.slice(s.from, s.to)]));
+  if (span) return { speaker: span.speaker, text: turn.text.slice(span.from, span.to) };
+}
+
 export function validateSideQuotes(raw: unknown, anchors: number[], stage0: Stage0Result, stats: QuoteStats): S3SideQuote[] {
   const matched: S3SideQuote[] = [];
+  const sourceLabel = sourceLabelIndex(stage0.speakers.map(s => s.label));
   for (const item of arr(raw)) {
     const side = ref(item?.side), excerpt = typeof item?.quote === 'string' ? item.quote.trim() : '';
     if (!excerpt) continue;
@@ -148,20 +159,24 @@ export function validateSideQuotes(raw: unknown, anchors: number[], stage0: Stag
     const turns = stage0.turns.filter(t => (t.n === explicit || anchors.includes(t.n)) && quoteMatches(excerpt, [t.text]));
     const located = turns.find(t => t.n === explicit) ?? (turns.length === 1 ? turns[0] : undefined);
     if (!located) continue;
-    const speaker = stage0.speakers.find(s => s.key === located.speaker);
+    const speech = quotedSpeech(located, excerpt);
+    if (!speech) continue;
+    const speaker = stage0.speakers.find(s => s.key === speech.speaker);
+    const channel = meetingChannelPerson(stage0.speakers, side.name);
+    if (channel !== undefined) side.refId = stage0.people.find(p => p.id === channel)?.ref ?? null;
     const registryId = side.refId ? stage0.refMap.people[side.refId] : undefined;
     const registryPerson = registryId ? stage0.people.find(p => p.id === registryId) : undefined;
     if (registryPerson && side.name && ![registryPerson.name, ...registryPerson.aliases].includes(side.name) &&
         !(speaker && speaker.personId === registryId && speaker.label === side.name)) continue;
     const direct = speaker && (registryId && speaker.personId ? registryId === speaker.personId :
-      speaker.label === side.name || speaker.key === side.name);
+      speaker.label === side.name || speaker.key === side.name || sourceLabel(side.name) === speaker.label);
     let reported = item.reported === true;
     if (!direct || reported) {
       const personName = side.name || stage0.people.find(p => p.id === registryId)?.name;
       if (!personName) continue;
       const marker = new RegExp(personName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(?:认为|提出|表示|要求|建议|指出|担心|主张|答复|反对|同意|说|[：:])', 'u');
       // The reported statement and the named attribution must occupy the same clause.
-      const clause = located.text.split(/[。！？!?；;\n]/u).find(s => {
+      const clause = speech.text.split(/[。！？!?；;\n]/u).find(s => {
         const m = marker.exec(s);
         if (!m) return false;
         const after = s.slice(m.index + m[0].length).split(/[,，](?:但|而|可是|不过|我(?:认为|主张|建议))/u)[0];
@@ -187,6 +202,7 @@ export function validateBeliefEvidence(raw: any, person: S3Ref, source: Stage0Re
     const e = raw[key];
     const turn = source.turns.find(t => t.n === Number(e?.turn));
     if (!turn || typeof e.quote !== 'string' || !quoteMatches(e.quote, [turn.text])) return undefined;
+    if (key === 'trigger' && !quotedSpeech(turn, e.quote)) return undefined;
     if (claims && normalizeQuoteText(claims[key]) !== normalizeQuoteText(e.quote)) return undefined;
     const excerpt: SourceExcerpt = { turn: turn.n, quote: e.quote.trim() };
     if (key !== 'trigger') {
@@ -534,7 +550,7 @@ export async function persistStage3(
     relations: Stage3Relation[];
     skeletonIds: Record<string, { type: string; id: string }>;
     stage0: Stage0Result;
-    roster?: Pick<RosterLike, 'resolve'> | null;
+    roster?: Pick<RosterLike, 'resolve' | 'match'> | null;
   },
 ): Promise<Stage3PersistResult> {
   const { db } = deps;
@@ -565,6 +581,8 @@ export async function persistStage3(
   }
   const person = (r: S3Ref | null | undefined): string | null => {
     if (!r) return null;
+    const channel = meetingChannelPerson(stage0.speakers, r.name, args.roster);
+    if (channel !== undefined) return channel;
     if (r.refId && stage0.refMap.people[r.refId]) return stage0.refMap.people[r.refId];
     if (!r.name) return null;
     return args.roster?.resolve(r.name) ?? nameIdx.get(normalizeName(r.name).toLowerCase().replace(/\s+/g, '')) ?? null;
@@ -679,6 +697,8 @@ export async function persistStage3(
     await exec('tensions.cleanup', `DELETE FROM mn_tensions WHERE meeting_id = $1 AND source = $2`, [meetingId, STAGED_SOURCE]);
     for (const t of out.tensions) {
       const id = stableNodeId(meetingId, 'tension', t.topic, t.anchorTurns[0]);
+      const parties = t.between.map(side => ({ name: side.name, personId: person(side) }));
+      const betweenIds = [...new Set(parties.map(p => p.personId).filter((id): id is string => !!id))];
       const r = await exec('tension', `INSERT INTO mn_tensions
            (id, meeting_id, tension_key, between_ids, topic, intensity, summary, moments, meta, source)
          VALUES ($1::uuid, $2, $3, $4::uuid[], $5, $6, $7, $8::jsonb, $9::jsonb, $10)
@@ -688,7 +708,7 @@ export async function persistStage3(
                source = EXCLUDED.source, computed_at = NOW()
            WHERE ${NOT_HUMAN('mn_tensions')}
          RETURNING id`,
-        [id, meetingId, `S3-${id.slice(0, 8)}`, persons(t.between), t.topic, t.intensity, t.summary,
+        [id, meetingId, `S3-${id.slice(0, 8)}`, betweenIds, t.topic, t.intensity, t.summary,
           // moments：优先按 quotes 存 {turn, who, quote}（前端可直接展示「who（#tN）：quote」）；
           // 无 quotes 时退回纯 turn 锚点
           JSON.stringify((t.quotes ?? []).length > 0
@@ -700,7 +720,7 @@ export async function persistStage3(
                 ...(q.stance ? { stance: q.stance } : {}),
               }))
             : t.anchorTurns.map((turn) => ({ turn }))),
-          meta({ localId: t.localId, conflict: t.conflict ?? null, evidence: t.evidence ?? 'stated', inferredFrom: t.inferredFrom ?? null, quotes: (t.quotes ?? []).map((q) => ({ by: str(q.side?.name) || null, quote: q.quote, turn: q.turn ?? null, reported: q.reported === true })) }), STAGED_SOURCE]);
+          meta({ localId: t.localId, parties, conflict: t.conflict ?? null, evidence: t.evidence ?? 'stated', inferredFrom: t.inferredFrom ?? null, quotes: (t.quotes ?? []).map((q) => ({ by: str(q.side?.name) || null, quote: q.quote, turn: q.turn ?? null, reported: q.reported === true })) }), STAGED_SOURCE]);
       const realId = r?.rows?.[0]?.id ? String(r.rows[0].id) : null;
       if (realId) {
         nodeIds.set(t.localId, { type: STAGE3_NODE_TYPES.T, id: realId });
@@ -879,7 +899,7 @@ export interface Stage3Input {
   stage0: Stage0Result;
   resolved: ResolveResult;
   persistedIds: Record<string, { type: string; id: string }>;
-  roster?: Pick<RosterLike, 'resolve'> | null;
+  roster?: Pick<RosterLike, 'resolve' | 'match'> | null;
   branches?: 2 | 4;
   /** 先跑 1 路写前缀缓存，再并行其余路（MN_STAGED_STAGE3_WARMUP=1） */
   warmup?: boolean;

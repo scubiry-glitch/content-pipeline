@@ -39,8 +39,8 @@ import {
   type WikiFrontmatter,
   type WikiBlockMeta,
 } from '../../../../kernel/wiki/index.js';
-import { hasAttendanceEvidence, type Stage0Result } from './stage0.js';
-import type { ResolvedSkeleton, ResolveResult } from './stage15.js';
+import { hasAttendanceEvidence, meetingChannelPerson, type Stage0Result } from './stage0.js';
+import type { ResolvedSkeleton, ResolveResult, RosterLike } from './stage15.js';
 import type { Stage3Output, Stage3Result, S3Ref } from './stage3.js';
 import type { Stage3Branch } from './prompts/interpret.js';
 
@@ -63,8 +63,8 @@ export interface PersonResolver {
 const nameKey = (s: string) => normalizeName(s).toLowerCase().replace(/\s+/g, '');
 
 export function makePersonResolver(
-  stage0: Pick<Stage0Result, 'people' | 'refMap'>,
-  roster: { resolve(name: string): string | null } | null | undefined,
+  stage0: Pick<Stage0Result, 'people' | 'refMap'> & Partial<Pick<Stage0Result, 'speakers'>>,
+  roster: Pick<RosterLike, 'resolve' | 'match'> | null | undefined,
 ): PersonResolver {
   const nameIdx = new Map<string, string>();
   const byId = new Map<string, string>();
@@ -77,6 +77,8 @@ export function makePersonResolver(
   }
   const resolveId = (r: AnyRef): string | null => {
     if (!r) return null;
+    const channel = meetingChannelPerson(stage0.speakers, r.name, roster);
+    if (channel !== undefined) return channel;
     if (r.personId) return r.personId;
     if (r.refId && stage0.refMap.people[r.refId]) return stage0.refMap.people[r.refId];
     const name = String(r.name ?? '').trim();
@@ -850,7 +852,7 @@ export interface Stage5Input {
   stage0: Stage0Result;
   resolved: Pick<ResolveResult, 'skeleton'>;
   stage3: Pick<Stage3Result, 'output' | 'stats'> | null;
-  roster?: { resolve(name: string): string | null } | null;
+  roster?: Pick<RosterLike, 'resolve' | 'match'> | null;
   /** 显式传入才写 wiki（runEngine 按 workspace 解析；测试传临时目录） */
   expectedPage?: { sourceHash: string; version: string };
   assetMetadata?: Record<string, unknown>;

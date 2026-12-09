@@ -4,13 +4,15 @@ import type { DatabaseAdapter } from '../../types.js';
 import { getMeetingTopicBriefs } from '../../l3/topicBriefService.js';
 import { readConfirmedMeetingPeople, readMeetingPersonNames, readMeetingTensions } from '../../l3/meetingViewRows.js';
 import { identifiableName, makeLaneResolver, type ReviewedName } from '../../review/participantLane.js';
+import { sourceLabelIndex } from '../../parse/speakerLabels.js';
+import { attendanceHeaderSql, readAttendanceNote } from '../../parse/attendanceNote.js';
 import { hasAttendanceEvidence, type Stage0Result } from './stage0.js';
 import { validateBeliefEvidence, validateSideQuotes, type AbsenceReview, type Stage3Result } from './stage3.js';
 import { normalizeQuoteText } from './stage4.js';
 import type { Stage5Result } from './stage5.js';
 
 type Axis = 'title' | 'participants' | 'topics' | 'tensions' | 'beliefs';
-const qualityGateVersion = 'staged-quality@v3';
+const qualityGateVersion = 'staged-quality@v4';
 type CheckState = 'passed' | 'needs_review' | 'not_observed' | 'insufficient_source' | 'read_error' | 'skipped';
 interface Check { state: CheckState; reasons: string[]; counts: Record<string, number>; turns: number[] }
 export interface QualityGateInput {
@@ -52,18 +54,19 @@ function absence(input: QualityGateInput, axis: 'belief' | 'tension', reason: st
   if (!review?.turns.length) return check('needs_review', [reason, 'source_review_missing'], counts);
   return check(review.finding, [reason], counts, review.turns);
 }
-type Person = { id: string; name: string; role: string };
+type Person = { id: string; name: string; role: string; rawLabel?: string };
 type Confirmed = Awaited<ReturnType<typeof readConfirmedMeetingPeople>>;
-function rosterData(raw: unknown, confirmed: Confirmed, names: Record<string, string>) {
+function rosterData(raw: unknown, confirmed: Confirmed, names: Record<string, string>, rejected: Array<{raw_label: string}>) {
   const participants: Person[] = list(raw).map(p => ({
-    id: str(p?.id), name: typeof p === 'string' ? p : str(p?.name), role: str(p?.role),
+    id: str(p?.id), name: typeof p === 'string' ? p : str(p?.name), role: str(p?.role), rawLabel: str(p?.rawLabel),
   }));
   const reviews: Record<string, ReviewedName> = Object.create(null);
   for (const p of confirmed) reviews[p.raw_label] = { reviewed: true, canonicalName: p.name, confirmedId: p.id };
+  for (const p of rejected) reviews[p.raw_label] = { reviewed: false, canonicalName: null, rejected: true };
   return { participants, reviews, resolve: makeLaneResolver(participants, names, reviews) };
 }
 type Roster = ReturnType<typeof rosterData>;
-function participantCheck(input: QualityGateInput, roster: Roster, confirmed: Confirmed) {
+function participantCheck(input: QualityGateInput, roster: Roster, confirmed: Confirmed, attendanceHeader?: string) {
   const { participants, reviews, resolve } = roster;
   const seenNames = new Set<string>(), seenIds = new Set<string>();
   let ambiguous = 0, duplicates = 0, unsupported = 0;
@@ -74,7 +77,7 @@ function participantCheck(input: QualityGateInput, roster: Roster, confirmed: Co
     const role = identifiableName(p.role);
     const confirmedPerson = confirmed.some(c => c.id === p.id && (c.name === p.name || c.raw_label === p.name));
     if (!name && !(role && inSource(role))) ambiguous++;
-    else if (!review && !confirmedPerson && !inSource(name) && !inSource(role)) unsupported++;
+    else if (review?.rejected || (!review?.reviewed && !confirmedPerson && !inSource(name) && !inSource(role))) unsupported++;
     if ((name && seenNames.has(name)) || (p.id && seenIds.has(p.id))) duplicates++;
     if (name) seenNames.add(name);
     if (p.id) seenIds.add(p.id);
@@ -84,7 +87,8 @@ function participantCheck(input: QualityGateInput, roster: Roster, confirmed: Co
     (confirmed.some(c => c.id === p.id) || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(p.id)) &&
     p.id !== reviews[p.name].confirmedId).length;
   const missingSpeakers = input.stage0.speakers.filter(s => s.personId && !resolve(s.personId) && !resolve(s.label)).length;
-  const reasons = [!participants.length && 'empty_roster', ambiguous && 'unclear_participant', unsupported && 'participant_unverified',
+  const reasons = [!participants.length && 'empty_roster', !participants.length && readAttendanceNote(attendanceHeader) && 'partial_roster_described_in_source',
+    ambiguous && 'unclear_participant', unsupported && 'participant_unverified',
     duplicates && 'duplicate_participant', missedBindings && 'confirmed_person_missing', conflicts && 'binding_conflict', missingSpeakers && 'speaker_unmapped'].filter(Boolean) as string[];
   return check(reasons.length ? 'needs_review' : 'passed', reasons, { displayed: participants.length, ambiguous, unsupported, duplicates, missedBindings, conflicts, missingSpeakers });
 }
@@ -93,7 +97,7 @@ async function topicCheck(db: DatabaseAdapter, input: QualityGateInput): Promise
   const view = await getMeetingTopicBriefs(db, input.workspaceId, input.meetingId);
   if (!view || !view.aggregationComplete) return check('read_error', [!view ? 'topic_view_unavailable' : 'topic_aggregation_failed'], { partialTopics: view?.topics.length ?? 0 });
   const readable = view.topics.filter(t => str(t.title) && !/^议题\s*#\d+$/.test(t.title) && (t.hasTension || t.anchors.length || t.decisions.length || t.openQuestions.length || t.risks.length ||
-    t.backgroundFacts.length || t.stances.some(s => s.positions.length || s.claims.length || s.concerns.length || s.openQuestions.length || s.progress.length)));
+    t.backgroundFacts.length || t.stances.some(s => s.positions.length || s.claims.length || s.concerns.length || s.rejectedAlternatives?.length || s.openQuestions.length || s.progress.length)));
   const reasons = !view.topics.length ? ['empty_topics'] : readable.length < view.topics.length ? ['topic_without_nodes'] : [];
   if (view.meta.display_state === 'degraded') reasons.push('topic_view_degraded');
   return check(reasons.length ? 'needs_review' : 'passed', reasons, { topics: view.topics.length, withNodes: readable.length });
@@ -101,7 +105,13 @@ async function topicCheck(db: DatabaseAdapter, input: QualityGateInput): Promise
 function sourcePerson(ref: string, roster: Roster, input: QualityGateInput, names: Record<string, string>) {
   const person = input.stage0.people.find(p => p.id === ref);
   const lane = roster.resolve(ref);
-  const raw = roster.participants.find(p => p.id === lane)?.name;
+  const participant = roster.participants.find(p => p.id === lane);
+  const raw = participant?.name;
+  const label = participant?.rawLabel;
+  const speaker = label && input.stage0.speakers.find(s => s.label === label);
+  if (speaker && roster.resolve(speaker.label) === lane && (!speaker.personId || speaker.personId === lane || speaker.personId === person?.id)) {
+    return { refId: speaker.personRef, name: speaker.label };
+  }
   return { refId: person?.ref ?? null, name: person?.name || (raw && roster.reviews[raw]?.canonicalName) || names[ref] || raw || ref };
 }
 function tensionCheck(input: QualityGateInput, analysis: any, rows: any[], roster: Roster, names: Record<string, string>): Check {
@@ -109,22 +119,30 @@ function tensionCheck(input: QualityGateInput, analysis: any, rows: any[], roste
   const counts = { cards: cards.length, axisRows: rows.length, singleSided: 0, noAttributedPosition: 0, unsupported: 0, inferred: 0, reported: 0, unmapped: 0, absentFromView: 0 };
   if (!cards.length && !rows.length) return absence(input, 'tension', 'empty_tensions', counts);
   const turns: number[] = [], reasons: string[] = [];
+  const sourceLabel = sourceLabelIndex(input.stage0.speakers.map(s => s.label));
+  const party = (ref: string) => {
+    if (typeof ref !== 'string' || !ref) return;
+    const lane = roster.resolve(ref);
+    const raw = roster.participants.find(p => p.id === lane)?.name ?? names[ref] ?? ref;
+    const label = sourceLabel(raw);
+    return roster.reviews[raw]?.confirmedId || (label && roster.reviews[label]?.confirmedId) || label || lane;
+  };
   if (cards.some(t => list(t.moments).some(m => typeof m === 'string' && m.includes('[object Object]')))) reasons.push('invalid_moment_format');
   function inspect(between: string[], moments: any[], evidence: any[], inferred: boolean, conflict: unknown) {
-    const parties = new Set(between.map(roster.resolve).filter(Boolean));
+    const parties = new Set(between.map(party).filter(Boolean));
     if (parties.size < 2) counts.unmapped++;
     if (inferred) counts.inferred++;
     if (!str(conflict)) reasons.push('conflict_unverified');
     const covered = new Map<string, Set<string>>();
     for (const e of evidence) {
       const who = str(e?.who);
-      const lane = roster.resolve(who);
+      const lane = party(who);
       if (!lane || !parties.has(lane) || !str(e.quote)) continue;
       // The quote must be on the card, not just present in a detached extraction field.
       const displayed = moments.some(m => {
-        if (typeof m !== 'string') return str(m?.quote || m?.text) === e.quote && roster.resolve(str(m?.who)) === lane && !!m?.reported === !!e.reported;
+        if (typeof m !== 'string') return str(m?.quote || m?.text) === e.quote && party(str(m?.who)) === lane && !!m?.reported === !!e.reported;
         const match = /^([^：:]+)[：:]\s*(转述[：:]\s*)?(.*)$/u.exec(m);
-        return match && roster.resolve(match[1].trim()) === lane && !!match[2] === !!e.reported && normalizeQuoteText(match[3]) === normalizeQuoteText(e.quote);
+        return match && party(match[1].trim()) === lane && !!match[2] === !!e.reported && normalizeQuoteText(match[3]) === normalizeQuoteText(e.quote);
       });
       if (!displayed) continue;
       const [q] = validateSideQuotes([{ ...e, side: sourcePerson(who, roster, input, names) }], [], input.stage0, { checked: 0, matched: 0 });
@@ -146,7 +164,8 @@ function tensionCheck(input: QualityGateInput, analysis: any, rows: any[], roste
   }
   for (const row of rows) {
     // A and B can display different data, so verify every persisted axis row too.
-    inspect(list(row.display_between ?? row.between_ids), list(row.moments), list(row.moments), row.evidence === 'inferred', row.conflict);
+    const moments = list(row.display_moments ?? row.moments);
+    inspect(list(row.display_between ?? row.between_ids), moments, moments, row.evidence === 'inferred', row.conflict);
     if (!cards.some(t => str(t.topic) === str(row.topic))) counts.absentFromView++;
   }
   if (counts.singleSided || counts.noAttributedPosition) reasons.push('opposing_position_unverified');
@@ -200,7 +219,7 @@ export async function checkMeetingQuality(db: DatabaseAdapter, input: QualityGat
   try {
     const r = await db.query(
       `SELECT title, jsonb_build_object('titleSource',metadata->'titleSource','titleLocked',metadata->'titleLocked','manualTitle',metadata->'manualTitle') AS title_meta,
-              metadata->'analysis' AS analysis, metadata->'participants' AS participants,
+              metadata->'analysis' AS analysis, metadata->'participants' AS participants, ${attendanceHeaderSql} AS attendance_header,
               md5(jsonb_build_array(title, metadata->'analysis', metadata->'participants')::text) AS version,
               encode(sha256(convert_to(content, 'UTF8')), 'hex') AS source_hash
          FROM assets WHERE id = $1 AND workspace_id IS NOT DISTINCT FROM $2::uuid`, [input.meetingId, input.workspaceId]);
@@ -210,12 +229,13 @@ export async function checkMeetingQuality(db: DatabaseAdapter, input: QualityGat
       return result;
     }
     result.pageVersion = asset.version;
-    const [persons, names] = await Promise.allSettled([readConfirmedMeetingPeople(db, input.meetingId), readMeetingPersonNames(db, input.meetingId)]);
+    const [persons, names, rejected] = await Promise.allSettled([readConfirmedMeetingPeople(db, input.meetingId), readMeetingPersonNames(db, input.meetingId),
+      db.query('SELECT raw_label FROM mn_meeting_participants WHERE meeting_id=$1 AND status=\'rejected\'', [input.meetingId])]);
     const [topics, other] = await Promise.all([readCheck(() => topicCheck(db, input)), (async () => {
-      if (persons.status !== 'fulfilled' || names.status !== 'fulfilled') return all('read_error', 'participant_view_unavailable');
-      const roster = rosterData(asset.participants, persons.value, names.value);
+      if (persons.status !== 'fulfilled' || names.status !== 'fulfilled' || rejected.status !== 'fulfilled') return all('read_error', 'participant_view_unavailable');
+      const roster = rosterData(asset.participants, persons.value, names.value, rejected.value.rows);
       const tensions = await readCheck(async () => tensionCheck(input, asset.analysis, await readMeetingTensions(db, input.meetingId), roster, names.value));
-      return { participants: participantCheck(input, roster, persons.value), beliefs: beliefCheck(input, asset.analysis, roster, names.value), tensions };
+      return { participants: participantCheck(input, roster, persons.value, asset.attendance_header), beliefs: beliefCheck(input, asset.analysis, roster, names.value), tensions };
     })()] as const);
     const titleIssue = topicTitleIssue(str(asset.title), titleNames(input.stage0));
     const title = titleIssue ? check('needs_review', [titleProtected(asset.title_meta) ? 'generic_manual_title' : 'title_missing_topic', titleIssue]) : check('passed');

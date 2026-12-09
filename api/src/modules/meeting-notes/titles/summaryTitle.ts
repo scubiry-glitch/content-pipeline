@@ -11,13 +11,16 @@ const MIN_LEN = 6;
 const MAX_LEN = 24;
 
 export interface TitleNames { people?: string[]; entities?: string[] }
-const editedExport = /[\s_（(-]*(逐字稿|整理稿|纪要)[\s_（(·-]*(清理删节版|删节版|删减版|脱敏版|清理版|校订版|精简版)[\s_）)-]*$/u;
+const editedExport = /[\s_（(-]*(逐字稿|整理稿|纪要)[\s_（(·-]*(清理删节版|删节版|删减版|脱敏版|清理版|校订版|精简版|整理版)[\s_）)-]*$/u;
 const recordingFile = /^(?:20\d{12}|20\d{2}-\d{2}-\d{2})[\s_-]+(?:.*?[\s_-]+)?(逐字稿文本|转写原文版)[_-]\d+(?:\s*\(\d+\))?(?:\.(?:txt|md|docx?|pdf))?$/iu;
 function recordingMaterial(title: string): string | undefined {
-  return recordingFile.exec(String(title ?? '').normalize('NFKC').trim())?.[1];
+  const value = String(title ?? '').normalize('NFKC').trim();
+  if (/^(?:20\d{6}(?:\d{6})?|20\d{2}-\d{2}-\d{2})[\s_-]+.+[\s_-]+全文转写[\s_-]+Get笔记(?:\.(?:md|txt|docx?|pdf))?$/iu.test(value)) return '转写原文版';
+  return recordingFile.exec(value)?.[1];
 }
 function cleanTitleCore(title: string): string {
   const cleaned = String(title ?? '').normalize('NFKC').replace(/\.(txt|md|docx?|pdf)$/i, '')
+    .replace(/^逐字稿[\s_-]+(?=\d{8,14}[\s_-]|\d{4}-\d{2}-\d{2}[\s_-])/u, '')
     .replace(/[ _-]+v\d+$/i, '')
     .replace(editedExport, '')
     .replace(/[\s(_·-]*(?:清理删节版|删节版|删减版|脱敏版|清理版|校订版|精简版)[\s)_-]*$/u, '')
@@ -41,6 +44,8 @@ const compact = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s_]/
 export function topicTitleIssue(title: string, names: TitleNames = {}): 'title_parties_only' | 'title_meeting_template' | null {
   if (recordingMaterial(title)) return 'title_meeting_template';
   const core = cleanTitleCore(title);
+  const projectUpdate = /^([\p{L}\d ]{0,24})项目(?:(?:进度|进展)(?:汇报|同步)?会(?:议)?|例会)$/u.exec(core);
+  if (projectUpdate && !topicWords.test(projectUpdate[1])) return 'title_meeting_template';
   const form = core.match(meetingForm)?.[0];
   const subject = compact((form ? core.slice(0, -form.length) : core).replace(/(?:业务|工作)?(?:合作|洽谈|交流|对接|沟通)(?:事宜)?$/u, '').replace(/的$/u, ''));
   const known = [...(names.people ?? []), ...(names.entities ?? [])].filter(n => typeof n === 'string' && n.trim().length >= 2).map(compact);
@@ -51,6 +56,13 @@ export function topicTitleIssue(title: string, names: TitleNames = {}): 'title_p
   const owner = /^([^:：，,]+?)的(?:快速会议|个人会议室)$/u.exec(core)?.[1]?.replace(/\([^()]*\)$/u, '');
   if (owner && !/(?:关于|围绕|针对)/u.test(owner) && (!topicWords.test(owner) || /(?:团队|部门|小组|集团|银行)$/u.test(owner))) return 'title_meeting_template';
   if (form && GENERIC.test(core) && !topicWords.test(remainder)) return 'title_meeting_template';
+  // A visit describes the occasion. Require an identifiable host and visitor before flagging it.
+  const visit = remainder.split(/接待|拜访|拜会|会见/u);
+  if (visit.length === 2 && visit.every(label => {
+    const party = label.replace(/(?:领导|一行|代表团)$/u, '');
+    return /^(?:@?(?:董事长|行长|总经理|厅长|局长)|@|[省市区县]?(?:文旅厅|文旅局|住建厅|人社厅))$/u.test(party)
+      || (!topicWords.test(party) && organisation.test(party));
+  })) return 'title_parties_only';
   // Exported bilateral agendas sometimes substitute a broad field for the subject.
   // Preserve a concrete topic before the suffix, e.g. 算力采购 AI 专题会.
   const aiSession = /(?:的)?(?:ai|人工智能)专题(?:会)?$/u.exec(remainder);
@@ -89,9 +101,12 @@ export function titleVariant(title: string): string {
   const recording = recordingMaterial(title);
   if (recording) return recording === '逐字稿文本' ? '（逐字稿）' : '（转写原文版）';
   const value = String(title).replace(/\.(txt|md|docx?|pdf)$/i, '');
+  const minutesTranscript = /纪要逐字稿(?:\((\d{1,3})\))?$/u.exec(value.normalize('NFKC').trim());
+  if (minutesTranscript) return minutesTranscript[1] ? `（纪要逐字稿·${minutesTranscript[1]}）` : '（纪要逐字稿）';
+  if (/^逐字稿[\s_-]+.+[\s_-]+整理版$/u.test(value)) return '（逐字稿·整理版）';
   const edited = editedExport.exec(value);
   if (edited) return '（' + edited[1] + '·' + edited[2] + '）';
-  const attached = /会议(逐字稿|纪要)$/u.exec(value);
+  const attached = /(?:会议|例会)(逐字稿|纪要)$/u.exec(value);
   if (attached) return '（' + attached[1] + '）';
   const match = /(?:[_ -]|^)(纪要|逐字稿)(?:[_ -](完整版|v\d+))?[_ -]*$/i.exec(value);
   if (!match) return '';

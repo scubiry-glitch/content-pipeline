@@ -6,6 +6,7 @@ import type {
   RawAssumptionRow,
   RawCommitmentRow,
   RawDecisionRow,
+  RawQuestionRow,
   RawTensionRow,
   TopicAssemblyInput,
   TopicBrief,
@@ -130,6 +131,15 @@ function mapCommitment(c: RawCommitmentRow) {
     anchors: toAnchors(c.anchor_turns),
     meetingId: c.meeting_id ?? null,
   };
+}
+
+export function questionAnchorMeeting(q: RawQuestionRow): string | null {
+  if (q.anchor_run_meeting) return q.anchor_run_meeting;
+  // Staged question nodes and their turn numbers are keyed by the first meeting.
+  // Linking another meeting updates the ledger chronology without moving the evidence.
+  if (q.source === 'staged' && q.first_meeting) return q.first_meeting;
+  if (q.first_meeting && q.last_meeting && q.first_meeting !== q.last_meeting) return null;
+  return q.first_meeting ?? q.last_meeting ?? null;
 }
 
 export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResult {
@@ -293,7 +303,8 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       ensurePerson(j.author_person_id, j.author_name).claims.push({ id: j.id, text: j.text, kind: 'judgment', anchors: toAnchors(j.anchor_turns) });
     }
     for (const cf of cfs) if (cf.rejected_by_person_id || cf.rejected_by_name) {
-      ensurePerson(cf.rejected_by_person_id, cf.rejected_by_name).concerns.push({ id: cf.id, text: cf.rejected_path, kind: 'counterfactual', anchors: toAnchors(cf.anchor_turns) });
+      const person = ensurePerson(cf.rejected_by_person_id, cf.rejected_by_name);
+      (person.rejectedAlternatives ??= []).push({ id: cf.id, text: cf.rejected_path, anchors: toAnchors(cf.anchor_turns) });
     }
     for (const t of tens) {
       for (const { index, text, reported, anchors } of attributedPositions(t)) {
@@ -301,7 +312,9 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       }
     }
     for (const q of qs) if (q.owner_person_id || q.owner_name) {
-      ensurePerson(q.owner_person_id, q.owner_name).openQuestions.push({ id: q.id, text: q.text, status: q.status, anchors: toAnchors(q.anchor_turns) });
+      const source = questionAnchorMeeting(q);
+      const local = source && (input.targetKind !== 'meeting' || source === input.targetId);
+      ensurePerson(q.owner_person_id, q.owner_name).openQuestions.push({ id: q.id, text: q.text, status: q.status, anchors: local ? toAnchors(q.anchor_turns) : [] });
     }
     for (const c of cmts) {
       ensurePerson(c.person_id, c.owner_name ?? c.raw_name).progress.push({
@@ -310,20 +323,27 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       });
     }
     const stances = [...stanceMap.values()].map((s) => {
-      const hasClaims = s.claims.length > 0 || s.progress.length > 0;
+      const hasClaims = s.claims.length > 0;
       const hasConcerns = s.concerns.length > 0;
-      s.stance = hasClaims && hasConcerns ? 'mixed' : hasClaims ? 'support' : hasConcerns ? 'oppose' : s.positions.length ? 'stated' : 'reserved';
+      if (hasClaims) s.stance = hasConcerns ? 'mixed' : 'support';
+      else if (hasConcerns) s.stance = 'oppose';
+      else if (s.positions.length) s.stance = 'stated';
+      else if (s.progress.length) s.stance = 'follow_up';
+      else if (s.rejectedAlternatives?.length) s.stance = 'alternative';
       return s;
     });
 
     const formattedQuestions = qs.map((q) => {
       const times = Number(q.times_raised ?? 1);
+      const meetingId = questionAnchorMeeting(q);
+      const lastRaised = q.last_meeting ?? q.first_meeting;
       return {
         id: q.id, text: q.text, status: q.status, timesRaised: times,
         chronic: times >= 3 && q.status !== 'resolved',
         ownerName: q.owner_name ?? null, ownerPersonId: q.owner_person_id ?? null,
         proposedRelationCount: Number(q.proposed_relation_count ?? 0),
-        anchors: toAnchors(q.anchor_turns), meetingId: q.last_meeting ?? q.first_meeting ?? null,
+        anchors: meetingId ? toAnchors(q.anchor_turns) : [], meetingId,
+        ...(lastRaised && lastRaised !== meetingId ? { lastRaisedMeetingId: lastRaised } : {}),
       };
     });
     const formattedRisks = risks.map((r) => ({
@@ -341,6 +361,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       ...formattedDecisions.flatMap((x) => [...x.anchors, ...x.commitments.flatMap((c) => c.anchors)]),
       ...formattedQuestions.flatMap(x => input.targetKind === 'meeting' && x.meetingId && x.meetingId !== input.targetId ? [] : x.anchors),
       ...formattedRisks.flatMap((x) => x.anchors),
+      ...tens.filter(t => input.targetKind === 'meeting' && t.meeting_id === input.targetId).flatMap(t => toAnchors(t.anchor_turns)),
       ...stances.flatMap((s) => s.positions.flatMap((p) => p.anchors)),
       ...(input.targetKind === 'meeting' ? [...cmts, ...jdgs, ...cfs].flatMap(row => toAnchors(row.anchor_turns)) : []),
     ])).sort((a, b) => a - b);
@@ -350,7 +371,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       title: title.slice(0, 140),
       summary: summary.slice(0, 260),
       tags: [...tagSet].slice(0, 6),
-      hasTension: tens.length > 0,
+      hasTension: tens.some(t => t.reviewedDisagreement !== false),
       needsReview: formattedDecisions.some((d) => d.needsReview) || proposedRelationCount > 0,
       hasChronicQuestion: formattedQuestions.some((q) => q.chronic),
       backgroundFacts,

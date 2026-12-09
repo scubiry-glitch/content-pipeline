@@ -35,12 +35,25 @@ function fixture() {
   return { input, page, analysis, change, tension, rows, confirmed, failures, db:{query} };
 }
 describe('写回后的 staged 质检', () => {
+  it('keeps an incomplete individual roster open when the source only identifies attending groups', async () => {
+    const f=fixture();
+    f.page.participants=[];
+    f.page.attendance_header='> 参会：人员名单待补，由项目组汇报，管理层出席。';
+    const {checks}=await checkMeetingQuality(f.db,f.input);
+    expect(checks.participants).toMatchObject({state:'needs_review',reasons:expect.arrayContaining(['empty_roster','partial_roster_described_in_source'])});
+  });
   it('核对页面名册、仅由开放问题组成的议题、双方引文和有三处证据的变化',async()=>{
     const f=fixture(),r=await checkMeetingQuality(f.db,f.input);
     expect(r.level).toBe('ok');
     expect(Object.values(r.checks).map(c=>c.state)).toEqual(Array(5).fill('passed'));
     expect(r.checks.beliefs.turns).toEqual([1,2,3]);
     expect(JSON.stringify(r)).not.toContain('测试需要再跑两周');
+  });
+  it('在旧版名单中发现录音时间码时标记参会人待核',async()=>{
+    const f=fixture();
+    f.page.participants.push({id:'00:00:24',name:'00:00:24'});
+    const result=await checkMeetingQuality(f.db,f.input);
+    expect(result.checks.participants).toMatchObject({state:'needs_review',reasons:expect.arrayContaining(['unclear_participant'])});
   });
   it('对方被提到或共用一条引文，无法证明有两方观点',async()=>{
     const f=fixture();
@@ -49,6 +62,16 @@ describe('写回后的 staged 质检', () => {
     f.rows[0].moments=f.tension.positions;
     const r=await checkMeetingQuality(f.db,f.input);
     expect(r.checks.tensions).toMatchObject({state:'needs_review',reasons:expect.arrayContaining(['opposing_position_unverified'])});
+  });
+  it('validates a change on a unique local speaker label and honors a rejected binding',async()=>{
+    const f=fixture();
+    f.page.participants[0]={id:'lane',name:'项目负责人',rawLabel:'小林'};
+    f.change.who='lane';
+    expect((await checkMeetingQuality(f.db,f.input)).checks.beliefs.state).toBe('passed');
+    const query=f.db.query.getMockImplementation()!;
+    f.db.query.mockImplementation(async sql=>sql.includes("status='rejected'")
+      ? {rows:[{raw_label:'小林'}]} : query(sql));
+    expect((await checkMeetingQuality(f.db,f.input)).checks.beliefs.reasons).toContain('change_evidence_incomplete');
   });
   it('三处引文真实但显示的新判断相反，不能算作变化',async()=>{
     const f=fixture();f.change.after='仍支持本月上线';

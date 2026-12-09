@@ -14,12 +14,12 @@ describe('meetingParticipantIdentity', () => {
     expect(items[0]).toMatchObject({status:'rejected', needsReview:false, candidates:[]});
     expect(query).toHaveBeenCalledTimes(1);
   });
-  it('stores generic ASR labels only as meeting-local observations', async () => {
+  it.each(['说话人 01', '说话人A'])('stores %s only as a meeting-local ASR observation', async (label) => {
     const query = vi.fn(async () => ({ rows: [] }));
     const deps = { db: { query } } as any;
 
     await observeMeetingParticipants(deps, 'asset_legacy_1', [
-      { rawLabel: '说话人 01', source: 'parseMeeting' },
+      { rawLabel: label, source: 'parseMeeting' },
     ]);
 
     expect(query).toHaveBeenCalledTimes(1);
@@ -28,8 +28,8 @@ describe('meetingParticipantIdentity', () => {
     expect(sql).not.toContain('mn_people');
     expect(params.slice(0, 4)).toEqual([
       'asset_legacy_1',
-      '说话人 01',
-      '说话人 01',
+      label,
+      label,
       'generic_asr',
     ]);
   });

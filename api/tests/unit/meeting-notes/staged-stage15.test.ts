@@ -10,6 +10,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
+import { validateSideQuotes } from '../../../src/modules/meeting-notes/runs/staged/stage3.js';
+import { makePersonResolver } from '../../../src/modules/meeting-notes/runs/staged/stage5.js';
 import { parseSkeleton, mergeSkeletons } from '../../../src/modules/meeting-notes/runs/staged/stage1.js';
 import {
   resolveIdentities,
@@ -78,6 +80,35 @@ describe('resolveIdentities', () => {
     expect(roster.resolve).toHaveBeenCalledWith('王五');
     expect(r.skeleton.commitments[1].owner.personId).toBe('u-w');
     expect(r.unresolvedPeople).toEqual([]);
+  });
+
+  it('编号声道按本场绑定解析，并保留未实名声道的原话', () => {
+    const content = ['Get达人', '📑 智能总结', '', '# 原文', '', '🟢 说话人1 [00:00:01] 先确认范围。', '',
+      '🔵 说话人2 [00:00:08] 我来负责周五的交付。'].join('\n');
+    const people = [
+      { id: 'elsewhere', canonicalName: '说话人1', aliases: [] },
+      { id: 'alias-only', canonicalName: '李四', aliases: ['说话人2'] },
+      { id: 'named', canonicalName: '张三', aliases: [] },
+    ];
+    const build = (bound: boolean) => buildStage0({content, people, attendeeIds: ['named'],
+      matchSpeaker: name => bound && name === '说话人2' ? { tier: 'meeting_binding', personId: 'alias-only' } : null});
+    const sk = skeleton();
+    const unbound = build(false);
+    expect(unbound.people.map(p => p.id)).toEqual(['named']);
+    const ref = { name: '说话人2', refId: unbound.people[0].ref };
+    sk.decisions[0].proposer = ref;
+    const wrongRoster = { resolve: () => 'elsewhere' };
+    expect(resolveIdentities(sk, {stage0: unbound, roster: wrongRoster}).skeleton.decisions[0].proposer)
+      .toMatchObject({ name: '说话人2', personId: null, refId: null });
+    expect(makePersonResolver(unbound, wrongRoster).idOf({...ref, personId: 'elsewhere'})).toBe('说话人2');
+    const turn = unbound.turns.find(t => t.text.includes('我来负责周五的交付。'))!.n;
+    const quotes = validateSideQuotes([{side: ref, turn, quote: '我来负责周五的交付。'}], [turn], unbound, {checked: 0, matched: 0});
+    expect(quotes[0]?.side).toEqual({name: '说话人2', refId: null});
+
+    const bound = build(true);
+    sk.decisions[0].proposer = { name: '说话人2', refId: bound.people.find(p => p.id === 'named')!.ref };
+    expect(resolveIdentities(sk, {stage0: bound}).skeleton.decisions[0].proposer?.personId).toBe('alias-only');
+    expect(makePersonResolver(bound, wrongRoster).idOf(sk.decisions[0].proposer)).toBe('alias-only');
   });
 });
 

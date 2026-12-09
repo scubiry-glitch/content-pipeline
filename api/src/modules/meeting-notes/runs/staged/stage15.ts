@@ -12,7 +12,7 @@ import { NODE_SPECS, NodeIdentityWriter } from '../nodeIdentity.js';
 import { replaceRelationsForSource, type RelationInput, type ReplaceResult } from '../../relations/relationStore.js';
 import { normalizeName } from '../../parse/nameNormalize.js';
 import { resolveCommitmentDueDate } from '../../parse/dueDateResolver.js';
-import type { Stage0Result } from './stage0.js';
+import { meetingChannelPerson, type Stage0Input, type Stage0Result } from './stage0.js';
 import type { MergedSkeleton, SkRef } from './stage1.js';
 
 export const STAGED_SOURCE = 'staged';
@@ -50,6 +50,7 @@ export interface ResolveResult {
 
 export interface RosterLike {
   resolve(rawName: string): string | null;
+  match?: Stage0Input['matchSpeaker'];
   flushUnresolved?(deps: MeetingNotesDeps, meetingId: string): Promise<number>;
 }
 
@@ -80,8 +81,10 @@ export function resolveIdentities(
 
   const person = (r: SkRef | null | undefined): ResolvedPersonRef | null => {
     if (!r) return null;
+    const channel = meetingChannelPerson(stage0.speakers, r.name, roster);
     let personId: string | null = null;
-    if (r.refId && stage0.refMap.people[r.refId]) personId = stage0.refMap.people[r.refId];
+    if (channel !== undefined) personId = channel;
+    else if (r.refId && stage0.refMap.people[r.refId]) personId = stage0.refMap.people[r.refId];
     else if (r.name) personId = roster ? roster.resolve(r.name) : people.get(key(r.name)) ?? null;
     if (personId) stats.peopleResolved += 1;
     else if (r.name) {
@@ -89,7 +92,8 @@ export function resolveIdentities(
       const n = normalizeName(r.name) || r.name;
       if (!unresolved.includes(n)) unresolved.push(n);
     }
-    return { ...r, personId };
+    const refId = channel === undefined ? r.refId : stage0.people.find(p => p.id === channel)?.ref ?? null;
+    return { ...r, refId, personId };
   };
   const entity = (r: SkRef): ResolvedEntityRef => {
     let entityId: string | null = null;

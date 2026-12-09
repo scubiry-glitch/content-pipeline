@@ -126,7 +126,7 @@ function SilenceFinding({ p, topic, note }: { p: ReturnType<typeof P>; topic: st
 
 // ── P1 · 承诺与兑现 ─────────────────────────────────────────────────────────
 
-type CommitmentRow = typeof COMMITMENTS[number];
+type CommitmentRow = Omit<typeof COMMITMENTS[number], 'who'> & { who: string | null };
 
 function PCommitments({ scopeId }: { scopeId: string }) {
   const forceMock = useForceMock();
@@ -176,11 +176,17 @@ function PCommitments({ scopeId }: { scopeId: string }) {
         stats: PEOPLE_STATS.find(x => x.who === p.id),
         items: items.filter(c => c.who === p.id),
       })).filter(x => x.items.length > 0)
-    : Array.from(new Set(items.map(i => i.who))).map(pid => ({
-        p: { id: pid, name: personNames[pid] ?? pid.slice(0, 8), role: '', initials: (personNames[pid] ?? '?').slice(0, 2), tone: 'neutral' as const, speakingPct: 0 },
-        stats: undefined as typeof PEOPLE_STATS[number] | undefined,
-        items: items.filter(c => c.who === pid),
-      })).filter(x => x.items.length > 0);
+    : Array.from(new Set(items.map(i => i.who))).map(pid => {
+        const name = pid ? personNames[pid] : undefined;
+        return {
+          p: {
+            id: pid ?? 'unassigned', name: name ?? pid?.slice(0, 8) ?? '负责人待确认',
+            role: '', initials: name?.slice(0, 2) ?? '?', tone: 'neutral' as const, speakingPct: 0,
+          },
+          stats: undefined,
+          items: items.filter(c => c.who === pid),
+        };
+      });
 
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '24px 32px 36px', display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 340px', gap: isMobile ? 16 : 24 }}>
@@ -197,7 +203,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           {byPerson.map(({ p, stats, items }) => (
-            <div key={p.id} style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 8, padding: '16px 18px' }}>
+            <section key={p.id} aria-label={p.name} style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 8, padding: '16px 18px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
                 <Avatar p={p} size={36} radius={7} />
                 <div>
@@ -245,7 +251,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
                   );
                 })}
               </div>
-            </div>
+            </section>
           ))}
         </div>
       </div>

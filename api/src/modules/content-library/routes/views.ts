@@ -23,6 +23,7 @@ import { lineSummary, loadKnowledgeProjection, type KnowledgeProjection } from '
 import { inKnowledgeWorkspace } from './knowledge.js';
 import type { LLMAdapter } from '../types.js';
 import { registerStorylineSummary } from './storylineSummary.js';
+import { registerStorylineStages } from './storylineStages.js';
 
 const kind = z.enum(['document', 'meeting_question', 'discussion']);
 const common = z.object({
@@ -67,6 +68,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   registerGraphActions(app);
   registerStorylineEdits(app);
   registerStorylineSummary(app, opts.llm);
+  registerStorylineStages(app, opts.llm);
   registerInfographic(app, opts.infographicRenderer);
   registerTimelineRules(app);
   register('/graph', common, async (p, _q, _req, db) => ({

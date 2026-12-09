@@ -8,7 +8,7 @@
 
 import type { Stage0Result } from '../stage0.js';
 
-export const SKELETON_PROMPT_VERSION = 'stage1@v1';
+export const SKELETON_PROMPT_VERSION = 'stage1@v2';
 
 /** Stage 1 允许输出的 L1 关系（ADR §4.4） */
 export const SKELETON_L1_RELS = [
@@ -33,6 +33,7 @@ export function buildSkeletonSystemPrompt(): string {
 1. anchorTurns 必填：填转写里 [#tN …] 的 N（整数），指向支撑这一条的发言；找不到证据的不要输出。
 2. quote 必须是对应 turn 里的原话逐字片段（≤80字），不要改写、不要拼接。
 3. 人物 / 主体：refId 只能取下方注册表里的 P:xx / E:xx；名字不在注册表里就照抄名字、refId 填 null。负责人可以是不在场的人。
+   填写 openQuestions.owner 需要有明确指派或主动认领的原话和对应轮次。仅提问、被提及、被转述或说“需要有人负责”时，owner 填 null。转述的问题在 text 中标明转述。
 4. 只抽这一段里出现的内容。没有就输出空数组，不要为了凑数编造，也不要把同一件事拆成多条。
 5. 不要输出任何跨会议信息（例如以前提过几次、是否推翻了以前的决定、趋势），这些由系统另行计算。
 6. relations 只能用下列 rel，src/dst 填本次输出里的 localId（about 的 dst 可以是 E:xx）：

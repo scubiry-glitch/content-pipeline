@@ -2,6 +2,7 @@
 // Phase 2+ 逐个被真实 API 替换，未替换前页面显示 [mock] 角标
 
 import type { Tone } from './_atoms';
+import type { TensionSourceReview } from '../../../../api/src/modules/meeting-notes/l3/tensionSourceReview';
 
 // 改动六：axis 元数据集中到 _axisRegistry.ts，这里只 re-export 给老调用方
 export { AXIS_REGISTRY, AXIS_TOTAL_COUNT, AXES_BY_STAGE, AXIS_SUB, ALL_AXES } from './_axisRegistry';
@@ -174,7 +175,7 @@ export const ANALYSIS = {
       summary: '沈岚偏向北美配售节奏，Omar K. 提出本土化路径（subadvisor 结构）正在验证中。',
       moments: [],
     },
-  ],
+  ] as Array<{ id: string; between: string[]; topic: string; intensity: number; summary: string; moments: string[]; sourceReview?: TensionSourceReview }>,
   newCognition: [
     {
       id: 'N1', who: 'p1', before: '推理层=毛利陷阱', after: '推理层在特定 workload 下具备价格歧视空间',

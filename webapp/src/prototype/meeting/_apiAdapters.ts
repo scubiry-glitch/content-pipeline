@@ -125,10 +125,11 @@ export function adaptApiAnalysis(data: any): typeof ANALYSIS {
     tension: tensionBody.map((t: any) => ({
       id: t.id ?? String(Math.random()),
       between: tensionPartyIds(t),
+      sourceReview: t.source_review,
       topic: presentationText(t.topic ?? t.bias_type),
       intensity: typeof t.intensity === 'number' ? t.intensity : 0.5,
       summary: presentationText(t.summary ?? t.where_excerpt),
-      moments: normalizeTensionMoments(t.moments),
+      moments: normalizeTensionMoments(t.display_moments ?? t.moments),
     })),
     newCognition: newCogBody.map((n: any) => ({
       id: n.id ?? String(Math.random()),

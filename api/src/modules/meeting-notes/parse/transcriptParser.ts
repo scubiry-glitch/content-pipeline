@@ -11,8 +11,16 @@
 //
 // 不调用 LLM；纯本地正则。完全离线、确定性、可在 sandbox 跑。
 
+import { getTranscriptSection, type SourceSpeech } from './getTranscript.js';
+import { voiceRecordingSpeech } from './voiceRecordingTranscript.js';
+import { taggedMinutesSpeech } from './taggedMinutesTranscript.js';
+
 export interface ParsedSegment {
   speaker?: string;
+  /** Verified speech offsets within a Get paragraph shared by multiple source lines. */
+  speechSpans?: Array<{ from: number; to: number; speaker: string }>;
+  /** A numbered meeting-room handle found inside an existing paragraph anchor. */
+  roomHeader?: boolean;
   start?: number;       // 秒
   end?: number;
   text: string;
@@ -21,6 +29,8 @@ export interface ParsedSegment {
 export interface ParseTranscriptResult {
   cleaned: string;
   segments: ParsedSegment[];
+  /** Raw utterances when an exported summary shares the same source as the transcript. */
+  sourceSpeech?: SourceSpeech[];
   participants: Array<{ name: string; role?: string; segmentCount: number }>;
   stats: {
     rawLength: number;
@@ -67,6 +77,7 @@ const RE_BRACKET_SPEAKER = /^\[\s*([^\]]{1,30})\s*\]\s*(\d{1,2}:\d{2}(?::\d{2})?
 const RE_COLON_SPEAKER = /^([一-龥A-Za-z][一-龥A-Za-z0-9_·\s]{0,30})[:：]\s*(.+)$/;
 // 飞书妙记导出："刘卫萍(南鱼)(00:01:29):" —— 名字(花名)(时间戳):，正文在下一行
 const RE_PAREN_TIME_SPEAKER = /^([一-龥A-Za-z][一-龥A-Za-z0-9_·（）()\s]{0,40}?)\s*\((\d{1,2}:\d{2}(?::\d{2})?)\)\s*[:：]\s*(.*)$/;
+const ROOM_HEADER = /^(\d{1,6}(?:[-－][\p{L}][\p{L}\p{N}·_-]{0,35})?)\s*[(（](\d{1,2}:[0-5]\d:[0-5]\d)[)）]\s*[:：]\s*$/u;
 
 // 中文短填充词（嗯/哦/对/啊/呃 等）若被误判为 speaker 会过度切段，过滤之
 const ZH_FILLER_SPEAKER = /^(嗯|哦|对|啊|呃|额|那|这)$/;
@@ -202,6 +213,79 @@ export function parseTranscript(raw: string): ParseTranscriptResult {
     }
   }
 
+  // Keep published turn numbers and text stable. A historical paragraph may contain
+  // multiple raw speakers, so only attribute it when every line belongs to one speaker.
+  const recording = voiceRecordingSpeech(raw);
+  const tagged = taggedMinutesSpeech(raw);
+  const sourceSection = recording ?? tagged ?? getTranscriptSection(raw);
+  const sourceSpeech: SourceSpeech[] = sourceSection ?? [];
+  const hasSpeechSection = sourceSection !== undefined;
+  if (!hasSpeechSection) {
+    for (const segment of segments) {
+      const lines = segment.text.split('\n');
+      const header = ROOM_HEADER.exec(lines[0]);
+      if (lines.slice(1).some(line => ROOM_HEADER.test(line))) {
+        // Multiple speakers share this old turn. Keep the anchor, drop its attribution.
+        delete segment.speaker;
+        delete segment.start;
+      } else if (header && !segment.speaker && lines.slice(1).some(line => line.trim())) {
+        segment.speaker = header[1];
+        segment.start = timeToSec(header[2]);
+        segment.roomHeader = true;
+      }
+    }
+  }
+  if (hasSpeechSection) {
+    const sourceLines = raw.split(/\r\n?|\n/);
+    const taggedBlocks = new Map(tagged?.map(row => [cleanText(row.header + '\n' + row.text), row]));
+    const rawRows = new Map<string, SourceSpeech>();
+    const spokenText = new Map<string, string>();
+    for (const row of sourceSpeech) {
+      const firstSpeech = cleanText(row.text.split('\n', 1)[0]);
+      for (let n = row.headerLine ?? row.line; n <= (row.endLine ?? row.line); n++) {
+        const line = cleanText(sourceLines[n - 1]);
+        if (line) rawRows.set(line, row);
+        if (!recording && !tagged && line && n >= row.line) {
+          const speech = n === row.line ? firstSpeech : line;
+          if (speech && line.endsWith(speech)) spokenText.set(line, speech);
+        }
+      }
+    }
+    const seen = new Set<string>();
+    for (const line of lines) {
+      const key = line.trim();
+      if (seen.has(key)) rawRows.delete(key);
+      else seen.add(key);
+    }
+    for (const segment of segments) {
+      delete segment.speaker;
+      delete segment.start;
+      const block = taggedBlocks.get(segment.text);
+      if (block) {
+        segment.speaker = block.speaker;
+        segment.start = block.start;
+        continue;
+      }
+      const rows = segment.text.split('\n').map(line => line.trim()).filter(Boolean).map(line => rawRows.get(line));
+      const first = rows[0];
+      if (first && rows.every(row => row?.speaker === first.speaker)) {
+        segment.speaker = first.speaker;
+        segment.start = first.start;
+      } else if (!recording && !tagged) {
+        segment.speechSpans = [];
+        let offset = 0;
+        for (const line of segment.text.split('\n')) {
+          const key = line.trim(), row = rawRows.get(key), speech = spokenText.get(key);
+          if (row && speech) {
+            const from = offset + line.lastIndexOf(speech);
+            segment.speechSpans.push({ from, to: from + speech.length, speaker: row.speaker });
+          }
+          offset += line.length + 1;
+        }
+      }
+    }
+  }
+
   // end 时间：用下一段的 start 推断
   for (let i = 0; i < segments.length - 1; i++) {
     if (segments[i].start != null && segments[i + 1].start != null) {
@@ -211,7 +295,7 @@ export function parseTranscript(raw: string): ParseTranscriptResult {
 
   // 参与者聚合
   const speakerMap = new Map<string, number>();
-  for (const s of segments) {
+  for (const s of sourceSpeech.length ? sourceSpeech : segments) {
     if (!s.speaker) continue;
     speakerMap.set(s.speaker, (speakerMap.get(s.speaker) ?? 0) + 1);
   }
@@ -219,12 +303,13 @@ export function parseTranscript(raw: string): ParseTranscriptResult {
     .sort((a, b) => b[1] - a[1])
     .map(([name, count]) => ({ name, segmentCount: count }));
 
-  const lastWithStart = [...segments].reverse().find((s) => s.start != null);
+  const lastWithStart = sourceSpeech.length ? sourceSpeech[sourceSpeech.length - 1] : [...segments].reverse().find((s) => s.start != null);
   const durationSec = lastWithStart?.start ?? null;
 
   return {
     cleaned,
     segments,
+    ...(sourceSpeech.length ? { sourceSpeech } : {}),
     participants,
     stats: {
       rawLength: raw.length,

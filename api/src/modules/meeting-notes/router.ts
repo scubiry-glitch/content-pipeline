@@ -1,4 +1,4 @@
-import { readMeetingTensions, readMeetingPersonNames, withTensionDisplayParties } from './l3/meetingViewRows.js';
+import { readMeetingTensions, readMeetingPersonNames } from './l3/meetingViewRows.js';
 // Meeting Notes — Fastify 路由适配层
 // PR1: /health + 模块自检
 // PR2: /sources/*（ingest 路由）
@@ -905,15 +905,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       let sharedTensions: Array<Record<string, unknown>> = [];
       let sharedAxes: Record<string, unknown> | null = null;
       try {
-        const tListR = await db.query(
-          `SELECT id::text, tension_key, between_ids::text[], topic, intensity::float, summary,
-                  CASE WHEN source = 'staged' THEN meta->>'runId' END AS stage_run, meta->>'localId' AS stage_card,
-                  COALESCE(NULLIF(moments, '[]'::jsonb), NULLIF(meta->'moments', 'null'::jsonb), '[]'::jsonb) AS moments,
-                  computed_at
-             FROM mn_tensions WHERE meeting_id = $1 ORDER BY intensity DESC`,
-          [mid],
-        );
-        sharedTensions = await withTensionDisplayParties(db, mid, tListR.rows);
+        sharedTensions = (await readMeetingTensions(db, mid)).map(t => ({ ...t, intensity: Number(t.intensity) }));
       } catch {/* 不阻塞 */}
       try {
         sharedAxes = (await engine.getMeetingAxes(mid)) as Record<string, unknown>;
@@ -1237,7 +1229,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       // 非 UUID（demo meeting id）直接返回 null · 让前端 fallback mock
       if (!UUID_RE.test(id)) return { analysis: null };
       try {
-        const base = await engine.getMeetingDetail(id, view as 'A' | 'B' | 'C', { forceAxes });
+        const base = await engine.getMeetingDetail(id, view as 'A' | 'B' | 'C', { forceAxes, includeAttendanceNote: true });
         let payload: Record<string, unknown> = base;
         if (view === 'C') {
           // Phase 15.15 · C view: append consensus (C.2) + focusMap (C.3)
