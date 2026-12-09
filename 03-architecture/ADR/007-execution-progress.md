@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：3 · G3.2 已完成（历史缺口已按用户决定全部登记）。下一个：G3.3 模块迁移纳入账本 🗄
+> 当前 Phase：3 · G3.3 已完成。下一个：G3.4 清理旧迁移目录 🧑（删除清单待确认，见日志）
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -35,7 +35,7 @@
 | G2.4 下线执行 🧑 | ✅ | (本次提交) | 用户确认（2026-12-10）。删 35 个文件：LangGraph 全部（`src/langgraph/`、`routes/langgraph.ts`、`@langchain/*` 3 个依赖、前端 2 页 + `lg-task-detail/` 7 个 tab、`GraphVisualization.tsx`、`api/langgraph.ts`、路由与导航）；疑似死代码 12 个（原 8 个：`services/ai/index`、`assets-ai/index`、`agents/index`、`assetLibrary`、`finalizeTask`、`htmlRenderer`、`meetingClassifier`、`translation`；barrel 删掉后暴露 3 个：`services/ai/cache`、`services/ai/prompts-v2`、`agents/writer`）；另删只被死代码引用的 `src/index.ts`（无人 import 的总 barrel）、`src/pipeline/orchestrator.ts`、`src/demo.ts`（`pnpm demo`）。测试：删 `meeting-classifier.test.ts`，`multi-language-support.test.ts` 去掉 `translateRSSItem` 两例保留 `TranslationService` 三例。**数据表一个没删**（`draft_annotations`、langgraph checkpoints 等留在库里）。路由 788 → 779 |
 | G3.1 迁移来源盘点 | ✅ | 3a24879c | 文档 [database/MIGRATIONS.md](../../database/MIGRATIONS.md)；`tests/unit/db/migrations-inventory.test.ts` 守文件数与重号组。结论：没有统一 runner，公共目录 59 个迁移里 47 个无代码执行；8 个来源不是 6 个 |
 | G3.2 单一 runner 与账本表 🗄 | ✅ | c41d3f40 | `api/src/db/migrate.ts` + `pnpm db:migrate`；账本迁移是 **054**（053 已被占）。`author` 库已 baseline 42 个，apply 两次均 0 条；篡改校验和被拒（演练库验证）。18 个历史缺口经用户批准**登记为 baseline、不执行**（账本 60/60，`apply` 两次均 0 条）；演练库 `author_g32` 已删 |
-| G3.3 模块迁移纳入账本 🗄 | ⬜ | | 收窄：不做 `000-baseline.sql`；加 `--database`；下线 v42–v45 |
+| G3.3 模块迁移纳入账本 🗄 | ✅ | 6ce82b8c、eff473c4 | `runBootSteps`：三个 `ensure*` 经账本，演练库第二次启动 0 条；`--database`；v43/v44/v45 下线，**v42 保留**（`/stage3/versions` 在用） |
 | G3.4 清理旧迁移目录 🧑 | ⬜ | | |
 | G4.1 配置集中与校验 | ⬜ | | 收窄为棘轮 + 关键配置启动校验，基线 194 |
 | G4.2 日志统一 | ⬜ | | 收窄为棘轮，基线 1,901 |
@@ -46,6 +46,21 @@
 | G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
 
 ## 日志
+
+### 2026-12-09 · 模块迁移纳入账本（G3.3）
+
+- 先备份 `~/content-pipeline-data/author-pre-g33-*.dump`，还原到 `author_g33` 演练；**活库 `author` 本次没有任何写入**。活 API 跑在 `/Users/oz/website/content-pipeline`（分支 `feat/ceo-rooms-honest-data`），那边合入 main 并重启后，第一次启动会把 81 个模块迁移各跑一次（等同今天每次启动做的事）并登记，之后启动 0 条。
+- 发现：30 个模块迁移文件创建后被原地改过，团队习惯"改旧文件、下次启动生效"。所以模块迁移校验和变了是**重跑一次 + 告警**，不拒绝启动；核心目录仍严格。
+- 发现：content-library 32 个文件只有 15 个在启动清单里（G3.1 误写为全跑）；meeting-notes 两个 021 故意不跑。保持原样，没纳入。
+- 发现：G3.2 演练误写活库的原因是 `DATABASE_URL` 优先于 `DB_NAME`；`--database` 现在两个都改，并打印 `current_database()`。
+- v42–v45 复核：v43 预测 / v44 Copilot / v45 i18n 的表全不存在，已取消注册（原本每个请求 500，现在 404）。**v42 stage3 不是死的**：`/stage3/versions` 用 `draft_versions`（存在），`tasks/:id/edit` 的 Stage3Editor 在用；只有 annotations / chat 部分缺表。之前说"四组都是死功能"不对。
+- 未做完整 `server.ts` 启动验证（会拉起定时任务、可能对外发消息）；演练脚本调用的是与 `server.ts` 相同的三个函数和 `withBootLockTimeout`。
+- eff473c4 的提交说明写了"进度文件记 G3.3 完成"，实际那次脚本出错没写进去，本条补上。
+
+**G3.4 删除清单（待用户确认）**，在原计划（`api/migrations/` 11 个、`database/*.sql`、根 `schema.sql`、`api/src/db/experts*.sql`、旧 `migrations` 表 1 行）之外追加 v43–v45 残留：
+- 后端：`routes/v43-prediction.ts`、`routes/v44-copilot.ts`、`routes/v45-i18n.ts`、`services/predictionService.ts`、`services/copilotService.ts`、`services/i18nService.ts`
+- 前端：`pages/Prediction.tsx`、`pages/CopilotChat.tsx`、`pages/I18nManager.tsx`（及其 css）、`api/copilot.ts`、`client.ts` 里的 `predictionApi` / `i18nApi`、`App.tsx` 里 `/copilot` `/prediction` `/i18n` 三条路由
+- 演练库 `author_g33`
 
 ### 2026-12-09 · 范围收窄（用户确认）
 
