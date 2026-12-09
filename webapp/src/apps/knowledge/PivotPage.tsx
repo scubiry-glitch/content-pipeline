@@ -31,6 +31,7 @@ const dimensions: Record<string, string> = {
   confidential: '密级',
   pinned: '置顶状态',
 };
+const COMMON_DIMENSIONS = ['subject', 'topic', 'month', 'signalTier'];
 const sourceNames: Record<PivotSource, string> = {
   document: '文档',
   discussion: '讨论',
@@ -260,11 +261,27 @@ function Controls({ workspaceId, preset }: { workspaceId: string; preset: Preset
     } else setSwapped(!swapped);
     setFilters({ row: filters.col, col: filters.row });
   }
-  const options = Object.entries(dimensions).map(([key, name]) => (
-    <option value={key} key={key}>
-      {name}
-    </option>
-  ));
+  // 17 维里常用 4 维置顶，其余收进「更多维度」
+  const options = (
+    <>
+      <optgroup label="常用维度">
+        {COMMON_DIMENSIONS.map((key) => (
+          <option value={key} key={key}>
+            {dimensions[key]}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="更多维度">
+        {Object.entries(dimensions)
+          .filter(([key]) => !COMMON_DIMENSIONS.includes(key))
+          .map(([key, name]) => (
+            <option value={key} key={key}>
+              {name}
+            </option>
+          ))}
+      </optgroup>
+    </>
+  );
   return (
     <>
       <div className="pivot-controls">
@@ -300,7 +317,19 @@ function Controls({ workspaceId, preset }: { workspaceId: string; preset: Preset
         ) : (
           <strong>{swapped ? '项目 × 能力' : '能力 × 项目'}</strong>
         )}
-        <button type="button" aria-label="互换行列" onClick={swap}>
+        <button
+          type="button"
+          aria-label="互换行列"
+          onClick={swap}
+          style={{
+            background: 'transparent',
+            border: '1px solid transparent',
+            padding: '2px 8px',
+            minHeight: 28,
+            fontSize: 12,
+            color: 'var(--kb-ink-2, #4b576a)',
+          }}
+        >
           互换行列
         </button>
         {story && (
