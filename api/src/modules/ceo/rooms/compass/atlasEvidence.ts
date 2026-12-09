@@ -1,5 +1,4 @@
-import { identifiableName } from '../../../meeting-notes/review/participantLane.js';
-import { isLikelyNonPerson } from '../../../meeting-notes/parse/participantExtractor.js';
+import { identifiableName, isLikelyNonPerson } from '../../../meeting-notes/index.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
 import type { DatabaseAdapter } from '../../types.js';
 import { businessMeeting } from '../meetingEvidence.js';

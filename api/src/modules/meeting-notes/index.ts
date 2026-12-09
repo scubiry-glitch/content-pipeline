@@ -71,6 +71,10 @@ export { readCommitmentTriage, type CommitmentTriage, type TriageCommitment } fr
 // CEO 只读消费（ADR-006 P0.8 契约：跨模块只经 index）：全景轴清单、节点文本相似度
 export { ALL_PRODUCES, ALL_CONSUMES } from './axes/registry.js';
 export { textSimilarity } from './runs/nodeIdentity.js';
+// ADR-007 G0.1：CEO 入队 mn_runs 的唯一写入口 + 人名判定工具（罗盘 Atlas 证据用）
+export { ceoRunInsertFromClaimed, type CeoRunInsertSource } from './runs/ceoRunInsert.js';
+export { identifiableName } from './review/participantLane.js';
+export { isLikelyNonPerson } from './parse/participantExtractor.js';
 
 // L3 View Reader with ViewMeta (ADR-006 P1.4)
 export {
