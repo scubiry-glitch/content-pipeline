@@ -65,6 +65,7 @@ export function PivotGrid({
   hideZero,
   focusRow,
   focusCol,
+  cellHint,
   onPick,
 }: {
   data: GridData;
@@ -74,6 +75,8 @@ export function PivotGrid({
   hideZero: boolean;
   focusRow?: string | null;
   focusCol?: string | null;
+  /** 机制说明收进格子 title，悬停格子可见 */
+  cellHint?: string;
   onPick?: (row: string, col: string) => void;
 }) {
   const view = useMemo(() => visibleGrid(data, filters, hideZero), [data, filters, hideZero]);
@@ -105,6 +108,7 @@ export function PivotGrid({
                 return (
                   <td
                     key={c.id}
+                    title={cellHint}
                     data-focused={(r.id === focusRow && c.id === focusCol) || undefined}
                     style={
                       count
