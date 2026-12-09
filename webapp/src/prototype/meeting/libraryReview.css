@@ -151,3 +151,12 @@
   .review-option { padding-inline: 2px; }
   .review-button { min-height: 36px; }
 }
+
+.review-select-page, .review-selection-tools { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.review-select-page { cursor: pointer; }
+.review-select-page input { width: 16px; height: 16px; accent-color: var(--accent); }
+.review-selection-tools { flex-wrap: wrap; padding: 0 12px 6px; }
+.review-option-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; }
+.review-option-row .review-edit { margin-top: 5px; color: var(--teal); }
+.review-replacement { grid-column: 1 / -1; padding: 8px 12px 12px; background: var(--paper-2); border-radius: 6px; }
+.review-replacement .review-target { margin: 0 0 8px; }

@@ -12,6 +12,7 @@ const repo = vi.hoisted(() => {
     scopeSuggestionStats: vi.fn(),
     acceptScopeSuggestion: vi.fn(),
     rejectScopeSuggestion: vi.fn(),
+    pendingChoices: vi.fn(), replacementScopes: vi.fn(), replaceScopeSuggestion: vi.fn(), decideSuggestionBatch: vi.fn(),
   };
 });
 const triggers = vi.hoisted(() => ({ refreshWorkspaceSuggestions: vi.fn() }));
@@ -25,7 +26,8 @@ const WS = '61307c1b-f493-45d2-803d-1250ad26c14c';
 const USER = '99999999-9999-4999-8999-999999999999';
 const SID = '55555555-5555-4555-8555-555555555555';
 const M1 = '11111111-1111-4111-8111-111111111111';
-const db = { query: vi.fn() };
+const tx = { query: vi.fn() };
+const db = { query: vi.fn(), withWorkspace: vi.fn(async (_ws, work) => work(tx)) };
 const scopes = { bindMeeting: vi.fn() };
 
 async function app(auth: object = { via: 'session', workspace: { id: WS }, user: { id: USER } }) {
@@ -63,7 +65,7 @@ describe('分组建议接口', () => {
     repo.acceptScopeSuggestion.mockResolvedValue({ id: SID, state: 'accepted' });
     const res = await (await app()).inject({ method: 'POST', url: `/scope-suggestions/${SID}/accept` });
     expect(res.statusCode).toBe(200);
-    expect(repo.acceptScopeSuggestion).toHaveBeenCalledWith(db, scopes, WS, SID, USER);
+    expect(repo.acceptScopeSuggestion).toHaveBeenCalledWith(tx, expect.objectContaining({ bindMeeting: expect.any(Function) }), WS, SID, USER);
     expect(res.json()).toEqual({ suggestion: { id: SID, state: 'accepted' } });
   });
 
@@ -96,6 +98,29 @@ describe('分组建议接口', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ meetings: 1, suggested: 1, written: 2, removed: 0 });
     expect(triggers.refreshWorkspaceSuggestions).toHaveBeenCalledWith(WS, { source: 'manual', meetingIds: [M1] });
+  });
+
+  it('跨页选择和更换下拉仅查询当前工作区', async () => {
+    const a = await app();
+    repo.pendingChoices.mockResolvedValue([{ id: SID }]);
+    expect((await a.inject({ method: 'GET', url: '/scope-suggestions/selection' })).json().items).toHaveLength(1);
+    expect(repo.pendingChoices).toHaveBeenCalledWith(db, WS);
+    await a.inject({ method: 'GET', url: '/scope-suggestions/targets?kind=project' });
+    expect(repo.replacementScopes).toHaveBeenCalledWith(db, WS, 'project');
+    expect((await a.inject({ method: 'GET', url: '/scope-suggestions/targets?kind=topic' })).statusCode).toBe(400);
+  });
+
+  it('更换与批量决定由工作区事务处理，批量去重并检查数量', async () => {
+    const a = await app();
+    repo.replaceScopeSuggestion.mockResolvedValue({ scopeId: M1 });
+    const replacement = await a.inject({ method: 'POST', url: `/scope-suggestions/${SID}/replace`, payload: { scopeId: M1 } });
+    expect(replacement.json()).toEqual({ scopeId: M1 });
+    expect(repo.replaceScopeSuggestion).toHaveBeenCalledWith(tx, expect.anything(), WS, SID, USER, M1);
+    repo.decideSuggestionBatch.mockResolvedValue({ processed: 1, skipped: 0 });
+    const bulk = (ids: string[]) => a.inject({ method: 'POST', url: '/scope-suggestions/batch', payload: { action: 'reject', ids } });
+    expect((await bulk([SID,SID])).json()).toEqual({ processed: 1, skipped: 0 });
+    expect(repo.decideSuggestionBatch).toHaveBeenCalledWith(tx, expect.anything(), WS, [SID], 'reject', USER);
+    expect((await bulk(Array(51).fill(SID))).statusCode).toBe(400);
   });
 
   it('没有选工作区（api-key 全局视图）→ 403，不查库', async () => {

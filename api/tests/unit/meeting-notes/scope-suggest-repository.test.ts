@@ -2,6 +2,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   acceptScopeSuggestion,
+  decideSuggestionBatch,
+  replaceScopeSuggestion,
   loadSuggestInputs,
   refreshScopeSuggestions,
   rejectScopeSuggestion,
@@ -17,7 +19,7 @@ const P_GY = 'aaaaaaaa-0000-4000-8000-000000000002';
 const C_JS = 'cccccccc-0000-4000-8000-000000000001';
 
 type Call = { sql: string; params: unknown[] };
-function fakeDb(fixture: Partial<Record<'scopes' | 'bindings' | 'participants' | 'questions' | 'meetings' | 'decided' | 'suggestion', object[]>> & { ready?: boolean } = {}) {
+function fakeDb(fixture: Partial<Record<'scopes' | 'bindings' | 'participants' | 'questions' | 'meetings' | 'decided' | 'suggestion' | 'targets' | 'choices', object[]>> & { ready?: boolean } = {}) {
   const calls: Call[] = [];
   return {
     calls,
@@ -30,6 +32,8 @@ function fakeDb(fixture: Partial<Record<'scopes' | 'bindings' | 'participants' |
       if (sql.includes('FROM v_question_ledger')) return { rows: fixture.questions ?? [] };
       if (sql.includes('left(coalesce(a.content')) return { rows: fixture.meetings ?? [] };
       if (sql.includes("state <> 'pending'")) return { rows: fixture.decided ?? [] };
+      if (sql.includes('SELECT id FROM mn_scopes WHERE id=')) return { rows: fixture.targets ?? [] };
+      if (sql.includes('SELECT id, meeting_id AS "meetingId"')) return { rows: fixture.choices ?? [] };
       if (sql.includes('WHERE g.id = $1')) return { rows: fixture.suggestion ?? [] };
       if (/^\s*UPDATE mn_scope_suggestions/.test(sql)) return { rows: [{ id: 's1', state: params[2] }], rowCount: 1 };
       if (/^\s*INSERT INTO mn_scope_suggestions/.test(sql)) return { rows: [], rowCount: JSON.parse(params[1] as string).length };
@@ -156,6 +160,33 @@ describe('人工确认', () => {
     await expect(
       acceptScopeSuggestion(fakeDb({ suggestion: [{ ...pending, scope_status: 'archived' }] }), { bindMeeting }, WS, 's1', null),
     ).rejects.toMatchObject({ code: 'SCOPE_ARCHIVED' });
+    expect(bindMeeting).not.toHaveBeenCalled();
+  });
+
+  it('更换只绑定指定目标，原建议驳回，项目的其他待定建议清理', async () => {
+    const db = fakeDb({suggestion: [pending], targets: [{id: P_GY}]});
+    const bindMeeting = vi.fn();
+    await replaceScopeSuggestion(db, {bindMeeting}, WS, 's1', null, P_GY);
+    expect(bindMeeting).toHaveBeenCalledWith(P_GY, M1, {boundBy: undefined, reason: 'suggestion-replaced:s1'});
+    expect(db.calls.find(c => c.sql.includes('SELECT id FROM mn_scopes WHERE id='))?.params).toEqual([P_GY,WS,'project']);
+    expect(db.calls.some(c => c.params[2] === 'rejected')).toBe(true);
+    expect(writes(db)).toEqual(['UPDATE mn_scope_suggestions SET','UPDATE mn_scope_suggestions SET','DELETE FROM mn_scope_suggestions']);
+  });
+
+  it('不可用的替换目标不改变建议和绑定', async () => {
+    const db = fakeDb({suggestion:[pending]});
+    const bindMeeting = vi.fn();
+    await expect(replaceScopeSuggestion(db,{bindMeeting},WS,'s1',null,C_JS)).rejects.toMatchObject({code:'INVALID_TARGET'});
+    expect(writes(db)).toEqual([]);
+    expect(bindMeeting).not.toHaveBeenCalled();
+  });
+
+  it('批量采纳遇到同会议多个项目时整批不写入，驳回允许多选', async () => {
+    const db = fakeDb({choices:[{meetingId:M1,kind:'project',id:'s1'}, {meetingId:M1,kind:'project',id:'s2'}]});
+    const bindMeeting = vi.fn();
+    await expect(decideSuggestionBatch(db,{bindMeeting},WS,['s1','s2'],'accept',null)).rejects.toMatchObject({code:'PROJECT_CONFLICT'});
+    expect(writes(db)).toEqual([]);
+    expect(await decideSuggestionBatch(db,{bindMeeting},WS,['s1','s2'],'reject',null)).toEqual({processed:1, skipped:1});
     expect(bindMeeting).not.toHaveBeenCalled();
   });
 
