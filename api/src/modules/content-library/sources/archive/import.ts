@@ -43,7 +43,9 @@ async function recordImport(db: PoolClient, workspaceId: string, row: ArchiveRec
       WHEN confidentiality='public' THEN $4 ELSE confidentiality END,
     signal_tier=CASE WHEN $3 OR metadata->'archive'->>'rawRecordId'=$5 THEN $7 ELSE signal_tier END,
     metadata=CASE WHEN $3 OR metadata->'archive'->>'rawRecordId'=$5
-      THEN coalesce(metadata,'{}'::jsonb) || $6::jsonb ELSE metadata END
+      THEN jsonb_set(coalesce(metadata,'{}'::jsonb),'{archive}',($6::jsonb->'archive') ||
+        CASE WHEN metadata->'archive' ? 'category' THEN jsonb_build_object('category',metadata->'archive'->'category')
+        ELSE '{}'::jsonb END) ELSE metadata END
     WHERE workspace_id=$1 AND id=$2`, [workspaceId,targetId,isNew,doc.confidentiality,row.id,JSON.stringify(doc.metadata),doc.signalTier]);
   await db.query(`INSERT INTO content_archive_imports(workspace_id,raw_id,file_sha256,text_sha256,source_updated_at,asset_id,metadata)
     VALUES ($1,$2,$3,$4,$5,$6,$7)

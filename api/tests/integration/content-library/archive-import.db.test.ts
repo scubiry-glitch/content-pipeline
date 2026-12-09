@@ -44,9 +44,10 @@ it('真实 PostgreSQL 验证水位、跨页同文去重、会议暂缓、工作�
     const replay = await runArchiveImport(db, { ...options, apply: true });
     expect(replay).toMatchObject({ created: 0, duplicates: 0, refreshed: 0, held: 1, failed: 0 });
     expect((await db.query('SELECT count(*)::int n FROM content_archive_imports')).rows[0].n).toBe(2);
+    await db.query("UPDATE assets SET metadata=jsonb_set(metadata,'{archive,category}',to_jsonb('artifact'::text)) WHERE workspace_id=$1 AND id=$2",[ws,asset.id]);
     await db.query("UPDATE archive_raw_records SET updated_at=updated_at+interval '1 microsecond', document_enrichment='{\"v\":2}' WHERE sha256=$1",[asset.document_sha256]);
     expect(await runArchiveImport(db, { ...options, apply: true })).toMatchObject({ created: 0, refreshed: 1 });
-    expect((await db.query('SELECT metadata FROM assets')).rows[0].metadata.archive.enrichment).toEqual({ v: 2 });
+    expect((await db.query('SELECT metadata FROM assets')).rows[0].metadata.archive).toMatchObject({ enrichment: { v: 2 }, category: 'artifact' });
     expect((await db.query("SELECT count(*)::int n FROM kernel_outbox WHERE type='doc.ingested'")).rows[0].n).toBe(1);
     expect(await runArchiveImport(db, { ...options, domain: '99wiki', apply: true })).toMatchObject({ created: 1, duplicates: 0 });
     expect((await db.query('SELECT count(DISTINCT workspace_id)::int n FROM assets')).rows[0].n).toBe(2);
