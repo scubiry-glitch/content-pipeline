@@ -36,7 +36,7 @@
 | G3.1 迁移来源盘点 | ✅ | 3a24879c | 文档 [database/MIGRATIONS.md](../../database/MIGRATIONS.md)；`tests/unit/db/migrations-inventory.test.ts` 守文件数与重号组。结论：没有统一 runner，公共目录 59 个迁移里 47 个无代码执行；8 个来源不是 6 个 |
 | G3.2 单一 runner 与账本表 🗄 | ✅ | c41d3f40 | `api/src/db/migrate.ts` + `pnpm db:migrate`；账本迁移是 **054**（053 已被占）。`author` 库已 baseline 42 个，apply 两次均 0 条；篡改校验和被拒（演练库验证）。18 个历史缺口经用户批准**登记为 baseline、不执行**（账本 60/60，`apply` 两次均 0 条）；演练库 `author_g32` 已删 |
 | G3.3 模块迁移纳入账本 🗄 | ✅ | 6ce82b8c、eff473c4 | `runBootSteps`：三个 `ensure*` 经账本，演练库第二次启动 0 条；`--database`；v43/v44/v45 下线，**v42 保留**（`/stage3/versions` 在用） |
-| G3.4 清理旧迁移目录 🧑 | ✅ 用户确认 | (本次提交) | 删旧迁移 17 个 + v43–v45 残留 15 个；旧 `migrations` 表已 DROP；`author_g33` 已删。验收 `git ls-files` 只剩核心与模块迁移目录（另 `assets-ai/schema.sql` 仍被 `db:migrate:v6.2` 使用） |
+| G3.4 清理旧迁移目录 🧑 | ✅ 用户确认 | 8e385b29 | 删旧迁移 17 个 + v43–v45 残留 15 个；旧 `migrations` 表已 DROP；`author_g33` 已删。验收 `git ls-files` 只剩核心与模块迁移目录（另 `assets-ai/schema.sql` 仍被 `db:migrate:v6.2` 使用） |
 | G4.1 配置集中与校验 | ⬜ | | 收窄为棘轮 + 关键配置启动校验，基线 194 |
 | G4.2 日志统一 | ⬜ | | 收窄为棘轮，基线 1,901 |
 | G4.3 LLM 成本可观测盘点 | ⬜ | | 输出 `03-architecture/llm-cost-observability.md` |
