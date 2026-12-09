@@ -142,14 +142,19 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
       membership: z.enum(['assigned', 'unassigned']).optional(),
       pinned: z.enum(['true', 'false']).optional(),
     });
-  register('/documents', documents, async (p, q, _req, db) => {
+  register('/documents', documents, async (p, q, _req, db, ws) => {
     const search = q.q?.toLowerCase();
+    // 工程工艺件（prompt/sha256/渲染检查等）不参与故事线归属，从"待归属"队列排除。
+    const artifacts = q.membership === 'unassigned'
+      ? new Set((await db.query(`SELECT a.id FROM assets a WHERE a.workspace_id=$1 AND a.is_deleted IS NOT TRUE AND a.metadata->'archive'->>'category' IN ('artifact','personal')`, [ws])).rows.map((r: { id: string }) => r.id))
+      : null;
     const matched = p.nodes.filter(
       (n) =>
         n.kind === 'document' &&
         (!search || n.title.toLowerCase().includes(search) || n.id === q.q) &&
         (!q.tier || (n.signalTier === 'medium' ? 'mid' : n.signalTier) === q.tier) &&
         (!q.membership || (q.membership === 'assigned') === !!n.lineKeys.length) &&
+        (!artifacts || !artifacts.has(n.id)) &&
         (q.pinned === undefined || n.pinned === (q.pinned === 'true')),
     );
     const items = matched.slice(q.offset, q.offset + q.limit);
