@@ -1,14 +1,15 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：1 · 下一个：G1.3 私有数据出库（🔒）
+> 当前 Phase：1 · 下一个：G1.5 死依赖（G1.4 垃圾清单待出，先做 G1.5 中与垃圾无关的部分）
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
 
 0. ~~G1.1 路由认证清单~~ 已按授权处理（G1.2）。保留公开的 18 条登记在 `api/tests/unit/contracts/route-auth.test.ts` 的 `PUBLIC_ROUTES`：`/health`×3、`/api/auth` 的 login 与 OAuth×3、`/meeting-notes/shared/:token`、`/api/v3` 的只读端点（RSS、热点、质量分、情感）。**请复核这一条**：`/api/v3` 作为公开只读 API，是我从命名和已有的 optionalAuth 推断的；如果它不该对外，一行改动即可加认证。
 1. **是否接受"冻结新功能"**，直到 ADR-006 的 P1.9、P3.4 有结论（计划 §1）。
-2. **`data/content-wiki` 与 `uploads/` 是否重写 git 历史**（G1.3 时确认；可先只做基线清零）。
+2. **是否重写 git 历史**清掉 `data/content-wiki`（5,817 个文件）、`uploads/`、`api/uploads/`，并轮换纪要里出现过的凭证。基线清零已完成（G1.3）；不重写的话，远端历史永久保留这些文件。
+   另：合入 G1.3 的提交会把这些文件从工作区删掉，**合入前先按 DEPLOY.md 把数据移到仓库外**。
 
 ## Goals
 
@@ -20,7 +21,7 @@
 | G0.4 根文档与现状对齐 | ✅ | (本次提交) | 重写 `Agents.md`、`CLAUDE.md`、`README.md`、`PROJECT_STATUS.md`；旧版在 `07-archive/*-v1*` |
 | G1.1 未认证路由盘点 🧑 | ✅ 清单已出；用户授权按我的判断执行 | (本次提交) | 脚本 `api/scripts/audit/route-auth-inventory.ts`，输出 [route-auth-inventory.md](../route-auth-inventory.md)。793 条挂载路由：已认证 614、可选 1、**无认证 178**（其中 webapp 在用 42）。另有 7 个 content-library 路由文件（21 条）源码里有但没挂载。**待用户逐组确认** |
 | G1.2 补齐认证 🔒 | ✅ | (本次提交) | 11 个路由文件整组 `addHook('preHandler', authenticate)`（content-library、expert-library、communityTopics、streaming×3、v45-i18n、sentiment、llm、langgraph、taxonomy）；零散 3 条加 preHandler（`/api/v3/sentiment/analyze`、`/meeting-notes/`、`/meeting-notes/config/axis-recompute`）。复核清单：无认证 178 → **18**（全是登记的公开路由）。生产环境默认/缺失密钥拒绝启动（`findInsecureProductionSecrets`）。守卫 `contracts/route-auth.test.ts` 含公开登记表 |
-| G1.3 私有数据出库 🔒 | ⬜ | | `data/content-wiki`、`uploads/` 基线清零；历史重写待定 |
+| G1.3 私有数据出库 🔒 | ✅ 基线清零 | (本次提交) | `.gitignore` 加 `data/content-wiki/`、`uploads/`、`api/uploads/`（第三个是盘点时漏掉的，124 份会议文件）；`git rm --cached` 5,958 个文件，本地文件保留。**代码默认路径未改**（改了会让现有部署读不到数据），迁移方法与合入警告写在 `DEPLOY.md`。守卫 `contracts/runtime-data-untracked.test.ts`：三目录 ls-files 为空；被跟踪的媒体文件只允许在测试 fixtures。历史重写与凭证轮换待用户决定 |
 | G1.4 仓库垃圾清理 🧑 | ⬜ | | 清单待列 |
 | G1.5 死依赖与死代码 | ⬜ | | 已知 `bullmq`、`ioredis`、13 个 `.bak` |
 | G2.1 遗留清单与引用图 | ⬜ | | 输出 `03-architecture/legacy-inventory.md` |
@@ -46,6 +47,7 @@
 - 完成架构盘点，结论写入 [007-engineering-closure.md](./007-engineering-closure.md) §1。
 - 本机实测：`tsc --noEmit`（api / webapp）通过；`tests/unit` 193 文件中 1 个失败（`module-contracts.test.ts`，跨模块 import 2 处、跨模块 SQL 写表 2 处，均在 `ceo/rooms/`）。全量 `vitest run` 另有 48 个文件因连不上本机开发库失败（默认角色 `scubiry` 不存在），归入 G0.3。
 - G0.4 完成：根文档四份重写并归档旧版。
+- G1.3 完成：`git ls-files data uploads api/uploads` 为空。没有按计划第 3 步改默认目录——那会让现在读 `data/content-wiki` 的部署瞬间「丢」数据，属于需要你在场做的迁移。
 - G1.2 完成：判据——除登记的公开路由外一律需要登录；没有按「前端是否在用」区别对待，因为无认证的写操作和会花钱的端点（`PUT /api/llm/model-config`、`POST /api/llm/chat/completions`、`POST …/invoke`）不管有没有人调用都不该开着。守卫测试同时锁住两端：该认证的文件必须有钩子，公开路由必须没有（防止登记表失真）。`tests/unit` 197 文件 / 1458 用例。
 - G1.1 完成（清单）：静态解析 `server.ts` 的 `register` 树（含 index.ts 再导出、`async function(instance)` 打包、`registerXxx(fastify)` 直调），793 条路由；与 grep 到的 824 处声明相差 31 = 未挂载 21 + standalone/workerDiagnostics 6 + `.route({})` 形式等。判定依据写在每条的「why」里，条件钩子（只在 `:id` 存在时 authenticate）单独成表。
 - G0.3 完成：原 `vitest run` 没有 config，unit + integration 一起跑，没库时 48 个文件报连接错误。现在两层分开。实测：未设变量时 `test:integration` 在 setup 处报错、0 个测试文件执行；设一个连不上的地址时错误是 `ECONNREFUSED 127.0.0.1:1`，证明没有回落到 `scubiry`。
