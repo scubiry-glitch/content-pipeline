@@ -347,9 +347,9 @@ export const ceoPlanningApi = {
     const qs = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
     return (await callV1<CeoGoalBoardAggregate>('GET', `/ceo/planning/goal-board${qs}`)).data;
   },
-  async getOkrCoverage(scopeId?: string | null): Promise<CeoOkrCoverageView> {
+  async getOkrCoverage(scopeId?: string | null, signal?: AbortSignal): Promise<CeoOkrCoverageView> {
     const qs = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
-    return (await callV1<CeoOkrCoverageView>('GET', `/ceo/okr/coverage${qs}`)).data;
+    return (await callV1<CeoOkrCoverageView>('GET', `/ceo/okr/coverage${qs}`, undefined, signal)).data;
   },
   async saveOkrConfig(krs: OkrKrConfigInput[]) {
     return (await callV1<{ total: number; inserted: number; updated: number; unchanged: number; anchoredCount: number }>(
@@ -432,6 +432,7 @@ export const ceoPlanningApi = {
     scopeId?: string | null;
     limit?: number;
     dryRun?: boolean;
+    candidateIds?: string[];
     note?: string;
   }) {
     return (await callV1<{
@@ -441,6 +442,7 @@ export const ceoPlanningApi = {
       matched: number;
       updated: number;
       updatedIds: string[];
+      candidateIds?: string[];
     }>('POST', '/commitments/batch-triage', input)).data;
   },
 

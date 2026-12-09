@@ -244,8 +244,8 @@ export function createRouter(engine: CeoEngine): FastifyPluginAsync {
             `SELECT id::text, module, axis, state, triggered_by, preset, progress_pct,
                     cost_tokens, cost_ms, error_message, started_at, finished_at, created_at,
                     metadata
-               FROM mn_runs WHERE id = $1::uuid`,
-            [runId],
+               FROM mn_runs WHERE id = $1::uuid AND module = 'ceo' AND ($2::uuid IS NULL OR workspace_id = $2::uuid)`,
+            [runId, currentWorkspaceId(request)],
           );
           if (r.rows.length === 0) {
             reply.raw.write(`event: not-found\ndata: ${JSON.stringify({ runId })}\n\n`);

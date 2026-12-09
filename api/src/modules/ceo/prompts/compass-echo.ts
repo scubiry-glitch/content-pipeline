@@ -11,7 +11,7 @@ const Echo = z.object({
   hypothesis_text: z.string().min(15).max(200),
   fact_text: z.string().min(15).max(300),
   fate: z.enum(['confirm', 'refute', 'pending']),
-  source_meeting_id: z.string().nullable(),
+  source_meeting_id: z.string().uuid(),
 }).strict();
 
 const Out = z.object({
@@ -49,7 +49,7 @@ H5. 当输入提供"待回看反事实"列表时, 至少 1 条 echo 的 hypothes
 - fact_text = 现实表现是什么（30-250 字）+ 至少一个量化锚点
 - fate: confirm（事实印证）/ refute（事实反驳）/ pending（数据不足）
 - 至少 1 条 confirm + 1 条 refute（不要全 pending）
-- source_meeting_id 必须从我提供的列表中取（无来源 → null）
+- source_meeting_id 必须从会议样本或反事实的 meeting 字段中取。缺少会议来源时跳过该条
 - **优先使用我提供的"待回看反事实"作为 hypothesis_text 的原料**：
   当某条反事实的 rejected_path 与某战略线相关，把"当初拒绝走 X"作为 hypothesis，
   用近 30 天 judgments / commitments 作为 fact 来判 fate（valid 走 confirm；invalid 走 refute；信号不足 pending）
@@ -83,7 +83,12 @@ ${ctx.judgments.slice(0, 30).map((j) => `- [${j.kind}] ${j.text.slice(0, 120)}`)
   qualityChecks: [
     (out, ctx) => {
       const lineIds = new Set(ctx.strategicLines.map((l) => l.id));
+      const meetingIds = new Set([
+        ...ctx.meetings.slice(0, 12).map(m => m.id),
+        ...ctx.counterfactuals.slice(0, 10).map(c => c.meetingId),
+      ]);
       for (const e of out.echos) {
+        if (!meetingIds.has(e.source_meeting_id)) return '回响需要引用输入中的会议';
         if (!lineIds.has(e.line_id)) return `echo line_id ${e.line_id} 不在战略线列表`;
       }
       return null;

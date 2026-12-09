@@ -4,7 +4,10 @@
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fetchProjectAtlas, ATLAS_FALLBACK, type AtlasData, type AtlasStar } from './_atlasApi';
+import { useWorkspaceContext } from '../../../../../shared/workspaceContext';
+import { fetchProjectAtlas, EMPTY_ATLAS, type AtlasData, type AtlasStar } from './_atlasApi';
+import { AtlasDecisionEchoes, AtlasTensions, MilestoneRiver } from './EvidencePanels';
+import './atlas.css';
 
 const HEALTH_FILL: Record<AtlasStar['health'], string> = {
   healthy: 'rgba(79,179,169,0.35)',
@@ -20,26 +23,36 @@ const HEALTH_STROKE: Record<AtlasStar['health'], string> = {
 };
 
 export function ProjectAtlas() {
+  const { workspaceId, loading } = useWorkspaceContext();
+  if (loading) return <p role="status">正在读取工作区…</p>;
+  return <AtlasView key={workspaceId} />;
+}
+
+function AtlasView() {
   const navigate = useNavigate();
-  const [data, setData] = useState<AtlasData>(ATLAS_FALLBACK);
+  const [data, setData] = useState<AtlasData>(EMPTY_ATLAS);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [hovered, setHovered] = useState<AtlasStar | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    setFailed(false);
     fetchProjectAtlas().then((d) => {
       if (!cancelled) {
         setData(d);
         setLoaded(true);
       }
-    });
+    }).catch(() => { if (!cancelled) setFailed(true); });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <div
+      className="project-atlas"
       style={{
         minHeight: '100vh',
         background: '#0E1A1A',
@@ -49,14 +62,13 @@ export function ProjectAtlas() {
       }}
     >
       <header
+        className="atlas-header"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          padding: '18px 36px',
           borderBottom: '1px solid rgba(79,179,169,0.18)',
           background: 'rgba(14,26,26,0.85)',
-          position: 'sticky',
           top: 0,
           zIndex: 5,
         }}
@@ -106,8 +118,8 @@ export function ProjectAtlas() {
         </div>
 
         <div
+          className="atlas-header-summary"
           style={{
-            flex: 1,
             textAlign: 'center',
             fontFamily: 'var(--serif)',
             fontStyle: 'italic',
@@ -154,16 +166,17 @@ export function ProjectAtlas() {
       </header>
 
       <main
+        className="atlas-panels"
         style={{
           display: 'grid',
-          gridTemplateColumns: '1.4fr 1fr',
           gap: 20,
-          padding: '24px 36px 50px',
           maxWidth: 1480,
           margin: '0 auto',
         }}
       >
         <Block num="① starmap" title="项目星图" meta="大小=投入 · 颜色=健康 · 距中心=战略相关性" tall>
+          {failed && <p role="alert">项目数据读取失败。 <button onClick={() => setAttempt(n => n + 1)}>重试</button></p>}
+          {loaded && !data.stars.length && <p className="atlas-note">当前工作区尚未建立战略线。</p>}
           <Starmap stars={data.stars} hovered={hovered} setHovered={setHovered} />
           <Legend legend={data.legend} />
           {hovered && (
@@ -207,21 +220,16 @@ export function ProjectAtlas() {
           <DangerBoard cards={data.dangerBoard} />
         </Block>
 
-        <Block num="③ milestone river" title="里程碑长河" meta="点击节点 → 跳到该会议纪要" spanFull>
-          <MilestoneRiver stars={data.stars} />
+        <Block num="③ milestone river" title="里程碑长河" meta="最近 4 个项目 · 各取最近 5 条会议决策" spanFull>
+          <MilestoneRiver />
         </Block>
 
-        <Block num="④ decision echo" title="决策回声" meta="链接 ceo_strategic_echos">
-          <Placeholder>
-            决策回声列表 — 列出最近 5 条 ceo_strategic_echos 行（hypothesis ↔ fact ↔ fate）。
-            数据已 seed (5 条)，待接 /api/v1/ceo/compass/echos UI 后渲染。
-          </Placeholder>
+        <Block num="④ decision echo" title="决策回声" meta="最近更新的 5 条判断">
+          <AtlasDecisionEchoes />
         </Block>
 
-        <Block num="⑤ tensions" title="张力网格" meta="项目间分歧与对垒">
-          <Placeholder>
-            待接 mn_judgments + ceo_director_concerns 跨项目张力图。
-          </Placeholder>
+        <Block num="⑤ tensions" title="张力网络" meta="项目 × 参与人">
+          <AtlasTensions />
         </Block>
 
         <Block num="⑥ verdict" title="救活 vs 安乐死" meta="高风险项目处置建议" spanFull>
@@ -418,110 +426,6 @@ function DangerBoard({ cards }: { cards: AtlasData['dangerBoard'] }) {
   );
 }
 
-function MilestoneRiver({ stars }: { stars: AtlasStar[] }) {
-  // 简化版：每个 star 一行，时间轴 8 月 (Jan-Aug) 上画一条带 + 4-6 个 mark
-  // 真实里程碑数据待 mn_decisions + mn_meetings 接入
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'];
-  // 只展示主线 + 支线项目 (drift 太多杂)
-  const rows = stars.filter((s) => s.kind !== 'drift').slice(0, 4);
-  return (
-    <div>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '80px 1fr',
-          gap: 8,
-          fontFamily: 'var(--mono)',
-          fontSize: 9.5,
-          color: 'rgba(232,238,242,0.4)',
-          marginBottom: 4,
-          letterSpacing: 0.2,
-        }}
-      >
-        <div />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', textAlign: 'center' }}>
-          {months.map((m) => (
-            <div key={m}>{m}</div>
-          ))}
-        </div>
-      </div>
-      {rows.map((s) => (
-        <div
-          key={s.id}
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '80px 1fr',
-            gap: 8,
-            alignItems: 'center',
-            padding: '6px 0',
-            borderBottom: '1px solid rgba(79,179,169,0.08)',
-          }}
-        >
-          <span
-            style={{
-              fontFamily: 'var(--serif)',
-              fontStyle: 'italic',
-              fontSize: 12.5,
-              color: '#E8EEF2',
-              textAlign: 'right',
-              paddingRight: 8,
-            }}
-          >
-            {s.name}
-          </span>
-          <div
-            style={{
-              position: 'relative',
-              height: 24,
-              background: 'rgba(79,179,169,0.04)',
-              borderRadius: 4,
-            }}
-          >
-            <div
-              style={{
-                position: 'absolute',
-                left: '5%',
-                width: '80%',
-                top: 8,
-                bottom: 8,
-                background: HEALTH_FILL[s.health],
-                borderRadius: 99,
-              }}
-            />
-            {[12, 28, 42, 60, 75].map((pct, i) => (
-              <span
-                key={i}
-                style={{
-                  position: 'absolute',
-                  left: `${pct}%`,
-                  top: '50%',
-                  transform: 'translate(-50%, -50%)',
-                  width: 8,
-                  height: 8,
-                  borderRadius: 99,
-                  background: i === 1 || i === 3 ? HEALTH_STROKE[s.health] : '#0A1414',
-                  border: `1.5px solid ${HEALTH_STROKE[s.health]}`,
-                }}
-              />
-            ))}
-          </div>
-        </div>
-      ))}
-      <div
-        style={{
-          marginTop: 10,
-          fontFamily: 'var(--mono)',
-          fontSize: 10,
-          color: 'rgba(232,238,242,0.45)',
-          letterSpacing: 0.2,
-        }}
-      >
-        ● 里程碑 · ◯ 会议节点 · 详细数据待接 mn_decisions / mn_meetings
-      </div>
-    </div>
-  );
-}
-
 function Verdict({ cards }: { cards: AtlasData['dangerBoard'] }) {
   const top = cards.filter((c) => c.riskScore >= 0.5).slice(0, 3);
   if (top.length === 0) {
@@ -591,11 +495,11 @@ interface BlockProps {
 function Block({ num, title, meta, tall, spanFull, children }: BlockProps) {
   return (
     <section
+      className="atlas-block"
       style={{
         background: 'rgba(0,0,0,0.25)',
         border: '1px solid rgba(79,179,169,0.18)',
         borderRadius: 4,
-        padding: '20px 22px',
         gridRow: tall ? 'span 2' : undefined,
         gridColumn: spanFull ? '1 / -1' : undefined,
         minHeight: tall ? 580 : undefined,

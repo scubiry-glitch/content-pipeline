@@ -3,6 +3,7 @@
 // EmptyHint：面板无数据时的统一空状态（替代悄悄回退示例数据）
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useAuth } from '../../../../contexts/AuthContext';
 import { Link } from 'react-router-dom';
 import { ceoPlanningLink } from '../../../../shared/appLinks';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
@@ -23,9 +24,11 @@ interface FreshnessResponse { degraded: boolean; rooms: Record<RoomId, RoomFresh
 
 let cache: Promise<FreshnessResponse | null> | null = null;
 let cacheAt = 0;
+let cachedWorkspace: string | null = null;
 
-function loadFreshness(): Promise<FreshnessResponse | null> {
-  if (!cache || Date.now() - cacheAt > 60_000) {
+function loadFreshness(workspaceId: string | null): Promise<FreshnessResponse | null> {
+  if (!cache || workspaceId !== cachedWorkspace || Date.now() - cacheAt > 60_000) {
+    cachedWorkspace = workspaceId;
     cacheAt = Date.now();
     cache = fetch('/api/v1/ceo/rooms/freshness')
       .then((r) => (r.ok ? r.json() : null))
@@ -36,17 +39,18 @@ function loadFreshness(): Promise<FreshnessResponse | null> {
 
 export function useRoomFreshness(room: RoomId): RoomFreshness | null {
   const forceMock = useForceMock();
+  const workspaceId = useAuth().currentWorkspace?.id ?? null;
   const [data, setData] = useState<RoomFreshness | null>(null);
   useEffect(() => {
     if (forceMock) return;
     let cancelled = false;
-    loadFreshness().then((res) => {
+    loadFreshness(workspaceId).then((res) => {
       if (!cancelled && res && !res.degraded) setData(res.rooms[room] ?? null);
     });
     return () => {
       cancelled = true;
     };
-  }, [room, forceMock]);
+  }, [room, forceMock, workspaceId]);
   return data;
 }
 

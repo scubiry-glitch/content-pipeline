@@ -144,8 +144,8 @@ export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light'
 
   // ─── 收起态 ─────────────────────────────────────────────────
   const summary = selected.size === 0
-    ? '全部 scope'
-    : `${selected.size} scope · ${selected.size * ALL_AXES.length - countDeselectedAxes(selected, axisOverrides)} axis`;
+    ? '全部范围'
+    : `已选 ${selected.size} 项 · ${selected.size * ALL_AXES.length - countDeselectedAxes(selected, axisOverrides)} 个分析维度`;
 
   return (
     <div
@@ -182,12 +182,12 @@ export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light'
             letterSpacing: 0.3,
           }}
         >
-          {expanded ? '▾ 收起 scope' : '▸ 范围筛选'}
+          {expanded ? '▾ 收起筛选' : '▸ 范围筛选'}
         </button>
         <span style={{ color: isLight ? 'rgba(26,46,61,0.68)' : 'rgba(232,227,216,0.55)', fontSize: 10.5 }}>{summary}</span>
         {selected.size > 0 && (
           <span style={{ color: isLight ? 'rgba(26,46,61,0.52)' : 'rgba(232,227,216,0.42)', fontSize: 10 }}>
-            · 仅筛下方明细（顶部 ⓪ 标志审查为全工作区视角）
+            · 筛选适用于下方明细，顶部分析涵盖整个工作区
           </span>
         )}
         {autoPickHint && (
@@ -202,7 +202,7 @@ export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light'
               borderRadius: 4,
               letterSpacing: 0.2,
             }}
-            title="点 ✕ 清除 切回'全部 scope'"
+            title="点 ✕ 清除 切回'全部范围'"
           >
             ⓘ {autoPickHint}
           </span>
@@ -238,7 +238,7 @@ export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light'
             <button
               onClick={async () => {
                 if (selected.size === 0) return;
-                if (!confirm(`将对 ${selected.size} 个 scope 入队 g2/g3/g4/g5 任务（评分/反方/批注/棱镜）。继续?`)) return;
+                if (!confirm(`为选中的 ${selected.size} 项生成评分、反方意见、批注和房间概览？`)) return;
                 try {
                   const r = await fetch('/api/v1/ceo/scopes/fill-all', {
                     method: 'POST',
@@ -246,14 +246,15 @@ export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light'
                     body: JSON.stringify({ scopeIds: Array.from(selected) }),
                   });
                   const data = await r.json();
-                  setAutoPickHint(`已入队 ${data.enqueued ?? 0}/${data.total ?? 0} 个任务，请到 Brain 页查看进度`);
+                  if (!r.ok) throw new Error(data.message || '请稍后重试');
+                  setAutoPickHint(`已提交 ${data.enqueued ?? 0}/${data.total ?? 0} 项分析，可在外脑图书馆查看进度`);
                   setTimeout(() => setAutoPickHint(null), 6000);
                 } catch (e) {
-                  setAutoPickHint(`入队失败: ${(e as Error).message}`);
+                  setAutoPickHint(`提交分析失败： ${(e as Error).message}`);
                   setTimeout(() => setAutoPickHint(null), 4000);
                 }
               }}
-              title="对当前选中 scope 入队 g2/g3/g4/g5 任务，填充所有房间数据"
+              title="为选中的项目、客户或主题更新房间分析"
               style={{
                 padding: '2px 8px',
                 background: 'rgba(166,204,154,0.12)',
@@ -266,7 +267,7 @@ export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light'
                 whiteSpace: 'nowrap',
               }}
             >
-              ⚡ 分析填充
+              更新分析
             </button>
             <button
               onClick={clearAll}
@@ -363,9 +364,9 @@ export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light'
                               fontSize: 9,
                               cursor: 'pointer',
                             }}
-                            title="切换 axis 子筛选"
+                            title="筛选人物、项目或知识"
                           >
-                            {isExp ? '▾' : '▸'} 轴
+                            {isExp ? '▾' : '▸'} 维度
                           </button>
                         )}
                       </div>

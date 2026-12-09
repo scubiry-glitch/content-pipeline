@@ -21,9 +21,12 @@ import {
   deleteStrategicLine,
   promoteToMainline,
   archiveStrategicLine,
+  archiveInactiveMainlines,
   restoreStrategicLine,
 } from './service.js';
 import { getProjectAtlas } from './atlas.js';
+import { getAtlasMilestones, getAtlasEchoes, getAtlasTensionGrid, getAtlasTensionRecords } from './atlasEvidence.js';
+import { readLineTargets, saveLineTargets } from './lineTargets.js';
 import { getLatestSayDo } from './sayDoRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
@@ -61,6 +64,21 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       return listStrategicLines(engine.deps, wsId, { scopeId, kind });
     });
 
+    fastify.get('/line-targets', async (request, reply) => {
+      const ws = currentWorkspaceId(request);
+      if (!ws) return reply.code(403).send({ error: '请先选择工作区。' });
+      const plan = await readLineTargets(engine.deps.db, ws);
+      return plan ?? reply.code(403).send({ error: '请先选择工作区。' });
+    });
+
+    fastify.put('/line-targets', async (request, reply) => {
+      const ws = currentWorkspaceId(request);
+      if (!ws) return reply.code(403).send({ error: '请先选择工作区。' });
+      const result = await saveLineTargets(engine.deps.db, ws, request.body ?? {});
+      if (!result.ok) reply.code(result.status ?? 400);
+      return result;
+    });
+
     fastify.get('/echos', async (request) => {
       const wsId = currentWorkspaceId(request);
       const { lineId, lineIds } = (request.query ?? {}) as { lineId?: string; lineIds?: string };
@@ -86,6 +104,20 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const { scopeId } = (request.query ?? {}) as { scopeId?: string };
       return getProjectAtlas(engine.deps, wsId, scopeId);
+    });
+
+    fastify.get('/atlas/milestones', request => getAtlasMilestones(engine.deps.db, currentWorkspaceId(request)));
+    fastify.get('/atlas/echoes', request => getAtlasEchoes(engine.deps.db, currentWorkspaceId(request)));
+    fastify.get('/atlas/tensions', request => getAtlasTensionGrid(engine.deps.db, currentWorkspaceId(request)));
+    fastify.get<{ Querystring: { projectId?: string; personId?: string } }>('/atlas/tensions/records', {
+      schema: { querystring: {
+        type: 'object',
+        properties: { projectId: { type: 'string', format: 'uuid' }, personId: { type: 'string', format: 'uuid' } },
+        dependencies: { projectId: ['personId'], personId: ['projectId'] },
+      } },
+    }, request => {
+      const { projectId, personId } = request.query;
+      return getAtlasTensionRecords(engine.deps.db, currentWorkspaceId(request), projectId && personId ? { projectId, personId } : undefined);
     });
 
     // ─── samples-s 对齐：5 个新 GET endpoint ───────────────────
@@ -140,6 +172,16 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       const r = await promoteToMainline(engine.deps, wsId, body);
       if (!r.ok) { reply.code(400); }
       return r;
+    });
+
+    fastify.post('/lines/archive-inactive', async (request, reply) => {
+      const workspaceId = currentWorkspaceId(request);
+      if (!workspaceId) return reply.code(403).send({ error: '请先选择工作区' });
+      const { ids } = (request.body ?? {}) as { ids?: unknown };
+      if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string')) {
+        return reply.code(400).send({ error: '请选择要归档的主线' });
+      }
+      return archiveInactiveMainlines(engine.deps, workspaceId, ids);
     });
 
     fastify.post('/lines/:id/archive', async (request, reply) => {

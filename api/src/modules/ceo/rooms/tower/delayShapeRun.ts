@@ -1,6 +1,8 @@
 // Tower · 拖延的形状：读 v_commitment_ledger + slipped 规则边 → 规则统计与归因 → 1 次模型提 3 个尖锐问题 → 入库
 // 纯计算在 delayShape.ts。每次最多 1 次模型调用；输入指纹不变则 0 次。
 
+import { businessMeeting } from '../meetingEvidence.js';
+import { planningDay as day } from '../../planning/calendar.js';
 import type { CeoEngineDeps } from '../../types.js';
 import {
   buildDelayShape,
@@ -11,7 +13,6 @@ import {
 
 interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }
 
-const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : '');
 
 export async function collectDelayShapeFacts(db: Db, workspaceId: string): Promise<DelayShapeFacts> {
   // 严格只读 L3 视图 v_commitment_ledger（遵守 ceo-read-contract.test.ts）
@@ -34,7 +35,7 @@ export async function collectDelayShapeFacts(db: Db, workspaceId: string): Promi
             ) AS slipped
        FROM v_commitment_ledger c
        LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
-      WHERE c.workspace_id = $1::uuid
+      WHERE ${businessMeeting('m')} AND c.workspace_id = $1::uuid
       ORDER BY c.overdue_days DESC NULLS LAST, c.created_at DESC
       LIMIT 2500`,
     [workspaceId],
@@ -100,7 +101,7 @@ export async function runDelayShape(
   args: { workspaceId: string; runId?: string | null; force?: boolean },
 ): Promise<{ ok: boolean; result: any; error?: string }> {
   const facts = await collectDelayShapeFacts(deps.db, args.workspaceId);
-  if (facts.commitments.length === 0) return { ok: false, result: null, error: '[delay-shape] 承诺账本为空' };
+  if (facts.commitments.length === 0) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '承诺账本为空' } };
 
   const memberHash = delayShapeMemberHash(facts);
   if (!args.force) {

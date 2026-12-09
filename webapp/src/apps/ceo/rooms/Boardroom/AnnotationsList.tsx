@@ -1,3 +1,4 @@
+import { useWorkspaceContext } from '../../../../shared/workspaceContext';
 // Boardroom · ③ 外脑批注摘要
 // 来源: GET /api/v1/ceo/boardroom/annotations (R3-6 LLM-backed) → fallback fixture
 // R2-4 → T3 改造: 顶部入口从"+ 新建专家"改为"🔗 绑定专家"，复用 expert_library 已有人格；
@@ -37,11 +38,21 @@ const MODE_COLOR: Record<string, string> = {
 };
 
 export function AnnotationsList() {
+  const { workspaceId } = useWorkspaceContext();
+  return <WorkspaceAnnotations key={workspaceId} workspaceId={workspaceId} />;
+}
+
+function WorkspaceAnnotations({ workspaceId }: { workspaceId: string | null }) {
+  const storageKey = 'ceo:annotation-expert:' + workspaceId;
+  const [expert, setExpert] = useState<{ id: string; name: string } | null>(() => {
+    try { return JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch { return null; }
+  });
+  const [error, setError] = useState('');
   const forceMock = useForceMock();
   const [modalOpen, setModalOpen] = useState(false);
   // 已绑定到本 Boardroom 的 expert_id 集合（含原"createdExpertIds"语义；
   // 现在主要来源是 BindExpertModal 选了已有专家，少数走"+ 仍要新建"分支）
-  const [boundExpertIds, setBoundExpertIds] = useState<string[]>([]);
+  const boundExpertIds = expert ? [expert.id] : [];
   const [items, setItems] = useState<RealAnnotation[] | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -71,28 +82,29 @@ export function AnnotationsList() {
 
   const handleGenerate = useCallback(async () => {
     // 默认用第一个 fixture 的 from 作为 expert (实际应从下拉选择)
-    const fb = ANNOTATIONS[0];
+    if (!expert) { setModalOpen(true); return; }
+    setError('');
     setGenerating(true);
     try {
       const res = await fetch('/api/v1/ceo/boardroom/annotations/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          expertId: fb?.from ? `${fb.from}-auto` : 'auto-expert',
-          expertName: fb?.from ?? '外部专家',
+          expertId: expert.id,
           contextHint: '基于本周关切雷达 + 战略主线',
         }),
       });
       if (!res.ok) {
-        setGenerating(false);
-        return;
+        throw new Error((await res.json()).error || '批注入队失败');
       }
       const data = (await res.json()) as { runId: string };
       setActiveRunId(data.runId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '批注入队失败');
     } finally {
       setGenerating(false);
     }
-  }, []);
+  }, [expert]);
 
   const useReal = items !== null && items.length > 0;
   const displayItems = useMemo(() => {
@@ -131,7 +143,7 @@ export function AnnotationsList() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         alreadyBound={boundExpertIds}
-        onBound={(id) => setBoundExpertIds((arr) => arr.includes(id) ? arr : [...arr, id])}
+        onBound={(id, name) => { setExpert({ id, name }); localStorage.setItem(storageKey, JSON.stringify({ id, name })); setError(''); }}
       />
       <div
         style={{
@@ -172,7 +184,7 @@ export function AnnotationsList() {
               opacity: generating || activeRunId != null ? 0.5 : 1,
             }}
           >
-            🌌 生成新批注
+            {expert ? '生成新批注 · ' + expert.name : '选择批注专家'}
           </button>
           <button
             onClick={() => setModalOpen(true)}
@@ -192,12 +204,14 @@ export function AnnotationsList() {
         </div>
       </div>
 
+      {error && <p role="alert">{error}</p>}
       {activeRunId && (
         <div style={{ marginBottom: 8 }}>
           <RunProgressPanel
             runId={activeRunId}
             tone="#7BA7C4"
-            onCompleted={() => {
+            onCompleted={row => {
+              if (row.state !== 'succeeded' || row.metadata?.ceoResult?.skipped) setError(row.error_message || row.metadata?.ceoResult?.message || '批注未生成');
               setActiveRunId(null);
               void fetchAnnotations();
             }}

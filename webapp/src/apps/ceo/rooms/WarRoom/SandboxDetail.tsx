@@ -22,7 +22,7 @@
 //   └─────────────────────────────────────────────────────┘
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, Link } from 'react-router-dom';
 import { RunProgressPanel } from '../../shared/RunProgressPanel';
 
 interface SandboxOption {
@@ -62,9 +62,10 @@ const INK = '#F5D9D9';
 export function SandboxDetail() {
   const { id } = useParams<{ id: string }>();
   const nav = useNavigate();
+  const location = useLocation();
   const [row, setRow] = useState<SandboxRow | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(location.state?.startError ?? null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
 
@@ -95,6 +96,7 @@ export function SandboxDetail() {
   const handleStart = useCallback(async () => {
     if (!id) return;
     try {
+      setError(null);
       const res = await fetch(`/api/v1/ceo/war-room/sandbox/${id}/run`, { method: 'POST' });
       if (!res.ok) {
         setError(`启动失败: ${res.status}`);
@@ -120,7 +122,7 @@ export function SandboxDetail() {
       </Shell>
     );
   }
-  if (error || !row) {
+  if (!row) {
     return (
       <Shell title="出错">
         <div style={{ padding: 40, color: '#FFB89A', fontFamily: 'var(--serif)' }}>
@@ -172,6 +174,7 @@ export function SandboxDetail() {
       {/* 操作 + 进度 */}
       <section style={sectionStyle}>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          {error && <p role="alert">{error}</p>}
           <button
             onClick={handleStart}
             disabled={row.status === 'running'}
@@ -195,7 +198,8 @@ export function SandboxDetail() {
           <RunProgressPanel
             runId={activeRunId}
             tone={TONE}
-            onCompleted={() => {
+            onCompleted={r => {
+              if (r.state === 'failed') setError(r.error_message || '推演失败，可以重试');
               setActiveRunId(null);
               void fetchRow();
             }}

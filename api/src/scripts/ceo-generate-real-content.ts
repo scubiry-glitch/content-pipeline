@@ -581,7 +581,7 @@ async function ensureBalconyReflectionRow(
   await query(
     `INSERT INTO ceo_balcony_reflections (user_id, week_start, prism_id, question, workspace_id)
      VALUES ($1, $2::date, $3, $4, $5::uuid)
-     ON CONFLICT (user_id, week_start, prism_id) DO NOTHING`,
+     ON CONFLICT (workspace_id, user_id, week_start, prism_id) DO NOTHING`,
     [userId, weekStart, prismId, QUESTIONS[prismId], wsId],
   );
 }

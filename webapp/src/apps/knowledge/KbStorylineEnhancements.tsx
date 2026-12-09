@@ -516,7 +516,7 @@ export function KbStorylineInfographicPanel({
         humanConfirmed: confirm,
         confirmationReason: confirm ? reason.trim() || '故事线信息图人工二次确认' : undefined,
       });
-      if (res.blocked) {
+      if (res.blocked === true) {
         setResult({
           status: 'blocked',
           destination: 'local-svg-card',

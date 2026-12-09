@@ -77,7 +77,7 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
   // scope name
   let scopeName: string | null = null;
   if (scopeId) {
-    const r = await db.query(`SELECT name FROM mn_scopes WHERE id = $1::uuid`, [scopeId]);
+    const r = await db.query(`SELECT name FROM mn_scopes WHERE id = $1::uuid AND ($2::uuid IS NULL OR workspace_id=$2::uuid)`, [scopeId, workspaceId ?? null]);
     scopeName = r.rows[0]?.name ?? null;
   }
 
@@ -88,8 +88,8 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
                 COALESCE(NULLIF(trim(a.title), ''), NULLIF(trim(a.metadata->>'title'), ''), '未命名会议') AS title,
                 a.created_at
            FROM mn_scope_members sm
-           JOIN assets a ON a.id::text = sm.meeting_id::text
-          WHERE sm.scope_id::text = $1::text
+           JOIN assets a ON a.id::text = sm.meeting_id::text AND a.workspace_id=sm.workspace_id
+          WHERE sm.scope_id::text = $1::text AND ($2::uuid IS NULL OR sm.workspace_id=$2::uuid)
           ORDER BY sm.bound_at DESC NULLS LAST, a.created_at DESC NULLS LAST
           LIMIT 20`
       : `SELECT m.id::text AS id,
@@ -99,7 +99,7 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
           WHERE ($1::uuid IS NULL OR m.workspace_id = $1::uuid)
           ORDER BY m.meeting_date DESC NULLS LAST
           LIMIT 20`,
-    scopeId ? [scopeId] : [workspaceId ?? null],
+    scopeId ? [scopeId, workspaceId ?? null] : [workspaceId ?? null],
   );
   const meetings = (meetingsRes.rows as any[]).map((r) => ({
     id: String(r.id),
@@ -118,14 +118,14 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
       const r = await db.query(
         `SELECT COALESCE(NULLIF(domain, ''), 'general') AS kind, text, created_at
            FROM v_judgment_reuse
-          WHERE created_at > NOW() - INTERVAL '90 days'
+          WHERE created_at > NOW() - INTERVAL '90 days' AND ($2::uuid IS NULL OR workspace_id=$2::uuid)
             AND (
               abstracted_from_meeting_id::text = ANY($1::text[])
               OR linked_meetings::text[] && $1::text[]
             )
           ORDER BY created_at DESC
           LIMIT 80`,
-        [meetingIds],
+        [meetingIds, workspaceId ?? null],
       );
       judgments = (r.rows as any[]).map((row) => ({
         kind: String(row.kind ?? 'general'),
@@ -148,10 +148,10 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
         `SELECT c.text, c.due_at, c.state AS status,
                 c.owner_name
            FROM v_commitment_ledger c
-          WHERE c.meeting_id::text = ANY($1::text[])
+          WHERE c.meeting_id::text = ANY($1::text[]) AND ($2::uuid IS NULL OR c.workspace_id=$2::uuid)
           ORDER BY c.created_at DESC
           LIMIT 30`,
-        [meetingIds],
+        [meetingIds, workspaceId ?? null],
       );
       commitments = (r.rows as any[]).map((row) => ({
         text: String(row.text ?? ''),
@@ -215,9 +215,9 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
     const r = await db.query(
       `SELECT id::text AS id, name, kind, description FROM ceo_strategic_lines
         WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
-          AND status = 'active'
+          AND ($2::uuid IS NULL OR workspace_id=$2::uuid) AND status = 'active'
         ORDER BY established_at DESC LIMIT 10`,
-      [scopeId],
+      [scopeId, workspaceId ?? null],
     );
     strategicLines = (r.rows as any[]).map((row) => ({
       id: String(row.id),
@@ -235,8 +235,9 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
     const r = await db.query(
       `SELECT id::text AS id, name, kind, heat FROM ceo_stakeholders
         WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+          AND ($2::uuid IS NULL OR workspace_id=$2::uuid)
         ORDER BY heat DESC NULLS LAST LIMIT 12`,
-      [scopeId],
+      [scopeId, workspaceId ?? null],
     );
     stakeholders = (r.rows as any[]).map((row) => ({
       id: String(row.id),
@@ -260,9 +261,13 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
               first_observed_at,
               last_observed_at,
               definition_at_meeting
-         FROM mn_concept_drifts
+         FROM mn_concept_drifts cd
         WHERE drift_severity IN ('med','high','critical')
           AND ($1::uuid IS NULL OR scope_id IS NULL OR scope_id = $1::uuid)
+          AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM mn_scopes s WHERE s.id=cd.scope_id AND s.workspace_id=$2::uuid)
+               OR (cd.scope_id IS NULL AND jsonb_array_length(cd.definition_at_meeting)>0
+                   AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(cd.definition_at_meeting) usage
+                     WHERE NOT EXISTS (SELECT 1 FROM v_mn_meeting m WHERE m.id=usage->>'meeting_id' AND m.workspace_id=$2::uuid))))
         ORDER BY CASE drift_severity
                    WHEN 'critical' THEN 0
                    WHEN 'high'     THEN 1
@@ -270,7 +275,7 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
                    ELSE 3 END,
                  last_observed_at DESC NULLS LAST
         LIMIT 15`,
-      [scopeId],
+      [scopeId, workspaceId ?? null],
     );
     conceptDrifts = (r.rows as any[]).map((row) => {
       const defs: any[] = Array.isArray(row.definition_at_meeting) ? row.definition_at_meeting : [];
@@ -313,9 +318,9 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
                   cf.current_validity,
                   cf.meeting_id::text AS meeting_id
              FROM mn_counterfactuals cf
-             JOIN mn_scope_members sm ON sm.meeting_id::text = cf.meeting_id::text
+             JOIN mn_scope_members sm ON sm.meeting_id::text = cf.meeting_id::text AND sm.workspace_id=cf.workspace_id
             WHERE sm.scope_id::text = $1::text
-              AND cf.node_status = 'active'
+              AND ($2::uuid IS NULL OR cf.workspace_id=$2::uuid) AND cf.node_status = 'active'
               AND cf.current_validity IN ('unclear','invalid')
             ORDER BY (cf.next_validity_check_at <= NOW()) DESC NULLS LAST,
                      cf.next_validity_check_at ASC NULLS LAST,
@@ -328,13 +333,13 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
                   current_validity,
                   meeting_id::text AS meeting_id
              FROM mn_counterfactuals
-            WHERE node_status = 'active'
+            WHERE ($1::uuid IS NULL OR workspace_id=$1::uuid) AND node_status = 'active'
               AND current_validity IN ('unclear','invalid')
             ORDER BY (next_validity_check_at <= NOW()) DESC NULLS LAST,
                      next_validity_check_at ASC NULLS LAST,
                      created_at DESC
             LIMIT 25`,
-      scopeId ? [scopeId] : [],
+      scopeId ? [scopeId, workspaceId ?? null] : [workspaceId ?? null],
     );
     counterfactuals = (r.rows as any[]).map((row) => ({
       id: String(row.id),
@@ -401,13 +406,15 @@ export async function loadPromptCtx(db: DbHandle, args: LoadCtxArgs): Promise<Pr
               consensus_score,
               dominant_view,
               meeting_id::text AS meeting_id
-         FROM mn_consensus_tracks
+         FROM mn_consensus_tracks ct
         WHERE ($1::uuid IS NULL OR scope_id IS NULL OR scope_id = $1::uuid)
+          AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM v_mn_meeting m WHERE m.id=ct.meeting_id::text AND m.workspace_id=$2::uuid)
+               OR (ct.meeting_id IS NULL AND EXISTS (SELECT 1 FROM mn_scopes s WHERE s.id=ct.scope_id AND s.workspace_id=$2::uuid)))
           AND created_at > NOW() - INTERVAL '90 days'
         ORDER BY ABS(consensus_score - 0.5) DESC,  -- 极端两侧（很共识 / 很分裂）优先
                  created_at DESC
         LIMIT 15`,
-      [scopeId],
+      [scopeId, workspaceId ?? null],
     );
     consensusTracks = (r.rows as any[]).map((row) => ({
       topic: String(row.topic),

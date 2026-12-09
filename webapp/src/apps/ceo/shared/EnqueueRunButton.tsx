@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { RunProgressPanel } from './RunProgressPanel';
 
 interface Props {
+  endpoint?: string;
   axis: string;  // 推荐 'warroom-sandbox' / 'boardroom-rebuttal' / 'compass-echo' 等; legacy g1..g5 也接受
   /** 按钮显示文案 */
   label: string;
@@ -22,7 +23,7 @@ interface Props {
 }
 
 export function EnqueueRunButton({
-  axis,
+  axis, endpoint,
   label,
   productName,
   tone = '#D9B88E',
@@ -41,22 +42,22 @@ export function EnqueueRunButton({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/v1/ceo/runs/enqueue', {
+      const res = await fetch(endpoint ?? '/api/v1/ceo/runs/enqueue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ axis, scopeKind, scopeId, metadata }),
+        body: JSON.stringify(endpoint ? metadata : { axis, scopeKind, scopeId, metadata }),
       });
       const data = (await res.json()) as { ok: boolean; runId?: string; error?: string };
-      if (!data.ok || !data.runId) {
+      if (!res.ok || !data.ok || !data.runId) {
         setError(data.error ?? '入队失败');
+        setBusy(false);
         return;
       }
       setActiveRunId(data.runId);
       onEnqueued?.(data.runId);
     } catch (e) {
       setError((e as Error).message);
-    } finally {
-      setTimeout(() => setBusy(false), 500);
+      setBusy(false);
     }
   };
 
@@ -96,9 +97,10 @@ export function EnqueueRunButton({
       )}
       {activeRunId && (
         <RunProgressPanel
+          key={activeRunId}
           runId={activeRunId}
           tone={tone}
-          onCompleted={() => onCompleted?.()}
+          onCompleted={row => { setBusy(false); if (row.state === 'succeeded' && !row.metadata?.ceoResult?.skipped) onCompleted?.(); }}
         />
       )}
     </div>

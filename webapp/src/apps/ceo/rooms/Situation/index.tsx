@@ -1,3 +1,4 @@
+import { RoomDetails } from '../_shared/RoomHeroShared';
 // Situation 房间 · 各方 主壳 (navy + amber 主题)
 // 来源: 07-archive/会议纪要 (20260501)/situation.html
 
@@ -202,146 +203,148 @@ export function Situation() {
           margin: '0 auto',
         }}
       >
-        <Block num="⓪ blindspot radar" title="盲区雷达 · 外面有资料，会上没在看" meta="知识库 × 会议 L5 差集 · 每周自动" spanFull>
+        <Block num="⓪ blindspot radar" title="盲区雷达 · 外面有资料，会上没在看" meta="对照研报与近期会议 · 每周更新" spanFull>
           <BlindspotRadar />
         </Block>
 
-        <Block num="① stakeholder heat" title="利益相关方热力图 · 谁在升温" meta="L0 外部实体 × 知识库 · 实时推导" spanFull>
-          <StakeholderHeatmap onChanged={loadSituation} />
-        </Block>
+        <RoomDetails label="相关方、外部信号与视野变化">
+          <Block num="① stakeholder heat" title="利益相关方热力图 · 谁在升温" meta="根据会议与外部资料更新" spanFull>
+            <StakeholderHeatmap onChanged={loadSituation} />
+          </Block>
 
-        <Block num="② signal wall" title="外部信号墙" meta={`会议外部信号 + 知识库研报 · ${dash?.signalCount ?? (forceMock ? 8 : 0)} 条`}>
-          <SignalWall />
-        </Block>
+          <Block num="② signal wall" title="外部信号墙" meta={`会议外部信号 + 知识库研报 · ${dash?.signalCount ?? (forceMock ? 8 : 0)} 条`}>
+            <SignalWall />
+          </Block>
 
-        <Block num="③ rubric matrix" title="Rubric 矩阵 · 综合与业务线评分" meta="5 维 · 点击行查看评分依据">
-          <RubricMatrix />
-        </Block>
+          <Block num="③ rubric matrix" title="综合与业务线评分" meta="5 维 · 点击行查看评分依据">
+            <RubricMatrix />
+          </Block>
 
-        <section
-          style={{
-            background: 'rgba(0,0,0,0.22)',
-            border: '1px solid rgba(255,200,87,0.16)',
-            borderRadius: 4,
-            padding: '14px 24px',
-            gridColumn: '1 / -1',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontFamily: 'var(--mono)', fontSize: 10, letterSpacing: '0.2em', color: '#FFC857', textTransform: 'uppercase' }}>
-              ④ coverage alarms
-            </span>
-            <span style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 15, fontWeight: 600, color: '#FDF3D4', flex: 1 }}>
-              规则型覆盖度补充警报
-              <span style={{ fontFamily: 'var(--mono)', fontStyle: 'normal', fontSize: 10, color: 'rgba(253,243,212,0.5)', marginLeft: 10 }}>
-                与顶部 ⓪ 盲区雷达互补 · {forceMock ? BLINDSPOTS.length : (blindspots?.length ?? 0)} 条
+          <section
+            style={{
+              background: 'rgba(0,0,0,0.22)',
+              border: '1px solid rgba(255,200,87,0.16)',
+              borderRadius: 4,
+              padding: '14px 24px',
+              gridColumn: '1 / -1',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span style={{ fontFamily: 'var(--mono)', fontSize: 10, letterSpacing: '0.2em', color: '#FFC857', textTransform: 'uppercase' }}>
+                ④ coverage alarms
               </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setAlarmsOpen((v) => !v)}
-              style={{
-                fontFamily: 'var(--mono)',
-                fontSize: 10,
-                padding: '4px 10px',
-                border: '1px solid rgba(255,200,87,0.35)',
-                borderRadius: 3,
-                background: 'rgba(255,200,87,0.06)',
-                color: '#FFC857',
-                cursor: 'pointer',
-              }}
-            >
-              {alarmsOpen ? '收起 ▲' : `展开明细 (${forceMock ? BLINDSPOTS.length : (blindspots?.length ?? 0)}) ▼`}
-            </button>
-          </div>
-          {alarmsOpen && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,200,87,0.14)' }}>
-              {(forceMock ? BLINDSPOTS : (blindspots ?? [])).map((b: any, i) => {
-                // API 字段 {name, narrative, severity, suggested_action}; fixture {kind, text}
-                const head = String(b.kind ?? b.name ?? '');
-                const body = String(b.text ?? b.narrative ?? '');
-                const action = String(b.suggested_action ?? '');
-                return (
-                  <div key={i} style={{ padding: '10px 12px', background: 'rgba(196,106,80,0.08)', border: '1px solid rgba(196,106,80,0.3)', borderLeft: '3px solid #C46A50', borderRadius: '0 3px 3px 0' }}>
-                    <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#FFB89A', marginBottom: 4, letterSpacing: 0.2 }}>
-                      ⚠️ {head}
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'rgba(253,243,212,0.85)', lineHeight: 1.5 }}>
-                      {body}
-                    </div>
-                    {action && (
-                      <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(255,184,154,0.7)', marginTop: 6, fontStyle: 'italic' }}>
-                        → {action}
+              <span style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 15, fontWeight: 600, color: '#FDF3D4', flex: 1 }}>
+                规则型覆盖度补充警报
+                <span style={{ fontFamily: 'var(--mono)', fontStyle: 'normal', fontSize: 10, color: 'rgba(253,243,212,0.5)', marginLeft: 10 }}>
+                  与顶部 ⓪ 盲区雷达互补 · {forceMock ? BLINDSPOTS.length : (blindspots?.length ?? 0)} 条
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setAlarmsOpen((v) => !v)}
+                style={{
+                  fontFamily: 'var(--mono)',
+                  fontSize: 10,
+                  padding: '4px 10px',
+                  border: '1px solid rgba(255,200,87,0.35)',
+                  borderRadius: 3,
+                  background: 'rgba(255,200,87,0.06)',
+                  color: '#FFC857',
+                  cursor: 'pointer',
+                }}
+              >
+                {alarmsOpen ? '收起 ▲' : `展开明细 (${forceMock ? BLINDSPOTS.length : (blindspots?.length ?? 0)}) ▼`}
+              </button>
+            </div>
+            {alarmsOpen && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,200,87,0.14)' }}>
+                {(forceMock ? BLINDSPOTS : (blindspots ?? [])).map((b: any, i) => {
+                  // API 字段 {name, narrative, severity, suggested_action}; fixture {kind, text}
+                  const head = String(b.kind ?? b.name ?? '');
+                  const body = String(b.text ?? b.narrative ?? '');
+                  const action = String(b.suggested_action ?? '');
+                  return (
+                    <div key={i} style={{ padding: '10px 12px', background: 'rgba(196,106,80,0.08)', border: '1px solid rgba(196,106,80,0.3)', borderLeft: '3px solid #C46A50', borderRadius: '0 3px 3px 0' }}>
+                      <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#FFB89A', marginBottom: 4, letterSpacing: 0.2 }}>
+                        ⚠️ {head}
                       </div>
-                    )}
+                      <div style={{ fontSize: 12.5, color: 'rgba(253,243,212,0.85)', lineHeight: 1.5 }}>
+                        {body}
+                      </div>
+                      {action && (
+                        <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(255,184,154,0.7)', marginTop: 6, fontStyle: 'italic' }}>
+                          → {action}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {!forceMock && (!blindspots || blindspots.length === 0) && (
+                  <div style={{ padding: '12px', fontSize: 12, color: 'rgba(253,243,212,0.45)', fontStyle: 'italic', fontFamily: 'var(--serif)' }}>
+                    暂无触发盲点 — coverage 完整、单点依赖低、判断量充足。
                   </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* P3：外脑视角归入董事会「外脑批注」，态势只保留外部数据视图 */}
+
+          <Block num="⑤ horizon" title="视野时序" meta="回看近 7 / 30 / 90 天信号" spanFull>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+              {HORIZON_TABS.map((t) => {
+                const active = horizon === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => setHorizon(t.id)}
+                    style={{
+                      padding: '6px 14px',
+                      border: `1px solid ${active ? '#FFC857' : 'rgba(255,200,87,0.2)'}`,
+                      background: active ? 'rgba(255,200,87,0.12)' : 'transparent',
+                      color: active ? '#FFC857' : 'rgba(253,243,212,0.6)',
+                      fontFamily: 'var(--serif)',
+                      fontStyle: active ? 'normal' : 'italic',
+                      fontSize: 12,
+                      fontWeight: active ? 600 : 500,
+                      borderRadius: 4,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {t.label}
+                  </button>
                 );
               })}
-              {!forceMock && (!blindspots || blindspots.length === 0) && (
-                <div style={{ padding: '12px', fontSize: 12, color: 'rgba(253,243,212,0.45)', fontStyle: 'italic', fontFamily: 'var(--serif)' }}>
-                  暂无触发盲点 — coverage 完整、单点依赖低、判断量充足。
-                </div>
-              )}
             </div>
-          )}
-        </section>
-
-        {/* P3：外脑视角归入董事会「外脑批注」，态势只保留外部数据视图 */}
-
-        <Block num="⑤ horizon" title="视野时序" meta="回看近 7 / 30 / 90 天信号" spanFull>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-            {HORIZON_TABS.map((t) => {
-              const active = horizon === t.id;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => setHorizon(t.id)}
-                  style={{
-                    padding: '6px 14px',
-                    border: `1px solid ${active ? '#FFC857' : 'rgba(255,200,87,0.2)'}`,
-                    background: active ? 'rgba(255,200,87,0.12)' : 'transparent',
-                    color: active ? '#FFC857' : 'rgba(253,243,212,0.6)',
-                    fontFamily: 'var(--serif)',
-                    fontStyle: active ? 'normal' : 'italic',
-                    fontSize: 12,
-                    fontWeight: active ? 600 : 500,
-                    borderRadius: 4,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {(() => {
-              if (forceMock) {
-                const items = HORIZON_TABS.find((t) => t.id === horizon)?.items ?? [];
-                return items.map((it, i) => (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {(() => {
+                if (forceMock) {
+                  const items = HORIZON_TABS.find((t) => t.id === horizon)?.items ?? [];
+                  return items.map((it, i) => (
+                    <div key={i} style={{ padding: '8px 12px', background: 'rgba(255,200,87,0.05)', borderLeft: '2px solid rgba(255,200,87,0.4)', fontSize: 12.5, color: 'rgba(253,243,212,0.85)', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>
+                      {it}
+                    </div>
+                  ));
+                }
+                if (!horizonEvents || horizonEvents.length === 0) {
+                  return (
+                    <div style={{ padding: '12px', fontSize: 12, color: 'rgba(253,243,212,0.5)', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>
+                      暂无 {horizon === 'now' ? '本周' : horizon === 'q3' ? '近 30 天' : '90 天内'} 事件
+                    </div>
+                  );
+                }
+                return horizonEvents.map((e, i) => (
                   <div key={i} style={{ padding: '8px 12px', background: 'rgba(255,200,87,0.05)', borderLeft: '2px solid rgba(255,200,87,0.4)', fontSize: 12.5, color: 'rgba(253,243,212,0.85)', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>
-                    {it}
+                    <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(255,200,87,0.7)', marginRight: 8 }}>
+                      {(e.date ?? '').slice(0, 10)} · {e.kind}
+                    </span>
+                    {e.title}
                   </div>
                 ));
-              }
-              if (!horizonEvents || horizonEvents.length === 0) {
-                return (
-                  <div style={{ padding: '12px', fontSize: 12, color: 'rgba(253,243,212,0.5)', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>
-                    暂无 {horizon === 'now' ? '本周' : horizon === 'q3' ? '近 30 天' : '90 天内'} 事件
-                  </div>
-                );
-              }
-              return horizonEvents.map((e, i) => (
-                <div key={i} style={{ padding: '8px 12px', background: 'rgba(255,200,87,0.05)', borderLeft: '2px solid rgba(255,200,87,0.4)', fontSize: 12.5, color: 'rgba(253,243,212,0.85)', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>
-                  <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(255,200,87,0.7)', marginRight: 8 }}>
-                    {(e.date ?? '').slice(0, 10)} · {e.kind}
-                  </span>
-                  {e.title}
-                </div>
-              ));
-            })()}
-          </div>
-        </Block>
+              })()}
+            </div>
+          </Block>
+        </RoomDetails>
       </main>
     </div>
   );

@@ -40,7 +40,7 @@ mode 含义：
 输出要求：
 - highlight 一句话核心观点 ≤40 字（背在心里就能拿出来）
 - body_md 完整批注正文 200-700 字（Markdown），必含至少一个量化锚点
-- citations 至少 1 条（type=meeting/asset/echo），id 必须来自我给的列表
+- citations 至少 1 条，type 取 meeting，id 逐字引用所给会议 UUID
 - 不允许"建议/应该/推荐"开头 — 直接陈述事实/反驳/数据
 
 仅输出 JSON：{"mode","highlight","body_md","citations":[{type,id,label}]}`,
@@ -87,7 +87,7 @@ ${concernsLines}
       for (const c of out.citations) {
         // 容错：LLM 偶尔会把 type 当 prefix 拼进 id（"meeting:xxx-uuid"）
         const cleanId = c.id.replace(/^(meeting|asset|echo):/i, '');
-        if (c.type === 'meeting' && !validIds.has(cleanId)) {
+        if (c.type !== 'meeting' || !validIds.has(cleanId)) {
           return `citation meeting:${c.id} 不在会议列表（LLM 编造）`;
         }
       }

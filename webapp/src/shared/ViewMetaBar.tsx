@@ -15,6 +15,7 @@ export interface ViewMetaBarProps {
   meta?: ViewMeta | null;
   /** 可选的数据表/视图来源说明（如 _axisDisplayTabs.ts 的 refs） */
   sourceRefs?: string[];
+  sourceLabel?: string;
   /** 当前范围无主承诺数（unowned） */
   unownedCount?: number;
   /** 是否存在 L4 dirty 状态 */
@@ -35,6 +36,7 @@ const STATE_PALETTE: Record<'ok' | 'degraded' | 'empty', { bg: string; fg: strin
 export function ViewMetaBar({
   meta,
   sourceRefs,
+  sourceLabel,
   unownedCount = 0,
   dirty = false,
   onOpenReview,
@@ -80,7 +82,7 @@ export function ViewMetaBar({
         title={sourceRefs?.length ? `底层数据源: ${sourceRefs.join(', ')}` : '数据来源模式'}
       >
         <span style={{ opacity: 0.65 }}>源</span>
-        <strong>{meta ? VIEW_SOURCE_LABELS[meta.source] : '未加载'}</strong>
+        <strong>{sourceLabel ?? (meta ? VIEW_SOURCE_LABELS[meta.source] : '未加载')}</strong>
         {!compact && sourceRefs && sourceRefs.length > 0 && (
           <span style={{ opacity: 0.6 }}>· {sourceRefs[0]}</span>
         )}

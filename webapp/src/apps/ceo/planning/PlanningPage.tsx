@@ -33,9 +33,9 @@ const PRIORITY_STYLE: Record<'P0' | 'P1' | 'P2', { bg: string; fg: string; bd: s
 };
 
 const CONF_BADGE: Record<ConfidentialityLevel, { label: string; bg: string; fg: string }> = {
-  public:   { label: 'PUBLIC',   bg: 'rgba(16, 185, 129, 0.16)', fg: '#6ee7b7' },
-  internal: { label: 'INTERNAL', bg: 'rgba(148, 163, 184, 0.16)', fg: '#cbd5e1' },
-  secret:   { label: 'SECRET',   bg: 'rgba(239, 68, 68, 0.22)', fg: '#fca5a5' },
+  public:   { label: '公开',   bg: 'rgba(16, 185, 129, 0.16)', fg: '#6ee7b7' },
+  internal: { label: '内部', bg: 'rgba(148, 163, 184, 0.16)', fg: '#cbd5e1' },
+  secret:   { label: '机密',   bg: 'rgba(239, 68, 68, 0.22)', fg: '#fca5a5' },
 };
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -151,7 +151,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
         setPendingConfirm(null);
         setConfirmReason('');
         triggerDownload(res.filename, res.markdown);
-        setToast(`已通过外发门禁（${res.gate.decision}），导出 ${res.filename}`);
+        setToast(`已导出 ${res.filename}`);
       }
       setAudits(await ceoPlanningApi.listEgressAudit(12).catch(() => audits));
     } catch (e: any) {
@@ -176,7 +176,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
       } else {
         setPendingConfirm(null);
         setConfirmReason('');
-        setToast(`飞书卡片已通过外发门禁（${res.gate.decision} · dry-run 预演完成，已记审计）`);
+        setToast('飞书预演已通过，已保存预演记录');
       }
       setAudits(await ceoPlanningApi.listEgressAudit(12).catch(() => audits));
     } catch (e: any) {
@@ -189,7 +189,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
   const handleSetConfidentiality = async (nodeType: string, id: string, level: ConfidentialityLevel) => {
     try {
       await ceoPlanningApi.updateConfidentiality(nodeType, id, level);
-      setToast(`已更新节点密级为 ${level.toUpperCase()}`);
+      setToast(`资料保密级别已设为${CONF_BADGE[level].label}`);
       await loadAll(true);
     } catch (e: any) {
       setToast(`密级更新失败：${e?.message}`);
@@ -227,7 +227,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
       {/* 顶部栏 */}
       <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, paddingBottom: 16, borderBottom: '1px solid rgba(217,184,142,0.16)' }}>
         <div>
-          <h1 style={{ margin: '6px 0 4px', fontFamily: 'var(--serif, Georgia, serif)', fontSize: 28, fontWeight: 500, letterSpacing: '-0.01em' }}>
+          <h1 style={{ margin: '6px 0 4px', fontFamily: 'var(--serif, Georgia, serif)', fontSize: 28, fontWeight: 500, letterSpacing: '-0.01em', color: '#F8F3E8' }}>
             CEO 规划台
           </h1>
           <div style={{ fontSize: 13, color: 'rgba(244,238,225,0.72)' }}>
@@ -237,17 +237,20 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <span style={{ padding: '3px 9px', borderRadius: 999, fontSize: 10.5, fontFamily: 'var(--mono, monospace)', background: confStyle.bg, color: confStyle.fg, fontWeight: 600 }}>
-            最高密级 {confStyle.label}
+            {confStyle.label}
           </span>
-          <span style={{ padding: '3px 9px', borderRadius: 999, fontSize: 10.5, fontFamily: 'var(--mono, monospace)', border: '1px solid rgba(217,184,142,0.28)', color: '#D9B88E' }}>
-            {bundle.cached ? 'memberHash 命中缓存' : '已重算指纹'}
+          <span
+            title={bundle.cached ? '账本未变化，直接读取缓存' : '已按最新会议账本重算'}
+            style={{ padding: '3px 9px', borderRadius: 999, fontSize: 10.5, border: '1px solid rgba(217,184,142,0.28)', color: '#D9B88E' }}
+          >
+            {bundle.cached ? '已同步最新账本' : '刚刚更新'}
           </span>
           <button type="button" onClick={() => void loadAll(true)} style={secondaryBtnStyle}>↻ 刷新</button>
           <button type="button" disabled={busyAction} onClick={() => void handleExport(false)} style={secondaryBtnStyle}>
-            导出复盘 MD
+            导出复盘
           </button>
           <button type="button" disabled={busyAction} onClick={() => void handleFeishuPreview(false)} style={primaryBtnStyle}>
-            飞书推送预演（经门禁）
+            飞书推送预演
           </button>
         </div>
       </header>
@@ -255,6 +258,8 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
       {/* ViewMeta + 依据已变化提醒 + Toast */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <ViewMetaBar
+          compact
+          sourceLabel={bundle.meta && { staged: '会议账本', legacy: '历史记录', mixed: '会议账本与历史记录', unknown: '待核实' }[bundle.meta.source]}
           meta={bundle.meta}
           sourceRefs={['v_commitment_ledger', 'v_decision_lineage', 'v_assumption_status']}
           dirty={bundle.dirty}
@@ -279,7 +284,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
             fontSize: 13,
           }}
         >
-          ⚠️ <strong>前置依据已变化</strong>：有 {bundle.basisChangedIds.length} 项底层账本节点已撤回或变更，下方对应焦点已标注「依据已变化」，请优先复核。
+          ⚠️ <strong>前置依据已变化</strong>：有 {bundle.basisChangedIds.length} 项会议依据已撤回或变更，下方对应焦点已标注「依据已变化」，请优先复核。
         </div>
       )}
 
@@ -293,14 +298,16 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
             <h2 style={panelTitleStyle}>今日焦点（{bundle.dailyFocus.length} 条）</h2>
             <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: 'rgba(244,238,225,0.5)' }}>
-              点击依据芯片直达 App 1 议题 / 人物页
+              可查看原会议与人物档案
             </span>
           </div>
 
-          {bundle.focusReport && bundle.dailyFocus.length > 0 && <div>
-            <p>{bundle.focusReport.headline} · {methodLabel[bundle.focusReport.method]}汇总 · {confidenceLabel[bundle.focusReport.confidence]}置信</p>
-            {bundle.focusReport.actions.length>0 && <ul>{bundle.focusReport.actions.map((action,i)=><li key={i}>{action}</li>)}</ul>}
-            {workspaceId && <button disabled={generating} onClick={generateFocus}>{generating?'生成中…':'重新生成焦点简报'}</button>}
+          {bundle.focusReport && bundle.dailyFocus.length > 0 && <div style={{ marginBottom: 16 }}>
+            <p style={{ lineHeight: 1.6, margin: '0 0 6px' }}>{bundle.focusReport.headline}</p>
+            <small>{bundle.dailyFocus.some(item => item.confidentiality !== 'public' || item.dependencies.some(d => d.confidentiality !== 'public')) && '含非公开事项，按规则汇总 · '}{methodLabel[bundle.focusReport.method]}汇总 · {confidenceLabel[bundle.focusReport.confidence]}置信</small>
+            {workspaceId && <button style={{ ...secondaryBtnStyle, marginLeft: 10 }} disabled={generating} onClick={generateFocus}>
+              {generating ? '生成中…' : '重新生成焦点简报'}
+            </button>}
           </div>}
           {bundle.dailyFocus.length === 0 ? (
             <div style={{ fontSize: 13, color: 'rgba(244,238,225,0.6)', padding: '18px 0' }}>
@@ -347,7 +354,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
                       )}
                     </div>
 
-                    <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, lineHeight: 1.45 }}>{item.title}</h3>
+                    <h3 style={{ color: '#F8F3E8', margin: 0, fontSize: 15, fontWeight: 600, lineHeight: 1.45 }}>{item.title}</h3>
                     <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.76)' }}>{report?.brief ?? item.rationale}</div>
                     <div style={{ fontSize: 12, color: '#D9B88E' }}>建议动作：{report?.action ?? item.actionHint}</div>
                     {report && <small>{methodLabel[report.method]} · {confidenceLabel[report.confidence]}置信</small>}
@@ -357,7 +364,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
                       saved={saved} today={today} save={save} />}
                     {item.dependencies.length > 0 && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4, alignItems: 'center' }}>
-                        <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'rgba(244,238,225,0.45)' }}>依据下钻:</span>
+                        <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'rgba(244,238,225,0.45)' }}>依据</span>
                         {item.dependencies.map((dep, index) => (
                           <span key={dep.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                             {dep.meetingId && (
@@ -392,9 +399,9 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
                                 fontFamily: 'var(--mono, monospace)',
                               }}
                             >
-                              <option value="public">public</option>
-                              <option value="internal">internal</option>
-                              <option value="secret">secret</option>
+                              <option value="public">公开</option>
+                              <option value="internal">内部</option>
+                              <option value="secret">机密</option>
                             </select>
                           </span>
                         ))}
@@ -465,16 +472,16 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
           </section>
 
           <section style={panelStyle}>
-            <h2 style={{ ...panelTitleStyle, marginBottom: 10 }}>外发门禁审计日志（kernel_egress_audit）</h2>
+            <h2 style={{ ...panelTitleStyle, marginBottom: 10 }}>对外发送与导出记录</h2>
             {audits.length === 0 ? (
-              <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.55)' }}>暂无外发审计记录。</div>
+              <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.55)' }}>暂无发送或导出记录。</div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 220, overflowY: 'auto' }}>
                 {audits.map((a) => (
                   <div key={a.id} style={{ fontSize: 11.5, padding: '7px 9px', borderRadius: 6, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontFamily: 'var(--mono, monospace)' }}>
-                      <span>{a.channel} · {a.highestConfidentiality.toUpperCase()}</span>
-                      <span style={{ color: a.decision === 'blocked' ? '#fca5a5' : '#6ee7b7', fontWeight: 600 }}>{a.decision}</span>
+                      <span>{a.channel} · {CONF_BADGE[a.highestConfidentiality].label}</span>
+                      <span style={{ color: a.decision === 'blocked' ? '#fca5a5' : '#6ee7b7', fontWeight: 600 }}>{{allowed:'已放行',blocked:'已拦截',confirmed_allowed:'已确认放行'}[a.decision]}</span>
                     </div>
                     {a.reason && <div style={{ color: 'rgba(244,238,225,0.65)', marginTop: 3 }}>{a.reason}</div>}
                   </div>
@@ -539,19 +546,19 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
             }}
           >
             <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: '#fca5a5' }}>
-              EGRESS GATE BLOCKED · SECRET CONFIRMATION REQUIRED
+              对外发送确认
             </div>
-            <h3 style={{ margin: 0, fontSize: 17 }}>包含绝密（secret）内容，需人工二次确认</h3>
+            <h3 style={{ color: '#F8F3E8', margin: 0, fontSize: 17 }}>含机密内容，请确认是否放行</h3>
             <p style={{ margin: 0, fontSize: 13, color: 'rgba(244,238,225,0.8)', lineHeight: 1.55 }}>
               {pendingConfirm.message}
             </p>
             <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: 'rgba(244,238,225,0.6)' }}>
-              命中节点：{pendingConfirm.gate.secretItemIds.join(', ')}
+              此次包含 {pendingConfirm.gate.secretItemIds.length} 项机密资料
             </div>
             <input
               value={confirmReason}
               onChange={(e) => setConfirmReason(e.target.value)}
-              placeholder="填写放行理由（记入 kernel_egress_audit）…"
+              placeholder="填写放行理由，将保存在发送记录中…"
               style={{
                 padding: '8px 10px', borderRadius: 6,
                 border: '1px solid rgba(217,184,142,0.3)', background: '#0F0E15', color: '#F4EEE1', fontSize: 13,

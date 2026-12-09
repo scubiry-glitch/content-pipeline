@@ -51,7 +51,7 @@ afterEach(() => {
 describe('tower · computeResponsibilityClarity', () => {
   it('读 v_commitment_ledger，scope 过滤用 scope_ids && 数组参数', async () => {
     const { deps, calls } = makeDeps((sql) =>
-      /v_commitment_ledger/.test(sql) ? { rows: [{ unowned: 1, total: 4 }] } : undefined,
+      /v_commitment_ledger/.test(sql) ? { rows: [{ clear_n: 3, total: 4 }] } : undefined,
     );
     const v = await computeResponsibilityClarity(deps, WS, SCOPE);
     expect(v).toBe(0.75);
@@ -63,7 +63,7 @@ describe('tower · computeResponsibilityClarity', () => {
   });
 
   it('无 scope 时传 null，并把 at_risk 也算作进行中', async () => {
-    const { deps, calls } = makeDeps(() => ({ rows: [{ unowned: 0, total: 3 }] }));
+    const { deps, calls } = makeDeps(() => ({ rows: [{ clear_n: 3, total: 3 }] }));
     await computeResponsibilityClarity(deps, WS);
     expect(calls[0].params[0]).toBeNull();
     expect(calls[0].sql).toMatch(/'at_risk'/);
@@ -74,7 +74,7 @@ describe('war-room · classifyConflicts / computeFormationHealth', () => {
   it('judgments 读 v_judgment_reuse，silence 经 mn_scope_members + computed_at', async () => {
     const { deps, calls } = makeDeps((sql) => {
       if (/v_judgment_reuse/.test(sql)) return { rows: [{ build: 1, destructive: 0 }] };
-      if (/mn_tensions/.test(sql)) return { rows: [{ n: 2 }] };
+      if (/mn_tensions/.test(sql)) return { rows: [{ constructive: 2, high_intensity: 0 }] };
       if (/mn_silence_signals/.test(sql)) return { rows: [{ n: 1 }] };
       return undefined;
     });
@@ -88,7 +88,7 @@ describe('war-room · classifyConflicts / computeFormationHealth', () => {
 
   it('有数据时 team 棱镜不再落到 0.72 兜底', async () => {
     const { deps } = makeDeps((sql) => {
-      if (/mn_tensions/.test(sql)) return { rows: [{ n: 3 }] };
+      if (/mn_tensions/.test(sql)) return { rows: [{ constructive: 3, high_intensity: 0 }] };
       if (/mn_silence_signals/.test(sql)) return { rows: [{ n: 1 }] };
       return { rows: [{ build: 0, destructive: 0 }] };
     });

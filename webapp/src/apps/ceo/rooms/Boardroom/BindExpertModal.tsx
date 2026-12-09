@@ -37,7 +37,7 @@ export function BindExpertModal({ open, onClose, alreadyBound = [], onBound }: P
     let cancelled = false;
     setList(null);
     setError(null);
-    fetch('/api/v1/expert-library/experts')
+    fetch('/api/v1/ceo/boardroom/annotation-experts')
       .then(async (r) => {
         if (!r.ok) throw new Error(`status ${r.status}`);
         return r.json();

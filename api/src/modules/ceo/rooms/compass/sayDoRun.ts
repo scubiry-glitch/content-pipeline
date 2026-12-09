@@ -1,6 +1,8 @@
 // Compass · 言行对账：取数 → 模型归类会议 → 确定性发现 → 模型提 3 个尖锐问题 → 入库
 // 纯计算在 sayDo.ts。每次最多 2 次模型调用；输入指纹不变则 0 次。
 
+import { businessMeeting } from '../meetingEvidence.js';
+import { planningDay as day } from '../../planning/calendar.js';
 import type { CeoEngineDeps } from '../../types.js';
 import {
   buildSayDoAudit,
@@ -13,7 +15,6 @@ import {
 interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }
 
 const MAX_MEETINGS = 120;
-const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : '');
 
 export async function collectSayDoFacts(db: Db, workspaceId: string, opts: { weeks?: number; now?: Date } = {}): Promise<SayDoFacts> {
   const weeks = opts.weeks ?? 12;
@@ -27,14 +28,21 @@ export async function collectSayDoFacts(db: Db, workspaceId: string, opts: { wee
   );
   const meetings = await db.query(
     `SELECT m.id::text, COALESCE(m.title, '') AS title, m.meeting_date,
+            COALESCE(
+              CASE WHEN a.metadata->>'duration_min' ~ '^[0-9]+([.][0-9]+)?$'
+                   THEN NULLIF((a.metadata->>'duration_min')::numeric, 0) END,
+              (SELECT MAX((c.samples->-1->>'t_sec')::numeric) / 60 FROM mn_affect_curve c
+                WHERE c.meeting_id::text = m.id::text AND c.samples->-1->>'t_sec' ~ '^[0-9]+([.][0-9]+)?$')
+            ) AS duration_min,
             COALESCE(array_agg(DISTINCT s.name) FILTER (WHERE s.name IS NOT NULL), '{}') AS scopes
        FROM v_mn_meeting m
+       LEFT JOIN assets a ON a.id::text = m.id::text
        LEFT JOIN mn_scope_members sm ON sm.meeting_id::text = m.id::text
        LEFT JOIN mn_scopes s ON s.id = sm.scope_id
-      WHERE m.workspace_id = $1::uuid
+      WHERE ${businessMeeting('m')} AND m.workspace_id = $1::uuid
         AND m.meeting_date > $2::timestamptz - make_interval(weeks => $3::int)
         AND m.meeting_date <= $2::timestamptz
-      GROUP BY m.id, m.title, m.meeting_date
+      GROUP BY m.id, m.title, m.meeting_date, a.metadata
       ORDER BY m.meeting_date DESC
       LIMIT ${MAX_MEETINGS}`,
     [workspaceId, now, weeks],
@@ -49,6 +57,7 @@ export async function collectSayDoFacts(db: Db, workspaceId: string, opts: { wee
        JOIN v_mn_meeting om ON om.id::text = cf.meeting_id::text
        JOIN v_mn_meeting sm ON sm.id::text = r.src_id::text
       WHERE r.workspace_id = $1::uuid AND r.rel = 'validates' AND r.status IN ('active', 'proposed')
+        AND ${businessMeeting('om')} AND ${businessMeeting('sm')}
         AND sm.meeting_date > om.meeting_date
       ORDER BY (r.status = 'active') DESC, sm.meeting_date DESC
       LIMIT 20`,
@@ -62,7 +71,7 @@ export async function collectSayDoFacts(db: Db, workspaceId: string, opts: { wee
   return {
     windowWeeks: weeks,
     lines: lines.rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, description: r.description })),
-    meetings: meetings.rows.map((r) => ({ id: r.id, title: r.title, date: day(r.meeting_date), scopes: r.scopes ?? [] })),
+    meetings: meetings.rows.map((r) => ({ id: r.id, title: r.title, date: day(r.meeting_date), scopes: r.scopes ?? [], durationMin: Number(r.duration_min) || null })),
     overturned: overturned.rows.map((r) => ({
       counterfactualId: r.cf_id,
       rejectedPath: r.rejected_path,
@@ -117,8 +126,8 @@ export async function runSayDoAudit(
   args: { workspaceId: string; runId?: string | null; force?: boolean; weeks?: number; now?: Date },
 ): Promise<{ ok: boolean; result: any; error?: string }> {
   const facts = await collectSayDoFacts(deps.db, args.workspaceId, { weeks: args.weeks, now: args.now });
-  if (facts.lines.length === 0) return { ok: false, result: null, error: '[say-do] 没有战略线，无法对账' };
-  if (facts.meetings.length === 0) return { ok: false, result: null, error: '[say-do] 窗口内没有会议' };
+  if (facts.lines.length === 0) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '没有战略线，无法对账' } };
+  if (facts.meetings.length === 0) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '窗口内没有会议' } };
   const memberHash = sayDoMemberHash(facts);
   if (!args.force) {
     const prev = await deps.db.query(

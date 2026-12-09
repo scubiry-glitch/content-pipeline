@@ -2,7 +2,9 @@
 // 来源: 07-archive/会议纪要 (20260501)/world-shell.jsx
 // 路由感知改造: 模式 (external/internal) 与子 tab (meetings/library/ceo/brain) 由 URL path 驱动
 
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import './_tokens.css';
 import { PersonDrawerProvider } from './shared/PersonDrawerProvider';
 import { PersonDrawer } from './shared/PersonDrawer';
@@ -36,6 +38,19 @@ const MODE_DEFAULTS = {
 } as const;
 
 export function WorldShell() {
+  const { currentWorkspace } = useAuth();
+  const workspaceId = currentWorkspace?.id;
+  const previous = useRef(workspaceId);
+  const [, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const changed = previous.current && previous.current !== workspaceId;
+    previous.current = workspaceId;
+    if (changed) setSearchParams(params => {
+      const next = new URLSearchParams(params);
+      for (const key of ['scopeId', 'scopes', 'axes']) next.delete(key);
+      return next;
+    }, { replace: true });
+  }, [workspaceId, setSearchParams]);
   const navigate = useNavigate();
   const { mode, extTab, intTab } = useModeFromPath();
   const isExternal = mode === 'external';
@@ -50,7 +65,7 @@ export function WorldShell() {
 
   return (
     <MockToggleProvider>
-    <PersonDrawerProvider>
+    <PersonDrawerProvider key={workspaceId}>
     <PersonDrawer />
     <MockToggleBar />
     <div

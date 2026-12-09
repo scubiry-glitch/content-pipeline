@@ -151,6 +151,7 @@ export interface BatchTriageInput {
   scopeId?: string | null;
   limit?: number;
   dryRun?: boolean;
+  candidateIds?: string[];
   note?: string | null;
 }
 
@@ -161,6 +162,7 @@ export interface BatchTriageResult {
   matched: number;
   updated: number;
   updatedIds: string[];
+  candidateIds?: string[];
 }
 
 /**
@@ -182,23 +184,33 @@ export async function batchTriageCommitments(
   const dryRun = input.dryRun === true;
   const scopeIds = input.scopeId ? [input.scopeId] : null;
 
+  if (input.candidateIds !== undefined && (!Array.isArray(input.candidateIds) || input.candidateIds.length > 200 ||
+      !input.candidateIds.every(id => typeof id === 'string'))) {
+    throw new CommitmentStatusError('INVALID_STATUS', '无效的归档候选清单');
+  }
   const extraWhere =
     mode === 'archive_placeholder_owners'
-      ? `AND (c.owner_name IS NULL OR trim(c.owner_name) = '' OR c.owner_name ~ '^(说话人|Speaker|未知|匿名|待定|挂名|待确认|机主|全团队|双方)')`
+      ? `AND c.person_id IS NULL AND (NULLIF(trim(c.owner_name), '') IS NULL OR trim(c.owner_name) ~* '^(说话人[ _-]*[0-9A-Za-z]*|Speaker[ _-]*[0-9A-Za-z]*|未知|匿名|待定|挂名|待确认|机主|全团队|双方)$')`
       : '';
 
+  // Imports can create old commitments today. Date historical cleanup from the originating meeting.
+  const historical = mode === 'archive_placeholder_owners';
+  const ageColumn = historical ? 'COALESCE(origin.meeting_date, c.created_at)' : 'c.created_at';
   const cand = await db.query(
     `SELECT c.id::text AS id
        FROM v_commitment_ledger c
+       ${historical ? 'LEFT JOIN v_mn_meeting origin ON origin.id::text = c.meeting_id::text AND origin.workspace_id = c.workspace_id' : ''}
+       ${dryRun ? '' : 'JOIN mn_commitments locked ON locked.id = c.id AND locked.updated_at IS NOT DISTINCT FROM c.updated_at'}
       WHERE c.workspace_id = $1::uuid
         AND ($2::uuid[] IS NULL OR c.scope_ids && $2::uuid[])
         AND c.state IN ('on_track', 'at_risk', 'slipped')
         AND c.due_at IS NULL
-        AND c.created_at < NOW() - make_interval(days => $3::int)
+        AND ${ageColumn} < NOW() - make_interval(days => $3::int)
+        AND ($5::text[] IS NULL OR c.id::text = ANY($5::text[]))
         ${extraWhere}
-      ORDER BY c.created_at ASC
-      LIMIT $4`,
-    [workspaceId, scopeIds, olderThanDays, limit],
+      ORDER BY ${ageColumn} ASC, c.id
+      LIMIT $4 ${dryRun ? '' : 'FOR UPDATE OF locked SKIP LOCKED'}`,
+    [workspaceId, scopeIds, olderThanDays, limit, input.candidateIds ?? null],
   );
 
   const ids = (cand.rows ?? []).map((r: any) => String(r.id)).filter(Boolean);
@@ -210,6 +222,7 @@ export async function batchTriageCommitments(
       matched: ids.length,
       updated: 0,
       updatedIds: [],
+      candidateIds: ids,
     };
   }
 

@@ -104,6 +104,7 @@ export function createWarRoomRouter(engine: CeoEngine): FastifyPluginAsync {
         scopeId?: string | null;
         sourceSparkId?: string | null;
         seedBranches?: unknown;
+        start?: boolean;
       };
       if (!body.topicText || body.topicText.trim().length < 4) {
         reply.code(400);
@@ -117,6 +118,14 @@ export function createWarRoomRouter(engine: CeoEngine): FastifyPluginAsync {
           seedBranches: body.seedBranches,
           createdBy: 'system',
         });
+        if (body.start === true) {
+          try {
+            const started = await startSandboxRun(engine.deps, created.id);
+            return { ...created, status: 'running', generated_run_id: started.runId };
+          } catch {
+            return { ...created, startError: '推演主题已保存，入队失败。可在详情页重新启动。' };
+          }
+        }
         return created;
       } catch (e) {
         reply.code(400);

@@ -1,6 +1,8 @@
 // Boardroom · 口径一致性审查：拉简报 + L3 决策沿革 + 董事高频关切 + 逾期承诺 → 确定性发现 → 1 次模型审查 → 入库
 // 纯计算在 consistency.ts。每次最多 1 次模型调用；输入指纹不变则 0 次。
 
+import { businessMeeting } from '../meetingEvidence.js';
+import { planningDay as day } from '../../planning/calendar.js';
 import type { CeoEngineDeps } from '../../types.js';
 import {
   buildConsistencyAudit,
@@ -13,7 +15,6 @@ import {
 
 interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }
 
-const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : '');
 
 function extractTocTitles(toc: unknown): string[] {
   if (!Array.isArray(toc)) return [];
@@ -39,7 +40,7 @@ export async function collectConsistencyFacts(db: Db, workspaceId: string): Prom
          FROM v_decision_lineage d
          JOIN v_mn_meeting m ON m.id::text = d.meeting_id::text
          LEFT JOIN v_decision_lineage d2 ON d2.id = d.superseded_by
-        WHERE d.workspace_id = $1::uuid AND (d.is_current IS FALSE OR d.superseded_by IS NOT NULL)
+        WHERE ${businessMeeting('m')} AND d.workspace_id = $1::uuid AND (d.is_current IS FALSE OR d.superseded_by IS NOT NULL)
         ORDER BY m.meeting_date DESC LIMIT 12`,
       [workspaceId],
     ),
@@ -48,7 +49,7 @@ export async function collectConsistencyFacts(db: Db, workspaceId: string): Prom
               m.id::text AS meeting_id, COALESCE(m.title, '') AS meeting_title, m.meeting_date
          FROM v_decision_lineage d
          JOIN v_mn_meeting m ON m.id::text = d.meeting_id::text
-        WHERE d.workspace_id = $1::uuid AND d.is_current IS TRUE
+        WHERE ${businessMeeting('m')} AND d.workspace_id = $1::uuid AND d.is_current IS TRUE
           AND m.meeting_date > NOW() - INTERVAL '90 days'
         ORDER BY m.meeting_date DESC LIMIT 30`,
       [workspaceId],
@@ -71,7 +72,7 @@ export async function collectConsistencyFacts(db: Db, workspaceId: string): Prom
               c.meeting_id::text AS meeting_id, COALESCE(m.title, '') AS meeting_title, m.meeting_date
          FROM v_commitment_ledger c
          LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
-        WHERE c.workspace_id = $1::uuid AND c.status IN ('late', 'at_risk')
+        WHERE ${businessMeeting('m')} AND c.workspace_id = $1::uuid AND c.status IN ('late', 'at_risk')
         ORDER BY c.overdue_days DESC NULLS LAST LIMIT 10`,
       [workspaceId],
     ),
@@ -135,7 +136,7 @@ export async function runConsistencyCheck(
 ): Promise<{ ok: boolean; result: any; error?: string }> {
   const facts = await collectConsistencyFacts(deps.db, args.workspaceId);
   if (facts.repeatedConcerns.length === 0 && facts.recentDecisions.length === 0 && !facts.latestBrief) {
-    return { ok: false, result: null, error: '[boardroom-consistency] 缺少简报、决策或董事关切数据' };
+    return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '缺少简报、决策或董事关切数据' } };
   }
 
   const memberHash = consistencyMemberHash(facts);

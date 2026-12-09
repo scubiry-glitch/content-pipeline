@@ -25,6 +25,7 @@ export interface RoomPulseItem {
   axis: string;
   featureName: string;
   rowId: string | null;
+  inputHint?: string;
   headline: string | null;
   topQuestion: string | null;
   findingCount: number;
@@ -162,6 +163,18 @@ export async function getRoomsPulse(
   FLAGSHIP_ROOM_SPECS.forEach((spec, idx) => {
     rooms[spec.room] = extractRoomPulse(spec, latestRows[idx], prismByKey[spec.prismKey] ?? null);
   });
+
+  if (workspaceId) {
+    const latest = await db.query(
+      `SELECT DISTINCT ON(axis) axis,metadata->'ceoResult' AS result FROM mn_runs
+        WHERE module='ceo' AND workspace_id=$1 AND axis=ANY($2::text[]) AND state='succeeded'
+        ORDER BY axis,created_at DESC,id DESC`, [workspaceId, FLAGSHIP_ROOM_SPECS.map(s => s.axis)]
+    ).catch(() => ({ rows: [] }));
+    for (const spec of FLAGSHIP_ROOM_SPECS) {
+      const result = latest.rows.find(r => r.axis === spec.axis)?.result;
+      if (result?.reason === 'missing_inputs') rooms[spec.room].inputHint = result.message;
+    }
+  }
 
   return {
     generatedAt: now.toISOString(),

@@ -1,3 +1,4 @@
+import { RoomDetails } from '../_shared/RoomHeroShared';
 // Tower 房间 · 协调 主壳
 // 6 个 block (深绿色主题)
 // 来源: 07-archive/会议纪要 (20260501)/tower.html
@@ -188,36 +189,38 @@ export function Tower() {
           margin: '0 auto',
         }}
       >
-        <Block num="⓪ delay shape" title="拖延的形状 · 逾期不是随机的" meta="规则统计 + 1 次归因 · 每周自动" spanFull>
+        <Block num="⓪ delay shape" title="拖延的形状 · 逾期不是随机的" meta="根据承诺账本 · 每周更新" spanFull>
           <DelayShape />
         </Block>
 
-        <Block num={`${mark.kanban} commitment kanban`} title="承诺看板 · 谁欠谁什么" meta="默认近 60 天活跃 · 支持就地办结/排期/作废" spanFull>
-          <PlanningTriageLink />
-          <CommitmentKanban onChanged={loadTower} />
-        </Block>
-
-        <Block num={`${mark.blocker} blocker radar`} title="卡点雷达 · 超期/无人接" meta={`${(dash?.topBlockers.length ?? (forceMock ? BLOCKERS.length : 0))} 个红点`}>
-          <BlockerList items={dash?.topBlockers ?? (forceMock ? BLOCKERS.map((b) => ({ name: b.name, days: parseInt(b.days), text: b.text, warn: !!b.warn })) : [])} />
-        </Block>
-
-        <Block num={`${mark.post} post-meeting card`} title="会后 10 分钟卡 · 上次未关闭项" meta={postMeeting?.last_meeting?.title ?? (forceMock ? POST_MEETING.title : '近期无会议')}>
-          <PostMeetingCard api={postMeeting} forceMock={forceMock} />
-        </Block>
-
-        <Block num={`${mark.pulse} rhythm pulse`} title="节奏脉搏 · 这周对吗" meta="滚动 8 周">
-          <RhythmPulse />
-        </Block>
-
-        {mark.deficit && (
-          <Block num={`${mark.deficit} deficit alert`} title="透支预警 · 个人精力预算" meta="本周 · 估算（未接日历）">
-            <DeficitAlert />
+        <RoomDetails label="承诺看板与团队节奏">
+          <Block num={`${mark.kanban} commitment kanban`} title="承诺看板 · 谁欠谁什么" meta="默认近 60 天活跃 · 支持就地办结/排期/作废" spanFull>
+            <PlanningTriageLink />
+            <CommitmentKanban onChanged={loadTower} />
           </Block>
-        )}
 
-        <Block num={`${mark.rhythms} rhythms`} title="节奏视图" meta={showTime ? '团队 / 个人 双 tab' : '团队'} spanFull>
-          <RhythmsTabs showPersonal={showTime} />
-        </Block>
+          <Block num={`${mark.blocker} blocker radar`} title="卡点雷达 · 超期/无人接" meta={`${(dash?.topBlockers.length ?? (forceMock ? BLOCKERS.length : 0))} 个红点`}>
+            <BlockerList items={dash?.topBlockers ?? (forceMock ? BLOCKERS.map((b) => ({ name: b.name, days: parseInt(b.days), text: b.text, warn: !!b.warn })) : [])} />
+          </Block>
+
+          <Block num={`${mark.post} post-meeting card`} title="会后 10 分钟卡 · 上次未关闭项" meta={postMeeting?.last_meeting?.title ?? (forceMock ? POST_MEETING.title : '近期无会议')}>
+            <PostMeetingCard api={postMeeting} forceMock={forceMock} />
+          </Block>
+
+          <Block num={`${mark.pulse} rhythm pulse`} title="节奏脉搏 · 这周对吗" meta="滚动 8 周">
+            <RhythmPulse />
+          </Block>
+
+          {mark.deficit && (
+            <Block num={`${mark.deficit} deficit alert`} title="透支预警 · 个人精力预算" meta="本周 · 估算（未接日历）">
+              <DeficitAlert />
+            </Block>
+          )}
+
+          <Block num={`${mark.rhythms} rhythms`} title="节奏视图" meta={showTime ? '团队 / 个人 双 tab' : '团队'} spanFull>
+            <RhythmsTabs showPersonal={showTime} />
+          </Block>
+        </RoomDetails>
       </main>
     </div>
   );

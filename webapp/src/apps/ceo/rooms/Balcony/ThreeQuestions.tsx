@@ -1,9 +1,11 @@
+import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 // Balcony · 三个问题（CEO 房间标志 AI 功能 P5-6）
 // 基于你的发言、异常沉默、反复重提的问题、往周反思与自我承诺，只问你 3 个苏格拉底式问题，不给答案。
 // 数据：GET /api/v1/ceo/balcony/three-questions
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { RoomAgendaAction, MeetingEvidence } from '../_shared/RoomHeroShared';
 import { EmptyHint } from '../_shared/DataState';
 
 interface Evidence { meetingId: string; title: string; date: string; note?: string }
@@ -43,7 +45,6 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
   const navigate = useNavigate();
   const [audit, setAudit] = useState<ThreeQuestionsAuditView | null>(null);
   const [loading, setLoading] = useState(true);
-  const [queued, setQueued] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -62,33 +63,13 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
   }, [onAuditLoaded]);
   useEffect(load, [load]);
 
-  const rerun = async () => {
-    setQueued(true);
-    try {
-      await fetch('/api/v1/ceo/balcony/three-questions/run', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }),
-      });
-      window.setTimeout(() => { load(); setQueued(false); }, 25_000);
-    } catch {
-      setQueued(false);
-    }
-  };
-
-  const rerunBtn = (
-    <button
-      onClick={rerun}
-      disabled={queued}
-      style={{ border: `1px solid rgba(217,184,142,0.5)`, background: 'rgba(217,184,142,0.06)', color: GOLD, padding: '5px 12px', borderRadius: 4, fontSize: 12, cursor: queued ? 'default' : 'pointer', opacity: queued ? 0.6 : 1 }}
-    >
-      {queued ? '静心整理中…' : '重新提问'}
-    </button>
-  );
+  const rerunBtn = <EnqueueRunButton axis="balcony-three-questions" endpoint="/api/v1/ceo/balcony/three-questions/run" scopeKind="library" metadata={{ force: true }} label="重新提问" productName="三个问题" onCompleted={load} />;
 
   if (loading && !audit) return <EmptyHint>加载中…</EmptyHint>;
   if (!audit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, textAlign: 'left' }}>
-        <EmptyHint>本周的三个问题尚未生成。每周自动生成，也可以现在触发。</EmptyHint>
+        <EmptyHint>暂无三个问题报告。需要本工作区的个人发言、重提问题或承诺。</EmptyHint>
         {rerunBtn}
       </div>
     );
@@ -101,6 +82,11 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
           “{audit.headline}”
         </div>
       )}
+
+      <div className="ceo-hero-actions">
+        {audit.headline && <RoomAgendaAction slug="balcony" generatedAt={audit.generatedAt} />}
+        {rerunBtn}
+      </div>
 
       {audit.questions.map((q, i) => {
         const isSelected = selectedIndex === i;
@@ -170,20 +156,7 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
           {audit.observations.map((obs, idx) => (
             <div key={idx} style={{ marginBottom: 8 }}>
               <div style={{ fontSize: 12.5, color: 'rgba(232,220,196,0.82)', lineHeight: 1.55 }}>{obs.text}</div>
-              {obs.evidence.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 5 }}>
-                  {obs.evidence.map((e, eIdx) => (
-                    <button
-                      key={`${e.meetingId}-${eIdx}`}
-                      onClick={() => navigate(`/meeting/${e.meetingId}/a`)}
-                      title={e.note ? `${e.title}\n${e.note}` : e.title}
-                      style={{ border: '1px solid rgba(217,184,142,0.28)', background: 'rgba(217,184,142,0.05)', color: GOLD, borderRadius: 3, padding: '1px 7px', fontSize: 11, cursor: 'pointer', maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    >
-                      {e.date.slice(5)} {e.title}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <MeetingEvidence evidence={obs.evidence} />
             </div>
           ))}
         </div>
@@ -193,7 +166,7 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
         <span>
           {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 生成 · 只问不答
         </span>
-        {rerunBtn}
+
       </div>
     </div>
   );

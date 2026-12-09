@@ -65,16 +65,16 @@ export function SandboxList() {
       const res = await fetch('/api/v1/ceo/war-room/sandbox', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topicText: topicInput.trim() }),
+        body: JSON.stringify({ start: true, topicText: topicInput.trim() }),
       });
       if (!res.ok) {
         setError(`${res.status} ${res.statusText}`);
         return;
       }
-      const data = (await res.json()) as SandboxRow;
+      const data = (await res.json()) as SandboxRow & { startError?: string };
       setShowModal(false);
       setTopicInput('');
-      nav(`/ceo/internal/ceo/war-room/sandbox/${data.id}`);
+      nav(`/ceo/internal/ceo/war-room/sandbox/${data.id}`, { state: { startError: data.startError } });
     } catch (e) {
       setError((e as Error).message);
     } finally {

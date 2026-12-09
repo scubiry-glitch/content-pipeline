@@ -20,6 +20,7 @@ interface StrategicLineRow {
   alignment_score: number | null;
   status: string;
   description: string | null;
+  editable: boolean;
 }
 
 export async function listStrategicLines(
@@ -39,7 +40,8 @@ export async function listStrategicLines(
   }
   params.push(workspaceId);
   where.push(wsFilterClause(params.length));
-  const sql = `SELECT id::text, scope_id::text, name, kind, alignment_score, status, description
+  const sql = `SELECT id::text, scope_id::text, name, kind, alignment_score, status, description,
+                      COALESCE(workspace_id = $${params.length}::uuid, false) AS editable
                  FROM ceo_strategic_lines
                 WHERE ${where.join(' AND ')}
                 ORDER BY kind, name`;
@@ -775,7 +777,7 @@ export async function triggerMainlineReclassification(
   let attentionRefreshed = false;
   let sayDoRunId: string | null = null;
   try {
-    await refreshAttentionForActiveScopes(deps);
+    await refreshAttentionForActiveScopes(deps, workspaceId);
     attentionRefreshed = true;
   } catch {
     /* 非致命：保持主线写入成功 */
@@ -808,9 +810,14 @@ export async function createStrategicLine(
     status?: string;
     metadata?: Record<string, any>;
     skipReclassify?: boolean;
+    requestId?: string;
   },
 ): Promise<{ ok: boolean; id?: string; sayDoRunId?: string | null; error?: string }> {
-  if (!body.name) return { ok: false, error: 'name required' };
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  if (!name) return { ok: false, error: '请输入战略线名称。' };
+  if (body.requestId != null && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.requestId)) {
+    return { ok: false, error: '添加请求无效，请刷新后重试。' };
+  }
   if (!body.kind || !STRATEGIC_KINDS.includes(body.kind)) {
     return { ok: false, error: 'kind must be main|branch|drift' };
   }
@@ -818,24 +825,33 @@ export async function createStrategicLine(
     return { ok: false, error: 'status must be active|paused|retired' };
   }
   // 写入必须有归属 ws — admin/api-key (workspaceId=null) 写入路径不允许 (会触发 NOT NULL)
-  if (!workspaceId) return { ok: false, error: 'workspace required for write' };
+  if (!workspaceId) return { ok: false, error: '请先选择工作区，再维护战略线。' };
   const score = body.alignmentScore != null ? Math.max(0, Math.min(1, body.alignmentScore)) : null;
   const r = await deps.db.query(
     `INSERT INTO ceo_strategic_lines
-       (scope_id, name, kind, alignment_score, status, description, metadata, workspace_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       (scope_id, name, kind, alignment_score, status, description, metadata, workspace_id, id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::uuid, gen_random_uuid()))
+     ON CONFLICT (id) DO NOTHING
      RETURNING id::text`,
     [
       body.scopeId ?? null,
-      body.name,
+      name,
       body.kind,
       score,
       body.status ?? 'active',
       body.description ?? null,
       body.metadata ?? {},
       workspaceId,
+      body.requestId ?? null,
     ],
   );
+  if (!r.rows.length) {
+    const existing = await deps.db.query(
+      'SELECT id::text FROM ceo_strategic_lines WHERE id = $1::uuid AND workspace_id = $2::uuid AND name = $3 AND kind = $4',
+      [body.requestId, workspaceId, name, body.kind],
+    );
+    return existing.rows.length ? { ok: true, id: existing.rows[0].id } : { ok: false, error: '添加请求已过期，请刷新后重试。' };
+  }
   let sayDoRunId: string | null = null;
   if (!body.skipReclassify) {
     const re = await triggerMainlineReclassification(deps, workspaceId);
@@ -852,7 +868,7 @@ export async function promoteToMainline(
 ): Promise<{ ok: boolean; id?: string; created?: boolean; sayDoRunId?: string | null; error?: string }> {
   const name = (body.name ?? '').trim();
   if (!name) return { ok: false, error: 'name required' };
-  if (!workspaceId) return { ok: false, error: 'workspace required for write' };
+  if (!workspaceId) return { ok: false, error: '请先选择工作区，再维护战略线。' };
 
   // 若未传 scopeId，按项目名自动关联 mn_scopes
   let scopeId = body.scopeId ?? null;
@@ -893,7 +909,7 @@ export async function promoteToMainline(
     const ins = await deps.db.query(
       `INSERT INTO ceo_strategic_lines
          (scope_id, name, kind, alignment_score, status, description, metadata, workspace_id)
-       VALUES ($1::uuid, $2, 'main', 0.8, 'active', $3, $4::jsonb, $5::uuid)
+       VALUES ($1::uuid, $2, 'main', NULL, 'active', $3, $4::jsonb, $5::uuid)
        RETURNING id::text`,
       [
         scopeId,
@@ -927,6 +943,27 @@ export async function archiveStrategicLine(
   if (r.rows.length === 0) return { ok: false, error: 'not found' };
   const re = await triggerMainlineReclassification(deps, workspaceId ?? r.rows[0].ws_id ?? null);
   return { ok: true, sayDoRunId: re.sayDoRunId };
+}
+
+/** Only archive selected, still-active mainlines with zero meetings in the latest workspace audit. */
+export async function archiveInactiveMainlines(deps: CeoEngineDeps, workspaceId: string, ids: string[]) {
+  const result = await deps.db.query(
+    `WITH latest AS (
+       SELECT payload FROM ceo_say_do_audits WHERE workspace_id = $1::uuid
+        ORDER BY generated_at DESC LIMIT 1
+     )
+     UPDATE ceo_strategic_lines l SET status = 'retired', updated_at = NOW()
+      WHERE l.workspace_id = $1::uuid AND l.status = 'active' AND l.kind = 'main'
+        AND l.id::text = ANY($2::text[])
+        AND EXISTS (
+          SELECT 1 FROM latest, jsonb_array_elements(latest.payload->'lines') line
+           WHERE line->>'id' = l.id::text AND line->>'kind' = 'main' AND line->>'meetings' = '0'
+        )
+      RETURNING l.id`,
+    [workspaceId, ids],
+  );
+  if (result.rows.length) await triggerMainlineReclassification(deps, workspaceId);
+  return { ok: true, archived: result.rows.length };
 }
 
 /** 恢复一条已归档战略线（status='active'），并自动重分类会议 */

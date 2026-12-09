@@ -8,6 +8,7 @@ import { ceoWorkspaceGuard } from '../../workspaceGuard.js';
 import {
   getBalconyDashboard,
   listReflections,
+  enqueueReflectionPrompt,
   upsertReflection,
   getTimeRoi,
   getRoiTrend,
@@ -69,6 +70,13 @@ export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/reflections', async (request) => {
       const { userId, weekStart } = (request.query ?? {}) as { userId?: string; weekStart?: string };
       return listReflections(engine.deps, { userId, weekStart, workspaceId: currentWorkspaceId(request) });
+    });
+
+    fastify.post<{ Params: { id: string } }>('/reflections/:id/prompt', async (request, reply) => {
+      const ws = currentWorkspaceId(request);
+      if (!ws) return reply.code(400).send({ error: '请先选择工作区' });
+      const r = await enqueueReflectionPrompt(engine.deps, ws, request.params.id);
+      return r.ok ? r : reply.code(404).send(r);
     });
 
     fastify.post('/reflections', async (request, reply) => {

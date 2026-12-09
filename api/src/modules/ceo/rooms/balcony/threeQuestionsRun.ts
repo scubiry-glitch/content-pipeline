@@ -1,9 +1,10 @@
 // Balcony · 三个问题：采集个人发言/沉默、反复重提问题、往周反思与自我承诺 → 确定性观察 → 苏格拉底式提问（含口径校验+重试）→ 入库
 // 纯计算与口径校验在 threeQuestions.ts。每次最多 1 次模型调用（校验不通过时带反馈重试 1 次）；输入指纹不变则 0 次。
 
+import { businessMeeting } from '../meetingEvidence.js';
 import type { CeoEngineDeps } from '../../types.js';
 import { getCeoIdentity } from '../../shared/identity.js';
-import { planningPeriod } from '../../planning/calendar.js';
+import { planningDay as day, planningPeriod } from '../../planning/calendar.js';
 import {
   buildThreeQuestionsAudit,
   dedupeReRaisedQuestions,
@@ -18,7 +19,6 @@ import {
 
 interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }
 
-const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : '');
 
 export async function collectThreeQuestionsFacts(
   db: Db,
@@ -43,7 +43,7 @@ export async function collectThreeQuestionsFacts(
                   m.id::text AS meeting_id, COALESCE(m.title, '') AS meeting_title, m.meeting_date
              FROM mn_speech_quality sq
              JOIN v_mn_meeting m ON m.id::text = sq.meeting_id::text
-            WHERE sq.workspace_id = $1::uuid AND sq.person_id = $2::uuid
+            WHERE ${businessMeeting('m')} AND sq.workspace_id = $1::uuid AND sq.person_id = $2::uuid
               AND m.meeting_date > $3::timestamptz - make_interval(days => $4::int)
             ORDER BY m.meeting_date DESC LIMIT 30`,
           [workspaceId, ownerId, nowIso, days],
@@ -55,7 +55,7 @@ export async function collectThreeQuestionsFacts(
                   COALESCE(s.anomaly_score, 0)::float AS anomaly_score
              FROM mn_silence_signals s
              JOIN v_mn_meeting m ON m.id::text = s.meeting_id::text
-            WHERE s.workspace_id = $1::uuid AND s.person_id = $2::uuid
+            WHERE ${businessMeeting('m')} AND s.workspace_id = $1::uuid AND s.person_id = $2::uuid
               AND m.meeting_date > $3::timestamptz - make_interval(days => $4::int)
             ORDER BY s.anomaly_score DESC NULLS LAST, m.meeting_date DESC LIMIT 10`,
           [workspaceId, ownerId, nowIso, days],
@@ -66,7 +66,7 @@ export async function collectThreeQuestionsFacts(
               q.last_meeting::text AS meeting_id, COALESCE(m.title, '') AS meeting_title, m.meeting_date
          FROM v_question_ledger q
          LEFT JOIN v_mn_meeting m ON m.id::text = q.last_meeting::text
-        WHERE q.workspace_id = $1::uuid AND q.status <> 'resolved' AND COALESCE(q.times_raised, 1) >= 2
+        WHERE ${businessMeeting('m')} AND q.workspace_id = $1::uuid AND q.status <> 'resolved' AND COALESCE(q.times_raised, 1) >= 2
         ORDER BY q.times_raised DESC, q.updated_at DESC LIMIT 25`,
       [workspaceId],
     ),
@@ -77,7 +77,7 @@ export async function collectThreeQuestionsFacts(
               c.meeting_id::text AS meeting_id, COALESCE(m.title, '') AS meeting_title, m.meeting_date
          FROM v_commitment_ledger c
          LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
-        WHERE c.workspace_id = $1::uuid
+        WHERE ${businessMeeting('m')} AND c.workspace_id = $1::uuid
           AND ($2::uuid IS NULL OR c.person_id = $2::uuid OR c.owner_name = $3)
         ORDER BY COALESCE(m.meeting_date, c.created_at) DESC NULLS LAST LIMIT 800`,
       [workspaceId, ownerId, ownerName],
@@ -253,7 +253,7 @@ export async function runThreeQuestions(
     facts.selfCommitments.open === 0 &&
     (facts.previousReflections?.length ?? 0) === 0
   ) {
-    return { ok: false, result: null, error: '[balcony-three-questions] 缺少个人发言、重提问题或承诺数据' };
+    return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '缺少个人发言、重提问题或承诺数据' } };
   }
 
   const memberHash = threeQuestionsMemberHash(facts);

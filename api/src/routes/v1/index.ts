@@ -317,11 +317,12 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
         scopeId?: string | null;
         limit?: number;
         dryRun?: boolean;
+        candidateIds?: string[];
         note?: string | null;
       };
       try {
-        return await batchTriageCommitments(
-          db,
+        return await inPlanningWorkspace(workspaceId, tx => batchTriageCommitments(
+          tx,
           workspaceId,
           {
             mode: body.mode as any,
@@ -329,10 +330,11 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
             scopeId: body.scopeId ?? null,
             limit: body.limit,
             dryRun: body.dryRun === true,
+            candidateIds: body.candidateIds,
             note: body.note ?? null,
           },
           { actor: (request as any).auth?.user?.id ?? null },
-        );
+        ));
       } catch (e: any) {
         const status = e?.code === 'INVALID_STATUS' ? 400 : 500;
         return reply.code(status).send({ error: 'Batch Triage Failed', code: e?.code, message: e?.message ?? String(e) });

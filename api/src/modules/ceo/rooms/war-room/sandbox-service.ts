@@ -8,7 +8,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { CeoEngineDeps } from '../../types.js';
-import { enqueueCeoRun } from '../../pipelines/runQueue.js';
+import { resolveTargetWorker } from '../../../run-routing/index.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
 
 export type SandboxStatus = 'pending' | 'running' | 'completed' | 'failed' | 'archived';
@@ -95,7 +95,7 @@ export async function createSandboxRun(
       payload.scopeId ?? null,
       payload.topicText,
       payload.sourceSparkId ?? null,
-      JSON.stringify(payload.seedBranches ?? defaultSeedBranches(payload.topicText)),
+      JSON.stringify(payload.seedBranches ?? []),
       payload.createdBy ?? 'system',
       workspaceId,
     ],
@@ -114,44 +114,23 @@ export async function startSandboxRun(
   sandboxId: string,
 ): Promise<{ sandboxId: string; runId: string }> {
   const sandbox = await getSandboxRun(deps, sandboxId);
-  if (!sandbox) throw new Error(`Sandbox run ${sandboxId} not found`);
-  if (sandbox.status === 'running' && sandbox.generated_run_id) {
-    return { sandboxId, runId: sandbox.generated_run_id };
-  }
+  if (!sandbox) throw new Error('Sandbox not found');
+  const worker = await resolveTargetWorker(deps.db, { module: 'ceo', axis: 'warroom-sandbox', scopeId: sandbox.scope_id, model: null, workerHint: null });
+  const runId = randomUUID();
+  const started = await deps.db.query(
+    `WITH claimed AS (
+       UPDATE ceo_sandbox_runs SET status = 'running', generated_run_id = $2::text
+        WHERE id = $1::uuid AND status IN ('pending','completed','failed')
+        RETURNING workspace_id, scope_id
+     ) INSERT INTO mn_runs (id,module,axis,scope_kind,scope_id,workspace_id,state,triggered_by,preset,sub_dims,metadata,target_worker)
+       SELECT $2::uuid,'ceo','warroom-sandbox',CASE WHEN scope_id IS NULL THEN 'library' ELSE 'project' END,
+              scope_id,workspace_id,'queued','manual','lite','{}',jsonb_build_object('sandboxId',$1::text),$3
+         FROM claimed RETURNING id`, [sandboxId, runId, worker]);
+  if (started.rows.length) return { sandboxId, runId };
+  const current = await getSandboxRun(deps, sandboxId);
+  if (current?.status === 'running' && current.generated_run_id) return { sandboxId, runId: current.generated_run_id };
+  throw new Error('当前状态无法启动推演');
 
-  // mn_runs 必须落到和 sandbox 一致的 workspace_id, 否则 ceoWorkspaceGuard
-  // 在 SSE/详情查询时跨 ws 兜不住, 前端拿到 404
-  const wsRow = await deps.db.query(
-    `SELECT workspace_id::text AS workspace_id FROM ceo_sandbox_runs WHERE id = $1::uuid`,
-    [sandboxId],
-  );
-  const sandboxWsId = (wsRow.rows[0]?.workspace_id as string | undefined) ?? null;
-
-  const enq = await enqueueCeoRun(deps, {
-    axis: 'warroom-sandbox',
-    scopeId: sandbox.scope_id,
-    workspaceId: sandboxWsId,
-    metadata: {
-      kind: 'g3-sandbox', // legacy kind 兼容 handleG3Sandbox 内部判断
-      sandboxId,
-      topicText: sandbox.topic_text,
-      sourceSparkId: sandbox.source_spark_id,
-      currentStep: 'queued',
-    },
-  });
-
-  if (!enq.ok || !enq.runId) {
-    throw new Error('Failed to enqueue sandbox run');
-  }
-
-  await deps.db.query(
-    `UPDATE ceo_sandbox_runs
-        SET status = 'running', generated_run_id = $1
-      WHERE id = $2::uuid`,
-    [enq.runId, sandboxId],
-  );
-
-  return { sandboxId, runId: enq.runId };
 }
 
 /**
@@ -205,15 +184,16 @@ export async function archiveSandboxRun(
 }
 
 function coerceRow(row: any): SandboxRun {
+  const legacyStub = row.status === 'completed' && (/\(stub\)/i.test(JSON.stringify(row.evaluation)) || JSON.stringify(row.branches)?.includes('[stub]'));
   return {
     id: row.id,
     scope_id: row.scope_id ?? null,
     topic_text: row.topic_text,
     source_spark_id: row.source_spark_id ?? null,
-    status: row.status as SandboxStatus,
-    branches: typeof row.branches === 'string' ? JSON.parse(row.branches) : row.branches ?? [],
+    status: legacyStub ? 'failed' : row.status as SandboxStatus,
+    branches: legacyStub ? [] : typeof row.branches === 'string' ? JSON.parse(row.branches) : row.branches ?? [],
     evaluation:
-      row.evaluation == null
+      legacyStub || row.evaluation == null
         ? null
         : typeof row.evaluation === 'string'
         ? JSON.parse(row.evaluation)
@@ -229,18 +209,4 @@ function coerceRow(row: any): SandboxRun {
         ? row.completed_at.toISOString()
         : String(row.completed_at),
   };
-}
-
-function defaultSeedBranches(topic: string): unknown {
-  return [
-    {
-      id: 'r0',
-      label: topic,
-      options: [
-        { id: 'r0-a', label: '路径 A · 激进', confidence: 0, expected: '待推演', children: [] },
-        { id: 'r0-b', label: '路径 B · 折衷', confidence: 0, expected: '待推演', children: [] },
-        { id: 'r0-c', label: '路径 C · 保守', confidence: 0, expected: '待推演', children: [] },
-      ],
-    },
-  ];
 }
