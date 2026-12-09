@@ -37,6 +37,12 @@ export interface ResearchRoutesOptions {
 }
 export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesOptions) {
   const tx = opts.tx ?? withWorkspaceTx;
+  // 正式投递在 NOBYPASSRLS 角色下执行，保证 FORCE RLS 真实生效（deliver() 用此校验隔离）。
+  const deliveryTx: Tx = (ws, fn) =>
+    withWorkspaceTx(ws, async (client) => {
+      await client.query('SET LOCAL ROLE research_app');
+      return fn(client);
+    });
   app.addHook('preHandler', opts.authorize ?? authenticate);
   app.addHook('preHandler', async (req) => {
     session(req);
@@ -173,7 +179,7 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
   app.post('/runs/:id/send', async (req) => {
     const { ws, actor } = session(req);
     const p = z.object({ confirmed: z.boolean() }).parse(req.body);
-    return deliver(tx, ws, pid(req), { ...actor, confirmed: p.confirmed });
+    return deliver(deliveryTx, ws, pid(req), { ...actor, confirmed: p.confirmed });
   });
   app.post('/runs/:id/reconcile', async (req) => {
     const { ws, actor } = session(req, true);
@@ -190,7 +196,7 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
         stop = startResearchWorker(
           { tx },
           async () => (await query('SELECT id FROM workspaces')).rows.map((r) => String(r.id)),
-          (ws) => deliverReady(tx, ws),
+          (ws) => deliverReady(deliveryTx, ws),
         );
     });
     app.addHook('onClose', async () => stop?.());

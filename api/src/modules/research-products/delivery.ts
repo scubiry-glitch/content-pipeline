@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { evaluateEgressGate } from '../../kernel/egress/gate.js';
 import { fail } from './contracts.js';
-import { getProduct, getRun, requireIsolatedDeliveryRole, type DB, type Tx } from './store.js';
+import { getProduct, getRun, requireIsolatedDeliveryRole, type DB, type Run, type Tx } from './store.js';
 
 export type FileSender = (input: {
   account: string;
@@ -9,6 +9,12 @@ export type FileSender = (input: {
   id: string;
   name: string;
   bytes: Buffer;
+}) => Promise<string>;
+export type CardSender = (input: {
+  account: string;
+  chat: string;
+  id: string;
+  card: Record<string, unknown>;
 }) => Promise<string>;
 class FeishuRejection extends Error {}
 async function checked(response: Response) {
@@ -26,10 +32,19 @@ async function checked(response: Response) {
   }
   return value;
 }
-export const sendFile: FileSender = async ({ account, chat, id, name, bytes }) => {
+// 账号专属凭证优先；未配置时回退共享飞书应用（与 CEO 每日推送同一应用）。
+function feishuCredentials(account: string) {
   const prefix = 'RESEARCH_FEISHU_' + account.toUpperCase().replaceAll('-', '_');
-  const appId = process.env[prefix + '_APP_ID'],
-    secret = process.env[prefix + '_APP_SECRET'];
+  const appId =
+    process.env[prefix + '_APP_ID'] ?? process.env.FEISHU_APP_ID ?? process.env.LARK_APP_ID;
+  const secret =
+    process.env[prefix + '_APP_SECRET'] ??
+    process.env.FEISHU_APP_SECRET ??
+    process.env.LARK_APP_SECRET;
+  return { appId, secret };
+}
+export const sendFile: FileSender = async ({ account, chat, id, name, bytes }) => {
+  const { appId, secret } = feishuCredentials(account);
   if (!appId || !secret) throw new FeishuRejection('该账号缺少飞书凭证');
   const base = 'https://open.feishu.cn/open-apis';
   const json = { 'Content-Type': 'application/json' };
@@ -68,12 +83,162 @@ export const sendFile: FileSender = async ({ account, chat, id, name, bytes }) =
   if (!sent.data?.message_id) throw new Error('飞书缺少消息回执');
   return sent.data.message_id;
 };
+export const sendCard: CardSender = async ({ account, chat, id, card }) => {
+  const { appId, secret } = feishuCredentials(account);
+  if (!appId || !secret) throw new FeishuRejection('该账号缺少飞书凭证');
+  const base = 'https://open.feishu.cn/open-apis';
+  const json = { 'Content-Type': 'application/json' };
+  const signal = () => AbortSignal.timeout(30000);
+  const token = await checked(
+    await fetch(base + '/auth/v3/tenant_access_token/internal', {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ app_id: appId, app_secret: secret }),
+      signal: signal(),
+    }),
+  );
+  if (!token.tenant_access_token) throw new FeishuRejection('未取得账号令牌');
+  const sent = await checked(
+    await fetch(base + '/im/v1/messages?receive_id_type=chat_id', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token.tenant_access_token, ...json },
+      body: JSON.stringify({
+        receive_id: chat,
+        msg_type: 'interactive',
+        content: JSON.stringify(card.card ?? card),
+        uuid: id,
+      }),
+      signal: signal(),
+    }),
+  );
+  if (!sent.data?.message_id) throw new FeishuRejection('卡片发送未取得回执');
+  return sent.data.message_id;
+};
+
+const KIND_LABELS: Record<Run['kind'], string> = { topics: '选题单', daily: '日报', study: '专题' };
+function clip(s: unknown, n: number) {
+  const t = String(s ?? '').trim();
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+}
+/** 本期速览卡片：PDF 正本发出后跟随推送；只读 result，不引入新密级。 */
+const TIER_ICONS: Record<string, string> = { 当期高热: '🔥', 加速趋势: '📈', 前瞻: '🔭' };
+
+export function issueCard(run: Run, workspaceName?: string | null): Record<string, unknown> {
+  const result = run.result ?? {};
+  const elements: Array<Record<string, unknown>> = [];
+  let note = '';
+  let template = 'blue';
+  let icon = '📊';
+  if (run.kind === 'daily') {
+    if (result.dateNote) elements.push({ tag: 'div', text: { tag: 'lark_md', content: clip(result.dateNote, 120) } });
+    const keyData = (result.keyData ?? []).slice(0, 4);
+    if (keyData.length)
+      elements.push({
+        tag: 'div',
+        fields: keyData.map((k: { label: string; value: string }) => ({
+          is_short: true,
+          text: { tag: 'lark_md', content: '**' + clip(k.label, 24) + '**\\n' + clip(k.value, 36) },
+        })),
+      });
+    for (const s of (result.sections ?? []).slice(0, 4)) {
+      elements.push({ tag: 'hr' });
+      const items = (s.items ?? [])
+        .slice(0, 3)
+        .map((i: { title: string; fact: string; interpretation?: string }) =>
+          '- **' + clip(i.title, 40) + '**：' + clip(i.interpretation ?? i.fact, 110),
+        );
+      elements.push({
+        tag: 'div',
+        text: { tag: 'lark_md', content: ['**▍' + clip(s.title, 40) + '**', ...items].join('\n') },
+      });
+    }
+    const insights = (result.insights ?? []).slice(0, 3);
+    if (insights.length) {
+      elements.push({ tag: 'hr' });
+      elements.push({
+        tag: 'div',
+        text: {
+          tag: 'lark_md',
+          content: ['**💡 对我行启示**', ...insights.map((i: { text: string }, n: number) => n + 1 + '. ' + clip(i.text, 120))].join('\n'),
+        },
+      });
+    }
+    note = '证据快照 ' + (run.input.evidence ?? []).length + ' 条';
+    if (result.gaps?.length) note += ' · 待核缺口 ' + result.gaps.length + ' 项';
+  } else if (run.kind === 'topics') {
+    template = 'violet';
+    icon = '🧭';
+    const topics = (result.topics ?? []).slice(0, 3);
+    topics.forEach((t: { tier: string; title: string; mechanism: string; responsible?: string; action?: string }, idx: number) => {
+      if (idx) elements.push({ tag: 'hr' });
+      elements.push({
+        tag: 'div',
+        text: {
+          tag: 'lark_md',
+          content:
+            '**' + (TIER_ICONS[t.tier] ?? '📌') + ' ' + clip(t.tier, 8) + '｜' + clip(t.title, 60) + '**\n' + clip(t.mechanism, 110),
+        },
+      });
+      elements.push({
+        tag: 'div',
+        fields: [
+          { is_short: true, text: { tag: 'lark_md', content: '**责任部门**\n' + clip(t.responsible ?? '—', 30) } },
+          { is_short: true, text: { tag: 'lark_md', content: '**行动与验证**\n' + clip(t.action ?? '—', 30) } },
+        ],
+      });
+    });
+    if (result.rejected?.length)
+      elements.push({
+        tag: 'note',
+        elements: [{ tag: 'plain_text', content: '另有 ' + result.rejected.length + ' 项候选继续观察，详见 PDF 附页' }],
+      });
+    note = '入选 ' + topics.length + ' 题 · 证据快照 ' + (run.input.evidence ?? []).length + ' 条';
+  } else {
+    template = 'turquoiseine';
+    icon = '📑';
+    const draft = result.draft;
+    if (draft?.title) elements.push({ tag: 'div', text: { tag: 'lark_md', content: '**' + clip(draft.title, 60) + '**' } });
+    if (draft?.summary?.text) elements.push({ tag: 'div', text: { tag: 'lark_md', content: clip(draft.summary.text, 200) } });
+    note = '蓝军评审 ' + (result.reviews ?? []).length + ' 轮 · 证据快照 ' + (run.input.evidence ?? []).length + ' 条';
+  }
+  if (!elements.length) elements.push({ tag: 'div', text: { tag: 'lark_md', content: '本期正文为空，请查看 PDF 归档。' } });
+  elements.push({ tag: 'hr' });
+  elements.push({ tag: 'note', elements: [{ tag: 'plain_text', content: note + ' · 密级：内部' }] });
+  const base = (process.env.APP_PUBLIC_BASE_URL ?? process.env.APP_BASE_URL ?? '').replace(/\/$/, '');
+  if (base)
+    elements.push({
+      tag: 'action',
+      actions: [
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '打开研究产品 →' },
+          type: 'primary',
+          url: base + '/kb/research-products',
+        },
+      ],
+    });
+  return {
+    msg_type: 'interactive',
+    card: {
+      config: { wide_screen_mode: true },
+      header: {
+        title: {
+          tag: 'plain_text',
+          content: icon + ' ' + (workspaceName || run.workspace_id) + ' · ' + KIND_LABELS[run.kind] + ' · ' + run.issue_date,
+        },
+        template,
+      },
+      elements,
+    },
+  };
+}
 export async function deliver(
   tx: Tx,
   ws: string,
   id: string,
   actor?: { id: string; role: string; confirmed: boolean },
   sender = sendFile,
+  cardSender: CardSender = sendCard,
 ) {
   const item = await tx(ws, async (db) => {
     await requireIsolatedDeliveryRole(db);
@@ -144,12 +309,24 @@ export async function deliver(
         [ws, id, current.account, current.chat],
       )
     ).rows[0];
+    // 工作区显示名仅用于卡片标题；research_app 角色可能无 workspaces 权限（测试库无 name 列）。
+    // 必须用 SAVEPOINT 隔离失败，否则权限错误会把整个投递事务置于 aborted，COMMIT 被静默降级为 ROLLBACK。
+    let workspaceName: string | null = null;
+    try {
+      await db.query('SAVEPOINT workspace_name');
+      workspaceName =
+        ((await db.query('SELECT name FROM workspaces WHERE id=$1', [ws])).rows[0]?.name as string) ?? null;
+      await db.query('RELEASE SAVEPOINT workspace_name');
+    } catch {
+      await db.query('ROLLBACK TO SAVEPOINT workspace_name').catch(() => {});
+    }
     return {
       receipt: receipt.id as string,
       pdfs,
       account: current.account,
       chat: current.chat,
       filename: run.issue_date + '-' + run.kind + '-v' + run.version,
+      card: issueCard(run, workspaceName),
     } as const;
   });
   if ('existing' in item) return item.existing;
@@ -181,7 +358,32 @@ export async function deliver(
       [ws, item.receipt, messageId],
     ),
   );
-  return { state: 'delivered', message_id: messageId };
+  // PDF 正本送达后跟随推送本期速览卡片；卡片失败不影响投递结论，只记录待查。
+  let cardMessageId: string | null = null,
+    cardError: string | null = null;
+  try {
+    cardMessageId = await cardSender({
+      account: item.account,
+      chat: item.chat,
+      id: item.receipt + '-card',
+      card: item.card,
+    });
+  } catch (e) {
+    cardError = (e instanceof FeishuRejection ? '飞书拒绝：' : '发送未确认：') + (e instanceof Error ? e.message : String(e));
+  }
+  await tx(ws, (db) =>
+    db.query('UPDATE research_runs SET decisions=decisions||$3::jsonb WHERE workspace_id=$1 AND id=$2', [
+      ws,
+      id,
+      JSON.stringify([{ stage: 'delivery', cardMessageId, cardError, at: new Date().toISOString() }]),
+    ]),
+  ).catch(() => undefined);
+  return {
+    state: 'delivered',
+    message_id: messageId,
+    cardMessageId,
+    ...(cardError ? { cardError } : {}),
+  };
 }
 export async function reconcile(
   db: DB,
