@@ -109,19 +109,23 @@ export function StorylineDetailView({
   const analysisFirst = analysisSectionOfTab(activeTab);
   const analysisOrder: StorylineAnalysisSection[] = analysisFirst
     ? [analysisFirst, ...(['fiveW2H', 'consensus', 'factCheck'] as const).filter((k) => k !== analysisFirst)]
-    : ['fiveW2H', 'consensus', 'factCheck'];
-  const orderedMembers = sortStorylineMembersByTime(detail.members);
+    : (['fiveW2H', 'consensus', 'factCheck'] as const).filter((k) => k !== analysisFirst);
+  // 成员不带 at 时（/storylines/:key 接口不返回日期）用 richDetail 的日期补齐，脊线与成员表共用
+  const mergedMembers = useMemo(
+    () => mergeMemberDates(detail.members, richDetail?.members),
+    [detail.members, richDetail],
+  );
+  const spineDetail = useMemo(
+    () => (richDetail ? { ...detail, members: mergedMembers } : detail),
+    [detail, mergedMembers, richDetail],
+  );
+  const orderedMembers = sortStorylineMembersByTime(mergedMembers);
   const docMembers = orderedMembers.filter((m) => m.kind === 'document');
   const unifiedEdges = useMemo(
     () => unifyCausalEdges(causalityEdges, richDetail?.causality?.edges),
     [causalityEdges, richDetail],
   );
   const unifiedStages = useMemo(() => unifyStages(richDetail?.causality?.steps), [richDetail]);
-  // 脊线按日期排期；/storylines/:key 的成员不带 at，用 richDetail 的日期补齐（旧视图的 buildMemberLookup 语义）
-  const spineDetail = useMemo(
-    () => (richDetail ? { ...detail, members: mergeMemberDates(detail.members, richDetail.members) } : detail),
-    [detail, richDetail],
-  );
   // 只把 warn 级 flag 当异常；info/muted 级的颜色隐含即可
   const warnFlags = detail.flags.filter((f) => DIAGNOSTIC_BY_KEY[f]?.tone === 'warn');
   const otherFlags = detail.flags.filter((f) => DIAGNOSTIC_BY_KEY[f]?.tone !== 'warn');
@@ -448,9 +452,9 @@ export function StorylineDetailView({
       {/* 3. 证据成员 */}
       {activeGroup === 'members' && (
         <section style={cardStyle}>
-          <h2 style={{ fontSize: 15, margin: '0 0 12px' }}>证据成员（{detail.members.length}）</h2>
+          <h2 style={{ fontSize: 15, margin: '0 0 12px' }}>证据成员（{mergedMembers.length}）</h2>
           {memberAdderSlot}
-          {detail.members.length === 0 ? (
+          {mergedMembers.length === 0 ? (
             <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>暂无成员节点。</div>
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
@@ -463,7 +467,7 @@ export function StorylineDetailView({
                 </tr>
               </thead>
               <tbody>
-                {detail.members.map((m) => {
+                {mergedMembers.map((m) => {
                   const rowKey = `${m.kind}:${m.id}`;
                   const hovered = hoverRow === rowKey;
                   return (
