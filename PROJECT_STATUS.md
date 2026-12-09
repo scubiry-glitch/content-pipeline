@@ -12,7 +12,7 @@
 | 线 | 计划 | 进度 | 当前 | 下一个 |
 |---|---|---|---|---|
 | 产品主线 | [ADR-006](03-architecture/ADR/006-execution-plan.md) | [进度](03-architecture/ADR/006-execution-progress.md) | Phase 5 | 待用户：P1.9 L2 抽样、P3.4 规划页实际使用、P5.4 连续 3 天 QC 记录；P5.5 旧引擎退役待确认 |
-| 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | Phase 0 完成 | G1.1 路由盘点（🧑）/ G1.3 私有数据出库（🔒） |
+| 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | Phase 1 | 待用户确认 G1.1 路由清单 → G1.2 补认证；G1.3 私有数据出库可并行 |
 | 租户隔离 | [隔离线](03-architecture/ADR/006-tenancy-track.md) | 同 ADR-006 进度文件 | 未开始 | T1；**第二个真实用户 / 私有部署之前必须完成** |
 
 每完成一个 ADR-007 Phase，回到 ADR-006 推进一个待办 goal。
@@ -38,7 +38,7 @@
 | 集成测试 | ✅ 只认 `TEST_DATABASE_URL`，与单元测试分开（ADR-007 G0.3）；Docker 脚本未在有 Docker 的机器上实测 |
 | 租户隔离 | ❌ 应用以超级用户连库，RLS 被绕过，70 张表有缺口 |
 | 私有数据 | ❌ git 跟踪 `data/content-wiki` 5,817 个文件、`uploads/` 17 个（ADR-007 G1.3） |
-| 未认证路由 | ❌ 约 12 个路由文件无认证（ADR-007 G1.1 / G1.2） |
+| 未认证路由 | ❌ 793 条中 178 条无认证、42 条前端在用（[盘点](03-architecture/route-auth-inventory.md)，待确认后 G1.2 补齐） |
 | 规模 | api 17.2 万行，webapp 14.9 万行；49 个文件超 400 行 |
 
 完整盘点见 [ADR-007 §1](03-architecture/ADR/007-engineering-closure.md#1-上下文2026-12-09-架构盘点基线)。
@@ -47,8 +47,9 @@
 
 1. ADR-006：staged 是否 / 何时切为默认模式（P1.9）；30 条 L2 关系人工标注。
 2. ADR-006：是否实际使用规划页一周并记录用时（P3.4）。
-3. ADR-007：是否冻结新功能，直到主链路被真实使用。
-4. ADR-007：`data/content-wiki`、`uploads/` 是否重写 git 历史（G1.3 时确认）。
+3. ADR-007：[路由认证清单](03-architecture/route-auth-inventory.md) 178 条逐组确认（加认证 / 保持公开 / 随组下线）。
+4. ADR-007：是否冻结新功能，直到主链路被真实使用。
+5. ADR-007：`data/content-wiki`、`uploads/` 是否重写 git 历史（G1.3 时确认）。
 
 ---
 *维护：Phase 完成或状态变化时更新。*
