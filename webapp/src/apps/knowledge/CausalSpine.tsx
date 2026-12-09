@@ -198,11 +198,12 @@ export function CausalSpine({
     [ordered],
   );
 
+  // 行号覆盖全部成员：未记录日期的成员也参与长程跳连与行内标记计算
   const rowIndex = useMemo(() => {
     const map = new Map<string, number>();
-    dated.forEach((m, i) => map.set(`${m.kind}:${m.id}`, i));
+    ordered.forEach((m, i) => map.set(`${m.kind}:${m.id}`, i));
     return map;
-  }, [dated]);
+  }, [ordered]);
 
   const inEdges = useMemo(() => {
     const map = new Map<string, ClassifiedCausalEdge[]>();
@@ -273,10 +274,10 @@ export function CausalSpine({
         out.push({ type: 'stage', index: stageIdx });
         lastStage = stageIdx;
       }
-      out.push({ type: 'member', member: m, index });
+      out.push({ type: 'member', member: m, index: rowIndex.get(`${m.kind}:${m.id}`) ?? index });
     });
     return out;
-  }, [dated, stageOfMember]);
+  }, [dated, stageOfMember, rowIndex]);
 
   const handoffs = richDetail?.handoffs ?? [];
   // relatedLines 只有共有来源数、没有间隔天数，无法呈现「线A → 线B · +N天」，不渲染
@@ -286,7 +287,10 @@ export function CausalSpine({
     rowRefs.current.get(key)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
+  // 因果链需要 ≥2 条带日期的证据；这只影响因果区，不影响时间线本身
   const showGuide = dated.length < 2;
+  // 一条带日期的都没有时，未记录日期的成员直接展开，否则时间线会是空的
+  const undatedExpanded = undatedOpen || dated.length === 0;
 
   /** 行内结构标记：汇入 / 长程汇入 / 分叉 / 自身相邻出边 */
   const renderMarks = (key: string, rowIdx: number) => {
@@ -643,29 +647,31 @@ export function CausalSpine({
         </section>
       )}
 
-      {/* 2. 脊线 */}
-      <section style={cardStyle} aria-label="时间线与因果">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 8,
-            marginBottom: 14,
-          }}
-        >
-          <h2 style={{ fontSize: 15, margin: 0 }}>按时间演进（{dated.length} 条）</h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: 'var(--kb-ink-3)' }}>
-              {(['meeting_question', 'document', 'discussion'] as const).map((k) => (
-                <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: KIND_DOT_COLOR[k], display: 'inline-block' }} />
-                  {formatPivotCellLabel('nodeType', k)}
-                </span>
-              ))}
-            </div>
-            {onNameStages && stages.length > 0 && (
+      {/* 因果区空态：只占因果位，不吃掉时间线 */}
+      {!hasTopology && showGuide && (
+        <section style={cardStyle} aria-label="因果链速读">
+          <div style={{ fontSize: 12, color: 'var(--kb-ink-3)', marginBottom: 6 }}>因果链速读</div>
+          <div style={{ color: 'var(--kb-ink-3)', fontSize: 13 }}>
+            需要 ≥2 条带日期的证据才能推断因果链。
+          </div>
+        </section>
+      )}
+
+      {/* 线内时间推进：阶段列表（不依赖成员是否有日期） */}
+      {stages.length > 0 && (
+        <section style={cardStyle} aria-label="线内时间推进">
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              marginBottom: 12,
+            }}
+          >
+            <h2 style={{ fontSize: 15, margin: 0 }}>线内时间推进（{stages.length} 个阶段）</h2>
+            {onNameStages && (
               <button
                 type="button"
                 disabled={stagesBusy}
@@ -684,17 +690,101 @@ export function CausalSpine({
               </button>
             )}
           </div>
+          {stagesNote && (
+            <div role="status" style={{ fontSize: 12.5, color: 'var(--kb-ink-3)', marginBottom: 10 }}>
+              {stagesNote}
+            </div>
+          )}
+          <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {stages.map((stage, idx) => {
+              const model = modelStages?.[idx];
+              const name = model?.name ?? stage.name;
+              const summary = model?.summary ?? stage.summary;
+              return (
+                <li
+                  key={`stage-${idx}-${stage.at ?? ''}`}
+                  style={{
+                    borderLeft: '3px solid var(--kb-accent)',
+                    paddingLeft: 12,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--kb-ink)' }}>
+                      {name || `第 ${idx + 1} 阶段`}
+                    </span>
+                    <span style={{ fontSize: 12, color: 'var(--kb-ink-3)' }}>
+                      第 {idx + 1} 阶段 · {stage.at ? ym(stage.at) : '日期未记录'}
+                    </span>
+                  </div>
+                  {summary && (
+                    <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--kb-ink-2)' }}>{summary}</div>
+                  )}
+                  {stage.eventIds.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      {stage.eventIds.map((raw) => {
+                        const ref = resolveNode(raw, lookup);
+                        const cross = ref.crossLine;
+                        const chip: React.CSSProperties = {
+                          fontSize: 12,
+                          padding: '2px 9px',
+                          borderRadius: 999,
+                          border: '1px solid var(--kb-line)',
+                          background: 'var(--kb-surface-2)',
+                          color: cross ? 'var(--kb-ink-3)' : 'var(--kb-ink)',
+                          cursor: onOpenNode && ref.kind ? 'pointer' : 'default',
+                          textAlign: 'left',
+                        };
+                        const label = `${shortName(ref.title)}${cross ? ' · 跨线' : ''}`;
+                        return onOpenNode && ref.kind ? (
+                          <button key={raw} type="button" onClick={() => onOpenNode(ref.kind!, ref.id)} style={chip}>
+                            {label}
+                          </button>
+                        ) : (
+                          <span key={raw} style={chip}>
+                            {label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+
+      {/* 2. 脊线 */}
+      <section style={cardStyle} aria-label="时间线与因果">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginBottom: 14,
+          }}
+        >
+          <h2 style={{ fontSize: 15, margin: 0 }}>按时间演进（{ordered.length} 条）</h2>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: 'var(--kb-ink-3)' }}>
+            {(['meeting_question', 'document', 'discussion'] as const).map((k) => (
+              <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: KIND_DOT_COLOR[k], display: 'inline-block' }} />
+                {formatPivotCellLabel('nodeType', k)}
+              </span>
+            ))}
+          </div>
         </div>
 
-        {stagesNote && (
-          <div role="status" style={{ fontSize: 12.5, color: 'var(--kb-ink-3)', marginBottom: 10 }}>
-            {stagesNote}
-          </div>
-        )}
-
-        {showGuide ? (
+        {ordered.length === 0 ? (
+          <div style={{ color: 'var(--kb-ink-3)', fontSize: 13 }}>暂无成员时间记录。</div>
+        ) : dated.length === 0 ? (
           <div style={{ color: 'var(--kb-ink-3)', fontSize: 13 }}>
-            需要 ≥2 条带日期的证据才能推断因果链。
+            这些成员未记录日期，无法按时间排序，按原顺序列出。
           </div>
         ) : (
           <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' }}>
@@ -750,10 +840,10 @@ export function CausalSpine({
         )}
 
         {undated.length > 0 && (
-          <div style={{ marginTop: 12 }}>
+          <div style={{ marginTop: dated.length > 0 ? 12 : 10 }}>
             <button
               type="button"
-              aria-expanded={undatedOpen}
+              aria-expanded={undatedExpanded}
               onClick={() => setUndatedOpen((v) => !v)}
               style={{
                 background: 'none',
@@ -764,37 +854,18 @@ export function CausalSpine({
                 color: 'var(--kb-ink-3)',
               }}
             >
-              {undatedOpen ? '▾' : '▸'} {undated.length} 条未记录日期的素材
+              {undatedExpanded ? '▾' : '▸'} {undated.length} 条未记录日期的素材
             </button>
-            {undatedOpen && (
-              <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {undated.map((m) => (
-                  <li key={`${m.kind}:${m.id}`} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-                    <span
-                      title={formatPivotCellLabel('nodeType', m.kind)}
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: '50%',
-                        background: KIND_DOT_COLOR[m.kind] ?? 'var(--kb-accent)',
-                        display: 'inline-block',
-                        flexShrink: 0,
-                      }}
-                    />
-                    {onOpenNode ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenNode(m.kind, m.id)}
-                        style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent)', cursor: 'pointer', textAlign: 'left' }}
-                      >
-                        {m.title || m.id}
-                      </button>
-                    ) : (
-                      <span>{m.title || m.id}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
+            {undatedExpanded && (
+              <ol style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'flex', flexDirection: 'column' }}>
+                {undated.map((m, i) =>
+                  renderMemberRow(
+                    m,
+                    rowIndex.get(`${m.kind}:${m.id}`) ?? i,
+                    i === undated.length - 1,
+                  ),
+                )}
+              </ol>
             )}
           </div>
         )}
