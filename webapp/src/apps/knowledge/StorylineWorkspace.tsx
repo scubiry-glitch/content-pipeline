@@ -1,5 +1,5 @@
 // webapp/src/apps/knowledge/StorylineWorkspace.tsx
-// 故事线工作区（主从双栏）：左栏紧凑索引 + 右侧「线详情长卷 ⇄ 全库泳道」双视图（ADR-006 A3.4）
+// 故事线工作区（主从双栏）：左栏紧凑索引 + 右侧「线详情长卷 ⇄ 线泳道」双视图（ADR-006 A3.4）
 // 长卷 = 头部(what) → 脉络(how) → 分析(so what) → 证据(附录) 的单页叙事；完整编辑视图保留在 /kb/storylines/full/:id。
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -15,7 +15,7 @@ import {
 } from './storiesApi';
 import { CausalSpine } from './CausalSpine';
 import { StorylineIndexTree } from './StorylineIndexTree';
-import { StorylineLanes } from './StorylineLanes';
+import { StorylineLineLanes } from './StorylineLineLanes';
 import { StorylineAnalysisPanel } from './StorylineAnalysisPanel';
 import {
   mergeMemberDates,
@@ -279,16 +279,22 @@ export function StorylineWorkspace() {
       <main style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 10 }}>
           {viewBtn('detail', '线详情')}
-          {viewBtn('lanes', '全库泳道')}
+          {viewBtn('lanes', '泳道分析')}
           <span style={{ marginLeft: 'auto', fontSize: 11, color: INK3 }}>
             {cards.length > 0 ? `${cards.length} 条线 · ${cards.reduce((n, c) => n + c.memberCount, 0)} 份证据` : ''}
           </span>
         </div>
 
         {view === 'lanes' ? (
-          <div style={{ background: 'var(--kb-surface, #fff)', border: `1px solid ${LINE_SOFT}`, borderRadius: 8, padding: '12px 14px' }}>
-            <StorylineLanes cards={cards} onOpenStoryline={selectLine} />
-          </div>
+          detailLoading && !detail ? (
+            <div style={{ fontSize: 13, color: INK3 }}>加载线详情…</div>
+          ) : !detail ? (
+            <div style={{ fontSize: 13, color: INK3 }}>选择左侧故事线后查看泳道。</div>
+          ) : (
+            <div style={{ background: 'var(--kb-surface, #fff)', border: `1px solid ${LINE_SOFT}`, borderRadius: 8, padding: '12px 14px' }}>
+              <StorylineLineLanes label={detail.label} members={mergedMembers} />
+            </div>
+          )
         ) : detailError ? (
           <div role="alert" style={{ fontSize: 13, color: 'var(--kb-rose, #b91c1c)' }}>加载失败：{detailError}</div>
         ) : detailLoading && !detail ? (
