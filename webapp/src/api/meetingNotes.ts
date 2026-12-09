@@ -169,12 +169,14 @@ export interface PeopleMergeLogRow {
   target_name: string | null;
 }
 
-export interface ScopeSuggestion {
-  id: string;
-  meetingId: string;
+export interface SuggestionChoice {
+  id: string; meetingId: string; scopeId: string; kind: 'project' | 'client'; rank: number;
+}
+
+export interface ScopeSuggestion extends SuggestionChoice {
   meetingTitle: string | null;
+  meetingDate: string | null;
   scopeName: string;
-  kind: 'project' | 'client';
   reasons: { text: string }[];
 }
 
@@ -183,7 +185,13 @@ export const meetingNotesApi = {
   decideCandidate: (id: string, action: string, scopeId?: string) =>
     jpost(`/scope-candidates/${id}/decide`, {action, scopeId}),
   pendingSuggestions: (offset: number, signal: AbortSignal) =>
-    jget<{ items: ScopeSuggestion[]; meetings: number }>(`/scope-suggestions?limit=25&offset=${offset}`, signal),
+    jget<{ items: ScopeSuggestion[]; meetings: number; suggestions?: number }>(`/scope-suggestions?limit=25&offset=${offset}`, signal),
+  pendingSuggestionSelection: () => jget<{ items: SuggestionChoice[] }>('/scope-suggestions/selection'),
+  replacementScopes: (kind: SuggestionChoice['kind'], signal: AbortSignal) =>
+    jget<{ items: {id: string; name: string; parentName: string | null}[] }>(`/scope-suggestions/targets?kind=${kind}`, signal),
+  replaceSuggestion: (id: string, scopeId: string) => jpost(`/scope-suggestions/${id}/replace`, { scopeId }),
+  decideSuggestionBatch: (ids: string[], action: 'accept' | 'reject') =>
+    jpost<{processed: number; skipped: number}>('/scope-suggestions/batch', { ids, action }),
   decideSuggestion: (id: string, action: 'accept' | 'reject') =>
     jpost(`/scope-suggestions/${id}/${action}`),
   /**

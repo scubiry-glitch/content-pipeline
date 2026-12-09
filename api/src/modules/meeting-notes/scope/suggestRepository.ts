@@ -195,7 +195,7 @@ export async function listScopeSuggestions(db: SuggestDb, ws: string, f: ListFil
   let where = 'g.workspace_id = $1 AND g.state = $2';
   if (f.kind) where += ` AND g.scope_kind = $${params.push(f.kind)}`;
   if (f.meetingId) where += ` AND g.meeting_id = $${params.push(f.meetingId)}::uuid`;
-  const total = await db.query(`SELECT count(DISTINCT g.meeting_id)::int AS meetings FROM mn_scope_suggestions g WHERE ${where}`, params);
+  const total = await db.query(`SELECT count(DISTINCT g.meeting_id)::int AS meetings, count(*)::int AS suggestions FROM mn_scope_suggestions g WHERE ${where}`, params);
   const limit = params.push(f.limit);
   const offset = params.push(f.offset);
   const items = await db.query(
@@ -211,7 +211,36 @@ export async function listScopeSuggestions(db: SuggestDb, ws: string, f: ListFil
       LIMIT $${limit} OFFSET $${offset}`,
     params,
   );
-  return { meetings: total.rows[0]?.meetings ?? 0, items: items.rows };
+  return { meetings: total.rows[0]?.meetings ?? 0, suggestions: total.rows[0]?.suggestions ?? 0, items: items.rows };
+}
+
+export interface PendingChoice {
+  id: string;
+  meetingId: string;
+  scopeId: string;
+  kind: SuggestKind;
+  rank: number;
+}
+
+/** 跨页全选只读取审核所需的标识，提交时仍逐项校验待审状态。 */
+export async function pendingChoices(db: SuggestDb, ws: string, ids?: string[]): Promise<PendingChoice[]> {
+  const r = await db.query(
+    `SELECT id, meeting_id AS "meetingId", scope_id AS "scopeId", scope_kind AS kind, rank
+       FROM mn_scope_suggestions WHERE workspace_id = $1 AND state = 'pending'
+       ${ids ? 'AND id = ANY($2::uuid[])' : ''}
+      ORDER BY meeting_id, scope_kind, rank, id`, ids ? [ws, ids] : [ws],
+  );
+  return r.rows;
+}
+
+export async function replacementScopes(db: SuggestDb, ws: string, kind: SuggestKind) {
+  const r = await db.query(
+    `SELECT s.id, s.name, p.name AS "parentName" FROM mn_scopes s
+       LEFT JOIN mn_scopes p ON p.id=s.parent_scope_id AND p.workspace_id=s.workspace_id
+      WHERE s.workspace_id=$1 AND s.kind=$2 AND s.status='active'
+      ORDER BY p.name NULLS FIRST, s.name, s.id`, [ws, kind],
+  );
+  return r.rows;
 }
 
 type StatRow = { scope_kind: SuggestKind; state: string; rank: number; n: number };
@@ -246,17 +275,23 @@ export async function scopeSuggestionStats(db: SuggestDb, ws: string) {
 }
 
 export class SuggestionError extends Error {
-  constructor(public code: 'NOT_FOUND' | 'NOT_PENDING' | 'SCOPE_ARCHIVED', message: string) {
+  constructor(public code: 'NOT_FOUND' | 'NOT_PENDING' | 'SCOPE_ARCHIVED' | 'INVALID_TARGET' | 'PROJECT_CONFLICT', message: string) {
     super(message);
   }
 }
 
 async function findSuggestion(db: SuggestDb, ws: string, id: string) {
+  // 同一会议的确认、替换串行执行；本函数由调用方的工作区事务调用。
+  await db.query(
+    'SELECT pg_advisory_xact_lock(hashtextextended(meeting_id::text, 0)) FROM mn_scope_suggestions WHERE id=$1 AND workspace_id=$2',
+    [id, ws],
+  );
   const r = await db.query(
     `SELECT g.id::text AS id, g.meeting_id::text AS meeting_id, g.scope_id::text AS scope_id, g.scope_kind, g.state,
             s.status AS scope_status
-       FROM mn_scope_suggestions g JOIN mn_scopes s ON s.id = g.scope_id
-      WHERE g.id = $1 AND g.workspace_id = $2`,
+       FROM mn_scope_suggestions g JOIN mn_scopes s ON s.id=g.scope_id AND s.workspace_id=g.workspace_id
+       JOIN v_mn_meeting v ON v.id=g.meeting_id::text AND v.workspace_id=g.workspace_id
+      WHERE g.id = $1 AND g.workspace_id = $2 FOR UPDATE OF g`,
     [id, ws],
   );
   const row = r.rows[0];
@@ -280,21 +315,74 @@ export interface ScopeBinder {
   bindMeeting(scopeId: string, meetingId: string, opts: { boundBy?: string; reason?: string }): Promise<void>;
 }
 
+async function clearPendingProjects(db: SuggestDb, ws: string, meetingId: string) {
+  await db.query(
+    `DELETE FROM mn_scope_suggestions WHERE workspace_id=$1 AND meeting_id=$2 AND scope_kind='project' AND state='pending'`,
+    [ws, meetingId],
+  );
+}
+
+export async function replaceScopeSuggestion(
+  db: SuggestDb, scopes: ScopeBinder, ws: string, id: string, userId: string | null, targetId: string,
+) {
+  const s = await findSuggestion(db, ws, id);
+  const target = await db.query(
+    "SELECT id FROM mn_scopes WHERE id=$1 AND workspace_id=$2 AND kind=$3 AND status='active' FOR NO KEY UPDATE",
+    [targetId, ws, s.scope_kind],
+  );
+  if (!target.rows.length || targetId === s.scope_id)
+    throw new SuggestionError('INVALID_TARGET', '请选择当前工作区里另一个同类型的有效分组');
+
+  await scopes.bindMeeting(targetId, s.meeting_id, { boundBy: userId ?? undefined, reason: 'suggestion-replaced:' + id });
+  await markDecided(db, ws, id, 'rejected', userId);
+  // 用户选到另一条待审建议的目标时，该条建议也已得到人工确认。
+  await db.query(
+    `UPDATE mn_scope_suggestions SET state='accepted', decided_at=now(), decided_by=$4, updated_at=now()
+      WHERE workspace_id=$1 AND meeting_id=$2 AND scope_id=$3 AND state='pending'`,
+    [ws, s.meeting_id, targetId, userId],
+  );
+  if (s.scope_kind === 'project') await clearPendingProjects(db, ws, s.meeting_id);
+  return { id, meetingId: s.meeting_id, scopeId: targetId };
+}
+
 /** 采纳：按分组服务的规则绑定（项目替换、相关方追加）→ 记为已采纳 → 项目类清掉同场其他待定项目建议 */
 export async function acceptScopeSuggestion(db: SuggestDb, scopes: ScopeBinder, ws: string, id: string, userId: string | null) {
   const s = await findSuggestion(db, ws, id);
   if (s.scope_status !== 'active') throw new SuggestionError('SCOPE_ARCHIVED', '分组已归档');
   await scopes.bindMeeting(s.scope_id, s.meeting_id, { boundBy: userId ?? undefined, reason: 'suggestion-accepted' });
   const row = await markDecided(db, ws, id, 'accepted', userId);
-  if (s.scope_kind === 'project')
-    await db.query(
-      `DELETE FROM mn_scope_suggestions
-        WHERE workspace_id = $1 AND meeting_id = $2::uuid AND scope_kind = 'project' AND state = 'pending' AND id <> $3`,
-      [ws, s.meeting_id, id],
-    );
+  if (s.scope_kind === 'project') await clearPendingProjects(db, ws, s.meeting_id);
   return row;
 }
 
 export async function rejectScopeSuggestion(db: SuggestDb, ws: string, id: string, userId: string | null) {
   return markDecided(db, ws, id, 'rejected', userId);
+}
+
+export async function decideSuggestionBatch(
+  db: SuggestDb, scopes: ScopeBinder, ws: string, ids: string[], action: 'accept' | 'reject', userId: string | null,
+) {
+  if (action === 'reject') {
+    const result = await db.query(
+      `UPDATE mn_scope_suggestions SET state='rejected', decided_at=now(), decided_by=$3, updated_at=now()
+        WHERE workspace_id=$1 AND id = ANY($2::uuid[]) AND state='pending' RETURNING id`, [ws, ids, userId],
+    );
+    return { processed: result.rows.length, skipped: ids.length - result.rows.length };
+  }
+
+  const pending = await pendingChoices(db, ws, ids);
+  const projects = pending.filter(row => row.kind === 'project');
+  if (new Set(projects.map(row => row.meetingId)).size !== projects.length)
+    throw new SuggestionError('PROJECT_CONFLICT', '同一场会议只能采纳一个项目');
+  let processed = 0;
+  // pendingChoices 按会议 ID 排序，重叠批次按相同顺序加锁。
+  for (const row of pending) {
+    try {
+      await acceptScopeSuggestion(db, scopes, ws, row.id, userId);
+      processed++;
+    } catch (error) {
+      if (!(error instanceof SuggestionError)) throw error;
+    }
+  }
+  return { processed, skipped: ids.length - processed };
 }

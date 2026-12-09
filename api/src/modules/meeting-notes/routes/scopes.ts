@@ -8,12 +8,14 @@ import { authenticate } from '../../../middleware/auth.js';
 import { requireWorkspaceId, withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import {
   SuggestionError,
+  pendingChoices, replacementScopes, replaceScopeSuggestion, decideSuggestionBatch,
   acceptScopeSuggestion,
   listScopeSuggestions,
   rejectScopeSuggestion,
   scopeSuggestionStats,
 } from '../scope/suggestRepository.js';
 import { refreshWorkspaceSuggestions } from '../scope/suggestTriggers.js';
+import { ScopeService } from '../scope/scopeService.js';
 import { listCandidates, decideCandidate, verdict } from '../scope/candidates.js';
 import { UUID_RE, type MeetingNotesRouteCtx } from './context.js';
 
@@ -26,7 +28,7 @@ const listQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 const refreshBody = z.object({ meetingIds: z.array(uuid).min(1).max(500).optional() }).strict();
-const ERROR_STATUS: Record<string, number> = { NOT_FOUND: 404, NOT_PENDING: 409, SCOPE_ARCHIVED: 409 };
+const ERROR_STATUS: Record<string, number> = { NOT_FOUND: 404, NOT_PENDING: 409, SCOPE_ARCHIVED: 409, INVALID_TARGET: 422, PROJECT_CONFLICT: 409 };
 
 function fail(reply: FastifyReply, e: unknown) {
   if (e instanceof z.ZodError) return reply.status(400).send({ error: 'Bad Request', issues: e.issues });
@@ -36,6 +38,7 @@ function fail(reply: FastifyReply, e: unknown) {
 
 export function registerScopesRoutes(fastify: FastifyInstance, { engine }: MeetingNotesRouteCtx): void {
   const db = engine.deps.db;
+  const transaction = db.withWorkspace ?? withWorkspaceTx;
   const userOf = (id: unknown) => (typeof id === 'string' && UUID_RE.test(id) ? id : null);
 
   fastify.get('/scope-candidates', { preHandler: authenticate }, async (request, reply) => {
@@ -62,6 +65,42 @@ export function registerScopesRoutes(fastify: FastifyInstance, { engine }: Meeti
     } catch (e) {
       return fail(reply, e);
     }
+  });
+
+  fastify.get('/scope-suggestions/selection', { preHandler: authenticate }, async (request, reply) => {
+    const ws = requireWorkspaceId(request, reply);
+    if (!ws) return reply;
+    return { items: await pendingChoices(db, ws) };
+  });
+
+  fastify.get('/scope-suggestions/targets', { preHandler: authenticate }, async (request, reply) => {
+    const ws = requireWorkspaceId(request, reply);
+    if (!ws) return reply;
+    try {
+      const { kind } = z.object({ kind: z.enum(['project', 'client']) }).parse(request.query);
+      return { items: await replacementScopes(db, ws, kind) };
+    } catch (e) { return fail(reply, e); }
+  });
+
+  fastify.post('/scope-suggestions/batch', { preHandler: authenticate }, async (request, reply) => {
+    const ws = requireWorkspaceId(request, reply);
+    if (!ws) return reply;
+    try {
+      const { ids, action } = z.object({ ids: z.array(uuid).min(1).max(50), action: z.enum(['accept','reject']) }).strict().parse(request.body);
+      return await transaction(ws, tx => decideSuggestionBatch(tx, new ScopeService({ ...engine.deps, db: tx }),
+        ws, [...new Set(ids)], action, userOf(request.auth?.user?.id)));
+    } catch (e) { return fail(reply, e); }
+  });
+
+  fastify.post('/scope-suggestions/:id/replace', { preHandler: authenticate }, async (request, reply) => {
+    const ws = requireWorkspaceId(request, reply);
+    if (!ws) return reply;
+    try {
+      const id = uuid.parse((request.params as {id: string}).id);
+      const { scopeId } = z.object({ scopeId: uuid }).strict().parse(request.body);
+      return await transaction(ws, tx => replaceScopeSuggestion(tx, new ScopeService({ ...engine.deps, db: tx }),
+        ws, id, userOf(request.auth?.user?.id), scopeId));
+    } catch (e) { return fail(reply, e); }
   });
 
   fastify.get('/scope-suggestions/stats', { preHandler: authenticate }, async (request, reply) => {
@@ -91,7 +130,7 @@ export function registerScopesRoutes(fastify: FastifyInstance, { engine }: Meeti
         const user = userOf(request.auth?.user?.id);
         const suggestion =
           action === 'accept'
-            ? await acceptScopeSuggestion(db, engine.scopes, ws, id, user)
+            ? await transaction(ws, tx => acceptScopeSuggestion(tx, new ScopeService({ ...engine.deps, db: tx }), ws, id, user))
             : await rejectScopeSuggestion(db, ws, id, user);
         return { suggestion };
       } catch (e) {
