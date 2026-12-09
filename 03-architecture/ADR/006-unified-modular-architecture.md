@@ -414,6 +414,8 @@ kernel/registry/
 | R3 | 花名册迁入 `kernel/registry/entities`（单独写迁移计划） | `mn_people` 引用全部切换；`normalized_label` 仍用 `legacyNormalizeName`；合并 / 撤销行为不变 |
 | R4 | 故事线视图与接口切换到议题概念；QC 新维度 | `/api/v1` 故事线列表 / 详情带 ViewMeta；三轴切面可查 |
 
+具体运行入口、问题归线和旧主题分组迁移见[主题 scope、会议问题与故事线交接](./006-topic-scope-handoff.md)。
+
 ### 8.7 吸收 115 看板（99wiki 故事线站点）
 
 决定：在 App 2 边界内重写，不新建应用，不改 `ContentLibraryEngine.ts`；尽可能完整地吸收方法、人工配置和界面，管理者视角并入 CEO。完整清单、待定项和交付顺序见 [006-115-dashboard-absorption.md](./006-115-dashboard-absorption.md)。
