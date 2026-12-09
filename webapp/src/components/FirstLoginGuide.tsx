@@ -47,7 +47,7 @@ export function FirstLoginGuide() {
         <div style={iconStyle}>👋</div>
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: '#0f172a', marginBottom: 4 }}>
-            欢迎使用内容生产流水线，{user.name}！
+            欢迎使用 墨凡笔记，{user.name}！
           </div>
           <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.6 }}>
             你当前所在工作区:&nbsp;

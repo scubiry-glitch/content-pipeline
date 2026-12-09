@@ -59,7 +59,8 @@ export function Layout() {
               className="text-xl font-bold text-slate-900 dark:text-slate-50 tracking-tight font-headline hover:opacity-80 transition-opacity cursor-pointer bg-transparent border-0 p-0 text-left"
               style={{ margin: 0 }}
             >
-              Content Pipeline
+              墨凡笔记
+              <span className="ml-1.5 align-middle text-xs font-medium tracking-widest text-slate-400 dark:text-slate-500 uppercase">MemoFan</span>
             </button>
             <WorkspaceSwitcher />
           </div>
