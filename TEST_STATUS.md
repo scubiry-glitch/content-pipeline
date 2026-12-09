@@ -5,6 +5,27 @@
 
 ---
 
+## 故事线重整 2a（2026-12-10，`feat/kb-reorg-job`）
+
+`npx vitest run tests/unit`（api/）：215 文件 / 1612 passed。新增：
+- `storyline-reorg.test.ts`（14：成员原因分类；快照去重；进、出、移动；人工移出；新线与消失；拆分、收拢、多维度成员；同 id 不同类型不混；改名不算变化）。改实现前全红。
+- `storyline-reorg-job.test.ts`（9：首次只建基线；比对后写日志并替换快照；快照空但有历史不算基线；先加锁再读快照；预演不写；表缺失时预演照常、写入报错；日志读取；逐工作区容错；04:45 且上一轮没跑完时跳过）。改实现前全红。
+- `storyline-reorg-routes.test.ts`（4：手动触发按会话工作区、事件截断到 200；未选工作区 403；日志默认 7 天 500 条；参数越界 400）。
+
+其他测试：
+- `jobs/registry.test.ts` 加 `storyline-reorg`：先改测试，3 个红。
+- 顺带修复 `migrations-inventory`：main 上本来就失败，因为 `18fb415f` 新增 meeting-notes 049 时没同步 MIGRATIONS.md。
+
+检查：api tsc 0 错误，棘轮未超基线。
+
+活库验证：在单个事务里执行迁移 033（连跑两遍）和三次重整，然后回滚，库里没有留下任何表或数据。
+- 第一次只建基线：29 条线、1,573 条成员记录。
+- 人为改动快照后，记出 3 进、1 出、1 条线消失。
+- 第三次比对差异为 0。
+- 运行回执接受 `storyline_reorg`。
+
+DB 集成测试未跑（无测试库配置）。
+
 ## 上传即绑定分组（2026-12-10，`fix/upload-scope-bind`）
 
 `npx vitest run tests/unit/meeting-notes tests/unit/architecture`（api/）：85 文件 / 690 passed。新增 `upload-scope-binding.test.ts`（7：多个相关方加一个项目在分析入队之前全部绑定；不自动分析时也绑定；其他工作区的分组整单拒绝且不入库；两个项目拒绝；非法 id 拒绝；不选分组时行为不变；单个绑定失败只报告、不丢上传）。改实现前 6 个红。棘轮（console.* / `as any`）未超基线。api、webapp tsc 均 0 错误。DB 集成测试未跑。
