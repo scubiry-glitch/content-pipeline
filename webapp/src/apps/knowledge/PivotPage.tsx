@@ -135,6 +135,8 @@ function CapabilityPreset({
   const matrix = result?.data;
   const grid = useMemo(() => matrix && capabilityGrid(matrix, swapped), [matrix, swapped]);
   if (!matrix || !grid) return <Pending error={result?.error} />;
+  const hitCells = matrix.rows.flatMap((r) => r.cells).filter((c) => c.documentCount > 0);
+  const evidenceTotal = hitCells.reduce((n, c) => n + c.documentCount, 0);
   const project = params.get('project'),
     capability = params.get('capability');
   const selectedProject = matrix.projects.find((p) => p.key === project);
@@ -153,8 +155,22 @@ function CapabilityPreset({
   return (
     <>
       <p className="pivot-summary">
-        {matrix.rows.length} 个能力 · {matrix.projects.length} 个项目 · 空格 {matrix.holes} 个
-        {matrix.untaggedDocuments > 0 && ` · ${matrix.untaggedDocuments} 份项目文档未标注能力`}
+        本表共 {evidenceTotal} 份证据 · 命中 {hitCells.length} 格
+        {matrix.untaggedDocuments > 0 && (
+          <span
+            style={{
+              marginLeft: 8,
+              fontSize: 11,
+              padding: '1px 6px',
+              borderRadius: 999,
+              background: 'var(--kb-amber-soft, #fffbeb)',
+              color: 'var(--kb-amber, #b45309)',
+              border: '1px solid var(--kb-amber-soft, #fde68a)',
+            }}
+          >
+            {matrix.untaggedDocuments} 份文档未标注能力
+          </span>
+        )}
       </p>
       {!matrix.rows.length ? (
         <p role="status">当前工作区还没有能力节点。</p>
@@ -213,7 +229,7 @@ function StoryPivot({
     <>
       <div className="pivot-stats">
         <p className="pivot-summary">
-          来源配对 {pivot.pairCount} · 行列均有值 {pivot.countedPairs} · 筛选行列前合计 {pivot.grandTotal}
+          本表共 {pivot.grandTotal} 份证据 · 命中 {pivot.countedPairs} 格
         </p>
         <ViewMetaBar meta={result!.data!.meta} compact />
       </div>
