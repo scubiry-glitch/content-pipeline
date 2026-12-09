@@ -12,7 +12,7 @@
 | 线 | 计划 | 进度 | 当前 | 下一个 |
 |---|---|---|---|---|
 | 产品主线 | [ADR-006](03-architecture/ADR/006-execution-plan.md) | [进度](03-architecture/ADR/006-execution-progress.md) | Phase 5 | 待用户：P1.9 L2 抽样、P3.4 规划页实际使用、P5.4 连续 3 天 QC 记录；P5.5 旧引擎退役待确认 |
-| 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | Phase 0 | G0.2 CI 跑类型检查和单元测试 |
+| 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | Phase 0 完成 | G1.1 路由盘点（🧑）/ G1.3 私有数据出库（🔒） |
 | 租户隔离 | [隔离线](03-architecture/ADR/006-tenancy-track.md) | 同 ADR-006 进度文件 | 未开始 | T1；**第二个真实用户 / 私有部署之前必须完成** |
 
 每完成一个 ADR-007 Phase，回到 ADR-006 推进一个待办 goal。
@@ -33,9 +33,9 @@
 | 项 | 状态 |
 |---|---|
 | `tsc --noEmit`（api / webapp） | ✅ 通过 |
-| `tests/unit` | ✅ 196 文件 / 1455 用例通过（ADR-007 G0.1 已修复契约违规） |
-| CI | ⚠️ 只构建 Docker，不跑测试和 lint（ADR-007 G0.2） |
-| 集成测试 | ⚠️ 需本机开发库，未配置时报连接错误（ADR-007 G0.3） |
+| `tests/unit` | ✅ `npm test` 197 文件 / 1458 用例通过 |
+| CI | ✅ `ci.yml` 跑 tsc + tests/unit（ADR-007 G0.2；Actions 上的首次结果待 push 后确认） |
+| 集成测试 | ✅ 只认 `TEST_DATABASE_URL`，与单元测试分开（ADR-007 G0.3）；Docker 脚本未在有 Docker 的机器上实测 |
 | 租户隔离 | ❌ 应用以超级用户连库，RLS 被绕过，70 张表有缺口 |
 | 私有数据 | ❌ git 跟踪 `data/content-wiki` 5,817 个文件、`uploads/` 17 个（ADR-007 G1.3） |
 | 未认证路由 | ❌ 约 12 个路由文件无认证（ADR-007 G1.1 / G1.2） |
