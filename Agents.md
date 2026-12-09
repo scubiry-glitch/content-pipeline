@@ -38,8 +38,9 @@ cd api && pnpm dev               # API，默认端口 3006（PORT 可改）
 cd api && pnpm run worker:mn     # 会议分析 worker（不开 HTTP；MN_WORKER_ONLY=true）
 cd webapp && pnpm dev            # 前端，http://localhost:5173
 cd api && npx tsc --noEmit       # 类型检查（webapp 同理）
-cd api && npx vitest run tests/unit          # 单元测试，不需要数据库
-TEST_DATABASE_URL=... npx vitest run          # 集成测试需要真库（ADR-007 G0.3 落地中）
+cd api && npm test                            # 单元测试，不需要数据库
+cd api && npm run test:db:up                   # Docker 起一次性测试库
+TEST_DATABASE_URL=... npm run test:integration # 集成测试，只认这个变量；见 04-development/testing.md
 ```
 
 环境变量在 `api/.env`（模板 `api/.env.example`）。至少配置一个 LLM 的 key，否则 API 拒绝启动。启动时默认**不**跑全量迁移（`DB_AUTO_MIGRATE=true` 才跑）；会议、CEO、知识三个模块的幂等迁移每次启动都会执行。

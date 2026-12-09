@@ -39,11 +39,13 @@ cd api && pnpm run worker:mn      # 会议分析 worker（另开终端）
 ## 测试与检查
 
 ```bash
-cd api && npx tsc --noEmit && npx vitest run tests/unit     # 不需要数据库
+cd api && npx tsc --noEmit && npm test                           # 单元测试，不需要数据库
 cd webapp && npx tsc --noEmit -p tsconfig.app.json
 ```
 
 ## 文档
+
+- [04-development/testing.md](04-development/testing.md)：测试分层与如何起测试库
 
 - [Agents.md](Agents.md)：协作指南（结构、命令、规则）
 - [PROJECT_STATUS.md](PROJECT_STATUS.md)：当前状态
