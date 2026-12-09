@@ -82,6 +82,17 @@ function adaptToGroups(items: ApiConcern[]): RadarGroup[] {
   return groups.slice(0, 8);
 }
 
+/** 读取服务端返回的错误原因，避免界面只显示「更新失败」 */
+async function readServerError(res: Response): Promise<string> {
+  try {
+    const d = (await res.json()) as { error?: unknown; message?: unknown };
+    const detail = typeof d?.error === 'string' ? d.error : typeof d?.message === 'string' ? d.message : '';
+    return detail ? `：${detail}` : '';
+  } catch {
+    return '';
+  }
+}
+
 export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
   const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
@@ -98,6 +109,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
   const [newRole, setNewRole] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'err'>('ok');
 
   const load = useCallback(() => {
     if (forceMock || (propCards && propCards.length > 0)) return;
@@ -123,16 +135,18 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
     setBusyId(id);
     setNotice(null);
     try {
-      const res = await fetch(`/api/v1/ceo/boardroom/concerns/${encodeURIComponent(id)}`, {
+      const res = await fetch(`/api/v1/ceo/boardroom/concerns/${encodeURIComponent(id)}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
-      if (!res.ok) throw new Error('更新失败');
+      if (!res.ok) throw new Error(`更新失败（HTTP ${res.status}）${await readServerError(res)}`);
+      setNoticeTone('ok');
       setNotice(status === 'answered' ? '已标记该关切为「已回应」' : '已归档该关切');
       load();
       onChanged?.();
     } catch (e: any) {
+      setNoticeTone('err');
       setNotice(`操作失败：${e?.message ?? '请稍后重试'}`);
     } finally {
       setBusyId(null);
@@ -150,6 +164,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       });
       if (res.ok) {
         setEditingId(null);
+        setNoticeTone('ok');
         setNotice(`已更新董事「${editName.trim()}」`);
         load();
         onChanged?.();
@@ -171,6 +186,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       if (res.ok) {
         setNewName('');
         setNewRole('');
+        setNoticeTone('ok');
         setNotice(`已新增汇报对象「${newName.trim()}」`);
         load();
         onChanged?.();
@@ -185,6 +201,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
     try {
       const res = await fetch(`/api/v1/ceo/boardroom/directors/${encodeURIComponent(id)}`, { method: 'DELETE' });
       if (res.ok) {
+        setNoticeTone('ok');
         setNotice(`已删除「${name}」`);
         load();
         onChanged?.();
@@ -285,7 +302,17 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       )}
 
       {notice && (
-        <div style={{ marginBottom: 10, padding: '6px 10px', borderRadius: 4, background: 'rgba(106,154,92,0.16)', border: '1px solid rgba(106,154,92,0.45)', color: '#A6CC9A', fontSize: 11.5 }}>
+        <div
+          style={{
+            marginBottom: 10,
+            padding: '6px 10px',
+            borderRadius: 4,
+            background: noticeTone === 'err' ? 'rgba(196,106,80,0.16)' : 'rgba(106,154,92,0.16)',
+            border: `1px solid ${noticeTone === 'err' ? 'rgba(196,106,80,0.45)' : 'rgba(106,154,92,0.45)'}`,
+            color: noticeTone === 'err' ? '#FFB89A' : '#A6CC9A',
+            fontSize: 11.5,
+          }}
+        >
           {notice}
         </div>
       )}
