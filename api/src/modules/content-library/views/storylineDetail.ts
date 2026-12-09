@@ -3,6 +3,7 @@ import { inferLineCausality, classifyDomain } from '../storylines/causality.js';
 import { editorialReady, readConfirmedGoal } from '../storylines/editorial.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import { lineSummary, type KnowledgeProjection, type KnowledgeLine, type KnowledgeNode } from './projection.js';
+import { memberScopeIndex, type MemberScopeRef } from './memberScopes.js';
 import { narrateSteps } from './storylineStages.js';
 
 const fields = ['who', 'what', 'when', 'where', 'why', 'how', 'howMuch'] as const;
@@ -54,6 +55,55 @@ function brief(n: KnowledgeNode) {
     pinned: n.pinned,
   };
 }
+/**
+ * 成员 → 会议主题 scope（mn_scopes）。表未就绪时返回空索引，线详情照常返回。
+ * 一律按文本比较 id，避免资产 metadata 里混入非 uuid 值时整条查询报错。
+ */
+async function loadMemberScopes(
+  db: StorylineQueryClient,
+  ws: string,
+  members: ReadonlyArray<{ kind: string; id: string }>,
+): Promise<Map<string, MemberScopeRef>> {
+  const ready = (
+    await db.query(
+      "SELECT to_regclass('v_question_ledger') IS NOT NULL AS ledger, to_regclass('mn_scopes') IS NOT NULL AS scopes",
+    )
+  ).rows[0];
+  if (!ready?.ledger || !ready?.scopes) return new Map();
+  const questionIds = members.filter((m) => m.kind === 'meeting_question').map((m) => m.id);
+  const assetIds = members.filter((m) => m.kind !== 'meeting_question').map((m) => m.id);
+  const questions = questionIds.length
+    ? (
+        await db.query(
+          `SELECT q.id::text AS id, q.scope_ids FROM v_question_ledger q
+            WHERE q.workspace_id=$1 AND q.id::text=ANY($2::text[])`,
+          [ws, questionIds],
+        )
+      ).rows
+    : [];
+  const assets = assetIds.length
+    ? (
+        await db.query(
+          `SELECT a.id, coalesce(a.metadata->'discussion'->>'scopeId', a.metadata->>'scopeId') AS scope_id
+            FROM assets a WHERE a.workspace_id=$1 AND a.id=ANY($2::text[])`,
+          [ws, assetIds],
+        )
+      ).rows
+    : [];
+  const scopeIds = [
+    ...new Set(
+      [
+        ...questions.flatMap((r) => (Array.isArray(r.scope_ids) ? r.scope_ids : [])),
+        ...assets.map((r) => r.scope_id),
+      ].filter((v) => typeof v === 'string' && v),
+    ),
+  ];
+  const scopes = scopeIds.length
+    ? (await db.query(`SELECT id::text AS id, name FROM mn_scopes WHERE workspace_id=$1 AND id::text=ANY($2::text[])`, [ws, scopeIds])).rows
+    : [];
+  return memberScopeIndex(members, { questions, assets, scopes });
+}
+
 export function storyCards(p: KnowledgeProjection) {
   const topics = new Map(p.topics.map((t) => [t.id, t.label])),
     subjects = new Map(p.subjects.map((s) => [s.id, s.name]));
@@ -116,11 +166,16 @@ export async function storylineDetail(
   p: KnowledgeProjection,
   line: KnowledgeLine,
 ) {
-  const members = line.members.map((m) => ({
+  const base = line.members.map((m) => ({
     ...brief(p.nodeByKey.get(sourceKey(m))!),
     origins: m.origins,
     memberIds: m.memberIds,
   }));
+  const scopeIndex = await loadMemberScopes(db, ws, base);
+  const members = base.map((m) => {
+    const scope = scopeIndex.get(m.key);
+    return scope ? { ...m, ...scope } : m;
+  });
   const own = new Set(members.map((m) => m.key));
   const { editable, goal } = await storylineGoal(db, ws, scope, p, line);
   const causality = inferLineCausality(

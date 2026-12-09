@@ -60,6 +60,9 @@ export interface StorylineMemberItem {
   origins?: string[];
   role?: string;
   pinned?: boolean;
+  /** 会议主题 scope（服务端按名称排序，scopeNames[0] 为主主题） */
+  scopeIds?: string[];
+  scopeNames?: string[];
   enrichment?: {
     fiveW2H?: Record<string, unknown>;
     factCheck?: Record<string, unknown>;

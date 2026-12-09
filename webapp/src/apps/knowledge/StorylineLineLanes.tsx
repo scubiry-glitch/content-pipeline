@@ -1,6 +1,7 @@
 // webapp/src/apps/knowledge/StorylineLineLanes.tsx
-// 故事线工作区 · 线级泳道视图：泳道 = 证据类型（文档/会议问题/群讨论/未标注日期），点 = 成员按日期排布
+// 故事线工作区 · 线级泳道视图：泳道维度可切换（证据类型 / 会议主题 scope），点 = 成员按日期排布
 // 视觉语言与全库泳道一致（月份刻度、同高泳道）；诚实设计：无日期成员进「未标注日期」行，不假装有位置
+// 两种维度下点的颜色都按证据类型，维度只决定「横条怎么分」
 import { useMemo } from 'react';
 import type { StorylineMemberItem } from './storylinesModel';
 
@@ -23,6 +24,26 @@ const KIND_COLOR: Record<string, string> = {
   discussion: 'var(--kb-sage, #4F7A65)',
 };
 const UNDATED_COLOR = 'var(--kb-ink-4, #B4BCC4)';
+
+export type LaneDimension = 'kind' | 'scope';
+const NO_SCOPE_LABEL = '未标注主题';
+const LANE_LABEL_MAX = 12;
+
+function shortLabel(label: string, max = LANE_LABEL_MAX) {
+  return label.length > max ? `${label.slice(0, max)}…` : label;
+}
+
+/** 主题维度：主主题 = scopeNames[0]（服务端按名称固定顺序），跨主题成员只落一条道，不重复计数。 */
+function scopeLaneOf(m: StorylineMemberItem): { key: string; label: string } {
+  const name = (m.scopeNames ?? [])[0]?.trim();
+  return name ? { key: `scope:${name}`, label: name } : { key: 'scope:none', label: NO_SCOPE_LABEL };
+}
+
+function scopeHint(m: StorylineMemberItem) {
+  const names = m.scopeNames ?? [];
+  if (names.length === 0) return '';
+  return names.length > 1 ? ` · 跨主题：${names.join('、')}` : ` · 主题：${names[0]}`;
+}
 
 interface MemberDot {
   member: StorylineMemberItem;
@@ -50,7 +71,11 @@ function monthLabel(d: Date): string {
   return `${m}月${m === 1 ? `’${String(y).slice(2)}` : ''}`;
 }
 
-function buildLayout(label: string, members: readonly StorylineMemberItem[]): Layout {
+export function buildLayout(
+  label: string,
+  members: readonly StorylineMemberItem[],
+  laneBy: LaneDimension = 'kind',
+): Layout {
   const dated = members.filter((m) => m.at);
   const undated = members.filter((m) => !m.at);
   const order = ['document', 'meeting_question', 'discussion'];
@@ -73,31 +98,61 @@ function buildLayout(label: string, members: readonly StorylineMemberItem[]): La
       cursor.setMonth(cursor.getMonth() + 1);
     }
 
-    for (const kind of order) {
-      const list = dated.filter((m) => m.kind === kind);
-      if (list.length === 0) continue;
-      lanes.push({
-        key: kind,
-        label: KIND_LABEL[kind] ?? kind,
-        undated: false,
-        dots: list.map((m) => ({
-          member: m,
-          x: xOf(m.at as string),
-          r: m.pinned ? 6 : 5,
+    if (laneBy === 'scope') {
+      const groups = new Map<string, { label: string; list: StorylineMemberItem[] }>();
+      for (const m of dated) {
+        const { key, label: laneLabel } = scopeLaneOf(m);
+        const group = groups.get(key) ?? { label: laneLabel, list: [] };
+        group.list.push(m);
+        groups.set(key, group);
+      }
+      // 成员数降序 → 名称；未标注主题永远排最后
+      const ordered = [...groups.entries()].sort(
+        ([, a], [, b]) =>
+          (a.label === NO_SCOPE_LABEL ? 1 : 0) - (b.label === NO_SCOPE_LABEL ? 1 : 0) ||
+          b.list.length - a.list.length ||
+          (a.label < b.label ? -1 : a.label > b.label ? 1 : 0),
+      );
+      for (const [key, group] of ordered) {
+        lanes.push({
+          key,
+          label: group.label,
           undated: false,
-        })),
-      });
-    }
-    // 类型混杂兜底（未来新增 kind 不至于丢点）
-    const known = new Set(order);
-    const rest = dated.filter((m) => !known.has(m.kind));
-    if (rest.length > 0) {
-      lanes.push({
-        key: 'other',
-        label: '其他',
-        undated: false,
-        dots: rest.map((m) => ({ member: m, x: xOf(m.at as string), r: 5, undated: false })),
-      });
+          dots: group.list.map((m) => ({
+            member: m,
+            x: xOf(m.at as string),
+            r: m.pinned ? 6 : 5,
+            undated: false,
+          })),
+        });
+      }
+    } else {
+      for (const kind of order) {
+        const list = dated.filter((m) => m.kind === kind);
+        if (list.length === 0) continue;
+        lanes.push({
+          key: kind,
+          label: KIND_LABEL[kind] ?? kind,
+          undated: false,
+          dots: list.map((m) => ({
+            member: m,
+            x: xOf(m.at as string),
+            r: m.pinned ? 6 : 5,
+            undated: false,
+          })),
+        });
+      }
+      // 类型混杂兜底（未来新增 kind 不至于丢点）
+      const known = new Set(order);
+      const rest = dated.filter((m) => !known.has(m.kind));
+      if (rest.length > 0) {
+        lanes.push({
+          key: 'other',
+          label: '其他',
+          undated: false,
+          dots: rest.map((m) => ({ member: m, x: xOf(m.at as string), r: 5, undated: false })),
+        });
+      }
     }
   }
 
@@ -137,11 +192,13 @@ function buildLayout(label: string, members: readonly StorylineMemberItem[]): La
 export function StorylineLineLanes({
   label,
   members,
+  laneBy = 'kind',
 }: {
   label: string;
   members: readonly StorylineMemberItem[];
+  laneBy?: LaneDimension;
 }) {
-  const layout = useMemo(() => buildLayout(label, members), [label, members]);
+  const layout = useMemo(() => buildLayout(label, members, laneBy), [label, members, laneBy]);
   const datedCount = members.filter((m) => m.at).length;
   const undatedCount = members.length - datedCount;
 
@@ -167,7 +224,7 @@ export function StorylineLineLanes({
           viewBox={`0 0 ${WIDTH} ${layout.height}`}
           style={{ width: '100%', minWidth: 620, display: 'block' }}
           role="img"
-          aria-label={`${label} 线级泳道：泳道为证据类型，点为成员按日期排布`}
+          aria-label={`${label} 线级泳道：泳道为${laneBy === 'scope' ? '会议主题 scope' : '证据类型'}，点为成员按日期排布`}
         >
           {/* 月份刻度 */}
           {layout.ticks.map((t) => (
@@ -192,7 +249,8 @@ export function StorylineLineLanes({
                   fontSize={12}
                   fill={lane.undated ? UNDATED_COLOR : 'var(--kb-ink-2, #3B4046)'}
                 >
-                  {lane.label}
+                  {shortLabel(lane.label)}
+                  {lane.label.length > LANE_LABEL_MAX ? <title>{lane.label}</title> : null}
                   <tspan fill="var(--kb-ink-4, #B4BCC4)"> {lane.dots.length}</tspan>
                 </text>
                 {lane.dots.map((d, di) => (
@@ -207,7 +265,7 @@ export function StorylineLineLanes({
                     strokeWidth={d.member.pinned ? 2 : 0}
                   >
                     <title>
-                      {`${d.member.title ?? d.member.id}${d.member.at ? ` · ${d.member.at.slice(0, 10)}` : ' · 待补日期'}${d.member.pinned ? ' · 已置顶' : ''}`}
+                      {`${d.member.title ?? d.member.id}${d.member.at ? ` · ${d.member.at.slice(0, 10)}` : ' · 待补日期'}${d.member.pinned ? ' · 已置顶' : ''}${scopeHint(d.member)}`}
                     </title>
                   </circle>
                 ))}
@@ -221,6 +279,43 @@ export function StorylineLineLanes({
           )}
         </svg>
       </div>
+    </div>
+  );
+}
+
+/** 泳道维度切换器：只决定横条怎么分，点的颜色始终按证据类型。 */
+export function LaneDimensionSwitch({
+  value,
+  onChange,
+}: {
+  value: LaneDimension;
+  onChange: (next: LaneDimension) => void;
+}) {
+  const options: Array<[LaneDimension, string]> = [
+    ['kind', '证据类型'],
+    ['scope', '主题 scope'],
+  ];
+  return (
+    <div role="group" aria-label="泳道维度" style={{ display: 'inline-flex', gap: 4 }}>
+      {options.map(([v, text]) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={value === v}
+          onClick={() => onChange(v)}
+          style={{
+            fontSize: 11.5,
+            padding: '2px 8px',
+            borderRadius: 6,
+            border: '1px solid var(--kb-line, #E4E0D5)',
+            background: value === v ? 'var(--kb-surface-2, #F7F4EC)' : 'transparent',
+            color: value === v ? 'var(--kb-ink-2, #3B4046)' : 'var(--kb-ink-3, #6b7280)',
+            cursor: 'pointer',
+          }}
+        >
+          {text}
+        </button>
+      ))}
     </div>
   );
 }
