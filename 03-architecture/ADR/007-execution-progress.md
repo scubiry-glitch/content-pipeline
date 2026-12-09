@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：2 · **等待用户：G2.2 逐组决定**（输入：[legacy-inventory.md](../legacy-inventory.md)「按功能组」表 13 行 + 「预设决定」建议列）
+> 当前 Phase：2 · **等待用户：G2.2 其余各组决定**（输入：[legacy-inventory.md](../legacy-inventory.md)「按功能组」表 + 「预设决定」建议列）。专家组已先按「并入」做完（G2.4a）
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -15,7 +15,8 @@
 4. **G2.2 逐组决定**：对 [legacy-inventory.md](../legacy-inventory.md)「按功能组」表的 13 行各给一个结论。脚本的建议：
    - 冻结：App 4 生产流水线（10 个路由文件 / 149 条，前端在用 88）、v3.4 质量、v4.0–v4.5、v2.2 情感、v1 契约、LLM 与配置
    - 并入：内核 4 个路由文件 → kernel；RSS/public-api → content-library；v5.x 流式 → App 4
-   - **下线候选 2 个**：`routes/experts.ts` + `services/expertLibrary.ts` + `services/expert-application/*`（20 个文件，被 `modules/expert-library` 取代，前端 0 引用）；`routes/langgraph.ts` + 前端 `/lg-tasks`（90 天 0 提交，与流式评审重叠）
+   - **专家组已改为「并入」并执行完（G2.4a，2026-12-10）**：清单脚本说「前端 0 引用」是错的（`expertsApi` 包装没被正则识别）；实际有 3 个活消费者（`pages/Experts.tsx`、`ReviewConfigPanel`、`agents/blueTeam.ts`），而且旧表有新版没有的「评审角色」概念。路由、service、两个页面已下线，角色与数据并入 `modules/expert-library`。剩 `services/expert-application/`、`expert-library-helpers/`（19 个文件）被 4 个模块和 `server.ts` import，是在用的共享代码放错目录，归 Phase 5 搬迁，不是下线候选。
+   - **下线候选 1 个**：`routes/langgraph.ts` + 前端 `/lg-tasks`（90 天 0 提交，与流式评审重叠）
    - 疑似死代码 8 个：`services/ai/index.ts`、`services/assets-ai/index.ts`、`agents/index.ts`（barrel）、`assetLibrary.ts`、`finalizeTask.ts`、`htmlRenderer.ts`、`meetingClassifier.ts`、`translation.ts`
    说「按建议」我就按此执行 G2.3（冻结）和 G2.4（下线候选）。
 
@@ -34,6 +35,7 @@
 | G1.5 死依赖与死代码 | ✅ | (本次提交) | 移除 `bullmq`、`ioredis`、`winston`、`ts-node`（depcheck + grep 复核）。`.bak` 16 个全部有对应正式文件，删除放在 G1.4 清单里一起确认 |
 | G2.1 遗留清单与引用图 | ✅ | (本次提交) | 脚本 `api/scripts/audit/legacy-inventory.ts` → `03-architecture/legacy-inventory.md`。覆盖 routes 40 个文件 / 400 条（不含 modules）、services 104、agents 8、前端页面 135（39 个未挂 App.tsx）。按 13 个功能组给建议。**整体近 90 天提交为 0**——旧壳 7 个月没动。疑似死代码 8 个（3 个是 barrel index，另 5 个见清单） | 输出 `03-architecture/legacy-inventory.md` |
 | G2.2 逐组决定 🧑 | ⬜ | | 与 ADR-006 P5.5 合并 |
+| G2.4a 专家组并入 expert-library | ✅ | (本次提交) | 新增 `modules/expert-library/legacyRoles.ts`（角色常量、`legacyRowToProfile`、`listExpertsByRole`、`insertLegacyProfile`），全部经 `index.ts` 导出；`GET /expert-library/experts?role=reader_rep` 按 `display_metadata.role` 筛。消费者切换：`agents/blueTeam.ts` 评审员名单改读模块（经 index，不再 import 模块内部文件）；`ReviewConfigPanel` 读 `role=reader_rep`；`pages/Experts.tsx` 与 `/api/v1/experts` 删除（增删改查由 ExpertLibrary / ExpertAdmin 页承担）。`db/connection.ts` 不再往 `expert_library` 播 4 个默认评审员。迁移脚本 `scripts/migrate-legacy-experts.ts`（默认 dry-run，`--apply` 写，`ON CONFLICT DO NOTHING` 幂等）把 `experts`（2 行）+ `expert_library`（4 行种子）并入 `expert_profiles`，本地库实跑两次：第一次插入 6、第二次跳过 6。旧表不删。测试 `tests/unit/expert-library-legacy-merge.test.ts` 8 例；`tests/unit` 204 文件 / 1523 用例全绿；api、webapp tsc 通过 |
 | G2.3 冻结执行 | ⬜ | | 新增 `frozen-legacy.test.ts` |
 | G2.4 下线执行 🧑 | ⬜ | | 数据表不删 |
 | G3.1 迁移来源盘点 | ⬜ | | 输出 `database/MIGRATIONS.md` |
@@ -49,6 +51,15 @@
 | G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
 
 ## 日志
+
+### 2026-12-10 · 专家组并入（G2.4a）
+
+- 更正一条错误记录：本机**有** PostgreSQL（127.0.0.1:5432，库 `author`，用户 `postgres`，无密码），只是没装 `psql` 命令行；之前写「本机无 PostgreSQL、集成测试跑不了」不成立。迁移动作可以本地实跑验证；集成测试要不要接这个库，留给 G2.2 之后决定（它是开发库，集成测试需要一次性库）。
+- 旧专家系统实际有 3 个活消费者，不是死代码；而且旧表里的「评审角色」四个值、`experts.angle` 三个值在新版都没有对应字段。处理：角色存 `display_metadata.role`，其余名片信息（title / company / bio / 原 angle）原样放 `display_metadata`，不丢。`bio` 没有对应格子，`persona.style` 用旧的 `system_prompt`，没有就按角色给默认。
+- 旧 `blueTeam` 的「真人专家」名单其实只有 4 条种子，而且角色和它自带的 4 个 AI 评审员完全重复；`selectedIds` 分支查 `experts WHERE is_active`（旧表没这个列，必报错）。现在两条分支都走模块。
+- `ReviewConfigPanel` 一直拿不到 `angle=reader` 的专家（录入页只能选 challenger / expander / synthesizer），实际上常年显示的是内置的 10 个模拟读者画像；切换后若库里有 `reader_rep` 专家会优先显示，否则行为不变。
+- 一个没查清的现象：单测里把 `authenticate` mock 成 `vi.fn()` 时 fastify `inject` 会挂住，换成普通 async 函数就正常。该测试用后者，原因待查，先记在这里。
+- 清单脚本对专家组的预设改为「并入（Phase 5 搬目录）」，`legacy-inventory.md` 已重新生成：路由 39 文件 / 395 条，services 103，页面 134。
 
 ### 2026-12-09 · 盘点与立项
 

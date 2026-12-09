@@ -4,9 +4,10 @@
 import { BaseAgent, AgentContext, AgentResult } from './base.js';
 import { query } from '../db/connection.js';
 import { generate } from '../services/llm.js';
-import { expertLibrary, Expert, ExpertRole, ROLE_NAMES, ROLE_DESCRIPTIONS } from '../services/expertLibrary.js';
-import { getExpertEngine } from '../modules/expert-library/singleton.js';
-import { buildSystemPrompt } from '../modules/expert-library/promptBuilder.js';
+import {
+  getExpertEngine, buildSystemPrompt, listExpertsByRole,
+  EXPERT_ROLES as LEGACY_EXPERT_ROLES, ROLE_NAMES, ROLE_DESCRIPTIONS, type ExpertRole,
+} from '../modules/expert-library/index.js';
 import { getBlueTeamContext } from './contentLibraryContext.js';
 
 export interface BlueTeamConfig {
@@ -85,8 +86,8 @@ const DEFAULT_CONFIG: BlueTeamConfig = {
   revisionMode: 'per_round'
 };
 
-// AI专家角色模板（使用 expertLibrary 定义的标准角色）
-const AI_EXPERT_ROLES: ExpertRole[] = ['fact_checker', 'logic_checker', 'domain_expert', 'reader_rep'];
+// AI 专家角色：与旧专家库的四个评审角色一致
+const AI_EXPERT_ROLES: ExpertRole[] = [...LEGACY_EXPERT_ROLES];
 
 export class BlueTeamAgent extends BaseAgent {
   private experts: BlueTeamExpert[] = [];
@@ -226,45 +227,36 @@ export class BlueTeamAgent extends BaseAgent {
       });
     }
 
-    // 2. 配置真人专家
+    // 2. 配置真人专家：名单来自 expert-library 模块（expert_profiles.display_metadata.role），
+    //    不再有独立的 expert_library 表；profile 有分析步骤时用 buildSystemPrompt，否则用 persona.style
     if (this.config.humanExpertCount > 0) {
-      let humanExperts: Expert[] = [];
-      
-      if (selectedIds && selectedIds.length > 0) {
-        // 使用指定的专家
-        const result = await query(
-          `SELECT * FROM experts WHERE id = ANY($1) AND is_active = true`,
-          [selectedIds]
-        );
-        humanExperts = result.rows.slice(0, this.config.humanExpertCount);
-      } else {
-        // 从专家库匹配
-        const allExperts = await expertLibrary.listExperts();
-        // 根据主题相关度排序（简化处理）
-        humanExperts = allExperts
-          .slice(0, this.config.humanExpertCount);
+      const engine = getExpertEngine();
+      let humanExperts: Awaited<ReturnType<typeof listExpertsByRole>> = [];
+      if (engine) {
+        if (selectedIds && selectedIds.length > 0) {
+          const picked = await listExpertsByRole(engine.getDeps().db, null, { includeInactive: true });
+          humanExperts = picked.filter((e) => selectedIds.includes(e.expert_id));
+        } else {
+          humanExperts = await listExpertsByRole(engine.getDeps().db);
+        }
       }
+      humanExperts = humanExperts.slice(0, this.config.humanExpertCount);
 
       for (const he of humanExperts) {
-        // CDT 增强：若该专家有深度 profile，使用 buildSystemPrompt 替代 DB 中的 system_prompt
-        let systemPrompt = he.system_prompt || '';
+        let systemPrompt = he.profile.persona?.style || '';
         try {
-          const engine = getExpertEngine();
-          if (engine) {
-            const cdtProfile = await engine.loadExpert(he.id);
-            if (cdtProfile) {
-              systemPrompt = buildSystemPrompt(cdtProfile, { taskType: 'evaluation' });
-            }
+          if (he.profile.method?.analysis_steps?.length) {
+            systemPrompt = buildSystemPrompt(he.profile, { taskType: 'evaluation' });
           }
-        } catch { /* CDT not available, use DB system_prompt */ }
+        } catch { /* 用 persona.style */ }
 
         experts.push({
-          id: he.id,
+          id: he.expert_id,
           name: he.name,
           title: he.title || '领域专家',
-          role: (he.role as ExpertRole) || 'domain_expert',
+          role: he.role,
           systemPrompt,
-          type: 'human'
+          type: 'human',
         });
       }
     }

@@ -1,6 +1,6 @@
 # 路由认证盘点
 
-> ADR-007 G1.1 · 生成于 2026-12-09 · 基准 `main @ main`
+> ADR-007 G1.1 · 生成于 2026-12-09 · 基准 `main @ (见 git log)`
 > 生成脚本：`cd api && npx tsx scripts/audit/route-auth-inventory.ts`（只读、静态解析；局限见脚本头注释）
 > 用途：租户隔离线 T1 的输入。G1.2 已处理：除登记在 `tests/unit/contracts/route-auth.test.ts` PUBLIC_ROUTES 里的公开路由外全部需要登录；重跑本脚本后 none 应等于登记表条数（按挂载前缀计）。
 
@@ -8,10 +8,10 @@
 
 | 状态 | 条数 |
 |---|---|
-| authenticated | 774 |
+| authenticated | 769 |
 | optional | 1 |
 | none | 18 |
-| 合计 | 793 |
+| 合计 | 788 |
 
 "none" 里前端在用的，优先级最高（用户正在访问、却没有任何凭证校验）；"none" 且无人引用的，交给 G2.2 随组决定下线。
 
@@ -51,7 +51,6 @@
 | `routes/v43-prediction.ts` | `/api/v1/prediction` | 11 | 11 | 0 | **0** |  |
 | `routes/v44-copilot.ts` | `/api/v1/copilot` | 17 | 17 | 0 | **0** |  |
 | `routes/v45-i18n.ts` | `/api/v1/i18n` | 18 | 18 | 0 | **0** |  |
-| `routes/experts.ts` | `/api/v1/experts` | 5 | 5 | 0 | **0** |  |
 | `modules/expert-library/router.ts` | `/api/v1/expert-library` | 47 | 47 | 0 | **0** |  |
 | `modules/content-library/routes/ingest.ts` | `/api/v1/knowledge/ingest` | 2 | 2 | 0 | **0** |  |
 | `modules/content-library/router.ts` | `/api/v1/content-library` | 63 | 63 | 0 | **0** |  |

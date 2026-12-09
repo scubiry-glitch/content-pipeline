@@ -2,7 +2,7 @@
 // 支持配置评审模式、专家选择、修订策略等
 
 import { useState, useEffect } from 'react';
-import { expertsApi } from '../api/client';
+import { expertLibraryApi } from '../api/client';
 import { getAllExperts, matchExperts } from '../services/expertService';
 import type { ReviewConfig, Expert } from '../types';
 
@@ -238,12 +238,18 @@ export function ReviewConfigPanel({ isOpen, onClose, onConfirm, onSave, topic, s
   const loadReaderExperts = async () => {
     setLoadingReaders(true);
     try {
-      const result = await expertsApi.getAll({ angle: 'reader' });
+      // 读者代表来自 expert-library 模块（display_metadata.role = reader_rep）
+      const result = await expertLibraryApi.getExpertsByRole('reader_rep');
       // 如果没有专门的读者专家，使用模拟的读者画像
-      if (result.items.length === 0) {
+      if (result.experts.length === 0) {
         setReaderExperts(MOCK_READER_PERSONAS);
       } else {
-        setReaderExperts(result.items);
+        // 面板只用 id / name / title / domain / profile.background，其余字段按必填类型补空
+        setReaderExperts(result.experts.map((e) => ({
+          id: e.expert_id, code: e.expert_id, name: e.name, title: e.title, domain: e.domain[0] ?? '',
+          domainCode: '', domainName: '', level: 'unknown', status: 'active',
+          profile: { title: e.title, background: e.bio || e.title },
+        }) as unknown as Expert));
       }
     } catch (error) {
       console.error('Failed to load reader experts:', error);

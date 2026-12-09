@@ -5,7 +5,7 @@
 
 ## 按功能组
 
-覆盖：`src/routes/` 40 个文件、`src/services/` 104 个、`src/agents/` 8 个。
+覆盖：`src/routes/` 39 个文件、`src/services/` 103 个、`src/agents/` 8 个。
 
 | 功能组 | 说明 | 路由文件 / 条数（前端在用条数） | service | agents | 近 90 天提交 | 建议 |
 |---|---|---|---|---|---|---|
@@ -16,7 +16,6 @@
 | v3.4 质量 | 质量分、热点、质量报告 | 3 / 28（0） | 0 | 0 | 0 | 冻结 |
 | LLM 与配置 |  | 2 / 15（0） | 3 | 0 | 0 | 冻结（Phase 4 收口配置时处理） |
 | RSS | 含 /api/v3 公开 API | 2 / 37（15） | 1 | 0 | 0 | 并入 content-library |
-| v2.0 专家 | 已被 modules/expert-library 取代 | 1 / 5（0） | 20 | 0 | 0 | 下线候选：被 modules/expert-library 取代 |
 | LangGraph | 前端 /lg-tasks；近 90 天 0 提交 | 1 / 9（0） | 0 | 0 | 0 | 下线候选：无近期提交，功能与流式评审重叠 |
 | 其他 |  | 1 / 8（0） | 1 | 0 | 0 | 待定 |
 | v2.2 情感 |  | 1 / 7（0） | 1 | 0 | 0 | 冻结 |
@@ -26,6 +25,7 @@
 | v4.3 预测 |  | 1 / 11（0） | 1 | 0 | 0 | 冻结 |
 | v4.4 Copilot |  | 1 / 17（0） | 1 | 0 | 0 | 冻结 |
 | v4.5 i18n |  | 1 / 18（0） | 2 | 0 | 0 | 冻结 |
+| v2.0 专家 | 路由与 expertLibrary.ts 已并入 modules/expert-library（G2.4a）；剩 expert-application/、expert-library-helpers/ 是在用的共享代码，放错了目录 | 0 / 0（0） | 19 | 0 | 0 | 并入：剩余 19 个文件被 4 个模块 + server.ts import（策略/装饰器），Phase 5 搬进 kernel 或 expert-library |
 | Zep | 外部图谱服务，content-library 在用 | 0 / 0（0） | 4 | 0 | 0 | 并入 content-library |
 
 ## 路由文件
@@ -40,7 +40,6 @@
 | `routes/assets.ts` | App 4 生产流水线（v1） | `/api/v1/assets` | 27 | 18 | 0 | asset_directory_bindings, asset_quotes, asset_themes, asset_tracked_files, assets, content_facts, production_tasks, workspaces |
 | `routes/auth.ts` | 内核（v2） | `/api/auth` | 9 | 2 | 0 | auth_audit_log, auth_sessions, user_identities, users, workspace_members, workspaces |
 | `routes/communityTopics.ts` | v5.x 流式 | `/api/v1/quality/community` | 13 | 0 | 0 | community_topics, rss_items, unified_topics, web_search_results |
-| `routes/experts.ts` | v2.0 专家 | `/api/v1/experts` | 5 | 0 | 0 | experts |
 | `routes/favorites.ts` | App 4 生产流水线（v1） | `/api/v1/favorites` | 5 | 0 | 0 | favorite_reports, workspaces |
 | `routes/langgraph.ts` | LangGraph | `/api/v1/langgraph` | 9 | 0 | 0 | draft_annotations, draft_versions, tasks |
 | `routes/llm.ts` | LLM 与配置 | `/api/llm` | 6 | 0 | 0 | — |
@@ -148,7 +147,6 @@
 | `services/expert-application/strategies/single.ts` | v2.0 专家 | O | services/expert-application/registry.ts | 0 | 混合 |
 | `services/expert-application/types.ts` | v2.0 专家 | M O | modules/content-library/reasoning/topicAngleGenerator.ts, services/expert-application/decorators/calibratedConfidence.ts, services/expert-application/decorators/contradictionsSurface.ts | 0 | v2 在用 |
 | `services/expert-library-helpers/matchExpertForTopic.ts` | v2.0 专家 | M | modules/content-library/ContentLibraryEngine.ts, modules/content-library/consolidation/factExtractor.ts | 0 | v2 在用 |
-| `services/expertLibrary.ts` | v2.0 专家 | O | agents/blueTeam.ts | 0 | 混合 |
 | `services/fileStorage.ts` | App 4 生产流水线（v1） | R | routes/v34-reports.ts | 0 | 仅旧壳 |
 | `services/finalDraftEditor.ts` | App 4 生产流水线（v1） | R | routes/production.ts | 0 | 仅旧壳 |
 | `services/finalizeTask.ts` | App 4 生产流水线（v1） | — |  | 0 | 疑似死代码 |
@@ -235,7 +233,6 @@
 | `pages/ExpertLibrary.tsx` | `expert-library` | — |
 | `pages/ExpertLibraryPanorama.tsx` | `expert-panorama` | — |
 | `pages/ExpertNetwork.tsx` | `expert-network` | — |
-| `pages/Experts.tsx` | `experts` | — |
 | `pages/ExpertScheduling.tsx` | `expert-scheduling` | — |
 | `pages/HiddenTasks.tsx` | `archive/hidden` | — |
 | `pages/HotTopicDetail.tsx` | `hot-topics/:id` | — |
@@ -334,4 +331,4 @@
 | `prototype/meeting/VariantThreads.tsx` | `c` | — |
 | `prototype/meeting/VariantWorkbench.tsx` | `b` | — |
 
-共 135 个页面，其中 39 个未挂在 App.tsx（`prototype/` 未扶正或已死）。
+共 134 个页面，其中 39 个未挂在 App.tsx（`prototype/` 未扶正或已死）。

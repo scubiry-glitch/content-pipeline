@@ -27,7 +27,6 @@ import { Assets } from './pages/Assets';
 import { AssetDetail } from './pages/AssetDetail';
 import { PopularAssets } from './pages/PopularAssets';
 import { Reports } from './pages/Reports';
-import { Experts } from './pages/Experts';
 import { ExpertLibrary } from './pages/ExpertLibrary';
 import { ReportDetail } from './pages/ReportDetail';
 import { ReportCompare } from './pages/ReportCompare';
@@ -233,8 +232,6 @@ function App() {
               <Route path="reports" element={<Navigate to="/assets/reports" replace />} />
               <Route path="reports/:id" element={<Navigate to="/assets/reports/:id" replace />} />
               <Route path="reports/compare" element={<Navigate to="/assets/reports/compare" replace />} />
-              
-              <Route path="experts" element={<Experts />} />
               <Route path="expert-library" element={<ExpertLibrary />} />
               <Route path="expert-panorama" element={<ExpertLibraryPanorama />} />
               <Route path="hot-topics" element={<HotTopics />} />

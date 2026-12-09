@@ -416,23 +416,6 @@ export const researchApi = {
 };
 
 // 专家相关 API
-export const expertsApi = {
-  getAll: (params?: { angle?: string }) =>
-    client.get('/experts', { params }) as Promise<{ items: Expert[]; total: number }>,
-
-  getById: (id: string) =>
-    client.get(`/experts/${id}`) as Promise<Expert>,
-
-  create: (data: Partial<Expert>) =>
-    client.post('/experts', data) as Promise<Expert>,
-
-  update: (id: string, data: Partial<Expert>) =>
-    client.put(`/experts/${id}`, data) as Promise<Expert>,
-
-  delete: (id: string) =>
-    client.delete(`/experts/${id}`) as Promise<void>,
-};
-
 // BlueTeam 评审相关类型
 export interface BlueTeamReview {
   id: string;
@@ -1776,6 +1759,12 @@ export const expertLibraryApi = {
     }>;
   },
 
+  // 按旧版评审角色筛（fact_checker / logic_checker / domain_expert / reader_rep；存在 display_metadata.role）
+  getExpertsByRole: (role: 'fact_checker' | 'logic_checker' | 'domain_expert' | 'reader_rep') =>
+    client.get('/expert-library/experts', { params: { role } }) as Promise<{
+      total: number;
+      experts: Array<{ expert_id: string; name: string; title: string; role: string; domain: string[]; bio: string | null }>;
+    }>,
   // 专家列表
   getExperts: (domain?: string) =>
     client.get('/expert-library/experts', { params: { domain } }) as Promise<{ total: number; experts: any[] }>,
