@@ -55,7 +55,7 @@
 
 - C1：`runEngine` 的 staged 分支包进 `llmUsageStorage.run(counter, …)`，与 multi-axis 分支一致；成功、失败两个 finalize 本来就写 counter，所以 C3（失败 run 也记）随之解决。staged 走 claude-cli provider 时 token 仍为 0（`claudeCliLlm.ts` 不解析用量，C6）。
 - C2：`runHandlers.ts` 新增 `withCostRecording`，6 类房间功能在派发处包一层，每次 `invoke` 后调已有的 `recordLlmCost`；房间代码不改。
-- 测试：`tests/unit/ceo/room-cost-recording.test.ts` 3 例（含 staged 包裹守卫）。活 API 重启后生效，届时可用 `llm-cost-observability.md` 文末查询复核覆盖率。
+- 测试：`tests/unit/ceo/room-cost-recording.test.ts` 3 例（含 staged 包裹守卫）。**2026-12-09 22:16 活 API 已重启生效**（日志里迁移 applied 47/19/15、`[config]`、`[jobs]` 各一行，无错误），可用 `llm-cost-observability.md` 文末查询复核覆盖率。
 
 ### 2026-12-09 · 棘轮合并提交（G4.1 / G4.2 / G5.2 / G5.4）
 
