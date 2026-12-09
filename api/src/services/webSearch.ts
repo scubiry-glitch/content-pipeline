@@ -203,59 +203,55 @@ export class WebSearchService {
    * 模型内部完成检索与引证；这里要求它以 JSON 数组回结构化结果。
    */
   private async searchWithBellaDoubao(options: SearchOptions, maxResults: number): Promise<SearchResult[]> {
-    const base = (process.env.BELLA_API_BASE || '').replace(/\/$/, '').replace(/\/chat\/completions$/, '');
+    const base = (process.env.BELLA_API_BASE || '').replace(/\/+$/, '').replace(/\/v1\/?$/, '');
     const model = process.env.BELLA_SEARCH_MODEL || 'doubao-search-custom';
     try {
-      let query = options.query;
-      const range = options.filters?.dateRange;
-      const days = range === 'day' ? 1 : range === 'week' ? 7 : range === 'month' ? 30 : range === 'year' ? 365 : null;
-      let constraint = '';
-      if (days) constraint += `\n- 仅保留最近 ${days} 天内发布的条目；无法确认发布时间的条目不要输出。`;
-      if (options.filters?.site) constraint += `\n- 优先来源域名：${options.filters.site}`;
-      const response = await fetch(base + '/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${process.env.BELLA_API_KEY}`,
-        },
-        ...(options.verifiedSearchOnly ? { signal: AbortSignal.timeout(45_000) } : {}),
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: '你是研究检索助手，具备联网搜索能力，只输出 JSON。' },
-            {
-              role: 'user',
-              content:
-                `请联网搜索：${query}\n` +
-                `以 JSON 数组输出（禁止 markdown 代码块、禁止任何解释文字）：\n` +
-                `[{"title":"标题","url":"https://...","published":"YYYY-MM-DD","content":"不超过300字的事实要点，含日期与数字"}]\n` +
-                `- 最多 ${Math.min(Math.max(maxResults, 1), 10)} 条，按发布时间倒序；url 必须是真实可访问的原文链接${constraint}`,
+      let query = options.query.slice(0, 200).trim();
+      // bella 对简短查询易命中国际源，补「中国」偏置（查询里已含则不动）
+      if (!/中国|我国|境内/.test(query)) query += ' 中国';
+      let data: any;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const response = await fetch(base + '/v1/web/search', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${process.env.BELLA_API_KEY}`,
             },
-          ],
-          temperature: 0.1,
-          stream: false,
-        }),
-      });
-      if (!response.ok) {
-        throw new Error(`Bella doubao-search error: ${response.status} ${(await response.text()).slice(0, 200)}`);
+            ...(options.verifiedSearchOnly ? { signal: AbortSignal.timeout(90_000) } : {}),
+            body: JSON.stringify({ model, Query: query }),
+          });
+          if (!response.ok) {
+            const message = `Bella web search error: ${response.status} ${(await response.text()).slice(0, 200)}`;
+            if (response.status >= 500 && attempt < 2) continue;
+            throw new Error(message);
+          }
+          data = await response.json();
+          break;
+        } catch (e) {
+          if (attempt >= 2) throw e;
+          await new Promise((r) => setTimeout(r, 1500));
+        }
       }
-      const data: any = await response.json();
-      const text: string = data.choices?.[0]?.message?.content ?? '';
-      const results = parseBellaResultText(text);
-      if (!results.length) throw new Error('Bella doubao-search 返回无法解析为结构化结果：' + text.slice(0, 200));
-      return results.slice(0, maxResults).map((result) => {
-        const credibility = evaluateSource(result.url);
-        return {
-          url: result.url,
-          title: result.title,
-          snippet: (result.content || '').slice(0, 300),
-          content: result.content || undefined,
-          source: new URL(result.url).hostname,
-          relevance: 0.75,
-          credibility: { level: credibility.level, score: credibility.score, reason: credibility.reason },
-          publishedAt: result.published || undefined,
-        };
-      });
+      const web: any[] = data?.Result?.WebResults ?? [];
+      const results = web
+        .filter((r) => /^https?:\/\//.test(String(r.Url ?? '')))
+        .slice(0, maxResults)
+        .map((r) => {
+          const credibility = evaluateSource(r.Url);
+          return {
+            url: String(r.Url),
+            title: String(r.Title ?? r.Url).slice(0, 300),
+            snippet: String(r.Summary ?? r.Snippet ?? '').slice(0, 300),
+            content: options.includeContent ? String(r.Content ?? r.Summary ?? '').slice(0, 200000) : undefined,
+            source: String(r.SiteName || new URL(r.Url).hostname),
+            relevance: 0.75,
+            credibility: { level: credibility.level, score: credibility.score, reason: credibility.reason },
+            publishedAt: normalizeBellaDate(r.PublishTime),
+          };
+        });
+      if (!results.length) throw new Error('Bella web search 返回 0 条可核验 URL 结果');
+      return results;
     } catch (error) {
       console.error('[WebSearch] Bella doubao-search failed:', error);
       if (options.verifiedSearchOnly) throw error;
@@ -691,33 +687,14 @@ export function getWebSearchService(): WebSearchService {
   return webSearchService;
 }
 
-/** 解析 doubao-search-custom 回复文本为结构化结果：容忍 markdown 代码块与前后缀文字。 */
-export function parseBellaResultText(text: string): Array<{ title: string; url: string; published?: string; content?: string }> {
-  const cleaned = text.trim();
-  const candidates: string[] = [];
-  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenced) candidates.push(fenced[1]);
-  const bracket = cleaned.match(/\[[\s\S]*\]/);
-  if (bracket) candidates.push(bracket[0]);
-  candidates.push(cleaned);
-  for (const raw of candidates) {
-    try {
-      const parsed = JSON.parse(raw.trim());
-      const arr = Array.isArray(parsed) ? parsed : [parsed];
-      const items = arr
-        .filter((x: any) => x && typeof x === 'object' && /^https?:\/\//.test(String(x.url ?? x.link ?? '')))
-        .map((x: any) => ({
-          title: String(x.title ?? x.url ?? x.link ?? '').slice(0, 300),
-          url: String(x.url ?? x.link),
-          published: x.published && /^\d{4}-\d{2}-\d{2}/.test(String(x.published)) ? String(x.published).slice(0, 10) : undefined,
-          content: x.content ? String(x.content).slice(0, 2000) : undefined,
-        }));
-      if (items.length) return items;
-    } catch {
-      // 尝试下一个候选
-    }
-  }
-  // 兜底：从文本中抽取裸 URL
-  const urls = cleaned.match(/https?:\/\/[^\s"'）)\]}<>，。；]+/g) ?? [];
-  return [...new Set(urls)].slice(0, 10).map((url) => ({ title: url.slice(0, 120), url }));
+/** PublishTime → YYYY-MM-DD（容忍日期串、ISO 串与毫秒时间戳）。 */
+function normalizeBellaDate(v: unknown): string | undefined {
+  if (!v) return undefined;
+  const s = String(v).trim();
+  const m = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  if (/^\d{13}$/.test(s)) return new Date(Number(s)).toISOString().slice(0, 10);
+  if (/^\d{10}$/.test(s)) return new Date(Number(s) * 1000).toISOString().slice(0, 10);
+  const t = new Date(s);
+  return Number.isFinite(t.getTime()) ? t.toISOString().slice(0, 10) : undefined;
 }
