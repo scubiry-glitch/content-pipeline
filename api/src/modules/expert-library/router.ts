@@ -54,6 +54,8 @@ export function createRouter(engine: ExpertEngine) {
   }
 
   return async function expertLibraryRoutes(fastify: FastifyInstance) {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
 
     // ===== 全景图统一统计 (供 /expert-library/panorama 页面) =====
     fastify.get('/stats/overview', async () => getExpertOverviewStats(engine.getDeps()));

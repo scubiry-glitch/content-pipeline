@@ -384,7 +384,7 @@ export async function publicAPIRoutes(fastify: FastifyInstance) {
   });
 
   // 分析文本情感（公开）
-  fastify.post('/sentiment/analyze', async (request) => {
+  fastify.post('/sentiment/analyze', { preHandler: authenticate }, async (request) => {
     const { text } = request.body as any;
 
     if (!text) {

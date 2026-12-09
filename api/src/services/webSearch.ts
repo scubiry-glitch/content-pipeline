@@ -57,6 +57,16 @@ export class WebSearchService {
   async search(options: SearchOptions): Promise<SearchResult[]> {
     const maxResults = options.maxResults || 20;
 
+    // Bella 网关 doubao-search-custom（豆包联网搜索模型；BELLA_API_KEY 配置后最优先使用）
+    if (process.env.BELLA_API_KEY && process.env.BELLA_API_BASE) {
+      return this.searchWithBellaDoubao(options, maxResults);
+    }
+
+    // DeepSeek Search API (自研搜索引擎；DEEPSEEK_API_KEY 配置后优先使用)
+    if (process.env.DEEPSEEK_API_KEY) {
+      return this.searchWithDeepSeek(options, maxResults);
+    }
+
     // Try Tavily API first (better for research)
     const apiKey = this.getApiKey();
     if (apiKey && this.baseUrl.includes('tavily')) {
@@ -122,6 +132,132 @@ export class WebSearchService {
       });
     } catch (error) {
       console.error('[WebSearch] Tavily search failed:', error);
+      if (options.verifiedSearchOnly) throw error;
+      return this.generateMockResults(options, maxResults);
+    }
+  }
+
+  /**
+   * Search using DeepSeek Search API (POST /v1/tools/search).
+   * query 上限 128 字符；dateRange/site 过滤用搜索语法 after:/site: 附加。
+   */
+  private async searchWithDeepSeek(options: SearchOptions, maxResults: number): Promise<SearchResult[]> {
+    try {
+      const range = options.filters?.dateRange;
+      let suffix = '';
+      if (range) {
+        const days = range === 'day' ? 1 : range === 'week' ? 7 : range === 'month' ? 30 : 365;
+        suffix += ` after:${new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)}`;
+      }
+      if (options.filters?.site) suffix += ` site:${options.filters.site}`;
+      let query = options.query.slice(0, Math.max(1, 128 - suffix.length)).trim() + suffix;
+      if (query.length > 128) query = query.slice(0, 128);
+
+      const response = await fetch(process.env.DEEPSEEK_SEARCH_URL || 'https://api.deepseek.com/v1/tools/search', {
+        ...(options.verifiedSearchOnly ? { signal: AbortSignal.timeout(30_000) } : {}),
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
+        },
+        body: JSON.stringify({
+          query,
+          count: Math.min(Math.max(maxResults, 1), 50),
+          need_content: options.includeContent || false,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`DeepSeek Search API error: ${response.status}`);
+      }
+
+      const data: any = await response.json();
+
+      return (data.results || []).map((result: any) => {
+        const credibility = evaluateSource(result.url);
+        return {
+          url: result.url,
+          title: result.title,
+          snippet: result.snippet || result.summary,
+          content: result.content || result.summary,
+          source: result.site_name || new URL(result.url).hostname,
+          // rerank_score 0~3，≥1.5 为优质结果；映射到 Tavily 典型区间
+          relevance: result.rerank_score >= 1.5 ? 0.8 : 0.6,
+          credibility: {
+            level: credibility.level,
+            score: credibility.score,
+            reason: credibility.reason,
+          },
+          publishedAt: result.date ?? undefined,
+        };
+      });
+    } catch (error) {
+      console.error('[WebSearch] DeepSeek search failed:', error);
+      if (options.verifiedSearchOnly) throw error;
+      return this.generateMockResults(options, maxResults);
+    }
+  }
+
+  /**
+   * Bella 网关 doubao-search-custom：豆包联网搜索模型，OpenAI 兼容 chat/completions 调用。
+   * 模型内部完成检索与引证；这里要求它以 JSON 数组回结构化结果。
+   */
+  private async searchWithBellaDoubao(options: SearchOptions, maxResults: number): Promise<SearchResult[]> {
+    const base = (process.env.BELLA_API_BASE || '').replace(/\/$/, '').replace(/\/chat\/completions$/, '');
+    const model = process.env.BELLA_SEARCH_MODEL || 'doubao-search-custom';
+    try {
+      let query = options.query;
+      const range = options.filters?.dateRange;
+      const days = range === 'day' ? 1 : range === 'week' ? 7 : range === 'month' ? 30 : range === 'year' ? 365 : null;
+      let constraint = '';
+      if (days) constraint += `\n- 仅保留最近 ${days} 天内发布的条目；无法确认发布时间的条目不要输出。`;
+      if (options.filters?.site) constraint += `\n- 优先来源域名：${options.filters.site}`;
+      const response = await fetch(base + '/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${process.env.BELLA_API_KEY}`,
+        },
+        ...(options.verifiedSearchOnly ? { signal: AbortSignal.timeout(45_000) } : {}),
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: '你是研究检索助手，具备联网搜索能力，只输出 JSON。' },
+            {
+              role: 'user',
+              content:
+                `请联网搜索：${query}\n` +
+                `以 JSON 数组输出（禁止 markdown 代码块、禁止任何解释文字）：\n` +
+                `[{"title":"标题","url":"https://...","published":"YYYY-MM-DD","content":"不超过300字的事实要点，含日期与数字"}]\n` +
+                `- 最多 ${Math.min(Math.max(maxResults, 1), 10)} 条，按发布时间倒序；url 必须是真实可访问的原文链接${constraint}`,
+            },
+          ],
+          temperature: 0.1,
+          stream: false,
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(`Bella doubao-search error: ${response.status} ${(await response.text()).slice(0, 200)}`);
+      }
+      const data: any = await response.json();
+      const text: string = data.choices?.[0]?.message?.content ?? '';
+      const results = parseBellaResultText(text);
+      if (!results.length) throw new Error('Bella doubao-search 返回无法解析为结构化结果：' + text.slice(0, 200));
+      return results.slice(0, maxResults).map((result) => {
+        const credibility = evaluateSource(result.url);
+        return {
+          url: result.url,
+          title: result.title,
+          snippet: (result.content || '').slice(0, 300),
+          content: result.content || undefined,
+          source: new URL(result.url).hostname,
+          relevance: 0.75,
+          credibility: { level: credibility.level, score: credibility.score, reason: credibility.reason },
+          publishedAt: result.published || undefined,
+        };
+      });
+    } catch (error) {
+      console.error('[WebSearch] Bella doubao-search failed:', error);
       if (options.verifiedSearchOnly) throw error;
       return this.generateMockResults(options, maxResults);
     }
@@ -553,4 +689,35 @@ export function getWebSearchService(): WebSearchService {
     webSearchService = new WebSearchService();
   }
   return webSearchService;
+}
+
+/** 解析 doubao-search-custom 回复文本为结构化结果：容忍 markdown 代码块与前后缀文字。 */
+export function parseBellaResultText(text: string): Array<{ title: string; url: string; published?: string; content?: string }> {
+  const cleaned = text.trim();
+  const candidates: string[] = [];
+  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) candidates.push(fenced[1]);
+  const bracket = cleaned.match(/\[[\s\S]*\]/);
+  if (bracket) candidates.push(bracket[0]);
+  candidates.push(cleaned);
+  for (const raw of candidates) {
+    try {
+      const parsed = JSON.parse(raw.trim());
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      const items = arr
+        .filter((x: any) => x && typeof x === 'object' && /^https?:\/\//.test(String(x.url ?? x.link ?? '')))
+        .map((x: any) => ({
+          title: String(x.title ?? x.url ?? x.link ?? '').slice(0, 300),
+          url: String(x.url ?? x.link),
+          published: x.published && /^\d{4}-\d{2}-\d{2}/.test(String(x.published)) ? String(x.published).slice(0, 10) : undefined,
+          content: x.content ? String(x.content).slice(0, 2000) : undefined,
+        }));
+      if (items.length) return items;
+    } catch {
+      // 尝试下一个候选
+    }
+  }
+  // 兜底：从文本中抽取裸 URL
+  const urls = cleaned.match(/https?:\/\/[^\s"'）)\]}<>，。；]+/g) ?? [];
+  return [...new Set(urls)].slice(0, 10).map((url) => ({ title: url.slice(0, 120), url }));
 }

@@ -9,6 +9,8 @@ import {
 import { authenticate } from '../middleware/auth.js';
 
 export async function v45I18nRoutes(fastify: FastifyInstance) {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
   // ============ 翻译管理 ============
 
   // 创建翻译
