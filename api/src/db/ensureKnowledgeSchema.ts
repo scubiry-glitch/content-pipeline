@@ -19,6 +19,7 @@ const migrations = [
   '022-storyline-topics.sql',
   '023-model-jobs.sql',
   '031-infographic-remote-queue.sql',
+  '032-party-links.sql',
   '033-storyline-reorg.sql',
 ];
 export async function ensureKnowledgeSchema(

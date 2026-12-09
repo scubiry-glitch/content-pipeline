@@ -69,6 +69,24 @@ export interface QcHistorySummary {
 }
 
 export interface PivotAxisValue { id: string; label: string; total: number }
+
+/** 三轴观察视图（会议纪要 people/projects/knowledge；ADR-006 身份统一阶段 4） */
+export interface StorylineAxisView {
+  lineId: string;
+  topicKey: string;
+  label: string;
+  scopes: Array<{ id: string; kind: string; name: string; slug: string; meetingCount: number; registryEntryId: string | null }>;
+  axes: Record<'people' | 'projects' | 'knowledge', {
+    status: 'ready' | 'no_data';
+    sourceScopeId: string | null;
+    versionLabel: string | null;
+    generatedAt: string | null;
+    summary: { items: Array<{ text: string; meta?: Record<string, unknown> }>; total: number } | null;
+  }>;
+  people: Array<{ entryId: string | null; name: string; questionCount: number }>;
+  questions: Array<{ id: string; text: string; category: string | null; status: string; ownerName: string | null }>;
+  knowledgeItems: Array<{ id: string; text: string; domain: string | null; authorName: string | null; reuseCount?: number }>;
+}
 export interface PivotCount { row: string; col: string; count: number }
 export interface KnowledgePivot {
   row: string; col: string; dimensions: string[];
@@ -179,6 +197,9 @@ export const knowledgeApi = {
   },
   getStorylineDetail(lineKey: string) {
     return request<KnowledgeViewResponse<StorylineDetailData>>(`/knowledge/storylines/${encodeURIComponent(lineKey)}`);
+  },
+  getStorylineAxisView(lineKey: string) {
+    return get<StorylineAxisView>(`/storylines/${encodeURIComponent(lineKey)}/axis-view`);
   },
   getStorylineGoal(lineKey: string) {
     return get<{ goal: StorylineGoalView | null }>(`/storylines/${encodeURIComponent(lineKey)}/goal`);

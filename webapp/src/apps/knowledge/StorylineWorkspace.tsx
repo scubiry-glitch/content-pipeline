@@ -6,7 +6,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-
 import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
 import { growthNames, type Growth } from './graphApi';
-import { knowledgeApi } from './knowledgeApi';
+import { knowledgeApi, type StorylineAxisView } from './knowledgeApi';
 import {
   storiesApi,
   type Card,
@@ -80,7 +80,8 @@ export function StorylineWorkspace() {
   const [synthesis, setSynthesis] = useState<StorylineSynthesisView | null>(null);
   const [synthGenerating, setSynthGenerating] = useState(false);
   const [synthNote, setSynthNote] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<'spine' | 'analysis' | 'evidence'>('spine');
+  const [detailTab, setDetailTab] = useState<'spine' | 'analysis' | 'axis' | 'evidence'>('spine');
+  const [axisView, setAxisView] = useState<StorylineAxisView | null>(null);
   const [indexCollapsed, setIndexCollapsed] = useState(() => {
     try {
       return localStorage.getItem('kb_index_collapsed') === '1';
@@ -183,6 +184,7 @@ export function StorylineWorkspace() {
     setSynthesis(null);
     setSynthNote(null);
     setDetailTab('spine');
+    setAxisView(null);
     knowledgeApi
       .getStorylineDetail(effectiveKey)
       .then((res) => {

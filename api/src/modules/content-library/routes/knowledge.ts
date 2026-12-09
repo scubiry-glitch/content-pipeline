@@ -48,6 +48,7 @@ import { synthesizeStorylineByKey } from '../storylines/synthesis.js';
 import { generateStorylineInfographicByKey } from '../storylines/infographic.js';
 import { analyzeDiscussionByAssetId } from '../discussions/deepAnalysis.js';
 import { readStorylineDiagnostics } from '../storylines/diagnosticRepository.js';
+import { readStorylineAxisViewByKey } from '../storylines/axisView.js';
 import { readAggregation } from '../storylines/aggregationRepository.js';
 import { routerLlm } from '../storylines/routerLlm.js';
 import { listQcDaily, runRecordedQc } from '../qc/runner.js';
@@ -149,6 +150,9 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
   // 因果 A：确定性时序（ADR-006 P5.1）
   app.get<{ Params: { id: string } }>('/storylines/:id/causality', (req, reply) => inKnowledgeWorkspace(req, reply,
     (db, ws) => getLineCausality(db, ws, z.string().uuid().parse(req.params.id))));
+  // 三轴观察（会议纪要 people / projects / knowledge；ADR-006 身份统一阶段 4）
+  app.get<{ Params: { id: string } }>('/storylines/:id/axis-view', (req, reply) => inKnowledgeWorkspace(req, reply,
+    (db, ws) => readStorylineAxisViewByKey(db, ws, z.string().trim().min(1).max(400).parse(req.params.id))));
   app.get('/causality/domain', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) => {
     const q = z.object({
       scopeId: z.string().uuid().optional(),

@@ -2,7 +2,7 @@
 export interface RegistryTx {
   query(sql: string, params?: any[]): Promise<{rows: any[]}>;
 }
-export type RegistryKind = 'axis' | 'topic' | 'entity';
+export type RegistryKind = 'axis' | 'topic' | 'entity' | 'scope';
 export type RegistryAxis = 'people' | 'projects' | 'knowledge';
 export interface NewEntry {
   kind: RegistryKind;
