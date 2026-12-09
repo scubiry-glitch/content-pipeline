@@ -9,6 +9,7 @@ import {
   type StorylineDetailData,
 } from './storylinesModel';
 import { StorylineDetailView } from './StorylineDetailView';
+import type { Detail as RichDetail } from './storiesApi';
 
 function sampleDetail(): StorylineDetailData {
   return {
@@ -29,6 +30,30 @@ function sampleDetail(): StorylineDetailData {
       { kind: 'meeting_question', id: 'q-1', title: '授信范围如何界定？', at: '2026-11-10T08:00:00Z', origins: ['o1'] },
     ],
     origins: [{ key: 'o1', label: '原始路由' }],
+  };
+}
+
+function sampleRichDetail(): RichDetail {
+  const detail = sampleDetail();
+  return {
+    ...detail,
+    topicLabel: '协议与风控',
+    subjectNames: ['江苏银行'],
+    goal: { text: '', confirmed: false, revision: 0, confirmedAt: null },
+    editable: true,
+    members: detail.members.map(m => ({
+      key: JSON.stringify([m.kind, m.id]), kind: m.kind, id: m.id, title: m.title ?? m.id,
+      at: m.at ?? null, signalTier: null, pinned: false,
+    })),
+    causality: {
+      steps: [
+        { at: '2026-11-10T08:00:00Z', eventIds: ['["meeting_question","q-1"]'] },
+        { at: '2026-11-20T08:00:00Z', eventIds: ['["document","doc-2"]'] },
+      ],
+      edges: [{ from: '["meeting_question","q-1"]', to: '["document","doc-2"]', lagDays: 10, basis: 'temporal' }],
+      undated: [],
+    },
+    handoffs: [], relatedLines: [], analysis: [], documents: [],
   };
 }
 
@@ -114,38 +139,7 @@ describe('A3.4 StorylineDetailView 组件渲染', () => {
         causalityEdges: [],
         consensusItems: [],
         onSaveGoal: () => {},
-        richDetail: {
-          line: {
-            key: 'line-jsb',
-            label: '江苏银行支付通道合作',
-            topicId: 't1',
-            topicLabel: '协议与风控',
-            subjectNames: ['江苏银行'],
-            memberCount: 2,
-            lastAt: '2026-11-20T08:00:00Z',
-            flags: ['active'],
-            content: { qualified: true, reasons: [] },
-          },
-          goal: { text: '', confirmed: false },
-          editable: { goal: true, members: true },
-          members: [
-            { key: '["meeting_question","q-1"]', kind: 'meeting_question', id: 'q-1', title: '授信范围如何界定？', at: '2026-11-10T08:00:00Z' },
-            { key: '["document","doc-2"]', kind: 'document', id: 'doc-2', title: '二期协议草案', at: '2026-11-20T08:00:00Z' },
-          ],
-          causality: {
-            steps: [
-              { at: '2026-11-10T08:00:00Z', eventIds: ['["meeting_question","q-1"]'] },
-              { at: '2026-11-20T08:00:00Z', eventIds: ['["document","doc-2"]'] },
-            ],
-            edges: [
-              { from: '["meeting_question","q-1"]', to: '["document","doc-2"]', lagDays: 10 },
-            ],
-          },
-          handoffs: [],
-          relatedLines: [],
-          analysis: [],
-          documents: [],
-        },
+        richDetail: sampleRichDetail(),
       }),
     );
     expect(html).toContain('授信范围如何界定？');
@@ -153,5 +147,23 @@ describe('A3.4 StorylineDetailView 组件渲染', () => {
     expect(html).toContain('时序推断 · 10 天');
     expect(html).not.toContain('[&quot;meeting_question&quot;');
     expect(html).not.toContain('["meeting_question"');
+  });
+
+  it.each(['fiveW2H', 'consensus', 'factCheck'] as const)('%s 优先显示对应文档标题，文档缺失时显示 ID', activeTab => {
+    const richDetail = sampleRichDetail();
+    richDetail.analysis = ['doc-2', 'q-1'].map(id => ({
+      id, fiveW2H: { who: '财务部' }, consensus: ['按期验收'], divergence: [], tensions: [],
+      claims: [{ claim: '已提交', status: '待核验', evidence: '交接单' }],
+    }));
+    const props = {
+      detail: sampleDetail(), richDetail, activeTab, goal: null, causalityEdges: [],
+      consensusItems: [], onSelectTab: () => {}, onSaveGoal: () => {},
+    };
+    for (const onOpenNode of [undefined, () => {}]) {
+      const html = renderToStaticMarkup(React.createElement(StorylineDetailView, { ...props, onOpenNode }));
+      expect(html).toContain('二期协议草案');
+      expect(html).toContain('q-1');
+      expect(html).not.toContain('授信范围如何界定？');
+    }
   });
 });

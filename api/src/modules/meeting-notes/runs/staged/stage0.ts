@@ -8,6 +8,7 @@
 // - 说话人标签先走 matcher（personMatcher L0–L3），命中的直接绑定
 
 import { parseTranscript } from '../../parse/transcriptParser.js';
+import { matchKey } from '../../parse/nameNormalize.js';
 import type { MatcherMember } from '../personMatcher.js';
 
 export interface Stage0Turn {
@@ -15,6 +16,8 @@ export interface Stage0Turn {
   n: number;
   /** 说话人键 p1/p2…；段落模式（无说话人）为 null */
   speaker: string | null;
+  /** For mixed Get transcripts, the parts of this turn matched to a recorded voice. */
+  speechSpans?: Array<{ from: number; to: number; speaker: string }>;
   text: string;
   start?: number;
   end?: number;
@@ -77,6 +80,24 @@ export interface Stage0Input {
 export const DEFAULT_MAX_SEGMENT_CHARS = 20000;
 export const DEFAULT_OVERLAP_TURNS = 2;
 const AUTO_BIND_TIERS = new Set(['meeting_binding', 'exact', 'honorific', 'given', 'pinyin']);
+const numberedChannel = /^(?:(?:说话[人者]|发言[人者]|讲话人|speaker|spk|participant)[\s_:#-]*\d+|p\d+)$/i;
+
+/** A numbered channel can identify a person only within the meeting that supplied it. */
+export function meetingChannelPerson(
+  speakers: Stage0Speaker[] | undefined,
+  raw: string | null | undefined,
+  roster?: { match?: Stage0Input['matchSpeaker'] } | null,
+): string | null | undefined {
+  const name = matchKey(raw ?? '');
+  if (!numberedChannel.test(name)) return undefined;
+  const speaker = speakers?.find(s => matchKey(s.label) === name)
+    ?? speakers?.find(s => s.key === name);
+  if (speaker?.personId && (speaker.matchTier === 'meeting_binding' || !numberedChannel.test(matchKey(speaker.label)))) {
+    return speaker.personId;
+  }
+  const binding = roster?.match?.(speaker?.label ?? name);
+  return binding?.tier === 'meeting_binding' ? binding.personId : null;
+}
 // These labels can describe any speaker's organization. Only distinctive aliases identify an entity.
 const GENERIC_ENTITY_ALIASES = new Set([
   '我们', '你们', '他们', '我方', '对方', '甲方', '乙方', '本公司', '我司', '贵司', '公司', '集团', '企业',
@@ -122,38 +143,57 @@ export function buildStage0(input: Stage0Input): Stage0Result {
   const parsed = parseTranscript(input.content ?? '');
 
   // ---- speakers & turns ----
-  const speakerKeyByLabel = new Map<string, string>();
+  const byLabel = new Map<string, Stage0Speaker>();
   const speakers: Stage0Speaker[] = [];
   const turns: Stage0Turn[] = [];
+  function speakerFor(label: string, roomHeader = false) {
+    const existing = byLabel.get(label);
+    if (existing) return existing;
+    const match = input.matchSpeaker?.(label);
+    const needsMeetingBinding = parsed.sourceSpeech || roomHeader || numberedChannel.test(matchKey(label));
+    const canBind = match && (needsMeetingBinding ? match.tier === 'meeting_binding' : AUTO_BIND_TIERS.has(match.tier));
+    const speaker: Stage0Speaker = {
+      key: `p${speakers.length + 1}`, label, personId: canBind ? match.personId : null,
+      personRef: null, matchTier: match?.tier ?? null, turnCount: 0, chars: 0, durationSec: null, speakingPct: 0,
+    };
+    byLabel.set(label, speaker);
+    speakers.push(speaker);
+    return speaker;
+  }
+  // Get达人 groups several utterances in some legacy turn anchors. Count the actual
+  // utterances even when a shared paragraph cannot be assigned to a single speaker.
+  for (const [i, speech] of parsed.sourceSpeech?.entries() ?? []) {
+    const speaker = speakerFor(speech.speaker);
+    speaker.turnCount++;
+    speaker.chars += Array.from(speech.text).length;
+    const nextStart = parsed.sourceSpeech?.[i + 1]?.start ?? speech.start;
+    speaker.durationSec = (speaker.durationSec ?? 0) + Math.max(0, nextStart - speech.start);
+  }
+  // Historical pN references keep their slots when an additional room handle is recognized.
+  if (parsed.segments.some(seg => seg.roomHeader)) {
+    for (const seg of parsed.segments) if (seg.speaker && !seg.roomHeader) speakerFor(seg.speaker);
+  }
   for (const seg of parsed.segments) {
-    let key: string | null = null;
     const label = seg.speaker?.trim();
-    if (label) {
-      key = speakerKeyByLabel.get(label) ?? null;
-      if (!key) {
-        key = `p${speakers.length + 1}`;
-        speakerKeyByLabel.set(label, key);
-        const m = input.matchSpeaker?.(label) ?? null;
-        const bound = m && m.personId && AUTO_BIND_TIERS.has(m.tier) ? m.personId : null;
-        speakers.push({
-          key, label, personId: bound, personRef: null, matchTier: m?.tier ?? null,
-          turnCount: 0, chars: 0, durationSec: null, speakingPct: 0,
-        });
-      }
-    }
+    const sp = label ? speakerFor(label, seg.roomHeader) : null;
     const pieces = splitLong(seg.text, pieceSize);
     const dur = seg.start != null && seg.end != null ? Math.max(0, seg.end - seg.start) : seg.start != null ? 0 : null;
+    let offset = 0;
     pieces.forEach((text, i) => {
+      const end = offset + text.length;
+      const speechSpans = seg.speechSpans?.filter(s => s.from < end && s.to > offset)
+        .map(s => ({ from: Math.max(0, s.from - offset), to: Math.min(end, s.to) - offset, speaker: speakerFor(s.speaker).key }));
       turns.push({
         n: turns.length + 1,
-        speaker: key,
+        speaker: sp?.key ?? null,
         text,
+        ...(speechSpans ? { speechSpans } : {}),
         ...(i === 0 && seg.start != null ? { start: seg.start } : {}),
         ...(i === pieces.length - 1 && seg.end != null ? { end: seg.end } : {}),
       });
+      offset = end;
     });
-    if (key) {
-      const sp = speakers.find((s) => s.key === key)!;
+    if (sp && !parsed.sourceSpeech) {
       sp.turnCount += pieces.length;
       sp.chars += Array.from(seg.text).length;
       if (dur != null) sp.durationSec = (sp.durationSec ?? 0) + dur;
@@ -173,8 +213,10 @@ export function buildStage0(input: Stage0Input): Stage0Result {
   const attendees = new Set(input.attendeeIds ?? []);
   const maxPeople = input.maxPeople ?? 80;
   const peopleCandidates = (input.people ?? []).filter((m) => {
-    if (boundIds.includes(m.id) || attendees.has(m.id)) return true;
-    return [m.canonicalName, ...(m.aliases ?? [])].some((n) => n && n.length >= 2 && content.includes(n));
+    if (boundIds.includes(m.id)) return true;
+    if (numberedChannel.test(matchKey(m.canonicalName))) return false;
+    if (attendees.has(m.id)) return true;
+    return [m.canonicalName, ...(m.aliases ?? [])].some(n => n && n.length >= 2 && !numberedChannel.test(matchKey(n)) && content.includes(n));
   });
   const rank = (m: MatcherMember) => {
     const bi = boundIds.indexOf(m.id);
@@ -191,7 +233,8 @@ export function buildStage0(input: Stage0Input): Stage0Result {
   for (const m of peopleCandidates) {
     if (seenPeople.has(m.id) || people.length >= maxPeople) continue;
     seenPeople.add(m.id);
-    people.push({ ref: `P:${pad2(people.length + 1)}`, id: m.id, name: m.canonicalName, aliases: [...(m.aliases ?? [])] });
+    people.push({ ref: `P:${pad2(people.length + 1)}`, id: m.id, name: m.canonicalName,
+      aliases: (m.aliases ?? []).filter(alias => !numberedChannel.test(matchKey(alias))) });
   }
   const refByPersonId = new Map(people.map((p) => [p.id, p.ref]));
   for (const sp of speakers) sp.personRef = sp.personId ? refByPersonId.get(sp.personId) ?? null : null;

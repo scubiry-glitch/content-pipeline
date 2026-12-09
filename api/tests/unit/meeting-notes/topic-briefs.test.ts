@@ -16,6 +16,7 @@ vi.mock('../../../src/services/auth/sessions.js', () => ({
 
 import { assembleTopicBriefs, bigramJaccard } from '../../../src/modules/meeting-notes/l3/topicCluster.js';
 import { getMeetingTopicBriefs } from '../../../src/modules/meeting-notes/l3/topicBriefService.js';
+import { tensionCardFingerprint } from '../../../src/modules/meeting-notes/l3/tensionSourceReview.js';
 import { createV1Routes } from '../../../src/routes/v1/index.js';
 
 const WS = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -24,6 +25,48 @@ const S1 = '22222222-2222-4222-8222-222222222222';
 const NOW = '2026-12-07T06:00:00.000Z';
 
 describe('P2.2 · assembleTopicBriefs 纯函数聚类与 ViewMeta', () => {
+  it('已核实的单方或备选方案能定位本场原文，不会凭空出现另一方', async () => {
+    const content = '甲方：会前已预留场地。两次讨论都提到成本。\n乙方：下周再确认交付时间。两次讨论都提到成本。';
+    const row = { id: 't1', meeting_id: M1, topic: '交付时间', summary: '讨论备选日期', between_ids: [], moments: [], source: 'staged', stage_run: 'r1' };
+    const review = { kind: 'options', parties: [], note: '备选方案', evidence: [
+      { line: 2, quote: '下周再确认交付时间' }, { line: 2, quote: '会前已预留场地' },
+      { line: 1, quote: '两次讨论都提到成本' },
+    ] };
+    const saved = { fingerprint: tensionCardFingerprint(row, 'r1'), review };
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('FROM v_mn_meeting m')) return { rows: [{
+        id: M1, title: '项目安排', ...(sql.includes('a.content') ? { content, tension_reviews: { 'axis/t1': saved } } : {}),
+      }] };
+      if (sql.includes('FROM mn_tensions')) return { rows: [row] };
+      return { rows: [] };
+    });
+    const load = (access?: 'workspace') => getMeetingTopicBriefs({ query } as any, WS, M1, access);
+    expect((await load('workspace'))?.topics[0]).toMatchObject({ anchors: [2], hasTension: false, stances: [] });
+    expect((await load())?.topics[0].anchors).toEqual([]);
+    saved.fingerprint = 'stale';
+    expect((await load('workspace'))?.topics[0]).toMatchObject({ anchors: [], hasTension: true });
+  });
+  it('跨场重提问题时保留来源会议的轮次，并排除在本场人物和议题的引文之外', async () => {
+    const first = S1, last = M1;
+    const query = vi.fn(async (sql: string, params: unknown[]) => {
+      if (sql.includes('FROM v_mn_meeting m')) return { rows: [{ id: params[0], content: '甲：第一段。\n乙：第二段。' }] };
+      if (sql.includes('FROM v_question_ledger v')) return { rows: [
+        { id: 'q1', text: '报价依据', first_meeting: first, last_meeting: last, anchor_run_meeting: first,
+          source: 'staged', status: 'open', owner_name: '甲', anchor_turns: [2] },
+        { id: 'q2', text: '验收时间', first_meeting: first, last_meeting: last,
+          source: 'manual', status: 'open', anchor_turns: [1] },
+      ] };
+      return { rows: [] };
+    });
+    for (const id of [first, last]) {
+      const result = await getMeetingTopicBriefs({ query } as any, WS, id, 'workspace');
+      const topic = result?.topics.find(t => t.openQuestions.some(q => q.id === 'q1'));
+      expect(topic?.openQuestions[0]).toMatchObject({ meetingId: first, lastRaisedMeetingId: last, anchors: [2] });
+      expect(topic?.anchors).toEqual(id === first ? [2] : []);
+      expect(topic?.stances[0].openQuestions[0].anchors).toEqual(id === first ? [2] : []);
+      expect(result?.topics.flatMap(t => t.openQuestions).find(q => q.id === 'q2')).toMatchObject({ meetingId: null, anchors: [] });
+    }
+  });
   it('无署名判断的议题保留轮次，只预览同场同轮能逐字核对的引文', async () => {
     const query = vi.fn(async (sql: string) => {
       if (sql.includes('FROM v_mn_meeting m')) return {rows: [{
@@ -50,6 +93,26 @@ describe('P2.2 · assembleTopicBriefs 纯函数聚类与 ViewMeta', () => {
     expect(res?.sourceExcerpts).toEqual(matchedExcerpts);
     expect((await getMeetingTopicBriefs({query} as any, null, M1, 'workspace'))?.sourceExcerpts).toBeUndefined();
     expect((await getMeetingTopicBriefs({query} as any, null, M1, 'admin'))?.sourceExcerpts).toEqual(matchedExcerpts);
+  });
+  it('备选方案的锚点显示本场原文，可同时核对同轮的判断和说话人的限定条件', async () => {
+    const passage = '已有验收流程。单独协商有困难，所以建议复用框架。';
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('FROM v_mn_meeting m')) return { rows: [{
+        id: M1, title: '验收安排', ...(sql.includes('a.content') ? { content: '甲方：讨论验收安排。\n乙方：' + passage } : {}),
+      }] };
+      if (sql.includes('FROM v_judgment_reuse v')) return { rows: [
+        { id: 'j1', text: '验收判断', source_quote: '已有验收流程', anchor_turns: [2], source: 'staged' },
+      ] };
+      if (sql.includes('FROM mn_counterfactuals cf')) return { rows: [
+        { id: 'cf1', meeting_id: M1, rejected_path: '单独协商', rejected_by_name: '乙方', anchor_turns: [2, 99], source: 'staged' },
+      ] };
+      return { rows: [] };
+    });
+    const result = await getMeetingTopicBriefs({ query } as any, WS, M1, 'workspace');
+    expect(result?.sourceExcerpts?.[2]).toBe('已有验收流程');
+    expect(result?.alternativeSourceTurns?.[2]).toContain(passage);
+    expect(result?.alternativeSourceTurns?.[99]).toBeUndefined();
+    expect((await getMeetingTopicBriefs({ query } as any, null, M1, 'workspace'))?.alternativeSourceTurns).toBeUndefined();
   });
   it('分别显示能归属到一方的引句，保留转述并剔除两方重复引用', () => {
     const res = assembleTopicBriefs({
@@ -228,6 +291,15 @@ describe('P2.2 · assembleTopicBriefs 纯函数聚类与 ViewMeta', () => {
           rejected_by_name: '周岚',
           anchor_turns: [19],
         },
+        {
+          id: 'cf2',
+          meeting_id: M1,
+          rejected_path: '取消单笔上限',
+          rejected_at_decision_id: 'd1',
+          rejected_by_person_id: 'p1',
+          rejected_by_name: '林远',
+          anchor_turns: [19],
+        },
       ],
       relations: [
         { id: 'rel1', src_type: 'mn.commitment', src_id: 'c1', dst_type: 'mn.decision', dst_id: 'd1', rel: 'implements', status: 'active' },
@@ -252,6 +324,15 @@ describe('P2.2 · assembleTopicBriefs 纯函数聚类与 ViewMeta', () => {
     expect(t.openQuestions[0].chronic).toBe(true);
     expect(t.risks.length).toBe(1);
     expect(t.stances.length).toBeGreaterThanOrEqual(3); // 林远, 陈默, 周岚, 神秘分析师
+    expect(t.stances.find(s => s.personId === 'p2')).toMatchObject({ stance: 'follow_up', progress: [{ id: 'c1' }] });
+    expect(t.stances.find(s => s.name === '神秘分析师')?.stance).toBe('follow_up');
+    expect(t.stances.find(s => s.personId === 'p1')).toMatchObject({
+      stance: 'support', concerns: [], rejectedAlternatives: [{ id: 'cf2', anchors: [19] }],
+    });
+    expect(t.stances.find(s => s.personId === 'p3')).toMatchObject({
+      stance: 'alternative', concerns: [],
+      rejectedAlternatives: [{ id: 'cf1', text: '维持 4000 万上限保守方案', anchors: [19] }],
+    });
     expect(t.anchors).toEqual([9, 12, 18, 19, 24, 28, 31, 33]);
     expect(res.pendingProposedCount).toBe(1);
     expect(res.pendingUnownedCount).toBe(1);

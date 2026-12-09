@@ -62,7 +62,7 @@ function classifyLabel(rawLabel: string): LabelKind | null {
   const normalized = normalizeName(rawLabel);
   if (!normalized) return null;
   if (isLikelyNonPerson(normalized)) return null;
-  if (/^(说话人|speaker)\s*[0-9]+$/i.test(normalized)) return 'generic_asr';
+  if (/^(说话人|speaker)\s*(?:[0-9]+|[a-z])$/i.test(normalized)) return 'generic_asr';
   return /^[一-龥a-zA-Z][一-龥a-zA-Z0-9·.\-\s]{0,40}$/.test(normalized) ? 'named' : 'unknown';
 }
 

@@ -2,6 +2,7 @@
 // 样式与既有 api/contentLibrary 类（实为直接 fetch）一致
 
 export type MeetingRunMode = 'multi-axis' | 'claude-cli' | 'api-oneshot' | 'staged';
+import type { TensionSourceReview } from '../../../api/src/modules/meeting-notes/l3/tensionSourceReview';
 
 type StageMetrics = { status?: string; error?: string; durationMs?: number };
 
@@ -804,7 +805,7 @@ export const meetingNotesApi = {
   // Phase 15.9 · AxisPeople Commitments
   listScopeCommitments: (scopeId: string, q: { personId?: string; state?: string } = {}) => {
     const qs = new URLSearchParams(q as any).toString();
-    return jget<{ items: Array<{ id: string; meeting_id: string; person_id: string; person_name?: string; text: string; due_at?: string; state: string; progress: number; created_at: string }> }>(
+    return jget<{ items: Array<{ id: string; meeting_id: string; person_id: string | null; person_name?: string | null; text: string; due_at?: string | null; state: string; progress: number; created_at: string }> }>(
       `/scopes/${scopeId}/commitments${qs ? '?' + qs : ''}`,
     );
   },
@@ -851,7 +852,7 @@ export const meetingNotesApi = {
 
   // Phase 15.15 · C.1 · Tension classification
   getMeetingTensions: (id: string) =>
-    jget<{ items: Array<{ id: string; tension_key: string; between_ids: string[]; display_between?: string[]; between_names?: string[]; topic: string; intensity: number; summary: string; moments: Array<{ who: string; text: string }> }> }>(`/meetings/${id}/tensions`),
+    jget<{ items: Array<{ id: string; tension_key: string; between_ids: string[]; display_between?: string[]; between_names?: string[]; topic: string; intensity: number; summary: string; moments: Array<{ who: string; text: string }>; display_moments?: Array<{ who: string; quote: string; turn?: number; reported?: boolean }>; source_review?: TensionSourceReview }> }>(`/meetings/${id}/tensions`),
 
   // 会议级 person-id(UUID) → 姓名 解析 map（张力/共识/分歧里出现的人物），供 P() 补种；悬空 id 不在 map 里
   getMeetingPersonNames: (id: string) =>

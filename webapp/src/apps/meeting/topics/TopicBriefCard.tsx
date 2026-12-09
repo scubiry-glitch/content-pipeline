@@ -29,6 +29,7 @@ export interface TopicBriefCardProps {
   scopeId?: string | null;
   transcriptTurns?: TranscriptTurnLike[];
   sourceExcerpts?: Record<number, string>;
+  alternativeSourceTurns?: Record<number, string>;
   /** P2.5 内联复核回调：打开指定节点的待确认关系浮层 */
   onReviewProposed?: (node: { id: string; title: string; meetingId: string | null }) => void;
   /** P2.5 内联复核回调：打开无主承诺人物绑定浮层 */
@@ -44,7 +45,9 @@ const DECISION_STATE_STYLE: Record<string, { label: string; bg: string; fg: stri
 
 const STANCE_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
   stated:   { label: '已表态', bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
-  support:  { label: '推进 / 支持', bg: 'rgba(16,185,129,0.12)', fg: '#047857' },
+  support:  { label: '支持', bg: 'rgba(16,185,129,0.12)', fg: '#047857' },
+  follow_up: { label: '待办跟进', bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
+  alternative: { label: '备选方案', bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
   oppose:   { label: '质疑 / 顾虑', bg: 'rgba(220,38,38,0.12)',  fg: '#b91c1c' },
   mixed:    { label: '双向权衡',    bg: 'rgba(245,158,11,0.14)', fg: '#b45309' },
   reserved: { label: '待澄清',      bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
@@ -65,14 +68,19 @@ export function TopicBriefCard({
   scopeId,
   transcriptTurns,
   sourceExcerpts,
+  alternativeSourceTurns,
   onReviewProposed,
   onBindUnowned,
 }: TopicBriefCardProps) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const [activeTurn, setActiveTurn] = useState<{ turn: number; meetingId: string | null } | null>(null);
+  const [activeTurn, setActiveTurn] = useState<{ turn: number; meetingId: string | null; alternative: boolean } | null>(null);
 
-  const findTurnText = (turnNum: number): { speaker?: string; text: string } | null => {
+  const findTurnText = (turnNum: number, alternative: boolean): { speaker?: string; text: string } | null => {
+    if (alternative) {
+      const context = meetingId && alternativeSourceTurns?.[turnNum];
+      return context ? { text: context } : null;
+    }
     const sourced = meetingId && sourceExcerpts?.[turnNum];
     if (sourced) return { text: sourced };
     if (!Array.isArray(transcriptTurns) || transcriptTurns.length === 0) return null;
@@ -83,18 +91,18 @@ export function TopicBriefCard({
     return { speaker: hit.speaker, text };
   };
 
-  const renderAnchorChips = (anchors: number[], itemMeetingId?: string | null) => {
+  const renderAnchorChips = (anchors: number[], itemMeetingId?: string | null, alternative = false) => {
     if (!anchors || anchors.length === 0) return null;
     const targetMid = itemMeetingId || meetingId || null;
     return (
       <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap', marginLeft: 6 }}>
         {anchors.slice(0, 4).map((t) => {
-          const isSelected = activeTurn?.turn === t && activeTurn.meetingId === targetMid;
+          const isSelected = activeTurn?.turn === t && activeTurn.meetingId === targetMid && activeTurn.alternative === alternative;
           return (
             <button
               key={t}
               type="button"
-              onClick={() => setActiveTurn(isSelected ? null : { turn: t, meetingId: targetMid })}
+              onClick={() => setActiveTurn(isSelected ? null : { turn: t, meetingId: targetMid, alternative })}
               title={`查看原话锚点 #T${t}`}
               style={{
                 border: `1px solid ${isSelected ? 'var(--accent, #23685c)' : 'var(--line, #d6d3cd)'}`,
@@ -115,7 +123,7 @@ export function TopicBriefCard({
     );
   };
 
-  const activeTurnPreview = activeTurn && activeTurn.meetingId === meetingId ? findTurnText(activeTurn.turn) : null;
+  const activeTurnPreview = activeTurn && activeTurn.meetingId === meetingId ? findTurnText(activeTurn.turn, activeTurn.alternative) : null;
 
   return (
     <article
@@ -172,7 +180,7 @@ export function TopicBriefCard({
         {/* 状态与主体标签行 */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
           <Badge bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">决议 {topic.decisions.length}</Badge>
-          <Badge bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">立场 {topic.stances.length}</Badge>
+          <Badge bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">立场 {topic.stances.filter(s => s.claims.length || s.concerns.some(c => c.kind !== 'counterfactual') || s.positions?.length).length}</Badge>
           <Badge bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">未决 {topic.openQuestions.length}</Badge>
           {topic.hasTension && <Badge bg="rgba(220,38,38,0.12)" fg="#b91c1c">存在分歧张力</Badge>}
           {topic.needsReview && <Badge bg="rgba(245,158,11,0.16)" fg="#b45309">需复核</Badge>}
@@ -207,10 +215,13 @@ export function TopicBriefCard({
             }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'var(--accent, #23685c)', fontWeight: 600 }}>
-                  原话引文锚点 #T{activeTurn.turn}
+                  {activeTurn.alternative ? '备选方案所在的原文段落' : '原话引文锚点'} #T{activeTurn.turn}
                   {activeTurnPreview?.speaker ? ` · ${activeTurnPreview.speaker}` : ''}
                 </div>
-                <div style={{ fontSize: 12.5, color: 'var(--ink, #111827)', marginTop: 4, lineHeight: 1.6 }}>
+                <div style={{
+                  fontSize: 12.5, color: 'var(--ink, #111827)', marginTop: 4, lineHeight: 1.6,
+                  ...(activeTurn.alternative && { maxHeight: 260, overflowY: 'auto' }),
+                }}>
                   {activeTurnPreview?.text ?? '当前视图未内嵌完整转写原文，点击右侧按钮直达三栏工作台定位该发言段。'}
                 </div>
               </div>
@@ -363,16 +374,26 @@ export function TopicBriefCard({
           {/* ③ 各方立场 */}
           <SectionBlock
             num="03"
-            title="各方立场（论据 / 顾虑 / 进展）"
+            title="各方立场与跟进"
             actionLabel="人物轴 · 承诺与画像 →"
             onAction={() => navigate(axisPeopleLink('commitments', scopeId))}
           >
             {topic.stances.length === 0 ? (
-              <EmptyHint text="暂无已归属到具体人物的立场记录。" />
+              <EmptyHint text="暂无已归属的立场或跟进记录。" />
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
                 {topic.stances.map((s) => {
-                  const sb = STANCE_BADGE[s.stance] ?? STANCE_BADGE.reserved;
+                  const concerns = s.concerns.filter(c => c.kind !== 'counterfactual');
+                  const legacyAlternatives = s.concerns.filter(c => c.kind === 'counterfactual');
+                  const alternatives = s.rejectedAlternatives ?? legacyAlternatives;
+                  let stance = s.stance;
+                  if (legacyAlternatives.length || ((stance === 'support' || stance === 'mixed') && s.progress.length && !s.claims.length)) {
+                    if (s.claims.length) stance = concerns.length ? 'mixed' : 'support';
+                    else if (concerns.length) stance = 'oppose';
+                    else if (s.positions?.length) stance = 'stated';
+                    else stance = s.progress.length ? 'follow_up' : 'alternative';
+                  }
+                  const sb = STANCE_BADGE[stance] ?? STANCE_BADGE.reserved;
                   return (
                     <div key={`${s.personId ?? 'anon'}-${s.name}`} style={{
                       padding: '12px 14px', borderRadius: 8,
@@ -401,12 +422,18 @@ export function TopicBriefCard({
                           {s.claims.map((c) => c.text).join('；')}
                         </div>
                       )}
-                      {s.concerns.length > 0 && (
+                      {concerns.length > 0 && (
                         <div style={{ fontSize: 12, color: '#991b1b' }}>
                           <strong>顾虑：</strong>
-                          {s.concerns.map((c) => c.text).join('；')}
+                          {concerns.map((c) => c.text).join('；')}
                         </div>
                       )}
+                      {alternatives.map(option => (
+                        <div key={option.id} style={{ fontSize: 12, color: 'var(--ink-2, #334155)' }}>
+                          <strong>未采用的备选方案</strong>　{option.text}
+                          {meetingId && renderAnchorChips(option.anchors, meetingId, true)}
+                        </div>
+                      ))}
                       {s.positions?.map((p) => (
                         <div key={p.id + ':' + p.text} style={{ fontSize: 12, color: 'var(--ink-2, #334155)' }}>
                           <strong>{p.reported ? '转述' : '立场引文'}</strong>　{p.text}
@@ -452,11 +479,14 @@ export function TopicBriefCard({
                     {q.proposedRelationCount > 0 && (
                       <button
                         type="button"
-                        onClick={() => onReviewProposed?.({ id: q.id, title: q.text, meetingId: q.meetingId })}
+                        onClick={() => onReviewProposed?.({ id: q.id, title: q.text, meetingId: q.lastRaisedMeetingId ?? q.meetingId })}
                         style={reviewChipBtnStyle}
                       >
                         {q.proposedRelationCount} 条待确认
                       </button>
+                    )}
+                    {meetingId && q.meetingId && q.meetingId !== meetingId && q.anchors.length > 0 && (
+                      <span>来源会议</span>
                     )}
                     {renderAnchorChips(q.anchors, q.meetingId)}
                   </div>

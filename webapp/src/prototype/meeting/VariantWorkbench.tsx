@@ -11,6 +11,7 @@ import { CrossAxisLinkInline } from './_axisShared';
 import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments } from './_apiAdapters';
 import { tensionPositions } from './_tensionPositions';
+import { TensionSourceEvidence } from './TensionSourceEvidence';
 import { makeMeetingParticipantLookup, type ReviewedName } from './_participantRefs';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { MeetingChatDrawer } from './MeetingChatDrawer';
@@ -18,7 +19,6 @@ import { useIsMobile } from '../_useIsMobile';
 
 type PFn = (id: string) => Participant;
 
-const NO_QUOTE_NOTE = '这份分析尚缺可归属到该方的立场或引文。';
 
 // ── Mock transcript (right pane) ──
 const TRANSCRIPT = [
@@ -136,6 +136,9 @@ function WBTension({ a, selected, setSelected, isMock, P, interp, onAskAboutTens
           const stanceText = tensionPositions(t.summary ?? '', t.moments ?? [], [
             p1 && { ...p1, ref: between[0] }, p2 && { ...p2, ref: between[1] },
           ]);
+          const left = p1 && stanceText[0], right = p2 && stanceText[1];
+          const both = Boolean(left && right);
+          const pending = left ? p2 : p1;
           return (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
@@ -164,17 +167,15 @@ function WBTension({ a, selected, setSelected, isMock, P, interp, onAskAboutTens
               }}>
                 {t.topic}
               </h3>
+              {t.sourceReview ? <TensionSourceEvidence review={t.sourceReview} original={t.summary} /> : <>
               <div style={{
                 display: 'grid',
-                // mobile: 立场卡纵向堆叠 + 中间 vs 圆收成横向小徽章，避免 1/3 宽压缩
-                gridTemplateColumns: isMobile ? '1fr' : '1fr auto 1fr',
+                gridTemplateColumns: both && !isMobile ? '1fr auto 1fr' : '1fr',
                 gap: isMobile ? 10 : 14,
                 alignItems: 'stretch', marginBottom: 20,
               }}>
-                {p1 ? (
-                  <Stance p={p1} stance={`${p1.name} 立场`} text={stanceText[0] || NO_QUOTE_NOTE} tone="accent" />
-                ) : <div style={{ alignSelf: 'center', color: 'var(--ink-3)' }}>这条记录尚未关联到可辨认的一方。</div>}
-                <div style={{
+                {p1 && left && <Stance p={p1} stance={`${p1.name} 立场`} text={left} tone="accent" />}
+                {both && <div style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   ...(isMobile ? { padding: '4px 0' } : {}),
                 }}>
@@ -185,10 +186,11 @@ function WBTension({ a, selected, setSelected, isMock, P, interp, onAskAboutTens
                     fontFamily: 'var(--serif)', fontStyle: 'italic',
                     fontSize: isMobile ? 14 : 18, color: 'var(--ink-3)',
                   }}>vs</div>
-                </div>
-                {p2 ? (
-                  <Stance p={p2} stance={`${p2.name} 立场`} text={stanceText[1] || NO_QUOTE_NOTE} tone="teal" />
-                ) : <div style={{ alignSelf: 'center', color: 'var(--ink-3)' }}>这条记录尚未关联到可辨认的对方。</div>}
+                </div>}
+                {p2 && right && <Stance p={p2} stance={`${p2.name} 立场`} text={right} tone="teal" />}
+                {!both && <div style={{ fontSize: 13, color: 'var(--ink-3)' }}>
+                  {left || right ? `当前只能确认一方的立场。${pending?.name || '另一方'}的立场仍待核实。` : '双方立场待核实，现有记录还不足以逐方列出。'}
+                </div>}
               </div>
               <p style={{ fontSize: 14, lineHeight: 1.65, color: 'var(--ink-2)', fontFamily: 'var(--serif)' }}>
                 {t.summary}
@@ -201,10 +203,12 @@ function WBTension({ a, selected, setSelected, isMock, P, interp, onAskAboutTens
                       fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 14,
                       color: 'var(--ink-2)', padding: '8px 14px',
                       background: 'var(--paper-2)', borderLeft: '2px solid var(--accent)', borderRadius: 3,
-                    }}>{isMock || !momentSpeaker(m) ? momentToText(m) : P(momentSpeaker(m)).name + '：' + momentBody(m)}</div>
+                    }}>{isMock || !momentSpeaker(m) ? momentToText(m) :
+                      P(momentSpeaker(m)).name + (momentSpeaker(m).match(/\s*[（(]#t\d+[)）]$/i)?.[0] || '') + '：' + momentBody(m)}</div>
                   ))}
                 </div>
               )}
+              </>}
               {/* 解读面板：mock 用 demo 文案；API 用 axes（cognitive_biases / mental_models / tension_peaks）按主题关键词匹配 */}
               {isMock ? (
                 <div style={{
@@ -578,6 +582,7 @@ export function VariantWorkbench() {
         (r.items ?? []).forEach((it) => {
           m[it.rawLabel] = {
             reviewed: it.status === 'confirmed',
+            rejected: it.status === 'rejected',
             canonicalName: it.confirmedPerson?.canonicalName ?? null,
             confirmedId: it.confirmedPerson?.id ?? null,
           };
@@ -727,10 +732,11 @@ export function VariantWorkbench() {
           setAxisTensions({ id, names, cards: data.items.map((t) => ({
             id: t.tension_key,
             between: tensionPartyIds(t),
+            sourceReview: t.source_review,
             topic: t.topic,
             intensity: t.intensity,
             summary: t.summary ?? '',
-            moments: normalizeTensionMoments(t.moments),
+            moments: normalizeTensionMoments(t.display_moments ?? t.moments),
           })) });
         }
       })

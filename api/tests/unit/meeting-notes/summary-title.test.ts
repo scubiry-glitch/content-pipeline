@@ -3,18 +3,39 @@ import {
   composeTitle,
   pickTitleDate,
   needsTopicTitle,
+  titleVariant,
   parseTopicTitles,
   summaryDigest,
 } from '../../../src/modules/meeting-notes/titles/summaryTitle.js';
 
 describe('needsTopicTitle', () => {
+  it('仅记录接待双方的导出标题需要补议题，写明业务内容的标题可保留', () => {
+    const exported = '逐字稿_20260821_董事长接待文旅厅_整理版.md';
+    expect(needsTopicTitle(exported)).toBe(true);
+    expect(titleVariant(exported)).toBe('（逐字稿·整理版）');
+    expect(needsTopicTitle('董事长接待省文旅厅领导交流')).toBe(true);
+    expect(needsTopicTitle('董事长接待文旅厅：演唱会票根与入境游')).toBe(false);
+    expect(needsTopicTitle('入境游客接待能力提升')).toBe(false);
+  });
   it('通用会议名（快速会议 / 预定的会议 / 个人会议室 / 录音 / 空）需要起名；具体标题不动', () => {
+    const getExport = '20260701_卡产品交流会_全文转写_Get笔记.docx';
+    expect(needsTopicTitle(getExport)).toBe(true);
+    expect(titleVariant(getExport)).toBe('（转写原文版）');
+    expect(needsTopicTitle('2026-07-01 附属卡权益识别与商城开放方案（转写原文版）')).toBe(false);
     expect(needsTopicTitle('20261125153919-转写_赵一濛(千丈松)的快速会议-逐字稿文本-1')).toBe(true);
     expect(needsTopicTitle('2026-11-26 赵一濛(千丈松)的快速会议-逐字稿文本-1')).toBe(true);
     expect(needsTopicTitle('20260909155623-赵一濛(千丈松)预定的会议-逐字稿文本-1')).toBe(true);
     expect(needsTopicTitle('20261022142825-803-乘风破浪的个人会议室-逐字稿文本-1')).toBe(true);
     expect(needsTopicTitle('20261125153916-20261125录音文件-逐字稿文本-1')).toBe(true);
     expect(needsTopicTitle('meeting_clean')).toBe(true);
+    expect(needsTopicTitle('20260828_智见项目进度会_会议纪要')).toBe(true);
+    expect(needsTopicTitle('261117候鸟项目例会纪要逐字稿(1)')).toBe(true);
+    expect(titleVariant('261117候鸟项目例会纪要逐字稿(1).docx')).toBe('（纪要逐字稿·1）');
+    expect(needsTopicTitle('20260724_候鸟项目例会纪要')).toBe(true);
+    expect(titleVariant('20260724_候鸟项目例会纪要')).toBe('（纪要）');
+    expect(needsTopicTitle('住房租赁定价项目例会')).toBe(false);
+    expect(needsTopicTitle('住房租赁定价项目进度会')).toBe(false);
+    expect(needsTopicTitle('智见项目进度会：贵阳打样')).toBe(false);
     expect(needsTopicTitle('20261113105921-转写_贵阳旅居例会-逐字稿文本-1')).toBe(true);
     expect(needsTopicTitle('2026-11-26 贵阳旅居产品内容规划与一月上线讨论-会议纪要')).toBe(false);
   });

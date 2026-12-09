@@ -361,3 +361,59 @@ it('两张编辑表拒绝跨范围引用，并用普通角色验证工作区读�
     db.release();
   }
 });
+
+it('阶段命名：确定性草稿随详情返回，模型命名走缓存与限额，阶段全覆盖校验失败不落缓存', async () => {
+  const db = fixture.pool;
+  const stages = (method: 'GET' | 'POST', query = params) =>
+    app.inject({ method, url: '/api/v1/knowledge/storylines/' + key + '/stages' + query });
+  // 前面用例把带日期的文档成员移出了本线；成员决定是持久的，这里自含地恢复两个阶段。
+  for (const id of ['same', 'd2'])
+    expect((await patch('members', { kind: 'document', id, included: true })).statusCode).toBe(200);
+  const draft = (await stages('GET')).json().data;
+  expect(draft.status).toBe('evidence');
+  expect(draft.steps.map((s: { name: string }) => s.name)).toEqual(['团队交付甲', '团队交付乙']);
+  for (const step of draft.steps) {
+    expect(step.name).toBeTruthy();
+    expect(step.summary).toContain('；');
+    expect(step.model).toBe(false);
+  }
+  expect(draft.steps[0].summary).toContain('隔 31 天进入下一阶段');
+  expect(draft.steps.at(-1).summary).toContain('本线最后一阶段');
+
+  // 未开启模型任务时 POST 只回草稿（spy 跨用例累计，用相对计数）
+  const callsBefore = completeWithSystem.mock.calls.length;
+  await db.query('UPDATE workspaces SET settings=$2 WHERE id=$1', [ws, {}]);
+  expect((await stages('POST')).json().data.status).toBe('disabled');
+  expect(completeWithSystem.mock.calls.length).toBe(callsBefore);
+
+  await db.query(readFileSync('src/modules/content-library/migrations/023-model-jobs.sql', 'utf8'));
+  await db.query('UPDATE workspaces SET settings=$2 WHERE id=$1', [
+    ws,
+    { contentLibraryModelJobs: { summary: { enabled: true, dailyLimit: 50 } } },
+  ]);
+  // 模型输出缺阶段 → 校验失败，状态 failed，不落缓存
+  completeWithSystem.mockImplementationOnce(async () => JSON.stringify({ stages: [] }));
+  expect((await stages('POST')).json().data.status).toBe('failed');
+  // 合法输出覆盖全部阶段
+  completeWithSystem.mockImplementationOnce(async (_system, prompt) => {
+    const { steps } = JSON.parse(prompt);
+    expect(steps[0].draft.name).toBeTruthy();
+    expect(steps[0].members[0].title).toBeTruthy();
+    return JSON.stringify({
+      stages: steps.map((s: any, i: number) => ({ index: s.index, name: `阶段${i + 1}·模型`, summary: `模型总结${i + 1}` })),
+    });
+  });
+  const generated = (await stages('POST')).json().data;
+  // failed 1 次 + generated 1 次，disabled 不调用
+  expect(completeWithSystem.mock.calls.length).toBe(callsBefore + 2);
+  expect(generated.status).toBe('generated');
+  expect(generated.steps.map((s: any) => [s.name, s.model])).toEqual(
+    generated.steps.map((_: any, i: number) => [`阶段${i + 1}·模型`, true]),
+  );
+  expect(generated.steps.at(-1).summary).toBe(`模型总结${generated.steps.length}`);
+  expect((await stages('GET')).json().data.status).toBe('cached');
+  expect((await stages('GET')).json().data.steps[0].name).toBe('阶段1·模型');
+  expect((await stages('POST')).json().data.status).toBe('cached');
+  expect(completeWithSystem.mock.calls.length).toBe(callsBefore + 2);
+  expect((await stages('GET', params.replace(ws, other))).statusCode).toBe(403);
+});

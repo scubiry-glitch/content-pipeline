@@ -2,9 +2,11 @@
 // 议题优先视图 DB 聚合读取服务（ADR-006 P2.2，纯 L1/L2 + v_* 查询，零 LLM）
 
 import type { DatabaseAdapter } from '../types.js';
+import { currentTensionReviewsSql, reviewedTensionFields, tensionReviewAnchors } from './tensionSourceReview.js';
 import { buildStage0 } from '../runs/staged/stage0.js';
 import {
   assembleTopicBriefs,
+  questionAnchorMeeting,
   type RawAssumptionRow,
   type RawCommitmentRow,
   type RawCounterfactualRow,
@@ -22,6 +24,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function wsClause(col: string, paramIndex: number): string {
   return `(${col} = $${paramIndex}::uuid OR ${col} IN (SELECT id FROM workspaces WHERE is_shared))`;
 }
+
+// Legacy run pointers can be absent or non-UUID. Only a run in the question's
+// workspace belonging to one of its meetings can identify the source transcript.
+const questionRunJoin = `LEFT JOIN mn_runs qr
+  ON qr.id = CASE WHEN q.metadata->>'runId' ~* '${UUID_RE.source}' THEN (q.metadata->>'runId')::uuid END
+ AND qr.workspace_id = q.workspace_id
+ AND qr.scope_kind = 'meeting'
+ AND qr.scope_id IN (q.first_raised_meeting_id, q.last_raised_meeting_id)`;
 
 async function fetchQuoteHitRate(
   db: DatabaseAdapter,
@@ -70,7 +80,8 @@ export async function getMeetingTopicBriefs(
   // 1. 校验会议存在与工作区归属
   const mParams: unknown[] = workspaceId ? [meetingId, workspaceId] : [meetingId];
   const mRes = await db.query(
-    `SELECT m.id::text AS id, m.title ${includeSourceExcerpts ? ', a.content' : ''}
+    `SELECT m.id::text AS id, m.title ${includeSourceExcerpts ? `, a.content,
+              (SELECT ${currentTensionReviewsSql} FROM (SELECT a.metadata, a.content) AS source_asset) AS tension_reviews` : ''}
        FROM v_mn_meeting m
        ${includeSourceExcerpts ? `LEFT JOIN assets a ON a.id = m.id AND a.workspace_id = m.workspace_id ${workspaceId ? 'AND a.workspace_id = $2::uuid' : ''}` : ''}
       WHERE m.id::text = $1
@@ -131,9 +142,10 @@ export async function getMeetingTopicBriefs(
         `SELECT v.id::text AS id, v.first_meeting::text AS first_meeting, v.last_meeting::text AS last_meeting,
                 v.text, v.status, v.times_raised, v.owner_person_id::text AS owner_person_id,
                 v.owner_name, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, q.anchor_turns
+                v.proposed_relation_count, q.anchor_turns, qr.scope_id::text AS anchor_run_meeting
            FROM v_question_ledger v
            JOIN mn_open_questions q ON q.id = v.id
+           ${questionRunJoin}
           WHERE (v.first_meeting::text = $1 OR v.last_meeting::text = $1) ${wsFilter}`,
         params,
       ),
@@ -160,6 +172,8 @@ export async function getMeetingTopicBriefs(
       safeQuery<RawTensionRow>(
         `SELECT t.id::text AS id, t.meeting_id, t.topic, t.summary, t.intensity,
                 t.between_ids, t.source, t.computed_at AS updated_at, t.moments,
+                t.meta->>'conflict' AS conflict,
+                CASE WHEN t.source = 'staged' AND t.meta->>'manualOverride' IS DISTINCT FROM 'true' THEN t.meta->>'runId' END AS stage_run,
                 ARRAY(
                   SELECT mp.canonical_name
                     FROM unnest(t.between_ids) WITH ORDINALITY AS party(person_id, ord)
@@ -212,6 +226,17 @@ export async function getMeetingTopicBriefs(
     return { ...row, anchor_turns: valid };
   }
   const checkedJudgments = judgments.map(row => checkAnchors(row, row.source_quote));
+  const checkedAlternatives = counterfactuals.map(row => checkAnchors(row));
+  const sourceLines = turns && meeting.tension_reviews ? meeting.content.split(/\r\n?|\n/) : [];
+  const checkedTensions = tensions.map(row => {
+    if (!turns || row.meeting_id !== meetingId) return row;
+    const saved = meeting.tension_reviews?.['axis/' + row.id];
+    const review = saved ? reviewedTensionFields(row, row.stage_run ?? null, saved)?.source_review : undefined;
+    if (!review) return row;
+    const reviewedDisagreement = ['direct', 'channels', 'reported', 'documented'].includes(review.kind)
+      && new Set(review.parties.filter(party => typeof party === 'string').map(party => party.trim()).filter(Boolean)).size >= 2;
+    return { ...row, reviewedDisagreement, anchor_turns: review.kind === 'no_source' ? [] : tensionReviewAnchors(review, sourceLines, turns) };
+  });
   const result = assembleTopicBriefs({
     targetKind: 'meeting',
     targetId: String(meeting.id),
@@ -221,11 +246,11 @@ export async function getMeetingTopicBriefs(
     decisions: decisions.map(row => checkAnchors(row)),
     commitments: commitments.map(row => checkAnchors(row)),
     assumptions: assumptions.map(row => checkAnchors(row)),
-    questions: questions.map(row => (row.last_meeting ?? row.first_meeting) === meetingId ? checkAnchors(row) : row),
+    questions: questions.map(row => questionAnchorMeeting(row) === meetingId ? checkAnchors(row) : row),
     risks: risks.map(row => checkAnchors(row)),
     judgments: checkedJudgments,
-    tensions,
-    counterfactuals: counterfactuals.map(row => checkAnchors(row)),
+    tensions: checkedTensions,
+    counterfactuals: checkedAlternatives,
     relations,
   });
   if (turns) {
@@ -241,6 +266,16 @@ export async function getMeetingTopicBriefs(
         }
       }
     }
+    // An alternative is a paraphrase. Its source turn can include multiple
+    // speakers and the judgment that led to the decision.
+    const alternativeSourceTurns: Record<number, string> = {};
+    for (const option of checkedAlternatives) {
+      for (const n of option.anchor_turns ?? []) {
+        const passage = turns[n - 1]?.text;
+        if (passage) alternativeSourceTurns[n] = passage;
+      }
+    }
+    if (Object.keys(alternativeSourceTurns).length) result.alternativeSourceTurns = alternativeSourceTurns;
     result.sourceExcerpts = excerpts;
   }
   return { ...result, aggregationComplete: !aggregationFailed };
@@ -320,9 +355,10 @@ export async function getScopeTopicBriefs(
         `SELECT v.id::text AS id, v.first_meeting::text AS first_meeting, v.last_meeting::text AS last_meeting,
                 v.text, v.status, v.times_raised, v.owner_person_id::text AS owner_person_id,
                 v.owner_name, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, q.anchor_turns
+                v.proposed_relation_count, q.anchor_turns, qr.scope_id::text AS anchor_run_meeting
            FROM v_question_ledger v
            JOIN mn_open_questions q ON q.id = v.id
+           ${questionRunJoin}
           WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}
           LIMIT 120`,
         params,

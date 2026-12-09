@@ -100,6 +100,41 @@ describe('MeetingNotesEngine.enqueueRun + state', () => {
     expect(detail.sections.length).toBeGreaterThan(0);
   });
 
+  it('retains meeting-local transcript labels across detail views', async () => {
+    const { deps, query } = makeDeps();
+    query.mockImplementation(async (sql: string) => ({
+      rows: sql.includes('AS participants_raw')
+        ? [{ participants_raw: [{ id: 'local:1', name: '项目代表', rawLabel: '073' }, '主持人'] }]
+        : [],
+    }));
+    const engine = new MeetingNotesEngine(deps);
+    for (const view of ['A', 'B', 'C'] as const) {
+      const detail = await engine.getMeetingDetail('m1', view);
+      expect(detail.participants).toEqual([
+        expect.objectContaining({ id: 'local:1', name: '项目代表', rawLabel: '073' }),
+        { name: '主持人' },
+      ]);
+    }
+  });
+
+  it('shows the source attendance note on each private view while preserving the individual roster', async () => {
+    const { deps, query } = makeDeps();
+    const text = '名单待补，设备项目组汇报，管理层点评。';
+    const row = { participants_raw: '[]', attendance_header: '# 项目纪要\r\n\r\n> 参会：' + text };
+    query.mockImplementation(async (sql: string) => ({ rows: sql.includes('AS participants_raw') ? [row] : [] }));
+    const engine = new MeetingNotesEngine(deps);
+    for (const view of ['A', 'B', 'C'] as const) {
+      const detail = await engine.getMeetingDetail('m1', view, { includeAttendanceNote: true });
+      expect(detail).toMatchObject({ participants: [], attendanceNote: { line: 3, text } });
+    }
+    expect(await engine.getMeetingDetail('m1', 'A')).not.toHaveProperty('attendanceNote');
+    row.participants_raw = '["小林"]';
+    expect(await engine.getMeetingDetail('m1', 'A', { includeAttendanceNote: true })).not.toHaveProperty('attendanceNote');
+    row.participants_raw = '[]';
+    row.attendance_header = '## 附录\n参会：' + text;
+    expect(await engine.getMeetingDetail('m1', 'A', { includeAttendanceNote: true })).not.toHaveProperty('attendanceNote');
+  });
+
   it('getMeetingDetail B returns three-column panels', async () => {
     const { deps } = makeDeps();
     const engine = new MeetingNotesEngine(deps);

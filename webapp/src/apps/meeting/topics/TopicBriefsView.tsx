@@ -188,6 +188,7 @@ export function TopicBriefsView({
               scopeId={targetKind === 'scope' ? targetId : null}
               transcriptTurns={transcriptTurns}
               sourceExcerpts={data?.targetId === targetId ? data.sourceExcerpts : undefined}
+              alternativeSourceTurns={data?.targetId === targetId ? data.alternativeSourceTurns : undefined}
               onReviewProposed={
                 onReviewProposed ??
                 ((node) =>

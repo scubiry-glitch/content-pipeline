@@ -4,6 +4,8 @@
 // PR3: parse + axes 层完整；runs / longitudinal / crosslinks 仍为 PR4/5 占位
 
 import type { RunMode } from './types.js';
+import { currentTensionReviewsSql, reviewedTensionFields } from './l3/tensionSourceReview.js';
+import { attendanceHeaderSql, readAttendanceNote } from './parse/attendanceNote.js';
 import type {
   MeetingNotesDeps,
   MeetingNotesOptions,
@@ -237,7 +239,7 @@ export class MeetingNotesEngine {
   async getMeetingDetail(
     meetingId: string,
     view: 'A' | 'B' | 'C' = 'A',
-    opts: { forceAxes?: boolean } = {},
+    opts: { forceAxes?: boolean; includeAttendanceNote?: boolean } = {},
   ): Promise<Record<string, any>> {
     const [axes, assetRows] = await Promise.all([
       this.getMeetingAxes(meetingId),
@@ -245,11 +247,13 @@ export class MeetingNotesEngine {
         `SELECT title,
                 metadata->>'occurred_at'   AS occurred_at,
                 metadata->>'participants'   AS participants_raw,
+                CASE WHEN $2::boolean THEN ${attendanceHeaderSql} END AS attendance_header,
                 metadata->>'meeting_kind'  AS meeting_kind,
                 metadata->>'analysis'       AS analysis_raw,
+                ${currentTensionReviewsSql}  AS tension_reviews,
                 created_at
            FROM assets WHERE id = $1 LIMIT 1`,
-        [meetingId],
+        [meetingId, opts.includeAttendanceNote === true],
       ),
     ]);
     const asset = assetRows.rows[0] ?? null;
@@ -271,6 +275,7 @@ export class MeetingNotesEngine {
     let participants: Array<{
       id?: string;
       name: string;
+      rawLabel?: string;
       role?: string;
       initials?: string;
       tone?: string;
@@ -286,6 +291,7 @@ export class MeetingNotesEngine {
             return {
               id: typeof p?.id === 'string' ? p.id : undefined,
               name: String(p?.name ?? ''),
+              ...(typeof p?.rawLabel === 'string' && p.rawLabel ? { rawLabel: p.rawLabel } : {}),
               role: p?.role,
               initials: typeof p?.initials === 'string' ? p.initials : undefined,
               tone: typeof p?.tone === 'string' ? p.tone : undefined,
@@ -308,6 +314,8 @@ export class MeetingNotesEngine {
       }
     } catch { /* ignore parse errors */ }
 
+    const attendanceNote = opts.includeAttendanceNote && !participants.length ? readAttendanceNote(asset?.attendance_header) : undefined;
+    const attendance = attendanceNote ? { participants, attendanceNote } : { participants };
     if (view === 'A') {
       // forceAxes：调试 / 对比新生成质量时绕过 metadata.analysis fast-path
       if (storedAnalysis && !opts.forceAxes) {
@@ -316,10 +324,15 @@ export class MeetingNotesEngine {
           meetingId,
           title,
           date: dateStr,
-          participants,
+          ...attendance,
           sections: [
             { id: 'minutes',       title: '纪要',      body: storedAnalysis.summary       ?? {} },
-            { id: 'tension',       title: '张力点',    body: storedAnalysis.tension       ?? [] },
+            { id: 'tension',       title: '张力点',    body: Array.isArray(storedAnalysis.tension)
+              ? storedAnalysis.tension.map((card: any, i: number) => {
+                  const saved = asset?.tension_reviews?.['detail/' + i];
+                  const fields = saved && card && reviewedTensionFields(card, storedAnalysis._generated?.runId, saved);
+                  return fields ? { ...card, ...fields } : card;
+                }) : [] },
             { id: 'new-cognition', title: '新认知',    body: storedAnalysis.newCognition  ?? [] },
             { id: 'focus-map',     title: '焦点地图',  body: storedAnalysis.focusMap      ?? [] },
             { id: 'consensus',     title: '共识/分歧', body: storedAnalysis.consensus     ?? [] },
@@ -340,7 +353,7 @@ export class MeetingNotesEngine {
         meetingId,
         title,
         date: dateStr,
-        participants,
+        ...attendance,
         sections: [
           { id: 'minutes',       title: '纪要',      body: minutesBody },
           // 张力点用 tension axis 的 intra_meeting（之前错配到 cognitive_biases）
@@ -368,7 +381,7 @@ export class MeetingNotesEngine {
         meetingId,
         title,
         date: dateStr,
-        participants,
+        ...attendance,
         left:   { speakers: axes.people.speech_quality, structure: axes.projects.decisions },
         center: { claims: axes.projects.assumptions, tensions: axes.knowledge.cognitive_biases },
         right:  { commitments: axes.people.commitments, openQuestions: axes.projects.open_questions },
@@ -407,7 +420,7 @@ export class MeetingNotesEngine {
       meetingId,
       title,
       date: dateStr,
-      participants,
+      ...attendance,
       nodes,
       threads: axes.people.commitments,
       influence: axes.people.speech_quality,
