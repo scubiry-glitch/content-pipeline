@@ -202,8 +202,17 @@ export const JOBS: JobDef[] = [
       const { startStorylineReorgScheduler, DEFAULT_REORG_CRON } = await import(
         '../modules/content-library/storylines/reorgScheduler.js'
       );
-      startStorylineReorgScheduler({ query: ctx.query, withWorkspace: ctx.withWorkspaceTx, logError: ctx.logError });
-      return `🧵 故事线重整已启动（${DEFAULT_REORG_CRON}）`;
+      startStorylineReorgScheduler({
+        query: ctx.query,
+        withWorkspace: ctx.withWorkspaceTx,
+        logError: ctx.logError,
+        // 阶段 2b：重整之后刷新各工作区的分组建议（只建议，不绑定）
+        after: async () => {
+          const { runScopeSuggestAll } = await import('../modules/meeting-notes/scope/suggestTriggers.js');
+          return runScopeSuggestAll(ctx.query, { tx: ctx.withWorkspaceTx, logError: ctx.logError });
+        },
+      });
+      return `🧵 故事线重整已启动（${DEFAULT_REORG_CRON}，之后刷新分组建议）`;
     },
   },
   {

@@ -5,6 +5,39 @@
 
 ---
 
+## 分组建议 2b（2026-12-10，`feat/kb-scope-suggest`）
+
+`npx vitest run tests/unit`（api/）：219 文件 / 1646 passed，api tsc 0 错误，棘轮未超基线。
+
+新增测试，均在 `tests/unit/meeting-notes/` 下：
+- `scope-suggest-scorer.test.ts`（9）：
+  - 标题、正文、别名命中；英文整词。
+  - 参会人留一法；故事线分布。
+  - 信号叠加；按类型、排除、最低分挑选；领先倍数；回放评估。
+- `scope-suggest-repository.test.ts`（10）：
+  - 别名清洗；问题映射回会议。
+  - 只建议缺失的类型，排除已决定；先删后写；指定会议。
+  - 表缺失时预演照常、写入报错；预演不写。
+  - 采纳绑定并清掉同场项目建议；相关方不清；三种错误码；驳回；采纳率。
+- `scope-suggest-triggers.test.ts`（6）：
+  - 会议级运行触发；已挂满跳过；非会议运行跳过；一分钟去重；出错只记日志。
+  - 每日逐工作区容错。
+- `scope-suggest-routes.test.ts`（9）：列表与参数校验、统计、采纳 / 驳回与错误码、非法 id、手动刷新、无工作区 403。
+
+另有 `storyline-reorg-job.test.ts` +1：重整之后接着跑分组建议，出错只记日志。
+
+停用旧关键词自动绑定：新增 `scope-binding-writers.test.ts`（1：只有 `ScopeService` 写 `mn_scope_members`）。删除 `scopeMatcher.ts` 前为红，删除后全量 220 文件 / 1648 passed，tsc 0 错误。
+
+先红后绿的情况：
+- 打分、数据层、重整 after 钩子、英文整词、最低分、表缺失这几处是先红后绿。
+- 触发与接口测试和实现同批写成，没有先单独跑红。
+
+活库验证，均为只读或事务内回滚：
+- 仓库代码回放评估与原评估脚本一致（项目 87/34/57 → 加英文整词后 90/34/59）。
+- 单事务内依次执行：迁移 050 两遍 → 全量写建议 → 列表 → 用真 `ScopeService` 采纳 → 驳回 → 重复驳回得 `NOT_PENDING` → 重算。驳回的不回来，采纳的会议不再有项目建议，1033 行原地更新、id 不变。之后整体回滚。
+
+DB 集成测试未跑（无测试库配置）。
+
 ## 故事线重整 2a（2026-12-10，`feat/kb-reorg-job`）
 
 `npx vitest run tests/unit`（api/）：215 文件 / 1612 passed。新增：
