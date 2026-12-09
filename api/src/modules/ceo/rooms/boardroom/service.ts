@@ -363,9 +363,12 @@ export async function createDirector(
 
 export async function updateDirector(
   deps: CeoEngineDeps,
+  workspaceId: string | null,
   id: string,
   body: { name?: string; role?: string | null; weight?: number; metadata?: Record<string, any> },
 ): Promise<{ ok: boolean; error?: string }> {
+  // 写路径不能依赖 ceoWorkspaceGuard（缺 workspace 时放行），也不复用 wsFilterClause（含 shared workspace）
+  if (!workspaceId) return { ok: false, error: 'workspace required' };
   const sets: string[] = [];
   const params: any[] = [];
   if (body.name !== undefined) { params.push(body.name); sets.push(`name = $${params.length}`); }
@@ -374,8 +377,11 @@ export async function updateDirector(
   if (body.metadata !== undefined) { params.push(body.metadata); sets.push(`metadata = $${params.length}`); }
   if (sets.length === 0) return { ok: false, error: 'no fields to update' };
   params.push(id);
+  const idIdx = params.length;
+  params.push(workspaceId);
+  const wsIdx = params.length;
   const r = await deps.db.query(
-    `UPDATE ceo_directors SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING id::text`,
+    `UPDATE ceo_directors SET ${sets.join(', ')} WHERE id = $${idIdx} AND workspace_id = $${wsIdx}::uuid RETURNING id::text`,
     params,
   );
   if (r.rows.length === 0) return { ok: false, error: 'not found' };
@@ -384,9 +390,14 @@ export async function updateDirector(
 
 export async function deleteDirector(
   deps: CeoEngineDeps,
+  workspaceId: string | null,
   id: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const r = await deps.db.query(`DELETE FROM ceo_directors WHERE id = $1 RETURNING id::text`, [id]);
+  if (!workspaceId) return { ok: false, error: 'workspace required' };
+  const r = await deps.db.query(
+    `DELETE FROM ceo_directors WHERE id = $1 AND workspace_id = $2::uuid RETURNING id::text`,
+    [id, workspaceId],
+  );
   if (r.rows.length === 0) return { ok: false, error: 'not found' };
   return { ok: true };
 }
@@ -409,9 +420,11 @@ export async function createConcern(
 
 export async function updateConcernStatus(
   deps: CeoEngineDeps,
+  workspaceId: string | null,
   id: string,
   body: { status?: string; resolution?: string | null },
 ): Promise<{ ok: boolean; error?: string }> {
+  if (!workspaceId) return { ok: false, error: 'workspace required' };
   if (!body.status) return { ok: false, error: 'status required' };
   if (!['pending', 'answered', 'superseded'].includes(body.status)) {
     return { ok: false, error: 'invalid status' };
@@ -422,9 +435,9 @@ export async function updateConcernStatus(
         SET status = $1,
             resolution = $2,
             resolved_at = ${resolvedAt}
-      WHERE id = $3
+      WHERE id = $3 AND workspace_id = $4::uuid
       RETURNING id::text`,
-    [body.status, body.resolution ?? null, id],
+    [body.status, body.resolution ?? null, id, workspaceId],
   );
   if (r.rows.length === 0) return { ok: false, error: 'not found' };
   return { ok: true };

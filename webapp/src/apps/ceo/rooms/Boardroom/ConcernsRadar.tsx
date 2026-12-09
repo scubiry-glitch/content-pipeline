@@ -168,6 +168,9 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
         setNotice(`已更新董事「${editName.trim()}」`);
         load();
         onChanged?.();
+      } else {
+        setNoticeTone('err');
+        setNotice(`保存失败（HTTP ${res.status}）${await readServerError(res)}`);
       }
     } finally {
       setBusyId(null);
@@ -205,6 +208,9 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
         setNotice(`已删除「${name}」`);
         load();
         onChanged?.();
+      } else {
+        setNoticeTone('err');
+        setNotice(`删除失败（HTTP ${res.status}）${await readServerError(res)}`);
       }
     } finally {
       setBusyId(null);

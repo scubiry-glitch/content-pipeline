@@ -173,16 +173,20 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
     });
 
     fastify.patch('/directors/:id', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ ok: false, error: 'WORKSPACE_REQUIRED' });
       const { id } = request.params as { id: string };
       const body = (request.body ?? {}) as Record<string, any>;
-      const r = await updateDirector(engine.deps, id, body);
+      const r = await updateDirector(engine.deps, wsId, id, body);
       if (!r.ok) { reply.code(r.error === 'not found' ? 404 : 400); }
       return r;
     });
 
     fastify.delete('/directors/:id', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ ok: false, error: 'WORKSPACE_REQUIRED' });
       const { id } = request.params as { id: string };
-      const r = await deleteDirector(engine.deps, id);
+      const r = await deleteDirector(engine.deps, wsId, id);
       if (!r.ok) { reply.code(404); }
       return r;
     });
@@ -196,9 +200,11 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
     });
 
     fastify.patch('/concerns/:id/status', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ ok: false, error: 'WORKSPACE_REQUIRED' });
       const { id } = request.params as { id: string };
       const body = (request.body ?? {}) as Record<string, any>;
-      const r = await updateConcernStatus(engine.deps, id, body);
+      const r = await updateConcernStatus(engine.deps, wsId, id, body);
       if (!r.ok) { reply.code(r.error === 'not found' ? 404 : 400); }
       return r;
     });
