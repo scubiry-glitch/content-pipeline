@@ -26,6 +26,8 @@
 
 另有 `storyline-reorg-job.test.ts` +1：重整之后接着跑分组建议，出错只记日志。
 
+停用旧关键词自动绑定：新增 `scope-binding-writers.test.ts`（1：只有 `ScopeService` 写 `mn_scope_members`）。删除 `scopeMatcher.ts` 前为红，删除后全量 220 文件 / 1648 passed，tsc 0 错误。
+
 先红后绿的情况：
 - 打分、数据层、重整 after 钩子、英文整词、最低分、表缺失这几处是先红后绿。
 - 触发与接口测试和实现同批写成，没有先单独跑红。
