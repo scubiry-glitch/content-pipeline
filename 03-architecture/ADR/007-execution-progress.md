@@ -35,17 +35,22 @@
 | G2.4 下线执行 🧑 | ✅ | (本次提交) | 用户确认（2026-12-10）。删 35 个文件：LangGraph 全部（`src/langgraph/`、`routes/langgraph.ts`、`@langchain/*` 3 个依赖、前端 2 页 + `lg-task-detail/` 7 个 tab、`GraphVisualization.tsx`、`api/langgraph.ts`、路由与导航）；疑似死代码 12 个（原 8 个：`services/ai/index`、`assets-ai/index`、`agents/index`、`assetLibrary`、`finalizeTask`、`htmlRenderer`、`meetingClassifier`、`translation`；barrel 删掉后暴露 3 个：`services/ai/cache`、`services/ai/prompts-v2`、`agents/writer`）；另删只被死代码引用的 `src/index.ts`（无人 import 的总 barrel）、`src/pipeline/orchestrator.ts`、`src/demo.ts`（`pnpm demo`）。测试：删 `meeting-classifier.test.ts`，`multi-language-support.test.ts` 去掉 `translateRSSItem` 两例保留 `TranslationService` 三例。**数据表一个没删**（`draft_annotations`、langgraph checkpoints 等留在库里）。路由 788 → 779 |
 | G3.1 迁移来源盘点 | ✅ | 3a24879c | 文档 [database/MIGRATIONS.md](../../database/MIGRATIONS.md)；`tests/unit/db/migrations-inventory.test.ts` 守文件数与重号组。结论：没有统一 runner，公共目录 59 个迁移里 47 个无代码执行；8 个来源不是 6 个 |
 | G3.2 单一 runner 与账本表 🗄 | ✅ | c41d3f40 | `api/src/db/migrate.ts` + `pnpm db:migrate`；账本迁移是 **054**（053 已被占）。`author` 库已 baseline 42 个，apply 两次均 0 条；篡改校验和被拒（演练库验证）。18 个历史缺口经用户批准**登记为 baseline、不执行**（账本 60/60，`apply` 两次均 0 条）；演练库 `author_g32` 已删 |
-| G3.3 模块迁移纳入账本 🗄 | ⬜ | | |
+| G3.3 模块迁移纳入账本 🗄 | ⬜ | | 收窄：不做 `000-baseline.sql`；加 `--database`；下线 v42–v45 |
 | G3.4 清理旧迁移目录 🧑 | ⬜ | | |
-| G4.1 配置集中与校验 | ⬜ | | `process.env` 棘轮，基线 194 |
-| G4.2 日志统一 | ⬜ | | `console.*` 棘轮，基线 1,901 |
+| G4.1 配置集中与校验 | ⬜ | | 收窄为棘轮 + 关键配置启动校验，基线 194 |
+| G4.2 日志统一 | ⬜ | | 收窄为棘轮，基线 1,901 |
 | G4.3 LLM 成本可观测盘点 | ⬜ | | 输出 `03-architecture/llm-cost-observability.md` |
-| G5.1 `server.ts` 拆分 | ⬜ | | |
-| G5.2 旧壳归属 | ⬜ | | |
-| G5.3 巨型文件棘轮下调 | ⬜ | | |
+| G5.1 `server.ts` 拆分 | ⬜ | | 收窄为定时任务注册表，路由不拆 |
+| G5.2 旧壳归属 | ⬜ | | 收窄为 import 规则棘轮，不搬文件 |
+| G5.3 巨型文件棘轮下调 | ➖ 不做 | | 见计划 §1.1：改到哪块顺手拆 |
 | G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
 
 ## 日志
+
+### 2026-12-09 · 范围收窄（用户确认）
+
+- 剩余 9 个 goal 按"有事故撑着才做"复盘，见计划 §1.1。G5.3 不做；G4.1/G4.2/G5.2 收窄为棘轮，与 G5.4 合成一个提交；G5.1 只做定时任务注册表；G3.3 去掉 `000-baseline.sql`。
+- 顺序：G3.3 → G3.4 → G5.1 → G4.3 → 棘轮合并提交。
 
 ### 2026-12-10 · 历史缺口处置（G3.2 收尾）
 
