@@ -43,7 +43,7 @@ async function runAutoDailyPushForActiveWorkspaces(deps: CeoEngineDeps): Promise
         bundle,
         boundDestinationsOnly: true,
         actorId: 'system:ceo-scheduler',
-        appBaseUrl: process.env.APP_PUBLIC_BASE_URL ?? null,
+        appBaseUrl: process.env.APP_PUBLIC_BASE_URL ?? process.env.APP_BASE_URL ?? null,
       });
       if (res.delivered) pushed++;
       else skipped++;

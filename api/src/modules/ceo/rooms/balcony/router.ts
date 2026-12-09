@@ -62,7 +62,7 @@ export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
         weekStart,
         headline: audit?.headline ?? null,
         questions,
-        appBaseUrl: appBaseUrl ?? process.env.APP_PUBLIC_BASE_URL ?? null,
+        appBaseUrl: appBaseUrl ?? process.env.APP_PUBLIC_BASE_URL ?? process.env.APP_BASE_URL ?? null,
       });
       return { ok: true, weekStart, questionCount: questions.length, card };
     });
