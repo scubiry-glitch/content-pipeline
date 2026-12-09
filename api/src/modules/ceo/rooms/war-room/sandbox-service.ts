@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import type { CeoEngineDeps } from '../../types.js';
 import { resolveTargetWorker } from '../../../run-routing/index.js';
+import { ceoRunInsertFromClaimed } from '../../../meeting-notes/index.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
 
 export type SandboxStatus = 'pending' | 'running' | 'completed' | 'failed' | 'archived';
@@ -122,10 +123,9 @@ export async function startSandboxRun(
        UPDATE ceo_sandbox_runs SET status = 'running', generated_run_id = $2::text
         WHERE id = $1::uuid AND status IN ('pending','completed','failed')
         RETURNING workspace_id, scope_id
-     ) INSERT INTO mn_runs (id,module,axis,scope_kind,scope_id,workspace_id,state,triggered_by,preset,sub_dims,metadata,target_worker)
-       SELECT $2::uuid,'ceo','warroom-sandbox',CASE WHEN scope_id IS NULL THEN 'library' ELSE 'project' END,
-              scope_id,workspace_id,'queued','manual','lite','{}',jsonb_build_object('sandboxId',$1::text),$3
-         FROM claimed RETURNING id`, [sandboxId, runId, worker]);
+     ) ${ceoRunInsertFromClaimed({
+       scopeKindExpr: `CASE WHEN scope_id IS NULL THEN 'library' ELSE 'project' END`, scopeIdExpr: 'scope_id',
+       metadataExpr: `jsonb_build_object('sandboxId',$1::text)` }, 'warroom-sandbox', '$2', '$3')}`, [sandboxId, runId, worker]);
   if (started.rows.length) return { sandboxId, runId };
   const current = await getSandboxRun(deps, sandboxId);
   if (current?.status === 'running' && current.generated_run_id) return { sandboxId, runId: current.generated_run_id };
