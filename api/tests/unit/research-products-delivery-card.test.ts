@@ -71,6 +71,12 @@ describe('issueCard', () => {
     const empty = issueCard({ ...run, kind: 'study', result: {} }) as { card: { elements: any[] } };
     expect(empty.card.elements[0].text.content).toContain('PDF 归档');
   });
+
+  it('传入工作区显示名时标题用它，不落 workspace_id（生产库为 UUID）', () => {
+    const named = issueCard(run, '99wiki') as { card: { header: { title: { content: string } } } };
+    expect(named.card.header.title.content).toBe('99wiki · 日报 · 2026-12-09');
+    expect(named.card.header.title.content).not.toContain('workspace');
+  });
 });
 
 describe('sendCard', () => {

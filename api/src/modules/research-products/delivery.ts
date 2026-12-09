@@ -121,7 +121,7 @@ function clip(s: unknown, n: number) {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 }
 /** 本期速览卡片：PDF 正本发出后跟随推送；只读 result，不引入新密级。 */
-export function issueCard(run: Run): Record<string, unknown> {
+export function issueCard(run: Run, workspaceName?: string | null): Record<string, unknown> {
   const result = run.result ?? {};
   const lines: string[] = [];
   let note = '';
@@ -166,7 +166,11 @@ export function issueCard(run: Run): Record<string, unknown> {
     msg_type: 'interactive',
     card: {
       header: {
-        title: { tag: 'plain_text', content: run.workspace_id + ' · ' + KIND_LABELS[run.kind] + ' · ' + run.issue_date },
+        title: {
+          tag: 'plain_text',
+          content:
+            (workspaceName || run.workspace_id) + ' · ' + KIND_LABELS[run.kind] + ' · ' + run.issue_date,
+        },
         template: 'wathet',
       },
       elements,
@@ -250,13 +254,18 @@ export async function deliver(
         [ws, id, current.account, current.chat],
       )
     ).rows[0];
+    // 工作区显示名仅用于卡片标题；测试库的 workspaces 表无 name 列时降级为 id。
+    const workspaceName: string | null = await db
+      .query('SELECT name FROM workspaces WHERE id=$1', [ws])
+      .then((r) => (r.rows[0]?.name as string) ?? null)
+      .catch(() => null);
     return {
       receipt: receipt.id as string,
       pdfs,
       account: current.account,
       chat: current.chat,
       filename: run.issue_date + '-' + run.kind + '-v' + run.version,
-      card: issueCard(run),
+      card: issueCard(run, workspaceName),
     } as const;
   });
   if ('existing' in item) return item.existing;
