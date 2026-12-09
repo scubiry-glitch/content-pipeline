@@ -26,7 +26,9 @@ export async function routingTestDatabase(ids: string[]) {
      CREATE TABLE content_document_candidates(workspace_id uuid,asset_id text,facts_state text);
      CREATE TABLE content_document_facets(workspace_id uuid,asset_id text,kind text,value text);
      CREATE TABLE v_question_ledger(workspace_id uuid,id text,text text,first_meeting uuid,scope_ids uuid[]);
-     CREATE TABLE v_mn_meeting(workspace_id uuid,id uuid,title text,meeting_date timestamptz)`);
+     -- 生产库 assets.id 是遗留的 character varying（迁移 001 用 IF NOT EXISTS 没有改掉），v_mn_meeting.id 随之为 varchar；
+     -- 这里镜像该事实，防止再写出 varchar=uuid 这类只在测试库（uuid id）下侥幸通过的 SQL。
+     CREATE TABLE v_mn_meeting(workspace_id uuid,id text,title text,meeting_date timestamptz)`);
   } catch (error) {
     await fixture.close();
     throw error;

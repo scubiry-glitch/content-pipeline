@@ -23,7 +23,7 @@ export async function nodeEvidence(
     upstream = (
       await db.query(
         `SELECT m.id,m.title AS label FROM v_question_ledger q JOIN v_mn_meeting m
-      ON m.workspace_id=q.workspace_id AND m.id IN (q.first_meeting,q.last_meeting) WHERE q.workspace_id=$1 AND q.id::text=$2 ORDER BY m.meeting_date,m.id`,
+      ON m.workspace_id=q.workspace_id AND m.id::text IN (q.first_meeting::text,q.last_meeting::text) WHERE q.workspace_id=$1 AND q.id::text=$2 ORDER BY m.meeting_date,m.id`,
         [ws, id],
       )
     ).rows;
