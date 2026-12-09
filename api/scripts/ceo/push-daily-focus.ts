@@ -16,7 +16,9 @@ async function main() {
   };
   const dryRun = args.includes('--dry-run');
   const workspaceId = flag('--workspace') || process.env.CEO_DAILY_PUSH_WORKSPACE_ID || '61307c1b-f493-45d2-803d-1250ad26c14c';
-  const chatId = flag('--chat') || process.env.CEO_FEISHU_DAILY_CHAT_ID || 'oc_90fe169394b698161ee561e9df226ff8';
+  // 未显式给 --chat 时按工作区绑定解析目的地（CEO_DAILY_PUSH_BINDINGS / DB defaultRef），
+  // 例：99wiki 工作区 → 99wiki-daily → oc_3320…
+  const chatId = flag('--chat');
 
   const db = { query };
   const bundle = await withWorkspaceTx(workspaceId, client => getPlanningBundle(client, workspaceId, { forceRefresh: true }));
@@ -24,7 +26,7 @@ async function main() {
   const res = await pushDailyFocusToFeishu(db, {
     workspaceId,
     bundle,
-    chatId,
+    ...(chatId ? { chatId } : { boundDestinationsOnly: true }),
     useLarkCli: true,
     dryRun,
     actorId: 'scheduler:p3.3',

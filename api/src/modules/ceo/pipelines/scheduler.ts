@@ -4,6 +4,8 @@
 // - 开发期：进程启动后 30 秒入队一次，便于本地验证
 // - 派生数据（不走 LLM）：每日 04:30（服务器本地时间 = 悉尼）刷新注意力分配，供 Compass / Tower / 规划台
 // - 同一档把 dirty 的房间 L4 生成项入队（l4/autoRefresh.ts，每项每 7 天最多一次）
+// - 工作日 08:30：CEO 每日焦点卡（决策晨报，CEO_DAILY_PUSH_AUTO=1）
+// - 工作日 13:00：知识看板日报（昨日信号三分类，与焦点卡错峰；KB_DAILY_PUSH_AUTO 未设时跟随 CEO_DAILY_PUSH_AUTO）
 
 import type { CeoEngineDeps } from '../types.js';
 import { enqueueCeoRun } from './runQueue.js';
@@ -13,15 +15,22 @@ import { enqueueDirtyCeoL4, type AutoRefreshResult } from '../l4/autoRefresh.js'
 import { getPlanningBundle } from '../planning/service.js';
 import { pushDailyFocusToFeishu } from '../planning/feishuPush.js';
 import { boundDestinations } from '../planning/dailyPushSettings.js';
+import {
+  getKnowledgeDailyDigest,
+  pushKnowledgeDigestToFeishu,
+  resolveDigestDestination,
+} from '../../content-library/ceoBridge/dailyDigest.js';
 
 interface SchedulerHooks {
   refreshAttention?: (deps: CeoEngineDeps) => Promise<{ scopes: number; inserted: number; failed: number }>;
   refreshTimeRoi?: (deps: CeoEngineDeps) => Promise<{ inserted: number; weeks: string[] }>;
   refreshL4?: (deps: CeoEngineDeps) => Promise<AutoRefreshResult>;
   runDailyPush?: (deps: CeoEngineDeps) => Promise<{ pushed: number; skipped: number }>;
+  runKbDigestPush?: (deps: CeoEngineDeps) => Promise<{ pushed: number; skipped: number }>;
 }
 
-async function runAutoDailyPushForActiveWorkspaces(deps: CeoEngineDeps): Promise<{ pushed: number; skipped: number }> {
+/** CEO 每日焦点：工作日 08:30 档遍历绑定工作区推送晨间卡 */
+async function runAutoDailyFocusPush(deps: CeoEngineDeps): Promise<{ pushed: number; skipped: number }> {
   const wsRes = await deps.db.query(`SELECT id::text FROM workspaces WHERE is_shared IS NOT TRUE LIMIT 20`).catch(() => ({ rows: [] as any[] }));
   let pushed = 0;
   let skipped = 0;
@@ -54,12 +63,43 @@ async function runAutoDailyPushForActiveWorkspaces(deps: CeoEngineDeps): Promise
   return { pushed, skipped };
 }
 
+/** 知识看板日报（零 LLM，昨日信号三分类）：工作日 13:00 档遍历绑定工作区推送，与焦点卡错峰 */
+async function runAutoKbDigestPush(deps: CeoEngineDeps): Promise<{ pushed: number; skipped: number }> {
+  const wsRes = await deps.db.query(`SELECT id::text FROM workspaces WHERE is_shared IS NOT TRUE LIMIT 20`).catch(() => ({ rows: [] as any[] }));
+  let pushed = 0;
+  let skipped = 0;
+  for (const row of wsRes.rows as Array<{ id: string }>) {
+    try {
+      const digest = await getKnowledgeDailyDigest(deps.db, row.id);
+      const dest = await resolveDigestDestination(deps.db, row.id);
+      if (!dest) {
+        skipped++;
+        continue;
+      }
+      // secret 条目触发门禁拦截时走 catch，自动定时通道不绕过
+      const res = await pushKnowledgeDigestToFeishu(deps.db, {
+        workspaceId: row.id,
+        digest,
+        chatId: dest.chatId,
+        actorId: 'system:ceo-scheduler',
+        appBaseUrl: process.env.APP_PUBLIC_BASE_URL ?? process.env.APP_BASE_URL ?? null,
+      });
+      if (res.delivered) pushed++;
+      else skipped++;
+    } catch {
+      skipped++;
+    }
+  }
+  return { pushed, skipped };
+}
+
 export class CeoScheduler {
   private weeklyTimer: NodeJS.Timeout | null = null;
   private bootTimer: NodeJS.Timeout | null = null;
   private dailyTimer: NodeJS.Timeout | null = null;
   private lastDerivedDay: string | null = null;
   private lastWorkdayPushDay: string | null = null;
+  private lastKbPushDay: string | null = null;
 
   constructor(private readonly deps: CeoEngineDeps, private readonly hooks: SchedulerHooks = {}) {}
 
@@ -74,15 +114,16 @@ export class CeoScheduler {
     this.weeklyTimer = setInterval(() => this.maybeWeeklyTick(), 60 * 60 * 1000);
     if (typeof this.weeklyTimer.unref === 'function') this.weeklyTimer.unref();
 
-    // 每 10 分钟检查一次：04:30 档（派生数据日刷新）+ 工作日 08:30 档（可选晨间飞书推送）
+    // 每 10 分钟检查一次：04:30 档（派生数据日刷新）+ 工作日 08:30 档（晨间飞书焦点卡）+ 工作日 13:00 档（知识看板日报）
     this.dailyTimer = setInterval(() => {
       const now = new Date();
       void this.maybeDailyDerivedTick(now);
       void this.maybeWorkdayPushTick(now);
+      void this.maybeKbDigestTick(now);
     }, 10 * 60 * 1000);
     if (typeof this.dailyTimer.unref === 'function') this.dailyTimer.unref();
 
-    console.log('[CeoScheduler] started (g5 boot tick + hourly check + daily derived 04:30 + optional workday push 08:30)');
+    console.log('[CeoScheduler] started (g5 boot tick + hourly check + daily derived 04:30 + workday focus push 08:30 + kb digest push 13:00)');
   }
 
   stop(): void {
@@ -121,11 +162,37 @@ export class CeoScheduler {
     if (this.lastWorkdayPushDay === day) return;
     this.lastWorkdayPushDay = day;
     try {
-      const runner = this.hooks.runDailyPush ?? runAutoDailyPushForActiveWorkspaces;
+      const runner = this.hooks.runDailyPush ?? runAutoDailyFocusPush;
       const res = await runner(this.deps);
       console.log(`[CeoScheduler] workday daily push: pushed=${res.pushed}, skipped=${res.skipped}`);
     } catch (err) {
       console.warn('[CeoScheduler] workday daily push failed:', (err as Error)?.message ?? err);
+    }
+  }
+
+  /**
+   * 工作日（周一至周五）13:00 档推送知识看板日报（昨日信号三分类）。
+   * 与 08:30 焦点卡错峰：13:00 悉尼 ≈ 10:00 北京，两侧都在工作时段，且 48h 高热窗口已含当天上午证据。
+   * 开关：KB_DAILY_PUSH_AUTO=1 强制开 / =0 强制关；未设置时跟随 CEO_DAILY_PUSH_AUTO（或存在 runKbDigestPush hook）。
+   */
+  async maybeKbDigestTick(now: Date): Promise<void> {
+    const flag = process.env.KB_DAILY_PUSH_AUTO;
+    const enabled =
+      flag === '1' ||
+      (flag !== '0' && (process.env.CEO_DAILY_PUSH_AUTO === '1' || Boolean(this.hooks.runKbDigestPush)));
+    if (!enabled) return;
+    const dow = now.getDay();
+    if (dow === 0 || dow === 6) return; // 周末不推知识日报
+    if (now.getHours() !== 13) return;
+    const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+    if (this.lastKbPushDay === day) return;
+    this.lastKbPushDay = day;
+    try {
+      const runner = this.hooks.runKbDigestPush ?? runAutoKbDigestPush;
+      const res = await runner(this.deps);
+      console.log(`[CeoScheduler] kb digest push: pushed=${res.pushed}, skipped=${res.skipped}`);
+    } catch (err) {
+      console.warn('[CeoScheduler] kb digest push failed:', (err as Error)?.message ?? err);
     }
   }
 

@@ -215,4 +215,51 @@ describe('WHY 对齐收口 · 身份边界 / 抽取质量 / 反向闭环 / 主�
     await scheduler.maybeWorkdayPushTick(new Date(2026, 11, 8, 8, 31));
     expect(pushMock).toHaveBeenCalledTimes(2);
   });
+
+  it('7. CeoScheduler.maybeKbDigestTick 工作日 13:00 档推送知识日报（与 08:30 焦点卡错峰），同日幂等且周末跳过', async () => {
+    const kbMock = vi.fn(async () => ({ pushed: 1, skipped: 0 }));
+    const scheduler = new CeoScheduler(
+      { db: { query: async () => ({ rows: [] }) } } as any,
+      { runKbDigestPush: kbMock },
+    );
+
+    // 2026-12-06 是周日 13:05 → 跳过
+    await scheduler.maybeKbDigestTick(new Date(2026, 11, 6, 13, 5));
+    expect(kbMock).not.toHaveBeenCalled();
+
+    // 2026-12-07 是周一 12:50 → 未到档；08:30 的焦点档也不触发 KB
+    await scheduler.maybeKbDigestTick(new Date(2026, 11, 7, 12, 50));
+    await scheduler.maybeKbDigestTick(new Date(2026, 11, 7, 8, 30));
+    expect(kbMock).not.toHaveBeenCalled();
+
+    // 2026-12-07 周一 13:00 → 触发一次；13:10 同日不重复
+    await scheduler.maybeKbDigestTick(new Date(2026, 11, 7, 13, 0));
+    await scheduler.maybeKbDigestTick(new Date(2026, 11, 7, 13, 10));
+    expect(kbMock).toHaveBeenCalledTimes(1);
+
+    // 2026-12-08 周二 13:05 → 再次触发
+    await scheduler.maybeKbDigestTick(new Date(2026, 11, 8, 13, 5));
+    expect(kbMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('8. KB_DAILY_PUSH_AUTO=0 可单独关闭知识日报档（不影响 08:30 焦点档）', async () => {
+    const kbMock = vi.fn(async () => ({ pushed: 1, skipped: 0 }));
+    const focusMock = vi.fn(async () => ({ pushed: 1, skipped: 0 }));
+    const prev = process.env.KB_DAILY_PUSH_AUTO;
+    process.env.KB_DAILY_PUSH_AUTO = '0';
+    try {
+      const scheduler = new CeoScheduler(
+        { db: { query: async () => ({ rows: [] }) } } as any,
+        { runKbDigestPush: kbMock, runDailyPush: focusMock },
+      );
+      await scheduler.maybeKbDigestTick(new Date(2026, 11, 7, 13, 0));
+      expect(kbMock).not.toHaveBeenCalled();
+      // 焦点档照常（runDailyPush hook 存在即启用）
+      await scheduler.maybeWorkdayPushTick(new Date(2026, 11, 7, 8, 30));
+      expect(focusMock).toHaveBeenCalledTimes(1);
+    } finally {
+      if (prev === undefined) delete process.env.KB_DAILY_PUSH_AUTO;
+      else process.env.KB_DAILY_PUSH_AUTO = prev;
+    }
+  });
 });

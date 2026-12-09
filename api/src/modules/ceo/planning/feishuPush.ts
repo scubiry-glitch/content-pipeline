@@ -19,7 +19,7 @@ import {
   type EgressItem,
 } from '../../../kernel/index.js';
 import type { PlanningBundle } from './types.js';
-import { getRoomsPulse, type RoomsPulseResult } from '../rooms/pulse.js';
+import { FLAGSHIP_ROOM_SPECS, getRoomsPulse, type RoomPulseItem, type RoomsPulseResult } from '../rooms/pulse.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -33,6 +33,38 @@ const ROOM_CN_LABELS: Record<string, string> = {
   situation: '态势室',
   balcony: '阳台',
 };
+
+const ROOM_EMOJI: Record<string, string> = {
+  compass: '🧭',
+  boardroom: '🏛️',
+  tower: '🎯',
+  'war-room': '⚔️',
+  situation: '🌍',
+  balcony: '🧘',
+};
+
+/** 生成时间 → 相对天数标签（今天/昨天/N 天前；空或解析失败返回 null） */
+function pulseAgeLabel(generatedAt: string | null, now: Date): string | null {
+  if (!generatedAt) return null;
+  const t = new Date(generatedAt).getTime();
+  if (!Number.isFinite(t)) return null;
+  const days = Math.floor((now.getTime() - t) / 86_400_000);
+  if (days <= 0) return '今天';
+  if (days === 1) return '昨天';
+  return `${days} 天前`;
+}
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** 工作区显示名（卡片标题栏用）：best-effort 查询，失败返回 null */
+export async function resolveWorkspaceName(db: DatabaseAdapter, workspaceId: string): Promise<string | null> {
+  try {
+    const r = await db.query('SELECT name FROM workspaces WHERE id=$1', [workspaceId]);
+    return ((r.rows?.[0] as { name?: string } | undefined)?.name) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export interface HardestRoomChallenge {
   room: string;
@@ -84,6 +116,10 @@ export interface FeishuPushOptions {
   scopeId?: string|null;
   reportModel?: FocusModel;
   hardestRoomChallenge?: HardestRoomChallenge | null;
+  /** 六房间脉冲（缺省自动 getRoomsPulse；显式传 null 可跳过六格网格） */
+  roomsPulse?: RoomsPulseResult | null;
+  /** 工作区显示名（卡片标题栏；缺省自动查 workspaces.name） */
+  workspaceName?: string | null;
   useLarkCli?: boolean;
   larkCliBin?: string;
   destinationLabel?: string | null;
@@ -130,6 +166,47 @@ export function collectBundleEgressItems(bundle: PlanningBundle): EgressItem[] {
   return [...map.values()];
 }
 
+/** 六房间脉冲 → 两列 column_set（每格：房名 + 棱镜分 / 一句话结论 / 严重度·新鲜度） */
+export function roomPulseGridElements(
+  rooms: RoomsPulseResult['rooms'] | null | undefined,
+  now: Date,
+): Array<Record<string, unknown>> {
+  if (!rooms) return [];
+  const tiles = FLAGSHIP_ROOM_SPECS.map((spec) => {
+    const item = rooms[spec.room] as RoomPulseItem | undefined;
+    if (!item) return null;
+    const emoji = ROOM_EMOJI[spec.room] ?? '•';
+    const label = `${emoji} ${ROOM_CN_LABELS[spec.room] ?? spec.room} · ${item.featureName}`;
+    const score = item.prismScore != null ? String(item.prismScore) : '—';
+    const pulse = item.headline
+      ? clip(item.headline, 26)
+      : item.inputHint
+        ? `待输入：${clip(item.inputHint, 20)}`
+        : '暂无 AI 结论';
+    const meta: string[] = [];
+    if (item.highSeverityCount > 0) meta.push(`high×${item.highSeverityCount}`);
+    const age = pulseAgeLabel(item.generatedAt, now);
+    meta.push(item.degraded ? '数据已陈旧' : (age ?? '无数据'));
+    return `${label}　**${score}**\n${pulse}\n${meta.join(' · ')}`;
+  }).filter((t): t is string => t !== null);
+  if (tiles.length === 0) return [];
+  const half = Math.ceil(tiles.length / 2);
+  const col = (items: string[]) => ({
+    tag: 'column',
+    width: 'weighted',
+    weight: 1,
+    vertical_align: 'top',
+    elements: items.map((content) => ({ tag: 'div', text: { tag: 'lark_md', content } })),
+  });
+  return [
+    {
+      tag: 'column_set',
+      flex_mode: 'bisect',
+      columns: [col(tiles.slice(0, half)), col(tiles.slice(half))],
+    },
+  ];
+}
+
 export function buildFeishuDailyFocusCard(
   bundle: PlanningBundle,
   opts: {
@@ -137,20 +214,24 @@ export function buildFeishuDailyFocusCard(
     timezoneLabel?: string;
     report?: Awaited<ReturnType<typeof dailyFocusReport>>;
     hardestRoomChallenge?: HardestRoomChallenge | null;
+    rooms?: RoomsPulseResult['rooms'] | null;
+    workspaceName?: string | null;
+    now?: Date;
   } = {},
 ): Record<string, unknown> {
   const tz = opts.timezoneLabel ?? 'Australia/Sydney';
+  const now = opts.now ?? new Date();
   const dateLabel = planningDay(bundle.generatedAt);
   const confidenceLabel = {low:'低',medium:'中',high:'高'};
+  // 焦点条目压缩为「一行主文 + 一行动作」：rationale / 依据下沉到规划台，卡片高度可控
   const focusLines = opts.report?.items.length ? opts.report.items.map(f =>
-    `**${f.rank}. [${f.priority}] ${f.title}**${f.basisChanged ? ' · 依据已变化' : ''}\n  - ${f.brief}\n  - 建议动作：${f.action} · ${confidenceLabel[f.confidence]}置信`
+    `**${f.rank}. [${f.priority}] ${f.title}**${f.basisChanged ? ' · 依据已变化' : ''}\n→ ${f.action} · ${confidenceLabel[f.confidence]}置信`
   ) :
     bundle.dailyFocus.length > 0
       ? bundle.dailyFocus.map(
           (f) =>
             `**${f.rank}. [${f.priority}] ${f.title}**${f.basisChanged ? ' ⚠️ _依据已变化_' : ''}\n` +
-            `  - ${f.rationale}\n` +
-            `  - 建议动作：${f.actionHint}`,
+            `→ 建议动作：${f.actionHint}`,
         )
       : ['今日账本无高优阻塞项，可按既定节奏推进。'];
 
@@ -160,6 +241,15 @@ export function buildFeishuDailyFocusCard(
     { tag: 'hr' },
     { tag: 'div', text: { tag: 'lark_md', content: focusLines.join('\n\n') } },
   ];
+
+  const roomGrid = roomPulseGridElements(opts.rooms, now);
+  if (roomGrid.length > 0) {
+    elements.push(
+      { tag: 'hr' },
+      { tag: 'div', text: { tag: 'lark_md', content: '**六房间脉冲**（棱镜分 · 最新结论）' } },
+      ...roomGrid,
+    );
+  }
 
   if (opts.hardestRoomChallenge?.headline) {
     const ch = opts.hardestRoomChallenge;
@@ -194,9 +284,15 @@ export function buildFeishuDailyFocusCard(
       actions: [
         {
           tag: 'button',
-          text: { tag: 'plain_text', content: '打开规划台下钻依据 →' },
+          text: { tag: 'plain_text', content: '规划台下钻 →' },
           type: 'primary',
           url: `${clean}/ceo/internal/ceo/planning`,
+        },
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '六房间总览 →' },
+          type: 'default',
+          url: `${clean}/ceo/internal/ceo`,
         },
       ],
     });
@@ -206,7 +302,11 @@ export function buildFeishuDailyFocusCard(
     msg_type: 'interactive',
     card: {
       header: {
-        title: { tag: 'plain_text', content: `每日焦点 · ${dateLabel}` },
+        title: {
+          tag: 'plain_text',
+          // 标题栏写成工作区域：`<工作区名> · 每日焦点 · <日期>`
+          content: [opts.workspaceName, '每日焦点', dateLabel].filter(Boolean).join(' · '),
+        },
         template: bundle.dailyFocus.some((f) => f.priority === 'P0') ? 'orange' : 'wathet',
       },
       elements,
@@ -325,7 +425,7 @@ async function sendViaFeishuChatApi(
   return { httpStatus: msgRes.status, messageId: msgJson.data?.message_id ?? null };
 }
 
-async function sendViaLarkCli(args: {
+export async function sendViaLarkCli(args: {
   bin: string;
   chatId: string;
   cardJson: string;
@@ -376,13 +476,19 @@ export async function pushDailyFocusToFeishu(
   if (opts.expectedRef && selected?.ref !== opts.expectedRef)
     throw new DailyPushError(409, '日报目的地已变更，请刷新后再发送');
   const report = bound || opts.reportModel ? await dailyFocusReport(opts.bundle, opts.reportModel) : undefined;
+  const roomsPulse = opts.roomsPulse !== undefined
+    ? opts.roomsPulse
+    : await getRoomsPulse(db, opts.workspaceId).catch(() => null);
   const hardestRoomChallenge = opts.hardestRoomChallenge !== undefined
     ? opts.hardestRoomChallenge
-    : await getRoomsPulse(db, opts.workspaceId).then(pickHardestRoomChallenge).catch(() => null);
+    : (roomsPulse ? pickHardestRoomChallenge(roomsPulse) : null);
+  const workspaceName = opts.workspaceName !== undefined ? opts.workspaceName : await resolveWorkspaceName(db, opts.workspaceId);
   const card = buildFeishuDailyFocusCard(opts.bundle, {
     appBaseUrl: opts.appBaseUrl,
     report,
     hardestRoomChallenge,
+    rooms: roomsPulse?.rooms ?? null,
+    workspaceName,
   });
   const address = selected?.address;
   const chatId = bound
