@@ -479,6 +479,8 @@ export function KbStorylineInfographicPanel({
           if (next.status !== 'in_flight') {
             setResult(next);
             if (next.image) cacheRef.current.set(signature, next);
+            // 任务收尾：停止计时
+            setStartedAt(null);
             window.clearInterval(timer);
           }
         })
@@ -506,6 +508,8 @@ export function KbStorylineInfographicPanel({
       setFallbackSvg(null);
       setError(null);
       setZoomed(false);
+      setStartedAt(null);
+      setElapsed(0);
       const sig = members
         .filter((m) => next.has(memberKey(m)))
         .map(memberKey)
@@ -556,6 +560,8 @@ export function KbStorylineInfographicPanel({
     setFallbackSvg(null);
     setStartedAt(Date.now());
     setElapsed(0);
+    // 首次响应仍是 in_flight 时，计时交给轮询，finally 不清零
+    let keepTiming = false;
     try {
       const picked = members
         .filter((m) => selected.has(memberKey(m)))
@@ -565,13 +571,14 @@ export function KbStorylineInfographicPanel({
         setResult(value);
         if (value.image) cacheRef.current.set(signature, value);
         if (confirm) setReason('');
+        keepTiming = value.status === 'in_flight';
       }
     } catch (e) {
       if (!controller.signal.aborted) setError(String(e instanceof Error ? e.message : e));
     } finally {
       if (!controller.signal.aborted) {
         setBusy(false);
-        setStartedAt(null);
+        if (!keepTiming) setStartedAt(null);
       }
     }
   };
@@ -614,7 +621,10 @@ export function KbStorylineInfographicPanel({
     if (!imageUrl) return;
     const a = document.createElement('a');
     a.href = imageUrl;
-    a.download = `${label || 'storyline'}-信息图.png`;
+    // 扩展名跟 MIME 走：本地兜底是 SVG，不能存成 .png
+    const mime = result?.image?.mimeType ?? (fallbackSvg ? 'image/svg+xml' : 'image/png');
+    const ext = mime.includes('svg') ? 'svg' : mime.includes('jpeg') || mime.includes('jpg') ? 'jpg' : 'png';
+    a.download = `${label || 'storyline'}-信息图.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -794,6 +804,21 @@ export function KbStorylineInfographicPanel({
           >
             重试
           </button>
+          <button
+            type="button"
+            onClick={() => void generateSvgFallback(false)}
+            style={{
+              marginLeft: 8,
+              fontSize: 12,
+              padding: '2px 8px',
+              border: '1px solid var(--kb-line)',
+              background: 'var(--kb-surface)',
+              color: 'var(--kb-ink-2)',
+              cursor: 'pointer',
+            }}
+          >
+            改用本地出图
+          </button>
         </div>
       )}
 
@@ -820,6 +845,21 @@ export function KbStorylineInfographicPanel({
             }}
           >
             重试
+          </button>
+          <button
+            type="button"
+            onClick={() => void generateSvgFallback(false)}
+            style={{
+              marginLeft: 8,
+              fontSize: 12,
+              padding: '2px 8px',
+              border: '1px solid var(--kb-line)',
+              background: 'var(--kb-surface)',
+              color: 'var(--kb-ink-2)',
+              cursor: 'pointer',
+            }}
+          >
+            改用本地出图
           </button>
         </div>
       )}
