@@ -490,7 +490,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
   }, [mode, forceMock]);
 
   return (
-    <div style={{
+    <div className="nm-root" style={{
       width: '100%', height: '100%', background: 'var(--paper-2)', padding: '36px 48px',
       display: 'flex', flexDirection: 'column', overflow: 'hidden', fontFamily: 'var(--sans)',
     }}>
@@ -506,7 +506,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
 
       <StepBar step={1} />
 
-      <div style={{ display: 'flex', gap: 3, border: '1px solid var(--line)', borderRadius: 6, padding: 3, alignSelf: 'flex-start', marginBottom: 18, background: 'var(--paper)' }}>
+      <div className="nm-seg" style={{ display: 'flex', gap: 3, border: '1px solid var(--line)', borderRadius: 6, padding: 3, alignSelf: 'flex-start', marginBottom: 18, background: 'var(--paper)' }}>
         {[{ id: 'files' as const, label: '上传文件' }, { id: 'folder' as const, label: '绑定目录' }, { id: 'recent' as const, label: '从历史中选' }, { id: 'json' as const, label: 'JSON / TS 导入' }].map(x => (
           <button key={x.id} disabled={uploading} onClick={() => setMode(x.id)} style={{
             padding: '6px 14px', border: 0, borderRadius: 4, fontSize: 12.5,
@@ -520,7 +520,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
       {mode === 'files' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14, fontSize: 12.5, color: 'var(--ink-3)' }}>
           <span>分析模式</span>
-          <div style={{ display: 'flex', gap: 3, border: '1px solid var(--line-2)', borderRadius: 6, padding: 2, background: 'var(--paper)' }}>
+          <div className="nm-seg" style={{ display: 'flex', gap: 3, border: '1px solid var(--line-2)', borderRadius: 6, padding: 2, background: 'var(--paper)' }}>
             {[
               { id: 'auto' as const, label: '自动（推荐）', hint: '重要会议走 Claude CLI（深度），其余走分层流水线；cp 失败自动改跑分层' },
               { id: 'claude-cli' as const, label: 'Claude CLI', hint: '深度，5-20 分钟' },
@@ -568,6 +568,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
           onClick={() => fileInputRef.current?.click()}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); handleFiles(e.dataTransfer.files); }}
+          className="nm-dropzone"
           style={{
             flex: 1, border: '1.5px dashed var(--line)', borderRadius: 8, background: 'var(--paper)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 14,
@@ -590,18 +591,18 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
           <div style={{ fontFamily: 'var(--serif)', fontSize: 18, fontWeight: 500 }}>
             {uploading ? '上传中…' : uploadIssue ? '重新上传' : uploadedName ? `已上传：${uploadedName}` : analysisMode === 'custom' ? '上传后选择专家' : '上传并自动生成纪要'}
           </div>
-          <div style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>
+          <div style={{ fontSize: 12.5, color: 'var(--ink-3)', textAlign: 'center', padding: '0 12px' }}>
             支持 m4a / mp3 / wav · docx / md / txt · pdf · vtt / srt
           </div>
           <div style={{
-            display: 'flex', gap: 10, marginTop: 10, padding: '10px 14px',
+            display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 10px', marginTop: 10, padding: '10px 14px', maxWidth: '100%',
             background: 'var(--paper-2)', borderRadius: 6, border: '1px solid var(--line-2)',
             fontSize: 12, color: 'var(--ink-2)',
           }}>
             <Icon name="folder" size={14} />
             已识别项目目录: <span style={{ fontFamily: 'var(--mono)', color: 'var(--ink)' }}>/assets/meetings/2026-Q2/</span>
           </div>
-          <div style={{ position: 'absolute', left: 48, bottom: 28, display: 'flex', gap: 10 }}>
+          <div className="nm-sample-files" style={{ position: 'absolute', left: 48, bottom: 28, display: 'flex', gap: 10 }}>
             {[{ name: 'zoom-recording-237.m4a', size: '48.2 MB' }, { name: '会议纪要初稿.docx', size: '23 KB' }, { name: '尽调包-推理层.xlsx', size: '180 KB' }].map((f, i) => (
               <div key={i} style={{
                 padding: '8px 12px', background: 'var(--paper-2)', border: '1px solid var(--line-2)',
@@ -618,7 +619,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
       )}
 
       {mode === 'folder' && (
-        <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
+        <div className="gc-stack" style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
           <div style={{ background: 'var(--paper)', border: '1px solid var(--line-2)', borderRadius: 8, padding: '18px 20px' }}>
             <SectionLabel>目录绑定</SectionLabel>
             <input
@@ -710,7 +711,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
                     : null;  // 没跑过 → 不显示徽章
             return (
               <div
-                key={x.id}
+ className="gc-row-wrap"                key={x.id}
                 onClick={() => {
                   setSelectedRecentId(x.id);
                   setSelectedAssetId(x.assetId);
@@ -742,7 +743,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
       )}
 
       {mode === 'json' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, flex: 1 }}>
+        <div className="gc-stack" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, flex: 1 }}>
           {/* 左侧 · 文件选择 */}
           <div
             onDragOver={(e) => e.preventDefault()}
@@ -1183,7 +1184,7 @@ function FlowExperts({ onNext, onBack, onSubmit }: {
   };
 
   return (
-    <div style={{
+    <div className="nm-root" style={{
       width: '100%', height: '100%', background: 'var(--paper-2)', padding: '32px 48px',
       display: 'flex', flexDirection: 'column', overflow: 'hidden', fontFamily: 'var(--sans)',
     }}>
@@ -1200,7 +1201,7 @@ function FlowExperts({ onNext, onBack, onSubmit }: {
 
       <StepBar step={2} />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 18, flex: 1, overflow: 'hidden' }}>
+      <div className="gc-stack nm-step2" style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 18, flex: 1, overflow: 'hidden' }}>
         <div style={{ overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
             <SectionLabel>推荐</SectionLabel>
