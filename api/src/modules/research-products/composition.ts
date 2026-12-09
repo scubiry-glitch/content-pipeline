@@ -58,6 +58,9 @@ async function structured<S extends z.ZodTypeAny>(
 }
 const topicFormat =
   '输出 {topics:[{key,title,tier,mechanism,responsible,action,evidenceIds,incremental,gates}],rejected:[{title,reason}]}。tier 为当期高热、加速趋势、前瞻之一。每题 gates 是按 T1 到 T8 键入的 JSON 字典。例如 "gates":{"T1":{"status":"pass","reason":"具体解释"},"T2":{"status":"conditional","reason":"具体缺口"}}，完整填写八项。status 取 pass/conditional/fail/unknown。T1 结构性问题，T2 数据可得，T3 外部原始独立来源与内部密度，T4 决策，T5 反共识，T6 机制，T7 来源绑定，T8 与本区历史相比的增量。按本区规则为每个层级推荐一题，证据不够时减少题数并写明原因。key 使用可跨期比较的机制名称，evidenceIds 引用提供的 ID。';
+const topicResearchInstructions =
+  '先对照本区 history 与 dismissedTopics 的处置理由，按机制而非标题去重。续记或淘汰线索只有出现能改变原决定的新证据，才能重新入选；在 incremental 写出原缺口、此次新增事实与所引来源。' +
+  '以报期为准分别核对文件发布、生效、统计和观察日期。机制要解释谁承担成本或风险，反方要指出何种观察会推翻判断。责任部门的行动需带验证指标、分母和观察时点；情景测算与已披露结果分别标明。';
 const dailyFormat =
   '输出 {date,dateNote,keyData:[{label,value,evidenceId}],sections:[{title,items:[{title,fact,interpretation,evidenceIds}]}],insights:[{text,evidenceIds}],gaps:[]}。一手优先，四格关键数和三到四条对我行启示仅在有证据时输出。不可把节日或日期注记当新闻。每一栏按实际材料组织。';
 const cardFormat =
@@ -70,6 +73,7 @@ function context(r: Run) {
     scope: r.input.config.scope,
     rules: r.input.config.rules,
     history: r.input.history,
+    ...(r.kind === 'topics' ? { dismissedTopics: r.input.dismissedTopics ?? [] } : {}),
     gaps: r.input.gaps,
     evidence: r.input.evidence,
     priorFacts: r.input.priorFacts,
@@ -113,6 +117,13 @@ export function filterTopics(r: Run, raw: unknown) {
     const prior = r.input.history?.find(
       (h) => norm(h.key) === norm(t.key) || norm(h.mechanism) === norm(t.mechanism),
     );
+    const dismissed = r.input.dismissedTopics?.find(
+      (h) => norm(h.title) === norm(t.title) || norm(h.title) === norm(t.key),
+    );
+    if (dismissed && !t.incremental.trim()) {
+      rejected.push({ title: t.title, reason: '既有避让或续记议题，缺少改变原决定的增量' });
+      return false;
+    }
     const reason = Object.values(t.gates).some((g) => g.status === 'fail' || g.status === 'unknown')
       ? '门控未通过'
       : prior && !t.incremental.trim()
@@ -159,7 +170,10 @@ export async function compose(r: Run, model: ResearchModel = generate) {
   if (!ev.length) fail(422, '本期证据为空，补证后重试');
   const ctx = context(r);
   if (r.kind === 'topics')
-    return filterTopics(r, await structured(model, topicsSchema, 'planning', topicFormat, ctx));
+    return filterTopics(
+      r,
+      await structured(model, topicsSchema, 'planning', topicFormat + topicResearchInstructions, ctx),
+    );
   if (r.kind === 'daily') {
     const d = await structured(model, dailySchema, 'writing', dailyFormat, ctx);
     if (d.date !== r.issue_date) fail(422, '日报内容与报期不符');
