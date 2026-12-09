@@ -39,7 +39,7 @@
 | G3.4 清理旧迁移目录 🧑 | ✅ 用户确认 | 8e385b29 | 删旧迁移 17 个 + v43–v45 残留 15 个；旧 `migrations` 表已 DROP；`author_g33` 已删。验收 `git ls-files` 只剩核心与模块迁移目录（另 `assets-ai/schema.sql` 仍被 `db:migrate:v6.2` 使用） |
 | G4.1 配置集中与校验 | ⬜ | | 收窄为棘轮 + 关键配置启动校验，基线 194 |
 | G4.2 日志统一 | ⬜ | | 收窄为棘轮，基线 1,901 |
-| G4.3 LLM 成本可观测盘点 | ✅ | (本次提交) | [llm-cost-observability.md](../llm-cost-observability.md)：只有 `mn_runs.cost_tokens` 一处记录，30 天覆盖会议分析 7%、CEO 15%；无 token/金额上限。缺口 C1–C6 待立 goal |
+| G4.3 LLM 成本可观测盘点 | ✅ | f5edc1f4 | [llm-cost-observability.md](../llm-cost-observability.md)：只有 `mn_runs.cost_tokens` 一处记录，30 天覆盖会议分析 7%、CEO 15%；无 token/金额上限。缺口 C1–C6 待立 goal |
 | G5.1 `server.ts` 拆分 | ✅（收窄） | 3489b383 | `api/src/jobs/registry.ts` 一张表：11 个任务 + 2 个引擎内执行器，标注 api / worker；`server.ts` 612 → 510 行；清单与顺序由 `tests/unit/jobs/registry.test.ts` 钉死 |
 | G5.2 旧壳归属 | ⬜ | | 收窄为 import 规则棘轮，不搬文件 |
 | G5.3 巨型文件棘轮下调 | ➖ 不做 | | 见计划 §1.1：改到哪块顺手拆 |
