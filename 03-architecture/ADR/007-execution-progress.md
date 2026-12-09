@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：3 · G2 已完成（G2.2 用户决定「按建议」，2026-12-10）。下一个：G3.1 迁移来源盘点
+> 当前 Phase：3 · G3.1 已完成。下一个：G3.2 单一 runner 与账本表 🗄
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -46,6 +46,13 @@
 | G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
 
 ## 日志
+
+### 2026-12-10 · 迁移来源盘点（G3.1）
+
+- 计划写的是 6 个来源，实际 8 个：漏了 `expert-library/migrations`（4 个文件，**没有任何 runner**）和 `services/assets-ai/*.sql`（只靠 `pnpm db:migrate:v6.2` 手工跑）。
+- 最大的发现：`src/db/migrations/` 59 个文件里只有 12 个被代码引用，其余 47 个**没有任何代码会执行**，全靠人手 `psql`。库里那张 `migrations` 表只被 001–007 自己写，1 行。所以"启动时跑了迁移"这个印象只对 `setupMVPSchema()` 和三个 `ensure*` 成立。
+- 重号：`db/migrations` 内部 6 组（两套编号习惯混用，`NNN-vX.Y` 和 `NN_add_x`），三个模块目录各自和它重叠；014、015 缺号。28 个文件带 `DROP`/`DELETE`，重跑不安全——G3.2 的账本必须带 checksum、先探测库状态。
+- 本地库抽查：052、053、`l3_views` 的表不存在，本地库落后于目录。
 
 ### 2026-12-10 · 冻结与下线（G2.2 / G2.3 / G2.4）
 
