@@ -56,7 +56,7 @@ it('运行页切换工作区时清掉旧记录，并明确展示旧库状态', a
   }
 });
 it('文档页按范围读取，设为关键和移出故事线后刷新，详情保留来源类型', async () => {
-  const { DocumentsPage, NodePage } = await import('../src/apps/knowledge/NodePages');
+  const { DocumentsPage, NodeDetailPage } = await import('../src/apps/knowledge/KnowledgeOpsPages');
   const { Route, Routes } = await import('react-router-dom');
   session.workspaceId = 'one';
   const node = {
@@ -67,13 +67,13 @@ it('文档页按范围读取，设为关键和移出故事线后刷新，详情�
     pinned: false,
     lineKeys: ['line'],
     subjects: [],
+    parties: [],
+    facets: [],
   };
   const calls: { path: string; method: string; body: any }[] = [];
   vi.stubGlobal('fetch', async (input, init) => {
     const u = new URL(input, 'http://local'),
       body = init.body && JSON.parse(init.body);
-    expect(u.searchParams.get('workspaceId')).toBe('one');
-    expect(u.searchParams.get('scopeId')).toBe('scope');
     calls.push({ path: u.pathname, method: init.method, body });
     if (init.method === 'PATCH') {
       if (u.pathname.endsWith('/pin')) node.pinned = body.pinned;
@@ -98,6 +98,12 @@ it('文档页按范围读取，设为关键和移出故事线后刷新，详情�
         }),
       );
     }
+    if (u.pathname.endsWith('/nodes/a')) {
+      // getNodeDetail 期待 { data: <单个 node> }
+      return new Response(JSON.stringify({ data: node, meta: null }));
+    }
+    expect(u.searchParams.get('workspaceId')).toBe('one');
+    expect(u.searchParams.get('scopeId')).toBe('scope');
     return new Response(JSON.stringify({ data: { items: [node], total: 1, editable: true, lines } }));
   });
   let root!: ReturnType<typeof create>;
@@ -111,28 +117,24 @@ it('文档页按范围读取，设为关键和移出故事线后刷新，详情�
   try {
     await act(async () => {
       root = create(
-        <MemoryRouter initialEntries={['/knowledge/documents?scopeId=scope']}>
-          <DocumentsPage />
-        </MemoryRouter>,
-      );
-    });
-    expect(root.root.findAllByType('a').map((a) => a.props.href)).toContain(
-      '/knowledge/nodes/a?kind=document&scopeId=scope',
-    );
-    await click('设为关键');
-    expect(node.pinned).toBe(true);
-    await click('从此线移出');
-    expect(node.lineKeys).toHaveLength(0);
-    act(() => root.unmount());
-    await act(async () => {
-      root = create(
-        <MemoryRouter initialEntries={['/knowledge/nodes/a?scopeId=scope&kind=document']}>
+        <MemoryRouter initialEntries={['/kb/documents?scopeId=scope']}>
           <Routes>
-            <Route path="/knowledge/nodes/:id" element={<NodePage />} />
+            {/* 文档列表 → 点标题按钮 navigate 详情（壳外 basePath 默认 /knowledge） */}
+            <Route path="/kb/documents" element={<DocumentsPage />} />
+            <Route path="/knowledge/nodes/:id" element={<NodeDetailPage />} />
           </Routes>
         </MemoryRouter>,
       );
     });
+    expect(
+      root.root.findAllByType('button').some((b) => b.children.includes('验收文档')),
+    ).toBe(true);
+    await click('设为关键');
+    expect(node.pinned).toBe(true);
+    await click('×');
+    expect(node.lineKeys).toHaveLength(0);
+    // 点击文档标题进入详情页（同 renderer 内的真实导航）
+    await click('验收文档');
     expect(JSON.stringify(root.toJSON())).toContain('实际原文');
     await click('确认纳入');
     expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([

@@ -49,7 +49,7 @@ describe('时间轴泳道', () => {
     expect(
       root.root
         .findAllByType('a')
-        .some((n) => n.props.href?.includes('/knowledge/storylines/a?scopeId=scope&source=document')),
+        .some((n) => n.props.href?.includes('/kb/storylines/a?scopeId=scope&source=document')),
     ).toBe(true);
     expect(root.root.findAllByType('path').filter((p) => p.props.markerEnd)).toHaveLength(2);
     const screen = JSON.stringify(root.toJSON());
