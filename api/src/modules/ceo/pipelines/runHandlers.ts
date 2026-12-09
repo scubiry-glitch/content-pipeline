@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { CeoEngineDeps, CeoLLMInvokeResult } from '../types.js';
 import { computeAlignmentScore } from '../rooms/compass/aggregator.js';
 import { computeForwardPct } from '../rooms/boardroom/aggregator.js';
-import { computeResponsibilityClarity } from '../rooms/tower/aggregator.js';
+import { computeCoordScore } from '../rooms/tower/aggregator.js';
 import { computeFormationHealth } from '../rooms/war-room/aggregator.js';
 import { computeCoverage } from '../rooms/situation/aggregator.js';
 import { computeWeeklyRoi } from '../rooms/balcony/aggregator.js';
@@ -79,10 +79,10 @@ async function handleG5(deps: CeoEngineDeps, run: CeoRunRow): Promise<{ ok: bool
   const [alignment, forward, coord, team, ext, self] = await Promise.all([
     computeAlignmentScore(deps, run.workspace_id, scopeId ?? undefined),
     computeForwardPct(deps, run.workspace_id, scopeId ?? undefined),
-    computeResponsibilityClarity(deps, run.workspace_id, scopeId ?? undefined),
+    computeCoordScore(deps, run.workspace_id, scopeId ?? undefined),
     computeFormationHealth(deps, run.workspace_id, scopeId ?? undefined),
     computeCoverage(deps, run.workspace_id, scopeId ?? undefined).then((c) => c.covered / Math.max(c.total, 1)),
-    computeWeeklyRoi(deps, undefined, run.workspace_id).then((v) => Math.max(0, Math.min(1, v))),
+    computeWeeklyRoi(deps, undefined, run.workspace_id),
   ]);
 
   // 写 ceo_prisms
@@ -109,7 +109,14 @@ async function handleG5(deps: CeoEngineDeps, run: CeoRunRow): Promise<{ ok: bool
       team,
       ext,
       self,
-      JSON.stringify({ ranBy: 'g5-prism-aggregator', runId: run.id }),
+      JSON.stringify({
+        ranBy: 'g5-prism-aggregator',
+        runId: run.id,
+        calibration: {
+          coord: '0.5×责任清晰度 + 0.5×承诺健康度(1−slipped占比)；无活跃承诺=null',
+          self: 'deep_focus/target，150% 达标=满分；仅认 7 天内的 ceo_time_roi',
+        },
+      }),
       run.workspace_id,
     ],
   );

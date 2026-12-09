@@ -1,5 +1,7 @@
 // 中枢大厅共享类型、配置与导航常量（严格对齐 WHY.md v2.0 优先级与六大能力）
 
+import { PRISM_ROOMS } from '../../apps/ceo/shared/PrismRegistry';
+
 export type PortalLayoutId = 'dossier' | 'spine' | 'command' | 'cadence';
 
 export interface PortalLayoutMeta {
@@ -71,14 +73,15 @@ export interface CeoPrismRoomMeta {
   color: string;
 }
 
-export const CEO_PRISM_ROOMS: ReadonlyArray<CeoPrismRoomMeta> = [
-  { key: 'compass', label: '罗盘', en: 'Compass', to: '/ceo/internal/ceo/compass', color: '#D9B88E' },
-  { key: 'boardroom', label: '董事会', en: 'Boardroom', to: '/ceo/internal/ceo/boardroom', color: '#C87F72' },
-  { key: 'tower', label: '塔台', en: 'Tower', to: '/ceo/internal/ceo/tower', color: '#78A89A' },
-  { key: 'war-room', label: '作战室', en: 'War Room', to: '/ceo/internal/ceo/war-room', color: '#D69A5B' },
-  { key: 'situation', label: '局势', en: 'Situation', to: '/ceo/internal/ceo/situation', color: '#8A9CC6' },
-  { key: 'balcony', label: '阳台', en: 'Balcony', to: '/ceo/internal/ceo/balcony', color: '#B08EC2' },
-];
+// 六棱镜入口 —— 单一数据源 apps/ceo/shared/PrismRegistry（颜色/命名不再在 portal 各自维护，
+// PrismRegistry 改了这里自动跟随）
+export const CEO_PRISM_ROOMS: ReadonlyArray<CeoPrismRoomMeta> = PRISM_ROOMS.map((r) => ({
+  key: r.slug,
+  label: r.label,
+  en: r.room,
+  to: `/ceo/internal/ceo/${r.slug}`,
+  color: r.tone,
+}));
 
 export interface DirectoryGroup {
   title: string;

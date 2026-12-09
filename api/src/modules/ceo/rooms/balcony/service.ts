@@ -188,7 +188,7 @@ export async function getBalconyDashboard(
 ): Promise<{
   question: string;
   metric: { label: string; value: string; delta: string };
-  weeklyRoi: number;
+  weeklyRoi: number | null;
   prismScores: Record<PrismKind, number>;
   weakest: { prism: PrismKind; score: number };
   strongest: { prism: PrismKind; score: number };
@@ -243,7 +243,7 @@ export async function getBalconyDashboard(
 
   return {
     question: '我还是我想成为的那个 CEO 吗?',
-    metric: { label: '本周 ROI', value: weeklyRoi.toFixed(2), delta: '本周' },
+    metric: { label: '本周 ROI', value: weeklyRoi == null ? '—' : weeklyRoi.toFixed(2), delta: '本周' },
     weeklyRoi,
     prismScores,
     weakest,

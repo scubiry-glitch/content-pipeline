@@ -13,27 +13,40 @@ const FALLBACK_PRISMS: Record<PrismKind, number> = {
   self: 0.41,
 };
 
+/**
+ * 本周 ROI（self 棱镜）（2026-12-09 口径校准）：
+ * - 只认当前周或上一周的 ceo_time_roi（更旧的行不再冒充「本周」）；
+ * - 归一化：deep_focus 达到 target 的 150% 即满分（旧口径 1.5 倍超额被 clamp 成恒 1.000 满分）；
+ * - 无新鲜数据 / 无 target / 查询失败返回 null（不再返回 0.6 假温和值），由调用方显示 '—'。
+ */
 export async function computeWeeklyRoi(
   deps: CeoEngineDeps,
   userId?: string,
   workspaceId?: string | null,
-): Promise<number> {
-  const r = await deps.db.query(
-    `SELECT deep_focus_hours, target_focus_hours, weekly_roi
-       FROM ceo_time_roi
-      WHERE ($1::text IS NULL OR user_id = $1)
-        AND ($2::uuid IS NULL OR workspace_id = $2 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
-      ORDER BY week_start DESC
-      LIMIT 1`,
-    [userId ?? null, workspaceId ?? null],
-  );
-  if (r.rows.length === 0) return 0.6; // 默认温和值
-  const row = r.rows[0];
-  if (row.weekly_roi != null) return Number(row.weekly_roi);
-  const deep = Number(row.deep_focus_hours ?? 0);
-  const target = Number(row.target_focus_hours ?? 0);
-  if (target === 0) return 0;
-  return Number((deep / target).toFixed(3));
+): Promise<number | null> {
+  try {
+    const r = await deps.db.query(
+      `SELECT deep_focus_hours, target_focus_hours, weekly_roi
+         FROM ceo_time_roi
+        WHERE week_start >= (DATE_TRUNC('week', NOW())::date - INTERVAL '7 days')
+          AND ($1::text IS NULL OR user_id = $1)
+          AND ($2::uuid IS NULL OR workspace_id = $2 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
+        ORDER BY week_start DESC
+        LIMIT 1`,
+      [userId ?? null, workspaceId ?? null],
+    );
+    const row = r.rows[0];
+    if (!row) return null;
+    const raw = row.weekly_roi != null
+      ? Number(row.weekly_roi)
+      : Number(row.target_focus_hours) > 0
+        ? Number(row.deep_focus_hours) / Number(row.target_focus_hours)
+        : NaN;
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    return Number(Math.min(1, raw / 1.5).toFixed(3));
+  } catch {
+    return null;
+  }
 }
 
 export async function computePrismScores(
