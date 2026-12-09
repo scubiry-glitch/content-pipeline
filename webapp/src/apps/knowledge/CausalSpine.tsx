@@ -1,0 +1,863 @@
+// webapp/src/apps/knowledge/CausalSpine.tsx
+// 「时间线与因果」合并视图：拓扑速读（chain 文字链 / branchy 分层图 / mesh 主链+折叠）
+// + 竖脊时间线（阶段分节）+ 行内结构标记（汇入 / 分叉 / 长程）。
+// 数据统一走 storylinesModel 的 unifyCausalEdges / unifyStages / classifyCausalTopology。
+import { useMemo, useRef, useState } from 'react';
+import { formatPivotCellLabel } from './pivotModel';
+import { TopoRead, type TopoNode } from './TopoRead';
+import {
+  classifyCausalTopology,
+  sortStorylineMembersByTime,
+  type ClassifiedCausalEdge,
+  type StorylineDetailData,
+  type StorylineMemberItem,
+  type UnifiedCausalEdge,
+  type UnifiedStage,
+} from './storylinesModel';
+import type { Detail as RichStorylineDetail } from './storiesApi';
+
+export interface CausalSpineProps {
+  detail: StorylineDetailData;
+  edges: UnifiedCausalEdge[];
+  stages: UnifiedStage[];
+  richDetail?: RichStorylineDetail | null;
+  onOpenNode?: (kind: string, id: string) => void;
+  onOpenStoryline?: (lineKey: string) => void;
+  onOpenGraph?: () => void;
+  onNameStages?: () => void;
+  stagesBusy?: boolean;
+  stagesNote?: string | null;
+  modelStages?: { name: string; summary: string }[] | null;
+}
+
+const cardStyle: React.CSSProperties = {
+  border: '1px solid var(--kb-line)',
+  borderRadius: 10,
+  padding: 16,
+  background: 'var(--kb-surface)',
+};
+
+const KIND_DOT_COLOR: Record<string, string> = {
+  document: 'var(--kb-series-2)',
+  meeting_question: 'var(--kb-series-1)',
+  discussion: 'var(--kb-series-3)',
+};
+
+const SHORT_NAME_MAX = 12;
+/** 相邻两行之间隔超过 2 个节点即视为长程跳连 */
+const LONG_RANGE_GAP = 2;
+
+interface ResolvedRef {
+  kind: string | null;
+  id: string;
+  title: string;
+  at: string | null;
+  crossLine: boolean;
+}
+
+function buildMemberLookup(
+  detail: StorylineDetailData,
+  richDetail?: RichStorylineDetail | null,
+): Map<string, ResolvedRef> {
+  const map = new Map<string, ResolvedRef>();
+  const put = (m: ResolvedRef, extraKey?: string) => {
+    if (m.kind) {
+      map.set(JSON.stringify([m.kind, m.id]), m);
+      map.set(`${m.kind}:${m.id}`, m);
+    }
+    if (extraKey) map.set(extraKey, m);
+    if (!map.has(m.id)) map.set(m.id, m);
+  };
+  for (const m of detail.members) {
+    put({ kind: m.kind, id: m.id, title: m.title || m.id, at: m.at ?? null, crossLine: false });
+  }
+  for (const m of richDetail?.members ?? []) {
+    put({ kind: m.kind, id: m.id, title: m.title || m.id, at: m.at ?? null, crossLine: false }, m.key);
+  }
+  return map;
+}
+
+function resolveNode(raw: string, lookup: Map<string, ResolvedRef>): ResolvedRef {
+  const direct = lookup.get(raw);
+  if (direct) return direct;
+  if (raw.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (
+        Array.isArray(parsed) &&
+        parsed.length >= 2 &&
+        typeof parsed[0] === 'string' &&
+        typeof parsed[1] === 'string'
+      ) {
+        const [kind, id] = parsed;
+        const found = lookup.get(`${kind}:${id}`) ?? lookup.get(id);
+        if (found) return found;
+        return { kind, id, title: id, at: null, crossLine: true };
+      }
+    } catch {
+      // 非法 JSON 元组按裸键处理
+    }
+  }
+  const colonIdx = raw.indexOf(':');
+  if (colonIdx > 0) {
+    const kind = raw.slice(0, colonIdx);
+    const id = raw.slice(colonIdx + 1);
+    if (kind === 'document' || kind === 'meeting_question' || kind === 'discussion') {
+      const found = lookup.get(id);
+      if (found) return found;
+      return { kind, id, title: id, at: null, crossLine: true };
+    }
+  }
+  return { kind: null, id: raw, title: raw, at: null, crossLine: true };
+}
+
+function canonId(ref: ResolvedRef): string {
+  return ref.kind ? `${ref.kind}:${ref.id}` : ref.id;
+}
+
+function shortName(title: string): string {
+  const chars = [...title];
+  return chars.length > SHORT_NAME_MAX ? `${chars.slice(0, SHORT_NAME_MAX).join('')}…` : title;
+}
+
+function monthOf(at: string | null): string | null {
+  if (!at) return null;
+  const ms = Date.parse(at);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString().slice(0, 7);
+}
+
+function mmdd(at: string | null): string {
+  if (!at) return '--';
+  const ms = Date.parse(at);
+  if (!Number.isFinite(ms)) return '--';
+  return new Date(ms).toISOString().slice(5, 10);
+}
+
+function ym(at: string): string {
+  const ms = Date.parse(at);
+  if (!Number.isFinite(ms)) return at.slice(0, 7);
+  return new Date(ms).toISOString().slice(0, 7);
+}
+
+function daysLabel(days: number | null): string {
+  return days === null ? '' : `+${days}天`;
+}
+
+export function CausalSpine({
+  detail,
+  edges,
+  stages,
+  richDetail,
+  onOpenNode,
+  onOpenStoryline,
+  onOpenGraph,
+  onNameStages,
+  stagesBusy = false,
+  stagesNote,
+  modelStages,
+}: CausalSpineProps) {
+  const rowRefs = useRef(new Map<string, HTMLLIElement>());
+  const [undatedOpen, setUndatedOpen] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [cycleOpen, setCycleOpen] = useState(false);
+  const [allEdgesOpen, setAllEdgesOpen] = useState(false);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+
+  const lookup = useMemo(() => buildMemberLookup(detail, richDetail), [detail, richDetail]);
+
+  // 边端点先归一成 canonical id，拓扑分析只认这一套键
+  const normalized = useMemo(() => {
+    const refs = new Map<string, ResolvedRef>();
+    const list: UnifiedCausalEdge[] = [];
+    for (const e of edges) {
+      const from = resolveNode(e.from, lookup);
+      const to = resolveNode(e.to, lookup);
+      const fid = canonId(from);
+      const tid = canonId(to);
+      refs.set(fid, from);
+      refs.set(tid, to);
+      list.push({ ...e, from: fid, to: tid });
+    }
+    return { edges: list, refs };
+  }, [edges, lookup]);
+
+  const topology = useMemo(
+    () =>
+      classifyCausalTopology(normalized.edges, (id) => normalized.refs.get(id)?.at ?? null),
+    [normalized],
+  );
+
+  const ordered = useMemo(() => sortStorylineMembersByTime(detail.members), [detail.members]);
+  const dated = useMemo(
+    () => ordered.filter((m) => Boolean(m.at) && Number.isFinite(Date.parse(m.at!))),
+    [ordered],
+  );
+  const undated = useMemo(
+    () => ordered.filter((m) => !m.at || !Number.isFinite(Date.parse(m.at))),
+    [ordered],
+  );
+
+  const rowIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    dated.forEach((m, i) => map.set(`${m.kind}:${m.id}`, i));
+    return map;
+  }, [dated]);
+
+  const inEdges = useMemo(() => {
+    const map = new Map<string, ClassifiedCausalEdge[]>();
+    for (const e of topology.edges) {
+      if (!map.has(e.to)) map.set(e.to, []);
+      map.get(e.to)!.push(e);
+    }
+    return map;
+  }, [topology.edges]);
+
+  const outEdges = useMemo(() => {
+    const map = new Map<string, ClassifiedCausalEdge[]>();
+    for (const e of topology.edges) {
+      if (!map.has(e.from)) map.set(e.from, []);
+      map.get(e.from)!.push(e);
+    }
+    return map;
+  }, [topology.edges]);
+
+  const topoNodes = useMemo<TopoNode[]>(() => {
+    const ids = new Set<string>();
+    for (const e of topology.edges) {
+      ids.add(e.from);
+      ids.add(e.to);
+    }
+    return [...ids].map((id) => {
+      const ref = normalized.refs.get(id);
+      return {
+        id,
+        title: ref?.title ?? id,
+        at: ref?.at ?? null,
+        crossLine: ref?.crossLine ?? true,
+        mergeCount: inEdges.get(id)?.length ?? 0,
+        branchCount: outEdges.get(id)?.length ?? 0,
+      };
+    });
+  }, [topology.edges, normalized.refs, inEdges, outEdges]);
+
+  const stageOfMember = useMemo(() => {
+    const map = new Map<string, number>();
+    stages.forEach((s, idx) => {
+      for (const raw of s.eventIds) {
+        const ref = resolveNode(raw, lookup);
+        if (!ref.kind) continue;
+        const key = `${ref.kind}:${ref.id}`;
+        if (!map.has(key)) map.set(key, idx);
+      }
+    });
+    return map;
+  }, [stages, lookup]);
+
+  const rows = useMemo(() => {
+    const out: Array<
+      | { type: 'month'; month: string }
+      | { type: 'stage'; index: number }
+      | { type: 'member'; member: StorylineMemberItem; index: number }
+    > = [];
+    let lastMonth: string | null = null;
+    let lastStage = -1;
+    dated.forEach((m, index) => {
+      const month = monthOf(m.at ?? null);
+      if (month && month !== lastMonth) {
+        out.push({ type: 'month', month });
+        lastMonth = month;
+      }
+      const stageIdx = stageOfMember.get(`${m.kind}:${m.id}`);
+      if (stageIdx !== undefined && stageIdx !== lastStage) {
+        out.push({ type: 'stage', index: stageIdx });
+        lastStage = stageIdx;
+      }
+      out.push({ type: 'member', member: m, index });
+    });
+    return out;
+  }, [dated, stageOfMember]);
+
+  const handoffs = richDetail?.handoffs ?? [];
+  // relatedLines 只有共有来源数、没有间隔天数，无法呈现「线A → 线B · +N天」，不渲染
+  const handoffTotal = handoffs.length;
+
+  const scrollToRow = (key: string) => {
+    rowRefs.current.get(key)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const showGuide = dated.length < 2;
+
+  /** 行内结构标记：汇入 / 长程汇入 / 分叉 / 自身相邻出边 */
+  const renderMarks = (key: string, rowIdx: number) => {
+    const incoming = inEdges.get(key) ?? [];
+    const outgoing = outEdges.get(key) ?? [];
+    const marks: React.ReactNode[] = [];
+
+    const isLongRange = (otherId: string) => {
+      const other = rowIndex.get(otherId);
+      return other === undefined || Math.abs(rowIdx - other) > LONG_RANGE_GAP;
+    };
+
+    if (incoming.length > 1) {
+      const sources = incoming.slice(0, 2).map((e) => {
+        const ref = normalized.refs.get(e.from);
+        const d = daysLabel(e.days);
+        return `${shortName(ref?.title ?? e.from)}${d ? ` +${e.days}天` : ''}`;
+      });
+      marks.push(
+        <span
+          key="merge"
+          style={{
+            fontSize: 11,
+            padding: '1px 7px',
+            borderRadius: 999,
+            background: 'var(--kb-indigo-soft)',
+            color: 'var(--kb-indigo)',
+            fontWeight: 500,
+          }}
+        >
+          ◀ {incoming.length} 条汇入（{sources.join(' · ')}
+          {incoming.length > 2 ? ' 等' : ''}）
+        </span>,
+      );
+    } else if (incoming.length === 1 && isLongRange(incoming[0].from)) {
+      const e = incoming[0];
+      const ref = normalized.refs.get(e.from);
+      const d = daysLabel(e.days);
+      marks.push(
+        <span
+          key="long"
+          style={{
+            fontSize: 11,
+            padding: '1px 7px',
+            borderRadius: 999,
+            background: 'var(--kb-indigo-soft)',
+            color: 'var(--kb-indigo)',
+            fontWeight: 500,
+          }}
+        >
+          ⤶ 长程汇入：{shortName(ref?.title ?? e.from)}
+          {d ? ` ${d}` : ''}
+        </span>,
+      );
+    }
+
+    if (outgoing.length > 1) {
+      const targets = outgoing.slice(0, 2).map((e) => {
+        const ref = normalized.refs.get(e.to);
+        const d = daysLabel(e.days);
+        return `${shortName(ref?.title ?? e.to)}${d ? ` +${e.days}天` : ''}`;
+      });
+      marks.push(
+        <span
+          key="branch"
+          style={{
+            fontSize: 11,
+            padding: '1px 7px',
+            borderRadius: 999,
+            background: 'var(--kb-sage-soft)',
+            color: 'var(--kb-sage)',
+            fontWeight: 500,
+          }}
+        >
+          ↗ 分出：{targets.join(' · ')}
+          {outgoing.length > 2 ? ' 等' : ''}
+        </span>,
+      );
+    } else if (outgoing.length === 1 && !isLongRange(outgoing[0].to)) {
+      const e = outgoing[0];
+      const d = daysLabel(e.days);
+      if (d || e.relLabel) {
+        marks.push(
+          <span
+            key="out"
+            style={{
+              fontSize: 11,
+              padding: '1px 7px',
+              borderRadius: 999,
+              background: 'var(--kb-accent-soft)',
+              color: 'var(--kb-accent)',
+              fontWeight: 500,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            → {d}
+            {d && e.relLabel ? ' ' : ''}
+            {e.relLabel ?? ''}
+          </span>,
+        );
+      }
+    }
+
+    if (marks.length === 0) return null;
+    return <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{marks}</div>;
+  };
+
+  const renderMemberRow = (m: StorylineMemberItem, rowIdx: number, isLast: boolean) => {
+    const key = `${m.kind}:${m.id}`;
+    const dot = KIND_DOT_COLOR[m.kind] ?? 'var(--kb-accent)';
+    const hovered = hoverId === key;
+    return (
+      <li
+        key={key}
+        ref={(el) => {
+          if (el) rowRefs.current.set(key, el);
+          else rowRefs.current.delete(key);
+        }}
+        className="kb-spine-row"
+        onMouseEnter={() => setHoverId(key)}
+        onMouseLeave={() => setHoverId(null)}
+        style={{ display: 'grid', gridTemplateColumns: '38px 24px 1fr', gap: '0 8px', alignItems: 'stretch' }}
+      >
+        <time
+          style={{
+            fontSize: 11,
+            fontVariantNumeric: 'tabular-nums',
+            color: 'var(--kb-ink-3)',
+            paddingTop: 10,
+            textAlign: 'right',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {mmdd(m.at ?? null)}
+        </time>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <span
+            title={formatPivotCellLabel('nodeType', m.kind)}
+            style={{
+              width: 11,
+              height: 11,
+              borderRadius: '50%',
+              background: dot,
+              border: '2px solid var(--kb-surface)',
+              boxShadow: '0 0 0 2px var(--kb-line)',
+              marginTop: 13,
+              flexShrink: 0,
+            }}
+          />
+          {!isLast && (
+            <span
+              aria-hidden="true"
+              style={{ width: 2, flex: 1, minHeight: 20, background: 'var(--kb-line)', marginTop: 4 }}
+            />
+          )}
+        </div>
+        <div
+          style={{
+            marginBottom: isLast ? 0 : 12,
+            padding: '9px 12px',
+            borderRadius: 8,
+            background: hovered ? 'var(--kb-accent-soft)' : 'var(--kb-surface-2)',
+            border: `1px solid ${hovered ? 'var(--kb-accent)' : 'var(--kb-line-soft)'}`,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            minWidth: 0,
+            transition: 'background 120ms ease, border-color 120ms ease',
+          }}
+        >
+          {onOpenNode ? (
+            <button
+              type="button"
+              onClick={() => onOpenNode(m.kind, m.id)}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                color: 'var(--kb-ink)',
+                cursor: 'pointer',
+                fontWeight: 600,
+                fontSize: 13.5,
+                lineHeight: 1.45,
+                textAlign: 'left',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {m.title || m.id}
+            </button>
+          ) : (
+            <span
+              style={{
+                fontWeight: 600,
+                fontSize: 13.5,
+                lineHeight: 1.45,
+                color: 'var(--kb-ink)',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {m.title || m.id}
+            </span>
+          )}
+          {renderMarks(key, rowIdx)}
+        </div>
+      </li>
+    );
+  };
+
+  const hasTopology = topology.edges.length > 0;
+  const mainPathEdges = useMemo(() => {
+    const onMain = new Set<string>();
+    for (let i = 0; i + 1 < topology.mainPath.length; i += 1) {
+      onMain.add(`${topology.mainPath[i]} ${topology.mainPath[i + 1]}`);
+    }
+    return topology.edges.filter((e) => onMain.has(`${e.from} ${e.to}`));
+  }, [topology]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* 1. 因果拓扑速读：按拓扑档位三选一 */}
+      {hasTopology && topology.kind === 'chain' && (
+        <section style={cardStyle} aria-label="因果链速读">
+          <div style={{ fontSize: 12, color: 'var(--kb-ink-3)', marginBottom: 8 }}>因果链速读</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12.5 }}>
+            {topology.mainPath.map((id, i) => {
+              const ref = normalized.refs.get(id);
+              const next = mainPathEdges[i];
+              return (
+                <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {i > 0 && <span style={{ color: 'var(--kb-accent)', fontWeight: 600 }}>→</span>}
+                  {i > 0 && next?.days !== null && next?.days !== undefined && (
+                    <span style={{ fontSize: 11, color: 'var(--kb-ink-3)' }}>+{next.days}天</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => scrollToRow(id)}
+                    onMouseEnter={() => setHoverId(id)}
+                    onMouseLeave={() => setHoverId(null)}
+                    title={ref?.title ?? id}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      cursor: 'pointer',
+                      color: 'var(--kb-ink)',
+                      fontWeight: 600,
+                      fontSize: 12.5,
+                    }}
+                  >
+                    {shortName(ref?.title ?? id)}
+                    <span style={{ color: 'var(--kb-ink-3)', fontWeight: 400 }}>
+                      ({mmdd(ref?.at ?? null)})
+                    </span>
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {hasTopology && topology.kind !== 'chain' && (
+        <section style={cardStyle} aria-label="因果拓扑速读">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              flexWrap: 'wrap',
+              marginBottom: 10,
+            }}
+          >
+            <span style={{ fontSize: 12, color: 'var(--kb-ink-3)' }}>因果拓扑速读</span>
+            <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <span style={statChipStyle}>{topology.edges.length} 条边</span>
+              <span style={statChipStyle}>{topology.mergeCount} 处汇入</span>
+              <span style={statChipStyle}>{topology.branchCount} 处分叉</span>
+              <span style={statChipStyle}>主链 {topology.mainPath.length} 节点</span>
+            </span>
+          </div>
+
+          <TopoRead
+            topology={topology}
+            nodes={topoNodes}
+            hoverId={hoverId}
+            onHover={setHoverId}
+            onOpenGraph={onOpenGraph}
+            edgesOverride={topology.kind === 'mesh' && !allEdgesOpen ? mainPathEdges : undefined}
+          />
+
+          {topology.kind === 'mesh' && topology.edges.length > mainPathEdges.length && (
+            <button
+              type="button"
+              aria-expanded={allEdgesOpen}
+              onClick={() => setAllEdgesOpen((v) => !v)}
+              style={{
+                marginTop: 10,
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+                fontSize: 12,
+                color: 'var(--kb-accent)',
+              }}
+            >
+              {allEdgesOpen ? '收起次级边 ▴' : `显示全部 ${topology.edges.length} 条边 ▾`}
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* 待复核因果边：环 / 时序违例 */}
+      {topology.cycleEdges.length > 0 && (
+        <section style={cardStyle} aria-label="待复核因果边">
+          <button
+            type="button"
+            aria-expanded={cycleOpen}
+            onClick={() => setCycleOpen((v) => !v)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              background: 'none',
+              border: 'none',
+              padding: 0,
+              cursor: 'pointer',
+              fontSize: 13,
+              fontWeight: 600,
+              color: 'var(--kb-ink)',
+            }}
+          >
+            待复核因果边
+            <span style={{ ...statChipStyle, background: 'var(--kb-amber-soft)', color: 'var(--kb-amber)' }}>
+              {topology.cycleEdges.length}
+            </span>
+          </button>
+          {cycleOpen && (
+            <ul style={{ listStyle: 'none', margin: '10px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5 }}>
+              {topology.cycleEdges.map((e, i) => {
+                const from = normalized.refs.get(e.from);
+                const to = normalized.refs.get(e.to);
+                return (
+                  <li key={`${e.from}-${e.to}-${i}`} style={{ color: 'var(--kb-ink-2)' }}>
+                    {shortName(from?.title ?? e.from)} → {shortName(to?.title ?? e.to)}
+                    {e.relLabel ? ` · ${e.relLabel}` : ''}
+                    {e.days !== null ? ` · +${e.days}天` : ''}
+                    <span style={{ color: 'var(--kb-amber)' }}>（时序矛盾）</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {/* 2. 脊线 */}
+      <section style={cardStyle} aria-label="时间线与因果">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginBottom: 14,
+          }}
+        >
+          <h2 style={{ fontSize: 15, margin: 0 }}>按时间演进（{dated.length} 条）</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: 'var(--kb-ink-3)' }}>
+              {(['meeting_question', 'document', 'discussion'] as const).map((k) => (
+                <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: KIND_DOT_COLOR[k], display: 'inline-block' }} />
+                  {formatPivotCellLabel('nodeType', k)}
+                </span>
+              ))}
+            </div>
+            {onNameStages && stages.length > 0 && (
+              <button
+                type="button"
+                disabled={stagesBusy}
+                onClick={onNameStages}
+                style={{
+                  padding: '6px 12px',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  border: '1px solid var(--kb-accent)',
+                  background: 'var(--kb-accent-soft)',
+                  color: 'var(--kb-accent)',
+                  cursor: stagesBusy ? 'default' : 'pointer',
+                }}
+              >
+                {stagesBusy ? '命名中…' : '✎ 阶段命名'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {stagesNote && (
+          <div role="status" style={{ fontSize: 12.5, color: 'var(--kb-ink-3)', marginBottom: 10 }}>
+            {stagesNote}
+          </div>
+        )}
+
+        {showGuide ? (
+          <div style={{ color: 'var(--kb-ink-3)', fontSize: 13 }}>
+            需要 ≥2 条带日期的证据才能推断因果链。
+          </div>
+        ) : (
+          <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' }}>
+            {rows.map((row, idx) => {
+              if (row.type === 'month') {
+                return (
+                  <li
+                    key={`month-${row.month}`}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: 'var(--kb-ink-3)',
+                      padding: '6px 0 8px',
+                      letterSpacing: 0.4,
+                    }}
+                  >
+                    {row.month}
+                  </li>
+                );
+              }
+              if (row.type === 'stage') {
+                const stage = stages[row.index];
+                const model = modelStages?.[row.index];
+                const name = model?.name ?? stage.name;
+                const summary = model?.summary ?? stage.summary;
+                return (
+                  <li
+                    key={`stage-${row.index}`}
+                    style={{
+                      margin: '4px 0 10px',
+                      padding: '6px 10px',
+                      borderRadius: 6,
+                      background: 'var(--kb-accent-soft)',
+                      borderLeft: '3px solid var(--kb-accent)',
+                    }}
+                  >
+                    <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--kb-ink)' }}>
+                      第 {row.index + 1} 阶段 · {name || '未命名'}　
+                      <span style={{ fontWeight: 400, color: 'var(--kb-ink-3)' }}>{ym(stage.at)}</span>
+                    </div>
+                    {summary && (
+                      <div style={{ fontSize: 12, color: 'var(--kb-ink-3)', marginTop: 2, lineHeight: 1.5 }}>
+                        {summary}
+                      </div>
+                    )}
+                  </li>
+                );
+              }
+              const isLast = idx === rows.length - 1;
+              return renderMemberRow(row.member, row.index, isLast);
+            })}
+          </ol>
+        )}
+
+        {undated.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <button
+              type="button"
+              aria-expanded={undatedOpen}
+              onClick={() => setUndatedOpen((v) => !v)}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+                fontSize: 12.5,
+                color: 'var(--kb-ink-3)',
+              }}
+            >
+              {undatedOpen ? '▾' : '▸'} {undated.length} 条未记录日期的素材
+            </button>
+            {undatedOpen && (
+              <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {undated.map((m) => (
+                  <li key={`${m.kind}:${m.id}`} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                    <span
+                      title={formatPivotCellLabel('nodeType', m.kind)}
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        background: KIND_DOT_COLOR[m.kind] ?? 'var(--kb-accent)',
+                        display: 'inline-block',
+                        flexShrink: 0,
+                      }}
+                    />
+                    {onOpenNode ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenNode(m.kind, m.id)}
+                        style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent)', cursor: 'pointer', textAlign: 'left' }}
+                      >
+                        {m.title || m.id}
+                      </button>
+                    ) : (
+                      <span>{m.title || m.id}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 3. 跨线交接：默认收起，只留计数 chip */}
+      {handoffTotal > 0 && (
+        <section style={cardStyle} aria-label="跨线交接">
+          <button
+            type="button"
+            aria-expanded={handoffOpen}
+            onClick={() => setHandoffOpen((v) => !v)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              background: 'none',
+              border: 'none',
+              padding: 0,
+              cursor: 'pointer',
+              fontSize: 15,
+              fontWeight: 600,
+              color: 'var(--kb-ink)',
+            }}
+          >
+            跨线交接
+            <span style={statChipStyle}>{handoffTotal}</span>
+          </button>
+          {handoffOpen && (
+            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+              {handoffs.map((h, i) => (
+                <div key={`handoff-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenStoryline?.(h.from)}
+                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent)', cursor: 'pointer' }}
+                  >
+                    {h.fromLabel}
+                  </button>
+                  <span style={{ color: 'var(--kb-ink-3)' }}>→</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenStoryline?.(h.to)}
+                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent)', cursor: 'pointer' }}
+                  >
+                    {h.toLabel}
+                  </button>
+                  <span style={{ fontSize: 12, color: 'var(--kb-ink-3)' }}>· +{h.gapDays}天</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+const statChipStyle: React.CSSProperties = {
+  fontSize: 11,
+  fontWeight: 600,
+  padding: '1px 8px',
+  borderRadius: 999,
+  background: 'var(--kb-surface-2)',
+  color: 'var(--kb-ink-2)',
+};

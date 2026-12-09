@@ -2,7 +2,7 @@
 // 通用 ViewMeta 数据源指示条（ADR-006 P2.1 / P2.5 / PRD-014 M4.3）
 // 统一展示：数据来源、引文命中率、降级状态、新鲜度、待复核计数（proposed + unowned）。
 
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import {
   DISPLAY_STATE_LABELS,
   VIEW_SOURCE_LABELS,
@@ -24,6 +24,8 @@ export interface ViewMetaBarProps {
   onOpenReview?: () => void;
   /** 紧凑模式（用于三轴顶栏右侧） */
   compact?: boolean;
+  /** 只在异常时出现：display_state=ok 且无待复核时整条隐藏 */
+  quiet?: boolean;
   style?: CSSProperties;
 }
 
@@ -41,6 +43,7 @@ export function ViewMetaBar({
   dirty = false,
   onOpenReview,
   compact = false,
+  quiet = false,
   style,
 }: ViewMetaBarProps) {
   const displayState = meta?.display_state ?? 'empty';
@@ -48,6 +51,53 @@ export function ViewMetaBar({
   const quotePct = formatQuoteHitRate(meta?.quote_hit_rate);
   const proposedCount = Math.max(0, Number(meta?.proposed_relation_count ?? 0));
   const pendingTotal = proposedCount + Math.max(0, unownedCount);
+  const lowQuote = (meta?.quote_hit_rate ?? 1) < 0.7;
+  const [expanded, setExpanded] = useState(false);
+
+  // 正常状态不占视觉权重：整条隐藏，只有降级/待复核/低引文命中才出现
+  if (quiet && displayState === 'ok' && pendingTotal === 0 && !dirty && !lowQuote) return null;
+
+  const abnormal =
+    displayState === 'degraded' || pendingTotal > 0 || dirty || lowQuote;
+  // 紧凑 + 安静模式下，异常先折叠成一颗琥珀色 chip，点击才展开细节
+  if (quiet && compact && abnormal && !expanded) {
+    const summary =
+      displayState === 'degraded'
+        ? '数据降级'
+        : pendingTotal > 0
+          ? `待复核 ${pendingTotal}`
+          : dirty
+            ? '待刷新'
+            : '引文命中偏低';
+    return (
+      <button
+        type="button"
+        data-testid="view-meta-bar"
+        data-display-state={displayState}
+        onClick={() => setExpanded(true)}
+        title="点击查看数据状态详情"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 4,
+          padding: '2px 8px',
+          borderRadius: 999,
+          fontSize: 11,
+          lineHeight: 1.3,
+          whiteSpace: 'nowrap',
+          cursor: 'pointer',
+          border: '1px solid rgba(245, 158, 11, 0.42)',
+          background: 'rgba(245, 158, 11, 0.12)',
+          color: 'var(--kb-amber, #b45309)',
+          fontWeight: 600,
+          ...style,
+        }}
+      >
+        <span style={{ width: 6, height: 6, borderRadius: 99, background: 'var(--kb-amber, #b45309)', display: 'inline-block' }} />
+        {summary}
+      </button>
+    );
+  }
 
   const chipStyle: CSSProperties = {
     display: 'inline-flex',
@@ -76,16 +126,10 @@ export function ViewMetaBar({
         ...style,
       }}
     >
-      {/* 1. 数据源与运行模式 */}
-      <span
-        style={chipStyle}
-        title={sourceRefs?.length ? `底层数据源: ${sourceRefs.join(', ')}` : '数据来源模式'}
-      >
+      {/* 1. 数据源与运行模式（不直接展示接口路径等开发者信息） */}
+      <span style={chipStyle} title="数据来源模式">
         <span style={{ opacity: 0.65 }}>源</span>
         <strong>{sourceLabel ?? (meta ? VIEW_SOURCE_LABELS[meta.source] : '未加载')}</strong>
-        {!compact && sourceRefs && sourceRefs.length > 0 && (
-          <span style={{ opacity: 0.6 }}>· {sourceRefs[0]}</span>
-        )}
       </span>
 
       {/* 2. 引文命中率 */}
@@ -176,6 +220,17 @@ export function ViewMetaBar({
               {unownedCount > 0 ? `${unownedCount} 无主` : ''})
             </span>
           )}
+        </button>
+      )}
+
+      {quiet && compact && abnormal && expanded && (
+        <button
+          type="button"
+          onClick={() => setExpanded(false)}
+          title="收起数据状态详情"
+          style={{ ...chipStyle, cursor: 'pointer', background: 'transparent' }}
+        >
+          收起
         </button>
       )}
     </div>

@@ -1,9 +1,11 @@
-// A3.4 故事线列表（专题 / 时间流）与详情 8 视图组件单测
+// A3.4 故事线列表（专题 / 时间流）与详情 5 组视图组件单测（旧 8 视图 URL 仍兼容）
 import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   STORYLINE_DETAIL_TABS,
+  analysisSectionOfTab,
+  parseDetailTab,
   sortStorylines,
   sortStorylineMembersByTime,
   type StorylineDetailData,
@@ -58,17 +60,33 @@ function sampleRichDetail(): RichDetail {
 }
 
 describe('A3.4 故事线模型', () => {
-  it('详情视图严格包含 8 个页签（不含 A4.6 信息图）', () => {
+  it('详情视图收敛为 5 个页签（不含 A4.6 信息图）', () => {
     expect(STORYLINE_DETAIL_TABS.map((t) => t.key)).toEqual([
       'overview',
-      'timeline',
-      'causality',
+      'timeline_causal',
       'members',
-      'fiveW2H',
-      'consensus',
-      'factCheck',
+      'analysis',
       'relatedDocs',
     ]);
+  });
+
+  it('旧 8 视图 URL 仍兼容：映射到新分组，未知值回落总览', () => {
+    expect(parseDetailTab('timeline')).toBe('timeline_causal');
+    expect(parseDetailTab('causality')).toBe('timeline_causal');
+    expect(parseDetailTab('fiveW2H')).toBe('analysis');
+    expect(parseDetailTab('consensus')).toBe('analysis');
+    expect(parseDetailTab('factCheck')).toBe('analysis');
+    expect(parseDetailTab('members')).toBe('members');
+    expect(parseDetailTab(null)).toBe('overview');
+    expect(parseDetailTab('不存在的视图')).toBe('overview');
+  });
+
+  it('旧分析类深链保留首选小节', () => {
+    expect(analysisSectionOfTab('fiveW2H')).toBe('fiveW2H');
+    expect(analysisSectionOfTab('consensus')).toBe('consensus');
+    expect(analysisSectionOfTab('factCheck')).toBe('factCheck');
+    expect(analysisSectionOfTab('analysis')).toBeNull();
+    expect(analysisSectionOfTab('overview')).toBeNull();
   });
 
   it('sortStorylines 区分专题视图（高分/厚证据优先）与时间流视图（活跃优先）', () => {
@@ -87,7 +105,7 @@ describe('A3.4 故事线模型', () => {
 });
 
 describe('A3.4 StorylineDetailView 组件渲染', () => {
-  it('概览视图展示全部 8 个页签与已确认目标防覆盖标记', () => {
+  it('概览视图展示全部 5 个页签与已确认目标标记', () => {
     const html = renderToStaticMarkup(
       React.createElement(StorylineDetailView, {
         detail: sampleDetail(),
@@ -110,7 +128,9 @@ describe('A3.4 StorylineDetailView 组件渲染', () => {
       expect(html).toContain(tab.label);
     }
     expect(html).toContain('2026Q4 完成支付通道签约');
-    expect(html).toContain('人工已确认 · 重跑不覆盖');
+    expect(html).toContain('已确认');
+    // 去噪：详情页不再直接展示 route:… 标识
+    expect(html).not.toContain('故事线标识');
   });
 
   it('相关文档视图仅列出 document 类型成员且包含节点链接', () => {
@@ -129,7 +149,7 @@ describe('A3.4 StorylineDetailView 组件渲染', () => {
     expect(html).not.toContain('授信范围如何界定');
   });
 
-  it('因果图正确解析 JSON 元组节点键为可读标题，绝不泄漏原始 ["meeting_question",...] 字符串', () => {
+  it('旧 causality 深链落到「时间线与因果」，节点键解析为可读标题且只出现 +N天', () => {
     const html = renderToStaticMarkup(
       React.createElement(StorylineDetailView, {
         detail: sampleDetail(),
@@ -144,12 +164,18 @@ describe('A3.4 StorylineDetailView 组件渲染', () => {
     );
     expect(html).toContain('授信范围如何界定？');
     expect(html).toContain('二期协议草案');
-    expect(html).toContain('时序推断 · 10 天');
+    expect(html).toContain('+10天');
+    expect(html).not.toContain('时序推断');
+    expect(html).not.toContain('时序交接候选');
     expect(html).not.toContain('[&quot;meeting_question&quot;');
     expect(html).not.toContain('["meeting_question"');
   });
 
-  it.each(['fiveW2H', 'consensus', 'factCheck'] as const)('%s 优先显示对应文档标题，文档缺失时显示 ID', activeTab => {
+  it.each([
+    ['fiveW2H', '5W2H 结构化要素'],
+    ['consensus', '共识与分歧'],
+    ['factCheck', '事实核查'],
+  ] as const)('旧 %s 深链落到分析洞察，且该小节排在最前', (activeTab, firstHeading) => {
     const richDetail = sampleRichDetail();
     richDetail.analysis = ['doc-2', 'q-1'].map(id => ({
       id, fiveW2H: { who: '财务部' }, consensus: ['按期验收'], divergence: [], tensions: [],
@@ -159,11 +185,12 @@ describe('A3.4 StorylineDetailView 组件渲染', () => {
       detail: sampleDetail(), richDetail, activeTab, goal: null, causalityEdges: [],
       consensusItems: [], onSelectTab: () => {}, onSaveGoal: () => {},
     };
-    for (const onOpenNode of [undefined, () => {}]) {
-      const html = renderToStaticMarkup(React.createElement(StorylineDetailView, { ...props, onOpenNode }));
-      expect(html).toContain('二期协议草案');
-      expect(html).toContain('q-1');
-      expect(html).not.toContain('授信范围如何界定？');
-    }
+    const html = renderToStaticMarkup(React.createElement(StorylineDetailView, props));
+    const heads = ['5W2H 结构化要素', '共识与分歧', '事实核查'];
+    for (const h of heads) expect(html).toContain(h);
+    // 三个小节都在，且深链指定的小节 DOM 顺序最靠前
+    const positions = heads.map((h) => html.indexOf(h));
+    expect(html.indexOf(firstHeading)).toBe(Math.min(...positions));
+    expect(html).toContain('二期协议草案');
   });
 });
