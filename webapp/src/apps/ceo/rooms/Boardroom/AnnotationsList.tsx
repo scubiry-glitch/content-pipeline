@@ -1,15 +1,13 @@
 import { useWorkspaceContext } from '../../../../shared/workspaceContext';
 // Boardroom · ③ 外脑批注摘要
-// 来源: GET /api/v1/ceo/boardroom/annotations (R3-6 LLM-backed) → fallback fixture
+// 来源: GET /api/v1/ceo/boardroom/annotations (R3-6 LLM-backed)
 // R2-4 → T3 改造: 顶部入口从"+ 新建专家"改为"🔗 绑定专家"，复用 expert_library 已有人格；
 //        BindExpertModal 内含降级到 CreateExpertModal 的"仍要新建"二次入口。
 // R3-6: "🌌 生成新批注" 按钮 → POST /annotations/generate (g4-annotations LLM)
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ANNOTATIONS } from './_boardroomFixtures';
 import { BindExpertModal } from './BindExpertModal';
 import { RunProgressPanel } from '../../shared/RunProgressPanel';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface RealAnnotation {
   id: string;
@@ -48,7 +46,6 @@ function WorkspaceAnnotations({ workspaceId }: { workspaceId: string | null }) {
     try { return JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch { return null; }
   });
   const [error, setError] = useState('');
-  const forceMock = useForceMock();
   const [modalOpen, setModalOpen] = useState(false);
   // 已绑定到本 Boardroom 的 expert_id 集合（含原"createdExpertIds"语义；
   // 现在主要来源是 BindExpertModal 选了已有专家，少数走"+ 仍要新建"分支）
@@ -59,10 +56,6 @@ function WorkspaceAnnotations({ workspaceId }: { workspaceId: string | null }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const fetchAnnotations = useCallback(async () => {
-    if (forceMock) {
-      setItems([]);
-      return;
-    }
     try {
       const res = await fetch('/api/v1/ceo/boardroom/annotations?limit=10');
       if (!res.ok) {
@@ -74,14 +67,14 @@ function WorkspaceAnnotations({ workspaceId }: { workspaceId: string | null }) {
     } catch {
       setItems([]);
     }
-  }, [forceMock]);
+  }, []);
 
   useEffect(() => {
     void fetchAnnotations();
   }, [fetchAnnotations]);
 
   const handleGenerate = useCallback(async () => {
-    // 默认用第一个 fixture 的 from 作为 expert (实际应从下拉选择)
+    // 未绑定专家时先弹绑定弹窗
     if (!expert) { setModalOpen(true); return; }
     setError('');
     setGenerating(true);
@@ -108,34 +101,19 @@ function WorkspaceAnnotations({ workspaceId }: { workspaceId: string | null }) {
 
   const useReal = items !== null && items.length > 0;
   const displayItems = useMemo(() => {
-    if (useReal) {
-      return items!.map((a) => ({
-        kind: 'real' as const,
-        id: a.id,
-        from: a.expert_name,
-        target: '预读包',
-        tag: MODE_LABEL[a.mode] ?? a.mode,
-        tagColor: MODE_COLOR[a.mode] ?? '#D4A84B',
-        quote: a.highlight,
-        body_md: a.body_md,
-        citations: a.citations,
-        expert_id: a.expert_id,
-      }));
-    }
-    if (!forceMock) return [];  // API 空 + 非 mock → 空
-    return ANNOTATIONS.map((a, i) => ({
-      kind: 'fixture' as const,
-      id: `fx-${i}`,
-      from: a.from,
-      target: a.target,
-      tag: a.tag,
-      tagColor: '#D4A84B',
-      quote: a.quote,
-      body_md: '',
-      citations: [],
-      expert_id: '',
+    if (!useReal) return [];  // API 空 → 空
+    return items!.map((a) => ({
+      id: a.id,
+      from: a.expert_name,
+      target: '预读包',
+      tag: MODE_LABEL[a.mode] ?? a.mode,
+      tagColor: MODE_COLOR[a.mode] ?? '#D4A84B',
+      quote: a.highlight,
+      body_md: a.body_md,
+      citations: a.citations,
+      expert_id: a.expert_id,
     }));
-  }, [items, useReal, forceMock]);
+  }, [items, useReal]);
 
   return (
     <div>
@@ -164,8 +142,6 @@ function WorkspaceAnnotations({ workspaceId }: { workspaceId: string | null }) {
         >
           {useReal
             ? `LIVE · ${items!.length} 条批注${boundExpertIds.length > 0 ? ` · 已绑定 ${boundExpertIds.length} 位专家` : ''}`
-            : forceMock
-            ? `fixture · ${ANNOTATIONS.length} 条批注${boundExpertIds.length > 0 ? ` · 已绑定 ${boundExpertIds.length} 位专家` : ''}`
             : `暂无批注${boundExpertIds.length > 0 ? ` · 已绑定 ${boundExpertIds.length} 位专家` : ''}`}
         </span>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -231,10 +207,9 @@ function WorkspaceAnnotations({ workspaceId }: { workspaceId: string | null }) {
                 border: '1px solid rgba(212,168,75,0.18)',
                 borderLeft: `3px solid ${a.tagColor}`,
                 borderRadius: '0 3px 3px 0',
-                cursor: a.kind === 'real' ? 'pointer' : 'default',
+                cursor: 'pointer',
               }}
               onClick={() =>
-                a.kind === 'real' &&
                 setExpanded((s) => {
                   const next = new Set(s);
                   if (next.has(a.id)) next.delete(a.id);

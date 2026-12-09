@@ -141,7 +141,7 @@ flowchart TB
 
 ### 3.1 注册表
 
-单一来源：`api/src/modules/meeting-notes/axes/registry.ts`（前端镜像：`webapp/src/prototype/meeting/_axisRegistry.ts`）。
+单一来源：`api/src/modules/meeting-notes/axes/registry.ts`（前端镜像：`webapp/src/shared/axisRegistry.ts`）。
 
 | 轴 | stage | 子维度数 | 消费源 |
 |----|-------|----------|--------|

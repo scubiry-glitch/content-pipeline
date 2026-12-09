@@ -14,7 +14,6 @@ import { DriftRadar, type DriftRadarCard } from './DriftRadar';
 import { ProjectAtlasCard } from './ProjectAtlasCard';
 import { StrategicEchoSankey } from './StrategicEchoSankey';
 import { SayDoAudit } from './SayDoAudit';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
 import { fractionToPercent } from '../_shared/freshnessMath';
 
@@ -35,7 +34,6 @@ interface AtlasApi { active?: number; danger?: number; warn?: number; healthy?: 
 export function Compass() {
   const navigate = useNavigate();
   const { hash } = useLocation();
-  const forceMock = useForceMock();
   const [revision, setRevision] = useState(0);
   const [alignment, setAlignment] = useState<number | null>(null);
   const [astroData, setAstroData] = useState<AstroApi | null>(null);
@@ -47,10 +45,6 @@ export function Compass() {
   const scopeKey = scopeIds.join(',');
 
   const loadAll = useCallback(() => {
-    if (forceMock) {
-      setLoading(false);
-      return;
-    }
     const q = buildScopeQuery(scopeIds);
     Promise.all([
       fetch(`/api/v1/ceo/compass/dashboard${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
@@ -69,7 +63,7 @@ export function Compass() {
       setLoading(false);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   useEffect(() => {
     loadAll();
@@ -89,7 +83,7 @@ export function Compass() {
   // ─── adapters: API → view shape ───────────────────────────────
   const astroNodes = astroData?.stars.filter(s => !scopeIds.length || (s.scope_id && scopeIds.includes(s.scope_id)));
   const piePropsApi = (() => {
-    if (forceMock || !pieData?.segments || !(pieData.totalHours > 0)) return undefined;
+    if (!pieData?.segments || !(pieData.totalHours > 0)) return undefined;
     const find = (kind: string) => pieData.segments.find((s) => s.kind === kind)?.pct ?? 0;
     return {
       total: Number(pieData.totalHours.toFixed(1)),
@@ -110,15 +104,15 @@ export function Compass() {
     updatedAt: d.updatedAt ?? null,
   });
   const driftCards = (() => {
-    if (forceMock || !driftData?.items) return undefined;
+    if (!driftData?.items) return undefined;
     return driftData.items.slice(0, 6).map(mapDriftCard);
   })();
   const historicalDriftCards = (() => {
-    if (forceMock || !driftData?.historicalItems) return [];
+    if (!driftData?.historicalItems) return [];
     return driftData.historicalItems.map(mapDriftCard);
   })();
   const atlasStats = (() => {
-    if (forceMock || !atlasData) return undefined;
+    if (!atlasData) return undefined;
     const c = atlasData.counts ?? atlasData.meta ?? atlasData;
     return {
       active: Number((c as any).active ?? (c as any).total ?? 0),
@@ -283,7 +277,7 @@ export function Compass() {
         <RoomDetails label="战略星盘、时间分配与项目档案">
           {/* ① 战略星盘 */}
           <Block num="① astrolabe" title="战略星盘 · 主线 / 支线 / 漂移" id="strategy-stars" spanFull>
-            {forceMock || astroNodes?.length ? <Astrolabe nodes={forceMock ? undefined : astroNodes} /> : <EmptyHint >{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
+            {astroNodes?.length ? <Astrolabe nodes={astroNodes} /> : <EmptyHint >{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
           </Block>
 
           {/* ② 时间分配饼（含未归入主线 + 周初自动回退近 7 天） */}
@@ -293,19 +287,15 @@ export function Compass() {
             meta={
               piePropsApi
                 ? `${piePropsApi.windowLabel} · ${piePropsApi.total}h · 缺时长按 1h 估算`
-                : forceMock
-                ? '本周 · 示例'
                 : '近 7 天 · 无记录'
             }
           >
-            {forceMock || piePropsApi ? <TimePie {...(piePropsApi ?? {})} /> : <EmptyHint>{loading ? '加载中…' : '近 7 天还没有会议时长记录'}</EmptyHint>}
+            {piePropsApi ? <TimePie {...piePropsApi} /> : <EmptyHint>{loading ? '加载中…' : '近 7 天还没有会议时长记录'}</EmptyHint>}
           </Block>
 
           {/* ③ 漂移雷达（只展示近 4 周更新过的漂移，旧条目折叠收起） */}
           <Block num="③ drift radar" title="近期漂移 · 近 4 周偏离了哪些主线" meta="仅近 4 周 · 旧记录可归档">
-            {forceMock ? (
-              <DriftRadar />
-            ) : loading ? (
+            {loading ? (
               <EmptyHint>加载中…</EmptyHint>
             ) : (
               <DriftRadar
@@ -317,7 +307,7 @@ export function Compass() {
           </Block>
 
           {/* ④ Project Atlas */}
-          <ProjectAtlasCard stats={forceMock ? undefined : (atlasStats ?? { active: 0, danger: 0, warn: 0, healthy: 0 })} />
+          <ProjectAtlasCard stats={atlasStats ?? { active: 0, danger: 0, warn: 0, healthy: 0 }} />
 
           {/* ⑤ 战略回响 Sankey — 接 ceo_strategic_echos 真数据 */}
           <Block num="⑤ strategic echo" id="strategy-echo" title="战略回响 · 假设与事实" spanFull>

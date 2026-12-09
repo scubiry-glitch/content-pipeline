@@ -1,12 +1,9 @@
 // Tower · ⑤ 透支预警 (gauge)
 // 数据源: /api/v1/ceo/tower/deficit → { weekStart, energyGauge, metrics: [{key, actual, budget, unit, status, delta}] }
-// fallback: forceMock=true 或 API 空时, 用 _towerFixtures.DEFICIT
 
 import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
-import { DEFICIT } from './_towerFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface DeficitApi {
   weekStart: string;
@@ -15,13 +12,11 @@ interface DeficitApi {
 }
 
 export function DeficitAlert() {
-  const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();           // 仅用于触发 re-fetch; deficit endpoint 不接 scope
   const scopeKey = scopeIds.join(',');
   const [api, setApi] = useState<DeficitApi | null>(null);
 
   useEffect(() => {
-    if (forceMock) return;
     let cancelled = false;
     fetch(`/api/v1/ceo/tower/deficit`)
       .then((r) => r.json())
@@ -29,33 +24,24 @@ export function DeficitAlert() {
       .catch(() => { if (!cancelled) setApi({} as DeficitApi); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   const view = useMemo(() => {
-    if (forceMock || !api?.metrics) {
-      return {
-        pct: DEFICIT.pct,
-        totalH: DEFICIT.totalH,
-        budgetH: DEFICIT.budgetH,
-        warning: DEFICIT.warning,
-        color: '#C46A50',
-      };
-    }
-    const work = api.metrics.find((m) => m.key.includes('工时')) ?? api.metrics[0];
+    const work = api?.metrics?.find((m) => m.key.includes('工时')) ?? api?.metrics?.[0];
     const totalH = Math.round(work?.actual ?? 0);
     const budgetH = Math.round(work?.budget ?? 50);
     const pct = budgetH > 0 ? Math.round((totalH / budgetH) * 100) : 0;
     const overH = totalH - budgetH;
-    const energy = api.energyGauge?.label ?? '';
+    const energy = api?.energyGauge?.label ?? '';
     let warning: string;
     if (overH >= 6) warning = `透支 ${overH}h ≈ ${(overH / 4).toFixed(1)} 个工作日。${energy}.`;
     else if (overH > 0) warning = `本周轻度透支 ${overH}h。${energy}.`;
     else if (overH < 0) warning = `本周节余 ${-overH}h，状态：${energy}.`;
     else warning = `本周打平 (${totalH}h / ${budgetH}h budget)，${energy}.`;
-    return { pct, totalH, budgetH, warning, color: api.energyGauge?.color ?? '#C46A50' };
-  }, [forceMock, api]);
+    return { pct, totalH, budgetH, warning, color: api?.energyGauge?.color ?? '#C46A50' };
+  }, [api]);
 
-  if (!forceMock && !api?.metrics?.length) {
+  if (!api?.metrics?.length) {
     return <EmptyHint>{api ? '本周没有时间记录（未接日历）' : '加载中…'}</EmptyHint>;
   }
 

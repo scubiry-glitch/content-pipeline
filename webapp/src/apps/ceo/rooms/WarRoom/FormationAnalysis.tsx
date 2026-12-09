@@ -7,11 +7,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ceoPlanningApi } from '../../planning/planningApi';
 import { ceoPlanningLink } from '../../../../shared/appLinks';
 import { newUuid } from '../../../../shared/newUuid';
-import { GAPS, type GapCard } from './_warRoomFixtures';
 import { SparkCard, type SparkRow } from './SparkCardComponent';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { EmptyHint } from '../_shared/DataState';
+
+interface GapCard {
+  text: string;
+  action: string;
+}
 
 interface Props {
   gaps?: GapCard[];
@@ -21,7 +24,6 @@ const DICE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 
 export function FormationAnalysis({ gaps: propGaps }: Props) {
   const navigate = useNavigate();
-  const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [apiGaps, setApiGaps] = useState<GapCard[] | null>(null);
@@ -31,7 +33,7 @@ export function FormationAnalysis({ gaps: propGaps }: Props) {
 
   // 阵型缺口：读 /war-room/gaps（来自 ceo_formation_snapshots），不再默认显示示例
   useEffect(() => {
-    if (forceMock || propGaps) return;
+    if (propGaps) return;
     let cancelled = false;
     const q = scopeIds.length === 1 ? `?scopeId=${encodeURIComponent(scopeIds[0])}` : '';
     fetch(`/api/v1/ceo/war-room/gaps${q}`)
@@ -40,9 +42,9 @@ export function FormationAnalysis({ gaps: propGaps }: Props) {
       .catch(() => { if (!cancelled) setApiGaps([]); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock, propGaps]);
+  }, [scopeKey, propGaps]);
 
-  const gaps: GapCard[] | null = propGaps ?? (forceMock ? GAPS : apiGaps);
+  const gaps: GapCard[] | null = propGaps ?? apiGaps;
   const [sparks, setSparks] = useState<SparkRow[]>([]);
   const [notice, setNotice] = useState('');
   const [seed, setSeed] = useState(0);

@@ -1,26 +1,24 @@
 // Compass · ② 时间分配饼
 // 4 段：战略主线 / 支线 / 救火 / 未归入主线；周初无数据时自动回退展示近 7 天。
 
-import { TIME_PIE } from './_compassFixtures';
-
 interface Props {
-  total?: number;
-  main?: number;
-  branch?: number;
-  firefighting?: number;
+  total: number;
+  main: number;
+  branch: number;
+  firefighting: number;
   unmapped?: number;
-  windowLabel?: string;
-  warning?: string;
+  windowLabel: string;
+  warning: string;
 }
 
 export function TimePie({
-  total = TIME_PIE.total,
-  main = TIME_PIE.main,
-  branch = TIME_PIE.branch,
-  firefighting = TIME_PIE.firefighting,
+  total,
+  main,
+  branch,
+  firefighting,
   unmapped = 0,
-  windowLabel = '本周',
-  warning = TIME_PIE.warning,
+  windowLabel,
+  warning,
 }: Props) {
   const segs = [
     { pct: main, fill: 'rgba(62,110,140,0.72)', label: '战略主线' },

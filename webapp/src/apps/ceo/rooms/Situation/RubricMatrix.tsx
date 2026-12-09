@@ -1,13 +1,10 @@
 // Situation · ③ Rubric 矩阵
 // 数据源: /api/v1/ceo/situation/rubric → { dimensions: string[], rows: [{stakeholderName, kind, scores, avg}] }
-// fallback: forceMock=true 或 API 空 / 单行无 stakeholder 时, 用 _situationFixtures.RUBRIC_*
 
 import { EmptyHint } from '../_shared/DataState';
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { RUBRIC_DIMS, RUBRIC_ROWS } from './_situationFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface RubricApi {
   dimensions: string[];
@@ -28,14 +25,12 @@ function scoreClass(s: number): { bg: string; ink: string } {
 }
 
 export function RubricMatrix() {
-  const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [api, setApi] = useState<RubricApi | null>(null);
   const [expandedRow, setExpandedRow] = useState<number | null>(0);
 
   useEffect(() => {
-    if (forceMock) return;
     let cancelled = false;
     fetch(`/api/v1/ceo/situation/rubric${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
@@ -43,24 +38,13 @@ export function RubricMatrix() {
       .catch(() => { if (!cancelled) setApi({} as RubricApi); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   const { dims, rows } = useMemo(() => {
     // API 数据可用条件: 有 dimensions + rows 且至少 1 行有效主体（含「全局综合」/具体项目/具名利益方）
     const hasNamedActor = api?.rows?.some((r) => r.stakeholderName && r.stakeholderName !== '匿名') ?? false;
-    if (forceMock || !api?.rows || api.rows.length === 0 || !hasNamedActor) {
-      // fixture 路径: scores ∈ [0..10]
-      return {
-        dims: RUBRIC_DIMS,
-        rows: RUBRIC_ROWS.map((r) => ({
-          who: r.who,
-          sub: r.sub,
-          date: null as string | null,
-          scores: r.scores,
-          evidence: {} as Record<string, string>,
-          avg: r.scores.reduce((a, b) => a + b, 0) / r.scores.length,
-        })),
-      };
+    if (!api?.rows || api.rows.length === 0 || !hasNamedActor) {
+      return { dims: [] as string[], rows: [] as Array<{ who: string; sub: string; date: string | null; scores: number[]; evidence: Record<string, string>; avg: number }> };
     }
     // API 路径: scores ∈ [0..1], 转 [0..10] 显示
     const dimsApi = api.dimensions ?? [];
@@ -75,9 +59,9 @@ export function RubricMatrix() {
         avg: Number((r.avg * 10).toFixed(1)),
       })),
     };
-  }, [forceMock, api]);
+  }, [api]);
 
-  if (!forceMock && !(api?.rows?.some((r) => r.stakeholderName && r.stakeholderName !== '匿名'))) {
+  if (rows.length === 0) {
     return <EmptyHint>{api ? '暂无 Rubric 评分（运行 situation-rubric 后生成）' : '加载中…'}</EmptyHint>;
   }
   return (

@@ -1,13 +1,26 @@
 // War Room · ① 阵型图 (battle table)
 // 数据源: /api/v1/ceo/war-room/formation → snapshot.formation_data {nodes, links, conflict_temp, gaps}
-// fallback: forceMock=true 或 API 空时, 用 _warRoomFixtures.NODES + LINES
 
 import { useEffect, useMemo, useState } from 'react';
-import { NODES, LINES, type FormationLine, type FormationNode } from './_warRoomFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 import { EmptyHint } from '../_shared/DataState';
+
+interface FormationNode {
+  id: string;
+  name: string;
+  role: string;
+  cx: number;
+  cy: number;
+  r: number;
+  variant: 'self' | 'ally' | 'advisor' | 'edge';
+}
+
+interface FormationLine {
+  from: string;
+  to: string;
+  kind: 'support' | 'advisor' | 'tension' | 'silent';
+}
 
 interface ApiNode {
   id: string;
@@ -138,13 +151,11 @@ function adaptToFixture(formation: FormationData): { nodes: FormationNode[]; lin
 }
 
 export function FormationMap() {
-  const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [api, setApi] = useState<{ snapshot: { formation_data: FormationData } | null } | null>(null);
 
   useEffect(() => {
-    if (forceMock) return;
     let cancelled = false;
     fetch(`/api/v1/ceo/war-room/formation${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
@@ -152,17 +163,16 @@ export function FormationMap() {
       .catch(() => { if (!cancelled) setApi({ snapshot: null }); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   const { displayNodes, displayLines } = useMemo(() => {
     const formationData = api?.snapshot?.formation_data;
-    if (forceMock) return { displayNodes: NODES, displayLines: LINES };
     if (!formationData || (formationData.nodes ?? []).length === 0) {
-      return { displayNodes: [] as typeof NODES, displayLines: [] as typeof LINES };
+      return { displayNodes: [] as FormationNode[], displayLines: [] as FormationLine[] };
     }
     const adapted = adaptToFixture(formationData);
     return { displayNodes: adapted.nodes, displayLines: adapted.lines };
-  }, [forceMock, api]);
+  }, [api]);
 
   // 按节点实际分布收紧 viewBox：节点少时不再缩在 600×500 画布中央一小块（手机上尤其明显）
   const viewBox = useMemo(() => {

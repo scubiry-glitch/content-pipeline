@@ -15,7 +15,7 @@ import { TensionSourceEvidence } from './TensionSourceEvidence';
 import { makeMeetingParticipantLookup, type ReviewedName } from './_participantRefs';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { MeetingChatDrawer } from './MeetingChatDrawer';
-import { useIsMobile } from '../_useIsMobile';
+import { useIsMobile } from '../../shared/useIsMobile';
 
 type PFn = (id: string) => Participant;
 

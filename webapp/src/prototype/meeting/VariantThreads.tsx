@@ -11,7 +11,7 @@ import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis } from './_apiAdapters';
 import { makeLaneResolver, makeMeetingParticipantLookup, tensionSpeakerRefs } from './_participantRefs';
 import { useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
-import { useIsMobile } from '../_useIsMobile';
+import { useIsMobile } from '../../shared/useIsMobile';
 
 type PFn = (id: string) => Participant;
 type ThreadEvent = { t: number; kind: string; label?: string; ref?: string };

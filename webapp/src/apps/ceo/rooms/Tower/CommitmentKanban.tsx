@@ -2,11 +2,9 @@
 // 数据源: /api/v1/ceo/tower/commitments → 按 status 分组到 4 列；快捷状态更新复用 PATCH /api/v1/commitments/:id/status
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { KANBAN } from './_towerFixtures';
 import { PersonChip } from '../../shared/PersonChip';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 import { ceoPlanningApi } from '../../planning/planningApi';
 
 interface ApiCommitment {
@@ -95,7 +93,6 @@ function adaptToKanban(items: ApiCommitment[]): { name: ColName; tone: string; c
 }
 
 export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
-  const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiCommitment[] | null>(null);
@@ -106,7 +103,6 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
   const [toast, setToast] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    if (forceMock) return;
     const baseQ = buildScopeQuery(scopeIds);
     const sep = baseQ ? '&' : '?';
     const histParam = includeHistory ? `${sep}includeHistory=1` : `${sep}windowDays=60`;
@@ -120,7 +116,7 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
         setItems([]);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock, includeHistory]);
+  }, [scopeKey, includeHistory]);
 
   useEffect(() => {
     load();
@@ -151,119 +147,99 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
   };
 
   const columns = useMemo(() => {
-    if (forceMock) {
-      return KANBAN.map((col, idx) => ({
-        name: COLUMN_DEFS[idx]?.name ?? (col.name as ColName),
-        tone: col.tone,
-        count: col.count,
-        cards: col.cards.map((c) => ({
-          owner: c.from,
-          beneficiary: null,
-          date: c.date,
-          text: c.text,
-          due: c.due,
-          hasDue: true,
-          late: Boolean(c.late),
-          warn: Boolean(c.warn),
-          done: Boolean(c.done),
-        })),
-      }));
-    }
     if (!items || items.length === 0) {
       return COLUMN_DEFS.map((d) => ({ name: d.name, tone: d.tone, count: 0, cards: [] }));
     }
     return adaptToKanban(items);
-  }, [forceMock, items]);
+  }, [items]);
 
   return (
     <div>
       {/* 窗口切换与历史积压提示 */}
-      {!forceMock && (
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            marginBottom: 12,
-            fontSize: 12,
-            color: 'rgba(232,239,242,0.7)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          marginBottom: 12,
+          fontSize: 12,
+          color: 'rgba(232,239,242,0.7)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => setIncludeHistory(false)}
+            style={{
+              padding: '3px 10px',
+              borderRadius: 4,
+              border: `1px solid ${!includeHistory ? '#5FA39E' : 'rgba(95,163,158,0.28)'}`,
+              background: !includeHistory ? 'rgba(95,163,158,0.2)' : 'transparent',
+              color: !includeHistory ? '#E8EFF2' : 'rgba(232,239,242,0.6)',
+              fontSize: 11.5,
+              cursor: 'pointer',
+            }}
+          >
+            近 60 天活跃
+          </button>
+          <button
+            type="button"
+            onClick={() => setIncludeHistory(true)}
+            style={{
+              padding: '3px 10px',
+              borderRadius: 4,
+              border: `1px solid ${includeHistory ? '#C49B4D' : 'rgba(95,163,158,0.28)'}`,
+              background: includeHistory ? 'rgba(196,155,77,0.2)' : 'transparent',
+              color: includeHistory ? '#FFD9A0' : 'rgba(232,239,242,0.6)',
+              fontSize: 11.5,
+              cursor: 'pointer',
+            }}
+          >
+            含历史积压{!includeHistory && historicalCount > 0 ? `（另有 ${historicalCount} 条未维护）` : ''}
+          </button>
+          {historicalCount > 0 && (
             <button
               type="button"
-              onClick={() => setIncludeHistory(false)}
+              disabled={batchBusy}
+              onClick={async () => {
+                setBatchBusy(true);
+                setToast(null);
+                try {
+                  const res = await ceoPlanningApi.batchTriageCommitments({
+                    mode: 'archive_stale_undated',
+                    olderThanDays: 60,
+                    scopeId: scopeIds.length === 1 ? scopeIds[0] : null,
+                    limit: 100,
+                  });
+                  setToast(res.updated > 0 ? `已批量归档 ${res.updated} 条超 60 天无死线历史承诺` : '没有可归档的超 60 天无死线承诺');
+                  load();
+                  onChanged?.();
+                } catch (e: any) {
+                  setToast(`批量清理失败：${e?.message ?? '请稍后重试'}`);
+                } finally {
+                  setBatchBusy(false);
+                }
+              }}
               style={{
                 padding: '3px 10px',
                 borderRadius: 4,
-                border: `1px solid ${!includeHistory ? '#5FA39E' : 'rgba(95,163,158,0.28)'}`,
-                background: !includeHistory ? 'rgba(95,163,158,0.2)' : 'transparent',
-                color: !includeHistory ? '#E8EFF2' : 'rgba(232,239,242,0.6)',
+                border: '1px solid rgba(196,106,80,0.45)',
+                background: 'rgba(196,106,80,0.12)',
+                color: '#FFB89A',
                 fontSize: 11.5,
-                cursor: 'pointer',
+                cursor: batchBusy ? 'wait' : 'pointer',
               }}
             >
-              近 60 天活跃
+              {batchBusy ? '清理中…' : '批量清理 60 天前无死线'}
             </button>
-            <button
-              type="button"
-              onClick={() => setIncludeHistory(true)}
-              style={{
-                padding: '3px 10px',
-                borderRadius: 4,
-                border: `1px solid ${includeHistory ? '#C49B4D' : 'rgba(95,163,158,0.28)'}`,
-                background: includeHistory ? 'rgba(196,155,77,0.2)' : 'transparent',
-                color: includeHistory ? '#FFD9A0' : 'rgba(232,239,242,0.6)',
-                fontSize: 11.5,
-                cursor: 'pointer',
-              }}
-            >
-              含历史积压{!includeHistory && historicalCount > 0 ? `（另有 ${historicalCount} 条未维护）` : ''}
-            </button>
-            {historicalCount > 0 && (
-              <button
-                type="button"
-                disabled={batchBusy}
-                onClick={async () => {
-                  setBatchBusy(true);
-                  setToast(null);
-                  try {
-                    const res = await ceoPlanningApi.batchTriageCommitments({
-                      mode: 'archive_stale_undated',
-                      olderThanDays: 60,
-                      scopeId: scopeIds.length === 1 ? scopeIds[0] : null,
-                      limit: 100,
-                    });
-                    setToast(res.updated > 0 ? `已批量归档 ${res.updated} 条超 60 天无死线历史承诺` : '没有可归档的超 60 天无死线承诺');
-                    load();
-                    onChanged?.();
-                  } catch (e: any) {
-                    setToast(`批量清理失败：${e?.message ?? '请稍后重试'}`);
-                  } finally {
-                    setBatchBusy(false);
-                  }
-                }}
-                style={{
-                  padding: '3px 10px',
-                  borderRadius: 4,
-                  border: '1px solid rgba(196,106,80,0.45)',
-                  background: 'rgba(196,106,80,0.12)',
-                  color: '#FFB89A',
-                  fontSize: 11.5,
-                  cursor: batchBusy ? 'wait' : 'pointer',
-                }}
-              >
-                {batchBusy ? '清理中…' : '批量清理 60 天前无死线'}
-              </button>
-            )}
-          </div>
-          {toast && (
-            <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: '#7FD6A0' }}>{toast}</span>
           )}
         </div>
-      )}
+        {toast && (
+          <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: '#7FD6A0' }}>{toast}</span>
+        )}
+      </div>
 
       <div
         className="ceo-kanban-cols"
@@ -385,7 +361,7 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
                   >
                     {c.due}
                   </span>
-                  {!forceMock && c.id && !c.done && (
+                  {c.id && !c.done && (
                     <span style={{ display: 'inline-flex', gap: 4 }}>
                       <button
                         type="button"

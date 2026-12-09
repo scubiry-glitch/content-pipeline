@@ -8,11 +8,16 @@ import { StakeholderHeatmap } from './StakeholderHeatmap';
 import { SignalWall } from './SignalWall';
 import { RubricMatrix } from './RubricMatrix';
 import { BlindspotRadar } from './BlindspotRadar';
-import { BLINDSPOTS, HORIZON_TABS } from './_situationFixtures';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { FreshnessBadge } from '../_shared/DataState';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+
+// 视野时序的三个时间窗（纯 UI tab，事件内容来自 /situation/horizon）
+const HORIZON_TABS = [
+  { id: 'now', label: '本周' },
+  { id: 'q3', label: 'Q3 临近' },
+  { id: 'long', label: '长尾' },
+];
 
 interface DashboardData {
   metric: { label: string; value: string; delta: string };
@@ -33,7 +38,6 @@ const HORIZON_TAB_TO_RANGE: Record<string, 'near' | 'mid' | 'far'> = {
 
 export function Situation() {
   const navigate = useNavigate();
-  const forceMock = useForceMock();
   const [dash, setDash] = useState<DashboardData | null>(null);
   const [blindspots, setBlindspots] = useState<BlindspotApi[] | null>(null);
   const [horizonEvents, setHorizonEvents] = useState<HorizonEvent[] | null>(null);
@@ -43,7 +47,6 @@ export function Situation() {
   const scopeKey = scopeIds.join(',');
 
   const loadSituation = useCallback(() => {
-    if (forceMock) return;
     const q = buildScopeQuery(scopeIds);
     Promise.all([
       fetch(`/api/v1/ceo/situation/dashboard${q}`).then((r) => r.json()).catch(() => null),
@@ -53,7 +56,7 @@ export function Situation() {
       if (b?.items) setBlindspots(b.items as BlindspotApi[]);
     }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   useEffect(() => {
     loadSituation();
@@ -61,7 +64,6 @@ export function Situation() {
 
   // 切换 horizon tab 时重新拉对应 range 的事件
   useEffect(() => {
-    if (forceMock) return;
     const range = HORIZON_TAB_TO_RANGE[horizon] ?? 'near';
     let cancelled = false;
     const sep = scopeIds.length === 0 ? '?' : '&';
@@ -71,7 +73,7 @@ export function Situation() {
       .catch(() => {});
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock, horizon]);
+  }, [scopeKey, horizon]);
 
   return (
     <div
@@ -213,7 +215,7 @@ export function Situation() {
             <StakeholderHeatmap onChanged={loadSituation} />
           </Block>
 
-          <Block num="② signal wall" title="外部信号墙" meta={`会议外部信号 + 知识库研报 · ${dash?.signalCount ?? (forceMock ? 8 : 0)} 条`}>
+          <Block num="② signal wall" title="外部信号墙" meta={`会议外部信号 + 知识库研报 · ${dash?.signalCount ?? 0} 条`}>
             <SignalWall />
           </Block>
 
@@ -238,7 +240,7 @@ export function Situation() {
               <span style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 15, fontWeight: 600, color: '#FDF3D4', flex: 1 }}>
                 规则型覆盖度补充警报
                 <span style={{ fontFamily: 'var(--mono)', fontStyle: 'normal', fontSize: 10, color: 'rgba(253,243,212,0.5)', marginLeft: 10 }}>
-                  与顶部 ⓪ 盲区雷达互补 · {forceMock ? BLINDSPOTS.length : (blindspots?.length ?? 0)} 条
+                  与顶部 ⓪ 盲区雷达互补 · {blindspots?.length ?? 0} 条
                 </span>
               </span>
               <button
@@ -255,13 +257,13 @@ export function Situation() {
                   cursor: 'pointer',
                 }}
               >
-                {alarmsOpen ? '收起 ▲' : `展开明细 (${forceMock ? BLINDSPOTS.length : (blindspots?.length ?? 0)}) ▼`}
+                {alarmsOpen ? '收起 ▲' : `展开明细 (${blindspots?.length ?? 0}) ▼`}
               </button>
             </div>
             {alarmsOpen && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,200,87,0.14)' }}>
-                {(forceMock ? BLINDSPOTS : (blindspots ?? [])).map((b: any, i) => {
-                  // API 字段 {name, narrative, severity, suggested_action}; fixture {kind, text}
+                {(blindspots ?? []).map((b: any, i) => {
+                  // API 字段 {name, narrative, severity, suggested_action}
                   const head = String(b.kind ?? b.name ?? '');
                   const body = String(b.text ?? b.narrative ?? '');
                   const action = String(b.suggested_action ?? '');
@@ -281,7 +283,7 @@ export function Situation() {
                     </div>
                   );
                 })}
-                {!forceMock && (!blindspots || blindspots.length === 0) && (
+                {(!blindspots || blindspots.length === 0) && (
                   <div style={{ padding: '12px', fontSize: 12, color: 'rgba(253,243,212,0.45)', fontStyle: 'italic', fontFamily: 'var(--serif)' }}>
                     暂无触发盲点 — coverage 完整、单点依赖低、判断量充足。
                   </div>
@@ -320,14 +322,6 @@ export function Situation() {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {(() => {
-                if (forceMock) {
-                  const items = HORIZON_TABS.find((t) => t.id === horizon)?.items ?? [];
-                  return items.map((it, i) => (
-                    <div key={i} style={{ padding: '8px 12px', background: 'rgba(255,200,87,0.05)', borderLeft: '2px solid rgba(255,200,87,0.4)', fontSize: 12.5, color: 'rgba(253,243,212,0.85)', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>
-                      {it}
-                    </div>
-                  ));
-                }
                 if (!horizonEvents || horizonEvents.length === 0) {
                   return (
                     <div style={{ padding: '12px', fontSize: 12, color: 'rgba(253,243,212,0.5)', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>

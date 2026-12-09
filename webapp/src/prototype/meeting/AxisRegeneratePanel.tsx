@@ -5,7 +5,7 @@ import { useState, useEffect } from 'react';
 import { Icon, Chip, MonoMeta, SectionLabel } from './_atoms';
 import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
 import { useMeetingScope } from './_scopeContext';
-import { AXIS_REGISTRY, ALL_AXES } from './_axisRegistry';
+import { AXIS_REGISTRY, ALL_AXES } from '../../shared/axisRegistry';
 
 // 生成模式的展示元信息（label / 简介），按 axis_recompute.modes 顺序渲染
 const MODE_META: Record<MeetingRunMode, { label: string; desc: string }> = {
@@ -52,7 +52,7 @@ function mapEnqueueError(raw: string): string {
 }
 
 // ── Sub-dim 元数据（cost / depsOn） ───────────────────────────────────────────
-// 派生数据：sub_dim 列表与 label 全部来自 _axisRegistry.ts → AXIS_REGISTRY
+// 派生数据：sub_dim 列表与 label 全部来自 shared/axisRegistry.ts → AXIS_REGISTRY
 // （后端 api/src/modules/meeting-notes/axes/registry.ts AXIS_SUBDIMS 镜像）。
 // 仅 cost / depsOn 是 panel 自身的展示元数据，按 sub_id 维护一张表。
 type Cost = 'low' | 'medium' | 'high';

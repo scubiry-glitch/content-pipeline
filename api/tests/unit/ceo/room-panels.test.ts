@@ -1,15 +1,16 @@
 /**
- * CEO 房间重新分工 P1：没有数据来源的「时间 ROI 类」面板默认隐藏
+ * CEO 房间重新分工 P1：「时间 ROI 类」面板默认隐藏
  * （webapp/.../rooms/_shared/roomPanels.ts）
+ * B：forceMock 已删除，开关只剩环境变量一条路径。
  */
 import { describe, it, expect } from 'vitest';
 import { timePanelsEnabled, visiblePanels } from '../../../../webapp/src/apps/ceo/rooms/_shared/roomPanels.js';
 
 describe('roomPanels', () => {
-  it('时间面板：默认关；VITE_CEO_TIME_PANELS=1 或 mock 模式开', () => {
-    expect(timePanelsEnabled({}, false)).toBe(false);
-    expect(timePanelsEnabled({ VITE_CEO_TIME_PANELS: '1' }, false)).toBe(true);
-    expect(timePanelsEnabled({ VITE_CEO_TIME_PANELS: '0' }, true)).toBe(true);
+  it('时间面板：默认关；只有 VITE_CEO_TIME_PANELS=1 才开', () => {
+    expect(timePanelsEnabled({})).toBe(false);
+    expect(timePanelsEnabled({ VITE_CEO_TIME_PANELS: '1' })).toBe(true);
+    expect(timePanelsEnabled({ VITE_CEO_TIME_PANELS: '0' })).toBe(false);
   });
 
   it('visiblePanels：过滤掉 time 面板后重新编号 ①②③…', () => {

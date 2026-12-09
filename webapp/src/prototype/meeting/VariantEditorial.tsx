@@ -14,7 +14,7 @@ import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments, presentatio
 import { TensionSourceEvidence } from './TensionSourceEvidence';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { ParticipantMergeModal } from './ParticipantMergeModal';
-import { useIsMobile } from '../_useIsMobile';
+import { useIsMobile } from '../../shared/useIsMobile';
 
 type PFn = (id: string) => Participant;
 

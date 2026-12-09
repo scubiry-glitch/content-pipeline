@@ -1,14 +1,11 @@
 // Boardroom · ② 预读包草稿 (paper TOC)
 // 数据源: /api/v1/ceo/boardroom/briefs → items[0].toc (boardroom-brief-toc 写入)
-// fallback: forceMock=true 或 API 空时, 用 _boardroomFixtures.PREBRIEF
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { PREBRIEF } from './_boardroomFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { EmptyHint } from '../_shared/DataState';
 import { RunProgressPanel } from '../../shared/RunProgressPanel';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface BriefItem {
   id: string;
@@ -61,7 +58,6 @@ function adapt(brief: BriefItem): PrebriefView {
 }
 
 export function PrebriefDraft() {
-  const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [brief, setBrief] = useState<BriefItem | null>(null);
@@ -119,7 +115,6 @@ export function PrebriefDraft() {
   };
 
   useEffect(() => {
-    if (forceMock) return;
     let cancelled = false;
     fetchBrief().then((b) => {
       if (cancelled) return;
@@ -127,14 +122,13 @@ export function PrebriefDraft() {
       setLoaded(true);
     });
     return () => { cancelled = true; };
-  }, [fetchBrief, forceMock]);
+  }, [fetchBrief]);
 
   const view = useMemo<PrebriefView | null>(() => {
-    if (forceMock) return PREBRIEF;
     if (!brief) return null;
     const adapted = adapt(brief);
     return adapted.sections.length === 0 ? null : adapted;
-  }, [forceMock, brief]);
+  }, [brief]);
 
   if (!view) {
     return <EmptyHint>{loaded ? '还没有预读包 · 董事会前运行一次 boardroom 分析生成' : '加载中…'}</EmptyHint>;

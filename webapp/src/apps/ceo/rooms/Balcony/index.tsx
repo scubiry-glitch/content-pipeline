@@ -5,16 +5,8 @@ import '../_shared/roomHero.css';
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  REFLECTIONS,
-  BALCONY_RHYTHM,
-  SILENCE_CARDS,
-  SELF_PROMISES,
-  TIME_ROI,
-} from './_balconyFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
 import { timePanelsEnabled, visiblePanels } from '../_shared/roomPanels';
 import { ThreeQuestions, type ThreeQuestionsAuditView } from './ThreeQuestions';
@@ -91,7 +83,6 @@ function formatSydneyHeaderDate(): string {
 
 export function Balcony() {
   const navigate = useNavigate();
-  const forceMock = useForceMock();
   const [dash, setDash] = useState<DashboardData | null>(null);
   const [drawer, setDrawer] = useState<DrawerApiData>({});
   const [audit, setAudit] = useState<ThreeQuestionsAuditView | null>(null);
@@ -114,7 +105,6 @@ export function Balcony() {
   const [savingIdentity, setSavingIdentity] = useState(false);
 
   const loadDashboard = useCallback(() => {
-    if (forceMock) return;
     fetch(`/api/v1/ceo/balcony/dashboard${buildScopeQuery(scopeIds)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -122,14 +112,13 @@ export function Balcony() {
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
 
   const loadDrawer = useCallback(() => {
-    if (forceMock) return;
     Promise.all([
       fetch('/api/v1/ceo/balcony/roi-trend?weeks=8').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch('/api/v1/ceo/balcony/reflections-history?weeks=12').then((r) => (r.ok ? r.json() : null)).catch(() => null),
@@ -143,7 +132,7 @@ export function Balcony() {
         selfPromises: selfPromises ?? undefined,
       });
     });
-  }, [forceMock]);
+  }, []);
 
   useEffect(loadDrawer, [loadDrawer]);
 
@@ -270,7 +259,7 @@ export function Balcony() {
     }
   };
 
-  const showTimePanels = timePanelsEnabled(import.meta.env, forceMock);
+  const showTimePanels = timePanelsEnabled(import.meta.env);
   const reflectionStatus = dash?.thisWeekReflection?.status ?? 'pending';
   const subtitleMeetings =
     audit && audit.totals.meetingsSpoken > 0
@@ -500,65 +489,12 @@ export function Balcony() {
           </div>
         )}
 
-        {!forceMock && <WeeklyReflectionPrompts />}
-        {!forceMock ? (
-          <ThreeQuestions
-            onAuditLoaded={setAudit}
-            selectedIndex={composerOpen ? selectedQuestionIdx : null}
-            onSelectQuestion={(idx) => handleOpenComposer(idx)}
-          />
-        ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18, textAlign: 'left' }}>
-          {REFLECTIONS.map((r, i) => (
-            <div
-              key={i}
-              style={{
-                padding: '20px 24px',
-                background: 'rgba(217,184,142,0.04)',
-                border: '1px solid rgba(217,184,142,0.18)',
-                borderLeft: '2px solid #D9B88E',
-                borderRadius: '0 6px 6px 0',
-              }}
-            >
-              <div
-                style={{
-                  fontFamily: 'var(--mono)',
-                  fontSize: 10,
-                  color: '#D9B88E',
-                  letterSpacing: 0.3,
-                  textTransform: 'uppercase',
-                  opacity: 0.8,
-                  marginBottom: 6,
-                }}
-              >
-                {r.label}
-              </div>
-              <div
-                style={{
-                  fontFamily: 'var(--serif)',
-                  fontStyle: 'italic',
-                  fontSize: 18,
-                  color: '#E8DCC4',
-                  lineHeight: 1.5,
-                  marginBottom: 12,
-                }}
-                dangerouslySetInnerHTML={{
-                  __html: r.question.replace(/<em>(.+?)<\/em>/g, '<em style="color:#D9B88E;font-style:italic;">$1</em>'),
-                }}
-              />
-              <div
-                style={{
-                  fontSize: 13,
-                  color: 'rgba(232,220,196,0.7)',
-                  lineHeight: 1.7,
-                }}
-              >
-                {r.prompt}
-              </div>
-            </div>
-          ))}
-        </div>
-        )}
+        <WeeklyReflectionPrompts />
+        <ThreeQuestions
+          onAuditLoaded={setAudit}
+          selectedIndex={composerOpen ? selectedQuestionIdx : null}
+          onSelectQuestion={(idx) => handleOpenComposer(idx)}
+        />
 
         {/* 本周已记录的反思卡片 */}
         {!composerOpen && dash?.thisWeekReflection?.status === 'answered' && dash.thisWeekReflection.userAnswer && (
@@ -908,16 +844,15 @@ function DBlock({ num, title, children }: { num: string; title: string; children
 }
 
 function RoiGauge({ roiTrend }: { roiTrend?: DrawerApiData['roiTrend'] }) {
-  const forceMock = useForceMock();
   const m = roiTrend?.metrics;
-  if (!forceMock && !m?.weekly_roi) {
+  if (!m?.weekly_roi) {
     return <EmptyHint>暂无时间 ROI · 未接日历</EmptyHint>;
   }
-  const roi = m?.weekly_roi?.value ?? TIME_ROI.roi;
-  const high = m?.high_roi_block_h?.value ?? TIME_ROI.highRoi;
-  const meet = m?.meeting_hours?.value ?? TIME_ROI.meetingH;
-  const deep = m?.deep_focus_hours?.value ?? TIME_ROI.deepH;
-  const target = m?.deep_focus_hours?.target ?? TIME_ROI.targetDeep;
+  const roi = m.weekly_roi.value;
+  const high = m.high_roi_block_h?.value ?? 0;
+  const meet = m.meeting_hours?.value ?? 0;
+  const deep = m.deep_focus_hours?.value ?? 0;
+  const target = m.deep_focus_hours?.target ?? 0;
   const dashLen = Math.round(2 * Math.PI * 40 * Math.min(1, roi));
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -971,10 +906,9 @@ function RoiGauge({ roiTrend }: { roiTrend?: DrawerApiData['roiTrend'] }) {
 }
 
 function BalconyRhythm({ rhythm }: { rhythm?: DrawerApiData['rhythm'] }) {
-  const forceMock = useForceMock();
   const recent = rhythm?.recentAnswers ?? [];
   const hasBars = Boolean(rhythm?.items && rhythm.items.length > 0);
-  if (!forceMock && !hasBars && recent.length === 0) {
+  if (!hasBars && recent.length === 0) {
     return <EmptyHint>还没有阳台反思记录，点击「记下一段」开启周度闭环</EmptyHint>;
   }
   const bars = hasBars
@@ -983,12 +917,12 @@ function BalconyRhythm({ rhythm }: { rhythm?: DrawerApiData['rhythm'] }) {
         miss: it.answered === 0,
         now: i === rhythm!.items!.length - 1,
       }))
-    : BALCONY_RHYTHM;
+    : [];
   const avgRate = rhythm?.summary?.avg_rate;
   const missCount = rhythm?.items?.filter((x) => x.answered === 0).length ?? 0;
   return (
     <div>
-      {(hasBars || forceMock) && (
+      {hasBars && (
         <>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 56 }}>
             {bars.map((b, i) => (
@@ -1038,17 +972,13 @@ function BalconyRhythm({ rhythm }: { rhythm?: DrawerApiData['rhythm'] }) {
 }
 
 function SilenceRow({ silence }: { silence?: DrawerApiData['silence'] }) {
-  const forceMock = useForceMock();
-  const cards =
-    silence?.items && silence.items.length > 0
-      ? silence.items.map((it) => ({
-          name: it.person_name,
-          meta: it.tag,
-          text: it.context,
-          long: it.is_long,
-        }))
-      : SILENCE_CARDS;
-  if (!forceMock && !(silence?.items && silence.items.length > 0)) {
+  const cards = (silence?.items ?? []).map((it) => ({
+    name: it.person_name,
+    meta: it.tag,
+    text: it.context,
+    long: it.is_long,
+  }));
+  if (cards.length === 0) {
     return <EmptyHint>暂无沉默信号</EmptyHint>;
   }
   return (
@@ -1078,17 +1008,13 @@ function SilenceRow({ silence }: { silence?: DrawerApiData['silence'] }) {
 }
 
 function SelfPromiseList({ selfPromises }: { selfPromises?: DrawerApiData['selfPromises'] }) {
-  const forceMock = useForceMock();
-  const items =
-    selfPromises?.items && selfPromises.items.length > 0
-      ? selfPromises.items.map((it) => ({
-          tick: it.tick,
-          kept: it.tick === 'kept',
-          text: it.what,
-          sub: it.evidence,
-        }))
-      : SELF_PROMISES.map((p) => ({ ...p, tick: p.kept ? ('kept' as const) : ('broken' as const) }));
-  if (!forceMock && !(selfPromises?.items && selfPromises.items.length > 0)) {
+  const items = (selfPromises?.items ?? []).map((it) => ({
+    tick: it.tick,
+    kept: it.tick === 'kept',
+    text: it.what,
+    sub: it.evidence,
+  }));
+  if (items.length === 0) {
     return <EmptyHint>近 4 周暂无规划台自我承诺；可在上方反思时勾选转入本周议程</EmptyHint>;
   }
   const s = selfPromises?.summary;

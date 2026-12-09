@@ -4,8 +4,8 @@
 
 const MARKS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
 
-export function timePanelsEnabled(env: Record<string, unknown>, forceMock: boolean): boolean {
-  return forceMock || String(env?.VITE_CEO_TIME_PANELS ?? '') === '1';
+export function timePanelsEnabled(env: Record<string, unknown>): boolean {
+  return String(env?.VITE_CEO_TIME_PANELS ?? '') === '1';
 }
 
 export interface PanelDef { key: string; title: string; time?: boolean }

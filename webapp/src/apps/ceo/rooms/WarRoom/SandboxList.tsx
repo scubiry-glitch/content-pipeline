@@ -5,8 +5,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { SANDBOX } from './_warRoomFixtures';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface SandboxRow {
   id: string;
@@ -28,7 +26,6 @@ const STATUS_TONE: Record<string, { label: string; ink: string }> = {
 
 export function SandboxList() {
   const nav = useNavigate();
-  const forceMock = useForceMock();
   const [rows, setRows] = useState<SandboxRow[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [archivingId, setArchivingId] = useState<string | null>(null);
@@ -99,9 +96,8 @@ export function SandboxList() {
     }
   }, [archivingId]);
 
-  // 用真实数据；forceMock=true 时显示 fixture (设计演示路径), 真空状态显示空提示
-  // 之前 API 空 → fallback fixture, 但 fixture 都是 PE 基金假数据 (Halycon/Stellar),
-  // 在惠居上海 ws 下完全跑题 → 改为 forceMock 才走 fixture
+  // 只用真实数据；无记录时显示空状态。
+  // （曾用 fixture 兜底，但 fixture 是 PE 基金假数据，在惠居上海 ws 下完全跑题）
   const apiHasItems = rows !== null && rows.length > 0;
   const displayItems: Array<{
     id: string | null;
@@ -117,8 +113,6 @@ export function SandboxList() {
         branches: countBranches(r.branches),
         status: r.status,
       }))
-    : forceMock
-    ? SANDBOX.map((s) => ({ id: null, topic: s.topic, pct: s.pct, branches: s.branches }))
     : [];
 
   return (

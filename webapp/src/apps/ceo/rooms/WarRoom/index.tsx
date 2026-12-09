@@ -13,7 +13,6 @@ import { Premortem } from './Premortem';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { FreshnessBadge } from '../_shared/DataState';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface DashboardData {
   metric: { label: string; value: string; delta: string };
@@ -25,13 +24,11 @@ interface DashboardData {
 
 export function WarRoom() {
   const navigate = useNavigate();
-  const forceMock = useForceMock();
   const [dash, setDash] = useState<DashboardData | null>(null);
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
 
   useEffect(() => {
-    if (forceMock) return;
     let cancelled = false;
     fetch(`/api/v1/ceo/war-room/dashboard${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
@@ -43,7 +40,7 @@ export function WarRoom() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   return (
     <div

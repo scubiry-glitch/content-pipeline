@@ -1,15 +1,9 @@
 // Boardroom · ⑤ 反对论点演练
 // 来源: 07-archive/会议纪要 (20260501)/boardroom.html .reh-row block
-// 数据: 默认 fixture; 点击"生成反方演练"触发 g3 LLM 任务，结果落 ceo_rebuttal_rehearsals
+// 数据: GET /api/v1/ceo/boardroom/rebuttals; 点击"生成反方演练"触发 g3 LLM 任务，结果落 ceo_rebuttal_rehearsals
 
 import { useEffect, useState } from 'react';
-import { REBUTTALS, type RebuttalCard } from './_boardroomFixtures';
 import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
-
-interface Props {
-  rebuttals?: RebuttalCard[];
-}
 
 interface ApiRebuttal {
   id: string;
@@ -19,12 +13,10 @@ interface ApiRebuttal {
   strength_score: number;
 }
 
-export function RebuttalRehearsal({ rebuttals }: Props) {
-  const forceMock = useForceMock();
+export function RebuttalRehearsal() {
   const [apiData, setApiData] = useState<ApiRebuttal[] | null>(null);
 
   useEffect(() => {
-    if (forceMock) return;
     let cancelled = false;
     fetch('/api/v1/ceo/boardroom/rebuttals')
       .then((r) => r.json())
@@ -36,9 +28,9 @@ export function RebuttalRehearsal({ rebuttals }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [forceMock]);
+  }, []);
 
-  // forceMock=true → fixture; 否则只显示 API 数据 (空就空)
+  // 只显示 API 数据 (空就空)
   const display = apiData
     ? apiData.map((r) => ({
         attacker: r.attacker,
@@ -46,8 +38,6 @@ export function RebuttalRehearsal({ rebuttals }: Props) {
         defense: r.defense_text,
         strength: Number(r.strength_score),
       }))
-    : forceMock
-    ? (rebuttals ?? REBUTTALS)
     : [];
 
   return (
@@ -71,8 +61,6 @@ export function RebuttalRehearsal({ rebuttals }: Props) {
         >
           {apiData
             ? `LIVE · 共 ${apiData.length} 条`
-            : forceMock
-            ? 'FIXTURE · 演示数据'
             : '暂无反方演练'}
         </span>
         <EnqueueRunButton

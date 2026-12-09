@@ -9,7 +9,7 @@ vi.mock('../src/prototype/meeting/_axisShared', async importOriginal => ({
   ...await importOriginal<typeof import('../src/prototype/meeting/_axisShared')>(),
   DimShell: ({ children }: React.PropsWithChildren) => children,
 }));
-vi.mock('../src/prototype/_useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('../src/shared/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../src/prototype/meeting/_scopeContext', () => ({
   useMeetingScope: () => ({ effectiveScopeId: scopeId, kinds: [], kindId: 'project' }),
 }));

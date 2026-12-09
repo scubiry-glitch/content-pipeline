@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { COMPASS_NODES } from './_compassFixtures';
 
 type Kind = 'main' | 'branch' | 'drift';
 interface Star { id?: string; name: string; kind: Kind; alignment_score?: number | null }
@@ -30,7 +29,7 @@ function position(kind: Kind, index: number, count: number) {
   return { x: 300 + radius * Math.cos(angle), y: 250 + radius * Math.sin(angle), angle: angle * 180 / Math.PI + 90 };
 }
 
-export function Astrolabe({ nodes = COMPASS_NODES }: { nodes?: Star[] }) {
+export function Astrolabe({ nodes }: { nodes: Star[] }) {
   const [picked, setPicked] = useState('');
   const [pageIndex, setPageIndex] = useState(0);
   const sectors = kinds.map(kind => ({ kind, stars: nodes.filter(n => n.kind === kind) }));

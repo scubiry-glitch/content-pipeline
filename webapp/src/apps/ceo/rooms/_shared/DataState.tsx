@@ -1,12 +1,11 @@
 // CEO 房间 · 数据状态组件
 // FreshnessBadge：页头显示"数据截至 X · N 天前"，过期时标红并列出过期面板
-// EmptyHint：面板无数据时的统一空状态（替代悄悄回退示例数据）
+// EmptyHint：面板无数据时的统一空状态（不回退到任何兜底数据）
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { Link } from 'react-router-dom';
 import { ceoPlanningLink } from '../../../../shared/appLinks';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 import { latestDate, roomBadge, type RoomViewMetaLike } from './freshnessMath';
 
 export type RoomId = 'compass' | 'boardroom' | 'tower' | 'war-room' | 'situation' | 'balcony';
@@ -38,11 +37,9 @@ function loadFreshness(workspaceId: string | null): Promise<FreshnessResponse | 
 }
 
 export function useRoomFreshness(room: RoomId): RoomFreshness | null {
-  const forceMock = useForceMock();
   const workspaceId = useAuth().currentWorkspace?.id ?? null;
   const [data, setData] = useState<RoomFreshness | null>(null);
   useEffect(() => {
-    if (forceMock) return;
     let cancelled = false;
     loadFreshness(workspaceId).then((res) => {
       if (!cancelled && res && !res.degraded) setData(res.rooms[room] ?? null);
@@ -50,7 +47,7 @@ export function useRoomFreshness(room: RoomId): RoomFreshness | null {
     return () => {
       cancelled = true;
     };
-  }, [room, forceMock, workspaceId]);
+  }, [room, workspaceId]);
   return data;
 }
 
@@ -60,11 +57,7 @@ export function isSourceStale(f: RoomFreshness | null, source: string): boolean 
 }
 
 export function FreshnessBadge({ room, style }: { room: RoomId; style?: CSSProperties }) {
-  const forceMock = useForceMock();
   const f = useRoomFreshness(room);
-  if (forceMock) {
-    return <span style={{ ...badgeBase, background: 'rgba(120,120,120,0.12)', color: '#555', ...style }}>示例数据</span>;
-  }
   if (!f) return null;
   const { text, warn } = roomBadge(f);
   const title = f.sources
