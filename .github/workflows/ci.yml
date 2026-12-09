@@ -1,0 +1,50 @@
+name: CI
+
+# ADR-007 G0.2：类型检查 + 单元测试（不需要数据库）。
+# 集成测试需要 TEST_DATABASE_URL，等 G0.3 落地后再加进来。
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+# 同一分支上新 push 取消旧的运行
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: api · tsc + tests/unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Type check
+        run: pnpm --filter ./api exec tsc --noEmit
+      - name: Unit tests
+        run: pnpm --filter ./api exec vitest run tests/unit
+
+  webapp:
+    name: webapp · tsc
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Type check
+        run: pnpm --filter ./webapp exec tsc --noEmit -p tsconfig.app.json

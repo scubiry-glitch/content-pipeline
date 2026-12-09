@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：0 · 下一个 goal：**G0.2 CI 跑类型检查和单元测试**
+> 当前 Phase：0 · 下一个 goal：**G0.3 测试分层：真库测试可识别、可跳过**
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -14,7 +14,7 @@
 | Goal | 状态 | 提交 | 备注 |
 |---|---|---|---|
 | G0.1 修复跨模块契约违规 | ✅ | (本次提交) | 新增 `meeting-notes/runs/ceoRunInsert.ts`（`mn_runs` INSERT 的唯一跨模块写入口）并经 `index.ts` 导出；`identifiableName`、`isLikelyNonPerson` 同样经 `index.ts` 导出。 balcony / war-room 保留「认领 + 入队」单语句原子性；白名单不变（import 8、SQL 写 5）。`tests/unit` 196 文件 / 1455 用例全绿 |
-| G0.2 CI 跑类型检查和单元测试 | ⬜ | | 新增 `.github/workflows/ci.yml` |
+| G0.2 CI 跑类型检查和单元测试 | ✅ | (本次提交) | 新增 `.github/workflows/ci.yml`：两个 job（api：tsc + tests/unit；webapp：tsc），Node 20，与 Dockerfile 一致。本地按同一命令复跑通过；Actions 上的结果待 push 后确认 |
 | G0.3 测试分层：真库测试可识别、可跳过 | ⬜ | | 新增 `TEST_DATABASE_URL`；写 `04-development/testing.md` |
 | G0.4 根文档与现状对齐 | ✅ | (本次提交) | 重写 `Agents.md`、`CLAUDE.md`、`README.md`、`PROJECT_STATUS.md`；旧版在 `07-archive/*-v1*` |
 | G1.1 未认证路由盘点 🧑 | ⬜ | | 输出 `03-architecture/route-auth-inventory.md` |
