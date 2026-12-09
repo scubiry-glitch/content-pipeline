@@ -287,7 +287,7 @@ export function OkrCoveragePanel({
                             {kr.matchedLines.slice(0, 2).map((line) => (
                               <Link
                                 key={line.key}
-                                to={`/knowledge/storylines/${encodeURIComponent(line.key)}`}
+                                to={`/kb/storylines/${encodeURIComponent(line.key)}`}
                                 style={{ fontSize: 11, color: '#93c5fd', textDecoration: 'none' }}
                               >
                                 {line.label} ({line.memberCount}) ↗
