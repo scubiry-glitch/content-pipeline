@@ -1,9 +1,86 @@
 // api/src/modules/meeting-notes/routes/scopes.ts
 // Scope 域子路由骨架（ADR-006 P2.1，新 Scope 端点落在此处，router.ts 只出不进）
+// ADR-006 阶段 2b：分组建议——会议库「待确认建议」的列表、统计、刷新、采纳、驳回。
 
-import type { FastifyInstance } from 'fastify';
-import type { MeetingNotesRouteCtx } from './context.js';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import { authenticate } from '../../../middleware/auth.js';
+import { requireWorkspaceId } from '../../../kernel/workspace/index.js';
+import {
+  SuggestionError,
+  acceptScopeSuggestion,
+  listScopeSuggestions,
+  rejectScopeSuggestion,
+  scopeSuggestionStats,
+} from '../scope/suggestRepository.js';
+import { refreshWorkspaceSuggestions } from '../scope/suggestTriggers.js';
+import { UUID_RE, type MeetingNotesRouteCtx } from './context.js';
 
-export function registerScopesRoutes(_fastify: FastifyInstance, _ctx: MeetingNotesRouteCtx): void {
-  // 新 Scope 相关端点增量挂载于此
+const uuid = z.string().regex(UUID_RE);
+const listQuery = z.object({
+  state: z.enum(['pending', 'accepted', 'rejected']).default('pending'),
+  kind: z.enum(['project', 'client']).optional(),
+  meetingId: uuid.optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+const refreshBody = z.object({ meetingIds: z.array(uuid).min(1).max(500).optional() }).strict();
+const ERROR_STATUS: Record<string, number> = { NOT_FOUND: 404, NOT_PENDING: 409, SCOPE_ARCHIVED: 409 };
+
+function fail(reply: FastifyReply, e: unknown) {
+  if (e instanceof z.ZodError) return reply.status(400).send({ error: 'Bad Request', issues: e.issues });
+  if (e instanceof SuggestionError) return reply.status(ERROR_STATUS[e.code] ?? 400).send({ error: e.message, code: e.code });
+  throw e;
+}
+
+export function registerScopesRoutes(fastify: FastifyInstance, { engine }: MeetingNotesRouteCtx): void {
+  const db = engine.deps.db;
+  const userOf = (id: unknown) => (typeof id === 'string' && UUID_RE.test(id) ? id : null);
+
+  fastify.get('/scope-suggestions', { preHandler: authenticate }, async (request, reply) => {
+    const ws = requireWorkspaceId(request, reply);
+    if (!ws) return reply;
+    try {
+      const q = listQuery.parse(request.query ?? {});
+      return await listScopeSuggestions(db, ws, q);
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
+  fastify.get('/scope-suggestions/stats', { preHandler: authenticate }, async (request, reply) => {
+    const ws = requireWorkspaceId(request, reply);
+    if (!ws) return reply;
+    return scopeSuggestionStats(db, ws);
+  });
+
+  fastify.post('/scope-suggestions/refresh', { preHandler: authenticate }, async (request, reply) => {
+    const ws = requireWorkspaceId(request, reply);
+    if (!ws) return reply;
+    try {
+      const { meetingIds } = refreshBody.parse(request.body ?? {});
+      const { rows: _rows, ...counts } = await refreshWorkspaceSuggestions(ws, { source: 'manual', meetingIds });
+      return counts;
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
+
+  for (const action of ['accept', 'reject'] as const) {
+    fastify.post(`/scope-suggestions/:id/${action}`, { preHandler: authenticate }, async (request, reply) => {
+      const ws = requireWorkspaceId(request, reply);
+      if (!ws) return reply;
+      try {
+        const id = uuid.parse((request.params as { id?: string }).id);
+        const user = userOf(request.auth?.user?.id);
+        const suggestion =
+          action === 'accept'
+            ? await acceptScopeSuggestion(db, engine.scopes, ws, id, user)
+            : await rejectScopeSuggestion(db, ws, id, user);
+        return { suggestion };
+      } catch (e) {
+        return fail(reply, e);
+      }
+    });
+  }
 }

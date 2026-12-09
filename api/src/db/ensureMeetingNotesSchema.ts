@@ -61,6 +61,7 @@ const FILES = [
   '047-meeting-same-as.sql',
   '048-meeting-hygiene-daily.sql',
   '049-scope-client-multi-bind.sql',
+  '050-scope-suggestions.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {

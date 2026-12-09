@@ -147,6 +147,18 @@ describe('调度', () => {
     expect(logError.mock.calls[0][1]).toMatch(/w2/);
   });
 
+  it('重整跑完接着跑 after（分组建议）；after 出错只记日志', async () => {
+    const order: string[] = [];
+    const run = vi.fn(async () => { order.push('reorg'); return { counts: {} }; });
+    const after = vi.fn(async () => { order.push('after'); throw new Error('suggest boom'); });
+    const logError = vi.fn();
+    const query = vi.fn(async () => ({ rows: [{ id: 'w1' }] }));
+    startStorylineReorgScheduler({ query, withWorkspace: vi.fn() as never, logError, run, after });
+    await cronState.tick!();
+    expect(order).toEqual(['reorg', 'after']);
+    expect(logError).toHaveBeenCalledWith(expect.any(Error), expect.stringMatching(/重整之后/));
+  });
+
   it('默认 04:45（服务器本地时区）；上一轮没跑完时跳过本轮', async () => {
     let release!: () => void;
     const run = vi.fn(() => new Promise<{ counts: object }>((r) => { release = () => r({ counts: {} }); }));
