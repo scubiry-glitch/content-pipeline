@@ -19,6 +19,7 @@ import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { knowledgeApi } from './knowledgeApi';
 
 type ActionModal =
+  | { type: 'create_subject'; name: string; domainId: string }
   | { type: 'rename_subject'; subject: GraphTreeSubjectNode; name: string }
   | { type: 'move_domain'; subject: GraphTreeSubjectNode; domainId: string }
   | { type: 'move_line'; line: GraphLineSummary; topicId: string }
@@ -113,7 +114,16 @@ export function GraphTreePage() {
     setSaving(true);
     setActionFeedback(null);
     try {
-      if (action.type === 'rename_subject') {
+      if (action.type === 'create_subject') {
+        const trimmed = action.name.trim();
+        if (!trimmed) throw new Error('主体名称不能为空');
+        const created = await knowledgeApi.createSubject(trimmed, action.domainId || undefined);
+        setActionFeedback(
+          created.domain
+            ? `已新建主体「${created.name}」，并归入领域「${created.domain.domainName}」。`
+            : `已新建主体「${created.name}」（暂未设领域，可稍后用「移领域」调整）。`,
+        );
+      } else if (action.type === 'rename_subject') {
         const trimmed = action.name.trim();
         if (!trimmed) throw new Error('主体名称不能为空');
         await knowledgeApi.renameSubject(action.subject.id, trimmed);
@@ -171,6 +181,23 @@ export function GraphTreePage() {
           onChange={(e) => setQuery(e.target.value)}
           style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 260, fontSize: 13 }}
         />
+        {graph && (
+          <button
+            type="button"
+            onClick={() => setAction({ type: 'create_subject', name: '', domainId: '' })}
+            style={{
+              padding: '6px 12px',
+              borderRadius: 6,
+              border: '1px dashed var(--kb-line, #d1d5db)',
+              background: 'var(--kb-surface, #fff)',
+              color: 'var(--kb-ink-2, #374151)',
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
+            ＋ 新建主体
+          </button>
+        )}
         {graph && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
             {graph.lines.length} 条故事线
@@ -262,7 +289,9 @@ export function GraphTreePage() {
         >
           <div style={{ background: 'var(--kb-surface, #fff)', borderRadius: 10, padding: 20, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.18)' }}>
             <h2 style={{ fontSize: 16, margin: '0 0 12px' }}>
-              {action.type === 'rename_subject'
+              {action.type === 'create_subject'
+                ? '新建主体'
+                : action.type === 'rename_subject'
                 ? `改主体名称：${action.subject.name}`
                 : action.type === 'move_domain'
                   ? `移领域：${action.subject.name}`
@@ -270,6 +299,31 @@ export function GraphTreePage() {
                     ? `移线到主体：${action.line.label}`
                     : `移线归属：${action.line.label}`}
             </h2>
+
+            {action.type === 'create_subject' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="主体名称（如：长租公寓）"
+                  value={action.name}
+                  onChange={(e) => setAction({ ...action, name: e.target.value })}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', boxSizing: 'border-box' }}
+                />
+                <select
+                  value={action.domainId}
+                  onChange={(e) => setAction({ ...action, domainId: e.target.value })}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)' }}
+                >
+                  <option value="">（暂不设领域，稍后可用「移领域」调整）</option>
+                  {graph.domains.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {action.type === 'rename_subject' && (
               <input
