@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：1 → **Phase 1 收口，进入 Phase 2**：下一个 G2.1 v1 遗留分组盘点（只读）。Phase 1 未尽事项见「待用户决定」第 3 条 l 行
+> 当前 Phase：2 · **等待用户：G2.2 逐组决定**（输入：[legacy-inventory.md](../legacy-inventory.md)「按功能组」表 13 行 + 「预设决定」建议列）
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -11,6 +11,13 @@
 2. ~~是否重写 git 历史~~ 用户决定**不重写**（2026-12-09）。已出库的 wiki、上传文件、`deploy/backup/` 仍留在远端历史里——因此仓库在可见未来只对本人开放；凭证轮换未要求。
 
 3. **G1.4 垃圾清单**：用户确认「按建议」，已执行（见 Goals 表）。**只剩 l 行**：`scripts/` 下 17 个运维脚本（`check-*.mjs`、`inspect-*`、`simulate-*`、`verify-*`、`backfill-claude-wiki.mjs`、`batch-*.mjs`、`nightly-claude-cli-fallback.mjs`、`run-meeting-generators.mjs`、`rebind-scopes.sql`、`start-v3.sh`）是否还在跑，需要逐个说；`scripts/meeting-archive/` 是在用的守护，留。
+
+4. **G2.2 逐组决定**：对 [legacy-inventory.md](../legacy-inventory.md)「按功能组」表的 13 行各给一个结论。脚本的建议：
+   - 冻结：App 4 生产流水线（10 个路由文件 / 149 条，前端在用 88）、v3.4 质量、v4.0–v4.5、v2.2 情感、v1 契约、LLM 与配置
+   - 并入：内核 4 个路由文件 → kernel；RSS/public-api → content-library；v5.x 流式 → App 4
+   - **下线候选 2 个**：`routes/experts.ts` + `services/expertLibrary.ts` + `services/expert-application/*`（20 个文件，被 `modules/expert-library` 取代，前端 0 引用）；`routes/langgraph.ts` + 前端 `/lg-tasks`（90 天 0 提交，与流式评审重叠）
+   - 疑似死代码 8 个：`services/ai/index.ts`、`services/assets-ai/index.ts`、`agents/index.ts`（barrel）、`assetLibrary.ts`、`finalizeTask.ts`、`htmlRenderer.ts`、`meetingClassifier.ts`、`translation.ts`
+   说「按建议」我就按此执行 G2.3（冻结）和 G2.4（下线候选）。
 
 ## Goals
 
@@ -25,7 +32,7 @@
 | G1.3 私有数据出库 🔒 | ✅ 基线清零 | (本次提交) | `.gitignore` 加 `data/content-wiki/`、`uploads/`、`api/uploads/`（第三个是盘点时漏掉的，124 份会议文件）；`git rm --cached` 5,958 个文件，本地文件保留。**代码默认路径未改**（改了会让现有部署读不到数据），迁移方法与合入警告写在 `DEPLOY.md`。守卫 `contracts/runtime-data-untracked.test.ts`：三目录 ls-files 为空；被跟踪的媒体文件只允许在测试 fixtures。历史重写与凭证轮换待用户决定 |
 | G1.4 仓库垃圾清理 🧑 | ✅（l 行除外） | (本次提交) | 用户确认「按建议」（2026-12-09）。删 68 个文件：16 个 `.bak`、`_deploy-backup-*`、5 个 zip、patch、`dashboard/`+`server.js`、`.playwright-mcp/`、`screenshots/`、`.claude` 的 lock 与 worktrees、根目录 11 个一次性脚本；另删 `api/ecosystem.config.cjs`（根目录那份才是被用的，且已可移植）。归档：`docs-site/` → `07-archive/docs-site-v3`，14 个 seed/update 脚本 → `07-archive/one-off-scripts/`。修：`start-dev.sh` 改用脚本自身目录；`.gitignore` 去掉 `test-*.ts`（它藏了 4 个已跟踪的脚本），加 `.playwright-mcp/`、`.claude/worktrees/`、`.claude/*.lock` |
 | G1.5 死依赖与死代码 | ✅ | (本次提交) | 移除 `bullmq`、`ioredis`、`winston`、`ts-node`（depcheck + grep 复核）。`.bak` 16 个全部有对应正式文件，删除放在 G1.4 清单里一起确认 |
-| G2.1 遗留清单与引用图 | ⬜ | | 输出 `03-architecture/legacy-inventory.md` |
+| G2.1 遗留清单与引用图 | ✅ | (本次提交) | 脚本 `api/scripts/audit/legacy-inventory.ts` → `03-architecture/legacy-inventory.md`。覆盖 routes 40 个文件 / 400 条（不含 modules）、services 104、agents 8、前端页面 135（39 个未挂 App.tsx）。按 13 个功能组给建议。**整体近 90 天提交为 0**——旧壳 7 个月没动。疑似死代码 8 个（3 个是 barrel index，另 5 个见清单） | 输出 `03-architecture/legacy-inventory.md` |
 | G2.2 逐组决定 🧑 | ⬜ | | 与 ADR-006 P5.5 合并 |
 | G2.3 冻结执行 | ⬜ | | 新增 `frozen-legacy.test.ts` |
 | G2.4 下线执行 🧑 | ⬜ | | 数据表不删 |
@@ -48,6 +55,7 @@
 - 完成架构盘点，结论写入 [007-engineering-closure.md](./007-engineering-closure.md) §1。
 - 本机实测：`tsc --noEmit`（api / webapp）通过；`tests/unit` 193 文件中 1 个失败（`module-contracts.test.ts`，跨模块 import 2 处、跨模块 SQL 写表 2 处，均在 `ceo/rooms/`）。全量 `vitest run` 另有 48 个文件因连不上本机开发库失败（默认角色 `scubiry` 不存在），归入 G0.3。
 - G0.4 完成：根文档四份重写并归档旧版。
+- G2.1 完成：判据——`src/routes/` 40 个文件、`src/services/` 104 个全部出现在清单里，每个页面能对应到路由文件或标为未挂载。数字比计划里写的（34 / 56）多，是因为计划写时没算子目录。最大发现：旧壳整体 90 天 0 提交，其中 v2.0 专家和 LangGraph 两组前端 0 引用。
 - G1.4 完成（l 行除外）：Phase 1 收口。判据——根目录只剩 README、AGENTS、DEPLOY、CHANGELOG、pm2 配置、`start-dev.sh`；仓库里不再有备份、压缩包、浏览器调试产物、写死他人机器路径的脚本。
 - G1.4 清单已列（见待用户决定第 3 条）。只先做了一件不需要判断的事：`deploy/backup/` 停止跟踪——那是 130MB 的真实数据库导出，和 wiki 一样属于「运行期数据不进 git」，不是垃圾清理。其余等确认。
 - G1.5 依赖部分完成：`bullmq`/`ioredis` 代码里只剩注释；`winston`/`ts-node` 零引用。depcheck 另报了 `@xmldom/xmldom`、`jsonrepair`、`pinyin-pro` 未使用，核对后是误报（depcheck 不认 `.js` 后缀的 ESM import），保留。

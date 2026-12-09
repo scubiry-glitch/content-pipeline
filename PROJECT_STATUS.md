@@ -13,7 +13,7 @@
 |---|---|---|---|---|
 | 产品主线 | [ADR-006](03-architecture/ADR/006-execution-plan.md) | [进度](03-architecture/ADR/006-execution-progress.md) | Phase 5 | 待用户：P1.9 L2 抽样、P3.4 规划页实际使用、P5.4 连续 3 天 QC 记录；P5.5 旧引擎退役待确认 |
 | 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | Phase 1 | ✅ 收口（仅 `scripts/` 17 个运维脚本待逐个确认去留） |
-| Phase 2 | G2.1 v1 遗留分组盘点（只读） |
+| Phase 2 | 清单已出（[legacy-inventory.md](03-architecture/legacy-inventory.md)，13 组）；等待 G2.2 逐组决定 |
 | 租户隔离 | [隔离线](03-architecture/ADR/006-tenancy-track.md) | 同 ADR-006 进度文件 | 未开始 | T1；**第二个真实用户 / 私有部署之前必须完成** |
 
 每完成一个 ADR-007 Phase，回到 ADR-006 推进一个待办 goal。
@@ -51,7 +51,7 @@
 2. ADR-006：是否实际使用规划页一周并记录用时（P3.4）。
 3. ADR-007：复核 `/api/v3` 作为公开只读 API 是否成立（G1.2 已按公开处理）。
 4. ADR-007：是否冻结新功能，直到主链路被真实使用。
-5. ADR-007：`scripts/` 下 17 个运维脚本是否还在跑（进度文件「待用户决定」第 3 条 l 行）。
+5. ADR-007：G2.2 遗留 13 组逐组决定（冻结 / 下线 / 并入；建议见进度文件「待用户决定」第 4 条）。
 6. ADR-007：不重写 git 历史（已决定）→ 远端历史含已出库的 wiki 与数据库导出，仓库只对本人开放。
 
 ---
