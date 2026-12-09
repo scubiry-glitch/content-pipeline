@@ -13,7 +13,7 @@ lastEditedAt: "2026-04-28T11:55:10.353Z"
 ## 项目 · project (5)
 
 - [[project/美租金融产品-c0c7a625/_index|美租金融产品]] · 5 场会议
-- [[project/惠居上海 AI 项目-f6cf3f51/_index|惠居上海 AI 项目]] · 3 场会议
+- [[project/业务支持-f6cf3f51/_index|业务支持]] · 11 场会议
 - [[project/AI产品线-414625e1/_index|AI产品线]] · 1 场会议
 - [[project/不动产管理-187879b0/_index|不动产管理]] · 1 场会议
 - [[project/养老-3ea48b8b/_index|养老]] · 1 场会议
