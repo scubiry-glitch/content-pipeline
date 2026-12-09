@@ -61,7 +61,7 @@
 
 ## 对后面三个 goal 的影响
 
-- **G3.2**：已完成，见上。旧 `migrations` 表（1 行）未删，留给 G3.4 一并处理。18 个历史缺口待用户逐个决定：登记为 baseline（承认不跑）还是补跑。
+- **G3.2**：已完成，见上。旧 `migrations` 表（1 行）未删，留给 G3.4 一并处理。18 个历史缺口：用户决定（2026-12-10）全部登记为 baseline、不补跑。账本现为 60/60，`pnpm db:migrate status` 待执行 0、缺口 0。
 - **G3.3**：三个 `ensure*Schema` 改成调 runner 后，启动不再全量重跑；模块目录的重号文件靠命名空间 version 区分。
 - **G3.4**：可删候选 = 来源 8 全部 9 个文件 + `api/migrations/` 11 个 + 被账本覆盖后重复的 `db/migrations/047`、`031`（与 `setupAuthSchema` 重复）。
 

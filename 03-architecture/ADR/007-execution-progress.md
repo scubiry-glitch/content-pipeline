@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：3 · G3.2 已完成（18 个历史缺口待用户决定）。下一个：G3.3 模块迁移纳入账本 🗄
+> 当前 Phase：3 · G3.2 已完成（历史缺口已按用户决定全部登记）。下一个：G3.3 模块迁移纳入账本 🗄
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -34,7 +34,7 @@
 | G2.3 冻结执行 | ✅ | (本次提交) | 没有逐个文件加 `@frozen` 头，改为登记制：清单脚本生成 `03-architecture/frozen-legacy.json`（冻结文件 → 非空非注释行数上限、并入待搬文件、modules/kernel 对冻结文件的 import 基线 10 条）。守卫 `tests/unit/architecture/frozen-legacy.test.ts` 四条：旧壳不能有未登记文件、登记只在 routes/services/agents、行数不超基线、模块 import 只减不增。导航里「LangGraph任务」一项随 G2.4 去掉 |
 | G2.4 下线执行 🧑 | ✅ | (本次提交) | 用户确认（2026-12-10）。删 35 个文件：LangGraph 全部（`src/langgraph/`、`routes/langgraph.ts`、`@langchain/*` 3 个依赖、前端 2 页 + `lg-task-detail/` 7 个 tab、`GraphVisualization.tsx`、`api/langgraph.ts`、路由与导航）；疑似死代码 12 个（原 8 个：`services/ai/index`、`assets-ai/index`、`agents/index`、`assetLibrary`、`finalizeTask`、`htmlRenderer`、`meetingClassifier`、`translation`；barrel 删掉后暴露 3 个：`services/ai/cache`、`services/ai/prompts-v2`、`agents/writer`）；另删只被死代码引用的 `src/index.ts`（无人 import 的总 barrel）、`src/pipeline/orchestrator.ts`、`src/demo.ts`（`pnpm demo`）。测试：删 `meeting-classifier.test.ts`，`multi-language-support.test.ts` 去掉 `translateRSSItem` 两例保留 `TranslationService` 三例。**数据表一个没删**（`draft_annotations`、langgraph checkpoints 等留在库里）。路由 788 → 779 |
 | G3.1 迁移来源盘点 | ✅ | 3a24879c | 文档 [database/MIGRATIONS.md](../../database/MIGRATIONS.md)；`tests/unit/db/migrations-inventory.test.ts` 守文件数与重号组。结论：没有统一 runner，公共目录 59 个迁移里 47 个无代码执行；8 个来源不是 6 个 |
-| G3.2 单一 runner 与账本表 🗄 | ✅ | c41d3f40 | `api/src/db/migrate.ts` + `pnpm db:migrate`；账本迁移是 **054**（053 已被占）。`author` 库已 baseline 42 个，apply 两次均 0 条；篡改校验和被拒（演练库验证）。18 个历史缺口未登记未执行，待决定 |
+| G3.2 单一 runner 与账本表 🗄 | ✅ | c41d3f40 | `api/src/db/migrate.ts` + `pnpm db:migrate`；账本迁移是 **054**（053 已被占）。`author` 库已 baseline 42 个，apply 两次均 0 条；篡改校验和被拒（演练库验证）。18 个历史缺口经用户批准**登记为 baseline、不执行**（账本 60/60，`apply` 两次均 0 条）；演练库 `author_g32` 已删 |
 | G3.3 模块迁移纳入账本 🗄 | ⬜ | | |
 | G3.4 清理旧迁移目录 🧑 | ⬜ | | |
 | G4.1 配置集中与校验 | ⬜ | | `process.env` 棘轮，基线 194 |
@@ -46,6 +46,13 @@
 | G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
 
 ## 日志
+
+### 2026-12-10 · 历史缺口处置（G3.2 收尾）
+
+- 用户批准：18 个 v3/v4 时期的迁移全部登记为 baseline，不执行。`author` 账本 60/60，`pnpm db:migrate apply` 两次均 0 条；全库只有 `kernel_migrations` 一张新表、method 全是 baseline。
+- 偏离了一次自己的规矩：本想先在演练库 `author_g32` 走一遍，但 `DATABASE_NAME=author_g32` 对 runner 不生效（它走 `PG*` 环境变量），`baseline --force` 直接写进了 `author`。结果与演练会得到的一样（只是登记，不跑 SQL），但流程错了；runner 应支持 `--database` 或在输出里打印目标库，留给 G3.3 顺手补。
+- 演练库 `author_g32` 已删（585 MB），备份 `author-pre-g32-20261209-2048.dump` 保留。
+- 四组死路由 `v42-stage3` / `v43-prediction` / `v44-copilot` / `v45-i18n`（表从未存在）用户同意放进后续清理：归 G4.1 之前的 Phase 2 冻结组处置，G3.3 做完后单独一个提交下线。
 
 ### 2026-12-10 · 统一 runner 与账本（G3.2）
 
