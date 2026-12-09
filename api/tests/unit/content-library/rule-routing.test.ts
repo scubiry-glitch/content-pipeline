@@ -45,13 +45,14 @@ it('乱序与重放结果相同，仅相关主体失效：其他主体更新、�
   expect(planSubjectRoutes(promotion, revised, previous).changed.map(s => s.subjectId)).toEqual(['subject-a', 'subject-b', 'subject-c']);
 });
 
-it('主体沿用已确认名称与别名，显式主体优先，歧义别名留待复核', async () => {
+it('主体沿用已确认名称与别名，显式主体与标题扫描取并集，歧义别名留待复核', async () => {
   const { routingSubjects } = await import('../../../src/modules/content-library/storylines/routingInputs.js');
   const resolver = routingSubjects(['银行', '贝壳'], [['银行集团', '银行'], ['集团', '银行'], ['集团', '贝壳']]);
-  expect(resolver(['银行集团'], '贝壳季度目标')).toEqual(['银行']);
+  expect(resolver(['银行集团'], '贝壳季度目标')).toEqual(['贝壳', '银行']);
   expect(resolver([], '关于贝壳阶段目标')).toEqual(['贝壳']);
   expect(resolver(['集团'], '集团目标')).toEqual([]);
-  expect(resolver(['未知'], '银行季度目标')).toEqual([]);
+  expect(resolver(['未知'], '银行季度目标')).toEqual(['银行']);
+  expect(resolver(['未知'], '关于贝壳阶段目标')).toEqual(['贝壳']);
 });
 
 it('重算同一条线保留人工命名、固定成员和撤出的历史引用，证据事件只携带来源标识', async () => {
