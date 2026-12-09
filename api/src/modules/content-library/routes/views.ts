@@ -50,6 +50,8 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     read: (p: KnowledgeProjection, q: z.output<z.ZodObject<T>>, req: FastifyRequest, db: PoolClient, workspaceId: string) => unknown,
   ) {
     app.get(path, (req, reply) => {
+      // 投影视图随资产实时变化，禁止一切 HTTP 缓存以免浏览器渲染过期投影。
+      reply.header('cache-control', 'no-store');
       return inKnowledgeWorkspace(req, reply, async (db, ws) => {
         await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
         const query = schema.strict().parse(req.query);

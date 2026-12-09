@@ -34,6 +34,8 @@ import { knowledgeRoutes } from './routes/knowledge.js';
 
 export function createRouter(engine: ContentLibraryEngine): FastifyPluginAsync {
   return async function contentLibraryRoutes(fastify: FastifyInstance) {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
     await fastify.register(knowledgeRoutes);
 
     // ============================================================

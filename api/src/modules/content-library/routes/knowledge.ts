@@ -8,6 +8,8 @@ import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { createNode, listNodes, renameNode, setDocumentPin } from '../taxonomy/nodes.js';
 
 export async function knowledgeRequest<T>(req: FastifyRequest, reply: FastifyReply, run: (ws: string) => Promise<T>) {
+  // 投影视图随资产实时变化，禁止一切 HTTP 缓存以免浏览器渲染过期投影。
+  reply.header('cache-control', 'no-store');
   const requested = (req.query as { workspaceId?: string } | undefined)?.workspaceId;
   if (requested && req.auth?.workspace && requested !== req.auth.workspace.id)
     return reply.code(403).send({ message: '请求的工作区与当前会话不一致' });
