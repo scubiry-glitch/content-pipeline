@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：3 已完成（G3.4，2026-12-09）。下一个：G5.1 定时任务注册表（按计划 §1.1 顺序）
+> 当前：G5.1 已完成（收窄版，2026-12-09）。下一个：G4.3 LLM 成本可观测盘点（按计划 §1.1 顺序）
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -40,12 +40,19 @@
 | G4.1 配置集中与校验 | ⬜ | | 收窄为棘轮 + 关键配置启动校验，基线 194 |
 | G4.2 日志统一 | ⬜ | | 收窄为棘轮，基线 1,901 |
 | G4.3 LLM 成本可观测盘点 | ⬜ | | 输出 `03-architecture/llm-cost-observability.md` |
-| G5.1 `server.ts` 拆分 | ⬜ | | 收窄为定时任务注册表，路由不拆 |
+| G5.1 `server.ts` 拆分 | ✅（收窄） | (本次提交) | `api/src/jobs/registry.ts` 一张表：11 个任务 + 2 个引擎内执行器，标注 api / worker；`server.ts` 612 → 510 行；清单与顺序由 `tests/unit/jobs/registry.test.ts` 钉死 |
 | G5.2 旧壳归属 | ⬜ | | 收窄为 import 规则棘轮，不搬文件 |
 | G5.3 巨型文件棘轮下调 | ➖ 不做 | | 见计划 §1.1：改到哪块顺手拆 |
 | G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
 
 ## 日志
+
+### 2026-12-09 · 定时任务注册表（G5.1 收窄版）
+
+- `api/src/jobs/registry.ts`：api 进程 1 个消费者（outbox `doc.ingested`）+ 10 个定时任务，worker 进程 1 个（远程信息图队列）。顺序、错峰、日志文案、失败策略（6 个 fatal 抛出 → 进程退出，4 个 warn 继续）逐项照搬原 `server.ts`。
+- `RunEngine` 执行器（`MN_API_ONLY`）与 `CeoRunQueue`（`CEO_WORKER_DISABLE`/`CEO_API_ONLY`）仍由引擎构造控制，在注册表 `ENGINE_EXECUTORS` 里登记备查。
+- 日志变化：worker 末行由"跳过所有定时任务"改为 `[jobs] worker 进程已启动：remote-infographic-worker`；api 多一行已启动清单。
+- 验收方式：单测钉死两种进程的清单与顺序、错峰与失败策略，并守卫 `server.ts` 不再直接起定时任务。**没有真起进程对比启动日志**：起 api 会跑定时任务、起 worker 会从活库领 run，都不安全；首次真实验证是下次活 API 重启时看 `[jobs]` 那行。
 
 ### 2026-12-09 · 清理旧迁移目录（G3.4，用户确认）
 

@@ -1,0 +1,275 @@
+/**
+ * 定时任务 / 后台消费者注册表（ADR-007 G5.1）
+ *
+ * 一张表回答"哪个进程跑什么"：
+ *   - api    进程：`npx tsx src/server.ts`（Mac mini，开 HTTP）
+ *   - worker 进程：`MN_WORKER_ONLY=true npx tsx src/server.ts`（如 laptop-worker，不开 HTTP）
+ * 定时任务只在 api 进程跑，否则多台 worker 会重复执行（c578e376 修过一次）。
+ *
+ * 顺序、错峰、日志文案、失败策略与 G5.1 之前 server.ts 里的写法逐项一致：
+ *   - failure 'fatal'：异常向上抛 → server.ts 外层 catch → process.exit(1)（原来没包 try 的那些）
+ *   - failure 'warn' ：打印"…启动失败（不影响其他服务）"继续（原来包了 try 的那些）
+ *   - stagger：本任务启用后等 STARTUP_TASK_STAGGER_MS 再启动下一个（失败也等，同原写法）
+ * 新增定时任务：在这里加一项，不要再往 server.ts 写 `if (workerOnly)`。
+ */
+import type { QueryResult } from 'pg';
+import type { ContentLibraryEngine } from '../modules/content-library/ContentLibraryEngine.js';
+import type { MeetingNotesEngine } from '../modules/meeting-notes/MeetingNotesEngine.js';
+import type { withWorkspaceTx as WithWorkspaceTx } from '../kernel/workspace/index.js';
+
+export type ProcessRole = 'api' | 'worker';
+
+export interface JobContext {
+  query: (text: string, params?: any[]) => Promise<QueryResult<any>>;
+  withWorkspaceTx: typeof WithWorkspaceTx;
+  contentLibraryEngine: ContentLibraryEngine;
+  meetingNotesEngine: MeetingNotesEngine;
+  ceoEngine: { startScheduler(): void };
+  /** 进程关闭时要停的东西（outbox 订阅等） */
+  onClose: (stop: () => Promise<void> | void) => void;
+  /** outbox 消费者报错时的日志出口（Fastify logger） */
+  logError: (err: unknown, msg: string) => void;
+  createPool: () => unknown;
+}
+
+export interface JobDef {
+  id: string;
+  runsIn: ProcessRole[];
+  /** consumers：DB 就绪后、resolveDbReady 前启动；schedulers：目录监听之后按表顺序启动 */
+  phase: 'consumers' | 'schedulers';
+  /** 返回字符串 = 未启用的原因（会打印）；返回 null = 未启用且不打印；返回 true = 启用 */
+  enabled?: (env: NodeJS.ProcessEnv) => true | string | null;
+  failure: 'fatal' | 'warn';
+  /** failure='warn' 时的告警前缀 */
+  warnPrefix?: string;
+  stagger?: boolean;
+  /** 返回启动成功后要打印的日志（可无） */
+  start: (ctx: JobContext) => Promise<string | void>;
+}
+
+const hasDb = (env: NodeJS.ProcessEnv) => Boolean(env.DATABASE_URL || env.DB_HOST);
+
+export const JOBS: JobDef[] = [
+  // ── 消费者 ──
+  {
+    id: 'outbox-doc-ingested',
+    runsIn: ['api'],
+    phase: 'consumers',
+    enabled: (env) => (hasDb(env) && env.KERNEL_OUTBOX !== '0' ? true : null),
+    failure: 'fatal',
+    async start(ctx) {
+      const [{ subscribe }, { DOCUMENT_CONSUMER, consumeDocument }] = await Promise.all([
+        import('../kernel/events/index.js'),
+        import('../modules/content-library/documents/consumer.js'),
+      ]);
+      const sub = subscribe(ctx.createPool() as Parameters<typeof subscribe>[0], DOCUMENT_CONSUMER, 'doc.ingested', consumeDocument, {
+        onError: (err) => ctx.logError(err, 'Document outbox consumer failed'),
+      });
+      ctx.onClose(() => sub.stop());
+    },
+  },
+
+  // ── worker 进程 ──
+  {
+    id: 'remote-infographic-worker',
+    runsIn: ['worker'],
+    phase: 'schedulers',
+    failure: 'warn',
+    warnPrefix: '[Server] remote infographic worker failed to start:',
+    async start(ctx) {
+      const [{ startRemoteInfographicWorker }, { getWorkerId }] = await Promise.all([
+        import('../modules/content-library/infographics/remoteQueue.js'),
+        import('../modules/run-routing/index.js'),
+      ]);
+      startRemoteInfographicWorker({ query: ctx.query, workerId: getWorkerId() });
+    },
+  },
+
+  // ── api 进程定时任务（顺序即启动顺序）──
+  {
+    id: 'hot-score',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    failure: 'fatal',
+    stagger: true,
+    async start() {
+      const { startHotScoreScheduler } = await import('../services/hotScoreScheduler.js');
+      startHotScoreScheduler('*/30 * * * *');
+      return '⏰ 热度分数定时更新已启动（每30分钟）';
+    },
+  },
+  {
+    // 默认关闭：rss_item_ai_analysis 表已废弃，老 scheduler 会无限撞 Kimi 429。
+    id: 'rss-ai',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    enabled: (env) => (env.RSS_AI_SCHEDULER_ENABLED === 'true' ? true : '🤖 RSS AI 批量处理定时任务 disabled (set RSS_AI_SCHEDULER_ENABLED=true to enable)'),
+    failure: 'fatal',
+    stagger: true,
+    async start() {
+      const { aiScheduler } = await import('../services/ai/scheduler.js');
+      aiScheduler.start();
+      return '🤖 RSS AI 批量处理定时任务已启动（每15分钟）';
+    },
+  },
+  {
+    id: 'assets-ai',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    enabled: (env) => (env.ASSETS_AI_SCHEDULER_ENABLED === 'true' ? true : '📄 Assets AI 批量处理定时任务 disabled (set ASSETS_AI_SCHEDULER_ENABLED=true to enable)'),
+    failure: 'fatal',
+    stagger: true,
+    async start() {
+      const { assetsAIScheduler } = await import('../services/assets-ai/scheduler.js');
+      assetsAIScheduler.start();
+      return '📄 Assets AI 批量处理定时任务已启动（每30分钟）';
+    },
+  },
+  {
+    // 会议纪要采集：按每个 source.scheduleCron 独立调度
+    id: 'meeting-note-ingest',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    failure: 'warn',
+    warnPrefix: '🎙️ 会议纪要调度器启动失败（不影响其他服务）:',
+    stagger: true,
+    async start() {
+      const { MeetingNoteChannelService } = await import('../services/meetingNoteChannel.js');
+      const { getMeetingNoteScheduler } = await import('../services/meetingNoteScheduler.js');
+      const mnSvc = new MeetingNoteChannelService();
+      const mnSched = getMeetingNoteScheduler(mnSvc);
+      mnSvc.setOnSourceChanged(() => mnSched.reload());
+      await mnSched.start();
+      return `🎙️ 会议纪要定时采集已启动（活跃 ${mnSched.activeCount} 个源，跳过 ${mnSched.skipped.length}）`;
+    },
+  },
+  {
+    id: 'content-library',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    failure: 'fatal',
+    async start(ctx) {
+      const { startContentLibraryScheduler } = await import('../modules/content-library/scheduler.js');
+      startContentLibraryScheduler(ctx.contentLibraryEngine, undefined, {
+        deltaReportInterval: 6 * 60 * 60 * 1000, // 每6小时生成增量报告
+        freshnessCheckInterval: 24 * 60 * 60 * 1000, // 每24小时检查保鲜度
+        factMaxAgeDays: 90,
+      });
+      return '📚 内容库定时任务已启动（增量报告每6h，保鲜度每24h）';
+    },
+  },
+  {
+    id: 'content-self-heal',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    failure: 'fatal',
+    async start(ctx) {
+      const { startSelfHealScheduler } = await import('../modules/content-library/quality/scheduler.js');
+      startSelfHealScheduler({ query: ctx.query });
+    },
+  },
+  {
+    id: 'discussion-analysis',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    failure: 'fatal',
+    async start(ctx) {
+      const { startDiscussionAnalysisScheduler } = await import('../modules/content-library/discussions/scheduler.js');
+      startDiscussionAnalysisScheduler({ query: ctx.query });
+    },
+  },
+  {
+    // ADR-006 P5.4：逐个工作区每日体检，结果写 content_qc_daily
+    id: 'pipeline-qc',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    failure: 'warn',
+    warnPrefix: '🩺 pipelineQC 调度器启动失败（不影响其他服务）:',
+    async start(ctx) {
+      const { startPipelineQcScheduler } = await import('../modules/content-library/qc/scheduler.js');
+      startPipelineQcScheduler({ query: ctx.query, withWorkspace: ctx.withWorkspaceTx });
+    },
+  },
+  {
+    // 订阅 mn.meeting.parsed → 自动入队 project 范围 run；每月 1 日 02:00 全库重算；每日规则后跑选题候选
+    id: 'meeting-notes-module',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    failure: 'warn',
+    warnPrefix: '🗓️ Meeting Notes scheduler 启动失败（不影响其他服务）:',
+    async start(ctx) {
+      const { startMeetingNotesScheduler } = await import('../modules/meeting-notes/scheduler.js');
+      const { runDailyTopicCandidates } = await import('../modules/content-library/topics/candidates.js');
+      const sched = startMeetingNotesScheduler(ctx.meetingNotesEngine, {
+        afterDailyRules: async () => {
+          const report = await runDailyTopicCandidates({ query: ctx.query });
+          if (report.scopes || report.errors) console.info('[content-library] daily topic candidates', report);
+        },
+      });
+      await sched.start();
+      return '🗓️ Meeting Notes 模块 scheduler 启动（project auto / library monthly）';
+    },
+  },
+  {
+    id: 'ceo',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    failure: 'warn',
+    warnPrefix: '🪞 CEO scheduler 启动失败（不影响其他服务）:',
+    async start(ctx) {
+      ctx.ceoEngine.startScheduler();
+      return '🪞 CEO 模块 scheduler 启动（placeholder, PR4+ 接入规则流）';
+    },
+  },
+];
+
+/**
+ * 不归注册表启动、但决定"谁执行"的引擎内执行器。列在这里只为一处可查，开关仍在各引擎构造里。
+ */
+export const ENGINE_EXECUTORS = [
+  { id: 'mn-run-executor', where: 'RunEngine 构造时启动 RunQueue（两种进程都会构造）', off: 'MN_API_ONLY=true（API 进程交给 worker 执行）' },
+  { id: 'ceo-run-queue', where: 'CeoEngine.startScheduler()（仅 api 进程调用，见 JOBS.ceo）', off: 'CEO_WORKER_DISABLE=true 或 CEO_API_ONLY=true' },
+] as const;
+
+export function roleFromEnv(env: NodeJS.ProcessEnv = process.env): ProcessRole {
+  return env.MN_WORKER_ONLY === 'true' ? 'worker' : 'api';
+}
+
+export function jobsFor(role: ProcessRole, phase: JobDef['phase']): JobDef[] {
+  return JOBS.filter((j) => j.runsIn.includes(role) && j.phase === phase);
+}
+
+export interface StartJobsOptions {
+  env?: NodeJS.ProcessEnv;
+  staggerMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  log?: Pick<Console, 'log' | 'warn'>;
+  /** 测试用：替换注册表 */
+  jobs?: JobDef[];
+}
+
+/** 按表顺序启动某进程某阶段的任务；返回实际启动的 id */
+export async function startJobs(role: ProcessRole, phase: JobDef['phase'], ctx: JobContext, opts: StartJobsOptions = {}): Promise<string[]> {
+  const env = opts.env ?? process.env;
+  const log = opts.log ?? console;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const started: string[] = [];
+  const list = opts.jobs ? opts.jobs.filter((j) => j.runsIn.includes(role) && j.phase === phase) : jobsFor(role, phase);
+  for (const job of list) {
+    const on = job.enabled ? job.enabled(env) : true;
+    if (on !== true) {
+      if (typeof on === 'string') log.log(on);
+      continue;
+    }
+    try {
+      const msg = await job.start(ctx);
+      if (msg) log.log(msg);
+      started.push(job.id);
+    } catch (err) {
+      if (job.failure === 'fatal') throw err;
+      log.warn(job.warnPrefix ?? `[jobs] ${job.id} 启动失败（不影响其他服务）:`, (err as Error).message);
+    }
+    if (job.stagger && (opts.staggerMs ?? 0) > 0) await sleep(opts.staggerMs!);
+  }
+  return started;
+}

@@ -3,6 +3,7 @@
 
 // 首先加载环境变量，确保在所有模块导入前完成
 import { withBootLockTimeout } from './db/bootDdl.js';
+import { roleFromEnv, startJobs, type JobContext } from './jobs/registry.js';
 import { withWorkspaceTx } from './kernel/workspace/index.js';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -118,8 +119,6 @@ import { getDirectoryWatcherService } from './services/directoryWatcher.js';
 import { initLLMRouter, isClaudeCodeEnvironment } from './providers/index.js';
 import { createPool, ensureDbPoolConnected, ensureRuntimePerformanceIndexes, initDatabase, setupAuthSchema } from './db/connection.js';
 import { ensureCeoModuleSchema } from './db/ensureCeoSchema.js';
-import { subscribe, type OutboxSubscription } from './kernel/events/index.js';
-import { DOCUMENT_CONSUMER, consumeDocument } from './modules/content-library/documents/consumer.js';
 import { ensureKnowledgeSchema } from './db/ensureKnowledgeSchema.js';
 import { ensureMeetingNotesModuleSchema } from './db/ensureMeetingNotesSchema.js';
 import { printAPICheckReport, validateRequiredConfig } from './services/apiCheck.js';
@@ -161,8 +160,8 @@ async function main() {
     }
   });
 
-  let docSubscription: OutboxSubscription | undefined;
-  fastify.addHook('onClose', async () => { await docSubscription?.stop(); });
+  const closeHandlers: Array<() => Promise<void> | void> = [];
+  fastify.addHook('onClose', async () => { for (const stop of closeHandlers) await stop(); });
 
   // Register plugins (CORS 支持 CORS_ALLOWED_ORIGINS 白名单配置 — ADR-006 P1.7)
   await fastify.register(cors, buildCorsOptions());
@@ -476,10 +475,14 @@ async function main() {
       console.error('[Server] Database init failed:', e);
       process.exit(1);
     }
-    if (!workerOnly && (process.env.DATABASE_URL || process.env.DB_HOST) && process.env.KERNEL_OUTBOX !== '0') {
-      docSubscription = subscribe(createPool(), DOCUMENT_CONSUMER, 'doc.ingested', consumeDocument,
-        { onError: err => fastify.log.error(err, 'Document outbox consumer failed') });
-    }
+    // 定时任务与后台消费者：谁在哪个进程跑，见 jobs/registry.ts（ADR-007 G5.1）
+    const role = roleFromEnv();
+    const jobCtx: JobContext = {
+      query, withWorkspaceTx, contentLibraryEngine, meetingNotesEngine, ceoEngine, createPool,
+      onClose: (stop) => { closeHandlers.push(stop); },
+      logError: (err, msg) => fastify.log.error(err, msg),
+    };
+    await startJobs(role, 'consumers', jobCtx);
     resolveDbReady();
 
     const directoryWatcherEnabled = process.env.DIRECTORY_WATCHER_ENABLED === 'true';
@@ -492,114 +495,9 @@ async function main() {
       console.log('📁 Directory watcher disabled (set DIRECTORY_WATCHER_ENABLED=true to enable)');
     }
 
-    // Worker-only 进程只负责消费 mn_runs（RunEngine 构造时已启动轮询）与远程信息图队列，不跑任何定时任务：
-    // 定时任务（会议每日整理、pipelineQC、热度、内容库…）由 API 进程负责，否则多台机器会重复执行。
-    if (workerOnly) {
-      try {
-        const [{ startRemoteInfographicWorker }, { getWorkerId }] = await Promise.all([
-          import('./modules/content-library/infographics/remoteQueue.js'),
-          import('./modules/run-routing/index.js'),
-        ]);
-        startRemoteInfographicWorker({ query, workerId: getWorkerId() });
-      } catch (err) {
-        console.warn('[Server] remote infographic worker failed to start:', (err as Error).message);
-      }
-      console.log('👷 worker-only：跳过所有定时任务（由 API 进程负责）');
-      return;
-    }
-
-    // 启动后台任务（错峰，降低数据库瞬时压力）
-    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-    // 启动热度分数定时更新任务（每30分钟）
-    const { startHotScoreScheduler } = await import('./services/hotScoreScheduler.js');
-    startHotScoreScheduler('*/30 * * * *'); // 每30分钟更新一次
-    console.log('⏰ 热度分数定时更新已启动（每30分钟）');
-    if (schedulerStaggerMs > 0) await sleep(schedulerStaggerMs);
-
-    // v6.1: RSS AI 批量处理定时任务
-    // 默认关闭：rss_item_ai_analysis 表已废弃，老 scheduler 会无限撞 Kimi 429。
-    // 真要恢复 RSS AI 链路，先把表建回来再设 RSS_AI_SCHEDULER_ENABLED=true。
-    if (process.env.RSS_AI_SCHEDULER_ENABLED === 'true') {
-      const { aiScheduler } = await import('./services/ai/scheduler.js');
-      aiScheduler.start();
-      console.log('🤖 RSS AI 批量处理定时任务已启动（每15分钟）');
-      if (schedulerStaggerMs > 0) await sleep(schedulerStaggerMs);
-    } else {
-      console.log('🤖 RSS AI 批量处理定时任务 disabled (set RSS_AI_SCHEDULER_ENABLED=true to enable)');
-    }
-
-    // v6.2: 启动 Assets AI 批量处理定时任务
-    if (process.env.ASSETS_AI_SCHEDULER_ENABLED === 'true') {
-      const { assetsAIScheduler } = await import('./services/assets-ai/scheduler.js');
-      assetsAIScheduler.start();
-      console.log('📄 Assets AI 批量处理定时任务已启动（每30分钟）');
-      if (schedulerStaggerMs > 0) await sleep(schedulerStaggerMs);
-    } else {
-      console.log('📄 Assets AI 批量处理定时任务 disabled (set ASSETS_AI_SCHEDULER_ENABLED=true to enable)');
-    }
-
-    // v7.6: 启动会议纪要采集定时任务（按每个 source.scheduleCron 独立调度）
-    try {
-      const { MeetingNoteChannelService } = await import('./services/meetingNoteChannel.js');
-      const { getMeetingNoteScheduler } = await import('./services/meetingNoteScheduler.js');
-      const mnSvc = new MeetingNoteChannelService();
-      const mnSched = getMeetingNoteScheduler(mnSvc);
-      mnSvc.setOnSourceChanged(() => mnSched.reload());
-      await mnSched.start();
-      console.log(`🎙️ 会议纪要定时采集已启动（活跃 ${mnSched.activeCount} 个源，跳过 ${mnSched.skipped.length}）`);
-    } catch (err) {
-      console.warn('🎙️ 会议纪要调度器启动失败（不影响其他服务）:', (err as Error).message);
-    }
-    if (schedulerStaggerMs > 0) await sleep(schedulerStaggerMs);
-
-    // v7.0: 启动内容库定时任务（信息增量报告 + 保鲜度检查）
-    const { startContentLibraryScheduler } = await import('./modules/content-library/scheduler.js');
-    startContentLibraryScheduler(contentLibraryEngine, undefined, {
-      deltaReportInterval: 6 * 60 * 60 * 1000,     // 每6小时生成增量报告
-      freshnessCheckInterval: 24 * 60 * 60 * 1000,  // 每24小时检查保鲜度
-      factMaxAgeDays: 90,
-    });
-    console.log('📚 内容库定时任务已启动（增量报告每6h，保鲜度每24h）');
-
-    const { startSelfHealScheduler } = await import('./modules/content-library/quality/scheduler.js');
-    startSelfHealScheduler({ query });
-    const { startDiscussionAnalysisScheduler } = await import('./modules/content-library/discussions/scheduler.js');
-    startDiscussionAnalysisScheduler({ query });
-
-    // ADR-006 P5.4: pipelineQC 每日体检卡（逐个工作区，结果写 content_qc_daily）
-    try {
-      const { startPipelineQcScheduler } = await import('./modules/content-library/qc/scheduler.js');
-      startPipelineQcScheduler({ query, withWorkspace: withWorkspaceTx });
-    } catch (err) {
-      console.warn('🩺 pipelineQC 调度器启动失败（不影响其他服务）:', (err as Error).message);
-    }
-
-    // PR5: Meeting Notes 模块 scheduler
-    //   - 订阅 'mn.meeting.parsed' → auto-enqueue project scope runs
-    //   - 每月 1 日 02:00 全库重算
-    try {
-      const { startMeetingNotesScheduler } = await import('./modules/meeting-notes/scheduler.js');
-      const { runDailyTopicCandidates } = await import('./modules/content-library/topics/candidates.js');
-      const mnModuleSched = startMeetingNotesScheduler(meetingNotesEngine, {
-        afterDailyRules: async () => {
-          const report = await runDailyTopicCandidates({ query });
-          if (report.scopes || report.errors) console.info('[content-library] daily topic candidates', report);
-        },
-      });
-      await mnModuleSched.start();
-      console.log('🗓️ Meeting Notes 模块 scheduler 启动（project auto / library monthly）');
-    } catch (err) {
-      console.warn('🗓️ Meeting Notes scheduler 启动失败（不影响其他服务）:', (err as Error).message);
-    }
-
-    // CEO 模块 scheduler (PR3 占位 placeholder, PR4+ 接入聚合/晋升/异常/评分流)
-    try {
-      ceoEngine.startScheduler();
-      console.log('🪞 CEO 模块 scheduler 启动（placeholder, PR4+ 接入规则流）');
-    } catch (err) {
-      console.warn('🪞 CEO scheduler 启动失败（不影响其他服务）:', (err as Error).message);
-    }
+    // worker 进程只消费 mn_runs（RunEngine 构造时已启动）与远程信息图队列；定时任务只在 api 进程跑
+    const started = await startJobs(role, 'schedulers', jobCtx, { staggerMs: schedulerStaggerMs });
+    console.log(`[jobs] ${role} 进程已启动：${started.join(', ') || '无'}`);
 
     // RSS 自动采集已整合，可通过 /api/v1/quality/rss-sources/crawl 接口手动触发
     // 或配置定时任务调用 collectAllFeeds()
