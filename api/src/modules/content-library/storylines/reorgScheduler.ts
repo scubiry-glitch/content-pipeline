@@ -12,6 +12,8 @@ export interface ReorgSchedulerDeps {
   logError: (err: unknown, msg: string) => void;
   /** 测试注入 */
   run?: (ws: string, trigger: ReorgTrigger, tx: typeof withWorkspaceTx) => Promise<unknown>;
+  /** 重整之后接着做的事（阶段 2b：刷新分组建议）；由 jobs/registry.ts 注入，本模块不依赖会议模块 */
+  after?: () => Promise<unknown>;
 }
 
 export async function runReorgAll(deps: ReorgSchedulerDeps) {
@@ -39,6 +41,11 @@ export function startStorylineReorgScheduler(deps: ReorgSchedulerDeps, expr = DE
       await runReorgAll(deps);
     } catch (err) {
       deps.logError(err, '[storyline-reorg] 每日重整失败');
+    }
+    try {
+      await deps.after?.();
+    } catch (err) {
+      deps.logError(err, '[storyline-reorg] 重整之后的任务失败');
     } finally {
       running = false;
     }

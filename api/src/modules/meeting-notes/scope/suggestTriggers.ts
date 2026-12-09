@@ -1,0 +1,96 @@
+// ADR-006 阶段 2b：分组建议的两个触发点
+//   · 单场会议分析完成（mn.run.completed，会议级运行）→ 只刷新这一场
+//   · 每日故事线重整之后（jobs/registry.ts 的 storyline-reorg 任务）→ 逐个工作区全量刷新
+import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
+import { refreshScopeSuggestions, type LineLoader, type SuggestDb, type SuggestSource } from './suggestRepository.js';
+
+type WorkspaceTx = <T>(ws: string, fn: (db: SuggestDb) => Promise<T>) => Promise<T>;
+
+export interface SuggestTriggerDeps {
+  tx?: WorkspaceTx;
+  loadLines?: LineLoader;
+  logError: (err: unknown, msg: string) => void;
+  now?: () => number;
+}
+
+/** 缺省读全工作区（不限分组）的知识库投影；按需加载，避免会议模块启动时拉起知识库 */
+export const knowledgeLines: LineLoader = async (db, ws) => {
+  const { loadKnowledgeProjection } = await import('../../content-library/index.js');
+  return loadKnowledgeProjection(db, ws, null);
+};
+
+export function refreshWorkspaceSuggestions(
+  ws: string,
+  opts: { source: SuggestSource; meetingIds?: string[] },
+  deps: Pick<SuggestTriggerDeps, 'tx' | 'loadLines'> = {},
+) {
+  const tx = deps.tx ?? withWorkspaceTx;
+  return tx(ws, (db) =>
+    refreshScopeSuggestions(db, ws, {
+      source: opts.source,
+      apply: true,
+      meetingIds: opts.meetingIds,
+      loadLines: deps.loadLines ?? knowledgeLines,
+    }),
+  );
+}
+
+export async function runScopeSuggestAll(
+  query: (sql: string, params?: unknown[]) => Promise<{ rows: { id: string }[] }>,
+  deps: SuggestTriggerDeps,
+) {
+  const { rows } = await query('SELECT DISTINCT workspace_id::text AS id FROM v_mn_meeting ORDER BY 1');
+  const total = { workspaces: rows.length, failed: 0, suggested: 0, written: 0 };
+  for (const { id } of rows) {
+    try {
+      const r = await refreshWorkspaceSuggestions(id, { source: 'nightly' }, deps);
+      total.suggested += r.suggested;
+      total.written += r.written;
+    } catch (err) {
+      total.failed += 1;
+      deps.logError(err, `[scope-suggest] 工作区 ${id} 建议刷新失败`);
+    }
+  }
+  return total;
+}
+
+interface RunLike {
+  scope: { kind: string; id?: string | null };
+}
+
+/** 同一场会议分析期间往往连续完成多个运行，一分钟内只算一次 */
+const DEDUPE_MS = 60_000;
+
+export function registerScopeSuggestOnRunCompleted(
+  bus: { subscribe: (event: string, fn: (payload: any) => Promise<void>) => unknown },
+  db: SuggestDb,
+  getRun: (runId: string) => Promise<RunLike | null | undefined>,
+  deps: SuggestTriggerDeps,
+) {
+  const now = deps.now ?? Date.now;
+  const recent = new Map<string, number>();
+  bus.subscribe('mn.run.completed', async (payload: { runId?: string } | undefined) => {
+    let meetingId = '';
+    try {
+      const run = payload?.runId ? await getRun(payload.runId) : null;
+      if (!run || run.scope.kind !== 'meeting' || !run.scope.id) return;
+      meetingId = run.scope.id;
+      const t = now();
+      if (t - (recent.get(meetingId) ?? -Infinity) < DEDUPE_MS) return;
+      const r = await db.query(
+        `SELECT v.workspace_id::text AS ws,
+                (SELECT count(DISTINCT s.kind)::int FROM mn_scope_members m JOIN mn_scopes s ON s.id = m.scope_id
+                  WHERE m.meeting_id::text = v.id AND s.kind IN ('project','client')) AS bound_kinds
+           FROM v_mn_meeting v WHERE v.id = $1`,
+        [meetingId],
+      );
+      const row = r.rows[0];
+      if (!row?.ws || row.bound_kinds >= 2) return;
+      for (const [id, at] of recent) if (t - at >= DEDUPE_MS) recent.delete(id);
+      recent.set(meetingId, t);
+      await refreshWorkspaceSuggestions(row.ws, { source: 'meeting', meetingIds: [meetingId] }, deps);
+    } catch (err) {
+      deps.logError(err, `[scope-suggest] 会议 ${meetingId.slice(0, 8)} 建议生成失败`);
+    }
+  });
+}

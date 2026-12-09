@@ -135,6 +135,8 @@ export {
   type SemanticGroupResult,
 } from './storylines/semanticMerge.js';
 export { routerLlm } from './storylines/routerLlm.js';
+// ADR-006 阶段 2b：会议模块的分组建议读故事线投影
+export { loadKnowledgeProjection } from './views/projection.js';
 export {
   mergeStoryline,
   topicKey,
