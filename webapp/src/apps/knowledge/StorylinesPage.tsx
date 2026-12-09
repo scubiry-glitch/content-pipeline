@@ -26,6 +26,7 @@ import {
 import { StorylineDetailView } from './StorylineDetailView';
 import {
   parseDetailTab,
+  mergeMemberDates,
   sortStorylines,
   type StorylineCausalEdge,
   type StorylineConsensusItem,
@@ -580,6 +581,11 @@ export function StorylineDetailPage() {
 
   const [detail, setDetail] = useState<StorylineDetailData | null>(null);
   const [richDetail, setRichDetail] = useState<RichStorylineDetail | null>(null);
+  // /storylines/:key 的成员不带 at，信息图勾选面板用 richDetail 的日期补齐
+  const infographicMembers = useMemo(
+    () => (detail ? mergeMemberDates(detail.members, richDetail?.members) : []),
+    [detail, richDetail],
+  );
   const [meta, setMeta] = useState<ViewMeta | null>(null);
   const [goal, setGoal] = useState<StorylineGoalView | null>(null);
   const [causalityEdges, setCausalityEdges] = useState<StorylineCausalEdge[]>([]);
@@ -765,7 +771,7 @@ export function StorylineDetailPage() {
           ctx={storyCtx}
           lineKey={id}
           label={detail.label}
-          members={detail.members}
+          members={infographicMembers}
           onClose={() => setShowInfographic(false)}
         />
       )}

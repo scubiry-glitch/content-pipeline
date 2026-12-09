@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import {
   STORYLINE_DETAIL_TABS,
   analysisSectionOfTab,
@@ -151,16 +152,20 @@ describe('A3.4 StorylineDetailView 组件渲染', () => {
 
   it('旧 causality 深链落到「时间线与因果」，节点键解析为可读标题且只出现 +N天', () => {
     const html = renderToStaticMarkup(
-      React.createElement(StorylineDetailView, {
-        detail: sampleDetail(),
-        activeTab: 'causality',
-        onSelectTab: () => {},
-        goal: null,
-        causalityEdges: [],
-        consensusItems: [],
-        onSaveGoal: () => {},
-        richDetail: sampleRichDetail(),
-      }),
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(StorylineDetailView, {
+          detail: sampleDetail(),
+          activeTab: 'causality',
+          onSelectTab: () => {},
+          goal: null,
+          causalityEdges: [],
+          consensusItems: [],
+          onSaveGoal: () => {},
+          richDetail: sampleRichDetail(),
+        }),
+      ),
     );
     expect(html).toContain('授信范围如何界定？');
     expect(html).toContain('二期协议草案');

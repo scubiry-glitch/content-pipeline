@@ -340,7 +340,10 @@ export function StorylineDetailView({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
               <h2 style={{ fontSize: 16, margin: 0 }}>故事线目标</h2>
               {goal?.confirmed || richDetail?.goal?.confirmed ? (
-                <span style={{ fontSize: 12, padding: '2px 8px', borderRadius: 999, background: 'var(--kb-sage-soft, #ecfdf5)', color: 'var(--kb-sage, #047857)', border: '1px solid var(--kb-sage-soft, #a7f3d0)', fontWeight: 600 }}>
+                <span
+                  style={{ fontSize: 12, padding: '2px 8px', borderRadius: 999, background: 'var(--kb-sage-soft, #ecfdf5)', color: 'var(--kb-sage, #047857)', border: '1px solid var(--kb-sage-soft, #a7f3d0)', fontWeight: 600 }}
+                  title="人工确认后，自动改稿不会覆盖此目标；需再次编辑并保存才会更新"
+                >
                   已确认
                 </span>
               ) : (

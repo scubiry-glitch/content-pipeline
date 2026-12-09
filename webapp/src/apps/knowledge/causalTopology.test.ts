@@ -81,6 +81,7 @@ describe('classifyCausalTopology', () => {
 // —— 渲染层：三种拓扑档位与待复核区 ——
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { CausalSpine } from './CausalSpine';
 import type { StorylineDetailData } from './storylinesModel';
 
@@ -113,11 +114,15 @@ const M = [
 
 const render = (edges: UnifiedCausalEdge[]) =>
   renderToStaticMarkup(
-    React.createElement(CausalSpine, {
-      detail: detailWith(M),
-      edges,
-      stages: [],
-    }),
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(CausalSpine, {
+        detail: detailWith(M),
+        edges,
+        stages: [],
+      }),
+    ),
   );
 
 describe('CausalSpine 渲染档位', () => {
@@ -152,11 +157,15 @@ describe('CausalSpine 渲染档位', () => {
 
   it('无日期证据时给出可行动的空态指引', () => {
     const html = renderToStaticMarkup(
-      React.createElement(CausalSpine, {
-        detail: detailWith([{ kind: 'document', id: 'd1', title: '无日期文档', at: '' }]),
-        edges: [],
-        stages: [],
-      }),
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(CausalSpine, {
+          detail: detailWith([{ kind: 'document', id: 'd1', title: '无日期文档', at: '' }]),
+          edges: [],
+          stages: [],
+        }),
+      ),
     );
     expect(html).toContain('需要 ≥2 条带日期的证据才能推断因果链');
   });

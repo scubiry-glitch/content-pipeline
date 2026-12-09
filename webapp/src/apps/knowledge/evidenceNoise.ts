@@ -100,14 +100,25 @@ export function buildEvidenceSanitizer(items: readonly SanitizableEvidence[]): E
 
 /** 过滤一批证据，保持原有顺序；被隐藏的行不占位 */
 export function sanitizeEvidenceItems<T extends SanitizableEvidence>(items: readonly T[]): T[] {
+  return sanitizeEvidenceWithCount(items).items;
+}
+
+/** 同 sanitizeEvidenceItems，额外返回被过滤的行数（供「已折叠 N 行噪声」透明展示） */
+export function sanitizeEvidenceWithCount<T extends SanitizableEvidence>(
+  items: readonly T[],
+): { items: T[]; removed: number } {
   const sanitizer = buildEvidenceSanitizer(items);
   const out: T[] = [];
+  let removed = 0;
   for (const item of items) {
     const cleaned = sanitizer.clean(item);
-    if (cleaned === null) continue;
+    if (cleaned === null) {
+      removed += 1;
+      continue;
+    }
     out.push(cleaned === item.text ? item : { ...item, text: cleaned });
   }
-  return out;
+  return { items: out, removed };
 }
 
 /** 成员提示（信息图面板用）：按来源类型分组并净化标题里的版面标记 */

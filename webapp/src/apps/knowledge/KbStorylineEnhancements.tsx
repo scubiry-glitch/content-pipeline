@@ -14,7 +14,7 @@ import {
   type StorySummary,
   type SummaryEvidence,
 } from './storiesApi';
-import { cleanDisplayTitle, sanitizeEvidenceItems } from './evidenceNoise';
+import { cleanDisplayTitle, sanitizeEvidenceWithCount } from './evidenceNoise';
 import { knowledgeApi, type PivotSource } from './knowledgeApi';
 
 const SUMMARY_SECTION_TITLES: Record<'judgments' | 'conclusions' | 'facts' | 'fiveW2H' | 'checks', string> = {
@@ -88,8 +88,8 @@ function CitationList({
   scopeId?: string;
 }) {
   const [limit, setLimit] = useState(4);
-  // 展示层净化：过滤编号行、标题复读与跨来源固定页眉（不改 API / 落库数据）
-  const visible = useMemo(() => sanitizeEvidenceItems(items), [items]);
+  // 展示层净化：过滤编号行、标题复读与跨来源固定页眉（不改 API / 落库数据）；过滤量透明展示
+  const { items: visible, removed: noiseRemoved } = useMemo(() => sanitizeEvidenceWithCount(items), [items]);
   if (!visible.length) {
     return <div style={{ fontSize: 12.5, color: 'var(--kb-ink-3)' }}>暂无可引用的记录。</div>;
   }
@@ -144,6 +144,11 @@ function CitationList({
         >
           查看更多引用（剩余 {visible.length - limit} 条）
         </button>
+      )}
+      {noiseRemoved > 0 && (
+        <span style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }} title="纯编号行、页眉复读等噪声行已折叠，原始数据与溯源链接保留">
+          已折叠 {noiseRemoved} 行噪声原文
+        </span>
       )}
     </div>
   );
@@ -725,6 +730,11 @@ export function KbStorylineInfographicPanel({
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {cleanDisplayTitle(m.title, m.id)}
                       </span>
+                      {m.at && (
+                        <span style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                          {m.at.slice(0, 10)}
+                        </span>
+                      )}
                     </label>
                   );
                 })}
@@ -766,6 +776,31 @@ export function KbStorylineInfographicPanel({
             }}
           >
             下载
+          </button>
+        )}
+        {imageUrl && (
+          <button
+            type="button"
+            title="忽略缓存，重新出图"
+            onClick={() => {
+              const sig = members
+                .filter((m) => selected.has(memberKey(m)))
+                .map(memberKey)
+                .sort()
+                .join('|');
+              cacheRef.current.delete(sig);
+              void generateModelImage(false);
+            }}
+            style={{
+              padding: '6px 12px',
+              fontSize: 12.5,
+              border: '1px solid var(--kb-line)',
+              background: 'var(--kb-surface)',
+              color: 'var(--kb-ink-2)',
+              cursor: 'pointer',
+            }}
+          >
+            重新生成
           </button>
         )}
         <span style={{ fontSize: 12, color: 'var(--kb-ink-3)' }}>

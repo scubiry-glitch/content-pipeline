@@ -3,6 +3,7 @@
 // + 竖脊时间线（阶段分节）+ 行内结构标记（汇入 / 分叉 / 长程）。
 // 数据统一走 storylinesModel 的 unifyCausalEdges / unifyStages / classifyCausalTopology。
 import { useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { formatPivotCellLabel } from './pivotModel';
 import { TopoRead, type TopoNode } from './TopoRead';
 import {
@@ -849,6 +850,13 @@ export function CausalSpine({
           )}
         </section>
       )}
+
+      <Link
+        to="/kb/graph"
+        style={{ alignSelf: 'flex-start', fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', textDecoration: 'none' }}
+      >
+        在图谱树中查看完整网络 ›
+      </Link>
     </div>
   );
 }
