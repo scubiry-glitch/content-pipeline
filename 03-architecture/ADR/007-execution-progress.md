@@ -40,7 +40,7 @@
 | G4.1 配置集中与校验 | ⬜ | | 收窄为棘轮 + 关键配置启动校验，基线 194 |
 | G4.2 日志统一 | ⬜ | | 收窄为棘轮，基线 1,901 |
 | G4.3 LLM 成本可观测盘点 | ⬜ | | 输出 `03-architecture/llm-cost-observability.md` |
-| G5.1 `server.ts` 拆分 | ✅（收窄） | (本次提交) | `api/src/jobs/registry.ts` 一张表：11 个任务 + 2 个引擎内执行器，标注 api / worker；`server.ts` 612 → 510 行；清单与顺序由 `tests/unit/jobs/registry.test.ts` 钉死 |
+| G5.1 `server.ts` 拆分 | ✅（收窄） | 3489b383 | `api/src/jobs/registry.ts` 一张表：11 个任务 + 2 个引擎内执行器，标注 api / worker；`server.ts` 612 → 510 行；清单与顺序由 `tests/unit/jobs/registry.test.ts` 钉死 |
 | G5.2 旧壳归属 | ⬜ | | 收窄为 import 规则棘轮，不搬文件 |
 | G5.3 巨型文件棘轮下调 | ➖ 不做 | | 见计划 §1.1：改到哪块顺手拆 |
 | G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
