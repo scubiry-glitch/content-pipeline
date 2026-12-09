@@ -248,3 +248,52 @@ it('入库页从四个本地接口取数，跨页时分别保留关键引用和�
     vi.unstubAllGlobals();
   }
 });
+
+it('文档页支持勾选多篇待归属文档并批量指派到故事线', async () => {
+  const { DocumentsPage } = await import('../src/apps/knowledge/KnowledgeOpsPages');
+  const { MemoryRouter, Route, Routes } = await import('react-router-dom');
+  session.workspaceId = 'one';
+  const mk = (id: string) => ({
+    id, kind: 'document', title: '待归属 ' + id, signalTier: 'medium', pinned: false,
+    lineKeys: [], subjects: [], parties: [], facets: [],
+  });
+  const patches: { path: string; body: any }[] = [];
+  vi.stubGlobal('fetch', async (input: any, init: any) => {
+    const u = new URL(input, 'http://local');
+    if (init?.method === 'PATCH') {
+      patches.push({ path: u.pathname, body: JSON.parse(init.body) });
+      return new Response('{}');
+    }
+    if (u.pathname.endsWith('/storylines')) {
+      return new Response(JSON.stringify({ data: { items: [{ key: 'line-a', label: '目标线' }], total: 1 } }));
+    }
+    return new Response(JSON.stringify({ data: { items: [mk('d1'), mk('d2')], total: 2, editable: true, lines: [] } }));
+  });
+  let root!: ReturnType<typeof create>;
+  try {
+    await act(async () => {
+      root = create(
+        <MemoryRouter initialEntries={['/kb/documents?scopeId=scope']}>
+          <Routes>
+            <Route path="/kb/documents" element={<DocumentsPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+    // 勾选两行的选择框
+    const boxes = root.root.findAll(({ props, type }) => type === 'input' && props.type === 'checkbox' && props['aria-label']?.startsWith('选择文档'));
+    expect(boxes).toHaveLength(2);
+    await act(async () => boxes.forEach((b) => b.props.onChange()));
+    // 选择目标线并提交
+    const select = root.root.findByProps({ 'aria-label': '批量指派目标故事线' });
+    await act(async () => select.props.onChange({ target: { value: 'line-a' } }));
+    await act(async () => root.root.findByProps({ 'aria-label': '批量指派提交' }).props.onClick());
+    expect(patches).toEqual([
+      { path: '/api/v1/knowledge/storylines/line-a/members', body: { kind: 'document', id: 'd1', included: true } },
+      { path: '/api/v1/knowledge/storylines/line-a/members', body: { kind: 'document', id: 'd2', included: true } },
+    ]);
+  } finally {
+    act(() => root?.unmount());
+    vi.unstubAllGlobals();
+  }
+});
