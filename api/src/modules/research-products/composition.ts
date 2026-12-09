@@ -57,9 +57,9 @@ async function structured<S extends z.ZodTypeAny>(
   return schema.parse(repaired);
 }
 const topicFormat =
-  '输出 {topics:[{key,title,tier,mechanism,responsible,action,evidenceIds,incremental,gates}],rejected:[{title,reason}]}。tier 为当期高热、加速趋势、前瞻之一。每题 gates 是按 T1 到 T8 键入的 JSON 字典。例如 "gates":{"T1":{"status":"pass","reason":"具体解释"},"T2":{"status":"conditional","reason":"具体缺口"}}，完整填写八项。status 取 pass/conditional/fail/unknown。T1 结构性问题，T2 数据可得，T3 外部原始独立来源与内部密度，T4 决策，T5 反共识，T6 机制，T7 来源绑定，T8 与本区历史相比的增量。按本区规则为每个层级推荐一题，证据不够时减少题数并写明原因。key 使用可跨期比较的机制名称，evidenceIds 引用提供的 ID。';
+  '输出 {topics:[{key,title,tier,mechanism,responsible,action,evidenceIds,incremental,gates}],rejected:[{title,reason,mechanism}]}。tier 为当期高热、加速趋势、前瞻之一。每题 gates 是按 T1 到 T8 键入的 JSON 字典。例如 "gates":{"T1":{"status":"pass","reason":"具体解释"},"T2":{"status":"conditional","reason":"具体缺口"}}，完整填写八项。status 取 pass/conditional/fail/unknown。T1 结构性问题，T2 数据可得，T3 外部原始独立来源与内部密度，T4 决策，T5 反共识，T6 机制，T7 来源绑定，T8 与本区历史相比的增量。按本区规则为每个层级推荐一题，证据不够时减少题数并写明原因。key 使用可跨期比较的机制名称，evidenceIds 引用提供的 ID。';
 const topicResearchInstructions =
-  '先对照本区 history 与 dismissedTopics 的处置理由，按机制而非标题去重。续记或淘汰线索只有出现能改变原决定的新证据，才能重新入选；在 incremental 写出原缺口、此次新增事实与所引来源。' +
+  '先对照本区 history 与 dismissedTopics 的处置理由，按机制而非标题去重。续记或淘汰线索只有出现能改变原决定的新证据，才能重新入选；在 incremental 写出原缺口、此次新增事实与所引来源，且必须引用观察时间晚于原处置时点的证据条目，改标题或复述旧材料不算增量。' +
   '以报期为准分别核对文件发布、生效、统计和观察日期。机制要解释谁承担成本或风险，反方要指出何种观察会推翻判断。责任部门的行动需带验证指标、分母和观察时点；情景测算与已披露结果分别标明。';
 const dailyFormat =
   '输出 {date,dateNote,keyData:[{label,value,evidenceId}],sections:[{title,items:[{title,fact,interpretation,evidenceIds}]}],insights:[{text,evidenceIds}],gaps:[]}。一手优先，四格关键数和三到四条对我行启示仅在有证据时输出。不可把节日或日期注记当新闻。每一栏按实际材料组织。';
@@ -93,6 +93,20 @@ function norm(s: string) {
     .toLowerCase()
     .replace(/[\s\p{P}]/gu, '');
 }
+function wallClock(iso: string, timezone: string) {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(d);
+  return parts.slice(0, 10) + 'T' + parts.slice(11, 16);
+}
 export function filterTopics(r: Run, raw: unknown) {
   const parsed = topicsSchema.parse(raw);
   const seen = new Set<string>();
@@ -117,11 +131,55 @@ export function filterTopics(r: Run, raw: unknown) {
     const prior = r.input.history?.find(
       (h) => norm(h.key) === norm(t.key) || norm(h.mechanism) === norm(t.mechanism),
     );
-    const dismissed = r.input.dismissedTopics?.find(
-      (h) => norm(h.title) === norm(t.title) || norm(h.title) === norm(t.key),
+    // 拟重开避让/续记线索时，按标题、题目标识或机制对应本租户上次的淘汰记录。
+    const matched = (r.input.dismissedTopics ?? []).filter(
+      (h) =>
+        norm(h.title) === norm(t.title) ||
+        norm(h.title) === norm(t.key) ||
+        (!!h.mechanism && norm(h.mechanism) === norm(t.mechanism)),
     );
-    if (dismissed && !t.incremental.trim()) {
-      rejected.push({ title: t.title, reason: '既有避让或续记议题，缺少改变原决定的增量' });
+    // 处置时点按当期截稿时间近似；只有晚于该时点被观察到的材料，才可能改变原决定。
+    const matchedDay = matched
+      .filter((h) => h.date < r.issue_date)
+      .map((h) => h.date)
+      .sort()
+      .at(-1);
+    const citedWalls = used
+      .map((e) => wallClock(e.observedAt, r.input.config.timezone))
+      .filter((w): w is string => w !== null);
+    if (matched.length && !t.incremental.trim()) {
+      rejected.push({
+        title: t.title,
+        mechanism: t.mechanism,
+        reason: '既有避让或续记议题，缺少改变原决定的增量',
+      });
+      return false;
+    }
+    if (matchedDay && !citedWalls.some((w) => w > matchedDay + 'T' + r.input.config.cutoff)) {
+      rejected.push({
+        title: t.title,
+        mechanism: t.mechanism,
+        reason: '未引用晚于原处置时点的新证据，所引材料不足以改变原决定，继续观察',
+      });
+      return false;
+    }
+    // 换标题绕开淘汰记录的重提：全部引文都不晚于末次避让决定，视为旧材料复用。
+    const lastDismissalDay = (r.input.dismissedTopics ?? [])
+      .filter((h) => h.date < r.issue_date)
+      .map((h) => h.date)
+      .sort()
+      .at(-1);
+    if (
+      !matched.length &&
+      lastDismissalDay &&
+      citedWalls.length &&
+      citedWalls.every((w) => w <= lastDismissalDay + 'T' + r.input.config.cutoff)
+    ) {
+      rejected.push({
+        title: t.title,
+        mechanism: t.mechanism,
+        reason: '所引材料均不晚于末次避让决定，未出现改变原决定的新证据，继续观察',
+      });
       return false;
     }
     const reason = Object.values(t.gates).some((g) => g.status === 'fail' || g.status === 'unknown')
