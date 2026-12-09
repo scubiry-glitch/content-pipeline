@@ -159,6 +159,28 @@ export async function listConcerns(
   };
 }
 
+/**
+ * 是否存在可被 boardroom-brief-toc 重新汇编的 draft brief。
+ * 判定条件与 pipelines/prompts/index.ts 的 loadPromptCtx 保持一致：
+ * status='draft'，scope 与 workspace 均可空（NULL = 不限）。
+ */
+export async function hasDraftBrief(
+  deps: CeoEngineDeps,
+  workspaceId: string | null,
+  scopeId?: string | null,
+): Promise<boolean> {
+  const r = await deps.db.query(
+    `SELECT 1
+       FROM ceo_briefs
+      WHERE status = 'draft'
+        AND ($1::uuid IS NULL OR scope_id = $1::uuid)
+        AND ($2::uuid IS NULL OR workspace_id = $2::uuid)
+      LIMIT 1`,
+    [scopeId ?? null, workspaceId ?? null],
+  );
+  return r.rows.length > 0;
+}
+
 export async function listBriefs(
   deps: CeoEngineDeps,
   workspaceId: string | null,

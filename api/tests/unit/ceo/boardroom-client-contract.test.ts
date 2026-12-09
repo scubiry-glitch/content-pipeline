@@ -138,4 +138,16 @@ describe('Boardroom 前端请求 ↔ 后端路由契约', () => {
   it('关切状态流转必须走 /concerns/:id/status', () => {
     expect(calls.filter((c) => c.method === 'PATCH' && c.path === '/concerns/:param')).toEqual([]);
   });
+
+  it('预读包重新生成在入队前校验 draft brief', () => {
+    const src = readFileSync(ROUTER_FILE, 'utf8');
+    const start = src.indexOf("fastify.post('/briefs/regenerate'");
+    expect(start, '未找到 /briefs/regenerate 路由').toBeGreaterThan(-1);
+    const rest = src.slice(start);
+    const next = rest.indexOf('fastify.get(');
+    const body = next > 0 ? rest.slice(0, next) : rest;
+    expect(body, '入队前必须校验 draft brief').toContain('hasDraftBrief(');
+    expect(body, '无 draft 时应返回明确错误码').toContain('NO_DRAFT_BRIEF');
+    expect(body.indexOf('hasDraftBrief(')).toBeLessThan(body.indexOf('enqueueCeoRun('));
+  });
 });

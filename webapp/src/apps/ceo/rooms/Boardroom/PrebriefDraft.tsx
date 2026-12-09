@@ -2,11 +2,12 @@
 // 数据源: /api/v1/ceo/boardroom/briefs → items[0].toc (boardroom-brief-toc 写入)
 // fallback: forceMock=true 或 API 空时, 用 _boardroomFixtures.PREBRIEF
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PREBRIEF } from './_boardroomFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { EmptyHint } from '../_shared/DataState';
+import { RunProgressPanel } from '../../shared/RunProgressPanel';
 import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
 
 interface BriefItem {
@@ -67,22 +68,50 @@ export function PrebriefDraft() {
   const [loaded, setLoaded] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [regenMsg, setRegenMsg] = useState<string | null>(null);
+  const [regenErr, setRegenErr] = useState(false);
+  const [runId, setRunId] = useState<string | null>(null);
+
+  const fetchBrief = useCallback(async (): Promise<BriefItem | null> => {
+    try {
+      const r = await fetch(`/api/v1/ceo/boardroom/briefs${buildScopeQuery(scopeIds)}`);
+      const d = await r.json();
+      const items = (d?.items as BriefItem[]) ?? [];
+      // 取第一个有 toc 且非空的 brief
+      return items.find((b) => b.toc && (Array.isArray(b.toc) ? b.toc.length > 0 : true)) ?? items[0] ?? null;
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey]);
 
   const handleRegenerate = async () => {
     setRegenerating(true);
     setRegenMsg(null);
+    setRegenErr(false);
+    setRunId(null);
     try {
       const res = await fetch('/api/v1/ceo/boardroom/briefs/regenerate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ scopeId: scopeIds[0] }),
       });
-      if (res.ok) {
-        setRegenMsg('已入队重新汇编预读包，约 30 秒后刷新可见');
-      } else {
-        setRegenMsg('入队失败，请确认已选择工作区');
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; runId?: string; error?: string; message?: string }
+        | null;
+      if (!res.ok || !data?.runId) {
+        setRegenErr(true);
+        setRegenMsg(
+          data?.message ??
+            (res.status === 409
+              ? '当前范围还没有预读包草稿，无法重新汇编'
+              : `入队失败（HTTP ${res.status}）${data?.error ? ` · ${data.error}` : ''}`),
+        );
+        return;
       }
+      setRunId(data.runId);
+      setRegenMsg('已入队，正在重新汇编…');
     } catch {
+      setRegenErr(true);
       setRegenMsg('网络异常，请稍后重试');
     } finally {
       setRegenerating(false);
@@ -92,20 +121,13 @@ export function PrebriefDraft() {
   useEffect(() => {
     if (forceMock) return;
     let cancelled = false;
-    fetch(`/api/v1/ceo/boardroom/briefs${buildScopeQuery(scopeIds)}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (cancelled) return;
-        const items = (d?.items as BriefItem[]) ?? [];
-        // 取第一个有 toc 且非空的 brief
-        const first = items.find((b) => b.toc && (Array.isArray(b.toc) ? b.toc.length > 0 : true)) ?? items[0] ?? null;
-        setBrief(first);
-        setLoaded(true);
-      })
-      .catch(() => { if (!cancelled) setLoaded(true); });
+    fetchBrief().then((b) => {
+      if (cancelled) return;
+      setBrief(b);
+      setLoaded(true);
+    });
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [fetchBrief, forceMock]);
 
   const view = useMemo<PrebriefView | null>(() => {
     if (forceMock) return PREBRIEF;
@@ -119,6 +141,7 @@ export function PrebriefDraft() {
   }
 
   return (
+    <>
     <div
       style={{
         background: 'linear-gradient(180deg, #F3ECDD 0%, #E8DDC2 100%)',
@@ -162,8 +185,8 @@ export function PrebriefDraft() {
         ))}
       </div>
       <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid rgba(26,20,16,0.12)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: 'rgba(26,20,16,0.5)', letterSpacing: '0.15em' }}>
-          {regenMsg ?? view.footer}
+        <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: regenErr ? '#A8451E' : 'rgba(26,20,16,0.5)', letterSpacing: '0.15em' }}>
+          {regenErr ? `⚠ ${regenMsg}` : regenMsg ?? view.footer}
         </span>
         <button
           type="button"
@@ -184,5 +207,26 @@ export function PrebriefDraft() {
         </button>
       </div>
     </div>
+    {/* 任务结果跟踪：不再只提示「约 30 秒后刷新」，失败原因直接可见 */}
+    {runId && (
+      <RunProgressPanel
+        key={runId}
+        runId={runId}
+        tone="#D4A84B"
+        onCompleted={(run) => {
+          setRunId(null);
+          if (run.state === 'succeeded') {
+            setRegenErr(false);
+            setRegenMsg('预读包已重新汇编');
+            void fetchBrief().then((b) => { setBrief(b); setLoaded(true); });
+          } else {
+            setRegenErr(true);
+            const why = run.metadata?.ceoResult?.message ?? run.error_message ?? '未知原因';
+            setRegenMsg(`重新汇编失败：${why}`);
+          }
+        }}
+      />
+    )}
+    </>
   );
 }

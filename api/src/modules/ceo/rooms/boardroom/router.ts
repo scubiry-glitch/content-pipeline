@@ -13,6 +13,7 @@ import {
   listConcerns,
   getBoardroomDashboard,
   listBriefs,
+  hasDraftBrief,
   listPromises,
   listRebuttals,
   createDirector,
@@ -101,6 +102,18 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       if (!wsId) return reply.code(400).send({ ok: false, error: 'WORKSPACE_REQUIRED' });
       const { scopeId } = (request.body ?? {}) as { scopeId?: string };
+      if (scopeId && !UUID_RE.test(scopeId)) {
+        return reply.code(400).send({ ok: false, error: 'INVALID_SCOPE_ID' });
+      }
+      // 入队前校验：没有 draft brief 时任务只会返回「无 draft brief」，前端无从得知原因
+      const hasDraft = await hasDraftBrief(engine.deps, wsId, scopeId ?? null);
+      if (!hasDraft) {
+        return reply.code(409).send({
+          ok: false,
+          error: 'NO_DRAFT_BRIEF',
+          message: '当前范围还没有预读包草稿，无法重新汇编；请先运行一次 boardroom 分析生成草稿',
+        });
+      }
       const r = await enqueueCeoRun(engine.deps, {
         axis: 'boardroom-brief-toc',
         workspaceId: wsId,

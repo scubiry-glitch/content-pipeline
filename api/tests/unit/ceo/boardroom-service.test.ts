@@ -15,9 +15,11 @@ import {
   deleteDirector,
   updateConcernStatus,
   listConcerns,
+  hasDraftBrief,
 } from '../../../src/modules/ceo/rooms/boardroom/service.js';
 
 const WS = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const SCOPE = 'e4e4e4e4-e4e4-e4e4-e4e4-e4e4e4e4e4e4';
 const ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 type Responder = (sql: string, params: unknown[]) => { rows: any[]; rowCount?: number } | undefined;
@@ -139,5 +141,29 @@ describe('P0-G3 · listConcerns 查询失败必须可区分', () => {
     expect(r.counts).toBeNull();
     expect(r.degraded).toBe(true);
     expect(r.itemsDegraded).toBe(true);
+  });
+});
+
+describe('P0-G4 · 预读包重新生成前置校验', () => {
+  it('存在 draft brief 时返回 true，查询带 scope 与 workspace 条件', async () => {
+    const { deps, calls } = makeDeps(() => ({ rows: [{ ok: 1 }] }));
+    expect(await hasDraftBrief(deps, WS, SCOPE)).toBe(true);
+    expect(calls[0].sql).toMatch(/FROM\s+ceo_briefs[\s\S]*status\s*=\s*'draft'/);
+    expect(calls[0].sql).toMatch(/\$1::uuid IS NULL OR scope_id = \$1::uuid/);
+    expect(calls[0].sql).toMatch(/\$2::uuid IS NULL OR workspace_id = \$2::uuid/);
+    expect(calls[0].params).toEqual([SCOPE, WS]);
+  });
+
+  it('没有 draft brief 时返回 false', async () => {
+    const { deps } = makeDeps(() => ({ rows: [] }));
+    expect(await hasDraftBrief(deps, WS, SCOPE)).toBe(false);
+  });
+
+  it('未指定 scope / workspace 时对应参数为 NULL（与 loadPromptCtx 一致）', async () => {
+    const { deps, calls } = makeDeps(() => ({ rows: [] }));
+    await hasDraftBrief(deps, WS, null);
+    expect(calls[0].params).toEqual([null, WS]);
+    await hasDraftBrief(deps, null, null);
+    expect(calls[1].params).toEqual([null, null]);
   });
 });
