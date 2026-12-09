@@ -56,7 +56,7 @@ function brief(n: KnowledgeNode) {
   };
 }
 /**
- * 成员 → 会议主题 scope（mn_scopes）。表未就绪时返回空索引，线详情照常返回。
+ * 成员 → 会议分组 scope（mn_scopes，只含项目 / 相关方；旧主题容器由 memberScopeIndex 排除）。表未就绪时返回空索引，线详情照常返回。
  * 一律按文本比较 id，避免资产 metadata 里混入非 uuid 值时整条查询报错。
  */
 async function loadMemberScopes(
@@ -99,7 +99,7 @@ async function loadMemberScopes(
     ),
   ];
   const scopes = scopeIds.length
-    ? (await db.query(`SELECT id::text AS id, name FROM mn_scopes WHERE workspace_id=$1 AND id::text=ANY($2::text[])`, [ws, scopeIds])).rows
+    ? (await db.query(`SELECT id::text AS id, name, kind FROM mn_scopes WHERE workspace_id=$1 AND id::text=ANY($2::text[])`, [ws, scopeIds])).rows
     : [];
   return memberScopeIndex(members, { questions, assets, scopes });
 }

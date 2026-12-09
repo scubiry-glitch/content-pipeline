@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LaneDimensionSwitch, StorylineLineLanes, buildLayout } from '../src/apps/knowledge/StorylineLineLanes';
 import type { StorylineMemberItem } from '../src/apps/knowledge/storylinesModel';
 
+// 服务端只返回项目 / 相关方两类分组，且顺序固定：项目在前，相关方按名称在后
 const members: StorylineMemberItem[] = [
   {
     kind: 'meeting_question',
@@ -12,11 +13,42 @@ const members: StorylineMemberItem[] = [
     at: '2026-01-05T00:00:00.000Z',
     scopeIds: ['s-b', 's-a'],
     scopeNames: ['保租房', '南京城市更新'],
+    scopeKinds: ['project', 'client'],
   },
-  { kind: 'document', id: 'd1', title: '文档一', at: '2026-02-05T00:00:00.000Z', scopeIds: ['s-b'], scopeNames: ['保租房'] },
+  {
+    kind: 'document',
+    id: 'd1',
+    title: '文档一',
+    at: '2026-02-05T00:00:00.000Z',
+    scopeIds: ['s-b'],
+    scopeNames: ['保租房'],
+    scopeKinds: ['project'],
+  },
   { kind: 'discussion', id: 'g1', title: '讨论一', at: '2026-03-05T00:00:00.000Z' },
   { kind: 'document', id: 'd2', title: '文档二', at: null },
+  {
+    kind: 'document',
+    id: 'd3',
+    title: '文档三',
+    at: '2026-04-05T00:00:00.000Z',
+    scopeIds: ['s-c'],
+    scopeNames: ['阿里'],
+    scopeKinds: ['client'],
+  },
 ];
+
+const extra = (n: number, name: string, kind: 'project' | 'client'): StorylineMemberItem[] =>
+  Array.from({ length: n }, (_, i) => ({
+    kind: 'document' as const,
+    id: `x-${name}-${i}`,
+    title: `补充${i}`,
+    at: '2026-06-05T00:00:00.000Z',
+    scopeNames: [name],
+    scopeKinds: [kind],
+  }));
+
+const laneLabels = (list: readonly StorylineMemberItem[], laneBy: 'kind' | 'scope' = 'scope') =>
+  buildLayout('测试线', list, laneBy).lanes.map((l) => l.label);
 
 const texts = (node: any): string[] =>
   node
@@ -26,39 +58,39 @@ const texts = (node: any): string[] =>
 
 describe('线泳道维度', () => {
   it('默认按证据类型分道，顺序与旧行为一致', () => {
-    const layout = buildLayout('测试线', members);
-    expect(layout.lanes.map((l) => l.label)).toEqual(['文档', '会议问题', '群讨论', '未标注日期']);
+    expect(laneLabels(members, 'kind')).toEqual(['文档', '会议问题', '群讨论', '未标注日期']);
   });
 
-  it('按主题 scope 分道：主主题取 scopeNames[0]，跨主题成员只出现一次', () => {
+  it('按分组分道：主分组取 scopeNames[0]（项目优先），跨分组成员只出现一次，未分组落「未标注分组」', () => {
     const layout = buildLayout('测试线', members, 'scope');
-    expect(layout.lanes.map((l) => l.label)).toEqual(['保租房', '未标注主题', '未标注日期']);
+    expect(layout.lanes.map((l) => [l.label, l.groupKind])).toEqual([
+      ['保租房', 'project'],
+      ['阿里', 'client'],
+      ['未标注分组', undefined],
+      ['未标注日期', undefined],
+    ]);
     const dated = layout.lanes.filter((l) => !l.undated);
-    expect(dated.flatMap((l) => l.dots.map((d) => d.member.id)).sort()).toEqual(['d1', 'g1', 'q1']);
+    expect(dated.flatMap((l) => l.dots.map((d) => d.member.id)).sort()).toEqual(['d1', 'd3', 'g1', 'q1']);
     expect(dated[0].dots.map((d) => d.member.id).sort()).toEqual(['d1', 'q1']);
   });
 
-  it('主题道按成员数降序、同数按名称，未标注主题永远排最后', () => {
-    const extra = (n: number): StorylineMemberItem[] =>
-      Array.from({ length: n }, (_, i) => ({
-        kind: 'document' as const,
-        id: `x${i}`,
-        title: `补充${i}`,
-        at: '2026-06-05T00:00:00.000Z',
-        scopeNames: ['南京城市更新'],
-      }));
-    // 3 > 2：数量优先
-    expect(buildLayout('测试线', [...members, ...extra(3)], 'scope').lanes.map((l) => l.label)).toEqual([
-      '南京城市更新',
+  it('分组道先项目后相关方，同类按成员数降序、同数按名称；未标注分组永远排最后', () => {
+    // 相关方成员更多也排在项目之后：一场会议只挂一个项目，项目是主维度
+    expect(laneLabels([...members, ...extra(3, '南京城市更新', 'client')])).toEqual([
       '保租房',
-      '未标注主题',
+      '南京城市更新',
+      '阿里',
+      '未标注分组',
       '未标注日期',
     ]);
-    // 2 = 2：同数按名称
-    expect(buildLayout('测试线', [...members, ...extra(2)], 'scope').lanes.map((l) => l.label)).toEqual([
+    // A 项目（1 个）排在 B 公司（2 个）之前；C 公司与阿里同为 1 个，按名称排序
+    expect(laneLabels([...members, ...extra(1, 'A 项目', 'project'), ...extra(2, 'B 公司', 'client'), ...extra(1, 'C 公司', 'client')])).toEqual([
       '保租房',
-      '南京城市更新',
-      '未标注主题',
+      'A 项目',
+      'B 公司',
+      'C 公司',
+      '阿里',
+      '未标注分组',
       '未标注日期',
     ]);
   });
@@ -70,20 +102,37 @@ describe('线泳道维度', () => {
     }
   });
 
-  it('渲染：主题维度下泳道名与 aria-label 说明维度，点的颜色仍按证据类型', () => {
+  it('渲染：分组维度下泳道名带「项目 / 相关方」标记，aria-label 说明维度，点的颜色仍按证据类型', () => {
     let tree: any;
     act(() => {
       tree = create(<StorylineLineLanes label="测试线" members={members} laneBy="scope" />);
     });
     const all = texts(tree.root).join('|');
     expect(all).toContain('保租房');
-    expect(all).toContain('未标注主题');
-    expect(tree.root.findByProps({ role: 'img' }).props['aria-label']).toContain('主题');
+    expect(all).toContain('未标注分组');
+    expect(all).not.toContain('未标注主题');
+    const tspans = tree.root
+      .findAll((n: any) => n.type === 'tspan')
+      .flatMap((n: any) => n.children)
+      .filter((c: unknown): c is string => typeof c === 'string');
+    expect(tspans).toContain('项目');
+    expect(tspans).toContain('相关方');
+    expect(tree.root.findByProps({ role: 'img' }).props['aria-label']).toContain('项目 / 相关方');
     const fills = tree.root
       .findAll((n: any) => n.type === 'circle')
       .map((n: any) => n.props.fill);
     expect(fills).toContain('var(--kb-amber, #B87B22)');
     expect(fills).toContain('var(--kb-indigo, #395B8A)');
+  });
+
+  it('tooltip 逐个标明分组类型：项目：保租房、相关方：南京城市更新', () => {
+    let tree: any;
+    act(() => {
+      tree = create(<StorylineLineLanes label="测试线" members={members} laneBy="scope" />);
+    });
+    const titles = tree.root.findAll((n: any) => n.type === 'title').map((n: any) => n.children.join(''));
+    expect(titles).toContain('问题一 · 2026-01-05 · 项目：保租房、相关方：南京城市更新');
+    expect(titles).toContain('文档三 · 2026-04-05 · 相关方：阿里');
   });
 
   it('维度切换器：两个按钮，点击回调新维度并标记按下态', () => {
@@ -93,7 +142,7 @@ describe('线泳道维度', () => {
       tree = create(<LaneDimensionSwitch value="kind" onChange={onChange} />);
     });
     const buttons = tree.root.findAll((n: any) => n.type === 'button');
-    expect(buttons.map((b: any) => b.props.children)).toEqual(['证据类型', '主题 scope']);
+    expect(buttons.map((b: any) => b.props.children)).toEqual(['证据类型', '项目 / 相关方']);
     expect(buttons[0].props['aria-pressed']).toBe(true);
     expect(buttons[1].props['aria-pressed']).toBe(false);
     act(() => buttons[1].props.onClick());

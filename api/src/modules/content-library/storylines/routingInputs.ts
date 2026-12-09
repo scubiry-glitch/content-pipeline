@@ -92,11 +92,12 @@ export async function loadRoutingInputs(
     }
   }
   if (kinds.includes('meeting_question')) {
-    // 会议问题只带问题文本与会议名，主体靠文本子串命中已确认名称/别名；把所属主题 scope 的名称一并纳入扫描，
-    // 让「问题没提主体、但整场会挂在某个项目/客户 scope 下」的情况也能落到主体上。表未就绪时退化为空数组。
+    // 会议问题只带问题文本与会议名，主体靠文本子串命中已确认名称/别名；把所属分组（项目 / 相关方）的名称一并纳入扫描，
+    // 让「问题没提主体、但整场会挂在某个项目/客户 scope 下」的情况也能落到主体上。
+    // 只认 kind 为 project / client 的分组：旧主题容器（kind='topic'）不是日常归属，不参与主体补全。表未就绪时退化为空数组。
     const questions = await db.query(`SELECT q.id, q.text AS title, m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
         CASE WHEN to_regclass('mn_scopes') IS NOT NULL THEN
-          ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) ORDER BY s.name)
+          ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind IN ('project','client') ORDER BY s.name)
         ELSE ARRAY[]::text[] END AS scopes
       FROM v_question_ledger q LEFT JOIN v_mn_meeting m ON m.workspace_id=q.workspace_id AND m.id::text=q.first_meeting::text
       WHERE q.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(q.scope_ids)) ORDER BY q.id`, [workspaceId, scopeId]);
