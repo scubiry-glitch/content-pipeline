@@ -51,7 +51,7 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
   useEffect(() => {
     const controller = new AbortController();
     setReadError('');
-    Promise.allSettled(['lines', 'say-do'].map(path => request(path, { signal: controller.signal }))).then(([ls, sd]) => {
+    Promise.allSettled([request('lines', { signal: controller.signal }), request('say-do', { signal: controller.signal })]).then(([ls, sd]) => {
       if (controller.signal.aborted) return;
       if (ls.status === 'fulfilled') setLines(ls.value.items);
       if (sd.status === 'fulfilled') setAudit(sd.value.audit);
