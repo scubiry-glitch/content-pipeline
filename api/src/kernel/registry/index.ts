@@ -2,8 +2,10 @@
 export interface RegistryTx {
   query(sql: string, params?: any[]): Promise<{rows: any[]}>;
 }
-export type RegistryKind = 'axis' | 'topic' | 'entity';
+export type RegistryKind = 'axis' | 'topic' | 'entity' | 'scope';
 export type RegistryAxis = 'people' | 'projects' | 'knowledge';
+/** 状态的完整集合：candidate/confirmed 可演进，rejected 与 merged 是终态。 */
+export type RegistryState = 'candidate' | 'confirmed' | 'rejected' | 'merged';
 export interface NewEntry {
   kind: RegistryKind;
   name: string;
@@ -29,6 +31,52 @@ export async function addAlias(tx: RegistryTx, ws: string, id: string, alias: st
   await tx.query(`INSERT INTO kernel_registry_aliases(workspace_id,entry_id,alias) SELECT $1,id,$3
     FROM kernel_registry_entries WHERE id=$2 AND ${visible} AND state IN ('candidate','confirmed')
     ON CONFLICT DO NOTHING`, [ws,id,alias]);
+}
+
+/**
+ * 幂等创建：唯一键冲突时不报错，按 `externalKey` 回查既有行返回。
+ * 与 createEntry 的区别是不做 parent 校验（调用方已知 parent 语义）、也不抛 23514。
+ * 只在需要「有则复用、无则新建」的流程里用；纯新建请走 createEntry。
+ */
+export async function ensureEntry(
+  tx: RegistryTx,
+  ws: string,
+  entry: NewEntry,
+  resumeStates: readonly RegistryState[] = ['candidate'],
+) {
+  const {rows} = await tx.query(`INSERT INTO kernel_registry_entries
+    (workspace_id,kind,name,role,axis,parent_id,external_key,state)
+    SELECT $1,$2,btrim($3),$4,$5,$6,$7,$8 ON CONFLICT DO NOTHING RETURNING *`,
+    [ws,entry.kind,entry.name,entry.role ?? '',entry.axis ?? null,entry.parentId ?? null,entry.externalKey ?? null,entry.state ?? 'candidate']);
+  if (rows.length) return rows[0];
+  if (!entry.externalKey) return undefined;
+  return (await tx.query(`SELECT * FROM kernel_registry_entries
+    WHERE workspace_id=$1 AND external_key=$2 AND state=ANY($3::text[]) ORDER BY id LIMIT 1`,
+    [ws,entry.externalKey,[...resumeStates]])).rows[0];
+}
+
+/** 重新绑定外部主键（如候选确认后指向业务侧的 scope id）。 */
+export async function setExternalKey(tx: RegistryTx, ws: string, id: string, externalKey: string) {
+  return (await tx.query(`UPDATE kernel_registry_entries SET external_key=$3
+    WHERE workspace_id=$1 AND id=$2 AND state IN ('candidate','confirmed') RETURNING *`,
+    [ws,id,externalKey])).rows[0];
+}
+
+/** 按名称键在指定状态里找已存在的身份（name_key 归一化在库内完成）。 */
+export async function findEntryByName(tx: RegistryTx, ws: string,
+  match: {kind: RegistryKind; name: string; role?: string; states: readonly RegistryState[]}) {
+  return (await tx.query(`SELECT * FROM kernel_registry_entries
+    WHERE workspace_id=$1 AND kind=$2 AND ($3::text IS NULL OR role=$3)
+    AND name_key=kernel_registry_key($4) AND state=ANY($5::text[]) ORDER BY id LIMIT 1`,
+    [ws,match.kind,match.role ?? null,match.name,[...match.states]])).rows[0];
+}
+
+/** 人工裁决终态：confirmed / rejected / merged（merged 需要给出并入目标）。 */
+export async function settleEntry(tx: RegistryTx, ws: string, id: string,
+  state: 'confirmed'|'rejected'|'merged', mergedInto: string | null = null) {
+  return (await tx.query(`UPDATE kernel_registry_entries SET state=$3,merged_into=$4
+    WHERE workspace_id=$1 AND id=$2 AND state IN ('candidate','confirmed') RETURNING *`,
+    [ws,id,state,mergedInto])).rows[0];
 }
 
 export async function renameEntry(tx: RegistryTx, ws: string, id: string, name: string) {
