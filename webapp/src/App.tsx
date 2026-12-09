@@ -97,8 +97,10 @@ import {
   QcCardPage,
   RoutesRegistryPage,
   RunsStatusPage,
+  StorylineDeepLinkRedirect,
   StorylineDetailPage,
   StorylinesPage,
+  StorylineWorkspace,
   TimelinePage,
 } from './apps/knowledge';
 import { WorldShell as CeoWorldShell } from './apps/ceo/WorldShell';
@@ -178,8 +180,9 @@ function App() {
               <Route path="/kb" element={<KnowledgeShell />}>
                 <Route index element={<KnowledgeOverviewPage />} />
                 <Route path="graph" element={<GraphTreePage />} />
-                <Route path="storylines" element={<StorylinesPage />} />
-                <Route path="storylines/:id" element={<StorylineDetailPage />} />
+                <Route path="storylines" element={<StorylineWorkspace />} />
+                <Route path="storylines/full/:id" element={<StorylineDetailPage />} />
+                <Route path="storylines/:id" element={<StorylineDeepLinkRedirect />} />
                 <Route path="timeline" element={<TimelinePage />} />
                 <Route path="pivot" element={<PivotMatrixPage />} />
                 <Route path="documents" element={<DocumentsPage />} />

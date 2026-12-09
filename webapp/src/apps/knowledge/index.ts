@@ -6,6 +6,10 @@ export { GraphTreeView } from './GraphTreeView';
 export { PivotMatrixPage } from './PivotMatrixPage';
 export { PivotTableView } from './PivotTableView';
 export { StorylinesPage, StorylineDetailPage } from './StorylinesPage';
+export {
+  StorylineDeepLinkRedirect,
+  StorylineWorkspace,
+} from './StorylineWorkspace';
 export { StorylineDetailView } from './StorylineDetailView';
 export { TimelinePage } from './TimelinePage';
 export { TimelineCanvasView } from './TimelineCanvasView';
