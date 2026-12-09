@@ -53,7 +53,7 @@ export interface Detail extends Omit<Card, 'lastAt'> {
   analysis: Analysis[];
   documents: { id: string; title: string; relation: string; lineKey: string; lineLabel: string }[];
   causality: {
-    steps: { at: string; eventIds: string[] }[];
+    steps: { at: string; eventIds: string[]; name?: string; summary?: string; model?: boolean }[];
     edges: { from: string; to: string; lagDays: number; basis: 'temporal' }[];
     undated: string[];
   };
@@ -69,6 +69,19 @@ export type InfographicResponse = {
   workerId?: string;
   error?: string;
 };
+export interface StorylineStagesStep {
+  at: string;
+  eventIds: string[];
+  name: string;
+  summary: string;
+  model: boolean;
+}
+export interface StorylineStagesView {
+  lineKey: string;
+  label: string;
+  status: 'empty' | 'evidence' | 'cached' | 'generated' | 'failed' | 'disabled' | 'changed';
+  steps: StorylineStagesStep[];
+}
 export interface SummaryEvidence {
   text: string;
   label: string;
@@ -148,6 +161,9 @@ export const storiesApi = {
   },
   summary(ctx: StoryContext, key: string, method: 'GET' | 'POST', signal?: AbortSignal) {
     return knowledgeRequest<Response<StorySummary>>(storyBase(key) + '/summary?' + query(ctx), method, signal);
+  },
+  stages(ctx: StoryContext, key: string, method: 'GET' | 'POST', signal?: AbortSignal) {
+    return knowledgeRequest<Response<StorylineStagesView>>(storyBase(key) + '/stages?' + query(ctx), method, signal);
   },
   candidates(ctx: StoryContext, kind: PivotSource, search: string, signal: AbortSignal) {
     const q = query({ ...ctx, source: kind });

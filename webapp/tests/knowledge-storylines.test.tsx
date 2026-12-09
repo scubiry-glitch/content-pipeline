@@ -88,7 +88,11 @@ beforeEach(() => {
                 claims: [{ claim: '已送达', status: 'unverified', evidence: '等待签收' }],
               },
             ],
-            causality: { steps: [{ at: node.at, eventIds: [node.key] }], edges: [], undated: [] },
+            causality: {
+              steps: [{ at: node.at, eventIds: [node.key], name: '验收单交付', summary: '1 份文档；本线最后一阶段', model: false }],
+              edges: [],
+              undated: [],
+            },
             handoffs: [],
             relatedLines: [],
             documents: [

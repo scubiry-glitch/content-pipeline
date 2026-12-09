@@ -56,10 +56,11 @@ export interface TopicDecisionItem {
 export interface TopicStanceCard {
   personId: string | null;
   name: string;
-  stance: 'support' | 'oppose' | 'reserved' | 'mixed' | 'stated';
+  stance: 'support' | 'oppose' | 'reserved' | 'mixed' | 'stated' | 'follow_up' | 'alternative';
   positions?: Array<{ id: string; text: string; reported: boolean; anchors: number[] }>;
   claims: Array<{ id: string; text: string; kind: 'decision' | 'judgment'; anchors: number[] }>;
   concerns: Array<{ id: string; text: string; kind: 'tension' | 'counterfactual' | 'risk'; anchors: number[] }>;
+  rejectedAlternatives?: Array<{ id: string; text: string; anchors: number[] }>;
   openQuestions: Array<{ id: string; text: string; status: string; anchors: number[] }>;
   progress: Array<{ id: string; text: string; state: string; progress: number | null; unowned: boolean }>;
 }
@@ -69,6 +70,7 @@ export interface TopicQuestionItem {
   text: string;
   status: string;
   timesRaised: number;
+  lastRaisedMeetingId?: string;
   chronic: boolean;
   ownerName: string | null;
   ownerPersonId: string | null;
@@ -109,6 +111,7 @@ export interface TopicBrief {
 
 export interface TopicBriefsResponse {
   sourceExcerpts?: Record<number, string>;
+  alternativeSourceTurns?: Record<number, string>;
   targetKind: 'meeting' | 'scope';
   targetId: string;
   title: string | null;

@@ -53,3 +53,14 @@
 }
 
 @media (max-width: 768px) { .mn-table-scroll td > span { white-space: nowrap; } }
+
+@media (max-width: 768px) {
+  /* 新建会议纪要 */
+  .nm-root { padding: 18px 14px 28px !important; overflow-y: auto !important; height: auto !important; min-height: 100%; }
+  .nm-seg { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; flex-shrink: 0; }
+  .nm-seg::-webkit-scrollbar { display: none; }
+  .nm-seg > button { white-space: nowrap; flex-shrink: 0; }
+  .nm-dropzone { flex: none !important; min-height: 300px; padding: 24px 12px; }
+  .nm-sample-files { display: none !important; }
+  .nm-step2 { overflow: visible !important; }
+}

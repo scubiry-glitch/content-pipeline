@@ -11,6 +11,7 @@ import { Icon, Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, m
 import { useForceMock } from './_mockToggle';
 import { makeMeetingParticipantLookup } from './_participantRefs';
 import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments, presentationText } from './_apiAdapters';
+import { TensionSourceEvidence } from './TensionSourceEvidence';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { ParticipantMergeModal } from './ParticipantMergeModal';
 import { useIsMobile } from '../_useIsMobile';
@@ -234,6 +235,7 @@ function SecTension({ a, isMock, P = defaultP }: { a: typeof ANALYSIS; isMock?: 
               <div style={{ fontFamily: 'var(--serif)', fontWeight: 600, fontSize: 17, letterSpacing: '-0.005em' }}>
                 {presentationText(t.topic)}
               </div>
+              {t.sourceReview ? <TensionSourceEvidence review={t.sourceReview} original={t.summary} /> : <>
               <p style={{ fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.65, marginTop: 8 }}>{presentationText(t.summary)}</p>
               {(t.moments ?? []).length > 0 && (
                 <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -245,6 +247,7 @@ function SecTension({ a, isMock, P = defaultP }: { a: typeof ANALYSIS; isMock?: 
                   ))}
                 </div>
               )}
+              </>}
             </article>
           );
         })}
@@ -604,10 +607,11 @@ export function VariantEditorial() {
           setAxisTensions({ id, cards: data.items.map((t) => ({
             id: t.tension_key,
             between: tensionPartyIds(t),
+            sourceReview: t.source_review,
             topic: t.topic,
             intensity: t.intensity,
             summary: t.summary ?? '',
-            moments: normalizeTensionMoments(t.moments),
+            moments: normalizeTensionMoments(t.display_moments ?? t.moments),
           })) });
         }
       })
@@ -750,7 +754,7 @@ export function VariantEditorial() {
             <div>
               <SectionLabel>Participants · 在场</SectionLabel>
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {!forceMock && !apiMeta?.participants.length && <span style={{ color: 'var(--ink-3)', fontSize: 12 }}>本场尚无可确认的参会人。</span>}
+                {!forceMock && !apiMeta?.participants.length && <span style={{ color: 'var(--ink-3)', fontSize: 12 }}>{shellDetail?.analysis?.attendanceNote ? '个人名单待补。' : '本场尚无可确认的参会人。'}</span>}
                 {(forceMock
                   ? EXPERTS.filter(e => e.selected).map(e => ({ name: e.name, role: e.field, id: undefined as string | undefined }))
                   : apiMeta?.participants ?? []
@@ -826,7 +830,7 @@ export function VariantEditorial() {
           </h1>
           <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>
             {apiMeta
-              ? `参与者 ${apiMeta.participants.length} 人 · 深度解析`
+              ? apiMeta.participants.length ? `参与者 ${apiMeta.participants.length} 人 · 深度解析` : '深度解析'
               : `参与者 6 人 · 发言 237 段`}
           </div>
         </div>

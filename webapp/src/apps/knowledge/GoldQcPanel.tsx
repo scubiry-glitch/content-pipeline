@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { goldQcApi, type GoldItem, type GoldReport, type StandardKind, type Tier } from './goldQcApi';
 import { storyLink } from './storiesApi';
-import { nodeLink } from './NodePages';
+import { nodeLink } from '../../shared/appLinks';
 const kinds = { document: '文档', storyline: '故事线', synthesis: '综述' };
 const tiers = { high: '高', mid: '中', low: '低' };
 const trends = { improving: '上升', stable: '基本持平', regressing: '回落', na: '可比日期不足' };

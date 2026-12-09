@@ -836,9 +836,9 @@ export async function runClaudeCliMode(
   // 持久化 cliPid/cliPgid/apiPid 到 mn_runs.metadata，让后续 API 进程在 recoverOrphanCliRuns
   // 时能找到这条 run 对应的 sh 进程组并 SIGKILL（哪怕本 API 已经被 SIGKILL 了，下个 API 起来 60s 内
   // 就能精确收尾，不用等 15min heartbeat 兜底）
-  if (proc.pid) {
-    try {
-      await deps.db.query(
+  // 写入 PID 期间 CLI 可能已退出。在当前事件循环中接住输出和 close，再等待数据库写完。
+  const pidReceipt = proc.pid
+    ? deps.db.query(
         `UPDATE mn_runs SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
            'cliPid', $2::int,
            'cliPgid', $2::int,
@@ -847,11 +847,10 @@ export async function runClaudeCliMode(
            'cliStartedAt', NOW()::text
          ) WHERE id = $1`,
         [payload.runId, proc.pid, process.pid, hostname()],
-      );
-    } catch (e) {
-      console.warn(`[claudeCliRunner ${payload.runId.slice(0, 8)}] persist cliPid failed: ${(e as Error).message}`);
-    }
-  }
+      ).catch((e) => {
+        console.warn(`[claudeCliRunner ${payload.runId.slice(0, 8)}] persist cliPid failed: ${(e as Error).message}`);
+      })
+    : undefined;
 
   // 心跳：首次 stdout 字节翻到 streaming
   let firstByteSeen = false;
@@ -934,11 +933,10 @@ export async function runClaudeCliMode(
     clearTimeout(softTimer);
     clearTimeout(hardTimer);
     process.removeListener('exit', onExit);
+    await unlink(promptFile).catch(() => {});
+    await pidReceipt;
   }
   console.log(`[claudeCliRunner ${payload.runId.slice(0, 8)}] all done (${Date.now() - t0}ms) · exitCode=${exitCode} · stdout=${stdout.length}B stderr=${stderr.length}B${killed ? ` · KILLED(${killReason})` : ''}`);
-
-  // 清理 tmpfile（无论成败）
-  await unlink(promptFile).catch(() => {/* swallow */});
 
   if (killed) {
     await hooks.recordCliRaw(truncate(stdout || stderr, 200_000));

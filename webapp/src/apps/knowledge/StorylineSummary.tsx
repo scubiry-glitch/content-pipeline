@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { storiesApi, type StoryContext, type StorySummary, type SummaryEvidence } from './storiesApi';
 import { Pending, useRead } from './useKnowledgeRead';
-import { nodeLink } from './NodePages';
+import { nodeLink } from '../../shared/appLinks';
 
 const sectionTitles = {
   judgments: '判断',

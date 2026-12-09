@@ -426,6 +426,11 @@ export function MeetingDetailShell() {
 
         {/* Row 2 (mobile only): A/B/C tab switcher */}
         {isMobile && viewTabsRow}
+        {apiDetail?.analysis?.attendanceNote && !apiDetail.analysis.participants?.length && (
+          <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ink-2)', overflowWrap: 'anywhere' }}>
+            参会说明（原文第 {apiDetail.analysis.attendanceNote.line} 行） {apiDetail.analysis.attendanceNote.text}
+          </p>
+        )}
       </header>
 
       {/* R3-A · 改动一：4 徽章 status bar — 决策质量 / 必要性 / 情绪峰 / 张力峰 */}

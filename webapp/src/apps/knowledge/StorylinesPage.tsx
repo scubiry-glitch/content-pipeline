@@ -20,6 +20,7 @@ import {
   type Detail as RichStorylineDetail,
   type StoryContext,
   type StreamEvent,
+  type StorylineStagesStep,
 } from './storiesApi';
 import { StorylineDetailView } from './StorylineDetailView';
 import {
@@ -486,6 +487,9 @@ export function StorylineDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [showInfographic, setShowInfographic] = useState(false);
+  const [stagesBusy, setStagesBusy] = useState(false);
+  const [stagesNote, setStagesNote] = useState<string | null>(null);
+  const [modelStages, setModelStages] = useState<StorylineStagesStep[] | null>(null);
 
   const scopeId = params.get('scopeId') || undefined;
   const storyCtx: StoryContext | null = useMemo(
@@ -505,6 +509,8 @@ export function StorylineDetailPage() {
         if (cancelled) return;
         setDetail(res.data);
         setMeta(res.meta);
+        setModelStages(null);
+        setStagesNote(null);
         // 并发读取目标、因果、共识与 /detail 完整分析（局部失败安全降级）
         knowledgeApi.getStorylineGoal(id).then((g) => { if (!cancelled) setGoal(g.goal); }).catch(() => {});
         if (storyCtx) {
@@ -574,6 +580,32 @@ export function StorylineDetailPage() {
       setFeedback(`移出成员失败：${e?.message ?? String(e)}`);
     } finally {
       setRemovingKey(null);
+    }
+  };
+
+  // AI 命名阶段：POST /stages（走 summary 任务配额与缓存；失败时保留确定性命名）
+  const handleNameStages = async () => {
+    if (!storyCtx || !id || stagesBusy) return;
+    setStagesBusy(true);
+    setStagesNote(null);
+    try {
+      const view = (await storiesApi.stages(storyCtx, id, 'POST')).data;
+      if (view.status === 'generated' || view.status === 'cached') {
+        setModelStages(view.steps);
+        setStagesNote(view.status === 'cached' ? '已重放缓存的 AI 命名（0 次模型调用）。' : 'AI 命名已生成。');
+      } else if (view.status === 'disabled') {
+        setStagesNote('模型命名未开启：需管理员在工作区设置中开启 summary 模型任务。');
+      } else if (view.status === 'failed') {
+        setStagesNote('AI 命名失败（校验未通过或当日额度已用尽），已保留确定性命名。');
+      } else if (view.status === 'changed') {
+        setStagesNote('生成期间本线成员发生变化，请重试。');
+      } else {
+        setStagesNote('本线暂无可命名的时间阶段。');
+      }
+    } catch (e: any) {
+      setStagesNote(`AI 命名失败：${e?.message ?? String(e)}`);
+    } finally {
+      setStagesBusy(false);
     }
   };
 
@@ -647,6 +679,10 @@ export function StorylineDetailPage() {
           }
           onRemoveMember={storyCtx && (richDetail?.editable ?? true) ? handleRemoveMember : undefined}
           removingMemberKey={removingKey}
+          onNameStages={storyCtx && (richDetail?.causality?.steps?.length ?? 0) > 0 ? () => void handleNameStages() : undefined}
+          stagesBusy={stagesBusy}
+          stagesNote={stagesNote}
+          modelStages={modelStages}
         />
       )}
     </div>

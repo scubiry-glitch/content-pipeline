@@ -26,6 +26,10 @@ export interface StorylineDetailViewProps {
   onOpenNode?: (kind: string, id: string) => void;
   onOpenStoryline?: (lineKey: string) => void;
   richDetail?: RichStorylineDetail | null;
+  onNameStages?: () => void;
+  stagesBusy?: boolean;
+  stagesNote?: string | null;
+  modelStages?: { name: string; summary: string }[] | null;
   summarySlot?: React.ReactNode;
   memberAdderSlot?: React.ReactNode;
   onRemoveMember?: (kind: 'document' | 'discussion' | 'meeting_question', id: string) => void;
@@ -115,6 +119,10 @@ export function StorylineDetailView({
   onOpenNode,
   onOpenStoryline,
   richDetail,
+  onNameStages,
+  stagesBusy = false,
+  stagesNote,
+  modelStages,
   summarySlot,
   memberAdderSlot,
   onRemoveMember,
@@ -124,9 +132,7 @@ export function StorylineDetailView({
   const orderedMembers = sortStorylineMembersByTime(detail.members);
   const docMembers = orderedMembers.filter((m) => m.kind === 'document');
   const memberLookup = buildMemberLookup(detail, richDetail);
-  // 节点 id → 标题（memberLookup 以裸 id 兼索引，value 去重后建反查表）
-  const titleById = new Map<string, string>();
-  for (const m of memberLookup.values()) titleById.set(m.id, m.title || m.id);
+  const documentTitle = (id: string) => memberLookup.get(`document:${id}`)?.title ?? id;
   const richAnalysis = richDetail?.analysis ?? [];
   const fiveW2HFromRich = richAnalysis.filter((a) => Object.keys(a.fiveW2H ?? {}).length > 0);
   const consensusFromRich = richAnalysis.filter(
@@ -417,33 +423,100 @@ export function StorylineDetailView({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {(richDetail?.causality?.steps?.length ?? 0) > 0 && (
             <section style={cardStyle}>
-              <h2 style={{ fontSize: 15, margin: '0 0 12px' }}>
-                线内时间推进（{richDetail!.causality.steps.length} 个阶段）
-              </h2>
-              <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {richDetail!.causality.steps.map((step, idx) => (
-                  <li
-                    key={step.at}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  marginBottom: 12,
+                }}
+              >
+                <h2 style={{ fontSize: 15, margin: 0 }}>
+                  线内时间推进（{richDetail!.causality.steps.length} 个阶段）
+                </h2>
+                {onNameStages && (
+                  <button
+                    type="button"
+                    disabled={stagesBusy}
+                    onClick={onNameStages}
                     style={{
-                      borderLeft: '3px solid var(--kb-accent, #2563eb)',
-                      paddingLeft: 12,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6,
+                      padding: '6px 12px',
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      border: '1px solid var(--kb-accent, #2563eb)',
+                      background: 'var(--kb-accent-soft, #eff6ff)',
+                      color: 'var(--kb-accent, #1d4ed8)',
+                      cursor: stagesBusy ? 'default' : 'pointer',
                     }}
                   >
-                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--kb-ink-2, #4b5563)' }}>
-                      第 {idx + 1} 阶段 · {step.at.slice(0, 10)}
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      {step.eventIds.map((rawKey) => (
-                        <React.Fragment key={rawKey}>
-                          {renderNodeChip(resolveCausalNode(rawKey, memberLookup))}
-                        </React.Fragment>
-                      ))}
-                    </div>
-                  </li>
-                ))}
+                    {stagesBusy ? 'AI 命名中…' : 'AI 命名阶段'}
+                  </button>
+                )}
+              </div>
+              {stagesNote && (
+                <div
+                  role="status"
+                  style={{ fontSize: 12.5, color: 'var(--kb-ink-3, #6b7280)', marginBottom: 10 }}
+                >
+                  {stagesNote}
+                </div>
+              )}
+              <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {richDetail!.causality.steps.map((step, idx) => {
+                  const modelStep = modelStages?.[idx];
+                  const stageName = modelStep?.name ?? step.name;
+                  const stageSummary = modelStep?.summary ?? step.summary;
+                  const isModel = Boolean(modelStep) || step.model === true;
+                  return (
+                    <li
+                      key={step.at}
+                      style={{
+                        borderLeft: '3px solid var(--kb-accent, #2563eb)',
+                        paddingLeft: 12,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--kb-ink, #111827)' }}>
+                          {stageName || `第 ${idx + 1} 阶段`}
+                        </span>
+                        <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
+                          第 {idx + 1} 阶段 · {step.at.slice(0, 10)}
+                        </span>
+                        {isModel && (
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 600,
+                              padding: '1px 6px',
+                              borderRadius: 999,
+                              border: '1px solid var(--kb-accent, #2563eb)',
+                              color: 'var(--kb-accent, #1d4ed8)',
+                            }}
+                          >
+                            AI
+                          </span>
+                        )}
+                      </div>
+                      {stageSummary && (
+                        <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--kb-ink-2, #4b5563)' }}>
+                          {stageSummary}
+                        </div>
+                      )}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        {step.eventIds.map((rawKey) => (
+                          <React.Fragment key={rawKey}>
+                            {renderNodeChip(resolveCausalNode(rawKey, memberLookup))}
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    </li>
+                  );
+                })}
               </ol>
             </section>
           )}
@@ -703,10 +776,10 @@ export function StorylineDetailView({
                         onClick={() => onOpenNode('document', a.id)}
                         style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer', fontWeight: 600 }}
                       >
-                        {titleById.get(a.id) ?? a.id} ↗
+                        {documentTitle(a.id)} ↗
                       </button>
                     ) : (
-                      titleById.get(a.id) ?? a.id
+                      documentTitle(a.id)
                     )}
                   </div>
                   <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8, fontSize: 12.5 }}>
@@ -749,7 +822,7 @@ export function StorylineDetailView({
                     fontSize: 13,
                   }}
                 >
-                  <div style={{ fontWeight: 600, marginBottom: 6 }}>{titleById.get(a.id) ?? a.id}</div>
+                  <div style={{ fontWeight: 600, marginBottom: 6 }}>{documentTitle(a.id)}</div>
                   {a.consensus.length > 0 && (
                     <div style={{ marginBottom: 4 }}>
                       <strong style={{ color: 'var(--kb-sage, #166534)' }}>共识：</strong>
@@ -803,7 +876,7 @@ export function StorylineDetailView({
                     fontSize: 13,
                   }}
                 >
-                  <div style={{ fontWeight: 600, marginBottom: 6 }}>{titleById.get(a.id) ?? a.id}</div>
+                  <div style={{ fontWeight: 600, marginBottom: 6 }}>{documentTitle(a.id)}</div>
                   <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 5 }}>
                     {a.claims.map((c, idx) => (
                       <li key={idx}>

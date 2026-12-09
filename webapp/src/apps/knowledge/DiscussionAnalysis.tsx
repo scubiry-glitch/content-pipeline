@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { knowledgeRequest } from './knowledgeApi';
 import { useBoard, tierLabel, type BoardContext } from './OperationsControls';
 import { Pending } from './useKnowledgeRead';
-import { nodeLink } from './NodePages';
+import { nodeLink } from '../../shared/appLinks';
 
 type Group = 'decisions' | 'goals' | 'agreements' | 'divergences' | 'tensions';
 type Evidence = {

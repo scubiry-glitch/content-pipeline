@@ -66,7 +66,7 @@ export function GoalBoardPanel({
           )}
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <Link to="/knowledge/storylines" style={{ fontSize: 12, color: '#93c5fd', textDecoration: 'none' }}>
+          <Link to="/kb/storylines" style={{ fontSize: 12, color: '#93c5fd', textDecoration: 'none' }}>
             进入故事线 →
           </Link>
           <button
@@ -81,7 +81,7 @@ export function GoalBoardPanel({
 
       {!collapsed && (
         <div style={{ marginTop: 12 }}>
-          <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
             {[
               { id: 'goals' as const, label: `目标看板 (${data?.goalBoard.length ?? 0})` },
               { id: 'tensions' as const, label: `未解高张力 (${data?.unresolvedTensions.length ?? 0})` },
@@ -113,7 +113,7 @@ export function GoalBoardPanel({
             data.goalBoard.length === 0 ? (
               <div style={{ fontSize: 12, color: 'rgba(244,238,225,0.55)' }}>当前工作区暂无故事线目标记录。</div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))', gap: 10 }}>
                 {data.goalBoard.slice(0, 12).map((g) => (
                   <div
                     key={g.lineKey}
@@ -127,7 +127,7 @@ export function GoalBoardPanel({
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
                       <Link
-                        to={`/knowledge/storylines/${encodeURIComponent(g.lineKey)}`}
+                        to={`/kb/storylines/${encodeURIComponent(g.lineKey)}`}
                         style={{ color: '#f4eee1', fontWeight: 600, textDecoration: 'none' }}
                       >
                         {g.label}

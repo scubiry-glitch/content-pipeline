@@ -65,7 +65,7 @@ export function unresolvedReviewLink(): string {
 
 /** App 2 图谱树与生长诊断（ADR-006 A3.3）。 */
 export function knowledgeGraphLink(diag?: string): string {
-  return diag ? `/knowledge/graph?diag=${encodeURIComponent(diag)}` : '/knowledge/graph';
+  return diag ? `/kb/graph?diag=${encodeURIComponent(diag)}` : '/kb/graph';
 }
 
 /** App 2 透视矩阵（ADR-006 A3.2）。可传入行列维度或 preset=capability-matrix。 */
@@ -76,7 +76,7 @@ export function knowledgePivotLink(opts?: { row?: string; col?: string; preset?:
   if (opts?.col) q.set('col', opts.col);
   if (opts?.source) q.set('source', opts.source);
   const qs = q.toString();
-  return `/knowledge/pivot${qs ? `?${qs}` : ''}`;
+  return `/kb/pivot${qs ? `?${qs}` : ''}`;
 }
 
 /** App 2 能力 × 项目矩阵（ADR-006 P4.5，已收敛为透视矩阵预设）。projectScopeId 来自 App 1 的 project scope，用于定位列。 */
@@ -86,7 +86,7 @@ export function knowledgeMatrixLink(opts?: { projectScopeId?: string | null; pro
   if (key) q.set('project', key);
   if (opts?.capabilityId) q.set('capability', opts.capabilityId);
   const qs = q.toString();
-  return `/knowledge/matrix${qs ? `?${qs}` : ''}`;
+  return `/kb/matrix${qs ? `?${qs}` : ''}`;
 }
 
 /** App 1 项目轴（按 scope 定位），App 2 → App 1 回跳用。 */
@@ -101,7 +101,7 @@ export function ceoPlanningLink(): string {
 export function nodeLink(id: string, kind: 'document' | 'discussion' | 'meeting_question', scopeId?: string) {
   const q = new URLSearchParams({ kind });
   if (scopeId) q.set('scopeId', scopeId);
-  return '/knowledge/nodes/' + encodeURIComponent(id) + '?' + q;
+  return '/kb/nodes/' + encodeURIComponent(id) + '?' + q;
 }
 
 export function storyLink(key: string, ctx: { scopeId?: string; source?: string }, listQuery = '') {
@@ -109,5 +109,5 @@ export function storyLink(key: string, ctx: { scopeId?: string; source?: string 
   q.delete('tab');
   if (ctx.scopeId) q.set('scopeId', ctx.scopeId);
   if (ctx.source) q.set('source', ctx.source);
-  return '/knowledge/storylines/' + encodeURIComponent(key) + (q.size ? '?' + q : '');
+  return '/kb/storylines/' + encodeURIComponent(key) + (q.size ? '?' + q : '');
 }

@@ -2,6 +2,7 @@ import { makeLaneResolver, type ReviewedName } from '../../../../api/src/modules
 import type { Participant } from './_fixtures';
 
 export { makeLaneResolver };
+export { tensionSpeakerRefs } from '../../../../api/src/modules/meeting-notes/review/participantLane';
 export type { ReviewedName };
 
 type RosterPerson = { name: string; id?: string; role?: string; initials?: string; tone?: string; speakingPct?: number };
