@@ -154,9 +154,10 @@ it('preserves legacy project focus, holes, drilldown and links in both orientati
   expect(urls[0].searchParams.get('workspaceId')).toBe('ws-a');
   expect(header?.findByType('a').props.href).toContain('p');
   expect(total()).toBe('4');
-  expect(root.root.findByType('tbody').findAllByType('tr')).toHaveLength(2);
-  await act(async () => byLabel('隐藏零值').props.onChange({ target: { checked: true } }));
+  // 默认隐藏零值行列：归档（0 证据）整行不出现，取消勾选后恢复
   expect(root.root.findByType('tbody').findAllByType('tr')).toHaveLength(1);
+  await act(async () => byLabel('隐藏零值').props.onChange({ target: { checked: false } }));
+  expect(root.root.findByType('tbody').findAllByType('tr')).toHaveLength(2);
   await click('检索 × 一组：2 份');
   expect(urls.at(-1)!.searchParams.get('workspaceId')).toBe('ws-a');
   expect(urls.at(-1)!.searchParams.get('capabilityId')).toBe('c1');
