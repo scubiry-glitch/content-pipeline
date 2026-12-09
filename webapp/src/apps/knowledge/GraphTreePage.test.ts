@@ -128,4 +128,33 @@ describe('A3.3 GraphTreeView 组件渲染', () => {
     expect(html).toContain('移领域');
     expect(html).toContain('移线');
   });
+
+  it('行内只留异常信号：去掉评分与达标文案，机会/状态档不再行内渲染', () => {
+    const graph = sampleGraph();
+    const tree = buildKnowledgeGraphTree(graph, { diagnostic: 'all', query: '' });
+    const html = renderToStaticMarkup(
+      React.createElement(GraphTreeView, {
+        graph,
+        tree,
+        activeDiagnostic: 'all',
+        onSelectDiagnostic: () => {},
+        onRenameSubject: () => {},
+        onMoveSubjectDomain: () => {},
+        onMoveStoryline: () => {},
+      }),
+    );
+
+    // 异常档仍行内可见
+    expect(html).toContain('脏归属');
+    expect(html).toContain('待补厚');
+    // 评分与达标文案已删除
+    expect(html).not.toContain('分 4.3');
+    expect(html).not.toContain('分 2.7');
+    expect(html).not.toContain('内容达标');
+    // 机会/状态档只出现在筛选条，不再进行内渲染
+    const rowHtml = html.slice(html.indexOf('江苏银行支付通道合作'));
+    expect(rowHtml).not.toContain('可升级 OKR');
+    expect(rowHtml).not.toContain('活跃');
+    expect(rowHtml).not.toContain('新芽');
+  });
 });

@@ -1,7 +1,8 @@
 // webapp/src/apps/knowledge/GraphTreeView.tsx
 // 纯展示层：8 类生长诊断条 + 领域/主体/故事线层级树 + 改主体/移领域/移线触发按钮
-import React from 'react';
+import React, { useState } from 'react';
 import type { GraphMember } from './graphApi';
+import { inlineFlags } from './graphDiagnostics';
 import {
   DIAGNOSTIC_BY_KEY,
   DIAGNOSTIC_LIST,
@@ -67,6 +68,12 @@ export function GraphTreeView({
   onOpenNode,
 }: GraphTreeViewProps) {
   const topicLabels = new Map(graph.topics.map((t) => [t.id, t.label]));
+
+  // 动作按钮默认淡出（opacity 0.25，仍可点按），行 hover 或键盘聚焦时才完全显形
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const revealed = (key: string) => hovered === key || focused === key;
+  const actionBtn = (key: string): React.CSSProperties => ({ ...btnStyle, opacity: revealed(key) ? 1 : 0.25 });
 
   return (
     <div>
@@ -165,17 +172,23 @@ export function GraphTreeView({
                     key={subject.id}
                     style={{ borderLeft: '3px solid var(--kb-accent-soft, #dbeafe)', paddingLeft: 12 }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                    <div
+                      onMouseEnter={() => setHovered(`subject:${subject.id}`)}
+                      onMouseLeave={() => setHovered(null)}
+                      onFocus={() => setFocused(`subject:${subject.id}`)}
+                      onBlur={() => setFocused(null)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}
+                    >
                       <span style={{ fontWeight: 600, fontSize: 14 }}>{subject.name}</span>
                       <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>({subject.lines.length} 条线)</span>
                       {!subject.unassigned && (
                         <>
-                          <button type="button" style={btnStyle} onClick={() => onRenameSubject(subject)}>
+                          <button type="button" style={actionBtn(`subject:${subject.id}`)} onClick={() => onRenameSubject(subject)}>
                             改主体
                           </button>
                           <button
                             type="button"
-                            style={btnStyle}
+                            style={actionBtn(`subject:${subject.id}`)}
                             onClick={() => onMoveSubjectDomain(subject, domain.id)}
                           >
                             移领域
@@ -190,6 +203,10 @@ export function GraphTreeView({
                         return (
                           <li
                             key={line.key}
+                            onMouseEnter={() => setHovered(`line:${line.key}`)}
+                            onMouseLeave={() => setHovered(null)}
+                            onFocus={() => setFocused(`line:${line.key}`)}
+                            onBlur={() => setFocused(null)}
                             style={{
                               display: 'flex',
                               flexDirection: 'column',
@@ -219,9 +236,8 @@ export function GraphTreeView({
                                     议题：{topicLabels.get(line.topicId)}
                                   </span>
                                 )}
-                                {line.flags.map((f) => {
-                                  const def = DIAGNOSTIC_BY_KEY[f];
-                                  const t = TONE_STYLE[def.tone];
+                                {inlineFlags(line).map((f) => {
+                                  const t = TONE_STYLE.warn;
                                   return (
                                     <span
                                       key={f}
@@ -234,7 +250,7 @@ export function GraphTreeView({
                                         border: `1px solid ${t.bd}`,
                                       }}
                                     >
-                                      {def.label}
+                                      {DIAGNOSTIC_BY_KEY[f].label}
                                     </span>
                                   );
                                 })}
@@ -242,19 +258,31 @@ export function GraphTreeView({
 
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
                                 <span>{line.memberCount} 份证据</span>
-                                <span>分 {line.signal.score5.toFixed(1)}</span>
-                                <span>{line.content.qualified ? '内容达标' : '待补厚'}</span>
+                                {!line.content.qualified && (
+                                  <span
+                                    style={{
+                                      fontSize: 11,
+                                      padding: '1px 6px',
+                                      borderRadius: 999,
+                                      background: TONE_STYLE.warn.bg,
+                                      color: TONE_STYLE.warn.fg,
+                                      border: `1px solid ${TONE_STYLE.warn.bd}`,
+                                    }}
+                                  >
+                                    待补厚
+                                  </span>
+                                )}
                                 {onToggleLineMembers && (
-                                  <button type="button" style={btnStyle} onClick={() => onToggleLineMembers(line.key)}>
+                                  <button type="button" style={actionBtn(`line:${line.key}`)} onClick={() => onToggleLineMembers(line.key)}>
                                     {expanded ? '收起证据' : '展开证据'}
                                   </button>
                                 )}
                                 {onMoveStorylineSubject && graph.subjects.length > 0 && (
-                                  <button type="button" style={btnStyle} onClick={() => onMoveStorylineSubject(line)}>
+                                  <button type="button" style={actionBtn(`line:${line.key}`)} onClick={() => onMoveStorylineSubject(line)}>
                                     移到主体
                                   </button>
                                 )}
-                                <button type="button" style={btnStyle} onClick={() => onMoveStoryline(line)}>
+                                <button type="button" style={actionBtn(`line:${line.key}`)} onClick={() => onMoveStoryline(line)}>
                                   移线
                                 </button>
                               </div>
