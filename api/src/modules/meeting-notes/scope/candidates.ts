@@ -63,7 +63,7 @@ export async function refreshCandidates(
         { responseFormat: 'json', temperature: 0, maxTokens: 600 },
       );
       const extracted = names
-        .parse(JSON.parse(raw).names)
+        .parse(JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')).names)
         .filter((n) => row.sample.includes(n.name));
       await tx(ws, (db) =>
         db.query(
