@@ -1181,3 +1181,14 @@
     height: 108px;
   }
 }
+
+/* 文档节点等表格：窄屏改为卡片——首列（标题）独占一行，其余列作为标签排在下一行 */
+@media (max-width: 700px) {
+  .kb-card-table, .kb-card-table tbody { display: block; }
+  .kb-card-table thead { display: none; }
+  .kb-card-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 12px; }
+  .kb-card-table td { display: block; padding: 0 !important; font-size: 12px; }
+  .kb-card-table td:first-child { flex: 1 0 100%; font-size: 14px; overflow-wrap: anywhere; }
+  .kb-card-table td:last-child { margin-left: auto; text-align: right; }
+  .kb-card-table td.kb-card-wide { flex: 1 0 100%; overflow-wrap: anywhere; }
+}

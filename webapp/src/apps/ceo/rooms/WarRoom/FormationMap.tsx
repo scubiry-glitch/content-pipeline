@@ -164,6 +164,23 @@ export function FormationMap() {
     return { displayNodes: adapted.nodes, displayLines: adapted.lines };
   }, [forceMock, api]);
 
+  // 按节点实际分布收紧 viewBox：节点少时不再缩在 600×500 画布中央一小块（手机上尤其明显）
+  const viewBox = useMemo(() => {
+    if (displayNodes.length === 0) return '0 0 600 500';
+    const PAD_X = 48; // 留给角色/姓名文字的横向余量
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of displayNodes) {
+      minX = Math.min(minX, n.cx - n.r - PAD_X);
+      maxX = Math.max(maxX, n.cx + n.r + PAD_X);
+      minY = Math.min(minY, n.cy - n.r - 22);
+      maxY = Math.max(maxY, n.variant === 'self' ? n.cy + 52 : n.cy + n.r + 10);
+    }
+    // 保底尺寸，避免单节点时被放得过大
+    const w = Math.max(maxX - minX, 280), h = Math.max(maxY - minY, 220);
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    return `${Math.round(cx - w / 2)} ${Math.round(cy - h / 2)} ${Math.round(w)} ${Math.round(h)}`;
+  }, [displayNodes]);
+
   if (displayNodes.length === 0) {
     return <EmptyHint style={{ minHeight: 360, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{api ? '暂无团队阵型，请先生成阵型分析' : '加载中…'}</EmptyHint>;
   }
@@ -179,7 +196,7 @@ export function FormationMap() {
           padding: 12,
         }}
       >
-        <svg viewBox="0 0 600 500" style={{ width: '100%', height: 480 }}>
+        <svg viewBox={viewBox} style={{ display: 'block', width: '100%', height: 'auto', maxHeight: 480 }}>
           <circle cx="300" cy="250" r="40" fill="none" stroke="rgba(214,69,69,0.18)" strokeDasharray="2 4" />
           <circle cx="300" cy="250" r="120" fill="none" stroke="rgba(214,69,69,0.12)" strokeDasharray="2 6" />
           <circle cx="300" cy="250" r="200" fill="none" stroke="rgba(214,69,69,0.08)" strokeDasharray="2 8" />

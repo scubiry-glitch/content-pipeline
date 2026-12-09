@@ -432,7 +432,7 @@ function Verdict({ cards }: { cards: AtlasData['dangerBoard'] }) {
     return <Placeholder>当前无高风险项目，暂无处置建议</Placeholder>;
   }
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 12 }}>
       {top.map((c) => {
         const verdict =
           c.riskScore >= 0.75

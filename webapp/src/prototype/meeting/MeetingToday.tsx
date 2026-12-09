@@ -125,7 +125,7 @@ export function MeetingToday() {
   }, [forceMock]);
 
   return (
-    <div style={{ padding: '40px 48px 60px', maxWidth: 1100 }}>
+    <div className="mn-today" style={{ padding: '40px 48px 60px', maxWidth: 1100 }}>
       <div style={{
         display: 'flex', alignItems: 'baseline', gap: 10, fontFamily: 'var(--mono)', fontSize: 11,
         color: 'var(--ink-3)', letterSpacing: '0.14em', textTransform: 'uppercase',
@@ -180,7 +180,7 @@ export function MeetingToday() {
           <span>近期待跟进 · 承诺 + 验证点</span>
           {statsIsMock && <MockBadge />}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+        <div className="mn-today-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
           {[
             {
               l: '待验证承诺', v: stats.commitments.total,

@@ -18,3 +18,38 @@
   .ceo-room-panels, .ceo-findings-grid { grid-template-columns: minmax(0,1fr); }
 }
 .ceo-evidence a { color: inherit; padding: 3px 8px; border: 1px solid color-mix(in srgb, currentColor 32%, transparent); border-radius: 4px; max-width: 100%; overflow-wrap: anywhere; }
+
+/* ── 房间通用移动端布局（Boardroom / Tower / War Room / Situation；Compass 见 compass.css） ── */
+@media (max-width: 800px) {
+  .ceo-room > header { flex-wrap: wrap; gap: 8px; padding: 12px 14px !important; }
+  .ceo-room > header { position: static !important; }
+  .ceo-room > header > div:first-child { flex: 1 1 0; min-width: 0; }
+  .ceo-room > header > button { margin-left: auto; flex-shrink: 0; white-space: nowrap; }
+  .ceo-room > main { padding: 16px 12px 32px !important; grid-template-columns: minmax(0,1fr) !important; }
+  .ceo-room-block { padding: 16px 14px !important; min-width: 0; min-height: 0 !important; grid-row: auto !important; }
+  /* 面板标题行：编号 / 标题 / 元信息 纵向堆叠，避免 flex:1 标题被挤成一字一行 */
+  .ceo-room-block > div:first-child,
+  .compass-block > div:first-child { flex-direction: column; align-items: flex-start !important; gap: 4px !important; }
+  .ceo-room-block > div:first-child > *,
+  .compass-block > div:first-child > * { flex: none !important; max-width: 100%; }
+  /* 看板：手机上改为横向滑动的列，每列约 80% 屏宽，可吸附 */
+  .ceo-kanban-cols { grid-template-columns: none !important; grid-auto-flow: column; grid-auto-columns: 80%; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
+  .ceo-kanban-cols > * { scroll-snap-align: start; min-width: 0; }
+  .ceo-stack-mobile { grid-template-columns: minmax(0,1fr) !important; }
+  /* 表格 → 卡片：第 2 列（正文）占满首行，其余列作为标签排在下一行 */
+  .ceo-card-table, .ceo-card-table tbody { display: block; }
+  .ceo-card-table thead { display: none; }
+  .ceo-card-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+  .ceo-card-table td { display: block; padding: 0 !important; border: 0 !important; white-space: nowrap; }
+  .ceo-card-table td:nth-child(2) { order: -1; flex: 1 0 100%; white-space: normal; line-height: 1.55; }
+}
+@media (max-width: 600px) {
+  .ceo-room > header > div:nth-child(2) { order: 1; flex: 1 0 100% !important; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 !important; text-align: left !important; }
+  .ceo-room > header > div:nth-child(2) span { margin-left: 0 !important; }
+  .ceo-room > header > button { padding: 5px 10px !important; letter-spacing: 0.08em !important; }
+}
+
+/* 阳台：长段落在手机上居中难读，改为左对齐 */
+@media (max-width: 600px) {
+  .balcony-main section[aria-label="每周反思提示"] { text-align: left; }
+}

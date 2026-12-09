@@ -266,6 +266,7 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
       )}
 
       <div
+        className="ceo-kanban-cols"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(4, 1fr)',
@@ -391,7 +392,7 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
                         disabled={busyId === c.id}
                         onClick={() => void handleTriage(c.id!, 'done')}
                         title="标记办结"
-                        style={{ padding: '1px 5px', fontSize: 10, borderRadius: 3, border: '1px solid rgba(95,163,158,0.45)', background: 'rgba(95,163,158,0.12)', color: '#7FD6A0', cursor: 'pointer' }}
+                        style={{ padding: '1px 5px', fontSize: 10, borderRadius: 3, whiteSpace: 'nowrap', border: '1px solid rgba(95,163,158,0.45)', background: 'rgba(95,163,158,0.12)', color: '#7FD6A0', cursor: 'pointer' }}
                       >
                         ✓办结
                       </button>
@@ -401,7 +402,7 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
                           disabled={busyId === c.id}
                           onClick={() => void handleTriage(c.id!, 'due7')}
                           title="补设 7 天后为截止日"
-                          style={{ padding: '1px 5px', fontSize: 10, borderRadius: 3, border: '1px solid rgba(196,155,77,0.45)', background: 'transparent', color: '#FFD9A0', cursor: 'pointer' }}
+                          style={{ padding: '1px 5px', fontSize: 10, borderRadius: 3, whiteSpace: 'nowrap', border: '1px solid rgba(196,155,77,0.45)', background: 'transparent', color: '#FFD9A0', cursor: 'pointer' }}
                         >
                           +7天
                         </button>
@@ -411,7 +412,7 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
                         disabled={busyId === c.id}
                         onClick={() => void handleTriage(c.id!, 'cancelled')}
                         title="标记作废/无需跟进"
-                        style={{ padding: '1px 5px', fontSize: 10, borderRadius: 3, border: '1px solid rgba(196,106,80,0.4)', background: 'transparent', color: 'rgba(232,239,242,0.6)', cursor: 'pointer' }}
+                        style={{ padding: '1px 5px', fontSize: 10, borderRadius: 3, whiteSpace: 'nowrap', border: '1px solid rgba(196,106,80,0.4)', background: 'transparent', color: 'rgba(232,239,242,0.6)', cursor: 'pointer' }}
                       >
                         ×作废
                       </button>

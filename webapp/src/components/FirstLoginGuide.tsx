@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 
-const STORAGE_KEY = 'cp.welcome.dismissed';
 const OPEN_EVENT = 'cp:open-welcome';
 
 /** 给其他组件 (例如顶栏下拉菜单) 用的: 唤起欢迎引导 */
@@ -11,47 +10,39 @@ export function openWelcomeGuide() {
 }
 
 /**
- * 首次登录引导:
- * - 用户改完初始密码 (mustChangePassword: false) 后, 在主界面 sticky 顶部显示一次
+ * 入门引导（不再自动弹出）:
+ * - 只从固定入口唤起：各壳右上角工作区胶囊 (WorkspacePill) → "入门引导"，
+ *   或主站顶栏工作区菜单 (WorkspaceSwitcher) → "查看入门引导"（派发 cp:open-welcome 事件）
+ * - 以浮层卡片显示在右上角，不占文档流、不推挤页面内容；点 ✕ / 遮罩 / 任一按钮即关闭
  * - 引导用户进 /settings/workspaces 验证默认 ws / 进 /admin/users 创建团队成员
- * - 关闭后写 localStorage, 默认登录不再弹出
- * - 用户随时可在 顶栏下拉菜单 → "查看入门引导" 重新唤起 (派发 cp:open-welcome 事件)
  */
 export function FirstLoginGuide() {
   const { user, currentWorkspace } = useAuth();
   const navigate = useNavigate();
-  const [dismissed, setDismissed] = useState(true); // 默认关 (避免闪现)
-  const [forceOpen, setForceOpen] = useState(false);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (!user) return;
-    // 仅在 mustChangePassword=false (改完密) 时考虑展示
-    if (user.mustChangePassword) return;
-    const key = `${STORAGE_KEY}:${user.id}`;
-    setDismissed(localStorage.getItem(key) === '1');
-  }, [user]);
-
-  // 监听菜单触发的"重新唤起"
-  useEffect(() => {
-    const handler = () => {
-      setForceOpen(true);
-      setDismissed(false);
-    };
+    const handler = () => setOpen(true);
     window.addEventListener(OPEN_EVENT, handler);
     return () => window.removeEventListener(OPEN_EVENT, handler);
   }, []);
 
-  if (!user || user.mustChangePassword) return null;
-  if (!forceOpen && dismissed) return null;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
 
-  const dismiss = () => {
-    localStorage.setItem(`${STORAGE_KEY}:${user.id}`, '1');
-    setDismissed(true);
-    setForceOpen(false);
-  };
+  if (!user || user.mustChangePassword || !open) return null;
+
+  const dismiss = () => setOpen(false);
+  const go = (path: string) => { setOpen(false); navigate(path); };
 
   return (
-    <div style={bannerStyle}>
+    <>
+    <div style={backdropStyle} onClick={dismiss} aria-hidden="true" />
+    <div style={bannerStyle} role="dialog" aria-label="入门引导">
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flex: 1 }}>
         <div style={iconStyle}>👋</div>
         <div style={{ flex: 1 }}>
@@ -65,30 +56,39 @@ export function FirstLoginGuide() {
             建议接下来:
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-            <button onClick={() => navigate('/settings/workspaces')} style={primaryBtn}>
+            <button onClick={() => go('/settings/workspaces')} style={primaryBtn}>
               管理工作区
             </button>
             {user.isSuperAdmin && (
               <>
-                <button onClick={() => navigate('/admin/users')} style={ghostBtn}>
+                <button onClick={() => go('/admin/users')} style={ghostBtn}>
                   创建团队成员
                 </button>
-                <button onClick={() => navigate('/admin/audit')} style={ghostBtn}>
+                <button onClick={() => go('/admin/audit')} style={ghostBtn}>
                   查看审计日志
                 </button>
               </>
             )}
-            <button onClick={() => navigate('/')} style={ghostBtn}>开始用</button>
+            <button onClick={() => go('/')} style={ghostBtn}>开始用</button>
           </div>
         </div>
-        <button onClick={dismiss} style={closeBtn} title="不再显示">✕</button>
+        <button onClick={dismiss} style={closeBtn} title="关闭">✕</button>
       </div>
     </div>
+    </>
   );
 }
 
+const backdropStyle: React.CSSProperties = {
+  position: 'fixed', inset: 0, zIndex: 9998, background: 'rgba(15,23,42,0.18)',
+};
 const bannerStyle: React.CSSProperties = {
-  margin: '12px 16px 0',
+  position: 'fixed',
+  top: 12,
+  right: 12,
+  zIndex: 9999,
+  width: 'min(440px, calc(100vw - 24px))',
+  boxShadow: '0 12px 32px rgba(15,23,42,0.18)',
   padding: '14px 16px',
   background: 'linear-gradient(135deg, #eff6ff 0%, #ede9fe 100%)',
   border: '1px solid #c7d2fe',

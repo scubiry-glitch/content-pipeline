@@ -77,11 +77,11 @@ export function RoomsChallengesStrip({
         background: 'rgba(217,184,142,0.04)',
         border: '1px solid rgba(217,184,142,0.2)',
         borderRadius: 12,
-        padding: '14px 18px',
+        padding: 'clamp(12px, 3vw, 14px) clamp(12px, 3vw, 18px)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: collapsed ? 0 : 12 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: collapsed ? 0 : 12 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 10px', minWidth: 0 }}>
           <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: '#F4EEE1' }}>
             来自六个房间的待决挑战（{rooms.length} 室）
           </h2>
@@ -92,14 +92,14 @@ export function RoomsChallengesStrip({
         <button
           type="button"
           onClick={() => setCollapsed((v) => !v)}
-          style={{ border: 'none', background: 'transparent', color: '#D9B88E', fontSize: 12, cursor: 'pointer' }}
+          style={{ border: 'none', background: 'transparent', color: '#D9B88E', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
         >
           {collapsed ? '展开 ▾' : '收起 ▴'}
         </button>
       </div>
 
       {!collapsed && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: 10 }}>
           {rooms.map((r) => {
             const meta = ROOM_META[r.room] ?? { label: r.room, icon: '•', tone: '#D9B88E' };
             const key = r.rowId ? `manual:${r.rowId}` : '';

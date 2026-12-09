@@ -362,7 +362,7 @@ function QueueView() {
         {isMock && <MockBadge />}
         <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>每 5 秒轮询 · listRuns</span>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10, marginBottom: 18 }}>
+      <div className="gc-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10, marginBottom: 18 }}>
         {[
           { l: 'running',                 v: String(counts.running),  c: 'var(--teal)' },
           { l: 'queued',                  v: String(counts.queued),   c: 'var(--amber)' },
@@ -381,9 +381,9 @@ function QueueView() {
         ))}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+      <div className="gc-filterbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <SectionLabel>所有任务 · 近 48 小时</SectionLabel>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 11.5 }}>
+        <div className="gc-filters" style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 11.5 }}>
           {/* 模块筛选：mn 会议分析 / ceo / 全部 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ color: 'var(--ink-3)' }}>模块</span>
@@ -472,7 +472,7 @@ function QueueView() {
           }
           return (
             <div key={r.id}>
-            <div style={{
+            <div className="gc-run-row" style={{
               padding: '14px 18px', display: 'grid',
               gridTemplateColumns: '90px 1fr 180px 160px 180px 60px',
               gap: 14, alignItems: 'center',
@@ -703,7 +703,7 @@ function QueueView() {
                         }
                       }
                       return (
-                        <div key={sdId} style={{
+                        <div key={sdId} className="gc-stack" style={{
                           display: 'grid', gridTemplateColumns: '180px 1fr 220px',
                           gap: 12, alignItems: 'center',
                           fontSize: 11.5,
@@ -854,7 +854,7 @@ function VersionsView() {
   }, [sel, forceMock]);
   const navigate = useNavigate();
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 22 }}>
+    <div className="gc-stack" style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 22 }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
           <SectionLabel>版本列表</SectionLabel>
@@ -962,7 +962,7 @@ function VersionsView() {
             ))}
           </div>
           {diffRows.map((row, i) => (
-            <div key={i} style={{
+            <div key={i} className="gc-diff-row" style={{
               display: 'grid', gridTemplateColumns: '220px 1fr 1fr 80px', gap: 0, alignItems: 'center',
               padding: '12px 16px', borderTop: '1px solid var(--line-2)',
             }}>
@@ -1071,7 +1071,7 @@ function DirtyProjectsCard() {
       </div>
       <div style={{ display: 'grid', gap: 6 }}>
         {items.map((row) => (
-          <div key={row.id} style={{
+          <div key={row.id} className="gc-row-wrap" style={{
             display: 'grid', gridTemplateColumns: '180px 1fr 100px 80px',
             gap: 12, alignItems: 'center', padding: '8px 10px',
             background: 'var(--paper)', borderRadius: 5, border: '1px solid var(--line-2)',
@@ -1175,7 +1175,7 @@ function ScheduleView() {
       </div>
       <div style={{ border: '1px solid var(--line-2)', borderRadius: 8, overflow: 'hidden', background: 'var(--paper-2)' }}>
         {rows.map((s, i) => (
-          <div key={s.id} style={{
+          <div key={s.id} className="gc-row-wrap" style={{
             display: 'grid', gridTemplateColumns: '44px 1fr 1fr 180px 80px',
             gap: 16, alignItems: 'center', padding: '14px 18px',
             borderTop: i === 0 ? 'none' : '1px solid var(--line-2)',
@@ -1218,7 +1218,7 @@ function ScheduleView() {
 
       <div style={{ marginTop: 22, padding: '18px 22px', background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 8 }}>
         <SectionLabel>默认触发策略</SectionLabel>
-        <div style={{ marginTop: 8, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+        <div className="gc-stack" style={{ marginTop: 8, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
           {[
             { k: 'project 层', v: '仅标 dirty', sub: '绑/解绑会议只标 dirty · 不自动重算 · 用户从顶部「待重算」卡主动触发（4-28 后改）' },
             { k: 'library 层', v: '手动为主', sub: '默认不自动 · 通过按钮或月度定时任务触发' },
@@ -1355,7 +1355,7 @@ function WikiView() {
         )}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, marginBottom: 18 }}>
+      <div className="gc-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, marginBottom: 18 }}>
         {[
           { l: '总数',           v: String(rows.length),       c: 'var(--ink)' },
           { l: '已生成 wiki',    v: String(generated.length),  c: 'var(--accent)' },
@@ -1508,7 +1508,7 @@ export function GenerationCenter() {
       width: '100%', height: '100%', background: 'var(--paper)', color: 'var(--ink)',
       display: 'flex', flexDirection: 'column', overflow: 'hidden', fontFamily: 'var(--sans)',
     }}>
-      <header style={{ padding: '28px 36px 0', borderBottom: '1px solid var(--line-2)' }}>
+      <header className="gc-header" style={{ padding: '28px 36px 0', borderBottom: '1px solid var(--line-2)' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
           <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: 28, margin: 0, letterSpacing: '-0.01em' }}>
             生成中心
@@ -1518,7 +1518,7 @@ export function GenerationCenter() {
         <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 6, maxWidth: 820, lineHeight: 1.55 }}>
           所有跨会议生成任务的统一入口。queue 看当前队列 · versions 对比历史版本 · schedule 配置定时任务 · wiki 批量入队 claude-cli 生成。
         </div>
-        <div style={{ display: 'flex', gap: 2, marginTop: 18 }}>
+        <div className="gc-tabs" style={{ display: 'flex', gap: 2, marginTop: 18 }}>
           {[
             { id: 'queue' as const,    label: '队列 · Queue',       count: MOCK_RUNS.filter(r => r.state !== 'done' && r.state !== 'failed').length },
             { id: 'versions' as const, label: '历史版本 · Versions', count: MOCK_VERSIONS.length },
@@ -1532,7 +1532,7 @@ export function GenerationCenter() {
                 borderBottom: active ? '2px solid var(--accent)' : '2px solid transparent',
                 color: active ? 'var(--ink)' : 'var(--ink-3)', fontSize: 13,
                 fontWeight: active ? 600 : 500, fontFamily: 'var(--sans)',
-                display: 'flex', alignItems: 'center', gap: 7,
+                display: 'flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap', flexShrink: 0,
               }}>
                 {t.label}
                 <MonoMeta style={{ fontSize: 9.5 }}>{t.count}</MonoMeta>
@@ -1541,7 +1541,7 @@ export function GenerationCenter() {
           })}
         </div>
       </header>
-      <div style={{ flex: 1, overflow: 'auto', padding: '22px 36px 32px' }}>
+      <div className="gc-body" style={{ flex: 1, overflow: 'auto', padding: '22px 36px 32px' }}>
         {tab === 'queue'    && <QueueView />}
         {tab === 'versions' && <VersionsView />}
         {tab === 'schedule' && <ScheduleView />}

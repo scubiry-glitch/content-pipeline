@@ -96,6 +96,7 @@ export function SignalWall() {
   }
   return (
     <div
+      className="ceo-stack-mobile"
       style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(2, 1fr)',

@@ -215,7 +215,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
     <div
       data-testid="ceo-planning-page"
       style={{
-        padding: '24px 32px 64px',
+        padding: 'clamp(16px, 4vw, 24px) clamp(12px, 4vw, 32px) 64px',
         maxWidth: 1220,
         margin: '0 auto',
         color: '#F4EEE1',
@@ -592,7 +592,7 @@ function MiniStat({ label, value, accent }: { label: string; value: number; acce
 }
 
 const panelStyle: React.CSSProperties = {
-  padding: '18px 20px',
+  padding: 'clamp(12px, 3vw, 18px) clamp(12px, 3vw, 20px)',
   borderRadius: 12,
   border: '1px solid rgba(217,184,142,0.16)',
   background: 'rgba(255,255,255,0.025)',

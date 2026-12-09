@@ -188,12 +188,13 @@ function WorldSwitcher({ mode, onSwitch }: SwitcherProps) {
         >
           M
         </div>
+        {/* mobile: 文字整体省略，仅保留 M 徽标，给世界切换器让出宽度 */}
+        {!isMobile && (
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: isMobile ? 12 : 13, color: isEx ? '#1F1B16' : '#F3ECDD' }}>
+          <div style={{ fontWeight: 600, fontSize: 13, color: isEx ? '#1F1B16' : '#F3ECDD' }}>
             Minutes
           </div>
-          {/* mobile: 副标题省略，节省空间 */}
-          {!isMobile && (
+          {(
             <div
               style={{
                 fontSize: 10,
@@ -205,6 +206,7 @@ function WorldSwitcher({ mode, onSwitch }: SwitcherProps) {
             </div>
           )}
         </div>
+        )}
       </div>
 
       <div style={{ flex: 1, minWidth: isMobile ? 4 : 0 }} />
@@ -220,7 +222,7 @@ function WorldSwitcher({ mode, onSwitch }: SwitcherProps) {
           position: 'relative',
           display: 'flex',
           alignItems: 'center',
-          width: isMobile ? 168 : 360,
+          width: isMobile ? 132 : 360,
           height: isMobile ? 36 : 44,
           flexShrink: 0,
           borderRadius: 99,
@@ -255,38 +257,40 @@ function WorldSwitcher({ mode, onSwitch }: SwitcherProps) {
 
         <div
           style={{
-            padding: '0 16px 0 18px',
+            padding: isMobile ? '0 8px 0 10px' : '0 16px 0 18px',
             display: 'flex',
             alignItems: 'center',
-            gap: 8,
             color: isEx ? '#8A5A1A' : 'rgba(217,184,142,0.4)',
             fontFamily: 'var(--serif)',
             fontStyle: isEx ? 'normal' : 'italic',
             fontWeight: isEx ? 600 : 500,
-            fontSize: 13,
+            fontSize: isMobile ? 12 : 13,
+            gap: isMobile ? 4 : 8,
+            whiteSpace: 'nowrap',
             zIndex: 2,
             position: 'relative',
           }}
         >
-          <span style={{ fontSize: 16 }}>☀️</span> 外部世界
+          <span style={{ fontSize: isMobile ? 14 : 16 }}>☀️</span> {isMobile ? '外部' : '外部世界'}
         </div>
         <div style={{ flex: 1 }} />
         <div
           style={{
-            padding: '0 18px 0 16px',
+            padding: isMobile ? '0 10px 0 8px' : '0 18px 0 16px',
             display: 'flex',
             alignItems: 'center',
-            gap: 8,
             color: !isEx ? '#D9B88E' : 'rgba(120,90,40,0.4)',
             fontFamily: 'var(--serif)',
             fontStyle: !isEx ? 'italic' : 'normal',
             fontWeight: !isEx ? 600 : 500,
-            fontSize: 13,
+            fontSize: isMobile ? 12 : 13,
+            gap: isMobile ? 4 : 8,
+            whiteSpace: 'nowrap',
             zIndex: 2,
             position: 'relative',
           }}
         >
-          内部世界 <span style={{ fontSize: 16 }}>🌙</span>
+          {isMobile ? '内部' : '内部世界'} <span style={{ fontSize: isMobile ? 14 : 16 }}>🌙</span>
         </div>
 
         <div

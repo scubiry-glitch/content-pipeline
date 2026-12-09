@@ -61,6 +61,7 @@ export function Tower() {
 
   return (
     <div
+      className="ceo-room"
       style={{
         minHeight: '100%',
         background: '#0A1410',
@@ -264,6 +265,8 @@ function BlockerList({ items }: { items: Array<{ name: string; days: number; tex
                 fontSize: 10,
                 color: b.warn ? '#FFD9A0' : '#FFB89A',
                 fontWeight: 600,
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
               }}
             >
               {b.days} 天
@@ -355,6 +358,7 @@ interface BlockProps {
 function Block({ num, title, meta, spanFull, children }: BlockProps) {
   return (
     <section
+      className="ceo-room-block"
       style={{
         background: 'rgba(0,0,0,0.25)',
         border: '1px solid rgba(95,163,158,0.18)',

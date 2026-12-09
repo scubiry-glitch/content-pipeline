@@ -101,8 +101,8 @@ function StrategiesTable() {
       width: '100%', background: 'var(--paper)', color: 'var(--ink)',
       display: 'flex', flexDirection: 'column', fontFamily: 'var(--sans)',
     }}>
-      <header style={{ padding: '28px 36px 18px', borderBottom: '1px solid var(--line-2)' }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
+      <header className="gc-header" style={{ padding: '28px 36px 18px', borderBottom: '1px solid var(--line-2)' }}>
+        <div className="mn-title-row" style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
           <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: 26, margin: 0, letterSpacing: '-0.01em' }}>
             Base Strategies · 4 种调用策略
           </h2>
@@ -112,8 +112,8 @@ function StrategiesTable() {
           §6.3 · 每一次专家调用都会被分派到下述策略之一；策略决定了专家数、任务形态与产出的元数据键。
         </div>
       </header>
-      <div style={{ padding: '0 36px', overflow: 'auto', flex: 1 }}>
-        <div style={{
+      <div className="gc-body" style={{ padding: '0 36px', overflow: 'auto', flex: 1 }}>
+        <div className="mn-wide-row" style={{
           display: 'grid', gridTemplateColumns: '180px 1fr 120px 1fr 1fr',
           padding: '14px 0', borderBottom: '1px solid var(--line-2)',
           fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-4)',
@@ -122,7 +122,7 @@ function StrategiesTable() {
           <span>ID</span><span>描述</span><span>专家数</span><span>TaskType</span><span>关键 meta</span>
         </div>
         {STRATEGIES_FULL.map((s, i) => (
-          <div key={s.id} style={{
+          <div className="mn-wide-row" key={s.id} style={{
             display: 'grid', gridTemplateColumns: '180px 1fr 120px 1fr 1fr',
             gap: 14, padding: '16px 0', alignItems: 'start',
             borderBottom: i === STRATEGIES_FULL.length - 1 ? 'none' : '1px solid var(--line-2)',
@@ -160,8 +160,8 @@ function DecoratorsTable() {
       width: '100%', background: 'var(--paper)', color: 'var(--ink)',
       display: 'flex', flexDirection: 'column', fontFamily: 'var(--sans)',
     }}>
-      <header style={{ padding: '28px 36px 18px', borderBottom: '1px solid var(--line-2)' }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
+      <header className="gc-header" style={{ padding: '28px 36px 18px', borderBottom: '1px solid var(--line-2)' }}>
+        <div className="mn-title-row" style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
           <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: 26, margin: 0, letterSpacing: '-0.01em' }}>
             Decorators · 9 个装饰器
           </h2>
@@ -171,8 +171,8 @@ function DecoratorsTable() {
           §6.4 · 装饰器以 pipeline 形式叠加在策略外层，按顺序注入证据、校准 confidence、强制引用格式。每条都有明确的对 expert profile 的要求。
         </div>
       </header>
-      <div style={{ padding: '0 36px', overflow: 'auto', flex: 1 }}>
-        <div style={{
+      <div className="gc-body" style={{ padding: '0 36px', overflow: 'auto', flex: 1 }}>
+        <div className="mn-wide-row" style={{
           display: 'grid', gridTemplateColumns: '210px 1fr 180px 180px',
           padding: '14px 0', borderBottom: '1px solid var(--line-2)',
           fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-4)',
@@ -181,7 +181,7 @@ function DecoratorsTable() {
           <span>ID</span><span>作用</span><span>对 profile 的要求</span><span>主要副作用 / meta</span>
         </div>
         {DECORATORS_FULL.map((d, i) => (
-          <div key={d.id} style={{
+          <div className="mn-wide-row" key={d.id} style={{
             display: 'grid', gridTemplateColumns: '210px 1fr 180px 180px',
             gap: 14, padding: '14px 0', alignItems: 'start',
             borderBottom: i === DECORATORS_FULL.length - 1 ? 'none' : '1px solid var(--line-2)',
@@ -220,8 +220,8 @@ function PresetsTable() {
       width: '100%', background: 'var(--paper)', color: 'var(--ink)',
       display: 'flex', flexDirection: 'column', fontFamily: 'var(--sans)',
     }}>
-      <header style={{ padding: '28px 36px 18px', borderBottom: '1px solid var(--line-2)' }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
+      <header className="gc-header" style={{ padding: '28px 36px 18px', borderBottom: '1px solid var(--line-2)' }}>
+        <div className="mn-title-row" style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
           <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: 26, margin: 0, letterSpacing: '-0.01em' }}>
             Presets · 3 个预设
           </h2>
@@ -231,8 +231,8 @@ function PresetsTable() {
           §6.5 · 预设将策略 + 装饰器打包。用户选择 preset，系统决定每条 deliverable 的组合方式。
         </div>
       </header>
-      <div style={{ padding: '22px 36px', overflow: 'auto', flex: 1 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14, marginBottom: 28 }}>
+      <div className="gc-body" style={{ padding: '22px 36px', overflow: 'auto', flex: 1 }}>
+        <div className="gc-stack" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14, marginBottom: 28 }}>
           {PRESETS_FULL.map(p => {
             const bg = p.tone === 'accent' ? 'var(--accent-soft)' : p.tone === 'teal' ? 'var(--teal-soft)' : 'var(--paper-2)';
             const accentBd = p.tone === 'accent' ? 'oklch(0.85 0.07 40)' : p.tone === 'teal' ? 'oklch(0.85 0.05 200)' : 'var(--line-2)';
@@ -268,7 +268,7 @@ function PresetsTable() {
         <div>
           <SectionLabel>每个 preset × 7 条 deliverable 的映射</SectionLabel>
           <div style={{ marginTop: 10, border: '1px solid var(--line-2)', borderRadius: 6, overflow: 'hidden', background: 'var(--paper)' }}>
-            <div style={{
+            <div className="mn-wide-row" style={{
               display: 'grid', gridTemplateColumns: '200px 1fr 1fr 1fr',
               padding: '10px 16px', background: 'var(--paper-2)', borderBottom: '1px solid var(--line-2)',
               fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-4)', letterSpacing: 0.3, textTransform: 'uppercase',
@@ -276,7 +276,7 @@ function PresetsTable() {
               <span>Deliverable</span><span>lite</span><span>standard</span><span>max</span>
             </div>
             {DELIVERABLES.map((d, i) => (
-              <div key={d.key} style={{
+              <div className="mn-wide-row" key={d.key} style={{
                 display: 'grid', gridTemplateColumns: '200px 1fr 1fr 1fr',
                 padding: '11px 16px', borderTop: i === 0 ? 'none' : '1px solid var(--line-2)',
                 fontSize: 12.5, alignItems: 'center',
@@ -303,7 +303,7 @@ export function StrategiesPanel() {
       width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
       background: 'var(--paper)', color: 'var(--ink)', overflow: 'hidden', fontFamily: 'var(--sans)',
     }}>
-      <div style={{
+      <div className="gc-tabs" style={{
         display: 'flex', gap: 2, padding: '0 36px', borderBottom: '1px solid var(--line-2)',
         flexShrink: 0, background: 'var(--paper-2)',
       }}>

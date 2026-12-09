@@ -105,7 +105,7 @@ export function DocumentsTableView({
   }
   return (
     <div style={{ overflow: 'auto', border: '1px solid var(--kb-line, #e5e7eb)', borderRadius: 8, background: 'var(--kb-surface, #fff)' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+      <table className="kb-card-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
         <thead>
           <tr style={{ background: 'var(--kb-surface-2, #f9fafb)', borderBottom: '1px solid var(--kb-line, #e5e7eb)', textAlign: 'left', color: 'var(--kb-ink-2, #4b5563)' }}>
             <th style={{ padding: '8px 12px' }}>标题</th>
@@ -316,7 +316,7 @@ export function RoutesRegistryView({
                     {c.kind}{c.axis ? ` / ${c.axis}` : ''}
                   </span>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0, whiteSpace: 'nowrap' }}>
                   <button type="button" style={{ ...btnStyle, background: 'var(--kb-sage-soft, #ecfdf5)', color: 'var(--kb-sage, #047857)', borderColor: 'var(--kb-sage-soft, #a7f3d0)' }} onClick={() => onDecide(c.id, 'confirmed')}>
                     确认
                   </button>
@@ -335,7 +335,7 @@ export function RoutesRegistryView({
         {active.length === 0 ? (
           <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>暂无已登记条目。</div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <table className="kb-card-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
               <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--kb-line, #e5e7eb)', color: 'var(--kb-ink-3, #6b7280)' }}>
                 <th style={{ padding: '6px 8px' }}>规范名</th>
@@ -351,7 +351,7 @@ export function RoutesRegistryView({
                   <td style={{ padding: '6px 8px', fontWeight: 500 }}>{e.name}</td>
                   <td style={{ padding: '6px 8px', color: 'var(--kb-ink-3, #6b7280)' }}>{e.kind}{e.axis ? ` · ${e.axis}` : ''}</td>
                   <td style={{ padding: '6px 8px' }}>{e.state}</td>
-                  <td style={{ padding: '6px 8px', color: 'var(--kb-ink-2, #4b5563)' }}>{e.aliases.length ? e.aliases.join('、') : '—'}</td>
+                  <td className="kb-card-wide" style={{ padding: '6px 8px', color: 'var(--kb-ink-2, #4b5563)' }}>{e.aliases.length ? e.aliases.join('、') : '—'}</td>
                   <td style={{ padding: '6px 8px' }}>
                     <div style={{ display: 'inline-flex', gap: 4 }}>
                       <input

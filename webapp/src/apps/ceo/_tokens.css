@@ -64,3 +64,6 @@
 .ceo-proto .ceo-scroll-h {
   scrollbar-width: none;
 }
+
+/* 微信等内置浏览器会按系统字号放大文字，锁定以保证布局可控 */
+.ceo-proto { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
