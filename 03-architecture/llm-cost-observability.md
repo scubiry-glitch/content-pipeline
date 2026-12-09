@@ -99,6 +99,8 @@ provider 层大多能拿到用量，问题在**调用方把它丢了**。
 | C5 | 没有 token / 金额上限 | 在 C4 的表上做每工作区每日预算，路由层超额拒绝；单 run 上限放 `runEngine` | 依赖 C4 |
 | C6 | `kimi.ts`、`claudeCliLlm.ts`、`codex.ts`、`dashboardLlm.ts` 不解析用量 | 补解析；CLI 类可从 `--output-format json` 拿 | 4 个文件 |
 
+**2026-12-09 已做 C1、C2、C3**（staged 包进用量计数器，失败 run 走同一 finalize 也记；CEO 6 类房间功能在派发处包 `withCostRecording`）。注意：staged 走 claude-cli provider 时 `claudeCliLlm.ts` 不解析用量，计数器只记到调用次数、token 为 0，要等 C6。
+
 C1、C2 是纯补漏，建议直接做；C4、C5 涉及新表和拦截策略，需要用户定预算口径（按 token 还是按钱、每工作区多少）后再立 goal。
 
 ## 复跑用的查询

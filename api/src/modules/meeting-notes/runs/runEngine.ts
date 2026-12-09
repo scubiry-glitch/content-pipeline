@@ -2080,14 +2080,18 @@ export class RunEngine {
         // ─── staged 模式（ADR-005）──────────────────────────────
         // Stage 0 → 1 → 4 → 1.5 → (2 ∥ 3) → 5；各 stage 的实现见 runs/staged/。
         const { runStagedMode } = await import('./staged/stagedRunner.js');
-        await runStagedMode(this.deps, {
+        // 用量计数器包住整个 staged run：stage 内 deps.llm 的每次调用经 recordUsage 累加，
+        // 下面成功/失败两个 finalize 都把 counter 写进 cost_tokens。此前漏包，staged run 几乎全是 0
+        // （ADR-007 G4.3 缺口 C1，见 03-architecture/llm-cost-observability.md）。
+        const stagedMeetingId = payload.meetingId;
+        await llmUsageStorage.run(counter, () => runStagedMode(this.deps, {
           runId: payload.runId,
-          meetingId: payload.meetingId,
+          meetingId: stagedMeetingId,
           writeStep: (step, ratio, label) => writeStep(step, ratio, label),
           strategySpec: payload.strategySpec ?? null,
           personaByAxis: expertPersonaByAxis,
           wikiRoot: resolveWikiRoot({ workspaceSlug: runWikiSlug }),
-        });
+        }));
       } else {
       // ─── 默认 multi-axis 模式 ──────────────────────────────
       // Wrap the entire run in two nested AsyncLocalStorage:

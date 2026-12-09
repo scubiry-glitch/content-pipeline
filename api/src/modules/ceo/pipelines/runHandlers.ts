@@ -74,6 +74,26 @@ export interface CeoRunRow {
 }
 
 /** 房间标志功能的运行参数：metadata.force 强制重跑（无视 memberHash），metadata.weeks 覆盖取数窗口（周数，默认 12） */
+/**
+ * 房间功能（P5-1..6）的 run* 直接调 deps.llm.invoke，过去没记成本（ADR-007 G4.3 缺口 C2）。
+ * 在派发处给它们一个"每次 invoke 后 recordLlmCost"的 llm，房间代码不用改，新加的调用也自动记。
+ */
+export function withCostRecording(deps: CeoEngineDeps, runId: string): CeoEngineDeps {
+  const llm = deps.llm;
+  if (!llm) return deps;
+  return {
+    ...deps,
+    llm: {
+      isAvailable: () => llm.isAvailable(),
+      invoke: async (input) => {
+        const result = await llm.invoke(input);
+        await recordLlmCost(deps, runId, result);
+        return result;
+      },
+    },
+  };
+}
+
 function roomFeatureOpts(run: CeoRunRow): { runId: string; force: boolean; weeks?: number } {
   return {
     runId: run.id,
@@ -349,27 +369,27 @@ const HANDLERS: Record<string, Handler> = {
   'panorama-aggregate': handleG5,
   // 罗盘 · 言行对账（房间标志 AI 功能 P5-1）：workspace 级
   'compass-say-do': (deps, run) => run.workspace_id
-    ? runSayDoAudit(deps, { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
+    ? runSayDoAudit(withCostRecording(deps, run.id), { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
     : Promise.resolve({ ok: false, result: null, error: '[say-do] 缺 workspace_id' }),
   // 态势 · 盲区雷达（房间标志 AI 功能 P5-2）：workspace 级
   'situation-blindspot': (deps, run) => run.workspace_id
-    ? runBlindspotRadar(deps, { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
+    ? runBlindspotRadar(withCostRecording(deps, run.id), { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
     : Promise.resolve({ ok: false, result: null, error: '[blindspot] 缺 workspace_id' }),
   // 塔台 · 拖延的形状（房间标志 AI 功能 P5-3）：workspace 级
   'tower-delay-shape': (deps, run) => run.workspace_id
-    ? runDelayShape(deps, { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
+    ? runDelayShape(withCostRecording(deps, run.id), { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
     : Promise.resolve({ ok: false, result: null, error: '[delay-shape] 缺 workspace_id' }),
   // 作战室 · 事前验尸（房间标志 AI 功能 P5-4）：workspace 级
   'war-room-premortem': (deps, run) => run.workspace_id
-    ? runPremortem(deps, { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
+    ? runPremortem(withCostRecording(deps, run.id), { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
     : Promise.resolve({ ok: false, result: null, error: '[premortem] 缺 workspace_id' }),
   // 董事会 · 口径一致性审查（房间标志 AI 功能 P5-5）：workspace 级
   'boardroom-consistency': (deps, run) => run.workspace_id
-    ? runConsistencyCheck(deps, { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
+    ? runConsistencyCheck(withCostRecording(deps, run.id), { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
     : Promise.resolve({ ok: false, result: null, error: '[boardroom-consistency] 缺 workspace_id' }),
   // 阳台 · 三个问题（房间标志 AI 功能 P5-6）：workspace 级
   'balcony-three-questions': (deps, run) => run.workspace_id
-    ? runThreeQuestions(deps, { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
+    ? runThreeQuestions(withCostRecording(deps, run.id), { workspaceId: run.workspace_id, ...roomFeatureOpts(run) })
     : Promise.resolve({ ok: false, result: null, error: '[balcony-three-questions] 缺 workspace_id' }),
 
   // ─── Legacy 数字命名 (向后兼容, 通过 metadata.kind 内部分流) ─
