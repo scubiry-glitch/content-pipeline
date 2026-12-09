@@ -3,9 +3,11 @@
  * 避免未手动 psql 迁移时 /api/v1/meeting-notes/runs 等路由因缺表返回 500。
  *
  * 全部 migration 都是 idempotent（CREATE TABLE/INDEX IF NOT EXISTS）→ 可重复执行。
+ * G3.3 起经 kernel_migrations 账本（version `mn/<文件名>`）：已应用且未改动的不再每次启动重跑。
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { bootStep, runBootSteps, type Sql } from './migrate.js';
 
 const FILES = [
   '001-scope-and-memberships.sql',
@@ -87,26 +89,11 @@ export function resolveMeetingNotesMigrationsDir(): string {
 
 export async function ensureMeetingNotesModuleSchema(
   runSql: (sql: string) => Promise<unknown>,
+  query: Sql['query'] = runSql as Sql['query'],
 ): Promise<void> {
-  const migrationsDir = resolveMeetingNotesMigrationsDir();
-  for (const name of FILES) {
-    const path = join(migrationsDir, name);
-    const sql = readFileSync(path, 'utf8');
-    try {
-      await runSql(sql);
-    } catch (e: any) {
-      // 42501 = insufficient_privilege (e.g. "must be owner of table"). 通常意味着
-      // 表/列已被 superuser 提前迁移好, 当前 DB role (pipeline_app) 不是 owner 但
-      // ALTER 实际是 no-op (ADD COLUMN IF NOT EXISTS). 降级为 warning, 不阻塞启动.
-      // 其他错误(语法 / 数据完整性 / 真缺列) 仍 throw, 由外层 catch + process.exit.
-      if (e?.code === '42501') {
-        console.warn(`[DB] meeting-notes migration ${name} skipped (insufficient_privilege): ${e.message}`);
-        continue;
-      }
-      throw e;
-    }
-  }
-  console.log(`[DB] meeting-notes 模块表结构已就绪（共 ${FILES.length} 个 migration）`);
+  const dir = resolveMeetingNotesMigrationsDir();
+  // G3.3：经账本只跑未应用/改过的；42501 与表锁跳过由 runBootSteps 处理（同旧行为）
+  await runBootSteps('meeting-notes', FILES.map((f) => bootStep('mn', dir, f)), runSql, query);
 }
 
 // 供测试与外部工具读取迁移清单（值等同内部 FILES）

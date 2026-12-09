@@ -3,9 +3,11 @@
  * 避免未手动 psql 迁移时 /api/v1/ceo/* 路由因缺表返回 500。
  *
  * 全部 migration 都是 idempotent (CREATE TABLE/INDEX IF NOT EXISTS) → 可重复执行。
+ * G3.3 起经 kernel_migrations 账本（version `ceo/<文件名>`；048/049 用核心 version）。
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { bootStep, runBootSteps, type Sql } from './migrate.js';
 
 const FILES = [
   '001-prism-and-rooms.sql',
@@ -30,6 +32,8 @@ const FILES = [
   '049-confidentiality-and-egress-audit.sql',
   '019-reflection-workspace.sql',
 ] as const;
+
+const CORE_FILES = new Set<string>(['048-ceo-l4-incremental.sql', '049-confidentiality-and-egress-audit.sql']);
 
 function firstExistingDir(candidates: string[]): string | null {
   for (const dir of candidates) {
@@ -56,23 +60,11 @@ export function resolveCeoMigrationsDir(): string {
 
 export async function ensureCeoModuleSchema(
   runSql: (sql: string) => Promise<unknown>,
+  query: Sql['query'] = runSql as Sql['query'],
 ): Promise<void> {
-  const migrationsDir = resolveCeoMigrationsDir();
-  for (const name of FILES) {
-    // 源码树中的公共迁移在 db/migrations，运行时镜像将这些 SQL 一同打包。
-    const bundled = join(migrationsDir, name);
-    const path = existsSync(bundled) ? bundled : join(migrationsDir, '../../../db/migrations', name);
-    const sql = readFileSync(path, 'utf8');
-    try {
-      await runSql(sql);
-    } catch (e: any) {
-      // 42501 insufficient_privilege: 同 ensureMeetingNotesModuleSchema, 降级为 warning.
-      if (e?.code === '42501') {
-        console.warn(`[DB] CEO migration ${name} skipped (insufficient_privilege): ${e.message}`);
-        continue;
-      }
-      throw e;
-    }
-  }
-  console.log(`[DB] CEO 模块表结构已就绪（共 ${FILES.length} 个 migration）`);
+  const dir = resolveCeoMigrationsDir();
+  // 048/049 是核心目录的文件（运行时镜像打包进 ceo-migrations）：用核心 version，与核心账本共用一行
+  const coreDir = existsSync(join(dir, '048-ceo-l4-incremental.sql')) ? dir : join(dir, '../../../db/migrations');
+  const steps = FILES.map((name) => (CORE_FILES.has(name) ? bootStep(null, coreDir, name) : bootStep('ceo', dir, name)));
+  await runBootSteps('CEO', steps, runSql, query);
 }

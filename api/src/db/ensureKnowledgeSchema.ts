@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ensureRegistrySchema } from './ensureRegistrySchema.js';
+import { resolveRegistryMigrationDir } from './ensureRegistrySchema.js';
+import { bootStep, runBootSteps, type Sql } from './migrate.js';
 
 const migrations = [
   '010-knowledge-taxonomy.sql',
@@ -19,10 +20,15 @@ const migrations = [
   '023-model-jobs.sql',
   '031-infographic-remote-queue.sql',
 ];
-export async function ensureKnowledgeSchema(query: (sql: string) => Promise<unknown>) {
-  await ensureRegistrySchema(query);
+export async function ensureKnowledgeSchema(
+  runSql: (sql: string) => Promise<unknown>,
+  query: Sql['query'] = runSql as Sql['query'],
+) {
   const dir = ['src/modules/content-library/migrations', 'api/src/modules/content-library/migrations', 'content-library-migrations']
     .find(path => existsSync(resolve(path, migrations[0])));
   if (!dir) throw new Error('Content library migrations directory missing');
-  for (const file of migrations) await query(readFileSync(resolve(dir, file), 'utf8'));
+  // G3.3：经账本。050 是核心文件，用核心 version；其余 `cl/<文件名>`。
+  // 注意：目录里 001–009、024–030 共 17 个文件从来不在启动清单里，这里保持原样不纳入。
+  const steps = [bootStep(null, resolveRegistryMigrationDir(), '050-kernel-registry.sql'), ...migrations.map((f) => bootStep('cl', resolve(dir), f))];
+  await runBootSteps('content-library', steps, runSql, query);
 }

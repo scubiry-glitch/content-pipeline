@@ -455,9 +455,10 @@ async function main() {
           //      mn_scopes.dirty_at 缺列，bindMeeting 全部 500。静默 warning ≠ 安全降级。
           // 启动迁移带 lock_timeout：表被其它会话长事务占用时让出锁队列并重试，避免整个 API 挂死
           const bootSql = withBootLockTimeout(query);
-          await ensureMeetingNotesModuleSchema(bootSql);
-          await ensureCeoModuleSchema(bootSql);
-          await ensureKnowledgeSchema(bootSql);
+          // G3.3：经 kernel_migrations 账本，只跑未应用/改过的文件；bootSql 管执行，query 管读写账本
+          await ensureMeetingNotesModuleSchema(bootSql, query);
+          await ensureCeoModuleSchema(bootSql, query);
+          await ensureKnowledgeSchema(bootSql, query);
         }
         // 账号体系基础表幂等建表 + 种子（与 DB_AUTO_MIGRATE 解耦：始终保证 auth 可用）
         try {

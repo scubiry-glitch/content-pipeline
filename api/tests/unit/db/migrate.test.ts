@@ -127,3 +127,71 @@ describe('extractObjects', () => {
     expect(isDestructive('DROP TRIGGER IF EXISTS t ON foo; CREATE TRIGGER t ...')).toBe(false);
   });
 });
+
+// ── G3.3 启动迁移 ─────────────────────────────────────
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { bootStep, readLedger, runBootSteps } from '../../../src/db/migrate.js';
+
+describe('runBootSteps', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'boot-steps-'));
+  writeFileSync(join(dir, '001-a.sql'), 'CREATE TABLE IF NOT EXISTS a(id int);');
+  writeFileSync(join(dir, '002-b.sql'), 'CREATE TABLE IF NOT EXISTS b(id int);');
+  const steps = [bootStep('mn', dir, '001-a.sql'), bootStep('mn', dir, '002-b.sql')];
+  const quiet = { log: () => {}, warn: () => {} };
+
+  /** 假库：kernel_migrations 存在一个 Map 里；exec 记录执行过的 SQL */
+  function fakeDb(initial: Record<string, string> = {}) {
+    const ledger = new Map(Object.entries(initial));
+    const executed: string[] = [];
+    const query = async (text: string, params?: unknown[]) => {
+      if (text.includes('to_regclass')) return { rows: [{ ok: true }] };
+      if (text.startsWith('SELECT version')) return { rows: [...ledger].map(([version, checksum]) => ({ version, checksum, method: 'applied' })) };
+      if (text.includes('INSERT INTO kernel_migrations')) ledger.set(params![0] as string, params![2] as string);
+      return { rows: [] };
+    };
+    return { ledger, executed, query, exec: async (sql: string) => { executed.push(sql); return {}; } };
+  }
+
+  it('第一次全跑并登记，第二次 0 条执行', async () => {
+    const db = fakeDb();
+    const r1 = await runBootSteps('mn', steps, db.exec, db.query, quiet);
+    expect(r1.applied).toEqual(['mn/001-a', 'mn/002-b']);
+    const r2 = await runBootSteps('mn', steps, db.exec, db.query, quiet);
+    expect(r2.applied).toEqual([]);
+    expect(r2.upToDate).toBe(2);
+    expect(db.executed.length).toBe(2);
+  });
+
+  it('文件登记后被改过：重跑一次并更新校验和（模块迁移幂等，不拒绝启动）', async () => {
+    const db = fakeDb({ 'mn/001-a': checksumOf('old content'), 'mn/002-b': checksumOf('CREATE TABLE IF NOT EXISTS b(id int);') });
+    const warns: string[] = [];
+    const r = await runBootSteps('mn', steps, db.exec, db.query, { log: () => {}, warn: (m: string) => warns.push(m) });
+    expect(r.rerun).toEqual(['mn/001-a']);
+    expect(db.ledger.get('mn/001-a')).toBe(checksumOf('CREATE TABLE IF NOT EXISTS a(id int);'));
+    expect(warns[0]).toMatch(/被改过/);
+  });
+
+  it('因表锁跳过（exec 返回 undefined）与 42501 不登记，下次再试；其它错误抛出', async () => {
+    const db = fakeDb();
+    const perm = Object.assign(new Error('must be owner'), { code: '42501' });
+    let n = 0;
+    const exec = async () => { n += 1; if (n === 1) return undefined; throw perm; };
+    const r = await runBootSteps('mn', steps, exec, db.query, quiet);
+    expect(r.skipped).toEqual(['mn/001-a', 'mn/002-b']);
+    expect(db.ledger.size).toBe(0);
+    await expect(runBootSteps('mn', steps, async () => { throw new Error('syntax error'); }, db.query, quiet)).rejects.toThrow('syntax error');
+  });
+});
+
+describe('readLedger 范围', () => {
+  it("core 只读不含 '/' 的条目（模块条目会把核心文件误判为缺口）", async () => {
+    const seen: string[] = [];
+    const db: Sql = { async query(text) { seen.push(text); return text.includes('to_regclass') ? { rows: [{ ok: true }] } : { rows: [] }; } };
+    await readLedger(db);
+    await readLedger(db, 'all');
+    expect(seen[1]).toContain("position('/' in version) = 0");
+    expect(seen[3]).not.toContain('position');
+  });
+});

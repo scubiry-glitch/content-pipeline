@@ -96,10 +96,16 @@ export function diffLedger(files: MigrationFile[], ledger: Map<string, LedgerRow
 
 // ── 库操作 ───────────────────────────────────────────
 
-export async function readLedger(db: Sql): Promise<Map<string, LedgerRow>> {
+/**
+ * scope='core'：只看 db/migrations 的条目（version 不含 '/'）。模块条目是 `mn/…`、`cl/…`、`ceo/…`，
+ * 字典序排在 054 之后，混进来会把所有未登记的核心文件误判成"历史缺口"。
+ */
+export async function readLedger(db: Sql, scope: 'core' | 'all' = 'core'): Promise<Map<string, LedgerRow>> {
   const exists = await db.query(`SELECT to_regclass('kernel_migrations') IS NOT NULL AS ok`);
   if (!exists.rows[0]?.ok) return new Map();
-  const { rows } = await db.query('SELECT version, checksum, method FROM kernel_migrations');
+  const { rows } = await db.query(
+    `SELECT version, checksum, method FROM kernel_migrations${scope === 'core' ? " WHERE position('/' in version) = 0" : ''}`,
+  );
   return new Map(rows.map((r: LedgerRow) => [r.version, r]));
 }
 
@@ -348,4 +354,96 @@ export async function baseline(
     return { recorded, skipped, probes };
   };
   return opts.dryRun ? run() : withLock(db, run);
+}
+
+// ── 启动迁移（G3.3）──────────────────────────────────
+//
+// 模块（meeting-notes / content-library / ceo）的迁移按各自 ensure*Schema 里的清单顺序跑，
+// 已登记且校验和一致的跳过 → 第二次启动 0 条执行，不再每次全量重跑。
+// 与核心目录的差别：模块迁移约定幂等，历史上常有"改旧文件、靠下次启动重跑生效"的做法
+// （如 4743dae2），所以校验和变了不拒绝启动，而是重跑一次并更新校验和、大声告警。
+// 执行和登记不在一个事务里：执行成功、登记前崩溃，下次启动会再跑一次——幂等，无害。
+
+export interface BootStep {
+  /** 模块文件 `mn/001-…`；引用的核心文件用核心 version（如 `048-ceo-l4-incremental`），与核心账本共用一行 */
+  version: string;
+  path: string;
+}
+
+export interface BootResult {
+  applied: string[];
+  rerun: string[];
+  skipped: string[];
+  upToDate: number;
+}
+
+type Log = Pick<Console, 'log' | 'warn'>;
+
+export function bootStep(namespace: string | null, dir: string, file: string): BootStep {
+  const base = file.replace(/\.sql$/, '');
+  return { version: namespace ? `${namespace}/${base}` : base, path: join(dir, file) };
+}
+
+export function resolveLedgerSqlPath(): string {
+  const cwd = process.cwd();
+  const candidates = ['src/db/migrations', 'api/src/db/migrations', 'kernel-migrations'].map((d) => join(cwd, d, `${LEDGER_VERSION}.sql`));
+  const path = candidates.find((p) => existsSync(p));
+  if (!path) throw new Error(`找不到账本迁移 ${LEDGER_VERSION}.sql，试过：${candidates.join(', ')}`);
+  return path;
+}
+
+/**
+ * @param exec  执行迁移 SQL，可以是 withBootLockTimeout 包装过的（返回 undefined = 因表锁跳过，不登记，下次启动再试）
+ * @param query 读写账本用的普通查询
+ */
+export async function runBootSteps(
+  label: string,
+  steps: BootStep[],
+  exec: (sql: string) => Promise<unknown>,
+  query: Sql['query'],
+  log: Log = console,
+): Promise<BootResult> {
+  const db: Sql = { query };
+  await query(readFileSync(resolveLedgerSqlPath(), 'utf8'));
+  const ledger = await readLedger(db, 'all');
+  const result: BootResult = { applied: [], rerun: [], skipped: [], upToDate: 0 };
+
+  for (const step of steps) {
+    const sql = readFileSync(step.path, 'utf8');
+    const checksum = checksumOf(sql);
+    const row = ledger.get(step.version);
+    if (row?.checksum === checksum) {
+      result.upToDate += 1;
+      continue;
+    }
+    let ran: unknown;
+    try {
+      ran = await exec(sql);
+    } catch (e: any) {
+      // 42501 insufficient_privilege：表已由 superuser 建好、当前角色不是 owner。不登记，降级告警（沿用旧行为）
+      if (e?.code === '42501') {
+        log.warn(`[DB] ${label} 迁移 ${step.version} 跳过（insufficient_privilege）：${e.message}`);
+        result.skipped.push(step.version);
+        continue;
+      }
+      throw e;
+    }
+    if (ran === undefined) {
+      result.skipped.push(step.version);
+      continue;
+    }
+    await query(
+      `INSERT INTO kernel_migrations(version, name, checksum, method) VALUES ($1, $2, $3, 'applied')
+       ON CONFLICT (version) DO UPDATE SET checksum = EXCLUDED.checksum, applied_at = now(), method = 'applied'`,
+      [step.version, step.path.split('/').pop(), checksum],
+    );
+    if (row) {
+      log.warn(`[DB] ⚠️ ${label} 迁移 ${step.version} 登记后文件被改过，已按幂等迁移重跑一次。以后改结构请新开文件。`);
+      result.rerun.push(step.version);
+    } else result.applied.push(step.version);
+  }
+
+  const ran = result.applied.length + result.rerun.length;
+  log.log(`[DB] ${label} 迁移：applied ${ran}, pending ${result.skipped.length}（共 ${steps.length}，已登记跳过 ${result.upToDate}）`);
+  return result;
 }
