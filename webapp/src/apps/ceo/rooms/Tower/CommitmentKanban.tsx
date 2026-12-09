@@ -6,7 +6,7 @@ import { KANBAN } from './_towerFixtures';
 import { PersonChip } from '../../shared/PersonChip';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 import { ceoPlanningApi } from '../../planning/planningApi';
 
 interface ApiCommitment {

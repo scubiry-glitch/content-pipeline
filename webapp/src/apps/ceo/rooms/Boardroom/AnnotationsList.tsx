@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ANNOTATIONS } from './_boardroomFixtures';
 import { BindExpertModal } from './BindExpertModal';
 import { RunProgressPanel } from '../../shared/RunProgressPanel';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 
 interface RealAnnotation {
   id: string;

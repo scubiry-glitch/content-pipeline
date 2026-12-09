@@ -8,12 +8,10 @@ import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-
 import './_tokens.css';
 import { PersonDrawerProvider } from './shared/PersonDrawerProvider';
 import { PersonDrawer } from './shared/PersonDrawer';
-import { useIsMobile } from '../../prototype/_useIsMobile';
+import { useIsMobile } from '../../shared/useIsMobile';
 import { WorkspacePill } from '../../components/WorkspacePill';
 import { CeoDirtyBar } from './shared/CeoDirtyBar';
-// 复用 meeting prototype 的 mock 开关 (右下角 pill, Alt+M 切换);
-// CEO 各房间 fixture 兜底改成"只有 forceMock=true 时显示", 默认 API 空就空.
-import { MockToggleProvider, MockToggleBar } from '../../prototype/meeting/_mockToggle';
+// 生产壳不提供 Mock 开关：CEO 各房间的 forceMock 分支恒为 false（见 shared/useForceMock）。
 
 type Mode = 'external' | 'internal';
 type ExtTab = 'meetings' | 'library';
@@ -64,10 +62,8 @@ export function WorldShell() {
   };
 
   return (
-    <MockToggleProvider>
     <PersonDrawerProvider key={workspaceId}>
     <PersonDrawer />
-    <MockToggleBar />
     <div
       className={`ceo-proto ${isExternal ? '' : 'ceo-proto-internal'}`}
       style={{
@@ -123,7 +119,6 @@ export function WorldShell() {
       )}
     </div>
     </PersonDrawerProvider>
-    </MockToggleProvider>
   );
 }
 

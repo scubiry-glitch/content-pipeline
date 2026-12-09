@@ -13,7 +13,7 @@ import { meetingNotesApi } from '../../api/meetingNotes';
 import { sourceParticipant } from './_participantRefs';
 import { useForceMock } from './_mockToggle';
 import { useMeetingScope } from './_scopeContext';
-import { useIsMobile } from '../_useIsMobile';
+import { useIsMobile } from '../../shared/useIsMobile';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

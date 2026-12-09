@@ -6,7 +6,7 @@ import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { DEFICIT } from './_towerFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 
 interface DeficitApi {
   weekStart: string;

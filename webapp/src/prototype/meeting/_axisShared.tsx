@@ -11,7 +11,7 @@ import { useMeetingScope, type ScopeKind } from './_scopeContext';
 import { AxisVersionPanel } from './AxisVersionPanel';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useForceMock } from './_mockToggle';
-import { useIsMobile } from '../_useIsMobile';
+import { useIsMobile } from '../../shared/useIsMobile';
 import { AxisSourceIndicator } from '../../apps/meeting/review/AxisSourceIndicator';
 
 export type AxisName = '人物' | '项目' | '知识' | '会议本身' | '纵向视图 · 跨会议';

@@ -14,7 +14,7 @@ import { DriftRadar, type DriftRadarCard } from './DriftRadar';
 import { ProjectAtlasCard } from './ProjectAtlasCard';
 import { StrategicEchoSankey } from './StrategicEchoSankey';
 import { SayDoAudit } from './SayDoAudit';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
 import { fractionToPercent } from '../_shared/freshnessMath';
 

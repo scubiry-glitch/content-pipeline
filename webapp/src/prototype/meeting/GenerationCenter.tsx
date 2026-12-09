@@ -10,8 +10,8 @@ import { useForceMock } from './_mockToggle';
 import { useMeetingScope } from './_scopeContext';
 
 // ── Mock data ────────────────────────────────────────────────────────────────
-// R3-A · 改动五：AXIS_SUB 改为从 _axisRegistry 共享，避免与 NewMeeting / Panorama 双写
-import { AXIS_SUB } from './_axisRegistry';
+// R3-A · 改动五：AXIS_SUB 改为从 shared/axisRegistry 共享，避免与 NewMeeting / Panorama 双写
+import { AXIS_SUB } from '../../shared/axisRegistry';
 // R5 · 粒度 1：sub_dim → 主驱动 tab 反向表（panel 已建好，复用避免双写）
 import { SUB_AFFECTS, AXIS_SHORT_LABEL } from './AxisRegeneratePanel';
 
@@ -692,7 +692,7 @@ function QueueView() {
                       if (primaryTab) {
                         const ax = primaryTab.axis;
                         if (ax === 'people' || ax === 'projects' || ax === 'knowledge' || ax === 'meta') {
-                          // 通过 _axisRegistry tab id 查 — primaryTab.tabLabel 是中文 label，需要 tab id
+                          // 通过 axisRegistry tab id 查 — primaryTab.tabLabel 是中文 label，需要 tab id
                           // 简化：拼一个查询参数 tab=<tabLabel> 不够稳；这里用 axis 路由 + 让用户在 axis 页里
                           // 自己点对应 tab。改进版可加 tab id 反向表，本次先到 axis 一级。
                           href = `/meeting/axes/${ax}`;

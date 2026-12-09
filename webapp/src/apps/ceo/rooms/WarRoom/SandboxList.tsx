@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { SANDBOX } from './_warRoomFixtures';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 
 interface SandboxRow {
   id: string;

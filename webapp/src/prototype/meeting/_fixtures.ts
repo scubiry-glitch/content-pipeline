@@ -4,8 +4,8 @@
 import type { Tone } from './_atoms';
 import type { TensionSourceReview } from '../../../../api/src/modules/meeting-notes/l3/tensionSourceReview';
 
-// 改动六：axis 元数据集中到 _axisRegistry.ts，这里只 re-export 给老调用方
-export { AXIS_REGISTRY, AXIS_TOTAL_COUNT, AXES_BY_STAGE, AXIS_SUB, ALL_AXES } from './_axisRegistry';
+// 改动六：axis 元数据集中到 shared/axisRegistry.ts，这里只 re-export 给老调用方
+export { AXIS_REGISTRY, AXIS_TOTAL_COUNT, AXES_BY_STAGE, AXIS_SUB, ALL_AXES } from '../../shared/axisRegistry';
 
 // ── Meeting ──
 export const MEETING = {

@@ -14,7 +14,7 @@ import {
 } from './_balconyFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
 import { timePanelsEnabled, visiblePanels } from '../_shared/roomPanels';
 import { ThreeQuestions, type ThreeQuestionsAuditView } from './ThreeQuestions';

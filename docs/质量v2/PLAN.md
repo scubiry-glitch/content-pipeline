@@ -46,7 +46,7 @@
 3. **同步检查"重新生成 · 轴视图"** (`webapp/src/prototype/meeting/AxisRegeneratePanel.tsx`)：
    - `SUB_META` 表是否覆盖本阶段动到的 sub-dim（cost / depsOn）
    - `TAB_TO_SUBS` 路由是否把"轴 tab → sub_dim 预选"映射到正确的 axis
-   - `_axisRegistry.ts` 是否与后端 `axes/registry.ts` 的 AXIS_SUBDIMS 一致
+   - `shared/axisRegistry.ts` 是否与后端 `axes/registry.ts` 的 AXIS_SUBDIMS 一致
    - 跨模块 tab（formation / stakeholders）继续保持空 subs（panel 不接管）
 4. 回归：`tsc --noEmit` 通过；如阶段涉及 worker 重启，restart 后跑一次 smoke run；如涉及前端，dev server 起来手验关键路径
 5. 选择性 `git add`（只提交本阶段相关文件）

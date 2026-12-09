@@ -15,7 +15,7 @@ import { meetingNotesApi } from '../../api/meetingNotes';
 import { sourceParticipant } from './_participantRefs';
 import { useForceMock } from './_mockToggle';
 import { useMeetingScope } from './_scopeContext';
-import { useIsMobile } from '../_useIsMobile';
+import { useIsMobile } from '../../shared/useIsMobile';
 import {
   ASSUMPTIONS_INTRO,
   ASSUMPTIONS_MECHANISM_VALUE,

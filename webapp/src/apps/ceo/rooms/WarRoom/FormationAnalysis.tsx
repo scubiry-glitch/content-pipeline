@@ -9,7 +9,7 @@ import { ceoPlanningLink } from '../../../../shared/appLinks';
 import { newUuid } from '../../../../shared/newUuid';
 import { GAPS, type GapCard } from './_warRoomFixtures';
 import { SparkCard, type SparkRow } from './SparkCardComponent';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { EmptyHint } from '../_shared/DataState';
 

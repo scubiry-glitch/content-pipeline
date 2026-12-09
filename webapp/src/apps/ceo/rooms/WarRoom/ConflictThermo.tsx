@@ -2,7 +2,7 @@
 // 来源: 07-archive/会议纪要 (20260501)/war-room.html .thermo-row
 
 import { CONFLICT } from './_warRoomFixtures';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 import { EmptyHint } from '../_shared/DataState';
 
 interface Props {

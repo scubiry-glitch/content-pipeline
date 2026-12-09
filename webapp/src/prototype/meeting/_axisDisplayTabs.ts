@@ -1,6 +1,6 @@
 // _axisDisplayTabs.ts — R4 · UI 视角的 7/6/8 tab 配置
 //
-// 与 _axisRegistry.ts 的 AXIS_REGISTRY/AXIS_SUBDIMS 解耦：
+// 与 shared/axisRegistry.ts 的 AXIS_REGISTRY/AXIS_SUBDIMS 解耦：
 //   - AXIS_REGISTRY/AXIS_SUBDIMS = 后端 runEngine 视角（哪些 computer 能跑）
 //   - AXIS_DISPLAY_TABS         = 前端 UI 视角（每个 axis 显示哪些 tab）
 //

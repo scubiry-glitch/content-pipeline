@@ -7,7 +7,7 @@ import { PREBRIEF } from './_boardroomFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { EmptyHint } from '../_shared/DataState';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 
 interface BriefItem {
   id: string;

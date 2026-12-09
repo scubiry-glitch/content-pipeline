@@ -6,7 +6,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { Link } from 'react-router-dom';
 import { ceoPlanningLink } from '../../../../shared/appLinks';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 import { latestDate, roomBadge, type RoomViewMetaLike } from './freshnessMath';
 
 export type RoomId = 'compass' | 'boardroom' | 'tower' | 'war-room' | 'situation' | 'balcony';

@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { SIGNALS, type SignalCard } from './_situationFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 
 interface ApiSignal {
   id: string;

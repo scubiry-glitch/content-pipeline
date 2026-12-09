@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PULSE_WEEKS } from './_towerFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 
 interface PulseApi {
   weeks: Array<{ weekStart: string; mainHours: number; firefightingHours: number }>;

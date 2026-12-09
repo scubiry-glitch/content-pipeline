@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { PROMISES } from './_boardroomFixtures';
 import { useSelectedScopes } from '../../shared/ScopePicker';
 import { PersonChip } from '../../shared/PersonChip';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 
 interface ApiPromise {
   id: string;

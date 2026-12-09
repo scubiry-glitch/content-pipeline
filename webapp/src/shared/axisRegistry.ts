@@ -1,4 +1,4 @@
-// _axisRegistry.ts — 前端 axis 注册表（与 api/src/modules/meeting-notes/axes/registry.ts 镜像）
+// axisRegistry.ts — 前端 axis 注册表（与 api/src/modules/meeting-notes/axes/registry.ts 镜像）
 //
 // webapp 与 api 无共享 package，所以这里复制后端 AXIS_REGISTRY 的数据形态。
 // 收敛 N 处硬编码 (GenerationCenter / NewMeeting / Panorama fallback / fixtures)。

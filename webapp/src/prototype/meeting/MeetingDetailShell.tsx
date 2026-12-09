@@ -8,7 +8,7 @@ import { Icon, MonoMeta, Chip } from './_atoms';
 import { MEETING } from './_fixtures';
 import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
 import { MockToggleProvider, MockToggleBar, useForceMock } from './_mockToggle';
-import { useIsMobile } from '../_useIsMobile';
+import { useIsMobile } from '../../shared/useIsMobile';
 import { StagedRunDetails } from './GenerationCenter';
 import { AxisVersionPanel } from './AxisVersionPanel';
 import './_tokens.css';

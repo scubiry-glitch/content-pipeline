@@ -13,7 +13,7 @@ import { meetingNotesApi, type PersonMeeting } from '../../api/meetingNotes';
 import { sourceParticipant } from './_participantRefs';
 import { useForceMock } from './_mockToggle';
 import { useMeetingScope } from './_scopeContext';
-import { useIsMobile } from '../_useIsMobile';
+import { useIsMobile } from '../../shared/useIsMobile';
 import { PersonLLMProfileModal } from './PersonLLMProfileModal';
 import {
   SILENCE_INTRO,

@@ -12,7 +12,7 @@ import { BLINDSPOTS, HORIZON_TABS } from './_situationFixtures';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { FreshnessBadge } from '../_shared/DataState';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 
 interface DashboardData {
   metric: { label: string; value: string; delta: string };

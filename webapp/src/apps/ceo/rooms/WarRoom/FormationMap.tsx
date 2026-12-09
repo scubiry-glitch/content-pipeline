@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { NODES, LINES, type FormationLine, type FormationNode } from './_warRoomFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../../../prototype/meeting/_mockToggle';
+import { useForceMock } from '../../shared/useForceMock';
 import { EmptyHint } from '../_shared/DataState';
 
 interface ApiNode {
