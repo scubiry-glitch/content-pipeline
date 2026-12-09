@@ -101,6 +101,8 @@ provider 层大多能拿到用量，问题在**调用方把它丢了**。
 
 **2026-12-09 已做 C1、C2、C3**（staged 包进用量计数器，失败 run 走同一 finalize 也记；CEO 6 类房间功能在派发处包 `withCostRecording`）。注意：staged 走 claude-cli provider 时 `claudeCliLlm.ts` 不解析用量，计数器只记到调用次数、token 为 0，要等 C6。
 
+**C4、C5 用户 2026-12-09 决定暂不做。**
+
 C1、C2 是纯补漏，建议直接做；C4、C5 涉及新表和拦截策略，需要用户定预算口径（按 token 还是按钱、每工作区多少）后再立 goal。
 
 ## 复跑用的查询
