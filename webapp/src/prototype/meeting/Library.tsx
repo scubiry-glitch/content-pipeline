@@ -33,6 +33,8 @@ interface Meeting {
   duration: string;
   attendees: number;
   groups: Record<GroupKey, string>;
+  /** 049: 相关方（client）多绑定 — 全部 client scope id；groups.client 仅存第一个作兼容 */
+  clientIds?: string[];
   status: 'analyzed' | 'draft';
   tension: number;
   consensus: number;
@@ -148,6 +150,7 @@ function formatMeetingDate(api: any): string {
 
 function adaptApiMeeting(api: any): Meeting {
   const scopes: Array<{ scopeId: string; kind: string; name?: string; slug?: string }> = api.scope_bindings ?? [];
+  const clientScopes = scopes.filter((s) => s.kind === 'client');
   const findScope = (kind: string) => scopes.find((s) => s.kind === kind);
   const project = findScope('project');
   const client = findScope('client');
@@ -167,6 +170,7 @@ function adaptApiMeeting(api: any): Meeting {
       client: client?.scopeId ?? client?.slug ?? 'c-yuanling',
       topic: topic?.scopeId ?? topic?.slug ?? 't-ai-infra',
     },
+    clientIds: clientScopes.map((s) => s.scopeId),
     status: lastRun.state === 'succeeded' ? 'analyzed' : 'draft',
     tension: Number(api.tension_count ?? 0) || 0,
     consensus: Number(api.consensus_count ?? 0) || 0,
@@ -198,6 +202,12 @@ function findNode(nodes: TreeNode[], id: string): TreeNode | null {
     if (n.children) { const r = findNode(n.children, id); if (r) return r; }
   }
   return null;
+}
+
+/** 049: 相关方多绑定 — 解析一个会议的全部相关方名；无绑定时回退 groups.client 原值（与旧行为一致） */
+function clientScopeNames(m: Meeting, tree: TreeNode[]): string {
+  const ids = (m.clientIds?.length ? m.clientIds : [m.groups.client]).filter(Boolean);
+  return ids.map((id) => findNode(tree, id)?.name ?? id).filter(Boolean).join(' / ');
 }
 
 const dotColor: Record<ColorKey, string> = {
@@ -626,16 +636,20 @@ type PreviewAction = 'view-a' | 'view-b' | 'view-c' | 'move' | 'export' | 'archi
 // ── MoveToScopeModal ────────────────────────────────────────────────────────
 // 替代 window.prompt 的「移动到其他分组」UI
 function MoveToScopeModal({
-  meeting, tree, currentScopeId, groupKindLabel, busy,
+  meeting, tree, currentScopeId, currentScopeIds, multi, groupKindLabel, busy,
   onBind, onUnbind, onClose,
 }: {
   meeting: Meeting;
   tree: TreeNode[];
   currentScopeId: string | null;
+  /** 049: 相关方多绑定 — 已绑的全部 scope id；multi=true 时生效 */
+  currentScopeIds?: string[];
+  /** 049: 相关方模式 — 弹窗从「移动到」变为「添加/移除」 */
+  multi?: boolean;
   groupKindLabel: string;
   busy: boolean;
   onBind: (scopeId: string) => void;
-  onUnbind: () => void;
+  onUnbind: (scopeId?: string) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -685,7 +699,7 @@ function MoveToScopeModal({
       >
         {/* Header */}
         <div style={{ padding: '14px 18px 10px', borderBottom: '1px solid var(--line-2)' }}>
-          <SectionLabel>移动到 {groupKindLabel}</SectionLabel>
+          <SectionLabel>{multi ? '添加 / 移除相关方' : `移动到 ${groupKindLabel}`}</SectionLabel>
           <div style={{
             fontFamily: 'var(--serif)', fontSize: 14, fontWeight: 600,
             color: 'var(--ink)', marginTop: 6, lineHeight: 1.35,
@@ -693,28 +707,48 @@ function MoveToScopeModal({
           }}>
             {meeting.title}
           </div>
-          {currentScopeId && (
+          {(multi ? (currentScopeIds?.length ?? 0) > 0 : !!currentScopeId) && (
             <div style={{
               marginTop: 8, padding: '6px 10px',
               background: 'var(--accent-soft)', border: '1px solid oklch(0.85 0.07 40)',
-              borderRadius: 5, display: 'flex', alignItems: 'center', gap: 8,
+              borderRadius: 5, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
               fontSize: 12, color: 'oklch(0.32 0.1 40)',
             }}>
               <span style={{ fontFamily: 'var(--mono)', fontSize: 9, letterSpacing: 0.3 }}>当前</span>
-              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {findNode(tree, currentScopeId)?.name ?? currentScopeId}
-              </span>
-              <button
-                onClick={onUnbind}
-                disabled={busy}
-                style={{
-                  border: '1px solid oklch(0.85 0.07 40)', background: 'var(--paper)',
-                  color: 'oklch(0.4 0.12 40)', padding: '2px 8px', borderRadius: 99,
-                  fontSize: 11, cursor: busy ? 'not-allowed' : 'pointer',
-                  opacity: busy ? 0.5 : 1, fontFamily: 'var(--sans)',
-                }}
-                title="解除当前 scope 绑定（不删除会议）"
-              >× 解除绑定</button>
+              {multi ? (
+                <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4, flex: 1 }}>
+                  {(currentScopeIds ?? []).map((id) => (
+                    <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', border: '1px solid oklch(0.85 0.07 40)', borderRadius: 99, background: 'var(--paper)' }}>
+                      <span style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {findNode(tree, id)?.name ?? id}
+                      </span>
+                      <button
+                        onClick={() => onUnbind(id)}
+                        disabled={busy}
+                        style={{ border: 0, background: 'transparent', cursor: busy ? 'not-allowed' : 'pointer', color: 'oklch(0.4 0.12 40)', fontSize: 11, padding: 0, lineHeight: 1 }}
+                        title="移除该相关方（不删除会议）"
+                      >✕</button>
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <>
+                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {findNode(tree, currentScopeId ?? '')?.name ?? currentScopeId}
+                  </span>
+                  <button
+                    onClick={() => onUnbind()}
+                    disabled={busy}
+                    style={{
+                      border: '1px solid oklch(0.85 0.07 40)', background: 'var(--paper)',
+                      color: 'oklch(0.4 0.12 40)', padding: '2px 8px', borderRadius: 99,
+                      fontSize: 11, cursor: busy ? 'not-allowed' : 'pointer',
+                      opacity: busy ? 0.5 : 1, fontFamily: 'var(--sans)',
+                    }}
+                    title="解除当前 scope 绑定（不删除会议）"
+                  >× 解除绑定</button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -748,34 +782,34 @@ function MoveToScopeModal({
             </div>
           )}
           {filtered.map(({ node, depth }) => {
-            const isCurrent = node.id === currentScopeId;
-            const disabled = busy || isCurrent;
+            const isBound = multi ? (currentScopeIds ?? []).includes(node.id) : node.id === currentScopeId;
+            const disabled = busy || (!multi && isBound);
             return (
               <button
                 key={node.id}
-                onClick={() => !disabled && onBind(node.id)}
+                onClick={() => { if (busy) return; if (multi && isBound) onUnbind(node.id); else if (!isBound) onBind(node.id); }}
                 disabled={disabled}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 8, width: '100%',
                   padding: '7px 10px', paddingLeft: 10 + depth * 14,
                   border: 0, borderRadius: 5,
-                  background: isCurrent ? 'var(--accent-soft)' : 'transparent',
-                  color: isCurrent ? 'oklch(0.4 0.1 40)' : 'var(--ink-2)',
-                  cursor: disabled ? 'default' : 'pointer',
+                  background: isBound ? 'var(--accent-soft)' : 'transparent',
+                  color: isBound ? 'oklch(0.4 0.1 40)' : 'var(--ink-2)',
+                  cursor: disabled && !(multi && isBound) ? 'default' : 'pointer',
                   fontSize: 12.5, fontFamily: 'var(--sans)', textAlign: 'left',
                   margin: '1px 0',
                 }}
                 onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = 'var(--paper-2)'; }}
-                onMouseLeave={(e) => { if (!isCurrent) e.currentTarget.style.background = 'transparent'; }}
+                onMouseLeave={(e) => { if (!isBound) e.currentTarget.style.background = 'transparent'; }}
               >
                 <Dot color={dotColor[node.color ?? 'ghost']} size={6} />
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {node.name}
                 </span>
-                {isCurrent && (
-                  <MonoMeta style={{ fontSize: 9.5, color: 'oklch(0.4 0.1 40)' }}>当前</MonoMeta>
+                {isBound && (
+                  <MonoMeta style={{ fontSize: 9.5, color: 'oklch(0.4 0.1 40)' }}>{multi ? '点击移除' : '当前'}</MonoMeta>
                 )}
-                {!isCurrent && (
+                {!isBound && (
                   <MonoMeta style={{ fontSize: 10 }}>{node.count}</MonoMeta>
                 )}
               </button>
@@ -850,7 +884,7 @@ function PreviewPanel({ m, tree, groupBy, onAction, onClose, busy }: {
         <SectionLabel>归属分组</SectionLabel>
         <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
           <GroupRow label="项目" v={findNode(tree, m.groups.project)?.name ?? m.groups.project} />
-          <GroupRow label="客户" v={findNode(tree, m.groups.client)?.name  ?? m.groups.client} />
+          <GroupRow label="相关方" v={clientScopeNames(m, tree)} />
           <GroupRow label="主题" v={findNode(tree, m.groups.topic)?.name   ?? m.groups.topic} />
         </div>
         <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -1031,8 +1065,13 @@ export function Library() {
     if (apiScopes && apiScopes[groupBy]?.length) {
       const counts = new Map<string, number>();
       for (const m of (apiMeetings ?? [])) {
-        const gid = m.groups[groupBy];
-        if (gid) counts.set(gid, (counts.get(gid) ?? 0) + 1);
+        // 049: 相关方多绑定 — 一场会议给多个 client 节点各计一次
+        const gids = groupBy === 'client'
+          ? (m.clientIds ?? (m.groups.client ? [m.groups.client] : []))
+          : [m.groups[groupBy]];
+        for (const gid of gids) {
+          if (gid) counts.set(gid, (counts.get(gid) ?? 0) + 1);
+        }
       }
       const colorPool: ColorKey[] = ['accent', 'teal', 'amber', 'ghost'];
       // Pass 1: 建 id → 节点 map（带空 children）
@@ -1080,14 +1119,18 @@ export function Library() {
 
   const matchGroup = (m: Meeting, gid: string | null): boolean => {
     if (!gid) return true;
-    const mid = m.groups[groupBy];
-    if (mid === gid) return true;
+    // 049: 相关方多绑定 — 会议挂在任一命中的 client 节点（含父级后代）下都显示
+    const mids = groupBy === 'client'
+      ? (m.clientIds ?? (m.groups.client ? [m.groups.client] : []))
+      : [m.groups[groupBy]];
+    if (mids.includes(gid)) return true;
     // 递归：选中父级时, 后代节点（任意深度）下绑定的会议也要显示
     const node = findNode(tree, gid);
     if (!node?.children) return false;
     const collectDescendants = (n: TreeNode): string[] =>
       (n.children ?? []).flatMap((c) => [c.id, ...collectDescendants(c)]);
-    return collectDescendants(node).includes(mid);
+    const descendants = collectDescendants(node);
+    return mids.some((mid) => descendants.includes(mid));
   };
 
   // 搜索：本地过滤 (title / kind / scope_bindings) + enter 触发跨会议全文 grep
@@ -1199,12 +1242,16 @@ export function Library() {
       return;
     }
     const meet = (apiMeetings ?? []).find((x) => x.id === meetingId);
-    if (meet && meet.groups[groupBy] === scopeId) {
+    const alreadyBound = meet && (groupBy === 'client'
+      ? (meet.clientIds ?? []).includes(scopeId)
+      : meet.groups[groupBy] === scopeId);
+    if (alreadyBound) {
       // 已绑定: 视觉上无操作即可
       return;
     }
     try {
-      await meetingNotesApi.bindMeeting(scopeId, meetingId, '由 library 拖拽');
+      // 049: 相关方拖拽 = 添加（后端对 client 不再替换旧绑定）；项目/主题仍替换
+      await meetingNotesApi.bindMeeting(scopeId, meetingId, groupBy === 'client' ? '由 library 拖拽添加相关方' : '由 library 拖拽');
       reloadLibrary();
     } catch (e: any) {
       alert(`绑定失败：${e?.message ?? e}`);
@@ -1216,7 +1263,7 @@ export function Library() {
     if (forceMock) { alert('Mock 模式下不支持改名 · 请关闭 Mock 后再操作'); return; }
     if (!UUID_RE.test(id)) {
       alert(
-        `该「${groupBy === 'project' ? '项目' : groupBy === 'client' ? '客户' : '主题'}」分组是预置示例，数据库里还没创建对应的真实分组。\n\n` +
+        `该「${groupBy === 'project' ? '项目' : groupBy === 'client' ? '相关方' : '主题'}」分组是预置示例，数据库里还没创建对应的真实分组。\n\n` +
         `请用左侧「+ 添加」按钮先创建一个新分组，再对它改名。`,
       );
       return;
@@ -1297,6 +1344,21 @@ export function Library() {
   const handleModalBind = async (scopeId: string) => {
     const meet = moveModalMeeting;
     if (!meet) return;
+    if (groupBy === 'client') {
+      // 049: 相关方 = 添加语义，不解除已有绑定
+      if ((meet.clientIds ?? []).includes(scopeId)) { setMoveModalMeeting(null); return; }
+      try {
+        setBusyAction('move');
+        await meetingNotesApi.bindMeeting(scopeId, meet.id, '由 library modal 添加相关方');
+        reloadLibrary();
+        setMoveModalMeeting(null);
+      } catch (e: any) {
+        alert(`绑定失败：${e?.message ?? e}`);
+      } finally {
+        setBusyAction(null);
+      }
+      return;
+    }
     const currentScopeId = meet.groups[groupBy];
     if (scopeId === currentScopeId) { setMoveModalMeeting(null); return; }
     try {
@@ -1314,17 +1376,18 @@ export function Library() {
       setBusyAction(null);
     }
   };
-  const handleModalUnbind = async () => {
+  const handleModalUnbind = async (scopeId?: string) => {
     const meet = moveModalMeeting;
     if (!meet) return;
-    const currentScopeId = meet.groups[groupBy];
-    if (!currentScopeId || !UUID_RE.test(currentScopeId)) {
+    // 049: 相关方可传具体 scopeId（弹窗里逐个移除）；不传则按当前分组的单绑定
+    const target = scopeId ?? meet.groups[groupBy];
+    if (!target || !UUID_RE.test(target)) {
       setMoveModalMeeting(null);
       return;
     }
     try {
       setBusyAction('move');
-      await meetingNotesApi.unbindScope(currentScopeId, meet.id);
+      await meetingNotesApi.unbindScope(target, meet.id);
       reloadLibrary();
       setMoveModalMeeting(null);
     } catch (e: any) {
@@ -1336,7 +1399,7 @@ export function Library() {
 
   const groupTabs: Array<{ id: GroupKey; label: string }> = [
     { id: 'project', label: '按项目' },
-    { id: 'client',  label: '按客户' },
+    { id: 'client',  label: '按相关方' },
     { id: 'topic',   label: '按主题' },
   ];
 
@@ -1431,7 +1494,7 @@ export function Library() {
           padding: '18px 14px', overflowY: 'auto',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, padding: '0 4px' }}>
-            <SectionLabel>{groupBy === 'project' ? '项目' : groupBy === 'client' ? '客户' : '主题'}</SectionLabel>
+            <SectionLabel>{groupBy === 'project' ? '项目' : groupBy === 'client' ? '相关方' : '主题'}</SectionLabel>
             <button
               onClick={() => {
                 if (forceMock) { alert('Mock 模式不支持创建分组 · 请先切到 API 模式'); return; }
@@ -1676,7 +1739,9 @@ export function Library() {
                 active={m.id === selectedId}
                 onClick={() => setSelectedId(m.id)}
                 onOpen={() => navigate(`/meeting/${m.id}/a`)}
-                groupName={findNode(tree, m.groups[groupBy])?.name ?? ''}
+                groupName={groupBy === 'client'
+                  ? (m.clientIds ?? []).map((id) => findNode(tree, id)?.name ?? id).filter(Boolean).join(' / ')
+                  : (findNode(tree, m.groups[groupBy])?.name ?? '')}
                 draggable={!forceMock && UUID_RE.test(m.id)}
               />
             ))}
@@ -1739,10 +1804,14 @@ export function Library() {
         <MoveToScopeModal
           meeting={moveModalMeeting}
           tree={tree}
+          multi={groupBy === 'client'}
           currentScopeId={moveModalMeeting.groups[groupBy] && UUID_RE.test(moveModalMeeting.groups[groupBy])
             ? moveModalMeeting.groups[groupBy]
             : null}
-          groupKindLabel={groupBy === 'project' ? '项目' : groupBy === 'client' ? '客户' : '主题'}
+          currentScopeIds={groupBy === 'client'
+            ? (moveModalMeeting.clientIds ?? []).filter((id) => UUID_RE.test(id))
+            : undefined}
+          groupKindLabel={groupBy === 'project' ? '项目' : groupBy === 'client' ? '相关方' : '主题'}
           busy={busyAction === 'move'}
           onBind={handleModalBind}
           onUnbind={handleModalUnbind}

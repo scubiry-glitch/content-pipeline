@@ -1580,12 +1580,12 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     // Scope membership
     fastify.post('/scopes/:id/bindings', { preHandler: authenticate }, async (request, reply) => {
       const { id } = request.params as { id: string };
-      const body = request.body as { meetingId?: string; reason?: string };
+      const body = request.body as { meetingId?: string; reason?: string; replace?: boolean };
       if (!body?.meetingId) {
         reply.status(400);
         return { error: 'Bad Request', message: 'meetingId is required' };
       }
-      await engine.scopes.bindMeeting(id, body.meetingId, { reason: body.reason });
+      await engine.scopes.bindMeeting(id, body.meetingId, { reason: body.reason, replace: body.replace });
       return { success: true };
     });
 
