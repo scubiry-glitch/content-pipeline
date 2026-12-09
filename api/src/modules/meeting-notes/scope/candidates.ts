@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
-import { addAlias } from '../../../kernel/registry/index.js';
+import { addAlias, ensureEntry, findEntryByName, setExternalKey, settleEntry } from '../../../kernel/registry/index.js';
 import type { DatabaseAdapter, MeetingNotesDeps } from '../types.js';
 import { ScopeService } from './scopeService.js';
 
@@ -109,20 +109,18 @@ export async function refreshCandidates(
       [ws],
     );
     for (const g of groups.rows) {
-      const entry =
-        (
-          await db.query(
-            `INSERT INTO kernel_registry_entries(workspace_id,kind,role,name,external_key)
-        VALUES($1,'scope',$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`,
-            [ws, g.kind, g.name, 'group-candidate:' + g.kind + ':' + g.name],
-          )
-        ).rows[0] ??
-        (
-          await db.query(
-            "SELECT id FROM kernel_registry_entries WHERE workspace_id=$1 AND external_key=$2 AND state='candidate'",
-            [ws, 'group-candidate:' + g.kind + ':' + g.name],
-          )
-        ).rows[0];
+      // kind='scope' 分组候选存于内核注册表，但一切写入必须经 kernel/registry 的公开接口。
+      const entry = await ensureEntry(
+        db,
+        ws,
+        {
+          kind: 'scope',
+          role: g.kind,
+          name: g.name,
+          externalKey: 'group-candidate:' + g.kind + ':' + g.name,
+        },
+        ['candidate'],
+      );
       if (entry)
         await db.query(
           `INSERT INTO mn_scope_candidate_reviews(workspace_id,entry_id,kind,evidence,parent_id)
@@ -192,18 +190,21 @@ export async function decideCandidate(
       if (!target) return false;
       const group = await scopes.getById(target);
       if (input.action === 'create') {
-        await db.query(
-          'UPDATE kernel_registry_entries SET external_key=$2 WHERE id=$1',
-          [id, 'mn_scope:' + target],
-        );
+        await setExternalKey(db, ws, id, 'mn_scope:' + target);
       } else {
-        const registry = await db.query(
-          `INSERT INTO kernel_registry_entries(workspace_id,kind,role,name,state,external_key)
-          VALUES($1,'scope',$2,$3,'confirmed',$4) ON CONFLICT(workspace_id,external_key)
-          DO UPDATE SET external_key=excluded.external_key RETURNING id`,
-          [ws, c.kind, group!.name, 'mn_scope:' + target],
+        const registry = await ensureEntry(
+          db,
+          ws,
+          {
+            kind: 'scope',
+            role: c.kind,
+            name: group!.name,
+            state: 'confirmed',
+            externalKey: 'mn_scope:' + target,
+          },
+          ['candidate', 'confirmed', 'rejected', 'merged'],
         );
-        merged = registry.rows[0].id;
+        merged = registry.id;
         await addAlias(db, ws, merged!, c.name);
       }
       for (const meeting of c.evidence) {
@@ -217,33 +218,32 @@ export async function decideCandidate(
           });
       }
     } else if (input.action === 'theme') {
-      const topic = await db.query(
-        `INSERT INTO kernel_registry_entries(workspace_id,kind,role,name,state) VALUES($1,'topic','issue',$2,'candidate')
-        ON CONFLICT DO NOTHING RETURNING id`,
-        [ws, c.name],
-      );
-      merged =
-        topic.rows[0]?.id ??
-        (
-          await db.query(
-            "SELECT id FROM kernel_registry_entries WHERE workspace_id=$1 AND kind='topic' AND role='issue' AND name_key=kernel_registry_key($2) AND state IN ('confirmed','candidate') ORDER BY id LIMIT 1",
-            [ws, c.name],
-          )
-        ).rows[0]?.id;
+      const topic =
+        (await ensureEntry(db, ws, {
+          kind: 'topic',
+          role: 'issue',
+          name: c.name,
+          state: 'candidate',
+        })) ??
+        (await findEntryByName(db, ws, {
+          kind: 'topic',
+          role: 'issue',
+          name: c.name,
+          states: ['confirmed', 'candidate'],
+        }));
+      merged = topic?.id;
       if (!merged) return false;
     }
-    await db.query(
-      'UPDATE kernel_registry_entries SET state=$3,merged_into=$4 WHERE workspace_id=$1 AND id=$2',
-      [
-        ws,
-        id,
-        input.action === 'reject'
-          ? 'rejected'
-          : input.action === 'create'
-            ? 'confirmed'
-            : 'merged',
-        input.action === 'create' ? null : merged,
-      ],
+    await settleEntry(
+      db,
+      ws,
+      id,
+      input.action === 'reject'
+        ? 'rejected'
+        : input.action === 'create'
+          ? 'confirmed'
+          : 'merged',
+      input.action === 'create' ? null : merged,
     );
     await db.query(
       'UPDATE mn_scope_candidate_reviews SET decision=$3 WHERE workspace_id=$1 AND entry_id=$2',
