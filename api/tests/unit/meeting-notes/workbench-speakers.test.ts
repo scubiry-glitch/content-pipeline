@@ -12,6 +12,17 @@ describe('meeting workbench speaker attribution', () => {
     ] } }, resolve)).toEqual(['a']);
     expect(tensionSpeakerRefs({ between: ['a', 'b'] }, resolve)).toEqual(['a', 'b']);
   });
+  it('puts only directly attributed statements on personal timelines when the opposing voice is unclear', () => {
+    const resolve = makeLaneResolver([{ id: 'a', name: '采购代表', rawLabel: '录音一' }, { id: 'b', name: '供应代表' }], {}, {});
+    const sharedChannel = { speaker: '录音一', party: '混合声道' };
+    expect(tensionSpeakerRefs({ between: ['a', 'b'], sourceReview: { kind: 'unclear', evidence: [
+      { speaker: '录音一', party: '供应代表', reported: true }, sharedChannel,
+      { speaker: '录音一', party: '采购代表' }, { speaker: '录音一', party: '采购代表' },
+    ] } }, resolve)).toEqual(['a']);
+    expect(tensionSpeakerRefs({ between: ['a', 'b'], sourceReview: { kind: 'unclear', evidence: [
+      sharedChannel, { speaker: '录音一', party: '供应代表' },
+    ] } }, resolve)).toEqual([]);
+  });
   it('maps numbered references to this meeting even when its local rows are reordered', () => {
     const lookup = makeMeetingParticipantLookup([
       { id: 'local:2', name: '财务负责人' }, { id: 'local:1', name: '主持人' },

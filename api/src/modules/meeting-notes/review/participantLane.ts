@@ -12,6 +12,18 @@ export function tensionSpeakerRefs(card: {
   sourceReview?: { kind: string; evidence?: Array<{ reported?: boolean; speaker?: string; party?: string }> };
 }, resolve: (ref: string) => string | undefined): string[] {
   const review = card.sourceReview;
+  if (review?.kind === 'unclear') {
+    // A shared recording channel can contain both sides of an exchange.
+    // Only place independently attributed statements on a participant's timeline.
+    const lanes = new Set<string>();
+    for (const evidence of review.evidence ?? []) {
+      if (evidence.reported || !evidence.party) continue;
+      const lane = resolve(evidence.party);
+      const speaker = evidence.speaker && resolve(evidence.speaker);
+      if (lane && (!speaker || speaker === lane)) lanes.add(lane);
+    }
+    return [...lanes];
+  }
   if (review?.kind !== 'reported' || !review.evidence?.some(e => e.reported)) {
     return (card.between ?? []).slice(0, 2);
   }
