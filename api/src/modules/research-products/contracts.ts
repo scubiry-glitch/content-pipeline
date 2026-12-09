@@ -172,7 +172,9 @@ export const topicSchema = z.object({
 export type Topic = z.infer<typeof topicSchema>;
 export const topicsSchema = z.object({
   topics: z.array(topicSchema).max(15),
-  rejected: z.array(z.object({ title: text, reason: text })).max(40),
+  rejected: z
+    .array(z.object({ title: text, reason: text, mechanism: z.string().max(2000).optional() }))
+    .max(40),
 });
 export const thesisSchema = z.object({
   claim: text,

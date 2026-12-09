@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { evaluateEgressGate } from '../../kernel/egress/gate.js';
 import { fail } from './contracts.js';
-import { getProduct, getRun, requireIsolatedDeliveryRole, type DB, type Tx } from './store.js';
+import { getProduct, getRun, requireIsolatedDeliveryRole, type DB, type Run, type Tx } from './store.js';
 
 export type FileSender = (input: {
   account: string;
@@ -9,6 +9,12 @@ export type FileSender = (input: {
   id: string;
   name: string;
   bytes: Buffer;
+}) => Promise<string>;
+export type CardSender = (input: {
+  account: string;
+  chat: string;
+  id: string;
+  card: Record<string, unknown>;
 }) => Promise<string>;
 class FeishuRejection extends Error {}
 async function checked(response: Response) {
@@ -26,10 +32,19 @@ async function checked(response: Response) {
   }
   return value;
 }
-export const sendFile: FileSender = async ({ account, chat, id, name, bytes }) => {
+// 账号专属凭证优先；未配置时回退共享飞书应用（与 CEO 每日推送同一应用）。
+function feishuCredentials(account: string) {
   const prefix = 'RESEARCH_FEISHU_' + account.toUpperCase().replaceAll('-', '_');
-  const appId = process.env[prefix + '_APP_ID'],
-    secret = process.env[prefix + '_APP_SECRET'];
+  const appId =
+    process.env[prefix + '_APP_ID'] ?? process.env.FEISHU_APP_ID ?? process.env.LARK_APP_ID;
+  const secret =
+    process.env[prefix + '_APP_SECRET'] ??
+    process.env.FEISHU_APP_SECRET ??
+    process.env.LARK_APP_SECRET;
+  return { appId, secret };
+}
+export const sendFile: FileSender = async ({ account, chat, id, name, bytes }) => {
+  const { appId, secret } = feishuCredentials(account);
   if (!appId || !secret) throw new FeishuRejection('该账号缺少飞书凭证');
   const base = 'https://open.feishu.cn/open-apis';
   const json = { 'Content-Type': 'application/json' };
@@ -68,12 +83,107 @@ export const sendFile: FileSender = async ({ account, chat, id, name, bytes }) =
   if (!sent.data?.message_id) throw new Error('飞书缺少消息回执');
   return sent.data.message_id;
 };
+export const sendCard: CardSender = async ({ account, chat, id, card }) => {
+  const { appId, secret } = feishuCredentials(account);
+  if (!appId || !secret) throw new FeishuRejection('该账号缺少飞书凭证');
+  const base = 'https://open.feishu.cn/open-apis';
+  const json = { 'Content-Type': 'application/json' };
+  const signal = () => AbortSignal.timeout(30000);
+  const token = await checked(
+    await fetch(base + '/auth/v3/tenant_access_token/internal', {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ app_id: appId, app_secret: secret }),
+      signal: signal(),
+    }),
+  );
+  if (!token.tenant_access_token) throw new FeishuRejection('未取得账号令牌');
+  const sent = await checked(
+    await fetch(base + '/im/v1/messages?receive_id_type=chat_id', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token.tenant_access_token, ...json },
+      body: JSON.stringify({
+        receive_id: chat,
+        msg_type: 'interactive',
+        content: JSON.stringify(card.card ?? card),
+        uuid: id,
+      }),
+      signal: signal(),
+    }),
+  );
+  if (!sent.data?.message_id) throw new FeishuRejection('卡片发送未取得回执');
+  return sent.data.message_id;
+};
+
+const KIND_LABELS: Record<Run['kind'], string> = { topics: '选题单', daily: '日报', study: '专题' };
+function clip(s: unknown, n: number) {
+  const t = String(s ?? '').trim();
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+}
+/** 本期速览卡片：PDF 正本发出后跟随推送；只读 result，不引入新密级。 */
+export function issueCard(run: Run, workspaceName?: string | null): Record<string, unknown> {
+  const result = run.result ?? {};
+  const lines: string[] = [];
+  let note = '';
+  if (run.kind === 'daily') {
+    if (result.dateNote) lines.push(clip(result.dateNote, 160));
+    for (const k of result.keyData ?? [])
+      lines.push('**' + clip(k.label, 60) + '**：' + clip(k.value, 80));
+    for (const i of result.insights ?? []) lines.push('- ' + clip(i.text, 160));
+    note = '栏目 ' + (result.sections ?? []).length + ' 个 · 证据快照 ' + (run.input.evidence ?? []).length + ' 条';
+    if (result.gaps?.length) note += ' · 待核缺口 ' + result.gaps.length + ' 项';
+  } else if (run.kind === 'topics') {
+    for (const t of result.topics ?? []) lines.push('**' + clip(t.tier, 12) + '** ' + clip(t.title, 120));
+    note =
+      '入选 ' + (result.topics ?? []).length + ' 题 · 继续观察 ' + (result.rejected ?? []).length + ' 项 · 证据快照 ' +
+      (run.input.evidence ?? []).length + ' 条';
+  } else {
+    const draft = result.draft;
+    if (draft?.title) lines.push('**' + clip(draft.title, 80) + '**');
+    if (draft?.summary?.text) lines.push(clip(draft.summary.text, 300));
+    note = '蓝军评审 ' + (result.reviews ?? []).length + ' 轮 · 证据快照 ' + (run.input.evidence ?? []).length + ' 条';
+  }
+  if (!lines.length) lines.push('本期正文为空，请查看 PDF 归档。');
+  const base = (process.env.APP_PUBLIC_BASE_URL ?? process.env.APP_BASE_URL ?? '').replace(/\/$/, '');
+  const elements: Array<Record<string, unknown>> = [
+    { tag: 'div', text: { tag: 'lark_md', content: lines.join('\n') } },
+    { tag: 'hr' },
+    { tag: 'note', elements: [{ tag: 'plain_text', content: note + ' · 密级：内部' }] },
+  ];
+  if (base)
+    elements.push({
+      tag: 'action',
+      actions: [
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '打开研究产品 →' },
+          type: 'primary',
+          url: base + '/kb/research-products',
+        },
+      ],
+    });
+  return {
+    msg_type: 'interactive',
+    card: {
+      header: {
+        title: {
+          tag: 'plain_text',
+          content:
+            (workspaceName || run.workspace_id) + ' · ' + KIND_LABELS[run.kind] + ' · ' + run.issue_date,
+        },
+        template: 'wathet',
+      },
+      elements,
+    },
+  };
+}
 export async function deliver(
   tx: Tx,
   ws: string,
   id: string,
   actor?: { id: string; role: string; confirmed: boolean },
   sender = sendFile,
+  cardSender: CardSender = sendCard,
 ) {
   const item = await tx(ws, async (db) => {
     await requireIsolatedDeliveryRole(db);
@@ -144,12 +254,18 @@ export async function deliver(
         [ws, id, current.account, current.chat],
       )
     ).rows[0];
+    // 工作区显示名仅用于卡片标题；测试库的 workspaces 表无 name 列时降级为 id。
+    const workspaceName: string | null = await db
+      .query('SELECT name FROM workspaces WHERE id=$1', [ws])
+      .then((r) => (r.rows[0]?.name as string) ?? null)
+      .catch(() => null);
     return {
       receipt: receipt.id as string,
       pdfs,
       account: current.account,
       chat: current.chat,
       filename: run.issue_date + '-' + run.kind + '-v' + run.version,
+      card: issueCard(run, workspaceName),
     } as const;
   });
   if ('existing' in item) return item.existing;
@@ -181,7 +297,32 @@ export async function deliver(
       [ws, item.receipt, messageId],
     ),
   );
-  return { state: 'delivered', message_id: messageId };
+  // PDF 正本送达后跟随推送本期速览卡片；卡片失败不影响投递结论，只记录待查。
+  let cardMessageId: string | null = null,
+    cardError: string | null = null;
+  try {
+    cardMessageId = await cardSender({
+      account: item.account,
+      chat: item.chat,
+      id: item.receipt + '-card',
+      card: item.card,
+    });
+  } catch (e) {
+    cardError = (e instanceof FeishuRejection ? '飞书拒绝：' : '发送未确认：') + (e instanceof Error ? e.message : String(e));
+  }
+  await tx(ws, (db) =>
+    db.query('UPDATE research_runs SET decisions=decisions||$3::jsonb WHERE workspace_id=$1 AND id=$2', [
+      ws,
+      id,
+      JSON.stringify([{ stage: 'delivery', cardMessageId, cardError, at: new Date().toISOString() }]),
+    ]),
+  ).catch(() => undefined);
+  return {
+    state: 'delivered',
+    message_id: messageId,
+    cardMessageId,
+    ...(cardError ? { cardError } : {}),
+  };
 }
 export async function reconcile(
   db: DB,
