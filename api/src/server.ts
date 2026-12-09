@@ -62,7 +62,6 @@ import communityTopicRoutes from './routes/communityTopics.js';
 import streamingOutlineRoutes from './routes/streamingOutline.js';
 import { streamingBlueTeamRoutes } from './routes/streamingBlueTeam.js';
 import { streamingSequentialRoutes } from './routes/streamingSequential.js';
-import { expertRoutes } from './routes/experts.js';
 import { createExpertEngine, createRouter as createExpertLibraryRouter } from './modules/expert-library/index.js';
 import { createPipelineDeps } from './modules/expert-library/adapters/pipeline.js';
 import { initExpertEngineSingleton } from './modules/expert-library/singleton.js';
@@ -263,7 +262,6 @@ async function main() {
   await fastify.register(v45I18nRoutes, { prefix: '/api/v1/i18n' });
 
   // 专家库路由 (v2.0) — 旧版 keyword matching
-  await fastify.register(expertRoutes, { prefix: '/api/v1/experts' });
 
   // Expert Library 独立模块 (v3.0) — Cognitive Digital Twin（DB 播种推迟到 initDatabase 完成之后，避免与迁移竞态）
   const expertLibraryDeps = createPipelineDeps(query, undefined, undefined, generateEmbedding);

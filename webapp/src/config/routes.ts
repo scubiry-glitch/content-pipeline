@@ -30,7 +30,6 @@ export const ROUTES = {
     scheduling: '/expert-scheduling',
     knowledgeGraph: '/expert-knowledge-graph',
     admin: (expertId: string) => `/expert-admin/${expertId}`,
-    legacy: '/experts',
   },
 
   mentalModels: '/mental-models',

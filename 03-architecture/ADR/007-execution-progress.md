@@ -1,0 +1,88 @@
+# ADR-007 执行进度
+
+> 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
+> 当前 Phase：2 · **等待用户：G2.2 其余各组决定**（输入：[legacy-inventory.md](../legacy-inventory.md)「按功能组」表 + 「预设决定」建议列）。专家组已先按「并入」做完（G2.4a）
+> 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
+
+## 待用户决定
+
+0. ~~G1.1 路由认证清单~~ 已按授权处理（G1.2）。保留公开的 18 条登记在 `api/tests/unit/contracts/route-auth.test.ts` 的 `PUBLIC_ROUTES`：`/health`×3、`/api/auth` 的 login 与 OAuth×3、`/meeting-notes/shared/:token`、`/api/v3` 的只读端点（RSS、热点、质量分、情感）。用户已确认 `/api/v3` 作为公开只读 API 成立（2026-12-09）。
+1. **是否接受"冻结新功能"**，直到 ADR-006 的 P1.9、P3.4 有结论（计划 §1）。
+2. ~~是否重写 git 历史~~ 用户决定**不重写**（2026-12-09）。已出库的 wiki、上传文件、`deploy/backup/` 仍留在远端历史里——因此仓库在可见未来只对本人开放；凭证轮换未要求。
+
+3. **G1.4 垃圾清单**：用户确认「按建议」，已执行（见 Goals 表）。**只剩 l 行**：`scripts/` 下 17 个运维脚本（`check-*.mjs`、`inspect-*`、`simulate-*`、`verify-*`、`backfill-claude-wiki.mjs`、`batch-*.mjs`、`nightly-claude-cli-fallback.mjs`、`run-meeting-generators.mjs`、`rebind-scopes.sql`、`start-v3.sh`）是否还在跑，需要逐个说；`scripts/meeting-archive/` 是在用的守护，留。
+
+4. **G2.2 逐组决定**：对 [legacy-inventory.md](../legacy-inventory.md)「按功能组」表的 13 行各给一个结论。脚本的建议：
+   - 冻结：App 4 生产流水线（10 个路由文件 / 149 条，前端在用 88）、v3.4 质量、v4.0–v4.5、v2.2 情感、v1 契约、LLM 与配置
+   - 并入：内核 4 个路由文件 → kernel；RSS/public-api → content-library；v5.x 流式 → App 4
+   - **专家组已改为「并入」并执行完（G2.4a，2026-12-10）**：清单脚本说「前端 0 引用」是错的（`expertsApi` 包装没被正则识别）；实际有 3 个活消费者（`pages/Experts.tsx`、`ReviewConfigPanel`、`agents/blueTeam.ts`），而且旧表有新版没有的「评审角色」概念。路由、service、两个页面已下线，角色与数据并入 `modules/expert-library`。剩 `services/expert-application/`、`expert-library-helpers/`（19 个文件）被 4 个模块和 `server.ts` import，是在用的共享代码放错目录，归 Phase 5 搬迁，不是下线候选。
+   - **下线候选 1 个**：`routes/langgraph.ts` + 前端 `/lg-tasks`（90 天 0 提交，与流式评审重叠）
+   - 疑似死代码 8 个：`services/ai/index.ts`、`services/assets-ai/index.ts`、`agents/index.ts`（barrel）、`assetLibrary.ts`、`finalizeTask.ts`、`htmlRenderer.ts`、`meetingClassifier.ts`、`translation.ts`
+   说「按建议」我就按此执行 G2.3（冻结）和 G2.4（下线候选）。
+
+## Goals
+
+| Goal | 状态 | 提交 | 备注 |
+|---|---|---|---|
+| G0.1 修复跨模块契约违规 | ✅ | (本次提交) | 新增 `meeting-notes/runs/ceoRunInsert.ts`（`mn_runs` INSERT 的唯一跨模块写入口）并经 `index.ts` 导出；`identifiableName`、`isLikelyNonPerson` 同样经 `index.ts` 导出。 balcony / war-room 保留「认领 + 入队」单语句原子性；白名单不变（import 8、SQL 写 5）。`tests/unit` 196 文件 / 1455 用例全绿 |
+| G0.2 CI 跑类型检查和单元测试 | ✅ | (本次提交) | 新增 `.github/workflows/ci.yml`：两个 job（api：tsc + tests/unit；webapp：tsc），Node 20，与 Dockerfile 一致。本地按同一命令复跑通过；Actions 上的结果待 push 后确认 |
+| G0.3 测试分层：真库测试可识别、可跳过 | ✅ | (本次提交) | `npm test` 只跑 `tests/unit`（197 文件 / 1458 用例）；`npm run test:integration` 只认 `TEST_DATABASE_URL`，未设置时 `tests/integration/setup.ts` 抛错并清掉 `DB_*`/`DATABASE_*`、屏蔽 `.env`；`scripts/test-db-up.sh` 起 Docker 测试库（本机无 Docker，脚本未实测）。盘点：集成测试 54 个文件全部在 `tests/integration/`。写 `04-development/testing.md`；新增守卫 `contracts/layering.test.ts` |
+| G0.4 根文档与现状对齐 | ✅ | (本次提交) | 重写 `Agents.md`、`CLAUDE.md`、`README.md`、`PROJECT_STATUS.md`；旧版在 `07-archive/*-v1*` |
+| G1.1 未认证路由盘点 🧑 | ✅ 清单已出；用户授权按我的判断执行 | (本次提交) | 脚本 `api/scripts/audit/route-auth-inventory.ts`，输出 [route-auth-inventory.md](../route-auth-inventory.md)。793 条挂载路由：已认证 614、可选 1、**无认证 178**（其中 webapp 在用 42）。另有 7 个 content-library 路由文件（21 条）源码里有但没挂载。**待用户逐组确认** |
+| G1.2 补齐认证 🔒 | ✅ | (本次提交) | 11 个路由文件整组 `addHook('preHandler', authenticate)`（content-library、expert-library、communityTopics、streaming×3、v45-i18n、sentiment、llm、langgraph、taxonomy）；零散 3 条加 preHandler（`/api/v3/sentiment/analyze`、`/meeting-notes/`、`/meeting-notes/config/axis-recompute`）。复核清单：无认证 178 → **18**（全是登记的公开路由）。生产环境默认/缺失密钥拒绝启动（`findInsecureProductionSecrets`）。守卫 `contracts/route-auth.test.ts` 含公开登记表 |
+| G1.3 私有数据出库 🔒 | ✅ 基线清零 | (本次提交) | `.gitignore` 加 `data/content-wiki/`、`uploads/`、`api/uploads/`（第三个是盘点时漏掉的，124 份会议文件）；`git rm --cached` 5,958 个文件，本地文件保留。**代码默认路径未改**（改了会让现有部署读不到数据），迁移方法与合入警告写在 `DEPLOY.md`。守卫 `contracts/runtime-data-untracked.test.ts`：三目录 ls-files 为空；被跟踪的媒体文件只允许在测试 fixtures。历史重写与凭证轮换待用户决定 |
+| G1.4 仓库垃圾清理 🧑 | ✅（l 行除外） | (本次提交) | 用户确认「按建议」（2026-12-09）。删 68 个文件：16 个 `.bak`、`_deploy-backup-*`、5 个 zip、patch、`dashboard/`+`server.js`、`.playwright-mcp/`、`screenshots/`、`.claude` 的 lock 与 worktrees、根目录 11 个一次性脚本；另删 `api/ecosystem.config.cjs`（根目录那份才是被用的，且已可移植）。归档：`docs-site/` → `07-archive/docs-site-v3`，14 个 seed/update 脚本 → `07-archive/one-off-scripts/`。修：`start-dev.sh` 改用脚本自身目录；`.gitignore` 去掉 `test-*.ts`（它藏了 4 个已跟踪的脚本），加 `.playwright-mcp/`、`.claude/worktrees/`、`.claude/*.lock` |
+| G1.5 死依赖与死代码 | ✅ | (本次提交) | 移除 `bullmq`、`ioredis`、`winston`、`ts-node`（depcheck + grep 复核）。`.bak` 16 个全部有对应正式文件，删除放在 G1.4 清单里一起确认 |
+| G2.1 遗留清单与引用图 | ✅ | (本次提交) | 脚本 `api/scripts/audit/legacy-inventory.ts` → `03-architecture/legacy-inventory.md`。覆盖 routes 40 个文件 / 400 条（不含 modules）、services 104、agents 8、前端页面 135（39 个未挂 App.tsx）。按 13 个功能组给建议。**整体近 90 天提交为 0**——旧壳 7 个月没动。疑似死代码 8 个（3 个是 barrel index，另 5 个见清单） | 输出 `03-architecture/legacy-inventory.md` |
+| G2.2 逐组决定 🧑 | ⬜ | | 与 ADR-006 P5.5 合并 |
+| G2.4a 专家组并入 expert-library | ✅ | (本次提交) | 新增 `modules/expert-library/legacyRoles.ts`（角色常量、`legacyRowToProfile`、`listExpertsByRole`、`insertLegacyProfile`），全部经 `index.ts` 导出；`GET /expert-library/experts?role=reader_rep` 按 `display_metadata.role` 筛。消费者切换：`agents/blueTeam.ts` 评审员名单改读模块（经 index，不再 import 模块内部文件）；`ReviewConfigPanel` 读 `role=reader_rep`；`pages/Experts.tsx` 与 `/api/v1/experts` 删除（增删改查由 ExpertLibrary / ExpertAdmin 页承担）。`db/connection.ts` 不再往 `expert_library` 播 4 个默认评审员。迁移脚本 `scripts/migrate-legacy-experts.ts`（默认 dry-run，`--apply` 写，`ON CONFLICT DO NOTHING` 幂等）把 `experts`（2 行）+ `expert_library`（4 行种子）并入 `expert_profiles`，本地库实跑两次：第一次插入 6、第二次跳过 6。旧表不删。测试 `tests/unit/expert-library-legacy-merge.test.ts` 8 例；`tests/unit` 204 文件 / 1523 用例全绿；api、webapp tsc 通过 |
+| G2.3 冻结执行 | ⬜ | | 新增 `frozen-legacy.test.ts` |
+| G2.4 下线执行 🧑 | ⬜ | | 数据表不删 |
+| G3.1 迁移来源盘点 | ⬜ | | 输出 `database/MIGRATIONS.md` |
+| G3.2 单一 runner 与账本表 🗄 | ⬜ | | 迁移 `053-kernel-migrations.sql` |
+| G3.3 模块迁移纳入账本 🗄 | ⬜ | | |
+| G3.4 清理旧迁移目录 🧑 | ⬜ | | |
+| G4.1 配置集中与校验 | ⬜ | | `process.env` 棘轮，基线 194 |
+| G4.2 日志统一 | ⬜ | | `console.*` 棘轮，基线 1,901 |
+| G4.3 LLM 成本可观测盘点 | ⬜ | | 输出 `03-architecture/llm-cost-observability.md` |
+| G5.1 `server.ts` 拆分 | ⬜ | | |
+| G5.2 旧壳归属 | ⬜ | | |
+| G5.3 巨型文件棘轮下调 | ⬜ | | |
+| G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
+
+## 日志
+
+### 2026-12-10 · 专家组并入（G2.4a）
+
+- 更正一条错误记录：本机**有** PostgreSQL（127.0.0.1:5432，库 `author`，用户 `postgres`，无密码），只是没装 `psql` 命令行；之前写「本机无 PostgreSQL、集成测试跑不了」不成立。迁移动作可以本地实跑验证；集成测试要不要接这个库，留给 G2.2 之后决定（它是开发库，集成测试需要一次性库）。
+- 旧专家系统实际有 3 个活消费者，不是死代码；而且旧表里的「评审角色」四个值、`experts.angle` 三个值在新版都没有对应字段。处理：角色存 `display_metadata.role`，其余名片信息（title / company / bio / 原 angle）原样放 `display_metadata`，不丢。`bio` 没有对应格子，`persona.style` 用旧的 `system_prompt`，没有就按角色给默认。
+- 旧 `blueTeam` 的「真人专家」名单其实只有 4 条种子，而且角色和它自带的 4 个 AI 评审员完全重复；`selectedIds` 分支查 `experts WHERE is_active`（旧表没这个列，必报错）。现在两条分支都走模块。
+- `ReviewConfigPanel` 一直拿不到 `angle=reader` 的专家（录入页只能选 challenger / expander / synthesizer），实际上常年显示的是内置的 10 个模拟读者画像；切换后若库里有 `reader_rep` 专家会优先显示，否则行为不变。
+- 一个没查清的现象：单测里把 `authenticate` mock 成 `vi.fn()` 时 fastify `inject` 会挂住，换成普通 async 函数就正常。该测试用后者，原因待查，先记在这里。
+- 清单脚本对专家组的预设改为「并入（Phase 5 搬目录）」，`legacy-inventory.md` 已重新生成：路由 39 文件 / 395 条，services 103，页面 134。
+
+### 2026-12-09 · 盘点与立项
+
+- 完成架构盘点，结论写入 [007-engineering-closure.md](./007-engineering-closure.md) §1。
+- 本机实测：`tsc --noEmit`（api / webapp）通过；`tests/unit` 193 文件中 1 个失败（`module-contracts.test.ts`，跨模块 import 2 处、跨模块 SQL 写表 2 处，均在 `ceo/rooms/`）。全量 `vitest run` 另有 48 个文件因连不上本机开发库失败（默认角色 `scubiry` 不存在），归入 G0.3。
+- G0.4 完成：根文档四份重写并归档旧版。
+- G2.1 完成：判据——`src/routes/` 40 个文件、`src/services/` 104 个全部出现在清单里，每个页面能对应到路由文件或标为未挂载。数字比计划里写的（34 / 56）多，是因为计划写时没算子目录。最大发现：旧壳整体 90 天 0 提交，其中 v2.0 专家和 LangGraph 两组前端 0 引用。
+- G1.4 完成（l 行除外）：Phase 1 收口。判据——根目录只剩 README、AGENTS、DEPLOY、CHANGELOG、pm2 配置、`start-dev.sh`；仓库里不再有备份、压缩包、浏览器调试产物、写死他人机器路径的脚本。
+- G1.4 清单已列（见待用户决定第 3 条）。只先做了一件不需要判断的事：`deploy/backup/` 停止跟踪——那是 130MB 的真实数据库导出，和 wiki 一样属于「运行期数据不进 git」，不是垃圾清理。其余等确认。
+- G1.5 依赖部分完成：`bullmq`/`ioredis` 代码里只剩注释；`winston`/`ts-node` 零引用。depcheck 另报了 `@xmldom/xmldom`、`jsonrepair`、`pinyin-pro` 未使用，核对后是误报（depcheck 不认 `.js` 后缀的 ESM import），保留。
+- G1.3 完成：`git ls-files data uploads api/uploads` 为空。没有按计划第 3 步改默认目录——那会让现在读 `data/content-wiki` 的部署瞬间「丢」数据，属于需要你在场做的迁移。
+- G1.2 完成：判据——除登记的公开路由外一律需要登录；没有按「前端是否在用」区别对待，因为无认证的写操作和会花钱的端点（`PUT /api/llm/model-config`、`POST /api/llm/chat/completions`、`POST …/invoke`）不管有没有人调用都不该开着。守卫测试同时锁住两端：该认证的文件必须有钩子，公开路由必须没有（防止登记表失真）。`tests/unit` 197 文件 / 1458 用例。
+- G1.1 完成（清单）：静态解析 `server.ts` 的 `register` 树（含 index.ts 再导出、`async function(instance)` 打包、`registerXxx(fastify)` 直调），793 条路由；与 grep 到的 824 处声明相差 31 = 未挂载 21 + standalone/workerDiagnostics 6 + `.route({})` 形式等。判定依据写在每条的「why」里，条件钩子（只在 `:id` 存在时 authenticate）单独成表。
+- G0.3 完成：原 `vitest run` 没有 config，unit + integration 一起跑，没库时 48 个文件报连接错误。现在两层分开。实测：未设变量时 `test:integration` 在 setup 处报错、0 个测试文件执行；设一个连不上的地址时错误是 `ECONNREFUSED 127.0.0.1:1`，证明没有回落到 `scubiry`。
+- G0.1 完成：`module-contracts.test.ts` 由 2 失败转为全绿。做法：meeting-notes 拥有 `INSERT INTO mn_runs … SELECT … FROM claimed` 片段（`ceoRunInsertFromClaimed`），CEO 只提供自己的 `WITH claimed AS (UPDATE … RETURNING)`，行为与参数顺序不变。新增单测 `ceo-run-insert.test.ts`。复测 `tests/unit`：196 文件 / 1455 用例通过；`tsc --noEmit` 通过。
+
+## 发现（不在本计划范围内，顺手记下）
+
+- `modules/content-library/routes/{operations,topicCandidates,graphActions,goldQc,timelineRules,storylineEdits,infographic}.ts` 共 21 条路由没有被任何地方 `register`，是死代码还是漏挂载，交 G2.1。（G1.1 盘点发现）
+- `/api/auth/oauth/:provider/start|callback` 无认证是设计如此（OAuth 入口），但需要确认 callback 有 state 校验。（G1.1）
+- `sentiment.ts` 同时挂在 `/api/v1/sentiment` 和 `/api/v1/quality/sentiment`，两处都无认证。（G1.1）
+- 静态解析踩到的坑：`// /api/auth/*` 和 `'*/*'` 里的 `/*` 会被天真的注释正则当成块注释开头，吞掉后面几百行。脚本里用逐字符扫描规避。
+
+- `start-dev.sh`、`api/ecosystem.config.cjs` 里的绝对路径指向另一台机器（`/Users/scubiry/...`、`/Users/行业研究/...`）；`api/ecosystem.config.cjs` 写死 node 解释器路径。归入 G1.4 清单。
+- `connection.ts` 默认 `DB_USER='scubiry'`，`db/config.ts` 默认 `app_user`，两处不一致。归入 G4.1。
+- `content-library` 有 `standalone.ts`，`meeting-notes` 也有，可能绕过 `server.ts` 单独起服务，需在 G1.1 确认其认证状态。

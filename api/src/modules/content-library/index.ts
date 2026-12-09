@@ -79,6 +79,12 @@ export type {
 } from './types.js';
 
 export { CONTENT_LIBRARY_EVENTS } from './types.js';
+export {
+  getKnowledgeDailyDigest,
+  buildKnowledgeDailyDigestCard,
+  collectDigestEgressItems,
+} from './ceoBridge/dailyDigest.js';
+export type { KnowledgeDailyDigest } from './ceoBridge/dailyDigest.js';
 
 export { documentFormat, extractDocument, type DocumentSourceAdapter } from './documents/extract.js';
 export { findDocument, storeDocument } from './documents/store.js';

@@ -15,11 +15,8 @@ import { enqueueDirtyCeoL4, type AutoRefreshResult } from '../l4/autoRefresh.js'
 import { getPlanningBundle } from '../planning/service.js';
 import { pushDailyFocusToFeishu } from '../planning/feishuPush.js';
 import { boundDestinations } from '../planning/dailyPushSettings.js';
-import {
-  getKnowledgeDailyDigest,
-  pushKnowledgeDigestToFeishu,
-  resolveDigestDestination,
-} from '../../content-library/ceoBridge/dailyDigest.js';
+import { getKnowledgeDailyDigest } from '../../content-library/index.js';
+import { pushKnowledgeDigestToFeishu, resolveDigestDestination } from '../planning/kbDigestPush.js';
 
 interface SchedulerHooks {
   refreshAttention?: (deps: CeoEngineDeps) => Promise<{ scopes: number; inserted: number; failed: number }>;

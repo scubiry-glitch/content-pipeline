@@ -121,90 +121,35 @@ function clip(s: unknown, n: number) {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 }
 /** 本期速览卡片：PDF 正本发出后跟随推送；只读 result，不引入新密级。 */
-const TIER_ICONS: Record<string, string> = { 当期高热: '🔥', 加速趋势: '📈', 前瞻: '🔭' };
-
 export function issueCard(run: Run, workspaceName?: string | null): Record<string, unknown> {
   const result = run.result ?? {};
-  const elements: Array<Record<string, unknown>> = [];
+  const lines: string[] = [];
   let note = '';
-  let template = 'blue';
-  let icon = '📊';
   if (run.kind === 'daily') {
-    if (result.dateNote) elements.push({ tag: 'div', text: { tag: 'lark_md', content: clip(result.dateNote, 120) } });
-    const keyData = (result.keyData ?? []).slice(0, 4);
-    if (keyData.length)
-      elements.push({
-        tag: 'div',
-        fields: keyData.map((k: { label: string; value: string }) => ({
-          is_short: true,
-          text: { tag: 'lark_md', content: '**' + clip(k.label, 24) + '**\\n' + clip(k.value, 36) },
-        })),
-      });
-    for (const s of (result.sections ?? []).slice(0, 4)) {
-      elements.push({ tag: 'hr' });
-      const items = (s.items ?? [])
-        .slice(0, 3)
-        .map((i: { title: string; fact: string; interpretation?: string }) =>
-          '- **' + clip(i.title, 40) + '**：' + clip(i.interpretation ?? i.fact, 110),
-        );
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: ['**▍' + clip(s.title, 40) + '**', ...items].join('\n') },
-      });
-    }
-    const insights = (result.insights ?? []).slice(0, 3);
-    if (insights.length) {
-      elements.push({ tag: 'hr' });
-      elements.push({
-        tag: 'div',
-        text: {
-          tag: 'lark_md',
-          content: ['**💡 对我行启示**', ...insights.map((i: { text: string }, n: number) => n + 1 + '. ' + clip(i.text, 120))].join('\n'),
-        },
-      });
-    }
-    note = '证据快照 ' + (run.input.evidence ?? []).length + ' 条';
+    if (result.dateNote) lines.push(clip(result.dateNote, 160));
+    for (const k of result.keyData ?? [])
+      lines.push('**' + clip(k.label, 60) + '**：' + clip(k.value, 80));
+    for (const i of result.insights ?? []) lines.push('- ' + clip(i.text, 160));
+    note = '栏目 ' + (result.sections ?? []).length + ' 个 · 证据快照 ' + (run.input.evidence ?? []).length + ' 条';
     if (result.gaps?.length) note += ' · 待核缺口 ' + result.gaps.length + ' 项';
   } else if (run.kind === 'topics') {
-    template = 'violet';
-    icon = '🧭';
-    const topics = (result.topics ?? []).slice(0, 3);
-    topics.forEach((t: { tier: string; title: string; mechanism: string; responsible?: string; action?: string }, idx: number) => {
-      if (idx) elements.push({ tag: 'hr' });
-      elements.push({
-        tag: 'div',
-        text: {
-          tag: 'lark_md',
-          content:
-            '**' + (TIER_ICONS[t.tier] ?? '📌') + ' ' + clip(t.tier, 8) + '｜' + clip(t.title, 60) + '**\n' + clip(t.mechanism, 110),
-        },
-      });
-      elements.push({
-        tag: 'div',
-        fields: [
-          { is_short: true, text: { tag: 'lark_md', content: '**责任部门**\n' + clip(t.responsible ?? '—', 30) } },
-          { is_short: true, text: { tag: 'lark_md', content: '**行动与验证**\n' + clip(t.action ?? '—', 30) } },
-        ],
-      });
-    });
-    if (result.rejected?.length)
-      elements.push({
-        tag: 'note',
-        elements: [{ tag: 'plain_text', content: '另有 ' + result.rejected.length + ' 项候选继续观察，详见 PDF 附页' }],
-      });
-    note = '入选 ' + topics.length + ' 题 · 证据快照 ' + (run.input.evidence ?? []).length + ' 条';
+    for (const t of result.topics ?? []) lines.push('**' + clip(t.tier, 12) + '** ' + clip(t.title, 120));
+    note =
+      '入选 ' + (result.topics ?? []).length + ' 题 · 继续观察 ' + (result.rejected ?? []).length + ' 项 · 证据快照 ' +
+      (run.input.evidence ?? []).length + ' 条';
   } else {
-    template = 'turquoiseine';
-    icon = '📑';
     const draft = result.draft;
-    if (draft?.title) elements.push({ tag: 'div', text: { tag: 'lark_md', content: '**' + clip(draft.title, 60) + '**' } });
-    if (draft?.summary?.text) elements.push({ tag: 'div', text: { tag: 'lark_md', content: clip(draft.summary.text, 200) } });
+    if (draft?.title) lines.push('**' + clip(draft.title, 80) + '**');
+    if (draft?.summary?.text) lines.push(clip(draft.summary.text, 300));
     note = '蓝军评审 ' + (result.reviews ?? []).length + ' 轮 · 证据快照 ' + (run.input.evidence ?? []).length + ' 条';
   }
-  if (!elements.length) elements.push({ tag: 'div', text: { tag: 'lark_md', content: '本期正文为空，请查看 PDF 归档。' } });
-  elements.push({ tag: 'hr' });
-  elements.push({ tag: 'note', elements: [{ tag: 'plain_text', content: note + ' · 密级：内部' }] });
+  if (!lines.length) lines.push('本期正文为空，请查看 PDF 归档。');
   const base = (process.env.APP_PUBLIC_BASE_URL ?? process.env.APP_BASE_URL ?? '').replace(/\/$/, '');
+  const elements: Array<Record<string, unknown>> = [
+    { tag: 'div', text: { tag: 'lark_md', content: lines.join('\n') } },
+    { tag: 'hr' },
+    { tag: 'note', elements: [{ tag: 'plain_text', content: note + ' · 密级：内部' }] },
+  ];
   if (base)
     elements.push({
       tag: 'action',
@@ -220,13 +165,13 @@ export function issueCard(run: Run, workspaceName?: string | null): Record<strin
   return {
     msg_type: 'interactive',
     card: {
-      config: { wide_screen_mode: true },
       header: {
         title: {
           tag: 'plain_text',
-          content: icon + ' ' + (workspaceName || run.workspace_id) + ' · ' + KIND_LABELS[run.kind] + ' · ' + run.issue_date,
+          content:
+            (workspaceName || run.workspace_id) + ' · ' + KIND_LABELS[run.kind] + ' · ' + run.issue_date,
         },
-        template,
+        template: 'wathet',
       },
       elements,
     },

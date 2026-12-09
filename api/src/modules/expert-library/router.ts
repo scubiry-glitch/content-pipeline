@@ -20,6 +20,7 @@ import { HotTopicExpertService } from './hotTopicExpertService.js';
 import { AssetExpertService } from './assetExpertService.js';
 import { seedDefaultBuiltinExpertsToDb, getBuiltinSyncManifest, syncBuiltinExpertItem } from './expertSeed.js';
 import { researchAndGenerateProfile } from './researchService.js';
+import { listExpertsByRole, isExpertRole } from './legacyRoles.js';
 import {
   buildMentalModelGraph,
   findExpertsByModel,
@@ -221,7 +222,17 @@ export function createRouter(engine: ExpertEngine) {
     /** GET /experts — 列出专家 */
     fastify.get('/experts', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
-        const { domain, taxonomy_code } = request.query as any;
+        const { domain, taxonomy_code, role } = request.query as { domain?: string; taxonomy_code?: string; role?: string };
+        // role：旧版专家库的评审角色（fact_checker / logic_checker / domain_expert / reader_rep），
+        // 存在 display_metadata.role；带 role 查询时返回带 title/role 的列表（蓝军评审、读者画像选择用）
+        if (role) {
+          if (!isExpertRole(role)) return reply.status(400).send({ error: `invalid role: ${role}` });
+          const list = await listExpertsByRole(engine.getDeps().db, role);
+          return reply.send({
+            total: list.length,
+            experts: list.map(({ profile: _p, ...e }) => e),
+          });
+        }
         // taxonomy_code takes precedence over legacy domain. For level-1 (e.g. E07)
         // we rely on the engine's existing prefix matching; for level-2 we pass
         // the full "E07.LLM" string so downstream string-compare paths can match.

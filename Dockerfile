@@ -8,6 +8,8 @@ FROM workspace AS build
 RUN pnpm --filter ./api install --frozen-lockfile
 COPY api/tsconfig.json ./api/tsconfig.json
 COPY api/src ./api/src
+# rssCollector 以相对路径 import 仓库根的 config/rss-sources.json（类型检查与运行时都需要）
+COPY config/rss-sources.json ./config/rss-sources.json
 RUN pnpm --filter ./api run build
 
 FROM workspace AS production-dependencies
@@ -20,6 +22,7 @@ ENV NODE_ENV=production
 COPY --from=production-dependencies /app/node_modules /app/node_modules
 COPY --from=production-dependencies /app/api/node_modules ./node_modules
 COPY --from=build /app/api/dist ./dist
+COPY config/rss-sources.json ../config/rss-sources.json
 COPY api/src/modules/meeting-notes/migrations ./src/modules/meeting-notes/migrations
 COPY api/src/modules/content-library/migrations ./src/modules/content-library/migrations
 COPY api/src/modules/ceo/migrations ./src/modules/ceo/migrations

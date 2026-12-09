@@ -114,6 +114,11 @@ export { huangZhengProfile } from './data/huangzheng.js';
 export { liKaifuProfile } from './data/likaifu.js';
 export { CODEBASE_EXPERT_IDS, SKIP_GENERATE_IDS } from './builtinExpertIds.js';
 export { assertExpertProfile, expertProfileToDbParams } from './expertProfileDb.js';
+export {
+  EXPERT_ROLES, ROLE_NAMES, ROLE_DESCRIPTIONS, isExpertRole, normalizeRole, roleFromDisplayMeta,
+  legacyRowToProfile, listExpertsByRole, insertLegacyProfile,
+} from './legacyRoles.js';
+export type { ExpertRole, LegacyExpertRow, RoleTaggedProfile } from './legacyRoles.js';
 
 // 类型
 export type {
