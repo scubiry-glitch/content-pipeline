@@ -1,32 +1,35 @@
 ---
 type: concept
 subtype: technology
-canonical_name: overview 页面
+canonical_name: Overview 页面
 aliases:
-  - 单独 overview
-  - 总览页
-slug: overview 页面
+  - overview
+  - 概览页
+slug: Overview 页面
 app: meeting-notes
 generatedBy: claude-cli
 firstCreatedBy: claude-cli
-firstCreatedAt: "2026-07-23T15:39:20.703Z"
+firstCreatedAt: "2026-07-20T10:44:21.320Z"
 lastEditedBy: claude-cli
-lastEditedAt: "2026-07-23T15:39:20.703Z"
+lastEditedAt: "2026-07-20T10:44:21.320Z"
 blocks:
-  - "{\"id\":\"meeting-85e5189b\",\"app\":\"meeting-notes\",\"via\":\"claude-cli\",\"meetingId\":\"85e5189b-9fbe-48a1-861f-b789a721c2ea\",\"addedAt\":\"2026-07-23T15:39:20.703Z\"}"
+  - "{\"id\":\"meeting-85e5189b\",\"app\":\"meeting-notes\",\"via\":\"claude-cli\",\"meetingId\":\"85e5189b-9fbe-48a1-861f-b789a721c2ea\",\"addedAt\":\"2026-07-20T10:44:21.320Z\"}"
 ---
 
-# overview 页面
+# Overview 页面
 
-overview 页面是市场数据驾驶舱中用于聚合核心指数、分离描述统计与关键判断的总览页面设想。
+面向高层用户的概览视图，聚合少数关键指标，以降低认知负担并强化展示效果。
 
 <!-- block:meeting-85e5189b -->
-## claude-cli · meeting 85e5189b-9fbe-48a1-861f-b789a721c2ea · 2026-07-23
+## claude-cli · meeting 85e5189b-9fbe-48a1-861f-b789a721c2ea · 2026-07-20
 
-在本场会议
+本场会议更新
 
-产品更新
-- 说话人03提出拿到数据后做一个单独 overview 页面。
-- 页面承接三个指数和描述统计分离。
-- 该页用于让领导快速获得总结论和少量细分指标。
+作用定位
+- 用来承接『三个指数』等高层核心指标。
+- 作为多层明细页面之外的总览入口，帮助领导或客户快速理解市场状态。
+
+原话锚点
+- 「价格指数，另外一个活跃度指数还有信心指数。」
+- 「我们做一个单独的 overview 那页面把这几个拿来看一下就可以。」
 <!-- /block:meeting-85e5189b -->
