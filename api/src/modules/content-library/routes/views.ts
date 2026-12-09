@@ -1,3 +1,4 @@
+import { applyOwnershipReview, ownershipReview } from '../storylines/ownershipReview.js';
 import { registerInfographic } from './infographic.js';
 import type { InfographicRenderer } from '../infographics/renderer.js';
 import { boardDimensions, goalBoard } from '../views/goalBoard.js';
@@ -142,6 +143,34 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
       membership: z.enum(['assigned', 'unassigned']).optional(),
       pinned: z.enum(['true', 'false']).optional(),
     });
+  const ownershipScope = common.omit({ source: true });
+  register('/documents/ownership-review', ownershipScope, async (p, q, _req, db, ws) => {
+    const review = await ownershipReview(db, ws, q.scopeId ?? null, p);
+    return {
+      data: { ...review, editable: await editorialReady(db) },
+      meta: p.meta(p.nodes.filter((n) => n.kind === 'document')),
+    };
+  });
+  app.post('/documents/ownership-review', (req, reply) =>
+    inKnowledgeWorkspace(req, reply, async (db, ws) => {
+      await db.query('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+      const { scopeId } = ownershipScope.strict().parse(req.query);
+      const { fingerprint } = z
+        .object({ fingerprint: z.string().regex(/^[a-f0-9]{64}$/) })
+        .strict()
+        .parse(req.body);
+      if (
+        scopeId &&
+        !(await db.query('SELECT 1 FROM mn_scopes WHERE workspace_id=$1 AND id=$2', [ws, scopeId])).rows.length
+      )
+        return undefined;
+      if (!(await editorialReady(db))) throw Object.assign(new Error('故事线编辑尚未启用'), { statusCode: 409 });
+      return applyOwnershipReview(db, ws, scopeId ?? null, fingerprint);
+    }).catch((err: Error & { code?: string }) => {
+      if (err.code === '40001') return reply.code(409).send({ message: '复核期间资料已变化，请刷新后重试' });
+      throw err;
+    }),
+  );
   register('/documents', documents, async (p, q, _req, db, ws) => {
     const search = q.q?.toLowerCase();
     // 工程工艺件（prompt/sha256/渲染检查等）不参与故事线归属，从"待归属"队列排除。

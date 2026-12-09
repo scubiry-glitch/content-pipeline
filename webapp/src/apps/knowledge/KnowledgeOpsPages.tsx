@@ -14,6 +14,7 @@ import {
 import { KbDiscussionDeepDive, KbNodeEvidenceSection } from './KbNodeEvidencePanel';
 import { KbPipelineRunsSection } from './KbPipelineRunsSection';
 import { knowledgeApi, knowledgeRequest, type QcDay } from './knowledgeApi';
+import { DocumentOwnershipReview } from './DocumentOwnershipReview';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { boardUrl, pageSize, tierLabel, type BoardContext } from './OperationsControls';
 import { storiesApi } from './storiesApi';
@@ -79,6 +80,7 @@ export function DocumentsPage() {
   const [bulkLine, setBulkLine] = useState('');
   const [bulkLines, setBulkLines] = useState<{ key: string; label: string }[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [reviewRevision, setReviewRevision] = useState(0);
 
   const load = useCallback(() => {
     const controller = new AbortController();
@@ -119,7 +121,7 @@ export function DocumentsPage() {
     return () => controller.abort();
   }, [boardCtx, q, tier, membership, pinned, offset]);
 
-  useEffect(() => load(), [load]);
+  useEffect(() => load(), [load, reviewRevision]);
 
   const lineLabels = useMemo(() => new Map(lines.map((l) => [l.key, l.label])), [lines]);
 
@@ -153,6 +155,8 @@ export function DocumentsPage() {
     }
   };
 
+  const refreshOwnership = () => setReviewRevision(n => n + 1);
+
   const handleRemoveFromStoryline = async (docId: string, lineKey: string) => {
     const kId = `${docId}:${lineKey}`;
     setBusyKey(kId);
@@ -160,7 +164,7 @@ export function DocumentsPage() {
     try {
       await storiesApi.save(boardCtx, lineKey, 'members', { kind: 'document', id: docId, included: false });
       setFeedback(`已从「${lineLabels.get(lineKey) ?? lineKey}」移出文档。`);
-      load();
+      refreshOwnership();
     } catch (e: any) {
       setError(String(e?.message ?? e));
     } finally {
@@ -210,7 +214,7 @@ export function DocumentsPage() {
     setSelected(new Set());
     setBulkLine('');
     setFeedback(`已将 ${ok} 篇文档指派到「${label}」${failed.length ? `；${failed.length} 篇失败：${failed.slice(0, 3).join('、')}${failed.length > 3 ? '…' : ''}` : ''}。`);
-    load();
+    refreshOwnership();
   };
 
   const selectStyle = {
@@ -305,6 +309,10 @@ export function DocumentsPage() {
         </span>
       </div>
 
+      {membership === 'unassigned' && workspaceId && (
+        <DocumentOwnershipReview key={workspaceId + '/' + (scopeId ?? '')} ctx={boardCtx}
+          basePath={basePath} revision={reviewRevision} onApplied={refreshOwnership} />
+      )}
       {selected.size > 0 && (
         <div role="group" aria-label="批量指派" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, padding: '8px 12px', borderRadius: 6, background: 'var(--kb-accent-soft, #eff6ff)', fontSize: 13 }}>
           <span>已选 {selected.size} 篇</span>
