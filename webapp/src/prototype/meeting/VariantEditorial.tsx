@@ -717,10 +717,8 @@ export function VariantEditorial() {
                 {displayTitle}
               </div>
               <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 12, lineHeight: 1.7 }}>
-                {apiMeta?.date
-                  ? apiMeta.date.slice(0, 10)
-                  : `${MEETING.date} · ${MEETING.duration}`}
-                {!apiMeta?.date && <><br />{MEETING.room}</>}
+                {usingMock ? `${MEETING.date} · ${MEETING.duration}` : apiMeta?.date?.slice(0, 10) || '会议日期待确认'}
+                {usingMock && <><br />{MEETING.room}</>}
               </div>
               {usingMock && <MockBadge style={{ marginTop: 8 }} />}
             </div>

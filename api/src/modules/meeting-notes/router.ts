@@ -197,7 +197,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     // --------------------------------------------------------
     fastify.get('/health', async () => engine.health());
 
-    fastify.get('/', async () => ({
+    fastify.get('/', { preHandler: authenticate }, async () => ({
       module: 'meeting-notes',
       version: '0.4.0-runs',
       status: 'runs-online',
@@ -472,7 +472,11 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
             }
           }
           // metadata 字段对前端无用，剥离回历史响应形状
-          const { metadata: _drop, cursor_created_at: _cursorDate, ...rest } = row;
+          const { metadata, cursor_created_at: _cursorDate, ...rest } = row;
+          if (metadata?.titleEvidence?.meetingDate === 'unknown' && !rest.occurred_at) {
+            rest.occurred_at = metadata.meeting_date || null;
+            if (!rest.occurred_at) rest.date_unconfirmed = true;
+          }
           return { ...rest, tension_count: c.tension, consensus_count: c.consensus, divergence_count: c.divergence };
         });
         return { items, nextCursor, libraryRuns: libR.rows };
@@ -1464,7 +1468,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     });
 
     // 暴露 axis_recompute 配置给前端——AxisRegeneratePanel 读它来渲染 mode 选择项
-    fastify.get('/config/axis-recompute', async () => {
+    fastify.get('/config/axis-recompute', { preHandler: authenticate }, async () => {
       try {
         const path = resolve(process.cwd(), 'config/run-routing.json');
         const j = JSON.parse(readFileSync(path, 'utf8')) as { axis_recompute?: unknown };

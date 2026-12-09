@@ -266,6 +266,14 @@ export async function getMeetingTopicBriefs(
         }
       }
     }
+    // The chips use Stage 0 turn numbers. A recording import can use different
+    // turn numbers in the workbench transcript, particularly after a summary.
+    // The topic aggregation above has already excluded other meetings' anchors.
+    for (const topic of result.topics) {
+      for (const n of topic.anchors) {
+        if (!excerpts[n]) excerpts[n] = Array.from(turns[n - 1].text).slice(0, 240).join('');
+      }
+    }
     // An alternative is a paraphrase. Its source turn can include multiple
     // speakers and the judgment that led to the decision.
     const alternativeSourceTurns: Record<number, string> = {};

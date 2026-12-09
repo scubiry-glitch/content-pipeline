@@ -12,6 +12,42 @@ export function tensionSpeakerRefs(card: {
   sourceReview?: { kind: string; evidence?: Array<{ reported?: boolean; speaker?: string; party?: string }> };
 }, resolve: (ref: string) => string | undefined): string[] {
   const review = card.sourceReview;
+  const singleWithReportedSpeech = review?.kind === 'single' && review.evidence?.some(e => e.reported);
+  if (review?.kind === 'documented' || singleWithReportedSpeech) {
+    const lanes = new Set<string>();
+    for (const evidence of review.evidence ?? []) {
+      // Minutes can attribute a position to an institution while listing several of its staff.
+      const author = evidence.speaker || (evidence.reported ? undefined : evidence.party);
+      const lane = author && resolve(author);
+      if (lane) lanes.add(lane);
+    }
+    return [...lanes];
+  }
+  if (review?.kind === 'unclear') {
+    // A shared recording channel can contain both sides of an exchange.
+    // Only place independently attributed statements on a participant's timeline.
+    const lanes = new Set<string>();
+    for (const evidence of review.evidence ?? []) {
+      if (evidence.reported || !evidence.party) continue;
+      const lane = resolve(evidence.party);
+      const speaker = evidence.speaker && resolve(evidence.speaker);
+      if (lane && (!speaker || speaker === lane)) lanes.add(lane);
+    }
+    return [...lanes];
+  }
+  if (review && ['channels', 'options', 'direct'].includes(review.kind)) {
+    return (card.between ?? []).slice(0, 2).map(party => {
+      if (resolve(party)) return party;
+      const statements = (review.evidence ?? []).filter(e => e.party === party);
+      const speaker = statements[0]?.speaker;
+      if (!speaker || !statements.every(e => !e.reported && e.speaker === speaker)) return party;
+      // B may append a role to the channel label. Match the recorded speaker only
+      // when every attributed quotation supports that same label.
+      const label = party.normalize('NFKC');
+      if (!label.startsWith(speaker.normalize('NFKC') + '(') || !label.endsWith(')')) return party;
+      return resolve(speaker) ?? party;
+    });
+  }
   if (review?.kind !== 'reported' || !review.evidence?.some(e => e.reported)) {
     return (card.between ?? []).slice(0, 2);
   }

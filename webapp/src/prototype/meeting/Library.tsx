@@ -135,6 +135,7 @@ const MEETINGS: Meeting[] = [
 // 后端 GET /meetings 返回 { id, title, meeting_kind, created_at, last_run, scope_bindings }
 // 字段比 Meeting 少很多 · 缺失字段填默认值，让 fixture 风格的 UI 仍能渲染
 function formatMeetingDate(api: any): string {
+  if (api.date_unconfirmed) return '会议日期待确认';
   // 显示优先级：metadata.occurred_at（YYYY-MM-DD 或带时间）> created_at（带时间）
   // 带时间的 ISO 串 → 'YYYY-MM-DD HH:mm'，纯日期串原样显示
   const raw = String(api.occurred_at ?? api.created_at ?? '');

@@ -9,6 +9,16 @@ import {
 } from '../../../src/modules/meeting-notes/titles/summaryTitle.js';
 
 describe('needsTopicTitle', () => {
+  it('识别只写发言人和文稿类型的标题，保留整理版及副本号', () => {
+    const filename = '261009David总结发言（整理版）(1).md';
+    expect(needsTopicTitle(filename)).toBe(true);
+    expect(needsTopicTitle('David 的 Q3述职会总结发言（整理版）', { people: ['David'] })).toBe(true);
+    expect(titleVariant(filename)).toBe('（整理版·1）');
+    expect(pickTitleDate({ title: filename })).toBe('2026-10-09');
+    expect(pickTitleDate({ title: '261009政府债券定价' })).toBeNull();
+    expect(titleVariant('政府客户拓展与团队分工（整理版·1）')).toBe('（整理版·1）');
+    expect(needsTopicTitle('David 关于政府客户拓展的总结发言（整理版）', { people: ['David'] })).toBe(false);
+  });
   it('仅记录接待双方的导出标题需要补议题，写明业务内容的标题可保留', () => {
     const exported = '逐字稿_20260821_董事长接待文旅厅_整理版.md';
     expect(needsTopicTitle(exported)).toBe(true);

@@ -94,6 +94,24 @@ describe('P2.2 · assembleTopicBriefs 纯函数聚类与 ViewMeta', () => {
     expect((await getMeetingTopicBriefs({query} as any, null, M1, 'workspace'))?.sourceExcerpts).toBeUndefined();
     expect((await getMeetingTopicBriefs({query} as any, null, M1, 'admin'))?.sourceExcerpts).toEqual(matchedExcerpts);
   });
+  it('预览风险所指向的本场原话，仅返回已引用轮次的短摘录', async () => {
+    const passage = '待核实的是外部课程的使用授权。' + '补充说明。'.repeat(100);
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('FROM v_mn_meeting m')) return { rows: [{
+        id: M1, title: '课程授权', ...(sql.includes('a.content') ? { content: '甲方：会前整理。\n乙方：' + passage } : {}),
+      }] };
+      if (sql.includes('FROM v_risk_heat v')) return { rows: [{
+        id: 'r1', first_meeting: M1, text: '核实课程授权', anchor_turns: [2, 99], source: 'manual_import',
+      }] };
+      return { rows: [] };
+    });
+    const result = await getMeetingTopicBriefs({ query } as any, WS, M1, 'workspace');
+    expect(result?.topics[0].risks[0].anchors).toEqual([2]);
+    expect(Object.keys(result?.sourceExcerpts ?? {})).toEqual(['2']);
+    expect(result?.sourceExcerpts?.[2]).toContain('待核实的是外部课程的使用授权');
+    expect(Array.from(result!.sourceExcerpts![2])).toHaveLength(240);
+    expect((await getMeetingTopicBriefs({ query } as any, WS, M1))?.sourceExcerpts).toBeUndefined();
+  });
   it('备选方案的锚点显示本场原文，可同时核对同轮的判断和说话人的限定条件', async () => {
     const passage = '已有验收流程。单独协商有困难，所以建议复用框架。';
     const query = vi.fn(async (sql: string) => {

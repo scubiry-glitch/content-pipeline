@@ -5,12 +5,56 @@ import { momentBody, momentSpeaker } from '../../../../webapp/src/prototype/meet
 import { tensionPositions } from '../../../../webapp/src/prototype/meeting/_tensionPositions.js';
 
 describe('meeting workbench speaker attribution', () => {
+  it('places documented positions on a personal lane only when the minutes identify the speaker', () => {
+    const resolve = makeLaneResolver([{ id: 'wang', name: '王总' }, { id: 'gong', name: '龚总' }], {}, {});
+    const between = ['汽车公司', '合作银行'];
+    const evidence = [{ party: '汽车公司' }, { party: '合作银行' }];
+    expect(tensionSpeakerRefs({ between, sourceReview: { kind: 'documented', evidence } }, resolve)).toEqual([]);
+    const named = [...evidence, { party: '汽车公司', speaker: '王总' }, { party: '王总' }, { party: '龚总', reported: true }];
+    expect(tensionSpeakerRefs({ between, sourceReview: { kind: 'documented', evidence: named } }, resolve)).toEqual(['wang']);
+  });
   it('keeps a reported position on the recorded speaker even when the other party also has a lane', () => {
     const resolve = makeLaneResolver([{ id: 'a', name: '甲方', rawLabel: '录音一' }, { id: 'b', name: '乙方' }], {}, {});
     expect(tensionSpeakerRefs({ between: ['a', 'b'], sourceReview: { kind: 'reported', evidence: [
       { speaker: '录音一', party: '甲方' }, { speaker: '甲方', party: '乙方', reported: true },
     ] } }, resolve)).toEqual(['a']);
     expect(tensionSpeakerRefs({ between: ['a', 'b'] }, resolve)).toEqual(['a', 'b']);
+  });
+  it('uses the identified speaker for a reported one-sided position', () => {
+    const resolve = makeLaneResolver([{ id: 'a', name: '甲方代表' }, { id: 'b', name: '乙方代表' }], {}, {});
+    const card = (speaker: string) => ({
+      between: ['甲方代表'],
+      sourceReview: { kind: 'single', evidence: [{ party: '甲方代表', speaker, reported: true }] },
+    });
+    expect(tensionSpeakerRefs(card('会议纪要'), resolve)).toEqual([]);
+    expect(tensionSpeakerRefs(card('乙方代表'), resolve)).toEqual(['b']);
+    expect(tensionSpeakerRefs({ between: ['a'], sourceReview: { kind: 'single' } }, resolve)).toEqual(['a']);
+  });
+  it('puts only directly attributed statements on personal timelines when the opposing voice is unclear', () => {
+    const resolve = makeLaneResolver([{ id: 'a', name: '采购代表', rawLabel: '录音一' }, { id: 'b', name: '供应代表' }], {}, {});
+    const sharedChannel = { speaker: '录音一', party: '混合声道' };
+    expect(tensionSpeakerRefs({ between: ['a', 'b'], sourceReview: { kind: 'unclear', evidence: [
+      { speaker: '录音一', party: '供应代表', reported: true }, sharedChannel,
+      { speaker: '录音一', party: '采购代表' }, { speaker: '录音一', party: '采购代表' },
+    ] } }, resolve)).toEqual(['a']);
+    expect(tensionSpeakerRefs({ between: ['a', 'b'], sourceReview: { kind: 'unclear', evidence: [
+      sharedChannel, { speaker: '录音一', party: '供应代表' },
+    ] } }, resolve)).toEqual([]);
+  });
+  it('maps a reviewed channel with a role on B back to its speaker on C', () => {
+    const roster = [{ id: 'local:2', name: '说话人1' }, { id: 'local:4', name: '说话人3' }];
+    const resolve = makeLaneResolver(roster, {}, {});
+    const party = '说话人1（课程介绍）';
+    const quote = { party, speaker: '说话人1' };
+    const other = '说话人3（提出试点）';
+    const card = { between: [party, other], sourceReview: { kind: 'channels', evidence: [quote, { party: other, speaker: '说话人3' }] } };
+    expect(tensionSpeakerRefs(card, resolve)).toEqual(['local:2', 'local:4']);
+    for (const conflicting of [{ ...quote, reported: true }, { ...quote, speaker: '说话人3' }]) {
+      const refs = tensionSpeakerRefs({ ...card, sourceReview: { kind: 'options', evidence: [quote, conflicting] } }, resolve);
+      expect(refs.map(resolve)).toEqual([undefined, undefined]);
+    }
+    const rejected = makeLaneResolver(roster, {}, { '说话人1': { reviewed: false, rejected: true, canonicalName: null } });
+    expect(tensionSpeakerRefs(card, rejected).map(rejected)).toEqual([undefined, 'local:4']);
   });
   it('maps numbered references to this meeting even when its local rows are reordered', () => {
     const lookup = makeMeetingParticipantLookup([

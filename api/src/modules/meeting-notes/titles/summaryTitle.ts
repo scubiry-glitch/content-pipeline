@@ -12,6 +12,7 @@ const MAX_LEN = 24;
 
 export interface TitleNames { people?: string[]; entities?: string[] }
 const editedExport = /[\s_（(-]*(逐字稿|整理稿|纪要)[\s_（(·-]*(清理删节版|删节版|删减版|脱敏版|清理版|校订版|精简版|整理版)[\s_）)-]*$/u;
+const editedCopy = /\(整理版(?:·(\d{1,3}))?\)(?:\s*\((\d{1,3})\))?$/u;
 const recordingFile = /^(?:20\d{12}|20\d{2}-\d{2}-\d{2})[\s_-]+(?:.*?[\s_-]+)?(逐字稿文本|转写原文版)[_-]\d+(?:\s*\(\d+\))?(?:\.(?:txt|md|docx?|pdf))?$/iu;
 function recordingMaterial(title: string): string | undefined {
   const value = String(title ?? '').normalize('NFKC').trim();
@@ -23,6 +24,7 @@ function cleanTitleCore(title: string): string {
     .replace(/^逐字稿[\s_-]+(?=\d{8,14}[\s_-]|\d{4}-\d{2}-\d{2}[\s_-])/u, '')
     .replace(/[ _-]+v\d+$/i, '')
     .replace(editedExport, '')
+    .replace(editedCopy, '')
     .replace(/[\s(_·-]*(?:清理删节版|删节版|删减版|脱敏版|清理版|校订版|精简版)[\s)_-]*$/u, '')
     .replace(/[\s(_-]*整理稿[\s)_-]*$/u, '')
     .replace(/[（(](?:完整逐字稿|逐字稿|修订纪要|纪要)(?:\s*v\d+)?[）)]$/i, '');
@@ -49,6 +51,14 @@ export function topicTitleIssue(title: string, names: TitleNames = {}): 'title_p
   const form = core.match(meetingForm)?.[0];
   const subject = compact((form ? core.slice(0, -form.length) : core).replace(/(?:业务|工作)?(?:合作|洽谈|交流|对接|沟通)(?:事宜)?$/u, '').replace(/的$/u, ''));
   const known = [...(names.people ?? []), ...(names.entities ?? [])].filter(n => typeof n === 'string' && n.trim().length >= 2).map(compact);
+  // A speaker and the format of a closing address do not identify its subject.
+  const address = /^(?:(\d{6})[ _-]*)?(.{0,35}?)(?:的\s*)?(?:[Qq][1-4]\s*)?(?:述职会)?总结发言$/u.exec(core);
+  if (address) {
+    const speaker = address[2].trim();
+    if (!speaker || known.includes(compact(speaker)) || (address[1] && /^[A-Z][a-z]+(?: [A-Z][a-z]+)?$/u.test(speaker))) {
+      return 'title_meeting_template';
+    }
+  }
   // Mask whole registered names before splitting. A name can itself contain 和 or a topic word.
   let remainder = subject;
   for (const n of [...new Set(known)].sort((a, b) => b.length - a.length)) remainder = remainder.replaceAll(n, '@');
@@ -106,6 +116,8 @@ export function titleVariant(title: string): string {
   if (/^逐字稿[\s_-]+.+[\s_-]+整理版$/u.test(value)) return '（逐字稿·整理版）';
   const edited = editedExport.exec(value);
   if (edited) return '（' + edited[1] + '·' + edited[2] + '）';
+  const copy = editedCopy.exec(value.normalize('NFKC').trim());
+  if (copy) return copy[1] || copy[2] ? `（整理版·${copy[1] || copy[2]}）` : '（整理版）';
   const attached = /(?:会议|例会)(逐字稿|纪要)$/u.exec(value);
   if (attached) return '（' + attached[1] + '）';
   const match = /(?:[_ -]|^)(纪要|逐字稿)(?:[_ -](完整版|v\d+))?[_ -]*$/i.exec(value);
@@ -188,6 +200,9 @@ export function dateInText(text: string | null | undefined): string | null {
   if (m) return valid(m[1], m[2], m[3]);
   m = s.match(/(?:^|[^\d])(20\d{2})(\d{2})(\d{2})(?:\d{6})?(?!\d)/);
   if (m) return valid(m[1], m[2], m[3]);
+  // Some edited closing addresses prefix the speaker with YYMMDD.
+  const shortDay = /^(2\d)(\d{2})(\d{2})[ _-]*(?=[\p{L}])/u.exec(s.trim());
+  if (shortDay && /总结发言$/u.test(cleanTitleCore(s))) return valid('20' + shortDay[1], shortDay[2], shortDay[3]);
   return null;
 }
 

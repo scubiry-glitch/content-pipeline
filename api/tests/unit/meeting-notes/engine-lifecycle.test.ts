@@ -100,6 +100,25 @@ describe('MeetingNotesEngine.enqueueRun + state', () => {
     expect(detail.sections.length).toBeGreaterThan(0);
   });
 
+  it('respects an undated source in all views and shows a subsequently documented date', async () => {
+    const { deps, query } = makeDeps();
+    const row = {
+      created_at: '2026-12-07', occurred_at: null as string | null,
+      reviewed_meeting_date: 'unknown' as string | null, documented_date: null as string | null,
+    };
+    query.mockImplementation(async (sql: string) => ({ rows: sql.includes('AS reviewed_meeting_date') ? [row] : [] }));
+    const engine = new MeetingNotesEngine(deps);
+    for (const view of ['A', 'B', 'C'] as const) {
+      expect((await engine.getMeetingDetail('m1', view)).date).toBeNull();
+    }
+    row.documented_date = '2026-09-03';
+    expect((await engine.getMeetingDetail('m1', 'A')).date).toBe('2026-09-03');
+    row.occurred_at = '2026-09-04';
+    expect((await engine.getMeetingDetail('m1', 'B')).date).toBe('2026-09-04');
+    row.reviewed_meeting_date = row.occurred_at = row.documented_date = null;
+    expect((await engine.getMeetingDetail('m1', 'C')).date).toBe('2026-12-07');
+  });
+
   it('retains meeting-local transcript labels across detail views', async () => {
     const { deps, query } = makeDeps();
     query.mockImplementation(async (sql: string) => ({
@@ -133,6 +152,30 @@ describe('MeetingNotesEngine.enqueueRun + state', () => {
     row.participants_raw = '[]';
     row.attendance_header = '## 附录\n参会：' + text;
     expect(await engine.getMeetingDetail('m1', 'A', { includeAttendanceNote: true })).not.toHaveProperty('attendanceNote');
+  });
+
+  it('recovers a stringified decision from the current meeting decisions on the detail page', async () => {
+    const { deps, query } = makeDeps();
+    const stored = { summary: { decision: '[object Object]', tldr: '按周跟踪试点' } };
+    const decisions = [
+      { title: '原案', is_current: false },
+      { title: '过渡方案', superseded_by_id: 'next' },
+      { title: '先做两笔试点', is_current: true },
+      { title: '[object Object]' },
+      { title: '先做两笔试点', is_current: true },
+    ];
+    query.mockImplementation(async (sql: string) => ({ rows:
+      sql.includes('AS analysis_raw') ? [{ analysis_raw: stored }] :
+      sql.includes('FROM mn_decisions WHERE') ? decisions : [],
+    }));
+    const engine = new MeetingNotesEngine(deps);
+    const decision = async () => (await engine.getMeetingDetail('m1', 'A')).sections[0].body.decision;
+    expect(await decision()).toBe('先做两笔试点');
+    expect(stored.summary.decision).toBe('[object Object]');
+    decisions.length = 0;
+    expect(await decision()).toBe('');
+    stored.summary.decision = '讨论如何显示 [object Object]';
+    expect(await decision()).toBe(stored.summary.decision);
   });
 
   it('getMeetingDetail B returns three-column panels', async () => {

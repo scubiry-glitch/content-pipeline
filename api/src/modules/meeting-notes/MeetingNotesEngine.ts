@@ -6,6 +6,7 @@
 import type { RunMode } from './types.js';
 import { currentTensionReviewsSql, reviewedTensionFields } from './l3/tensionSourceReview.js';
 import { attendanceHeaderSql, readAttendanceNote } from './parse/attendanceNote.js';
+import { currentDecisionText, isObjectPlaceholder } from './parse/narrativeText.js';
 import type {
   MeetingNotesDeps,
   MeetingNotesOptions,
@@ -163,7 +164,9 @@ export class MeetingNotesEngine {
       q(`SELECT person_id, topic_id, state, anomaly_score
            FROM mn_silence_signals WHERE meeting_id = $1 AND state <> 'spoke'`),
       q(`SELECT id, title, proposer_person_id, confidence, is_current, rationale, based_on_ids, superseded_by_id
-           FROM mn_decisions WHERE meeting_id = $1 AND node_status = 'active' ORDER BY created_at`),
+           FROM mn_decisions WHERE meeting_id = $1 AND node_status = 'active'
+             AND EXISTS (SELECT 1 FROM assets a WHERE a.id = mn_decisions.meeting_id::text AND a.workspace_id = mn_decisions.workspace_id)
+           ORDER BY created_at, id`),
       q(`SELECT id, text, evidence_grade, verification_state, confidence, underpins_decision_ids
            FROM mn_assumptions WHERE meeting_id = $1 AND node_status = 'active' ORDER BY evidence_grade`),
       q(`SELECT id, text, category, status, times_raised, owner_person_id
@@ -246,6 +249,8 @@ export class MeetingNotesEngine {
       this.deps.db.query(
         `SELECT title,
                 metadata->>'occurred_at'   AS occurred_at,
+                metadata#>>'{titleEvidence,meetingDate}' AS reviewed_meeting_date,
+                COALESCE(NULLIF(metadata#>>'{analysis,date}', ''), NULLIF(metadata->>'meeting_date', '')) AS documented_date,
                 metadata->>'participants'   AS participants_raw,
                 CASE WHEN $2::boolean THEN ${attendanceHeaderSql} END AS attendance_header,
                 metadata->>'meeting_kind'  AS meeting_kind,
@@ -269,7 +274,8 @@ export class MeetingNotesEngine {
       if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
       return s.slice(0, 10);
     };
-    const dateStr = toDateStr(occurredAt) ?? toDateStr(asset?.created_at) ?? null;
+    const dateFallback = asset?.reviewed_meeting_date === 'unknown' ? asset.documented_date : asset?.created_at;
+    const dateStr = toDateStr(occurredAt) ?? toDateStr(dateFallback);
     // Pass through full participant shape (id/initials/tone/speakingPct) so
     // VariantEditorial 的 P() 能用 API 提供的 ID 解析人名/头像，而不是回落到 mock。
     let participants: Array<{
@@ -319,6 +325,10 @@ export class MeetingNotesEngine {
     if (view === 'A') {
       // forceAxes：调试 / 对比新生成质量时绕过 metadata.analysis fast-path
       if (storedAnalysis && !opts.forceAxes) {
+        let minutes = storedAnalysis.summary ?? {};
+        if (isObjectPlaceholder(minutes.decision)) {
+          minutes = { ...minutes, decision: currentDecisionText(axes.projects.decisions) };
+        }
         return {
           view: 'A',
           meetingId,
@@ -326,7 +336,7 @@ export class MeetingNotesEngine {
           date: dateStr,
           ...attendance,
           sections: [
-            { id: 'minutes',       title: '纪要',      body: storedAnalysis.summary       ?? {} },
+            { id: 'minutes',       title: '纪要',      body: minutes },
             { id: 'tension',       title: '张力点',    body: Array.isArray(storedAnalysis.tension)
               ? storedAnalysis.tension.map((card: any, i: number) => {
                   const saved = asset?.tension_reviews?.['detail/' + i];

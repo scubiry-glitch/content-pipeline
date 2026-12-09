@@ -123,11 +123,23 @@ describe('合并查找补 workspace 过滤', () => {
     expect(s.params[1]).toBe(M);
   });
 
-  it('composeAnalysis 的 risks 兜底', async () => {
+  it('会议摘要仅回填有本场来源的风险，风险本身不会生成分歧卡', async () => {
     const sqls: string[] = [];
-    const db: any = { query: vi.fn(async (s: string) => { sqls.push(s); return { rows: [], rowCount: 0 }; }) };
-    await composeAnalysisFromAxes(db, M).catch(() => undefined);
+    const db: any = { query: vi.fn(async (s: string) => {
+      sqls.push(s);
+      const rows = s.includes('FROM mn_risks r') ? [{ id: 'risk-1', text: '交付时间可能延后' }] : [];
+      return { rows, rowCount: rows.length };
+    }) };
+    const analysis = await composeAnalysisFromAxes(db, M);
     const s = sqls.find((x) => /FROM mn_risks r/.test(x))!;
     expect(s).toMatch(/r\.workspace_id IS NOT DISTINCT FROM \(SELECT workspace_id FROM assets WHERE id = \$1::text\)/);
+    expect(s).toContain("r.metadata->>'firstRaisedMeetingId' = $1::text");
+    for (const key of ['meetingIds', 'mentioned_meeting_ids']) {
+      expect(s).toContain(`r.metadata->'${key}' @> jsonb_build_array($1::text)`);
+    }
+    expect(s).toContain("origin.scope_kind = 'meeting' AND origin.scope_id = $1::uuid");
+    expect(s).not.toMatch(/scope_id IS NULL|FROM mn_scope_members/i);
+    expect(analysis.summary.risks).toEqual(['交付时间可能延后']);
+    expect(analysis.consensus).toEqual([]);
   });
 });

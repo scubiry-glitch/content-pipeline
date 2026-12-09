@@ -18,6 +18,19 @@ const TENCENT = `说话人 1 00:00:00
 说话人 1 00:01:30
 那预算要不要再加？`;
 
+it('整理稿中的冒号小标题保留原有轮次，实名和带时间码的发言继续识别', () => {
+  const body = ['# 工作总结（整理版）', '打法上：先试点。', '这三点合起来就是：再复核。'].join('\n\n');
+  const edited = buildStage0({ content: body });
+  expect(edited.turns.map(t => [t.n,t.text,t.speaker])).toEqual([
+    [1,'# 工作总结（整理版）',null], [2,'先试点。',null], [3,'再复核。',null],
+  ]);
+  expect(edited.speakers).toEqual([]);
+  const named = buildStage0({ content:'# 交流（整理版）\n\n林宁：我负责核对。' });
+  expect(named.speakers.map(s => s.label)).toEqual(['林宁']);
+  const timed = buildStage0({ content:'# 交流（整理版）\n\n打法上 00:12\n先试点。' });
+  expect(timed.speakers.map(s => s.label)).toEqual(['打法上']);
+});
+
 it('保留旧轮次、原文与人物编号，数字会议室账号只接受人工绑定', () => {
   const room = '108-云厅(00:01:15):\n先把基础版本定下来。';
   const content = ['小林(00:01:00):\n先试一下。', room, '小赵(00:01:20):\n请说明预算。'].join('\n\n');

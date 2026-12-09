@@ -3,6 +3,7 @@
 
 export type MeetingRunMode = 'multi-axis' | 'claude-cli' | 'api-oneshot' | 'staged';
 import type { TensionSourceReview } from '../../../api/src/modules/meeting-notes/l3/tensionSourceReview';
+import { currentDecisionText, isObjectPlaceholder } from '../../../api/src/modules/meeting-notes/parse/narrativeText';
 
 type StageMetrics = { status?: string; error?: string; durationMs?: number };
 
@@ -215,8 +216,20 @@ export const meetingNotesApi = {
     return jget<{ items: any[]; nextCursor?: string | null; libraryRuns?: any[] }>(`/meetings${qs ? '?' + qs : ''}`, signal);
   },
   getMeetingAxes: (id: string) => jget<any>(`/meetings/${id}/axes`),
-  getMeetingDetail: (id: string, view: 'A' | 'B' | 'C' = 'A') =>
-    jget<any>(`/meetings/${id}/detail?view=${view}`),
+  getMeetingDetail: async (id: string, view: 'A' | 'B' | 'C' = 'A') => {
+    const detail = await jget<any>(`/meetings/${id}/detail?view=${view}`);
+    if (view !== 'A' || detail?.analysis?.meetingId !== id) return detail;
+    const minutes = detail.analysis.sections?.find((section: { id: string }) => section.id === 'minutes');
+    // Older servers send the stored placeholder. The same meeting's axes already carry the decisions.
+    if (isObjectPlaceholder(minutes?.body?.decision)) {
+      const axes = await jget<any>(`/meetings/${id}/axes`).catch(() => null);
+      const decision = axes?.meetingId === id && Array.isArray(axes.projects?.decisions)
+        ? currentDecisionText(axes.projects.decisions)
+        : '本场决议暂时无法读取。';
+      minutes.body = { ...minutes.body, decision };
+    }
+    return detail;
+  },
 
   // Compute / Runs
   // mode 缺省 / 'multi-axis' → 同步多次小 LLM 调用（受火山 RPM 限流影响）

@@ -4,6 +4,29 @@ import type { MeetingNotesEngine } from '../../../src/modules/meeting-notes/Meet
 import { createRouter } from '../../../src/modules/meeting-notes/router.js';
 
 describe('meeting library pagination', () => {
+  it('keeps the archive timestamp separate for a source reviewed as undated', async () => {
+    const undated = { created_at: '2026-12-07', occurred_at: null, metadata: { titleEvidence: { meetingDate: 'unknown' } } };
+    const rows = [
+      { id: 'undated', ...undated },
+      { id: 'documented', ...undated, metadata: { ...undated.metadata, meeting_date: '2026-09-03' } },
+      { id: 'dated', ...undated, occurred_at: '2026-10-05' },
+      { id: 'legacy', created_at: '2026-12-07', occurred_at: null },
+    ];
+    const query = vi.fn(async (sql: string) => ({ rows: sql.includes('FROM assets a') ? rows : [] }));
+    const app = Fastify();
+    try {
+      await app.register(createRouter({ deps: { db: { query } } } as unknown as MeetingNotesEngine));
+      const headers = { 'x-api-key': process.env.ADMIN_API_KEY || 'dev-api-key-change-in-production' };
+      const result = (await app.inject({ url: '/meetings', headers })).json().items;
+      expect(result[0]).toMatchObject({ created_at: '2026-12-07', occurred_at: null, date_unconfirmed: true });
+      expect(result[1].occurred_at).toBe('2026-09-03');
+      expect(result[2].occurred_at).toBe('2026-10-05');
+      for (const item of result.slice(1)) expect(item).not.toHaveProperty('date_unconfirmed');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('continues past 100, including meetings with the same creation time', async () => {
     const timestamp = '2026-12-07 15:30:00.123456+00';
     const rows = Array.from({ length: 101 }, (_, i) => ({

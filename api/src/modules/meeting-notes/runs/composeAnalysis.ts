@@ -197,14 +197,16 @@ export async function composeAnalysisFromAxes(
     ),
     db.query(
       `SELECT r.id, r.text FROM mn_risks r
-        WHERE (r.scope_id IN (SELECT scope_id FROM mn_scope_members WHERE meeting_id = $1)
-           OR EXISTS (
-             SELECT 1 FROM mn_risks rr
-              WHERE rr.id = r.id AND rr.scope_id IS NULL
-           ))
-          AND r.node_status = 'active'
+        WHERE r.node_status = 'active'
           AND r.workspace_id IS NOT DISTINCT FROM (SELECT workspace_id FROM assets WHERE id = $1::text)
-        ORDER BY r.heat_score DESC NULLS LAST
+          AND (r.metadata->>'firstRaisedMeetingId' = $1::text
+            OR r.metadata->'meetingIds' @> jsonb_build_array($1::text)
+            OR r.metadata->'mentioned_meeting_ids' @> jsonb_build_array($1::text)
+            OR EXISTS (SELECT 1 FROM mn_runs origin
+                        WHERE origin.scope_kind = 'meeting' AND origin.scope_id = $1::uuid
+                          AND origin.workspace_id IS NOT DISTINCT FROM r.workspace_id
+                          AND origin.id::text = r.metadata->>'runId'))
+        ORDER BY r.heat_score DESC NULLS LAST, r.id
         LIMIT 12`,
       [meetingId],
     ).catch(() => ({ rows: [] as any[] })),
@@ -445,21 +447,6 @@ export async function composeAnalysisFromAxes(
             by: [String(oq.owner_person_id)],
           }] : [],
         });
-      }
-    }
-    // 若 chronic 还不够，把 mention_count ≥ 1 的 risks 也归到 divergence（风险本身就是反对意见）
-    if (dIdx < 3) {
-      for (const r of (risksRows.rows ?? []) as any[]) {
-        if (!nonEmpty(r.text)) continue;
-        dIdx++;
-        consensus.push({
-          id: `D${dIdx}`,
-          kind: 'divergence',
-          text: `（风险）${r.text}`,
-          supportedBy: [],
-          sides: [],
-        });
-        if (dIdx >= 6) break;
       }
     }
   }

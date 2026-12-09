@@ -66,8 +66,6 @@ export function MeetingDetailShell() {
   const m = id && id !== MEETING.id ? { ...MEETING, id } : MEETING;
 
   const [apiTitle, setApiTitle] = useState<string | null>(null);
-  const [apiDate, setApiDate] = useState<string | null>(null);
-  const [apiResponded, setApiResponded] = useState(false);
   const [apiState, setApiState] = useState<'loading' | 'ok' | 'error' | 'skipped'>('skipped');
   /** 缓存完整 detail 响应供 Variants 通过 Outlet context 复用 — 避免子组件重复 fetch */
   const [apiDetail, setApiDetail] = useState<any | null>(null);
@@ -92,7 +90,6 @@ export function MeetingDetailShell() {
 
   useEffect(() => {
     if (forceMock || !id || !UUID_RE.test(id)) {
-      setApiResponded(false);
       setApiState('skipped');
       setApiDetail(null);
       setRunSource(null);
@@ -100,10 +97,8 @@ export function MeetingDetailShell() {
       setEditingTitle(false);
       return;
     }
-    setApiResponded(false);
     setApiState('loading');
     setApiTitle(null);
-    setApiDate(null);
     setApiDetail(null);
     setRunSource(null);
     setHealth(null);
@@ -119,18 +114,15 @@ export function MeetingDetailShell() {
         if (cancelled) return;
         const a = r?.analysis ?? {};
         if (a.title) setApiTitle(String(a.title));
-        if (a.date) setApiDate(String(a.date).slice(0, 10));
         setClaudeSession(a.claudeSession ?? null);
         setRunSource(a.runSource ?? null);
         setApiDetail(r ?? null);
-        setApiResponded(true);
         setApiState('ok');
       })
       .catch(() => {
         if (cancelled) return;
         setRunSource(null);
         setApiDetail(null);
-        setApiResponded(true);
         setApiState('error');
       });
     return () => { cancelled = true; };
@@ -139,6 +131,9 @@ export function MeetingDetailShell() {
   // 默认 API 优先：加载中显示占位，避免闪 fixture 标题；仅 forceMock / API 错误时才回 mock
   const effectiveTitle = apiTitle
     ?? (forceMock || apiState === 'error' || apiState === 'skipped' ? m.title : '加载中…');
+  const demoDate = forceMock || !UUID_RE.test(id);
+  const detailDate = apiDetail?.analysis?.meetingId === id ? apiDetail.analysis.date : undefined;
+  const liveDate = detailDate === null ? '会议日期待确认' : String(detailDate ?? '—').slice(0, 10);
 
   const startEditTitle = () => {
     setTitleDraft(effectiveTitle);
@@ -331,8 +326,8 @@ export function MeetingDetailShell() {
               </button>
             )}
             <MonoMeta style={{ flexShrink: 0 }}>
-              {apiDate ?? m.date}
-              {!apiResponded && !isMobile && ` · ${m.duration}`}
+              {demoDate ? m.date : liveDate}
+              {demoDate && !isMobile && ` · ${m.duration}`}
             </MonoMeta>
           </div>
 

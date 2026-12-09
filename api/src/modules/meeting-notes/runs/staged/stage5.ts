@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import type { MeetingNotesDeps } from '../../types.js';
 import { safeJsonParse } from '../../axes/_shared.js';
 import { normalizeName } from '../../parse/nameNormalize.js';
+import { narrativeText } from '../../parse/narrativeText.js';
 import { groundedTitle, saveStagedTitle, titleNames, type TitlePhrase, type TitleStatus } from '../../titles/stagedTitle.js';
 import { needsTopicTitle, titleProtected } from '../../titles/summaryTitle.js';
 import { readConfirmedMeetingPeople } from '../../l3/meetingViewRows.js';
@@ -252,10 +253,10 @@ export function renderStagedAnalysis(args: RenderAnalysisArgs): AnalysisObject {
     ? o!.newCognition.map((n, i) => ({ id: `N${i + 1}`, who: people.idOf(n.person), before: s(n.before), after: s(n.after), trigger: s(n.trigger), ...(n.evidence ? { evidence: n.evidence } : {}) }))
     : base?.newCognition ?? [];
 
-  const titles = sk.decisions.map((d) => s(d.title)).filter(Boolean);
+  const titles = sk.decisions.map((d) => narrativeText(d.title)).filter(Boolean);
   const decision = titles.length > 0
     ? titles.slice(0, 3).join('；')
-    : s(base?.summary?.decision) || '（本次会议未抽取出明确决议）';
+    : narrativeText(base?.summary?.decision) || '（本次会议未抽取出明确决议）';
 
   const actionItems = sk.commitments.slice(0, 12).map((c, i) => ({
     id: `A${i + 1}`,
@@ -409,18 +410,18 @@ export function parseNarrative(raw: string): Narrative | null {
       : safeJsonParse<any>(repairJsonCandidate(text), null);
 
   if (o && typeof o === 'object' && !Array.isArray(o)) {
-    const tldr = s(o.tldr).slice(0, 120) || null;
-    const decision = s(o.decision) || null;
+    const tldr = narrativeText(o.tldr).slice(0, 120) || null;
+    const decision = narrativeText(o.decision) || null;
     const q = o.scqa;
     const scqa =
       q &&
       typeof q === 'object' &&
-      ['situation', 'complication', 'question', 'answer'].every((k) => s(q[k]))
+      ['situation', 'complication', 'question', 'answer'].every((k) => narrativeText(q[k]))
         ? {
-            situation: s(q.situation),
-            complication: s(q.complication),
-            question: s(q.question),
-            answer: s(q.answer),
+            situation: narrativeText(q.situation),
+            complication: narrativeText(q.complication),
+            question: narrativeText(q.question),
+            answer: narrativeText(q.answer),
           }
         : null;
     if (!tldr && !decision && !scqa) return null;
@@ -430,12 +431,12 @@ export function parseNarrative(raw: string): Narrative | null {
   }
 
   // 2) 宽松键值兜底解析（处理截断 JSON 或 YAML/Markdown 键值形态，纯无结构文本仍返回 null 交由模板降级）
-  const tldr = extractLenientField(text, ['tldr'])?.slice(0, 120) || null;
-  const decision = extractLenientField(text, ['decision']) || null;
-  const situation = extractLenientField(text, ['situation']);
-  const complication = extractLenientField(text, ['complication']);
-  const question = extractLenientField(text, ['question']);
-  const answer = extractLenientField(text, ['answer']);
+  const tldr = narrativeText(extractLenientField(text, ['tldr'])).slice(0, 120) || null;
+  const decision = narrativeText(extractLenientField(text, ['decision'])) || null;
+  const situation = narrativeText(extractLenientField(text, ['situation']));
+  const complication = narrativeText(extractLenientField(text, ['complication']));
+  const question = narrativeText(extractLenientField(text, ['question']));
+  const answer = narrativeText(extractLenientField(text, ['answer']));
   const scqa =
     situation && complication && question && answer
       ? { situation, complication, question, answer }
@@ -453,7 +454,7 @@ export function buildTemplateNarrative(args: {
   people: PersonResolver;
 }): Narrative {
   const { title, analysis, skeleton: sk, people } = args;
-  const decisionTitles = sk.decisions.map((d) => s(d.title)).filter(Boolean);
+  const decisionTitles = sk.decisions.map((d) => narrativeText(d.title)).filter(Boolean);
   const riskTexts = analysis.summary.risks.filter(Boolean);
   const questionTexts = sk.openQuestions.map((q) => s(q.text)).filter(Boolean);
   const tensionTopics = analysis.tension.map((t) => s(t.topic)).filter(Boolean);

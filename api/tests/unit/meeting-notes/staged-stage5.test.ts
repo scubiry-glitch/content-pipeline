@@ -166,6 +166,18 @@ describe('Stage 5 叙述调用（tldr / SCQA / 决议叙述）', () => {
     expect(parseNarrative(JSON.stringify({ tldr: 't', scqa: { situation: 's' } }))).toEqual({ tldr: 't', decision: null, scqa: null });
   });
 
+  it('keeps the grounded decision when the narrative returns an object', () => {
+    const n = parseNarrative(JSON.stringify({
+      tldr: '按周跟踪试点', decision: { conclusion: '未定' },
+      scqa: { situation: 's', complication: 'c', question: 'q', answer: { text: 'a' } },
+    }));
+    const a = renderStagedAnalysis({ base: null, skeleton, stage3: s3(), okBranches: ALL, people });
+    expect(n).toEqual({ tldr: '按周跟踪试点', decision: null, scqa: null });
+    expect(applyNarrative(a, n).summary.decision).toBe(a.summary.decision);
+    expect(parseNarrative('decision: [object Object]')).toBeNull();
+    expect(parseNarrative(JSON.stringify({ decision: ['第一段', '第二段'] }))?.decision).toBe('第一段\n\n第二段');
+  });
+
   it('applyNarrative：决议叙述覆盖模板决议；缺失字段保留原值', () => {
     const a = renderStagedAnalysis({ base: null, skeleton, stage3: s3(), okBranches: ALL, people });
     const b = applyNarrative(a, { tldr: 't', decision: null, scqa: null });

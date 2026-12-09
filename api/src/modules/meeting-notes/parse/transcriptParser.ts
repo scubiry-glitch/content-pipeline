@@ -81,6 +81,7 @@ const ROOM_HEADER = /^(\d{1,6}(?:[-－][\p{L}][\p{L}\p{N}·_-]{0,35})?)\s*[(（]
 
 // 中文短填充词（嗯/哦/对/啊/呃 等）若被误判为 speaker 会过度切段，过滤之
 const ZH_FILLER_SPEAKER = /^(嗯|哦|对|啊|呃|额|那|这)$/;
+const EDITED_PROSE_HEADING = /^(?:整理说明|附|打法上|可继续梳理的方向包括|这[两三四五六七八九十\d]+点合起来就是)$/u;
 // 智能纪要小节标题行（「关键决策：」「问题：」「会议图片引用：」「决策依据：」等）
 // 会被 RE_COLON_SPEAKER 误判为 speaker（名字≤12字无标点），产出假参会人。人名极少含这些字。
 const ZH_SECTION_HINT = /(会议图片|引用|决策|问题|依据|议程|纪要|记录|总结|摘要|名单|出席|参会|背景|目标|议题|结论|风险|行动|下一步|备注|附[件录]|议题|开场|收尾|要点|亮点|资源|需求|方案|计划)/;
@@ -221,6 +222,12 @@ export function parseTranscript(raw: string): ParseTranscriptResult {
   const sourceSpeech: SourceSpeech[] = sourceSection ?? [];
   const hasSpeechSection = sourceSection !== undefined;
   if (!hasSpeechSection) {
+    // Edited prose can have only section labels before colons. Clear their
+    // attribution after splitting so published turn numbers and text stay stable.
+    const isEditedDocument = /(?:^|\n)(?:#{1,6}\s+[^\n]*(?:整理版|删节版)|整理说明[：:]本稿)/u.test(cleaned);
+    if (isEditedDocument && segments.every(s => !s.speaker || (s.start == null && EDITED_PROSE_HEADING.test(s.speaker)))) {
+      for (const segment of segments) delete segment.speaker;
+    }
     for (const segment of segments) {
       const lines = segment.text.split('\n');
       const header = ROOM_HEADER.exec(lines[0]);
