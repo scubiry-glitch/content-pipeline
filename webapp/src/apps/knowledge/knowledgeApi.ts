@@ -201,6 +201,9 @@ export const knowledgeApi = {
       judgment: string;
       conclusions: string[];
       keyFacts: string[];
+      fiveW2H?: Record<string, string>;
+      factCheck?: { claims: Array<{ claim: string; status: string }> };
+      consensus?: { agreements: string[]; divergences: string[] };
     }>(`/storylines/${encodeURIComponent(lineKey)}/synthesize`, 'POST', {});
   },
   async generateStorylineInfographic(

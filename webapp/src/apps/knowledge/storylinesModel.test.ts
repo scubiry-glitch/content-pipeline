@@ -3,6 +3,7 @@ import {
   buildStorylineIndex,
   mergeMemberDates,
   parseObjectiveLabel,
+  mergeSynthesisAnalysis,
 } from './storylinesModel';
 
 describe('mergeMemberDates', () => {
@@ -97,5 +98,60 @@ describe('buildStorylineIndex', () => {
   it('无主体的线归入「未归属」', () => {
     const groups = buildStorylineIndex([{ key: 'k7', label: '孤线', subjectNames: [], memberCount: 3, status: 'new' }]);
     expect(groups[0].subject).toBe('未归属');
+  });
+});
+
+describe('mergeSynthesisAnalysis（线级 AI 综述 × 成员级聚合合并）', () => {
+  const analyses = [
+    { tensions: ['口径张力'], consensus: ['市场分层'], divergence: ['口径差异'], claims: [{ claim: '出租率 96%', status: '已核证' }], fiveW2H: { what: '市场研究' } },
+    { tensions: ['口径张力', '补贴退坡'], consensus: ['运营差异'], divergence: [], claims: [{ claim: '出租率 96%', status: '已核证' }, { claim: '租金 7 折', status: '待核' }] },
+  ];
+
+  it('无综述时原样聚合成员级分析（张力去重）', () => {
+    const m = mergeSynthesisAnalysis(null, analyses);
+    expect(m.tensions).toEqual(['口径张力', '补贴退坡']);
+    expect(m.consensus).toEqual(['市场分层', '运营差异']);
+    expect(m.divergence).toEqual(['口径差异']);
+    // 成员级 claims 保持原样不去重（沿用原面板行为）
+    expect(m.claims).toHaveLength(3);
+    expect(m.fiveW2H).toEqual({ what: '市场研究' });
+  });
+
+  it('有综述时：综述结论进共识首部、divergences 只归分歧列、claims 综述优先去重、5W2H 综述优先', () => {
+    const synthesis = {
+      judgment: '市场分层明显，盈利性待验证。',
+      conclusions: ['综述结论 A'],
+      keyFacts: ['事实 1'],
+      fiveW2H: { who: '贝壳', what: '保租房运营' },
+      factCheck: { claims: [{ claim: '出租率 96%', status: '已核证' }, { claim: '改造投入回收期 5 年', status: 'pending' }] },
+      consensus: { agreements: ['综述共识 1'], divergences: ['综述分歧 1'] },
+      source: 'model_and_precomputed',
+    };
+    const m = mergeSynthesisAnalysis(synthesis, analyses);
+    expect(m.consensus[0]).toBe('综述结论 A');
+    expect(m.consensus).toContain('综述共识 1');
+    expect(m.divergence).toContain('综述分歧 1');
+    // divergences 不重复进张力区
+    expect(m.tensions).toEqual(['口径张力', '补贴退坡']);
+    // claims：综述在前、综述内部去重、成员级重复被去掉
+    expect(m.claims[0]).toEqual({ claim: '出租率 96%', status: '已核证' });
+    expect(m.claims.map((c) => c.claim)).toEqual(['出租率 96%', '改造投入回收期 5 年', '租金 7 折']);
+    expect(m.fiveW2H).toEqual({ who: '贝壳', what: '保租房运营' });
+  });
+
+  it('综述 5W2H 为空时回退成员级；综述 claims 空时成员级全保留', () => {
+    const synthesis = {
+      judgment: '判断',
+      conclusions: [],
+      keyFacts: [],
+      fiveW2H: {},
+      factCheck: { claims: [] },
+      consensus: { agreements: [], divergences: [] },
+      source: 'precomputed_fallback',
+    };
+    const m = mergeSynthesisAnalysis(synthesis, analyses);
+    expect(m.fiveW2H).toEqual({ what: '市场研究' });
+    expect(m.claims).toHaveLength(2);
+    expect(m.consensus).toEqual(['市场分层', '运营差异']);
   });
 });

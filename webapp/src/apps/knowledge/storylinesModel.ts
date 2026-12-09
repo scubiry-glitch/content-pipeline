@@ -481,3 +481,78 @@ export function buildStorylineIndex(
   }
   return groups.sort((a, b) => b.total - a.total);
 }
+
+// ---- 线级 AI 综述（A4.2 synthesize）与分析段的合并 ----
+
+/** POST /storylines/:key/synthesize 返回中分析段关心的字段 */
+export interface StorylineSynthesisView {
+  judgment: string;
+  conclusions: string[];
+  keyFacts: string[];
+  fiveW2H: Record<string, string>;
+  factCheck: { claims: Array<{ claim: string; status: string }> };
+  consensus: { agreements: string[]; divergences: string[] };
+  source: string;
+}
+
+export interface MergedAnalysis {
+  tensions: string[];
+  consensus: string[];
+  divergence: string[];
+  claims: Array<{ claim: string; status: string; evidence?: string }>;
+  fiveW2H: Record<string, string> | undefined;
+}
+
+function dedupe(items: readonly string[]): string[] {
+  return [...new Set(items.map((s) => s.trim()).filter(Boolean))];
+}
+
+/**
+ * 线级 AI 综述优先、成员级聚合补充。
+ * 综述无「张力」概念：张力区仍用成员级 tensions；综述 divergences 只归分歧列（避免置顶重复）；
+ * 综述 conclusions 语义与共识（跨源一致）相近，并入共识列首部；claim 与 5W2H 综述优先、聚合去重补充。
+ */
+export function mergeSynthesisAnalysis(
+  synthesis: StorylineSynthesisView | null | undefined,
+  analyses: ReadonlyArray<{
+    tensions?: string[];
+    consensus?: string[];
+    divergence?: string[];
+    claims?: Array<{ claim: string; status: string; evidence?: string }>;
+    fiveW2H?: Record<string, string>;
+  }>,
+): MergedAnalysis {
+  const memberTensions = dedupe(analyses.flatMap((a) => a.tensions ?? []));
+  const memberConsensus = dedupe(analyses.flatMap((a) => a.consensus ?? []));
+  const memberDivergence = dedupe(analyses.flatMap((a) => a.divergence ?? []));
+  const memberClaims = analyses.flatMap((a) => a.claims ?? []);
+  const memberFiveW2H = analyses.find((a) => Object.keys(a.fiveW2H ?? {}).length > 0)?.fiveW2H;
+
+  if (!synthesis) {
+    return {
+      tensions: memberTensions,
+      consensus: memberConsensus,
+      divergence: memberDivergence,
+      claims: memberClaims,
+      fiveW2H: memberFiveW2H,
+    };
+  }
+
+  const seenClaims = new Set<string>();
+  const claims: MergedAnalysis['claims'] = [];
+  for (const c of [...synthesis.factCheck.claims, ...memberClaims]) {
+    const text = (c.claim || '').trim();
+    if (!text || seenClaims.has(text)) continue;
+    seenClaims.add(text);
+    claims.push(c);
+  }
+
+  return {
+    tensions: memberTensions,
+    consensus: dedupe([...synthesis.conclusions, ...(synthesis.consensus?.agreements ?? []), ...memberConsensus]),
+    divergence: dedupe([...(synthesis.consensus?.divergences ?? []), ...memberDivergence]),
+    claims,
+    fiveW2H:
+      synthesis.fiveW2H && Object.keys(synthesis.fiveW2H).length > 0 ? synthesis.fiveW2H : memberFiveW2H,
+  };
+}

@@ -17,6 +17,7 @@ import { CausalSpine } from './CausalSpine';
 import { StorylineIndexTree } from './StorylineIndexTree';
 import { StorylineLineLanes } from './StorylineLineLanes';
 import { StorylineAnalysisPanel } from './StorylineAnalysisPanel';
+import type { StorylineSynthesisView } from './storylinesModel';
 import {
   mergeMemberDates,
   sortStorylineMembersByTime,
@@ -77,6 +78,45 @@ export function StorylineWorkspace() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [synthesis, setSynthesis] = useState<StorylineSynthesisView | null>(null);
+  const [synthGenerating, setSynthGenerating] = useState(false);
+  const [synthNote, setSynthNote] = useState<string | null>(null);
+
+  const handleGenerateAnalysis = async () => {
+    if (!effectiveKey || synthGenerating) return;
+    setSynthGenerating(true);
+    setSynthNote(null);
+    try {
+      const r = await knowledgeApi.synthesizeStoryline(effectiveKey);
+      if (r.jobStatus === 'generated' || r.jobStatus === 'cached') {
+        setSynthesis({
+          judgment: r.judgment,
+          conclusions: r.conclusions ?? [],
+          keyFacts: r.keyFacts ?? [],
+          fiveW2H: r.fiveW2H ?? {},
+          factCheck: { claims: r.factCheck?.claims ?? [] },
+          consensus: {
+            agreements: r.consensus?.agreements ?? [],
+            divergences: r.consensus?.divergences ?? [],
+          },
+          source: r.source,
+        });
+        setSynthNote(null);
+      } else if (r.jobStatus === 'disabled') {
+        setSynthNote('内容模型任务未启用：需在管理端开启 summary 任务后才能生成（联沿 worker 配置）。');
+      } else if (r?.jobStatus === 'limited') {
+        setSynthNote('今日生成额度已用完，明天再试。');
+      } else if (!r?.jobStatus) {
+        setSynthNote('未找到该线或返回异常，请刷新后重试。');
+      } else {
+        setSynthNote('同一线的生成任务正在进行中，稍后刷新即可看到结果。');
+      }
+    } catch (e) {
+      setSynthNote(`生成失败：${String((e as Error)?.message ?? e)}`);
+    } finally {
+      setSynthGenerating(false);
+    }
+  };
 
   const storyCtx: StoryContext | null = useMemo(
     () => (workspaceId ? { workspaceId, scopeId } : null),
@@ -134,6 +174,8 @@ export function StorylineWorkspace() {
     setDetailLoading(true);
     setDetailError(null);
     setEvidenceOpen(false);
+    setSynthesis(null);
+    setSynthNote(null);
     knowledgeApi
       .getStorylineDetail(effectiveKey)
       .then((res) => {
@@ -366,7 +408,14 @@ export function StorylineWorkspace() {
               <h3 style={{ margin: '0 0 8px', fontFamily: 'var(--kb-font-serif, Georgia, serif)', fontSize: 14 }}>
                 分析 · so what
               </h3>
-              <StorylineAnalysisPanel richDetail={richDetail} memberCount={card.memberCount} />
+              <StorylineAnalysisPanel
+                richDetail={richDetail}
+                memberCount={card.memberCount}
+                synthesis={synthesis}
+                generating={synthGenerating}
+                generateNote={synthNote}
+                onGenerate={handleGenerateAnalysis}
+              />
             </section>
 
             {/* 证据：附录折叠 */}
