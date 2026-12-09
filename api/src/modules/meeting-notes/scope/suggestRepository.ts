@@ -195,7 +195,7 @@ export async function listScopeSuggestions(db: SuggestDb, ws: string, f: ListFil
   let where = 'g.workspace_id = $1 AND g.state = $2';
   if (f.kind) where += ` AND g.scope_kind = $${params.push(f.kind)}`;
   if (f.meetingId) where += ` AND g.meeting_id = $${params.push(f.meetingId)}::uuid`;
-  const total = await db.query(`SELECT count(DISTINCT g.meeting_id)::int AS meetings FROM mn_scope_suggestions g WHERE ${where}`, params);
+  const total = await db.query(`SELECT count(DISTINCT g.meeting_id)::int AS meetings, count(*)::int AS suggestions FROM mn_scope_suggestions g WHERE ${where}`, params);
   const limit = params.push(f.limit);
   const offset = params.push(f.offset);
   const items = await db.query(
@@ -211,7 +211,7 @@ export async function listScopeSuggestions(db: SuggestDb, ws: string, f: ListFil
       LIMIT $${limit} OFFSET $${offset}`,
     params,
   );
-  return { meetings: total.rows[0]?.meetings ?? 0, items: items.rows };
+  return { meetings: total.rows[0]?.meetings ?? 0, suggestions: total.rows[0]?.suggestions ?? 0, items: items.rows };
 }
 
 type StatRow = { scope_kind: SuggestKind; state: string; rank: number; n: number };

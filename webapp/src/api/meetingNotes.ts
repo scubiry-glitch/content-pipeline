@@ -173,6 +173,7 @@ export interface ScopeSuggestion {
   id: string;
   meetingId: string;
   meetingTitle: string | null;
+  meetingDate: string | null;
   scopeName: string;
   kind: 'project' | 'client';
   reasons: { text: string }[];
@@ -183,7 +184,7 @@ export const meetingNotesApi = {
   decideCandidate: (id: string, action: string, scopeId?: string) =>
     jpost(`/scope-candidates/${id}/decide`, {action, scopeId}),
   pendingSuggestions: (offset: number, signal: AbortSignal) =>
-    jget<{ items: ScopeSuggestion[]; meetings: number }>(`/scope-suggestions?limit=25&offset=${offset}`, signal),
+    jget<{ items: ScopeSuggestion[]; meetings: number; suggestions?: number }>(`/scope-suggestions?limit=25&offset=${offset}`, signal),
   decideSuggestion: (id: string, action: 'accept' | 'reject') =>
     jpost(`/scope-suggestions/${id}/${action}`),
   /**
