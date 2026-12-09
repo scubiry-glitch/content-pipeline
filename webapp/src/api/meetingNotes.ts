@@ -187,16 +187,20 @@ export const meetingNotesApi = {
   uploadMeetingTask: async (
     file: File,
     mode: MeetingRunMode | 'auto',
-    options: { important?: boolean; autoParse?: boolean } = {},
+    options: { important?: boolean; autoParse?: boolean; scopeIds?: string[] } = {},
   ): Promise<{
     import: { assetIds: string[]; errorMessage?: string | null };
     runs: Array<{ id: string; assetId: string; mode: MeetingRunMode }>;
     duplicateOf?: string;
+    /** 上传时一并绑定的分组（在分析入队之前完成） */
+    scopeBindings?: { bound: string[]; failed: string[] };
   }> => {
     const form = new FormData();
     form.append('mode', mode);
     if (options.important) form.append('important', 'true');
     if (options.autoParse === false) form.append('autoParse', 'false');
+    // 字段须在 file 之前，服务端读取文件流时才拿得到
+    if (options.scopeIds?.length) form.append('scopeIds', JSON.stringify(options.scopeIds));
     form.append('file', file);
     const path = '/sources/upload-task';
     const response = await fetch(API_BASE + path, {
