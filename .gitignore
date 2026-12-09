@@ -75,3 +75,4 @@ mn-worker.config.cjs
 data/content-wiki/
 uploads/
 api/uploads/
+deploy/backup/

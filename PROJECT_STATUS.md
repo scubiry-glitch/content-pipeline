@@ -12,7 +12,7 @@
 | 线 | 计划 | 进度 | 当前 | 下一个 |
 |---|---|---|---|---|
 | 产品主线 | [ADR-006](03-architecture/ADR/006-execution-plan.md) | [进度](03-architecture/ADR/006-execution-progress.md) | Phase 5 | 待用户：P1.9 L2 抽样、P3.4 规划页实际使用、P5.4 连续 3 天 QC 记录；P5.5 旧引擎退役待确认 |
-| 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | Phase 1 | G1.4 垃圾清单（🧑）/ G1.5 死依赖 |
+| 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | Phase 1 | 等待用户：G1.4 垃圾清单逐行确认 |
 | 租户隔离 | [隔离线](03-architecture/ADR/006-tenancy-track.md) | 同 ADR-006 进度文件 | 未开始 | T1；**第二个真实用户 / 私有部署之前必须完成** |
 
 每完成一个 ADR-007 Phase，回到 ADR-006 推进一个待办 goal。
@@ -49,7 +49,8 @@
 2. ADR-006：是否实际使用规划页一周并记录用时（P3.4）。
 3. ADR-007：复核 `/api/v3` 作为公开只读 API 是否成立（G1.2 已按公开处理）。
 4. ADR-007：是否冻结新功能，直到主链路被真实使用。
-5. ADR-007：是否重写 git 历史清掉已出库的私有数据（G1.3 基线已清零）。
+5. ADR-007：G1.4 仓库垃圾清单逐行确认（14 行，进度文件「待用户决定」第 3 条）。
+6. ADR-007：是否重写 git 历史，清掉已出库的 wiki、上传文件和 `deploy/backup/` 的数据库导出（基线已清零）。
 
 ---
 *维护：Phase 完成或状态变化时更新。*
