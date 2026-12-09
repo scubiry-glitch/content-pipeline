@@ -221,6 +221,7 @@ export function GraphTreePage() {
           tree={tree}
           activeDiagnostic={activeDiagnostic}
           onSelectDiagnostic={setDiagnostic}
+          filtered={activeDiagnostic !== 'all' || query.trim() !== ''}
           onRenameSubject={(subject) => setAction({ type: 'rename_subject', subject, name: subject.name })}
           onMoveSubjectDomain={(subject, currentDomainId) =>
             setAction({
