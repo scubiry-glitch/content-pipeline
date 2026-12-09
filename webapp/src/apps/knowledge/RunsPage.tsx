@@ -49,6 +49,14 @@ type History = {
   receipts: { count: number; latest: string }[];
 };
 const time = (value: string) => value.replace('T', ' ').slice(0, 19);
+const eventLabels: Record<string, string> = {
+  line_added: '新增故事线', line_removed: '移除故事线', member_joined: '成员加入',
+  member_left: '成员离开', member_moved: '成员移动', split: '拆分', regrouped: '重新分组',
+  new: '新建', gone: '消失', rekeyed: '标识变更', rerouted: '路由变更', manual_include: '人工纳入',
+  manual_exclude: '人工排除', question_topic: '议题匹配', rule: '路由规则', aggregation: '聚合', unmatched: '不再匹配',
+};
+type ReorgEvent = { id: string; run_at: string; event: string; line_label: string;
+  from_line_label: string | null; reason: string; member_id: string | null };
 function HistoryView(ctx: BoardContext) {
   const [task, setTask] = useState(''),
     [status, setStatus] = useState(''),
@@ -60,6 +68,8 @@ function HistoryView(ctx: BoardContext) {
       revision,
     ),
     data = result?.data;
+  const log = useBoard<{ events: ReorgEvent[] }>(
+    `/content-library/storylines/reorg/events?workspaceId=${ctx.workspaceId}&days=${days}&limit=200`, revision);
   return (
     <main className="story-page">
       <h1>内容流水线运行状况</h1>
@@ -187,6 +197,15 @@ function HistoryView(ctx: BoardContext) {
           </section>
         </>
       )}
+      <section>
+        <h2>故事线重整日志</h2>
+        {!log?.data ? <Pending error={log?.error} /> : !log.data.events.length ? <p>所选时段没有变更</p> :
+          <details><summary>查看最近 {log.data.events.length} 条变更</summary><ul>
+            {log.data.events.map(e => <li key={e.id}>{time(e.run_at)} · {eventLabels[e.event] ?? e.event} ·
+              {e.from_line_label && ` ${e.from_line_label} → `}{e.line_label}
+              {e.member_id && ` · ${e.member_id}`} · {eventLabels[e.reason] ?? e.reason}</li>)}
+          </ul></details>}
+      </section>
     </main>
   );
 }

@@ -7,6 +7,7 @@
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { resolveRegistryMigrationDir } from './ensureRegistrySchema.js';
 import { bootStep, runBootSteps, type Sql } from './migrate.js';
 
 const FILES = [
@@ -62,6 +63,7 @@ const FILES = [
   '048-meeting-hygiene-daily.sql',
   '049-scope-client-multi-bind.sql',
   '050-scope-suggestions.sql',
+  '051-scope-candidates.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {
@@ -95,7 +97,8 @@ export async function ensureMeetingNotesModuleSchema(
 ): Promise<void> {
   const dir = resolveMeetingNotesMigrationsDir();
   // G3.3：经账本只跑未应用/改过的；42501 与表锁跳过由 runBootSteps 处理（同旧行为）
-  await runBootSteps('meeting-notes', FILES.map((f) => bootStep('mn', dir, f)), runSql, query);
+  await runBootSteps('meeting-notes', [bootStep(null, resolveRegistryMigrationDir(), '050-kernel-registry.sql'),
+    ...FILES.map((f) => bootStep('mn', dir, f))], runSql, query);
 }
 
 // 供测试与外部工具读取迁移清单（值等同内部 FILES）

@@ -8,7 +8,7 @@ import { knowledgeRequest } from './knowledge.js';
 const MAX_EVENTS_IN_RESPONSE = 200;
 const eventsQuery = z.object({
   workspaceId: z.string().uuid().optional(),
-  days: z.coerce.number().int().min(1).max(90).default(7),
+  days: z.coerce.number().int().min(1).max(366).default(7),
   limit: z.coerce.number().int().min(1).max(2000).default(500),
 });
 

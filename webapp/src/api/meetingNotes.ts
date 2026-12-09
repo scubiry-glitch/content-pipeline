@@ -169,7 +169,23 @@ export interface PeopleMergeLogRow {
   target_name: string | null;
 }
 
+export interface ScopeSuggestion {
+  id: string;
+  meetingId: string;
+  meetingTitle: string | null;
+  scopeName: string;
+  kind: 'project' | 'client';
+  reasons: { text: string }[];
+}
+
 export const meetingNotesApi = {
+  scopeCandidates: (signal: AbortSignal) => jget<{ items: {id: string; name: string; kind: 'project'|'client'; parentId: string|null; meetings: string[]}[] }>('/scope-candidates', signal),
+  decideCandidate: (id: string, action: string, scopeId?: string) =>
+    jpost(`/scope-candidates/${id}/decide`, {action, scopeId}),
+  pendingSuggestions: (offset: number, signal: AbortSignal) =>
+    jget<{ items: ScopeSuggestion[]; meetings: number }>(`/scope-suggestions?limit=25&offset=${offset}`, signal),
+  decideSuggestion: (id: string, action: 'accept' | 'reject') =>
+    jpost(`/scope-suggestions/${id}/${action}`),
   /**
    * /today 页面底部 3 张 mini-stat（待验证承诺 / 开放问题 / 新入库判断）的真实数据。
    * 后端跨 mn_commitments / mn_open_questions / mn_judgments 聚合，按 workspace 过滤；

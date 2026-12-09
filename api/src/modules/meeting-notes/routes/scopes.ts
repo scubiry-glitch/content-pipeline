@@ -5,7 +5,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../../../middleware/auth.js';
-import { requireWorkspaceId } from '../../../kernel/workspace/index.js';
+import { requireWorkspaceId, withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import {
   SuggestionError,
   acceptScopeSuggestion,
@@ -14,6 +14,7 @@ import {
   scopeSuggestionStats,
 } from '../scope/suggestRepository.js';
 import { refreshWorkspaceSuggestions } from '../scope/suggestTriggers.js';
+import { listCandidates, decideCandidate, verdict } from '../scope/candidates.js';
 import { UUID_RE, type MeetingNotesRouteCtx } from './context.js';
 
 const uuid = z.string().regex(UUID_RE);
@@ -36,6 +37,21 @@ function fail(reply: FastifyReply, e: unknown) {
 export function registerScopesRoutes(fastify: FastifyInstance, { engine }: MeetingNotesRouteCtx): void {
   const db = engine.deps.db;
   const userOf = (id: unknown) => (typeof id === 'string' && UUID_RE.test(id) ? id : null);
+
+  fastify.get('/scope-candidates', { preHandler: authenticate }, async (request, reply) => {
+    const ws = requireWorkspaceId(request, reply);
+    if (!ws) return reply;
+    return withWorkspaceTx(ws, async tx => ({ items: (await listCandidates(tx, ws)).rows }));
+  });
+  fastify.post('/scope-candidates/:id/decide', { preHandler: authenticate }, async (request, reply) => {
+    const ws = requireWorkspaceId(request, reply);
+    if (!ws) return reply;
+    try {
+      const id = uuid.parse((request.params as {id: string}).id);
+      const ok = await decideCandidate(ws, id, verdict.parse(request.body), engine.deps);
+      return ok ? { ok } : reply.code(409).send({message: '候选或目标分组已变更，请刷新'});
+    } catch (e) { return fail(reply, e); }
+  });
 
   fastify.get('/scope-suggestions', { preHandler: authenticate }, async (request, reply) => {
     const ws = requireWorkspaceId(request, reply);
