@@ -9,6 +9,7 @@ import type { Detail as RichStorylineDetail } from './storiesApi';
 import {
   STORYLINE_DETAIL_TABS,
   analysisSectionOfTab,
+  mergeMemberDates,
   parseDetailTab,
   sortStorylineMembersByTime,
   unifyCausalEdges,
@@ -116,6 +117,11 @@ export function StorylineDetailView({
     [causalityEdges, richDetail],
   );
   const unifiedStages = useMemo(() => unifyStages(richDetail?.causality?.steps), [richDetail]);
+  // 脊线按日期排期；/storylines/:key 的成员不带 at，用 richDetail 的日期补齐（旧视图的 buildMemberLookup 语义）
+  const spineDetail = useMemo(
+    () => (richDetail ? { ...detail, members: mergeMemberDates(detail.members, richDetail.members) } : detail),
+    [detail, richDetail],
+  );
   // 只把 warn 级 flag 当异常；info/muted 级的颜色隐含即可
   const warnFlags = detail.flags.filter((f) => DIAGNOSTIC_BY_KEY[f]?.tone === 'warn');
   const otherFlags = detail.flags.filter((f) => DIAGNOSTIC_BY_KEY[f]?.tone !== 'warn');
@@ -425,7 +431,7 @@ export function StorylineDetailView({
       {/* 2. 时间线与因果（合并视图：速读条 + 脊线 + 脊线上的边长） */}
       {activeGroup === 'timeline_causal' && (
         <CausalSpine
-          detail={detail}
+          detail={spineDetail}
           edges={unifiedEdges}
           stages={unifiedStages}
           richDetail={richDetail}
