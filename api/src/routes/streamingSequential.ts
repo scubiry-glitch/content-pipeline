@@ -1,4 +1,5 @@
 // Streaming Sequential Review Routes
+import { authenticate } from '../middleware/auth.js';
 // 串行评审流式路由 - SSE 实时推送
 
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
@@ -17,6 +18,8 @@ function questionCountFromQuestions(questions: unknown): number {
 }
 
 export async function streamingSequentialRoutes(fastify: FastifyInstance) {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
   
   /**
    * GET /api/v1/streaming/sequential/:taskId

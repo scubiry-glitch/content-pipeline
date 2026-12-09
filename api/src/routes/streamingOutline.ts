@@ -1,4 +1,5 @@
 // 流式大纲生成路由 - Streaming Outline Routes
+import { authenticate } from '../middleware/auth.js';
 // API endpoints for streaming outline generation in Stage1
 
 import { FastifyInstance } from 'fastify';
@@ -62,6 +63,8 @@ const outlineProgressSchema = {
 // ===== Routes =====
 
 export default async function streamingOutlineRoutes(fastify: FastifyInstance) {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
 
   // POST /api/v1/planning/stream - 流式生成大纲 (WebSocket/SSE)
   fastify.post('/stream', {

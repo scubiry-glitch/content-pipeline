@@ -197,7 +197,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     // --------------------------------------------------------
     fastify.get('/health', async () => engine.health());
 
-    fastify.get('/', async () => ({
+    fastify.get('/', { preHandler: authenticate }, async () => ({
       module: 'meeting-notes',
       version: '0.4.0-runs',
       status: 'runs-online',
@@ -1472,7 +1472,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     });
 
     // 暴露 axis_recompute 配置给前端——AxisRegeneratePanel 读它来渲染 mode 选择项
-    fastify.get('/config/axis-recompute', async () => {
+    fastify.get('/config/axis-recompute', { preHandler: authenticate }, async () => {
       try {
         const path = resolve(process.cwd(), 'config/run-routing.json');
         const j = JSON.parse(readFileSync(path, 'utf8')) as { axis_recompute?: unknown };

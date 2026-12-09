@@ -354,7 +354,7 @@ const count = (rs: Route[], s: Status) => rs.filter((r) => r.status === s).lengt
 let md = `# 路由认证盘点\n\n`;
 md += `> ADR-007 G1.1 · 生成于 ${new Date().toISOString().slice(0, 10)} · 基准 \`main @ ${process.env.BASE_SHA ?? '(见 git log)'}\`\n`;
 md += `> 生成脚本：\`cd api && npx tsx scripts/audit/route-auth-inventory.ts\`（只读、静态解析；局限见脚本头注释）\n`;
-md += `> 用途：G1.2 补齐认证的输入；租户隔离线 T1 的输入。**待用户逐组确认**。\n\n`;
+md += `> 用途：租户隔离线 T1 的输入。G1.2 已处理：除登记在 \`tests/unit/contracts/route-auth.test.ts\` PUBLIC_ROUTES 里的公开路由外全部需要登录；重跑本脚本后 none 应等于登记表条数（按挂载前缀计）。\n\n`;
 md += `## 总览\n\n| 状态 | 条数 |\n|---|---|\n`;
 for (const s of ['authenticated', 'optional', 'none'] as Status[]) md += `| ${s} | ${count(all, s)} |\n`;
 md += `| 合计 | ${all.length} |\n\n`;

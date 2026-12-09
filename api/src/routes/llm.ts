@@ -4,6 +4,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { callKimiCodingText, kimiCodingProvider } from '../services/kimi-coding.js';
 import { getLLMRouter } from '../providers/index.js';
+import { authenticate } from '../middleware/auth.js';
 
 // 从请求头读取 Bearer Token
 function readBearerToken(req: FastifyRequest): string {
@@ -64,6 +65,8 @@ function readPromptFromMessages(messages: unknown): string {
 
 // Dashboard LLM 路由注册
 export async function llmRoutes(fastify: FastifyInstance): Promise<void> {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
   // GET /api/llm/providers - 获取 providers 列表
   fastify.get('/providers', async (_req: FastifyRequest, reply: FastifyReply) => {
     const provider = kimiCodingProvider['kimi-coding'];
