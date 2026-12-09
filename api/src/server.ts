@@ -55,9 +55,6 @@ import { v34AssetRoutes } from './routes/v34-assets.js';
 import { v40ComplianceRoutes } from './routes/v40-compliance.js';
 import { v41OrchestratorRoutes } from './routes/v41-orchestrator.js';
 import { v42Stage3Routes } from './routes/v42-stage3.js';
-import { v43PredictionRoutes } from './routes/v43-prediction.js';
-import { v44CopilotRoutes } from './routes/v44-copilot.js';
-import { v45I18nRoutes } from './routes/v45-i18n.js';
 import communityTopicRoutes from './routes/communityTopics.js';
 import streamingOutlineRoutes from './routes/streamingOutline.js';
 import { streamingBlueTeamRoutes } from './routes/streamingBlueTeam.js';
@@ -252,14 +249,9 @@ async function main() {
   // v4.2 Stage 3 文稿生成增强路由
   await fastify.register(v42Stage3Routes, { prefix: '/api/v1/stage3' });
 
-  // v4.3 内容表现预测路由
-  await fastify.register(v43PredictionRoutes, { prefix: '/api/v1/prediction' });
-
-  // v4.4 Copilot AI助手路由
-  await fastify.register(v44CopilotRoutes, { prefix: '/api/v1/copilot' });
-
-  // v4.5 国际化 (i18n) 路由
-  await fastify.register(v45I18nRoutes, { prefix: '/api/v1/i18n' });
+  // v4.3 预测 / v4.4 Copilot / v4.5 i18n 已下线（ADR-007 G3.3）：它们的表在库里从未存在，
+  // 每个请求都 500。路由与服务文件、前端 /prediction /copilot /i18n 页面的删除见 G3.4 清单。
+  // v4.2 stage3 保留：/stage3/versions 用的 draft_versions 存在，Stage3Editor 在用（annotations/chat 部分仍坏）。
 
   // 专家库路由 (v2.0) — 旧版 keyword matching
 
