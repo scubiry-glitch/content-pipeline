@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：3 · G3.1 已完成。下一个：G3.2 单一 runner 与账本表 🗄
+> 当前 Phase：3 · G3.2 已完成（18 个历史缺口待用户决定）。下一个：G3.3 模块迁移纳入账本 🗄
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -34,7 +34,7 @@
 | G2.3 冻结执行 | ✅ | (本次提交) | 没有逐个文件加 `@frozen` 头，改为登记制：清单脚本生成 `03-architecture/frozen-legacy.json`（冻结文件 → 非空非注释行数上限、并入待搬文件、modules/kernel 对冻结文件的 import 基线 10 条）。守卫 `tests/unit/architecture/frozen-legacy.test.ts` 四条：旧壳不能有未登记文件、登记只在 routes/services/agents、行数不超基线、模块 import 只减不增。导航里「LangGraph任务」一项随 G2.4 去掉 |
 | G2.4 下线执行 🧑 | ✅ | (本次提交) | 用户确认（2026-12-10）。删 35 个文件：LangGraph 全部（`src/langgraph/`、`routes/langgraph.ts`、`@langchain/*` 3 个依赖、前端 2 页 + `lg-task-detail/` 7 个 tab、`GraphVisualization.tsx`、`api/langgraph.ts`、路由与导航）；疑似死代码 12 个（原 8 个：`services/ai/index`、`assets-ai/index`、`agents/index`、`assetLibrary`、`finalizeTask`、`htmlRenderer`、`meetingClassifier`、`translation`；barrel 删掉后暴露 3 个：`services/ai/cache`、`services/ai/prompts-v2`、`agents/writer`）；另删只被死代码引用的 `src/index.ts`（无人 import 的总 barrel）、`src/pipeline/orchestrator.ts`、`src/demo.ts`（`pnpm demo`）。测试：删 `meeting-classifier.test.ts`，`multi-language-support.test.ts` 去掉 `translateRSSItem` 两例保留 `TranslationService` 三例。**数据表一个没删**（`draft_annotations`、langgraph checkpoints 等留在库里）。路由 788 → 779 |
 | G3.1 迁移来源盘点 | ✅ | 3a24879c | 文档 [database/MIGRATIONS.md](../../database/MIGRATIONS.md)；`tests/unit/db/migrations-inventory.test.ts` 守文件数与重号组。结论：没有统一 runner，公共目录 59 个迁移里 47 个无代码执行；8 个来源不是 6 个 |
-| G3.2 单一 runner 与账本表 🗄 | ⬜ | | 迁移 `053-kernel-migrations.sql` |
+| G3.2 单一 runner 与账本表 🗄 | ✅ | (本次提交) | `api/src/db/migrate.ts` + `pnpm db:migrate`；账本迁移是 **054**（053 已被占）。`author` 库已 baseline 42 个，apply 两次均 0 条；篡改校验和被拒（演练库验证）。18 个历史缺口未登记未执行，待决定 |
 | G3.3 模块迁移纳入账本 🗄 | ⬜ | | |
 | G3.4 清理旧迁移目录 🧑 | ⬜ | | |
 | G4.1 配置集中与校验 | ⬜ | | `process.env` 棘轮，基线 194 |
@@ -47,11 +47,20 @@
 
 ## 日志
 
+### 2026-12-10 · 统一 runner 与账本（G3.2）
+
+- 先复核 G3.1，有 4 处错：读文件执行的迁移只有 4 个（不是 12 个，026/029/031/036/006_add/007_add 是 DDL 抄进 TS）；003、006 各三个不是两个；带 DROP/DELETE 的 36 个不是 28 个；052/053/l3_views 其实已应用（当时查错表名）。已在 `database/MIGRATIONS.md` 末尾记勘误。
+- 我之前提议"第一次真跑那 47 个手工迁移"和计划第 3 步矛盾——计划是"现有文件登记为已应用、不重跑"。实际做法：探测 → 已应用的登记 baseline → 其余留作历史缺口、不执行。
+- 先 `pg_dump` 到 `~/content-pipeline-data/author-pre-g32-20261209-2048.dump`（198 MB），还原到 `author_g32` 演练，演练结果与 `author` 探测逐行一致后才动 `author`。对 `author` 的改动只有：建 `kernel_migrations` 表、插 42 行。
+- 探测：32 个对象全在；9 个是 `DO` 块动态 SQL（032–044 多租户、053 授权），按语义逐个核对后 `--force` 登记；13 个部分、5 个完全没跑——全是 v3/v4 时期的功能。
+- 顺带发现：`v42-stage3` / `v43-prediction` / `v44-copilot` / `v45-i18n` 路由仍注册在 `server.ts`，表从未存在，是死功能。
+- runner 未接入启动（启动接入是 G3.3）；旧 `migrations` 表未删（G3.4）。
+
 ### 2026-12-10 · 迁移来源盘点（G3.1）
 
 - 计划写的是 6 个来源，实际 8 个：漏了 `expert-library/migrations`（4 个文件，**没有任何 runner**）和 `services/assets-ai/*.sql`（只靠 `pnpm db:migrate:v6.2` 手工跑）。
 - 最大的发现：`src/db/migrations/` 59 个文件里只有 12 个被代码引用，其余 47 个**没有任何代码会执行**，全靠人手 `psql`。库里那张 `migrations` 表只被 001–007 自己写，1 行。所以"启动时跑了迁移"这个印象只对 `setupMVPSchema()` 和三个 `ensure*` 成立。
-- 重号：`db/migrations` 内部 6 组（两套编号习惯混用，`NNN-vX.Y` 和 `NN_add_x`），三个模块目录各自和它重叠；014、015 缺号。28 个文件带 `DROP`/`DELETE`，重跑不安全——G3.2 的账本必须带 checksum、先探测库状态。
+- 重号：`db/migrations` 内部 6 组（两套编号习惯混用，`NNN-vX.Y` 和 `NN_add_x`），三个模块目录各自和它重叠；014、015 缺号。28 个文件带 `DROP`/`DELETE`（G3.2 复核：实为 36 个），重跑不安全——G3.2 的账本必须带 checksum、先探测库状态。
 - 本地库抽查：052、053、`l3_views` 的表不存在，本地库落后于目录。
 
 ### 2026-12-10 · 冻结与下线（G2.2 / G2.3 / G2.4）

@@ -39,7 +39,7 @@
 | 集成测试 | ✅ 只认 `TEST_DATABASE_URL`，与单元测试分开（ADR-007 G0.3）；Docker 脚本未在有 Docker 的机器上实测 |
 | 租户隔离 | ❌ 应用以超级用户连库，RLS 被绕过，70 张表有缺口 |
 | 私有数据 | ✅ 不再跟踪（ADR-007 G1.3，5,958 个文件出库，本地保留）；远端历史仍在，是否重写待定 |
-| 仓库卫生 | ✅ 备份/压缩包/一次性脚本/浏览器产物已清（ADR-007 G1.4），依赖已瘦身（G1.5）；`scripts/` 17 个运维脚本待逐个确认；旧专家库已并入 `expert-library` 模块（G2.4a，旧表未删）；旧壳 103 个文件冻结、LangGraph 与 12 个死文件已删（G2.3/G2.4）；迁移来源已盘点（G3.1，`database/MIGRATIONS.md`） |
+| 仓库卫生 | ✅ 备份/压缩包/一次性脚本/浏览器产物已清（ADR-007 G1.4），依赖已瘦身（G1.5）；`scripts/` 17 个运维脚本待逐个确认；旧专家库已并入 `expert-library` 模块（G2.4a，旧表未删）；旧壳 103 个文件冻结、LangGraph 与 12 个死文件已删（G2.3/G2.4）；迁移来源已盘点（G3.1，`database/MIGRATIONS.md`）；统一迁移 runner 与账本 `kernel_migrations` 已上线（G3.2，`pnpm db:migrate`，18 个历史缺口待决定） |
 | 未认证路由 | ✅ 793 条中 18 条公开（均为登记在案的入口/只读 API），其余需登录（[盘点](03-architecture/route-auth-inventory.md)） |
 | 规模 | api 17.2 万行，webapp 14.9 万行；49 个文件超 400 行 |
 

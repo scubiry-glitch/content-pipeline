@@ -1,18 +1,18 @@
 # 迁移来源盘点（ADR-007 G3.1）
 
-> 2026-12-10 盘点。本文件只记录**现状**，不改任何东西；统一 runner 见 G3.2，模块迁移纳入账本见 G3.3，删旧目录见 G3.4。
+> 2026-12-10 盘点；同日 G3.2 复核修正了几处数字（见文末「勘误」）并上线统一 runner。模块迁移纳入账本见 G3.3，删旧目录见 G3.4。
 > 数字由 `api/tests/unit/db/migrations-inventory.test.ts` 对照文件系统校验，改了目录要同步改这里。
 
 ## 一句话结论
 
-**没有统一 runner。** 8 个来源里只有 3 个每次启动自动跑（都是靠 `IF NOT EXISTS` 幂等重跑），公共迁移目录 59 个文件里 **51 个没有任何代码执行**，只能靠人手 `psql`。库里有一张 `migrations(version, applied_at)` 表，只被 001–007 这 8 个文件自己写，现在只有 1 行。
+**G3.2 之前没有统一 runner。** 8 个来源里只有 3 个每次启动自动跑（都是靠 `IF NOT EXISTS` 幂等重跑）。公共迁移目录 G3.1 时 59 个文件，**只有 4 个被代码读取执行**（048/049/050 启动时、052 手工脚本），另有 6 个的 DDL 被抄进了 TS 内联（026/029/031/036、006_add/007_add），其余 49 个只能靠人手 `psql`。库里有一张 `migrations(version, applied_at)` 表，只被 001–007 这 8 个文件自己写，现在只有 1 行。G3.2 起由 `pnpm db:migrate` 管这个目录，见下文「统一 runner」。
 
 ## 8 个来源
 
 | # | 来源 | 文件数 | 什么时候跑 | 谁执行 | 账本 | 幂等 | 编号冲突 |
 |---|---|---|---|---|---|---|---|
 | 1 | `api/src/db/connection.ts` `setupMVPSchema()` | 0（约 1440 行内联 DDL，43 张表） | 每次启动，`DB_AUTO_MIGRATE=true` 时经 `initDatabase()` | 代码 | 无 | 是（`CREATE TABLE IF NOT EXISTS` + `ADD COLUMN IF NOT EXISTS` 补列） | — |
-| 2 | `api/src/db/migrations/` | 59 | **大部分从不自动跑**。被代码引用的 12 个：026 `taxonomyService.ts`、029/031 `connection.ts`、036 `auth/audit.ts`、048/049 `ensureCeoSchema.ts`、050 `ensureRegistrySchema.ts`、052 `scripts/install-research-products.ts`、006/007 `scripts/run-migration*.ts`、047 是 meeting-notes 同名文件的副本。其余 47 个靠手工 | 人 / 零散代码 | 001–007 自写 `migrations` 表（现 1 行） | 48 个含 `IF NOT EXISTS`；11 个不含；28 个含 `DROP` / `DELETE`（数据迁移，重跑有风险） | **有**：003、004、005、006、007 各两个（`NNN-vX.Y-*.sql` 与 `NN_add_*.sql` 两套编号混用）；043 两个；014、015 缺号 |
+| 2 | `api/src/db/migrations/` | 60 | G3.2 起 `pnpm db:migrate`（手工，未接启动）。此前：读文件执行的只有 048/049（`ensureCeoSchema.ts`，启动）、050（`ensureRegistrySchema.ts`，启动）、052（`scripts/install-research-products.ts`，手工）；026/029/031/036 与 006_add/007_add 是把 DDL 抄进 TS 内联，不读文件；047 与 meeting-notes 的 046 内容相同，无代码引用 | runner + 人 | `kernel_migrations`（054）；旧 `migrations` 表 1 行 | 48 个含 `IF NOT EXISTS`；11 个不含；36 个含 `DROP` / `DELETE`（含 `UPDATE` 共 40 个），重跑有风险 | **有**：003、006 各三个，004、005、007 各两个（`NNN-vX.Y-*.sql` 与 `NN_add_*.sql` 两套编号混用）；043 两个；014、015 缺号 |
 | 3 | `api/src/modules/meeting-notes/migrations/` | 49 | 每次启动，`ensureMeetingNotesSchema()`（`server.ts`） | 代码 | 无 | 是（头注释声明；启动全量重跑） | 021 两个（`021-mn-runs-axis-ceo` / `021-runs-axis-ceo-g`） |
 | 4 | `api/src/modules/content-library/migrations/` | 32 | 每次启动，`ensureKnowledgeSchema()`（`server.ts`） | 代码 | 无 | 是 | 027、028 各两个 |
 | 5 | `api/src/modules/ceo/migrations/` | 19（另有 `seeds/demo.sql` 1 个） | 每次启动，`ensureCeoSchema()`（`server.ts`）；运行时镜像目录也打包 | 代码 | 无 | 是 | 无 |
@@ -29,15 +29,48 @@
 ## 幂等性
 
 - 来源 1、3、4、5、6、7 可以随时重跑。
-- 来源 2 里 28 个带 `DROP` / `DELETE` / `UPDATE` 的数据迁移重跑**不安全**——这是现在没有 runner 却也没出事的原因（没人敢自动跑），也是 G3.2 账本表必须带 checksum 的原因。
+- 来源 2 里 40 个带 `DROP` / `DELETE` / `UPDATE` 的迁移重跑**不安全**——这是现在没有 runner 却也没出事的原因（没人敢自动跑），也是 G3.2 账本表必须带 checksum 的原因。
 - 来源 8 不该再被执行；`langgraph-checkpoints.sql` 已无对应代码。
 
-## 本地库状态（2026-12-10，`author`）
+## 本地库状态（2026-12-10，`author`，G3.2 探测后）
 
-225 张表。`migrations` 表 1 行（`v4.0-compliance`，2026-03-23）。抽查：052 `workspace_research*`、053 `research_delivery_roles`、`l3_views` 对应的表**不存在**——本地库落后于 `db/migrations`，统一 runner 上线时第一批要补。
+210 张基表（加视图 225）。`pnpm db:migrate probe` 逐文件探测它建的表/列/索引/视图/函数/触发器是否在库里：
+
+| 结果 | 数 | 处置 |
+|---|---|---|
+| 已应用（对象全在） | 32 | baseline 登记 |
+| 看不出（`DO` 块里动态 SQL：032–044 多租户那批、053 角色授权） | 9 | 按语义逐个核对后 `--force` 登记：141 张表有 `workspace_id`、123 张 NOT NULL；038 点名的 32 张表都已无默认值；120 张表开 RLS、107 条 `ws_isolation`；`auth_audit_log_event_check` 含 meeting 事件；`research_app` 角色在且有 12 张表授权；`default` 工作区 `is_shared=false` |
+| 054 账本自身 | 1 | baseline 登记 |
+| 部分（缺索引或个别列） | 13 | **未登记、未执行**，作为历史缺口 |
+| 未应用（表都不存在） | 5 | **未登记、未执行**，作为历史缺口 |
+
+18 个历史缺口：001、002、003-v4.1、003_add、004-v4.2、004_add、005-v4.3、005_add、006-v4.4、006_add、007-v4.5、009、010、013、020、021、022、025。几乎全是 v3/v4 时期的功能（预测、Copilot、多语言、Stage3 批注、RSS AI 分析）。其中 `v42-stage3` / `v43-prediction` / `v44-copilot` / `v45-i18n` 四组路由仍在 `server.ts` 注册，但对应的表在库里从未存在——调用会报错，属于死功能，另行处理。
+
+> G3.1 当时写"052、053、`l3_views` 的表不存在"是查错了表名，实际都已应用。
+
+## 统一 runner（G3.2）
+
+`api/src/db/migrate.ts` + `pnpm db:migrate <命令>`：
+
+- `status`（默认，只读）：已登记 / 待执行 / 历史缺口 / 账本有目录无。
+- `probe`（只读）：对未登记文件做上面的探测。
+- `baseline [--force v1,v2]`：登记"已应用"的和点名的，**不执行**。
+- `apply`：只执行排在账本最后一条之后的新文件，每个文件一个事务、`pg_advisory_lock` 防并发。账本为空时拒绝（防止把历史迁移全部重跑）；已登记文件校验和变了就拒绝；排在前面没登记的（历史缺口）只报告不执行。
+
+规则：version = 文件名去 `.sql`（重号文件不改名）；新文件从 055 起；新文件里不写 `BEGIN`/`COMMIT`；已应用的文件不改，改就新开一个。
 
 ## 对后面三个 goal 的影响
 
-- **G3.2**：账本表 `kernel_migrations` 可以直接建；现有 `migrations` 表只有 1 行且无 checksum，并入后删掉。runner 必须先跑来源 2 里那 28 个带破坏性语句的文件之前，逐个确认本地库状态。
+- **G3.2**：已完成，见上。旧 `migrations` 表（1 行）未删，留给 G3.4 一并处理。18 个历史缺口待用户逐个决定：登记为 baseline（承认不跑）还是补跑。
 - **G3.3**：三个 `ensure*Schema` 改成调 runner 后，启动不再全量重跑；模块目录的重号文件靠命名空间 version 区分。
 - **G3.4**：可删候选 = 来源 8 全部 9 个文件 + `api/migrations/` 11 个 + 被账本覆盖后重复的 `db/migrations/047`、`031`（与 `setupAuthSchema` 重复）。
+
+## 勘误（G3.2 复核 G3.1）
+
+| G3.1 写的 | 实际 |
+|---|---|
+| 被代码引用的 12 个，47（摘要里又写 51）个无代码执行 | 读文件执行的只有 4 个；6 个是 DDL 抄进 TS；49 个无代码执行 |
+| 003、006 各两个 | 各三个 |
+| 28 个含 `DROP`/`DELETE` | 36 个（含 `UPDATE` 40 个） |
+| 052、053、`l3_views` 的表不存在 | 都已应用（当时查错表名） |
+| 225 张表 | 210 张基表 + 15 个视图 |

@@ -15,6 +15,7 @@
     "content-library:extract-sample": "tsx src/scripts/content-library-extract-from-asset.ts",
     "content-library:extract-top10": "tsx src/scripts/content-library-extract-from-asset.ts --top=10",
     "content-library:extract-top10:fast": "CONTENT_LIBRARY_SKIP_SCHEMA=1 tsx src/scripts/content-library-extract-from-asset.ts --top=10",
+    "db:migrate": "tsx src/scripts/db-migrate.ts",
     "db:migrate:v6.2": "tsx src/scripts/migrate-v6.2-assets-ai.ts",
     "taxonomy:sync": "tsx src/scripts/taxonomy-sync.ts",
     "taxonomy:backfill": "tsx src/scripts/backfill-taxonomy.ts",
