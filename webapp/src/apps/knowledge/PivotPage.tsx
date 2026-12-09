@@ -7,6 +7,11 @@ import { useRead, Pending } from './useKnowledgeRead';
 import './pivot.css';
 
 type Preset = 'story' | 'capability';
+/** 机制说明不再占版面，收进格子 title（悬停格子可见） */
+const CELL_HINT: Record<Preset, string> = {
+  story: '每个格子统计故事线与成员的配对；同一配对有多个维度值时会计入多个格子。',
+  capability: '每个格子统计该项目下标注此能力的不同文档；点选格子可查看文档。',
+};
 const dimensions: Record<string, string> = {
   domain: '领域',
   subject: '主体',
@@ -26,6 +31,7 @@ const dimensions: Record<string, string> = {
   confidential: '密级',
   pinned: '置顶状态',
 };
+const COMMON_DIMENSIONS = ['subject', 'topic', 'month', 'signalTier'];
 const sourceNames: Record<PivotSource, string> = {
   document: '文档',
   discussion: '讨论',
@@ -119,7 +125,8 @@ function CapabilityPreset({
   swapped,
   filters,
   hideZero,
-}: Filters & { workspaceId: string; swapped: boolean }) {
+  cellHint,
+}: Filters & { workspaceId: string; swapped: boolean; cellHint: string }) {
   const read = useCallback(
     (signal: AbortSignal) => knowledgeApi.getCapabilityMatrix(workspaceId, signal),
     [workspaceId],
@@ -129,6 +136,8 @@ function CapabilityPreset({
   const matrix = result?.data;
   const grid = useMemo(() => matrix && capabilityGrid(matrix, swapped), [matrix, swapped]);
   if (!matrix || !grid) return <Pending error={result?.error} />;
+  const hitCells = matrix.rows.flatMap((r) => r.cells).filter((c) => c.documentCount > 0);
+  const evidenceTotal = hitCells.reduce((n, c) => n + c.documentCount, 0);
   const project = params.get('project'),
     capability = params.get('capability');
   const selectedProject = matrix.projects.find((p) => p.key === project);
@@ -147,8 +156,22 @@ function CapabilityPreset({
   return (
     <>
       <p className="pivot-summary">
-        {matrix.rows.length} 个能力 · {matrix.projects.length} 个项目 · 空格 {matrix.holes} 个
-        {matrix.untaggedDocuments > 0 && ` · ${matrix.untaggedDocuments} 份项目文档未标注能力`}
+        本表共 {evidenceTotal} 份证据 · 命中 {hitCells.length} 格
+        {matrix.untaggedDocuments > 0 && (
+          <span
+            style={{
+              marginLeft: 8,
+              fontSize: 11,
+              padding: '1px 6px',
+              borderRadius: 999,
+              background: 'var(--kb-amber-soft, #fffbeb)',
+              color: 'var(--kb-amber, #b45309)',
+              border: '1px solid var(--kb-amber-soft, #fde68a)',
+            }}
+          >
+            {matrix.untaggedDocuments} 份文档未标注能力
+          </span>
+        )}
       </p>
       {!matrix.rows.length ? (
         <p role="status">当前工作区还没有能力节点。</p>
@@ -163,6 +186,7 @@ function CapabilityPreset({
           hideZero={hideZero}
           focusRow={swapped ? project : capability}
           focusCol={swapped ? capability : project}
+          cellHint={cellHint}
           onPick={pick}
         />
       )}
@@ -186,11 +210,13 @@ function StoryPivot({
   source,
   filters,
   hideZero,
+  cellHint,
 }: Filters & {
   workspaceId: string;
   row: string;
   col: string;
   source: PivotSource | '';
+  cellHint: string;
 }) {
   const read = useCallback(
     (signal: AbortSignal) => knowledgeApi.getPivot(workspaceId, row, col, source, signal),
@@ -204,7 +230,7 @@ function StoryPivot({
     <>
       <div className="pivot-stats">
         <p className="pivot-summary">
-          来源配对 {pivot.pairCount} · 行列均有值 {pivot.countedPairs} · 筛选行列前合计 {pivot.grandTotal}
+          本表共 {pivot.grandTotal} 份证据 · 命中 {pivot.countedPairs} 格
         </p>
         <ViewMetaBar meta={result!.data!.meta} compact />
       </div>
@@ -214,6 +240,7 @@ function StoryPivot({
         colLabel={dimensions[col]}
         filters={filters}
         hideZero={hideZero}
+        cellHint={cellHint}
       />
     </>
   );
@@ -225,7 +252,7 @@ function Controls({ workspaceId, preset }: { workspaceId: string; preset: Preset
   const [source, setSource] = useState<PivotSource | ''>('');
   const [swapped, setSwapped] = useState(false);
   const [filters, setFilters] = useState<AxisFilters>({ row: '', col: '' });
-  const [hideZero, setHideZero] = useState(false);
+  const [hideZero, setHideZero] = useState(true);
   const story = preset === 'story';
   function swap() {
     if (story) {
@@ -234,11 +261,27 @@ function Controls({ workspaceId, preset }: { workspaceId: string; preset: Preset
     } else setSwapped(!swapped);
     setFilters({ row: filters.col, col: filters.row });
   }
-  const options = Object.entries(dimensions).map(([key, name]) => (
-    <option value={key} key={key}>
-      {name}
-    </option>
-  ));
+  // 17 维里常用 4 维置顶，其余收进「更多维度」
+  const options = (
+    <>
+      <optgroup label="常用维度">
+        {COMMON_DIMENSIONS.map((key) => (
+          <option value={key} key={key}>
+            {dimensions[key]}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="更多维度">
+        {Object.entries(dimensions)
+          .filter(([key]) => !COMMON_DIMENSIONS.includes(key))
+          .map(([key, name]) => (
+            <option value={key} key={key}>
+              {name}
+            </option>
+          ))}
+      </optgroup>
+    </>
+  );
   return (
     <>
       <div className="pivot-controls">
@@ -274,7 +317,19 @@ function Controls({ workspaceId, preset }: { workspaceId: string; preset: Preset
         ) : (
           <strong>{swapped ? '项目 × 能力' : '能力 × 项目'}</strong>
         )}
-        <button type="button" aria-label="互换行列" onClick={swap}>
+        <button
+          type="button"
+          aria-label="互换行列"
+          onClick={swap}
+          style={{
+            background: 'transparent',
+            border: '1px solid transparent',
+            padding: '2px 8px',
+            minHeight: 28,
+            fontSize: 12,
+            color: 'var(--kb-ink-2, #4b576a)',
+          }}
+        >
           互换行列
         </button>
         {story && (
@@ -332,9 +387,16 @@ function Controls({ workspaceId, preset }: { workspaceId: string; preset: Preset
           source={source}
           filters={filters}
           hideZero={hideZero}
+          cellHint={CELL_HINT.story}
         />
       ) : (
-        <CapabilityPreset workspaceId={workspaceId} swapped={swapped} filters={filters} hideZero={hideZero} />
+        <CapabilityPreset
+          workspaceId={workspaceId}
+          swapped={swapped}
+          filters={filters}
+          hideZero={hideZero}
+          cellHint={CELL_HINT.capability}
+        />
       )}
     </>
   );
@@ -353,11 +415,6 @@ export function PivotPage({ preset = 'story' }: { preset?: Preset }) {
           能力 × 项目
         </Link>
       </nav>
-      <p>
-        {preset === 'story'
-          ? '每个格子统计故事线与成员的配对。同一配对有多个维度值时，会计入多个格子。'
-          : '每个格子统计该项目下标注此能力的不同文档。点选格子可查看文档，合计为当前可见格子的文档数之和。'}
-      </p>
       {loading ? (
         <Pending />
       ) : workspaceId ? (

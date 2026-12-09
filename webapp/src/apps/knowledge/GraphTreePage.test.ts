@@ -128,4 +128,102 @@ describe('A3.3 GraphTreeView 组件渲染', () => {
     expect(html).toContain('移领域');
     expect(html).toContain('移线');
   });
+
+  it('行内只留异常信号：去掉评分与达标文案，机会/状态档不再行内渲染', () => {
+    const graph = sampleGraph();
+    const tree = buildKnowledgeGraphTree(graph, { diagnostic: 'all', query: '' });
+    const html = renderToStaticMarkup(
+      React.createElement(GraphTreeView, {
+        graph,
+        tree,
+        activeDiagnostic: 'all',
+        onSelectDiagnostic: () => {},
+        onRenameSubject: () => {},
+        onMoveSubjectDomain: () => {},
+        onMoveStoryline: () => {},
+      }),
+    );
+
+    // 异常档仍行内可见
+    expect(html).toContain('脏归属');
+    expect(html).toContain('待补厚');
+    // 评分与达标文案已删除
+    expect(html).not.toContain('分 4.3');
+    expect(html).not.toContain('分 2.7');
+    expect(html).not.toContain('内容达标');
+    // 机会/状态档只出现在筛选条，不再进行内渲染
+    const rowHtml = html.slice(html.indexOf('江苏银行支付通道合作'));
+    expect(rowHtml).not.toContain('可升级 OKR');
+    expect(rowHtml).not.toContain('活跃');
+    expect(rowHtml).not.toContain('新芽');
+  });
+
+  it('诊断筛选条分组：需要处理永远排最前，状态默认折叠成一颗 chip', () => {
+    const graph = sampleGraph();
+    const tree = buildKnowledgeGraphTree(graph, { diagnostic: 'all', query: '' });
+    const html = renderToStaticMarkup(
+      React.createElement(GraphTreeView, {
+        graph,
+        tree,
+        activeDiagnostic: 'all',
+        onSelectDiagnostic: () => {},
+        onRenameSubject: () => {},
+        onMoveSubjectDomain: () => {},
+        onMoveStoryline: () => {},
+      }),
+    );
+
+    expect(html.indexOf('需要处理')).toBeGreaterThan(-1);
+    expect(html.indexOf('需要处理')).toBeLessThan(html.indexOf('机会'));
+    expect(html.indexOf('机会')).toBeLessThan(html.indexOf('状态（新芽 1 · 活跃 1 · 稳定 0 · 归档 0）'));
+    // 状态组默认折叠：原 chips 不渲染
+    expect(html).not.toContain('data-diag="new:1"');
+    expect(html).not.toContain('data-diag="stable:0"');
+    // 需要处理组只在 count>0 时出现
+    expect(html).toContain('data-diag="dirty:1"');
+    expect(html).not.toContain('data-diag="split_review:0"');
+  });
+
+  it('选中状态档时状态组自动展开，选中 chip 高亮', () => {
+    const graph = sampleGraph();
+    const tree = buildKnowledgeGraphTree(graph, { diagnostic: 'new', query: '' });
+    const html = renderToStaticMarkup(
+      React.createElement(GraphTreeView, {
+        graph,
+        tree,
+        activeDiagnostic: 'new',
+        filtered: true,
+        onSelectDiagnostic: () => {},
+        onRenameSubject: () => {},
+        onMoveSubjectDomain: () => {},
+        onMoveStoryline: () => {},
+      }),
+    );
+
+    expect(html).toContain('data-diag="new:1"');
+    expect(html).toContain('aria-pressed="true"');
+  });
+
+  it('默认无筛选视图淡出无异常行，筛选态下全部满色', () => {
+    const graph = sampleGraph();
+    const tree = buildKnowledgeGraphTree(graph, { diagnostic: 'all', query: '' });
+    const props = {
+      graph,
+      tree,
+      activeDiagnostic: 'all' as const,
+      onSelectDiagnostic: () => {},
+      onRenameSubject: () => {},
+      onMoveSubjectDomain: () => {},
+      onMoveStoryline: () => {},
+    };
+    const defaultHtml = renderToStaticMarkup(React.createElement(GraphTreeView, props));
+    const filteredHtml = renderToStaticMarkup(
+      React.createElement(GraphTreeView, { ...props, filtered: true }),
+    );
+
+    // line-1（活跃 + 可升级 OKR）无异常 → 淡出；line-2（脏归属）异常 → 满色
+    expect(defaultHtml).toContain('opacity:0.55');
+    expect(defaultHtml.match(/opacity:0\.55/g)).toHaveLength(1);
+    expect(filteredHtml).not.toContain('opacity:0.55');
+  });
 });

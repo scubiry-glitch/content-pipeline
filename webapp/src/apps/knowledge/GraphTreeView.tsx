@@ -1,10 +1,10 @@
 // webapp/src/apps/knowledge/GraphTreeView.tsx
 // 纯展示层：8 类生长诊断条 + 领域/主体/故事线层级树 + 改主体/移领域/移线触发按钮
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import type { GraphMember } from './graphApi';
+import { groupDiagnostics, inlineFlags, isAbnormalLine, type DiagnosticChip as DiagnosticChipModel } from './graphDiagnostics';
 import {
   DIAGNOSTIC_BY_KEY,
-  DIAGNOSTIC_LIST,
   type DiagnosticFlag,
   type GraphLineSummary,
   type GraphTreeSubjectNode,
@@ -24,6 +24,8 @@ export interface GraphTreeViewProps {
   tree: KnowledgeGraphTree;
   activeDiagnostic: DiagnosticFlag | 'all';
   onSelectDiagnostic: (flag: DiagnosticFlag | 'all') => void;
+  /** 是否处于筛选态（诊断或搜索）；默认无筛选视图下淡出无异常行 */
+  filtered?: boolean;
   onRenameSubject: (subject: GraphTreeSubjectNode) => void;
   onMoveSubjectDomain: (subject: GraphTreeSubjectNode, currentDomainId: string) => void;
   onMoveStoryline: (line: GraphLineSummary) => void;
@@ -52,11 +54,48 @@ const btnStyle: React.CSSProperties = {
   cursor: 'pointer',
 };
 
+function DiagnosticChipButton({
+  chip,
+  active,
+  onSelect,
+}: {
+  chip: DiagnosticChipModel;
+  active: boolean;
+  onSelect: (flag: DiagnosticFlag) => void;
+}) {
+  const tone = TONE_STYLE[chip.tone];
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      data-diag={`${chip.key}:${chip.count}`}
+      title={chip.description}
+      onClick={() => onSelect(chip.key)}
+      style={{
+        padding: '5px 11px',
+        borderRadius: 999,
+        fontSize: 12,
+        cursor: 'pointer',
+        border: active ? `2px solid ${tone.fg}` : `1px solid ${tone.bd}`,
+        background: tone.bg,
+        color: tone.fg,
+        fontWeight: active ? 700 : 500,
+      }}
+    >
+      {chip.label} · {chip.count}
+    </button>
+  );
+}
+
+const groupStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' };
+const groupLabelStyle: React.CSSProperties = { fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' };
+
 export function GraphTreeView({
   graph,
   tree,
   activeDiagnostic,
   onSelectDiagnostic,
+  filtered = false,
   onRenameSubject,
   onMoveSubjectDomain,
   onMoveStoryline,
@@ -68,14 +107,24 @@ export function GraphTreeView({
 }: GraphTreeViewProps) {
   const topicLabels = new Map(graph.topics.map((t) => [t.id, t.label]));
 
+  // 动作按钮默认淡出（opacity 0.25，仍可点按），行 hover 或键盘聚焦时才完全显形
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const revealed = (key: string) => hovered === key || focused === key;
+  const actionBtn = (key: string): React.CSSProperties => ({ ...btnStyle, opacity: revealed(key) ? 1 : 0.25 });
+
+  const groups = useMemo(() => groupDiagnostics(graph), [graph]);
+  // 选中某个状态档时默认展开状态组，否则折叠成一颗 chip
+  const [statusOpen, setStatusOpen] = useState(() => groups.status.chips.some((c) => c.key === activeDiagnostic));
+  const statusActive = groups.status.chips.some((c) => c.key === activeDiagnostic);
+
   return (
     <div>
-      {/* 8 类生长诊断筛选条（只读诊断，不自动改动） */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }} role="tablist" aria-label="生长诊断筛选">
+      {/* 生长诊断筛选条（只读诊断，不自动改动）：需要处理 → 机会 → 状态 */}
+      <div role="group" aria-label="生长诊断筛选" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
         <button
           type="button"
-          role="tab"
-          aria-selected={activeDiagnostic === 'all'}
+          aria-pressed={activeDiagnostic === 'all'}
           onClick={() => onSelectDiagnostic('all')}
           style={{
             padding: '5px 11px',
@@ -90,34 +139,58 @@ export function GraphTreeView({
         >
           全部（{graph.lines.length}）
         </button>
-        {DIAGNOSTIC_LIST.map((def) => {
-          const count = graph.diagnostics[def.key] ?? 0;
-          const active = activeDiagnostic === def.key;
-          const tone = TONE_STYLE[def.tone];
-          return (
-            <button
-              key={def.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              data-diag={`${def.key}:${count}`}
-              title={def.description}
-              onClick={() => onSelectDiagnostic(def.key)}
-              style={{
-                padding: '5px 11px',
-                borderRadius: 999,
-                fontSize: 12,
-                cursor: 'pointer',
-                border: active ? `2px solid ${tone.fg}` : `1px solid ${tone.bd}`,
-                background: tone.bg,
-                color: tone.fg,
-                fontWeight: active ? 700 : 500,
-              }}
-            >
-              {def.label} · {count}
-            </button>
-          );
-        })}
+        {groups.attention.chips.length > 0 && (
+          <div role="group" aria-label={groups.attention.label} style={groupStyle}>
+            <span style={groupLabelStyle}>{groups.attention.label}</span>
+            {groups.attention.chips.map((chip) => (
+              <DiagnosticChipButton
+                key={chip.key}
+                chip={chip}
+                active={activeDiagnostic === chip.key}
+                onSelect={onSelectDiagnostic}
+              />
+            ))}
+          </div>
+        )}
+        <div role="group" aria-label={groups.opportunity.label} style={groupStyle}>
+          <span style={groupLabelStyle}>{groups.opportunity.label}</span>
+          {groups.opportunity.chips.map((chip) => (
+            <DiagnosticChipButton
+              key={chip.key}
+              chip={chip}
+              active={activeDiagnostic === chip.key}
+              onSelect={onSelectDiagnostic}
+            />
+          ))}
+        </div>
+        <div role="group" aria-label={groups.status.label} style={groupStyle}>
+          <button
+            type="button"
+            aria-expanded={statusOpen}
+            onClick={() => setStatusOpen((open) => !open)}
+            style={{
+              padding: '5px 11px',
+              borderRadius: 999,
+              fontSize: 12,
+              cursor: 'pointer',
+              border: statusActive ? `2px solid ${TONE_STYLE.muted.fg}` : `1px solid ${TONE_STYLE.muted.bd}`,
+              background: TONE_STYLE.muted.bg,
+              color: TONE_STYLE.muted.fg,
+              fontWeight: statusActive ? 700 : 500,
+            }}
+          >
+            {groups.statusSummary} ▾
+          </button>
+          {statusOpen &&
+            groups.status.chips.map((chip) => (
+              <DiagnosticChipButton
+                key={chip.key}
+                chip={chip}
+                active={activeDiagnostic === chip.key}
+                onSelect={onSelectDiagnostic}
+              />
+            ))}
+        </div>
       </div>
 
       {tree.domains.length === 0 ? (
@@ -165,17 +238,23 @@ export function GraphTreeView({
                     key={subject.id}
                     style={{ borderLeft: '3px solid var(--kb-accent-soft, #dbeafe)', paddingLeft: 12 }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                    <div
+                      onMouseEnter={() => setHovered(`subject:${subject.id}`)}
+                      onMouseLeave={() => setHovered(null)}
+                      onFocus={() => setFocused(`subject:${subject.id}`)}
+                      onBlur={() => setFocused(null)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}
+                    >
                       <span style={{ fontWeight: 600, fontSize: 14 }}>{subject.name}</span>
                       <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>({subject.lines.length} 条线)</span>
                       {!subject.unassigned && (
                         <>
-                          <button type="button" style={btnStyle} onClick={() => onRenameSubject(subject)}>
+                          <button type="button" style={actionBtn(`subject:${subject.id}`)} onClick={() => onRenameSubject(subject)}>
                             改主体
                           </button>
                           <button
                             type="button"
-                            style={btnStyle}
+                            style={actionBtn(`subject:${subject.id}`)}
                             onClick={() => onMoveSubjectDomain(subject, domain.id)}
                           >
                             移领域
@@ -187,9 +266,15 @@ export function GraphTreeView({
                     <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {subject.lines.map((line) => {
                         const expanded = expandedLineMembers?.[line.key];
+                        // 默认无筛选视图：异常行满色，其余淡出；筛选态下全部满色
+                        const dimmed = !filtered && !isAbnormalLine(line) && !revealed(`line:${line.key}`);
                         return (
                           <li
                             key={line.key}
+                            onMouseEnter={() => setHovered(`line:${line.key}`)}
+                            onMouseLeave={() => setHovered(null)}
+                            onFocus={() => setFocused(`line:${line.key}`)}
+                            onBlur={() => setFocused(null)}
                             style={{
                               display: 'flex',
                               flexDirection: 'column',
@@ -199,6 +284,7 @@ export function GraphTreeView({
                               background: 'var(--kb-surface-2, #f9fafb)',
                               border: '1px solid var(--kb-line-soft, #f3f4f6)',
                               fontSize: 13,
+                              opacity: dimmed ? 0.55 : 1,
                             }}
                           >
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
@@ -219,9 +305,8 @@ export function GraphTreeView({
                                     议题：{topicLabels.get(line.topicId)}
                                   </span>
                                 )}
-                                {line.flags.map((f) => {
-                                  const def = DIAGNOSTIC_BY_KEY[f];
-                                  const t = TONE_STYLE[def.tone];
+                                {inlineFlags(line).map((f) => {
+                                  const t = TONE_STYLE.warn;
                                   return (
                                     <span
                                       key={f}
@@ -234,7 +319,7 @@ export function GraphTreeView({
                                         border: `1px solid ${t.bd}`,
                                       }}
                                     >
-                                      {def.label}
+                                      {DIAGNOSTIC_BY_KEY[f].label}
                                     </span>
                                   );
                                 })}
@@ -242,19 +327,31 @@ export function GraphTreeView({
 
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
                                 <span>{line.memberCount} 份证据</span>
-                                <span>分 {line.signal.score5.toFixed(1)}</span>
-                                <span>{line.content.qualified ? '内容达标' : '待补厚'}</span>
+                                {!line.content.qualified && (
+                                  <span
+                                    style={{
+                                      fontSize: 11,
+                                      padding: '1px 6px',
+                                      borderRadius: 999,
+                                      background: TONE_STYLE.warn.bg,
+                                      color: TONE_STYLE.warn.fg,
+                                      border: `1px solid ${TONE_STYLE.warn.bd}`,
+                                    }}
+                                  >
+                                    待补厚
+                                  </span>
+                                )}
                                 {onToggleLineMembers && (
-                                  <button type="button" style={btnStyle} onClick={() => onToggleLineMembers(line.key)}>
+                                  <button type="button" style={actionBtn(`line:${line.key}`)} onClick={() => onToggleLineMembers(line.key)}>
                                     {expanded ? '收起证据' : '展开证据'}
                                   </button>
                                 )}
                                 {onMoveStorylineSubject && graph.subjects.length > 0 && (
-                                  <button type="button" style={btnStyle} onClick={() => onMoveStorylineSubject(line)}>
+                                  <button type="button" style={actionBtn(`line:${line.key}`)} onClick={() => onMoveStorylineSubject(line)}>
                                     移到主体
                                   </button>
                                 )}
-                                <button type="button" style={btnStyle} onClick={() => onMoveStoryline(line)}>
+                                <button type="button" style={actionBtn(`line:${line.key}`)} onClick={() => onMoveStoryline(line)}>
                                   移线
                                 </button>
                               </div>

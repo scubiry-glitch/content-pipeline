@@ -149,13 +149,13 @@ export function GraphTreePage() {
       <KnowledgeNavBar />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
-          <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识图谱树与生长诊断</h1>
+          <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识图谱</h1>
           <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
-            只读展示八类生长诊断；改主体、移领域、移线全部经内核注册表与故事线公开接口写入，受人工保护。
+            按领域查看故事线与生长状态
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/graph']} compact />
+          <ViewMetaBar meta={meta} compact quiet />
           <Link to={`${basePath}/pivot`} style={{ fontSize: 13, color: 'var(--kb-accent, #1d4ed8)', textDecoration: 'none' }}>
             透视矩阵 →
           </Link>
@@ -172,8 +172,22 @@ export function GraphTreePage() {
           style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 260, fontSize: 13 }}
         />
         {graph && (
-          <span style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
-            {graph.domains.length} 个领域 · {graph.subjects.length} 个主体 · {graph.lines.length} 条故事线 · 待复核 {graph.reviewCount} 条
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
+            {graph.lines.length} 条故事线
+            {graph.reviewCount > 0 && (
+              <span
+                style={{
+                  fontSize: 11,
+                  padding: '1px 6px',
+                  borderRadius: 999,
+                  background: 'var(--kb-amber-soft, #fffbeb)',
+                  color: 'var(--kb-amber, #b45309)',
+                  border: '1px solid var(--kb-amber-soft, #fde68a)',
+                }}
+              >
+                待复核 {graph.reviewCount}
+              </span>
+            )}
           </span>
         )}
       </div>
@@ -207,6 +221,7 @@ export function GraphTreePage() {
           tree={tree}
           activeDiagnostic={activeDiagnostic}
           onSelectDiagnostic={setDiagnostic}
+          filtered={activeDiagnostic !== 'all' || query.trim() !== ''}
           onRenameSubject={(subject) => setAction({ type: 'rename_subject', subject, name: subject.name })}
           onMoveSubjectDomain={(subject, currentDomainId) =>
             setAction({
