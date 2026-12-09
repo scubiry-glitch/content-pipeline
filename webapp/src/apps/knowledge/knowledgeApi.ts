@@ -154,6 +154,11 @@ export const knowledgeApi = {
   renameSubject(subjectId: string, name: string) {
     return get(`/subjects/${encodeURIComponent(subjectId)}`, 'PATCH', { name });
   },
+  createSubject(name: string, domainId?: string) {
+    const body: Record<string, string> = { name };
+    if (domainId) body.domainId = domainId;
+    return get<{ id: string; name: string; domain: { domainId: string; domainName: string } | null }>('/subjects', 'POST', body);
+  },
   moveSubjectDomain(subjectId: string, domainId: string) {
     return get(`/subjects/${encodeURIComponent(subjectId)}/domain`, 'PATCH', { domainId });
   },
