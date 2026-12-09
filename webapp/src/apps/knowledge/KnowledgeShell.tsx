@@ -240,7 +240,7 @@ export function KnowledgeShell() {
               {!isNarrow && (
                 <button
                   type="button"
-                  className="kb-menu-btn"
+                  className="kb-menu-btn kb-rail-toggle"
                   aria-label={collapsed ? '展开主导航' : '收窄主导航'}
                   aria-pressed={collapsed}
                   title={collapsed ? '展开主导航' : '收窄为图标栏'}
