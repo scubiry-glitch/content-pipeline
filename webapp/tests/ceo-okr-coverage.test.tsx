@@ -78,7 +78,7 @@ it('规划台展示实际链接、缺线锚点和需补证据的 KR，跨区只�
     const screen = () => JSON.stringify(root.toJSON());
     expect(screen()).toContain('结果甲');
     expect(screen()).toContain('尚无故事线');
-    expect(root.root.findAllByType('a')[0].props.href).toBe('/knowledge/storylines/first?scopeId=scope');
+    expect(root.root.findAllByType('a')[0].props.href).toBe('/kb/storylines/first?scopeId=scope');
     await act(async () => root.root.findByType('input').props.onChange({ target: { checked: true } }));
     expect(screen()).not.toContain('结果甲');
     expect(screen()).toContain('结果乙');

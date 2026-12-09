@@ -1,10 +1,10 @@
 name: Build and Push Docker Image
 
+# 部署链路不依赖镜像：push main 后由本机 vite build 直出 webapp/dist（launchd 静态服务按请求读盘）。
+# DOCKER_USERNAME/DOCKER_PASSWORD secrets 未配置导致每次推送必红，故改为仅手动触发；
+# 需要镜像通道时补齐 secrets 后把 on 段改回 push/pull_request 即可。
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
+  workflow_dispatch:
 
 env:
   REGISTRY: docker.io

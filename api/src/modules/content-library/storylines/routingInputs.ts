@@ -4,7 +4,7 @@ import { planSubjectRoutes, type ConfirmedRoute, type RoutingCandidate } from '.
 
 const normalize = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 
-/** Explicit subjects take precedence. Leave ambiguous aliases unresolved for the review queue. */
+/** Explicit subjects merge with title matches. Ambiguous aliases stay unresolved for the review queue. */
 export function routingSubjects(names: string[], aliases: Array<[string, string]>) {
   const dictionary = new Map<string, Set<string>>();
   for (const [alias, canonical] of [...names.map(name => [name, name]), ...aliases]) {
@@ -17,7 +17,7 @@ export function routingSubjects(names: string[], aliases: Array<[string, string]
   const searchable = [...dictionary.keys()].filter(key => key.length >= 2);
   return (explicit: string[], title: string): string[] => {
     const text = normalize(title);
-    const keys = explicit.length ? explicit.map(normalize) : searchable.filter(key => text.includes(key));
+    const keys = [...new Set([...explicit.map(normalize), ...searchable.filter(key => text.includes(key))])];
     return [...new Set(keys.flatMap(key => {
       const names = dictionary.get(key);
       return names?.size === 1 ? [...names] : [];

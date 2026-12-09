@@ -612,7 +612,7 @@ function QueueView() {
                   <span style={{ color: 'var(--line)' }}>·</span>
                   <span>
                     <span style={{ color: 'var(--ink-4)' }}>
-                      {r.scope === 'meeting' ? '会议 ' : r.scope === 'project' ? '项目 ' : r.scope === 'topic' ? '话题 ' : r.scope === 'client' ? '客户 ' : r.scope === 'library' ? '全库 ' : `${r.scope} `}
+                      {r.scope === 'meeting' ? '会议 ' : r.scope === 'project' ? '项目 ' : r.scope === 'topic' ? '话题 ' : r.scope === 'client' ? '相关方 ' : r.scope === 'library' ? '全库 ' : `${r.scope} `}
                     </span>
                     <span style={{ fontFamily: 'var(--serif)', fontWeight: 600, color: 'var(--ink-1)' }}>
                       {r.scope === 'meeting'

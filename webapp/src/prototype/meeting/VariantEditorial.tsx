@@ -16,6 +16,11 @@ import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './Meet
 import { ParticipantMergeModal } from './ParticipantMergeModal';
 import { useIsMobile } from '../../shared/useIsMobile';
 
+type ReviewEntry = {
+  participantId: string; canLearnAlias?: boolean; sourceVersion?: string; sourceObservation?: boolean;
+  reviewed: boolean; rejected: boolean; canonicalName: string | null; candidates: ParticipantReviewCandidate[];
+};
+
 type PFn = (id: string) => Participant;
 
 // ── Section header helper ──
@@ -544,10 +549,12 @@ export function VariantEditorial() {
     id: string;
     name: string;
     participantId?: string;
+    canLearnAlias?: boolean;
+    sourceVersion?: string;
     candidates?: ParticipantReviewCandidate[];
   } | null>(null);
   // 参会人 → 花名册审核状态（key = participant.name）
-  const [partReview, setPartReview] = useState<Record<string, { participantId: string; reviewed: boolean; canonicalName: string | null; candidates: ParticipantReviewCandidate[] }>>({});
+  const [partReview, setPartReview] = useState<Record<string, ReviewEntry>>({});
   const [reviewLoaded, setReviewLoaded] = useState(false);
   useEffect(() => {
     if (!id) return;
@@ -556,11 +563,12 @@ export function VariantEditorial() {
     meetingNotesApi.getParticipantsReview(id)
       .then((r) => {
         if (cancelled) return;
-        const m: Record<string, { participantId: string; reviewed: boolean; canonicalName: string | null; candidates: ParticipantReviewCandidate[] }> = {};
+        const m: Record<string, ReviewEntry> = {};
         (r.items ?? []).forEach((it) => {
           m[it.rawLabel] = {
             participantId: it.participantId,
-            reviewed: it.status === 'confirmed',
+            canLearnAlias: it.canLearnAlias, sourceVersion: it.sourceVersion,
+            reviewed: it.status === 'confirmed', rejected: it.status === 'rejected', sourceObservation: it.sourceObservation,
             canonicalName: it.confirmedPerson?.canonicalName ?? null,
             candidates: it.candidates ?? [],
           };
@@ -571,6 +579,9 @@ export function VariantEditorial() {
       .catch(() => { if (!cancelled) setReviewLoaded(true); });
     return () => { cancelled = true; };
   }, [id]);
+  const listedNames = new Set(apiMeta?.participants.map(p => p.name));
+  const extraLabels = Object.entries(partReview).filter(([label, entry]) => entry.sourceObservation && !entry.rejected &&
+    !listedNames.has(label) && !(entry.canonicalName && listedNames.has(entry.canonicalName)));
   const shellTitle = useMeetingShellTitle();
   const displayTitle = shellTitle || apiMeta?.title || (forceMock ? MEETING.title : '会议');
   // 花名册制定后：把展示的原始参会人标签替换成花名册规范名(已审核真人)
@@ -752,7 +763,7 @@ export function VariantEditorial() {
             <div>
               <SectionLabel>Participants · 在场</SectionLabel>
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {!forceMock && !apiMeta?.participants.length && <span style={{ color: 'var(--ink-3)', fontSize: 12 }}>{shellDetail?.analysis?.attendanceNote ? '个人名单待补。' : '本场尚无可确认的参会人。'}</span>}
+                {!forceMock && !apiMeta?.participants.length && !extraLabels.length && <span style={{ color: 'var(--ink-3)', fontSize: 12 }}>{shellDetail?.analysis?.attendanceNote ? '个人名单待补。' : '本场尚无可确认的参会人。'}</span>}
                 {(forceMock
                   ? EXPERTS.filter(e => e.selected).map(e => ({ name: e.name, role: e.field, id: undefined as string | undefined }))
                   : apiMeta?.participants ?? []
@@ -783,6 +794,7 @@ export function VariantEditorial() {
                             name: p.name,
                             participantId: partReview[p.name].participantId,
                             candidates: partReview[p.name].candidates,
+                            canLearnAlias: partReview[p.name].canLearnAlias, sourceVersion: partReview[p.name].sourceVersion,
                           })}
                           title="确认本场参会人"
                           style={{
@@ -794,7 +806,11 @@ export function VariantEditorial() {
                           }}
                         >确认→</button>
                       )}
-                    </div>
+                      {!forceMock && id && extraLabels.map(([name, entry]) =>
+                  <button key={entry.participantId} type="button" onClick={() => setMergeFor({
+                    ...entry, name, id: entry.participantId,
+                  })}>{entry.reviewed ? '已确认参会' : '核对原稿标签'} · {name}</button>)}
+              </div>
                   );
                 })}
               </div>

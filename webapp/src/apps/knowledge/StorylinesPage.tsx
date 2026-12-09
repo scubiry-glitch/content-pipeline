@@ -1,6 +1,7 @@
 // webapp/src/apps/knowledge/StorylinesPage.tsx
 // App 2 · 故事线列表（专题 / 时间流）与故事线详情（8 个视图 + 目标确认）（ADR-006 A3.4）
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Copy } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
@@ -24,11 +25,12 @@ import {
 } from './storiesApi';
 import { StorylineDetailView } from './StorylineDetailView';
 import {
+  parseDetailTab,
+  mergeMemberDates,
   sortStorylines,
   type StorylineCausalEdge,
   type StorylineConsensusItem,
   type StorylineDetailData,
-  type StorylineDetailTabKey,
   type StorylineGoalView,
   type StorylineListMode,
 } from './storylinesModel';
@@ -40,10 +42,13 @@ const STREAM_DOT_COLOR: Record<KnowledgeSourceKind, string> = {
 };
 
 const STREAM_SOFT_BG: Record<KnowledgeSourceKind, string> = {
-  document: 'var(--kb-accent-soft, #eff6ff)',
-  meeting_question: 'var(--kb-sage-soft, #ecfdf5)',
-  discussion: 'var(--kb-amber-soft, #fef3c7)',
+  document: 'var(--kb-accent-soft)',
+  meeting_question: 'var(--kb-sage-soft)',
+  discussion: 'var(--kb-amber-soft)',
 };
+
+/** 每个时间流事件最多直接展示的故事线标签数，其余折叠为「+N」 */
+const STREAM_TAG_LIMIT = 3;
 
 export function StorylinesPage() {
   const { basePath } = useKnowledgeShell();
@@ -136,18 +141,13 @@ export function StorylinesPage() {
     <div style={{ padding: '24px 16px', maxWidth: 1280, margin: '0 auto' }}>
       <KnowledgeNavBar />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
-        <div>
-          <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>故事线列表</h1>
-          <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
-            支持「专题视图」与「时间流视图（按发生时间纵向展开来源脉络）」双模式切换，点击进入 8 视图故事线详情页。
-          </p>
-        </div>
+        <h1 style={{ fontSize: 22, margin: 0 }}>故事线列表</h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/storylines']} compact />
-          <Link to={`${basePath}/timeline`} style={{ fontSize: 13, color: 'var(--kb-accent, #1d4ed8)', textDecoration: 'none' }}>
+          <ViewMetaBar meta={meta} compact quiet />
+          <Link to={`${basePath}/timeline`} style={{ fontSize: 13, color: 'var(--kb-accent)', textDecoration: 'none' }}>
             泳道时间轴 →
           </Link>
-          <Link to={`${basePath}/graph`} style={{ fontSize: 13, color: 'var(--kb-accent, #1d4ed8)', textDecoration: 'none' }}>
+          <Link to={`${basePath}/graph`} style={{ fontSize: 13, color: 'var(--kb-accent)', textDecoration: 'none' }}>
             图谱树 →
           </Link>
         </div>
@@ -226,16 +226,58 @@ export function StorylinesPage() {
         </span>
       </div>
 
-      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 12 }}>加载失败：{error}</div>}
+      {error && <div role="alert" style={{ color: 'var(--kb-rose)', fontSize: 13, marginBottom: 12 }}>加载失败：{error}</div>}
       {loading && (mode === 'stream' ? streamEvents.length === 0 : items.length === 0) && (
-        <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>
+        <div
+          aria-busy="true"
+          aria-label="正在加载故事线"
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))', gap: 12 }}
+        >
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div
+              key={i}
+              style={{
+                border: '1px solid var(--kb-line)',
+                borderRadius: 10,
+                padding: 14,
+                background: 'var(--kb-surface)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <span style={{ height: 14, width: '62%', borderRadius: 6, background: 'var(--kb-surface-2)' }} />
+              <span style={{ height: 12, width: '88%', borderRadius: 6, background: 'var(--kb-surface-2)' }} />
+              <span style={{ display: 'flex', gap: 6 }}>
+                <span style={{ height: 16, width: 52, borderRadius: 999, background: 'var(--kb-surface-2)' }} />
+                <span style={{ height: 16, width: 64, borderRadius: 999, background: 'var(--kb-surface-2)' }} />
+              </span>
+            </div>
+          ))}
+        </div>
       )}
 
       {mode === 'stream' ? (
         <>
           {!loading && !error && streamEvents.length === 0 && (
-            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, border: '1px dashed var(--kb-line, #d1d5db)', borderRadius: 10, padding: 24, textAlign: 'center', background: 'var(--kb-surface, #fff)' }}>
-              当前筛选条件下暂无时间流记录。
+            <div style={{ color: 'var(--kb-ink-3)', fontSize: 13, border: '1px dashed var(--kb-line)', borderRadius: 10, padding: 24, textAlign: 'center', background: 'var(--kb-surface)' }}>
+              <div>当前筛选条件下暂无时间流记录。</div>
+              {(q.trim() || source || tier) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQ('');
+                    const next = new URLSearchParams(params);
+                    next.delete('source');
+                    next.delete('tier');
+                    next.delete('page');
+                    setParams(next);
+                  }}
+                  style={{ marginTop: 10, padding: '6px 12px', fontSize: 12.5, fontWeight: 600, border: '1px solid var(--kb-accent)', background: 'var(--kb-accent-soft)', color: 'var(--kb-accent)', cursor: 'pointer' }}
+                >
+                  清除筛选条件
+                </button>
+              )}
             </div>
           )}
 
@@ -249,8 +291,7 @@ export function StorylinesPage() {
                 background: 'var(--kb-surface, #fff)',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14, paddingBottom: 10, borderBottom: '1px solid var(--kb-line-soft, #f3f4f6)', fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
-                <span>按来源发生时间倒序排列 · 点击标题进入节点详情，点击标签进入故事线</span>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14, paddingBottom: 10, borderBottom: '1px solid var(--kb-line-soft)', fontSize: 12, color: 'var(--kb-ink-3)' }}>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                   {(['document', 'meeting_question', 'discussion'] as const).map((k) => (
                     <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -359,27 +400,34 @@ export function StorylinesPage() {
                           {ev.title || ev.id}
                         </Link>
 
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
                           {ev.lines.length > 0 ? (
-                            ev.lines.map((l) => (
-                              <Link
-                                key={l.key}
-                                to={`${basePath}/storylines/${encodeURIComponent(l.key)}`}
-                                style={{
-                                  fontSize: 11.5,
-                                  padding: '2px 8px',
-                                  borderRadius: 999,
-                                  background: 'var(--kb-accent-soft, #eff6ff)',
-                                  color: 'var(--kb-accent, #1d4ed8)',
-                                  textDecoration: 'none',
-                                  fontWeight: 500,
-                                }}
-                              >
-                                {l.label} →
-                              </Link>
-                            ))
+                            <>
+                              {ev.lines.slice(0, STREAM_TAG_LIMIT).map((l) => (
+                                <Link
+                                  key={l.key}
+                                  to={`${basePath}/storylines/${encodeURIComponent(l.key)}`}
+                                  style={{
+                                    fontSize: 12,
+                                    padding: '2px 8px',
+                                    borderRadius: 999,
+                                    background: 'var(--kb-accent-soft)',
+                                    color: 'var(--kb-accent)',
+                                    textDecoration: 'none',
+                                    fontWeight: 500,
+                                  }}
+                                >
+                                  {l.label} →
+                                </Link>
+                              ))}
+                              {ev.lines.length > STREAM_TAG_LIMIT && (
+                                <span style={{ fontSize: 11, color: 'var(--kb-ink-3)' }}>
+                                  +{ev.lines.length - STREAM_TAG_LIMIT}
+                                </span>
+                              )}
+                            </>
                           ) : (
-                            <span style={{ fontSize: 11.5, color: 'var(--kb-ink-3, #6b7280)' }}>待归属</span>
+                            <span style={{ fontSize: 11, color: 'var(--kb-ink-4)' }}>待归属</span>
                           )}
                         </div>
                       </div>
@@ -419,47 +467,102 @@ export function StorylinesPage() {
       ) : (
         <>
           {!loading && !error && ordered.length === 0 && (
-            <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, border: '1px dashed var(--kb-line, #d1d5db)', borderRadius: 8, padding: 20, textAlign: 'center' }}>
-              当前工作区暂无匹配的故事线。
+            <div style={{ color: 'var(--kb-ink-3)', fontSize: 13, border: '1px dashed var(--kb-line)', borderRadius: 8, padding: 20, textAlign: 'center' }}>
+              {q.trim() || source || tier ? (
+                <>
+                  <div>当前筛选条件下暂无匹配的故事线。</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQ('');
+                      const next = new URLSearchParams(params);
+                      next.delete('source');
+                      next.delete('tier');
+                      next.delete('page');
+                      setParams(next);
+                    }}
+                    style={{ marginTop: 10, padding: '6px 12px', fontSize: 12.5, fontWeight: 600, border: '1px solid var(--kb-accent)', background: 'var(--kb-accent-soft)', color: 'var(--kb-accent)', cursor: 'pointer' }}
+                  >
+                    清除筛选条件
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div>本工作区还没有素材，先入库文档。</div>
+                  <Link
+                    to={`${basePath}/ingest-board`}
+                    style={{ display: 'inline-block', marginTop: 10, padding: '6px 12px', fontSize: 12.5, fontWeight: 600, border: '1px solid var(--kb-accent)', background: 'var(--kb-accent-soft)', color: 'var(--kb-accent)', textDecoration: 'none' }}
+                  >
+                    去入库看板 →
+                  </Link>
+                </>
+              )}
             </div>
           )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12 }}>
-            {ordered.map((line) => (
-              <Link
-                key={line.key}
-                to={`${basePath}/storylines/${encodeURIComponent(line.key)}`}
-                style={{
-                  display: 'block',
-                  textDecoration: 'none',
-                  color: 'inherit',
-                  border: '1px solid var(--kb-line, #e5e7eb)',
-                  borderRadius: 10,
-                  padding: 14,
-                  background: 'var(--kb-surface, #fff)',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                  <strong style={{ fontSize: 15, color: 'var(--kb-ink, #111827)' }}>{line.label}</strong>
-                  <span style={{ fontSize: 12, color: 'var(--kb-accent, #1d4ed8)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                    {line.signal.score5.toFixed(1)} 分
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                  {line.flags.map((f) => (
-                    <span key={f} style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: 'var(--kb-surface-2, #f3f4f6)', color: 'var(--kb-ink-2, #374151)' }}>
-                      {DIAGNOSTIC_BY_KEY[f]?.label ?? f}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))', gap: 12 }}>
+            {ordered.map((line) => {
+              const warnFlags = line.flags.filter((f) => DIAGNOSTIC_BY_KEY[f]?.tone === 'warn');
+              const summary = (line as { summary?: string | null }).summary;
+              return (
+                <Link
+                  key={line.key}
+                  to={`${basePath}/storylines/${encodeURIComponent(line.key)}`}
+                  style={{
+                    display: 'block',
+                    textDecoration: 'none',
+                    color: 'inherit',
+                    border: '1px solid var(--kb-line)',
+                    borderRadius: 10,
+                    padding: 14,
+                    background: 'var(--kb-surface)',
+                    // 低信号降权：降低透明度，让高信号卡片先被看到
+                    opacity: line.signal.tier === 'low' ? 0.62 : 1,
+                  }}
+                >
+                  <strong style={{ display: 'block', fontSize: 15, color: 'var(--kb-ink)', lineHeight: 1.45 }}>
+                    {line.label}
+                  </strong>
+                  {summary && (
+                    <p
+                      style={{
+                        margin: '6px 0 0',
+                        fontSize: 12.5,
+                        color: 'var(--kb-ink-2)',
+                        lineHeight: 1.5,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {summary}
+                    </p>
+                  )}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
+                    <span style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: 'var(--kb-accent-soft)', color: 'var(--kb-accent)', fontWeight: 600 }}>
+                      {formatPivotCellLabel('signalTier', line.signal.tier)}
                     </span>
-                  ))}
-                  <span style={{ fontSize: 11, padding: '1px 7px', borderRadius: 999, background: 'var(--kb-accent-soft, #eff6ff)', color: 'var(--kb-accent, #1d4ed8)' }}>
-                    {formatPivotCellLabel('signalTier', line.signal.tier)}
-                  </span>
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginTop: 8 }}>
-                  {line.memberCount} 份证据（高信号 {line.signal.high}） · {line.content.qualified ? '内容达标' : '待补厚'}
-                </div>
-              </Link>
-            ))}
+                    <span style={{ fontSize: 12, color: 'var(--kb-ink-3)' }}>{line.memberCount} 份证据</span>
+                    {warnFlags.map((f) => (
+                      <span
+                        key={f}
+                        style={{
+                          fontSize: 11,
+                          padding: '1px 7px',
+                          borderRadius: 999,
+                          background: 'var(--kb-amber-soft)',
+                          color: 'var(--kb-amber)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {DIAGNOSTIC_BY_KEY[f]?.label ?? f}
+                      </span>
+                    ))}
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         </>
       )}
@@ -473,10 +576,16 @@ export function StorylineDetailPage() {
   const navigate = useNavigate();
   const { workspaceId } = useWorkspaceContext();
   const [params, setParams] = useSearchParams();
-  const activeTab = (params.get('tab') as StorylineDetailTabKey) || 'overview';
+  // 兼容旧 8 视图 URL：timeline/causality → timeline_causal，fiveW2H/consensus/factCheck → analysis
+  const activeTab = parseDetailTab(params.get('tab'));
 
   const [detail, setDetail] = useState<StorylineDetailData | null>(null);
   const [richDetail, setRichDetail] = useState<RichStorylineDetail | null>(null);
+  // /storylines/:key 的成员不带 at，信息图勾选面板用 richDetail 的日期补齐
+  const infographicMembers = useMemo(
+    () => (detail ? mergeMemberDates(detail.members, richDetail?.members) : []),
+    [detail, richDetail],
+  );
   const [meta, setMeta] = useState<ViewMeta | null>(null);
   const [goal, setGoal] = useState<StorylineGoalView | null>(null);
   const [causalityEdges, setCausalityEdges] = useState<StorylineCausalEdge[]>([]);
@@ -558,7 +667,7 @@ export function StorylineDetailPage() {
       }
       const res = await knowledgeApi.saveStorylineGoal(id, goalText, confirmed).catch(() => null);
       if (res?.record) setGoal(res.record);
-      setFeedback('目标已确认保存，后续自动重跑不会覆盖。');
+      setFeedback('已保存');
       load();
     } catch (e: any) {
       setFeedback(`保存目标失败：${e?.message ?? String(e)}`);
@@ -574,7 +683,7 @@ export function StorylineDetailPage() {
     setFeedback(null);
     try {
       await storiesApi.save(storyCtx, id, 'members', { kind, id: memberId, included: false });
-      setFeedback('已将该成员从本故事线移出（保留原始证据记录）。');
+      setFeedback('已移出');
       load();
     } catch (e: any) {
       setFeedback(`移出成员失败：${e?.message ?? String(e)}`);
@@ -592,18 +701,18 @@ export function StorylineDetailPage() {
       const view = (await storiesApi.stages(storyCtx, id, 'POST')).data;
       if (view.status === 'generated' || view.status === 'cached') {
         setModelStages(view.steps);
-        setStagesNote(view.status === 'cached' ? '已重放缓存的 AI 命名（0 次模型调用）。' : 'AI 命名已生成。');
+        setStagesNote(view.status === 'cached' ? '已生成（缓存）' : '已生成');
       } else if (view.status === 'disabled') {
-        setStagesNote('模型命名未开启：需管理员在工作区设置中开启 summary 模型任务。');
+        setStagesNote('阶段命名未开启。');
       } else if (view.status === 'failed') {
-        setStagesNote('AI 命名失败（校验未通过或当日额度已用尽），已保留确定性命名。');
+        setStagesNote('阶段命名失败，已保留确定性命名。');
       } else if (view.status === 'changed') {
         setStagesNote('生成期间本线成员发生变化，请重试。');
       } else {
         setStagesNote('本线暂无可命名的时间阶段。');
       }
     } catch (e: any) {
-      setStagesNote(`AI 命名失败：${e?.message ?? String(e)}`);
+      setStagesNote(`阶段命名失败：${e?.message ?? String(e)}`);
     } finally {
       setStagesBusy(false);
     }
@@ -619,20 +728,41 @@ export function StorylineDetailPage() {
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
-        <div>
-          <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>{detail?.label ?? id}</h1>
-          <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, margin: 0 }}>故事线标识：{id}</p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <h1 style={{ fontSize: 22, margin: 0, overflowWrap: 'anywhere' }}>{detail?.label ?? id}</h1>
+          {id && (
+            <button
+              type="button"
+              aria-label="复制故事线标识"
+              title={`复制标识：${id}`}
+              onClick={() => {
+                void navigator.clipboard?.writeText(id);
+                setFeedback('已复制');
+              }}
+              style={{
+                flexShrink: 0,
+                padding: 4,
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--kb-ink-3)',
+                cursor: 'pointer',
+                lineHeight: 1,
+              }}
+            >
+              <Copy size={14} aria-hidden="true" />
+            </button>
+          )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <button
             type="button"
             disabled={!detail}
             onClick={() => setShowInfographic((v) => !v)}
-            style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-accent, #2563eb)', background: 'var(--kb-accent-soft, #eff6ff)', color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer', fontWeight: 600 }}
+            style={{ fontSize: 12, padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-accent)', background: 'var(--kb-accent-soft)', color: 'var(--kb-accent)', cursor: 'pointer', fontWeight: 600 }}
           >
-            {showInfographic ? '收起信息图面板' : '一键信息图（按证据勾选 · 经门禁）'}
+            {showInfographic ? '收起信息图面板' : '生成信息图'}
           </button>
-          <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/storylines/:id']} compact />
+          <ViewMetaBar meta={meta} compact quiet />
         </div>
       </div>
 
@@ -641,7 +771,7 @@ export function StorylineDetailPage() {
           ctx={storyCtx}
           lineKey={id}
           label={detail.label}
-          members={detail.members}
+          members={infographicMembers}
           onClose={() => setShowInfographic(false)}
         />
       )}

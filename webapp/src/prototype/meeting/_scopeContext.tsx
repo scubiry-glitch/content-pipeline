@@ -49,13 +49,13 @@ const MOCK_KINDS: ScopeKindGroup[] = [
     { id: 'p-hw-h1', label: '消费硬件 · 2026 H1',    meta: '8 meetings · 88 days' },
     { id: 'p-ic',    label: '投委会 · 周例会',        meta: '14 meetings · 14 weeks' },
   ]},
-  { id: 'client',  label: '客户', kind: 'CLIENT', instances: [
+  { id: 'client',  label: '相关方', kind: 'CLIENT', instances: [
     { id: 'c-lpA', label: '远翎资本 LP-A', meta: '6 meetings' },
     { id: 'c-lpB', label: '鼎蓝家办 LP-B', meta: '4 meetings' },
   ]},
   { id: 'topic',   label: '主题', kind: 'TOPIC', instances: [
     { id: 't-infer',   label: '推理层加码',       meta: '9 meetings · 跨 3 项目' },
-    { id: 't-lp-comm', label: 'LP 沟通节奏',      meta: '7 meetings · 跨 2 客户' },
+    { id: 't-lp-comm', label: 'LP 沟通节奏',      meta: '7 meetings · 跨 2 相关方' },
   ]},
 ];
 
@@ -63,7 +63,7 @@ const MOCK_KINDS: ScopeKindGroup[] = [
 const EMPTY_KINDS: ScopeKindGroup[] = [
   { id: 'all',     label: '全库', kind: 'LIBRARY', instances: [] },
   { id: 'project', label: '项目', kind: 'PROJECT', instances: [] },
-  { id: 'client',  label: '客户', kind: 'CLIENT',  instances: [] },
+  { id: 'client',  label: '相关方', kind: 'CLIENT',  instances: [] },
   { id: 'topic',   label: '主题', kind: 'TOPIC',   instances: [] },
 ];
 

@@ -86,6 +86,8 @@ export function DocumentsTableView({
   onOpenStoryline,
   onRemoveFromStoryline,
   busyKey,
+  selectedIds,
+  onToggleSelect,
 }: {
   items: KnowledgeNodeItem[];
   onTogglePin: (id: string, nextPinned: boolean) => void;
@@ -95,7 +97,10 @@ export function DocumentsTableView({
   onOpenStoryline?: (lineKey: string) => void;
   onRemoveFromStoryline?: (docId: string, lineKey: string) => void;
   busyKey?: string | null;
+  selectedIds?: Set<string>;
+  onToggleSelect?: (id: string) => void;
 }) {
+  const selectable = Boolean(onToggleSelect);
   if (items.length === 0) {
     return (
       <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, border: '1px dashed var(--kb-line, #d1d5db)', borderRadius: 8, padding: 20, textAlign: 'center' }}>
@@ -108,6 +113,7 @@ export function DocumentsTableView({
       <table className="kb-card-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
         <thead>
           <tr style={{ background: 'var(--kb-surface-2, #f9fafb)', borderBottom: '1px solid var(--kb-line, #e5e7eb)', textAlign: 'left', color: 'var(--kb-ink-2, #4b5563)' }}>
+            {selectable && <th style={{ padding: '8px 6px' }} />}
             <th style={{ padding: '8px 12px' }}>标题</th>
             <th style={{ padding: '8px 10px' }}>信号</th>
             <th style={{ padding: '8px 10px' }}>密级</th>
@@ -119,6 +125,16 @@ export function DocumentsTableView({
         <tbody>
           {items.map((item) => (
             <tr key={item.id} style={{ borderBottom: '1px solid var(--kb-line-soft, #f3f4f6)' }}>
+              {selectable && (
+                <td style={{ padding: '8px 6px' }}>
+                  <input
+                    type="checkbox"
+                    aria-label={`选择文档 ${item.title}`}
+                    checked={selectedIds?.has(item.id) ?? false}
+                    onChange={() => onToggleSelect?.(item.id)}
+                  />
+                </td>
+              )}
               <td style={{ padding: '8px 12px', fontWeight: 500 }}>
                 {onOpenNode ? (
                   <button

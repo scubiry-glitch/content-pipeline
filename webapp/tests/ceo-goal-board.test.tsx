@@ -74,7 +74,7 @@ it('规划台只读 App 2，维度、分页和来源链接带当前范围；切�
   expect(
     root.root
       .findAllByType('a')
-      .some((a) => a.props.href.includes('/knowledge/storylines/route%3Aissued?scopeId=s')),
+      .some((a) => a.props.href.includes('/kb/storylines/route%3Aissued?scopeId=s')),
   ).toBe(true);
   await act(async () => by('筛选目标维度').props.onChange({ target: { value: '战术' } }));
   expect(urls.at(-1)?.searchParams.get('dimension')).toBe('战术');
@@ -83,7 +83,7 @@ it('规划台只读 App 2，维度、分页和来源链接带当前范围；切�
   expect(
     root.root
       .findAllByType('a')
-      .some((a) => a.props.href.includes('/knowledge/nodes/doc?kind=document&scopeId=s')),
+      .some((a) => a.props.href.includes('/kb/nodes/doc?kind=document&scopeId=s')),
   ).toBe(true);
   await act(async () => by('下一页').props.onClick());
   await act(async () => root.update(render('next')));

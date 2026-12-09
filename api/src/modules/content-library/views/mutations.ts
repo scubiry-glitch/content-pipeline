@@ -1,6 +1,22 @@
 // api/src/modules/content-library/views/mutations.ts
-// A3.3 图谱人工操作（改主体走 kernel/registry 公开接口；移领域写 content_dashboard_config override）
-import { renameEntry, type RegistryTx } from '../../../kernel/registry/index.js';
+// A3.3 图谱人工操作（改主体/新建主体走 kernel/registry 公开接口；移领域写 content_dashboard_config override）
+import { createEntry, matchEntries, renameEntry, type RegistryTx } from '../../../kernel/registry/index.js';
+
+/**
+ * 新建主体（confirmed 立即可用）。同名（含别名）confirmed 主体已存在时返回 undefined，由路由转 409。
+ * createFn/matchFn 可注入供测试；默认走 kernel/registry 公开接口。
+ */
+export async function createSubjectEntry(
+  db: RegistryTx,
+  workspaceId: string,
+  name: string,
+  createFn: typeof createEntry = createEntry,
+  matchFn: typeof matchEntries = matchEntries,
+) {
+  const dup = await matchFn(db, workspaceId, { kind: 'entity', role: 'subject', name });
+  if (dup.length > 0) return undefined;
+  return createFn(db, workspaceId, { kind: 'entity', role: 'subject', name, state: 'confirmed' });
+}
 
 export async function renameSubjectEntry(
   db: RegistryTx,

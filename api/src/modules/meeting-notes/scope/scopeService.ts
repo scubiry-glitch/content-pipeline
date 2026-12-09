@@ -199,22 +199,28 @@ export class ScopeService {
   async bindMeeting(
     scopeId: string,
     meetingId: string,
-    opts?: { boundBy?: string; reason?: string },
+    opts?: { boundBy?: string; reason?: string; replace?: boolean },
   ): Promise<void> {
-    // 先删除同 meeting 在同 kind 下的旧 binding（一会议一 kind 只保留一条）
-    // 同时标记被替换的旧 scope 为 dirty（若有），避免遗漏。
-    const replaced = await this.deps.db.query(
-      `DELETE FROM mn_scope_members sm
-       USING mn_scopes s
-       WHERE sm.meeting_id = $1
-         AND sm.scope_id   = s.id
-         AND s.kind = (SELECT kind FROM mn_scopes WHERE id = $2)
-         AND sm.scope_id  != $2
-       RETURNING sm.scope_id::text AS scope_id`,
-      [meetingId, scopeId],
-    );
-    for (const row of (replaced.rows ?? []) as { scope_id: string }[]) {
-      await this.markDirty(row.scope_id, `-1 meeting unbound (replaced): ${meetingId}`);
+    // 049: client（相关方）默认“添加”语义 —— 一场会议可挂多个相关方；
+    // project/topic 维持“移动即替换”。opts.replace 可显式覆盖默认。
+    const scope = await this.getById(scopeId);
+    if (!scope) throw new Error(`scope not found: ${scopeId}`);
+    const replace = opts?.replace ?? (scope.kind !== 'client');
+    if (replace) {
+      // 删除同 meeting 在同 kind 下的旧 binding；同时标记被替换的旧 scope 为 dirty。
+      const replaced = await this.deps.db.query(
+        `DELETE FROM mn_scope_members sm
+         USING mn_scopes s
+         WHERE sm.meeting_id = $1
+           AND sm.scope_id   = s.id
+           AND s.kind = (SELECT kind FROM mn_scopes WHERE id = $2)
+           AND sm.scope_id  != $2
+         RETURNING sm.scope_id::text AS scope_id`,
+        [meetingId, scopeId],
+      );
+      for (const row of (replaced.rows ?? []) as { scope_id: string }[]) {
+        await this.markDirty(row.scope_id, `-1 meeting unbound (replaced): ${meetingId}`);
+      }
     }
     await this.deps.db.query(
       `INSERT INTO mn_scope_members (scope_id, meeting_id, bound_by, reason)

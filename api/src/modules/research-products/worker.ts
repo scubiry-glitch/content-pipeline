@@ -59,7 +59,7 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
       const hits = await searchChannel(tx, ws, channel, () =>
         getWebSearchService().search({
           query: channel,
-          maxResults: 6,
+          maxResults: 10,
           includeContent: true,
           verifiedSearchOnly: true,
           filters: { dateRange: 'week' },

@@ -3,6 +3,8 @@
 
 import type { DatabaseAdapter } from '../types.js';
 import { buildViewMeta, type ViewMeta, type ViewMetaRowLike } from '../../../kernel/contracts/index.js';
+import { profileFields } from '../review/profileEvidence.js';
+import { evidenceDirectory, loadProfileEvidence } from '../review/profileEvidenceStore.js';
 import type { PersonDossierOptions, PersonDossierResult } from './personDossierTypes.js';
 
 export type { PersonDossierOptions, PersonDossierResult } from './personDossierTypes.js';
@@ -68,7 +70,7 @@ export async function getPersonDossier(
 
   const pParams: unknown[] = workspaceId ? [personId, workspaceId] : [personId];
   const pRes = await db.query(
-    `SELECT id::text AS id, canonical_name, aliases, role, org, created_at, updated_at
+    `SELECT id::text AS id, workspace_id::text AS workspace_id, canonical_name, aliases, role, org, created_at, updated_at
        FROM mn_people
       WHERE id = $1::uuid
         ${workspaceId ? `AND ${wsClause('workspace_id', 2)}` : ''}
@@ -300,13 +302,17 @@ export async function getPersonDossier(
     forceDegraded: metaRows.length > 0 && sampleN < 3,
   });
 
+  const owner = personRow.workspace_id;
+  const identityEvidence = owner && (!workspaceId || owner === workspaceId)
+    ? (await loadProfileEvidence(db, owner, await evidenceDirectory(db, owner, personId), true)).get(personId)
+    : null;
   return {
+    identityEvidence: identityEvidence ?? { facts: [], attendance: [] },
     person: {
       id: String(personRow.id),
       name: String(personRow.canonical_name ?? ''),
-      aliases: Array.isArray(personRow.aliases) ? personRow.aliases.map(String) : [],
-      role: personRow.role ?? null,
-      org: personRow.org ?? null,
+      ...profileFields({ aliases: Array.isArray(personRow.aliases) ? personRow.aliases.map(String) : [],
+        role: personRow.role ?? null, org: personRow.org ?? null }, identityEvidence?.facts ?? []),
     },
     reliability: {
       commitTotal: Number(rel?.commit_total ?? summary.total),

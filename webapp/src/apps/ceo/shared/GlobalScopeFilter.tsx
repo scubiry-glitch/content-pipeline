@@ -2,7 +2,7 @@
 // 路由级 (URL query 持久化), 在 WorldShell 顶部渲染 (仅 internal 模式).
 //
 // 状态:
-//   ?scopes=id1,id2,...                    — 选中的 scope (项目/客户/主题)
+//   ?scopes=id1,id2,...                    — 选中的 scope (项目/相关方/主题)
 //   ?axes=id1:people,id1:projects,id2:...   — 每个 scope 的 axis 子选择 (默认 = 全部 3 axis)
 //
 // 样式:
@@ -23,7 +23,7 @@ interface ScopeRow {
 
 const KINDS: Array<{ kind: 'project' | 'client' | 'topic'; label: string; tone: string }> = [
   { kind: 'project', label: '项目', tone: '#7BA7C4' },
-  { kind: 'client', label: '客户', tone: '#D4A84B' },
+  { kind: 'client', label: '相关方', tone: '#D4A84B' },
   { kind: 'topic', label: '主题', tone: '#A6CC9A' },
 ];
 
@@ -254,7 +254,7 @@ export function GlobalScopeFilter({ theme = 'dark' }: { theme?: 'dark' | 'light'
                   setTimeout(() => setAutoPickHint(null), 4000);
                 }
               }}
-              title="为选中的项目、客户或主题更新房间分析"
+              title="为选中的项目、相关方或主题更新房间分析"
               style={{
                 padding: '2px 8px',
                 background: 'rgba(166,204,154,0.12)',

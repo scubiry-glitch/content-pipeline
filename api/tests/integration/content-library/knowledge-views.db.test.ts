@@ -450,7 +450,26 @@ it('运维视图按来源类型和范围查证据，私有概念写入隔离，�
   );
   const doc = (await get('nodes/same/evidence?kind=document')).json().data;
   expect(doc.points.map((p: any) => p.text)).toEqual(['原文片段']);
-  expect((await get('nodes/same/evidence?kind=meeting_question')).json().data.node.title).toContain('班次');
+  // v_mn_meeting.id 在生产库是 varchar（assets.id 遗留），而 v_question_ledger.first/last_meeting 是 uuid：
+  // 回归 varchar=uuid（42883）——上次 meeting_question 证据详情 500 的根因。
+  const [firstMtg, lastMtg] = [randomUUID(), randomUUID()];
+  await fixture.pool.query(
+    "INSERT INTO v_mn_meeting VALUES ($1,$2,'试点周会一','2026-01-05T00:00:00Z'),($1,$3,'试点周会二','2026-01-12T00:00:00Z')",
+    [owner, firstMtg, lastMtg],
+  );
+  await fixture.pool.query("UPDATE v_question_ledger SET first_meeting=$2,last_meeting=$3 WHERE workspace_id=$1 AND id='same'", [
+    owner,
+    firstMtg,
+    lastMtg,
+  ]);
+  const questionRes = await get('nodes/same/evidence?kind=meeting_question');
+  expect(questionRes.statusCode, questionRes.body).toBe(200);
+  const question = questionRes.json();
+  expect(question.data.node.title).toContain('班次');
+  expect(question.data.upstream).toEqual([
+    { id: firstMtg, label: '试点周会一' },
+    { id: lastMtg, label: '试点周会二' },
+  ]);
   const catalog = (await get('concepts')).json();
   expect(catalog.rules.some((r: any) => r.topicId === topicId)).toBe(true);
   expect((await get('concepts', other)).json().rules).toEqual([]);
@@ -482,4 +501,77 @@ it('运维视图按来源类型和范围查证据，私有概念写入隔离，�
   } finally {
     testingWrite = false;
   }
+});
+
+it('跨页全量复核会校验人工先例、密级、旧预演并回读归属，隔离其他工作区', async () => {
+  const db = fixture.pool;
+  await db.query('ALTER TABLE assets ADD COLUMN IF NOT EXISTS content text');
+  await db.query(readFileSync('src/modules/content-library/migrations/026-storyline-editorial.sql', 'utf8'));
+  await db.query(
+    'CREATE TABLE IF NOT EXISTS content_archive_imports(workspace_id uuid,asset_id text,metadata jsonb)',
+  );
+  for (const id of ['base-a', 'base-b', 'pending', 'protected', 'skip']) {
+    await db.query(
+      `INSERT INTO assets(workspace_id,id,title,content,metadata,confidentiality) VALUES ($1,$2,'星图运行月报 2026-08','根据星图运行月报的运行结果进行了优化。',$3,'public')`,
+      [owner, id, { archive: { category: id === 'skip' ? 'artifact' : null } }],
+    );
+    await db.query("INSERT INTO content_document_candidates VALUES ($1,$2,'cited')", [owner, id]);
+    await db.query('INSERT INTO content_archive_imports VALUES ($1,$2,$3)', [
+      owner,
+      id,
+      { path: (id === 'protected' ? '_sensitive_/' : '') + 'projects/星图/' + id + '.md' },
+    ]);
+  }
+  await db.query(
+    `INSERT INTO content_storyline_member_decisions(workspace_id,scope_id,line_key,source_kind,source_id,included)
+    VALUES ($1,NULL,$2,'document','base-a',true),($1,NULL,$2,'document','base-b',true)`,
+    [owner, route],
+  );
+  const page = 'documents/ownership-review';
+  const preview = async () => {
+    const r = await get(page);
+    expect(r.statusCode, r.body).toBe(200);
+    return r.json().data;
+  };
+  const write = async (fingerprint: string) => {
+    testingWrite = true;
+    try {
+      return await app.inject({
+        method: 'POST',
+        url: '/api/v1/knowledge/' + page + '?workspaceId=' + owner,
+        headers: { authorization: 'Bearer ' + owner },
+        payload: { fingerprint },
+      });
+    } finally {
+      testingWrite = false;
+    }
+  };
+  const initial = await preview();
+  expect(initial.items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'pending', lineKey: route, examples: ['base-a', 'base-b'] }),
+      expect.objectContaining({ id: 'protected', status: 'clearance' }),
+    ]),
+  );
+  expect(initial.items.some((i: any) => i.id === 'skip')).toBe(false);
+  expect((await get(page + '?workspaceId=' + owner, other)).statusCode).toBe(403);
+  expect((await get(page + '?scopeId=' + otherScope)).statusCode).toBe(404);
+  expect((await get(page, other)).json().data.items).toEqual([]);
+  await db.query("UPDATE assets SET content='CONFIDENTIAL STRATEGY' WHERE workspace_id=$1 AND id='pending'", [
+    owner,
+  ]);
+  expect((await write(initial.fingerprint)).statusCode).toBe(409);
+  expect((await preview()).items.find((i: any) => i.id === 'pending').status).toBe('clearance');
+  await db.query("UPDATE assets SET content='本期星图运行月报涉及进度。' WHERE workspace_id=$1 AND id='pending'", [
+    owner,
+  ]);
+  const fresh = await preview(),
+    applied = await write(fresh.fingerprint);
+  expect(applied.statusCode, applied.body).toBe(200);
+  expect(applied.json().data).toEqual({ applied: 1, remaining: fresh.items.length - 1 });
+  expect((await write(fresh.fingerprint)).statusCode).toBe(409);
+  expect((await preview()).items.some((i: any) => i.id === 'pending')).toBe(false);
+  expect(
+    (await get('documents?membership=assigned')).json().data.items.find((i: any) => i.id === 'pending').lineKeys,
+  ).toEqual([route]);
 });

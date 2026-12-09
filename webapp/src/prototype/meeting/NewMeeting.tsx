@@ -145,11 +145,11 @@ interface JsonPreview {
   participants: number;
 }
 
-function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
+function FlowUpload({ onNext, onUploaded, onScopesSelected, onRunQueued }: {
   onRunQueued: (runId: string) => void;
   onNext: () => void;
   onUploaded: (assetId: string | null) => void;
-  onScopeSelected?: (scope: { id: string; kind: string; name: string } | null) => void;
+  onScopesSelected?: (scopes: Array<{ id: string; kind: string; name: string }>) => void;
 }) {
   const normalizePath = (p: string) =>
     p.trim().replace(/\\/g, '/').replace(/\/+$/, '');
@@ -200,7 +200,7 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
   const [scopePickerKind, setScopePickerKind] = useState<'project' | 'client' | 'topic' | null>(null);
   const [scopeOptions, setScopeOptions] = useState<Array<{ id: string; name: string; slug: string }>>([]);
   const [scopeLoading, setScopeLoading] = useState(false);
-  const [selectedScope, setSelectedScope] = useState<{ id: string; kind: string; name: string } | null>(null);
+  const [selectedScopes, setSelectedScopes] = useState<Array<{ id: string; kind: string; name: string }>>([]);
 
   useEffect(() => {
     if (!scopePickerKind) return;
@@ -212,12 +212,27 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
       .finally(() => setScopeLoading(false));
   }, [scopePickerKind]);
 
-  const handleScopeSelect = useCallback((opt: { id: string; name: string } | null) => {
-    const scope = opt && scopePickerKind ? { id: opt.id, kind: scopePickerKind, name: opt.name } : null;
-    setSelectedScope(scope);
-    if (opt) setScopePickerKind(null); // collapse list after selection
-    onScopeSelected?.(scope);
-  }, [scopePickerKind, onScopeSelected]);
+  // 相关方（client）多选：点选项=勾选/取消勾选，列表保持展开；项目/主题单选（替换）。
+  // opt=null 表示清空该 kind 的全部已选。
+  const handleScopeToggle = useCallback((kind: 'project' | 'client' | 'topic', opt: { id: string; name: string } | null) => {
+    if (!opt) {
+      const next = selectedScopes.filter((s) => s.kind !== kind);
+      setSelectedScopes(next);
+      onScopesSelected?.(next);
+      return;
+    }
+    let next: Array<{ id: string; kind: string; name: string }>;
+    if (kind === 'client') {
+      next = selectedScopes.some((s) => s.id === opt.id)
+        ? selectedScopes.filter((s) => s.id !== opt.id)
+        : [...selectedScopes, { id: opt.id, kind, name: opt.name }];
+    } else {
+      next = [...selectedScopes.filter((s) => s.kind !== kind), { id: opt.id, kind, name: opt.name }];
+    }
+    setSelectedScopes(next);
+    if (kind !== 'client') setScopePickerKind(null); // 单选类型选完收起列表
+    onScopesSelected?.(next);
+  }, [selectedScopes, onScopesSelected]);
 
   const handleJsonFile = useCallback((f: File | null) => {
     setJsonFile(f);
@@ -318,10 +333,15 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
     onUploaded(null);
     try {
       const custom = analysisMode === 'custom';
+      // 分组随上传一起提交，服务端在分析入队之前绑定
       const result = await meetingNotesApi.uploadMeetingTask(file, custom ? 'auto' : analysisMode, {
         important: analysisMode === 'auto' && markImportant,
         autoParse: !custom,
+        scopeIds: selectedScopes.map((s) => s.id),
       });
+      if (result.scopeBindings?.failed.length) {
+        console.warn('部分分组绑定失败', result.scopeBindings.failed);
+      }
       const assetId = result.import.assetIds[0];
       if (!assetId) throw new Error(result.import.errorMessage || '未能导入这份会议资料');
       if (!custom && result.duplicateOf) {
@@ -333,10 +353,6 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
       setSelectedAssetId(assetId);
       onUploaded(assetId);
       if (run) {
-        if (selectedScope) {
-          void meetingNotesApi.bindMeeting(selectedScope.id, assetId, 'pre-bound-at-creation')
-            .catch(err => console.warn('绑定会议失败', err));
-        }
         onRunQueued(run.id);
       } else {
         onNext();
@@ -878,37 +894,41 @@ function FlowUpload({ onNext, onUploaded, onScopeSelected, onRunQueued }: {
       <div style={{ marginTop: 18, display: 'flex', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 12.5, color: 'var(--ink-3)', paddingTop: 5, flexShrink: 0 }}>关联到</span>
         {(['project', 'client', 'topic'] as const).map(k => {
-          const labels = { project: '项目', client: '客户', topic: '主题' } as const;
+          const labels = { project: '项目', client: '相关方', topic: '主题' } as const;
           const active = scopePickerKind === k;
+          const hasSelection = selectedScopes.some(s => s.kind === k);
           return (
             <button key={k}
-              onClick={() => { if (selectedScope?.kind === k) { handleScopeSelect(null); } else { setScopePickerKind(active ? null : k); } }}
+              onClick={() => { setScopePickerKind(active ? null : k); }}
               style={{
                 padding: '4px 12px', border: '1px solid var(--line)', borderRadius: 999, fontSize: 12,
-                background: (active || selectedScope?.kind === k) ? 'var(--ink)' : 'var(--paper)',
-                color: (active || selectedScope?.kind === k) ? 'var(--paper)' : 'var(--ink-2)',
+                background: (active || hasSelection) ? 'var(--ink)' : 'var(--paper)',
+                color: (active || hasSelection) ? 'var(--paper)' : 'var(--ink-2)',
                 cursor: 'pointer',
               }}
-            >{labels[k]}</button>
+            >{labels[k]}{k === 'client' && hasSelection ? ` ×${selectedScopes.filter(s => s.kind === 'client').length}` : ''}</button>
           );
         })}
-        {selectedScope && (
-          <span style={{ fontSize: 12, padding: '4px 10px', borderRadius: 999, background: 'var(--accent-soft)', color: 'oklch(0.35 0.1 40)', border: '1px solid oklch(0.85 0.08 40)', display: 'flex', alignItems: 'center', gap: 6 }}>
-            ✓ {selectedScope.name}
-            <button onClick={() => handleScopeSelect(null)} style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'inherit', fontSize: 11, padding: 0, lineHeight: 1 }}>✕</button>
+        {selectedScopes.map(s => (
+          <span key={s.id} style={{ fontSize: 12, padding: '4px 10px', borderRadius: 999, background: 'var(--accent-soft)', color: 'oklch(0.35 0.1 40)', border: '1px solid oklch(0.85 0.08 40)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            ✓ {s.name}
+            <button onClick={() => handleScopeToggle(s.kind as 'project' | 'client' | 'topic', null)} style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'inherit', fontSize: 11, padding: 0, lineHeight: 1 }}>✕</button>
           </span>
-        )}
-        {scopePickerKind && !selectedScope && (
+        ))}
+        {scopePickerKind && (
           <div style={{ width: '100%', marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {scopeLoading
               ? <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>加载中…</span>
               : scopeOptions.length === 0
                 ? <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>暂无数据</span>
-                : scopeOptions.map(opt => (
-                    <button key={opt.id} onClick={() => handleScopeSelect(opt)}
-                      style={{ padding: '4px 12px', border: '1px solid var(--line)', borderRadius: 4, background: 'var(--paper)', color: 'var(--ink-2)', fontSize: 12, cursor: 'pointer' }}
-                    >{opt.name}</button>
-                  ))
+                : scopeOptions.map(opt => {
+                    const picked = scopePickerKind === 'client' && selectedScopes.some(s => s.id === opt.id);
+                    return (
+                      <button key={opt.id} onClick={() => handleScopeToggle(scopePickerKind, opt)}
+                        style={{ padding: '4px 12px', border: '1px solid var(--line)', borderRadius: 4, background: picked ? 'var(--ink)' : 'var(--paper)', color: picked ? 'var(--paper)' : 'var(--ink-2)', fontSize: 12, cursor: 'pointer' }}
+                      >{picked ? '✓ ' : ''}{opt.name}</button>
+                    );
+                  })
             }
           </div>
         )}
@@ -2269,7 +2289,7 @@ export function NewMeeting() {
   const runIdFromQuery = searchParams.get('runId');
   const [step, setStep] = useState<1 | 2 | 3>(runIdFromQuery ? 3 : 1);
   const [assetId, setAssetId] = useState<string | null>(null);
-  const [preBoundScope, setPreBoundScope] = useState<{ id: string; kind: string; name: string } | null>(null);
+  const [preBoundScopes, setPreBoundScopes] = useState<Array<{ id: string; kind: string; name: string }>>([]);
   const [runId, setRunId] = useState<string | null>(runIdFromQuery);
   const [lastSubmitBody, setLastSubmitBody] = useState<{
     presetId: string;
@@ -2318,6 +2338,12 @@ export function NewMeeting() {
       if (body.expertRoles.people.length)    cleanedRoles.people = body.expertRoles.people;
       if (body.expertRoles.projects.length)  cleanedRoles.projects = body.expertRoles.projects;
       if (body.expertRoles.knowledge.length) cleanedRoles.knowledge = body.expertRoles.knowledge;
+      // 先绑分组、再入队：上传时已按当时的选择绑定过；这里补上之后改动的选择（重复绑定无副作用）
+      if (preBoundScopes.length && assetId) {
+        await Promise.all(preBoundScopes.map((s) =>
+          meetingNotesApi.bindMeeting(s.id, assetId, 'pre-bound-at-creation')
+            .catch((err) => console.warn('绑定会议失败', err))));
+      }
       const r: { runId?: string; ok?: boolean } = await meetingNotesApi.enqueueRun({
         scope,
         axis: 'all',
@@ -2328,10 +2354,6 @@ export function NewMeeting() {
       });
       if (r.runId) {
         setRunId(r.runId);
-        // 预绑定 scope：异步，不阻塞流程
-        if (preBoundScope && assetId) {
-          meetingNotesApi.bindMeeting(preBoundScope.id, assetId, 'pre-bound-at-creation').catch(() => {});
-        }
         return true;
       }
       console.warn('enqueueRun returned no runId:', r);
@@ -2344,7 +2366,7 @@ export function NewMeeting() {
 
   return (
     <div style={{ width: '100%', height: '100%' }}>
-      {step === 1 && <FlowUpload onNext={() => setStep(2)} onUploaded={setAssetId} onScopeSelected={setPreBoundScope} onRunQueued={id => { setRunId(id); setStep(3); }} />}
+      {step === 1 && <FlowUpload onNext={() => setStep(2)} onUploaded={setAssetId} onScopesSelected={setPreBoundScopes} onRunQueued={id => { setRunId(id); setStep(3); }} />}
       {step === 2 && <FlowExperts onNext={() => setStep(3)} onBack={() => setStep(1)} onSubmit={handleSubmit} />}
       {step === 3 && (
         <FlowProcessing

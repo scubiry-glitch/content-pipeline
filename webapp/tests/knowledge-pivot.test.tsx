@@ -154,9 +154,10 @@ it('preserves legacy project focus, holes, drilldown and links in both orientati
   expect(urls[0].searchParams.get('workspaceId')).toBe('ws-a');
   expect(header?.findByType('a').props.href).toContain('p');
   expect(total()).toBe('4');
-  expect(root.root.findByType('tbody').findAllByType('tr')).toHaveLength(2);
-  await act(async () => byLabel('隐藏零值').props.onChange({ target: { checked: true } }));
+  // 默认隐藏零值行列：归档（0 证据）整行不出现，取消勾选后恢复
   expect(root.root.findByType('tbody').findAllByType('tr')).toHaveLength(1);
+  await act(async () => byLabel('隐藏零值').props.onChange({ target: { checked: false } }));
+  expect(root.root.findByType('tbody').findAllByType('tr')).toHaveLength(2);
   await click('检索 × 一组：2 份');
   expect(urls.at(-1)!.searchParams.get('workspaceId')).toBe('ws-a');
   expect(urls.at(-1)!.searchParams.get('capabilityId')).toBe('c1');
@@ -166,7 +167,7 @@ it('preserves legacy project focus, holes, drilldown and links in both orientati
   expect(root.root.findByType('tbody').findAllByType('tr')).toHaveLength(2);
   expect(total()).toBe('4');
   expect(byLabel('单元格文档').findByType('a').props.href).toContain('doc-id');
-  expect(mainLinks()).toContain('/knowledge/pivot');
+  expect(mainLinks()).toContain('/kb/pivot');
 });
 function mainLinks() {
   return root.root.findAllByType('a').map((a) => a.props.href);
@@ -218,4 +219,24 @@ it('waits for a workspace and exposes a read error without a matrix', async () =
   await act(async () => root.update(app('/knowledge/pivot')));
   expect(root.root.findByProps({ role: 'alert' }).children.join('')).toContain('403');
   expect(root.root.findAllByType('table')).toHaveLength(0);
+});
+
+it('embedded 模式下不再渲染自身标题与导航（避免双层壳），非 embedded 导航指向 /kb 真实路由', async () => {
+  await act(async () => {
+    root = create(
+      <MemoryRouter initialEntries={['/knowledge/matrix']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes>
+          <Route path="/knowledge/matrix" element={<CapabilityMatrixPage embedded />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  });
+  expect(root.root.findAllByType('h1')).toHaveLength(0);
+  expect(root.root.findAllByType('nav')).toHaveLength(0);
+  expect(root.root.findAllByType('a').map((a) => a.props.href)).not.toContain('/knowledge/matrix');
+  await act(async () => {
+    root = create(app('/knowledge/matrix'));
+  });
+  expect(root.root.findAllByType('nav').length).toBeGreaterThan(0);
+  expect(mainLinks()).toContain('/kb/matrix');
 });

@@ -14,6 +14,7 @@ import {
 import { KbDiscussionDeepDive, KbNodeEvidenceSection } from './KbNodeEvidencePanel';
 import { KbPipelineRunsSection } from './KbPipelineRunsSection';
 import { knowledgeApi, knowledgeRequest, type QcDay } from './knowledgeApi';
+import { DocumentOwnershipReview } from './DocumentOwnershipReview';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { boardUrl, pageSize, tierLabel, type BoardContext } from './OperationsControls';
 import { storiesApi } from './storiesApi';
@@ -75,6 +76,11 @@ export function DocumentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkLine, setBulkLine] = useState('');
+  const [bulkLines, setBulkLines] = useState<{ key: string; label: string }[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [reviewRevision, setReviewRevision] = useState(0);
 
   const load = useCallback(() => {
     const controller = new AbortController();
@@ -115,7 +121,7 @@ export function DocumentsPage() {
     return () => controller.abort();
   }, [boardCtx, q, tier, membership, pinned, offset]);
 
-  useEffect(() => load(), [load]);
+  useEffect(() => load(), [load, reviewRevision]);
 
   const lineLabels = useMemo(() => new Map(lines.map((l) => [l.key, l.label])), [lines]);
 
@@ -149,6 +155,8 @@ export function DocumentsPage() {
     }
   };
 
+  const refreshOwnership = () => setReviewRevision(n => n + 1);
+
   const handleRemoveFromStoryline = async (docId: string, lineKey: string) => {
     const kId = `${docId}:${lineKey}`;
     setBusyKey(kId);
@@ -156,12 +164,57 @@ export function DocumentsPage() {
     try {
       await storiesApi.save(boardCtx, lineKey, 'members', { kind: 'document', id: docId, included: false });
       setFeedback(`已从「${lineLabels.get(lineKey) ?? lineKey}」移出文档。`);
-      load();
+      refreshOwnership();
     } catch (e: any) {
       setError(String(e?.message ?? e));
     } finally {
       setBusyKey(null);
     }
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  // 首次勾选时拉一次全量故事线供指派目标下拉
+  useEffect(() => {
+    if (selected.size !== 1 || bulkLines.length) return;
+    const controller = new AbortController();
+    const p = new URLSearchParams({ workspaceId, ...(scopeId ? { scopeId } : {}), limit: '200' });
+    knowledgeRequest<{ data: { items: { key: string; label: string }[] } }>(
+      `/knowledge/storylines?${p}`, 'GET', controller.signal,
+    )
+      .then((res) => setBulkLines(res.data?.items ?? []))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [selected.size, bulkLines.length, workspaceId, scopeId]);
+
+  const handleBulkAssign = async () => {
+    if (!bulkLine || !selected.size) return;
+    setBulkBusy(true);
+    setFeedback(null);
+    setError(null);
+    const label = bulkLines.find((l) => l.key === bulkLine)?.label ?? bulkLine;
+    let ok = 0;
+    const failed: string[] = [];
+    for (const id of selected) {
+      const item = items.find((it) => it.id === id);
+      try {
+        await storiesApi.save(boardCtx, bulkLine, 'members', { kind: 'document', id, included: true });
+        ok++;
+      } catch {
+        failed.push(item?.title ?? id);
+      }
+    }
+    setBulkBusy(false);
+    setSelected(new Set());
+    setBulkLine('');
+    setFeedback(`已将 ${ok} 篇文档指派到「${label}」${failed.length ? `；${failed.length} 篇失败：${failed.slice(0, 3).join('、')}${failed.length > 3 ? '…' : ''}` : ''}。`);
+    refreshOwnership();
   };
 
   const selectStyle = {
@@ -256,6 +309,45 @@ export function DocumentsPage() {
         </span>
       </div>
 
+      {membership === 'unassigned' && workspaceId && (
+        <DocumentOwnershipReview key={workspaceId + '/' + (scopeId ?? '')} ctx={boardCtx}
+          basePath={basePath} revision={reviewRevision} onApplied={refreshOwnership} />
+      )}
+      {selected.size > 0 && (
+        <div role="group" aria-label="批量指派" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, padding: '8px 12px', borderRadius: 6, background: 'var(--kb-accent-soft, #eff6ff)', fontSize: 13 }}>
+          <span>已选 {selected.size} 篇</span>
+          <select
+            aria-label="批量指派目标故事线"
+            value={bulkLine}
+            onChange={(e) => setBulkLine(e.target.value)}
+            style={selectStyle}
+          >
+            <option value="">选择目标故事线…</option>
+            {bulkLines.map((l) => (
+              <option key={l.key} value={l.key}>{l.label}</option>
+            ))}
+            {bulkLine && !bulkLines.some((l) => l.key === bulkLine) && (
+              <option value={bulkLine}>{bulkLine}</option>
+            )}
+          </select>
+          <button
+            type="button"
+            aria-label="批量指派提交"
+            disabled={!bulkLine || bulkBusy}
+            onClick={handleBulkAssign}
+            style={{ padding: '6px 14px', borderRadius: 6, border: '1px solid var(--kb-accent, #1d4ed8)', background: 'var(--kb-accent, #1d4ed8)', color: 'var(--kb-surface, #fff)', cursor: bulkLine && !bulkBusy ? 'pointer' : 'not-allowed', fontSize: 13 }}
+          >
+            {bulkBusy ? '指派中…' : `指派 ${selected.size} 篇`}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelected(new Set())}
+            style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)', cursor: 'pointer', fontSize: 13 }}
+          >
+            取消选择
+          </button>
+        </div>
+      )}
       {feedback && (
         <div role="status" style={{ marginBottom: 10, padding: '7px 12px', borderRadius: 6, background: 'var(--kb-sage-soft, #ecfdf5)', color: 'var(--kb-sage, #047857)', fontSize: 12 }}>
           {feedback}
@@ -270,6 +362,8 @@ export function DocumentsPage() {
           lineLabels={lineLabels}
           editable={editable}
           busyKey={busyKey}
+          selectedIds={selected}
+          onToggleSelect={toggleSelect}
           onTogglePin={handleTogglePin}
           onOpenNode={(id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=document`)}
           onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
@@ -294,6 +388,8 @@ export function DocumentsPage() {
                   lineLabels={lineLabels}
                   editable={editable}
                   busyKey={busyKey}
+                  selectedIds={selected}
+                  onToggleSelect={toggleSelect}
                   onTogglePin={handleTogglePin}
                   onOpenNode={(id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=document`)}
                   onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}

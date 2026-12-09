@@ -79,10 +79,11 @@ describe('ScopeService.create / update', () => {
 describe('ScopeService.membership', () => {
   it('bind is idempotent via ON CONFLICT', async () => {
     const { deps, query } = mockDeps();
-    query.mockResolvedValueOnce({ rows: [] });
+    // 049 起 bindMeeting 先 getById 判 kind：project 走替换（DELETE）→ INSERT → markDirty
+    query.mockResolvedValueOnce({ rows: [scopeRow()] });
+    query.mockResolvedValue({ rows: [] });
     const svc = new ScopeService(deps);
     await svc.bindMeeting('s1', 'm1', { reason: 'initial' });
-    // calls[0] 先删同 kind 的旧 binding，calls[1] 才是幂等 INSERT
     const insert = query.mock.calls.map((c: any[]) => c[0] as string).find((q) => q.includes('INSERT INTO mn_scope_members'));
     expect(insert).toContain('ON CONFLICT (scope_id, meeting_id) DO NOTHING');
   });
@@ -93,5 +94,50 @@ describe('ScopeService.membership', () => {
     const svc = new ScopeService(deps);
     const ids = await svc.listMeetings('s1');
     expect(ids).toEqual(['m2', 'm1']);
+  });
+});
+
+describe('ScopeService.bindMeeting · client 多绑定（049）', () => {
+  it('client kind 默认不删同 kind 旧绑定（添加语义）', async () => {
+    const { deps, query } = mockDeps();
+    query.mockResolvedValueOnce({ rows: [scopeRow({ id: 'c1', kind: 'client' })] }); // getById
+    query.mockResolvedValue({ rows: [] });
+    const svc = new ScopeService(deps);
+    await svc.bindMeeting('c1', 'm1');
+    const sqls = query.mock.calls.map((c: any[]) => c[0] as string);
+    expect(sqls.filter((q) => q.includes('DELETE FROM mn_scope_members'))).toHaveLength(0);
+    expect(sqls.some((q) => q.includes('INSERT INTO mn_scope_members'))).toBe(true);
+  });
+
+  it('project kind 默认替换同 kind 旧绑定并标记 dirty', async () => {
+    const { deps, query } = mockDeps();
+    query.mockResolvedValueOnce({ rows: [scopeRow()] }); // getById → project
+    query.mockResolvedValueOnce({ rows: [{ scope_id: 'p-old' }] }); // DELETE ... RETURNING
+    query.mockResolvedValue({ rows: [] });
+    const svc = new ScopeService(deps);
+    await svc.bindMeeting('p1', 'm1');
+    const sqls = query.mock.calls.map((c: any[]) => c[0] as string);
+    expect(sqls.filter((q) => q.includes('DELETE FROM mn_scope_members'))).toHaveLength(1);
+    const dirtyCall = query.mock.calls.find((c: any[]) => (c[0] as string).includes('dirty_at = NOW()') && c[1]?.[0] === 'p-old');
+    expect(dirtyCall).toBeTruthy();
+    expect(dirtyCall![1][1]).toContain('replaced');
+  });
+
+  it('client kind + opts.replace=true 显式替换', async () => {
+    const { deps, query } = mockDeps();
+    query.mockResolvedValueOnce({ rows: [scopeRow({ id: 'c1', kind: 'client' })] }); // getById
+    query.mockResolvedValueOnce({ rows: [{ scope_id: 'c-old' }] }); // DELETE ... RETURNING
+    query.mockResolvedValue({ rows: [] });
+    const svc = new ScopeService(deps);
+    await svc.bindMeeting('c1', 'm1', { replace: true });
+    const sqls = query.mock.calls.map((c: any[]) => c[0] as string);
+    expect(sqls.filter((q) => q.includes('DELETE FROM mn_scope_members'))).toHaveLength(1);
+  });
+
+  it('scope 不存在时抛错', async () => {
+    const { deps, query } = mockDeps();
+    query.mockResolvedValueOnce({ rows: [] }); // getById
+    const svc = new ScopeService(deps);
+    await expect(svc.bindMeeting('nope', 'm1')).rejects.toThrow('scope not found');
   });
 });

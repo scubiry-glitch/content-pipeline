@@ -56,7 +56,7 @@ it('运行页切换工作区时清掉旧记录，并明确展示旧库状态', a
   }
 });
 it('文档页按范围读取，设为关键和移出故事线后刷新，详情保留来源类型', async () => {
-  const { DocumentsPage, NodePage } = await import('../src/apps/knowledge/NodePages');
+  const { DocumentsPage, NodeDetailPage } = await import('../src/apps/knowledge/KnowledgeOpsPages');
   const { Route, Routes } = await import('react-router-dom');
   session.workspaceId = 'one';
   const node = {
@@ -67,13 +67,13 @@ it('文档页按范围读取，设为关键和移出故事线后刷新，详情�
     pinned: false,
     lineKeys: ['line'],
     subjects: [],
+    parties: [],
+    facets: [],
   };
   const calls: { path: string; method: string; body: any }[] = [];
   vi.stubGlobal('fetch', async (input, init) => {
     const u = new URL(input, 'http://local'),
       body = init.body && JSON.parse(init.body);
-    expect(u.searchParams.get('workspaceId')).toBe('one');
-    expect(u.searchParams.get('scopeId')).toBe('scope');
     calls.push({ path: u.pathname, method: init.method, body });
     if (init.method === 'PATCH') {
       if (u.pathname.endsWith('/pin')) node.pinned = body.pinned;
@@ -98,6 +98,12 @@ it('文档页按范围读取，设为关键和移出故事线后刷新，详情�
         }),
       );
     }
+    if (u.pathname.endsWith('/nodes/a')) {
+      // getNodeDetail 期待 { data: <单个 node> }
+      return new Response(JSON.stringify({ data: node, meta: null }));
+    }
+    expect(u.searchParams.get('workspaceId')).toBe('one');
+    expect(u.searchParams.get('scopeId')).toBe('scope');
     return new Response(JSON.stringify({ data: { items: [node], total: 1, editable: true, lines } }));
   });
   let root!: ReturnType<typeof create>;
@@ -111,28 +117,24 @@ it('文档页按范围读取，设为关键和移出故事线后刷新，详情�
   try {
     await act(async () => {
       root = create(
-        <MemoryRouter initialEntries={['/knowledge/documents?scopeId=scope']}>
-          <DocumentsPage />
-        </MemoryRouter>,
-      );
-    });
-    expect(root.root.findAllByType('a').map((a) => a.props.href)).toContain(
-      '/knowledge/nodes/a?kind=document&scopeId=scope',
-    );
-    await click('设为关键');
-    expect(node.pinned).toBe(true);
-    await click('从此线移出');
-    expect(node.lineKeys).toHaveLength(0);
-    act(() => root.unmount());
-    await act(async () => {
-      root = create(
-        <MemoryRouter initialEntries={['/knowledge/nodes/a?scopeId=scope&kind=document']}>
+        <MemoryRouter initialEntries={['/kb/documents?scopeId=scope']}>
           <Routes>
-            <Route path="/knowledge/nodes/:id" element={<NodePage />} />
+            {/* 文档列表 → 点标题按钮 navigate 详情（壳外 basePath 默认 /knowledge） */}
+            <Route path="/kb/documents" element={<DocumentsPage />} />
+            <Route path="/knowledge/nodes/:id" element={<NodeDetailPage />} />
           </Routes>
         </MemoryRouter>,
       );
     });
+    expect(
+      root.root.findAllByType('button').some((b) => b.children.includes('验收文档')),
+    ).toBe(true);
+    await click('设为关键');
+    expect(node.pinned).toBe(true);
+    await click('×');
+    expect(node.lineKeys).toHaveLength(0);
+    // 点击文档标题进入详情页（同 renderer 内的真实导航）
+    await click('验收文档');
     expect(JSON.stringify(root.toJSON())).toContain('实际原文');
     await click('确认纳入');
     expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
@@ -241,6 +243,55 @@ it('入库页从四个本地接口取数，跨页时分别保留关键引用和�
     await act(async () => next[0].props.onClick());
     expect(calls.at(-1)?.pathname).toMatch(/\/pins$/);
     expect(calls.at(-1)?.searchParams.get('offset')).toBe('25');
+  } finally {
+    act(() => root?.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it('文档页支持勾选多篇待归属文档并批量指派到故事线', async () => {
+  const { DocumentsPage } = await import('../src/apps/knowledge/KnowledgeOpsPages');
+  const { MemoryRouter, Route, Routes } = await import('react-router-dom');
+  session.workspaceId = 'one';
+  const mk = (id: string) => ({
+    id, kind: 'document', title: '待归属 ' + id, signalTier: 'medium', pinned: false,
+    lineKeys: [], subjects: [], parties: [], facets: [],
+  });
+  const patches: { path: string; body: any }[] = [];
+  vi.stubGlobal('fetch', async (input: any, init: any) => {
+    const u = new URL(input, 'http://local');
+    if (init?.method === 'PATCH') {
+      patches.push({ path: u.pathname, body: JSON.parse(init.body) });
+      return new Response('{}');
+    }
+    if (u.pathname.endsWith('/storylines')) {
+      return new Response(JSON.stringify({ data: { items: [{ key: 'line-a', label: '目标线' }], total: 1 } }));
+    }
+    return new Response(JSON.stringify({ data: { items: [mk('d1'), mk('d2')], total: 2, editable: true, lines: [] } }));
+  });
+  let root!: ReturnType<typeof create>;
+  try {
+    await act(async () => {
+      root = create(
+        <MemoryRouter initialEntries={['/kb/documents?scopeId=scope']}>
+          <Routes>
+            <Route path="/kb/documents" element={<DocumentsPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+    // 勾选两行的选择框
+    const boxes = root.root.findAll(({ props, type }) => type === 'input' && props.type === 'checkbox' && props['aria-label']?.startsWith('选择文档'));
+    expect(boxes).toHaveLength(2);
+    await act(async () => boxes.forEach((b) => b.props.onChange()));
+    // 选择目标线并提交
+    const select = root.root.findByProps({ 'aria-label': '批量指派目标故事线' });
+    await act(async () => select.props.onChange({ target: { value: 'line-a' } }));
+    await act(async () => root.root.findByProps({ 'aria-label': '批量指派提交' }).props.onClick());
+    expect(patches).toEqual([
+      { path: '/api/v1/knowledge/storylines/line-a/members', body: { kind: 'document', id: 'd1', included: true } },
+      { path: '/api/v1/knowledge/storylines/line-a/members', body: { kind: 'document', id: 'd2', included: true } },
+    ]);
   } finally {
     act(() => root?.unmount());
     vi.unstubAllGlobals();

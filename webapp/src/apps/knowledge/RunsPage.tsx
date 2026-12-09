@@ -6,6 +6,7 @@ const tasks = {
   storyline_rebuild: '故事线重建',
   quality_check: '质检',
   self_heal: '讨论自愈',
+  storyline_reorg: '故事线重整',
 };
 const states = { running: '进行中', succeeded: '成功', partial: '部分成功', failed: '失败' };
 const counts: Record<string, string> = {
@@ -22,6 +23,14 @@ const counts: Record<string, string> = {
   changed: '调整',
   llmCalls: '模型调用',
   errors: '错误',
+  baseline: '建立基线',
+  lines: '线',
+  members: '成员',
+  linesAdded: '新增线',
+  linesRemoved: '消失线',
+  joined: '加入',
+  left: '离开',
+  moved: '移动',
 };
 type Run = {
   id: string;

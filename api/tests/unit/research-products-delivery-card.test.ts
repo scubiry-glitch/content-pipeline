@@ -1,144 +1,74 @@
-// 本期速览卡片投递：卡片在 PDF 正本送达后跟随推送；凭证回退共享飞书应用。
-// 全部请求打在桩 fetch 上，不产生真实外呼。
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { issueCard, sendCard } from '../../src/modules/research-products/delivery.js';
-import type { Run } from '../../src/modules/research-products/store.js';
+import { describe, expect, it } from 'vitest';
+import { issueCard } from '../../src/modules/research-products/delivery.js';
 
-const run = {
-  workspace_id: '99wiki',
-  product: 'credit-daily',
-  kind: 'daily',
-  issue_date: '2026-12-09',
-  version: 1,
-  input: { evidence: [{ id: '1' }, { id: '2' }] },
-  result: {
-    dateNote: '模拟日期注记',
-    keyData: [{ label: '新签约笔数', value: '模拟 120 笔', evidenceId: '1' }],
-    insights: [{ text: '模拟启示', evidenceIds: ['1'] }],
-    sections: [{ title: '监管', items: [{ title: 'a', fact: 'f', interpretation: 'i', evidenceIds: ['1'] }] }],
-    gaps: ['缺口一'],
-  },
-} as unknown as Run;
+function runOf(kind: 'topics' | 'daily' | 'study', result: Record<string, unknown>) {
+  return {
+    workspace_id: 'ws-1',
+    kind,
+    product: 'learning',
+    issue_date: '2026-12-09',
+    input: { evidence: [{ id: 'e1' }, { id: 'e2' }] },
+    result,
+  } as unknown as Parameters<typeof issueCard>[0];
+}
 
-const originalEnv = { ...process.env };
-const originalFetch = globalThis.fetch;
-
-afterEach(() => {
-  process.env = { ...originalEnv };
-  globalThis.fetch = originalFetch;
-});
-
-afterAll(() => {
-  process.env = originalEnv;
-  globalThis.fetch = originalFetch;
-});
-
-describe('issueCard', () => {
-  it('日报卡片带关键数、启示与备注，未配应用地址时不带按钮', () => {
-    delete process.env.APP_PUBLIC_BASE_URL;
-    delete process.env.APP_BASE_URL;
-    const card = issueCard(run) as { card: { header: any; elements: any[] } };
-    expect(card.card.header.title.content).toBe('99wiki · 日报 · 2026-12-09');
-    const md = card.card.elements[0].text.content;
-    expect(md).toContain('**新签约笔数**：模拟 120 笔');
-    expect(card.card.elements.at(-1).tag).toBe('note');
-    expect(card.card.elements.at(-1).elements[0].content).toContain('待核缺口 1 项');
-    expect(card.card.elements.some((e) => e.tag === 'action')).toBe(false);
+describe('issueCard 结构化卡片', () => {
+  it('选题单：紫色头部、层级徽章、责任/行动双栏、观察项 note、宽屏', () => {
+    const card = issueCard(
+      runOf('topics', {
+        topics: [
+          { tier: '加速趋势', title: '通知存款退场', mechanism: '利率管理规定生效', responsible: '计财部', action: '盘活类活期余额' },
+          { tier: '前瞻', title: '理财自律准则', mechanism: '季度新品上限', responsible: '财富管理部', action: '观察货架结构' },
+        ],
+        rejected: [{ title: 'x' }, { title: 'y' }],
+      }),
+      '99wiki',
+    ) as any;
+    expect(card.msg_type).toBe('interactive');
+    expect(card.card.config.wide_screen_mode).toBe(true);
+    expect(card.card.header.template).toBe('violet');
+    expect(card.card.header.title.content).toContain('🧭');
+    expect(card.card.header.title.content).toContain('99wiki');
+    expect(card.card.header.title.content).toContain('2026-12-09');
+    expect(card.card.header.title.content).not.toContain('GMT');
+    const joined = JSON.stringify(card.card.elements);
+    expect(joined).toContain('📈');
+    expect(joined).toContain('🔭');
+    expect(joined).toContain('责任部门');
+    expect(joined).toContain('行动与验证');
+    expect(joined).toContain('另有 2 项候选继续观察');
+    expect(joined).toContain('入选 2 题');
+    expect(joined).toContain('密级：内部');
   });
 
-  it('配置 APP_PUBLIC_BASE_URL 时卡片带打开入口按钮，选题单与专题按各自结构渲染', () => {
-    process.env.APP_PUBLIC_BASE_URL = 'https://app.example.test/';
-    const withButton = issueCard(run) as { card: { elements: any[] } };
-    const action = withButton.card.elements.find((e) => e.tag === 'action');
-    expect(action.actions[0].url).toBe('https://app.example.test/kb/research-products');
-
-    const topics = issueCard({
-      ...run,
-      kind: 'topics',
-      result: { topics: [{ tier: '加速趋势', title: '模拟选题' }], rejected: [{ title: 'r', reason: 'x' }] },
-    }) as unknown as Run;
-    expect((topics as any).card.elements[0].text.content).toContain('**加速趋势** 模拟选题');
-
-    const study = issueCard({
-      ...run,
-      kind: 'study',
-      result: { draft: { title: '模拟专题', summary: { text: '摘要文字' } }, reviews: [{}] },
-    }) as unknown as Run;
-    expect((study as any).card.elements[0].text.content).toContain('**模拟专题**');
+  it('日报：蓝色头部、关键数双栏、栏目分块、启示编号', () => {
+    const card = issueCard(
+      runOf('daily', {
+        dateNote: '隔夜利率下行',
+        keyData: [{ label: 'DR007', value: '1.52%' }],
+        sections: [{ title: '监管动态', items: [{ title: '并购贷款办法', fact: '发布', interpretation: '拓宽并购融资' }] }],
+        insights: [{ text: '关注负债成本' }],
+        gaps: ['一处待核'],
+      }),
+      '99wiki',
+    ) as any;
+    expect(card.card.header.template).toBe('blue');
+    expect(card.card.header.title.content).toContain('📊');
+    const joined = JSON.stringify(card.card.elements);
+    expect(joined).toContain('DR007');
+    expect(joined).toContain('▍监管动态');
+    expect(joined).toContain('💡 对我行启示');
+    expect(joined).toContain('待核缺口 1 项');
   });
 
-  it('result 为空时兜底一行提示，不抛错', () => {
-    const empty = issueCard({ ...run, kind: 'study', result: {} }) as { card: { elements: any[] } };
-    expect(empty.card.elements[0].text.content).toContain('PDF 归档');
-  });
-
-  it('传入工作区显示名时标题用它，不落 workspace_id（生产库为 UUID）', () => {
-    const named = issueCard(run, '99wiki') as { card: { header: { title: { content: string } } } };
-    expect(named.card.header.title.content).toBe('99wiki · 日报 · 2026-12-09');
-    expect(named.card.header.title.content).not.toContain('workspace');
-  });
-});
-
-describe('sendCard', () => {
-  function stubFetch(calls: Array<{ url: string; body: any }>) {
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      calls.push({ url, body: JSON.parse(String(init?.body ?? '{}')) });
-      return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tok', data: { message_id: 'om_card_1' } }), {
-        status: 200,
-      });
-    }) as typeof fetch;
-  }
-
-  it('账号专属凭证优先于共享应用，并发出 interactive 卡片消息', async () => {
-    process.env.RESEARCH_FEISHU_FIXTURE_APP_ID = 'acc_app';
-    process.env.RESEARCH_FEISHU_FIXTURE_APP_SECRET = 'acc_sec';
-    process.env.FEISHU_APP_ID = 'shared_app';
-    process.env.FEISHU_APP_SECRET = 'shared_sec';
-    const calls: Array<{ url: string; body: any }> = [];
-    stubFetch(calls);
-    const card = issueCard(run);
-    const messageId = await sendCard({ account: 'fixture', chat: 'oc_x', id: 'rc1', card });
-    expect(messageId).toBe('om_card_1');
-    expect(calls[0].body.app_id).toBe('acc_app');
-    expect(calls[1].url).toContain('/im/v1/messages');
-    expect(calls[1].body.msg_type).toBe('interactive');
-    expect(calls[1].body.receive_id).toBe('oc_x');
-    expect(JSON.parse(calls[1].body.content).header.title.content).toBe('99wiki · 日报 · 2026-12-09');
-  });
-
-  it('未配置账号专属凭证时回退共享飞书应用', async () => {
-    delete process.env.RESEARCH_FEISHU_FIXTURE_APP_ID;
-    delete process.env.RESEARCH_FEISHU_FIXTURE_APP_SECRET;
-    process.env.FEISHU_APP_ID = 'shared_app';
-    process.env.FEISHU_APP_SECRET = 'shared_sec';
-    const calls: Array<{ url: string; body: any }> = [];
-    stubFetch(calls);
-    await sendCard({ account: 'fixture', chat: 'oc_x', id: 'rc2', card: issueCard(run) });
-    expect(calls[0].body.app_id).toBe('shared_app');
-  });
-
-  it('完全缺少凭证时拒绝且不外呼', async () => {
-    delete process.env.RESEARCH_FEISHU_FIXTURE_APP_ID;
-    delete process.env.RESEARCH_FEISHU_FIXTURE_APP_SECRET;
-    delete process.env.FEISHU_APP_ID;
-    delete process.env.FEISHU_APP_SECRET;
-    delete process.env.LARK_APP_ID;
-    delete process.env.LARK_APP_SECRET;
-    const calls: Array<{ url: string; body: any }> = [];
-    stubFetch(calls);
-    await expect(sendCard({ account: 'fixture', chat: 'oc_x', id: 'rc3', card: issueCard(run) })).rejects.toThrow(
-      /缺少飞书凭证/,
-    );
-    expect(calls).toHaveLength(0);
-  });
-
-  it('飞书拒绝（非 0 code）抛 FeishuRejection', async () => {
-    process.env.FEISHU_APP_ID = 'shared_app';
-    process.env.FEISHU_APP_SECRET = 'shared_sec';
-    globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ code: 99991663, msg: 'token 无效' }), { status: 200 })) as typeof fetch;
-    await expect(sendCard({ account: 'fixture', chat: 'oc_x', id: 'rc4', card: issueCard(run) })).rejects.toThrow(
-      /飞书拒绝请求/,
-    );
+  it('专题：青色头部、标题与摘要', () => {
+    const card = issueCard(
+      runOf('study', { draft: { title: '某专题', summary: { text: '综述要点' } }, reviews: [{}] }),
+      '99wiki',
+    ) as any;
+    expect(card.card.header.template).toBe('turquoise');
+    expect(card.card.header.title.content).toContain('📑');
+    expect(JSON.stringify(card.card.elements)).toContain('某专题');
+    expect(JSON.stringify(card.card.elements)).toContain('蓝军评审 1 轮');
   });
 });

@@ -60,6 +60,7 @@ const FILES = [
   '046-l3-views-view-meta.sql',
   '047-meeting-same-as.sql',
   '048-meeting-hygiene-daily.sql',
+  '049-scope-client-multi-bind.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {

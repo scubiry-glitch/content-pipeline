@@ -67,6 +67,36 @@ export function KnowledgeShell() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [railOpen, setRailOpen] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('kb_rail_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 860px)').matches : false,
+  );
+
+  // 窄屏走抽屉（CSS 断点 860px），折叠样式只作用于桌面
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 860px)');
+    const onChange = (e: MediaQueryListEvent) => setIsNarrow(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const toggleRailCollapsed = () => {
+    setRailCollapsed((v) => {
+      try {
+        localStorage.setItem('kb_rail_collapsed', v ? '0' : '1');
+      } catch {
+        /* ignore */
+      }
+      return !v;
+    });
+  };
+  const collapsed = railCollapsed && !isNarrow && !railOpen;
 
   // 切换页面后自动收起抽屉
   useEffect(() => {
@@ -119,18 +149,40 @@ export function KnowledgeShell() {
         {railOpen && (
           <button type="button" className="kb-scrim" aria-label="关闭导航" onClick={() => setRailOpen(false)} />
         )}
-        <aside className="kb-rail" id="kb-rail" aria-label="知识看板导航">
-          <Link to="/kb" className="kb-brand">
+        <aside
+          className="kb-rail"
+          id="kb-rail"
+          aria-label="知识看板导航"
+          data-collapsed={collapsed ? 'true' : 'false'}
+          style={
+            collapsed
+              ? {
+                  width: 52,
+                  padding: '18px 6px 16px',
+                  alignItems: 'center',
+                  overflow: 'hidden',
+                }
+              : undefined
+          }
+        >
+          <Link
+            to="/kb"
+            className="kb-brand"
+            title="知识看板"
+            style={collapsed ? { justifyContent: 'center' } : undefined}
+          >
             <span className="kb-brand-mark">知</span>
-            <div>
-              <div className="kb-brand-title">知识看板</div>
-              <div className="kb-brand-sub">Knowledge Studio</div>
-            </div>
+            {!collapsed && (
+              <div>
+                <div className="kb-brand-title">知识看板</div>
+                <div className="kb-brand-sub">Knowledge Studio</div>
+              </div>
+            )}
           </Link>
 
           {NAV_GROUPS.map((group) => (
-            <div key={group.label} className="kb-nav-group">
-              <div className="kb-nav-group-label">{group.label}</div>
+            <div key={group.label} className="kb-nav-group" style={collapsed ? { width: '100%' } : undefined}>
+              {!collapsed && <div className="kb-nav-group-label">{group.label}</div>}
               {group.items.map((item) => {
                 const isActive =
                   item.exact
@@ -141,26 +193,32 @@ export function KnowledgeShell() {
                     key={item.to}
                     to={item.to}
                     className={`kb-nav-link ${isActive ? 'active' : ''}`}
+                    title={item.label}
+                    style={
+                      collapsed
+                        ? { justifyContent: 'center', padding: '8px 0', fontSize: 15 }
+                        : undefined
+                    }
                   >
                     <span className="kb-nav-icon">{item.icon}</span>
-                    <span>{item.label}</span>
+                    {!collapsed && <span>{item.label}</span>}
                   </Link>
                 );
               })}
             </div>
           ))}
 
-          <div className="kb-rail-footer">
-            <Link to="/ceo/internal/ceo/planning" className="kb-rail-ext">
-              <span>CEO 规划台</span>
+          <div className="kb-rail-footer" style={collapsed ? { width: '100%' } : undefined}>
+            <Link to="/ceo/internal/ceo/planning" className="kb-rail-ext" title="CEO 规划台" style={collapsed ? { justifyContent: 'center' } : undefined}>
+              {!collapsed && <span>CEO 规划台</span>}
               <span>↗</span>
             </Link>
-            <Link to="/meeting" className="kb-rail-ext">
-              <span>会议工作台</span>
+            <Link to="/meeting" className="kb-rail-ext" title="会议工作台" style={collapsed ? { justifyContent: 'center' } : undefined}>
+              {!collapsed && <span>会议工作台</span>}
               <span>↗</span>
             </Link>
-            <Link to="/" className="kb-rail-ext">
-              <span>中枢大堂</span>
+            <Link to="/" className="kb-rail-ext" title="中枢大堂" style={collapsed ? { justifyContent: 'center' } : undefined}>
+              {!collapsed && <span>中枢大堂</span>}
               <span>↗</span>
             </Link>
           </div>
@@ -179,6 +237,18 @@ export function KnowledgeShell() {
               >
                 ☰
               </button>
+              {!isNarrow && (
+                <button
+                  type="button"
+                  className="kb-menu-btn"
+                  aria-label={collapsed ? '展开主导航' : '收窄主导航'}
+                  aria-pressed={collapsed}
+                  title={collapsed ? '展开主导航' : '收窄为图标栏'}
+                  onClick={toggleRailCollapsed}
+                >
+                  {collapsed ? '»' : '«'}
+                </button>
+              )}
               <span className="kb-crumb-root" style={{ fontSize: 12.5, color: 'var(--kb-ink-3)' }}>
                 知识库
               </span>

@@ -1,4 +1,4 @@
-// 多选 scope 复选框组件 — 项目/客户/主题三组
+// 多选 scope 复选框组件 — 项目/相关方/主题三组
 // 来源数据: GET /api/v1/meeting-notes/scopes?kind=project|client|topic
 // 选中状态: URL query ?scopes=id1,id2,id3 (URLSearchParams 受控)
 
@@ -15,7 +15,7 @@ export interface ScopeRow {
 
 const KINDS: Array<{ kind: ScopeRow['kind']; label: string; tone: string }> = [
   { kind: 'project', label: '项目', tone: '#7BA7C4' },
-  { kind: 'client',  label: '客户', tone: '#D4A84B' },
+  { kind: 'client',  label: '相关方', tone: '#D4A84B' },
   { kind: 'topic',   label: '主题', tone: '#A6CC9A' },
 ];
 

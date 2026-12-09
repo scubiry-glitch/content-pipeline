@@ -154,6 +154,11 @@ export const knowledgeApi = {
   renameSubject(subjectId: string, name: string) {
     return get(`/subjects/${encodeURIComponent(subjectId)}`, 'PATCH', { name });
   },
+  createSubject(name: string, domainId?: string) {
+    const body: Record<string, string> = { name };
+    if (domainId) body.domainId = domainId;
+    return get<{ id: string; name: string; domain: { domainId: string; domainName: string } | null }>('/subjects', 'POST', body);
+  },
   moveSubjectDomain(subjectId: string, domainId: string) {
     return get(`/subjects/${encodeURIComponent(subjectId)}/domain`, 'PATCH', { domainId });
   },
@@ -196,6 +201,9 @@ export const knowledgeApi = {
       judgment: string;
       conclusions: string[];
       keyFacts: string[];
+      fiveW2H?: Record<string, string>;
+      factCheck?: { claims: Array<{ claim: string; status: string }> };
+      consensus?: { agreements: string[]; divergences: string[] };
     }>(`/storylines/${encodeURIComponent(lineKey)}/synthesize`, 'POST', {});
   },
   async generateStorylineInfographic(

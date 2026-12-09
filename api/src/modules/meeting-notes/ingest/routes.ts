@@ -63,6 +63,88 @@ function fieldValue(fields: Record<string, any> | undefined, key: string): strin
   return typeof v === 'string' ? v : undefined;
 }
 
+/**
+ * 上传时要绑定的分组：`scopeIds`（JSON 数组或逗号分隔）+ 旧字段 `scopeId`，去重。
+ * 任一项不是 UUID 返回 '__invalid__'。
+ */
+function parseScopeIdList(raw: string | undefined, legacy: string | null): string[] | '__invalid__' {
+  let items: unknown[] = [];
+  const text = raw?.trim();
+  if (text) {
+    if (text.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(text);
+        if (!Array.isArray(parsed)) return '__invalid__';
+        items = parsed;
+      } catch {
+        return '__invalid__';
+      }
+    } else {
+      items = text.split(',');
+    }
+  }
+  if (legacy) items.push(legacy);
+  const ids: string[] = [];
+  for (const item of items) {
+    const v = typeof item === 'string' ? item.trim() : '';
+    if (!v) continue;
+    if (!isUuid(v)) return '__invalid__';
+    if (!ids.includes(v)) ids.push(v);
+  }
+  return ids;
+}
+
+type UploadDb = { query: (sql: string, params: unknown[]) => Promise<{ rows: any[] }> };
+
+/**
+ * 校验上传时选的分组：必须是该来源所在工作区（或共享工作区）里的有效分组；项目、主题各最多一个。
+ * 在读文件、入库之前调用，不合格整单拒绝，避免出现跨工作区错挂。
+ */
+async function validateUploadScopes(db: UploadDb, scopeIds: string[], sourceId: string): Promise<string | null> {
+  const r = await db.query(
+    `SELECT s.id::text AS id, s.kind
+       FROM mn_scopes s
+      WHERE s.id = ANY($1::uuid[])
+        AND s.status = 'active'
+        AND (s.workspace_id = (SELECT workspace_id FROM meeting_note_sources WHERE id::text = $2)
+             OR s.workspace_id IN (SELECT id FROM workspaces WHERE is_shared))`,
+    [scopeIds, sourceId],
+  );
+  const found = new Map((r.rows as Array<{ id: string; kind: string }>).map((row) => [row.id, row.kind]));
+  const missing = scopeIds.filter((id) => !found.has(id));
+  if (missing.length > 0) return `scope not found in this workspace: ${missing.join(', ')}`;
+  for (const kind of ['project', 'topic']) {
+    if ([...found.values()].filter((k) => k === kind).length > 1) return `at most one ${kind} scope per meeting`;
+  }
+  return null;
+}
+
+/** 把分组绑到刚导入的会议上（分析入队之前）。单个失败只记录，不影响上传。 */
+async function bindUploadScopes(
+  engine: MeetingNotesEngine,
+  assetIds: string[],
+  scopeIds: string[],
+  userId: string | null,
+  warn: (message: string) => void,
+): Promise<{ bound: string[]; failed: string[] }> {
+  const bound: string[] = [];
+  const failed: string[] = [];
+  const boundBy = userId && isUuid(userId) ? userId : undefined;
+  for (const scopeId of scopeIds) {
+    let ok = true;
+    for (const assetId of assetIds) {
+      try {
+        await engine.scopes.bindMeeting(scopeId, assetId, { reason: 'bound-at-upload', boundBy });
+      } catch (err) {
+        ok = false;
+        warn(`[upload] bind scope failed: ${scopeId} ${assetId} ${(err as Error).message}`);
+      }
+    }
+    (ok ? bound : failed).push(scopeId);
+  }
+  return { bound, failed };
+}
+
 function parseBooleanField(fields: Record<string, any> | undefined, key: string): boolean {
   const v = fieldValue(fields, key) ?? fieldValue(fields, key.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase()));
   if (v === undefined || v === null || v === '') return true; // 默认 true
@@ -465,6 +547,16 @@ export async function meetingNotesRoutes(
       return { error: 'Bad Request', message: 'invalid scopeId' };
     }
     const scopeKind = fieldValue((mp as any).fields, 'scopeKind') ?? fieldValue((mp as any).fields, 'scope_kind') ?? null;
+    // 上传即绑定：scopeIds（可多个）+ 旧字段 scopeId，在分析入队之前写入 mn_scope_members
+    const mpFields = (mp as { fields?: Record<string, { value?: unknown }> }).fields;
+    const uploadScopeIds = parseScopeIdList(
+      fieldValue(mpFields, 'scopeIds') ?? fieldValue(mpFields, 'scope_ids'),
+      scopeIdRaw === '__invalid__' ? null : scopeIdRaw,
+    );
+    if (uploadScopeIds === '__invalid__') {
+      reply.status(400);
+      return { error: 'Bad Request', message: 'invalid scopeIds' };
+    }
     const userId = fieldValue((mp as any).fields, 'userId') ?? fieldValue((mp as any).fields, 'user_id') ?? request.auth?.user?.id ?? null;
     const effectiveWorkspaceId = workspaceIdRaw || currentWorkspaceId(request);
     const callbackUrl = fieldValue((mp as any).fields, 'callbackUrl') ?? fieldValue((mp as any).fields, 'callback_url');
@@ -494,6 +586,18 @@ export async function meetingNotesRoutes(
     if (!source) {
       reply.status(404);
       return { error: 'Not Found', message: `Source ${sourceId} not found` };
+    }
+
+    if (uploadScopeIds.length > 0) {
+      if (!engine) {
+        reply.status(400);
+        return { error: 'Bad Request', message: 'scope binding unavailable' };
+      }
+      const scopeError = await validateUploadScopes(engine.deps.db as UploadDb, uploadScopeIds, source.id);
+      if (scopeError) {
+        reply.status(400);
+        return { error: 'Bad Request', message: scopeError };
+      }
     }
 
     const chunks: Buffer[] = [];
@@ -588,6 +692,10 @@ export async function meetingNotesRoutes(
     };
     const result = await svc.runImport(source.id, 'upload', oneShot);
     const autoParse = parseBooleanField((mp as any).fields, 'autoParse');
+    // 先绑分组、再入队分析：分析读得到会议的分组（无论是否自动分析都绑定）
+    const scopeBindings = uploadScopeIds.length > 0 && engine
+      ? await bindUploadScopes(engine, result.assetIds ?? [], uploadScopeIds, userId, (m) => request.log.warn(m))
+      : null;
     const effectiveCallbackUrl = callbackUrl || (source.config as any)?.callbackUrl || null;
     const effectiveCallbackSecret = callbackSecret || (source.config as any)?.callbackSecret || null;
     const callbackContext = {
@@ -595,6 +703,7 @@ export async function meetingNotesRoutes(
       userId,
       scopeKind,
       scopeId: scopeIdRaw === '__invalid__' ? null : scopeIdRaw,
+      ...(uploadScopeIds.length > 0 ? { scopeIds: uploadScopeIds } : {}),
     };
 
     // autoParse=true：parseMeeting + enqueue 分析 run；同时把回调配置写进 mn_runs.metadata.callback
@@ -691,6 +800,7 @@ export async function meetingNotesRoutes(
       context: callbackContext,
       import: result,
       ...(duplicateOf ? { duplicateOf } : {}),
+      ...(scopeBindings ? { scopeBindings } : {}),
       runs: runEntries.filter((r) => r.id).map((r) => ({
         id: r.id,
         assetId: r.assetId,
