@@ -450,7 +450,26 @@ it('运维视图按来源类型和范围查证据，私有概念写入隔离，�
   );
   const doc = (await get('nodes/same/evidence?kind=document')).json().data;
   expect(doc.points.map((p: any) => p.text)).toEqual(['原文片段']);
-  expect((await get('nodes/same/evidence?kind=meeting_question')).json().data.node.title).toContain('班次');
+  // v_mn_meeting.id 在生产库是 varchar（assets.id 遗留），而 v_question_ledger.first/last_meeting 是 uuid：
+  // 回归 varchar=uuid（42883）——上次 meeting_question 证据详情 500 的根因。
+  const [firstMtg, lastMtg] = [randomUUID(), randomUUID()];
+  await fixture.pool.query(
+    "INSERT INTO v_mn_meeting VALUES ($1,$2,'试点周会一','2026-01-05T00:00:00Z'),($1,$3,'试点周会二','2026-01-12T00:00:00Z')",
+    [owner, firstMtg, lastMtg],
+  );
+  await fixture.pool.query("UPDATE v_question_ledger SET first_meeting=$2,last_meeting=$3 WHERE workspace_id=$1 AND id='same'", [
+    owner,
+    firstMtg,
+    lastMtg,
+  ]);
+  const questionRes = await get('nodes/same/evidence?kind=meeting_question');
+  expect(questionRes.statusCode, questionRes.body).toBe(200);
+  const question = questionRes.json();
+  expect(question.data.node.title).toContain('班次');
+  expect(question.data.upstream).toEqual([
+    { id: firstMtg, label: '试点周会一' },
+    { id: lastMtg, label: '试点周会二' },
+  ]);
   const catalog = (await get('concepts')).json();
   expect(catalog.rules.some((r: any) => r.topicId === topicId)).toBe(true);
   expect((await get('concepts', other)).json().rules).toEqual([]);
