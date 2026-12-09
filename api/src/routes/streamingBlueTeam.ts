@@ -1,4 +1,5 @@
 // Streaming BlueTeam Review Routes
+import { authenticate } from '../middleware/auth.js';
 // 流式蓝军评审路由 - SSE 实时推送
 
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
@@ -9,6 +10,8 @@ import { query } from '../db/connection.js';
 const sseClients = new Map<string, Set<FastifyReply>>();
 
 export async function streamingBlueTeamRoutes(fastify: FastifyInstance) {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
   
   /**
    * GET /api/v1/streaming/blue-team/:taskId

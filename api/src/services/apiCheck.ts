@@ -110,7 +110,31 @@ export function printAPICheckReport(): void {
 /**
  * 验证必需的配置，如果不满足则抛出错误
  */
+/** 生产环境里不允许出现的默认密钥（与 middleware/auth.ts、server.ts 里的 fallback 保持一致） */
+const DEFAULT_SECRETS = ['dev-api-key-change-in-production', 'dev-cookie-secret-change-in-production'];
+
+/**
+ * ADR-007 G1.2：NODE_ENV=production 时，ADMIN_API_KEY 和 COOKIE_SECRET 必须显式配置且不等于默认值。
+ * 返回问题列表；为空表示通过。
+ */
+export function findInsecureProductionSecrets(env: NodeJS.ProcessEnv = process.env): string[] {
+  if (env.NODE_ENV !== 'production') return [];
+  const problems: string[] = [];
+  const adminKey = env.ADMIN_API_KEY?.trim();
+  if (!adminKey) problems.push('ADMIN_API_KEY 未配置');
+  else if (DEFAULT_SECRETS.includes(adminKey)) problems.push('ADMIN_API_KEY 仍是默认值');
+  const cookieSecret = env.COOKIE_SECRET?.trim() || adminKey;
+  if (!cookieSecret) problems.push('COOKIE_SECRET 未配置');
+  else if (DEFAULT_SECRETS.includes(cookieSecret)) problems.push('COOKIE_SECRET 仍是默认值');
+  else if (cookieSecret.length < 32) problems.push('COOKIE_SECRET 长度不足 32 字符');
+  return problems;
+}
+
 export function validateRequiredConfig(): void {
+  const insecure = findInsecureProductionSecrets();
+  if (insecure.length) {
+    throw new Error('生产环境配置不安全，拒绝启动：\n' + insecure.map((p) => '  - ' + p).join('\n'));
+  }
   const result = checkAPIConfig();
 
   if (!result.allRequiredReady) {

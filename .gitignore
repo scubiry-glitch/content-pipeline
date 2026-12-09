@@ -69,3 +69,10 @@ mn-worker.config.cjs
 
 # Local investigation scripts
 **/_tmp-*
+
+# 运行期数据：wiki 与上传的会议文件，绝不进 git（ADR-007 G1.3）
+# 读取路径由 WIKI_ROOT / MN_CLAUDE_WIKI_ROOT / UPLOAD_DIR 控制，默认仍落在仓库内（见 DEPLOY.md）
+data/content-wiki/
+uploads/
+api/uploads/
+deploy/backup/

@@ -35,6 +35,8 @@ const patchSchema = z.object({
 });
 
 export async function taxonomyRoutes(fastify: FastifyInstance) {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
   // ---------- Public reads ----------
 
   fastify.get('/domains', async (request) => {
