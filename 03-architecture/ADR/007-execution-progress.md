@@ -34,7 +34,7 @@
 | G2.3 冻结执行 | ✅ | (本次提交) | 没有逐个文件加 `@frozen` 头，改为登记制：清单脚本生成 `03-architecture/frozen-legacy.json`（冻结文件 → 非空非注释行数上限、并入待搬文件、modules/kernel 对冻结文件的 import 基线 10 条）。守卫 `tests/unit/architecture/frozen-legacy.test.ts` 四条：旧壳不能有未登记文件、登记只在 routes/services/agents、行数不超基线、模块 import 只减不增。导航里「LangGraph任务」一项随 G2.4 去掉 |
 | G2.4 下线执行 🧑 | ✅ | (本次提交) | 用户确认（2026-12-10）。删 35 个文件：LangGraph 全部（`src/langgraph/`、`routes/langgraph.ts`、`@langchain/*` 3 个依赖、前端 2 页 + `lg-task-detail/` 7 个 tab、`GraphVisualization.tsx`、`api/langgraph.ts`、路由与导航）；疑似死代码 12 个（原 8 个：`services/ai/index`、`assets-ai/index`、`agents/index`、`assetLibrary`、`finalizeTask`、`htmlRenderer`、`meetingClassifier`、`translation`；barrel 删掉后暴露 3 个：`services/ai/cache`、`services/ai/prompts-v2`、`agents/writer`）；另删只被死代码引用的 `src/index.ts`（无人 import 的总 barrel）、`src/pipeline/orchestrator.ts`、`src/demo.ts`（`pnpm demo`）。测试：删 `meeting-classifier.test.ts`，`multi-language-support.test.ts` 去掉 `translateRSSItem` 两例保留 `TranslationService` 三例。**数据表一个没删**（`draft_annotations`、langgraph checkpoints 等留在库里）。路由 788 → 779 |
 | G3.1 迁移来源盘点 | ✅ | 3a24879c | 文档 [database/MIGRATIONS.md](../../database/MIGRATIONS.md)；`tests/unit/db/migrations-inventory.test.ts` 守文件数与重号组。结论：没有统一 runner，公共目录 59 个迁移里 47 个无代码执行；8 个来源不是 6 个 |
-| G3.2 单一 runner 与账本表 🗄 | ✅ | (本次提交) | `api/src/db/migrate.ts` + `pnpm db:migrate`；账本迁移是 **054**（053 已被占）。`author` 库已 baseline 42 个，apply 两次均 0 条；篡改校验和被拒（演练库验证）。18 个历史缺口未登记未执行，待决定 |
+| G3.2 单一 runner 与账本表 🗄 | ✅ | c41d3f40 | `api/src/db/migrate.ts` + `pnpm db:migrate`；账本迁移是 **054**（053 已被占）。`author` 库已 baseline 42 个，apply 两次均 0 条；篡改校验和被拒（演练库验证）。18 个历史缺口未登记未执行，待决定 |
 | G3.3 模块迁移纳入账本 🗄 | ⬜ | | |
 | G3.4 清理旧迁移目录 🧑 | ⬜ | | |
 | G4.1 配置集中与校验 | ⬜ | | `process.env` 棘轮，基线 194 |
