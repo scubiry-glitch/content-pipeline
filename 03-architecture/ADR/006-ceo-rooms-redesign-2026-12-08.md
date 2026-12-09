@@ -60,3 +60,10 @@
 | P6 随改随迁 | ✅ 已完成 | 本次提交 | 全部 6 个房间 + `_shared` + `CEOHomePane` 已从 `prototype/ceo/internal/` 迁移至 `webapp/src/apps/ceo/` |
 | P6 收尾 | ✅ 已完成 | `feat/ceo-rooms-viewmeta` | 外壳 `WorldShell`、`brain/`、`external/`、`_tokens.css` 也迁入 `webapp/src/apps/ceo/`，`prototype/ceo` 已清空 |
 | 房间 ViewMeta | ✅ 已完成 | `feat/ceo-rooms-viewmeta` | `/rooms/freshness` 每房间带 `meta`；六个标志功能读接口带 `meta`；页头徽标读 `meta`，日期按悉尼日 |
+| 生产冷启动（2026-12-09） | ✅ 已完成 | `09381325` + `156e62e6` | 生产库六标志功能首跑：`metadata.weeks=40` 宽窗口对 3–8 月历史数据生成基线，六表全部产出非 degraded 真实 LLM 内容（走 ANTHROPIC gateway = DeepSeek）；修复 `getAnthropicClient` 占位符截断 gateway 兜底链的 bug |
+
+### 生产冷启动发现（2026-12-09，124.156.192.230）
+
+- **会议流停滞**：生产 Default 工作区 125 场会，最新 2026-08-17；12 周默认窗口内为空是冷启动失败的根因，宽窗口仅作一次性基线。**要让 CEO 应用持续有价值，必须恢复会议录入。**
+- **LLM key 链 bug**：占位的 `CLAUDE_API_KEY`（含 `your_`）经 `||` 短路链截断 `ANTHROPIC_AUTH_TOKEN` gateway 兜底，导致 `getAvailableLLMs()` 与 `generateWithClaude` 判定不一致。已修（`156e62e6`）。
+- **规则兜底先落了 honest 空**：LLM 不可用时六功能各写了 `degraded:true` 的规则统计（塔台：480 承诺、137 逾期、71% 无死线），修复后重跑升级为完整 LLM 分析。
