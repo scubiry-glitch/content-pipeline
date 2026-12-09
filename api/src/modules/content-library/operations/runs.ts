@@ -2,7 +2,7 @@ import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { DOCUMENT_CONSUMER } from '../documents/consumer.js';
 import type { DatabaseAdapter } from '../types.js';
 
-export const runTasks = ['archive_import', 'storyline_rebuild', 'quality_check', 'self_heal'] as const;
+export const runTasks = ['archive_import', 'storyline_rebuild', 'quality_check', 'self_heal', 'storyline_reorg'] as const;
 type Task = (typeof runTasks)[number];
 type Counts = Record<string, number>;
 type Transaction = <T>(ws: string, fn: (db: DatabaseAdapter) => Promise<T>) => Promise<T>;

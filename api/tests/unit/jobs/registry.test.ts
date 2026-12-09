@@ -11,7 +11,7 @@ describe('两种进程的任务清单（与 G5.1 前 server.ts 的启动顺序�
     expect(ids(jobsFor('api', 'consumers'))).toEqual(['outbox-doc-ingested']);
     expect(ids(jobsFor('api', 'schedulers'))).toEqual([
       'hot-score', 'rss-ai', 'assets-ai', 'meeting-note-ingest', 'content-library',
-      'content-self-heal', 'discussion-analysis', 'pipeline-qc', 'meeting-notes-module', 'ceo',
+      'content-self-heal', 'discussion-analysis', 'pipeline-qc', 'storyline-reorg', 'meeting-notes-module', 'ceo',
     ]);
   });
   it('worker 进程：只有远程信息图队列，不跑任何定时任务', () => {
@@ -25,7 +25,12 @@ describe('两种进程的任务清单（与 G5.1 前 server.ts 的启动顺序�
   it('错峰与失败策略保持原样', () => {
     const api = jobsFor('api', 'schedulers');
     expect(ids(api.filter((j) => j.stagger))).toEqual(['hot-score', 'rss-ai', 'assets-ai', 'meeting-note-ingest']);
-    expect(ids(api.filter((j) => j.failure === 'warn'))).toEqual(['meeting-note-ingest', 'pipeline-qc', 'meeting-notes-module', 'ceo']);
+    expect(ids(api.filter((j) => j.failure === 'warn'))).toEqual(['meeting-note-ingest', 'pipeline-qc', 'storyline-reorg', 'meeting-notes-module', 'ceo']);
+  });
+  it('故事线重整默认开启，STORYLINE_REORG_DAILY=0 关闭并说明原因', () => {
+    const reorg = jobsFor('api', 'schedulers').find((j) => j.id === 'storyline-reorg')!;
+    expect(reorg.enabled!({})).toBe(true);
+    expect(reorg.enabled!({ STORYLINE_REORG_DAILY: '0' })).toMatch(/STORYLINE_REORG_DAILY=0/);
   });
   it('rss-ai / assets-ai 默认关闭并打印原文案', () => {
     const [rss, assets] = ['rss-ai', 'assets-ai'].map((id) => jobsFor('api', 'schedulers').find((j) => j.id === id)!);

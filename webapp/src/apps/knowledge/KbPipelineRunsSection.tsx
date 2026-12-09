@@ -1,5 +1,5 @@
 // webapp/src/apps/knowledge/KbPipelineRunsSection.tsx
-// /kb 运行状况增强：真实流水线运行历史（archive_import / storyline_rebuild / quality_check / self_heal）
+// /kb 运行状况增强：真实流水线运行历史（archive_import / storyline_rebuild / quality_check / self_heal / storyline_reorg）
 import React, { useCallback, useEffect, useState } from 'react';
 import { knowledgeRequest } from './knowledgeApi';
 import { boardUrl, pageSize, type BoardContext } from './OperationsControls';
@@ -9,6 +9,7 @@ const TASK_LABELS: Record<string, string> = {
   storyline_rebuild: '故事线重建',
   quality_check: '质检',
   self_heal: '讨论自愈',
+  storyline_reorg: '故事线重整',
 };
 
 const STATE_LABELS: Record<string, string> = {
@@ -32,6 +33,14 @@ const COUNT_LABELS: Record<string, string> = {
   changed: '调整',
   llmCalls: '模型调用',
   errors: '错误',
+  baseline: '建立基线',
+  lines: '线',
+  members: '成员',
+  linesAdded: '新增线',
+  linesRemoved: '消失线',
+  joined: '加入',
+  left: '离开',
+  moved: '移动',
 };
 
 interface PipelineRunRow {

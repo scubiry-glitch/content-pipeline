@@ -191,6 +191,22 @@ export const JOBS: JobDef[] = [
     },
   },
   {
+    // ADR-006 阶段 2a：故事线重整——每日快照故事线成员、记录进出变更（只记录，不改线）
+    id: 'storyline-reorg',
+    runsIn: ['api'],
+    phase: 'schedulers',
+    enabled: (env) => (env.STORYLINE_REORG_DAILY === '0' ? '🧵 故事线重整已关闭（STORYLINE_REORG_DAILY=0）' : true),
+    failure: 'warn',
+    warnPrefix: '🧵 故事线重整调度器启动失败（不影响其他服务）:',
+    async start(ctx) {
+      const { startStorylineReorgScheduler, DEFAULT_REORG_CRON } = await import(
+        '../modules/content-library/storylines/reorgScheduler.js'
+      );
+      startStorylineReorgScheduler({ query: ctx.query, withWorkspace: ctx.withWorkspaceTx, logError: ctx.logError });
+      return `🧵 故事线重整已启动（${DEFAULT_REORG_CRON}）`;
+    },
+  },
+  {
     // 订阅 mn.meeting.parsed → 自动入队 project 范围 run；每月 1 日 02:00 全库重算；每日规则后跑选题候选
     id: 'meeting-notes-module',
     runsIn: ['api'],
