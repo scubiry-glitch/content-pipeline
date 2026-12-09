@@ -1,4 +1,5 @@
 // 社区话题路由 - Community Topics Routes
+import { authenticate } from '../middleware/auth.js';
 // API endpoints for community topic crawling and management
 
 import { FastifyInstance } from 'fastify';
@@ -72,6 +73,8 @@ const unifiedTopicSchema = {
 // ===== Routes =====
 
 export default async function communityTopicRoutes(fastify: FastifyInstance) {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
   
   // ===== 平台管理接口 =====
 

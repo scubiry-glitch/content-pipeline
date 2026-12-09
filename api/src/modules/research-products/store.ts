@@ -27,7 +27,7 @@ export interface Input {
   evidence?: Evidence[];
   gaps?: string[];
   history?: { key: string; title: string; mechanism: string; date: string }[];
-  dismissedTopics?: { title: string; reason: string; date: string }[];
+  dismissedTopics?: { title: string; reason: string; date: string; mechanism?: string }[];
   parent?: string;
   topic?: Topic;
   cardVersion?: number;
@@ -258,7 +258,10 @@ export async function freeze(db: DB, run: Run, gaps: string[]) {
       history.push({ key: t.title, title: t.title, mechanism: t.gates.T6 ?? t.title, date: row.day });
   }
   // The original 98wiki ledger uses title/reason. 99wiki uses signal/action/ledger.
-  const dismissed = new Map<string, { title: string; reason: string; date: string }>();
+  const dismissed = new Map<
+    string,
+    { title: string; reason: string; date: string; mechanism?: string }
+  >();
   if (r.kind === 'topics') {
     for (const row of [...archives.rows, ...h.rows]) {
       for (const item of row.archive?.rejected ?? row.result?.rejected ?? []) {
@@ -267,7 +270,9 @@ export async function freeze(db: DB, run: Run, gaps: string[]) {
         const reason = [item.reason, item.action, item.ledger]
           .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
           .join(' · ');
-        dismissed.set(JSON.stringify([row.day, title]), { title, reason, date: row.day });
+        const mechanism =
+          typeof item?.mechanism === 'string' && item.mechanism.trim() ? item.mechanism.trim() : undefined;
+        dismissed.set(JSON.stringify([row.day, title]), { title, reason, date: row.day, mechanism });
       }
     }
   }

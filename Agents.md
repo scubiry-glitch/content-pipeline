@@ -1,219 +1,74 @@
-# 内容生产流水线 - Agent 协作指南
+# Agent 协作指南
 
-## 项目概述
+> 本文件对人和 Agent 都适用。项目目标是 [WHY.md](WHY.md)（v2.0，已冻结，不可自行修改）。
+> 推进方式：目标模式，见 [ADR-006 执行计划](03-architecture/ADR/006-execution-plan.md)（产品主线）和 [ADR-007 执行计划](03-architecture/ADR/007-execution-plan.md)（工程收口）。
 
-**内容生产流水线** 是一套 TS/Node 驱动的自动化内容生产系统，实现从选题到发布的全流程自动化。
+## 项目是什么
 
----
+为高净值、高精力的超级个体提供的"第二大脑 + 参谋部"：会议和知识自动沉淀为可追溯的关系网，用来跟踪承诺、检验判断、规划工作和产出内容。服务多位用户，每个用户有独立隔离的工作区。
 
-## Agent 架构
+核心链路：**会议 → 执行账本 → 工作规划**。
 
-### 核心 Agent 列表
+### 产品构成与代码位置
 
-| Agent | 职责 | 输入 | 输出 |
-|-------|------|------|------|
-| **PlannerAgent** | 选题规划、大纲生成 | 选题主题 | 三层结构大纲、数据需求 |
-| **ResearchAgent** | 素材检索、数据分析 | 大纲、关键词 | 研究数据包、洞察 |
-| **WriterAgent** | 初稿生成 | 大纲、研究数据 | 初稿内容 |
-| **BlueTeamAgent** | 蓝军评审（3×3×2） | 初稿 | 评审意见、修订稿 |
+| 能力 | 模块 | 后端 `api/src/modules/` | 前端 `webapp/src/` |
+|---|---|---|---|
+| 共享内核（工作区隔离、事件 outbox、契约、wiki、外发门禁） | kernel | `api/src/kernel/` | — |
+| App 1 会议理解与执行账本 | meeting-notes | `meeting-notes/` | `apps/meeting/`、`prototype/meeting/` |
+| App 2 知识库与领域图谱 | content-library | `content-library/` | `apps/knowledge/`、`pages/ContentLibrary*.tsx` |
+| App 3 决策驾驶舱与工作规划 | ceo | `ceo/` | `apps/ceo/` |
+| 共享 专家顾问 | expert-library | `expert-library/` | `pages/Expert*.tsx` |
+| App 4 内容生产（蓝军评审） | 旧壳 | `routes/production.ts`、`services/`、`agents/` | `pages/Tasks.tsx`、`pages/task-detail/` |
 
-### BlueTeam 专家配置
+`api/src/routes/` 和 `api/src/services/` 是 v1–v7 时期的旧壳，待 ADR-007 Phase 2 逐组决定冻结或下线。**新功能不要写进这两个目录。**
 
-```typescript
-const experts = [
-  {
-    name: '批判者',
-    angle: 'challenger',  // 挑战角度
-    focus: ['逻辑漏洞', '论证跳跃', '数据可靠性', '隐含假设']
-  },
-  {
-    name: '拓展者',
-    angle: 'expander',    // 扩展角度
-    focus: ['关联因素', '国际对比', '交叉学科', '长尾效应']
-  },
-  {
-    name: '提炼者',
-    angle: 'synthesizer', // 归纳角度
-    focus: ['核心论点', '结构优化', '金句提炼', '消除冗余']
-  }
-];
-```
+## 技术栈与仓库布局
 
-**评审流程**: 3专家并行 → 每人3个角度 → 每角度1个问题 → 2轮迭代 → 人工确认
+- TypeScript + Node.js（ESM，`.js` 后缀 import）+ Fastify + PostgreSQL（pgvector、RLS）。
+- 前端 React 18 + Vite + React Router；`webapp/src/prototype/` 是未扶正的页面。
+- pnpm workspace：`api`、`webapp`。
+- 单体仓库同时存放文档：`01-product/`（产品）、`03-architecture/`（架构与 ADR）、`04-development/`、`05-operations/`、`07-archive/`。
+- 模块化单体：模块之间只经 `modules/<A>/index.ts` 互相访问，不 import 对方内部文件、不写对方的表。由 `api/tests/unit/architecture/module-contracts.test.ts` 强制，白名单只减不增。
 
----
-
-## 数据流
-
-```
-选题(topic) → Planner → 大纲(outline)
-                         ↓
-大纲 → ResearchAgent → 研究数据(research_data)
-                         ↓
-研究数据 → WriterAgent → 初稿(draft_v1)
-                         ↓
-初稿 → BlueTeam(2轮) → 终稿(final_draft)
-                         ↓
-人工确认 → Publisher → Markdown输出
-```
-
----
-
-## 数据库表结构
-
-### tasks - 生产任务
-```sql
-id VARCHAR(50) PK
-topic VARCHAR(500)
-status: pending/researching/writing/reviewing/awaiting_approval/completed/failed
-progress INTEGER (0-100)
-current_stage VARCHAR(100)
-outline JSONB
-research_data JSONB
-output_ids JSONB
-created_at/updated_at
-```
-
-### blue_team_reviews - 评审记录
-```sql
-id UUID PK
-task_id VARCHAR(50) FK
-round INTEGER (1-2)
-expert_role VARCHAR(50) -- challenger/expander/synthesizer
-questions JSONB
-```
-
-### draft_versions - 稿件版本
-```sql
-id UUID PK
-task_id VARCHAR(50) FK
-version INTEGER
-content TEXT
-```
-
-### assets - 素材库
-```sql
-id VARCHAR(50) PK
-title VARCHAR(500)
-content TEXT
-embedding VECTOR(1536) -- pgvector
-tags JSONB
-quality_score DECIMAL
-```
-
----
-
-## API 端点
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| POST | /api/v1/production | 创建生产任务 |
-| GET | /api/v1/production/:id | 查询任务详情 |
-| POST | /api/v1/production/:id/approve | 人工确认 |
-| POST | /api/v1/assets | 上传素材 |
-| GET | /api/v1/assets?q= | 搜索素材 |
-| GET | /api/v1/outputs/:id/download | 下载产出物 |
-
----
-
-## 环境变量
-
-### 必需配置
+## 常用命令
 
 ```bash
-# LLM API (至少配置一个，推荐使用 Kimi)
-KIMI_API_KEY=sk-xxx              # 推荐，获取地址: https://platform.moonshot.cn/
-CLAUDE_API_KEY=sk-xxx            # 备用，获取地址: https://console.anthropic.com/
-OPENAI_API_KEY=sk-xxx            # 用于 Embedding，获取地址: https://platform.openai.com/
-
-# Database
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=author
-DB_USER=postgres
-DB_PASSWORD=xxx
-DATABASE_URL=postgresql://...
-
-# Auth
-ADMIN_API_KEY=dev-api-key
-
-# Server
-PORT=3000
-NODE_ENV=development
+pnpm install                     # 根目录安装
+cd api && pnpm dev               # API，默认端口 3006（PORT 可改）
+cd api && pnpm run worker:mn     # 会议分析 worker（不开 HTTP；MN_WORKER_ONLY=true）
+cd webapp && pnpm dev            # 前端，http://localhost:5173
+cd api && npx tsc --noEmit       # 类型检查（webapp 同理）
+cd api && npm test                            # 单元测试，不需要数据库
+cd api && npm run test:db:up                   # Docker 起一次性测试库
+TEST_DATABASE_URL=... npm run test:integration # 集成测试，只认这个变量；见 04-development/testing.md
 ```
 
-### 可选配置
+环境变量在 `api/.env`（模板 `api/.env.example`）。至少配置一个 LLM 的 key，否则 API 拒绝启动。启动时默认**不**跑全量迁移（`DB_AUTO_MIGRATE=true` 才跑）；会议、CEO、知识三个模块的幂等迁移每次启动都会执行。
 
-```bash
-# Web Search API (用于深度研究，推荐配置)
-TAVILY_API_KEY=tvly-xxx          # 获取地址: https://tavily.com/
-SERPER_API_KEY=xxx               # 获取地址: https://serper.dev/
+## 开发规则
 
-# LLM 模型选择
-USE_KIMI=false                   # 强制禁用 Kimi（即使配置了 KIMI_API_KEY）
-```
+1. **一次一个 goal**，先读对应进度文件确认前置已完成，完成后更新进度文件。
+2. **TDD**：RED → GREEN → REFACTOR。单测里 LLM 和 DB 一律 mock。
+3. **不回退基线**：`tests/unit` 全绿；`tsc` 通过。
+4. **新代码**：
+   - 业务逻辑不写进 `meeting-notes/router.ts`、`runs/runEngine.ts`、`ContentLibraryEngine.ts`；新文件约 400 行以内。
+   - 新表必须有 `workspace_id NOT NULL` 并启用 RLS；代码里显式传 `workspaceId`、显式按 `workspace_id` 过滤。
+   - 新接口挂在 `/api/v1/...` 并带 ViewMeta；前端只经版本化接口访问。
+   - 迁移幂等，只在本地开发库执行，执行两次验证。
+5. **必须停下来问用户**：删除数据或表、改动非本地环境、force push、改 `WHY.md`、任何标了 `🧑` 的 goal、让第二个真实用户的数据进入系统（租户隔离线未完成前）。
+6. **提交**：每个 goal 一个提交，`feat|fix|test|refactor|docs: <subject>`，正文写改动、测试数、`Relates:` 对应计划。不 push、不开 PR，除非用户要求。
+7. **不在主检出上开发多文件改动**；用 worktree 和独立分支，由用户决定何时合入 `main`。
 
-### API 配置检查
+## 安全与隐私（硬约束）
 
-系统启动时会自动检查 API 配置，如果没有配置任何 LLM API，系统将**拒绝启动**并显示错误信息。
+- 会议、纪要、商业信息高度敏感。运行期数据（wiki、上传文件）不得进入 git。
+- 对外发送前必须经外发门禁（`api/src/kernel/egress/`）和人工确认。
+- 多租户隔离**尚未生效**：应用目前以超级用户连库，RLS 被绕过。在 [租户隔离线](03-architecture/ADR/006-tenancy-track.md) T1–T5 完成之前，不接入第二个真实用户、不开放注册、不交付私有部署。
 
-可用的配置组合：
-- ✅ **仅 KIMI_API_KEY** - 推荐配置，所有功能正常工作
-- ✅ **仅 CLAUDE_API_KEY** - 可用；缺少 OpenAI 向量服务时素材照常入库，按关键词检索
-- ✅ **仅 OPENAI_API_KEY** - 可用，但规划和蓝军评审质量可能不如 Kimi
-- ✅ **组合配置** - 系统会自动选择最佳模型
-```
+## 当前状态
 
----
+看 [PROJECT_STATUS.md](PROJECT_STATUS.md)。测试、架构和 ADR 的细节：
 
-## 启动命令
-
-```bash
-# 安装依赖
-npm install
-
-# 初始化数据库
-npx tsx src/scripts/init-db.ts
-
-# 启动API服务
-npm run dev
-
-# 启动Worker（另开终端）
-npm run worker
-```
-
----
-
-## MVP 范围
-
-**包含**:
-- ✅ 选题 → 大纲 → 研究 → 写作 → BlueTeam(3×3×2) → 人工确认 → Markdown输出
-- ✅ 素材上传和向量检索
-- ✅ API Key认证
-
-**不包含** (MVP后):
-- ❌ 自动发布到平台
-- ❌ 视频/音频生成
-- ❌ 知识图谱(Neo4j)
-- ❌ 242份研报批量导入
-
----
-
-## 关键指标
-
-| 指标 | 目标 |
-|------|------|
-| 蓝军评审通过率 | 人工100%确认 |
-| 单期生产时间 | < 2天 |
-| 自动化比例 | > 70% |
-| 内容质量 | 专家评审通过 |
-
----
-
-## 文件位置
-
-- API 服务: `/api/src/server.ts`
-- BlueTeam Agent: `/api/src/agents/blueTeam.ts`
-- 数据库连接: `/api/src/db/connection.ts`
-- API 规范: `/api/openapi.yaml`
-- 环境变量: `/api/.env`
+- 架构决策：`03-architecture/ADR/`（ADR-005 会议分析、ADR-006 统一模块化架构、ADR-007 工程收口）
+- 执行进度：`03-architecture/ADR/006-execution-progress.md`、`007-execution-progress.md`
+- 稳定 API 契约：`api/src/routes/v1/`、`api/openapi.yaml`（覆盖范围有限，以代码和契约测试为准）

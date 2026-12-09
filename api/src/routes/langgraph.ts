@@ -1,4 +1,5 @@
 // LangGraph Pipeline Routes
+import { authenticate } from '../middleware/auth.js';
 // 完全独立的路由，不修改任何现有 route
 // Prefix: /api/v1/langgraph
 
@@ -30,6 +31,8 @@ interface ResumeTaskBody {
 }
 
 export async function langgraphRoutes(fastify: FastifyInstance) {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
   /**
    * POST /api/v1/langgraph/tasks
    * 创建新的 LangGraph 任务（启动 graph，在大纲确认处暂停）

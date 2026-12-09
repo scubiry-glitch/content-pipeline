@@ -3,8 +3,11 @@
 
 import { FastifyInstance } from 'fastify';
 import { sentimentAnalyzer } from '../services/sentimentAnalyzer.js';
+import { authenticate } from '../middleware/auth.js';
 
 export async function sentimentRoutes(fastify: FastifyInstance): Promise<void> {
+    // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
+    fastify.addHook('preHandler', authenticate);
   // 分析单条文本情感 (SA-001)
   fastify.post('/analyze', async (request, reply) => {
     const { text } = request.body as { text: string };

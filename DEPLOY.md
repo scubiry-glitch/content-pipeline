@@ -237,3 +237,19 @@ pm2 logs
 - 详细文档: `deploy/README.md`
 - 导出指南: `deploy/EXPORT_GUIDE.md`
 - 部署包说明: `deploy/PACKAGE.md`
+
+## 运行期数据目录（ADR-007 G1.3）
+
+wiki（`data/content-wiki/`）和上传的会议文件（`api/uploads/`、`uploads/`）**不进 git**，已在 `.gitignore`，并由 `api/tests/unit/contracts/runtime-data-untracked.test.ts` 守住。
+
+它们仍然默认落在仓库内，代码没有改默认路径。要让数据离开代码目录，用环境变量（二选一或都设）：
+
+| 变量 | 作用 | 建议 |
+|---|---|---|
+| `WIKI_ROOT` | 所有 wiki 写入的根目录（按 workspace 再分 `/<slug>/`） | 部署时设为仓库外的绝对路径，如 `/var/lib/content-pipeline/wiki` |
+| `UPLOAD_DIR` | 会议文件上传目录 | 同上，如 `/var/lib/content-pipeline/uploads` |
+
+迁移已有数据：停服务 → `mv data/content-wiki <WIKI_ROOT>` → 设环境变量 → 起服务 → 在知识库页面确认能读到旧内容。
+
+> **合入这个改动的分支时注意**：git 会把被跟踪的 5,958 个数据文件从工作区删掉。如果线上服务的 wiki 根目录就是仓库内的 `data/content-wiki`，合入前先把目录复制到仓库外并设好 `WIKI_ROOT`，否则数据会丢。
+> 远端历史里仍有这些文件；是否用 `git filter-repo` 清理历史、是否轮换纪要里出现过的凭证，待用户决定。

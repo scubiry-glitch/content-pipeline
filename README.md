@@ -1,102 +1,58 @@
-# 内容生产流水线 (Content Pipeline)
+# 超级个体的知识管理与工作规划系统
 
-AI 驱动的产业研究报告生产系统。从选题到成稿，全流程自动化，支持专家级 BlueTeam 评审。
+为高净值、高精力的超级个体打造的"第二大脑 + 参谋部"：会议和知识自动沉淀为可追溯的关系网，用来跟踪承诺、检验判断、规划工作和产出内容。目标与成功标准见 [WHY.md](WHY.md)。
 
-## 核心流程
+> v1"内容生产流水线"的说明已归档到 [07-archive/README-v1.md](07-archive/README-v1.md)。
+
+## 核心链路
 
 ```
-选题 → 大纲生成 → 素材研究 → 初稿写作 → BlueTeam 评审 → 人工确认 → 终稿输出
+会议 / 文档 → 会议理解（议题 · 人物 · 知识） → 执行账本（承诺 · 决策 · 风险） → 每日焦点与工作规划
+                     ↘ 知识库与领域图谱（实体 · 事实 · 故事线） ↗
 ```
 
-## 特性
+每个结论可追溯到原话或来源；对外发送经保密分级与外发门禁。
 
-- **BlueTeam 评审**: 3 位领域专家（挑战/扩展/归纳）× 2 轮深度评审
-- **专家库**: 根据主题自动匹配领域专家（房地产金融、FinTech 等）
-- **素材库**: PDF 解析 + 语义搜索（pgvector）
-- **多 LLM 支持**: Kimi / Claude / OpenAI 自动降级
-- **Web 管理界面**: 任务管理、素材上传、进度追踪
+## 模块
+
+| 模块 | 目录 | 说明 |
+|---|---|---|
+| 内核 | `api/src/kernel/` | 工作区隔离、事件 outbox、ViewMeta 契约、wiki 原子写、外发门禁 |
+| 会议分析 | `api/src/modules/meeting-notes/` | 分层生成（staged），一库多视图，跨会议纵向关系 |
+| 知识库 | `api/src/modules/content-library/` | 实体 / 事实 / 信念，故事线，因果，检索，7 维质检 |
+| 决策驾驶舱 | `api/src/modules/ceo/` | 6 个房间 + 每日焦点 / 每周复盘 + 飞书推送 |
+| 专家顾问 | `api/src/modules/expert-library/` | 认知数字孪生、辩论、应用策略 |
+| 内容生产 | `api/src/routes/production.ts` 等 | 选题 → 研究 → 写作 → 蓝军评审 → 人工确认（v1 遗留，待 ADR-007 决定去留） |
 
 ## 快速开始
 
-### Docker 部署（推荐）
-
 ```bash
-# 1. 克隆仓库
-git clone https://github.com/YOUR_USERNAME/content-pipeline.git
-cd content-pipeline
-
-# 2. 配置环境变量
-cp .env.example .env
-# 编辑 .env，填入 KIMI_API_KEY
-
-# 3. 启动服务
-docker-compose up -d
-
-# 4. 访问
-# API: http://localhost:3000
-# Web: http://localhost:8080
+pnpm install
+cp api/.env.example api/.env      # 填 LLM key 和数据库连接
+cd api && pnpm dev                # API，默认 http://localhost:3006
+cd webapp && pnpm dev             # http://localhost:5173
+cd api && pnpm run worker:mn      # 会议分析 worker（另开终端）
 ```
 
-### 手动部署
+初始化数据库：`cd api && pnpm db:init`（执行全量迁移；之后启动默认只跑模块幂等迁移）。
+
+## 测试与检查
 
 ```bash
-cd api
-npm install
-npm run dev
+cd api && npx tsc --noEmit && npm test                           # 单元测试，不需要数据库
+cd webapp && npx tsc --noEmit -p tsconfig.app.json
 ```
-
-## 环境变量
-
-### 必需配置
-
-| 变量 | 必需 | 说明 | 获取地址 |
-|-----|------|------|----------|
-| `KIMI_API_KEY` | 是* | Kimi API 密钥 (推荐) | https://platform.moonshot.cn |
-| `CLAUDE_API_KEY` | 是* | Claude API 密钥 (备用) | https://console.anthropic.com |
-| `OPENAI_API_KEY` | 是* | OpenAI API 密钥 (备用) | https://platform.openai.com |
-| `DATABASE_URL` | 是 | PostgreSQL 连接字符串 | - |
-| `ADMIN_API_KEY` | 是 | API 认证密钥 | 自行设置 |
-
-\* **至少配置一个 LLM API**，推荐使用 Kimi
-
-### 可选配置
-
-| 变量 | 说明 |
-|-----|------|
-| `TAVILY_API_KEY` | Web 搜索 API (推荐用于深度研究) |
-| `SERPER_API_KEY` | Google 搜索 API (Tavily 的替代) |
-
-详见 [DEPLOY.md](DEPLOY.md) 和 [AGENTS.md](AGENTS.md)
-
-## API 示例
-
-```bash
-# 创建研究任务
-curl -X POST http://localhost:3000/api/v1/production \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-api-key" \
-  -d '{"topic":"保租房REITs市场分析"}'
-
-# 上传素材
-curl -X POST http://localhost:3000/api/v1/assets \
-  -H "X-API-Key: your-api-key" \
-  -F "file=@report.pdf" \
-  -F "title=行业研报"
-```
-
-## 技术栈
-
-- **后端**: TypeScript + Node.js + Fastify
-- **数据库**: PostgreSQL + pgvector
-- **AI**: Kimi / Claude / OpenAI
-- **部署**: Docker + Docker Compose
 
 ## 文档
 
-- [部署指南](DEPLOY.md)
-- [API 文档](api/openapi.yaml)
-- [架构设计](Agents.md)
+- [04-development/testing.md](04-development/testing.md)：测试分层与如何起测试库
 
-## License
+- [Agents.md](Agents.md)：协作指南（结构、命令、规则）
+- [PROJECT_STATUS.md](PROJECT_STATUS.md)：当前状态
+- `03-architecture/ADR/`：架构决策与执行进度
+- [DEPLOY.md](DEPLOY.md)：部署
 
-MIT
+## 注意
+
+- 多租户隔离尚未生效，目前只有一个真实用户。隔离线完成前不接入第二个用户、不交付私有部署。
+- 运行期数据（`data/content-wiki`、`uploads/`）不得提交到 git。
