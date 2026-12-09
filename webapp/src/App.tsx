@@ -135,9 +135,6 @@ import { HiddenTasks } from './pages/HiddenTasks';
 import { RecycleBin } from './pages/RecycleBin';
 import { Settings } from './pages/Settings';
 import { Notifications } from './pages/Notifications';
-import { LangGraphTasks } from './pages/LangGraphTasks';
-import { LGTaskDetailLayout } from './pages/LGTaskDetailLayout';
-import { LGOverviewTab, LGPlanningTab, LGResearchTab, LGWritingTab, LGReviewsTab, LGQualityTab, LGPortalTab } from './pages/lg-task-detail';
 import { AdminTaxonomy } from './pages/AdminTaxonomy';
 import { AdminGuard } from './components/AdminGuard';
 import { AdminUsers } from './pages/admin/AdminUsers';
@@ -292,18 +289,6 @@ function App() {
               <Route path="admin" element={<AdminGuard />}>
                 <Route path="users" element={<AdminUsers />} />
                 <Route path="audit" element={<AdminAudit />} />
-              </Route>
-              {/* LangGraph 流水线独立页面 */}
-              <Route path="lg-tasks" element={<LangGraphTasks />} />
-              <Route path="lg-tasks/:threadId" element={<LGTaskDetailLayout />}>
-                <Route index element={<Navigate to="overview" replace />} />
-                <Route path="overview" element={<LGOverviewTab />} />
-                <Route path="planning" element={<LGPlanningTab />} />
-                <Route path="research" element={<LGResearchTab />} />
-                <Route path="writing" element={<LGWritingTab />} />
-                <Route path="reviews" element={<LGReviewsTab />} />
-                <Route path="quality" element={<LGQualityTab />} />
-                <Route path="portal" element={<LGPortalTab />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>

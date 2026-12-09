@@ -7,7 +7,6 @@ export const ROUTES = {
 
   tasks: {
     list: '/tasks',
-    langGraph: '/lg-tasks',
   },
 
   assets: {

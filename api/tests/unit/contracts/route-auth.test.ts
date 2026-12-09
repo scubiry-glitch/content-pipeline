@@ -21,7 +21,6 @@ const PLUGIN_AUTH_FILES = [
   'routes/v45-i18n.ts',
   'routes/sentiment.ts',
   'routes/llm.ts',
-  'routes/langgraph.ts',
   'routes/taxonomy.ts',
 ];
 

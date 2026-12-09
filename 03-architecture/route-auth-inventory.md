@@ -8,10 +8,10 @@
 
 | 状态 | 条数 |
 |---|---|
-| authenticated | 769 |
+| authenticated | 760 |
 | optional | 1 |
 | none | 18 |
-| 合计 | 788 |
+| 合计 | 779 |
 
 "none" 里前端在用的，优先级最高（用户正在访问、却没有任何凭证校验）；"none" 且无人引用的，交给 G2.2 随组决定下线。
 
@@ -71,7 +71,6 @@
 | `routes/favorites.ts` | `/api/v1/favorites` | 5 | 5 | 0 | **0** |  |
 | `routes/sentiment.ts` | `/api/v1/sentiment<br>/api/v1/quality/sentiment` | 14 | 14 | 0 | **0** |  |
 | `routes/llm.ts` | `/api/llm` | 6 | 6 | 0 | **0** |  |
-| `routes/langgraph.ts` | `/api/v1/langgraph` | 9 | 9 | 0 | **0** |  |
 | `routes/ai-processing.ts` | `/api/v1/ai` | 15 | 15 | 0 | **0** |  |
 | `routes/assets-ai-processing.ts` | `/api/v1/ai/assets` | 12 | 12 | 0 | **0** |  |
 | `routes/taxonomy.ts` | `/api/v1/taxonomy` | 9 | 9 | 0 | **0** |  |

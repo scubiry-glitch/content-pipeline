@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：2 · **等待用户：G2.2 其余各组决定**（输入：[legacy-inventory.md](../legacy-inventory.md)「按功能组」表 + 「预设决定」建议列）。专家组已先按「并入」做完（G2.4a）
+> 当前 Phase：3 · G2 已完成（G2.2 用户决定「按建议」，2026-12-10）。下一个：G3.1 迁移来源盘点
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -12,13 +12,8 @@
 
 3. **G1.4 垃圾清单**：用户确认「按建议」，已执行（见 Goals 表）。**只剩 l 行**：`scripts/` 下 17 个运维脚本（`check-*.mjs`、`inspect-*`、`simulate-*`、`verify-*`、`backfill-claude-wiki.mjs`、`batch-*.mjs`、`nightly-claude-cli-fallback.mjs`、`run-meeting-generators.mjs`、`rebind-scopes.sql`、`start-v3.sh`）是否还在跑，需要逐个说；`scripts/meeting-archive/` 是在用的守护，留。
 
-4. **G2.2 逐组决定**：对 [legacy-inventory.md](../legacy-inventory.md)「按功能组」表的 13 行各给一个结论。脚本的建议：
-   - 冻结：App 4 生产流水线（10 个路由文件 / 149 条，前端在用 88）、v3.4 质量、v4.0–v4.5、v2.2 情感、v1 契约、LLM 与配置
-   - 并入：内核 4 个路由文件 → kernel；RSS/public-api → content-library；v5.x 流式 → App 4
-   - **专家组已改为「并入」并执行完（G2.4a，2026-12-10）**：清单脚本说「前端 0 引用」是错的（`expertsApi` 包装没被正则识别）；实际有 3 个活消费者（`pages/Experts.tsx`、`ReviewConfigPanel`、`agents/blueTeam.ts`），而且旧表有新版没有的「评审角色」概念。路由、service、两个页面已下线，角色与数据并入 `modules/expert-library`。剩 `services/expert-application/`、`expert-library-helpers/`（19 个文件）被 4 个模块和 `server.ts` import，是在用的共享代码放错目录，归 Phase 5 搬迁，不是下线候选。
-   - **下线候选 1 个**：`routes/langgraph.ts` + 前端 `/lg-tasks`（90 天 0 提交，与流式评审重叠）
-   - 疑似死代码 8 个：`services/ai/index.ts`、`services/assets-ai/index.ts`、`agents/index.ts`（barrel）、`assetLibrary.ts`、`finalizeTask.ts`、`htmlRenderer.ts`、`meetingClassifier.ts`、`translation.ts`
-   说「按建议」我就按此执行 G2.3（冻结）和 G2.4（下线候选）。
+4. ~~G2.2 逐组决定~~ 用户决定**「按建议」**（2026-12-10），已执行：冻结 103 个文件（登记 `03-architecture/frozen-legacy.json`）；下线 LangGraph 与 12 个死文件；并入（内核 → kernel、RSS/Zep → content-library、v2.0 专家剩余 → kernel/expert-library）是搬目录，归 G5.2。详见日志。
+
 
 ## Goals
 
@@ -34,10 +29,10 @@
 | G1.4 仓库垃圾清理 🧑 | ✅（l 行除外） | (本次提交) | 用户确认「按建议」（2026-12-09）。删 68 个文件：16 个 `.bak`、`_deploy-backup-*`、5 个 zip、patch、`dashboard/`+`server.js`、`.playwright-mcp/`、`screenshots/`、`.claude` 的 lock 与 worktrees、根目录 11 个一次性脚本；另删 `api/ecosystem.config.cjs`（根目录那份才是被用的，且已可移植）。归档：`docs-site/` → `07-archive/docs-site-v3`，14 个 seed/update 脚本 → `07-archive/one-off-scripts/`。修：`start-dev.sh` 改用脚本自身目录；`.gitignore` 去掉 `test-*.ts`（它藏了 4 个已跟踪的脚本），加 `.playwright-mcp/`、`.claude/worktrees/`、`.claude/*.lock` |
 | G1.5 死依赖与死代码 | ✅ | (本次提交) | 移除 `bullmq`、`ioredis`、`winston`、`ts-node`（depcheck + grep 复核）。`.bak` 16 个全部有对应正式文件，删除放在 G1.4 清单里一起确认 |
 | G2.1 遗留清单与引用图 | ✅ | (本次提交) | 脚本 `api/scripts/audit/legacy-inventory.ts` → `03-architecture/legacy-inventory.md`。覆盖 routes 40 个文件 / 400 条（不含 modules）、services 104、agents 8、前端页面 135（39 个未挂 App.tsx）。按 13 个功能组给建议。**整体近 90 天提交为 0**——旧壳 7 个月没动。疑似死代码 8 个（3 个是 barrel index，另 5 个见清单） | 输出 `03-architecture/legacy-inventory.md` |
-| G2.2 逐组决定 🧑 | ⬜ | | 与 ADR-006 P5.5 合并 |
+| G2.2 逐组决定 🧑 | ✅ 用户「按建议」 | | 冻结：App 4 生产流水线、v3.4、v4.0–v4.5、v2.2、v5.x（并入 App 4）、LLM 与配置、v1 契约、未归类旧壳。并入：内核 4 个路由文件 → kernel；RSS/public-api、Zep → content-library；v2.0 专家剩余 19 文件 → kernel / expert-library。下线：LangGraph、疑似死代码。并入组的搬迁放 G5.2 |
 | G2.4a 专家组并入 expert-library | ✅ | (本次提交) | 新增 `modules/expert-library/legacyRoles.ts`（角色常量、`legacyRowToProfile`、`listExpertsByRole`、`insertLegacyProfile`），全部经 `index.ts` 导出；`GET /expert-library/experts?role=reader_rep` 按 `display_metadata.role` 筛。消费者切换：`agents/blueTeam.ts` 评审员名单改读模块（经 index，不再 import 模块内部文件）；`ReviewConfigPanel` 读 `role=reader_rep`；`pages/Experts.tsx` 与 `/api/v1/experts` 删除（增删改查由 ExpertLibrary / ExpertAdmin 页承担）。`db/connection.ts` 不再往 `expert_library` 播 4 个默认评审员。迁移脚本 `scripts/migrate-legacy-experts.ts`（默认 dry-run，`--apply` 写，`ON CONFLICT DO NOTHING` 幂等）把 `experts`（2 行）+ `expert_library`（4 行种子）并入 `expert_profiles`，本地库实跑两次：第一次插入 6、第二次跳过 6。旧表不删。测试 `tests/unit/expert-library-legacy-merge.test.ts` 8 例；`tests/unit` 204 文件 / 1523 用例全绿；api、webapp tsc 通过 |
-| G2.3 冻结执行 | ⬜ | | 新增 `frozen-legacy.test.ts` |
-| G2.4 下线执行 🧑 | ⬜ | | 数据表不删 |
+| G2.3 冻结执行 | ✅ | (本次提交) | 没有逐个文件加 `@frozen` 头，改为登记制：清单脚本生成 `03-architecture/frozen-legacy.json`（冻结文件 → 非空非注释行数上限、并入待搬文件、modules/kernel 对冻结文件的 import 基线 10 条）。守卫 `tests/unit/architecture/frozen-legacy.test.ts` 四条：旧壳不能有未登记文件、登记只在 routes/services/agents、行数不超基线、模块 import 只减不增。导航里「LangGraph任务」一项随 G2.4 去掉 |
+| G2.4 下线执行 🧑 | ✅ | (本次提交) | 用户确认（2026-12-10）。删 35 个文件：LangGraph 全部（`src/langgraph/`、`routes/langgraph.ts`、`@langchain/*` 3 个依赖、前端 2 页 + `lg-task-detail/` 7 个 tab、`GraphVisualization.tsx`、`api/langgraph.ts`、路由与导航）；疑似死代码 12 个（原 8 个：`services/ai/index`、`assets-ai/index`、`agents/index`、`assetLibrary`、`finalizeTask`、`htmlRenderer`、`meetingClassifier`、`translation`；barrel 删掉后暴露 3 个：`services/ai/cache`、`services/ai/prompts-v2`、`agents/writer`）；另删只被死代码引用的 `src/index.ts`（无人 import 的总 barrel）、`src/pipeline/orchestrator.ts`、`src/demo.ts`（`pnpm demo`）。测试：删 `meeting-classifier.test.ts`，`multi-language-support.test.ts` 去掉 `translateRSSItem` 两例保留 `TranslationService` 三例。**数据表一个没删**（`draft_annotations`、langgraph checkpoints 等留在库里）。路由 788 → 779 |
 | G3.1 迁移来源盘点 | ⬜ | | 输出 `database/MIGRATIONS.md` |
 | G3.2 单一 runner 与账本表 🗄 | ⬜ | | 迁移 `053-kernel-migrations.sql` |
 | G3.3 模块迁移纳入账本 🗄 | ⬜ | | |
@@ -51,6 +46,12 @@
 | G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
 
 ## 日志
+
+### 2026-12-10 · 冻结与下线（G2.2 / G2.3 / G2.4）
+
+- Phase 2 收口。用户对剩余 12 组说「按建议」。执行时偏离计划两处，都是为少碰文件：冻结用登记制而不是给 60 个文件加头（见 G2.3 行）；并入组不现在搬目录——那是纯移动、改动面大，放 Phase 5 的 G5.2 和其它搬迁一起做。
+- 下线的判据仍是「无人 import」。barrel（`index.ts`）删掉后才看得见后面的 `ai/cache`、`ai/prompts-v2`、`agents/writer`，所以疑似死代码从 8 个变 11 个，一起删了。`src/index.ts`、`src/pipeline/orchestrator.ts`、`src/demo.ts` 不在 routes/services/agents 三个目录里，清单脚本之前没扫到，这次 tsc 报错才发现——清单脚本的扫描范围以后要加上 `src/` 顶层的散文件。
+- 清单脚本现在按组带处置（冻结 / 并入 / 下线），`legacy-inventory.md` 的「建议」列改叫处置；疑似死代码 0 个。
 
 ### 2026-12-10 · 专家组并入（G2.4a）
 
