@@ -980,6 +980,13 @@
   cursor: pointer;
 }
 
+/* 桌面折叠开关（«/»）：与抽屉汉堡同款外观，但桌面必须可见。
+   .kb-menu-btn 顶层是 display:none，只有 ≤860px 的媒体查询里才显示，
+   所以折叠开关要单独一个类把 display 打开；必须排在 .kb-menu-btn 之后（同特异度后者胜）。 */
+.kb-rail-toggle {
+  display: inline-flex;
+}
+
 .kb-scrim {
   display: none;
 }
