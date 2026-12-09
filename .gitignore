@@ -45,7 +45,6 @@ author_sync.sql
 Thumbs.db
 
 # Test files
-test-*.ts
 test-*.js
 test-*.mjs
 
@@ -76,3 +75,8 @@ data/content-wiki/
 uploads/
 api/uploads/
 deploy/backup/
+
+# 工具私有状态（ADR-007 G1.4）
+.playwright-mcp/
+.claude/worktrees/
+.claude/*.lock

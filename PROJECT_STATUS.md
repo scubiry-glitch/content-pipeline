@@ -12,7 +12,8 @@
 | 线 | 计划 | 进度 | 当前 | 下一个 |
 |---|---|---|---|---|
 | 产品主线 | [ADR-006](03-architecture/ADR/006-execution-plan.md) | [进度](03-architecture/ADR/006-execution-progress.md) | Phase 5 | 待用户：P1.9 L2 抽样、P3.4 规划页实际使用、P5.4 连续 3 天 QC 记录；P5.5 旧引擎退役待确认 |
-| 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | Phase 1 | 等待用户：G1.4 垃圾清单逐行确认 |
+| 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | Phase 1 | ✅ 收口（仅 `scripts/` 17 个运维脚本待逐个确认去留） |
+| Phase 2 | G2.1 v1 遗留分组盘点（只读） |
 | 租户隔离 | [隔离线](03-architecture/ADR/006-tenancy-track.md) | 同 ADR-006 进度文件 | 未开始 | T1；**第二个真实用户 / 私有部署之前必须完成** |
 
 每完成一个 ADR-007 Phase，回到 ADR-006 推进一个待办 goal。
@@ -38,6 +39,7 @@
 | 集成测试 | ✅ 只认 `TEST_DATABASE_URL`，与单元测试分开（ADR-007 G0.3）；Docker 脚本未在有 Docker 的机器上实测 |
 | 租户隔离 | ❌ 应用以超级用户连库，RLS 被绕过，70 张表有缺口 |
 | 私有数据 | ✅ 不再跟踪（ADR-007 G1.3，5,958 个文件出库，本地保留）；远端历史仍在，是否重写待定 |
+| 仓库卫生 | ✅ 备份/压缩包/一次性脚本/浏览器产物已清（ADR-007 G1.4），依赖已瘦身（G1.5）；`scripts/` 17 个运维脚本待逐个确认 |
 | 未认证路由 | ✅ 793 条中 18 条公开（均为登记在案的入口/只读 API），其余需登录（[盘点](03-architecture/route-auth-inventory.md)） |
 | 规模 | api 17.2 万行，webapp 14.9 万行；49 个文件超 400 行 |
 
@@ -49,8 +51,8 @@
 2. ADR-006：是否实际使用规划页一周并记录用时（P3.4）。
 3. ADR-007：复核 `/api/v3` 作为公开只读 API 是否成立（G1.2 已按公开处理）。
 4. ADR-007：是否冻结新功能，直到主链路被真实使用。
-5. ADR-007：G1.4 仓库垃圾清单逐行确认（14 行，进度文件「待用户决定」第 3 条）。
-6. ADR-007：是否重写 git 历史，清掉已出库的 wiki、上传文件和 `deploy/backup/` 的数据库导出（基线已清零）。
+5. ADR-007：`scripts/` 下 17 个运维脚本是否还在跑（进度文件「待用户决定」第 3 条 l 行）。
+6. ADR-007：不重写 git 历史（已决定）→ 远端历史含已出库的 wiki 与数据库导出，仓库只对本人开放。
 
 ---
 *维护：Phase 完成或状态变化时更新。*
