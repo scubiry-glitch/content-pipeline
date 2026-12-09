@@ -3,13 +3,12 @@
 // 点击跳转到 Project Atlas 子房间 /ceo/internal/ceo/compass/atlas
 
 import { useNavigate } from 'react-router-dom';
-import { ATLAS_STATS } from './_compassFixtures';
 
 interface Props {
-  stats?: { active: number; danger: number; warn: number; healthy: number };
+  stats: { active: number; danger: number; warn: number; healthy: number };
 }
 
-export function ProjectAtlasCard({ stats = ATLAS_STATS }: Props) {
+export function ProjectAtlasCard({ stats }: Props) {
   const navigate = useNavigate();
   return (
     <a

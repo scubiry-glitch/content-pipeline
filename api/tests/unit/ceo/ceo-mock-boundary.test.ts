@@ -1,5 +1,5 @@
 // CEO 生产壳不得存在 Mock 假信号通道
-// Relates: ADR-006 CEO 信噪比审计 · 第 5 节（A 移除生产入口 + C 边界守卫）
+// Relates: ADR-006 CEO 信噪比审计 · 第 5 节（A 移除生产入口 + C 边界守卫 + B 删除演示数据）
 //
 // 背景：`WorldShell` 曾常驻挂载 `prototype/meeting/_mockToggle` 的 Provider 与开关条，
 // 真实用户可以用右下角圆点、Alt+M 或 localStorage 键 `meeting-proto.forceMock`
@@ -8,7 +8,7 @@
 // 守卫放在 api 的 tests/unit 里，因为 CI 只跑 `vitest run tests/unit`，
 // 而 webapp/tests 目前没有可用的运行基线。
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -84,16 +84,32 @@ describe('CEO 生产壳 · Mock 假信号通道', () => {
     expect(hits, hits.join('\n')).toEqual([]);
   });
 
-  it('CEO 侧 useForceMock 恒为 false（演示数据删除前保持死代码）', () => {
-    const src = code(SHIM);
-    expect(src).toMatch(/export function useForceMock\(\)\s*:\s*boolean\s*\{\s*return false;\s*\}/);
-    expect(src, 'shim 不得再读上下文、本地存储或键盘事件').not.toMatch(/localStorage|useContext|addEventListener/);
+  it('apps/ceo/** 已无 forceMock 分支与 useForceMock 引用', () => {
+    const hits = CEO_FILES.filter((f) => /useForceMock|forceMock/.test(code(f))).map(rel);
+    expect(hits, `仍有房间组件保留演示数据分支:\n${hits.join('\n')}`).toEqual([]);
+    expect(existsSync(SHIM), 'apps/ceo/shared/useForceMock.ts 应随演示数据一起删除').toBe(false);
+  });
 
-    const importers = CEO_FILES.filter((f) => f !== SHIM && /useForceMock/.test(code(f)));
-    expect(importers.length, '仍有房间组件保留 forceMock 分支').toBeGreaterThan(0);
-    for (const f of importers) {
-      const specs = importSpecifiers(read(f)).filter((s) => s.endsWith('shared/useForceMock'));
-      expect(specs.length, `${rel(f)} 必须从 apps/ceo/shared/useForceMock 导入`).toBeGreaterThan(0);
+  it('apps/ceo/** 不得 import 演示数据模块', () => {
+    const offenders: string[] = [];
+    for (const f of CEO_FILES) {
+      for (const spec of importSpecifiers(read(f))) {
+        const base = spec.split('/').pop() ?? '';
+        if (/fixtures?(\.[jt]sx?)?$/i.test(base)) offenders.push(`${rel(f)} → ${spec}`);
+      }
     }
+    expect(offenders, `CEO 生产代码仍引用演示数据:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('apps/ceo/** 下不得存在 fixture 文件', () => {
+    const files = walk(CEO_DIR)
+      .filter((p) => /fixtures?\.[jt]sx?$/i.test(p))
+      .map(rel);
+    expect(files, files.join('\n')).toEqual([]);
+  });
+
+  it('apps/ceo/** 不得再标注演示数据', () => {
+    const hits = CEO_FILES.filter((f) => /FIXTURE|演示数据|示例数据/.test(code(f))).map(rel);
+    expect(hits, hits.join('\n')).toEqual([]);
   });
 });

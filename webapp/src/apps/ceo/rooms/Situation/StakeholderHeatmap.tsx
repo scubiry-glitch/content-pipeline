@@ -1,14 +1,34 @@
 // Situation · ① 利益相关方热力图
 // 数据源: /api/v1/ceo/situation/stakeholders → items: [{id, name, kind, heat, signals_30d_count, last_signal_summary, ...}]
-// fallback: forceMock=true 或 API 空时, 用 _situationFixtures.HEATMAP_NODES + STAKEHOLDERS
+// 数据源: /api/v1/ceo/situation/stakeholders → items: [{id, name, kind, heat, signals_30d_count, last_signal_summary, ...}]
 
 import { EmptyHint } from '../_shared/DataState';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { HEATMAP_NODES, STAKEHOLDERS, type StakeholderNode, type StakeholderRow } from './_situationFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../shared/useForceMock';
+
+interface StakeholderNode {
+  id: string;
+  name: string;
+  cx: number;
+  cy: number;
+  r: number;
+  fill: string;
+  stroke: string;
+  arrow: string;
+  arrowColor: string;
+}
+
+interface StakeholderRow {
+  name: string;
+  scope: string;
+  temp: string;
+  text: string;
+  hot?: boolean;
+  warm?: boolean;
+  calm?: boolean;
+}
 
 interface ApiStakeholder {
   id: string;
@@ -143,7 +163,6 @@ function makeRows(items: ApiStakeholder[]): RichStakeholderRow[] {
 
 export function StakeholderHeatmap({ onChanged }: { onChanged?: () => void } = {}) {
   const navigate = useNavigate();
-  const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiStakeholder[] | null>(null);
@@ -157,13 +176,12 @@ export function StakeholderHeatmap({ onChanged }: { onChanged?: () => void } = {
   const [msg, setMsg] = useState<string | null>(null);
 
   const loadStakeholders = useCallback(() => {
-    if (forceMock) return;
     fetch(`/api/v1/ceo/situation/stakeholders${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
       .then((d) => setItems((d?.items as ApiStakeholder[]) ?? []))
       .catch(() => setItems([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   useEffect(() => {
     loadStakeholders();
@@ -248,12 +266,11 @@ export function StakeholderHeatmap({ onChanged }: { onChanged?: () => void } = {
   };
 
   const { nodes, rows } = useMemo(() => {
-    if (forceMock || !items) return { nodes: HEATMAP_NODES, rows: STAKEHOLDERS as RichStakeholderRow[] };
-    if (items.length === 0) return { nodes: HEATMAP_NODES, rows: STAKEHOLDERS as RichStakeholderRow[] };
+    if (!items) return { nodes: [] as StakeholderNode[], rows: [] as RichStakeholderRow[] };
     return { nodes: placeNodes(items.slice(0, 8)), rows: makeRows(items) };
-  }, [forceMock, items]);
+  }, [items]);
 
-  const manageToolbar = !forceMock && (
+  const manageToolbar = (
     <div style={{ marginBottom: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
         <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(253,243,212,0.5)' }}>
@@ -357,7 +374,7 @@ export function StakeholderHeatmap({ onChanged }: { onChanged?: () => void } = {
     </div>
   );
 
-  if (!forceMock && (!items || items.length === 0)) {
+  if (!items || items.length === 0) {
     return (
       <div>
         {manageToolbar}

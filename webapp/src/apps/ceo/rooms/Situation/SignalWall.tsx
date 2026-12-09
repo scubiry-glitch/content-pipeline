@@ -1,14 +1,11 @@
 // Situation · ② 外部信号墙
 // 数据源: /api/v1/ceo/situation/signals → items: [{stakeholder_name, signal_text, sentiment, captured_at, kind}]
-// fallback: forceMock=true 或 API 空时, 用 _situationFixtures.SIGNALS
 
 import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { SIGNALS, type SignalCard } from './_situationFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../shared/useForceMock';
 
 interface ApiSignal {
   id: string;
@@ -24,8 +21,16 @@ interface ApiSignal {
   source_type?: 'ceo_signal' | 'kb';
 }
 
-interface RichSignalCard extends SignalCard {
-  sourceType?: 'ceo_signal' | 'kb';
+interface SignalCard {
+  source: string;
+  date: string;
+  text: string;
+  tag: string;
+  impact: string;
+  tone: 'pos' | 'neg' | 'warn' | 'neutral';
+}
+
+interface RichSignalCard extends SignalCard {  sourceType?: 'ceo_signal' | 'kb';
   refAssetId?: string | null;
   assetTitle?: string | null;
 }
@@ -69,13 +74,11 @@ function adapt(items: ApiSignal[]): RichSignalCard[] {
 
 export function SignalWall() {
   const navigate = useNavigate();
-  const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiSignal[] | null>(null);
 
   useEffect(() => {
-    if (forceMock) return;
     let cancelled = false;
     fetch(`/api/v1/ceo/situation/signals${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
@@ -83,15 +86,14 @@ export function SignalWall() {
       .catch(() => { if (!cancelled) setItems([]); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   const cards = useMemo(() => {
-    if (forceMock || !items) return SIGNALS as RichSignalCard[];
-    if (items.length === 0) return SIGNALS as RichSignalCard[];
+    if (!items) return [];
     return adapt(items);
-  }, [forceMock, items]);
+  }, [items]);
 
-  if (!forceMock && (!items || items.length === 0)) {
+  if (!items || items.length === 0) {
     return <EmptyHint>{items ? '暂无外部信号 · 尚未接入真实信号源' : '加载中…'}</EmptyHint>;
   }
   return (

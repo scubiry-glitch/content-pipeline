@@ -1,8 +1,6 @@
 // War Room · ③ 冲突温度计
 // 来源: 07-archive/会议纪要 (20260501)/war-room.html .thermo-row
 
-import { CONFLICT } from './_warRoomFixtures';
-import { useForceMock } from '../../shared/useForceMock';
 import { EmptyHint } from '../_shared/DataState';
 
 interface Props {
@@ -16,18 +14,17 @@ interface Props {
 }
 
 export function ConflictThermo(props: Props = {}) {
-  const forceMock = useForceMock();
-  if (!forceMock && props.total == null) {
+  if (props.total == null) {
     return <EmptyHint>加载中…</EmptyHint>;
   }
-  if (!forceMock && props.total === 0) {
+  if (props.total === 0) {
     return <EmptyHint>近 4 周没有记录到分歧或沉默信号</EmptyHint>;
   }
-  const total = props.total ?? CONFLICT.total;
-  const build = props.build ?? CONFLICT.build;
-  const destructive = props.destructive ?? CONFLICT.destructive;
-  const silent = props.silent ?? CONFLICT.silent;
-  const verdict = props.verdict ?? CONFLICT.verdict;
+  const total = props.total;
+  const build = props.build ?? 0;
+  const destructive = props.destructive ?? 0;
+  const silent = props.silent ?? 0;
+  const verdict = props.verdict ?? '';
   const temp = props.temp ?? (total > 0 ? build / total : 0);
   const pct = Math.round(temp * 100);
 

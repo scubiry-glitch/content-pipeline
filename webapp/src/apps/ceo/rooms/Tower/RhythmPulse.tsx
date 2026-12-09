@@ -1,35 +1,30 @@
 // Tower · ④ 节奏脉搏 (8 周双折线)
 // 数据源: /api/v1/ceo/tower/pulse?weeks=8 → weeks: [{weekStart, mainHours, firefightingHours}], planLine
-// fallback: forceMock=true 或 API 空时, 用 _towerFixtures.PULSE_WEEKS
 
 import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
-import { PULSE_WEEKS } from './_towerFixtures';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { useForceMock } from '../../shared/useForceMock';
 
 interface PulseApi {
   weeks: Array<{ weekStart: string; mainHours: number; firefightingHours: number }>;
   planLine: number;
 }
 
-/** 把 hours 数组映射到 SVG 的 y 坐标 (越小越靠上). y 范围 [10, 130]. */
+/** 把 hours 数组映射到 SVG 的 y 坐标 (越小越靠上). y 范围 [30, 130]. */
 function hoursToY(h: number, maxH: number): number {
   if (maxH <= 0) return 70;
-  // 110h 对齐 fixture 顶部 (y=30 区间), 0h → y=130
+  // 归一化到 y∈[30,130]; 0h → y=130
   const norm = Math.min(1, Math.max(0, h / maxH));
   return Math.round(130 - norm * 100);
 }
 
 export function RhythmPulse() {
-  const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [api, setApi] = useState<PulseApi | null>(null);
 
   useEffect(() => {
-    if (forceMock) return;
     let cancelled = false;
     // 后端 weeks 参数缺省 = 8, 不传以兼容 buildScopeQuery 只生成 ? 前缀
     fetch(`/api/v1/ceo/tower/pulse${buildScopeQuery(scopeIds)}`)
@@ -38,33 +33,20 @@ export function RhythmPulse() {
       .catch(() => { if (!cancelled) setApi({ weeks: [] } as unknown as PulseApi); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   const view = useMemo(() => {
     const xs = [20, 65, 110, 155, 200, 245, 290, 335];
-    const useFallback = forceMock || !api || !api.weeks || api.weeks.length === 0;
-
-    if (useFallback) {
-      return {
-        xs,
-        mainPoints: PULSE_WEEKS.main.map((y, i) => `${xs[i]},${y}`).join(' '),
-        firePoints: PULSE_WEEKS.firefighting.map((y, i) => `${xs[i]},${y}`).join(' '),
-        planY: PULSE_WEEKS.plan,
-        lastMainY: PULSE_WEEKS.main[7],
-        lastFireY: PULSE_WEEKS.firefighting[7],
-        warning: '战略主线本周飙升,但救火也在升 — 总工时 +12h,精力账户在透支。',
-        planLabel: 'PLAN 20h',
-      };
-    }
+    const weeks = api?.weeks ?? [];
 
     // 取最后 8 周; 如果不足 8 周, 前面补空 (空 = y=130 即底部)
-    const last8 = api.weeks.slice(-8);
+    const last8 = weeks.slice(-8);
     const padN = 8 - last8.length;
     const main = [...Array(padN).fill(0), ...last8.map((w) => w.mainHours)];
     const fire = [...Array(padN).fill(0), ...last8.map((w) => w.firefightingHours)];
     const allH = [...main, ...fire];
     const maxH = Math.max(20, ...allH);
-    const planLine = api.planLine ?? 20;
+    const planLine = api?.planLine ?? 20;
 
     const lastMainH = main[7] ?? 0;
     const lastFireH = fire[7] ?? 0;
@@ -94,9 +76,9 @@ export function RhythmPulse() {
       warning,
       planLabel: `PLAN ${planLine}h`,
     };
-  }, [forceMock, api]);
+  }, [api]);
 
-  if (!forceMock && (!api || !api.weeks || api.weeks.length === 0)) {
+  if (!api || !api.weeks || api.weeks.length === 0) {
     return <EmptyHint>{api ? '近 8 周没有注意力分配记录' : '加载中…'}</EmptyHint>;
   }
 

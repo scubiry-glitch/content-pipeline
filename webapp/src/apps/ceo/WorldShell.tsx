@@ -11,7 +11,7 @@ import { PersonDrawer } from './shared/PersonDrawer';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { WorkspacePill } from '../../components/WorkspacePill';
 import { CeoDirtyBar } from './shared/CeoDirtyBar';
-// 生产壳不提供 Mock 开关：CEO 各房间的 forceMock 分支恒为 false（见 shared/useForceMock）。
+// 生产壳只渲染真实 API 数据：房间面板无数据时显示空态，不存在演示数据分支。
 
 type Mode = 'external' | 'internal';
 type ExtTab = 'meetings' | 'library';

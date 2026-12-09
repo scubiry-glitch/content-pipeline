@@ -10,11 +10,9 @@ import { RhythmPulse } from './RhythmPulse';
 import { DeficitAlert } from './DeficitAlert';
 import { RhythmsTabs } from './RhythmsTabs';
 import { DelayShape } from './DelayShape';
-import { BLOCKERS, POST_MEETING } from './_towerFixtures';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
-import { useForceMock } from '../../shared/useForceMock';
+import { EmptyHint, FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
 import { timePanelsEnabled, visiblePanels } from '../_shared/roomPanels';
 
 interface DashboardData {
@@ -30,30 +28,31 @@ interface PostMeetingApi {
 
 export function Tower() {
   const navigate = useNavigate();
-  const forceMock = useForceMock();
   // P1 去伪：透支预警依赖日历（无来源）默认隐藏；编号按可见面板重排
-  const showTime = timePanelsEnabled(import.meta.env, forceMock);
+  const showTime = timePanelsEnabled(import.meta.env);
   const mark = Object.fromEntries(visiblePanels([
     { key: 'kanban', title: '' }, { key: 'blocker', title: '' }, { key: 'post', title: '' },
     { key: 'pulse', title: '' }, { key: 'deficit', title: '', time: true }, { key: 'rhythms', title: '' },
   ], showTime).map((x) => [x.key, x.mark])) as Record<string, string | undefined>;
   const [dash, setDash] = useState<DashboardData | null>(null);
   const [postMeeting, setPostMeeting] = useState<PostMeetingApi | null>(null);
+  // 区分「加载中 / 查询失败 / 有数据」，不再用演示数据顶替
+  const [postMeetingState, setPostMeetingState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
 
   const loadTower = useCallback(() => {
-    if (forceMock) return;
     const q = buildScopeQuery(scopeIds);
     Promise.all([
       fetch(`/api/v1/ceo/tower/dashboard${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch(`/api/v1/ceo/tower/post-meeting${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]).then(([d, pm]) => {
       if (d) setDash(d);
-      if (pm) setPostMeeting(pm as PostMeetingApi);
-    }).catch(() => {});
+      setPostMeeting(pm as PostMeetingApi | null);
+      setPostMeetingState(pm ? 'ready' : 'failed');
+    }).catch(() => setPostMeetingState('failed'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock]);
+  }, [scopeKey]);
 
   useEffect(() => {
     loadTower();
@@ -200,12 +199,12 @@ export function Tower() {
             <CommitmentKanban onChanged={loadTower} />
           </Block>
 
-          <Block num={`${mark.blocker} blocker radar`} title="卡点雷达 · 超期/无人接" meta={`${(dash?.topBlockers.length ?? (forceMock ? BLOCKERS.length : 0))} 个红点`}>
-            <BlockerList items={dash?.topBlockers ?? (forceMock ? BLOCKERS.map((b) => ({ name: b.name, days: parseInt(b.days), text: b.text, warn: !!b.warn })) : [])} />
+          <Block num={`${mark.blocker} blocker radar`} title="卡点雷达 · 超期/无人接" meta={`${dash?.topBlockers.length ?? 0} 个红点`}>
+            <BlockerList items={dash?.topBlockers ?? []} />
           </Block>
 
-          <Block num={`${mark.post} post-meeting card`} title="会后 10 分钟卡 · 上次未关闭项" meta={postMeeting?.last_meeting?.title ?? (forceMock ? POST_MEETING.title : '近期无会议')}>
-            <PostMeetingCard api={postMeeting} forceMock={forceMock} />
+          <Block num={`${mark.post} post-meeting card`} title="会后 10 分钟卡 · 上次未关闭项" meta={postMeeting?.last_meeting?.title ?? '近期无会议'}>
+            <PostMeetingCard api={postMeeting} state={postMeetingState} />
           </Block>
 
           <Block num={`${mark.pulse} rhythm pulse`} title="节奏脉搏 · 这周对吗" meta="滚动 8 周">
@@ -284,64 +283,39 @@ interface PostMeetingApi {
   unresolved_items: Array<{ id: string; what: string; raised_by: string | null; owner_name: string | null; since_days: number }>;
 }
 
-function PostMeetingCard({ api, forceMock }: { api: PostMeetingApi | null; forceMock: boolean }) {
-  // 有 API 数据走 API; 否则 forceMock 时用 fixture, 真空状态时显示空提示
-  if (!forceMock && api) {
-    const meeting = api.last_meeting;
-    const items = api.unresolved_items ?? [];
-    if (!meeting) {
-      return <div style={{ fontSize: 12, color: 'rgba(232,239,242,0.45)', padding: '12px', fontStyle: 'italic' }}>近 30 天无录入会议</div>;
-    }
-    return (
-      <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(232,239,242,0.5)', padding: '6px 0', borderBottom: '1px solid rgba(95,163,158,0.18)', marginBottom: 10 }}>
-          <span>
-            <b style={{ color: '#5FA39E' }}>{meeting.title}</b> · {meeting.date?.slice(5, 10)} · {meeting.duration_min ?? '?'} min
-          </span>
-          <span>{items.length} 项未闭</span>
-        </div>
-        {items.length === 0 && <div style={{ fontSize: 12, color: 'rgba(232,239,242,0.45)', fontStyle: 'italic' }}>无未关闭项</div>}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {items.slice(0, 5).map((it) => {
-            const due = it.since_days >= 7;
-            return (
-              <div key={it.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 0', fontSize: 12.5, color: 'rgba(232,239,242,0.85)' }}>
-                <span style={{ width: 12, height: 12, marginTop: 3, borderRadius: 3, border: due ? '1.5px solid #C49B4D' : '1.5px solid rgba(95,163,158,0.4)', flexShrink: 0 }} />
-                <div style={{ flex: 1, lineHeight: 1.5 }}>
-                  {it.what}
-                  <div style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: due ? '#C49B4D' : 'rgba(232,239,242,0.5)', marginTop: 2, letterSpacing: 0.2 }}>
-                    RSP: {it.owner_name ?? it.raised_by ?? '?'} · {it.since_days} 天前
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
+function PostMeetingCard({ api, state }: { api: PostMeetingApi | null; state: 'loading' | 'ready' | 'failed' }) {
+  if (state === 'loading') return <EmptyHint>加载中…</EmptyHint>;
+  if (state === 'failed' || !api) return <EmptyHint>会后 10 分钟卡查询失败，请稍后重试</EmptyHint>;
 
-  // forceMock 路径
+  const meeting = api.last_meeting;
+  const items = api.unresolved_items ?? [];
+  if (!meeting) {
+    return <EmptyHint>近 30 天无录入会议</EmptyHint>;
+  }
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(232,239,242,0.5)', padding: '6px 0', borderBottom: '1px solid rgba(95,163,158,0.18)', marginBottom: 10 }}>
         <span>
-          <b style={{ color: '#5FA39E' }}>{POST_MEETING.title}</b> · {POST_MEETING.date} · {POST_MEETING.duration}
+          <b style={{ color: '#5FA39E' }}>{meeting.title}</b> · {meeting.date?.slice(5, 10)} · {meeting.duration_min ?? '?'} min
         </span>
-        <span>{POST_MEETING.meta}</span>
+        <span>{items.length} 项未闭</span>
       </div>
+      {items.length === 0 && <div style={{ fontSize: 12, color: 'rgba(232,239,242,0.45)', fontStyle: 'italic' }}>无未关闭项</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {POST_MEETING.items.map((it, i) => (
-          <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 0', fontSize: 12.5, color: 'rgba(232,239,242,0.85)' }}>
-            <span style={{ width: 12, height: 12, marginTop: 3, borderRadius: 3, border: it.due ? '1.5px solid #C49B4D' : '1.5px solid rgba(95,163,158,0.4)', flexShrink: 0 }} />
-            <div style={{ flex: 1, lineHeight: 1.5 }}>
-              {it.text}
-              <div style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: it.due ? '#C49B4D' : 'rgba(232,239,242,0.5)', marginTop: 2, letterSpacing: 0.2 }}>
-                {it.who}
+        {items.slice(0, 5).map((it) => {
+          const due = it.since_days >= 7;
+          return (
+            <div key={it.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 0', fontSize: 12.5, color: 'rgba(232,239,242,0.85)' }}>
+              <span style={{ width: 12, height: 12, marginTop: 3, borderRadius: 3, border: due ? '1.5px solid #C49B4D' : '1.5px solid rgba(95,163,158,0.4)', flexShrink: 0 }} />
+              <div style={{ flex: 1, lineHeight: 1.5 }}>
+                {it.what}
+                <div style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: due ? '#C49B4D' : 'rgba(232,239,242,0.5)', marginTop: 2, letterSpacing: 0.2 }}>
+                  RSP: {it.owner_name ?? it.raised_by ?? '?'} · {it.since_days} 天前
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

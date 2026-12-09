@@ -2,9 +2,7 @@
 // 移除了写死的 PE 基金 5 维示意多边形，改用真实按董事聚合的关切分布条，并打通董事 CRUD 与关切闭环。
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { DIRECTOR_CARDS, type DirectorCard } from './_boardroomFixtures';
 import { EmptyHint } from '../_shared/DataState';
-import { useForceMock } from '../../shared/useForceMock';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
 
@@ -40,7 +38,6 @@ interface RadarGroup {
 }
 
 interface Props {
-  cards?: DirectorCard[];
   onChanged?: () => void;
 }
 
@@ -82,8 +79,7 @@ function adaptToGroups(items: ApiConcern[]): RadarGroup[] {
   return groups.slice(0, 8);
 }
 
-export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
-  const forceMock = useForceMock();
+export function ConcernsRadar({ onChanged }: Props) {
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiConcern[] | null>(null);
@@ -100,7 +96,6 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    if (forceMock || (propCards && propCards.length > 0)) return;
     const baseQ = buildScopeQuery(scopeIds);
     const sep = baseQ ? '&' : '?';
     const resParam = includeResolved ? `${sep}includeResolved=1` : '';
@@ -113,7 +108,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       setDirectors(Array.isArray(dData?.items) ? (dData.items as DirectorItem[]) : []);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, forceMock, propCards, includeResolved]);
+  }, [scopeKey, includeResolved]);
 
   useEffect(() => {
     load();
@@ -195,94 +190,64 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
   };
 
   const groups = useMemo<RadarGroup[]>(() => {
-    if (propCards && propCards.length > 0) {
-      return propCards.map((c, i) => ({
-        directorId: `prop-${i}`,
-        name: c.name,
-        role: c.role,
-        topConcernId: '',
-        topStatus: c.calm ? 'answered' : 'pending',
-        pendingCount: c.calm ? 0 : 1,
-        totalRaised: 1,
-        topic: c.text,
-        warn: Boolean(c.warn),
-        calm: Boolean(c.calm),
-      }));
-    }
-    if (forceMock) {
-      return DIRECTOR_CARDS.map((c, i) => ({
-        directorId: `mock-${i}`,
-        name: c.name,
-        role: c.role,
-        topConcernId: '',
-        topStatus: c.calm ? 'answered' : 'pending',
-        pendingCount: c.calm ? 0 : 2,
-        totalRaised: 2,
-        topic: c.text,
-        warn: Boolean(c.warn),
-        calm: Boolean(c.calm),
-      }));
-    }
     if (!items || items.length === 0) return [];
     return adaptToGroups(items);
-  }, [propCards, forceMock, items]);
+  }, [items]);
 
   const maxCount = Math.max(1, ...groups.map((g) => g.pendingCount || g.totalRaised));
 
   return (
     <div>
       {/* 顶部控制栏：待回应/全部切换 + 董事名单维护 */}
-      {!forceMock && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 11.5 }}>
-            <button
-              type="button"
-              onClick={() => setIncludeResolved(false)}
-              style={{
-                padding: '3px 9px',
-                borderRadius: 4,
-                border: `1px solid ${!includeResolved ? '#D4A84B' : 'rgba(212,168,75,0.25)'}`,
-                background: !includeResolved ? 'rgba(212,168,75,0.18)' : 'transparent',
-                color: '#F0E8D6',
-                fontSize: 11,
-                cursor: 'pointer',
-              }}
-            >
-              待回应 ({counts.pending})
-            </button>
-            <button
-              type="button"
-              onClick={() => setIncludeResolved(true)}
-              style={{
-                padding: '3px 9px',
-                borderRadius: 4,
-                border: `1px solid ${includeResolved ? '#D4A84B' : 'rgba(212,168,75,0.25)'}`,
-                background: includeResolved ? 'rgba(212,168,75,0.18)' : 'transparent',
-                color: 'rgba(240,232,214,0.8)',
-                fontSize: 11,
-                cursor: 'pointer',
-              }}
-            >
-              全部 (已回应 {counts.answered} · 归档 {counts.superseded})
-            </button>
-          </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 11.5 }}>
           <button
             type="button"
-            onClick={() => setManagerOpen((v) => !v)}
+            onClick={() => setIncludeResolved(false)}
             style={{
-              padding: '3px 10px',
+              padding: '3px 9px',
               borderRadius: 4,
-              border: '1px solid rgba(212,168,75,0.45)',
-              background: managerOpen ? 'rgba(212,168,75,0.22)' : 'transparent',
-              color: '#D4A84B',
+              border: `1px solid ${!includeResolved ? '#D4A84B' : 'rgba(212,168,75,0.25)'}`,
+              background: !includeResolved ? 'rgba(212,168,75,0.18)' : 'transparent',
+              color: '#F0E8D6',
               fontSize: 11,
               cursor: 'pointer',
             }}
           >
-            {managerOpen ? '收起名单维护' : `维护董事/汇报对象 (${directors.length})`}
+            待回应 ({counts.pending})
+          </button>
+          <button
+            type="button"
+            onClick={() => setIncludeResolved(true)}
+            style={{
+              padding: '3px 9px',
+              borderRadius: 4,
+              border: `1px solid ${includeResolved ? '#D4A84B' : 'rgba(212,168,75,0.25)'}`,
+              background: includeResolved ? 'rgba(212,168,75,0.18)' : 'transparent',
+              color: 'rgba(240,232,214,0.8)',
+              fontSize: 11,
+              cursor: 'pointer',
+            }}
+          >
+            全部 (已回应 {counts.answered} · 归档 {counts.superseded})
           </button>
         </div>
-      )}
+        <button
+          type="button"
+          onClick={() => setManagerOpen((v) => !v)}
+          style={{
+            padding: '3px 10px',
+            borderRadius: 4,
+            border: '1px solid rgba(212,168,75,0.45)',
+            background: managerOpen ? 'rgba(212,168,75,0.22)' : 'transparent',
+            color: '#D4A84B',
+            fontSize: 11,
+            cursor: 'pointer',
+          }}
+        >
+          {managerOpen ? '收起名单维护' : `维护董事/汇报对象 (${directors.length})`}
+        </button>
+      </div>
 
       {notice && (
         <div style={{ marginBottom: 10, padding: '6px 10px', borderRadius: 4, background: 'rgba(106,154,92,0.16)', border: '1px solid rgba(106,154,92,0.45)', color: '#A6CC9A', fontSize: 11.5 }}>
@@ -421,7 +386,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
                 <div style={{ fontSize: 12, color: 'rgba(240,232,214,0.78)', lineHeight: 1.55, fontStyle: 'italic' }}>
                   {d.topic}
                 </div>
-                {!forceMock && d.topConcernId && d.topStatus === 'pending' && (
+                {d.topConcernId && d.topStatus === 'pending' && (
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 8 }}>
                     <button
                       type="button"

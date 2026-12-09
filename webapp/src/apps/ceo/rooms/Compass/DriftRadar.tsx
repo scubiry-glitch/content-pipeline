@@ -2,20 +2,23 @@
 // 仅主区域展示近 4 周更新过的漂移；更早的历史条目折叠收起并标注具体日期，支持一键归档。
 
 import { useState } from 'react';
-import { DRIFT_CARDS, type DriftCard } from './_compassFixtures';
 
-export interface DriftRadarCard extends DriftCard {
+export interface DriftRadarCard {
   id?: string;
+  name: string;
+  delta: string;
+  text: string;
+  warn?: boolean;
   updatedAt?: string | null;
 }
 
 interface Props {
-  cards?: DriftRadarCard[];
+  cards: DriftRadarCard[];
   historicalCards?: DriftRadarCard[];
   onArchive?: (id: string, name: string) => Promise<void> | void;
 }
 
-export function DriftRadar({ cards = DRIFT_CARDS, historicalCards = [], onArchive }: Props) {
+export function DriftRadar({ cards, historicalCards = [], onArchive }: Props) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
