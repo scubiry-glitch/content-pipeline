@@ -242,14 +242,16 @@ pm2 logs
 
 wiki（`data/content-wiki/`）和上传的会议文件（`api/uploads/`、`uploads/`）**不进 git**，已在 `.gitignore`，并由 `api/tests/unit/contracts/runtime-data-untracked.test.ts` 守住。
 
-它们仍然默认落在仓库内，代码没有改默认路径。要让数据离开代码目录，用环境变量（二选一或都设）：
+它们仍然默认落在仓库内，代码没有改默认路径；放在仓库里是安全的，因为已被忽略。**不建议用 `WIKI_ROOT` 做迁移**：它不按 workspace 分目录（设了之后所有 workspace 写进同一个 vault），只适合单 workspace 部署。`UPLOAD_DIR` 同理是单目录。
 
-| 变量 | 作用 | 建议 |
-|---|---|---|
-| `WIKI_ROOT` | 所有 wiki 写入的根目录（按 workspace 再分 `/<slug>/`） | 部署时设为仓库外的绝对路径，如 `/var/lib/content-pipeline/wiki` |
-| `UPLOAD_DIR` | 会议文件上传目录 | 同上，如 `/var/lib/content-pipeline/uploads` |
+真正要注意的只有一件事：**合入这个改动的分支时，git 会把被跟踪的 5,958 个数据文件从工作区删掉**。所以每个检出在切到含该提交的分支之后，要把数据放回原位：
 
-迁移已有数据：停服务 → `mv data/content-wiki <WIKI_ROOT>` → 设环境变量 → 起服务 → 在知识库页面确认能读到旧内容。
+```sh
+# 合入前（在旧分支上）先备份
+mkdir -p ~/content-pipeline-data && cp -R data/content-wiki ~/content-pipeline-data/ && cp -R api/uploads ~/content-pipeline-data/api-uploads && cp -R uploads ~/content-pipeline-data/uploads
+git checkout main && git pull
+# 切换后放回
+cp -R ~/content-pipeline-data/content-wiki/. data/content-wiki/ && cp -R ~/content-pipeline-data/api-uploads/. api/uploads/ && cp -R ~/content-pipeline-data/uploads/. uploads/
+```
 
-> **合入这个改动的分支时注意**：git 会把被跟踪的 5,958 个数据文件从工作区删掉。如果线上服务的 wiki 根目录就是仓库内的 `data/content-wiki`，合入前先把目录复制到仓库外并设好 `WIKI_ROOT`，否则数据会丢。
 > 远端历史里仍有这些文件；是否用 `git filter-repo` 清理历史、是否轮换纪要里出现过的凭证，待用户决定。
