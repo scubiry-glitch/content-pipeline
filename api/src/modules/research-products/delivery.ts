@@ -126,14 +126,14 @@ export function issueCard(run: Run, workspaceName?: string | null): Record<strin
   const lines: string[] = [];
   let note = '';
   if (run.kind === 'daily') {
-    if (result.dateNote) lines.push(clip(result.dateNote, 120));
+    if (result.dateNote) lines.push(clip(result.dateNote, 160));
     for (const k of result.keyData ?? [])
-      lines.push('**' + clip(k.label, 40) + '**：' + clip(k.value, 60));
-    for (const i of result.insights ?? []) lines.push('- ' + clip(i.text, 120));
+      lines.push('**' + clip(k.label, 60) + '**：' + clip(k.value, 80));
+    for (const i of result.insights ?? []) lines.push('- ' + clip(i.text, 160));
     note = '栏目 ' + (result.sections ?? []).length + ' 个 · 证据快照 ' + (run.input.evidence ?? []).length + ' 条';
     if (result.gaps?.length) note += ' · 待核缺口 ' + result.gaps.length + ' 项';
   } else if (run.kind === 'topics') {
-    for (const t of result.topics ?? []) lines.push('**' + clip(t.tier, 12) + '** ' + clip(t.title, 80));
+    for (const t of result.topics ?? []) lines.push('**' + clip(t.tier, 12) + '** ' + clip(t.title, 120));
     note =
       '入选 ' + (result.topics ?? []).length + ' 题 · 继续观察 ' + (result.rejected ?? []).length + ' 项 · 证据快照 ' +
       (run.input.evidence ?? []).length + ' 条';
