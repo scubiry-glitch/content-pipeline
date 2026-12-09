@@ -209,7 +209,14 @@ export const JOBS: JobDef[] = [
         // 阶段 2b：重整之后刷新各工作区的分组建议（只建议，不绑定）
         after: async () => {
           const { runScopeSuggestAll } = await import('../modules/meeting-notes/scope/suggestTriggers.js');
-          return runScopeSuggestAll(ctx.query, { tx: ctx.withWorkspaceTx, logError: ctx.logError });
+          const summary = await runScopeSuggestAll(ctx.query, { tx: ctx.withWorkspaceTx, logError: ctx.logError });
+          const { refreshCandidates } = await import('../modules/meeting-notes/scope/candidates.js');
+          const workspaces = await ctx.query('SELECT DISTINCT workspace_id FROM v_mn_meeting WHERE workspace_id IS NOT NULL');
+          for (const { workspace_id } of workspaces.rows) {
+            try { await refreshCandidates(workspace_id, ctx.meetingNotesEngine.deps); }
+            catch (err) { ctx.logError(err, '新分组候选刷新失败 ' + workspace_id); }
+          }
+          return summary;
         },
       });
       return `🧵 故事线重整已启动（${DEFAULT_REORG_CRON}，之后刷新分组建议）`;

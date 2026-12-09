@@ -179,6 +179,9 @@ export interface ScopeSuggestion {
 }
 
 export const meetingNotesApi = {
+  scopeCandidates: (signal: AbortSignal) => jget<{ items: {id: string; name: string; kind: 'project'|'client'; parentId: string|null; meetings: string[]}[] }>('/scope-candidates', signal),
+  decideCandidate: (id: string, action: string, scopeId?: string) =>
+    jpost(`/scope-candidates/${id}/decide`, {action, scopeId}),
   pendingSuggestions: (offset: number, signal: AbortSignal) =>
     jget<{ items: ScopeSuggestion[]; meetings: number }>(`/scope-suggestions?limit=25&offset=${offset}`, signal),
   decideSuggestion: (id: string, action: 'accept' | 'reject') =>

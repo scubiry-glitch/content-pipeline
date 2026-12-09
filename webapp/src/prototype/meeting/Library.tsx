@@ -8,6 +8,7 @@ import { Avatar, Chip, Dot, Icon, MonoMeta, SectionLabel, MockBadge } from './_a
 import type { IconName } from './_atoms';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useAuth } from '../../contexts/AuthContext';
+import { CandidateReview } from './CandidateReview';
 import { SuggestionReview } from './SuggestionReview';
 import { useForceMock } from './_mockToggle';
 
@@ -1563,6 +1564,7 @@ export function Library() {
         {/* Middle: meeting cards */}
         <main style={{ overflow: 'auto', padding: isMobile ? '12px 16px' : '20px 28px' }}>
           {!forceMock && currentWorkspace && <SuggestionReview key={currentWorkspace.id} onChange={reloadLibrary} />}
+          {!forceMock && currentWorkspace && apiScopes && <CandidateReview key={currentWorkspace.id} scopes={apiScopes} onChange={reloadLibrary} />}
           {/* Mobile: group filter shortcuts */}
           {isMobile && (
             <div style={{ display: 'flex', gap: 6, marginBottom: 12, overflowX: 'auto', paddingBottom: 2 }}>
