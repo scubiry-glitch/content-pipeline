@@ -27,6 +27,7 @@ export interface Input {
   evidence?: Evidence[];
   gaps?: string[];
   history?: { key: string; title: string; mechanism: string; date: string }[];
+  dismissedTopics?: { title: string; reason: string; date: string }[];
   parent?: string;
   topic?: Topic;
   cardVersion?: number;
@@ -232,16 +233,18 @@ export async function freeze(db: DB, run: Run, gaps: string[]) {
   const h = await db.query(
     `SELECT DISTINCT ON(business_key) result,issue_date::text AS day FROM research_runs
     WHERE workspace_id=$1 AND product=$2 AND kind='topics' AND state='ready'
-    AND issue_date<$3 AND issue_date>=$3::date-30 ORDER BY business_key,version DESC`,
-    [ws, r.product, r.issue_date],
+    AND (issue_date<$3 OR (issue_date=$3 AND updated_at<=$4)) AND issue_date>=$3::date-30
+    ORDER BY business_key,version DESC`,
+    [ws, r.product, r.issue_date, r.input.cutoff],
   );
   const archives = await db.query(
     `SELECT DISTINCT ON(issue_date) archive,issue_date::text AS day FROM research_topic_archives
-    WHERE workspace_id=$1 AND issue_date<$2 AND issue_date>=$2::date-30 ORDER BY issue_date,imported_at DESC`,
-    [ws, r.issue_date],
+    WHERE workspace_id=$1 AND (issue_date<$2 OR (issue_date=$2 AND imported_at<=$3))
+    AND issue_date>=$2::date-30 ORDER BY issue_date,imported_at DESC,digest DESC`,
+    [ws, r.issue_date, r.input.cutoff],
   );
   const currentDays = new Set(h.rows.map((row) => row.day));
-  const history = h.rows.flatMap((row) =>
+  const history = h.rows.filter((row) => row.day !== r.issue_date).flatMap((row) =>
     (row.result.topics ?? []).map((t: Topic) => ({
       key: t.key,
       title: t.title,
@@ -250,9 +253,23 @@ export async function freeze(db: DB, run: Run, gaps: string[]) {
     })),
   );
   for (const row of archives.rows) {
-    if (currentDays.has(row.day)) continue;
+    if (row.day === r.issue_date || currentDays.has(row.day)) continue;
     for (const t of row.archive.selected)
       history.push({ key: t.title, title: t.title, mechanism: t.gates.T6 ?? t.title, date: row.day });
+  }
+  // The original 98wiki ledger uses title/reason. 99wiki uses signal/action/ledger.
+  const dismissed = new Map<string, { title: string; reason: string; date: string }>();
+  if (r.kind === 'topics') {
+    for (const row of [...archives.rows, ...h.rows]) {
+      for (const item of row.archive?.rejected ?? row.result?.rejected ?? []) {
+        const title = item?.title ?? item?.signal;
+        if (typeof title !== 'string' || !title.trim()) continue;
+        const reason = [item.reason, item.action, item.ledger]
+          .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
+          .join(' · ');
+        dismissed.set(JSON.stringify([row.day, title]), { title, reason, date: row.day });
+      }
+    }
   }
   const priorFacts =
     r.kind === 'study'
@@ -271,6 +288,7 @@ export async function freeze(db: DB, run: Run, gaps: string[]) {
     evidence: [...entries.values()],
     gaps: [...new Set([...(r.input.gaps ?? []), ...gaps])],
     history,
+    ...(r.kind === 'topics' ? { dismissedTopics: [...dismissed.values()] } : {}),
     priorFacts,
   };
   if (r.kind === 'study' && r.step === 'draft') r.result.studyEvidenceFrozen = true;

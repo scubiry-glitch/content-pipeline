@@ -318,6 +318,18 @@ describe('workspace research products', () => {
   it('replays both issue profiles, applies only local dedup history, gates the two approval stages, and isolates downloads', async () => {
     const out = process.env.RESEARCH_REPLAY_DIR;
     const runs: Run[] = [];
+    const expectedDismissals = new Map([
+      [a, { title: archive98.rejected_topics[0].title, reason: archive98.rejected_topics[0].reason }],
+      [b, { title: archive99.signals.avoided[0].signal, reason: archive99.signals.avoided[0].action }],
+    ]);
+    // The morning ledger was available before cutoff. A later edition must not leak into the replay.
+    await db.pool.query("UPDATE research_topic_archives SET imported_at='2026-12-08T05:00:00+08:00'");
+    await db.pool.query(
+      `INSERT INTO research_topic_archives(workspace_id,issue_date,digest,archive,imported_at)
+       SELECT workspace_id,issue_date,'later',jsonb_set(archive,'{rejected}','[{"title":"截稿后才出现","reason":"晚间"}]'),
+       '2026-12-08T23:00:00+08:00' FROM research_topic_archives WHERE workspace_id=$1`,
+      [a],
+    );
     await tx(b, (db) =>
       saveEvidence(db, b, {
         entry: { ...sample, title: '银行条线独立公告（测试）', origin: '测试银行' },
@@ -340,7 +352,14 @@ describe('workspace research products', () => {
       );
       expect(calls[0].statusCode, calls[0].body).toBe(200);
       expect(calls[0].json().id).toBe(calls[1].json().id);
-      const result = await processNext(ws, { ...deps(), render: out ? render : fileStub });
+      const result = await processNext(ws, {
+        ...deps(),
+        model: async (task, instructions, data: any) => {
+          expect(data.dismissedTopics).toEqual([{ ...expectedDismissals.get(ws), date: '2026-12-08' }]);
+          return fixtureModel(task, instructions, data);
+        },
+        render: out ? render : fileStub,
+      });
       expect(result?.state, result?.error).toBe('ready');
       const detail = (await apiCall(ws, '/runs/' + result!.id)).json();
       runs.push(detail);
@@ -355,6 +374,11 @@ describe('workspace research products', () => {
     expect((await apiCall(b, '/runs/' + r98.id)).statusCode).toBe(404);
     expect((await apiCall(b, '/runs/' + r98.id + '/files/report.pdf')).statusCode).toBe(404);
     const t = r98.result.topics[0];
+    const reopened = { ...t, title: archive98.rejected_topics[0].title };
+    const candidate = { topics: [reopened], rejected: [] };
+    expect(filterTopics(r98, candidate).topics).toHaveLength(0);
+    const withIncrement = { ...reopened, incremental: '新增分项目结算数据' };
+    expect(filterTopics(r98, { ...candidate, topics: [withIncrement] }).topics).toHaveLength(1);
     expect(
       filterTopics({ ...r98, input: { ...r98.input, history: [{ ...t, date: '2026-11-30' }] } }, r98.result)
         .topics.length,

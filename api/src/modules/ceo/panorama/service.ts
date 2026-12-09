@@ -8,7 +8,7 @@
 import type { CeoEngineDeps, PrismKind } from '../types.js';
 import { computeAlignmentScore } from '../rooms/compass/aggregator.js';
 import { computeForwardPct } from '../rooms/boardroom/aggregator.js';
-import { computeResponsibilityClarity } from '../rooms/tower/aggregator.js';
+import { computeCoordScore } from '../rooms/tower/aggregator.js';
 import { computeFormationHealth } from '../rooms/war-room/aggregator.js';
 import { computeCoverage } from '../rooms/situation/aggregator.js';
 import { computeWeeklyRoi } from '../rooms/balcony/aggregator.js';
@@ -102,7 +102,7 @@ const PRISM_META: Record<PrismKind, { target: string | number; tooltipFn: (val: 
   },
   coord: {
     target: '85%',
-    tooltipFn: (v) => `责任清晰度 = 近 90 天具名真人且有明确截止日的活跃承诺 / 活跃承诺总数 · 当前 ${v}`,
+    tooltipFn: (v) => `协调健康 = 0.5 × 责任清晰度（具名真人且有截止日）+ 0.5 × 承诺健康度（1 − slipped 占比）· 无活跃承诺为 — · 当前 ${v}`,
   },
   team: {
     target: 80,
@@ -114,7 +114,7 @@ const PRISM_META: Record<PrismKind, { target: string | number; tooltipFn: (val: 
   },
   self: {
     target: 0.75,
-    tooltipFn: (v) => `本周 ROI = deep_focus_hours / target_focus_hours (ceo_time_roi) · 当前 ${v}`,
+    tooltipFn: (v) => `本周 ROI = deep_focus/target（150% 达标满分，只认 7 天内数据）· 当前 ${v}`,
   },
 };
 
@@ -181,22 +181,22 @@ export async function getPanoramaData(
 
   // 6 房间指标并行计算
   const wsId = workspaceId ?? null;
-  const [alignment, forwardPct, respClarity, formHealth, cov, roi] = await Promise.all([
+  const [alignment, forwardPct, coordScore, formHealth, cov, roi] = await Promise.all([
     computeAlignmentScore(deps, wsId, primaryScope),
     computeForwardPct(deps, wsId, primaryScope),
-    computeResponsibilityClarity(deps, wsId, primaryScope),
+    computeCoordScore(deps, wsId, primaryScope),
     computeFormationHealth(deps, wsId, primaryScope),
     computeCoverage(deps, wsId, primaryScope),
     computeWeeklyRoi(deps, undefined, wsId),
   ]);
 
-  const metricByPrism: Record<PrismKind, { label: string; value: string; rawValue: number }> = {
+  const metricByPrism: Record<PrismKind, { label: string; value: string; rawValue: number | null }> = {
     direction: { label: '战略对齐度', value: alignment.toFixed(2), rawValue: alignment },
     board: { label: '前瞻占比', value: `${(forwardPct * 100).toFixed(0)}%`, rawValue: forwardPct },
-    coord: { label: '责任清晰度', value: `${(respClarity * 100).toFixed(0)}%`, rawValue: respClarity },
+    coord: { label: '协调健康', value: coordScore == null ? '—' : `${Math.round(coordScore * 100)}%`, rawValue: coordScore },
     team: { label: '阵型健康', value: `${(formHealth * 100).toFixed(0)}`, rawValue: formHealth },
     ext: { label: '覆盖度', value: `${cov.covered}/${cov.total}`, rawValue: cov.total > 0 ? cov.covered / cov.total : 0 },
-    self: { label: '本周 ROI', value: roi.toFixed(2), rawValue: roi },
+    self: { label: '本周 ROI', value: roi == null ? '—' : roi.toFixed(2), rawValue: roi },
   };
 
   // 上周 prism 对比 — 用于 delta_vs_last_week
@@ -216,8 +216,8 @@ export async function getPanoramaData(
     );
     const last = r.rows[0];
     if (last) {
-      const fmt = (cur: number, prev: unknown, asPct: boolean): string | null => {
-        if (prev == null) return null;
+      const fmt = (cur: number | null, prev: unknown, asPct: boolean): string | null => {
+        if (cur == null || prev == null) return null;
         const p = Number(prev);
         if (Number.isNaN(p)) return null;
         const d = cur - p;
@@ -233,7 +233,7 @@ export async function getPanoramaData(
       lastWeekDelta.board = fmt(metricByPrism.board.rawValue, last.board_score, true);
       lastWeekDelta.coord = fmt(metricByPrism.coord.rawValue, last.coord, true);
       lastWeekDelta.team = (() => {
-        if (last.team == null) return null;
+        if (last.team == null || metricByPrism.team.rawValue == null) return null;
         const d = Math.round((metricByPrism.team.rawValue - Number(last.team)) * 100);
         return d === 0 ? '→' : `${d > 0 ? '+' : ''}${d}`;
       })();

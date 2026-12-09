@@ -11,11 +11,16 @@ let kimi: Anthropic | null = null;  // Kimi 使用 Anthropic 消息格式
 
 function getAnthropicClient(): Anthropic | null {
   if (!anthropic) {
-    const apiKey =
-      process.env.CLAUDE_API_KEY ||
-      process.env.ANTHROPIC_API_KEY ||
-      process.env.ANTHROPIC_AUTH_TOKEN;
-    if (!apiKey || apiKey.includes('your_')) return null;
+    // 依次尝试 CLAUDE_API_KEY → ANTHROPIC_API_KEY → ANTHROPIC_AUTH_TOKEN，跳过占位符。
+    // 此前用 `||` 短路链：占位的 CLAUDE_API_KEY（如 your_xxx）会把后面的 gateway
+    // 配置（ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN）整段截断，导致
+    // getAvailableLLMs() 报 claude 可用、generateWithClaude 却抛 not configured。
+    const apiKey = [
+      process.env.CLAUDE_API_KEY,
+      process.env.ANTHROPIC_API_KEY,
+      process.env.ANTHROPIC_AUTH_TOKEN,
+    ].find((k) => typeof k === 'string' && k.trim() !== '' && !k.includes('your_'));
+    if (!apiKey) return null;
     const baseURL = process.env.ANTHROPIC_BASE_URL?.trim();
     anthropic = new Anthropic({
       apiKey,

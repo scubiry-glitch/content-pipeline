@@ -72,15 +72,15 @@ const FALLBACK_OUTPUTS: string[] = (() => {
   return out;
 })();
 
-// Fixture 兜底（API 不可用时）
+// Fixture 兜底（API 不可用时）—— 指标值一律 '—'：P1 去伪原则，兜底页不展示无来源的数字
 export const PANORAMA_FALLBACK: PanoramaData = {
   prisms: [
-    { id: 'direction', icon: '🧭', label: '方向', color: '#7BA7C4', room: 'Compass', metric: { label: '战略对齐度', value: '0.72' }, sector: { source: '历史纪要', step: '跨会联动', output: '一页纸摘要', app: '战略对齐度' } },
-    { id: 'board', icon: '🏛️', label: '董事会', color: '#C8A15C', room: 'Boardroom', metric: { label: '前瞻占比', value: '58%' }, sector: { source: '专家库', step: '外脑批注', output: '外脑批注资产', app: '董事关切雷达' } },
-    { id: 'coord', icon: '🎯', label: '协调', color: '#7FD6A0', room: 'Tower', metric: { label: '责任清晰度', value: '78%' }, sector: { source: '会议原材料', step: '实体 & 承诺抽取', output: '承诺清单', app: '责任盘点' } },
-    { id: 'team', icon: '⚔️', label: '团队', color: '#E6A6A6', room: 'War Room', metric: { label: '阵型健康', value: '72' }, sector: { source: '会议原材料', step: '矛盾识别', output: '盲区档案', app: '阵型 / 兵棋' } },
-    { id: 'ext', icon: '🌐', label: '各方', color: '#A8A0D9', room: 'Situation', metric: { label: '覆盖度', value: '3/4' }, sector: { source: '内容库 assets', step: 'Rubric 评分', output: 'Rubric 矩阵', app: '利益相关方热力图' } },
-    { id: 'self', icon: '🧘', label: '个人', color: '#D9B88E', room: 'Balcony', metric: { label: '本周 ROI', value: '0.64' }, sector: { source: '历史纪要', step: '棱镜聚合', output: '六棱镜指标', app: '时间 ROI / 阳台时光' } },
+    { id: 'direction', icon: '🧭', label: '方向', color: '#7BA7C4', room: 'Compass', metric: { label: '战略对齐度', value: '—' }, sector: { source: '历史纪要', step: '跨会联动', output: '一页纸摘要', app: '战略对齐度' } },
+    { id: 'board', icon: '🏛️', label: '董事会', color: '#C8A15C', room: 'Boardroom', metric: { label: '前瞻占比', value: '—' }, sector: { source: '专家库', step: '外脑批注', output: '外脑批注资产', app: '董事关切雷达' } },
+    { id: 'coord', icon: '🎯', label: '协调', color: '#7FD6A0', room: 'Tower', metric: { label: '协调健康', value: '—' }, sector: { source: '会议原材料', step: '实体 & 承诺抽取', output: '承诺清单', app: '责任盘点' } },
+    { id: 'team', icon: '⚔️', label: '团队', color: '#E6A6A6', room: 'War Room', metric: { label: '阵型健康', value: '—' }, sector: { source: '会议原材料', step: '矛盾识别', output: '盲区档案', app: '阵型 / 兵棋' } },
+    { id: 'ext', icon: '🌐', label: '各方', color: '#A8A0D9', room: 'Situation', metric: { label: '覆盖度', value: '—' }, sector: { source: '内容库 assets', step: 'Rubric 评分', output: 'Rubric 矩阵', app: '利益相关方热力图' } },
+    { id: 'self', icon: '🧘', label: '个人', color: '#D9B88E', room: 'Balcony', metric: { label: '本周 ROI', value: '—' }, sector: { source: '历史纪要', step: '棱镜聚合', output: '六棱镜指标', app: '时间 ROI / 阳台时光' } },
   ],
   stepGroups: [
     { id: 'g1', label: 'ASR & 实体', sub: '转写 · diarize · 承诺抽取', members: '01·02', runCount: 0 },

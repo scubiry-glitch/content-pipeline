@@ -2,7 +2,16 @@ import { createHash, randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { ARCHIVE_FALLBACK_MODEL, ARCHIVE_PRIMARY_MODEL } from '../../../../lib/archiveBatch.js';
 import { storeDocument } from '../../documents/store.js';
+
+// Bella 网关模型白名单：跟随归档批次配置（主路由 + 降级），不再写死 glm-5.3-flash
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+const bellaModel = z
+  .string()
+  .regex(new RegExp(`^(${[ARCHIVE_PRIMARY_MODEL, ARCHIVE_FALLBACK_MODEL].map(escapeRe).join('|')})$`, 'i'));
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const schema = z.object({
@@ -14,7 +23,7 @@ const schema = z.object({
   bella: z
     .object({
       gateway: z.literal('Bella'),
-      model: z.string().regex(/^glm-5\.3-flash$/i),
+      model: bellaModel,
       promptVersion: z.literal('archive-cited-summary-v1'),
       summary: z.string().min(1).max(2000),
       citations: z.array(z.number().int().positive()).min(1).max(20),

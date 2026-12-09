@@ -44,10 +44,10 @@ export function currentRunArchive(): RunArchiveContext | null {
 // 批次配置与 latch
 // ---------------------------------------------------------------------------
 
-/** 本次归档批次的降级模型（历史实测可用 ID，以真实 modelUsage 为准） */
-export const ARCHIVE_FALLBACK_MODEL = 'deepseek-v4.1-flash';
-/** 主路由模型（生产默认，未受降级政策影响时不变） */
-export const ARCHIVE_PRIMARY_MODEL = 'glm-5.3-flash';
+/** 本次归档批次的降级模型（历史实测可用 ID，以真实 modelUsage 为准；ARCHIVE_FALLBACK_MODEL 可覆盖） */
+export const ARCHIVE_FALLBACK_MODEL = process.env.ARCHIVE_FALLBACK_MODEL?.trim() || 'deepseek-v4.1-flash';
+/** 主路由模型（项目主力 glm-5.3-flash；ARCHIVE_PRIMARY_MODEL 可覆盖，如 glm-5.4） */
+export const ARCHIVE_PRIMARY_MODEL = process.env.ARCHIVE_PRIMARY_MODEL?.trim() || 'glm-5.3-flash';
 
 /** 政策归属批次：worker 侧配置（api/.env），空 = 政策整体失效 */
 export function configuredArchiveBatchId(): string {
