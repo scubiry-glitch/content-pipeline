@@ -219,7 +219,7 @@ export class WebSearchService {
               Authorization: `Bearer ${process.env.BELLA_API_KEY}`,
             },
             ...(options.verifiedSearchOnly ? { signal: AbortSignal.timeout(90_000) } : {}),
-            body: JSON.stringify({ model, Query: query }),
+            body: JSON.stringify({ model, Query: query, Count: Math.min(options.maxResults ?? 10, 20) }),
           });
           if (!response.ok) {
             const message = `Bella web search error: ${response.status} ${(await response.text()).slice(0, 200)}`;
