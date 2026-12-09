@@ -1,0 +1,55 @@
+/* Meeting 模块手机布局（≤768px）。各页面以内联样式为主，这里用 className 钩子 + !important 覆盖。 */
+@media (max-width: 768px) {
+  /* 生成中心 */
+  .gc-header { padding: 18px 14px 0 !important; }
+  .gc-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .gc-tabs::-webkit-scrollbar { display: none; }
+  .gc-tabs > button { padding: 10px 12px !important; }
+  .gc-body { padding: 14px 12px 28px !important; }
+  .gc-stats { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
+  .gc-filterbar { flex-direction: column; align-items: flex-start !important; gap: 8px; }
+  .gc-filters { flex-wrap: wrap; gap: 8px 12px !important; }
+  .gc-run-row { display: flex !important; flex-wrap: wrap; gap: 6px 12px !important; padding: 12px !important; }
+  .gc-run-row > * { min-width: 0; }
+  .gc-run-row > :nth-child(2) { order: -1; flex: 1 0 100%; }
+  .gc-stack { grid-template-columns: minmax(0,1fr) !important; }
+  .gc-row-wrap { display: flex !important; flex-wrap: wrap; gap: 6px 12px !important; }
+  .gc-row-wrap > * { min-width: 0; }
+  .gc-diff-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr) !important; row-gap: 4px !important; }
+  .gc-diff-row > :first-child { grid-column: 1 / -1; }
+}
+
+@media (max-width: 768px) {
+  /* 人物花名册 / 疑似重复 / 待认领人名 等管理页 */
+  .mn-admin-page { padding: 16px 12px !important; }
+  .mn-admin-head { flex-direction: column; align-items: stretch !important; gap: 10px; }
+  .mn-admin-head button { white-space: nowrap; }
+  .mn-admin-head input { flex: 1 1 140px; min-width: 0; width: auto !important; }
+  /* 宽表格：保留列结构，在框内横向滑动，避免被挤成一字一行 */
+  .mn-table-scroll { overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
+  .mn-table-scroll > table { min-width: 680px; }
+}
+
+@media (max-width: 768px) {
+  /* 专家调用配置 / 策略页 */
+  .gc-tabs { padding-left: 8px !important; padding-right: 8px !important; }
+  .gc-tabs > button { white-space: nowrap; flex-shrink: 0; }
+  .mn-title-row { flex-wrap: wrap; row-gap: 4px; }
+  .mn-title-row > * { min-width: 0; max-width: 100%; }
+  .mn-title-row h2 { font-size: 22px !important; }
+  /* 规格表行：保留列宽，在可滚动容器内横向滑动 */
+  .mn-wide-row { min-width: 720px; }
+}
+
+@media (max-width: 768px) {
+  /* 今天 */
+  .mn-today { padding: 20px 14px 40px !important; }
+  .mn-today-stats { gap: 6px !important; }
+  .mn-today-stats > * { padding: 10px !important; min-width: 0; }
+}
+
+@media (max-width: 768px) {
+  .mn-project-banner { padding: 12px 14px 10px !important; }
+}
+
+@media (max-width: 768px) { .mn-table-scroll td > span { white-space: nowrap; } }

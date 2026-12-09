@@ -1,4 +1,5 @@
 import { WeeklyReflectionPrompts } from './WeeklyReflectionPrompts';
+import '../_shared/roomHero.css';
 // Balcony 房间 · 个人 主壳
 // hero (云月远山动画) + 3 reflection cards + 周度反思闭环（回答→可选转自我承诺入规划台）+ 抽屉 (沉默+自我承诺兑现+往周反思)
 
@@ -327,7 +328,8 @@ export function Balcony() {
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 12,
-          padding: '14px 36px 0',
+          flexWrap: 'wrap',
+          padding: '14px clamp(14px, 5vw, 36px) 0',
           position: 'relative',
           zIndex: 5,
         }}
@@ -345,6 +347,7 @@ export function Balcony() {
             borderRadius: 3,
             background: 'rgba(217,184,142,0.05)',
             cursor: 'pointer',
+            whiteSpace: 'nowrap',
           }}
         >
           ← 回到 CEO 主页
@@ -353,10 +356,11 @@ export function Balcony() {
       </div>
 
       <main
+        className="balcony-main"
         style={{
           maxWidth: 720,
           margin: '0 auto',
-          padding: '32px 36px 110px',
+          padding: '32px clamp(16px, 5vw, 36px) 110px',
           textAlign: 'center',
           position: 'relative',
           zIndex: 2,

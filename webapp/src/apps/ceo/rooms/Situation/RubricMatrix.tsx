@@ -82,7 +82,7 @@ export function RubricMatrix() {
   }
   return (
     <div style={{ overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <table style={{ width: '100%', minWidth: 520, borderCollapse: 'collapse' }}>
         <thead>
           <tr>
             <th style={{ textAlign: 'left', padding: '8px 10px', fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(253,243,212,0.5)', letterSpacing: '0.15em', textTransform: 'uppercase', borderBottom: '1px solid rgba(255,200,87,0.18)', width: '22%' }}>

@@ -47,6 +47,7 @@ export function WarRoom() {
 
   return (
     <div
+      className="ceo-room"
       style={{
         minHeight: '100%',
         background: '#1A0E0E',
@@ -219,6 +220,7 @@ interface BlockProps {
 function Block({ num, title, meta, tall, spanFull, children }: BlockProps) {
   return (
     <section
+      className="ceo-room-block"
       style={{
         background: 'rgba(0,0,0,0.25)',
         border: '1px solid rgba(214,69,69,0.18)',

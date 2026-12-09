@@ -11,6 +11,7 @@ import { MockToggleProvider, MockToggleBar } from './_mockToggle';
 import { ScopePill } from './_axisShared';
 import { WorkspacePill } from '../../components/WorkspacePill';
 import './_tokens.css';
+import './meetingMobile.css';
 
 interface NavItem {
   to: string;

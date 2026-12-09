@@ -24,10 +24,10 @@ export function ProjectAtlasCard({ stats = ATLAS_STATS }: Props) {
           'linear-gradient(135deg, rgba(62,110,140,0.08) 0%, rgba(184,147,72,0.05) 100%)',
         border: '1px solid #3E6E8C',
         borderRadius: 6,
-        padding: '28px 32px',
+        padding: 'clamp(16px, 4vw, 28px) clamp(16px, 4vw, 32px)',
         display: 'grid',
         gridTemplateColumns: '1fr auto',
-        gap: 30,
+        gap: 'clamp(10px, 3vw, 30px)',
         alignItems: 'center',
         textDecoration: 'none',
         color: '#1A2E3D',
@@ -68,14 +68,14 @@ export function ProjectAtlasCard({ stats = ATLAS_STATS }: Props) {
           从"方向"切到"项目":每个项目作为星体,看哪个最危险、哪个该停、哪个该加注。
           星图 / 濒危看板 / 里程碑长河 / 决策回声 / 张力网络 / 救活 vs 安乐死。
         </div>
-        <div style={{ display: 'flex', gap: 24 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px' }}>
           {[
             { v: stats.active, k: '活跃项目', color: '#3E6E8C' },
             { v: stats.danger, k: '危险', color: '#B05A4A' },
             { v: stats.warn, k: '预警', color: '#B89348' },
             { v: stats.healthy, k: '健康', color: '#6A9A5C' },
           ].map((s) => (
-            <div key={s.k} style={{ textAlign: 'left' }}>
+            <div key={s.k} style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>
               <span
                 style={{
                   fontFamily: 'var(--serif)',
@@ -104,7 +104,7 @@ export function ProjectAtlasCard({ stats = ATLAS_STATS }: Props) {
       </div>
       <div
         style={{
-          fontSize: 64,
+          fontSize: 'clamp(32px, 9vw, 64px)',
           color: '#3E6E8C',
           opacity: 0.4,
           fontFamily: 'var(--serif)',

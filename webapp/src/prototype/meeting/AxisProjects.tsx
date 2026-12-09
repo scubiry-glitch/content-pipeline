@@ -152,14 +152,14 @@ const TREND: Record<string, { symbol: string; color: string }> = {
 
 function ProjectBanner() {
   return (
-    <div style={{
+    <div className="mn-project-banner" style={{
       padding: '18px 32px 12px', borderBottom: '1px solid var(--line-2)', background: 'var(--paper-2)',
-      display: 'flex', alignItems: 'center', gap: 14,
+      display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 14px',
     }}>
       <MonoMeta>{PROJECT.id}</MonoMeta>
       <div style={{ fontFamily: 'var(--serif)', fontSize: 16, fontWeight: 600, letterSpacing: '-0.005em' }}>{PROJECT.name}</div>
       <Chip tone="teal">active</Chip>
-      <div style={{ marginLeft: 'auto', display: 'flex', gap: 18, fontSize: 11.5, color: 'var(--ink-3)' }}>
+      <div style={{ marginLeft: 'auto', display: 'flex', gap: 18, fontSize: 11.5, color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>
         <span>{PROJECT.meetings} 场会议</span>
         <span>·</span>
         <span>{PROJECT.decisions} 个决议</span>

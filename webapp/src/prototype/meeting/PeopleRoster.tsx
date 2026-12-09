@@ -173,15 +173,15 @@ export function PeopleRoster() {
   const to = Math.min(total, (page + 1) * PAGE_SIZE);
 
   return (
-    <div style={{ padding: 32, maxWidth: 1100, margin: '0 auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+    <div className="mn-admin-page" style={{ padding: 32, maxWidth: 1100, margin: '0 auto' }}>
+      <div className="mn-admin-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#0f172a' }}>人物花名册</h1>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
             全局 mn_people（跨 workspace）· 共 {total} 人 · 第 {from}–{to} 条 · 点行展开看别名与会议
           </p>
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); setPage(0); setSubmittedQ(q); }} style={{ display: 'flex', gap: 8 }}>
+        <form onSubmit={(e) => { e.preventDefault(); setPage(0); setSubmittedQ(q); }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <select value={kind} onChange={(e) => { setPage(0); setKind(e.target.value); }} style={{ ...btn, cursor: 'pointer' }}>
             <option value="person">真人</option>
             <option value="placeholder">占位符</option>
@@ -224,7 +224,7 @@ export function PeopleRoster() {
         </div>
       )}
 
-      <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
+      <div className="mn-table-scroll" style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
         {loading ? (
           <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Loading…</div>
         ) : items.length === 0 ? (

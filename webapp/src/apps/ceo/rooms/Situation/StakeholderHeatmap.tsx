@@ -368,8 +368,8 @@ export function StakeholderHeatmap({ onChanged }: { onChanged?: () => void } = {
   return (
     <div>
       {manageToolbar}
-      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 18 }}>
-      <div style={{ width: 320, height: 300 }}>
+      <div className="ceo-stack-mobile" style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 18 }}>
+      <div style={{ width: '100%', maxWidth: 320, aspectRatio: '320 / 300', margin: '0 auto' }}>
         <svg viewBox="0 0 320 300" style={{ width: '100%', height: '100%' }}>
           <g transform="translate(160 150)">
             <circle r="125" fill="none" stroke="rgba(178,195,220,0.1)" strokeWidth="0.8" />

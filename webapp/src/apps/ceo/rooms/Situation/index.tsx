@@ -75,6 +75,7 @@ export function Situation() {
 
   return (
     <div
+      className="ceo-room"
       style={{
         minHeight: '100%',
         background: '#0E1428',
@@ -221,6 +222,7 @@ export function Situation() {
           </Block>
 
           <section
+            className="ceo-room-block"
             style={{
               background: 'rgba(0,0,0,0.22)',
               border: '1px solid rgba(255,200,87,0.16)',
@@ -361,6 +363,7 @@ interface BlockProps {
 function Block({ num, title, meta, spanFull, children }: BlockProps) {
   return (
     <section
+      className="ceo-room-block"
       style={{
         background: 'rgba(0,0,0,0.25)',
         border: '1px solid rgba(255,200,87,0.18)',

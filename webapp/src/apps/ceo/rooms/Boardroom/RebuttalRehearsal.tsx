@@ -84,6 +84,7 @@ export function RebuttalRehearsal({ rebuttals }: Props) {
         />
       </div>
       <div
+        className="ceo-stack-mobile"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(3, 1fr)',

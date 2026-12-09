@@ -125,7 +125,7 @@ export function PromiseTable() {
           <span style={{ marginLeft: 'auto' }}>scope 过滤: {scopeIds.length} 项</span>
         )}
       </div>
-      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <table className="ceo-card-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
           <tr>
             {['来源', '承诺', '责任人', '状态'].map((h, i) => (

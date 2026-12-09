@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { mutateCache } from '../hooks/useSWRConfig';
+import { openWelcomeGuide } from './FirstLoginGuide';
 
 type Tone = 'light' | 'dark';
 
@@ -174,6 +175,30 @@ export function WorkspacePill({ tone = 'light', size = 'sm' }: Props) {
             onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
           >
             <span style={{ width: 12 }}>⚙</span> 管理工作区…
+          </button>
+          <button
+            onClick={() => {
+              setOpen(false);
+              openWelcomeGuide();
+            }}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '7px 10px',
+              background: 'transparent',
+              border: 'none',
+              borderRadius: 5,
+              fontSize: 12,
+              color: '#334155',
+              cursor: 'pointer',
+              textAlign: 'left',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+          >
+            <span style={{ width: 12 }}>👋</span> 入门引导
           </button>
         </div>
       )}

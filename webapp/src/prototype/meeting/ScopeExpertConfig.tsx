@@ -202,9 +202,9 @@ export function ScopeExpertConfig() {
       width: '100%', height: '100%', background: 'var(--paper)', color: 'var(--ink)',
       overflow: 'hidden', display: 'flex', flexDirection: 'column', fontFamily: 'var(--sans)',
     }}>
-      <header style={{ padding: '26px 36px 18px', borderBottom: '1px solid var(--line-2)' }}>
+      <header className="gc-header" style={{ padding: '26px 36px 18px', borderBottom: '1px solid var(--line-2)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
+          <div className="mn-title-row" style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
             <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: 26, margin: 0, letterSpacing: '-0.01em' }}>
               {pageTab === 'topics' ? 'Scope · 议题脉络' : '专家调用 · 作用层配置'}
             </h2>
@@ -279,7 +279,7 @@ export function ScopeExpertConfig() {
           同一套专家 × 三个作用层：会议 → 项目 → 库。切换 scope 时，策略、装饰器、预设都会切到对应层。
           专家本身是共享的（E09-09 / E11-03 / E04-12…），变的是<i>装配方式</i>。
         </div>
-        <div style={{ marginTop: 18, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+        <div className="gc-stack" style={{ marginTop: 18, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
           {scopes.map(s => {
             const active = s.id === scope;
             return (
@@ -314,7 +314,7 @@ export function ScopeExpertConfig() {
         )}
       </header>
 
-      <div style={{ flex: 1, overflow: 'auto', padding: '22px 36px 30px' }}>
+      <div className="gc-body" style={{ flex: 1, overflow: 'auto', padding: '22px 36px 30px' }}>
         {pageTab === 'topics' ? (
           <TopicBriefsView targetKind="scope" targetId={selectedTopicScopeId || null} />
         ) : (
@@ -322,7 +322,7 @@ export function ScopeExpertConfig() {
         {/* Presets row */}
         <div style={{ marginBottom: 24 }}>
           <SectionLabel>Presets · {scopeMeta.label}的 3 档</SectionLabel>
-          <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+          <div className="gc-stack" style={{ marginTop: 10, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
             {presets.map(p => {
               const active = p.id === preset;
               const tone = p.id === 'standard' ? 'accent' : p.id === 'max' ? 'teal' : 'ghost';
@@ -364,7 +364,7 @@ export function ScopeExpertConfig() {
             <span style={{ fontFamily: 'var(--mono)', fontSize: 12, fontWeight: 600 }}>{activePreset.title}</span>
             <span style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>· 等同于以下组合</span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: 14, alignItems: 'start', marginBottom: 10 }}>
+          <div className="gc-stack" style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: 14, alignItems: 'start', marginBottom: 10 }}>
             <div style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-4)', textTransform: 'uppercase', letterSpacing: 0.4, paddingTop: 3 }}>
               strategy
             </div>
@@ -376,7 +376,7 @@ export function ScopeExpertConfig() {
               }}>{activePreset.strategy}</code>
             </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: 14, alignItems: 'start' }}>
+          <div className="gc-stack" style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: 14, alignItems: 'start' }}>
             <div style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-4)', textTransform: 'uppercase', letterSpacing: 0.4, paddingTop: 3 }}>
               decorator stack
             </div>
@@ -410,7 +410,7 @@ export function ScopeExpertConfig() {
         </div>
 
         {/* Two-column: strategies + decorators */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 22 }}>
+        <div className="gc-stack" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 22 }}>
           <section>
             <SectionLabel>可用策略 · {strategies.length}</SectionLabel>
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -480,7 +480,7 @@ export function ScopeExpertConfig() {
         <div style={{ marginTop: 26 }}>
           <SectionLabel>跨 scope 的调用频率与成本预算</SectionLabel>
           <div style={{ marginTop: 10, border: '1px solid var(--line-2)', borderRadius: 6, overflow: 'hidden', background: 'var(--paper-2)' }}>
-            <div style={{
+            <div className="mn-wide-row" style={{
               display: 'grid', gridTemplateColumns: '120px 1fr 140px 160px',
               padding: '9px 16px', background: 'var(--paper)', borderBottom: '1px solid var(--line-2)',
               fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-4)', letterSpacing: 0.3, textTransform: 'uppercase',
@@ -492,7 +492,7 @@ export function ScopeExpertConfig() {
               { s: 'project', when: '进入项目纵向视图时触发 · 也可定时增量',   freq: '中 · 每周一次', p: 'standard' },
               { s: 'library', when: '「团队认知审计」按钮触发 · 或月度自动',    freq: '低 · 每月一次', p: 'standard' },
             ].map((r, i) => (
-              <div key={r.s} style={{
+              <div className="mn-wide-row" key={r.s} style={{
                 display: 'grid', gridTemplateColumns: '120px 1fr 140px 160px',
                 padding: '11px 16px', alignItems: 'center', fontSize: 12,
                 borderTop: i === 0 ? 'none' : '1px solid var(--line-2)',

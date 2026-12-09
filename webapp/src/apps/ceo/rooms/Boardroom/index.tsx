@@ -42,6 +42,7 @@ export function Boardroom() {
 
   return (
     <div
+      className="ceo-room"
       style={{
         minHeight: '100%',
         background: '#1A1410',
@@ -228,6 +229,7 @@ interface BlockProps {
 function Block({ num, title, meta, tall, spanFull, children }: BlockProps) {
   return (
     <section
+      className="ceo-room-block"
       style={{
         background: 'rgba(0,0,0,0.25)',
         border: '1px solid rgba(212,168,75,0.18)',

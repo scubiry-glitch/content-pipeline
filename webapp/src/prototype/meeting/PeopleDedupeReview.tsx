@@ -73,15 +73,15 @@ export function PeopleDedupeReview() {
   };
 
   return (
-    <div style={{ padding: 32, maxWidth: 1180, margin: '0 auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+    <div className="mn-admin-page" style={{ padding: 32, maxWidth: 1180, margin: '0 auto' }}>
+      <div className="mn-admin-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#0f172a' }}>疑似重复人物</h1>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
             同一工作区内按同名/别名、称谓、同音、近音近形找出的人物对。合并可撤销；判为「不是同一人」后不再推荐。
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button onClick={() => setTab('pending')} style={{ ...tabBtn, ...(tab === 'pending' ? tabOn : {}) }}>待处理</button>
           <button onClick={() => setTab('log')} style={{ ...tabBtn, ...(tab === 'log' ? tabOn : {}) }}>合并记录</button>
           <button onClick={scan} disabled={busy === 'scan'} style={smallBtn}>{busy === 'scan' ? '扫描中…' : '重新扫描'}</button>
@@ -92,7 +92,7 @@ export function PeopleDedupeReview() {
         <div onClick={() => setMsg(null)} style={{ marginBottom: 12, padding: '8px 12px', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 6, fontSize: 13, color: '#065f46', cursor: 'pointer' }}>{msg}</div>
       )}
 
-      <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 8 }}>
+      <div className="mn-table-scroll" style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 8 }}>
         {loading ? (
           <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Loading…</div>
         ) : tab === 'pending' ? (

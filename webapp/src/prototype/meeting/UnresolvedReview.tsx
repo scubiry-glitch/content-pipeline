@@ -99,8 +99,8 @@ export function UnresolvedReview() {
     run(row, async () => { await meetingNotesApi.rejectMentionCandidate(row.id, personId); });
 
   return (
-    <div style={{ padding: 32, maxWidth: 1180, margin: '0 auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
+    <div className="mn-admin-page" style={{ padding: 32, maxWidth: 1180, margin: '0 auto' }}>
+      <div className="mn-admin-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#0f172a' }}>待认领人名</h1>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
@@ -119,7 +119,7 @@ export function UnresolvedReview() {
         </div>
       )}
 
-      <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 8 }}>
+      <div className="mn-table-scroll" style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 8 }}>
         {loading ? (
           <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Loading…</div>
         ) : items.length === 0 ? (
