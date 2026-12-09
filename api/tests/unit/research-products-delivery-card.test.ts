@@ -50,7 +50,7 @@ describe('issueCard', () => {
     process.env.APP_PUBLIC_BASE_URL = 'https://app.example.test/';
     const withButton = issueCard(run) as { card: { elements: any[] } };
     const action = withButton.card.elements.find((e) => e.tag === 'action');
-    expect(action.actions[0].url).toBe('https://app.example.test/knowledge/research-products');
+    expect(action.actions[0].url).toBe('https://app.example.test/kb/research-products');
 
     const topics = issueCard({
       ...run,

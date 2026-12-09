@@ -158,7 +158,7 @@ export function issueCard(run: Run, workspaceName?: string | null): Record<strin
           tag: 'button',
           text: { tag: 'plain_text', content: '打开研究产品 →' },
           type: 'primary',
-          url: base + '/knowledge/research-products',
+          url: base + '/kb/research-products',
         },
       ],
     });
