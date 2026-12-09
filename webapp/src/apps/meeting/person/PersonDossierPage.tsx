@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { IdentityEvidence } from './IdentityEvidence';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
 import { axisPeopleLink, meetingTopicsLink, relationReviewLink } from '../../../shared/appLinks';
 import { meetingV1Api, type PersonDossierResponse } from '../v1Api';
@@ -149,6 +150,7 @@ export function PersonDossierPage() {
           </div>
         </div>
       </header>
+      <IdentityEvidence evidence={data.identityEvidence} />
 
       {/* 上半区 · 信用与行为画像 (v_person_reliability + roleDistribution) */}
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>

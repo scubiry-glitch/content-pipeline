@@ -10,6 +10,8 @@
 // 本模块不做 axis 计算，只做 "原子事实" 落盘。轴计算通过独立 enqueueRun 触发。
 
 import type { MeetingNotesDeps } from '../types.js';
+import { observeIdentitySource } from '../review/observeIdentitySource.js';
+import { rosterEntries } from '../review/identitySource.js';
 import { observeMeetingParticipants, resolveConfirmedMeetingParticipant } from '../review/meetingParticipantIdentity.js';
 
 export interface ParseMeetingResult {
@@ -45,7 +47,7 @@ export async function parseMeeting(
     ? `COALESCE(asset_type::text, type::text, content_type::text, '')`
     : `COALESCE(type::text, content_type::text, '')`;
   const rows = await deps.db.query(
-    `SELECT id, ${typeExpr} AS asset_kind, title, content, metadata
+    `SELECT id, ${typeExpr} AS asset_kind, title, content, metadata, workspace_id
        FROM assets WHERE id = $1`,
     [assetId],
   );
@@ -73,7 +75,8 @@ export async function parseMeeting(
   const parsedParticipants = parsed.participants ?? [];
   const seen = new Set<string>();
   const merged: Array<{ name: string; role?: string }> = [];
-  for (const p of [...metaParticipants, ...parsedParticipants]) {
+  const documented = rosterEntries(String(asset.content ?? '').split(/\r\n?|\n/u)).map(r => ({ name: r.name, role: undefined }));
+  for (const p of [...metaParticipants, ...parsedParticipants, ...documented]) {
     const name = (p.name || '').trim();
     if (!name) continue;
     const key = normalizeNameKey(name);
@@ -92,6 +95,7 @@ export async function parseMeeting(
     const id = await resolveConfirmedMeetingParticipant(deps, assetId, p.name);
     if (id) persistedPeople.push({ id, name: p.name, role: p.role });
   }
+  if (asset.workspace_id && asset.content) await observeIdentitySource(deps.db, asset.workspace_id, assetId, asset.content);
   const participantCount = merged.length;
 
   // 3.4) 把 participants 写回 assets.metadata.participants：

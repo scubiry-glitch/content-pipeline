@@ -121,7 +121,16 @@ export interface TopicBriefsResponse {
   meta: ViewMeta;
 }
 
+export interface EvidenceCitation {
+  meetingId: string; title: string; date: string | null; excerpts: Array<{ line: number; text: string }>;
+}
+export interface ProfileEvidence {
+  facts: Array<{ field: string; value: string; state: 'verified' | 'needs_review'; sources: EvidenceCitation[] }>;
+  attendance: Array<{ meetingId: string; title: string; labels: string[]; sources: EvidenceCitation[] }>;
+}
+
 export interface PersonDossierResponse {
+  identityEvidence?: ProfileEvidence;
   person: {
     id: string;
     name: string;

@@ -2,28 +2,26 @@ import type { MeetingNotesDeps } from '../types.js';
 import { legacyNormalizeName as normalizeName, isLikelyNonPerson } from '../parse/participantExtractor.js';
 import { reassignMeetingPerson, type ReassignResult } from './reassignMeetingPerson.js';
 
-type Db = MeetingNotesDeps['db'];
+import { confirmAttendance } from './confirmAttendance.js';
+import { aliasHeaderLine, captureBindingEvidence, readIdentitySource } from './identitySource.js';
+import { rankMeetingCandidates, type MeetingParticipantCandidate } from './profileCandidates.js';
+
+type ParticipantDeps = Pick<MeetingNotesDeps, 'db'>;
+type Db = ParticipantDeps['db'];
 
 type LabelKind = 'generic_asr' | 'named' | 'unknown';
 type ParticipantStatus = 'pending' | 'confirmed' | 'rejected';
 
-export interface MeetingParticipantCandidate {
-  person: {
-    id: string;
-    canonicalName: string;
-    aliases: string[];
-    role: string | null;
-    org: string | null;
-    personKind: string | null;
-  };
-  score: number;
-  reasons: string[];
-}
+export type { MeetingParticipantCandidate } from './profileCandidates.js';
 
 export interface MeetingParticipantReviewItem {
   participantId: string;
   rawLabel: string;
   normalizedLabel: string;
+  updatedAt: string | null;
+  sourceVersion: string | null;
+  canLearnAlias: boolean;
+  sourceObservation: boolean;
   labelKind: LabelKind;
   role: string | null;
   occurrences: number;
@@ -75,11 +73,6 @@ function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
-async function workspaceIdForMeeting(db: Db, meetingId: string): Promise<string | null> {
-  const r = await db.query(`SELECT workspace_id::text AS wid FROM assets WHERE id::text = $1 LIMIT 1`, [meetingId]);
-  return r.rows[0]?.wid ?? null;
-}
-
 async function confirmedMapForMeeting(db: Db, meetingId: string): Promise<Map<string, string>> {
   const r = await db.query(
     `SELECT normalized_label, confirmed_person_id::text AS person_id
@@ -105,7 +98,7 @@ async function syncParticipantOverride(
     : {};
   const participants = Array.isArray(metadata.participants)
     ? metadata.participants.map((participant: any) => {
-      const participantLabel = typeof participant === 'string' ? participant : String(participant?.name ?? '');
+      const participantLabel = typeof participant === 'string' ? participant : String(participant?.rawLabel ?? participant?.name ?? '');
       if (normalizeName(participantLabel) !== normalizeName(rawLabel)) return participant;
       return {
         ...(typeof participant === 'object' && participant ? participant : {}),
@@ -162,65 +155,8 @@ async function findSourcePersonId(db: Db, meetingId: string, rawLabel: string, n
   return direct.rows[0]?.id ?? null;
 }
 
-async function rankCandidates(deps: MeetingNotesDeps, meetingId: string, rawLabel: string, normalizedLabel: string, role?: string | null): Promise<MeetingParticipantCandidate[]> {
-  const wid = await workspaceIdForMeeting(deps.db, meetingId);
-  if (!wid) return [];
-  const r = await deps.db.query(
-    `SELECT id::text AS id, canonical_name, aliases, role, org, metadata
-       FROM mn_people
-      WHERE workspace_id::text = $1
-      ORDER BY canonical_name ASC`,
-    [wid],
-  );
-  const labelKind = classifyLabel(rawLabel);
-  const out: MeetingParticipantCandidate[] = [];
-  for (const row of r.rows ?? []) {
-    const personKind = row?.metadata?.person_kind ?? null;
-    if (personKind && personKind !== 'person') continue;
-    const canonical = String(row.canonical_name ?? '');
-    const aliases: string[] = Array.isArray(row.aliases) ? row.aliases.map(String) : [];
-    const canonNorm = normalizeName(canonical);
-    if (!canonNorm || classifyLabel(canonical) === 'generic_asr' || isLikelyNonPerson(canonical)) continue;
-
-    const reasons: string[] = [];
-    let score = 0;
-    if (labelKind !== 'generic_asr') {
-      if (canonNorm === normalizedLabel) {
-        score += 1.0;
-        reasons.push('规范名精确匹配');
-      }
-      if (aliases.some((a) => normalizeName(a) === normalizedLabel)) {
-        score += 0.95;
-        reasons.push('别名精确匹配');
-      }
-    }
-    if (role && row.role && String(row.role).trim() && String(row.role).trim() === String(role).trim()) {
-      score += 0.25;
-      reasons.push('角色匹配');
-    }
-    if (!reasons.length && labelKind === 'generic_asr' && role && row.role && String(row.role).includes(String(role))) {
-      score += 0.15;
-      reasons.push('角色近似匹配');
-    }
-    if (score <= 0) continue;
-    out.push({
-      person: {
-        id: String(row.id),
-        canonicalName: canonical,
-        aliases,
-        role: row.role ?? null,
-        org: row.org ?? null,
-        personKind: personKind ? String(personKind) : null,
-      },
-      score,
-      reasons,
-    });
-  }
-  return out.sort((a, b) => b.score - a.score || a.person.canonicalName.localeCompare(b.person.canonicalName)).slice(0, 5);
-}
-
 export async function observeMeetingParticipants(
-  deps: MeetingNotesDeps,
+  deps: ParticipantDeps,
   meetingId: string,
   participants: ObserveParticipantInput[],
 ): Promise<void> {
@@ -237,11 +173,13 @@ export async function observeMeetingParticipants(
        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
        ON CONFLICT (meeting_id, normalized_label)
        DO UPDATE SET
-         raw_label = EXCLUDED.raw_label,
+         raw_label = CASE WHEN mn_meeting_participants.status = 'pending' THEN EXCLUDED.raw_label ELSE mn_meeting_participants.raw_label END,
          role = COALESCE(mn_meeting_participants.role, EXCLUDED.role),
          label_kind = EXCLUDED.label_kind,
          occurrences = mn_meeting_participants.occurrences + EXCLUDED.occurrences,
-         metadata = COALESCE(mn_meeting_participants.metadata, '{}'::jsonb) || EXCLUDED.metadata,
+         metadata = CASE WHEN mn_meeting_participants.status = 'pending'
+           THEN COALESCE(mn_meeting_participants.metadata, '{}'::jsonb) || EXCLUDED.metadata
+           ELSE mn_meeting_participants.metadata END,
          updated_at = NOW()`,
       [meetingId, rawLabel, normalizedLabel, labelKind, p.role ?? null, Math.max(1, p.occurrenceDelta ?? 1), JSON.stringify(mergedMeta)],
     );
@@ -249,7 +187,7 @@ export async function observeMeetingParticipants(
 }
 
 export async function resolveConfirmedMeetingParticipant(
-  deps: MeetingNotesDeps,
+  deps: ParticipantDeps,
   meetingId: string,
   rawLabel: string,
 ): Promise<string | null> {
@@ -260,8 +198,9 @@ export async function resolveConfirmedMeetingParticipant(
 }
 
 export async function listMeetingParticipantReview(
-  deps: MeetingNotesDeps,
+  deps: ParticipantDeps,
   meetingId: string,
+  workspaceId: string | null = null,
 ): Promise<MeetingParticipantReviewItem[]> {
   const r = await deps.db.query(
     `SELECT mp.id::text AS id,
@@ -269,29 +208,47 @@ export async function listMeetingParticipantReview(
             mp.normalized_label,
             mp.label_kind,
             mp.role,
-            mp.occurrences,
+            mp.occurrences, mp.updated_at, (mp.metadata ? 'observedHash' OR mp.metadata->>'source' = 'attendance_review') AS source_observation,
             mp.status,
-            mp.confirmed_person_id::text AS confirmed_person_id,
+            p.id::text AS confirmed_person_id,
             p.canonical_name,
             p.role AS confirmed_role,
             p.org AS confirmed_org,
             p.metadata->>'person_kind' AS confirmed_kind
        FROM mn_meeting_participants mp
-       LEFT JOIN mn_people p ON p.id = mp.confirmed_person_id
-      WHERE mp.meeting_id = $1
+       JOIN assets a ON a.id = mp.meeting_id
+       LEFT JOIN mn_people p ON p.id = mp.confirmed_person_id AND p.workspace_id = a.workspace_id
+      WHERE mp.meeting_id = $1 AND ($2::uuid IS NULL OR a.workspace_id = $2::uuid)
       ORDER BY mp.occurrences DESC, mp.created_at ASC`,
-    [meetingId],
+    [meetingId, workspaceId],
   );
+  const pending = r.rows.filter(row => (row.status ?? 'pending') === 'pending');
+  let ranked = new Map<string, MeetingParticipantCandidate[]>();
+  let source: ReturnType<typeof readIdentitySource> | undefined;
+  if (pending.length || r.rows.some(row => row.status === 'confirmed')) {
+    const asset = await deps.db.query(
+      `SELECT id, workspace_id, title, content, COALESCE(substring(title from '^([0-9]{4}-[0-9]{2}-[0-9]{2})'),
+              left(metadata->>'meeting_date',10), left(metadata->>'occurred_at',10)) AS date
+         FROM assets WHERE id = $1 AND ($2::uuid IS NULL OR workspace_id = $2::uuid)`, [meetingId, workspaceId]);
+    const meeting = asset.rows[0];
+    if (meeting?.workspace_id) {
+      source = readIdentitySource(meeting.content ?? '');
+      if (pending.length) ranked = await rankMeetingCandidates(deps.db, meeting.workspace_id,
+        { id: meetingId, title: meeting.title || '未命名会议', date: meeting.date, doc: source }, pending);
+    }
+  }
   const items: MeetingParticipantReviewItem[] = [];
   for (const row of r.rows ?? []) {
     const status: ParticipantStatus = row.status ?? 'pending';
-    const candidates = status === 'pending'
-      ? await rankCandidates(deps, meetingId, String(row.raw_label), String(row.normalized_label), row.role ?? null)
-      : [];
+    const candidates = ranked.get(row.id) ?? [];
     items.push({
       participantId: String(row.id),
       rawLabel: String(row.raw_label),
       normalizedLabel: String(row.normalized_label),
+      updatedAt: row.updated_at ?? null,
+      sourceVersion: source?.hash ?? null,
+      sourceObservation: row.source_observation === true,
+      canLearnAlias: !!source && !!aliasHeaderLine(source, row.raw_label),
       labelKind: (row.label_kind ?? 'unknown') as LabelKind,
       role: row.role ?? null,
       occurrences: Number(row.occurrences ?? 0),
@@ -310,29 +267,44 @@ export async function listMeetingParticipantReview(
   return items;
 }
 
+interface BindingOptions { attendanceOnly?: boolean; learnAlias?: boolean; sourceVersion?: string }
+
 export async function confirmMeetingParticipantBinding(
-  deps: MeetingNotesDeps,
+  deps: ParticipantDeps,
   meetingId: string,
   participantId: string,
   targetPersonId: string,
+  workspaceId: string | null = null,
+  options: BindingOptions = {},
 ): Promise<ConfirmParticipantBindingResult> {
+  if (deps.db.withWorkspace) {
+    const owner = workspaceId ?? (await deps.db.query('SELECT workspace_id FROM assets WHERE id = $1', [meetingId])).rows[0]?.workspace_id;
+    if (!owner) throw Object.assign(new Error('会议不存在'), { code: 'PARTICIPANT_OR_PERSON_NOT_FOUND' });
+    return deps.db.withWorkspace(owner, tx => confirmInWorkspace({ ...deps, db: tx }, meetingId, participantId, targetPersonId, owner, options));
+  }
+  return confirmInWorkspace(deps, meetingId, participantId, targetPersonId, workspaceId, options);
+}
+
+async function confirmInWorkspace(deps: ParticipantDeps, meetingId: string, participantId: string,
+  targetPersonId: string, workspaceId: string | null, options: BindingOptions): Promise<ConfirmParticipantBindingResult> {
   const current = await deps.db.query(
     `SELECT mp.id::text AS id, mp.raw_label, mp.normalized_label, mp.status,
-            p.id::text AS person_id, p.canonical_name, p.workspace_id::text AS workspace_id,
+            mp.metadata->'identityEvidence' AS prior_evidence, a.content, a.workspace_id::text AS meeting_workspace, p.id::text AS person_id, p.canonical_name, p.workspace_id::text AS workspace_id,
             p.metadata->>'person_kind' AS person_kind
        FROM mn_meeting_participants mp
+       JOIN assets a ON a.id = mp.meeting_id AND ($4::uuid IS NULL OR a.workspace_id = $4::uuid)
        CROSS JOIN LATERAL (
          SELECT id, canonical_name, workspace_id, metadata
            FROM mn_people WHERE id = $2::uuid
        ) p
-      WHERE mp.id = $1::uuid AND mp.meeting_id = $3`,
-    [participantId, targetPersonId, meetingId],
+      WHERE mp.id = $1::uuid AND mp.meeting_id = $3 FOR UPDATE OF a, mp`,
+    [participantId, targetPersonId, meetingId, workspaceId],
   );
   if (!current.rows.length) {
     throw Object.assign(new Error('participant or target person not found'), { code: 'PARTICIPANT_OR_PERSON_NOT_FOUND' });
   }
   const row = current.rows[0] as any;
-  const meetingWorkspaceId = await workspaceIdForMeeting(deps.db, meetingId);
+  const meetingWorkspaceId = row.meeting_workspace;
   if (!meetingWorkspaceId || row.workspace_id !== meetingWorkspaceId) {
     throw Object.assign(new Error('target person is not in meeting workspace'), { code: 'PERSON_NOT_IN_MEETING_WORKSPACE' });
   }
@@ -340,15 +312,33 @@ export async function confirmMeetingParticipantBinding(
     throw Object.assign(new Error('target person kind is invalid'), { code: 'INVALID_TARGET_PERSON_KIND' });
   }
 
-  await deps.db.query(
-    `UPDATE mn_meeting_participants
+  const source = readIdentitySource(row.content ?? '');
+  if (options.sourceVersion && source.hash !== options.sourceVersion) {
+    throw Object.assign(new Error('会议原文已更新，请刷新后重新核对'), { code: 'SOURCE_CHANGED' });
+  }
+  if (options.attendanceOnly) {
+    if (row.status !== 'pending') throw Object.assign(new Error('该标签已处理，请刷新'), { code: 'PARTICIPANT_CHANGED' });
+    const id = await confirmAttendance(deps.db, meetingWorkspaceId, meetingId, participantId, row.raw_label,
+      { id: targetPersonId, name: row.canonical_name }, source);
+    return { participantId: id, meetingId, target: { id: targetPersonId, canonicalName: row.canonical_name },
+      reassigned: [], affectedTensionCount: 0 };
+  }
+  const prior = row.prior_evidence;
+  const keepAlias = prior?.personId === targetPersonId && prior.sourceHash === source.hash &&
+    prior.facts?.some((f: {field: string}) => f.field === '人工确认花名');
+  const evidence = captureBindingEvidence(source, row.raw_label, row.canonical_name, targetPersonId, options.learnAlias ?? keepAlias);
+  const written = await deps.db.query(
+    `UPDATE mn_meeting_participants mp
         SET confirmed_person_id = $2::uuid,
+            metadata = COALESCE(mp.metadata, '{}'::jsonb) || jsonb_build_object('identityEvidence', $3::jsonb),
             status = 'confirmed',
             confirmed_at = NOW(),
             updated_at = NOW()
-      WHERE id = $1::uuid`,
-    [participantId, targetPersonId],
+       FROM assets a WHERE mp.id = $1::uuid AND a.id = mp.meeting_id AND a.workspace_id = $4::uuid
+         AND COALESCE(a.content,'') = $5 AND mp.raw_label = $6 RETURNING mp.id`,
+    [participantId, targetPersonId, JSON.stringify(evidence), meetingWorkspaceId, row.content ?? '', row.raw_label],
   );
+  if (!written.rows.length) throw Object.assign(new Error('会议原文或标签已更新，请重新核对'), { code: 'SOURCE_CHANGED' });
   await syncParticipantOverride(
     deps.db,
     meetingId,

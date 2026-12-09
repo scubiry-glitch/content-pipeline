@@ -15,6 +15,7 @@ import { createMeetingChatRoutes } from './meetingChat.js';
 import { authenticate, requireSuperAdmin } from '../../middleware/auth.js';
 import { isConnectionError } from '../../db/connection.js';
 import { AXIS_SUBDIMS } from './axes/registry.js';
+import { buildViewMeta } from '../../kernel/contracts/index.js';
 import { assertRowInWorkspace, currentWorkspaceId, requireWorkspaceId } from '../../db/repos/withWorkspace.js';
 import { subscribe, unsubscribe } from './runs/runStreamRegistry.js';
 import { salvageTruncatedJson } from './runs/oneshotRunner.js';
@@ -1774,7 +1775,8 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     /** 本场标签仅在人工确认后才绑定花名册；候选命中始终只是建议。 */
     fastify.get('/meetings/:id/participants-review', { preHandler: authenticate }, async (request) => {
       const { id } = request.params as { id: string };
-      return { items: await listMeetingParticipantReview(engine.deps, id) };
+      const items = await listMeetingParticipantReview(engine.deps, id, currentWorkspaceId(request));
+      return { items, meta: buildViewMeta(items.map(item => ({ updated_at: item.updatedAt }))) };
     });
 
     /**
@@ -1784,7 +1786,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
      */
     fastify.post('/meetings/:id/participants/bind', { preHandler: authenticate }, async (request, reply) => {
       const { id } = request.params as { id: string };
-      const body = (request.body ?? {}) as { participantId?: string; participantName?: string; targetPersonId?: string };
+      const body = (request.body ?? {}) as { participantId?: string; participantName?: string; targetPersonId?: string; attendanceOnly?: boolean; learnAlias?: boolean; sourceVersion?: string };
       const targetPersonId = body.targetPersonId;
       if (!targetPersonId || !UUID_RE.test(targetPersonId)) {
         reply.status(400);
@@ -1809,11 +1811,12 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       }
 
       try {
-        const result = await confirmMeetingParticipantBinding(engine.deps, id, participantId, targetPersonId);
+        const result = await confirmMeetingParticipantBinding(engine.deps, id, participantId, targetPersonId, currentWorkspaceId(request),
+          { attendanceOnly: body.attendanceOnly === true, learnAlias: typeof body.learnAlias === 'boolean' ? body.learnAlias : undefined, sourceVersion: body.sourceVersion });
         return { ok: true, ...result };
       } catch (error: any) {
         const code = error?.code ?? 'PARTICIPANT_BIND_FAILED';
-        const status = code === 'PARTICIPANT_OR_PERSON_NOT_FOUND' ? 404 : 400;
+        const status = code === 'SOURCE_CHANGED' ? 409 : code === 'PARTICIPANT_OR_PERSON_NOT_FOUND' ? 404 : 400;
         reply.status(status);
         return { error: status === 404 ? 'Not Found' : 'Bad Request', code, message: error?.message ?? 'participant binding failed' };
       }

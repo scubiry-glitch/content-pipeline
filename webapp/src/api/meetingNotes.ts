@@ -987,7 +987,7 @@ export const meetingNotesApi = {
     jget<{ meetings: PersonMeeting[]; roleLabels: string[] }>(`/people/${encodeURIComponent(id)}/meetings`),
   getParticipantsReview: (meetingId: string) =>
     jget<{ items: ParticipantReview[] }>(`/meetings/${encodeURIComponent(meetingId)}/participants-review`),
-  bindParticipant: (meetingId: string, body: { participantId: string; targetPersonId: string }) =>
+  bindParticipant: (meetingId: string, body: { participantId: string; targetPersonId: string; attendanceOnly?: boolean; learnAlias?: boolean; sourceVersion?: string }) =>
     jpost<{
       ok: boolean;
       participantId: string;
@@ -1000,6 +1000,7 @@ export const meetingNotesApi = {
 };
 
 export interface ParticipantReviewCandidate {
+  sources?: import('../apps/meeting/v1Api').EvidenceCitation[];
   person: {
     id: string;
     canonicalName: string;
@@ -1013,6 +1014,9 @@ export interface ParticipantReviewCandidate {
 }
 
 export interface ParticipantReview {
+  sourceObservation?: boolean;
+  canLearnAlias?: boolean;
+  sourceVersion?: string;
   participantId: string;
   rawLabel: string;
   normalizedLabel: string;

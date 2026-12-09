@@ -10,6 +10,7 @@ export interface PersonDossierOptions {
 }
 
 export interface PersonDossierResult {
+  identityEvidence: import('../review/profileEvidence.js').ProfileEvidence;
   person: {
     id: string;
     name: string;
