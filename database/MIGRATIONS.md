@@ -18,9 +18,9 @@
 | 5 | `api/src/modules/ceo/migrations/` | 19（另有 `seeds/demo.sql` 1 个） | 启动时 `ensureCeoSchema()` 跑 19 个 + 核心 048/049（夹在 018 与 019 之间）；G3.3 起只跑未登记/改过的 | 代码 | `kernel_migrations`，`ceo/<文件名>` | 是 | 无 |
 | 6 | `api/src/modules/expert-library/migrations/` | 4 | **没有 runner**（`ensure*Schema` 里没有它） | 人 | 无 | 是 | 002 两个 |
 | 7 | `api/src/services/assets-ai/{schema,deepAnalysisSchema}.sql` | 2 | `pnpm db:migrate:v6.2`（`scripts/migrate-v6.2-assets-ai.ts`）手工 | 脚本 | 无 | 是 | — |
-| 8 | 仓库根与 `database/`：`schema.sql`、`database/author_schema.sql`、`database/init/01-init.sql`、`database/migrations/langgraph-checkpoints.sql`、`api/src/db/experts.sql`、`api/src/db/experts-v2.sql`、`scripts/rebind-scopes.sql`、`api/scripts/knowledge/{lineage-preflight,lineage-rollback}.sql` | 9 | 无代码引用。`schema.sql` / `01-init.sql` 是 v1 时期的初始化脚本（4 + 9 张表，部分 `IF NOT EXISTS`）；`author_schema.sql` 是 2 行空壳；`langgraph-checkpoints.sql` 对应的包 G2.4 已删；`experts*.sql` 是旧专家库建表（表还在用，见 G2.4a）；其余 3 个是一次性运维脚本 | 人 | 无 | 部分 | — |
+| 8 | ~~仓库根与 `database/` 的旧 SQL~~ | **G3.4 已删 6 个**：`schema.sql`、`database/author_schema.sql`、`database/init/01-init.sql`、`database/migrations/langgraph-checkpoints.sql`、`api/src/db/experts.sql`、`experts-v2.sql`。剩 3 个一次性运维脚本保留：`scripts/rebind-scopes.sql`、`api/scripts/knowledge/{lineage-preflight,lineage-rollback}.sql` | 人 | 无 | 部分 | — |
 
-> `api/migrations/`（11 个 `.sql` / `.mjs`）是 v3–v5 的**数据**迁移脚本（拆概念、挪目录），不建表，不在本账本范围；G3.4 时随旧目录一起处置。
+> `api/migrations/`（11 个 v3–v5 数据迁移脚本，不建表）G3.4 已删。
 
 ## 编号冲突汇总（跨目录）
 
@@ -30,7 +30,7 @@
 
 - 来源 1、3、4、5、6、7 可以随时重跑。
 - 来源 2 里 40 个带 `DROP` / `DELETE` / `UPDATE` 的迁移重跑**不安全**——这是现在没有 runner 却也没出事的原因（没人敢自动跑），也是 G3.2 账本表必须带 checksum 的原因。
-- 来源 8 不该再被执行；`langgraph-checkpoints.sql` 已无对应代码。
+- 来源 8 的建表文件已删；剩下 3 个是运维脚本，按需手工跑。
 
 ## 本地库状态（2026-12-10，`author`，G3.2 探测后）
 
@@ -63,7 +63,7 @@
 
 - **G3.2**：已完成，见上。旧 `migrations` 表（1 行）未删，留给 G3.4 一并处理。18 个历史缺口：用户决定（2026-12-10）全部登记为 baseline、不补跑。账本现为 60/60，`pnpm db:migrate status` 待执行 0、缺口 0。
 - **G3.3**：三个 `ensure*Schema` 改成调 runner 后，启动不再全量重跑；模块目录的重号文件靠命名空间 version 区分。
-- **G3.4**：可删候选 = 来源 8 全部 9 个文件 + `api/migrations/` 11 个 + 被账本覆盖后重复的 `db/migrations/047`、`031`（与 `setupAuthSchema` 重复）。
+- **G3.4**：已完成。删来源 8 的 6 个建表文件、`api/migrations/` 11 个、旧 `migrations` 表。`db/migrations/047`、`031` 没删：它们在核心账本里（baseline），删了会成为孤儿条目，且验收只要求旧目录清空。
 
 ## 启动迁移（G3.3）
 

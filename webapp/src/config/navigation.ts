@@ -130,9 +130,7 @@ export const mainNavItems: NavItem[] = [
 export const systemNavItems: NavItem[] = [
   { to: ROUTES.system.settings, label: '设置', icon: '⚙️' },
   { to: ROUTES.system.notifications, label: '通知', icon: '🔔' },
-  { to: ROUTES.system.copilot, label: 'Copilot', icon: '🤖' },
   { to: ROUTES.system.compliance, label: '合规', icon: '🛡️' },
-  { to: ROUTES.system.i18n, label: '国际化', icon: '🌍' },
 ];
 
 // 检查当前路径是否匹配导航项

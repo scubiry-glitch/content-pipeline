@@ -18,7 +18,6 @@ const PLUGIN_AUTH_FILES = [
   'routes/streamingOutline.ts',
   'routes/streamingBlueTeam.ts',
   'routes/streamingSequential.ts',
-  'routes/v45-i18n.ts',
   'routes/sentiment.ts',
   'routes/llm.ts',
   'routes/taxonomy.ts',

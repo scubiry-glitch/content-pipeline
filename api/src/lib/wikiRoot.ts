@@ -9,7 +9,7 @@
 // 一个项目最好只 set 其中一个; 三个都 set 时优先 MN_CLAUDE_WIKI_ROOT.
 //
 // 相对路径 (env 或 API override): 相对「仓库根」解析 —— REPO_ROOT_FALLBACK =
-//   cwd 去掉末尾的 /api 或 /api/...（与 api/migrations 里 repoRoot 语义一致），
+//   cwd 去掉末尾的 /api 或 /api/...（与已删除的 api/migrations 脚本里 repoRoot 语义一致），
 //   避免在 api/ 下启动且 WIKI_ROOT=data/... 时误写到 api/data/content-wiki。
 //
 // Workspace 隔离 (2026-05-05+):

@@ -1,7 +1,7 @@
 # ADR-007 执行进度
 
 > 计划：[007-execution-plan.md](./007-execution-plan.md) · 决策：[007-engineering-closure.md](./007-engineering-closure.md)
-> 当前 Phase：3 · G3.3 已完成。下一个：G3.4 清理旧迁移目录 🧑（删除清单待确认，见日志）
+> 当前 Phase：3 已完成（G3.4，2026-12-09）。下一个：G5.1 定时任务注册表（按计划 §1.1 顺序）
 > 基线：2026-12-09，`main @ ccdcb074`（见计划 §2）
 
 ## 待用户决定
@@ -36,7 +36,7 @@
 | G3.1 迁移来源盘点 | ✅ | 3a24879c | 文档 [database/MIGRATIONS.md](../../database/MIGRATIONS.md)；`tests/unit/db/migrations-inventory.test.ts` 守文件数与重号组。结论：没有统一 runner，公共目录 59 个迁移里 47 个无代码执行；8 个来源不是 6 个 |
 | G3.2 单一 runner 与账本表 🗄 | ✅ | c41d3f40 | `api/src/db/migrate.ts` + `pnpm db:migrate`；账本迁移是 **054**（053 已被占）。`author` 库已 baseline 42 个，apply 两次均 0 条；篡改校验和被拒（演练库验证）。18 个历史缺口经用户批准**登记为 baseline、不执行**（账本 60/60，`apply` 两次均 0 条）；演练库 `author_g32` 已删 |
 | G3.3 模块迁移纳入账本 🗄 | ✅ | 6ce82b8c、eff473c4 | `runBootSteps`：三个 `ensure*` 经账本，演练库第二次启动 0 条；`--database`；v43/v44/v45 下线，**v42 保留**（`/stage3/versions` 在用） |
-| G3.4 清理旧迁移目录 🧑 | ⬜ | | |
+| G3.4 清理旧迁移目录 🧑 | ✅ 用户确认 | (本次提交) | 删旧迁移 17 个 + v43–v45 残留 15 个；旧 `migrations` 表已 DROP；`author_g33` 已删。验收 `git ls-files` 只剩核心与模块迁移目录（另 `assets-ai/schema.sql` 仍被 `db:migrate:v6.2` 使用） |
 | G4.1 配置集中与校验 | ⬜ | | 收窄为棘轮 + 关键配置启动校验，基线 194 |
 | G4.2 日志统一 | ⬜ | | 收窄为棘轮，基线 1,901 |
 | G4.3 LLM 成本可观测盘点 | ⬜ | | 输出 `03-architecture/llm-cost-observability.md` |
@@ -46,6 +46,15 @@
 | G5.4 `as any` 棘轮 | ⬜ | | 基线 725 |
 
 ## 日志
+
+### 2026-12-09 · 清理旧迁移目录（G3.4，用户确认）
+
+- 删旧迁移 17 个：`api/migrations/` 11 个、`schema.sql`、`database/{author_schema.sql,init/01-init.sql,migrations/langgraph-checkpoints.sql}`、`api/src/db/experts{,-v2}.sql`。`docker/docker-compose.v3.yml` 去掉对 `database/init` 的挂载；`database/schema.md` 改为指路。
+- 删 v43–v45 残留：后端 routes 3 + services 3；前端 3 个页面（含 css）、`api/copilot.ts`、`client.ts` 里预测/国际化的类型与 API（250 行）、`App.tsx` 3 条路由、导航里 Copilot/国际化两项、`routes.ts` 两项、舆情页的"预测分析"标签。
+- 清单外的连带：`tests/unit/multi-language-support.test.ts`（只测被删的 i18nService，4 例）一并删；`route-auth.test.ts` 白名单与 `frozen-legacy.json` 去掉对应条目。
+- 库：`author` 的旧 `migrations` 表（1 行 `v4.0-compliance`）已 DROP，无依赖对象；备份在 `author-pre-g33-20261209-2112.dump`。演练库 `author_g33` 已删。
+- 没删 `db/migrations/047`、`031`（G3.1 曾列为候选）：它们已在核心账本里，删了成孤儿条目，验收也不要求。
+- 测试：后端 1541 通过（少 4 例即被删的 i18n 测试），tsc 0 错；前端 `npm run build` 通过。
 
 ### 2026-12-09 · 模块迁移纳入账本（G3.3）
 

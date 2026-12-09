@@ -122,9 +122,6 @@ import { SentimentAnalysisPage } from './pages/SentimentAnalysis';
 import { Compliance } from './pages/Compliance';
 import { Orchestrator } from './pages/Orchestrator';
 import { Stage3Editor } from './pages/Stage3Editor';
-import { CopilotChat } from './pages/CopilotChat';
-import { Prediction } from './pages/Prediction';
-import { I18nManager } from './pages/I18nManager';
 import { RSSSources } from './pages/RSSSources';
 import { MeetingNoteSources } from './pages/MeetingNoteSources';
 import { RSSItems } from './pages/RSSItems';
@@ -271,9 +268,6 @@ function App() {
               <Route path="sentiment" element={<SentimentAnalysisPage />} />
               <Route path="compliance" element={<Compliance />} />
               <Route path="orchestrator" element={<Orchestrator />} />
-              <Route path="copilot" element={<CopilotChat />} />
-              <Route path="prediction" element={<Prediction />} />
-              <Route path="i18n" element={<I18nManager />} />
               <Route path="rss-sources" element={<RSSSources />} />
               <Route path="meeting-note-sources" element={<MeetingNoteSources />} />
               {/* 旧版 /knowledge/* 前端路由已退役：统一 302 到 /kb 新壳，保留路径后缀与查询参数 */}

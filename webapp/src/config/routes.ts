@@ -73,9 +73,7 @@ export const ROUTES = {
   system: {
     settings: '/settings',
     notifications: '/notifications',
-    copilot: '/copilot',
     compliance: '/compliance',
-    i18n: '/i18n',
   },
 
   admin: {

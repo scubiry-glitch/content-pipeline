@@ -21,7 +21,6 @@ function HotTopicsTabs() {
     { id: 'topics', label: '热点列表', icon: '🔥', path: '/hot-topics' },
     { id: 'insights', label: '专家解读', icon: '👨‍💼', path: '/hot-topics/insights' },
     { id: 'sentiment', label: '情感分析', icon: '😊', path: '/sentiment' },
-    { id: 'prediction', label: '预测分析', icon: '🔮', path: '/prediction' },
   ];
   const activeTab = tabs.find((t) => location.pathname.startsWith(t.path))?.id || 'sentiment';
   return (
