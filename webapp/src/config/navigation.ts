@@ -39,7 +39,6 @@ export const mainNavItems: NavItem[] = [
     icon: '📋',
     children: [
       { to: ROUTES.tasks.list, label: '任务列表', icon: '📋' },
-      { to: ROUTES.tasks.langGraph, label: 'LangGraph任务', icon: '🧠' },
     ],
   },
   {

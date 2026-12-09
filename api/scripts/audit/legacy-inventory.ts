@@ -215,25 +215,30 @@ function groupOf(f: string): string {
   if (f.startsWith('routes/v1/')) return 'v1 契约（dailyFocus / dailyPush / schema）';
   return '其他';
 }
-const suggest = (g: string): string => ({
-  '内核（v2）': '并入内核',
-  'App 4 生产流水线（v1）': '冻结（ADR-007 §App 4；蓝军评审并入前不下线）',
-  'v3.4 质量': '冻结',
-  'v4.0 合规': '冻结',
-  'v4.1 编排': '冻结',
-  'v4.2 Stage3': '冻结',
-  'v4.3 预测': '冻结',
-  'v4.4 Copilot': '冻结',
-  'v4.5 i18n': '冻结',
-  'v2.0 专家': '并入：剩余 19 个文件被 4 个模块 + server.ts import（策略/装饰器），Phase 5 搬进 kernel 或 expert-library',
-  'v2.2 情感': '冻结',
-  'v5.x 流式': '并入 App 4（冻结）',
-  RSS: '并入 content-library',
-  LangGraph: '下线候选：无近期提交，功能与流式评审重叠',
-  Zep: '并入 content-library',
-  'LLM 与配置': '冻结（Phase 4 收口配置时处理）',
-  'v1 契约（dailyFocus / dailyPush / schema）': '冻结',
-}[g] ?? '待定');
+/** G2.2 用户决定「按建议」（2026-12-10）：每组一个处置。冻结 = 不加功能、不修 bug 之外的改动；并入 = Phase 5 搬目录；下线 = G2.4 已删 */
+const DISPOSITION: Record<string, { kind: '冻结' | '并入' | '下线'; note: string }> = {
+  '内核（v2）': { kind: '并入', note: '并入内核' },
+  'App 4 生产流水线（v1）': { kind: '冻结', note: '蓝军评审并入前不下线' },
+  'v3.4 质量': { kind: '冻结', note: '' },
+  'v4.0 合规': { kind: '冻结', note: '' },
+  'v4.1 编排': { kind: '冻结', note: '' },
+  'v4.2 Stage3': { kind: '冻结', note: '' },
+  'v4.3 预测': { kind: '冻结', note: '' },
+  'v4.4 Copilot': { kind: '冻结', note: '' },
+  'v4.5 i18n': { kind: '冻结', note: '' },
+  'v2.0 专家': { kind: '并入', note: '剩余 19 个文件被 4 个模块 + server.ts import，Phase 5 搬进 kernel 或 expert-library' },
+  'v2.2 情感': { kind: '冻结', note: '' },
+  'v5.x 流式': { kind: '冻结', note: '并入 App 4（冻结）' },
+  RSS: { kind: '并入', note: '并入 content-library' },
+  LangGraph: { kind: '下线', note: 'G2.4 已删' },
+  Zep: { kind: '并入', note: '并入 content-library' },
+  'LLM 与配置': { kind: '冻结', note: 'Phase 4 收口配置时处理' },
+  'v1 契约（dailyFocus / dailyPush / schema）': { kind: '冻结', note: '' },
+  '其他': { kind: '冻结', note: '未归类旧壳，一律冻结' },
+};
+const suggest = (g: string): string => { const d = DISPOSITION[g]; return d ? `${d.kind}${d.note ? '：' + d.note : ''}` : '待定'; };
+const isFrozen = (g: string): boolean => (DISPOSITION[g]?.kind ?? '冻结') === '冻结';
+const nonBlankLines = (file: string): number => readFileSync(file, 'utf8').split('\n').filter((l) => l.trim() && !/^\s*\/\//.test(l)).length;
 
 // ---------- 表 ----------
 const TABLE_RE = /\b(?:FROM|JOIN|INTO|UPDATE)\s+["`]?([a-z][a-z0-9_]{2,})["`]?/g;
@@ -296,6 +301,28 @@ for (const p of pages.sort((a, b) => a.file.localeCompare(b.file))) {
 }
 const orphanPages = pages.filter((p) => !p.app).length;
 md += `\n共 ${pages.length} 个页面，其中 ${orphanPages} 个未挂在 App.tsx（\`prototype/\` 未扶正或已死）。\n`;
+
+// 冻结登记（ADR-007 G2.3）：frozen = 文件 → 非空非注释行数基线；mergePending = 并入组文件（Phase 5 搬迁，不受行数约束）；
+// moduleImports = modules/、kernel/ 当前对冻结文件的 import 基线（只能减不能增）。守卫：tests/unit/architecture/frozen-legacy.test.ts
+const legacyFiles = [...routeFiles, ...serviceFiles, ...agentFiles];
+const frozen: Record<string, number> = {};
+const mergePending: string[] = [];
+for (const f of legacyFiles) {
+  const r = rel(f); const g = fileGroup.get(r) ?? groupOf(r);
+  if (isFrozen(g)) frozen[r] = nonBlankLines(f); else mergePending.push(r);
+}
+const moduleImports: string[] = [];
+for (const f of legacyFiles) {
+  const r = rel(f);
+  if (!isFrozen(fileGroup.get(r) ?? groupOf(r))) continue;
+  for (const m of importersOf(f).modules) moduleImports.push(`${rel(m)} -> ${r}`);
+}
+writeFileSync(join(REPO_ROOT, '03-architecture/frozen-legacy.json'), JSON.stringify({
+  _doc: 'ADR-007 G2.3 冻结登记。由 api/scripts/audit/legacy-inventory.ts 生成，不要手改；tests/unit/architecture/frozen-legacy.test.ts 守卫。' +
+    'frozen：冻结文件 → 非空非注释行数上限；mergePending：待 Phase 5 搬目录的旧壳文件；moduleImports：modules/、kernel/ 对冻结文件的 import（只减不增）。',
+  frozen, mergePending: mergePending.sort(), moduleImports: moduleImports.sort(),
+}, null, 2) + '\n');
+md += `\n## 冻结登记\n\n冻结 ${Object.keys(frozen).length} 个文件（行数上限、模块 import 基线见 \`03-architecture/frozen-legacy.json\`），并入待搬 ${mergePending.length} 个。\n`;
 
 const out = join(REPO_ROOT, '03-architecture/legacy-inventory.md');
 writeFileSync(out, md);
