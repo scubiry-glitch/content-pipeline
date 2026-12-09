@@ -327,7 +327,7 @@ export function DocumentsPage() {
             aria-label="批量指派提交"
             disabled={!bulkLine || bulkBusy}
             onClick={handleBulkAssign}
-            style={{ padding: '6px 14px', borderRadius: 6, border: '1px solid var(--kb-accent, #1d4ed8)', background: 'var(--kb-accent, #1d4ed8)', color: '#fff', cursor: bulkLine && !bulkBusy ? 'pointer' : 'not-allowed', fontSize: 13 }}
+            style={{ padding: '6px 14px', borderRadius: 6, border: '1px solid var(--kb-accent, #1d4ed8)', background: 'var(--kb-accent, #1d4ed8)', color: 'var(--kb-surface, #fff)', cursor: bulkLine && !bulkBusy ? 'pointer' : 'not-allowed', fontSize: 13 }}
           >
             {bulkBusy ? '指派中…' : `指派 ${selected.size} 篇`}
           </button>
