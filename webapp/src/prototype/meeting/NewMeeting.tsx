@@ -333,10 +333,15 @@ function FlowUpload({ onNext, onUploaded, onScopesSelected, onRunQueued }: {
     onUploaded(null);
     try {
       const custom = analysisMode === 'custom';
+      // 分组随上传一起提交，服务端在分析入队之前绑定
       const result = await meetingNotesApi.uploadMeetingTask(file, custom ? 'auto' : analysisMode, {
         important: analysisMode === 'auto' && markImportant,
         autoParse: !custom,
+        scopeIds: selectedScopes.map((s) => s.id),
       });
+      if (result.scopeBindings?.failed.length) {
+        console.warn('部分分组绑定失败', result.scopeBindings.failed);
+      }
       const assetId = result.import.assetIds[0];
       if (!assetId) throw new Error(result.import.errorMessage || '未能导入这份会议资料');
       if (!custom && result.duplicateOf) {
@@ -348,10 +353,6 @@ function FlowUpload({ onNext, onUploaded, onScopesSelected, onRunQueued }: {
       setSelectedAssetId(assetId);
       onUploaded(assetId);
       if (run) {
-        for (const s of selectedScopes) {
-          void meetingNotesApi.bindMeeting(s.id, assetId, 'pre-bound-at-creation')
-            .catch(err => console.warn('绑定会议失败', err));
-        }
         onRunQueued(run.id);
       } else {
         onNext();
@@ -2337,6 +2338,12 @@ export function NewMeeting() {
       if (body.expertRoles.people.length)    cleanedRoles.people = body.expertRoles.people;
       if (body.expertRoles.projects.length)  cleanedRoles.projects = body.expertRoles.projects;
       if (body.expertRoles.knowledge.length) cleanedRoles.knowledge = body.expertRoles.knowledge;
+      // 先绑分组、再入队：上传时已按当时的选择绑定过；这里补上之后改动的选择（重复绑定无副作用）
+      if (preBoundScopes.length && assetId) {
+        await Promise.all(preBoundScopes.map((s) =>
+          meetingNotesApi.bindMeeting(s.id, assetId, 'pre-bound-at-creation')
+            .catch((err) => console.warn('绑定会议失败', err))));
+      }
       const r: { runId?: string; ok?: boolean } = await meetingNotesApi.enqueueRun({
         scope,
         axis: 'all',
@@ -2347,12 +2354,6 @@ export function NewMeeting() {
       });
       if (r.runId) {
         setRunId(r.runId);
-        // 预绑定 scopes：异步，不阻塞流程；相关方可多个
-        if (preBoundScopes.length && assetId) {
-          for (const s of preBoundScopes) {
-            meetingNotesApi.bindMeeting(s.id, assetId, 'pre-bound-at-creation').catch(() => {});
-          }
-        }
         return true;
       }
       console.warn('enqueueRun returned no runId:', r);

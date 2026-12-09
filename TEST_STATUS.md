@@ -1,9 +1,13 @@
 # Test Status Dashboard
 
-**Last Updated:** 2026-12-08
+**Last Updated:** 2026-12-10
 **Project:** Content Pipeline System with TDD
 
 ---
+
+## 上传即绑定分组（2026-12-10，`fix/upload-scope-bind`）
+
+`npx vitest run tests/unit/meeting-notes tests/unit/architecture`（api/）：85 文件 / 690 passed。新增 `upload-scope-binding.test.ts`（7：多个相关方加一个项目在分析入队之前全部绑定；不自动分析时也绑定；其他工作区的分组整单拒绝且不入库；两个项目拒绝；非法 id 拒绝；不选分组时行为不变；单个绑定失败只报告、不丢上传）。改实现前 6 个红。棘轮（console.* / `as any`）未超基线。api、webapp tsc 均 0 错误。DB 集成测试未跑。
 
 ## CEO 房间 ViewMeta + 页头日期按悉尼日（2026-12-08，`feat/ceo-rooms-viewmeta`）
 
