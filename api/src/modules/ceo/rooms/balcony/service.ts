@@ -8,6 +8,7 @@ import { fingerprint } from '../../planning/signals.js';
 import type { CeoEngineDeps, PrismKind } from '../../types.js';
 import { computeWeeklyRoi, computePrismScores } from './aggregator.js';
 import { resolveTargetWorker } from '../../../run-routing/index.js';
+import { ceoRunInsertFromClaimed } from '../../../meeting-notes/index.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
 import { getCeoIdentity, type CeoIdentity } from '../../shared/identity.js';
 
@@ -70,10 +71,8 @@ export async function enqueueReflectionPrompt(deps: CeoEngineDeps, ws: string, i
     `WITH claimed AS (
        UPDATE ceo_balcony_reflections SET generated_run_id=$4::text WHERE id=$1::uuid AND workspace_id=$2::uuid
          AND generated_run_id IS NOT DISTINCT FROM $5::text RETURNING *
-     ) INSERT INTO mn_runs(id,module,scope_kind,axis,state,triggered_by,preset,sub_dims,workspace_id,metadata,target_worker)
-     SELECT $4::uuid,'ceo','library','balcony-prompt','queued','manual','lite','{}',workspace_id,
-            jsonb_build_object('reflectionId',id,'weekStart',week_start,'userId',user_id,'prismId',prism_id),$3
-       FROM claimed RETURNING id`, [id, ws, worker, runId, previous.generated_run_id]);
+     ) ${ceoRunInsertFromClaimed({ scopeKindExpr: `'library'`, scopeIdExpr: 'NULL',
+       metadataExpr: `jsonb_build_object('reflectionId',id,'weekStart',week_start,'userId',user_id,'prismId',prism_id)` }, 'balcony-prompt', '$4', '$3')}`, [id, ws, worker, runId, previous.generated_run_id]);
   const row = inserted.rows[0] ?? (await deps.db.query(
     'SELECT generated_run_id AS id FROM ceo_balcony_reflections WHERE id=$1::uuid AND workspace_id=$2', [id, ws])).rows[0];
   return row ? { ok: true, runId: row.id } : { ok: false, error: '找不到本工作区的反思记录' };
