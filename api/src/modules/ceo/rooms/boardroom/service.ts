@@ -73,11 +73,24 @@ export async function listDirectors(
   return { items };
 }
 
+export interface ConcernsCounts {
+  pending: number;
+  answered: number;
+  superseded: number;
+}
+
 export async function listConcerns(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { directorId?: string; status?: string; scopeIds?: string[]; includeResolved?: boolean },
-): Promise<{ items: any[]; counts: { pending: number; answered: number; superseded: number } }> {
+): Promise<{
+  items: any[];
+  /** null = 计数查询失败；调用方必须显示为「不可用」，不能退化成 0 */
+  counts: ConcernsCounts | null;
+  degraded: boolean;
+  itemsDegraded: boolean;
+  errors: { items?: string; counts?: string };
+}> {
   const where: string[] = [];
   const params: any[] = [];
   if (filter.directorId) {
@@ -97,9 +110,12 @@ export async function listConcerns(
   }
   params.push(workspaceId);
   where.push(wsFilterClause(params.length, 'c.workspace_id'));
-  const [r, cntRes] = await Promise.all([
-    deps.db.query(
-      `SELECT c.id::text, c.director_id::text, c.topic, c.status,
+  const settled = <T>(p: Promise<T>) =>
+    p.then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e }));
+  const [itemsRes, countsRes] = await Promise.all([
+    settled(
+      deps.db.query(
+        `SELECT c.id::text, c.director_id::text, c.topic, c.status,
               c.raised_count, c.raised_at, c.source_meeting_id::text,
               c.resolution, c.resolved_at,
               d.name AS director_name, d.role AS director_role
@@ -108,10 +124,11 @@ export async function listConcerns(
         WHERE ${where.join(' AND ')}
         ORDER BY c.raised_at DESC
         LIMIT 80`,
-      params,
+        params,
+      ),
     ),
-    deps.db
-      .query(
+    settled(
+      deps.db.query(
         `SELECT c.status, COUNT(*)::int AS n
            FROM ceo_director_concerns c
            LEFT JOIN ceo_directors d ON d.id = c.director_id
@@ -119,14 +136,49 @@ export async function listConcerns(
             AND ${wsFilterClause(2, 'c.workspace_id')}
           GROUP BY c.status`,
         [ids, workspaceId],
-      )
-      .catch(() => ({ rows: [] as any[] })),
+      ),
+    ),
   ]);
-  const counts = { pending: 0, answered: 0, superseded: 0 };
-  for (const row of cntRes.rows) {
-    if (row.status in counts) (counts as any)[row.status] = Number(row.n);
+  let counts: ConcernsCounts | null = null;
+  if (countsRes.ok) {
+    counts = { pending: 0, answered: 0, superseded: 0 };
+    for (const row of countsRes.v.rows) {
+      if (row.status in counts) (counts as any)[row.status] = Number(row.n);
+    }
   }
-  return { items: r.rows, counts };
+  const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  return {
+    items: itemsRes.ok ? itemsRes.v.rows : [],
+    counts,
+    degraded: !itemsRes.ok || !countsRes.ok,
+    itemsDegraded: !itemsRes.ok,
+    errors: {
+      ...(itemsRes.ok ? {} : { items: errMsg(itemsRes.e) }),
+      ...(countsRes.ok ? {} : { counts: errMsg(countsRes.e) }),
+    },
+  };
+}
+
+/**
+ * 是否存在可被 boardroom-brief-toc 重新汇编的 draft brief。
+ * 判定条件与 pipelines/prompts/index.ts 的 loadPromptCtx 保持一致：
+ * status='draft'，scope 与 workspace 均可空（NULL = 不限）。
+ */
+export async function hasDraftBrief(
+  deps: CeoEngineDeps,
+  workspaceId: string | null,
+  scopeId?: string | null,
+): Promise<boolean> {
+  const r = await deps.db.query(
+    `SELECT 1
+       FROM ceo_briefs
+      WHERE status = 'draft'
+        AND ($1::uuid IS NULL OR scope_id = $1::uuid)
+        AND ($2::uuid IS NULL OR workspace_id = $2::uuid)
+      LIMIT 1`,
+    [scopeId ?? null, workspaceId ?? null],
+  );
+  return r.rows.length > 0;
 }
 
 export async function listBriefs(
@@ -363,9 +415,12 @@ export async function createDirector(
 
 export async function updateDirector(
   deps: CeoEngineDeps,
+  workspaceId: string | null,
   id: string,
   body: { name?: string; role?: string | null; weight?: number; metadata?: Record<string, any> },
 ): Promise<{ ok: boolean; error?: string }> {
+  // 写路径不能依赖 ceoWorkspaceGuard（缺 workspace 时放行），也不复用 wsFilterClause（含 shared workspace）
+  if (!workspaceId) return { ok: false, error: 'workspace required' };
   const sets: string[] = [];
   const params: any[] = [];
   if (body.name !== undefined) { params.push(body.name); sets.push(`name = $${params.length}`); }
@@ -374,8 +429,11 @@ export async function updateDirector(
   if (body.metadata !== undefined) { params.push(body.metadata); sets.push(`metadata = $${params.length}`); }
   if (sets.length === 0) return { ok: false, error: 'no fields to update' };
   params.push(id);
+  const idIdx = params.length;
+  params.push(workspaceId);
+  const wsIdx = params.length;
   const r = await deps.db.query(
-    `UPDATE ceo_directors SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING id::text`,
+    `UPDATE ceo_directors SET ${sets.join(', ')} WHERE id = $${idIdx} AND workspace_id = $${wsIdx}::uuid RETURNING id::text`,
     params,
   );
   if (r.rows.length === 0) return { ok: false, error: 'not found' };
@@ -384,9 +442,14 @@ export async function updateDirector(
 
 export async function deleteDirector(
   deps: CeoEngineDeps,
+  workspaceId: string | null,
   id: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const r = await deps.db.query(`DELETE FROM ceo_directors WHERE id = $1 RETURNING id::text`, [id]);
+  if (!workspaceId) return { ok: false, error: 'workspace required' };
+  const r = await deps.db.query(
+    `DELETE FROM ceo_directors WHERE id = $1 AND workspace_id = $2::uuid RETURNING id::text`,
+    [id, workspaceId],
+  );
   if (r.rows.length === 0) return { ok: false, error: 'not found' };
   return { ok: true };
 }
@@ -409,9 +472,11 @@ export async function createConcern(
 
 export async function updateConcernStatus(
   deps: CeoEngineDeps,
+  workspaceId: string | null,
   id: string,
   body: { status?: string; resolution?: string | null },
 ): Promise<{ ok: boolean; error?: string }> {
+  if (!workspaceId) return { ok: false, error: 'workspace required' };
   if (!body.status) return { ok: false, error: 'status required' };
   if (!['pending', 'answered', 'superseded'].includes(body.status)) {
     return { ok: false, error: 'invalid status' };
@@ -422,9 +487,9 @@ export async function updateConcernStatus(
         SET status = $1,
             resolution = $2,
             resolved_at = ${resolvedAt}
-      WHERE id = $3
+      WHERE id = $3 AND workspace_id = $4::uuid
       RETURNING id::text`,
-    [body.status, body.resolution ?? null, id],
+    [body.status, body.resolution ?? null, id, workspaceId],
   );
   if (r.rows.length === 0) return { ok: false, error: 'not found' };
   return { ok: true };

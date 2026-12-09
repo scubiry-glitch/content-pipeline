@@ -82,12 +82,24 @@ function adaptToGroups(items: ApiConcern[]): RadarGroup[] {
   return groups.slice(0, 8);
 }
 
+/** 读取服务端返回的错误原因，避免界面只显示「更新失败」 */
+async function readServerError(res: Response): Promise<string> {
+  try {
+    const d = (await res.json()) as { error?: unknown; message?: unknown };
+    const detail = typeof d?.error === 'string' ? d.error : typeof d?.message === 'string' ? d.message : '';
+    return detail ? `：${detail}` : '';
+  } catch {
+    return '';
+  }
+}
+
 export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
   const forceMock = useForceMock();
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiConcern[] | null>(null);
-  const [counts, setCounts] = useState<{ pending: number; answered: number; superseded: number }>({ pending: 0, answered: 0, superseded: 0 });
+  const [counts, setCounts] = useState<{ pending: number; answered: number; superseded: number } | null>(null);
+  const [degraded, setDegraded] = useState<{ items: boolean; counts: boolean }>({ items: false, counts: false });
   const [includeResolved, setIncludeResolved] = useState(false);
   const [directors, setDirectors] = useState<DirectorItem[]>([]);
   const [managerOpen, setManagerOpen] = useState(false);
@@ -98,6 +110,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
   const [newRole, setNewRole] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'err'>('ok');
 
   const load = useCallback(() => {
     if (forceMock || (propCards && propCards.length > 0)) return;
@@ -108,8 +121,19 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       fetch(`/api/v1/ceo/boardroom/concerns${baseQ}${resParam}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch(`/api/v1/ceo/boardroom/directors${baseQ}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]).then(([cData, dData]) => {
-      setItems(Array.isArray(cData?.items) ? (cData.items as ApiConcern[]) : []);
-      if (cData?.counts) setCounts(cData.counts);
+      if (cData === null) {
+        // 请求失败或非 2xx：必须与「真实空数据」区分开
+        setItems([]);
+        setCounts(null);
+        setDegraded({ items: true, counts: true });
+      } else {
+        setItems(Array.isArray(cData.items) ? (cData.items as ApiConcern[]) : []);
+        setCounts(cData.counts ?? null);
+        setDegraded({
+          items: cData.itemsDegraded === true || !Array.isArray(cData.items),
+          counts: cData.counts == null,
+        });
+      }
       setDirectors(Array.isArray(dData?.items) ? (dData.items as DirectorItem[]) : []);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,16 +147,18 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
     setBusyId(id);
     setNotice(null);
     try {
-      const res = await fetch(`/api/v1/ceo/boardroom/concerns/${encodeURIComponent(id)}`, {
+      const res = await fetch(`/api/v1/ceo/boardroom/concerns/${encodeURIComponent(id)}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
-      if (!res.ok) throw new Error('更新失败');
+      if (!res.ok) throw new Error(`更新失败（HTTP ${res.status}）${await readServerError(res)}`);
+      setNoticeTone('ok');
       setNotice(status === 'answered' ? '已标记该关切为「已回应」' : '已归档该关切');
       load();
       onChanged?.();
     } catch (e: any) {
+      setNoticeTone('err');
       setNotice(`操作失败：${e?.message ?? '请稍后重试'}`);
     } finally {
       setBusyId(null);
@@ -150,9 +176,13 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       });
       if (res.ok) {
         setEditingId(null);
+        setNoticeTone('ok');
         setNotice(`已更新董事「${editName.trim()}」`);
         load();
         onChanged?.();
+      } else {
+        setNoticeTone('err');
+        setNotice(`保存失败（HTTP ${res.status}）${await readServerError(res)}`);
       }
     } finally {
       setBusyId(null);
@@ -171,6 +201,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       if (res.ok) {
         setNewName('');
         setNewRole('');
+        setNoticeTone('ok');
         setNotice(`已新增汇报对象「${newName.trim()}」`);
         load();
         onChanged?.();
@@ -185,9 +216,13 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
     try {
       const res = await fetch(`/api/v1/ceo/boardroom/directors/${encodeURIComponent(id)}`, { method: 'DELETE' });
       if (res.ok) {
+        setNoticeTone('ok');
         setNotice(`已删除「${name}」`);
         load();
         onChanged?.();
+      } else {
+        setNoticeTone('err');
+        setNotice(`删除失败（HTTP ${res.status}）${await readServerError(res)}`);
       }
     } finally {
       setBusyId(null);
@@ -248,7 +283,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
                 cursor: 'pointer',
               }}
             >
-              待回应 ({counts.pending})
+              待回应 ({counts ? counts.pending : '—'})
             </button>
             <button
               type="button"
@@ -263,7 +298,7 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
                 cursor: 'pointer',
               }}
             >
-              全部 (已回应 {counts.answered} · 归档 {counts.superseded})
+              全部 (已回应 {counts ? counts.answered : '—'} · 归档 {counts ? counts.superseded : '—'})
             </button>
           </div>
           <button
@@ -285,8 +320,30 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       )}
 
       {notice && (
-        <div style={{ marginBottom: 10, padding: '6px 10px', borderRadius: 4, background: 'rgba(106,154,92,0.16)', border: '1px solid rgba(106,154,92,0.45)', color: '#A6CC9A', fontSize: 11.5 }}>
+        <div
+          style={{
+            marginBottom: 10,
+            padding: '6px 10px',
+            borderRadius: 4,
+            background: noticeTone === 'err' ? 'rgba(196,106,80,0.16)' : 'rgba(106,154,92,0.16)',
+            border: `1px solid ${noticeTone === 'err' ? 'rgba(196,106,80,0.45)' : 'rgba(106,154,92,0.45)'}`,
+            color: noticeTone === 'err' ? '#FFB89A' : '#A6CC9A',
+            fontSize: 11.5,
+          }}
+        >
           {notice}
+        </div>
+      )}
+
+      {/* 查询失败必须可区分：不能把「查不到」显示成「0 / 暂无」 */}
+      {(degraded.items || degraded.counts) && (
+        <div style={{ marginBottom: 10, padding: '6px 10px', borderRadius: 4, background: 'rgba(196,106,80,0.12)', border: '1px solid rgba(196,106,80,0.4)', color: '#FFB89A', fontSize: 11.5 }}>
+          {degraded.items && degraded.counts
+            ? '关切列表与计数查询失败'
+            : degraded.items
+              ? '关切列表查询失败'
+              : '关切计数查询失败，数字暂不可用'}
+          ，请稍后重试
         </div>
       )}
 
@@ -369,7 +426,9 @@ export function ConcernsRadar({ cards: propCards, onChanged }: Props) {
       )}
 
       {groups.length === 0 ? (
-        <EmptyHint>{items === null ? '加载中…' : '当前筛选下没有待回应的董事关切'}</EmptyHint>
+        <EmptyHint>
+          {items === null ? '加载中…' : degraded.items ? '关切查询失败，请稍后重试' : '当前筛选下没有待回应的董事关切'}
+        </EmptyHint>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* 真实关切分布条（替代原 PE 基金写死多边形） */}
