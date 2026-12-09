@@ -124,6 +124,9 @@ export function StorylineDetailView({
   const orderedMembers = sortStorylineMembersByTime(detail.members);
   const docMembers = orderedMembers.filter((m) => m.kind === 'document');
   const memberLookup = buildMemberLookup(detail, richDetail);
+  // 节点 id → 标题（memberLookup 以裸 id 兼索引，value 去重后建反查表）
+  const titleById = new Map<string, string>();
+  for (const m of memberLookup.values()) titleById.set(m.id, m.title || m.id);
   const richAnalysis = richDetail?.analysis ?? [];
   const fiveW2HFromRich = richAnalysis.filter((a) => Object.keys(a.fiveW2H ?? {}).length > 0);
   const consensusFromRich = richAnalysis.filter(
