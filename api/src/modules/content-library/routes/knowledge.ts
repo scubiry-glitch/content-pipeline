@@ -57,7 +57,7 @@ import { registerTopicCandidates } from './topicCandidates.js';
 import { registerDiscussionAnalysis } from './discussionAnalysis.js';
 import type { LLMAdapter } from '../types.js';
 import { buildCapabilityMatrix, linkDocumentCapability, listCellDocuments, unlinkDocumentCapability } from '../matrix/capabilityMatrix.js';
-import { moveSubjectToDomain, renameSubjectEntry } from '../views/mutations.js';
+import { moveSubjectToDomain, createSubjectEntry, renameSubjectEntry } from '../views/mutations.js';
 import {
   addWorkspaceRegistryAlias,
   createWorkspaceRegistryEntry,
@@ -204,6 +204,25 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
     inKnowledgeWorkspace(req, reply, (db, ws) => unlinkDocumentCapability(db, ws, req.params.id, req.params.nodeId)));
   app.patch<{ Params: { id: string } }>('/documents/:id/pin', (req, reply) => inKnowledgeWorkspace(req, reply,
     (db, ws) => setDocumentPin(db, ws, req.params.id, z.object({ pinned: z.boolean() }).parse(req.body).pinned)));
+
+  // A3.3 图谱人工操作：新建主体（confirmed + 重名 409；可选初始领域，同一事务原子完成）
+  app.post('/subjects', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
+    const body = z.object({ name: nodeName, domainId: z.string().uuid().optional() }).strict().parse(req.body);
+    const created = await createSubjectEntry(db, ws, body.name);
+    if (!created) {
+      reply.status(409);
+      return { error: 'Conflict', message: `已存在同名主体「${body.name}」`, code: 'SUBJECT_EXISTS' };
+    }
+    let domain: Awaited<ReturnType<typeof moveSubjectToDomain>> | undefined;
+    if (body.domainId) {
+      domain = await moveSubjectToDomain(db, ws, created.id, body.domainId);
+      if (!domain) {
+        // 领域不存在：抛错回滚整个事务，避免留下未归域的半成品主体
+        throw Object.assign(new Error('目标领域不存在'), { statusCode: 404 });
+      }
+    }
+    return { id: created.id, name: created.name, domain: domain ?? null };
+  }));
 
   // A3.3 图谱人工操作：改主体（走 kernel/registry）与移领域（写 content_dashboard_config override）
   app.patch<{ Params: { id: string } }>('/subjects/:id', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) =>
