@@ -133,7 +133,9 @@ export function PivotMatrixPage() {
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识透视矩阵</h1>
           <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
-            任意选择 17 个维度做行列交叉统计，支持互换、筛选、隐藏 0 与实时合计；能力 × 项目矩阵已作为预设视图收口。
+            {isCapabilityPreset
+              ? '按项目统计标注了各能力的文档数；先在文档上标注能力，矩阵才有内容。'
+              : '任意选择 17 个维度做行列交叉统计，支持互换、筛选、隐藏 0 与实时合计。'}
           </p>
         </div>
         {!isCapabilityPreset && <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/pivot']} compact />}

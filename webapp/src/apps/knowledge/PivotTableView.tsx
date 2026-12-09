@@ -6,6 +6,7 @@ import {
   type ComputedPivotTable,
   type PivotDimension,
 } from './pivotModel';
+import { HEAT_ALPHA, HEAT_RANGES, tierOf } from './PivotGrid';
 
 export interface SelectedPivotCell {
   rowId: string;
@@ -23,12 +24,10 @@ export interface PivotTableViewProps {
   onSelectCell: (cell: SelectedPivotCell) => void;
 }
 
-function heatBg(count: number, max: number): string {
-  if (count <= 0) return 'transparent';
-  const ratio = Math.min(1, count / Math.max(1, max));
-  // 单色顺序色阶：/kb 里跟随主题强调色，旧路由回落到原来的蓝色
-  const pct = Math.round((0.1 + 0.58 * ratio) * 1000) / 10;
-  return `color-mix(in srgb, var(--kb-accent, rgb(37, 99, 235)) ${pct}%, transparent)`;
+/** 三档热力底色，与 PivotGrid 同源（tierOf/HEAT_ALPHA 单一出处） */
+function heatBg(count: number): string {
+  const tier = tierOf(count);
+  return tier ? `rgba(194, 94, 59, ${HEAT_ALPHA[tier]})` : 'transparent';
 }
 
 export function PivotTableView({
@@ -57,6 +56,7 @@ export function PivotTableView({
   }
 
   return (
+    <>
     <div style={{ overflow: 'auto', maxHeight: '66vh', border: '1px solid var(--kb-line, #e5e7eb)', borderRadius: 8 }}>
       <table style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 13, minWidth: '100%' }}>
         <thead>
@@ -141,7 +141,7 @@ export function PivotTableView({
                 {table.cols.map((col) => {
                   const count = table.getCell(row.id, col.id);
                   const isFocused = isRowSelected && selectedCell?.colId === col.id;
-                  const darkText = count / Math.max(1, table.maxCell) <= 0.62;
+                  const tier = tierOf(count);
                   return (
                     <td
                       key={col.id}
@@ -172,16 +172,14 @@ export function PivotTableView({
                           cursor: 'pointer',
                           border: isFocused
                             ? '2px solid var(--kb-accent, #1d4ed8)'
-                            : count > 0
-                              ? '1px solid transparent'
-                              : '1px dashed var(--kb-line, #e5e7eb)',
-                          background: heatBg(count, table.maxCell),
-                          color: count > 0 ? (darkText ? 'var(--kb-ink, #111827)' : 'var(--kb-on-accent, #ffffff)') : 'var(--kb-ink-4, #9ca3af)',
+                            : '1px solid transparent',
+                          background: heatBg(count),
+                          color: count > 0 ? 'var(--kb-ink, #1B242B)' : 'var(--kb-ink-4, #9ca3af)',
                           fontVariantNumeric: 'tabular-nums',
-                          fontWeight: count > 0 ? 600 : 400,
+                          fontWeight: tier === 3 ? 700 : 400,
                         }}
                       >
-                        {count > 0 ? count : '·'}
+                        {count > 0 ? count : '—'}
                       </button>
                     </td>
                   );
@@ -267,5 +265,29 @@ export function PivotTableView({
         </tfoot>
       </table>
     </div>
+    <div
+      role="group"
+      aria-label="热力图例"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        flexWrap: 'wrap',
+        marginTop: 8,
+        fontSize: 11,
+        color: 'var(--kb-ink-3, #6b7280)',
+      }}
+    >
+      {HEAT_RANGES.map((range, i) => (
+        <span key={range} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <span
+            aria-hidden="true"
+            style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: `rgba(194, 94, 59, ${HEAT_ALPHA[i + 1]})` }}
+          />
+          {range}
+        </span>
+      ))}
+    </div>
+    </>
   );
 }

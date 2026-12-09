@@ -402,19 +402,24 @@ function Controls({ workspaceId, preset }: { workspaceId: string; preset: Preset
   );
 }
 
-export function PivotPage({ preset = 'story' }: { preset?: Preset }) {
+export function PivotPage({ preset = 'story', embedded = false }: { preset?: Preset; embedded?: boolean }) {
   const { workspaceId, loading } = useWorkspaceContext();
   return (
     <div className="knowledge-pivot">
-      <h1>透视矩阵</h1>
-      <nav aria-label="矩阵预设">
-        <Link to="/knowledge/pivot" aria-current={preset === 'story' ? 'page' : undefined}>
-          故事线成员
-        </Link>
-        <Link to="/knowledge/matrix" aria-current={preset === 'capability' ? 'page' : undefined}>
-          能力 × 项目
-        </Link>
-      </nav>
+      {/* 被透视矩阵页内嵌时隐藏自身标题与导航，避免双层壳；导航只指向真实存在的 /kb 路由 */}
+      {!embedded && (
+        <>
+          <h1>透视矩阵</h1>
+          <nav aria-label="矩阵预设">
+            <Link to="/kb/pivot" aria-current={preset === 'story' ? 'page' : undefined}>
+              故事线透视
+            </Link>
+            <Link to="/kb/matrix" aria-current={preset === 'capability' ? 'page' : undefined}>
+              能力 × 项目
+            </Link>
+          </nav>
+        </>
+      )}
       {loading ? (
         <Pending />
       ) : workspaceId ? (
