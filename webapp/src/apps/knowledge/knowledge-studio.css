@@ -385,7 +385,13 @@
   padding: 26px 28px 56px;
   max-width: 1400px;
   width: 100%;
-  margin: 0 auto;
+  /* 靠左紧接左栏、与顶栏面包屑对齐；居中会在宽屏上把多余宽度分到左侧，离导航太远 */
+  margin: 0;
+}
+
+/* 两栏工作区类页面（故事线等）铺满宽度 */
+.kb-content:has(> .kb-fill) {
+  max-width: none;
 }
 
 /* ── Dashboard Home Components ──────────────────────────────────── */

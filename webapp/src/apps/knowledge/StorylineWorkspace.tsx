@@ -340,7 +340,8 @@ export function StorylineWorkspace() {
   );
 
   return (
-    <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+    // kb-fill：两栏工作区，铺满内容区宽度（不受 .kb-content 的 1400 上限）
+    <div className="kb-fill" style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
       {/* 左栏：紧凑索引（图谱树的导航形态）；可收窄为竖条 */}
       <aside
         aria-label="故事线索引"
