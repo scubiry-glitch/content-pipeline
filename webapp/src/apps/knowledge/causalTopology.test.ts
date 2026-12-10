@@ -150,6 +150,60 @@ describe('CausalSpine 渲染档位', () => {
     warn.mockRestore();
   });
 
+  it('只有 1 条带日期成员时，时间线仍然渲染该行（不被因果提示吃掉）', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(CausalSpine, {
+        detail: detailWith([{ kind: 'document', id: 'd1', title: '唯一带日期的文档', at: '2026-11-01T00:00:00Z' }]),
+        edges: [],
+        stages: [],
+      }),
+    );
+    expect(html).toContain('唯一带日期的文档');
+    expect(html).toContain('按时间演进（1 条）');
+    expect(html).toContain('需要 ≥2 条带日期的证据才能推断因果链'); // 因果区提示仍在
+  });
+
+  it('全部成员无日期时，未记录日期的成员直接展开成行', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(CausalSpine, {
+        detail: detailWith([
+          { kind: 'document', id: 'd1', title: '无日期文档甲', at: '' },
+          { kind: 'discussion', id: 'g1', title: '无日期讨论乙', at: '' },
+        ]),
+        edges: [],
+        stages: [],
+      }),
+    );
+    expect(html).toContain('无日期文档甲');
+    expect(html).toContain('无日期讨论乙');
+    expect(html).toContain('按时间演进（2 条）');
+  });
+
+  it('线内时间推进：阶段列表不依赖成员是否有日期，并带成员 chip', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(CausalSpine, {
+        detail: detailWith([{ kind: 'document', id: 'd1', title: '无日期文档甲', at: '' }]),
+        edges: [],
+        stages: [
+          { name: '立项', summary: '确定合作意向', at: '2026-11-01T00:00:00Z', eventIds: ['document:d1', 'document:missing'] },
+          { name: '', summary: null, at: '2026-12-01T00:00:00Z', eventIds: [] },
+        ],
+        onNameStages: () => {},
+      }),
+    );
+    expect(html).toContain('线内时间推进（2 个阶段）');
+    expect(html).toContain('立项');
+    expect(html).toContain('确定合作意向');
+    expect(html).toContain('第 2 阶段'); // 未命名阶段回落
+    expect(html).toContain('无日期文档甲'); // 阶段成员 chip
+    expect(html).toContain('跨线'); // 解析不到的节点标为跨线
+    expect(html).toContain('✎ 阶段命名');
+  });
+
+  it('无阶段时不渲染线内时间推进区块', () => {
+    expect(render([])).not.toContain('线内时间推进');
+  });
+
   it('无日期证据时给出可行动的空态指引', () => {
     const html = renderToStaticMarkup(
       React.createElement(CausalSpine, {
