@@ -4,6 +4,7 @@
 // 首先加载环境变量，确保在所有模块导入前完成
 import { withBootLockTimeout } from './db/bootDdl.js';
 import { checkStartupConfig, logStartupConfig } from './config/startupCheck.js';
+import { resolveWorkerDiagnosticsPort } from './config/workerDiagnosticsPort.js';
 import { roleFromEnv, startJobs, type JobContext } from './jobs/registry.js';
 import { withWorkspaceTx } from './kernel/workspace/index.js';
 import dotenv from 'dotenv';
@@ -420,14 +421,20 @@ async function main() {
       console.log(`🚀 Content Pipeline API running at http://${HOST}:${PORT}`);
       console.log(`📚 Health Check: http://${HOST}:${PORT}/health`);
     } else {
-      console.log(`👷 Meeting-notes worker process started (MN_WORKER_ONLY=true) — no HTTP server`);
+      // 诊断端口只认 MN_WORKER_DIAG_PORT（默认 3100），不沿用 PORT：同机运行时二者相同，
+      // 127.0.0.1 上的 API 请求会被诊断服务截走（2026-12-10）。配置问题随启动日志显示。
+      const diagPort = resolveWorkerDiagnosticsPort();
+      console.log(
+        `👷 Meeting-notes worker process started (MN_WORKER_ONLY=true) — no HTTP server; diagnostics port ${diagPort.port}`
+          + (diagPort.warnings.length ? ` ⚠️ ${diagPort.warnings.join('；')}` : ''),
+      );
       // 2026-12-08 laptop-worker：起 localhost-only 诊断端点（queue.concurrency / worker 路由，
       // 无正文无密钥）+ 并发热更新监听（MN_RUN_CONCURRENCY_FILE，默认 ~/worker/.mn-run-concurrency）
       try {
         const { startWorkerDiagnosticsServer, startConcurrencyFileSync } =
           await import('./modules/meeting-notes/runs/workerDiagnostics.js');
         const envConcurrency = RunQueue.concurrencyFromEnv();
-        startWorkerDiagnosticsServer({ runEngine: meetingNotesEngine.runEngine, envConcurrency, port: PORT });
+        startWorkerDiagnosticsServer({ runEngine: meetingNotesEngine.runEngine, envConcurrency });
         startConcurrencyFileSync(meetingNotesEngine.runEngine);
       } catch (e) {
         console.warn('[Server] worker diagnostics server failed to start:', (e as Error).message);
