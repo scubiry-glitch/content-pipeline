@@ -15,13 +15,16 @@ interface ApiRebuttal {
 
 export function RebuttalRehearsal() {
   const [apiData, setApiData] = useState<ApiRebuttal[] | null>(null);
+  /** 后端 LIMIT 20、界面只取前 3 条；total 是截断前的真实条数 */
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     fetch('/api/v1/ceo/boardroom/rebuttals')
       .then((r) => r.json())
-      .then((d: { items: ApiRebuttal[] }) => {
+      .then((d: { items: ApiRebuttal[]; total?: number }) => {
         if (cancelled) return;
+        setTotal(Number(d.total ?? d.items?.length ?? 0));
         if (d.items?.length > 0) setApiData(d.items.slice(0, 3));
       })
       .catch(() => {});
@@ -60,7 +63,7 @@ export function RebuttalRehearsal() {
           }}
         >
           {apiData
-            ? `LIVE · 共 ${apiData.length} 条`
+            ? `LIVE · 共 ${total || apiData.length} 条${total > apiData.length ? `（显示 ${apiData.length}）` : ''}`
             : '暂无反方演练'}
         </span>
         <EnqueueRunButton

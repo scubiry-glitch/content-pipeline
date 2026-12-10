@@ -18,15 +18,18 @@ export function BriefArchives() {
   const [briefs, setBriefs] = useState<Brief[]>([]);
   const [activeSession, setActiveSession] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  /** 后端 LIMIT 30；total 是截断前的真实份数 */
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     fetch('/api/v1/ceo/boardroom/briefs')
       .then((r) => (r.ok ? r.json() : { items: [] }))
-      .then((d: { items: Brief[] }) => {
+      .then((d: { items: Brief[]; total?: number }) => {
         if (cancelled) return;
         const items = Array.isArray(d?.items) ? d.items : [];
         setBriefs(items);
+        setTotal(Number(d?.total ?? items.length));
         const first = items.find((b) => b.board_session)?.board_session ?? (items.length > 0 ? '未分类' : null);
         setActiveSession(first);
         setLoading(false);
@@ -54,6 +57,11 @@ export function BriefArchives() {
 
   return (
     <div>
+      {total > briefs.length && (
+        <div style={{ marginBottom: 8, fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(196,106,80,0.9)' }}>
+          仅显示最新 {briefs.length} 份，共 {total} 份（更早的未加载）
+        </div>
+      )}
       <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
         {sessionKeys.map((k) => {
           const isActive = k === activeSession;
