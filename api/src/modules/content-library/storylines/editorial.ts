@@ -71,6 +71,9 @@ export function applyDecisions(
     }
     return { ...l, members: [...members.values()] };
   });
+  // 人工把一条线的成员全部移出（如把重复线并入另一条）后，这条线不再显示；
+  // 原本就没有成员的线（如预留路由）不受影响。
+  const kept = adjusted.filter((l, i) => l.members.length > 0 || lines[i].members.length === 0);
   const assigned = new Set(adjusted.flatMap((l) => l.members.map((m) => sourceKey(m.node))));
   // An unrelated review can carry provenance even when that source also appears on another line.
   const pending = review.filter(
@@ -87,7 +90,7 @@ export function applyDecisions(
       memberIds: [...new Set([...(prev?.memberIds ?? []), ...(r.memberIds ?? [])])],
     });
   }
-  return { lines: adjusted, review: [...pending, ...unassigned.values()] };
+  return { lines: kept, review: [...pending, ...unassigned.values()] };
 }
 
 export async function readConfirmedGoal(
