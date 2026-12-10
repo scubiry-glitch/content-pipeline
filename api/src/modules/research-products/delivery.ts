@@ -179,6 +179,24 @@ export function issueCard(run: Run, workspaceName?: string | null): Record<strin
     template = 'violet';
     icon = '🧭';
     const topics = (result.topics ?? []).slice(0, 3);
+    // 空期也要有内容：观察池前列条目 + 简短理由，替代之前只有一句「另有 N 项候选继续观察」的空洞卡片。
+    if (!topics.length && result.rejected?.length) {
+      elements.push({
+        tag: 'div',
+        text: {
+          tag: 'lark_md',
+          content:
+            '**本期无满足门控的新题**\n' +
+            (result.rejected as Array<{ title: string; reason?: string }>)
+              .slice(0, 5)
+              .map((t, i) => (i ? '\n' : '') + (i + 1) + '. **' + clip(t.title, 34) + '**：' + clip(t.reason, 52))
+              .join('') +
+            ((result.rejected as unknown[]).length > 5
+              ? '\n…… 其余 ' + ((result.rejected as unknown[]).length - 5) + ' 项详见 PDF 附页'
+              : ''),
+        },
+      });
+    }
     topics.forEach((t: { tier: string; title: string; mechanism: string; responsible?: string; action?: string }, idx: number) => {
       if (idx) elements.push({ tag: 'hr' });
       elements.push({
@@ -227,15 +245,26 @@ export function issueCard(run: Run, workspaceName?: string | null): Record<strin
         },
       ],
     });
+  // 标题 = 账号名 + 日期 + 本期内容摘要；workspaceName 查询失败时由调用方兜底传账号名，绝不显示 UUID。
+  let headline = '';
+  if (run.kind === 'topics') {
+    const picked = (result.topics ?? []) as Array<{ title: string }>;
+    headline = picked.length
+      ? '入选 ' + picked.length + ' 题：' + picked.slice(0, 2).map((t) => clip(t.title, 16)).join('／')
+      : (result.rejected as unknown[] | undefined)?.length
+        ? '空窗 · 观察 ' + result.rejected.length + ' 项'
+        : '空窗';
+  }
+  const titleName = workspaceName?.trim() || '本期' + KIND_LABELS[run.kind];
+  const titleText = [formatCardDay(run.issue_date), KIND_LABELS[run.kind], headline]
+    .filter(Boolean)
+    .join(' · ');
   return {
     msg_type: 'interactive',
     card: {
       config: { wide_screen_mode: true },
       header: {
-        title: {
-          tag: 'plain_text',
-          content: icon + ' ' + (workspaceName || run.workspace_id) + ' · ' + KIND_LABELS[run.kind] + ' · ' + formatCardDay(run.issue_date),
-        },
+        title: { tag: 'plain_text', content: (icon + ' ' + titleName).trim() + '｜' + clip(titleText, 48) },
         template,
       },
       elements,
@@ -336,7 +365,8 @@ export async function deliver(
       account: current.account,
       chat: current.chat,
       filename: run.issue_date + '-' + run.kind + '-v' + run.version,
-      card: issueCard(run, workspaceName),
+      // workspaceName 查询失败（如角色无权限）时用发件账号名兜底，标题绝不落到 workspace UUID。
+      card: issueCard(run, workspaceName ?? current.account),
     } as const;
   });
   if ('existing' in item) return item.existing;
