@@ -3,6 +3,7 @@
 // 抽取本会议提出但未决议的问题；若 scope 下已有相似 question 则把本会议并入 raised_meeting_ids，
 // times_raised = 不同会议数（ADR-005 G0.2，重跑幂等）
 // 简易相似判定：PR3 用纯文本完全匹配 + lower-trim；PR5+ 可升级 embedding 去重
+// 精确匹配挡不住 LLM 换措辞，所以全库重算跳过已抽过的会议（见下方 scopeKind === 'library'）
 
 import { loadMeetingBundle } from '../../parse/claimExtractor.js';
 import { ensurePersonByName } from '../../parse/participantExtractor.js';
@@ -36,6 +37,22 @@ export async function computeOpenQuestions(
 ): Promise<ComputeResult> {
   const out = emptyResult('open_questions');
   if (!args.meetingId) return out;
+  // 全库定时重算（每月 1 日 scope=library）不重抽已抽过的会议：问题按全文精确去重，
+  // LLM 每次措辞不同，重抽只会把同一批问题换个说法再插一遍（2026-09～12 每月约 400–480 条）。
+  // 单场 / 项目范围的手动重跑不受影响，仍会重抽。
+  if (args.scopeKind === 'library') {
+    const done = await deps.db.query(
+      `SELECT 1 AS hit FROM mn_open_questions
+        WHERE node_status = 'active' AND source = 'llm_extracted'
+          AND (first_raised_meeting_id::text = $1::text OR metadata->'raised_meeting_ids' ? $1::text)
+        LIMIT 1`,
+      [args.meetingId],
+    );
+    if (done.rows.length > 0) {
+      out.skipped += 1;
+      return out;
+    }
+  }
   const bundle = await loadMeetingBundle(deps, args.meetingId);
   if (!bundle) return out;
 

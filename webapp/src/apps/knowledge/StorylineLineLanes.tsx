@@ -2,7 +2,10 @@
 // 故事线工作区 · 线级泳道视图：泳道维度可切换（证据类型 / 会议分组），点 = 成员按日期排布
 // 视觉语言与全库泳道一致（月份刻度、同高泳道）；诚实设计：没有日期、没有分组的成员不占泳道，只在标题行计数
 // 同一天落在同一道的成员叠成一个点并标出条数；两种维度下点的颜色都按证据类型，维度只决定「横条怎么分」
-import { useMemo } from 'react';
+// 交互：悬停点即时显示事件卡；点击点（或键盘回车）在图下展开详情面板，同日重叠的点一并列出；
+// 点击泳道名列出该道全部成员；面板里每条可跳到节点详情（onOpenNode）
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { StorylineMemberItem } from './storylinesModel';
 import { sourceKindLabel } from './sourceKinds';
 
@@ -33,6 +36,8 @@ const OTHER_SCOPE_LABEL = '其他分组';
 const LANE_LABEL_MAX = 12;
 /** 分组道名后面还要放「项目 / 相关方」标记，名字留短一些 */
 const LANE_LABEL_MAX_GROUPED = 8;
+/** 同一泳道里与点击处相距不超过这么多（viewBox 坐标）的点算作一组：同日 / 相邻几天的点画出来会叠在一起，点击时一并列出 */
+export const CLUSTER_PX = 8;
 
 function shortLabel(label: string, max = LANE_LABEL_MAX) {
   return label.length > max ? `${label.slice(0, max)}…` : label;
@@ -56,6 +61,11 @@ function scopeHint(m: StorylineMemberItem) {
     return kind && GROUP_KIND_LABEL[kind] ? `${GROUP_KIND_LABEL[kind]}：${name}` : name;
   });
   return ` · ${tagged.join('、')}`;
+}
+
+/** 悬停卡、详情面板里的分组文字：项目：保租房、相关方：南京城市更新 */
+function scopeText(m: StorylineMemberItem) {
+  return scopeHint(m).replace(/^ · /, '');
 }
 
 interface MemberDot {
@@ -87,6 +97,28 @@ interface Layout {
   ungrouped: StorylineMemberItem[];
   /** 没有日期、因而不占泳道的成员 */
   undated: StorylineMemberItem[];
+}
+
+/** 同一泳道里与 x 相距不超过 px（viewBox 坐标）的点上的全部成员：叠放在同一个点里的成员整组返回 */
+export function dotsNear(
+  lane: { dots: ReadonlyArray<{ x: number; member: StorylineMemberItem; members?: readonly StorylineMemberItem[] }> },
+  x: number,
+  px = CLUSTER_PX,
+): StorylineMemberItem[] {
+  return lane.dots.filter((d) => Math.abs(d.x - x) <= px).flatMap((d) => d.members ?? [d.member]);
+}
+
+function byDate(a: StorylineMemberItem, b: StorylineMemberItem) {
+  const x = a.at ?? '9999';
+  const y = b.at ?? '9999';
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+const memberKey = (m: StorylineMemberItem) => `${m.kind}:${m.id}`;
+const day = (at?: string | null) => (at ? at.slice(0, 10) : '待补日期');
+
+function dotColor(m: StorylineMemberItem) {
+  return KIND_COLOR[m.kind] ?? 'var(--kb-indigo, #395B8A)';
 }
 
 function monthLabel(d: Date): string {
@@ -240,19 +272,68 @@ function dotTitle(dot: MemberDot): string {
     .join('\n');
 }
 
+interface Selection {
+  heading: string;
+  items: StorylineMemberItem[];
+}
+
+interface Hover {
+  /** 悬停的点上的全部成员：同日叠放的点不止一个 */
+  members: StorylineMemberItem[];
+  x: number;
+  y: number;
+}
+
 export function StorylineLineLanes({
   label,
   members,
   laneBy = 'kind',
+  onOpenNode,
 }: {
   label: string;
   members: readonly StorylineMemberItem[];
   laneBy?: LaneDimension;
+  /** 打开成员的节点详情；不传时面板只展示不跳转 */
+  onOpenNode?: (kind: string, id: string) => void;
 }) {
   const layout = useMemo(() => buildLayout(label, members, laneBy), [label, members, laneBy]);
   const undatedCount = layout.undated.length;
   const ungroupedCount = layout.ungrouped.length;
   const noteStyle = { padding: '28px 0', textAlign: 'center', fontSize: 13, color: 'var(--kb-ink-3, #6b7280)' } as const;
+
+  const [hover, setHover] = useState<Hover | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+
+  // 换线 / 换维度 / 成员变了之后，旧选择不再对应图上的点
+  const memberSig = members.map(memberKey).join('|');
+  useEffect(() => {
+    setSelection(null);
+    setHover(null);
+  }, [label, laneBy, memberSig]);
+
+  const selectDot = useCallback((lane: Lane, d: MemberDot) => {
+    const items = dotsNear(lane, d.x).sort(byDate);
+    const days = [...new Set(items.map((m) => day(m.at)))];
+    const when = days.length === 1 ? days[0] : `${days[0]} ～ ${days[days.length - 1]}`;
+    setSelection({ heading: `${shortLabel(lane.label, 16)} · ${when} · ${items.length} 条`, items });
+  }, []);
+
+  const selectLane = useCallback((lane: Lane) => {
+    setSelection({
+      heading: `${lane.label} · 全部 ${lane.count} 条`,
+      items: lane.dots.flatMap((d) => d.members).sort(byDate),
+    });
+  }, []);
+
+  const selectedKeys = useMemo(() => new Set((selection?.items ?? []).map(memberKey)), [selection]);
+  const onKey = (run: () => void) => (e: ReactKeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      run();
+    } else if (e.key === 'Escape') {
+      setSelection(null);
+    }
+  };
 
   if (members.length === 0) {
     return <div style={noteStyle}>本线暂无证据成员，泳道将在成员入库后生长。</div>;
@@ -275,81 +356,240 @@ export function StorylineLineLanes({
         <span style={{ fontSize: 11.5, color: 'var(--kb-ink-3, #6b7280)' }}>
           {`${members.length} 份证据 · ${members.length - undatedCount} 份已标注日期${
             ungroupedCount > 0 ? ` · 未标注分组 ${ungroupedCount}` : ''
-          }${undatedCount > 0 ? ` · 未标注日期 ${undatedCount}` : ''}`}
+          }${undatedCount > 0 ? ` · 未标注日期 ${undatedCount}` : ''} · 点击圆点或泳道名查看事件`}
         </span>
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <svg
-          viewBox={`0 0 ${WIDTH} ${layout.height}`}
-          style={{ width: '100%', minWidth: 620, display: 'block' }}
-          role="img"
-          aria-label={`${label} 线级泳道：泳道为${laneBy === 'scope' ? '会议分组（项目 / 相关方）' : '证据类型'}，点为成员按日期排布`}
-        >
-          {/* 月份刻度 */}
-          {layout.ticks.map((t) => (
-            <g key={`tick-${t.x}`}>
-              <line x1={t.x} y1={0} x2={t.x} y2={layout.height - AXIS_HEIGHT} stroke="var(--kb-line, #E4E0D5)" strokeWidth={1} strokeDasharray="2 4" />
-              <text x={t.x} y={layout.height - 8} textAnchor="middle" fontSize={10.5} fill="var(--kb-ink-3, #8A94A0)">
-                {t.label}
-              </text>
-            </g>
-          ))}
-          {/* 泳道 */}
-          {layout.lanes.map((lane, li) => {
-            const yTop = li * (LANE_HEIGHT + LANE_GAP);
-            const nameMax = lane.groupKind ? LANE_LABEL_MAX_GROUPED : LANE_LABEL_MAX;
-            const laneTitle = lane.mergedFrom?.length
-              ? `合并了 ${lane.mergedFrom.length} 个不超过 ${SMALL_LANE_MAX} 个点的分组：${lane.mergedFrom.join('、')}`
-              : lane.label;
-            return (
-              <g key={lane.key}>
-                <rect x={0} y={yTop} width={WIDTH} height={LANE_HEIGHT} fill={li % 2 === 0 ? 'var(--kb-surface-2, #F7F4EC)' : 'transparent'} />
-                <line x1={LEFT} y1={yTop + LANE_HEIGHT / 2} x2={RIGHT} y2={yTop + LANE_HEIGHT / 2} stroke="var(--kb-line, #E4E0D5)" strokeWidth={1} />
-                <text x={LEFT - 10} y={yTop + LANE_HEIGHT / 2 + 4} textAnchor="end" fontSize={12} fill="var(--kb-ink-2, #3B4046)">
-                  {shortLabel(lane.label, nameMax)}
-                  <title>{laneTitle}</title>
-                  {lane.groupKind ? (
-                    <tspan dx={4} fontSize={10.5} fill="var(--kb-ink-4, #B4BCC4)">
-                      {GROUP_KIND_LABEL[lane.groupKind]}
-                    </tspan>
-                  ) : null}
-                  <tspan fill="var(--kb-ink-4, #B4BCC4)"> {lane.count}</tspan>
+        <div style={{ position: 'relative', minWidth: 620 }}>
+          <svg
+            viewBox={`0 0 ${WIDTH} ${layout.height}`}
+            style={{ width: '100%', display: 'block' }}
+            role="img"
+            aria-label={`${label} 线级泳道：泳道为${laneBy === 'scope' ? '会议分组（项目 / 相关方）' : '证据类型'}，点为成员按日期排布`}
+            onMouseLeave={() => setHover(null)}
+          >
+            {/* 月份刻度 */}
+            {layout.ticks.map((t) => (
+              <g key={`tick-${t.x}`}>
+                <line x1={t.x} y1={0} x2={t.x} y2={layout.height - AXIS_HEIGHT} stroke="var(--kb-line, #E4E0D5)" strokeWidth={1} strokeDasharray="2 4" />
+                <text x={t.x} y={layout.height - 8} textAnchor="middle" fontSize={10.5} fill="var(--kb-ink-3, #8A94A0)">
+                  {t.label}
                 </text>
-                {lane.dots.map((d, di) => {
-                  const cy = yTop + LANE_HEIGHT / 2;
-                  const badgeLeft = d.x > RIGHT - 44;
-                  return (
-                    <g key={`${lane.key}-${di}`}>
-                      <circle
-                        cx={d.x}
-                        cy={cy}
-                        r={d.r}
-                        fill={KIND_COLOR[d.member.kind] ?? 'var(--kb-indigo, #395B8A)'}
-                        fillOpacity={0.85}
-                        stroke={d.members.some((m) => m.pinned) ? 'var(--kb-accent, #C25E3B)' : 'none'}
-                        strokeWidth={2}
-                      >
-                        <title>{dotTitle(d)}</title>
-                      </circle>
-                      {d.members.length > 1 ? (
-                        <text
-                          x={badgeLeft ? d.x - d.r - 3 : d.x + d.r + 3}
-                          y={cy + 3.5}
-                          textAnchor={badgeLeft ? 'end' : 'start'}
-                          fontSize={9.5}
-                          fill="var(--kb-ink-3, #8A94A0)"
-                        >
-                          {`×${d.members.length}`}
-                        </text>
-                      ) : null}
-                    </g>
-                  );
-                })}
               </g>
-            );
-          })}
-        </svg>
+            ))}
+            {/* 泳道 */}
+            {layout.lanes.map((lane, li) => {
+              const yTop = li * (LANE_HEIGHT + LANE_GAP);
+              const cy = yTop + LANE_HEIGHT / 2;
+              const nameMax = lane.groupKind ? LANE_LABEL_MAX_GROUPED : LANE_LABEL_MAX;
+              const laneTitle = lane.mergedFrom?.length
+                ? `合并了 ${lane.mergedFrom.length} 个不超过 ${SMALL_LANE_MAX} 个点的分组：${lane.mergedFrom.join('、')}`
+                : lane.label;
+              return (
+                <g key={lane.key}>
+                  <rect x={0} y={yTop} width={WIDTH} height={LANE_HEIGHT} fill={li % 2 === 0 ? 'var(--kb-surface-2, #F7F4EC)' : 'transparent'} />
+                  <line x1={LEFT} y1={cy} x2={RIGHT} y2={cy} stroke="var(--kb-line, #E4E0D5)" strokeWidth={1} />
+                  <text
+                    x={LEFT - 10}
+                    y={cy + 4}
+                    textAnchor="end"
+                    fontSize={12}
+                    fill="var(--kb-ink-2, #3B4046)"
+                    style={{ cursor: 'pointer' }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`列出「${lane.label}」全部 ${lane.count} 条`}
+                    data-lane={lane.key}
+                    onClick={() => selectLane(lane)}
+                    onKeyDown={onKey(() => selectLane(lane))}
+                  >
+                    {shortLabel(lane.label, nameMax)}
+                    <title>{laneTitle}</title>
+                    {lane.groupKind ? (
+                      <tspan dx={4} fontSize={10.5} fill="var(--kb-ink-4, #B4BCC4)">
+                        {GROUP_KIND_LABEL[lane.groupKind]}
+                      </tspan>
+                    ) : null}
+                    <tspan fill="var(--kb-ink-4, #B4BCC4)"> {lane.count}</tspan>
+                  </text>
+                  {lane.dots.map((d, di) => {
+                    const badgeLeft = d.x > RIGHT - 44;
+                    const selected = d.members.some((m) => selectedKeys.has(memberKey(m)));
+                    const pinned = d.members.some((m) => m.pinned);
+                    const hitLabel =
+                      d.members.length > 1
+                        ? `${day(d.member.at)} · 叠放 ${d.members.length} 条：${d.members.map((m) => m.title ?? m.id).join('、')}`
+                        : `${d.member.title ?? d.member.id} · ${day(d.member.at)}`;
+                    return (
+                      <g key={`${lane.key}-${di}`}>
+                        <circle
+                          cx={d.x}
+                          cy={cy}
+                          r={d.r}
+                          fill={dotColor(d.member)}
+                          fillOpacity={0.85}
+                          stroke={selected ? 'var(--kb-ink, #1F2328)' : pinned ? 'var(--kb-accent, #C25E3B)' : 'none'}
+                          strokeWidth={selected || pinned ? 2 : 0}
+                          pointerEvents="none"
+                        >
+                          <title>{dotTitle(d)}</title>
+                        </circle>
+                        {d.members.length > 1 ? (
+                          <text
+                            x={badgeLeft ? d.x - d.r - 3 : d.x + d.r + 3}
+                            y={cy + 3.5}
+                            textAnchor={badgeLeft ? 'end' : 'start'}
+                            fontSize={9.5}
+                            fill="var(--kb-ink-3, #8A94A0)"
+                            pointerEvents="none"
+                          >
+                            {`×${d.members.length}`}
+                          </text>
+                        ) : null}
+                        {/* 透明的大命中区：圆点只有 5px，手机上点不中 */}
+                        <circle
+                          cx={d.x}
+                          cy={cy}
+                          r={11}
+                          fill="transparent"
+                          style={{ cursor: 'pointer', outline: 'none' }}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={hitLabel}
+                          data-member={memberKey(d.member)}
+                          onMouseEnter={() => setHover({ members: d.members, x: d.x, y: cy })}
+                          onFocus={() => setHover({ members: d.members, x: d.x, y: cy })}
+                          onBlur={() => setHover(null)}
+                          onClick={() => selectDot(lane, d)}
+                          onKeyDown={onKey(() => selectDot(lane, d))}
+                        />
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })}
+          </svg>
+          {hover ? <HoverCard hover={hover} height={layout.height} /> : null}
+        </div>
       </div>
+      {selection ? (
+        <SelectionPanel selection={selection} onClose={() => setSelection(null)} onOpenNode={onOpenNode} />
+      ) : null}
+    </div>
+  );
+}
+
+/** 悬停卡：即时显示（原生 title 要等一秒且手机上没有）；靠右的点卡片向左展开，最上一道的卡片放到点下方 */
+function HoverCard({ hover, height }: { hover: Hover; height: number }) {
+  const { members, x, y } = hover;
+  const right = x > WIDTH * 0.7;
+  const below = y < LANE_HEIGHT * 1.5;
+  return (
+    <div
+      role="tooltip"
+      style={{
+        position: 'absolute',
+        left: `${(x / WIDTH) * 100}%`,
+        top: `${(y / height) * 100}%`,
+        transform: `translate(${right ? 'calc(-100% + 12px)' : '-12px'}, ${below ? '14px' : 'calc(-100% - 14px)'})`,
+        maxWidth: 300,
+        width: 'max-content',
+        pointerEvents: 'none',
+        background: 'var(--kb-surface, #fff)',
+        border: '1px solid var(--kb-line, #E4E0D5)',
+        borderRadius: 8,
+        boxShadow: '0 4px 14px rgba(0,0,0,0.12)',
+        padding: '7px 10px',
+        fontSize: 12,
+        lineHeight: 1.5,
+        color: 'var(--kb-ink, #1F2328)',
+        zIndex: 2,
+      }}
+    >
+      {members.map((m) => {
+        const scope = scopeText(m);
+        return (
+          <div key={memberKey(m)} style={members.length > 1 ? { marginBottom: 4 } : undefined}>
+            <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>
+              {sourceKindLabel(m.kind, m.signalType)} · {day(m.at)}
+              {m.pinned ? ' · 已置顶' : ''}
+            </div>
+            <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{m.title || m.id}</div>
+            {scope ? <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>{scope}</div> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 图下的详情面板：选中的点（含同日重叠点）或整条泳道的成员，按日期排；每条可打开节点详情 */
+function SelectionPanel({
+  selection,
+  onClose,
+  onOpenNode,
+}: {
+  selection: Selection;
+  onClose: () => void;
+  onOpenNode?: (kind: string, id: string) => void;
+}) {
+  return (
+    <div
+      role="region"
+      aria-label="选中的事件"
+      style={{ marginTop: 10, borderTop: '1px solid var(--kb-line, #E4E0D5)', paddingTop: 8 }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+        <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--kb-ink-2, #3B4046)' }}>{selection.heading}</span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭"
+          style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 14, color: 'var(--kb-ink-3, #6b7280)', padding: '0 4px' }}
+        >
+          ×
+        </button>
+      </div>
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: 320, overflowY: 'auto' }}>
+        {selection.items.map((m) => {
+          const scope = scopeText(m);
+          return (
+            <li
+              key={memberKey(m)}
+              style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '6px 0', borderBottom: '1px solid var(--kb-line-soft, #EFECE4)' }}
+            >
+              <span aria-hidden style={{ flex: '0 0 auto', width: 8, height: 8, borderRadius: 4, marginTop: 6, background: dotColor(m) }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>
+                  {sourceKindLabel(m.kind, m.signalType)} · {day(m.at)}
+                  {m.pinned ? ' · 已置顶' : ''}
+                  {scope ? ` · ${scope}` : ''}
+                </div>
+                <div style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--kb-ink, #1F2328)', overflowWrap: 'anywhere' }}>{m.title || m.id}</div>
+              </div>
+              {onOpenNode ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenNode(m.kind, m.id)}
+                  style={{
+                    flex: '0 0 auto',
+                    fontSize: 11.5,
+                    padding: '2px 8px',
+                    borderRadius: 6,
+                    border: '1px solid var(--kb-line, #E4E0D5)',
+                    background: 'transparent',
+                    color: 'var(--kb-ink-2, #3B4046)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  详情 →
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

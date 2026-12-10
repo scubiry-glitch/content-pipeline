@@ -251,6 +251,32 @@ describe('MeetingNoteChannelService — runImport', () => {
     expect(updateCall).toBeDefined();
   });
 
+  it('draft 没有 occurredAt 时，occurred_at 取标题 / 文件名里的日期；都没有就留空', async () => {
+    const getSourceRow = {
+      id: 's1', name: 'Test', kind: 'manual', config: {},
+      is_active: true, schedule_cron: null, last_imported_at: null,
+      created_by: null, created_at: new Date(), updated_at: new Date(),
+    };
+    const cases: Array<[Partial<ImportedMeetingNoteDraft>, string | undefined]> = [
+      [{ title: '2026-11-19 旅居房源评分标准讨论（原始转写稿）' }, '2026-11-19'],
+      [{ title: '旅居产品评审', metadata: { origin: 'upload', filename: '20261119-旅居产品评审.txt' } }, '2026-11-19'],
+      [{ title: '2026-11-19 评审', occurredAt: new Date('2026-11-18T02:00:00Z') }, '2026-11-18T02:00:00.000Z'],
+      [{ title: '贵州旅居项目沟通进展汇报' }, undefined],
+    ];
+    for (const [over, expected] of cases) {
+      const { deps, query, createAsset } = makeDeps({
+        adapters: { manual: { fetchDrafts: vi.fn().mockResolvedValue([draft(over)]) } },
+      });
+      query.mockResolvedValueOnce({ rows: [getSourceRow] });
+      query.mockResolvedValueOnce({ rows: [{ id: 'j1' }] });
+      query.mockResolvedValueOnce({ rows: [] });
+      query.mockResolvedValueOnce({ rows: [] });
+      query.mockResolvedValueOnce({ rows: [] });
+      await new MeetingNoteChannelService(deps).runImport('s1', 'manual');
+      expect(createAsset.mock.calls[0][0].metadata.occurred_at).toBe(expected);
+    }
+  });
+
   it('skips drafts already seen via (source_id, external_id)', async () => {
     const { deps, query, createAsset } = makeDeps({
       adapters: {

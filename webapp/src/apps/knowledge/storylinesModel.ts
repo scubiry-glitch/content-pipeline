@@ -185,20 +185,35 @@ export function unifyStages(
 }
 
 /**
- * `/knowledge/storylines/:key` 返回的成员不带 at；`/detail`（richDetail）的成员带。
- * 旧视图的 buildMemberLookup 会合并两者；脊线（CausalSpine）按日期排期，
- * 缺了日期会整段退化为「0 条」。这里按 kind:id 用 rich 的日期补齐 detail 成员（只补缺，不覆盖）。
+ * `/knowledge/storylines/:key` 返回的成员不带 at，也不带会议分组；`/detail`（richDetail）的成员两者都带。
+ * 旧视图的 buildMemberLookup 会合并两者；脊线（CausalSpine）按日期排期，缺了日期会整段退化为「0 条」；
+ * 线泳道的「会议分组」维度读 scopeNames[0]，缺了分组会全部落进「未标注分组」。
+ * 这里按 kind:id 用 rich 的日期和分组补齐 detail 成员（只补缺，不覆盖）。
  */
-export function mergeMemberDates<M extends { kind: string; id: string; at?: string | null }>(
+type MemberScopeFields = {
+  scopeIds?: string[];
+  scopeNames?: string[];
+  scopeKinds?: Array<'project' | 'client'>;
+};
+export function mergeMemberDates<M extends { kind: string; id: string; at?: string | null } & MemberScopeFields>(
   members: readonly M[],
-  richMembers: readonly { kind: string; id: string; at?: string | null }[] | null | undefined,
+  richMembers: readonly ({ kind: string; id: string; at?: string | null } & MemberScopeFields)[] | null | undefined,
 ): M[] {
-  const dates = new Map<string, string>();
-  for (const m of richMembers ?? []) {
-    if (m.at) dates.set(`${m.kind}:${m.id}`, m.at);
-  }
-  if (dates.size === 0) return [...members];
-  return members.map((m) => (m.at ? m : { ...m, at: dates.get(`${m.kind}:${m.id}`) ?? m.at }));
+  const rich = new Map<string, { at?: string | null } & MemberScopeFields>();
+  for (const m of richMembers ?? []) rich.set(`${m.kind}:${m.id}`, m);
+  if (rich.size === 0) return [...members];
+  return members.map((m) => {
+    const r = rich.get(`${m.kind}:${m.id}`);
+    if (!r) return m;
+    const next = { ...m };
+    if (!m.at && r.at) next.at = r.at;
+    if (!m.scopeNames?.length && r.scopeNames?.length) {
+      next.scopeIds = r.scopeIds;
+      next.scopeNames = r.scopeNames;
+      next.scopeKinds = r.scopeKinds;
+    }
+    return next;
+  });
 }
 
 export interface ClassifiedCausalEdge extends UnifiedCausalEdge {

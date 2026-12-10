@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { StorylineMemberItem } from './storylinesModel';
 import {
   buildStorylineIndex,
   mergeMemberDates,
@@ -48,6 +49,32 @@ describe('mergeMemberDates', () => {
       { kind: 'meeting_question', id: 'q-1', at: 'B' },
     ]);
     expect(merged.map((m) => m.at)).toEqual(['A', '2026-01-01', 'B']);
+  });
+
+  it('用 richDetail 的会议分组补齐 detail 成员（线泳道「会议分组」维度依赖它）', () => {
+    const merged = mergeMemberDates(
+      [{ kind: 'meeting_question', id: 'q-1', at: '2026-07-01' }] as StorylineMemberItem[],
+      [{ kind: 'meeting_question', id: 'q-1', at: '2026-07-01', scopeIds: ['s1', 's2'], scopeNames: ['贵阳旅居', '政府'], scopeKinds: ['project', 'client'] }],
+    );
+    expect(merged[0].scopeNames).toEqual(['贵阳旅居', '政府']);
+    expect(merged[0].scopeKinds).toEqual(['project', 'client']);
+    expect(merged[0].scopeIds).toEqual(['s1', 's2']);
+  });
+
+  it('只补分组、rich 无日期时也生效；不覆盖 detail 已有的分组', () => {
+    const merged = mergeMemberDates(
+      [
+        { kind: 'meeting_question', id: 'q-1', at: null },
+        { kind: 'meeting_question', id: 'q-2', at: null, scopeIds: ['own'], scopeNames: ['自有'], scopeKinds: ['client' as const] },
+      ],
+      [
+        { kind: 'meeting_question', id: 'q-1', at: null, scopeIds: ['s1'], scopeNames: ['贵阳旅居'], scopeKinds: ['project'] },
+        { kind: 'meeting_question', id: 'q-2', at: null, scopeIds: ['s1'], scopeNames: ['贵阳旅居'], scopeKinds: ['project'] },
+      ],
+    );
+    expect(merged[0].scopeNames).toEqual(['贵阳旅居']);
+    expect(merged[0].at).toBeNull();
+    expect(merged[1].scopeNames).toEqual(['自有']);
   });
 });
 

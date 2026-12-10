@@ -482,7 +482,7 @@ export function StorylineWorkspace() {
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
                 <LaneDimensionSwitch value={laneBy} onChange={switchLaneBy} />
               </div>
-              <StorylineLineLanes label={detail.label} members={shownMembers} laneBy={laneBy} />
+              <StorylineLineLanes label={detail.label} members={shownMembers} laneBy={laneBy} onOpenNode={openNode} />
             </div>
           )
         ) : detailError ? (
