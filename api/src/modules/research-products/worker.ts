@@ -14,9 +14,10 @@ import {
 } from './store.js';
 import { compose, generate, type ResearchModel } from './composition.js';
 import { render } from './render.js';
-import { fail } from './contracts.js';
+import { fail, cutoffInstant } from './contracts.js';
 import { readWorkspaceSources } from '../../agents/workspaceResearchSources.js';
 import { searchChannel } from './publicSearch.js';
+import { auditTopics } from './internalIndex.js';
 
 export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
   const gaps: string[] = [];
@@ -25,7 +26,12 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
     try {
       await tx(ws, async (db) => {
         await owned(db, r);
-        const local = await readWorkspaceSources(db, ws, terms, r.input.cutoff);
+        const local = await readWorkspaceSources(
+          db,
+          ws,
+          terms,
+          cutoffInstant(r.issue_date, r.input.config.cutoff, r.input.config.timezone),
+        );
         const ids: string[] = [];
         for (const asset of local)
           ids.push(
@@ -55,16 +61,29 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
     }
   }
   for (const channel of r.input.config.channels) {
-    try {
-      const hits = await searchChannel(tx, ws, channel, () =>
+    const fetchHits = (query: string) =>
+      searchChannel(tx, ws, query, () =>
         getWebSearchService().search({
-          query: channel,
+          query,
           maxResults: 10,
           includeContent: true,
           verifiedSearchOnly: true,
           filters: { dateRange: 'week' },
         }),
       );
+    let hits: Awaited<ReturnType<typeof searchChannel>>;
+    try {
+      hits = await fetchHits(channel);
+    } catch {
+      try {
+        // 借鉴 vm46 研究漏斗：检索失败换角度重搜，不原样重发同一查询。
+        hits = await fetchHits(channel + ' 政策 影响 分析');
+      } catch {
+        gaps.push(channel + ' · 检索未完成');
+        continue;
+      }
+    }
+    try {
       let found = 0;
       for (const hit of hits) {
         const at = hit.publishedAt ? new Date(hit.publishedAt) : null;
@@ -132,7 +151,12 @@ export async function processNext(ws: string, deps: WorkerDeps, kind?: Run['kind
       (run.kind !== 'study' || run.step !== 'draft' || run.result.studyEvidenceFrozen);
     const gaps = alreadyFrozen ? [] : await (deps.collect ?? collect)(ws, run, deps.tx);
     const frozen = await deps.tx(ws, (db) => freeze(db, run, gaps));
-    const result: Record<string, any> = await compose(frozen, deps.model ?? generate);
+    const base: Record<string, any> = await compose(frozen, deps.model ?? generate);
+    // 选题产出后用本地索引复核：indexHits 挂载 + 虚报内部密度降级（T8 零命中判定）。
+    const result: Record<string, any> =
+      frozen.kind === 'topics'
+        ? await deps.tx(ws, (db) => auditTopics(db, ws, frozen, base))
+        : base;
     const pendingCard = frozen.kind === 'study' && frozen.step === 'card';
     const needsAnnex = frozen.kind === 'study' && frozen.step === 'draft' && frozen.input.config.fullPackage;
     const artifacts: Artifact[] = [];

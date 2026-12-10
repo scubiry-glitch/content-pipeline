@@ -416,17 +416,87 @@ describe('线泳道维度', () => {
     expect(dotsNear(lane, 130).map((x) => x.id)).toEqual(['c']);
   });
 
-  it('维度切换器：两个按钮，点击回调新维度并标记按下态', () => {
+  it('维度切换器：三个按钮（证据类型 / 项目 / 相关方 / 责任人），点击回调新维度并标记按下态', () => {
     const onChange = vi.fn();
     let tree: any;
     act(() => {
       tree = create(<LaneDimensionSwitch value="kind" onChange={onChange} />);
     });
     const buttons = tree.root.findAll((n: any) => n.type === 'button');
-    expect(buttons.map((b: any) => b.props.children)).toEqual(['证据类型', '项目 / 相关方']);
+    expect(buttons.map((b: any) => b.props.children)).toEqual(['证据类型', '项目 / 相关方', '责任人']);
     expect(buttons[0].props['aria-pressed']).toBe(true);
     expect(buttons[1].props['aria-pressed']).toBe(false);
+    expect(buttons[2].props['aria-pressed']).toBe(false);
     act(() => buttons[1].props.onClick());
     expect(onChange).toHaveBeenCalledWith('scope');
+    act(() => buttons[2].props.onClick());
+    expect(onChange).toHaveBeenCalledWith('owner');
+  });
+});
+
+describe('线泳道 · 责任人维度', () => {
+  // 服务端只给具名责任人（说话人占位已剔除）；文档没有责任人字段
+  const owned: StorylineMemberItem[] = [
+    { kind: 'meeting_question', id: 'o1', title: '问题甲', at: '2026-01-05T00:00:00.000Z', ownerName: '赵一濛' },
+    { kind: 'meeting_question', id: 'o2', title: '问题乙', at: '2026-02-05T00:00:00.000Z', ownerName: '赵一濛' },
+    { kind: 'meeting_question', id: 'o3', title: '问题丙', at: '2026-03-05T00:00:00.000Z', ownerName: '王五' },
+    { kind: 'document', id: 'o4', title: '文档丁', at: '2026-04-05T00:00:00.000Z' },
+    { kind: 'meeting_question', id: 'o5', title: '问题戊', at: null, ownerName: '王五' },
+  ];
+  const many = (owner: string, n: number): StorylineMemberItem[] =>
+    Array.from({ length: n }, (_, i) => ({
+      kind: 'meeting_question' as const,
+      id: `m-${owner}-${i}`,
+      title: `问题${i}`,
+      at: '2026-05-05T00:00:00.000Z',
+      ownerName: owner,
+    }));
+
+  it('按责任人分道：有责任人的有日期成员各归其道，按成员数降序；没有责任人的不占泳道，只在汇总里计数', () => {
+    const layout = buildLayout('测试线', owned, 'owner');
+    expect(layout.lanes.map((l) => [l.key, l.label, l.count])).toEqual([
+      ['owner:赵一濛', '赵一濛', 2],
+      ['owner:王五', '王五', 1],
+    ]);
+    expect(layout.ungrouped.map((m) => m.id)).toEqual(['o4']);
+    expect(layout.undated.map((m) => m.id)).toEqual(['o5']);
+  });
+
+  it('责任人维度：点数不超过 3 的道合并成「其他责任人」，排在具名泳道之后', () => {
+    const layout = buildLayout('测试线', [...many('赵一濛', 4), ...many('王五', 1), ...many('孙六', 1)], 'owner');
+    expect(layout.lanes.map((l) => l.label)).toEqual(['赵一濛', '其他责任人']);
+    // 被合并的道保持原排序：同数按名称
+    expect(layout.lanes[1].mergedFrom).toEqual(['孙六', '王五']);
+    expect(layout.lanes[1].count).toBe(2);
+  });
+
+  it('渲染：标题行计数「未标注责任人」；tooltip、悬停卡、详情面板都标出责任人', () => {
+    let tree: any;
+    act(() => {
+      tree = create(<StorylineLineLanes label="测试线" members={owned} laneBy="owner" />);
+    });
+    const all = leaves(tree).join('|');
+    expect(all).toContain('未标注责任人 1');
+    expect(all).toContain('未标注日期 1');
+    expect(all).not.toContain('未标注分组');
+    expect(tree.root.findByProps({ role: 'img' }).props['aria-label']).toContain('责任人');
+    const titles = tree.root.findAll((n: any) => n.type === 'title').map((n: any) => n.children.join(''));
+    expect(titles).toContain('问题甲 · 2026-01-05 · 责任人：赵一濛');
+    const hit = tree.root.find((n: any) => n.props['data-member'] === 'meeting_question:o1');
+    act(() => hit.props.onMouseEnter());
+    expect(allText(tree.root.findByProps({ role: 'tooltip' })).join('|')).toContain('责任人：赵一濛');
+    act(() => hit.props.onBlur());
+    act(() => hit.props.onClick());
+    expect(allText(tree.root.findByProps({ role: 'region' })).join('|')).toContain('责任人：赵一濛');
+  });
+
+  it('渲染：责任人维度下有日期的成员都没有责任人时，给出提示而不是空图', () => {
+    const onlyDocs: StorylineMemberItem[] = [{ kind: 'document', id: 'a1', title: '甲', at: '2026-03-02T00:00:00.000Z' }];
+    let tree: any;
+    act(() => {
+      tree = create(<StorylineLineLanes label="测试线" members={onlyDocs} laneBy="owner" />);
+    });
+    expect(leaves(tree).join('|')).toContain('都没有责任人');
+    expect(tree.root.findAll((n: any) => n.type === 'svg')).toHaveLength(0);
   });
 });

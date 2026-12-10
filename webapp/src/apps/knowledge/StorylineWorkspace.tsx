@@ -85,7 +85,8 @@ export function StorylineWorkspace() {
   const [detailTab, setDetailTab] = useState<'spine' | 'analysis' | 'evidence'>('spine');
   const [laneBy, setLaneBy] = useState<LaneDimension>(() => {
     try {
-      return localStorage.getItem('kb_lane_by') === 'scope' ? 'scope' : 'kind';
+      const saved = localStorage.getItem('kb_lane_by');
+      return saved === 'scope' || saved === 'owner' ? saved : 'kind';
     } catch {
       return 'kind';
     }

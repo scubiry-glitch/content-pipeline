@@ -4,6 +4,7 @@ import { editorialReady, readConfirmedGoal } from '../storylines/editorial.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import { lineSummary, type KnowledgeProjection, type KnowledgeLine, type KnowledgeNode } from './projection.js';
 import { memberScopeIndex, type MemberScopeInput, type MemberScopeRef } from './memberScopes.js';
+import { loadMemberOwners } from './memberOwners.js';
 import { isAssetKind } from '../storylines/signals.js';
 import { narrateSteps } from './storylineStages.js';
 
@@ -203,11 +204,19 @@ export async function storylineDetail(
     ws,
     base.map((m) => ({ kind: m.kind, id: m.id, scopeIds: p.nodeByKey.get(m.key)?.scopeIds })),
   );
+  // 责任人（会议问题的责任人、会议承诺的承诺人）：线泳道「责任人」维度读 ownerName
+  const ownerIndex = await loadMemberOwners(
+    db,
+    ws,
+    base.map((m) => ({ kind: m.kind, id: m.id, signalType: m.signalType })),
+  );
+  // 会议问题的分类与状态：线泳道「证据类型」维度按分类细分问题，圆点按状态画空心 / 实心
   const facets = await loadQuestionFacets(db, ws, base);
   const members = base.map((m) => {
     const scope = scopeIndex.get(m.key);
+    const owner = ownerIndex.get(m.key);
     const facet = m.kind === 'meeting_question' ? facets.get(m.id) : undefined;
-    return { ...m, ...(scope ?? {}), ...(facet ?? {}) };
+    return { ...m, ...(scope ?? {}), ...(owner ?? {}), ...(facet ?? {}) };
   });
   const own = new Set(members.map((m) => m.key));
   const { editable, goal } = await storylineGoal(db, ws, scope, p, line);

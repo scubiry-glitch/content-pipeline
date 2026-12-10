@@ -67,6 +67,8 @@ export interface StorylineMemberItem {
   scopeNames?: string[];
   /** 与 scopeNames 一一对应：project = 项目，client = 相关方 */
   scopeKinds?: Array<'project' | 'client'>;
+  /** 责任人显示名（会议问题的责任人、会议承诺的承诺人）；没有具名责任人的成员没有这个字段 */
+  ownerName?: string;
   /** 会议问题的分类：strategic / operational / governance / analytical；其他类型没有 */
   questionCategory?: string | null;
   /** 会议问题的状态：open / assigned / chronic / resolved；其他类型没有 */
@@ -195,13 +197,14 @@ export function unifyStages(
 /**
  * `/knowledge/storylines/:key` 返回的成员不带 at，也不带会议分组；`/detail`（richDetail）的成员两者都带。
  * 旧视图的 buildMemberLookup 会合并两者；脊线（CausalSpine）按日期排期，缺了日期会整段退化为「0 条」；
- * 线泳道的「会议分组」维度读 scopeNames[0]，缺了分组会全部落进「未标注分组」。
- * 这里按 kind:id 用 rich 的日期和分组补齐 detail 成员（只补缺，不覆盖）。
+ * 线泳道的「会议分组」维度读 scopeNames[0]，缺了分组会全部落进「未标注分组」；「责任人」维度读 ownerName，同理。
+ * 这里按 kind:id 用 rich 的日期、分组、责任人补齐 detail 成员（只补缺，不覆盖）。
  */
 type MemberScopeFields = {
   scopeIds?: string[];
   scopeNames?: string[];
   scopeKinds?: Array<'project' | 'client'>;
+  ownerName?: string;
   questionCategory?: string | null;
   questionStatus?: string | null;
 };
@@ -222,6 +225,7 @@ export function mergeMemberDates<M extends { kind: string; id: string; at?: stri
       next.scopeNames = r.scopeNames;
       next.scopeKinds = r.scopeKinds;
     }
+    if (!m.ownerName && r.ownerName) next.ownerName = r.ownerName;
     if (!m.questionCategory && r.questionCategory) next.questionCategory = r.questionCategory;
     if (!m.questionStatus && r.questionStatus) next.questionStatus = r.questionStatus;
     return next;
