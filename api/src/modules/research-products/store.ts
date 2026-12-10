@@ -293,7 +293,8 @@ export async function freeze(db: DB, run: Run, gaps: string[]) {
       : [];
   let internalIndex: IndexTerm[] | undefined;
   if (r.kind === 'topics') {
-    const cutoffAt = cutoffInstant(r.issue_date, r.input.cutoff, r.input.config.timezone);
+    // config.cutoff 是 HH:MM（input.cutoff 在 claim 阶段已是绝对 ISO，不能再进 cutoffInstant）。
+    const cutoffAt = cutoffInstant(r.issue_date, r.input.config.cutoff, r.input.config.timezone);
     internalIndex = await buildInternalIndex(
       db,
       ws,
