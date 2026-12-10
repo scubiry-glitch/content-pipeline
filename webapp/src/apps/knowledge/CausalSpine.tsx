@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatPivotCellLabel } from './pivotModel';
 import { SOURCE_KINDS } from './sourceKinds';
+import { mergeNote } from './storylineMembers';
 import { TopoRead, type TopoNode } from './TopoRead';
 import {
   classifyCausalTopology,
@@ -23,6 +24,11 @@ export interface CausalSpineProps {
   edges: UnifiedCausalEdge[];
   stages: UnifiedStage[];
   richDetail?: RichStorylineDetail | null;
+  /**
+   * 「按时间演进」列表实际显示的成员：重复和相似记录已折叠（tidyStorylineMembers）。
+   * 不传时用 detail.members。因果边、阶段仍按 detail.members 解析，指向被折叠成员的归到它的代表成员上。
+   */
+  displayMembers?: StorylineMemberItem[];
   onOpenNode?: (kind: string, id: string) => void;
   onOpenStoryline?: (lineKey: string) => void;
   onOpenGraph?: () => void;
@@ -152,6 +158,7 @@ export function CausalSpine({
   edges,
   stages,
   richDetail,
+  displayMembers,
   onOpenNode,
   onOpenStoryline,
   onOpenGraph,
@@ -191,7 +198,15 @@ export function CausalSpine({
     [normalized],
   );
 
-  const ordered = useMemo(() => sortStorylineMembersByTime(detail.members), [detail.members]);
+  const listMembers = displayMembers ?? detail.members;
+  const ordered = useMemo(() => sortStorylineMembersByTime(listMembers), [listMembers]);
+  /** 被折叠成员 → 代表成员（都是 kind:id），让指向被折叠成员的边、阶段落到代表成员那一行 */
+  const foldedTo = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of listMembers) for (const k of m.merged?.foldedKeys ?? []) map.set(k, `${m.kind}:${m.id}`);
+    return map;
+  }, [listMembers]);
+  const foldedCount = detail.members.length - listMembers.length;
   const dated = useMemo(
     () => ordered.filter((m) => Boolean(m.at) && Number.isFinite(Date.parse(m.at!))),
     [ordered],
@@ -205,8 +220,12 @@ export function CausalSpine({
   const rowIndex = useMemo(() => {
     const map = new Map<string, number>();
     ordered.forEach((m, i) => map.set(`${m.kind}:${m.id}`, i));
+    for (const [folded, keeper] of foldedTo) {
+      const i = map.get(keeper);
+      if (i !== undefined) map.set(folded, i);
+    }
     return map;
-  }, [ordered]);
+  }, [ordered, foldedTo]);
 
   const inEdges = useMemo(() => {
     const map = new Map<string, ClassifiedCausalEdge[]>();
@@ -251,12 +270,13 @@ export function CausalSpine({
       for (const raw of s.eventIds) {
         const ref = resolveNode(raw, lookup);
         if (!ref.kind) continue;
-        const key = `${ref.kind}:${ref.id}`;
+        const own = `${ref.kind}:${ref.id}`;
+        const key = foldedTo.get(own) ?? own;
         if (!map.has(key)) map.set(key, idx);
       }
     });
     return map;
-  }, [stages, lookup]);
+  }, [stages, lookup, foldedTo]);
 
   const rows = useMemo(() => {
     const out: Array<
@@ -496,6 +516,11 @@ export function CausalSpine({
               {m.title || m.id}
             </span>
           )}
+          {mergeNote(m) ? (
+            <span style={{ fontSize: 11, color: 'var(--kb-ink-3)' }} title={(m.merged?.variants ?? []).join('\n') || undefined}>
+              {mergeNote(m)}
+            </span>
+          ) : null}
           {renderMarks(key, rowIdx)}
         </div>
       </li>
@@ -772,7 +797,9 @@ export function CausalSpine({
             marginBottom: 14,
           }}
         >
-          <h2 style={{ fontSize: 15, margin: 0 }}>按时间演进（{ordered.length} 条）</h2>
+          <h2 style={{ fontSize: 15, margin: 0 }}>
+            按时间演进（{ordered.length} 条{foldedCount > 0 ? `，已折叠 ${foldedCount} 条重复或相似` : ''}）
+          </h2>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: 'var(--kb-ink-3)' }}>
             {SOURCE_KINDS.map((k) => (
               <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>

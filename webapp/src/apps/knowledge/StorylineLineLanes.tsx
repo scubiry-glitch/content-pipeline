@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { StorylineMemberItem } from './storylinesModel';
 import { sourceKindLabel } from './sourceKinds';
+import { mergeNote } from './storylineMembers';
 
 const WIDTH = 960;
 const LEFT = 148;
@@ -389,15 +390,9 @@ function dotTitle(dot: MemberDot): string {
   return dot.members
     .flatMap((m) => {
       const head = `${m.title ?? m.id}${m.at ? ` · ${m.at.slice(0, 10)}` : ' · 待补日期'}${m.pinned ? ' · 已置顶' : ''}${scopeHint(m)}`;
-      const merged = m.merged;
-      if (!merged || (merged.duplicates === 0 && merged.similar === 0)) return [head];
-      const note = [
-        merged.duplicates > 0 ? `已折叠 ${merged.duplicates} 条重复` : '',
-        merged.similar > 0 ? `另有 ${merged.similar} 种相似问法` : '',
-      ]
-        .filter(Boolean)
-        .join('、');
-      return [`${head} · ${note}`, ...merged.variants.map((v) => `· ${v}`)];
+      const note = mergeNote(m);
+      if (!note) return [head];
+      return [`${head} · ${note}`, ...(m.merged?.variants ?? []).map((v) => `· ${v}`)];
     })
     .join('\n');
 }
@@ -714,6 +709,7 @@ function HoverCard({ hover, height }: { hover: Hover; height: number }) {
               {m.pinned ? ' · 已置顶' : ''}
             </div>
             <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{m.title || m.id}</div>
+            {mergeNote(m) ? <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>{mergeNote(m)}</div> : null}
             {scope ? <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>{scope}</div> : null}
           </div>
         );
@@ -761,11 +757,12 @@ function SelectionPanel({
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>
                   {sourceKindLabel(m.kind, m.signalType)}
-              {memberFacet(m)} · {day(m.at)}
+                  {memberFacet(m)} · {day(m.at)}
                   {m.pinned ? ' · 已置顶' : ''}
                   {scope ? ` · ${scope}` : ''}
                 </div>
                 <div style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--kb-ink, #1F2328)', overflowWrap: 'anywhere' }}>{m.title || m.id}</div>
+                {mergeNote(m) ? <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>{mergeNote(m)}</div> : null}
               </div>
               {onOpenNode ? (
                 <button

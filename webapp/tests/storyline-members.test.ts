@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanMemberTitle, isFutureDate, isSimilarQuestion, tidyStorylineMembers } from '../src/apps/knowledge/storylineMembers';
+import { cleanMemberTitle, isFutureDate, isSimilarQuestion, isSimilarSignal, mergeNote, tidyStorylineMembers } from '../src/apps/knowledge/storylineMembers';
 import type { StorylineMemberItem } from '../src/apps/knowledge/storylinesModel';
 
 const question = (id: string, title: string, at: string | null, extra: Partial<StorylineMemberItem> = {}): StorylineMemberItem => ({
@@ -53,7 +53,7 @@ describe('完全重复的成员只显示一次', () => {
     const doc = (id: string) => ({ kind: 'document' as const, id, title: '新居住产业基金领导汇报材料', at: '2026-03-02T00:00:00.000Z' });
     const out = tidyStorylineMembers([doc('d1'), doc('d2'), doc('d3')], { today: TODAY });
     expect(out.map((m) => m.id)).toEqual(['d1']);
-    expect(out[0].merged).toEqual({ duplicates: 2, similar: 0, variants: [] });
+    expect(out[0].merged).toEqual({ duplicates: 2, similar: 0, variants: [], foldedKeys: ['document:d2', 'document:d3'] });
   });
 
   it('标题里的文件名编号不影响判断；日期不同或类型不同的不算重复', () => {
@@ -122,6 +122,7 @@ describe('同一天的相似问法合并显示', () => {
       duplicates: 0,
       similar: 2,
       variants: ['贝壳的全案整装模式如何放入政府较大趋势框架下', '如何把贝壳的全案整装模式放进政府较大的趋势框架'],
+      foldedKeys: ['meeting_question:q2', 'meeting_question:q3'],
     });
   });
 
@@ -157,5 +158,53 @@ describe('整理不改动原始数据', () => {
     expect(out[0].scopeNames).toEqual(['美租']);
     expect(out[1].title).toBe('汇报材料');
     expect(out[1]).not.toBe(input[2]);
+  });
+});
+
+const signal = (id: string, signalType: string, title: string, at: string | null): StorylineMemberItem => ({
+  kind: 'meeting_signal',
+  id,
+  signalType,
+  title,
+  at,
+});
+
+describe('会议信号折叠（同一场会导入多份文件、各抽一遍）', () => {
+  it('isSimilarSignal：同一件事的两种记法算相似，意思不同的不算，短句不比', () => {
+    // 真实数据里的配对
+    expect(isSimilarSignal('团队下下周去贵州与省厅沟通标准推进事宜', '下下周去贵州，与省厅再沟通建标准推进事宜')).toBe(true);
+    expect(
+      isSimilarSignal(
+        '注册子公司，名字定为贵州新居区，先用母公司签约，子公司同步注册',
+        '与新主体子公司签约上线，母公司可先用，子公司同步注册，子公司名为贵州新浦区',
+      ),
+    ).toBe(true);
+    expect(
+      isSimilarSignal(
+        '贝壳把流动的旅游流量变成长期旅居客，聚焦15天以上中长期异地居住场景',
+        '贝壳旅居不做间夜/日租房，聚焦15天以上的中长期旅居住宿供给',
+      ),
+    ).toBe(false);
+    expect(isSimilarSignal('上线', '上线吧')).toBe(false);
+  });
+
+  it('同一天、决议与承诺相似时折成一条，决议作代表并注明含承诺；不同天、不同类不折', () => {
+    const day = '2026-07-23T00:00:00.000Z';
+    const input = [
+      signal('c1', 'commitment', '李月然与贵州日报沟通，启动两个备选项目的成本收益核算工作', day),
+      signal('d1', 'decision', '可与贵州日报沟通，启动两个备选项目的成本收益核算，如有需要赴贵阳支持谈判', day),
+      signal('d2', 'decision', '可与贵州日报沟通，启动两个备选项目的成本收益核算，如有需要赴贵阳支持谈判', '2026-07-30T00:00:00.000Z'),
+      signal('a1', 'assumption', '李月然与贵州日报沟通，启动两个备选项目的成本收益核算工作', day),
+    ];
+    const out = tidyStorylineMembers(input, { today: '2026-12-10' });
+    expect(out.map((m) => m.id)).toEqual(['d1', 'd2', 'a1']);
+    expect(out[0].merged).toMatchObject({ duplicates: 0, similar: 1, foldedKeys: ['meeting_signal:c1'], alsoTypes: ['commitment'] });
+    expect(mergeNote(out[0])).toBe('另有 1 条相似记录（含承诺）');
+    expect(out[1].merged).toBeUndefined();
+  });
+
+  it('mergeNote：问题叫相似问法，没有折叠时为空', () => {
+    expect(mergeNote({ kind: 'meeting_question', merged: { duplicates: 2, similar: 1, variants: [] } })).toBe('已折叠 2 条重复、另有 1 种相似问法');
+    expect(mergeNote({ kind: 'document' })).toBe('');
   });
 });
