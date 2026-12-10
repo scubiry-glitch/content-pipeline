@@ -42,6 +42,7 @@ const listing = common.extend({
 const pivot = common.extend({
   row: z.enum(pivotDimensions).default('subject'),
   col: z.enum(pivotDimensions).default('nodeType'),
+  months: z.coerce.number().int().min(0).max(120).default(12),
 });
 const nodeDetail = common.extend({ kind });
 const idOf = (req: FastifyRequest) => z.object({ id: z.string().min(1) }).parse(req.params).id;
@@ -132,7 +133,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     const keys = new Set(line.members.flatMap((m) => m.origins));
     return { data: { ...line, members: line.members.map(m => ({ ...m, title: p.nodeByKey.get(sourceKey(m))!.title })), origins: p.origins.filter((o) => keys.has(o.key)) }, meta: p.meta(line.members) };
   });
-  register('/pivot', pivot, (p, q) => knowledgePivot(p, q.row, q.col));
+  register('/pivot', pivot, (p, q) => knowledgePivot(p, q.row, q.col, { months: q.months }));
   register('/timeline', common, timeline);
   register('/timeline/axis', common, (p, q, _req, db, ws) => timelineAxis(db, ws, q.scopeId ?? null, p));
   const discussions = common.extend({ source: z.literal('discussion').default('discussion') });

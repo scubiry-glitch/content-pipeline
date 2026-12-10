@@ -343,21 +343,40 @@ export const knowledgeViewPaths = {
   ),
   '/api/v1/knowledge/pivot': readView(
     'getKnowledgePivot',
-    'Count storyline–source pairs by row and column. Multi-valued axes may contribute to several cells.',
+    'Count storyline–source pairs by row and column. Multi-valued axes may contribute to several cells. ' +
+      '`nodes` counts distinct sources; time axes fold older periods into `~earlier` and later ones into `~future`.',
     object({
       row: text,
       col: text,
       dimensions: strings,
-      rows: list(axis),
-      cols: list(axis),
-      cells: list(object({ row: text, col: text, count: integer })),
+      rows: list(object({ ...axis.properties, nodes: integer })),
+      cols: list(object({ ...axis.properties, nodes: integer })),
+      cells: list(
+        object({
+          row: text,
+          col: text,
+          count: integer,
+          nodes: integer,
+          samples: list(object({ id: text, kind: kinds, title: text, at: nullableText })),
+        }),
+      ),
       pairCount: integer,
       countedPairs: integer,
       grandTotal: integer,
+      nodeCount: integer,
+      unroutedNodes: integer,
+      months: integer,
+      coverage: {
+        type: 'object',
+        additionalProperties: object({ values: integer, pairs: integer }),
+      },
     }),
-    ['row', 'col'].map((name, i) =>
-      query(name, { type: 'string', enum: pivotDimensions, default: i ? 'nodeType' : 'subject' }),
-    ),
+    [
+      ...['row', 'col'].map((name, i) =>
+        query(name, { type: 'string', enum: pivotDimensions, default: i ? 'nodeType' : 'subject' }),
+      ),
+      query('months', { type: 'integer', minimum: 0, maximum: 120, default: 12 }),
+    ],
   ),
   '/api/v1/knowledge/timeline': readView(
     'getKnowledgeTimeline',

@@ -9,6 +9,8 @@ export const PIVOT_DIMENSIONS = [
   'storyline',
   'nodeType',
   'signalTier',
+  'signalType',
+  'lineStatus',
   'month',
   'quarter',
   'people',
@@ -41,6 +43,8 @@ export const PIVOT_DIMENSION_LIST: readonly PivotDimensionMeta[] = [
   { key: 'knowledge', label: '知识轴', group: '三轴概念' },
   { key: 'nodeType', label: '来源类型', group: '来源与质量' },
   { key: 'signalTier', label: '信号层级', group: '来源与质量' },
+  { key: 'signalType', label: '信号类型', group: '来源与质量' },
+  { key: 'lineStatus', label: '线状态', group: '来源与质量' },
   { key: 'confidential', label: '密级', group: '来源与质量' },
   { key: 'pinned', label: '关键标记', group: '来源与质量' },
   { key: 'month', label: '月份', group: '时间' },
@@ -71,46 +75,55 @@ export type PivotPreset =
       mode: 'capability';
     };
 
+// 预设只保留在真实数据上有内容的组合（2026-12-11 实测 Default 工作区）；空维度组合已下线。
 export const PIVOT_PRESETS: readonly PivotPreset[] = [
   {
-    id: 'subject-nodeType',
-    label: '主体 × 来源类型',
-    description: '各主体下文档、会议问题与群讨论的证据分布',
+    id: 'storyline-signalType',
+    label: '故事线 × 信号类型',
+    description: '每条线里决议、承诺、假设、张力等会议信号的构成',
     mode: 'pivot',
-    row: 'subject',
-    col: 'nodeType',
+    row: 'storyline',
+    col: 'signalType',
   },
   {
-    id: 'domain-month',
-    label: '领域 × 月份',
-    description: '各业务领域按月的知识沉淀节奏',
+    id: 'storyline-month',
+    label: '故事线 × 月份',
+    description: '各条线近 12 个月的证据节奏，看哪条线在升温、哪条在冷却',
     mode: 'pivot',
-    row: 'domain',
+    row: 'storyline',
     col: 'month',
   },
   {
-    id: 'knowledge-projects',
-    label: '知识轴 × 项目轴',
-    description: '三轴交叉：知识概念在项目上的覆盖热力',
+    id: 'knowledge-month',
+    label: '知识轴 × 月份',
+    description: '知识概念（含 OKR 目标分组）按月的投入变化',
     mode: 'pivot',
     row: 'knowledge',
-    col: 'projects',
+    col: 'month',
   },
   {
-    id: 'subject-signalTier',
-    label: '主体 × 信号层级',
-    description: '各主体的高 / 中 / 低信号占比',
+    id: 'subject-signalType',
+    label: '主体 × 信号类型',
+    description: '各主体沉淀了多少决议、承诺与待检验的假设',
     mode: 'pivot',
     row: 'subject',
-    col: 'signalTier',
+    col: 'signalType',
   },
   {
-    id: 'domain-confidential',
-    label: '领域 × 密级',
-    description: '公开 / 内部 / 商密材料按领域分布',
+    id: 'party-storyline',
+    label: '相关方 × 故事线',
+    description: '文档里提到的相关方分别出现在哪些线上（只覆盖文档）',
     mode: 'pivot',
-    row: 'domain',
-    col: 'confidential',
+    row: 'party',
+    col: 'storyline',
+  },
+  {
+    id: 'lineStatus-nodeType',
+    label: '线状态 × 来源类型',
+    description: '活跃、稳定、待清理等各状态的线由哪些来源支撑',
+    mode: 'pivot',
+    row: 'lineStatus',
+    col: 'nodeType',
   },
   {
     id: 'capability-matrix',
@@ -120,16 +133,59 @@ export const PIVOT_PRESETS: readonly PivotPreset[] = [
   },
 ];
 
+/** 页面默认打开的行列（第一个普通预设）。 */
+export const DEFAULT_PIVOT_AXES = { row: 'storyline', col: 'signalType' } as const satisfies {
+  row: PivotDimension;
+  col: PivotDimension;
+};
+
 export interface PivotAxisTotal {
   id: string;
   label: string;
   total: number;
+  /** 去重后的来源节点数（A3.7 起接口返回） */
+  nodes?: number;
+}
+
+export interface PivotSample {
+  id: string;
+  kind: KnowledgeSourceKind;
+  title: string;
+  at: string | null;
 }
 
 export interface PivotCell {
   row: string;
   col: string;
+  /** 线–来源配对数 */
   count: number;
+  /** 去重后的来源节点数 */
+  nodes?: number;
+  /** 按时间倒序的少量证据样本，供下钻 */
+  samples?: PivotSample[];
+}
+
+export interface PivotDimensionCoverage {
+  values: number;
+  pairs: number;
+}
+
+/** 时间维度兜底桶，与后端 EARLIER_BUCKET / FUTURE_BUCKET 一致。 */
+export const PIVOT_EARLIER_BUCKET = '~earlier';
+export const PIVOT_FUTURE_BUCKET = '~future';
+
+export function isTimeDimension(dim: PivotDimension): boolean {
+  return dim === 'month' || dim === 'quarter';
+}
+
+/** 维度在当前证据池里是否可用：0 个值不可选，1 个值能选但没有区分度。 */
+export function dimensionAvailability(
+  coverage: PivotDimensionCoverage | undefined,
+): 'unknown' | 'empty' | 'single' | 'ok' {
+  if (!coverage) return 'unknown';
+  if (coverage.values === 0) return 'empty';
+  if (coverage.values === 1) return 'single';
+  return 'ok';
 }
 
 export interface KnowledgePivotData {
@@ -142,13 +198,24 @@ export interface KnowledgePivotData {
   pairCount: number;
   countedPairs: number;
   grandTotal: number;
+  /** 有行列取值的去重来源节点数 */
+  nodeCount?: number;
+  /** 当前证据池里没挂到任何故事线的材料数（不进本表） */
+  unroutedNodes?: number;
+  /** 时间维度展开的月数，0 为全部展开 */
+  months?: number;
+  coverage?: Partial<Record<PivotDimension, PivotDimensionCoverage>>;
 }
+
+export type PivotMetric = 'nodes' | 'pairs';
 
 export interface PivotFilterState {
   rowFilter: string;
   colFilter: string;
   hideZero: boolean;
   sortBy: 'total_desc' | 'label_asc';
+  /** 格子口径：去重节点（默认）或线–来源配对；接口未返回节点数时回落到配对 */
+  metric?: PivotMetric;
 }
 
 export interface ComputedPivotTable {
@@ -204,8 +271,9 @@ export function swapAxes(row: PivotDimension, col: PivotDimension): { row: Pivot
  */
 export function buildPivotTable(data: KnowledgePivotData, filter: PivotFilterState): ComputedPivotTable {
   const cellMap = new Map<string, number>();
+  const metric = filter.metric ?? 'pairs';
   for (const c of data.cells) {
-    cellMap.set(`${c.row}\u0000${c.col}`, c.count);
+    cellMap.set(`${c.row}\u0000${c.col}`, metric === 'nodes' ? (c.nodes ?? c.count) : c.count);
   }
   const getCell = (rowId: string, colId: string) => cellMap.get(`${rowId}\u0000${colId}`) ?? 0;
 
@@ -245,6 +313,10 @@ export function buildPivotTable(data: KnowledgePivotData, filter: PivotFilterSta
     return a.displayLabel.localeCompare(b.displayLabel, 'zh') || a.id.localeCompare(b.id);
   };
 
+  // 时间轴恒按时间先后排：更早在最前，未来日期（异常）在最后。
+  const timeRank = (id: string) => (id === PIVOT_EARLIER_BUCKET ? -1 : id === PIVOT_FUTURE_BUCKET ? 1 : 0);
+  const chrono = (a: { id: string }, b: { id: string }) => timeRank(a.id) - timeRank(b.id) || a.id.localeCompare(b.id);
+
   const rows = candidateRows
     .map((r) => ({
       id: r.id,
@@ -252,7 +324,7 @@ export function buildPivotTable(data: KnowledgePivotData, filter: PivotFilterSta
       displayLabel: formatPivotCellLabel(data.row, r.label),
       total: sumRow(r.id, candidateCols),
     }))
-    .sort(cmp);
+    .sort(isTimeDimension(data.row) ? chrono : cmp);
 
   const cols = candidateCols
     .map((c) => ({
@@ -261,7 +333,7 @@ export function buildPivotTable(data: KnowledgePivotData, filter: PivotFilterSta
       displayLabel: formatPivotCellLabel(data.col, c.label),
       total: sumCol(c.id, candidateRows),
     }))
-    .sort(cmp);
+    .sort(isTimeDimension(data.col) ? chrono : cmp);
 
   let grandTotal = 0;
   let maxCell = 0;

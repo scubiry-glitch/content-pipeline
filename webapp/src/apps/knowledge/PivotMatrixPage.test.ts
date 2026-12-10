@@ -10,6 +10,10 @@ import {
   buildPivotTable,
   swapAxes,
   formatPivotCellLabel,
+  dimensionAvailability,
+  DEFAULT_PIVOT_AXES,
+  PIVOT_EARLIER_BUCKET,
+  PIVOT_FUTURE_BUCKET,
   type KnowledgePivotData,
 } from './pivotModel';
 import { PivotTableView } from './PivotTableView';
@@ -42,7 +46,7 @@ function samplePivotData(): KnowledgePivotData {
 }
 
 describe('A3.2 透视矩阵前后端维度契约与预设', () => {
-  it('前端 17 个维度列表与后端 pivotDimensions 完全一致', () => {
+  it('前端维度列表与后端 pivotDimensions 完全一致', () => {
     expect([...PIVOT_DIMENSIONS]).toEqual([...backendDimensions]);
   });
 
@@ -183,5 +187,55 @@ describe('A3.2 PivotTableView 组件渲染与数字一致性', () => {
     );
     expect(html).toContain('当前筛选条件下没有可透视的数据');
     expect(html).not.toContain('<table');
+  });
+});
+
+describe('A3.7 透视矩阵瘦身：口径、时间轴与维度可用性', () => {
+  it('metric=nodes 时格子取去重节点数，未返回时回落到配对数', () => {
+    const data = samplePivotData();
+    data.cells[0] = { ...data.cells[0], nodes: 3 };
+    const t = buildPivotTable(data, { rowFilter: '', colFilter: '', hideZero: false, sortBy: 'label_asc', metric: 'nodes' });
+    expect(t.getCell('s1', 'document')).toBe(3);
+    expect(t.getCell('s1', 'meeting_question')).toBe(1);
+    const pairs = buildPivotTable(data, { rowFilter: '', colFilter: '', hideZero: false, sortBy: 'label_asc', metric: 'pairs' });
+    expect(pairs.getCell('s1', 'document')).toBe(4);
+  });
+
+  it('时间轴恒按时间先后排序：更早在前、未来日期在后，不受合计排序影响', () => {
+    const data: KnowledgePivotData = {
+      ...samplePivotData(),
+      col: 'month',
+      cols: [
+        { id: '2026-11', label: '2026-11', total: 1 },
+        { id: PIVOT_FUTURE_BUCKET, label: '未来日期（异常）', total: 1 },
+        { id: '2026-02', label: '2026-02', total: 9 },
+        { id: PIVOT_EARLIER_BUCKET, label: '更早', total: 2 },
+      ],
+      cells: [
+        { row: 's1', col: '2026-11', count: 1 },
+        { row: 's1', col: PIVOT_FUTURE_BUCKET, count: 1 },
+        { row: 's1', col: '2026-02', count: 9 },
+        { row: 's1', col: PIVOT_EARLIER_BUCKET, count: 2 },
+      ],
+    };
+    const t = buildPivotTable(data, { rowFilter: '', colFilter: '', hideZero: true, sortBy: 'total_desc' });
+    expect(t.cols.map((c) => c.id)).toEqual([PIVOT_EARLIER_BUCKET, '2026-02', '2026-11', PIVOT_FUTURE_BUCKET]);
+  });
+
+  it('维度可用性：0 个值为空、1 个值无区分度、缺覆盖度为未知', () => {
+    expect(dimensionAvailability(undefined)).toBe('unknown');
+    expect(dimensionAvailability({ values: 0, pairs: 0 })).toBe('empty');
+    expect(dimensionAvailability({ values: 1, pairs: 40 })).toBe('single');
+    expect(dimensionAvailability({ values: 3, pairs: 40 })).toBe('ok');
+  });
+
+  it('默认行列是第一个普通预设，预设不再引用已知为空的维度', () => {
+    const first = PIVOT_PRESETS.find((p) => p.mode === 'pivot');
+    expect(first).toMatchObject({ row: DEFAULT_PIVOT_AXES.row, col: DEFAULT_PIVOT_AXES.col });
+    const empty = new Set(['people', 'projects', 'city', 'groupTag', 'pinned', 'confidential', 'domain']);
+    for (const p of PIVOT_PRESETS) {
+      if (p.mode !== 'pivot') continue;
+      expect(empty.has(p.row) || empty.has(p.col)).toBe(false);
+    }
   });
 });

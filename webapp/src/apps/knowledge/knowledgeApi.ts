@@ -115,6 +115,7 @@ function getPivot(params: {
   col: PivotDimension;
   source?: KnowledgeSourceKind;
   scopeId?: string;
+  months?: number;
 }): Promise<KnowledgeViewResponse<KnowledgePivotData>>;
 function getPivot(
   workspaceId: string,
@@ -126,7 +127,7 @@ function getPivot(
 function getPivot(
   first:
     | string
-    | { row: PivotDimension; col: PivotDimension; source?: KnowledgeSourceKind; scopeId?: string },
+    | { row: PivotDimension; col: PivotDimension; source?: KnowledgeSourceKind; scopeId?: string; months?: number },
   row?: string,
   col?: string,
   source?: PivotSource | '',
@@ -140,6 +141,7 @@ function getPivot(
   const q = new URLSearchParams({ row: first.row, col: first.col });
   if (first.source) q.set('source', first.source);
   if (first.scopeId) q.set('scopeId', first.scopeId);
+  if (first.months !== undefined) q.set('months', String(first.months));
   return request<KnowledgeViewResponse<KnowledgePivotData>>(`/knowledge/pivot?${q}`);
 }
 

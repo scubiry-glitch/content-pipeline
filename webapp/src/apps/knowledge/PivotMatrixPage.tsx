@@ -1,27 +1,34 @@
 // webapp/src/apps/knowledge/PivotMatrixPage.tsx
 // App 2 · 知识透视矩阵（ADR-006 A3.2）
-// - 17 维任意选行列、一键互换、来源过滤、行列筛选、隐藏 0、排序、行列合计与总计
+// - 维度任意选行列、一键互换、来源过滤、行列筛选、隐藏 0、排序、行列合计与总计
 // - 「能力 × 项目矩阵」作为内置预设视图直接切换，保留深链兼容
 // - 真实读取 GET /api/v1/knowledge/pivot，带 ViewMeta 数据源指示条；无数据时如实展示空态
+// - A3.7：空维度置灰、时间轴只展开近 N 个月、格子默认按去重节点计、单元格下钻证据、提示未挂线材料
 
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useWorkspaceContext } from '../../shared';
+import { nodeLink, storyLink } from '../../shared/appLinks';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
 import { CapabilityMatrixPage } from './CapabilityMatrixPage';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { knowledgeApi } from './knowledgeApi';
 import {
+  DEFAULT_PIVOT_AXES,
   PIVOT_DIMENSION_LABELS,
   PIVOT_DIMENSION_LIST,
   PIVOT_PRESETS,
   buildPivotTable,
+  dimensionAvailability,
   isPivotDimension,
+  isTimeDimension,
   swapAxes,
   type KnowledgePivotData,
   type KnowledgeSourceKind,
   type PivotDimension,
+  type PivotDimensionCoverage,
+  type PivotMetric,
   type PivotPreset,
 } from './pivotModel';
 import { isSourceKind } from './sourceKinds';
@@ -37,6 +44,20 @@ const SOURCE_OPTIONS: ReadonlyArray<{ value: '' | KnowledgeSourceKind; label: st
 
 const DIMENSION_GROUPS = ['骨架', '三轴概念', '来源与质量', '时间', '分面'] as const;
 
+const KIND_LABEL: Record<KnowledgeSourceKind, string> = {
+  document: '文档',
+  meeting_question: '会议问题',
+  discussion: '群讨论',
+  meeting_signal: '会议信号',
+};
+
+const MONTH_OPTIONS = [
+  { value: 6, label: '近 6 个月' },
+  { value: 12, label: '近 12 个月' },
+  { value: 24, label: '近 24 个月' },
+  { value: 0, label: '全部时间' },
+];
+
 export function PivotMatrixPage() {
   const { workspaceId } = useWorkspaceContext();
   const [params, setParams] = useSearchParams();
@@ -44,14 +65,22 @@ export function PivotMatrixPage() {
   const presetParam = params.get('preset');
   const isCapabilityPreset = presetParam === 'capability-matrix';
 
-  const rowDim: PivotDimension = isPivotDimension(params.get('row')) ? (params.get('row') as PivotDimension) : 'subject';
-  const colDim: PivotDimension = isPivotDimension(params.get('col')) ? (params.get('col') as PivotDimension) : 'nodeType';
+  const rowDim: PivotDimension = isPivotDimension(params.get('row'))
+    ? (params.get('row') as PivotDimension)
+    : DEFAULT_PIVOT_AXES.row;
+  const colDim: PivotDimension = isPivotDimension(params.get('col'))
+    ? (params.get('col') as PivotDimension)
+    : DEFAULT_PIVOT_AXES.col;
   const sourceParam = params.get('source');
   const source: '' | KnowledgeSourceKind =
     isSourceKind(sourceParam) ? sourceParam : '';
   const scopeId = params.get('scopeId') || undefined;
   const hideZero = params.get('hideZero') !== '0';
   const sortBy = params.get('sort') === 'label_asc' ? 'label_asc' : 'total_desc';
+  const metric: PivotMetric = params.get('metric') === 'pairs' ? 'pairs' : 'nodes';
+  const monthsParam = Number(params.get('months'));
+  const months = MONTH_OPTIONS.some((o) => o.value === monthsParam) && params.get('months') !== null ? monthsParam : 12;
+  const hasTimeAxis = isTimeDimension(rowDim) || isTimeDimension(colDim);
 
   const [rowFilter, setRowFilter] = useState(params.get('qRow') ?? '');
   const [colFilter, setColFilter] = useState(params.get('qCol') ?? '');
@@ -82,6 +111,7 @@ export function PivotMatrixPage() {
         col: colDim,
         source: source || undefined,
         scopeId,
+        months,
       })
       .then((res) => {
         if (cancelled) return;
@@ -100,12 +130,26 @@ export function PivotMatrixPage() {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, isCapabilityPreset, rowDim, colDim, source, scopeId]);
+  }, [workspaceId, isCapabilityPreset, rowDim, colDim, source, scopeId, months]);
 
+  // 接口未返回去重节点数（旧版本）时如实回落到配对口径。
+  const effectiveMetric: PivotMetric = data && data.nodeCount === undefined ? 'pairs' : metric;
   const table = useMemo(() => {
     if (!data) return null;
-    return buildPivotTable(data, { rowFilter, colFilter, hideZero, sortBy });
-  }, [data, rowFilter, colFilter, hideZero, sortBy]);
+    return buildPivotTable(data, { rowFilter, colFilter, hideZero, sortBy, metric: effectiveMetric });
+  }, [data, rowFilter, colFilter, hideZero, sortBy, effectiveMetric]);
+
+  const selectedDetail = useMemo(() => {
+    if (!data || !selectedCell) return null;
+    return data.cells.find((c) => c.row === selectedCell.rowId && c.col === selectedCell.colId) ?? null;
+  }, [data, selectedCell]);
+  const selectedStoryKey = selectedCell
+    ? rowDim === 'storyline'
+      ? selectedCell.rowId
+      : colDim === 'storyline'
+        ? selectedCell.colId
+        : null
+    : null;
 
   const activePresetId = useMemo(() => {
     if (isCapabilityPreset) return 'capability-matrix';
@@ -135,7 +179,7 @@ export function PivotMatrixPage() {
           <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
             {isCapabilityPreset
               ? '按项目统计标注了各能力的文档数；先在文档上标注能力，矩阵才有内容。'
-              : '任意选择 17 个维度做行列交叉统计，支持互换、筛选、隐藏 0 与实时合计。'}
+              : '任选两个维度做行列交叉统计；点格子可下钻到具体证据。没有数据的维度会置灰。'}
           </p>
         </div>
         {!isCapabilityPreset && <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/pivot']} compact />}
@@ -194,6 +238,7 @@ export function PivotMatrixPage() {
               <DimensionSelect
                 ariaLabel="行维度"
                 value={rowDim}
+                coverage={data?.coverage}
                 onChange={(v) => updateParams({ preset: null, row: v })}
               />
             </label>
@@ -219,6 +264,7 @@ export function PivotMatrixPage() {
               <DimensionSelect
                 ariaLabel="列维度"
                 value={colDim}
+                coverage={data?.coverage}
                 onChange={(v) => updateParams({ preset: null, col: v })}
               />
             </label>
@@ -257,6 +303,39 @@ export function PivotMatrixPage() {
               style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 140 }}
             />
 
+            {hasTimeAxis && (
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>时间</span>
+                <select
+                  aria-label="时间范围"
+                  value={months}
+                  onChange={(e) => updateParams({ months: e.target.value === '12' ? null : e.target.value })}
+                  style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
+                >
+                  {MONTH_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>计数</span>
+              <select
+                aria-label="计数口径"
+                value={effectiveMetric}
+                disabled={Boolean(data && data.nodeCount === undefined)}
+                onChange={(e) => updateParams({ metric: e.target.value === 'pairs' ? 'pairs' : null })}
+                title="去重节点：同一条材料在一个格子里只算一次；配对：材料挂在几条线上就算几次"
+                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
+              >
+                <option value="nodes">去重节点</option>
+                <option value="pairs">线–来源配对</option>
+              </select>
+            </label>
+
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
               <input
                 type="checkbox"
@@ -294,11 +373,33 @@ export function PivotMatrixPage() {
                 <span>
                   显示 {table.rows.length} 行 × {table.cols.length} 列（非空 {table.nonZeroCells}/{table.totalCells} 格）
                 </span>
-                <span>当前表总计：{table.grandTotal}</span>
                 <span>
-                  接口口径：覆盖 {data.countedPairs}/{data.pairCount} 条成员配对 · 原始总计 {data.grandTotal}
+                  当前表合计：{table.grandTotal}
+                  {effectiveMetric === 'nodes' && data.nodeCount !== undefined && (
+                    <>（格子之和；同一材料落在多个格子会重复，去重后共 {data.nodeCount} 条）</>
+                  )}
+                </span>
+                <span>
+                  接口口径：覆盖 {data.countedPairs}/{data.pairCount} 条成员配对 · 原始配对总计 {data.grandTotal}
                 </span>
               </div>
+              {data.unroutedNodes !== undefined && data.unroutedNodes > 0 && (
+                <div
+                  role="note"
+                  style={{
+                    fontSize: 12,
+                    color: 'var(--kb-ink-2, #4b5563)',
+                    background: 'var(--kb-surface-2, #f9fafb)',
+                    border: '1px dashed var(--kb-line, #d1d5db)',
+                    borderRadius: 6,
+                    padding: '6px 10px',
+                    marginBottom: 8,
+                  }}
+                >
+                  本表只统计已挂到故事线上的材料。当前范围另有 <strong>{data.unroutedNodes}</strong>{' '}
+                  条材料还没挂到任何线，不在表中。
+                </div>
+              )}
 
               <PivotTableView
                 table={table}
@@ -330,7 +431,7 @@ export function PivotMatrixPage() {
                       {PIVOT_DIMENSION_LABELS[rowDim]}「{selectedCell.rowLabel}」 × {PIVOT_DIMENSION_LABELS[colDim]}「{selectedCell.colLabel}」
                     </strong>
                     <span style={{ marginLeft: 10, color: 'var(--kb-accent, #1d4ed8)', fontWeight: 700 }}>
-                      命中 {selectedCell.count} 条证据配对
+                      {effectiveMetric === 'nodes' ? `${selectedCell.count} 条材料` : `${selectedCell.count} 条线–来源配对`}
                     </span>
                     {table.grandTotal > 0 && (
                       <span style={{ marginLeft: 10, color: 'var(--kb-ink-2, #4b5563)' }}>
@@ -345,6 +446,36 @@ export function PivotMatrixPage() {
                   >
                     取消选中
                   </button>
+                  <div style={{ flexBasis: '100%' }}>
+                    {selectedStoryKey && (
+                      <div style={{ marginBottom: 6 }}>
+                        <Link to={storyLink(selectedStoryKey, { scopeId, source: source || undefined })}>打开这条故事线 →</Link>
+                      </div>
+                    )}
+                    {selectedDetail?.samples && selectedDetail.samples.length > 0 ? (
+                      <>
+                        <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, marginBottom: 4 }}>
+                          最近 {selectedDetail.samples.length} 条
+                          {selectedDetail.nodes !== undefined && selectedDetail.nodes > selectedDetail.samples.length
+                            ? `（共 ${selectedDetail.nodes} 条）`
+                            : ''}
+                          ：
+                        </div>
+                        <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 3 }}>
+                          {selectedDetail.samples.map((n) => (
+                            <li key={n.kind + n.id}>
+                              <span style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, marginRight: 6 }}>
+                                {n.at ? n.at.slice(0, 10) : '无日期'} · {KIND_LABEL[n.kind] ?? n.kind}
+                              </span>
+                              <Link to={nodeLink(n.id, n.kind, scopeId)}>{n.title || '（无标题）'}</Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    ) : (
+                      <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12 }}>接口未返回这一格的证据样本。</div>
+                    )}
+                  </div>
                 </section>
               )}
             </>
@@ -358,10 +489,12 @@ export function PivotMatrixPage() {
 function DimensionSelect({
   ariaLabel,
   value,
+  coverage,
   onChange,
 }: {
   ariaLabel: string;
   value: PivotDimension;
+  coverage?: Partial<Record<PivotDimension, PivotDimensionCoverage>>;
   onChange: (next: PivotDimension) => void;
 }) {
   return (
@@ -373,11 +506,15 @@ function DimensionSelect({
     >
       {DIMENSION_GROUPS.map((group) => (
         <optgroup key={group} label={group}>
-          {PIVOT_DIMENSION_LIST.filter((d) => d.group === group).map((d) => (
-            <option key={d.key} value={d.key}>
-              {d.label}
-            </option>
-          ))}
+          {PIVOT_DIMENSION_LIST.filter((d) => d.group === group).map((d) => {
+            const state = dimensionAvailability(coverage?.[d.key]);
+            return (
+              <option key={d.key} value={d.key} disabled={state === 'empty' && d.key !== value}>
+                {d.label}
+                {state === 'empty' ? '（无数据）' : state === 'single' ? '（仅 1 个值）' : ''}
+              </option>
+            );
+          })}
         </optgroup>
       ))}
     </select>
