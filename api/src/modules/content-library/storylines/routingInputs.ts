@@ -54,6 +54,7 @@ export async function loadRoutingRules(db: StorylineQueryClient, workspaceId: st
     const names = raw.length ? raw : [r.subject];
     return {
       id: r.external_id, subjectId: r.subject_id, topicId: r.topic_id, label: r.label, priority: r.data.priority, goal: r.data.goal, dimension: r.data.dimension,
+      conceptGroup: typeof r.data.conceptGroup === 'string' ? r.data.conceptGroup : undefined,
       subjectsAny: [...new Set(names.map(name => normalizeRegistered([name], '')[0] ?? name))].sort(),
       matchAny: r.data.matchAny, excludeAny: r.data.excludeAny, backbone: r.data.isBackbone,
       backboneMatchAny: r.data.backboneMatchAny, reserved: r.data.isReserved, signal: r.data.signal,

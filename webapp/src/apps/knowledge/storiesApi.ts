@@ -19,6 +19,8 @@ export interface Card {
   signal: { tier: string; score5: number };
   status: Growth;
   content: { qualified: boolean; reasons: string[] };
+  /** 看板二级目录（路由配置的 conceptGroup，如「消费贷」）；旧接口没有 */
+  conceptGroup?: string | null;
 }
 export interface StoryNode {
   key: string;

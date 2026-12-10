@@ -29,6 +29,8 @@ export interface ConfirmedRoute {
   priority: number;
   goal?: string;
   dimension?: string;
+  /** 看板二级目录（如「消费贷」「O1 房+人」）：故事线索引按它分组；不参与路由与指纹 */
+  conceptGroup?: string;
   subjectsAny: string[];
   matchAny: string[];
   excludeAny?: string[];

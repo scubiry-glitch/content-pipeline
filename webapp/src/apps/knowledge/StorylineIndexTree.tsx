@@ -16,6 +16,7 @@ export interface StorylineIndexTreeProps {
     subjectNames: string[];
     memberCount: number;
     status: string;
+    conceptGroup?: string | null;
   }[];
   selectedKey: string;
   onSelect: (key: string) => void;

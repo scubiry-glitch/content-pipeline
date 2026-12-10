@@ -140,6 +140,7 @@ export async function loadKnowledgeProjection(
     okrRouting: { rules: inputs.rules, byLine },
     routeGoals: new Map(inputs.rules.filter(r => r.goal?.trim()).map(r => [routeKey(r.id), r.goal!.trim()])),
     routeDimensions: new Map(inputs.rules.filter(r => r.dimension?.trim()).map(r => [routeKey(r.id), r.dimension!.trim()])),
+    routeGroups: new Map(inputs.rules.filter(r => r.conceptGroup?.trim()).map(r => [routeKey(r.id), r.conceptGroup!.trim()])),
     groups: view.groups,
     origins: view.origins,
     counts: diagnostics.counts,

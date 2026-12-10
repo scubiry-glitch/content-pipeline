@@ -4,6 +4,7 @@ import {
   buildStorylineIndex,
   mergeMemberDates,
   parseObjectiveLabel,
+  indexGroupOf,
   mergeSynthesisAnalysis,
 } from './storylinesModel';
 
@@ -164,6 +165,25 @@ describe('buildStorylineIndex', () => {
     const g = buildStorylineIndex(cards)[0];
     expect(g.objectiveGroups).toEqual([]);
     expect(g.directEntries.map((e) => e.key)).toEqual(['k1', 'k2']);
+  });
+
+  it('有看板二级目录（conceptGroup）时按它分组，含「总览」的组置顶，其余按证据量降序', () => {
+    const g = buildStorylineIndex([
+      { key: 'a', label: '消费贷·卡易贷分层经营', subjectNames: ['零售信贷部'], memberCount: 6, status: 'stable', conceptGroup: '消费贷' },
+      { key: 'b', label: '消费贷·私募项目', subjectNames: ['零售信贷部'], memberCount: 4, status: 'stable', conceptGroup: '消费贷' },
+      { key: 'c', label: '场景工作·宠物场景', subjectNames: ['零售信贷部'], memberCount: 29, status: 'stable', conceptGroup: '场景工作' },
+      { key: 'd', label: '总览·关键节点', subjectNames: ['零售信贷部'], memberCount: 1, status: 'stable', conceptGroup: '江苏银行·会议与战略总览' },
+      { key: 'e', label: '同业银行对标研究', subjectNames: ['零售信贷部'], memberCount: 77, status: 'active', conceptGroup: null },
+    ])[0];
+    expect(g.objectiveGroups.map((o) => o.label)).toEqual(['江苏银行·会议与战略总览', '场景工作', '消费贷']);
+    expect(g.objectiveGroups[2].entries.map((e) => e.key)).toEqual(['a', 'b']);
+    expect(g.directEntries.map((e) => e.key)).toEqual(['e']);
+  });
+
+  it('二级目录与线名或主体同名时不分组', () => {
+    expect(indexGroupOf({ label: '美租', subjectNames: ['贝壳租房'], conceptGroup: '美租' })).toBeNull();
+    expect(indexGroupOf({ label: '数智化', subjectNames: ['梁斌'], conceptGroup: '梁斌' })).toBeNull();
+    expect(indexGroupOf({ label: 'O1 房+人 · KR1 南京保租房', subjectNames: ['公共事务'], conceptGroup: null })).toBe('O1 房+人');
   });
 
   it('无主体的线归入「未归属」', () => {

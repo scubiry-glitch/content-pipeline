@@ -137,11 +137,14 @@ export function storyCards(p: KnowledgeProjection) {
     subjects = new Map(p.subjects.map((s) => [s.id, s.name]));
   return p.lines.map((l) => {
     const dates = l.members.flatMap((m) => date(p.nodeByKey.get(sourceKey(m))!.at) ?? []).sort();
+    // 看板二级目录：线（或其成员来源）只落在一个路由分组时才带出，供左栏索引分组
+    const groups = lineRouteValues(l, p.routeGroups);
     return {
       ...lineSummary(l),
       topicLabel: topics.get(l.topicId ?? '') ?? null,
       subjectNames: l.subjectIds.map((id) => subjects.get(id) ?? id),
       lastAt: dates.at(-1) ?? null,
+      conceptGroup: groups.length === 1 ? groups[0] : null,
     };
   });
 }

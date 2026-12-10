@@ -491,9 +491,30 @@ export function parseObjectiveLabel(label: string): string | null {
   return OBJECTIVE_LABEL_RE.test(head) ? head : null;
 }
 
-/** 左栏索引分组：主体按证据总量降序；主体内带目标前缀的线按目标再分组，O 组按序、组内按证据数降序。 */
+/**
+ * 线在左栏的二级分组：优先用看板路由的 conceptGroup（原看板二级目录，如「消费贷」「O1 房+人」），
+ * 分组名与线名或主体相同（单线目录）时不分组；没有 conceptGroup 时退回线名的目标前缀。
+ */
+export function indexGroupOf(card: { label: string; subjectNames: string[]; conceptGroup?: string | null }): string | null {
+  const group = card.conceptGroup?.trim();
+  if (group && group !== card.label.trim() && group !== (card.subjectNames[0] ?? '')) return group;
+  return parseObjectiveLabel(card.label);
+}
+
+/** 分组排序：含「总览」的置顶，其次 O 组按序号，其余按证据总量降序。 */
+const groupRank = (label: string) => (label.includes('总览') ? 0 : OBJECTIVE_LABEL_RE.test(label) ? 1 : 2);
+const groupTotal = (og: StorylineIndexObjectiveGroup) => og.entries.reduce((n, e) => n + e.memberCount, 0);
+
+/** 左栏索引分组：主体按证据总量降序；主体内按二级分组再分组（见 indexGroupOf），组内按证据数降序。 */
 export function buildStorylineIndex(
-  cards: readonly { key: string; label: string; subjectNames: string[]; memberCount: number; status: string }[],
+  cards: readonly {
+    key: string;
+    label: string;
+    subjectNames: string[];
+    memberCount: number;
+    status: string;
+    conceptGroup?: string | null;
+  }[],
 ): StorylineIndexSubjectGroup[] {
   const bySubject = new Map<string, StorylineIndexSubjectGroup>();
   for (const card of cards) {
@@ -510,7 +531,7 @@ export function buildStorylineIndex(
       memberCount: card.memberCount,
       status: card.status,
     };
-    const objective = parseObjectiveLabel(card.label);
+    const objective = indexGroupOf(card);
     if (objective) {
       let og = group.objectiveGroups.find((x) => x.label === objective);
       if (!og) {
@@ -528,8 +549,10 @@ export function buildStorylineIndex(
     group.directEntries.sort(byCount);
     for (const og of group.objectiveGroups) og.entries.sort(byCount);
     group.objectiveGroups.sort((a, b) => {
-      if (a.label === '总览') return -1;
-      if (b.label === '总览') return 1;
+      const ra = groupRank(a.label),
+        rb = groupRank(b.label);
+      if (ra !== rb) return ra - rb;
+      if (ra === 2) return groupTotal(b) - groupTotal(a) || a.label.localeCompare(b.label, 'zh');
       return a.label.localeCompare(b.label, 'zh');
     });
   }
