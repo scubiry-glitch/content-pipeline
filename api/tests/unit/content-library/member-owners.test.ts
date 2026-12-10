@@ -12,6 +12,18 @@ it('ownerDisplayName：裸说话人占位不算具名责任人；占位后带角
   expect(ownerDisplayName('未具名')).toBe('');
   expect(ownerDisplayName('')).toBe('');
   expect(ownerDisplayName('说话人1 → GR/美租/金融战略负责人')).toBe('GR/美租/金融战略负责人');
+  expect(ownerDisplayName('说话人B')).toBe('');
+  expect(ownerDisplayName('说话人B → 产品负责人')).toBe('产品负责人');
+});
+
+it('ownerDisplayName：会议室、纪要章节标题这类误抽的非人名不算责任人', () => {
+  expect(ownerDisplayName('上海-四方城-6层-会议室606')).toBe('');
+  expect(ownerDisplayName('第十二部分')).toBe('');
+  expect(ownerDisplayName('第二部分')).toBe('');
+  expect(ownerDisplayName('第3节')).toBe('');
+  // 带「部分」字样的真名字不误伤
+  expect(ownerDisplayName('第一负责人')).toBe('第一负责人');
+  expect(ownerDisplayName('David')).toBe('David');
 });
 
 it('memberOwnerIndex：会议问题取问题责任人，会议承诺取承诺人；文档、决议等没有责任人，不按 id 误配', () => {

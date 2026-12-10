@@ -25,15 +25,17 @@ export interface MemberOwnerRows {
 
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
-/** 裸占位：说话人4 / 说话人 2 / 未具名。不同会议的「说话人2」不是同一个人，不能当作责任人。 */
-const PLACEHOLDER_ONLY = /^(?:说话人|发言人|参会者|未具名|未知|不明|待定|无)\s*\d*$/;
+/** 裸占位：说话人4 / 说话人 2 / 说话人B / 未具名。不同会议的「说话人2」不是同一个人，不能当作责任人。 */
+const PLACEHOLDER_ONLY = /^(?:说话人|发言人|参会者|未具名|未知|不明|待定|无)\s*(?:\d+|[A-Za-z])?$/;
 /** 占位 + 角色说明：说话人1 → GR/美租/金融战略负责人。占位本身没有身份，只保留后半段 */
-const PLACEHOLDER_WITH_ROLE = /^(?:说话人|发言人|参会者)\s*\d+\s*(?:→|->|—|–|-)\s*(.+)$/;
+const PLACEHOLDER_WITH_ROLE = /^(?:说话人|发言人|参会者)\s*(?:\d+|[A-Za-z])\s*(?:→|->|—|–|-)\s*(.+)$/;
+/** 抽取时误当成人名的非人名：会议室、纪要的章节标题（第十二部分 / 第2部分） */
+const NOT_A_PERSON = [/会议室/, /^第[\d一二三四五六七八九十百零〇两]+(?:部分|章|节)$/];
 
 /** 把人物名整理成可以当泳道名的责任人显示名；返回空串表示没有具名责任人 */
 export function ownerDisplayName(raw: string): string {
   const name = raw.trim();
-  if (!name || PLACEHOLDER_ONLY.test(name)) return '';
+  if (!name || PLACEHOLDER_ONLY.test(name) || NOT_A_PERSON.some((re) => re.test(name))) return '';
   const withRole = PLACEHOLDER_WITH_ROLE.exec(name);
   return (withRole ? withRole[1] : name).trim();
 }
