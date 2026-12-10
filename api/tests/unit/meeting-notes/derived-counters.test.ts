@@ -90,6 +90,24 @@ describe('computer 路径：同一场会议落库 3 次计数不变', () => {
     expect(rows[0].metadata.raised_meeting_ids).toEqual([M1]);
   });
 
+  it('open_questions：全库重算跳过已抽过的会议，不把换了措辞的同一问题再插一遍', async () => {
+    const { deps, rows } = makeFakeDeps('mn_open_questions', [{ text: '要不要扩张华东', category: 'strategic' }]);
+    await computeOpenQuestions(deps, { meetingId: M1 });
+    deps.llm.completeWithSystem.mockResolvedValue(JSON.stringify([{ text: '是否应向华东扩张？', category: 'strategic' }]));
+    deps.llm.completeWithSystem.mockClear();
+    const r = await computeOpenQuestions(deps, { meetingId: M1, scopeKind: 'library' });
+    expect(r.skipped).toBe(1);
+    expect(deps.llm.completeWithSystem).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(1);
+  });
+
+  it('open_questions：全库重算遇到没抽过的会议照常抽取', async () => {
+    const { deps, rows } = makeFakeDeps('mn_open_questions', [{ text: '要不要扩张华东', category: 'strategic' }]);
+    const r = await computeOpenQuestions(deps, { meetingId: M1, scopeKind: 'library' });
+    expect(r.created).toBe(1);
+    expect(rows).toHaveLength(1);
+  });
+
   it('risks.mention_count（heat 随之不漂移）', async () => {
     const { deps, rows } = makeFakeDeps('mn_risks', [{ text: '供应商集中', severity: 'high' }]);
     await computeRiskHeat(deps, { meetingId: M1 });
