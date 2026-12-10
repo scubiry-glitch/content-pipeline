@@ -64,6 +64,14 @@
 | P5.4 7 维 pipelineQC | 🟡 | (本次提交) | 7 个维度纯代码打分（不调 LLM）：运行成功率、数据新鲜度、关系复核积压、关系证据覆盖、承诺状态明确率、故事线引用完整性、文档结构化覆盖；ok 处 100 分、warn 处 60 分，线性、截断；总分取有数据维度的均分，总状态取最差。迁移 016 `content_qc_daily`（每工作区每天一行，重跑覆盖当天）；每天 04:15（悉尼）自动运行，`QC_DAILY=0` 关闭、`QC_DAILY_CRON` 改时间；`GET /qc/daily`、`POST /qc/run`；前端 `/knowledge/qc`；手动脚本 `scripts/knowledge/pipeline-qc.ts`。第 1 天（2026-12-07）：主工作区 `61307c1b` 97 分，6 项正常，文档结构化 45%（注意）。验收要求连续 3 天本地运行，待 12-08、12-09 自动运行后补记再改 ✅ |
 | P5.5 旧引擎退役 🧑 | ⏸ | | 前置条件 P1.9 未满足，只做了只读盘点：重要会议仍走 `legacy/claudeCliRunner`，`mn_cross_axis_links` 仍被 `renderMultiDim` 读取；目前只有 `mn_mental_model_hit_stats` 可以删。顺序、备份命令和验收见 [006-p55-retirement-plan.md](./006-p55-retirement-plan.md)。未删除任何代码或表 |
 | P5.6 目录清理 | ⏸ | | 依赖 P5.5。已盘点 `lib/`、`libs/`、`utils/` 的文件和引用数，方案见同一文档 |
+| P6.0 两条链路逐项对照 | ✅ | (本次提交) | 2026-12-10 新开 Phase 6（文档归档切到 Mac mini 链路）。对照结果见下方「P6.0 两条文档链路对照」：Mac mini 抽取在 docx / pptx 上明显丢字，并且没有密级、正文日期、去版本、文档分析，P6.1 必须照搬 vm46 |
+| P6.1 抽取照搬 | ⏳ | | |
+| P6.2 系统设置「文档归档」 | ⏳ | | |
+| P6.3 按规则自动发布 | ⏳ | | |
+| P6.4 文档分析补跑 💰 | ⏳ | | 每日调度走 T3 线程 `9daa99ab` |
+| P6.5 监控看板 | ⏳ | | |
+| P6.6 补齐历史缺口 | ⏳ | | |
+| P6.7 停用旧链路 🧑 | ⏳ | | |
 
 ## 租户隔离线
 
@@ -168,3 +176,26 @@
 - 2026-12-11 G-B9 董事会厅 ③ 外脑批注折进二级 tab（`refactor/ceo-boardroom-panels`，P2）：① 董事关切雷达与 ③ 外脑批注本来都是「本房间之外的质疑声音」，分开摆要读标题才分得清用途；批注常年只有零星几条却常驻占半个网格、每次还发一条请求。处置：新 `ConcernAnnotationsTabs.tsx` 把 ①③ 合成一个 Block 的两个 tab，未选中的 tab **不挂载**（不点开就不发请求、不渲染空骨架），能力全保留；`RoomDetails` 里的面板从 5 块降到 3 块（①③ / ④ / ②）。api 单测 **247 文件 / 1848 用例通过**（+1 文件 / +4 用例）；api / webapp `tsc` 通过，webapp `vite build` 通过；无 schema 变更。Relates: ADR-006 CEO 信噪比审计 · 第 6.x 节 P2 / 执行计划 6.6 G-B9
 - 2026-12-11 G-B10 董事会厅 hero 规则层重写（`refactor/ceo-boardroom-panels`，P3 / D-B4）：hero 首屏十几条结论里，一半是不可核验的伪信号。逐条处置——① **统一门禁**：`severity === 'high'` 必须 `evidence.length > 0`，否则自动降 `medium`（喊得最响却点不开证据的，本来就不该是 high）；② **`decision_reversal` 加 90 天窗**（SQL `m.meeting_date > NOW() - INTERVAL '90 days'`，与 `recentDecisions` 一致），默认 `medium`，只有「最新简报目录仍在沿用被推翻的口径」才升 `high`（改口本身不是错，错的是还在照旧说）；③ **`overdue_commitments_exposure` 只认 `status = 'late'`**，去掉 `at_risk`（那是「可能延期」），文案「高优逾期」→「已逾期」；④ **`repeated_unanswered_concerns` 补证据**：`consistencyRun` 取 `c.source_meeting_id` 并 `LEFT JOIN v_mn_meeting`，evidence 指向「最早在哪场会上被问」，没有来源会议的关切换不到证据、也就进不了 high；⑤ **`brief_coverage_drift` 先下线**（D-B4）：旧判定是「关切主题前 3 字是否为简报目录子串」，中文里几乎什么都命中；kind 保留在类型里只为渲染历史 payload，prompt 的 finding 枚举也已摘掉；⑥ **规则层接收「规划台近 14 天已办结」**：`consistencyRun` 把这份清单读进 `consistencyFacts.closedIssues`（原先只喂给模型、规则层完全看不见），`sharesLongRun(≥6 字)` 判定闭环并把对应关切/改口下沉；阈值刻意不复用那个 3 字思路，短词重叠不算命中；`consistencyMemberHash` 加入 `ci` 让办结变化能失效缓存；⑦ **`boardroom-promises` 写入路径停用**：`handleBoardroomPromises` 不再调模型、不再 `INSERT ceo_board_promises`，显式返回 `{ skipped: true, reason: 'deprecated', message }`；prompt 文件顶部标注停用原因。**表 `ceo_board_promises` 保留未删**——删数据/删表需单独确认（🧑），届时可连带清 `prompts/boardroom-promises.ts` 与 PROMPTS 注册。api 单测 **248 文件 / 1866 用例通过**（+1 文件 / +18 用例；同步改写 `ceo-l4.test.ts` 的 boardroom-promises 用例与 `boardroom-consistency.test.ts` 的 4 类发现断言）；api / webapp `tsc` 通过，webapp `vite build` 通过；无 schema 变更。Relates: ADR-006 CEO 信噪比审计 · 第 6.8 节 P3 / 执行计划 6.8 G-B10
 - 2026-12-10 会议信号在生产环境启用并重建（Default 工作区，经用户逐项同意后执行）：① 工作区开关 `contentLibraryQuality.storylineSignals` 设为 `true`（六类全开），原值备份在生产机 `/tmp/workspace-61307c1b-…-settings-before-signals-1796879951583.json`；② 重建前把 11 张故事线相关表整表导出到生产机 `~/content-pipeline-data/storyline-rebuild-20261210/`（带 `manifest.json`；`content_storylines` 3,567 行、`content_storyline_members` 5,200 行），恢复脚本 `storyline-restore.mts` 备而未用；③ `storyline-rule-rebuild --apply` 退出码 0：写入 28 条线、3,778 个成员，闸门关闭（kept 19,877 / excluded 0）；④ 与备份逐行核对：故事线 3,567 → 3,570（新增 3、删除 0、变更 28；页面可见 29 → 32），成员 5,200 → 7,516（新增 2,316 = 会议信号 2,301 + 会议问题 15，删除 0），页面可见成员 1,508 → 3,824。信号构成：判断 722、决议 587、假设 280、承诺 272、张力 251、反事实 189（与只读预演的 2,216 同量级）。新增 3 条线（「O1 房+人 · KR4 杭州（环投）」7 个成员、「O2 金融 · KR1 募(1亿)」4 个、「战略合作」3 个）已逐条查看，内容正常，保留。重建语义是**只增不删**（`mergeStoryline` 取成员并集），所以没有清理任何旧线。未在浏览器里实际查看页面效果（需登录线上站点），以上数字来自数据库与备份的比对。⑤ 同时合入生产机本地已上线的 `feat/kb-lanes-role`：线泳道「证据类型」维度改为按作用分层（材料 → 群讨论 → 问题按战略 / 运营 / 治理 / 分析细分 → 认识 → 行动，圆点形状按信号子类型、空心实心按问题状态），与上一条「责任人」维度合并后三种维度并存（`merge/kb-lanes-role-owner`）。
+
+## P6.0 两条文档链路对照（2026-12-10）
+
+**链路现状**
+- vm46 `archive-ingest.mjs` 通过 ssh 写入 124 服务器自己的 `author` 库，不写 Mac mini。124 上 1840 条，最后一条新记录是 12-10 12:15（北京时间）；过去 24 小时只跑了 4 次。
+- Mac mini 本机 `archive_raw_records` 有 1796 条，停在 12-06，是 124 那张表的旧副本。本机 `archive-import` 只在 12-09 12:18 手动跑过一次。
+- Mac mini `feishu-archive`：sync 每 15 分钟拉原件（1299 份，1.7G）；笔记本抽了 845 份（808 份成功、37 份失败）；`decisions` 表只有 3 份人工决定，所以只发布了 3 份。12-06 以后的 80 份新原件：抽取 56 份成功、12 份失败，0 份进知识库。
+- `~/feishu-workspace/vm46` 是 11-10 的一次性快照，不在同步。`~/feishu-workspace` 本身是飞书机器人的工作目录（lark-channel-bridge），其中 `Weekly/会议档案` 有 75 份与 vm46 原件是同一个文件，61 份已在 `meeting-holds.json` 里暂缓，另有 14 份没暂缓，会被当成文档再导一次。
+
+**同一批原件的抽取对比**（两边都成功的 676 份）
+
+| 项 | vm46 | Mac mini（feishu-extract-v1） |
+|---|---|---|
+| 正文长度 | 基准 | 571 份基本一致；66 份只有 50–90%；38 份不到一半（docx 36 份、pptx 2 份） |
+| 抽取方式 | docx / pptx 用 pandoc，pdf 用 pypdf，md / txt 原样读 | 自带解析器（parse.cjs），docx 表格等内容丢失 |
+| 失败 | — | 7 份 vm46 成功、Mac mini 失败 |
+| 密级 | 关键词识别（商密、保密、行内、仅限、内部、未公开、薪酬、客户名单）；676 份中 339 份标为敏感 | 无，靠人工决定 |
+| 正文日期 | `inferBodyDate`，676 份中 665 份有日期 | 无 |
+| 去版本 / 标题规整 | `normalizeTitle` + `dedupLatestVersions` | 无 |
+| 信号层级 | 596 份两边都为 high；34 份 Mac high / vm46 mid；7 份 Mac medium / vm46 low | 有，口径略宽 |
+| 文档分析 | `archive-document-enrich.mjs`，676 份中 561 份已有 | 无（只有一段摘要） |
+
+**结论**：P6.1 照搬 vm46 的抽取方式（pandoc / pypdf）、密级、日期、去版本；P6.4 照搬分析提示词。会议档案文件的暂缓名单要改成自动按指纹比对（P6.3）。
