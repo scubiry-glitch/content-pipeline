@@ -71,16 +71,16 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
 
   const funnel = data.funnel;
   const topicsHtml = data.topics
-    .map(
-      (t, i) =>
-        '<section class="topic"><div class="tier">' + esc(t.tier) + '</div><h2>' +
-        (data.topics.length > 1 ? '题' + (i + 1) + ' · ' : '') + esc(t.title) + '</h2>' +
+    .flatMap((t, i) => {
+      const n = data.topics.length > 1 ? '题' + (i + 1) + ' · ' : '';
+      return [
+        '<section class="topic"><div class="tier">' + esc(t.tier) + '</div><h2>' + n + esc(t.title) + '</h2>' +
         '<p><b>机制</b>' + esc(t.mechanism) + '</p>' +
         (t.incremental ? '<p class="meta"><b>本期增量</b>' + esc(t.incremental) + '</p>' : '') +
         '<p class="meta"><b>对口</b>' + esc(t.responsible) + ' · <b>动作</b>' + esc(t.action) +
-        (t.evidenceIds.length ? '　' + cite(t.evidenceIds) : '') + '</p>' +
-        '<h3>门控卡</h3>' + scoreCard(t) +
-        '<table class="gates"><tr><th>门</th><th>结论</th><th>理由</th></tr>' +
+        (t.evidenceIds.length ? '　' + cite(t.evidenceIds) : '') + '</p></section>',
+        '<section class="cardbox"><h3>门控卡</h3>' + scoreCard(t) + '</section>',
+        '<section class="cardbox"><table class="gates"><tr><th>门</th><th>结论</th><th>理由</th></tr>' +
         gateNames
           .map(
             (k) =>
@@ -90,7 +90,8 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
           )
           .join('') +
         '</table></section>',
-    )
+      ];
+    })
     .join('');
 
   const rejectedHtml = data.rejected.length
@@ -166,7 +167,9 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
     '.kpi small{color:#526a7c}.kpi.total{border-top-color:var(--gold);background:#fdf9ef}.kpi.total b{color:#8a6d1f}' +
     '.chips{margin:4px 0}.chips b{font-size:9.5pt;color:var(--accent);margin-right:7px}' +
     '.chips span{display:inline-block;background:#e9f0f4;color:#29506a;border:1px solid #c8d8e2;border-radius:10px;padding:1px 9px;margin:2px 3px 2px 0;font-size:8.5pt}' +
-    '.topic{border:1px solid #d4dee5;border-radius:6px;padding:8px 11px;margin:9px 0;background:#fbfcfd}' +
+    '.topic{border:1px solid #d4dee5;border-radius:6px;padding:8px 11px;margin:9px 0 4px;background:#fbfcfd}' +
+    '.cardbox{border:1px solid #d4dee5;border-top:none;border-radius:0 0 6px 6px;margin:0 0 4px;padding:8px 11px;background:#fbfcfd}' +
+    '.cardbox h3{margin-top:0}' +
     '.tier{display:inline-block;background:var(--accent);color:white;font-size:8.5pt;padding:1px 9px;border-radius:3px;margin-bottom:3px}' +
     '.topic h2{margin-top:3px;border-left-color:var(--accent)}' +
     '.callout{border-left:3px solid #c8d8e2;background:#f2f6f8;padding:4px 9px;margin:5px 0;font-size:9.5pt}' +
