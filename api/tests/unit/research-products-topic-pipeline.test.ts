@@ -49,6 +49,7 @@ const run = (over: Partial<Run['input']> = {}): Run =>
         requireInternalForHot: false,
         minTopicWeight: 6,
         timezone: 'Asia/Shanghai',
+        cutoff: '06:00',
         topicCandidates: 4,
       },
       ...over,
@@ -178,6 +179,7 @@ describe('选题流水线：立候选 → 逐题补搜 → 逐题评审', () => 
     expect(seen).toHaveLength(1);
     const ctx = seen[0];
     expect(ctx.candidate.key).toBe('代销公募评级');
+    expect(ctx.localHits['代销公募评级']).toBe(0);
     expect(ctx.evidence.some((e: any) => e.id === U(1))).toBe(true);
     expect(ctx.evidence.some((e: any) => e.id === U(2))).toBe(false);
   });
@@ -191,7 +193,7 @@ describe('选题流水线：立候选 → 逐题补搜 → 逐题评审', () => 
     model.mockImplementation(async () => ({
       topic: { ...topic('代销公募评级', '多家银行上调代销公募评级'), scores: { density: 1, momentum: 1, importance: 1, actionability: 1, weighted: 2 } },
     }));
-    const r = run({ config: { scope: '江苏银行零售', rules: '可执行', channels: [], primaryDomains: ['cs.com.cn'], minHotSources: 2, requireInternalForHot: false, minTopicWeight: 6, timezone: 'Asia/Shanghai', topicCandidates: 4 } });
+    const r = run({ config: { scope: '江苏银行零售', rules: '可执行', channels: [], primaryDomains: ['cs.com.cn'], minHotSources: 2, requireInternalForHot: false, minTopicWeight: 6, timezone: 'Asia/Shanghai', cutoff: '06:00', topicCandidates: 4 } });
     const out = await runTopicPipeline(r, { model, ...deps() });
     expect(out.topics).toHaveLength(0);
     expect(out.funnel.selected).toBe(0);
