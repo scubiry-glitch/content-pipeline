@@ -11,6 +11,7 @@ import { useWorkspaceContext } from '../../shared';
 import { nodeLink, storyLink } from '../../shared/appLinks';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
+import { AttentionMatrixPanel } from './AttentionMatrixView';
 import { CapabilityMatrixPage } from './CapabilityMatrixPage';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { knowledgeApi } from './knowledgeApi';
@@ -64,6 +65,12 @@ export function PivotMatrixPage() {
 
   const presetParam = params.get('preset');
   const isCapabilityPreset = presetParam === 'capability-matrix';
+  // A3.8：默认打开战略注意力；带行列或预设参数的旧深链仍落到自定义透视。
+  const viewParam = params.get('view');
+  const view: 'attention' | 'custom' =
+    viewParam === 'custom' || (viewParam !== 'attention' && (params.has('row') || params.has('col') || params.has('preset')))
+      ? 'custom'
+      : 'attention';
 
   const rowDim: PivotDimension = isPivotDimension(params.get('row'))
     ? (params.get('row') as PivotDimension)
@@ -100,7 +107,7 @@ export function PivotMatrixPage() {
   };
 
   useEffect(() => {
-    if (isCapabilityPreset) return;
+    if (isCapabilityPreset || view !== 'custom') return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -130,7 +137,7 @@ export function PivotMatrixPage() {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, isCapabilityPreset, rowDim, colDim, source, scopeId, months]);
+  }, [workspaceId, isCapabilityPreset, view, rowDim, colDim, source, scopeId, months]);
 
   // 接口未返回去重节点数（旧版本）时如实回落到配对口径。
   const effectiveMetric: PivotMetric = data && data.nodeCount === undefined ? 'pairs' : metric;
@@ -159,9 +166,9 @@ export function PivotMatrixPage() {
 
   const applyPreset = (preset: PivotPreset) => {
     if (preset.mode === 'capability') {
-      updateParams({ preset: 'capability-matrix' });
+      updateParams({ view: 'custom', preset: 'capability-matrix' });
     } else {
-      updateParams({ preset: null, row: preset.row, col: preset.col });
+      updateParams({ view: 'custom', preset: null, row: preset.row, col: preset.col });
     }
   };
 
@@ -177,309 +184,359 @@ export function PivotMatrixPage() {
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识透视矩阵</h1>
           <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
-            {isCapabilityPreset
+            {view === 'attention'
+              ? '默认视角：战略注意力。每个方向、每条线最近几周投入了多少，哪些在升温、哪些在冷却。'
+              : isCapabilityPreset
               ? '按项目统计标注了各能力的文档数；先在文档上标注能力，矩阵才有内容。'
               : '任选两个维度做行列交叉统计；点格子可下钻到具体证据。没有数据的维度会置灰。'}
           </p>
         </div>
-        {!isCapabilityPreset && <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/pivot']} compact />}
+        {view === 'custom' && !isCapabilityPreset && (
+          <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/pivot']} compact />
+        )}
       </div>
 
-      {/* 预设切换条 */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }} role="tablist" aria-label="透视预设">
-        {PIVOT_PRESETS.map((p) => {
-          const active = activePresetId === p.id;
+      {/* 视角切换 */}
+      <div role="tablist" aria-label="透视视角" style={{ display: 'flex', gap: 0, marginBottom: 14, borderBottom: '1px solid var(--kb-line, #e5e7eb)' }}>
+        {(
+          [
+            { id: 'attention', label: '战略注意力' },
+            { id: 'custom', label: '自定义透视' },
+          ] as const
+        ).map((t) => {
+          const active = view === t.id;
           return (
             <button
-              key={p.id}
+              key={t.id}
               type="button"
               role="tab"
               aria-selected={active}
-              title={p.description}
-              onClick={() => applyPreset(p)}
+              onClick={() =>
+                updateParams(
+                  t.id === 'attention'
+                    ? { view: null, row: null, col: null, preset: null }
+                    : { view: 'custom' },
+                )
+              }
               style={{
-                padding: '6px 12px',
-                borderRadius: 999,
-                fontSize: 13,
-                cursor: 'pointer',
-                border: active ? '1px solid var(--kb-accent, #2563eb)' : '1px solid var(--kb-line, #d1d5db)',
-                background: active ? 'var(--kb-accent-soft, #eff6ff)' : 'var(--kb-surface, #ffffff)',
-                color: active ? 'var(--kb-accent, #1d4ed8)' : 'var(--kb-ink-2, #374151)',
+                padding: '8px 14px',
+                fontSize: 14,
+                border: 0,
+                borderBottom: active ? '2px solid var(--kb-accent, #C25E3B)' : '2px solid transparent',
+                background: 'transparent',
+                color: active ? 'var(--kb-ink, #1B242B)' : 'var(--kb-ink-3, #6b7280)',
                 fontWeight: active ? 600 : 400,
+                cursor: 'pointer',
+                marginBottom: -1,
               }}
             >
-              {p.label}
+              {t.label}
             </button>
           );
         })}
       </div>
 
-      {isCapabilityPreset ? (
-        <CapabilityMatrixPage embedded />
+      {view === 'attention' ? (
+        <AttentionMatrixPanel workspaceId={workspaceId} scopeId={scopeId} />
       ) : (
         <>
-          {/* 维度与筛选工具栏 */}
-          <div
-            style={{
-              display: 'flex',
-              gap: 10,
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              padding: '10px 12px',
-              background: 'var(--kb-surface-2, #f9fafb)',
-              border: '1px solid var(--kb-line, #e5e7eb)',
-              borderRadius: 8,
-              marginBottom: 12,
-              fontSize: 13,
-            }}
-          >
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ color: 'var(--kb-ink-2, #4b5563)', fontWeight: 600 }}>行</span>
-              <DimensionSelect
-                ariaLabel="行维度"
-                value={rowDim}
-                coverage={data?.coverage}
-                onChange={(v) => updateParams({ preset: null, row: v })}
-              />
-            </label>
+        {/* 预设切换条 */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }} role="tablist" aria-label="透视预设">
+          {PIVOT_PRESETS.map((p) => {
+            const active = activePresetId === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                title={p.description}
+                onClick={() => applyPreset(p)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                  border: active ? '1px solid var(--kb-accent, #2563eb)' : '1px solid var(--kb-line, #d1d5db)',
+                  background: active ? 'var(--kb-accent-soft, #eff6ff)' : 'var(--kb-surface, #ffffff)',
+                  color: active ? 'var(--kb-accent, #1d4ed8)' : 'var(--kb-ink-2, #374151)',
+                  fontWeight: active ? 600 : 400,
+                }}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
 
-            <button
-              type="button"
-              onClick={handleSwap}
-              title="互换行维度与列维度"
+        {isCapabilityPreset ? (
+          <CapabilityMatrixPage embedded />
+        ) : (
+          <>
+            {/* 维度与筛选工具栏 */}
+            <div
               style={{
-                padding: '5px 10px',
-                borderRadius: 6,
-                border: '1px solid var(--kb-line, #d1d5db)',
-                background: 'var(--kb-surface, #fff)',
-                cursor: 'pointer',
+                display: 'flex',
+                gap: 10,
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                padding: '10px 12px',
+                background: 'var(--kb-surface-2, #f9fafb)',
+                border: '1px solid var(--kb-line, #e5e7eb)',
+                borderRadius: 8,
+                marginBottom: 12,
                 fontSize: 13,
               }}
             >
-              ⇄ 互换
-            </button>
-
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ color: 'var(--kb-ink-2, #4b5563)', fontWeight: 600 }}>列</span>
-              <DimensionSelect
-                ariaLabel="列维度"
-                value={colDim}
-                coverage={data?.coverage}
-                onChange={(v) => updateParams({ preset: null, col: v })}
-              />
-            </label>
-
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>来源</span>
-              <select
-                aria-label="来源过滤"
-                value={source}
-                onChange={(e) => updateParams({ source: e.target.value || null })}
-                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
-              >
-                {SOURCE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <input
-              type="search"
-              aria-label="筛选行"
-              placeholder={`筛选${PIVOT_DIMENSION_LABELS[rowDim]}…`}
-              value={rowFilter}
-              onChange={(e) => setRowFilter(e.target.value)}
-              style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 140 }}
-            />
-
-            <input
-              type="search"
-              aria-label="筛选列"
-              placeholder={`筛选${PIVOT_DIMENSION_LABELS[colDim]}…`}
-              value={colFilter}
-              onChange={(e) => setColFilter(e.target.value)}
-              style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 140 }}
-            />
-
-            {hasTimeAxis && (
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>时间</span>
+                <span style={{ color: 'var(--kb-ink-2, #4b5563)', fontWeight: 600 }}>行</span>
+                <DimensionSelect
+                  ariaLabel="行维度"
+                  value={rowDim}
+                  coverage={data?.coverage}
+                  onChange={(v) => updateParams({ preset: null, row: v })}
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={handleSwap}
+                title="互换行维度与列维度"
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 6,
+                  border: '1px solid var(--kb-line, #d1d5db)',
+                  background: 'var(--kb-surface, #fff)',
+                  cursor: 'pointer',
+                  fontSize: 13,
+                }}
+              >
+                ⇄ 互换
+              </button>
+
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ color: 'var(--kb-ink-2, #4b5563)', fontWeight: 600 }}>列</span>
+                <DimensionSelect
+                  ariaLabel="列维度"
+                  value={colDim}
+                  coverage={data?.coverage}
+                  onChange={(v) => updateParams({ preset: null, col: v })}
+                />
+              </label>
+
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>来源</span>
                 <select
-                  aria-label="时间范围"
-                  value={months}
-                  onChange={(e) => updateParams({ months: e.target.value === '12' ? null : e.target.value })}
+                  aria-label="来源过滤"
+                  value={source}
+                  onChange={(e) => updateParams({ source: e.target.value || null })}
                   style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
                 >
-                  {MONTH_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
+                  {SOURCE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>
               </label>
+
+              <input
+                type="search"
+                aria-label="筛选行"
+                placeholder={`筛选${PIVOT_DIMENSION_LABELS[rowDim]}…`}
+                value={rowFilter}
+                onChange={(e) => setRowFilter(e.target.value)}
+                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 140 }}
+              />
+
+              <input
+                type="search"
+                aria-label="筛选列"
+                placeholder={`筛选${PIVOT_DIMENSION_LABELS[colDim]}…`}
+                value={colFilter}
+                onChange={(e) => setColFilter(e.target.value)}
+                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 140 }}
+              />
+
+              {hasTimeAxis && (
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>时间</span>
+                  <select
+                    aria-label="时间范围"
+                    value={months}
+                    onChange={(e) => updateParams({ months: e.target.value === '12' ? null : e.target.value })}
+                    style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
+                  >
+                    {MONTH_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>计数</span>
+                <select
+                  aria-label="计数口径"
+                  value={effectiveMetric}
+                  disabled={Boolean(data && data.nodeCount === undefined)}
+                  onChange={(e) => updateParams({ metric: e.target.value === 'pairs' ? 'pairs' : null })}
+                  title="去重节点：同一条材料在一个格子里只算一次；配对：材料挂在几条线上就算几次"
+                  style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
+                >
+                  <option value="nodes">去重节点</option>
+                  <option value="pairs">线–来源配对</option>
+                </select>
+              </label>
+
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={hideZero}
+                  onChange={(e) => updateParams({ hideZero: e.target.checked ? null : '0' })}
+                />
+                <span>隐藏 0</span>
+              </label>
+
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+                <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>排序</span>
+                <select
+                  aria-label="排序方式"
+                  value={sortBy}
+                  onChange={(e) => updateParams({ sort: e.target.value === 'label_asc' ? 'label_asc' : null })}
+                  style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
+                >
+                  <option value="total_desc">按合计降序</option>
+                  <option value="label_asc">按名称排序</option>
+                </select>
+              </label>
+            </div>
+
+            {error && (
+              <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', padding: '10px 12px', background: 'var(--kb-rose-soft, #fef2f2)', borderRadius: 8, marginBottom: 12 }}>
+                加载透视数据失败：{error}
+              </div>
             )}
 
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>计数</span>
-              <select
-                aria-label="计数口径"
-                value={effectiveMetric}
-                disabled={Boolean(data && data.nodeCount === undefined)}
-                onChange={(e) => updateParams({ metric: e.target.value === 'pairs' ? 'pairs' : null })}
-                title="去重节点：同一条材料在一个格子里只算一次；配对：材料挂在几条线上就算几次"
-                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
-              >
-                <option value="nodes">去重节点</option>
-                <option value="pairs">线–来源配对</option>
-              </select>
-            </label>
+            {loading && !data && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
 
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={hideZero}
-                onChange={(e) => updateParams({ hideZero: e.target.checked ? null : '0' })}
-              />
-              <span>隐藏 0</span>
-            </label>
-
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
-              <span style={{ color: 'var(--kb-ink-2, #4b5563)' }}>排序</span>
-              <select
-                aria-label="排序方式"
-                value={sortBy}
-                onChange={(e) => updateParams({ sort: e.target.value === 'label_asc' ? 'label_asc' : null })}
-                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)' }}
-              >
-                <option value="total_desc">按合计降序</option>
-                <option value="label_asc">按名称排序</option>
-              </select>
-            </label>
-          </div>
-
-          {error && (
-            <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', padding: '10px 12px', background: 'var(--kb-rose-soft, #fef2f2)', borderRadius: 8, marginBottom: 12 }}>
-              加载透视数据失败：{error}
-            </div>
-          )}
-
-          {loading && !data && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
-
-          {data && table && (
-            <>
-              <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, marginBottom: 8, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-                <span>
-                  显示 {table.rows.length} 行 × {table.cols.length} 列（非空 {table.nonZeroCells}/{table.totalCells} 格）
-                </span>
-                <span>
-                  当前表合计：{table.grandTotal}
-                  {effectiveMetric === 'nodes' && data.nodeCount !== undefined && (
-                    <>（格子之和；同一材料落在多个格子会重复，去重后共 {data.nodeCount} 条）</>
-                  )}
-                </span>
-                <span>
-                  接口口径：覆盖 {data.countedPairs}/{data.pairCount} 条成员配对 · 原始配对总计 {data.grandTotal}
-                </span>
-              </div>
-              {data.unroutedNodes !== undefined && data.unroutedNodes > 0 && (
-                <div
-                  role="note"
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--kb-ink-2, #4b5563)',
-                    background: 'var(--kb-surface-2, #f9fafb)',
-                    border: '1px dashed var(--kb-line, #d1d5db)',
-                    borderRadius: 6,
-                    padding: '6px 10px',
-                    marginBottom: 8,
-                  }}
-                >
-                  本表只统计已挂到故事线上的材料。当前范围另有 <strong>{data.unroutedNodes}</strong>{' '}
-                  条材料还没挂到任何线，不在表中。
+            {data && table && (
+              <>
+                <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, marginBottom: 8, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                  <span>
+                    显示 {table.rows.length} 行 × {table.cols.length} 列（非空 {table.nonZeroCells}/{table.totalCells} 格）
+                  </span>
+                  <span>
+                    当前表合计：{table.grandTotal}
+                    {effectiveMetric === 'nodes' && data.nodeCount !== undefined && (
+                      <>（格子之和；同一材料落在多个格子会重复，去重后共 {data.nodeCount} 条）</>
+                    )}
+                  </span>
+                  <span>
+                    接口口径：覆盖 {data.countedPairs}/{data.pairCount} 条成员配对 · 原始配对总计 {data.grandTotal}
+                  </span>
                 </div>
-              )}
-
-              <PivotTableView
-                table={table}
-                rowDim={rowDim}
-                colDim={colDim}
-                selectedCell={selectedCell}
-                onSelectCell={setSelectedCell}
-              />
-
-              {selectedCell && (
-                <section
-                  aria-label="选中单元格摘要"
-                  style={{
-                    marginTop: 12,
-                    padding: '12px 14px',
-                    border: '1px solid var(--kb-accent-soft, #dbeafe)',
-                    background: 'var(--kb-accent-soft, #eff6ff)',
-                    borderRadius: 8,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                    fontSize: 13,
-                  }}
-                >
-                  <div>
-                    <strong>
-                      {PIVOT_DIMENSION_LABELS[rowDim]}「{selectedCell.rowLabel}」 × {PIVOT_DIMENSION_LABELS[colDim]}「{selectedCell.colLabel}」
-                    </strong>
-                    <span style={{ marginLeft: 10, color: 'var(--kb-accent, #1d4ed8)', fontWeight: 700 }}>
-                      {effectiveMetric === 'nodes' ? `${selectedCell.count} 条材料` : `${selectedCell.count} 条线–来源配对`}
-                    </span>
-                    {table.grandTotal > 0 && (
-                      <span style={{ marginLeft: 10, color: 'var(--kb-ink-2, #4b5563)' }}>
-                        占当前表 {((selectedCell.count / table.grandTotal) * 100).toFixed(1)}%
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCell(null)}
-                    style={{ fontSize: 12, padding: '3px 8px', borderRadius: 4, border: '1px solid var(--kb-accent, #93c5fd)', background: 'var(--kb-surface, #fff)', cursor: 'pointer' }}
+                {data.unroutedNodes !== undefined && data.unroutedNodes > 0 && (
+                  <div
+                    role="note"
+                    style={{
+                      fontSize: 12,
+                      color: 'var(--kb-ink-2, #4b5563)',
+                      background: 'var(--kb-surface-2, #f9fafb)',
+                      border: '1px dashed var(--kb-line, #d1d5db)',
+                      borderRadius: 6,
+                      padding: '6px 10px',
+                      marginBottom: 8,
+                    }}
                   >
-                    取消选中
-                  </button>
-                  <div style={{ flexBasis: '100%' }}>
-                    {selectedStoryKey && (
-                      <div style={{ marginBottom: 6 }}>
-                        <Link to={storyLink(selectedStoryKey, { scopeId, source: source || undefined })}>打开这条故事线 →</Link>
-                      </div>
-                    )}
-                    {selectedDetail?.samples && selectedDetail.samples.length > 0 ? (
-                      <>
-                        <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, marginBottom: 4 }}>
-                          最近 {selectedDetail.samples.length} 条
-                          {selectedDetail.nodes !== undefined && selectedDetail.nodes > selectedDetail.samples.length
-                            ? `（共 ${selectedDetail.nodes} 条）`
-                            : ''}
-                          ：
-                        </div>
-                        <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 3 }}>
-                          {selectedDetail.samples.map((n) => (
-                            <li key={n.kind + n.id}>
-                              <span style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, marginRight: 6 }}>
-                                {n.at ? n.at.slice(0, 10) : '无日期'} · {KIND_LABEL[n.kind] ?? n.kind}
-                              </span>
-                              <Link to={nodeLink(n.id, n.kind, scopeId)}>{n.title || '（无标题）'}</Link>
-                            </li>
-                          ))}
-                        </ul>
-                      </>
-                    ) : (
-                      <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12 }}>接口未返回这一格的证据样本。</div>
-                    )}
+                    本表只统计已挂到故事线上的材料。当前范围另有 <strong>{data.unroutedNodes}</strong>{' '}
+                    条材料还没挂到任何线，不在表中。
                   </div>
-                </section>
-              )}
-            </>
-          )}
+                )}
+
+                <PivotTableView
+                  table={table}
+                  rowDim={rowDim}
+                  colDim={colDim}
+                  selectedCell={selectedCell}
+                  onSelectCell={setSelectedCell}
+                />
+
+                {selectedCell && (
+                  <section
+                    aria-label="选中单元格摘要"
+                    style={{
+                      marginTop: 12,
+                      padding: '12px 14px',
+                      border: '1px solid var(--kb-accent-soft, #dbeafe)',
+                      background: 'var(--kb-accent-soft, #eff6ff)',
+                      borderRadius: 8,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                      fontSize: 13,
+                    }}
+                  >
+                    <div>
+                      <strong>
+                        {PIVOT_DIMENSION_LABELS[rowDim]}「{selectedCell.rowLabel}」 × {PIVOT_DIMENSION_LABELS[colDim]}「{selectedCell.colLabel}」
+                      </strong>
+                      <span style={{ marginLeft: 10, color: 'var(--kb-accent, #1d4ed8)', fontWeight: 700 }}>
+                        {effectiveMetric === 'nodes' ? `${selectedCell.count} 条材料` : `${selectedCell.count} 条线–来源配对`}
+                      </span>
+                      {table.grandTotal > 0 && (
+                        <span style={{ marginLeft: 10, color: 'var(--kb-ink-2, #4b5563)' }}>
+                          占当前表 {((selectedCell.count / table.grandTotal) * 100).toFixed(1)}%
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCell(null)}
+                      style={{ fontSize: 12, padding: '3px 8px', borderRadius: 4, border: '1px solid var(--kb-accent, #93c5fd)', background: 'var(--kb-surface, #fff)', cursor: 'pointer' }}
+                    >
+                      取消选中
+                    </button>
+                    <div style={{ flexBasis: '100%' }}>
+                      {selectedStoryKey && (
+                        <div style={{ marginBottom: 6 }}>
+                          <Link to={storyLink(selectedStoryKey, { scopeId, source: source || undefined })}>打开这条故事线 →</Link>
+                        </div>
+                      )}
+                      {selectedDetail?.samples && selectedDetail.samples.length > 0 ? (
+                        <>
+                          <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, marginBottom: 4 }}>
+                            最近 {selectedDetail.samples.length} 条
+                            {selectedDetail.nodes !== undefined && selectedDetail.nodes > selectedDetail.samples.length
+                              ? `（共 ${selectedDetail.nodes} 条）`
+                              : ''}
+                            ：
+                          </div>
+                          <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 3 }}>
+                            {selectedDetail.samples.map((n) => (
+                              <li key={n.kind + n.id}>
+                                <span style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, marginRight: 6 }}>
+                                  {n.at ? n.at.slice(0, 10) : '无日期'} · {KIND_LABEL[n.kind] ?? n.kind}
+                                </span>
+                                <Link to={nodeLink(n.id, n.kind, scopeId)}>{n.title || '（无标题）'}</Link>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      ) : (
+                        <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12 }}>接口未返回这一格的证据样本。</div>
+                      )}
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
+          </>
+        )}
         </>
       )}
     </div>

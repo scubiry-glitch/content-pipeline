@@ -5,6 +5,7 @@ import { API_KEY, BASE_URL } from '../../api/client';
 import type { ViewMeta } from '../../shared/viewMeta';
 import type { GraphLineSummary, KnowledgeGraphData } from './graphModel';
 import type { KnowledgePivotData, KnowledgeSourceKind, PivotDimension } from './pivotModel';
+import type { AttentionData, AttentionEvidence, AttentionTarget } from './attentionModel';
 import type { StorylineDetailData, StorylineGoalView } from './storylinesModel';
 import type { KnowledgeTimelineData } from './timelineModel';
 import type {
@@ -146,6 +147,25 @@ function getPivot(
 }
 
 export const knowledgeApi = {
+  getAttention(params: { scopeId?: string; weeks?: number } = {}) {
+    const q = new URLSearchParams();
+    if (params.scopeId) q.set('scopeId', params.scopeId);
+    if (params.weeks) q.set('weeks', String(params.weeks));
+    const qs = q.toString();
+    return request<KnowledgeViewResponse<AttentionData>>(`/knowledge/attention${qs ? `?${qs}` : ''}`);
+  },
+  getAttentionEvidence(target: AttentionTarget, week: { start: string; end: string } | null, scopeId?: string) {
+    const q = new URLSearchParams();
+    if (target.kind === 'line') q.set('line', target.key);
+    else if (target.kind === 'group') q.set('group', target.id);
+    else q.set('unrouted', '1');
+    if (week) {
+      q.set('from', week.start);
+      q.set('to', week.end);
+    }
+    if (scopeId) q.set('scopeId', scopeId);
+    return request<KnowledgeViewResponse<AttentionEvidence>>(`/knowledge/attention/evidence?${q}`);
+  },
   getGraph(params: { source?: KnowledgeSourceKind; scopeId?: string } = {}) {
     const q = new URLSearchParams();
     if (params.source) q.set('source', params.source);

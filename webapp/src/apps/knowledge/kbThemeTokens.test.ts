@@ -13,6 +13,8 @@ const FILES = [
   'StorylineDetailView.tsx',
   'KbStorylineEnhancements.tsx',
   'PivotMatrixPage.tsx',
+  'AttentionMatrixView.tsx',
+  'attentionModel.ts',
   'PivotTableView.tsx',
   'PivotPage.tsx',
   'pivot.css',

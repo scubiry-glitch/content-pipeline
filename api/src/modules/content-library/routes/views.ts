@@ -20,6 +20,7 @@ import { registrySubjectDomainReady } from '../../../kernel/registry/index.js';
 import { graphAssignmentsReady } from '../storylines/subjectAssignments.js';
 import { registerGraphActions } from './graphActions.js';
 import { knowledgePivot, pivotDimensions } from '../views/pivot.js';
+import { knowledgeAttention, knowledgeAttentionEvidence } from '../views/attention.js';
 import { storyCards, storyStream, storylineDetail } from '../views/storylineDetail.js';
 import { registerStorylineEdits } from './storylineEdits.js';
 import { lineSummary, loadKnowledgeProjection, type KnowledgeProjection } from '../views/projection.js';
@@ -134,6 +135,17 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     return { data: { ...line, members: line.members.map(m => ({ ...m, title: p.nodeByKey.get(sourceKey(m))!.title })), origins: p.origins.filter((o) => keys.has(o.key)) }, meta: p.meta(line.members) };
   });
   register('/pivot', pivot, (p, q) => knowledgePivot(p, q.row, q.col, { months: q.months }));
+  register('/attention', common.extend({ weeks: z.coerce.number().int().min(4).max(52).default(12) }), (p, q) =>
+    knowledgeAttention(p, { weeks: q.weeks }));
+  const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
+  register('/attention/evidence', common.extend({
+    line: z.string().min(1).optional(), group: z.string().min(1).optional(),
+    unrouted: z.enum(['1']).optional(), from: day, to: day,
+  }), (p, q) => {
+    if ([q.line, q.group, q.unrouted].filter(Boolean).length !== 1)
+      throw new z.ZodError([{ code: 'custom', path: ['line'], message: '需要且只能指定 line、group、unrouted 之一' }]);
+    return knowledgeAttentionEvidence(p, { ...q, unrouted: q.unrouted === '1' });
+  });
   register('/timeline', common, timeline);
   register('/timeline/axis', common, (p, q, _req, db, ws) => timelineAxis(db, ws, q.scopeId ?? null, p));
   const discussions = common.extend({ source: z.literal('discussion').default('discussion') });
