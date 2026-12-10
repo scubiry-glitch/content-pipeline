@@ -170,3 +170,4 @@
 - `start-dev.sh`、`api/ecosystem.config.cjs` 里的绝对路径指向另一台机器（`/Users/scubiry/...`、`/Users/行业研究/...`）；`api/ecosystem.config.cjs` 写死 node 解释器路径。归入 G1.4 清单。
 - `connection.ts` 默认 `DB_USER='scubiry'`，`db/config.ts` 默认 `app_user`，两处不一致。归入 G4.1。
 - `content-library` 有 `standalone.ts`，`meeting-notes` 也有，可能绕过 `server.ts` 单独起服务，需在 G1.1 确认其认证状态。
+- `RunEngine.reapPriorOrphans`（`meeting-notes/runs/runEngine.ts`）启动时把本机所有开始超过 30 秒的 running run 标成失败，不看执行进程是否还在：API 重启会误标同机 worker 正在执行的 run。已修（`fix/startup-reap-live-pid`）：按 `metadata.apiPid` 核实执行进程是否存活，仍在执行的不收，交给心跳超时的常规回收；没记进程号的旧行按原规则处理。
