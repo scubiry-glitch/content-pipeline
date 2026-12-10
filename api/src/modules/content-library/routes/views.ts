@@ -5,6 +5,7 @@ import { boardDimensions, goalBoard } from '../views/goalBoard.js';
 import { okrCoverage } from '../views/okrCoverage.js';
 import { editorialReady } from '../storylines/editorial.js';
 import { nodeEvidence } from '../views/nodeEvidence.js';
+import { documentDateRange, withinDocumentDateRange } from '../views/documentDateRange.js';
 import { registerOperations } from './operations.js';
 import { registerArchiveSettings } from './archiveSettings.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -144,6 +145,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
       tier: z.enum(['low', 'mid', 'high']).optional(),
       membership: z.enum(['assigned', 'unassigned']).optional(),
       pinned: z.enum(['true', 'false']).optional(),
+      ...documentDateRange,
     });
   const ownershipScope = common.omit({ source: true });
   register('/documents/ownership-review', ownershipScope, async (p, q, _req, db, ws) => {
@@ -186,7 +188,8 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
         (!q.tier || (n.signalTier === 'medium' ? 'mid' : n.signalTier) === q.tier) &&
         (!q.membership || (q.membership === 'assigned') === !!n.lineKeys.length) &&
         (!artifacts || !artifacts.has(n.id)) &&
-        (q.pinned === undefined || n.pinned === (q.pinned === 'true')),
+        (q.pinned === undefined || n.pinned === (q.pinned === 'true')) &&
+        withinDocumentDateRange(n.at, q),
     );
     const items = matched.slice(q.offset, q.offset + q.limit);
     const keys = new Set(items.flatMap((item) => item.lineKeys));
