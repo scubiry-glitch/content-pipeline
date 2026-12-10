@@ -4,6 +4,8 @@ import { z } from 'zod';
 import type { Run } from './store.js';
 import { saveEvidence } from './store.js';
 import { topicSchema, type Evidence } from './contracts.js';
+import { totalHits } from './internalIndex.js';
+import { cutoffInstant } from './contracts.js';
 import { filterTopics, momentumByChannel, structured, type ResearchModel } from './composition.js';
 
 export interface SearchHit {
@@ -68,7 +70,8 @@ function topicFormatSingle() {
     'scores（density/momentum/importance/actionability 各 0-10 整数，weighted = (density + momentum + 2*importance + actionability) / 5 保留一位小数）。' +
     'density（N=引用的内部证据数，S=不同外部原始源数，L=history 中关联选题数，R=近 30 天同机制出现次数）。' +
     'internalIndex 是本地组织记忆（工作区语料 + 飞书档案等本地文档）的关键词命中表（INDEX）：声称内部已有积累的题目其机制词必须在本表有命中，' +
-    'INDEX 0 零命中属于新机制，须在 T8 写明新机制声明。动量 momentum.byChannel 是近三日各渠道逐日命中数，两日连发的权威报道动量应打 7 分以上。'
+    'INDEX 0 零命中属于新机制，须在 T8 写明新机制声明。材料.localHits 是本题机制词与检索词在本地双语料（库内资产+本地档案）逐词命中的最大值，出题后代码会复核：' +
+    '声称内部密度 N≥3 但 localHits 为 0 会被降级淘汰，请按 localHits 真实计数 T3 内部密度；localHits 为 0 时 T8 写新机制声明。动量 momentum.byChannel 是近三日各渠道逐日命中数，两日连发的权威报道动量应打 7 分以上。'
   );
 }
 
@@ -129,7 +132,7 @@ async function deepen(r: Run, c: { key: string; keywords: string[] }, deps: Topi
   return fresh;
 }
 
-function reviewContext(r: Run, c: (z.infer<typeof draftSchema>['candidates'])[number], freshIds: string[]) {
+function reviewContext(r: Run, c: (z.infer<typeof draftSchema>['candidates'])[number], freshIds: string[], localHits: Record<string, number>) {
   const rel = new Set<string>([...c.preliminaryIds, ...freshIds]);
   const kw = c.keywords.map((k) => k.toLowerCase());
   const evidence = (r.input.evidence ?? []).filter(
@@ -144,6 +147,7 @@ function reviewContext(r: Run, c: (z.infer<typeof draftSchema>['candidates'])[nu
     history: r.input.history,
     dismissedTopics: r.input.dismissedTopics ?? [],
     internalIndex: r.input.internalIndex ?? [],
+    localHits,
     momentum: momentumByChannel(r.input.evidence ?? [], r.input.config.timezone),
     minHotSources: r.input.config.minHotSources,
     requireInternalForHot: r.input.config.requireInternalForHot,
@@ -171,17 +175,32 @@ export async function runTopicPipeline(r: Run, deps: TopicPipelineDeps & TopicPi
   if (draft.candidates.length < minCandidates)
     candidateGaps.push('候选 ' + draft.candidates.length + ' 个低于下限 ' + minCandidates + '，可能错过可成题方向');
   const freshIds: string[] = [];
+  const localHits: Record<string, number> = {};
+  const cutoff = cutoffInstant(r.issue_date, r.input.config.cutoff, r.input.config.timezone);
   for (const c of draft.candidates) {
     try {
       for (const e of await deepen(r, c, deps)) freshIds.push(e.id);
     } catch {
       candidateGaps.push(c.key + ' · 深挖检索未完成');
     }
+    // 逐题查工作区双语料（库内资产 + 本地档案）：key/mechanism/keywords 逐词取最大，
+    // 避免长词组整串 ILIKE 查不到而低估本地积累。评审 T3 内部密度/T8 新机制声明用真数据。
+    const terms = [c.key, c.mechanism, ...c.keywords].map((t) => t.toLowerCase());
+    let best = 0;
+    for (const term of terms) {
+      try {
+        const n = await deps.tx(deps.ws, (db: any) => totalHits(db, deps.ws, term, cutoff));
+        best = Math.max(best, Number(n) || 0);
+      } catch {
+        /* 单词查询失败不阻塞，取已得最大 */
+      }
+    }
+    localHits[c.key] = best;
   }
   const topics: unknown[] = [];
   const rejected: { title: string; reason: string }[] = [];
   for (const c of draft.candidates) {
-    const verdict = await structured(deps.model, reviewSchema, 'planning', reviewInstructions, reviewContext(r, c, freshIds));
+    const verdict = await structured(deps.model, reviewSchema, 'planning', reviewInstructions, reviewContext(r, c, freshIds, localHits));
     if (verdict.topic) topics.push(verdict.topic);
     else rejected.push({ title: c.title, reason: verdict.rejectedReason ?? '评审未给成题理由' });
   }
