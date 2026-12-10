@@ -1,0 +1,191 @@
+/** 选题流水线（对齐 vm46）：先立候选池，再逐题补搜落库，最后逐题独立评审。
+ *  替代旧的一次性 compose('topics')——题目之间不再互相挤占注意力。 */
+import { z } from 'zod';
+import type { Run } from './store.js';
+import { saveEvidence } from './store.js';
+import { topicSchema, type Evidence } from './contracts.js';
+import { filterTopics, momentumByChannel, structured, type ResearchModel } from './composition.js';
+
+export interface SearchHit {
+  url: string;
+  title: string;
+  snippet: string;
+  content?: string;
+  source: string;
+  publishedAt?: string;
+}
+
+export interface TopicPipelineDeps {
+  ws: string;
+  tx: <T>(ws: string, fn: (db: any) => Promise<T>) => Promise<T>;
+  gather: (query: string) => Promise<SearchHit[]>;
+}
+
+export interface TopicPipelineOpts {
+  model: ResearchModel;
+}
+
+const draftSchema = z.object({
+  candidates: z
+    .array(
+      z
+        .object({
+          key: z.string().min(4),
+          title: z.string().min(6),
+          tier: z.enum(['当期高热', '加速趋势', '前瞻']),
+          mechanism: z.string().min(4),
+          keywords: z.array(z.string().min(2)).min(1).max(4),
+          preliminaryIds: z.array(z.string()).max(12).default([]),
+        })
+        .strict(),
+    )
+    .min(1)
+    .max(12),
+});
+
+const reviewSchema = z
+  .object({ topic: topicSchema.optional(), rejectedReason: z.string().max(600).optional() })
+  .strict();
+
+const draftInstructions =
+  '你是选题编辑。先通读全部证据与动量，提出尽可能多的候选题方向（跨机制、跨层级，不要同质化），' +
+  '数量下限见 material.minCandidates；凑不够就在每条候选里给出最接近的方向，不得编造。' +
+  '已在本区 history/dismissedTopics 有处置且无新增量的方向不要列。' +
+  '每条候选给 key（可跨期比较的机制名）、title、tier、mechanism、keywords（2-3 个独立检索词组）、' +
+  'preliminaryIds（本池中支持该方向的证据 ID）。输出 {candidates:[...]}。';
+
+const reviewInstructions =
+  '你只评审这一个候选题。材料.candidate 是候选定义，材料.evidence 是与它相关的全部证据（含针对它的补搜结果）。' +
+  topicFormatSingle() +
+  '输出 {topic:{...}} 或 {rejectedReason:"..."}：能成题就给完整 topic（gates T1-T8、scores、density、counterClaim、lossIfWrong 齐全，' +
+  'evidenceIds 只能引用材料.evidence 里的 ID）；证据不足、机制不在本区范围、或与 history/dismissedTopics 冲突且无增量，就给 rejectedReason 说清死因。' +
+  '续记或翻案必须引用观察时间晚于原处置时点的证据，并在 incremental 写明原缺口与新增事实。';
+
+function topicFormatSingle() {
+  return (
+    'topic 字段结构与整期单题一致：{key,title,tier,mechanism,responsible,action,evidenceIds,incremental,gates,scores,density,counterClaim,lossIfWrong}。' +
+    'gates 按 T1-T8 键入 {status:"pass|conditional|fail|unknown",reason}，完整八项。' +
+    'scores（density/momentum/importance/actionability 各 0-10 整数，weighted = (density + momentum + 2*importance + actionability) / 5 保留一位小数）。' +
+    'density（N=引用的内部证据数，S=不同外部原始源数，L=history 中关联选题数，R=近 30 天同机制出现次数）。' +
+    'internalIndex 是本地组织记忆（工作区语料 + 飞书档案等本地文档）的关键词命中表（INDEX）：声称内部已有积累的题目其机制词必须在本表有命中，' +
+    'INDEX 0 零命中属于新机制，须在 T8 写明新机制声明。动量 momentum.byChannel 是近三日各渠道逐日命中数，两日连发的权威报道动量应打 7 分以上。'
+  );
+}
+
+/** 逐候选补搜：用候选 keywords 检索，新证据落库（幂等）并并入 r.input.evidence。 */
+async function deepen(r: Run, c: { key: string; keywords: string[] }, deps: TopicPipelineDeps) {
+  const query = c.keywords.join(' ');
+  const hits = await deps.gather(query);
+  const fresh: Evidence[] = [];
+  for (const hit of hits) {
+    const at = hit.publishedAt ? new Date(hit.publishedAt) : null;
+    if (!at || !Number.isFinite(at.getTime()) || at.getTime() > Date.parse(r.input.cutoff)) continue;
+    const content = hit.content || hit.snippet;
+    if (!content || !/^https?:\/\//.test(hit.url)) continue;
+    const host = new URL(hit.url).hostname;
+    const direct = hit.content && (r.input.config.primaryDomains ?? []).some((d) => host === d || host.endsWith('.' + d));
+    const entry = {
+      title: hit.title.slice(0, 4000),
+      quote: content.slice(0, 4000),
+      locator: hit.content ? '候选深挖 · 检索返回正文' : '候选深挖 · 检索摘要',
+      figure: '',
+      basis: '',
+      verification: direct ? ('single' as const) : ('pending' as const),
+      confidentiality: 'public' as const,
+      channel: '候选深挖 · ' + c.key,
+      origin: hit.url,
+      observedAt: at.toISOString(),
+    };
+    const q = (await deps.tx(deps.ws, async (db) => {
+      const saved = await saveEvidence(db, deps.ws, {
+        publication: {
+          url: hit.url,
+          publisher: hit.source || host,
+          publishedAt: at.toISOString(),
+          content: content.slice(0, 200000),
+        },
+        entry,
+      });
+      const row = await db.query(
+        'SELECT source_id AS "sourceId", digest FROM research_evidence WHERE workspace_id=$1 AND id=$2',
+        [deps.ws, saved],
+      );
+      return { id: saved as string, sourceId: (row.rows[0]?.sourceId ?? null) as string | null, digest: (row.rows[0]?.digest ?? '') as string };
+    })) as { id: string; sourceId: string | null; digest: string };
+    if (r.input.evidence?.some((e) => e.origin === entry.origin)) continue;
+    const existing = r.input.evidence?.find((e) => e.id === q.id);
+    if (existing) continue;
+    const evidence: Evidence = {
+      ...entry,
+      id: q.id,
+      sourceId: q.sourceId,
+      digest: q.digest,
+      sourceUrl: hit.url,
+      publisher: hit.source || host,
+    };
+    r.input.evidence = [...(r.input.evidence ?? []), evidence];
+    fresh.push(evidence);
+  }
+  return fresh;
+}
+
+function reviewContext(r: Run, c: (z.infer<typeof draftSchema>['candidates'])[number], freshIds: string[]) {
+  const rel = new Set<string>([...c.preliminaryIds, ...freshIds]);
+  const kw = c.keywords.map((k) => k.toLowerCase());
+  const evidence = (r.input.evidence ?? []).filter(
+    (e) => rel.has(e.id) || kw.some((k) => e.title.toLowerCase().includes(k) || (e.quote ?? '').toLowerCase().includes(k)),
+  );
+  return {
+    date: r.issue_date,
+    scope: r.input.config.scope,
+    rules: r.input.config.rules,
+    candidate: c,
+    evidence: evidence.length ? evidence : r.input.evidence ?? [],
+    history: r.input.history,
+    dismissedTopics: r.input.dismissedTopics ?? [],
+    internalIndex: r.input.internalIndex ?? [],
+    momentum: momentumByChannel(r.input.evidence ?? [], r.input.config.timezone),
+    minHotSources: r.input.config.minHotSources,
+    requireInternalForHot: r.input.config.requireInternalForHot,
+    minTopicWeight: r.input.config.minTopicWeight,
+  };
+}
+
+/** 立候选 → 逐题补搜 → 逐题评审 → filterTopics 硬闸（T1-T8/去重/重开/INDEX 复核/funnel 照旧）。 */
+export async function runTopicPipeline(r: Run, deps: TopicPipelineDeps & TopicPipelineOpts) {
+  const ev = r.input.evidence ?? [];
+  if (!ev.length) throw Object.assign(new Error('本期证据为空，补证后重试'), { status: 422 });
+  const draft = await structured(deps.model, draftSchema, 'planning', draftInstructions, {
+    date: r.issue_date,
+    scope: r.input.config.scope,
+    rules: r.input.config.rules,
+    evidence: ev,
+    history: r.input.history,
+    dismissedTopics: r.input.dismissedTopics ?? [],
+    momentum: momentumByChannel(ev, r.input.config.timezone),
+    internalIndex: r.input.internalIndex ?? [],
+    minCandidates: r.input.config.topicCandidates ?? 4,
+  });
+  const candidateGaps: string[] = [];
+  const minCandidates = r.input.config.topicCandidates ?? 4;
+  if (draft.candidates.length < minCandidates)
+    candidateGaps.push('候选 ' + draft.candidates.length + ' 个低于下限 ' + minCandidates + '，可能错过可成题方向');
+  const freshIds: string[] = [];
+  for (const c of draft.candidates) {
+    try {
+      for (const e of await deepen(r, c, deps)) freshIds.push(e.id);
+    } catch {
+      candidateGaps.push(c.key + ' · 深挖检索未完成');
+    }
+  }
+  const topics: unknown[] = [];
+  const rejected: { title: string; reason: string }[] = [];
+  for (const c of draft.candidates) {
+    const verdict = await structured(deps.model, reviewSchema, 'planning', reviewInstructions, reviewContext(r, c, freshIds));
+    if (verdict.topic) topics.push(verdict.topic);
+    else rejected.push({ title: c.title, reason: verdict.rejectedReason ?? '评审未给成题理由' });
+  }
+  const out = filterTopics(r, { topics, rejected: [...rejected] }) as Record<string, any>;
+  out.candidateGaps = candidateGaps;
+  return out;
+}

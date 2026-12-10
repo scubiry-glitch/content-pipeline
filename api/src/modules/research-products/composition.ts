@@ -36,7 +36,7 @@ export const generate: ResearchModel = async (task, instructions, data) => {
     return text;
   }
 };
-async function structured<S extends z.ZodTypeAny>(
+export async function structured<S extends z.ZodTypeAny>(
   model: ResearchModel,
   schema: S,
   task: string,
