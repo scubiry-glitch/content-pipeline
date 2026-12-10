@@ -181,8 +181,30 @@ export function Boardroom() {
       >
         {/* R3-7: scope filter 已上移到 WorldShell 全局栏 (顶部 ▸ 范围筛选) — 此处保留 hook 以读取选中 scopes */}
 
-        <Block num="⓪ consistency audit" title="口径一致性审查 · 前后哪里对不上" meta="全工作区（不随范围筛选变化）· 决策沿革 × 董事关切 × 上次简报 · 每周自动" spanFull>
+        <Block
+          num="⓪ consistency audit"
+          title="口径一致性审查 · 前后哪里对不上"
+          meta="全工作区（不随范围筛选变化）· 决策沿革 × 董事关切 × 上次简报 · 每周自动"
+          spanFull
+        >
           <ConsistencyAudit />
+          <details style={{ marginTop: 14 }}>
+            <summary
+              style={{
+                cursor: 'pointer',
+                fontFamily: 'var(--mono)',
+                fontSize: 10.5,
+                letterSpacing: '0.14em',
+                color: 'rgba(240,232,214,0.6)',
+                textTransform: 'uppercase',
+              }}
+            >
+              反方演练 · 按需生成（与上面三个必答题不重复：这里练怎么答，不另列问题）
+            </summary>
+            <div style={{ marginTop: 12 }}>
+              <RebuttalRehearsal />
+            </div>
+          </details>
         </Block>
 
         <RoomDetails label="董事关切、预读包与历史简报">
@@ -202,15 +224,6 @@ export function Boardroom() {
           >
             <PlanningTriageLink />
             <PromiseTable />
-          </Block>
-
-          <Block
-            num="⑤ rebuttal rehearsal"
-            title="反对论点演练 · 三个最尖锐的攻击"
-            meta="基于关切雷达 + 棱镜推演 · g3 LLM"
-            spanFull
-          >
-            <RebuttalRehearsal />
           </Block>
 
           <Block
