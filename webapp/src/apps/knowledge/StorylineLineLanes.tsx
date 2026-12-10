@@ -1,6 +1,6 @@
 // webapp/src/apps/knowledge/StorylineLineLanes.tsx
-// 故事线工作区 · 线级泳道视图：泳道维度可切换（证据类型 / 会议分组），点 = 成员按日期排布
-// 视觉语言与全库泳道一致（月份刻度、同高泳道）；诚实设计：没有日期、没有分组的成员不占泳道，只在标题行计数
+// 故事线工作区 · 线级泳道视图：泳道维度可切换（证据类型 / 项目与相关方 / 责任人），点 = 成员按日期排布
+// 视觉语言与全库泳道一致（月份刻度、同高泳道）；诚实设计：没有日期、没有分组或责任人的成员不占泳道，只在标题行计数
 // 同一天落在同一道的成员叠成一个点并标出条数；两种维度下点的颜色都按证据类型，维度只决定「横条怎么分」
 // 交互：悬停点即时显示事件卡；点击点（或键盘回车）在图下展开详情面板，同日重叠的点一并列出；
 // 点击泳道名列出该道全部成员；面板里每条可跳到节点详情（onOpenNode）
@@ -24,15 +24,22 @@ const KIND_COLOR: Record<string, string> = {
   meeting_signal: 'var(--kb-rose, #9f1239)',
 };
 
-export type LaneDimension = 'kind' | 'scope';
+export type LaneDimension = 'kind' | 'scope' | 'owner';
+/** 分组类维度：按成员自带的一个名字分道（会议分组 / 责任人）；证据类型维度不在此列 */
+type GroupedDimension = Exclude<LaneDimension, 'kind'>;
 /** 分组维度只认项目 / 相关方（服务端已排除旧主题容器）；没有分组的成员落「未标注分组」，不回退到旧主题 */
 type GroupKind = 'project' | 'client';
 const GROUP_KIND_LABEL: Record<GroupKind, string> = { project: '项目', client: '相关方' };
-/** 没有分组的成员不单独成道：分组维度下它们只在标题行计数 */
+/** 没有分组 / 责任人的成员不单独成道：分组类维度下它们只在标题行计数 */
 const NO_SCOPE_KEY = 'scope:none';
-/** 分组维度下，点数不超过这个数的道合并成「其他分组」 */
+const NO_OWNER_KEY = 'owner:none';
+/** 分组类维度下，点数不超过这个数的道合并成「其他…」 */
 const SMALL_LANE_MAX = 3;
-const OTHER_SCOPE_LABEL = '其他分组';
+/** 分组类维度下缺的东西叫什么：未标注分组 / 未标注责任人 */
+const MISSING_NOUN: Record<GroupedDimension, string> = { scope: '分组', owner: '责任人' };
+const OTHER_LANE_LABEL: Record<GroupedDimension, string> = { scope: '其他分组', owner: '其他责任人' };
+/** 维度切换器上的叫法 */
+const DIMENSION_LABEL: Record<LaneDimension, string> = { kind: '证据类型', scope: '项目 / 相关方', owner: '责任人' };
 const LANE_LABEL_MAX = 12;
 /** 分组道名后面还要放「项目 / 相关方」标记，名字留短一些 */
 const LANE_LABEL_MAX_GROUPED = 8;
@@ -49,6 +56,18 @@ function scopeLaneOf(m: StorylineMemberItem): { key: string; label: string; kind
   if (!name) return { key: NO_SCOPE_KEY, label: '' };
   const kind = (m.scopeKinds ?? [])[0];
   return { key: `scope:${kind ?? 'unknown'}:${name}`, label: name, kind };
+}
+
+/** 责任人维度：服务端只给具名责任人（说话人占位已剔除）；文档等没有责任人的成员不占泳道，只在标题行计数。 */
+function ownerLaneOf(m: StorylineMemberItem): { key: string; label: string; kind?: GroupKind } {
+  const name = m.ownerName?.trim();
+  if (!name) return { key: NO_OWNER_KEY, label: '' };
+  return { key: `owner:${name}`, label: name };
+}
+
+/** tooltip / 悬停卡 / 详情面板里的责任人：责任人：赵一濛 */
+function ownerText(m: StorylineMemberItem) {
+  return m.ownerName ? `责任人：${m.ownerName}` : '';
 }
 
 /** tooltip 里逐个标明分组类型：项目：保租房、相关方：南京城市更新 */
@@ -93,7 +112,7 @@ interface Layout {
   lanes: Lane[];
   height: number;
   ticks: { x: number; label: string }[];
-  /** 有日期但没有分组、因而不占泳道的成员（只在分组维度下出现） */
+  /** 有日期但在当前维度下分不出该在哪一道的成员（没有分组 / 没有责任人；只在分组类维度下出现） */
   ungrouped: StorylineMemberItem[];
   /** 没有日期、因而不占泳道的成员 */
   undated: StorylineMemberItem[];
@@ -134,9 +153,12 @@ export function buildLayout(
 ): Layout {
   const dated = members.filter((m) => m.at);
   const undated = members.filter((m) => !m.at);
-  // 分组维度下没有分组的成员分不出该在哪一道：不占泳道，只在标题行计数；证据类型维度下人人都按类型分道
-  const ungrouped = laneBy === 'scope' ? dated.filter((m) => scopeLaneOf(m).key === NO_SCOPE_KEY) : [];
-  const placed = laneBy === 'scope' ? dated.filter((m) => scopeLaneOf(m).key !== NO_SCOPE_KEY) : dated;
+  // 分组类维度（项目 / 相关方、责任人）下，分不出该在哪一道的成员不占泳道，只在标题行计数；证据类型维度下人人都按类型分道
+  const grouped: GroupedDimension | null = laneBy === 'kind' ? null : laneBy;
+  const laneOf = grouped === 'owner' ? ownerLaneOf : scopeLaneOf;
+  const noLaneKey = grouped === 'owner' ? NO_OWNER_KEY : NO_SCOPE_KEY;
+  const ungrouped = grouped ? dated.filter((m) => laneOf(m).key === noLaneKey) : [];
+  const placed = grouped ? dated.filter((m) => laneOf(m).key !== noLaneKey) : dated;
   const order = ['document', 'meeting_question', 'discussion', 'meeting_signal'];
 
   const lanes: Lane[] = [];
@@ -175,22 +197,22 @@ export function buildLayout(
       });
     };
 
-    if (laneBy === 'scope') {
+    if (grouped) {
       const groups = new Map<string, { label: string; kind?: GroupKind; list: StorylineMemberItem[] }>();
       for (const m of placed) {
-        const { key, label: laneLabel, kind } = scopeLaneOf(m);
+        const { key, label: laneLabel, kind } = laneOf(m);
         const group = groups.get(key) ?? { label: laneLabel, kind, list: [] };
         group.list.push(m);
         groups.set(key, group);
       }
-      // 先项目后相关方，同类按成员数降序、同数按名称
+      // 先项目后相关方（责任人维度没有这一层），同类按成员数降序、同数按名称
       const ordered = [...groups.entries()].sort(
         ([, a], [, b]) =>
           (a.kind === 'project' ? 0 : 1) - (b.kind === 'project' ? 0 : 1) ||
           b.list.length - a.list.length ||
           (a.label < b.label ? -1 : a.label > b.label ? 1 : 0),
       );
-      // 点数不超过 3 的道合并成「其他分组」，免得满屏都是只有一两个点的道；但至少要留一条具名的道
+      // 点数不超过 3 的道合并成「其他…」，免得满屏都是只有一两个点的道；但至少要留一条具名的道
       const big = ordered.filter(([, g]) => g.list.length > SMALL_LANE_MAX);
       const small = ordered.filter(([, g]) => g.list.length <= SMALL_LANE_MAX);
       const mergeSmall = big.length > 0 && small.length > 0;
@@ -200,8 +222,8 @@ export function buildLayout(
       if (mergeSmall) {
         const rest = small.flatMap(([, g]) => g.list);
         lanes.push({
-          key: 'scope:other',
-          label: OTHER_SCOPE_LABEL,
+          key: `${grouped}:other`,
+          label: OTHER_LANE_LABEL[grouped],
           groupKind: undefined,
           mergedFrom: small.map(([, g]) => g.label),
           count: rest.length,
@@ -258,7 +280,9 @@ export function buildLayout(
 function dotTitle(dot: MemberDot): string {
   return dot.members
     .flatMap((m) => {
-      const head = `${m.title ?? m.id}${m.at ? ` · ${m.at.slice(0, 10)}` : ' · 待补日期'}${m.pinned ? ' · 已置顶' : ''}${scopeHint(m)}`;
+      const head = `${m.title ?? m.id}${m.at ? ` · ${m.at.slice(0, 10)}` : ' · 待补日期'}${m.pinned ? ' · 已置顶' : ''}${scopeHint(m)}${
+        m.ownerName ? ` · ${ownerText(m)}` : ''
+      }`;
       const merged = m.merged;
       if (!merged || (merged.duplicates === 0 && merged.similar === 0)) return [head];
       const note = [
@@ -299,6 +323,8 @@ export function StorylineLineLanes({
   const layout = useMemo(() => buildLayout(label, members, laneBy), [label, members, laneBy]);
   const undatedCount = layout.undated.length;
   const ungroupedCount = layout.ungrouped.length;
+  // 证据类型维度下人人都分得到道，不会出现「未标注…」
+  const missingNoun = laneBy !== 'kind' ? MISSING_NOUN[laneBy] : '';
   const noteStyle = { padding: '28px 0', textAlign: 'center', fontSize: 13, color: 'var(--kb-ink-3, #6b7280)' } as const;
 
   const [hover, setHover] = useState<Hover | null>(null);
@@ -343,7 +369,7 @@ export function StorylineLineLanes({
     return (
       <div style={noteStyle}>
         {ungroupedCount > 0
-          ? `这条故事线有日期的 ${ungroupedCount} 份成员都没有分组，按「项目 / 相关方」分不出泳道，可以切换到「证据类型」查看。`
+          ? `这条故事线有日期的 ${ungroupedCount} 份成员都没有${missingNoun}，按「${DIMENSION_LABEL[laneBy]}」分不出泳道，可以切换到「证据类型」查看。`
           : '本线成员均未标注日期，补齐后即可按时间展开。'}
       </div>
     );
@@ -355,7 +381,7 @@ export function StorylineLineLanes({
         <h3 style={{ margin: 0, fontFamily: 'var(--kb-font-serif, Georgia, serif)', fontSize: 16 }}>{label} · 泳道</h3>
         <span style={{ fontSize: 11.5, color: 'var(--kb-ink-3, #6b7280)' }}>
           {`${members.length} 份证据 · ${members.length - undatedCount} 份已标注日期${
-            ungroupedCount > 0 ? ` · 未标注分组 ${ungroupedCount}` : ''
+            ungroupedCount > 0 ? ` · 未标注${missingNoun} ${ungroupedCount}` : ''
           }${undatedCount > 0 ? ` · 未标注日期 ${undatedCount}` : ''} · 点击圆点或泳道名查看事件`}
         </span>
       </div>
@@ -365,7 +391,9 @@ export function StorylineLineLanes({
             viewBox={`0 0 ${WIDTH} ${layout.height}`}
             style={{ width: '100%', display: 'block' }}
             role="img"
-            aria-label={`${label} 线级泳道：泳道为${laneBy === 'scope' ? '会议分组（项目 / 相关方）' : '证据类型'}，点为成员按日期排布`}
+            aria-label={`${label} 线级泳道：泳道为${
+              laneBy === 'scope' ? '会议分组（项目 / 相关方）' : DIMENSION_LABEL[laneBy]
+            }，点为成员按日期排布`}
             onMouseLeave={() => setHover(null)}
           >
             {/* 月份刻度 */}
@@ -383,7 +411,7 @@ export function StorylineLineLanes({
               const cy = yTop + LANE_HEIGHT / 2;
               const nameMax = lane.groupKind ? LANE_LABEL_MAX_GROUPED : LANE_LABEL_MAX;
               const laneTitle = lane.mergedFrom?.length
-                ? `合并了 ${lane.mergedFrom.length} 个不超过 ${SMALL_LANE_MAX} 个点的分组：${lane.mergedFrom.join('、')}`
+                ? `合并了 ${lane.mergedFrom.length} 个不超过 ${SMALL_LANE_MAX} 个点的${missingNoun}：${lane.mergedFrom.join('、')}`
                 : lane.label;
               return (
                 <g key={lane.key}>
@@ -517,6 +545,7 @@ function HoverCard({ hover, height }: { hover: Hover; height: number }) {
             </div>
             <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{m.title || m.id}</div>
             {scope ? <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>{scope}</div> : null}
+            {m.ownerName ? <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>{ownerText(m)}</div> : null}
           </div>
         );
       })}
@@ -565,6 +594,7 @@ function SelectionPanel({
                   {sourceKindLabel(m.kind, m.signalType)} · {day(m.at)}
                   {m.pinned ? ' · 已置顶' : ''}
                   {scope ? ` · ${scope}` : ''}
+                  {m.ownerName ? ` · ${ownerText(m)}` : ''}
                 </div>
                 <div style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--kb-ink, #1F2328)', overflowWrap: 'anywhere' }}>{m.title || m.id}</div>
               </div>
@@ -605,6 +635,7 @@ export function LaneDimensionSwitch({
   const options: Array<[LaneDimension, string]> = [
     ['kind', '证据类型'],
     ['scope', '项目 / 相关方'],
+    ['owner', '责任人'],
   ];
   return (
     <div role="group" aria-label="泳道维度" style={{ display: 'inline-flex', gap: 4 }}>
