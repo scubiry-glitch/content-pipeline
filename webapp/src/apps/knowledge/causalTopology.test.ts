@@ -211,7 +211,27 @@ describe('CausalSpine 渲染档位', () => {
     expect(html).not.toContain('>承诺甲<');
   });
 
-  it('线内时间推进：阶段列表不依赖成员是否有日期，并带成员 chip', () => {
+  it('阶段只在「按时间演进」里出现一次，不再单列「线内时间推进」', () => {
+    const html = renderNode(
+      React.createElement(CausalSpine, {
+        detail: detailWith(M),
+        edges: [],
+        stages: [
+          { name: '一期落地', summary: '两份协议', at: '2026-11-01T00:00:00Z', eventIds: ['document:d1', 'document:d2'] },
+          { name: '三期补充阶段', summary: null, at: '2026-11-20T00:00:00Z', eventIds: ['document:d3'] },
+        ],
+        onNameStages: () => {},
+      }),
+    );
+    expect(html).not.toContain('线内时间推进');
+    expect(html).toContain('按时间演进（5 条 · 2 个阶段）');
+    expect(html.split('一期落地').length - 1).toBe(1);
+    expect(html.split('三期补充阶段').length - 1).toBe(1);
+    expect(html).toContain('✎ 阶段命名');
+    expect(html).not.toContain('未落在时间线上的阶段');
+  });
+
+  it('成员没有日期或在别的线上的阶段补在时间线末尾，带成员 chip', () => {
     const html = renderNode(
       React.createElement(CausalSpine, {
         detail: detailWith([{ kind: 'document', id: 'd1', title: '无日期文档甲', at: '' }]),
@@ -223,7 +243,8 @@ describe('CausalSpine 渲染档位', () => {
         onNameStages: () => {},
       }),
     );
-    expect(html).toContain('线内时间推进（2 个阶段）');
+    expect(html).not.toContain('线内时间推进');
+    expect(html).toContain('未落在时间线上的阶段');
     expect(html).toContain('立项');
     expect(html).toContain('确定合作意向');
     expect(html).toContain('第 2 阶段'); // 未命名阶段回落
@@ -232,8 +253,11 @@ describe('CausalSpine 渲染档位', () => {
     expect(html).toContain('✎ 阶段命名');
   });
 
-  it('无阶段时不渲染线内时间推进区块', () => {
-    expect(render([])).not.toContain('线内时间推进');
+  it('无阶段时不出阶段命名按钮和阶段计数', () => {
+    const html = render([]);
+    expect(html).not.toContain('线内时间推进');
+    expect(html).not.toContain('阶段命名');
+    expect(html).toContain('按时间演进（5 条）');
   });
 
   it('无日期证据时给出可行动的空态指引', () => {

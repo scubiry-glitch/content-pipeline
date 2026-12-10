@@ -302,6 +302,12 @@ export function CausalSpine({
     return out;
   }, [dated, stageOfMember, rowIndex]);
 
+  // 时间线里已经以标题行出现的阶段；其余阶段补在列表末尾，免得删掉上方阶段列表后丢信息
+  const unanchoredStages = useMemo(() => {
+    const shown = new Set(rows.flatMap((r) => (r.type === 'stage' ? [r.index] : [])));
+    return stages.map((stage, idx) => ({ stage, idx })).filter(({ idx }) => !shown.has(idx));
+  }, [rows, stages]);
+
   const handoffs = richDetail?.handoffs ?? [];
   // relatedLines 只有共有来源数、没有间隔天数，无法呈现「线A → 线B · +N天」，不渲染
   const handoffTotal = handoffs.length;
@@ -419,6 +425,65 @@ export function CausalSpine({
 
     if (marks.length === 0) return null;
     return <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{marks}</div>;
+  };
+
+  // 阶段卡片：只用于没有落在「按时间演进」里的阶段（成员都没日期、都是跨线等），其余阶段以标题行出现在时间线里
+  const renderStageCard = (stage: (typeof stages)[number], idx: number) => {
+    const model = modelStages?.[idx];
+    const name = model?.name ?? stage.name;
+    const summary = model?.summary ?? stage.summary;
+    return (
+      <li
+        key={`stage-${idx}-${stage.at ?? ''}`}
+        style={{
+          borderLeft: '3px solid var(--kb-accent)',
+          paddingLeft: 12,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--kb-ink)' }}>
+            {name || `第 ${idx + 1} 阶段`}
+          </span>
+          <span style={{ fontSize: 12, color: 'var(--kb-ink-3)' }}>
+            第 {idx + 1} 阶段 · {stage.at ? ym(stage.at) : '日期未记录'}
+          </span>
+        </div>
+        {summary && (
+          <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--kb-ink-2)' }}>{summary}</div>
+        )}
+        {stage.eventIds.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {stage.eventIds.map((raw) => {
+              const ref = resolveNode(raw, lookup);
+              const cross = ref.crossLine;
+              const chip: React.CSSProperties = {
+                fontSize: 12,
+                padding: '2px 9px',
+                borderRadius: 999,
+                border: '1px solid var(--kb-line)',
+                background: 'var(--kb-surface-2)',
+                color: cross ? 'var(--kb-ink-3)' : 'var(--kb-ink)',
+                cursor: onOpenNode && ref.kind ? 'pointer' : 'default',
+                textAlign: 'left',
+              };
+              const label = `${shortName(ref.title)}${cross ? ' · 跨线' : ''}`;
+              return onOpenNode && ref.kind ? (
+                <button key={raw} type="button" onClick={() => onOpenNode(ref.kind!, ref.id)} style={chip}>
+                  {label}
+                </button>
+              ) : (
+                <span key={raw} style={chip}>
+                  {label}
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </li>
+    );
   };
 
   const renderMemberRow = (m: StorylineMemberItem, rowIdx: number, isLast: boolean) => {
@@ -685,105 +750,6 @@ export function CausalSpine({
         </section>
       )}
 
-      {/* 线内时间推进：阶段列表（不依赖成员是否有日期） */}
-      {stages.length > 0 && (
-        <section style={cardStyle} aria-label="线内时间推进">
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 10,
-              flexWrap: 'wrap',
-              marginBottom: 12,
-            }}
-          >
-            <h2 style={{ fontSize: 15, margin: 0 }}>线内时间推进（{stages.length} 个阶段）</h2>
-            {onNameStages && (
-              <button
-                type="button"
-                disabled={stagesBusy}
-                onClick={onNameStages}
-                style={{
-                  padding: '6px 12px',
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  border: '1px solid var(--kb-accent)',
-                  background: 'var(--kb-accent-soft)',
-                  color: 'var(--kb-accent)',
-                  cursor: stagesBusy ? 'default' : 'pointer',
-                }}
-              >
-                {stagesBusy ? '命名中…' : '✎ 阶段命名'}
-              </button>
-            )}
-          </div>
-          {stagesNote && (
-            <div role="status" style={{ fontSize: 12.5, color: 'var(--kb-ink-3)', marginBottom: 10 }}>
-              {stagesNote}
-            </div>
-          )}
-          <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {stages.map((stage, idx) => {
-              const model = modelStages?.[idx];
-              const name = model?.name ?? stage.name;
-              const summary = model?.summary ?? stage.summary;
-              return (
-                <li
-                  key={`stage-${idx}-${stage.at ?? ''}`}
-                  style={{
-                    borderLeft: '3px solid var(--kb-accent)',
-                    paddingLeft: 12,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 6,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--kb-ink)' }}>
-                      {name || `第 ${idx + 1} 阶段`}
-                    </span>
-                    <span style={{ fontSize: 12, color: 'var(--kb-ink-3)' }}>
-                      第 {idx + 1} 阶段 · {stage.at ? ym(stage.at) : '日期未记录'}
-                    </span>
-                  </div>
-                  {summary && (
-                    <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--kb-ink-2)' }}>{summary}</div>
-                  )}
-                  {stage.eventIds.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      {stage.eventIds.map((raw) => {
-                        const ref = resolveNode(raw, lookup);
-                        const cross = ref.crossLine;
-                        const chip: React.CSSProperties = {
-                          fontSize: 12,
-                          padding: '2px 9px',
-                          borderRadius: 999,
-                          border: '1px solid var(--kb-line)',
-                          background: 'var(--kb-surface-2)',
-                          color: cross ? 'var(--kb-ink-3)' : 'var(--kb-ink)',
-                          cursor: onOpenNode && ref.kind ? 'pointer' : 'default',
-                          textAlign: 'left',
-                        };
-                        const label = `${shortName(ref.title)}${cross ? ' · 跨线' : ''}`;
-                        return onOpenNode && ref.kind ? (
-                          <button key={raw} type="button" onClick={() => onOpenNode(ref.kind!, ref.id)} style={chip}>
-                            {label}
-                          </button>
-                        ) : (
-                          <span key={raw} style={chip}>
-                            {label}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-      )}
 
       {/* 2. 脊线 */}
       <section style={cardStyle} aria-label="时间线与因果">
@@ -798,8 +764,28 @@ export function CausalSpine({
           }}
         >
           <h2 style={{ fontSize: 15, margin: 0 }}>
-            按时间演进（{ordered.length} 条{foldedCount > 0 ? `，已折叠 ${foldedCount} 条重复或相似` : ''}）
+            按时间演进（{ordered.length} 条
+            {stages.length > 0 ? ` · ${stages.length} 个阶段` : ''}
+            {foldedCount > 0 ? `，已折叠 ${foldedCount} 条重复或相似` : ''}）
           </h2>
+          {onNameStages && stages.length > 0 && (
+            <button
+              type="button"
+              disabled={stagesBusy}
+              onClick={onNameStages}
+              style={{
+                padding: '4px 10px',
+                fontSize: 12,
+                fontWeight: 600,
+                border: '1px solid var(--kb-accent)',
+                background: 'var(--kb-accent-soft)',
+                color: 'var(--kb-accent)',
+                cursor: stagesBusy ? 'default' : 'pointer',
+              }}
+            >
+              {stagesBusy ? '命名中…' : '✎ 阶段命名'}
+            </button>
+          )}
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: 'var(--kb-ink-3)' }}>
             {SOURCE_KINDS.map((k) => (
               <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -810,6 +796,11 @@ export function CausalSpine({
           </div>
         </div>
 
+        {stagesNote && (
+          <div role="status" style={{ fontSize: 12.5, color: 'var(--kb-ink-3)', marginBottom: 10 }}>
+            {stagesNote}
+          </div>
+        )}
         {ordered.length === 0 ? (
           <div style={{ color: 'var(--kb-ink-3)', fontSize: 13 }}>暂无成员时间记录。</div>
         ) : dated.length === 0 ? (
@@ -897,6 +888,19 @@ export function CausalSpine({
                 )}
               </ol>
             )}
+          </div>
+        )}
+
+        {unanchoredStages.length > 0 && (
+          <div style={{ marginTop: 14 }} aria-label="未落在时间线上的阶段">
+            <div style={{ fontSize: 12, color: 'var(--kb-ink-3)', marginBottom: 8 }}>
+              {rows.some((r) => r.type === 'stage')
+                ? `另有 ${unanchoredStages.length} 个阶段的成员没有日期或在别的线上，单独列出：`
+                : `${unanchoredStages.length} 个阶段：`}
+            </div>
+            <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {unanchoredStages.map(({ stage, idx }) => renderStageCard(stage, idx))}
+            </ol>
           </div>
         )}
       </section>
