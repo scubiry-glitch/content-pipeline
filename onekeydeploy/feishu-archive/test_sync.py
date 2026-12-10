@@ -44,6 +44,8 @@ class ArchiveSyncTest(unittest.TestCase):
             (source/'repo/README.md').write_bytes(b'skip')
             (source/'repo/logo.png').write_bytes(b'skip')
             (source/'repo/方案.docx').write_bytes(b'keep')
+            (source/'repo/.rsync-tmp').mkdir()
+            (source/'repo/.rsync-tmp/半成品.pdf').write_bytes(b'partial')
             rows = inventory(source, documents_only=True)
             self.assertEqual([r[0] for r in rows], ['repo/方案.docx'])
             target = Path(tmp, 'mini')

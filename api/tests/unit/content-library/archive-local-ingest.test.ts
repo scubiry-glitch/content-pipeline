@@ -27,6 +27,7 @@ describe('本机文档抽取：照搬 vm46 archive-ingest 的规则', () => {
     expect(isCandidatePath('子目录/方案.DOCX')).toBe(true);
     expect(isCandidatePath('图片.png')).toBe(false);
     expect(isCandidatePath('._方案.docx')).toBe(false);
+    expect(isCandidatePath('项目/.rsync-tmp/报告.pdf')).toBe(false);
     expect(isCandidatePath('README.md')).toBe(false);
     expect(isCandidatePath('repo/node_modules/a.md')).toBe(false);
     expect(isCandidatePath('_drafts/草稿.md')).toBe(false);

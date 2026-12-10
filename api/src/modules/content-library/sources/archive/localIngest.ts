@@ -41,7 +41,8 @@ export function isCandidatePath(relative: string): boolean {
   const parts = relative.split('/');
   const name = parts[parts.length - 1];
   if (!name || name.startsWith('._') || name === '.DS_Store') return false;
-  if (parts.slice(0, -1).some((dir) => SKIP_DIRS.has(dir) || dir.startsWith('._'))) return false;
+  // 比 vm46 多一条：跳过所有隐藏目录（如对端正在传的 .rsync-tmp/ 半成品）
+  if (parts.slice(0, -1).some((dir) => SKIP_DIRS.has(dir) || dir.startsWith('.'))) return false;
   const ext = path.extname(name).toLowerCase();
   return EXTENSIONS.has(ext) && !SKIP_NAMES.test(path.basename(name, ext));
 }

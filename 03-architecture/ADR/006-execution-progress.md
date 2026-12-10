@@ -65,7 +65,7 @@
 | P5.5 旧引擎退役 🧑 | ⏸ | | 前置条件 P1.9 未满足，只做了只读盘点：重要会议仍走 `legacy/claudeCliRunner`，`mn_cross_axis_links` 仍被 `renderMultiDim` 读取；目前只有 `mn_mental_model_hit_stats` 可以删。顺序、备份命令和验收见 [006-p55-retirement-plan.md](./006-p55-retirement-plan.md)。未删除任何代码或表 |
 | P5.6 目录清理 | ⏸ | | 依赖 P5.5。已盘点 `lib/`、`libs/`、`utils/` 的文件和引用数，方案见同一文档 |
 | P6.0 两条链路逐项对照 | ✅ | (本次提交) | 2026-12-10 新开 Phase 6（文档归档切到 Mac mini 链路）。对照结果见下方「P6.0 两条文档链路对照」：Mac mini 抽取在 docx / pptx 上明显丢字，并且没有密级、正文日期、去版本、文档分析，P6.1 必须照搬 vm46 |
-| P6.1 抽取照搬 | ⏳ | | |
+| P6.1 抽取照搬 | ✅ | (本次提交) | 本机 `archive-ingest-local` 写 `archive_raw_records`；sync.py 补 projects / wechat。样本上与 vm46 正文、密级、日期、层级一致。首次入库新增 49 条，结果见下方「P6.1 结果」 |
 | P6.2 系统设置「文档归档」 | ⏳ | | |
 | P6.3 按规则自动发布 | ⏳ | | |
 | P6.4 文档分析补跑 💰 | ⏳ | | 每日调度走 T3 线程 `9daa99ab` |
@@ -199,3 +199,12 @@
 | 文档分析 | `archive-document-enrich.mjs`，676 份中 561 份已有 | 无（只有一段摘要） |
 
 **结论**：P6.1 照搬 vm46 的抽取方式（pandoc / pypdf）、密级、日期、去版本；P6.4 照搬分析提示词。会议档案文件的暂缓名单要改成自动按指纹比对（P6.3）。
+
+### P6.1 结果（2026-12-10）
+
+- **原件来源补齐**：`sync.py` 按 vm46 口径同步三类来源（98wiki：feishu / projects；99wiki：feishu / wechat / projects）。非 feishu 来源套 vm46 的文件过滤，并且跳过所有隐藏目录（对端正在传的 `.rsync-tmp/` 半成品），这一条比 vm46 严。清单共 3101 份：98wiki feishu 568、projects 884；99wiki feishu 731、projects 869、wechat 49。
+- **抽取工具与 vm46 同版本**：pandoc 3.9.0.2（`~/.local/bin/pandoc`）、pypdf 6.13.0（`~/Library/Application Support/content-pipeline/archive-ingest/.venv`）。样本里最差的 12 份 docx 和若干 PDF，本机和 vm46 抽出的正文完全一致。172 份抽样里，正文指纹、密级理由、信号分、层级、主题全部一致；只差在旧记录的 `dateSource` 为空，以及同一指纹挂在不同路径或来源下。
+- **首次入库**（`--apply`，`archive_ingest_runs.mode = 'local'`）：去版本后 2170 份候选，丢掉旧版本 512 份；已有 2095 份；新增 75 条路径，合计 49 条新记录（同一文件同时出现在 feishu 和 projects 下）；70 份抽取成功，5 份失败。失败的都是只有图片、没有文字层的 PDF，vm46 同样抽不出，记录保留 `extraction_status = failed`。
+- **未接入调度**：launchd 定义在 `onekeydeploy/feishu-archive/com.contentpipeline.archive-ingest-local.plist`，每 30 分钟一次，跑主检出。本分支合并后再装。
+- **笔记本 v1 抽取暂停**：`auto-enroll` 已改名 `auto-enroll.disabled-P6.1`，新来源不再进笔记本旧队列。改动前的脚本和清单备份在 `~/content-pipeline-data/feishu-archive-before-P6.1-20261210/`。
+- **与 124 对账留给 P6.6**：vm46 仍在写 124 自己的库（1840 条）。本机现有 1845 条，两边差多少由 P6.6 按指纹对账。

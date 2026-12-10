@@ -502,14 +502,14 @@
 - 步骤：对照字段和能力（格式、去版本、标题规整、正文日期推断、密级、信号分、分析）；在两边都抽过的同一批原件上比较正文长度、标题、日期、密级。
 - 验收：对照表和差距清单写进进度文件。
 
-**P6.1 抽取照搬（`feishu-extract-v2`）**
+**P6.1 抽取照搬（本机 `archive-ingest-local`）**
 - 前置：P6.0。
-- 步骤：把 vm46 的 `extractText`、去版本、`inferBodyDate`、`documentMetadata`、密级关键词、信号分移植到 Mac mini worker；新版本号让已抽的文件按需重抽。
+- 步骤：把 vm46 的 `extractText`、去版本、`inferBodyDate`、`documentMetadata`、密级关键词、信号分移植到 Mac mini 本机脚本，直接写 `archive_raw_records`（与 vm46 同表同口径）；`sync.py` 补齐 projects / wechat 来源。笔记本 v1 抽取（`feishu-extract-v1` + `publish.py`）不再是主路径，P6.7 下线。
 - 验收：同一批样本上，正文、标题、日期、密级与 vm46 结果一致或更好，差异逐条说明。
 
 **P6.2 系统设置「文档归档」**
 - 内容：来源 → 工作区映射、默认密级规则、自动发布开关、暂缓名单、发布频率。存数据库，带审计。
-- 验收：前端可改可读；`publish.py` 读这份设置。
+- 验收：前端可改可读；`archive-import` 读这份设置。
 
 **P6.3 按规则自动发布**
 - 前置：P6.1、P6.2。

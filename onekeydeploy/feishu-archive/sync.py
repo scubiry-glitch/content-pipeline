@@ -47,7 +47,7 @@ def inventory(root, documents_only=False):
         raise error
     for parent, dirs, names in os.walk(root, onerror=fail):
         dirs[:] = [d for d in dirs if d != '.git' and not (Path(parent)/d).is_symlink()
-                   and not (documents_only and (d in SKIP_DIRS or d.startswith('._')))]
+                   and not (documents_only and (d in SKIP_DIRS or d.startswith('.')))]
         for name in sorted(names):
             path = Path(parent)/name
             if name == '.DS_Store' or name.startswith('._') or not stat.S_ISREG(path.lstat().st_mode):
