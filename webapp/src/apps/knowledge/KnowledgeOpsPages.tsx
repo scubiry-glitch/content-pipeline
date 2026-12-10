@@ -15,6 +15,7 @@ import { KbDiscussionDeepDive, KbNodeEvidenceSection } from './KbNodeEvidencePan
 import { KbPipelineRunsSection } from './KbPipelineRunsSection';
 import { knowledgeApi, knowledgeRequest, type QcDay } from './knowledgeApi';
 import { DocumentOwnershipReview } from './DocumentOwnershipReview';
+import { dateRangeParams } from './documentsDateRange';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { boardUrl, pageSize, tierLabel, type BoardContext } from './OperationsControls';
 import { storiesApi } from './storiesApi';
@@ -65,6 +66,8 @@ export function DocumentsPage() {
   const [tier, setTier] = useState('');
   const [membership, setMembership] = useState('');
   const [pinned, setPinned] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [groupBy, setGroupBy] = useState<'none' | 'tier' | 'line' | 'subject'>('none');
   const [offset, setOffset] = useState(0);
 
@@ -93,6 +96,7 @@ export function DocumentsPage() {
         tier,
         membership,
         pinned,
+        ...dateRangeParams(fromDate, toDate),
         limit: pageSize,
         offset,
       }),
@@ -120,7 +124,7 @@ export function DocumentsPage() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [boardCtx, q, tier, membership, pinned, offset]);
+  }, [boardCtx, q, tier, membership, pinned, fromDate, toDate, offset]);
 
   useEffect(() => load(), [load, reviewRevision]);
 
@@ -226,6 +230,7 @@ export function DocumentsPage() {
     color: 'var(--kb-ink, #111827)',
     fontSize: 13,
   } as const;
+  const dateLabelStyle = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--kb-ink-2, #374151)' } as const;
 
   const hasMore = offset + pageSize < total;
 
@@ -236,7 +241,7 @@ export function DocumentsPage() {
         <div>
           <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>文档节点</h1>
           <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
-            检索工作区已入库文档节点，支持信号层级/归属/关键筛选、按维分组、关键标记与故事线快速调整。
+            检索工作区已入库文档节点，支持信号层级/归属/关键/日期筛选、按维分组、关键标记与故事线快速调整。
           </p>
         </div>
         <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/documents']} compact />
@@ -294,6 +299,34 @@ export function DocumentsPage() {
           <option value="true">仅关键文档</option>
           <option value="false">仅普通文档</option>
         </select>
+        <label style={dateLabelStyle}>
+          开始日期
+          <input
+            type="date"
+            aria-label="开始日期"
+            value={fromDate}
+            max={toDate || undefined}
+            onChange={(e) => {
+              setFromDate(e.target.value);
+              setOffset(0);
+            }}
+            style={selectStyle}
+          />
+        </label>
+        <label style={dateLabelStyle}>
+          结束日期
+          <input
+            type="date"
+            aria-label="结束日期"
+            value={toDate}
+            min={fromDate || undefined}
+            onChange={(e) => {
+              setToDate(e.target.value);
+              setOffset(0);
+            }}
+            style={selectStyle}
+          />
+        </label>
         <select
           aria-label="本页分组方式"
           value={groupBy}
@@ -309,6 +342,12 @@ export function DocumentsPage() {
           共 {total} 份可见文档 · 本页 {items.length} 份
         </span>
       </div>
+
+      {(fromDate || toDate) && (
+        <p role="status" style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
+          已按文档时间筛选：只显示所选范围内的文档，没有时间的文档不显示。
+        </p>
+      )}
 
       {membership === 'unassigned' && workspaceId && (
         <DocumentOwnershipReview key={workspaceId + '/' + (scopeId ?? '')} ctx={boardCtx}
