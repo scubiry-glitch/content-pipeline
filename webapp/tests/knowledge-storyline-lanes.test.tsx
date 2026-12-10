@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
-import { LaneDimensionSwitch, StorylineLineLanes, buildLayout } from '../src/apps/knowledge/StorylineLineLanes';
+import { LaneDimensionSwitch, StorylineLineLanes, buildLayout, dotsNear } from '../src/apps/knowledge/StorylineLineLanes';
 import type { StorylineMemberItem } from '../src/apps/knowledge/storylinesModel';
 
 // 服务端只返回项目 / 相关方两类分组，且顺序固定：项目在前，相关方按名称在后
@@ -55,6 +55,16 @@ const texts = (node: any): string[] =>
     .findAll((n: any) => typeof n.type === 'string' && n.type === 'text')
     .flatMap((n: any) => (Array.isArray(n.children) ? n.children : []))
     .filter((c: unknown): c is string => typeof c === 'string');
+
+/** HTML 部分（悬停卡、详情面板）的全部文字，按渲染顺序 */
+const allText = (node: any): string[] => {
+  const out: string[] = [];
+  const walk = (n: any) => {
+    for (const c of n.children ?? []) typeof c === 'string' ? out.push(c) : walk(c);
+  };
+  walk(node);
+  return out;
+};
 
 describe('线泳道维度', () => {
   it('默认按证据类型分道，顺序与旧行为一致', () => {
@@ -145,6 +155,68 @@ describe('线泳道维度', () => {
     const titles = tree.root.findAll((n: any) => n.type === 'title').map((n: any) => n.children.join(''));
     expect(titles).toContain('问题一 · 2026-01-05 · 项目：保租房、相关方：南京城市更新');
     expect(titles).toContain('文档三 · 2026-04-05 · 相关方：阿里');
+  });
+
+  it('交互：悬停圆点即时显示事件卡（类型 · 日期 · 标题 · 分组）', () => {
+    let tree: any;
+    act(() => {
+      tree = create(<StorylineLineLanes label="测试线" members={members} laneBy="kind" />);
+    });
+    const hit = tree.root.find((n: any) => n.props['data-member'] === 'meeting_question:q1');
+    act(() => hit.props.onMouseEnter());
+    const card = tree.root.findByProps({ role: 'tooltip' });
+    const text = allText(card).join('');
+    expect(text).toContain('问题一');
+    expect(text).toContain('2026-01-05');
+    expect(text).toContain('项目：保租房');
+  });
+
+  it('交互：点击圆点在图下展开面板，同日重叠的点一并列出，详情按钮回调 onOpenNode', () => {
+    const sameDay: StorylineMemberItem[] = [
+      { kind: 'meeting_question', id: 'a', title: '甲问题', at: '2026-05-01T00:00:00.000Z' },
+      { kind: 'meeting_question', id: 'b', title: '乙问题', at: '2026-05-01T00:00:00.000Z' },
+      { kind: 'meeting_question', id: 'c', title: '丙问题', at: '2026-09-01T00:00:00.000Z' },
+    ];
+    const onOpenNode = vi.fn();
+    let tree: any;
+    act(() => {
+      tree = create(<StorylineLineLanes label="测试线" members={sameDay} onOpenNode={onOpenNode} />);
+    });
+    expect(tree.root.findAll((n: any) => n.props.role === 'region')).toHaveLength(0);
+    const hit = tree.root.find((n: any) => n.props['data-member'] === 'meeting_question:a');
+    act(() => hit.props.onClick());
+    const panel = tree.root.findByProps({ role: 'region' });
+    const text = allText(panel).join('|');
+    expect(text).toContain('甲问题');
+    expect(text).toContain('乙问题');
+    expect(text).not.toContain('丙问题');
+    expect(text).toContain('2 条');
+    const detailButtons = panel.findAll((n: any) => n.type === 'button' && n.props.children === '详情 →');
+    act(() => detailButtons[1].props.onClick());
+    expect(onOpenNode).toHaveBeenCalledWith('meeting_question', 'b');
+    act(() => panel.findByProps({ 'aria-label': '关闭' }).props.onClick());
+    expect(tree.root.findAll((n: any) => n.props.role === 'region')).toHaveLength(0);
+  });
+
+  it('交互：点击泳道名列出该道全部成员（按日期排），键盘回车同样可用', () => {
+    let tree: any;
+    act(() => {
+      tree = create(<StorylineLineLanes label="测试线" members={members} laneBy="kind" />);
+    });
+    const laneLabel = tree.root.find((n: any) => n.props['data-lane'] === 'document');
+    act(() => laneLabel.props.onKeyDown({ key: 'Enter', preventDefault: () => {} }));
+    const text = allText(tree.root.findByProps({ role: 'region' })).join('|');
+    expect(text).toContain('全部 2 条');
+    expect(text.indexOf('文档一')).toBeLessThan(text.indexOf('文档三'));
+    // 没传 onOpenNode 时不出现跳转按钮
+    expect(tree.root.findAll((n: any) => n.type === 'button' && n.props.children === '详情 →')).toHaveLength(0);
+  });
+
+  it('dotsNear：只收同一泳道里 x 相距不超过阈值的点', () => {
+    const m = (id: string) => ({ kind: 'document', id } as StorylineMemberItem);
+    const lane = { dots: [{ member: m('a'), x: 100, r: 5, undated: false }, { member: m('b'), x: 106, r: 5, undated: false }, { member: m('c'), x: 130, r: 5, undated: false }] };
+    expect(dotsNear(lane, 100).map((x) => x.id)).toEqual(['a', 'b']);
+    expect(dotsNear(lane, 130).map((x) => x.id)).toEqual(['c']);
   });
 
   it('维度切换器：两个按钮，点击回调新维度并标记按下态', () => {
