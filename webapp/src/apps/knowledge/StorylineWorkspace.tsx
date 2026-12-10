@@ -362,12 +362,14 @@ export function StorylineWorkspace() {
                 maxHeight: 'calc(100vh - 24px)',
               }
             : {
-                width: 264,
+                // 随视口收放：1280 宽约 240，宽屏最多 280，给右侧详情留足宽度
+                width: 'clamp(224px, 19vw, 280px)',
+                boxSizing: 'border-box',
                 flexShrink: 0,
                 border: `1px solid ${LINE_SOFT}`,
                 borderRadius: 8,
                 background: 'var(--kb-surface-2, var(--kb-bg, #FAF8F3))',
-                padding: '8px 6px',
+                padding: '10px 8px',
                 position: 'sticky',
                 top: 12,
                 maxHeight: 'calc(100vh - 24px)',
@@ -415,7 +417,7 @@ export function StorylineWorkspace() {
           </>
         ) : (
           <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
               <input
                 type="search"
                 value={filter}
@@ -547,7 +549,7 @@ export function StorylineWorkspace() {
               <span style={{ marginLeft: 'auto', fontSize: 11, color: INK3 }}>分析含 AI 综述与主张核查</span>
             </div>
             {detailTab === 'spine' && (
-              <section style={{ marginTop: 10 }}>
+              <div role="tabpanel" style={{ marginTop: 12 }}>
                 {spineDetail && (
                   <CausalSpine
                     detail={spineDetail}
@@ -559,10 +561,10 @@ export function StorylineWorkspace() {
                     onOpenStoryline={selectLine}
                   />
                 )}
-              </section>
+              </div>
             )}
             {detailTab === 'analysis' && (
-              <section style={{ marginTop: 10 }}>
+              <div role="tabpanel" style={{ marginTop: 12 }}>
                 <StorylineAnalysisPanel
                   richDetail={richDetail}
                   memberCount={card.memberCount}
@@ -571,12 +573,12 @@ export function StorylineWorkspace() {
                   generateNote={synthNote}
                   onGenerate={handleGenerateAnalysis}
                 />
-              </section>
+              </div>
             )}
 
             {/* 证据：tab 内容（原折叠升级） */}
             {detailTab === 'evidence' && (
-              <section style={{ marginTop: 10 }}>
+              <div role="tabpanel" style={{ marginTop: 12 }}>
                 <div style={{ marginBottom: 8, fontSize: 11, color: INK3 }}>
                   {`${undatedShown > 0 ? `${undatedShown} 份缺日期 · ` : ''}按时间排序，无日期在后${
                     foldedCount > 0 ? ` · 已折叠 ${foldedCount} 条重复或相似的成员` : ''
@@ -620,7 +622,7 @@ export function StorylineWorkspace() {
                     ))
                   )}
                 </div>
-              </section>
+              </div>
             )}
 
             <div style={{ marginTop: 12, fontSize: 11, color: INK3 }}>

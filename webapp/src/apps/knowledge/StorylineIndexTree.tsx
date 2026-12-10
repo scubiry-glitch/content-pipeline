@@ -22,8 +22,8 @@ export interface StorylineIndexTreeProps {
 
 /** 状态微标：新芽/活跃着色，稳定不着色（视觉降噪）。 */
 function statusDot(status: string): React.ReactNode {
-  const color = STATUS_COLOR[status];
-  if (!color) return null;
+  // 稳定线也占位（透明），保证同级线名左缘对齐
+  const color = STATUS_COLOR[status] ?? 'transparent';
   return (
     <span
       aria-hidden
@@ -57,15 +57,16 @@ function entryRow(
         alignItems: 'center',
         gap: 7,
         width: '100%',
-        padding: selected ? '4px 8px' : '3px 8px',
-        paddingRight: 8 + indent,
+        padding: '4px 8px',
+        paddingLeft: indent,
         border: 'none',
         borderLeft: selected ? '2px solid var(--kb-sage, #4F7A65)' : '2px solid transparent',
         borderRadius: 6,
         background: selected ? 'var(--kb-sage-soft, rgba(79,122,101,0.12))' : 'transparent',
         color: dim ? 'var(--kb-ink-2, #4A5561)' : 'var(--kb-ink, #1B242B)',
         font: 'inherit',
-        fontSize: dim ? 11.5 : 12,
+        fontSize: 12,
+        lineHeight: 1.45,
         fontWeight: selected ? 600 : 400,
         textAlign: 'left',
         cursor: 'pointer',
@@ -73,7 +74,7 @@ function entryRow(
       }}
     >
       {statusDot(entry.status)}
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.label}</span>
+      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.label}</span>
       <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 10, fontVariantNumeric: 'tabular-nums', color: 'var(--kb-ink-3, #6b7280)' }}>
         {entry.memberCount}
       </span>
@@ -93,7 +94,7 @@ export function StorylineIndexTree({ cards, selectedKey, onSelect }: StorylineIn
           key={group.subject}
           style={{
             marginBottom: 10,
-            ...(gi > 0 ? { borderTop: '1px dashed var(--kb-line, #DDD8CC)', paddingTop: 10 } : null),
+            ...(gi > 0 ? { borderTop: '1px solid var(--kb-line-soft, #EAE6DB)', paddingTop: 10 } : null),
           }}
         >
           {/* 主体行：衬线加重 + 计数胶囊，与线行拉开一级 */}
@@ -102,7 +103,7 @@ export function StorylineIndexTree({ cards, selectedKey, onSelect }: StorylineIn
               display: 'flex',
               alignItems: 'center',
               gap: 7,
-              padding: '3px 8px 6px',
+              padding: '4px 8px 6px',
             }}
           >
             <span
@@ -138,15 +139,14 @@ export function StorylineIndexTree({ cards, selectedKey, onSelect }: StorylineIn
               {group.directEntries.length + group.objectiveGroups.reduce((n, o) => n + o.entries.length, 0)} 线 · {group.total}
             </span>
           </div>
-          {group.directEntries.map((entry) => entryRow(entry, selectedKey, onSelect, 14))}
+          {group.directEntries.map((entry) => entryRow(entry, selectedKey, onSelect, 10))}
           {group.objectiveGroups.map((og) => (
             <div
               key={og.label}
               style={{
-                marginLeft: 12,
+                margin: '4px 0 2px 12px',
                 borderLeft: '1px solid var(--kb-line, #DDD8CC)',
                 paddingLeft: 6,
-                marginTop: 2,
               }}
             >
               <div
@@ -169,7 +169,7 @@ export function StorylineIndexTree({ cards, selectedKey, onSelect }: StorylineIn
                   {og.entries.length} · {og.entries.reduce((n, e) => n + e.memberCount, 0)}
                 </span>
               </div>
-              {og.entries.map((entry) => entryRow(entry, selectedKey, onSelect, 16))}
+              {og.entries.map((entry) => entryRow(entry, selectedKey, onSelect, 8))}
             </div>
           ))}
         </div>

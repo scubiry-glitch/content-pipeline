@@ -346,7 +346,8 @@
 
 /* ── Content Container ──────────────────────────────────────────── */
 .kb-content {
-  padding: 26px 32px 56px;
+  /* 左右 28px 与 .kb-topbar 对齐，面包屑和内容左缘在同一条线上 */
+  padding: 26px 28px 56px;
   max-width: 1400px;
   width: 100%;
   margin: 0 auto;
