@@ -31,6 +31,7 @@ const FILES = [
   '048-ceo-l4-incremental.sql',
   '049-confidentiality-and-egress-audit.sql',
   '019-reflection-workspace.sql',
+  '020-concern-topic-key.sql',
 ] as const;
 
 const CORE_FILES = new Set<string>(['048-ceo-l4-incremental.sql', '049-confidentiality-and-egress-audit.sql']);
