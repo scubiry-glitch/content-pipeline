@@ -207,6 +207,7 @@ type MemberScopeFields = {
   ownerName?: string;
   questionCategory?: string | null;
   questionStatus?: string | null;
+  signalType?: string | null;
 };
 export function mergeMemberDates<M extends { kind: string; id: string; at?: string | null } & MemberScopeFields>(
   members: readonly M[],
@@ -228,6 +229,8 @@ export function mergeMemberDates<M extends { kind: string; id: string; at?: stri
     if (!m.ownerName && r.ownerName) next.ownerName = r.ownerName;
     if (!m.questionCategory && r.questionCategory) next.questionCategory = r.questionCategory;
     if (!m.questionStatus && r.questionStatus) next.questionStatus = r.questionStatus;
+    // 线详情的轻量列表不带信号子类型：不补的话泳道认不出决议 / 承诺，全落进「认识」
+    if (!m.signalType && r.signalType) next.signalType = r.signalType;
     return next;
   });
 }

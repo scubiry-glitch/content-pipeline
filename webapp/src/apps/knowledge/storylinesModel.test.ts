@@ -106,6 +106,20 @@ describe('mergeMemberDates', () => {
     expect([merged[0].questionCategory, merged[0].questionStatus]).toEqual(['strategic', 'open']);
     expect([merged[1].questionCategory, merged[1].questionStatus]).toEqual(['governance', 'resolved']);
   });
+
+  it('补齐会议信号的子类型（轻量列表不带），不覆盖已有值', () => {
+    const merged = mergeMemberDates(
+      [
+        { kind: 'meeting_signal', id: 's-1', at: null },
+        { kind: 'meeting_signal', id: 's-2', at: null, signalType: 'tension' },
+      ],
+      [
+        { kind: 'meeting_signal', id: 's-1', at: null, signalType: 'decision' },
+        { kind: 'meeting_signal', id: 's-2', at: null, signalType: 'judgment' },
+      ],
+    );
+    expect(merged.map((m) => m.signalType)).toEqual(['decision', 'tension']);
+  });
 });
 
 describe('parseObjectiveLabel', () => {
