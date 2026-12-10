@@ -14,6 +14,20 @@ interface ImportOptions {
   /** 目的工作区 slug；不给时用 archiveWorkspaces 的默认映射。CLI 从文档归档设置（P6.2）读取 */
   workspaceSlug?: string;
   secretReasons?: readonly string[];
+  /** P6.3 自动发布：低于这个信号层级的不导入（计入 belowTier），不给则全部导入 */
+  minSignalTier?: 'low' | 'medium' | 'high';
+  /** 预演时列出每份文件的去向，供人工确认 */
+  listItems?: boolean;
+}
+
+const TIER_RANK = { low: 0, medium: 1, mid: 1, high: 2 } as const;
+export interface ImportItem {
+  rawId: string;
+  title: string;
+  path: string;
+  tier: string;
+  confidentiality?: string;
+  action: 'new' | 'refresh' | 'duplicate' | 'held' | 'belowTier' | 'failed';
 }
 
 type Target = { id: string; file: string; text?: string };
@@ -73,7 +87,13 @@ export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
   const fingerprint = createHash('sha256');
   fingerprint.update(JSON.stringify([domain, workspaceId]));
   const stats = { domain, workspace: slug, workspaceExists: !!workspaceId, created: 0,
-    duplicates: 0, refreshed: 0, held: 0, failed: 0, errors: [] as { id: string; reason: string }[] };
+    duplicates: 0, refreshed: 0, held: 0, belowTier: 0, failed: 0, errors: [] as { id: string; reason: string }[] };
+  const items: ImportItem[] = [];
+  const note = (row: ArchiveRecord, action: ImportItem['action'], confidentiality?: string) => {
+    if (options.listItems) items.push({ rawId: row.id, title: row.title, path: `${row.source_channel}/${row.source_path}`,
+      tier: row.signal_tier, confidentiality, action });
+  };
+  const minRank = options.minSignalTier ? TIER_RANK[options.minSignalTier] : 0;
   const useLedger = hasLedger && !!workspaceId;
   const join = useLedger ? 'LEFT JOIN content_archive_imports i ON i.workspace_id=$5 AND i.raw_id=r.id' : '';
   const changed = useLedger ? 'AND (i.raw_id IS NULL OR i.source_updated_at < r.updated_at)' : '';
@@ -97,6 +117,13 @@ export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
       if (held.has(row.sha256)) {
         fingerprint.update('held');
         stats.held++;
+        note(row, 'held');
+        continue;
+      }
+      if ((TIER_RANK[row.signal_tier] ?? 0) < minRank) {
+        fingerprint.update('belowTier');
+        stats.belowTier++;
+        note(row, 'belowTier');
         continue;
       }
       let doc: ReturnType<typeof archiveDocument>;
@@ -106,6 +133,7 @@ export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
         fingerprint.update('failed');
         stats.failed++;
         stats.errors.push({ id: row.id, reason: (err as Error).message });
+        note(row, 'failed');
         continue;
       }
       const existing = files.get(row.sha256) ?? texts.get(row.text_sha256);
@@ -113,6 +141,7 @@ export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
       const created = id === doc.id;
       fingerprint.update(created ? 'new' : row.previous ? 'refresh' : 'duplicate');
       if (apply && workspaceId) await recordImport(db, workspaceId, row, doc, id, created);
+      note(row, created ? 'new' : row.previous ? 'refresh' : 'duplicate', doc.confidentiality);
       if (created) stats.created++;
       else if (row.previous) stats.refreshed++;
       else stats.duplicates++;
@@ -123,11 +152,12 @@ export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
     since = last.updated_at;
     afterId = last.id;
   }
-  return { ...stats, fingerprint: fingerprint.digest('hex') };
+  return { ...stats, fingerprint: fingerprint.digest('hex'), ...(options.listItems ? { items } : {}) };
 }
 
 /** Operational apply owns the commit boundary, including the operator's preview fingerprint check. */
-export async function applyArchiveImport(ws: string, options: Omit<ImportOptions, 'apply'>, expected?: string) {
+/** allowFailed：自动发布（P6.3）时个别文件校验失败只记数，不让整批卡住；人工导入保持整批回滚。 */
+export async function applyArchiveImport(ws: string, options: Omit<ImportOptions, 'apply'>, expected?: string, allowFailed = false) {
   return recordRun(
     ws,
     'archive_import',
@@ -140,9 +170,9 @@ export async function applyArchiveImport(ws: string, options: Omit<ImportOptions
         if (!target.rowCount) throw Error('归档目标工作区已变更');
         const stats = await runArchiveImport(db, { ...options, apply: true });
         if (expected && stats.fingerprint !== expected) throw Error('当前批次与已确认的预演不同，整批回滚');
-        if (stats.failed) throw Error('归档校验失败，整批回滚: ' + JSON.stringify(stats.errors));
+        if (stats.failed && !allowFailed) throw Error('归档校验失败，整批回滚: ' + JSON.stringify(stats.errors));
         return stats;
       }),
-    ({ created, duplicates, refreshed, held }) => ({ created, duplicates, refreshed, held }),
+    ({ created, duplicates, refreshed, held, belowTier, failed }) => ({ created, duplicates, refreshed, held, belowTier, failed }),
   );
 }

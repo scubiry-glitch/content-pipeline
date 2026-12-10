@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ADR-006 P6.3：archive_raw_records → 知识库，每 30 分钟一次。
+     设置里「自动发布」关闭时 --scheduled 直接跳过，所以装上也不会动库，打开开关才生效。
+     安装：cp 到 ~/Library/LaunchAgents/ 后 launchctl bootstrap gui/$(id -u) <plist>。 -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.contentpipeline.archive-publish-auto</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/oz/.local/node/bin/node</string>
+    <string>--no-warnings</string>
+    <string>--env-file=/Users/oz/website/content-pipeline/api/.env</string>
+    <string>--import</string>
+    <string>tsx</string>
+    <string>src/scripts/archive-publish-auto.ts</string>
+    <string>--apply</string>
+    <string>--scheduled</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/oz/website/content-pipeline/api</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/Users/oz/.local/node/bin:/Users/oz/.local/bin:/usr/bin:/bin</string></dict>
+  <key>StartInterval</key><integer>1800</integer>
+  <key>RunAtLoad</key><false/>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardOutPath</key><string>/Users/oz/Library/Application Support/content-pipeline/archive-ingest/publish.log</string>
+  <key>StandardErrorPath</key><string>/Users/oz/Library/Application Support/content-pipeline/archive-ingest/publish.err</string>
+</dict>
+</plist>

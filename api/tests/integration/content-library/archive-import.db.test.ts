@@ -35,6 +35,10 @@ it('真实 PostgreSQL 验证水位、跨页同文去重、会议暂缓、工作�
     const preview = await runArchiveImport(db, { ...options, apply: false });
     expect(preview).toMatchObject({ created: 1, duplicates: 1, held: 1, failed: 0 });
     expect((await db.query('SELECT count(*)::int n FROM assets')).rows[0].n).toBe(0);
+    // P6.3：样本都是 mid；门槛设为 high 时暂缓优先计数，其余记为 belowTier，逐份清单给出去向
+    const strict = await runArchiveImport(db, { ...options, apply: false, minSignalTier: 'high', listItems: true });
+    expect(strict).toMatchObject({ created: 0, duplicates: 0, held: 1, belowTier: 2 });
+    expect(strict.items?.map((i) => i.action).sort()).toEqual(['belowTier', 'belowTier', 'held']);
     const first = await runArchiveImport(db, { ...options, apply: true });
     expect(first).toEqual(preview);
     const [asset] = (await db.query('SELECT * FROM assets')).rows;
