@@ -39,6 +39,33 @@ describe('issueCard 结构化卡片', () => {
     expect(joined).toContain('另有 2 项候选继续观察');
     expect(joined).toContain('入选 2 题');
     expect(joined).toContain('密级：内部');
+    // 标题内容化：日期 + 本期摘要，且永不含 workspace UUID
+    expect(card.card.header.title.content).toContain('入选 2 题：通知存款退场／理财自律准则');
+    expect(card.card.header.title.content).not.toContain('ws-1');
+  });
+
+  it('空期选题单：标题带空窗摘要，正文列观察池前 5 条附理由', () => {
+    const rejected = [
+      { title: '央行存贷款利率管理规定', reason: '所引材料均不晚于末次避让决定，继续观察' },
+      { title: '消费贷财政贴息收官', reason: '同机制续题需新事实，本期无新增' },
+      { title: '现金管理类理财自律准则', reason: '已入选 history，同机制不再重复出题' },
+      { title: 'RBA 支付系统监管', reason: '澳大利亚支付监管，与本行无关' },
+      { title: 'Basel 流动性原则修订', reason: '国际监管咨询，非本区零售范围' },
+      { title: '信用卡授信收紧', reason: '无本行数据，T2/T3 不足' },
+    ];
+    const card = issueCard(runOf('topics', { topics: [], rejected }), '99wiki') as any;
+    expect(card.card.header.title.content).toContain('空窗 · 观察 6 项');
+    const joined = JSON.stringify(card.card.elements);
+    expect(joined).toContain('本期无满足门控的新题');
+    expect(joined).toContain('央行存贷款利率管理规定');
+    expect(joined).toContain('所引材料均不晚于末次避让决定');
+    expect(joined).toContain('其余 1 项详见 PDF 附页');
+  });
+
+  it('workspaceName 缺失时标题用「本期选题单」兖底，绝不出 UUID', () => {
+    const card = issueCard(runOf('topics', { topics: [], rejected: [{ title: 'x' }] }), null) as any;
+    expect(card.card.header.title.content).toContain('本期选题单');
+    expect(card.card.header.title.content).not.toContain('ws-1');
   });
 
   it('日报：蓝色头部、关键数双栏、栏目分块、启示编号', () => {
