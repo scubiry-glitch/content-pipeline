@@ -213,6 +213,41 @@
   box-shadow: var(--kb-shadow-sm);
 }
 
+/* 树形索引的线行（故事线索引等）：所有行统一深色、500 字重，状态只用前面的圆点表达；
+   悬停给浅底，选中 = 浅绿底 + 左竖条 + 600。用 .kb-content 前缀压过 .kb-content button 的全局默认 */
+.kb-content .kb-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--kb-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.kb-content .kb-tree-row:hover {
+  background: var(--kb-surface-hover);
+}
+
+.kb-content .kb-tree-row[aria-current="true"] {
+  background: var(--kb-sage-soft);
+  box-shadow: inset 2px 0 0 var(--kb-sage);
+  font-weight: 600;
+}
+
+.kb-content .kb-tree-row:focus-visible {
+  outline: 2px solid var(--kb-sage);
+  outline-offset: -2px;
+}
+
 .kb-nav-icon {
   font-size: 14px;
   width: 18px;

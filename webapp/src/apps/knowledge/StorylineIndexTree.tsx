@@ -1,6 +1,7 @@
 // webapp/src/apps/knowledge/StorylineIndexTree.tsx
 // 故事线工作区 · 左栏紧凑索引（图谱树的导航形态）：主体 → 目标组 → 线（ADR-006 A3.4）
 // 层次语言：主体强调行（衬线+计数胶囊）→ O 组导轨线（indigo 胶囊）→ 线行（缩进+选中左竖条）
+// 线行样式在 knowledge-studio.css 的 .kb-tree-row：所有行同一字重与颜色，状态只看圆点，选中靠底色+左竖条
 import { buildStorylineIndex, type StorylineIndexEntry } from './storylinesModel';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -44,7 +45,6 @@ function entryRow(
   onSelect: (key: string) => void,
   indent: number,
 ): React.ReactNode {
-  const dim = entry.status === 'stable';
   const selected = entry.key === selectedKey;
   return (
     <button
@@ -52,30 +52,12 @@ function entryRow(
       type="button"
       onClick={() => onSelect(entry.key)}
       aria-current={selected ? 'true' : undefined}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 7,
-        width: '100%',
-        padding: '4px 8px',
-        paddingLeft: indent,
-        border: 'none',
-        borderLeft: selected ? '2px solid var(--kb-sage, #4F7A65)' : '2px solid transparent',
-        borderRadius: 6,
-        background: selected ? 'var(--kb-sage-soft, rgba(79,122,101,0.12))' : 'transparent',
-        color: dim ? 'var(--kb-ink-2, #4A5561)' : 'var(--kb-ink, #1B242B)',
-        font: 'inherit',
-        fontSize: 12,
-        lineHeight: 1.45,
-        fontWeight: selected ? 600 : 400,
-        textAlign: 'left',
-        cursor: 'pointer',
-        opacity: dim ? 0.72 : 1,
-      }}
+      className="kb-tree-row"
+      style={{ paddingLeft: indent }}
     >
       {statusDot(entry.status)}
       <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.label}</span>
-      <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 10, fontVariantNumeric: 'tabular-nums', color: 'var(--kb-ink-3, #6b7280)' }}>
+      <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 10.5, fontWeight: 400, fontVariantNumeric: 'tabular-nums', color: 'var(--kb-ink-3, #6b7280)' }}>
         {entry.memberCount}
       </span>
     </button>
@@ -139,7 +121,7 @@ export function StorylineIndexTree({ cards, selectedKey, onSelect }: StorylineIn
               {group.directEntries.length + group.objectiveGroups.reduce((n, o) => n + o.entries.length, 0)} 线 · {group.total}
             </span>
           </div>
-          {group.directEntries.map((entry) => entryRow(entry, selectedKey, onSelect, 10))}
+          {group.directEntries.map((entry) => entryRow(entry, selectedKey, onSelect, 12))}
           {group.objectiveGroups.map((og) => (
             <div
               key={og.label}
@@ -169,7 +151,7 @@ export function StorylineIndexTree({ cards, selectedKey, onSelect }: StorylineIn
                   {og.entries.length} · {og.entries.reduce((n, e) => n + e.memberCount, 0)}
                 </span>
               </div>
-              {og.entries.map((entry) => entryRow(entry, selectedKey, onSelect, 8))}
+              {og.entries.map((entry) => entryRow(entry, selectedKey, onSelect, 10))}
             </div>
           ))}
         </div>
