@@ -22,6 +22,7 @@ import {
   createConcern,
   updateConcernStatus,
 } from './service.js';
+import { getBoardroomHeader } from './header.js';
 import { listAnnotations, generateAnnotation } from './annotations-service.js';
 import { getLatestConsistency } from './consistencyRun.js';
 import { getOnePager, getArchives } from '../compass/service.js';
@@ -55,6 +56,14 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const scopeIds = parseScopeIds((request.query ?? {}) as Record<string, unknown>);
       return getBoardroomDashboard(engine.deps, wsId, scopeIds);
+    });
+
+    // 页头只显示「前瞻占比」；单独一条查询，不再顺带算计数/分组/承诺（G-B5）
+    fastify.get('/header', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      const scopeIds = parseScopeIds((request.query ?? {}) as Record<string, unknown>);
+      const header = await getBoardroomHeader(engine.deps, wsId, scopeIds);
+      return { ...header, meta: signatureViewMeta(header) };
     });
 
     // 口径一致性审查（房间标志 AI 功能 P5-5）：读最新审查；POST 入队重审

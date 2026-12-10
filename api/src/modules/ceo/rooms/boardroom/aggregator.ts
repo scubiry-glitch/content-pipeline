@@ -10,9 +10,22 @@ export async function computeForwardPct(
   workspaceId: string | null,
   scopeIds?: string[],
 ): Promise<number> {
+  const detail = await computeForwardPctDetail(deps, workspaceId, scopeIds);
+  return detail.pct ?? 0;
+}
+
+/**
+ * 与 computeForwardPct 同一条查询，但把「没有简报」与「有简报但没前瞻章节」
+ * 分开返回：前者 pct = null（无基线），后者 pct = 0（真的全是回顾）。
+ */
+export async function computeForwardPctDetail(
+  deps: CeoEngineDeps,
+  workspaceId: string | null,
+  scopeIds?: string[],
+): Promise<{ hasBrief: boolean; pct: number | null; updatedAt: string | null }> {
   // 取最新 brief，看 toc jsonb 里 future_tagged 章节占比
   const r = await deps.db.query(
-    `SELECT toc, page_count
+    `SELECT toc, page_count, updated_at
        FROM ceo_briefs
       WHERE ($1::uuid[] IS NULL OR scope_id = ANY($1::uuid[]))
         AND status IN ('draft','sent')
@@ -21,9 +34,10 @@ export async function computeForwardPct(
       LIMIT 1`,
     [scopeIds ?? null, workspaceId],
   );
-  if (r.rows.length === 0) return 0;
+  if (r.rows.length === 0) return { hasBrief: false, pct: null, updatedAt: null };
+  const updatedAt = r.rows[0].updated_at ? new Date(r.rows[0].updated_at).toISOString() : null;
   const toc = r.rows[0].toc;
-  if (!Array.isArray(toc) || toc.length === 0) return 0;
+  if (!Array.isArray(toc) || toc.length === 0) return { hasBrief: true, pct: null, updatedAt };
 
   // 章节范围语义：'p.5-7' → 3 页；future_tagged 标记前瞻章节
   let totalPages = 0;
@@ -36,6 +50,6 @@ export async function computeForwardPct(
     totalPages += pages;
     if (sec.future_tagged === true) futurePages += pages;
   }
-  if (totalPages === 0) return 0;
-  return Number((futurePages / totalPages).toFixed(3));
+  if (totalPages === 0) return { hasBrief: true, pct: null, updatedAt };
+  return { hasBrief: true, pct: Number((futurePages / totalPages).toFixed(3)), updatedAt };
 }
