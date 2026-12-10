@@ -9,6 +9,7 @@ import {
   consistencyMemberHash,
   parseConsistencyLlm,
   type BriefSummary,
+  type ClosedIssueItem,
   type ConsistencyAudit,
   type ConsistencyFacts,
 } from './consistency.js';
@@ -25,7 +26,7 @@ function extractTocTitles(toc: unknown): string[] {
 }
 
 export async function collectConsistencyFacts(db: Db, workspaceId: string): Promise<ConsistencyFacts> {
-  const [briefRes, supRes, recRes, conRes, lateRes] = await Promise.all([
+  const [briefRes, supRes, recRes, conRes, lateRes, doneRes] = await Promise.all([
     db.query(
       `SELECT id::text, board_session, version, toc, COALESCE(generated_at, updated_at) AS dt
          FROM ceo_briefs
@@ -41,6 +42,8 @@ export async function collectConsistencyFacts(db: Db, workspaceId: string): Prom
          JOIN v_mn_meeting m ON m.id::text = d.meeting_id::text
          LEFT JOIN v_decision_lineage d2 ON d2.id = d.superseded_by
         WHERE ${businessMeeting('m')} AND d.workspace_id = $1::uuid AND (d.is_current IS FALSE OR d.superseded_by IS NOT NULL)
+          -- 90 天窗：只按 LIMIT 12 取会把多少年前的改口都翻出来当 high（G-B10-2）
+          AND m.meeting_date > NOW() - INTERVAL '90 days'
         ORDER BY m.meeting_date DESC LIMIT 12`,
       [workspaceId],
     ),
@@ -56,9 +59,13 @@ export async function collectConsistencyFacts(db: Db, workspaceId: string): Prom
     ),
     db.query(
       `SELECT c.id::text, c.topic, c.raised_count, c.raised_at,
+              c.source_meeting_id::text AS source_meeting_id,
+              COALESCE(sm.title, '') AS source_meeting_title,
+              sm.meeting_date AS source_meeting_date,
               d.name AS director_name, COALESCE(d.role, '董事') AS role
          FROM ceo_director_concerns c
          JOIN ceo_directors d ON d.id = c.director_id AND d.workspace_id = c.workspace_id
+         LEFT JOIN v_mn_meeting sm ON sm.id::text = c.source_meeting_id::text
         WHERE c.workspace_id = $1::uuid
           AND c.status = 'pending'
           AND c.raised_count >= 2
@@ -72,8 +79,21 @@ export async function collectConsistencyFacts(db: Db, workspaceId: string): Prom
               c.meeting_id::text AS meeting_id, COALESCE(m.title, '') AS meeting_title, m.meeting_date
          FROM v_commitment_ledger c
          LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
-        WHERE ${businessMeeting('m')} AND c.workspace_id = $1::uuid AND c.status IN ('late', 'at_risk')
+        -- 只认真正逾期的：at_risk 是「可能延期」，把它算进「已逾期」会让
+        -- 每份材料都顶着一条不实的 high（G-B10-3）
+        WHERE ${businessMeeting('m')} AND c.workspace_id = $1::uuid AND c.status = 'late'
         ORDER BY c.overdue_days DESC NULLS LAST LIMIT 10`,
+      [workspaceId],
+    ),
+    // 规划台近 14 天办了的事：规则层要拿它压掉已闭环的悬案（G-B10-6）
+    db.query(
+      `SELECT source_key, title, next_step
+         FROM ceo_planning_items
+        WHERE workspace_id = $1::uuid
+          AND state = 'done'
+          AND updated_at > NOW() - INTERVAL '14 days'
+        ORDER BY updated_at DESC
+        LIMIT 20`,
       [workspaceId],
     ),
   ]);
@@ -103,12 +123,20 @@ export async function collectConsistencyFacts(db: Db, workspaceId: string): Prom
     repeatedConcerns: conRes.rows.map((r) => ({
       id: r.id, directorName: String(r.director_name), role: String(r.role),
       topic: String(r.topic ?? ''), raisedCount: Number(r.raised_count ?? 1), raisedAt: day(r.raised_at),
+      sourceMeetingId: r.source_meeting_id ?? null,
+      sourceMeetingTitle: r.source_meeting_title ? String(r.source_meeting_title) : null,
+      sourceMeetingDate: r.source_meeting_date ? day(r.source_meeting_date) : null,
     })),
     lateCommitments: lateRes.rows.map((r) => ({
       id: r.id, text: String(r.text ?? ''), ownerName: String(r.owner_name),
       overdueDays: Number(r.overdue_days ?? 0), meetingId: r.meeting_id ?? null,
       meetingTitle: String(r.meeting_title ?? ''), meetingDate: day(r.meeting_date),
     })),
+    closedIssues: doneRes.rows.map((r): ClosedIssueItem => ({
+      sourceKey: String(r.source_key ?? ''),
+      title: String(r.title ?? ''),
+      nextStep: r.next_step ? String(r.next_step) : null,
+    })).filter((c) => c.sourceKey && c.title),
   };
 }
 
@@ -118,7 +146,7 @@ const CONSISTENCY_SYSTEM = `你是一位极其挑剔的董事会秘书与反方�
 2. 列出恰好 3 处「上次说的/董事听到的」与「现在真实进展/决策」对不上的地方（mismatches，严格 3 条；每条 topic ≤14 字、saidBefore ≤45 字、realityNow ≤45 字）
 3. 预测董事会上最可能被当场追问的那一句话（toughestSentence：director 人名 + quote ≤60 字）
 4. 提恰好 3 个 CEO 上会前必须先回答自己的尖锐问题（questions，严格 3 条；只提问，不给建议；严格引用给定事实，不编造）。
-只输出紧凑合法 JSON：{"headline":"...","mismatches":[{"topic":"...","saidBefore":"...","realityNow":"..."}],"toughestSentence":{"director":"...","quote":"..."},"questions":[{"q":"...","finding":"repeated_unanswered_concerns|decision_reversal|brief_coverage_drift|overdue_commitments_exposure"}]}`;
+只输出紧凑合法 JSON：{"headline":"...","mismatches":[{"topic":"...","saidBefore":"...","realityNow":"..."}],"toughestSentence":{"director":"...","quote":"..."},"questions":[{"q":"...","finding":"repeated_unanswered_concerns|decision_reversal|overdue_commitments_exposure"}]}`;
 
 export interface ConsistencyResult extends ConsistencyAudit {
   headline: string | null;
@@ -158,22 +186,12 @@ export async function runConsistencyCheck(
   let degraded = false;
 
   if (deps.llm?.isAvailable()) {
-    let resolvedInPlanning: string[] = [];
-    try {
-      const doneRes = await deps.db.query(
-        `SELECT title, next_step
-           FROM ceo_planning_items
-          WHERE workspace_id = $1::uuid
-            AND state = 'done'
-            AND updated_at > NOW() - INTERVAL '14 days'
-          ORDER BY updated_at DESC
-          LIMIT 8`,
-        [args.workspaceId],
-      );
-      resolvedInPlanning = doneRes.rows.map((r: any) =>
-        `${String(r.title ?? '')}${r.next_step ? `（${String(r.next_step).slice(0, 60)}）` : ''}`.trim(),
-      ).filter(Boolean);
-    } catch { /* ignore */ }
+    // 已办结事项现在由 collectConsistencyFacts 一次读进来（规则层也用同一份），
+    // 这里只是把它渲染成给模型的提示，不再重复查库
+    const resolvedInPlanning: string[] = (facts.closedIssues ?? [])
+      .slice(0, 8)
+      .map((c) => `${c.title}${c.nextStep ? `（${c.nextStep.slice(0, 60)}）` : ''}`.trim())
+      .filter(Boolean);
 
     try {
       const prompt = JSON.stringify({

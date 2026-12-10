@@ -589,31 +589,27 @@ export async function handleBoardroomBriefToc(deps: CeoEngineDeps, run: PromptRu
   };
 }
 
-/** boardroom-promises → ceo_board_promises (CEO 主动承诺) */
-export async function handleBoardroomPromises(deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
-  const def = PROMPTS['boardroom-promises'];
-  const ctx = await loadPromptCtx(deps.db, { scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id });
-  if (!ctx.brief) return { ok: false, error: '无 draft brief — board_promises 必须挂 brief' };
-  const r = await invokeAndValidate(deps, def, ctx, run.id);
-  if (!r.ok) return { ok: false, error: r.error };
-  const inserted: string[] = [];
-  for (const p of r.out.promises) {
-    const ins = await deps.db.query(
-      // G4.3 批注层：source_decision_id = LLM 引用的 mn 决策（MDxx 标签映射回 UUID）；
-      // 没引用或引用不认识时保留旧的 generated:<run> 占位；来源 run 另记 generated_run_id
-      `INSERT INTO ceo_board_promises
-         (brief_id, what, owner, due_at, status, source_decision_id, workspace_id, generated_run_id)
-       VALUES ($1::uuid, $2, $3, $4::date, $5, $6, $7::uuid, $8::uuid)
-       RETURNING id::text`,
-      [
-        ctx.brief.id, p.what, p.owner, p.due_at, p.status ?? 'in_progress',
-        resolveDecisionRef(ctx, p.source_decision_ref) ?? `generated:${run.id}`,
-        run.workspace_id, run.id,
-      ],
-    );
-    inserted.push(String(ins.rows[0]?.id));
-  }
-  return { ok: true, result: { mode: 'llm', count: inserted.length, briefId: ctx.brief.id } };
+/**
+ * boardroom-promises → 已停用（deprecated，G-B10）
+ *
+ * 以前这条会把模型凭空写出的「CEO 主动承诺」插进 ceo_board_promises，
+ * 于是董事会厅出现两套承诺口径：账本（v_commitment_ledger）里有人在跟的
+ * 进度，和这张表里漂亮但没人跟的承诺。G-B3 已把它从新鲜度来源摘掉，
+ * 这里把写入路径也停掉：不调模型、不写库、显式告知调用方原因。
+ *
+ * 不删表：删数据要单独确认。不删 PROMPTS 注册：历史 run 记录仍引用它。
+ */
+export async function handleBoardroomPromises(_deps: CeoEngineDeps, run: PromptRunRow): Promise<HandlerResult> {
+  return {
+    ok: true,
+    result: {
+      skipped: true,
+      reason: 'deprecated',
+      message:
+        'boardroom-promises 已停用：承诺的单一出处是 v_commitment_ledger，不再向 ceo_board_promises 写入。',
+      runId: run.id,
+    },
+  };
 }
 
 /** war-room-formation → ceo_formation_snapshots */

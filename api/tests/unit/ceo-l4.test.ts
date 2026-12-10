@@ -5,8 +5,9 @@
  *   v_risk_heat / v_person_reliability / v_entity_dossier（scope 用 scope_ids &&，无 scope 按 workspace），
  *   决策 / 假设带短标签 MD01 / MA01，供 LLM 引用后由代码映射回 mn UUID
  * - renderL3Context：按 axis 只渲染该生成项需要的 L3 片段
- * - boardroom-promises：source_decision_ref → ceo_board_promises.source_decision_id = 真实 mn 决策 id，
- *   generated_run_id 记来源 run；ceo-decisions-capture：linked_mn_decision_ref → linked_mn_decision_id
+ * - boardroom-promises：G-B10 起已停用（承诺单一出处为 v_commitment_ledger），
+ *   handler 不调模型、不写 ceo_board_promises，显式返回 deprecated；
+ *   ceo-decisions-capture：linked_mn_decision_ref → linked_mn_decision_id
  * - L4 dirty：节点类型 → 房间 → 生成项；relation.changed 传播结束时写 ceo_l4_dirty；
  *   生成项成功跑完后清掉本 axis 的 dirty（只清开跑前标的）
  */
@@ -209,32 +210,19 @@ describe('CEO 批注层 · 真实 mn id', () => {
     return undefined;
   }
 
-  it('boardroom-promises：source_decision_ref → source_decision_id（mn UUID）+ generated_run_id；成功后清本 axis dirty', async () => {
+  it('boardroom-promises 已停用：不调模型、不写库、显式告知，dirty 仍会被清', async () => {
     const { db, calls } = makeDb(respond);
-    const base = { what: '每月披露 3 个城市的单房成本与毛利率指标', owner: '陈汀', status: 'in_progress', linked_concern_topic: null, rationale: '董事反复追问三城试点的成本口径，需要以月度数据公开回应这一关切' };
-    const llm = llmOut({
-      promises: [
-        { ...base, due_at: soon, source_decision_ref: 'MD01' },
-        { ...base, due_at: laterStr, source_decision_ref: 'MD99' },
-        { ...base, due_at: soon },
-      ],
-    });
+    const llm = llmOut({ promises: [] });
     const res = await handleCeoRun({ db, llm } as any, {
       id: RUN, axis: 'boardroom-promises', scope_kind: 'project', scope_id: SCOPE, workspace_id: WS, metadata: {},
     } as any);
     expect(res.ok, res.error).toBe(true);
-    const ins = calls.filter((c) => /INSERT INTO ceo_board_promises/.test(c.sql));
-    expect(ins).toHaveLength(3);
-    expect(ins[0].sql).toMatch(/generated_run_id/);
-    expect(ins[0].params).toContain(D1);
-    expect(ins[0].params).toContain(RUN);
-    // 未知 / 缺失标签：保留旧的 generated:<run> 占位，不编造 id
-    expect(ins[1].params).toContain(`generated:${RUN}`);
-    expect(ins[2].params).toContain(`generated:${RUN}`);
-    // prompt 里带了 L3 片段
-    const prompt = (llm.invoke.mock.calls[0] as any)[0].prompt as string;
-    expect(prompt).toContain('[MD01]');
-    // 成功后清 dirty
+    // 不再向 ceo_board_promises 写入（两套承诺口径的根源）
+    expect(calls.filter((c) => /INSERT INTO ceo_board_promises/.test(c.sql))).toHaveLength(0);
+    // 也不该为了写一行没人跟的承诺去调模型
+    expect(llm.invoke).not.toHaveBeenCalled();
+    expect(JSON.stringify(res)).toMatch(/deprecated/);
+    // 停用不等于卡住：跑完后本 axis 的 dirty 仍然要清掉
     const clr = calls.find((c) => /UPDATE ceo_l4_dirty/.test(c.sql));
     expect(clr?.params[2]).toBe('boardroom-promises');
   });
