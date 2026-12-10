@@ -18,7 +18,7 @@ import { CausalSpine } from './CausalSpine';
 import { StorylineIndexTree } from './StorylineIndexTree';
 import { LaneDimensionSwitch, StorylineLineLanes, type LaneDimension } from './StorylineLineLanes';
 import { StorylineAnalysisPanel } from './StorylineAnalysisPanel';
-import { tidyStorylineMembers } from './storylineMembers';
+import { mergeNote, tidyStorylineMembers } from './storylineMembers';
 import type { StorylineSynthesisView } from './storylinesModel';
 import {
   mergeMemberDates,
@@ -551,6 +551,7 @@ export function StorylineWorkspace() {
                 {spineDetail && (
                   <CausalSpine
                     detail={spineDetail}
+                    displayMembers={shownMembers}
                     edges={unifiedEdges}
                     stages={unifiedStages}
                     richDetail={richDetail}
@@ -578,7 +579,7 @@ export function StorylineWorkspace() {
               <section style={{ marginTop: 10 }}>
                 <div style={{ marginBottom: 8, fontSize: 11, color: INK3 }}>
                   {`${undatedShown > 0 ? `${undatedShown} 份缺日期 · ` : ''}按时间排序，无日期在后${
-                    foldedCount > 0 ? ` · 已折叠 ${foldedCount} 条重复或相似问法的成员` : ''
+                    foldedCount > 0 ? ` · 已折叠 ${foldedCount} 条重复或相似的成员` : ''
                   }`}
                 </div>
                 <div style={{ maxHeight: 460, overflowY: 'auto', fontSize: 12.5 }}>
@@ -609,12 +610,8 @@ export function StorylineWorkspace() {
                         >
                           {m.title}
                         </a>
-                        {m.merged && (m.merged.duplicates > 0 || m.merged.similar > 0) ? (
-                          <span style={{ flexShrink: 0, fontSize: 10.5, color: INK3 }}>
-                            {m.merged.duplicates > 0 ? `折叠 ${m.merged.duplicates} 条重复` : ''}
-                            {m.merged.duplicates > 0 && m.merged.similar > 0 ? '、' : ''}
-                            {m.merged.similar > 0 ? `${m.merged.similar} 种相似问法` : ''}
-                          </span>
+                        {mergeNote(m) ? (
+                          <span style={{ flexShrink: 0, fontSize: 10.5, color: INK3 }}>{mergeNote(m)}</span>
                         ) : null}
                         <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 10.5, color: INK3 }}>
                           {sourceKindLabel(m.kind, m.signalType)}

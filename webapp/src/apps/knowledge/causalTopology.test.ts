@@ -188,6 +188,29 @@ describe('CausalSpine 渲染档位', () => {
     expect(html).toContain('按时间演进（2 条）');
   });
 
+  it('按时间演进：传入折叠后的成员时只列代表成员，标题注明折叠条数，行内显示折叠说明', () => {
+    const all = [
+      { kind: 'meeting_signal', id: 'd1', title: '决议甲', at: '2026-11-01T00:00:00Z' },
+      { kind: 'meeting_signal', id: 'c1', title: '承诺甲', at: '2026-11-01T00:00:00Z' },
+      { kind: 'document', id: 'x1', title: '文档乙', at: '2026-11-03T00:00:00Z' },
+    ];
+    const shown = [
+      { ...all[0], signalType: 'decision', merged: { duplicates: 0, similar: 1, variants: ['承诺甲'], foldedKeys: ['meeting_signal:c1'], alsoTypes: ['commitment'] } },
+      all[2],
+    ];
+    const html = renderNode(
+      React.createElement(CausalSpine, {
+        detail: detailWith(all as never),
+        displayMembers: shown as never,
+        edges: [],
+        stages: [],
+      }),
+    );
+    expect(html).toContain('按时间演进（2 条，已折叠 1 条重复或相似）');
+    expect(html).toContain('另有 1 条相似记录（含承诺）');
+    expect(html).not.toContain('>承诺甲<');
+  });
+
   it('线内时间推进：阶段列表不依赖成员是否有日期，并带成员 chip', () => {
     const html = renderNode(
       React.createElement(CausalSpine, {
