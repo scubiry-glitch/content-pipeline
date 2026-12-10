@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useSettings } from '../contexts/SettingsContext';
 import { useTheme, themes, type ThemeId } from '../themes';
 import { llmConfigApi, type ModelConfigResponse, type ModelRoutingRule, type TestProviderResult } from '../api/client';
+import { useAuth } from '../contexts/AuthContext';
+import { ArchiveSettingsSection } from './ArchiveSettingsSection';
 import './Settings.css';
 
 // Provider 友好名称映射
@@ -30,6 +32,7 @@ const TASK_TYPE_LABELS: Record<string, string> = {
 };
 
 export function Settings() {
+  const { user } = useAuth();
   const { settings, updateSetting, updateNestedSetting, resetSettings } = useSettings();
   const { currentTheme, setTheme } = useTheme();
 
@@ -429,6 +432,8 @@ export function Settings() {
             </>
           )}
         </section>
+
+        {user?.isSuperAdmin && <ArchiveSettingsSection />}
       </div>
     </div>
   );

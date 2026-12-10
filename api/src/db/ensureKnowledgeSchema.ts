@@ -21,6 +21,7 @@ const migrations = [
   '031-infographic-remote-queue.sql',
   '033-storyline-reorg.sql',
   '034-storyline-signals.sql',
+  '035-archive-settings.sql',
 ];
 export async function ensureKnowledgeSchema(
   runSql: (sql: string) => Promise<unknown>,

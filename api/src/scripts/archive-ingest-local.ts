@@ -15,6 +15,8 @@ async function main() {
       limit: { type: 'string' },
       sha: { type: 'string', multiple: true },
       archive: { type: 'string' },
+      /** launchd 用：按设置里的抽取间隔，距上次本机入库不足间隔就跳过 */
+      scheduled: { type: 'boolean' },
     },
   });
   const archiveRoot = values.archive ?? path.join(homedir(), 'Archives/content-pipeline');
@@ -35,6 +37,24 @@ async function main() {
       console.log(JSON.stringify({ status: 'skipped', reason: 'already_running' }));
       await db.query('ROLLBACK');
       return;
+    }
+    if (values.scheduled) {
+      // 迁移 035 之前没有设置表，按默认 30 分钟
+      const hasSettings = (await db.query("SELECT to_regclass('content_archive_settings') IS NOT NULL AS ok")).rows[0].ok;
+      const m: number = hasSettings
+        ? ((await db.query("SELECT (settings->>'ingestIntervalMinutes')::int AS m FROM content_archive_settings WHERE id = 1")).rows[0]?.m ?? 30)
+        : 30;
+      // 留 1 分钟余量，免得 launchd 唤醒稍早于整间隔时白白跳过一轮
+      const recent = (await db.query(
+        "SELECT EXISTS (SELECT 1 FROM archive_ingest_runs WHERE mode = 'local' AND started_at > now() - make_interval(mins => $1) + interval '1 minute') AS r",
+        [m],
+      )).rows[0].r;
+      const minutes = { m, recent };
+      if (minutes.recent) {
+        console.log(JSON.stringify({ status: 'skipped', reason: 'interval', intervalMinutes: minutes.m }));
+        await db.query('ROLLBACK');
+        return;
+      }
     }
     const stats = await runLocalIngest(db, { archiveRoot, candidates, apply, limit });
     if (apply) {

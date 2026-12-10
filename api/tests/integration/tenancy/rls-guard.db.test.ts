@@ -42,6 +42,9 @@ export const GLOBAL_TABLE_WHITELIST = new Set<string>([
   'sensitive_words',
   'source_authority',
   'translation_cache',
+  // 文档归档设置：来源跨工作区（ADR-006 P6.2）
+  'content_archive_settings',
+  'content_archive_settings_history',
 ]);
 
 /**

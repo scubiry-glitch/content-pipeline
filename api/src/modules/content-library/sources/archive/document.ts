@@ -26,10 +26,11 @@ export interface ArchiveRecord {
   updated_at: string;
 }
 
-const secretReasons = new Set(['商密', '薪酬', '客户名单', '未公开']);
+/** 默认值；运行时以文档归档设置（P6.2）的 secretReasons 为准 */
+export const DEFAULT_SECRET_REASONS: readonly string[] = ['商密', '薪酬', '客户名单', '未公开'];
 const formats = ['pdf', 'docx', 'pptx', 'md', 'txt'] as const;
 
-export function archiveDocument(row: ArchiveRecord) {
+export function archiveDocument(row: ArchiveRecord, secretReasons: readonly string[] = DEFAULT_SECRET_REASONS) {
   const format = formats.find(f => '.' + f === extname(row.original_filename).toLowerCase());
   if (!format) throw new Error('不支持的归档格式');
   if (!/^[a-f0-9]{64}$/.test(row.sha256) || !/^[a-f0-9]{64}$/.test(row.text_sha256)) throw new Error('缺少有效的归档哈希');
@@ -38,7 +39,7 @@ export function archiveDocument(row: ArchiveRecord) {
   if (!['low', 'medium', 'high'].includes(signalTier)) throw new Error('未知的归档信号层级');
 
   const reasons = row.confidentiality_reasons ?? [];
-  const confidentiality = reasons.some(r => secretReasons.has(r)) ? 'secret'
+  const confidentiality = reasons.some(r => secretReasons.includes(r)) ? 'secret'
     : row.confidential || reasons.length ? 'internal' : 'public';
   const points: DocumentPoint[] = [];
   // 归档文字已经丢失分页信息，索引仅引用非空段落。

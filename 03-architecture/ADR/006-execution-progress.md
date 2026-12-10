@@ -66,7 +66,7 @@
 | P5.6 目录清理 | ⏸ | | 依赖 P5.5。已盘点 `lib/`、`libs/`、`utils/` 的文件和引用数，方案见同一文档 |
 | P6.0 两条链路逐项对照 | ✅ | (本次提交) | 2026-12-10 新开 Phase 6（文档归档切到 Mac mini 链路）。对照结果见下方「P6.0 两条文档链路对照」：Mac mini 抽取在 docx / pptx 上明显丢字，并且没有密级、正文日期、去版本、文档分析，P6.1 必须照搬 vm46 |
 | P6.1 抽取照搬 | ✅ | (本次提交) | 本机 `archive-ingest-local` 写 `archive_raw_records`；sync.py 补 projects / wechat。样本上与 vm46 正文、密级、日期、层级一致。首次入库新增 49 条，结果见下方「P6.1 结果」 |
-| P6.2 系统设置「文档归档」 | ⏳ | | |
+| P6.2 系统设置「文档归档」 | ✅ | (本次提交) | 全局设置表 + 历史表（迁移 035），GET/PUT `/api/v1/knowledge/archive/settings`（仅超级管理员，乐观并发），系统设置页新增一节；`archive-import` 与本机抽取已读设置。合并重启后再导入 69 份会议暂缓名单，详见下方「P6.2 结果」 |
 | P6.3 按规则自动发布 | ⏳ | | |
 | P6.4 文档分析补跑 💰 | ⏳ | | 每日调度走 T3 线程 `9daa99ab` |
 | P6.5 监控看板 | ⏳ | | |
@@ -208,3 +208,15 @@
 - **未接入调度**：launchd 定义在 `onekeydeploy/feishu-archive/com.contentpipeline.archive-ingest-local.plist`，每 30 分钟一次，跑主检出。本分支合并后再装。
 - **笔记本 v1 抽取暂停**：`auto-enroll` 已改名 `auto-enroll.disabled-P6.1`，新来源不再进笔记本旧队列。改动前的脚本和清单备份在 `~/content-pipeline-data/feishu-archive-before-P6.1-20261210/`。
 - **与 124 对账留给 P6.6**：vm46 仍在写 124 自己的库（1840 条）。本机现有 1845 条，两边差多少由 P6.6 按指纹对账。
+
+### P6.2 结果（2026-12-10）
+
+- **存储**：`content_archive_settings`（全局一行，带 revision）和 `content_archive_settings_history`（每次保存一行），见迁移 `035-archive-settings.sql`，已加入启动清单。归档来源跨工作区，所以两张表登记在 RLS 守卫的 `GLOBAL_TABLE_WHITELIST`。初始值与 P6.2 之前写死的行为一致：98wiki → default，99wiki → 99wiki；机密理由为商密、薪酬、客户名单、未公开；自动发布关闭；抽取每 30 分钟；文档分析关闭，每天 03:00，每次最多 50 份。
+- **权限**：只有超级管理员能看能改。设置影响所有工作区，用某个工作区的 owner / admin 判断不合适。保存时带 revision，别人先改过就返回 409；映射到不存在的工作区返回 400。
+- **谁读设置**：
+  - `archive-import`：不给 `--holds` 时，从设置读目的工作区、机密理由和暂缓集合。暂缓集合 = 人工名单 + 与会议重复的文件（开关打开时）。给 `--holds` 时行为照旧。
+  - `archive-ingest-local --scheduled`：按 `ingestIntervalMinutes` 决定这一轮跑还是跳过。launchd 每 15 分钟唤醒一次。
+  - 自动发布（P6.3）和文档分析（P6.4）的字段先存着，由各自的目标接入。
+- **和计划不同的一处**：原打算把 `Weekly/会议档案` 路径下的文件自动暂缓。实际查下来，`archive_raw_records` 里没有一条路径在这个目录下：会议文件是经飞书频道以别的路径进来的。所以改为按正文比对：正文去空白后的前 300 字与 default 工作区的会议资产一致，就暂缓。这与当初生成 69 份暂缓名单的 `--capture-holds` 口径相同，两处现在共用同一个函数 `meetingDuplicateShas`。
+- **验证**：在活库的事务里把迁移跑了两遍，读取、保存、写历史都正常，最后回滚，活库没有留下改动。单测：后端 6 条（archive-settings），前端 3 条（archive-settings.test.tsx）。
+- **合并重启后要做**：把 `~/Library/Application Support/content-pipeline/feishu-archive/meeting-holds.json` 的 69 个指纹写进设置的暂缓名单，备注「P6.2 迁入：会议暂缓」。

@@ -6,6 +6,7 @@ import { okrCoverage } from '../views/okrCoverage.js';
 import { editorialReady } from '../storylines/editorial.js';
 import { nodeEvidence } from '../views/nodeEvidence.js';
 import { registerOperations } from './operations.js';
+import { registerArchiveSettings } from './archiveSettings.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
@@ -68,6 +69,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     });
   }
   registerOperations(app);
+  registerArchiveSettings(app);
   registerGraphActions(app);
   registerStorylineEdits(app);
   registerStorylineSummary(app, opts.llm);

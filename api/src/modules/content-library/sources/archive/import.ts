@@ -11,6 +11,9 @@ interface ImportOptions {
   held: ReadonlySet<string>;
   apply: boolean;
   pageSize?: number;
+  /** 目的工作区 slug；不给时用 archiveWorkspaces 的默认映射。CLI 从文档归档设置（P6.2）读取 */
+  workspaceSlug?: string;
+  secretReasons?: readonly string[];
 }
 
 type Target = { id: string; file: string; text?: string };
@@ -58,7 +61,7 @@ async function recordImport(db: PoolClient, workspaceId: string, row: ArchiveRec
 export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
   const { domain, held, apply, pageSize = 100 } = options;
   if (!Object.hasOwn(archiveWorkspaces, domain) || !Number.isInteger(pageSize) || pageSize <= 0) throw new Error('归档来源或批量大小无效');
-  const slug = archiveWorkspaces[domain];
+  const slug = options.workspaceSlug ?? archiveWorkspaces[domain];
   const ws = await db.query('SELECT id FROM workspaces WHERE slug=$1',[slug]);
   const workspaceId: string | null = ws.rows[0]?.id ?? null;
   const hasLedger = (await db.query("SELECT to_regclass('content_archive_imports') IS NOT NULL AS present")).rows[0].present;
@@ -98,7 +101,7 @@ export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
       }
       let doc: ReturnType<typeof archiveDocument>;
       try {
-        doc = archiveDocument(row);
+        doc = archiveDocument(row, options.secretReasons);
       } catch (err) {
         fingerprint.update('failed');
         stats.failed++;
@@ -132,7 +135,7 @@ export async function applyArchiveImport(ws: string, options: Omit<ImportOptions
       withWorkspaceTx(ws, async (db) => {
         const target = await db.query('SELECT id FROM workspaces WHERE id=$1 AND slug=$2 FOR SHARE', [
           ws,
-          archiveWorkspaces[options.domain],
+          options.workspaceSlug ?? archiveWorkspaces[options.domain],
         ]);
         if (!target.rowCount) throw Error('归档目标工作区已变更');
         const stats = await runArchiveImport(db, { ...options, apply: true });

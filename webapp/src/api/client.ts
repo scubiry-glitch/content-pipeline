@@ -1741,4 +1741,28 @@ export const llmConfigApi = {
     llmClient.post('/test-provider', { provider, prompt }).then(r => r.data?.data as TestProviderResult),
 };
 
+// ADR-006 P6.2：文档归档设置（全局，仅超级管理员）
+export interface ArchiveSettings {
+  workspaces: { '98wiki': string; '99wiki': string };
+  secretReasons: string[];
+  autoPublish: { enabled: boolean; minSignalTier: 'low' | 'medium' | 'high' };
+  autoHoldMeetingFiles: boolean;
+  holds: Array<{ sha256: string; note: string }>;
+  ingestIntervalMinutes: number;
+  enrichment: { enabled: boolean; dailyAt: string; maxPerRun: number };
+}
+export interface ArchiveSettingsView {
+  settings: ArchiveSettings;
+  revision: number;
+  updatedBy: string | null;
+  updatedAt: string;
+  history: Array<{ revision: number; updatedBy: string | null; updatedAt: string }>;
+  workspaces: Array<{ slug: string; name: string }>;
+}
+export const archiveSettingsApi = {
+  get: () => client.get('/knowledge/archive/settings').then(r => r.data as ArchiveSettingsView),
+  save: (revision: number, settings: ArchiveSettings) =>
+    client.put('/knowledge/archive/settings', { revision, settings }).then(r => r.data as ArchiveSettingsView),
+};
+
 export default client;
