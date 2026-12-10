@@ -13,6 +13,8 @@ import {
 } from './KbConceptMountsSection';
 import { KbDiscussionDeepDive, KbNodeEvidenceSection } from './KbNodeEvidencePanel';
 import { KbPipelineRunsSection } from './KbPipelineRunsSection';
+import { ArchiveChainSection } from './ArchiveChainSection';
+import { useAuth } from '../../contexts/AuthContext';
 import { knowledgeApi, knowledgeRequest, type QcDay } from './knowledgeApi';
 import { DocumentOwnershipReview } from './DocumentOwnershipReview';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
@@ -863,6 +865,7 @@ export function IngestProgressPage() {
 /* ---------- 5. 运行状况页 (/knowledge/runs & /kb/runs) ---------- */
 export function RunsStatusPage() {
   const { workspaceId } = useWorkspaceContext();
+  const { user } = useAuth();
   const [latestQc, setLatestQc] = useState<QcDay | null>(null);
   const [failureCount, setFailureCount] = useState(0);
   const [resplitCount, setResplitCount] = useState(0);
@@ -934,6 +937,7 @@ export function RunsStatusPage() {
         onTriggerQc={handleRunQc}
         runningQc={runningQc}
       />
+      {user?.isSuperAdmin && <ArchiveChainSection />}
       <KbPipelineRunsSection ctx={runsCtx} refreshSignal={runsTick} />
     </div>
   );
