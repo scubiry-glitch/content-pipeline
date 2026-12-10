@@ -10,13 +10,14 @@ import { runContentModelJob } from '../model/jobs.js';
 import { loadKnowledgeProjection } from '../views/projection.js';
 import { verifiedDocumentPoints } from '../views/nodeEvidence.js';
 import { sourceKey } from '../storylines/aggregation.js';
+import { isSignalType, SIGNAL_SOURCE } from '../storylines/signals.js';
 import { readRaster, type InfographicRenderer } from './renderer.js';
 import {
   enqueueRemoteInfographicJob,
   type RemoteInfographicWorkerTarget,
 } from './remoteQueue.js';
 
-type Kind = 'meeting_question' | 'document' | 'discussion';
+type Kind = 'meeting_question' | 'document' | 'discussion' | 'meeting_signal';
 export type EvidenceSelection = { kind: Kind; id: string };
 type Request = {
   ws: string;
@@ -72,8 +73,29 @@ async function snapshot(req: Request, destination: string) {
           )
         ).rows
       : [];
+    // 会议信号没有自己的密级：与会议问题同一条规则，继承来源会议的密级。
+    const signalIds = ids('meeting_signal');
+    const signals: { id: string; kind: string; confidentiality: string | null; parents: string[] }[] = [];
+    const byType = new Map<string, string[]>();
+    for (const id of signalIds) {
+      const type = p.nodeByKey.get(sourceKey({ kind: 'meeting_signal', id }))?.signalType;
+      if (type) byType.set(type, [...(byType.get(type) ?? []), id]);
+    }
+    for (const [type, typedIds] of byType) {
+      if (!isSignalType(type)) continue;
+      const source = SIGNAL_SOURCE[type];
+      signals.push(
+        ...(await db.query(
+          `SELECT x.id::text,'meeting_signal' AS kind,
+     (ARRAY(SELECT a.confidentiality FROM assets a WHERE a.workspace_id=$1 AND a.id::text=x.${source.meeting}::text))[1] AS confidentiality,
+     ARRAY(SELECT a.confidentiality FROM assets a WHERE a.workspace_id=$1 AND a.id::text=x.${source.meeting}::text) AS parents
+     FROM ${source.table} x WHERE x.id::text=ANY($2::text[])${source.lifecycle ? " AND x.node_status='active'" : ''}`,
+          [req.ws, typedIds],
+        )).rows,
+      );
+    }
     const records = new Map(
-      [...assetRows.rows, ...questions].map((r) => [sourceKey({ kind: r.kind, id: r.id }), r]),
+      [...assetRows.rows, ...questions, ...signals].map((r) => [sourceKey({ kind: r.kind, id: r.id }), r]),
     );
     const evidence = [],
       items: { id: string; confidentiality: ConfidentialityLevel }[] = [];

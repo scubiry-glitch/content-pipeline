@@ -8,7 +8,7 @@ import {
   readRemoteInfographicJob,
 } from '../infographics/remoteQueue.js';
 
-const kind = z.enum(['document', 'discussion', 'meeting_question']);
+const kind = z.enum(['document', 'discussion', 'meeting_question', 'meeting_signal']);
 const body = z
   .object({
     members: z

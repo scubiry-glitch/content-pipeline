@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { MemberSourceKind, TopicLineageInput } from './engine.js';
+import type { SignalType } from './signals.js';
 
-export interface RoutingCandidate {
-  kind: Exclude<MemberSourceKind, 'meeting'>;
+interface CandidateBase {
   id: string;
   subjects: string[];
   title: string;
@@ -14,6 +14,12 @@ export interface RoutingCandidate {
   score5?: number;
   pinned?: boolean;
 }
+/** Meeting signals carry their subtype and the meeting groups resolved at load time (live, never stored). */
+export type RoutingCandidate = CandidateBase &
+  (
+    | { kind: Exclude<MemberSourceKind, 'meeting' | 'meeting_signal'> }
+    | { kind: 'meeting_signal'; signalType: SignalType; scopeIds: string[] }
+  );
 
 export interface ConfirmedRoute {
   id: string;
@@ -52,7 +58,9 @@ function routeRecord(route: ConfirmedRoute) {
 }
 
 function nodeRecord(node: RoutingCandidate) {
-  return [node.kind, node.id, sorted(node.subjects), node.title, node.goal ?? '', node.summary ?? '', node.at];
+  // A signal's subtype belongs to its identity for the rebuild fingerprint; existing records keep their shape.
+  return [node.kind, node.id, sorted(node.subjects), node.title, node.goal ?? '', node.summary ?? '', node.at,
+    ...(node.kind === 'meeting_signal' ? [node.signalType] : [])];
 }
 
 /** Imported route patterns are regular expressions. A malformed expression is a literal in 115. */
@@ -156,7 +164,9 @@ export function routeLineInput({ route, nodes }: RoutedLine): TopicLineageInput 
   const extraMembers = nodes.map(node => ({
     sourceKind: node.kind, sourceId: node.id, role: node.kind === 'meeting_question' ? 'question' : 'evidence',
     at: node.at && Number.isFinite(Date.parse(node.at)) ? new Date(node.at).toISOString() : null,
-    event: { routeId: route.id, signal: route.signal, sourceKind: node.kind, sourceId: node.id },
+    event: { routeId: route.id, signal: route.signal, sourceKind: node.kind, sourceId: node.id,
+      // 信号成员在事件里留标题快照：因果证据视图只读成员表，不经候选。
+      ...(node.kind === 'meeting_signal' ? { signalType: node.signalType, title: node.title } : {}) },
     pinned: false, decisionId: null,
   }));
   const dates = extraMembers.flatMap(member => member.at ? [member.at] : []).sort();

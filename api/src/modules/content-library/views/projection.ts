@@ -4,8 +4,16 @@ import { sourceKey } from '../storylines/aggregation.js';
 import { readDiagnosedAggregation } from '../storylines/diagnosticRepository.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import { routeKey, type RoutingCandidate } from '../storylines/ruleRouting.js';
+import { isAssetKind } from '../storylines/signals.js';
 
 export type SourceKind = RoutingCandidate['kind'];
+/** 按成员类型分派出要查的 id：资产只含文档/讨论，会议问题查账本，会议信号不从这两张表取详情。 */
+export function sourceIdLists(records: ReadonlyArray<{ kind: string; id: string }>) {
+  return {
+    assets: records.filter((n) => isAssetKind(n.kind)).map((n) => n.id),
+    questions: records.filter((n) => n.kind === 'meeting_question').map((n) => n.id),
+  };
+}
 export interface SourceRef {
   id: string;
   kind: SourceKind;
@@ -35,6 +43,7 @@ export async function loadKnowledgeProjection(
   );
   const records = inputs.candidates;
   // Reuse only currently visible IDs. Meeting question IDs and asset IDs have distinct namespaces.
+  const { assets: assetIds, questions: questionIds } = sourceIdLists(records);
   const metaRows = await db.query(
     `SELECT a.id, a.updated_at, a.created_at, a.metadata->'analysis'->'_generated'->>'by' AS source,
       CASE WHEN a.source_kind='discussion' THEN 'discussion' ELSE 'document' END AS kind,
@@ -46,8 +55,8 @@ export async function loadKnowledgeProjection(
     FROM v_question_ledger q WHERE q.workspace_id=$1 AND q.id::text=ANY($3::text[])`,
     [
       ws,
-      records.filter((n) => n.kind !== 'meeting_question').map((n) => n.id),
-      records.filter((n) => n.kind === 'meeting_question').map((n) => n.id),
+      assetIds,
+      questionIds,
     ],
   );
   const details = new Map((metaRows.rows as SourceDetails[]).map((r) => [sourceKey(r), r]));
@@ -102,6 +111,8 @@ export async function loadKnowledgeProjection(
       signalTier: n.signalTier ?? null,
       pinned: n.pinned ?? false,
       facets: n.facets ?? [],
+      signalType: n.kind === 'meeting_signal' ? n.signalType : null,
+      scopeIds: n.kind === 'meeting_signal' ? n.scopeIds : [],
       parties: detailsRow?.parties ?? [],
       groupId: detailsRow?.group_id ?? null,
       confidentiality: detailsRow?.confidentiality ?? null,

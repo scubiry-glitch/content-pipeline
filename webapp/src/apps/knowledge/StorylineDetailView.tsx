@@ -41,7 +41,7 @@ export interface StorylineDetailViewProps {
   modelStages?: { name: string; summary: string }[] | null;
   summarySlot?: React.ReactNode;
   memberAdderSlot?: React.ReactNode;
-  onRemoveMember?: (kind: 'document' | 'discussion' | 'meeting_question', id: string) => void;
+  onRemoveMember?: (kind: 'document' | 'discussion' | 'meeting_question' | 'meeting_signal', id: string) => void;
   removingMemberKey?: string | null;
 }
 

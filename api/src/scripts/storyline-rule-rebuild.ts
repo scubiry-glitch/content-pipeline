@@ -5,16 +5,21 @@ import { loadRoutingInputs, previewRouting } from '../modules/content-library/st
 import { prepareAggregation } from '../modules/content-library/storylines/aggregationRepository.js';
 import { planSubjectRoutes } from '../modules/content-library/storylines/ruleRouting.js';
 import { rebuildRuleStorylines } from '../modules/content-library/storylines/ruleRebuild.js';
+import { SIGNAL_TYPES, isCandidateKind, isSignalType } from '../modules/content-library/storylines/signals.js';
 
 async function main() {
   const { values } = parseArgs({ options: {
-    workspace: { type: 'string' }, scope: { type: 'string' }, source: { type: 'string' },
+    workspace: { type: 'string' }, scope: { type: 'string' }, source: { type: 'string' }, 'signal-type': { type: 'string' },
     apply: { type: 'boolean' }, full: { type: 'boolean' },
   } });
   if (!values.workspace) throw new Error('请指定 --workspace <工作区 slug>');
   const source = values.source;
-  if (source !== undefined && source !== 'document' && source !== 'meeting_question' && source !== 'discussion') {
-    throw new Error('--source 可选 document、meeting_question 或 discussion');
+  if (source !== undefined && !isCandidateKind(source)) {
+    throw new Error('--source 可选 document、meeting_question、discussion 或 meeting_signal');
+  }
+  const signalType = values['signal-type'];
+  if (signalType !== undefined && (source !== 'meeting_signal' || !isSignalType(signalType))) {
+    throw new Error('--signal-type 需配合 --source meeting_signal，可选 ' + SIGNAL_TYPES.join('、'));
   }
   if (values.apply && source !== undefined) throw new Error('--source 仅适用于只读预演；主体指纹需要完整输入');
   if (values.full && !values.apply) throw new Error('--full 需要 --apply');
@@ -29,7 +34,9 @@ async function main() {
     workspaceId = result.rows[0].id;
     if (!values.apply) {
       await client.query("SELECT set_config('app.workspace_id',$1,true)", [workspaceId]);
-      const { rules, candidates, gate } = await loadRoutingInputs(client, workspaceId, scope, source ? [source] : undefined);
+      // 只读预演不受工作区开关限制：开关还没打开时也能先看各信号类型的量
+      const { rules, candidates, gate } = await loadRoutingInputs(client, workspaceId, scope, source ? [source] : undefined, undefined,
+        source === 'meeting_signal' ? { signalTypes: signalType ? [signalType] : SIGNAL_TYPES } : {});
       const { changed } = planSubjectRoutes(rules, candidates);
       const summary = previewRouting(rules, candidates, changed);
       const { summary: aggregation } = await prepareAggregation(

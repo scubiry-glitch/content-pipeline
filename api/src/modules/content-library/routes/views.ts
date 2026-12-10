@@ -26,7 +26,7 @@ import type { LLMAdapter } from '../types.js';
 import { registerStorylineSummary } from './storylineSummary.js';
 import { registerStorylineStages } from './storylineStages.js';
 
-const kind = z.enum(['document', 'meeting_question', 'discussion']);
+const kind = z.enum(['document', 'meeting_question', 'discussion', 'meeting_signal']);
 const common = z.object({
   workspaceId: z.string().uuid().optional(),
   scopeId: z.string().uuid().optional(),

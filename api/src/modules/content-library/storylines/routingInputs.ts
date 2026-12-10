@@ -1,6 +1,8 @@
 import { gateSignals } from './diagnostics.js';
 import type { StorylineQueryClient } from './repository.js';
 import { planSubjectRoutes, type ConfirmedRoute, type RoutingCandidate } from './ruleRouting.js';
+import { loadSignalCandidates } from './signalCandidates.js';
+import { signalTypesEnabled, type SignalType } from './signals.js';
 
 const normalize = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -62,13 +64,19 @@ export async function loadRoutingRules(db: StorylineQueryClient, workspaceId: st
 }
 
 type SourceKind = RoutingCandidate['kind'];
+export interface RoutingInputOptions {
+  /** 覆盖工作区开关，强制加载这些类型的会议信号（只读预演用：开关还没打开时也能看各类型的量）。 */
+  signalTypes?: readonly SignalType[];
+}
 export async function loadRoutingInputs(
-  db: StorylineQueryClient, workspaceId: string, scopeId: string | null, kinds: readonly SourceKind[] = ['document', 'meeting_question', 'discussion'],
-  discussionId?: string,
+  db: StorylineQueryClient, workspaceId: string, scopeId: string | null, kinds: readonly SourceKind[] = ['document', 'meeting_question', 'discussion', 'meeting_signal'],
+  discussionId?: string, options: RoutingInputOptions = {},
 ) {
   const { rules, resolve } = await loadRoutingRules(db, workspaceId);
-  const policy = await db.query("SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled FROM workspaces WHERE id=$1", [workspaceId]);
+  const policy = await db.query("SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled, settings->'contentLibraryQuality'->'storylineSignals' AS signals FROM workspaces WHERE id=$1", [workspaceId]);
   const enabled = policy.rows[0]?.enabled === true;
+  // 会议信号默认跟随工作区开关；未设置 = 不加载。已写入的信号成员此时只是隐藏（不在可见候选里），不删。
+  const signalTypes = kinds.includes('meeting_signal') ? (options.signalTypes ?? signalTypesEnabled(policy.rows[0]?.signals)) : [];
   const candidates: RoutingCandidate[] = [];
   if (kinds.includes('document')) {
     // Only cited public candidates are released from the archive phase. Re-check current visibility at read time.
@@ -92,11 +100,12 @@ export async function loadRoutingInputs(
     }
   }
   if (kinds.includes('meeting_question')) {
-    // 会议问题只带问题文本与会议名，主体靠文本子串命中已确认名称/别名；把所属主题 scope 的名称一并纳入扫描，
-    // 让「问题没提主体、但整场会挂在某个项目/客户 scope 下」的情况也能落到主体上。表未就绪时退化为空数组。
+    // 会议问题只带问题文本与会议名，主体靠文本子串命中已确认名称/别名；把所属分组（项目 / 相关方）的名称一并纳入扫描，
+    // 让「问题没提主体、但整场会挂在某个项目/客户 scope 下」的情况也能落到主体上。
+    // 只认 kind 为 project / client 的分组：旧主题容器（kind='topic'）不是日常归属，不参与主体补全。表未就绪时退化为空数组。
     const questions = await db.query(`SELECT q.id, q.text AS title, m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
         CASE WHEN to_regclass('mn_scopes') IS NOT NULL THEN
-          ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) ORDER BY s.name)
+          ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind IN ('project','client') ORDER BY s.name)
         ELSE ARRAY[]::text[] END AS scopes
       FROM v_question_ledger q LEFT JOIN v_mn_meeting m ON m.workspace_id=q.workspace_id AND m.id::text=q.first_meeting::text
       WHERE q.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(q.scope_ids)) ORDER BY q.id`, [workspaceId, scopeId]);
@@ -137,16 +146,27 @@ export async function loadRoutingInputs(
         signalTier: row.signal_tier ?? undefined, pinned: row.pinned, at: typeof data.date === 'string' ? data.date : null, subjects: resolve(explicit, [row.title, summary].join('\n')) });
     }
   }
+  for (const signalType of signalTypes) candidates.push(...await loadSignalCandidates(db, workspaceId, scopeId, signalType, resolve));
   const { kept, excluded } = gateSignals(candidates, enabled);
-  return { rules, candidates: kept, gate: { enabled, kept: kept.length, excluded } };
+  return { rules, candidates: kept, gate: { enabled, kept: kept.length, excluded, signalTypes } };
 }
 
 export function previewRouting(rules: ConfirmedRoute[], candidates: RoutingCandidate[], changed = planSubjectRoutes(rules, candidates).changed) {
   const lines = changed.flatMap(subject => subject.lines);
   const matched = new Set(lines.flatMap(line => line.nodes.map(node => JSON.stringify([node.kind, node.id]))));
+  // 每种信号类型各自的漏斗：examined → withSubject → matched，便于逐类决定是否打开。
+  const bySignalType: Record<string, { examined: number; withSubject: number; matched: number }> = {};
+  for (const node of candidates) {
+    if (node.kind !== 'meeting_signal') continue;
+    const bucket = (bySignalType[node.signalType] ??= { examined: 0, withSubject: 0, matched: 0 });
+    bucket.examined++;
+    if (node.subjects.length > 0) bucket.withSubject++;
+    if (matched.has(JSON.stringify([node.kind, node.id]))) bucket.matched++;
+  }
   return {
     rules: rules.length, subjects: changed.length, examined: candidates.length, withSubject: candidates.filter(n => n.subjects.length > 0).length,
     matched: matched.size,
     unmatched: candidates.length - matched.size, lines: lines.length, memberships: lines.reduce((n, line) => n + line.nodes.length, 0),
+    bySignalType,
   };
 }

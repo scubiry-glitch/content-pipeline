@@ -10,6 +10,7 @@ import { KbDiscussionChainsPanel, KbTimelineRulesPanel } from './KbTimelineExten
 import { knowledgeApi } from './knowledgeApi';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import type { KnowledgeSourceKind } from './pivotModel';
+import { isSourceKind } from './sourceKinds';
 import type { StoryContext } from './storiesApi';
 import { TimelineCanvasView } from './TimelineCanvasView';
 import { buildTimelineLayout, extractTimeChains, type KnowledgeTimelineData } from './timelineModel';
@@ -26,9 +27,7 @@ export function TimelinePage() {
     rawMode === 'chains' || rawMode === 'discussion-chains' || rawMode === 'rules' ? rawMode : 'axis';
   const sourceParam = params.get('source');
   const source: '' | KnowledgeSourceKind =
-    sourceParam === 'document' || sourceParam === 'meeting_question' || sourceParam === 'discussion'
-      ? sourceParam
-      : '';
+    isSourceKind(sourceParam) ? sourceParam : '';
   const scopeId = params.get('scopeId') || undefined;
   const selectedChainId = params.get('chain');
   const selectedRuleId = params.get('rule') ?? '';
@@ -147,6 +146,7 @@ export function TimelinePage() {
               <option value="">全部来源</option>
               <option value="document">文档</option>
               <option value="meeting_question">会议问题</option>
+              <option value="meeting_signal">会议信号</option>
               <option value="discussion">群讨论</option>
             </select>
 

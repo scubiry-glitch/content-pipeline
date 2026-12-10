@@ -75,7 +75,7 @@ export interface KnowledgePivot {
   rows: PivotAxisValue[]; cols: PivotAxisValue[]; cells: PivotCount[];
   pairCount: number; countedPairs: number; grandTotal: number;
 }
-export type PivotSource = 'document' | 'discussion' | 'meeting_question';
+export type PivotSource = 'document' | 'discussion' | 'meeting_question' | 'meeting_signal';
 
 export class KnowledgeRequestError extends Error {
   constructor(public status: number, public details: unknown, message: string) { super(message); }

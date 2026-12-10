@@ -54,6 +54,21 @@ it('scope 名称命中歧义别名时不补主体，留在复核队列', async (
   expect(await subjectsOf(db, 'q1')).toEqual([]);
 });
 
+it('scope 名称子查询只取项目与相关方：旧主题容器（kind=topic）不参与主体补全', async () => {
+  const seen: string[] = [];
+  const inner = fakeDb([]);
+  const db = {
+    query: async (sql: string) => {
+      seen.push(sql);
+      return inner.query(sql);
+    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } as any;
+  await loadRoutingInputs(db as never, 'ws', null, ['meeting_question']);
+  const sql = seen.find((s) => s.includes('FROM v_question_ledger'));
+  expect(sql).toMatch(/FROM mn_scopes s[^;]*s\.kind\s+IN\s*\(\s*'project'\s*,\s*'client'\s*\)/);
+});
+
 it('不回归：标题里本来就有主体名的问题照常解析；scopes 缺失或非数组不报错', async () => {
   const db = fakeDb([
     question('q1', { title: '保租房租金定价怎么定' }),

@@ -12,7 +12,7 @@ const object = (properties: Record<string, Schema>) => ({
   required: Object.keys(properties),
 });
 const strings = list(text);
-const kinds = { type: 'string', enum: ['document', 'meeting_question', 'discussion'] };
+const kinds = { type: 'string', enum: ['document', 'meeting_question', 'discussion', 'meeting_signal'] };
 const query = (name: string, schema: Schema, required = false) => ({ name, in: 'query', required, schema });
 const workspace = query('workspaceId', {
   type: 'string',

@@ -36,6 +36,7 @@ const sourceNames: Record<PivotSource, string> = {
   document: '文档',
   discussion: '讨论',
   meeting_question: '会议问题',
+  meeting_signal: '会议信号',
 };
 const valueNames: Record<string, Record<string, string>> = {
   nodeType: sourceNames,

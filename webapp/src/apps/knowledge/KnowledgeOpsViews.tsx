@@ -19,6 +19,8 @@ export interface KnowledgeNodeItem {
   confidentiality: string | null;
   lineKeys: string[];
   reviewReason: string | null;
+  /** 会议信号的子类型；其他类型没有 */
+  signalType?: string | null;
 }
 
 export interface RegistryEntryItem {

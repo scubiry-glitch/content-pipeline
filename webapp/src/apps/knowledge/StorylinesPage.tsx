@@ -16,6 +16,7 @@ import {
   KbStorylineSummaryCard,
 } from './KbStorylineEnhancements';
 import { formatPivotCellLabel, type KnowledgeSourceKind } from './pivotModel';
+import { SOURCE_KINDS, isSourceKind } from './sourceKinds';
 import {
   storiesApi,
   type Detail as RichStorylineDetail,
@@ -39,12 +40,14 @@ const STREAM_DOT_COLOR: Record<KnowledgeSourceKind, string> = {
   document: 'var(--kb-series-2, #2563eb)',
   meeting_question: 'var(--kb-series-1, #059669)',
   discussion: 'var(--kb-series-3, #d97706)',
+  meeting_signal: 'var(--kb-rose, #9f1239)',
 };
 
 const STREAM_SOFT_BG: Record<KnowledgeSourceKind, string> = {
   document: 'var(--kb-accent-soft)',
   meeting_question: 'var(--kb-sage-soft)',
   discussion: 'var(--kb-amber-soft)',
+  meeting_signal: 'var(--kb-rose-soft, #fff1f2)',
 };
 
 /** 每个时间流事件最多直接展示的故事线标签数，其余折叠为「+N」 */
@@ -57,9 +60,7 @@ export function StorylinesPage() {
   const mode: StorylineListMode = params.get('view') === 'stream' ? 'stream' : 'topic';
   const sourceParam = params.get('source');
   const source: '' | KnowledgeSourceKind =
-    sourceParam === 'document' || sourceParam === 'meeting_question' || sourceParam === 'discussion'
-      ? sourceParam
-      : '';
+    isSourceKind(sourceParam) ? sourceParam : '';
   const tierParam = params.get('tier');
   const tier: '' | 'high' | 'mid' | 'low' =
     tierParam === 'high' || tierParam === 'mid' || tierParam === 'low' ? tierParam : '';
@@ -207,6 +208,7 @@ export function StorylinesPage() {
           <option value="document">文档</option>
           <option value="meeting_question">会议问题</option>
           <option value="discussion">群讨论</option>
+          <option value="meeting_signal">会议信号</option>
         </select>
 
         <select
@@ -293,7 +295,7 @@ export function StorylinesPage() {
             >
               <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14, paddingBottom: 10, borderBottom: '1px solid var(--kb-line-soft)', fontSize: 12, color: 'var(--kb-ink-3)' }}>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                  {(['document', 'meeting_question', 'discussion'] as const).map((k) => (
+                  {SOURCE_KINDS.map((k) => (
                     <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                       <span style={{ width: 8, height: 8, borderRadius: '50%', background: STREAM_DOT_COLOR[k], display: 'inline-block' }} />
                       {formatPivotCellLabel('nodeType', k)}
@@ -676,7 +678,7 @@ export function StorylineDetailPage() {
     }
   };
 
-  const handleRemoveMember = async (kind: 'document' | 'discussion' | 'meeting_question', memberId: string) => {
+  const handleRemoveMember = async (kind: 'document' | 'discussion' | 'meeting_question' | 'meeting_signal', memberId: string) => {
     if (!id || !storyCtx) return;
     const key = `${kind}:${memberId}`;
     setRemovingKey(key);

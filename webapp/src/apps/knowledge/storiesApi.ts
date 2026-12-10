@@ -6,6 +6,7 @@ export const sourceLabels: Record<PivotSource, string> = {
   document: '文档',
   discussion: '讨论',
   meeting_question: '会议问题',
+  meeting_signal: '会议信号',
 };
 export interface Card {
   key: string;
@@ -27,6 +28,8 @@ export interface StoryNode {
   at: string | null;
   signalTier: string | null;
   pinned: boolean;
+  /** 会议信号的子类型；其他类型没有 */
+  signalType?: string | null;
 }
 export interface StreamEvent extends StoryNode {
   lines: { key: string; label: string }[];

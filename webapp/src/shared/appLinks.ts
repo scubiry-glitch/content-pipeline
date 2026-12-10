@@ -98,7 +98,7 @@ export function ceoPlanningLink(): string {
   return '/ceo/internal/ceo/planning';
 }
 
-export function nodeLink(id: string, kind: 'document' | 'discussion' | 'meeting_question', scopeId?: string) {
+export function nodeLink(id: string, kind: 'document' | 'discussion' | 'meeting_question' | 'meeting_signal', scopeId?: string) {
   const q = new URLSearchParams({ kind });
   if (scopeId) q.set('scopeId', scopeId);
   return '/kb/nodes/' + encodeURIComponent(id) + '?' + q;

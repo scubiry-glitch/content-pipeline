@@ -1,48 +1,58 @@
 // webapp/src/apps/knowledge/StorylineLineLanes.tsx
-// 故事线工作区 · 线级泳道视图：泳道维度可切换（证据类型 / 会议主题 scope），点 = 成员按日期排布
+// 故事线工作区 · 线级泳道视图：泳道维度可切换（证据类型 / 会议分组），点 = 成员按日期排布
 // 视觉语言与全库泳道一致（月份刻度、同高泳道）；诚实设计：无日期成员进「未标注日期」行，不假装有位置
 // 两种维度下点的颜色都按证据类型，维度只决定「横条怎么分」
 import { useMemo } from 'react';
 import type { StorylineMemberItem } from './storylinesModel';
+import { sourceKindLabel } from './sourceKinds';
 
 const WIDTH = 960;
-const LEFT = 120;
+const LEFT = 148;
 const RIGHT = WIDTH - 16;
 const AXIS_HEIGHT = 26;
 const LANE_HEIGHT = 32;
 const LANE_GAP = 4;
 const PADDING_DAYS = 15;
 
-const KIND_LABEL: Record<string, string> = {
-  document: '文档',
-  meeting_question: '会议问题',
-  discussion: '群讨论',
-};
 const KIND_COLOR: Record<string, string> = {
   document: 'var(--kb-indigo, #395B8A)',
   meeting_question: 'var(--kb-amber, #B87B22)',
   discussion: 'var(--kb-sage, #4F7A65)',
+  meeting_signal: 'var(--kb-rose, #9f1239)',
 };
 const UNDATED_COLOR = 'var(--kb-ink-4, #B4BCC4)';
 
 export type LaneDimension = 'kind' | 'scope';
-const NO_SCOPE_LABEL = '未标注主题';
+/** 分组维度只认项目 / 相关方（服务端已排除旧主题容器）；没有分组的成员落「未标注分组」，不回退到旧主题 */
+type GroupKind = 'project' | 'client';
+const GROUP_KIND_LABEL: Record<GroupKind, string> = { project: '项目', client: '相关方' };
+const NO_SCOPE_LABEL = '未标注分组';
 const LANE_LABEL_MAX = 12;
+/** 分组道名后面还要放「项目 / 相关方」标记，名字留短一些 */
+const LANE_LABEL_MAX_GROUPED = 8;
 
 function shortLabel(label: string, max = LANE_LABEL_MAX) {
   return label.length > max ? `${label.slice(0, max)}…` : label;
 }
 
-/** 主题维度：主主题 = scopeNames[0]（服务端按名称固定顺序），跨主题成员只落一条道，不重复计数。 */
-function scopeLaneOf(m: StorylineMemberItem): { key: string; label: string } {
+/** 分组维度：主分组 = scopeNames[0]（服务端固定：项目优先，其次相关方按名称），跨分组成员只落一条道，不重复计数。 */
+function scopeLaneOf(m: StorylineMemberItem): { key: string; label: string; kind?: GroupKind } {
   const name = (m.scopeNames ?? [])[0]?.trim();
-  return name ? { key: `scope:${name}`, label: name } : { key: 'scope:none', label: NO_SCOPE_LABEL };
+  if (!name) return { key: 'scope:none', label: NO_SCOPE_LABEL };
+  const kind = (m.scopeKinds ?? [])[0];
+  return { key: `scope:${kind ?? 'unknown'}:${name}`, label: name, kind };
 }
 
+/** tooltip 里逐个标明分组类型：项目：保租房、相关方：南京城市更新 */
 function scopeHint(m: StorylineMemberItem) {
   const names = m.scopeNames ?? [];
+  const kinds = m.scopeKinds ?? [];
   if (names.length === 0) return '';
-  return names.length > 1 ? ` · 跨主题：${names.join('、')}` : ` · 主题：${names[0]}`;
+  const tagged = names.map((name, i) => {
+    const kind = kinds[i];
+    return kind && GROUP_KIND_LABEL[kind] ? `${GROUP_KIND_LABEL[kind]}：${name}` : name;
+  });
+  return ` · ${tagged.join('、')}`;
 }
 
 interface MemberDot {
@@ -55,6 +65,8 @@ interface MemberDot {
 interface Lane {
   key: string;
   label: string;
+  /** 分组维度下泳道的分组类型；证据类型维度与未标注分组没有 */
+  groupKind?: GroupKind;
   undated: boolean;
   dots: MemberDot[];
 }
@@ -78,7 +90,7 @@ export function buildLayout(
 ): Layout {
   const dated = members.filter((m) => m.at);
   const undated = members.filter((m) => !m.at);
-  const order = ['document', 'meeting_question', 'discussion'];
+  const order = ['document', 'meeting_question', 'discussion', 'meeting_signal'];
 
   const lanes: Lane[] = [];
   let t0 = 0;
@@ -99,17 +111,19 @@ export function buildLayout(
     }
 
     if (laneBy === 'scope') {
-      const groups = new Map<string, { label: string; list: StorylineMemberItem[] }>();
+      const groups = new Map<string, { label: string; kind?: GroupKind; list: StorylineMemberItem[] }>();
       for (const m of dated) {
-        const { key, label: laneLabel } = scopeLaneOf(m);
-        const group = groups.get(key) ?? { label: laneLabel, list: [] };
+        const { key, label: laneLabel, kind } = scopeLaneOf(m);
+        const group = groups.get(key) ?? { label: laneLabel, kind, list: [] };
         group.list.push(m);
         groups.set(key, group);
       }
-      // 成员数降序 → 名称；未标注主题永远排最后
+      // 未标注分组永远排最后；其余先项目后相关方，同类按成员数降序、同数按名称
+      const rank = (g: { label: string; kind?: GroupKind }) =>
+        g.label === NO_SCOPE_LABEL ? 2 : g.kind === 'project' ? 0 : 1;
       const ordered = [...groups.entries()].sort(
         ([, a], [, b]) =>
-          (a.label === NO_SCOPE_LABEL ? 1 : 0) - (b.label === NO_SCOPE_LABEL ? 1 : 0) ||
+          rank(a) - rank(b) ||
           b.list.length - a.list.length ||
           (a.label < b.label ? -1 : a.label > b.label ? 1 : 0),
       );
@@ -117,6 +131,7 @@ export function buildLayout(
         lanes.push({
           key,
           label: group.label,
+          groupKind: group.kind,
           undated: false,
           dots: group.list.map((m) => ({
             member: m,
@@ -127,12 +142,24 @@ export function buildLayout(
         });
       }
     } else {
-      for (const kind of order) {
-        const list = dated.filter((m) => m.kind === kind);
-        if (list.length === 0) continue;
+      // 一类一道；会议信号按子类型各占一道（决议 / 承诺…），避免同一道里混着不同子类型却只用一个名字
+      const laneKeyOf = (m: StorylineMemberItem) =>
+        m.kind === 'meeting_signal' ? `meeting_signal:${m.signalType ?? ''}` : m.kind;
+      const known = new Set(order);
+      const groups = new Map<string, StorylineMemberItem[]>();
+      for (const m of dated) {
+        if (!known.has(m.kind)) continue;
+        const key = laneKeyOf(m);
+        groups.set(key, [...(groups.get(key) ?? []), m]);
+      }
+      const rankOf = (key: string) => {
+        const i = order.indexOf(key.split(':')[0]);
+        return i < 0 ? order.length : i;
+      };
+      for (const [key, list] of [...groups.entries()].sort((a, b) => rankOf(a[0]) - rankOf(b[0]))) {
         lanes.push({
-          key: kind,
-          label: KIND_LABEL[kind] ?? kind,
+          key,
+          label: sourceKindLabel(list[0].kind, list[0].signalType),
           undated: false,
           dots: list.map((m) => ({
             member: m,
@@ -143,7 +170,6 @@ export function buildLayout(
         });
       }
       // 类型混杂兜底（未来新增 kind 不至于丢点）
-      const known = new Set(order);
       const rest = dated.filter((m) => !known.has(m.kind));
       if (rest.length > 0) {
         lanes.push({
@@ -224,7 +250,7 @@ export function StorylineLineLanes({
           viewBox={`0 0 ${WIDTH} ${layout.height}`}
           style={{ width: '100%', minWidth: 620, display: 'block' }}
           role="img"
-          aria-label={`${label} 线级泳道：泳道为${laneBy === 'scope' ? '会议主题 scope' : '证据类型'}，点为成员按日期排布`}
+          aria-label={`${label} 线级泳道：泳道为${laneBy === 'scope' ? '会议分组（项目 / 相关方）' : '证据类型'}，点为成员按日期排布`}
         >
           {/* 月份刻度 */}
           {layout.ticks.map((t) => (
@@ -238,6 +264,7 @@ export function StorylineLineLanes({
           {/* 泳道 */}
           {layout.lanes.map((lane, li) => {
             const yTop = li * (LANE_HEIGHT + LANE_GAP);
+            const nameMax = lane.groupKind ? LANE_LABEL_MAX_GROUPED : LANE_LABEL_MAX;
             return (
               <g key={lane.key}>
                 <rect x={0} y={yTop} width={WIDTH} height={LANE_HEIGHT} fill={li % 2 === 0 ? 'var(--kb-surface-2, #F7F4EC)' : 'transparent'} />
@@ -249,8 +276,13 @@ export function StorylineLineLanes({
                   fontSize={12}
                   fill={lane.undated ? UNDATED_COLOR : 'var(--kb-ink-2, #3B4046)'}
                 >
-                  {shortLabel(lane.label)}
-                  {lane.label.length > LANE_LABEL_MAX ? <title>{lane.label}</title> : null}
+                  {shortLabel(lane.label, nameMax)}
+                  {lane.label.length > nameMax ? <title>{lane.label}</title> : null}
+                  {lane.groupKind ? (
+                    <tspan dx={4} fontSize={10.5} fill="var(--kb-ink-4, #B4BCC4)">
+                      {GROUP_KIND_LABEL[lane.groupKind]}
+                    </tspan>
+                  ) : null}
                   <tspan fill="var(--kb-ink-4, #B4BCC4)"> {lane.dots.length}</tspan>
                 </text>
                 {lane.dots.map((d, di) => (
@@ -293,7 +325,7 @@ export function LaneDimensionSwitch({
 }) {
   const options: Array<[LaneDimension, string]> = [
     ['kind', '证据类型'],
-    ['scope', '主题 scope'],
+    ['scope', '项目 / 相关方'],
   ];
   return (
     <div role="group" aria-label="泳道维度" style={{ display: 'inline-flex', gap: 4 }}>

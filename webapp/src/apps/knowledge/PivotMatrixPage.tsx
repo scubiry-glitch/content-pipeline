@@ -24,6 +24,7 @@ import {
   type PivotDimension,
   type PivotPreset,
 } from './pivotModel';
+import { isSourceKind } from './sourceKinds';
 import { PivotTableView, type SelectedPivotCell } from './PivotTableView';
 
 const SOURCE_OPTIONS: ReadonlyArray<{ value: '' | KnowledgeSourceKind; label: string }> = [
@@ -31,6 +32,7 @@ const SOURCE_OPTIONS: ReadonlyArray<{ value: '' | KnowledgeSourceKind; label: st
   { value: 'document', label: '仅文档' },
   { value: 'meeting_question', label: '仅会议问题' },
   { value: 'discussion', label: '仅群讨论' },
+  { value: 'meeting_signal', label: '仅会议信号' },
 ];
 
 const DIMENSION_GROUPS = ['骨架', '三轴概念', '来源与质量', '时间', '分面'] as const;
@@ -46,9 +48,7 @@ export function PivotMatrixPage() {
   const colDim: PivotDimension = isPivotDimension(params.get('col')) ? (params.get('col') as PivotDimension) : 'nodeType';
   const sourceParam = params.get('source');
   const source: '' | KnowledgeSourceKind =
-    sourceParam === 'document' || sourceParam === 'meeting_question' || sourceParam === 'discussion'
-      ? sourceParam
-      : '';
+    isSourceKind(sourceParam) ? sourceParam : '';
   const scopeId = params.get('scopeId') || undefined;
   const hideZero = params.get('hideZero') !== '0';
   const sortBy = params.get('sort') === 'label_asc' ? 'label_asc' : 'total_desc';

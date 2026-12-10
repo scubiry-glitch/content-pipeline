@@ -26,7 +26,7 @@ export function registerStorylineEdits(app: FastifyInstance) {
       const { scope, key } = target(req);
       const input = z
         .object({
-          kind: z.enum(['document', 'discussion', 'meeting_question']),
+          kind: z.enum(['document', 'discussion', 'meeting_question', 'meeting_signal']),
           id: z.string().min(1).max(500),
           included: z.boolean(),
         })

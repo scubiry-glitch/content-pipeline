@@ -17,6 +17,7 @@ const KIND_COLOR: Record<KnowledgeSourceKind, string> = {
   document: 'var(--kb-series-2, #2563eb)',
   meeting_question: 'var(--kb-series-1, #059669)',
   discussion: 'var(--kb-series-3, #d97706)',
+  meeting_signal: 'var(--kb-rose, #9f1239)',
 };
 
 /** 画布最小宽度：手机上不再把事件标签和刻度挤成一团，改为框内横向滑动 */
@@ -28,6 +29,7 @@ const KIND_SOFT_BG: Record<KnowledgeSourceKind, string> = {
   document: 'var(--kb-accent-soft, #eff6ff)',
   meeting_question: 'var(--kb-sage-soft, #ecfdf5)',
   discussion: 'var(--kb-amber-soft, #fef3c7)',
+  meeting_signal: 'var(--kb-rose-soft, #fff1f2)',
 };
 
 function daysBetween(a: string | null, b: string | null): number | null {

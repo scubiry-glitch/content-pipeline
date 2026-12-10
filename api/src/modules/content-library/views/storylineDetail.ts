@@ -3,7 +3,8 @@ import { inferLineCausality, classifyDomain } from '../storylines/causality.js';
 import { editorialReady, readConfirmedGoal } from '../storylines/editorial.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import { lineSummary, type KnowledgeProjection, type KnowledgeLine, type KnowledgeNode } from './projection.js';
-import { memberScopeIndex, type MemberScopeRef } from './memberScopes.js';
+import { memberScopeIndex, type MemberScopeInput, type MemberScopeRef } from './memberScopes.js';
+import { isAssetKind } from '../storylines/signals.js';
 import { narrateSteps } from './storylineStages.js';
 
 const fields = ['who', 'what', 'when', 'where', 'why', 'how', 'howMuch'] as const;
@@ -53,16 +54,17 @@ function brief(n: KnowledgeNode) {
     at: date(n.at),
     signalTier: n.signalTier,
     pinned: n.pinned,
+    signalType: n.signalType,
   };
 }
 /**
- * 成员 → 会议主题 scope（mn_scopes）。表未就绪时返回空索引，线详情照常返回。
+ * 成员 → 会议分组 scope（mn_scopes，只含项目 / 相关方；旧主题容器由 memberScopeIndex 排除）。表未就绪时返回空索引，线详情照常返回。
  * 一律按文本比较 id，避免资产 metadata 里混入非 uuid 值时整条查询报错。
  */
 async function loadMemberScopes(
   db: StorylineQueryClient,
   ws: string,
-  members: ReadonlyArray<{ kind: string; id: string }>,
+  members: ReadonlyArray<MemberScopeInput>,
 ): Promise<Map<string, MemberScopeRef>> {
   const ready = (
     await db.query(
@@ -71,7 +73,7 @@ async function loadMemberScopes(
   ).rows[0];
   if (!ready?.ledger || !ready?.scopes) return new Map();
   const questionIds = members.filter((m) => m.kind === 'meeting_question').map((m) => m.id);
-  const assetIds = members.filter((m) => m.kind !== 'meeting_question').map((m) => m.id);
+  const assetIds = members.filter((m) => isAssetKind(m.kind)).map((m) => m.id);
   const questions = questionIds.length
     ? (
         await db.query(
@@ -99,7 +101,7 @@ async function loadMemberScopes(
     ),
   ];
   const scopes = scopeIds.length
-    ? (await db.query(`SELECT id::text AS id, name FROM mn_scopes WHERE workspace_id=$1 AND id::text=ANY($2::text[])`, [ws, scopeIds])).rows
+    ? (await db.query(`SELECT id::text AS id, name, kind FROM mn_scopes WHERE workspace_id=$1 AND id::text=ANY($2::text[])`, [ws, scopeIds])).rows
     : [];
   return memberScopeIndex(members, { questions, assets, scopes });
 }
@@ -171,7 +173,11 @@ export async function storylineDetail(
     origins: m.origins,
     memberIds: m.memberIds,
   }));
-  const scopeIndex = await loadMemberScopes(db, ws, base);
+  const scopeIndex = await loadMemberScopes(
+    db,
+    ws,
+    base.map((m) => ({ kind: m.kind, id: m.id, scopeIds: p.nodeByKey.get(m.key)?.scopeIds })),
+  );
   const members = base.map((m) => {
     const scope = scopeIndex.get(m.key);
     return scope ? { ...m, ...scope } : m;
