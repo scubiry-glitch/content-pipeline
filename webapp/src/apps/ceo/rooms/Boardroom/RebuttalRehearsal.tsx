@@ -3,6 +3,9 @@
 // 数据: GET /api/v1/ceo/boardroom/rebuttals; 点击"生成反方演练"触发 g3 LLM 任务，结果落 ceo_rebuttal_rehearsals
 
 import { useEffect, useState } from 'react';
+import { useSelectedScopes } from '../../shared/ScopePicker';
+import { buildScopeQuery } from '../../_apiAdapters';
+
 import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 
 interface ApiRebuttal {
@@ -14,21 +17,27 @@ interface ApiRebuttal {
 }
 
 export function RebuttalRehearsal() {
+  const scopeIds = useSelectedScopes();
+  const scopeKey = scopeIds.join(',');
   const [apiData, setApiData] = useState<ApiRebuttal[] | null>(null);
+  /** 后端 LIMIT 20、界面只取前 3 条；total 是截断前的真实条数 */
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/v1/ceo/boardroom/rebuttals')
+    fetch(`/api/v1/ceo/boardroom/rebuttals${buildScopeQuery(scopeIds)}`)
       .then((r) => r.json())
-      .then((d: { items: ApiRebuttal[] }) => {
+      .then((d: { items: ApiRebuttal[]; total?: number }) => {
         if (cancelled) return;
+        setTotal(Number(d.total ?? d.items?.length ?? 0));
         if (d.items?.length > 0) setApiData(d.items.slice(0, 3));
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey]);
 
   // 只显示 API 数据 (空就空)
   const display = apiData
@@ -60,7 +69,7 @@ export function RebuttalRehearsal() {
           }}
         >
           {apiData
-            ? `LIVE · 共 ${apiData.length} 条`
+            ? `LIVE · 共 ${total || apiData.length} 条${total > apiData.length ? `（显示 ${apiData.length}）` : ''}`
             : '暂无反方演练'}
         </span>
         <EnqueueRunButton

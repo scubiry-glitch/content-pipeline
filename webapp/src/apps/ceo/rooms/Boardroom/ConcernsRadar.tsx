@@ -95,6 +95,8 @@ export function ConcernsRadar({ onChanged }: Props) {
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiConcern[] | null>(null);
   const [counts, setCounts] = useState<{ pending: number; answered: number; superseded: number } | null>(null);
+  // 后端 LIMIT 80；total 是截断前的真实条数，items.length 只是本页
+  const [total, setTotal] = useState(0);
   const [degraded, setDegraded] = useState<{ items: boolean; counts: boolean }>({ items: false, counts: false });
   const [includeResolved, setIncludeResolved] = useState(false);
   const [directors, setDirectors] = useState<DirectorItem[]>([]);
@@ -120,9 +122,12 @@ export function ConcernsRadar({ onChanged }: Props) {
         // 请求失败或非 2xx：必须与「真实空数据」区分开
         setItems([]);
         setCounts(null);
+        setTotal(0);
         setDegraded({ items: true, counts: true });
       } else {
-        setItems(Array.isArray(cData.items) ? (cData.items as ApiConcern[]) : []);
+        const rows = Array.isArray(cData.items) ? (cData.items as ApiConcern[]) : [];
+        setItems(rows);
+        setTotal(Number(cData.total ?? rows.length));
         setCounts(cData.counts ?? null);
         setDegraded({
           items: cData.itemsDegraded === true || !Array.isArray(cData.items),
@@ -283,6 +288,12 @@ export function ConcernsRadar({ onChanged }: Props) {
           {managerOpen ? '收起名单维护' : `维护董事/汇报对象 (${directors.length})`}
         </button>
       </div>
+
+      {items && total > items.length && (
+        <div style={{ marginBottom: 8, fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(196,106,80,0.9)' }}>
+          仅显示最新 {items.length} 条，共 {total} 条（更早的未加载）
+        </div>
+      )}
 
       {notice && (
         <div

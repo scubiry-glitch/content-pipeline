@@ -49,6 +49,8 @@ const SOURCE_TONE: Record<'mn' | 'ceo', { bg: string; ink: string; label: string
 export function PromiseTable() {
   const scopeIds = useSelectedScopes();
   const [items, setItems] = useState<ApiPromise[] | null>(null);
+  /** 后端 LIMIT 50；total 是截断前的真实条数 */
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -56,9 +58,10 @@ export function PromiseTable() {
     const q = scopeIds.length > 0 ? `?scopes=${scopeIds.join(',')}` : '';
     fetch(`/api/v1/ceo/boardroom/promises${q}`)
       .then((r) => r.json())
-      .then((d: { items: ApiPromise[] }) => {
+      .then((d: { items: ApiPromise[]; total?: number }) => {
         if (cancelled) return;
         setItems(d.items ?? []);
+        setTotal(Number(d.total ?? d.items?.length ?? 0));
         setLoading(false);
       })
       .catch(() => {
@@ -97,7 +100,10 @@ export function PromiseTable() {
           color: 'rgba(240,232,214,0.55)',
         }}
       >
-        <span>共 {display.length} 条</span>
+        <span>
+          共 {total || display.length} 条
+          {total > display.length ? `（已显示 ${display.length}）` : ''}
+        </span>
         <span style={{ color: '#7BA7C4' }}>
           mn 来源 {display.filter((d) => d.source === 'mn').length}
         </span>

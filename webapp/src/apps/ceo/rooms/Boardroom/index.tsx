@@ -16,25 +16,31 @@ import { useSelectedScopes } from '../../shared/ScopePicker';
 import { GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
 
-interface DashboardData {
+interface HeaderData {
   metric: { label: string; value: string; delta: string };
-  forwardPct: number;
+  forwardPct: number | null;
+  /** ok = 有简报算出来了；empty = 没有简报；failed = 查询失败 */
+  state: 'ok' | 'empty' | 'failed';
 }
 
 export function Boardroom() {
   const navigate = useNavigate();
-  const [dash, setDash] = useState<DashboardData | null>(null);
+  const [header, setHeader] = useState<HeaderData | null>(null);
   const scopeIds = useSelectedScopes();
   const scopesQuery = scopeIds.length > 0 ? `?scopes=${scopeIds.join(',')}` : '';
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/v1/ceo/boardroom/dashboard${scopesQuery}`)
-      .then((r) => r.json())
+    // 页头只要一个数字：单独 /header，不再为它拉 /dashboard 全量（G-B5）
+    fetch(`/api/v1/ceo/boardroom/header${scopesQuery}`)
+      .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!cancelled) setDash(d);
+        if (cancelled) return;
+        setHeader(d ?? { metric: { label: '前瞻占比', value: '—', delta: '查询失败' }, forwardPct: null, state: 'failed' });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setHeader({ metric: { label: '前瞻占比', value: '—', delta: '查询失败' }, forwardPct: null, state: 'failed' });
+      });
     return () => {
       cancelled = true;
     };
@@ -122,20 +128,23 @@ export function Boardroom() {
         >
           "下次董事会我要带什么 ?"
           <FreshnessBadge room="boardroom" />
-          {dash && (
+          {header && (
             <span
+              title={header.state === 'failed' ? '查询失败：数字不可用，不等于 0' : header.state === 'empty' ? '没有简报，无基线' : '最近一份简报里前瞻章节的页数占比'}
               style={{
                 marginLeft: 12,
                 fontFamily: 'var(--mono)',
                 fontStyle: 'normal',
                 fontSize: 11,
                 padding: '3px 9px',
-                background: 'rgba(212,168,75,0.15)',
+                background: header.state === 'ok' ? 'rgba(212,168,75,0.15)' : 'rgba(196,106,80,0.18)',
                 borderRadius: 99,
-                color: '#D4A84B',
+                color: header.state === 'ok' ? '#D4A84B' : '#C46A50',
               }}
             >
-              {dash.metric?.label ?? ''} {dash.metric?.value ?? ''}
+              {header.metric?.label ?? ''} {header.metric?.value ?? ''}
+              {header.state === 'failed' && ' · 查询失败'}
+              {header.state === 'empty' && ' · 暂无简报'}
             </span>
           )}
         </div>
@@ -173,7 +182,7 @@ export function Boardroom() {
       >
         {/* R3-7: scope filter 已上移到 WorldShell 全局栏 (顶部 ▸ 范围筛选) — 此处保留 hook 以读取选中 scopes */}
 
-        <Block num="⓪ consistency audit" title="口径一致性审查 · 前后哪里对不上" meta="决策沿革 × 董事关切 × 上次简报 · 每周自动" spanFull>
+        <Block num="⓪ consistency audit" title="口径一致性审查 · 前后哪里对不上" meta="全工作区（不随范围筛选变化）· 决策沿革 × 董事关切 × 上次简报 · 每周自动" spanFull>
           <ConsistencyAudit />
         </Block>
 

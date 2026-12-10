@@ -85,6 +85,9 @@ export async function listConcerns(
   filter: { directorId?: string; status?: string; scopeIds?: string[]; includeResolved?: boolean },
 ): Promise<{
   items: any[];
+  /** LIMIT 前的真实条数；items.length 只是本页 */
+  total: number;
+  truncated: boolean;
   /** null = 计数查询失败；调用方必须显示为「不可用」，不能退化成 0 */
   counts: ConcernsCounts | null;
   degraded: boolean;
@@ -118,7 +121,8 @@ export async function listConcerns(
         `SELECT c.id::text, c.director_id::text, c.topic, c.status,
               c.raised_count, c.raised_at, c.source_meeting_id::text,
               c.resolution, c.resolved_at,
-              d.name AS director_name, d.role AS director_role
+              d.name AS director_name, d.role AS director_role,
+              COUNT(*) OVER ()::int AS window_total
          FROM ceo_director_concerns c
          LEFT JOIN ceo_directors d ON d.id = c.director_id
         WHERE ${where.join(' AND ')}
@@ -147,8 +151,12 @@ export async function listConcerns(
     }
   }
   const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const concernRows = itemsRes.ok ? itemsRes.v.rows : [];
+  const concernTotal = concernRows.length > 0 ? Number(concernRows[0].window_total ?? concernRows.length) : 0;
   return {
-    items: itemsRes.ok ? itemsRes.v.rows : [],
+    items: concernRows,
+    total: concernTotal,
+    truncated: concernRows.length < concernTotal,
     counts,
     degraded: !itemsRes.ok || !countsRes.ok,
     itemsDegraded: !itemsRes.ok,
@@ -185,7 +193,7 @@ export async function listBriefs(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { scopeIds?: string[]; session?: string },
-): Promise<{ items: any[] }> {
+): Promise<{ items: any[]; total: number; truncated: boolean }> {
   const where: string[] = [];
   const params: any[] = [];
   const ids = scopeIdsParam(filter.scopeIds);
@@ -201,14 +209,16 @@ export async function listBriefs(
   where.push(wsFilterClause(params.length));
   const r = await deps.db.query(
     `SELECT id::text, scope_id::text, board_session, version, toc, page_count,
-            status, generated_run_id, generated_at, read_at, updated_at
+            status, generated_run_id, generated_at, read_at, updated_at,
+            COUNT(*) OVER ()::int AS window_total
        FROM ceo_briefs
       WHERE ${where.join(' AND ')}
       ORDER BY updated_at DESC
       LIMIT 30`,
     params,
   );
-  return { items: r.rows };
+  const briefTotal = r.rows.length > 0 ? Number(r.rows[0].window_total ?? r.rows.length) : 0;
+  return { items: r.rows, total: briefTotal, truncated: r.rows.length < briefTotal };
 }
 
 /**
@@ -219,9 +229,10 @@ export async function listPromises(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { briefId?: string; scopeIds?: string[] },
-): Promise<{ items: any[] }> {
+): Promise<{ items: any[]; total: number; truncated: boolean }> {
   const ids = scopeIdsParam(filter.scopeIds);
   const items: any[] = [];
+  let total = 0;
 
   try {
     const mn = await deps.db.query(
@@ -229,7 +240,8 @@ export async function listPromises(
               c.due_at, COALESCE(c.status, c.state) AS status, c.progress,
               c.meeting_id::text AS source_decision_id,
               'mn' AS source,
-              p.id::text AS person_id, p.role AS person_role
+              p.id::text AS person_id, p.role AS person_role,
+              COUNT(*) OVER ()::int AS window_total
          FROM v_commitment_ledger c
          LEFT JOIN mn_people p ON c.person_id = p.id
         WHERE ($1::uuid[] IS NULL OR c.scope_ids && $1::uuid[])
@@ -239,18 +251,20 @@ export async function listPromises(
       [ids, workspaceId],
     );
     items.push(...mn.rows);
+    total = mn.rows.length > 0 ? Number(mn.rows[0].window_total ?? mn.rows.length) : 0;
   } catch {
     /* mn schema 不可用时跳过 */
   }
 
-  return { items };
+  // total 是 LIMIT 前的真实条数；items.length 只是本页
+  return { items, total, truncated: items.length < total };
 }
 
 export async function listRebuttals(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { briefId?: string; scopeIds?: string[] },
-): Promise<{ items: any[] }> {
+): Promise<{ items: any[]; total: number; truncated: boolean }> {
   const where: string[] = [];
   const params: any[] = [];
   if (filter.briefId) {
@@ -267,14 +281,16 @@ export async function listRebuttals(
   where.push(wsFilterClause(params.length));
   const r = await deps.db.query(
     `SELECT id::text, brief_id::text, scope_id::text, attacker, attack_text,
-            defense_text, strength_score, generated_run_id, created_at
+            defense_text, strength_score, generated_run_id, created_at,
+            COUNT(*) OVER ()::int AS window_total
        FROM ceo_rebuttal_rehearsals
       WHERE ${where.join(' AND ')}
       ORDER BY strength_score DESC NULLS LAST, created_at DESC
       LIMIT 20`,
     params,
   );
-  return { items: r.rows };
+  const rebuttalTotal = r.rows.length > 0 ? Number(r.rows[0].window_total ?? r.rows.length) : 0;
+  return { items: r.rows, total: rebuttalTotal, truncated: r.rows.length < rebuttalTotal };
 }
 
 /** Boardroom dashboard: 关切雷达 + 最新预读包 + 承诺状态 + forward_pct */
@@ -286,6 +302,8 @@ export async function getBoardroomDashboard(
   question: string;
   metric: { label: string; value: string; delta: string };
   concernsByStatus: { pending: number; answered: number; superseded: number };
+  /** 首屏董事分组总数（列表只给前 5） */
+  concernsTotal: number;
   topConcerns: Array<{
     name: string;
     personId: string | null;
@@ -316,7 +334,8 @@ export async function getBoardroomDashboard(
 
   const top = await deps.db.query(
     `SELECT d.id::text AS director_id, d.name AS name, d.role AS role,
-            COUNT(*)::int AS cnt, MAX(c.raised_at) AS last_raised
+            COUNT(*)::int AS cnt, MAX(c.raised_at) AS last_raised,
+            COUNT(DISTINCT d.id) OVER ()::int AS window_total
        FROM ceo_director_concerns c
        LEFT JOIN ceo_directors d ON d.id = c.director_id
       WHERE c.status = 'pending'
@@ -327,6 +346,8 @@ export async function getBoardroomDashboard(
       LIMIT 5`,
     [ids, workspaceId],
   );
+  // 首屏只列 5 位董事；concernsTotal 是分组后的真实人数（>5 时界面要说明）
+  const concernsTotal = top.rows.length > 0 ? Number(top.rows[0].window_total ?? top.rows.length) : 0;
   const topConcerns = top.rows.map((r) => ({
     name: r.name ?? '匿名董事',
     personId: r.director_id ?? null,
@@ -336,8 +357,8 @@ export async function getBoardroomDashboard(
     warn: r.cnt >= 3,
   }));
 
-  // forwardPct 当前用 brief.toc 算，scope 多选时取并集 (单 scope 兼容: 用 ids[0])
-  const forwardPct = await computeForwardPct(deps, workspaceId, ids?.[0]);
+  // forwardPct 用 brief.toc 算：多选时 scope_id = ANY(ids)，取最近更新的一份相关简报
+  const forwardPct = await computeForwardPct(deps, workspaceId, ids ?? undefined);
 
   // P2 承诺单一出处：promiseStats 仅从 v_commitment_ledger 聚合（与塔台保持一致）
   const mnPs = await deps.db.query(
@@ -388,6 +409,7 @@ export async function getBoardroomDashboard(
       delta: '本季',
     },
     concernsByStatus,
+    concernsTotal,
     topConcerns,
     forwardPct,
     promiseStats,

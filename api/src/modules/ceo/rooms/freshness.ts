@@ -21,7 +21,8 @@ const SOURCES: Record<string, SourceDef> = {
   ceo_strategic_echos: { table: 'ceo_strategic_echos', tsExpr: 'GREATEST(created_at, updated_at)', label: '战略回响' },
   ceo_attention_alloc: { table: 'ceo_attention_alloc', tsExpr: 'created_at', label: '注意力分配' },
   ceo_briefs: { table: 'ceo_briefs', tsExpr: 'GREATEST(created_at, updated_at, generated_at)', label: '董事会简报' },
-  ceo_board_promises: { table: 'ceo_board_promises', tsExpr: 'created_at', label: '董事会承诺' },
+  // 关切：提出与回应都算一次写入（GREATEST 忽略 NULL，故 resolved_at 未填时取 raised_at）
+  ceo_director_concerns: { table: 'ceo_director_concerns', tsExpr: 'GREATEST(raised_at, resolved_at)', label: '董事关切' },
   ceo_rebuttal_rehearsals: { table: 'ceo_rebuttal_rehearsals', tsExpr: 'created_at', label: '反驳预演' },
   ceo_boardroom_annotations: { table: 'ceo_boardroom_annotations', tsExpr: 'created_at', label: '外部批注' },
   mn_commitments: { table: 'mn_commitments', tsExpr: 'GREATEST(created_at, updated_at)', label: '承诺账本' },
@@ -49,7 +50,7 @@ const SOURCES: Record<string, SourceDef> = {
 // 不能让一个看不见的面板把页头标成"过期"。
 export const ROOM_FRESHNESS_SOURCES: Record<RoomId, string[]> = {
   compass: ['ceo_strategic_lines', 'ceo_strategic_echos', 'ceo_attention_alloc', 'ceo_say_do_audits'],
-  boardroom: ['ceo_briefs', 'mn_commitments', 'ceo_rebuttal_rehearsals', 'ceo_boardroom_annotations', 'ceo_boardroom_consistency'],
+  boardroom: ['ceo_briefs', 'ceo_director_concerns', 'mn_commitments', 'ceo_rebuttal_rehearsals', 'ceo_boardroom_annotations', 'ceo_boardroom_consistency'],
   tower: ['mn_commitments', 'ceo_attention_alloc', 'ceo_tower_delay_shapes'],
   'war-room': ['ceo_formation_snapshots', 'ceo_war_room_sparks', 'ceo_sandbox_runs', 'ceo_war_room_premortems'],
   situation: ['assets', 'v_mn_meeting', 'ceo_external_signals', 'ceo_rubric_scores', 'ceo_blindspot_radars'],

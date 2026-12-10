@@ -17,6 +17,7 @@ import type { CeoEngineDeps, CeoLLMInvokeResult } from '../types.js';
 import { PROMPTS, loadPromptCtx, type PromptCtx, type PromptDef } from '../prompts/index.js';
 import { renderL3Context, resolveDecisionRef, matchDecisionByText } from '../prompts/l3Context.js';
 import { getCeoIdentity } from '../shared/identity.js';
+import { upsertConcern } from '../rooms/boardroom/concerns.js';
 
 export interface PromptRunRow {
   id: string;
@@ -387,14 +388,15 @@ export async function handleBoardroomConcerns(deps: CeoEngineDeps, run: PromptRu
   const inserted: string[] = [];
   for (const c of r.out.concerns) {
     const sourceMeetingUuid = isUuid(c.source_meeting_id) ? c.source_meeting_id : null;
-    const ins = await deps.db.query(
-      `INSERT INTO ceo_director_concerns
-         (director_id, topic, status, raised_count, source_meeting_id, workspace_id)
-       VALUES ($1::uuid, $2, 'pending', $3, $4::uuid, $5::uuid)
-       RETURNING id::text`,
-      [c.director_id, c.topic, c.raised_count, sourceMeetingUuid, run.workspace_id],
-    );
-    inserted.push(String(ins.rows[0]?.id));
+    // 同一董事的同一件事累加到一行（G-B4）；归一化失败时退回单行插入
+    const ins = await upsertConcern(deps, {
+      workspaceId: run.workspace_id,
+      directorId: c.director_id,
+      topic: c.topic,
+      raisedCount: c.raised_count,
+      sourceMeetingId: sourceMeetingUuid,
+    });
+    inserted.push(ins.id);
   }
   return { ok: true, result: { mode: 'llm', count: inserted.length } };
 }

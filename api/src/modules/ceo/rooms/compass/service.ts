@@ -170,7 +170,7 @@ export async function getCompassDashboard(
     };
   });
 
-  const alignmentScore = await computeAlignmentScore(deps, workspaceId, scopeId);
+  const alignmentScore = await computeAlignmentScore(deps, workspaceId, scopeId ? [scopeId] : undefined);
 
   // 上周 alignment 对比 — 用于 metric.delta
   let deltaLabel = '本周';
@@ -212,7 +212,7 @@ export async function recomputeAlignment(
   workspaceId: string | null,
   scopeId?: string,
 ): Promise<{ scopeId: string | null; alignmentScore: number }> {
-  const score = await computeAlignmentScore(deps, workspaceId, scopeId);
+  const score = await computeAlignmentScore(deps, workspaceId, scopeId ? [scopeId] : undefined);
   return { scopeId: scopeId ?? null, alignmentScore: score };
 }
 
@@ -242,7 +242,7 @@ export async function getAstrolabe(
     scope_id: string | null;
   }>;
 }> {
-  const alignment = await computeAlignmentScore(deps, workspaceId, scopeId);
+  const alignment = await computeAlignmentScore(deps, workspaceId, scopeId ? [scopeId] : undefined);
   const r = await deps.db.query(
     `SELECT id::text, name, kind, alignment_score, scope_id::text, status, established_at
        FROM ceo_strategic_lines
@@ -319,7 +319,7 @@ export async function getAstrolabe(
 export async function getTimePie(
   deps: CeoEngineDeps,
   workspaceId: string | null,
-  scopeId?: string,
+  scopeIds?: string[],
   opts: { nowIso?: string } = {},
 ): Promise<{
   weekStart: string;
@@ -343,9 +343,9 @@ export async function getTimePie(
       `SELECT id::text, scope_id::text, name, kind
          FROM ceo_strategic_lines
         WHERE status = 'active'
-          AND ($1::uuid IS NULL OR scope_id = $1::uuid)
+          AND ($1::uuid[] IS NULL OR scope_id = ANY($1::uuid[]))
           AND ${wsFilterClause(2)}`,
-      [scopeId ?? null, workspaceId],
+      [scopeIds ?? null, workspaceId],
     );
     const activeLines = (linesRes.rows ?? []) as ActiveStrategicLineRef[];
 
@@ -364,8 +364,8 @@ export async function getTimePie(
           WHERE ${sinceExpr}
             AND m.meeting_date <= $1::timestamptz
             AND ${wsFilterClause(2, 'm.workspace_id')}
-            AND ($3::uuid IS NULL OR EXISTS (
-              SELECT 1 FROM mn_scope_members sm2 WHERE sm2.meeting_id::text = m.id::text AND sm2.scope_id = $3::uuid
+            AND ($3::uuid[] IS NULL OR EXISTS (
+              SELECT 1 FROM mn_scope_members sm2 WHERE sm2.meeting_id::text = m.id::text AND sm2.scope_id = ANY($3::uuid[])
             ))
           GROUP BY m.id, m.title, a.metadata`,
         params,
@@ -377,7 +377,7 @@ export async function getTimePie(
     let mRows = await fetchMeetingsSince(`(m.meeting_date AT TIME ZONE 'Australia/Sydney')::date >= $4::date`, [
       nowIso,
       workspaceId,
-      scopeId ?? null,
+      scopeIds ?? null,
       weekStartStr,
     ]);
     // 严格按悉尼日历过滤本周；若本周为 0 场，自动回退最近 7 天
@@ -386,7 +386,7 @@ export async function getTimePie(
       mRows = await fetchMeetingsSince(`m.meeting_date > $1::timestamptz - INTERVAL '7 days'`, [
         nowIso,
         workspaceId,
-        scopeId ?? null,
+        scopeIds ?? null,
       ]);
     }
 
@@ -414,11 +414,11 @@ export async function getTimePie(
     const cur = await deps.db.query(
       `SELECT kind, COALESCE(SUM(hours), 0)::numeric AS h
          FROM ceo_attention_alloc
-        WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+        WHERE ($1::uuid[] IS NULL OR scope_id = ANY($1::uuid[]))
           AND week_start = $3::date
           AND ${wsFilterClause(2)}
         GROUP BY kind`,
-      [scopeId ?? null, workspaceId, weekStartStr],
+      [scopeIds ?? null, workspaceId, weekStartStr],
     );
     for (const row of cur.rows) {
       if (row.kind in buckets) (buckets as any)[row.kind] = Number(row.h);
@@ -428,11 +428,11 @@ export async function getTimePie(
       const recent = await deps.db.query(
         `SELECT kind, COALESCE(SUM(hours), 0)::numeric AS h
            FROM ceo_attention_alloc
-          WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+          WHERE ($1::uuid[] IS NULL OR scope_id = ANY($1::uuid[]))
             AND week_start >= ($3::date - INTERVAL '7 days')
             AND ${wsFilterClause(2)}
           GROUP BY kind`,
-        [scopeId ?? null, workspaceId, weekStartStr],
+        [scopeIds ?? null, workspaceId, weekStartStr],
       );
       for (const row of recent.rows) {
         if (row.kind in buckets) (buckets as any)[row.kind] = Number(row.h);
@@ -458,11 +458,11 @@ export async function getTimePie(
     const prev = await deps.db.query(
       `SELECT kind, COALESCE(SUM(hours), 0)::numeric AS h
          FROM ceo_attention_alloc
-        WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+        WHERE ($1::uuid[] IS NULL OR scope_id = ANY($1::uuid[]))
           AND week_start = ($3::date - INTERVAL '7 days')::date
           AND ${wsFilterClause(2)}
         GROUP BY kind`,
-      [scopeId ?? null, workspaceId, weekStartStr],
+      [scopeIds ?? null, workspaceId, weekStartStr],
     );
     const pb = { main: 0, branch: 0, firefighting: 0 };
     for (const row of prev.rows) if (row.kind in pb) (pb as any)[row.kind] = Number(row.h);
@@ -617,7 +617,7 @@ export async function getDriftRadar(
 export async function getOnePager(
   deps: CeoEngineDeps,
   workspaceId: string | null,
-  scopeId?: string,
+  scopeIds?: string[],
 ): Promise<{
   id: string;
   scope_id: string | null;
@@ -642,18 +642,18 @@ export async function getOnePager(
     `SELECT id::text, scope_id::text, board_session, version, toc, body_md,
             page_count, status, generated_at, updated_at
        FROM ceo_briefs
-      WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+      WHERE ($1::uuid[] IS NULL OR scope_id = ANY($1::uuid[]))
         AND status IN ('sent','draft')
         AND ${wsFilterClause(2)}
       ORDER BY status = 'sent' DESC, version DESC, updated_at DESC
       LIMIT 1`,
-    [scopeId ?? null, workspaceId],
+    [scopeIds ?? null, workspaceId],
   );
   const row = r.rows[0];
   if (!row) return null;
 
-  const alignmentScore = await computeAlignmentScore(deps, workspaceId, scopeId);
-  const pie = await getTimePie(deps, workspaceId, scopeId);
+  const alignmentScore = await computeAlignmentScore(deps, workspaceId, scopeIds);
+  const pie = await getTimePie(deps, workspaceId, scopeIds);
   const mainSeg = pie.segments.find((s) => s.kind === 'main');
   const fireSeg = pie.segments.find((s) => s.kind === 'firefighting');
   const mainSharePct = mainSeg?.pct ?? 0;
@@ -668,7 +668,7 @@ export async function getOnePager(
           AND week_start = (DATE_TRUNC('week', NOW())::date - INTERVAL '7 days')::date
           AND ${wsFilterClause(2)}
         ORDER BY computed_at DESC LIMIT 1`,
-      [scopeId ?? null, workspaceId],
+      [scopeIds ?? null, workspaceId],
     );
     const p = prev.rows[0]?.alignment;
     if (p != null) {
@@ -714,7 +714,7 @@ export async function getArchives(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   tab: 'main' | 'drift',
-  scopeId?: string,
+  scopeIds?: string[],
 ): Promise<{ items: any[] }> {
   if (tab === 'drift') {
     const r = await deps.db.query(
@@ -723,12 +723,12 @@ export async function getArchives(
          FROM ceo_strategic_echos e
          LEFT JOIN ceo_strategic_lines l ON l.id = e.line_id
         WHERE e.fate = 'refute'
-          AND ($1::uuid IS NULL OR l.scope_id = $1::uuid)
+          AND ($1::uuid[] IS NULL OR l.scope_id = ANY($1::uuid[]))
           AND ${wsFilterClause(2, 'e.workspace_id')}
           AND ${wsFilterClause(2, 'l.workspace_id')}
         ORDER BY e.updated_at DESC
         LIMIT 30`,
-      [scopeId ?? null, workspaceId],
+      [scopeIds ?? null, workspaceId],
     );
     return {
       items: r.rows.map((row) => ({
@@ -745,10 +745,10 @@ export async function getArchives(
     `SELECT id::text, name, kind, alignment_score, status, description,
             established_at::text AS established_at
        FROM ceo_strategic_lines
-      WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+      WHERE ($1::uuid[] IS NULL OR scope_id = ANY($1::uuid[]))
         AND ${wsFilterClause(2)}
       ORDER BY kind, established_at`,
-    [scopeId ?? null, workspaceId],
+    [scopeIds ?? null, workspaceId],
   );
   return {
     items: r.rows.map((row) => ({

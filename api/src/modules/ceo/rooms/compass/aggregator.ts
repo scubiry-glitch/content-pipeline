@@ -7,17 +7,17 @@ import { wsFilterClause } from '../../shared/wsFilter.js';
 export async function computeAlignmentScore(
   deps: CeoEngineDeps,
   workspaceId: string | null,
-  scopeId?: string,
+  scopeIds?: string[],
 ): Promise<number> {
   // 1. 主线时间占比 = main_hours / total_hours (本周)
   const att = await deps.db.query(
     `SELECT kind, COALESCE(SUM(hours), 0)::numeric AS h
        FROM ceo_attention_alloc
-      WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+      WHERE ($1::uuid[] IS NULL OR scope_id = ANY($1::uuid[]))
         AND week_start = (DATE_TRUNC('week', NOW())::date)
         AND ${wsFilterClause(2)}
       GROUP BY kind`,
-    [scopeId ?? null, workspaceId],
+    [scopeIds ?? null, workspaceId],
   );
   let mainH = 0;
   let totalH = 0;
@@ -35,10 +35,10 @@ export async function computeAlignmentScore(
         SUM(CASE WHEN kind = 'drift' THEN 1 ELSE 0 END)::int AS drift_n,
         COUNT(*)::int AS total_n
        FROM ceo_strategic_lines
-      WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+      WHERE ($1::uuid[] IS NULL OR scope_id = ANY($1::uuid[]))
         AND status = 'active'
         AND ${wsFilterClause(2)}`,
-    [scopeId ?? null, workspaceId],
+    [scopeIds ?? null, workspaceId],
   );
   const driftN = Number(lc.rows[0]?.drift_n ?? 0);
   const totalN = Number(lc.rows[0]?.total_n ?? 0);
