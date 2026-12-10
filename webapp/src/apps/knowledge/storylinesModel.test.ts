@@ -37,6 +37,21 @@ describe('mergeMemberDates', () => {
     expect(merged).not.toBe(detailMembers);
   });
 
+  it('用 richDetail 的责任人补齐 detail 成员缺失的 ownerName，不覆盖已有的', () => {
+    const merged = mergeMemberDates(
+      [
+        { kind: 'meeting_question', id: 'q-1', title: '丙', ownerName: '张三' },
+        { kind: 'meeting_question', id: 'q-2', title: '丁' },
+      ],
+      [
+        { kind: 'meeting_question', id: 'q-1', ownerName: '李四' },
+        { kind: 'meeting_question', id: 'q-2', ownerName: '李四' },
+      ],
+    );
+    expect(merged[0].ownerName).toBe('张三');
+    expect(merged[1].ownerName).toBe('李四');
+  });
+
   it('rich 里全无日期时不改动成员', () => {
     const merged = mergeMemberDates(detailMembers, [{ kind: 'document', id: 'doc-1', at: null }]);
     expect(merged[0].at).toBeNull();

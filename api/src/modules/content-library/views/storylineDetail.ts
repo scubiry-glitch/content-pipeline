@@ -4,6 +4,7 @@ import { editorialReady, readConfirmedGoal } from '../storylines/editorial.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import { lineSummary, type KnowledgeProjection, type KnowledgeLine, type KnowledgeNode } from './projection.js';
 import { memberScopeIndex, type MemberScopeInput, type MemberScopeRef } from './memberScopes.js';
+import { loadMemberOwners } from './memberOwners.js';
 import { isAssetKind } from '../storylines/signals.js';
 import { narrateSteps } from './storylineStages.js';
 
@@ -178,9 +179,16 @@ export async function storylineDetail(
     ws,
     base.map((m) => ({ kind: m.kind, id: m.id, scopeIds: p.nodeByKey.get(m.key)?.scopeIds })),
   );
+  // 责任人（会议问题的责任人、会议承诺的承诺人）：线泳道「责任人」维度读 ownerName
+  const ownerIndex = await loadMemberOwners(
+    db,
+    ws,
+    base.map((m) => ({ kind: m.kind, id: m.id, signalType: m.signalType })),
+  );
   const members = base.map((m) => {
     const scope = scopeIndex.get(m.key);
-    return scope ? { ...m, ...scope } : m;
+    const owner = ownerIndex.get(m.key);
+    return { ...m, ...(scope ?? {}), ...(owner ?? {}) };
   });
   const own = new Set(members.map((m) => m.key));
   const { editable, goal } = await storylineGoal(db, ws, scope, p, line);
