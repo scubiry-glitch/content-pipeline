@@ -1,8 +1,9 @@
 import hashlib
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from sync import inventory, sync_domain
+from sync import inventory, open_catalog, sync_domain
 
 class ArchiveSyncTest(unittest.TestCase):
     def test_verified_incremental_copy_survives_change_and_deletion(self):
@@ -34,3 +35,35 @@ class ArchiveSyncTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sync_domain(dest, '98wiki', snapshot, str(source)+'/')
             self.assertFalse((dest/'98wiki/feishu/f').exists())
+
+    def test_document_channels_follow_vm46_filters_and_record_channel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp, 'projects')
+            (source/'repo/node_modules').mkdir(parents=True)
+            (source/'repo/node_modules/a.md').write_bytes(b'skip')
+            (source/'repo/README.md').write_bytes(b'skip')
+            (source/'repo/logo.png').write_bytes(b'skip')
+            (source/'repo/方案.docx').write_bytes(b'keep')
+            rows = inventory(source, documents_only=True)
+            self.assertEqual([r[0] for r in rows], ['repo/方案.docx'])
+            target = Path(tmp, 'mini')
+            self.assertEqual(sync_domain(target, '99wiki', rows, str(source) + '/', 'projects')['published'], 1)
+            self.assertEqual((target/'99wiki/projects/repo/方案.docx').read_bytes(), b'keep')
+            with sqlite3.connect(target/'.state/catalog.sqlite3') as db:
+                self.assertEqual(db.execute('SELECT channel,path FROM originals').fetchall(), [('projects', 'repo/方案.docx')])
+            with self.assertRaises(ValueError):
+                sync_domain(target, '98wiki', rows, str(source) + '/', 'wechat')
+
+    def test_old_catalog_without_channel_is_migrated_as_feishu(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            with sqlite3.connect(state/'catalog.sqlite3') as db:
+                db.execute('CREATE TABLE originals(domain TEXT, path TEXT, sha TEXT, size INTEGER, PRIMARY KEY(domain,path,sha))')
+                db.execute("INSERT INTO originals VALUES('98wiki','a.pdf','x',1)")
+            db = open_catalog(state)
+            try:
+                self.assertEqual(db.execute('SELECT domain,path,sha,size,channel FROM originals').fetchall(), [('98wiki','a.pdf','x',1,'feishu')])
+                db.execute("INSERT INTO originals(domain,path,sha,size,channel) VALUES('98wiki','a.pdf','x',1,'projects')")
+                self.assertEqual(db.execute('SELECT count(*) FROM originals').fetchone()[0], 2)
+            finally:
+                db.close()
