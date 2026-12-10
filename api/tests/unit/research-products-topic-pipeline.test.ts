@@ -175,11 +175,13 @@ describe('选题流水线：立候选 → 逐题补搜 → 逐题评审', () => 
       seen.push(data);
       return { topic: topic('代销公募评级', '多家银行上调代销公募评级') };
     });
-    await runTopicPipeline(run(), { model, ...deps() });
+    const txHit = async (_ws: string, fn: (db: any) => Promise<unknown>) =>
+      fn({ query: async () => ({ rows: [{ n: 7 }] }) } as never);
+    await runTopicPipeline(run(), { model, ws: 'ws1', tx: txHit, gather: async () => [] });
     expect(seen).toHaveLength(1);
     const ctx = seen[0];
     expect(ctx.candidate.key).toBe('代销公募评级');
-    expect(ctx.localHits['代销公募评级']).toBe(0);
+    expect(ctx.localHits['代销公募评级']).toBe(7);
     expect(ctx.evidence.some((e: any) => e.id === U(1))).toBe(true);
     expect(ctx.evidence.some((e: any) => e.id === U(2))).toBe(false);
   });
