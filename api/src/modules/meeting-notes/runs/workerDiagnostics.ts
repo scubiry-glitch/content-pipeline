@@ -8,6 +8,9 @@
 //   GET /health                                → {ok, workerId, mode, pid}
 //   GET /meeting-notes/runs/_diagnostics       → RunEngine.getDiagnostics() + 并发/批次配置快照
 //
+// 端口：只认 MN_WORKER_DIAG_PORT（默认 3100），不沿用 PORT——那是 API 的端口。同机运行时若按 PORT
+// 监听 127.0.0.1，会把 API 的本机回环流量全部截走（2026-12-10 生产事故，见 config/workerDiagnosticsPort.ts）。
+//
 // 并发热更新：每 15s 读 MN_RUN_CONCURRENCY_FILE（默认 ~/worker/.mn-run-concurrency），
 // 文件内容为 1..16 整数且与当前不同 → runEngine.setRunConcurrency(n)。
 // 这样改并发不需要重启 worker（持久配置仍以 MN_RUN_CONCURRENCY env 为准）。
@@ -19,17 +22,18 @@ import { join } from 'node:path';
 import { RunEngine } from './runEngine.js';
 import { RunQueue } from './runQueue.js';
 import { configuredArchiveBatchId, archiveLatchSwitched } from '../../../lib/archiveBatch.js';
+import { resolveWorkerDiagnosticsPort } from '../../../config/workerDiagnosticsPort.js';
 
 export interface WorkerDiagnosticsOpts {
   runEngine: RunEngine;
   /** api/.env 解析出的初始并发（MN_RUN_CONCURRENCY） */
   envConcurrency: number;
-  port?: number;
+  /** 这里没有 port：端口只来自 config/workerDiagnosticsPort（MN_WORKER_DIAG_PORT，默认 3100）。 */
   host?: string;
 }
 
 export function startWorkerDiagnosticsServer(opts: WorkerDiagnosticsOpts): void {
-  const port = opts.port ?? parseInt(process.env.PORT || '3100', 10);
+  const port = resolveWorkerDiagnosticsPort().port;
   const host = opts.host ?? '127.0.0.1';
   const app = Fastify({ logger: false });
 
