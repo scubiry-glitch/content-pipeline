@@ -189,7 +189,7 @@ export function Tower() {
           margin: '0 auto',
         }}
       >
-        <Block num="⓪ delay shape" title="拖延的形状 · 逾期不是随机的" meta="根据承诺账本 · 每周更新" spanFull>
+        <Block num="⓪ delay shape" title="拖延的形状 · 逾期不是随机的" meta="根据承诺账本 · 承诺变化时更新（7 天内最多一次）" spanFull>
           <DelayShape />
         </Block>
 
