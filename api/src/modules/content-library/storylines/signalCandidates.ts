@@ -1,0 +1,65 @@
+import type { StorylineQueryClient } from './repository.js';
+import type { RoutingCandidate } from './ruleRouting.js';
+import { SIGNAL_SOURCE, type SignalType } from './signals.js';
+
+type Resolve = (explicit: string[], text: string) => string[];
+
+/** 正文列截断：标题 200 字，摘要合计 1000 字。 */
+const TITLE_MAX = 200;
+const SUMMARY_MAX = 1000;
+
+/**
+ * 从一张会议信号表加载故事线候选（一种信号类型一次查询）。
+ * - 工作区隔离经会议：信号表没有 workspace_id，只取能在本工作区 v_mn_meeting 里找到来源会议的行。
+ * - 日期取会议日期；找不到会议或会议没有日期的信号不进候选——放不上时间线的证据没有意义。
+ * - 分组 = 信号自身分组 ∪ 会议分组，只认 kind 为 project / client 的分组（旧主题容器不算）。
+ * - 主体与会议问题同一条路：正文、会议名、分组名一起做已确认名称 / 别名的子串匹配。
+ * - 置顶沿用讨论的规则：已在线上被置顶的成员不会被后续重算降级。
+ */
+export async function loadSignalCandidates(
+  db: StorylineQueryClient,
+  workspaceId: string,
+  scopeId: string | null,
+  signalType: SignalType,
+  resolve: Resolve,
+): Promise<RoutingCandidate[]> {
+  const source = SIGNAL_SOURCE[signalType];
+  const textSelect = source.text.map((col, i) => `left(x.${col},2000) AS t${i + 1}`).join(', ');
+  const viaMeeting = 'EXISTS (SELECT 1 FROM mn_scope_members sm WHERE sm.scope_id=s.id AND sm.meeting_id::text=m.id::text)';
+  const ownScope = source.scope ? `s.id::text=x.${source.scope}::text OR ${viaMeeting}` : viaMeeting;
+  const inScope = source.scope ? `x.${source.scope}=$2::uuid OR EXISTS (SELECT 1 FROM mn_scope_members sm WHERE sm.meeting_id::text=m.id::text AND sm.scope_id=$2::uuid)`
+    : 'EXISTS (SELECT 1 FROM mn_scope_members sm WHERE sm.meeting_id::text=m.id::text AND sm.scope_id=$2::uuid)';
+  const sql = `SELECT x.id::text AS id, ${textSelect}, m.title AS meeting,
+      to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
+      EXISTS (SELECT 1 FROM content_storyline_members pm JOIN content_storylines ps
+        ON ps.workspace_id=pm.workspace_id AND ps.id=pm.storyline_id
+        WHERE pm.workspace_id=$1 AND pm.source_kind='meeting_signal' AND pm.source_id=x.id::text AND pm.pinned
+          AND ps.merged_into IS NULL AND ps.scope_id IS NOT DISTINCT FROM $2::uuid) AS pinned,
+      ARRAY(SELECT s.id::text FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind IN ('project','client')
+        AND (${ownScope}) ORDER BY s.id::text) AS scope_ids,
+      ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind IN ('project','client')
+        AND (${ownScope}) ORDER BY s.name) AS scopes
+    FROM ${source.table} x JOIN v_mn_meeting m ON m.workspace_id=$1 AND m.id::text=x.${source.meeting}::text
+    WHERE ($2::uuid IS NULL OR ${inScope})${source.lifecycle ? " AND x.node_status='active'" : ''}${source.valid ? ` AND ${source.valid}` : ''}
+    ORDER BY x.id::text`;
+  const rows = await db.query(sql, [workspaceId, scopeId]);
+  const out: RoutingCandidate[] = [];
+  for (const row of rows.rows) {
+    if (typeof row.id !== 'string' || typeof row.at !== 'string' || !row.at) continue;
+    const texts = source.text.map((_, i) => {
+      const value = row[`t${i + 1}`];
+      return typeof value === 'string' ? value.trim() : '';
+    });
+    const first = texts.findIndex((text) => text);
+    if (first < 0) continue;
+    const title = texts[first].slice(0, TITLE_MAX);
+    const summary = texts.filter((_, i) => i !== first && texts[i]).join('\n').slice(0, SUMMARY_MAX);
+    const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+    out.push({
+      kind: 'meeting_signal', signalType, id: row.id, title, summary, at: row.at, pinned: row.pinned === true,
+      scopeIds: strings(row.scope_ids),
+      subjects: resolve([], [title, summary, typeof row.meeting === 'string' ? row.meeting : '', ...strings(row.scopes)].join('\n')),
+    });
+  }
+  return out;
+}

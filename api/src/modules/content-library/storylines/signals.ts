@@ -27,15 +27,19 @@ export interface SignalSource {
   text: string[];
   /** 表上有 node_status 列（可撤销）；张力表没有 */
   lifecycle: boolean;
+  /** 信号自身的分组列（决议 / 假设 / 张力有）；没有的只能经会议找分组 */
+  scope: string | null;
+  /** 有效性过滤（原样拼在 WHERE 后）：已被后续决议取代的决议不进候选 */
+  valid?: string;
 }
 
 export const SIGNAL_SOURCE: Record<SignalType, SignalSource> = {
-  decision: { table: 'mn_decisions', meeting: 'meeting_id', text: ['title'], lifecycle: true },
-  assumption: { table: 'mn_assumptions', meeting: 'meeting_id', text: ['text'], lifecycle: true },
-  tension: { table: 'mn_tensions', meeting: 'meeting_id', text: ['topic', 'summary'], lifecycle: false },
-  judgment: { table: 'mn_judgments', meeting: 'abstracted_from_meeting_id', text: ['text'], lifecycle: true },
-  commitment: { table: 'mn_commitments', meeting: 'meeting_id', text: ['text'], lifecycle: true },
-  counterfactual: { table: 'mn_counterfactuals', meeting: 'meeting_id', text: ['rejected_path', 'tracking_note'], lifecycle: true },
+  decision: { table: 'mn_decisions', meeting: 'meeting_id', text: ['title', 'rationale'], lifecycle: true, scope: 'scope_id', valid: 'x.is_current IS NOT FALSE' },
+  assumption: { table: 'mn_assumptions', meeting: 'meeting_id', text: ['text'], lifecycle: true, scope: 'scope_id' },
+  tension: { table: 'mn_tensions', meeting: 'meeting_id', text: ['topic', 'summary'], lifecycle: false, scope: 'scope_id' },
+  judgment: { table: 'mn_judgments', meeting: 'abstracted_from_meeting_id', text: ['text'], lifecycle: true, scope: null },
+  commitment: { table: 'mn_commitments', meeting: 'meeting_id', text: ['text'], lifecycle: true, scope: null },
+  counterfactual: { table: 'mn_counterfactuals', meeting: 'meeting_id', text: ['rejected_path', 'tracking_note'], lifecycle: true, scope: null },
 };
 
 export function isSignalType(value: unknown): value is SignalType {
@@ -61,6 +65,16 @@ export const CANDIDATE_KINDS = ['document', 'meeting_question', 'discussion', 'm
 export type CandidateKind = (typeof CANDIDATE_KINDS)[number];
 export const isCandidateKind = (value: unknown): value is CandidateKind =>
   typeof value === 'string' && (CANDIDATE_KINDS as readonly string[]).includes(value);
+
+/**
+ * 工作区开关 workspaces.settings->'contentLibraryQuality'->'storylineSignals'：
+ * 未设置 = 不加载信号候选（已写入的信号成员只是隐藏，不删）；true = 全部六类；对象 = 只开值为 true 的已知类型。
+ */
+export function signalTypesEnabled(value: unknown): SignalType[] {
+  if (value === true) return [...SIGNAL_TYPES];
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+  return SIGNAL_TYPES.filter((type) => (value as Record<string, unknown>)[type] === true);
+}
 
 /** 按成员类型判断它是否从 assets 表取详情；会议信号与会议问题都不走资产。 */
 export const isAssetKind = (kind: MemberSourceKind | string) => kind === 'document' || kind === 'discussion';
