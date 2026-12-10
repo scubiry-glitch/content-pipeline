@@ -18,6 +18,7 @@ import { CausalSpine } from './CausalSpine';
 import { StorylineIndexTree } from './StorylineIndexTree';
 import { LaneDimensionSwitch, StorylineLineLanes, type LaneDimension } from './StorylineLineLanes';
 import { StorylineAnalysisPanel } from './StorylineAnalysisPanel';
+import { tidyStorylineMembers } from './storylineMembers';
 import type { StorylineSynthesisView } from './storylinesModel';
 import {
   mergeMemberDates,
@@ -237,7 +238,12 @@ export function StorylineWorkspace() {
     [causalityEdges, richDetail],
   );
   const unifiedStages = useMemo(() => unifyStages(richDetail?.causality?.steps), [richDetail]);
-  const orderedMembers = useMemo(() => sortStorylineMembersByTime(mergedMembers), [mergedMembers]);
+  // 显示前的整理（只影响显示，不改接口数据）：去掉标题里的文件名杂质、未来的日期按无日期处理、
+  // 同线重复或同一天相似问法的成员只留一条，其余折叠在它下面（泳道和证据列表用整理后的，脉络图仍用原始成员）
+  const shownMembers = useMemo(() => tidyStorylineMembers(mergedMembers), [mergedMembers]);
+  const orderedMembers = useMemo(() => sortStorylineMembersByTime(shownMembers), [shownMembers]);
+  const undatedShown = orderedMembers.filter((m) => !m.at).length;
+  const foldedCount = mergedMembers.length - shownMembers.length;
 
   const toggleIndex = useCallback(() => {
     setIndexCollapsed((v) => {
@@ -476,7 +482,7 @@ export function StorylineWorkspace() {
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
                 <LaneDimensionSwitch value={laneBy} onChange={switchLaneBy} />
               </div>
-              <StorylineLineLanes label={detail.label} members={mergedMembers} laneBy={laneBy} />
+              <StorylineLineLanes label={detail.label} members={shownMembers} laneBy={laneBy} />
             </div>
           )
         ) : detailError ? (
@@ -536,7 +542,7 @@ export function StorylineWorkspace() {
             >
               {detailTabBtn('spine', '脉络')}
               {detailTabBtn('analysis', '分析')}
-              {detailTabBtn('evidence', `证据 ${mergedMembers.length}`)}
+              {detailTabBtn('evidence', `证据 ${orderedMembers.length}`)}
               <span style={{ marginLeft: 'auto', fontSize: 11, color: INK3 }}>分析含 AI 综述与主张核查</span>
             </div>
             {detailTab === 'spine' && (
@@ -570,9 +576,9 @@ export function StorylineWorkspace() {
             {detailTab === 'evidence' && (
               <section style={{ marginTop: 10 }}>
                 <div style={{ marginBottom: 8, fontSize: 11, color: INK3 }}>
-                  {mergedMembers.filter((m) => !m.at).length > 0
-                    ? `${mergedMembers.filter((m) => !m.at).length} 份缺日期 · 按时间排序，无日期在后`
-                    : '按时间排序'}
+                  {`${undatedShown > 0 ? `${undatedShown} 份缺日期 · ` : ''}按时间排序，无日期在后${
+                    foldedCount > 0 ? ` · 已折叠 ${foldedCount} 条重复或相似问法的成员` : ''
+                  }`}
                 </div>
                 <div style={{ maxHeight: 460, overflowY: 'auto', fontSize: 12.5 }}>
                   {orderedMembers.length === 0 ? (
@@ -589,7 +595,10 @@ export function StorylineWorkspace() {
                           borderBottom: `1px solid ${LINE_SOFT}`,
                         }}
                       >
-                        <span style={{ flexShrink: 0, width: 76, fontVariantNumeric: 'tabular-nums', color: INK3, fontSize: 11 }}>
+                        <span
+                          style={{ flexShrink: 0, width: 76, fontVariantNumeric: 'tabular-nums', color: INK3, fontSize: 11 }}
+                          title={m.dateFlag === 'future' ? '原日期晚于今天，已按无日期显示' : undefined}
+                        >
                           {m.at ? m.at.slice(0, 10) : '无日期'}
                         </span>
                         <a
@@ -599,6 +608,13 @@ export function StorylineWorkspace() {
                         >
                           {m.title}
                         </a>
+                        {m.merged && (m.merged.duplicates > 0 || m.merged.similar > 0) ? (
+                          <span style={{ flexShrink: 0, fontSize: 10.5, color: INK3 }}>
+                            {m.merged.duplicates > 0 ? `折叠 ${m.merged.duplicates} 条重复` : ''}
+                            {m.merged.duplicates > 0 && m.merged.similar > 0 ? '、' : ''}
+                            {m.merged.similar > 0 ? `${m.merged.similar} 种相似问法` : ''}
+                          </span>
+                        ) : null}
                         <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 10.5, color: INK3 }}>
                           {sourceKindLabel(m.kind, m.signalType)}
                         </span>
