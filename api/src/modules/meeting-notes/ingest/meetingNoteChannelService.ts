@@ -9,6 +9,7 @@
 import { query as defaultQuery } from '../../../db/connection.js';
 import { AssetService } from '../../../services/assetService.js';
 import { classifyMeeting } from './meetingClassifier.js';
+import { pickTitleDate } from '../titles/summaryTitle.js';
 import type {
   Asset,
   CreateAssetDTO,
@@ -337,7 +338,11 @@ export class MeetingNoteChannelService {
             ...(draft.metadata || {}),
             external_id: draft.externalId,
             meeting_kind: meetingKind,
-            occurred_at: draft.occurredAt?.toISOString(),
+            // 会议实际日期：adapter 给的 occurredAt 优先，否则取标题 / 文件名里的日期。
+            // 都没有就留空——v_mn_meeting 会回退到 created_at（导入时间），而不是凭空写一个日期。
+            occurred_at: draft.occurredAt?.toISOString()
+              ?? pickTitleDate({ title: draft.title, filename: draft.metadata?.filename as string | undefined })
+              ?? undefined,
             participants: draft.participants,
             import_job_id: jobId,
           },
