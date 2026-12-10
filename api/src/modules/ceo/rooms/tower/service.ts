@@ -180,7 +180,8 @@ export async function getRhythmPulse(
   filter: { scopeId?: string; weeks?: number },
 ): Promise<{
   weeks: Array<{ weekStart: string; mainHours: number; firefightingHours: number }>;
-  planLine: number;
+  /** null = 没有用户设定的周预算（见 D-M3），前端不画计划线 */
+  planLine: number | null;
 }> {
   const weeks = filter.weeks ?? 8;
   const r = await deps.db.query(
@@ -206,7 +207,8 @@ export async function getRhythmPulse(
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
     .map(([k, v]) => ({ weekStart: k, mainHours: v.main, firefightingHours: v.firefighting }));
 
-  return { weeks: result, planLine: 20 };
+  // 计划线不再写死 20h：用户从没设过这个预算，拿它做「主线被稀释」的判据是伪基准
+  return { weeks: result, planLine: null };
 }
 
 export async function getTowerDashboard(

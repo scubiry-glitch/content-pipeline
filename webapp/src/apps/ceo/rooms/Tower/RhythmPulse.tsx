@@ -1,5 +1,6 @@
 // Tower · ④ 节奏脉搏 (8 周双折线)
 // 数据源: /api/v1/ceo/tower/pulse?weeks=8 → weeks: [{weekStart, mainHours, firefightingHours}], planLine
+// planLine 为 null（没有用户设定的周预算），此时不画计划线、不用它做「主线被稀释」的判据
 
 import { EmptyHint } from '../_shared/DataState';
 import { useEffect, useMemo, useState } from 'react';
@@ -8,7 +9,7 @@ import { buildScopeQuery } from '../../_apiAdapters';
 
 interface PulseApi {
   weeks: Array<{ weekStart: string; mainHours: number; firefightingHours: number }>;
-  planLine: number;
+  planLine: number | null;
 }
 
 /** 把 hours 数组映射到 SVG 的 y 坐标 (越小越靠上). y 范围 [30, 130]. */
@@ -46,7 +47,7 @@ export function RhythmPulse() {
     const fire = [...Array(padN).fill(0), ...last8.map((w) => w.firefightingHours)];
     const allH = [...main, ...fire];
     const maxH = Math.max(20, ...allH);
-    const planLine = api?.planLine ?? 20;
+    const planLine = api?.planLine ?? null;
 
     const lastMainH = main[7] ?? 0;
     const lastFireH = fire[7] ?? 0;
@@ -60,7 +61,7 @@ export function RhythmPulse() {
       warning = `救火 ${lastFireH.toFixed(1)}h ≈ 主线 ${lastMainH.toFixed(1)}h 的 ${Math.round((lastFireH / Math.max(1, lastMainH)) * 100)}%, 救火占比偏高。`;
     } else if (dMain > 5 && dFire > 3) {
       warning = `战略主线本周 +${dMain.toFixed(1)}h, 救火也升 +${dFire.toFixed(1)}h, 精力账户在透支。`;
-    } else if (lastMainH < planLine * 0.6) {
+    } else if (planLine !== null && lastMainH < planLine * 0.6) {
       warning = `本周战略主线仅 ${lastMainH.toFixed(1)}h, 远低于 PLAN ${planLine}h, 主线被稀释。`;
     } else {
       warning = `本周主线 ${lastMainH.toFixed(1)}h, 救火 ${lastFireH.toFixed(1)}h, 节奏在掌控内。`;
@@ -70,11 +71,11 @@ export function RhythmPulse() {
       xs,
       mainPoints: main.map((h, i) => `${xs[i]},${hoursToY(h, maxH)}`).join(' '),
       firePoints: fire.map((h, i) => `${xs[i]},${hoursToY(h, maxH)}`).join(' '),
-      planY: hoursToY(planLine, maxH),
+      planY: planLine === null ? null : hoursToY(planLine, maxH),
       lastMainY: hoursToY(lastMainH, maxH),
       lastFireY: hoursToY(lastFireH, maxH),
       warning,
-      planLabel: `PLAN ${planLine}h`,
+      planLabel: planLine === null ? null : `PLAN ${planLine}h`,
     };
   }, [api]);
 
@@ -98,18 +99,22 @@ export function RhythmPulse() {
           strokeDasharray="4 3"
           points={view.firePoints}
         />
-        <line
-          x1="0"
-          y1={view.planY}
-          x2="360"
-          y2={view.planY}
-          stroke="rgba(196,155,77,0.5)"
-          strokeWidth="0.8"
-          strokeDasharray="2 3"
-        />
-        <text x="6" y={view.planY - 2} fontFamily="var(--mono)" fontSize="7" fill="rgba(196,155,77,0.7)">
-          {view.planLabel}
-        </text>
+        {view.planY !== null && (
+          <line
+            x1="0"
+            y1={view.planY}
+            x2="360"
+            y2={view.planY}
+            stroke="rgba(196,155,77,0.5)"
+            strokeWidth="0.8"
+            strokeDasharray="2 3"
+          />
+        )}
+        {view.planY !== null && view.planLabel && (
+          <text x="6" y={view.planY - 2} fontFamily="var(--mono)" fontSize="7" fill="rgba(196,155,77,0.7)">
+            {view.planLabel}
+          </text>
+        )}
         <g fill="#5FA39E">
           <circle cx={view.xs[view.xs.length - 1]} cy={view.lastMainY} r="3.5" />
         </g>
@@ -141,10 +146,12 @@ export function RhythmPulse() {
           <i style={{ display: 'inline-block', width: 12, height: 2, background: '#C46A50', marginRight: 4, verticalAlign: 'middle' }} />
           救火
         </span>
-        <span>
-          <i style={{ display: 'inline-block', width: 12, height: 0, borderTop: '1px dashed #C49B4D', marginRight: 4, verticalAlign: 'middle' }} />
-          计划线
-        </span>
+        {view.planLabel && (
+          <span>
+            <i style={{ display: 'inline-block', width: 12, height: 0, borderTop: '1px dashed #C49B4D', marginRight: 4, verticalAlign: 'middle' }} />
+            计划线
+          </span>
+        )}
       </div>
       <div
         style={{
