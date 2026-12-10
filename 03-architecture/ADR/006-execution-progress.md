@@ -67,7 +67,7 @@
 | P6.0 两条链路逐项对照 | ✅ | (本次提交) | 2026-12-10 新开 Phase 6（文档归档切到 Mac mini 链路）。对照结果见下方「P6.0 两条文档链路对照」：Mac mini 抽取在 docx / pptx 上明显丢字，并且没有密级、正文日期、去版本、文档分析，P6.1 必须照搬 vm46 |
 | P6.1 抽取照搬 | ✅ | (本次提交) | 本机 `archive-ingest-local` 写 `archive_raw_records`；sync.py 补 projects / wechat。样本上与 vm46 正文、密级、日期、层级一致。首次入库新增 49 条，结果见下方「P6.1 结果」 |
 | P6.2 系统设置「文档归档」 | ✅ | (本次提交) | 全局设置表 + 历史表（迁移 035），GET/PUT `/api/v1/knowledge/archive/settings`（仅超级管理员，乐观并发），系统设置页新增一节；`archive-import` 与本机抽取已读设置。合并重启后再导入 69 份会议暂缓名单，详见下方「P6.2 结果」 |
-| P6.3 按规则自动发布 | 🟡 待确认 | (本次提交) | `archive-publish-auto` 已写好，按设置定工作区、门槛和暂缓。活库预演：新增 45 份（98wiki 19、99wiki 26），暂缓 69 份，失败 0。开关默认关闭，用户确认清单后再打开。见下方「P6.3 预演」 |
+| P6.3 按规则自动发布 | ✅ | (本次提交) | 2026-12-10 用户确认后上线：新增 45 份（98wiki 19、99wiki 26），暂缓 69 份，失败 0；两个 launchd 定时任务已装。见下方「P6.1–P6.3 上线」 |
 | P6.4 文档分析补跑 💰 | ⏳ | | 每日调度走 T3 线程 `9daa99ab` |
 | P6.5 监控看板 | ⏳ | | |
 | P6.6 补齐历史缺口 | ⏳ | | |
@@ -239,3 +239,13 @@
 - **门槛验证**：门槛改为 high 后，99wiki 新增降到 23（中、低的 3 份被挡），98wiki 不变。
 - **逐份清单**：`~/content-pipeline-data/archive-p63-preview-20261210.json`。
 - **集成测试**：`archive-import.db.test.ts` 已加门槛和清单断言。本机没有 Docker 测试库，项目规定不连开发库，所以这一条没跑；实际行为已由上面的活库回滚预演覆盖。
+
+### P6.1–P6.3 上线（2026-12-10 18:06–18:15 悉尼）
+
+- **代码**：main 快进到 `20ea1d7e`（本地，未推送）。
+- **前端**：从干净的 worktree 构建 dist 并替换，线上 bundle `index-DCIZdYZF.js`。旧 dist 备份在 `~/content-pipeline-data/webapp-dist-before-p6-20261210-1806`。
+- **API**：`launchctl kickstart -k` 重启。迁移 035 已执行（content-library applied 1, pending 0），启动日志无错误，未登录访问 `/api/v1/knowledge/archive/settings` 返回 401。
+- **设置**：第 2 版，写入者 `ops:P6.3 用户确认 2026-12-10`：暂缓名单写入 69 份，自动发布打开，门槛 low。
+- **首次发布**：新增 98wiki → default 19 份、99wiki → 99wiki 26 份；刷新 246；暂缓 69；失败 0。45 个 `doc.ingested` 事件都已被文档消费者处理（kernel_outbox_consumed）。用知识库投影核对过，两个工作区都能看到新文档。
+- **定时任务**：`com.contentpipeline.archive-ingest-local`（每 15 分钟唤醒，按设置间隔执行）和 `com.contentpipeline.archive-publish-auto`（每 30 分钟）已装。首轮都退出码 0：抽取 0 条新增；发布 0 条新增，说明重复执行不会重复导入。日志在 `~/Library/Application Support/content-pipeline/archive-ingest/`。
+- **vm46 原链路仍在跑**，写 124 自己的库，与本机互不影响；停掉它留给 P6.7，需用户确认。
