@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
-import { LaneDimensionSwitch, StorylineLineLanes, buildLayout, dotFillOf, dotShapeOf, dotsNear } from '../src/apps/knowledge/StorylineLineLanes';
+import { LaneDimensionSwitch, StorylineLineLanes, buildLayout, dotFillOf, ownerCounts, dotShapeOf, dotsNear } from '../src/apps/knowledge/StorylineLineLanes';
 import type { StorylineMemberItem } from '../src/apps/knowledge/storylinesModel';
 
 // 服务端只返回项目 / 相关方两类分组，且顺序固定：项目在前，相关方按名称在后
@@ -462,12 +462,52 @@ describe('线泳道 · 责任人维度', () => {
     expect(layout.undated.map((m) => m.id)).toEqual(['o5']);
   });
 
-  it('责任人维度：点数不超过 3 的道合并成「其他责任人」，排在具名泳道之后', () => {
-    const layout = buildLayout('测试线', [...many('赵一濛', 4), ...many('王五', 1), ...many('孙六', 1)], 'owner');
-    expect(layout.lanes.map((l) => l.label)).toEqual(['赵一濛', '其他责任人']);
-    // 被合并的道保持原排序：同数按名称
-    expect(layout.lanes[1].mergedFrom).toEqual(['孙六', '王五']);
-    expect(layout.lanes[1].count).toBe(2);
+  it('责任人维度：按条数取前 5 名各占一道，其余合成「其他责任人」排在最后；只多一个人时不合并', () => {
+    const top = [...many('赵一濛', 6), ...many('小萌', 4), ...many('齐哥', 3), ...many('大可', 2), ...many('泉辛', 2)];
+    // 6 个人：只比前 5 名多一个，直接各占一道（即使只有 1 条）
+    expect(buildLayout('测试线', [...top, ...many('王五', 1)], 'owner').lanes.map((l) => l.label)).toEqual([
+      '赵一濛', '小萌', '齐哥', '大可', '泉辛', '王五',
+    ]);
+    // 7 个人：前 5 名各占一道，其余合并；同数按名称排
+    const layout = buildLayout('测试线', [...top, ...many('王五', 1), ...many('孙六', 1)], 'owner');
+    expect(layout.lanes.map((l) => [l.label, l.count])).toEqual([
+      ['赵一濛', 6], ['小萌', 4], ['齐哥', 3], ['大可', 2], ['泉辛', 2], ['其他责任人', 2],
+    ]);
+    expect(layout.lanes[5].mergedFrom).toEqual(['孙六', '王五']);
+  });
+
+  it('点人高亮：列出有日期成员的责任人（按条数降序）；点名字后只有他的点保持不透明，再点取消', () => {
+    expect(ownerCounts(owned)).toEqual([
+      { name: '赵一濛', count: 2 },
+      { name: '王五', count: 1 },
+    ]);
+    let tree: any;
+    act(() => {
+      tree = create(<StorylineLineLanes label="测试线" members={owned} laneBy="kind" />);
+    });
+    const chip = () => tree.root.find((n: any) => n.type === 'button' && n.props['data-owner'] === '王五');
+    expect(tree.root.findAll((n: any) => n.props['data-focus'])).toHaveLength(0);
+    act(() => chip().props.onClick());
+    expect(chip().props['aria-pressed']).toBe(true);
+    const focus = tree.root.findAll((n: any) => n.type === 'g' && n.props['data-focus']);
+    expect(focus.filter((g: any) => g.props['data-focus'] === 'on')).toHaveLength(1);
+    expect(focus.filter((g: any) => g.props['data-focus'] === 'off').every((g: any) => g.props.opacity < 1)).toBe(true);
+    act(() => chip().props.onClick());
+    expect(tree.root.findAll((n: any) => n.props['data-focus'])).toHaveLength(0);
+  });
+
+  it('点人高亮：人多时先列 8 位，其余收进「更多 N 人」', () => {
+    const crowd = Array.from({ length: 11 }, (_, i) => many(`人${String(i).padStart(2, '0')}`, 1)).flat();
+    let tree: any;
+    act(() => {
+      tree = create(<StorylineLineLanes label="测试线" members={crowd} />);
+    });
+    const chips = () => tree.root.findAll((n: any) => n.type === 'button' && n.props['data-owner']);
+    expect(chips()).toHaveLength(8);
+    const more = tree.root.find((n: any) => n.type === 'button' && allText(n).join('').includes('更多'));
+    expect(allText(more).join('')).toContain('3');
+    act(() => more.props.onClick());
+    expect(chips()).toHaveLength(11);
   });
 
   it('渲染：标题行计数「未标注责任人」；tooltip、悬停卡、详情面板都标出责任人', () => {

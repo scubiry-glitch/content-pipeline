@@ -38,6 +38,10 @@ const NO_SCOPE_KEY = 'scope:none';
 const NO_OWNER_KEY = 'owner:none';
 /** 分组类维度下，点数不超过这个数的道合并成「其他…」 */
 const SMALL_LANE_MAX = 3;
+/** 责任人维度：按条数取前几名各占一道，其余合成「其他责任人」（责任人分布很散，按条数门槛只会剩一两道） */
+export const OWNER_TOP_LANES = 5;
+/** 高亮条里先列出前几名责任人，其余折叠在「更多」里 */
+const FOCUS_CHIPS_VISIBLE = 8;
 /** 分组类维度下缺的东西叫什么：未标注分组 / 未标注责任人 */
 const MISSING_NOUN: Record<GroupedDimension, string> = { scope: '分组', owner: '责任人' };
 const OTHER_LANE_LABEL: Record<GroupedDimension, string> = { scope: '其他分组', owner: '其他责任人' };
@@ -320,9 +324,18 @@ export function buildLayout(
           b.list.length - a.list.length ||
           (a.label < b.label ? -1 : a.label > b.label ? 1 : 0),
       );
-      // 点数不超过 3 的道合并成「其他…」，免得满屏都是只有一两个点的道；但至少要留一条具名的道
-      const big = ordered.filter(([, g]) => g.list.length > SMALL_LANE_MAX);
-      const small = ordered.filter(([, g]) => g.list.length <= SMALL_LANE_MAX);
+      // 分组维度：点数不超过 3 的道合并成「其他分组」，免得满屏都是只有一两个点的道；但至少要留一条具名的道。
+      // 责任人维度：前 OWNER_TOP_LANES 名各占一道，其余合并；只多出一个人时不值得合并，直接给他一道
+      let big: typeof ordered;
+      let small: typeof ordered;
+      if (grouped === 'owner') {
+        const keepAll = ordered.length <= OWNER_TOP_LANES + 1;
+        big = keepAll ? ordered : ordered.slice(0, OWNER_TOP_LANES);
+        small = keepAll ? [] : ordered.slice(OWNER_TOP_LANES);
+      } else {
+        big = ordered.filter(([, g]) => g.list.length > SMALL_LANE_MAX);
+        small = ordered.filter(([, g]) => g.list.length <= SMALL_LANE_MAX);
+      }
       const mergeSmall = big.length > 0 && small.length > 0;
       for (const [key, group] of mergeSmall ? big : ordered) {
         lanes.push({ key, label: group.label, groupKind: group.kind, count: group.list.length, dots: stack(group.list) });
@@ -454,6 +467,10 @@ export function StorylineLineLanes({
 
   const [hover, setHover] = useState<Hover | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
+  // 点人高亮：选中某个责任人后，他负责的点照常显示，其余变淡；任何维度都可用
+  const [focusOwner, setFocusOwner] = useState<string | null>(null);
+  const [showAllOwners, setShowAllOwners] = useState(false);
+  const owners = useMemo(() => ownerCounts(members), [members]);
 
   // 换线 / 换维度 / 成员变了之后，旧选择不再对应图上的点
   const memberSig = members.map(memberKey).join('|');
@@ -461,6 +478,10 @@ export function StorylineLineLanes({
     setSelection(null);
     setHover(null);
   }, [label, laneBy, memberSig]);
+  useEffect(() => {
+    setFocusOwner(null);
+    setShowAllOwners(false);
+  }, [label, memberSig]);
 
   const selectDot = useCallback((lane: Lane, d: MemberDot) => {
     const items = dotsNear(lane, d.x).sort(byDate);
@@ -510,6 +531,15 @@ export function StorylineLineLanes({
           }${undatedCount > 0 ? ` · 未标注日期 ${undatedCount}` : ''} · 点击圆点或泳道名查看事件`}
         </span>
       </div>
+      {owners.length > 0 ? (
+        <OwnerFocusBar
+          owners={owners}
+          focus={focusOwner}
+          showAll={showAllOwners}
+          onShowAll={() => setShowAllOwners(true)}
+          onFocus={(name) => setFocusOwner((cur) => (cur === name ? null : name))}
+        />
+      ) : null}
       <div style={{ overflowX: 'auto' }}>
         <div style={{ position: 'relative', minWidth: 620 }}>
           <svg
@@ -540,7 +570,9 @@ export function StorylineLineLanes({
               const cy = yTop + LANE_HEIGHT / 2;
               const nameMax = lane.groupKind ? LANE_LABEL_MAX_GROUPED : LANE_LABEL_MAX;
               const laneTitle = lane.mergedFrom?.length
-                ? `合并了 ${lane.mergedFrom.length} 个不超过 ${SMALL_LANE_MAX} 个点的${missingNoun}：${lane.mergedFrom.join('、')}`
+                ? laneBy === 'owner'
+                  ? `前 ${OWNER_TOP_LANES} 名以外的 ${lane.mergedFrom.length} 位责任人：${lane.mergedFrom.join('、')}`
+                  : `合并了 ${lane.mergedFrom.length} 个不超过 ${SMALL_LANE_MAX} 个点的${missingNoun}：${lane.mergedFrom.join('、')}`
                 : lane.title ?? lane.label;
               return (
                 <g key={lane.key}>
@@ -578,7 +610,11 @@ export function StorylineLineLanes({
                         ? `${day(d.member.at)} · 叠放 ${d.members.length} 条：${d.members.map((m) => m.title ?? m.id).join('、')}`
                         : `${d.member.title ?? d.member.id} · ${day(d.member.at)}`;
                     return (
-                      <g key={`${lane.key}-${di}`}>
+                      <g
+                        key={`${lane.key}-${di}`}
+                        opacity={focusOwner && !d.members.some((m) => m.ownerName === focusOwner) ? 0.15 : 1}
+                        data-focus={focusOwner ? (d.members.some((m) => m.ownerName === focusOwner) ? 'on' : 'off') : undefined}
+                      >
                         <DotMark
                           dot={d}
                           cy={cy}
@@ -702,6 +738,71 @@ function memberFacet(m: StorylineMemberItem): string {
     STATUS_LABEL[m.questionStatus ?? ''],
   ].filter(Boolean);
   return parts.length ? ` · ${parts.join(' · ')}` : '';
+}
+
+/** 责任人及其有日期的成员数，按条数降序、同数按名字；只算画得出来的（有日期）成员 */
+export function ownerCounts(members: readonly StorylineMemberItem[]): { name: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const m of members) {
+    const name = m.ownerName?.trim();
+    if (name && m.at) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/** 点人高亮条：一排责任人名字，点一下高亮他的点、再点取消；人多时先列前几名，其余收在「更多」里 */
+function OwnerFocusBar({
+  owners,
+  focus,
+  showAll,
+  onShowAll,
+  onFocus,
+}: {
+  owners: { name: string; count: number }[];
+  focus: string | null;
+  showAll: boolean;
+  onShowAll: () => void;
+  onFocus: (name: string) => void;
+}) {
+  // 选中的人即使排在后面也要显示出来，免得高亮着却找不到按钮取消
+  const visible = showAll
+    ? owners
+    : owners.filter((o, i) => i < FOCUS_CHIPS_VISIBLE || o.name === focus);
+  const hidden = owners.length - visible.length;
+  const chip = (active: boolean) =>
+    ({
+      border: `1px solid ${active ? 'var(--kb-ink, #1F2328)' : 'var(--kb-line, #E4E0D5)'}`,
+      background: active ? 'var(--kb-ink, #1F2328)' : 'var(--kb-surface, #fff)',
+      color: active ? 'var(--kb-surface, #fff)' : 'var(--kb-ink-2, #3B4046)',
+      borderRadius: 999,
+      padding: '1px 9px',
+      fontSize: 11.5,
+      cursor: 'pointer',
+    }) as const;
+  return (
+    <div role="group" aria-label="按责任人高亮" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+      <span style={{ fontSize: 11.5, color: 'var(--kb-ink-3, #6b7280)' }}>高亮责任人</span>
+      {visible.map((o) => (
+        <button
+          key={o.name}
+          type="button"
+          aria-pressed={focus === o.name}
+          data-owner={o.name}
+          style={chip(focus === o.name)}
+          onClick={() => onFocus(o.name)}
+        >
+          {o.name} <span style={{ opacity: 0.6 }}>{o.count}</span>
+        </button>
+      ))}
+      {hidden > 0 ? (
+        <button type="button" style={{ ...chip(false), borderStyle: 'dashed' }} onClick={onShowAll}>
+          更多 {hidden} 人
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 /** 悬停卡：即时显示（原生 title 要等一秒且手机上没有）；靠右的点卡片向左展开，最上一道的卡片放到点下方 */
