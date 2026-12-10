@@ -45,9 +45,25 @@ function fmtDate(iso: string | null | undefined): string {
   return iso.slice(5, 10);
 }
 
+/** 与 `api/src/modules/ceo/rooms/tower/ledger.ts` 的 OVERDUE_GRACE_DAYS 一致（有单测守不漂移）。 */
+const OVERDUE_GRACE_DAYS = 7;
+
+/** 净逾期天数：扣除宽限后的天数；无截止日时 days_overdue 恒为 0，所以也恒为 0。 */
+function netOverdue(c: ApiCommitment): number {
+  return Math.max(0, c.days_overdue - OVERDUE_GRACE_DAYS);
+}
+
+/** 逾期（G-T1 唯一口径）：有截止日，且净逾期 > 0 或被明确标记滑落。无截止日一律不算。 */
+function isLateCommitment(c: ApiCommitment): boolean {
+  return Boolean(c.due_at) && (netOverdue(c) > 0 || c.status === 'slipped');
+}
+
 function fmtDueLabel(c: ApiCommitment): string {
   if (c.status === 'done') return '已完成';
-  if (c.status === 'slipped' || c.days_overdue > 0) return `逾期 ${c.days_overdue} 天`;
+  const net = netOverdue(c);
+  if (net > 0) return `逾期 ${net} 天`;
+  // 宽限内：已过截止日但还没算逾期，显式说明，避免与逾期列混淆
+  if (c.days_overdue > 0) return `宽限内（第 ${c.days_overdue} 天）`;
   if (!c.due_at) return '未排期';
   return `截止 ${c.due_at.slice(0, 10)}`;
 }
@@ -67,6 +83,7 @@ function adaptToKanban(items: ApiCommitment[]): { name: ColName; tone: string; c
   for (const c of items) {
     const rawOwner = (c.owner_name ?? '').trim();
     const owner = !rawOwner || /^(说话人|Speaker|未知)/.test(rawOwner) ? '未具名' : rawOwner;
+    const late = isLateCommitment(c);
     const card: TowerCard = {
       id: c.id,
       owner,
@@ -75,12 +92,12 @@ function adaptToKanban(items: ApiCommitment[]): { name: ColName; tone: string; c
       text: c.what,
       due: fmtDueLabel(c),
       hasDue: Boolean(c.due_at),
-      late: c.status === 'slipped' || c.days_overdue > 7,
-      warn: c.days_overdue > 0 && c.days_overdue <= 7,
+      late,
+      warn: !late && c.days_overdue > 0,
       done: c.status === 'done',
     };
     if (c.status === 'done') groups['✓ 完成'].push(card);
-    else if (c.status === 'slipped' || c.days_overdue > 7) groups['⊗ 逾期'].push(card);
+    else if (late) groups['⊗ 逾期'].push(card);
     else if (!c.due_at) groups['○ 提出（无死线）'].push(card);
     else groups['◐ 进行中'].push(card);
   }

@@ -3,6 +3,7 @@
 
 import type { CeoEngineDeps } from '../../types.js';
 import { computeResponsibilityClarity } from './aggregator.js';
+import { overdueWhere } from './ledger.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
 
 /**
@@ -58,8 +59,7 @@ export async function listCommitmentsByStatus(
                 p.role AS owner_personRole,
                 COALESCE(m.title, a.title) AS source_meeting_title,
                 CASE WHEN c.due_at IS NOT NULL AND c.due_at < NOW()
-                     THEN EXTRACT(DAY FROM (NOW() - c.due_at))::int ELSE 0 END AS days_overdue_raw
-           FROM v_commitment_ledger c
+                     THEN EXTRACT(DAY FROM (NOW() - c.due_at))::int ELSE 0 END AS days_overdue_raw           FROM v_commitment_ledger c
            LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
            LEFT JOIN mn_people p ON p.id = c.person_id
            LEFT JOIN assets a ON a.id = c.meeting_id::text
@@ -206,8 +206,7 @@ export async function getTowerDashboard(
   let stats = { proposed: 0, in_progress: 0, overdue: 0, done: 0, total: 0 };
   try {
     const r = await deps.db.query(
-      `SELECT state, COUNT(*)::int AS n,
-              SUM(CASE WHEN state IN ('on_track','at_risk') AND due_at < NOW() THEN 1 ELSE 0 END)::int AS overdue_n
+      `SELECT state, COUNT(*)::int AS n
          FROM v_commitment_ledger
         WHERE ${wsFilterClause(1)}
         GROUP BY state`,
@@ -217,14 +216,18 @@ export async function getTowerDashboard(
       const s = row.state as string;
       const n = Number(row.n);
       // mn_commitments.state ∈ {on_track, at_risk, done, slipped}
-      // 映射到样例 5 类: proposed (新提) / in_progress / overdue / done
-      if (s === 'on_track' || s === 'at_risk') stats.in_progress += n;
-      else if (s === 'done') stats.done += n;
-      else if (s === 'slipped') stats.overdue += n;
+      if (s === 'done') stats.done += n;
+      else stats.in_progress += n;
       stats.total += n;
-      // overdue_n 是 due 已过但仍 in_progress 的数量
-      if (s === 'on_track' || s === 'at_risk') stats.overdue += Number(row.overdue_n ?? 0);
     }
+    // G-T1：逾期单独一条 COUNT，只算有截止日且超过宽限的活跃承诺。
+    // 不再从 state='slipped' 推导——那会把「无截止日」也算成逾期。
+    const o = await deps.db.query(
+      `SELECT COUNT(*)::int AS n FROM v_commitment_ledger
+        WHERE state NOT IN ('done','cancelled') AND ${overdueWhere()} AND ${wsFilterClause(1)}`,
+      [workspaceId],
+    );
+    stats.overdue = Number(o.rows[0]?.n ?? 0);
     // proposed: 没有 due_at 的承诺视为新提
     try {
       const p = await deps.db.query(
