@@ -9,6 +9,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { PoolClient } from 'pg';
+import { resolveArchiveTools } from '../../../../config/archiveToolchain.js';
 
 export type ArchiveChannel = 'feishu' | 'wechat' | 'projects';
 export interface Candidate {
@@ -158,12 +159,7 @@ export interface ExtractTools {
   pandoc: string;
   python: string;
 }
-export const defaultTools = (): ExtractTools => ({
-  pandoc: process.env.ARCHIVE_PANDOC || path.join(homedir(), '.local/bin/pandoc'),
-  python:
-    process.env.ARCHIVE_PYTHON ||
-    path.join(homedir(), 'Library/Application Support/content-pipeline/archive-ingest/.venv/bin/python'),
-});
+export const defaultTools = (): ExtractTools => resolveArchiveTools();
 
 const PYPDF = 'import sys\nfrom pypdf import PdfReader\nr=PdfReader(sys.argv[1])\nprint("\\n".join((p.extract_text() or "") for p in r.pages))';
 

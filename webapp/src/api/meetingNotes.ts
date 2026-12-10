@@ -184,6 +184,9 @@ export const meetingNotesApi = {
   scopeCandidates: (signal: AbortSignal) => jget<{ items: {id: string; name: string; kind: 'project'|'client'; parentId: string|null; meetings: string[]}[] }>('/scope-candidates', signal),
   decideCandidate: (id: string, action: string, scopeId?: string) =>
     jpost(`/scope-candidates/${id}/decide`, {action, scopeId}),
+  /** 手动重算新分组候选：抽取受每日上限约束，没新会议时只重新聚合；模型中断时带 error，已抽取的仍有效 */
+  refreshScopeCandidates: () =>
+    jpost<{ extracted: number; candidates: number; error?: string }>('/scope-candidates/refresh', {}),
   pendingSuggestions: (offset: number, signal: AbortSignal) =>
     jget<{ items: ScopeSuggestion[]; meetings: number; suggestions?: number }>(`/scope-suggestions?limit=25&offset=${offset}`, signal),
   pendingSuggestionSelection: () => jget<{ items: SuggestionChoice[] }>('/scope-suggestions/selection'),
@@ -194,6 +197,10 @@ export const meetingNotesApi = {
     jpost<{processed: number; skipped: number}>('/scope-suggestions/batch', { ids, action }),
   decideSuggestion: (id: string, action: 'accept' | 'reject') =>
     jpost(`/scope-suggestions/${id}/${action}`),
+  /** 手动重算待确认建议（来源记 manual，不动人工决定过的）；不传 meetingIds 则算整个工作区 */
+  refreshScopeSuggestions: (meetingIds?: string[]) =>
+    jpost<{ meetings: number; suggested: number; written: number; removed: number }>(
+      '/scope-suggestions/refresh', meetingIds ? { meetingIds } : {}),
   /**
    * /today 页面底部 3 张 mini-stat（待验证承诺 / 开放问题 / 新入库判断）的真实数据。
    * 后端跨 mn_commitments / mn_open_questions / mn_judgments 聚合，按 workspace 过滤；

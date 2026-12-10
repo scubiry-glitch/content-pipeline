@@ -16,12 +16,29 @@ export function CandidateReview({
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const result = useRead(
     useCallback(
       (signal: AbortSignal) => meetingNotesApi.scopeCandidates(signal),
       [revision],
     ),
   );
+  // 手动重算：抽取受每日上限约束，没新会议时只是重新聚合；模型中断不影响已抽取的结果
+  async function recompute() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const r = await meetingNotesApi.refreshScopeCandidates();
+      setNotice(`已重新计算：本次抽取 ${r.extracted} 场会议，${r.candidates} 个待审候选` +
+        (r.error ? `；模型中断，其余明天由调度器继续（${r.error}）` : ''));
+      refresh((v) => v + 1);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function decide(id: string, action: string, target?: string) {
     setBusy(true);
     setError('');
@@ -40,7 +57,11 @@ export function CandidateReview({
       <ReviewSummary title="新分组候选" icon="folder"
         count={result?.data && <><strong>{result.data.items.length}</strong> 个候选</>} />
       <div className="review-body">
+        <div className="review-toolbar">
+          <button className="review-button quiet refresh" disabled={busy} onClick={recompute}>重新计算候选</button>
+        </div>
         {error && <p className="review-feedback" role="alert">{error}</p>}
+        {notice && <p className="review-feedback" role="status">{notice}</p>}
         {!result?.data ? <Pending error={result?.error} /> : !result.data.items.length ? (
           <p className="review-empty">目前没有新分组候选</p>
         ) : (

@@ -364,7 +364,10 @@ export async function deliver(
       pdfs,
       account: current.account,
       chat: current.chat,
-      filename: run.issue_date + '-' + run.kind + '-v' + run.version,
+      // 文件名中文化：{工作区名}{中文标签} {日期} v{N}（卡片同源，不得落到 UUID）。
+      filename:
+        (workspaceName?.trim() || current.account) + KIND_LABELS[run.kind] + ' ' +
+        formatCardDay(run.issue_date) + ' v' + run.version,
       // workspaceName 查询失败（如角色无权限）时用发件账号名兜底，标题绝不落到 workspace UUID。
       card: issueCard(run, workspaceName ?? current.account),
     } as const;
