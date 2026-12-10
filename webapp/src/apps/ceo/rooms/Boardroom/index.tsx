@@ -4,9 +4,8 @@ import { RoomDetails } from '../_shared/RoomHeroShared';
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ConcernsRadar } from './ConcernsRadar';
+import { ConcernAnnotationsTabs } from './ConcernAnnotationsTabs';
 import { BriefPanel } from './BriefPanel';
-import { AnnotationsList } from './AnnotationsList';
 import { PromiseTable } from './PromiseTable';
 
 import { RebuttalRehearsal } from './RebuttalRehearsal';
@@ -208,12 +207,13 @@ export function Boardroom() {
         </Block>
 
         <RoomDetails label="董事关切、预读包与历史简报">
-          <Block num="① concerns radar" title="董事关切雷达 · 每位董事最近 3 次提的问题" meta="滚动 90 天" tall>
-            <ConcernsRadar />
-          </Block>
-
-          <Block num="③ external annotations" title="外脑批注 · 外部视角" meta="外部专家与观察者批注">
-            <AnnotationsList />
+          <Block
+            num="①③ concerns & annotations"
+            title="质疑声音 · 董事关切 / 外脑批注"
+            meta="同一件事的两个来源 · 未选中的 tab 不挂载、不发请求"
+            tall
+          >
+            <ConcernAnnotationsTabs />
           </Block>
 
           <Block
