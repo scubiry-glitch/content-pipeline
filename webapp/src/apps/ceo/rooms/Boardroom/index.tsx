@@ -173,7 +173,7 @@ export function Boardroom() {
       >
         {/* R3-7: scope filter 已上移到 WorldShell 全局栏 (顶部 ▸ 范围筛选) — 此处保留 hook 以读取选中 scopes */}
 
-        <Block num="⓪ consistency audit" title="口径一致性审查 · 前后哪里对不上" meta="决策沿革 × 董事关切 × 上次简报 · 每周自动" spanFull>
+        <Block num="⓪ consistency audit" title="口径一致性审查 · 前后哪里对不上" meta="全工作区（不随范围筛选变化）· 决策沿革 × 董事关切 × 上次简报 · 每周自动" spanFull>
           <ConsistencyAudit />
         </Block>
 

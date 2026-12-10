@@ -2,6 +2,9 @@
 // 已从罗盘归位至董事会厅；接 /api/v1/ceo/boardroom/one-pager 与 /api/v1/ceo/boardroom/briefs 真实数据。
 
 import { useEffect, useState } from 'react';
+import { useSelectedScopes } from '../../shared/ScopePicker';
+import { buildScopeQuery } from '../../_apiAdapters';
+
 import { EmptyHint } from '../_shared/DataState';
 
 interface Brief {
@@ -35,6 +38,8 @@ interface OnePagerData {
 }
 
 export function VersionsTabs() {
+  const scopeIds = useSelectedScopes();
+  const scopeKey = scopeIds.join(',');
   const [brief, setBrief] = useState<Brief | null>(null);
   const [onePager, setOnePager] = useState<OnePagerData | null>(null);
   const [tab, setTab] = useState<'onepager' | 'deck'>('onepager');
@@ -43,8 +48,8 @@ export function VersionsTabs() {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      fetch('/api/v1/ceo/boardroom/briefs').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('/api/v1/ceo/boardroom/one-pager').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`/api/v1/ceo/boardroom/briefs${buildScopeQuery(scopeIds)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`/api/v1/ceo/boardroom/one-pager${buildScopeQuery(scopeIds)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ])
       .then(([bData, opData]) => {
         if (cancelled) return;
@@ -57,7 +62,8 @@ export function VersionsTabs() {
     return () => {
       cancelled = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey]);
 
   if (loading) {
     return <div style={{ fontSize: 13, color: 'rgba(240,232,214,0.5)', fontStyle: 'italic' }}>加载…</div>;

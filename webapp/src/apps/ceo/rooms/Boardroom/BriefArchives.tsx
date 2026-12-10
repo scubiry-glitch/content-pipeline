@@ -2,6 +2,9 @@
 // 按 board_session 分组列出 ceo_briefs 全部历史版本
 
 import { useEffect, useState } from 'react';
+import { useSelectedScopes } from '../../shared/ScopePicker';
+import { buildScopeQuery } from '../../_apiAdapters';
+
 import { EmptyHint } from '../_shared/DataState';
 
 interface Brief {
@@ -15,6 +18,8 @@ interface Brief {
 }
 
 export function BriefArchives() {
+  const scopeIds = useSelectedScopes();
+  const scopeKey = scopeIds.join(',');
   const [briefs, setBriefs] = useState<Brief[]>([]);
   const [activeSession, setActiveSession] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -23,7 +28,7 @@ export function BriefArchives() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/v1/ceo/boardroom/briefs')
+    fetch(`/api/v1/ceo/boardroom/briefs${buildScopeQuery(scopeIds)}`)
       .then((r) => (r.ok ? r.json() : { items: [] }))
       .then((d: { items: Brief[]; total?: number }) => {
         if (cancelled) return;
@@ -38,7 +43,8 @@ export function BriefArchives() {
     return () => {
       cancelled = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey]);
 
   if (loading) {
     return <div style={{ fontSize: 13, color: 'rgba(240,232,214,0.5)', fontStyle: 'italic' }}>加载…</div>;
