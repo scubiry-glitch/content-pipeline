@@ -18,6 +18,7 @@ import { fail, cutoffInstant } from './contracts.js';
 import { readWorkspaceSources } from '../../agents/workspaceResearchSources.js';
 import { searchChannel } from './publicSearch.js';
 import { auditTopics } from './internalIndex.js';
+import { runTopicPipeline } from './topicPipeline.js';
 
 export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
   const gaps: string[] = [];
@@ -131,6 +132,7 @@ export interface WorkerDeps {
   tx: Tx;
   model?: ResearchModel;
   collect?: (ws: string, r: Run, tx: Tx) => Promise<string[]>;
+  topicPipeline?: typeof runTopicPipeline;
   render?: (r: Run, result: Record<string, any>, annex?: boolean) => Promise<Artifact[]>;
 }
 export async function processNext(ws: string, deps: WorkerDeps, kind?: Run['kind']) {
@@ -153,7 +155,25 @@ export async function processNext(ws: string, deps: WorkerDeps, kind?: Run['kind
       (run.kind !== 'study' || run.step !== 'draft' || run.result.studyEvidenceFrozen);
     const gaps = alreadyFrozen ? [] : await (deps.collect ?? collect)(ws, run, deps.tx);
     const frozen = await deps.tx(ws, (db) => freeze(db, run, gaps));
-    const base: Record<string, any> = await compose(frozen, deps.model ?? generate);
+    // 选题走流水线：立候选 → 逐题补搜落库 → 逐题独立评审（对齐 vm46），daily/study 仍走一次性 compose。
+    const base: Record<string, any> =
+      frozen.kind === 'topics'
+        ? await (deps.topicPipeline ?? runTopicPipeline)(frozen, {
+            model: deps.model ?? generate,
+            ws,
+            tx: deps.tx,
+            gather: (query: string) =>
+              searchChannel(deps.tx, ws, query, () =>
+                getWebSearchService().search({
+                  query,
+                  maxResults: 10,
+                  includeContent: true,
+                  verifiedSearchOnly: true,
+                  filters: { dateRange: 'week' },
+                }),
+              ),
+          })
+        : await compose(frozen, deps.model ?? generate);
     // 选题产出后用本地索引复核：indexHits 挂载 + 虚报内部密度降级（T8 零命中判定）。
     const result: Record<string, any> =
       frozen.kind === 'topics'
