@@ -247,6 +247,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
   const topics: TopicBrief[] = [];
   let idx = 0;
 
+  const { sourceEvidenceByNode } = input;
   for (const [root, members] of groups.entries()) {
     idx += 1;
     const decs = members.filter((m) => m.kind === 'decision').map((m) => decMap.get(m.id)!).filter(Boolean);
@@ -367,6 +368,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
     ])).sort((a, b) => a - b);
 
     topics.push({
+      ...(sourceEvidenceByNode && { sourceEvidence: members.flatMap(m => sourceEvidenceByNode.get(m.key) ?? []) }),
       id: `topic-${idx}-${root.slice(0, 12)}`,
       title: title.slice(0, 140),
       summary: summary.slice(0, 260),

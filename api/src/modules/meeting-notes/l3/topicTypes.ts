@@ -4,6 +4,7 @@
 import type { ViewMeta, ViewMetaRowLike } from '../../../kernel/contracts/index.js';
 
 export interface RawDecisionRow extends ViewMetaRowLike {
+  source_quote?: string | null;
   id: string;
   meeting_id?: string | null;
   title: string;
@@ -18,6 +19,7 @@ export interface RawDecisionRow extends ViewMetaRowLike {
 }
 
 export interface RawCommitmentRow extends ViewMetaRowLike {
+  evidence_refs?: unknown;
   id: string;
   meeting_id?: string | null;
   person_id?: string | null;
@@ -33,6 +35,7 @@ export interface RawCommitmentRow extends ViewMetaRowLike {
 }
 
 export interface RawAssumptionRow extends ViewMetaRowLike {
+  source_quote?: string | null;
   id: string;
   meeting_id?: string | null;
   text: string;
@@ -43,6 +46,7 @@ export interface RawAssumptionRow extends ViewMetaRowLike {
 }
 
 export interface RawQuestionRow extends ViewMetaRowLike {
+  source_quote?: string | null;
   id: string;
   first_meeting?: string | null;
   last_meeting?: string | null;
@@ -56,6 +60,7 @@ export interface RawQuestionRow extends ViewMetaRowLike {
 }
 
 export interface RawRiskRow extends ViewMetaRowLike {
+  source_quote?: string | null;
   id: string;
   first_meeting?: string | null;
   text: string;
@@ -116,7 +121,14 @@ export interface RawRelationRow {
   entity_name?: string | null;
 }
 
+export interface TopicSourceExcerpt {
+  node: string;
+  turn: number;
+  quote: string;
+}
+
 export interface TopicAssemblyInput {
+  sourceEvidenceByNode?: ReadonlyMap<string, TopicSourceExcerpt[]>;
   targetKind: 'meeting' | 'scope';
   targetId: string;
   title: string | null;
@@ -134,6 +146,7 @@ export interface TopicAssemblyInput {
 }
 
 export interface TopicBrief {
+  sourceEvidence?: TopicSourceExcerpt[];
   id: string;
   title: string;
   summary: string;
@@ -222,6 +235,7 @@ export interface TopicBrief {
 
 export interface TopicBriefsResult {
   sourceExcerpts?: Record<number, string>;
+  sourceTurnPreviews?: Record<number, string>;
   alternativeSourceTurns?: Record<number, string>;
   /** False when at least one meeting-view query failed. */
   aggregationComplete?: boolean;

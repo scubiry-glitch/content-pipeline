@@ -92,6 +92,7 @@ export interface TopicRiskItem {
 }
 
 export interface TopicBrief {
+  sourceEvidence?: Array<{ node: string; turn: number; quote: string }>;
   id: string;
   title: string;
   summary: string;
@@ -112,6 +113,7 @@ export interface TopicBrief {
 
 export interface TopicBriefsResponse {
   sourceExcerpts?: Record<number, string>;
+  sourceTurnPreviews?: Record<number, string>;
   alternativeSourceTurns?: Record<number, string>;
   targetKind: 'meeting' | 'scope';
   targetId: string;

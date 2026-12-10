@@ -2,7 +2,7 @@
 // 议题优先横向视图容器（ADR-006 P2.3 / P2.5）
 // 同时服务：单场会议 View A「议题脉络」Tab & Scope 页「议题」Tab；纯读 /api/v1，对空数据与降级状态完整防御。
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
 import { relationReviewLink } from '../../../shared/appLinks';
@@ -32,7 +32,9 @@ export function TopicBriefsView({
   refreshKey = 0,
 }: TopicBriefsViewProps) {
   const navigate = useNavigate();
-  const [data, setData] = useState<TopicBriefsResponse | null>(null);
+  const [response, setData] = useState<TopicBriefsResponse | null>(null);
+  const data = response?.targetId === targetId && response?.targetKind === targetKind ? response : null;
+  const requestId = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<TopicFilter>('all');
@@ -40,9 +42,11 @@ export function TopicBriefsView({
   const [inlineTarget, setInlineTarget] = useState<InlineReviewTarget | null>(null);
 
   const load = useCallback(async () => {
+    const request = ++requestId.current;
     if (!targetId) {
       setData(null);
       setError(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -52,17 +56,19 @@ export function TopicBriefsView({
         targetKind === 'meeting'
           ? await meetingV1Api.getMeetingTopics(targetId)
           : await meetingV1Api.getScopeTopics(targetId);
-      setData(res);
+      if (request === requestId.current) setData(res);
     } catch (e: any) {
+      if (request !== requestId.current) return;
       setError(e?.message || '议题数据加载失败');
       setData(null);
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }, [targetKind, targetId]);
 
   useEffect(() => {
     void load();
+    return () => { requestId.current++; };
   }, [load, refreshKey]);
 
   const filteredTopics = useMemo(() => {
@@ -181,14 +187,15 @@ export function TopicBriefsView({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {filteredTopics.slice(0, visibleLimit).map((topic, i) => (
             <TopicBriefCard
-              key={topic.id}
+              key={targetKind + '/' + targetId + '/' + topic.id}
               topic={topic}
               defaultExpanded={i === 0}
               meetingId={targetKind === 'meeting' ? targetId : null}
               scopeId={targetKind === 'scope' ? targetId : null}
               transcriptTurns={transcriptTurns}
-              sourceExcerpts={data?.targetId === targetId ? data.sourceExcerpts : undefined}
-              alternativeSourceTurns={data?.targetId === targetId ? data.alternativeSourceTurns : undefined}
+              sourceExcerpts={data?.sourceExcerpts}
+              sourceTurnPreviews={data?.sourceTurnPreviews}
+              alternativeSourceTurns={data?.alternativeSourceTurns}
               onReviewProposed={
                 onReviewProposed ??
                 ((node) =>
