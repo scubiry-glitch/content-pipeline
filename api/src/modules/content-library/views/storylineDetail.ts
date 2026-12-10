@@ -106,6 +106,31 @@ async function loadMemberScopes(
   return memberScopeIndex(members, { questions, assets, scopes });
 }
 
+/** 会议问题的分类（战略 / 运营 / 治理 / 分析）与状态：泳道按分类分道、圆点按状态区分。视图未就绪时返回空表。 */
+export interface QuestionFacet {
+  questionCategory: string | null;
+  questionStatus: string | null;
+}
+async function loadQuestionFacets(
+  db: StorylineQueryClient,
+  ws: string,
+  members: ReadonlyArray<{ kind: string; id: string }>,
+): Promise<Map<string, QuestionFacet>> {
+  const ids = members.filter((m) => m.kind === 'meeting_question').map((m) => m.id);
+  if (!ids.length) return new Map();
+  const ready = (await db.query("SELECT to_regclass('v_question_ledger') IS NOT NULL AS ledger")).rows[0];
+  if (!ready?.ledger) return new Map();
+  const rows = (
+    await db.query(
+      `SELECT q.id::text AS id, q.category, q.status FROM v_question_ledger q
+        WHERE q.workspace_id=$1 AND q.id::text=ANY($2::text[])`,
+      [ws, ids],
+    )
+  ).rows;
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
+  return new Map(rows.map((r) => [String(r.id), { questionCategory: str(r.category), questionStatus: str(r.status) }]));
+}
+
 export function storyCards(p: KnowledgeProjection) {
   const topics = new Map(p.topics.map((t) => [t.id, t.label])),
     subjects = new Map(p.subjects.map((s) => [s.id, s.name]));
@@ -178,9 +203,11 @@ export async function storylineDetail(
     ws,
     base.map((m) => ({ kind: m.kind, id: m.id, scopeIds: p.nodeByKey.get(m.key)?.scopeIds })),
   );
+  const facets = await loadQuestionFacets(db, ws, base);
   const members = base.map((m) => {
     const scope = scopeIndex.get(m.key);
-    return scope ? { ...m, ...scope } : m;
+    const facet = m.kind === 'meeting_question' ? facets.get(m.id) : undefined;
+    return { ...m, ...(scope ?? {}), ...(facet ?? {}) };
   });
   const own = new Set(members.map((m) => m.key));
   const { editable, goal } = await storylineGoal(db, ws, scope, p, line);
