@@ -16,7 +16,7 @@ import {
 } from '../scope/suggestRepository.js';
 import { refreshWorkspaceSuggestions } from '../scope/suggestTriggers.js';
 import { ScopeService } from '../scope/scopeService.js';
-import { listCandidates, decideCandidate, verdict } from '../scope/candidates.js';
+import { listCandidates, decideCandidate, refreshCandidates, verdict } from '../scope/candidates.js';
 import { UUID_RE, type MeetingNotesRouteCtx } from './context.js';
 
 const uuid = z.string().regex(UUID_RE);
@@ -45,6 +45,12 @@ export function registerScopesRoutes(fastify: FastifyInstance, { engine }: Meeti
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
     return withWorkspaceTx(ws, async tx => ({ items: (await listCandidates(tx, ws)).rows }));
+  });
+  fastify.post('/scope-candidates/refresh', { preHandler: authenticate }, async (request, reply) => {
+    const ws = requireWorkspaceId(request, reply);
+    if (!ws) return reply;
+    // 手动重算：抽取受每日上限约束，没新会议时只重新聚合；模型中途失败以 error 字段返回，不整条失败
+    return refreshCandidates(ws, engine.deps);
   });
   fastify.post('/scope-candidates/:id/decide', { preHandler: authenticate }, async (request, reply) => {
     const ws = requireWorkspaceId(request, reply);

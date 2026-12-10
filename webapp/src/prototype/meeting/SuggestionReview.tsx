@@ -130,6 +130,16 @@ export function SuggestionReview({ onChange }: { onChange: () => void }) {
     } catch (error) { report(String(error)); }
     finally { setBusy(false); }
   }
+  // 手动重算整个工作区的建议（来源记 manual，不动人工决定过的）；重算后旧选择可能失效，清空并回首页
+  async function recompute() {
+    setBusy(true);
+    try {
+      const r = await meetingNotesApi.refreshScopeSuggestions();
+      report(`已重新计算 ${r.meetings} 场会议，${r.suggested} 场得到建议`);
+      edit(null); select(new Map()); page(0); refresh(n => n + 1); onChange();
+    } catch (error) { report(String(error)); }
+    finally { setBusy(false); }
+  }
   return (
     <details className="review-section">
       <ReviewSummary title="待确认分组建议" icon="layers" count={result?.data && <>
@@ -148,6 +158,7 @@ export function SuggestionReview({ onChange }: { onChange: () => void }) {
             <Icon name="check" size={14} />采纳所选
           </button>
           <button className="review-button" disabled={busy || !selected.size || !!editing} onClick={() => decide('reject')}>驳回所选</button>
+          <button className="review-button quiet" disabled={busy || !!editing} onClick={recompute}>重新计算建议</button>
           <button className="review-button quiet refresh" disabled={busy} onClick={() => {
             edit(null); refresh(n => n + 1);
           }}>刷新</button>

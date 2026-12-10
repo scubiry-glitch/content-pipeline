@@ -47,11 +47,14 @@ async function reserve(ws: string, tx: typeof withWorkspaceTx) {
   });
 }
 
+// 抽取（每工作区每日上限 24 次，见 reserve）后重新聚合候选。模型中途失败不丢已抽取的结果：
+// 聚合照常完成，错误经 error 字段返回给调用方（调度器记日志，接口原样返回）。
 export async function refreshCandidates(
   ws: string,
   deps: MeetingNotesDeps,
   tx = withWorkspaceTx,
-) {
+): Promise<{ extracted: number; candidates: number; error?: string }> {
+  let extracted = 0;
   let extractionError: unknown;
   for (let i = 0; i < 24; i++) {
     const row = await reserve(ws, tx);
@@ -62,21 +65,22 @@ export async function refreshCandidates(
         row.sample,
         { responseFormat: 'json', temperature: 0, maxTokens: 600 },
       );
-      const extracted = names
+      const found = names
         .parse(JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')).names)
         .filter((n) => row.sample.includes(n.name));
       await tx(ws, (db) =>
         db.query(
           'UPDATE mn_scope_extractions SET names=$4 WHERE workspace_id=$1 AND meeting_id=$2 AND fingerprint=$3',
-          [ws, row.id, row.hash, JSON.stringify(extracted)],
+          [ws, row.id, row.hash, JSON.stringify(found)],
         ),
       );
+      extracted += 1;
     } catch (error) {
       extractionError = error;
       break;
     }
   }
-  await tx(ws, async (db) => {
+  const candidates = await tx(ws, async (db) => {
     const hasLinks = (
       await db.query(
         "SELECT to_regclass('content_party_links') IS NOT NULL AS present",
@@ -129,8 +133,14 @@ export async function refreshCandidates(
           [ws, entry.id, g.kind, g.evidence, g.parent_id],
         );
     }
+    return groups.rows.length;
   });
-  if (extractionError) throw extractionError;
+  if (extractionError === undefined) return { extracted, candidates };
+  return {
+    extracted,
+    candidates,
+    error: extractionError instanceof Error ? extractionError.message : String(extractionError),
+  };
 }
 
 export function listCandidates(db: DatabaseAdapter, ws: string) {

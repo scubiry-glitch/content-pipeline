@@ -213,7 +213,10 @@ export const JOBS: JobDef[] = [
           const { refreshCandidates } = await import('../modules/meeting-notes/scope/candidates.js');
           const workspaces = await ctx.query('SELECT DISTINCT workspace_id FROM v_mn_meeting WHERE workspace_id IS NOT NULL');
           for (const { workspace_id } of workspaces.rows) {
-            try { await refreshCandidates(workspace_id, ctx.meetingNotesEngine.deps); }
+            try {
+              const result = await refreshCandidates(workspace_id, ctx.meetingNotesEngine.deps);
+              if (result.error) ctx.logError(new Error(result.error), '新分组候选抽取中断 ' + workspace_id);
+            }
             catch (err) { ctx.logError(err, '新分组候选刷新失败 ' + workspace_id); }
           }
           return summary;
