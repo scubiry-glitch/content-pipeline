@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
-import { LaneDimensionSwitch, StorylineLineLanes, buildLayout, dotsNear } from '../src/apps/knowledge/StorylineLineLanes';
+import { LaneDimensionSwitch, StorylineLineLanes, buildLayout, dotFillOf, dotShapeOf, dotsNear } from '../src/apps/knowledge/StorylineLineLanes';
 import type { StorylineMemberItem } from '../src/apps/knowledge/storylinesModel';
 
 // 服务端只返回项目 / 相关方两类分组，且顺序固定：项目在前，相关方按名称在后
@@ -74,17 +74,24 @@ const allText = (node: any): string[] => {
 };
 
 describe('线泳道维度', () => {
-  it('默认按证据类型分道，顺序与旧行为一致；没有日期的成员不占泳道', () => {
-    expect(laneLabels(members, 'kind')).toEqual(['文档', '会议问题', '群讨论']);
+  it('默认按证据作用分道：材料 → 群讨论 → 问题；没有日期的成员不占泳道', () => {
+    expect(laneLabels(members, 'kind')).toEqual(['材料', '群讨论', '会议问题']);
     expect(buildLayout('测试线', members, 'kind').undated.map((m) => m.id)).toEqual(['d2']);
   });
 
-  it('会议信号按子类型各占一道，排在三类之后；按分组分道时用成员自带的分组', () => {
+  it('会议信号并成「认识」「行动」两道，排在问题之后；按分组分道时用成员自带的分组', () => {
     const signals: StorylineMemberItem[] = [
       { kind: 'meeting_signal', signalType: 'decision', id: 'sig-2', title: '决议一', at: '2026-05-06T00:00:00.000Z' },
       { kind: 'meeting_signal', signalType: 'commitment', id: 'sig-1', title: '承诺一', at: '2026-05-05T00:00:00.000Z', scopeIds: ['s-b'], scopeNames: ['保租房'], scopeKinds: ['project'] },
     ];
-    expect(laneLabels(signals, 'kind')).toEqual(['决议', '承诺']);
+    expect(laneLabels(signals, 'kind')).toEqual(['行动']);
+    const withInsight: StorylineMemberItem[] = [
+      ...signals,
+      { kind: 'meeting_signal', signalType: 'assumption', id: 'sig-3', title: '假设一', at: '2026-05-07T00:00:00.000Z' },
+      { kind: 'meeting_signal', signalType: 'judgment', id: 'sig-4', title: '判断一', at: '2026-05-08T00:00:00.000Z' },
+      ...members,
+    ];
+    expect(laneLabels(withInsight, 'kind')).toEqual(['材料', '群讨论', '会议问题', '认识', '行动']);
     const layout = buildLayout('测试线', signals, 'scope');
     expect(layout.lanes.map((l) => l.label)).toEqual(['保租房']);
     expect(layout.lanes[0].dots.map((d) => d.member.id)).toEqual(['sig-1']);
@@ -165,7 +172,7 @@ describe('线泳道维度', () => {
     // 证据类型维度下同一道里只有同类型的成员
     const kindLanes = buildLayout('测试线', sameDay, 'kind').lanes;
     expect(kindLanes.map((l) => [l.label, l.dots.map((d) => d.members.map((m) => m.id))])).toEqual([
-      ['文档', [['a1', 'a2'], ['a4']]],
+      ['材料', [['a1', 'a2'], ['a4']]],
       ['会议问题', [['a3']]],
     ]);
   });
@@ -186,9 +193,10 @@ describe('线泳道维度', () => {
     expect(tspans).toContain('项目');
     expect(tspans).toContain('相关方');
     expect(tree.root.findByProps({ role: 'img' }).props['aria-label']).toContain('项目 / 相关方');
+    // 问题默认画成空心（类型色描边），文档是实心
     const fills = tree.root
       .findAll((n: any) => n.type === 'circle')
-      .map((n: any) => n.props.fill);
+      .flatMap((n: any) => [n.props.fill, n.props.stroke]);
     expect(fills).toContain('var(--kb-amber, #B87B22)');
     expect(fills).toContain('var(--kb-indigo, #395B8A)');
   });
@@ -323,13 +331,82 @@ describe('线泳道维度', () => {
     act(() => {
       tree = create(<StorylineLineLanes label="测试线" members={members} laneBy="kind" />);
     });
-    const laneLabel = tree.root.find((n: any) => n.props['data-lane'] === 'document');
+    const laneLabel = tree.root.find((n: any) => n.props['data-lane'] === 'material');
     act(() => laneLabel.props.onKeyDown({ key: 'Enter', preventDefault: () => {} }));
     const text = allText(tree.root.findByProps({ role: 'region' })).join('|');
     expect(text).toContain('全部 2 条');
     expect(text.indexOf('文档一')).toBeLessThan(text.indexOf('文档三'));
     // 没传 onOpenNode 时不出现跳转按钮
     expect(tree.root.findAll((n: any) => n.type === 'button' && n.props.children === '详情 →')).toHaveLength(0);
+  });
+
+  it('问题按分类细分；点数不足 3 的分类和未分类的问题并成「问题 · 其他」，全都很小时合成「会议问题」', () => {
+    const q = (id: string, category: string | null, day: number): StorylineMemberItem => ({
+      kind: 'meeting_question',
+      id,
+      title: id,
+      at: `2026-02-${String(day).padStart(2, '0')}T00:00:00.000Z`,
+      questionCategory: category,
+    });
+    const strategic = [q('s1', 'strategic', 1), q('s2', 'strategic', 2), q('s3', 'strategic', 3)];
+    const operational = [q('o1', 'operational', 4), q('o2', 'operational', 5), q('o3', 'operational', 6)];
+    // 两个大分类各自成道
+    expect(laneLabels([...strategic, ...operational], 'kind')).toEqual(['问题 · 战略', '问题 · 运营']);
+    // 只有一种分类时保留它的名字
+    expect(laneLabels(strategic, 'kind')).toEqual(['问题 · 战略']);
+    // 两个小分类 + 未分类的问题并进「问题 · 其他」，排在具名分类之后
+    const mixed = [...strategic, q('g1', 'governance', 7), q('a1', 'analytical', 8), q('n1', null, 9)];
+    const layout = buildLayout('测试线', mixed, 'kind');
+    expect(layout.lanes.map((l) => [l.label, l.count])).toEqual([
+      ['问题 · 战略', 3],
+      ['问题 · 其他', 3],
+    ]);
+    expect(layout.lanes[1].title).toContain('治理');
+    expect(layout.lanes[1].title).toContain('未分类');
+    // 只有一个小分类、没有未分类时不合并（合了只是换个名字）
+    expect(laneLabels([...strategic, q('g1', 'governance', 7)], 'kind')).toEqual(['问题 · 战略', '问题 · 治理']);
+    // 各分类都不足 3 个点：合成一道「会议问题」
+    expect(laneLabels([q('s1', 'strategic', 1), q('g1', 'governance', 2)], 'kind')).toEqual(['会议问题']);
+  });
+
+  it('圆点样式：问题未决空心、已解决实心、反复出现加外圈；叠放时取最没收口的状态；信号子类型用形状区分', () => {
+    const q = (id: string, status: string | null): StorylineMemberItem => ({ kind: 'meeting_question', id, questionStatus: status });
+    expect(dotFillOf([q('a', 'open')])).toBe('hollow');
+    expect(dotFillOf([q('a', 'assigned')])).toBe('hollow');
+    expect(dotFillOf([q('a', 'resolved')])).toBe('solid');
+    expect(dotFillOf([q('a', 'chronic')])).toBe('chronic');
+    expect(dotFillOf([q('a', 'resolved'), q('b', 'open')])).toBe('hollow');
+    expect(dotFillOf([{ kind: 'document', id: 'd' }])).toBe('solid');
+    const sig = (signalType: string): StorylineMemberItem => ({ kind: 'meeting_signal', id: signalType, signalType });
+    expect(dotShapeOf(sig('decision'))).toBe('square');
+    expect(dotShapeOf(sig('commitment'))).toBe('diamond');
+    expect(dotShapeOf(sig('judgment'))).toBe('circle');
+    expect(dotShapeOf({ kind: 'document', id: 'd' })).toBe('circle');
+
+    const lineMembers: StorylineMemberItem[] = [
+      { ...q('q1', 'resolved'), title: '已解决的问题', at: '2026-01-02T00:00:00.000Z', questionCategory: 'strategic' },
+      { ...q('q2', 'chronic'), title: '老问题', at: '2026-01-09T00:00:00.000Z' },
+      { ...sig('decision'), title: '拍板', at: '2026-01-05T00:00:00.000Z' },
+    ];
+    let tree: any;
+    act(() => {
+      tree = create(<StorylineLineLanes label="测试线" members={lineMembers} />);
+    });
+    const marks = tree.root.findAll((n: any) => n.props['data-shape'] && typeof n.type === 'string');
+    expect(marks.map((n: any) => [n.props['data-shape'], n.props['data-fill']]).sort()).toEqual([
+      ['circle', 'chronic'],
+      ['circle', 'solid'],
+      ['square', 'solid'],
+    ]);
+    const legend = allText(tree.root.findByProps({ 'aria-label': '图例' })).join('|');
+    expect(legend).toContain('决议');
+    expect(legend).toContain('问题已解决');
+    expect(legend).toContain('问题反复出现');
+    expect(legend).not.toContain('问题未决');
+    // 悬停卡里问题带上分类和状态
+    const hit = tree.root.find((n: any) => n.props['data-member'] === 'meeting_question:q1');
+    act(() => hit.props.onMouseEnter());
+    expect(allText(tree.root.findByProps({ role: 'tooltip' })).join('')).toContain('战略 · 已解决');
   });
 
   it('dotsNear：只收同一泳道里 x 相距不超过阈值的点', () => {

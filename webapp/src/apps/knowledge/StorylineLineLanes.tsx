@@ -1,7 +1,9 @@
 // webapp/src/apps/knowledge/StorylineLineLanes.tsx
 // 故事线工作区 · 线级泳道视图：泳道维度可切换（证据类型 / 会议分组），点 = 成员按日期排布
 // 视觉语言与全库泳道一致（月份刻度、同高泳道）；诚实设计：没有日期、没有分组的成员不占泳道，只在标题行计数
-// 同一天落在同一道的成员叠成一个点并标出条数；两种维度下点的颜色都按证据类型，维度只决定「横条怎么分」
+// 证据类型维度按「作用」分层：材料 → 群讨论 → 问题（按战略 / 运营 / 治理 / 分析细分）→ 认识 → 行动
+// 同一天落在同一道的成员叠成一个点并标出条数；两种维度下点的颜色都按证据类型、形状按信号子类型、空心实心按问题状态，
+// 维度只决定「横条怎么分」
 // 交互：悬停点即时显示事件卡；点击点（或键盘回车）在图下展开详情面板，同日重叠的点一并列出；
 // 点击泳道名列出该道全部成员；面板里每条可跳到节点详情（onOpenNode）
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -86,6 +88,8 @@ interface Lane {
   count: number;
   /** 「其他分组」合并了哪些分组 */
   mergedFrom?: string[];
+  /** 泳道名的说明（悬停泳道名时显示），例如合并了哪些问题分类 */
+  title?: string;
   dots: MemberDot[];
 }
 
@@ -98,6 +102,110 @@ interface Layout {
   /** 没有日期、因而不占泳道的成员 */
   undated: StorylineMemberItem[];
 }
+
+/** 证据类型维度：泳道 = 证据在故事里的作用；会议问题按分类细分，会议信号并成「认识」「行动」两道 */
+const QUESTION_CATEGORY_LABEL: Record<string, string> = {
+  strategic: '战略',
+  operational: '运营',
+  governance: '治理',
+  analytical: '分析',
+};
+const QUESTION_ALL = { key: 'question:all', label: '会议问题' };
+/** 没有分类的问题：单独存在时叫「会议问题」，与细分道并存时并进「问题 · 其他」 */
+const QUESTION_NONE = 'question:none';
+const QUESTION_OTHER = { key: 'question:other', label: '问题 · 其他' };
+/** 认识：对局面的理解与判断；行动：已经拍板或承诺要做的事 */
+const SIGNAL_ROLE: Record<string, 'insight' | 'action'> = {
+  assumption: 'insight',
+  tension: 'insight',
+  judgment: 'insight',
+  counterfactual: 'insight',
+  decision: 'action',
+  commitment: 'action',
+};
+/** 问题细分道点数不足这个数时合并，免得一条线里满是只有一两个点的分类道 */
+const SMALL_ROLE_LANE_MIN = 3;
+const ROLE_ORDER = [
+  'material',
+  'discussion',
+  ...Object.keys(QUESTION_CATEGORY_LABEL).map((c) => `question:${c}`),
+  QUESTION_NONE,
+  QUESTION_OTHER.key,
+  QUESTION_ALL.key,
+  'insight',
+  'action',
+];
+
+export function roleLaneOf(m: StorylineMemberItem): { key: string; label: string; title?: string } | null {
+  switch (m.kind) {
+    case 'document':
+      return { key: 'material', label: '材料', title: '材料：文档' };
+    case 'discussion':
+      return { key: 'discussion', label: '群讨论' };
+    case 'meeting_question': {
+      const c = m.questionCategory ?? '';
+      return QUESTION_CATEGORY_LABEL[c]
+        ? { key: `question:${c}`, label: `问题 · ${QUESTION_CATEGORY_LABEL[c]}` }
+        : { key: QUESTION_NONE, label: QUESTION_ALL.label };
+    }
+    case 'meeting_signal':
+      return SIGNAL_ROLE[m.signalType ?? ''] === 'action'
+        ? { key: 'action', label: '行动', title: '行动：决议、承诺' }
+        : { key: 'insight', label: '认识', title: '认识：假设、张力、可复用判断、反事实' };
+    default:
+      return null;
+  }
+}
+
+/** 问题状态画在圆点上：未决 / 已分派 = 空心，已解决 = 实心，反复出现 = 空心加外圈。非问题成员恒为实心。 */
+export type DotFill = 'solid' | 'hollow' | 'chronic';
+const STATUS_FILL: Record<string, DotFill> = { open: 'hollow', assigned: 'hollow', chronic: 'chronic', resolved: 'solid' };
+const FILL_RANK: Record<DotFill, number> = { chronic: 0, hollow: 1, solid: 2 };
+export function dotFillOf(members: readonly StorylineMemberItem[]): DotFill {
+  // 叠放的点取最「没收口」的状态：同一天只要有一条未决，就不画成已解决
+  let best: DotFill = 'solid';
+  for (const m of members) {
+    if (m.kind !== 'meeting_question') continue;
+    const f = STATUS_FILL[m.questionStatus ?? ''] ?? 'hollow';
+    if (FILL_RANK[f] < FILL_RANK[best]) best = f;
+  }
+  return best;
+}
+const STATUS_LABEL: Record<string, string> = { open: '未决', assigned: '已分派', chronic: '反复出现', resolved: '已解决' };
+
+/** 会议信号子类型的圆点形状；其他成员是圆 */
+export type DotShape = 'circle' | 'square' | 'diamond' | 'triangle' | 'triangleDown' | 'cross';
+const SIGNAL_SHAPE: Record<string, DotShape> = {
+  decision: 'square',
+  commitment: 'diamond',
+  assumption: 'triangle',
+  tension: 'cross',
+  counterfactual: 'triangleDown',
+  judgment: 'circle',
+};
+export function dotShapeOf(m: StorylineMemberItem): DotShape {
+  return m.kind === 'meeting_signal' ? SIGNAL_SHAPE[m.signalType ?? ''] ?? 'circle' : 'circle';
+}
+function shapePath(shape: DotShape, x: number, y: number, r: number): string {
+  const k = r * 1.15;
+  switch (shape) {
+    case 'square':
+      return `M${x - r * 0.9},${y - r * 0.9}h${r * 1.8}v${r * 1.8}h${-r * 1.8}Z`;
+    case 'diamond':
+      return `M${x},${y - k}L${x + k},${y}L${x},${y + k}L${x - k},${y}Z`;
+    case 'triangle':
+      return `M${x},${y - k}L${x + k},${y + k * 0.8}L${x - k},${y + k * 0.8}Z`;
+    case 'triangleDown':
+      return `M${x},${y + k}L${x + k},${y - k * 0.8}L${x - k},${y - k * 0.8}Z`;
+    case 'cross': {
+      const a = r * 0.38;
+      return `M${x - a},${y - r}h${a * 2}v${r - a}h${r - a}v${a * 2}h${a - r}v${r - a}h${-a * 2}v${a - r}h${a - r}v${-a * 2}h${r - a}Z`;
+    }
+    default:
+      return '';
+  }
+}
+const SHAPE_GLYPH: Record<DotShape, string> = { circle: '●', square: '■', diamond: '◆', triangle: '▲', triangleDown: '▼', cross: '✚' };
 
 /** 同一泳道里与 x 相距不超过 px（viewBox 坐标）的点上的全部成员：叠放在同一个点里的成员整组返回 */
 export function dotsNear(
@@ -137,7 +245,6 @@ export function buildLayout(
   // 分组维度下没有分组的成员分不出该在哪一道：不占泳道，只在标题行计数；证据类型维度下人人都按类型分道
   const ungrouped = laneBy === 'scope' ? dated.filter((m) => scopeLaneOf(m).key === NO_SCOPE_KEY) : [];
   const placed = laneBy === 'scope' ? dated.filter((m) => scopeLaneOf(m).key !== NO_SCOPE_KEY) : dated;
-  const order = ['document', 'meeting_question', 'discussion', 'meeting_signal'];
 
   const lanes: Lane[] = [];
   let t0 = 0;
@@ -209,26 +316,49 @@ export function buildLayout(
         });
       }
     } else {
-      // 一类一道；会议信号按子类型各占一道（决议 / 承诺…），避免同一道里混着不同子类型却只用一个名字
-      const laneKeyOf = (m: StorylineMemberItem) =>
-        m.kind === 'meeting_signal' ? `meeting_signal:${m.signalType ?? ''}` : m.kind;
-      const known = new Set(order);
-      const groups = new Map<string, StorylineMemberItem[]>();
+      // 按证据在故事里的作用分层：材料 → 群讨论 → 问题（按分类细分）→ 认识 → 行动；同层里的子类型用圆点形状区分
+      const groups = new Map<string, { label: string; title?: string; list: StorylineMemberItem[] }>();
       const rest: StorylineMemberItem[] = [];
       for (const m of placed) {
-        if (!known.has(m.kind)) {
+        const role = roleLaneOf(m);
+        if (!role) {
           rest.push(m);
           continue;
         }
-        const key = laneKeyOf(m);
-        groups.set(key, [...(groups.get(key) ?? []), m]);
+        const group = groups.get(role.key) ?? { label: role.label, title: role.title, list: [] };
+        group.list.push(m);
+        groups.set(role.key, group);
+      }
+      // 问题按分类细分后：点数不足 SMALL_ROLE_LANE_MIN 的细分道和未分类的问题并成「问题 · 其他」；
+      // 细分道全都很小时整体并回一道「会议问题」；只有一种分类时保留它的名字
+      const questionKeys = [...groups.keys()].filter((k) => k.startsWith('question:'));
+      if (questionKeys.length > 1) {
+        const small = questionKeys.filter(
+          (k) => k === QUESTION_NONE || groups.get(k)!.list.length < SMALL_ROLE_LANE_MIN,
+        );
+        const allSmall = small.length === questionKeys.length;
+        if (allSmall || small.length > 1 || small.includes(QUESTION_NONE)) {
+          const target = allSmall ? QUESTION_ALL : QUESTION_OTHER;
+          const from = small.filter((k) => k !== QUESTION_NONE).map((k) => groups.get(k)!.label);
+          const merged = small.flatMap((k) => groups.get(k)!.list);
+          for (const k of small) groups.delete(k);
+          groups.set(target.key, {
+            label: target.label,
+            title: allSmall
+              ? '会议问题：各分类点数都不足 3，合成一道'
+              : `合并了${from.length ? `点数不足 ${SMALL_ROLE_LANE_MIN} 的分类（${from.join('、')}）` : ''}${
+                  from.length && small.includes(QUESTION_NONE) ? '和' : ''
+                }${small.includes(QUESTION_NONE) ? '未分类的问题' : ''}`,
+            list: merged,
+          });
+        }
       }
       const rankOf = (key: string) => {
-        const i = order.indexOf(key.split(':')[0]);
-        return i < 0 ? order.length : i;
+        const i = ROLE_ORDER.indexOf(key);
+        return i < 0 ? ROLE_ORDER.length : i;
       };
-      for (const [key, list] of [...groups.entries()].sort((a, b) => rankOf(a[0]) - rankOf(b[0]))) {
-        lanes.push({ key, label: sourceKindLabel(list[0].kind, list[0].signalType), count: list.length, dots: stack(list) });
+      for (const [key, g] of [...groups.entries()].sort((a, b) => rankOf(a[0]) - rankOf(b[0]))) {
+        lanes.push({ key, label: g.label, title: g.title, count: g.list.length, dots: stack(g.list) });
       }
       // 类型混杂兜底（未来新增 kind 不至于丢点）
       if (rest.length > 0) {
@@ -365,7 +495,7 @@ export function StorylineLineLanes({
             viewBox={`0 0 ${WIDTH} ${layout.height}`}
             style={{ width: '100%', display: 'block' }}
             role="img"
-            aria-label={`${label} 线级泳道：泳道为${laneBy === 'scope' ? '会议分组（项目 / 相关方）' : '证据类型'}，点为成员按日期排布`}
+            aria-label={`${label} 线级泳道：泳道为${laneBy === 'scope' ? '会议分组（项目 / 相关方）' : '证据作用（材料 / 问题 / 认识 / 行动）'}，点为成员按日期排布`}
             onMouseLeave={() => setHover(null)}
           >
             {/* 月份刻度 */}
@@ -384,7 +514,7 @@ export function StorylineLineLanes({
               const nameMax = lane.groupKind ? LANE_LABEL_MAX_GROUPED : LANE_LABEL_MAX;
               const laneTitle = lane.mergedFrom?.length
                 ? `合并了 ${lane.mergedFrom.length} 个不超过 ${SMALL_LANE_MAX} 个点的分组：${lane.mergedFrom.join('、')}`
-                : lane.label;
+                : lane.title ?? lane.label;
               return (
                 <g key={lane.key}>
                   <rect x={0} y={yTop} width={WIDTH} height={LANE_HEIGHT} fill={li % 2 === 0 ? 'var(--kb-surface-2, #F7F4EC)' : 'transparent'} />
@@ -422,18 +552,11 @@ export function StorylineLineLanes({
                         : `${d.member.title ?? d.member.id} · ${day(d.member.at)}`;
                     return (
                       <g key={`${lane.key}-${di}`}>
-                        <circle
-                          cx={d.x}
+                        <DotMark
+                          dot={d}
                           cy={cy}
-                          r={d.r}
-                          fill={dotColor(d.member)}
-                          fillOpacity={0.85}
-                          stroke={selected ? 'var(--kb-ink, #1F2328)' : pinned ? 'var(--kb-accent, #C25E3B)' : 'none'}
-                          strokeWidth={selected || pinned ? 2 : 0}
-                          pointerEvents="none"
-                        >
-                          <title>{dotTitle(d)}</title>
-                        </circle>
+                          outline={selected ? 'var(--kb-ink, #1F2328)' : pinned ? 'var(--kb-accent, #C25E3B)' : null}
+                        />
                         {d.members.length > 1 ? (
                           <text
                             x={badgeLeft ? d.x - d.r - 3 : d.x + d.r + 3}
@@ -473,11 +596,85 @@ export function StorylineLineLanes({
           {hover ? <HoverCard hover={hover} height={layout.height} /> : null}
         </div>
       </div>
+      <LanesLegend members={members} />
       {selection ? (
         <SelectionPanel selection={selection} onClose={() => setSelection(null)} onOpenNode={onOpenNode} />
       ) : null}
     </div>
   );
+}
+
+/**
+ * 一个点的图形：颜色按证据类型，形状按会议信号子类型，空心 / 实心按问题状态。
+ * outline = 选中或置顶时的描边；空心点本身就用类型色描边，选中时改用选中色加粗。
+ */
+function DotMark({ dot, cy, outline }: { dot: MemberDot; cy: number; outline: string | null }) {
+  const color = dotColor(dot.member);
+  const fill = dotFillOf(dot.members);
+  const shape = dotShapeOf(dot.member);
+  const hollow = fill !== 'solid';
+  const common = {
+    fill: hollow ? 'var(--kb-surface, #fff)' : color,
+    fillOpacity: hollow ? 1 : 0.85,
+    stroke: outline ?? (hollow ? color : 'none'),
+    strokeWidth: outline ? 2 : hollow ? 1.8 : 0,
+    pointerEvents: 'none' as const,
+    'data-fill': fill,
+    'data-shape': shape,
+  };
+  const title = <title>{dotTitle(dot)}</title>;
+  return (
+    <>
+      {fill === 'chronic' ? (
+        <circle cx={dot.x} cy={cy} r={dot.r + 3} fill="none" stroke={color} strokeWidth={1} strokeDasharray="2 2" pointerEvents="none" />
+      ) : null}
+      {shape === 'circle' ? (
+        <circle cx={dot.x} cy={cy} r={dot.r} {...common}>
+          {title}
+        </circle>
+      ) : (
+        <path d={shapePath(shape, dot.x, cy, dot.r)} {...common}>
+          {title}
+        </path>
+      )}
+    </>
+  );
+}
+
+/** 图例：只列这条线上实际出现的形状和问题状态，不出现的不占位 */
+function LanesLegend({ members }: { members: readonly StorylineMemberItem[] }) {
+  const items: { key: string; glyph: string; text: string }[] = [];
+  const signalTypes = new Set(members.filter((m) => m.kind === 'meeting_signal').map((m) => m.signalType ?? ''));
+  for (const [type, shape] of Object.entries(SIGNAL_SHAPE)) {
+    if (signalTypes.has(type)) items.push({ key: `s-${type}`, glyph: SHAPE_GLYPH[shape], text: sourceKindLabel('meeting_signal', type) });
+  }
+  const fills = new Set(members.filter((m) => m.kind === 'meeting_question').map((m) => dotFillOf([m])));
+  if (fills.has('hollow')) items.push({ key: 'f-hollow', glyph: '○', text: '问题未决' });
+  if (fills.has('solid')) items.push({ key: 'f-solid', glyph: '●', text: '问题已解决' });
+  if (fills.has('chronic')) items.push({ key: 'f-chronic', glyph: '◎', text: '问题反复出现' });
+  if (items.length === 0) return null;
+  return (
+    <div aria-label="图例" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', marginTop: 6, fontSize: 11.5, color: 'var(--kb-ink-3, #6b7280)' }}>
+      {items.map((i) => (
+        <span key={i.key}>
+          <span aria-hidden="true" style={{ marginRight: 4 }}>
+            {i.glyph}
+          </span>
+          {i.text}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** 类型行的附加说明：会议问题带上分类和状态 */
+function memberFacet(m: StorylineMemberItem): string {
+  if (m.kind !== 'meeting_question') return '';
+  const parts = [
+    QUESTION_CATEGORY_LABEL[m.questionCategory ?? ''],
+    STATUS_LABEL[m.questionStatus ?? ''],
+  ].filter(Boolean);
+  return parts.length ? ` · ${parts.join(' · ')}` : '';
 }
 
 /** 悬停卡：即时显示（原生 title 要等一秒且手机上没有）；靠右的点卡片向左展开，最上一道的卡片放到点下方 */
@@ -512,7 +709,8 @@ function HoverCard({ hover, height }: { hover: Hover; height: number }) {
         return (
           <div key={memberKey(m)} style={members.length > 1 ? { marginBottom: 4 } : undefined}>
             <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>
-              {sourceKindLabel(m.kind, m.signalType)} · {day(m.at)}
+              {sourceKindLabel(m.kind, m.signalType)}
+              {memberFacet(m)} · {day(m.at)}
               {m.pinned ? ' · 已置顶' : ''}
             </div>
             <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{m.title || m.id}</div>
@@ -562,7 +760,8 @@ function SelectionPanel({
               <span aria-hidden style={{ flex: '0 0 auto', width: 8, height: 8, borderRadius: 4, marginTop: 6, background: dotColor(m) }} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>
-                  {sourceKindLabel(m.kind, m.signalType)} · {day(m.at)}
+                  {sourceKindLabel(m.kind, m.signalType)}
+              {memberFacet(m)} · {day(m.at)}
                   {m.pinned ? ' · 已置顶' : ''}
                   {scope ? ` · ${scope}` : ''}
                 </div>

@@ -67,6 +67,10 @@ export interface StorylineMemberItem {
   scopeNames?: string[];
   /** 与 scopeNames 一一对应：project = 项目，client = 相关方 */
   scopeKinds?: Array<'project' | 'client'>;
+  /** 会议问题的分类：strategic / operational / governance / analytical；其他类型没有 */
+  questionCategory?: string | null;
+  /** 会议问题的状态：open / assigned / chronic / resolved；其他类型没有 */
+  questionStatus?: string | null;
   enrichment?: {
     fiveW2H?: Record<string, unknown>;
     factCheck?: Record<string, unknown>;
@@ -194,6 +198,8 @@ type MemberScopeFields = {
   scopeIds?: string[];
   scopeNames?: string[];
   scopeKinds?: Array<'project' | 'client'>;
+  questionCategory?: string | null;
+  questionStatus?: string | null;
 };
 export function mergeMemberDates<M extends { kind: string; id: string; at?: string | null } & MemberScopeFields>(
   members: readonly M[],
@@ -212,6 +218,8 @@ export function mergeMemberDates<M extends { kind: string; id: string; at?: stri
       next.scopeNames = r.scopeNames;
       next.scopeKinds = r.scopeKinds;
     }
+    if (!m.questionCategory && r.questionCategory) next.questionCategory = r.questionCategory;
+    if (!m.questionStatus && r.questionStatus) next.questionStatus = r.questionStatus;
     return next;
   });
 }

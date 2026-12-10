@@ -76,6 +76,21 @@ describe('mergeMemberDates', () => {
     expect(merged[0].at).toBeNull();
     expect(merged[1].scopeNames).toEqual(['自有']);
   });
+
+  it('补齐会议问题的分类和状态，不覆盖已有值', () => {
+    const merged = mergeMemberDates(
+      [
+        { kind: 'meeting_question', id: 'q-1', at: null },
+        { kind: 'meeting_question', id: 'q-2', at: null, questionStatus: 'resolved' },
+      ],
+      [
+        { kind: 'meeting_question', id: 'q-1', at: null, questionCategory: 'strategic', questionStatus: 'open' },
+        { kind: 'meeting_question', id: 'q-2', at: null, questionCategory: 'governance', questionStatus: 'open' },
+      ],
+    );
+    expect([merged[0].questionCategory, merged[0].questionStatus]).toEqual(['strategic', 'open']);
+    expect([merged[1].questionCategory, merged[1].questionStatus]).toEqual(['governance', 'resolved']);
+  });
 });
 
 describe('parseObjectiveLabel', () => {
