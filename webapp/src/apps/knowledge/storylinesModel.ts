@@ -72,6 +72,19 @@ export interface StorylineMemberItem {
     factCheck?: Record<string, unknown>;
     consensusMap?: Record<string, unknown>;
   } | null;
+  /** 显示层整理的结果：这条成员背后折叠了几条重复或相似问法的成员，原始数据不变 */
+  merged?: MemberMergeInfo;
+  /** 原日期晚于今天，已按待补日期处理 */
+  dateFlag?: 'future';
+}
+
+export interface MemberMergeInfo {
+  /** 类型、标题、日期完全相同的重复成员数 */
+  duplicates: number;
+  /** 同一天、意思相同的其他问法数 */
+  similar: number;
+  /** 被折叠的相似问法的标题 */
+  variants: string[];
 }
 
 export interface StorylineOriginItem {
