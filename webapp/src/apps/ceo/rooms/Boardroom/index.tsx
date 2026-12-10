@@ -194,7 +194,12 @@ export function Boardroom() {
             <AnnotationsList />
           </Block>
 
-          <Block num="④ promise tracking" title="董事会承诺 · 追踪" meta="承诺账本 · 单一出处（与塔台实时一致）" spanFull>
+          <Block
+            num="④ promise tracking"
+            title="董事会承诺 · 追踪"
+            meta="与塔台同一份承诺账本 · 这里看谁答应了什么，逾期判定在塔台（7 天宽限）"
+            spanFull
+          >
             <PlanningTriageLink />
             <PromiseTable />
           </Block>
