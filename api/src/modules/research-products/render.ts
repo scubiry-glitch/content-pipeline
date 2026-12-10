@@ -103,6 +103,7 @@ export function reportBlocks(r: Run, result: Record<string, any>, annex = false)
                   t.density
                     ? '内部密度 · N=' + t.density.N + ' S=' + t.density.S + ' L=' + t.density.L + ' R=' + t.density.R
                     : '',
+                  t.indexHits != null ? '本地索引命中 · ' + t.indexHits : '',
                   t.counterClaim ? '反共识 · ' + t.counterClaim : '',
                   t.lossIfWrong ? '误判损失 · ' + t.lossIfWrong : '',
                 ].filter(Boolean),

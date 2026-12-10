@@ -187,6 +187,7 @@ export const topicSchema = z.object({
   incremental: z.string().max(2000).default(''),
   scores: scoreSchema.optional(),
   density: densitySchema.optional(),
+  indexHits: z.number().int().min(0).optional(),
   counterClaim: z.string().max(2000).optional(),
   lossIfWrong: z.string().max(2000).optional(),
 });
@@ -273,4 +274,24 @@ export function localClock(now: Date, timezone: string) {
     hourCycle: 'h23',
   }).format(now);
   return { day: parts.slice(0, 10), time: parts.slice(11, 16) };
+}
+/** 报期截稿时刻的绝对时间：issueDate + cutoff(HH:MM) + 时区 → ISO。两轮校正收敛到目标本地钟点。 */
+export function cutoffInstant(issueDate: string, cutoff: string, timezone: string) {
+  const fmt = (ms: number) =>
+    new Intl.DateTimeFormat('sv-SE', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(new Date(ms));
+  const target = issueDate + ' ' + cutoff;
+  let t = Date.parse(issueDate + 'T' + cutoff + ':00Z');
+  for (let i = 0; i < 2; i++) {
+    const local = fmt(t);
+    t += Date.parse(target.replace(' ', 'T') + 'Z') - Date.parse(local.replace(' ', 'T') + 'Z');
+  }
+  return new Date(t).toISOString();
 }

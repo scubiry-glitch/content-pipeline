@@ -58,7 +58,7 @@ async function structured<S extends z.ZodTypeAny>(
 }
 const topicFormat =
   '输出 {topics:[{key,title,tier,mechanism,responsible,action,evidenceIds,incremental,gates,scores,density,counterClaim,lossIfWrong}],rejected:[{title,reason,mechanism}]}。tier 为当期高热、加速趋势、前瞻之一。每题 gates 是按 T1 到 T8 键入的 JSON 字典。例如 "gates":{"T1":{"status":"pass","reason":"具体解释"},"T2":{"status":"conditional","reason":"具体缺口"}}，完整填写八项。status 取 pass/conditional/fail/unknown。T1 结构性问题，T2 数据可得与 90 天验证协议（触发指标、分母、观察时点），T3 外部原始独立来源与内部密度，T4 决策，T5 反共识，T6 机制，T7 来源绑定，T8 与本区历史相比的增量。\n' +
-  '每题必填 scores（density/momentum/importance/actionability 各 0-10 整数，weighted = (density + momentum + 2*importance + actionability) / 5 保留一位小数）和 density（N=引用的内部证据数，S=不同外部原始源数，L=history 中关联选题数，R=近 30 天同机制出现次数）。counterClaim 写可证伪的反共识主张，lossIfWrong 写判断错误后的损失。缺 scores 或 density 的题目会被直接淘汰。动量参考材料 momentum.byChannel 提供近三日各渠道逐日命中数，两日连发的权威报道动量应打 7 分以上。当期高热的 weighted 低于配置 minTopicWeight 时会被降级。按本区规则为每个层级推荐一题，证据不够时减少题数并写明原因。key 使用可跨期比较的机制名称，evidenceIds 引用提供的 ID。';
+  '每题必填 scores（density/momentum/importance/actionability 各 0-10 整数，weighted = (density + momentum + 2*importance + actionability) / 5 保留一位小数）和 density（N=引用的内部证据数，S=不同外部原始源数，L=history 中关联选题数，R=近 30 天同机制出现次数）。counterClaim 写可证伪的反共识主张，lossIfWrong 写判断错误后的损失。缺 scores 或 density 的题目会被直接淘汰。动量参考材料 momentum.byChannel 提供近三日各渠道逐日命中数，两日连发的权威报道动量应打 7 分以上。当期高热的 weighted 低于配置 minTopicWeight 时会被降级。internalIndex 是本地组织记忆（工作区语料 + 飞书档案等本地文档）的关键词命中表（INDEX）：声称内部已有积累的题目其机制词必须在本表有命中，INDEX 0 零命中属于新机制，须在 T8 写明新机制声明；T3 内部密度按本表计数，出题后代码会用本地索引复核 N 的真实性，虚报会被降级淘汰。按本区规则为每个层级推荐一题，证据不够时减少题数并写明原因。key 使用可跨期比较的机制名称，evidenceIds 引用提供的 ID。';
 const topicResearchInstructions =
   '先对照本区 history 与 dismissedTopics 的处置理由，按机制而非标题去重。续记或淘汰线索只有出现能改变原决定的新证据，才能重新入选；在 incremental 写出原缺口、此次新增事实与所引来源，且必须引用观察时间晚于原处置时点的证据条目，改标题或复述旧材料不算增量。' +
   '以报期为准分别核对文件发布、生效、统计和观察日期。机制要解释谁承担成本或风险，反方要指出何种观察会推翻判断。责任部门的行动需带验证指标、分母和观察时点；情景测算与已披露结果分别标明。';
@@ -78,7 +78,11 @@ function context(r: Run) {
     rules: r.input.config.rules,
     history: r.input.history,
     ...(r.kind === 'topics'
-      ? { dismissedTopics: r.input.dismissedTopics ?? [], momentum }
+      ? {
+          dismissedTopics: r.input.dismissedTopics ?? [],
+          momentum,
+          internalIndex: r.input.internalIndex ?? [],
+        }
       : {}),
     gaps: r.input.gaps,
     evidence: ev,
