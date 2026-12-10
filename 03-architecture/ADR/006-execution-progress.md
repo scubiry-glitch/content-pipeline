@@ -161,3 +161,59 @@
   4. **成员挂错线（规则，按关键词实时投影）**：`gg-o1-kr3-guizhou` 的 matchAny 含单字词「贵州」「旅居」，只匹配问题原文，顺带提到即入线。**规则修改待确认**。
   - 清单 A（贵州候鸟线，移出 9 条）**已执行 2026-12-10**：`gg-o1-kr3-guizhou` 加 excludeAny `算力 / 公共数据 / 好房 / 数据业务收入 / 数据公司业务收入 / 博海集团`（先在内存预演，确认恰好移出这 9 条、无文档受影响），`storyline-rule-rebuild --apply` 重建，线成员 68 → 59；规则原值备份 `~/content-pipeline-data/route-gg-o1-kr3-guizhou-before-20261210.json`。原清单：f086d580 贵州算力中心（江苏住建会）；1accf6c4 / cc32e8a1 / ec6e7da3 江苏「好房标准」；072eea7f / 79ad9eed / b396abcb / 10f78f74 数据业务收入记在哪个主体；843ab70b 贵州公共数据产品清单（贵安算力会）。另有 2 条存疑：547c196a 云管家轻托管归属、d2309c4e 中间引流产品。
   - 待确认清单 B（贵州候鸟线，同会近似重复，建议各保留最早一条）：资产画像 6b3c4bd2 / a89fe57b / 98ffa122 / 6758ee77 / 3c9e2373；旅行社资质 3c4850a1 / 859f5d99；贵州银行 179b1c3c / db5f1316 / 453b1477；按天确认收入 31e8fbdb / e25fb1ac；一栋楼新筑平台 0f80045b / 7bc5321a；数据收入主体 072eea7f / 79ad9eed / b396abcb（同时在清单 A）。11-19 两份「原始转写稿」与 11-18/19 已有会议是否同一场，交给每日整理的同场识别复核。
+
+## 开放问题全库去重（2026-12-10，`fix/question-dedupe`，试跑完成待确认）
+
+> 承接上一节第 3 条「问题近似重复（存量）」。月度重算曾对每场会议重复抽取开放问题（只做全文精确去重，LLM 换措辞即新插一行），全库 `mn_open_questions` 活跃 `llm_extracted` 4,481 行（61307c1b=4,269 / b2fa6d52=102 / 877c9caf=60 / 35c6d155=50），其中 3,008 行来自重跑。library 范围重算的增量入口已修（8b50530e），本 goal 处理存量。
+
+### 方案（两阶段：确定性候选 + 模型裁簇）
+
+- 脚本 `api/src/scripts/meetings/dedupe-open-questions.ts` + `question-dedupe/{llm,group,store}.ts`（分支 `fix/question-dedupe`，worktree `../content-pipeline-qdedupe`）。
+- **范围**：仅同会内（按 `first_raised_meeting_id` 分组）、`node_status='active' AND source='llm_extracted'`。`manual_import` / `staged` / `restored` 一律不动，仅作对照登记（模型判定某 LLM 条与 manual 条等价时只输出 `manualMatches`，不删行——保留锚点原则，等价行是否撤回由用户逐条定夺）。
+- **阶段 1（确定性，不耗模型）**：归一化（去空白、小写）后全文相同 → 折叠；字符 3-gram 倒排 + Jaccard ≥ 0.2 → union-find 候选簇。阈值据实测校准（0.25~0.35 区间抽查全为真重复；候选只送模型复核，不是合并依据）。
+- **阶段 2（模型裁簇）**：候选簇按 8 簇/批送 glm-5.3-flash（`thinking: disabled`，直连 `/v1/messages`），逐簇判断「是否同一信息缺口」。精度优先：same=false / confidence < high / 缺 reason / 未回应 → 一律不执行。更晚写法明显更具体时保留该行（须给理由）。
+- **软删口径**（同 `runs/nodeIdentity.ts`）：`node_status='retracted', retracted_at=NOW(), updated_at=NOW()`；原文本/元数据备份进 `metadata.dedupeBackup`，批次号 `metadata.dedupeRun`，指向 `metadata.dedupeInto`。keeper 并入 `raised_meeting_ids` 并集、重算 `times_raised`。
+- **引用迁移**（事务内，SERIALIZABLE + 行锁 + 状态复核）：`mn_relations` 端点改指 keeper（遇冲突撤边不留自环）；`content_storyline_members` 的 `meeting_question` 成员改指 keeper（撞唯一性则删行）；迁移明细存 `metadata.dedupeRefsMoved`。
+- **回滚**：`--rollback <batchId>` 按批次恢复行状态、引用指回、清理 keeper 聚合字段；执行前全量备份写 `~/content-pipeline-data/question-dedupe-<batchId>.json`。
+- 单测 20 用例（折叠/聚类/提示词/解析校验/计划组装/JSON 抠取），api 单测 **244 文件 / 1845 用例全绿**，`tsc` 通过；`storylines-engine` 写职责守卫放行 `src/scripts/`（运维脚本不在模块边界内）。
+
+### 试跑结果（20 场，问题数最多的前 20；2026-12-10 15:38 悉尼）
+
+- 2,497 行 → 拟撤 **428（17.1%）**；46 组以上的语义组由模型 high 置信确认；无 judge 错误。
+- LLM 成本：输入 52,541 tok + 输出 14,060 tok ≈ 66.6k tok，耗时 190s。**全量外推 ≈ 129k tok / 6-7 分钟**（glm-5.3-flash 价格极低，成本可忽略）。
+- 引用面：拟撤行中 `mn_relations` 2 条、故事线成员 139 行需迁移。
+- 抽查三组（11/10/7 行）全部为同一问题的月度换措辞变体，keeper 选择合理（更完整写法保留并给理由）。
+
+### 拟撤清单（20 场）
+
+| 会议 | 行数 | 拟撤 | 精确+语义组 |
+|---|---|---|---|
+| 8226c3bb 探讨装修贷款与分期付款的定价策略 | 506 | 121 | 2+43 |
+| 439cbb8e 2026-04-27 美租续约·三方案技术对齐会 | 232 | 107 | 0+35 |
+| 2fcd4400 会议纪要-续约沟通 | 210 | 59 | 0+21 |
+| dade6c66 2026-04-27 探讨装修贷款定价策略 | 208 | 35 | 0+22 |
+| db308601 2026-04-27 内部战略碰头 | 188 | 16 | 0+11 |
+| 52a9e413 2026-06-15 高标甄选复盘与规划 | 133 | 9 | 0+8 |
+| db866879 上海汇聚 AI 项目·两轮 | 121 | 14 | 0+9 |
+| f846d7f2 贝壳与清华五道口+房协课题 | 83 | 17 | 0+11 |
+| a00e1e0e 业务系统及营销工作规划-多轴 | 77 | 6 | 0+6 |
+| 2a30e464 上海汇聚 AI 项目·两轮 | 76 | 2 | 0+2 |
+| ebee7ed8 高端租赁产品规划 | 75 | 3 | 0+3 |
+| c92b9151 秋果集团-未来合作 | 75 | 8 | 0+4 |
+| 52fca53a 上海惠居三人晚间研讨 | 74 | 6 | 0+3 |
+| 7b81b7ac 养老 | 70 | 7 | 0+6 |
+| 92b39c2e 业务系统 API Oneshot | 67 | 0 | — |
+| 89815a03 中国经济周刊与清华五道口 | 65 | 8 | 1+5 |
+| 4582e07d 上海高端研讨第三次 | 64 | 1 | 0+1 |
+| 619d4e60 不动产数据产品规划 | 58 | 0 | — |
+| 50ecf0a0 环投集团与贝壳合作 | 58 | 0 | — |
+| 14e7b90f 房产数据产品需求对齐 | 57 | 9 | 0+6 |
+
+明细（每组的 keeper / 撤回行 / 理由 / 置信度）：`~/content-pipeline-data/question-dedupe-report-qdedupe-20261210-1538.json` 与 `question-dedupe-plan-qdedupe-20261210-1538.json`。
+
+### 等待用户确认后再执行
+
+1. **确认后执行**：`--apply --plan <上述计划文件>`（每场一个事务；先单场演练「应用→回滚→再应用」验证回滚，再跑剩余 19 场）。
+2. 全量（其余 ~1,984 行 / 100+ 场）在 20 场执行验证无误后单独确认。
+3. manual 等价登记（15 条 LLM 行与人工导入行同问）如何处置：撤 LLM 行还是仅标注。
+4. `mn_risks` 同病（4,971 行活跃 llm_extracted，无 `first_raised_meeting_id` 列，无法按会分组）——本轮不动，仅记录。

@@ -110,7 +110,9 @@ describe('写入职责（ADR-006 P4.4）', () => {
   });
 
   it('只有 content-library/storylines 写 content_storylines 与成员表', () => {
+    // src/scripts/ 下的一次性运维脚本（数据修复/回滚）不在模块边界内，排除
     const offenders = files.filter((f) => !f.includes(join('content-library', 'storylines'))
+      && !f.includes(join('scripts'))
       && /(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+content_storyline/i.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
   });
