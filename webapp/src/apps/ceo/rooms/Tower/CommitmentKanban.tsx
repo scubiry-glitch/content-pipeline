@@ -113,6 +113,8 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiCommitment[] | null>(null);
+  // G-T3：LIMIT 前的总数，用来显示「还有多少没显示」
+  const [total, setTotal] = useState(0);
   const [historicalCount, setHistoricalCount] = useState(0);
   const [includeHistory, setIncludeHistory] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -127,10 +129,12 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         setItems((d?.items as ApiCommitment[]) ?? []);
+        setTotal(Number(d?.total ?? (d?.items as ApiCommitment[])?.length ?? 0));
         setHistoricalCount(Number(d?.historicalCount ?? 0));
       })
       .catch(() => {
         setItems([]);
+        setTotal(0);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, includeHistory]);
@@ -162,6 +166,9 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
       setBusyId(null);
     }
   };
+
+  // G-T3：total 是 LIMIT 前的 COUNT(*) OVER ()，不等就说明这一页不全
+  const truncated = (items?.length ?? 0) < total;
 
   const columns = useMemo(() => {
     if (!items || items.length === 0) {
@@ -253,6 +260,11 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
             </button>
           )}
         </div>
+        {truncated && (
+          <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: '#FFD9A0' }}>
+            仅最新 {items?.length ?? 0} 条，共 {total} 条（更早的未加载）
+          </span>
+        )}
         {toast && (
           <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: '#7FD6A0' }}>{toast}</span>
         )}
@@ -310,7 +322,7 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
                   fontWeight: 600,
                 }}
               >
-                {col.count}
+                {col.cards.length < col.count ? `${col.cards.length} / ${col.count}` : col.count}
               </span>
             </div>
             {col.cards.length === 0 && (

@@ -18,7 +18,16 @@ export async function listCommitmentsByStatus(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { scopeId?: string; status?: string; windowDays?: number; includeHistory?: boolean },
-): Promise<{ items: any[]; historicalCount: number; windowDays: number; source: 'mn' | 'empty' }> {
+): Promise<{
+  items: any[];
+  historicalCount: number;
+  windowDays: number;
+  source: 'mn' | 'empty';
+  /** LIMIT 前的总数（来自 COUNT(*) OVER ()），用来看清「还有多少没显示」 */
+  total: number;
+  /** true = 结果被 LIMIT 截断 */
+  truncated: boolean;
+}> {
   const windowDays = filter.includeHistory ? 0 : (filter.windowDays ?? 60);
   try {
     const where: string[] = [];
@@ -58,6 +67,7 @@ export async function listCommitmentsByStatus(
                 c.owner_name,
                 p.role AS owner_personRole,
                 COALESCE(m.title, a.title) AS source_meeting_title,
+                COUNT(*) OVER ()::int AS window_total,
                 CASE WHEN c.due_at IS NOT NULL AND c.due_at < NOW()
                      THEN EXTRACT(DAY FROM (NOW() - c.due_at))::int ELSE 0 END AS days_overdue_raw           FROM v_commitment_ledger c
            LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
@@ -101,9 +111,11 @@ export async function listCommitmentsByStatus(
       source_meeting_title: row.source_meeting_title ?? null,
     }));
     const historicalCount = Number(histRes.rows[0]?.n ?? 0);
-    return { items, historicalCount, windowDays, source: 'mn' };
+    // 窗口函数给的是 LIMIT 前的行数；rows.length 只反映这一页
+    const total = Number(r.rows[0]?.window_total ?? items.length);
+    return { items, historicalCount, windowDays, source: 'mn', total, truncated: total > items.length };
   } catch {
-    return { items: [], historicalCount: 0, windowDays, source: 'empty' };
+    return { items: [], historicalCount: 0, windowDays, source: 'empty', total: 0, truncated: false };
   }
 }
 
@@ -114,6 +126,8 @@ export async function listBlockers(
   opts: { windowDays?: number } = {},
 ): Promise<{
   items: Array<{ id: string; name: string; days: number; text: string; warn: boolean; ownerPersonId: string | null }>;
+  /** LIMIT 前的卡点总数（COUNT(*) OVER ()） */
+  total: number;
   /** true = 查询失败，前端必须显示「查不到」，不能渲染成「没有卡点」 */
   degraded: boolean;
 }> {
@@ -124,7 +138,8 @@ export async function listBlockers(
       `SELECT c.id::text AS id, c.text AS what, c.person_id::text AS owner_person_id,
               c.owner_name,
               c.due_at, COALESCE(m.meeting_date, c.created_at) AS eff_at,
-              EXTRACT(DAY FROM (NOW() - COALESCE(c.due_at, m.meeting_date, c.created_at)))::int AS days_late
+              EXTRACT(DAY FROM (NOW() - COALESCE(c.due_at, m.meeting_date, c.created_at)))::int AS days_late,
+              COUNT(*) OVER ()::int AS window_total
          FROM v_commitment_ledger c
          LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
         WHERE c.state IN ('on_track','at_risk','slipped')
@@ -138,6 +153,7 @@ export async function listBlockers(
     );
     return {
       degraded: false,
+      total: Number(r.rows[0]?.window_total ?? r.rows.length),
       items: r.rows.map((row) => {
         const rawOwner = String(row.owner_name ?? '').trim();
         const ownerLabel = !rawOwner || /^(说话人|Speaker|未知|机主|全团队|双方)/.test(rawOwner) ? '未具名（待认领）' : rawOwner;
@@ -154,7 +170,7 @@ export async function listBlockers(
     };
   } catch {
     // G-T2：失败必须可区分。空列表 + degraded=false 才是「真的没有卡点」
-    return { items: [], degraded: true };
+    return { items: [], total: 0, degraded: true };
   }
 }
 
@@ -204,6 +220,8 @@ export async function getTowerDashboard(
   responsibilityClarity: number | null;
   commitmentStats: { proposed: number; in_progress: number; overdue: number; done: number; total: number };
   topBlockers: Array<{ name: string; days: number; text: string; warn: boolean; ownerPersonId: string | null }>;
+  /** 卡点总数：首屏只列前 5 条，用它显示「还有多少没列」 */
+  blockerTotal: number;
   blockersDegraded: boolean;
 }> {
   const responsibilityClarity = await computeResponsibilityClarity(deps, workspaceId, scopeId);
@@ -259,6 +277,7 @@ export async function getTowerDashboard(
     responsibilityClarity,
     commitmentStats: stats,
     topBlockers: blockers.items.slice(0, 5),
+    blockerTotal: blockers.total,
     blockersDegraded: blockers.degraded,
   };
 }

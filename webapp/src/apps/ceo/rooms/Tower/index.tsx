@@ -20,6 +20,8 @@ interface DashboardData {
   /** null = 无样本或查询失败，后端已把 metric.value 置为 '—' */
   responsibilityClarity: number | null;
   topBlockers: Array<{ name: string; days: number; text: string; warn: boolean }>;
+  /** 卡点总数：首屏最多列 5 条 */
+  blockerTotal?: number;
   /** true = 卡点查询失败，必须显示「查不到」，不能渲染成「没有卡点」 */
   blockersDegraded?: boolean;
 }
@@ -205,7 +207,13 @@ export function Tower() {
           <Block
             num={`${mark.blocker} blocker radar`}
             title="卡点雷达 · 超期/无人接"
-            meta={dash?.blockersDegraded ? '查询失败' : `${dash?.topBlockers.length ?? 0} 个红点`}
+            meta={
+              dash?.blockersDegraded
+                ? '查询失败'
+                : (dash?.blockerTotal ?? 0) > (dash?.topBlockers.length ?? 0)
+                ? `${dash?.topBlockers.length ?? 0} / 共 ${dash?.blockerTotal} 个红点`
+                : `${dash?.topBlockers.length ?? 0} 个红点`
+            }
           >
             <BlockerList items={dash?.topBlockers ?? []} degraded={dash?.blockersDegraded ?? false} />
           </Block>
