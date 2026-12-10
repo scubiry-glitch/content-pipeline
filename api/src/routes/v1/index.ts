@@ -159,6 +159,7 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
     });
 
     // 2b. 会议议题优先视图（ADR-006 P2.2，零 LLM）
+    // （same_as 归并守卫在模块路由 meeting-notes/routes/topicBriefs.ts：前端 topics 已切换至模块路由）
     fastify.get<{ Params: { id: string } }>('/meetings/:id/topics', async (request, reply) => {
       const wsId = currentWorkspaceId(request);
       const res = await getMeetingTopicBriefs(db, wsId, request.params.id, request.auth?.via === 'api-key' ? 'admin' : 'workspace');

@@ -34,6 +34,7 @@ import { registerAxesRoutes } from './routes/axes.js';
 import { registerScopesRoutes } from './routes/scopes.js';
 import { registerReviewRoutes } from './routes/review.js';
 import { registerTopicBriefsRoutes } from './routes/topicBriefs.js';
+import { decideMeetingMerge, meetingNotFoundBody, queryMeetingMerge, type SameAsHint } from './dedupe/meetingMerge.js';
 import { registerPersonDossierRoutes } from './routes/personDossier.js';
 import { mergeContentEntities } from '../content-library/consolidation/mergeEntities.js';
 import { ensurePersonByName } from './parse/participantExtractor.js';
@@ -1233,6 +1234,24 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       const forceAxes = q.source === 'axes';
       // 非 UUID（demo meeting id）直接返回 null · 让前端 fallback mock
       if (!UUID_RE.test(id)) return { analysis: null };
+      // 归并守卫（goal: meeting-merge-view）：空壳 404；无轴数据的 same_as 副本 404 + 正身指引（前端重定向）；
+      // 有轴数据的副本正常返回 + sameAs 提示条（等第三级数据归并）。
+      // 052 迁移未跑时（函数不存在）降级跳过守卫，保持旧行为。
+      let sameAsHint: SameAsHint | null = null;
+      let mergeRedirect: ReturnType<typeof meetingNotFoundBody> | null = null;
+      try {
+        const merge = decideMeetingMerge(await queryMeetingMerge(engine.deps.db, id));
+        if (merge.status === 'not_found' || merge.status === 'merged_redirect') {
+          mergeRedirect = meetingNotFoundBody(merge);
+        } else if (merge.isDuplicate) {
+          sameAsHint = { canonicalMeetingId: merge.info.canonicalMeetingId, canonicalTitle: merge.info.canonicalTitle, reason: merge.info.mergeReason };
+        }
+      } catch (e) {
+        request.log.warn({ id, err: e }, 'meeting merge guard lookup failed → skip');
+      }
+      if (mergeRedirect) {
+        return reply.code(404).send(mergeRedirect);
+      }
       try {
         const base = await engine.getMeetingDetail(id, view as 'A' | 'B' | 'C', { forceAxes, includeAttendanceNote: true });
         let payload: Record<string, unknown> = base;
@@ -1414,6 +1433,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         // 包一层 { analysis } 让 VariantEditorial/Workbench/Threads 的
         // `data?.analysis` 探针生效；具体字段（summary/tension/...）按
         // 前端 ANALYSIS 形态映射，缺失字段在前端 fallback 到 mock
+        if (sameAsHint) payload.sameAs = sameAsHint;
         return { analysis: payload };
       } catch (e) {
         request.log.warn({ id, view, err: e }, 'getMeetingDetail failed → fallback');

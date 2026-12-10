@@ -74,6 +74,8 @@ export function MeetingDetailShell() {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [savingTitle, setSavingTitle] = useState(false);
+  // 归并守卫（goal: meeting-merge-view）：后端 404 MEETING_NOT_FOUND，可选带正身指引（副本重定向）
+  const [notFound, setNotFound] = useState<{ canonicalMeetingId?: string | null; canonicalTitle?: string | null } | null>(null);
   // claude-cli 模式标记 — 取自 assets.metadata.claudeSession
   const [claudeSession, setClaudeSession] = useState<{ sessionId?: string; lastResumedAt?: string; runCount?: number } | null>(null);
   // 最近一次 run 来源（mode + model），用于 B 视图顶部展示模式标签 + hover 模型名
@@ -103,6 +105,7 @@ export function MeetingDetailShell() {
     setRunSource(null);
     setHealth(null);
     setEditingTitle(false);
+    setNotFound(null);
     let cancelled = false;
     // R3-A · 并行拉 health（顶部 4 徽章 + Outlet 透传），失败不影响主 detail 加载
     meetingNotesApi.getMeetingHealth(id)
@@ -119,10 +122,24 @@ export function MeetingDetailShell() {
         setApiDetail(r ?? null);
         setApiState('ok');
       })
-      .catch(() => {
+      .catch((e: any) => {
         if (cancelled) return;
         setRunSource(null);
         setApiDetail(null);
+        // 归并守卫：副本会议（无轴数据）404 + 正身指引 → 直接重定向正身，保持当前视图段与查询串
+        const body = e?.body;
+        if (e?.status === 404 && body?.code === 'MEETING_NOT_FOUND') {
+          setNotFound({ canonicalMeetingId: body?.canonicalMeetingId ?? null, canonicalTitle: body?.canonicalTitle ?? null });
+          if (body?.canonicalMeetingId && body.canonicalMeetingId !== id) {
+            const seg = window.location.pathname.split('/').filter(Boolean);
+            const viewSeg = seg.length >= 3 && ['a', 'b', 'c'].includes(seg[2]) ? `/${seg[2]}` : '';
+            navigate(`/meeting/${body.canonicalMeetingId}${viewSeg}${window.location.search}`, { replace: true });
+            setApiState('loading');
+            return;
+          }
+        } else {
+          setNotFound(null);
+        }
         setApiState('error');
       });
     return () => { cancelled = true; };
@@ -134,6 +151,34 @@ export function MeetingDetailShell() {
   const demoDate = forceMock || !UUID_RE.test(id);
   const detailDate = apiDetail?.analysis?.meetingId === id ? apiDetail.analysis.date : undefined;
   const liveDate = detailDate === null ? '会议日期待确认' : String(detailDate ?? '—').slice(0, 10);
+
+  // 同场提示（goal: meeting-merge-view）：有轴数据的副本正常展示，顶部提示正身
+  const sameAs: { canonicalMeetingId: string; canonicalTitle?: string | null; reason?: string } | null = apiDetail?.analysis?.sameAs ?? null;
+  const sameAsReasonText = ({ duplicate: '重复归档', contained: '内容包含于正身', same_recording: '同一录音', same_title_same_day: '同日同题' } as Record<string, string>)[sameAs?.reason ?? ''] ?? '同一场会议';
+
+  // 空壳/不存在的会议：无正身可跳，占位替代整页（避免 mock 数据误导）
+  if (notFound && !notFound.canonicalMeetingId) {
+    return (
+      <MockToggleProvider>
+        <div className="meeting-proto" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', width: '100%', maxWidth: '100vw' }}>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }}>
+            <div style={{ fontSize: 38 }}>🗂️</div>
+            <div style={{ fontFamily: 'var(--sans)', fontSize: 17, fontWeight: 600 }}>会议不存在或已下架</div>
+            <div style={{ fontFamily: 'var(--sans)', fontSize: 13, color: 'var(--ink-2)' }}>
+              该会议没有可展示的内容，可能已被归并或清理。
+            </div>
+            <NavLink
+              to="/meeting/library"
+              style={{ marginTop: 8, padding: '7px 18px', borderRadius: 6, border: '1px solid var(--line-2)', fontFamily: 'var(--sans)', fontSize: 13, color: 'var(--ink)', textDecoration: 'none' }}
+            >
+              返回会议库
+            </NavLink>
+          </div>
+          <MockToggleBar />
+        </div>
+      </MockToggleProvider>
+    );
+  }
 
   const startEditTitle = () => {
     setTitleDraft(effectiveTitle);
@@ -421,6 +466,23 @@ export function MeetingDetailShell() {
 
         {/* Row 2 (mobile only): A/B/C tab switcher */}
         {isMobile && viewTabsRow}
+        {/* 同场提示（goal: meeting-merge-view）：有轴数据的副本正常展示，顶部提示正身 */}
+        {sameAs && (
+          <div style={{
+            marginTop: 6, padding: '6px 10px', borderRadius: 6,
+            background: 'var(--paper-2)', border: '1px solid var(--line-2)',
+            fontFamily: 'var(--sans)', fontSize: 12.5, color: 'var(--ink-2)',
+            display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap',
+          }}>
+            <span>本场与 <strong style={{ fontWeight: 600, color: 'var(--ink)' }}>{sameAs.canonicalTitle || '同场会议'}</strong> 为{sameAsReasonText}，完整视图以正身为准。</span>
+            <NavLink
+              to={`/meeting/${sameAs.canonicalMeetingId}/a${window.location.search}`}
+              style={{ color: 'var(--ink)', fontWeight: 600, textDecoration: 'none' }}
+            >
+              前往正身 →
+            </NavLink>
+          </div>
+        )}
         {apiDetail?.analysis?.attendanceNote && !apiDetail.analysis.participants?.length && (
           <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ink-2)', overflowWrap: 'anywhere' }}>
             参会说明（原文第 {apiDetail.analysis.attendanceNote.line} 行） {apiDetail.analysis.attendanceNote.text}

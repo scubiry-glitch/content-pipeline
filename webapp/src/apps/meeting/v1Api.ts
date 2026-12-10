@@ -285,8 +285,10 @@ async function v1Fetch<T>(method: 'GET' | 'POST', path: string, body?: unknown):
 }
 
 export const meetingV1Api = {
+  // 会议 topics 走 meeting-notes 模块路由（ADR-006）：归并守卫（same_as 副本 404 + 正身指引）在模块侧。
+  // 旧壳 /api/v1/meetings/:id/topics 已冻结不再演进。
   getMeetingTopics(meetingId: string) {
-    return v1Fetch<TopicBriefsResponse>('GET', `/meetings/${encodeURIComponent(meetingId)}/topics`);
+    return v1Fetch<TopicBriefsResponse>('GET', `/meeting-notes/meetings/${encodeURIComponent(meetingId)}/topics`);
   },
   getScopeTopics(scopeId: string) {
     return v1Fetch<TopicBriefsResponse>('GET', `/scopes/${encodeURIComponent(scopeId)}/topics`);

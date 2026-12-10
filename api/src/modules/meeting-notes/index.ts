@@ -89,6 +89,16 @@ export {
   getMeetingTopicBriefs,
   getScopeTopicBriefs,
 } from './l3/topicBriefService.js';
+
+// Meeting merge guard (goal: meeting-merge-view)：same_as 副本/空壳的路由判定
+export {
+  queryMeetingMerge,
+  decideMeetingMerge,
+  meetingNotFoundBody,
+  type MeetingMergeInfo,
+  type MeetingMergeDecision,
+  type SameAsHint,
+} from './dedupe/meetingMerge.js';
 export {
   assembleTopicBriefs,
   bigramJaccard,
