@@ -73,6 +73,7 @@ import {
   normalizeScopeForDb,
   mapRun,
 } from './runEngineHelpers.js';
+import { reapableOrphans } from './startupOrphans.js';
 
 export class RunEngine {
   private readonly queue: RunQueue<QueuePayload>;
@@ -512,11 +513,27 @@ export class RunEngine {
    *
    * apiHost 过滤同 cleanupZombieRuns，避免误杀其他机器在跑的 run。
    * 30s 缓冲：兼容 startup race（execute() 先于 RunEngine 构造完成的极端情况）。
+   * 执行进程还活着（metadata.apiPid）的行不收：同机的 worker 仍在执行它，见 startupOrphans.ts。
    */
   async reapPriorOrphans(): Promise<{ failedRuns: number; ids: string[]; resumableIds: string[] }> {
     const myHost = osHostname();
     try {
       const { getWorkerId } = await import('../../run-routing/index.js');
+      const candidates = ((await this.deps.db.query(
+        `SELECT id::text AS id, metadata->>'apiPid' AS "apiPid"
+          FROM mn_runs
+         WHERE state = 'running'
+           AND module = 'mn'
+           AND started_at IS NOT NULL
+           AND started_at < ($2::timestamptz - INTERVAL '30 seconds')
+           AND (metadata->>'apiHost' = $1::text OR (
+             NOT (metadata ? 'apiHost') AND (target_worker IS NULL OR target_worker = $3::text)
+           ))`,
+        [myHost, this.processStartedAt.toISOString(), getWorkerId()],
+      )).rows ?? []) as Array<{ id: string; apiPid: string | null }>;
+      const reapable = reapableOrphans(candidates);
+      const skipped = candidates.length - reapable.length;
+      if (reapable.length === 0) return { failedRuns: 0, ids: [], resumableIds: [] };
       // Step 3 · 区分两类孤儿：
       //   (a) metadata.oneshotRaw 长度 ≥ 200 chars → 标 resumable=true，
       //       error_message 提示可走 POST /runs/:id/resume 续跑（Step 4 端点）
@@ -527,7 +544,7 @@ export class RunEngine {
         `UPDATE mn_runs
             SET state = 'failed', finished_at = NOW(),
                 error_message = CASE
-                  WHEN COALESCE(length(metadata->>'oneshotRaw'), 0) >= $3::int
+                  WHEN COALESCE(length(metadata->>'oneshotRaw'), 0) >= $1::int
                     THEN COALESCE(error_message,
                       'startup-reap: previous process restarted while running (oneshotRaw preserved · POST /runs/' || id::text || '/resume to continue)')
                   ELSE COALESCE(error_message, 'startup-reap: previous process restarted while running')
@@ -538,7 +555,7 @@ export class RunEngine {
                   'orphanDetectedAt', NOW()::text,
                   'processStartedAt', $2::text
                 ) || CASE
-                  WHEN COALESCE(length(metadata->>'oneshotRaw'), 0) >= $3::int
+                  WHEN COALESCE(length(metadata->>'oneshotRaw'), 0) >= $1::int
                     THEN jsonb_build_object(
                       'resumable', true,
                       'resumableTokens', COALESCE((metadata->>'oneshotRawTokens')::int, 0),
@@ -547,20 +564,15 @@ export class RunEngine {
                   ELSE '{}'::jsonb
                 END
           WHERE state = 'running'
-            AND module = 'mn'
-            AND started_at IS NOT NULL
-            AND started_at < ($2::timestamptz - INTERVAL '30 seconds')
-            AND (metadata->>'apiHost' = $1::text OR (
-              NOT (metadata ? 'apiHost') AND (target_worker IS NULL OR target_worker = $4::text)
-            ))
-          RETURNING id, COALESCE(length(metadata->>'oneshotRaw'), 0) >= $3::int AS resumable`,
-        [myHost, this.processStartedAt.toISOString(), RESUMABLE_MIN_CHARS, getWorkerId()],
+            AND id = ANY($3::uuid[])
+          RETURNING id, COALESCE(length(metadata->>'oneshotRaw'), 0) >= $1::int AS resumable`,
+        [RESUMABLE_MIN_CHARS, this.processStartedAt.toISOString(), reapable],
       );
       const rows = (r.rows ?? []) as Array<{ id: string; resumable: boolean }>;
       const ids = rows.map((row) => row.id);
       const resumableIds = rows.filter((row) => row.resumable).map((row) => row.id);
-      if (ids.length > 0) {
-        console.log(`[RunEngine] startup fast-reap: failed=${ids.length} resumable=${resumableIds.length} ids=${ids.join(',')}`);
+      if (ids.length > 0 || skipped > 0) {
+        console.log(`[RunEngine] startup fast-reap: failed=${ids.length} resumable=${resumableIds.length} skipped=${skipped} (executor still alive) ids=${ids.join(',')}`);
       }
       for (const id of ids) {
         try {
