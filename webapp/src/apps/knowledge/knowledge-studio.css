@@ -213,7 +213,7 @@
   box-shadow: var(--kb-shadow-sm);
 }
 
-/* 树形索引的线行（故事线索引等）：所有行统一深色、500 字重，状态只用前面的圆点表达；
+/* 树形索引的线行（故事线索引等）：「稳定」线调浅降噪（data-status="stable"），新建/活跃用圆点着色；
    悬停给浅底，选中 = 浅绿底 + 左竖条 + 600。用 .kb-content 前缀压过 .kb-content button 的全局默认 */
 .kb-content .kb-tree-row {
   display: flex;
@@ -225,12 +225,18 @@
   background: transparent;
   color: var(--kb-ink);
   font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 400;
   line-height: 1.45;
   text-align: left;
   cursor: pointer;
   transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.kb-content .kb-tree-row[data-status="stable"] {
+  color: var(--kb-ink-2);
+  font-size: 11.5px;
+  opacity: 0.72;
 }
 
 .kb-content .kb-tree-row:hover {
@@ -240,7 +246,9 @@
 .kb-content .kb-tree-row[aria-current="true"] {
   background: var(--kb-sage-soft);
   box-shadow: inset 2px 0 0 var(--kb-sage);
+  color: var(--kb-ink);
   font-weight: 600;
+  opacity: 1;
 }
 
 .kb-content .kb-tree-row:focus-visible {

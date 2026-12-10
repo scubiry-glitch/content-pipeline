@@ -1,7 +1,7 @@
 // webapp/src/apps/knowledge/StorylineIndexTree.tsx
 // 故事线工作区 · 左栏紧凑索引（图谱树的导航形态）：主体 → 目标组 → 线（ADR-006 A3.4）
 // 层次语言：主体强调行（衬线+计数胶囊）→ O 组导轨线（indigo 胶囊）→ 线行（缩进+选中左竖条）
-// 线行样式在 knowledge-studio.css 的 .kb-tree-row：所有行同一字重与颜色，状态只看圆点，选中靠底色+左竖条
+// 线行样式在 knowledge-studio.css 的 .kb-tree-row：稳定线调浅，新建/活跃有圆点，选中靠底色+左竖条
 import { buildStorylineIndex, type StorylineIndexEntry } from './storylinesModel';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -53,11 +53,12 @@ function entryRow(
       onClick={() => onSelect(entry.key)}
       aria-current={selected ? 'true' : undefined}
       className="kb-tree-row"
+      data-status={entry.status}
       style={{ paddingLeft: indent }}
     >
       {statusDot(entry.status)}
       <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.label}</span>
-      <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 10.5, fontWeight: 400, fontVariantNumeric: 'tabular-nums', color: 'var(--kb-ink-3, #6b7280)' }}>
+      <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 10, fontVariantNumeric: 'tabular-nums', color: 'var(--kb-ink-3, #6b7280)' }}>
         {entry.memberCount}
       </span>
     </button>
