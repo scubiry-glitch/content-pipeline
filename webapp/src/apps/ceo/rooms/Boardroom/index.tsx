@@ -5,11 +5,10 @@ import { RoomDetails } from '../_shared/RoomHeroShared';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConcernsRadar } from './ConcernsRadar';
-import { PrebriefDraft } from './PrebriefDraft';
+import { BriefPanel } from './BriefPanel';
 import { AnnotationsList } from './AnnotationsList';
 import { PromiseTable } from './PromiseTable';
-import { VersionsTabs } from './VersionsTabs';
-import { BriefArchives } from './BriefArchives';
+
 import { RebuttalRehearsal } from './RebuttalRehearsal';
 import { ConsistencyAudit } from './ConsistencyAudit';
 import { useSelectedScopes } from '../../shared/ScopePicker';
@@ -191,10 +190,6 @@ export function Boardroom() {
             <ConcernsRadar />
           </Block>
 
-          <Block num="② pre-brief draft" title="预读包草稿" meta="根据近四周资料">
-            <PrebriefDraft />
-          </Block>
-
           <Block num="③ external annotations" title="外脑批注 · 外部视角" meta="外部专家与观察者批注">
             <AnnotationsList />
           </Block>
@@ -213,12 +208,13 @@ export function Boardroom() {
             <RebuttalRehearsal />
           </Block>
 
-          <Block num="⑥ versions" title="一页纸摘要与完整套版" meta="最近一次简报" spanFull>
-            <VersionsTabs />
-          </Block>
-
-          <Block num="⑦ brief archives" title="历史简报档案" meta="按董事会场次" spanFull>
-            <BriefArchives />
+          <Block
+            num="② brief · 预读包 / 一页纸 / 历史场次"
+            title="董事会简报 · 一份数据三个视图"
+            meta="一次 /briefs 供养目录与场次 · 一页纸切到该 tab 才拉"
+            spanFull
+          >
+            <BriefPanel />
           </Block>
         </RoomDetails>
       </main>

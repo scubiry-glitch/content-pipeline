@@ -22,22 +22,21 @@ describe('G-B1b · ⑤ 反方演练按范围取', () => {
   });
 });
 
-describe('G-B1b · ⑥ 一页纸与套版按范围取', () => {
-  it('VersionsTabs 的 /briefs 与 /one-pager 都带范围参数', () => {
-    const src = room('VersionsTabs.tsx');
-    expect(src).toMatch(/useSelectedScopes/);
-    expect(src).toMatch(/\/briefs\$\{/);
-    expect(src).toMatch(/\/one-pager\$\{/);
-    expect(src).not.toMatch(/fetch\('\/api\/v1\/ceo\/boardroom\/briefs'\)/);
-  });
-});
-
-describe('G-B1b · ⑦ 历史档案按范围取', () => {
-  it('BriefArchives 拼 buildScopeQuery', () => {
-    const src = room('BriefArchives.tsx');
+describe('G-B1b · ⑥⑦ 简报视图按范围取（G-B6 后合入 BriefPanel）', () => {
+  it('BriefPanel 的 /briefs 与 /one-pager 都带范围参数', () => {
+    const src = room('BriefPanel.tsx');
     expect(src).toMatch(/useSelectedScopes/);
     expect(src).toMatch(/buildScopeQuery/);
-    expect(src).toMatch(/\/briefs\$\{/);
+    expect(src).toMatch(/BRIEFS\}\$\{buildScopeQuery/);
+    expect(src).toMatch(/\/one-pager\$\{buildScopeQuery/);
+    expect(src).not.toMatch(/fetch\('\/api\/v1\/ceo\/boardroom\/briefs'\)/);
+  });
+
+  it('历史场次视图与目录共用同一次 /briefs，不各自再发', () => {
+    const src = room('BriefPanel.tsx');
+    expect(src).toMatch(/tab === 'sessions'/);
+    // 整个面板只允许一条 /briefs 字面量（regenerate 走模板拼接）
+    expect(src.match(/\/api\/v1\/ceo\/boardroom\/briefs\b/g) ?? []).toHaveLength(1);
   });
 });
 
