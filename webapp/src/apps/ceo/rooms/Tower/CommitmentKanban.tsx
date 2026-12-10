@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PersonChip } from '../../shared/PersonChip';
+import { EmptyHint } from '../_shared/DataState';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { ceoPlanningApi } from '../../planning/planningApi';
@@ -45,9 +46,25 @@ function fmtDate(iso: string | null | undefined): string {
   return iso.slice(5, 10);
 }
 
+/** 与 `api/src/modules/ceo/rooms/tower/ledger.ts` 的 OVERDUE_GRACE_DAYS 一致（有单测守不漂移）。 */
+const OVERDUE_GRACE_DAYS = 7;
+
+/** 净逾期天数：扣除宽限后的天数；无截止日时 days_overdue 恒为 0，所以也恒为 0。 */
+function netOverdue(c: ApiCommitment): number {
+  return Math.max(0, c.days_overdue - OVERDUE_GRACE_DAYS);
+}
+
+/** 逾期（G-T1 唯一口径）：有截止日，且净逾期 > 0 或被明确标记滑落。无截止日一律不算。 */
+function isLateCommitment(c: ApiCommitment): boolean {
+  return Boolean(c.due_at) && (netOverdue(c) > 0 || c.status === 'slipped');
+}
+
 function fmtDueLabel(c: ApiCommitment): string {
   if (c.status === 'done') return '已完成';
-  if (c.status === 'slipped' || c.days_overdue > 0) return `逾期 ${c.days_overdue} 天`;
+  const net = netOverdue(c);
+  if (net > 0) return `逾期 ${net} 天`;
+  // 宽限内：已过截止日但还没算逾期，显式说明，避免与逾期列混淆
+  if (c.days_overdue > 0) return `宽限内（第 ${c.days_overdue} 天）`;
   if (!c.due_at) return '未排期';
   return `截止 ${c.due_at.slice(0, 10)}`;
 }
@@ -67,6 +84,7 @@ function adaptToKanban(items: ApiCommitment[]): { name: ColName; tone: string; c
   for (const c of items) {
     const rawOwner = (c.owner_name ?? '').trim();
     const owner = !rawOwner || /^(说话人|Speaker|未知)/.test(rawOwner) ? '未具名' : rawOwner;
+    const late = isLateCommitment(c);
     const card: TowerCard = {
       id: c.id,
       owner,
@@ -75,12 +93,12 @@ function adaptToKanban(items: ApiCommitment[]): { name: ColName; tone: string; c
       text: c.what,
       due: fmtDueLabel(c),
       hasDue: Boolean(c.due_at),
-      late: c.status === 'slipped' || c.days_overdue > 7,
-      warn: c.days_overdue > 0 && c.days_overdue <= 7,
+      late,
+      warn: !late && c.days_overdue > 0,
       done: c.status === 'done',
     };
     if (c.status === 'done') groups['✓ 完成'].push(card);
-    else if (c.status === 'slipped' || c.days_overdue > 7) groups['⊗ 逾期'].push(card);
+    else if (late) groups['⊗ 逾期'].push(card);
     else if (!c.due_at) groups['○ 提出（无死线）'].push(card);
     else groups['◐ 进行中'].push(card);
   }
@@ -96,6 +114,10 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiCommitment[] | null>(null);
+  // G-T2/G-T4：把「加载中 / 查不到 / 真的没有」分开，空列不再同时代表这三种情况
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  // G-T3：LIMIT 前的总数，用来显示「还有多少没显示」
+  const [total, setTotal] = useState(0);
   const [historicalCount, setHistoricalCount] = useState(0);
   const [includeHistory, setIncludeHistory] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -110,10 +132,15 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         setItems((d?.items as ApiCommitment[]) ?? []);
+        setTotal(Number(d?.total ?? (d?.items as ApiCommitment[])?.length ?? 0));
         setHistoricalCount(Number(d?.historicalCount ?? 0));
+        // 后端 source='empty' 表示查询失败或视图缺失，不能渲染成「一列都没有」
+        setLoadState(d?.source === 'empty' ? 'failed' : 'ready');
       })
       .catch(() => {
         setItems([]);
+        setTotal(0);
+        setLoadState('failed');
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, includeHistory]);
@@ -146,12 +173,23 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
     }
   };
 
+  // G-T3：total 是 LIMIT 前的 COUNT(*) OVER ()，不等就说明这一页不全
+  const truncated = (items?.length ?? 0) < total;
+
   const columns = useMemo(() => {
     if (!items || items.length === 0) {
       return COLUMN_DEFS.map((d) => ({ name: d.name, tone: d.tone, count: 0, cards: [] }));
     }
     return adaptToKanban(items);
   }, [items]);
+
+  if (loadState === 'failed') {
+    // G-T2/G-T4：失败必须可区分。空看板会被读成「没有承诺要管」
+    return <EmptyHint>承诺看板查询失败。这不代表当前没有承诺，请稍后重试。</EmptyHint>;
+  }
+  if (loadState === 'loading') {
+    return <EmptyHint>加载中…</EmptyHint>;
+  }
 
   return (
     <div>
@@ -236,6 +274,11 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
             </button>
           )}
         </div>
+        {truncated && (
+          <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: '#FFD9A0' }}>
+            仅最新 {items?.length ?? 0} 条，共 {total} 条（更早的未加载）
+          </span>
+        )}
         {toast && (
           <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: '#7FD6A0' }}>{toast}</span>
         )}
@@ -293,7 +336,7 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
                   fontWeight: 600,
                 }}
               >
-                {col.count}
+                {col.cards.length < col.count ? `${col.cards.length} / ${col.count}` : col.count}
               </span>
             </div>
             {col.cards.length === 0 && (

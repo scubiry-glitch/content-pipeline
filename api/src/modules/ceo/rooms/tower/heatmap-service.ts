@@ -1,5 +1,6 @@
 // Tower · 团队节奏 7×24 heatmap
-// 数据源: assets (会议) 时间分布 + ceo_attention_alloc 加权
+// 数据源: v_mn_meeting.meeting_date（会议发生时间）× 1.0 + v_commitment_ledger.due_at × 0.6
+// 不用 assets.created_at（资料入库时间）：入库时间和开会时间可以差好几天，会把热力图变成「录入节奏」
 // 信号不足时返回空 cells + source='none'（不再合成演示图案；前端显示空状态）
 
 import type { CeoEngineDeps } from '../../types.js';
@@ -36,7 +37,7 @@ export async function getTeamHeatmap(
     let scopeClause = '';
     if (filter.scopeIds && filter.scopeIds.length > 0) {
       params.push(filter.scopeIds);
-      // assets.id 是 varchar，mn_scope_members.meeting_id 是 uuid → 统一按 text 比较
+      // v_mn_meeting.id 是 varchar，mn_scope_members.meeting_id 是 uuid → 统一按 text 比较
       scopeClause = `AND id::text IN (
         SELECT DISTINCT meeting_id::text FROM mn_scope_members
          WHERE scope_id = ANY($${params.length}::uuid[])
@@ -46,12 +47,12 @@ export async function getTeamHeatmap(
     const wsClause = `AND ${wsFilterClause(params.length)}`;
     const r = await deps.db.query(
       `SELECT
-          (EXTRACT(DOW FROM created_at)::int + 6) % 7 AS day,
-          EXTRACT(HOUR FROM created_at)::int AS hour,
+          (EXTRACT(DOW FROM meeting_date)::int + 6) % 7 AS day,
+          EXTRACT(HOUR FROM meeting_date)::int AS hour,
           COUNT(*)::int AS n
-         FROM assets
-        WHERE type = 'meeting_minutes'
-          AND created_at > NOW() - INTERVAL '8 weeks'
+         FROM v_mn_meeting
+        WHERE meeting_date IS NOT NULL
+          AND meeting_date > NOW() - INTERVAL '8 weeks'
           ${scopeClause}
           ${wsClause}
         GROUP BY day, hour`,
@@ -92,24 +93,8 @@ export async function getTeamHeatmap(
     /* schema 缺失则跳过此源 */
   }
 
-  // 3. CEO runs 起跑 (轻信号 — 反映 CEO 处理任务的节奏)
-  try {
-    const r = await deps.db.query(
-      `SELECT
-          (EXTRACT(DOW FROM created_at)::int + 6) % 7 AS day,
-          EXTRACT(HOUR FROM created_at)::int AS hour,
-          COUNT(*)::int AS n
-         FROM mn_runs
-        WHERE module = 'ceo'
-          AND created_at > NOW() - INTERVAL '8 weeks'
-          AND ${wsFilterClause(1)}
-        GROUP BY day, hour`,
-      [workspaceId],
-    );
-    accumulate(r.rows, 0.3);
-  } catch {
-    /* ignore */
-  }
+  // 3. 已移除：mn_runs 是 CEO 分析任务的起跑记录，不是团队开会/承诺的节奏，
+  //    混进热力图会让「分析跑得多」看起来像「会开得多」（D-T3）。
 
   // 归一化 + 输出
   const totalSignals = meetingsCount + commitmentsCount;
@@ -187,7 +172,7 @@ export async function getPersonalRhythm(
       `SELECT total_hours, deep_focus_hours, meeting_hours, target_focus_hours, weekly_roi
          FROM ceo_time_roi
         WHERE user_id = $1 AND week_start = $2
-          AND ($3::uuid IS NULL OR workspace_id = $3 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
+          AND ($3::uuid IS NULL OR workspace_id = $3)
         LIMIT 1`,
       [userId, weekStart, wsId],
     );
@@ -203,7 +188,7 @@ export async function getPersonalRhythm(
       `SELECT total_hours, deep_focus_hours, meeting_hours
          FROM ceo_time_roi
         WHERE user_id = $1 AND week_start < $2
-          AND ($3::uuid IS NULL OR workspace_id = $3 OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))
+          AND ($3::uuid IS NULL OR workspace_id = $3)
         ORDER BY week_start DESC
         LIMIT 1`,
       [userId, weekStart, wsId],

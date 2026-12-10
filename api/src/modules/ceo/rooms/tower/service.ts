@@ -3,6 +3,7 @@
 
 import type { CeoEngineDeps } from '../../types.js';
 import { computeResponsibilityClarity } from './aggregator.js';
+import { overdueWhere } from './ledger.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
 
 /**
@@ -17,7 +18,16 @@ export async function listCommitmentsByStatus(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { scopeId?: string; status?: string; windowDays?: number; includeHistory?: boolean },
-): Promise<{ items: any[]; historicalCount: number; windowDays: number; source: 'mn' | 'empty' }> {
+): Promise<{
+  items: any[];
+  historicalCount: number;
+  windowDays: number;
+  source: 'mn' | 'empty';
+  /** LIMIT 前的总数（来自 COUNT(*) OVER ()），用来看清「还有多少没显示」 */
+  total: number;
+  /** true = 结果被 LIMIT 截断 */
+  truncated: boolean;
+}> {
   const windowDays = filter.includeHistory ? 0 : (filter.windowDays ?? 60);
   try {
     const where: string[] = [];
@@ -57,9 +67,9 @@ export async function listCommitmentsByStatus(
                 c.owner_name,
                 p.role AS owner_personRole,
                 COALESCE(m.title, a.title) AS source_meeting_title,
+                COUNT(*) OVER ()::int AS window_total,
                 CASE WHEN c.due_at IS NOT NULL AND c.due_at < NOW()
-                     THEN EXTRACT(DAY FROM (NOW() - c.due_at))::int ELSE 0 END AS days_overdue_raw
-           FROM v_commitment_ledger c
+                     THEN EXTRACT(DAY FROM (NOW() - c.due_at))::int ELSE 0 END AS days_overdue_raw           FROM v_commitment_ledger c
            LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
            LEFT JOIN mn_people p ON p.id = c.person_id
            LEFT JOIN assets a ON a.id = c.meeting_id::text
@@ -101,9 +111,11 @@ export async function listCommitmentsByStatus(
       source_meeting_title: row.source_meeting_title ?? null,
     }));
     const historicalCount = Number(histRes.rows[0]?.n ?? 0);
-    return { items, historicalCount, windowDays, source: 'mn' };
+    // 窗口函数给的是 LIMIT 前的行数；rows.length 只反映这一页
+    const total = Number(r.rows[0]?.window_total ?? items.length);
+    return { items, historicalCount, windowDays, source: 'mn', total, truncated: total > items.length };
   } catch {
-    return { items: [], historicalCount: 0, windowDays, source: 'empty' };
+    return { items: [], historicalCount: 0, windowDays, source: 'empty', total: 0, truncated: false };
   }
 }
 
@@ -114,6 +126,10 @@ export async function listBlockers(
   opts: { windowDays?: number } = {},
 ): Promise<{
   items: Array<{ id: string; name: string; days: number; text: string; warn: boolean; ownerPersonId: string | null }>;
+  /** LIMIT 前的卡点总数（COUNT(*) OVER ()） */
+  total: number;
+  /** true = 查询失败，前端必须显示「查不到」，不能渲染成「没有卡点」 */
+  degraded: boolean;
 }> {
   // 卡点定义：近 90 天内产生、且已超期或停滞超过 14 天的活跃承诺（排除半年前未清理的陈年积压占坑）
   const windowDays = opts.windowDays ?? 90;
@@ -122,7 +138,8 @@ export async function listBlockers(
       `SELECT c.id::text AS id, c.text AS what, c.person_id::text AS owner_person_id,
               c.owner_name,
               c.due_at, COALESCE(m.meeting_date, c.created_at) AS eff_at,
-              EXTRACT(DAY FROM (NOW() - COALESCE(c.due_at, m.meeting_date, c.created_at)))::int AS days_late
+              EXTRACT(DAY FROM (NOW() - COALESCE(c.due_at, m.meeting_date, c.created_at)))::int AS days_late,
+              COUNT(*) OVER ()::int AS window_total
          FROM v_commitment_ledger c
          LEFT JOIN v_mn_meeting m ON m.id::text = c.meeting_id::text
         WHERE c.state IN ('on_track','at_risk','slipped')
@@ -135,6 +152,8 @@ export async function listBlockers(
       [workspaceId, scopeId ? [scopeId] : null, windowDays],
     );
     return {
+      degraded: false,
+      total: Number(r.rows[0]?.window_total ?? r.rows.length),
       items: r.rows.map((row) => {
         const rawOwner = String(row.owner_name ?? '').trim();
         const ownerLabel = !rawOwner || /^(说话人|Speaker|未知|机主|全团队|双方)/.test(rawOwner) ? '未具名（待认领）' : rawOwner;
@@ -150,7 +169,8 @@ export async function listBlockers(
       }),
     };
   } catch {
-    return { items: [] };
+    // G-T2：失败必须可区分。空列表 + degraded=false 才是「真的没有卡点」
+    return { items: [], total: 0, degraded: true };
   }
 }
 
@@ -160,7 +180,8 @@ export async function getRhythmPulse(
   filter: { scopeId?: string; weeks?: number },
 ): Promise<{
   weeks: Array<{ weekStart: string; mainHours: number; firefightingHours: number }>;
-  planLine: number;
+  /** null = 没有用户设定的周预算（见 D-M3），前端不画计划线 */
+  planLine: number | null;
 }> {
   const weeks = filter.weeks ?? 8;
   const r = await deps.db.query(
@@ -186,7 +207,8 @@ export async function getRhythmPulse(
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
     .map(([k, v]) => ({ weekStart: k, mainHours: v.main, firefightingHours: v.firefighting }));
 
-  return { weeks: result, planLine: 20 };
+  // 计划线不再写死 20h：用户从没设过这个预算，拿它做「主线被稀释」的判据是伪基准
+  return { weeks: result, planLine: null };
 }
 
 export async function getTowerDashboard(
@@ -196,9 +218,13 @@ export async function getTowerDashboard(
 ): Promise<{
   question: string;
   metric: { label: string; value: string; delta: string };
-  responsibilityClarity: number;
+  /** null = 无样本或查询失败，前端显示 '—' */
+  responsibilityClarity: number | null;
   commitmentStats: { proposed: number; in_progress: number; overdue: number; done: number; total: number };
   topBlockers: Array<{ name: string; days: number; text: string; warn: boolean; ownerPersonId: string | null }>;
+  /** 卡点总数：首屏只列前 5 条，用它显示「还有多少没列」 */
+  blockerTotal: number;
+  blockersDegraded: boolean;
 }> {
   const responsibilityClarity = await computeResponsibilityClarity(deps, workspaceId, scopeId);
   const blockers = await listBlockers(deps, workspaceId, scopeId);
@@ -206,8 +232,7 @@ export async function getTowerDashboard(
   let stats = { proposed: 0, in_progress: 0, overdue: 0, done: 0, total: 0 };
   try {
     const r = await deps.db.query(
-      `SELECT state, COUNT(*)::int AS n,
-              SUM(CASE WHEN state IN ('on_track','at_risk') AND due_at < NOW() THEN 1 ELSE 0 END)::int AS overdue_n
+      `SELECT state, COUNT(*)::int AS n
          FROM v_commitment_ledger
         WHERE ${wsFilterClause(1)}
         GROUP BY state`,
@@ -217,14 +242,18 @@ export async function getTowerDashboard(
       const s = row.state as string;
       const n = Number(row.n);
       // mn_commitments.state ∈ {on_track, at_risk, done, slipped}
-      // 映射到样例 5 类: proposed (新提) / in_progress / overdue / done
-      if (s === 'on_track' || s === 'at_risk') stats.in_progress += n;
-      else if (s === 'done') stats.done += n;
-      else if (s === 'slipped') stats.overdue += n;
+      if (s === 'done') stats.done += n;
+      else stats.in_progress += n;
       stats.total += n;
-      // overdue_n 是 due 已过但仍 in_progress 的数量
-      if (s === 'on_track' || s === 'at_risk') stats.overdue += Number(row.overdue_n ?? 0);
     }
+    // G-T1：逾期单独一条 COUNT，只算有截止日且超过宽限的活跃承诺。
+    // 不再从 state='slipped' 推导——那会把「无截止日」也算成逾期。
+    const o = await deps.db.query(
+      `SELECT COUNT(*)::int AS n FROM v_commitment_ledger
+        WHERE state NOT IN ('done','cancelled') AND ${overdueWhere()} AND ${wsFilterClause(1)}`,
+      [workspaceId],
+    );
+    stats.overdue = Number(o.rows[0]?.n ?? 0);
     // proposed: 没有 due_at 的承诺视为新提
     try {
       const p = await deps.db.query(
@@ -243,12 +272,15 @@ export async function getTowerDashboard(
     question: '谁欠谁什么? 卡在哪?',
     metric: {
       label: '责任清晰度（真人+死线）',
-      value: `${(responsibilityClarity * 100).toFixed(0)}%`,
-      delta: '近90天',
+      // 没有样本时显示 '—'：0% 会被读成「责任全不清楚」，是另一种伪信号
+      value: responsibilityClarity === null ? '—' : `${(responsibilityClarity * 100).toFixed(0)}%`,
+      delta: responsibilityClarity === null ? '近90天 · 无样本' : '近90天',
     },
     responsibilityClarity,
     commitmentStats: stats,
     topBlockers: blockers.items.slice(0, 5),
+    blockerTotal: blockers.total,
+    blockersDegraded: blockers.degraded,
   };
 }
 

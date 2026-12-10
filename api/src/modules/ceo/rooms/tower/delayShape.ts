@@ -4,6 +4,7 @@
 // 本文件只放纯函数：规则统计、结构归因、确定性发现、输入指纹。查库与 1 次模型归因在 delayShapeRun.ts。
 
 import { createHash } from 'node:crypto';
+import { daysOverdue, isOverdue } from './ledger.js';
 
 export interface DelayCommitment {
   id: string;
@@ -116,7 +117,10 @@ export function buildDelayShape(facts: DelayShapeFacts): DelayShapeAudit {
   const total = all.length;
   const doneItems = all.filter((c) => c.status === 'done' || c.status === 'completed');
   const openItems = all.filter((c) => c.status !== 'done' && c.status !== 'completed');
-  const lateItems = openItems.filter((c) => c.status === 'late' || c.status === 'slipped' || c.overdueDays > 0);
+  // G-T1：有截止日才算逾期（净逾期扣 7 天宽限，或被标记滑落/逾期）。无截止日一律不算。
+  const isLate = (c: DelayCommitment) =>
+    Boolean(c.dueAt) && (isOverdue(c.dueAt) || c.slipped || c.status === 'late');
+  const lateItems = openItems.filter(isLate);
   const atRiskItems = openItems.filter((c) => c.status === 'at_risk' && !lateItems.includes(c));
   const problemItems = [...lateItems, ...atRiskItems];
   const noDueItems = openItems.filter((c) => !c.dueAt);
@@ -138,7 +142,7 @@ export function buildDelayShape(facts: DelayShapeFacts): DelayShapeAudit {
     const label = raw || '未指派';
     const cur = byOwner.get(label) ?? { total: 0, lateOrRisk: 0, noDue: 0, items: [], speaker: c.unowned || isSpeakerPlaceholder(raw) };
     cur.total += 1;
-    if (c.status === 'late' || c.status === 'at_risk' || c.overdueDays > 0 || c.slipped) cur.lateOrRisk += 1;
+    if (isLate(c) || c.status === 'at_risk') cur.lateOrRisk += 1;
     if (!c.dueAt) cur.noDue += 1;
     cur.items.push(c);
     byOwner.set(label, cur);
@@ -161,7 +165,7 @@ export function buildDelayShape(facts: DelayShapeFacts): DelayShapeAudit {
     for (const sc of scopes) {
       const cur = byScope.get(sc) ?? { total: 0, lateOrRisk: 0, noDue: 0, items: [] };
       cur.total += 1;
-      if (c.status === 'late' || c.status === 'at_risk' || c.overdueDays > 0 || c.slipped) cur.lateOrRisk += 1;
+      if (isLate(c) || c.status === 'at_risk') cur.lateOrRisk += 1;
       if (!c.dueAt) cur.noDue += 1;
       cur.items.push(c);
       byScope.set(sc, cur);
@@ -213,14 +217,14 @@ export function buildDelayShape(facts: DelayShapeFacts): DelayShapeAudit {
   // 4. 明确逾期/滑坡热点聚类
   if (problemItems.length >= 5 || facts.slippedEdges >= 5) {
     const topScope = scopeHotspots.find((s) => s.scope !== '未归类项目' && s.lateOrRisk >= 2);
-    const worst = [...lateItems].sort((a, b) => b.overdueDays - a.overdueDays)[0];
+    const worst = [...lateItems].sort((a, b) => daysOverdue(b.dueAt) - daysOverdue(a.dueAt))[0];
     findings.push({
       kind: 'chronic_slipped_cluster',
       severity: lateItems.length >= 20 || facts.slippedEdges >= 20 ? 'high' : 'medium',
       text: `共 ${lateItems.length} 条已逾期、${atRiskItems.length} 条风险中（含 ${facts.slippedEdges} 条滑坡记录）`
         + (topScope ? `，最集中在「${topScope.scope}」（${topScope.lateOrRisk} 条逾期/风险）` : '')
-        + (worst && worst.overdueDays > 0 ? `；最长单条逾期 ${worst.overdueDays} 天（「${worst.text.slice(0, 26)}」）。` : '。'),
-      evidence: toEvidence(lateItems.sort((a, b) => b.overdueDays - a.overdueDays), 6),
+        + (worst && daysOverdue(worst.dueAt) > 0 ? `；最长单条逾期 ${daysOverdue(worst.dueAt)} 天（「${worst.text.slice(0, 26)}」）。` : '。'),
+      evidence: toEvidence(lateItems.sort((a, b) => daysOverdue(b.dueAt) - daysOverdue(a.dueAt)), 6),
     });
   }
 
