@@ -55,16 +55,29 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
     }
   }
   for (const channel of r.input.config.channels) {
-    try {
-      const hits = await searchChannel(tx, ws, channel, () =>
+    const fetchHits = (query: string) =>
+      searchChannel(tx, ws, query, () =>
         getWebSearchService().search({
-          query: channel,
+          query,
           maxResults: 10,
           includeContent: true,
           verifiedSearchOnly: true,
           filters: { dateRange: 'week' },
         }),
       );
+    let hits: Awaited<ReturnType<typeof searchChannel>>;
+    try {
+      hits = await fetchHits(channel);
+    } catch {
+      try {
+        // 借鉴 vm46 研究漏斗：检索失败换角度重搜，不原样重发同一查询。
+        hits = await fetchHits(channel + ' 政策 影响 分析');
+      } catch {
+        gaps.push(channel + ' · 检索未完成');
+        continue;
+      }
+    }
+    try {
       let found = 0;
       for (const hit of hits) {
         const at = hit.publishedAt ? new Date(hit.publishedAt) : null;

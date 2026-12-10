@@ -57,7 +57,8 @@ async function structured<S extends z.ZodTypeAny>(
   return schema.parse(repaired);
 }
 const topicFormat =
-  '输出 {topics:[{key,title,tier,mechanism,responsible,action,evidenceIds,incremental,gates}],rejected:[{title,reason,mechanism}]}。tier 为当期高热、加速趋势、前瞻之一。每题 gates 是按 T1 到 T8 键入的 JSON 字典。例如 "gates":{"T1":{"status":"pass","reason":"具体解释"},"T2":{"status":"conditional","reason":"具体缺口"}}，完整填写八项。status 取 pass/conditional/fail/unknown。T1 结构性问题，T2 数据可得，T3 外部原始独立来源与内部密度，T4 决策，T5 反共识，T6 机制，T7 来源绑定，T8 与本区历史相比的增量。按本区规则为每个层级推荐一题，证据不够时减少题数并写明原因。key 使用可跨期比较的机制名称，evidenceIds 引用提供的 ID。';
+  '输出 {topics:[{key,title,tier,mechanism,responsible,action,evidenceIds,incremental,gates,scores,density,counterClaim,lossIfWrong}],rejected:[{title,reason,mechanism}]}。tier 为当期高热、加速趋势、前瞻之一。每题 gates 是按 T1 到 T8 键入的 JSON 字典。例如 "gates":{"T1":{"status":"pass","reason":"具体解释"},"T2":{"status":"conditional","reason":"具体缺口"}}，完整填写八项。status 取 pass/conditional/fail/unknown。T1 结构性问题，T2 数据可得与 90 天验证协议（触发指标、分母、观察时点），T3 外部原始独立来源与内部密度，T4 决策，T5 反共识，T6 机制，T7 来源绑定，T8 与本区历史相比的增量。\n' +
+  '每题必填 scores（density/momentum/importance/actionability 各 0-10 整数，weighted = (density + momentum + 2*importance + actionability) / 5 保留一位小数）和 density（N=引用的内部证据数，S=不同外部原始源数，L=history 中关联选题数，R=近 30 天同机制出现次数）。counterClaim 写可证伪的反共识主张，lossIfWrong 写判断错误后的损失。缺 scores 或 density 的题目会被直接淘汰。动量参考材料 momentum.byChannel 提供近三日各渠道逐日命中数，两日连发的权威报道动量应打 7 分以上。当期高热的 weighted 低于配置 minTopicWeight 时会被降级。按本区规则为每个层级推荐一题，证据不够时减少题数并写明原因。key 使用可跨期比较的机制名称，evidenceIds 引用提供的 ID。';
 const topicResearchInstructions =
   '先对照本区 history 与 dismissedTopics 的处置理由，按机制而非标题去重。续记或淘汰线索只有出现能改变原决定的新证据，才能重新入选；在 incremental 写出原缺口、此次新增事实与所引来源，且必须引用观察时间晚于原处置时点的证据条目，改标题或复述旧材料不算增量。' +
   '以报期为准分别核对文件发布、生效、统计和观察日期。机制要解释谁承担成本或风险，反方要指出何种观察会推翻判断。责任部门的行动需带验证指标、分母和观察时点；情景测算与已披露结果分别标明。';
@@ -68,14 +69,19 @@ const cardFormat =
 const studyFormat =
   '输出 {title,summary:{text,evidenceIds},assumptions:[段落],reasoning:[段落],scenarios:[段落],counterarguments:[段落],actions:[段落],newFacts:[{fact,excerpt,evidenceId}],gaps:[文字]}。段落均为 {text,evidenceIds}。展开假设、机制、基准乐观悲观情景。至少两个反方。excerpt 必须逐字摘自所引证据的 quote。外部新增事实必须区别于本区已有材料，写明来源与口径，禁止填充示意数字。';
 function context(r: Run) {
+  const ev = r.input.evidence ?? [];
+  const momentum =
+    r.kind === 'topics' ? momentumByChannel(ev, r.input.config.timezone) : { byChannel: [], windowDays: 0 };
   return {
     date: r.issue_date,
     scope: r.input.config.scope,
     rules: r.input.config.rules,
     history: r.input.history,
-    ...(r.kind === 'topics' ? { dismissedTopics: r.input.dismissedTopics ?? [] } : {}),
+    ...(r.kind === 'topics'
+      ? { dismissedTopics: r.input.dismissedTopics ?? [], momentum }
+      : {}),
     gaps: r.input.gaps,
-    evidence: r.input.evidence,
+    evidence: ev,
     priorFacts: r.input.priorFacts,
     topic: r.input.topic,
     card: r.result.card,
@@ -92,6 +98,35 @@ function norm(s: string) {
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[\s\p{P}]/gu, '');
+}
+/** 近三日各渠道逐日命中数（本地时区），供 compose 读动量：两日连发的权威报道应得高分。 */
+export function momentumByChannel(evidence: Evidence[], timezone: string) {
+  const days = 3;
+  const counts = new Map<string, Map<string, number>>();
+  for (const e of evidence) {
+    if (!e.channel || !e.sourceId) continue;
+    const w = wallClock(e.observedAt, timezone);
+    if (!w) continue;
+    const day = w.slice(0, 10);
+    if (!counts.has(e.channel)) counts.set(e.channel, new Map());
+    const m = counts.get(e.channel)!;
+    m.set(day, (m.get(day) ?? 0) + 1);
+  }
+  const today = wallClock(new Date().toISOString(), timezone)!.slice(0, 10);
+  const byChannel: { channel: string; days: { day: string; count: number }[]; streak: number }[] = [];
+  for (const [channel, m] of counts) {
+    const series = Array.from({ length: days }, (_, i) => {
+      const d = new Date(Date.parse(today + 'T12:00:00Z') - (days - 1 - i) * 86400000)
+        .toISOString()
+        .slice(0, 10);
+      return { day: d, count: m.get(d) ?? 0 };
+    });
+    let streak = 0;
+    for (let i = series.length - 1; i >= 0 && series[i].count > 0; i--) streak++;
+    if (series.filter((x) => x.count > 0).length >= 2)
+      byChannel.push({ channel, days: series, streak });
+  }
+  return { byChannel, windowDays: days };
 }
 function wallClock(iso: string, timezone: string) {
   const d = new Date(iso);
@@ -113,8 +148,17 @@ export function filterTopics(r: Run, raw: unknown) {
   const tiers = new Set<string>();
   const evidence = r.input.evidence ?? [];
   const rejected = [...parsed.rejected];
+  const minWeight = r.input.config.minTopicWeight ?? 0;
+  // 机制级 R 计数：近 30 天 history 中同机制/同 key 的在册次数，R≥2 且无增量 → 顶格避让。
+  const mechanismCount = (mechanism: string) =>
+    (r.input.history ?? []).filter((h) => norm(h.mechanism) === norm(mechanism) || norm(h.key) === norm(mechanism))
+      .length;
   const topics = parsed.topics.filter((t) => {
     assertCitations(t.evidenceIds, evidence);
+    if (!t.scores || !t.density) {
+      rejected.push({ title: t.title, mechanism: t.mechanism, reason: '缺少四维评分或密度计数，无法过门控' });
+      return false;
+    }
     const used = evidence.filter((e) => t.evidenceIds.includes(e.id));
     const originals = new Set(
       used.filter((e) => e.sourceId && e.verification !== 'pending').map((e) => e.originalUrl ?? e.sourceUrl),
@@ -184,11 +228,15 @@ export function filterTopics(r: Run, raw: unknown) {
     }
     const reason = Object.values(t.gates).some((g) => g.status === 'fail' || g.status === 'unknown')
       ? '门控未通过'
-      : prior && !t.incremental.trim()
-        ? '近30天机制重复，缺少增量'
-        : seen.has(norm(t.key)) || tiers.has(t.tier)
-          ? '本期该机制或层级已入选'
-          : null;
+      : mechanismCount(t.mechanism) >= 2 && !t.incremental.trim()
+        ? '同机制近 30 天已两次在册，顶格避让'
+        : prior && !t.incremental.trim()
+          ? '近30天机制重复，缺少增量'
+          : t.tier === '当期高热' && minWeight > 0 && t.scores.weighted < minWeight
+            ? '四维加权 ' + t.scores.weighted + ' 低于门限 ' + minWeight + '，降级观察'
+            : seen.has(norm(t.key)) || tiers.has(t.tier)
+              ? '本期该机制或层级已入选'
+              : null;
     if (reason) {
       rejected.push({ title: t.title, reason });
       return false;
@@ -216,11 +264,25 @@ export function filterTopics(r: Run, raw: unknown) {
       ];
     }),
   );
+  const weights = topics.map((t) => t.scores!.weighted);
   return {
     topics,
     rejected,
     byTopic,
     missingTiers: ['当期高热', '加速趋势', '前瞻'].filter((t) => !tiers.has(t)),
+    funnel: {
+      candidates: parsed.topics.length + rejected.length - parsed.rejected.length,
+      selected: topics.length,
+      rejectedCount: rejected.length,
+      maxWeighted: weights.length ? Math.max(...weights) : null,
+      avgWeighted: weights.length
+        ? Math.round((weights.reduce((a, b) => a + b, 0) / weights.length) * 10) / 10
+        : null,
+      zeroInternalHits: topics.filter((t) => (t.density?.N ?? 0) === 0).length,
+      momentumChannels: momentumByChannel(evidence, r.input.config.timezone).byChannel.map(
+        (m) => m.channel,
+      ),
+    },
   };
 }
 export async function compose(r: Run, model: ResearchModel = generate) {
