@@ -192,7 +192,7 @@ export function ArchiveSettingsSection() {
           <div className="setting-item">
             <div className="setting-info">
               <label className="setting-label" htmlFor="archive-enrich">每日文档分析</label>
-              <p className="setting-desc">5W2H、事实核查、专家视角；每天定时跑一次</p>
+              <p className="setting-desc">5W2H、事实核查、专家视角、共识分歧（与 vm46 同一提示词，模型 glm-5.3-flash）。关闭后每日任务直接跳过</p>
             </div>
             <input
               id="archive-enrich"
@@ -205,6 +205,7 @@ export function ArchiveSettingsSection() {
           <div className="setting-item">
             <div className="setting-info">
               <label className="setting-label" htmlFor="archive-enrich-at">分析时间 / 每次最多</label>
+              <p className="setting-desc">时间由 T3 调度线程「会议纪要内容质量 QC」的每日任务决定，这里改了要同步改那条任务</p>
             </div>
             <span style={{ display: 'flex', gap: 8 }}>
               <input
