@@ -8,6 +8,7 @@ import {
   fail,
   hash,
   localClock,
+  cutoffInstant,
   publication,
   thesisSchema,
   topicsSchema,
@@ -16,6 +17,7 @@ import {
   type Product,
   type Topic,
 } from './contracts.js';
+import { buildInternalIndex, type IndexTerm } from './internalIndex.js';
 
 export type Tx = <T>(workspace: string, fn: (client: PoolClient) => Promise<T>) => Promise<T>;
 export type DB = Pick<PoolClient, 'query'>;
@@ -33,6 +35,7 @@ export interface Input {
   cardVersion?: number;
   localEvidenceIds?: string[];
   priorFacts?: string[];
+  internalIndex?: IndexTerm[];
 }
 export interface Run {
   id: string;
@@ -288,6 +291,21 @@ export async function freeze(db: DB, run: Run, gaps: string[]) {
           )
         ).rows.map((row) => row.text)
       : [];
+  let internalIndex: IndexTerm[] | undefined;
+  if (r.kind === 'topics') {
+    const cutoffAt = cutoffInstant(r.issue_date, r.input.cutoff, r.input.config.timezone);
+    internalIndex = await buildInternalIndex(
+      db,
+      ws,
+      [
+        r.input.config.scope,
+        ...r.input.config.channels,
+        ...history.map((h) => h.key + ' ' + h.mechanism),
+        ...(r.input.evidence ?? []).slice(0, 40).map((e) => e.title),
+      ].filter((s): s is string => typeof s === 'string' && s.trim() !== ''),
+      cutoffAt,
+    );
+  }
   r.input = {
     ...r.input,
     evidence: [...entries.values()],
@@ -296,6 +314,7 @@ export async function freeze(db: DB, run: Run, gaps: string[]) {
     history,
     ...(r.kind === 'topics' ? { dismissedTopics: [...dismissed.values()] } : {}),
     priorFacts,
+    internalIndex,
   };
   if (r.kind === 'study' && r.step === 'draft') r.result.studyEvidenceFrozen = true;
   await db.query('UPDATE research_runs SET input=$3,result=$4 WHERE workspace_id=$1 AND id=$2', [

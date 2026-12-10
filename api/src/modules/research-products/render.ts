@@ -92,10 +92,40 @@ export function reportBlocks(r: Run, result: Record<string, any>, annex = false)
           heading: '选题验收',
           lines: gateNames.map((k) => k + ' ' + t.gates[k].status + ' · ' + t.gates[k].reason),
         },
+        ...(t.scores || t.density
+          ? [
+              {
+                heading: '门控卡',
+                lines: [
+                  t.scores
+                    ? '四维评分 · 密度 ' + t.scores.density + ' / 动量 ' + t.scores.momentum + ' / 重要性 ' + t.scores.importance + ' / 可操作性 ' + t.scores.actionability + ' → 加权 ' + t.scores.weighted
+                    : '',
+                  t.density
+                    ? '内部密度 · N=' + t.density.N + ' S=' + t.density.S + ' L=' + t.density.L + ' R=' + t.density.R
+                    : '',
+                  t.indexHits != null ? '本地索引命中 · ' + t.indexHits : '',
+                  t.counterClaim ? '反共识 · ' + t.counterClaim : '',
+                  t.lossIfWrong ? '误判损失 · ' + t.lossIfWrong : '',
+                ].filter(Boolean),
+              },
+            ]
+          : []),
       );
     }
     if (data.rejected.length)
       blocks.push({ heading: '观察及淘汰记录', lines: data.rejected.map((t) => t.title + ' · ' + t.reason) });
+    if (data.funnel)
+      blocks.push({
+        heading: '研究漏斗',
+        lines: [
+          '候选 ' + data.funnel.candidates + ' → 入选 ' + data.funnel.selected + '，淘汰 ' + data.funnel.rejectedCount,
+          '四维加权：最高 ' + (data.funnel.maxWeighted ?? '—') + '，平均 ' + (data.funnel.avgWeighted ?? '—') +
+            '；零内部命中机制 ' + data.funnel.zeroInternalHits + ' 个',
+          data.funnel.momentumChannels.length
+            ? '动量渠道（近三日多日命中）：' + data.funnel.momentumChannels.join('、')
+            : '近三日无多日命中的动量渠道',
+        ],
+      });
   } else if (r.kind === 'daily') {
     title = '消费信贷 · 信用卡行业日报';
     const d = dailySchema.parse(result);

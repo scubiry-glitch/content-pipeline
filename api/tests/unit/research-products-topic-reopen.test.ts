@@ -82,6 +82,8 @@ for (const e of editions) {
       gates,
       incremental: '',
       evidenceIds: [oldId],
+      scores: { density: 2, momentum: 6, importance: 8, actionability: 7, weighted: 6.2 },
+      density: { N: 1, S: 1, L: 0, R: 0 },
     };
     const cases = [
       { name: '旧题只有旧证据', accept: false, changes: {} },

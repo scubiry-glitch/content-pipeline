@@ -35,6 +35,7 @@ export const configSchema = z
       .max(60)
       .default([]),
     minHotSources: z.number().int().min(1).max(10).default(1),
+    minTopicWeight: z.number().min(0).max(10).default(0),
     requireInternalForHot: z.boolean().default(false),
     minCardFacts: z.number().int().min(0).max(50).default(0),
     minNewFacts: z.number().int().min(0).max(50),
@@ -64,6 +65,7 @@ const defaults = {
   cutoff: '07:00',
   primaryDomains: ['gov.cn', 'pbc.gov.cn', 'cbirc.gov.cn', 'nfra.gov.cn', 'news.cn', 'xinhuanet.com'],
   minHotSources: 1,
+  minTopicWeight: 0,
   requireInternalForHot: false,
   lookbackDays: 7,
   fullPackage: false,
@@ -158,6 +160,21 @@ export function fail(statusCode: number, message: string): never {
 export type Gate = { status: 'pass' | 'conditional' | 'fail' | 'unknown'; reason: string };
 const gate = z.object({ status: z.enum(['pass', 'conditional', 'fail', 'unknown']), reason: text });
 export const gateNames = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'] as const;
+// 四维评分：密度/动量/重要性/可操作性，weighted = (density + momentum + 2*importance + actionability) / 5。
+export const scoreSchema = z.object({
+  density: z.number().int().min(0).max(10),
+  momentum: z.number().int().min(0).max(10),
+  importance: z.number().int().min(0).max(10),
+  actionability: z.number().int().min(0).max(10),
+  weighted: z.number().min(0).max(10),
+});
+// 内部密度计数（借鉴 vm46 研究漏斗门控卡）：N=内部材料命中、S=外部独立源、L=关联历史选题、R=近30天同机制次数。
+export const densitySchema = z.object({
+  N: z.number().int().min(0),
+  S: z.number().int().min(0),
+  L: z.number().int().min(0),
+  R: z.number().int().min(0),
+});
 export const topicSchema = z.object({
   key: text,
   title: text,
@@ -168,6 +185,11 @@ export const topicSchema = z.object({
   evidenceIds: z.array(z.string().uuid()).min(1),
   gates: z.record(gate).refine((g) => gateNames.every((k) => k in g)),
   incremental: z.string().max(2000).default(''),
+  scores: scoreSchema.optional(),
+  density: densitySchema.optional(),
+  indexHits: z.number().int().min(0).optional(),
+  counterClaim: z.string().max(2000).optional(),
+  lossIfWrong: z.string().max(2000).optional(),
 });
 export type Topic = z.infer<typeof topicSchema>;
 export const topicsSchema = z.object({
@@ -175,6 +197,17 @@ export const topicsSchema = z.object({
   rejected: z
     .array(z.object({ title: text, reason: text, mechanism: z.string().max(2000).optional() }))
     .max(40),
+  funnel: z
+    .object({
+      candidates: z.number().int(),
+      selected: z.number().int(),
+      rejectedCount: z.number().int(),
+      maxWeighted: z.number().nullable(),
+      avgWeighted: z.number().nullable(),
+      zeroInternalHits: z.number().int(),
+      momentumChannels: z.array(z.string()),
+    })
+    .optional(),
 });
 export const thesisSchema = z.object({
   claim: text,
@@ -241,4 +274,24 @@ export function localClock(now: Date, timezone: string) {
     hourCycle: 'h23',
   }).format(now);
   return { day: parts.slice(0, 10), time: parts.slice(11, 16) };
+}
+/** 报期截稿时刻的绝对时间：issueDate + cutoff(HH:MM) + 时区 → ISO。两轮校正收敛到目标本地钟点。 */
+export function cutoffInstant(issueDate: string, cutoff: string, timezone: string) {
+  const fmt = (ms: number) =>
+    new Intl.DateTimeFormat('sv-SE', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(new Date(ms));
+  const target = issueDate + ' ' + cutoff;
+  let t = Date.parse(issueDate + 'T' + cutoff + ':00Z');
+  for (let i = 0; i < 2; i++) {
+    const local = fmt(t);
+    t += Date.parse(target.replace(' ', 'T') + 'Z') - Date.parse(local.replace(' ', 'T') + 'Z');
+  }
+  return new Date(t).toISOString();
 }
