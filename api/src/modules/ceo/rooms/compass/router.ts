@@ -130,7 +130,7 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/time-pie', async (request) => {
       const wsId = currentWorkspaceId(request);
       const { scopeId } = (request.query ?? {}) as { scopeId?: string };
-      return getTimePie(engine.deps, wsId, scopeId);
+      return getTimePie(engine.deps, wsId, scopeId ? [scopeId] : undefined);
     });
 
     fastify.get('/drift-radar', async (request) => {
@@ -142,7 +142,7 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/one-pager', async (request, reply) => {
       const wsId = currentWorkspaceId(request);
       const { scopeId } = (request.query ?? {}) as { scopeId?: string };
-      const data = await getOnePager(engine.deps, wsId, scopeId);
+      const data = await getOnePager(engine.deps, wsId, scopeId ? [scopeId] : undefined);
       if (!data) {
         reply.code(404);
         return { error: 'no-brief-available' };
@@ -154,7 +154,7 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const { scopeId, tab } = (request.query ?? {}) as { scopeId?: string; tab?: string };
       const t = tab === 'drift' ? 'drift' : 'main';
-      return getArchives(engine.deps, wsId, t, scopeId);
+      return getArchives(engine.deps, wsId, t, scopeId ? [scopeId] : undefined);
     });
 
     // ─── 输入与主线维护层 ─────────────────────────────────

@@ -1,5 +1,6 @@
 // Boardroom · 聚合算子
 // forward_pct = 预读包 toc 中 future-tagged 章节字数 / 总字数
+// scopeIds 多选时取「最近更新的一份相关简报」（scope_id = ANY(...)），不是只看第一个
 
 import type { CeoEngineDeps } from '../../types.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
@@ -7,18 +8,18 @@ import { wsFilterClause } from '../../shared/wsFilter.js';
 export async function computeForwardPct(
   deps: CeoEngineDeps,
   workspaceId: string | null,
-  scopeId?: string,
+  scopeIds?: string[],
 ): Promise<number> {
   // 取最新 brief，看 toc jsonb 里 future_tagged 章节占比
   const r = await deps.db.query(
     `SELECT toc, page_count
        FROM ceo_briefs
-      WHERE ($1::uuid IS NULL OR scope_id = $1::uuid)
+      WHERE ($1::uuid[] IS NULL OR scope_id = ANY($1::uuid[]))
         AND status IN ('draft','sent')
         AND ${wsFilterClause(2)}
       ORDER BY updated_at DESC
       LIMIT 1`,
-    [scopeId ?? null, workspaceId],
+    [scopeIds ?? null, workspaceId],
   );
   if (r.rows.length === 0) return 0;
   const toc = r.rows[0].toc;

@@ -101,12 +101,24 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.post('/briefs/regenerate', async (request, reply) => {
       const wsId = currentWorkspaceId(request);
       if (!wsId) return reply.code(400).send({ ok: false, error: 'WORKSPACE_REQUIRED' });
-      const { scopeId } = (request.body ?? {}) as { scopeId?: string };
-      if (scopeId && !UUID_RE.test(scopeId)) {
+      const { scopeId, scopeIds } = (request.body ?? {}) as { scopeId?: string; scopeIds?: string[] };
+      // 多选范围：请求里给了 scopeIds 就用它，否则退回单个 scopeId（老调用方兼容）
+      const picked = Array.isArray(scopeIds) && scopeIds.length > 0 ? scopeIds : scopeId ? [scopeId] : [];
+      if (picked.some((id) => !UUID_RE.test(id))) {
         return reply.code(400).send({ ok: false, error: 'INVALID_SCOPE_ID' });
       }
+      // 一次重新汇编只能落在一个范围：run 的 scope_id 是单值。
+      // 静默取第一个会让另外两个范围看起来「已重建」，其实是假的。
+      if (picked.length > 1) {
+        return reply.code(409).send({
+          ok: false,
+          error: 'MULTI_SCOPE_REGENERATE_UNSUPPORTED',
+          message: `当前选择了 ${picked.length} 个范围；重新汇编一次只能针对一个范围，请先收敛到一个再执行`,
+        });
+      }
+      const scopeIdOne = picked[0] ?? null;
       // 入队前校验：没有 draft brief 时任务只会返回「无 draft brief」，前端无从得知原因
-      const hasDraft = await hasDraftBrief(engine.deps, wsId, scopeId ?? null);
+      const hasDraft = await hasDraftBrief(engine.deps, wsId, scopeIdOne);
       if (!hasDraft) {
         return reply.code(409).send({
           ok: false,
@@ -117,8 +129,8 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
       const r = await enqueueCeoRun(engine.deps, {
         axis: 'boardroom-brief-toc',
         workspaceId: wsId,
-        scopeKind: scopeId ? 'project' : 'library',
-        scopeId: scopeId ?? undefined,
+        scopeKind: scopeIdOne ? 'project' : 'library',
+        scopeId: scopeIdOne ?? undefined,
         metadata: { source: 'manual', force: true },
       });
       return r;
@@ -135,7 +147,7 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/one-pager', async (request, reply) => {
       const wsId = currentWorkspaceId(request);
       const scopeIds = parseScopeIds((request.query ?? {}) as Record<string, unknown>);
-      const data = await getOnePager(engine.deps, wsId, scopeIds?.[0]);
+      const data = await getOnePager(engine.deps, wsId, scopeIds);
       if (!data) {
         reply.code(404);
         return { error: 'no-brief-available' };
@@ -147,7 +159,7 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       const { tab } = (request.query ?? {}) as { tab?: string };
       const scopeIds = parseScopeIds((request.query ?? {}) as Record<string, unknown>);
-      return getArchives(engine.deps, wsId, tab === 'drift' ? 'drift' : 'main', scopeIds?.[0]);
+      return getArchives(engine.deps, wsId, tab === 'drift' ? 'drift' : 'main', scopeIds);
     });
 
     fastify.get('/promises', async (request) => {

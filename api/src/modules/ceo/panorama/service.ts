@@ -182,8 +182,8 @@ export async function getPanoramaData(
   // 6 房间指标并行计算
   const wsId = workspaceId ?? null;
   const [alignment, forwardPct, coordScore, formHealth, cov, roi] = await Promise.all([
-    computeAlignmentScore(deps, wsId, primaryScope),
-    computeForwardPct(deps, wsId, primaryScope),
+    computeAlignmentScore(deps, wsId, primaryScope ? [primaryScope] : undefined),
+    computeForwardPct(deps, wsId, primaryScope ? [primaryScope] : undefined),
     computeCoordScore(deps, wsId, primaryScope),
     computeFormationHealth(deps, wsId, primaryScope),
     computeCoverage(deps, wsId, primaryScope),

@@ -108,8 +108,8 @@ function roomFeatureOpts(run: CeoRunRow): { runId: string; force: boolean; weeks
 async function handleG5(deps: CeoEngineDeps, run: CeoRunRow): Promise<{ ok: boolean; result: any }> {
   const scopeId = run.scope_id ?? null;
   const [alignment, forward, coord, team, ext, self] = await Promise.all([
-    computeAlignmentScore(deps, run.workspace_id, scopeId ?? undefined),
-    computeForwardPct(deps, run.workspace_id, scopeId ?? undefined),
+    computeAlignmentScore(deps, run.workspace_id, scopeId ? [scopeId] : undefined),
+    computeForwardPct(deps, run.workspace_id, scopeId ? [scopeId] : undefined),
     computeCoordScore(deps, run.workspace_id, scopeId ?? undefined),
     computeFormationHealth(deps, run.workspace_id, scopeId ?? undefined),
     computeCoverage(deps, run.workspace_id, scopeId ?? undefined).then((c) => c.covered / Math.max(c.total, 1)),

@@ -357,8 +357,8 @@ export async function getBoardroomDashboard(
     warn: r.cnt >= 3,
   }));
 
-  // forwardPct 当前用 brief.toc 算，scope 多选时取并集 (单 scope 兼容: 用 ids[0])
-  const forwardPct = await computeForwardPct(deps, workspaceId, ids?.[0]);
+  // forwardPct 用 brief.toc 算：多选时 scope_id = ANY(ids)，取最近更新的一份相关简报
+  const forwardPct = await computeForwardPct(deps, workspaceId, ids ?? undefined);
 
   // P2 承诺单一出处：promiseStats 仅从 v_commitment_ledger 聚合（与塔台保持一致）
   const mnPs = await deps.db.query(
