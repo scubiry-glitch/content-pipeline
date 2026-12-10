@@ -217,11 +217,10 @@ async function migrateRefs(client: PoolClient, dup: string, keeper: string, batc
       moves.push({ table: 'content_storyline_members', id: m.id, action: 'member_retarget', from: { source_id: dup }, to: { source_id: keeper } });
     }
   }
-  void batchId;
   return moves;
 }
 
-/** 软删 + 备份元数据写入（口径同 nodeIdentity.finish） */
+/** 软删 + 备份元数据写入（口径同 nodeIdentity.finish）。目标行是 dup：标记、备份、并集都写在被撤回行上。 */
 async function retractRow(client: PoolClient, dup: string, keeper: string, batchId: string, refs: RefMove[]) {
   const cur = await client.query(
     `SELECT text, created_at, metadata, times_raised, last_raised_meeting_id::text, first_raised_meeting_id::text, status
@@ -238,16 +237,18 @@ async function retractRow(client: PoolClient, dup: string, keeper: string, batch
     firstRaisedMeetingId: row.first_raised_meeting_id,
     status: row.status,
   };
-  // raised_meeting_ids / times_raised 并入 keeper（跨会议再提出信息不能丢）
+  // ① keeper：并入 dup 的 raised_meeting_ids（跨会议再提出信息不丢）、重算 times_raised、
+  //    记录 dedupe_merged_raised（rollback 清理 keeper 聚合的依据）
   await client.query(
     `UPDATE mn_open_questions SET
        metadata = jsonb_set(
-         (metadata || $2::jsonb) || $3::jsonb,
+         metadata || $2::jsonb,
          '{raised_meeting_ids}',
          (SELECT COALESCE(jsonb_agg(DISTINCT e), '[]'::jsonb) FROM jsonb_array_elements(
-            COALESCE(metadata->'raised_meeting_ids','[]'::jsonb) || COALESCE($2::jsonb->'dedupe_merged_raised'->'raisedMeetingIds','[]'::jsonb)) e),
+            COALESCE(metadata->'raised_meeting_ids','[]'::jsonb) || COALESCE($3::jsonb,'[]'::jsonb)) e)
+       ),
        times_raised = (SELECT count(DISTINCT e) FROM jsonb_array_elements(
-            COALESCE(metadata->'raised_meeting_ids','[]'::jsonb) || COALESCE($2::jsonb->'dedupe_merged_raised'->'raisedMeetingIds','[]'::jsonb)) e),
+            COALESCE(metadata->'raised_meeting_ids','[]'::jsonb) || COALESCE($3::jsonb,'[]'::jsonb)) e),
        updated_at = NOW()
      WHERE id=$1::uuid`,
     [
@@ -259,6 +260,17 @@ async function retractRow(client: PoolClient, dup: string, keeper: string, batch
           lastRaisedMeetingId: backup.lastRaisedMeetingId,
         },
       }),
+      JSON.stringify(backup.metadata?.raised_meeting_ids ?? []),
+    ],
+  );
+  // ② dup：软删标记 + 自包含回滚载体（原状态备份、引用迁移明细），全写在被撤回行上
+  await client.query(
+    `UPDATE mn_open_questions SET
+       metadata = (metadata || $2::jsonb),
+       updated_at = NOW()
+     WHERE id=$1::uuid`,
+    [
+      dup,
       JSON.stringify({ dedupeRun: batchId, dedupeInto: keeper, dedupeBackup: backup, dedupeRefsMoved: refs }),
     ],
   );
@@ -285,6 +297,26 @@ export async function rollbackBatch(batchId: string): Promise<RollbackResult> {
       `SELECT id::text, metadata FROM mn_open_questions WHERE metadata->>'dedupeRun'=$1 FOR UPDATE`,
       [batchId],
     );
+    // keeper 聚合残留清理必须在恢复 dup 之前：恢复会抹掉 dup 的 dedupeRun，清理 CTE 的 EXISTS 就找不到它们了
+    const cleaned = await client.query(
+      `WITH targets AS (
+         SELECT k.id, k.metadata
+         FROM mn_open_questions k
+         WHERE k.metadata ? 'dedupe_merged_raised'
+           AND EXISTS (SELECT 1 FROM mn_open_questions d WHERE d.id::text = k.metadata->'dedupe_merged_raised'->>'from'
+                       AND d.metadata->>'dedupeRun'=$1)
+       )
+       UPDATE mn_open_questions k SET
+         metadata = jsonb_set(
+           k.metadata - 'dedupe_merged_raised',
+           '{raised_meeting_ids}',
+           (SELECT COALESCE(jsonb_agg(DISTINCT e), '[]'::jsonb) FROM jsonb_array_elements(COALESCE(t.metadata->'raised_meeting_ids','[]'::jsonb)) e
+            WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(t.metadata->'dedupe_merged_raised'->'raisedMeetingIds','[]'::jsonb)) d WHERE d.value = e.value))),
+         updated_at = NOW()
+       FROM targets t WHERE k.id = t.id RETURNING 1`,
+      [batchId],
+    );
+    out.keeperMetaCleaned = cleaned.rowCount ?? 0;
     for (const r of rows.rows) {
       const meta = r.metadata ?? {};
       const backup = meta.dedupeBackup ?? {};
@@ -325,26 +357,6 @@ export async function rollbackBatch(batchId: string): Promise<RollbackResult> {
       );
       out.restored += 1;
     }
-    // keeper 上的聚合残留清理（raised_meeting_ids 去掉 dup 带来的 id）
-    const cleaned = await client.query(
-      `WITH targets AS (
-         SELECT k.id, k.metadata
-         FROM mn_open_questions k
-         WHERE k.metadata ? 'dedupe_merged_raised'
-           AND EXISTS (SELECT 1 FROM mn_open_questions d WHERE d.id::text = k.metadata->'dedupe_merged_raised'->>'from'
-                       AND d.metadata->>'dedupeRun'=$1)
-       )
-       UPDATE mn_open_questions k SET
-         metadata = jsonb_set(
-           k.metadata - 'dedupe_merged_raised',
-           '{raised_meeting_ids}',
-           (SELECT COALESCE(jsonb_agg(DISTINCT e), '[]'::jsonb) FROM jsonb_array_elements(COALESCE(t.metadata->'raised_meeting_ids','[]'::jsonb)) e
-            WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(t.metadata->'dedupe_merged_raised'->'raisedMeetingIds','[]'::jsonb)) d WHERE d.value = e.value)),
-         updated_at = NOW()
-       FROM targets t WHERE k.id = t.id RETURNING 1`,
-      [batchId],
-    );
-    out.keeperMetaCleaned = cleaned.rowCount ?? 0;
     await client.query('COMMIT');
     return out;
   } catch (e) {

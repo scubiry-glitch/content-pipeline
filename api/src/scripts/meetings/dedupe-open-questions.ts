@@ -91,7 +91,7 @@ async function judgeMeeting(cfg: ReturnType<typeof llmConfigFromEnv>, load: Awai
 
 async function main() {
   const cfg = llmConfigFromEnv();
-  console.log(`[question-dedupe] 模式=${APPLY ? 'APPLY' : 'DRY-RUN'} 精度阈值=${MIN_CONF} 模型=${cfg.model} 时间=${sydney()}`);
+  console.log(`[question-dedupe] 模式=${has('--rollback') ? 'ROLLBACK' : APPLY ? 'APPLY' : 'DRY-RUN'} 精度阈值=${MIN_CONF} 模型=${cfg.model} 时间=${sydney()}`);
 
   if (has('--rollback')) {
     const batchId = arg('--rollback') as string;

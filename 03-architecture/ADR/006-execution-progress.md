@@ -213,7 +213,25 @@
 
 ### 等待用户确认后再执行
 
-1. **确认后执行**：`--apply --plan <上述计划文件>`（每场一个事务；先单场演练「应用→回滚→再应用」验证回滚，再跑剩余 19 场）。
+> **已批准并于 2026-12-10 15:52 执行完毕**，见下节。
+
+1. ~~**确认后执行**：`--apply --plan <上述计划文件>`（每场一个事务；先单场演练「应用→回滚→再应用」验证回滚，再跑剩余 19 场）~~ 已完成。
 2. 全量（其余 ~1,984 行 / 100+ 场）在 20 场执行验证无误后单独确认。
 3. manual 等价登记（15 条 LLM 行与人工导入行同问）如何处置：撤 LLM 行还是仅标注。
 4. `mn_risks` 同病（4,971 行活跃 llm_extracted，无 `first_raised_meeting_id` 列，无法按会分组）——本轮不动，仅记录。
+
+### 执行结果（2026-12-10 15:52，悉尼）
+
+**演练（52fca53a，撤 6）**：apply → rollback → apply → rollback 四步全通，终态零残留（active 92 恢复、批次标记 0、贵州线成员 56 不变）。演练抓出并修复三个缺陷：
+
+1. `retractRow` metadata UPDATE 的 WHERE 绑定错写成 keeper（`$1`）——dedupeRun/dedupeBackup/dedupeRefsMoved 落在 keeper 上而撤回行无标记。重写为两条 UPDATE：① keeper 并入 raised/times_raised + 记 dedupe_merged_raised；② dup 写软删标记 + 自包含回滚载体。首次执行污染的 3 个 keeper 与 6 个无标记 dup 已手工恢复（/tmp/qd-undrill.cjs）。
+2. `rollbackBatch` keeper 清理 CTE 的 `jsonb_set` 缺闭合括号（syntax error near FROM）。
+3. keeper 清理排在恢复循环之后——恢复先抹掉 dup 的 dedupeRun，清理 EXISTS 就找不到 keeper 了，永远 0 行；移到循环之前（keeper清理=3 验证通过）。
+
+**正式执行**：`--apply --plan question-dedupe-plan-qdedupe-20261210-1538.json` → 20 场撤回 **428 行**（与计划逐场一致），无错误。备份 → `~/content-pipeline-data/question-dedupe-qdedupe-20261210-1538.json`（含全量计划与逐场明细）。
+
+**验证（10 项全绿）**：① 批次标记行 428，全部 retracted + 备份 + 指向齐备；② 428/428 的 dedupeInto 均指向 active keeper；③ 撤回行 source 全部 llm_extracted；④ manual_import 488 / staged 1064 / restored 1 全部 active，保护源零触碰；⑤ 引用迁移明细：成员删 127、成员改指 12、关系改指 2、关系撤边 2（与预估 139+2 吻合）；⑥ 成员表 0 行指向已撤回问题；⑦ 贵州线成员 56 不变；⑧ keeper times_raised 与 raised 数组全部匹配；⑨ 全库仅一个批次标记，演练批次零残留；⑩ 计划逐场撤回数与执行完全一致。
+
+**附带发现（非本批次造成，记录待后续 goal）**：全库 88 条 `mn_relations` chronic 自环（src_id=dst_id，全部创建于 12-07/12-08，系 chronic 计算历史写入；其中 4 条的行是本批次 keeper，但边先于批次存在，retarget 造成数 = 0）。`mn_risks` 4,971 行活跃 llm_extracted 同病未动。
+
+单测 244 文件 / 1845 用例全绿；tsc 通过。剩余：全量执行（其余 100+ 场）、manual 等价 15 条处置，均待用户单独确认。回滚方式：`--rollback qdedupe-20261210-1538`。
