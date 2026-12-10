@@ -128,7 +128,7 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
   app.get('/storylines/diagnostics', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
     await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const { scopeId, source } = z.object({
-      scopeId: z.string().uuid().optional(), source: z.enum(['document','meeting_question','discussion']).optional(),
+      scopeId: z.string().uuid().optional(), source: z.enum(['document','meeting_question','discussion','meeting_signal']).optional(),
     }).parse(req.query);
     return readStorylineDiagnostics(db, ws, scopeId ?? null, new Date(), source ? [source] : undefined);
   }));

@@ -5,6 +5,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatPivotCellLabel } from './pivotModel';
+import { SOURCE_KINDS } from './sourceKinds';
 import { TopoRead, type TopoNode } from './TopoRead';
 import {
   classifyCausalTopology,
@@ -42,6 +43,7 @@ const KIND_DOT_COLOR: Record<string, string> = {
   document: 'var(--kb-series-2)',
   meeting_question: 'var(--kb-series-1)',
   discussion: 'var(--kb-series-3)',
+  meeting_signal: 'var(--kb-rose)',
 };
 
 const SHORT_NAME_MAX = 12;
@@ -103,7 +105,7 @@ function resolveNode(raw: string, lookup: Map<string, ResolvedRef>): ResolvedRef
   if (colonIdx > 0) {
     const kind = raw.slice(0, colonIdx);
     const id = raw.slice(colonIdx + 1);
-    if (kind === 'document' || kind === 'meeting_question' || kind === 'discussion') {
+    if (kind === 'document' || kind === 'meeting_question' || kind === 'discussion' || kind === 'meeting_signal') {
       const found = lookup.get(id);
       if (found) return found;
       return { kind, id, title: id, at: null, crossLine: true };
@@ -659,7 +661,7 @@ export function CausalSpine({
           <h2 style={{ fontSize: 15, margin: 0 }}>按时间演进（{dated.length} 条）</h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: 'var(--kb-ink-3)' }}>
-              {(['meeting_question', 'document', 'discussion'] as const).map((k) => (
+              {SOURCE_KINDS.map((k) => (
                 <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <span style={{ width: 8, height: 8, borderRadius: '50%', background: KIND_DOT_COLOR[k], display: 'inline-block' }} />
                   {formatPivotCellLabel('nodeType', k)}

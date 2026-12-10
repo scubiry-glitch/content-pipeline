@@ -257,7 +257,8 @@ export async function writeAggregationEvidence(
       decisionId: null,
       at: node.at && Number.isFinite(Date.parse(node.at)) ? new Date(node.at).toISOString() : null,
       pinned: false,
-      event: { sourceKind: node.kind, sourceId: node.id, subjectId: line.subjects[0] },
+      event: { sourceKind: node.kind, sourceId: node.id, subjectId: line.subjects[0],
+        ...(node.kind === 'meeting_signal' ? { signalType: node.signalType, title: node.title } : {}) },
     }));
     topics.push({
       identityKey: line.key,

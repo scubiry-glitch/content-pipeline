@@ -1,4 +1,5 @@
 import { sourceKey } from '../storylines/aggregation.js';
+import { isAssetKind } from '../storylines/signals.js';
 
 /** 故事线分组只认项目与相关方；旧主题容器（kind='topic'）不参与泳道与主体补全。 */
 export type MemberScopeKind = 'project' | 'client';
@@ -25,9 +26,16 @@ const isGroupKind = (v: string): v is MemberScopeKind => v === 'project' || v ==
 /** 项目优先于相关方：一场会议只挂一个项目，但可挂多个相关方。 */
 const kindRank = (kind: MemberScopeKind) => (kind === 'project' ? 0 : 1);
 
+/** 成员及其在候选上算好的分组（只有会议信号带 scopeIds）。 */
+export interface MemberScopeInput {
+  kind: string;
+  id: string;
+  scopeIds?: readonly string[];
+}
+
 /**
  * 成员 → 会议分组 scope 索引（key = sourceKey，即 JSON.stringify([kind, id])）。
- * - 会议问题取 scope_ids，文档/群讨论取资产上的 scopeId；两类都由调用方查好，这里只做纯归集。
+ * - 会议问题取 scope_ids，文档/群讨论取资产上的 scopeId，会议信号取候选上的 scopeIds；都由调用方查好，这里只做纯归集。
  * - 只收 kind 为 project / client 的分组：旧主题容器（topic）、缺失或未知 kind 一律丢弃，
  *   成员因此没有分组时前端落「未标注分组」，**不回退到旧主题**。
  * - 名称缺失（scope 已删或未同步）的 id 直接丢弃，不把 uuid 露给前端。
@@ -35,7 +43,7 @@ const kindRank = (kind: MemberScopeKind) => (kind === 'project' ? 0 : 1);
  *   前端泳道据此分组，跨分组成员不重复计数。
  */
 export function memberScopeIndex(
-  members: ReadonlyArray<{ kind: string; id: string }>,
+  members: ReadonlyArray<MemberScopeInput>,
   rows: MemberScopeRows,
 ): Map<string, MemberScopeRef> {
   const scopes = new Map<string, { name: string; kind: MemberScopeKind }>();
@@ -50,7 +58,7 @@ export function memberScopeIndex(
 
   const kindsById = new Map<string, string[]>();
   for (const m of members) {
-    if (m.kind === 'meeting_question') continue;
+    if (!isAssetKind(m.kind)) continue;
     kindsById.set(m.id, [...(kindsById.get(m.id) ?? []), m.kind]);
   }
   const questionIds = new Set(members.filter((m) => m.kind === 'meeting_question').map((m) => m.id));
@@ -74,6 +82,11 @@ export function memberScopeIndex(
     const id = text(row.id);
     if (!id) continue;
     for (const kind of kindsById.get(id) ?? []) add(kind, id, text(row.scope_id));
+  }
+  // 会议信号：分组由候选加载时按信号自身 scope ∪ 会议 scope 算好（读时计算，不落库），这里只归集。
+  for (const m of members) {
+    if (m.kind !== 'meeting_signal') continue;
+    for (const scopeId of m.scopeIds ?? []) add(m.kind, m.id, text(scopeId));
   }
 
   const index = new Map<string, MemberScopeRef>();

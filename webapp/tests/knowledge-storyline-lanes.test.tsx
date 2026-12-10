@@ -61,6 +61,18 @@ describe('线泳道维度', () => {
     expect(laneLabels(members, 'kind')).toEqual(['文档', '会议问题', '群讨论', '未标注日期']);
   });
 
+  it('会议信号按子类型各占一道，排在三类之后；按分组分道时用成员自带的分组', () => {
+    const signals: StorylineMemberItem[] = [
+      { kind: 'meeting_signal', signalType: 'decision', id: 'sig-2', title: '决议一', at: '2026-05-06T00:00:00.000Z' },
+      { kind: 'meeting_signal', signalType: 'commitment', id: 'sig-1', title: '承诺一', at: '2026-05-05T00:00:00.000Z', scopeIds: ['s-b'], scopeNames: ['保租房'], scopeKinds: ['project'] },
+    ];
+    expect(laneLabels(signals, 'kind')).toEqual(['决议', '承诺']);
+    const layout = buildLayout('测试线', signals, 'scope');
+    expect(layout.lanes.map((l) => l.label)).toEqual(['保租房', '未标注分组']);
+    expect(layout.lanes[0].dots.map((d) => d.member.id)).toEqual(['sig-1']);
+    expect(layout.lanes[1].dots.map((d) => d.member.id)).toEqual(['sig-2']);
+  });
+
   it('按分组分道：主分组取 scopeNames[0]（项目优先），跨分组成员只出现一次，未分组落「未标注分组」', () => {
     const layout = buildLayout('测试线', members, 'scope');
     expect(layout.lanes.map((l) => [l.label, l.groupKind])).toEqual([

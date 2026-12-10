@@ -13,7 +13,7 @@ const query = z
   .object({
     workspaceId: z.string().uuid().optional(),
     scopeId: z.string().uuid().optional(),
-    source: z.enum(['document', 'discussion', 'meeting_question']).optional(),
+    source: z.enum(['document', 'discussion', 'meeting_question', 'meeting_signal']).optional(),
   })
   .strict();
 const path = '/storylines/:id/stages';

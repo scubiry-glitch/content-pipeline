@@ -3,7 +3,8 @@ import { inferLineCausality, classifyDomain } from '../storylines/causality.js';
 import { editorialReady, readConfirmedGoal } from '../storylines/editorial.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import { lineSummary, type KnowledgeProjection, type KnowledgeLine, type KnowledgeNode } from './projection.js';
-import { memberScopeIndex, type MemberScopeRef } from './memberScopes.js';
+import { memberScopeIndex, type MemberScopeInput, type MemberScopeRef } from './memberScopes.js';
+import { isAssetKind } from '../storylines/signals.js';
 import { narrateSteps } from './storylineStages.js';
 
 const fields = ['who', 'what', 'when', 'where', 'why', 'how', 'howMuch'] as const;
@@ -53,6 +54,7 @@ function brief(n: KnowledgeNode) {
     at: date(n.at),
     signalTier: n.signalTier,
     pinned: n.pinned,
+    signalType: n.signalType,
   };
 }
 /**
@@ -62,7 +64,7 @@ function brief(n: KnowledgeNode) {
 async function loadMemberScopes(
   db: StorylineQueryClient,
   ws: string,
-  members: ReadonlyArray<{ kind: string; id: string }>,
+  members: ReadonlyArray<MemberScopeInput>,
 ): Promise<Map<string, MemberScopeRef>> {
   const ready = (
     await db.query(
@@ -71,7 +73,7 @@ async function loadMemberScopes(
   ).rows[0];
   if (!ready?.ledger || !ready?.scopes) return new Map();
   const questionIds = members.filter((m) => m.kind === 'meeting_question').map((m) => m.id);
-  const assetIds = members.filter((m) => m.kind !== 'meeting_question').map((m) => m.id);
+  const assetIds = members.filter((m) => isAssetKind(m.kind)).map((m) => m.id);
   const questions = questionIds.length
     ? (
         await db.query(
@@ -171,7 +173,11 @@ export async function storylineDetail(
     origins: m.origins,
     memberIds: m.memberIds,
   }));
-  const scopeIndex = await loadMemberScopes(db, ws, base);
+  const scopeIndex = await loadMemberScopes(
+    db,
+    ws,
+    base.map((m) => ({ kind: m.kind, id: m.id, scopeIds: p.nodeByKey.get(m.key)?.scopeIds })),
+  );
   const members = base.map((m) => {
     const scope = scopeIndex.get(m.key);
     return scope ? { ...m, ...scope } : m;

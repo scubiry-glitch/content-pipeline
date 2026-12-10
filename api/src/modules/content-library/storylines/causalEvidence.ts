@@ -19,6 +19,7 @@ export async function loadCausalEvidence(db: StorylineQueryClient, ws: string, l
   const result = await db.query(`SELECT m.id::text, m.storyline_id::text AS "lineId", m.source_kind AS kind,
       m.source_id AS "sourceId", m.at, m.role, m.decision_id AS "decisionId",
       left(CASE m.source_kind WHEN 'meeting' THEN mt.title WHEN 'meeting_question' THEN q.text
+        WHEN 'meeting_signal' THEN m.event->>'title'
         WHEN 'document' THEN a.title WHEN 'discussion' THEN CASE WHEN m.event->>'confidentiality'='public'
           THEN m.event->>'title' END END, 500) AS title,
       CASE WHEN d.title IS NOT NULL THEN '决策：' || left(d.title,200) ||

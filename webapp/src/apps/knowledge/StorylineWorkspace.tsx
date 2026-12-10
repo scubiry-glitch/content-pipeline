@@ -7,6 +7,7 @@ import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
 import { growthNames, type Growth } from './graphApi';
 import { knowledgeApi } from './knowledgeApi';
+import { sourceKindLabel } from './sourceKinds';
 import {
   storiesApi,
   type Card,
@@ -599,7 +600,7 @@ export function StorylineWorkspace() {
                           {m.title}
                         </a>
                         <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 10.5, color: INK3 }}>
-                          {m.kind === 'document' ? '文档' : m.kind === 'meeting_question' ? '会议问题' : '讨论'}
+                          {sourceKindLabel(m.kind, m.signalType)}
                         </span>
                       </div>
                     ))

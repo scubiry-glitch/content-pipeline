@@ -32,6 +32,7 @@ import {
   type RegistryEntryItem,
 } from './KnowledgeOpsViews';
 import type { KnowledgeSourceKind } from './pivotModel';
+import { isSourceKind } from './sourceKinds';
 
 const pageStyle = { padding: '24px 16px', maxWidth: 1320, margin: '0 auto' } as const;
 
@@ -438,8 +439,7 @@ export function NodeDetailPage() {
   const navigate = useNavigate();
   const { workspaceId } = useWorkspaceContext();
   const rawKind = params.get('kind');
-  const kind: KnowledgeSourceKind =
-    rawKind === 'meeting_question' || rawKind === 'discussion' ? rawKind : 'document';
+  const kind: KnowledgeSourceKind = isSourceKind(rawKind) ? rawKind : 'document';
   const scopeId = params.get('scopeId') || undefined;
   const boardCtx: BoardContext = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
 

@@ -60,6 +60,8 @@ export interface StorylineMemberItem {
   origins?: string[];
   role?: string;
   pinned?: boolean;
+  /** 会议信号的子类型；其他类型没有 */
+  signalType?: string | null;
   /** 会议分组 scope：只含项目 / 相关方，服务端固定顺序（项目在前），scopeNames[0] 为主分组 */
   scopeIds?: string[];
   scopeNames?: string[];

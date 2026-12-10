@@ -12,6 +12,7 @@ import { sourceKey } from '../storylines/aggregation.js';
 import { inferLineCausality } from '../storylines/causality.js';
 import type { ModelJobInput } from '../model/jobs.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
+import { isSignalType, SIGNAL_TYPE_LABEL, type SignalType } from '../storylines/signals.js';
 import type { KnowledgeLine, KnowledgeProjection, SourceKind } from './projection.js';
 
 export const STAGE_NARRATIVE_REVISION = 'stages-v1';
@@ -22,11 +23,30 @@ const KIND_META: Record<string, { label: string; unit: string; rank: number }> =
   meeting_question: { label: '提问', unit: '个', rank: 0 },
   document: { label: '文档', unit: '份', rank: 1 },
   discussion: { label: '讨论', unit: '条', rank: 2 },
+  meeting_signal: { label: '会议信号', unit: '条', rank: 3 },
+};
+const SIGNAL_UNIT: Record<SignalType, string> = {
+  decision: '项',
+  assumption: '条',
+  tension: '处',
+  judgment: '条',
+  commitment: '项',
+  counterfactual: '条',
 };
 
 export interface StageMemberRef {
   kind: string;
   title: string;
+  /** 会议信号的子类型；其他成员类型没有 */
+  signalType?: string | null;
+}
+
+/** 会议信号按子类型命名（决议 / 承诺…），其余成员类型按固定元数据。 */
+function metaOf(m: StageMemberRef) {
+  if (m.kind === 'meeting_signal' && isSignalType(m.signalType)) {
+    return { label: SIGNAL_TYPE_LABEL[m.signalType], unit: SIGNAL_UNIT[m.signalType], rank: 3 };
+  }
+  return KIND_META[m.kind];
 }
 
 export interface StageNarrative {
@@ -42,7 +62,7 @@ function truncate(text: string, max: number) {
 function composition(members: StageMemberRef[]): string {
   const counts = new Map<number, { label: string; unit: string; count: number }>();
   for (const m of members) {
-    const meta = KIND_META[m.kind];
+    const meta = metaOf(m);
     if (!meta) continue;
     const row = counts.get(meta.rank) ?? { ...meta, count: 0 };
     row.count++;
@@ -74,13 +94,13 @@ export function narrateSteps(
       .map(resolve)
       .filter((m): m is StageMemberRef => Boolean(m));
     const ranked = members
-      .map((m) => ({ m, rank: KIND_META[m.kind]?.rank ?? 9 }))
+      .map((m) => ({ m, rank: metaOf(m)?.rank ?? 9 }))
       .sort((a, b) => a.rank - b.rank || a.m.title.localeCompare(b.m.title));
     const compositionText = composition(members) || '空阶段';
     const primary = ranked[0]?.m;
     const name = primary?.title?.trim()
       ? truncate(primary.title.trim(), 24)
-      : ranked.map((x) => KIND_META[x.m.kind]?.label ?? x.m.kind).join(' + ') || '空阶段';
+      : ranked.map((x) => metaOf(x.m)?.label ?? x.m.kind).join(' + ') || '空阶段';
     const progression = gapProgression(step.at, steps[i + 1]?.at);
     const tail = i + 1 === steps.length && undatedCount > 0
       ? `；另有 ${undatedCount} 份证据未标注时间，未纳入推进`
@@ -164,7 +184,7 @@ export async function prepareStorylineStages(
       at: n.at && Number.isFinite(Date.parse(n.at)) ? new Date(Date.parse(n.at)).toISOString() : null,
     })),
   );
-  const byKey = new Map(members.map((n) => [sourceKey(n), { kind: n.kind, title: n.title }]));
+  const byKey = new Map(members.map((n) => [sourceKey(n), { kind: n.kind, title: n.title, signalType: n.signalType }]));
   const drafts = narrateSteps(causality.steps, causality.undated.length, (k) => byKey.get(k));
   const steps: StageStep[] = causality.steps.map((s, i) => ({ ...s, ...drafts[i] }));
   const input = stageJobInput(

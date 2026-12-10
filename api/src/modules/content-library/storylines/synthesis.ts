@@ -6,12 +6,13 @@ import type { StorylineQueryClient } from './repository.js';
 import { readStorylineGoal, upsertStorylineGoal } from './goalStore.js';
 import { loadKnowledgeProjection } from '../views/projection.js';
 import { sourceKey } from './aggregation.js';
+import { isAssetKind } from './signals.js';
 
 export const STORYLINE_SYNTHESIS_REVISION = 'a4.2-v1';
 
 export interface StorylineSynthesisMember {
   id: string;
-  kind: 'document' | 'meeting_question' | 'discussion';
+  kind: 'document' | 'meeting_question' | 'discussion' | 'meeting_signal';
   title: string;
   at: string | null;
   excerpt?: string | null;
@@ -351,7 +352,7 @@ export async function synthesizeStorylineByKey(
   const line = projection.lines.find((l) => l.key === lineKey);
   if (!line) return undefined;
 
-  const docIds = line.members.filter((m) => m.kind !== 'meeting_question').map((m) => m.id);
+  const docIds = line.members.filter((m) => isAssetKind(m.kind)).map((m) => m.id);
   const enrichByAsset = new Map<string, StorylineSynthesisMember['enrichment']>();
   if (docIds.length > 0) {
     try {
@@ -377,7 +378,7 @@ export async function synthesizeStorylineByKey(
       kind: node.kind,
       title: node.title,
       at: node.at ?? null,
-      enrichment: node.kind === 'meeting_question' ? null : enrichByAsset.get(node.id) ?? null,
+      enrichment: isAssetKind(node.kind) ? enrichByAsset.get(node.id) ?? null : null,
     };
   });
 

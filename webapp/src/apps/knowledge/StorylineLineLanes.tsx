@@ -4,6 +4,7 @@
 // 两种维度下点的颜色都按证据类型，维度只决定「横条怎么分」
 import { useMemo } from 'react';
 import type { StorylineMemberItem } from './storylinesModel';
+import { sourceKindLabel } from './sourceKinds';
 
 const WIDTH = 960;
 const LEFT = 148;
@@ -13,15 +14,11 @@ const LANE_HEIGHT = 32;
 const LANE_GAP = 4;
 const PADDING_DAYS = 15;
 
-const KIND_LABEL: Record<string, string> = {
-  document: '文档',
-  meeting_question: '会议问题',
-  discussion: '群讨论',
-};
 const KIND_COLOR: Record<string, string> = {
   document: 'var(--kb-indigo, #395B8A)',
   meeting_question: 'var(--kb-amber, #B87B22)',
   discussion: 'var(--kb-sage, #4F7A65)',
+  meeting_signal: 'var(--kb-rose, #9f1239)',
 };
 const UNDATED_COLOR = 'var(--kb-ink-4, #B4BCC4)';
 
@@ -93,7 +90,7 @@ export function buildLayout(
 ): Layout {
   const dated = members.filter((m) => m.at);
   const undated = members.filter((m) => !m.at);
-  const order = ['document', 'meeting_question', 'discussion'];
+  const order = ['document', 'meeting_question', 'discussion', 'meeting_signal'];
 
   const lanes: Lane[] = [];
   let t0 = 0;
@@ -145,12 +142,24 @@ export function buildLayout(
         });
       }
     } else {
-      for (const kind of order) {
-        const list = dated.filter((m) => m.kind === kind);
-        if (list.length === 0) continue;
+      // 一类一道；会议信号按子类型各占一道（决议 / 承诺…），避免同一道里混着不同子类型却只用一个名字
+      const laneKeyOf = (m: StorylineMemberItem) =>
+        m.kind === 'meeting_signal' ? `meeting_signal:${m.signalType ?? ''}` : m.kind;
+      const known = new Set(order);
+      const groups = new Map<string, StorylineMemberItem[]>();
+      for (const m of dated) {
+        if (!known.has(m.kind)) continue;
+        const key = laneKeyOf(m);
+        groups.set(key, [...(groups.get(key) ?? []), m]);
+      }
+      const rankOf = (key: string) => {
+        const i = order.indexOf(key.split(':')[0]);
+        return i < 0 ? order.length : i;
+      };
+      for (const [key, list] of [...groups.entries()].sort((a, b) => rankOf(a[0]) - rankOf(b[0]))) {
         lanes.push({
-          key: kind,
-          label: KIND_LABEL[kind] ?? kind,
+          key,
+          label: sourceKindLabel(list[0].kind, list[0].signalType),
           undated: false,
           dots: list.map((m) => ({
             member: m,
@@ -161,7 +170,6 @@ export function buildLayout(
         });
       }
       // 类型混杂兜底（未来新增 kind 不至于丢点）
-      const known = new Set(order);
       const rest = dated.filter((m) => !known.has(m.kind));
       if (rest.length > 0) {
         lanes.push({

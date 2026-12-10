@@ -23,7 +23,7 @@ export const PIVOT_DIMENSIONS = [
 ] as const;
 
 export type PivotDimension = (typeof PIVOT_DIMENSIONS)[number];
-export type KnowledgeSourceKind = 'document' | 'meeting_question' | 'discussion';
+export type KnowledgeSourceKind = 'document' | 'meeting_question' | 'discussion' | 'meeting_signal';
 
 export interface PivotDimensionMeta {
   key: PivotDimension;
@@ -166,6 +166,7 @@ const ENUM_LABELS: Partial<Record<PivotDimension, Record<string, string>>> = {
     document: '文档',
     meeting_question: '会议问题',
     discussion: '群讨论',
+    meeting_signal: '会议信号',
   },
   signalTier: {
     high: '高信号',

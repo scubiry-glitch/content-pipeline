@@ -10,8 +10,8 @@
 //   5. 真异质桶：身份键包含 workspace 与 scope，同名异义（不同 scope / 工作区）各自成线。
 
 export type HealthState = 'alive' | 'endangered' | 'dead';
-/** Legacy meeting events use the meeting ID. Atomic questions use their own durable ID. */
-export type MemberSourceKind = 'meeting' | 'meeting_question' | 'document' | 'discussion';
+/** Legacy meeting events use the meeting ID. Atomic questions and meeting signals use their own durable IDs. */
+export type MemberSourceKind = 'meeting' | 'meeting_question' | 'document' | 'discussion' | 'meeting_signal';
 
 export interface StorylineMember {
   sourceKind: MemberSourceKind;

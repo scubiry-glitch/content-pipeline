@@ -2,6 +2,8 @@ import { editorialReady } from '../storylines/editorial.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import type { KnowledgeProjection, KnowledgeNode } from './projection.js';
 import { nodeAnalysis } from './storylineDetail.js';
+import { isSignalType } from '../storylines/signals.js';
+import { loadSignalEvidence } from './signalEvidence.js';
 
 export const verifiedDocumentPoints = `ARRAY(SELECT jsonb_build_object('unit',pt->>'unit','index',pt->'index','text',pt->>'text')
         FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.metadata->'documentL1'->'points')='array' THEN a.metadata->'documentL1'->'points' ELSE '[]' END) pt
@@ -46,6 +48,13 @@ export async function nodeEvidence(
           [ws, id],
         )
       ).rows;
+  } else if (kind === 'meeting_signal' && isSignalType(node.signalType)) {
+    const signal = await loadSignalEvidence(db, ws, node.signalType, id);
+    if (signal) {
+      summary = signal.text;
+      raw = signal.raw;
+      upstream = [{ id: signal.meetingId, label: signal.meetingTitle }];
+    }
   } else {
     const row = (
       await db.query(

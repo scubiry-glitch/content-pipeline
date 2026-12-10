@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { sourceKey } from '../storylines/aggregation.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
+import { isAssetKind, isSignalType, SIGNAL_SUMMARY } from '../storylines/signals.js';
 import type { ModelJobInput } from '../model/jobs.js';
 import { nodeAnalysis, storylineGoal } from './storylineDetail.js';
 import { verifiedDocumentPoints } from './nodeEvidence.js';
@@ -29,7 +30,7 @@ export async function prepareStorylineSummary(
   const members = line.members
     .map((m) => p.nodeByKey.get(sourceKey(m))!)
     .sort((a, b) => sourceKey(a).localeCompare(sourceKey(b)));
-  const assets = members.filter((n) => n.kind !== 'meeting_question').map((n) => n.id);
+  const assets = members.filter((n) => isAssetKind(n.kind)).map((n) => n.id);
   const documents = members.filter((n) => n.kind === 'document').map((n) => n.id);
   // Member IDs already passed the projection's source, scope, confidentiality and editorial filters in this snapshot.
   const rows = assets.length
@@ -52,7 +53,7 @@ export async function prepareStorylineSummary(
     fiveW2H: [],
     checks: [],
   };
-  for (const { id, kind, title } of members) {
+  for (const { id, kind, title, signalType } of members) {
     const source = { id, kind, title };
     function add(section: Section, text: unknown, label: string, detail = '') {
       if (typeof text === 'string' && text.trim())
@@ -60,6 +61,11 @@ export async function prepareStorylineSummary(
     }
     if (kind === 'meeting_question') {
       add('checks', title, '待解会议问题');
+      continue;
+    }
+    if (kind === 'meeting_signal') {
+      // 会议信号没有资产侧的加细信息，直接按子类型归入对应分节。
+      if (isSignalType(signalType)) add(SIGNAL_SUMMARY[signalType].section, title, SIGNAL_SUMMARY[signalType].label);
       continue;
     }
     const r = byId.get(id);
