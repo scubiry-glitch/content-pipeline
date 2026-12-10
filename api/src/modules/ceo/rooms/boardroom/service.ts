@@ -222,17 +222,31 @@ export async function listBriefs(
 }
 
 /**
- * P2 承诺单一出处：董事会承诺统一从 v_commitment_ledger 读取，与塔台状态保持实时一致，
- * 不再把 ceo_board_promises 与承诺账本混拼成两份口径。
+ * P2 承诺单一出处：董事会承诺与塔台读同一份 v_commitment_ledger，不再把
+ * ceo_board_promises 与承诺账本混拼成两份口径。
+ *
+ * 但「同一份账本」不等于「同一套判定」：塔台有 7 天宽限、只把有截止日的算逾期，
+ * 这里既不算逾期也没有宽限。所以面板文案只能写「看谁答应了什么」，
+ * 不能写「与塔台实时一致」（G-B7 已改）。
+ *
+ * 董事承担的承诺排在最前：董事会厅最该先看到的是董事本人答应的事。
+ * 归属靠 `ceo_directors.name = c.owner_name` 判等（董事名是人工维护的短名），
+ * 匹配不上的归入「其他归属人」，不假装是董事会专属承诺。
  */
 export async function listPromises(
   deps: CeoEngineDeps,
   workspaceId: string | null,
   filter: { briefId?: string; scopeIds?: string[] },
-): Promise<{ items: any[]; total: number; truncated: boolean }> {
+): Promise<{ items: any[]; total: number; truncated: boolean; directorOwned: number }> {
   const ids = scopeIdsParam(filter.scopeIds);
   const items: any[] = [];
   let total = 0;
+  let directorOwned = 0;
+
+  const directorMatch = `EXISTS (
+            SELECT 1 FROM ceo_directors d
+             WHERE d.workspace_id = c.workspace_id
+               AND d.name = c.owner_name)`;
 
   try {
     const mn = await deps.db.query(
@@ -241,23 +255,26 @@ export async function listPromises(
               c.meeting_id::text AS source_decision_id,
               'mn' AS source,
               p.id::text AS person_id, p.role AS person_role,
-              COUNT(*) OVER ()::int AS window_total
+              ${directorMatch} AS owner_is_director,
+              COUNT(*) OVER ()::int AS window_total,
+              COUNT(*) FILTER (WHERE ${directorMatch}) OVER ()::int AS director_owned_total
          FROM v_commitment_ledger c
          LEFT JOIN mn_people p ON c.person_id = p.id
         WHERE ($1::uuid[] IS NULL OR c.scope_ids && $1::uuid[])
           AND ${wsFilterClause(2, 'c.workspace_id')}
-        ORDER BY c.due_at NULLS LAST
+        ORDER BY owner_is_director DESC, c.due_at NULLS LAST
         LIMIT 50`,
       [ids, workspaceId],
     );
     items.push(...mn.rows);
     total = mn.rows.length > 0 ? Number(mn.rows[0].window_total ?? mn.rows.length) : 0;
+    directorOwned = mn.rows.length > 0 ? Number(mn.rows[0].director_owned_total ?? 0) : 0;
   } catch {
     /* mn schema 不可用时跳过 */
   }
 
   // total 是 LIMIT 前的真实条数；items.length 只是本页
-  return { items, total, truncated: items.length < total };
+  return { items, total, truncated: items.length < total, directorOwned };
 }
 
 export async function listRebuttals(

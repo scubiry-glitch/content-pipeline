@@ -94,6 +94,10 @@ export function projectAxisLink(scopeId: string): string {
   return axisProjectsLink(undefined, scopeId);
 }
 
+export function ceoTowerLink(): string {
+  return '/ceo/internal/ceo/tower';
+}
+
 export function ceoPlanningLink(): string {
   return '/ceo/internal/ceo/planning';
 }

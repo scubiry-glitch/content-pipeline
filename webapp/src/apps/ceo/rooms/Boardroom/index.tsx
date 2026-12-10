@@ -4,12 +4,10 @@ import { RoomDetails } from '../_shared/RoomHeroShared';
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ConcernsRadar } from './ConcernsRadar';
-import { PrebriefDraft } from './PrebriefDraft';
-import { AnnotationsList } from './AnnotationsList';
+import { ConcernAnnotationsTabs } from './ConcernAnnotationsTabs';
+import { BriefPanel } from './BriefPanel';
 import { PromiseTable } from './PromiseTable';
-import { VersionsTabs } from './VersionsTabs';
-import { BriefArchives } from './BriefArchives';
+
 import { RebuttalRehearsal } from './RebuttalRehearsal';
 import { ConsistencyAudit } from './ConsistencyAudit';
 import { useSelectedScopes } from '../../shared/ScopePicker';
@@ -182,43 +180,59 @@ export function Boardroom() {
       >
         {/* R3-7: scope filter 已上移到 WorldShell 全局栏 (顶部 ▸ 范围筛选) — 此处保留 hook 以读取选中 scopes */}
 
-        <Block num="⓪ consistency audit" title="口径一致性审查 · 前后哪里对不上" meta="全工作区（不随范围筛选变化）· 决策沿革 × 董事关切 × 上次简报 · 每周自动" spanFull>
+        <Block
+          num="⓪ consistency audit"
+          title="口径一致性审查 · 前后哪里对不上"
+          meta="全工作区（不随范围筛选变化）· 决策沿革 × 董事关切 × 上次简报 · 每周自动"
+          spanFull
+        >
           <ConsistencyAudit />
+          <details style={{ marginTop: 14 }}>
+            <summary
+              style={{
+                cursor: 'pointer',
+                fontFamily: 'var(--mono)',
+                fontSize: 10.5,
+                letterSpacing: '0.14em',
+                color: 'rgba(240,232,214,0.6)',
+                textTransform: 'uppercase',
+              }}
+            >
+              反方演练 · 按需生成（与上面三个必答题不重复：这里练怎么答，不另列问题）
+            </summary>
+            <div style={{ marginTop: 12 }}>
+              <RebuttalRehearsal />
+            </div>
+          </details>
         </Block>
 
         <RoomDetails label="董事关切、预读包与历史简报">
-          <Block num="① concerns radar" title="董事关切雷达 · 每位董事最近 3 次提的问题" meta="滚动 90 天" tall>
-            <ConcernsRadar />
+          <Block
+            num="①③ concerns & annotations"
+            title="质疑声音 · 董事关切 / 外脑批注"
+            meta="同一件事的两个来源 · 未选中的 tab 不挂载、不发请求"
+            tall
+          >
+            <ConcernAnnotationsTabs />
           </Block>
 
-          <Block num="② pre-brief draft" title="预读包草稿" meta="根据近四周资料">
-            <PrebriefDraft />
-          </Block>
-
-          <Block num="③ external annotations" title="外脑批注 · 外部视角" meta="外部专家与观察者批注">
-            <AnnotationsList />
-          </Block>
-
-          <Block num="④ promise tracking" title="董事会承诺 · 追踪" meta="承诺账本 · 单一出处（与塔台实时一致）" spanFull>
+          <Block
+            num="④ promise tracking"
+            title="董事会承诺 · 追踪"
+            meta="与塔台同一份承诺账本 · 这里看谁答应了什么，逾期判定在塔台（7 天宽限）"
+            spanFull
+          >
             <PlanningTriageLink />
             <PromiseTable />
           </Block>
 
           <Block
-            num="⑤ rebuttal rehearsal"
-            title="反对论点演练 · 三个最尖锐的攻击"
-            meta="基于关切雷达 + 棱镜推演 · g3 LLM"
+            num="② brief · 预读包 / 一页纸 / 历史场次"
+            title="董事会简报 · 一份数据三个视图"
+            meta="一次 /briefs 供养目录与场次 · 一页纸切到该 tab 才拉"
             spanFull
           >
-            <RebuttalRehearsal />
-          </Block>
-
-          <Block num="⑥ versions" title="一页纸摘要与完整套版" meta="最近一次简报" spanFull>
-            <VersionsTabs />
-          </Block>
-
-          <Block num="⑦ brief archives" title="历史简报档案" meta="按董事会场次" spanFull>
-            <BriefArchives />
+            <BriefPanel />
           </Block>
         </RoomDetails>
       </main>

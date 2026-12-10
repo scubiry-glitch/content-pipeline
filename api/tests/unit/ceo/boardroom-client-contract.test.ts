@@ -78,6 +78,10 @@ function extractClientCalls(): { calls: Call[]; unresolved: string[] } {
   for (const name of readdirSync(CLIENT_DIR).filter((f) => f.endsWith('.tsx'))) {
     const file = path.join(CLIENT_DIR, name);
     const src = readFileSync(file, 'utf8');
+    // 文件内的 URL 常量（const BRIEFS = '/api/v1/ceo/boardroom/briefs'）。
+    // 不展开就会把 `${BRIEFS}/regenerate` 当成「不是本房间的请求」静默跳过——守卫漏报。
+    const consts: Record<string, string> = {};
+    for (const cm of src.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*'([^']*)'/g)) consts[cm[1]] = cm[2];
     const re = /\bfetch\(/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(src))) {
@@ -87,8 +91,18 @@ function extractClientCalls(): { calls: Call[]; unresolved: string[] } {
         unresolved.push(`${name}: fetch(${args.slice(0, 40).trim()}…)`);
         continue;
       }
-      const rawUrl = urlMatch[1].slice(1, -1);
-      if (!rawUrl.startsWith(PREFIX)) continue; // 例如 /api/v1/expert-library/*，不在本守卫范围
+      // 展开本文件内的字符串常量；展开不掉的插值保留原样
+      const rawUrl = urlMatch[1]
+        .slice(1, -1)
+        .replace(/\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g, (whole, id) => consts[id] ?? whole);
+      if (!rawUrl.startsWith(PREFIX)) {
+        // 明确的绝对路径（/api/v1/expert-library/* 等）不在本守卫范围
+        if (rawUrl.startsWith('/api/')) continue;
+        // 其余一律视为「无法静态解析」：相对路径、以 `${...}` 开头的拼接、未知常量。
+        // 之前这里是 continue，导致 ${BRIEFS}${...} 这类写法被静默漏掉。
+        unresolved.push(`${name}: fetch(${args.slice(0, 60).trim()}…)`);
+        continue;
+      }
       const methodMatch = /method:\s*'(GET|POST|PATCH|PUT|DELETE)'/i.exec(args);
       calls.push({
         file: name,
@@ -117,7 +131,15 @@ describe('Boardroom 前端请求 ↔ 后端路由契约', () => {
 
   it('守卫自身有效：两侧都解析到了内容', () => {
     expect(routes.length, 'router.ts 未解析出任何路由').toBeGreaterThan(15);
-    expect(calls.length, '前端未解析出任何 boardroom 请求').toBeGreaterThan(15);
+    // 解析数量不能写死下限：面板合并会减少前端调用，数量本身不是有效性证明。
+    // 改为断言「每个面板都有调用」+ 已知写调用必须被解析到。
+    expect(calls.length, '前端未解析出任何 boardroom 请求').toBeGreaterThan(0);
+    for (const panelPath of ['/concerns', '/briefs', '/promises', '/rebuttals', '/annotations', '/consistency', '/directors', '/header', '/one-pager']) {
+      expect(
+        calls.some((c) => c.path === panelPath || c.path.startsWith(`${panelPath}/`)),
+        `前端没有任何请求打到 ${panelPath}：要么面板被删了，要么提取逻辑坏了`,
+      ).toBe(true);
+    }
     // 已知正确的写调用必须被解析到，否则说明提取逻辑坏了
     expect(calls.some((c) => c.method === 'PATCH' && c.path === '/directors/:param')).toBe(true);
     expect(routes.some((r) => r.method === 'PATCH' && r.path === '/concerns/:id/status')).toBe(true);

@@ -28,11 +28,14 @@ const facts: ConsistencyFacts = {
 };
 
 describe('Boardroom · ConsistencyAudit 纯函数', () => {
-  it('生成反复未结关切、决策改口、简报遗漏与逾期承诺 4 类发现', () => {
+  it('生成反复未结关切、决策改口、逾期承诺 3 类发现（简报覆盖漂移已下线）', () => {
     const audit = buildConsistencyAudit(facts);
-    expect(audit.findings.map((f) => f.kind)).toEqual(expect.arrayContaining([
-      'repeated_unanswered_concerns', 'decision_reversal', 'brief_coverage_drift', 'overdue_commitments_exposure',
+    const kinds = audit.findings.map((f) => f.kind);
+    expect(kinds).toEqual(expect.arrayContaining([
+      'repeated_unanswered_concerns', 'decision_reversal', 'overdue_commitments_exposure',
     ]));
+    // G-B10-5：前 3 字子串匹配的漂移判定系统性误报，换方法前不再产出
+    expect(kinds).not.toContain('brief_coverage_drift');
     expect(audit.totals.latestSession).toBe('2026 Q4 v2');
   });
 

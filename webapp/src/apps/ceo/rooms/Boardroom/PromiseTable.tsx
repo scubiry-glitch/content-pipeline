@@ -1,10 +1,13 @@
-// Boardroom · ④ 上次董事会承诺追踪
-// 数据源: GET /api/v1/ceo/boardroom/promises (无 briefId 时 union mn_commitments + ceo_board_promises)
-// 显示 source pill (mn 蓝 / ceo 金) 区分来源
+// Boardroom · ④ 董事会承诺追踪
+// 数据源: GET /api/v1/ceo/boardroom/promises（与塔台同一份 v_commitment_ledger）
+// 与塔台的分工：这里看「谁答应了什么」，逾期判定与责任分布在塔台（7 天宽限）。
+// 董事本人承担的承诺由后端标 owner_is_director 并排在前面（G-B7）。
 
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useSelectedScopes } from '../../shared/ScopePicker';
 import { PersonChip } from '../../shared/PersonChip';
+import { ceoTowerLink } from '../../../../shared/appLinks';
 
 interface ApiPromise {
   id: string;
@@ -16,6 +19,8 @@ interface ApiPromise {
   person_id: string | null;
   person_role: string | null;
   progress?: number;
+  /** 归属人与某位 ceo_directors 同名 —— 董事会厅最该先看到的几条 */
+  owner_is_director?: boolean;
 }
 
 const STATUS_TONE = (status: string): { bg: string; ink: string; border: string; label: string } => {
@@ -51,6 +56,8 @@ export function PromiseTable() {
   const [items, setItems] = useState<ApiPromise[] | null>(null);
   /** 后端 LIMIT 50；total 是截断前的真实条数 */
   const [total, setTotal] = useState(0);
+  /** 全量（截断前）由董事承担的条数 */
+  const [directorOwned, setDirectorOwned] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -58,10 +65,11 @@ export function PromiseTable() {
     const q = scopeIds.length > 0 ? `?scopes=${scopeIds.join(',')}` : '';
     fetch(`/api/v1/ceo/boardroom/promises${q}`)
       .then((r) => r.json())
-      .then((d: { items: ApiPromise[]; total?: number }) => {
+      .then((d: { items: ApiPromise[]; total?: number; directorOwned?: number }) => {
         if (cancelled) return;
         setItems(d.items ?? []);
         setTotal(Number(d.total ?? d.items?.length ?? 0));
+        setDirectorOwned(Number(d.directorOwned ?? 0));
         setLoading(false);
       })
       .catch(() => {
@@ -73,7 +81,15 @@ export function PromiseTable() {
   }, [scopeIds.join(',')]);
 
   // 只显示 API 真实数据 (空就空)
-  const display: Array<{ what: string; owner: string; status: string; source: 'mn' | 'ceo'; person_id?: string | null; person_role?: string | null }> =
+  const display: Array<{
+    what: string;
+    owner: string;
+    status: string;
+    source: 'mn' | 'ceo';
+    person_id?: string | null;
+    person_role?: string | null;
+    director?: boolean;
+  }> =
     (items ?? []).map((p) => ({
       what: p.what,
       owner: p.owner ?? '—',
@@ -81,6 +97,7 @@ export function PromiseTable() {
       source: p.source,
       person_id: p.person_id,
       person_role: p.person_role,
+      director: Boolean(p.owner_is_director),
     }));
 
   return (
@@ -95,6 +112,8 @@ export function PromiseTable() {
           display: 'flex',
           gap: 14,
           marginBottom: 10,
+          alignItems: 'baseline',
+          flexWrap: 'wrap',
           fontFamily: 'var(--mono)',
           fontSize: 10,
           color: 'rgba(240,232,214,0.55)',
@@ -110,9 +129,23 @@ export function PromiseTable() {
         <span style={{ color: '#D4A84B' }}>
           ceo 来源 {display.filter((d) => d.source === 'ceo').length}
         </span>
-        {scopeIds.length > 0 && (
-          <span style={{ marginLeft: 'auto' }}>scope 过滤: {scopeIds.length} 项</span>
-        )}
+        <span
+          style={{ color: directorOwned > 0 ? '#A6CC9A' : 'rgba(240,232,214,0.55)' }}
+          title="归属人与 ceo_directors 里的董事同名（按姓名比对，可能漏配）"
+        >
+          董事承担 {directorOwned} 条
+        </span>
+        <Link
+          to={ceoTowerLink()}
+          style={{
+            marginLeft: 'auto',
+            color: 'inherit',
+            textDecoration: 'underline',
+            opacity: 0.8,
+          }}
+        >
+          逾期与责任分布看塔台（7 天宽限）→
+        </Link>
       </div>
       <table className="ceo-card-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
@@ -176,6 +209,23 @@ export function PromiseTable() {
                     borderBottom: '1px solid rgba(212,168,75,0.08)',
                   }}
                 >
+                  {p.director && (
+                    <span
+                      style={{
+                        fontFamily: 'var(--mono)',
+                        fontSize: 9,
+                        padding: '2px 7px',
+                        marginRight: 6,
+                        background: 'rgba(106,154,92,0.18)',
+                        color: '#A6CC9A',
+                        borderRadius: 99,
+                        letterSpacing: 0.2,
+                      }}
+                      title="董事本人承担的承诺"
+                    >
+                      董事
+                    </span>
+                  )}
                   {p.owner === '—' ? (
                     <span>—</span>
                   ) : (

@@ -1,12 +1,16 @@
-// boardroom-promises · CEO 自有董事会承诺 → ceo_board_promises
+// boardroom-promises · 已停用（deprecated，G-B10）
+//
+// 停用原因：承诺的单一出处是 v_commitment_ledger（会议里真实说出口、有人在跟的
+// 那本账）。这条 prompt 让模型凭空再写一份「CEO 主动承诺」落到 ceo_board_promises，
+// 于是董事会厅里出现两套口径：账本里有的进度，promise 表里没有；promise 表里
+// 有的漂亮承诺，账本里从没发生过。G-B3 已把 ceo_board_promises 从新鲜度来源里
+// 摘掉，G-B10 把写入路径也停掉（handler 直接返回 deprecated，不调模型、不写库）。
+//
+// 保留文件与 PROMPTS 注册只是为了不让 prompt 校验与历史 run 记录报错；
+// 表 ceo_board_promises 仍在（删除数据要单独确认），但不再有新写入。
 //
 // 输入：scope director concerns（含 id）+ 现有 mn_commitments + brief
 // 输出：3-6 条 CEO 主动答复董事关切的具体承诺（带 owner / due_at）
-//
-// 与 mn_commitments 区分：
-//   mn_commitments 是会议中提到的承诺（任意人对任意人）
-//   ceo_board_promises 是 CEO 视角下"为了消化董事关切"主动写下的、要在 brief 里
-//   公开声明的承诺，强调主语是 CEO 自己。
 
 import { z } from 'zod';
 import type { PromptDef, PromptCtx } from './types.js';
