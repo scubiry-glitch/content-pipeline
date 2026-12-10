@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import pdfParse from 'pdf-parse';
 import type { Artifact, Run } from './store.js';
 import { dailySchema, gateNames, studySchema, topicsSchema } from './contracts.js';
+import { buildTopicsHtml } from './topicsReportHtml.js';
 import { annexSchema } from './composition.js';
 import { fullBody, type FullReport } from './fullReport.js';
 
@@ -295,7 +296,9 @@ export async function render(r: Run, result: Record<string, any>, annex = false)
   const { title, blocks } = reportBlocks(r, result, annex);
   const completeMain = r.kind === 'study' && r.input.config.fullPackage && !annex;
   if (completeMain && !result.main) throw new Error('完整包缺少分章主文');
-  const html = buildHtml(r, title, blocks, completeMain ? result.main : undefined);
+  const html = r.kind === 'topics'
+    ? buildTopicsHtml(r, result)
+    : buildHtml(r, title, blocks, completeMain ? result.main : undefined);
   const dir = await mkdtemp(join(tmpdir(), 'tenant-research-'));
   try {
     const file = join(dir, 'index.html'),
