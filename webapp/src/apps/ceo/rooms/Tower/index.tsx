@@ -209,6 +209,77 @@ export function Tower() {
   );
 }
 
+interface BlockProps {
+  num: string;
+  title: string;
+  meta?: string;
+  spanFull?: boolean;
+  children: React.ReactNode;
+}
+
+function Block({ num, title, meta, spanFull, children }: BlockProps) {
+  return (
+    <section
+      className="ceo-room-block"
+      style={{
+        background: 'rgba(0,0,0,0.25)',
+        border: '1px solid rgba(95,163,158,0.18)',
+        borderRadius: 4,
+        padding: '22px 24px',
+        gridColumn: spanFull ? '1 / -1' : undefined,
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          gap: 12,
+          marginBottom: 14,
+          paddingBottom: 10,
+          borderBottom: '1px solid rgba(95,163,158,0.18)',
+        }}
+      >
+        <span
+          style={{
+            fontFamily: 'var(--mono)',
+            fontSize: 10,
+            letterSpacing: '0.2em',
+            color: '#5FA39E',
+            textTransform: 'uppercase',
+          }}
+        >
+          {num}
+        </span>
+        <span
+          style={{
+            fontFamily: 'var(--serif)',
+            fontStyle: 'italic',
+            fontSize: 18,
+            fontWeight: 600,
+            color: '#E8EFF2',
+            flex: 1,
+          }}
+        >
+          {title}
+        </span>
+        {meta && (
+          <span
+            style={{
+              fontFamily: 'var(--mono)',
+              fontSize: 10,
+              color: 'rgba(232,239,242,0.4)',
+              letterSpacing: '0.1em',
+            }}
+          >
+            {meta}
+          </span>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 function Placeholder({ children }: { children: React.ReactNode }) {
   return (
     <div
