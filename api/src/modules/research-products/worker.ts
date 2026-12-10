@@ -38,7 +38,9 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
             await saveEvidence(db, ws, {
               entry: {
                 title: asset.title,
-                quote: asset.content,
+                // PG left() 按 codepoint 截断，JS/zod 按 UTF-16 code unit 计数——含代理对（emoji）时
+                // 4000 codepoint 可达 4001+ code unit，被 intake max(4000) 拒 → 本地语料整段失败。此处再截一次。
+                quote: asset.content.slice(0, 4000),
                 locator: '工作区文档正文节选',
                 origin: 'asset:' + asset.id,
                 observedAt: asset.source_date.toISOString(),
