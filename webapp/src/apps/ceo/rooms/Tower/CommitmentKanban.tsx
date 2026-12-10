@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PersonChip } from '../../shared/PersonChip';
+import { EmptyHint } from '../_shared/DataState';
 import { useGlobalScope } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { ceoPlanningApi } from '../../planning/planningApi';
@@ -113,6 +114,8 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
   const [items, setItems] = useState<ApiCommitment[] | null>(null);
+  // G-T2/G-T4：把「加载中 / 查不到 / 真的没有」分开，空列不再同时代表这三种情况
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
   // G-T3：LIMIT 前的总数，用来显示「还有多少没显示」
   const [total, setTotal] = useState(0);
   const [historicalCount, setHistoricalCount] = useState(0);
@@ -131,10 +134,13 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
         setItems((d?.items as ApiCommitment[]) ?? []);
         setTotal(Number(d?.total ?? (d?.items as ApiCommitment[])?.length ?? 0));
         setHistoricalCount(Number(d?.historicalCount ?? 0));
+        // 后端 source='empty' 表示查询失败或视图缺失，不能渲染成「一列都没有」
+        setLoadState(d?.source === 'empty' ? 'failed' : 'ready');
       })
       .catch(() => {
         setItems([]);
         setTotal(0);
+        setLoadState('failed');
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, includeHistory]);
@@ -176,6 +182,14 @@ export function CommitmentKanban({ onChanged }: { onChanged?: () => void }) {
     }
     return adaptToKanban(items);
   }, [items]);
+
+  if (loadState === 'failed') {
+    // G-T2/G-T4：失败必须可区分。空看板会被读成「没有承诺要管」
+    return <EmptyHint>承诺看板查询失败。这不代表当前没有承诺，请稍后重试。</EmptyHint>;
+  }
+  if (loadState === 'loading') {
+    return <EmptyHint>加载中…</EmptyHint>;
+  }
 
   return (
     <div>

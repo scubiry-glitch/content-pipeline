@@ -19,11 +19,6 @@ interface DashboardData {
   metric: { label: string; value: string; delta: string };
   /** null = 无样本或查询失败，后端已把 metric.value 置为 '—' */
   responsibilityClarity: number | null;
-  topBlockers: Array<{ name: string; days: number; text: string; warn: boolean }>;
-  /** 卡点总数：首屏最多列 5 条 */
-  blockerTotal?: number;
-  /** true = 卡点查询失败，必须显示「查不到」，不能渲染成「没有卡点」 */
-  blockersDegraded?: boolean;
 }
 
 interface PostMeetingApi {
@@ -36,7 +31,7 @@ export function Tower() {
   // P1 去伪：透支预警依赖日历（无来源）默认隐藏；编号按可见面板重排
   const showTime = timePanelsEnabled(import.meta.env);
   const mark = Object.fromEntries(visiblePanels([
-    { key: 'kanban', title: '' }, { key: 'blocker', title: '' }, { key: 'post', title: '' },
+    { key: 'kanban', title: '' }, { key: 'post', title: '' },
     { key: 'pulse', title: '' }, { key: 'deficit', title: '', time: true }, { key: 'rhythms', title: '' },
   ], showTime).map((x) => [x.key, x.mark])) as Record<string, string | undefined>;
   const [dash, setDash] = useState<DashboardData | null>(null);
@@ -204,20 +199,6 @@ export function Tower() {
             <CommitmentKanban onChanged={loadTower} />
           </Block>
 
-          <Block
-            num={`${mark.blocker} blocker radar`}
-            title="卡点雷达 · 超期/无人接"
-            meta={
-              dash?.blockersDegraded
-                ? '查询失败'
-                : (dash?.blockerTotal ?? 0) > (dash?.topBlockers.length ?? 0)
-                ? `${dash?.topBlockers.length ?? 0} / 共 ${dash?.blockerTotal} 个红点`
-                : `${dash?.topBlockers.length ?? 0} 个红点`
-            }
-          >
-            <BlockerList items={dash?.topBlockers ?? []} degraded={dash?.blockersDegraded ?? false} />
-          </Block>
-
           <Block num={`${mark.post} post-meeting card`} title="会后 10 分钟卡 · 上次未关闭项" meta={postMeeting?.last_meeting?.title ?? '近期无会议'}>
             <PostMeetingCard api={postMeeting} state={postMeetingState} />
           </Block>
@@ -237,68 +218,6 @@ export function Tower() {
           </Block>
         </RoomDetails>
       </main>
-    </div>
-  );
-}
-
-function BlockerList({
-  items,
-  degraded,
-}: {
-  items: Array<{ name: string; days: number; text: string; warn: boolean }>;
-  degraded: boolean;
-}) {
-  // G-T2：查不到 ≠ 没有。失败时不能渲染「承诺均在掌控中」这种反事实安慰
-  if (degraded) {
-    return <Placeholder>卡点查询失败，先看承诺看板。这不代表当前没有卡点。</Placeholder>;
-  }
-  if (items.length === 0) {
-    return (
-      <Placeholder>
-        当前无超期卡点。承诺均在掌控中。
-      </Placeholder>
-    );
-  }
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {items.map((b, i) => (
-        <div
-          key={i}
-          style={{
-            padding: '10px 12px',
-            background: b.warn ? 'rgba(196,155,77,0.08)' : 'rgba(196,106,80,0.08)',
-            border: `1px solid ${b.warn ? 'rgba(196,155,77,0.4)' : 'rgba(196,106,80,0.4)'}`,
-            borderLeft: `3px solid ${b.warn ? '#C49B4D' : '#C46A50'}`,
-            borderRadius: '0 3px 3px 0',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'baseline',
-              marginBottom: 4,
-            }}
-          >
-            <span style={{ fontFamily: 'var(--serif)', fontSize: 13, color: '#E8EFF2', fontStyle: 'italic' }}>
-              {b.name}
-            </span>
-            <span
-              style={{
-                fontFamily: 'var(--mono)',
-                fontSize: 10,
-                color: b.warn ? '#FFD9A0' : '#FFB89A',
-                fontWeight: 600,
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-            >
-              {b.days} 天
-            </span>
-          </div>
-          <div style={{ fontSize: 11.5, color: 'rgba(232,239,242,0.7)', lineHeight: 1.55 }}>{b.text}</div>
-        </div>
-      ))}
     </div>
   );
 }

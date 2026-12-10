@@ -74,16 +74,14 @@ describe('getTowerDashboard 透传降级信号', () => {
   });
 });
 
-describe('前端区分「没有卡点」与「查不到卡点」', () => {
-  it('BlockerList 接收 degraded 并显示失败提示', () => {
+describe('前端区分「没有承诺」与「查不到承诺」', () => {
+  // G-T4 把卡点面板并入了承诺看板，降级提示随之从 Tower/index.tsx 挪到 CommitmentKanban.tsx
+  it('承诺看板读到 source="empty" 时显示查询失败，而不是四列皆空', () => {
     const src = readFileSync(
-      join(
-        resolve(dirname(fileURLToPath(import.meta.url)), '../../../..'),
-        'webapp/src/apps/ceo/rooms/Tower/index.tsx',
-      ),
+      join(resolve(dirname(fileURLToPath(import.meta.url)), '../../../..'), 'webapp/src/apps/ceo/rooms/Tower/CommitmentKanban.tsx'),
       'utf8',
     );
-    expect(src).toContain('blockersDegraded');
-    expect(src).toContain('卡点查询失败');
+    expect(src).toContain("d?.source === 'empty'");
+    expect(src).toContain('承诺看板查询失败');
   });
 });
