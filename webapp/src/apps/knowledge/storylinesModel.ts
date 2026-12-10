@@ -89,8 +89,12 @@ export interface MemberMergeInfo {
   duplicates: number;
   /** 同一天、意思相同的其他问法数 */
   similar: number;
-  /** 被折叠的相似问法的标题 */
+  /** 被折叠的相似问法 / 相似表述的标题 */
   variants: string[];
+  /** 被折叠成员的 kind:id，供时间线等视图把指向它们的因果边、阶段归到代表成员上 */
+  foldedKeys?: string[];
+  /** 会议信号跨子类型折叠时，被折叠成员的子类型（如代表是决议、另有一条承诺 → ['commitment']） */
+  alsoTypes?: string[];
 }
 
 export interface StorylineOriginItem {
