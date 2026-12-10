@@ -74,9 +74,10 @@ export function TopicBriefCard({
 }: TopicBriefCardProps) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const [activeTurn, setActiveTurn] = useState<{ turn: number; meetingId: string | null; alternative: boolean } | null>(null);
+  const [activeTurn, setActiveTurn] = useState<{ turn: number; meetingId: string | null; alternative: boolean; quote?: string } | null>(null);
 
-  const findTurnText = (turnNum: number, alternative: boolean): { speaker?: string; text: string } | null => {
+  const findTurnText = (turnNum: number, alternative: boolean, quote?: string): { speaker?: string; text: string } | null => {
+    if (quote) return { text: quote };
     if (alternative) {
       const context = meetingId && alternativeSourceTurns?.[turnNum];
       return context ? { text: context } : null;
@@ -91,18 +92,19 @@ export function TopicBriefCard({
     return { speaker: hit.speaker, text };
   };
 
-  const renderAnchorChips = (anchors: number[], itemMeetingId?: string | null, alternative = false) => {
+  const renderAnchorChips = (anchors: number[], itemMeetingId?: string | null, alternative = false, excerpts?: Record<number, string>) => {
     if (!anchors || anchors.length === 0) return null;
     const targetMid = itemMeetingId || meetingId || null;
     return (
       <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap', marginLeft: 6 }}>
         {anchors.slice(0, 4).map((t) => {
-          const isSelected = activeTurn?.turn === t && activeTurn.meetingId === targetMid && activeTurn.alternative === alternative;
+          const quote = excerpts?.[t];
+          const isSelected = activeTurn?.turn === t && activeTurn.meetingId === targetMid && activeTurn.alternative === alternative && activeTurn.quote === quote;
           return (
             <button
               key={t}
               type="button"
-              onClick={() => setActiveTurn(isSelected ? null : { turn: t, meetingId: targetMid, alternative })}
+              onClick={() => setActiveTurn(isSelected ? null : { turn: t, meetingId: targetMid, alternative, quote })}
               title={`查看原话锚点 #T${t}`}
               style={{
                 border: `1px solid ${isSelected ? 'var(--accent, #23685c)' : 'var(--line, #d6d3cd)'}`,
@@ -123,7 +125,7 @@ export function TopicBriefCard({
     );
   };
 
-  const activeTurnPreview = activeTurn && activeTurn.meetingId === meetingId ? findTurnText(activeTurn.turn, activeTurn.alternative) : null;
+  const activeTurnPreview = activeTurn && activeTurn.meetingId === meetingId ? findTurnText(activeTurn.turn, activeTurn.alternative, activeTurn.quote) : null;
 
   return (
     <article
@@ -489,6 +491,13 @@ export function TopicBriefCard({
                       <span>来源会议</span>
                     )}
                     {renderAnchorChips(q.anchors, q.meetingId)}
+                    {meetingId && q.followUp?.meetingId === meetingId && q.followUp.evidence.length > 0 && (
+                      <span aria-label="本场续议依据">
+                        本场续议
+                        {renderAnchorChips(q.followUp.evidence.map(e => e.turn), meetingId, false,
+                          Object.fromEntries(q.followUp.evidence.map(e => [e.turn, e.quote])))}
+                      </span>
+                    )}
                   </div>
                 ))}
                 {topic.risks.map((r) => (

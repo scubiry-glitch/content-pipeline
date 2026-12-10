@@ -196,6 +196,7 @@ export interface TopicBrief {
     status: string;
     timesRaised: number;
     lastRaisedMeetingId?: string;
+    followUp?: { meetingId: string; evidence: Array<{ turn: number; quote: string }> };
     chronic: boolean;
     ownerName: string | null;
     ownerPersonId: string | null;

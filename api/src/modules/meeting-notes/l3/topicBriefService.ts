@@ -4,6 +4,7 @@
 import type { DatabaseAdapter } from '../types.js';
 import { currentTensionReviewsSql, reviewedTensionFields, tensionReviewAnchors } from './tensionSourceReview.js';
 import { buildStage0 } from '../runs/staged/stage0.js';
+import { addMeetingFollowUps, meetingQuestionEvidence, meetingRaiseReviewJoin, type MeetingQuestionRow } from './meetingQuestionEvidence.js';
 import {
   assembleTopicBriefs,
   questionAnchorMeeting,
@@ -138,14 +139,17 @@ export async function getMeetingTopicBriefs(
           WHERE v.meeting_id::text = $1 ${wsFilter}`,
         params,
       ),
-      safeQuery<RawQuestionRow>(
+      safeQuery<MeetingQuestionRow>(
         `SELECT v.id::text AS id, v.first_meeting::text AS first_meeting, v.last_meeting::text AS last_meeting,
                 v.text, v.status, v.times_raised, v.owner_person_id::text AS owner_person_id,
                 v.owner_name, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, q.anchor_turns, qr.scope_id::text AS anchor_run_meeting
+                v.proposed_relation_count, q.anchor_turns, qr.scope_id::text AS anchor_run_meeting,
+                raise_review.disposition AS reviewed_disposition, raise_review.status AS reviewed_status
+                ${includeSourceExcerpts ? ', raise_review.evidence AS reviewed_evidence' : ''}
            FROM v_question_ledger v
            JOIN mn_open_questions q ON q.id = v.id
            ${questionRunJoin}
+           ${meetingRaiseReviewJoin}
           WHERE (v.first_meeting::text = $1 OR v.last_meeting::text = $1) ${wsFilter}`,
         params,
       ),
@@ -226,6 +230,7 @@ export async function getMeetingTopicBriefs(
     return { ...row, anchor_turns: valid };
   }
   const checkedJudgments = judgments.map(row => checkAnchors(row, row.source_quote));
+  const reviewed = meetingQuestionEvidence(questions, meetingId, turns);
   const checkedAlternatives = counterfactuals.map(row => checkAnchors(row));
   const sourceLines = turns && meeting.tension_reviews ? meeting.content.split(/\r\n?|\n/) : [];
   const checkedTensions = tensions.map(row => {
@@ -246,7 +251,7 @@ export async function getMeetingTopicBriefs(
     decisions: decisions.map(row => checkAnchors(row)),
     commitments: commitments.map(row => checkAnchors(row)),
     assumptions: assumptions.map(row => checkAnchors(row)),
-    questions: questions.map(row => questionAnchorMeeting(row) === meetingId ? checkAnchors(row) : row),
+    questions: reviewed.questions.map(row => questionAnchorMeeting(row) === meetingId ? checkAnchors(row) : row),
     risks: risks.map(row => checkAnchors(row)),
     judgments: checkedJudgments,
     tensions: checkedTensions,
@@ -254,7 +259,10 @@ export async function getMeetingTopicBriefs(
     relations,
   });
   if (turns) {
-    for (const topic of result.topics) topic.anchors = topic.anchors.filter(isSourceTurn);
+    for (const topic of result.topics) {
+      if (reviewed.followUps.size) addMeetingFollowUps(topic, meetingId, reviewed.followUps);
+      topic.anchors = topic.anchors.filter(isSourceTurn);
+    }
     const excerpts: Record<number, string> = {};
     for (const j of checkedJudgments) {
       const quote = j.source_quote?.trim();
