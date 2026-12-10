@@ -114,6 +114,8 @@ export async function listBlockers(
   opts: { windowDays?: number } = {},
 ): Promise<{
   items: Array<{ id: string; name: string; days: number; text: string; warn: boolean; ownerPersonId: string | null }>;
+  /** true = 查询失败，前端必须显示「查不到」，不能渲染成「没有卡点」 */
+  degraded: boolean;
 }> {
   // 卡点定义：近 90 天内产生、且已超期或停滞超过 14 天的活跃承诺（排除半年前未清理的陈年积压占坑）
   const windowDays = opts.windowDays ?? 90;
@@ -135,6 +137,7 @@ export async function listBlockers(
       [workspaceId, scopeId ? [scopeId] : null, windowDays],
     );
     return {
+      degraded: false,
       items: r.rows.map((row) => {
         const rawOwner = String(row.owner_name ?? '').trim();
         const ownerLabel = !rawOwner || /^(说话人|Speaker|未知|机主|全团队|双方)/.test(rawOwner) ? '未具名（待认领）' : rawOwner;
@@ -150,7 +153,8 @@ export async function listBlockers(
       }),
     };
   } catch {
-    return { items: [] };
+    // G-T2：失败必须可区分。空列表 + degraded=false 才是「真的没有卡点」
+    return { items: [], degraded: true };
   }
 }
 
@@ -196,9 +200,11 @@ export async function getTowerDashboard(
 ): Promise<{
   question: string;
   metric: { label: string; value: string; delta: string };
-  responsibilityClarity: number;
+  /** null = 无样本或查询失败，前端显示 '—' */
+  responsibilityClarity: number | null;
   commitmentStats: { proposed: number; in_progress: number; overdue: number; done: number; total: number };
   topBlockers: Array<{ name: string; days: number; text: string; warn: boolean; ownerPersonId: string | null }>;
+  blockersDegraded: boolean;
 }> {
   const responsibilityClarity = await computeResponsibilityClarity(deps, workspaceId, scopeId);
   const blockers = await listBlockers(deps, workspaceId, scopeId);
@@ -246,12 +252,14 @@ export async function getTowerDashboard(
     question: '谁欠谁什么? 卡在哪?',
     metric: {
       label: '责任清晰度（真人+死线）',
-      value: `${(responsibilityClarity * 100).toFixed(0)}%`,
-      delta: '近90天',
+      // 没有样本时显示 '—'：0% 会被读成「责任全不清楚」，是另一种伪信号
+      value: responsibilityClarity === null ? '—' : `${(responsibilityClarity * 100).toFixed(0)}%`,
+      delta: responsibilityClarity === null ? '近90天 · 无样本' : '近90天',
     },
     responsibilityClarity,
     commitmentStats: stats,
     topBlockers: blockers.items.slice(0, 5),
+    blockersDegraded: blockers.degraded,
   };
 }
 

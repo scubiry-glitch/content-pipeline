@@ -11,7 +11,7 @@ export async function computeResponsibilityClarity(
   workspaceId: string | null,
   scopeId?: string,
   opts: { windowDays?: number } = {},
-): Promise<number> {
+): Promise<number | null> {
   const windowDays = opts.windowDays ?? 90;
   try {
     const r = await deps.db.query(
@@ -33,10 +33,12 @@ export async function computeResponsibilityClarity(
     );
     const total = Number(r.rows[0]?.total ?? 0);
     const clear = Number(r.rows[0]?.clear_n ?? 0);
-    if (total === 0) return 1;
+    // 窗口内没有活跃承诺时不给满分：没有样本 ≠ 责任都清晰
+    if (total === 0) return null;
     return Number((clear / total).toFixed(3));
   } catch {
-    return 1;
+    // 查询失败同样返回 null，由调用方显示 '—'（与 computeCoordScore 一致）
+    return null;
   }
 }
 

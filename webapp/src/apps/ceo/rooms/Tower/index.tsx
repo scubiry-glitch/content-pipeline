@@ -17,8 +17,11 @@ import { timePanelsEnabled, visiblePanels } from '../_shared/roomPanels';
 
 interface DashboardData {
   metric: { label: string; value: string; delta: string };
-  responsibilityClarity: number;
+  /** null = 无样本或查询失败，后端已把 metric.value 置为 '—' */
+  responsibilityClarity: number | null;
   topBlockers: Array<{ name: string; days: number; text: string; warn: boolean }>;
+  /** true = 卡点查询失败，必须显示「查不到」，不能渲染成「没有卡点」 */
+  blockersDegraded?: boolean;
 }
 
 interface PostMeetingApi {
@@ -199,8 +202,12 @@ export function Tower() {
             <CommitmentKanban onChanged={loadTower} />
           </Block>
 
-          <Block num={`${mark.blocker} blocker radar`} title="卡点雷达 · 超期/无人接" meta={`${dash?.topBlockers.length ?? 0} 个红点`}>
-            <BlockerList items={dash?.topBlockers ?? []} />
+          <Block
+            num={`${mark.blocker} blocker radar`}
+            title="卡点雷达 · 超期/无人接"
+            meta={dash?.blockersDegraded ? '查询失败' : `${dash?.topBlockers.length ?? 0} 个红点`}
+          >
+            <BlockerList items={dash?.topBlockers ?? []} degraded={dash?.blockersDegraded ?? false} />
           </Block>
 
           <Block num={`${mark.post} post-meeting card`} title="会后 10 分钟卡 · 上次未关闭项" meta={postMeeting?.last_meeting?.title ?? '近期无会议'}>
@@ -226,7 +233,17 @@ export function Tower() {
   );
 }
 
-function BlockerList({ items }: { items: Array<{ name: string; days: number; text: string; warn: boolean }> }) {
+function BlockerList({
+  items,
+  degraded,
+}: {
+  items: Array<{ name: string; days: number; text: string; warn: boolean }>;
+  degraded: boolean;
+}) {
+  // G-T2：查不到 ≠ 没有。失败时不能渲染「承诺均在掌控中」这种反事实安慰
+  if (degraded) {
+    return <Placeholder>卡点查询失败，先看承诺看板。这不代表当前没有卡点。</Placeholder>;
+  }
   if (items.length === 0) {
     return (
       <Placeholder>
