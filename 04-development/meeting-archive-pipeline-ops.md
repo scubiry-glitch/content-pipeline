@@ -3,7 +3,7 @@
 ## 流程与查看入口
 
 ```text
-vm46 的 98wiki / 99wiki 归档来源
+归档服务器的 98wiki / 99wiki / public-affairs 来源
     │ feishu-archive.sync，每 15 分钟
     ▼
 ~/Archives/content-pipeline（文件镜像及指纹清单）
@@ -11,6 +11,7 @@ vm46 的 98wiki / 99wiki 归档来源
     ▼
 98wiki → ~/feishu-workspace/Weekly/会议档案
 99wiki → ~/feishu-workspace/Weekly/99wiki/会议档案
+public-affairs → ~/feishu-workspace/Weekly/public-affairs/会议档案
     │ meeting-archive-watch，每 60 秒
     ▼
 文件指纹去重 → 提取可读文字 → 会议上传接口
@@ -81,3 +82,29 @@ vm46 的 98wiki / 99wiki 归档来源
 | 99wiki | `/root/.openclaw/workspace/99wiki/feishu/` | `~/Archives/content-pipeline/99wiki/feishu/` | `~/feishu-workspace/Weekly/99wiki/会议档案` |
 
 解析运行核对中，笔记本当前通道为智谱直连，遇到真实 HTTP 429。Bella 网关直连探测连接超时，本机既有 Bella 隧道的聊天端点返回 404。部分已提交解析处于失败状态，具体数量以会议总览实时状态为准。失败记录与路由恢复回执均保留，后续重试需先恢复可用通道。模型切换仍以 Bella 真实 429/529 回执为依据。
+
+## 公共事务线来源接入
+
+用户指定使用 43（`43.156.49.59`）的独立 `public-affairs` 目录。三个远端目录及本机空目录已建立；运行配置由下述安装器在代码合入本机 main 后启用。现有工作区的数据不搬入这里。
+
+| 用途 | 43 原件目录 | 本机镜像 |
+|---|---|---|
+| 飞书材料及会议原件 | `/root/.openclaw/workspace/public-affairs/feishu/` | `~/Archives/content-pipeline/public-affairs/feishu/` |
+| 微信材料 | `/root/.openclaw/workspace/public-affairs/wechat/` | `~/Archives/content-pipeline/public-affairs/wechat/` |
+| 项目材料 | `/root/.openclaw/workspace/public-affairs/projects/` | `~/Archives/content-pipeline/public-affairs/projects/` |
+
+- 原件同步复用 `com.contentpipeline.feishu-archive.sync`，每 15 分钟经 SSH、rsync 拉取并校验 SHA-256；三个通道只映射到公共事务线。这里接收已经放在服务器目录中的文件，尚不包含飞书机器人聊天到目录的上游分流配置。
+- 知识库复用本机抽取、每 30 分钟发布，以及每日 03:00 悉尼时间的文档分析。每次分析上限、抽取间隔沿用全局设置，不新建一套重复任务。原件 SHA 相同就复用抽取结果，并记录独立来源路径；发布按目标工作区的文件和正文指纹去重。会议重复的自动暂缓也只核对该来源的目标工作区。
+- 会议原件仍从 `feishu/` 筛选，经过共享的 15 分钟转存进入 `~/feishu-workspace/Weekly/public-affairs/会议档案/`。独立监听 `com.contentpipeline.meeting-archive-watch-public-affairs` 每 60 秒扫描，状态在 `~/Library/Application Support/content-pipeline/meeting-archive-watch-public-affairs/`。请求明确带本工作区、专用上传来源，采用 staged / laptop-worker，复用共享的 5 篇处理容量。
+- 新来源初始化不把已有文件标成已归档基线；文件存在时会实际核对并处理。没有原件时是空目录，不表示生成失败。转存回执必须包含本来源的实际扫描记录，不能借用其他来源的回执显示已接通。
+
+安装命令（合入本机 main 后执行，工作区 UUID 从实际数据库读取）：
+
+```bash
+python3 onekeydeploy/meeting-archive/install-public-affairs.py --workspace <公共事务线工作区UUID> --check
+python3 onekeydeploy/meeting-archive/install-public-affairs.py --workspace <公共事务线工作区UUID>
+```
+
+安装器通过版本号保护保存全局来源映射，保留其他工作区设置，并在私有 `public-affairs-setup/` 保存修改前快照。已有监听回执复用，重复安装不清空清单。安装不修改现有定时任务的周期。
+
+查看时先切换到公共事务线：会议原件流转 `/meeting/generation-center?tab=archive`，会议结果 `/meeting/library`；知识库链路 `/kb/runs`，文档 `/kb/documents`；所有已安装任务和最近回执在 `/kb/scheduler-runs`。知识库运行页的原始记录计数按首次抽取来源统计；复用其他来源抽取结果时，单看该计数不代表本工作区发布数量，应同时看发布回执。

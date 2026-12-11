@@ -3,6 +3,7 @@
 // P6.3 自动发布、P6.4 文档分析各自读对应字段。
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import type { ArchiveDomain } from './document.js';
 
 const sha = z.string().regex(/^[a-f0-9]{64}$/, '文件指纹须为 64 位小写十六进制');
 const slug = z.string().trim().min(1).max(64);
@@ -10,7 +11,7 @@ const slug = z.string().trim().min(1).max(64);
 export const archiveSettingsSchema = z
   .object({
     /** 归档来源 → 目的工作区 slug */
-    workspaces: z.object({ '98wiki': slug, '99wiki': slug }).strict(),
+    workspaces: z.object({ '98wiki': slug, '99wiki': slug, 'public-affairs': slug.optional() }).strict(),
     /** 抽取时识别出这些密级理由的文件按「机密」入库，其余有理由的按「内部」 */
     secretReasons: z.array(z.string().trim().min(1).max(20)).max(20),
     autoPublish: z
@@ -35,6 +36,10 @@ export const archiveSettingsSchema = z
   .strict();
 
 export type ArchiveSettings = z.output<typeof archiveSettingsSchema>;
+
+export function configuredArchiveTargets(settings: ArchiveSettings): [ArchiveDomain, string][] {
+  return Object.entries(settings.workspaces).filter((entry): entry is [ArchiveDomain, string] => Boolean(entry[1]));
+}
 
 export interface ArchiveSettingsRecord {
   settings: ArchiveSettings;
@@ -102,28 +107,34 @@ export async function listArchiveSettingsHistory(db: PoolClient, limit = 20) {
 }
 
 /**
- * 与会议重复的归档文件：正文去空白后前 300 字与 default 工作区的会议资产一致。
- * 与 archive-import --capture-holds 的口径相同（当初 69 份暂缓名单就是这样生成的）。
+ * 与目标工作区会议重复的本来源文件：正文去空白后前 300 字一致。
+ * 默认参数保留 archive-import --capture-holds 的历史口径。
  */
-export async function meetingDuplicateShas(db: PoolClient): Promise<Set<string>> {
-  const ws = (await db.query<{ id: string }>("SELECT id FROM workspaces WHERE slug='default'")).rows[0];
+export async function meetingDuplicateShas(db: PoolClient, domain?: ArchiveDomain, target = 'default'): Promise<Set<string>> {
+  const ws = (await db.query<{ id: string }>('SELECT id FROM workspaces WHERE slug=$1', [target])).rows[0];
   if (!ws) return new Set();
   await db.query("SELECT set_config('app.workspace_id',$1,true)", [ws.id]);
+  const source = domain
+    ? "(r.source_domain=$2 OR ($2='public-affairs' AND EXISTS (SELECT 1 FROM archive_raw_record_paths p WHERE p.raw_record_id=r.id AND p.source_domain=$2)))"
+    : "r.source_domain IN ('98wiki','99wiki')";
   const rows = await db.query<{ sha256: string }>(
     `WITH meetings AS MATERIALIZED (
        SELECT DISTINCT left(regexp_replace(content,'[[:space:]]','','g'),300) AS prefix
        FROM assets WHERE workspace_id=$1 AND is_deleted IS NOT TRUE AND type IN ('meeting_minutes','meeting_note','transcript')
      ) SELECT DISTINCT r.sha256 FROM archive_raw_records r JOIN meetings m
        ON left(regexp_replace(r.extracted_text,'[[:space:]]','','g'),300)=m.prefix
-     WHERE r.extraction_status='success' AND r.source_domain IN ('98wiki','99wiki') AND length(m.prefix)=300`,
-    [ws.id],
+     WHERE r.extraction_status='success' AND ${source} AND length(m.prefix)=300`,
+    domain ? [ws.id, domain] : [ws.id],
   );
   return new Set(rows.rows.map((r) => r.sha256));
 }
 
 /** 暂缓集合：人工名单 + （开关打开时）与会议重复的文件 */
-export async function heldShas(db: PoolClient, settings: ArchiveSettings) {
+export async function heldShas(db: PoolClient, settings: ArchiveSettings, domain: ArchiveDomain = '98wiki') {
   const held = new Set(settings.holds.map((h) => h.sha256));
-  if (settings.autoHoldMeetingFiles) for (const s of await meetingDuplicateShas(db)) held.add(s);
+  const target = settings.workspaces[domain];
+  if (settings.autoHoldMeetingFiles && target) {
+    for (const s of await meetingDuplicateShas(db, domain, target)) held.add(s);
+  }
   return held;
 }

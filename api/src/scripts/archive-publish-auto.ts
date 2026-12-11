@@ -1,6 +1,6 @@
 // ADR-006 P6.3：按文档归档设置自动把 archive_raw_records 导入知识库。
 // 用法：
-//   npx tsx src/scripts/archive-publish-auto.ts [--out <清单.json>]   预演两个来源，列出每份文件的去向（不写库）
+//   npx tsx src/scripts/archive-publish-auto.ts [--out <清单.json>]   预演已配置来源，列出每份文件的去向（不写库）
 //   npx tsx src/scripts/archive-publish-auto.ts --apply [--scheduled]  正式导入；--scheduled 时设置里自动发布关闭就跳过
 // 每个来源先预演再按预演指纹提交，期间有新记录进来指纹对不上就整批回滚，下一轮再来。
 import 'dotenv/config';
@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { writeFile } from 'node:fs/promises';
 import { closePool, getClient } from '../db/connection.js';
 import { applyArchiveImport, runArchiveImport } from '../modules/content-library/sources/archive/import.js';
-import { heldShas, readArchiveSettings } from '../modules/content-library/sources/archive/settings.js';
+import { configuredArchiveTargets, heldShas, readArchiveSettings } from '../modules/content-library/sources/archive/settings.js';
 
 async function readOnly<T>(read: (db: PoolClient) => Promise<T>) {
   const db = await getClient();
@@ -38,13 +38,15 @@ async function main() {
     }
     throw new Error('设置里自动发布是关闭的；先在系统设置「文档归档」里打开，或者只做预演');
   }
-  const held = await readOnly((db) => heldShas(db, settings));
+  const allHeld = new Set<string>();
   const report = [];
-  for (const domain of ['98wiki', '99wiki'] as const) {
+  for (const [domain, workspaceSlug] of configuredArchiveTargets(settings)) {
+    const held = await readOnly((db) => heldShas(db, settings, domain));
+    for (const sha of held) allHeld.add(sha);
     const options = {
       domain,
       held,
-      workspaceSlug: settings.workspaces[domain],
+      workspaceSlug,
       secretReasons: settings.secretReasons,
       minSignalTier: settings.autoPublish.minSignalTier,
     };
@@ -63,7 +65,7 @@ async function main() {
     apply: !!values.apply,
     settingsRevision: revision,
     minSignalTier: settings.autoPublish.minSignalTier,
-    held: held.size,
+    held: allHeld.size,
     domains: report.map(({ items: _items, ...rest }) => rest),
   };
   if (values.out) await writeFile(values.out, JSON.stringify({ ...summary, domains: report }, null, 2) + '\n', { mode: 0o600 });

@@ -9,11 +9,12 @@ import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { PoolClient } from 'pg';
+import type { ArchiveDomain } from './document.js';
 import { resolveArchiveTools } from '../../../../config/archiveToolchain.js';
 
 export type ArchiveChannel = 'feishu' | 'wechat' | 'projects';
 export interface Candidate {
-  domain: '98wiki' | '99wiki';
+  domain: ArchiveDomain;
   channel: ArchiveChannel;
   /** 相对来源目录（<库>/<来源>/）的路径 */
   path: string;
@@ -28,13 +29,16 @@ export const EXTENSIONS = new Set(['.md', '.txt', '.docx', '.pptx', '.pdf']);
 const SKIP_NAMES = /^(INDEX|README|CONTEXT|AGENTS)$/i;
 const SKIP_DIRS = new Set(['.git', '.obsidian', 'node_modules', 'dist', 'backups', '_drafts']);
 export const MAX_FILE_BYTES = 104857600;
-/** vm46 采集的五个来源；98wiki 没有 wechat */
+/** 原件同步的来源；98wiki 保留两通道，其余来源各有三个通道。 */
 export const ROOTS: ReadonlyArray<{ domain: Candidate['domain']; channel: ArchiveChannel }> = [
   { domain: '99wiki', channel: 'feishu' },
   { domain: '99wiki', channel: 'wechat' },
   { domain: '99wiki', channel: 'projects' },
   { domain: '98wiki', channel: 'feishu' },
   { domain: '98wiki', channel: 'projects' },
+  { domain: 'public-affairs', channel: 'feishu' },
+  { domain: 'public-affairs', channel: 'wechat' },
+  { domain: 'public-affairs', channel: 'projects' },
 ];
 
 /** vm46 walk() 的过滤规则：辅助文件、跳过目录、不支持的扩展名、索引类文件名 */
@@ -117,9 +121,9 @@ export function inferBodyDate(body: string, now = new Date()): string | null {
   return null;
 }
 
-/** vm46 的 source_path：99wiki 相对 99wiki/，98wiki 相对工作区根（带 98wiki/ 前缀） */
+/** 保留历史 source_path 格式；新来源以独立目录前缀记录。 */
 export function sourcePath(c: Pick<Candidate, 'domain' | 'channel' | 'path'>): string {
-  return c.domain === '99wiki' ? `${c.channel}/${c.path}` : `98wiki/${c.channel}/${c.path}`;
+  return c.domain === '99wiki' ? `${c.channel}/${c.path}` : `${c.domain}/${c.channel}/${c.path}`;
 }
 
 export function documentMetadata(c: Pick<Candidate, 'domain' | 'channel' | 'path'>, raw: string, now = new Date()) {

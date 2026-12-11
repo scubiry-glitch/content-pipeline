@@ -5,9 +5,9 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { buildViewMeta } from '../../../kernel/contracts/index.js';
 
+import { archivePaths } from './archiveProfiles.js';
+
 const exec = promisify(execFile);
-const root = path.join(homedir(), 'feishu-workspace/Weekly/会议档案');
-const stateDir = path.join(homedir(), 'Library/Application Support/content-pipeline/meeting-archive-watch');
 export type LocalArchiveState = { available: false; error: string } | {
   available: true; files: number; pending: number; retrying: number;
   baseline: number; accepted: number; reused: number; meetingIds: string[]; updatedAt: string | null;
@@ -31,7 +31,7 @@ c.close()
 
 export async function readLocalArchive(slug = 'default'): Promise<LocalArchiveState> {
   try {
-    const { stdout } = await exec('/usr/bin/python3', ['-c', probe, slug === '99wiki' ? stateDir + '-99wiki' : stateDir, slug === '99wiki' ? path.join(homedir(), 'feishu-workspace/Weekly/99wiki/会议档案') : root], { timeout: 8000, maxBuffer: 1024 * 1024 });
+    const { stdout } = await exec('/usr/bin/python3', ['-c', probe, archivePaths(slug).stateDirectory, archivePaths(slug).directory], { timeout: 8000, maxBuffer: 1024 * 1024 });
     return JSON.parse(stdout) as LocalArchiveState;
   } catch {
     return { available: false, error: '无法读取本机监听清单，请检查目录、初始化状态和读取权限。' };
@@ -40,7 +40,7 @@ export async function readLocalArchive(slug = 'default'): Promise<LocalArchiveSt
 
 export async function readArchiveWatcher(slug = 'default') {
   try {
-    const { stdout } = await exec('launchctl', ['list', 'com.contentpipeline.meeting-archive-watch' + (slug === '99wiki' ? '-99wiki' : '')], { timeout: 5000 });
+    const { stdout } = await exec('launchctl', ['list', archivePaths(slug).label], { timeout: 5000 });
     const exit = stdout.match(/"LastExitStatus"\s*=\s*(-?\d+);/);
     return { loaded: true, running: /"PID"\s*=/.test(stdout), lastExitStatus: exit ? Number(exit[1]) : null };
   } catch {
@@ -73,8 +73,8 @@ export async function buildArchiveOverview(db: Queryable, workspaceId: string, l
   return {
     generatedAt: new Date().toISOString(), workspaceId,
     bridge: { state: 'unconfigured', message: '尚未配置归档镜像到 Weekly／会议档案的自动转存。', upstreamUrl: '/kb/runs' },
-    directory: slug === '99wiki' ? path.join(homedir(), 'feishu-workspace/Weekly/99wiki/会议档案') : root,
-    upstream: { server: 'vm46', sourceDirectory: '/root/.openclaw/workspace/' + (slug === '99wiki' ? '99wiki' : '98wiki') + '/feishu/', mirrorDirectory: path.join(homedir(), 'Archives/content-pipeline', slug === '99wiki' ? '99wiki' : '98wiki', 'feishu') },
+    directory: archivePaths(slug).directory,
+    upstream: { server: 'vm46', sourceDirectory: '/root/.openclaw/workspace/' + archivePaths(slug).domain + '/feishu/', mirrorDirectory: path.join(homedir(), 'Archives/content-pipeline', archivePaths(slug).domain, 'feishu') },
     intervalSeconds: 60, local: safeLocal,
     counts, trackedMeetings: meetings.length, meetings: meetings.slice(0, 20),
     meta: buildViewMeta([], { forceDegraded: true }),
@@ -86,7 +86,9 @@ export async function readMeetingBridge(slug: string) {
     const file = path.join(homedir(), 'Library/Application Support/content-pipeline/meeting-archive-bridge/last-run.json');
     const receipt = JSON.parse(await readFile(file, 'utf8'));
     if (receipt.apply !== true) throw new Error('not applied');
-    const counts: Record<string, number> = receipt.counts?.[slug === '99wiki' ? '99wiki' : '98wiki'] ?? {};
+    const domain = archivePaths(slug).domain;
+    if (!Object.hasOwn(receipt.counts ?? {}, domain)) throw new Error('source not scanned');
+    const counts: Record<string, number> = receipt.counts[domain];
     return { state: counts.read_error ? 'partial' : 'configured', message: (counts.read_error ? '部分原件读取失败，请检查转存回执。最近运行 ' : '已接通原件转存。最近运行 ') + receipt.at, upstreamUrl: '/kb/runs', at: receipt.at, counts };
   } catch {
     return { state: 'unconfigured', message: '尚无自动转存成功回执，请检查原件转存任务。', upstreamUrl: '/kb/runs' };

@@ -3,7 +3,7 @@ import { extname } from 'node:path';
 import type { DocumentPoint } from '../../documents/extract.js';
 import type { IngestedDocument } from '../../documents/store.js';
 
-export const archiveWorkspaces = { '98wiki': 'default', '99wiki': '99wiki' } as const;
+export const archiveWorkspaces = { '98wiki': 'default', '99wiki': '99wiki', 'public-affairs': 'public-affairs' } as const;
 export type ArchiveDomain = keyof typeof archiveWorkspaces;
 
 export interface ArchiveRecord {

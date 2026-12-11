@@ -41,6 +41,13 @@ describe('archive settings (ADR-006 P6.2)', () => {
     expect(() => archiveSettingsSchema.parse({ ...base, enrichment: { ...base.enrichment, dailyAt: '25:00' } })).toThrow();
   });
 
+  it('accepts a separately mapped public-affairs source without changing legacy mappings', () => {
+    const settings = archiveSettingsSchema.parse({ ...base, workspaces: { ...base.workspaces, 'public-affairs': 'public-team' } });
+    expect(settings.workspaces['public-affairs']).toBe('public-team');
+    expect(settings.workspaces['98wiki']).toBe('default');
+    expect(archiveSettingsSchema.parse(base).workspaces).not.toHaveProperty('public-affairs');
+  });
+
   it('rejects a mapping to a workspace that does not exist', async () => {
     const { db } = fakeDb([[/FROM workspaces/, () => ({ rows: [{ slug: 'default' }] })]]);
     await expect(saveArchiveSettings(db, base, 1, 'u1')).rejects.toMatchObject({ status: 400 });
@@ -60,13 +67,29 @@ describe('archive settings (ADR-006 P6.2)', () => {
   it('holds come from the manual list, plus meeting duplicates only when the switch is on', async () => {
     const meeting = 'b'.repeat(64);
     const { db } = fakeDb([
-      [/slug='default'/, () => ({ rows: [{ id: 'ws' }] })],
+      [/SELECT id FROM workspaces WHERE slug=\$1/, () => ({ rows: [{ id: 'ws' }] })],
       [/set_config/, () => ({ rows: [] })],
       [/WITH meetings/, () => ({ rows: [{ sha256: meeting }] })],
     ]);
     const off = archiveSettingsSchema.parse(base);
     expect([...(await heldShas(db, off))]).toEqual(['a'.repeat(64)]);
     expect([...(await heldShas(db, { ...off, autoHoldMeetingFiles: true }))].sort()).toEqual(['a'.repeat(64), meeting]);
+  });
+
+  it('automatic meeting holds only use the requested source and its target workspace', async () => {
+    const settings = archiveSettingsSchema.parse({ ...base, autoHoldMeetingFiles: true,
+      workspaces: { ...base.workspaces, 'public-affairs': 'public-team' } });
+    const targets: unknown[] = [];
+    const { db } = fakeDb([
+      [/SELECT id FROM workspaces WHERE slug=\$1/, (p) => {
+        targets.push(p[0]);
+        return { rows: [{ id: p[0] }] };
+      }],
+      [/set_config/, () => ({ rows: [] })],
+      [/WITH meetings/, (p) => ({ rows: p[1] === '98wiki' ? [{ sha256: 'b'.repeat(64) }] : [] })],
+    ]);
+    expect([...(await heldShas(db, settings, 'public-affairs'))]).toEqual(['a'.repeat(64)]);
+    expect(targets).toEqual(['public-team']);
   });
 
   it('secret reasons from settings decide which confidential files become secret', () => {

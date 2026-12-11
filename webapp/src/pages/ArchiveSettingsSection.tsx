@@ -84,7 +84,7 @@ export function ArchiveSettingsSection() {
       {!view && !error && <p className="setting-desc">加载中...</p>}
       {view && draft && (
         <>
-          {(['98wiki', '99wiki'] as const).map((domain) => (
+          {(['98wiki', '99wiki', ...(draft.workspaces['public-affairs'] ? ['public-affairs' as const] : [])] as const).map((domain) => (
             <div className="setting-item" key={domain}>
               <div className="setting-info">
                 <label className="setting-label" htmlFor={`archive-ws-${domain}`}>{domain} 进入工作区</label>

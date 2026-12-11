@@ -12,9 +12,9 @@ import subprocess
 import sys
 import unicodedata
 
-DOMAINS = ('98wiki', '99wiki')
+DOMAINS = ('98wiki', '99wiki', 'public-affairs')
 # 与 vm46 archive-ingest.mjs 的 ROOTS 一致（ADR-006 P6.1）；98wiki 没有 wechat
-CHANNELS = {'98wiki': ('feishu', 'projects'), '99wiki': ('feishu', 'wechat', 'projects')}
+CHANNELS = {'98wiki': ('feishu', 'projects'), '99wiki': ('feishu', 'wechat', 'projects'), 'public-affairs': ('feishu', 'wechat', 'projects')}
 # feishu 来源保持原行为（同步全部普通文件）；新增来源照 vm46 walk() 只收文档
 DOC_EXTENSIONS = ('.md', '.txt', '.docx', '.pptx', '.pdf')
 SKIP_DIRS = {'.git', '.obsidian', 'node_modules', 'dist', 'backups', '_drafts'}

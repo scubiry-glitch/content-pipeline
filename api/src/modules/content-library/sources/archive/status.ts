@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { PoolClient } from 'pg';
-import type { ArchiveSettings } from './settings.js';
+import { configuredArchiveTargets, type ArchiveSettings } from './settings.js';
 
 const run = promisify(execFile);
 
@@ -143,8 +143,7 @@ export async function readArchiveDb(db: PoolClient, settings: ArchiveSettings) {
 
   // 发布：每个目的工作区最近一次 archive_import（表有 RLS，逐个工作区设上下文读）
   const publish = [];
-  for (const domain of ['98wiki', '99wiki'] as const) {
-    const slug = settings.workspaces[domain];
+  for (const [domain, slug] of configuredArchiveTargets(settings)) {
     const ws = (await db.query<{ id: string }>('SELECT id FROM workspaces WHERE slug = $1', [slug])).rows[0];
     if (!ws) {
       publish.push({ domain, workspace: slug, workspaceExists: false, lastRun: null, unpublished: null, pendingRefresh: null });
@@ -165,7 +164,7 @@ export async function readArchiveDb(db: PoolClient, settings: ArchiveSettings) {
            count(*) FILTER (WHERE i.raw_id IS NOT NULL AND i.source_updated_at < r.updated_at)::int AS pending_refresh
          FROM archive_raw_records r
          LEFT JOIN content_archive_imports i ON i.workspace_id = $1 AND i.raw_id = r.id
-         WHERE r.source_domain = $2 AND r.extraction_status = 'success'`,
+         WHERE (r.source_domain = $2 OR ($2='public-affairs' AND EXISTS (SELECT 1 FROM archive_raw_record_paths p WHERE p.raw_record_id=r.id AND p.source_domain=$2))) AND r.extraction_status = 'success'`,
         [ws.id, domain, settings.holds.map((h) => h.sha256)],
       )
     ).rows[0];

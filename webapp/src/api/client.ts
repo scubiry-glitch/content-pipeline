@@ -1743,7 +1743,7 @@ export const llmConfigApi = {
 
 // ADR-006 P6.2：文档归档设置（全局，仅超级管理员）
 export interface ArchiveSettings {
-  workspaces: { '98wiki': string; '99wiki': string };
+  workspaces: { '98wiki': string; '99wiki': string; 'public-affairs'?: string };
   secretReasons: string[];
   autoPublish: { enabled: boolean; minSignalTier: 'low' | 'medium' | 'high' };
   autoHoldMeetingFiles: boolean;

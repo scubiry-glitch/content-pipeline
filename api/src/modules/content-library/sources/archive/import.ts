@@ -96,6 +96,11 @@ export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
   const minRank = options.minSignalTier ? TIER_RANK[options.minSignalTier] : 0;
   const useLedger = hasLedger && !!workspaceId;
   const join = useLedger ? 'LEFT JOIN content_archive_imports i ON i.workspace_id=$5 AND i.raw_id=r.id' : '';
+  // A globally deduplicated raw object can also arrive through this source's own path.
+  const aliases = domain === 'public-affairs'
+    ? 'LEFT JOIN LATERAL (SELECT source_path,source_channel FROM archive_raw_record_paths p WHERE p.raw_record_id=r.id AND p.source_domain=$1 ORDER BY source_path LIMIT 1) origin ON true' : '';
+  const origin = domain === 'public-affairs' ? 'coalesce(origin.source_channel,r.source_channel) AS source_channel,coalesce(origin.source_path,r.source_path) AS source_path' : 'r.source_channel,r.source_path';
+  const sourceFilter = domain === 'public-affairs' ? '(r.source_domain=$1 OR origin.source_path IS NOT NULL)' : 'r.source_domain=$1';
   const changed = useLedger ? 'AND (i.raw_id IS NULL OR i.source_updated_at < r.updated_at)' : '';
   let since: string | null = null;
   let afterId: string | null = null;
@@ -104,11 +109,11 @@ export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
     if (useLedger) params.push(workspaceId);
     const batch = await db.query<ArchiveRecord & { previous: boolean }>(`
       SELECT r.id,r.sha256,r.text_sha256,r.title,r.original_filename,r.extracted_text,r.source_domain,
-        r.source_channel,r.source_path,r.document_id,r.document_date::text,r.signal_score,r.signal_tier,
+        ${origin},r.document_id,r.document_date::text,r.signal_score,r.signal_tier,
         r.confidential,r.confidentiality_reasons,r.document_enrichment,r.updated_at::text,
         ${useLedger ? '(i.raw_id IS NOT NULL)' : 'false'} AS previous
-      FROM archive_raw_records r ${join}
-      WHERE r.source_domain=$1 AND r.extraction_status='success' ${changed}
+      FROM archive_raw_records r ${join} ${aliases}
+      WHERE ${sourceFilter} AND r.extraction_status='success' ${changed}
         AND ($2::timestamptz IS NULL OR (r.updated_at,r.id)>($2::timestamptz,$3::uuid))
       ORDER BY r.updated_at,r.id LIMIT $4`, params);
     if (!batch.rows.length) break;
@@ -128,7 +133,7 @@ export async function runArchiveImport(db: PoolClient, options: ImportOptions) {
       }
       let doc: ReturnType<typeof archiveDocument>;
       try {
-        doc = archiveDocument(row, options.secretReasons);
+        doc = archiveDocument({ ...row, source_domain: domain }, options.secretReasons);
       } catch (err) {
         fingerprint.update('failed');
         stats.failed++;

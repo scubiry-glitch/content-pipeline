@@ -56,6 +56,19 @@ class ArchiveSyncTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sync_domain(target, '98wiki', rows, str(source) + '/', 'wechat')
 
+    def test_public_affairs_is_separate_and_incremental(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp, 'source')
+            source.mkdir()
+            (source/'会议.md').write_text('synthetic archive fixture')
+            target = Path(tmp, 'mini')
+            rows = inventory(source)
+            self.assertEqual(sync_domain(target, 'public-affairs', rows, str(source)+'/', 'feishu')['published'], 1)
+            self.assertEqual(sync_domain(target, 'public-affairs', rows, str(source)+'/', 'feishu')['published'], 0)
+            self.assertFalse((target/'98wiki/feishu/会议.md').exists())
+            with sqlite3.connect(target/'.state/catalog.sqlite3') as db:
+                self.assertEqual(db.execute('SELECT DISTINCT domain FROM originals').fetchall(), [('public-affairs',)])
+
     def test_old_catalog_without_channel_is_migrated_as_feishu(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp)

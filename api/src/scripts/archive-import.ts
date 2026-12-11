@@ -48,9 +48,9 @@ async function main() {
   });
   const capture = values['capture-holds'];
   const source = values.source;
-  if (capture ? !values.holds || !!source || values.apply : source !== '98wiki' && source !== '99wiki') {
+  if (capture ? !values.holds || !!source || values.apply : source !== '98wiki' && source !== '99wiki' && source !== 'public-affairs') {
     throw new Error(
-      '用法: --capture-holds --holds <新文件> 或 --source 98wiki|99wiki [--holds <已确认的文件>] [--apply]',
+      '用法: --capture-holds --holds <新文件> 或 --source 98wiki|99wiki|public-affairs [--holds <已确认的文件>] [--apply]',
     );
   }
   const holdsFile = values.holds;
@@ -69,11 +69,12 @@ async function main() {
     return;
   }
   const { settings } = await readArchive(readArchiveSettings);
-  const domain = source as '98wiki' | '99wiki';
+  const domain = source as '98wiki' | '99wiki' | 'public-affairs';
+  if (!settings.workspaces[domain]) throw Error('请先配置此归档来源的目的工作区');
   const options = {
     domain,
     apply: !!values.apply,
-    held: holdsFile ? await readHoldsFile(holdsFile) : await readArchive((db) => heldShas(db, settings)),
+    held: holdsFile ? await readHoldsFile(holdsFile) : await readArchive((db) => heldShas(db, settings, domain)),
     workspaceSlug: settings.workspaces[domain],
     secretReasons: settings.secretReasons,
   };

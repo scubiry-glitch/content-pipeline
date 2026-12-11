@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ROOTS,
   dedupLatestVersions,
   documentMetadata,
   inferBodyDate,
@@ -72,4 +73,11 @@ describe('本机文档抽取：照搬 vm46 archive-ingest 的规则', () => {
   it('清洗：去掉 NUL 与控制字符，保留换行和制表符', () => {
     expect(sanitizeText('a\u0000b\u0007c\n\td\u0085')).toBe('a b c\n\td ');
   });
+});
+
+it('public-affairs has independent channels and version deduplication', () => {
+  expect(ROOTS.filter(r => r.domain === 'public-affairs').map(r => r.channel)).toEqual(['feishu', 'wechat', 'projects']);
+  expect(sourcePath({ domain: 'public-affairs', channel: 'feishu', path: '会议.md' })).toBe('public-affairs/feishu/会议.md');
+  const items = dedupLatestVersions([cand('20261211_会议.md', 1), cand('20261211_会议.md', 2, { domain: 'public-affairs' })]);
+  expect(items).toHaveLength(2);
 });
