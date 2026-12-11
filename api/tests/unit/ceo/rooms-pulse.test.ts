@@ -2,7 +2,7 @@
  * CEO 六房间实时脉冲总览（/api/v1/ceo/rooms/pulse）
  */
 import { describe, it, expect } from 'vitest';
-import { FLAGSHIP_ROOM_SPECS, extractRoomPulse, getRoomsPulse, pickPriorityRoom, roomAgendaKey } from '../../../src/modules/ceo/rooms/pulse.js';
+import { FLAGSHIP_ROOM_SPECS, STALE_DAYS, extractRoomPulse, getRoomsPulse, pickPriorityRoom, roomAgendaKey } from '../../../src/modules/ceo/rooms/pulse.js';
 import { pickHardestRoomChallenge, roomPulseGridElements } from '../../../src/modules/ceo/planning/feishuPush.js';
 
 describe('rooms/pulse', () => {
@@ -35,7 +35,7 @@ describe('rooms/pulse', () => {
       payload: {
         headline: '91% 病根在会上',
         questions: [{ q: '为何不定死线？', finding: 'no_due' }],
-        findings: [{ severity: 'high' }, { severity: 'medium' }],
+        findings: [{ severity: 'high', evidence: [{ meetingId: 'm1' }] }, { severity: 'medium' }],
       },
     }, 0.45);
     expect(t).toMatchObject({ topQuestion: '为何不定死线？', findingCount: 2, highSeverityCount: 1 });
@@ -111,7 +111,7 @@ describe('rooms/pulse', () => {
     const item = (room: string, o: Record<string, unknown>) => ({
       room, axis: room, featureName: room, rowId: `row-${room}`, headline: `${room} 结论`, topQuestion: null,
       findingCount: 1, highSeverityCount: 0, generatedAt: '2026-12-10T00:00:00Z', degraded: false,
-      prismScore: 0.5, loadFailed: false, ...o,
+      prismScore: 0.5, loadFailed: false, stale: false, unevidencedHighCount: 0, ...o,
     });
     const pulseOf = (items: any[], done: string[] = []) => ({
       rooms: Object.fromEntries(items.map((i) => [i.room, i])) as any,
@@ -155,8 +155,8 @@ describe('rooms/pulse', () => {
       const db: any = {
         query: async (sql: string) => {
           if (sql.includes('FROM ceo_prisms')) return { rows: [{ alignment: 0.2, board_score: 0.9, coord: 0.9, team: 0.9, ext: 0.9, self: 0.9 }] };
-          if (sql.includes('FROM ceo_say_do_audits')) return { rows: [{ id: 'c1', payload: { headline: '罗盘', findings: [{ severity: 'medium' }] } }] };
-          if (sql.includes('FROM ceo_tower_delay_shapes')) return { rows: [{ id: 't1', payload: { headline: '塔台', findings: [{ severity: 'high' }] } }] };
+          if (sql.includes('FROM ceo_say_do_audits')) return { rows: [{ id: 'c1', generated_at: new Date(), payload: { headline: '罗盘', findings: [{ severity: 'medium' }] } }] };
+          if (sql.includes('FROM ceo_tower_delay_shapes')) return { rows: [{ id: 't1', generated_at: new Date(), payload: { headline: '塔台', findings: [{ severity: 'high', evidence: [{ meetingId: 'm1' }] }] } }] };
           return { rows: [] };
         },
       };
@@ -164,6 +164,67 @@ describe('rooms/pulse', () => {
       // 旧首页按棱镜分最低会选罗盘（0.2），旧飞书按 high 数会选塔台：现在两边一致
       expect(res.priorityRoom).toBe('tower');
       expect(pickHardestRoomChallenge(res)?.room).toBe(res.priorityRoom);
+    });
+  });
+
+  describe('G-H3 · 入口门禁：证据与年龄', () => {
+    const spec = FLAGSHIP_ROOM_SPECS.find((x) => x.room === 'war-room')!;
+    const now = new Date('2026-12-11T00:00:00Z');
+    const daysAgo = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
+
+    it('没有证据的 high 不计入 highSeverityCount，单独计 unevidencedHighCount', () => {
+      const r = extractRoomPulse(spec, { id: 'r', generated_at: daysAgo(1), payload: { headline: 'h', findings: [
+        { severity: 'high', evidence: [{ meetingId: 'm1' }] },
+        { severity: 'high', evidence: [] },
+        { severity: 'high' },
+      ] } }, 0.5, false, now);
+      expect(r.highSeverityCount).toBe(1);
+      expect(r.unevidencedHighCount).toBe(2);
+    });
+
+    it(`超过 ${STALE_DAYS} 天或没有生成时间的结论标 stale；模型降级单独标 degraded`, () => {
+      expect(STALE_DAYS).toBe(14);
+      const fresh = extractRoomPulse(spec, { id: 'r', generated_at: daysAgo(3), payload: { headline: 'h', degraded: true } }, null, false, now);
+      expect(fresh).toMatchObject({ stale: false, degraded: true });
+      const old = extractRoomPulse(spec, { id: 'r', generated_at: daysAgo(20), payload: { headline: 'h' } }, null, false, now);
+      expect(old).toMatchObject({ stale: true, degraded: false });
+      const unknown = extractRoomPulse(spec, { id: 'r', payload: { headline: 'h' } }, null, false, now);
+      expect(unknown.stale).toBe(true);
+      const none = extractRoomPulse(spec, null, null, false, now);
+      expect(none.stale).toBe(false);
+    });
+
+    it('陈旧的结论不进"今日先看"', () => {
+      const base = { axis: 'x', featureName: 'x', topQuestion: null, findingCount: 1, degraded: false, prismScore: 0.5, loadFailed: false, unevidencedHighCount: 0, generatedAt: null };
+      const p: any = { rooms: {
+        tower: { ...base, room: 'tower', rowId: 't', headline: '塔台', highSeverityCount: 5, stale: true },
+        compass: { ...base, room: 'compass', rowId: 'c', headline: '罗盘', highSeverityCount: 0, stale: false },
+      } };
+      expect(pickPriorityRoom(p)?.room).toBe('compass');
+      p.rooms.compass.stale = true;
+      expect(pickPriorityRoom(p)).toBeNull();
+    });
+
+    it('飞书六格：模型降级写"模型降级"，超龄写"已陈旧"，不再互相冒充', () => {
+      const rooms: any = {};
+      for (const sp of FLAGSHIP_ROOM_SPECS) rooms[sp.room] = extractRoomPulse(sp, null, null, false, now);
+      rooms['war-room'] = extractRoomPulse(spec, { id: 'a', generated_at: daysAgo(2), payload: { headline: '降级的结论', degraded: true } }, null, false, now);
+      rooms.tower = extractRoomPulse(FLAGSHIP_ROOM_SPECS.find((x) => x.room === 'tower')!, { id: 'b', generated_at: daysAgo(30), payload: { headline: '很旧的结论' } }, null, false, now);
+      const tiles: string[] = [];
+      const collect = (x: any): void => {
+        if (Array.isArray(x)) x.forEach(collect);
+        else if (x && typeof x === 'object') {
+          if (typeof x.content === 'string') tiles.push(x.content);
+          Object.values(x).forEach(collect);
+        }
+      };
+      collect(roomPulseGridElements(rooms, now));
+      const war = tiles.find((t) => t.includes('降级的结论'))!;
+      const tower = tiles.find((t) => t.includes('很旧的结论'))!;
+      expect(war).toContain('模型降级');
+      expect(war).not.toContain('陈旧');
+      expect(tower).toContain('已陈旧（30 天前）');
+      expect(tower).not.toContain('模型降级');
     });
   });
 });

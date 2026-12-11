@@ -31,7 +31,12 @@ export interface RoomPulseItem {
   findingCount: number;
   highSeverityCount: number;
   generatedAt: string | null;
+  /** 模型生成降级（只有规则层结论）。与"陈旧"无关 */
   degraded: boolean;
+  /** 结论超过 STALE_DAYS 天未更新，或没有生成时间：不进"今日先看"与晨间卡 */
+  stale: boolean;
+  /** 没有任何证据的 high：不计入 highSeverityCount（审计 §12 H-4 / D-H3） */
+  unevidencedHighCount: number;
   prismScore: number | null;
   /** 结果表查询失败（区别于"尚未生成"：rowId 为空且 loadFailed=false 才是真的没有） */
   loadFailed: boolean;
@@ -66,7 +71,7 @@ export function roomAgendaKey(rowId: string): string {
 
 /**
  * "今日先看"：首页与飞书晨间卡的唯一推荐口径（审计 §12 H-1 / D-H1）。
- * 候选：有结论、读取成功、未在规划台办结。
+ * 候选：有结论、读取成功、未陈旧、未在规划台办结（high 数只含有证据的条目）。
  * 排序：high 数多者优先 → 棱镜分低者优先（无分排后）→ 发现数多者优先。
  */
 export function pickPriorityRoom(
@@ -75,7 +80,7 @@ export function pickPriorityRoom(
   const done = new Set(pulse.doneSourceKeys ?? []);
   const prism = (i: RoomPulseItem) => (i.prismScore == null ? Number.POSITIVE_INFINITY : i.prismScore);
   const candidates = Object.values(pulse.rooms)
-    .filter((i): i is RoomPulseItem => Boolean(i?.headline && i.rowId && !i.loadFailed && !done.has(roomAgendaKey(i.rowId))))
+    .filter((i): i is RoomPulseItem => Boolean(i?.headline && i.rowId && !i.loadFailed && !i.stale && !done.has(roomAgendaKey(i.rowId))))
     .sort((a, b) =>
       b.highSeverityCount - a.highSeverityCount
       || prism(a) - prism(b)
@@ -83,12 +88,18 @@ export function pickPriorityRoom(
   return candidates[0] ?? null;
 }
 
+/** 结论超过这么多天未更新即视为陈旧（与规划台"近 14 天已办结"回看窗口一致，D-H2） */
+export const STALE_DAYS = 14;
+
+const hasEvidence = (f: any) => Array.isArray(f?.evidence) && f.evidence.length > 0;
+
 /** 纯函数：从任意一个标志 AI 表的最新行抽出统一脉冲摘要 */
 export function extractRoomPulse(
   spec: (typeof FLAGSHIP_ROOM_SPECS)[number],
   row: { id?: string; generated_at?: string | Date; payload?: any } | null,
   prismScore: number | null,
   loadFailed = false,
+  now: Date = new Date(),
 ): RoomPulseItem {
   const p = row?.payload ?? null;
   const questions = Array.isArray(p?.questions) ? p.questions : [];
@@ -103,12 +114,19 @@ export function extractRoomPulse(
     : Array.isArray(p?.observations)
       ? p.observations
       : [];
-  const highSeverityCount = findings.filter((f: any) => f?.severity === 'high').length;
+  const highs = findings.filter((f: any) => f?.severity === 'high');
+  const highSeverityCount = highs.filter(hasEvidence).length;
+  const unevidencedHighCount = highs.length - highSeverityCount;
   const generatedAt = p?.generatedAt
     ? String(p.generatedAt)
     : row?.generated_at
       ? new Date(row.generated_at).toISOString()
       : null;
+  const generatedMs = generatedAt ? Date.parse(generatedAt) : NaN;
+  // 有结果行却说不出生成时间：按陈旧处理，宁可不推也不把年龄不明的结论当今天的事
+  const stale = row
+    ? !Number.isFinite(generatedMs) || now.getTime() - generatedMs > STALE_DAYS * 86_400_000
+    : false;
 
   return {
     room: spec.room,
@@ -121,6 +139,8 @@ export function extractRoomPulse(
     highSeverityCount,
     generatedAt,
     degraded: Boolean(p?.degraded),
+    stale,
+    unevidencedHighCount,
     prismScore,
     loadFailed,
   };
@@ -205,7 +225,7 @@ export async function getRoomsPulse(
 
   const rooms = {} as Record<RoomId, RoomPulseItem>;
   FLAGSHIP_ROOM_SPECS.forEach((spec, idx) => {
-    rooms[spec.room] = extractRoomPulse(spec, latestRows[idx].row, prismByKey[spec.prismKey] ?? null, latestRows[idx].failed);
+    rooms[spec.room] = extractRoomPulse(spec, latestRows[idx].row, prismByKey[spec.prismKey] ?? null, latestRows[idx].failed, now);
   });
 
   if (workspaceId) {

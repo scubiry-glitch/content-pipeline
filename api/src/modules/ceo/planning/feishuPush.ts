@@ -181,7 +181,9 @@ export function roomPulseGridElements(
     const meta: string[] = [];
     if (item.highSeverityCount > 0) meta.push(`high×${item.highSeverityCount}`);
     const age = pulseAgeLabel(item.generatedAt, now);
-    meta.push(item.degraded ? '数据已陈旧' : (age ?? '无数据'));
+    // degraded = 模型降级（只有规则层结论），stale = 超过 STALE_DAYS 天未更新；两者不得互相冒充（审计 §12 H-5）
+    if (item.degraded) meta.push('模型降级');
+    meta.push(item.stale ? `已陈旧${age ? `（${age}）` : ''}` : (age ?? '无数据'));
     return `${label}　**${score}**\n${pulse}\n${meta.join(' · ')}`;
   }).filter((t): t is string => t !== null);
   if (tiles.length === 0) return [];

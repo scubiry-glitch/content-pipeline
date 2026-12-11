@@ -4,7 +4,7 @@ import { PRISM_ROOMS, findRoomBySlug, type PrismRoom } from './shared/PrismRegis
 import { WorkspaceObjectives } from './shared/WorkspaceObjectives';
 import { RoomVisual } from './shared/RoomVisual';
 import { useCeoDirty, CeoDirtyBadge } from './shared/CeoDirtyBar';
-import { PULSE_SOURCE_LABEL, agendaState, fetchRoomsPulse, priorityRoom, prismPoints, type RoomsPulse } from './shared/roomPulse';
+import { PULSE_SOURCE_LABEL, STALE_DAYS, ageDays, agendaState, fetchRoomsPulse, priorityRoom, prismPoints, type RoomsPulse } from './shared/roomPulse';
 import { AgendaButton } from './rooms/_shared/RoomHeroShared';
 import type { CeoDirtyItem } from '../../api/ceoDirty';
 import './ceoHome.css';
@@ -108,6 +108,9 @@ export function CEOHomePane() {
       <span>今日先看 <b>{findRoomBySlug(priority.room)?.label}</b></span>
       <strong>{priority.topQuestion || priority.headline}</strong><span aria-hidden="true">→</span>
     </Link>}
+    {pulse && !error && !priority && Object.values(pulse.rooms).some(r => r?.headline) && <p className="ceo-priority-none">
+      今天没有需要先看的房间：现有结论都已办结、超过 {STALE_DAYS} 天未更新，或读取失败。
+    </p>}
     <div className="ceo-home-grid">
       {PRISM_ROOMS.map(room => <RoomCard key={room.id} room={room} pulse={pulse} dirty={items}
         prismFailed={Boolean(pulse?.failedSources?.includes('prisms'))}
@@ -146,7 +149,10 @@ function RoomCard({ room, pulse, dirty, prismFailed, onSaved }: { room: PrismRoo
       <div>
         {item?.headline && <span>{item.findingCount} 条发现{item.highSeverityCount > 0 && ` · ${item.highSeverityCount} 项高风险`}</span>}
         <CeoDirtyBadge room={room.slug} items={dirty} />
-        {item?.generatedAt && <time dateTime={item.generatedAt}>{new Date(item.generatedAt).toLocaleDateString('zh-CN', {month:'numeric', day:'numeric'})} 更新</time>}
+        {item?.degraded && <span title="模型生成失败，只保留了规则层结论">模型降级</span>}
+        {item?.headline && item.stale
+          ? <span className="ceo-stale">{ageDays(item.generatedAt) == null ? '更新时间不明' : `已 ${ageDays(item.generatedAt)} 天未更新`}</span>
+          : item?.generatedAt && <time dateTime={item.generatedAt}>{new Date(item.generatedAt).toLocaleDateString('zh-CN', {month:'numeric', day:'numeric'})} 更新</time>}
       </div>
       {item && pulse && <AgendaButton key={item.rowId} item={item} state={agendaState(pulse, item.rowId)} onSaved={onSaved} />}
     </div>

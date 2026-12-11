@@ -13,6 +13,20 @@ export interface RoomPulseItem {
   prismScore: number | null;
   /** 结果表读取失败（不是"尚未生成"） */
   loadFailed?: boolean;
+  /** 模型生成降级（只有规则层结论） */
+  degraded?: boolean;
+  /** 超过 STALE_DAYS（14）天未更新或没有生成时间：不进"今日先看" */
+  stale?: boolean;
+  /** 没有证据的 high，已从 highSeverityCount 中剔除 */
+  unevidencedHighCount?: number;
+}
+
+/** 与 api rooms/pulse.ts STALE_DAYS 一致 */
+export const STALE_DAYS = 14;
+
+export function ageDays(iso: string | null | undefined, now = Date.now()): number | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 86_400_000)) : null;
 }
 
 export type PulseSource = 'prisms' | 'planning' | 'runs';

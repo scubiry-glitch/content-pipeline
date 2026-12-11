@@ -11,6 +11,8 @@
 .ceo-priority { display: flex; align-items: baseline; gap: 12px; background: #222026; border-inline-start: 3px solid #d9b88e; padding: 14px 18px; margin-bottom: 20px; }
 .ceo-priority span { flex-shrink: 0; color: #dfc5a1; font-size: 12px; }
 .ceo-priority span b { margin-inline-start: 5px; }
+.ceo-priority-none { margin: 0 0 20px; padding: 12px 18px; border-inline-start: 3px solid #5d5a63; color: #a8a3ad; font-size: 13px; }
+.ceo-stale { color: #e0876a; }
 .ceo-priority strong { flex: 1; font-weight: 500; line-height: 1.6; font-size: 14px; }
 .ceo-home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .ceo-home-card { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; min-width: 0; padding: 18px; border: 1px solid color-mix(in srgb, var(--room-tone) 32%, transparent); border-radius: 8px; }
