@@ -371,3 +371,80 @@ export function buildCommitmentFlow(commitments: DelayCommitment[], today: strin
   if (events >= FLOW_MIN_EVENTS) return { unit: 'week', buckets: weekly };
   return { unit: 'month', buckets: flowFor(commitments, today, 'month', count) };
 }
+
+// ─── 漏斗按会议月份拆开（ADR-006 P6.15）───
+// 每条承诺只落进一个去向（互斥、加总 = 该月总数），按「卡在哪一级」归类：
+// 已办结（不论有没有截止日）→ 没落到具名责任人 → 有人但没截止日 → 有截止日已逾期 → 有截止日未逾期（宽限内或未到期）。
+
+export interface FunnelCohort {
+  /** YYYY-MM-01；'earlier' = 更早或会议日期缺失 */
+  month: string;
+  total: number;
+  done: number;
+  unowned: number;
+  noDue: number;
+  late: number;
+  open: number;
+}
+
+export function buildFunnelCohorts(commitments: DelayCommitment[], today: string, months = 6): FunnelCohort[] {
+  const starts = bucketStarts(today, 'month', months);
+  const empty = (month: string): FunnelCohort => ({ month, total: 0, done: 0, unowned: 0, noDue: 0, late: 0, open: 0 });
+  const slots = new Map<string, FunnelCohort>([['earlier', empty('earlier')], ...starts.map((m) => [m, empty(m)] as const)]);
+  const nowMs = Date.parse(`${today.slice(0, 10)}T12:00:00Z`);
+  for (const c of commitments) {
+    const mk = c.meetingDate ? monthOf(c.meetingDate) : null;
+    const slot = (mk && slots.get(mk)) || slots.get('earlier')!;
+    slot.total += 1;
+    if (c.status === 'done' || c.status === 'completed') slot.done += 1;
+    else if (c.unowned || isSpeakerPlaceholder(c.ownerName)) slot.unowned += 1;
+    else if (!c.dueAt) slot.noDue += 1;
+    else if (c.slipped || c.status === 'late' || isOverdue(c.dueAt, nowMs)) slot.late += 1;
+    else slot.open += 1;
+  }
+  const earlier = slots.get('earlier')!;
+  slots.delete('earlier');
+  return earlier.total > 0 ? [earlier, ...slots.values()] : [...slots.values()];
+}
+
+// ─── 承诺日历（ADR-006 P6.15，承诺进出改成「星期 × 周」热力图，接近原节奏视图的样子但只用日期）───
+// 每天：会上新增几条；截止日落在这天的几条，其中已办结 / 已逾期。默认近 26 周（周一起，到本周日）。
+
+export interface CommitmentCalendarDay {
+  date: string;
+  created: number;
+  due: number;
+  dueDone: number;
+  dueLate: number;
+}
+
+export interface CommitmentCalendar {
+  start: string;
+  today: string;
+  days: CommitmentCalendarDay[];
+}
+
+export function buildCommitmentCalendar(commitments: DelayCommitment[], today: string, weeks = 26): CommitmentCalendar {
+  const monday = mondayOf(today) ?? today.slice(0, 10);
+  const startMs = Date.parse(`${monday}T00:00:00Z`) - (weeks - 1) * 7 * DAY;
+  const days = Array.from({ length: weeks * 7 }, (_, i) => ({
+    date: new Date(startMs + i * DAY).toISOString().slice(0, 10),
+    created: 0,
+    due: 0,
+    dueDone: 0,
+    dueLate: 0,
+  }));
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const nowMs = Date.parse(`${today.slice(0, 10)}T12:00:00Z`);
+  for (const c of commitments) {
+    const cd = c.meetingDate ? byDate.get(c.meetingDate.slice(0, 10)) : undefined;
+    if (cd) cd.created += 1;
+    const dd = c.dueAt ? byDate.get(c.dueAt.slice(0, 10)) : undefined;
+    if (dd) {
+      dd.due += 1;
+      if (c.status === 'done' || c.status === 'completed') dd.dueDone += 1;
+      else if (c.slipped || c.status === 'late' || isOverdue(c.dueAt, nowMs)) dd.dueLate += 1;
+    }
+  }
+  return { start: days[0].date, today: today.slice(0, 10), days };
+}

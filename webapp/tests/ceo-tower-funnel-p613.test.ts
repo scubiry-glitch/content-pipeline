@@ -7,7 +7,8 @@ import { flowSummary } from '../src/apps/ceo/rooms/Tower/CommitmentFlow';
 describe('承诺漏斗卡点', () => {
   it('留存率最低的一级是卡点', () => {
     expect(funnelBottleneck({ total: 1933, named: 1123, namedDue: 201, namedDueDone: 1, namedDueLate: 175, doneAll: 9 }))
-      .toBe('卡在「办结」：有人有截止日的 201 条里只办结了 1 条，175 条已逾期');
+      // P6.15：全账本办结不到 5% 视为没人登记，「办结」不当卡点
+      .toBe('卡在「定截止日」：落到人的 1123 条里只有 201 条（18%）定了截止日；定了截止日的 201 条里已逾期 175 条。');
     expect(funnelBottleneck({ total: 100, named: 20, namedDue: 18, namedDueDone: 15, namedDueLate: 1, doneAll: 15 }))
       .toMatch(/^卡在「落到人」/);
     expect(funnelBottleneck({ total: 100, named: 90, namedDue: 9, namedDueDone: 8, namedDueLate: 0, doneAll: 8 }))

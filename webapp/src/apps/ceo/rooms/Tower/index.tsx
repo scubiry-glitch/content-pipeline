@@ -204,7 +204,7 @@ export function Tower() {
           )}
 
           {/* P6.13：原「节奏视图」7×24 热力图按钟点画，但会议与截止日只有日期 → 换成承诺进出 */}
-          <Block num={`${mark.rhythms} commitment flow`} title="承诺进出 · 在消化还是越堆越多" meta="会上新增 vs 到期（办结 / 逾期）· 只用日期" spanFull>
+          <Block num={`${mark.rhythms} commitment flow`} title="承诺进出 · 在消化还是越堆越多" meta="星期 × 周日历 · 近 26 周 · 会上新增 vs 到期（办结 / 逾期）· 只用日期" spanFull>
             <CommitmentFlow />
           </Block>
 
