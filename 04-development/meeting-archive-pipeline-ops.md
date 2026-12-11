@@ -85,6 +85,8 @@ public-affairs → ~/feishu-workspace/Weekly/public-affairs/会议档案
 
 ## 公共事务线来源接入
 
+初始化或核验其他工作区时，使用项目 [workspace-archive-setup skill](../skills/workspace-archive-setup/SKILL.md)，包含只读预检和分阶段验收步骤。
+
 用户指定使用 43（`43.156.49.59`）的独立 `public-affairs` 目录。2026-12-11 悉尼 19:17 已在用户批准后合入本机 main 并启用三个通道及独立会议监听。现有工作区的数据不搬入这里。
 
 | 用途 | 43 原件目录 | 本机镜像 |
