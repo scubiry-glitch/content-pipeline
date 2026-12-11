@@ -12,6 +12,7 @@
 import type { CeoEngineDeps } from '../../types.js';
 import { computeForwardPct } from './aggregator.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
+import { overdueWhere } from '../tower/ledger.js';
 
 interface ScopeFilter {
   scopeIds?: string[];
@@ -236,17 +237,26 @@ export async function listBriefs(
 export async function listPromises(
   deps: CeoEngineDeps,
   workspaceId: string | null,
-  filter: { briefId?: string; scopeIds?: string[] },
-): Promise<{ items: any[]; total: number; truncated: boolean; directorOwned: number }> {
+  /**
+   * focus='board'（P6.12）：只要该向董事会交代的——董事承担的，或已逾期的（与塔台同一判定：
+   * 有截止日、过了 7 天宽限、未办结/作废）。其余承诺去塔台的承诺看板看，这里不再铺满全账本。
+   */
+  filter: { briefId?: string; scopeIds?: string[]; focus?: 'board' },
+): Promise<{ items: any[]; total: number; truncated: boolean; directorOwned: number; ledgerTotal?: number }> {
   const ids = scopeIdsParam(filter.scopeIds);
   const items: any[] = [];
   let total = 0;
   let directorOwned = 0;
+  let ledgerTotal: number | undefined;
 
   const directorMatch = `EXISTS (
             SELECT 1 FROM ceo_directors d
              WHERE d.workspace_id = c.workspace_id
                AND d.name = c.owner_name)`;
+  const overdueMatch = `(COALESCE(c.state, '') NOT IN ('done','cancelled') AND ${overdueWhere('c')})`;
+  const focusClause = filter.focus === 'board' ? `AND (${directorMatch} OR ${overdueMatch})` : '';
+  // focus 模式下逾期的按最近滑掉的排前（去年就滑掉的旧账排后）
+  const focusOrder = filter.focus === 'board' ? 'c.due_at DESC NULLS LAST, ' : '';
 
   try {
     const mn = await deps.db.query(
@@ -256,25 +266,37 @@ export async function listPromises(
               'mn' AS source,
               p.id::text AS person_id, p.role AS person_role,
               ${directorMatch} AS owner_is_director,
+              ${overdueMatch} AS overdue,
               COUNT(*) OVER ()::int AS window_total,
               COUNT(*) FILTER (WHERE ${directorMatch}) OVER ()::int AS director_owned_total
          FROM v_commitment_ledger c
          LEFT JOIN mn_people p ON c.person_id = p.id
         WHERE ($1::uuid[] IS NULL OR c.scope_ids && $1::uuid[])
           AND ${wsFilterClause(2, 'c.workspace_id')}
-        ORDER BY owner_is_director DESC, c.due_at NULLS LAST
+          ${focusClause}
+        ORDER BY owner_is_director DESC, ${focusOrder}c.due_at NULLS LAST
         LIMIT 50`,
       [ids, workspaceId],
     );
     items.push(...mn.rows);
     total = mn.rows.length > 0 ? Number(mn.rows[0].window_total ?? mn.rows.length) : 0;
     directorOwned = mn.rows.length > 0 ? Number(mn.rows[0].director_owned_total ?? 0) : 0;
+    if (filter.focus === 'board') {
+      // 全账本条数：面板底部「其余 N 条在塔台」用
+      const all = await deps.db.query(
+        `SELECT COUNT(*)::int AS n FROM v_commitment_ledger c
+          WHERE ($1::uuid[] IS NULL OR c.scope_ids && $1::uuid[])
+            AND ${wsFilterClause(2, 'c.workspace_id')}`,
+        [ids, workspaceId],
+      );
+      ledgerTotal = Number(all.rows[0]?.n ?? 0);
+    }
   } catch {
     /* mn schema 不可用时跳过 */
   }
 
   // total 是 LIMIT 前的真实条数；items.length 只是本页
-  return { items, total, truncated: items.length < total, directorOwned };
+  return { items, total, truncated: items.length < total, directorOwned, ...(ledgerTotal !== undefined ? { ledgerTotal } : {}) };
 }
 
 export async function listRebuttals(

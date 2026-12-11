@@ -84,6 +84,8 @@ export interface ConsistencyEvidence {
   title: string;
   date: string;
   note?: string;
+  /** P6.12：口径差异里这条来源属于哪一边（之前说 / 现在），前端「口径 vs 现实」时间线用 */
+  side?: 'said' | 'reality';
 }
 
 /**
@@ -308,14 +310,14 @@ export function buildSourceCatalog(facts: ConsistencyFacts): ConsistencySourceCa
 export function mismatchFindings(mismatches: ConsistencyMismatch[], catalog: ConsistencySourceCatalog): ConsistencyFinding[] {
   const out: ConsistencyFinding[] = [];
   const seen = new Set<string>();
-  const resolve = (codes: string[] | undefined, side: string) =>
+  const resolve = (codes: string[] | undefined, note: string, side: 'said' | 'reality') =>
     (codes ?? [])
       .map((c) => catalog.byCode.get(c))
       .filter((e): e is ConsistencyEvidence => !!e)
-      .map((e) => ({ ...e, note: side }));
+      .map((e) => ({ ...e, note, side }));
   for (const m of mismatches) {
-    const said = resolve(m.saidSources, `之前说：${m.saidBefore.slice(0, 50)}`);
-    const now = resolve(m.realitySources, `现在：${m.realityNow.slice(0, 50)}`);
+    const said = resolve(m.saidSources, `之前说：${m.saidBefore.slice(0, 50)}`, 'said');
+    const now = resolve(m.realitySources, `现在：${m.realityNow.slice(0, 50)}`, 'reality');
     if (said.length === 0 && now.length === 0) continue;
     const evidence: ConsistencyEvidence[] = [];
     const ids = new Set<string>();
