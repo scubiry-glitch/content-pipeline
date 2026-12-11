@@ -9,7 +9,7 @@ import { meetingNotesApi } from '../../../../webapp/src/api/meetingNotes.js';
 
 describe('new meeting upload to analysis queue', () => {
   const app = Fastify();
-  const source = { id: 'source', kind: 'upload', config: {} };
+  const source = { id: 'source', kind: 'upload', config: {} as Record<string, unknown>, workspaceId: 'workspace-99wiki' };
   const enqueue = vi.fn();
   const engine = { parseMeeting: vi.fn().mockResolvedValue({ ok: true }), runEngine: { enqueue } };
   const service = {
@@ -70,6 +70,16 @@ describe('new meeting upload to analysis queue', () => {
     expect(custom.import.assetIds).toEqual(['meeting.txt']);
     expect(custom.runs).toEqual([]);
     expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries the configured archive worker and source workspace into enqueue', async () => {
+    source.config = { defaults: { workerHint: 'laptop-worker' } };
+    try {
+      await meetingNotesApi.uploadMeetingTask(new File(['继续跟进会议事项。'], 'archive.txt'), 'staged');
+      expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({
+        mode: 'staged', workspaceId: 'workspace-99wiki', metadata: { workerHint: 'laptop-worker' },
+      }));
+    } finally { source.config = {}; }
   });
 
   it('opens the canonical meeting when deduplication skips generation', async () => {
