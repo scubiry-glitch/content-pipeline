@@ -235,7 +235,8 @@ export const L3_CONTEXT_BY_AXIS: Record<string, L3Kind[]> = {
   'boardroom-promises':    ['decisions', 'questions'],
   'situation-signal':      ['risks', 'entities'],
   'situation-rubric':      ['risks', 'entities'],
-  'balcony-prompt':        ['reliability'],
+  // P6.16：办结几乎没人登记，守约率不可信；阳台反思不再拿它评判人（曾把本人列进「交办对象」）
+  'balcony-prompt':        [],
   'war-room-spark':        ['decisions', 'assumptions'],
   'war-room-formation':    ['reliability', 'decisions'],
   'ceo-decisions-capture': ['decisions', 'assumptions'],

@@ -225,7 +225,7 @@ const SOCRATIC_SYSTEM = `你是 CEO 夜深人静时的苏格拉底式反思镜�
 2. 只提出恰好 3 个苏格拉底式问题（questions，严格 3 条，不多不少）：
    - label：简短维度标签（如「反复重提」「沉默的时刻」「上周的回答」「背在身上的承诺」）
    - question：一个直击本质的问题（≤65 字），只问不答，绝不给建议或鸡汤
-   - anchor：引用的具体事实/数字/会议名/重提次数（≤60 字，严禁编造）
+   - anchor：引用的具体事实/数字/会议名/重提次数（≤60 字，严禁编造）；用中文自然语言写，严禁出现输入里的英文字段名（如 selfPromiseProgress、anomalyScore、raised、kept、ongoing、meetingsSpoken）
    - meetingId：如有对应会议 ID 则填入，无则省略
 3. 严格遵守统计口径（违反会被自动拒收）：
    - speech.meetingsSpoken 是「近 windowDays 天里有发言记录的会议场次」，必须写「在 X 场会上有发言」，严禁写成「说了 X 次话」或「发言 X 次」。

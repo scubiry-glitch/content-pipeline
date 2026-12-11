@@ -267,6 +267,9 @@ export function parseThreeQuestionsLlm(text: string): ThreeQuestionsLlmParsed | 
  * 确定性口径校验（对标罗盘漂移告警硬证据校验）：
  * 确保标题、问题与锚点里的数字和统计口径一致，不把"场次"说成"说话次数"，不把未维护的历史承诺当成近 30 天未兑现量。
  */
+/** 输入 JSON 里的英文字段名 / 状态值，不应出现在给 CEO 看的文字里（P6.16） */
+export const FIELD_NAME_RE = /\b(?:selfPromiseProgress|previousReflections|selfCommitments|reRaisedQuestions|meetingsSpoken|anomalyScore|anomaly|timesRaised|raised|statusUnmaintained|windowDays|kept|ongoing|broken)\b/i;
+
 export function validateThreeQuestionsOutput(
   parsed: ThreeQuestionsLlmParsed,
   facts: ThreeQuestionsFacts,
@@ -284,6 +287,12 @@ export function validateThreeQuestionsOutput(
 
   for (const seg of segments) {
     const t = seg.text;
+
+    // 0. P6.16：不许把输入的英文字段名原样抄进给 CEO 看的文字
+    const leaked = t.match(FIELD_NAME_RE);
+    if (leaked) {
+      errors.push(`${seg.where} 出现字段名「${leaked[0]}」：请用中文说法（如「近 4 周自我承诺」「异常分」「重提 N 次」）`);
+    }
 
     // 1. 禁止把"在 N 场会上有发言"写成"说了 N 次话"或"发言 N 次"
     if (/(说了|开口|讲了)\s*\d+\s*次话?/.test(t) || /发言\s*\d+\s*次/.test(t)) {
