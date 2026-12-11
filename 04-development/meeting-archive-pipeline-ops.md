@@ -26,6 +26,7 @@ vm46 的 98wiki / 99wiki 归档来源
 
 - 同步脚本为 `~/Library/Application Support/content-pipeline/feishu-archive/sync.py`，仓库版本在 `onekeydeploy/feishu-archive/sync.py`。
 - 服务器为 vm46，98wiki 飞书来源根目录为 `/root/.openclaw/workspace/98wiki/feishu/`，包含 `周报与会议原始资料/` 子目录。
+- 99wiki 同样参与每 15 分钟同步，来源包括 `/root/.openclaw/workspace/99wiki/feishu/`、`wechat/` 和 `projects/`，本机对应 `~/Archives/content-pipeline/99wiki/`。导入会议前仍需明确会议目录及对应工作区。
 - 本机镜像为 `~/Archives/content-pipeline/98wiki/feishu/`，同步清单为 `~/Archives/content-pipeline/.state/catalog.sqlite3`。
 - 会议监听目录为 `~/feishu-workspace/Weekly/会议档案`。当前没有从上述镜像批量自动转存的任务。
 
