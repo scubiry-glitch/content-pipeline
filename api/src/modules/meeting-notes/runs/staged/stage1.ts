@@ -26,7 +26,13 @@ import {
 // ---------- schema ----------
 
 const RefSchema = z.object({ name: z.string(), refId: z.string().nullable() });
-const Base = { localId: z.string().min(1), anchorTurns: z.array(z.number().int().nonnegative()).min(1), quote: z.string().nullable().optional(), topics: z.array(z.string()).optional() };
+// origin / summaryQuote / summaryConflict 由纪要对账（G6.2）在 Stage 4 之后写入，LLM 输出经 normalizeItem 不会带上
+const SummaryMark = {
+  origin: z.literal('summary').optional(),
+  summaryQuote: z.string().optional(),
+  summaryConflict: z.object({ quote: z.string(), note: z.string() }).optional(),
+};
+const Base = { localId: z.string().min(1), anchorTurns: z.array(z.number().int().nonnegative()).min(1), quote: z.string().nullable().optional(), topics: z.array(z.string()).optional(), ...SummaryMark };
 
 const DecisionSchema = z.object({ ...Base, title: z.string().min(1), rationale: z.string().nullable().optional(), proposer: RefSchema.nullable().optional(), confidence: z.number().min(0).max(1).nullable().optional() });
 const CommitmentSchema = z.object({ ...Base, text: z.string().min(1), owner: RefSchema.nullable(), due: z.string().nullable().optional() });

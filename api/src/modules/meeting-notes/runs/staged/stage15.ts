@@ -139,6 +139,21 @@ const PREFIX_TYPE: Record<string, string> = {
   R: NODE_SPECS.risks.nodeType,
 };
 
+interface SummaryMarked {
+  origin?: 'summary';
+  summaryQuote?: string;
+  summaryConflict?: { quote: string; note: string };
+}
+
+/** 承诺证据：逐字稿原话（有 turn），纪要补充 / 纪要矛盾各一条（source 区分） */
+export function commitmentEvidence(c: SummaryMarked & { anchorTurns: number[]; quote?: string | null }): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  if (c.quote) out.push({ turn: c.anchorTurns[0], quote: c.quote });
+  if (c.origin === 'summary' && c.summaryQuote) out.push({ source: 'summary', quote: c.summaryQuote });
+  if (c.summaryConflict) out.push({ source: 'summary_conflict', quote: c.summaryConflict.quote, note: c.summaryConflict.note });
+  return out;
+}
+
 export interface PersistResult {
   nodes: { decisions: number; commitments: number; assumptions: number; openQuestions: number; risks: number; claims: number; stances: number; agendaItems: number };
   retracted: number;
@@ -164,6 +179,11 @@ export async function persistStagedSkeleton(
   const sk = args.resolved.skeleton;
   const meta = (localId: string, extra: Record<string, unknown> = {}) =>
     JSON.stringify({ stage: promptVersion, runId, localId, ...extra });
+  // 纪要对账（G6.2）：纪要补充的节点标 origin，说法矛盾记 summaryConflict
+  const summaryMeta = (n: SummaryMarked) => ({
+    ...(n.origin ? { origin: n.origin, summaryQuote: n.summaryQuote ?? null } : {}),
+    ...(n.summaryConflict ? { summaryConflict: n.summaryConflict } : {}),
+  });
   const ids = new Map<string, { type: string; id: string }>();
   const nodes = { decisions: 0, commitments: 0, assumptions: 0, openQuestions: 0, risks: 0, claims: 0, stances: 0, agendaItems: 0 };
   let retracted = 0;
@@ -178,7 +198,7 @@ export async function persistStagedSkeleton(
            (meeting_id, title, proposer_person_id, proposer_raw_name, based_on_ids, confidence, is_current, rationale, metadata, source)
          VALUES ($1::uuid, $2, $3::uuid, $4, $5::uuid[], $6, $7, $8, $9::jsonb, $10)`,
         [meetingId, d.title.slice(0, 500), d.proposer?.personId ?? null, d.proposer?.name || null, [],
-          d.confidence ?? 0.6, true, d.rationale ?? null, meta(d.localId, { quote: d.quote ?? null }), STAGED_SOURCE],
+          d.confidence ?? 0.6, true, d.rationale ?? null, meta(d.localId, { quote: d.quote ?? null, ...summaryMeta(d) }), STAGED_SOURCE],
         d.title, d.anchorTurns, { assignId: true },
       );
       if (id) ids.set(d.localId, { type: PREFIX_TYPE.D, id });
@@ -207,7 +227,7 @@ export async function persistStagedSkeleton(
            (meeting_id, person_id, raw_name, text, due_at, state, progress, evidence_refs, source_turn, source)
          VALUES ($1::uuid, $2::uuid, $3, $4, $5::timestamptz, $6, $7, $8::jsonb, $9, $10)`,
         [meetingId, c.owner?.personId ?? null, c.owner?.name || null, c.text, resolvedDue, 'on_track', 0,
-          JSON.stringify(c.quote ? [{ turn: c.anchorTurns[0], quote: c.quote }] : []), c.anchorTurns[0] ?? null, STAGED_SOURCE],
+          JSON.stringify(commitmentEvidence(c)), c.anchorTurns[0] ?? null, STAGED_SOURCE],
         c.text, c.anchorTurns, { assignId: true },
       );
       if (id) ids.set(c.localId, { type: PREFIX_TYPE.C, id });
@@ -228,7 +248,7 @@ export async function persistStagedSkeleton(
         `INSERT INTO mn_assumptions
            (meeting_id, text, evidence_grade, verification_state, underpins_decision_ids, confidence, metadata, source)
          VALUES ($1::uuid, $2, $3, $4, $5::uuid[], $6, $7::jsonb, $8)`,
-        [meetingId, a.text, a.evidenceGrade, 'unverified', underpins, 0.6, meta(a.localId, { quote: a.quote ?? null }), STAGED_SOURCE],
+        [meetingId, a.text, a.evidenceGrade, 'unverified', underpins, 0.6, meta(a.localId, { quote: a.quote ?? null, ...summaryMeta(a) }), STAGED_SOURCE],
         a.text, a.anchorTurns, { assignId: true },
       );
       if (id) ids.set(a.localId, { type: PREFIX_TYPE.A, id });
@@ -248,7 +268,7 @@ export async function persistStagedSkeleton(
          VALUES ($1, $2, $3, $4, $5::uuid, $5::uuid, $6::uuid, $7, $8::jsonb, $9,
                  (SELECT workspace_id FROM assets WHERE id = $5::text))`,
         [q.text, q.category, q.owner?.personId ? 'assigned' : 'open', 1, meetingId,
-          q.owner?.personId ?? null, q.owner?.name || null, meta(q.localId, { quote: q.quote ?? null }), STAGED_SOURCE],
+          q.owner?.personId ?? null, q.owner?.name || null, meta(q.localId, { quote: q.quote ?? null, ...summaryMeta(q) }), STAGED_SOURCE],
         q.text, q.anchorTurns, { assignId: true },
       );
       if (id) ids.set(q.localId, { type: PREFIX_TYPE.Q, id });
@@ -269,6 +289,7 @@ export async function persistStagedSkeleton(
         [r.text, r.severity, 1, SEVERITY_HEAT[r.severity] ?? 2, 'flat', false,
           meta(r.localId, {
             quote: r.quote ?? null,
+            ...summaryMeta(r),
             firstRaisedMeetingId: meetingId,
             meetingIds: [meetingId],
             about: r.about.map((x) => ({ name: x.name, entityId: x.entityId })),
@@ -380,10 +401,10 @@ async function persistAgenda(
   for (const k of sk.claims) {
     const id = randomUUID();
     await db.query(
-      `INSERT INTO mn_claims (id, meeting_id, workspace_id, text, speaker_person_id, speaker_raw_name, anchor_turns, quote, source, run_id, prompt_version)
-       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7::int[], $8, $9, $10::uuid, $11)`,
-      [id, meetingId, workspaceId, k.text, k.speaker?.personId ?? null, k.speaker?.name || null, k.anchorTurns, k.quote ?? null,
-        STAGED_SOURCE, runId, promptVersion],
+      `INSERT INTO mn_claims (id, meeting_id, workspace_id, text, speaker_person_id, speaker_raw_name, anchor_turns, quote, source, run_id, prompt_version, origin)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7::int[], $8, $9, $10::uuid, $11, $12)`,
+      [id, meetingId, workspaceId, k.text, k.speaker?.personId ?? null, k.speaker?.name || null, k.anchorTurns,
+        k.quote ?? k.summaryQuote ?? null, STAGED_SOURCE, runId, promptVersion, k.origin ?? null],
     );
     nodeIds.set(k.localId, id);
     nodes.claims += 1;

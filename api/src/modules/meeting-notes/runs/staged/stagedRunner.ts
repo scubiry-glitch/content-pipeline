@@ -24,6 +24,8 @@ import { replayAfterBackfill, type ReplaySummary } from './stage2Replay.js';
 import { runStage1, type Stage1Result } from './stage1.js';
 import { resolveIdentities, persistStagedSkeleton, type PersistResult } from './stage15.js';
 import { runStage4, type Stage4Result, type QualityReport } from './stage4.js';
+import { applySummaryReconcile, findSummarySibling, reconcileSummary } from './summaryReconcile.js';
+import { summaryReconcileEnabled } from '../../../../config/stagedFlags.js';
 import { recallCandidates } from './stage2Recall.js';
 import { runStage2, type Stage2Result } from './stage2.js';
 import { runStage3, type Stage3Result } from './stage3.js';
@@ -170,6 +172,33 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
     `staged · Stage 4 完成：引文命中 ${q.matched}/${q.checked}，丢弃节点 ${stage4.report.dropped.nodes} / ` +
       `字段 ${stage4.report.dropped.fields} / 关系 ${stage4.report.dropped.relations}`,
   );
+
+  // ── 纪要对账（G6.2）：同一场会另有会后纪要时，补漏 + 标矛盾 ──────
+  if (summaryReconcileEnabled()) {
+    try {
+      const summary = await findSummarySibling(deps.db, ctx.meetingId, stage0.stats.chars);
+      if (summary) {
+        await ctx.writeStep('dec', 0.12, `staged · 纪要对账：${summary.title.slice(0, 40)}`);
+        const rec = await reconcileSummary(deps, { title: String(asset.title ?? ''), skeleton: stage4.skeleton, summary: summary.content });
+        const applied = rec.error ? null : applySummaryReconcile(stage4.skeleton, rec);
+        await mergeStagedMetadata(deps, ctx.runId, {
+          summaryReconcile: {
+            summaryMeetingId: summary.id,
+            promptVersion: rec.promptVersion,
+            covered: rec.covered.length,
+            added: applied?.added ?? null,
+            newAgendaItems: applied?.newAgendaItems ?? 0,
+            conflicts: applied?.conflicts ?? 0,
+            issues: rec.issues.slice(0, 20),
+            error: rec.error,
+          },
+        });
+      }
+    } catch (e) {
+      // 纪要对账失败不影响本次 run，只记在 metadata
+      await mergeStagedMetadata(deps, ctx.runId, { summaryReconcile: { error: (e as Error).message } });
+    }
+  }
 
   // ── Stage 1.5 身份解析 + 落库 ────────────────────────────
   await ctx.writeStep('dec', 0.15, 'staged · Stage 1.5 身份解析 + 落库');
