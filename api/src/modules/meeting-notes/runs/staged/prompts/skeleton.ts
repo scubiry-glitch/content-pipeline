@@ -8,7 +8,7 @@
 
 import type { Stage0Result } from '../stage0.js';
 
-export const SKELETON_PROMPT_VERSION = 'stage1@v2';
+export const SKELETON_PROMPT_VERSION = 'stage1@v3';
 
 /** Stage 1 允许输出的 L1 关系（ADR §4.4） */
 export const SKELETON_L1_RELS = [
@@ -20,12 +20,13 @@ export function buildSkeletonSystemPrompt(): string {
 
 ## 输出格式（只输出 JSON，不要解释）
 {
-  "decisions":     [{"localId":"D1","title":"拍板的结论（≤60字，保留数字/范围/对象）","rationale":"理由，可空","proposer":{"name":"提出人","refId":"P:01 或 null"},"confidence":0.0-1.0,"anchorTurns":[12,13],"quote":"逐字引文"}],
-  "commitments":   [{"localId":"C1","text":"谁要做什么","owner":{"name":"负责人","refId":"P:02 或 null"},"due":"YYYY-MM-DD 或 null","anchorTurns":[20],"quote":"逐字引文"}],
-  "assumptions":   [{"localId":"A1","text":"决策依赖的前提假设","evidenceGrade":"A|B|C|D","anchorTurns":[8],"quote":"逐字引文"}],
-  "openQuestions": [{"localId":"Q1","text":"被提出但本场没有解决的问题","category":"strategic|analytical|governance|operational","owner":{"name":"","refId":null},"anchorTurns":[30],"quote":"逐字引文"}],
-  "risks":         [{"localId":"R1","text":"具体到业务场景的风险","severity":"low|med|high|critical","anchorTurns":[41],"quote":"逐字引文","about":[{"name":"主体名","refId":"E:01 或 null"}]}],
-  "claims":        [{"localId":"K1","text":"有信息量的事实陈述 / 数据","speaker":{"name":"","refId":null},"anchorTurns":[5],"quote":"逐字引文"}],
+  "agendaItems":   [{"localId":"T1","title":"议程项：本段讨论的事情（名词短语，≤16字）","anchorTurns":[3,12],"quote":"逐字引文"}],
+  "decisions":     [{"localId":"D1","topics":["T1"],"title":"拍板的结论（≤60字，保留数字/范围/对象）","rationale":"理由，可空","proposer":{"name":"提出人","refId":"P:01 或 null"},"confidence":0.0-1.0,"anchorTurns":[12,13],"quote":"逐字引文"}],
+  "commitments":   [{"localId":"C1","topics":["T1"],"text":"谁要做什么","owner":{"name":"负责人","refId":"P:02 或 null"},"due":"YYYY-MM-DD 或 null","anchorTurns":[20],"quote":"逐字引文"}],
+  "assumptions":   [{"localId":"A1","topics":["T1"],"text":"决策依赖的前提假设","evidenceGrade":"A|B|C|D","anchorTurns":[8],"quote":"逐字引文"}],
+  "openQuestions": [{"localId":"Q1","topics":["T1"],"text":"被提出但本场没有解决的问题","category":"strategic|analytical|governance|operational","owner":{"name":"","refId":null},"anchorTurns":[30],"quote":"逐字引文"}],
+  "risks":         [{"localId":"R1","topics":["T1"],"text":"具体到业务场景的风险","severity":"low|med|high|critical","anchorTurns":[41],"quote":"逐字引文","about":[{"name":"主体名","refId":"E:01 或 null"}]}],
+  "claims":        [{"localId":"K1","topics":["T1"],"text":"有信息量的事实陈述 / 数据","speaker":{"name":"","refId":null},"anchorTurns":[5],"quote":"逐字引文"}],
   "relations":     [{"src":"A1","dst":"D1","rel":"underpins","anchorTurns":[8],"quote":"逐字引文"}]
 }
 
@@ -34,7 +35,7 @@ export function buildSkeletonSystemPrompt(): string {
 2. quote 必须是对应 turn 里的原话逐字片段（≤80字），不要改写、不要拼接。
 3. 人物 / 主体：refId 只能取下方注册表里的 P:xx / E:xx；名字不在注册表里就照抄名字、refId 填 null。负责人可以是不在场的人。
    填写 openQuestions.owner 需要有明确指派或主动认领的原话和对应轮次。仅提问、被提及、被转述或说“需要有人负责”时，owner 填 null。转述的问题在 text 中标明转述。
-4. 只抽这一段里出现的内容。没有就输出空数组，不要为了凑数编造，也不要把同一件事拆成多条。
+4. 只抽这一段里出现的内容。没有就输出空数组，不要为了凑数编造，也不要把同一件事拆成多条；但一条承诺只能写一件交付物，同一负责人的多件事要拆成多条。
 5. 不要输出任何跨会议信息（例如以前提过几次、是否推翻了以前的决定、趋势），这些由系统另行计算。
 6. relations 只能用下列 rel，src/dst 填本次输出里的 localId（about 的 dst 可以是 E:xx）：
    - underpins：假设 A → 决策 D（决策依赖这个假设）
@@ -42,8 +43,17 @@ export function buildSkeletonSystemPrompt(): string {
    - blocks：问题 Q → 决策 D（问题卡住了决策）；resolves：决策 D → 问题 Q（决策解决了问题）
    - threatens：风险 R → 决策 D / 假设 A；inverse_of：风险 R ↔ 假设 A（互为反面）
    - about：任意节点 → 主体 E:xx
-7. localId 用 D1/C1/A1/Q1/R1/K1 递增编号，只在本次输出内有效。
-8. commitments 严格限定为「己方团队或联合项目组明确要交付的行动项」：第三方机构/行业/竞品的既定动向或新闻（如「银联计划年底上线某业务」「某银行正在建设某系统」）属于 claims 事实陈述，严禁抽入 commitments；若原文有明确相对日期（如「周五前」「下周」「月底」「12月10日前」），保留在 due 字段供后续换算，不要擅自丢弃。`;
+7. localId 用 T1/D1/C1/A1/Q1/R1/K1 递增编号，只在本次输出内有效。
+8. commitments 严格限定为「己方团队或联合项目组明确要交付的行动项」：第三方机构/行业/竞品的既定动向或新闻（如「银联计划年底上线某业务」「某银行正在建设某系统」）属于 claims 事实陈述，严禁抽入 commitments；若原文有明确相对日期（如「周五前」「下周」「月底」「12月10日前」），保留在 due 字段供后续换算，不要擅自丢弃。
+9. agendaItems 是「议程项」：本段**讨论的事情**，用来把决议、承诺、问题、风险、事实归到一起。
+   - 标题是名词短语，描述讨论对象，例如「支付通道与银行收单」「一期开城范围」「财法税评估」「人员编制」；
+     不要写成结论或行动项：不带负责人、日期，不用「完成 / 提交 / 出 / 推动 / 跟进」等动作开头。
+   - 粒度以「会上围绕它讨论了一阵」为准：一段通常 2–6 个；同一件事只建一个；不要为每条决议或承诺单独建议程项。
+   - 不要按节点类型或纪要章节建议程项（如「风险与依赖」「任务分工」「行动项」「待办事项」「排期」）：
+     这类章节里的每一条都按它讲的事情归到对应议程项；没有对应的，就用那件事本身命名（如「产研人力与编制」「二级域名审批」）。
+   - 每个议程项至少要有一个节点挂靠，否则不要输出。
+10. 每个节点的 topics 填它所属议程项的 localId（T1…）。行动项清单里的承诺也要按交付物归到对应议程项；
+   一条承诺确实服务多个议程项可以填多个；纯会务安排（如「日报由某人汇总」「下次会议时间」）填 []。`;
 }
 
 export function buildSkeletonUserPrompt(args: {

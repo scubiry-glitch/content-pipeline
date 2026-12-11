@@ -20,7 +20,7 @@ import {
 // ---------- schema ----------
 
 const RefSchema = z.object({ name: z.string(), refId: z.string().nullable() });
-const Base = { localId: z.string().min(1), anchorTurns: z.array(z.number().int().nonnegative()).min(1), quote: z.string().nullable().optional() };
+const Base = { localId: z.string().min(1), anchorTurns: z.array(z.number().int().nonnegative()).min(1), quote: z.string().nullable().optional(), topics: z.array(z.string()).optional() };
 
 const DecisionSchema = z.object({ ...Base, title: z.string().min(1), rationale: z.string().nullable().optional(), proposer: RefSchema.nullable().optional(), confidence: z.number().min(0).max(1).nullable().optional() });
 const CommitmentSchema = z.object({ ...Base, text: z.string().min(1), owner: RefSchema.nullable(), due: z.string().nullable().optional() });
@@ -28,6 +28,7 @@ const AssumptionSchema = z.object({ ...Base, text: z.string().min(1), evidenceGr
 const QuestionSchema = z.object({ ...Base, text: z.string().min(1), category: z.enum(['strategic', 'analytical', 'governance', 'operational']), owner: RefSchema.nullable().optional() });
 const RiskSchema = z.object({ ...Base, text: z.string().min(1), severity: z.enum(['low', 'med', 'high', 'critical']), about: z.array(RefSchema) });
 const ClaimSchema = z.object({ ...Base, text: z.string().min(1), speaker: RefSchema.nullable().optional() });
+const AgendaItemSchema = z.object({ localId: z.string().min(1), title: z.string().min(1), anchorTurns: z.array(z.number().int().nonnegative()).min(1), quote: z.string().nullable().optional() });
 const RelationSchema = z.object({ src: z.string().min(1), dst: z.string().min(1), rel: z.enum(SKELETON_L1_RELS), anchorTurns: z.array(z.number().int().nonnegative()).min(1), quote: z.string().nullable().optional() });
 
 export type SkRef = z.infer<typeof RefSchema>;
@@ -38,8 +39,11 @@ export type SkQuestion = z.infer<typeof QuestionSchema>;
 export type SkRisk = z.infer<typeof RiskSchema>;
 export type SkClaim = z.infer<typeof ClaimSchema>;
 export type SkRelation = z.infer<typeof RelationSchema>;
+export type SkAgendaItem = z.infer<typeof AgendaItemSchema>;
 
 export interface Skeleton {
+  /** stage1@v3：本场议程项（讨论的事情）；节点经 topics 字段挂靠。旧版本输出没有这一项。 */
+  agendaItems?: SkAgendaItem[];
   decisions: SkDecision[];
   commitments: SkCommitment[];
   assumptions: SkAssumption[];
@@ -54,7 +58,7 @@ export interface MergedSkeleton extends Skeleton {
 }
 
 export function emptySkeleton(): Skeleton {
-  return { decisions: [], commitments: [], assumptions: [], openQuestions: [], risks: [], claims: [], relations: [] };
+  return { agendaItems: [], decisions: [], commitments: [], assumptions: [], openQuestions: [], risks: [], claims: [], relations: [] };
 }
 
 const NODE_KINDS = [
@@ -94,6 +98,11 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim();
 }
 
+function normTopics(v: unknown): string[] {
+  const arr = Array.isArray(v) ? v : v == null ? [] : [v];
+  return Array.from(new Set(arr.map((x) => str(x).toUpperCase()).filter((x) => /^T\d+$/.test(x))));
+}
+
 function normalizeItem(kind: NodeKey, it: any, refs0: RefMap, unknownRefs: string[]): Record<string, unknown> {
   const refs = refs0;
   const nr = (v: unknown) => normRef(v, refs, unknownRefs);
@@ -101,6 +110,7 @@ function normalizeItem(kind: NodeKey, it: any, refs0: RefMap, unknownRefs: strin
     localId: str(it?.localId ?? it?.id),
     anchorTurns: extractAnchorTurns({ anchorTurns: Array.isArray(it?.anchorTurns) ? it.anchorTurns : it?.anchorTurns != null ? [it.anchorTurns] : [] }),
     quote: it?.quote != null ? str(it.quote) : null,
+    topics: normTopics(it?.topics ?? it?.topic),
   };
   switch (kind) {
     case 'decisions': {
@@ -148,6 +158,22 @@ export function parseSkeleton(raw: string, refs: RefMap): ParseSkeletonResult {
   }
   const obj = j as Record<string, unknown>;
   const sk = emptySkeleton();
+  const agenda = Array.isArray(obj.agendaItems) ? (obj.agendaItems as any[]) : [];
+  agenda.forEach((it, i) => {
+    const norm = {
+      localId: str(it?.localId ?? it?.id).toUpperCase() || `T${i + 1}`,
+      title: str(it?.title ?? it?.text),
+      anchorTurns: extractAnchorTurns({ anchorTurns: Array.isArray(it?.anchorTurns) ? it.anchorTurns : [] }),
+      quote: it?.quote != null ? str(it.quote) : null,
+    };
+    const r = AgendaItemSchema.safeParse(norm);
+    if (!r.success) {
+      issues.push(`agendaItems[${i}] 丢弃：${r.error.issues.map((x) => `${x.path.join('.')} ${x.message}`).join('; ')}`);
+      return;
+    }
+    sk.agendaItems!.push(r.data);
+  });
+  const agendaIds = new Set(sk.agendaItems!.map((t) => t.localId));
   for (const k of NODE_KINDS) {
     const arr = Array.isArray(obj[k.key]) ? (obj[k.key] as unknown[]) : [];
     arr.forEach((it, i) => {
@@ -159,7 +185,13 @@ export function parseSkeleton(raw: string, refs: RefMap): ParseSkeletonResult {
         issues.push(`${k.key}[${i}] 丢弃：${r.error.issues.map((x) => `${x.path.join('.')} ${x.message}`).join('; ')}`);
         return;
       }
-      (sk[k.key] as unknown[]).push(r.data);
+      const data = r.data as { topics?: string[] };
+      const dangling = (data.topics ?? []).filter((t) => !agendaIds.has(t));
+      if (dangling.length) {
+        data.topics = (data.topics ?? []).filter((t) => agendaIds.has(t));
+        issues.push(`${k.key}[${i}] topics ${dangling.join(',')} 不是本段议程项，已去掉`);
+      }
+      (sk[k.key] as unknown[]).push(data);
       for (const ref of unknownRefs) issues.push(`${k.key}[${i}] refId ${ref} 不在注册表，已置空`);
     });
   }
@@ -197,6 +229,27 @@ export function mergeSkeletons(parts: Skeleton[]): MergedSkeleton {
   const out: MergedSkeleton = { ...emptySkeleton(), droppedRelations: 0 };
   // (segIdx, localId) → globalId
   const idMap: Array<Map<string, string>> = parts.map(() => new Map());
+  // 议程项先合并：各段对同一件事的叫法可能略有不同，按标题相似度 + 引用 turn 重叠合并
+  const agenda: SkAgendaItem[] = (out.agendaItems = []);
+  const topicMap: Array<Map<string, string>> = parts.map(() => new Map());
+  parts.forEach((p, si) => {
+    for (const t of p.agendaItems ?? []) {
+      const hit = agenda.find((m) => {
+        const sim = textSimilarity(m.title, t.title);
+        return (overlaps(m.anchorTurns, t.anchorTurns) && sim >= 0.3) || sim >= 0.6;
+      });
+      if (hit) {
+        hit.anchorTurns = Array.from(new Set([...hit.anchorTurns, ...t.anchorTurns])).sort((a, b) => a - b);
+        topicMap[si].set(t.localId, hit.localId);
+        continue;
+      }
+      const gid = `T${String(agenda.length + 1).padStart(2, '0')}`;
+      agenda.push({ ...t, localId: gid, anchorTurns: [...t.anchorTurns] });
+      topicMap[si].set(t.localId, gid);
+    }
+  });
+  const mapTopics = (si: number, ts: string[] | undefined) =>
+    (ts ?? []).map((t) => topicMap[si].get(t)).filter((t): t is string => !!t);
   for (const k of NODE_KINDS) {
     const merged = out[k.key] as any[];
     parts.forEach((p, si) => {
@@ -208,15 +261,19 @@ export function mergeSkeletons(parts: Skeleton[]): MergedSkeleton {
         });
         if (hit) {
           hit.anchorTurns = Array.from(new Set([...hit.anchorTurns, ...n.anchorTurns])).sort((a, b) => a - b);
+          hit.topics = Array.from(new Set([...(hit.topics ?? []), ...mapTopics(si, n.topics)]));
           idMap[si].set(n.localId, hit.localId);
           continue;
         }
         const gid = `${k.prefix}${String(merged.length + 1).padStart(2, '0')}`;
-        merged.push({ ...n, localId: gid, anchorTurns: [...n.anchorTurns] });
+        merged.push({ ...n, localId: gid, anchorTurns: [...n.anchorTurns], topics: mapTopics(si, n.topics) });
         idMap[si].set(n.localId, gid);
       }
     });
   }
+  // 没有任何节点挂靠的议程项丢弃（提示词已要求，代码兜底）
+  const used = new Set(NODE_KINDS.flatMap((k) => (out[k.key] as Array<{ topics?: string[] }>).flatMap((n) => n.topics ?? [])));
+  out.agendaItems = agenda.filter((t) => used.has(t.localId));
   const relKey = new Map<string, SkRelation>();
   parts.forEach((p, si) => {
     for (const r of p.relations) {
@@ -254,6 +311,7 @@ export interface Stage1Result {
     failedSegments: number;
     nodes: number;
     relations: number;
+    agendaItems: number;
     droppedItems: number;
     droppedRelations: number;
     durationMs: number;
@@ -325,6 +383,7 @@ export async function runStage1(
       failedSegments: failed,
       nodes,
       relations: skeleton.relations.length,
+      agendaItems: skeleton.agendaItems?.length ?? 0,
       droppedItems: issues.length,
       droppedRelations: skeleton.droppedRelations,
       durationMs: Date.now() - t0,
