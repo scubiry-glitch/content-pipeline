@@ -7,6 +7,8 @@ import { useSelectedScopes } from '../../shared/ScopePicker';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { EmptyHint } from '../_shared/DataState';
 import { RunProgressPanel } from '../../shared/RunProgressPanel';
+import ReactMarkdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 const BRIEFS = '/api/v1/ceo/boardroom/briefs';
 
@@ -357,8 +359,9 @@ export function BriefPanel() {
               <div style={{ fontSize: 11.5, color: 'rgba(26,20,16,0.6)', marginBottom: 12 }}>{onePager.subtitle}</div>
             )}
             {onePager?.body_md ? (
-              <div style={{ fontSize: 13, lineHeight: 1.75, color: 'rgba(26,20,16,0.88)', whiteSpace: 'pre-wrap', maxHeight: 340, overflowY: 'auto' }}>
-                {onePager.body_md}
+              <div style={{ fontSize: 13, lineHeight: 1.7, color: 'rgba(26,20,16,0.88)', maxHeight: 340, overflowY: 'auto', overflowWrap: 'anywhere' }}>
+                {/* body_md 是模型生成的 markdown：按 GFM 渲染，不开 raw HTML */}
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={ONE_PAGER_MD}>{onePager.body_md}</ReactMarkdown>
               </div>
             ) : toc.length > 0 ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -495,3 +498,22 @@ export function BriefPanel() {
     </div>
   );
 }
+
+/** 一页纸正文的 markdown 样式：纸面上紧凑排版（标题、列表、表格、引用） */
+const ONE_PAGER_MD: Components = {
+  h1: ({ children }) => <div style={{ fontSize: 15, fontWeight: 700, margin: '12px 0 6px' }}>{children}</div>,
+  h2: ({ children }) => <div style={{ fontSize: 14, fontWeight: 700, margin: '12px 0 5px', color: '#7A5A1C' }}>{children}</div>,
+  h3: ({ children }) => <div style={{ fontSize: 13.5, fontWeight: 600, margin: '10px 0 4px' }}>{children}</div>,
+  h4: ({ children }) => <div style={{ fontSize: 13, fontWeight: 600, margin: '8px 0 4px' }}>{children}</div>,
+  p: ({ children }) => <p style={{ margin: '0 0 8px' }}>{children}</p>,
+  ul: ({ children }) => <ul style={{ margin: '0 0 8px', paddingLeft: 20 }}>{children}</ul>,
+  ol: ({ children }) => <ol style={{ margin: '0 0 8px', paddingLeft: 22 }}>{children}</ol>,
+  li: ({ children }) => <li style={{ margin: '2px 0' }}>{children}</li>,
+  blockquote: ({ children }) => <blockquote style={{ margin: '0 0 8px', padding: '2px 10px', borderLeft: '3px solid rgba(158,116,35,0.5)', color: 'rgba(26,20,16,0.7)' }}>{children}</blockquote>,
+  hr: () => <hr style={{ border: 0, borderTop: '1px solid rgba(26,20,16,0.14)', margin: '10px 0' }} />,
+  table: ({ children }) => <table style={{ borderCollapse: 'collapse', width: '100%', margin: '0 0 10px', fontSize: 12 }}>{children}</table>,
+  th: ({ children }) => <th style={{ textAlign: 'left', padding: '4px 6px', borderBottom: '1px solid rgba(26,20,16,0.25)', fontWeight: 600 }}>{children}</th>,
+  td: ({ children }) => <td style={{ padding: '4px 6px', borderBottom: '1px solid rgba(26,20,16,0.1)', verticalAlign: 'top' }}>{children}</td>,
+  code: ({ children }) => <code style={{ fontFamily: 'var(--mono)', fontSize: 11.5, background: 'rgba(26,20,16,0.06)', padding: '0 4px', borderRadius: 2 }}>{children}</code>,
+  a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer" style={{ color: '#7A5A1C' }}>{children}</a>,
+};
