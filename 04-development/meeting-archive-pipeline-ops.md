@@ -85,7 +85,7 @@ public-affairs → ~/feishu-workspace/Weekly/public-affairs/会议档案
 
 ## 公共事务线来源接入
 
-用户指定使用 43（`43.156.49.59`）的独立 `public-affairs` 目录。三个远端目录及本机空目录已建立；运行配置由下述安装器在代码合入本机 main 后启用。现有工作区的数据不搬入这里。
+用户指定使用 43（`43.156.49.59`）的独立 `public-affairs` 目录。2026-12-11 悉尼 19:17 已在用户批准后合入本机 main 并启用三个通道及独立会议监听。现有工作区的数据不搬入这里。
 
 | 用途 | 43 原件目录 | 本机镜像 |
 |---|---|---|
@@ -108,3 +108,5 @@ python3 onekeydeploy/meeting-archive/install-public-affairs.py --workspace <公�
 安装器通过版本号保护保存全局来源映射，保留其他工作区设置，并在私有 `public-affairs-setup/` 保存修改前快照。已有监听回执复用，重复安装不清空清单。安装不修改现有定时任务的周期。
 
 查看时先切换到公共事务线：会议原件流转 `/meeting/generation-center?tab=archive`，会议结果 `/meeting/library`；知识库链路 `/kb/runs`，文档 `/kb/documents`；所有已安装任务和最近回执在 `/kb/scheduler-runs`。知识库运行页的原始记录计数按首次抽取来源统计；复用其他来源抽取结果时，单看该计数不代表本工作区发布数量，应同时看发布回执。
+
+19:27 首轮真实文件核验：feishu 镜像有 2 个普通文件，其中 1 个为索引；1 份会议正文抽取成功、转存并分析写回。知识库按同工作区已有会议暂缓 1 份，未重复创建文档。启用中补齐原始缓存来源 CHECK（迁移 036），保留原有 1,997 行及其他约束；各任务恢复后退出码为 0。逐项回执在私有 `public-affairs-setup/activation-verification.json`。
