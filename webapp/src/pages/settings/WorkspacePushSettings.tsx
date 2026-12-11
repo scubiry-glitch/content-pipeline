@@ -30,7 +30,7 @@ export function WorkspacePushSettings({workspaceId,canEdit}:{workspaceId:string;
   };
   return <section aria-label="会议解析推送" style={{marginTop:24,padding:16,background:'white',border:'1px solid #e2e8f0',borderRadius:8}}>
     <h2 style={{fontSize:16,margin:'0 0 10px'}}>会议解析推送</h2>
-    <p style={{fontSize:13,color:'#64748b'}}>会议解析完成后，向本工作区配置的飞书群发送标题和详情按钮；详情按成员权限查看。</p>
+    <p style={{fontSize:13,color:'#64748b'}}>会议解析完成后，向本工作区配置的飞书群发送摘要和详情按钮。按钮打开本场会议的免登录只读分享页，持有链接即可查看。</p>
     {!view?<p>{message||'加载中…'}</p>:<>
       <form onSubmit={save} style={{display:'grid',gap:12}}>
         <label><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)} disabled={!canEdit||busy}/> 自动推送解析完成通知</label>

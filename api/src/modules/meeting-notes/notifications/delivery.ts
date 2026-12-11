@@ -3,6 +3,7 @@ import { evaluateEgressGate } from '../../../kernel/egress/index.js';
 import type { DatabaseAdapter } from '../types.js';
 import { PushError } from './settings.js';
 import { buildMeetingPush, sendFeishuPush } from './transport.js';
+import { planPushShare, publishPushShare } from './shareLink.js';
 
 export type PushTx = <T>(ws: string, run: (db: DatabaseAdapter) => Promise<T>) => Promise<T>;
 
@@ -44,14 +45,15 @@ export async function preparePush(db: DatabaseAdapter, ws: string, id?: string) 
     JOIN workspaces w ON w.id=j.workspace_id JOIN assets a ON a.workspace_id=j.workspace_id AND a.id=j.meeting_id
     JOIN mn_runs r ON r.workspace_id=j.workspace_id AND r.id=j.run_id AND r.scope_id::text=a.id
     WHERE j.workspace_id=$1 AND j.state='pending' AND ($2::uuid IS NULL OR j.id=$2)
-      AND a.is_deleted IS NOT TRUE ORDER BY j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED`,[ws,id??null])).rows[0];
+      AND a.is_deleted IS NOT TRUE ORDER BY j.created_at LIMIT 1 FOR UPDATE OF j,a SKIP LOCKED`,[ws,id??null])).rows[0];
   if(!row)return null;
   if(row.config_revision!==row.revision || (row.purpose==='automatic'&&!row.enabled) || row.run_state!=='succeeded' || !row.has_analysis){
     await db.query("UPDATE mn_workspace_push_deliveries SET state='cancelled',error_code='CONFIG_OR_SOURCE_CHANGED',finished_at=now() WHERE workspace_id=$1 AND id=$2",[ws,row.id]);
     return null;
   }
+  const share=await planPushShare(db,ws,row.meeting_id,row.confirmed_by);
   const card=buildMeetingPush({meetingId:row.meeting_id,workspaceId:ws,workspaceName:row.workspace_name,title:row.title,
-    publicBaseUrl:row.public_base_url,analysis:row.analysis,qualityGate:row.quality_gate});
+    publicBaseUrl:row.public_base_url,analysis:row.analysis,qualityGate:row.quality_gate,shareToken:share.token});
   const target='feishu:workspace:'+ws+':'+createHash('sha256').update(row.webhook_url).digest('hex').slice(0,16);
   const gate=await evaluateEgressGate(db,{workspaceId:ws,channel:'feishu',destination:target,
     items:[{id:row.meeting_id,confidentiality:row.confidentiality}],
@@ -60,6 +62,7 @@ export async function preparePush(db: DatabaseAdapter, ws: string, id?: string) 
     await db.query("UPDATE mn_workspace_push_deliveries SET state='blocked',error_code='EGRESS_CONFIRMATION_REQUIRED',egress_audit_id=$3,finished_at=now() WHERE workspace_id=$1 AND id=$2",[ws,row.id,gate.auditId]);
     return null;
   }
+  await publishPushShare(db,share);
   const token=randomUUID();
   await db.query("UPDATE mn_workspace_push_deliveries SET state='sending',claim_token=$3,attempts=attempts+1,started_at=now(),egress_audit_id=$4 WHERE workspace_id=$1 AND id=$2",[ws,row.id,token,gate.auditId]);
   return {id:String(row.id),token,url:String(row.webhook_url),card};

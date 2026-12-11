@@ -27,6 +27,14 @@ describe('workspace meeting notifications', () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 19021, msg: 'private diagnostic' }), { status: 200 }));
     await expect(sendFeishuPush(hook, {}, fetcher)).resolves.toEqual({ state: 'failed', code: 'FEISHU_CODE_19021' });
   });
+  it('opens the published read-only share directly without workspace login when a share is supplied', () => {
+    const json = JSON.stringify(buildMeetingPush({ meetingId: 'm1', workspaceId: 'w1', workspaceName: '工作区',
+      title: '上线评审', publicBaseUrl: 'https://mf.renos.life', shareToken: '00000000-0000-4000-8000-000000000002' }));
+    expect(json).toContain('/meeting/shared/00000000-0000-4000-8000-000000000002/detail/a');
+    expect(json).not.toContain('/meeting/open/');
+    expect(json).not.toContain('仅工作区成员');
+    expect(json).toContain('免登录只读');
+  });
   it('uses a clear title, workspace subtitle and one primary action in the v2 card', () => {
     const { card } = buildMeetingPush({ meetingId: 'm1', workspaceId: 'w1', workspaceName: '公共事务线',
       title: '2026-12-11 海湾旅居上线评审（逐字稿）', publicBaseUrl: 'https://mf.renos.life' });
