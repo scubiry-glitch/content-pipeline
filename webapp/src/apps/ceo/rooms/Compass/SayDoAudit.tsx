@@ -4,9 +4,10 @@ import { WorkspaceObjectives } from '../../shared/WorkspaceObjectives';
 import { RoomAgendaAction, HeroQuestions, MeetingEvidence } from '../_shared/RoomHeroShared';
 import { LineTargets, type AuditLine } from './LineTargets';
 import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
+import { FindingActions, mutedStyle, useFindingStates } from '../_shared/FindingActions';
 
 interface MeetingRef { meetingId: string; title: string; date: string; quote?: string }
-interface Finding { kind: string; severity: string; text: string; evidence: MeetingRef[] }
+interface Finding { kind: string; severity: string; text: string; evidence: MeetingRef[]; key?: string }
 interface Audit {
   headline: string | null; questions: Array<{ q: string; finding: string }>; findings: Finding[]; lines: AuditLine[];
   totals: { meetings: number; mapped: number; mainShare: number; unmappedShare: number };
@@ -18,6 +19,8 @@ interface Line { id: string; name: string; kind: Kind; status: string; editable:
 const label = { main: '主线', branch: '支线', drift: '漂移', retired: '已归档' };
 const base = '/api/v1/ceo/compass/';
 const normalize = (s: string) => s.trim().toLocaleLowerCase();
+/** 会议流向最多列出的战略线条数；超出时写明"显示 N / 共 M" */
+const FLOW_LIMIT = 6;
 
 async function request(path: string, options?: RequestInit) {
   const response = await fetch(base + path, options);
@@ -33,6 +36,7 @@ function write(method: string, body?: object): RequestInit {
 
 export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) {
   const [audit, setAudit] = useState<Audit | null>(null);
+  const findingStates = useFindingStates('compass');
   const [lines, setLines] = useState<Line[]>([]);
   const [readError, setReadError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -96,6 +100,7 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
     }
   }
   const recommended = Array.from(candidates.values()).sort((a, b) => b.meetings - a.meetings).slice(0, 3);
+  const activeLines = audit ? audit.lines.filter(l => l.meetings > 0) : [];
   const list = lines.filter(l => filter === 'retired' ? l.status === 'retired' : l.status === 'active' && l.kind === filter)
     .sort((a, b) => Number(b.id === recentId) - Number(a.id === recentId));
   async function mutate(area: string, fn: () => Promise<string>) {
@@ -141,13 +146,15 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
       <EnqueueRunButton axis="compass-say-do" scopeKind="library" label="重新对账" productName="言行对账" tone="#3E6E8C" metadata={{ force: true }} onCompleted={reload} />
     </div>
     {audit && <div className="ceo-findings-grid">
-      <div>{audit.degraded && <p>本次仅生成了数据发现。</p>}{audit.findings.map((f, i) => <div key={i} className="audit-finding">
-        {f.text}<MeetingEvidence evidence={f.evidence} /></div>)}</div>
+      <div>{audit.degraded && <p>本次仅生成了数据发现。</p>}{audit.findings.map((f, i) => <div key={f.key ?? i} className="audit-finding" style={{ ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
+        {f.text}<MeetingEvidence evidence={f.evidence} />
+        <FindingActions findingKey={f.key} state={f.key ? findingStates.states.get(f.key) : undefined} onSet={findingStates.set} color="#3E6E8C" /></div>)}</div>
       <div><h4>会议实际流向</h4><p className="compass-caption">近 {audit.windowWeeks} 周 · {audit.totals.meetings} 场会 · 主线占 {Math.round(audit.totals.mainShare * 100)}%</p>
-        {[...audit.lines.filter(l => l.meetings > 0).slice(0, 6),
+        {[...activeLines.slice(0, FLOW_LIMIT),
           { id: 'unmapped', name: '未归属战略线', meetings: audit.totals.meetings - audit.totals.mapped, share: audit.totals.unmappedShare }]
           .sort((a, b) => b.share - a.share).map(l => <div className="audit-flow" key={l.id}><span>{l.name}</span><small>{l.meetings} 场</small>
             <div><i style={{ width: (l.share * 100) + '%' }} /></div></div>)}
+        {activeLines.length > FLOW_LIMIT && <p className="compass-caption">显示 {FLOW_LIMIT} / 共 {activeLines.length} 条有会议的战略线</p>}
         {starved.length > 0 && confirmation('starved', '归档近 ' + audit.windowWeeks + ' 周无会议的主线（' + starved.length + ' 条）', () =>
           void mutate('starved', async () => {
             const data = await request('lines/archive-inactive', write('POST', { ids: starved.map(l => l.id) }));
@@ -180,6 +187,7 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
             setFilter('main'); setRecentId(c.id ?? data.id); return '已将「' + c.name + '」升为主线。';
           })}>升为主线</button>
         </div>) : <p className="compass-caption">{audit ? '本次对账没有新的高频候选。' : '对账后，这里会列出反复投入会议的支线和未归属项目。'}</p>}
+        {candidates.size > recommended.length && <p className="compass-caption">显示 {recommended.length} / 共 {candidates.size} 个候选（按会议数排序）</p>}
         {feedback('promote')}
       </div>
       <div className="line-filters" aria-label="战略线分类">{(['main', 'branch', 'drift', 'retired'] as const).map(k =>

@@ -46,6 +46,41 @@ export interface PremortemCase {
 export interface PremortemFacts {
   windowWeeks: number;
   cases: PremortemCase[];
+  /**
+   * 本工作区窗口内**全部**决策会的分歧密度（被否方案 ×2 + 张力 ×2 + 沉默），用来判断主会议是否异常。
+   * 缺省 = 没有基线，所有发现最高 medium（审计 §12 R-2 / D-R2）。
+   */
+  baseline?: { spanWeeks: number; items: Array<{ meetingId: string; score: number }> };
+}
+
+/** 基线至少覆盖这么多周、这么多场决策会，才允许判 high */
+export const PREMORTEM_BASELINE_MIN_WEEKS = 8;
+export const PREMORTEM_BASELINE_MIN_MEETINGS = 4;
+
+/** 与 premortemRun.ts 取数 SQL 的排序口径一致 */
+export function densityScore(c: Pick<PremortemCase, 'counterfactuals' | 'tensions' | 'silences'>): number {
+  return c.counterfactuals.length * 2 + c.tensions.length * 2 + c.silences.length;
+}
+
+function quantile(sorted: number[], q: number): number {
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+/** 主会议与基线比较：insufficient = 历史不足，无法比较 */
+export function compareWithBaseline(
+  facts: PremortemFacts,
+  primary: PremortemCase,
+): { verdict: 'outlier' | 'typical' | 'insufficient'; p75: number | null; score: number } {
+  const b = facts.baseline;
+  const score = b?.items.find((i) => i.meetingId === primary.meetingId)?.score ?? densityScore(primary);
+  if (!b || b.spanWeeks < PREMORTEM_BASELINE_MIN_WEEKS || b.items.length < PREMORTEM_BASELINE_MIN_MEETINGS) {
+    return { verdict: 'insufficient', p75: null, score };
+  }
+  const p75 = quantile(b.items.map((i) => i.score).sort((x, y) => x - y), 0.75);
+  return { verdict: score > p75 ? 'outlier' : 'typical', p75, score };
 }
 
 export interface PremortemEvidence {
@@ -113,12 +148,21 @@ export function buildPremortemAudit(facts: PremortemFacts): PremortemAudit {
   const primary = ranked[0] ?? null;
   const findings: PremortemFinding[] = [];
 
-  if (primary) {
+  // 旧实现：只要窗口内有一场决策会，high_friction_decision 恒为 high（每次都有，等于没说）。
+  // 现在：主会议分歧密度高于本工作区基线 P75、且基线足够，才允许 high；另两条阈值规则同样以此为前提。
+  const cmp = primary ? compareWithBaseline(facts, primary) : null;
+  const outlier = cmp?.verdict === 'outlier';
+  if (primary && cmp) {
     const firstDec = primary.decisions[0]?.title ?? primary.meetingTitle;
+    const relative = cmp.verdict === 'outlier'
+      ? `，高于本工作区近 ${facts.windowWeeks} 周 75% 的决策会`
+      : cmp.verdict === 'typical'
+        ? `，在本工作区近 ${facts.windowWeeks} 周的决策会里属常见水平`
+        : `（历史不足 ${PREMORTEM_BASELINE_MIN_WEEKS} 周或不足 ${PREMORTEM_BASELINE_MIN_MEETINGS} 场决策会，未与基线比较）`;
     findings.push({
       kind: 'high_friction_decision',
-      severity: 'high',
-      text: `近 ${facts.windowWeeks} 周分歧密度最高的决策场是「${primary.meetingTitle}」（${primary.meetingDate}）：拍板 ${primary.decisions.length} 项决策（如「${firstDec.slice(0, 34)}」），同时伴随 ${primary.counterfactuals.length} 条被否方案、${primary.tensions.length} 处团队张力与 ${primary.silences.length} 条异常沉默。`,
+      severity: outlier ? 'high' : cmp.score > 0 ? 'medium' : 'low',
+      text: `近 ${facts.windowWeeks} 周分歧密度最高的决策场是「${primary.meetingTitle}」（${primary.meetingDate}）${relative}：拍板 ${primary.decisions.length} 项决策（如「${firstDec.slice(0, 34)}」），同时伴随 ${primary.counterfactuals.length} 条被否方案、${primary.tensions.length} 处团队张力与 ${primary.silences.length} 条异常沉默。`,
       evidence: [{ meetingId: primary.meetingId, title: primary.meetingTitle, date: primary.meetingDate, note: firstDec }],
     });
   }
@@ -128,7 +172,7 @@ export function buildPremortemAudit(facts: PremortemFacts): PremortemAudit {
     const topCfs = allCfs.slice(0, 3);
     findings.push({
       kind: 'counterfactual_shadow',
-      severity: allCfs.length >= 5 ? 'high' : 'medium',
+      severity: outlier && allCfs.length >= 5 ? 'high' : 'medium',
       text: `这批高风险决策共否掉了 ${allCfs.length} 条替代方案，包括${topCfs.map((x) => `「${x.rejectedPath.slice(0, 28)}」`).join('、')}——如果主方案受挫，哪一条其实才是更稳的后路？`,
       evidence: ranked.filter((c) => c.counterfactuals.length > 0).slice(0, 4).map((c) => ({
         meetingId: c.meetingId, title: c.meetingTitle, date: c.meetingDate, note: c.counterfactuals[0]?.rejectedPath,
@@ -141,7 +185,7 @@ export function buildPremortemAudit(facts: PremortemFacts): PremortemAudit {
     const uniqueNames = [...new Set(silentEntries.map((s) => s.personName).filter(Boolean))];
     findings.push({
       kind: 'silent_stakeholders',
-      severity: uniqueNames.length >= 2 ? 'high' : 'medium',
+      severity: outlier && uniqueNames.length >= 2 ? 'high' : 'medium',
       text: `重大拍板现场有 ${uniqueNames.length} 位关键参会人出现异常沉默：${uniqueNames.slice(0, 5).join('、')}——他们是认同决定，还是把反对吞回去了？`,
       evidence: ranked.filter((c) => c.silences.length > 0).slice(0, 4).map((c) => ({
         meetingId: c.meetingId, title: c.meetingTitle, date: c.meetingDate, note: `沉默：${c.silences.map((s) => s.personName).join('、')}`,
@@ -163,6 +207,8 @@ export function buildPremortemAudit(facts: PremortemFacts): PremortemAudit {
     });
   }
 
+  // 统一门禁：high 必须带证据（与 boardroom/consistency.ts G-B10 一致）
+  for (const f of findings) if (f.severity === 'high' && f.evidence.length === 0) f.severity = 'medium';
   findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
 
   return {
@@ -224,6 +270,10 @@ export function parsePremortemLlm(text: string): PremortemLlmParsed | null {
 export function premortemMemberHash(facts: PremortemFacts): string {
   const canon = JSON.stringify({
     w: facts.windowWeeks,
+    // 基线变化会改变严重度判定，必须触发重算
+    b: facts.baseline
+      ? [facts.baseline.spanWeeks, facts.baseline.items.map((i) => `${i.meetingId}:${i.score}`).sort()]
+      : null,
     c: facts.cases.map((c) => ({
       m: c.meetingId,
       d: c.decisions.map((x) => x.id).sort(),

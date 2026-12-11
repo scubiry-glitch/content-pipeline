@@ -10,7 +10,7 @@ import { RubricMatrix } from './RubricMatrix';
 import { BlindspotRadar } from './BlindspotRadar';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { FreshnessBadge } from '../_shared/DataState';
+import { FreshnessBadge, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
 
 // 视野时序的三个时间窗（纯 UI tab，事件内容来自 /situation/horizon）
 const HORIZON_TABS = [
@@ -25,9 +25,7 @@ interface DashboardData {
   signalCount: number;
 }
 
-// API /situation/blindspots 返回 {items: [{name, narrative, severity, suggested_action, ...}]}
 // fixture BLINDSPOTS 是 {kind, text}. 适配字段.
-interface BlindspotApi { name?: string; kind?: string; narrative?: string; text?: string; severity?: string; suggested_action?: string }
 interface HorizonEvent { date: string; kind: string; title: string }
 
 const HORIZON_TAB_TO_RANGE: Record<string, 'near' | 'mid' | 'far'> = {
@@ -39,22 +37,24 @@ const HORIZON_TAB_TO_RANGE: Record<string, 'near' | 'mid' | 'far'> = {
 export function Situation() {
   const navigate = useNavigate();
   const [dash, setDash] = useState<DashboardData | null>(null);
-  const [blindspots, setBlindspots] = useState<BlindspotApi[] | null>(null);
   const [horizonEvents, setHorizonEvents] = useState<HorizonEvent[] | null>(null);
   const [horizon, setHorizon] = useState<string>(HORIZON_TABS[0].id);
-  const [alarmsOpen, setAlarmsOpen] = useState(false);
+  /** 读取失败原因：dashboard / horizon。失败不得显示成"暂无" */
+  const [failed, setFailed] = useState<Record<string, string>>({});
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
 
   const loadSituation = useCallback(() => {
     const q = buildScopeQuery(scopeIds);
-    Promise.all([
-      fetch(`/api/v1/ceo/situation/dashboard${q}`).then((r) => r.json()).catch(() => null),
-      fetch(`/api/v1/ceo/situation/blindspots${q}`).then((r) => r.json()).catch(() => null),
-    ]).then(([d, b]) => {
-      if (d) setDash(d);
-      if (b?.items) setBlindspots(b.items as BlindspotApi[]);
-    }).catch(() => {});
+    fetch(`/api/v1/ceo/situation/dashboard${q}`).then(readRoomJson)
+      .then((d) => {
+        setDash(d);
+        setFailed((prev) => { const next = { ...prev }; delete next.dashboard; return next; });
+      })
+      .catch((e) => {
+        setDash(null);
+        setFailed((prev) => ({ ...prev, dashboard: loadErrorText(e) }));
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey]);
 
@@ -68,9 +68,17 @@ export function Situation() {
     let cancelled = false;
     const sep = scopeIds.length === 0 ? '?' : '&';
     fetch(`/api/v1/ceo/situation/horizon${buildScopeQuery(scopeIds)}${sep}range=${range}`)
-      .then((r) => r.json())
-      .then((d) => { if (!cancelled) setHorizonEvents((d?.events as HorizonEvent[]) ?? []); })
-      .catch(() => {});
+      .then(readRoomJson)
+      .then((d) => {
+        if (cancelled) return;
+        setHorizonEvents((d?.events as HorizonEvent[]) ?? []);
+        setFailed((prev) => { const next = { ...prev }; delete next.horizon; return next; });
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setHorizonEvents(null);
+        setFailed((prev) => ({ ...prev, horizon: loadErrorText(e) }));
+      });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, horizon]);
@@ -173,6 +181,11 @@ export function Situation() {
               {dash.metric?.delta && dash.metric.delta !== '齐' && ` · ${dash.metric.delta}`}
             </span>
           )}
+          {failed.dashboard && (
+            <span role="alert" title={failed.dashboard} style={{ marginLeft: 12, fontFamily: 'var(--mono)', fontStyle: 'normal', fontSize: 11, color: '#E07A5F' }}>
+              态势指标读取失败
+            </span>
+          )}
         </div>
 
         <button
@@ -206,7 +219,7 @@ export function Situation() {
           margin: '0 auto',
         }}
       >
-        <Block num="⓪ blindspot radar" title="盲区雷达 · 外面有资料，会上没在看" meta="对照研报与近期会议 · 每周更新" spanFull>
+        <Block num="⓪ blindspot radar" title="盲区雷达 · 外面有资料，会上没在看" meta="对照研报与近期会议 · 输入变化时更新（7 天内最多一次）" spanFull>
           <BlindspotRadar />
         </Block>
 
@@ -215,7 +228,7 @@ export function Situation() {
             <StakeholderHeatmap onChanged={loadSituation} />
           </Block>
 
-          <Block num="② signal wall" title="外部信号墙" meta={`会议外部信号 + 知识库研报 · ${dash?.signalCount ?? 0} 条`}>
+          <Block num="② signal wall" title="外部信号墙" meta={`会议外部信号 + 知识库研报 · ${dash ? dash.signalCount ?? 0 : '—'} 条`}>
             <SignalWall />
           </Block>
 
@@ -223,74 +236,7 @@ export function Situation() {
             <RubricMatrix />
           </Block>
 
-          <section
-            className="ceo-room-block"
-            style={{
-              background: 'rgba(0,0,0,0.22)',
-              border: '1px solid rgba(255,200,87,0.16)',
-              borderRadius: 4,
-              padding: '14px 24px',
-              gridColumn: '1 / -1',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 10, letterSpacing: '0.2em', color: '#FFC857', textTransform: 'uppercase' }}>
-                ④ coverage alarms
-              </span>
-              <span style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 15, fontWeight: 600, color: '#FDF3D4', flex: 1 }}>
-                规则型覆盖度补充警报
-                <span style={{ fontFamily: 'var(--mono)', fontStyle: 'normal', fontSize: 10, color: 'rgba(253,243,212,0.5)', marginLeft: 10 }}>
-                  与顶部 ⓪ 盲区雷达互补 · {blindspots?.length ?? 0} 条
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setAlarmsOpen((v) => !v)}
-                style={{
-                  fontFamily: 'var(--mono)',
-                  fontSize: 10,
-                  padding: '4px 10px',
-                  border: '1px solid rgba(255,200,87,0.35)',
-                  borderRadius: 3,
-                  background: 'rgba(255,200,87,0.06)',
-                  color: '#FFC857',
-                  cursor: 'pointer',
-                }}
-              >
-                {alarmsOpen ? '收起 ▲' : `展开明细 (${blindspots?.length ?? 0}) ▼`}
-              </button>
-            </div>
-            {alarmsOpen && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,200,87,0.14)' }}>
-                {(blindspots ?? []).map((b: any, i) => {
-                  // API 字段 {name, narrative, severity, suggested_action}
-                  const head = String(b.kind ?? b.name ?? '');
-                  const body = String(b.text ?? b.narrative ?? '');
-                  const action = String(b.suggested_action ?? '');
-                  return (
-                    <div key={i} style={{ padding: '10px 12px', background: 'rgba(196,106,80,0.08)', border: '1px solid rgba(196,106,80,0.3)', borderLeft: '3px solid #C46A50', borderRadius: '0 3px 3px 0' }}>
-                      <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#FFB89A', marginBottom: 4, letterSpacing: 0.2 }}>
-                        ⚠️ {head}
-                      </div>
-                      <div style={{ fontSize: 12.5, color: 'rgba(253,243,212,0.85)', lineHeight: 1.5 }}>
-                        {body}
-                      </div>
-                      {action && (
-                        <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(255,184,154,0.7)', marginTop: 6, fontStyle: 'italic' }}>
-                          → {action}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {(!blindspots || blindspots.length === 0) && (
-                  <div style={{ padding: '12px', fontSize: 12, color: 'rgba(253,243,212,0.45)', fontStyle: 'italic', fontFamily: 'var(--serif)' }}>
-                    暂无触发盲点 — coverage 完整、单点依赖低、判断量充足。
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
+          {/* ④ 规则型覆盖度警报已删除（审计 §12 D-R1）：写死阈值，与 ⓪ 盲区雷达形成两套盲区 */}
 
           {/* P3：外脑视角归入董事会「外脑批注」，态势只保留外部数据视图 */}
 
@@ -322,6 +268,9 @@ export function Situation() {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {(() => {
+                if (failed.horizon) {
+                  return <LoadError what="视野时序" reason={failed.horizon} />;
+                }
                 if (!horizonEvents || horizonEvents.length === 0) {
                   return (
                     <div style={{ padding: '12px', fontSize: 12, color: 'rgba(253,243,212,0.5)', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>

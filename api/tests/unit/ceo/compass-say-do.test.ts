@@ -9,6 +9,7 @@ import {
   sayDoMemberHash,
   type SayDoFacts,
 } from '../../../src/modules/ceo/rooms/compass/sayDo.js';
+import { collectSayDoFacts } from '../../../src/modules/ceo/rooms/compass/sayDoRun.js';
 
 const facts: SayDoFacts = {
   windowWeeks: 12,
@@ -89,5 +90,41 @@ describe('sayDoMemberHash', () => {
     const h3 = sayDoMemberHash({ ...facts, meetings: facts.meetings.slice(1) });
     expect(h1).toBe(h2);
     expect(h1).not.toBe(h3);
+  });
+});
+
+describe('G-R3 · 被推翻的方案：时间窗与严重度', () => {
+  const ov = (id: string, supportedId: string, status = 'active') => ({
+    counterfactualId: id, rejectedPath: `方案${id}`,
+    rejectedIn: { meetingId: 'm0', title: '否决会', date: '2026-10-01' },
+    supportedIn: { meetingId: supportedId, title: '支持会', date: '2026-11-20' },
+    quote: null, status,
+  });
+  const assignments = new Map<string, string | null>([
+    ['m1', 'L-main-a'], ['m2', null], ['m3', null], ['m4', null], ['m5', 'L-drift'], ['m6', 'L-drift'],
+  ]);
+  const sev = (o: SayDoFacts['overturned']) =>
+    buildSayDoAudit({ ...facts, overturned: o }, assignments).findings.find((f) => f.kind === 'overturned')?.severity;
+
+  it('单个已确认、且支持会议不在主线上：medium（旧实现 1 个即 high）', () => {
+    expect(sev([ov('a', 'm9')])).toBe('medium');
+  });
+  it('≥2 个已确认：high', () => {
+    expect(sev([ov('a', 'm9'), ov('b', 'm8')])).toBe('high');
+  });
+  it('支持会议归在主线上：即使只有 1 个也 high', () => {
+    expect(sev([ov('a', 'm1')])).toBe('high');
+  });
+  it('只有待复核（proposed）：medium', () => {
+    expect(sev([ov('a', 'm9', 'proposed'), ov('b', 'm8', 'proposed')])).toBe('medium');
+  });
+  it('取数只看近 N 周出现支持的翻案（旧实现不限时间）', async () => {
+    const seen: Array<{ sql: string; params?: unknown[] }> = [];
+    const db = { query: async (sql: string, params?: unknown[]) => { seen.push({ sql, params }); return { rows: [] }; } };
+    const now = new Date('2026-12-11T00:00:00Z');
+    await collectSayDoFacts(db, 'ws-1', { now, weeks: 12 });
+    const q = seen.find((x) => x.sql.includes('mn_relations'))!;
+    expect(q.sql).toMatch(/sm\.meeting_date > \$2::timestamptz - make_interval\(weeks => \$3::int\)/);
+    expect(q.params).toEqual(['ws-1', now.toISOString(), 12]);
   });
 });

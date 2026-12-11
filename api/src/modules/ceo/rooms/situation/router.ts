@@ -9,7 +9,6 @@ import {
   listSignals,
   getRubricMatrix,
   getSituationDashboard,
-  listBlindspots,
   listObservers,
   getHorizon,
   createStakeholder,
@@ -20,6 +19,7 @@ import {
 import { getLatestBlindspotRadar } from './blindspotRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
+import { withFindingKeys } from '../findingStates.js';
 
 export function createSituationRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function situationRoutes(fastify: FastifyInstance) {
@@ -35,7 +35,8 @@ export function createSituationRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/blindspot-radar', async (request) => {
       const wsId = currentWorkspaceId(request);
       const radar = await getLatestBlindspotRadar(engine.deps.db, wsId);
-      return { radar, meta: signatureViewMeta(radar) };
+      // 每条 finding 带稳定 key，供"知道了 / 暂时别提"（G-F2）
+      return { radar: withFindingKeys('situation', radar), meta: signatureViewMeta(radar) };
     });
 
     fastify.post('/blindspot-radar/run', async (request, reply) => {
@@ -69,11 +70,8 @@ export function createSituationRouter(engine: CeoEngine): FastifyPluginAsync {
     });
 
     // ─── samples-s 对齐 ─────────────────────────────────────────
-    fastify.get('/blindspots', async (request) => {
-      const wsId = currentWorkspaceId(request);
-      const { scopeId } = (request.query ?? {}) as { scopeId?: string };
-      return listBlindspots(engine.deps, wsId, scopeId);
-    });
+    // 旧规则式 GET /blindspots 已删除（审计 §12 R-2 / D-R1）：写死阈值，且与 hero 盲区雷达
+    // （GET /blindspot-radar）形成两套盲区。
 
     fastify.get('/observers', async (request) => {
       const wsId = currentWorkspaceId(request);

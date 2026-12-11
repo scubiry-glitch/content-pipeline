@@ -6,10 +6,11 @@ import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoomAgendaAction, MeetingEvidence } from '../_shared/RoomHeroShared';
-import { EmptyHint } from '../_shared/DataState';
+import { EmptyHint, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
+import { FindingActions, mutedStyle, useFindingStates } from '../_shared/FindingActions';
 
 interface Evidence { meetingId: string; title: string; date: string; note?: string }
-interface Observation { kind: string; text: string; evidence: Evidence[] }
+interface Observation { kind: string; text: string; evidence: Evidence[]; key?: string }
 export interface SocraticQuestionView { label: string; question: string; anchor: string; meetingId?: string }
 export interface ThreeQuestionsAuditView {
   headline: string | null;
@@ -44,19 +45,22 @@ interface Props {
 export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion }: Props) {
   const navigate = useNavigate();
   const [audit, setAudit] = useState<ThreeQuestionsAuditView | null>(null);
+  const findingStates = useFindingStates('balcony');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     fetch('/api/v1/ceo/balcony/three-questions')
-      .then((r) => (r.ok ? r.json() : null))
+      .then(readRoomJson)
       .then((d) => {
         const next = (d?.audit ?? null) as ThreeQuestionsAuditView | null;
         setAudit(next);
         onAuditLoaded?.(next);
       })
-      .catch(() => {
-        setAudit(null);
+      .catch((e) => {
+        setLoadError(loadErrorText(e));
         onAuditLoaded?.(null);
       })
       .finally(() => setLoading(false));
@@ -66,6 +70,7 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
   const rerunBtn = <EnqueueRunButton axis="balcony-three-questions" endpoint="/api/v1/ceo/balcony/three-questions/run" scopeKind="library" metadata={{ force: true }} label="重新提问" productName="三个问题" onCompleted={load} />;
 
   if (loading && !audit) return <EmptyHint>加载中…</EmptyHint>;
+  if (loadError && !audit) return <LoadError what="三个问题报告" reason={loadError} onRetry={load} />;
   if (!audit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, textAlign: 'left' }}>
@@ -154,9 +159,10 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
             ）
           </div>
           {audit.observations.map((obs, idx) => (
-            <div key={idx} style={{ marginBottom: 8 }}>
+            <div key={obs.key ?? idx} style={{ marginBottom: 8, ...mutedStyle(Boolean(obs.key && findingStates.states.has(obs.key))) }}>
               <div style={{ fontSize: 12.5, color: 'rgba(232,220,196,0.82)', lineHeight: 1.55 }}>{obs.text}</div>
               <MeetingEvidence evidence={obs.evidence} />
+              <FindingActions findingKey={obs.key} state={obs.key ? findingStates.states.get(obs.key) : undefined} onSet={findingStates.set} color="rgba(232,220,196,0.6)" />
             </div>
           ))}
         </div>

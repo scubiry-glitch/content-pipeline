@@ -28,6 +28,7 @@ import { getLatestConsistency } from './consistencyRun.js';
 import { getOnePager, getArchives } from '../compass/service.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
+import { withFindingKeys } from '../findingStates.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -70,7 +71,8 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/consistency', async (request) => {
       const wsId = currentWorkspaceId(request);
       const audit = await getLatestConsistency(engine.deps.db, wsId);
-      return { audit, meta: signatureViewMeta(audit) };
+      // 每条 finding 带稳定 key，供"知道了 / 暂时别提"（G-F2）
+      return { audit: withFindingKeys('boardroom', audit), meta: signatureViewMeta(audit) };
     });
 
     fastify.post('/consistency/run', async (request, reply) => {

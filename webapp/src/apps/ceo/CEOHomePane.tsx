@@ -3,9 +3,8 @@ import { Link } from 'react-router-dom';
 import { PRISM_ROOMS, findRoomBySlug, type PrismRoom } from './shared/PrismRegistry';
 import { WorkspaceObjectives } from './shared/WorkspaceObjectives';
 import { RoomVisual } from './shared/RoomVisual';
-import { useCeoDirty, CeoDirtyBadge } from './shared/CeoDirtyBar';
-import { agendaState, fetchRoomsPulse, priorityRoom, prismPoints, type RoomsPulse } from './shared/roomPulse';
-import { AgendaButton } from './rooms/_shared/RoomHeroShared';
+import { useCeoDirty } from './shared/CeoDirtyBar';
+import { PULSE_SOURCE_LABEL, STALE_DAYS, ageDays, fetchRoomsPulse, priorityRoom, prismPoints, roomStatus, type RoomsPulse } from './shared/roomPulse';
 import type { CeoDirtyItem } from '../../api/ceoDirty';
 import './ceoHome.css';
 
@@ -80,17 +79,27 @@ export function CEOHomePane() {
   }
 
   const priority = pulse && priorityRoom(pulse);
+  const failedRooms = pulse ? PRISM_ROOMS.filter(r => pulse.rooms[r.slug]?.loadFailed) : [];
+  const failedParts = [
+    ...failedRooms.map(r => r.label),
+    ...(pulse?.failedSources ?? []).map(s => PULSE_SOURCE_LABEL[s]),
+  ];
+  const planningFailed = Boolean(pulse?.failedSources?.includes('planning'));
   return <main className="ceo-home">
     <header className="ceo-home-header">
       <h1>CEO 主页</h1>
       <nav aria-label="主页操作">
-        <Link to={HOME + '/planning'}>本周议程{pulse && ` · ${pulse.plannedCount} 项`} →</Link>
+        <Link to={HOME + '/planning'}>本周议程{pulse && ` · ${planningFailed ? '—' : pulse.plannedCount} 项`} →</Link>
         <button type="button" onClick={refresh} disabled={refreshing}>{refreshing ? '正在更新…' : '刷新六室'}</button>
       </nav>
     </header>
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">房间概览暂时无法读取。 <button onClick={() => setRevision(n => n + 1)}>重试</button></p>}
-    {pulse && !error && Object.values(pulse.rooms).every(room => !room?.rowId) && <div className="ceo-workspace-start">
+    {pulse && !error && failedParts.length > 0 && <p role="alert">
+      {failedParts.join('、')}读取失败，下面只显示读到的部分{planningFailed && '；已办结标记可能缺失'}。
+      <button onClick={() => setRevision(n => n + 1)}>重试</button>
+    </p>}
+    {pulse && !error && failedRooms.length === 0 && Object.values(pulse.rooms).every(room => !room?.rowId) && <div className="ceo-workspace-start">
       <p>六室尚未生成分析报告。可以先从本工作区的目标建立主线，再用会议记录对账。</p>
       <WorkspaceObjectives />
     </div>}
@@ -98,9 +107,12 @@ export function CEOHomePane() {
       <span>今日先看 <b>{findRoomBySlug(priority.room)?.label}</b></span>
       <strong>{priority.topQuestion || priority.headline}</strong><span aria-hidden="true">→</span>
     </Link>}
+    {pulse && !error && !priority && Object.values(pulse.rooms).some(r => r?.headline) && <p className="ceo-priority-none">
+      今天没有需要先看的房间：现有结论都已办结、超过 {STALE_DAYS} 天未更新，或读取失败。
+    </p>}
     <div className="ceo-home-grid">
       {PRISM_ROOMS.map(room => <RoomCard key={room.id} room={room} pulse={pulse} dirty={items}
-        onSaved={() => setRevision(n => n + 1)} />)}
+        prismFailed={Boolean(pulse?.failedSources?.includes('prisms'))} />)}
     </div>
     <footer><Link to={HOME + '/panorama'}>查看全景画板 →</Link>
       {pulse?.prismComputedAt && <time dateTime={pulse.prismComputedAt}>评分更新于 {new Date(pulse.prismComputedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>}
@@ -108,11 +120,22 @@ export function CEOHomePane() {
   </main>;
 }
 
-function RoomCard({ room, pulse, dirty, onSaved }: { room: PrismRoom; pulse: RoomsPulse | null; dirty: CeoDirtyItem[]; onSaved: () => void }) {
+/**
+ * 首页卡片只给三样东西（G-H4 / D-H5）：一句结论、一个状态、更新时间。
+ * 健康分放到房名悬停提示；追问在"今日先看"里；纳入议程在房间 hero 与规划台里。
+ */
+function RoomCard({ room, pulse, dirty, prismFailed }: { room: PrismRoom; pulse: RoomsPulse | null; dirty: CeoDirtyItem[]; prismFailed: boolean }) {
   const item = pulse?.rooms[room.slug];
   const points = prismPoints(item?.prismScore);
-  const level = points === null ? 'unknown' : points < 40 ? 'low' : points < 70 ? 'mid' : 'high';
   const compass = room.slug === 'compass';
+  const status = roomStatus(item, pulse);
+  const scoreHint = points === null ? (prismFailed ? '健康分读取失败' : '暂无健康分') : `健康分 ${points} / 100`;
+  const conclusion = item?.loadFailed
+    ? '结论读取失败，这不代表没有结论'
+    : item?.headline || (item?.inputHint ? `待补资料：${item.inputHint}` : room.question);
+  const age = ageDays(item?.generatedAt);
+  const dirtyCount = dirty.filter(d => d.room === room.slug).length;
+  const timeNotes = [item?.degraded && '模型降级', dirtyCount > 0 && '输入已变化，待重算'].filter(Boolean).join(' · ');
   return <article className="ceo-home-card" style={{
     '--room-tone': compass ? '#9EBDEF' : room.tone,
     backgroundColor: compass ? '#141B2F' : room.bg,
@@ -120,22 +143,16 @@ function RoomCard({ room, pulse, dirty, onSaved }: { room: PrismRoom; pulse: Roo
   } as CSSProperties}>
     <RoomVisual kind={room.id} color="var(--room-tone)" />
     <header>
-      <div><h2><Link to={HOME + '/' + room.slug}>{room.label}</Link></h2>
-        <small>{room.room}{item?.featureName && ` · ${item.featureName}`}</small></div>
-      <span className={'ceo-score ' + level} aria-label={points === null ? '暂无评分' : `健康度 ${points} 分，满分 100 分`}>
-        {points === null ? '待评分' : <><b>{points}</b> 分</>}
-      </span>
+      <h2><Link to={HOME + '/' + room.slug} title={`${room.room}${item?.featureName ? ' · ' + item.featureName : ''} · ${scoreHint}`}>{room.label}</Link></h2>
+      <span className={'ceo-room-status ' + status.tone} role={status.tone === 'alert' ? 'alert' : undefined}>{status.label}</span>
     </header>
-    <p className="ceo-room-headline">{item?.headline || room.question}</p>
-    {item?.inputHint && <p>待补资料 · {item.inputHint}</p>}
-    {item?.topQuestion && <p className="ceo-room-question">{item.topQuestion}</p>}
+    <p className="ceo-room-headline">{conclusion}</p>
     <div className="ceo-card-footer">
-      <div>
-        {item?.headline && <span>{item.findingCount} 条发现{item.highSeverityCount > 0 && ` · ${item.highSeverityCount} 项高风险`}</span>}
-        <CeoDirtyBadge room={room.slug} items={dirty} />
-        {item?.generatedAt && <time dateTime={item.generatedAt}>{new Date(item.generatedAt).toLocaleDateString('zh-CN', {month:'numeric', day:'numeric'})} 更新</time>}
-      </div>
-      {item && pulse && <AgendaButton key={item.rowId} item={item} state={agendaState(pulse, item.rowId)} onSaved={onSaved} />}
+      {item?.headline && item.stale
+        ? <span className="ceo-stale">{age == null ? '更新时间不明' : `已 ${age} 天未更新`}{timeNotes && ` · ${timeNotes}`}</span>
+        : item?.generatedAt
+          ? <time dateTime={item.generatedAt}>{new Date(item.generatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })} 更新{timeNotes && ` · ${timeNotes}`}</time>
+          : timeNotes && <span>{timeNotes}</span>}
     </div>
   </article>;
 }

@@ -19,6 +19,7 @@ import { getLatestDelayShape } from './delayShapeRun.js';
 import { aggregateTimeRoi } from '../../aggregators/time-roi.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
+import { withFindingKeys } from '../findingStates.js';
 
 export function createTowerRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function towerRoutes(fastify: FastifyInstance) {
@@ -34,7 +35,8 @@ export function createTowerRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/delay-shape', async (request) => {
       const wsId = currentWorkspaceId(request);
       const audit = await getLatestDelayShape(engine.deps.db, wsId);
-      return { audit, meta: signatureViewMeta(audit) };
+      // 每条 finding 带稳定 key，供"知道了 / 暂时别提"（G-F2）
+      return { audit: withFindingKeys('tower', audit), meta: signatureViewMeta(audit) };
     });
 
     fastify.post('/delay-shape/run', async (request, reply) => {

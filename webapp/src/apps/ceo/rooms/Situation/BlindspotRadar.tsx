@@ -1,12 +1,13 @@
 import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 // Situation · 盲区雷达（CEO 房间标志 AI 功能 P5-2）
 // App 2 知识库外部议题 × L5 会议议题差集：外部资料沉淀丰富，但你近期会议里没在看的盲区。
-// 数据：GET /api/v1/ceo/situation/blindspot-radar（每周自动刷新；按钮手动重新扫描）
+// 数据：GET /api/v1/ceo/situation/blindspot-radar（输入变化时由 L4 自动刷新，7 天内最多一次；按钮手动重新扫描）
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoomAgendaAction, HeroQuestions, EvidenceDetails } from '../_shared/RoomHeroShared';
-import { EmptyHint } from '../_shared/DataState';
+import { EmptyHint, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
+import { FindingActions, mutedStyle, useFindingStates } from '../_shared/FindingActions';
 
 interface AssetRef {
   assetId: string;
@@ -16,6 +17,7 @@ interface AssetRef {
 }
 
 interface Finding {
+  key?: string;
   kind: string;
   severity: 'high' | 'medium' | 'low';
   text: string;
@@ -67,14 +69,17 @@ const MUTED = 'rgba(253,243,212,0.58)';
 export function BlindspotRadar() {
   const navigate = useNavigate();
   const [radar, setRadar] = useState<RadarData | null>(null);
+  const findingStates = useFindingStates('situation');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     fetch('/api/v1/ceo/situation/blindspot-radar')
-      .then((r) => (r.ok ? r.json() : null))
+      .then(readRoomJson)
       .then((d) => setRadar(d?.radar ?? null))
-      .catch(() => setRadar(null))
+      .catch((e) => setLoadError(loadErrorText(e)))
       .finally(() => setLoading(false));
   }, []);
   useEffect(load, [load]);
@@ -82,6 +87,7 @@ export function BlindspotRadar() {
   const rerunBtn = <EnqueueRunButton axis="situation-blindspot" endpoint="/api/v1/ceo/situation/blindspot-radar/run" scopeKind="library" metadata={{ force: true }} label="重新扫描" productName="盲区雷达" onCompleted={load} />;
 
   if (loading && !radar) return <EmptyHint>加载中…</EmptyHint>;
+  if (loadError && !radar) return <LoadError what="盲区雷达报告" reason={loadError} onRetry={load} />;
   if (!radar) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -122,8 +128,9 @@ export function BlindspotRadar() {
             {radar.findings.map((f, i) => {
               const bar = f.severity === 'high' ? RED : f.severity === 'medium' ? AMBER : '#6679B5';
               return (
-                <div key={i} style={{ borderLeft: `3px solid ${bar}`, padding: '4px 0 4px 12px', marginBottom: 12 }}>
+                <div key={f.key ?? i} style={{ borderLeft: `3px solid ${bar}`, padding: '4px 0 4px 12px', marginBottom: 12, ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
                   <div style={{ fontSize: 13, lineHeight: 1.58, color: 'rgba(253,243,212,0.9)' }}>{f.text}</div>
+                  <FindingActions findingKey={f.key} state={f.key ? findingStates.states.get(f.key) : undefined} onSet={findingStates.set} color="rgba(253,243,212,0.6)" />
                   {f.evidence.length > 0 && (
                     <EvidenceDetails label={`资料依据（${f.evidence.length} 份资料）`}>
                       {f.evidence.map((e) => (
@@ -159,6 +166,7 @@ export function BlindspotRadar() {
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>
               比对 {radar.totals.uniqueExternalDocs} 份外部研报 × 近 {radar.windowWeeks} 周 {radar.totals.meetingsAnalyzed} 场会 · 检出 {radar.blindspots.length} 项盲区/偏浅
+              {radar.blindspots.length > topBlinds.length && <> · 显示 {topBlinds.length} / 共 {radar.blindspots.length} 项</>}
             </div>
             {topBlinds.map((b) => {
               const accent = b.status === 'blindspot' && b.relevance === 'high' ? RED : b.status === 'blindspot' ? AMBER : TEAL;

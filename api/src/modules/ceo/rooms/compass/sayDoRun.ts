@@ -47,7 +47,8 @@ export async function collectSayDoFacts(db: Db, workspaceId: string, opts: { wee
       LIMIT ${MAX_MEETINGS}`,
     [workspaceId, now, weeks],
   );
-  // 翻案：被否方案（counterfactual）后来被某场会以 L2 validates 支持；支持会议须晚于否决会议
+  // 翻案：被否方案（counterfactual）后来被某场会以 L2 validates 支持；支持会议须晚于否决会议，
+  // 且支持出现在近 N 周窗口内（旧实现不限时间：历史上翻过一次案就永久挂着，审计 §12 R-2 / D-R3）
   const overturned = await db.query(
     `SELECT cf.id::text AS cf_id, cf.rejected_path, r.status, r.evidence,
             om.id::text AS o_id, COALESCE(om.title, '') AS o_title, om.meeting_date AS o_date,
@@ -59,9 +60,11 @@ export async function collectSayDoFacts(db: Db, workspaceId: string, opts: { wee
       WHERE r.workspace_id = $1::uuid AND r.rel = 'validates' AND r.status IN ('active', 'proposed')
         AND ${businessMeeting('om')} AND ${businessMeeting('sm')}
         AND sm.meeting_date > om.meeting_date
+        AND sm.meeting_date > $2::timestamptz - make_interval(weeks => $3::int)
+        AND sm.meeting_date <= $2::timestamptz
       ORDER BY (r.status = 'active') DESC, sm.meeting_date DESC
       LIMIT 20`,
-    [workspaceId],
+    [workspaceId, now, weeks],
   );
   const firstQuote = (ev: unknown): string | null => {
     const arr = Array.isArray(ev) ? ev : [];

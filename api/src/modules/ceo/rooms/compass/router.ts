@@ -30,6 +30,7 @@ import { readLineTargets, saveLineTargets } from './lineTargets.js';
 import { getLatestSayDo } from './sayDoRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
+import { withFindingKeys } from '../findingStates.js';
 
 export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function compassRoutes(fastify: FastifyInstance) {
@@ -45,7 +46,8 @@ export function createCompassRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/say-do', async (request) => {
       const wsId = currentWorkspaceId(request);
       const audit = await getLatestSayDo(engine.deps.db, wsId);
-      return { audit, meta: signatureViewMeta(audit) };
+      // 每条 finding 带稳定 key，供"知道了 / 暂时别提"（G-F2）
+      return { audit: withFindingKeys('compass', audit), meta: signatureViewMeta(audit) };
     });
 
     fastify.post('/say-do/run', async (request, reply) => {

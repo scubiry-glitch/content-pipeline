@@ -7,10 +7,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoomAgendaAction, HeroQuestions, MeetingEvidence } from '../_shared/RoomHeroShared';
 import { formatMeetingChip, isTestMeeting } from '../_shared/meetingTitle';
-import { EmptyHint } from '../_shared/DataState';
+import { EmptyHint, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
+import { FindingActions, mutedStyle, useFindingStates } from '../_shared/FindingActions';
 
 interface Evidence { meetingId: string; title: string; date: string; note?: string }
-interface Finding { kind: string; severity: 'high' | 'medium' | 'low'; text: string; evidence: Evidence[] }
+interface Finding { kind: string; severity: 'high' | 'medium' | 'low'; text: string; evidence: Evidence[]; key?: string }
 interface FailureMode { title: string; cause: string; meetingId?: string }
 interface CaseSummary {
   meetingId: string; meetingTitle: string; meetingDate: string;
@@ -37,14 +38,17 @@ const MUTED = 'rgba(245,217,217,0.6)';
 export function Premortem() {
   const navigate = useNavigate();
   const [audit, setAudit] = useState<Audit | null>(null);
+  const findingStates = useFindingStates('war-room');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     fetch('/api/v1/ceo/war-room/premortem')
-      .then((r) => (r.ok ? r.json() : null))
+      .then(readRoomJson)
       .then((d) => setAudit(d?.audit ?? null))
-      .catch(() => setAudit(null))
+      .catch((e) => setLoadError(loadErrorText(e)))
       .finally(() => setLoading(false));
   }, []);
   useEffect(load, [load]);
@@ -52,6 +56,7 @@ export function Premortem() {
   const rerunBtn = <EnqueueRunButton axis="war-room-premortem" endpoint="/api/v1/ceo/war-room/premortem/run" scopeKind="library" metadata={{ force: true }} label="重新预演" productName="风险预演" onCompleted={load} />;
 
   if (loading && !audit) return <EmptyHint>加载中…</EmptyHint>;
+  if (loadError && !audit) return <LoadError what="风险预演报告" reason={loadError} onRetry={load} />;
   if (!audit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -87,9 +92,10 @@ export function Premortem() {
               </div>
             )}
             {audit.findings.map((f, i) => (
-              <div key={i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? CRIMSON : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 11 }}>
+              <div key={f.key ?? i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? CRIMSON : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 11, ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
                 <div style={{ fontSize: 13, lineHeight: 1.55, color: 'rgba(245,217,217,0.9)' }}>{f.text}</div>
                 <MeetingEvidence evidence={f.evidence} />
+                <FindingActions findingKey={f.key} state={f.key ? findingStates.states.get(f.key) : undefined} onSet={findingStates.set} color="rgba(245,217,217,0.6)" />
               </div>
             ))}
           </div>

@@ -14,7 +14,7 @@ import { DriftRadar, type DriftRadarCard } from './DriftRadar';
 import { ProjectAtlasCard } from './ProjectAtlasCard';
 import { StrategicEchoSankey } from './StrategicEchoSankey';
 import { SayDoAudit } from './SayDoAudit';
-import { FreshnessBadge, EmptyHint } from '../_shared/DataState';
+import { FreshnessBadge, EmptyHint, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
 import { fractionToPercent } from '../_shared/freshnessMath';
 
 interface AstroApi { stars: Array<{ id: string; scope_id?: string | null; name: string; kind: 'main'|'branch'|'drift'; alignment_score: number | null; cx: number; cy: number; r: number }>; }
@@ -41,25 +41,30 @@ export function Compass() {
   const [driftData, setDriftData] = useState<DriftApi | null>(null);
   const [atlasData, setAtlasData] = useState<AtlasApi | null>(null);
   const [loading, setLoading] = useState(true);
+  /** 各请求的读取失败原因；失败的面板显示 LoadError，不显示"暂无" */
+  const [failed, setFailed] = useState<Record<string, string>>({});
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
 
   const loadAll = useCallback(() => {
     const q = buildScopeQuery(scopeIds);
-    Promise.all([
-      fetch(`/api/v1/ceo/compass/dashboard${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch(`/api/v1/ceo/compass/astrolabe${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch(`/api/v1/ceo/compass/time-pie${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch(`/api/v1/ceo/compass/drift-radar${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch(`/api/v1/ceo/compass/atlas${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    ]).then(([dash, astro, pie, drift, atlas]) => {
-      if (dash?.alignmentScore != null) setAlignment(dash.alignmentScore);
-      if (astro) setAstroData(astro as AstroApi);
-      if (pie) setPieData(pie as PieApi);
-      if (drift) setDriftData(drift as DriftApi);
-      if (atlas) setAtlasData(atlas as AtlasApi);
-      setLoading(false);
-    }).catch(() => {
+    const names = ['dashboard', 'astro', 'pie', 'drift', 'atlas'] as const;
+    Promise.allSettled([
+      fetch(`/api/v1/ceo/compass/dashboard${q}`).then(readRoomJson),
+      fetch(`/api/v1/ceo/compass/astrolabe${q}`).then(readRoomJson),
+      fetch(`/api/v1/ceo/compass/time-pie${q}`).then(readRoomJson),
+      fetch(`/api/v1/ceo/compass/drift-radar${q}`).then(readRoomJson),
+      fetch(`/api/v1/ceo/compass/atlas${q}`).then(readRoomJson),
+    ]).then((results) => {
+      const errs: Record<string, string> = {};
+      results.forEach((r, i) => { if (r.status === 'rejected') errs[names[i]] = loadErrorText(r.reason); });
+      const [dash, astro, pie, drift, atlas] = results.map((r) => (r.status === 'fulfilled' ? r.value : null));
+      setAlignment(dash?.alignmentScore ?? null);
+      setAstroData(astro as AstroApi | null);
+      setPieData(pie as PieApi | null);
+      setDriftData(drift as DriftApi | null);
+      setAtlasData(atlas as AtlasApi | null);
+      setFailed(errs);
       setLoading(false);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -230,6 +235,11 @@ export function Compass() {
               对齐度 {Math.round(alignment * 100)} 分
             </span>
           )}
+          {!loading && failed.dashboard && (
+            <span role="alert" title={failed.dashboard} style={{ marginLeft: 12, fontFamily: 'var(--mono)', fontStyle: 'normal', fontSize: 11, color: '#C0392B' }}>
+              对齐度读取失败
+            </span>
+          )}
         </div>
 
         <button
@@ -277,7 +287,8 @@ export function Compass() {
         <RoomDetails label="战略星盘、时间分配与项目档案">
           {/* ① 战略星盘 */}
           <Block num="① astrolabe" title="战略星盘 · 主线 / 支线 / 漂移" id="strategy-stars" spanFull>
-            {astroNodes?.length ? <Astrolabe nodes={astroNodes} /> : <EmptyHint >{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
+            {failed.astro ? <LoadError what="战略星盘" reason={failed.astro} onRetry={loadAll} />
+              : astroNodes?.length ? <Astrolabe nodes={astroNodes} /> : <EmptyHint >{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
           </Block>
 
           {/* ② 时间分配饼（含未归入主线 + 周初自动回退近 7 天） */}
@@ -287,16 +298,19 @@ export function Compass() {
             meta={
               piePropsApi
                 ? `${piePropsApi.windowLabel} · ${piePropsApi.total}h · 缺时长按 1h 估算`
-                : '近 7 天 · 无记录'
+                : failed.pie ? '读取失败' : '近 7 天 · 无记录'
             }
           >
-            {piePropsApi ? <TimePie {...piePropsApi} /> : <EmptyHint>{loading ? '加载中…' : '近 7 天还没有会议时长记录'}</EmptyHint>}
+            {failed.pie ? <LoadError what="时间分配" reason={failed.pie} onRetry={loadAll} />
+              : piePropsApi ? <TimePie {...piePropsApi} /> : <EmptyHint>{loading ? '加载中…' : '近 7 天还没有会议时长记录'}</EmptyHint>}
           </Block>
 
           {/* ③ 漂移雷达（只展示近 4 周更新过的漂移，旧条目折叠收起） */}
           <Block num="③ drift radar" title="近期漂移 · 近 4 周偏离了哪些主线" meta="仅近 4 周 · 旧记录可归档">
             {loading ? (
               <EmptyHint>加载中…</EmptyHint>
+            ) : failed.drift ? (
+              <LoadError what="近期漂移" reason={failed.drift} onRetry={loadAll} />
             ) : (
               <DriftRadar
                 cards={driftCards ?? []}
@@ -307,7 +321,9 @@ export function Compass() {
           </Block>
 
           {/* ④ Project Atlas */}
-          <ProjectAtlasCard stats={atlasStats ?? { active: 0, danger: 0, warn: 0, healthy: 0 }} />
+          {failed.atlas
+            ? <LoadError what="项目档案统计" reason={failed.atlas} onRetry={loadAll} style={{ gridColumn: '1 / -1' }} />
+            : <ProjectAtlasCard stats={atlasStats ?? { active: 0, danger: 0, warn: 0, healthy: 0 }} />}
 
           {/* ⑤ 战略回响 Sankey — 接 ceo_strategic_echos 真数据 */}
           <Block num="⑤ strategic echo" id="strategy-echo" title="战略回响 · 假设与事实" spanFull>

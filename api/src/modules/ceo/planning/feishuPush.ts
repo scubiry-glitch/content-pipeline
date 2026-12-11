@@ -19,7 +19,7 @@ import {
   type EgressItem,
 } from '../../../kernel/index.js';
 import type { PlanningBundle } from './types.js';
-import { FLAGSHIP_ROOM_SPECS, getRoomsPulse, type RoomPulseItem, type RoomsPulseResult } from '../rooms/pulse.js';
+import { FLAGSHIP_ROOM_SPECS, getRoomsPulse, pickPriorityRoom, type RoomPulseItem, type RoomsPulseResult } from '../rooms/pulse.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -75,22 +75,15 @@ export interface HardestRoomChallenge {
   highSeverityCount?: number;
 }
 
-/** 从六室脉冲中挑选 1 条最刺眼、尚未在规划台收口的房间追问（供晨间飞书卡附带） */
-export function pickHardestRoomChallenge(pulse: RoomsPulseResult | null | undefined): HardestRoomChallenge | null {
+/**
+ * 从六室脉冲中挑选 1 条最刺眼、尚未在规划台收口的房间追问（供晨间飞书卡附带）。
+ * 与首页"今日先看"共用 pickPriorityRoom，两处不得各自排序（审计 §12 H-1）。
+ */
+export function pickHardestRoomChallenge(
+  pulse: (Pick<RoomsPulseResult, 'rooms'> & { doneSourceKeys?: string[] }) | null | undefined,
+): HardestRoomChallenge | null {
   if (!pulse?.rooms) return null;
-  const doneSet = new Set(pulse.doneSourceKeys ?? []);
-  const candidates = Object.values(pulse.rooms)
-    .filter((item) => {
-      if (!item?.headline) return false;
-      const key = item.rowId ? `room.${item.room}:${item.rowId}` : `room.${item.room}:latest`;
-      return !doneSet.has(key);
-    })
-    .sort((a, b) => {
-      if (b.highSeverityCount !== a.highSeverityCount) return b.highSeverityCount - a.highSeverityCount;
-      if (b.findingCount !== a.findingCount) return b.findingCount - a.findingCount;
-      return (b.topQuestion ? 1 : 0) - (a.topQuestion ? 1 : 0);
-    });
-  const top = candidates[0];
+  const top = pickPriorityRoom(pulse);
   if (!top || !top.headline) return null;
   return {
     room: top.room,
@@ -180,13 +173,17 @@ export function roomPulseGridElements(
     const score = item.prismScore != null ? String(item.prismScore) : '—';
     const pulse = item.headline
       ? clip(item.headline, 26)
-      : item.inputHint
+      : item.loadFailed
+        ? '结论读取失败'
+        : item.inputHint
         ? `待输入：${clip(item.inputHint, 20)}`
         : '暂无 AI 结论';
     const meta: string[] = [];
     if (item.highSeverityCount > 0) meta.push(`high×${item.highSeverityCount}`);
     const age = pulseAgeLabel(item.generatedAt, now);
-    meta.push(item.degraded ? '数据已陈旧' : (age ?? '无数据'));
+    // degraded = 模型降级（只有规则层结论），stale = 超过 STALE_DAYS 天未更新；两者不得互相冒充（审计 §12 H-5）
+    if (item.degraded) meta.push('模型降级');
+    meta.push(item.stale ? `已陈旧${age ? `（${age}）` : ''}` : (age ?? '无数据'));
     return `${label}　**${score}**\n${pulse}\n${meta.join(' · ')}`;
   }).filter((t): t is string => t !== null);
   if (tiles.length === 0) return [];
