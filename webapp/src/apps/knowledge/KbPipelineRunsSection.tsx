@@ -357,7 +357,7 @@ export function KbPipelineRunsSection({
                 <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, maxHeight: 180, overflow: 'auto' }}>
                   {data.daily.map((d) => (
                     <li key={d.day} style={{ margin: '3px 0', color: 'var(--kb-ink-2, #4b5563)' }}>
-                      <strong>{d.day}</strong> · {d.status} · {d.overall != null ? `${Math.round(d.overall * 100)}%` : '暂无评分'}
+                      <strong>{d.day}</strong> · {d.status} · {d.overall != null ? `${Math.round(d.overall)} 分` : '暂无评分'}
                     </li>
                   ))}
                 </ul>

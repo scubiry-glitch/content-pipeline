@@ -134,14 +134,15 @@ describe('A3.6 五类知识运营与详情组件渲染', () => {
   it('RunsStatusView 准确展示质检状态、失败任务与待重拆队列', () => {
     const html = renderToStaticMarkup(
       React.createElement(RunsStatusView, {
-        latestQc: { day: '2026-12-08', overall: 0.88, status: 'ok', dimensions: [], computed_at: '2026-12-08T04:15:00Z' },
+        latestQc: { day: '2026-12-08', overall: 77, status: 'fail', dimensions: [], computed_at: '2026-12-08T04:15:00Z' },
         failureCount: 1,
         resplitCount: 3,
         reviewCount: 2,
       }),
     );
     expect(html).toContain('2026-12-08');
-    expect(html).toContain('88%');
+    expect(html).toContain('77 分');
+    expect(html).not.toContain('7700%');
     expect(html).toContain('待重拆队列');
     expect(html).toContain('3');
   });

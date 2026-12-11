@@ -580,7 +580,7 @@ export function RunsStatusView({
         <div style={cardStyle}>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>最新每日质检</div>
           <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
-            {latestQc?.overall != null ? `${Math.round(latestQc.overall * 100)}%` : '暂无记录'}
+            {latestQc?.overall != null ? `${Math.round(latestQc.overall)} 分` : '暂无记录'}
           </div>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginTop: 4 }}>
             {latestQc ? `${latestQc.day} · 状态 ${latestQc.status}` : '尚未运行每日体检'}
