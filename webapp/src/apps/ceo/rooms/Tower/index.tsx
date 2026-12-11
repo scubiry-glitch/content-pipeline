@@ -8,7 +8,8 @@ import { useNavigate } from 'react-router-dom';
 import { CommitmentKanban } from './CommitmentKanban';
 import { CommitmentFunnel } from './CommitmentFunnel';
 import { DeficitAlert } from './DeficitAlert';
-import { RhythmsTabs } from './RhythmsTabs';
+import { CommitmentFlow } from './CommitmentFlow';
+import { PersonalRhythm } from './PersonalRhythm';
 import { DelayShape } from './DelayShape';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
@@ -190,7 +191,7 @@ export function Tower() {
           <DelayShape headlineAbove />
         </Block>
 
-        <RoomDetails label="承诺看板与节奏视图">
+        <RoomDetails label="承诺看板与承诺进出">
           <Block num={`${mark.kanban} commitment kanban`} title="承诺看板 · 谁欠谁什么" meta="默认近 60 天活跃 · 支持就地办结/排期/作废" spanFull>
             <PlanningTriageLink />
             <CommitmentKanban onChanged={loadTower} />
@@ -202,9 +203,16 @@ export function Tower() {
             </Block>
           )}
 
-          <Block num={`${mark.rhythms} rhythms`} title="节奏视图" meta={showTime ? '团队 / 个人 双 tab' : '团队'} spanFull>
-            <RhythmsTabs showPersonal={showTime} />
+          {/* P6.13：原「节奏视图」7×24 热力图按钟点画，但会议与截止日只有日期 → 换成承诺进出 */}
+          <Block num={`${mark.rhythms} commitment flow`} title="承诺进出 · 在消化还是越堆越多" meta="会上新增 vs 到期（办结 / 逾期）· 只用日期" spanFull>
+            <CommitmentFlow />
           </Block>
+
+          {showTime && (
+            <Block num={`${mark.rhythms}′ personal rhythm`} title="个人节奏" meta="依赖日历" spanFull>
+              <PersonalRhythm />
+            </Block>
+          )}
         </RoomDetails>
       </main>
     </div>

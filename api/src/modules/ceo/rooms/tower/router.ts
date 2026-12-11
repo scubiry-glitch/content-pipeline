@@ -16,7 +16,8 @@ import {
 } from './service.js';
 import { getTeamHeatmap, getPersonalRhythm } from './heatmap-service.js';
 import { collectDelayShapeFacts, getLatestDelayShape } from './delayShapeRun.js';
-import { buildCommitmentFunnel } from './delayShape.js';
+import { buildCommitmentFlow, buildCommitmentFunnel } from './delayShape.js';
+import { planningDay } from '../../planning/calendar.js';
 import { aggregateTimeRoi } from '../../aggregators/time-roi.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
@@ -46,6 +47,14 @@ export function createTowerRouter(engine: CeoEngine): FastifyPluginAsync {
       if (!wsId) return { funnel: null };
       const facts = await collectDelayShapeFacts(engine.deps.db, wsId);
       return { funnel: buildCommitmentFunnel(facts.commitments) };
+    });
+
+    // 承诺进出（P6.13，替换按钟点的团队热力图）：近 8 周（数据少时近 8 个月）新增 / 到期（办结、逾期）
+    fastify.get('/commitment-flow', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return { flow: null };
+      const facts = await collectDelayShapeFacts(engine.deps.db, wsId);
+      return { flow: buildCommitmentFlow(facts.commitments, planningDay(new Date())) };
     });
 
     fastify.post('/delay-shape/run', async (request, reply) => {

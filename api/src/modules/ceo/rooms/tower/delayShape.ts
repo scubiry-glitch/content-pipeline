@@ -299,3 +299,75 @@ export function buildCommitmentFunnel(commitments: DelayCommitment[]): Commitmen
     doneAll: commitments.filter(isDone).length,
   };
 }
+
+// ─── 承诺进出（ADR-006 P6.13，替换「节奏视图」7×24 热力图：会议与截止日只有日期没有钟点） ───
+// 每个时段：会上新增多少承诺；截止日落在该时段的有多少，其中已办结 / 已逾期（过 7 天宽限仍未办结）/ 其余（宽限内或未到期）。
+// 只用日期，与漏斗同一份数据（拖延的形状的取数）。默认近 8 周（周一起）；近 8 周进出不足 10 条时改按月看近 8 个月。
+
+export interface CommitmentFlowBucket {
+  start: string;
+  created: number;
+  due: number;
+  dueDone: number;
+  dueLate: number;
+}
+
+export interface CommitmentFlow {
+  unit: 'week' | 'month';
+  buckets: CommitmentFlowBucket[];
+}
+
+const DAY = 86_400_000;
+function mondayOf(day: string): string | null {
+  const ms = Date.parse(`${day.slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return null;
+  const dow = (new Date(ms).getUTCDay() + 6) % 7; // 周一=0
+  return new Date(ms - dow * DAY).toISOString().slice(0, 10);
+}
+function monthOf(day: string): string | null {
+  return /^\d{4}-\d{2}/.test(day) ? `${day.slice(0, 7)}-01` : null;
+}
+
+function bucketStarts(today: string, unit: 'week' | 'month', count: number): string[] {
+  if (unit === 'week') {
+    const monday = mondayOf(today);
+    if (!monday) return [];
+    const ms = Date.parse(`${monday}T00:00:00Z`);
+    return Array.from({ length: count }, (_, i) => new Date(ms - (count - 1 - i) * 7 * DAY).toISOString().slice(0, 10));
+  }
+  const y = Number(today.slice(0, 4));
+  const m = Number(today.slice(5, 7)) - 1;
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - (count - 1 - i), 1));
+    return d.toISOString().slice(0, 10);
+  });
+}
+
+function flowFor(commitments: DelayCommitment[], today: string, unit: 'week' | 'month', count: number): CommitmentFlowBucket[] {
+  const keyOf = unit === 'week' ? mondayOf : monthOf;
+  const slots = new Map(bucketStarts(today, unit, count).map((start) => [start, { start, created: 0, due: 0, dueDone: 0, dueLate: 0 }]));
+  const isDone = (c: DelayCommitment) => c.status === 'done' || c.status === 'completed';
+  const nowMs = Date.parse(`${today.slice(0, 10)}T12:00:00Z`);
+  for (const c of commitments) {
+    const ck = c.meetingDate ? keyOf(c.meetingDate) : null;
+    const cb = ck ? slots.get(ck) : undefined;
+    if (cb) cb.created += 1;
+    const dk = c.dueAt ? keyOf(c.dueAt) : null;
+    const db = dk ? slots.get(dk) : undefined;
+    if (db) {
+      db.due += 1;
+      if (isDone(c)) db.dueDone += 1;
+      else if (c.slipped || c.status === 'late' || isOverdue(c.dueAt, nowMs)) db.dueLate += 1;
+    }
+  }
+  return [...slots.values()];
+}
+
+export const FLOW_MIN_EVENTS = 10;
+
+export function buildCommitmentFlow(commitments: DelayCommitment[], today: string, count = 8): CommitmentFlow {
+  const weekly = flowFor(commitments, today, 'week', count);
+  const events = weekly.reduce((n, b) => n + b.created + b.due, 0);
+  if (events >= FLOW_MIN_EVENTS) return { unit: 'week', buckets: weekly };
+  return { unit: 'month', buckets: flowFor(commitments, today, 'month', count) };
+}

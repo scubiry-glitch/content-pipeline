@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { funnelBottleneck } from '../src/apps/ceo/rooms/Tower/CommitmentFunnel';
 import { weekSlots } from '../src/apps/ceo/rooms/Compass/RhythmPulse';
+import { flowSummary } from '../src/apps/ceo/rooms/Tower/CommitmentFlow';
 
 // ADR-006 P6.13：承诺漏斗卡点判断；每周时间走势的周位（缺的周留空，不画成 0）
 describe('承诺漏斗卡点', () => {
@@ -28,5 +29,16 @@ describe('每周时间走势周位', () => {
   });
   it('没有数据返回空', () => {
     expect(weekSlots([])).toEqual([]);
+  });
+});
+
+describe('承诺进出一句话', () => {
+  const b = (created: number, due: number, dueDone: number, dueLate: number) => ({ start: '2026-12-07', created, due, dueDone, dueLate });
+  it('新增远快于办结时点出越堆越多', () => {
+    expect(flowSummary({ unit: 'week', buckets: [b(86, 10, 0, 10), b(36, 19, 0, 0)] }))
+      .toBe('近 2 周会上新增 122 条承诺，到期 29 条：办结 0、逾期 10——承诺在越堆越多，新增远快于办结。');
+  });
+  it('按月时说「个月」；没有进出时直说', () => {
+    expect(flowSummary({ unit: 'month', buckets: [b(0, 0, 0, 0)] })).toBe('近 1 个月没有新增或到期的承诺。');
   });
 });

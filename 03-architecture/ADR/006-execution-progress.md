@@ -85,7 +85,7 @@
 | P6.11 CEO 房间图优先 | ✅ | 22570895 | 方向/协调/团队/各方：结论横条 → 主图 → 审查详情；审查块不再重复结论与议程按钮。董事会、阳台不动 |
 | P6.12a–c 董事会房间优化 | ✅ | f9e20f56 | 收空块与重复（关切一行、承诺只列董事+逾期、一页纸去编号）；带什么清单；「口径 vs 现实」时间线 + 图优先 |
 | P6.12d 上线 💰 | ✅ | f9e20f56 | 17:54 AEDT 重启 API、前端 `index-Dh9xqSMg.js`（含 P6.11）；Default 审查重跑 1 次（local-mac）成功，时间线 3 行 |
-| P6.13 承诺漏斗 / 节奏脉搏搬家 | ✅ | 待合入 | 协调房间主图=承诺漏斗；方向房间新增每周时间走势；修周排序 bug |
+| P6.13 承诺漏斗 / 节奏脉搏搬家 / 承诺进出 | ✅ | 待合入 | 协调房间主图=承诺漏斗；节奏视图→承诺进出；方向房间新增每周时间走势；修周排序 bug |
 
 ## 租户隔离线
 
@@ -130,7 +130,7 @@
 - 2026-12-11 P6.11 ✅ 用户要求「图优先」（例：战略星盘应在言行对账上面）并要结论横条。新增 `RoomHeadlineStrip`（取 `/rooms/pulse` 的 headline + 纳入议程 + 「看审查 ↓」），四个审查组件加 `headlineAbove` 不再重复结论与议程按钮；四间房块顺序调整。Default 工作区实测：方向 横条→星盘→言行对账；协调 横条→节奏脉搏（无透支预警时通栏）→拖延的形状；团队 横条→阵型图 610px 与右侧兵棋推演+冲突温度计等高→风险预演；各方 横条→热力图→盲区雷达；均无横向溢出。CEO 单测 485 通过，Compass 前端测试 2 通过，`npx vite build` 通过。
 - 2026-12-11 P6.12a–c ✅ 董事会实测：质疑声音 Default 2 位董事 0 条关切、99wiki 无董事；承诺面板是全账本（Default 1933 条、99wiki 162 条），改为 focus=board 后分别 220 / 16 条；99wiki 0 份简报、Default 最新 12-08；一页纸露出 [MD#]×5、[MA#]×2、[main/…]、[drift/…]。改动：`listPromises` 加 `focus=board`（董事承担或逾期，逾期按最近滑掉排前，另返回 ledgerTotal）；ConcernsBlock 无关切时一行；PromiseTable 改「截止」列 + 逾期天数；BringList（不调模型、可复制）；SaidRealityTimeline；口径证据加 `side`（finding 身份不变，有测试）；董事会接入结论横条（图优先）。写测试时抓到时间线构建遍历错对象的 bug，已修。API CEO 单测 489 通过；前端新增 7 个测试通过；`ceo-room-clarity` 2 条失败在 P6.11 之前的代码上同样失败（既有）；frozen-legacy 既有失败不变；`npx vite build` 通过。
 - 2026-12-11 P6.12d ✅ P6.11、P6.12 合入 main（`22570895`、`f9e20f56`），17:54 重启 API，前端换成 `index-Dh9xqSMg.js`，旧 dist 备份 `~/content-pipeline-data/webapp-dist-before-20261211-1754`。`/promises?focus=board` 实测 99wiki 16/162、Default 220/1933。Default 审查是 P6.10 之前的，用 `workerHint: local-mac` 重跑一次（run `da087cb8…`，1 次模型调用）成功：3 处差异全部带 side；headline「贵州评级「全绿上线」与江苏银行「六项合作」口径，均与现场决策严重缩水」。99wiki 沿用今天的审查（旧结果靠 note 前缀兼容），没有重跑。两个工作区页面实测：横条 → 时间线（各 3 行 8 个点）→ 审查 → 带什么清单 → 该交代的承诺 → 质疑声音一行；无横向溢出；页面上不再出现 [MD#]/[MA#]。
-- 2026-12-11 P6.13 ✅ 漏斗实测（与拖延的形状同一取数）：Default 1933 → 具名 1123 → 有截止日 201 → 办结 1（逾期 175）；99wiki 162 → 42 → 11 → 0（逾期 9）；计算 0.2s。节奏数据原来 `String(row.week_start)` 做键按字母排，改用 `planningDay` 后为 10-12 … 12-07 的日期顺序。`tower-data-source.test.ts` 的前端路径随文件搬到 Compass。API CEO 单测 491 通过（新增 2）；前端新增 3 个测试通过；`ceo-room-clarity` 2 条、frozen-legacy 既有失败不变；`npx vite build` 通过。顺带发现「节奏视图」7×24 热力图不成立：会议与截止日只有日期没有钟点（Default 近 8 周 70/76 场会、79/82 个截止日落在 0 点，99wiki 全部），待用户定怎么处理。
+- 2026-12-11 P6.13 ✅ 漏斗实测（与拖延的形状同一取数）：Default 1933 → 具名 1123 → 有截止日 201 → 办结 1（逾期 175）；99wiki 162 → 42 → 11 → 0（逾期 9）；计算 0.2s。节奏数据原来 `String(row.week_start)` 做键按字母排，改用 `planningDay` 后为 10-12 … 12-07 的日期顺序。`tower-data-source.test.ts` 的前端路径随文件搬到 Compass。API CEO 单测 491 通过（新增 2）；前端新增 3 个测试通过；`ceo-room-clarity` 2 条、frozen-legacy 既有失败不变；`npx vite build` 通过。顺带发现「节奏视图」7×24 热力图不成立：会议与截止日只有日期没有钟点（Default 近 8 周 70/76 场会、79/82 个截止日落在 0 点，99wiki 全部），用户同意改成「承诺进出」：每个时段会上新增 vs 到期（办结 / 逾期 / 宽限内），只用日期；近 8 周进出不足 10 条时改按月（99wiki 承诺集中在 5–9 月）。实测 Default 近 8 周每周新增 33–132 条、到期 0–19 条、办结 0；99wiki 按月。`RhythmsTabs.tsx`、`TeamHeatmap.tsx` 已不再引用，待用户确认后删除（后端 heatmap 路由仍有测试，暂留）。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 
