@@ -16,6 +16,12 @@ import {
   buildSkeletonSystemPrompt,
   buildSkeletonUserPrompt,
 } from './prompts/skeleton.js';
+import {
+  AGENDA_CONSOLIDATE_PROMPT_VERSION,
+  buildAgendaConsolidateSystemPrompt,
+  buildAgendaConsolidateUserPrompt,
+  type AgendaDigest,
+} from './prompts/agendaConsolidate.js';
 
 // ---------- schema ----------
 
@@ -316,6 +322,100 @@ export function mergeSkeletons(parts: Skeleton[]): MergedSkeleton {
   return out;
 }
 
+// ---------- 议程项整理 ----------
+
+/** 议程项少于这个数不整理 */
+const AGENDA_CONSOLIDATE_MIN = 4;
+
+export function countNodes(sk: Skeleton): number {
+  return NODE_KINDS.reduce((s, k) => s + ((sk[k.key] ?? []) as unknown[]).length, 0);
+}
+
+/** 长段（≥2500 字）只回不到 5 个节点，视为偷懒输出 */
+export function isThinOutput(nodes: number, segChars: number): boolean {
+  return segChars >= 2500 && nodes < 5;
+}
+
+export function agendaDigests(sk: Skeleton, samplesPer = 4): AgendaDigest[] {
+  const label: Record<NodeKey, string> = {
+    decisions: '决议', commitments: '承诺', assumptions: '假设', openQuestions: '未决', risks: '风险', claims: '事实', stances: '立场',
+  };
+  return (sk.agendaItems ?? []).map((t) => {
+    const samples: string[] = [];
+    for (const k of NODE_KINDS) {
+      for (const n of (sk[k.key] ?? []) as any[]) {
+        if (samples.length >= samplesPer) break;
+        if (n.topics?.includes(t.localId)) samples.push(`${label[k.key]}：${String(textOf(k.key, n)).slice(0, 40)}`);
+      }
+    }
+    return { id: t.localId, title: t.title, samples };
+  });
+}
+
+/**
+ * 按整理结果合并议程项（纯函数，就地修改 sk）。
+ * groups 里没出现的 id 各自保留；重复出现的以第一次为准；合并后按首个引用 turn 排序重新编号。
+ */
+export function applyAgendaGroups(sk: Skeleton, groups: Array<{ title?: unknown; members?: unknown }>): void {
+  const items = sk.agendaItems ?? [];
+  const byId = new Map(items.map((t) => [t.localId, t]));
+  const owner = new Map<string, number>();
+  const merged: Array<{ title: string; members: SkAgendaItem[] }> = [];
+  for (const g of groups) {
+    const members = (Array.isArray(g?.members) ? g.members : [])
+      .map((x) => str(x).toUpperCase())
+      .filter((id) => byId.has(id) && !owner.has(id));
+    if (!members.length) continue;
+    const title = str(g?.title) || byId.get(members[0])!.title;
+    for (const id of members) owner.set(id, merged.length);
+    merged.push({ title: title.slice(0, 40), members: members.map((id) => byId.get(id)!) });
+  }
+  for (const t of items) {
+    if (owner.has(t.localId)) continue;
+    owner.set(t.localId, merged.length);
+    merged.push({ title: t.title, members: [t] });
+  }
+  const built = merged.map((g) => ({
+    title: g.title,
+    anchorTurns: Array.from(new Set(g.members.flatMap((m) => m.anchorTurns))).sort((a, b) => a - b),
+    quote: g.members.find((m) => m.quote)?.quote ?? null,
+  }));
+  const order = built.map((_, i) => i).sort((a, b) => (built[a].anchorTurns[0] ?? 0) - (built[b].anchorTurns[0] ?? 0));
+  const newId = new Map<number, string>();
+  order.forEach((gi, rank) => newId.set(gi, `T${String(rank + 1).padStart(2, '0')}`));
+  sk.agendaItems = order.map((gi) => ({ localId: newId.get(gi)!, ...built[gi] }));
+  const remap = (id: string) => (owner.has(id) ? newId.get(owner.get(id)!)! : null);
+  for (const k of NODE_KINDS) {
+    for (const n of (sk[k.key] ?? []) as Array<{ topics?: string[] }>) {
+      if (!n.topics?.length) continue;
+      n.topics = Array.from(new Set(n.topics.map(remap).filter((x): x is string => !!x)));
+    }
+  }
+}
+
+async function consolidateAgenda(
+  deps: Pick<MeetingNotesDeps, 'llm'>,
+  title: string,
+  sk: Skeleton,
+): Promise<NonNullable<Stage1Result['consolidation']>> {
+  const before = sk.agendaItems?.length ?? 0;
+  try {
+    const raw = await deps.llm.completeWithSystem(
+      buildAgendaConsolidateSystemPrompt(),
+      buildAgendaConsolidateUserPrompt({ title, items: agendaDigests(sk) }),
+      { temperature: 0.1, maxTokens: 2000, responseFormat: 'json' },
+    );
+    const j = safeJsonParse<{ groups?: unknown }>(String(raw ?? ''), {});
+    if (!Array.isArray(j?.groups)) {
+      return { promptVersion: AGENDA_CONSOLIDATE_PROMPT_VERSION, before, after: before, error: '输出没有 groups，保留原议程项' };
+    }
+    applyAgendaGroups(sk, j.groups as any[]);
+    return { promptVersion: AGENDA_CONSOLIDATE_PROMPT_VERSION, before, after: sk.agendaItems?.length ?? 0, error: null };
+  } catch (e) {
+    return { promptVersion: AGENDA_CONSOLIDATE_PROMPT_VERSION, before, after: before, error: `LLM 调用失败 ${(e as Error).message}` };
+  }
+}
+
 // ---------- 运行 ----------
 
 export interface Stage1Result {
@@ -324,6 +424,8 @@ export interface Stage1Result {
   perSegment: Skeleton[];
   issues: string[];
   errors: string[];
+  /** 议程项整理结果；未触发为 null */
+  consolidation: { promptVersion: string; before: number; after: number; error: string | null } | null;
   stats: {
     segments: number;
     calls: number;
@@ -331,6 +433,7 @@ export interface Stage1Result {
     nodes: number;
     relations: number;
     agendaItems: number;
+    thinRetries: number;
     droppedItems: number;
     droppedRelations: number;
     durationMs: number;
@@ -339,7 +442,7 @@ export interface Stage1Result {
 
 export async function runStage1(
   deps: Pick<MeetingNotesDeps, 'llm'>,
-  args: { title: string; stage0: Stage0Result; concurrency?: number; maxTokens?: number },
+  args: { title: string; stage0: Stage0Result; concurrency?: number; maxTokens?: number; consolidateAgenda?: boolean },
 ): Promise<Stage1Result> {
   const t0 = Date.now();
   const system = buildSkeletonSystemPrompt();
@@ -350,10 +453,13 @@ export async function runStage1(
   const errors: string[] = [];
   let calls = 0;
   let failed = 0;
+  let thinRetries = 0;
 
   async function runSegment(i: number): Promise<void> {
     const user = buildSkeletonUserPrompt({ title: args.title, stage0: args.stage0, segmentIndex: i });
+    const segChars = args.stage0.segments[i]?.text?.length ?? 0;
     let lastErr = '';
+    let thin: { skeleton: Skeleton; issues: string[]; nodes: number } | null = null;
     for (const temperature of [0.1, 0.3]) {
       calls += 1;
       try {
@@ -364,14 +470,27 @@ export async function runStage1(
         });
         const parsed = parseSkeleton(raw, refs);
         if (parsed.ok) {
-          perSegment[i] = parsed.skeleton;
-          for (const x of parsed.issues) issues.push(`seg${i + 1}: ${x}`);
+          // 偶发「偷懒」输出：长段只回几个节点。第一次遇到就换温度重试，两次取节点多的那次
+          const nodes = countNodes(parsed.skeleton);
+          if (temperature === 0.1 && isThinOutput(nodes, segChars)) {
+            thin = { skeleton: parsed.skeleton, issues: parsed.issues, nodes };
+            thinRetries += 1;
+            continue;
+          }
+          const best = thin && thin.nodes > nodes ? thin : { skeleton: parsed.skeleton, issues: parsed.issues };
+          perSegment[i] = best.skeleton;
+          for (const x of best.issues) issues.push(`seg${i + 1}: ${x}`);
           return;
         }
         lastErr = `seg${i + 1}: ${parsed.issues.join('; ')}`;
       } catch (e) {
         lastErr = `seg${i + 1}: LLM 调用失败 ${(e as Error).message}`;
       }
+    }
+    if (thin) {
+      perSegment[i] = thin.skeleton;
+      for (const x of thin.issues) issues.push(`seg${i + 1}: ${x}`);
+      return;
     }
     failed += 1;
     errors.push(lastErr);
@@ -389,13 +508,20 @@ export async function runStage1(
   );
 
   const skeleton = mergeSkeletons(perSegment);
-  const nodes = NODE_KINDS.reduce((s, k) => s + ((skeleton[k.key] ?? []) as unknown[]).length, 0);
+  let consolidation: Stage1Result['consolidation'] = null;
+  if (args.consolidateAgenda !== false && (skeleton.agendaItems?.length ?? 0) >= AGENDA_CONSOLIDATE_MIN) {
+    calls += 1;
+    consolidation = await consolidateAgenda(deps, args.title, skeleton);
+    if (consolidation.error) issues.push(`agenda-consolidate: ${consolidation.error}`);
+  }
+  const nodes = countNodes(skeleton);
   return {
     promptVersion: SKELETON_PROMPT_VERSION,
     skeleton,
     perSegment,
     issues,
     errors,
+    consolidation,
     stats: {
       segments: n,
       calls,
@@ -403,6 +529,7 @@ export async function runStage1(
       nodes,
       relations: skeleton.relations.length,
       agendaItems: skeleton.agendaItems?.length ?? 0,
+      thinRetries,
       droppedItems: issues.length,
       droppedRelations: skeleton.droppedRelations,
       durationMs: Date.now() - t0,

@@ -34,7 +34,7 @@ async function main() {
   const { asset, stage0 } = await prepareStagedInput(deps as any, meetingId);
   console.log(`会议：${asset.title} · ${stage0.turns?.length ?? '?'} turns · ${stage0.segments.length} 段`);
   const s1 = await runStage1(deps as any, { title: String(asset.title ?? ''), stage0 });
-  console.log('stats', s1.stats, 'errors', s1.errors);
+  console.log('stats', s1.stats, 'errors', s1.errors, 'consolidation', s1.consolidation);
   const sk = s1.skeleton;
   const kinds = ['decisions', 'stances', 'commitments', 'openQuestions', 'risks', 'assumptions', 'claims'] as const;
   const groups = (sk.agendaItems ?? []).map((t) => ({
@@ -44,7 +44,7 @@ async function main() {
     ...Object.fromEntries(kinds.map((k) => [k, ((sk[k] ?? []) as any[]).filter((n) => n.topics?.includes(t.localId))])),
   }));
   const unassigned = Object.fromEntries(kinds.map((k) => [k, ((sk[k] ?? []) as any[]).filter((n) => !n.topics?.length)]));
-  writeFileSync(out, JSON.stringify({ meetingId, title: asset.title, stats: s1.stats, issues: s1.issues, raws, groups, unassigned, skeleton: sk }, null, 2));
+  writeFileSync(out, JSON.stringify({ meetingId, title: asset.title, stats: s1.stats, consolidation: s1.consolidation, issues: s1.issues, raws, groups, unassigned, skeleton: sk }, null, 2));
   console.log(`写出 ${out}`);
 }
 
