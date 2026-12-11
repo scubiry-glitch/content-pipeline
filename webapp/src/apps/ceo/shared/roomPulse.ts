@@ -83,3 +83,22 @@ export function prismPoints(score?: number | null) {
 export function priorityRoom(pulse: RoomsPulse): RoomPulseItem | undefined {
   return pulse.priorityRoom ? pulse.rooms[pulse.priorityRoom] : undefined;
 }
+
+export type RoomStatusTone = 'alert' | 'new' | 'open' | 'quiet';
+
+/**
+ * 首页卡片的唯一状态（G-H4 / D-H5）。按优先级只取一个：
+ * 读取失败 > 待补资料 / 尚未生成 > 已办结 > 已陈旧 > 已全部处理 > N 条新发现 > N 条与上次相同 > N 条待看。
+ */
+export function roomStatus(item: RoomPulseItem | undefined, pulse: RoomsPulse | null): { label: string; tone: RoomStatusTone } {
+  if (!item) return { label: '尚未生成', tone: 'quiet' };
+  if (item.loadFailed) return { label: '读取失败', tone: 'alert' };
+  if (!item.headline) return item.inputHint ? { label: '待补资料', tone: 'open' } : { label: '尚未生成', tone: 'quiet' };
+  if (pulse && agendaState(pulse, item) === 'done') return { label: '已办结', tone: 'quiet' };
+  if (item.stale) return { label: '已陈旧', tone: 'quiet' };
+  const muted = item.mutedCount ?? 0;
+  if (item.findingCount > 0 && muted >= item.findingCount) return { label: '已全部处理', tone: 'quiet' };
+  if (item.newCount != null && item.newCount > 0) return { label: `${item.newCount} 条新发现`, tone: 'new' };
+  if (item.newCount === 0 && (item.persistingCount ?? 0) > 0) return { label: `${item.persistingCount} 条与上次相同`, tone: 'open' };
+  return { label: `${Math.max(0, item.findingCount - muted)} 条待看`, tone: 'open' };
+}
