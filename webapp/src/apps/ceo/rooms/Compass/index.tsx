@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { buildScopeQuery } from '../../_apiAdapters';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
+import { RhythmPulse } from './RhythmPulse';
 import { Astrolabe } from './Astrolabe';
 import { TimePie } from './TimePie';
 import { DriftRadar, type DriftRadarCard } from './DriftRadar';
@@ -322,6 +323,11 @@ export function Compass() {
                 onArchive={handleArchiveDrift}
               />
             )}
+          </Block>
+
+          {/* P6.13 每周时间走势（原协调房间「节奏脉搏」）：与时间分配同一份数据，看逐周变化 */}
+          <Block num="② weekly time" title="每周时间走势 · 主线 / 支线 / 救火" meta="近 8 周 · 按会议时长估算" spanFull>
+            <RhythmPulse />
           </Block>
 
           {/* ④ Project Atlas */}

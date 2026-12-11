@@ -4,6 +4,7 @@
 import type { CeoEngineDeps } from '../../types.js';
 import { computeResponsibilityClarity } from './aggregator.js';
 import { overdueWhere } from './ledger.js';
+import { planningDay } from '../../planning/calendar.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
 
 /**
@@ -179,7 +180,7 @@ export async function getRhythmPulse(
   workspaceId: string | null,
   filter: { scopeId?: string; weeks?: number },
 ): Promise<{
-  weeks: Array<{ weekStart: string; mainHours: number; firefightingHours: number }>;
+  weeks: Array<{ weekStart: string; mainHours: number; firefightingHours: number; branchHours: number }>;
   /** null = 没有用户设定的周预算（见 D-M3），前端不画计划线 */
   planLine: number | null;
 }> {
@@ -195,17 +196,21 @@ export async function getRhythmPulse(
     [filter.scopeId ?? null, weeks, workspaceId],
   );
 
-  const buckets = new Map<string, { main: number; firefighting: number }>();
+  // P6.13：支线也返回（方向房间的每周时间走势按 主线 / 支线 / 救火 堆叠）
+  const buckets = new Map<string, { main: number; firefighting: number; branch: number }>();
   for (const row of r.rows) {
-    const key = String(row.week_start);
-    const cur = buckets.get(key) ?? { main: 0, firefighting: 0 };
+    // week_start 是 DATE：pg 读出来是 Date 对象，String() 会变成「Mon Oct 12 …」按字母排序（12 月排到 10 月前）。统一成 YYYY-MM-DD
+    const key = planningDay(row.week_start);
+    if (!key) continue;
+    const cur = buckets.get(key) ?? { main: 0, firefighting: 0, branch: 0 };
     if (row.kind === 'main') cur.main = Number(row.h);
     if (row.kind === 'firefighting') cur.firefighting = Number(row.h);
+    if (row.kind === 'branch') cur.branch = Number(row.h);
     buckets.set(key, cur);
   }
   const result = Array.from(buckets.entries())
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-    .map(([k, v]) => ({ weekStart: k, mainHours: v.main, firefightingHours: v.firefighting }));
+    .map(([k, v]) => ({ weekStart: k, mainHours: v.main, firefightingHours: v.firefighting, branchHours: v.branch }));
 
   // 计划线不再写死 20h：用户从没设过这个预算，拿它做「主线被稀释」的判据是伪基准
   return { weeks: result, planLine: null };

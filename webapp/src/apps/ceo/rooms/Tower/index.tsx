@@ -6,7 +6,7 @@ import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CommitmentKanban } from './CommitmentKanban';
-import { RhythmPulse } from './RhythmPulse';
+import { CommitmentFunnel } from './CommitmentFunnel';
 import { DeficitAlert } from './DeficitAlert';
 import { RhythmsTabs } from './RhythmsTabs';
 import { DelayShape } from './DelayShape';
@@ -26,8 +26,8 @@ export function Tower() {
   // P1 去伪：透支预警依赖日历（无来源）默认隐藏；编号按可见面板重排
   const showTime = timePanelsEnabled(import.meta.env);
   const mark = Object.fromEntries(visiblePanels([
-    { key: 'kanban', title: '' },
-    { key: 'pulse', title: '' }, { key: 'deficit', title: '', time: true }, { key: 'rhythms', title: '' },
+    { key: 'funnel', title: '' }, { key: 'kanban', title: '' },
+    { key: 'deficit', title: '', time: true }, { key: 'rhythms', title: '' },
   ], showTime).map((x) => [x.key, x.mark])) as Record<string, string | undefined>;
   const [dash, setDash] = useState<DashboardData | null>(null);
   const { scopeIds } = useGlobalScope();
@@ -179,18 +179,12 @@ export function Tower() {
           margin: '0 auto',
         }}
       >
-        {/* P6.11 图优先：结论横条 → 节奏脉搏（+透支预警）→ 拖延的形状详情 */}
+        {/* P6.13 图优先：结论横条 → 承诺漏斗 → 拖延的形状详情（节奏脉搏讲的是 CEO 时间分配，已搬到方向房间） */}
         <RoomHeadlineStrip slug="tower" detailsId="delay-shape" />
 
-        <Block num={`${mark.pulse} rhythm pulse`} title="节奏脉搏 · 这周对吗" meta="滚动 8 周" spanFull={!mark.deficit}>
-          <RhythmPulse />
+        <Block num={`${mark.funnel} commitment funnel`} title="承诺漏斗 · 卡在哪一步" meta="承诺账本实时 · 与拖延的形状同一口径" spanFull>
+          <CommitmentFunnel />
         </Block>
-
-        {mark.deficit && (
-          <Block num={`${mark.deficit} deficit alert`} title="透支预警 · 个人精力预算" meta="本周 · 估算（未接日历）">
-            <DeficitAlert />
-          </Block>
-        )}
 
         <Block num="⓪ delay shape" title="拖延的形状 · 逾期不是随机的" meta="根据承诺账本 · 承诺变化时更新（7 天内最多一次）" id="delay-shape" spanFull>
           <DelayShape headlineAbove />
@@ -201,6 +195,12 @@ export function Tower() {
             <PlanningTriageLink />
             <CommitmentKanban onChanged={loadTower} />
           </Block>
+
+          {mark.deficit && (
+            <Block num={`${mark.deficit} deficit alert`} title="透支预警 · 个人精力预算" meta="本周 · 估算（未接日历）" spanFull>
+              <DeficitAlert />
+            </Block>
+          )}
 
           <Block num={`${mark.rhythms} rhythms`} title="节奏视图" meta={showTime ? '团队 / 个人 双 tab' : '团队'} spanFull>
             <RhythmsTabs showPersonal={showTime} />

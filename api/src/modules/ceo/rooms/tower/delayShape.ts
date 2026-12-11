@@ -268,3 +268,34 @@ export function delayShapeMemberHash(facts: DelayShapeFacts): string {
   });
   return createHash('sha256').update(canon).digest('hex');
 }
+
+// ─── 承诺漏斗（ADR-006 P6.13，协调房间主图） ───
+// 与「拖延的形状」同一口径：「说话人 N / 未知 / 团队」等占位不算具名责任人；有截止日才谈逾期（7 天宽限）。
+// 每一级都是上一级的子集：全部承诺 → 落到具名责任人 → 再定了截止日 → 已办结；逾期是第三级里没办结且过了宽限的。
+
+export interface CommitmentFunnel {
+  total: number;
+  named: number;
+  namedDue: number;
+  namedDueDone: number;
+  /** 第三级里已逾期（未办结、过了 7 天宽限或被标滑落/逾期） */
+  namedDueLate: number;
+  /** 全部承诺里已办结的（不论有没有截止日），供「仅 N 条销账」对照 */
+  doneAll: number;
+}
+
+export function buildCommitmentFunnel(commitments: DelayCommitment[]): CommitmentFunnel {
+  const isDone = (c: DelayCommitment) => c.status === 'done' || c.status === 'completed';
+  const named = commitments.filter((c) => !c.unowned && !isSpeakerPlaceholder(c.ownerName));
+  const namedDue = named.filter((c) => Boolean(c.dueAt));
+  const namedDueDone = namedDue.filter(isDone);
+  const namedDueLate = namedDue.filter((c) => !isDone(c) && (isOverdue(c.dueAt) || c.slipped || c.status === 'late'));
+  return {
+    total: commitments.length,
+    named: named.length,
+    namedDue: namedDue.length,
+    namedDueDone: namedDueDone.length,
+    namedDueLate: namedDueLate.length,
+    doneAll: commitments.filter(isDone).length,
+  };
+}
