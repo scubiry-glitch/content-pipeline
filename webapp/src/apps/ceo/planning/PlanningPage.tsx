@@ -302,8 +302,8 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
             </span>
           </div>
 
-          {bundle.focusReport && bundle.dailyFocus.length > 0 && <div style={{ marginBottom: 16 }}>
-            <p style={{ lineHeight: 1.6, margin: '0 0 6px' }}>{bundle.focusReport.headline}</p>
+          {bundle.focusReport && bundle.dailyFocus.length > 0 && <div style={{ marginBottom: 10 }}>
+            <p style={{ lineHeight: 1.5, margin: '0 0 4px', fontSize: 13.5 }}>{bundle.focusReport.headline}</p>
             <small>{bundle.dailyFocus.some(item => item.confidentiality !== 'public' || item.dependencies.some(d => d.confidentiality !== 'public')) && '含非公开事项，按规则汇总 · '}{methodLabel[bundle.focusReport.method]}汇总 · {confidenceLabel[bundle.focusReport.confidence]}置信</small>
             {workspaceId && <button style={{ ...secondaryBtnStyle, marginLeft: 10 }} disabled={generating} onClick={generateFocus}>
               {generating ? '生成中…' : '重新生成焦点简报'}
@@ -324,89 +324,72 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
                   <article
                     key={item.id}
                     data-testid="daily-focus-card"
-                    style={{
-                      padding: '14px 16px',
-                      borderRadius: 10,
-                      border: `1px solid ${item.basisChanged ? 'rgba(245,158,11,0.55)' : 'rgba(217,184,142,0.16)'}`,
-                      background: 'rgba(255,255,255,0.03)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 8,
-                    }}
+                    className="planning-focus-card"
+                    style={{ borderColor: item.basisChanged ? 'rgba(245,158,11,0.55)' : undefined }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 7 }}>
-                      <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: 'rgba(244,238,225,0.5)' }}>
-                        #{item.rank}
-                      </span>
-                      <span style={{ padding: '2px 7px', borderRadius: 4, fontSize: 11, fontFamily: 'var(--mono, monospace)', fontWeight: 700, background: ps.bg, color: ps.fg, border: `1px solid ${ps.bd}` }}>
+                    {/* P6.15c 紧凑卡：徽标与标题同一行，简述 / 建议动作各限两行，依据与置信折叠 */}
+                    <div className="pfc-head">
+                      <span className="pfc-rank">#{item.rank}</span>
+                      <span className="pfc-chip" style={{ fontFamily: 'var(--mono, monospace)', fontWeight: 700, background: ps.bg, color: ps.fg, border: `1px solid ${ps.bd}` }}>
                         {item.priority}
                       </span>
-                      <span style={{ padding: '2px 7px', borderRadius: 4, fontSize: 11, background: 'rgba(255,255,255,0.06)', color: 'rgba(244,238,225,0.78)' }}>
+                      <h3 className="pfc-title" title={item.title}>{item.title}</h3>
+                    </div>
+                    <div className="pfc-meta">
+                      <span className="pfc-chip" style={{ background: 'rgba(255,255,255,0.06)', color: 'rgba(244,238,225,0.78)' }}>
                         {CATEGORY_LABEL[item.category] ?? item.category}
                       </span>
-                      <span style={{ padding: '2px 7px', borderRadius: 4, fontSize: 10.5, fontFamily: 'var(--mono, monospace)', background: cs.bg, color: cs.fg }}>
-                        {cs.label}
-                      </span>
+                      <span className="pfc-chip" style={{ fontFamily: 'var(--mono, monospace)', background: cs.bg, color: cs.fg }}>{cs.label}</span>
                       {item.basisChanged && (
-                        <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 600, background: 'rgba(245,158,11,0.2)', color: '#fde68a' }}>
+                        <span className="pfc-chip" style={{ fontWeight: 600, background: 'rgba(245,158,11,0.2)', color: '#fde68a' }}>
                           ⚠️ {item.basisNotice ?? '依据已变化'}
                         </span>
                       )}
+                      {item.evidenceDay && <span>最近依据 {item.evidenceDay}</span>}
+                    </div>
+                    <div className="pfc-clamp" style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.76)' }} title={report?.brief ?? item.rationale}>
+                      {report?.brief ?? item.rationale}
+                    </div>
+                    <div className="pfc-clamp" style={{ fontSize: 12, color: '#D9B88E' }} title={report?.action ?? item.actionHint}>
+                      → {report?.action ?? item.actionHint}
                     </div>
 
-                    <h3 style={{ color: '#F8F3E8', margin: 0, fontSize: 15, fontWeight: 600, lineHeight: 1.45 }}>{item.title}</h3>
-                    <div style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.76)' }}>{report?.brief ?? item.rationale}</div>
-                    <div style={{ fontSize: 12, color: '#D9B88E' }}>建议动作：{report?.action ?? item.actionHint}</div>
-                    {report && <small>{methodLabel[report.method]} · {confidenceLabel[report.confidence]}置信</small>}
-
-                    {item.evidenceDay && <small>最近依据 · {item.evidenceDay}</small>}
-                    {canSave && <PlanActions key={saved?.revision} sourceKey={item.sourceKey} basisVersion={item.basisVersion}
-                      saved={saved} today={today} save={save} />}
-                    {item.dependencies.length > 0 && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4, alignItems: 'center' }}>
-                        <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'rgba(244,238,225,0.45)' }}>依据</span>
-                        {item.dependencies.map((dep, index) => (
-                          <span key={dep.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            {dep.meetingId && (
-                              <button
-                                type="button"
-                                onClick={() => navigate(meetingTopicsLink(dep.meetingId!))}
-                                style={drillChipStyle}
-                              >
-                                {item.dependencies.length > 1 ? `会议依据 ${index + 1} ↗` : '议题脉络 ↗'}
-                              </button>
-                            )}
-                            {dep.personId && (
-                              <button
-                                type="button"
-                                onClick={() => navigate(personDossierLink(dep.personId!))}
-                                style={drillChipStyle}
-                              >
-                                人物档案 ↗
-                              </button>
-                            )}
-                            <select
-                              aria-label="调整保密级别"
-                              value={dep.confidentiality}
-                              onChange={(e) => void handleSetConfidentiality(dep.type, dep.id, e.target.value as ConfidentialityLevel)}
-                              style={{
-                                background: 'rgba(15,14,21,0.9)',
-                                color: '#F4EEE1',
-                                border: '1px solid rgba(217,184,142,0.24)',
-                                borderRadius: 4,
-                                fontSize: 10.5,
-                                padding: '2px 5px',
-                                fontFamily: 'var(--mono, monospace)',
-                              }}
-                            >
-                              <option value="public">公开</option>
-                              <option value="internal">内部</option>
-                              <option value="secret">机密</option>
-                            </select>
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    <div className="pfc-foot">
+                      {canSave && <PlanActions key={saved?.revision} sourceKey={item.sourceKey} basisVersion={item.basisVersion}
+                        saved={saved} today={today} save={save} />}
+                      {(item.dependencies.length > 0 || report) && (
+                        <details className="pfc-basis">
+                          <summary>依据{item.dependencies.length > 0 ? ` ${item.dependencies.length}` : ''}{report ? ` · ${confidenceLabel[report.confidence]}置信` : ''}</summary>
+                          {report && <small style={{ display: 'block', margin: '4px 0' }}>{methodLabel[report.method]} · {confidenceLabel[report.confidence]}置信</small>}
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                            {item.dependencies.map((dep, index) => (
+                              <span key={dep.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                {dep.meetingId && (
+                                  <button type="button" onClick={() => navigate(meetingTopicsLink(dep.meetingId!))} style={drillChipStyle}>
+                                    {item.dependencies.length > 1 ? `会议依据 ${index + 1} ↗` : '议题脉络 ↗'}
+                                  </button>
+                                )}
+                                {dep.personId && (
+                                  <button type="button" onClick={() => navigate(personDossierLink(dep.personId!))} style={drillChipStyle}>
+                                    人物档案 ↗
+                                  </button>
+                                )}
+                                <select
+                                  aria-label="调整保密级别"
+                                  value={dep.confidentiality}
+                                  onChange={(e) => void handleSetConfidentiality(dep.type, dep.id, e.target.value as ConfidentialityLevel)}
+                                  className="pfc-select"
+                                >
+                                  <option value="public">公开</option>
+                                  <option value="internal">内部</option>
+                                  <option value="secret">机密</option>
+                                </select>
+                              </span>
+                            ))}
+                          </div>
+                        </details>
+                      )}
+                    </div>
                   </article>
                 );
               })}

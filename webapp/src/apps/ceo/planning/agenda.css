@@ -17,7 +17,22 @@
 .plan-actions [role=alert], .planning-agenda [role=alert] { color: #fca5a5; }
 /* P6.15：焦点全宽、卡片网格；复盘 / 注意力 / 外发记录在下方并排（原左右双栏左高右低） */
 .planning-columns { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.planning-focus-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 12px; }
+.planning-focus-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; }
+/* P6.15c 紧凑焦点卡 */
+.planning-focus-card { padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(217,184,142,.16); background: rgba(255,255,255,.03); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.planning-focus-card .pfc-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.planning-focus-card .pfc-rank { font-family: var(--mono, monospace); font-size: 11px; color: rgba(244,238,225,.5); }
+.planning-focus-card .pfc-chip { padding: 1px 6px; border-radius: 4px; font-size: 10.5px; white-space: nowrap; }
+.planning-focus-card .pfc-title { margin: 0; flex: 1 1 auto; min-width: 0; color: #f8f3e8; font-size: 14px; font-weight: 600; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.planning-focus-card .pfc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 10.5px; color: rgba(244,238,225,.5); }
+.planning-focus-card .pfc-clamp { line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.planning-focus-card .pfc-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 4px; }
+.planning-focus-card .plan-controls { gap: 5px; }
+.planning-focus-card .plan-controls button { padding: 3px 8px; font-size: 11.5px; }
+.planning-focus-card .pfc-basis { font-size: 11px; color: rgba(244,238,225,.55); }
+.planning-focus-card .pfc-basis summary { cursor: pointer; }
+.planning-focus-card .pfc-basis[open] { flex-basis: 100%; }
+.planning-focus-card .pfc-select { background: rgba(15,14,21,.9); color: #f4eee1; border: 1px solid rgba(217,184,142,.24); border-radius: 4px; font-size: 10.5px; padding: 2px 5px; font-family: var(--mono, monospace); }
 .planning-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px; }
 .commitment-triage { margin-top: 16px; }
 .commitment-triage .triage-muted { margin: 4px 0; font-size: 12px; opacity: .7; }
