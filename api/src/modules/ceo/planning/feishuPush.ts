@@ -180,7 +180,9 @@ export function roomPulseGridElements(
     const score = item.prismScore != null ? String(item.prismScore) : '—';
     const pulse = item.headline
       ? clip(item.headline, 26)
-      : item.inputHint
+      : item.loadFailed
+        ? '结论读取失败'
+        : item.inputHint
         ? `待输入：${clip(item.inputHint, 20)}`
         : '暂无 AI 结论';
     const meta: string[] = [];

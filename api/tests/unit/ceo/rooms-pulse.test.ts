@@ -3,6 +3,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { FLAGSHIP_ROOM_SPECS, extractRoomPulse, getRoomsPulse } from '../../../src/modules/ceo/rooms/pulse.js';
+import { roomPulseGridElements } from '../../../src/modules/ceo/planning/feishuPush.js';
 
 describe('rooms/pulse', () => {
   it('覆盖全部 6 个房间标志 AI 规格', () => {
@@ -62,5 +63,47 @@ describe('rooms/pulse', () => {
     expect(res.rooms.situation.headline).toBeNull();
     expect(res.plannedCount).toBe(1);
     expect(res.savedSourceKeys).toEqual(['manual:a1']);
+    // G-H1：读取失败要标出来，不能和"尚未生成"混在一起
+    expect(res.rooms.situation.loadFailed).toBe(true);
+    expect(res.rooms.compass.loadFailed).toBe(false);
+    expect(res.rooms.tower.loadFailed).toBe(false);
+    expect(res.failedSources).toEqual([]);
+  });
+
+  describe('G-H1 · 读取失败可见', () => {
+    const failing = (pred: (sql: string) => boolean) => ({
+      query: async (sql: string) => {
+        if (pred(sql)) throw new Error('boom');
+        return { rows: [] };
+      },
+    });
+
+    it('六张结果表全部失败：每个房间都标 loadFailed，而不是全空', async () => {
+      const res = await getRoomsPulse(failing((sql) => FLAGSHIP_ROOM_SPECS.some((s) => sql.includes(s.table))) as any, 'ws-1');
+      for (const spec of FLAGSHIP_ROOM_SPECS) {
+        expect(res.rooms[spec.room].loadFailed).toBe(true);
+        expect(res.rooms[spec.room].rowId).toBeNull();
+      }
+    });
+
+    it('真实为空时 loadFailed 为 false', async () => {
+      const res = await getRoomsPulse(failing(() => false) as any, 'ws-1');
+      for (const spec of FLAGSHIP_ROOM_SPECS) expect(res.rooms[spec.room].loadFailed).toBe(false);
+      expect(res.failedSources).toEqual([]);
+    });
+
+    it('六棱镜、规划台、运行记录失败分别记入 failedSources', async () => {
+      const res = await getRoomsPulse(failing((sql) =>
+        sql.includes('FROM ceo_prisms') || sql.includes('FROM ceo_planning_items') || sql.includes('FROM mn_runs')) as any, 'ws-1');
+      expect(res.failedSources.sort()).toEqual(['planning', 'prisms', 'runs']);
+      expect(res.prismComputedAt).toBeNull();
+    });
+
+    it('飞书六格：读取失败显示"结论读取失败"，不显示"暂无 AI 结论"', async () => {
+      const res = await getRoomsPulse(failing((sql) => sql.includes('ceo_tower_delay_shapes')) as any, 'ws-1');
+      const text = JSON.stringify(roomPulseGridElements(res.rooms, new Date('2026-12-11T00:00:00Z')));
+      expect(text).toContain('结论读取失败');
+      expect(text.match(/结论读取失败/g)).toHaveLength(1);
+    });
   });
 });

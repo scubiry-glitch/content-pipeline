@@ -33,7 +33,12 @@ export interface RoomPulseItem {
   generatedAt: string | null;
   degraded: boolean;
   prismScore: number | null;
+  /** 结果表查询失败（区别于"尚未生成"：rowId 为空且 loadFailed=false 才是真的没有） */
+  loadFailed: boolean;
 }
+
+/** 房间之外的数据源读取失败：六棱镜分 / 规划台议程（办结状态）/ 运行记录（待补资料提示） */
+export type PulseSource = 'prisms' | 'planning' | 'runs';
 
 export interface RoomsPulseResult {
   generatedAt: string;
@@ -44,6 +49,8 @@ export interface RoomsPulseResult {
   doneSourceKeys: string[];
   prismComputedAt: string | null;
   rooms: Record<RoomId, RoomPulseItem>;
+  /** 读取失败的数据源；为空表示全部读到 */
+  failedSources: PulseSource[];
 }
 
 /** 纯函数：从任意一个标志 AI 表的最新行抽出统一脉冲摘要 */
@@ -51,6 +58,7 @@ export function extractRoomPulse(
   spec: (typeof FLAGSHIP_ROOM_SPECS)[number],
   row: { id?: string; generated_at?: string | Date; payload?: any } | null,
   prismScore: number | null,
+  loadFailed = false,
 ): RoomPulseItem {
   const p = row?.payload ?? null;
   const questions = Array.isArray(p?.questions) ? p.questions : [];
@@ -84,6 +92,7 @@ export function extractRoomPulse(
     generatedAt,
     degraded: Boolean(p?.degraded),
     prismScore,
+    loadFailed,
   };
 }
 
@@ -94,6 +103,7 @@ export async function getRoomsPulse(
 ): Promise<RoomsPulseResult> {
   const now = opts.now ?? new Date();
   const { weekStart } = planningPeriod(now.toISOString());
+  const failedSources: PulseSource[] = [];
 
   // 1. 最新六棱镜真实分数（替代首页硬编码）
   let prismRow: any = null;
@@ -107,7 +117,9 @@ export async function getRoomsPulse(
       [workspaceId],
     );
     prismRow = pr.rows[0] ?? null;
-  } catch { /* ignore */ }
+  } catch {
+    failedSources.push('prisms');
+  }
 
   const prismByKey: Record<string, number | null> = {
     direction: prismRow?.alignment != null ? Number(prismRow.alignment) : null,
@@ -130,9 +142,9 @@ export async function getRoomsPulse(
             LIMIT 1`,
           [workspaceId],
         );
-        return r.rows[0] ?? null;
+        return { row: r.rows[0] ?? null, failed: false };
       } catch {
-        return null;
+        return { row: null, failed: true };
       }
     }),
   );
@@ -157,11 +169,13 @@ export async function getRoomsPulse(
     }
     savedSourceKeys = [...savedSet];
     doneSourceKeys = [...doneSet];
-  } catch { /* ignore */ }
+  } catch {
+    failedSources.push('planning');
+  }
 
   const rooms = {} as Record<RoomId, RoomPulseItem>;
   FLAGSHIP_ROOM_SPECS.forEach((spec, idx) => {
-    rooms[spec.room] = extractRoomPulse(spec, latestRows[idx], prismByKey[spec.prismKey] ?? null);
+    rooms[spec.room] = extractRoomPulse(spec, latestRows[idx].row, prismByKey[spec.prismKey] ?? null, latestRows[idx].failed);
   });
 
   if (workspaceId) {
@@ -169,7 +183,10 @@ export async function getRoomsPulse(
       `SELECT DISTINCT ON(axis) axis,metadata->'ceoResult' AS result FROM mn_runs
         WHERE module='ceo' AND workspace_id=$1 AND axis=ANY($2::text[]) AND state='succeeded'
         ORDER BY axis,created_at DESC,id DESC`, [workspaceId, FLAGSHIP_ROOM_SPECS.map(s => s.axis)]
-    ).catch(() => ({ rows: [] }));
+    ).catch((): { rows: Array<{ axis: string; result: { reason?: string; message?: string } | null }> } => {
+      failedSources.push('runs');
+      return { rows: [] };
+    });
     for (const spec of FLAGSHIP_ROOM_SPECS) {
       const result = latest.rows.find(r => r.axis === spec.axis)?.result;
       if (result?.reason === 'missing_inputs') rooms[spec.room].inputHint = result.message;
@@ -184,5 +201,6 @@ export async function getRoomsPulse(
     doneSourceKeys,
     prismComputedAt: prismRow?.computed_at ? new Date(prismRow.computed_at).toISOString() : null,
     rooms,
+    failedSources,
   };
 }

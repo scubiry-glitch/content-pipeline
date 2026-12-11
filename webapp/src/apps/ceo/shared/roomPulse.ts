@@ -11,7 +11,14 @@ export interface RoomPulseItem {
   highSeverityCount: number;
   generatedAt: string | null;
   prismScore: number | null;
+  /** 结果表读取失败（不是"尚未生成"） */
+  loadFailed?: boolean;
 }
+
+export type PulseSource = 'prisms' | 'planning' | 'runs';
+export const PULSE_SOURCE_LABEL: Record<PulseSource, string> = {
+  prisms: '六棱镜评分', planning: '规划台办结状态', runs: '待补资料提示',
+};
 
 export interface RoomsPulse {
   rooms: Partial<Record<PrismRoom['slug'], RoomPulseItem>>;
@@ -19,6 +26,8 @@ export interface RoomsPulse {
   savedSourceKeys: string[];
   doneSourceKeys?: string[];
   prismComputedAt: string | null;
+  /** 读取失败的数据源 */
+  failedSources?: PulseSource[];
 }
 
 export async function fetchRoomsPulse(signal?: AbortSignal): Promise<RoomsPulse> {
