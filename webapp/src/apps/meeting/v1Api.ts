@@ -10,7 +10,13 @@ export interface QuoteAnchor {
   quote: string;
 }
 
-export interface TopicFactItem {
+/** G6.2：纪要对账标记。fromSummary = 纪要补充（不是会上发言）；summaryConflict = 纪要与逐字稿说法不一致 */
+export interface SummaryMarkFields {
+  fromSummary?: boolean;
+  summaryConflict?: { quote: string; note: string };
+}
+
+export interface TopicFactItem extends SummaryMarkFields {
   id: string;
   text: string;
   kind: 'assumption' | 'fact';
@@ -22,7 +28,7 @@ export interface TopicFactItem {
   speakerName?: string | null;
 }
 
-export interface TopicCommitmentItem {
+export interface TopicCommitmentItem extends SummaryMarkFields {
   id: string;
   text: string;
   ownerName: string | null;
@@ -38,7 +44,7 @@ export interface TopicCommitmentItem {
   meetingId: string | null;
 }
 
-export interface TopicDecisionItem {
+export interface TopicDecisionItem extends SummaryMarkFields {
   id: string;
   title: string;
   rationale: string | null;
@@ -66,10 +72,10 @@ export interface TopicStanceCard {
   concerns: Array<{ id: string; text: string; kind: 'tension' | 'counterfactual' | 'risk'; anchors: number[] }>;
   rejectedAlternatives?: Array<{ id: string; text: string; anchors: number[] }>;
   openQuestions: Array<{ id: string; text: string; status: string; anchors: number[] }>;
-  progress: Array<{ id: string; text: string; state: string; progress: number | null; unowned: boolean }>;
+  progress: Array<{ id: string; text: string; state: string; progress: number | null; unowned: boolean } & SummaryMarkFields>;
 }
 
-export interface TopicQuestionItem {
+export interface TopicQuestionItem extends SummaryMarkFields {
   id: string;
   text: string;
   status: string;
@@ -84,7 +90,7 @@ export interface TopicQuestionItem {
   meetingId: string | null;
 }
 
-export interface TopicRiskItem {
+export interface TopicRiskItem extends SummaryMarkFields {
   id: string;
   text: string;
   severity: string | null;

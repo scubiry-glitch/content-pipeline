@@ -12,7 +12,7 @@ import {
   meetingTranscriptTurnLink,
   personDossierLink,
 } from '../../../shared/appLinks';
-import type { TopicBrief } from '../v1Api';
+import type { SummaryMarkFields, TopicBrief } from '../v1Api';
 
 export interface TranscriptTurnLike {
   index?: number;
@@ -291,6 +291,7 @@ export function TopicBriefCard({
                     {f.speakerName && <strong style={{ marginRight: 4 }}>{f.speakerName}：</strong>}
                     <span>{f.text}</span>
                     {renderAnchorChips(f.anchors, meetingId, { node: (f.kind === 'fact' ? 'claim:' : 'assumption:') + f.id })}
+                    <SummaryMark item={f} />
                   </li>
                 ))}
               </ul>
@@ -334,6 +335,7 @@ export function TopicBriefCard({
                           </button>
                         )}
                         {renderAnchorChips(d.anchors, d.meetingId, { node: 'decision:' + d.id })}
+                        <SummaryMark item={d} />
                         {!readOnly && d.proposedRelationCount > 0 && (
                           <button
                             type="button"
@@ -394,6 +396,7 @@ export function TopicBriefCard({
                                 </button>
                               )}
                               {renderAnchorChips(c.anchors, c.meetingId, { node: 'commitment:' + c.id })}
+                              <SummaryMark item={c} />
                             </div>
                           ))}
                         </div>
@@ -491,7 +494,7 @@ export function TopicBriefCard({
                       {s.progress.length > 0 && (
                         <div style={{ fontSize: 12, color: 'var(--ink-3, #475569)' }}>
                           <strong>推进：</strong>
-                          {s.progress.map((p) => `${p.text} (${CMT_STATE_LABEL[p.state] ?? p.state})`).join('；')}
+                          {s.progress.map((p) => `${p.text} (${CMT_STATE_LABEL[p.state] ?? p.state})${p.fromSummary ? '〔纪要补充〕' : ''}`).join('；')}
                         </div>
                       )}
                     </div>
@@ -560,6 +563,7 @@ export function TopicBriefCard({
                       <span>来源会议</span>
                     )}
                     {renderAnchorChips(q.anchors, q.meetingId, { node: 'question:' + q.id })}
+                    <SummaryMark item={q} />
                     {meetingId && q.followUp?.meetingId === meetingId && q.followUp.evidence.length > 0 && (
                       <span aria-label="本场续议依据">
                         本场续议
@@ -578,6 +582,7 @@ export function TopicBriefCard({
                     <span style={{ color: 'var(--ink, #111827)' }}>{r.text}</span>
                     {r.heat != null && <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: '#b91c1c' }}>热度 {r.heat.toFixed(2)}</span>}
                     {renderAnchorChips(r.anchors, meetingId, { node: 'risk:' + r.id })}
+                    <SummaryMark item={r} />
                   </div>
                 ))}
               </div>
@@ -601,6 +606,28 @@ function countBadges(topic: TopicBrief): Array<[string, number]> {
     ['未决', topic.openQuestions.length], ['风险', topic.risks.length], ['承诺', commitments], ['背景', topic.backgroundFacts.length],
   ];
   return rows.filter(([, n]) => n > 0);
+}
+
+/** G6.2：纪要补充 / 纪要说法不同的标记 */
+export function SummaryMark({ item }: { item: SummaryMarkFields }) {
+  if (!item.fromSummary && !item.summaryConflict) return null;
+  return (
+    <>
+      {item.fromSummary && (
+        <span title="会后纪要里有、逐字稿里没有对应发言" style={{ marginLeft: 6 }}>
+          <Badge bg="rgba(37,99,235,0.10)" fg="#1d4ed8">纪要补充</Badge>
+        </span>
+      )}
+      {item.summaryConflict && (
+        <span
+          title={item.summaryConflict.quote ? `纪要原文：${item.summaryConflict.quote}` : undefined}
+          style={{ display: 'block', marginTop: 2, fontSize: 12, color: '#b45309' }}
+        >
+          纪要说法不同：{item.summaryConflict.note}
+        </span>
+      )}
+    </>
+  );
 }
 
 function SectionBlock({

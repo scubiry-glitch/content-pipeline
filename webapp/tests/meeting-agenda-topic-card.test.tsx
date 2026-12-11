@@ -51,3 +51,21 @@ it('旧聚类卡保持决议 / 立场 / 未决三项计数与空区块提示', (
   expect(text).toContain('决议与执行承接');
   expect(text).toContain('该议题尚未形成明确决议。');
 });
+
+// ADR-007 G6.2 · 纪要补充 / 纪要说法不同的标记
+it('纪要补充的条目带「纪要补充」，说法矛盾显示差异说明', () => {
+  const topic = {
+    ...agenda,
+    stances: [], tensions: [], unattributed: [],
+    backgroundFacts: [{ id: 'k9', text: '平台 200 万服务者', kind: 'fact', anchors: [], fromSummary: true }],
+    decisions: [{
+      id: 'd9', title: '从原团队带两三人', rationale: null, proposerName: null, proposerPersonId: null, isCurrent: true,
+      needsReview: false, reviewReason: null, weakestAssumptionGrade: null, displayState: 'active', proposedRelationCount: 0,
+      anchors: [3], meetingId, commitments: [], summaryConflict: { quote: '从云南调两三人', note: '纪要写从云南调人' },
+    }],
+  } as TopicBrief;
+  act(() => { root = create(<MemoryRouter><TopicBriefCard topic={topic} meetingId={meetingId} defaultExpanded /></MemoryRouter>); });
+  const text = JSON.stringify(root.toJSON());
+  expect(text).toContain('纪要补充');
+  expect(text).toContain('纪要写从云南调人');
+});

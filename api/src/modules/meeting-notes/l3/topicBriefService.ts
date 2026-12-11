@@ -119,7 +119,8 @@ export async function getMeetingTopicBriefs(
                 v.proposer_person_id::text AS proposer_person_id, v.proposer_name,
                 v.is_current, v.needs_review, v.review_reason, v.weakest_assumption_grade,
                 v.source, v.created_at, v.updated_at, v.display_state, v.proposed_relation_count,
-                d.anchor_turns ${includeSourceExcerpts ? `, d.metadata->>'quote' AS source_quote` : ''}
+                d.anchor_turns ${includeSourceExcerpts ? `, d.metadata->>'quote' AS source_quote` : ''},
+                d.metadata->>'origin' AS origin, d.metadata->'summaryConflict' AS summary_conflict
            FROM v_decision_lineage v
            JOIN mn_decisions d ON d.id = v.id
           WHERE v.meeting_id::text = $1 ${wsFilter}`,
@@ -129,7 +130,10 @@ export async function getMeetingTopicBriefs(
         `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.person_id::text AS person_id,
                 v.owner_name, v.raw_name, v.text, v.state, v.progress, v.due_at, v.overdue_days,
                 v.unowned, v.source, v.created_at, v.updated_at, v.display_state, v.proposed_relation_count,
-                c.anchor_turns ${includeSourceExcerpts ? `, c.evidence_refs` : ''}
+                c.anchor_turns ${includeSourceExcerpts ? `, c.evidence_refs` : ''},
+                CASE WHEN c.evidence_refs @> '[{"source":"summary"}]'::jsonb THEN 'summary' END AS origin,
+                CASE WHEN jsonb_typeof(c.evidence_refs) = 'array' THEN (SELECT jsonb_build_object('quote', e->>'quote', 'note', e->>'note')
+                   FROM jsonb_array_elements(c.evidence_refs) e WHERE e->>'source' = 'summary_conflict' LIMIT 1) END AS summary_conflict
            FROM v_commitment_ledger v
            JOIN mn_commitments c ON c.id = v.id
           WHERE v.meeting_id::text = $1 ${wsFilter}`,
@@ -138,7 +142,8 @@ export async function getMeetingTopicBriefs(
       safeQuery<RawAssumptionRow>(
         `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.text, v.grade, v.state,
                 v.affected_decisions, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, a.anchor_turns ${includeSourceExcerpts ? `, a.metadata->>'quote' AS source_quote` : ''}
+                v.proposed_relation_count, a.anchor_turns ${includeSourceExcerpts ? `, a.metadata->>'quote' AS source_quote` : ''},
+                a.metadata->>'origin' AS origin, a.metadata->'summaryConflict' AS summary_conflict
            FROM v_assumption_status v
            JOIN mn_assumptions a ON a.id = v.id
           WHERE v.meeting_id::text = $1 ${wsFilter}`,
@@ -150,7 +155,8 @@ export async function getMeetingTopicBriefs(
                 v.owner_name, v.source, v.created_at, v.updated_at, v.display_state,
                 v.proposed_relation_count, q.anchor_turns ${includeSourceExcerpts ? `, q.metadata->>'quote' AS source_quote` : ''}, qr.scope_id::text AS anchor_run_meeting,
                 raise_review.disposition AS reviewed_disposition, raise_review.status AS reviewed_status
-                ${includeSourceExcerpts ? ', raise_review.evidence AS reviewed_evidence' : ''}
+                ${includeSourceExcerpts ? ', raise_review.evidence AS reviewed_evidence' : ''},
+                q.metadata->>'origin' AS origin, q.metadata->'summaryConflict' AS summary_conflict
            FROM v_question_ledger v
            JOIN mn_open_questions q ON q.id = v.id
            ${questionRunJoin}
@@ -161,7 +167,8 @@ export async function getMeetingTopicBriefs(
       safeQuery<RawRiskRow>(
         `SELECT v.id::text AS id, v.first_meeting, v.text, v.severity, v.heat, v.trend,
                 v.has_action, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, r.anchor_turns ${includeSourceExcerpts ? `, r.metadata->>'quote' AS source_quote` : ''}
+                v.proposed_relation_count, r.anchor_turns ${includeSourceExcerpts ? `, r.metadata->>'quote' AS source_quote` : ''},
+                r.metadata->>'origin' AS origin, r.metadata->'summaryConflict' AS summary_conflict
            FROM v_risk_heat v
            JOIN mn_risks r ON r.id = v.id
           WHERE v.first_meeting = $1 ${wsFilter}`,
@@ -249,7 +256,7 @@ export async function getMeetingTopicBriefs(
     optionalQuery<RawClaimRow>(
       `SELECT k.id::text AS id, k.meeting_id::text AS meeting_id, k.text,
               k.speaker_person_id::text AS speaker_person_id, COALESCE(p.canonical_name, k.speaker_raw_name) AS speaker_name,
-              k.anchor_turns, k.source, k.created_at, k.updated_at ${includeSourceExcerpts ? ', k.quote AS source_quote' : ''}
+              k.anchor_turns, k.source, k.origin, k.created_at, k.updated_at ${includeSourceExcerpts ? ', k.quote AS source_quote' : ''}
          FROM mn_claims k
          LEFT JOIN mn_people p ON p.id = k.speaker_person_id
         WHERE k.meeting_id::text = $1 ${agendaWs('k')}`,
@@ -402,7 +409,8 @@ export async function getScopeTopicBriefs(
                 v.proposer_person_id::text AS proposer_person_id, v.proposer_name,
                 v.is_current, v.needs_review, v.review_reason, v.weakest_assumption_grade,
                 v.source, v.created_at, v.updated_at, v.display_state, v.proposed_relation_count,
-                d.anchor_turns
+                d.anchor_turns,
+                d.metadata->>'origin' AS origin, d.metadata->'summaryConflict' AS summary_conflict
            FROM v_decision_lineage v
            JOIN mn_decisions d ON d.id = v.id
           WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}
@@ -414,7 +422,10 @@ export async function getScopeTopicBriefs(
         `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.person_id::text AS person_id,
                 v.owner_name, v.raw_name, v.text, v.state, v.progress, v.due_at, v.overdue_days,
                 v.unowned, v.source, v.created_at, v.updated_at, v.display_state, v.proposed_relation_count,
-                c.anchor_turns
+                c.anchor_turns,
+                CASE WHEN c.evidence_refs @> '[{"source":"summary"}]'::jsonb THEN 'summary' END AS origin,
+                CASE WHEN jsonb_typeof(c.evidence_refs) = 'array' THEN (SELECT jsonb_build_object('quote', e->>'quote', 'note', e->>'note')
+                   FROM jsonb_array_elements(c.evidence_refs) e WHERE e->>'source' = 'summary_conflict' LIMIT 1) END AS summary_conflict
            FROM v_commitment_ledger v
            JOIN mn_commitments c ON c.id = v.id
           WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}
@@ -425,7 +436,8 @@ export async function getScopeTopicBriefs(
       safeQuery<RawAssumptionRow>(
         `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.text, v.grade, v.state,
                 v.affected_decisions, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, a.anchor_turns
+                v.proposed_relation_count, a.anchor_turns,
+                a.metadata->>'origin' AS origin, a.metadata->'summaryConflict' AS summary_conflict
            FROM v_assumption_status v
            JOIN mn_assumptions a ON a.id = v.id
           WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}
@@ -436,7 +448,8 @@ export async function getScopeTopicBriefs(
         `SELECT v.id::text AS id, v.first_meeting::text AS first_meeting, v.last_meeting::text AS last_meeting,
                 v.text, v.status, v.times_raised, v.owner_person_id::text AS owner_person_id,
                 v.owner_name, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, q.anchor_turns, qr.scope_id::text AS anchor_run_meeting
+                v.proposed_relation_count, q.anchor_turns, qr.scope_id::text AS anchor_run_meeting,
+                q.metadata->>'origin' AS origin, q.metadata->'summaryConflict' AS summary_conflict
            FROM v_question_ledger v
            JOIN mn_open_questions q ON q.id = v.id
            ${questionRunJoin}
@@ -447,7 +460,8 @@ export async function getScopeTopicBriefs(
       safeQuery<RawRiskRow>(
         `SELECT v.id::text AS id, v.first_meeting, v.text, v.severity, v.heat, v.trend,
                 v.has_action, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, r.anchor_turns
+                v.proposed_relation_count, r.anchor_turns,
+                r.metadata->>'origin' AS origin, r.metadata->'summaryConflict' AS summary_conflict
            FROM v_risk_heat v
            JOIN mn_risks r ON r.id = v.id
           WHERE $1::uuid = ANY(v.scope_ids) ${wsFilter}

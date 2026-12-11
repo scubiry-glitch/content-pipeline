@@ -10,6 +10,8 @@ import type {
   RawQuestionRow,
   RawTensionRow,
   RawStanceRow,
+  SummaryMarkItem,
+  SummaryMarkRow,
   TopicAssemblyInput,
   TopicBrief,
   TopicBriefsResult,
@@ -233,6 +235,14 @@ function formatDecisionDisplayState(d: RawDecisionRow): string {
   return 'active';
 }
 
+/** G6.2：纪要标记只在有值时展开，旧数据输出不变 */
+export function summaryMarks(row: SummaryMarkRow): SummaryMarkItem {
+  return {
+    ...(row.origin === 'summary' ? { fromSummary: true } : {}),
+    ...(row.summary_conflict?.note ? { summaryConflict: { quote: String(row.summary_conflict.quote ?? ''), note: String(row.summary_conflict.note) } } : {}),
+  };
+}
+
 function mapCommitment(c: RawCommitmentRow) {
   return {
     id: c.id,
@@ -248,6 +258,7 @@ function mapCommitment(c: RawCommitmentRow) {
     proposedRelationCount: Number(c.proposed_relation_count ?? 0),
     anchors: toAnchors(c.anchor_turns),
     meetingId: c.meeting_id ?? null,
+    ...summaryMarks(c),
   };
 }
 
@@ -425,10 +436,12 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       .map((a) => ({
         id: a.id, text: a.text, kind: 'assumption' as 'assumption' | 'fact',
         grade: a.grade ?? null, state: a.state ?? null, anchors: toAnchors(a.anchor_turns),
+        ...summaryMarks(a),
       }))
       .concat(clms.map((k) => ({
         id: k.id, text: k.text, kind: 'fact' as const, grade: null, state: null,
         anchors: toAnchors(k.anchor_turns), speakerName: k.speaker_name ?? null,
+        ...summaryMarks(k),
       })));
 
     const formattedDecisions = decs.map((d, dIdx) => ({
@@ -439,6 +452,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       displayState: formatDecisionDisplayState(d),
       proposedRelationCount: Number(d.proposed_relation_count ?? 0),
       anchors: toAnchors(d.anchor_turns), meetingId: d.meeting_id ?? null,
+      ...summaryMarks(d),
       commitments: cmts.filter((c) => implementsTarget.get(c.id) === d.id || (dIdx === 0 && !implementsTarget.has(c.id))).map(mapCommitment),
     }));
 
@@ -457,7 +471,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
         id: st.id, text: st.text, stance: st.stance, reported: Boolean(st.reported), anchors: toAnchors(st.anchor_turns),
       });
     }
-    for (const d of decs) if (d.proposer_person_id || d.proposer_name) {
+    for (const d of decs) if ((d.proposer_person_id || d.proposer_name) && d.origin !== 'summary') {
       ensurePerson(d.proposer_person_id, d.proposer_name).claims.push({ id: d.id, text: d.title, kind: 'decision', anchors: toAnchors(d.anchor_turns) });
     }
     for (const j of jdgs) if (j.author_person_id || j.author_name) {
@@ -472,15 +486,18 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
         ensurePerson(t.between_ids?.[index], t.between_names?.[index]).positions.push({ id: t.id, text, reported, anchors });
       }
     }
-    for (const q of qs) if (q.owner_person_id || q.owner_name) {
+    // 纪要补充不是会上发言，不进各方立场
+    for (const q of qs) if ((q.owner_person_id || q.owner_name) && q.origin !== 'summary') {
       const source = questionAnchorMeeting(q);
       const local = source && (input.targetKind !== 'meeting' || source === input.targetId);
       ensurePerson(q.owner_person_id, q.owner_name).openQuestions.push({ id: q.id, text: q.text, status: q.status, anchors: local ? toAnchors(q.anchor_turns) : [] });
     }
+    // 承诺是分工不是立场：纪要补充的承诺也挂到负责人名下（带标记），否则没有决议的议程卡上看不到
     for (const c of cmts) {
       ensurePerson(c.person_id, c.owner_name ?? c.raw_name).progress.push({
         id: c.id, text: c.text, state: c.state,
         progress: c.progress == null ? null : Number(c.progress), unowned: Boolean(c.unowned ?? !c.person_id),
+        ...summaryMarks(c),
       });
     }
     const stances = [...stanceMap.values()].map((s) => {
@@ -507,6 +524,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
         proposedRelationCount: Number(q.proposed_relation_count ?? 0),
         anchors: meetingId ? toAnchors(q.anchor_turns) : [], meetingId,
         ...(lastRaised && lastRaised !== meetingId ? { lastRaisedMeetingId: lastRaised } : {}),
+        ...summaryMarks(q),
       };
     });
     const formattedRisks = risks.map((r) => ({
@@ -514,6 +532,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       heat: r.heat == null ? null : Number(r.heat), trend: r.trend ?? null,
       hasAction: Boolean(r.has_action), proposedRelationCount: Number(r.proposed_relation_count ?? 0),
       anchors: toAnchors(r.anchor_turns),
+      ...summaryMarks(r),
     }));
 
     const formattedTensions = tens.map((t) => ({

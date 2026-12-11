@@ -3,7 +3,19 @@
 
 import type { ViewMeta, ViewMetaRowLike } from '../../../kernel/contracts/index.js';
 
-export interface RawDecisionRow extends ViewMetaRowLike {
+/** G6.2 · 纪要对账标记：origin='summary' 为纪要补充（不是会上发言）；summary_conflict 为纪要与逐字稿说法不一致 */
+export interface SummaryMarkRow {
+  origin?: string | null;
+  summary_conflict?: { quote: string; note: string } | null;
+}
+
+/** 议题卡条目上的纪要标记（只在有值时出现） */
+export interface SummaryMarkItem {
+  fromSummary?: boolean;
+  summaryConflict?: { quote: string; note: string };
+}
+
+export interface RawDecisionRow extends ViewMetaRowLike, SummaryMarkRow {
   source_quote?: string | null;
   id: string;
   meeting_id?: string | null;
@@ -18,7 +30,7 @@ export interface RawDecisionRow extends ViewMetaRowLike {
   anchor_turns?: number[] | null;
 }
 
-export interface RawCommitmentRow extends ViewMetaRowLike {
+export interface RawCommitmentRow extends ViewMetaRowLike, SummaryMarkRow {
   evidence_refs?: unknown;
   id: string;
   meeting_id?: string | null;
@@ -34,7 +46,7 @@ export interface RawCommitmentRow extends ViewMetaRowLike {
   anchor_turns?: number[] | null;
 }
 
-export interface RawAssumptionRow extends ViewMetaRowLike {
+export interface RawAssumptionRow extends ViewMetaRowLike, SummaryMarkRow {
   source_quote?: string | null;
   id: string;
   meeting_id?: string | null;
@@ -45,7 +57,7 @@ export interface RawAssumptionRow extends ViewMetaRowLike {
   anchor_turns?: number[] | null;
 }
 
-export interface RawQuestionRow extends ViewMetaRowLike {
+export interface RawQuestionRow extends ViewMetaRowLike, SummaryMarkRow {
   source_quote?: string | null;
   id: string;
   first_meeting?: string | null;
@@ -59,7 +71,7 @@ export interface RawQuestionRow extends ViewMetaRowLike {
   anchor_turns?: number[] | null;
 }
 
-export interface RawRiskRow extends ViewMetaRowLike {
+export interface RawRiskRow extends ViewMetaRowLike, SummaryMarkRow {
   source_quote?: string | null;
   id: string;
   first_meeting?: string | null;
@@ -111,7 +123,7 @@ export interface RawCounterfactualRow {
 }
 
 /** G6.1 · 事实（Stage 1 claims） */
-export interface RawClaimRow extends ViewMetaRowLike {
+export interface RawClaimRow extends ViewMetaRowLike, SummaryMarkRow {
   id: string;
   meeting_id?: string | null;
   text: string;
@@ -209,7 +221,7 @@ export interface TopicBrief {
     state: string | null;
     anchors: number[];
     speakerName?: string | null;
-  }>;
+  } & SummaryMarkItem>;
   decisions: Array<{
     id: string;
     title: string;
@@ -238,8 +250,8 @@ export interface TopicBrief {
       proposedRelationCount: number;
       anchors: number[];
       meetingId: string | null;
-    }>;
-  }>;
+    } & SummaryMarkItem>;
+  } & SummaryMarkItem>;
   stances: Array<{
     personId: string | null;
     name: string;
@@ -251,7 +263,7 @@ export interface TopicBrief {
     concerns: Array<{ id: string; text: string; kind: 'tension' | 'counterfactual' | 'risk'; anchors: number[] }>;
     rejectedAlternatives?: Array<{ id: string; text: string; anchors: number[] }>;
     openQuestions: Array<{ id: string; text: string; status: string; anchors: number[] }>;
-    progress: Array<{ id: string; text: string; state: string; progress: number | null; unowned: boolean }>;
+    progress: Array<{ id: string; text: string; state: string; progress: number | null; unowned: boolean } & SummaryMarkItem>;
   }>;
   openQuestions: Array<{
     id: string;
@@ -266,7 +278,7 @@ export interface TopicBrief {
     proposedRelationCount: number;
     anchors: number[];
     meetingId: string | null;
-  }>;
+  } & SummaryMarkItem>;
   /** G6.1：张力独立成块（此前只有 hasTension 标记 + 立场里的观点引文） */
   tensions?: Array<{ id: string; topic: string; summary: string | null; intensity: number | null; parties: string[]; anchors: number[] }>;
   /** G6.1：没有归属人的判断 / 被否方案（有归属人的仍在 stances 里） */
@@ -280,7 +292,7 @@ export interface TopicBrief {
     hasAction: boolean;
     proposedRelationCount: number;
     anchors: number[];
-  }>;
+  } & SummaryMarkItem>;
   anchors: number[];
   proposedRelationCount: number;
   unownedCount: number;
