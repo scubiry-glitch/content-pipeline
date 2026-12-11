@@ -1,13 +1,23 @@
 import React from 'react';
-import { act, create } from 'react-test-renderer';
+import { act, create, type ReactTestInstance } from 'react-test-renderer';
 import { MemoryRouter, Routes, Route, useOutletContext } from 'react-router-dom';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { SharedMeetingDetailShell } from '../src/prototype/meeting/SharedMeetingDetailShell';
 import { adaptApiAnalysis } from '../src/prototype/meeting/_apiAdapters';
 import { meetingNotesApi } from '../src/api/meetingNotes';
+import { VariantEditorial } from '../src/prototype/meeting/VariantEditorial';
 import { VariantWorkbench } from '../src/prototype/meeting/VariantWorkbench';
+
+let mobileMock = false;
 vi.mock('../src/contexts/AuthContext', () => ({ useAuth: () => ({ user: null, currentWorkspace: null }) }));
-vi.mock('../src/shared/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('../src/shared/useIsMobile', () => ({ useIsMobile: () => mobileMock }));
+
+beforeEach(() => {
+  mobileMock = false;
+});
+
+const visibleText = (node: ReactTestInstance | string): string =>
+  typeof node === 'string' ? node : node.children.map(visibleText).join('');
 
 it('共享 C 视图读取与普通页相同的完整精读数据，不丢失星云、共识和观点对位', async () => {
   const get = vi.spyOn(meetingNotesApi, 'getSharedMeeting').mockImplementation(async (_token, view) => ({
@@ -45,4 +55,138 @@ it('共享工作台保留内容，隐藏需要成员权限的追问入口', asyn
     expect(JSON.stringify(root!.toJSON())).toContain('三栏工作台');
     expect(JSON.stringify(root!.toJSON())).not.toContain('追问此会');
   } finally { if (root) act(() => root!.unmount()); get.mockRestore(); }
+});
+
+it('分享详情头部隐藏内部 UUID，移动端使用两行防挤压布局', async () => {
+  mobileMock = true;
+  const uuid = '211b0550-2e8e-465c-8701-1b77be57ed59';
+  const get = vi.spyOn(meetingNotesApi, 'getSharedMeeting').mockResolvedValue({
+    meeting: {
+      meetingId: uuid,
+      title: '2026-12-10 “苏品苏货”出省进京',
+      date: '2026-12-10',
+      runSource: { state: 'succeeded' },
+      sections: [],
+    },
+  });
+  let root: ReturnType<typeof create> | undefined;
+  try {
+    await act(async () => {
+      root = create(
+        <MemoryRouter initialEntries={['/meeting/shared/token/detail/a']}>
+          <Routes>
+            <Route path="/meeting/shared/:token/detail" element={<SharedMeetingDetailShell />}>
+              <Route path="a" element={<div />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+    const header = root!.root.findByType('header');
+    expect(header.props.style.flexDirection).toBe('column');
+    expect(visibleText(header)).not.toContain(uuid);
+    expect(visibleText(header)).toContain('只读分享');
+    expect(visibleText(header)).toContain('A · 精读');
+    const badge = header.findAllByType('span').find((s) => visibleText(s).includes('只读分享'));
+    expect(badge?.props.style?.whiteSpace).toBe('nowrap');
+    expect(badge?.props.style?.flexShrink).toBe(0);
+  } finally {
+    if (root) act(() => root!.unmount());
+    get.mockRestore();
+  }
+});
+
+it('分享精读页默认落在议题脉络 tab；若本场无议题则回落到常规纪要且支持手动切回', async () => {
+  const withTopics = vi.spyOn(meetingNotesApi, 'getSharedMeeting').mockResolvedValue({
+    meeting: {
+      meetingId: 'm-topics',
+      title: '苏品苏货对接会',
+      date: '2026-12-10',
+      runSource: { state: 'succeeded' },
+      sections: [{ id: 'minutes', body: { tldr: '常规纪要摘要' } }],
+    },
+    presentation: {
+      topics: {
+        meta: { source: 'staged', freshness: null, display_state: 'ok', proposed_relation_count: 0 },
+        targetKind: 'meeting',
+        targetId: 'm-topics',
+        title: '苏品苏货对接会',
+        topics: [{
+          id: 't1', kind: 'agenda', title: '汽车以旧换新补贴衔接',
+          anchors: [1], summary: '', tags: [],
+          backgroundFacts: [], decisions: [], openQuestions: [], risks: [], stances: [],
+          hasTension: false, hasChronicQuestion: false, needsReview: false,
+          proposedRelationCount: 0, unownedCount: 0,
+          meta: { source: 'staged', freshness: null, display_state: 'ok', proposed_relation_count: 0 },
+        }],
+      },
+      topicError: null,
+      personNames: {},
+      participantReview: {},
+    },
+  });
+  let root: ReturnType<typeof create> | undefined;
+  try {
+    await act(async () => {
+      root = create(
+        <MemoryRouter initialEntries={['/meeting/shared/tok-1/detail/a']}>
+          <Routes>
+            <Route path="/meeting/shared/:token/detail" element={<SharedMeetingDetailShell />}>
+              <Route path="a" element={<VariantEditorial />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+    const shown = visibleText(root!.root);
+    expect(shown).toContain('汽车以旧换新补贴衔接');
+    expect(shown).not.toContain('常规纪要摘要');
+  } finally {
+    if (root) act(() => root!.unmount());
+    withTopics.mockRestore();
+  }
+
+  const withoutTopics = vi.spyOn(meetingNotesApi, 'getSharedMeeting').mockResolvedValue({
+    meeting: {
+      meetingId: 'm-empty',
+      title: '旧版会议',
+      date: '2026-12-10',
+      runSource: { state: 'succeeded' },
+      sections: [{ id: 'minutes', body: { tldr: '旧版常规纪要摘要' } }],
+    },
+    presentation: {
+      topics: {
+        meta: { source: 'staged', freshness: null, display_state: 'empty', proposed_relation_count: 0 },
+        targetKind: 'meeting',
+        targetId: 'm-empty',
+        title: '旧版会议',
+        topics: [],
+      },
+      topicError: null,
+      personNames: {},
+      participantReview: {},
+    },
+  });
+  try {
+    await act(async () => {
+      root = create(
+        <MemoryRouter initialEntries={['/meeting/shared/tok-2/detail/a']}>
+          <Routes>
+            <Route path="/meeting/shared/:token/detail" element={<SharedMeetingDetailShell />}>
+              <Route path="a" element={<VariantEditorial />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+    expect(visibleText(root!.root)).toContain('旧版常规纪要摘要');
+
+    const topicsBtn = root!.root.findAllByType('button').find((b) => visibleText(b).includes('议题脉络'));
+    expect(topicsBtn).toBeDefined();
+    await act(async () => { topicsBtn!.props.onClick(); });
+    expect(visibleText(root!.root)).toContain('尚未抽取到议题节点');
+  } finally {
+    if (root) act(() => root!.unmount());
+    withoutTopics.mockRestore();
+  }
 });

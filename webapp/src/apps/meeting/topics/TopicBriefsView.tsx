@@ -22,6 +22,8 @@ export interface TopicBriefsViewProps {
   readOnly?: boolean;
   sharedData?: TopicBriefsResponse | null;
   sharedError?: string | null;
+  /** 加载完成后若议题为空或报错，通知外层（用于默认 tab 自动回落） */
+  onEmptyOrError?: () => void;
 }
 
 type TopicFilter = 'all' | 'review' | 'tension' | 'chronic';
@@ -36,12 +38,15 @@ export function TopicBriefsView({
   readOnly = false,
   sharedData,
   sharedError,
+  onEmptyOrError,
 }: TopicBriefsViewProps) {
   const navigate = useNavigate();
   const [response, setData] = useState<TopicBriefsResponse | null>(null);
   const candidate = readOnly ? sharedData : response;
   const data = candidate?.targetId === targetId && candidate?.targetKind === targetKind ? candidate : null;
   const requestId = useRef(0);
+  const onEmptyOrErrorRef = useRef(onEmptyOrError);
+  onEmptyOrErrorRef.current = onEmptyOrError;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<TopicFilter>('all');
@@ -65,11 +70,17 @@ export function TopicBriefsView({
         targetKind === 'meeting'
           ? await meetingV1Api.getMeetingTopics(targetId)
           : await meetingV1Api.getScopeTopics(targetId);
-      if (request === requestId.current) setData(res);
+      if (request === requestId.current) {
+        setData(res);
+        if (res.meta?.display_state === 'empty' || (res.topics?.length ?? 0) === 0) {
+          onEmptyOrErrorRef.current?.();
+        }
+      }
     } catch (e: any) {
       if (request !== requestId.current) return;
       setError(e?.message || '议题数据加载失败');
       setData(null);
+      onEmptyOrErrorRef.current?.();
     } finally {
       if (request === requestId.current) setLoading(false);
     }

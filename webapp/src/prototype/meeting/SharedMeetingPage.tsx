@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useAuth } from '../../contexts/AuthContext';
+import { useIsMobile } from '../../shared/useIsMobile';
 import { ImportConfirm, importErrorMessage } from './ImportConfirm';
 import './_tokens.css';
 
@@ -12,6 +13,7 @@ export function SharedMeetingPage() {
   const { token = '' } = useParams();
   const navigate = useNavigate();
   const { user, currentWorkspace } = useAuth();
+  const isMobile = useIsMobile();
   const [state, setState] = useState<'loading' | 'ok' | 'expired' | 'error'>('loading');
   const [data, setData] = useState<any>(null);
   const [showImport, setShowImport] = useState(false);
@@ -106,22 +108,35 @@ export function SharedMeetingPage() {
   };
 
   return (
-    <div className="meeting-proto" style={{ minHeight: '100vh', background: 'var(--paper)' }}>
+    <div className="meeting-proto" style={{ minHeight: '100vh', background: 'var(--paper)', maxWidth: '100vw', overflowX: 'hidden' }}>
       <header style={{
-        padding: '16px 32px',
+        padding: isMobile ? '12px 16px' : '16px 32px',
         borderBottom: '1px solid var(--line-2)',
-        display: 'flex', alignItems: 'center', gap: 12,
+        display: 'flex',
+        flexDirection: isMobile ? 'column' : 'row',
+        alignItems: isMobile ? 'stretch' : 'center',
+        gap: isMobile ? 10 : 12,
       }}>
-        <span style={{ fontFamily: 'var(--serif)', fontWeight: 700, fontSize: 18, color: 'var(--ink)' }}>
-          {title}
-        </span>
-        {date && (
-          <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--ink-3)' }}>{date}</span>
-        )}
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0, flex: 1 }}>
+          <span style={{
+            fontFamily: 'var(--serif)', fontWeight: 700, fontSize: isMobile ? 16 : 18, color: 'var(--ink)',
+            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0,
+          }}>
+            {title}
+          </span>
+          {date && (
+            <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--ink-3)', whiteSpace: 'nowrap', flexShrink: 0 }}>{date}</span>
+          )}
+        </div>
+        <div style={{
+          marginLeft: isMobile ? 0 : 'auto',
+          display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 10,
+          flexWrap: 'wrap', flexShrink: 0,
+        }}>
           <span style={{
             fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)',
             padding: '2px 8px', borderRadius: 4, border: '1px solid var(--line-2)',
+            whiteSpace: 'nowrap', flexShrink: 0,
           }}>
             只读分享
           </span>
@@ -131,21 +146,24 @@ export function SharedMeetingPage() {
               title={currentWorkspace ? `复制到工作区:${currentWorkspace.name}` : '需要先选择一个工作区'}
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: 5,
-                padding: '5px 12px', borderRadius: 6, cursor: 'pointer',
+                padding: isMobile ? '4px 10px' : '5px 12px', borderRadius: 6, cursor: 'pointer',
                 border: '1px solid var(--line)', background: 'var(--paper-2)', color: 'var(--ink)',
-                fontFamily: 'var(--sans)', fontSize: 12.5, fontWeight: 500,
+                fontFamily: 'var(--sans)', fontSize: isMobile ? 12 : 12.5, fontWeight: 500,
+                whiteSpace: 'nowrap', flexShrink: 0,
               }}
             >
-              📥 添加到我的工作区
+              {isMobile ? '📥 导入' : '📥 添加到我的工作区'}
             </button>
           )}
           <button
             onClick={() => navigate(`/meeting/shared/${token}/detail`)}
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 5,
-              padding: '5px 14px', borderRadius: 6, cursor: 'pointer',
+              padding: isMobile ? '4px 12px' : '5px 14px', borderRadius: 6, cursor: 'pointer',
               border: '1px solid var(--ink)', background: 'var(--ink)', color: 'var(--paper)',
-              fontFamily: 'var(--sans)', fontSize: 12.5, fontWeight: 600,
+              fontFamily: 'var(--sans)', fontSize: isMobile ? 12 : 12.5, fontWeight: 600,
+              whiteSpace: 'nowrap', flexShrink: 0,
+              ...(isMobile ? { marginLeft: 'auto' } : {}),
             }}
           >
             查看详情
@@ -227,7 +245,7 @@ export function SharedMeetingPage() {
 
         {scqa && (scqa.situation || scqa.complication || scqa.question || scqa.answer) && (
           <Section title="SCQA 结构">
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
               {[
                 { k: '情境 S', v: scqa.situation },
                 { k: '冲突 C', v: scqa.complication },

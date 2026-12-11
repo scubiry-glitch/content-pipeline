@@ -1,7 +1,7 @@
 // VariantEditorial — A 视图 · 文档精读
 // 原型来源：/tmp/mn-proto/variant-a.jsx VariantEditorial
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meetingNotes';
 import { TopicBriefsView } from '../../apps/meeting/topics/TopicBriefsView';
@@ -522,22 +522,34 @@ export function VariantEditorial() {
   const [searchParams, setSearchParams] = useSearchParams();
   const forceMock = useForceMock();
   const isMobile = useIsMobile();
-  const initialDim = searchParams.get('dim') || 'minutes';
-  const [dim, setDimState] = useState(initialDim);
+  const defaultDim = forceMock ? 'minutes' : 'topics';
+  const explicitDim = searchParams.get('dim');
+  const [dim, setDimState] = useState(explicitDim || defaultDim);
+  const userPickedDimRef = useRef(Boolean(explicitDim));
+  const autoFallbackDoneRef = useRef(false);
   const setDim = (next: string) => {
+    userPickedDimRef.current = true;
     setDimState(next);
     setSearchParams((prev) => {
       const p = new URLSearchParams(prev);
-      if (next === 'minutes') p.delete('dim');
+      if (next === defaultDim) p.delete('dim');
       else p.set('dim', next);
       return p;
     }, { replace: true });
   };
   useEffect(() => {
     const qDim = searchParams.get('dim');
-    if (qDim && qDim !== dim) setDimState(qDim);
+    if (qDim && qDim !== dim) {
+      userPickedDimRef.current = true;
+      setDimState(qDim);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+  const fallbackTopicsToMinutes = useCallback(() => {
+    if (explicitDim || userPickedDimRef.current || autoFallbackDoneRef.current) return;
+    autoFallbackDoneRef.current = true;
+    setDimState('minutes');
+  }, [explicitDim]);
   const [detailAnalysis, setA] = useState<typeof ANALYSIS>(ANALYSIS);
   const [axisTensions, setAxisTensions] = useState<{ id: string; cards: typeof ANALYSIS.tension } | null>(null);
   const a = !forceMock && id && axisTensions?.id === id
@@ -608,8 +620,15 @@ export function VariantEditorial() {
       date: shellDetail.analysis.date ?? null,
       participants: Array.isArray(shellDetail.analysis.participants) ? shellDetail.analysis.participants : [],
     });
+    if (shellDetail.shared === true) {
+      const sharedTopics = shellDetail.presentation?.topics;
+      const hasSharedTopics = !shellDetail.presentation?.topicError
+        && Array.isArray(sharedTopics?.topics)
+        && sharedTopics.topics.length > 0;
+      if (!hasSharedTopics) fallbackTopicsToMinutes();
+    }
     setApiState('ok');
-  }, [forceMock, shellDetail, shellDetailState]);
+  }, [forceMock, shellDetail, shellDetailState, fallbackTopicsToMinutes]);
 
   // Phase 15.15 · C.1 · tension probe（独立 endpoint，与 Shell 抓的 detail 互不重叠）
   useEffect(() => {
@@ -725,10 +744,12 @@ export function VariantEditorial() {
           <>
             <div>
               <SectionLabel>Meeting · 会议</SectionLabel>
-              <div style={{
-                fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-4)',
-                marginTop: 10, letterSpacing: 0.3,
-              }}>{id ?? MEETING.id}</div>
+              {(id || forceMock) && (
+                <div style={{
+                  fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-4)',
+                  marginTop: 10, letterSpacing: 0.3,
+                }}>{id ?? MEETING.id}</div>
+              )}
               <div style={{
                 fontFamily: 'var(--serif)', fontSize: 20, lineHeight: 1.25, fontWeight: 500,
                 color: 'var(--ink)', marginTop: 8, letterSpacing: '-0.005em',
@@ -868,6 +889,7 @@ export function VariantEditorial() {
             sharedData={shellDetail?.presentation?.topics}
             sharedError={shellDetail?.presentation?.topicError}
             transcriptTurns={shellDetail?.transcript ?? shellDetail?.turns ?? shellDetail?.analysis?.turns}
+            onEmptyOrError={fallbackTopicsToMinutes}
           />
         )}
         {dim === 'minutes'       && <SecMinutes       a={a} P={P} />}

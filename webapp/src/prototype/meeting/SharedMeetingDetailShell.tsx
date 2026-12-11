@@ -5,9 +5,10 @@
 
 import { useState, useEffect } from 'react';
 import { NavLink, Outlet, useNavigate, useOutletContext, useParams } from 'react-router-dom';
-import { Icon, MonoMeta, Chip } from './_atoms';
+import { MonoMeta } from './_atoms';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useAuth } from '../../contexts/AuthContext';
+import { useIsMobile } from '../../shared/useIsMobile';
 import { ImportConfirm, importErrorMessage } from './ImportConfirm';
 import './_tokens.css';
 
@@ -29,15 +30,16 @@ export function useMeetingDetailShared(): { detail: any | null; state: 'loading'
 }
 
 const views = [
-  { to: 'a', label: 'A · Editorial', sub: '文档精读' },
-  { to: 'b', label: 'B · Workbench', sub: '三栏工作台' },
-  { to: 'c', label: 'C · Threads',   sub: '人物编织' },
+  { to: 'a', label: 'A · Editorial', mobileLabel: 'A · 精读',   sub: '文档精读' },
+  { to: 'b', label: 'B · Workbench', mobileLabel: 'B · 工作台', sub: '三栏工作台' },
+  { to: 'c', label: 'C · Threads',   mobileLabel: 'C · 人物',   sub: '人物编织' },
 ];
 
 export function SharedMeetingDetailShell() {
   const { token = '' } = useParams();
   const navigate = useNavigate();
   const { user, currentWorkspace } = useAuth();
+  const isMobile = useIsMobile();
 
   const [apiTitle, setApiTitle] = useState<string | null>(null);
   const [apiDate, setApiDate] = useState<string | null>(null);
@@ -120,81 +122,101 @@ export function SharedMeetingDetailShell() {
     );
   }
 
+  const viewTabsRow = (
+    <div style={{
+      display: 'flex', gap: 2, border: '1px solid var(--line)',
+      borderRadius: 6, padding: 3, background: 'var(--paper-2)',
+      ...(isMobile ? { width: '100%' } : { flexShrink: 0 }),
+    }}>
+      {views.map((v) => (
+        <NavLink
+          key={v.to}
+          to={v.to}
+          title={v.sub}
+          style={({ isActive }) => ({
+            padding: isMobile ? '6px 0' : '5px 12px',
+            borderRadius: 4, fontSize: isMobile ? 12 : 12.5,
+            fontFamily: 'var(--sans)', textDecoration: 'none',
+            whiteSpace: 'nowrap',
+            fontWeight: isActive ? 600 : 450,
+            background: isActive ? 'var(--ink)' : 'transparent',
+            color: isActive ? 'var(--paper)' : 'var(--ink-2)',
+            ...(isMobile ? { flex: 1, textAlign: 'center' } : {}),
+          })}
+        >
+          {isMobile ? v.mobileLabel : v.label}
+        </NavLink>
+      ))}
+    </div>
+  );
+
   return (
-    <div className="meeting-proto" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-      {/* Top bar — same layout as MeetingDetailShell, minus 返回库 + 分享 */}
+    <div
+      className="meeting-proto"
+      style={{
+        display: 'flex', flexDirection: 'column', minHeight: '100vh',
+        width: '100%', maxWidth: '100vw', overflowX: 'hidden',
+      }}
+    >
+      {/* Top bar — responsive two-row layout on mobile matching MeetingDetailShell */}
       <header style={{
         position: 'sticky', top: 0, zIndex: 10,
         background: 'var(--paper)',
         borderBottom: '1px solid var(--line-2)',
-        padding: '12px 28px',
-        display: 'flex', alignItems: 'center', gap: 16,
+        padding: isMobile ? '10px 14px' : '12px 28px',
+        display: 'flex', flexDirection: 'column', gap: isMobile ? 8 : 0,
       }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
-          <div style={{
-            fontFamily: 'var(--serif)', fontWeight: 600, fontSize: 15,
-            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-            maxWidth: 520,
-          }}>
-            {effectiveTitle}
+        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 16, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: isMobile ? 6 : 10, minWidth: 0, flex: 1 }}>
+            <div style={{
+              fontFamily: 'var(--serif)', fontWeight: 600,
+              fontSize: isMobile ? 14 : 15,
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              minWidth: 0,
+              maxWidth: isMobile ? '100%' : 520,
+            }}>
+              {effectiveTitle}
+            </div>
+            {apiDate && (
+              <MonoMeta style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{apiDate}</MonoMeta>
+            )}
           </div>
-          {apiDate && <MonoMeta>{apiDate}</MonoMeta>}
-        </div>
 
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
-          {meetingId && (
-            <Chip tone="ghost">{meetingId}</Chip>
-          )}
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 10, flexShrink: 0 }}>
+            {/* 只读分享标签 */}
+            <span style={{
+              display: 'inline-flex', alignItems: 'center', gap: 5,
+              padding: isMobile ? '2px 7px' : '3px 9px', borderRadius: 4,
+              background: 'oklch(0.95 0.03 200)', color: 'oklch(0.38 0.09 200)',
+              border: '1px solid oklch(0.82 0.07 200)',
+              fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
+              whiteSpace: 'nowrap', flexShrink: 0,
+            }}>
+              <span style={{ width: 5, height: 5, borderRadius: 99, background: 'oklch(0.55 0.14 200)', flexShrink: 0 }} />
+              只读分享
+            </span>
 
-          {/* 只读分享标签 */}
-          <span style={{
-            display: 'inline-flex', alignItems: 'center', gap: 5,
-            padding: '3px 9px', borderRadius: 4,
-            background: 'oklch(0.95 0.03 200)', color: 'oklch(0.38 0.09 200)',
-            border: '1px solid oklch(0.82 0.07 200)',
-            fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
-          }}>
-            <span style={{ width: 5, height: 5, borderRadius: 99, background: 'oklch(0.55 0.14 200)' }} />
-            只读分享
-          </span>
-
-          {user && (
-            <button
-              onClick={() => setShowImport(true)}
-              title={currentWorkspace ? `复制到工作区:${currentWorkspace.name}` : '需要先选择一个工作区'}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: 5,
-                padding: '5px 12px', borderRadius: 6, cursor: 'pointer',
-                border: '1px solid var(--line)', background: 'var(--paper-2)', color: 'var(--ink)',
-                fontFamily: 'var(--sans)', fontSize: 12, fontWeight: 500,
-              }}
-            >
-              📥 添加到我的工作区
-            </button>
-          )}
-
-          <div style={{
-            display: 'flex', gap: 2, border: '1px solid var(--line)',
-            borderRadius: 6, padding: 3, background: 'var(--paper-2)',
-          }}>
-            {views.map((v) => (
-              <NavLink
-                key={v.to}
-                to={v.to}
-                title={v.sub}
-                style={({ isActive }) => ({
-                  padding: '5px 12px', borderRadius: 4, fontSize: 12.5,
-                  fontFamily: 'var(--sans)', textDecoration: 'none',
-                  fontWeight: isActive ? 600 : 450,
-                  background: isActive ? 'var(--ink)' : 'transparent',
-                  color: isActive ? 'var(--paper)' : 'var(--ink-2)',
-                })}
+            {user && (
+              <button
+                onClick={() => setShowImport(true)}
+                title={currentWorkspace ? `复制到工作区:${currentWorkspace.name}` : '需要先选择一个工作区'}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                  padding: isMobile ? '4px 8px' : '5px 12px', borderRadius: 6, cursor: 'pointer',
+                  border: '1px solid var(--line)', background: 'var(--paper-2)', color: 'var(--ink)',
+                  fontFamily: 'var(--sans)', fontSize: isMobile ? 11.5 : 12, fontWeight: 500,
+                  whiteSpace: 'nowrap', flexShrink: 0,
+                }}
               >
-                {v.label}
-              </NavLink>
-            ))}
+                {isMobile ? '📥 导入' : '📥 添加到我的工作区'}
+              </button>
+            )}
+
+            {!isMobile && viewTabsRow}
           </div>
         </div>
+
+        {isMobile && viewTabsRow}
       </header>
 
       {/* 尚未成功运行时的分析启动横幅 */}
@@ -202,11 +224,12 @@ export function SharedMeetingDetailShell() {
         <SharedStartAnalysisBanner
           runState={sharedRunSource?.state ?? null}
           triggering={triggering}
+          isMobile={isMobile}
           onStart={() => { void handleStartAnalysis(); }}
         />
       )}
 
-      <main style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
+      <main style={{ flex: 1, minWidth: 0, width: '100%', maxWidth: '100%', overflow: 'auto' }}>
         <Outlet key={token} context={{
           shellTitle: effectiveTitle,
           meetingDetail: apiDetail,
@@ -233,10 +256,12 @@ export function SharedMeetingDetailShell() {
 function SharedStartAnalysisBanner({
   runState,
   triggering,
+  isMobile,
   onStart,
 }: {
   runState: string | null;
   triggering: boolean;
+  isMobile: boolean;
   onStart: () => void;
 }) {
   const inProgress = runState === 'running' || runState === 'queued';
@@ -250,7 +275,7 @@ function SharedStartAnalysisBanner({
   return (
     <div style={{
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      padding: '7px 28px',
+      padding: isMobile ? '7px 14px' : '7px 28px',
       background: inProgress ? 'oklch(0.96 0.04 75)' : 'oklch(0.96 0.03 250)',
       borderBottom: '1px solid var(--line-2)',
       gap: 12,
