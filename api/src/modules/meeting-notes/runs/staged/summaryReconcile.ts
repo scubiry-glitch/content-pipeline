@@ -102,25 +102,33 @@ export function parseSummaryReconcile(raw: string, ctx: { summary: string; nodeI
   return { covered, additions, conflicts, issues };
 }
 
+export const RECONCILE_RETRY_DELAY_MS = 20_000;
+
 export async function reconcileSummary(
   deps: Pick<MeetingNotesDeps, 'llm'>,
-  args: { title: string; skeleton: Skeleton; summary: string; maxTokens?: number },
+  args: { title: string; skeleton: Skeleton; summary: string; maxTokens?: number; retryDelayMs?: number },
 ): Promise<SummaryReconcileResult> {
   const sk = args.skeleton;
   const nodes = reconcileDigest(sk);
   const agenda = (sk.agendaItems ?? []).map((a) => ({ id: a.localId, title: a.title }));
   const ctx = { summary: args.summary, nodeIds: new Set(nodes.map((n) => n.id)), topicIds: new Set(agenda.map((a) => a.id)) };
   const empty = { promptVersion: SUMMARY_RECONCILE_PROMPT_VERSION, covered: [], additions: [], conflicts: [], issues: [] };
-  try {
-    const raw = await deps.llm.completeWithSystem(
-      buildSummaryReconcileSystemPrompt(),
-      buildSummaryReconcileUserPrompt({ title: args.title, agenda, nodes, summary: args.summary }),
-      { temperature: 0.1, maxTokens: args.maxTokens ?? 8000, responseFormat: 'json' },
-    );
-    return { promptVersion: SUMMARY_RECONCILE_PROMPT_VERSION, ...parseSummaryReconcile(String(raw ?? ''), ctx), error: null };
-  } catch (e) {
-    return { ...empty, error: `LLM 调用失败 ${(e as Error).message}` };
+  // 调用失败（含限流 429）等一会儿重试 1 次；仍失败则本次不对账，run 照常完成
+  let lastError = '';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, args.retryDelayMs ?? RECONCILE_RETRY_DELAY_MS));
+    try {
+      const raw = await deps.llm.completeWithSystem(
+        buildSummaryReconcileSystemPrompt(),
+        buildSummaryReconcileUserPrompt({ title: args.title, agenda, nodes, summary: args.summary }),
+        { temperature: 0.1, maxTokens: args.maxTokens ?? 8000, responseFormat: 'json' },
+      );
+      return { promptVersion: SUMMARY_RECONCILE_PROMPT_VERSION, ...parseSummaryReconcile(String(raw ?? ''), ctx), error: null };
+    } catch (e) {
+      lastError = (e as Error).message;
+    }
   }
+  return { ...empty, error: `LLM 调用失败 ${lastError}` };
 }
 
 // ---------- 找纪要 ----------

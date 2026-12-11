@@ -256,7 +256,7 @@ export async function getMeetingTopicBriefs(
     optionalQuery<RawClaimRow>(
       `SELECT k.id::text AS id, k.meeting_id::text AS meeting_id, k.text,
               k.speaker_person_id::text AS speaker_person_id, COALESCE(p.canonical_name, k.speaker_raw_name) AS speaker_name,
-              k.anchor_turns, k.source, k.origin, k.created_at, k.updated_at ${includeSourceExcerpts ? ', k.quote AS source_quote' : ''}
+              k.anchor_turns, k.source, k.origin, k.summary_conflict, k.created_at, k.updated_at ${includeSourceExcerpts ? ', k.quote AS source_quote' : ''}
          FROM mn_claims k
          LEFT JOIN mn_people p ON p.id = k.speaker_person_id
         WHERE k.meeting_id::text = $1 ${agendaWs('k')}`,

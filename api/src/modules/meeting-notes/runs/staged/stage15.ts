@@ -401,10 +401,11 @@ async function persistAgenda(
   for (const k of sk.claims) {
     const id = randomUUID();
     await db.query(
-      `INSERT INTO mn_claims (id, meeting_id, workspace_id, text, speaker_person_id, speaker_raw_name, anchor_turns, quote, source, run_id, prompt_version, origin)
-       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7::int[], $8, $9, $10::uuid, $11, $12)`,
+      `INSERT INTO mn_claims (id, meeting_id, workspace_id, text, speaker_person_id, speaker_raw_name, anchor_turns, quote, source, run_id, prompt_version, origin, summary_conflict)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7::int[], $8, $9, $10::uuid, $11, $12, $13::jsonb)`,
       [id, meetingId, workspaceId, k.text, k.speaker?.personId ?? null, k.speaker?.name || null, k.anchorTurns,
-        k.quote ?? k.summaryQuote ?? null, STAGED_SOURCE, runId, promptVersion, k.origin ?? null],
+        k.quote ?? k.summaryQuote ?? null, STAGED_SOURCE, runId, promptVersion, k.origin ?? null,
+        k.summaryConflict ? JSON.stringify(k.summaryConflict) : null],
     );
     nodeIds.set(k.localId, id);
     nodes.claims += 1;

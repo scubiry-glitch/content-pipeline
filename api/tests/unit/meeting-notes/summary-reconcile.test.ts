@@ -73,9 +73,14 @@ describe('对账解析', () => {
       { id: 'C01', kind: 'commitment', text: '大强对接 Damon', topic: 'T01', person: '大强', due: null },
     ]);
     const llm = { completeWithSystem: vi.fn().mockRejectedValue(new Error('超时')) };
-    const r = await reconcileSummary({ llm } as any, { title: '会', skeleton: skeleton(), summary: SUMMARY });
+    const r = await reconcileSummary({ llm } as any, { title: '会', skeleton: skeleton(), summary: SUMMARY, retryDelayMs: 0 });
     expect(r.error).toContain('超时');
     expect(r.additions).toEqual([]);
+    expect(llm.completeWithSystem).toHaveBeenCalledTimes(2);
+    // 第一次限流、第二次成功：照常解析
+    const flaky = { completeWithSystem: vi.fn().mockRejectedValueOnce(new Error('429')).mockResolvedValueOnce('{"covered":[],"additions":[],"conflicts":[]}') };
+    const ok = await reconcileSummary({ llm: flaky } as any, { title: '会', skeleton: skeleton(), summary: SUMMARY, retryDelayMs: 0 });
+    expect(ok.error).toBeNull();
   });
 });
 
@@ -110,7 +115,9 @@ describe('并入骨架', () => {
     const root = join(__dirname, '../../../src');
     expect(readFileSync(join(root, 'modules/meeting-notes/migrations/054-claims-origin.sql'), 'utf8')).toMatch(/ADD COLUMN IF NOT EXISTS origin/);
     expect(readFileSync(join(root, 'db/ensureMeetingNotesSchema.ts'), 'utf8')).toContain("'054-claims-origin.sql'");
-    expect(readFileSync(join(root, 'modules/meeting-notes/runs/staged/stage15.ts'), 'utf8')).toMatch(/prompt_version, origin\)/);
+    expect(readFileSync(join(root, 'modules/meeting-notes/migrations/055-claims-summary-conflict.sql'), 'utf8')).toMatch(/ADD COLUMN IF NOT EXISTS summary_conflict jsonb/);
+    expect(readFileSync(join(root, 'db/ensureMeetingNotesSchema.ts'), 'utf8')).toContain("'055-claims-summary-conflict.sql'");
+    expect(readFileSync(join(root, 'modules/meeting-notes/runs/staged/stage15.ts'), 'utf8')).toMatch(/prompt_version, origin, summary_conflict\)/);
   });
 });
 
@@ -124,7 +131,7 @@ describe('议题卡 · 纪要标记', () => {
     ],
     commitments: [{ id: 'c1', text: '转发材料', state: 'on_track', raw_name: '千丈松', anchor_turns: [], origin: 'summary' } as any],
     assumptions: [], questions: [], risks: [], judgments: [], tensions: [], counterfactuals: [], relations: [],
-    claims: [{ id: 'k1', text: '200 万服务者', anchor_turns: [], origin: 'summary' }, { id: 'k2', text: '团队五六人', anchor_turns: [5] }],
+    claims: [{ id: 'k1', text: '200 万服务者', anchor_turns: [], origin: 'summary' }, { id: 'k2', text: '团队五六人', anchor_turns: [5], summary_conflict: { quote: '团队七八人', note: '人数不同' } }],
     agenda: {
       items: [{ id: 'a1', ord: 1, title: '人员安排', anchor_turns: [3] }, { id: 'a2', ord: 2, title: '认证体系', anchor_turns: [] }],
       members: [
@@ -142,6 +149,7 @@ describe('议题卡 · 纪要标记', () => {
     expect(staff.decisions.find((d) => d.id === 'd1')?.summaryConflict).toEqual({ quote: '从云南调人', note: '纪要写从云南调人' });
     expect(staff.decisions.find((d) => d.id === 'd2')?.fromSummary).toBe(true);
     expect(staff.backgroundFacts.find((f) => f.id === 'k2')).not.toHaveProperty('fromSummary');
+    expect(staff.backgroundFacts.find((f) => f.id === 'k2')?.summaryConflict).toEqual({ quote: '团队七八人', note: '人数不同' });
     expect(cert.backgroundFacts[0]).toMatchObject({ id: 'k1', fromSummary: true });
   });
 
