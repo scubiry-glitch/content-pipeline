@@ -1,7 +1,7 @@
 import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 // Situation · 盲区雷达（CEO 房间标志 AI 功能 P5-2）
 // App 2 知识库外部议题 × L5 会议议题差集：外部资料沉淀丰富，但你近期会议里没在看的盲区。
-// 数据：GET /api/v1/ceo/situation/blindspot-radar（每周自动刷新；按钮手动重新扫描）
+// 数据：GET /api/v1/ceo/situation/blindspot-radar（输入变化时由 L4 自动刷新，7 天内最多一次；按钮手动重新扫描）
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -162,6 +162,7 @@ export function BlindspotRadar() {
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>
               比对 {radar.totals.uniqueExternalDocs} 份外部研报 × 近 {radar.windowWeeks} 周 {radar.totals.meetingsAnalyzed} 场会 · 检出 {radar.blindspots.length} 项盲区/偏浅
+              {radar.blindspots.length > topBlinds.length && <> · 显示 {topBlinds.length} / 共 {radar.blindspots.length} 项</>}
             </div>
             {topBlinds.map((b) => {
               const accent = b.status === 'blindspot' && b.relevance === 'high' ? RED : b.status === 'blindspot' ? AMBER : TEAL;

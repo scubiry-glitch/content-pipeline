@@ -172,7 +172,7 @@ export function WarRoom() {
           margin: '0 auto',
         }}
       >
-        <Block num="⓪ premortem" title="风险预演 · 假设 6 个月后受挫" meta="被否方案 × 团队冲突 × 异常沉默 · 每周自动" spanFull>
+        <Block num="⓪ premortem" title="风险预演 · 假设 6 个月后受挫" meta="被否方案 × 团队冲突 × 异常沉默 · 输入变化时更新（7 天内最多一次）" spanFull>
           <Premortem />
         </Block>
 

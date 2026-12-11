@@ -183,7 +183,7 @@ export function Boardroom() {
         <Block
           num="⓪ consistency audit"
           title="口径一致性审查 · 前后哪里对不上"
-          meta="全工作区（不随范围筛选变化）· 决策沿革 × 董事关切 × 上次简报 · 每周自动"
+          meta="全工作区（不随范围筛选变化）· 决策沿革 × 董事关切 × 上次简报 · 输入变化时更新（7 天内最多一次）"
           spanFull
         >
           <ConsistencyAudit />

@@ -219,7 +219,7 @@ export function Situation() {
           margin: '0 auto',
         }}
       >
-        <Block num="⓪ blindspot radar" title="盲区雷达 · 外面有资料，会上没在看" meta="对照研报与近期会议 · 每周更新" spanFull>
+        <Block num="⓪ blindspot radar" title="盲区雷达 · 外面有资料，会上没在看" meta="对照研报与近期会议 · 输入变化时更新（7 天内最多一次）" spanFull>
           <BlindspotRadar />
         </Block>
 
