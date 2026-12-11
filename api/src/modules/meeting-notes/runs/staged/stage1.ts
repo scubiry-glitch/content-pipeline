@@ -27,6 +27,7 @@ const CommitmentSchema = z.object({ ...Base, text: z.string().min(1), owner: Ref
 const AssumptionSchema = z.object({ ...Base, text: z.string().min(1), evidenceGrade: z.enum(['A', 'B', 'C', 'D']) });
 const QuestionSchema = z.object({ ...Base, text: z.string().min(1), category: z.enum(['strategic', 'analytical', 'governance', 'operational']), owner: RefSchema.nullable().optional() });
 const RiskSchema = z.object({ ...Base, text: z.string().min(1), severity: z.enum(['low', 'med', 'high', 'critical']), about: z.array(RefSchema) });
+const StanceSchema = z.object({ ...Base, text: z.string().min(1), person: RefSchema, stance: z.enum(['support', 'oppose', 'concern', 'conditional', 'proposal']), reported: z.boolean().optional() });
 const ClaimSchema = z.object({ ...Base, text: z.string().min(1), speaker: RefSchema.nullable().optional() });
 const AgendaItemSchema = z.object({ localId: z.string().min(1), title: z.string().min(1), anchorTurns: z.array(z.number().int().nonnegative()).min(1), quote: z.string().nullable().optional() });
 const RelationSchema = z.object({ src: z.string().min(1), dst: z.string().min(1), rel: z.enum(SKELETON_L1_RELS), anchorTurns: z.array(z.number().int().nonnegative()).min(1), quote: z.string().nullable().optional() });
@@ -38,6 +39,7 @@ export type SkAssumption = z.infer<typeof AssumptionSchema>;
 export type SkQuestion = z.infer<typeof QuestionSchema>;
 export type SkRisk = z.infer<typeof RiskSchema>;
 export type SkClaim = z.infer<typeof ClaimSchema>;
+export type SkStance = z.infer<typeof StanceSchema>;
 export type SkRelation = z.infer<typeof RelationSchema>;
 export type SkAgendaItem = z.infer<typeof AgendaItemSchema>;
 
@@ -50,6 +52,8 @@ export interface Skeleton {
   openQuestions: SkQuestion[];
   risks: SkRisk[];
   claims: SkClaim[];
+  /** stage1@v3：各方立场，按议程项挂靠。旧版本输出没有这一项。 */
+  stances?: SkStance[];
   relations: SkRelation[];
 }
 
@@ -58,7 +62,7 @@ export interface MergedSkeleton extends Skeleton {
 }
 
 export function emptySkeleton(): Skeleton {
-  return { agendaItems: [], decisions: [], commitments: [], assumptions: [], openQuestions: [], risks: [], claims: [], relations: [] };
+  return { agendaItems: [], decisions: [], commitments: [], assumptions: [], openQuestions: [], risks: [], claims: [], stances: [], relations: [] };
 }
 
 const NODE_KINDS = [
@@ -68,6 +72,7 @@ const NODE_KINDS = [
   { key: 'openQuestions', prefix: 'Q', text: 'text', schema: QuestionSchema },
   { key: 'risks', prefix: 'R', text: 'text', schema: RiskSchema },
   { key: 'claims', prefix: 'K', text: 'text', schema: ClaimSchema },
+  { key: 'stances', prefix: 'S', text: 'text', schema: StanceSchema },
 ] as const;
 type NodeKey = typeof NODE_KINDS[number]['key'];
 
@@ -76,6 +81,10 @@ type NodeKey = typeof NODE_KINDS[number]['key'];
 const SEVERITY_ALIAS: Record<string, 'low' | 'med' | 'high' | 'critical'> = {
   low: 'low', med: 'med', medium: 'med', mid: 'med', moderate: 'med', high: 'high', critical: 'critical',
   '低': 'low', '中': 'med', '中等': 'med', '高': 'high', '严重': 'critical',
+};
+const STANCE_ALIAS: Record<string, 'support' | 'oppose' | 'concern' | 'conditional' | 'proposal'> = {
+  support: 'support', oppose: 'oppose', concern: 'concern', conditional: 'conditional', proposal: 'proposal',
+  '赞成': 'support', '支持': 'support', '反对': 'oppose', '顾虑': 'concern', '担心': 'concern', '有条件': 'conditional', '提议': 'proposal',
 };
 const CATEGORIES = new Set(['strategic', 'analytical', 'governance', 'operational']);
 
@@ -141,6 +150,16 @@ function normalizeItem(kind: NodeKey, it: any, refs0: RefMap, unknownRefs: strin
     }
     case 'claims':
       return { ...base, text: str(it?.text), speaker: nr(it?.speaker) };
+    case 'stances': {
+      const st = str(it?.stance).toLowerCase();
+      return {
+        ...base,
+        text: str(it?.text),
+        person: nr(it?.person ?? it?.speaker),
+        stance: STANCE_ALIAS[st] ?? STANCE_ALIAS[str(it?.stance)] ?? 'proposal',
+        reported: it?.reported === true,
+      };
+    }
   }
 }
 
@@ -253,7 +272,7 @@ export function mergeSkeletons(parts: Skeleton[]): MergedSkeleton {
   for (const k of NODE_KINDS) {
     const merged = out[k.key] as any[];
     parts.forEach((p, si) => {
-      for (const n of p[k.key] as any[]) {
+      for (const n of (p[k.key] ?? []) as any[]) {
         const t = textOf(k.key, n);
         const hit = merged.find((m) => {
           const sim = textSimilarity(textOf(k.key, m), t);
@@ -272,7 +291,7 @@ export function mergeSkeletons(parts: Skeleton[]): MergedSkeleton {
     });
   }
   // 没有任何节点挂靠的议程项丢弃（提示词已要求，代码兜底）
-  const used = new Set(NODE_KINDS.flatMap((k) => (out[k.key] as Array<{ topics?: string[] }>).flatMap((n) => n.topics ?? [])));
+  const used = new Set(NODE_KINDS.flatMap((k) => ((out[k.key] ?? []) as Array<{ topics?: string[] }>).flatMap((n) => n.topics ?? [])));
   out.agendaItems = agenda.filter((t) => used.has(t.localId));
   const relKey = new Map<string, SkRelation>();
   parts.forEach((p, si) => {
@@ -370,7 +389,7 @@ export async function runStage1(
   );
 
   const skeleton = mergeSkeletons(perSegment);
-  const nodes = NODE_KINDS.reduce((s, k) => s + (skeleton[k.key] as unknown[]).length, 0);
+  const nodes = NODE_KINDS.reduce((s, k) => s + ((skeleton[k.key] ?? []) as unknown[]).length, 0);
   return {
     promptVersion: SKELETON_PROMPT_VERSION,
     skeleton,

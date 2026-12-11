@@ -26,6 +26,7 @@ export function buildSkeletonSystemPrompt(): string {
   "assumptions":   [{"localId":"A1","topics":["T1"],"text":"决策依赖的前提假设","evidenceGrade":"A|B|C|D","anchorTurns":[8],"quote":"逐字引文"}],
   "openQuestions": [{"localId":"Q1","topics":["T1"],"text":"被提出但本场没有解决的问题","category":"strategic|analytical|governance|operational","owner":{"name":"","refId":null},"anchorTurns":[30],"quote":"逐字引文"}],
   "risks":         [{"localId":"R1","topics":["T1"],"text":"具体到业务场景的风险","severity":"low|med|high|critical","anchorTurns":[41],"quote":"逐字引文","about":[{"name":"主体名","refId":"E:01 或 null"}]}],
+  "stances":       [{"localId":"S1","topics":["T1"],"person":{"name":"持此立场的人","refId":"P:03 或 null"},"stance":"support|oppose|concern|conditional|proposal","text":"他在这件事上的主张或态度（≤50字）","reported":false,"anchorTurns":[15],"quote":"逐字引文"}],
   "claims":        [{"localId":"K1","topics":["T1"],"text":"有信息量的事实陈述 / 数据","speaker":{"name":"","refId":null},"anchorTurns":[5],"quote":"逐字引文"}],
   "relations":     [{"src":"A1","dst":"D1","rel":"underpins","anchorTurns":[8],"quote":"逐字引文"}]
 }
@@ -43,17 +44,26 @@ export function buildSkeletonSystemPrompt(): string {
    - blocks：问题 Q → 决策 D（问题卡住了决策）；resolves：决策 D → 问题 Q（决策解决了问题）
    - threatens：风险 R → 决策 D / 假设 A；inverse_of：风险 R ↔ 假设 A（互为反面）
    - about：任意节点 → 主体 E:xx
-7. localId 用 T1/D1/C1/A1/Q1/R1/K1 递增编号，只在本次输出内有效。
+7. localId 用 T1/D1/C1/A1/Q1/R1/S1/K1 递增编号，只在本次输出内有效。
 8. commitments 严格限定为「己方团队或联合项目组明确要交付的行动项」：第三方机构/行业/竞品的既定动向或新闻（如「银联计划年底上线某业务」「某银行正在建设某系统」）属于 claims 事实陈述，严禁抽入 commitments；若原文有明确相对日期（如「周五前」「下周」「月底」「12月10日前」），保留在 due 字段供后续换算，不要擅自丢弃。
 9. agendaItems 是「议程项」：本段**讨论的事情**，用来把决议、承诺、问题、风险、事实归到一起。
-   - 标题是名词短语，描述讨论对象，例如「支付通道与银行收单」「一期开城范围」「财法税评估」「人员编制」；
+   - 标题是名词短语，描述讨论对象，例如「供应商选型」「季度预算」「上线范围」「人员编制」；
      不要写成结论或行动项：不带负责人、日期，不用「完成 / 提交 / 出 / 推动 / 跟进」等动作开头。
-   - 粒度以「会上围绕它讨论了一阵」为准：一段通常 2–6 个；同一件事只建一个；不要为每条决议或承诺单独建议程项。
+     例：结论「新版本下月上线」→ 议程项「新版本上线时间」；行动项「张三周五前出报价」→ 议程项「供应商报价」。
+   - 粒度以「会上围绕它讨论了一阵」为准；同一件事只建一个；不要为每条决议或承诺单独建议程项。
+     两件事要不要分开：各自有独立的结论、负责人或待解决问题，就分开；只是同一件事的不同方面，就合成一个。
    - 不要按节点类型或纪要章节建议程项（如「风险与依赖」「任务分工」「行动项」「待办事项」「排期」）：
-     这类章节里的每一条都按它讲的事情归到对应议程项；没有对应的，就用那件事本身命名（如「产研人力与编制」「二级域名审批」）。
+     这类章节里的每一条都按它讲的事情归到对应议程项；没有对应的，就用那件事本身命名（如「研发人力」「资质审批」）。
    - 每个议程项至少要有一个节点挂靠，否则不要输出。
-10. 每个节点的 topics 填它所属议程项的 localId（T1…）。行动项清单里的承诺也要按交付物归到对应议程项；
-   一条承诺确实服务多个议程项可以填多个；纯会务安排（如「日报由某人汇总」「下次会议时间」）填 []。`;
+10. 每个节点的 topics 填它所属议程项的 localId（T1…）。默认只填一个：挑这一条主要讲的那件事。
+   只有原话明确同时说到两件事时才填多个。行动项清单里的承诺按交付物归到对应议程项；
+   纯会务安排（如「日报由某人汇总」「下次会议时间」）填 []。
+11. stances 是「各方立场」：某个人在某个议程项上的主张、赞成、反对、顾虑或附带条件，必须能从原话归到这个人。
+   - stance：support 赞成 / oppose 反对 / concern 担心或顾虑 / conditional 有条件同意 / proposal 提出方案。
+   - 同一个人在同一议程项上的多次发言合成一条；态度前后变化的，写最终态度，并在 text 里注明变化。
+   - 转述别人的立场（「某某说过…」「据某某…」）时 reported 填 true，person 填被转述的人。
+   - 不带个人态度的事实或数据放 claims；已拍板的结论放 decisions，提出人另填在 decisions.proposer。
+12. decisions.proposer：原文能看出是谁提出或拍板的就填上（包括纪要里「某某：…」「某某定」这类写法），看不出才填 null。`;
 }
 
 export function buildSkeletonUserPrompt(args: {
