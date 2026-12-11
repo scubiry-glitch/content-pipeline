@@ -10,11 +10,6 @@ function rich(v: string): string {
     .replace(/[\\`*_{}\[\]()!#|~]/gu, '\\$&');
 }
 const markdown = (content: string) => ({ tag: 'markdown', content, text_size: 'normal' });
-function pair(items: Array<{ label: string; text: string }>) {
-  return { tag: 'column_set', horizontal_spacing: '16px', columns: items.map(item => ({
-    tag: 'column', width: 'weighted', weight: 1, elements: [markdown(`**${item.label}**\n${rich(item.text)}`)],
-  })) };
-}
 export function cardSummaryElements(raw: unknown, gate: unknown): Record<string, unknown>[] {
   const analysis = record(raw), summary = record(analysis.summary), scqa = record(summary.scqa);
   const elements: Record<string, unknown>[] = [];
@@ -28,7 +23,7 @@ export function cardSummaryElements(raw: unknown, gate: unknown): Record<string,
   ].filter(item => item.text);
   if (story.length) {
     elements.push({ tag: 'hr' }, markdown('**会议脉络 · SCQA**'));
-    for (let i = 0; i < story.length; i += 2) elements.push(pair(story.slice(i, i + 2)));
+    for (const item of story) elements.push(markdown(`**${item.label}**\n${rich(item.text)}`));
   }
   const verified = record(record(record(gate).checks).tensions).state === 'passed';
   const tensions = (Array.isArray(analysis.tension) ? analysis.tension : []).map(record).flatMap(t => {
