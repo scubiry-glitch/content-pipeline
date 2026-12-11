@@ -5,8 +5,8 @@
 .meeting-proto {
   --ink: oklch(0.22 0.01 60);
   --ink-2: oklch(0.38 0.01 60);
-  --ink-3: oklch(0.55 0.01 60);
-  --ink-4: oklch(0.72 0.01 60);
+  --ink-3: oklch(0.47 0.01 60);
+  --ink-4: oklch(0.52 0.01 60);
   --paper: oklch(0.985 0.006 75);
   --paper-2: oklch(0.965 0.008 75);
   --paper-3: oklch(0.94 0.01 75);
@@ -21,6 +21,12 @@
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
   --serif: "Source Serif 4", "Noto Serif SC", Georgia, serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Legacy global headings and controls must follow this page's paper palette. */
+  --text: var(--ink);
+  --text-secondary: var(--ink-2);
+  --text-muted: var(--ink-3);
+  color-scheme: light;
 
   background: #f0eee9;
   color: var(--ink);
@@ -37,11 +43,14 @@
 .meeting-proto h1,
 .meeting-proto h2,
 .meeting-proto h3,
-.meeting-proto h4 {
+.meeting-proto h4,
+.meeting-proto h5,
+.meeting-proto h6 {
   margin: 0;
   font-family: var(--serif);
   font-weight: 500;
   letter-spacing: -0.01em;
+  color: var(--ink);
 }
 
 /* spin animation for step dots / processing loaders */
