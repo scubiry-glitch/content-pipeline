@@ -33,7 +33,8 @@ const RED = '#C46A50';
 const MUTED = 'rgba(232,239,242,0.6)';
 const pct = (x: number) => `${Math.round((x ?? 0) * 100)}%`;
 
-export function DelayShape() {
+/** headlineAbove：结论与纳入议程已在房间顶部横条显示（P6.11 图优先），这里不再重复 */
+export function DelayShape({ headlineAbove = false }: { headlineAbove?: boolean } = {}) {
   const navigate = useNavigate();
   const [audit, setAudit] = useState<Audit | null>(null);
   const findingStates = useFindingStates('tower');
@@ -70,14 +71,14 @@ export function DelayShape() {
 
   return (
     <div style={{ color: INK }}>
-      {audit.headline && (
+      {audit.headline && !headlineAbove && (
         <p style={{ fontFamily: 'var(--serif)', fontSize: 21, lineHeight: 1.38, margin: '0 0 16px', fontWeight: 600 }}>
           {audit.headline}
         </p>
       )}
 
       <div className="ceo-hero-actions">
-        {audit.headline && <RoomAgendaAction slug="tower" generatedAt={audit.generatedAt} />}
+        {audit.headline && !headlineAbove && <RoomAgendaAction slug="tower" generatedAt={audit.generatedAt} />}
         {rerunBtn}
       </div>
       <HeroQuestions questions={audit.questions} />

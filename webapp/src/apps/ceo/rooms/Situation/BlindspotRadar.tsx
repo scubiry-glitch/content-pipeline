@@ -66,7 +66,8 @@ const RED = '#C46A50';
 const TEAL = '#5FA39E';
 const MUTED = 'rgba(253,243,212,0.58)';
 
-export function BlindspotRadar() {
+/** headlineAbove：结论与纳入议程已在房间顶部横条显示（P6.11 图优先），这里不再重复 */
+export function BlindspotRadar({ headlineAbove = false }: { headlineAbove?: boolean } = {}) {
   const navigate = useNavigate();
   const [radar, setRadar] = useState<RadarData | null>(null);
   const findingStates = useFindingStates('situation');
@@ -103,14 +104,14 @@ export function BlindspotRadar() {
 
   return (
     <div style={{ color: INK }}>
-      {radar.headline && (
+      {radar.headline && !headlineAbove && (
         <p style={{ fontFamily: 'var(--serif)', fontSize: 21, lineHeight: 1.38, margin: '0 0 16px', fontWeight: 600, color: '#FFF8E4' }}>
           {radar.headline}
         </p>
       )}
 
       <div className="ceo-hero-actions">
-        {radar.headline && <RoomAgendaAction slug="situation" generatedAt={radar.generatedAt} />}
+        {radar.headline && !headlineAbove && <RoomAgendaAction slug="situation" generatedAt={radar.generatedAt} />}
         {rerunBtn}
       </div>
       <HeroQuestions questions={radar.questions} />

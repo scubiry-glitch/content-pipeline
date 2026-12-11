@@ -34,7 +34,8 @@ function write(method: string, body?: object): RequestInit {
   return body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method };
 }
 
-export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) {
+/** headlineAbove：结论与纳入议程已在房间顶部横条显示（P6.11 图优先），这里不再重复 */
+export function SayDoAudit({ onLinesChanged, headlineAbove = false }: { onLinesChanged?: () => void; headlineAbove?: boolean }) {
   const [audit, setAudit] = useState<Audit | null>(null);
   const findingStates = useFindingStates('compass');
   const [lines, setLines] = useState<Line[]>([]);
@@ -138,11 +139,11 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
   return <div className="compass-audit">
     {readError && <p role="alert">{readError}。 <button onClick={reload}>重新读取</button></p>}
     {audit ? <>
-      {audit.headline && <p className="audit-headline">{audit.headline}</p>}
+      {audit.headline && !headlineAbove && <p className="audit-headline">{audit.headline}</p>}
       <HeroQuestions questions={audit.questions} />
     </> : <p>{loading ? '正在读取对账报告…' : '还没有对账报告，可以先添加主线。'}</p>}
     <div className="ceo-hero-actions">
-      {audit?.headline && <RoomAgendaAction slug="compass" generatedAt={audit.generatedAt} />}
+      {audit?.headline && !headlineAbove && <RoomAgendaAction slug="compass" generatedAt={audit.generatedAt} />}
       <EnqueueRunButton axis="compass-say-do" scopeKind="library" label="重新对账" productName="言行对账" tone="#3E6E8C" metadata={{ force: true }} onCompleted={reload} />
     </div>
     {audit && <div className="ceo-findings-grid">

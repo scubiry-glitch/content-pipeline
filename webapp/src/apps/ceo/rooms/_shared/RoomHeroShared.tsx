@@ -61,6 +61,34 @@ export function RoomAgendaAction({ slug, generatedAt }: { slug: PrismRoom['slug'
   return <AgendaButton key={item.agendaKey ?? item.rowId} item={item} state={agendaState(pulse, item)} />;
 }
 
+/**
+ * 图优先布局的结论横条（ADR-006 P6.11）：房间顶部一行——AI 审查的一句结论 + 纳入议程，
+ * 下面先放图，详细审查在图下方（detailsId 指向审查块）。结论取自 /rooms/pulse（与首页「今日先看」同源）；
+ * 读不到或还没有结论时不占位。
+ */
+export function RoomHeadlineStrip({ slug, detailsId }: { slug: PrismRoom['slug']; detailsId: string }) {
+  const [pulse, setPulse] = useState<RoomsPulse | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchRoomsPulse(controller.signal).then(next => {
+      if (!controller.signal.aborted) setPulse(next);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [slug]);
+  const item = pulse?.rooms[slug];
+  if (!pulse || !item?.headline) return null;
+  return <div className="ceo-headline-strip" role="note" aria-label="本房间结论">
+    <p>{item.headline}</p>
+    <div className="ceo-headline-strip-actions">
+      <AgendaButton key={item.agendaKey ?? item.rowId} item={item} state={agendaState(pulse, item)} />
+      <button type="button" className="ceo-headline-strip-jump"
+        onClick={() => document.getElementById(detailsId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+        看审查 ↓
+      </button>
+    </div>
+  </div>;
+}
+
 export function HeroQuestions({ questions }: { questions: Array<{ q: string }> }) {
   if (!questions.length) return null;
   return <ol className="ceo-hero-questions">

@@ -1,5 +1,5 @@
 import './compass.css';
-import { RoomDetails } from '../_shared/RoomHeroShared';
+import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 // Compass 房间 · 方向罗盘 主壳
 // 专注「方向对不对」：言行对账+主线维护、战略星盘、四段时间饼、近 4 周漂移雷达、Project Atlas、战略回响。
 // 董事会简报（一页纸摘要与历史档案）已归位至 Boardroom，此处仅留入口链接。
@@ -279,17 +279,21 @@ export function Compass() {
           margin: '0 auto',
         }}
       >
-        {/* ⓪ 言行对账 + 主线维护 */}
-        <Block num="⓪ say ↔ do" title="言行对账 · 你说的 vs 你做的" meta="全工作区 · 最近一次对账" spanFull>
-          <SayDoAudit onLinesChanged={() => { setRevision(n => n + 1); loadAll(); }} />
+        {/* P6.11 图优先：结论横条 → 战略星盘 → 言行对账详情 */}
+        <RoomHeadlineStrip slug="compass" detailsId="say-do-audit" />
+
+        {/* ① 战略星盘 */}
+        <Block num="① astrolabe" title="战略星盘 · 主线 / 支线 / 漂移" id="strategy-stars" spanFull>
+          {failed.astro ? <LoadError what="战略星盘" reason={failed.astro} onRetry={loadAll} />
+            : astroNodes?.length ? <Astrolabe nodes={astroNodes} /> : <EmptyHint >{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
         </Block>
 
-        <RoomDetails label="战略星盘、时间分配与项目档案">
-          {/* ① 战略星盘 */}
-          <Block num="① astrolabe" title="战略星盘 · 主线 / 支线 / 漂移" id="strategy-stars" spanFull>
-            {failed.astro ? <LoadError what="战略星盘" reason={failed.astro} onRetry={loadAll} />
-              : astroNodes?.length ? <Astrolabe nodes={astroNodes} /> : <EmptyHint >{loading ? '加载中…' : '暂无战略主线数据'}</EmptyHint>}
-          </Block>
+        {/* ⓪ 言行对账 + 主线维护 */}
+        <Block num="⓪ say ↔ do" title="言行对账 · 你说的 vs 你做的" meta="全工作区 · 最近一次对账" id="say-do-audit" spanFull>
+          <SayDoAudit headlineAbove onLinesChanged={() => { setRevision(n => n + 1); loadAll(); }} />
+        </Block>
+
+        <RoomDetails label="时间分配、漂移与项目档案">
 
           {/* ② 时间分配饼（含未归入主线 + 周初自动回退近 7 天） */}
           <Block

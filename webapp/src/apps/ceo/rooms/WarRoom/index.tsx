@@ -1,4 +1,4 @@
-import { RoomDetails } from '../_shared/RoomHeroShared';
+import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 // War Room 房间 · 团队战情 主壳
 // 4 block (深红主题) - formation / sandbox / conflict thermo / formation analysis tabs
 // 来源: 07-archive/会议纪要 (20260501)/war-room.html
@@ -172,29 +172,33 @@ export function WarRoom() {
           margin: '0 auto',
         }}
       >
-        <Block num="⓪ premortem" title="风险预演 · 假设 6 个月后受挫" meta="被否方案 × 团队冲突 × 异常沉默 · 输入变化时更新（7 天内最多一次）" spanFull>
-          <Premortem />
+        {/* P6.11 图优先：结论横条 → 阵型图（旁边兵棋推演、冲突温度计）→ 风险预演详情 */}
+        <RoomHeadlineStrip slug="war-room" detailsId="premortem" />
+
+        <Block num="① formation" title="阵型图 · 作战桌俯视" meta="最新阵型快照" tall>
+          <FormationMap />
         </Block>
 
-        <RoomDetails label="团队阵型、冲突与兵棋推演">
-          <Block num="① formation" title="阵型图 · 作战桌俯视" meta="最新阵型快照" tall>
-            <FormationMap />
-          </Block>
+        <Block num="② sandbox" title="兵棋推演入口" meta="辅助决策 · 非预言">
+          <SandboxList />
+        </Block>
 
-          <Block num="② sandbox" title="兵棋推演入口" meta="辅助决策 · 非预言">
-            <SandboxList />
-          </Block>
+        <Block num="③ conflict temp" title="冲突温度计" meta="本月 · 4 周">
+          <ConflictThermo
+            total={dash?.conflictKinds.total}
+            build={dash?.conflictKinds.build}
+            destructive={dash?.conflictKinds.destructive}
+            silent={dash?.conflictKinds.silent}
+            verdict={dash?.verdict}
+            temp={dash?.conflictTemp}
+          />
+        </Block>
 
-          <Block num="③ conflict temp" title="冲突温度计" meta="本月 · 4 周">
-            <ConflictThermo
-              total={dash?.conflictKinds.total}
-              build={dash?.conflictKinds.build}
-              destructive={dash?.conflictKinds.destructive}
-              silent={dash?.conflictKinds.silent}
-              verdict={dash?.verdict}
-              temp={dash?.conflictTemp}
-            />
-          </Block>
+        <Block num="⓪ premortem" title="风险预演 · 假设 6 个月后受挫" meta="被否方案 × 团队冲突 × 异常沉默 · 输入变化时更新（7 天内最多一次）" id="premortem" spanFull>
+          <Premortem headlineAbove />
+        </Block>
+
+        <RoomDetails label="阵型分析">
 
           <Block num="④⑤ diagnose · spark" title="阵型分析" spanFull>
             <FormationAnalysis />
@@ -211,12 +215,15 @@ interface BlockProps {
   meta?: string;
   tall?: boolean;
   spanFull?: boolean;
+  /** 锚点（结论横条「看审查 ↓」跳转用） */
+  id?: string;
   children: React.ReactNode;
 }
 
-function Block({ num, title, meta, tall, spanFull, children }: BlockProps) {
+function Block({ num, title, meta, tall, spanFull, children, id }: BlockProps) {
   return (
     <section
+      id={id}
       className="ceo-room-block"
       style={{
         background: 'rgba(0,0,0,0.25)',
