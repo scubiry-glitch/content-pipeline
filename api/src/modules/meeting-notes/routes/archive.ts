@@ -14,8 +14,8 @@ export function registerArchiveRoutes(app: FastifyInstance) {
       const slug = (await db.query('SELECT slug FROM workspaces WHERE id=$1', [workspaceId])).rows[0]?.slug;
       if (slug !== 'default' && slug !== '99wiki') return { configured: false, message: '此工作区尚未配置原件来源' };
       const [local, watcher, bridge] = await Promise.all([readLocalArchive(slug), readArchiveWatcher(slug), readMeetingBridge(slug)]);
-      const overview = await buildArchiveOverview(db, workspaceId, local);
-      return { ...overview, watcher, bridge, directory: slug === '99wiki' ? overview.directory.replace('/Weekly/会议档案', '/Weekly/99wiki/会议档案') : overview.directory };
+      const overview = await buildArchiveOverview(db, workspaceId, local, slug);
+      return { ...overview, watcher, bridge };
     });
     return result;
   });

@@ -51,7 +51,7 @@ export async function readArchiveWatcher(slug = 'default') {
 interface MeetingRow { id: string; title: string; state: string | null; finishedAt: string | null }
 interface Queryable { query(sql: string, values: unknown[]): Promise<{ rows: MeetingRow[] }> }
 
-export async function buildArchiveOverview(db: Queryable, workspaceId: string, local: LocalArchiveState) {
+export async function buildArchiveOverview(db: Queryable, workspaceId: string, local: LocalArchiveState, slug = 'default') {
   let meetings: MeetingRow[] = [];
   if (local.available && local.meetingIds.length) {
     meetings = (await db.query(`
@@ -73,7 +73,9 @@ export async function buildArchiveOverview(db: Queryable, workspaceId: string, l
   return {
     generatedAt: new Date().toISOString(), workspaceId,
     bridge: { state: 'unconfigured', message: '尚未配置归档镜像到 Weekly／会议档案的自动转存。', upstreamUrl: '/kb/runs' },
-    directory: root, intervalSeconds: 60, local: safeLocal,
+    directory: slug === '99wiki' ? path.join(homedir(), 'feishu-workspace/Weekly/99wiki/会议档案') : root,
+    upstream: { server: 'vm46', sourceDirectory: '/root/.openclaw/workspace/' + (slug === '99wiki' ? '99wiki' : '98wiki') + '/feishu/', mirrorDirectory: path.join(homedir(), 'Archives/content-pipeline', slug === '99wiki' ? '99wiki' : '98wiki', 'feishu') },
+    intervalSeconds: 60, local: safeLocal,
     counts, trackedMeetings: meetings.length, meetings: meetings.slice(0, 20),
     meta: buildViewMeta([], { forceDegraded: true }),
   };
