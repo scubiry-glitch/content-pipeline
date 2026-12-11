@@ -50,6 +50,16 @@ export interface JobDef {
 const hasDb = (env: NodeJS.ProcessEnv) => Boolean(env.DATABASE_URL || env.DB_HOST);
 
 export const JOBS: JobDef[] = [
+  {
+    id: 'workspace-meeting-push', runsIn: ['api'], phase: 'consumers',
+    enabled: env => hasDb(env) ? true : null, failure: 'warn',
+    async start(ctx) {
+      const { startWorkspacePushWorker } = await import('../modules/meeting-notes/notifications/worker.js');
+      const stop = startWorkspacePushWorker({query:ctx.query},ctx.withWorkspaceTx,
+        code=>ctx.logError(new Error(code),'Workspace meeting push failed'));
+      ctx.onClose(stop);
+    },
+  },
   // ── 消费者 ──
   {
     id: 'outbox-doc-ingested',

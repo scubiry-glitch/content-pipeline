@@ -112,3 +112,15 @@ python3 onekeydeploy/meeting-archive/install-public-affairs.py --workspace <公�
 查看时先切换到公共事务线：会议原件流转 `/meeting/generation-center?tab=archive`，会议结果 `/meeting/library`；知识库链路 `/kb/runs`，文档 `/kb/documents`；所有已安装任务和最近回执在 `/kb/scheduler-runs`。知识库运行页的原始记录计数按首次抽取来源统计；复用其他来源抽取结果时，单看该计数不代表本工作区发布数量，应同时看发布回执。
 
 19:27 首轮真实文件核验：feishu 镜像有 2 个普通文件，其中 1 个为索引；1 份会议正文抽取成功、转存并分析写回。知识库按同工作区已有会议暂缓 1 份，未重复创建文档。启用中补齐原始缓存来源 CHECK（迁移 036），保留原有 1,997 行及其他约束；各任务恢复后退出码为 0。逐项回执在私有 `public-affairs-setup/activation-verification.json`。
+
+## 工作区会议解析推送
+
+工作区设置新增「会议解析推送」，由该区 owner/admin 配置飞书群机器人、通知名称及详情站点。地址保存到专用配置表，读取接口只返回是否已配置，不回显 webhook。配置保存代表同意向该目的地发送会议标题、工作区名称和查看按钮；不发送会议正文或摘要。
+
+- 配置接口为 `/api/v1/meeting-notes/workspaces/<workspaceId>/push`（GET/PUT）；真实发送测试为同路径 `/test`，带一次性 `requestId`，可指定本区已完成会议。所有路径按目标工作区校验成员角色。
+- API 后台任务 `workspace-meeting-push` 每 10 秒扫描已启用来源。只收启用后的成功会议级全轴 run，保留发送回执，不批量补推历史。笔记本 worker 完成写回同样能被识别；worker 进程不启动第二套推送任务。
+- 同一成功 run 自动通知按工作区与去重键只入队一次；上传回调已使用相同地址时跳过工作区自动通知。发送前核对配置版本、会议归属和成功状态，经 kernel 外发门禁审计，secret 未经单条确认会拦截。
+- 发送领取先提交，随后调用飞书；HTTP 成功且飞书业务码为 0 才记成功。超时及进程中断可能已发送，记为「送达状态待确认」并不自动重发，避免刷屏。失败和未知状态在工作区设置里可查。
+- 按钮链接为 `/meeting/open/<meetingId>?workspaceId=<workspaceId>`。登录后先验证成员身份，再切换到对应工作区并打开 A 页面。不创建免登录分享链接，也不改变全员共享开关。
+
+数据表为 `mn_workspace_push_settings`、`mn_workspace_push_deliveries`，迁移 052 在启动账本中；两表均含 NOT NULL 工作区与强制 RLS。原件、webhook 和运行回执只存私有环境，不进入 Git。

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { authClient } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
+import { WorkspacePushSettings } from './WorkspacePushSettings';
 
 type Role = 'owner' | 'admin' | 'member';
 
@@ -226,6 +227,8 @@ export function WorkspaceDetail() {
           <span style={{ fontSize: 12, color: '#94a3b8' }}>仅 owner / admin 可改</span>
         )}
       </div>
+
+      <WorkspacePushSettings key={ws.id} workspaceId={ws.id} canEdit={canEdit} />
 
       <h2 style={{ fontSize: 16, fontWeight: 600, color: '#0f172a', margin: '24px 0 12px' }}>
         成员（{ws.members.length}）

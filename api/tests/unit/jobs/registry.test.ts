@@ -8,7 +8,7 @@ const ids = (jobs: JobDef[]) => jobs.map((j) => j.id);
 
 describe('两种进程的任务清单（与 G5.1 前 server.ts 的启动顺序一致）', () => {
   it('api 进程', () => {
-    expect(ids(jobsFor('api', 'consumers'))).toEqual(['outbox-doc-ingested']);
+    expect(ids(jobsFor('api', 'consumers'))).toEqual(['workspace-meeting-push', 'outbox-doc-ingested']);
     expect(ids(jobsFor('api', 'schedulers'))).toEqual([
       'hot-score', 'rss-ai', 'assets-ai', 'meeting-note-ingest', 'content-library',
       'content-self-heal', 'discussion-analysis', 'pipeline-qc', 'storyline-reorg', 'meeting-notes-module', 'ceo',

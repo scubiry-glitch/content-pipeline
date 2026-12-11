@@ -1,4 +1,5 @@
 import { registerArchiveRoutes } from './routes/archive.js';
+import { registerWorkspacePushRoutes } from './routes/workspacePush.js';
 import { readMeetingTensions, readMeetingPersonNames } from './l3/meetingViewRows.js';
 // Meeting Notes — Fastify 路由适配层
 // PR1: /health + 模块自检
@@ -2877,6 +2878,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 
     // ===== ADR-006 P2.1 · 领域子路由模块注册（router.ts 只出不进）=====
     registerArchiveRoutes(fastify);
+    registerWorkspacePushRoutes(fastify);
     registerMeetingRoutes(fastify, { engine });
     registerAxesRoutes(fastify, { engine });
     registerScopesRoutes(fastify, { engine });

@@ -13,6 +13,7 @@ import { RequireAuth } from './components/RequireAuth';
 import { Login } from './pages/Login';
 import { WorkspaceList } from './pages/settings/WorkspaceList';
 import { WorkspaceDetail } from './pages/settings/WorkspaceDetail';
+import { WorkspaceMeetingLink } from './apps/meeting/WorkspaceMeetingLink';
 import { initTheme } from './themes';
 
 // 直接导入所有页面组件（不使用懒加载）
@@ -318,6 +319,7 @@ function App() {
               <Route path="axes/meta-legacy" element={<AxisMetaProto />} />
             </Route>
             {/* 会议详情 A/B/C —— 独立 shell，顶栏 + tab，不显示主导航侧栏 */}
+            <Route path="/meeting/open/:id" element={<WorkspaceMeetingLink />} />
             <Route path="/meeting/:id" element={<MeetingDetailShell />}>
               <Route index element={<Navigate to="a" replace />} />
               <Route path="a" element={<VariantEditorial />} />
