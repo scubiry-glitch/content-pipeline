@@ -280,6 +280,22 @@ describe('runStage5 · 编排', () => {
   }
   const stage3Result = () => ({ output: s3(), stats: { okBranches: ALL } } as any);
 
+  it('导入指纹不能跳过 Stage 5 起名，按本场原文写入主题及材料类型', async () => {
+    const a = mkDeps(JSON.stringify({ tldr: '先核对试点扩张成本', titlePhrases: [{ turn: 3, text: '我反对现在就扩' }] }));
+    a.deps.db.query.mockImplementation(async (sql: string, params: any[] = []) => {
+      a.sqls.push({ sql, params });
+      return { rows: /UPDATE assets/.test(sql) ? [{ id: M }] : [] };
+    });
+    const r = await runStage5(a.deps, {
+      meetingId: M, runId: 'run-5', title: 'abcdef1234567890-20261201120000-试点评审-逐字稿文本-1.md',
+      stage0, resolved: { skeleton } as any, stage3: stage3Result(), assetMetadata: {},
+      expectedPage: { sourceHash: 'hash', version: 'v' },
+    });
+    expect(r.stats.title).toBe('updated');
+    const update = a.sqls.find(x => /UPDATE assets SET title/.test(x.sql));
+    expect(update?.params[3]).toBe('2026-12-01 我反对现在就扩（逐字稿）');
+  });
+
   it('1 次小调用写 tldr / SCQA / 决议叙述 → assets.metadata.analysis；传了 wikiRoot 才写 wiki', async () => {
     dir = await mkdtemp(join(tmpdir(), 'stage5-run-'));
     const { deps, sqls, completeWithSystem } = mkDeps(JSON.stringify({

@@ -13,9 +13,11 @@ const MAX_LEN = 24;
 export interface TitleNames { people?: string[]; entities?: string[] }
 const editedExport = /[\s_（(-]*(逐字稿|整理稿|纪要)[\s_（(·-]*(清理删节版|删节版|删减版|脱敏版|清理版|校订版|精简版|整理版)[\s_）)-]*$/u;
 const editedCopy = /\(整理版(?:·(\d{1,3}))?\)(?:\s*\((\d{1,3})\))?$/u;
+// Archive imports prepend a content fingerprint. It is provenance, never a display topic.
+const importFingerprint = /^(?:[a-f\d]{16}|[a-f\d]{64})[-_](?=20\d{6}(?:\d{6})?[-_])/iu;
 const recordingFile = /^(?:20\d{12}|20\d{2}-\d{2}-\d{2})[\s_-]+(?:.*?[\s_-]+)?(逐字稿文本|转写原文版)[_-]\d+(?:\s*\(\d+\))?(?:\.(?:txt|md|docx?|pdf))?$/iu;
 function recordingMaterial(title: string): string | undefined {
-  const value = String(title ?? '').normalize('NFKC').trim();
+  const value = String(title ?? '').normalize('NFKC').trim().replace(importFingerprint, '');
   if (/^(?:20\d{6}(?:\d{6})?|20\d{2}-\d{2}-\d{2})[\s_-]+.+[\s_-]+全文转写[\s_-]+Get笔记(?:\.(?:md|txt|docx?|pdf))?$/iu.test(value)) return '转写原文版';
   return recordingFile.exec(value)?.[1];
 }
@@ -34,7 +36,7 @@ function cleanTitleCore(title: string): string {
 /** Existing daily digest workflow handles generic recording/export names. */
 export function isGenericExportTitle(title: string): boolean {
   const core = cleanTitleCore(title);
-  return !core || GENERIC.test(core);
+  return importFingerprint.test(String(title ?? '').normalize('NFKC').trim()) || !!recordingMaterial(title) || !core || GENERIC.test(core);
 }
 
 const meetingForm = /(?:快速会议|(?:预定的|预订的)会议|个人会议室|洽谈室|语音通话|(?:业务|工作|日常|例行|线上|线下)?(?:碰头|沟通|对接|座谈|会谈|会面|交流|会晤|洽谈|讨论)(?:会议|会)?|例会|会议)$/u;
@@ -44,7 +46,7 @@ const compact = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s_]/
 
 /** Report which evidence is missing when a title identifies attendees or its export template only. */
 export function topicTitleIssue(title: string, names: TitleNames = {}): 'title_parties_only' | 'title_meeting_template' | null {
-  if (recordingMaterial(title)) return 'title_meeting_template';
+  if (importFingerprint.test(String(title ?? '').normalize('NFKC').trim()) || recordingMaterial(title)) return 'title_meeting_template';
   const core = cleanTitleCore(title);
   const projectUpdate = /^([\p{L}\d ]{0,24})项目(?:(?:进度|进展)(?:汇报|同步)?会(?:议)?|例会)$/u.exec(core);
   if (projectUpdate && !topicWords.test(projectUpdate[1])) return 'title_meeting_template';

@@ -1,17 +1,30 @@
+import { cardSummaryElements } from './cardSummary.js';
+
 export interface MeetingPush {
   meetingId: string; workspaceId: string; workspaceName: string; title: string; publicBaseUrl: string;
+  analysis?: unknown; qualityGate?: unknown;
 }
 export function buildMeetingPush(input: MeetingPush) {
   const url = new URL('/meeting/open/' + encodeURIComponent(input.meetingId), input.publicBaseUrl);
   url.searchParams.set('workspaceId',input.workspaceId);
-  return { msg_type: 'interactive', card: { config: { wide_screen_mode: true },
-    header: { template: 'green', title: { tag: 'plain_text', content: '会议解析已完成' } },
-    elements: [
-      { tag: 'div', text: { tag: 'plain_text', content: input.title.slice(0,180) } },
-      { tag: 'div', text: { tag: 'plain_text', content: '工作区：' + input.workspaceName } },
-      { tag: 'action', actions: [{ tag: 'button', type: 'primary', text: { tag: 'plain_text', content: '查看会议内容详情' }, url: url.href }] },
-      { tag: 'note', elements: [{ tag: 'plain_text', content: '登录后按工作区权限查看。' }] },
-    ] } };
+  const fullTitle = input.title.trim() || '会议纪要';
+  const date = /^(\d{4}-\d{2}-\d{2})\s+/u.exec(fullTitle)?.[1];
+  const variant = /[（(]((?:完整)?逐字稿(?:[^）)]*)?|转写原文版|纪要(?:[^）)]*)?|整理版(?:[^）)]*)?)[）)]$/u.exec(fullTitle)?.[1];
+  // Reposition provenance as secondary text; the stored page title remains the source of truth.
+  const topic = fullTitle.replace(/^\d{4}-\d{2}-\d{2}\s+/u, '');
+  const heading = (variant ? topic.slice(0, -variant.length - 2) : topic).trim() || '会议纪要';
+  return { msg_type: 'interactive', card: { schema: '2.0',
+    config: { update_multi: true, summary: { content: '会议纪要 · ' + fullTitle.slice(0,180) } },
+    header: { template: 'blue', padding: '16px 20px 12px 20px',
+      title: { tag: 'plain_text', content: [...heading].slice(0,180).join('') },
+      subtitle: { tag: 'plain_text', content: input.workspaceName + ' · 会议纪要' } },
+    body: { padding: '16px 20px 16px 20px', vertical_spacing: '12px', elements: [
+      { tag: 'div', text: { tag: 'plain_text', content: [date, variant, '已解析'].filter(Boolean).join('  ·  '), text_size: 'notation', text_color: 'grey' } },
+      ...cardSummaryElements(input.analysis, input.qualityGate),
+      { tag: 'button', type: 'primary_filled', width: 'fill', size: 'large',
+        text: { tag: 'plain_text', content: '查看会议内容详情' }, behaviors: [{ type: 'open_url', default_url: url.href }] },
+      { tag: 'div', text: { tag: 'plain_text', content: '仅工作区成员可查看', text_size: 'notation', text_color: 'grey' } },
+    ] } } };
 }
 export type PushResult = { state: 'sent' | 'failed' | 'uncertain'; code: string | null };
 /** Provider response text and credential URLs never become diagnostics. No automatic ambiguous retries. */

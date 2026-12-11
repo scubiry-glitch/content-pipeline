@@ -37,6 +37,8 @@ export async function enqueuePushTest(db: DatabaseAdapter, ws: string, requestId
 export async function preparePush(db: DatabaseAdapter, ws: string, id?: string) {
   const row=(await db.query(`SELECT j.id,j.meeting_id,j.run_id,j.purpose,j.config_revision,s.enabled,s.revision,s.webhook_url,
       s.public_base_url,s.confirmed_by,a.title,a.confidentiality,w.name AS workspace_name,
+      a.metadata->'analysis' AS analysis,
+      CASE WHEN a.metadata#>>'{analysis,_generated,runId}'=r.id::text THEN r.metadata->'qualityGate' END AS quality_gate,
       r.state AS run_state,a.metadata ? 'analysis' AS has_analysis
     FROM mn_workspace_push_deliveries j JOIN mn_workspace_push_settings s ON s.workspace_id=j.workspace_id
     JOIN workspaces w ON w.id=j.workspace_id JOIN assets a ON a.workspace_id=j.workspace_id AND a.id=j.meeting_id
@@ -48,7 +50,8 @@ export async function preparePush(db: DatabaseAdapter, ws: string, id?: string) 
     await db.query("UPDATE mn_workspace_push_deliveries SET state='cancelled',error_code='CONFIG_OR_SOURCE_CHANGED',finished_at=now() WHERE workspace_id=$1 AND id=$2",[ws,row.id]);
     return null;
   }
-  const card=buildMeetingPush({meetingId:row.meeting_id,workspaceId:ws,workspaceName:row.workspace_name,title:row.title,publicBaseUrl:row.public_base_url});
+  const card=buildMeetingPush({meetingId:row.meeting_id,workspaceId:ws,workspaceName:row.workspace_name,title:row.title,
+    publicBaseUrl:row.public_base_url,analysis:row.analysis,qualityGate:row.quality_gate});
   const target='feishu:workspace:'+ws+':'+createHash('sha256').update(row.webhook_url).digest('hex').slice(0,16);
   const gate=await evaluateEgressGate(db,{workspaceId:ws,channel:'feishu',destination:target,
     items:[{id:row.meeting_id,confidentiality:row.confidentiality}],

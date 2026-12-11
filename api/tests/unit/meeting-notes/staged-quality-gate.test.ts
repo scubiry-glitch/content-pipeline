@@ -130,6 +130,7 @@ describe('staged 展示标题',()=>{
     ['20260102123456-转写_示例资料中心-转写原文版-1', 'title_meeting_template'],
     ['20260102123456-转写_测试项目进展-逐字稿文本-1 (1).docx', 'title_meeting_template'],
     ['20260102123456-测试项目方案研讨-逐字稿文本-1', 'title_meeting_template'],
+    ['abcdef1234567890-20260102123456-测试项目上线评审-逐字稿文本-1.md', 'title_meeting_template'],
     ['谁是谁的快速会议（逐字稿）', 'title_meeting_template'],
     ['住房产品团队的快速会议', 'title_meeting_template'],
   ])('对实际展示标题 %s 记录具体原因',async(title,reason)=>{

@@ -27,6 +27,19 @@ describe('workspace meeting notifications', () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 19021, msg: 'private diagnostic' }), { status: 200 }));
     await expect(sendFeishuPush(hook, {}, fetcher)).resolves.toEqual({ state: 'failed', code: 'FEISHU_CODE_19021' });
   });
+  it('uses a clear title, workspace subtitle and one primary action in the v2 card', () => {
+    const { card } = buildMeetingPush({ meetingId: 'm1', workspaceId: 'w1', workspaceName: '公共事务线',
+      title: '2026-12-11 海湾旅居上线评审（逐字稿）', publicBaseUrl: 'https://mf.renos.life' });
+    expect(card).toMatchObject({ schema: '2.0', header: {
+      title: { tag: 'plain_text', content: '海湾旅居上线评审' },
+      subtitle: { tag: 'plain_text', content: '公共事务线 · 会议纪要' },
+    } });
+    const buttons = (card as any).body.elements.filter((e: any) => e.tag === 'button');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].behaviors).toEqual([{ type: 'open_url', default_url: 'https://mf.renos.life/meeting/open/m1?workspaceId=w1' }]);
+    expect(JSON.stringify(card)).toContain('2026-12-11');
+    expect(JSON.stringify(card)).toContain('逐字稿');
+  });
   it('records provider acceptance, and never follows redirects', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 0 }), { status: 200 }));
     await expect(sendFeishuPush(hook, {}, fetcher)).resolves.toEqual({ state: 'sent', code: null });

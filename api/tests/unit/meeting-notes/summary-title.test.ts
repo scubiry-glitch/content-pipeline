@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   composeTitle,
   pickTitleDate,
+  isGenericExportTitle,
   needsTopicTitle,
   titleVariant,
   parseTopicTitles,
@@ -9,6 +10,18 @@ import {
 } from '../../../src/modules/meeting-notes/titles/summaryTitle.js';
 
 describe('needsTopicTitle', () => {
+  it('带导入指纹的录音文件仍需主题标题，并保留日期及材料版本', () => {
+    for (const hash of ['abcdef1234567890', 'a'.repeat(64)]) {
+      const filename = `${hash}-20261211135543-海湾旅居上线评审_4-06-录音室-逐字稿文本-1.md`;
+      expect(needsTopicTitle(filename)).toBe(true);
+      expect(isGenericExportTitle(filename)).toBe(true);
+      expect(titleVariant(filename)).toBe('（逐字稿）');
+      expect(pickTitleDate({ title: filename })).toBe('2026-12-11');
+    }
+    expect(needsTopicTitle('abcdef1234567890-20260904_合作模式修订_v7.md')).toBe(true);
+    expect(needsTopicTitle('2026-12-11 海湾旅居上线评审（逐字稿）')).toBe(false);
+    expect(needsTopicTitle('ABCDEF 项目上线评审')).toBe(false);
+  });
   it('识别只写发言人和文稿类型的标题，保留整理版及副本号', () => {
     const filename = '261009David总结发言（整理版）(1).md';
     expect(needsTopicTitle(filename)).toBe(true);
