@@ -2,8 +2,8 @@
  * CEO 六房间实时脉冲总览（/api/v1/ceo/rooms/pulse）
  */
 import { describe, it, expect } from 'vitest';
-import { FLAGSHIP_ROOM_SPECS, extractRoomPulse, getRoomsPulse } from '../../../src/modules/ceo/rooms/pulse.js';
-import { roomPulseGridElements } from '../../../src/modules/ceo/planning/feishuPush.js';
+import { FLAGSHIP_ROOM_SPECS, extractRoomPulse, getRoomsPulse, pickPriorityRoom, roomAgendaKey } from '../../../src/modules/ceo/rooms/pulse.js';
+import { pickHardestRoomChallenge, roomPulseGridElements } from '../../../src/modules/ceo/planning/feishuPush.js';
 
 describe('rooms/pulse', () => {
   it('覆盖全部 6 个房间标志 AI 规格', () => {
@@ -104,6 +104,66 @@ describe('rooms/pulse', () => {
       const text = JSON.stringify(roomPulseGridElements(res.rooms, new Date('2026-12-11T00:00:00Z')));
       expect(text).toContain('结论读取失败');
       expect(text.match(/结论读取失败/g)).toHaveLength(1);
+    });
+  });
+
+  describe('G-H2 · 首页与飞书共用一个"今日先看"', () => {
+    const item = (room: string, o: Record<string, unknown>) => ({
+      room, axis: room, featureName: room, rowId: `row-${room}`, headline: `${room} 结论`, topQuestion: null,
+      findingCount: 1, highSeverityCount: 0, generatedAt: '2026-12-10T00:00:00Z', degraded: false,
+      prismScore: 0.5, loadFailed: false, ...o,
+    });
+    const pulseOf = (items: any[], done: string[] = []) => ({
+      rooms: Object.fromEntries(items.map((i) => [i.room, i])) as any,
+      doneSourceKeys: done,
+    });
+
+    it('high 数优先，其次棱镜分低者，再次发现数多者', () => {
+      expect(pickPriorityRoom(pulseOf([
+        item('compass', { highSeverityCount: 1, prismScore: 0.2 }),
+        item('tower', { highSeverityCount: 2, prismScore: 0.9 }),
+      ]))?.room).toBe('tower');
+      expect(pickPriorityRoom(pulseOf([
+        item('compass', { highSeverityCount: 1, prismScore: 0.6 }),
+        item('tower', { highSeverityCount: 1, prismScore: 0.3 }),
+      ]))?.room).toBe('tower');
+      expect(pickPriorityRoom(pulseOf([
+        item('compass', { prismScore: null, findingCount: 5 }),
+        item('tower', { prismScore: 0.9, findingCount: 1 }),
+      ]))?.room).toBe('tower');
+    });
+
+    it('按规划台实际写入的 manual:<rowId> 识别已办结', () => {
+      expect(roomAgendaKey('row-tower')).toBe('manual:row-tower');
+      const p = pulseOf([
+        item('tower', { highSeverityCount: 3 }),
+        item('compass', { highSeverityCount: 1 }),
+      ], ['manual:row-tower']);
+      expect(pickPriorityRoom(p)?.room).toBe('compass');
+      expect(pickHardestRoomChallenge(p as any)?.room).toBe('compass');
+    });
+
+    it('没有结论、读取失败的房间不入选', () => {
+      expect(pickPriorityRoom(pulseOf([
+        item('tower', { headline: null, highSeverityCount: 5 }),
+        item('balcony', { loadFailed: true, highSeverityCount: 4 }),
+        item('compass', {}),
+      ]))?.room).toBe('compass');
+    });
+
+    it('getRoomsPulse 给出 priorityRoom，且与飞书晨间卡选中的房间一致', async () => {
+      const db: any = {
+        query: async (sql: string) => {
+          if (sql.includes('FROM ceo_prisms')) return { rows: [{ alignment: 0.2, board_score: 0.9, coord: 0.9, team: 0.9, ext: 0.9, self: 0.9 }] };
+          if (sql.includes('FROM ceo_say_do_audits')) return { rows: [{ id: 'c1', payload: { headline: '罗盘', findings: [{ severity: 'medium' }] } }] };
+          if (sql.includes('FROM ceo_tower_delay_shapes')) return { rows: [{ id: 't1', payload: { headline: '塔台', findings: [{ severity: 'high' }] } }] };
+          return { rows: [] };
+        },
+      };
+      const res = await getRoomsPulse(db, 'ws-1');
+      // 旧首页按棱镜分最低会选罗盘（0.2），旧飞书按 high 数会选塔台：现在两边一致
+      expect(res.priorityRoom).toBe('tower');
+      expect(pickHardestRoomChallenge(res)?.room).toBe(res.priorityRoom);
     });
   });
 });

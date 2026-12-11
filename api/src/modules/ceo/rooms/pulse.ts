@@ -51,6 +51,36 @@ export interface RoomsPulseResult {
   rooms: Record<RoomId, RoomPulseItem>;
   /** 读取失败的数据源；为空表示全部读到 */
   failedSources: PulseSource[];
+  /** 首页"今日先看"与飞书晨间卡共用的推荐房间（pickPriorityRoom） */
+  priorityRoom: RoomId | null;
+}
+
+/**
+ * 房间结论进入规划台时的 source_key。
+ * 前端 AgendaButton（rooms/_shared/RoomHeroShared.tsx）与 RoomsChallengesStrip 写入的就是这个格式；
+ * 飞书晨间卡曾按 `room.<room>:<rowId>` 判办结，全仓库没有写入方，办结过的房间照推（审计 §12 H-2）。
+ */
+export function roomAgendaKey(rowId: string): string {
+  return `manual:${rowId}`;
+}
+
+/**
+ * "今日先看"：首页与飞书晨间卡的唯一推荐口径（审计 §12 H-1 / D-H1）。
+ * 候选：有结论、读取成功、未在规划台办结。
+ * 排序：high 数多者优先 → 棱镜分低者优先（无分排后）→ 发现数多者优先。
+ */
+export function pickPriorityRoom(
+  pulse: Pick<RoomsPulseResult, 'rooms'> & { doneSourceKeys?: string[] },
+): RoomPulseItem | null {
+  const done = new Set(pulse.doneSourceKeys ?? []);
+  const prism = (i: RoomPulseItem) => (i.prismScore == null ? Number.POSITIVE_INFINITY : i.prismScore);
+  const candidates = Object.values(pulse.rooms)
+    .filter((i): i is RoomPulseItem => Boolean(i?.headline && i.rowId && !i.loadFailed && !done.has(roomAgendaKey(i.rowId))))
+    .sort((a, b) =>
+      b.highSeverityCount - a.highSeverityCount
+      || prism(a) - prism(b)
+      || b.findingCount - a.findingCount);
+  return candidates[0] ?? null;
 }
 
 /** 纯函数：从任意一个标志 AI 表的最新行抽出统一脉冲摘要 */
@@ -202,5 +232,6 @@ export async function getRoomsPulse(
     prismComputedAt: prismRow?.computed_at ? new Date(prismRow.computed_at).toISOString() : null,
     rooms,
     failedSources,
+    priorityRoom: pickPriorityRoom({ rooms, doneSourceKeys })?.room ?? null,
   };
 }

@@ -127,8 +127,8 @@ describe('WHY 对齐收口 · 身份边界 / 抽取质量 / 反向闭环 / 主�
         if (sql.includes('FROM ceo_planning_items')) {
           return {
             rows: [
-              { source_key: 'room.tower:row-tower-1', state: 'done', wk: '2026-12-07' },
-              { source_key: 'room.compass:row-compass-1', state: 'active', wk: '2026-12-07' },
+              { source_key: 'manual:row-tower-1', state: 'done', wk: '2026-12-07' },
+              { source_key: 'manual:row-compass-1', state: 'active', wk: '2026-12-07' },
             ],
           };
         }
@@ -139,8 +139,8 @@ describe('WHY 对齐收口 · 身份边界 / 抽取质量 / 反向闭环 / 主�
     const pulse = await getRoomsPulse(mockDb as any, '61307c1b-f493-45d2-803d-1250ad26c14c', {
       now: new Date('2026-12-08T02:00:00Z'),
     });
-    expect(pulse.doneSourceKeys).toEqual(['room.tower:row-tower-1']);
-    expect(pulse.savedSourceKeys).toContain('room.compass:row-compass-1');
+    expect(pulse.doneSourceKeys).toEqual(['manual:row-tower-1']);
+    expect(pulse.savedSourceKeys).toContain('manual:row-compass-1');
 
     // tower 尽管有 2 个 highSeverity，但已在规划台 done 收口，应自动选出未收口的 compass！
     const hardest = pickHardestRoomChallenge(pulse);

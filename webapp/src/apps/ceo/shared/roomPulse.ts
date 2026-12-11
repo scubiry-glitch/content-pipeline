@@ -28,6 +28,8 @@ export interface RoomsPulse {
   prismComputedAt: string | null;
   /** 读取失败的数据源 */
   failedSources?: PulseSource[];
+  /** 后端 pickPriorityRoom 的结果：首页与飞书晨间卡共用，前端不得自行排序 */
+  priorityRoom?: PrismRoom['slug'] | null;
 }
 
 export async function fetchRoomsPulse(signal?: AbortSignal): Promise<RoomsPulse> {
@@ -49,8 +51,7 @@ export function prismPoints(score?: number | null) {
     : null;
 }
 
-export function priorityRoom(pulse: RoomsPulse) {
-  return Object.values(pulse.rooms)
-    .filter(room => room.rowId && room.headline && prismPoints(room.prismScore) !== null && agendaState(pulse, room.rowId) !== 'done')
-    .sort((a, b) => a.prismScore! - b.prismScore! || b.highSeverityCount - a.highSeverityCount)[0];
+/** "今日先看"：直接读后端算好的推荐房间（与飞书晨间卡同一口径，审计 §12 H-1） */
+export function priorityRoom(pulse: RoomsPulse): RoomPulseItem | undefined {
+  return pulse.priorityRoom ? pulse.rooms[pulse.priorityRoom] : undefined;
 }
