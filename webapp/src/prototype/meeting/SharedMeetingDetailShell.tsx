@@ -4,7 +4,7 @@
 //   · 隐藏「返回库」按钮、「分享」按钮、Mock 开关
 
 import { useState, useEffect } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { Icon, MonoMeta, Chip } from './_atoms';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useAuth } from '../../contexts/AuthContext';
@@ -51,13 +51,6 @@ export function SharedMeetingDetailShell() {
   const [sharedRunSource, setSharedRunSource] = useState<{ runId?: string; state?: string } | null>(null);
   const [triggering, setTriggering] = useState(false);
 
-  // 当前 url 末段对应的 view (a/b/c → A/B/C); 默认 A
-  const location = useLocation();
-  const currentView: 'A' | 'B' | 'C' = (() => {
-    const seg = (location.pathname.split('/').pop() ?? '').toLowerCase();
-    return seg === 'b' ? 'B' : seg === 'c' ? 'C' : 'A';
-  })();
-
   const onImport = async () => {
     if (importing) return;
     setImporting(true);
@@ -91,9 +84,15 @@ export function SharedMeetingDetailShell() {
 
   useEffect(() => {
     if (!token) { setApiState('error'); return; }
+    let cancelled = false;
     setApiState('loading');
-    meetingNotesApi.getSharedMeeting(token, currentView)
+    setApiDetail(null);
+    setApiTitle(null);
+    setApiDate(null);
+    // The authenticated shell also loads A once: all three variants consume its complete sections.
+    meetingNotesApi.getSharedMeeting(token, 'A')
       .then((res: any) => {
+        if (cancelled) return;
         const m = res?.meeting ?? {};
         setMeetingId(m.meetingId ?? '');
         if (m.title) setApiTitle(String(m.title));
@@ -102,12 +101,14 @@ export function SharedMeetingDetailShell() {
         // Variants 读 data.analysis 才是真正内容; 内部 /meetings/:id/detail 返回
         // { analysis: {...} }, 而 /shared/:token 把 meeting body 摊平为 res.meeting.
         // 这里包一层对齐, 让 SharedMeetingDetail 的 C 视图复用同一个 Variants.
-        setApiDetail({ analysis: m });
+        setApiDetail({ analysis: { ...m, personNames: res?.presentation?.personNames,
+          participantReview: res?.presentation?.participantReview }, shared: true, presentation: res?.presentation });
         setApiHealth(res?.health ?? null);  // C 视图情绪温度曲线 / 顶部 4 徽章用
         setApiState('ok');
       })
-      .catch(() => setApiState('error'));
-  }, [token, currentView]);
+      .catch(() => { if (!cancelled) setApiState('error'); });
+    return () => { cancelled = true; };
+  }, [token]);
 
   const effectiveTitle = apiTitle ?? (apiState === 'loading' ? '加载中…' : '—');
 

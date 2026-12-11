@@ -604,10 +604,10 @@ export function VariantWorkbench() {
   const P = useMemo<PFn>(() => {
     if (forceMock) return defaultP;
     const names = { ...(id && axisTensions?.id === id ? axisTensions.names : {}),
-      ...(id && personNames?.id === id ? personNames.names : {}) };
+      ...(id && personNames?.id === id ? personNames.names : {}), ...current?.personNames };
     return makeMeetingParticipantLookup(
       Array.isArray(current?.participants) ? current.participants : [], names,
-      id && partReview?.id === id ? partReview.labels : {},
+      { ...(id && partReview?.id === id ? partReview.labels : {}), ...current?.participantReview },
     );
   }, [forceMock, current, id, axisTensions, personNames, partReview]);
 
@@ -829,7 +829,7 @@ export function VariantWorkbench() {
             <Chip tone="accent">3 experts active</Chip>
             <div style={{ width: 1, height: 22, background: 'var(--line)' }} />
           </>}
-          <button
+          {!shellDetail?.shared && <button
             type="button"
             onClick={() => openChatDrawer(null)}
             style={{
@@ -841,7 +841,7 @@ export function VariantWorkbench() {
             title="基于会议上下文向 Claude 或专家追问"
           >
             💬 {isMobile ? '追问' : '追问此会'}
-          </button>
+          </button>}
           {!isMobile && <TopBtn icon="search">搜索</TopBtn>}
           {!isMobile && <TopBtn icon="upload">导出</TopBtn>}
         </div>
@@ -1015,7 +1015,7 @@ export function VariantWorkbench() {
             </div>
           </div>
           <div style={{ flex: 1, overflow: 'auto', padding: '18px 20px' }}>
-            {dim === 'tension'       && <WBTension       a={a} selected={selectedT} setSelected={setSelectedT} isMock={forceMock} P={P} interp={tensionInterp} onAskAboutTension={openChatDrawer} />}
+              {dim === 'tension'       && <WBTension       a={a} selected={selectedT} setSelected={setSelectedT} isMock={forceMock} P={P} interp={tensionInterp} onAskAboutTension={shellDetail?.shared ? undefined : openChatDrawer} />}
             {dim === 'minutes'       && <WBMinutes        a={a} P={P} />}
             {dim === 'new_cognition' && <WBNewCognition   a={a} P={P} />}
             {dim === 'focus_map'     && <WBFocusMap       a={a} P={P} />}
@@ -1133,14 +1133,14 @@ export function VariantWorkbench() {
       </div>
 
       {/* 「追问此会」抽屉：会议级 + 张力级两种入口共用 */}
-      <MeetingChatDrawer
+      {!shellDetail?.shared && <MeetingChatDrawer
         open={chatDrawerOpen}
         onClose={() => setChatDrawerOpen(false)}
         meetingId={id ?? null}
         meetingTitle={displayTitle}
         tension={chatDrawerTension}
         resolveParticipant={P}
-      />
+      />}
     </div>
   );
 }

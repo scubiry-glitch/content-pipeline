@@ -19,6 +19,9 @@ export interface TopicBriefsViewProps {
   onBindUnowned?: (commitment: { id: string; text: string; rawName: string | null; meetingId: string | null }) => void;
   /** 外部刷新触发器（复核完成后自增以重载） */
   refreshKey?: number;
+  readOnly?: boolean;
+  sharedData?: TopicBriefsResponse | null;
+  sharedError?: string | null;
 }
 
 type TopicFilter = 'all' | 'review' | 'tension' | 'chronic';
@@ -30,10 +33,14 @@ export function TopicBriefsView({
   onReviewProposed,
   onBindUnowned,
   refreshKey = 0,
+  readOnly = false,
+  sharedData,
+  sharedError,
 }: TopicBriefsViewProps) {
   const navigate = useNavigate();
   const [response, setData] = useState<TopicBriefsResponse | null>(null);
-  const data = response?.targetId === targetId && response?.targetKind === targetKind ? response : null;
+  const candidate = readOnly ? sharedData : response;
+  const data = candidate?.targetId === targetId && candidate?.targetKind === targetKind ? candidate : null;
   const requestId = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +50,7 @@ export function TopicBriefsView({
 
   const load = useCallback(async () => {
     const request = ++requestId.current;
+    if (readOnly) { setLoading(false); setError(sharedError ?? (!sharedData ? '分享议题数据暂不可用' : null)); return; }
     if (!targetId) {
       setData(null);
       setError(null);
@@ -64,7 +72,7 @@ export function TopicBriefsView({
     } finally {
       if (request === requestId.current) setLoading(false);
     }
-  }, [targetKind, targetId]);
+  }, [targetKind, targetId, readOnly, sharedData, sharedError]);
 
   useEffect(() => {
     void load();
@@ -122,7 +130,7 @@ export function TopicBriefsView({
           meta={meta}
           sourceRefs={['v_decision_lineage', 'v_commitment_ledger', 'v_question_ledger']}
           unownedCount={data?.pendingUnownedCount ?? 0}
-          onOpenReview={() => navigate(relationReviewLink(targetKind === 'meeting' ? targetId : null))}
+          onOpenReview={readOnly ? undefined : () => navigate(relationReviewLink(targetKind === 'meeting' ? targetId : null))}
         />
       </div>
 
@@ -189,6 +197,7 @@ export function TopicBriefsView({
             <TopicBriefCard
               key={targetKind + '/' + targetId + '/' + topic.id}
               topic={topic}
+              readOnly={readOnly}
               defaultExpanded={i === 0}
               meetingId={targetKind === 'meeting' ? targetId : null}
               scopeId={targetKind === 'scope' ? targetId : null}
@@ -197,7 +206,7 @@ export function TopicBriefsView({
               sourceTurnPreviews={data?.sourceTurnPreviews}
               alternativeSourceTurns={data?.alternativeSourceTurns}
               onReviewProposed={
-                onReviewProposed ??
+                readOnly ? undefined : onReviewProposed ??
                 ((node) =>
                   setInlineTarget({
                     kind: 'proposed',
@@ -207,7 +216,7 @@ export function TopicBriefsView({
                   }))
               }
               onBindUnowned={
-                onBindUnowned ??
+                readOnly ? undefined : onBindUnowned ??
                 ((cmt) =>
                   setInlineTarget({
                     kind: 'unowned',
@@ -240,7 +249,7 @@ export function TopicBriefsView({
         </div>
       )}
 
-      {inlineTarget && (
+      {!readOnly && inlineTarget && (
         <InlineReviewModal
           target={inlineTarget}
           onClose={() => setInlineTarget(null)}

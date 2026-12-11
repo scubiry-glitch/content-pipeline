@@ -639,8 +639,9 @@ export function VariantEditorial() {
   }, [id, forceMock]);
 
   const P = useMemo<PFn>(() => forceMock ? defaultP :
-    makeMeetingParticipantLookup(apiMeta?.participants ?? [], personNames, partReview),
-    [forceMock, apiMeta, personNames, partReview]);
+    makeMeetingParticipantLookup(apiMeta?.participants ?? [], { ...personNames, ...shellDetail?.analysis?.personNames },
+      { ...partReview, ...shellDetail?.analysis?.participantReview }),
+    [forceMock, apiMeta, personNames, partReview, shellDetail]);
 
   const navItems = [
     { id: 'topics',        label: '〇、议题脉络',   num: '00' },
@@ -855,7 +856,10 @@ export function VariantEditorial() {
         {dim === 'topics' && (
           <TopicBriefsView
             targetKind="meeting"
-            targetId={id}
+            targetId={id ?? shellDetail?.analysis?.meetingId}
+            readOnly={shellDetail?.shared === true}
+            sharedData={shellDetail?.presentation?.topics}
+            sharedError={shellDetail?.presentation?.topicError}
             transcriptTurns={shellDetail?.transcript ?? shellDetail?.turns ?? shellDetail?.analysis?.turns}
           />
         )}

@@ -1,6 +1,7 @@
 import { registerArchiveRoutes } from './routes/archive.js';
 import { registerWorkspacePushRoutes } from './routes/workspacePush.js';
 import { readMeetingTensions, readMeetingPersonNames } from './l3/meetingViewRows.js';
+import { readSharedPresentation } from './views/sharedPresentation.js';
 // Meeting Notes — Fastify 路由适配层
 // PR1: /health + 模块自检
 // PR2: /sources/*（ingest 路由）
@@ -814,7 +815,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       if (share.expires_at && new Date(share.expires_at) < new Date()) {
         return reply.code(410).send({ error: 'Link expired' });
       }
-      const detail = await engine.getMeetingDetail(share.meeting_id, view).catch(() => null);
+      const detail = await engine.getMeetingDetail(share.meeting_id, view, { includeAttendanceNote: true }).catch(() => null);
       if (!detail) return reply.code(404).send({ error: 'Meeting not found' });
 
       // health: 复用 /meetings/:id/health 同款 4-query 聚合 + samples 短名归一化
@@ -921,7 +922,9 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       const meetingPayload = detail
         ? { ...(detail as object), runSource: sharedRunSource, tensions: sharedTensions, axes: sharedAxes }
         : null;
-      return { share: { id: share.id, mode: share.mode, targets: share.targets }, meeting: meetingPayload, health };
+      const presentation = await readSharedPresentation(db, mid);
+      if (!presentation) return reply.code(404).send({ error: 'Meeting not found' });
+      return { share: { id: share.id, mode: share.mode, targets: share.targets }, meeting: meetingPayload, health, presentation };
     });
 
     /**

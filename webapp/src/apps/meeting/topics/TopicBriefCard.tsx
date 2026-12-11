@@ -31,6 +31,7 @@ type SelectedTurn = AnchorOptions & { turn: number; meetingId: string | null };
 type TurnPreview = { text: string; speaker?: string; context?: boolean };
 
 export interface TopicBriefCardProps {
+  readOnly?: boolean;
   topic: TopicBrief;
   defaultExpanded?: boolean;
   meetingId?: string | null;
@@ -71,6 +72,7 @@ const CMT_STATE_LABEL: Record<string, string> = {
 };
 
 export function TopicBriefCard({
+  readOnly = false,
   topic,
   defaultExpanded = false,
   meetingId,
@@ -251,7 +253,7 @@ export function TopicBriefCard({
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                {activeTurn.meetingId && (
+                {!readOnly && activeTurn.meetingId && (
                   <button
                     type="button"
                     onClick={() => navigate(meetingTranscriptTurnLink(activeTurn.meetingId!, activeTurn.turn))}
@@ -270,7 +272,7 @@ export function TopicBriefCard({
             num="01"
             title="议题背景与可核对事实"
             actionLabel="知识轴 · 证据层级 →"
-            onAction={() => navigate(axisKnowledgeLink('evidence', scopeId))}
+            onAction={readOnly ? undefined : () => navigate(axisKnowledgeLink('evidence', scopeId))}
           >
             {topic.backgroundFacts.length === 0 ? (
               <EmptyHint text="暂无已抽取的背景事实或前提假设。" />
@@ -293,7 +295,7 @@ export function TopicBriefCard({
             num="02"
             title="决议与执行承接"
             actionLabel="项目轴 · 决策溯源 →"
-            onAction={() => navigate(axisProjectsLink('provenance', scopeId))}
+            onAction={readOnly ? undefined : () => navigate(axisProjectsLink('provenance', scopeId))}
           >
             {topic.decisions.length === 0 ? (
               <EmptyHint text="该议题尚未形成明确决议。" />
@@ -312,8 +314,8 @@ export function TopicBriefCard({
                         {d.proposerName && (
                           <button
                             type="button"
-                            disabled={!d.proposerPersonId}
-                            onClick={() => d.proposerPersonId && navigate(personDossierLink(d.proposerPersonId, { scopeId, meetingId: d.meetingId }))}
+                            disabled={readOnly || !d.proposerPersonId}
+                            onClick={() => !readOnly && d.proposerPersonId && navigate(personDossierLink(d.proposerPersonId, { scopeId, meetingId: d.meetingId }))}
                             style={{
                               border: 0, background: 'transparent', padding: 0,
                               fontSize: 11.5, color: d.proposerPersonId ? 'var(--accent, #23685c)' : 'var(--ink-3, #64748b)',
@@ -325,7 +327,7 @@ export function TopicBriefCard({
                           </button>
                         )}
                         {renderAnchorChips(d.anchors, d.meetingId, { node: 'decision:' + d.id })}
-                        {d.proposedRelationCount > 0 && (
+                        {!readOnly && d.proposedRelationCount > 0 && (
                           <button
                             type="button"
                             onClick={() => onReviewProposed?.({ id: d.id, title: d.title, meetingId: d.meetingId })}
@@ -348,7 +350,7 @@ export function TopicBriefCard({
                                 {CMT_STATE_LABEL[c.state] ?? c.state}
                               </Badge>
                               <span style={{ color: 'var(--ink, #111827)' }}>{c.text}</span>
-                              {c.unowned ? (
+                              {c.unowned && !readOnly ? (
                                 <button
                                   type="button"
                                   onClick={() => onBindUnowned?.({ id: c.id, text: c.text, rawName: c.rawName, meetingId: c.meetingId })}
@@ -360,8 +362,8 @@ export function TopicBriefCard({
                                 c.ownerName && (
                                   <button
                                     type="button"
-                                    disabled={!c.personId}
-                                    onClick={() => c.personId && navigate(personDossierLink(c.personId, { scopeId, meetingId: c.meetingId }))}
+                                    disabled={readOnly || !c.personId}
+                                    onClick={() => !readOnly && c.personId && navigate(personDossierLink(c.personId, { scopeId, meetingId: c.meetingId }))}
                                     style={{
                                       border: 0, background: 'transparent', padding: 0,
                                       fontSize: 11.5, color: c.personId ? 'var(--accent, #23685c)' : 'var(--ink-3, #64748b)',
@@ -375,7 +377,7 @@ export function TopicBriefCard({
                               {c.overdueDays != null && c.overdueDays > 0 && (
                                 <Badge bg="rgba(220,38,38,0.12)" fg="#b91c1c">逾期 {c.overdueDays} 天</Badge>
                               )}
-                              {c.proposedRelationCount > 0 && (
+                              {!readOnly && c.proposedRelationCount > 0 && (
                                 <button
                                   type="button"
                                   onClick={() => onReviewProposed?.({ id: c.id, title: c.text, meetingId: c.meetingId })}
@@ -401,7 +403,7 @@ export function TopicBriefCard({
             num="03"
             title="各方立场与跟进"
             actionLabel="人物轴 · 承诺与画像 →"
-            onAction={() => navigate(axisPeopleLink('commitments', scopeId))}
+            onAction={readOnly ? undefined : () => navigate(axisPeopleLink('commitments', scopeId))}
           >
             {topic.stances.length === 0 ? (
               <EmptyHint text="暂无已归属的立场或跟进记录。" />
@@ -428,7 +430,7 @@ export function TopicBriefCard({
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                         <button
                           type="button"
-                          disabled={!s.personId}
+                          disabled={readOnly || !s.personId}
                           onClick={() => s.personId && navigate(personDossierLink(s.personId, { scopeId, meetingId }))}
                           style={{
                             border: 0, background: 'transparent', padding: 0, textAlign: 'left',
@@ -488,7 +490,7 @@ export function TopicBriefCard({
             num="04"
             title="未决问题与风险阻塞"
             actionLabel="项目轴 · 未解问题 →"
-            onAction={() => navigate(axisProjectsLink('questions', scopeId))}
+            onAction={readOnly ? undefined : () => navigate(axisProjectsLink('questions', scopeId))}
           >
             {topic.openQuestions.length === 0 && topic.risks.length === 0 ? (
               <EmptyHint text="该议题暂无未决问题或高热风险。" />
@@ -501,7 +503,7 @@ export function TopicBriefCard({
                     </Badge>
                     <span style={{ color: 'var(--ink, #111827)' }}>{q.text}</span>
                     {q.ownerName && <span style={{ fontSize: 11.5, color: 'var(--ink-3, #64748b)' }}>负责：{q.ownerName}</span>}
-                    {q.proposedRelationCount > 0 && (
+                    {!readOnly && q.proposedRelationCount > 0 && (
                       <button
                         type="button"
                         onClick={() => onReviewProposed?.({ id: q.id, title: q.text, meetingId: q.lastRaisedMeetingId ?? q.meetingId })}
@@ -553,7 +555,7 @@ function SectionBlock({
   num: string;
   title: string;
   actionLabel: string;
-  onAction: () => void;
+  onAction?: () => void;
   children: React.ReactNode;
 }) {
   return (
@@ -563,7 +565,7 @@ function SectionBlock({
           <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'var(--ink-4, #94a3b8)' }}>{num}</span>
           <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: 'var(--ink, #111827)' }}>{title}</h4>
         </div>
-        <button type="button" onClick={onAction} style={ghostBtnStyle}>{actionLabel}</button>
+        {onAction && <button type="button" onClick={onAction} style={ghostBtnStyle}>{actionLabel}</button>}
       </div>
       {children}
     </section>

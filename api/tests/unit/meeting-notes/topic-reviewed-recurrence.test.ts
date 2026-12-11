@@ -7,7 +7,7 @@ const later = '22222222-2222-4222-8222-222222222222';
 const quote = '本场继续讨论两种交付方式。';
 const evidence = [{ turn: 2, quote }, { turn: 1, quote }, { turn: 999, quote }, { turn: 2, quote: '推测出的其他原因。' }];
 
-async function read(meeting: string, status: string | null, disposition: string | null, access?: 'workspace') {
+async function read(meeting: string, status: string | null, disposition: string | null, access?: 'workspace' | 'share') {
   const query = vi.fn(async (sql: string) => {
     if (sql.includes('FROM v_mn_meeting m')) return { rows: [{ id: meeting, title: '进度讨论', content: '甲方：确认发言人。\n乙方：' + quote }] };
     if (sql.includes('FROM v_question_ledger v')) return { rows: [{
@@ -21,6 +21,14 @@ async function read(meeting: string, status: string | null, disposition: string 
 }
 
 describe('复核过的跨会议问题', () => {
+  it('分享只保留本场原件的问题和引文，不泄露其他会议或后续会议指针', async () => {
+    const firstShare = await read(first, 'active', 'followup', 'share');
+    expect(firstShare?.topics.flatMap(t => t.openQuestions)).toHaveLength(1);
+    expect(JSON.stringify(firstShare)).not.toContain(later);
+    const laterShare = await read(later, 'active', 'followup', 'share');
+    expect(laterShare?.topics.flatMap(t => t.openQuestions)).toHaveLength(0);
+    expect(JSON.stringify(laterShare)).not.toContain(first);
+  });
   it.each(['wrong', 'context'])('已撤回且核为 %s 的收起整条后场问题，首提页仍可读', async disposition => {
     const secondary = await read(later, 'retracted', disposition);
     expect(secondary?.aggregationComplete).toBe(true);

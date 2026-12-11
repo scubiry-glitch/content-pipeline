@@ -76,9 +76,9 @@ export async function getMeetingTopicBriefs(
   db: DatabaseAdapter,
   workspaceId: string | null,
   meetingId: string,
-  excerptAccess?: 'workspace' | 'admin',
+  excerptAccess?: 'workspace' | 'admin' | 'share',
 ): Promise<TopicBriefsResult | null> {
-  const includeSourceExcerpts = Boolean(workspaceId && excerptAccess === 'workspace') || (!workspaceId && excerptAccess === 'admin');
+  const includeSourceExcerpts = Boolean(workspaceId && ['workspace', 'share'].includes(excerptAccess ?? '')) || (!workspaceId && excerptAccess === 'admin');
   // 1. 校验会议存在与工作区归属
   const mParams: unknown[] = workspaceId ? [meetingId, workspaceId] : [meetingId];
   const mRes = await db.query(
@@ -231,7 +231,9 @@ export async function getMeetingTopicBriefs(
     return { ...row, anchor_turns: valid };
   }
   const checkedJudgments = judgments.map(row => checkAnchors(row, row.source_quote));
-  const reviewed = meetingQuestionEvidence(questions, meetingId, turns);
+  // A bearer share grants this meeting only, not an earlier or later meeting's question evidence.
+  const scopedQuestions = excerptAccess === 'share' ? questions.filter(row => questionAnchorMeeting(row) === meetingId) : questions;
+  const reviewed = meetingQuestionEvidence(scopedQuestions, meetingId, turns);
   const checkedAlternatives = counterfactuals.map(row => checkAnchors(row));
   const sourceLines = turns && meeting.tension_reviews ? meeting.content.split(/\r\n?|\n/) : [];
   const checkedTensions = tensions.map(row => {
@@ -263,6 +265,9 @@ export async function getMeetingTopicBriefs(
     counterfactuals: checkedAlternatives,
     relations,
   });
+  if (excerptAccess === 'share') for (const topic of result.topics) for (const q of topic.openQuestions) {
+    if (q.lastRaisedMeetingId !== meetingId) delete q.lastRaisedMeetingId;
+  }
   if (turns) {
     for (const topic of result.topics) {
       if (reviewed.followUps.size) addMeetingFollowUps(topic, meetingId, reviewed.followUps);

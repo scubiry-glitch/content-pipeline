@@ -786,12 +786,13 @@ export function VariantThreads() {
       .then((data) => { if (data?.map) setPersonNames(data.map); })
       .catch(() => {});
   }, [id, forceMock]);
-  const resolveLane = useMemo(() => makeLaneResolver(apiParticipants, personNames, partReview),
-    [apiParticipants, personNames, partReview]);
+  const resolveLane = useMemo(() => makeLaneResolver(apiParticipants, { ...personNames, ...shellDetail?.analysis?.personNames },
+    { ...partReview, ...shellDetail?.analysis?.participantReview }), [apiParticipants, personNames, partReview, shellDetail]);
 
   const P = useMemo<PFn>(() => forceMock ? defaultP :
-    makeMeetingParticipantLookup(apiParticipants, personNames, partReview),
-    [forceMock, apiParticipants, personNames, partReview]);
+    makeMeetingParticipantLookup(apiParticipants, { ...personNames, ...shellDetail?.analysis?.personNames },
+      { ...partReview, ...shellDetail?.analysis?.participantReview }),
+    [forceMock, apiParticipants, personNames, partReview, shellDetail]);
 
   // 把 lanePeople 在 mock / API 间切换；API 但 participants 缺失 → 空（ThreadView 渲染空态，不再用 fixture 占位）
   const lanePeople: Participant[] = useMemo(() => {
