@@ -495,9 +495,11 @@ export async function handleBalconyPrompt(deps: CeoEngineDeps, run: PromptRunRow
        FROM v_mn_meeting m WHERE m.workspace_id=$1 AND m.meeting_date >= $2::date AND m.meeting_date < $2::date + 7
         AND ${businessMeeting('m')} ORDER BY m.meeting_date DESC,m.id LIMIT 12`, [run.workspace_id, weekStart]);
   if (!weekly.rows.length) return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '当周没有会议记录，暂时无法生成事实提示。' } };
+  // P6.16：告诉模型「你」是谁，避免把本人写成第三人 / 交办对象
+  const identity = await getCeoIdentity(deps.db, run.workspace_id);
   const ctx = await loadPromptCtx(deps.db, {
     scopeId: run.scope_id, runId: run.id, workspaceId: run.workspace_id,
-    extra: { question: reflection.question, prismId, weekStart, weeklyMeetings: weekly.rows },
+    extra: { question: reflection.question, prismId, weekStart, weeklyMeetings: weekly.rows, selfName: identity.selfPersonName },
   });
   const r = await invokeAndValidate(deps, def, ctx, run.id);
   if (!r.ok) return { ok: false, error: r.error };

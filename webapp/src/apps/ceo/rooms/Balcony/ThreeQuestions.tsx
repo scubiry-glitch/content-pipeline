@@ -2,8 +2,9 @@ import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 // Balcony · 三个问题（CEO 房间标志 AI 功能 P5-6）
 // 基于你的发言、异常沉默、反复重提的问题、往周反思与自我承诺，只问你 3 个苏格拉底式问题，不给答案。
 // 数据：GET /api/v1/ceo/balcony/three-questions
+// P6.16 清净：首屏只有一句开场 + 三个问题；回答框就地展开在所选问题下；事实锚点、每周事实提示、重新提问等收进「依据」折叠
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoomAgendaAction, MeetingEvidence } from '../_shared/RoomHeroShared';
 import { EmptyHint, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
@@ -40,9 +41,13 @@ interface Props {
   onAuditLoaded?: (audit: ThreeQuestionsAuditView | null) => void;
   selectedIndex?: number | null;
   onSelectQuestion?: (index: number) => void;
+  /** 就地展开在所选问题下的回答框 */
+  composer?: ReactNode;
+  /** 折叠「依据」里额外放的内容（每周事实提示） */
+  basisExtra?: ReactNode;
 }
 
-export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion }: Props) {
+export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion, composer, basisExtra }: Props) {
   const navigate = useNavigate();
   const [audit, setAudit] = useState<ThreeQuestionsAuditView | null>(null);
   const findingStates = useFindingStates('balcony');
@@ -79,19 +84,15 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
       </div>
     );
   }
+  const generated = new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, textAlign: 'left' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, textAlign: 'left' }}>
       {audit.headline && (
-        <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 17, color: GOLD, textAlign: 'center', marginBottom: 4 }}>
+        <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 16, color: GOLD, textAlign: 'center', margin: '0 0 6px', opacity: 0.9 }}>
           “{audit.headline}”
         </div>
       )}
-
-      <div className="ceo-hero-actions">
-        {audit.headline && <RoomAgendaAction slug="balcony" generatedAt={audit.generatedAt} />}
-        {rerunBtn}
-      </div>
 
       {audit.questions.map((q, i) => {
         const isSelected = selectedIndex === i;
@@ -129,11 +130,11 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
                 </button>
               )}
             </div>
-            <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 18, color: INK, lineHeight: 1.55, marginBottom: 10 }}>
+            <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 17, color: INK, lineHeight: 1.55, marginBottom: 6 }}>
               {q.question}
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 12.5, color: MUTED, lineHeight: 1.6 }}>
-              <span>{q.anchor}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 12, color: MUTED, lineHeight: 1.5 }}>
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={q.anchor}>{q.anchor}</span>
               {q.meetingId && (
                 <button
                   onClick={() => navigate(`/meeting/${q.meetingId}/a`)}
@@ -143,12 +144,20 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
                 </button>
               )}
             </div>
+            {isSelected && composer && <div style={{ marginTop: 12 }}>{composer}</div>}
           </div>
         );
       })}
 
+      <details className="balcony-basis">
+        <summary>依据 · {generated} 生成 · 只问不答</summary>
+        <div className="ceo-hero-actions" style={{ margin: '10px 0' }}>
+          {audit.headline && <RoomAgendaAction slug="balcony" generatedAt={audit.generatedAt} />}
+          {rerunBtn}
+        </div>
+        {basisExtra}
       {audit.observations.length > 0 && (
-        <div style={{ padding: '14px 18px', background: 'rgba(217,184,142,0.025)', border: '1px solid rgba(217,184,142,0.14)', borderRadius: 6 }}>
+        <div style={{ padding: '14px 18px', marginTop: 10, background: 'rgba(217,184,142,0.025)', border: '1px solid rgba(217,184,142,0.14)', borderRadius: 6 }}>
           <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: MUTED, letterSpacing: '0.16em', marginBottom: 8 }}>
             事实锚点 · {audit.ownerName}
             {audit.ownerSource === 'configured' ? '（已设定）' : audit.ownerSource === 'inferred' ? '（自动推断）' : ''}
@@ -167,13 +176,7 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
           ))}
         </div>
       )}
-
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: MUTED }}>
-        <span>
-          {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 生成 · 只问不答
-        </span>
-
-      </div>
+      </details>
     </div>
   );
 }

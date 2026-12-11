@@ -103,3 +103,18 @@ describe('Balcony · ThreeQuestions 纯函数', () => {
     expect(roomOfAxis('balcony-three-questions')).toBe('balcony');
   });
 });
+
+describe('P6.16 · 阳台文字不出现英文字段名', () => {
+  it('anchor 里抄了 selfPromiseProgress / anomalyScore / raised 会被拒收', () => {
+    const parsed = parseThreeQuestionsLlm(JSON.stringify({
+      headline: '近 30 天你在 12 场会上有发言',
+      questions: [
+        { label: '上周的回答', question: '这一周你做了什么来推翻它？', anchor: 'selfPromiseProgress 近 4 周：kept 0、ongoing 1' },
+        { label: '沉默', question: '这次不说话，是在等答案吗？', anchor: 'anomalyScore 最高 80' },
+        { label: '反复重提', question: '第 7 次还没答案，问题出在哪？', anchor: '「T+3」raised 6 次' },
+      ],
+    }));
+    const errors = validateThreeQuestionsOutput(parsed!, facts);
+    expect(errors.filter((e) => e.includes('字段名'))).toHaveLength(3);
+  });
+});
