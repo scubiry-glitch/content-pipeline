@@ -1,7 +1,7 @@
-// Boardroom · ④ 董事会承诺追踪
-// 数据源: GET /api/v1/ceo/boardroom/promises（与塔台同一份 v_commitment_ledger）
-// 与塔台的分工：这里看「谁答应了什么」，逾期判定与责任分布在塔台（7 天宽限）。
-// 董事本人承担的承诺由后端标 owner_is_director 并排在前面（G-B7）。
+// Boardroom · ④ 该向董事会交代的承诺
+// 数据源: GET /api/v1/ceo/boardroom/promises?focus=board（与塔台同一份 v_commitment_ledger）
+// P6.12：只列董事承担的 + 已逾期的（与塔台同一判定：7 天宽限），其余在塔台承诺看板。
+// 董事本人承担的承诺由后端标 owner_is_director 并排在前面（G-B7）；逾期的按最近滑掉的排前。
 
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -21,6 +21,18 @@ interface ApiPromise {
   progress?: number;
   /** 归属人与某位 ceo_directors 同名 —— 董事会厅最该先看到的几条 */
   owner_is_director?: boolean;
+  /** 已逾期（有截止日、过了 7 天宽限、未办结） */
+  overdue?: boolean;
+}
+
+const DAY_MS = 86_400_000;
+const GRACE_DAYS = 7;
+/** 净逾期天数（扣 7 天宽限，与塔台一致）；未逾期返回 0 */
+function overdueDays(dueAt: string | null): number {
+  if (!dueAt) return 0;
+  const due = Date.parse(dueAt);
+  if (!Number.isFinite(due)) return 0;
+  return Math.max(0, Math.floor((Date.now() - due) / DAY_MS) - GRACE_DAYS);
 }
 
 const STATUS_TONE = (status: string): { bg: string; ink: string; border: string; label: string } => {
@@ -48,11 +60,6 @@ const STATUS_TONE = (status: string): { bg: string; ink: string; border: string;
 
 const PROMISE_PREVIEW = 12;
 
-const SOURCE_TONE: Record<'mn' | 'ceo', { bg: string; ink: string; label: string }> = {
-  mn: { bg: 'rgba(123,167,196,0.15)', ink: '#7BA7C4', label: 'mn · 人物轴' },
-  ceo: { bg: 'rgba(212,168,75,0.15)', ink: '#D4A84B', label: 'ceo · 自填' },
-};
-
 export function PromiseTable() {
   const scopeIds = useSelectedScopes();
   const [items, setItems] = useState<ApiPromise[] | null>(null);
@@ -61,19 +68,22 @@ export function PromiseTable() {
   /** 全量（截断前）由董事承担的条数 */
   const [directorOwned, setDirectorOwned] = useState(0);
   const [loading, setLoading] = useState(true);
+  /** 全账本条数（focus 之前） */
+  const [ledgerTotal, setLedgerTotal] = useState<number | null>(null);
   /** 默认只展开前 PROMISE_PREVIEW 条，避免整页被 50 行表格拉长 */
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    const q = scopeIds.length > 0 ? `?scopes=${scopeIds.join(',')}` : '';
-    fetch(`/api/v1/ceo/boardroom/promises${q}`)
+    const q = scopeIds.length > 0 ? `&scopes=${scopeIds.join(',')}` : '';
+    fetch(`/api/v1/ceo/boardroom/promises?focus=board${q}`)
       .then((r) => r.json())
-      .then((d: { items: ApiPromise[]; total?: number; directorOwned?: number }) => {
+      .then((d: { items: ApiPromise[]; total?: number; directorOwned?: number; ledgerTotal?: number }) => {
         if (cancelled) return;
         setItems(d.items ?? []);
         setTotal(Number(d.total ?? d.items?.length ?? 0));
         setDirectorOwned(Number(d.directorOwned ?? 0));
+        setLedgerTotal(d.ledgerTotal ?? null);
         setLoading(false);
       })
       .catch(() => {
@@ -93,8 +103,12 @@ export function PromiseTable() {
     person_id?: string | null;
     person_role?: string | null;
     director?: boolean;
+    dueAt: string | null;
+    overdueDays: number;
   }> =
     (items ?? []).map((p) => ({
+      dueAt: p.due_at,
+      overdueDays: p.overdue ? overdueDays(p.due_at) : 0,
       what: p.what,
       owner: p.owner ?? '—',
       status: p.status,
@@ -124,14 +138,8 @@ export function PromiseTable() {
         }}
       >
         <span>
-          共 {total || display.length} 条
-          {total > display.length ? `（已显示 ${display.length}）` : ''}
-        </span>
-        <span style={{ color: '#7BA7C4' }}>
-          mn 来源 {display.filter((d) => d.source === 'mn').length}
-        </span>
-        <span style={{ color: '#D4A84B' }}>
-          ceo 来源 {display.filter((d) => d.source === 'ceo').length}
+          该交代 {total || display.length} 条
+          {total > display.length ? `（已取 ${display.length}）` : ''}
         </span>
         <span
           style={{ color: directorOwned > 0 ? '#A6CC9A' : 'rgba(240,232,214,0.55)' }}
@@ -148,13 +156,13 @@ export function PromiseTable() {
             opacity: 0.8,
           }}
         >
-          逾期与责任分布看塔台（7 天宽限）→
+          {ledgerTotal != null && ledgerTotal > total ? `账本共 ${ledgerTotal} 条，其余看塔台承诺看板 →` : '逾期与责任分布看塔台 →'}
         </Link>
       </div>
       <table className="ceo-card-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
           <tr>
-            {['来源', '承诺', '责任人', '状态'].map((h, i) => (
+            {['截止', '承诺', '责任人', '状态'].map((h, i) => (
               <th
                 key={i}
                 style={{
@@ -176,24 +184,11 @@ export function PromiseTable() {
         <tbody>
           {(expanded ? display : display.slice(0, PROMISE_PREVIEW)).map((p, i) => {
             const tone = STATUS_TONE(p.status);
-            const src = SOURCE_TONE[p.source];
             return (
               <tr key={i}>
-                <td style={{ padding: '10px 10px', borderBottom: '1px solid rgba(212,168,75,0.08)' }}>
-                  <span
-                    style={{
-                      fontFamily: 'var(--mono)',
-                      fontSize: 9,
-                      padding: '2px 8px',
-                      background: src.bg,
-                      color: src.ink,
-                      borderRadius: 99,
-                      letterSpacing: 0.2,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {src.label}
-                  </span>
+                <td style={{ padding: '10px 10px', borderBottom: '1px solid rgba(212,168,75,0.08)', fontFamily: 'var(--mono)', fontSize: 10.5, whiteSpace: 'nowrap', color: p.overdueDays > 0 ? '#FFB89A' : 'rgba(240,232,214,0.55)' }}>
+                  {p.dueAt ? p.dueAt.slice(0, 10) : '—'}
+                  {p.overdueDays > 0 && <div style={{ fontSize: 9.5, marginTop: 2 }}>逾期 {p.overdueDays} 天</div>}
                 </td>
                 <td
                   style={{
@@ -270,6 +265,11 @@ export function PromiseTable() {
           })}
         </tbody>
       </table>
+      {!loading && display.length === 0 && (
+        <div style={{ padding: '14px 0', fontSize: 12.5, color: 'rgba(240,232,214,0.55)', fontStyle: 'italic' }}>
+          没有董事承担或已逾期的承诺。
+        </div>
+      )}
       {display.length > PROMISE_PREVIEW && (
         <button
           type="button"

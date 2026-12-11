@@ -175,9 +175,9 @@ export function createBoardroomRouter(engine: CeoEngine): FastifyPluginAsync {
 
     fastify.get('/promises', async (request) => {
       const wsId = currentWorkspaceId(request);
-      const { briefId } = (request.query ?? {}) as { briefId?: string };
+      const { briefId, focus } = (request.query ?? {}) as { briefId?: string; focus?: string };
       const scopeIds = parseScopeIds((request.query ?? {}) as Record<string, unknown>);
-      return listPromises(engine.deps, wsId, { briefId, scopeIds });
+      return listPromises(engine.deps, wsId, { briefId, scopeIds, focus: focus === 'board' ? 'board' : undefined });
     });
 
     fastify.get('/rebuttals', async (request) => {

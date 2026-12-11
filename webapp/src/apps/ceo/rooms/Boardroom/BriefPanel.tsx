@@ -9,6 +9,7 @@ import { EmptyHint } from '../_shared/DataState';
 import { RunProgressPanel } from '../../shared/RunProgressPanel';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { stripBriefRefCodes } from './boardroomText';
 
 const BRIEFS = '/api/v1/ceo/boardroom/briefs';
 
@@ -361,7 +362,7 @@ export function BriefPanel() {
             {onePager?.body_md ? (
               <div style={{ fontSize: 13, lineHeight: 1.7, color: 'rgba(26,20,16,0.88)', maxHeight: 340, overflowY: 'auto', overflowWrap: 'anywhere' }}>
                 {/* body_md 是模型生成的 markdown：按 GFM 渲染，不开 raw HTML */}
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={ONE_PAGER_MD}>{onePager.body_md}</ReactMarkdown>
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={ONE_PAGER_MD}>{stripBriefRefCodes(onePager.body_md)}</ReactMarkdown>
               </div>
             ) : toc.length > 0 ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

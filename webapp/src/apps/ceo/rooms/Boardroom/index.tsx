@@ -1,4 +1,4 @@
-import { RoomDetails } from '../_shared/RoomHeroShared';
+import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 // Boardroom 房间 · 董事会厅 主壳
 // 6 个 block 网格布局 (暗色金线主题)
 
@@ -6,10 +6,12 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConcernAnnotationsTabs } from './ConcernAnnotationsTabs';
 import { BriefPanel } from './BriefPanel';
+import { BringList } from './BringList';
 import { PromiseTable } from './PromiseTable';
 
 import { RebuttalRehearsal } from './RebuttalRehearsal';
 import { ConsistencyAudit } from './ConsistencyAudit';
+import { SaidRealityTimeline } from './SaidRealityTimeline';
 import { useSelectedScopes } from '../../shared/ScopePicker';
 import { GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
@@ -180,13 +182,25 @@ export function Boardroom() {
       >
         {/* R3-7: scope filter 已上移到 WorldShell 全局栏 (顶部 ▸ 范围筛选) — 此处保留 hook 以读取选中 scopes */}
 
+        {/* P6.12 图优先：结论横条 → 口径 vs 现实时间线 → 审查详情 */}
+        <RoomHeadlineStrip slug="boardroom" detailsId="consistency-audit" />
+
+        <SaidRealityTimeline
+          render={(chart) => (
+            <Block num="① said vs reality" title="口径 vs 现实 · 说的和做的隔了多久" meta="每处对不上的口径一行 · 点圆点看来源" spanFull>
+              {chart}
+            </Block>
+          )}
+        />
+
         <Block
+          id="consistency-audit"
           num="⓪ consistency audit"
           title="口径一致性审查 · 前后哪里对不上"
           meta="全工作区（不随范围筛选变化）· 决策沿革 × 董事关切 × 上次简报 · 输入变化时更新（7 天内最多一次）"
           spanFull
         >
-          <ConsistencyAudit />
+          <ConsistencyAudit headlineAbove />
           <details style={{ marginTop: 14 }}>
             <summary
               style={{
@@ -206,37 +220,86 @@ export function Boardroom() {
           </details>
         </Block>
 
-        <RoomDetails label="董事关切、预读包与历史简报">
+        <RoomDetails label="带什么清单、该交代的承诺、质疑声音与历史简报">
           <Block
-            num="①③ concerns & annotations"
-            title="质疑声音 · 董事关切 / 外脑批注"
-            meta="同一件事的两个来源 · 未选中的 tab 不挂载、不发请求"
+            num="② bring list"
+            title="带什么 · 下次董事会的一页清单"
+            meta="由口径审查 + 该交代的承诺直接拼成 · 不调模型 · 打开即最新"
             spanFull
           >
-            <ConcernAnnotationsTabs />
+            <BringList />
+            <details style={{ marginTop: 14 }}>
+              <summary style={{ cursor: 'pointer', fontFamily: 'var(--mono)', fontSize: 10.5, letterSpacing: '0.14em', color: 'rgba(240,232,214,0.6)', textTransform: 'uppercase' }}>
+                历史简报 · 预读包目录 / 一页纸 / 历史场次
+              </summary>
+              <div style={{ marginTop: 12 }}>
+                <BriefPanel />
+              </div>
+            </details>
           </Block>
 
           <Block
             num="④ promise tracking"
-            title="董事会承诺 · 追踪"
-            meta="与塔台同一份承诺账本 · 这里看谁答应了什么，逾期判定在塔台（7 天宽限）"
+            title="该向董事会交代的承诺"
+            meta="董事承担的 + 已逾期的（与塔台同一判定，7 天宽限）· 其余在塔台承诺看板"
             spanFull
           >
             <PlanningTriageLink />
             <PromiseTable />
           </Block>
 
-          <Block
-            num="② brief · 预读包 / 一页纸 / 历史场次"
-            title="董事会简报 · 一份数据三个视图"
-            meta="一次 /briefs 供养目录与场次 · 一页纸切到该 tab 才拉"
-            spanFull
-          >
-            <BriefPanel />
-          </Block>
+          <ConcernsBlock />
         </RoomDetails>
       </main>
     </div>
+  );
+}
+
+/**
+ * ①③ 质疑声音（P6.12）：一条董事关切都没有时缩成一行，只留入口，不再占半屏空白；
+ * 点开或有关切时显示完整面板。关切计数读失败时按完整面板显示（不把「读不到」当成「没有」）。
+ */
+function ConcernsBlock() {
+  const [state, setState] = useState<'loading' | 'empty' | 'full'>('loading');
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/v1/ceo/boardroom/concerns?includeResolved=1')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { total?: number; counts?: { pending?: number; answered?: number; superseded?: number } | null } | null) => {
+        if (cancelled) return;
+        if (!d || !d.counts) return setState('full');
+        const n = Number(d.counts.pending ?? 0) + Number(d.counts.answered ?? 0) + Number(d.counts.superseded ?? 0) + Number(d.total ?? 0);
+        setState(n === 0 ? 'empty' : 'full');
+      })
+      .catch(() => { if (!cancelled) setState('full'); });
+    return () => { cancelled = true; };
+  }, []);
+  if (state === 'loading') return null;
+  if (state === 'empty' && !open) {
+    return (
+      <div className="ceo-room-block" style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 14px', padding: '12px 24px', border: '1px dashed rgba(212,168,75,0.25)', borderRadius: 4 }}>
+        <span style={{ fontFamily: 'var(--mono)', fontSize: 10, letterSpacing: '0.2em', color: '#D4A84B', textTransform: 'uppercase' }}>①③ concerns</span>
+        <span style={{ fontSize: 13, color: 'rgba(240,232,214,0.7)', flex: '1 1 260px' }}>质疑声音 · 还没有董事关切</span>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          style={{ padding: '5px 12px', fontSize: 12, color: '#D4A84B', background: 'transparent', border: '1px solid rgba(212,168,75,0.45)', borderRadius: 3, cursor: 'pointer' }}
+        >
+          维护董事 / 汇报对象、看外脑批注
+        </button>
+      </div>
+    );
+  }
+  return (
+    <Block
+      num="①③ concerns & annotations"
+      title="质疑声音 · 董事关切 / 外脑批注"
+      meta="同一件事的两个来源 · 未选中的 tab 不挂载、不发请求"
+      spanFull
+    >
+      <ConcernAnnotationsTabs />
+    </Block>
   );
 }
 
@@ -246,12 +309,15 @@ interface BlockProps {
   meta?: string;
   tall?: boolean;
   spanFull?: boolean;
+  /** 锚点（结论横条「看审查 ↓」跳转用） */
+  id?: string;
   children: React.ReactNode;
 }
 
-function Block({ num, title, meta, tall, spanFull, children }: BlockProps) {
+function Block({ num, title, meta, tall, spanFull, id, children }: BlockProps) {
   return (
     <section
+      id={id}
       className="ceo-room-block"
       style={{
         background: 'rgba(0,0,0,0.25)',

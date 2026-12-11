@@ -8,8 +8,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { RoomAgendaAction, HeroQuestions, MeetingEvidence, DocumentEvidence } from '../_shared/RoomHeroShared';
 import { EmptyHint } from '../_shared/DataState';
 import { FindingActions, mutedStyle, useFindingStates } from '../_shared/FindingActions';
+import { pairMismatches } from './boardroomText';
 
-interface Evidence { meetingId?: string; assetId?: string; title: string; date: string; note?: string }
+interface Evidence { meetingId?: string; assetId?: string; title: string; date: string; note?: string; side?: 'said' | 'reality' }
 interface Finding { kind: string; severity: 'high' | 'medium' | 'low'; text: string; evidence: Evidence[]; key?: string }
 interface Mismatch { topic: string; saidBefore: string; realityNow: string }
 interface Audit {
@@ -36,7 +37,8 @@ const GOLD = '#D4A84B';
 const RED = '#C46A50';
 const MUTED = 'rgba(240,232,214,0.6)';
 
-export function ConsistencyAudit() {
+/** headlineAbove：结论与纳入议程已在房间顶部横条显示（P6.11/P6.12 图优先），这里不再重复 */
+export function ConsistencyAudit({ headlineAbove = false }: { headlineAbove?: boolean } = {}) {
   const [audit, setAudit] = useState<Audit | null>(null);
   const findingStates = useFindingStates('boardroom');
   const [loading, setLoading] = useState(true);
@@ -71,14 +73,14 @@ export function ConsistencyAudit() {
 
   return (
     <div style={{ color: INK }}>
-      {audit.headline && (
+      {audit.headline && !headlineAbove && (
         <p style={{ fontFamily: 'var(--serif)', fontSize: 21, lineHeight: 1.38, margin: '0 0 16px', fontWeight: 600, color: '#FFF7E4' }}>
           {audit.headline}
         </p>
       )}
 
       <div className="ceo-hero-actions">
-        {audit.headline && <RoomAgendaAction slug="boardroom" generatedAt={audit.generatedAt} />}
+        {audit.headline && !headlineAbove && <RoomAgendaAction slug="boardroom" generatedAt={audit.generatedAt} />}
         {rerunBtn}
       </div>
       <HeroQuestions questions={audit.questions} />
@@ -145,15 +147,4 @@ export function ConsistencyAudit() {
       </section>
     </div>
   );
-}
-
-/** 把同话题的 said_vs_reality_gap 发现（文本以「话题」开头）并到对应错位卡上；没配上的发现留在下方列表 */
-function pairMismatches(mismatches: Mismatch[], findings: Finding[]): { cards: Array<{ mismatch: Mismatch; finding?: Finding }>; others: Finding[] } {
-  const used = new Set<Finding>();
-  const cards = mismatches.map((mismatch) => {
-    const finding = findings.find((f) => !used.has(f) && f.kind === 'said_vs_reality_gap' && f.text.startsWith(`「${mismatch.topic}」`));
-    if (finding) used.add(finding);
-    return { mismatch, finding };
-  });
-  return { cards, others: findings.filter((f) => !used.has(f)) };
 }
