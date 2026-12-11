@@ -60,9 +60,12 @@ export interface UpdateSourceInput {
   scheduleCron?: string | null;
 }
 
-function mapSourceRow(row: Record<string, any>): MeetingNoteSource {
+type ScopedSource = MeetingNoteSource & { workspaceId?: string };
+
+function mapSourceRow(row: Record<string, any>): ScopedSource {
   return {
     id: row.id,
+    workspaceId: row.workspace_id,
     name: row.name,
     kind: row.kind,
     config: row.config ?? {},
@@ -148,7 +151,7 @@ export class MeetingNoteChannelService {
     return result.rows.map(mapSourceRow);
   }
 
-  async getSource(id: string): Promise<MeetingNoteSource | null> {
+  async getSource(id: string): Promise<ScopedSource | null> {
     const result = await this.query(
       `SELECT * FROM meeting_note_sources WHERE id = $1`,
       [id],
@@ -333,6 +336,7 @@ export class MeetingNoteChannelService {
           content: draft.content,
           source: source.name,
           sourceId,
+          workspaceId: source.workspaceId,
           domain: draft.domain,
           metadata: {
             ...(draft.metadata || {}),

@@ -221,7 +221,7 @@ describe('MeetingNoteChannelService — runImport', () => {
     });
     // getSource
     query.mockResolvedValueOnce({ rows: [{
-      id: 's1', name: 'Test', kind: 'manual', config: {},
+      id: 's1', name: 'Test', kind: 'manual', config: {}, workspace_id: 'workspace-99wiki',
       is_active: true, schedule_cron: null, last_imported_at: null,
       created_by: null, created_at: new Date(), updated_at: new Date(),
     }] });
@@ -238,7 +238,7 @@ describe('MeetingNoteChannelService — runImport', () => {
     const result = await svc.runImport('s1', 'manual');
 
     expect(createAsset).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'meeting_minutes', sourceId: 's1' }),
+      expect.objectContaining({ type: 'meeting_minutes', sourceId: 's1', workspaceId: 'workspace-99wiki' }),
     );
     expect(result.status).toBe('succeeded');
     expect(result.itemsImported).toBe(1);
