@@ -388,7 +388,8 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
              '[]'::json
            ) AS scope_bindings
          FROM assets a
-         WHERE (a.type = 'meeting_note' OR (a.metadata ? 'meeting_kind'))
+         WHERE EXISTS (SELECT 1 FROM v_mn_meeting visible WHERE visible.id::text = a.id::text)
+           AND a.is_deleted IS NOT TRUE
            AND (
              $2::text = 'all'
              OR ($2::text = 'active'   AND COALESCE((a.metadata->>'archived')::boolean, false) = false)

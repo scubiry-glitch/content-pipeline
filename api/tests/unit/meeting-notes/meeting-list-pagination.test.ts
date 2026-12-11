@@ -4,6 +4,27 @@ import type { MeetingNotesEngine } from '../../../src/modules/meeting-notes/Meet
 import { createRouter } from '../../../src/modules/meeting-notes/router.js';
 
 describe('meeting library pagination', () => {
+  it('uses the same visible meetings as topics before applying the cursor and limit', async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('FROM assets a')) {
+        expect(sql).toMatch(/EXISTS\s*\(SELECT 1 FROM v_mn_meeting visible WHERE visible\.id::text = a\.id::text\)/);
+        expect(sql).toContain('a.is_deleted IS NOT TRUE');
+        expect(sql.indexOf('v_mn_meeting')).toBeLessThan(sql.indexOf('LIMIT $1'));
+      }
+      return { rows: [] };
+    });
+    const app = Fastify();
+    try {
+      await app.register(createRouter({ deps: { db: { query } } } as unknown as MeetingNotesEngine));
+      const headers = { 'x-api-key': process.env.ADMIN_API_KEY || 'dev-api-key-change-in-production' };
+      const response = await app.inject({ url: '/meetings?status=active&limit=100', headers });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().items).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('keeps the archive timestamp separate for a source reviewed as undated', async () => {
     const undated = { created_at: '2026-12-07', occurred_at: null, metadata: { titleEvidence: { meetingDate: 'unknown' } } };
     const rows = [
