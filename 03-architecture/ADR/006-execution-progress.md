@@ -79,7 +79,7 @@
 | P6.10 董事会读知识库非会议材料 | 🟡 | | 用户 12-11 定了四点（口径按标题自动挑、会议与文档去重、文档算证据、没有董事时按汇报对象处理），设计见 [006-p610-boardroom-kb.md](./006-p610-boardroom-kb.md) |
 | P6.10a 取材料的公开接口 | ✅ | (本次提交) | `content-library` 导出 `getBoardroomDocumentFeed`：按标题分口径 / 进展 / 外部，排除会议记录、低信号、个人类，版本族只留最新，同一天同一类最多 2 份，每类上限 8 / 6 / 4。99wiki 实测（近 90 天 227 份）：口径 8、进展 2、外部 3，合并版本 19 份 |
 | P6.10b 一致性审计接入 | ✅ | (本次提交) | 审计读口径 / 进展材料，已作为会议入库的文件按原件指纹去掉；文档编 D、会议编 M 给模型，差异要引用编号，解析时按目录校验，转成带证据的 `said_vs_reality_gap`（两边有来源才 high，同组来源只出一条）；没有董事时提示词与结果按「汇报对象」处理。顺手修 main 上的取数错误：规划台已办事项查了不存在的 `updated_at`，审计在取数阶段就会报错 |
-| P6.10c 前端 | ⏳ | | |
+| P6.10c 前端 | ✅ | (本次提交) | 一致性审计的 finding 下新增「文档依据」，链接到 `/assets/:id`；没有董事时标题与追问显示「汇报对象」，右栏显示汇报 / 进展材料份数；空态文案提到汇报材料。`vite build` 通过 |
 | P6.10d 上线并跑 99wiki 💰 | ⏳ | | |
 
 ## 租户隔离线
@@ -119,6 +119,7 @@
 - 2026-12-11 17:06 P6.8 上线（main `9ca779ee`，API 重启，pid 5471）。手动往 outbox 补发一条 99wiki 的 `mn.relation.changed`（今天写过关系的 16 场会，cause `backfill.p6.8`）：`meeting-notes` 与 `ceo` 两个 consumer 都已消费，99wiki 新增 161 条 `ceo_l4_dirty`（工作区级 23 条），日志无错误。笔记本 worker 仍是旧代码，它跑完的会议照旧不会发标记，需要更新那边的代码包。
 - 2026-12-11 P6.10a ✅ `content-library/ceoBridge/boardroomFeed.ts`，从 `content-library/index` 导出，CEO 不直接查表（规则 5）。新增单测 6 例；类型检查 0 错误；architecture + content-library 单测 308 过 / 1 失败（`frozen-legacy` 的 `knowledgeSchema.ts`，main 上已有）。99wiki 实测清单：口径有发言提纲、实施方案 v4、厨神活动方案、住建厅报告等 8 份；进展有商务厅督办清单、厨神谈判清单；外部有平安银行新闻汇总、消费金融行业日报、PMI 研究。
 - 2026-12-11 P6.10b ✅ 改 `consistency.ts` / `consistencyRun.ts`，新增 `boardroom-consistency-docs` 8 例。干跑时发现 `ceo_planning_items` 没有 `updated_at` 列（12-08 `3904533e` 引入），`collectConsistencyFacts` 必然报错，任何工作区的一致性审计都跑不出来；改为按 `week_start` 取近 14 天（与 pulse.ts 一致）并在失败时按空处理。只读干跑：99wiki 决策 23、逾期 6、口径 8、进展 2、外部 3、会议来源 4；Default 口径 8、进展 6、外部 4，同样没有董事名单，也会按「汇报对象」处理。
+- 2026-12-11 P6.10c ✅ 改 `RoomHeroShared.tsx`（新增 `DocumentEvidence`，`MeetingRef` 的 meetingId 改可选）和 `ConsistencyAudit.tsx`。webapp 类型检查通过，`vite build` 构建到临时目录通过；ceo + architecture 单测除 frozen-legacy 外全过。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 
