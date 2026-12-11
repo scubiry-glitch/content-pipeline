@@ -118,7 +118,7 @@ python3 onekeydeploy/meeting-archive/install-public-affairs.py --workspace <公�
 工作区设置新增「会议解析推送」，由该区 owner/admin 配置飞书群机器人、通知名称及详情站点。地址保存到专用配置表，读取接口只返回是否已配置，不回显 webhook。通知发送会议标题、工作区名称、有限的一句话结论／SCQA／张力摘要和查看按钮，不发送完整正文。
 
 - 配置接口为 `/api/v1/meeting-notes/workspaces/<workspaceId>/push`（GET/PUT）；真实发送测试为同路径 `/test`，带一次性 `requestId`，可指定本区已完成会议。所有路径按目标工作区校验成员角色。
-- API 后台任务 `workspace-meeting-push` 每 10 秒扫描已启用来源。只收启用后的成功会议级全轴 run，保留发送回执，不批量补推历史。笔记本 worker 完成写回同样能被识别；worker 进程不启动第二套推送任务。
+- API 后台任务 `workspace-meeting-push` 每 10 秒扫描已启用来源。只自动推送启用后新入库、且会议级全轴 run 已成功的会议；启用前的历史会议即使补跑成功也不自动推送。指定旧会议可单独去重补发，保留发送回执。笔记本 worker 完成写回同样能被识别；worker 进程不启动第二套推送任务。
 - 同一成功 run 自动通知按工作区与去重键只入队一次；上传回调已使用相同地址时跳过工作区自动通知。发送前核对配置版本、会议归属和成功状态，经 kernel 外发门禁审计，secret 未经单条确认会拦截。
 - 发送领取先提交，随后调用飞书；HTTP 成功且飞书业务码为 0 才记成功。超时及进程中断可能已发送，记为「送达状态待确认」并不自动重发，避免刷屏。失败和未知状态在工作区设置里可查。
 - 按用户要求，通知按钮链接为 `/meeting/shared/<token>/detail/a`，持有链接可免登录只读查看本场会议。复用该会议有效的 link 分享，不复用 targeted 或已过期链接，也不延长已有链接期限；没有有效分享时，在本次卡片通过外发门禁后创建七天 link 分享，并与发送领取一并提交。门禁拒绝时不创建分享链接，不改变工作区全员共享开关。原 `/meeting/open/<meetingId>?workspaceId=<workspaceId>` 成员入口继续供其他成员链接使用。

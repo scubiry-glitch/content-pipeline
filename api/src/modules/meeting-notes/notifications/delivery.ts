@@ -14,6 +14,7 @@ export async function collectAutomaticPushes(db: DatabaseAdapter, ws: string) {
     JOIN assets a ON a.workspace_id=s.workspace_id AND a.id=r.scope_id::text
     WHERE s.workspace_id=$1 AND s.enabled AND s.webhook_url<>'' AND r.state='succeeded'
       AND r.scope_kind='meeting' AND r.axis='all' AND r.module<>'ceo'
+      AND a.created_at>=s.activated_at
       AND r.finished_at>=s.activated_at AND a.is_deleted IS NOT TRUE AND a.metadata ? 'analysis'
       AND coalesce(r.metadata#>>'{callback,callbackUrl}','')<>s.webhook_url
     ON CONFLICT(workspace_id,dedupe_key) DO NOTHING`,[ws]);
