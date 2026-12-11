@@ -67,6 +67,7 @@ export function ConsistencyAudit() {
   const audience = reportAudience ? '汇报对象' : '董事';
   const saidDocs = audit.totals.saidDocs ?? 0;
   const progressDocs = audit.totals.progressDocs ?? 0;
+  const { cards, others } = pairMismatches(audit.mismatches, audit.findings);
 
   return (
     <div style={{ color: INK }}>
@@ -95,11 +96,40 @@ export function ConsistencyAudit() {
           </div>
         )}
 
-        <div className="ceo-findings-grid">
-          {/* 左：3 个上会前自问 + 确定性事实发现 */}
-          <div style={{ minWidth: 0 }}>
-            {audit.findings.map((f, i) => (
-              <div key={f.key ?? i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? RED : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 11, ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
+        <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>
+          口径错位对照 · {audit.totals.latestSession ?? (saidDocs > 0 ? `汇报材料 ${saidDocs} 份` : '最新简报')}
+          {reportAudience ? ` · 进展材料 ${progressDocs} 份` : ` · 高频未结关切 ${audit.totals.repeatedConcerns} 项`}
+        </div>
+
+        {/* 口径错位：一处一张卡，并排铺满；同一话题的 said_vs_reality_gap 发现（带证据）并入卡片，不再左右各列一遍 */}
+        {cards.length > 0 && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14, marginBottom: 16 }}>
+            {cards.map(({ mismatch: m, finding: f }, i) => (
+              <div key={f?.key ?? i} style={{ minWidth: 0, padding: '12px 14px', background: 'rgba(212,168,75,0.06)', border: '1px solid rgba(212,168,75,0.24)', borderTop: `3px solid ${f?.severity === 'medium' ? GOLD : RED}`, borderRadius: 4, ...mutedStyle(Boolean(f?.key && findingStates.states.has(f.key))) }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: GOLD, marginBottom: 6 }}>{m.topic}</div>
+                <div style={{ fontSize: 12.5, lineHeight: 1.55, color: 'rgba(240,232,214,0.78)', marginBottom: 5 }}>
+                  <span style={{ color: MUTED }}>之前说：</span>{m.saidBefore}
+                </div>
+                <div style={{ fontSize: 12.5, lineHeight: 1.55, color: '#FFB89A' }}>
+                  <span style={{ color: RED }}>现在：</span>{m.realityNow}
+                </div>
+                {f && (
+                  <>
+                    <MeetingEvidence evidence={f.evidence} />
+                    <DocumentEvidence evidence={f.evidence} />
+                    <FindingActions findingKey={f.key} state={f.key ? findingStates.states.get(f.key) : undefined} onSet={findingStates.set} color="rgba(240,232,214,0.6)" />
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* 其余确定性发现（逾期承诺、反复关切等）：一条占满，多条自动分栏 */}
+        {others.length > 0 && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '4px 20px' }}>
+            {others.map((f, i) => (
+              <div key={f.key ?? i} style={{ minWidth: 0, borderLeft: `3px solid ${f.severity === 'high' ? RED : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 11, ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
                 <div style={{ fontSize: 13, lineHeight: 1.55, color: 'rgba(240,232,214,0.9)' }}>{f.text}</div>
                 <MeetingEvidence evidence={f.evidence} />
                 <DocumentEvidence evidence={f.evidence} />
@@ -107,34 +137,23 @@ export function ConsistencyAudit() {
               </div>
             ))}
           </div>
+        )}
 
-          {/* 右：3 处前后口径错位 */}
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>
-              口径错位对照 · {audit.totals.latestSession ?? (saidDocs > 0 ? `汇报材料 ${saidDocs} 份` : '最新简报')}
-              {reportAudience ? ` · 进展材料 ${progressDocs} 份` : ` · 高频未结关切 ${audit.totals.repeatedConcerns} 项`}
-            </div>
-            {audit.mismatches.map((m, i) => (
-              <div key={i} style={{ padding: '10px 12px', background: 'rgba(212,168,75,0.06)', border: '1px solid rgba(212,168,75,0.24)', borderRadius: 4, marginBottom: 9 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: GOLD, marginBottom: 5 }}>{m.topic}</div>
-                <div style={{ fontSize: 12, lineHeight: 1.5, color: 'rgba(240,232,214,0.72)', marginBottom: 4 }}>
-                  <span style={{ color: MUTED }}>旧口径/关切：</span>{m.saidBefore}
-                </div>
-                <div style={{ fontSize: 12, lineHeight: 1.5, color: '#FFB89A' }}>
-                  <span style={{ color: RED }}>当前现实：</span>{m.realityNow}
-                </div>
-              </div>
-            ))}
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, gap: 8 }}>
-              <span style={{ fontSize: 11, color: MUTED }}>
-                {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 审查
-              </span>
-
-            </div>
-          </div>
+        <div style={{ fontSize: 11, color: MUTED, marginTop: 6 }}>
+          {new Date(audit.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 审查
         </div>
       </section>
     </div>
   );
+}
+
+/** 把同话题的 said_vs_reality_gap 发现（文本以「话题」开头）并到对应错位卡上；没配上的发现留在下方列表 */
+function pairMismatches(mismatches: Mismatch[], findings: Finding[]): { cards: Array<{ mismatch: Mismatch; finding?: Finding }>; others: Finding[] } {
+  const used = new Set<Finding>();
+  const cards = mismatches.map((mismatch) => {
+    const finding = findings.find((f) => !used.has(f) && f.kind === 'said_vs_reality_gap' && f.text.startsWith(`「${mismatch.topic}」`));
+    if (finding) used.add(finding);
+    return { mismatch, finding };
+  });
+  return { cards, others: findings.filter((f) => !used.has(f)) };
 }

@@ -81,6 +81,7 @@
 | P6.10b 一致性审计接入 | ✅ | (本次提交) | 审计读口径 / 进展材料，已作为会议入库的文件按原件指纹去掉；文档编 D、会议编 M 给模型，差异要引用编号，解析时按目录校验，转成带证据的 `said_vs_reality_gap`（两边有来源才 high，同组来源只出一条）；没有董事时提示词与结果按「汇报对象」处理。顺手修 main 上的取数错误：规划台已办事项查了不存在的 `updated_at`，审计在取数阶段就会报错 |
 | P6.10c 前端 | ✅ | (本次提交) | 一致性审计的 finding 下新增「文档依据」，链接到 `/assets/:id`；没有董事时标题与追问显示「汇报对象」，右栏显示汇报 / 进展材料份数；空态文案提到汇报材料。`vite build` 通过 |
 | P6.10d 上线并跑 99wiki 💰 | ✅ | 5b72cd81 | 17:24 AEDT 上线（API 重启、前端 `index-BYfFpPDs.js`）。99wiki 董事会审计 1 次模型调用成功：3 条差异全部带来源，汇报对象推断为「省商务厅吴海云副厅长」，首页董事会 high 4、无证据 0，成为今日先看 |
+| P6.10e 董事会页排版 | ✅ | 待提交 | 口径错位与同话题发现合成一张卡（并排三栏、带会议/文档依据），其余发现占满下方；关切面板改通栏；承诺表默认 12 行可展开、标签不换行；一页纸正文按 markdown 渲染（原来 `##`/`**` 原样露出）。99wiki 页面总高约 6100px → 2100px |
 
 ## 租户隔离线
 
@@ -121,6 +122,7 @@
 - 2026-12-11 P6.10b ✅ 改 `consistency.ts` / `consistencyRun.ts`，新增 `boardroom-consistency-docs` 8 例。干跑时发现 `ceo_planning_items` 没有 `updated_at` 列（12-08 `3904533e` 引入），`collectConsistencyFacts` 必然报错，任何工作区的一致性审计都跑不出来；改为按 `week_start` 取近 14 天（与 pulse.ts 一致）并在失败时按空处理。只读干跑：99wiki 决策 23、逾期 6、口径 8、进展 2、外部 3、会议来源 4；Default 口径 8、进展 6、外部 4，同样没有董事名单，也会按「汇报对象」处理。
 - 2026-12-11 P6.10c ✅ 改 `RoomHeroShared.tsx`（新增 `DocumentEvidence`，`MeetingRef` 的 meetingId 改可选）和 `ConsistencyAudit.tsx`。webapp 类型检查通过，`vite build` 构建到临时目录通过；ceo + architecture 单测除 frozen-legacy 外全过。
 - 2026-12-11 P6.10d ✅ 合入 main `5b72cd81`，17:24 重启 API（pid 13069），前端换成 `index-BYfFpPDs.js`，旧 dist 备份 `~/content-pipeline-data/webapp-dist-before-20261211-1724`。第一次从页面接口触发的 99wiki 审计失败，报 `updated_at` 列不存在。原因是经 124 隧道连进来的远端进程跑的是旧代码，也在轮询 CEO 队列（`target_worker IS NULL` 谁都能领），抢走了这次任务。改用 `workerHint: local-mac` 重新入队后成功：headline「代发试点时间表、进京露出与厨神权益均与 12 月 10 日实际定调对不上」；3 条差异各引用会议和文档（发言提纲、实施方案 v4、商务厅督办清单、厨神谈判清单）；最难一句出自「省商务厅吴海云副厅长」。**遗留**：远端旧进程仍会领走未指定 worker 的 CEO 任务（包括 04:30 自动刷新），待用户决定加路由规则或更新、停掉那个进程。
+- 2026-12-11 P6.10e ✅ 用户反馈董事会页「失衡」。实测三处：① 审查区左列 873px、右列约 280px，且 3 个话题左右各列一遍；② 「质疑声音」面板只占半宽，右侧空着，标题被挤成一字一行；③ 承诺表 50 行、每行 69px（来源/状态标签折行）。改为错位卡片并排 + 其余发现通栏、关切面板通栏且标题行可换行、承诺表默认 12 行。用户又指出一页纸（2026 Q2 · BOARD #14 v3）markdown 符号裸露：`body_md` 原以 pre-wrap 纯文本输出，改用 react-markdown + GFM（不开 raw HTML）。仅前端，`npx vite build` 通过。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 

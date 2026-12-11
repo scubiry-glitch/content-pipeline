@@ -211,7 +211,7 @@ export function Boardroom() {
             num="①③ concerns & annotations"
             title="质疑声音 · 董事关切 / 外脑批注"
             meta="同一件事的两个来源 · 未选中的 tab 不挂载、不发请求"
-            tall
+            spanFull
           >
             <ConcernAnnotationsTabs />
           </Block>
@@ -267,7 +267,8 @@ function Block({ num, title, meta, tall, spanFull, children }: BlockProps) {
         style={{
           display: 'flex',
           alignItems: 'baseline',
-          gap: 12,
+          flexWrap: 'wrap',
+          gap: '4px 12px',
           marginBottom: 14,
           paddingBottom: 10,
           borderBottom: '1px solid rgba(212,168,75,0.18)',
@@ -291,7 +292,7 @@ function Block({ num, title, meta, tall, spanFull, children }: BlockProps) {
             fontSize: 18,
             fontWeight: 600,
             color: '#F0E8D6',
-            flex: 1,
+            flex: '1 1 auto',
           }}
         >
           {title}

@@ -46,6 +46,8 @@ const STATUS_TONE = (status: string): { bg: string; ink: string; border: string;
   return { bg: 'rgba(180,180,180,0.15)', ink: 'rgba(232,239,242,0.55)', border: 'rgba(180,180,180,0.4)', label: status };
 };
 
+const PROMISE_PREVIEW = 12;
+
 const SOURCE_TONE: Record<'mn' | 'ceo', { bg: string; ink: string; label: string }> = {
   mn: { bg: 'rgba(123,167,196,0.15)', ink: '#7BA7C4', label: 'mn · 人物轴' },
   ceo: { bg: 'rgba(212,168,75,0.15)', ink: '#D4A84B', label: 'ceo · 自填' },
@@ -59,6 +61,8 @@ export function PromiseTable() {
   /** 全量（截断前）由董事承担的条数 */
   const [directorOwned, setDirectorOwned] = useState(0);
   const [loading, setLoading] = useState(true);
+  /** 默认只展开前 PROMISE_PREVIEW 条，避免整页被 50 行表格拉长 */
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,7 +174,7 @@ export function PromiseTable() {
           </tr>
         </thead>
         <tbody>
-          {display.map((p, i) => {
+          {(expanded ? display : display.slice(0, PROMISE_PREVIEW)).map((p, i) => {
             const tone = STATUS_TONE(p.status);
             const src = SOURCE_TONE[p.source];
             return (
@@ -185,6 +189,7 @@ export function PromiseTable() {
                       color: src.ink,
                       borderRadius: 99,
                       letterSpacing: 0.2,
+                      whiteSpace: 'nowrap',
                     }}
                   >
                     {src.label}
@@ -254,6 +259,7 @@ export function PromiseTable() {
                       border: `1px solid ${tone.border}`,
                       borderRadius: 99,
                       letterSpacing: 0.3,
+                      whiteSpace: 'nowrap',
                     }}
                   >
                     {tone.label}
@@ -264,6 +270,25 @@ export function PromiseTable() {
           })}
         </tbody>
       </table>
+      {display.length > PROMISE_PREVIEW && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          style={{
+            marginTop: 10,
+            padding: '5px 12px',
+            fontFamily: 'var(--mono)',
+            fontSize: 11,
+            color: 'rgba(240,232,214,0.75)',
+            background: 'transparent',
+            border: '1px solid rgba(212,168,75,0.3)',
+            borderRadius: 3,
+            cursor: 'pointer',
+          }}
+        >
+          {expanded ? '收起' : `展开其余 ${display.length - PROMISE_PREVIEW} 条`}
+        </button>
+      )}
     </div>
   );
 }
