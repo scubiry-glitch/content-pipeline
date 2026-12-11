@@ -24,6 +24,9 @@ for (const [view, Component] of [['a', VariantEditorial], ['b', VariantWorkbench
           supportedBy: [], sides: [
             { stance: '低价回收无法实现目标', reason: '覆盖存量资产', by: ['confirmed-person'] },
             { stance: '高价回收带来流通压力', reason: '需要覆盖资金成本', by: ['local:1'] },
+          ] }, { id: 'D2', kind: 'divergence', text: '转述待核的收费顾虑', supportedBy: [], sides: [
+            { stance: '先试用再决定收费', reason: '先确认服务效果', by: ['confirmed-person'] },
+            { stance: '对方担心收费引起议论（转述）', reason: '没有对方的直接发言', by: [] },
           ] }] }],
       },
       presentation: {
@@ -49,6 +52,11 @@ for (const [view, Component] of [['a', VariantEditorial], ['b', VariantWorkbench
       for (const text of ['低价回收无法实现目标', '高价回收带来流通压力', '覆盖存量资产', '需要覆盖资金成本', '甲']) {
         expect(shown).toContain(text);
       }
+      const pending = visibleText(root!.root.findByProps({ 'aria-label': '归属待核的观点' }));
+      for (const text of ['转述待核的收费顾虑', '先试用再决定收费', '对方担心收费引起议论（转述）', '没有对方的直接发言', '发言归属待核']) {
+        expect(pending).toContain(text);
+      }
+      expect(pending).not.toContain('低价回收无法实现目标');
     } finally {
       if (root) act(() => root!.unmount());
       get.mockRestore();

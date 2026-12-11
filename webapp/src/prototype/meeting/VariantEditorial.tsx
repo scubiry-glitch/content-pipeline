@@ -11,7 +11,7 @@ import { Icon, Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, m
 import { useForceMock } from './_mockToggle';
 import { makeLaneResolver, makeMeetingParticipantLookup } from './_participantRefs';
 import { partitionConsensus, type ResolvePositionOwner } from './_consensusAttribution';
-import { SingleAttributionSection } from './SingleAttributionSection';
+import { SingleAttributionSection, UnverifiedAttributionSection } from './SingleAttributionSection';
 import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments, presentationText } from './_apiAdapters';
 import { TensionSourceEvidence } from './TensionSourceEvidence';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
@@ -376,7 +376,7 @@ function SecFocusMap({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
 // ── SecConsensus ──
 function SecConsensus({ a, P, resolve }: { a: typeof ANALYSIS; P: PFn; resolve: ResolvePositionOwner }) {
   const isMobile = useIsMobile();
-  const { agreements: cons, divergences: divs, singleAttribution } = partitionConsensus(a.consensus ?? [], resolve);
+  const { agreements: cons, divergences: divs, singleAttribution, unverifiedAttribution } = partitionConsensus(a.consensus ?? [], resolve);
   return (
     <section>
       {sectionHeader('05', '共识与分歧', '已对齐的默认共识 vs 仍在分岔的判断。')}
@@ -439,6 +439,7 @@ function SecConsensus({ a, P, resolve }: { a: typeof ANALYSIS; P: PFn; resolve: 
           ))}
         </div>
         <SingleAttributionSection items={singleAttribution} person={P} />
+        <UnverifiedAttributionSection items={unverifiedAttribution} person={P} resolve={resolve} />
       </div>
     </section>
   );

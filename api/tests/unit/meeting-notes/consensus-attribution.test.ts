@@ -16,21 +16,31 @@ describe('consensus view attribution', () => {
     const agreement = { ...row('agreement', ['one']), kind: 'consensus' };
     const mixed = row('several', ['one', 'two'], ['one']);
     expect(partitionConsensus([disagreement, comparison, agreement, mixed], resolve)).toEqual({
-      agreements: [agreement], divergences: [disagreement, mixed], singleAttribution: [comparison],
+      agreements: [agreement], divergences: [disagreement], singleAttribution: [comparison], unverifiedAttribution: [mixed],
     });
   });
 
-  it('retains incomplete, reported and ambiguous attributions in their original section', () => {
+  it('keeps incomplete, reported and ambiguous positions in review without counting them as a disagreement', () => {
     const rows = [row('empty'), row('single', ['one']), row('missing', ['one'], []),
       row('third party', ['one'], ['受访方（转述）']), row('unresolved', ['匿名'], ['匿名']),
       row('partly known', ['one', '无署名'], ['one']), row('no ref', [''], [''])];
-    expect(partitionConsensus(rows, resolve).divergences).toEqual(rows);
+    const result = partitionConsensus(rows, resolve);
+    expect(result.divergences).toEqual([]);
+    expect(result.singleAttribution).toEqual([]);
+    expect(result.unverifiedAttribution).toEqual(rows);
   });
 
   it('requires each side to resolve under the active roster and honours a rejected source label', () => {
     const rows = [row('other meeting', ['three'], ['three']), row('rejected', ['录音甲'], ['one'])];
     const reviewed = makeLaneResolver(roster, {}, { '录音甲': { reviewed: false, canonicalName: null, rejected: true } });
     expect(partitionConsensus(rows, reviewed).singleAttribution).toEqual([]);
+    expect(partitionConsensus(rows, reviewed).unverifiedAttribution).toEqual(rows);
+  });
+
+  it('retains independently attributed groups without dropping or inventing positions', () => {
+    const item = row('groups', ['one', 'two'], ['three']);
+    const groupedResolve = makeLaneResolver([...roster, { id: 'three', name: '丙' }], {}, {});
+    expect(partitionConsensus([item], groupedResolve).divergences).toEqual([item]);
   });
 
   it('keeps an empty position or malformed legacy attribution available for review', () => {
@@ -40,7 +50,7 @@ describe('consensus view attribution', () => {
       { kind: 'divergence', sides: [valid, { by: 'one', stance: '乙方案' }] },
       { kind: 'divergence', sides: [valid, null] },
     ];
-    expect(partitionConsensus(rows, resolve).divergences).toEqual(rows);
+    expect(partitionConsensus(rows, resolve).unverifiedAttribution).toEqual(rows);
   });
 
   it('renders both historical author fields and preserves incomplete sides with no confirmed authors', () => {

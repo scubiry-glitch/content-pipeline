@@ -14,7 +14,7 @@ import { tensionPositions } from './_tensionPositions';
 import { TensionSourceEvidence } from './TensionSourceEvidence';
 import { makeLaneResolver, makeMeetingParticipantLookup, type ReviewedName } from './_participantRefs';
 import { partitionConsensus, type ResolvePositionOwner } from './_consensusAttribution';
-import { SingleAttributionSection } from './SingleAttributionSection';
+import { SingleAttributionSection, UnverifiedAttributionSection } from './SingleAttributionSection';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { MeetingChatDrawer } from './MeetingChatDrawer';
 import { useIsMobile } from '../../shared/useIsMobile';
@@ -443,7 +443,7 @@ function WBFocusMap({ a, P }: { a: typeof ANALYSIS; P: PFn }) {
 
 // ── WBConsensus ──
 function WBConsensus({ a, P, resolve }: { a: typeof ANALYSIS; P: PFn; resolve: ResolvePositionOwner }) {
-  const { agreements: cons, divergences: divs, singleAttribution } = partitionConsensus(a.consensus ?? [], resolve);
+  const { agreements: cons, divergences: divs, singleAttribution, unverifiedAttribution } = partitionConsensus(a.consensus ?? [], resolve);
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
       <div style={{ background: 'var(--paper)', border: '1px solid var(--line-2)', borderRadius: 6 }}>
@@ -490,6 +490,7 @@ function WBConsensus({ a, P, resolve }: { a: typeof ANALYSIS; P: PFn; resolve: R
         ))}
       </div>
       <SingleAttributionSection items={singleAttribution} person={P} />
+      <UnverifiedAttributionSection items={unverifiedAttribution} person={P} resolve={resolve} />
     </div>
   );
 }

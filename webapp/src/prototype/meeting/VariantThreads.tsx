@@ -11,7 +11,7 @@ import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis, consensusSide } from './_apiAdapters';
 import { makeLaneResolver, makeMeetingParticipantLookup, tensionSpeakerRefs } from './_participantRefs';
 import { partitionConsensus, type ResolvePositionOwner } from './_consensusAttribution';
-import { SingleAttributionSection } from './SingleAttributionSection';
+import { SingleAttributionSection, UnverifiedAttributionSection } from './SingleAttributionSection';
 import { useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { useIsMobile } from '../../shared/useIsMobile';
 
@@ -399,7 +399,7 @@ function ConsensusGraph({ a, isMock, participants, P, resolve }: {
   resolve: ResolvePositionOwner;
 }) {
   const isMobile = useIsMobile();
-  const { agreements: cons, divergences: divs, singleAttribution } = partitionConsensus(a.consensus ?? [], resolve);
+  const { agreements: cons, divergences: divs, singleAttribution, unverifiedAttribution } = partitionConsensus(a.consensus ?? [], resolve);
   const cx = 450, cy = 360, ringR = 180;
   const nodePos: Record<string, { x: number; y: number }> = {};
   participants.forEach((p, i) => {
@@ -574,10 +574,12 @@ function ConsensusGraph({ a, isMock, participants, P, resolve }: {
             {cons.length} / {divs.length}
           </div>
           <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>
-            {isMock ? '基线 0.48 · 对齐度 0.62（demo）' : '基于 mn_consensus_items 的实时计数'}
+            {isMock ? '基线 0.48 · 对齐度 0.62（demo）' : unverifiedAttribution.length
+              ? '归属不完整的观点单列待核，未计入分歧。' : '按本场会议立场归属统计'}
           </div>
         </div>
         <SingleAttributionSection items={singleAttribution} person={P} />
+        <UnverifiedAttributionSection items={unverifiedAttribution} person={P} resolve={resolve} />
         {/* 「分歧结构」「专家附议」当前没有 API 数据 · 仅 mock 模式展示 */}
         {isMock && <>
           <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6, padding: '16px 18px' }}>
