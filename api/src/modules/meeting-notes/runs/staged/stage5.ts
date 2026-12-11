@@ -20,6 +20,7 @@ import { safeJsonParse } from '../../axes/_shared.js';
 import { normalizeName } from '../../parse/nameNormalize.js';
 import { narrativeText } from '../../parse/narrativeText.js';
 import { groundedTitle, saveStagedTitle, titleNames, type TitlePhrase, type TitleStatus } from '../../titles/stagedTitle.js';
+import { repairStagedTitle, stagedTitleEvidence, type TitleRepairState } from '../../titles/stagedTitleRepair.js';
 import { needsTopicTitle, titleProtected } from '../../titles/summaryTitle.js';
 import { readConfirmedMeetingPeople } from '../../l3/meetingViewRows.js';
 import { quoteMatches } from './stage4.js';
@@ -869,6 +870,7 @@ export interface Stage5Result {
   stats: {
     analysis: 'written' | 'skipped-manual' | 'superseded' | 'failed';
     title?: TitleStatus;
+    titleRepair?: TitleRepairState;
     narrative: 'ok' | 'fallback' | 'unparsable' | 'failed' | 'disabled' | 'skipped';
     llmCalls: number;
     sourceWritten: boolean;
@@ -904,16 +906,17 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
   const titleNodes = [...sk.decisions.map(d => ({ ...d, label: d.title })), ...sk.openQuestions.map(q => ({ ...q, label: q.text })),
     ...sk.commitments.map(c => ({ ...c, label: c.text })), ...sk.claims.map(c => ({ ...c, label: c.text }))];
   const titleTurns = new Set(titleNodes.flatMap(n => n.anchorTurns));
-  const titleEvidence = titleStatus === 'needs_evidence' ? input.stage0.turns.filter(t => titleTurns.has(t.n)).slice(0, 18)
-    .map(t => ({ turn: t.n, text: t.text.slice(0, 500) })) : [];
+  const titleEvidence = titleStatus === 'needs_evidence' ? stagedTitleEvidence(input.stage0, titleTurns) : [];
   let titlePhrases: TitlePhrase[] = [];
+  let titleRepair: TitleRepairState = 'not_needed';
 
   // 叙述：1 次小调用
   let narrative: Stage5Result['stats']['narrative'] = 'skipped';
   let llmCalls = 0;
   const hasContent = sk.decisions.length + sk.commitments.length + sk.openQuestions.length + sk.risks.length +
     analysis.tension.length + analysis.consensus.length > 0;
-  if (process.env.MN_STAGED_STAGE5_NARRATIVE === '0') {
+  const narrativeEnabled = process.env.MN_STAGED_STAGE5_NARRATIVE !== '0';
+  if (!narrativeEnabled) {
     narrative = 'disabled';
   } else if (hasContent) {
     const narrativeInput = buildNarrativeInput({ title: input.title, analysis, skeleton: sk, people });
@@ -960,7 +963,17 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
 
   if (analysisStatus === 'written' && titleStatus === 'needs_evidence' && input.expectedPage && input.runId) {
     const fallback = titleNodes.flatMap(n => n.anchorTurns.map(turn => ({ turn, text: n.label })));
-    const candidate = groundedTitle(titlePhrases, input.stage0, titleTurns) ?? groundedTitle(fallback, input.stage0, titleTurns);
+    let candidate = groundedTitle(titlePhrases, input.stage0, titleTurns) ?? groundedTitle(fallback, input.stage0, titleTurns);
+    if (!candidate) {
+      if (!narrativeEnabled) titleRepair = 'disabled';
+      else {
+        const repair = await repairStagedTitle(deps.llm, input.stage0, titleEvidence);
+        candidate = repair.candidate;
+        titleRepair = repair.state;
+        llmCalls += repair.calls;
+        if (!candidate) errors.push(repair.state === 'failed' ? 'title: 专项起题调用失败' : 'title: 专项补救后仍需核对原文');
+      }
+    }
     if (candidate) {
       try {
         titleStatus = await saveStagedTitle(deps.db, { meetingId: input.meetingId, runId: input.runId, oldTitle: input.title,
@@ -1009,6 +1022,7 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
     stats: {
       analysis: analysisStatus,
       title: titleStatus,
+      titleRepair,
       narrative,
       llmCalls,
       sourceWritten,

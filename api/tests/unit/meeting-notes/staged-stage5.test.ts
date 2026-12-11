@@ -296,6 +296,69 @@ describe('runStage5 · 编排', () => {
     expect(update?.params[3]).toBe('2026-12-01 我反对现在就扩（逐字稿）');
   });
 
+  it('叙述成功但未给出可核实标题时，单独补救一次起题并记入调用数', async () => {
+    const a = mkDeps('{}');
+    a.completeWithSystem.mockResolvedValueOnce(JSON.stringify({ tldr: '先核对试点扩张成本' }))
+      .mockResolvedValueOnce(JSON.stringify({ titlePhrases: [{ turn: 3, text: '我反对现在就扩' }] }));
+    a.deps.db.query.mockImplementation(async (sql: string, params: any[] = []) => {
+      a.sqls.push({ sql, params });
+      return { rows: /UPDATE assets/.test(sql) ? [{ id: M }] : [] };
+    });
+    const r = await runStage5(a.deps, {
+      meetingId: M, runId: 'run-5', title: 'abcdef1234567890-20261201_快速会议.md',
+      stage0, resolved: { skeleton } as any, stage3: stage3Result(), assetMetadata: {},
+      expectedPage: { sourceHash: 'hash', version: 'v' },
+    });
+    expect(a.completeWithSystem).toHaveBeenCalledTimes(2);
+    expect(r.stats).toMatchObject({ title: 'updated', narrative: 'ok', llmCalls: 2, titleRepair: 'candidate_found' });
+    expect(a.sqls.find(x => /UPDATE assets SET title/.test(x.sql))?.params[3]).toBe('2026-12-01 我反对现在就扩');
+  });
+
+  it('专项起题期间标题或源版本改变时保留并发修改', async () => {
+    const a = mkDeps('{}');
+    a.completeWithSystem.mockResolvedValueOnce(JSON.stringify({ tldr: '先核对试点成本' }))
+      .mockResolvedValueOnce(JSON.stringify({ titlePhrases: [{ turn: 3, text: '我反对现在就扩' }] }));
+    a.deps.db.query.mockImplementation(async (sql: string, params: any[] = []) => {
+      a.sqls.push({ sql, params });
+      if (/UPDATE assets SET title/.test(sql)) {
+        expect(sql).toContain('title IS NOT DISTINCT FROM $3');
+        expect(sql).toContain("metadata #>> '{analysis,_generated,runId}' = $2::text");
+        expect(sql).toContain("encode(sha256(convert_to(content,'UTF8')), 'hex') = $6");
+        return { rows: [] };
+      }
+      return { rows: /UPDATE assets/.test(sql) ? [{ id: M }] : [] };
+    });
+    const r = await runStage5(a.deps, {
+      meetingId: M, runId: 'run-5', title: 'abcdef1234567890-20261201_快速会议.md',
+      stage0, resolved: { skeleton } as any, stage3: stage3Result(), assetMetadata: {},
+      expectedPage: { sourceHash: 'hash', version: 'v' },
+    });
+    expect(r.stats.title).toBe('superseded');
+    expect(a.completeWithSystem).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { meta: { titleSource: 'human' }, expected: 'protected', disabled: false },
+    { meta: {}, expected: 'needs_evidence', disabled: true },
+  ])('人工保护或明确关闭生成时不追加起题调用：$expected', async ({ meta, expected, disabled }) => {
+    const a = mkDeps(JSON.stringify({ tldr: '先核对试点成本' }));
+    a.deps.db.query.mockImplementation(async (sql: string) => ({ rows: /UPDATE assets/.test(sql) ? [{ id: M }] : [] }));
+    const before = process.env.MN_STAGED_STAGE5_NARRATIVE;
+    if (disabled) process.env.MN_STAGED_STAGE5_NARRATIVE = '0';
+    try {
+      const r = await runStage5(a.deps, {
+        meetingId: M, runId: 'run-5', title: 'abcdef1234567890-20261201_快速会议.md',
+        stage0, resolved: { skeleton } as any, stage3: stage3Result(), assetMetadata: meta,
+        expectedPage: { sourceHash: 'hash', version: 'v' },
+      });
+      expect(r.stats.title).toBe(expected);
+      expect(a.completeWithSystem).toHaveBeenCalledTimes(disabled ? 0 : 1);
+    } finally {
+      if (before === undefined) delete process.env.MN_STAGED_STAGE5_NARRATIVE;
+      else process.env.MN_STAGED_STAGE5_NARRATIVE = before;
+    }
+  });
+
   it('1 次小调用写 tldr / SCQA / 决议叙述 → assets.metadata.analysis；传了 wikiRoot 才写 wiki', async () => {
     dir = await mkdtemp(join(tmpdir(), 'stage5-run-'));
     const { deps, sqls, completeWithSystem } = mkDeps(JSON.stringify({
