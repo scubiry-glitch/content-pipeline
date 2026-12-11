@@ -7,7 +7,7 @@
 
 - [ ] 读过 [PROJECT_STATUS.md](PROJECT_STATUS.md) 和对应进度文件
 - [ ] 任务能对应到 [ADR-006](03-architecture/ADR/006-execution-plan.md) 或 [ADR-007](03-architecture/ADR/007-execution-plan.md) 的某个 goal；对不上就先问
-- [ ] 知道当前 worktree 和分支；不在主检出上做多文件改动
+- [ ] 知道当前检出和分支；仅 goal 模式要求 worktree 和独立分支，普通修复、调试和文档调整可直接在当前检出进行
 
 ## 工作方式
 
@@ -41,3 +41,5 @@ UI 问题：先在浏览器 dev tools 里看到真实错误和行号，再用硬
 ```
 
 `type` 取 `feat` / `fix` / `test` / `docs` / `refactor`。不 push、不开 PR，除非用户要求。
+
+相关测试和类型检查通过、无新增失败后，自动合入本机 `main`，无需逐次确认。删除数据、改动非本地环境等操作仍遵守 `Agents.md` 第 5 条的确认要求。
