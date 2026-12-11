@@ -19,6 +19,8 @@ export interface RoomPulseItem {
   stale?: boolean;
   /** 没有证据的 high，已从 highSeverityCount 中剔除 */
   unevidencedHighCount?: number;
+  /** 纳入规划台的 source_key：挂在 finding 集合的稳定身份上，重算不丢办结（G-F1） */
+  agendaKey?: string | null;
 }
 
 /** 与 api rooms/pulse.ts STALE_DAYS 一致 */
@@ -52,10 +54,16 @@ export async function fetchRoomsPulse(signal?: AbortSignal): Promise<RoomsPulse>
   return res.json();
 }
 
-export function agendaState(pulse: RoomsPulse, rowId: string | null) {
-  const key = `manual:${rowId}`;
-  if (pulse.doneSourceKeys?.includes(key)) return 'done';
-  if (pulse.savedSourceKeys.includes(key)) return 'saved';
+/** 判断收口要查的键：当前 agendaKey + G-F1 之前按结果行 id 写入的旧键（与 api roomAgendaKeys 一致） */
+export function agendaKeysOf(item: Pick<RoomPulseItem, 'agendaKey' | 'rowId'>): string[] {
+  const legacy = item.rowId ? 'manual:' + item.rowId : null;
+  return [item.agendaKey, legacy].filter((k, i, a): k is string => Boolean(k) && a.indexOf(k) === i);
+}
+
+export function agendaState(pulse: RoomsPulse, item: Pick<RoomPulseItem, 'agendaKey' | 'rowId'>) {
+  const keys = agendaKeysOf(item);
+  if (keys.some(k => pulse.doneSourceKeys?.includes(k))) return 'done';
+  if (keys.some(k => pulse.savedSourceKeys.includes(k))) return 'saved';
   return 'idle';
 }
 

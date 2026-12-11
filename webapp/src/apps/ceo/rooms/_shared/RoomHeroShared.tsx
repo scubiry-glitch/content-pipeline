@@ -14,13 +14,14 @@ export function AgendaButton({ item, state, onSaved }: {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(false);
-  if (!item.rowId || !item.headline) return null;
+  if (!item.agendaKey || !item.headline) return null;
+  const agendaKey = item.agendaKey;
   const added = saved || state === 'saved';
   async function save() {
     setSaving(true);
     setError(false);
     try {
-      await ceoPlanningApi.saveItem(`manual:${item.rowId}`, {
+      await ceoPlanningApi.saveItem(agendaKey, {
         state: 'planned',
         title: `【${findRoomBySlug(item.room)?.label}·${item.featureName}】${item.headline}`.slice(0, 280),
         nextStep: item.topQuestion?.slice(0, 480) || undefined,
@@ -57,7 +58,7 @@ export function RoomAgendaAction({ slug, generatedAt }: { slug: PrismRoom['slug'
   if (error) return <button type="button" onClick={() => setAttempt(n => n + 1)}>重试读取议程</button>;
   if (!item || !pulse) return null;
   if (item.generatedAt !== generatedAt) return <small>已有更新，刷新页面可查看最新分析。</small>;
-  return <AgendaButton key={item.rowId} item={item} state={agendaState(pulse, item.rowId)} />;
+  return <AgendaButton key={item.agendaKey ?? item.rowId} item={item} state={agendaState(pulse, item)} />;
 }
 
 export function HeroQuestions({ questions }: { questions: Array<{ q: string }> }) {

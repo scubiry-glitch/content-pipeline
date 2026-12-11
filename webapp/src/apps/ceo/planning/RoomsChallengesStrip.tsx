@@ -13,6 +13,8 @@ interface RoomPulseItem {
   topQuestion: string | null;
   findingCount: number;
   highSeverityCount: number;
+  /** 纳入规划台的 source_key（G-F1：挂在 finding 集合身份上） */
+  agendaKey?: string | null;
 }
 
 const ROOM_META: Record<string, { label: string; icon: string; tone: string }> = {
@@ -56,8 +58,8 @@ export function RoomsChallengesStrip({
   const agendaByKey = new Map(agenda.map((a) => [a.sourceKey, a]));
 
   const addToAgenda = async (item: RoomPulseItem) => {
-    if (!item.rowId || !item.headline) return;
-    const key = `manual:${item.rowId}`;
+    if (!item.agendaKey || !item.headline) return;
+    const key = item.agendaKey;
     const meta = ROOM_META[item.room] ?? { label: item.room, icon: '•', tone: '#D9B88E' };
     setBusyKey(key);
     try {
@@ -102,8 +104,9 @@ export function RoomsChallengesStrip({
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: 10 }}>
           {rooms.map((r) => {
             const meta = ROOM_META[r.room] ?? { label: r.room, icon: '•', tone: '#D9B88E' };
-            const key = r.rowId ? `manual:${r.rowId}` : '';
-            const existing = key ? agendaByKey.get(key) : undefined;
+            const key = r.agendaKey ?? '';
+            // 兼容 G-F1 之前按结果行 id 写入的旧键
+            const existing = (key ? agendaByKey.get(key) : undefined) ?? (r.rowId ? agendaByKey.get('manual:' + r.rowId) : undefined);
             const isDone = existing?.state === 'done';
             const inAgenda = !!existing;
             return (
@@ -145,7 +148,7 @@ export function RoomsChallengesStrip({
                     </div>
                   )}
                 </div>
-                {canSave && r.rowId && (
+                {canSave && r.agendaKey && (
                   <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                     <button
                       type="button"

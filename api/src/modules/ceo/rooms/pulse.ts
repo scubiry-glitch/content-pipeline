@@ -4,6 +4,7 @@
 import type { DatabaseAdapter } from '../types.js';
 import type { RoomId } from './freshness.js';
 import { planningPeriod } from '../planning/calendar.js';
+import { payloadFindings, roomFindingsKey } from '../shared/findingKey.js';
 
 export const FLAGSHIP_ROOM_SPECS: ReadonlyArray<{
   room: RoomId;
@@ -40,6 +41,11 @@ export interface RoomPulseItem {
   prismScore: number | null;
   /** 结果表查询失败（区别于"尚未生成"：rowId 为空且 loadFailed=false 才是真的没有） */
   loadFailed: boolean;
+  /**
+   * 纳入规划台时的 source_key。挂在本次 finding 集合的稳定身份上（G-F1），
+   * 重算换了 rowId 但 finding 集合不变，办结仍有效。没有 finding 时回退 manual:<rowId>。
+   */
+  agendaKey: string | null;
 }
 
 /** 房间之外的数据源读取失败：六棱镜分 / 规划台议程（办结状态）/ 运行记录（待补资料提示） */
@@ -61,12 +67,15 @@ export interface RoomsPulseResult {
 }
 
 /**
- * 房间结论进入规划台时的 source_key。
- * 前端 AgendaButton（rooms/_shared/RoomHeroShared.tsx）与 RoomsChallengesStrip 写入的就是这个格式；
- * 飞书晨间卡曾按 `room.<room>:<rowId>` 判办结，全仓库没有写入方，办结过的房间照推（审计 §12 H-2）。
+ * 判断房间是否已在规划台收口时要查的 source_key：当前 agendaKey，加上旧格式 manual:<rowId>
+ * （G-F1 之前前端按结果行 id 写入，已有的办结记录继续有效）。
+ * 飞书晨间卡曾按 `room.<room>:<rowId>` 判办结，全仓库没有写入方（审计 §12 H-2）。
  */
-export function roomAgendaKey(rowId: string): string {
-  return `manual:${rowId}`;
+export function roomAgendaKeys(item: Pick<RoomPulseItem, 'agendaKey' | 'rowId'>): string[] {
+  const keys: string[] = [];
+  if (item.agendaKey) keys.push(item.agendaKey);
+  if (item.rowId && item.agendaKey !== `manual:${item.rowId}`) keys.push(`manual:${item.rowId}`);
+  return keys;
 }
 
 /**
@@ -80,7 +89,7 @@ export function pickPriorityRoom(
   const done = new Set(pulse.doneSourceKeys ?? []);
   const prism = (i: RoomPulseItem) => (i.prismScore == null ? Number.POSITIVE_INFINITY : i.prismScore);
   const candidates = Object.values(pulse.rooms)
-    .filter((i): i is RoomPulseItem => Boolean(i?.headline && i.rowId && !i.loadFailed && !i.stale && !done.has(roomAgendaKey(i.rowId))))
+    .filter((i): i is RoomPulseItem => Boolean(i?.headline && i.rowId && !i.loadFailed && !i.stale && !roomAgendaKeys(i).some((k) => done.has(k))))
     .sort((a, b) =>
       b.highSeverityCount - a.highSeverityCount
       || prism(a) - prism(b)
@@ -109,11 +118,7 @@ export function extractRoomPulse(
     : typeof firstQ?.question === 'string'
       ? firstQ.question.trim()
       : null;
-  const findings = Array.isArray(p?.findings)
-    ? p.findings
-    : Array.isArray(p?.observations)
-      ? p.observations
-      : [];
+  const findings = payloadFindings(p);
   const highs = findings.filter((f: any) => f?.severity === 'high');
   const highSeverityCount = highs.filter(hasEvidence).length;
   const unevidencedHighCount = highs.length - highSeverityCount;
@@ -143,6 +148,11 @@ export function extractRoomPulse(
     unevidencedHighCount,
     prismScore,
     loadFailed,
+    agendaKey: (() => {
+      const fk = roomFindingsKey(spec.room, findings);
+      if (fk) return `manual:fk.${spec.room}.${fk}`;
+      return row?.id ? `manual:${String(row.id)}` : null;
+    })(),
   };
 }
 

@@ -154,7 +154,7 @@ function RoomCard({ room, pulse, dirty, prismFailed, onSaved }: { room: PrismRoo
           ? <span className="ceo-stale">{ageDays(item.generatedAt) == null ? '更新时间不明' : `已 ${ageDays(item.generatedAt)} 天未更新`}</span>
           : item?.generatedAt && <time dateTime={item.generatedAt}>{new Date(item.generatedAt).toLocaleDateString('zh-CN', {month:'numeric', day:'numeric'})} 更新</time>}
       </div>
-      {item && pulse && <AgendaButton key={item.rowId} item={item} state={agendaState(pulse, item.rowId)} onSaved={onSaved} />}
+      {item && pulse && <AgendaButton key={item.agendaKey ?? item.rowId} item={item} state={agendaState(pulse, item)} onSaved={onSaved} />}
     </div>
   </article>;
 }

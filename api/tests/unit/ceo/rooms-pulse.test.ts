@@ -2,7 +2,7 @@
  * CEO 六房间实时脉冲总览（/api/v1/ceo/rooms/pulse）
  */
 import { describe, it, expect } from 'vitest';
-import { FLAGSHIP_ROOM_SPECS, STALE_DAYS, extractRoomPulse, getRoomsPulse, pickPriorityRoom, roomAgendaKey } from '../../../src/modules/ceo/rooms/pulse.js';
+import { FLAGSHIP_ROOM_SPECS, STALE_DAYS, extractRoomPulse, getRoomsPulse, pickPriorityRoom, roomAgendaKeys } from '../../../src/modules/ceo/rooms/pulse.js';
 import { pickHardestRoomChallenge, roomPulseGridElements } from '../../../src/modules/ceo/planning/feishuPush.js';
 
 describe('rooms/pulse', () => {
@@ -134,7 +134,7 @@ describe('rooms/pulse', () => {
     });
 
     it('按规划台实际写入的 manual:<rowId> 识别已办结', () => {
-      expect(roomAgendaKey('row-tower')).toBe('manual:row-tower');
+      expect(roomAgendaKeys({ agendaKey: null, rowId: 'row-tower' })).toEqual(['manual:row-tower']);
       const p = pulseOf([
         item('tower', { highSeverityCount: 3 }),
         item('compass', { highSeverityCount: 1 }),
