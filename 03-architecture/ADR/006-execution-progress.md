@@ -74,6 +74,9 @@
 | P6.5 监控看板 | ✅ | 4af25d7f | `/kb/runs` 新增「文档归档链路」四段卡片，接口 `GET /api/v1/knowledge/archive/status`，仅超级管理员。见下方「P6.5 结果」 |
 | P6.6 补齐历史缺口 | 🟡 待确认 | (本次提交) | 与 124 按指纹对账：本机多 17 份；124 多 12 份，其中 3 份不该补，9 份在 vm46 上已被删除，等用户决定。见下方「P6.6 对账」 |
 | P6.7 停用旧链路 🧑 | ⏳ | | |
+| P6.8 新会议触发 CEO 房间刷新 | ✅ 待上线 | (本次提交) | `server.ts` 原来给会议模块传进程内 `LocalEventBus`，覆盖了 P0.5 接好的 outbox 总线：`mn.relation.changed` 从没进过 `kernel_outbox`，CEO 的订阅（consumer `ceo`）收不到，`ceo_l4_dirty` 只有 12-07 一次性回填的标记。改为 `createMeetingNotesEventBus()`；新增跨总线单测（含 LocalEventBus 对照） |
+| P6.9 99wiki 六个房间补跑 💰 | ⏳ | | 等 99wiki 转存会议解析完 |
+| P6.10 董事会读知识库非会议材料 🧑 | ⏳ | | 设计待用户确认 |
 
 ## 租户隔离线
 
@@ -108,6 +111,7 @@
 - 2026-12-07 P1.6 ✅ Stage 5 叙述容错解析 + 模板兜底（10 种畸形输出全通过）；`wikiFrontmatter` + `writeFileAtomic` 迁入 `api/src/kernel/wiki/`，跨模块内部 import 白名单进一步收紧至 10 处（32/32 全绿）。
 - 2026-12-07 P1.7 ✅ 新增 `/api/v1` 独立契约路由 + OpenAPI 快照测试 + `Authorization: Bearer` 认证 + `CORS_ALLOWED_ORIGINS` 白名单 + `webapp` `VITE_API_BASE` 透传（8/8 全绿，含模拟跨域主链路冒烟）。
 - 2026-12-07 P1.8 ✅ 将 4 个旧引擎文件物理隔离至 `runs/legacy/`（原路径保留 re-export），静态契约新增规则 4 禁止 `runs/staged/**` 与 `kernel/**` 引用 legacy；全量回归 **120 文件 / 1073 用例全绿**。Phase 1 自动项全部收口，暂停于 `P1.9 🧑💰` 试点与 Phase 1 出口验收。
+- 2026-12-11 P6.8 ✅（待上线）查 99wiki 董事会页全空时发现 CEO 房间不随新会议刷新。根因是 `server.ts` 的共享总线用了进程内 `LocalEventBus`，P0.5 的 outbox 接线在运行时被覆盖；会议模块的 L3 传播（同进程订阅）不受影响，只有 CEO 收不到。修复后 `mn.relation.changed` / `meeting.analyzed` 经 `kernel_outbox` 投递，会议模块与 CEO 按各自 consumer 消费。新增 `tests/unit/ceo/ceo-l4-cross-bus.test.ts`（3 例）。全量 api 单测 2065 过 / 1 失败（`frozen-legacy` 的 `knowledgeSchema.ts 561 → 580`，main 上已有）；`tsc` 在 `meeting-notes/ingest/routes.ts:732` 有 1 个错误，来自 main 上的 c83346d0，非本次改动。注意：`meeting.analyzed` 目前没有消费者，会像 `doc.ingested` 一样在 outbox 里积 pending。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 
