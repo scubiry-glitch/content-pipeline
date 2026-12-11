@@ -35,7 +35,8 @@ const PEACH = '#FFB89A';
 const GOLD = '#D4A84B';
 const MUTED = 'rgba(245,217,217,0.6)';
 
-export function Premortem() {
+/** headlineAbove：结论与纳入议程已在房间顶部横条显示（P6.11 图优先），这里不再重复 */
+export function Premortem({ headlineAbove = false }: { headlineAbove?: boolean } = {}) {
   const navigate = useNavigate();
   const [audit, setAudit] = useState<Audit | null>(null);
   const findingStates = useFindingStates('war-room');
@@ -68,14 +69,14 @@ export function Premortem() {
 
   return (
     <div style={{ color: INK }}>
-      {audit.headline && (
+      {audit.headline && !headlineAbove && (
         <p style={{ fontFamily: 'var(--serif)', fontSize: 21, lineHeight: 1.38, margin: '0 0 16px', fontWeight: 600, color: '#FFF0F0' }}>
           {audit.headline}
         </p>
       )}
 
       <div className="ceo-hero-actions">
-        {audit.headline && <RoomAgendaAction slug="war-room" generatedAt={audit.generatedAt} />}
+        {audit.headline && !headlineAbove && <RoomAgendaAction slug="war-room" generatedAt={audit.generatedAt} />}
         {rerunBtn}
       </div>
       <HeroQuestions questions={audit.questions} />

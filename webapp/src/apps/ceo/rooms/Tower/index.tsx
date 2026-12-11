@@ -1,4 +1,4 @@
-import { RoomDetails } from '../_shared/RoomHeroShared';
+import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 // Tower 房间 · 协调 主壳
 // 6 个 block (深绿色主题)
 // 来源: 07-archive/会议纪要 (20260501)/tower.html
@@ -179,26 +179,28 @@ export function Tower() {
           margin: '0 auto',
         }}
       >
-        <Block num="⓪ delay shape" title="拖延的形状 · 逾期不是随机的" meta="根据承诺账本 · 承诺变化时更新（7 天内最多一次）" spanFull>
-          <DelayShape />
+        {/* P6.11 图优先：结论横条 → 节奏脉搏（+透支预警）→ 拖延的形状详情 */}
+        <RoomHeadlineStrip slug="tower" detailsId="delay-shape" />
+
+        <Block num={`${mark.pulse} rhythm pulse`} title="节奏脉搏 · 这周对吗" meta="滚动 8 周" spanFull={!mark.deficit}>
+          <RhythmPulse />
         </Block>
 
-        <RoomDetails label="承诺看板与团队节奏">
+        {mark.deficit && (
+          <Block num={`${mark.deficit} deficit alert`} title="透支预警 · 个人精力预算" meta="本周 · 估算（未接日历）">
+            <DeficitAlert />
+          </Block>
+        )}
+
+        <Block num="⓪ delay shape" title="拖延的形状 · 逾期不是随机的" meta="根据承诺账本 · 承诺变化时更新（7 天内最多一次）" id="delay-shape" spanFull>
+          <DelayShape headlineAbove />
+        </Block>
+
+        <RoomDetails label="承诺看板与节奏视图">
           <Block num={`${mark.kanban} commitment kanban`} title="承诺看板 · 谁欠谁什么" meta="默认近 60 天活跃 · 支持就地办结/排期/作废" spanFull>
             <PlanningTriageLink />
             <CommitmentKanban onChanged={loadTower} />
           </Block>
-
-
-          <Block num={`${mark.pulse} rhythm pulse`} title="节奏脉搏 · 这周对吗" meta="滚动 8 周">
-            <RhythmPulse />
-          </Block>
-
-          {mark.deficit && (
-            <Block num={`${mark.deficit} deficit alert`} title="透支预警 · 个人精力预算" meta="本周 · 估算（未接日历）">
-              <DeficitAlert />
-            </Block>
-          )}
 
           <Block num={`${mark.rhythms} rhythms`} title="节奏视图" meta={showTime ? '团队 / 个人 双 tab' : '团队'} spanFull>
             <RhythmsTabs showPersonal={showTime} />
@@ -214,12 +216,15 @@ interface BlockProps {
   title: string;
   meta?: string;
   spanFull?: boolean;
+  /** 锚点（结论横条「看审查 ↓」跳转用） */
+  id?: string;
   children: React.ReactNode;
 }
 
-function Block({ num, title, meta, spanFull, children }: BlockProps) {
+function Block({ num, title, meta, spanFull, children, id }: BlockProps) {
   return (
     <section
+      id={id}
       className="ceo-room-block"
       style={{
         background: 'rgba(0,0,0,0.25)',

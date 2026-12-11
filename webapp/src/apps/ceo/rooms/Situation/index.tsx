@@ -1,4 +1,4 @@
-import { RoomDetails } from '../_shared/RoomHeroShared';
+import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 // Situation 房间 · 各方 主壳 (navy + amber 主题)
 // 来源: 07-archive/会议纪要 (20260501)/situation.html
 
@@ -219,14 +219,18 @@ export function Situation() {
           margin: '0 auto',
         }}
       >
-        <Block num="⓪ blindspot radar" title="盲区雷达 · 外面有资料，会上没在看" meta="对照研报与近期会议 · 输入变化时更新（7 天内最多一次）" spanFull>
-          <BlindspotRadar />
+        {/* P6.11 图优先：结论横条 → 利益相关方热力图 → 盲区雷达详情 */}
+        <RoomHeadlineStrip slug="situation" detailsId="blindspot-radar" />
+
+        <Block num="① stakeholder heat" title="利益相关方热力图 · 谁在升温" meta="根据会议与外部资料更新" spanFull>
+          <StakeholderHeatmap onChanged={loadSituation} />
         </Block>
 
-        <RoomDetails label="相关方、外部信号与视野变化">
-          <Block num="① stakeholder heat" title="利益相关方热力图 · 谁在升温" meta="根据会议与外部资料更新" spanFull>
-            <StakeholderHeatmap onChanged={loadSituation} />
-          </Block>
+        <Block num="⓪ blindspot radar" title="盲区雷达 · 外面有资料，会上没在看" meta="对照研报与近期会议 · 输入变化时更新（7 天内最多一次）" id="blindspot-radar" spanFull>
+          <BlindspotRadar headlineAbove />
+        </Block>
+
+        <RoomDetails label="外部信号与视野变化">
 
           <Block num="② signal wall" title="外部信号墙" meta={`会议外部信号 + 知识库研报 · ${dash ? dash.signalCount ?? 0 : '—'} 条`}>
             <SignalWall />
@@ -300,12 +304,15 @@ interface BlockProps {
   title: string;
   meta?: string;
   spanFull?: boolean;
+  /** 锚点（结论横条「看审查 ↓」跳转用） */
+  id?: string;
   children: React.ReactNode;
 }
 
-function Block({ num, title, meta, spanFull, children }: BlockProps) {
+function Block({ num, title, meta, spanFull, children, id }: BlockProps) {
   return (
     <section
+      id={id}
       className="ceo-room-block"
       style={{
         background: 'rgba(0,0,0,0.25)',
