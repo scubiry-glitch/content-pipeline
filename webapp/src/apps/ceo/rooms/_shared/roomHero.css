@@ -64,3 +64,15 @@
 @media (max-width: 600px) {
   .balcony-main section[aria-label="每周反思提示"] { text-align: left; }
 }
+
+/* P6.16 阳台清净：依据折叠 + 本周事实提示 */
+.balcony-basis { margin-top: 6px; font-size: 12px; color: rgba(232,220,196,0.6); }
+.balcony-basis > summary { cursor: pointer; text-align: center; list-style: none; letter-spacing: 0.08em; padding: 6px 0; }
+.balcony-basis > summary::-webkit-details-marker { display: none; }
+.balcony-basis > summary::before { content: '▸ '; }
+.balcony-basis[open] > summary::before { content: '▾ '; }
+.balcony-weekly-prompts { text-align: left; padding: 12px 16px; border: 1px solid rgba(217,184,142,0.14); border-radius: 6px; background: rgba(217,184,142,0.025); }
+.balcony-weekly-prompts h3 { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: #D9B88E; letter-spacing: 0.12em; }
+.balcony-weekly-prompts article { font-size: 12.5px; line-height: 1.6; color: rgba(232,220,196,0.8); }
+.balcony-weekly-prompts article strong { display: block; font-weight: 500; color: #E8DCC4; margin-bottom: 4px; }
+.balcony-weekly-prompts article p { margin: 0 0 6px; }

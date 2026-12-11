@@ -394,28 +394,35 @@ export async function getSilenceSignals(
   const days = filter.days ?? 30;
   const wsId = filter.workspaceId ?? null;
   try {
+    // P6.16：阳台是个人反思空间，只列「我」的异常沉默（别人的沉默属于团队房间）；未绑定「我是谁」时不列
+    const identity = await getCeoIdentity(deps.db, wsId);
+    if (!identity.selfPersonId) return { items: [] };
     const r = await deps.db.query(
-      `SELECT s.id::text, s.meeting_id::text, s.person_id::text,
+      `SELECT DISTINCT ON (s.meeting_id) s.id::text, s.meeting_id::text, s.person_id::text,
               s.topic_id, s.state, s.anomaly_score, s.computed_at,
-              p.canonical_name AS person_name
+              p.canonical_name AS person_name,
+              m.title AS meeting_title, m.meeting_date::date::text AS meeting_day
          FROM mn_silence_signals s
          LEFT JOIN mn_people p ON p.id = s.person_id
+         LEFT JOIN v_mn_meeting m ON m.id::text = s.meeting_id::text
         WHERE s.state = 'abnormal_silence'
           AND s.computed_at > NOW() - ($1::int * INTERVAL '1 day')
           AND ${wsFilterClause(2, 's.workspace_id')}
-        ORDER BY s.anomaly_score DESC
-        LIMIT 5`,
-      [days, wsId],
+          AND s.person_id::text = $3
+        ORDER BY s.meeting_id, s.anomaly_score DESC`,
+      [days, wsId, identity.selfPersonId],
     );
+    r.rows.sort((a, b) => Number(b.anomaly_score ?? 0) - Number(a.anomaly_score ?? 0));
+    r.rows.splice(5);
     return {
       items: r.rows.map((row) => ({
         id: String(row.id),
-        date: row.computed_at ? String(row.computed_at).slice(0, 10) : null,
+        date: row.meeting_day ?? (row.computed_at ? String(row.computed_at).slice(0, 10) : null),
         person_name: row.person_name ?? '匿名',
         person_id: row.person_id ?? null,
         duration_sec: 0,
-        context: `主题 ${row.topic_id ?? '—'} · anomaly=${Number(row.anomaly_score ?? 0).toFixed(2)}`,
-        is_long: Number(row.anomaly_score ?? 0) >= 0.8,
+        context: `${row.meeting_title ? `「${String(row.meeting_title).slice(0, 40)}」` : '会议'}${row.topic_id ? ` · 话题 ${String(row.topic_id).slice(0, 40)}` : ''} · 异常分 ${Math.round(Number(row.anomaly_score ?? 0))}`,
+        is_long: Number(row.anomaly_score ?? 0) >= 80,
         tag: '异常沉默',
         linked_meeting_id: row.meeting_id ?? null,
       })),

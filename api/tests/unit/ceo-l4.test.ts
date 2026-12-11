@@ -122,9 +122,10 @@ describe('renderL3Context', () => {
     expect(promises).toContain('[MD01]');
     expect(promises).toContain('待复核');
     expect(promises).toContain('退出窗口何时确认');
-    const balcony = renderL3Context(ctx, 'balcony-prompt');
-    expect(balcony).toContain('陈汀');
-    expect(balcony).not.toContain('[MD01]');
+    const formation = renderL3Context(ctx, 'war-room-formation');
+    expect(formation).toContain('陈汀');
+    // P6.16：阳台反思不再拿守约率评判人
+    expect(renderL3Context(ctx, 'balcony-prompt')).toBe('');
     expect(renderL3Context(ctx, 'unknown-axis')).toBe('');
     // 每个 CEO 命名生成项都配置了 L3 片段
     for (const axis of ['compass-stars', 'compass-echo', 'boardroom-concerns', 'situation-signal', 'war-room-formation', 'ceo-decisions-capture']) {

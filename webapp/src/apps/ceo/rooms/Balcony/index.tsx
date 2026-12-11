@@ -266,6 +266,135 @@ export function Balcony() {
       ? `从近 ${audit.windowDays} 天你发言的 ${audit.totals.meetingsSpoken} 场会议里抽出的三个问题`
       : '从近期会议与反思轨迹里抽出的三个问题';
 
+  // 反思输入框（提问 → 反思 → 可选转成自我承诺送进规划台）
+  const composerNode = composerOpen ? (
+          <div
+            style={{
+              marginTop: 22,
+              padding: '18px 20px',
+              background: 'rgba(217,184,142,0.06)',
+              border: '1px solid rgba(217,184,142,0.35)',
+              borderRadius: 8,
+              textAlign: 'left',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+
+            {questionsList.length === 0 && (
+              <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 14, color: 'rgba(232,220,196,0.82)' }}>
+                {activeQuestionText}
+              </div>
+            )}
+
+            <textarea
+              value={answerText}
+              onChange={(e) => setAnswerText(e.target.value)}
+              rows={3}
+              placeholder="用一句话记下你的真实想法（下周的问题会承接这条回答）…"
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '10px 12px',
+                borderRadius: 6,
+                border: '1px solid rgba(217,184,142,0.3)',
+                background: 'rgba(10,9,18,0.8)',
+                color: '#E8DCC4',
+                fontSize: 13.5,
+                lineHeight: 1.6,
+                resize: 'vertical',
+              }}
+            />
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+              <span style={{ fontSize: 11.5, color: 'rgba(232,220,196,0.6)' }}>此刻状态：</span>
+              {MOOD_OPTIONS.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  onClick={() => setMood(m.value)}
+                  style={{
+                    padding: '3px 10px',
+                    borderRadius: 99,
+                    border: `1px solid ${mood === m.value ? '#D9B88E' : 'rgba(217,184,142,0.22)'}`,
+                    background: mood === m.value ? 'rgba(217,184,142,0.2)' : 'transparent',
+                    color: mood === m.value ? '#D9B88E' : 'rgba(232,220,196,0.68)',
+                    fontSize: 11.5,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#E8DCC4', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={promoteToAgenda}
+                onChange={(e) => setPromoteToAgenda(e.target.checked)}
+              />
+              <span>同时转成一条自我承诺，送进规划台本周议程（下周检查兑现情况）</span>
+            </label>
+
+            {promoteToAgenda && (
+              <input
+                type="text"
+                value={commitmentTitle}
+                onChange={(e) => setCommitmentTitle(e.target.value)}
+                placeholder="自我承诺标题（留空则直接用上面的反思内容）"
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '8px 11px',
+                  borderRadius: 6,
+                  border: '1px solid rgba(217,184,142,0.3)',
+                  background: 'rgba(10,9,18,0.8)',
+                  color: '#E8DCC4',
+                  fontSize: 13,
+                }}
+              />
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setComposerOpen(false)}
+                style={{
+                  padding: '7px 14px',
+                  border: '1px solid rgba(232,220,196,0.28)',
+                  background: 'transparent',
+                  color: 'rgba(232,220,196,0.7)',
+                  fontSize: 12.5,
+                  borderRadius: 4,
+                  cursor: 'pointer',
+                }}
+              >
+                收起
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveReflection()}
+                style={{
+                  padding: '7px 18px',
+                  border: '1px solid #D9B88E',
+                  background: 'rgba(217,184,142,0.18)',
+                  color: '#E8DCC4',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  borderRadius: 4,
+                  cursor: saving ? 'default' : 'pointer',
+                }}
+              >
+                {saving ? '保存中…' : promoteToAgenda ? '保存反思并送入规划台' : '保存本周反思'}
+              </button>
+            </div>
+          </div>
+  ) : null;
+
   return (
     <div
       style={{
@@ -489,11 +618,12 @@ export function Balcony() {
           </div>
         )}
 
-        <WeeklyReflectionPrompts />
         <ThreeQuestions
           onAuditLoaded={setAudit}
           selectedIndex={composerOpen ? selectedQuestionIdx : null}
-          onSelectQuestion={(idx) => handleOpenComposer(idx)}
+          onSelectQuestion={(idx) => (composerOpen && selectedQuestionIdx === idx ? setComposerOpen(false) : handleOpenComposer(idx))}
+          composer={composerNode}
+          basisExtra={<WeeklyReflectionPrompts />}
         />
 
         {/* 本周已记录的反思卡片 */}
@@ -579,153 +709,8 @@ export function Balcony() {
           </div>
         )}
 
-        {/* 反思输入框（提问 → 反思 → 可选转成自我承诺送进规划台） */}
-        {composerOpen && (
-          <div
-            style={{
-              marginTop: 22,
-              padding: '18px 20px',
-              background: 'rgba(217,184,142,0.06)',
-              border: '1px solid rgba(217,184,142,0.35)',
-              borderRadius: 8,
-              textAlign: 'left',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
-            }}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: '#D9B88E' }}>挑一个问题回应：</span>
-              {questionsList.map((q, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setSelectedQuestionIdx(idx)}
-                  style={{
-                    padding: '3px 9px',
-                    borderRadius: 99,
-                    border: `1px solid ${selectedQuestionIdx === idx ? '#D9B88E' : 'rgba(217,184,142,0.28)'}`,
-                    background: selectedQuestionIdx === idx ? 'rgba(217,184,142,0.2)' : 'transparent',
-                    color: '#E8DCC4',
-                    fontSize: 11.5,
-                    cursor: 'pointer',
-                  }}
-                >
-                  0{idx + 1} · {q.label}
-                </button>
-              ))}
-            </div>
-
-            <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 14, color: 'rgba(232,220,196,0.82)' }}>
-              {activeQuestionText}
-            </div>
-
-            <textarea
-              value={answerText}
-              onChange={(e) => setAnswerText(e.target.value)}
-              rows={3}
-              placeholder="用一句话记下你的真实想法（下周的问题会承接这条回答）…"
-              style={{
-                width: '100%',
-                boxSizing: 'border-box',
-                padding: '10px 12px',
-                borderRadius: 6,
-                border: '1px solid rgba(217,184,142,0.3)',
-                background: 'rgba(10,9,18,0.8)',
-                color: '#E8DCC4',
-                fontSize: 13.5,
-                lineHeight: 1.6,
-                resize: 'vertical',
-              }}
-            />
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-              <span style={{ fontSize: 11.5, color: 'rgba(232,220,196,0.6)' }}>此刻状态：</span>
-              {MOOD_OPTIONS.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  onClick={() => setMood(m.value)}
-                  style={{
-                    padding: '3px 10px',
-                    borderRadius: 99,
-                    border: `1px solid ${mood === m.value ? '#D9B88E' : 'rgba(217,184,142,0.22)'}`,
-                    background: mood === m.value ? 'rgba(217,184,142,0.2)' : 'transparent',
-                    color: mood === m.value ? '#D9B88E' : 'rgba(232,220,196,0.68)',
-                    fontSize: 11.5,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#E8DCC4', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={promoteToAgenda}
-                onChange={(e) => setPromoteToAgenda(e.target.checked)}
-              />
-              <span>同时转成一条自我承诺，送进规划台本周议程（下周检查兑现情况）</span>
-            </label>
-
-            {promoteToAgenda && (
-              <input
-                type="text"
-                value={commitmentTitle}
-                onChange={(e) => setCommitmentTitle(e.target.value)}
-                placeholder="自我承诺标题（留空则直接用上面的反思内容）"
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  padding: '8px 11px',
-                  borderRadius: 6,
-                  border: '1px solid rgba(217,184,142,0.3)',
-                  background: 'rgba(10,9,18,0.8)',
-                  color: '#E8DCC4',
-                  fontSize: 13,
-                }}
-              />
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => setComposerOpen(false)}
-                style={{
-                  padding: '7px 14px',
-                  border: '1px solid rgba(232,220,196,0.28)',
-                  background: 'transparent',
-                  color: 'rgba(232,220,196,0.7)',
-                  fontSize: 12.5,
-                  borderRadius: 4,
-                  cursor: 'pointer',
-                }}
-              >
-                收起
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSaveReflection()}
-                style={{
-                  padding: '7px 18px',
-                  border: '1px solid #D9B88E',
-                  background: 'rgba(217,184,142,0.18)',
-                  color: '#E8DCC4',
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  borderRadius: 4,
-                  cursor: saving ? 'default' : 'pointer',
-                }}
-              >
-                {saving ? '保存中…' : promoteToAgenda ? '保存反思并送入规划台' : '保存本周反思'}
-              </button>
-            </div>
-          </div>
-        )}
+        {/* P6.16：有三个问题时回答框就地展开在所选问题下；没有问题时才在这里出现 */}
+        {composerOpen && questionsList.length === 0 && composerNode}
 
         <div style={{ marginTop: 32, display: 'flex', justifyContent: 'center', gap: 12 }}>
           <button
@@ -782,7 +767,7 @@ export function Balcony() {
             {visiblePanels([
               { key: 'roi', title: '时间 ROI · 估算', time: true, en: 'time roi', node: <RoiGauge roiTrend={drawer.roiTrend} /> },
               { key: 'rhythm', title: '往周反思轨迹', en: 'reflections', node: <BalconyRhythm rhythm={drawer.rhythm} /> },
-              { key: 'silence', title: '沉默 vs 发言', en: 'silence ratio', node: <SilenceRow silence={drawer.silence} /> },
+              { key: 'silence', title: '我的异常沉默', en: 'my silences', node: <SilenceRow silence={drawer.silence} /> },
               { key: 'self', title: '自我承诺 vs 兑现', en: 'self promises', node: <SelfPromiseList selfPromises={drawer.selfPromises} /> },
             ], showTimePanels).map((p) => (
               <DBlock key={p.key} num={`${p.mark} ${p.en}`} title={p.title}>

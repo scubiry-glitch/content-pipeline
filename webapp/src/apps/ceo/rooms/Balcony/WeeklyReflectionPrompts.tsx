@@ -16,7 +16,8 @@ export function WeeklyReflectionPrompts() {
     } catch { setError(true); }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  return <section aria-label="每周反思提示"><h3>每周反思提示</h3>
+  // P6.16：放在阳台「依据」折叠里，作为本周事实提示，不再占首屏
+  return <section aria-label="每周反思提示" className="balcony-weekly-prompts"><h3>本周事实提示</h3>
     {error && <p role="alert">读取失败。 <button onClick={load}>重试</button></p>}
     {rows.map(r => <article key={r.id}><strong>{r.question}</strong><p>{r.prompt || r.run_message || '提示依据当周的会议、决策和承诺生成。'}</p>
       {r.run_id ? <RunProgressPanel key={r.run_id} runId={r.run_id} onCompleted={load} /> :
