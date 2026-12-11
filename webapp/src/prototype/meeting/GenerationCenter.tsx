@@ -1,3 +1,4 @@
+import { ArchiveOverview } from './ArchiveOverview';
 // GenerationCenter — 生成中心
 // 原型来源：/tmp/mn-proto/axis-regenerate.jsx GenerationCenter
 
@@ -1492,8 +1493,8 @@ function WikiView() {
 
 export function GenerationCenter() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tabFromUrl = (searchParams.get('tab') as 'queue' | 'versions' | 'schedule' | 'wiki' | null) ?? 'queue';
-  const [tab, setTab] = useState<'queue' | 'versions' | 'schedule' | 'wiki'>(tabFromUrl);
+  const tabFromUrl = (searchParams.get('tab') as 'queue' | 'versions' | 'schedule' | 'wiki' | 'archive' | null) ?? 'queue';
+  const [tab, setTab] = useState<'queue' | 'versions' | 'schedule' | 'wiki' | 'archive'>(tabFromUrl);
   useEffect(() => {
     if (tab !== tabFromUrl) {
       setSearchParams((prev) => {
@@ -1524,6 +1525,7 @@ export function GenerationCenter() {
             { id: 'versions' as const, label: '历史版本 · Versions', count: MOCK_VERSIONS.length },
             { id: 'schedule' as const, label: '定时 · Schedule',     count: MOCK_SCHEDULES.filter(s => s.on).length },
             { id: 'wiki' as const,     label: 'Wiki · Claude CLI',  count: 0 },
+            { id: 'archive' as const, label: '原件流转', count: 0 },
           ].map(t => {
             const active = t.id === tab;
             return (
@@ -1535,7 +1537,7 @@ export function GenerationCenter() {
                 display: 'flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap', flexShrink: 0,
               }}>
                 {t.label}
-                <MonoMeta style={{ fontSize: 9.5 }}>{t.count}</MonoMeta>
+                {t.id !== 'archive' && <MonoMeta style={{ fontSize: 9.5 }}>{t.count}</MonoMeta>}
               </button>
             );
           })}
@@ -1546,6 +1548,7 @@ export function GenerationCenter() {
         {tab === 'versions' && <VersionsView />}
         {tab === 'schedule' && <ScheduleView />}
         {tab === 'wiki'     && <WikiView />}
+        {tab === 'archive'  && <ArchiveOverview />}
       </div>
     </div>
   );

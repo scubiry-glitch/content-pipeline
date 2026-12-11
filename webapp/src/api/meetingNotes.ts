@@ -1,3 +1,4 @@
+import type { MeetingArchiveStatus } from '../prototype/meeting/ArchiveOverview';
 // Meeting Notes API client — 薄封装 fetch 调用 /api/v1/meeting-notes/*
 // 样式与既有 api/contentLibrary 类（实为直接 fetch）一致
 
@@ -181,6 +182,7 @@ export interface ScopeSuggestion extends SuggestionChoice {
 }
 
 export const meetingNotesApi = {
+  archiveStatus: () => jget<MeetingArchiveStatus>('/archive/status'),
   scopeCandidates: (signal: AbortSignal) => jget<{ items: {id: string; name: string; kind: 'project'|'client'; parentId: string|null; meetings: string[]}[] }>('/scope-candidates', signal),
   decideCandidate: (id: string, action: string, scopeId?: string) =>
     jpost(`/scope-candidates/${id}/decide`, {action, scopeId}),
