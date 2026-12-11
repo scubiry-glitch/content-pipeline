@@ -123,6 +123,27 @@ describe('runStagedMode · Stage 0', () => {
     expect(ins[0].params).not.toContain('编造的承诺');
   });
 
+  it('Stage 1 有段模型调用失败（限流 / 超时）：run 失败、不落库，保留上次结果', async () => {
+    const sqls: Array<{ sql: string; params: any[] }> = [];
+    const content = `张三：${'甲'.repeat(15000)}\n李四：${'乙'.repeat(15000)}`;
+    const query = vi.fn(async (sql: string, params: any[] = []) => {
+      sqls.push({ sql, params });
+      if (/FROM assets/i.test(sql) && !/content_entities/.test(sql)) {
+        return { rows: [{ id: M, title: '周会', content, metadata: {}, workspace_id: 'ws-1' }] };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    vi.spyOn(PersonRoster, 'build').mockRejectedValue(new Error('no roster'));
+    const deps = baseDeps(query);
+    deps.llm.completeWithSystem = vi.fn(async (_sys: string, user: string) => {
+      if (user.includes('乙乙乙')) throw new Error('request timeout');
+      return JSON.stringify({ commitments: [{ localId: 'C1', text: '跟进', owner: { name: '张三', refId: null }, anchorTurns: [1] }] });
+    });
+    await expect(stagedRunner.runStagedMode(deps, { runId: 'run-x', meetingId: M, writeStep: async () => {} }))
+      .rejects.toThrow(/段模型调用失败，本次不落库/);
+    expect(sqls.some((x) => /INSERT INTO mn_(commitments|decisions|claims|agenda_items)/.test(x.sql))).toBe(false);
+  });
+
   it('Stage 2：落库后召回历史候选并判定，L2 边写入 mn_relations；Stage 2 出错不让 run 失败', async () => {
     const sqls: Array<{ sql: string; params: any[] }> = [];
     let failPool = false;

@@ -447,6 +447,8 @@ export interface Stage1Result {
     segments: number;
     calls: number;
     failedSegments: number;
+    /** 其中最后一次失败是模型调用报错（限流 / 超时等），不是输出格式坏 */
+    callFailedSegments: number;
     nodes: number;
     relations: number;
     agendaItems: number;
@@ -470,12 +472,14 @@ export async function runStage1(
   const errors: string[] = [];
   let calls = 0;
   let failed = 0;
+  let callFailed = 0;
   let thinRetries = 0;
 
   async function runSegment(i: number): Promise<void> {
     const user = buildSkeletonUserPrompt({ title: args.title, stage0: args.stage0, segmentIndex: i });
     const segChars = args.stage0.segments[i]?.text?.length ?? 0;
     let lastErr = '';
+    let lastWasCall = false;
     let thin: { skeleton: Skeleton; issues: string[]; nodes: number } | null = null;
     for (const temperature of [0.1, 0.3]) {
       calls += 1;
@@ -500,8 +504,10 @@ export async function runStage1(
           return;
         }
         lastErr = `seg${i + 1}: ${parsed.issues.join('; ')}`;
+        lastWasCall = false;
       } catch (e) {
         lastErr = `seg${i + 1}: LLM 调用失败 ${(e as Error).message}`;
+        lastWasCall = true;
         // 限流时立刻重试也会被拒：等一会儿再试（并发跑多场会时出现过两次都 429）
         if (temperature === 0.1 && isRateLimitError(e)) await new Promise((r) => setTimeout(r, args.rateLimitDelayMs ?? RATE_LIMIT_DELAY_MS));
       }
@@ -512,6 +518,7 @@ export async function runStage1(
       return;
     }
     failed += 1;
+    if (lastWasCall) callFailed += 1;
     errors.push(lastErr);
   }
 
@@ -545,6 +552,7 @@ export async function runStage1(
       segments: n,
       calls,
       failedSegments: failed,
+      callFailedSegments: callFailed,
       nodes,
       relations: skeleton.relations.length,
       agendaItems: skeleton.agendaItems?.length ?? 0,

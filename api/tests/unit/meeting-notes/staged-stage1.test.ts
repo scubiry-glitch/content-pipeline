@@ -138,6 +138,7 @@ describe('runStage1（mock LLM）', () => {
     const segs = s0.segments.length;
     expect(r.stats.segments).toBe(segs);
     expect(r.stats.failedSegments).toBe(1); // 第 3 段两次都失败
+    expect(r.stats.callFailedSegments).toBe(0); // 输出格式坏，不是调用失败
     expect(r.stats.calls).toBe(segs + 2); // 第 2、3 段各重试一次
     expect(r.skeleton.decisions.length).toBeGreaterThanOrEqual(segs - 1);
     expect(r.promptVersion).toBe(SKELETON_PROMPT_VERSION);
@@ -151,6 +152,7 @@ describe('runStage1（mock LLM）', () => {
     const r = await runStage1({ llm: { completeWithSystem } } as any, { title: 't', stage0: s0, rateLimitDelayMs: 0 });
     expect(completeWithSystem).toHaveBeenCalledTimes(2);
     expect(r.stats.failedSegments).toBe(1);
+    expect(r.stats.callFailedSegments).toBe(1);
     expect(r.errors[0]).toMatch(/429/);
   });
 });

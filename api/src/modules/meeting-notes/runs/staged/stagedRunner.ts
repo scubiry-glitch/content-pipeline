@@ -145,6 +145,12 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
     await mergeStagedMetadata(deps, ctx.runId, { stage1: { ...stage1.stats, errors: stage1.errors.slice(0, 10) } });
     throw new Error(`staged: Stage 1 全部 ${stage1.stats.segments} 段失败：${stage1.errors[0] ?? ''}`);
   }
+  // 模型调用失败（限流 / 超时）导致缺段：结果不完整，不落库，保留上次结果，等重跑。
+  // 输出格式坏导致的缺段仍按原样继续（重跑多半还是坏）。
+  if (stage1.stats.callFailedSegments > 0) {
+    await mergeStagedMetadata(deps, ctx.runId, { stage1: { ...stage1.stats, errors: stage1.errors.slice(0, 10) } });
+    throw new Error(`staged: Stage 1 有 ${stage1.stats.callFailedSegments} 段模型调用失败，本次不落库、保留上次结果：${stage1.errors[0] ?? ''}`);
+  }
   await ctx.writeStep('dispatch', 1.0, `staged · Stage 1 完成：${stage1.stats.nodes} 个节点 / ${stage1.stats.relations} 条关系`);
 
   // ── Stage 4 校验（落库前）────────────────────────────────
