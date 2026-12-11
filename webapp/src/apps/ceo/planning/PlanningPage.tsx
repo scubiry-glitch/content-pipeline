@@ -1,5 +1,5 @@
 // webapp/src/apps/ceo/planning/PlanningPage.tsx
-// App 3 CEO 规划台：今日焦点（3–5 条）+ 本周复盘草稿 + 依据下钻 App 1 + 保密外发门禁（ADR-006 P3.4）
+// App 3 CEO 规划台：今日焦点（3–5 条，卡片网格）+ 本周复盘草稿（焦点下方一排） + 依据下钻 App 1 + 保密外发门禁（ADR-006 P3.4）
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -314,7 +314,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
               今天没有需要新增处理的事项。
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="planning-focus-cards">
               {bundle.dailyFocus.map((item) => {
                 const report = bundle.focusReport?.items.find(r=>r.id===item.id);
                 const ps = PRIORITY_STYLE[item.priority];
@@ -414,8 +414,8 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
           )}
         </section>
 
-        {/* 右栏：本周复盘 + 注意力 + 审计 */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        {/* P6.15：原右栏（本周复盘 + 注意力 + 审计）改为焦点下方一排，避免左高右低 */}
+        <div className="planning-side">
           <section style={panelStyle}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
               <h2 style={panelTitleStyle}>本周复盘草稿</h2>

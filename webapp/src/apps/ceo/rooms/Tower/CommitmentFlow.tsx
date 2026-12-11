@@ -1,20 +1,23 @@
-// Tower · 承诺进出（ADR-006 P6.13，替换「节奏视图」7×24 热力图）
-// 原热力图按「星期 × 钟点」画会议和截止日，但两者都只有日期没有钟点，几乎全落在 0 点，说明不了节奏。
-// 这里只用日期：每个时段会上新增多少承诺、到期多少（其中办结 / 逾期），看承诺是在消化还是越堆越多。
-// 数据: GET /api/v1/ceo/tower/commitment-flow → { flow: { unit: 'week'|'month', buckets } }（近 8 周不足 10 条时按月）
+// Tower · 承诺进出（ADR-006 P6.13；P6.15 改成「星期 × 周」日历热力图，接近原节奏视图的样子）
+// 原 7×24 热力图按钟点画会议和截止日，但两者都只有日期没有钟点，几乎全落在 0 点，说明不了节奏。
+// 这里只用日期，画两张并排的日历（行 = 周一…周日，列 = 近 26 周）：
+//   左「会上新增」：哪天开会冒出了多少承诺；右「到期」：截止日落在哪天、到期后是办结还是逾期。
+// 数据: GET /api/v1/ceo/tower/commitment-flow → { flow（周/月汇总，给一句话结论）, calendar（逐日） }
 
 import { useEffect, useState } from 'react';
 import { EmptyHint } from '../_shared/DataState';
 
 interface Bucket { start: string; created: number; due: number; dueDone: number; dueLate: number }
 interface Flow { unit: 'week' | 'month'; buckets: Bucket[] }
+export interface CalendarDay { date: string; created: number; due: number; dueDone: number; dueLate: number }
+export interface Calendar { start: string; today: string; days: CalendarDay[] }
 
-const TEAL = '#5FA39E';
-const GREEN = '#8DBF7A';
-const RED = '#C46A50';
-const GREY = 'rgba(232,239,242,0.28)';
+const TEAL = '95,163,158';
+const BLUE = '91,143,199';
+const GREEN = '106,168,90';
+const RED = '208,96,79';
 const MUTED = 'rgba(232,239,242,0.55)';
-const AREA = 130;
+const DAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
 export function flowSummary(flow: Flow): string {
   const sum = (k: keyof Omit<Bucket, 'start'>) => flow.buckets.reduce((n, b) => n + b[k], 0);
@@ -30,72 +33,151 @@ export function flowSummary(flow: Flow): string {
   return `${head}。`;
 }
 
-function label(start: string, unit: Flow['unit']): string {
-  return unit === 'week' ? start.slice(5) : `${Number(start.slice(5, 7))}月`;
+/** 0 → 空；其余按相对最大值分 4 档（与原节奏热力图同样的深浅档） */
+export function level(n: number, max: number): 0 | 1 | 2 | 3 | 4 {
+  if (n <= 0 || max <= 0) return 0;
+  const r = n / max;
+  return r >= 0.75 ? 4 : r >= 0.45 ? 3 : r >= 0.2 ? 2 : 1;
+}
+const ALPHA = [0.06, 0.3, 0.5, 0.72, 0.95];
+
+/** 日历按列（周）切开：weeks[w][d]，d=0 是周一 */
+export function calendarWeeks(cal: Calendar): CalendarDay[][] {
+  const weeks: CalendarDay[][] = [];
+  cal.days.forEach((d, i) => {
+    if (i % 7 === 0) weeks.push([]);
+    weeks[weeks.length - 1].push(d);
+  });
+  return weeks;
+}
+
+/** 最忙的开会日（新增最多那天），给一句话补充 */
+export function busiestDay(cal: Calendar): CalendarDay | null {
+  return cal.days.reduce<CalendarDay | null>((best, d) => (d.created > (best?.created ?? 0) ? d : best), null);
+}
+
+function Heat({
+  title, cal, value, color, tip,
+}: {
+  title: string;
+  cal: Calendar;
+  value: (d: CalendarDay) => number;
+  color: (d: CalendarDay) => string;
+  tip: (d: CalendarDay) => string;
+}) {
+  const weeks = calendarWeeks(cal);
+  const max = Math.max(1, ...cal.days.map(value));
+  const cols = `28px repeat(${weeks.length}, minmax(9px, 1fr))`;
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontSize: 12, color: '#E8EFF2', marginBottom: 6, fontWeight: 600 }}>{title}</div>
+      {/* 月份轴：每月第一周标出 */}
+      <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 2, marginBottom: 3 }}>
+        <span />
+        {weeks.map((w, i) => {
+          const m = w[0].date.slice(5, 7);
+          const first = i === 0 || weeks[i - 1][0].date.slice(5, 7) !== m;
+          return (
+            <span key={w[0].date} style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: MUTED, whiteSpace: 'nowrap', overflow: 'visible' }}>
+              {first ? `${Number(m)}月` : ''}
+            </span>
+          );
+        })}
+      </div>
+      {DAYS.map((label, d) => (
+        <div key={label} style={{ display: 'grid', gridTemplateColumns: cols, gap: 2, marginBottom: 2 }}>
+          <span style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: d < 5 ? 'rgb(95,163,158)' : MUTED, textAlign: 'right', paddingRight: 5, alignSelf: 'center' }}>
+            周{label}
+          </span>
+          {weeks.map((w) => {
+            const day = w[d];
+            if (!day) return <span key={`${w[0].date}-${d}`} />;
+            const future = day.date > cal.today;
+            const n = value(day);
+            return (
+              <div
+                key={day.date}
+                title={future && n === 0 ? `${day.date} · 还没到` : tip(day)}
+                style={{
+                  aspectRatio: '1',
+                  maxHeight: 18,
+                  borderRadius: 2,
+                  background: n > 0 ? color(day).replace('ALPHA', String(ALPHA[level(n, max)])) : future ? 'transparent' : `rgba(${TEAL},${ALPHA[0]})`,
+                  outline: day.date === cal.today ? '1px solid rgba(232,239,242,0.7)' : future ? '1px dashed rgba(232,239,242,0.12)' : 'none',
+                  outlineOffset: -1,
+                  cursor: 'crosshair',
+                }}
+              />
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Scale({ rgb, label }: { rgb: string; label: string }) {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+      {ALPHA.slice(1).map((a) => <i key={a} style={{ width: 10, height: 10, borderRadius: 2, background: `rgba(${rgb},${a})` }} />)}
+      <span style={{ marginLeft: 3 }}>{label}</span>
+    </span>
+  );
 }
 
 export function CommitmentFlow() {
-  const [flow, setFlow] = useState<Flow | null | undefined>(undefined);
+  const [data, setData] = useState<{ flow: Flow | null; calendar: Calendar | null } | null | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
     fetch('/api/v1/ceo/tower/commitment-flow')
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { flow?: Flow | null } | null) => { if (!cancelled) setFlow(d?.flow ?? null); })
-      .catch(() => { if (!cancelled) setFlow(null); });
+      .then((d: { flow?: Flow | null; calendar?: Calendar | null } | null) => {
+        if (!cancelled) setData(d ? { flow: d.flow ?? null, calendar: d.calendar ?? null } : null);
+      })
+      .catch(() => { if (!cancelled) setData(null); });
     return () => { cancelled = true; };
   }, []);
 
-  if (flow === undefined) return <EmptyHint>加载中…</EmptyHint>;
-  if (!flow || !flow.buckets.length) return <EmptyHint>承诺账本里还没有承诺</EmptyHint>;
-  const max = Math.max(1, ...flow.buckets.map((b) => Math.max(b.created, b.due)));
-  const h = (n: number) => `${Math.round((n / max) * AREA)}px`;
+  if (data === undefined) return <EmptyHint>加载中…</EmptyHint>;
+  const cal = data?.calendar;
+  if (!cal || !cal.days.length || cal.days.every((d) => d.created === 0 && d.due === 0)) {
+    return <EmptyHint>近半年没有新增或到期的承诺</EmptyHint>;
+  }
+  const busiest = busiestDay(cal);
 
   return (
     <div style={{ color: '#E8EFF2' }}>
-      <p style={{ margin: '0 0 12px', fontSize: 13.5, lineHeight: 1.55 }}>{flowSummary(flow)}</p>
+      {data?.flow && <p style={{ margin: '0 0 4px', fontSize: 13.5, lineHeight: 1.55 }}>{flowSummary(data.flow)}</p>}
+      {busiest && (
+        <p style={{ margin: '0 0 14px', fontSize: 12.5, color: MUTED }}>
+          近半年会上冒承诺最多的一天是 {busiest.date}（{busiest.created} 条）；右图红格是到期后过了 7 天还没办结的日子。
+        </p>
+      )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${flow.buckets.length}, minmax(0, 1fr))`, gap: 10, alignItems: 'end' }}>
-        {flow.buckets.map((b) => {
-          const pending = Math.max(0, b.due - b.dueDone - b.dueLate);
-          return (
-            <div key={b.start} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 0 }}>
-              <div style={{ display: 'flex', gap: 3, alignItems: 'flex-end', height: AREA + 16, width: '100%', justifyContent: 'center' }}>
-                {/* 新增 */}
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%', width: '42%', maxWidth: 22 }}>
-                  <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: TEAL }}>{b.created || ''}</span>
-                  <div title={`新增 ${b.created} 条`} style={{ width: '100%', height: h(b.created), background: TEAL, borderRadius: '2px 2px 0 0' }} />
-                </div>
-                {/* 到期：办结 / 逾期 / 其余 */}
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%', width: '42%', maxWidth: 22 }}>
-                  <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: b.dueLate ? '#FFB89A' : MUTED }}>{b.due || ''}</span>
-                  <div
-                    title={`到期 ${b.due} 条：办结 ${b.dueDone}、逾期 ${b.dueLate}、宽限内或未到期 ${pending}`}
-                    style={{ width: '100%', height: h(b.due), display: 'flex', flexDirection: 'column-reverse', borderRadius: '2px 2px 0 0', overflow: 'hidden' }}
-                  >
-                    {b.dueDone > 0 && <div style={{ flex: b.dueDone, background: GREEN }} />}
-                    {b.dueLate > 0 && <div style={{ flex: b.dueLate, background: RED }} />}
-                    {pending > 0 && <div style={{ flex: pending, background: GREY }} />}
-                  </div>
-                </div>
-              </div>
-              <div style={{ width: '100%', borderTop: '1px solid rgba(232,239,242,0.18)' }} />
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, marginTop: 5, color: MUTED }}>{label(b.start, flow.unit)}</span>
-            </div>
-          );
-        })}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(460px, 100%), 1fr))', gap: '18px 40px' }}>
+        <Heat
+          title="会上新增"
+          cal={cal}
+          value={(d) => d.created}
+          color={() => `rgba(${TEAL},ALPHA)`}
+          tip={(d) => `${d.date} · 会上新增 ${d.created} 条`}
+        />
+        <Heat
+          title="到期（截止日落在这天）"
+          cal={cal}
+          value={(d) => d.due}
+          color={(d) => `rgba(${d.dueLate > 0 ? RED : d.dueDone === d.due ? GREEN : BLUE},ALPHA)`}
+          tip={(d) => `${d.date} · 到期 ${d.due} 条：办结 ${d.dueDone}、逾期 ${d.dueLate}、宽限内或未到期 ${d.due - d.dueDone - d.dueLate}`}
+        />
       </div>
 
-      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 12, fontSize: 11.5, color: MUTED }}>
-        {[
-          [TEAL, '会上新增'],
-          [GREEN, '到期 · 已办结'],
-          [RED, '到期 · 已逾期（过 7 天宽限）'],
-          [GREY, '到期 · 宽限内或未到期'],
-        ].map(([c, t]) => (
-          <span key={t}><i style={{ display: 'inline-block', width: 10, height: 10, background: c, borderRadius: 2, marginRight: 4, verticalAlign: '-1px' }} />{t}</span>
-        ))}
-        <span>{flow.unit === 'week' ? '按周（周一起）' : '近 8 周数据太少，改按月'} · 只用日期</span>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 12, fontSize: 11.5, color: MUTED, alignItems: 'center' }}>
+        <Scale rgb={TEAL} label="新增 少→多" />
+        <Scale rgb={RED} label="有逾期" />
+        <Scale rgb={BLUE} label="宽限内 / 未到期" />
+        <Scale rgb={GREEN} label="全部办结" />
+        <span>白框 = 今天 · 虚框 = 还没到 · 只用日期，行是星期、列是周</span>
       </div>
     </div>
   );

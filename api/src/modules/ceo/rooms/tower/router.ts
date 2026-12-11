@@ -16,7 +16,7 @@ import {
 } from './service.js';
 import { getTeamHeatmap, getPersonalRhythm } from './heatmap-service.js';
 import { collectDelayShapeFacts, getLatestDelayShape } from './delayShapeRun.js';
-import { buildCommitmentFlow, buildCommitmentFunnel } from './delayShape.js';
+import { buildCommitmentCalendar, buildCommitmentFlow, buildCommitmentFunnel, buildFunnelCohorts } from './delayShape.js';
 import { planningDay } from '../../planning/calendar.js';
 import { aggregateTimeRoi } from '../../aggregators/time-roi.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
@@ -46,7 +46,8 @@ export function createTowerRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       if (!wsId) return { funnel: null };
       const facts = await collectDelayShapeFacts(engine.deps.db, wsId);
-      return { funnel: buildCommitmentFunnel(facts.commitments) };
+      // P6.15：附按会议月份拆开的去向，让漏斗看得出「哪个月的承诺卡在哪」
+      return { funnel: buildCommitmentFunnel(facts.commitments), cohorts: buildFunnelCohorts(facts.commitments, planningDay(new Date())) };
     });
 
     // 承诺进出（P6.13，替换按钟点的团队热力图）：近 8 周（数据少时近 8 个月）新增 / 到期（办结、逾期）
@@ -54,7 +55,9 @@ export function createTowerRouter(engine: CeoEngine): FastifyPluginAsync {
       const wsId = currentWorkspaceId(request);
       if (!wsId) return { flow: null };
       const facts = await collectDelayShapeFacts(engine.deps.db, wsId);
-      return { flow: buildCommitmentFlow(facts.commitments, planningDay(new Date())) };
+      const today = planningDay(new Date());
+      // P6.15：加日级日历（星期 × 周热力图）；flow 保留兼容
+      return { flow: buildCommitmentFlow(facts.commitments, today), calendar: buildCommitmentCalendar(facts.commitments, today) };
     });
 
     fastify.post('/delay-shape/run', async (request, reply) => {

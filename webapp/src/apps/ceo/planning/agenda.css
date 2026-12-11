@@ -15,8 +15,10 @@
 .plan-controls button, .plan-actions button { cursor: pointer; }
 .plan-controls button:disabled, .plan-actions button:disabled { opacity: .55; cursor: default; }
 .plan-actions [role=alert], .planning-agenda [role=alert] { color: #fca5a5; }
-.planning-columns { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: 20px; }
-@media (max-width: 760px) { .planning-columns { grid-template-columns: minmax(0,1fr); } }
+/* P6.15：焦点全宽、卡片网格；复盘 / 注意力 / 外发记录在下方并排（原左右双栏左高右低） */
+.planning-columns { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.planning-focus-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 12px; }
+.planning-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px; }
 .commitment-triage { margin-top: 16px; }
 .commitment-triage .triage-muted { margin: 4px 0; font-size: 12px; opacity: .7; }
 .commitment-triage .triage-tabs { margin: 8px 0 4px; }
