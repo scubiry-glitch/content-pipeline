@@ -1,3 +1,4 @@
+import { readExternalSchedules, buildViewMeta } from '../../../kernel/index.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -27,6 +28,12 @@ const concept = z.discriminatedUnion('kind', [
 ]);
 const readOnly = 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY';
 export function registerOperations(app: FastifyInstance) {
+  app.get('/scheduler/overview', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (!req.auth?.user.isSuperAdmin) return reply.code(403).send({ message: '全局调度需要超级管理员权限' });
+    const result = await readExternalSchedules();
+    return { ...result, meta: buildViewMeta([], { forceDegraded: result.errors.length > 0 }) };
+  });
   app.get('/runs', (req, reply) =>
     inKnowledgeWorkspace(req, reply, async (db, ws) => {
       const q = selection

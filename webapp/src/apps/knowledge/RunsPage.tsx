@@ -1,3 +1,4 @@
+import { ExternalSchedulesSection } from './ExternalSchedulesSection';
 import { useState } from 'react';
 import { WorkspaceBoard, boardUrl, useBoard, Pager, pageSize, type BoardContext } from './OperationsControls';
 import { Pending } from './useKnowledgeRead';
@@ -72,7 +73,7 @@ function HistoryView(ctx: BoardContext) {
     `/content-library/storylines/reorg/events?workspaceId=${ctx.workspaceId}&days=${days}&limit=200`, revision);
   return (
     <main className="story-page">
-      <h1>内容流水线运行状况</h1>
+      <h1>调度历史与运行状况</h1>
       <div className="story-filters">
         <label>
           任务{' '}
@@ -126,6 +127,7 @@ function HistoryView(ctx: BoardContext) {
         </label>
         <button onClick={() => refresh((v) => v + 1)}>刷新</button>
       </div>
+      <ExternalSchedulesSection revision={revision} />
       {!data ? (
         <Pending error={result?.error} />
       ) : (
