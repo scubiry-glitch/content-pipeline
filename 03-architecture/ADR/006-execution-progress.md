@@ -76,7 +76,11 @@
 | P6.7 停用旧链路 🧑 | ⏳ | | |
 | P6.8 新会议触发 CEO 房间刷新 | ✅ | 9ca779ee | `server.ts` 原来给会议模块传进程内 `LocalEventBus`，覆盖了 P0.5 接好的 outbox 总线：`mn.relation.changed` 从没进过 `kernel_outbox`，CEO 的订阅（consumer `ceo`）收不到，`ceo_l4_dirty` 只有 12-07 一次性回填的标记。改为 `createMeetingNotesEventBus()`；新增跨总线单测（含 LocalEventBus 对照） |
 | P6.9 99wiki 六个房间补跑 💰 | ⏳ | | 等 99wiki 转存会议解析完 |
-| P6.10 董事会读知识库非会议材料 🧑 | ⏳ | | 设计待用户确认 |
+| P6.10 董事会读知识库非会议材料 | 🟡 | | 用户 12-11 定了四点（口径按标题自动挑、会议与文档去重、文档算证据、没有董事时按汇报对象处理），设计见 [006-p610-boardroom-kb.md](./006-p610-boardroom-kb.md) |
+| P6.10a 取材料的公开接口 | ✅ | (本次提交) | `content-library` 导出 `getBoardroomDocumentFeed`：按标题分口径 / 进展 / 外部，排除会议记录、低信号、个人类，版本族只留最新，同一天同一类最多 2 份，每类上限 8 / 6 / 4。99wiki 实测（近 90 天 227 份）：口径 8、进展 2、外部 3，合并版本 19 份 |
+| P6.10b 一致性审计接入 | ⏳ | | |
+| P6.10c 前端 | ⏳ | | |
+| P6.10d 上线并跑 99wiki 💰 | ⏳ | | |
 
 ## 租户隔离线
 
@@ -113,6 +117,7 @@
 - 2026-12-07 P1.8 ✅ 将 4 个旧引擎文件物理隔离至 `runs/legacy/`（原路径保留 re-export），静态契约新增规则 4 禁止 `runs/staged/**` 与 `kernel/**` 引用 legacy；全量回归 **120 文件 / 1073 用例全绿**。Phase 1 自动项全部收口，暂停于 `P1.9 🧑💰` 试点与 Phase 1 出口验收。
 - 2026-12-11 P6.8 ✅（待上线）查 99wiki 董事会页全空时发现 CEO 房间不随新会议刷新。根因是 `server.ts` 的共享总线用了进程内 `LocalEventBus`，P0.5 的 outbox 接线在运行时被覆盖；会议模块的 L3 传播（同进程订阅）不受影响，只有 CEO 收不到。修复后 `mn.relation.changed` / `meeting.analyzed` 经 `kernel_outbox` 投递，会议模块与 CEO 按各自 consumer 消费。新增 `tests/unit/ceo/ceo-l4-cross-bus.test.ts`（3 例）。全量 api 单测 2065 过 / 1 失败（`frozen-legacy` 的 `knowledgeSchema.ts 561 → 580`，main 上已有）；`tsc` 在 `meeting-notes/ingest/routes.ts:732` 有 1 个错误，来自 main 上的 c83346d0，非本次改动。注意：`meeting.analyzed` 目前没有消费者，会像 `doc.ingested` 一样在 outbox 里积 pending。
 - 2026-12-11 17:06 P6.8 上线（main `9ca779ee`，API 重启，pid 5471）。手动往 outbox 补发一条 99wiki 的 `mn.relation.changed`（今天写过关系的 16 场会，cause `backfill.p6.8`）：`meeting-notes` 与 `ceo` 两个 consumer 都已消费，99wiki 新增 161 条 `ceo_l4_dirty`（工作区级 23 条），日志无错误。笔记本 worker 仍是旧代码，它跑完的会议照旧不会发标记，需要更新那边的代码包。
+- 2026-12-11 P6.10a ✅ `content-library/ceoBridge/boardroomFeed.ts`，从 `content-library/index` 导出，CEO 不直接查表（规则 5）。新增单测 6 例；类型检查 0 错误；architecture + content-library 单测 308 过 / 1 失败（`frozen-legacy` 的 `knowledgeSchema.ts`，main 上已有）。99wiki 实测清单：口径有发言提纲、实施方案 v4、厨神活动方案、住建厅报告等 8 份；进展有商务厅督办清单、厨神谈判清单；外部有平安银行新闻汇总、消费金融行业日报、PMI 研究。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 
