@@ -138,6 +138,7 @@
 - 2026-12-11 P6.14 上线：合入 main `3b83ae7d`，18:26 换前端 `index-C7pAHsa4.js`（只改前端，API 未重启），旧 dist 备份 `~/content-pipeline-data/webapp-dist-before-20261211-1826`；线上协调房间复核布局与预发一致。
 - 2026-12-11 P6.15 ✅ 实测（Default，1280 宽）：漏斗 1933→1123（留存 58%）→201（留存 18%，标卡点）；有截止日 201 条 逾期 175 · 未到期 25 · 办结 1；按月 更早 446 / 7–12 月 260/298/281/269/295/84，缺口 74–97%；漏斗与月份两栏 557×198 等高。承诺进出两张日历 555×181 并排，364 格，近半年新增 1503、到期 137、逾期 118。规划台焦点 5 卡两列（每卡 551×299），复盘 / 注意力 / 外发三块 373×294 一排；均无横向溢出。api ceo 496 通过；前端新增 3 条通过，既有失败 `ceo-room-clarity` 2 条、`knowledge-operations` / `knowledge-pivot` 各 1 条（main 上同样失败）。
 - 2026-12-11 P6.15 上线：合入 main `e7e6bf09`，18:38 重启 API（`/tower/funnel` 带 cohorts、`/tower/commitment-flow` 带 calendar），18:39 换前端 `index-td-51XEX.js`，旧 dist 备份 `~/content-pipeline-data/webapp-dist-before-20261211-1839`。
+- 2026-12-11 P6.15c 今日焦点卡片紧凑化：徽标与标题同行、简述 / 建议动作限两行、依据与置信折叠；实测 1280 宽 5 张卡三列 365×164，焦点区高 1395 → 484，无横向溢出。合入 main `df6d6738`，18:41 换前端（只改前端），旧 dist 备份 `~/content-pipeline-data/webapp-dist-before-20261211-1841`。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 
