@@ -44,6 +44,16 @@ export interface GraphMember {
   kind: PivotSource;
   id: string;
   title: string;
+  /** ISO 时间；无日期为 null */
+  at?: string | null;
+}
+
+/** 证据时间线：新的在上，无日期的垫底；同日按标题 */
+export function timelineMembers(members: GraphMember[]): GraphMember[] {
+  return [...members].sort((a, b) => {
+    if (!a.at || !b.at) return a.at ? -1 : b.at ? 1 : a.title.localeCompare(b.title, 'zh');
+    return b.at.localeCompare(a.at) || a.title.localeCompare(b.title, 'zh');
+  });
 }
 export type GraphContext = { workspaceId: string; scopeId?: string };
 function query(ctx: GraphContext) {

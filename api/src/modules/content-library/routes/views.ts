@@ -132,7 +132,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     const line = p.lines.find((l) => l.key === id);
     if (!line) return undefined;
     const keys = new Set(line.members.flatMap((m) => m.origins));
-    return { data: { ...line, members: line.members.map(m => ({ ...m, title: p.nodeByKey.get(sourceKey(m))!.title })), origins: p.origins.filter((o) => keys.has(o.key)) }, meta: p.meta(line.members) };
+    return { data: { ...line, members: line.members.map(m => { const n = p.nodeByKey.get(sourceKey(m))!; return { ...m, title: n.title, at: n.at }; }), origins: p.origins.filter((o) => keys.has(o.key)) }, meta: p.meta(line.members) };
   });
   register('/pivot', pivot, (p, q) => knowledgePivot(p, q.row, q.col, { months: q.months }));
   register('/attention', common.extend({ weeks: z.coerce.number().int().min(4).max(52).default(12) }), (p, q) =>

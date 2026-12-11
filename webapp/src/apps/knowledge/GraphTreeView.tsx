@@ -1,7 +1,7 @@
 // webapp/src/apps/knowledge/GraphTreeView.tsx
 // 纯展示层：8 类生长诊断条 + 领域/主体/故事线层级树 + 改主体/移领域/移线触发按钮
 import React, { useMemo, useState } from 'react';
-import type { GraphMember } from './graphApi';
+import { timelineMembers, type GraphMember } from './graphApi';
 import { groupDiagnostics, inlineFlags, isAbnormalLine, type DiagnosticChip as DiagnosticChipModel } from './graphDiagnostics';
 import {
   DIAGNOSTIC_BY_KEY,
@@ -43,6 +43,13 @@ const TONE_STYLE: Record<'info' | 'ok' | 'muted' | 'warn' | 'accent', { bg: stri
   warn: { bg: 'var(--kb-amber-soft, #fffbeb)', fg: 'var(--kb-amber, #b45309)', bd: 'var(--kb-amber-soft, #fde68a)' },
   accent: { bg: 'var(--kb-indigo-soft, #f5f3ff)', fg: 'var(--kb-indigo, #6d28d9)', bd: 'var(--kb-indigo-soft, #ddd6fe)' },
 };
+
+/** 本地日历日 YYYY-MM-DD；无日期返回 null */
+function localDay(at?: string | null): string | null {
+  const d = at ? new Date(at) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 const btnStyle: React.CSSProperties = {
   fontSize: 12,
@@ -377,26 +384,61 @@ export function GraphTreeView({
                                   <span style={{ color: 'var(--kb-ink-3, #6b7280)' }}>当前范围下暂无可见证据成员。</span>
                                 )}
                                 {!expanded.loading && expanded.members && expanded.members.length > 0 && (
-                                  <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                    {expanded.members.map((m) => (
-                                      <li key={`${m.kind}:${m.id}`}>
-                                        <span style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)', marginRight: 6 }}>
-                                          [{sourceLabels[m.kind] ?? m.kind}]
-                                        </span>
-                                        {onOpenNode ? (
-                                          <button
-                                            type="button"
-                                            onClick={() => onOpenNode(m.kind, m.id)}
-                                            style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer', fontSize: 12, textAlign: 'left' }}
+                                  <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                                    {timelineMembers(expanded.members).map((m, i, all) => {
+                                      const day = localDay(m.at);
+                                      const showDay = i === 0 || localDay(all[i - 1].at) !== day;
+                                      const last = i === all.length - 1;
+                                      return (
+                                        <li key={`${m.kind}:${m.id}`} style={{ display: 'grid', gridTemplateColumns: '78px 1fr' }}>
+                                          <time
+                                            dateTime={m.at ?? undefined}
+                                            style={{ fontSize: 11, lineHeight: '18px', color: 'var(--kb-ink-3, #6b7280)', fontVariantNumeric: 'tabular-nums', visibility: showDay ? 'visible' : 'hidden' }}
                                           >
-                                            {m.title}
-                                          </button>
-                                        ) : (
-                                          <span>{m.title}</span>
-                                        )}
-                                      </li>
-                                    ))}
-                                  </ul>
+                                            {day ?? '无日期'}
+                                          </time>
+                                          <div
+                                            style={{
+                                              position: 'relative',
+                                              paddingLeft: 14,
+                                              paddingBottom: last ? 0 : 6,
+                                              borderLeft: last ? '1px solid transparent' : '1px solid var(--kb-line, #e5e7eb)',
+                                              lineHeight: '18px',
+                                            }}
+                                          >
+                                            <span
+                                              aria-hidden
+                                              style={{
+                                                position: 'absolute',
+                                                left: -4,
+                                                top: 5,
+                                                width: 7,
+                                                height: 7,
+                                                borderRadius: '50%',
+                                                boxSizing: 'border-box',
+                                                background: showDay && m.at ? 'var(--kb-sage, #047857)' : 'var(--kb-surface, #ffffff)',
+                                                border: '1.5px solid ' + (m.at ? 'var(--kb-sage, #047857)' : 'var(--kb-ink-4, #d1d5db)'),
+                                              }}
+                                            />
+                                            <span style={{ fontSize: 11, color: 'var(--kb-ink-3, #6b7280)', marginRight: 6 }}>
+                                              [{sourceLabels[m.kind] ?? m.kind}]
+                                            </span>
+                                            {onOpenNode ? (
+                                              <button
+                                                type="button"
+                                                onClick={() => onOpenNode(m.kind, m.id)}
+                                                style={{ background: 'none', border: 'none', padding: 0, color: 'var(--kb-accent, #1d4ed8)', cursor: 'pointer', fontSize: 12, textAlign: 'left' }}
+                                              >
+                                                {m.title}
+                                              </button>
+                                            ) : (
+                                              <span>{m.title}</span>
+                                            )}
+                                          </div>
+                                        </li>
+                                      );
+                                    })}
+                                  </ol>
                                 )}
                               </div>
                             )}

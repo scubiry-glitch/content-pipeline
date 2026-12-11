@@ -45,7 +45,7 @@ const lineFields = {
   signal: object({ count: integer, high: integer, score5: { type: 'number' }, tier: text }),
   content: object({ qualified: bool, reasons: strings }),
 };
-const member = object({ kind: kinds, id: text, title: text, origins: strings, memberIds: strings });
+const member = object({ kind: kinds, id: text, title: text, at: nullableText, origins: strings, memberIds: strings });
 const node = object({
   id: text,
   kind: kinds,
