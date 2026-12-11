@@ -161,9 +161,16 @@ export function buildSayDoAudit(facts: SayDoFacts, assignments: Map<string, stri
   // 4. 被否方案翻案
   if (facts.overturned.length > 0) {
     const first = facts.overturned[0];
-    const confirmed = facts.overturned.filter((o) => o.status === 'active').length;
+    const confirmedList = facts.overturned.filter((o) => o.status === 'active');
+    const confirmed = confirmedList.length;
+    // 决策被修订是正常沿革：单个已确认翻案只算 medium；≥2 个已确认，或支持它的会议本身就在主线上，才 high（D-R3）
+    const mainLineIds = new Set(facts.lines.filter((l) => l.kind === 'main').map((l) => l.id));
+    const touchesMain = confirmedList.some((o) => {
+      const lid = assignments.get(o.supportedIn.meetingId);
+      return lid != null && mainLineIds.has(lid);
+    });
     findings.push({
-      kind: 'overturned', severity: confirmed > 0 ? 'high' : 'medium',
+      kind: 'overturned', severity: confirmed >= 2 || (confirmed >= 1 && touchesMain) ? 'high' : 'medium',
       text: `${facts.overturned.length} 个被你否掉的方案，后来有会议证据支持它（${confirmed} 个已确认，其余待复核）。例如「${first.rejectedPath}」（${first.rejectedIn.date} 否掉，${first.supportedIn.date} 出现支持）。`,
       lineIds: [],
       evidence: facts.overturned.slice(0, 6).map((o) => ({ ...o.supportedIn, quote: o.quote ?? undefined })),
