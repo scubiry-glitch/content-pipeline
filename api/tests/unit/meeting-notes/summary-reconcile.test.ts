@@ -159,3 +159,21 @@ describe('议题卡 · 纪要标记', () => {
     expect(owner?.progress).toEqual([expect.objectContaining({ id: 'c1', fromSummary: true })]);
   });
 });
+
+describe('Stage 1 · 限流退避', () => {
+  it('识别 429 / 速率限制；分段第一次被限流时等待后重试，第二次成功就用', async () => {
+    const { isRateLimitError, runStage1 } = await import('../../../src/modules/meeting-notes/runs/staged/stage1.js');
+    const { buildStage0 } = await import('../../../src/modules/meeting-notes/runs/staged/stage0.js');
+    expect(isRateLimitError(new Error('Claude API error: 429 {"type":"rate_limit_error"}'))).toBe(true);
+    expect(isRateLimitError(new Error('[1302][您的账户已达到速率限制]'))).toBe(true);
+    expect(isRateLimitError(new Error('JSON 解析失败'))).toBe(false);
+    const stage0 = buildStage0({ content: '张三：我们决定下月上线。' });
+    const ok = JSON.stringify({ agendaItems: [{ localId: 'T1', title: '上线时间', anchorTurns: [1] }],
+      decisions: [{ localId: 'D1', title: '下月上线', anchorTurns: [1], topics: ['T1'] }], relations: [] });
+    const llm = { completeWithSystem: vi.fn().mockRejectedValueOnce(new Error('429 rate_limit_error')).mockResolvedValueOnce(ok) };
+    const r = await runStage1({ llm } as any, { title: '会', stage0, rateLimitDelayMs: 0, thinRetry: false, consolidateAgenda: false });
+    expect(r.errors).toEqual([]);
+    expect(r.skeleton.decisions).toHaveLength(1);
+    expect(llm.completeWithSystem).toHaveBeenCalledTimes(2);
+  });
+});

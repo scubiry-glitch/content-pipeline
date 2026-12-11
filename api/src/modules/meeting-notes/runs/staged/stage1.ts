@@ -429,6 +429,12 @@ async function consolidateAgenda(
 
 // ---------- 运行 ----------
 
+export const RATE_LIMIT_DELAY_MS = 30_000;
+
+export function isRateLimitError(e: unknown): boolean {
+  return /\b429\b|rate.?limit|速率限制/i.test(e instanceof Error ? e.message : String(e));
+}
+
 export interface Stage1Result {
   promptVersion: string;
   skeleton: MergedSkeleton;
@@ -453,7 +459,7 @@ export interface Stage1Result {
 
 export async function runStage1(
   deps: Pick<MeetingNotesDeps, 'llm'>,
-  args: { title: string; stage0: Stage0Result; concurrency?: number; maxTokens?: number; consolidateAgenda?: boolean; thinRetry?: boolean },
+  args: { title: string; stage0: Stage0Result; concurrency?: number; maxTokens?: number; consolidateAgenda?: boolean; thinRetry?: boolean; rateLimitDelayMs?: number },
 ): Promise<Stage1Result> {
   const t0 = Date.now();
   const system = buildSkeletonSystemPrompt();
@@ -496,6 +502,8 @@ export async function runStage1(
         lastErr = `seg${i + 1}: ${parsed.issues.join('; ')}`;
       } catch (e) {
         lastErr = `seg${i + 1}: LLM 调用失败 ${(e as Error).message}`;
+        // 限流时立刻重试也会被拒：等一会儿再试（并发跑多场会时出现过两次都 429）
+        if (temperature === 0.1 && isRateLimitError(e)) await new Promise((r) => setTimeout(r, args.rateLimitDelayMs ?? RATE_LIMIT_DELAY_MS));
       }
     }
     if (thin) {

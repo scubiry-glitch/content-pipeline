@@ -148,7 +148,7 @@ describe('runStage1（mock LLM）', () => {
   it('LLM 抛错也只重试一次', async () => {
     const s0 = buildStage0({ content: '张三：只有一段。' });
     const completeWithSystem = vi.fn(async () => { throw new Error('429'); });
-    const r = await runStage1({ llm: { completeWithSystem } } as any, { title: 't', stage0: s0 });
+    const r = await runStage1({ llm: { completeWithSystem } } as any, { title: 't', stage0: s0, rateLimitDelayMs: 0 });
     expect(completeWithSystem).toHaveBeenCalledTimes(2);
     expect(r.stats.failedSegments).toBe(1);
     expect(r.errors[0]).toMatch(/429/);
