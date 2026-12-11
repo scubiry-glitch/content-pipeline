@@ -93,6 +93,23 @@ function mapRelation(r: ReviewRelation): RelationBrief {
   };
 }
 
+/** 会议发生日 YYYY-MM-DD：occurred_at（已含 analysis.date 回退）→ 旧字段 date → 入库时间 */
+export function meetingDay(m: { occurred_at?: unknown; date?: unknown; created_at?: unknown }): string | null {
+  for (const v of [m.occurred_at, m.date, m.created_at]) {
+    const day = typeof v === 'string' ? v.slice(0, 10) : '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+  }
+  return null;
+}
+
+/** 首页「信号入水口」：按会议发生日倒序，同日按入库时间倒序，取前 6 */
+export function latestMeetings<T extends { occurred_at?: unknown; date?: unknown; created_at?: unknown }>(items: T[], n = 6): T[] {
+  const at = (m: T) => String(m.created_at ?? '');
+  return [...items]
+    .sort((a, b) => (meetingDay(b) ?? '').localeCompare(meetingDay(a) ?? '') || at(b).localeCompare(at(a)))
+    .slice(0, n);
+}
+
 function extractTotal(v: unknown): number | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -110,7 +127,8 @@ export function usePortalBriefing(workspaceId?: string | null): PortalBriefingDa
     setData((prev) => ({ ...prev, loading: true }));
 
     Promise.allSettled([
-      meetingNotesApi.listMeetings({ limit: 6 }),
+      // 列表按入库时间倒序；批量补录旧会议会把新会议挤出前几条，所以多取一页再按会议日期排
+      meetingNotesApi.listMeetings({ limit: 50 }),
       meetingNotesApi.getTodayStats(),
       fetchCeoDirty(),
       relationReviewApi.list({ status: 'proposed', limit: 5 }),
@@ -133,19 +151,20 @@ export function usePortalBriefing(workspaceId?: string | null): PortalBriefingDa
 
         const meetingPayload = rMeetings.status === 'fulfilled' ? (rMeetings.value as any) : null;
         const recentMeetings: RecentMeetingBrief[] = Array.isArray(meetingPayload?.items)
-          ? meetingPayload.items.map((m: any) => ({
+          ? latestMeetings(meetingPayload.items).map((m: any) => ({
               id: String(m.id),
               title: String(m.title || '未命名会议'),
-              date: m.date ? String(m.date).slice(0, 10) : undefined,
+              date: meetingDay(m) ?? undefined,
               meetingKind: m.meeting_kind ? String(m.meeting_kind) : undefined,
               status: m.last_run?.state ? String(m.last_run.state) : undefined,
             }))
           : [];
+        // 列表接口不给总数：一页取完才是准数，否则显示「—」，避免把页大小当总场次
         const meetingsTotal =
           typeof meetingPayload?.total === 'number'
             ? meetingPayload.total
-            : recentMeetings.length > 0
-              ? recentMeetings.length
+            : Array.isArray(meetingPayload?.items) && !meetingPayload?.nextCursor
+              ? meetingPayload.items.length
               : null;
 
         const statsPayload = rStats.status === 'fulfilled' ? rStats.value : null;
