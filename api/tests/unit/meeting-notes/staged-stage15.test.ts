@@ -176,11 +176,13 @@ describe('backfillResolvedPerson', () => {
   it('确认人物后按 raw_name 回填 person_id（承诺 / 决策 / 问题），只动空值', async () => {
     const query = vi.fn(async () => ({ rows: [], rowCount: 2 }));
     const n = await backfillResolvedPerson({ query } as any, { meetingId: 'm1', workspaceId: null, names: ['王五', ' 王五 '], personId: 'u-w' });
-    expect(n).toBe(6);
+    expect(n).toBe(10);
     const sqls = query.mock.calls.map((c: any) => c[0] as string);
     expect(sqls.some((s) => /UPDATE mn_commitments\s+SET person_id/.test(s) && /person_id IS NULL/.test(s))).toBe(true);
     expect(sqls.some((s) => /UPDATE mn_decisions\s+SET proposer_person_id/.test(s))).toBe(true);
     expect(sqls.some((s) => /UPDATE mn_open_questions\s+SET owner_person_id/.test(s))).toBe(true);
+    expect(sqls.some((s) => /UPDATE mn_stances\s+SET person_id/.test(s))).toBe(true);
+    expect(sqls.some((s) => /UPDATE mn_claims\s+SET speaker_person_id/.test(s))).toBe(true);
     expect((query.mock.calls[0] as any)[1]).toEqual(['u-w', ['王五'], 'm1', null]);
   });
 });

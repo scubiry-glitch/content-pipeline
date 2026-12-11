@@ -3,11 +3,13 @@
 
 import { buildViewMeta, type ViewMetaRowLike } from '../../../kernel/contracts/index.js';
 import type {
+  RawAgendaMemberRow,
   RawAssumptionRow,
   RawCommitmentRow,
   RawDecisionRow,
   RawQuestionRow,
   RawTensionRow,
+  RawStanceRow,
   TopicAssemblyInput,
   TopicBrief,
   TopicBriefsResult,
@@ -23,6 +25,23 @@ const CLUSTER_RELS = new Set([
 
 function normalizeText(raw: string): string {
   return String(raw ?? '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+}
+
+function bigrams(raw: string): Set<string> {
+  const n = normalizeText(raw);
+  const out = new Set<string>();
+  for (let i = 0; i < n.length - 1; i++) out.add(n.slice(i, i + 2));
+  return out;
+}
+
+/** a 的二元组有多大比例出现在 b 里（b 可以是一大段拼接文本） */
+export function bigramContainment(a: string, b: string): number {
+  const sa = bigrams(a);
+  if (sa.size === 0) return 0;
+  const sb = bigrams(b);
+  let inter = 0;
+  for (const g of sa) if (sb.has(g)) inter += 1;
+  return inter / sa.size;
 }
 
 export function bigramJaccard(a: string, b: string): number {
@@ -82,8 +101,107 @@ function toIsoDate(v: string | Date | null | undefined): string | null {
   return Number.isFinite(d.getTime()) ? d.toISOString() : null;
 }
 
-type NodeKind = 'decision' | 'commitment' | 'assumption' | 'question' | 'risk' | 'judgment' | 'tension' | 'counterfactual';
-interface ClusterNode { key: string; kind: NodeKind; id: string; text: string; entities: Set<string>; }
+type NodeKind = 'decision' | 'commitment' | 'assumption' | 'question' | 'risk' | 'judgment' | 'tension' | 'counterfactual' | 'claim' | 'stance';
+interface ClusterNode { key: string; kind: NodeKind; id: string; text: string; entities: Set<string>; anchors: number[]; }
+
+interface TopicGroup {
+  key: string;
+  kind: 'agenda' | 'cluster' | 'other';
+  agendaItemId: string | null;
+  title: string | null;
+  members: ClusterNode[];
+}
+
+const MEMBER_KIND: Record<RawAgendaMemberRow['node_type'], NodeKind> = {
+  decision: 'decision', commitment: 'commitment', assumption: 'assumption', question: 'question',
+  risk: 'risk', claim: 'claim', stance: 'stance',
+};
+
+/** 文本 + 轮次挂靠的最低分：低于它进「其他」 */
+const AGENDA_ATTACH_MIN = 0.2;
+
+function tensionAnchors(t: RawTensionRow): number[] {
+  const turns: number[] = [...toAnchors(t.anchor_turns)];
+  for (const m of Array.isArray(t.moments) ? t.moments : []) {
+    const turn = m && typeof m === 'object' ? (m as { turn?: unknown }).turn : undefined;
+    if (typeof turn === 'number' && Number.isInteger(turn)) turns.push(turn);
+    if (typeof m === 'string') for (const x of m.matchAll(/#t(\d+)/g)) turns.push(Number(x[1]));
+  }
+  return toAnchors(turns);
+}
+
+const STATEMENT_ORDER = ['oppose', 'concern', 'conditional', 'support', 'proposal'] as const;
+
+/** 显式立场 → 人物总体立场：反对优先；有顾虑又有赞成 / 方案记为 mixed */
+function stanceFromStatements(list: Array<{ stance: RawStanceRow['stance'] }>): TopicBrief['stances'][number]['stance'] | null {
+  if (list.length === 0) return null;
+  const has = new Set(list.map((x) => x.stance));
+  if (has.has('oppose')) return 'oppose';
+  if (has.has('concern') && (has.has('support') || has.has('proposal'))) return 'mixed';
+  for (const k of STATEMENT_ORDER) if (has.has(k)) return k;
+  return null;
+}
+
+/**
+ * 按议程项分组（G6.1）：成员表里的节点直接归组；Stage 3 节点（判断 / 张力 / 反事实）与其他未归组节点
+ * 先沿关系找已归组的邻居（优先决议）继承议程项，否则按「文本包含度 + 引用轮次重叠」挂到最像的议程项，
+ * 仍不够像的进「其他」。一个节点可以出现在多个议程项里（抽取时多挂）。
+ */
+function groupByAgenda(
+  agenda: NonNullable<TopicAssemblyInput['agenda']>,
+  nodes: Map<string, ClusterNode>,
+  adjacency: Map<string, string[]>,
+): TopicGroup[] {
+  const items = [...agenda.items].sort((a, b) => a.ord - b.ord);
+  const byItem = new Map<string, ClusterNode[]>(items.map((t) => [t.id, []]));
+  const nodeItems = new Map<string, string[]>();
+  for (const m of agenda.members) {
+    const node = nodes.get(`${MEMBER_KIND[m.node_type]}:${m.node_id}`);
+    const list = byItem.get(m.agenda_item_id);
+    if (!node || !list || list.includes(node)) continue;
+    list.push(node);
+    (nodeItems.get(node.key) ?? nodeItems.set(node.key, []).get(node.key)!).push(m.agenda_item_id);
+  }
+  // 挂靠用的议程项画像：标题 + 已归组节点文本 + 引用轮次
+  const profile = new Map(items.map((t) => {
+    const members = byItem.get(t.id)!;
+    return [t.id, {
+      title: t.title,
+      text: [t.title, ...members.map((n) => n.text)].join(' '),
+      anchors: new Set([...toAnchors(t.anchor_turns), ...members.flatMap((n) => n.anchors)]),
+    }];
+  }));
+  const other: ClusterNode[] = [];
+  const attachOrder: NodeKind[] = ['decision', 'commitment', 'assumption', 'question', 'risk', 'claim', 'stance', 'judgment', 'counterfactual', 'tension'];
+  const pending = [...nodes.values()].filter((n) => !nodeItems.has(n.key))
+    .sort((a, b) => attachOrder.indexOf(a.kind) - attachOrder.indexOf(b.kind));
+  for (const node of pending) {
+    let target: string | null = null;
+    const neighbors = (adjacency.get(node.key) ?? []).filter((k) => nodeItems.has(k))
+      .sort((a, b) => Number(b.startsWith('decision:')) - Number(a.startsWith('decision:')));
+    if (neighbors.length) target = nodeItems.get(neighbors[0])![0];
+    if (!target) {
+      let best = AGENDA_ATTACH_MIN;
+      for (const t of items) {
+        const p = profile.get(t.id)!;
+        const score = bigramContainment(node.text, p.text) + 0.5 * bigramContainment(node.text, p.title) +
+          (node.anchors.some((a) => p.anchors.has(a)) ? 0.15 : 0);
+        if (score >= best) { best = score; target = t.id; }
+      }
+    }
+    if (target) {
+      byItem.get(target)!.push(node);
+      nodeItems.set(node.key, [target]);
+    } else {
+      other.push(node);
+    }
+  }
+  const groups: TopicGroup[] = items
+    .filter((t) => byItem.get(t.id)!.length > 0)
+    .map((t) => ({ key: `agenda:${t.id}`, kind: 'agenda', agendaItemId: t.id, title: t.title, members: byItem.get(t.id)! }));
+  if (other.length) groups.push({ key: 'agenda:other', kind: 'other', agendaItemId: null, title: '其他', members: other });
+  return groups;
+}
 
 class UnionFind {
   private parent = new Map<string, string>();
@@ -150,24 +268,31 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
 
   const uf = new UnionFind();
   const nodes = new Map<string, ClusterNode>();
-  const register = (kind: NodeKind, id: string, text: string) => {
+  const register = (kind: NodeKind, id: string, text: string, anchors: unknown) => {
     const key = `${kind}:${id}`;
     if (!nodes.has(key)) {
-      nodes.set(key, { key, kind, id, text, entities: new Set() });
+      nodes.set(key, { key, kind, id, text, entities: new Set(), anchors: toAnchors(anchors) });
       uf.add(key);
     }
   };
 
-  for (const d of input.decisions) register('decision', d.id, `${d.title} ${d.rationale ?? ''}`);
-  for (const c of input.commitments) register('commitment', c.id, c.text);
-  for (const a of input.assumptions) register('assumption', a.id, a.text);
-  for (const q of input.questions) register('question', q.id, q.text);
-  for (const r of input.risks) register('risk', r.id, r.text);
-  for (const j of input.judgments) register('judgment', j.id, j.text);
-  for (const t of input.tensions) register('tension', t.id, `${t.topic ?? ''} ${t.summary ?? ''}`);
-  for (const cf of input.counterfactuals) register('counterfactual', cf.id, cf.rejected_path);
+  for (const d of input.decisions) register('decision', d.id, `${d.title} ${d.rationale ?? ''}`, d.anchor_turns);
+  for (const c of input.commitments) register('commitment', c.id, c.text, c.anchor_turns);
+  for (const a of input.assumptions) register('assumption', a.id, a.text, a.anchor_turns);
+  for (const q of input.questions) register('question', q.id, q.text, q.anchor_turns);
+  for (const r of input.risks) register('risk', r.id, r.text, r.anchor_turns);
+  for (const j of input.judgments) register('judgment', j.id, j.text, j.anchor_turns);
+  for (const t of input.tensions) register('tension', t.id, `${t.topic ?? ''} ${t.summary ?? ''}`, tensionAnchors(t));
+  for (const cf of input.counterfactuals) register('counterfactual', cf.id, cf.rejected_path, cf.anchor_turns);
+  // 事实 / 立场：有议程项时参与分组；旧的启发式聚类不吸收它们（避免单条事实成卡），统一进「其他」
+  const agenda = input.agenda && input.agenda.items.length > 0 ? input.agenda : null;
+  const extraNodes: ClusterNode[] = [
+    ...(input.claims ?? []).map((k) => ({ key: `claim:${k.id}`, kind: 'claim' as const, id: k.id, text: k.text, entities: new Set<string>(), anchors: toAnchors(k.anchor_turns) })),
+    ...(input.stances ?? []).map((st) => ({ key: `stance:${st.id}`, kind: 'stance' as const, id: st.id, text: st.text, entities: new Set<string>(), anchors: toAnchors(st.anchor_turns) })),
+  ];
+  if (agenda) for (const n of extraNodes) nodes.set(n.key, n);
 
-  if (nodes.size === 0) {
+  if (nodes.size === 0 && extraNodes.length === 0) {
     return {
       targetKind: input.targetKind,
       targetId: input.targetId,
@@ -180,14 +305,23 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
   }
 
   const implementsTarget = new Map<string, string>();
+  const adjacency = new Map<string, string[]>();
+  const link = (a: string, b: string) => {
+    if (!nodes.has(a) || !nodes.has(b)) return;
+    (adjacency.get(a) ?? adjacency.set(a, []).get(a)!).push(b);
+    (adjacency.get(b) ?? adjacency.set(b, []).get(b)!).push(a);
+  };
   const entityToNodes = new Map<string, string[]>();
   const entityNames = new Map<string, string>();
 
   for (const a of input.assumptions) {
-    for (const did of a.affected_decisions ?? []) uf.union(`assumption:${a.id}`, `decision:${did}`);
+    for (const did of a.affected_decisions ?? []) { uf.union(`assumption:${a.id}`, `decision:${did}`); link(`assumption:${a.id}`, `decision:${did}`); }
   }
   for (const cf of input.counterfactuals) {
-    if (cf.rejected_at_decision_id) uf.union(`counterfactual:${cf.id}`, `decision:${cf.rejected_at_decision_id}`);
+    if (cf.rejected_at_decision_id) {
+      uf.union(`counterfactual:${cf.id}`, `decision:${cf.rejected_at_decision_id}`);
+      link(`counterfactual:${cf.id}`, `decision:${cf.rejected_at_decision_id}`);
+    }
   }
   for (const rel of input.relations) {
     if (rel.status === 'rejected' || rel.status === 'retracted') continue;
@@ -205,7 +339,7 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
     if (rel.rel === 'implements' && sk.startsWith('commitment:') && dk.startsWith('decision:')) {
       implementsTarget.set(rel.src_id, rel.dst_id);
     }
-    if (CLUSTER_RELS.has(rel.rel) && nodes.has(sk) && nodes.has(dk)) uf.union(sk, dk);
+    if (CLUSTER_RELS.has(rel.rel) && nodes.has(sk) && nodes.has(dk)) { uf.union(sk, dk); link(sk, dk); }
   }
 
   for (const list of entityToNodes.values()) {
@@ -214,25 +348,32 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
     }
   }
 
-  const seedKeys = [...nodes.values()]
-    .filter((n) => n.kind === 'decision' || n.kind === 'question' || n.kind === 'tension')
-    .map((n) => n.key);
+  let groupList: TopicGroup[];
+  if (agenda) {
+    groupList = groupByAgenda(agenda, nodes, adjacency);
+  } else {
+    const seedKeys = [...nodes.values()]
+      .filter((n) => n.kind === 'decision' || n.kind === 'question' || n.kind === 'tension')
+      .map((n) => n.key);
 
-  for (const node of nodes.values()) {
-    let bestSeed: string | null = null;
-    let bestScore = 0.35;
-    for (const sk of seedKeys) {
-      if (uf.find(sk) === uf.find(node.key)) continue;
-      const sim = bigramJaccard(node.text, nodes.get(sk)!.text);
-      if (sim >= bestScore) { bestScore = sim; bestSeed = sk; }
+    for (const node of nodes.values()) {
+      let bestSeed: string | null = null;
+      let bestScore = 0.35;
+      for (const sk of seedKeys) {
+        if (uf.find(sk) === uf.find(node.key)) continue;
+        const sim = bigramJaccard(node.text, nodes.get(sk)!.text);
+        if (sim >= bestScore) { bestScore = sim; bestSeed = sk; }
+      }
+      if (bestSeed) uf.union(bestSeed, node.key);
     }
-    if (bestSeed) uf.union(bestSeed, node.key);
-  }
 
-  const groups = new Map<string, ClusterNode[]>();
-  for (const n of nodes.values()) {
-    const root = uf.find(n.key);
-    (groups.get(root) ?? groups.set(root, []).get(root)!).push(n);
+    const groups = new Map<string, ClusterNode[]>();
+    for (const n of nodes.values()) {
+      const root = uf.find(n.key);
+      (groups.get(root) ?? groups.set(root, []).get(root)!).push(n);
+    }
+    groupList = [...groups.entries()].map(([root, members]) => ({ key: root, kind: 'cluster' as const, agendaItemId: null, title: null, members }));
+    if (extraNodes.length) groupList.push({ key: 'cluster:other', kind: 'other', agendaItemId: null, title: '其他', members: extraNodes });
   }
 
   const decMap = new Map(input.decisions.map((d) => [d.id, d]));
@@ -248,7 +389,10 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
   let idx = 0;
 
   const { sourceEvidenceByNode } = input;
-  for (const [root, members] of groups.entries()) {
+  const claimMap = new Map((input.claims ?? []).map((k) => [k.id, k]));
+  const stanceRowMap = new Map((input.stances ?? []).map((st) => [st.id, st]));
+  for (const group of groupList) {
+    const { key: root, members } = group;
     idx += 1;
     const decs = members.filter((m) => m.kind === 'decision').map((m) => decMap.get(m.id)!).filter(Boolean);
     const cmts = members.filter((m) => m.kind === 'commitment').map((m) => cmtMap.get(m.id)!).filter(Boolean);
@@ -258,9 +402,16 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
     const jdgs = members.filter((m) => m.kind === 'judgment').map((m) => jdgMap.get(m.id)!).filter(Boolean);
     const tens = members.filter((m) => m.kind === 'tension').map((m) => tenMap.get(m.id)!).filter(Boolean);
     const cfs = members.filter((m) => m.kind === 'counterfactual').map((m) => cfMap.get(m.id)!).filter(Boolean);
+    const clms = members.filter((m) => m.kind === 'claim').map((m) => claimMap.get(m.id)!).filter(Boolean);
+    const sts = members.filter((m) => m.kind === 'stance').map((m) => stanceRowMap.get(m.id)!).filter(Boolean);
 
-    const title = decs[0]?.title ?? tens[0]?.topic ?? qs[0]?.text ?? risks[0]?.text ?? cmts[0]?.text ?? asms[0]?.text ?? jdgs[0]?.text ?? cfs[0]?.rejected_path ?? `议题 #${idx}`;
-    const summary = decs[0]?.rationale || tens[0]?.summary || (decs.length > 0 ? `形成 ${decs.length} 项决议，承接 ${cmts.length} 项承诺` : '') || (qs.length > 0 ? `存在 ${qs.length} 项待澄清问题` : '') || title;
+    const clusterTitle = decs[0]?.title ?? tens[0]?.topic ?? qs[0]?.text ?? risks[0]?.text ?? cmts[0]?.text ?? asms[0]?.text ?? jdgs[0]?.text ?? cfs[0]?.rejected_path ?? `议题 #${idx}`;
+    const title = group.title ?? clusterTitle;
+    const counted = [
+      [decs.length, '项决议'], [sts.length, '条立场'], [tens.length, '处张力'], [qs.length, '个未决问题'],
+      [risks.length, '项风险'], [cmts.length, '项承诺'], [clms.length + asms.length, '条背景'],
+    ].filter(([n]) => Number(n) > 0).map(([n, label]) => `${n} ${label}`).join(' · ');
+    const summary = group.kind !== 'cluster' ? counted || title : decs[0]?.rationale || tens[0]?.summary || (decs.length > 0 ? `形成 ${decs.length} 项决议，承接 ${cmts.length} 项承诺` : '') || (qs.length > 0 ? `存在 ${qs.length} 项待澄清问题` : '') || title;
 
     const tagSet = new Set<string>();
     for (const m of members) for (const eid of m.entities) if (entityNames.has(eid)) tagSet.add(entityNames.get(eid)!);
@@ -272,9 +423,13 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
         return s(b) - s(a);
       })
       .map((a) => ({
-        id: a.id, text: a.text, kind: 'assumption' as const,
+        id: a.id, text: a.text, kind: 'assumption' as 'assumption' | 'fact',
         grade: a.grade ?? null, state: a.state ?? null, anchors: toAnchors(a.anchor_turns),
-      }));
+      }))
+      .concat(clms.map((k) => ({
+        id: k.id, text: k.text, kind: 'fact' as const, grade: null, state: null,
+        anchors: toAnchors(k.anchor_turns), speakerName: k.speaker_name ?? null,
+      })));
 
     const formattedDecisions = decs.map((d, dIdx) => ({
       id: d.id, title: d.title, rationale: d.rationale ?? null,
@@ -297,6 +452,11 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       }).get(key)!;
     };
 
+    for (const st of sts) {
+      (ensurePerson(st.person_id, st.person_name).statements ??= []).push({
+        id: st.id, text: st.text, stance: st.stance, reported: Boolean(st.reported), anchors: toAnchors(st.anchor_turns),
+      });
+    }
     for (const d of decs) if (d.proposer_person_id || d.proposer_name) {
       ensurePerson(d.proposer_person_id, d.proposer_name).claims.push({ id: d.id, text: d.title, kind: 'decision', anchors: toAnchors(d.anchor_turns) });
     }
@@ -324,6 +484,8 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       });
     }
     const stances = [...stanceMap.values()].map((s) => {
+      const explicit = stanceFromStatements(s.statements ?? []);
+      if (explicit) { s.stance = explicit; return s; }
       const hasClaims = s.claims.length > 0;
       const hasConcerns = s.concerns.length > 0;
       if (hasClaims) s.stance = hasConcerns ? 'mixed' : 'support';
@@ -354,7 +516,19 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       anchors: toAnchors(r.anchor_turns),
     }));
 
-    const topicRows: ViewMetaRowLike[] = [...decs, ...cmts, ...asms, ...qs, ...risks, ...jdgs, ...tens, ...cfs];
+    const formattedTensions = tens.map((t) => ({
+      id: t.id, topic: t.topic ?? '', summary: t.summary ?? null,
+      intensity: t.intensity == null ? null : Number(t.intensity),
+      parties: (t.between_names ?? []).filter((x): x is string => !!x),
+      anchors: input.targetKind === 'meeting' && t.meeting_id && t.meeting_id !== input.targetId ? [] : tensionAnchors(t),
+    }));
+    const unattributed = [
+      ...jdgs.filter((j) => !j.author_person_id && !j.author_name)
+        .map((j) => ({ id: j.id, text: j.text, kind: 'judgment' as const, anchors: toAnchors(j.anchor_turns) })),
+      ...cfs.filter((cf) => !cf.rejected_by_person_id && !cf.rejected_by_name)
+        .map((cf) => ({ id: cf.id, text: cf.rejected_path, kind: 'counterfactual' as const, anchors: toAnchors(cf.anchor_turns) })),
+    ];
+    const topicRows: ViewMetaRowLike[] = [...decs, ...cmts, ...asms, ...qs, ...risks, ...jdgs, ...tens, ...cfs, ...clms, ...sts];
     const proposedRelationCount = topicRows.reduce((s, r) => s + Number(r.proposed_relation_count ?? 0), 0);
     const unownedCount = cmts.filter((c) => Boolean(c.unowned ?? !c.person_id)).length;
     const anchors = Array.from(new Set([
@@ -364,12 +538,15 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       ...formattedRisks.flatMap((x) => x.anchors),
       ...tens.filter(t => input.targetKind === 'meeting' && t.meeting_id === input.targetId).flatMap(t => toAnchors(t.anchor_turns)),
       ...stances.flatMap((s) => s.positions.flatMap((p) => p.anchors)),
-      ...(input.targetKind === 'meeting' ? [...cmts, ...jdgs, ...cfs].flatMap(row => toAnchors(row.anchor_turns)) : []),
+      ...(input.targetKind === 'meeting' ? [...cmts, ...jdgs, ...cfs, ...clms, ...sts].flatMap(row => toAnchors(row.anchor_turns)) : []),
     ])).sort((a, b) => a - b);
 
     topics.push({
       ...(sourceEvidenceByNode && { sourceEvidence: members.flatMap(m => sourceEvidenceByNode.get(m.key) ?? []) }),
-      id: `topic-${idx}-${root.slice(0, 12)}`,
+      id: group.kind === 'cluster' ? `topic-${idx}-${root.slice(0, 12)}` : group.agendaItemId ? `agenda-${group.agendaItemId}` : `topic-other-${idx}`,
+      kind: group.kind,
+      agendaItemId: group.agendaItemId,
+      minor: group.kind === 'agenda' && members.length <= 2 && decs.length === 0 && sts.length === 0 && tens.length === 0,
       title: title.slice(0, 140),
       summary: summary.slice(0, 260),
       tags: [...tagSet].slice(0, 6),
@@ -380,6 +557,8 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       decisions: formattedDecisions,
       stances,
       openQuestions: formattedQuestions,
+      tensions: formattedTensions,
+      unattributed,
       risks: formattedRisks,
       anchors,
       proposedRelationCount,
@@ -388,7 +567,9 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
     });
   }
 
-  topics.sort((a, b) => {
+  // 议程项按会上顺序；「其他」放最后；旧聚类按重要度排序
+  if (!agenda) topics.sort((a, b) => {
+    if ((a.kind === 'other') !== (b.kind === 'other')) return a.kind === 'other' ? 1 : -1;
     const score = (t: TopicBrief) =>
       t.decisions.length * 10 + (t.needsReview ? 5 : 0) + (t.hasTension ? 4 : 0) +
       t.openQuestions.length * 3 + t.risks.length * 2 + t.stances.length;

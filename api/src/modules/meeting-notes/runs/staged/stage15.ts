@@ -7,6 +7,7 @@
 //       L1 边走 replaceRelationsForSource（来源 = stage1）。
 // 回填：复核确认人物后 backfillResolvedPerson 按 raw_name 把空的 person_id 补上。
 
+import { randomUUID } from 'node:crypto';
 import type { DatabaseAdapter, MeetingNotesDeps } from '../../types.js';
 import { NODE_SPECS, NodeIdentityWriter } from '../nodeIdentity.js';
 import { replaceRelationsForSource, type RelationInput, type ReplaceResult } from '../../relations/relationStore.js';
@@ -22,7 +23,7 @@ export interface ResolvedPersonRef extends SkRef { personId: string | null }
 export interface ResolvedEntityRef extends SkRef { entityId: string | null }
 
 type Resolve<T> = {
-  [K in keyof T]: K extends 'proposer' | 'owner' | 'speaker'
+  [K in keyof T]: K extends 'proposer' | 'owner' | 'speaker' | 'person'
     ? ResolvedPersonRef | null
     : K extends 'about'
       ? ResolvedEntityRef[]
@@ -36,6 +37,8 @@ export interface ResolvedSkeleton {
   openQuestions: Array<Resolve<MergedSkeleton['openQuestions'][number]>>;
   risks: Array<Resolve<MergedSkeleton['risks'][number]> & { about: ResolvedEntityRef[] }>;
   claims: Array<Resolve<MergedSkeleton['claims'][number]>>;
+  stances: Array<Resolve<NonNullable<MergedSkeleton['stances']>[number]>>;
+  agendaItems: NonNullable<MergedSkeleton['agendaItems']>;
   relations: MergedSkeleton['relations'];
 }
 
@@ -111,6 +114,8 @@ export function resolveIdentities(
     openQuestions: skeleton.openQuestions.map((q) => ({ ...q, owner: person(q.owner) })),
     risks: skeleton.risks.map((r) => ({ ...r, about: r.about.map(entity) })),
     claims: skeleton.claims.map((k) => ({ ...k, speaker: person(k.speaker) })),
+    stances: (skeleton.stances ?? []).map((st) => ({ ...st, person: person(st.person) })),
+    agendaItems: (skeleton.agendaItems ?? []).map((t) => ({ ...t })),
     relations: skeleton.relations.map((r) => ({ ...r })),
   };
   return {
@@ -135,7 +140,7 @@ const PREFIX_TYPE: Record<string, string> = {
 };
 
 export interface PersistResult {
-  nodes: { decisions: number; commitments: number; assumptions: number; openQuestions: number; risks: number; claimsSkipped: number };
+  nodes: { decisions: number; commitments: number; assumptions: number; openQuestions: number; risks: number; claims: number; stances: number; agendaItems: number };
   retracted: number;
   relations: ReplaceResult & { dropped: number };
   unresolved: number;
@@ -160,7 +165,7 @@ export async function persistStagedSkeleton(
   const meta = (localId: string, extra: Record<string, unknown> = {}) =>
     JSON.stringify({ stage: promptVersion, runId, localId, ...extra });
   const ids = new Map<string, { type: string; id: string }>();
-  const nodes = { decisions: 0, commitments: 0, assumptions: 0, openQuestions: 0, risks: 0, claimsSkipped: sk.claims.length };
+  const nodes = { decisions: 0, commitments: 0, assumptions: 0, openQuestions: 0, risks: 0, claims: 0, stances: 0, agendaItems: 0 };
   let retracted = 0;
   const S = [STAGED_SOURCE];
 
@@ -277,6 +282,14 @@ export async function persistStagedSkeleton(
     retracted += (await w.finish()).length;
   }
 
+  // 事实 / 立场 / 议程项（G6.1）：按会议整体替换
+  let workspaceId = args.workspaceId;
+  if (!workspaceId) {
+    const r = await db.query(`SELECT workspace_id::text AS workspace_id FROM assets WHERE id = $1::text`, [meetingId]);
+    workspaceId = r.rows?.[0]?.workspace_id ?? null;
+  }
+  await persistAgenda(db, { meetingId, workspaceId, runId, promptVersion, sk, ids, nodes });
+
   // 未解析人名 → 复核队列
   let unresolved = 0;
   if (args.roster?.flushUnresolved) {
@@ -294,11 +307,6 @@ export async function persistStagedSkeleton(
   }
 
   // L1 边
-  let workspaceId = args.workspaceId;
-  if (!workspaceId) {
-    const r = await db.query(`SELECT workspace_id::text AS workspace_id FROM assets WHERE id = $1::text`, [meetingId]);
-    workspaceId = r.rows?.[0]?.workspace_id ?? null;
-  }
   const endpoint = (ref: string): { type: string; id: string } | null => {
     if (/^E:\d+$/.test(ref)) {
       const id = args.resolved.entityRefs[ref];
@@ -339,6 +347,101 @@ export async function persistStagedSkeleton(
   return { nodes, retracted, relations: { ...relResult, dropped }, unresolved, ids: Object.fromEntries(ids) };
 }
 
+// ---------- 议程项 / 事实 / 立场 ----------
+
+const MEMBER_TYPE: Record<string, string> = { D: 'decision', C: 'commitment', A: 'assumption', Q: 'question', R: 'risk', K: 'claim', S: 'stance' };
+
+/** 只有 UUID 形态的 run id 才写进 uuid 列（测试 / 评估脚本会传任意字符串） */
+function uuidOrNull(v: string | null): string | null {
+  return v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : null;
+}
+
+async function persistAgenda(
+  db: DatabaseAdapter,
+  args: {
+    meetingId: string;
+    workspaceId: string | null;
+    runId: string | null;
+    promptVersion: string;
+    sk: ResolvedSkeleton;
+    ids: Map<string, { type: string; id: string }>;
+    nodes: PersistResult['nodes'];
+  },
+): Promise<void> {
+  const { meetingId, workspaceId, promptVersion, sk, nodes } = args;
+  const runId = uuidOrNull(args.runId);
+  // 重跑：本场 staged 的旧行整体删除（成员随议程项级联删除）
+  await db.query(`DELETE FROM mn_agenda_items WHERE meeting_id = $1::uuid AND source = $2`, [meetingId, STAGED_SOURCE]);
+  await db.query(`DELETE FROM mn_claims WHERE meeting_id = $1::uuid AND source = $2`, [meetingId, STAGED_SOURCE]);
+  await db.query(`DELETE FROM mn_stances WHERE meeting_id = $1::uuid AND source = $2`, [meetingId, STAGED_SOURCE]);
+
+  const nodeIds = new Map<string, string>();
+  for (const [localId, v] of args.ids) nodeIds.set(localId, v.id);
+  for (const k of sk.claims) {
+    const id = randomUUID();
+    await db.query(
+      `INSERT INTO mn_claims (id, meeting_id, workspace_id, text, speaker_person_id, speaker_raw_name, anchor_turns, quote, source, run_id, prompt_version)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7::int[], $8, $9, $10::uuid, $11)`,
+      [id, meetingId, workspaceId, k.text, k.speaker?.personId ?? null, k.speaker?.name || null, k.anchorTurns, k.quote ?? null,
+        STAGED_SOURCE, runId, promptVersion],
+    );
+    nodeIds.set(k.localId, id);
+    nodes.claims += 1;
+  }
+  for (const st of sk.stances) {
+    const id = randomUUID();
+    await db.query(
+      `INSERT INTO mn_stances (id, meeting_id, workspace_id, person_id, raw_name, stance, text, reported, anchor_turns, quote, source, run_id, prompt_version)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9::int[], $10, $11, $12::uuid, $13)`,
+      [id, meetingId, workspaceId, st.person?.personId ?? null, st.person?.name || null, st.stance, st.text, st.reported === true,
+        st.anchorTurns, st.quote ?? null, STAGED_SOURCE, runId, promptVersion],
+    );
+    nodeIds.set(st.localId, id);
+    nodes.stances += 1;
+  }
+
+  const agendaIds = new Map<string, string>();
+  for (const [i, t] of sk.agendaItems.entries()) {
+    const id = randomUUID();
+    await db.query(
+      `INSERT INTO mn_agenda_items (id, meeting_id, workspace_id, ord, title, anchor_turns, quote, source, run_id, prompt_version)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::int[], $7, $8, $9::uuid, $10)`,
+      [id, meetingId, workspaceId, i + 1, t.title, t.anchorTurns, t.quote ?? null, STAGED_SOURCE, runId, promptVersion],
+    );
+    agendaIds.set(t.localId, id);
+    nodes.agendaItems += 1;
+  }
+  if (agendaIds.size === 0) return;
+
+  const groups: Array<{ topics?: string[]; localId: string }[]> = [
+    sk.decisions, sk.commitments, sk.assumptions, sk.openQuestions, sk.risks, sk.claims, sk.stances,
+  ];
+  const agendaCol: string[] = [];
+  const typeCol: string[] = [];
+  const nodeCol: string[] = [];
+  for (const list of groups) {
+    for (const n of list) {
+      const nodeId = nodeIds.get(n.localId);
+      const type = MEMBER_TYPE[n.localId[0]?.toUpperCase() ?? ''];
+      if (!nodeId || !type) continue;
+      for (const t of n.topics ?? []) {
+        const agendaId = agendaIds.get(t);
+        if (!agendaId) continue;
+        agendaCol.push(agendaId);
+        typeCol.push(type);
+        nodeCol.push(nodeId);
+      }
+    }
+  }
+  if (agendaCol.length === 0) return;
+  await db.query(
+    `INSERT INTO mn_agenda_members (agenda_item_id, node_type, node_id)
+     SELECT * FROM unnest($1::uuid[], $2::text[], $3::uuid[])
+     ON CONFLICT DO NOTHING`,
+    [agendaCol, typeCol, nodeCol],
+  );
+}
+
 // ---------- 回填 ----------
 
 /**
@@ -356,6 +459,8 @@ export async function backfillResolvedPerson(
     ['mn_commitments', 'person_id', 'raw_name', 'meeting_id'],
     ['mn_decisions', 'proposer_person_id', 'proposer_raw_name', 'meeting_id'],
     ['mn_open_questions', 'owner_person_id', 'owner_raw_name', 'first_raised_meeting_id'],
+    ['mn_stances', 'person_id', 'raw_name', 'meeting_id'],
+    ['mn_claims', 'speaker_person_id', 'speaker_raw_name', 'meeting_id'],
   ];
   let total = 0;
   for (const [table, col, rawCol, meetingCol] of targets) {

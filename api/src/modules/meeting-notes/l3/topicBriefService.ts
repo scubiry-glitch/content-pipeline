@@ -9,7 +9,11 @@ import { addMeetingFollowUps, meetingQuestionEvidence, meetingRaiseReviewJoin, t
 import {
   assembleTopicBriefs,
   questionAnchorMeeting,
+  type RawAgendaItemRow,
+  type RawAgendaMemberRow,
   type RawAssumptionRow,
+  type RawClaimRow,
+  type RawStanceRow,
   type RawCommitmentRow,
   type RawCounterfactualRow,
   type RawDecisionRow,
@@ -217,6 +221,51 @@ export async function getMeetingTopicBriefs(
       fetchQuoteHitRate(db, workspaceId, 'meeting', meetingId, () => { aggregationFailed = true; }),
     ]);
 
+  // G6.1 · 议程项 / 事实 / 立场：可选数据（053 迁移前表不存在），读失败不算聚合降级
+  const optionalQuery = async <T>(sql: string, p: unknown[]): Promise<T[]> => {
+    try {
+      const r = await db.query(sql, p);
+      return (r.rows ?? []) as T[];
+    } catch {
+      return [];
+    }
+  };
+  const agendaWs = (alias: string) => (workspaceId ? `AND ${wsClause(`${alias}.workspace_id`, 2)}` : '');
+  const [agendaItems, agendaMembers, claims, stanceRows] = await Promise.all([
+    optionalQuery<RawAgendaItemRow>(
+      `SELECT i.id::text AS id, i.ord, i.title, i.anchor_turns
+         FROM mn_agenda_items i
+        WHERE i.meeting_id::text = $1 ${agendaWs('i')}
+        ORDER BY i.ord`,
+      params,
+    ),
+    optionalQuery<RawAgendaMemberRow>(
+      `SELECT m.agenda_item_id::text AS agenda_item_id, m.node_type, m.node_id::text AS node_id
+         FROM mn_agenda_members m
+         JOIN mn_agenda_items i ON i.id = m.agenda_item_id
+        WHERE i.meeting_id::text = $1 ${agendaWs('i')}`,
+      params,
+    ),
+    optionalQuery<RawClaimRow>(
+      `SELECT k.id::text AS id, k.meeting_id::text AS meeting_id, k.text,
+              k.speaker_person_id::text AS speaker_person_id, COALESCE(p.canonical_name, k.speaker_raw_name) AS speaker_name,
+              k.anchor_turns, k.source, k.created_at, k.updated_at ${includeSourceExcerpts ? ', k.quote AS source_quote' : ''}
+         FROM mn_claims k
+         LEFT JOIN mn_people p ON p.id = k.speaker_person_id
+        WHERE k.meeting_id::text = $1 ${agendaWs('k')}`,
+      params,
+    ),
+    optionalQuery<RawStanceRow>(
+      `SELECT s.id::text AS id, s.meeting_id::text AS meeting_id, s.person_id::text AS person_id,
+              COALESCE(p.canonical_name, s.raw_name) AS person_name, s.stance, s.text, s.reported,
+              s.anchor_turns, s.source, s.created_at, s.updated_at ${includeSourceExcerpts ? ', s.quote AS source_quote' : ''}
+         FROM mn_stances s
+         LEFT JOIN mn_people p ON p.id = s.person_id
+        WHERE s.meeting_id::text = $1 ${agendaWs('s')}`,
+      params,
+    ),
+  ]);
+
   const turns = includeSourceExcerpts && meeting.content ? buildStage0({ content: meeting.content }).turns : undefined;
   const isSourceTurn = (n: number) => turns?.[n - 1]?.n === n;
   function checkAnchors<T extends { anchor_turns?: number[] | null }>(row: T, quote?: string | null): T {
@@ -264,6 +313,9 @@ export async function getMeetingTopicBriefs(
     tensions: checkedTensions,
     counterfactuals: checkedAlternatives,
     relations,
+    claims: claims.map(row => checkAnchors(row, row.source_quote)),
+    stances: stanceRows.map(row => checkAnchors(row, row.source_quote)),
+    agenda: agendaItems.length ? { items: agendaItems, members: agendaMembers } : null,
   });
   if (excerptAccess === 'share') for (const topic of result.topics) for (const q of topic.openQuestions) {
     if (q.lastRaisedMeetingId !== meetingId) delete q.lastRaisedMeetingId;

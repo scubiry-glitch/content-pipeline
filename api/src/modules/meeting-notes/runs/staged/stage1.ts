@@ -183,7 +183,7 @@ export function parseSkeleton(raw: string, refs: RefMap): ParseSkeletonResult {
   }
   const obj = j as Record<string, unknown>;
   const sk = emptySkeleton();
-  const agenda = Array.isArray(obj.agendaItems) ? (obj.agendaItems as any[]) : [];
+  const agenda = Array.isArray(obj.agendaItems) ? (obj.agendaItems as Array<Record<string, unknown> | null>) : [];
   agenda.forEach((it, i) => {
     const norm = {
       localId: str(it?.localId ?? it?.id).toUpperCase() || `T${i + 1}`,
@@ -257,20 +257,25 @@ export function mergeSkeletons(parts: Skeleton[]): MergedSkeleton {
   // 议程项先合并：各段对同一件事的叫法可能略有不同，按标题相似度 + 引用 turn 重叠合并
   const agenda: SkAgendaItem[] = (out.agendaItems = []);
   const topicMap: Array<Map<string, string>> = parts.map(() => new Map());
+  const agendaSegs = new Map<string, Set<number>>();
   parts.forEach((p, si) => {
     for (const t of p.agendaItems ?? []) {
+      // 只跨段合并：同一段里模型列出的就是不同的事
       const hit = agenda.find((m) => {
+        if (agendaSegs.get(m.localId)?.has(si)) return false;
         const sim = textSimilarity(m.title, t.title);
         return (overlaps(m.anchorTurns, t.anchorTurns) && sim >= 0.3) || sim >= 0.6;
       });
       if (hit) {
         hit.anchorTurns = Array.from(new Set([...hit.anchorTurns, ...t.anchorTurns])).sort((a, b) => a - b);
         topicMap[si].set(t.localId, hit.localId);
+        agendaSegs.get(hit.localId)!.add(si);
         continue;
       }
       const gid = `T${String(agenda.length + 1).padStart(2, '0')}`;
       agenda.push({ ...t, localId: gid, anchorTurns: [...t.anchorTurns] });
       topicMap[si].set(t.localId, gid);
+      agendaSegs.set(gid, new Set([si]));
     }
   });
   const mapTopics = (si: number, ts: string[] | undefined) =>
@@ -343,7 +348,7 @@ export function agendaDigests(sk: Skeleton, samplesPer = 4): AgendaDigest[] {
   return (sk.agendaItems ?? []).map((t) => {
     const samples: string[] = [];
     for (const k of NODE_KINDS) {
-      for (const n of (sk[k.key] ?? []) as any[]) {
+      for (const n of (sk[k.key] ?? []) as Array<{ topics?: string[] }>) {
         if (samples.length >= samplesPer) break;
         if (n.topics?.includes(t.localId)) samples.push(`${label[k.key]}：${String(textOf(k.key, n)).slice(0, 40)}`);
       }
@@ -409,7 +414,7 @@ async function consolidateAgenda(
     if (!Array.isArray(j?.groups)) {
       return { promptVersion: AGENDA_CONSOLIDATE_PROMPT_VERSION, before, after: before, error: '输出没有 groups，保留原议程项' };
     }
-    applyAgendaGroups(sk, j.groups as any[]);
+    applyAgendaGroups(sk, j.groups as Array<{ title?: unknown; members?: unknown }>);
     return { promptVersion: AGENDA_CONSOLIDATE_PROMPT_VERSION, before, after: sk.agendaItems?.length ?? 0, error: null };
   } catch (e) {
     return { promptVersion: AGENDA_CONSOLIDATE_PROMPT_VERSION, before, after: before, error: `LLM 调用失败 ${(e as Error).message}` };
@@ -442,7 +447,7 @@ export interface Stage1Result {
 
 export async function runStage1(
   deps: Pick<MeetingNotesDeps, 'llm'>,
-  args: { title: string; stage0: Stage0Result; concurrency?: number; maxTokens?: number; consolidateAgenda?: boolean },
+  args: { title: string; stage0: Stage0Result; concurrency?: number; maxTokens?: number; consolidateAgenda?: boolean; thinRetry?: boolean },
 ): Promise<Stage1Result> {
   const t0 = Date.now();
   const system = buildSkeletonSystemPrompt();
@@ -465,14 +470,14 @@ export async function runStage1(
       try {
         const raw = await deps.llm.completeWithSystem(system, user, {
           temperature,
-          maxTokens: args.maxTokens ?? 6000,
+          maxTokens: args.maxTokens ?? 12000,
           responseFormat: 'json',
         });
         const parsed = parseSkeleton(raw, refs);
         if (parsed.ok) {
           // 偶发「偷懒」输出：长段只回几个节点。第一次遇到就换温度重试，两次取节点多的那次
           const nodes = countNodes(parsed.skeleton);
-          if (temperature === 0.1 && isThinOutput(nodes, segChars)) {
+          if (args.thinRetry !== false && temperature === 0.1 && isThinOutput(nodes, segChars)) {
             thin = { skeleton: parsed.skeleton, issues: parsed.issues, nodes };
             thinRetries += 1;
             continue;

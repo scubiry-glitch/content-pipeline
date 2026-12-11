@@ -110,6 +110,43 @@ export interface RawCounterfactualRow {
   anchor_turns?: number[] | null;
 }
 
+/** G6.1 · 事实（Stage 1 claims） */
+export interface RawClaimRow extends ViewMetaRowLike {
+  id: string;
+  meeting_id?: string | null;
+  text: string;
+  speaker_person_id?: string | null;
+  speaker_name?: string | null;
+  anchor_turns?: number[] | null;
+  source_quote?: string | null;
+}
+
+/** G6.1 · 各方立场（Stage 1 stances） */
+export interface RawStanceRow extends ViewMetaRowLike {
+  id: string;
+  meeting_id?: string | null;
+  person_id?: string | null;
+  person_name?: string | null;
+  stance: 'support' | 'oppose' | 'concern' | 'conditional' | 'proposal';
+  text: string;
+  reported?: boolean;
+  anchor_turns?: number[] | null;
+  source_quote?: string | null;
+}
+
+/** G6.1 · 议程项与成员 */
+export interface RawAgendaItemRow {
+  id: string;
+  ord: number;
+  title: string;
+  anchor_turns?: number[] | null;
+}
+export interface RawAgendaMemberRow {
+  agenda_item_id: string;
+  node_type: 'decision' | 'commitment' | 'assumption' | 'question' | 'risk' | 'claim' | 'stance';
+  node_id: string;
+}
+
 export interface RawRelationRow {
   id: string;
   src_type: string;
@@ -143,11 +180,21 @@ export interface TopicAssemblyInput {
   tensions: RawTensionRow[];
   counterfactuals: RawCounterfactualRow[];
   relations: RawRelationRow[];
+  /** G6.1：本场事实 / 立场；旧数据为空 */
+  claims?: RawClaimRow[];
+  stances?: RawStanceRow[];
+  /** G6.1：本场议程项；有数据时按议程项分组，否则走启发式聚类 */
+  agenda?: { items: RawAgendaItemRow[]; members: RawAgendaMemberRow[] } | null;
 }
 
 export interface TopicBrief {
   sourceEvidence?: TopicSourceExcerpt[];
   id: string;
+  /** G6.1：agenda = 抽取的议程项；other = 未挂上议程项的节点；cluster = 旧启发式聚类 */
+  kind?: 'agenda' | 'cluster' | 'other';
+  agendaItemId?: string | null;
+  /** G6.1：只有 1–2 个节点且没有决议 / 立场 / 张力的小议程项，前端折叠 */
+  minor?: boolean;
   title: string;
   summary: string;
   tags: string[];
@@ -161,6 +208,7 @@ export interface TopicBrief {
     grade: string | null;
     state: string | null;
     anchors: number[];
+    speakerName?: string | null;
   }>;
   decisions: Array<{
     id: string;
@@ -195,7 +243,9 @@ export interface TopicBrief {
   stances: Array<{
     personId: string | null;
     name: string;
-    stance: 'support' | 'oppose' | 'reserved' | 'mixed' | 'stated' | 'follow_up' | 'alternative';
+    stance: 'support' | 'oppose' | 'reserved' | 'mixed' | 'stated' | 'follow_up' | 'alternative' | 'concern' | 'conditional' | 'proposal';
+    /** G6.1：抽取得到的显式立场（某人在这件事上的主张 / 赞成 / 反对 / 顾虑 / 条件） */
+    statements?: Array<{ id: string; text: string; stance: 'support' | 'oppose' | 'concern' | 'conditional' | 'proposal'; reported: boolean; anchors: number[] }>;
     positions: Array<{ id: string; text: string; reported: boolean; anchors: number[] }>;
     claims: Array<{ id: string; text: string; kind: 'decision' | 'judgment'; anchors: number[] }>;
     concerns: Array<{ id: string; text: string; kind: 'tension' | 'counterfactual' | 'risk'; anchors: number[] }>;
@@ -217,6 +267,10 @@ export interface TopicBrief {
     anchors: number[];
     meetingId: string | null;
   }>;
+  /** G6.1：张力独立成块（此前只有 hasTension 标记 + 立场里的观点引文） */
+  tensions?: Array<{ id: string; topic: string; summary: string | null; intensity: number | null; parties: string[]; anchors: number[] }>;
+  /** G6.1：没有归属人的判断 / 被否方案（有归属人的仍在 stances 里） */
+  unattributed?: Array<{ id: string; text: string; kind: 'judgment' | 'counterfactual'; anchors: number[] }>;
   risks: Array<{
     id: string;
     text: string;

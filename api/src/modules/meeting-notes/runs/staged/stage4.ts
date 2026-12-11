@@ -22,8 +22,9 @@ import type { MergedSkeleton, SkRef } from './stage1.js';
 
 export const STAGE4_VERSION = 'stage4@v1';
 
-type NodeKey = 'decisions' | 'commitments' | 'assumptions' | 'openQuestions' | 'risks' | 'claims';
-const NODE_KEYS: NodeKey[] = ['decisions', 'commitments', 'assumptions', 'openQuestions', 'risks', 'claims'];
+type NodeKey = 'decisions' | 'commitments' | 'assumptions' | 'openQuestions' | 'risks' | 'claims' | 'stances';
+const NODE_KEYS: NodeKey[] = ['decisions', 'commitments', 'assumptions', 'openQuestions', 'risks', 'claims', 'stances'];
+const STANCES = new Set(['support', 'oppose', 'concern', 'conditional', 'proposal']);
 
 const GRADES = new Set(['A', 'B', 'C', 'D']);
 const CATEGORIES = new Set(['strategic', 'analytical', 'governance', 'operational']);
@@ -123,6 +124,8 @@ function validAnchors(stage0: Stage0Result, anchors: unknown): { kept: number[];
 
 export function validateSkeleton(input: MergedSkeleton, stage0: Stage0Result): ValidateResult {
   const sk: MergedSkeleton = structuredClone(input);
+  sk.stances ??= [];
+  sk.agendaItems ??= [];
   const c: Counters = {
     checked: 0, matchedFirstPass: 0, invalidRemoved: 0, relationsTotal: sk.relations.length,
     droppedNodes: 0, droppedFields: 0, droppedRelations: 0, issues: [],
@@ -138,18 +141,20 @@ export function validateSkeleton(input: MergedSkeleton, stage0: Stage0Result): V
   };
 
   // 输入里的非空引文总数（命中率分母）
-  for (const k of NODE_KEYS) for (const n of sk[k] as any[]) if (n.quote) c.checked += 1;
+  for (const k of NODE_KEYS) for (const n of (sk[k] ?? []) as any[]) if (n.quote) c.checked += 1;
   for (const r of sk.relations) if (r.quote) c.checked += 1;
 
   // 1) 枚举 / 区间 / refId
   for (const k of NODE_KEYS) {
     const kept: any[] = [];
-    for (const n of sk[k] as any[]) {
+    for (const n of (sk[k] ?? []) as any[]) {
       const id = String(n.localId);
       let bad: string | null = textOf(k, n) ? null : '文本为空';
       if (!bad && k === 'assumptions' && !GRADES.has(n.evidenceGrade)) bad = `evidenceGrade=${n.evidenceGrade}`;
       if (!bad && k === 'openQuestions' && !CATEGORIES.has(n.category)) bad = `category=${n.category}`;
       if (!bad && k === 'risks' && !SEVERITIES.has(n.severity)) bad = `severity=${n.severity}`;
+      if (!bad && k === 'stances' && !STANCES.has(n.stance)) bad = `stance=${n.stance}`;
+      if (!bad && k === 'stances' && !n.person?.name && !n.person?.refId) bad = '立场没有归属人';
       if (bad) {
         c.issues.push(`${id} 丢弃：${bad}`);
         c.droppedNodes += 1;
@@ -168,6 +173,7 @@ export function validateSkeleton(input: MergedSkeleton, stage0: Stage0Result): V
       if (k === 'decisions') fixRef(id, 'proposer', n.proposer);
       if (k === 'commitments' || k === 'openQuestions') fixRef(id, 'owner', n.owner);
       if (k === 'claims') fixRef(id, 'speaker', n.speaker);
+      if (k === 'stances') fixRef(id, 'person', n.person);
       if (k === 'risks') (n.about ?? []).forEach((r: SkRef, i: number) => fixRef(id, `about[${i}]`, r));
       kept.push(n);
     }
@@ -177,7 +183,7 @@ export function validateSkeleton(input: MergedSkeleton, stage0: Stage0Result): V
   // 2) 节点证据
   const failures: Stage4Failure[] = [];
   for (const k of NODE_KEYS) {
-    for (const n of sk[k] as any[]) checkEvidence(stage0, k, String(n.localId), n, failures, c, true);
+    for (const n of (sk[k] ?? []) as any[]) checkEvidence(stage0, k, String(n.localId), n, failures, c, true);
   }
 
   // 3) 关系完整性 + 证据（节点证据失败的暂不连带，等重试结果）
@@ -217,7 +223,7 @@ function checkEvidence(
 
 function nodeIdSet(sk: MergedSkeleton): Set<string> {
   const s = new Set<string>();
-  for (const k of NODE_KEYS) for (const n of sk[k] as any[]) s.add(String(n.localId));
+  for (const k of NODE_KEYS) for (const n of (sk[k] ?? []) as any[]) s.add(String(n.localId));
   return s;
 }
 
@@ -246,9 +252,42 @@ function pruneRelations(sk: MergedSkeleton, stage0: Stage0Result, c: Counters): 
   sk.relations = kept;
 }
 
+/**
+ * 议程项收尾（ADR-007 G6.1）：节点丢弃后去掉悬空的 topics；议程项 anchor 只留存在的 turn，
+ * 一个不剩就用挂靠节点的 anchor 并集；没有节点挂靠的议程项丢弃。
+ */
+export function pruneAgenda(sk: MergedSkeleton, stage0: Stage0Result, c?: Counters): void {
+  const items = sk.agendaItems ?? [];
+  const ids = new Set(items.map((t) => t.localId));
+  const used = new Map<string, Set<number>>();
+  for (const k of NODE_KEYS) {
+    for (const n of ((sk as unknown as Record<NodeKey, Array<{ topics?: string[]; anchorTurns: number[] }> | undefined>)[k] ?? [])) {
+      if (!n.topics?.length) continue;
+      n.topics = n.topics.filter((t) => ids.has(t));
+      for (const t of n.topics) {
+        const set = used.get(t) ?? used.set(t, new Set()).get(t)!;
+        for (const a of n.anchorTurns) set.add(a);
+      }
+    }
+  }
+  const kept = [];
+  for (const t of items) {
+    const nodeAnchors = used.get(t.localId);
+    if (!nodeAnchors) {
+      c?.issues.push(`${t.localId} 议程项没有节点挂靠，已丢弃`);
+      continue;
+    }
+    const { kept: anchors } = validAnchors(stage0, t.anchorTurns);
+    t.anchorTurns = anchors.length ? anchors : [...nodeAnchors].sort((a, b) => a - b);
+    if (t.quote && !quoteMatches(t.quote, turnTexts(stage0, t.anchorTurns))) t.quote = null;
+    kept.push(t);
+  }
+  sk.agendaItems = kept;
+}
+
 function buildReport(sk: MergedSkeleton, c: Counters, retry: QualityReport['retry'], firstPass = false): QualityReport {
   let matched = 0;
-  for (const k of NODE_KEYS) for (const n of sk[k] as any[]) if (n.quote) matched += 1;
+  for (const k of NODE_KEYS) for (const n of (sk[k] ?? []) as any[]) if (n.quote) matched += 1;
   for (const r of sk.relations) if (r.quote) matched += 1;
   // 第一遍（还有待处理的 failure）：只算已经命中的
   if (firstPass) matched = c.matchedFirstPass;
@@ -260,8 +299,8 @@ function buildReport(sk: MergedSkeleton, c: Counters, retry: QualityReport['retr
   let nodes = 0;
   let filled = 0;
   for (const k of NODE_KEYS) {
-    if (k === 'claims') continue;
-    for (const n of sk[k] as any[]) {
+    if (k === 'claims' || k === 'stances') continue;
+    for (const n of (sk[k] ?? []) as any[]) {
       nodes += 1;
       if (linked.has(String(n.localId))) filled += 1;
     }
@@ -448,8 +487,8 @@ export async function runStage4(
   }
   if (dropNodes.size > 0) {
     for (const k of NODE_KEYS) {
-      const before = (sk[k] as any[]).length;
-      (sk as any)[k] = (sk[k] as any[]).filter((n) => !dropNodes.has(n));
+      const before = ((sk[k] ?? []) as any[]).length;
+      (sk as any)[k] = ((sk[k] ?? []) as any[]).filter((n) => !dropNodes.has(n));
       c.droppedNodes += before - (sk[k] as any[]).length;
     }
   }
@@ -459,5 +498,6 @@ export async function runStage4(
     c.droppedRelations += before - sk.relations.length;
   }
   pruneRelations(sk, stage0, c);
+  pruneAgenda(sk, stage0, c);
   return { skeleton: sk, report: buildReport(sk, c, retry) };
 }

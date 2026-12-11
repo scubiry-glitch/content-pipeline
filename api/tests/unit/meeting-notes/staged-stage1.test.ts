@@ -134,7 +134,7 @@ describe('runStage1（mock LLM）', () => {
       return JSON.stringify({ decisions: [{ localId: 'D1', title: TITLES[call % TITLES.length], anchorTurns: [firstTurn + 3] }] });
     });
     const deps: any = { llm: { completeWithSystem } };
-    const r = await runStage1(deps, { title: '长会', stage0: s0, concurrency: 1 });
+    const r = await runStage1(deps, { title: '长会', stage0: s0, concurrency: 1, thinRetry: false });
     const segs = s0.segments.length;
     expect(r.stats.segments).toBe(segs);
     expect(r.stats.failedSegments).toBe(1); // 第 3 段两次都失败
