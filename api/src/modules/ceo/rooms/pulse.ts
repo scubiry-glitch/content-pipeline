@@ -4,7 +4,8 @@
 import type { DatabaseAdapter } from '../types.js';
 import type { RoomId } from './freshness.js';
 import { planningPeriod } from '../planning/calendar.js';
-import { payloadFindings, roomFindingsKey } from '../shared/findingKey.js';
+import { findingKey, payloadFindings, roomFindingsKey } from '../shared/findingKey.js';
+import { isMuted, listFindingStates } from './findingStates.js';
 
 export const FLAGSHIP_ROOM_SPECS: ReadonlyArray<{
   room: RoomId;
@@ -46,10 +47,18 @@ export interface RoomPulseItem {
    * 重算换了 rowId 但 finding 集合不变，办结仍有效。没有 finding 时回退 manual:<rowId>。
    */
   agendaKey: string | null;
+  /** 与上一版结果相比新出现的 finding 数；没有上一版时为 null（G-F2） */
+  newCount: number | null;
+  /** 上一版就有、这一版仍在的 finding 数 */
+  persistingCount: number | null;
+  /** 上一版有、这一版消失的 finding 数 */
+  resolvedCount: number | null;
+  /** 用户标了"知道了"或"暂时别提"（仍生效）的 finding 数；它们不计入 highSeverityCount */
+  mutedCount: number;
 }
 
-/** 房间之外的数据源读取失败：六棱镜分 / 规划台议程（办结状态）/ 运行记录（待补资料提示） */
-export type PulseSource = 'prisms' | 'planning' | 'runs';
+/** 房间之外的数据源读取失败：六棱镜分 / 规划台议程（办结状态）/ 运行记录（待补资料提示）/ finding 用户状态 */
+export type PulseSource = 'prisms' | 'planning' | 'runs' | 'states';
 
 export interface RoomsPulseResult {
   generatedAt: string;
@@ -80,7 +89,8 @@ export function roomAgendaKeys(item: Pick<RoomPulseItem, 'agendaKey' | 'rowId'>)
 
 /**
  * "今日先看"：首页与飞书晨间卡的唯一推荐口径（审计 §12 H-1 / D-H1）。
- * 候选：有结论、读取成功、未陈旧、未在规划台办结（high 数只含有证据的条目）。
+ * 候选：有结论、读取成功、未陈旧、未在规划台办结、并非全部 finding 都已"知道了 / 别再提"
+ * （high 数只含有证据且未被处理的条目）。
  * 排序：high 数多者优先 → 棱镜分低者优先（无分排后）→ 发现数多者优先。
  */
 export function pickPriorityRoom(
@@ -89,7 +99,9 @@ export function pickPriorityRoom(
   const done = new Set(pulse.doneSourceKeys ?? []);
   const prism = (i: RoomPulseItem) => (i.prismScore == null ? Number.POSITIVE_INFINITY : i.prismScore);
   const candidates = Object.values(pulse.rooms)
-    .filter((i): i is RoomPulseItem => Boolean(i?.headline && i.rowId && !i.loadFailed && !i.stale && !roomAgendaKeys(i).some((k) => done.has(k))))
+    .filter((i): i is RoomPulseItem => Boolean(i?.headline && i.rowId && !i.loadFailed && !i.stale
+      && !(i.findingCount > 0 && i.mutedCount >= i.findingCount)
+      && !roomAgendaKeys(i).some((k) => done.has(k))))
     .sort((a, b) =>
       b.highSeverityCount - a.highSeverityCount
       || prism(a) - prism(b)
@@ -109,6 +121,7 @@ export function extractRoomPulse(
   prismScore: number | null,
   loadFailed = false,
   now: Date = new Date(),
+  ctx: { previousPayload?: any; muted?: ReadonlySet<string> } = {},
 ): RoomPulseItem {
   const p = row?.payload ?? null;
   const questions = Array.isArray(p?.questions) ? p.questions : [];
@@ -119,9 +132,18 @@ export function extractRoomPulse(
       ? firstQ.question.trim()
       : null;
   const findings = payloadFindings(p);
+  const keyOf = (f: unknown) => findingKey(spec.room, f as Record<string, unknown>);
+  const muted = ctx.muted ?? new Set<string>();
+  const isMutedFinding = (f: unknown) => muted.has(keyOf(f));
   const highs = findings.filter((f: any) => f?.severity === 'high');
-  const highSeverityCount = highs.filter(hasEvidence).length;
-  const unevidencedHighCount = highs.length - highSeverityCount;
+  const highSeverityCount = highs.filter((f) => hasEvidence(f) && !isMutedFinding(f)).length;
+  const unevidencedHighCount = highs.filter((f) => !hasEvidence(f)).length;
+  const mutedCount = findings.filter(isMutedFinding).length;
+  const currentKeys = new Set(findings.map(keyOf));
+  const prevKeys = ctx.previousPayload ? new Set(payloadFindings(ctx.previousPayload).map(keyOf)) : null;
+  const newCount = prevKeys ? [...currentKeys].filter((k) => !prevKeys.has(k)).length : null;
+  const persistingCount = prevKeys ? [...currentKeys].filter((k) => prevKeys.has(k)).length : null;
+  const resolvedCount = prevKeys ? [...prevKeys].filter((k) => !currentKeys.has(k)).length : null;
   const generatedAt = p?.generatedAt
     ? String(p.generatedAt)
     : row?.generated_at
@@ -153,6 +175,10 @@ export function extractRoomPulse(
       if (fk) return `manual:fk.${spec.room}.${fk}`;
       return row?.id ? `manual:${String(row.id)}` : null;
     })(),
+    newCount,
+    persistingCount,
+    resolvedCount,
+    mutedCount,
   };
 }
 
@@ -199,12 +225,13 @@ export async function getRoomsPulse(
              FROM ${spec.table}
             WHERE ($1::uuid IS NULL OR workspace_id = $1::uuid)
             ORDER BY generated_at DESC
-            LIMIT 1`,
+            LIMIT 2`,
           [workspaceId],
         );
-        return { row: r.rows[0] ?? null, failed: false };
+        // 第二行是上一版结果，用来区分"新 / 持续 / 已消失"（G-F2）
+        return { row: r.rows[0] ?? null, prev: r.rows[1] ?? null, failed: false };
       } catch {
-        return { row: null, failed: true };
+        return { row: null, prev: null, failed: true };
       }
     }),
   );
@@ -233,9 +260,23 @@ export async function getRoomsPulse(
     failedSources.push('planning');
   }
 
+  // 4. finding 用户状态（知道了 / 暂时别提）：只在有工作区时读，严格按工作区
+  const muted = new Set<string>();
+  if (workspaceId) {
+    try {
+      for (const st of await listFindingStates(db, workspaceId, { now })) if (isMuted(st, now)) muted.add(st.findingKey);
+    } catch {
+      failedSources.push('states');
+    }
+  }
+
   const rooms = {} as Record<RoomId, RoomPulseItem>;
   FLAGSHIP_ROOM_SPECS.forEach((spec, idx) => {
-    rooms[spec.room] = extractRoomPulse(spec, latestRows[idx].row, prismByKey[spec.prismKey] ?? null, latestRows[idx].failed, now);
+    const { row, prev, failed } = latestRows[idx];
+    rooms[spec.room] = extractRoomPulse(spec, row, prismByKey[spec.prismKey] ?? null, failed, now, {
+      previousPayload: prev?.payload ?? null,
+      muted,
+    });
   });
 
   if (workspaceId) {

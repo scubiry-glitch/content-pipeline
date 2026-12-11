@@ -19,6 +19,7 @@ import {
 import { getLatestBlindspotRadar } from './blindspotRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
+import { withFindingKeys } from '../findingStates.js';
 
 export function createSituationRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function situationRoutes(fastify: FastifyInstance) {
@@ -34,7 +35,8 @@ export function createSituationRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/blindspot-radar', async (request) => {
       const wsId = currentWorkspaceId(request);
       const radar = await getLatestBlindspotRadar(engine.deps.db, wsId);
-      return { radar, meta: signatureViewMeta(radar) };
+      // 每条 finding 带稳定 key，供"知道了 / 暂时别提"（G-F2）
+      return { radar: withFindingKeys('situation', radar), meta: signatureViewMeta(radar) };
     });
 
     fastify.post('/blindspot-radar/run', async (request, reply) => {

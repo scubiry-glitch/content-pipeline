@@ -17,6 +17,7 @@ import {
 import { getLatestPremortem } from './premortemRun.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
+import { withFindingKeys } from '../findingStates.js';
 
 export function createWarRoomRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function warRoomRoutes(fastify: FastifyInstance) {
@@ -32,7 +33,8 @@ export function createWarRoomRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/premortem', async (request) => {
       const wsId = currentWorkspaceId(request);
       const audit = await getLatestPremortem(engine.deps.db, wsId);
-      return { audit, meta: signatureViewMeta(audit) };
+      // 每条 finding 带稳定 key，供"知道了 / 暂时别提"（G-F2）
+      return { audit: withFindingKeys('war-room', audit), meta: signatureViewMeta(audit) };
     });
 
     fastify.post('/premortem/run', async (request, reply) => {

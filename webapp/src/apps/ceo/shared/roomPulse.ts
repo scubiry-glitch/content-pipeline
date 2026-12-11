@@ -21,6 +21,12 @@ export interface RoomPulseItem {
   unevidencedHighCount?: number;
   /** 纳入规划台的 source_key：挂在 finding 集合的稳定身份上，重算不丢办结（G-F1） */
   agendaKey?: string | null;
+  /** 与上一版相比：新出现 / 仍在 / 已消失的 finding 数；没有上一版时为 null（G-F2） */
+  newCount?: number | null;
+  persistingCount?: number | null;
+  resolvedCount?: number | null;
+  /** 已"知道了 / 暂时别提"的 finding 数 */
+  mutedCount?: number;
 }
 
 /** 与 api rooms/pulse.ts STALE_DAYS 一致 */
@@ -31,9 +37,9 @@ export function ageDays(iso: string | null | undefined, now = Date.now()): numbe
   return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 86_400_000)) : null;
 }
 
-export type PulseSource = 'prisms' | 'planning' | 'runs';
+export type PulseSource = 'prisms' | 'planning' | 'runs' | 'states';
 export const PULSE_SOURCE_LABEL: Record<PulseSource, string> = {
-  prisms: '六棱镜评分', planning: '规划台办结状态', runs: '待补资料提示',
+  prisms: '六棱镜评分', planning: '规划台办结状态', runs: '待补资料提示', states: '"知道了 / 别再提"标记',
 };
 
 export interface RoomsPulse {

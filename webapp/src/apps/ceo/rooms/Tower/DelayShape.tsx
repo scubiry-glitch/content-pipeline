@@ -7,9 +7,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoomAgendaAction, HeroQuestions, MeetingEvidence } from '../_shared/RoomHeroShared';
 import { EmptyHint } from '../_shared/DataState';
+import { FindingActions, mutedStyle, useFindingStates } from '../_shared/FindingActions';
 
 interface Evidence { meetingId: string; title: string; date: string; note?: string }
-interface Finding { kind: string; severity: 'high' | 'medium' | 'low'; text: string; evidence: Evidence[] }
+interface Finding { kind: string; severity: 'high' | 'medium' | 'low'; text: string; evidence: Evidence[]; key?: string }
 interface OwnerHotspot { owner: string; total: number; lateOrRisk: number; noDue: number; isSpeakerPlaceholder: boolean }
 interface Audit {
   headline: string | null;
@@ -35,6 +36,7 @@ const pct = (x: number) => `${Math.round((x ?? 0) * 100)}%`;
 export function DelayShape() {
   const navigate = useNavigate();
   const [audit, setAudit] = useState<Audit | null>(null);
+  const findingStates = useFindingStates('tower');
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(() => {
@@ -87,9 +89,10 @@ export function DelayShape() {
           <div style={{ minWidth: 0 }}>
             {audit.degraded && <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>本次提问生成降级，仅展示承诺账本规则统计。</div>}
             {audit.findings.map((f, i) => (
-              <div key={i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? RED : AMBER}`, padding: '4px 0 4px 12px', marginBottom: 12 }}>
+              <div key={f.key ?? i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? RED : AMBER}`, padding: '4px 0 4px 12px', marginBottom: 12, ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
                 <div style={{ fontSize: 13, lineHeight: 1.58, color: 'rgba(232,239,242,0.9)' }}>{f.text}</div>
                 <MeetingEvidence evidence={f.evidence} />
+                <FindingActions findingKey={f.key} state={f.key ? findingStates.states.get(f.key) : undefined} onSet={findingStates.set} color="rgba(232,239,242,0.6)" />
               </div>
             ))}
           </div>

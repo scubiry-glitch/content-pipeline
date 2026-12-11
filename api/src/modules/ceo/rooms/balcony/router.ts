@@ -22,6 +22,7 @@ import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
 import { planningPeriod } from '../../planning/calendar.js';
 import { buildFeishuWeeklyBalconyCard } from '../../planning/feishuPush.js';
+import { withFindingKeys } from '../findingStates.js';
 
 export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
   return async function balconyRoutes(fastify: FastifyInstance) {
@@ -36,7 +37,8 @@ export function createBalconyRouter(engine: CeoEngine): FastifyPluginAsync {
     fastify.get('/three-questions', async (request) => {
       const wsId = currentWorkspaceId(request);
       const audit = await getLatestThreeQuestions(engine.deps.db, wsId);
-      return { audit, meta: signatureViewMeta(audit) };
+      // 每条 finding 带稳定 key，供"知道了 / 暂时别提"（G-F2）
+      return { audit: withFindingKeys('balcony', audit), meta: signatureViewMeta(audit) };
     });
 
     fastify.post('/three-questions/run', async (request, reply) => {

@@ -6,9 +6,10 @@ import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 import { useCallback, useEffect, useState } from 'react';
 import { RoomAgendaAction, HeroQuestions, MeetingEvidence } from '../_shared/RoomHeroShared';
 import { EmptyHint } from '../_shared/DataState';
+import { FindingActions, mutedStyle, useFindingStates } from '../_shared/FindingActions';
 
 interface Evidence { meetingId: string; title: string; date: string; note?: string }
-interface Finding { kind: string; severity: 'high' | 'medium' | 'low'; text: string; evidence: Evidence[] }
+interface Finding { kind: string; severity: 'high' | 'medium' | 'low'; text: string; evidence: Evidence[]; key?: string }
 interface Mismatch { topic: string; saidBefore: string; realityNow: string }
 interface Audit {
   headline: string | null;
@@ -33,6 +34,7 @@ const MUTED = 'rgba(240,232,214,0.6)';
 
 export function ConsistencyAudit() {
   const [audit, setAudit] = useState<Audit | null>(null);
+  const findingStates = useFindingStates('boardroom');
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(() => {
@@ -88,9 +90,10 @@ export function ConsistencyAudit() {
           {/* 左：3 个上会前自问 + 确定性事实发现 */}
           <div style={{ minWidth: 0 }}>
             {audit.findings.map((f, i) => (
-              <div key={i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? RED : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 11 }}>
+              <div key={f.key ?? i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? RED : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 11, ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
                 <div style={{ fontSize: 13, lineHeight: 1.55, color: 'rgba(240,232,214,0.9)' }}>{f.text}</div>
                 <MeetingEvidence evidence={f.evidence} />
+                <FindingActions findingKey={f.key} state={f.key ? findingStates.states.get(f.key) : undefined} onSet={findingStates.set} color="rgba(240,232,214,0.6)" />
               </div>
             ))}
           </div>

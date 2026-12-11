@@ -4,9 +4,10 @@ import { WorkspaceObjectives } from '../../shared/WorkspaceObjectives';
 import { RoomAgendaAction, HeroQuestions, MeetingEvidence } from '../_shared/RoomHeroShared';
 import { LineTargets, type AuditLine } from './LineTargets';
 import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
+import { FindingActions, mutedStyle, useFindingStates } from '../_shared/FindingActions';
 
 interface MeetingRef { meetingId: string; title: string; date: string; quote?: string }
-interface Finding { kind: string; severity: string; text: string; evidence: MeetingRef[] }
+interface Finding { kind: string; severity: string; text: string; evidence: MeetingRef[]; key?: string }
 interface Audit {
   headline: string | null; questions: Array<{ q: string; finding: string }>; findings: Finding[]; lines: AuditLine[];
   totals: { meetings: number; mapped: number; mainShare: number; unmappedShare: number };
@@ -35,6 +36,7 @@ function write(method: string, body?: object): RequestInit {
 
 export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) {
   const [audit, setAudit] = useState<Audit | null>(null);
+  const findingStates = useFindingStates('compass');
   const [lines, setLines] = useState<Line[]>([]);
   const [readError, setReadError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -144,8 +146,9 @@ export function SayDoAudit({ onLinesChanged }: { onLinesChanged?: () => void }) 
       <EnqueueRunButton axis="compass-say-do" scopeKind="library" label="重新对账" productName="言行对账" tone="#3E6E8C" metadata={{ force: true }} onCompleted={reload} />
     </div>
     {audit && <div className="ceo-findings-grid">
-      <div>{audit.degraded && <p>本次仅生成了数据发现。</p>}{audit.findings.map((f, i) => <div key={i} className="audit-finding">
-        {f.text}<MeetingEvidence evidence={f.evidence} /></div>)}</div>
+      <div>{audit.degraded && <p>本次仅生成了数据发现。</p>}{audit.findings.map((f, i) => <div key={f.key ?? i} className="audit-finding" style={{ ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
+        {f.text}<MeetingEvidence evidence={f.evidence} />
+        <FindingActions findingKey={f.key} state={f.key ? findingStates.states.get(f.key) : undefined} onSet={findingStates.set} color="#3E6E8C" /></div>)}</div>
       <div><h4>会议实际流向</h4><p className="compass-caption">近 {audit.windowWeeks} 周 · {audit.totals.meetings} 场会 · 主线占 {Math.round(audit.totals.mainShare * 100)}%</p>
         {[...activeLines.slice(0, FLOW_LIMIT),
           { id: 'unmapped', name: '未归属战略线', meetings: audit.totals.meetings - audit.totals.mapped, share: audit.totals.unmappedShare }]

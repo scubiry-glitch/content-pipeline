@@ -19,6 +19,7 @@ import { getCeoKnowledgeBrief } from '../content-library/index.js';
 import { currentWorkspaceId } from '../../db/repos/withWorkspace.js';
 import { getRoomFreshness } from './rooms/freshness.js';
 import { FLAGSHIP_ROOM_SPECS, getRoomsPulse } from './rooms/pulse.js';
+import { listFindingStates, parseFindingStateInput, setFindingState } from './rooms/findingStates.js';
 import { enqueueCeoRun } from './pipelines/runQueue.js';
 import { authenticate } from '../../middleware/auth.js';
 import { getCeoIdentity, listIdentityCandidates, saveCeoIdentity } from './shared/identity.js';
@@ -85,6 +86,28 @@ export function createRouter(engine: CeoEngine): FastifyPluginAsync {
     // 六房间实时脉冲总览（6 个标志 AI 功能最新结论 + 真实六棱镜分 + 本周规划台状态；零 LLM）
     fastify.get('/rooms/pulse', async (request) => {
       return getRoomsPulse(engine.deps.db, currentWorkspaceId(request));
+    });
+
+    // finding 用户状态：知道了 / 暂时别提（审计 §12 G-F2）。严格按工作区，无工作区返回 400。
+    // GET /api/v1/ceo/rooms/finding-states?room=tower
+    fastify.get('/rooms/finding-states', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ error: 'WORKSPACE_REQUIRED' });
+      const { room } = (request.query ?? {}) as { room?: string };
+      return { items: await listFindingStates(engine.deps.db, wsId, { room: room || undefined }) };
+    });
+
+    // PUT /api/v1/ceo/rooms/finding-states/:key  body { room, state: 'acked' | 'snoozed' | 'clear' }
+    fastify.put('/rooms/finding-states/:key', async (request, reply) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return reply.code(400).send({ error: 'WORKSPACE_REQUIRED' });
+      let input;
+      try {
+        input = parseFindingStateInput((request.params as { key: string }).key, request.body);
+      } catch (e) {
+        return reply.code(400).send({ error: e instanceof Error ? e.message : 'INVALID_INPUT' });
+      }
+      return { ok: true, item: await setFindingState(engine.deps.db, wsId, input) };
     });
 
     // 一键刷新全部 6 个房间标志 AI（输入指纹不变自动 0 调用跳过，force=true 强制重算）
