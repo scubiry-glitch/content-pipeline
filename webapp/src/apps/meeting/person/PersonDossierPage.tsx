@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useIsMobile } from '../../../shared/useIsMobile';
 import { IdentityEvidence } from './IdentityEvidence';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
 import { axisPeopleLink, meetingTopicsLink, relationReviewLink } from '../../../shared/appLinks';
@@ -27,6 +28,7 @@ export function PersonDossierPage() {
   const { id = '' } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
 
   const initialScopeId = searchParams.get('scopeId');
   const initialMeetingId = searchParams.get('meetingId');
@@ -62,12 +64,12 @@ export function PersonDossierPage() {
   }, [load]);
 
   if (loading && !data) {
-    return <div style={{ padding: 36, color: 'var(--ink-3)', fontSize: 13 }}>正在加载人物档案…</div>;
+    return <div style={{ padding: isMobile ? 16 : 36, color: 'var(--ink-3)', fontSize: 13 }}>正在加载人物档案…</div>;
   }
 
   if (error || !data) {
     return (
-      <div style={{ padding: 36, maxWidth: 720 }}>
+      <div style={{ padding: isMobile ? 16 : 36, maxWidth: 720 }}>
         <button type="button" onClick={() => navigate(axisPeopleLink())} style={backBtnStyle}>
           ← 返回人物轴
         </button>
@@ -88,7 +90,7 @@ export function PersonDossierPage() {
   return (
     <div
       data-testid="person-dossier-page"
-      style={{ padding: '24px 36px 56px', maxWidth: 1080, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22 }}
+      style={{ padding: isMobile ? '16px 14px 44px' : '24px 36px 56px', maxWidth: 1080, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: isMobile ? 16 : 22 }}
     >
       {/* 顶栏导航 + 人物身份 + ViewMeta */}
       <header style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--line-2, #e5e7eb)' }}>
@@ -103,18 +105,18 @@ export function PersonDossierPage() {
           />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
+        <div style={{ display: 'flex', alignItems: isMobile ? 'flex-start' : 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: isMobile ? 12 : 16 }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 10 }}>
               <div style={{
-                width: 42, height: 42, borderRadius: 10, background: 'var(--ink, #111827)', color: 'var(--paper, #fff)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontFamily: 'var(--serif, Georgia, serif)', fontSize: 18, fontWeight: 600,
+                width: isMobile ? 34 : 42, height: isMobile ? 34 : 42, borderRadius: 10, background: 'var(--ink, #111827)', color: 'var(--paper, #fff)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                fontFamily: 'var(--serif, Georgia, serif)', fontSize: isMobile ? 15 : 18, fontWeight: 600,
               }}>
                 {person.name.slice(0, 1)}
               </div>
-              <div>
-                <h1 style={{ margin: 0, fontFamily: 'var(--serif, Georgia, serif)', fontSize: 26, fontWeight: 600 }}>
+              <div style={{ minWidth: 0 }}>
+                <h1 style={{ margin: 0, fontFamily: 'var(--serif, Georgia, serif)', fontSize: isMobile ? 21 : 26, fontWeight: 600 }}>
                   {person.name}
                 </h1>
                 <div style={{ fontSize: 12.5, color: 'var(--ink-3, #64748b)', marginTop: 2 }}>
@@ -153,11 +155,12 @@ export function PersonDossierPage() {
       <IdentityEvidence evidence={data.identityEvidence} />
 
       {/* 上半区 · 信用与行为画像 (v_person_reliability + roleDistribution) */}
-      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
-        <KpiCard label="守约率" value={fmtPct(reliability.commitKeptRate)} sub={`兑现 ${reliability.commitDone} / 逾期 ${reliability.commitSlipped}`} />
-        <KpiCard label="假设命中率" value={fmtPct(reliability.assumptionHitRate)} sub="支撑决议的假设验证" />
-        <KpiCard label="反事实准确率" value={fmtPct(reliability.counterfactualAccuracy)} sub="被否决路径事后校验" />
+      <section style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(170px, 1fr))', gap: isMobile ? 8 : 12 }}>
+        <KpiCard compact={isMobile} label="守约率" value={fmtPct(reliability.commitKeptRate)} sub={`兑现 ${reliability.commitDone} / 逾期 ${reliability.commitSlipped}`} />
+        <KpiCard compact={isMobile} label="假设命中率" value={fmtPct(reliability.assumptionHitRate)} sub="支撑决议的假设验证" />
+        <KpiCard compact={isMobile} label="反事实准确率" value={fmtPct(reliability.counterfactualAccuracy)} sub="被否决路径事后校验" />
         <KpiCard
+          compact={isMobile}
           label="样本量 sample_n"
           value={String(reliability.sampleN)}
           sub={reliability.sampleN < 3 ? '样本偏少（降级提示）' : '样本充足'}
@@ -179,11 +182,11 @@ export function PersonDossierPage() {
         </div>
       )}
 
-      {/* 下半区双栏：左 = 关切议题 & 立场演变 + 承诺账本；右 = 主张/问题/沉默 + 参会列表 */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.45fr) minmax(0, 1fr)', gap: 18 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* 下半区双栏：左 = 关切议题 & 立场演变 + 承诺账本；右 = 主张/问题/沉默 + 参会列表。手机上折叠为单栏 */}
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1.45fr) minmax(0, 1fr)', gap: isMobile ? 16 : 18 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 16 : 18 }}>
           {/* 1. 关切议题 & 立场演变 */}
-          <Panel title="关切议题与立场演变">
+          <Panel title="关切议题与立场演变" compact={isMobile}>
             {topics.length === 0 && stanceEvolution.length === 0 ? (
               <EmptyText text="暂无已识别的关切议题或立场漂移序列。" />
             ) : (
@@ -224,6 +227,7 @@ export function PersonDossierPage() {
 
           {/* 2. 承诺账本 */}
           <Panel
+            compact={isMobile}
             title={`承诺账本 (${commitments.summary.total})`}
             extra={
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
@@ -293,8 +297,8 @@ export function PersonDossierPage() {
         </div>
 
         {/* 右栏：主张与决议 / 待澄清问题与沉默 / 参会历史 */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <Panel title={`提出决议 (${decisions.length}) & 判断 (${judgments.length})`}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 16 : 18 }}>
+          <Panel title={`提出决议 (${decisions.length}) & 判断 (${judgments.length})`} compact={isMobile}>
             {decisions.length === 0 && judgments.length === 0 ? (
               <EmptyText text="暂无提出的决议或可复用判断。" />
             ) : (
@@ -315,7 +319,7 @@ export function PersonDossierPage() {
             )}
           </Panel>
 
-          <Panel title={`未决问题 (${questions.length}) & 沉默提醒 (${silences.length})`}>
+          <Panel title={`未决问题 (${questions.length}) & 沉默提醒 (${silences.length})`} compact={isMobile}>
             {questions.length === 0 && silences.length === 0 ? (
               <EmptyText text="暂无名下未决问题或反常沉默记录。" />
             ) : (
@@ -336,7 +340,7 @@ export function PersonDossierPage() {
             )}
           </Panel>
 
-          <Panel title={`出现过的会议 (${meetings.length})`}>
+          <Panel title={`出现过的会议 (${meetings.length})`} compact={isMobile}>
             {meetings.length === 0 ? (
               <EmptyText text="暂无关联会议记录。" />
             ) : (
@@ -367,25 +371,27 @@ export function PersonDossierPage() {
   );
 }
 
-function KpiCard({ label, value, sub, warn = false }: { label: string; value: string; sub: string; warn?: boolean }) {
+function KpiCard({ label, value, sub, warn = false, compact = false }: { label: string; value: string; sub: string; warn?: boolean; compact?: boolean }) {
   return (
     <div style={{
-      padding: '14px 16px', borderRadius: 10,
+      padding: compact ? '10px 12px' : '14px 16px', borderRadius: 10,
       border: `1px solid ${warn ? 'rgba(245,158,11,0.45)' : 'var(--line, #e2dfd8)'}`,
       background: warn ? 'rgba(245,158,11,0.06)' : 'var(--paper-2, #f8f7f3)',
+      minWidth: 0,
     }}>
-      <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: 'var(--ink-3, #64748b)' }}>{label}</div>
-      <div style={{ fontFamily: 'var(--serif, Georgia, serif)', fontSize: 28, fontWeight: 600, marginTop: 4 }}>{value}</div>
+      <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: compact ? 10 : 11, color: 'var(--ink-3, #64748b)', overflowWrap: 'anywhere' }}>{label}</div>
+      <div style={{ fontFamily: 'var(--serif, Georgia, serif)', fontSize: compact ? 20 : 28, fontWeight: 600, marginTop: 4 }}>{value}</div>
       <div style={{ fontSize: 11.5, color: warn ? '#b45309' : 'var(--ink-3, #64748b)', marginTop: 4 }}>{sub}</div>
     </div>
   );
 }
 
-function Panel({ title, extra, children }: { title: string; extra?: React.ReactNode; children: React.ReactNode }) {
+function Panel({ title, extra, children, compact = false }: { title: string; extra?: React.ReactNode; children: React.ReactNode; compact?: boolean }) {
   return (
     <section style={{
-      padding: '16px 18px', borderRadius: 10,
+      padding: compact ? '13px 14px' : '16px 18px', borderRadius: 10,
       border: '1px solid var(--line, #e2dfd8)', background: 'var(--paper, #fff)',
+      minWidth: 0,
     }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
         <h2 style={{ margin: 0, fontFamily: 'var(--serif, Georgia, serif)', fontSize: 16, fontWeight: 600 }}>{title}</h2>
