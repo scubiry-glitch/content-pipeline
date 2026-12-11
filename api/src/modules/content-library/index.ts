@@ -176,6 +176,16 @@ export {
   type KbExternalTopic,
   type KbExternalCorpus,
 } from './ceoBridge/situationFeed.js';
+export {
+  getBoardroomDocumentFeed,
+  buildBoardroomFeed,
+  classifyBoardroomDoc,
+  boardroomFamilyKey,
+  BOARDROOM_FEED_LIMITS,
+  type BoardroomDocKind,
+  type BoardroomDocItem,
+  type BoardroomDocumentFeed,
+} from './ceoBridge/boardroomFeed.js';
 
 // pipelineQC（ADR-006 P5.4）
 export { QC_DIMENSIONS, buildCard, evaluateDimension, type QcCard, type QcResult } from './qc/dimensions.js';

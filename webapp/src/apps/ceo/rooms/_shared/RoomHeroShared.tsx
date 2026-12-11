@@ -79,13 +79,23 @@ export function RoomDetails({ label, children }: { label: string; children: Reac
   return <section aria-label={label} className="ceo-room-panels">{children}</section>;
 }
 
-interface MeetingRef { meetingId: string; title: string; date: string; note?: string; quote?: string }
+interface MeetingRef { meetingId?: string; assetId?: string; title: string; date: string; note?: string; quote?: string }
 
 export function MeetingEvidence({ evidence }: { evidence: MeetingRef[] }) {
-  const refs = new Map(evidence.filter(e => e.meetingId && !isTestMeeting(e.title)).map(e => [e.meetingId, e]));
+  const refs = new Map(evidence.filter(e => e.meetingId && !isTestMeeting(e.title)).map(e => [e.meetingId!, e]));
   if (!refs.size) return null;
   return <EvidenceDetails label={`会议依据（${refs.size} 场会）`}>
     {Array.from(refs.values(), e => <Link key={e.meetingId} to={`/meeting/${e.meetingId}/a`}
       title={e.note || e.quote || e.title}>{formatMeetingChip(e.title, e.date)}</Link>)}
+  </EvidenceDetails>;
+}
+
+/** 知识库文档依据（ADR-006 P6.10）：证据里带 assetId 的条目，链接到文档详情 */
+export function DocumentEvidence({ evidence }: { evidence: MeetingRef[] }) {
+  const refs = new Map(evidence.filter(e => e.assetId).map(e => [e.assetId!, e]));
+  if (!refs.size) return null;
+  return <EvidenceDetails label={`文档依据（${refs.size} 份）`}>
+    {Array.from(refs.values(), e => <Link key={e.assetId} to={`/assets/${e.assetId}`}
+      title={e.note || e.title}>{formatMeetingChip(e.title, e.date)}</Link>)}
   </EvidenceDetails>;
 }
