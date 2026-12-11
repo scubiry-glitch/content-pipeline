@@ -24,8 +24,9 @@ export async function collectPremortemFacts(
   const weeks = opts.weeks ?? 12;
   const nowIso = (opts.now ?? new Date()).toISOString();
 
-  // 挑近 N 周内（被否方案 + 张力 + 沉默）最密集的 Top 4 场有正式决策的会议
-  const topMeetings = await db.query(
+  // 取近 N 周内全部有正式决策的会议及其分歧密度（被否方案 ×2 + 张力 ×2 + 沉默）：
+  // 最密集的 4 场进入预演，全部场次作为"本工作区常见水平"的基线（审计 §12 R-2）
+  const decisionMeetings = await db.query(
     `SELECT m.id::text AS meeting_id, COALESCE(m.title, '') AS meeting_title, m.meeting_date,
             COUNT(DISTINCT d.id)::int AS dec_cnt,
             (SELECT COUNT(*)::int FROM mn_counterfactuals cf
@@ -44,13 +45,24 @@ export async function collectPremortemFacts(
         (SELECT COUNT(*) FROM mn_counterfactuals cf WHERE cf.meeting_id::text = m.id::text AND cf.node_status = 'active') * 2
         + (SELECT COUNT(*) FROM mn_tensions t WHERE t.meeting_id::text = m.id::text) * 2
         + (SELECT COUNT(*) FROM mn_silence_signals s WHERE s.meeting_id::text = m.id::text)
-      ) DESC, m.meeting_date DESC
-      LIMIT 4`,
+      ) DESC, m.meeting_date DESC`,
     [workspaceId, nowIso, weeks],
   );
+  const scored = decisionMeetings.rows.map((row) => ({
+    row,
+    score: Number(row.cf_cnt ?? 0) * 2 + Number(row.t_cnt ?? 0) * 2 + Number(row.s_cnt ?? 0),
+    date: row.meeting_date ? new Date(row.meeting_date).getTime() : 0,
+  }));
+  scored.sort((a, b) => b.score - a.score || b.date - a.date);
+  const topMeetings = scored.slice(0, 4).map((x) => x.row);
+  const earliest = Math.min(...scored.map((x) => x.date).filter((t) => t > 0));
+  const baseline: PremortemFacts['baseline'] = {
+    spanWeeks: Number.isFinite(earliest) ? Math.floor((Date.parse(nowIso) - earliest) / (7 * 86_400_000)) : 0,
+    items: scored.map((x) => ({ meetingId: String(x.row.meeting_id), score: x.score })),
+  };
 
   const cases: PremortemCase[] = [];
-  for (const row of topMeetings.rows) {
+  for (const row of topMeetings) {
     const mid = String(row.meeting_id);
     const [decRes, cfRes, tRes, sRes] = await Promise.all([
       db.query(
@@ -117,7 +129,7 @@ export async function collectPremortemFacts(
     });
   }
 
-  return { windowWeeks: weeks, cases };
+  return { windowWeeks: weeks, cases, baseline };
 }
 
 const PREMORTEM_SYSTEM = `你是一位冷静的战略风险预演官（Gary Klein Premortem 反向推演风格）。
