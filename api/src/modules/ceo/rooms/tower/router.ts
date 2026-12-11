@@ -15,7 +15,9 @@ import {
   upsertAttentionAlloc,
 } from './service.js';
 import { getTeamHeatmap, getPersonalRhythm } from './heatmap-service.js';
-import { getLatestDelayShape } from './delayShapeRun.js';
+import { collectDelayShapeFacts, getLatestDelayShape } from './delayShapeRun.js';
+import { buildCommitmentFlow, buildCommitmentFunnel } from './delayShape.js';
+import { planningDay } from '../../planning/calendar.js';
 import { aggregateTimeRoi } from '../../aggregators/time-roi.js';
 import { enqueueCeoRun } from '../../pipelines/runQueue.js';
 import { signatureViewMeta } from '../viewMeta.js';
@@ -37,6 +39,22 @@ export function createTowerRouter(engine: CeoEngine): FastifyPluginAsync {
       const audit = await getLatestDelayShape(engine.deps.db, wsId);
       // 每条 finding 带稳定 key，供"知道了 / 暂时别提"（G-F2）
       return { audit: withFindingKeys('tower', audit), meta: signatureViewMeta(audit) };
+    });
+
+    // 承诺漏斗（P6.13 协调房间主图）：承诺账本实时计算，与拖延的形状同一口径，不调模型
+    fastify.get('/funnel', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return { funnel: null };
+      const facts = await collectDelayShapeFacts(engine.deps.db, wsId);
+      return { funnel: buildCommitmentFunnel(facts.commitments) };
+    });
+
+    // 承诺进出（P6.13，替换按钟点的团队热力图）：近 8 周（数据少时近 8 个月）新增 / 到期（办结、逾期）
+    fastify.get('/commitment-flow', async (request) => {
+      const wsId = currentWorkspaceId(request);
+      if (!wsId) return { flow: null };
+      const facts = await collectDelayShapeFacts(engine.deps.db, wsId);
+      return { flow: buildCommitmentFlow(facts.commitments, planningDay(new Date())) };
     });
 
     fastify.post('/delay-shape/run', async (request, reply) => {

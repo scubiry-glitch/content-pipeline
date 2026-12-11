@@ -61,7 +61,7 @@ describe('节奏对比的计划线', () => {
   });
 
   it('前端不再用 20 小时兜底，也不画不存在的计划线', () => {
-    const src = readFileSync(join(REPO, 'webapp/src/apps/ceo/rooms/Tower/RhythmPulse.tsx'), 'utf8');
+    const src = readFileSync(join(REPO, 'webapp/src/apps/ceo/rooms/Compass/RhythmPulse.tsx'), 'utf8');
     expect(src).toContain('planLine: number | null');
     expect(src).not.toContain('planLine ?? 20');
     // 计划线图例不能无条件渲染
