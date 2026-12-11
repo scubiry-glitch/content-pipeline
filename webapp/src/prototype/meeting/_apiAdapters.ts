@@ -47,6 +47,15 @@ export function tensionPartyIds(row: { display_between?: string[]; between_ids?:
   return [row.display_between, row.between_ids, row.between].find(Array.isArray) ?? [];
 }
 
+export function consensusSide(side: any, authors: unknown) {
+  return {
+    ...side,
+    stance: presentationText(side?.stance),
+    reason: presentationText(side?.reason),
+    by: Array.isArray(authors) && authors.every(ref => typeof ref === 'string' && ref.trim()) ? authors : [],
+  };
+}
+
 export interface ApiMeetingMeta {
   title: string | null;
   date: string | null;
@@ -148,11 +157,7 @@ export function adaptApiAnalysis(data: any): typeof ANALYSIS {
       kind: c.kind === 'divergence' ? 'divergence' as const : 'consensus' as const,
       text: presentationText(c.text),
       supportedBy: Array.isArray(c.supportedBy) ? c.supportedBy : (Array.isArray(c.supported_by) ? c.supported_by : []),
-      sides: Array.isArray(c.sides) ? c.sides.map((side: any) => ({
-        ...side,
-        stance: presentationText(side?.stance),
-        reason: presentationText(side?.reason),
-      })) : [],
+      sides: Array.isArray(c.sides) ? c.sides.map((s: any) => consensusSide(s, s?.by ?? s?.by_ids)) : [],
     })),
     crossView: crossBody.map((v: any) => ({
       id: v.id ?? String(Math.random()),

@@ -9,7 +9,9 @@ import { MEETING, EXPERTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
 import { Icon, Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, momentToText } from './_atoms';
 import { useForceMock } from './_mockToggle';
-import { makeMeetingParticipantLookup } from './_participantRefs';
+import { makeLaneResolver, makeMeetingParticipantLookup } from './_participantRefs';
+import { partitionConsensus, type ResolvePositionOwner } from './_consensusAttribution';
+import { SingleAttributionSection } from './SingleAttributionSection';
 import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments, presentationText } from './_apiAdapters';
 import { TensionSourceEvidence } from './TensionSourceEvidence';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
@@ -372,10 +374,9 @@ function SecFocusMap({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
 }
 
 // ── SecConsensus ──
-function SecConsensus({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
+function SecConsensus({ a, P, resolve }: { a: typeof ANALYSIS; P: PFn; resolve: ResolvePositionOwner }) {
   const isMobile = useIsMobile();
-  const cons = (a.consensus ?? []).filter((x) => x.kind === 'consensus');
-  const divs = (a.consensus ?? []).filter((x) => x.kind === 'divergence');
+  const { agreements: cons, divergences: divs, singleAttribution } = partitionConsensus(a.consensus ?? [], resolve);
   return (
     <section>
       {sectionHeader('05', '共识与分歧', '已对齐的默认共识 vs 仍在分岔的判断。')}
@@ -437,6 +438,7 @@ function SecConsensus({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
             </div>
           ))}
         </div>
+        <SingleAttributionSection items={singleAttribution} person={P} />
       </div>
     </section>
   );
@@ -641,6 +643,10 @@ export function VariantEditorial() {
   const P = useMemo<PFn>(() => forceMock ? defaultP :
     makeMeetingParticipantLookup(apiMeta?.participants ?? [], { ...personNames, ...shellDetail?.analysis?.personNames },
       { ...partReview, ...shellDetail?.analysis?.participantReview }),
+    [forceMock, apiMeta, personNames, partReview, shellDetail]);
+  const resolvePositionOwner = useMemo(() => makeLaneResolver(forceMock ? [] : apiMeta?.participants ?? [],
+    { ...personNames, ...shellDetail?.analysis?.personNames },
+    { ...partReview, ...shellDetail?.analysis?.participantReview }),
     [forceMock, apiMeta, personNames, partReview, shellDetail]);
 
   const navItems = [
@@ -867,7 +873,7 @@ export function VariantEditorial() {
         {dim === 'tension'       && <SecTension       a={a} isMock={forceMock} P={P} />}
         {dim === 'new_cognition' && <SecNewCognition  a={a} P={P} />}
         {dim === 'focus_map'     && <SecFocusMap      a={a} P={P} />}
-        {dim === 'consensus'     && <SecConsensus     a={a} P={P} />}
+        {dim === 'consensus'     && <SecConsensus a={a} P={P} resolve={resolvePositionOwner} />}
         {dim === 'cross_view'    && <SecCrossView     a={a} P={P} />}
 
         {/* R3-A · 改动一：质量审定段 — 文末，5D 雷达 + 评注，与 serif 风格契合 */}

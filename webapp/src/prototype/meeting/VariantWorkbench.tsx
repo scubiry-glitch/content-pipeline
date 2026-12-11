@@ -12,7 +12,9 @@ import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments } from './_apiAdapters';
 import { tensionPositions } from './_tensionPositions';
 import { TensionSourceEvidence } from './TensionSourceEvidence';
-import { makeMeetingParticipantLookup, type ReviewedName } from './_participantRefs';
+import { makeLaneResolver, makeMeetingParticipantLookup, type ReviewedName } from './_participantRefs';
+import { partitionConsensus, type ResolvePositionOwner } from './_consensusAttribution';
+import { SingleAttributionSection } from './SingleAttributionSection';
 import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { MeetingChatDrawer } from './MeetingChatDrawer';
 import { useIsMobile } from '../../shared/useIsMobile';
@@ -440,9 +442,8 @@ function WBFocusMap({ a, P }: { a: typeof ANALYSIS; P: PFn }) {
 }
 
 // ── WBConsensus ──
-function WBConsensus({ a, P }: { a: typeof ANALYSIS; P: PFn }) {
-  const cons = a.consensus.filter((x) => x.kind === 'consensus');
-  const divs = a.consensus.filter((x) => x.kind === 'divergence');
+function WBConsensus({ a, P, resolve }: { a: typeof ANALYSIS; P: PFn; resolve: ResolvePositionOwner }) {
+  const { agreements: cons, divergences: divs, singleAttribution } = partitionConsensus(a.consensus ?? [], resolve);
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
       <div style={{ background: 'var(--paper)', border: '1px solid var(--line-2)', borderRadius: 6 }}>
@@ -488,6 +489,7 @@ function WBConsensus({ a, P }: { a: typeof ANALYSIS; P: PFn }) {
           </div>
         ))}
       </div>
+      <SingleAttributionSection items={singleAttribution} person={P} />
     </div>
   );
 }
@@ -601,14 +603,15 @@ export function VariantWorkbench() {
     setChatDrawerOpen(true);
   };
 
-  const P = useMemo<PFn>(() => {
-    if (forceMock) return defaultP;
+  const { P, resolvePositionOwner } = useMemo(() => {
     const names = { ...(id && axisTensions?.id === id ? axisTensions.names : {}),
       ...(id && personNames?.id === id ? personNames.names : {}), ...current?.personNames };
-    return makeMeetingParticipantLookup(
-      Array.isArray(current?.participants) ? current.participants : [], names,
-      { ...(id && partReview?.id === id ? partReview.labels : {}), ...current?.participantReview },
-    );
+    const roster = !forceMock && Array.isArray(current?.participants) ? current.participants : [];
+    const reviews = { ...(id && partReview?.id === id ? partReview.labels : {}), ...current?.participantReview };
+    return {
+      P: forceMock ? defaultP : makeMeetingParticipantLookup(roster, names, reviews),
+      resolvePositionOwner: makeLaneResolver(roster, names, reviews),
+    };
   }, [forceMock, current, id, axisTensions, personNames, partReview]);
 
   // 张力解读：用主题关键词（停用词过滤后 ≥2 char tokens）匹配 axes 的 where_excerpt / outcome；
@@ -1019,7 +1022,7 @@ export function VariantWorkbench() {
             {dim === 'minutes'       && <WBMinutes        a={a} P={P} />}
             {dim === 'new_cognition' && <WBNewCognition   a={a} P={P} />}
             {dim === 'focus_map'     && <WBFocusMap       a={a} P={P} />}
-            {dim === 'consensus'     && <WBConsensus      a={a} P={P} />}
+            {dim === 'consensus'     && <WBConsensus a={a} P={P} resolve={resolvePositionOwner} />}
             {dim === 'cross_view'    && <WBCrossView      a={a} P={P} />}
           </div>
         </section>

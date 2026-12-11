@@ -8,8 +8,10 @@ import { MEETING, PARTICIPANTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
 import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge } from './_atoms';
 import { useForceMock } from './_mockToggle';
-import { adaptApiAnalysis } from './_apiAdapters';
+import { adaptApiAnalysis, consensusSide } from './_apiAdapters';
 import { makeLaneResolver, makeMeetingParticipantLookup, tensionSpeakerRefs } from './_participantRefs';
+import { partitionConsensus, type ResolvePositionOwner } from './_consensusAttribution';
+import { SingleAttributionSection } from './SingleAttributionSection';
 import { useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { useIsMobile } from '../../shared/useIsMobile';
 
@@ -390,14 +392,14 @@ function ThreadView({ a, isMock, P = defaultP, participants, events }: {
 }
 
 // ── ConsensusGraph ──
-function ConsensusGraph({ a, isMock, participants, P }: {
+function ConsensusGraph({ a, isMock, participants, P, resolve }: {
   a: typeof ANALYSIS; isMock?: boolean;
   participants: Participant[];
   P: PFn;
+  resolve: ResolvePositionOwner;
 }) {
   const isMobile = useIsMobile();
-  const cons = a.consensus.filter((x) => x.kind === 'consensus');
-  const divs = a.consensus.filter((x) => x.kind === 'divergence');
+  const { agreements: cons, divergences: divs, singleAttribution } = partitionConsensus(a.consensus ?? [], resolve);
   const cx = 450, cy = 360, ringR = 180;
   const nodePos: Record<string, { x: number; y: number }> = {};
   participants.forEach((p, i) => {
@@ -575,6 +577,7 @@ function ConsensusGraph({ a, isMock, participants, P }: {
             {isMock ? '基线 0.48 · 对齐度 0.62（demo）' : '基于 mn_consensus_items 的实时计数'}
           </div>
         </div>
+        <SingleAttributionSection items={singleAttribution} person={P} />
         {/* 「分歧结构」「专家附议」当前没有 API 数据 · 仅 mock 模式展示 */}
         {isMock && <>
           <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6, padding: '16px 18px' }}>
@@ -862,11 +865,7 @@ export function VariantThreads() {
         kind: c.kind as 'consensus' | 'divergence',
         text: c.text as string,
         supportedBy: (c.supported_by ?? []) as string[],
-        sides: ((c.sides ?? []) as any[]).map((s) => ({
-          stance: s.stance as string,
-          reason: (s.reason ?? '') as string,
-          by: (s.by_ids ?? s.by ?? []) as string[],
-        })),
+        sides: Array.isArray(c.sides) ? c.sides.map((s: any) => consensusSide(s, s?.by_ids ?? s?.by)) : [],
       }));
       setA((prev) => ({ ...prev, consensus: adapted }));
     }
@@ -952,7 +951,7 @@ export function VariantThreads() {
       </header>
 
       {view === 'threads'   && <ThreadView    a={a} isMock={usingMock} P={P} participants={lanePeople} events={derivedEvents} />}
-      {view === 'consensus' && <ConsensusGraph a={a} isMock={forceMock} participants={lanePeople} P={P} />}
+      {view === 'consensus' && <ConsensusGraph a={a} isMock={forceMock} participants={lanePeople} P={P} resolve={resolveLane} />}
       {view === 'focus'     && <FocusNebula   a={a} isMock={forceMock} P={P} />}
       {view === 'affect'    && <AffectiveTrace isMock={usingMock} />}
     </div>

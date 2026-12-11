@@ -27,13 +27,20 @@ export function sourceTensionReader(content: string, roster: LanePerson[], revie
     text: clean(t.text.replace(/^[^\n]+[(（]\d{1,2}:\d{2}:\d{2}[)）][:：]\s*\n/u, '')),
   }));
   const namedSpeakers = new Set(turns.filter(t => t.timestamped).map(t => t.speaker));
-  const rosterNames = new Map(roster.map(p => [p.id, p.name]));
+  const rosterById = new Map(roster.map(p => [p.id, p]));
   return (row: any, card: any, resolve: (ref: string) => string | undefined) => {
     const global = row.between_ids?.[0] as string | undefined, globalName = row.between_names?.[0];
     const getLabel = (ref: string) => {
       const lane = resolve(ref);
-      const raw = (lane && rosterNames.get(lane)) || (global && ref === global ? globalName : ref);
-      const label = raw && (sourceLabel(raw) || sourceLabel(reviews[raw]?.canonicalName ?? ''));
+      const person = lane ? rosterById.get(lane) : undefined;
+      const raw = person?.name || (global && ref === global ? globalName : ref);
+      const named = raw && (sourceLabel(raw) || sourceLabel(reviews[raw]?.canonicalName ?? ''));
+      const alias = person?.rawLabel;
+      const binding = alias ? reviews[alias] : undefined;
+      const recorded = alias && binding?.reviewed && !binding.rejected && binding.confirmedId === person?.id
+        ? sourceLabel(alias) : undefined;
+      if (named && recorded && named !== recorded) return;
+      const label = recorded || named;
       if (!label || (!lane && !namedSpeakers.has(label))) return;
       return label;
     };
@@ -44,7 +51,7 @@ export function sourceTensionReader(content: string, roster: LanePerson[], revie
       if (typeof ref !== 'string') return;
       const label = getLabel(ref);
       if (!label) continue;
-      const lane = resolve(ref), raw = (lane && rosterNames.get(lane)) || ref;
+      const lane = resolve(ref), raw = (lane && rosterById.get(lane)?.name) || ref;
       const confirmed = reviews[label]?.confirmedId || reviews[raw]?.confirmedId;
       const refId = label === globalLabel ? global! : (lane || label);
       if (label === globalLabel && confirmed && confirmed !== global) return;

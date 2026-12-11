@@ -17,6 +17,27 @@ function makeDeps(llmResponse: string) {
 }
 
 describe('tension · roster', () => {
+  it('确认姓名后仍按录音标签和原文轮次展示引文', async () => {
+    const card = { id: 't1', topic: '材料交付', between: ['person-a', 'person-b'], moments: [
+      { who: 'person-a', turn: 1, quote: '建议在本月先交一份样稿。' },
+      { who: 'person-b', turn: 2, quote: '需要收到反馈以后再定稿。' },
+      { who: 'person-a', turn: 2, quote: '需要收到反馈以后再定稿。' },
+    ] };
+    const page = { run: 'r1', cards: [card], roster: [
+      { id: 'person-a', name: '甲组代表', rawLabel: '松石' }, { id: 'person-b', name: '乙组代表' },
+    ], content: '松石(00:00:01):\n建议在本月先交一份样稿。\n\n乙组代表(00:00:08):\n需要收到反馈以后再定稿。' };
+    const binding = { raw_label: '松石', id: 'person-a', name: '甲组代表' };
+    const db = { query: async (sql: string) => ({rows: sql.includes('FROM assets') ? [page] : [binding]}) };
+    const axis = { stage_run: page.run, stage_card: card.id, topic: card.topic,
+      between_ids: ['person-a'], between_names: ['甲组代表'], moments: [] };
+    const view = async () => (await withTensionDisplayParties(db, 'm1', [axis]))[0];
+    expect((await view()).display_moments?.map(({who, turn}: any) => [who, turn])).toEqual([['person-a', 1], ['person-b', 2]]);
+    binding.id = 'different-person';
+    expect((await view()).display_moments).toBeUndefined();
+    binding.id = 'person-a';
+    page.content += '\n\n甲组代表(00:00:18):\n另一项材料明天交付。';
+    expect((await view()).display_moments).toBeUndefined();
+  });
   it('从本次原文的唯一花名和会内账号恢复各自的引文，拒绝错引、重名和错版本', async () => {
     const content = '林明(小林)(00:01:02):\n我建议在本月先试点。\n\n801-云厅(00:01:11):\n我希望等采购完成再开通。';
     const card = { id: 'T1', topic: '试点的采购流程', between: ['global-1', '801-云厅'], moments: [
