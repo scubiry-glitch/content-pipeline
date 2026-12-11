@@ -83,11 +83,11 @@ export function Premortem({ headlineAbove = false }: { headlineAbove?: boolean }
 
       <section className="ceo-room-details">
         <h3>风险诱因与分歧会议</h3>
-        <div className="ceo-findings-grid">
+        <div className="ceo-findings-stack">
           {/* 左：3 个尖锐问题 + 确定性摩擦证据 */}
           <div style={{ minWidth: 0 }}>
             {audit.strongerRejected && (
-              <div style={{ padding: '10px 12px', background: 'rgba(212,168,75,0.08)', border: '1px solid rgba(212,168,75,0.32)', borderLeft: `3px solid ${GOLD}`, borderRadius: '0 3px 3px 0', marginBottom: 14 }}>
+              <div className="ceo-findings-wide" style={{ padding: '10px 12px', background: 'rgba(212,168,75,0.08)', border: '1px solid rgba(212,168,75,0.32)', borderLeft: `3px solid ${GOLD}`, borderRadius: '0 3px 3px 0', marginBottom: 14 }}>
                 <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: GOLD, marginBottom: 4 }}>被否掉的方案里，哪条可能更对？</div>
                 <div style={{ fontSize: 13, lineHeight: 1.55 }}>{audit.strongerRejected}</div>
               </div>

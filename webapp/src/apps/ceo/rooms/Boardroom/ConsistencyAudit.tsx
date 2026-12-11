@@ -105,7 +105,7 @@ export function ConsistencyAudit({ headlineAbove = false }: { headlineAbove?: bo
 
         {/* 口径错位：一处一张卡，并排铺满；同一话题的 said_vs_reality_gap 发现（带证据）并入卡片，不再左右各列一遍 */}
         {cards.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14, marginBottom: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 14, marginBottom: 16 }}>
             {cards.map(({ mismatch: m, finding: f }, i) => (
               <div key={f?.key ?? i} style={{ minWidth: 0, padding: '12px 14px', background: 'rgba(212,168,75,0.06)', border: '1px solid rgba(212,168,75,0.24)', borderTop: `3px solid ${f?.severity === 'medium' ? GOLD : RED}`, borderRadius: 4, ...mutedStyle(Boolean(f?.key && findingStates.states.has(f.key))) }}>
                 <div style={{ fontSize: 13.5, fontWeight: 600, color: GOLD, marginBottom: 6 }}>{m.topic}</div>
@@ -129,7 +129,7 @@ export function ConsistencyAudit({ headlineAbove = false }: { headlineAbove?: bo
 
         {/* 其余确定性发现（逾期承诺、反复关切等）：一条占满，多条自动分栏 */}
         {others.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '4px 20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', gap: '4px 20px' }}>
             {others.map((f, i) => (
               <div key={f.key ?? i} style={{ minWidth: 0, borderLeft: `3px solid ${f.severity === 'high' ? RED : GOLD}`, padding: '4px 0 4px 12px', marginBottom: 11, ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
                 <div style={{ fontSize: 13, lineHeight: 1.55, color: 'rgba(240,232,214,0.9)' }}>{f.text}</div>
