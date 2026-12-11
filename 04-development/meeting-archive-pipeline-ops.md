@@ -7,9 +7,10 @@ vm46 的 98wiki / 99wiki 归档来源
     │ feishu-archive.sync，每 15 分钟
     ▼
 ~/Archives/content-pipeline（文件镜像及指纹清单）
-    │ 尚未配置自动转存到会议目录
+    │ meeting-archive-bridge，每 15 分钟，按目标工作区核对历史和增量
     ▼
-~/feishu-workspace/Weekly/会议档案（本机已有会议原件）
+98wiki → ~/feishu-workspace/Weekly/会议档案
+99wiki → ~/feishu-workspace/Weekly/99wiki/会议档案
     │ meeting-archive-watch，每 60 秒
     ▼
 文件指纹去重 → 提取可读文字 → 会议上传接口
@@ -20,7 +21,7 @@ vm46 的 98wiki / 99wiki 归档来源
 
 网页入口为会议「生成中心 → 原件流转」(`/meeting/generation-center?tab=archive`)。超级管理员可查看本机全局清单、监听任务是否加载、最近退出码、待处理和待重试数，以及当前工作区已关联会议的解析状态和链接。读取失败显示未知，不按零处理。
 
-服务器同步记录仍在知识库 `/kb/runs` 的「文档归档链路」。会议总览提供该入口，并明确提示镜像到会议目录的自动转存尚未配置。往知识库发布文档与导入会议是两条独立消费路径。
+服务器同步记录仍在知识库 `/kb/runs` 的「文档归档链路」。会议总览提供该入口，展示最近转存回执；尚无成功回执时提示未接通。往知识库发布文档与导入会议是两条独立消费路径。
 
 ## 来源与本机落点
 
@@ -28,7 +29,7 @@ vm46 的 98wiki / 99wiki 归档来源
 - 服务器为 vm46，98wiki 飞书来源根目录为 `/root/.openclaw/workspace/98wiki/feishu/`，包含 `周报与会议原始资料/` 子目录。
 - 99wiki 同样参与每 15 分钟同步，来源包括 `/root/.openclaw/workspace/99wiki/feishu/`、`wechat/` 和 `projects/`，本机对应 `~/Archives/content-pipeline/99wiki/`。导入会议前仍需明确会议目录及对应工作区。
 - 本机镜像为 `~/Archives/content-pipeline/98wiki/feishu/`，同步清单为 `~/Archives/content-pipeline/.state/catalog.sqlite3`。
-- 会议监听目录为 `~/feishu-workspace/Weekly/会议档案`。当前没有从上述镜像批量自动转存的任务。
+- 会议监听目录为 `~/feishu-workspace/Weekly/会议档案`。默认工作区使用原目录，99wiki 使用独立目录和监听状态，避免串入工作区。
 
 ## 会议目录监听
 
@@ -51,3 +52,18 @@ vm46 的 98wiki / 99wiki 归档来源
 ## 网页接口
 
 `GET /api/v1/meeting-notes/archive/status`，仅超级管理员，禁用缓存。只读本机状态与数据库，不触发同步、上传或重跑。会议和 run 查询显式限定当前工作区。页面每分钟刷新，也可手动刷新。接口不返回日志正文、原件内容或凭证。
+
+
+## 历史补齐与增量转存
+
+转存脚本为 `api/src/scripts/meeting-archive-bridge.ts`，安装脚本为 `onekeydeploy/meeting-archive/install-bridge.py`。安装必须在已合入 main 且 API 已加载工作区归属修复后执行。
+
+来源是两边 feishu 镜像中的可读会议原件。按文件名中的会议、纪要、录音、逐字、转写、洽谈、座谈、交流会等标记筛选，排除图片页片段、目录、索引、提纲和独立方案讨论稿。未命中会议标记的材料继续留在文档链路。DOCX 与本机既有抽取器处理 PDF，其余文字格式直接读取。正文不足和读取失败记在私有清单，绝不当作成功导入。
+
+先按原件 SHA-256、规范化全文指纹及来源文件名核对，再复用会议模块 `detectSameMeetings` 规则识别同场会议。已有会议及分析保持原样。多份同场原件选择规范文档，文件版本后缀在匹配时去除，实际文件名及材料版本保留。同场已有待导入原件时继续复用它。原件保留在镜像，新文件通过隐藏临时文件和原子硬链接转存，目标存在时校验指纹，人工改动的目标不会被覆盖。
+
+转存清单在 `~/Library/Application Support/content-pipeline/meeting-archive-bridge/preview.json` 和 `last-run.json`。清单包含原件相对路径、指纹、匹配会议和处理结果，运行期文件不进入 Git。网页只读取计数及时间。
+
+安装新增 `com.contentpipeline.meeting-archive-bridge`（900 秒）和 `com.contentpipeline.meeting-archive-watch-99wiki`（60 秒）。前者使用 OS 文件锁防止重入；后者以独立来源、工作区和 SQLite 回执上传并按 staged 入队。默认工作区沿用已有监听器。初始化 99wiki 监听状态在转存之前完成。解析依旧由现有共享 worker 容量调度。
+
+统一任务入口为 `/kb/scheduler-runs`。T3 和 launchd 显示各自实际提供的计划及最近状态，质检显示批次最近回执，API 原有运行历史继续按工作区查询。

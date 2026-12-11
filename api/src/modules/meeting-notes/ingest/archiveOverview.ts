@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -28,18 +29,18 @@ print(json.dumps(dict(available=True,files=f[0],pending=f[1] or 0,retrying=f[2] 
 c.close()
 `;
 
-export async function readLocalArchive(): Promise<LocalArchiveState> {
+export async function readLocalArchive(slug = 'default'): Promise<LocalArchiveState> {
   try {
-    const { stdout } = await exec('/usr/bin/python3', ['-c', probe, stateDir, root], { timeout: 8000, maxBuffer: 1024 * 1024 });
+    const { stdout } = await exec('/usr/bin/python3', ['-c', probe, slug === '99wiki' ? stateDir + '-99wiki' : stateDir, slug === '99wiki' ? path.join(homedir(), 'feishu-workspace/Weekly/99wiki/会议档案') : root], { timeout: 8000, maxBuffer: 1024 * 1024 });
     return JSON.parse(stdout) as LocalArchiveState;
   } catch {
     return { available: false, error: '无法读取本机监听清单，请检查目录、初始化状态和读取权限。' };
   }
 }
 
-export async function readArchiveWatcher() {
+export async function readArchiveWatcher(slug = 'default') {
   try {
-    const { stdout } = await exec('launchctl', ['list', 'com.contentpipeline.meeting-archive-watch'], { timeout: 5000 });
+    const { stdout } = await exec('launchctl', ['list', 'com.contentpipeline.meeting-archive-watch' + (slug === '99wiki' ? '-99wiki' : '')], { timeout: 5000 });
     const exit = stdout.match(/"LastExitStatus"\s*=\s*(-?\d+);/);
     return { loaded: true, running: /"PID"\s*=/.test(stdout), lastExitStatus: exit ? Number(exit[1]) : null };
   } catch {
@@ -76,4 +77,16 @@ export async function buildArchiveOverview(db: Queryable, workspaceId: string, l
     counts, trackedMeetings: meetings.length, meetings: meetings.slice(0, 20),
     meta: buildViewMeta([], { forceDegraded: true }),
   };
+}
+
+export async function readMeetingBridge(slug: string) {
+  try {
+    const file = path.join(homedir(), 'Library/Application Support/content-pipeline/meeting-archive-bridge/last-run.json');
+    const receipt = JSON.parse(await readFile(file, 'utf8'));
+    if (receipt.apply !== true) throw new Error('not applied');
+    const counts: Record<string, number> = receipt.counts?.[slug === '99wiki' ? '99wiki' : '98wiki'] ?? {};
+    return { state: counts.read_error ? 'partial' : 'configured', message: (counts.read_error ? '部分原件读取失败，请检查转存回执。最近运行 ' : '已接通原件转存。最近运行 ') + receipt.at, upstreamUrl: '/kb/runs', at: receipt.at, counts };
+  } catch {
+    return { state: 'unconfigured', message: '尚无自动转存成功回执，请检查原件转存任务。', upstreamUrl: '/kb/runs' };
+  }
 }

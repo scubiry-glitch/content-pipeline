@@ -5,6 +5,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { meetingNotesApi } from '../../api/meetingNotes';
 
 export interface MeetingArchiveStatus {
+  configured?: boolean;
+  message?: string;
   generatedAt: string;
   directory: string;
   intervalSeconds: number;
@@ -23,12 +25,12 @@ export function ArchiveOverviewView({ data }: { data: MeetingArchiveStatus }) {
   const l = data.local;
   return <section aria-label="会议原件流转总览">
     <h3 style={{ marginTop: 0 }}>会议原件流转</h3>
-    <p style={{ color: 'var(--ink-3)', fontSize: 13 }}>数据时间 {when(data.generatedAt)}（悉尼）。本机清单为全局统计，会议与解析状态按当前工作区筛选。</p>
+    <p style={{ color: 'var(--ink-3)', fontSize: 13 }}>数据时间 {when(data.generatedAt)}（悉尼）。监听清单按来源目录统计，会议与解析状态按当前工作区筛选。</p>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
       <article style={card}><h4>服务器原件 → 本机镜像</h4>
         <p>vm46 的归档来源同步到本机归档镜像。</p>
         <Link to={data.bridge.upstreamUrl}>查看原件同步记录</Link>
-        <p role="status" style={{ color: '#b45309' }}>{data.bridge.message}</p>
+        <p role="status" style={{ color: data.bridge.state === 'configured' ? '#15803d' : '#b45309' }}>{data.bridge.message}</p>
       </article>
       <article style={card}><h4>会议目录 → 去重导入</h4>
         <p style={{ overflowWrap: 'anywhere' }}>{data.directory}</p>
@@ -68,6 +70,6 @@ export function ArchiveOverview() {
     <button type="button" disabled={isLoading || refreshing} onClick={refresh} style={{ float: 'right' }}>{isLoading || refreshing ? '刷新中…' : '刷新'}</button>
     {isLoading && <p>读取会议原件运行状态…</p>}
     {error && <p role="alert">读取失败，请确认超级管理员权限后重试。</p>}
-    {data && <ArchiveOverviewView data={data} />}
+    {data?.configured === false ? <p>{data.message}</p> : data && <ArchiveOverviewView data={data} />}
   </div>;
 }
