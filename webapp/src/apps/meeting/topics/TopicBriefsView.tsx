@@ -47,6 +47,7 @@ export function TopicBriefsView({
   const [filter, setFilter] = useState<TopicFilter>('all');
   const [visibleLimit, setVisibleLimit] = useState(20);
   const [inlineTarget, setInlineTarget] = useState<InlineReviewTarget | null>(null);
+  const [showFolded, setShowFolded] = useState(false);
 
   const load = useCallback(async () => {
     const request = ++requestId.current;
@@ -86,6 +87,9 @@ export function TopicBriefsView({
     if (filter === 'chronic') return list.filter((t) => t.hasChronicQuestion);
     return list;
   }, [data, filter]);
+  // G6.1：小议程项与「其他」折叠在列表末尾
+  const mainTopics = useMemo(() => filteredTopics.filter((t) => !t.minor && t.kind !== 'other'), [filteredTopics]);
+  const foldedTopics = useMemo(() => filteredTopics.filter((t) => t.minor || t.kind === 'other'), [filteredTopics]);
 
   if (!targetId) {
     return (
@@ -156,7 +160,7 @@ export function TopicBriefsView({
       {!isEmpty && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           {([
-            { id: 'all', label: `全部议题 (${data?.topics.length ?? 0})` },
+            { id: 'all', label: `全部议题 (${data?.topics.filter((t) => t.kind !== 'other').length ?? 0})` },
             { id: 'review', label: '待复核 / 无主' },
             { id: 'tension', label: '有分歧张力' },
             { id: 'chronic', label: '含顽疾问题' },
@@ -193,7 +197,7 @@ export function TopicBriefsView({
         <div style={emptyBoxStyle}>当前筛选条件下没有匹配的议题，请切换回「全部议题」。</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {filteredTopics.slice(0, visibleLimit).map((topic, i) => (
+          {[...mainTopics.slice(0, visibleLimit), ...(showFolded ? foldedTopics : [])].map((topic, i) => (
             <TopicBriefCard
               key={targetKind + '/' + targetId + '/' + topic.id}
               topic={topic}
@@ -228,7 +232,26 @@ export function TopicBriefsView({
               }
             />
           ))}
-          {filteredTopics.length > visibleLimit && (
+          {foldedTopics.length > 0 && (
+            <button
+              type="button"
+              data-testid="topic-folded-toggle"
+              onClick={() => { setShowFolded((v) => !v); setVisibleLimit((n) => Math.max(n, mainTopics.length)); }}
+              style={{
+                alignSelf: 'flex-start',
+                padding: '6px 12px',
+                borderRadius: 8,
+                border: '1px dashed var(--line, #cbd5e1)',
+                background: 'transparent',
+                color: 'var(--ink-2, #334155)',
+                fontSize: 12.5,
+                cursor: 'pointer',
+              }}
+            >
+              {showFolded ? '收起' : '展开'}小议程与其他（{foldedTopics.length}）
+            </button>
+          )}
+          {mainTopics.length > visibleLimit && (
             <button
               type="button"
               onClick={() => setVisibleLimit((n) => n + 20)}
@@ -243,7 +266,7 @@ export function TopicBriefsView({
                 cursor: 'pointer',
               }}
             >
-              展开更多议题（已显示 {visibleLimit} / {filteredTopics.length}）
+              展开更多议题（已显示 {visibleLimit} / {mainTopics.length}）
             </button>
           )}
         </div>

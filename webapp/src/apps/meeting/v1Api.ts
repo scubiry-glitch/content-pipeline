@@ -18,6 +18,8 @@ export interface TopicFactItem {
   state?: string | null;
   anchors: number[];
   quotes?: QuoteAnchor[];
+  /** G6.1：事实的陈述人 */
+  speakerName?: string | null;
 }
 
 export interface TopicCommitmentItem {
@@ -56,7 +58,9 @@ export interface TopicDecisionItem {
 export interface TopicStanceCard {
   personId: string | null;
   name: string;
-  stance: 'support' | 'oppose' | 'reserved' | 'mixed' | 'stated' | 'follow_up' | 'alternative';
+  stance: 'support' | 'oppose' | 'reserved' | 'mixed' | 'stated' | 'follow_up' | 'alternative' | 'concern' | 'conditional' | 'proposal';
+  /** G6.1：抽取得到的显式立场 */
+  statements?: Array<{ id: string; text: string; stance: 'support' | 'oppose' | 'concern' | 'conditional' | 'proposal'; reported: boolean; anchors: number[] }>;
   positions?: Array<{ id: string; text: string; reported: boolean; anchors: number[] }>;
   claims: Array<{ id: string; text: string; kind: 'decision' | 'judgment'; anchors: number[] }>;
   concerns: Array<{ id: string; text: string; kind: 'tension' | 'counterfactual' | 'risk'; anchors: number[] }>;
@@ -91,9 +95,23 @@ export interface TopicRiskItem {
   anchors: number[];
 }
 
+export interface TopicTensionItem {
+  id: string;
+  topic: string;
+  summary: string | null;
+  intensity: number | null;
+  parties: string[];
+  anchors: number[];
+}
+
 export interface TopicBrief {
   sourceEvidence?: Array<{ node: string; turn: number; quote: string }>;
   id: string;
+  /** G6.1：agenda = 议程项；other = 未挂上议程项的内容；cluster = 旧启发式聚类 */
+  kind?: 'agenda' | 'cluster' | 'other';
+  agendaItemId?: string | null;
+  /** G6.1：小议程项（1–2 个节点，无决议 / 立场 / 张力），列表里折叠 */
+  minor?: boolean;
   title: string;
   summary: string;
   tags: string[];
@@ -104,6 +122,9 @@ export interface TopicBrief {
   decisions: TopicDecisionItem[];
   stances: TopicStanceCard[];
   openQuestions: TopicQuestionItem[];
+  tensions?: TopicTensionItem[];
+  /** G6.1：没有归属人的判断 / 被否方案 */
+  unattributed?: Array<{ id: string; text: string; kind: 'judgment' | 'counterfactual'; anchors: number[] }>;
   risks: TopicRiskItem[];
   anchors: number[];
   proposedRelationCount: number;

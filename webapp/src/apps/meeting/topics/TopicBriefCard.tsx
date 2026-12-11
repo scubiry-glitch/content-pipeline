@@ -58,7 +58,10 @@ const STANCE_BADGE: Record<string, { label: string; bg: string; fg: string }> = 
   support:  { label: '支持', bg: 'rgba(16,185,129,0.12)', fg: '#047857' },
   follow_up: { label: '待办跟进', bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
   alternative: { label: '备选方案', bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
-  oppose:   { label: '质疑 / 顾虑', bg: 'rgba(220,38,38,0.12)',  fg: '#b91c1c' },
+  oppose:   { label: '反对 / 质疑', bg: 'rgba(220,38,38,0.12)',  fg: '#b91c1c' },
+  concern:  { label: '顾虑',        bg: 'rgba(234,88,12,0.12)',  fg: '#c2410c' },
+  conditional: { label: '有条件同意', bg: 'rgba(245,158,11,0.14)', fg: '#b45309' },
+  proposal: { label: '提出方案',    bg: 'rgba(35,104,92,0.10)',  fg: '#1d5b50' },
   mixed:    { label: '双向权衡',    bg: 'rgba(245,158,11,0.14)', fg: '#b45309' },
   reserved: { label: '待澄清',      bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
 };
@@ -86,6 +89,8 @@ export function TopicBriefCard({
 }: TopicBriefCardProps) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState(defaultExpanded);
+  // G6.1：议程项卡片隐藏空区块（旧聚类卡保持 4 段 + 空提示）
+  const compact = topic.kind === 'agenda' || topic.kind === 'other';
   const [activeTurn, setActiveTurn] = useState<SelectedTurn | null>(null);
 
   const findTurnText = ({ turn: turnNum, alternative, node, followUpId }: SelectedTurn): TurnPreview | null => {
@@ -206,10 +211,10 @@ export function TopicBriefCard({
 
         {/* 状态与主体标签行 */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-          <Badge bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">决议 {topic.decisions.length}</Badge>
-          <Badge bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">立场 {topic.stances.filter(s => s.claims.length || s.concerns.some(c => c.kind !== 'counterfactual') || s.positions?.length).length}</Badge>
-          <Badge bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">未决 {topic.openQuestions.length}</Badge>
-          {topic.hasTension && <Badge bg="rgba(220,38,38,0.12)" fg="#b91c1c">存在分歧张力</Badge>}
+          {countBadges(topic).map(([label, n]) => (
+            <Badge key={label} bg="var(--paper-3, #f1efe9)" fg="var(--ink-2, #334155)">{label} {n}</Badge>
+          ))}
+          {topic.hasTension && !topic.tensions?.length && <Badge bg="rgba(220,38,38,0.12)" fg="#b91c1c">存在分歧张力</Badge>}
           {topic.needsReview && <Badge bg="rgba(245,158,11,0.16)" fg="#b45309">需复核</Badge>}
           {topic.hasChronicQuestion && <Badge bg="rgba(180,83,9,0.16)" fg="#92400e">顽疾问题</Badge>}
           {topic.unownedCount > 0 && <Badge bg="rgba(234,88,12,0.14)" fg="#c2410c">无主承诺 {topic.unownedCount}</Badge>}
@@ -268,7 +273,7 @@ export function TopicBriefCard({
           )}
 
           {/* ① 背景与可核对事实 */}
-          <SectionBlock
+          {(!compact || topic.backgroundFacts.length > 0) && <SectionBlock
             num="01"
             title="议题背景与可核对事实"
             actionLabel="知识轴 · 证据层级 →"
@@ -282,16 +287,18 @@ export function TopicBriefCard({
                   <li key={f.id} style={{ fontSize: 13, color: 'var(--ink, #111827)', lineHeight: 1.55 }}>
                     {f.grade && <Badge bg="var(--paper-3, #f1f5f9)" fg="var(--ink-2, #334155)" style={{ marginRight: 6 }}>{f.grade} 级</Badge>}
                     {f.state && <Badge bg="var(--paper-3, #f1f5f9)" fg="var(--ink-3, #475569)" style={{ marginRight: 6 }}>{f.state}</Badge>}
+                    {f.kind === 'assumption' && compact && <Badge bg="var(--paper-3, #f1f5f9)" fg="var(--ink-3, #475569)" style={{ marginRight: 6 }}>前提</Badge>}
+                    {f.speakerName && <strong style={{ marginRight: 4 }}>{f.speakerName}：</strong>}
                     <span>{f.text}</span>
-                    {renderAnchorChips(f.anchors, meetingId, { node: 'assumption:' + f.id })}
+                    {renderAnchorChips(f.anchors, meetingId, { node: (f.kind === 'fact' ? 'claim:' : 'assumption:') + f.id })}
                   </li>
                 ))}
               </ul>
             )}
-          </SectionBlock>
+          </SectionBlock>}
 
           {/* ② 决议与执行承接 */}
-          <SectionBlock
+          {(!compact || topic.decisions.length > 0) && <SectionBlock
             num="02"
             title="决议与执行承接"
             actionLabel="项目轴 · 决策溯源 →"
@@ -396,10 +403,10 @@ export function TopicBriefCard({
                 })}
               </div>
             )}
-          </SectionBlock>
+          </SectionBlock>}
 
           {/* ③ 各方立场 */}
-          <SectionBlock
+          {(!compact || topic.stances.length > 0 || (topic.unattributed?.length ?? 0) > 0) && <SectionBlock
             num="03"
             title="各方立场与跟进"
             actionLabel="人物轴 · 承诺与画像 →"
@@ -414,7 +421,7 @@ export function TopicBriefCard({
                   const legacyAlternatives = s.concerns.filter(c => c.kind === 'counterfactual');
                   const alternatives = s.rejectedAlternatives ?? legacyAlternatives;
                   let stance = s.stance;
-                  if (legacyAlternatives.length || ((stance === 'support' || stance === 'mixed') && s.progress.length && !s.claims.length)) {
+                  if (!s.statements?.length && (legacyAlternatives.length || ((stance === 'support' || stance === 'mixed') && s.progress.length && !s.claims.length))) {
                     if (s.claims.length) stance = concerns.length ? 'mixed' : 'support';
                     else if (concerns.length) stance = 'oppose';
                     else if (s.positions?.length) stance = 'stated';
@@ -443,6 +450,15 @@ export function TopicBriefCard({
                         </button>
                         <Badge bg={sb.bg} fg={sb.fg}>{sb.label}</Badge>
                       </div>
+                      {s.statements?.map((st) => (
+                        <div key={st.id} style={{ fontSize: 12.5, color: 'var(--ink, #111827)', lineHeight: 1.5 }}>
+                          <strong style={{ color: (STANCE_BADGE[st.stance] ?? STANCE_BADGE.reserved).fg }}>
+                            {(STANCE_BADGE[st.stance] ?? STANCE_BADGE.reserved).label}{st.reported ? '（转述）' : ''}
+                          </strong>
+                          　{st.text}
+                          {renderAnchorChips(st.anchors, meetingId, { node: 'stance:' + st.id })}
+                        </div>
+                      ))}
                       {s.claims.length > 0 && (
                         <div style={{ fontSize: 12, color: 'var(--ink-2, #334155)' }}>
                           <strong style={{ color: 'var(--ink, #111827)' }}>论据：</strong>
@@ -483,11 +499,39 @@ export function TopicBriefCard({
                 })}
               </div>
             )}
-          </SectionBlock>
+            {(topic.unattributed?.length ?? 0) > 0 && (
+              <ul style={{ margin: '10px 0 0', paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {topic.unattributed!.map((x) => (
+                  <li key={x.id} style={{ fontSize: 12.5, color: 'var(--ink-2, #334155)' }}>
+                    <strong>{x.kind === 'judgment' ? '判断' : '未采用的方案'}</strong>　{x.text}
+                    {renderAnchorChips(x.anchors, meetingId, x.kind === 'counterfactual' ? { alternative: true, node: 'counterfactual:' + x.id } : { node: 'judgment:' + x.id })}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SectionBlock>}
 
-          {/* ④ 未决问题与风险阻塞 */}
-          <SectionBlock
-            num="04"
+          {/* ④ 分歧张力（G6.1 独立成块） */}
+          {(topic.tensions?.length ?? 0) > 0 && (
+            <SectionBlock num="04" title="分歧张力" actionLabel="张力轴 →">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {topic.tensions!.map((t) => (
+                  <div key={t.id} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid rgba(220,38,38,0.25)', background: 'rgba(220,38,38,0.04)' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink, #111827)' }}>
+                      {t.topic}
+                      {t.parties.length > 0 && <span style={{ fontWeight: 400, color: 'var(--ink-3, #64748b)', marginLeft: 8, fontSize: 12 }}>{t.parties.join(' ↔ ')}</span>}
+                    </div>
+                    {t.summary && <div style={{ fontSize: 12.5, color: 'var(--ink-2, #334155)', marginTop: 3 }}>{t.summary}</div>}
+                    {renderAnchorChips(t.anchors, meetingId, { node: 'tension:' + t.id })}
+                  </div>
+                ))}
+              </div>
+            </SectionBlock>
+          )}
+
+          {/* ⑤ 未决问题与风险阻塞 */}
+          {(!compact || topic.openQuestions.length > 0 || topic.risks.length > 0) && <SectionBlock
+            num="05"
             title="未决问题与风险阻塞"
             actionLabel="项目轴 · 未解问题 →"
             onAction={readOnly ? undefined : () => navigate(axisProjectsLink('questions', scopeId))}
@@ -538,11 +582,25 @@ export function TopicBriefCard({
                 ))}
               </div>
             )}
-          </SectionBlock>
+          </SectionBlock>}
         </div>
       )}
     </article>
   );
+}
+
+/** 卡片头部计数：只显示非零项（G6.1）；旧聚类卡保持决议 / 立场 / 未决三项 */
+function countBadges(topic: TopicBrief): Array<[string, number]> {
+  const stancePeople = topic.stances.filter(s => s.statements?.length || s.claims.length || s.concerns.some(c => c.kind !== 'counterfactual') || s.positions?.length).length;
+  if (!topic.kind || topic.kind === 'cluster') {
+    return [['决议', topic.decisions.length], ['立场', stancePeople], ['未决', topic.openQuestions.length]];
+  }
+  const commitments = new Set([...topic.decisions.flatMap(d => d.commitments.map(c => c.id)), ...topic.stances.flatMap(s => s.progress.map(p => p.id))]).size;
+  const rows: Array<[string, number]> = [
+    ['决议', topic.decisions.length], ['立场', stancePeople], ['张力', topic.tensions?.length ?? 0],
+    ['未决', topic.openQuestions.length], ['风险', topic.risks.length], ['承诺', commitments], ['背景', topic.backgroundFacts.length],
+  ];
+  return rows.filter(([, n]) => n > 0);
 }
 
 function SectionBlock({
