@@ -22,6 +22,14 @@ export interface TranscriptTurnLike {
   content?: string;
 }
 
+interface AnchorOptions {
+  node?: string;
+  alternative?: boolean;
+  followUpId?: string;
+}
+type SelectedTurn = AnchorOptions & { turn: number; meetingId: string | null };
+type TurnPreview = { text: string; speaker?: string; context?: boolean };
+
 export interface TopicBriefCardProps {
   topic: TopicBrief;
   defaultExpanded?: boolean;
@@ -29,6 +37,7 @@ export interface TopicBriefCardProps {
   scopeId?: string | null;
   transcriptTurns?: TranscriptTurnLike[];
   sourceExcerpts?: Record<number, string>;
+  sourceTurnPreviews?: Record<number, string>;
   alternativeSourceTurns?: Record<number, string>;
   /** P2.5 内联复核回调：打开指定节点的待确认关系浮层 */
   onReviewProposed?: (node: { id: string; title: string; meetingId: string | null }) => void;
@@ -68,19 +77,31 @@ export function TopicBriefCard({
   scopeId,
   transcriptTurns,
   sourceExcerpts,
+  sourceTurnPreviews,
   alternativeSourceTurns,
   onReviewProposed,
   onBindUnowned,
 }: TopicBriefCardProps) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const [activeTurn, setActiveTurn] = useState<{ turn: number; meetingId: string | null; alternative: boolean; quote?: string } | null>(null);
+  const [activeTurn, setActiveTurn] = useState<SelectedTurn | null>(null);
 
-  const findTurnText = (turnNum: number, alternative: boolean, quote?: string): { speaker?: string; text: string } | null => {
-    if (quote) return { text: quote };
+  const findTurnText = ({ turn: turnNum, alternative, node, followUpId }: SelectedTurn): TurnPreview | null => {
     if (alternative) {
       const context = meetingId && alternativeSourceTurns?.[turnNum];
       return context ? { text: context } : null;
+    }
+    if (followUpId) {
+      const followUp = topic.openQuestions.find(q => q.id === followUpId)?.followUp;
+      const ref = followUp?.meetingId === meetingId && followUp?.evidence.find(e => e.turn === turnNum);
+      return ref ? { text: ref.quote } : null;
+    }
+    if (topic.sourceEvidence !== undefined) {
+      const evidence = topic.sourceEvidence.filter(e => e.turn === turnNum && (!node || e.node === node));
+      const quotes = [...new Set(evidence.map(e => e.quote))];
+      if (quotes.length) return { text: quotes.join('\n') };
+      const context = meetingId && sourceTurnPreviews?.[turnNum];
+      return context ? { text: context, context: true } : null;
     }
     const sourced = meetingId && sourceExcerpts?.[turnNum];
     if (sourced) return { text: sourced };
@@ -92,19 +113,21 @@ export function TopicBriefCard({
     return { speaker: hit.speaker, text };
   };
 
-  const renderAnchorChips = (anchors: number[], itemMeetingId?: string | null, alternative = false, excerpts?: Record<number, string>) => {
+  const renderAnchorChips = (anchors: number[], itemMeetingId?: string | null,
+    { node, alternative = false, followUpId }: AnchorOptions = {},
+  ) => {
     if (!anchors || anchors.length === 0) return null;
     const targetMid = itemMeetingId || meetingId || null;
     return (
       <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap', marginLeft: 6 }}>
         {anchors.slice(0, 4).map((t) => {
-          const quote = excerpts?.[t];
-          const isSelected = activeTurn?.turn === t && activeTurn.meetingId === targetMid && activeTurn.alternative === alternative && activeTurn.quote === quote;
+          const isSelected = activeTurn?.turn === t && activeTurn.meetingId === targetMid &&
+            activeTurn.alternative === alternative && activeTurn.node === node && activeTurn.followUpId === followUpId;
           return (
             <button
               key={t}
               type="button"
-              onClick={() => setActiveTurn(isSelected ? null : { turn: t, meetingId: targetMid, alternative, quote })}
+              onClick={() => setActiveTurn(isSelected ? null : { turn: t, meetingId: targetMid, alternative, node, followUpId })}
               title={`查看原话锚点 #T${t}`}
               style={{
                 border: `1px solid ${isSelected ? 'var(--accent, #23685c)' : 'var(--line, #d6d3cd)'}`,
@@ -125,7 +148,7 @@ export function TopicBriefCard({
     );
   };
 
-  const activeTurnPreview = activeTurn && activeTurn.meetingId === meetingId ? findTurnText(activeTurn.turn, activeTurn.alternative, activeTurn.quote) : null;
+  const activeTurnPreview = activeTurn && activeTurn.meetingId === meetingId ? findTurnText(activeTurn) : null;
 
   return (
     <article
@@ -217,12 +240,12 @@ export function TopicBriefCard({
             }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'var(--accent, #23685c)', fontWeight: 600 }}>
-                  {activeTurn.alternative ? '备选方案所在的原文段落' : '原话引文锚点'} #T{activeTurn.turn}
+                  {activeTurn.alternative ? '备选方案所在的原文段落' : (activeTurnPreview?.context || (topic.sourceEvidence && !activeTurnPreview)) ? '发言段落（定位上下文）' : '原话引文锚点'} #T{activeTurn.turn}
                   {activeTurnPreview?.speaker ? ` · ${activeTurnPreview.speaker}` : ''}
                 </div>
                 <div style={{
                   fontSize: 12.5, color: 'var(--ink, #111827)', marginTop: 4, lineHeight: 1.6,
-                  ...(activeTurn.alternative && { maxHeight: 260, overflowY: 'auto' }),
+                  whiteSpace: 'pre-line', maxHeight: 260, overflowY: 'auto',
                 }}>
                   {activeTurnPreview?.text ?? '当前视图未内嵌完整转写原文，点击右侧按钮直达三栏工作台定位该发言段。'}
                 </div>
@@ -258,7 +281,7 @@ export function TopicBriefCard({
                     {f.grade && <Badge bg="var(--paper-3, #f1f5f9)" fg="var(--ink-2, #334155)" style={{ marginRight: 6 }}>{f.grade} 级</Badge>}
                     {f.state && <Badge bg="var(--paper-3, #f1f5f9)" fg="var(--ink-3, #475569)" style={{ marginRight: 6 }}>{f.state}</Badge>}
                     <span>{f.text}</span>
-                    {renderAnchorChips(f.anchors, meetingId)}
+                    {renderAnchorChips(f.anchors, meetingId, { node: 'assumption:' + f.id })}
                   </li>
                 ))}
               </ul>
@@ -301,7 +324,7 @@ export function TopicBriefCard({
                             提出：{d.proposerName}
                           </button>
                         )}
-                        {renderAnchorChips(d.anchors, d.meetingId)}
+                        {renderAnchorChips(d.anchors, d.meetingId, { node: 'decision:' + d.id })}
                         {d.proposedRelationCount > 0 && (
                           <button
                             type="button"
@@ -361,7 +384,7 @@ export function TopicBriefCard({
                                   {c.proposedRelationCount} 条待确认
                                 </button>
                               )}
-                              {renderAnchorChips(c.anchors, c.meetingId)}
+                              {renderAnchorChips(c.anchors, c.meetingId, { node: 'commitment:' + c.id })}
                             </div>
                           ))}
                         </div>
@@ -433,7 +456,7 @@ export function TopicBriefCard({
                       {alternatives.map(option => (
                         <div key={option.id} style={{ fontSize: 12, color: 'var(--ink-2, #334155)' }}>
                           <strong>未采用的备选方案</strong>　{option.text}
-                          {meetingId && renderAnchorChips(option.anchors, meetingId, true)}
+                          {meetingId && renderAnchorChips(option.anchors, meetingId, { alternative: true, node: 'counterfactual:' + option.id })}
                         </div>
                       ))}
                       {s.positions?.map((p) => (
@@ -490,12 +513,13 @@ export function TopicBriefCard({
                     {meetingId && q.meetingId && q.meetingId !== meetingId && q.anchors.length > 0 && (
                       <span>来源会议</span>
                     )}
-                    {renderAnchorChips(q.anchors, q.meetingId)}
+                    {renderAnchorChips(q.anchors, q.meetingId, { node: 'question:' + q.id })}
                     {meetingId && q.followUp?.meetingId === meetingId && q.followUp.evidence.length > 0 && (
                       <span aria-label="本场续议依据">
                         本场续议
-                        {renderAnchorChips(q.followUp.evidence.map(e => e.turn), meetingId, false,
-                          Object.fromEntries(q.followUp.evidence.map(e => [e.turn, e.quote])))}
+                        {renderAnchorChips(q.followUp.evidence.map(e => e.turn), meetingId, {
+                          followUpId: q.id,
+                        })}
                       </span>
                     )}
                   </div>
@@ -507,7 +531,7 @@ export function TopicBriefCard({
                     </Badge>
                     <span style={{ color: 'var(--ink, #111827)' }}>{r.text}</span>
                     {r.heat != null && <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: '#b91c1c' }}>热度 {r.heat.toFixed(2)}</span>}
-                    {renderAnchorChips(r.anchors, meetingId)}
+                    {renderAnchorChips(r.anchors, meetingId, { node: 'risk:' + r.id })}
                   </div>
                 ))}
               </div>

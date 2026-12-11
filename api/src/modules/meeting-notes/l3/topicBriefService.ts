@@ -3,6 +3,7 @@
 
 import type { DatabaseAdapter } from '../types.js';
 import { currentTensionReviewsSql, reviewedTensionFields, tensionReviewAnchors } from './tensionSourceReview.js';
+import { collectTopicSourceEvidence } from './topicSourceEvidence.js';
 import { buildStage0 } from '../runs/staged/stage0.js';
 import { addMeetingFollowUps, meetingQuestionEvidence, meetingRaiseReviewJoin, type MeetingQuestionRow } from './meetingQuestionEvidence.js';
 import {
@@ -114,7 +115,7 @@ export async function getMeetingTopicBriefs(
                 v.proposer_person_id::text AS proposer_person_id, v.proposer_name,
                 v.is_current, v.needs_review, v.review_reason, v.weakest_assumption_grade,
                 v.source, v.created_at, v.updated_at, v.display_state, v.proposed_relation_count,
-                d.anchor_turns
+                d.anchor_turns ${includeSourceExcerpts ? `, d.metadata->>'quote' AS source_quote` : ''}
            FROM v_decision_lineage v
            JOIN mn_decisions d ON d.id = v.id
           WHERE v.meeting_id::text = $1 ${wsFilter}`,
@@ -124,7 +125,7 @@ export async function getMeetingTopicBriefs(
         `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.person_id::text AS person_id,
                 v.owner_name, v.raw_name, v.text, v.state, v.progress, v.due_at, v.overdue_days,
                 v.unowned, v.source, v.created_at, v.updated_at, v.display_state, v.proposed_relation_count,
-                c.anchor_turns
+                c.anchor_turns ${includeSourceExcerpts ? `, c.evidence_refs` : ''}
            FROM v_commitment_ledger v
            JOIN mn_commitments c ON c.id = v.id
           WHERE v.meeting_id::text = $1 ${wsFilter}`,
@@ -133,7 +134,7 @@ export async function getMeetingTopicBriefs(
       safeQuery<RawAssumptionRow>(
         `SELECT v.id::text AS id, v.meeting_id::text AS meeting_id, v.text, v.grade, v.state,
                 v.affected_decisions, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, a.anchor_turns
+                v.proposed_relation_count, a.anchor_turns ${includeSourceExcerpts ? `, a.metadata->>'quote' AS source_quote` : ''}
            FROM v_assumption_status v
            JOIN mn_assumptions a ON a.id = v.id
           WHERE v.meeting_id::text = $1 ${wsFilter}`,
@@ -143,7 +144,7 @@ export async function getMeetingTopicBriefs(
         `SELECT v.id::text AS id, v.first_meeting::text AS first_meeting, v.last_meeting::text AS last_meeting,
                 v.text, v.status, v.times_raised, v.owner_person_id::text AS owner_person_id,
                 v.owner_name, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, q.anchor_turns, qr.scope_id::text AS anchor_run_meeting,
+                v.proposed_relation_count, q.anchor_turns ${includeSourceExcerpts ? `, q.metadata->>'quote' AS source_quote` : ''}, qr.scope_id::text AS anchor_run_meeting,
                 raise_review.disposition AS reviewed_disposition, raise_review.status AS reviewed_status
                 ${includeSourceExcerpts ? ', raise_review.evidence AS reviewed_evidence' : ''}
            FROM v_question_ledger v
@@ -156,7 +157,7 @@ export async function getMeetingTopicBriefs(
       safeQuery<RawRiskRow>(
         `SELECT v.id::text AS id, v.first_meeting, v.text, v.severity, v.heat, v.trend,
                 v.has_action, v.source, v.created_at, v.updated_at, v.display_state,
-                v.proposed_relation_count, r.anchor_turns
+                v.proposed_relation_count, r.anchor_turns ${includeSourceExcerpts ? `, r.metadata->>'quote' AS source_quote` : ''}
            FROM v_risk_heat v
            JOIN mn_risks r ON r.id = v.id
           WHERE v.first_meeting = $1 ${wsFilter}`,
@@ -242,7 +243,11 @@ export async function getMeetingTopicBriefs(
       && new Set(review.parties.filter(party => typeof party === 'string').map(party => party.trim()).filter(Boolean)).size >= 2;
     return { ...row, reviewedDisagreement, anchor_turns: review.kind === 'no_source' ? [] : tensionReviewAnchors(review, sourceLines, turns) };
   });
+  const evidence = turns && collectTopicSourceEvidence(turns, meetingId, {
+    decisions, commitments, assumptions, questions: reviewed.questions, risks, judgments: checkedJudgments,
+  }, reviewed.followUps);
   const result = assembleTopicBriefs({
+    sourceEvidenceByNode: evidence,
     targetKind: 'meeting',
     targetId: String(meeting.id),
     title: meeting.title ? String(meeting.title) : null,
@@ -264,6 +269,7 @@ export async function getMeetingTopicBriefs(
       topic.anchors = topic.anchors.filter(isSourceTurn);
     }
     const excerpts: Record<number, string> = {};
+    const turnPreviews: Record<number, string> = {};
     for (const j of checkedJudgments) {
       const quote = j.source_quote?.trim();
       if (!quote) continue;
@@ -279,7 +285,8 @@ export async function getMeetingTopicBriefs(
     // The topic aggregation above has already excluded other meetings' anchors.
     for (const topic of result.topics) {
       for (const n of topic.anchors) {
-        if (!excerpts[n]) excerpts[n] = Array.from(turns[n - 1].text).slice(0, 240).join('');
+        turnPreviews[n] ??= Array.from(turns[n - 1].text).slice(0, 240).join('');
+        excerpts[n] ??= turnPreviews[n];
       }
     }
     // An alternative is a paraphrase. Its source turn can include multiple
@@ -293,6 +300,7 @@ export async function getMeetingTopicBriefs(
     }
     if (Object.keys(alternativeSourceTurns).length) result.alternativeSourceTurns = alternativeSourceTurns;
     result.sourceExcerpts = excerpts;
+    result.sourceTurnPreviews = turnPreviews;
   }
   return { ...result, aggregationComplete: !aggregationFailed };
 }
