@@ -729,7 +729,7 @@ export async function meetingNotesRoutes(
             modeDecision: modeDecision ?? undefined,
             expertRoles: runExpertRoles && typeof runExpertRoles === 'object' ? runExpertRoles : undefined,
             workspaceId: effectiveWorkspaceId ?? source.workspaceId ?? undefined,
-            metadata: typeof sourceDefaults.workerHint === 'string' ? { workerHint: sourceDefaults.workerHint } : undefined,
+            workerHint: typeof sourceDefaults.workerHint === 'string' ? sourceDefaults.workerHint : undefined,
             triggerMeetingId: assetId,
           });
           if (enq.ok && enq.runId) {

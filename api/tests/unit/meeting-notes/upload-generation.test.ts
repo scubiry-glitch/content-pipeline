@@ -77,7 +77,7 @@ describe('new meeting upload to analysis queue', () => {
     try {
       await meetingNotesApi.uploadMeetingTask(new File(['继续跟进会议事项。'], 'archive.txt'), 'staged');
       expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({
-        mode: 'staged', workspaceId: 'workspace-99wiki', metadata: { workerHint: 'laptop-worker' },
+        mode: 'staged', workspaceId: 'workspace-99wiki', workerHint: 'laptop-worker',
       }));
     } finally { source.config = {}; }
   });

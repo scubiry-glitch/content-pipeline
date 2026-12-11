@@ -19,7 +19,7 @@ vm46 的 98wiki / 99wiki 归档来源
 会议解析队列 → 实际写回 → 会议库详情
 ```
 
-网页入口为会议「生成中心 → 原件流转」(`/meeting/generation-center?tab=archive`)。超级管理员可查看本机全局清单、监听任务是否加载、最近退出码、待处理和待重试数，以及当前工作区已关联会议的解析状态和链接。读取失败显示未知，不按零处理。
+网页入口为会议「生成中心 → 原件流转」(`/meeting/generation-center?tab=archive`)。超级管理员可查看所选工作区来源目录的清单、监听任务是否加载、最近退出码、待处理和待重试数，以及当前工作区已关联会议的解析状态和链接。读取失败显示未知，不按零处理。
 
 服务器同步记录仍在知识库 `/kb/runs` 的「文档归档链路」。会议总览提供该入口，展示最近转存回执；尚无成功回执时提示未接通。往知识库发布文档与导入会议是两条独立消费路径。
 
@@ -51,7 +51,7 @@ vm46 的 98wiki / 99wiki 归档来源
 
 ## 网页接口
 
-`GET /api/v1/meeting-notes/archive/status`，仅超级管理员，禁用缓存。只读本机状态与数据库，不触发同步、上传或重跑。会议和 run 查询显式限定当前工作区。页面每分钟刷新，也可手动刷新。接口不返回日志正文、原件内容或凭证。
+`GET /api/v1/meeting-notes/archive/status`，仅超级管理员，禁用缓存。只读本机状态与数据库，不触发同步、上传或重跑。会议和 run 查询显式限定当前工作区。页面每分钟刷新，也可手动刷新。接口不返回日志正文、原件内容或凭证。同步卡片同时显示 vm46 原件目录、本机镜像目录，会议卡片显示独立监听目录。
 
 
 ## 历史补齐与增量转存
@@ -67,3 +67,17 @@ vm46 的 98wiki / 99wiki 归档来源
 安装新增 `com.contentpipeline.meeting-archive-bridge`（900 秒）和 `com.contentpipeline.meeting-archive-watch-99wiki`（60 秒）。前者使用 OS 文件锁防止重入；后者以独立来源、工作区和 SQLite 回执上传并按 staged 入队。默认工作区沿用已有监听器。初始化 99wiki 监听状态在转存之前完成。解析依旧由现有共享 worker 容量调度。
 
 统一任务入口为 `/kb/scheduler-runs`。T3 和 launchd 显示各自实际提供的计划及最近状态，质检显示批次最近回执，API 原有运行历史继续按工作区查询。
+
+
+## 2026-12-11 启用记录（悉尼时间）
+
+16:32 已启用转存及 99wiki 独立监听，首轮复制 98wiki 16 份、99wiki 47 份原件。其余原件保留已有会议、合并同场版本或记录正文不足。这里的复制份数不等于新文章完成数，解析的真实结果见网页队列和会议详情。
+
+两个来源明确请求 staged，并在来源配置中设置 `workerHint=laptop-worker`。来源工作区同时传给资产创建与解析入队。首轮验证中发现系统 auto 路由覆盖来源默认值，已保存原路由/状态回执后纠正尚未执行的任务，回执在私有 `meeting-archive-bridge/routing-recovery.json`。先前已开始的任务保留执行结果。笔记本共享处理容量按已授权上限 5 篇调度。
+
+| 工作区 | vm46 原件目录 | 本机镜像 | 会议监听目录 |
+|---|---|---|---|
+| default | `/root/.openclaw/workspace/98wiki/feishu/` | `~/Archives/content-pipeline/98wiki/feishu/` | `~/feishu-workspace/Weekly/会议档案` |
+| 99wiki | `/root/.openclaw/workspace/99wiki/feishu/` | `~/Archives/content-pipeline/99wiki/feishu/` | `~/feishu-workspace/Weekly/99wiki/会议档案` |
+
+解析运行核对中，笔记本当前通道为智谱直连，遇到真实 HTTP 429。Bella 网关直连探测连接超时，本机既有 Bella 隧道的聊天端点返回 404。部分已提交解析处于失败状态，具体数量以会议总览实时状态为准。失败记录与路由恢复回执均保留，后续重试需先恢复可用通道。模型切换仍以 Bella 真实 429/529 回执为依据。
