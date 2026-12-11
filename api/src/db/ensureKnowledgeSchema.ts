@@ -22,6 +22,7 @@ const migrations = [
   '033-storyline-reorg.sql',
   '034-storyline-signals.sql',
   '035-archive-settings.sql',
+  '036-archive-public-affairs.sql',
 ];
 export async function ensureKnowledgeSchema(
   runSql: (sql: string) => Promise<unknown>,

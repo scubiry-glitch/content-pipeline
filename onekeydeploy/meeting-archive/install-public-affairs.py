@@ -29,6 +29,8 @@ try {
  await c.query('BEGIN');
  const ws=(await c.query('SELECT id,name,slug,owner_id,settings FROM workspaces WHERE id=$1 FOR UPDATE',[id])).rows[0];
  if(!ws||ws.name!=='公共事务线')throw Error('Expected the existing public affairs workspace');
+ const constraint=(await c.query("SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid=to_regclass('archive_raw_records') AND conname='archive_raw_records_source_domain_check'")).rows[0];
+ if(!constraint?.definition.includes("'public-affairs'"))throw Error('Apply content-library migration 036 before enabling this source');
  const current=await readArchiveSettings(c);
  if(!fs.existsSync(backup))fs.writeFileSync(backup,JSON.stringify({workspace:ws,archive:current}),{mode:0o600});
  const name=ws.name+' 会议原件归档';
