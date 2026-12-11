@@ -6,7 +6,7 @@ import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoomAgendaAction, MeetingEvidence } from '../_shared/RoomHeroShared';
-import { EmptyHint } from '../_shared/DataState';
+import { EmptyHint, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
 
 interface Evidence { meetingId: string; title: string; date: string; note?: string }
 interface Observation { kind: string; text: string; evidence: Evidence[] }
@@ -45,18 +45,20 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
   const navigate = useNavigate();
   const [audit, setAudit] = useState<ThreeQuestionsAuditView | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     fetch('/api/v1/ceo/balcony/three-questions')
-      .then((r) => (r.ok ? r.json() : null))
+      .then(readRoomJson)
       .then((d) => {
         const next = (d?.audit ?? null) as ThreeQuestionsAuditView | null;
         setAudit(next);
         onAuditLoaded?.(next);
       })
-      .catch(() => {
-        setAudit(null);
+      .catch((e) => {
+        setLoadError(loadErrorText(e));
         onAuditLoaded?.(null);
       })
       .finally(() => setLoading(false));
@@ -66,6 +68,7 @@ export function ThreeQuestions({ onAuditLoaded, selectedIndex, onSelectQuestion 
   const rerunBtn = <EnqueueRunButton axis="balcony-three-questions" endpoint="/api/v1/ceo/balcony/three-questions/run" scopeKind="library" metadata={{ force: true }} label="重新提问" productName="三个问题" onCompleted={load} />;
 
   if (loading && !audit) return <EmptyHint>加载中…</EmptyHint>;
+  if (loadError && !audit) return <LoadError what="三个问题报告" reason={loadError} onRetry={load} />;
   if (!audit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, textAlign: 'left' }}>

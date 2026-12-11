@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoomAgendaAction, HeroQuestions, MeetingEvidence } from '../_shared/RoomHeroShared';
 import { formatMeetingChip, isTestMeeting } from '../_shared/meetingTitle';
-import { EmptyHint } from '../_shared/DataState';
+import { EmptyHint, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
 
 interface Evidence { meetingId: string; title: string; date: string; note?: string }
 interface Finding { kind: string; severity: 'high' | 'medium' | 'low'; text: string; evidence: Evidence[] }
@@ -38,13 +38,15 @@ export function Premortem() {
   const navigate = useNavigate();
   const [audit, setAudit] = useState<Audit | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     fetch('/api/v1/ceo/war-room/premortem')
-      .then((r) => (r.ok ? r.json() : null))
+      .then(readRoomJson)
       .then((d) => setAudit(d?.audit ?? null))
-      .catch(() => setAudit(null))
+      .catch((e) => setLoadError(loadErrorText(e)))
       .finally(() => setLoading(false));
   }, []);
   useEffect(load, [load]);
@@ -52,6 +54,7 @@ export function Premortem() {
   const rerunBtn = <EnqueueRunButton axis="war-room-premortem" endpoint="/api/v1/ceo/war-room/premortem/run" scopeKind="library" metadata={{ force: true }} label="重新预演" productName="风险预演" onCompleted={load} />;
 
   if (loading && !audit) return <EmptyHint>加载中…</EmptyHint>;
+  if (loadError && !audit) return <LoadError what="风险预演报告" reason={loadError} onRetry={load} />;
   if (!audit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>

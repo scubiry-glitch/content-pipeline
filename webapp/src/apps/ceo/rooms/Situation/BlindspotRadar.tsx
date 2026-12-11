@@ -6,7 +6,7 @@ import { EnqueueRunButton } from '../../shared/EnqueueRunButton';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoomAgendaAction, HeroQuestions, EvidenceDetails } from '../_shared/RoomHeroShared';
-import { EmptyHint } from '../_shared/DataState';
+import { EmptyHint, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
 
 interface AssetRef {
   assetId: string;
@@ -68,13 +68,15 @@ export function BlindspotRadar() {
   const navigate = useNavigate();
   const [radar, setRadar] = useState<RadarData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     fetch('/api/v1/ceo/situation/blindspot-radar')
-      .then((r) => (r.ok ? r.json() : null))
+      .then(readRoomJson)
       .then((d) => setRadar(d?.radar ?? null))
-      .catch(() => setRadar(null))
+      .catch((e) => setLoadError(loadErrorText(e)))
       .finally(() => setLoading(false));
   }, []);
   useEffect(load, [load]);
@@ -82,6 +84,7 @@ export function BlindspotRadar() {
   const rerunBtn = <EnqueueRunButton axis="situation-blindspot" endpoint="/api/v1/ceo/situation/blindspot-radar/run" scopeKind="library" metadata={{ force: true }} label="重新扫描" productName="盲区雷达" onCompleted={load} />;
 
   if (loading && !radar) return <EmptyHint>加载中…</EmptyHint>;
+  if (loadError && !radar) return <LoadError what="盲区雷达报告" reason={loadError} onRetry={load} />;
   if (!radar) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>

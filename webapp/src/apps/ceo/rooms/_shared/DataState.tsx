@@ -1,6 +1,7 @@
 // CEO 房间 · 数据状态组件
 // FreshnessBadge：页头显示"数据截至 X · N 天前"，过期时标红并列出过期面板
 // EmptyHint：面板无数据时的统一空状态（不回退到任何兜底数据）
+// LoadError / readRoomJson：读取失败与"暂无数据"必须分开显示（审计 §12 R-1）
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -106,6 +107,47 @@ export function EmptyHint({ children = '暂无数据', style }: { children?: Rea
       }}
     >
       {children}
+    </div>
+  );
+}
+
+/**
+ * 解析房间接口响应。非 2xx、响应不是 JSON、或 `ok: false` 一律抛错，
+ * 让调用方把"读取失败"和"暂无数据"分开显示。用法：`fetch('/api/v1/ceo/...').then(readRoomJson)`
+ * （保留字面量 fetch，接口契约守卫才能核对路径）。
+ */
+export async function readRoomJson<T = any>(res: Response): Promise<T> {
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data == null || data.ok === false) {
+    const reason = typeof data?.message === 'string' ? data.message : typeof data?.error === 'string' ? data.error : '';
+    throw new Error(reason ? `${reason}（${res.status}）` : `接口返回 ${res.status}`);
+  }
+  return data as T;
+}
+
+export function loadErrorText(e: unknown): string {
+  return e instanceof Error && e.message ? e.message : '网络错误';
+}
+
+/** 读取失败：说明是哪份数据、原因，并给重试入口。不得用 EmptyHint 代替。 */
+export function LoadError({ what, reason, onRetry, style }: { what: string; reason?: string | null; onRetry?: () => void; style?: CSSProperties }) {
+  return (
+    <div
+      role="alert"
+      style={{
+        padding: '16px 12px',
+        fontFamily: 'var(--mono)',
+        fontSize: 11.5,
+        color: '#C0392B',
+        border: '1px solid rgba(192,57,43,0.45)',
+        borderRadius: 4,
+        ...style,
+      }}
+    >
+      {what}读取失败{reason ? `：${reason}` : ''}。这不代表没有数据。
+      {onRetry && (
+        <button type="button" onClick={onRetry} style={{ marginLeft: 10, font: 'inherit', cursor: 'pointer' }}>重试</button>
+      )}
     </div>
   );
 }
