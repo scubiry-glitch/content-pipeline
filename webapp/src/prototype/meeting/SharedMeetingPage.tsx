@@ -124,7 +124,7 @@ export function SharedMeetingPage() {
           }}>
             {title}
           </span>
-          {date && (
+          {date && !title.includes(date) && (
             <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--ink-3)', whiteSpace: 'nowrap', flexShrink: 0 }}>{date}</span>
           )}
         </div>

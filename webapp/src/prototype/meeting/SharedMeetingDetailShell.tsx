@@ -177,7 +177,7 @@ export function SharedMeetingDetailShell() {
             }}>
               {effectiveTitle}
             </div>
-            {apiDate && (
+            {apiDate && !effectiveTitle.includes(apiDate) && (
               <MonoMeta style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{apiDate}</MonoMeta>
             )}
           </div>

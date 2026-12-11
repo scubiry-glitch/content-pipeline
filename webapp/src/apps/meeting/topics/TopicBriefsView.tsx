@@ -138,7 +138,7 @@ export function TopicBriefsView({
             TOPIC-FIRST · {targetKind === 'meeting' ? '单场议题脉络' : 'Scope 跨会议议题聚合'}
           </div>
           <h2 style={{ margin: '4px 0 0', fontFamily: 'var(--serif, Georgia, serif)', fontSize: 22, fontWeight: 500, color: 'var(--ink, #111827)' }}>
-            {data?.title ? `${data.title} · 议题总览` : '议题总览'}
+            {targetKind === 'scope' && data?.title ? `${data.title} · 议题总览` : '议题总览'}
           </h2>
         </div>
         <ViewMetaBar

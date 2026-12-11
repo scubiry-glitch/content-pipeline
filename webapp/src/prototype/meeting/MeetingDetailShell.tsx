@@ -325,10 +325,12 @@ export function MeetingDetailShell() {
                 </div>
               </button>
             )}
-            <MonoMeta style={{ flexShrink: 0 }}>
-              {demoDate ? m.date : liveDate}
-              {demoDate && !isMobile && ` · ${m.duration}`}
-            </MonoMeta>
+            {(demoDate || (liveDate && !effectiveTitle.includes(liveDate))) && (
+              <MonoMeta style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                {demoDate ? m.date : liveDate}
+                {demoDate && !isMobile && ` · ${m.duration}`}
+              </MonoMeta>
+            )}
           </div>
 
           {/* Desktop-only: run badges + ID chip + share + view tabs */}

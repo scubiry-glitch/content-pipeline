@@ -87,6 +87,8 @@ it('分享详情头部隐藏内部 UUID，移动端使用两行防挤压布局',
     expect(visibleText(header)).not.toContain(uuid);
     expect(visibleText(header)).toContain('只读分享');
     expect(visibleText(header)).toContain('A · 精读');
+    // 标题已自带日期时，顶栏不再重复渲染一遍日期
+    expect(visibleText(header).match(/2026-12-10/g)?.length).toBe(1);
     const badge = header.findAllByType('span').find((s) => visibleText(s).includes('只读分享'));
     expect(badge?.props.style?.whiteSpace).toBe('nowrap');
     expect(badge?.props.style?.flexShrink).toBe(0);
@@ -141,6 +143,9 @@ it('分享精读页默认落在议题脉络 tab；若本场无议题则回落到
     const shown = visibleText(root!.root);
     expect(shown).toContain('汽车以旧换新补贴衔接');
     expect(shown).not.toContain('常规纪要摘要');
+    // 单场会议精读页不再在议题视图里重复拼一次会议标题
+    expect(shown).not.toContain('苏品苏货对接会 · 议题总览');
+    expect(shown).toContain('议题总览');
   } finally {
     if (root) act(() => root!.unmount());
     withTopics.mockRestore();

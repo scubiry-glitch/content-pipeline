@@ -849,7 +849,7 @@ export function VariantEditorial() {
       </aside>
 
       {/* ── Article body ── */}
-      <main style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '20px 16px 48px' : '48px 56px 80px', position: 'relative' }}>
+      <main style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '14px 16px 40px' : '48px 56px 80px', position: 'relative' }}>
         {/* Header */}
         <div style={{ maxWidth: 720 }}>
           {!isMobile && (
@@ -878,7 +878,7 @@ export function VariantEditorial() {
           </div>
         </div>
 
-        <div style={{ height: 1, background: 'var(--line-2)', margin: isMobile ? '16px 0 24px' : '36px 0 44px', maxWidth: 860 }} />
+        <div style={{ height: 1, background: 'var(--line-2)', margin: isMobile ? '12px 0 16px' : '36px 0 44px', maxWidth: 860 }} />
 
         {/* Dimension content */}
         {dim === 'topics' && (
