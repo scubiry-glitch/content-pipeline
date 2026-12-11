@@ -4,6 +4,7 @@
 // 本文件只放纯函数：确定性矛盾与风险汇总、模型输出解析、输入指纹。查库与 1 次模型调用在 consistencyRun.ts。
 
 import { createHash } from 'node:crypto';
+import type { BoardroomDocItem } from '../../../content-library/index.js';
 
 export interface BriefSummary {
   id: string;
@@ -54,6 +55,13 @@ export interface LateCommitmentItem {
   meetingDate: string;
 }
 
+/** 知识库材料（P6.10）：已去掉作为会议入库的文件 */
+export interface ConsistencyDocuments {
+  said: BoardroomDocItem[];
+  progress: BoardroomDocItem[];
+  external: BoardroomDocItem[];
+}
+
 export interface ConsistencyFacts {
   latestBrief: BriefSummary | null;
   previousBrief: BriefSummary | null;
@@ -63,10 +71,16 @@ export interface ConsistencyFacts {
   lateCommitments: LateCommitmentItem[];
   /** 可选：老调用方不传时按空处理 */
   closedIssues?: ClosedIssueItem[];
+  /** 可选（P6.10）：知识库口径 / 进展 / 外部材料 */
+  documents?: ConsistencyDocuments;
+  /** 可选（P6.10）：工作区是否登记了董事；false 时「董事」按「汇报对象」处理 */
+  hasDirectors?: boolean;
 }
 
+/** 证据指向一场会议（meetingId）或一份知识库文档（assetId），二者至少有一个 */
 export interface ConsistencyEvidence {
-  meetingId: string;
+  meetingId?: string;
+  assetId?: string;
   title: string;
   date: string;
   note?: string;
@@ -80,7 +94,9 @@ export type ConsistencyFindingKind =
   | 'repeated_unanswered_concerns'
   | 'decision_reversal'
   | 'brief_coverage_drift'
-  | 'overdue_commitments_exposure';
+  | 'overdue_commitments_exposure'
+  /** P6.10：模型找出的「之前说的 vs 现在」差异，带经校验的来源（会议或文档） */
+  | 'said_vs_reality_gap';
 
 export interface ConsistencyFinding {
   kind: ConsistencyFindingKind;
@@ -89,9 +105,18 @@ export interface ConsistencyFinding {
   evidence: ConsistencyEvidence[];
 }
 
+export interface ConsistencyMismatch {
+  topic: string;
+  saidBefore: string;
+  realityNow: string;
+  /** P6.10：模型引用的来源编号（D1… 文档 / M1… 会议），解析后再按目录校验 */
+  saidSources?: string[];
+  realitySources?: string[];
+}
+
 export interface ConsistencyLlmParsed {
   headline: string | null;
-  mismatches: Array<{ topic: string; saidBefore: string; realityNow: string }>;
+  mismatches: ConsistencyMismatch[];
   toughestSentence: { director: string; quote: string } | null;
   questions: Array<{ q: string; finding: string }>;
 }
@@ -104,6 +129,9 @@ export interface ConsistencyAudit {
     supersededDecisions: number;
     recentDecisions: number;
     lateCommitments: number;
+    /** P6.10：参与审计的知识库口径 / 进展材料份数 */
+    saidDocs?: number;
+    progressDocs?: number;
   };
   findings: ConsistencyFinding[];
 }
@@ -226,9 +254,92 @@ export function buildConsistencyAudit(facts: ConsistencyFacts): ConsistencyAudit
       supersededDecisions: facts.supersededDecisions.length,
       recentDecisions: facts.recentDecisions.length,
       lateCommitments: facts.lateCommitments.length,
+      saidDocs: facts.documents?.said.length ?? 0,
+      progressDocs: facts.documents?.progress.length ?? 0,
     },
     findings,
   };
+}
+
+function sourceCodes(v: unknown): string[] {
+  return (Array.isArray(v) ? v : [])
+    .map((x) => String(x ?? '').trim().toUpperCase())
+    .filter((x) => /^[DM]\d{1,3}$/.test(x))
+    .slice(0, 6);
+}
+
+/** 给模型的来源目录：文档编 D1…（口径在前、进展在后），会议编 M1…（按出现顺序去重）。外部材料只当背景，不编号 */
+export interface ConsistencySourceCatalog {
+  byCode: Map<string, ConsistencyEvidence>;
+  docCode: Map<string, string>;
+  meetingCode: Map<string, string>;
+}
+
+export function buildSourceCatalog(facts: ConsistencyFacts): ConsistencySourceCatalog {
+  const byCode = new Map<string, ConsistencyEvidence>();
+  const docCode = new Map<string, string>();
+  const meetingCode = new Map<string, string>();
+  const docs = [...(facts.documents?.said ?? []), ...(facts.documents?.progress ?? [])];
+  for (const d of docs) {
+    if (docCode.has(d.assetId)) continue;
+    const code = `D${docCode.size + 1}`;
+    docCode.set(d.assetId, code);
+    byCode.set(code, { assetId: d.assetId, title: d.title, date: d.documentDate });
+  }
+  const addMeeting = (id: string | null | undefined, title: string, date: string) => {
+    if (!id || meetingCode.has(id)) return;
+    const code = `M${meetingCode.size + 1}`;
+    meetingCode.set(id, code);
+    byCode.set(code, { meetingId: id, title: title || '会议记录', date });
+  };
+  for (const d of facts.supersededDecisions) addMeeting(d.meetingId, d.meetingTitle, d.date);
+  for (const d of facts.recentDecisions) addMeeting(d.meetingId, d.meetingTitle, d.date);
+  for (const c of facts.lateCommitments) addMeeting(c.meetingId, c.meetingTitle, c.meetingDate);
+  for (const c of facts.repeatedConcerns) addMeeting(c.sourceMeetingId, c.sourceMeetingTitle ?? '', c.sourceMeetingDate ?? c.raisedAt);
+  return { byCode, docCode, meetingCode };
+}
+
+/**
+ * 模型的差异 → 带证据的 finding（P6.10，用户决定「文档算证据」）。
+ * - 只认目录里存在的编号，编造的来源直接丢掉；
+ * - 「说的」和「现在」两边都有来源才是 high，只有一边是 medium，都没有不产出；
+ * - 同一组来源只出一条（用户决定「同一件事算一条」，防模型重复）。
+ */
+export function mismatchFindings(mismatches: ConsistencyMismatch[], catalog: ConsistencySourceCatalog): ConsistencyFinding[] {
+  const out: ConsistencyFinding[] = [];
+  const seen = new Set<string>();
+  const resolve = (codes: string[] | undefined, side: string) =>
+    (codes ?? [])
+      .map((c) => catalog.byCode.get(c))
+      .filter((e): e is ConsistencyEvidence => !!e)
+      .map((e) => ({ ...e, note: side }));
+  for (const m of mismatches) {
+    const said = resolve(m.saidSources, `之前说：${m.saidBefore.slice(0, 50)}`);
+    const now = resolve(m.realitySources, `现在：${m.realityNow.slice(0, 50)}`);
+    if (said.length === 0 && now.length === 0) continue;
+    const evidence: ConsistencyEvidence[] = [];
+    const ids = new Set<string>();
+    for (const e of [...said, ...now]) {
+      const id = e.assetId ? `a:${e.assetId}` : `m:${e.meetingId}`;
+      if (ids.has(id)) continue;
+      ids.add(id);
+      evidence.push(e);
+    }
+    const setKey = [...ids].sort().join('|');
+    if (seen.has(setKey)) continue;
+    seen.add(setKey);
+    out.push({
+      kind: 'said_vs_reality_gap',
+      severity: said.length > 0 && now.length > 0 ? 'high' : 'medium',
+      text: `「${m.topic}」：之前说「${m.saidBefore.slice(0, 45)}」，现在「${m.realityNow.slice(0, 45)}」。`,
+      evidence: evidence.slice(0, 6),
+    });
+  }
+  return out;
+}
+
+export function sortFindings(findings: ConsistencyFinding[]): ConsistencyFinding[] {
+  return [...findings].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
 }
 
 export function parseConsistencyLlm(text: string): ConsistencyLlmParsed | null {
@@ -244,6 +355,8 @@ export function parseConsistencyLlm(text: string): ConsistencyLlmParsed | null {
         topic: String(x.topic).trim(),
         saidBefore: String(x.saidBefore ?? '').trim(),
         realityNow: String(x.realityNow ?? '').trim(),
+        saidSources: sourceCodes(x.saidSources),
+        realitySources: sourceCodes(x.realitySources),
       }));
     const ts = o?.toughestSentence;
     const toughestSentence = ts && typeof ts.quote === 'string' && ts.quote.trim()
@@ -274,6 +387,11 @@ export function consistencyMemberHash(facts: ConsistencyFacts): string {
     l: facts.lateCommitments.map((l) => l.id).sort(),
     // 已办结集合变化必须让缓存失效，否则「办完了但结论没变」会一直留着
     ci: (facts.closedIssues ?? []).map((c) => c.sourceKey).sort(),
+    // P6.10：知识库材料与「有无董事」也是输入，变了才重跑
+    dk: [...(facts.documents?.said ?? []), ...(facts.documents?.progress ?? []), ...(facts.documents?.external ?? [])]
+      .map((d) => `${d.kind}:${d.assetId}:${d.documentDate}`)
+      .sort(),
+    hd: facts.hasDirectors ?? null,
   });
   return createHash('sha256').update(canon).digest('hex');
 }

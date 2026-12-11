@@ -6,13 +6,19 @@ import { planningDay as day } from '../../planning/calendar.js';
 import type { CeoEngineDeps } from '../../types.js';
 import {
   buildConsistencyAudit,
+  buildSourceCatalog,
   consistencyMemberHash,
+  mismatchFindings,
   parseConsistencyLlm,
+  sortFindings,
   type BriefSummary,
   type ClosedIssueItem,
   type ConsistencyAudit,
+  type ConsistencyDocuments,
   type ConsistencyFacts,
+  type ConsistencyMismatch,
 } from './consistency.js';
+import { getBoardroomDocumentFeed } from '../../../content-library/index.js';
 
 interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }
 
@@ -25,7 +31,39 @@ function extractTocTitles(toc: unknown): string[] {
     .slice(0, 12);
 }
 
+const EMPTY_DOCS: ConsistencyDocuments = { said: [], progress: [], external: [] };
+
+/**
+ * 知识库材料（P6.10）：经 App 2 公开接口取，再去掉已作为会议入库的文件（原件指纹 = 会议资产的 sha256）。
+ * 取不到时返回空，不影响原有审计。
+ */
+export async function collectConsistencyDocuments(db: Db, workspaceId: string): Promise<ConsistencyDocuments> {
+  try {
+    const feed = await getBoardroomDocumentFeed(db, workspaceId);
+    const shas = [...feed.said, ...feed.progress, ...feed.external].map((d) => d.sha256).filter((x): x is string => !!x);
+    let asMeeting = new Set<string>();
+    if (shas.length > 0) {
+      const r = await db.query(
+        `/* ceo:boardroom-doc-as-meeting */
+         SELECT metadata->>'sha256' AS sha FROM assets
+          WHERE workspace_id = $1::uuid AND type LIKE 'meeting%' AND metadata->>'sha256' = ANY($2::text[])`,
+        [workspaceId, shas],
+      );
+      asMeeting = new Set(r.rows.map((x) => String(x.sha)));
+    }
+    const keep = <T extends { sha256: string | null }>(xs: T[]) => xs.filter((d) => !d.sha256 || !asMeeting.has(d.sha256));
+    return { said: keep(feed.said), progress: keep(feed.progress), external: keep(feed.external) };
+  } catch {
+    // 知识库材料只是附加输入：读不到时按无材料处理，原有审计照常跑
+    return EMPTY_DOCS;
+  }
+}
+
 export async function collectConsistencyFacts(db: Db, workspaceId: string): Promise<ConsistencyFacts> {
+  const [documents, dirRes] = await Promise.all([
+    collectConsistencyDocuments(db, workspaceId),
+    db.query(`SELECT 1 FROM ceo_directors WHERE workspace_id = $1::uuid LIMIT 1`, [workspaceId]).catch(() => ({ rows: [] })),
+  ]);
   const [briefRes, supRes, recRes, conRes, lateRes, doneRes] = await Promise.all([
     db.query(
       `SELECT id::text, board_session, version, toc, COALESCE(generated_at, updated_at) AS dt
@@ -85,17 +123,19 @@ export async function collectConsistencyFacts(db: Db, workspaceId: string): Prom
         ORDER BY c.overdue_days DESC NULLS LAST LIMIT 10`,
       [workspaceId],
     ),
-    // 规划台近 14 天办了的事：规则层要拿它压掉已闭环的悬案（G-B10-6）
+    // 规划台近 14 天办了的事：规则层要拿它压掉已闭环的悬案（G-B10-6）。
+    // ceo_planning_items 没有 updated_at，按规划周 week_start 取（与 pulse.ts 同口径）；
+    // 原来查 updated_at 会让整个审计在取数阶段报错。读不到时按无已办处理。
     db.query(
       `SELECT source_key, title, next_step
          FROM ceo_planning_items
         WHERE workspace_id = $1::uuid
           AND state = 'done'
-          AND updated_at > NOW() - INTERVAL '14 days'
-        ORDER BY updated_at DESC
+          AND week_start >= (CURRENT_DATE - INTERVAL '14 days')
+        ORDER BY week_start DESC
         LIMIT 20`,
       [workspaceId],
-    ),
+    ).catch(() => ({ rows: [] })),
   ]);
 
   const toBrief = (r: any): BriefSummary => ({
@@ -137,25 +177,32 @@ export async function collectConsistencyFacts(db: Db, workspaceId: string): Prom
       title: String(r.title ?? ''),
       nextStep: r.next_step ? String(r.next_step) : null,
     })).filter((c) => c.sourceKey && c.title),
+    documents,
+    hasDirectors: (dirRes.rows?.length ?? 0) > 0,
   };
 }
 
 const CONSISTENCY_SYSTEM = `你是一位极其挑剔的董事会秘书与反方质询顾问。
-对照下面给你的：上次/最新董事会简报目录、被推翻的历史决策、近期最新决策、董事反复追问仍未结案的关切、以及逾期承诺：
+对照下面给你的：上次/最新董事会简报目录、被推翻的历史决策、近期最新决策、董事反复追问仍未结案的关切、逾期承诺，以及知识库里的汇报材料（sources.documents：kind=口径 是之前对外说过的提纲/汇报/讲话，kind=进展 是督办清单/待办等现在的进度；background 是外部材料，只作背景）：
 1. 写一句话结论（headline，≤36 字，直指最危险的口径错位）
-2. 列出恰好 3 处「上次说的/董事听到的」与「现在真实进展/决策」对不上的地方（mismatches，严格 3 条；每条 topic ≤14 字、saidBefore ≤45 字、realityNow ≤45 字）
-3. 预测董事会上最可能被当场追问的那一句话（toughestSentence：director 人名 + quote ≤60 字）
+2. 列出恰好 3 处「上次说的/汇报对象听到的」与「现在真实进展/决策」对不上的地方（mismatches，严格 3 条；每条 topic ≤14 字、saidBefore ≤45 字、realityNow ≤45 字）。
+   每条必须给来源编号：saidSources 是「说的」出处，realitySources 是「现在」出处，只能用 sources 里出现过的编号（D 开头是文档、M 开头是会议），没有出处就给空数组，不许编造。
+   同一件事在会议和文档里都出现时只写一条，把会议和文档的编号都列上。
+3. 预测上会时最可能被当场追问的那一句话（toughestSentence：director 是提问人 + quote ≤60 字）。
+   如果 reportAudience.registered 为 false，说明没有登记董事名单，「董事」指汇报对象：从口径材料的 who / 标题推断具体是谁（如行领导、某厅、合作方），director 填这个汇报对象，不要写「董事」。
 4. 提恰好 3 个 CEO 上会前必须先回答自己的尖锐问题（questions，严格 3 条；只提问，不给建议；严格引用给定事实，不编造）。
-只输出紧凑合法 JSON：{"headline":"...","mismatches":[{"topic":"...","saidBefore":"...","realityNow":"..."}],"toughestSentence":{"director":"...","quote":"..."},"questions":[{"q":"...","finding":"repeated_unanswered_concerns|decision_reversal|overdue_commitments_exposure"}]}`;
+只输出紧凑合法 JSON：{"headline":"...","mismatches":[{"topic":"...","saidBefore":"...","realityNow":"...","saidSources":["D1"],"realitySources":["M2","D3"]}],"toughestSentence":{"director":"...","quote":"..."},"questions":[{"q":"...","finding":"repeated_unanswered_concerns|decision_reversal|overdue_commitments_exposure|said_vs_reality_gap"}]}`;
 
 export interface ConsistencyResult extends ConsistencyAudit {
   headline: string | null;
-  mismatches: Array<{ topic: string; saidBefore: string; realityNow: string }>;
+  mismatches: ConsistencyMismatch[];
   toughestSentence: { director: string; quote: string } | null;
   questions: Array<{ q: string; finding: string }>;
   degraded: boolean;
   generatedAt: string;
   memberHash: string;
+  /** P6.10：工作区没有董事名单时为 'report_audience'，前端据此把「董事」显示为「汇报对象」 */
+  audienceMode?: 'directors' | 'report_audience';
 }
 
 export async function runConsistencyCheck(
@@ -163,8 +210,9 @@ export async function runConsistencyCheck(
   args: { workspaceId: string; runId?: string | null; force?: boolean },
 ): Promise<{ ok: boolean; result: any; error?: string }> {
   const facts = await collectConsistencyFacts(deps.db, args.workspaceId);
-  if (facts.repeatedConcerns.length === 0 && facts.recentDecisions.length === 0 && !facts.latestBrief) {
-    return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '缺少简报、决策或董事关切数据' } };
+  const docCount = (facts.documents?.said.length ?? 0) + (facts.documents?.progress.length ?? 0);
+  if (facts.repeatedConcerns.length === 0 && facts.recentDecisions.length === 0 && !facts.latestBrief && docCount === 0) {
+    return { ok: true, result: { skipped: true, reason: 'missing_inputs', message: '缺少简报、决策、董事关切或汇报材料' } };
   }
 
   const memberHash = consistencyMemberHash(facts);
@@ -180,7 +228,20 @@ export async function runConsistencyCheck(
 
   const audit = buildConsistencyAudit(facts);
   let headline: string | null = null;
-  let mismatches: Array<{ topic: string; saidBefore: string; realityNow: string }> = [];
+  let mismatches: ConsistencyMismatch[] = [];
+  const catalog = buildSourceCatalog(facts);
+  const mCode = (id: string | null | undefined) => (id ? catalog.meetingCode.get(id) : undefined);
+  const docForPrompt = (d: NonNullable<ConsistencyFacts['documents']>['said'][number]) => ({
+    id: catalog.docCode.get(d.assetId),
+    kind: d.kind === 'said' ? '口径' : '进展',
+    date: d.documentDate,
+    title: d.title.slice(0, 60),
+    who: d.who || undefined,
+    what: d.what || undefined,
+    when: d.when || undefined,
+    howMuch: d.howMuch || undefined,
+    claims: d.claims.length > 0 ? d.claims : undefined,
+  });
   let toughestSentence: { director: string; quote: string } | null = null;
   let questions: Array<{ q: string; finding: string }> = [];
   let degraded = false;
@@ -201,10 +262,19 @@ export async function runConsistencyCheck(
           ? '以下事项 CEO 已在近 14 天规划台标记收口办结，除非有更新的反证，勿作为未决悬案重复追问'
           : undefined,
         resolvedInPlanning: resolvedInPlanning.length > 0 ? resolvedInPlanning : undefined,
-        supersededDecisions: facts.supersededDecisions.slice(0, 6).map((d) => ({ date: d.date, title: d.title, supersededBy: d.supersededByTitle })),
-        recentDecisions: facts.recentDecisions.slice(0, 14).map((d) => ({ date: d.date, title: d.title })),
-        repeatedConcerns: facts.repeatedConcerns.slice(0, 8).map((c) => ({ director: c.directorName, count: c.raisedCount, topic: c.topic })),
-        lateCommitments: facts.lateCommitments.slice(0, 6).map((l) => ({ owner: l.ownerName, overdueDays: l.overdueDays, text: l.text.slice(0, 60) })),
+        supersededDecisions: facts.supersededDecisions.slice(0, 6).map((d) => ({ src: mCode(d.meetingId), date: d.date, title: d.title, supersededBy: d.supersededByTitle })),
+        recentDecisions: facts.recentDecisions.slice(0, 14).map((d) => ({ src: mCode(d.meetingId), date: d.date, title: d.title })),
+        repeatedConcerns: facts.repeatedConcerns.slice(0, 8).map((c) => ({ src: mCode(c.sourceMeetingId), director: c.directorName, count: c.raisedCount, topic: c.topic })),
+        lateCommitments: facts.lateCommitments.slice(0, 6).map((l) => ({ src: mCode(l.meetingId), owner: l.ownerName, overdueDays: l.overdueDays, text: l.text.slice(0, 60) })),
+        reportAudience: { registered: facts.hasDirectors !== false },
+        sources: {
+          documents: [...(facts.documents?.said ?? []), ...(facts.documents?.progress ?? [])].map(docForPrompt),
+          meetings: [...catalog.byCode.entries()]
+            .filter(([code]) => code.startsWith('M'))
+            .slice(0, 30)
+            .map(([code, e]) => ({ id: code, date: e.date, title: e.title.slice(0, 50) })),
+        },
+        background: (facts.documents?.external ?? []).map((d) => ({ date: d.documentDate, title: d.title.slice(0, 50), what: d.what || undefined })),
       });
       const r = await deps.llm.invoke({
         system: CONSISTENCY_SYSTEM,
@@ -227,8 +297,12 @@ export async function runConsistencyCheck(
     degraded = true;
   }
 
+  // P6.10：模型差异 → 带证据的 finding（来源经目录校验）；降级时没有这类 finding
+  const findings = sortFindings([...audit.findings, ...mismatchFindings(mismatches, catalog)]);
   const result: ConsistencyResult = {
     ...audit,
+    findings,
+    audienceMode: facts.hasDirectors === false ? 'report_audience' : 'directors',
     headline,
     mismatches,
     toughestSentence,
@@ -247,7 +321,8 @@ export async function runConsistencyCheck(
     result: {
       mismatches: mismatches.length,
       questions: questions.length,
-      findings: audit.findings.length,
+      findings: findings.length,
+      documents: docCount,
       degraded,
     },
   };
