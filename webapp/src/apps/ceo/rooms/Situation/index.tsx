@@ -25,9 +25,7 @@ interface DashboardData {
   signalCount: number;
 }
 
-// API /situation/blindspots 返回 {items: [{name, narrative, severity, suggested_action, ...}]}
 // fixture BLINDSPOTS 是 {kind, text}. 适配字段.
-interface BlindspotApi { name?: string; kind?: string; narrative?: string; text?: string; severity?: string; suggested_action?: string }
 interface HorizonEvent { date: string; kind: string; title: string }
 
 const HORIZON_TAB_TO_RANGE: Record<string, 'near' | 'mid' | 'far'> = {
@@ -39,31 +37,24 @@ const HORIZON_TAB_TO_RANGE: Record<string, 'near' | 'mid' | 'far'> = {
 export function Situation() {
   const navigate = useNavigate();
   const [dash, setDash] = useState<DashboardData | null>(null);
-  const [blindspots, setBlindspots] = useState<BlindspotApi[] | null>(null);
   const [horizonEvents, setHorizonEvents] = useState<HorizonEvent[] | null>(null);
   const [horizon, setHorizon] = useState<string>(HORIZON_TABS[0].id);
-  /** 读取失败原因：dashboard / blindspots / horizon。失败不得显示成"暂无"或"覆盖完整" */
+  /** 读取失败原因：dashboard / horizon。失败不得显示成"暂无" */
   const [failed, setFailed] = useState<Record<string, string>>({});
-  const [alarmsOpen, setAlarmsOpen] = useState(false);
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
 
   const loadSituation = useCallback(() => {
     const q = buildScopeQuery(scopeIds);
-    Promise.allSettled([
-      fetch(`/api/v1/ceo/situation/dashboard${q}`).then(readRoomJson),
-      fetch(`/api/v1/ceo/situation/blindspots${q}`).then(readRoomJson),
-    ]).then(([d, b]) => {
-      setDash(d.status === 'fulfilled' ? d.value : null);
-      setBlindspots(b.status === 'fulfilled' ? ((b.value?.items ?? []) as BlindspotApi[]) : null);
-      setFailed((prev) => {
-        const next = { ...prev };
-        delete next.dashboard; delete next.blindspots;
-        if (d.status === 'rejected') next.dashboard = loadErrorText(d.reason);
-        if (b.status === 'rejected') next.blindspots = loadErrorText(b.reason);
-        return next;
+    fetch(`/api/v1/ceo/situation/dashboard${q}`).then(readRoomJson)
+      .then((d) => {
+        setDash(d);
+        setFailed((prev) => { const next = { ...prev }; delete next.dashboard; return next; });
+      })
+      .catch((e) => {
+        setDash(null);
+        setFailed((prev) => ({ ...prev, dashboard: loadErrorText(e) }));
       });
-    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey]);
 
@@ -245,77 +236,7 @@ export function Situation() {
             <RubricMatrix />
           </Block>
 
-          <section
-            className="ceo-room-block"
-            style={{
-              background: 'rgba(0,0,0,0.22)',
-              border: '1px solid rgba(255,200,87,0.16)',
-              borderRadius: 4,
-              padding: '14px 24px',
-              gridColumn: '1 / -1',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 10, letterSpacing: '0.2em', color: '#FFC857', textTransform: 'uppercase' }}>
-                ④ coverage alarms
-              </span>
-              <span style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 15, fontWeight: 600, color: '#FDF3D4', flex: 1 }}>
-                规则型覆盖度补充警报
-                <span style={{ fontFamily: 'var(--mono)', fontStyle: 'normal', fontSize: 10, color: 'rgba(253,243,212,0.5)', marginLeft: 10 }}>
-                  与顶部 ⓪ 盲区雷达互补 · {blindspots ? blindspots.length : '—'} 条
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setAlarmsOpen((v) => !v)}
-                style={{
-                  fontFamily: 'var(--mono)',
-                  fontSize: 10,
-                  padding: '4px 10px',
-                  border: '1px solid rgba(255,200,87,0.35)',
-                  borderRadius: 3,
-                  background: 'rgba(255,200,87,0.06)',
-                  color: '#FFC857',
-                  cursor: 'pointer',
-                }}
-              >
-                {alarmsOpen ? '收起 ▲' : `展开明细 (${blindspots ? blindspots.length : '—'}) ▼`}
-              </button>
-            </div>
-            {alarmsOpen && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,200,87,0.14)' }}>
-                {(blindspots ?? []).map((b: any, i) => {
-                  // API 字段 {name, narrative, severity, suggested_action}
-                  const head = String(b.kind ?? b.name ?? '');
-                  const body = String(b.text ?? b.narrative ?? '');
-                  const action = String(b.suggested_action ?? '');
-                  return (
-                    <div key={i} style={{ padding: '10px 12px', background: 'rgba(196,106,80,0.08)', border: '1px solid rgba(196,106,80,0.3)', borderLeft: '3px solid #C46A50', borderRadius: '0 3px 3px 0' }}>
-                      <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: '#FFB89A', marginBottom: 4, letterSpacing: 0.2 }}>
-                        ⚠️ {head}
-                      </div>
-                      <div style={{ fontSize: 12.5, color: 'rgba(253,243,212,0.85)', lineHeight: 1.5 }}>
-                        {body}
-                      </div>
-                      {action && (
-                        <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'rgba(255,184,154,0.7)', marginTop: 6, fontStyle: 'italic' }}>
-                          → {action}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {failed.blindspots && (
-                  <LoadError what="覆盖度警报" reason={failed.blindspots} onRetry={loadSituation} />
-                )}
-                {!failed.blindspots && blindspots && blindspots.length === 0 && (
-                  <div style={{ padding: '12px', fontSize: 12, color: 'rgba(253,243,212,0.45)', fontStyle: 'italic', fontFamily: 'var(--serif)' }}>
-                    暂无触发盲点 — coverage 完整、单点依赖低、判断量充足。
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
+          {/* ④ 规则型覆盖度警报已删除（审计 §12 D-R1）：写死阈值，与 ⓪ 盲区雷达形成两套盲区 */}
 
           {/* P3：外脑视角归入董事会「外脑批注」，态势只保留外部数据视图 */}
 

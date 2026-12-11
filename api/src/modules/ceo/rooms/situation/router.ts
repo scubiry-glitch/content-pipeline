@@ -9,7 +9,6 @@ import {
   listSignals,
   getRubricMatrix,
   getSituationDashboard,
-  listBlindspots,
   listObservers,
   getHorizon,
   createStakeholder,
@@ -69,11 +68,8 @@ export function createSituationRouter(engine: CeoEngine): FastifyPluginAsync {
     });
 
     // ─── samples-s 对齐 ─────────────────────────────────────────
-    fastify.get('/blindspots', async (request) => {
-      const wsId = currentWorkspaceId(request);
-      const { scopeId } = (request.query ?? {}) as { scopeId?: string };
-      return listBlindspots(engine.deps, wsId, scopeId);
-    });
+    // 旧规则式 GET /blindspots 已删除（审计 §12 R-2 / D-R1）：写死阈值，且与 hero 盲区雷达
+    // （GET /blindspot-radar）形成两套盲区。
 
     fastify.get('/observers', async (request) => {
       const wsId = currentWorkspaceId(request);

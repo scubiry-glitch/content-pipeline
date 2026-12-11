@@ -2,7 +2,7 @@
 // 利益相关方 / 外部信号 / Rubric 矩阵
 
 import type { CeoEngineDeps } from '../../types.js';
-import { computeCoverage, computeHorizon, computeBlindspots, REQUIRED_KINDS } from './aggregator.js';
+import { computeCoverage, computeHorizon, REQUIRED_KINDS } from './aggregator.js';
 import { wsFilterClause } from '../../shared/wsFilter.js';
 import {
   listDerivedExternalStakeholders,
@@ -256,15 +256,7 @@ export async function getSituationDashboard(
   };
 }
 
-// ─── samples-s 对齐：blindspots / observers / horizon endpoints ─────
-
-export async function listBlindspots(
-  deps: CeoEngineDeps,
-  workspaceId: string | null,
-  scopeId?: string,
-): Promise<{ items: any[] }> {
-  return computeBlindspots(deps, workspaceId, scopeId);
-}
+// ─── samples-s 对齐：observers / horizon endpoints ─────
 
 /**
  * GET /situation/observers — 反方观察者
