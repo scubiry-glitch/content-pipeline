@@ -85,59 +85,54 @@ export function DelayShape({ headlineAbove = false }: { headlineAbove?: boolean 
 
       <section className="ceo-room-details">
         <h3>承诺分布与责任人负载</h3>
-        <div className="ceo-findings-grid">
-          {/* 左：3 个尖锐问题 + 结构性发现 */}
-          <div style={{ minWidth: 0 }}>
-            {audit.degraded && <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>本次提问生成降级，仅展示承诺账本规则统计。</div>}
-            {audit.findings.map((f, i) => (
-              <div key={f.key ?? i} style={{ borderLeft: `3px solid ${f.severity === 'high' ? RED : AMBER}`, padding: '4px 0 4px 12px', marginBottom: 12, ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
-                <div style={{ fontSize: 13, lineHeight: 1.58, color: 'rgba(232,239,242,0.9)' }}>{f.text}</div>
-                <MeetingEvidence evidence={f.evidence} />
-                <FindingActions findingKey={f.key} state={f.key ? findingStates.states.get(f.key) : undefined} onSet={findingStates.set} color="rgba(232,239,242,0.6)" />
-              </div>
-            ))}
-          </div>
+        {/* 上：拖延结构条 + 责任人负载（并排铺开）；下：结构性发现两栏。原来左右两栏，左边 5 条发现带证据、右边几行负载，左高右低 */}
+        <div style={{ fontSize: 12, color: MUTED, marginBottom: 8 }}>
+          共 {audit.totals.total} 条承诺 · 无死线 {pct(audit.totals.noDueShare)} · 逾期/风险 {audit.totals.late + audit.totals.atRisk} 条 · {verdictLabel}
+        </div>
+        <div style={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', marginBottom: 14, background: 'rgba(232,239,242,0.1)' }}>
+          <div style={{ width: `${pct(audit.rootCause.inMeetingShare)}`, background: AMBER }} title={`会上缺口 ${pct(audit.rootCause.inMeetingShare)}`} />
+          <div style={{ width: `${pct(audit.rootCause.postMeetingShare)}`, background: RED }} title={`会后滑坡 ${pct(audit.rootCause.postMeetingShare)}`} />
+        </div>
 
-          {/* 右：拖延结构条 + 责任人负载 */}
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>
-              共 {audit.totals.total} 条承诺 · 无死线 {pct(audit.totals.noDueShare)} · 逾期/风险 {audit.totals.late + audit.totals.atRisk} 条 · {verdictLabel}
-            </div>
-
-            <div style={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', marginBottom: 14, background: 'rgba(232,239,242,0.1)' }}>
-              <div style={{ width: `${pct(audit.rootCause.inMeetingShare)}`, background: AMBER }} title={`会上缺口 ${pct(audit.rootCause.inMeetingShare)}`} />
-              <div style={{ width: `${pct(audit.rootCause.postMeetingShare)}`, background: RED }} title={`会后滑坡 ${pct(audit.rootCause.postMeetingShare)}`} />
-            </div>
-
-            {audit.ownerHotspots.slice(0, 6).map((o) => (
-              <div key={o.owner} style={{ marginBottom: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, gap: 8 }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    <span style={{ color: o.isSpeakerPlaceholder ? RED : TEAL, fontWeight: 600, marginRight: 6, fontSize: 11 }}>
-                      {o.isSpeakerPlaceholder ? '未具名' : '责任人'}
-                    </span>
-                    {o.owner}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: '8px 24px', marginBottom: 12 }}>
+          {audit.ownerHotspots.slice(0, 6).map((o) => (
+            <div key={o.owner} style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, gap: 8 }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <span style={{ color: o.isSpeakerPlaceholder ? RED : TEAL, fontWeight: 600, marginRight: 6, fontSize: 11 }}>
+                    {o.isSpeakerPlaceholder ? '未具名' : '责任人'}
                   </span>
-                  <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: MUTED, whiteSpace: 'nowrap' }}>
-                    {o.total} 条 · 逾期/风险 {o.lateOrRisk}
-                  </span>
-                </div>
-                <div style={{ height: 5, background: 'rgba(232,239,242,0.1)', borderRadius: 3, marginTop: 3 }}>
-                  <div style={{ width: `${(o.total / maxOwner) * 100}%`, height: '100%', background: o.lateOrRisk >= 5 ? RED : o.isSpeakerPlaceholder ? AMBER : TEAL, borderRadius: 3 }} />
-                </div>
+                  {o.owner}
+                </span>
+                <span style={{ fontFamily: 'var(--mono)', fontSize: 11, color: MUTED, whiteSpace: 'nowrap' }}>
+                  {o.total} 条 · 逾期/风险 {o.lateOrRisk}
+                </span>
               </div>
-            ))}
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, gap: 8 }}>
-              <button
-                onClick={() => navigate('/ceo/internal/ceo/planning')}
-                style={{ border: '1px solid rgba(196,155,77,0.45)', background: 'rgba(196,155,77,0.08)', color: '#F3D27A', padding: '5px 10px', borderRadius: 3, fontSize: 11.5, cursor: 'pointer' }}
-              >
-                去规划台一键清理 →
-              </button>
-
+              <div style={{ height: 5, background: 'rgba(232,239,242,0.1)', borderRadius: 3, marginTop: 3 }}>
+                <div style={{ width: `${(o.total / maxOwner) * 100}%`, height: '100%', background: o.lateOrRisk >= 5 ? RED : o.isSpeakerPlaceholder ? AMBER : TEAL, borderRadius: 3 }} />
+              </div>
             </div>
-          </div>
+          ))}
+        </div>
+
+        <div style={{ marginBottom: 18 }}>
+          <button
+            onClick={() => navigate('/ceo/internal/ceo/planning')}
+            style={{ border: '1px solid rgba(196,155,77,0.45)', background: 'rgba(196,155,77,0.08)', color: '#F3D27A', padding: '5px 10px', borderRadius: 3, fontSize: 11.5, cursor: 'pointer' }}
+          >
+            去规划台一键清理 →
+          </button>
+        </div>
+
+        {audit.degraded && <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>本次提问生成降级，仅展示承诺账本规则统计。</div>}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', gap: '4px 24px' }}>
+          {audit.findings.map((f, i) => (
+            <div key={f.key ?? i} style={{ minWidth: 0, borderLeft: `3px solid ${f.severity === 'high' ? RED : AMBER}`, padding: '4px 0 4px 12px', marginBottom: 12, ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
+              <div style={{ fontSize: 13, lineHeight: 1.58, color: 'rgba(232,239,242,0.9)' }}>{f.text}</div>
+              <MeetingEvidence evidence={f.evidence} />
+              <FindingActions findingKey={f.key} state={f.key ? findingStates.states.get(f.key) : undefined} onSet={findingStates.set} color="rgba(232,239,242,0.6)" />
+            </div>
+          ))}
         </div>
       </section>
     </div>

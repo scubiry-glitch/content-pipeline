@@ -22,6 +22,12 @@
 @media (max-width: 768px) {
   .ceo-room-panels, .ceo-findings-grid { grid-template-columns: minmax(0,1fr); }
 }
+/* 审查详情「上概览、下发现」（P6.14）：原来左发现（带证据，高）右概览（矮），左高右低。
+   第 2 个子块（概览）挪到上方占满；第 1 个子块（发现）按行分栏，同一行等高。.ceo-findings-wide 占满一行（降级提示等）。 */
+.ceo-findings-stack { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.ceo-findings-stack > :nth-child(2) { order: -1; }
+.ceo-findings-stack > :first-child { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); column-gap: 24px; }
+.ceo-findings-stack > :first-child > .ceo-findings-wide { grid-column: 1 / -1; }
 .ceo-evidence a { color: inherit; padding: 3px 8px; border: 1px solid color-mix(in srgb, currentColor 32%, transparent); border-radius: 4px; max-width: 100%; overflow-wrap: anywhere; }
 
 /* ── 房间通用移动端布局（Boardroom / Tower / War Room / Situation；Compass 见 compass.css） ── */

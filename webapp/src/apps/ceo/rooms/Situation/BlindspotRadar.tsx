@@ -118,11 +118,11 @@ export function BlindspotRadar({ headlineAbove = false }: { headlineAbove?: bool
 
       <section className="ceo-room-details">
         <h3>外部资料与讨论盲区</h3>
-        <div className="ceo-findings-grid">
+        <div className="ceo-findings-stack">
           {/* 左：三个尖锐问题 + 确定性盲区发现 */}
           <div style={{ minWidth: 0 }}>
             {radar.degraded && (
-              <div style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>
+              <div className="ceo-findings-wide" style={{ fontSize: 12, color: MUTED, marginBottom: 10 }}>
                 本次问题生成失败，仅展示知识库与会议差集发现。
               </div>
             )}

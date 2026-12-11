@@ -146,8 +146,8 @@ export function SayDoAudit({ onLinesChanged, headlineAbove = false }: { onLinesC
       {audit?.headline && !headlineAbove && <RoomAgendaAction slug="compass" generatedAt={audit.generatedAt} />}
       <EnqueueRunButton axis="compass-say-do" scopeKind="library" label="重新对账" productName="言行对账" tone="#3E6E8C" metadata={{ force: true }} onCompleted={reload} />
     </div>
-    {audit && <div className="ceo-findings-grid">
-      <div>{audit.degraded && <p>本次仅生成了数据发现。</p>}{audit.findings.map((f, i) => <div key={f.key ?? i} className="audit-finding" style={{ ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
+    {audit && <div className="ceo-findings-stack">
+      <div>{audit.degraded && <p className="ceo-findings-wide">本次仅生成了数据发现。</p>}{audit.findings.map((f, i) => <div key={f.key ?? i} className="audit-finding" style={{ ...mutedStyle(Boolean(f.key && findingStates.states.has(f.key))) }}>
         {f.text}<MeetingEvidence evidence={f.evidence} />
         <FindingActions findingKey={f.key} state={f.key ? findingStates.states.get(f.key) : undefined} onSet={findingStates.set} color="#3E6E8C" /></div>)}</div>
       <div><h4>会议实际流向</h4><p className="compass-caption">近 {audit.windowWeeks} 周 · {audit.totals.meetings} 场会 · 主线占 {Math.round(audit.totals.mainShare * 100)}%</p>
