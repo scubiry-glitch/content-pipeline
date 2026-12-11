@@ -91,31 +91,31 @@ export function LayoutSpine({
               <span className="ps-col-idx">01</span>
               <strong>信号入水口 · 记得住</strong>
             </div>
-            <span className="ps-col-count">{fmtCount(briefing.meetingsTotal)} 场</span>
+            <span className="ps-col-count" title="会议总场次 · 近 30 天入库文档">
+              {fmtCount(briefing.meetingsTotal)} 场 · {fmtCount(briefing.recentDocumentsTotal)} 文档
+            </span>
           </div>
 
           <div className="ps-col-body">
-            {briefing.recentMeetings.length > 0 ? (
-              briefing.recentMeetings.slice(0, 4).map((m, idx) => (
+            {briefing.recentSignals.length > 0 ? (
+              briefing.recentSignals.slice(0, 4).map((m, idx) => (
                 <button
-                  key={m.id}
+                  key={m.key}
                   type="button"
                   className={`ps-node ${focusTrack === 'relations' && idx === 0 ? 'is-linked-blue' : ''}`}
-                  onClick={() => navigate(`/meeting/${m.id}/a`)}
+                  onClick={() => navigate(m.href)}
                 >
                   <div className="ps-node-k">
-                    <span>{m.date || '近期会议'}</span>
-                    <span className="ps-tag-neutral">{m.meetingKind || '纪要'}</span>
+                    <span>{m.date || (m.source === 'meeting' ? '近期会议' : '近期文档')}</span>
+                    <span className={m.source === 'document' ? 'ps-tag-doc' : 'ps-tag-neutral'}>{m.tag}</span>
                   </div>
                   <div className="ps-node-t">{m.title}</div>
-                  <div className="ps-node-s">
-                    {m.status === 'done' ? '三轴结构化已完成 · 可追溯原话' : '点击查看三轴拆解与引文'}
-                  </div>
+                  <div className="ps-node-s">{m.note}</div>
                 </button>
               ))
             ) : (
               <div className="ps-empty-node">
-                暂无会议记录。投入首段会议录音或逐字稿后，这里会实时流入结构化事实与引文命中率。
+                暂无会议或文档。投入首段会议录音、逐字稿或研报素材后，这里会实时流入结构化事实与引文命中率。
               </div>
             )}
           </div>
@@ -124,9 +124,14 @@ export function LayoutSpine({
             <button type="button" className="ps-btn-dashed" onClick={() => navigate('/meeting/new')}>
               + 投入新会议 / 研报素材
             </button>
-            <button type="button" className="ps-text-link" onClick={() => navigate('/meeting/library')}>
-              全部会议库 →
-            </button>
+            <div className="ps-foot-links">
+              <button type="button" className="ps-text-link" onClick={() => navigate('/kb/documents')}>
+                文档库 →
+              </button>
+              <button type="button" className="ps-text-link" onClick={() => navigate('/meeting/library')}>
+                全部会议库 →
+              </button>
+            </div>
           </div>
         </section>
 

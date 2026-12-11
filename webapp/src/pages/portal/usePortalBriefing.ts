@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { meetingNotesApi } from '../../api/meetingNotes';
+import { knowledgeRequest } from '../../apps/knowledge/knowledgeApi';
 import { fetchCeoDirty, type CeoDirtyItem } from '../../api/ceoDirty';
 import {
   relationReviewApi,
@@ -17,6 +18,24 @@ export interface RecentMeetingBrief {
   date?: string;
   meetingKind?: string;
   status?: string;
+}
+
+/** 首页「信号入水口」：会议纪要与知识库文档混排 */
+export interface SignalBrief {
+  key: string;
+  source: 'meeting' | 'document';
+  title: string;
+  date?: string;
+  tag: string;
+  note: string;
+  href: string;
+}
+
+export interface RecentDocumentBrief {
+  id: string;
+  title: string;
+  at?: string | null;
+  lineKeys?: string[];
 }
 
 export interface RelationBrief {
@@ -40,6 +59,9 @@ export interface PortalBriefingData {
   loading: boolean;
   meetingsTotal: number | null;
   recentMeetings: RecentMeetingBrief[];
+  recentSignals: SignalBrief[];
+  /** 近 30 天入库的知识库文档数 */
+  recentDocumentsTotal: number | null;
   commitmentsTotal: number | null;
   commitmentsDueThisWeek: number | null;
   openQuestionsTotal: number | null;
@@ -58,6 +80,8 @@ const INITIAL_DATA: PortalBriefingData = {
   loading: true,
   meetingsTotal: null,
   recentMeetings: [],
+  recentSignals: [],
+  recentDocumentsTotal: null,
   commitmentsTotal: null,
   commitmentsDueThisWeek: null,
   openQuestionsTotal: null,
@@ -110,6 +134,57 @@ export function latestMeetings<T extends { occurred_at?: unknown; date?: unknown
     .slice(0, n);
 }
 
+const DOC_WINDOW_DAYS = 30;
+
+/** 会议与文档按日期倒序混排；日期晚于今天的视为错标，不进首页 */
+export function mergeSignals(
+  meetings: RecentMeetingBrief[],
+  documents: RecentDocumentBrief[],
+  today: string,
+  n = 6,
+): SignalBrief[] {
+  const fromMeetings: SignalBrief[] = meetings.map((m) => ({
+    key: `meeting:${m.id}`,
+    source: 'meeting',
+    title: m.title,
+    date: m.date,
+    tag: m.meetingKind || '纪要',
+    note: m.status === 'done' ? '三轴结构化已完成 · 可追溯原话' : '点击查看三轴拆解与引文',
+    href: `/meeting/${m.id}/a`,
+  }));
+  const fromDocuments: SignalBrief[] = documents.map((d) => {
+    const lines = d.lineKeys?.length ?? 0;
+    return {
+      key: `document:${d.id}`,
+      source: 'document',
+      title: d.title || '未命名文档',
+      date: meetingDay({ occurred_at: d.at ?? undefined }) ?? undefined,
+      tag: '文档',
+      note: lines > 0 ? `已入知识库 · 归入 ${lines} 条故事线` : '已入知识库 · 待归属故事线',
+      href: `/kb/nodes/${encodeURIComponent(d.id)}?kind=document`,
+    };
+  });
+  return [...fromMeetings, ...fromDocuments]
+    .filter((x) => !x.date || x.date <= today)
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
+    .slice(0, n);
+}
+
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function fetchRecentDocuments(workspaceId?: string | null) {
+  if (!workspaceId) return Promise.resolve(null);
+  const q = new URLSearchParams({
+    workspaceId,
+    limit: '200',
+    from: new Date(Date.now() - DOC_WINDOW_DAYS * 86_400_000).toISOString(),
+  });
+  return knowledgeRequest<{ data: { items: RecentDocumentBrief[]; total: number } }>('/knowledge/documents?' + q);
+}
+
 function extractTotal(v: unknown): number | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -136,6 +211,7 @@ export function usePortalBriefing(workspaceId?: string | null): PortalBriefingDa
       meetingNotesApi.listRuns({ limit: 4, state: 'done' }),
       fetch('/api/v1/content-library/facts?limit=1').then((r) => (r.ok ? r.json() : null)),
       fetch('/api/v1/content-library/entities?limit=1').then((r) => (r.ok ? r.json() : null)),
+      fetchRecentDocuments(workspaceId),
     ]).then(
       ([
         rMeetings,
@@ -146,6 +222,7 @@ export function usePortalBriefing(workspaceId?: string | null): PortalBriefingDa
         rRuns,
         rFacts,
         rEntities,
+        rDocuments,
       ]) => {
         if (cancelled) return;
 
@@ -159,6 +236,8 @@ export function usePortalBriefing(workspaceId?: string | null): PortalBriefingDa
               status: m.last_run?.state ? String(m.last_run.state) : undefined,
             }))
           : [];
+        const recentDocuments: RecentDocumentBrief[] =
+          rDocuments.status === 'fulfilled' && Array.isArray(rDocuments.value?.data?.items) ? rDocuments.value.data.items : [];
         // 列表接口不给总数：一页取完才是准数，否则显示「—」，避免把页大小当总场次
         const meetingsTotal =
           typeof meetingPayload?.total === 'number'
@@ -193,6 +272,8 @@ export function usePortalBriefing(workspaceId?: string | null): PortalBriefingDa
           loading: false,
           meetingsTotal,
           recentMeetings,
+          recentSignals: mergeSignals(recentMeetings, recentDocuments, localToday()),
+          recentDocumentsTotal: rDocuments.status === 'fulfilled' && rDocuments.value ? rDocuments.value.data.total : null,
           commitmentsTotal: statsPayload?.commitments?.total ?? null,
           commitmentsDueThisWeek: statsPayload?.commitments?.dueThisWeek ?? null,
           openQuestionsTotal: statsPayload?.openQuestions?.total ?? null,

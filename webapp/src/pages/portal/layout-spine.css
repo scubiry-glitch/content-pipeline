@@ -237,6 +237,19 @@
   color: #4B5563;
 }
 
+.ps-tag-doc {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #EEF2F7;
+  color: #3F5873;
+}
+
+.ps-foot-links {
+  display: flex;
+  justify-content: flex-end;
+  gap: 14px;
+}
+
 .ps-pill-amber {
   padding: 2px 7px;
   border-radius: 4px;
