@@ -124,3 +124,5 @@ python3 onekeydeploy/meeting-archive/install-public-affairs.py --workspace <公�
 - 按用户要求，通知按钮链接为 `/meeting/shared/<token>/detail/a`，持有链接可免登录只读查看本场会议。复用该会议有效的 link 分享，不复用 targeted 或已过期链接，也不延长已有链接期限；没有有效分享时，在本次卡片通过外发门禁后创建七天 link 分享，并与发送领取一并提交。门禁拒绝时不创建分享链接，不改变工作区全员共享开关。原 `/meeting/open/<meetingId>?workspaceId=<workspaceId>` 成员入口继续供其他成员链接使用。
 
 数据表为 `mn_workspace_push_settings`、`mn_workspace_push_deliveries`，迁移 052 在启动账本中；两表均含 NOT NULL 工作区与强制 RLS。原件、webhook 和运行回执只存私有环境，不进入 Git。
+
+结构化纪要中的“会议时间、会议性质、记录来源”和业务小节属于文档字段。解析时按格式区分字段与发言者，保留已声明名册及带时间码的发言归属，并保持原有段落和证据轮次。原始 ASR 的编号只是录音标签；姓名绑定需本场证据或人工确认，有依据的业务角色与已实名人物分开记录。人工确认不把转写误字学习成跨会议别名。

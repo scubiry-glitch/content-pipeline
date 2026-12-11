@@ -14,6 +14,7 @@
 import { getTranscriptSection, type SourceSpeech } from './getTranscript.js';
 import { voiceRecordingSpeech } from './voiceRecordingTranscript.js';
 import { taggedMinutesSpeech } from './taggedMinutesTranscript.js';
+import { minutesSpeakerKey, minutesSpeakerLabels } from './minutesSpeakerLabels.js';
 
 export interface ParsedSegment {
   speaker?: string;
@@ -222,6 +223,13 @@ export function parseTranscript(raw: string): ParseTranscriptResult {
   const sourceSpeech: SourceSpeech[] = sourceSection ?? [];
   const hasSpeechSection = sourceSection !== undefined;
   if (!hasSpeechSection) {
+    // Clear field attribution after splitting: existing turn numbers and text remain stable.
+    const documented = minutesSpeakerLabels(cleaned);
+    if (documented) for (const segment of segments) {
+      if (segment.speaker && segment.start == null && !documented.has(minutesSpeakerKey(segment.speaker))) {
+        delete segment.speaker;
+      }
+    }
     // Edited prose can have only section labels before colons. Clear their
     // attribution after splitting so published turn numbers and text stay stable.
     const isEditedDocument = /(?:^|\n)(?:#{1,6}\s+[^\n]*(?:整理版|删节版)|整理说明[：:]本稿)/u.test(cleaned);

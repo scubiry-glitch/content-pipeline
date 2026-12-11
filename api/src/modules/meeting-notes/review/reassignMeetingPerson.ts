@@ -10,6 +10,12 @@ async function replaceUuidArray(
   fromId: string,
   toId: string,
 ): Promise<number> {
+  // A side belongs to an item; its meeting and workspace are held on that parent.
+  const meetingScope = table === 'mn_consensus_sides'
+    ? `EXISTS (SELECT 1 FROM mn_consensus_items item
+        WHERE item.id = mn_consensus_sides.item_id AND item.meeting_id = $3
+          AND item.workspace_id = mn_consensus_sides.workspace_id)`
+    : 'meeting_id = $3';
   const r = await db.query(
     `UPDATE ${table}
         SET ${column} = (
@@ -20,7 +26,7 @@ async function replaceUuidArray(
                GROUP BY x
             ) deduplicated
         )
-      WHERE meeting_id = $3 AND $1::uuid = ANY(${column})`,
+      WHERE ${meetingScope} AND $1::uuid = ANY(${column})`,
     [fromId, toId, meetingId],
   );
   return (r as any).rowCount ?? 0;
