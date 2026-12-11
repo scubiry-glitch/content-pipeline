@@ -63,6 +63,7 @@ export function buildSkeletonSystemPrompt(): string {
    - 同一个人在同一议程项上的多次发言合成一条；态度前后变化的，写最终态度，并在 text 里注明变化。
    - 转述别人的立场（「某某说过…」「据某某…」）时 reported 填 true，person 填被转述的人。
    - 不带个人态度的事实或数据放 claims；已拍板的结论放 decisions，提出人另填在 decisions.proposer。
+   - 只是复述自己拍板的决议不算立场。重点记录：不同人的不同意见、顾虑、附加条件、被否掉的方案，以及各方（含外部合作方）的诉求和底线。
 12. decisions.proposer：原文能看出是谁提出或拍板的就填上（包括纪要里「某某：…」「某某定」这类写法），看不出才填 null。`;
 }
 
