@@ -78,9 +78,11 @@ node --no-warnings --env-file=.env --import tsx src/scripts/archive-import.ts \
 
 ## 验收与恢复
 
+- 先检查工作区 `is_shared` 及用户预期。它的含义是全员可读，包括非成员，不是“仅本人跨区可见”。预检默认将开启共享视为待处理，用户已明确授权全员共享时才加 `--allow-shared`；不要静默改变用户既有权限选择。
 - 比较修改前后 settings：只能增加本来源映射及其工作区配置，旧暂缓、密级、分析开关等保持原值。确认专用来源属于准确的 workspace，且请求显式传 workspace/source。
 - `launchctl list <label>` 已加载与最近退出码分开判断。修复后通过原任务重跑；手动 CLI 成功不会刷新 launchd 的旧失败码。不要仅因进程在就判定成功。
 - 调用实际接口：`GET /api/v1/meeting-notes/archive/status`、`/api/v1/knowledge/archive/status`、`/api/v1/knowledge/scheduler/overview`。会议状态需要已选工作区的会话；全局 API key 不具备这个工作区上下文。若用临时核验会话，仅用现有管理员，token 留在内存，用后撤销，不改用户原会话。
+- 用同一成员的独立短期会话验证当前工作区及其他工作区：会议库列表和真实 `GET /api/v1/meeting-notes/meetings/<id>/detail?view=A|B|C` 应按所选工作区隔离。不要用未注册的 `/meetings/<id>` 得到的 404 当作通过。此回归仅覆盖这些入口，不代表租户隔离线 T1–T5 已完成。
 - 核对页面真正使用的服务。API 端口读实际环境，静态构建服务和 5173 开发服务分别检查；本项目 Cloudflare 静态入口见 `deploy/cf-tunnel/static-server.cjs`，不把开发页当作生产构建回执。
 - 会议转存回执必须包含本来源 key；其他来源成功不能代表本来源扫描过。监听清单 mtime 不是扫描心跳。空目录只能验证目录链路，真实文件还要查抽取、上传和 run。
 - 对真实文件分别报告“已镜像、已抽取、已转存、已入队、运行中、实际写回”；请求模型不当作实际模型，最终使用看 run 回执。不得宣称一次排队已验证内容质量。

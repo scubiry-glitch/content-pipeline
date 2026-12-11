@@ -10,6 +10,7 @@ description: 为 content-pipeline 的现有工作区初始化或核验服务器�
 ## 先确定范围
 
 - 从数据库核对工作区 UUID、slug、名称、owner 和已有映射。不要用显示名称猜 slug，不要把新的工作线当成第二位真实用户。
+- 核对 `is_shared`：它允许所有已登录用户（含非成员）跨工作区读内容。新工作线默认仅成员可见；只有用户明确要求全员共享时才用预检的 `--allow-shared`。本人多个工作区的 CEO 汇总应另设授权分析范围，不靠全员共享开关实现。
 - 从用户授权及现有配置确定服务器、来源 domain 和目录；已有明确选择就继续执行。这里从服务器上的归档文件开始，不隐含飞书机器人、聊天群或微信采集上游已配置。
 - 先读项目 `AGENTS.md`、`PROJECT_STATUS.md` 与 `03-architecture/ADR/006-execution-progress.md`。代码扩展在独立 worktree 完成；沿用本会话已有的合入、启用授权。
 

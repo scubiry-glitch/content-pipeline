@@ -10,9 +10,10 @@ import { execFileSync } from 'node:child_process';
 
 const { values } = parseArgs({ options: {
   workspace: { type: 'string' }, domain: { type: 'string' }, repo: { type: 'string' }, help: { type: 'boolean' },
+  'allow-shared': { type: 'boolean' },
 } });
 if (values.help) {
-  console.log('From api/: node --env-file=.env --import tsx ../skills/workspace-archive-setup/scripts/preflight.mjs --workspace UUID_OR_SLUG --domain SOURCE [--repo REPO]');
+  console.log('From api/: node --env-file=.env --import tsx ../skills/workspace-archive-setup/scripts/preflight.mjs --workspace UUID_OR_SLUG --domain SOURCE [--repo REPO] [--allow-shared only when global read is authorized]');
   process.exit(0);
 }
 if (!values.workspace || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(values.domain ?? '')) {
@@ -39,10 +40,13 @@ try {
   await c.connect();
   await c.query('BEGIN READ ONLY');
   await c.query("SET LOCAL statement_timeout='5s'");
-  const ws = (await c.query('SELECT id,name,slug,settings FROM workspaces WHERE id::text=$1 OR slug=$1', [values.workspace])).rows[0];
+  const ws = (await c.query('SELECT id,name,slug,is_shared,settings FROM workspaces WHERE id::text=$1 OR slug=$1', [values.workspace])).rows[0];
   check('workspace_exists', ws);
   if (ws) {
     report.workspace = { id: ws.id, name: ws.name, slug: ws.slug };
+    check('workspace_visibility', !ws.is_shared || values['allow-shared'], {
+      isShared: ws.is_shared, readers: ws.is_shared ? 'all-authenticated-users-including-nonmembers' : 'workspace-members',
+    });
     const load = relative => import(pathToFileURL(path.join(repo, 'api/src/modules', relative)).href);
     const { archiveSettingsSchema } = await load('content-library/sources/archive/settings.ts');
     const { archiveWorkspaces } = await load('content-library/sources/archive/document.ts');
