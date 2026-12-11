@@ -74,11 +74,11 @@ import {
   createMeetingNotesEngine,
   createLocalAssetsAiAdapter,
   createRouter as createMeetingNotesRouter,
-  LocalEventBus,
 } from './modules/meeting-notes/index.js';
 import { MEETING_NOTES_EVENTS } from './modules/meeting-notes/types.js';
 import {
   createPipelineDeps as createMeetingNotesDeps,
+  createMeetingNotesEventBus,
   createPipelineDBAdapter as createMeetingNotesDBAdapter,
   createPipelineExpertsAdapter,
   createPipelineExpertApplicationAdapter,
@@ -278,7 +278,8 @@ async function main() {
   // PR1 仅暴露 /health；后续 PR 逐步补齐 parse / axes / runs / longitudinal
   const mnDbAdapter = createMeetingNotesDBAdapter(query, withWorkspaceTx);
   // 共享 event bus — meeting-notes publish, CEO subscribe (g1 auto-enqueue 等跨模块联动)
-  const sharedEventBus = new LocalEventBus();
+  // mn.relation.changed / meeting.analyzed 经 kernel_outbox 投递，CEO 的 L4 dirty 订阅才收得到（ADR-006 P6.8）
+  const sharedEventBus = createMeetingNotesEventBus();
   const meetingNotesEngine = createMeetingNotesEngine(
     createMeetingNotesDeps({
       db: mnDbAdapter,

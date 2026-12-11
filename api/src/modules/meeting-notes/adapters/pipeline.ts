@@ -290,6 +290,21 @@ function defaultRuntimeOutboxPool(): OutboxPool | null {
   return createPool();
 }
 
+/**
+ * 会议模块的事件总线：mn.relation.changed / meeting.analyzed 经 kernel_outbox 投递，
+ * 其余事件仍走进程内。CEO 用自己的 OutboxEventBus（consumer 前缀 ceo）订阅同一事件，
+ * 两边按 consumer 各收一份。server.ts 必须用它，不能用进程内 LocalEventBus ——
+ * 否则 CEO 收不到 relation.changed，ceo_l4_dirty 不会被标记（ADR-006 P6.8）。
+ */
+export function createMeetingNotesEventBus(
+  outboxPool?: OutboxPool | null | (() => OutboxPool | null),
+): EventBusAdapter {
+  return createOutboxEventBus({
+    consumerPrefix: 'meeting-notes',
+    pool: outboxPool !== undefined ? outboxPool : defaultRuntimeOutboxPool,
+  });
+}
+
 export function createPipelineDeps(input: PipelineDepsInput): MeetingNotesDeps {
   return {
     db: input.db,
@@ -298,12 +313,7 @@ export function createPipelineDeps(input: PipelineDepsInput): MeetingNotesDeps {
     experts: input.experts,
     expertApplication: input.expertApplication,
     assetsAi: input.assetsAi ?? createNoopAssetsAiAdapter(),
-    eventBus:
-      input.eventBus ??
-      createOutboxEventBus({
-        consumerPrefix: 'meeting-notes',
-        pool: input.outboxPool !== undefined ? input.outboxPool : defaultRuntimeOutboxPool,
-      }),
+    eventBus: input.eventBus ?? createMeetingNotesEventBus(input.outboxPool),
     textSearch: input.textSearch ?? new PostgresTextSearch(input.db),
   };
 }
