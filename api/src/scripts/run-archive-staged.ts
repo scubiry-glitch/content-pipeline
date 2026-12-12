@@ -51,10 +51,12 @@ function listFiles(dir: string, exts: string[]): string[] {
 }
 
 async function api(method: string, path: string, body?: any): Promise<any> {
+  // 120s 超时：入队 POST 正常秒回；卡死时超时抛错，算 fail 继续下一场，不阻塞整批
   const r = await fetch(`${API}${path}`, {
     method,
     headers: { 'X-API-Key': KEY, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(120_000),
   });
   if (!r.ok) throw new Error(`${method} ${path} → ${r.status} ${await r.text().catch(() => '')}`.slice(0, 200));
   return r.json();
