@@ -5,7 +5,7 @@
 
 ## 按功能组
 
-覆盖：`src/routes/` 38 个文件、`src/services/` 94 个、`src/agents/` 6 个。
+覆盖：`src/routes/` 35 个文件、`src/services/` 91 个、`src/agents/` 6 个。
 
 | 功能组 | 说明 | 路由文件 / 条数（前端在用条数） | service | agents | 近 90 天提交 | 建议 |
 |---|---|---|---|---|---|---|
@@ -21,9 +21,6 @@
 | v4.0 合规 |  | 1 / 9（0） | 1 | 0 | 0 | 冻结 |
 | v4.1 编排 |  | 1 / 4（0） | 1 | 0 | 0 | 冻结 |
 | v4.2 Stage3 |  | 1 / 20（0） | 1 | 0 | 0 | 冻结 |
-| v4.3 预测 |  | 1 / 11（0） | 1 | 0 | 0 | 冻结 |
-| v4.4 Copilot |  | 1 / 17（0） | 1 | 0 | 0 | 冻结 |
-| v4.5 i18n |  | 1 / 18（0） | 1 | 0 | 0 | 冻结 |
 | v2.0 专家 | 路由与 expertLibrary.ts 已并入 modules/expert-library（G2.4a）；剩 expert-application/、expert-library-helpers/ 是在用的共享代码，放错了目录 | 0 / 0（0） | 19 | 0 | 0 | 并入：剩余 19 个文件被 4 个模块 + server.ts import，Phase 5 搬进 kernel 或 expert-library |
 | Zep | 外部图谱服务，content-library 在用 | 0 / 0（0） | 4 | 0 | 0 | 并入：并入 content-library |
 
@@ -65,9 +62,6 @@
 | `routes/v40-compliance.ts` | v4.0 合规 | `/api/v1/compliance` | 9 | 0 | 0 | compliance_logs, compliance_rules |
 | `routes/v41-orchestrator.ts` | v4.1 编排 | `/api/v1/orchestrator` | 4 | 0 | 0 | expert_profiles, task_queue, workflow_rules |
 | `routes/v42-stage3.ts` | v4.2 Stage3 | `/api/v1/stage3` | 20 | 0 | 0 | draft_annotations, draft_change_logs, draft_chat_sessions, draft_versions |
-| `routes/v43-prediction.ts` | v4.3 预测 | `/api/v1/prediction` | 11 | 0 | 0 | content_performance_history, content_predictions, scheduled_publishes |
-| `routes/v44-copilot.ts` | v4.4 Copilot | `/api/v1/copilot` | 17 | 0 | 0 | copilot_messages, copilot_sessions, copilot_skills |
-| `routes/v45-i18n.ts` | v4.5 i18n | `/api/v1/i18n` | 18 | 0 | 0 | language_settings, terminology_entries, translation_memory, translations |
 | `routes/workspaces.ts` | 内核（v2） | `/api/workspaces` | 9 | 0 | 0 | auth_audit_log, auth_sessions, users, workspace_members, workspaces |
 
 ## services 与 agents（引用图）
@@ -88,7 +82,7 @@
 | `services/ai/monitoring.ts` | App 4 生产流水线（v1） | R | routes/ai-processing.ts | 0 | 仅旧壳 |
 | `services/ai/processors.ts` | App 4 生产流水线（v1） | O | services/ai/batchProcessor.ts | 0 | 混合 |
 | `services/ai/prompts.ts` | App 4 生产流水线（v1） | O | services/ai/processors.ts | 0 | 混合 |
-| `services/ai/scheduler.ts` | App 4 生产流水线（v1） | R | server.ts | 0 | 仅旧壳 |
+| `services/ai/scheduler.ts` | App 4 生产流水线（v1） | — |  | 0 | 疑似死代码 |
 | `services/apiCheck.ts` | LLM 与配置 | R | server.ts | 0 | 仅旧壳 |
 | `services/asset.ts` | App 4 生产流水线（v1） | R O | routes/assets.ts, services/directoryWatcher.ts | 0 | 仅旧壳 |
 | `services/assetService.ts` | App 4 生产流水线（v1） | M R | modules/meeting-notes/ingest/meetingNoteChannelService.ts, modules/meeting-notes/ingest/meetingNoteScheduler.ts, routes/v34-assets.ts | 0 | 混合 |
@@ -101,7 +95,7 @@
 | `services/assets-ai/persistence.ts` | App 4 生产流水线（v1） | R O | routes/assets-ai-processing.ts, services/assets-ai/batchProcessor.ts, services/assets-ai/scheduler.ts | 0 | 仅旧壳 |
 | `services/assets-ai/processors.ts` | App 4 生产流水线（v1） | O | services/assets-ai/batchProcessor.ts | 0 | 混合 |
 | `services/assets-ai/prompts.ts` | App 4 生产流水线（v1） | O | services/assets-ai/processors.ts | 0 | 混合 |
-| `services/assets-ai/scheduler.ts` | App 4 生产流水线（v1） | R | server.ts | 0 | 仅旧壳 |
+| `services/assets-ai/scheduler.ts` | App 4 生产流水线（v1） | — |  | 0 | 疑似死代码 |
 | `services/assets-ai/types.ts` | App 4 生产流水线（v1） | O | services/assets-ai/batchProcessor.ts, services/assets-ai/chunking.ts, services/assets-ai/controversyDeepAnalyzer.ts | 0 | 混合 |
 | `services/asyncBatchRevision.ts` | App 4 生产流水线（v1） | R | routes/production.ts | 0 | 仅旧壳 |
 | `services/asyncFinalize.ts` | App 4 生产流水线（v1） | R | routes/production.ts | 0 | 仅旧壳 |
@@ -113,7 +107,6 @@
 | `services/communityCrawler.ts` | App 4 生产流水线（v1） | R | routes/communityTopics.ts | 0 | 仅旧壳 |
 | `services/competitorAnalysis.ts` | App 4 生产流水线（v1） | O | services/pipeline.ts | 0 | 混合 |
 | `services/complianceService.ts` | v4.0 合规 | R | routes/v40-compliance.ts | 0 | 仅旧壳 |
-| `services/copilotService.ts` | v4.4 Copilot | R | routes/v44-copilot.ts | 0 | 仅旧壳 |
 | `services/crossValidation.ts` | App 4 生产流水线（v1） | R | routes/production.ts | 0 | 仅旧壳 |
 | `services/dataReview.ts` | App 4 生产流水线（v1） | R | routes/production.ts | 0 | 仅旧壳 |
 | `services/deepResearchCollector.ts` | App 4 生产流水线（v1） | R | routes/research.ts | 0 | 仅旧壳 |
@@ -140,17 +133,15 @@
 | `services/expert-library-helpers/matchExpertForTopic.ts` | v2.0 专家 | M | modules/content-library/ContentLibraryEngine.ts, modules/content-library/consolidation/factExtractor.ts | 0 | v2 在用 |
 | `services/fileStorage.ts` | App 4 生产流水线（v1） | R | routes/v34-reports.ts | 0 | 仅旧壳 |
 | `services/finalDraftEditor.ts` | App 4 生产流水线（v1） | R | routes/production.ts | 0 | 仅旧壳 |
-| `services/hotScoreScheduler.ts` | App 4 生产流水线（v1） | R | routes/v34-hot-topics.ts, server.ts | 0 | 仅旧壳 |
+| `services/hotScoreScheduler.ts` | App 4 生产流水线（v1） | R | routes/v34-hot-topics.ts | 0 | 仅旧壳 |
 | `services/hotTopicService.ts` | App 4 生产流水线（v1） | R | routes/v34-hot-topics.ts | 0 | 仅旧壳 |
-| `services/i18nService.ts` | v4.5 i18n | R | routes/v45-i18n.ts | 0 | 仅旧壳 |
 | `services/kimi-coding.ts` | App 4 生产流水线（v1） | R O | routes/llm.ts, services/ai/llmClient.ts, services/assets-ai/embedding.ts | 0 | 仅旧壳 |
 | `services/llm.ts` | LLM 与配置 | M R O | modules/expert-library/router.ts, server.ts, services/apiCheck.ts | 0 | 混合 |
-| `services/meetingNoteChannel.ts` | App 4 生产流水线（v1） | R | server.ts | 0 | 仅旧壳 |
-| `services/meetingNoteScheduler.ts` | App 4 生产流水线（v1） | R | server.ts | 0 | 仅旧壳 |
+| `services/meetingNoteChannel.ts` | App 4 生产流水线（v1） | — |  | 0 | 疑似死代码 |
+| `services/meetingNoteScheduler.ts` | App 4 生产流水线（v1） | — |  | 0 | 疑似死代码 |
 | `services/orchestratorService.ts` | v4.1 编排 | R | routes/v41-orchestrator.ts | 0 | 仅旧壳 |
 | `services/output.ts` | App 4 生产流水线（v1） | R | routes/outputs.ts | 0 | 仅旧壳 |
 | `services/pipeline.ts` | App 4 生产流水线（v1） | O | services/production.ts | 0 | 混合 |
-| `services/predictionService.ts` | v4.3 预测 | R | routes/v43-prediction.ts | 0 | 仅旧壳 |
 | `services/production.ts` | App 4 生产流水线（v1） | R | routes/production.ts | 0 | 仅旧壳 |
 | `services/recommendation.ts` | 其他 | R | routes/recommendation.ts | 0 | 仅旧壳 |
 | `services/reportParser.ts` | App 4 生产流水线（v1） | R | routes/v34-reports.ts | 0 | 仅旧壳 |
@@ -177,7 +168,7 @@
 | `services/zep/zepClient.ts` | Zep | M O | modules/content-library/zepSyncJob.ts, services/zep/index.ts, services/zep/zepAdapter.ts | 0 | v2 在用 |
 | `services/zep/zepSync.ts` | Zep | O | services/zep/index.ts | 0 | 混合 |
 
-**疑似死代码 0 个**：。
+**疑似死代码 4 个**：`services/ai/scheduler.ts` `services/assets-ai/scheduler.ts` `services/meetingNoteChannel.ts` `services/meetingNoteScheduler.ts`。
 
 ## 前端页面
 
@@ -187,6 +178,7 @@
 | `pages/admin/AdminUsers.tsx` | `users` | — |
 | `pages/AdminTaxonomy.tsx` | `admin/taxonomy` | — |
 | `pages/AITaskRecommendations.tsx` | `ai-task-recommendations` | — |
+| `pages/ArchiveSettingsSection.tsx` | **未挂 App.tsx（原型）** | — |
 | `pages/AssetDetail.tsx` | `:id` | routes/ai-processing.ts, routes/assets-ai-processing.ts |
 | `pages/Assets.tsx` | **未挂 App.tsx（原型）** | routes/assets.ts |
 | `pages/AssetsLayout.tsx` | `assets` | — |
@@ -209,7 +201,6 @@
 | `pages/ContentLibraryTopics.tsx` | `topics` | — |
 | `pages/ContentLibraryTrends.tsx` | `trends` | — |
 | `pages/ContentLibraryWiki.tsx` | `wiki` | — |
-| `pages/CopilotChat.tsx` | `copilot` | — |
 | `pages/Dashboard.tsx` | `dashboard` | — |
 | `pages/ExpertAdmin.tsx` | `expert-admin/:expertId` | — |
 | `pages/ExpertChat.tsx` | `expert-chat` | — |
@@ -225,7 +216,6 @@
 | `pages/HotTopicDetail.tsx` | `hot-topics/:id` | — |
 | `pages/HotTopicInsights.tsx` | `hot-topics/insights` | — |
 | `pages/HotTopics.tsx` | `hot-topics` | — |
-| `pages/I18nManager.tsx` | `i18n` | — |
 | `pages/Login.tsx` | `/login` | routes/auth.ts |
 | `pages/MeetingNoteSources.tsx` | `meeting-note-sources` | — |
 | `pages/MentalModels.tsx` | `mental-models` | — |
@@ -239,7 +229,6 @@
 | `pages/portal/PortalArtwork.tsx` | **未挂 App.tsx（原型）** | — |
 | `pages/portal/PortalCommandPalette.tsx` | **未挂 App.tsx（原型）** | — |
 | `pages/portal/PortalHome.tsx` | `/` | — |
-| `pages/Prediction.tsx` | `prediction` | — |
 | `pages/QualityDashboard.tsx` | `quality-dashboard` | — |
 | `pages/RecycleBin.tsx` | `archive/recycle-bin` | — |
 | `pages/ReportCompare.tsx` | `reports/compare` | — |
@@ -260,6 +249,7 @@
 | `pages/Settings.tsx` | `settings` | — |
 | `pages/settings/WorkspaceDetail.tsx` | `settings/workspaces/:id` | — |
 | `pages/settings/WorkspaceList.tsx` | `settings/workspaces` | — |
+| `pages/settings/WorkspacePushSettings.tsx` | **未挂 App.tsx（原型）** | — |
 | `pages/Stage3Editor.tsx` | `tasks/:id/edit` | — |
 | `pages/task-detail/OverviewTab.tsx` | `overview` | — |
 | `pages/task-detail/PlanningTab.tsx` | `planning` | — |
@@ -277,12 +267,14 @@
 | `prototype/meeting/_mockToggle.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/_placeholder.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/_scopeContext.tsx` | **未挂 App.tsx（原型）** | — |
+| `prototype/meeting/ArchiveOverview.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/AxisKnowledge.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/AxisMeta.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/AxisPeople.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/AxisProjects.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/AxisRegeneratePanel.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/AxisVersionPanel.tsx` | **未挂 App.tsx（原型）** | — |
+| `prototype/meeting/CandidateReview.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/EntityMergeReview.tsx` | `review/merges` | — |
 | `prototype/meeting/GenerationCenter.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/ImportConfirm.tsx` | **未挂 App.tsx（原型）** | — |
@@ -298,18 +290,21 @@
 | `prototype/meeting/PeopleRoster.tsx` | `people-roster` | — |
 | `prototype/meeting/PersonLLMProfileModal.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/RelationReview.tsx` | `review/relations` | — |
+| `prototype/meeting/ReviewSummary.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/ScopeExpertConfig.tsx` | `scopes` | — |
 | `prototype/meeting/SharedMeetingDetailShell.tsx` | `/meeting/shared/:token/detail` | — |
 | `prototype/meeting/SharedMeetingPage.tsx` | `/meeting/shared/:token` | — |
+| `prototype/meeting/SingleAttributionSection.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/StrategiesPanel.tsx` | `strategies` | — |
+| `prototype/meeting/SuggestionReview.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/TensionSourceEvidence.tsx` | **未挂 App.tsx（原型）** | — |
 | `prototype/meeting/UnresolvedReview.tsx` | `review/unresolved` | — |
 | `prototype/meeting/VariantEditorial.tsx` | `a` | — |
 | `prototype/meeting/VariantThreads.tsx` | `c` | — |
 | `prototype/meeting/VariantWorkbench.tsx` | `b` | — |
 
-共 124 个页面，其中 38 个未挂在 App.tsx（`prototype/` 未扶正或已死）。
+共 128 个页面，其中 45 个未挂在 App.tsx（`prototype/` 未扶正或已死）。
 
 ## 冻结登记
 
-冻结 103 个文件（行数上限、模块 import 基线见 `03-architecture/frozen-legacy.json`），并入待搬 35 个。
+冻结 97 个文件（行数上限、模块 import 基线见 `03-architecture/frozen-legacy.json`），并入待搬 35 个。
