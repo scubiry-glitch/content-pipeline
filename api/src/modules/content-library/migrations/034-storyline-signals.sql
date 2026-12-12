@@ -19,22 +19,26 @@ BEGIN
   END IF;
 
   -- 2. content_storyline_member_decisions（026）：CHECK 没有显式名字，按定义找到旧约束再替换。
-  FOR c IN
-    SELECT conname FROM pg_constraint
-    WHERE conrelid = 'content_storyline_member_decisions'::regclass AND contype = 'c'
-      AND pg_get_constraintdef(oid) LIKE '%source_kind%'
-      AND pg_get_constraintdef(oid) NOT LIKE '%meeting_signal%'
-  LOOP
-    EXECUTE format('ALTER TABLE content_storyline_member_decisions DROP CONSTRAINT %I', c.conname);
-  END LOOP;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint
-    WHERE conrelid = 'content_storyline_member_decisions'::regclass
-      AND pg_get_constraintdef(oid) LIKE '%source_kind%meeting_signal%'
-  ) THEN
-    ALTER TABLE content_storyline_member_decisions
-      ADD CONSTRAINT content_storyline_member_decisions_source_kind_check
-      CHECK (source_kind IN ('document', 'meeting_question', 'discussion', 'meeting_signal'));
+  -- 026 不在启动清单（ensureKnowledgeSchema 只纳入 010–023、031–036），
+  -- 纯启动 DDL 引导的库（如远端 worker 机）没有这张表；to_regclass 返回 NULL 时跳过，不抛 42P01。
+  IF to_regclass('content_storyline_member_decisions') IS NOT NULL THEN
+    FOR c IN
+      SELECT conname FROM pg_constraint
+      WHERE conrelid = 'content_storyline_member_decisions'::regclass AND contype = 'c'
+        AND pg_get_constraintdef(oid) LIKE '%source_kind%'
+        AND pg_get_constraintdef(oid) NOT LIKE '%meeting_signal%'
+    LOOP
+      EXECUTE format('ALTER TABLE content_storyline_member_decisions DROP CONSTRAINT %I', c.conname);
+    END LOOP;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'content_storyline_member_decisions'::regclass
+        AND pg_get_constraintdef(oid) LIKE '%source_kind%meeting_signal%'
+    ) THEN
+      ALTER TABLE content_storyline_member_decisions
+        ADD CONSTRAINT content_storyline_member_decisions_source_kind_check
+        CHECK (source_kind IN ('document', 'meeting_question', 'discussion', 'meeting_signal'));
+    END IF;
   END IF;
 
   -- 3. content_storyline_membership（033，重整时的成员快照）。
