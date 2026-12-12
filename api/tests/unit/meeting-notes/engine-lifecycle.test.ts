@@ -100,6 +100,34 @@ describe('MeetingNotesEngine.enqueueRun + state', () => {
     expect(detail.sections.length).toBeGreaterThan(0);
   });
 
+  it('view A: storedAnalysis with empty newCognition falls back to axes knowledge data', async () => {
+    const { deps, query } = makeDeps();
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM assets WHERE id = $1 LIMIT 1')) {
+        return {
+          rows: [{
+            title: 'T', occurred_at: null, reviewed_meeting_date: null, documented_date: null,
+            participants_raw: null, attendance_header: null, meeting_kind: null,
+            analysis_raw: JSON.stringify({ summary: {}, newCognition: [] }),
+            tension_reviews: null, created_at: new Date('2026-12-01T00:00:00Z'),
+          }],
+        };
+      }
+      if (sql.includes('FROM mn_judgments')) {
+        return { rows: [{ id: 'j1', text: '判断X', author_person_id: 'p1', generality_score: 0.8 }] };
+      }
+      if (sql.includes('FROM mn_counterfactuals')) {
+        return { rows: [{ id: 'cf1', rejected_path: '路径X', rejected_by_person_id: 'p1' }] };
+      }
+      return { rows: [] };
+    });
+    const engine = new MeetingNotesEngine(deps);
+    const detail = await engine.getMeetingDetail('m1', 'A');
+    const nc = detail.sections.find((s: any) => s.id === 'new-cognition');
+    expect(nc).toBeDefined();
+    expect(nc.body.length).toBe(2);
+  });
+
   it('respects an undated source in all views and shows a subsequently documented date', async () => {
     const { deps, query } = makeDeps();
     const row = {

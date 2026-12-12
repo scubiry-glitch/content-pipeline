@@ -352,7 +352,11 @@ export class MeetingNotesEngine {
                   const fields = saved && card && reviewedTensionFields(card, storedAnalysis._generated?.runId, saved);
                   return fields ? { ...card, ...fields } : card;
                 }) : [] },
-            { id: 'new-cognition', title: '新认知',    body: storedAnalysis.newCognition  ?? [] },
+            // staged 重跑后 metadata.analysis 里的 v1 newCognition 常为空数组；
+            // 此时回退 axes knowledge 数据（judgments+counterfactuals），避免旧 analysis 快路径把已入库的知识轴数据挡在页面外
+            { id: 'new-cognition', title: '新认知',    body: (Array.isArray(storedAnalysis.newCognition) && storedAnalysis.newCognition.length > 0)
+              ? storedAnalysis.newCognition
+              : [...(axes.knowledge.judgments ?? []), ...(axes.knowledge.counterfactuals ?? [])] },
             { id: 'focus-map',     title: '焦点地图',  body: storedAnalysis.focusMap      ?? [] },
             { id: 'consensus',     title: '共识/分歧', body: storedAnalysis.consensus     ?? [] },
             { id: 'cross-view',    title: '跨视角',    body: storedAnalysis.crossView     ?? [] },
