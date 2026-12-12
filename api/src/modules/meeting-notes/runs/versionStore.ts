@@ -3,9 +3,15 @@
 // 版本号命名：vN（N = 当前 scope×axis 最大版本号 + 1）
 // diff_vs_prev：记录 snapshot 与上一版的 added/changed/removed（按 id 比对）
 
+import { visibleSnapshot } from './versionScope.js';
 import type { MeetingNotesDeps } from '../types.js';
 
+// 早期手动快照将单场 ID 存在元数据中，自动版本直接使用 scope_id。
+const scopeKey = `COALESCE(scope_id::text,
+  CASE WHEN scope_kind = 'meeting' THEN snapshot #>> '{_meta,scopeId}' END, '')`;
+
 export interface AxisSnapshotInput {
+  workspaceId: string;
   runId: string;
   scopeKind: 'library' | 'project' | 'client' | 'topic' | 'meeting';
   scopeId: string | null;
@@ -29,7 +35,10 @@ export class VersionStore {
     prevVersionId: string | null;
     diff: AxisDiff;
   }> {
-    const prev = await this.latestVersion(input.scopeKind, input.scopeId, input.axis);
+    if (!input.workspaceId) throw new Error('快照缺少工作区');
+    const scopeId = input.scopeId ?? (input.scopeKind === 'meeting' ? input.data?._meta?.scopeId : null);
+    if (input.scopeKind === 'meeting' && !scopeId) throw new Error('单场快照缺少会议标识');
+    const prev = await this.latestVersion(input.workspaceId, input.scopeKind, scopeId, input.axis);
 
     // 取下一版号
     const r = await this.deps.db.query(
@@ -38,9 +47,9 @@ export class VersionStore {
        ) AS max_v
          FROM mn_axis_versions
          WHERE scope_kind = $1
-           AND COALESCE(scope_id::text, '') = COALESCE($2::text, '')
-           AND axis = $3`,
-      [input.scopeKind, input.scopeId, input.axis],
+           AND ${scopeKey} = COALESCE($2::text, '')
+           AND axis = $3 AND workspace_id = $4`,
+      [input.scopeKind, scopeId, input.axis, input.workspaceId],
     );
     const nextNum = (Number(r.rows[0]?.max_v) || 0) + 1;
     const versionLabel = `v${nextNum}`;
@@ -56,40 +65,17 @@ export class VersionStore {
       JSON.stringify(input.data ?? {}),
       JSON.stringify(diff),
       prev?.id ?? null,
+      input.workspaceId,
     ];
 
-    let ins;
-    try {
-      // 优先写 workspace_id，避免在启用多工作区约束（NOT NULL）时插入失败。
-      // workspace 来源优先级：
-      //   1) 该 run 对应的 mn_runs.workspace_id
-      //   2) 共享 workspace
-      //   3) 任意最早创建的 workspace（兜底）
-      ins = await this.deps.db.query(
-        `INSERT INTO mn_axis_versions
-           (run_id, scope_kind, scope_id, axis, version_label, snapshot, diff_vs_prev, prev_version_id, workspace_id)
-         SELECT
-           $1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8,
-           COALESCE(
-             (SELECT workspace_id FROM mn_runs WHERE id = $1),
-             (SELECT id FROM workspaces WHERE is_shared = true ORDER BY created_at ASC LIMIT 1),
-             (SELECT id FROM workspaces ORDER BY created_at ASC LIMIT 1)
-           )
-         RETURNING id`,
-        params,
-      );
-    } catch (e) {
-      const msg = (e as Error)?.message ?? '';
-      // 兼容旧 schema（mn_axis_versions 尚无 workspace_id 列）
-      if (!msg.includes('workspace_id')) throw e;
-      ins = await this.deps.db.query(
-        `INSERT INTO mn_axis_versions
-           (run_id, scope_kind, scope_id, axis, version_label, snapshot, diff_vs_prev, prev_version_id)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)
-         RETURNING id`,
-        params,
-      );
-    }
+    const ins = await this.deps.db.query(
+      `INSERT INTO mn_axis_versions
+         (run_id, scope_kind, scope_id, axis, version_label, snapshot, diff_vs_prev, prev_version_id, workspace_id)
+       SELECT id, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, workspace_id
+         FROM mn_runs WHERE id = $1 AND workspace_id = $9 RETURNING id`,
+      params,
+    );
+    if (!ins.rows.length) throw new Error('当前工作区找不到对应的生成任务');
 
     return {
       id: ins.rows[0].id,
@@ -101,6 +87,7 @@ export class VersionStore {
 
   /** 取某 (scopeKind, scopeId, axis) 最新版本 */
   async latestVersion(
+    workspaceId: string,
     scopeKind: string,
     scopeId: string | null,
     axis: string,
@@ -109,11 +96,11 @@ export class VersionStore {
       `SELECT id, version_label, snapshot
          FROM mn_axis_versions
          WHERE scope_kind = $1
-           AND COALESCE(scope_id::text,'') = COALESCE($2::text,'')
-           AND axis = $3
+           AND ${scopeKey} = COALESCE($2::text,'')
+           AND axis = $3 AND workspace_id = $4 AND ${visibleSnapshot}
          ORDER BY created_at DESC
          LIMIT 1`,
-      [scopeKind, scopeId, axis],
+      [scopeKind, scopeId, axis, workspaceId],
     );
     if (r.rows.length === 0) return null;
     return {
@@ -124,6 +111,7 @@ export class VersionStore {
   }
 
   async listVersions(
+    workspaceId: string,
     scopeKind: string,
     scopeId: string | null,
     axis: string,
@@ -133,11 +121,11 @@ export class VersionStore {
       `SELECT id, version_label, created_at, run_id
          FROM mn_axis_versions
          WHERE scope_kind = $1
-           AND COALESCE(scope_id::text,'') = COALESCE($2::text,'')
-           AND axis = $3
+           AND ${scopeKey} = COALESCE($2::text,'')
+           AND axis = $3 AND workspace_id = $4 AND ${visibleSnapshot}
          ORDER BY created_at DESC
-         LIMIT $4`,
-      [scopeKind, scopeId, axis, limit],
+         LIMIT $5`,
+      [scopeKind, scopeId, axis, workspaceId, limit],
     );
     return r.rows.map((row) => ({
       id: row.id,
@@ -147,19 +135,24 @@ export class VersionStore {
     }));
   }
 
-  async diff(aId: string, bId: string): Promise<{
+  async diff(workspaceId: string, aId: string, bId: string): Promise<{
     a: { id: string; versionLabel: string; snapshot: any };
     b: { id: string; versionLabel: string; snapshot: any };
     diff: AxisDiff;
   } | null> {
     const r = await this.deps.db.query(
-      `SELECT id, version_label, snapshot FROM mn_axis_versions WHERE id = ANY($1::uuid[])`,
-      [[aId, bId]],
+      `SELECT id, scope_kind, scope_id, axis, version_label, snapshot
+         FROM mn_axis_versions WHERE id = ANY($1::uuid[]) AND workspace_id = $2 AND ${visibleSnapshot}`,
+      [[aId, bId], workspaceId],
     );
     if (r.rows.length !== 2) return null;
     const a = r.rows.find((x) => x.id === aId);
     const b = r.rows.find((x) => x.id === bId);
-    if (!a || !b) return null;
+    if (!a || !b || a.scope_kind !== b.scope_kind || a.axis !== b.axis) return null;
+    if (a.scope_kind === 'meeting') {
+      const meeting = a.scope_id ?? a.snapshot?._meta?.scopeId;
+      if (!meeting || meeting !== (b.scope_id ?? b.snapshot?._meta?.scopeId)) return null;
+    } else if (a.scope_id !== b.scope_id) return null;
     return {
       a: { id: a.id, versionLabel: a.version_label, snapshot: a.snapshot },
       b: { id: b.id, versionLabel: b.version_label, snapshot: b.snapshot },

@@ -7,7 +7,7 @@ import { goldQcApi, type GoldReport } from './goldQcApi';
 import { KbGoldQcSection } from './KbGoldQcSection';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { useKnowledgeShell } from './KnowledgeShell';
-import { QcTrendChart, qcPercent } from './KnowledgeCharts';
+import { QcTrendChart, qcPercent, qcScoreChange } from './KnowledgeCharts';
 import {
   knowledgeApi,
   type QcDay,
@@ -55,7 +55,7 @@ export function QcHistoryPanel({ history, variant }: { history: QcHistorySummary
           <h2 className="kb-panel-title">近 {history.windowDays} 天走势</h2>
           <span className={`kb-pill ${TREND_PILL[history.trend]}`}>
             趋势{TREND_LABEL[history.trend].text}
-            {delta !== null && ` ${delta >= 0 ? '▲' : '▼'} ${qcPercent(Math.abs(delta))}`}
+            {delta != null && delta !== 0 && ` · ${qcScoreChange(delta)}`}
           </span>
         </div>
         {history.series?.length ? (

@@ -9,6 +9,8 @@ import {
   DIRECTORY_GROUPS,
   fmtCount,
   isRoomDirty,
+  PORTAL_SHORTCUTS,
+  portalLedger,
 } from './portalShared';
 import type { PortalBriefingData } from './usePortalBriefing';
 
@@ -119,7 +121,7 @@ export function LayoutDossier({
           </div>
 
           {/* 条目 1：承诺与风险账本 */}
-          <article className="pd-brief-item" onClick={() => navigate('/meeting/axes/projects')}>
+          <article className="pd-brief-item" onClick={() => navigate(portalLedger)}>
             <div className="pd-brief-meta">
               <span className={`pd-stamp ${dueThisWeek > 0 ? 'pd-stamp-red' : 'pd-stamp-ink'}`}>
                 {dueThisWeek > 0 ? '高风险 · 跟得紧' : '账本状态 · 跟得紧'}
@@ -250,7 +252,7 @@ export function LayoutDossier({
           <div>
             <div className="pd-sec-head">
               <span>§02 · 主链路三室（优先）</span>
-              <span className="pd-hint-mono">快捷键 1–3</span>
+              <span className="pd-hint-mono">会议 1 · 规划 2</span>
             </div>
 
             <div className="pd-spine">
@@ -270,7 +272,7 @@ export function LayoutDossier({
               <button
                 type="button"
                 className={`pd-room ${dueThisWeek > 0 ? 'pd-room-hot' : ''}`}
-                onClick={() => navigate('/meeting/axes/projects')}
+                onClick={() => navigate(portalLedger)}
               >
                 <div className="pd-room-main">
                   <div className="pd-room-kicker">02 · 跟得紧 · LEDGER</div>
@@ -314,12 +316,12 @@ export function LayoutDossier({
           <div className="pd-base-section">
             <div className="pd-sec-head">
               <span>§03 · 常驻底座（记忆与智囊）</span>
-              <span className="pd-hint-mono">快捷键 4</span>
+              <span className="pd-hint-mono">知识库 3 · 专家 4</span>
             </div>
             <div className="pd-base-grid">
-              <button type="button" className="pd-mini-card" onClick={() => navigate('/content-library/wiki')}>
+              <button type="button" className="pd-mini-card" onClick={() => navigate(PORTAL_SHORTCUTS['3'])}>
                 <div className="pd-mini-kicker">连得上 · MEMORY</div>
-                <div className="pd-mini-title">知识图谱与 Wiki</div>
+                <div className="pd-mini-title">知识库与图谱</div>
                 <div className="pd-mini-sub">
                   {fmtCount(briefing.factsTotal)} 事实 · {fmtCount(briefing.entitiesTotal)} 实体
                 </div>

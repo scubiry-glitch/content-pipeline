@@ -1,7 +1,7 @@
 // VariantThreads — B 视图 · 析（P6.17 前为 C · Threads） · 人物编织
 // 原型来源：/tmp/mn-proto/variant-c.jsx VariantThreads
 
-import { useState, useEffect, useMemo, type CSSProperties } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { MEETING, PARTICIPANTS, ANALYSIS, P as defaultP } from './_fixtures';
@@ -21,378 +21,57 @@ import { AskButton, useMeetingAsk, turnsFromText, type AskRespondentRef } from '
 import { useMeetingShellTitle } from './MeetingDetailShell';
 
 type PFn = (id: string) => Participant;
-type ThreadEvent = { t: number; kind: string; label?: string; ref?: string };
+type Statement = { kind: '主张' | '涉及张力' | '认知更新' | '支持共识'; text: string };
+type PersonStatements = { person: Participant; statements: Statement[] };
 
-// ── Belief thread events (hardcoded per prototype) ──
-const EVENTS: Record<string, Array<{ t: number; kind: string; label?: string; ref?: string }>> = {
-  p1: [
-    { t: 42, kind: 'listen' }, { t: 54, kind: 'fork', label: '6000万 / 8000万' },
-    { t: 78, kind: 'update', ref: 'N1' }, { t: 108, kind: 'decide' },
-  ],
-  p2: [
-    { t: 18, kind: 'claim', label: '推理层主张' }, { t: 39, kind: 'clash', label: 'vs Wei Tan' },
-    { t: 74, kind: 'update', ref: 'N3' }, { t: 95, kind: 'commit' },
-  ],
-  p3: [
-    { t: 22, kind: 'claim', label: '训练层护城河' }, { t: 39, kind: 'clash' },
-    { t: 72, kind: 'update', ref: 'N2' }, { t: 105, kind: 'yield' },
-  ],
-  p4: [{ t: 30, kind: 'listen' }, { t: 85, kind: 'data', label: '基础利率 38%' }],
-  p5: [{ t: 55, kind: 'flag', label: '合规边界' }],
-  p6: [{ t: 72, kind: 'data', label: '18 warm intro' }, { t: 96, kind: 'listen' }],
-};
-
-// ── Legend kind groups (used for toggleable filter) ──
-const LEGEND_KINDS: Array<{
-  label: string; kinds: string[];
-  color: string; ring?: boolean; small?: boolean; square?: boolean;
-}> = [
-  { label: '主张 / claim',     kinds: ['claim'],                              color: 'var(--ink)' },
-  { label: '冲击 / clash',     kinds: ['clash'],                              color: 'var(--accent)', ring: true },
-  { label: '信念更新 / update', kinds: ['update'],                             color: 'var(--teal)' },
-  { label: '数据 / evidence',  kinds: ['data'],                               color: 'var(--amber)' },
-  { label: '倾听 / listen',    kinds: ['listen'],                             color: 'var(--ink-3)', small: true },
-  { label: '让步 · 决断',      kinds: ['yield', 'commit', 'decide', 'fork', 'flag'], color: 'var(--ink-2)', square: true },
-];
-
-// ── LegendDot ──
-function LegendDot({ color, label, ring, small, square, onClick, hidden }: {
-  color: string; label: string; ring?: boolean; small?: boolean; square?: boolean;
-  onClick?: () => void; hidden?: boolean;
-}) {
-  return (
-    <div
-      onClick={onClick}
-      style={{
-        display: 'flex', alignItems: 'center', gap: 6,
-        cursor: onClick ? 'pointer' : undefined,
-        opacity: hidden ? 0.3 : 1,
-        textDecoration: hidden ? 'line-through' : undefined,
-        userSelect: 'none',
-        transition: 'opacity 0.15s',
-      }}
-    >
-      {square ? (
-        <div style={{ width: 9, height: 9, background: color, transform: 'rotate(45deg)', opacity: hidden ? 0.4 : 1 }} />
-      ) : ring ? (
-        <div style={{ width: 10, height: 10, border: `1.5px solid ${color}`, borderRadius: 99 }} />
-      ) : (
-        <div style={{ width: small ? 5 : 9, height: small ? 5 : 9, background: color, borderRadius: 99 }} />
-      )}
-      <span>{label}</span>
-    </div>
-  );
+// 观点、张力和共识来自不同分析段落，无法用段落位置推断先后或发言时间。
+function attributedStatements(a: typeof ANALYSIS, people: Participant[], resolve: ResolvePositionOwner): PersonStatements[] {
+  const groups = new Map(people.map(person => [person.id, { person, statements: [] as Statement[] }]));
+  function add(ref: string, kind: Statement['kind'], text: string) {
+    const id = resolve(ref);
+    if (!id || !text?.trim()) return;
+    const group = groups.get(id);
+    if (!group || group.statements.some(item => item.kind === kind && item.text === text)) return;
+    group.statements.push({ kind, text });
+  }
+  for (const entry of a.crossView ?? []) add(entry.claimBy, '主张', entry.claim);
+  for (const tension of a.tension ?? []) {
+    for (const ref of tensionSpeakerRefs(tension, resolve)) add(ref, '涉及张力', tension.topic || tension.summary);
+  }
+  for (const update of a.newCognition ?? []) add(update.who, '认知更新', update.after);
+  for (const agreement of a.consensus ?? []) {
+    if (agreement.kind !== 'consensus') continue;
+    for (const ref of agreement.supportedBy ?? []) add(ref, '支持共识', agreement.text);
+  }
+  return [...groups.values()].filter(group => group.statements.length);
 }
 
-// ── EventMark ──
-function EventMark({ e, x, slot = 0 }: { e: ThreadEvent; x: number; slot?: number }) {
-  const base: CSSProperties = {
-    position: 'absolute', left: x, top: '50%',
-    transform: 'translate(-50%,-50%)', zIndex: 2,
-  };
-  // 标签共享样式：限宽 + 省略
-  // slot 决定 label 的垂直偏移（dot 始终在 line 上）：
-  //   slot 0 → 0px,  slot 1 → +14px (下),  slot 2 → -14px (上),  slot 3 → +28px,  slot 4 → -28px ...
-  // lane 高度 72，半高 36，offset 控在 ±28 内不串入相邻 lane。
-  const labelDy = slot === 0 ? 0 : (slot % 2 === 1 ? 1 : -1) * Math.ceil(slot / 2) * 14;
-  const labelStyle: CSSProperties = {
-    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-    maxWidth: 96, display: 'inline-block',
-    transform: labelDy ? `translateY(${labelDy}px)` : undefined,
-    background: labelDy ? 'var(--paper-2)' : undefined,
-    padding: labelDy ? '0 4px' : undefined,
-    borderRadius: labelDy ? 3 : undefined,
-  };
-  switch (e.kind) {
-    case 'claim':
-      return (
-        <div style={{ ...base, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <div style={{ width: 10, height: 10, background: 'var(--ink)', borderRadius: 99, boxShadow: '0 0 0 3px var(--paper-2)' }} />
-          {e.label && <span title={e.label} style={{ ...labelStyle, fontSize: 10.5, color: 'var(--ink)', fontWeight: 500 }}>{e.label}</span>}
-        </div>
-      );
-    case 'clash':
-      return (
-        <div style={{ ...base, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <div style={{ width: 14, height: 14, border: '2px solid var(--accent)', borderRadius: 99, background: 'var(--paper-2)' }} />
-          {e.label && <span title={e.label} style={{ ...labelStyle, fontSize: 10.5, color: 'var(--accent)', fontWeight: 500, marginLeft: 2 }}>{e.label}</span>}
-        </div>
-      );
-    case 'update':
-      return (
-        <div style={{ ...base, display: 'flex', alignItems: 'center', gap: 5 }}>
-          <div style={{ width: 12, height: 12, background: 'var(--teal)', borderRadius: 99, boxShadow: '0 0 0 3px var(--paper-2)' }} />
-          <MonoMeta style={{ fontSize: 9.5, color: 'oklch(0.3 0.08 200)' }}>{e.ref}</MonoMeta>
-        </div>
-      );
-    case 'data':
-      return (
-        <div style={{ ...base, display: 'flex', alignItems: 'center', gap: 5 }}>
-          <div style={{ width: 9, height: 9, background: 'var(--amber)', borderRadius: 99, boxShadow: '0 0 0 3px var(--paper-2)' }} />
-          {e.label && <span title={e.label} style={{ ...labelStyle, fontSize: 10, color: 'oklch(0.42 0.09 75)' }}>{e.label}</span>}
-        </div>
-      );
-    case 'listen':
-      return (
-        <div style={base}>
-          <div style={{ width: 5, height: 5, background: 'var(--ink-3)', borderRadius: 99, boxShadow: '0 0 0 2px var(--paper-2)' }} />
-        </div>
-      );
-    case 'fork':
-      return (
-        <div style={{ ...base, display: 'flex', alignItems: 'center', gap: 5 }}>
-          <Icon name="git" size={14} style={{ color: 'var(--accent)' }} />
-          {e.label && <span title={e.label} style={{ ...labelStyle, fontSize: 10, color: 'var(--accent)', fontWeight: 500 }}>{e.label}</span>}
-        </div>
-      );
-    case 'flag':
-      return (
-        <div style={{ ...base, display: 'flex', alignItems: 'center', gap: 5 }}>
-          <div style={{ width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderBottom: '9px solid var(--amber)' }} />
-          {e.label && <span title={e.label} style={{ ...labelStyle, fontSize: 10, color: 'oklch(0.4 0.09 75)' }}>{e.label}</span>}
-        </div>
-      );
-    case 'yield':
-    case 'commit':
-    case 'decide':
-      return (
-        <div style={base}>
-          <div style={{ width: 10, height: 10, background: 'var(--ink-2)', transform: 'rotate(45deg)', boxShadow: '0 0 0 3px var(--paper-2)' }} />
-        </div>
-      );
-    default:
-      return null;
-  }
-}
-
-// ── ThreadView ──
-function ThreadView({ a, isMock, P = defaultP, participants, events }: {
-  a: typeof ANALYSIS; isMock?: boolean; P?: PFn;
-  /** 实际渲染的人物列表（API 模式来自 detail.participants，否则 fixture） */
-  participants?: Participant[];
-  /** 信念事件 dict（mock 模式来自模块级 EVENTS；API 模式从 analysis 派生） */
-  events?: Record<string, ThreadEvent[]>;
-}) {
-  const isMobile = useIsMobile();
-  const [hiddenKinds, setHiddenKinds] = useState(new Set<string>());
-  const toggleKind = (kinds: string[]) => {
-    setHiddenKinds((prev) => {
-      const next = new Set(prev);
-      const allHidden = kinds.every((k) => next.has(k));
-      if (allHidden) kinds.forEach((k) => next.delete(k));
-      else kinds.forEach((k) => next.add(k));
-      return next;
-    });
-  };
-
-  const lanePeople = participants ?? [];
-  const eventDict = events ?? EVENTS;
-  const W = 1440 - 56 * 2;
-  const laneH = 72;
-  const startX = 170;
-  const endX = W - 60;
-  const MIN = 118;
-  const xFor = (min: number) => startX + (min / MIN) * (endX - startX);
-
-  // 空态提前返回：API 模式 participants 缺失时不再回落 mock 人物，显式提示
-  if (lanePeople.length === 0) {
-    return (
-      <div style={{ padding: isMobile ? '16px 14px 22px' : '26px 56px 32px', overflowY: 'auto' }}>
-        <h2 style={{
-          fontFamily: 'var(--serif)', fontWeight: 500, fontSize: isMobile ? 20 : 26,
-          margin: '0 0 18px', letterSpacing: '-0.01em',
-        }}>
-          信念演化 · Belief threads {isMock && <MockBadge style={{ verticalAlign: 'middle', marginLeft: 6 }} />}
-        </h2>
-        <div style={{
-          border: '1px dashed var(--line-2)', borderRadius: 8, padding: '40px 28px',
-          fontSize: 12.5, color: 'var(--ink-3)', fontFamily: 'var(--mono)', textAlign: 'center',
-        }}>
-          个人参会名单待核，暂无可展示的个人信念轨迹。
-        </div>
-      </div>
-    );
-  }
-
+function ThreadView({ groups }: { groups: PersonStatements[] }) {
   return (
-    <div style={{ padding: isMobile ? '16px 14px 22px' : '26px 56px 32px', overflowY: 'auto' }}>
-      <div style={{
-        marginBottom: 18, display: 'flex',
-        flexDirection: isMobile ? 'column' : 'row',
-        alignItems: isMobile ? 'flex-start' : 'baseline',
-        gap: isMobile ? 8 : 18,
-      }}>
-        <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: isMobile ? 20 : 26, margin: 0, letterSpacing: '-0.01em' }}>
-          信念演化 · Belief threads {isMock && <MockBadge style={{ verticalAlign: 'middle', marginLeft: 6 }} />}
-        </h2>
-        <div style={{ fontSize: 13, color: 'var(--ink-3)', maxWidth: 560 }}>
-          每条横轴是一个人的信念轨迹。标记点是：主张 · 冲击 · 更新 · 让步 · 决断。读图就像看一场辩论的 MRI。
-        </div>
-      </div>
-
-      {/* Legend — click to toggle kind visibility */}
-      <div style={{ display: 'flex', gap: 14, marginBottom: 18, fontSize: 11.5, color: 'var(--ink-3)', flexWrap: 'wrap' }}>
-        {LEGEND_KINDS.map((item) => (
-          <LegendDot
-            key={item.label}
-            color={item.color}
-            label={item.label}
-            ring={item.ring}
-            small={item.small}
-            square={item.square}
-            hidden={item.kinds.every((k) => hiddenKinds.has(k))}
-            onClick={() => toggleKind(item.kinds)}
-          />
-        ))}
-        {hiddenKinds.size > 0 && (
-          <span
-            onClick={() => setHiddenKinds(new Set())}
-            style={{ cursor: 'pointer', color: 'var(--teal)', fontSize: 10.5, alignSelf: 'center' }}
-          >
-            全部显示
-          </span>
-        )}
-      </div>
-
-      {/* Chart · API 模式由 analysis 派生事件（无真实时间戳，按数组序号铺到时间轴） */}
-      {/* mobile: 整张轨迹图（含 startX=170 + 1158px 时间轴）需要 ~1328px，包进横滑容器 */}
-      <div className={isMobile ? 'mp-scroll-h' : undefined} style={{
-        ...(isMobile ? { overflowX: 'auto' as const, WebkitOverflowScrolling: 'touch' as const } : {}),
-      }}>
-      <div style={{
-        position: 'relative', background: 'var(--paper-2)', border: '1px solid var(--line-2)',
-        borderRadius: 8, padding: '18px 0 30px',
-        ...(isMobile ? { width: W + 60 + startX } : {}),
-      }}>
-        {/* Time axis */}
-        <div style={{ position: 'relative', height: 20, marginLeft: startX, marginRight: 60, marginBottom: 6 }}>
-          {[0, 30, 60, 90, 118].map((m) => (
-            <div key={m} style={{ position: 'absolute', left: ((m / MIN) * (endX - startX)) + 'px', top: 0 }}>
-              <div style={{ width: 1, height: 8, background: 'var(--line)' }} />
-              <MonoMeta style={{ fontSize: 10, transform: 'translateX(-50%)', display: 'inline-block' }}>{m}m</MonoMeta>
-            </div>
-          ))}
-        </div>
-
-        {/* Lanes */}
-        {lanePeople.map((p, i) => (
-          <div key={p.id} style={{
-            position: 'relative', height: laneH,
-            borderTop: i === 0 ? 'none' : '1px dashed var(--line-2)',
-            display: 'flex', alignItems: 'center',
-          }}>
-            <div style={{ width: startX - 14, padding: '0 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Avatar p={p} size={28} />
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{
-                  fontSize: 12.5, fontWeight: 500,
-                  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                }} title={p.name}>{p.name}</div>
-                <div style={{
-                  fontSize: 10.5, color: 'var(--ink-3)',
-                  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                }} title={p.role}>{p.role}</div>
-              </div>
-            </div>
-            {/* Track */}
-            <div style={{
-              position: 'absolute', left: startX, right: 60, top: '50%', height: 2,
-              background: 'linear-gradient(to right, var(--line) 0%, var(--line) 100%)',
-              transform: 'translateY(-50%)',
-            }} />
-            {/* Speaking density */}
-            <div style={{
-              position: 'absolute', left: startX, right: 60, top: '50%', height: 22,
-              transform: 'translateY(-50%)',
-              background: `linear-gradient(to right, transparent, ${
-                p.tone === 'warm'
-                  ? 'oklch(0.9 0.04 40 / 0.4)'
-                  : p.tone === 'cool'
-                  ? 'oklch(0.9 0.035 200 / 0.4)'
-                  : 'oklch(0.9 0.005 75 / 0.35)'
-              } ${Math.min(95, p.speakingPct * 2)}%, transparent)`,
-              borderRadius: 11, pointerEvents: 'none',
-            }} />
-            {/* Events · 贪心 slot 分配，相邻 label 自动上下错开避让 */}
-            {(() => {
-              const events = (eventDict[p.id] ?? [])
-                .filter((e) => !hiddenKinds.has(e.kind))
-                .slice().sort((a, b) => a.t - b.t);
-              const MIN_DIST = 96; // 与 labelStyle.maxWidth 一致：相邻 label 至少留 96px
-              const slotEnds: number[] = [];
-              const slots: number[] = events.map((e) => {
-                if (!e.label) return 0; // 无 label 不占 slot
-                const ex = xFor(e.t);
-                for (let s = 0; s < slotEnds.length; s++) {
-                  if (ex - slotEnds[s] >= MIN_DIST) {
-                    slotEnds[s] = ex;
-                    return s;
-                  }
-                }
-                slotEnds.push(ex);
-                return slotEnds.length - 1;
-              });
-              return events.map((e, j) => (
-                <EventMark key={j} e={e} x={xFor(e.t)} slot={slots[j]} />
-              ));
-            })()}
+    <section style={{ padding: '22px clamp(14px, 4vw, 56px) 30px' }}>
+      <h2 style={{ font: '600 22px var(--serif)', margin: 0 }}>人物观点</h2>
+      <p style={{ margin: '8px 0 18px', fontSize: 13, color: 'var(--ink-3)' }}>
+        {groups.length ? '按参会人和内容类型整理。记录缺少时间戳，排列顺序与发言先后无关。' : '本场暂无可确认归属的观点。'}
+      </p>
+      {groups.map(({ person, statements }) => (
+        <article key={person.id} aria-label={person.name + '的观点'} style={{
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+          gap: 12, borderTop: '1px solid var(--line-2)', padding: '16px 0',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, alignSelf: 'start' }}>
+            <Avatar p={person} size={30} /><strong style={{ fontSize: 15 }}>{person.name}</strong>
           </div>
-        ))}
-
-        {/* mock 模式保留 demo 的两条参考线（API 派生事件没有时间戳，故隐藏） */}
-        {isMock && <>
-          <div style={{
-            position: 'absolute', left: xFor(39) + 56, top: 30 + 20,
-            height: laneH * 2 + 10, width: 0,
-            borderLeft: '1.5px dashed var(--accent)', opacity: 0.5,
-          }} />
-          <div style={{
-            position: 'absolute', left: xFor(108) + 56, top: 20, bottom: 10,
-            width: 0, borderLeft: '1.5px solid var(--accent)', opacity: 0.3,
-          }} />
-          <div style={{
-            position: 'absolute', left: xFor(108) + 56, top: -4, transform: 'translateX(-50%)',
-            fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--accent)', letterSpacing: 0.3,
-            background: 'var(--paper)', padding: '1px 6px', borderRadius: 3,
-          }}>DECISION · 108m</div>
-        </>}
-      </div>
-      </div>{/* close mp-scroll-h container (ThreadView chart) */}
-
-      {/* Belief updates summary */}
-      <div style={{
-        marginTop: 22, display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr 1fr',
-        gap: 14,
-      }}>
-        {a.newCognition.map((n) => {
-          const p = P(n.who);
-          return (
-            <div key={n.id} style={{
-              background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6,
-              padding: '14px 16px',
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <Avatar p={p} size={22} />
-                <span style={{ fontSize: 12, fontWeight: 500 }}>{p.name}</span>
-                <Chip tone="teal" style={{ marginLeft: 'auto', padding: '1px 6px', fontSize: 10 }}>update</Chip>
+          <div style={{ display: 'grid', gap: 10 }}>
+            {statements.map(({ kind, text }) => (
+              <div key={kind + text} style={{ display: 'flex', gap: 10, alignItems: 'baseline', fontSize: 14, lineHeight: 1.65 }}>
+                <Chip tone={kind === '涉及张力' ? 'accent' : kind === '认知更新' ? 'teal' : 'ghost'} style={{ flexShrink: 0 }}>{kind}</Chip>
+                <span style={{ overflowWrap: 'anywhere' }}>{text}</span>
               </div>
-              <div style={{
-                fontSize: 12, color: 'var(--ink-3)', fontFamily: 'var(--serif)', fontStyle: 'italic',
-                marginBottom: 6, textDecoration: 'line-through',
-              }}>{n.before}</div>
-              <div style={{
-                fontSize: 13, color: 'oklch(0.28 0.08 200)', fontFamily: 'var(--serif)',
-                fontWeight: 500, lineHeight: 1.5,
-              }}>→ {n.after}</div>
-              <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 10, display: 'flex', gap: 4, alignItems: 'baseline' }}>
-                <span style={{ color: 'var(--ink-4)' }}>触发</span>{n.trigger}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+            ))}
+          </div>
+        </article>
+      ))}
+    </section>
   );
 }
 
@@ -830,42 +509,9 @@ export function VariantThreads() {
     return fromApi;
   }, [usingMock, apiParticipants, P]);
 
-  // API 模式下从 a（已 adapt）派生信念事件 dict — 没有真实时间戳，按数组序号匀分到 0~118m
-  const derivedEvents = useMemo<Record<string, ThreadEvent[]>>(() => {
-    if (usingMock) return EVENTS;
-    const dict: Record<string, ThreadEvent[]> = Object.create(null);
-    const push = (who: string, e: ThreadEvent) => {
-      const lane = resolveLane(who);
-      if (!lane) return;
-      (dict[lane] ??= []).push(e);
-    };
-    const trim = (s: string, n = 22) => (s.length > n ? s.slice(0, n) + '…' : s);
-    // claim: crossView.claimBy
-    (a.crossView ?? []).forEach((v: any, i: number) => {
-      const t = 6 + (i * 12) % 100;
-      push(v.claimBy, { t, kind: 'claim', label: trim(String(v.claim ?? '')) });
-    });
-    // A source-reviewed account can mention another party without recording them speaking.
-    (a.tension ?? []).forEach((tn: any, i: number) => {
-      const t = 30 + (i * 14) % 70;
-      tensionSpeakerRefs(tn, resolveLane).forEach((pid) => {
-        push(pid, { t, kind: 'clash', label: trim(String(tn.topic ?? '')) });
-      });
-    });
-    // update: newCognition.who
-    (a.newCognition ?? []).forEach((n: any, i: number) => {
-      const t = 50 + (i * 9) % 60;
-      push(n.who, { t, kind: 'update', ref: n.id, label: trim(String(n.after ?? '')) });
-    });
-    // decide: consensus(kind=consensus).supportedBy
-    (a.consensus ?? []).filter((c: any) => c.kind === 'consensus').forEach((c: any, i: number) => {
-      const t = 90 + (i * 4) % 25;
-      (c.supportedBy ?? []).slice(0, 2).forEach((pid: string) => push(pid, { t, kind: 'decide' }));
-    });
-    // 每条按 t 排序，避免视觉上交错
-    Object.keys(dict).forEach((k) => dict[k].sort((x, y) => x.t - y.t));
-    return dict;
-  }, [usingMock, a, resolveLane]);
+  const statements = useMemo(() =>
+    view === 'people' ? attributedStatements(a, lanePeople, usingMock ? id => id : resolveLane) : [],
+    [view, a, lanePeople, usingMock, resolveLane]);
 
   // 同步 Shell 已抓取的 detail —— 不再单独 fetch（dev StrictMode 下省掉 4 次重复请求）
   useEffect(() => {
@@ -1037,12 +683,12 @@ export function VariantThreads() {
             </div>
           )}
           <SectionJump pad={pad} items={[
-            { id: 'sec-threads', label: '信念线', count: lanePeople.length },
+            { id: 'sec-threads', label: '人物观点', count: statements.length },
             { id: 'sec-focus', label: '关注点', count: a.focusMap?.length ?? 0 },
             { id: 'sec-newcog', label: '新认知', count: a.newCognition?.length ?? 0 },
           ]} />
           <div id="sec-threads">
-            <ThreadView a={a} isMock={usingMock} P={P} participants={lanePeople} events={derivedEvents} />
+            <ThreadView groups={statements} />
           </div>
           <div id="sec-focus" style={{ borderTop: '1px solid var(--line-2)' }}>
             <FocusNebula a={a} isMock={forceMock} P={P} />
@@ -1164,25 +810,25 @@ function AffectiveTrace({ isMock }: { isMock: boolean }) {
   const rawSamples: any[] = affect?.samples ?? [];
   // API returns t_sec/valence/intensity; normalize to t/v/i for chart
   const samples = rawSamples.map((s: any) => ({
-    t: s.t ?? s.t_sec,
+    t: s.t != null ? Number(s.t) : s.t_sec != null ? Number(s.t_sec) / 60 : NaN,
     v: s.v ?? s.valence,
     i: s.i ?? s.intensity,
     tag: s.tag,
-  }));
+  })).filter(sample => Number.isFinite(sample.t) && sample.t >= 0);
   const peak = affect?.peak ?? null;
   // tension_peaks and insight_points: { t_sec: seconds, note: string }
   const normTensionPeaks: Array<{ t: number; note: string }> = (
     Array.isArray(affect?.tensionPeaks) ? affect!.tensionPeaks as any[] : []
   ).map((tp: any) => ({
-    t: Number(tp.t_sec ?? tp.t ?? 0) / (tp.t !== undefined ? 1 : 60),
+    t: tp.t != null ? Number(tp.t) : tp.t_sec != null ? Number(tp.t_sec) / 60 : NaN,
     note: String(tp.note ?? tp.tag ?? ''),
-  }));
+  })).filter(point => Number.isFinite(point.t) && point.t >= 0);
   const normInsightPoints: Array<{ t: number; note: string }> = (
     Array.isArray(affect?.insightPoints) ? affect!.insightPoints as any[] : []
   ).map((ip: any) => ({
-    t: Number(ip.t_sec ?? ip.t ?? 0) / (ip.t !== undefined ? 1 : 60),
+    t: ip.t != null ? Number(ip.t) : ip.t_sec != null ? Number(ip.t_sec) / 60 : NaN,
     note: String(ip.note ?? ip.tag ?? ''),
-  }));
+  })).filter(point => Number.isFinite(point.t) && point.t >= 0);
 
   // 主图尺寸（逻辑坐标；SVG 用 viewBox 填满容器宽度）
   const W = 1040, H = 460;
@@ -1192,7 +838,6 @@ function AffectiveTrace({ isMock }: { isMock: boolean }) {
   const midY = PAD.T + IH / 2;
   // x 轴最大时间：取 samples / tensionPeaks / insightPoints 三组里的最大 t,
   // 加 5% padding 保证最右边有点空间; 至少 1 分钟避免除零.
-  // (之前固定 MIN=118 让短会议样本全挤到最左 ~2% 宽度看不清.)
   const allTs: number[] = [
     ...samples.map((s) => Number(s.t ?? 0)),
     ...normTensionPeaks.map((tp) => tp.t),
@@ -1274,7 +919,7 @@ function AffectiveTrace({ isMock }: { isMock: boolean }) {
               position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontSize: 12, color: 'var(--ink-3)', fontFamily: 'var(--mono)',
             }}>
-              数据待生成 · meta/affect_curve
+              暂无带时间戳的情绪记录。
             </div>
           ) : (
             <svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ position: 'absolute', inset: 0 }}>
@@ -1298,7 +943,7 @@ function AffectiveTrace({ isMock }: { isMock: boolean }) {
                 fill="var(--ink-3)" textAnchor="end">0</text>
               <text x={PAD.L - 8} y={H - PAD.B - 3} fontFamily="var(--mono)" fontSize="9"
                 fill="var(--ink-3)" textAnchor="end">−1</text>
-              {/* 时间轴 ticks — 按数据域自适应（maxT 已含 5% padding），不再写死 mock 的 118m */}
+              {/* 时间轴 ticks — 按数据域自适应（maxT 已含 5% padding） */}
               {(() => {
                 const niceStep = maxT <= 15 ? 5 : maxT <= 40 ? 10 : maxT <= 90 ? 15 : 30;
                 const tickList: number[] = [];
@@ -1577,7 +1222,7 @@ function AffectiveTrace({ isMock }: { isMock: boolean }) {
         </div>
         {!peak && normTensionPeaks.length === 0 && normInsightPoints.length === 0 && samples.length === 0 && (
           <div style={{ fontSize: 11.5, color: 'var(--ink-3)', textAlign: 'center', padding: '8px 0' }}>
-            <MonoMeta>暂无 affect 数据</MonoMeta>
+            <MonoMeta>暂无情绪数据</MonoMeta>
           </div>
         )}
       </aside>

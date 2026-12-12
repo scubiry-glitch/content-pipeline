@@ -5,21 +5,20 @@
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 import { useState, useEffect } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { knowledgeMatrixLink } from '../../shared/appLinks';
+import { Link } from 'react-router-dom';
+import { knowledgeMatrixLink, meetingDetailLink } from '../../shared/appLinks';
 import { Avatar, Chip, MonoMeta, Icon, MockBadge, SectionLabel } from './_atoms';
-import { DimShell, CalloutCard, RegenerateOverlay, useStickyTab, AxisLoadingSkeleton, useScopeUrlSync } from './_axisShared';
+import { DimShell, CalloutCard, RegenerateOverlay, useAxisTab, AxisLoadingSkeleton } from './_axisShared';
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
-import { P, MEETING, pickPerson } from './_fixtures';
+import { P, pickPerson } from './_fixtures';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { sourceParticipant } from './_participantRefs';
 import { useForceMock } from './_mockToggle';
+import client from '../../api/client';
 import { useMeetingScope } from './_scopeContext';
 import { useIsMobile } from '../../shared/useIsMobile';
 import {
   ASSUMPTIONS_INTRO,
-  ASSUMPTIONS_MECHANISM_VALUE,
-  RISKS_LAGGING_CRITIQUE,
 } from '../../i18n/commentary';
 import { DecisionTree } from './LongitudinalView';
 
@@ -137,6 +136,8 @@ const QSTATUS: Record<string, { label: string; fg: string }> = {
 };
 
 const SEV: Record<string, { fg: string; label: string }> = {
+  critical: { fg: 'var(--accent)', label: '严重' },
+  medium: { fg: 'var(--amber)', label: '中' },
   high: { fg: 'oklch(0.5 0.15 30)', label: '高' },
   med:  { fg: 'oklch(0.55 0.1 75)', label: '中' },
   low:  { fg: 'var(--ink-3)',        label: '低' },
@@ -180,6 +181,7 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
   const [rows, setRows] = useState<DecisionRow[]>([]);
   const [isMock, setIsMock] = useState(() => forceMock);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(() => !forceMock);
   useEffect(() => {
     if (forceMock) { setRows(DECISION_CHAIN); setIsMock(true); setLoading(false); return; }
@@ -193,11 +195,11 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
         const mapped = items.map((d) => ({
           id: d.id.slice(0, 6),
           // at 由截断 UUID 改为会议日期（有意义、可读）；标题/链接单独走 meetingTitle/meetingId
-          at: d.meeting_at ? d.meeting_at.slice(0, 10) : (d.meeting_id ? d.meeting_id.slice(0, 8) : ''),
+          at: d.meeting_at?.slice(0, 10) ?? '',
           title: d.title,
           who: pickPerson(d.proposer_person_id, d.proposer_name),
           basedOn: d.rationale ?? (d.based_on_ids?.length ? `${d.based_on_ids.length} 个前置决策` : '无显式前置'),
-          confidence: Number(d.confidence ?? 0.5),
+          confidence: d.confidence == null ? null : Number(d.confidence),
           superseded: Boolean(d.superseded_by_id),
           supersededBy: d.superseded_by_id?.slice(0, 6),
           current: Boolean(d.is_current),
@@ -207,22 +209,22 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
         })) as DecisionRow[];
         setRows(mapped); setIsMock(false); setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId, forceMock]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>决策读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={7} />;
 
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.005em' }}>
-          决策溯源链 · Decision provenance
+          决策溯源
         </h3>
         {isMock && <MockBadge />}
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 22, maxWidth: 680 }}>
-        今天的每一个决议，都可以回溯到一条由若干次会议、若干份证据、若干个人共同编织的链条。
-        当结论崩坏时，这张图告诉你 <i>要推翻哪一环</i>。
+        {rows.length ? '按来源会议查看决策、依据以及替代关系。' : '当前范围暂无决策记录。'}
       </div>
 
       <div style={{ position: 'relative' }}>
@@ -249,8 +251,8 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <MonoMeta>{d.id}</MonoMeta>
                   <MonoMeta style={{ color: 'var(--ink)' }}>{d.at}</MonoMeta>
-                  {d.current && <Chip tone="accent">current</Chip>}
-                  {d.superseded && <Chip tone="ghost">superseded by {(d as { supersededBy?: string }).supersededBy}</Chip>}
+                  {d.current && <Chip tone="accent">现行</Chip>}
+                  {d.superseded && <Chip tone="ghost">已被替代 · {(d as { supersededBy?: string }).supersededBy}</Chip>}
                 </div>
                 <div style={{
                   fontFamily: 'var(--serif)', fontSize: isMobile ? 14 : 16, fontWeight: 600, marginTop: 4,
@@ -264,26 +266,26 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
                   {d.meetingId && (
                     <>
                       <span style={{ color: 'var(--ink-4)', fontSize: 11 }}>·</span>
-                      <a href={`/meeting/${d.meetingId}`} title="打开来源会议"
-                        style={{ fontSize: 11.5, color: '#2563eb', textDecoration: 'none' }}>
+                      <Link to={meetingDetailLink(d.meetingId)} title="打开来源会议"
+                        style={{ fontSize: 11.5, color: 'var(--teal)', textDecoration: 'none' }}>
                         来自「{d.meetingTitle || '会议'}」
-                      </a>
+                      </Link>
                     </>
                   )}
                 </div>
                 {/* On mobile: show BASED ON inline below the decision content */}
                 {isMobile && (
                   <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 5, padding: '8px 10px', marginTop: 10 }}>
-                    <MonoMeta style={{ fontSize: 9.5 }}>BASED ON</MonoMeta>
+                    <MonoMeta style={{ fontSize: 9.5 }}>决策依据</MonoMeta>
                     <div style={{ fontSize: 11.5, color: 'var(--ink-2)', marginTop: 3, lineHeight: 1.5, fontFamily: 'var(--serif)' }}>
                       {d.basedOn}
                     </div>
                     <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <MonoMeta style={{ fontSize: 9.5 }}>CONF</MonoMeta>
+                      <MonoMeta style={{ fontSize: 9.5 }}>置信度</MonoMeta>
                       <div style={{ flex: 1, height: 3, background: 'var(--line-2)', borderRadius: 2 }}>
                         <div style={{ width: `${d.confidence * 100}%`, height: '100%', background: d.confidence > 0.7 ? 'var(--accent)' : 'var(--ink-3)', borderRadius: 2 }} />
                       </div>
-                      <MonoMeta style={{ fontSize: 10.5 }}>{d.confidence.toFixed(2)}</MonoMeta>
+                      <MonoMeta style={{ fontSize: 10.5 }}>{d.confidence?.toFixed(2) ?? '—'}</MonoMeta>
                     </div>
                   </div>
                 )}
@@ -291,19 +293,19 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
               {/* Desktop only: BASED ON column */}
               {!isMobile && (
                 <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 5, padding: '8px 12px' }}>
-                  <MonoMeta style={{ fontSize: 9.5 }}>BASED ON</MonoMeta>
+                  <MonoMeta style={{ fontSize: 9.5 }}>决策依据</MonoMeta>
                   <div style={{ fontSize: 12, color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.5, fontFamily: 'var(--serif)' }}>
                     {d.basedOn}
                   </div>
                   <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <MonoMeta style={{ fontSize: 9.5 }}>CONFIDENCE</MonoMeta>
+                    <MonoMeta style={{ fontSize: 9.5 }}>置信度</MonoMeta>
                     <div style={{ flex: 1, height: 3, background: 'var(--line-2)', borderRadius: 2 }}>
                       <div style={{
                         width: `${d.confidence * 100}%`, height: '100%',
                         background: d.confidence > 0.7 ? 'var(--accent)' : 'var(--ink-3)', borderRadius: 2,
                       }} />
                     </div>
-                    <MonoMeta style={{ fontSize: 10.5 }}>{d.confidence.toFixed(2)}</MonoMeta>
+                    <MonoMeta style={{ fontSize: 10.5 }}>{d.confidence?.toFixed(2) ?? '—'}</MonoMeta>
                   </div>
                 </div>
               )}
@@ -327,20 +329,10 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
       ) : rows.length > 0 ? (() => {
         const currentN = rows.filter((r) => r.current).length;
         const supersededN = rows.filter((r) => r.superseded).length;
-        const weakest = rows
-          .filter((r) => !r.superseded)
-          .slice()
-          .sort((a, b) => a.confidence - b.confidence)[0];
         return (
-          <div style={{ marginTop: 22, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-            <CalloutCard title="链条概览" tone="accent">
-              共 <b>{rows.length}</b> 个决议 · 现行 <b>{currentN}</b> · 已被推翻 <b>{supersededN}</b>。
-              {weakest && <>　当前置信度最低：「{weakest.title}」（<b>{weakest.confidence.toFixed(2)}</b>）—— 最脆弱的一环，优先复核。</>}
-            </CalloutCard>
-            <CalloutCard title="批判提醒">
-              溯源链会给人<i>"决策是理性累积的"</i>幻觉。重要决议前回看 2 分钟：哪些前置假设还没验证、哪些结论曾被推翻，比再开半小时会更有价值。
-            </CalloutCard>
-          </div>
+          <p style={{ marginTop: 20, color: 'var(--ink-2)', fontSize: 13 }}>
+            共 {rows.length} 项决策 · 现行 {currentN} 项 · 已被替代 {supersededN} 项
+          </p>
         );
       })() : null}
 
@@ -365,6 +357,7 @@ function AssumptionLedger({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
   const [rows, setRows] = useState<AssumptionRow[]>([]);
   const [isMock, setIsMock] = useState(() => forceMock);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(() => !forceMock);
   useEffect(() => {
     if (forceMock) { setRows(ASSUMPTIONS); setIsMock(true); setLoading(false); return; }
@@ -382,24 +375,23 @@ function AssumptionLedger({ scopeId }: { scopeId: string }) {
           'falsified': '已证伪',
         };
         const mapped: AssumptionRow[] = items.map((a) => {
-          // 后端 mn_assumptions 不存独立的 introducer 字段；borrow verifier 作 fallback
           const verifierKey = pickPerson(a.verifier_person_id, a.verifier_name);
           return {
             id: a.id.slice(0, 8).toUpperCase(),
             text: a.text,
             underpins: a.underpins_decision_ids?.map((u) => u.slice(0, 6)) ?? [],
-            introducedAt: a.meeting_id?.slice(0, 12) ?? '',
-            by: verifierKey,
+            introducedAt: a.meeting_id ?? '',
+            by: '',
             evidenceGrade: a.evidence_grade,
             verificationState: stateLabel[a.verification_state] ?? a.verification_state,
-            verifier: verifierKey,
+            verifier: a.verifier_person_id || a.verifier_name ? verifierKey : '—',
             verifyDue: a.due_at ? a.due_at.slice(0, 10) : '—',
-            confidence: Number(a.confidence ?? 0.5),
+            confidence: a.confidence == null ? null : Number(a.confidence),
           };
         });
         setRows(mapped); setIsMock(false); setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId, forceMock]);
 
@@ -411,8 +403,7 @@ function AssumptionLedger({ scopeId }: { scopeId: string }) {
     : rows
         .filter((r) => typeof r.verificationState === 'string' && r.verificationState.startsWith('未验证'))
         .filter((r) => r.evidenceGrade === 'C' || r.evidenceGrade === 'D')
-        .sort((a, b) => Number(b.confidence ?? 0) - Number(a.confidence ?? 0))
-        .slice(0, 3);
+        .sort((a, b) => Number(b.confidence ?? 0) - Number(a.confidence ?? 0));
 
   // 质量v2 Phase 6 · 证据分布派生：按 evidenceGrade 计数，给 callout 提供真实分布
   const evidenceDist = isMock
@@ -426,13 +417,15 @@ function AssumptionLedger({ scopeId }: { scopeId: string }) {
         { A: 0, B: 0, C: 0, D: 0 },
       );
 
+  if (failed) return <p role="alert" style={{ padding: 24 }}>假设读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={6} />;
+  if (!rows.length) return <p role="status" style={{ padding: 24 }}>暂无假设记录。</p>;
 
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.005em' }}>
-          假设清单 · Assumptions ledger
+          假设清单
         </h3>
         {isMock && <MockBadge />}
       </div>
@@ -451,7 +444,7 @@ function AssumptionLedger({ scopeId }: { scopeId: string }) {
         <span>验证人 / 截止</span><span style={{ textAlign: 'right' }}>置信</span>
       </div>
       {rows.map((a, i) => {
-        const e = EVIDENCE_TONE[a.evidenceGrade];
+        const e = EVIDENCE_TONE[a.evidenceGrade] ?? { bg: 'var(--paper-2)', fg: 'var(--ink-3)', label: '未评级' };
         const v = VERIFY_TONE[a.verificationState] ?? { bg: 'var(--paper-3)', fg: 'var(--ink-3)' };
         const verifier = a.verifier === '—' ? null : (isMock ? P : sourceParticipant)(a.verifier);
         return (
@@ -464,9 +457,9 @@ function AssumptionLedger({ scopeId }: { scopeId: string }) {
             <div>
               <div style={{ fontSize: 13.5, fontFamily: 'var(--serif)', lineHeight: 1.5 }}>{a.text}</div>
               <div style={{ fontSize: 10.5, color: 'var(--ink-3)', marginTop: 5, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <span>支撑:</span>
+                {a.underpins.length > 0 && <span>支撑决策</span>}
                 {a.underpins.map(u => <span key={u} style={{ fontFamily: 'var(--mono)', color: 'var(--ink-2)' }}>{u}</span>)}
-                <span style={{ marginLeft: 8, color: 'var(--ink-4)' }}>· 首次引入 {a.introducedAt}</span>
+                {isMock ? a.introducedAt : a.introducedAt && <Link to={meetingDetailLink(a.introducedAt)} style={{ color: 'var(--teal)' }}>来源会议</Link>}
               </div>
             </div>
             <div>
@@ -491,66 +484,17 @@ function AssumptionLedger({ scopeId }: { scopeId: string }) {
             <div style={{
               textAlign: 'right', fontFamily: 'var(--serif)', fontSize: 18, fontWeight: 600,
               color: a.confidence < 0.6 ? 'var(--accent)' : 'var(--ink)', letterSpacing: '-0.01em',
-            }}>{a.confidence.toFixed(2)}</div>
+            }}>{a.confidence?.toFixed(2) ?? '—'}</div>
           </div>
         );
       })}
        </div>
       </div>
 
-      <div style={{ marginTop: 20, display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr 1fr', gap: 12 }}>
-        <CalloutCard title="高危假设 · 未验证" tone="accent">
-          {isMock ? (
-            <>
-              <b>AS-04</b> (LP 反弹) 和 <b>AS-02</b> (配额) 两条同时未验证，且共同支撑 D-06/D-07。
-              建议立刻为 AS-04 排期 LP 预沟通。
-            </>
-          ) : highRisk.length === 0 ? (
-            <>当前 scope 下没有 C / D 级证据的未验证假设。</>
-          ) : highRisk.length === 1 ? (
-            <>
-              <b>{highRisk[0].id}</b> (
-              {highRisk[0].text.length > 16 ? highRisk[0].text.slice(0, 16) + '…' : highRisk[0].text}
-              ) 未验证，证据级 {highRisk[0].evidenceGrade}；建议尽快指派 verifier。
-            </>
-          ) : (
-            <>
-              <b>{highRisk[0].id}</b> (
-              {highRisk[0].text.length > 16 ? highRisk[0].text.slice(0, 16) + '…' : highRisk[0].text}
-              ) 和 <b>{highRisk[1].id}</b> (
-              {highRisk[1].text.length > 16 ? highRisk[1].text.slice(0, 16) + '…' : highRisk[1].text}
-              ) 同时未验证{highRisk.length > 2 ? `（共 ${highRisk.length} 条）` : ''}。
-              建议优先排期 {highRisk[0].id} 验证。
-            </>
-          )}
-        </CalloutCard>
-        <CalloutCard title="证据分布">
-          {evidenceDist == null ? (
-            <>
-              A 级 1 · B 级 2 · C 级 2 · D 级 1。
-              <b>D 级假设不该出现在 current 决议的支撑链里</b> —— 它是噪音级别的。
-            </>
-          ) : (() => {
-            const { A, B, C, D } = evidenceDist;
-            const ab = A + B, cd = C + D;
-            return (
-              <>
-                A 级 {A} · B 级 {B} · C 级 {C} · D 级 {D}。
-                {D > 0 ? (
-                  <> <b>D 级假设不应支撑当前决议</b> —— 是噪音级别的。</>
-                ) : cd > ab && (cd > 0) ? (
-                  <> 证据弱项偏多，建议为 C / D 级假设排期升级。</>
-                ) : ab > 0 && D === 0 && C === 0 ? (
-                  <> 整体证据扎实，无 C / D 级假设。</>
-                ) : null}
-              </>
-            );
-          })()}
-        </CalloutCard>
-        <CalloutCard title="机制价值">
-          {ASSUMPTIONS_MECHANISM_VALUE}
-        </CalloutCard>
-      </div>
+      {evidenceDist && <div style={{ marginTop: 20, fontSize: 13, color: 'var(--ink-2)' }}>
+        证据分布 · {Object.entries(evidenceDist).map(([key, count]) => key + ' 级 ' + count).join(' · ')}
+        <p>其中 {highRisk.length} 条假设未验证且证据为 C 或 D 级。</p>
+      </div>}
     </div>
   );
 }
@@ -562,6 +506,7 @@ function OpenQuestions({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
   const [rows, setRows] = useState<OpenQuestionRow[]>([]);
   const [isMock, setIsMock] = useState(() => forceMock);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(() => !forceMock);
   useEffect(() => {
     if (forceMock) { setRows(OPEN_QUESTIONS); setIsMock(true); setLoading(false); return; }
@@ -573,41 +518,40 @@ function OpenQuestions({ scopeId }: { scopeId: string }) {
         if (cancelled) return;
         const items = r?.items ?? [];
         const mapped: OpenQuestionRow[] = items.map((q) => {
-          // 后端 mn_open_questions 不存独立的 raiser 字段；borrow owner 作 fallback
           const ownerKey = pickPerson(q.owner_person_id, q.owner_name);
           return {
             id: q.id.slice(0, 8).toUpperCase(),
             text: q.text,
-            raisedAt: q.first_raised_meeting_id?.slice(0, 12) ?? '',
-            by: ownerKey,
+            raisedAt: q.first_raised_meeting_id ?? '',
+            by: '',
             timesRaised: Number(q.times_raised ?? 1),
-            lastRaised: q.last_raised_meeting_id?.slice(0, 12) ?? '',
+            lastRaised: q.last_raised_meeting_id ?? '',
             category: q.category,
             status: q.status,
-            owner: ownerKey,
-            note: '',
+            owner: q.owner_person_id || q.owner_name ? ownerKey : '—',
+            due: q.due_at?.slice(0, 10),
           };
         });
-        setRows(mapped);
         setRows(mapped); setIsMock(false); setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId, forceMock]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>未决问题读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={6} />;
+  if (!rows.length) return <p role="status" style={{ padding: 24 }}>暂无未决问题记录。</p>;
 
   const sorted = [...rows].sort((a, b) => b.timesRaised - a.timesRaised);
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.005em' }}>
-          未解问题 · Open questions
+          未决问题
         </h3>
         {isMock && <MockBadge />}
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 22, maxWidth: 700 }}>
-        被提起、被讨论、但没有结论的问题。系统持续追踪：每次被提起都算一次 tick；
-        提起 3 次以上仍未分派负责人的，自动升级为<b>慢性问题</b>。
+        按提及次数查看问题、负责人和处理状态。
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -638,12 +582,10 @@ function OpenQuestions({ scopeId }: { scopeId: string }) {
                 )}
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Avatar p={raiser} size={16} radius={3} />
-                  <span>{raiser.name} 首次提出</span>
-                </div>
-                <div style={{ fontFamily: 'var(--mono)', fontSize: 10, marginTop: 4 }}>{q.raisedAt}</div>
-                <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-4)' }}>最近 {q.lastRaised}</div>
+                {isMock ? <span>{raiser.name} 首次提出 · {q.raisedAt}</span> : <>
+                  {q.raisedAt && <Link style={{ color: 'var(--teal)' }} to={meetingDetailLink(q.raisedAt)}>首次提出的会议</Link>}
+                  {q.lastRaised && q.lastRaised !== q.raisedAt && <div style={{ marginTop: 4 }}><Link style={{ color: 'var(--teal)' }} to={meetingDetailLink(q.lastRaised)}>最近提及的会议</Link></div>}
+                </>}
               </div>
               <div>
                 {owner ? (
@@ -680,6 +622,7 @@ function RiskHeat({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
   const [rows, setRows] = useState<RiskRow[]>([]);
   const [isMock, setIsMock] = useState(() => forceMock);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(() => !forceMock);
   useEffect(() => {
     if (forceMock) { setRows(RISKS); setIsMock(true); setLoading(false); return; }
@@ -693,33 +636,34 @@ function RiskHeat({ scopeId }: { scopeId: string }) {
         const mapped: RiskRow[] = items.map((x) => ({
           id: x.id.slice(0, 6).toUpperCase(),
           text: x.text,
-          mentions: Number(x.mention_count ?? 1),
-          hasAction: Boolean(x.action_taken),
-          action: x.action_taken ? '已分派 · 见 action items' : '',
-          severity: x.severity === 'critical' ? 'high' : x.severity,
-          heat: Math.min(1, Number(x.heat_score ?? 0) / 100),
-          meetings: Math.max(1, Math.round(Number(x.mention_count ?? 1) / 2)),
-          trend: (x.trend as 'up' | 'flat' | 'down') ?? 'flat',
+          mentions: x.mention_count,
+          hasAction: x.action_taken,
+          action: '',
+          severity: x.severity,
+          heat: x.heat_score == null ? null : Number(x.heat_score),
+          meetings: 0,
+          trend: x.trend,
         }));
         setRows(mapped); setIsMock(false); setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId, forceMock]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>风险读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={7} />;
+  if (!rows.length) return <p role="status" style={{ padding: 24 }}>暂无风险记录。</p>;
 
   const sorted = [...rows].sort((a, b) => b.heat - a.heat);
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.005em' }}>
-          风险热度 · Risk heat
+          风险跟进
         </h3>
         {isMock && <MockBadge />}
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 22, maxWidth: 700 }}>
-        <b>热度 = 被反复提及 × 严重程度 × 是否分派</b>。
-        最危险的不是"严重的风险"，是"严重的风险但没人管"。系统把这两条信号合在一起，给你一个 triage 队列。
+        按热度排列。优先核实高风险事项是否已有跟进行动。
       </div>
 
       <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
@@ -729,12 +673,12 @@ function RiskHeat({ scopeId }: { scopeId: string }) {
         padding: '10px 14px', fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-4)',
         letterSpacing: 0.3, textTransform: 'uppercase', borderBottom: '1px solid var(--line-2)',
       }}>
-        <span>风险</span><span>严重</span><span>趋势</span><span>提及 × 会议</span>
+        <span>风险</span><span>严重</span><span>趋势</span><span>提及次数</span>
         <span>处理状态</span><span style={{ textAlign: 'right' }}>热度</span>
       </div>
       {sorted.map((r, i) => {
-        const sev = SEV[r.severity];
-        const tr = TREND[r.trend];
+        const sev = SEV[r.severity] ?? { fg: 'var(--ink-3)', label: '—' };
+        const tr = TREND[r.trend] ?? { color: 'var(--ink-3)', symbol: '—' };
         return (
           <div key={r.id} style={{
             display: 'grid', gridTemplateColumns: 'minmax(280px, 1fr) 80px 80px 100px 180px 100px',
@@ -748,30 +692,24 @@ function RiskHeat({ scopeId }: { scopeId: string }) {
             <span style={{ fontSize: 12, fontWeight: 600, color: sev.fg }}>{sev.label}</span>
             <span style={{ fontSize: 18, color: tr.color, fontWeight: 600 }}>{tr.symbol}</span>
             <div style={{ fontSize: 11.5, color: 'var(--ink-3)', fontFamily: 'var(--mono)' }}>
-              {r.mentions}× / {r.meetings} 场
+              {r.mentions == null ? '—' : r.mentions + ' 次'}{isMock && ' / ' + r.meetings + ' 场'}
             </div>
             <div>
-              {r.hasAction ? (
+              {r.hasAction == null ? '—' : r.hasAction ? (
                 <div style={{ fontSize: 11, color: 'oklch(0.35 0.12 140)' }}>
                   <Icon name="check" size={11} style={{ display: 'inline', marginRight: 4 }} />
-                  已分派
+                  已有行动
                   <div style={{ fontFamily: 'var(--mono)', fontSize: 9.5, color: 'var(--ink-3)', marginTop: 2 }}>
                     {(r as { action?: string }).action}
                   </div>
                 </div>
               ) : (
-                <Chip tone="accent">未分派 · 孤儿</Chip>
+                <Chip tone="accent">待跟进</Chip>
               )}
             </div>
             <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end' }}>
-              <div style={{ width: 52, height: 6, background: 'var(--line-2)', borderRadius: 3, overflow: 'hidden' }}>
-                <div style={{
-                  width: `${r.heat * 100}%`, height: '100%',
-                  background: r.heat > 0.7 ? 'oklch(0.55 0.15 30)' : r.heat > 0.5 ? 'var(--amber)' : 'var(--ink-3)',
-                }} />
-              </div>
               <MonoMeta style={{ fontSize: 11, color: 'var(--ink)', fontWeight: 600 }}>
-                {r.heat.toFixed(2)}
+                {r.heat?.toFixed(2) ?? '—'}
               </MonoMeta>
             </div>
           </div>
@@ -780,18 +718,7 @@ function RiskHeat({ scopeId }: { scopeId: string }) {
        </div>
       </div>
 
-      <div style={{ marginTop: 22, display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 14 }}>
-        <CalloutCard title="3 个孤儿风险 · 需要 Triage" tone="accent">
-          <b>R-01 · R-03 · R-07</b> 都是高 / 中严重度 + 趋势上行 + 无人处理。
-          建议下次会议前 15 分钟做一次 triage，否则它们会出现在<i>未来事故复盘</i>的第一行。
-        </CalloutCard>
-        <CalloutCard title="批判：热度是滞后指标">
-          {RISKS_LAGGING_CRITIQUE}
-        </CalloutCard>
-      </div>
-
-      {/* R4 · 改动二：风险 tab 内追加 收益 × 风险 散点图 */}
-      <RiskRewardScatter rows={rows} />
+      {isMock && <RiskRewardScatter rows={rows} />}
     </div>
   );
 }
@@ -862,59 +789,31 @@ function RiskRewardScatter({ rows }: { rows: Array<{ id: string; text: string; s
 
 // ── Main export ─────────────────────────────────────────────────────────────
 
-const AXIS_PROJECTS_TABS = ['provenance', 'assumptions', 'questions', 'risks', 'responsibility', 'stakeholders'] as const;
 
 export function AxisProjects() {
-  const [stickyTab, setStickyTab] = useStickyTab('axis.projects.tab', 'provenance', AXIS_PROJECTS_TABS);
   const [regenOpen, setRegenOpen] = useState(false);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const meetingId = searchParams.get('meetingId') ?? MEETING.id;
   const scope = useMeetingScope();
   const forceMock = useForceMock();
 
-  // URL params 优先：?scopeId / ?version / ?tab
-  const urlScopeId = searchParams.get('scopeId') ?? undefined;
-  const version = searchParams.get('version') ?? undefined;
-  const scopeId = urlScopeId ?? scope.effectiveScopeId;
+  const scopeId = scope.effectiveScopeId;
 
-  // 双向同步 scopeId ↔ URL
-  useScopeUrlSync(setSearchParams, urlScopeId);
-
-  // tab：URL ?tab 优先，写回时同步 URL（replace 不进历史）
-  const urlTab = searchParams.get('tab');
-  const tab = (urlTab && (AXIS_PROJECTS_TABS as readonly string[]).includes(urlTab)) ? urlTab : stickyTab;
-  const setTab = (next: string) => {
-    setStickyTab(next);
-    setSearchParams((p) => { const n = new URLSearchParams(p); n.set('tab', next); return n; }, { replace: true });
-  };
-  const [isMock, setIsMock] = useState(() => forceMock);
-  useEffect(() => {
-    if (forceMock) { setIsMock(true); return; }
-    if (!UUID_RE.test(meetingId)) { setIsMock(false); return; }
-    setIsMock(false);
-    let cancelled = false;
-    meetingNotesApi.getMeetingAxes(meetingId)
-      .then((r) => { if (!cancelled && r && (r.axes?.projects || r.projects)) setIsMock(false); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [meetingId, forceMock]);
-  // R4 · 改动二：4 → 6 tabs；决策溯源合并链+树；新增责任盘点 + 对外影响
   const tabs = [
     { id: 'provenance',     label: '决策溯源',     sub: '链 + 树 · 决策如何一步步走到这里', icon: 'git' as const },
     { id: 'assumptions',    label: '假设清单',     sub: '每个决策背后的未验证假设',   icon: 'layers' as const },
-    { id: 'questions',      label: '未解问题',     sub: '跨会议追踪',                 icon: 'search' as const },
-    { id: 'risks',          label: '风险与收益',   sub: '风险热度 + 收益散点',         icon: 'bolt' as const },
+    { id: 'questions',      label: '未决问题',     sub: '跨会议追踪',                 icon: 'search' as const },
+    { id: 'risks',          label: '风险跟进',   sub: '按热度查看风险与跟进行动',         icon: 'bolt' as const },
     // R4 · 跨模块下沉
     { id: 'responsibility', label: '责任盘点',     sub: '承诺 × 清晰度 × 兑现率',     icon: 'check' as const },
-    { id: 'stakeholders',   label: '对外影响',     sub: '利益相关方热力图 · CEO Situation', icon: 'target' as const },
+    { id: 'stakeholders',   label: '对外影响',     sub: '查看利益相关方的影响力', icon: 'target' as const },
   ];
+  const [tab, setTab] = useAxisTab(tabs);
   return (
     <>
-      <DimShell axis="项目" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={isMock} version={version}>
-        <ProjectBanner />
-        {UUID_RE.test(scopeId) && (
+      <DimShell axis="项目" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={forceMock}>
+        {forceMock && <ProjectBanner />}
+        {scope.kindId === 'project' && UUID_RE.test(scopeId) && (
           <div style={{ padding: '8px 28px 0', fontSize: 12 }}>
-            <Link to={knowledgeMatrixLink({ projectScopeId: scopeId })}>在能力 × 项目矩阵中查看 →</Link>
+            <Link to={knowledgeMatrixLink({ projectScopeId: scopeId })} style={{ color: 'var(--teal)' }}>查看此项目的能力矩阵 →</Link>
           </div>
         )}
         {tab === 'provenance'     && <ProvenanceChain scopeId={scopeId} />}
@@ -945,7 +844,7 @@ function ResponsibilityTab({ scopeId }: { scopeId: string }) {
     setLoading(true); setErr(null);
     meetingNotesApi.getScopeResponsibility(scopeId)
       .then((r) => { if (!cancelled) { setData(r); setLoading(false); } })
-      .catch((e) => { if (!cancelled) { setErr(String(e?.message ?? e)); setLoading(false); } });
+      .catch((e) => { if (!cancelled) { setErr('读取失败，请稍后重试。'); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId]);
   return (
@@ -953,7 +852,7 @@ function ResponsibilityTab({ scopeId }: { scopeId: string }) {
       <div style={{ marginBottom: 14, display: 'flex', alignItems: 'baseline', gap: 12 }}>
         <h2 style={{ margin: 0, fontFamily: 'var(--serif)', fontSize: 22, fontWeight: 600 }}>责任盘点</h2>
         <span style={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--ink-3)' }}>
-          mn_commitments × ceo_attention_alloc · 4 周窗口
+          按负责人查看承诺和过去四周的投入时间
         </span>
       </div>
       {loading && <div style={{ color: 'var(--ink-3)' }}>加载中…</div>}
@@ -961,17 +860,17 @@ function ResponsibilityTab({ scopeId }: { scopeId: string }) {
       {!loading && !err && data && (
         data.items.length === 0 ? (
           <div style={{ background: 'var(--paper-2)', border: '1px dashed var(--line-2)', borderRadius: 6, padding: '20px 24px', fontSize: 12, color: 'var(--ink-3)' }}>
-            本 scope 暂无承诺数据 · 跑生成中心 → people/commitments 后回看
+            当前范围暂无已分配负责人的承诺。
           </div>
         ) : (
           <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6, padding: '12px 14px', overflow: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: 11.5 }}>
               <thead>
                 <tr style={{ color: 'var(--ink-3)', fontFamily: 'var(--mono)' }}>
-                  <th style={{ textAlign: 'left',  padding: '6px 10px', fontWeight: 500 }}>person</th>
+                  <th style={{ textAlign: 'left',  padding: '6px 10px', fontWeight: 500 }}>负责人</th>
                   <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 500 }}>承诺总数</th>
                   <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 500 }}>已兑现</th>
-                  <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 500 }}>滑期</th>
+                  <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 500 }}>延期</th>
                   <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 500 }}>开放</th>
                   <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 500 }}>兑现率</th>
                   <th style={{ textAlign: 'right', padding: '6px 10px', fontWeight: 500 }}>4w 投入</th>
@@ -1018,11 +917,10 @@ function StakeholderInfluenceTab({ scopeId }: { scopeId: string }) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true); setErr(null);
-    const url = `/api/v1/ceo/situation/stakeholders${scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : ''}`;
-    fetch(url, { headers: { 'X-API-Key': (import.meta as any).env?.VITE_API_KEY ?? '' } })
-      .then((r) => r.ok ? r.json() : null)
+    const url = `/ceo/situation/stakeholders${scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : ''}`;
+    client.get(url)
       .then((d) => { if (!cancelled) { setData(d); setLoading(false); } })
-      .catch((e) => { if (!cancelled) { setErr(String(e?.message ?? e)); setLoading(false); } });
+      .catch((e) => { if (!cancelled) { setErr('读取失败，请稍后重试。'); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId]);
   const items: Array<any> = Array.isArray(data?.items) ? data.items : [];
@@ -1034,7 +932,7 @@ function StakeholderInfluenceTab({ scopeId }: { scopeId: string }) {
       <div style={{ marginBottom: 14, display: 'flex', alignItems: 'baseline', gap: 12 }}>
         <h2 style={{ margin: 0, fontFamily: 'var(--serif)', fontSize: 22, fontWeight: 600 }}>对外影响 · 利益相关方热力图</h2>
         <span style={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--ink-3)' }}>
-          来源 GET /api/v1/ceo/situation/stakeholders · ceo_stakeholders
+          按热度查看相关方的近期动态
         </span>
       </div>
       {loading && <div style={{ color: 'var(--ink-3)' }}>加载中…</div>}
@@ -1042,7 +940,7 @@ function StakeholderInfluenceTab({ scopeId }: { scopeId: string }) {
       {!loading && !err && (
         sorted.length === 0 ? (
           <div style={{ background: 'var(--paper-2)', border: '1px dashed var(--line-2)', borderRadius: 6, padding: '20px 24px', fontSize: 12, color: 'var(--ink-3)' }}>
-            本 scope 暂无利益相关方数据 · 在 /ceo/internal/ceo/situation 配置后回看
+            当前范围暂无利益相关方。<Link to="/ceo/internal/ceo/situation">查看各方分析</Link>
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>

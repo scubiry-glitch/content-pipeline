@@ -1,5 +1,5 @@
 // webapp/src/apps/knowledge/overviewModel.ts
-// 知识看板总览（/kb）纯计算：故事线雷达、主体分布、8 类生长诊断、一句话结论、入库趋势、迷你折线。
+// 知识总览（/kb）纯计算：重点故事线、主体分布、生长诊断、入库趋势、迷你折线。
 import { DIAGNOSTIC_LIST, type DiagnosticFlag, type GraphLineSummary, type KnowledgeGraphData } from './graphModel';
 import type { DailyIngestRow } from './KnowledgeOpsViews';
 
@@ -47,17 +47,8 @@ export function diagnosticTiles(graph: KnowledgeGraphData): DiagnosticTile[] {
 
 export function overviewHeadline(graph: KnowledgeGraphData | null): string {
   if (!graph || graph.lines.length === 0) return '知识库还没有可展示的故事线';
-  const d = graph.diagnostics ?? ({} as Record<DiagnosticFlag, number>);
-  const anchors = d.anchor_candidate ?? 0;
-  const okr = d.okr_candidate ?? 0;
-  const cleanup = (d.dirty ?? 0) + (d.split_review ?? 0);
-  const n = graph.lines.length;
-  if (anchors + okr + cleanup === 0) return `${n} 条故事线，目前没有待你处理的归属问题`;
-  const parts: string[] = [];
-  if (anchors > 0) parts.push(`${anchors} 条强候选等你确认`);
-  if (okr > 0) parts.push(`${okr} 条可升级 OKR`);
-  if (cleanup > 0) parts.push(`${cleanup} 条需要清理`);
-  return `${n} 条故事线里，${parts.join('，')}`;
+  const { active = 0, archived = 0 } = graph.diagnostics ?? {};
+  return `${graph.lines.length} 条故事线 · ${active} 条活跃${archived ? ` · ${archived} 条已归档` : ''}`;
 }
 
 export interface IngestDay { day: string; meeting: number; document: number; discussion: number; total: number }

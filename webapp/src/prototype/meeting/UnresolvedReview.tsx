@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import './people-review.css';
 import { meetingNotesApi, type UnresolvedMention, type PersonRosterRow } from '../../api/meetingNotes';
 
 const STATUS_FILTERS = [
@@ -17,26 +18,34 @@ const RESOLUTION_LABEL: Record<string, string> = { bound: '已绑定', created: 
 function PersonSearch({ onPick, disabled }: { onPick: (p: PersonRosterRow) => void; disabled?: boolean }) {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<PersonRosterRow[]>([]);
+  const [searchState, setSearchState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   useEffect(() => {
-    if (!q.trim()) { setHits([]); return; }
+    setHits([]);
+    if (!q.trim()) { setSearchState('idle'); return; }
+    let active = true;
+    setSearchState('loading');
     const t = setTimeout(async () => {
-      try { setHits((await meetingNotesApi.listPeopleRoster({ q: q.trim(), limit: 8, kind: 'person' })).items); } catch { setHits([]); }
+      try {
+        const result = await meetingNotesApi.listPeopleRoster({ q: q.trim(), limit: 8, kind: 'person' });
+        if (active) { setHits(result.items); setSearchState('done'); }
+      } catch { if (active) setSearchState('error'); }
     }, 250);
-    return () => clearTimeout(t);
+    return () => { active = false; clearTimeout(t); };
   }, [q]);
   return (
-    <div style={{ position: 'relative' }}>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索花名册绑定…" disabled={disabled}
-        style={{ padding: '4px 8px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12, width: 150 }} />
+    <div className="mn-person-search">
+      <input aria-label="搜索花名册" value={q} onChange={e => setQ(e.target.value)} placeholder="搜索花名册并绑定" disabled={disabled} />
+      {searchState === 'loading' && <span className="mn-quiet" role="status">正在搜索…</span>}
+      {searchState === 'error' && <span role="alert">搜索失败，请重新输入。</span>}
+      {searchState === 'done' && !hits.length && <span className="mn-quiet" role="status">花名册中没有匹配项。</span>}
       {hits.length > 0 && (
-        <div style={{ position: 'absolute', zIndex: 10, top: 28, left: 0, background: 'white', border: '1px solid #e2e8f0', borderRadius: 6, boxShadow: '0 4px 12px rgba(0,0,0,.08)', minWidth: 200 }}>
-          {hits.map((h) => (
-            <div key={h.id} onClick={() => { onPick(h); setQ(''); setHits([]); }}
-              style={{ padding: '6px 10px', fontSize: 12, cursor: 'pointer', borderBottom: '1px solid #f1f5f9' }}>
+        <div className="mn-search-results">
+          {hits.map(h => (
+            <button key={h.id} disabled={disabled} onClick={() => { onPick(h); setQ(''); }}>
               <b>{h.canonicalName}</b>
-              {h.aliases.length > 0 && <span style={{ color: '#94a3b8' }}> · {h.aliases.slice(0, 3).join('、')}</span>}
-              {h.org && <span style={{ color: '#94a3b8' }}> · {h.org}</span>}
-            </div>
+              {h.aliases.length > 0 && <span className="mn-quiet"> · {h.aliases.slice(0, 3).join('、')}</span>}
+              {h.org && <span className="mn-quiet"> · {h.org}</span>}
+            </button>
           ))}
         </div>
       )}
@@ -51,15 +60,20 @@ export function UnresolvedReview() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  const request = useRef(0);
   const load = async () => {
+    const current = ++request.current;
     setLoading(true);
+    setLoadFailed(false);
     try {
       const r = await meetingNotesApi.listUnresolvedMentions({ status, limit: 200 });
+      if (request.current !== current) return;
       setItems(r.items || []);
-    } catch (e: any) {
-      alert(e?.message || '加载失败');
+    } catch {
+      if (request.current === current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (request.current === current) setLoading(false);
     }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [status]);
@@ -99,89 +113,55 @@ export function UnresolvedReview() {
     run(row, async () => { await meetingNotesApi.rejectMentionCandidate(row.id, personId); });
 
   return (
-    <div className="mn-admin-page" style={{ padding: 32, maxWidth: 1180, margin: '0 auto' }}>
-      <div className="mn-admin-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#0f172a' }}>待认领人名</h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
-            会议里没自动匹配上的人名。绑定后名字会记为该人的别名，下次自动识别；忽略后本工作区不再提示。
-          </p>
-        </div>
-        <select value={status} onChange={(e) => setStatus(e.target.value)}
-          style={{ padding: '6px 12px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }}>
-          {STATUS_FILTERS.map((f) => (<option key={f.value} value={f.value}>{f.label}</option>))}
+    <section className="mn-people-review">
+      <header>
+        <h1>人名认领</h1>
+        <p>将会议中的人名绑定到花名册，或新建人物。标记为「不是人名」后，当前工作区不再提示该名字。</p>
+        <select aria-label="认领状态" disabled={!!busyId} value={status} onChange={e => setStatus(e.target.value)}>
+          {STATUS_FILTERS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
         </select>
-      </div>
-
-      {toast && (
-        <div onClick={() => setToast(null)} style={{ marginBottom: 12, padding: '8px 12px', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 6, fontSize: 13, color: '#065f46', cursor: 'pointer' }}>
-          {toast}
-        </div>
-      )}
-
-      <div className="mn-table-scroll" style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 8 }}>
-        {loading ? (
-          <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Loading…</div>
-        ) : items.length === 0 ? (
-          <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>队列为空</div>
-        ) : (
-          <table style={tableStyle}>
-            <thead>
-              <tr style={{ background: '#f8fafc' }}>
-                <th style={th}>名字</th>
-                <th style={th}>出处</th>
-                <th style={th}>候选</th>
-                <th style={th}>操作</th>
-              </tr>
-            </thead>
+      </header>
+      {toast && <div className="mn-notice" role="status">{toast}<button aria-label="关闭提示" onClick={() => setToast(null)}>×</button></div>}
+      <div className="mn-review-table">
+        {loading ? <p role="status" className="mn-state">正在读取人名…</p>
+          : loadFailed ? <p role="alert" className="mn-state">人名读取失败。<button onClick={load}>重试</button></p>
+          : !items.length ? <p role="status" className="mn-state">{status === 'pending' ? '暂无待认领的人名' : '没有符合条件的人名'}</p>
+          : (
+          <table>
+            <thead><tr><th>人名</th><th>出处</th><th>候选人物</th><th>操作</th></tr></thead>
             <tbody>
               {items.map((it) => {
                 const pending = it.status === 'pending';
-                const busy = busyId === it.id;
+                const busy = !!busyId;
                 return (
-                  <tr key={it.id} style={{ borderTop: '1px solid #e2e8f0', verticalAlign: 'top' }}>
-                    <td style={{ ...td, width: 150 }}>
-                      <div style={{ fontWeight: 600 }}>{it.rawName}</div>
-                      <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-                        ×{it.occurrences}{it.matchTier ? ` · ${TIER_LABEL[it.matchTier] ?? it.matchTier}` : ''}
+                  <tr key={it.id}>
+                    <td data-label="人名"><div>
+                      <b>{it.rawName}</b>
+                      <div className="mn-quiet">出现 {it.occurrences} 次{it.matchTier ? ' · ' + (TIER_LABEL[it.matchTier] ?? it.matchTier) : ''}</div>
+                      {!pending && <div className="mn-quiet">{RESOLUTION_LABEL[it.resolution ?? ''] ?? '已处理'}</div>}
+                    </div></td>
+                    <td data-label="出处"><div>
+                      {it.meetingId ? <a href={'/meeting/' + encodeURIComponent(it.meetingId) + '/a'}>{it.meetingTitle || '来源会议'}</a> : '—'}
+                      {it.snippet && <div>…{highlight(it.snippet, it.rawName)}…</div>}
+                    </div></td>
+                    <td data-label="候选人物"><div className="mn-row">
+                      {(it.candidates ?? []).map(c => (
+                        <span key={c.id} className="mn-person-chip">
+                          <button disabled={!pending || busy} onClick={() => bind(it, c.id, c.name)} title={'绑定到 ' + c.name}>
+                            {c.name} <span className="mn-quiet">{TIER_LABEL[c.tier] ?? c.tier}</span>
+                          </button>
+                          {pending && <button disabled={busy} onClick={() => reject(it, c.id)} aria-label={'排除 ' + c.name} title="不是这个人">×</button>}
+                        </span>
+                      ))}
+                      {!it.candidates?.length && <span className="mn-quiet">暂无候选人物</span>}
+                    </div></td>
+                    <td className="mn-review-actions">{pending && (
+                      <div className="mn-row">
+                        <PersonSearch disabled={busy} onPick={person => bind(it, person.id, person.canonicalName)} />
+                        <button onClick={() => create(it)} disabled={busy}>新建人物</button>
+                        <button onClick={() => ignore(it)} disabled={busy}>不是人名</button>
                       </div>
-                      {!pending && <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{RESOLUTION_LABEL[it.resolution ?? ''] ?? it.status}</div>}
-                    </td>
-                    <td style={{ ...td, maxWidth: 380 }}>
-                      {it.meetingId ? (
-                        <a href={`/meeting/${it.meetingId}/a`} style={{ fontSize: 12, color: '#2563eb', textDecoration: 'none' }}>{it.meetingTitle || '会议'}</a>
-                      ) : <span style={{ fontSize: 12, color: '#94a3b8' }}>—</span>}
-                      {it.snippet && (
-                        <div style={{ fontSize: 12, color: '#475569', marginTop: 4, lineHeight: 1.5 }}>
-                          …{highlight(it.snippet, it.rawName)}…
-                        </div>
-                      )}
-                    </td>
-                    <td style={td}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {(it.candidates ?? []).map((c) => (
-                          <span key={c.id} style={chip}>
-                            <button disabled={!pending || busy} onClick={() => bind(it, c.id, c.name)} title={`绑定到 ${c.name}`}
-                              style={{ ...chipBtn, ...(!pending || busy ? disabledBtn : {}) }}>
-                              {c.name} <span style={{ color: '#94a3b8' }}>{TIER_LABEL[c.tier] ?? c.tier}</span>
-                            </button>
-                            {pending && (
-                              <button disabled={busy} onClick={() => reject(it, c.id)} title="不是这个人" style={chipX}>×</button>
-                            )}
-                          </span>
-                        ))}
-                        {(it.candidates ?? []).length === 0 && <span style={{ fontSize: 12, color: '#94a3b8' }}>无候选</span>}
-                      </div>
-                    </td>
-                    <td style={{ ...td, width: 300 }}>
-                      {pending && (
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                          <PersonSearch disabled={busy} onPick={(p) => bind(it, p.id, p.canonicalName)} />
-                          <button onClick={() => create(it)} disabled={busy} style={{ ...smallBtn, ...(busy ? disabledBtn : {}) }}>新建人物</button>
-                          <button onClick={() => ignore(it)} disabled={busy} style={{ ...smallBtn, ...(busy ? disabledBtn : {}) }}>不是人名</button>
-                        </div>
-                      )}
-                    </td>
+                    )}</td>
                   </tr>
                 );
               })}
@@ -189,21 +169,12 @@ export function UnresolvedReview() {
           </table>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
 function highlight(text: string, needle: string) {
   const i = text.indexOf(needle);
   if (!needle || i < 0) return text;
-  return (<>{text.slice(0, i)}<mark style={{ background: '#fef3c7' }}>{needle}</mark>{text.slice(i + needle.length)}</>);
+  return (<>{text.slice(0, i)}<mark style={{ background: 'var(--amber-soft)' }}>{needle}</mark>{text.slice(i + needle.length)}</>);
 }
-
-const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'collapse' };
-const th: React.CSSProperties = { padding: '10px 12px', textAlign: 'left', fontSize: 12, fontWeight: 600, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.3 };
-const td: React.CSSProperties = { padding: '10px 12px', fontSize: 13, color: '#0f172a' };
-const smallBtn: React.CSSProperties = { padding: '4px 10px', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 12, cursor: 'pointer', background: '#f1f5f9', color: '#475569' };
-const disabledBtn: React.CSSProperties = { opacity: 0.45, cursor: 'not-allowed' };
-const chip: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', border: '1px solid #e2e8f0', borderRadius: 999, overflow: 'hidden', background: '#f8fafc' };
-const chipBtn: React.CSSProperties = { padding: '3px 8px', border: 'none', background: 'transparent', fontSize: 12, cursor: 'pointer', color: '#0f172a' };
-const chipX: React.CSSProperties = { padding: '3px 7px', border: 'none', borderLeft: '1px solid #e2e8f0', background: 'transparent', fontSize: 12, cursor: 'pointer', color: '#94a3b8' };

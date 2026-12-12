@@ -11,6 +11,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { ImportConfirm, importErrorMessage } from './ImportConfirm';
 import './_tokens.css';
+import './meetingMobile.css';
 
 export type MeetingShellContext = {
   shellTitle: string;

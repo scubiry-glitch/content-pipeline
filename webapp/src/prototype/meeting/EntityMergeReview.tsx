@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import './people-review.css';
 import { meetingNotesApi, type MergeCandidate } from '../../api/meetingNotes';
 
 const STATUS_FILTERS = [
@@ -8,21 +9,31 @@ const STATUS_FILTERS = [
   { value: 'all', label: '全部' },
 ];
 
+const ENTITY_TYPES: Record<string, string> = {
+  person: '人物', company: '公司', organization: '组织', org: '组织', concept: '概念',
+  product: '产品', project: '项目', event: '事件', location: '地点', topic: '议题',
+};
+
 export function EntityMergeReview() {
   const [items, setItems] = useState<MergeCandidate[]>([]);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('pending');
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  const request = useRef(0);
   const load = async () => {
+    const current = ++request.current;
     setLoading(true);
+    setLoadFailed(false);
     try {
       const r = await meetingNotesApi.listMergeCandidates({ status, limit: 100 });
+      if (request.current !== current) return;
       setItems(r.items || []);
-    } catch (e: any) {
-      alert(e?.message || '加载失败');
+    } catch {
+      if (request.current === current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (request.current === current) setLoading(false);
     }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [status]);
@@ -35,7 +46,7 @@ export function EntityMergeReview() {
       await meetingNotesApi.approveMergeCandidate(row.id);
       await load();
     } catch (e: any) {
-      if (e?.code === 'PERSON_MERGE_MANUAL') alert('person 候选请人工经 people merge 处理');
+      if (e?.code === 'PERSON_MERGE_MANUAL') alert('人物合并请前往「人物去重」人工复核。');
       else alert(e?.message || '合并失败');
     } finally {
       setBusyId(null);
@@ -56,78 +67,41 @@ export function EntityMergeReview() {
   };
 
   return (
-    <div style={{ padding: 32, maxWidth: 1100, margin: '0 auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#0f172a' }}>实体合并复核</h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
-            向量相似的实体对；非 person 可一键合并（不可逆），person 需人工经 people merge。
-          </p>
-        </div>
-        <select value={status} onChange={(e) => setStatus(e.target.value)}
-          style={{ padding: '6px 12px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }}>
-          {STATUS_FILTERS.map((f) => (<option key={f.value} value={f.value}>{f.label}</option>))}
+    <section className="mn-people-review">
+      <header>
+        <h1>实体合并复核</h1>
+        <p>核对相似的实体，确认保留哪一条。实体合并后无法撤销。人物请前往<a href="/meeting/review/people-dedupe">人物去重</a>处理。</p>
+        <select aria-label="合并状态" disabled={!!busyId} value={status} onChange={e => setStatus(e.target.value)}>
+          {STATUS_FILTERS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
         </select>
-      </div>
-
-      <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Loading…</div>
-        ) : items.length === 0 ? (
-          <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>无候选</div>
-        ) : (
-          <table style={tableStyle}>
-            <thead>
-              <tr style={{ background: '#f8fafc' }}>
-                <th style={th}>目标（保留）</th>
-                <th style={th}>来源（删除）</th>
-                <th style={th}>类型</th>
-                <th style={th}>相似度</th>
-                <th style={th}>状态</th>
-                <th style={th}>操作</th>
-              </tr>
-            </thead>
+      </header>
+      {loading ? <p role="status" className="mn-state">正在读取合并记录…</p>
+        : loadFailed ? <p role="alert" className="mn-state">合并记录读取失败。<button onClick={load}>重试</button></p>
+        : !items.length ? <p role="status" className="mn-state">{status === 'pending' ? '暂无待复核的实体' : '没有符合条件的合并记录'}</p>
+        : <div className="mn-review-table">
+          <table>
+            <thead><tr><th>保留</th><th>并入后删除</th><th>类型</th><th>相似度</th><th>状态</th><th>操作</th></tr></thead>
             <tbody>
-              {items.map((it) => {
-                const isPerson = it.entityType === 'person';
-                const canAct = it.status === 'pending' && busyId !== it.id;
-                return (
-                  <tr key={it.id} style={{ borderTop: '1px solid #e2e8f0' }}>
-                    <td style={td}>{it.targetName ?? it.targetEntityId}</td>
-                    <td style={td}>{it.sourceName ?? it.sourceEntityId}</td>
-                    <td style={td}><span style={badge}>{it.entityType}</span></td>
-                    <td style={{ ...td, fontFamily: 'monospace' }}>{(it.similarity * 100).toFixed(1)}%</td>
-                    <td style={{ ...td, fontSize: 12, color: '#64748b' }}>{it.status}</td>
-                    <td style={td}>
-                      <button
-                        onClick={() => onApprove(it)}
-                        disabled={!canAct || isPerson}
-                        title={isPerson ? 'person 需人工 people merge' : '合并（不可逆）'}
-                        style={{ ...smallBtn, ...(!canAct || isPerson ? disabledBtn : approveBtn) }}>
-                        合并
-                      </button>
-                      <button
-                        onClick={() => onReject(it)}
-                        disabled={!canAct}
-                        style={{ ...smallBtn, marginLeft: 6, ...(!canAct ? disabledBtn : {}) }}>
-                        拒绝
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+              {items.map(it => (
+                <tr key={it.id}>
+                  <td data-label="保留">{it.targetName ?? it.targetEntityId}</td>
+                  <td data-label="并入后删除">{it.sourceName ?? it.sourceEntityId}</td>
+                  <td data-label="类型">{ENTITY_TYPES[it.entityType] ?? '其他'}</td>
+                  <td data-label="相似度">{(it.similarity * 100).toFixed(1)}%</td>
+                  <td data-label="状态">{STATUS_FILTERS.find(option => option.value === it.status)?.label ?? '未知'}</td>
+                  <td className="mn-review-actions">{it.status === 'pending' && (
+                    <div className="mn-row">
+                      {it.entityType === 'person'
+                        ? <a href="/meeting/review/people-dedupe">前往人物去重</a>
+                        : <button className="mn-primary" disabled={!!busyId} onClick={() => onApprove(it)}>合并</button>}
+                      <button disabled={!!busyId} onClick={() => onReject(it)}>拒绝</button>
+                    </div>
+                  )}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
-        )}
-      </div>
-    </div>
+        </div>}
+    </section>
   );
 }
-
-const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'collapse' };
-const th: React.CSSProperties = { padding: '10px 12px', textAlign: 'left', fontSize: 12, fontWeight: 600, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.3 };
-const td: React.CSSProperties = { padding: '10px 12px', fontSize: 13, color: '#0f172a' };
-const smallBtn: React.CSSProperties = { padding: '4px 10px', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 12, cursor: 'pointer', background: '#f1f5f9', color: '#475569' };
-const approveBtn: React.CSSProperties = { background: '#3b82f6', color: 'white', borderColor: '#3b82f6' };
-const disabledBtn: React.CSSProperties = { opacity: 0.45, cursor: 'not-allowed' };
-const badge: React.CSSProperties = { display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: '#e0e7ff', color: '#3730a3' };

@@ -1,0 +1,107 @@
+import { knowledgeReturn } from '../../shared/knowledgeReturn';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useKnowledgeShell } from './KnowledgeShell';
+import { useWorkspaceContext } from '../../shared';
+import { ViewMetaBar } from '../../shared/ViewMetaBar';
+import type { ViewMeta } from '../../shared/viewMeta';
+import { KbDiscussionDeepDive, KbNodeEvidenceSection } from './KbNodeEvidencePanel';
+import { knowledgeApi } from './knowledgeApi';
+import { KnowledgeNavBar } from './KnowledgeNavBar';
+import { type BoardContext } from './OperationsControls';
+import { NodeDetailView, type KnowledgeNodeItem } from './KnowledgeOpsViews';
+import type { KnowledgeSourceKind } from './pivotModel';
+import { isSourceKind } from './sourceKinds';
+
+const pageStyle = { padding: '24px 16px', maxWidth: 1320, margin: '0 auto' } as const;
+
+export function NodeDetailPage() {
+  const { basePath } = useKnowledgeShell();
+  const { id } = useParams<{ id: string }>();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const { workspaceId } = useWorkspaceContext();
+  const back = knowledgeReturn(params);
+  const rawKind = params.get('kind');
+  const kind: KnowledgeSourceKind = isSourceKind(rawKind) ? rawKind : 'document';
+  const scopeId = params.get('scopeId') || undefined;
+  const boardCtx: BoardContext = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
+
+  const [revision, setRevision] = useState(0);
+  const [node, setNode] = useState<KnowledgeNodeItem | null>(null);
+  const [meta, setMeta] = useState<ViewMeta | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadNode = useCallback(() => {
+    if (!id) return;
+    setNode(null);
+    setMeta(null);
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    knowledgeApi
+      .getNodeDetail(id, kind, scopeId)
+      .then((res) => {
+        if (cancelled) return;
+        setNode(res.data);
+        setMeta(res.meta);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(String(e?.message ?? e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, id, kind, scopeId]);
+
+  useEffect(() => loadNode(), [loadNode, revision]);
+
+  const handleTogglePin = async (nextPinned: boolean) => {
+    if (!node) return;
+    try {
+      await knowledgeApi.setDocumentPin(node.id, nextPinned);
+      setNode({ ...node, pinned: nextPinned });
+    } catch (e: any) {
+      setError(String(e?.message ?? e));
+    }
+  };
+
+  return (
+    <div style={pageStyle}>
+      <KnowledgeNavBar />
+      <div style={{ marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <Link to={back?.to ?? (kind === 'document' ? `${basePath}/documents` : `${basePath}/storylines`)} style={{ fontSize: 13, color: 'var(--kb-ink-2, #4b5563)', textDecoration: 'none' }}>
+          ← 返回{back?.label ?? (kind === 'document' ? '文档节点' : '故事线')}
+        </Link>
+        <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes/:id', '/api/v1/knowledge/nodes/:id/evidence']} compact />
+      </div>
+
+      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>暂时无法读取这条记录。<button type="button" onClick={() => setRevision(n => n + 1)}>重试</button></div>}
+      {loading && !node && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {node && (
+          <NodeDetailView
+            node={node}
+            onTogglePin={node.kind === 'document' ? handleTogglePin : undefined}
+            onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}${scopeId ? "?scopeId=" + encodeURIComponent(scopeId) : ""}`)}
+          />
+        )}
+        {id && node && (
+          <KbNodeEvidenceSection
+            ctx={boardCtx}
+            nodeId={id}
+            kind={kind}
+            onMembershipChanged={() => setRevision(n => n + 1)}
+          />
+        )}
+        {id && node && kind === 'discussion' && (
+          <KbDiscussionDeepDive ctx={boardCtx} id={id} />
+        )}
+      </div>
+    </div>
+  );
+}

@@ -76,16 +76,14 @@ describe('diagnosticTiles', () => {
 });
 
 describe('overviewHeadline', () => {
-  it('优先说出待你处理的事：强候选、脏归属、疑似分裂', () => {
-    const h = overviewHeadline(graph([line('a'), line('b')]));
-    expect(h).toContain('2 条故事线');
-    expect(h).toContain('2 条强候选');
-    expect(h).toContain('4 条需要清理');
+  it('展示故事线总量和活跃数，不累加可能重叠的诊断标记', () => {
+    const h = overviewHeadline(graph([line('a'), line('b'), line('old', { status: 'archived' })]));
+    expect(h).toBe('3 条故事线 · 2 条活跃 · 1 条已归档');
   });
-  it('没有待办时给出平稳结论；没有数据时给出空状态', () => {
+  it('没有归档时省略归档，空数据不补全统计', () => {
     const g = graph([line('a')]);
     g.diagnostics = { new: 0, active: 1, stable: 0, dirty: 0, split_review: 0, anchor_candidate: 0, archived: 0, okr_candidate: 0 };
-    expect(overviewHeadline(g)).toContain('没有待你处理');
+    expect(overviewHeadline(g)).toBe('1 条故事线 · 1 条活跃');
     expect(overviewHeadline(null)).toBe('知识库还没有可展示的故事线');
   });
 });

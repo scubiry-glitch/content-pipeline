@@ -19,6 +19,8 @@ const dimensions: Record<string, string> = {
   storyline: '故事线',
   nodeType: '来源类型',
   signalTier: '信号等级',
+  signalType: '信号类型',
+  lineStatus: '线状态',
   month: '月份',
   quarter: '季度',
   people: '人物轴',

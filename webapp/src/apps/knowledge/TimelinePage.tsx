@@ -1,3 +1,5 @@
+import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
+import { useLocation } from 'react-router-dom';
 // webapp/src/apps/knowledge/TimelinePage.tsx
 // App 2 · 知识时间轴（泳道 × 真实时间 × 因果箭头 + 因果时间链 + 讨论时间链 + 自动规则）（ADR-006 A3.5）
 import { useEffect, useMemo, useState } from 'react';
@@ -21,6 +23,7 @@ export function TimelinePage() {
   const { basePath } = useKnowledgeShell();
   const { workspaceId } = useWorkspaceContext();
   const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const rawMode = params.get('mode');
   const mode: TimelineMode =
@@ -31,7 +34,13 @@ export function TimelinePage() {
   const scopeId = params.get('scopeId') || undefined;
   const selectedChainId = params.get('chain');
   const selectedRuleId = params.get('rule') ?? '';
-  const [query, setQuery] = useState(params.get('q') ?? '');
+  const query = params.get('q') ?? '';
+  const setQuery = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set('q', value);
+    else next.delete('q');
+    setParams(next, { replace: true });
+  };
 
   const storyCtx: StoryContext = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
 
@@ -42,10 +51,11 @@ export function TimelinePage() {
 
   useEffect(() => {
     let cancelled = false;
+    setData(null);
     setLoading(true);
     setError(null);
     knowledgeApi
-      .getTimeline({ source: source || undefined })
+      .getTimeline({ source: source || undefined, scopeId })
       .then((res) => {
         if (cancelled) return;
         setData(res.data);
@@ -60,7 +70,7 @@ export function TimelinePage() {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, source]);
+  }, [workspaceId, source, scopeId]);
 
   const layout = useMemo(() => (data ? buildTimelineLayout(data, { query, source }) : null), [data, query, source]);
   const chains = useMemo(() => (data ? extractTimeChains(data) : []), [data]);
@@ -170,8 +180,8 @@ export function TimelinePage() {
               chains={chains}
               undated={data.undated}
               mode={mode}
-              onOpenLane={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
-              onOpenNode={(kind, id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}`)}
+              onOpenLane={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}${scopeId ? "?scopeId=" + encodeURIComponent(scopeId) : ""}`)}
+              onOpenNode={(kind, id) => navigate(withKnowledgeReturn(`${basePath}/nodes/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}${scopeId ? '&scopeId=' + encodeURIComponent(scopeId) : ''}`, location.pathname + location.search))}
             />
           )}
         </>

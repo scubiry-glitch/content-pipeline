@@ -1,0 +1,243 @@
+import React from 'react';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { act, create } from 'react-test-renderer';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { StorylineDeepLinkRedirect, StorylineWorkspace } from '../src/apps/knowledge/StorylineWorkspace';
+import { KnowledgeShell } from '../src/apps/knowledge/KnowledgeShell';
+import { KbNodeEvidenceSection } from '../src/apps/knowledge/KbNodeEvidencePanel';
+
+vi.mock('../src/components/WorkspacePill', () => ({ WorkspacePill: () => null }));
+vi.mock('../src/shared/workspaceContext', () => ({ useWorkspaceContext: () => ({ workspaceId }) }));
+vi.mock('../src/apps/knowledge/CausalSpine', () => ({
+  CausalSpine: ({ detail }: { detail: { label: string } }) => <div>脉络 · {detail.label}</div>,
+}));
+
+let root: ReturnType<typeof create>;
+let url: URL;
+let back: () => void;
+let narrow = false;
+let workspaceId = 'w';
+let calls: URL[];
+const cards = [
+  { key: 'a', label: '北区开业', subjectNames: ['北区'], topicLabel: '门店', memberCount: 12 },
+  { key: 'b', label: '产品评审', subjectNames: ['工作室'], topicLabel: '设计', memberCount: 5 },
+].map((row) => ({ ...row, status: 'active', signal: { tier: 'high', score5: 4 }, content: { qualified: true } }));
+const member = { id: 'node 1', kind: 'meeting_signal', title: '测试会议决议', at: '2026-01-01' };
+
+function Location() {
+  const location = useLocation(), navigate = useNavigate();
+  url = new URL(location.pathname + location.search, 'http://local');
+  back = () => navigate(-1);
+  return null;
+}
+
+async function render(path: string) {
+  await act(async () => {
+    root = create(
+      <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Location />
+        <Routes>
+          <Route path="/kb" element={<KnowledgeShell />}>
+            <Route index element={<p>知识库</p>} />
+            <Route path="storylines" element={<StorylineWorkspace />} />
+            <Route path="storylines/:id" element={<StorylineDeepLinkRedirect />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+  });
+}
+function input() {
+  return root.root.findByProps({ 'aria-label': '全局搜索知识故事线' });
+}
+async function search(q: string) {
+  await act(async () => input().props.onChange({ target: { value: q } }));
+  await act(async () => input().parent!.props.onSubmit({ preventDefault() {} }));
+}
+const button = (label: string) => root.root.findByProps({ 'aria-label': label });
+const area = (label: string) => root.root.findAll((n) => n.props['aria-label'] === label).length;
+const links = () => root.root.findAllByType('a').map((a) => new URL(a.props.href, 'http://local'));
+const entries = () => root.root.findAllByProps({ className: 'kb-tree-row' });
+const result = () => JSON.stringify(root.toJSON());
+
+beforeEach(() => {
+  narrow = false;
+  workspaceId = 'w';
+  calls = [];
+  vi.stubGlobal('window', {
+    scrollY: 376, scrollTo: vi.fn(),
+    matchMedia: () => ({ matches: narrow, addEventListener() {}, removeEventListener() {} }),
+    addEventListener() {}, removeEventListener() {},
+  });
+  vi.stubGlobal('fetch', async (input: string) => {
+    const request = new URL(input, 'http://local');
+    calls.push(request);
+    if (request.pathname.endsWith('/evidence')) {
+      return Response.json({ data: {
+        node: { lineKeys: [] }, summary: '', points: [], lines: [], choices: [],
+        upstream: [{ id: 'm 1', label: '来源会议' }],
+        analysis: { fiveW2H: {}, consensus: [], divergence: [], tensions: [], claims: [] },
+      } });
+    }
+    if (request.pathname.endsWith('/storylines')) {
+      return Response.json({ data: { items: cards, total: cards.length } });
+    }
+    const card = cards.find((c) => request.pathname.includes('/storylines/' + c.key));
+    return Response.json({ data: { ...card, members: [member], origins: [], goal: { text: '产品交付' }, analysis: [] } });
+  });
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  vi.unstubAllGlobals();
+});
+
+it('顶栏搜索能匹配议题与主体，站内切换、清除和后退同步结果与输入框', async () => {
+  await render('/kb');
+  await search('设计');
+  expect(url.searchParams.get('line')).toBe('b');
+  expect(entries()).toHaveLength(1);
+  expect(result()).not.toContain('北区开业');
+  await search('北区');
+  expect(url.searchParams.get('line')).toBe('a');
+  await act(async () => back());
+  expect(input().props.value).toBe('设计');
+  expect(result()).toContain('产品评审');
+  await search('无匹配词');
+  expect(url.searchParams.has('line')).toBe(false);
+  expect(result()).toContain('没有匹配的故事线');
+  expect(result()).not.toContain('产品评审');
+  await act(async () => button('清除故事线搜索').props.onClick());
+  expect(entries()).toHaveLength(2);
+  expect(input().props.value).toBe('');
+});
+
+it('旧故事线深链保留筛选和项目，证据与管理链接可原路返回', async () => {
+  await render('/kb/storylines/b?scopeId=scope&source=meeting_signal&q=设计&tab=members');
+  expect(url.pathname).toBe('/kb/storylines');
+  expect(url.searchParams.get('q')).toBe('设计');
+  expect(url.searchParams.get('source')).toBe('meeting_signal');
+  expect(url.searchParams.get('line')).toBe('b');
+  expect(url.searchParams.get('tab')).toBe('evidence');
+  for (const path of ['/storylines', '/storylines/b', '/storylines/b/detail']) {
+    const request = calls.find((c) => c.pathname.endsWith(path));
+    expect(request?.searchParams.get('scopeId')).toBe('scope');
+    expect(request?.searchParams.get('source')).toBe('meeting_signal');
+  }
+  const node = links().find((u) => u.pathname === '/kb/nodes/node%201');
+  const manage = links().find((u) => u.pathname === '/kb/storylines/full/b');
+  expect(node?.searchParams.get('kind')).toBe('meeting_signal');
+  for (const link of [node, manage]) {
+    expect(link?.searchParams.get('scopeId')).toBe('scope');
+    expect(link?.searchParams.get('returnTo')).toBe(url.pathname + url.search);
+  }
+  await search('北区');
+  expect(url.searchParams.get('scopeId')).toBe('scope');
+  expect(url.searchParams.get('line')).toBe('a');
+});
+
+it('窄屏初始只展示索引，选中后只看详情，回索引保留搜索和范围', async () => {
+  narrow = true;
+  await render('/kb/storylines?q=工作室&scopeId=scope');
+  expect(area('故事线索引')).toBe(1);
+  expect(area('故事线详情')).toBe(0);
+  expect(entries()).toHaveLength(1);
+  await act(async () => entries()[0].props.onClick());
+  expect(url.searchParams.get('line')).toBe('b');
+  expect(area('故事线索引')).toBe(0);
+  expect(area('故事线详情')).toBe(1);
+  await act(async () => button('返回故事线索引').props.onClick());
+  expect(url.searchParams.has('line')).toBe(false);
+  expect(url.searchParams.get('scopeId')).toBe('scope');
+  expect(input().props.value).toBe('工作室');
+  expect(entries()).toHaveLength(1);
+  expect(window.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 376 }));
+});
+
+it('窄屏浏览器后退恢复原索引位置，切换搜索或工作区后不套用旧位置', async () => {
+  narrow = true;
+  await render('/kb/storylines');
+  await act(async () => entries()[0].props.onClick());
+  await act(async () => back());
+  const restored = vi.mocked(window.scrollTo);
+  expect(restored).toHaveBeenCalledWith(expect.objectContaining({ top: 376 }));
+  restored.mockClear();
+  await act(async () => entries()[0].props.onClick());
+  await search('工作室');
+  expect(restored).not.toHaveBeenCalledWith(expect.objectContaining({ top: 376 }));
+  await act(async () => entries()[0].props.onClick());
+  workspaceId = 'other';
+  await act(async () => button('返回故事线索引').props.onClick());
+  expect(restored).not.toHaveBeenCalledWith(expect.objectContaining({ top: 376 }));
+});
+
+it.each(['meeting_question', 'meeting_signal', 'document', 'discussion'] as const)(
+  '节点证据 %s 仅在真实会议来源提供回到会议的链接',
+  async (kind) => {
+    await act(async () => {
+      root = create(<MemoryRouter initialEntries={['/kb/nodes/n?kind=' + kind + '&scopeId=s']}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <KbNodeEvidenceSection ctx={{ workspaceId: 'w' }} nodeId="n" kind={kind} />
+      </MemoryRouter>);
+    });
+    const meeting = links().find((l) => l.pathname === '/meeting/m%201/a');
+    expect(Boolean(meeting)).toBe(kind.startsWith('meeting_'));
+    if (meeting) expect(meeting.searchParams.get('returnTo')).toBe('/kb/nodes/n?kind=' + kind + '&scopeId=s');
+  },
+);
+
+it('切换分析、泳道和证据使用同一条线，刷新或后退时显示匹配的视图', async () => {
+  await render('/kb/storylines?line=b&tab=obsolete');
+  const view = (label: string) => root.root.findByProps({ 'aria-label': '故事线视图' })
+    .findAllByType('button').find((b) => String(b.children[0]).startsWith(label))!;
+  expect(view('脉络').props['aria-pressed']).toBe(true);
+  await act(async () => view('分析').props.onClick());
+  expect(url.searchParams.get('tab')).toBe('analysis');
+  await act(async () => view('泳道').props.onClick());
+  expect(url.searchParams.get('view')).toBe('lanes');
+  expect(url.searchParams.get('line')).toBe('b');
+  expect(area('泳道维度')).toBe(1);
+  await act(async () => view('证据').props.onClick());
+  expect(url.searchParams.get('tab')).toBe('evidence');
+  expect(url.searchParams.has('view')).toBe(false);
+  await act(async () => back());
+  expect(view('泳道').props['aria-pressed']).toBe(true);
+  expect(calls.filter((u) => u.pathname.endsWith('/storylines/b/detail'))).toHaveLength(1);
+});
+
+it('未找到的原始链接不误开其他故事线，用户可以重新选择', async () => {
+  await render('/kb/storylines?line=missing');
+  expect(result()).toContain('找不到所选故事线');
+  expect(area('故事线详情')).toBe(0);
+  await act(async () => entries()[0].props.onClick());
+  expect(url.searchParams.get('line')).toBe('a');
+  expect(area('故事线详情')).toBe(1);
+});
+
+it('刷新失败时说明加载失败，选择重试后显示真实结果', async () => {
+  const original = globalThis.fetch;
+  vi.stubGlobal('fetch', vi.fn(original).mockRejectedValueOnce(new Error('offline')));
+  await render('/kb/storylines');
+  expect(result()).toContain('故事线加载失败');
+  expect(result()).not.toContain('暂无故事线');
+  await act(async () => root.root.findByProps({ role: 'alert' }).findByType('button').props.onClick());
+  expect(entries()).toHaveLength(2);
+});
+
+it('管理页的综述缺少统计时仅提示本卡片失败，可单独重读', async () => {
+  const { KbStorylineSummaryCard } = await import('../src/apps/knowledge/KbStorylineEnhancements');
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ data: { label: '旧数据' } }))
+    .mockResolvedValueOnce(Response.json({ data: {
+      coverage: { members: 4, available: 3, sampled: 2, sampledMembers: 1 },
+      status: 'evidence', sections: { judgments: [], conclusions: [], facts: [], fiveW2H: [], checks: [] },
+      goal: { confirmed: false }, synthesis: null,
+    } }));
+  vi.stubGlobal('fetch', fetch);
+  await act(async () => {
+    root = create(<MemoryRouter><KbStorylineSummaryCard ctx={{ workspaceId }} lineKey="a" basePath="/kb" /></MemoryRouter>);
+  });
+  expect(result()).toContain('暂时无法读取综述');
+  await act(async () => root.root.findAllByType('button').find(b => b.children.includes('重试'))!.props.onClick());
+  expect(result()).not.toContain('暂时无法读取综述');
+  expect(result()).toContain('份证据');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

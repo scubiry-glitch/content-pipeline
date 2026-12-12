@@ -2,12 +2,15 @@ import { ArchiveOverview } from './ArchiveOverview';
 // GenerationCenter — 生成中心
 // 原型来源：/tmp/mn-proto/axis-regenerate.jsx GenerationCenter
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import useSWR from 'swr';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon, Chip, MonoMeta, SectionLabel, MockBadge } from './_atoms';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useForceMock } from './_mockToggle';
+import { ScopeSelection } from './AxisScopeControls';
+import { GenerationVersions } from './GenerationVersions';
+import { meetingDetailLink } from '../../shared/appLinks';
 import { useMeetingScope } from './_scopeContext';
 
 // ── Mock data ────────────────────────────────────────────────────────────────
@@ -180,13 +183,6 @@ const MOCK_RUNS: MockRun[] = [
   },
 ];
 
-const MOCK_VERSIONS = [
-  { v: 'v14', axis: 'people · 承诺兑现', when: '今天 08:03', preset: 'standard', scope: 'library', diff: '+3 verified · -1 failed · 1 new at-risk' },
-  { v: 'v13', axis: 'people · 承诺兑现', when: '昨天 07:45', preset: 'standard', scope: 'library', diff: '+2 verified · 0 failed' },
-  { v: 'v12', axis: 'people · 承诺兑现', when: '3 天前',     preset: 'lite',     scope: 'library', diff: '+1 verified · 1 failed' },
-  { v: 'v11', axis: 'people · 承诺兑现', when: '1 周前',     preset: 'standard', scope: 'library', diff: '初次全量' },
-];
-
 const MOCK_SCHEDULES = [
   // R3-B · 用 DAG 词汇刷新文案：体现 L1 体征 + L2 聚合 的两层调度
   { id: 's1', name: '每次会议上传后',       target: 'meeting · L1 体征(meta+tension) → L2 三轴(people/projects/knowledge) · standard', next: 'auto · DAG trigger', on: true  },
@@ -236,8 +232,8 @@ function mapApiRun(it: Record<string, unknown>): MockRun {
     scope: scopeKindResolved,
     scopeLabel: String(it.scopeLabel ?? scopeIdResolved ?? ''),
     started: String(it.startedAt ?? it.started ?? ''),
-    eta: String(it.eta ?? (it.state === 'done' ? '已完成' : '')),
-    pct: Number(it.progress ?? it.pct ?? 0),
+    eta: String(it.errorMessage ?? it.eta ?? ''),
+    pct: Number(it.progressPct ?? it.progress ?? it.pct ?? 0),
     triggeredBy: String(it.triggeredBy ?? ''),
     cost: costStr,
     version: (it.version as string | undefined),
@@ -255,11 +251,12 @@ function mapApiRun(it: Record<string, unknown>): MockRun {
   };
 }
 
-function QueueView() {
+function QueueView({ runId }: { runId: string | null }) {
   const navigate = useNavigate();
   const forceMock = useForceMock();
   const [runs, setRuns] = useState<MockRun[]>([]);
-  const [isMock, setIsMock] = useState(true);
+  const [status, setStatus] = useState<'loading' | 'error' | 'ready'>('loading');
+  const isMock = forceMock;
   /** 模块筛选: '' = 全部 / 'mn' = 会议分析 / 'ceo' = CEO */
   const [moduleFilter, setModuleFilter] = useState<string>('');
   /** 轴筛选: '' = 全部 / 具体 axis key */
@@ -269,29 +266,44 @@ function QueueView() {
   /** F5 · meetingId → title 反查表，让 meeting-scope 的 row 显示真名 */
   const [meetingTitles, setMeetingTitles] = useState<Record<string, string>>({});
   /** scopeId → name 反查表（project/topic/client scope） */
-  const [scopeTitles, setScopeTitles] = useState<Record<string, string>>({});
+  const directory = useMeetingScope();
+  const scopeTitles = Object.fromEntries(directory.kinds.flatMap(group => group.instances.map(item => [item.id, item.label])));
   /** R5 · 粒度 1：展开哪一行查看 per-sub_dim 计数；null 全部折叠 */
-  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
-
-  const refetch = () => {
-    if (forceMock) { setRuns(MOCK_RUNS); setIsMock(true); return; }
-    meetingNotesApi.listRuns({
-      limit: 50,
-      module: moduleFilter || undefined,
-      axis: axisFilter || undefined,
-    })
-      .then((r) => {
-        setRuns((r?.items ?? []).map(mapApiRun));
-        setIsMock(false);
-      })
-      .catch(() => {});
+  const [expandedRunId, setExpandedRunId] = useState<string | null>(runId);
+  const request = useRef(0);
+  const refetch = async () => {
+    const token = ++request.current;
+    try {
+      let items: MockRun[];
+      if (forceMock) items = MOCK_RUNS.filter(row => !runId || row.id === runId);
+      else if (runId) {
+        if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(runId)) throw new Error('无效任务编号');
+        const run = await meetingNotesApi.getRun(runId);
+        if (run?.id !== runId) throw new Error('任务不存在');
+        items = [mapApiRun(run)];
+      } else {
+        const result = await meetingNotesApi.listRuns({ limit: 50, module: moduleFilter || undefined, axis: axisFilter || undefined });
+        items = result.items.map(mapApiRun);
+      }
+      if (token !== request.current) return;
+      setRuns(items);
+      setStatus('ready');
+    } catch {
+      if (token === request.current) { setRuns([]); setStatus('error'); }
+    }
   };
   useEffect(() => {
-    refetch();
-    if (forceMock) return;
-    const t = setInterval(refetch, 5000);
-    return () => clearInterval(t);
-  }, [forceMock, moduleFilter, axisFilter]);
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      await refetch();
+      if (active && !forceMock) timer = setTimeout(poll, 5000);
+    }
+    setStatus('loading');
+    setRuns([]);
+    void poll();
+    return () => { active = false; request.current++; clearTimeout(timer); };
+  }, [forceMock, moduleFilter, axisFilter, runId]);
 
   // 拉一次 meetings 列表做 id→title 反查；100 条够用
   useEffect(() => {
@@ -309,33 +321,18 @@ function QueueView() {
     return () => { cancelled = true; };
   }, [forceMock]);
 
-  // 拉 scopes 做 id→name 反查（project / topic / client）
-  useEffect(() => {
-    if (forceMock) return;
-    let cancelled = false;
-    meetingNotesApi.listScopes()
-      .then((r: any) => {
-        if (cancelled) return;
-        const items: any[] = Array.isArray(r) ? r : (r?.items ?? []);
-        const map: Record<string, string> = {};
-        for (const s of items) if (s?.id) map[s.id] = s.name || s.slug || s.id.slice(0, 8);
-        setScopeTitles(map);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [forceMock]);
-
-  // F5 · counts 修：后端 state 是 'succeeded' / 'cancelled'，之前 filter 'done'
-  // 永远 0；'cancelled' 也没进任何统计。改成 succeeded + 兼容老 mock 'done'。
+  const visible = runs.filter(run => !stageFilter || (stageFilter === 'null' ? !run.stage : run.stage === stageFilter));
   const counts = {
-    running: runs.filter((r) => r.state === 'running').length,
-    queued:  runs.filter((r) => r.state === 'queued').length,
-    done:    runs.filter((r) => r.state === 'succeeded' || r.state === 'done').length,
-    failed:  runs.filter((r) => r.state === 'failed' || r.state === 'cancelled').length,
+    running: visible.filter((r) => r.state === 'running').length,
+    queued:  visible.filter((r) => r.state === 'queued').length,
+    done:    visible.filter((r) => r.state === 'succeeded' || r.state === 'done').length,
+    failed:  visible.filter((r) => r.state === 'failed' || r.state === 'cancelled').length,
   };
 
   async function handleRowAction(r: MockRun) {
+    if (forceMock) return;
     if (r.state === 'queued' || r.state === 'running') {
+      if (!window.confirm('确定取消这个生成任务？')) return;
       try { await meetingNotesApi.cancelRun(r.id); refetch(); }
       catch { alert('取消失败 · 后端无响应'); }
       return;
@@ -344,7 +341,7 @@ function QueueView() {
       try {
         // 后端 router L605 校验 allowedKinds 全小写 ['library','project','client','topic','meeting']
         await meetingNotesApi.enqueueRun({
-          scope: { kind: r.scope.toLowerCase(), id: r.staged ? r.scopeId : undefined },
+          scope: { kind: r.scope.toLowerCase(), id: r.scopeId },
           axis: r.axis,
           subDims: r.subs,
           preset: r.preset,
@@ -354,24 +351,28 @@ function QueueView() {
       } catch { alert('重试失败'); }
       return;
     }
-    // done → jump to versions
-    navigate(`/meeting/generation-center?tab=versions&axis=${r.axis}`);
+    if (r.scope === 'meeting' && r.scopeId) navigate(meetingDetailLink(r.scopeId));
+    else navigate('/meeting/generation-center?' + new URLSearchParams({ tab: 'versions', axis: r.axis, scopeId: r.scopeId ?? '' }));
   }
 
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
         {isMock && <MockBadge />}
-        <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>每 5 秒轮询 · listRuns</span>
+        {runId && <Link style={{ color: 'var(--teal)' }} to="/meeting/generation-center?tab=queue">返回全部任务</Link>}
+        {!isMock && <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{runId ? '任务详情' : '当前工作区 · 最近 50 条任务'} · 每 5 秒刷新</span>}
       </div>
+      {status === 'loading' && <p role="status">正在读取任务…</p>}
+      {status === 'error' && <p role="alert">{runId ? '无法读取此任务，请检查工作区和任务编号。' : '队列读取失败。'} <button onClick={refetch}>重试</button></p>}
+      {!runId && status === 'ready' && (
       <div className="gc-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10, marginBottom: 18 }}>
         {[
-          { l: 'running',                 v: String(counts.running),  c: 'var(--teal)' },
-          { l: 'queued',                  v: String(counts.queued),   c: 'var(--amber)' },
+          { l: '运行中',                 v: String(counts.running),  c: 'var(--teal)' },
+          { l: '排队中',                  v: String(counts.queued),   c: 'var(--amber)' },
           // F5 · 'done · 24h' / 'failed · 24h' 标签虚假声称按 24h 窗口（实际是
           // 最近 50 条 listRuns），改为不带时间限定的口径
-          { l: 'succeeded',               v: String(counts.done),     c: 'var(--accent)' },
-          { l: 'failed / cancelled',      v: String(counts.failed),   c: 'oklch(0.55 0.16 25)' },
+          { l: '已完成',               v: String(counts.done),     c: 'var(--accent)' },
+          { l: '失败或取消',      v: String(counts.failed),   c: 'oklch(0.55 0.16 25)' },
         ].map(s => (
           <div key={s.l} style={{
             padding: '14px 16px', background: 'var(--paper-2)', border: '1px solid var(--line-2)',
@@ -383,15 +384,16 @@ function QueueView() {
         ))}
       </div>
 
-      <div className="gc-filterbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-        <SectionLabel>所有任务 · 近 48 小时</SectionLabel>
+      )}
+      {!runId && <div className="gc-filterbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+        <SectionLabel>任务列表</SectionLabel>
         <div className="gc-filters" style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 11.5 }}>
           {/* 模块筛选：mn 会议分析 / ceo / 全部 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ color: 'var(--ink-3)' }}>模块</span>
             <select
               value={moduleFilter}
-              onChange={(e) => { setModuleFilter(e.target.value); setAxisFilter(''); }}
+              onChange={(e) => { setModuleFilter(e.target.value); setAxisFilter(''); setStageFilter(''); }}
               style={{
                 border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 4,
                 padding: '4px 8px', fontSize: 11.5, fontFamily: 'var(--sans)', cursor: 'pointer',
@@ -431,7 +433,7 @@ function QueueView() {
           {/* R3-B · stage filter — DAG L1/L2 (仅 mn 模块有意义) */}
           {moduleFilter !== 'ceo' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ color: 'var(--ink-3)' }}>stage</span>
+              <span style={{ color: 'var(--ink-3)' }}>阶段</span>
               <select
                 value={stageFilter}
                 onChange={(e) => setStageFilter(e.target.value)}
@@ -448,13 +450,10 @@ function QueueView() {
             </div>
           )}
         </div>
-      </div>
-      <div style={{ marginTop: 10, border: '1px solid var(--line-2)', borderRadius: 8, overflow: 'hidden', background: 'var(--paper-2)' }}>
-        {runs.filter((r) => {
-          if (!stageFilter) return true;
-          if (stageFilter === 'null') return !r.stage;
-          return r.stage === stageFilter;
-        }).map((r, i) => {
+      </div>}
+      {status === 'ready' && !visible.length && <p role="status">暂无符合条件的任务。</p>}
+      <div style={{ marginTop: 10, border: visible.length ? '1px solid var(--line-2)' : 0, borderRadius: 8, overflow: 'hidden', background: 'var(--paper-2)' }}>
+        {visible.map((r, i) => {
           // F5 · 'succeeded' 跟 'done' 同色（绿）；'cancelled' 跟 'failed' 同色（红）
           const color = r.state === 'running'
             ? 'var(--teal)'
@@ -476,15 +475,14 @@ function QueueView() {
             <div key={r.id}>
             <div className="gc-run-row" style={{
               padding: '14px 18px', display: 'grid',
-              gridTemplateColumns: '90px 1fr 180px 160px 180px 60px',
+              gridTemplateColumns: '80px minmax(0, 1.4fr) 1fr 1fr 1fr 64px', overflowWrap: 'anywhere',
               gap: 14, alignItems: 'center',
               borderTop: i === 0 ? 'none' : '1px solid var(--line-2)',
               background: r.state === 'running' ? 'var(--teal-soft)' : 'transparent',
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ width: 7, height: 7, borderRadius: 99, background: color }} />
-                <style>{`@keyframes blink{50%{opacity:.3}}`}</style>
-                <MonoMeta>{r.state}</MonoMeta>
+                <MonoMeta>{{ running: '运行中', queued: '排队中', succeeded: '已完成', done: '已完成', failed: '失败', cancelled: '已取消' }[r.state] ?? r.state}</MonoMeta>
               </div>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -510,7 +508,9 @@ function QueueView() {
                   </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, fontSize: 11, color: 'var(--ink-3)' }}>
-                  <MonoMeta>{r.id}</MonoMeta>
+                  {isMock || runId ? <MonoMeta>{r.id}</MonoMeta> : (
+                    <Link title={r.id} to={'/meeting/generation-center?run=' + encodeURIComponent(r.id)} style={{ color: 'var(--teal)' }}>{r.id.slice(0, 8)}</Link>
+                  )}
                   <span>·</span>
                   <span>{r.triggeredBy}</span>
                   {r.dependsOn && r.dependsOn.length > 0 && (
@@ -561,23 +561,13 @@ function QueueView() {
                 )}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <button onClick={() => handleRowAction(r)} style={{
+                {!isMock && r.state !== 'cancelled' && r.module !== 'ceo' && (r.scopeId || r.scope === 'library') &&
+                  <button onClick={() => handleRowAction(r)} style={{
                   border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 4,
                   padding: '5px 9px', fontSize: 11, cursor: 'pointer', color: 'var(--ink-2)',
                 }}>
-                  {r.state === 'running' ? '暂停' : r.state === 'failed' ? '重试' : r.state === 'queued' ? '取消' : '查看'}
-                </button>
-                {(r.state === 'running' || r.state === 'queued') && (
-                  <button
-                    onClick={() => navigate(`/meeting/new?runId=${r.id}`)}
-                    title="跳转到实时进度页"
-                    style={{
-                      border: '1px solid var(--line)', background: 'transparent', borderRadius: 4,
-                      padding: '4px 9px', fontSize: 10, cursor: 'pointer', color: 'var(--ink-3)',
-                      fontFamily: 'var(--mono)', letterSpacing: 0.2,
-                    }}
-                  >进度 →</button>
-                )}
+                  {r.state === 'failed' ? '重试' : r.state === 'queued' || r.state === 'running' ? '取消' : '查看'}
+                </button>}
                 {/* R5 · 粒度 1：展开看 per-sub_dim 计数 */}
                 <button
                   onClick={() => setExpandedRunId(isExpanded ? null : r.id)}
@@ -679,7 +669,7 @@ function QueueView() {
                 )}
                 {subDimEntries.length === 0 ? (
                   <div style={{ fontSize: 11.5, color: 'var(--ink-3)', fontFamily: 'var(--mono)' }}>
-                    {r.subs.length > 0 ? '运行中 · 完成后可看 sub_dim 统计' : '暂无 sub_dim 详情'}
+                    {r.state === 'running' || r.state === 'queued' ? '任务完成后可查看维度统计。' : '暂无维度统计。'}
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -693,11 +683,11 @@ function QueueView() {
                       let hrefHint = '';
                       if (primaryTab) {
                         const ax = primaryTab.axis;
-                        if (ax === 'people' || ax === 'projects' || ax === 'knowledge' || ax === 'meta') {
+                        if (ax === 'people' || ax === 'projects' || ax === 'knowledge') {
                           // 通过 axisRegistry tab id 查 — primaryTab.tabLabel 是中文 label，需要 tab id
                           // 简化：拼一个查询参数 tab=<tabLabel> 不够稳；这里用 axis 路由 + 让用户在 axis 页里
                           // 自己点对应 tab。改进版可加 tab id 反向表，本次先到 axis 一级。
-                          href = `/meeting/axes/${ax}`;
+                          href = '/meeting/axes/' + ax + '?scopeId=' + encodeURIComponent(r.scope === 'meeting' ? '' : r.scopeId ?? '');
                           hrefHint = `${AXIS_SHORT_LABEL[ax] ?? ax} · ${primaryTab.tabLabel}`;
                         } else if ((ax === 'a' || ax === 'b' || ax === 'c') && r.triggerMeetingId) {
                           href = `/meeting/${r.triggerMeetingId}/${ax}`;
@@ -752,242 +742,6 @@ function QueueView() {
             </div>
           );
         })}
-      </div>
-    </div>
-  );
-}
-
-interface MockVersion { v: string; axis: string; when: string; preset: string; scope: string; diff: string; }
-
-function mapApiVersion(it: Record<string, unknown>): MockVersion {
-  return {
-    v: String(it.version ?? it.v ?? it.id ?? ''),
-    axis: String(it.axis ?? ''),
-    when: String(it.createdAt ?? it.when ?? ''),
-    preset: String(it.preset ?? ''),
-    scope: String((it.scopeKind as string | undefined) ?? it.scope ?? ''),
-    diff: String(it.diffSummary ?? it.diff ?? ''),
-  };
-}
-
-interface DiffRow { k: string; a: string; b: string; d: string; }
-
-const MOCK_DIFF_ROWS: DiffRow[] = [
-  { k: '承诺 · 已兑现',      a: '14',             b: '11',    d: '+3' },
-  { k: '承诺 · 已违约',      a: '2',              b: '3',     d: '-1' },
-  { k: '承诺 · 风险',        a: '5',              b: '4',     d: '+1' },
-  { k: '新增 at-risk 人物',  a: 'Wei Tan (0.56)', b: '—',     d: 'new' },
-  { k: '整体置信度',         a: '0.72',           b: '0.69',  d: '+0.03' },
-];
-
-function structuredDiffToRows(r: { added: any[]; removed: any[]; changed: Array<{ path: string; before: unknown; after: unknown }> } | null): DiffRow[] | null {
-  if (!r) return null;
-  const rows: DiffRow[] = [];
-  for (const c of r.changed ?? []) {
-    const before = c.before == null ? '—' : typeof c.before === 'number' ? String(c.before) : JSON.stringify(c.before).slice(0, 40);
-    const after  = c.after  == null ? '—' : typeof c.after  === 'number' ? String(c.after)  : JSON.stringify(c.after).slice(0, 40);
-    let d: string;
-    if (typeof c.before === 'number' && typeof c.after === 'number') {
-      const delta = c.after - c.before;
-      d = delta > 0 ? `+${delta.toFixed(2)}` : `${delta.toFixed(2)}`;
-    } else {
-      d = '~';
-    }
-    rows.push({ k: c.path, a: after, b: before, d });
-  }
-  for (const it of r.added ?? []) {
-    const label = typeof it === 'string' ? it : (it?.path ?? JSON.stringify(it).slice(0, 40));
-    rows.push({ k: label, a: '(new)', b: '—', d: 'new' });
-  }
-  for (const it of r.removed ?? []) {
-    const label = typeof it === 'string' ? it : (it?.path ?? JSON.stringify(it).slice(0, 40));
-    rows.push({ k: label, a: '—', b: '(removed)', d: '-' });
-  }
-  return rows;
-}
-
-function VersionsView() {
-  const [searchParams] = useSearchParams();
-  const axisParam = searchParams.get('axis') ?? 'people';
-  const forceMock = useForceMock();
-  const meetingScope = useMeetingScope();
-  // F5：同 4 轴页面 / AxisRegeneratePanel 同源 — kindId='all' 时按 library 查；
-  // 其它（项目/客户/主题）按当前 scope.kind + effectiveScopeId 查。
-  // 这样 sh-ai-2026 项目下写入的 vN 在这里也能列出来。
-  const scopeKindForApi = meetingScope.kindId === 'all' ? 'library' : meetingScope.kindId;
-  const scopeIdForApi = meetingScope.kindId === 'all' ? undefined : meetingScope.effectiveScopeId;
-  const [versions, setVersions] = useState<MockVersion[]>([]);
-  const [isMock, setIsMock] = useState(true);
-  const [sel, setSel] = useState<string[]>(['v14', 'v13']);
-  const [diffRows, setDiffRows] = useState<DiffRow[]>(MOCK_DIFF_ROWS);
-  const [diffIsMock, setDiffIsMock] = useState(true);
-
-  useEffect(() => {
-    if (forceMock) { setVersions(MOCK_VERSIONS); setIsMock(true); return; }
-    let cancelled = false;
-    meetingNotesApi.listVersions(scopeKindForApi, axisParam, scopeIdForApi)
-      .then((r) => {
-        if (cancelled) return;
-        const mapped = (r?.items ?? []).map(mapApiVersion);
-        setVersions(mapped);
-        setIsMock(false);
-        if (mapped.length >= 2) setSel([mapped[0].v, mapped[1].v]);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [axisParam, scopeKindForApi, scopeIdForApi, forceMock]);
-
-  // Phase 15.5 · 结构化 diff 适配 · 先试 ?structured=1，失败或 shape 不合则回落 mock 对比表
-  useEffect(() => {
-    if (forceMock) { setDiffRows(MOCK_DIFF_ROWS); setDiffIsMock(true); return; }
-    if (sel.length !== 2) return;
-    let cancelled = false;
-    meetingNotesApi.diffVersionsStructured(sel[0], sel[1])
-      .then((r) => {
-        if (cancelled) return;
-        const rows = structuredDiffToRows(r);
-        if (rows && rows.length > 0) {
-          setDiffRows(rows);
-          setDiffIsMock(false);
-        }
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [sel, forceMock]);
-  const navigate = useNavigate();
-  return (
-    <div className="gc-stack" style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 22 }}>
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-          <SectionLabel>版本列表</SectionLabel>
-          <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>勾选 2 个对比</span>
-        </div>
-        {/* F5 · scope + axis 选择条 —— 没有这个的话用户只能看到 ?axis=people 默认轴 */}
-        <div style={{ marginBottom: 10, fontSize: 11, color: 'var(--ink-3)' }}>
-          scope=<b style={{ color: 'var(--ink-2)' }}>{scopeKindForApi}</b>
-          {scopeIdForApi && <> · id=<code style={{ fontFamily: 'var(--mono)' }}>{scopeIdForApi.slice(0, 8)}…</code></>}
-          {' · '}{meetingScope.label}
-        </div>
-        <div style={{ display: 'flex', gap: 4, marginBottom: 12, flexWrap: 'wrap' }}>
-          {(['people', 'projects', 'knowledge', 'meta'] as const).map((ax) => {
-            const active = ax === axisParam;
-            return (
-              <button
-                key={ax}
-                onClick={() => navigate(`/meeting/generation-center?tab=versions&axis=${ax}`)}
-                style={{
-                  border: '1px solid var(--line)', borderRadius: 4, padding: '4px 10px',
-                  fontSize: 11, fontFamily: 'var(--mono)',
-                  background: active ? 'var(--ink)' : 'var(--paper)',
-                  color: active ? 'var(--paper)' : 'var(--ink-2)',
-                  fontWeight: active ? 600 : 500, cursor: 'pointer',
-                }}
-              >
-                {ax}
-              </button>
-            );
-          })}
-        </div>
-        {versions.length === 0 && !isMock && (
-          <div style={{
-            padding: '14px 12px', background: 'var(--paper-2)',
-            border: '1px dashed var(--line)', borderRadius: 5,
-            fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.6,
-          }}>
-            当前 scope × axis 暂无快照。
-            {meetingScope.kindId === 'all' && (
-              <>
-                {' '}试试切到具体项目（ScopePill），或直接到{' '}
-                <a
-                  onClick={() => navigate('/meeting/axes/knowledge')}
-                  style={{ color: 'var(--accent)', cursor: 'pointer' }}
-                >
-                  /meeting/axes/{axisParam}
-                </a>
-                {' '}点 📚 版本。
-              </>
-            )}
-          </div>
-        )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {versions.map(v => {
-            const on = sel.includes(v.v);
-            return (
-              <button key={v.v} onClick={() => {
-                setSel(prev => prev.includes(v.v) ? prev.filter(x => x !== v.v) : (prev.length >= 2 ? [prev[1], v.v] : [...prev, v.v]));
-              }} style={{
-                border: 0, textAlign: 'left', cursor: 'pointer', padding: '12px 14px', borderRadius: 6,
-                background: on ? 'var(--accent-soft)' : 'var(--paper-2)',
-                boxShadow: on ? 'inset 0 0 0 1px var(--accent)' : 'inset 0 0 0 1px var(--line-2)',
-                display: 'grid', gridTemplateColumns: '22px 1fr', gap: 10, alignItems: 'center',
-              }}>
-                <div style={{
-                  width: 20, height: 20, borderRadius: 4,
-                  background: on ? 'var(--accent)' : 'transparent',
-                  border: on ? '1px solid var(--accent)' : '1px solid var(--line)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--paper)',
-                }}>
-                  {on && <Icon name="check" size={11} />}
-                </div>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                    <span style={{ fontFamily: 'var(--mono)', fontSize: 13, fontWeight: 600 }}>{v.v}</span>
-                    <MonoMeta>{v.when}</MonoMeta>
-                  </div>
-                  <div style={{ fontFamily: 'var(--serif)', fontSize: 13, marginTop: 3 }}>{v.axis}</div>
-                  <div style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-3)', marginTop: 3 }}>
-                    {v.preset} · {v.scope}
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--ink-2)', marginTop: 5, lineHeight: 1.5 }}>{v.diff}</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <SectionLabel>对比 · {sel.join('  ↔  ')}</SectionLabel>
-          {diffIsMock && <MockBadge />}
-          {diffIsMock && <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>structured diff 未上线（Phase 15.5）</span>}
-        </div>
-        <div style={{ marginTop: 10, border: '1px solid var(--line-2)', borderRadius: 8, overflow: 'hidden', background: 'var(--paper-2)' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 0, borderBottom: '1px solid var(--line-2)', background: 'var(--paper)' }}>
-            {sel.map((v, i) => (
-              <div key={v} style={{ padding: '12px 16px', borderLeft: i === 0 ? 'none' : '1px solid var(--line-2)' }}>
-                <div style={{ fontFamily: 'var(--mono)', fontSize: 13, fontWeight: 600 }}>{v}</div>
-                <div style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-3)', marginTop: 2 }}>
-                  {versions.find(x => x.v === v)?.when ?? ''}
-                </div>
-              </div>
-            ))}
-          </div>
-          {diffRows.map((row, i) => (
-            <div key={i} className="gc-diff-row" style={{
-              display: 'grid', gridTemplateColumns: '220px 1fr 1fr 80px', gap: 0, alignItems: 'center',
-              padding: '12px 16px', borderTop: '1px solid var(--line-2)',
-            }}>
-              <div style={{ fontFamily: 'var(--serif)', fontSize: 13, color: 'var(--ink-2)' }}>{row.k}</div>
-              <div style={{ fontFamily: 'var(--mono)', fontSize: 12.5, color: 'var(--ink)' }}>{row.a}</div>
-              <div style={{ fontFamily: 'var(--mono)', fontSize: 12.5, color: 'var(--ink-3)', borderLeft: '1px solid var(--line-2)', paddingLeft: 16 }}>{row.b}</div>
-              <div style={{
-                fontFamily: 'var(--mono)', fontSize: 11.5, fontWeight: 600, justifySelf: 'end',
-                padding: '2px 8px', borderRadius: 3,
-                background: row.d.startsWith('+') || row.d === 'new' ? 'var(--accent-soft)' : row.d.startsWith('-') ? 'var(--teal-soft)' : 'var(--paper)',
-                color: row.d.startsWith('+') || row.d === 'new' ? 'oklch(0.3 0.1 40)' : row.d.startsWith('-') ? 'oklch(0.3 0.08 200)' : 'var(--ink-3)',
-              }}>{row.d}</div>
-            </div>
-          ))}
-        </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-          {['回滚到 v13', '标记 v14 为基线', '导出 diff'].map(t => (
-            <button key={t} style={{
-              padding: '6px 12px', border: '1px solid var(--line)', background: 'var(--paper)',
-              color: 'var(--ink-2)', borderRadius: 4, fontSize: 11.5, cursor: 'pointer',
-            }}>{t}</button>
-          ))}
-        </div>
       </div>
     </div>
   );
@@ -1117,16 +871,17 @@ function mapApiSchedule(it: Record<string, unknown>): ScheduleRow {
 function ScheduleView() {
   const forceMock = useForceMock();
   const [rows, setRows] = useState<ScheduleRow[]>([]);
-  const [isMock, setIsMock] = useState(true);
+  const [status, setStatus] = useState<'loading' | 'error' | 'ready'>('loading');
+  const isMock = forceMock;
 
   const refetch = () => {
-    if (forceMock) { setRows(MOCK_SCHEDULES); setIsMock(true); return; }
+    if (forceMock) { setRows(MOCK_SCHEDULES); setStatus('ready'); return; }
     meetingNotesApi.listSchedules()
       .then((r) => {
         setRows((r?.items ?? []).map(mapApiSchedule));
-        setIsMock(false);
+        setStatus('ready');
       })
-      .catch(() => {});
+      .catch(() => setStatus('error'));
   };
   useEffect(() => { refetch(); }, [forceMock]);
 
@@ -1145,7 +900,7 @@ function ScheduleView() {
     const name = prompt('规则名称（示例：每周一 09:00）');
     if (!name) return;
     if (isMock) {
-      alert('当前为 mock 模式 · 后端 #20 未上线 · 不会持久化');
+      alert('演示数据，修改不会保存');
       return;
     }
     try {
@@ -1154,6 +909,8 @@ function ScheduleView() {
     } catch { alert('创建失败'); }
   }
 
+  if (status === 'loading') return <p role="status">正在读取规则…</p>;
+  if (status === 'error') return <p role="alert">规则读取失败。 <button onClick={refetch}>重试</button></p>;
   return (
     <div>
       {!isMock && <DirtyProjectsCard />}
@@ -1161,8 +918,8 @@ function ScheduleView() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <SectionLabel>定时与触发规则</SectionLabel>
           {isMock && <MockBadge />}
-          {isMock && <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>后端 cron API（#20）未上线 · 编辑不持久化</span>}
-          {!isMock && <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>listSchedules · {rows.length} 条规则</span>}
+          {isMock && <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>演示数据，修改不会保存</span>}
+          {!isMock && <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{rows.length} 条规则</span>}
         </div>
         <button
           onClick={handleCreate}
@@ -1267,19 +1024,20 @@ function WikiView() {
   const navigate = useNavigate();
   const forceMock = useForceMock();
   const [rows, setRows] = useState<WikiRow[]>([]);
-  const [isMock, setIsMock] = useState(true);
+  const [status, setStatus] = useState<'loading' | 'error' | 'ready'>('loading');
+  const isMock = forceMock;
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [batching, setBatching] = useState(false);
   const [lastEnqueued, setLastEnqueued] = useState<{ id: string; at: number } | null>(null);
 
   const refetch = () => {
-    if (forceMock) { setRows([]); setIsMock(true); return; }
+    if (forceMock) { setRows([]); setStatus('ready'); return; }
     meetingNotesApi.listMeetings({ limit: 200, status: 'active' })
       .then((r) => {
         setRows((r?.items ?? []).map(mapApiMeetingToWiki));
-        setIsMock(false);
+        setStatus('ready');
       })
-      .catch(() => {});
+      .catch(() => setStatus('error'));
   };
   useEffect(() => { refetch(); }, [forceMock]);
 
@@ -1335,6 +1093,8 @@ function WikiView() {
     }
   }
 
+  if (status === 'loading') return <p role="status">正在读取会议…</p>;
+  if (status === 'error') return <p role="alert">会议读取失败。 <button onClick={refetch}>重试</button></p>;
   // 5 秒内显示最近一次入队成功的 toast
   const toastVisible = lastEnqueued && Date.now() - lastEnqueued.at < 5000;
 
@@ -1343,7 +1103,7 @@ function WikiView() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
         {isMock && <MockBadge />}
         <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>
-          listMeetings · claude-cli 模式跑过的会议在 metadata.claudeSession.sessionId 留下 session id
+          最近 200 场活跃会议，按 Claude 会话记录分组。
         </span>
         {toastVisible && (
           <span style={{
@@ -1360,8 +1120,8 @@ function WikiView() {
       <div className="gc-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, marginBottom: 18 }}>
         {[
           { l: '总数',           v: String(rows.length),       c: 'var(--ink)' },
-          { l: '已生成 wiki',    v: String(generated.length),  c: 'var(--accent)' },
-          { l: '未生成',         v: String(pending.length),    c: 'var(--amber)' },
+          { l: '有会话记录',    v: String(generated.length),  c: 'var(--accent)' },
+          { l: '无会话记录',         v: String(pending.length),    c: 'var(--amber)' },
         ].map((s) => (
           <div key={s.l} style={{
             padding: '14px 16px', background: 'var(--paper-2)', border: '1px solid var(--line-2)',
@@ -1494,43 +1254,34 @@ function WikiView() {
 
 export function GenerationCenter() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tabFromUrl = (searchParams.get('tab') as 'queue' | 'versions' | 'schedule' | 'wiki' | 'archive' | null) ?? 'queue';
-  const [tab, setTab] = useState<'queue' | 'versions' | 'schedule' | 'wiki' | 'archive'>(tabFromUrl);
-  useEffect(() => {
-    if (tab !== tabFromUrl) {
-      setSearchParams((prev) => {
-        const p = new URLSearchParams(prev);
-        p.set('tab', tab);
-        return p;
-      }, { replace: true });
-    }
-  }, [tab]);
+  const scope = useMeetingScope();
+  const tabs = [
+    { id: 'queue', label: '任务队列' },
+    { id: 'versions', label: '历史版本' },
+    { id: 'schedule', label: '定时任务' },
+    { id: 'wiki', label: 'Wiki 生成' },
+    { id: 'archive', label: '原件流转' },
+  ];
+  const tab = tabs.find(item => item.id === searchParams.get('tab'))?.id || 'queue';
+  const runId = searchParams.get('run') || searchParams.get('runId');
+  function setTab(id: string) {
+    const updated = new URLSearchParams(searchParams);
+    updated.set('tab', id);
+    updated.delete('run');
+    updated.delete('runId');
+    setSearchParams(updated);
+  }
   return (
     <div style={{
       width: '100%', height: '100%', background: 'var(--paper)', color: 'var(--ink)',
       display: 'flex', flexDirection: 'column', overflow: 'hidden', fontFamily: 'var(--sans)',
     }}>
       <header className="gc-header" style={{ padding: '28px 36px 0', borderBottom: '1px solid var(--line-2)' }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
-          <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: 28, margin: 0, letterSpacing: '-0.01em' }}>
-            生成中心
-          </h2>
-          <MonoMeta>generation.center</MonoMeta>
-        </div>
-        <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 6, maxWidth: 820, lineHeight: 1.55 }}>
-          所有跨会议生成任务的统一入口。queue 看当前队列 · versions 对比历史版本 · schedule 配置定时任务 · wiki 批量入队 claude-cli 生成。
-        </div>
-        <div className="gc-tabs" style={{ display: 'flex', gap: 2, marginTop: 18 }}>
-          {[
-            { id: 'queue' as const,    label: '队列 · Queue',       count: MOCK_RUNS.filter(r => r.state !== 'done' && r.state !== 'failed').length },
-            { id: 'versions' as const, label: '历史版本 · Versions', count: MOCK_VERSIONS.length },
-            { id: 'schedule' as const, label: '定时 · Schedule',     count: MOCK_SCHEDULES.filter(s => s.on).length },
-            { id: 'wiki' as const,     label: 'Wiki · Claude CLI',  count: 0 },
-            { id: 'archive' as const, label: '原件流转', count: 0 },
-          ].map(t => {
+        <div className="gc-tabs" style={{ display: 'flex', gap: 2, overflowX: 'auto' }}>
+          {tabs.map(t => {
             const active = t.id === tab;
             return (
-              <button key={t.id} onClick={() => setTab(t.id)} style={{
+              <button key={t.id} aria-pressed={active} onClick={() => setTab(t.id)} style={{
                 border: 0, background: 'transparent', padding: '10px 16px', cursor: 'pointer',
                 borderBottom: active ? '2px solid var(--accent)' : '2px solid transparent',
                 color: active ? 'var(--ink)' : 'var(--ink-3)', fontSize: 13,
@@ -1538,15 +1289,15 @@ export function GenerationCenter() {
                 display: 'flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap', flexShrink: 0,
               }}>
                 {t.label}
-                {t.id !== 'archive' && <MonoMeta style={{ fontSize: 9.5 }}>{t.count}</MonoMeta>}
               </button>
             );
           })}
         </div>
       </header>
       <div className="gc-body" style={{ flex: 1, overflow: 'auto', padding: '22px 36px 32px' }}>
-        {tab === 'queue'    && <QueueView />}
-        {tab === 'versions' && <VersionsView />}
+        {tab === 'queue'    && <QueueView key={runId} runId={runId} />}
+        {tab === 'versions' && (scope.loading || scope.unavailable ? <ScopeSelection />
+          : <GenerationVersions key={scope.kindId + ':' + scope.effectiveScopeId + ':' + searchParams.get('axis')} />)}
         {tab === 'schedule' && <ScheduleView />}
         {tab === 'wiki'     && <WikiView />}
         {tab === 'archive'  && <ArchiveOverview />}

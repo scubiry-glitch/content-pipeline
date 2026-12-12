@@ -154,6 +154,14 @@ function CitationList({
   );
 }
 
+function readSummary(value: StorySummary): StorySummary {
+  if (!value?.coverage || !Number.isFinite(value.coverage.available) || !Number.isFinite(value.coverage.members) ||
+      !value.sections || Object.values(value.sections).some(v => !Array.isArray(v))) {
+    throw new Error('综述数据不完整');
+  }
+  return value;
+}
+
 /** 1. 故事线综述卡片（读取预计算 + 按需触发模型综述 + 原文引用展开） */
 export function KbStorylineSummaryCard({
   ctx,
@@ -165,6 +173,7 @@ export function KbStorylineSummaryCard({
   basePath: string;
 }) {
   const [data, setData] = useState<StorySummary | null>(null);
+  const [revision, retry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -172,11 +181,12 @@ export function KbStorylineSummaryCard({
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setData(null);
     setError(null);
     storiesApi
       .summary(ctx, lineKey, 'GET', controller.signal)
       .then((res) => {
-        if (!controller.signal.aborted) setData(res.data);
+        if (!controller.signal.aborted) setData(readSummary(res.data));
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(String(e instanceof Error ? e.message : e));
@@ -185,7 +195,7 @@ export function KbStorylineSummaryCard({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [ctx.workspaceId, ctx.scopeId, ctx.source, lineKey]);
+  }, [ctx.workspaceId, ctx.scopeId, ctx.source, lineKey, revision]);
 
   const handleGenerate = async () => {
     if (busy) return;
@@ -193,7 +203,7 @@ export function KbStorylineSummaryCard({
     setError(null);
     try {
       const res = await storiesApi.summary(ctx, lineKey, 'POST');
-      setData(res.data);
+      setData(readSummary(res.data));
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
     } finally {
@@ -232,14 +242,15 @@ export function KbStorylineSummaryCard({
 
       {error && (
         <div role="alert" style={{ fontSize: 12.5, color: 'var(--kb-rose)', marginBottom: 10 }}>
-          综述读取失败：{error}
+          {data ? '综述生成失败，已保留上一次结果。' : '暂时无法读取综述。'}
+          <button type="button" disabled={busy} onClick={() => retry(n => n + 1)}>重试</button>
         </div>
       )}
       {loading && !data && <div style={{ fontSize: 13, color: 'var(--kb-ink-3)' }}>加载综述证据中…</div>}
 
       {data && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {data.synthesis?.goal && !data.goal.confirmed && (
+          {data.synthesis?.goal && !data.goal?.confirmed && (
             <div style={subCard}>
               <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--kb-amber)', marginBottom: 4 }}>
                 目标建议（待确认）

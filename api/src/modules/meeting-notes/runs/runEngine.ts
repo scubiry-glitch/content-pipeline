@@ -18,6 +18,7 @@ import type {
   RunTrigger,
 } from '../types.js';
 import { RunQueue } from './runQueue.js';
+import { meetingsForVersion } from './versionScope.js';
 import { VersionStore } from './versionStore.js';
 import { hostname as osHostname } from 'node:os';
 import { ALL_AXES, AXIS_SUBDIMS, runAxisAll } from '../axes/registry.js';
@@ -855,33 +856,6 @@ export class RunEngine {
     return r.rows[0] ? mapRun(r.rows[0]) : null;
   }
 
-  /**
-   * F6 · 列出 run payload 对应的 meeting id 列表
-   *   - scope=meeting: 单个 meetingId（payload.meetingId 已设）
-   *   - scope=project/client/topic: 走 mn_scope_members
-   *   - scope=library: 全量 assets type='meeting_note'/'meeting_minutes'
-   * 修了 execute() 在 project/library scope 下 silent-zero 的根本原因
-   * （之前只把 payload.meetingId 传给 computer，多 meeting scope 下永远 undefined）
-   */
-  private async collectMeetingIdsForScope(payload: QueuePayload): Promise<string[]> {
-    if (payload.scope.kind === 'meeting' && payload.meetingId) {
-      return [payload.meetingId];
-    }
-    if (payload.scope.kind === 'library') {
-      const r = await this.deps.db.query(
-        `SELECT id FROM assets
-          WHERE type = 'meeting_note' OR type = 'meeting_minutes' OR (metadata ? 'meeting_kind')`,
-      );
-      return r.rows.map((row: any) => String(row.id));
-    }
-    if (!payload.scope.id) return [];
-    const r = await this.deps.db.query(
-      `SELECT meeting_id::text AS meeting_id FROM mn_scope_members WHERE scope_id = $1`,
-      [payload.scope.id],
-    );
-    return r.rows.map((row: any) => row.meeting_id);
-  }
-
   /** 2026-12-08 · MN_RUN_CONCURRENCY 热更新：安全动态调整执行并发（只提高/降低上限，不动在途 run） */
   setRunConcurrency(n: number): void {
     this.queue.setConcurrency(n);
@@ -1093,15 +1067,15 @@ export class RunEngine {
 
     // Per-ws wiki vault 路径派生 — 一次 SELECT, 后续所有 wiki 写入都基于此 slug
     // (本函数内 12 处 resolveWikiRoot 调用统一传 { workspaceSlug: runWikiSlug })
+    let runWorkspaceId = '';
     let runWikiSlug = 'default';
     try {
       const wsRow = await this.deps.db.query(
         `SELECT workspace_id::text AS workspace_id FROM mn_runs WHERE id = $1::uuid`,
         [payload.runId],
       );
-      runWikiSlug = await resolveWorkspaceSlug(
-        (wsRow.rows[0] as { workspace_id?: string } | undefined)?.workspace_id ?? null,
-      );
+      runWorkspaceId = wsRow.rows[0]?.workspace_id ?? '';
+      runWikiSlug = await resolveWorkspaceSlug(runWorkspaceId || null);
     } catch (e) {
       console.warn(`[RunEngine] resolve runWikiSlug failed: ${(e as Error).message}; fallback default`);
     }
@@ -1751,6 +1725,7 @@ export class RunEngine {
         try {
           const snapshot = await this.getMeetingAxes(payload.meetingId);
           await this.versionStore.snapshot({
+            workspaceId: runWorkspaceId,
             runId: payload.runId,
             scopeKind: payload.scope.kind,
             scopeId: payload.scope.id ?? null,
@@ -2140,6 +2115,7 @@ export class RunEngine {
         try {
           const snapshot = await this.getMeetingAxes(payload.meetingId);
           await this.versionStore.snapshot({
+            workspaceId: runWorkspaceId,
             runId: payload.runId,
             scopeKind: payload.scope.kind,
             scopeId: payload.scope.id ?? null,
@@ -2347,7 +2323,7 @@ export class RunEngine {
           // 让 callExpertOrLLM 能按 axis 取对应专家 persona 拼到 system prompt。
           // F6 fix · scope=project/client/topic/library 时按 mn_scope_members 展开
           // 到每场会议跑一次 runAxisAll，否则 computer 早 return（!args.meetingId）→ silent-zero
-          const meetingIdsForRun: string[] = await this.collectMeetingIdsForScope(payload);
+          const meetingIdsForRun: string[] = await meetingsForVersion(this.deps.db, runWorkspaceId, payload.scope);
           const r: ComputeResult[] = [];
           for (const mid of meetingIdsForRun) {
             const roster = await rosterFor(mid);
@@ -2540,6 +2516,7 @@ export class RunEngine {
           await writeStep('render', 0.95, '生成快照…');
           const snapshot = await this.getMeetingAxes(payload.meetingId);
           await this.versionStore.snapshot({
+            workspaceId: runWorkspaceId,
             runId: payload.runId,
             scopeKind: payload.scope.kind,
             scopeId: payload.scope.id ?? null,
@@ -2555,7 +2532,7 @@ export class RunEngine {
         if (!payload.meetingId) {
           let allMeetingIds: string[] = [];
           try {
-            allMeetingIds = await this.collectMeetingIdsForScope(payload);
+            allMeetingIds = await meetingsForVersion(this.deps.db, runWorkspaceId, payload.scope);
           } catch (e) {
             console.warn('[runEngine] multi-meeting finalize · collect ids failed:', (e as Error).message);
           }
@@ -2634,7 +2611,8 @@ export class RunEngine {
                 try {
                   perMeetingAxes.push(await this.getMeetingAxes(mid));
                 } catch (e) {
-                  console.warn(`[runEngine] snapshot · getMeetingAxes ${mid.slice(0,8)} failed:`, (e as Error).message);
+                  // 缺一场会导致后续快照与会议 ID 错位，整批跳过。
+                  throw new Error(`无法读取快照来源 ${mid.slice(0, 8)}: ${(e as Error).message}`);
                 }
               }
               const axesForSnapshot: Array<'people' | 'projects' | 'knowledge' | 'meta'> =
@@ -2682,6 +2660,7 @@ export class RunEngine {
                 };
                 try {
                   await this.versionStore.snapshot({
+                    workspaceId: runWorkspaceId,
                     runId: payload.runId,
                     scopeKind: payload.scope.kind,
                     scopeId: payload.scope.id ?? null,

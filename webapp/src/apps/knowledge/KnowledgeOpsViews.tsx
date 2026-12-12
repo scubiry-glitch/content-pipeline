@@ -137,7 +137,7 @@ export function DocumentsTableView({
                   />
                 </td>
               )}
-              <td style={{ padding: '8px 12px', fontWeight: 500 }}>
+              <td className="kb-doc-title" style={{ padding: '8px 12px', fontWeight: 500 }}>
                 {onOpenNode ? (
                   <button
                     type="button"
@@ -559,6 +559,8 @@ export function IngestProgressView({
 }
 
 /* ---------- 5. 运行状况 ---------- */
+export const FAILURE_PAGE_SIZE = 100;
+
 export function RunsStatusView({
   latestQc,
   failureCount,
@@ -567,10 +569,10 @@ export function RunsStatusView({
   onTriggerQc,
   runningQc = false,
 }: {
-  latestQc: QcDay | null;
-  failureCount: number;
-  resplitCount: number;
-  reviewCount: number;
+  latestQc: QcDay | null | undefined;
+  failureCount: number | null;
+  resplitCount: number | null;
+  reviewCount: number | null;
   onTriggerQc?: () => void;
   runningQc?: boolean;
 }) {
@@ -580,27 +582,27 @@ export function RunsStatusView({
         <div style={cardStyle}>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>最新每日质检</div>
           <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
-            {latestQc?.overall != null ? `${Math.round(latestQc.overall)} 分` : '暂无记录'}
+            {latestQc === undefined ? '—' : latestQc?.overall != null ? `${Math.round(latestQc.overall)} 分` : '暂无记录'}
           </div>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginTop: 4 }}>
-            {latestQc ? `${latestQc.day} · 状态 ${latestQc.status}` : '尚未运行每日体检'}
+            {latestQc === undefined ? '暂未获取' : latestQc ? `${latestQc.day} · 状态 ${latestQc.status}` : '尚未运行每日体检'}
           </div>
         </div>
         <div style={cardStyle}>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>入库失败项</div>
           <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4, color: failureCount > 0 ? 'var(--kb-rose, #b91c1c)' : 'var(--kb-sage, #047857)' }}>
-            {failureCount}
+            {failureCount == null ? '—' : failureCount >= FAILURE_PAGE_SIZE ? `至少 ${failureCount}` : failureCount}
           </div>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginTop: 4 }}>死信队列 + 分析失败</div>
         </div>
         <div style={cardStyle}>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>待重拆队列</div>
-          <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>{resplitCount}</div>
-          <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginTop: 4 }}>自愈 B1 待重拆讨论数</div>
+          <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>{resplitCount ?? '—'}</div>
+          <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginTop: 4 }}>等待重新拆分的讨论</div>
         </div>
         <div style={cardStyle}>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>待人工复核</div>
-          <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>{reviewCount}</div>
+          <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>{reviewCount ?? '—'}</div>
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', marginTop: 4 }}>故事线/实体待确认项</div>
         </div>
       </div>

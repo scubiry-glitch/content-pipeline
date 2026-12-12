@@ -4,8 +4,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Avatar, Chip, MonoMeta, MockBadge } from './_atoms';
-import { DimShell, CalloutCard, RegenerateOverlay } from './_axisShared';
-import { AxisRegeneratePanel } from './AxisRegeneratePanel';
+import { DimShell, CalloutCard } from './_axisShared';
 import { P } from './_fixtures';
 import { sourceParticipant } from './_participantRefs';
 import { meetingNotesApi } from '../../api/meetingNotes';
@@ -67,7 +66,7 @@ function adaptBeliefDrift(row: any, names: Map<string, string>): DriftData | nul
   return points.length ? { who, topic, points, band: row.band } : null;
 }
 
-function BeliefDrift({ scopeId }: { scopeId: string }) {
+export function BeliefDrift({ scopeId }: { scopeId: string }) {
   const navigate = useNavigate();
   const forceMock = useForceMock();
   const [live, setLive] = useState<{ scopeId: string; rows: DriftData[]; failed?: boolean } | null>(null);
@@ -125,7 +124,7 @@ function BeliefDrift({ scopeId }: { scopeId: string }) {
         {forceMock ? '5 场会议跨 5 个月' : `来自 ${new Set(d.points.map(pt => pt.meeting).filter(Boolean)).size} 场会议 · 立场强度`}
       </div>
 
-      <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 8, padding: '18px' }}>
+      <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 8, padding: '18px', overflowX: 'auto' }}>
         <svg width={W} height={H} style={{ display: 'block' }}>
           {ticks.map(v => (
             <g key={v}>
@@ -187,8 +186,6 @@ function BeliefDrift({ scopeId }: { scopeId: string }) {
 interface TreeNode { id: string; parent?: string; branch?: string; label?: string; decided?: string; meeting?: string; date?: string; current?: boolean; pending?: boolean; }
 interface TreeData { root: TreeNode; nodes: TreeNode[]; }
 
-// 返回 null：形态不识别 → 保留 mock
-// 返回对象（含空 nodes）：形态合法 → 切换到 API · 渲染空树
 function remapApiTreeNode(n: any, currentId?: string, pendingIds?: string[]): TreeNode {
   return {
     id: n.id,
@@ -208,23 +205,15 @@ function adaptDecisionTree(r: unknown): TreeData | null {
   const obj = r as Record<string, unknown>;
   // New shape: { nodes: [...], edges: [...], current?, pending?: [...] }
   // Also handles decisionTreeBuilder shape: { rootDecisionId, nodes, computedAt }
-  if (Array.isArray(obj.nodes)) {
+  if (Array.isArray(obj.nodes) && !obj.root) {
     const rawNodes = obj.nodes as any[];
     if (rawNodes.length === 0) {
-      return { root: { id: '__empty__', label: '暂无决策链路' }, nodes: [] };
+      return null;
     }
     const pendingIds = (obj.pending as string[] | undefined) ?? [];
     const currentId = obj.current as string | undefined;
     const rootRaw = rawNodes.find((n: any) => !n.parent) ?? rawNodes[0];
     const allMapped = rawNodes.map((n: any) => remapApiTreeNode(n, currentId, pendingIds));
-    // DB 数据质量问题：多个节点 current=true 时，只保留最新一条（按 date 降序）
-    const currentNodes = allMapped.filter(n => n.current);
-    if (currentNodes.length > 1) {
-      const latestCurrent = [...currentNodes].sort((a, b) =>
-        (b.date ?? '').localeCompare(a.date ?? ''),
-      )[0];
-      allMapped.forEach(n => { if (n.current && n.id !== latestCurrent.id) n.current = false; });
-    }
     const root = allMapped.find(n => n.id === rootRaw.id) ?? allMapped[0];
     const rest = allMapped.filter(n => n.id !== root.id);
     return { root, nodes: rest };
@@ -238,23 +227,21 @@ function adaptDecisionTree(r: unknown): TreeData | null {
 
 export function DecisionTree({ scopeId, embedded = false }: { scopeId: string; embedded?: boolean }) {
   const forceMock = useForceMock();
-  const [tree, setTree] = useState<TreeData>(DECISION_TREE_DATA);
-  const [isMock, setIsMock] = useState(true);
+  const [tree, setTree] = useState<TreeData | null | undefined>();
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (forceMock) { setTree(DECISION_TREE_DATA); setIsMock(true); return; }
+    if (forceMock) return;
     let cancelled = false;
     meetingNotesApi.getLongitudinal(scopeId, 'decision_tree')
-      .then((r) => {
-        if (cancelled) return;
-        const adapted = adaptDecisionTree(r);
-        if (adapted) setTree(adapted);
-        setIsMock(false);
-      })
-      .catch(() => {});
+      .then(r => { if (!cancelled) setTree(adaptDecisionTree(r)); })
+      .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
   }, [scopeId, forceMock]);
 
-  const allNodes = [tree.root, ...tree.nodes];
+  if (failed) return <p style={{ padding: 24 }} role="alert">决策树读取失败。</p>;
+  const data: TreeData | undefined | null = forceMock ? DECISION_TREE_DATA : tree;
+  if (!data) return <p style={{ padding: 24 }} role="status">{tree === undefined ? '正在读取决策树…' : '当前范围暂无决策树。'}</p>;
+  const allNodes = [data.root, ...data.nodes];
 
   // ── 动态树形布局（纵向：根在上，时间向下）────────────────────────────────────
   // 1. 构建 parent→children 映射
@@ -267,11 +254,14 @@ export function DecisionTree({ scopeId, embedded = false }: { scopeId: string; e
     }
   });
   // 2. BFS 分配深度（y 轴，从上往下）
-  const depth: Record<string, number> = { [tree.root.id]: 0 };
-  const bfsQ = [tree.root.id];
+  const depth: Record<string, number> = { [data.root.id]: 0 };
+  const nodeIds = new Set(allNodes.map(node => node.id));
+  const bfsQ = allNodes.filter(n => !n.parent || !nodeIds.has(n.parent)).map(n => n.id);
+  if (!bfsQ.length) bfsQ.push(data.root.id);
+  bfsQ.forEach(id => { depth[id] = 0; });
   while (bfsQ.length) {
     const cur = bfsQ.shift()!;
-    (children[cur] ?? []).forEach(c => { depth[c] = (depth[cur] ?? 0) + 1; bfsQ.push(c); });
+    (children[cur] ?? []).forEach(c => { if (depth[c] != null) return; depth[c] = (depth[cur] ?? 0) + 1; bfsQ.push(c); });
   }
   // 3. 按深度分组
   const byDepth: Record<number, string[]> = {};
@@ -298,22 +288,22 @@ export function DecisionTree({ scopeId, embedded = false }: { scopeId: string; e
     });
   });
 
-  const rootLabel = tree.root.label && tree.root.id !== '__empty__' ? tree.root.label : '';
+  const rootLabel = data.root.label;
 
   return (
     <div style={{ padding: embedded ? 0 : '22px 32px 36px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px' }}>
-          项目决策树{rootLabel ? ` · ${rootLabel}` : ''}
+          决策树{rootLabel ? ` · ${rootLabel}` : ''}
         </h3>
-        {isMock && <MockBadge />}
+        {forceMock && <MockBadge />}
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 18, maxWidth: 700 }}>
-        每个节点是一次会议上的分岔决定。红点 = 当前待决节点。整棵树可时间回溯。
+        圆点标记当前决策。连线可能按时间顺序生成，具体依据请核对来源会议。
       </div>
       <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 8, padding: '18px', overflowX: 'auto', overflowY: 'auto', maxHeight: 640 }}>
         <svg width={W} height={H} style={{ display: 'block', minWidth: W }}>
-          {tree.nodes.map(n => {
+          {data.nodes.map(n => {
             if (!n.parent) return null;
             const p1 = pos[n.parent], p2 = pos[n.id];
             if (!p1 || !p2) return null;
@@ -333,6 +323,7 @@ export function DecisionTree({ scopeId, embedded = false }: { scopeId: string; e
             const hw = NODE_W / 2, hh = NODE_H / 2;
             return (
               <g key={n.id}>
+                <title>{n.branch || n.label}</title>
                 <rect x={p.x - hw} y={p.y - hh} width={NODE_W} height={NODE_H} rx={5}
                   fill={current ? 'var(--accent-soft)' : 'var(--paper)'}
                   stroke={current ? 'oklch(0.6 0.13 40)' : pending ? 'var(--accent)' : 'var(--line-2)'}
@@ -354,7 +345,8 @@ export function DecisionTree({ scopeId, embedded = false }: { scopeId: string; e
         </svg>
       </div>
       {(() => {
-        const cur = allNodes.find(n => (n as { current?: boolean }).current);
+        const current = allNodes.filter(n => n.current);
+        const cur = current.length === 1 ? current[0] : null;
         if (!cur) return null;
         const branch = (cur as { branch?: string }).branch || (cur as { label?: string }).label || '';
         const date = (cur as { date?: string }).date || '';
@@ -373,16 +365,16 @@ type MMRow = typeof MODEL_HITRATE[number];
 function ModelHitrate({ scopeId }: { scopeId: string }) {
   const forceMock = useForceMock();
   const [rows, setRows] = useState<MMRow[]>([]);
-  const [isMock, setIsMock] = useState(true);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   useEffect(() => {
-    if (forceMock) { setRows(MODEL_HITRATE); setIsMock(true); return; }
+    if (forceMock) { setRows(MODEL_HITRATE); setStatus('ready'); return; }
     let cancelled = false;
     meetingNotesApi.getScopeMentalModelHitRate(scopeId)
       .then((r) => {
         if (cancelled) return;
         const items = r?.items ?? [];
         const mapped: MMRow[] = items.map((m) => ({
-          id: 'MM-' + m.id.slice(0, 6).toUpperCase(),
+          id: m.id,
           name: m.model_name,
           invoked: Number(m.invocations ?? 0),
           hits: Number(m.hits ?? 0),
@@ -391,40 +383,35 @@ function ModelHitrate({ scopeId }: { scopeId: string }) {
           warn: m.flag === 'downweight',
         }));
         setRows(mapped);
-        setIsMock(false);
+        setStatus('ready');
       })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) setStatus('error'); });
     return () => { cancelled = true; };
   }, [scopeId, forceMock]);
 
+  if (status === 'error') return <p style={{ padding: 24 }} role="alert">模型命中率读取失败。</p>;
+  if (!rows.length) return <p style={{ padding: 24 }} role="status">{status === 'loading' ? '正在读取模型命中率…' : '当前范围暂无模型命中记录。'}</p>;
   return (
-    <div style={{ padding: '22px 32px 36px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px' }}>
-          心智模型命中率 · 反向校准专家库
-        </h3>
-        {isMock && <MockBadge />}
-      </div>
-      <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 22, maxWidth: 720 }}>
-        6 个月内所有会议的模型激活 × 后验命中。这张表用于<b>反向修正专家池</b> —— 命中率长期低于 65% 的模型，
-        会被系统降低匹配权重。
-      </div>
+    <div style={{ padding: '22px 32px 36px', overflowX: 'auto' }}>
+      <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 12px' }}>
+        心智模型命中率
+      </h3>
       <div style={{
-        display: 'grid', gridTemplateColumns: '180px 80px 1fr 100px 120px',
+        display: 'grid', gridTemplateColumns: 'minmax(130px, 1fr) 70px 2fr 90px', minWidth: 520,
         padding: '10px 14px', fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-4)',
         letterSpacing: 0.3, textTransform: 'uppercase', borderBottom: '1px solid var(--line-2)',
       }}>
-        <span>模型</span><span>激活</span><span>命中率</span><span>命中</span><span>主要专家</span>
+        <span>模型</span><span>激活</span><span>命中率</span><span>命中</span>
       </div>
       {rows.map((m, i) => (
         <div key={m.id} style={{
-          display: 'grid', gridTemplateColumns: '180px 80px 1fr 100px 120px',
+          display: 'grid', gridTemplateColumns: 'minmax(130px, 1fr) 70px 2fr 90px', minWidth: 520,
           alignItems: 'center', gap: 10, padding: '14px 14px',
           borderBottom: '1px solid var(--line-2)',
           background: i % 2 === 0 ? 'var(--paper-2)' : 'var(--paper)',
         }}>
           <div>
-            <MonoMeta style={{ fontSize: 9.5 }}>{m.id}</MonoMeta>
+            {forceMock && <MonoMeta style={{ fontSize: 9.5 }}>{m.id}</MonoMeta>}
             <div style={{ fontFamily: 'var(--serif)', fontSize: 13.5, fontWeight: 600, marginTop: 3 }}>{m.name}</div>
             {m.warn && <Chip tone="accent" style={{ marginTop: 6 }}>建议降权</Chip>}
           </div>
@@ -441,125 +428,39 @@ function ModelHitrate({ scopeId }: { scopeId: string }) {
             </MonoMeta>
           </div>
           <MonoMeta>{m.hits} / {m.invoked}</MonoMeta>
-          <MonoMeta style={{ fontSize: 11 }}>{m.byTopExpert}</MonoMeta>
         </div>
       ))}
-      <div style={{ marginTop: 18, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        <CalloutCard title="建议 · 反身性模型降权" tone="accent">
-          反身性（MM-03）命中率仅 0.58，持续 3 个月低于阈值。
-          系统建议在匹配 E11-03 (叙事追踪者) 时，自动降低反身性权重至 0.7。
-        </CalloutCard>
-        <CalloutCard title="最强信号 · 基础利率">
-          MM-02 命中率 0.91，6 个月稳定。E07-18 (基础利率检察官) 应被优先匹配到所有
-          含「这次不一样」表述的会议。
-        </CalloutCard>
-      </div>
     </div>
   );
 }
-
-// ── R3-A · 健康度趋势分屏 ──────────────────────────────────────────────────
-// 吸收原 /meeting/axes/meta 的全局视角：
-//   - 决策质量分布：scope 内所有 meeting 的 mn_decision_quality.overall 箱线/分布
-//   - 必要性饼图：mn_meeting_necessity.verdict 三类按月分布
-//   - 情绪/张力双折线：affect curve peak + tension intensity 时序
-// 第一版 lite：聚合接口尚未上线，用占位卡片 + 跳生成中心引导
-function MeetingHealthTrend({ scopeId }: { scopeId: string }) {
-  return (
-    <div style={{ padding: '28px 32px' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, marginBottom: 18 }}>
-        <div style={{ fontFamily: 'var(--serif)', fontSize: 22, fontWeight: 600, color: 'var(--ink)' }}>
-          会议健康度趋势
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--ink-3)', fontFamily: 'var(--mono)' }}>
-          scope = <code>{scopeId.slice(0, 8)}…</code> · R3-A 改动一
-        </div>
-      </div>
-      <div style={{
-        background: 'var(--paper-2)', border: '1px solid var(--line-2)',
-        borderRadius: 8, padding: '20px 24px', marginBottom: 18, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.7,
-      }}>
-        会议本身（meta 轴）的全局视角已并入此分屏。单场会议的体征数据仍可在
-        <code style={{ margin: '0 4px', color: 'var(--ink)' }}>/meeting/:id/{`{a,b,c}`}</code>
-        顶部 4 徽章访问 — A/B/C 三视图各自吸收了一部分（决策质量进 A、必要性 + 张力进 B、情绪曲线进 C）。
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14 }}>
-        {[
-          { title: '决策质量分布', sub: '本 scope 所有 meeting 的 overall 箱线', src: 'mn_decision_quality' },
-          { title: '必要性饼图（按月）', sub: 'async_ok / partial / needed', src: 'mn_meeting_necessity' },
-          { title: '情绪峰值时序', sub: 'affect_curve.samples max |valence|', src: 'mn_affect_curve' },
-          { title: '张力强度时序', sub: 'mn_tensions.intensity per meeting', src: 'mn_tensions' },
-        ].map((card) => (
-          <div key={card.title} style={{
-            background: 'var(--paper)', border: '1px dashed var(--line-2)',
-            borderRadius: 6, padding: '24px 18px',
-          }}>
-            <div style={{ fontFamily: 'var(--serif)', fontSize: 15, fontWeight: 600, color: 'var(--ink)', marginBottom: 4 }}>
-              {card.title}
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--ink-3)', marginBottom: 16 }}>{card.sub}</div>
-            <div style={{
-              fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-3)',
-              background: 'var(--paper-2)', padding: '8px 12px', borderRadius: 4,
-            }}>
-              source: {card.src} · 待聚合接口上线
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ── Main export ──────────────────────────────────────────────────────────────
 
 export function LongitudinalView() {
-  // R3-A · ?tab=health 由 /meeting/axes/meta 重定向带过来；初始 tab 从 URL 读
-  const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab') || 'drift';
-  const [tab, setTabState] = useState(initialTab);
-  const setTab = (next: string) => {
-    setTabState(next);
-    // 只在切换到非默认 tab 时写 URL，保持原有 ?tab=drift 不脏
-    const sp = new URLSearchParams(searchParams);
-    if (next === 'drift') sp.delete('tab');
-    else sp.set('tab', next);
-    setSearchParams(sp, { replace: true });
-  };
-  const [regenOpen, setRegenOpen] = useState(false);
+  const [params, setParams] = useSearchParams();
   const scope = useMeetingScope();
   const scopeId = scope.effectiveScopeId;
   const forceMock = useForceMock();
-  const [headerMock, setHeaderMock] = useState(true);
-  useEffect(() => {
-    if (forceMock) { setHeaderMock(true); return; }
-    if (tab === 'health') { setHeaderMock(true); return; } // health 用 mn_runs 聚合，先 mock
-    let cancelled = false;
-    const kind = tab === 'drift' ? 'belief_drift' : tab === 'tree' ? 'decision_tree' : 'model_hit_rate';
-    meetingNotesApi.getLongitudinal(scopeId, kind)
-      .then((r) => { if (!cancelled && r && Object.keys(r).length > 0) setHeaderMock(false); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [scopeId, tab, forceMock]);
   const tabs = [
-    { id: 'drift',   label: '信念漂移',       sub: '同一人在同一议题上随时间的判断变化', icon: 'arrow' as const },
-    { id: 'tree',    label: '决策树',         sub: '项目的所有分岔点与未来待决',          icon: 'git' as const },
-    { id: 'hitrate', label: '心智模型命中率', sub: '反向校准专家库',                       icon: 'target' as const },
-    // R3-A · 健康度分屏：吸收原 /meeting/axes/meta 的全局视角（决策质量分布、必要性饼图、情绪/张力趋势）
-    { id: 'health',  label: '健康度',         sub: '决策质量 / 必要性 / 情绪 / 张力 跨会趋势', icon: 'target' as const },
+    { id: 'drift', label: '信念漂移', sub: '同一人在同一议题上的判断变化', icon: 'arrow' as const },
+    { id: 'tree', label: '决策树', sub: '跨会议的决策变化', icon: 'git' as const },
+    { id: 'hitrate', label: '心智模型命中率', sub: '模型的激活与命中记录', icon: 'target' as const },
   ];
+  const tab = tabs.find(item => item.id === params.get('tab'))?.id || 'drift';
+  function setTab(next: string) {
+    const updated = new URLSearchParams(params);
+    updated.delete('from');
+    updated.set('tab', next);
+    setParams(updated);
+  }
   return (
-    <>
-      <DimShell axis="纵向视图 · 跨会议" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={tab === 'drift' ? forceMock : headerMock}>
-        {tab === 'drift'   && <BeliefDrift scopeId={scopeId} />}
-        {tab === 'tree'    && <DecisionTree scopeId={scopeId} />}
-        {tab === 'hitrate' && <ModelHitrate scopeId={scopeId} />}
-        {tab === 'health'  && <MeetingHealthTrend scopeId={scopeId} />}
-      </DimShell>
-      <RegenerateOverlay open={regenOpen} onClose={() => setRegenOpen(false)}>
-        <AxisRegeneratePanel initialAxis="knowledge" onClose={() => setRegenOpen(false)} />
-      </RegenerateOverlay>
-    </>
+    <DimShell axis="纵向视图 · 跨会议" tabs={tabs} tab={tab} setTab={setTab} mock={forceMock}>
+      {(params.get('from') === 'meta' || params.get('tab') === 'health') &&
+        <p role="status" style={{ padding: '12px 20px', fontSize: 14, lineHeight: 1.6 }}>
+          暂无跨会议的质量汇总。要核对单场会议，请打开该会议的「核」页查看质量。
+        </p>}
+      {tab === 'drift' && <BeliefDrift scopeId={scopeId} />}
+      {tab === 'tree' && <DecisionTree scopeId={scopeId} />}
+      {tab === 'hitrate' && <ModelHitrate scopeId={scopeId} />}
+    </DimShell>
   );
 }
 

@@ -576,8 +576,8 @@ export class MeetingNotesEngine {
     return this.runEngine.reapOrphans(opts);
   }
 
-  async listAxisVersions(scope: ScopeRef, axis: AxisName): Promise<AxisVersionRef[]> {
-    const rows = await this.versionStore.listVersions(scope.kind, scope.id ?? null, axis);
+  async listAxisVersions(workspaceId: string, scope: ScopeRef, axis: AxisName): Promise<AxisVersionRef[]> {
+    const rows = await this.versionStore.listVersions(workspaceId, scope.kind, scope.id ?? null, axis);
     return rows.map((r) => ({
       id: r.id,
       runId: r.runId,
@@ -588,8 +588,8 @@ export class MeetingNotesEngine {
     }));
   }
 
-  async diffVersions(aId: string, bId: string) {
-    return this.versionStore.diff(aId, bId);
+  async diffVersions(workspaceId: string, aId: string, bId: string) {
+    return this.versionStore.diff(workspaceId, aId, bId);
   }
 
   // ============================================================

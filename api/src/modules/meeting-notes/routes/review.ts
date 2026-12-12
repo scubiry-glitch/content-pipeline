@@ -46,13 +46,16 @@ export function registerReviewRoutes(fastify: FastifyInstance, { engine }: Meeti
   });
 
   // ===== ADR-005 G2.4 复核：待确认关系（Stage 2 低于门槛的 L2 边）=====
-  fastify.get('/relations/review', { preHandler: authenticate }, async (request) => {
+  fastify.get('/relations/review', { preHandler: authenticate }, async (request, reply) => {
     const q = request.query as { status?: string; rel?: string; meetingId?: string; limit?: string };
+    if (q.meetingId !== undefined && (typeof q.meetingId !== 'string' || !UUID_RE.test(q.meetingId))) {
+      return reply.code(400).send({ code: 'INVALID_MEETING_ID', message: '会议标识无效，请从会议详情重新进入复核。' });
+    }
     const items = await listRelationsForReview(engine.deps.db, {
       workspaceId: currentWorkspaceId(request),
       status: q.status,
       rel: q.rel || undefined,
-      meetingId: q.meetingId && UUID_RE.test(q.meetingId) ? q.meetingId : undefined,
+      meetingId: q.meetingId,
       limit: q.limit ? parseInt(q.limit, 10) : undefined,
     });
     return { items };

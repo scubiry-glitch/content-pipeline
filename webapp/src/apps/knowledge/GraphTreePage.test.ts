@@ -145,7 +145,7 @@ describe('A3.3 GraphTreeView 组件渲染', () => {
     );
 
     // 异常档仍行内可见
-    expect(html).toContain('脏归属');
+    expect(html).toContain('归属待核对');
     expect(html).toContain('待补厚');
     // 评分与达标文案已删除
     expect(html).not.toContain('分 4.3');
@@ -204,7 +204,7 @@ describe('A3.3 GraphTreeView 组件渲染', () => {
     expect(html).toContain('aria-pressed="true"');
   });
 
-  it('默认无筛选视图淡出无异常行，筛选态下全部满色', () => {
+  it('默认用边线标记异常，阅读和编辑操作不依赖悬停', () => {
     const graph = sampleGraph();
     const tree = buildKnowledgeGraphTree(graph, { diagnostic: 'all', query: '' });
     const props = {
@@ -221,9 +221,8 @@ describe('A3.3 GraphTreeView 组件渲染', () => {
       React.createElement(GraphTreeView, { ...props, filtered: true }),
     );
 
-    // line-1（活跃 + 可升级 OKR）无异常 → 淡出；line-2（脏归属）异常 → 满色
-    expect(defaultHtml).toContain('opacity:0.55');
-    expect(defaultHtml.match(/opacity:0\.55/g)).toHaveLength(1);
-    expect(filteredHtml).not.toContain('opacity:0.55');
+    expect(defaultHtml.match(/data-attention="true"/g)).toHaveLength(1);
+    expect(defaultHtml).not.toContain('opacity:0.');
+    expect(filteredHtml).not.toContain('opacity:0.');
   });
 });

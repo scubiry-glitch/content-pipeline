@@ -3,15 +3,18 @@
 // 承诺与兑现 · 角色画像演化 · 发言质量 · 沉默信号
 
 import { useState, useEffect, Fragment } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Avatar, Chip, MonoMeta, SectionLabel, MockBadge } from './_atoms';
-import { DimShell, CalloutCard, StatCell, BigStat, RegenerateOverlay, useStickyTab, AxisLoadingSkeleton, useScopeUrlSync } from './_axisShared';
-import { MeetingPicker } from './_meetingPicker';
+import { DimShell, CalloutCard, StatCell, BigStat, RegenerateOverlay, useAxisTab, AxisLoadingSkeleton } from './_axisShared';
+import { BeliefDrift } from './LongitudinalView';
+import { ScopeMeeting } from './ScopedMeetings';
+import { meetingDetailLink } from '../../shared/appLinks';
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
 import { PARTICIPANTS, P, MEETING, pickPerson } from './_fixtures';
 import { meetingNotesApi, type PersonMeeting } from '../../api/meetingNotes';
 import { sourceParticipant } from './_participantRefs';
 import { useForceMock } from './_mockToggle';
+import client from '../../api/client';
 import { useMeetingScope } from './_scopeContext';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { PersonLLMProfileModal } from './PersonLLMProfileModal';
@@ -65,6 +68,8 @@ const PEOPLE_STATS = [
 ];
 
 const stateStyle: Record<string, { bg: string; fg: string; bd: string; label: string }> = {
+  'unknown':   { bg: 'var(--paper)', fg: 'var(--ink-3)', bd: 'var(--line)', label: '待确认' },
+  'cancelled': { bg: 'var(--paper)', fg: 'var(--ink-3)', bd: 'var(--line)', label: '已取消' },
   'done':     { bg: 'oklch(0.93 0.06 140)', fg: 'oklch(0.35 0.12 140)', bd: 'oklch(0.85 0.08 140)', label: '已兑现' },
   'on-track': { bg: 'var(--teal-soft)',      fg: 'oklch(0.3 0.08 200)',   bd: 'oklch(0.85 0.05 200)', label: '进行中' },
   'at-risk':  { bg: 'var(--amber-soft)',     fg: 'oklch(0.38 0.09 75)',   bd: 'oklch(0.85 0.07 75)',  label: '有风险' },
@@ -134,6 +139,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
   const [items, setItems] = useState<CommitmentRow[]>([]);
   const [personNames, setPersonNames] = useState<Record<string, string>>({});
   const [isMock, setIsMock] = useState(() => forceMock);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(() => !forceMock);
   useEffect(() => {
     if (forceMock) { setItems(COMMITMENTS); setPersonNames({}); setIsMock(true); setLoading(false); return; }
@@ -149,26 +155,29 @@ function PCommitments({ scopeId }: { scopeId: string }) {
           'at_risk': 'at-risk',
           'done': 'done',
           'slipped': 'slipped',
+          'cancelled': 'cancelled',
         };
         const names: Record<string, string> = {};
         const mapped: CommitmentRow[] = list.map((c) => {
           if (c.person_id && c.person_name) names[c.person_id] = c.person_name;
           return {
-            id: 'K-' + c.id.slice(0, 6).toUpperCase(),
+            id: c.id,
             who: c.person_id,
-            meeting: c.meeting_id.slice(0, 12),
+            meeting: c.meeting_id,
             what: c.text,
             due: c.due_at ? c.due_at.slice(0, 10) : '—',
-            state: stateMap[c.state] ?? 'on-track',
+            state: stateMap[c.state] ?? 'unknown',
             progress: Math.min(1, Number(c.progress ?? 0) / 100),
           };
         });
         setItems(mapped); setPersonNames(names); setIsMock(false); setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId, forceMock]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>承诺读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={5} />;
+  if (!items.length) return <p role="status" style={{ padding: 24 }}>暂无承诺记录。</p>;
 
   const byPerson = isMock
     ? PARTICIPANTS.map(p => ({
@@ -189,16 +198,16 @@ function PCommitments({ scopeId }: { scopeId: string }) {
       });
 
   return (
-    <div style={{ padding: isMobile ? '14px 14px 24px' : '24px 32px 36px', display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 340px', gap: isMobile ? 16 : 24 }}>
+    <div style={{ padding: isMobile ? '14px 14px 24px' : '24px 32px 36px', display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 1fr) minmax(180px, 24%)', gap: isMobile ? 16 : 24 }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.005em' }}>
-            承诺 ledger · 跨会议
+            承诺账本
           </h3>
           {isMock && <MockBadge />}
         </div>
         <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 18, maxWidth: 600 }}>
-          每一条行动项都被抽出为可追踪的承诺。谁说的话能当 signal、谁的话需要 discount，这张表会告诉你。
+          按负责人查看承诺、期限与进展。
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -229,20 +238,22 @@ function PCommitments({ scopeId }: { scopeId: string }) {
                   return (
                     <div key={c.id} style={{
                       display: 'grid',
-                      gridTemplateColumns: isMobile ? '1fr' : '88px 1fr 80px 120px 70px',
+                      gridTemplateColumns: isMobile ? '1fr' : 'minmax(100px, 1fr) minmax(36px, 10%) 86px 62px',
                       alignItems: isMobile ? 'start' : 'center',
                       gap: isMobile ? 4 : 12,
                       padding: isMobile ? '12px 0' : '10px 0',
                       borderTop: i === 0 ? 'none' : '1px solid var(--line-2)',
                     }}>
-                      <MonoMeta>{c.id}</MonoMeta>
                       <div style={{ fontSize: 13, fontFamily: 'var(--serif)', color: 'var(--ink)' }}>{c.what}</div>
                       <div>
                         <div style={{ height: 3, background: 'var(--line-2)', borderRadius: 2 }}>
                           <div style={{ width: `${c.progress * 100}%`, height: '100%', background: s.fg, borderRadius: 2 }} />
                         </div>
                       </div>
-                      <MonoMeta>{c.meeting} · {c.due}</MonoMeta>
+                      <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>
+                        <div>{c.due === '—' ? '未定期限' : c.due}</div>
+                        {!isMock && c.meeting && <Link style={{ color: 'var(--teal)' }} to={meetingDetailLink(c.meeting)}>来源会议</Link>}
+                      </div>
                       <span style={{
                         fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 99,
                         background: s.bg, color: s.fg, border: `1px solid ${s.bd}`, textAlign: 'center',
@@ -257,21 +268,13 @@ function PCommitments({ scopeId }: { scopeId: string }) {
       </div>
 
       <aside style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <CalloutCard title="这张表的价值">
-          决策前看一眼：这个人历史上承诺过 {COMMITMENTS.length} 件事，平均兑现率 76%，滞后中位数 +1.8d。
-          <b style={{ color: 'var(--ink)' }}>信号强度 = 发言权重 × 兑现率。</b>
-        </CalloutCard>
-        <CalloutCard title="批判提醒">
-          兑现率 100% 的人未必最可信 —— 可能只承诺了他能轻松完成的事情。配合
-          <i> 承诺难度 </i> 维度一起读。
-        </CalloutCard>
-        <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6, padding: '14px 16px' }}>
-          <SectionLabel>团队整体</SectionLabel>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
-            <StatCell l="团队兑现率" v="76%" />
-            <StatCell l="平均滞后" v="+1.8d" />
-            <StatCell l="跨会议承诺" v={COMMITMENTS.length} />
-            <StatCell l="逾期率" v="13%" />
+        <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 8, padding: 16 }}>
+          <SectionLabel>当前范围</SectionLabel>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
+            <StatCell l="承诺" v={items.length} />
+            <StatCell l="已兑现" v={items.filter(i => i.state === 'done').length} />
+            <StatCell l="已逾期" v={items.filter(i => i.state === 'slipped').length} />
+            <StatCell l="负责人待确认" v={items.filter(i => !i.who).length} />
           </div>
         </div>
       </aside>
@@ -301,6 +304,7 @@ function PTrajectory({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
   const [rows, setRows] = useState<TrajectoryRow[]>([]);
   const [isMock, setIsMock] = useState(() => forceMock);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(() => !forceMock);
 
   useEffect(() => {
@@ -335,9 +339,10 @@ function PTrajectory({ scopeId }: { scopeId: string }) {
         }));
         setRows(mapped); setIsMock(false); setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId, forceMock]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>人物轨迹读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={6} />;
 
   // 真实 API + 空数据 → 空态(避免静默用 mock 充数)
@@ -355,7 +360,7 @@ function PTrajectory({ scopeId }: { scopeId: string }) {
             数据待生成
           </div>
           <div style={{ fontSize: 12, color: 'var(--ink-3)', fontFamily: 'var(--mono)', lineHeight: 1.6 }}>
-            该 scope 还没有 role_trajectory 数据;在生成中心跑 people/role_trajectory 后展示
+            当前范围暂无跨会议的角色变化记录。
           </div>
         </div>
       </div>
@@ -466,6 +471,7 @@ function PSpeech({ meetingId }: { meetingId: string }) {
   const isMobile = useIsMobile();
   const [rows, setRows] = useState<SpeechRow[]>([]);
   const [isMock, setIsMock] = useState(() => forceMock);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(() => !forceMock);
   useEffect(() => {
     if (forceMock) { setRows(PEOPLE_STATS); setIsMock(true); setLoading(false); return; }
@@ -485,10 +491,12 @@ function PSpeech({ meetingId }: { meetingId: string }) {
         }));
         setRows(mapped); setIsMock(false); setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [meetingId, forceMock]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>发言指标读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={6} />;
+  if (!rows.length) return <p role="status" style={{ padding: 24 }}>暂无发言指标记录。</p>;
 
   const max = Math.max(1, ...rows.map(s => s.claims));
   const hasClaims = rows.some(s => s.claims > 0);
@@ -496,13 +504,12 @@ function PSpeech({ meetingId }: { meetingId: string }) {
     <div style={{ padding: isMobile ? '14px 14px 24px' : '24px 32px 36px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.005em' }}>
-          发言质量 ≠ 发言数量
+          发言与追问
         </h3>
         {isMock && <MockBadge />}
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 20, maxWidth: 640 }}>
-        信息熵衡量"这句话提供了多少新信息"；被追问率衡量"这句话点燃了多少后续讨论"。
-        高熵 + 高追问 = 真正的贡献。发言多但双低的人，可能只是在填充空气。
+        查看每位参会人的发言信息熵和被追问记录。
       </div>
 
       <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
@@ -591,10 +598,11 @@ function PSilence({ meetingId }: { meetingId: string }) {
     { who: 'p5', vals: ['normalSilence', 'normalSilence', 'abnormalSilence', 'spoke', 'normalSilence', 'normalSilence', 'normalSilence'] },
     { who: 'p6', vals: ['spoke', 'spoke', 'normalSilence', 'abnormalSilence', 'spoke', 'normalSilence', 'normalSilence'] },
   ];
-  const [topics, setTopics] = useState(defaultTopics);
-  const [matrix, setMatrix] = useState(defaultMatrix);
+  const [topics, setTopics] = useState(forceMock ? defaultTopics : []);
+  const [matrix, setMatrix] = useState(forceMock ? defaultMatrix : []);
   const [personNames, setPersonNames] = useState<Record<string, string>>({});
   const [isMock, setIsMock] = useState(() => forceMock);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(() => !forceMock);
   // 质量v2 Phase 7 · 保存原始 items 用于"反常沉默"callout 派生
   type SilenceItem = { id: string; person_id: string; topic_id: string; state: string; prior_topics_spoken?: number; anomaly_score?: number; person_name?: string };
@@ -620,25 +628,28 @@ function PSilence({ meetingId }: { meetingId: string }) {
         for (const it of items) {
           if (it.person_name) names[it.person_id] = it.person_name;
           grouped[it.person_id] ??= {};
-          grouped[it.person_id][it.topic_id] = stateMap[it.state] ?? 'normalSilence';
+          grouped[it.person_id][it.topic_id] = stateMap[it.state] ?? 'unknown';
         }
         const newMatrix = Object.keys(grouped).map((pid) => ({
           who: pid,
-          vals: topicSet.map((t) => grouped[pid][t] ?? 'normalSilence'),
+          vals: topicSet.map((t) => grouped[pid][t] ?? 'unknown'),
         }));
         setTopics(topicSet); setMatrix(newMatrix); setPersonNames(names);
         setSilenceItems(items);
         setIsMock(false); setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [meetingId, forceMock]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>沉默信号读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={6} />;
+  if (!matrix.length) return <p role="status" style={{ padding: 24 }}>暂无沉默信号记录。</p>;
   const cellStyle: Record<string, { bg: string; fg: string; symbol: string; hint: string }> = {
     'spoke':           { bg: 'var(--ink)',        fg: 'var(--paper)',  symbol: '●', hint: '发言' },
     'normalSilence':   { bg: 'var(--paper-3)',    fg: 'var(--ink-4)', symbol: '·', hint: '未涉及 · 符合常态' },
     'abnormalSilence': { bg: 'var(--accent-soft)', fg: 'var(--accent)', symbol: '○', hint: '反常沉默' },
     'absent':          { bg: 'transparent',        fg: 'var(--ink-4)', symbol: '—', hint: '缺席' },
+    'unknown':         { bg: 'transparent', fg: 'var(--ink-4)', symbol: '?', hint: '未记录' },
     'silent':          { bg: 'var(--line)',         fg: 'var(--ink-4)', symbol: '·', hint: '' },
   };
 
@@ -703,7 +714,7 @@ function PSilence({ meetingId }: { meetingId: string }) {
       <div style={{ marginTop: 26, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         {/* 质量v2 Phase 7 · 反常沉默 callout 改派生自 silenceItems */}
         <CalloutCard
-          title={`今日反常沉默 · ${isMock ? 3 : silenceItems.filter((it) => it.state === 'abnormal_silence').length} 处`}
+          title={`本场反常沉默 · ${isMock ? 3 : silenceItems.filter((it) => it.state === 'abnormal_silence').length} 处`}
           tone="accent"
         >
           {isMock ? (
@@ -755,7 +766,7 @@ function PSilence({ meetingId }: { meetingId: string }) {
             (Responsible / Accountable / Support / Informed / Consulted)
           v1 lite：从 mock 派生（spoke→R, abnormalSilence→A, normalSilence→I, absent→—），
           后续可换成 LLM 抽取的真实角色矩阵。 */}
-      <RasicMatrixSection topics={topics} matrix={matrix} personNames={personNames} isMock={isMock} />
+      {isMock && <RasicMatrixSection topics={topics} matrix={matrix} personNames={personNames} isMock={isMock} />}
     </div>
   );
 }
@@ -826,94 +837,40 @@ function RasicMatrixSection({ topics, matrix, personNames, isMock }: {
 
 // ── Main export ─────────────────────────────────────────────────────────────
 
-const AXIS_PEOPLE_TABS = ['commitments', 'trajectory', 'speech', 'silence', 'belief', 'formation', 'blind_spots', 'manage'] as const;
 
 export function AxisPeople() {
-  const [stickyTab, setStickyTab] = useStickyTab('axis.people.tab', 'commitments', AXIS_PEOPLE_TABS);
   const [regenOpen, setRegenOpen] = useState(false);
-  const [searchParams, setSearchParams] = useSearchParams();
   const forceMock = useForceMock();
   const scope = useMeetingScope();
 
-  // URL params 优先：?scopeId / ?version / ?tab
-  const urlScopeId = searchParams.get('scopeId') ?? undefined;
-  const urlScopeKind = searchParams.get('scopeKind') ?? undefined;
-  const version = searchParams.get('version') ?? undefined;
-  const scopeId = urlScopeId ?? scope.effectiveScopeId;
-  const scopeKind = urlScopeKind ?? (urlScopeId ? 'project' : scope.kindId === 'all' ? 'project' : scope.kindId);
+  const scopeId = scope.effectiveScopeId;
 
-  // 双向同步 scopeId ↔ URL（ScopePill 切换 → 更新 URL；URL 有 ?scopeId → 同步到 context）
-  useScopeUrlSync(setSearchParams, urlScopeId);
-
-  // tab：URL ?tab 优先，写回时同步 URL（replace 不进历史）
-  const urlTab = searchParams.get('tab');
-  const tab = (urlTab && (AXIS_PEOPLE_TABS as readonly string[]).includes(urlTab)) ? urlTab : stickyTab;
-  const setTab = (next: string) => {
-    setStickyTab(next);
-    setSearchParams((p) => { const n = new URLSearchParams(p); n.set('tab', next); return n; }, { replace: true });
-  };
-
-  // F7 (sibling) · auto-pick scope 下首场会议；URL ?meetingId 优先；否则 fixture
-  const [autoMeetingId, setAutoMeetingId] = useState<string | null>(null);
-  useEffect(() => {
-    if (forceMock || searchParams.get('meetingId') || !UUID_RE.test(scopeId)) { setAutoMeetingId(null); return; }
-    let cancelled = false;
-    meetingNotesApi
-      .listScopeMeetings(scopeId)
-      .then((r) => { if (!cancelled) setAutoMeetingId(r?.meetingIds?.[0] ?? null); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [searchParams, scopeId, forceMock]);
-  const meetingId = searchParams.get('meetingId') ?? autoMeetingId ?? MEETING.id;
-
-  // 各 sub-tab 自己拉 live（PTrajectory/PSpeech/PSilence 都内置 live 拉取）
-  // 这里只判一次 isMock 给 DimShell 顶部 badge 用
-  const [isMock, setIsMock] = useState(() => forceMock);
-  useEffect(() => {
-    if (forceMock) { setIsMock(true); return; }
-    if (!UUID_RE.test(meetingId)) { setIsMock(false); return; }
-    setIsMock(false);
-    let cancelled = false;
-    meetingNotesApi.getMeetingAxes(meetingId)
-      .then((r) => { if (!cancelled) setIsMock(false); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [meetingId, forceMock]);
-
-  // R4 · 改动一：4 → 8 tabs（保留人物管理）
   const tabs = [
-    { id: 'commitments', label: '承诺与兑现', sub: '说到做到率 · 跨会议承诺 ledger', icon: 'check' as const },
+    { id: 'commitments', label: '承诺与兑现', sub: '按负责人查看承诺与进展', icon: 'check' as const },
     { id: 'trajectory',  label: '角色画像演化', sub: '功能角色的漂移 · 提出者 / 质疑者 / 执行者', icon: 'git' as const },
     { id: 'speech',      label: '发言质量',   sub: '信息熵 · 被追问率 · 引用率', icon: 'mic' as const },
-    { id: 'silence',     label: '沉默信号 + RASIC', sub: '反常沉默 + (人 × 议题) 角色矩阵', icon: 'wand' as const },
+    { id: 'silence',     label: '沉默信号', sub: '按议题查看发言与反常沉默', icon: 'wand' as const },
     // R4 · 跨模块下沉
-    { id: 'belief',      label: '信念轨迹', sub: '同议题上同人随时间的判断变化 · 来自 longitudinal', icon: 'arrow' as const },
-    { id: 'formation',   label: '阵型',     sub: 'CEO War Room · 团队战术编队', icon: 'layers' as const },
+    { id: 'belief',      label: '信念轨迹', sub: '同一人在同一议题上的判断变化', icon: 'arrow' as const },
+    { id: 'formation',   label: '阵型',     sub: '不同成员在讨论中的立场', icon: 'layers' as const },
     // R4 · 跨轴搬家：cognitive_biases 知识 → 人物
     { id: 'blind_spots', label: '盲区档案', sub: '认知偏差 + 自认矛盾', icon: 'wand' as const },
     // 保留：人物管理（R4 设计原则 #2）
-    { id: 'manage',      label: '人物管理',   sub: '改名 · alias 历史映射', icon: 'users' as const },
+    { id: 'manage',      label: '人物管理',   sub: '维护姓名和历史别名', icon: 'users' as const },
   ];
+  const [tab, setTab] = useAxisTab(tabs);
   return (
     <>
-      <DimShell axis="人物" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={isMock} version={version}>
-        {/* MeetingPicker 只对 meeting 级数据有意义（speech / silence）。
-            scope 级 tab（commitments / trajectory / belief / formation / blind_spots / manage）
-            按 scope 聚合，挂会议下拉是误导。 */}
-        {(tab === 'speech' || tab === 'silence') && (
-          <MeetingPicker
-            scopeId={scopeId}
-            autoMeetingId={autoMeetingId}
-            scopeKind={scopeKind}
-            scopeOverridden={!!urlScopeId}
-          />
-        )}
+      <DimShell axis="人物" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={forceMock}>
         {tab === 'commitments' && <PCommitments scopeId={scopeId} />}
-        {tab === 'trajectory'  && <PTrajectory scopeId={scopeId} />}
-        {tab === 'speech'      && <PSpeech meetingId={meetingId} />}
-        {tab === 'silence'     && <PSilence meetingId={meetingId} />}
+        {tab === 'trajectory' && <PTrajectory scopeId={scopeId} />}
+        {(tab === 'speech' || tab === 'silence') && (
+          <ScopeMeeting scopeId={scopeId}>{id =>
+            tab === 'speech' ? <PSpeech meetingId={id} /> : <PSilence meetingId={id} />}
+          </ScopeMeeting>
+        )}
         {/* R4 · 3 个新 tab */}
-        {tab === 'belief'      && <BeliefThreadTab scopeId={scopeId} />}
+        {tab === 'belief'      && <BeliefDrift scopeId={scopeId} />}
         {tab === 'formation'   && <FormationTab scopeId={scopeId} />}
         {tab === 'blind_spots' && <BlindSpotsTab scopeId={scopeId} />}
         {tab === 'manage'      && <PeopleManage scopeId={scopeId} />}
@@ -928,48 +885,6 @@ export function AxisPeople() {
 export default AxisPeople;
 
 // ── R4 · 跨模块/跨轴 3 个新 tab 组件 ──────────────────────────────
-
-/** 信念轨迹：从 mn_belief_drift_series 读，与 longitudinal 同源。lite v1 复用 longitudinal API */
-function BeliefThreadTab({ scopeId }: { scopeId: string }) {
-  const isMobile = useIsMobile();
-  const [data, setData] = useState<any | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    if (!UUID_RE.test(scopeId)) { setLoading(false); return; }
-    let cancelled = false;
-    setLoading(true); setErr(null);
-    meetingNotesApi.getLongitudinal(scopeId, 'belief_drift')
-      .then((r) => { if (!cancelled) { setData(r); setLoading(false); } })
-      .catch((e) => { if (!cancelled) { setErr(String(e?.message ?? e)); setLoading(false); } });
-    return () => { cancelled = true; };
-  }, [scopeId]);
-  return (
-    <div style={{ padding: isMobile ? '14px 14px' : '24px 28px' }}>
-      <div style={{ marginBottom: 14, display: 'flex', alignItems: 'baseline', gap: 12 }}>
-        <h2 style={{ margin: 0, fontFamily: 'var(--serif)', fontSize: 22, fontWeight: 600 }}>信念轨迹</h2>
-        <span style={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--ink-3)' }}>
-          mn_belief_drift_series · 与 /meeting/longitudinal?tab=drift 同源
-        </span>
-      </div>
-      {loading && <div style={{ color: 'var(--ink-3)' }}>加载中…</div>}
-      {err && <div style={{ color: 'oklch(0.45 0.16 25)' }}>{err}</div>}
-      {!loading && !err && (
-        <div style={{ background: 'var(--paper-2)', border: '1px dashed var(--line-2)', borderRadius: 6, padding: '16px 18px' }}>
-          {data && (Array.isArray(data.series) ? data.series.length : 0) > 0 ? (
-            <pre style={{ margin: 0, fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--ink-2)' }}>
-              {JSON.stringify(data, null, 2).slice(0, 800)}{(JSON.stringify(data).length > 800) ? '\n…' : ''}
-            </pre>
-          ) : (
-            <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-              本 scope 暂无信念轨迹数据 · 跑生成中心 → longitudinal/belief_drift 触发
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** 阵型：调 CEO War Room API */
 // formation_data 结构来自 api/src/modules/ceo/prompts/war-room-formation.ts:
@@ -1024,11 +939,10 @@ function FormationTab({ scopeId }: { scopeId: string }) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true); setErr(null);
-    const url = `/api/v1/ceo/war-room/formation${scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : ''}`;
-    fetch(url, { headers: { 'X-API-Key': (import.meta as any).env?.VITE_API_KEY ?? '' } })
-      .then((r) => r.ok ? r.json() : null)
+    const url = `/ceo/war-room/formation${scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : ''}`;
+    client.get(url)
       .then((d) => { if (!cancelled) { setData(d); setLoading(false); } })
-      .catch((e) => { if (!cancelled) { setErr(String(e?.message ?? e)); setLoading(false); } });
+      .catch((e) => { if (!cancelled) { setErr('读取失败，请稍后重试。'); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId]);
   const snapshot = data?.snapshot;
@@ -1054,8 +968,7 @@ function FormationTab({ scopeId }: { scopeId: string }) {
         )}
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 18, maxWidth: 640 }}>
-        来源 <code style={{ fontFamily: 'var(--mono)', fontSize: 11.5 }}>ceo_formation_snapshots</code> ·
-        团队动力学 90 天观察 · gaps 是阵型缺口与可执行动作。
+        查看团队成员的关系、分歧和建议行动。
       </div>
 
       {loading && <AxisLoadingSkeleton rows={4} />}
@@ -1066,7 +979,7 @@ function FormationTab({ scopeId }: { scopeId: string }) {
       )}
       {!loading && !err && !fd && (
         <div style={{ padding: '14px 18px', background: 'var(--paper-2)', border: '1px dashed var(--line-2)', borderRadius: 6, fontSize: 12.5, color: 'var(--ink-3)', maxWidth: 560 }}>
-          本 scope 暂无阵型快照 · 在 <code style={{ fontFamily: 'var(--mono)', fontSize: 11.5 }}>/ceo/internal/ceo/war-room</code> 触发 war-room-formation 后回看
+          当前范围暂无阵型快照。<Link to="/ceo/internal/ceo/war-room">查看团队分析</Link>
         </div>
       )}
 
@@ -1217,20 +1130,22 @@ function FormationTab({ scopeId }: { scopeId: string }) {
 function BlindSpotsTab({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
   const [searchParams, setSearchParams] = useSearchParams();
-  const personId = searchParams.get('personId') || '';
+  const requestedPerson = searchParams.get('personId') || '';
 
-  // 人员列表（无 personId 时加载）
+  // 链接中的人物必须属于当前范围。
   const [people, setPeople] = useState<Array<{ id: string; canonical_name: string; role: string | null; org: string | null }>>([]);
-  const [peopleLoading, setPeopleLoading] = useState(false);
+  const [peopleLoading, setPeopleLoading] = useState(true);
+  const [peopleFailed, setPeopleFailed] = useState(false);
+  const personId = people.some(person => person.id === requestedPerson) ? requestedPerson : '';
   useEffect(() => {
-    if (personId || !scopeId) return;
+    if (!scopeId) { setPeopleLoading(false); return; }
     let cancelled = false;
     setPeopleLoading(true);
     meetingNotesApi.listScopePeople(scopeId)
       .then((r) => { if (!cancelled) { setPeople(r?.items ?? []); setPeopleLoading(false); } })
-      .catch(() => { if (!cancelled) setPeopleLoading(false); });
+      .catch(() => { if (!cancelled) { setPeopleFailed(true); setPeopleLoading(false); } });
     return () => { cancelled = true; };
-  }, [scopeId, personId]);
+  }, [scopeId]);
 
   // 当前人物姓名（用于 header 面包屑）
   const selectedName = people.find((p) => p.id === personId)?.canonical_name ?? '';
@@ -1244,7 +1159,7 @@ function BlindSpotsTab({ scopeId }: { scopeId: string }) {
     setLoading(true); setErr(null); setData(null);
     meetingNotesApi.getPersonBlindSpots(personId)
       .then((r) => { if (!cancelled) { setData(r); setLoading(false); } })
-      .catch((e) => { if (!cancelled) { setErr(String(e?.message ?? e)); setLoading(false); } });
+      .catch((e) => { if (!cancelled) { setErr('读取失败，请稍后重试。'); setLoading(false); } });
     return () => { cancelled = true; };
   }, [personId]);
 
@@ -1274,12 +1189,13 @@ function BlindSpotsTab({ scopeId }: { scopeId: string }) {
         )}
       </div>
 
-      {/* 人员选择器：没有 personId 时显示 */}
-      {!personId && (
+      {peopleFailed && <p role="alert">人物列表读取失败。</p>}
+      {requestedPerson && !personId && !peopleFailed && !peopleLoading && <p role="status">当前范围不包含链接中的人物，请重新选择。</p>}
+      {!personId && !peopleFailed && (
         peopleLoading ? (
           <div style={{ color: 'var(--ink-3)', fontSize: 12 }}>加载人员列表…</div>
         ) : people.length === 0 ? (
-          <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>该 scope 下暂无人物记录</div>
+          <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>当前范围暂无人物记录</div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
             {people.map((p) => (
@@ -1488,7 +1404,7 @@ function PeopleManage({ scopeId }: { scopeId: string }) {
       setSubmitting(false);
       const code = e?.code as string | undefined;
       const msg = code === 'CANONICAL_NAME_CONFLICT'
-        ? `改名失败：scope 下已存在同名人物。要合并而非改名（合并能力暂未实现）。${e.message}`
+        ? `当前范围已存在同名人物，请确认是否需要合并。`
         : `改名失败：${e?.message ?? String(e)}`;
       setToast({ kind: 'err', text: msg });
     }
@@ -1503,7 +1419,7 @@ function PeopleManage({ scopeId }: { scopeId: string }) {
         </h3>
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 18, maxWidth: 720, lineHeight: 1.6 }}>
-        点 ✏ 改 canonical_name，旧名自动入 aliases[]。之后 LLM 抽取 / 导入时遇到旧名仍能 dedupe 到同一行（mn_people.aliases ANY 匹配），不会产生重复人物。
+        更名后会保留旧名作为别名，方便识别历史记录。
       </div>
 
       {toast && (
@@ -1522,7 +1438,7 @@ function PeopleManage({ scopeId }: { scopeId: string }) {
           padding: '20px', textAlign: 'center', color: 'var(--ink-3)', fontSize: 13,
           border: '1px dashed var(--line)', borderRadius: 6,
         }}>
-          当前 scope 下还没有任何关联人物。先跑过 LLM 或导入数据后这里会出现。
+          当前范围暂无关联人物。
         </div>
       )}
       {/* 合并模式提示 banner */}
@@ -1740,7 +1656,7 @@ function PeopleManage({ scopeId }: { scopeId: string }) {
               </div>
               <div style={{ marginBottom: 12, padding: '10px 12px', background: 'var(--paper-2)', borderRadius: 5 }}>
                 <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
-                  源在 mn_* 表的引用（合并后将全部 reassign 到目标）：
+                  合并后以下记录将归入目标人物。
                 </div>
                 {mergePreview.refs.length === 0 ? (
                   <div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>（源没有任何引用，仅合并 aliases + 删除源行）</div>

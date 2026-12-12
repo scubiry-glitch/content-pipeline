@@ -3,11 +3,15 @@
 //   - DimShell：dimensions-people.jsx
 //   - ScopePill / RunBadge / CrossAxisLink：main-shell.jsx L463-868
 
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Icon, MonoMeta, SectionLabel, MockBadge } from './_atoms';
 import type { IconName } from './_atoms';
-import { useMeetingScope, type ScopeKind } from './_scopeContext';
+import { useMeetingScope } from './_scopeContext';
+import { ScopePill, ScopeSelection } from './AxisScopeControls';
+import { meetingLedger, meetingDestination } from '../../apps/meeting/navigation';
+import { ledgerFor, WorkspaceLedger } from './WorkspaceLedger';
+export { ScopePill };
 import { AxisVersionPanel } from './AxisVersionPanel';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useForceMock } from './_mockToggle';
@@ -23,76 +27,17 @@ export interface TabDef {
   icon: IconName;
 }
 
-export function useStickyTab(
-  storageKey: string,
-  fallback: string,
-  validIds?: readonly string[],
-): [string, (next: string) => void] {
-  const [tab, setTabState] = useState<string>(() => {
-    if (typeof window === 'undefined') return fallback;
-    try {
-      const stored = window.localStorage.getItem(storageKey);
-      if (!stored) return fallback;
-      if (validIds && !validIds.includes(stored)) return fallback;
-      return stored;
-    } catch {
-      return fallback;
-    }
-  });
-  const setTab = (next: string) => {
-    setTabState(next);
-    try { window.localStorage.setItem(storageKey, next); } catch { /* noop */ }
+export function useAxisTab(tabs: TabDef[]): [string, (next: string) => void] {
+  const [params, setParams] = useSearchParams();
+  const current = tabs.find(tab => tab.id === params.get('tab')) ?? tabs[0];
+  const select = (id: string) => {
+    const next = new URLSearchParams(params);
+    next.set('tab', id);
+    next.delete('version');
+    if (id !== 'blind_spots') next.delete('personId');
+    setParams(next);
   };
-  return [tab, setTab];
-}
-
-/**
- * 双向同步 scopeId ↔ URL ?scopeId。
- *
- * - ScopePill 切换 scope → 更新 URL（让链接可分享）
- * - URL 带 ?scopeId 打开页面 → 同步到 context（让 ScopePill 显示正确 scope）
- *
- * 调用时机：在 AxisPeople / AxisProjects / AxisKnowledge 的主组件顶层调用一次。
- */
-export function useScopeUrlSync(
-  setSearchParams: (fn: (prev: URLSearchParams) => URLSearchParams, opts?: { replace?: boolean }) => void,
-  urlScopeId: string | undefined,
-) {
-  const scope = useMeetingScope();
-  // 捕捉挂载时的 URL scopeId；后续不再随 urlScopeId 变动
-  const initialUrlScopeIdRef = useRef(urlScopeId);
-  // 标记 URL→context 同步是否已完成（或不需要）
-  const syncedRef = useRef(!urlScopeId); // 没有初始 URL scopeId 时视为"已同步"
-
-  // Effect A: URL → context（scopes 加载完成后，把 URL scopeId 同步给 context）
-  useEffect(() => {
-    const initId = initialUrlScopeIdRef.current;
-    if (!initId || scope.loading || syncedRef.current) return;
-    for (const group of scope.kinds) {
-      if (group.instances.some((i) => i.id === initId)) {
-        if (scope.instanceId !== initId) scope.setInstance(group.id, initId);
-        break;
-      }
-    }
-    syncedRef.current = true;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope.loading, scope.kinds]);
-
-  // Effect B: context → URL（每次 effectiveScopeId 变化，更新 URL ?scopeId）
-  // 等 Effect A 完成后才执行（避免用默认 scope 覆盖分享链接的 scopeId）
-  useEffect(() => {
-    if (!syncedRef.current) return;
-    const newId = scope.effectiveScopeId;
-    if (!newId) return;
-    setSearchParams((prev) => {
-      const n = new URLSearchParams(prev);
-      if (n.get('scopeId') === newId) return prev; // 无变化，不触发 re-render
-      n.set('scopeId', newId);
-      n.delete('version'); // version 是 scope 级别的，切换 scope 时清除
-      return n;
-    }, { replace: true });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope.effectiveScopeId]);
+  return [current.id, select];
 }
 
 function axisColorFor(axis: string): string {
@@ -159,13 +104,15 @@ function CrossAxisLink({ axis }: { axis: AxisName }) {
   const forceMock = useForceMock();
   const apiAxis = CN_AXIS_TO_API[axis as string];
   const [apiItems, setApiItems] = useState<Array<{
-    targetAxis: string; label: string; detail: string; count: number; to: string;
+    targetAxis: string; label: string; targetLabel?: string; detail: string; count: number; to: string;
     anchor?: { kind: string; ids: string[] };
   }> | null>(null);
   const [apiState, setApiState] = useState<'idle' | 'loading' | 'ok' | 'empty' | 'error'>('idle');
 
   useEffect(() => {
     if (forceMock || !apiAxis) { setApiItems(null); setApiState('idle'); return; }
+    let active = true;
+    setApiItems(null);
     setApiState('loading');
     const promise = meetingId
       ? meetingNotesApi.getCrossAxisClues(meetingId, apiAxis)
@@ -178,10 +125,12 @@ function CrossAxisLink({ axis }: { axis: AxisName }) {
         });
     promise
       .then((r) => {
+        if (!active) return;
         setApiItems(r.items ?? []);
         setApiState((r.items?.length ?? 0) > 0 ? 'ok' : 'empty');
       })
-      .catch(() => setApiState('error'));
+      .catch(() => { if (active) setApiState('error'); });
+    return () => { active = false; };
   }, [forceMock, meetingId, apiAxis, scope?.kind, scope?.kindId, scope?.effectiveScopeId]);
 
   const fallback = CROSSAXIS_RELATED[axis] ?? CROSSAXIS_RELATED['人物'];
@@ -233,15 +182,21 @@ function CrossAxisLink({ axis }: { axis: AxisName }) {
                 padding: '12px 12px', border: '1px dashed var(--line-2)', borderRadius: 6,
               }}>
                 {apiState === 'loading' ? '加载中…'
-                  : apiState === 'empty' ? (meetingId ? '本会议无跨轴线索（数据不足或该 axis 上没有可关联的诊断指标）' : '当前 scope 下无跨轴线索（scope 内无 standard run 数据）')
-                  : (meetingId ? '本会议尚未跑过 standard run，无跨轴线索可计算' : '加载失败')}
+                  : apiState === 'empty' ? '暂无相关线索'
+                  : '相关线索读取失败'}
               </div>
             )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               {related.map((r, i) => {
                 const tone = AXIS_TONE[r.targetAxis] ?? 'var(--ink)';
                 return (
-                  <button key={i} onClick={() => { setOpen(false); navigate(r.to); }} style={{
+                  <button key={i} onClick={() => { setOpen(false); const to = r.to;
+                    const [path, query] = to.split('?');
+                    const params = new URLSearchParams(query);
+                    if (scope.effectiveScopeId && /^\/meeting\/(axes\/|longitudinal|scopes)/.test(path)) {
+                      params.set('scopeId', scope.effectiveScopeId);
+                      navigate(path + '?' + params);
+                    } else navigate(to); }} style={{
                     display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 10px',
                     border: 0, background: 'transparent', borderRadius: 5, cursor: 'pointer',
                     textAlign: 'left', fontFamily: 'var(--sans)', transition: 'background 140ms',
@@ -250,7 +205,7 @@ function CrossAxisLink({ axis }: { axis: AxisName }) {
                     onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.background = 'transparent')}>
                     <span style={{ width: 3, alignSelf: 'stretch', background: tone, borderRadius: 2, flexShrink: 0, marginTop: 2 }} />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)' }}>{r.targetLabel}</div>
+                      <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)' }}>{r.targetLabel || ('label' in r ? r.label : r.targetAxis)}</div>
                       <div style={{ fontSize: 11.5, color: 'var(--ink-2)', marginTop: 2, lineHeight: 1.45 }}>{r.detail}</div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 8, flexShrink: 0 }}>
@@ -260,210 +215,6 @@ function CrossAxisLink({ axis }: { axis: AxisName }) {
                   </button>
                 );
               })}
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-// ── ScopePill · kind × instance 切换 + toast 反馈 ───────────────
-
-interface ToastState {
-  kind: 'auto' | 'manual' | 'manual-lib';
-  label: string;
-  msg: string;
-  meta: string;
-}
-
-const KIND_TONE: Record<ScopeKind, string> = {
-  LIBRARY: 'var(--ink)',
-  PROJECT: 'var(--teal)',
-  CLIENT:  'var(--accent)',
-  TOPIC:   'var(--amber)',
-};
-
-export function ScopePill() {
-  const scope = useMeetingScope();
-  const navigate = useNavigate();
-  const isMobile = useIsMobile();
-  const [open, setOpen] = useState(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
-
-  function fireToast(nextKindId: string, nextLabel: string) {
-    const data: ToastState = nextKindId === 'project'
-      ? { kind: 'auto',       label: nextLabel, msg: '后台已入队增量',          meta: 'run-240 · queued · ~45s' }
-      : nextKindId === 'all'
-      ? { kind: 'manual-lib', label: nextLabel, msg: '全库重算需手动触发',      meta: '预计 18 min · ~320k tokens · 上次 14 天前' }
-      : { kind: 'manual',     label: nextLabel, msg: '显示已有数据',             meta: '如需更新，前往生成中心手动触发' };
-    setToast(data);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), 6000);
-  }
-
-  const tone = KIND_TONE[scope.kind];
-
-  return (
-    <div style={{ position: 'relative' }}>
-      {toast && (
-        <div style={{
-          position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 38,
-          minWidth: 320, maxWidth: 380,
-          background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 8,
-          boxShadow: '0 10px 28px -10px rgba(0,0,0,0.18)',
-          padding: '12px 14px', display: 'flex', gap: 12, alignItems: 'flex-start',
-          fontFamily: 'var(--sans)',
-        }}>
-          <div style={{
-            width: 26, height: 26, borderRadius: 5, flexShrink: 0,
-            background: toast.kind === 'auto' ? 'var(--teal-soft)'
-                      : toast.kind === 'manual-lib' ? 'var(--amber-soft)'
-                      : 'var(--paper-2)',
-            border: `1px solid ${
-              toast.kind === 'auto' ? 'var(--teal)'
-              : toast.kind === 'manual-lib' ? 'var(--amber)'
-              : 'var(--line)'
-            }`,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: toast.kind === 'auto' ? 'var(--teal)'
-                 : toast.kind === 'manual-lib' ? 'var(--amber)'
-                 : 'var(--ink-2)',
-            fontSize: 13,
-          }}>{toast.kind === 'auto' ? '↻' : '⏸'}</div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)', letterSpacing: '-0.003em' }}>
-              已切到「{toast.label}」 · {toast.msg}
-            </div>
-            <div style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-3)', marginTop: 3 }}>
-              {toast.meta}
-            </div>
-            {toast.kind !== 'auto' && (
-              <button onClick={() => { setToast(null); navigate('/meeting/generation-center'); }} style={{
-                marginTop: 8, padding: '5px 10px', fontSize: 11,
-                border: '1px solid var(--ink)', background: 'var(--ink)', color: 'var(--paper)',
-                borderRadius: 4, cursor: 'pointer', fontFamily: 'var(--sans)',
-              }}>去生成中心手动触发 →</button>
-            )}
-          </div>
-          <button onClick={() => setToast(null)} style={{
-            border: 0, background: 'transparent', color: 'var(--ink-4)', cursor: 'pointer',
-            padding: 0, lineHeight: 1, fontSize: 14,
-          }}>×</button>
-        </div>
-      )}
-
-      <button
-        onClick={() => setOpen((o) => !o)}
-        title="当前作用域 · 点击切换"
-        style={{
-          display: 'flex', alignItems: 'center', gap: 8,
-          padding: '5px 10px 5px 8px', border: '1px solid var(--line)',
-          background: 'var(--paper)', borderRadius: 999, cursor: 'pointer',
-          fontFamily: 'var(--sans)', color: 'var(--ink-2)', fontSize: 11.5,
-        }}
-      >
-        <span style={{
-          fontFamily: 'var(--mono)', fontSize: 9.5, letterSpacing: 0.4,
-          padding: '2px 6px', borderRadius: 3, background: tone, color: 'var(--paper)',
-          flexShrink: 0,
-        }}>{scope.kind}</span>
-        <span style={{
-          fontWeight: 600, color: 'var(--ink)',
-          maxWidth: isMobile ? 72 : 180,
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>{scope.label}</span>
-        {!isMobile && <span style={{ color: 'var(--ink-4)', fontSize: 10.5 }}>{scope.meta}</span>}
-        <Icon name="chevronDown" size={11} style={{ color: 'var(--ink-4)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 160ms', flexShrink: 0 }} />
-      </button>
-
-      {open && (
-        <>
-          <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
-          <div style={{
-            position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 41,
-            background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 8,
-            boxShadow: '0 12px 32px -12px rgba(0,0,0,0.18)',
-            minWidth: 320, padding: 10, fontFamily: 'var(--sans)',
-          }}>
-            <div style={{
-              fontFamily: 'var(--mono)', fontSize: 9.5, color: 'var(--ink-4)',
-              letterSpacing: 0.4, textTransform: 'uppercase', padding: '4px 6px 8px',
-            }}>切换作用域 · 同一批数据的不同投射</div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-              {scope.kinds.map((k) => {
-                const active = k.id === scope.kindId;
-                const kTone = KIND_TONE[k.kind];
-                return (
-                  <button key={k.id} onClick={() => {
-                    // 只有 'all'（全库）没下一级 instance 要选，立即关。
-                    // project / client / topic 等还要选具体实例，保留面板打开等用户继续。
-                    if (k.id === 'all') setOpen(false);
-                    scope.setKind(k.id);
-                    fireToast(k.id, k.id === 'all' ? '全库' : (k.instances.find((i) => i.id === scope.instanceId)?.label ?? k.label));
-                  }} style={{
-                    display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px',
-                    border: active ? `1px solid ${kTone}` : '1px solid var(--line-2)',
-                    background: active ? 'var(--paper-2)' : 'transparent',
-                    borderRadius: 5, cursor: 'pointer', fontFamily: 'var(--sans)', textAlign: 'left',
-                  }}>
-                    <span style={{ width: 6, height: 6, borderRadius: 99, background: kTone }} />
-                    <span style={{ fontSize: 12.5, fontWeight: active ? 600 : 500, color: 'var(--ink)' }}>{k.label}</span>
-                    <span style={{ marginLeft: 'auto', fontFamily: 'var(--mono)', fontSize: 9, color: 'var(--ink-4)' }}>{k.kind}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* instance picker */}
-            {scope.kindId !== 'all' && (() => {
-              const group = scope.kinds.find((g) => g.id === scope.kindId);
-              if (!group || group.instances.length === 0) return null;
-              return (
-                <div style={{ marginTop: 10, borderTop: '1px solid var(--line-2)', paddingTop: 10 }}>
-                  <div style={{
-                    fontFamily: 'var(--mono)', fontSize: 9.5, color: 'var(--ink-4)',
-                    letterSpacing: 0.4, textTransform: 'uppercase', padding: '0 6px 6px',
-                  }}>选择{group.label}</div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    {group.instances.map((x) => {
-                      const active = scope.instanceId === x.id;
-                      return (
-                        <button key={x.id} onClick={() => {
-                          setOpen(false);
-                          scope.setInstance(group.id, x.id);
-                          fireToast(group.id, x.label);
-                        }} style={{
-                          display: 'flex', alignItems: 'center', gap: 10, padding: '7px 10px',
-                          border: 0, borderRadius: 4, cursor: 'pointer',
-                          background: active ? 'var(--paper-2)' : 'transparent',
-                          textAlign: 'left', fontFamily: 'var(--sans)',
-                        }}>
-                          <span style={{
-                            width: 12, height: 12, borderRadius: 99, flexShrink: 0,
-                            border: active ? `3.5px solid ${tone}` : '1px solid var(--line)',
-                          }} />
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <div style={{ fontSize: 12.5, fontWeight: active ? 600 : 500, color: 'var(--ink)' }}>{x.label}</div>
-                            <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)', marginTop: 1 }}>{x.meta}</div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })()}
-
-            <div style={{
-              marginTop: 10, padding: '8px 10px', background: 'var(--paper-2)',
-              borderRadius: 5, fontSize: 10.5, color: 'var(--ink-3)', lineHeight: 1.55,
-            }}>
-              <b style={{ color: 'var(--ink-2)' }}>提示</b>：切换作用域会重新计算此轴 —— project 自动 · library 手动触发。
             </div>
           </div>
         </>
@@ -494,6 +245,9 @@ function RunBadge({ axis, onRegenerate }: {
   const axisQuery = { '人物': 'people', '项目': 'projects', '知识': 'knowledge', '会议本身': 'meta', '纵向视图 · 跨会议': 'longitudinal' }[axis];
   const backendAxis = AXIS_BACKEND_ID[axis];
   const versionsSupported = backendAxis !== 'longitudinal';
+  const versionsUrl = '/meeting/generation-center?' + new URLSearchParams({
+    tab: 'versions', axis: axisQuery, scopeId: scope.effectiveScopeId,
+  });
 
   useEffect(() => {
     if (!versionsSupported) return;
@@ -539,8 +293,8 @@ function RunBadge({ axis, onRegenerate }: {
     <>
       <div style={{ position: 'relative' }} onMouseEnter={mouseEnter} onMouseLeave={mouseLeave}>
         <button
-          title="hover 查看 run 详情 · 点击进入生成中心"
-          onClick={() => navigate(`/meeting/generation-center?tab=versions&axis=${axisQuery}`)}
+          title="查看历史版本"
+          onClick={() => navigate(versionsUrl)}
           style={{
             display: 'flex', alignItems: 'center', gap: 6,
             padding: '4px 8px', border: '1px solid var(--line-2)',
@@ -549,8 +303,8 @@ function RunBadge({ axis, onRegenerate }: {
             letterSpacing: 0.3,
           }}
         >
-          <span style={{ width: 6, height: 6, borderRadius: 99, background: 'var(--teal)', boxShadow: '0 0 0 2px var(--teal-soft)' }} />
-          {version} · {time}
+          {versionLabel && <span style={{ width: 6, height: 6, borderRadius: 99, background: 'var(--teal)' }} />}
+          {versionLabel ? version + ' · ' + time : '版本记录'}
         </button>
 
         {open && (
@@ -564,25 +318,25 @@ function RunBadge({ axis, onRegenerate }: {
               <div style={{
                 fontFamily: 'var(--mono)', fontSize: 10, letterSpacing: 0.4,
                 padding: '2px 7px', borderRadius: 3, background: 'var(--ink)', color: 'var(--paper)',
-              }}>{runId}</div>
+              }}>{runDetail?.id ? <Link style={{ color: 'inherit' }} to={'/meeting/generation-center?run=' + encodeURIComponent(runDetail.id)}>{runId}</Link> : '版本记录'}</div>
               <div style={{ fontFamily: 'var(--serif)', fontSize: 14, fontWeight: 600, letterSpacing: '-0.003em' }}>
                 {axis} · {version}
               </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 12px', fontSize: 11.5, lineHeight: 1.55 }}>
-              <span style={{ color: 'var(--ink-4)', fontFamily: 'var(--mono)', fontSize: 10 }}>scope</span>
+              <span style={{ color: 'var(--ink-4)', fontFamily: 'var(--mono)', fontSize: 10 }}>范围</span>
               <span style={{ color: 'var(--ink)' }}>{scope.kind} · {scope.label}</span>
               {runDetail?.preset && <>
-                <span style={{ color: 'var(--ink-4)', fontFamily: 'var(--mono)', fontSize: 10 }}>preset</span>
+                <span style={{ color: 'var(--ink-4)', fontFamily: 'var(--mono)', fontSize: 10 }}>配置</span>
                 <span style={{ color: 'var(--ink)' }}>{runDetail.preset}{runDetail.strategy ? ` · ${runDetail.strategy}` : ''}</span>
               </>}
               {costTokens && <>
-                <span style={{ color: 'var(--ink-4)', fontFamily: 'var(--mono)', fontSize: 10 }}>cost</span>
+                <span style={{ color: 'var(--ink-4)', fontFamily: 'var(--mono)', fontSize: 10 }}>消耗</span>
                 <span style={{ color: 'var(--ink)' }}>{costTokens} tokens{duration ? ` · ${duration}` : ''}</span>
               </>}
               {time !== '—' && <>
-                <span style={{ color: 'var(--ink-4)', fontFamily: 'var(--mono)', fontSize: 10 }}>ran at</span>
+                <span style={{ color: 'var(--ink-4)', fontFamily: 'var(--mono)', fontSize: 10 }}>开始时间</span>
                 <span style={{ color: 'var(--ink)' }}>{time}</span>
               </>}
             </div>
@@ -604,14 +358,14 @@ function RunBadge({ axis, onRegenerate }: {
                   borderRadius: 4, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5,
                 }}>↻ 重算</button>
               )}
-              {versionsSupported && (
+              {versionsSupported && scope.kindId === 'project' && (
                 <button onClick={() => { setOpen(false); setShowVersions(true); }} style={{
                   padding: '7px 10px', fontSize: 11.5, fontFamily: 'var(--sans)',
                   border: '1px solid var(--line)', background: 'var(--paper)', color: 'var(--ink-2)',
                   borderRadius: 4, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5,
                 }}>📚 版本</button>
               )}
-              <button onClick={() => navigate(`/meeting/generation-center?tab=versions&axis=${axisQuery}`)} style={{
+              <button onClick={() => navigate(versionsUrl)} style={{
                 flex: 1, padding: '7px 10px', fontSize: 11.5, fontFamily: 'var(--sans)',
                 border: '1px solid var(--ink)', background: 'var(--ink)', color: 'var(--paper)',
                 borderRadius: 4, cursor: 'pointer',
@@ -639,7 +393,7 @@ const AXIS_BACKEND_ID: Record<AxisName, string> = {
 };
 
 export function DimShell({
-  axis, tabs, tab, setTab, children, onOpenRegenerate, mock, version, scopeLabel,
+  axis, tabs: axisTabs, tab, setTab: selectAxis, children, onOpenRegenerate, mock, version, scopeLabel,
 }: {
   axis: AxisName;
   tabs: TabDef[];
@@ -654,6 +408,34 @@ export function DimShell({
   scopeLabel?: string;
 }) {
   const axisColor = axisColorFor(axis);
+  const scope = useMeetingScope();
+  const scoped = Boolean(scope.effectiveScopeId && !scope.unavailable);
+  const ledger = ledgerFor(tab);
+  const navigate = useNavigate();
+  const inLedger = meetingLedger.some(item => item.id === tab);
+  const management = tab === 'manage';
+  const tabs: TabDef[] = inLedger ? meetingLedger
+    : management ? axisTabs.filter(t => t.id === 'manage')
+    : axisTabs.filter(t => t.id !== 'manage' && !meetingLedger.some(item => item.id === t.id));
+  const setTab = (id: string) => {
+    const item = meetingLedger.find(entry => entry.id === id);
+    if (item) navigate(meetingDestination(item.to, scope.effectiveScopeId));
+    else selectAxis(id);
+  };
+  const title = inLedger ? '执行账本' : management ? '分组人物管理'
+    : axis === '纵向视图 · 跨会议' ? '跨会演变' : axis === '知识' ? '判断' : axis;
+
+  const showContent = scoped || mock || axis === '会议本身';
+  const showTools = scoped && axis !== '纵向视图 · 跨会议' && !mock;
+  const content = showContent ? children
+    : !ledger || scope.unavailable || scope.loading ? <ScopeSelection />
+    : <WorkspaceLedger key={ledger} kind={ledger} />;
+  const tools = showTools && (
+    <Fragment key={scope.effectiveScopeId}>
+      <CrossAxisLink axis={axis} />
+      <RunBadge axis={axis} onRegenerate={scope.kindId === 'project' ? onOpenRegenerate : undefined} />
+    </Fragment>
+  );
   const isMobile = useIsMobile();
 
   const axisTitle = (
@@ -664,11 +446,11 @@ export function DimShell({
         borderLeft: `3px solid ${axisColor}`,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         fontFamily: 'var(--serif)', fontSize: 16, fontWeight: 600, color: 'var(--ink)',
-      }}>{axis[0]}</div>
+      }}>{title[0]}</div>
       <div style={{ minWidth: 0 }}>
-        <MonoMeta style={{ fontSize: 10 }}>AXIS · 一库多视图</MonoMeta>
+
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'var(--serif)', fontSize: 18, fontWeight: 600, letterSpacing: '-0.005em', marginTop: -2 }}>
-          {axis}轴
+          {title}
           {mock && <MockBadge />}
           {version && (
             <span style={{
@@ -691,9 +473,9 @@ export function DimShell({
 
   // tab refs（仅 mobile 用于 scrollIntoView 自动居中）
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const tabStrip = (
+  const tabStrip = tabs.length > 1 && (
     <div style={{
-      display: 'flex', gap: 2, border: '1px solid var(--line)', borderRadius: 6, padding: 2,
+      width: 'max-content', display: 'flex', gap: 2, border: '1px solid var(--line)', borderRadius: 6, padding: 2,
       flexShrink: 0,
       ...(isMobile ? {
         // mobile: 每个 tab snap 到中央，整条 strip 占满父滚动容器
@@ -706,11 +488,12 @@ export function DimShell({
           <button
             key={t.id}
             ref={(el) => { tabRefs.current[idx] = el; }}
+            aria-pressed={active}
             data-tab-id={t.id}
             onClick={() => setTab(t.id)}
             title={t.sub}
             style={{
-              padding: isMobile ? '7px 14px' : '6px 13px',
+              minHeight: isMobile ? 42 : 34, padding: isMobile ? '7px 12px' : '6px 13px',
               border: 0, borderRadius: 4, fontSize: 12.5,
               background: active ? 'var(--ink)' : 'transparent',
               color: active ? 'var(--paper)' : 'var(--ink-2)',
@@ -750,8 +533,9 @@ export function DimShell({
       btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
     // 居中后 edge state 也会变，下一帧重算
-    requestAnimationFrame(recomputeEdges);
-  }, [tab, isMobile, tabs]);
+    const frame = requestAnimationFrame(recomputeEdges);
+    return () => cancelAnimationFrame(frame);
+  }, [tab, isMobile]);
   useEffect(() => {
     if (!isMobile) return;
     recomputeEdges();
@@ -801,7 +585,7 @@ export function DimShell({
             minHeight: 48,
           }}>
             {axisTitle}
-            <div style={{ marginLeft: 'auto', flexShrink: 0 }}>{regenerateButton}</div>
+            {showTools && scope.kindId === 'project' && <div style={{ marginLeft: 'auto', flexShrink: 0 }}>{regenerateButton}</div>}
           </div>
           {/* Row 2: tab strip — snap-scroll + 自动居中 + 左右渐隐 + 位置点 */}
           <div style={{ position: 'relative' }}>
@@ -873,8 +657,7 @@ export function DimShell({
               marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap',
               justifyContent: 'flex-end',
             }}>
-              <CrossAxisLink axis={axis} />
-              <RunBadge axis={axis} onRegenerate={onOpenRegenerate} />
+              {tools}
             </div>
           </div>
         </header>
@@ -889,15 +672,14 @@ export function DimShell({
               ScopePill 从 MeetingShell header 收编进来,axis 页面桌面端外层 header 已隐藏,
               避免 3 row 堆叠 */}
           <div style={{
-            display: 'flex', alignItems: 'center', gap: 16,
+            display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
             padding: '10px 28px 8px',
             minHeight: 52,
           }}>
             {axisTitle}
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
               <ScopePill />
-              <CrossAxisLink axis={axis} />
-              <RunBadge axis={axis} onRegenerate={onOpenRegenerate} />
+              {tools}
             </div>
           </div>
           {/* Row 2: tab strip 整行 + 当前 sub label */}
@@ -920,51 +702,20 @@ export function DimShell({
               </span>
             )}
             <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
-              <AxisSourceIndicator axis={axis} tab={tab} />
+              {showTools && ledger && <AxisSourceIndicator key={scope.effectiveScopeId + tab} axis={axis} tab={tab} />}
             </div>
           </div>
         </header>
       )}
 
       <div style={{
-        overflowY: 'auto', overflowX: 'hidden',
+        overflowY: 'auto', overflowX: 'auto',
         width: '100%', minWidth: 0,
-      }}>{children}</div>
+      }} key={scope.effectiveScopeId + ':' + tab}>
+        {scope.failed && !scope.unavailable && <div role="alert" style={{ margin: 16, fontSize: 13 }}>部分范围读取失败。 <button onClick={scope.retry}>重试</button></div>}
+        {content}
+      </div>
     </div>
-  );
-}
-
-// ── Versions button — 打开 AxisVersionPanel 浮层 ────────────────
-
-function VersionsButton({ axis }: { axis: AxisName }) {
-  const [open, setOpen] = useState(false);
-  const backendAxis = AXIS_BACKEND_ID[axis];
-  // 纵向视图轴目前没接入 mn_axis_versions（snapshot 是 axis-bound 的，longitudinal 暂留空）
-  const supported = backendAxis !== 'longitudinal';
-  return (
-    <>
-      <button
-        onClick={() => supported && setOpen(true)}
-        disabled={!supported}
-        title={supported ? '查看此轴的版本历史 / 回滚' : '纵向视图暂无版本快照'}
-        style={{
-          border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 5,
-          padding: '5px 10px', fontSize: 11.5,
-          cursor: supported ? 'pointer' : 'not-allowed',
-          color: supported ? 'var(--ink-2)' : 'var(--ink-4)',
-          display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'var(--sans)',
-          opacity: supported ? 1 : 0.6,
-        }}>
-        <span style={{ fontSize: 13, lineHeight: 1 }}>📚</span> 版本
-      </button>
-      {open && (
-        <AxisVersionPanel
-          axis={backendAxis}
-          scopeKind="project"
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </>
   );
 }
 

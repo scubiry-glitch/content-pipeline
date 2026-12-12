@@ -14,6 +14,8 @@ import {
   DIRECTORY_GROUPS,
   fmtCount,
   isRoomDirty,
+  PORTAL_SHORTCUTS,
+  portalLedger,
 } from './portalShared';
 import type { PortalLayoutProps } from './LayoutDossier';
 
@@ -169,8 +171,8 @@ export function LayoutSpine({
               role="button"
               tabIndex={0}
               onMouseEnter={() => setFocusTrack('commitments')}
-              onClick={() => navigate('/meeting/axes/projects')}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/meeting/axes/projects')}
+              onClick={() => navigate(portalLedger)}
+              onKeyDown={(e) => e.key === 'Enter' && navigate(portalLedger)}
             >
               <div className="ps-node-k">
                 <span className="ps-pill-amber">承诺账本水位</span>
@@ -183,7 +185,7 @@ export function LayoutSpine({
                   ? `${dueThisWeek} 条承诺本周内必须收口，避免停留在默认跟踪态`
                   : openCommitments > 0
                     ? `共 ${openCommitments} 条承诺已纳入追踪，开放问题 ${fmtCount(briefing.openQuestionsTotal)} 条`
-                    : '承诺账本已清空——进入项目轴查看全部决策与假设'}
+                    : '查看执行账本中的承诺与到期时间'}
               </div>
               <div className="ps-meter">
                 <div className="ps-meter-track">
@@ -247,17 +249,17 @@ export function LayoutSpine({
               className="ps-node"
               role="button"
               tabIndex={0}
-              onClick={() => navigate('/content-library/wiki')}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/content-library/wiki')}
+              onClick={() => navigate(PORTAL_SHORTCUTS['3'])}
+              onKeyDown={(e) => e.key === 'Enter' && navigate(PORTAL_SHORTCUTS['3'])}
             >
               <div className="ps-node-k">
-                <span className="ps-tag-neutral">知识复利底座 · ATLAS</span>
+                <span className="ps-tag-neutral">知识库</span>
                 <span>
                   {fmtCount(briefing.factsTotal)} 事实 · {fmtCount(briefing.entitiesTotal)} 实体
                 </span>
               </div>
-              <div className="ps-node-t">进入 Wiki 物化空间与实体知识图谱</div>
-              <div className="ps-node-s">让新决策自动挂载历史研报与事实证据，不再重复研究同一问题。</div>
+              <div className="ps-node-t">打开知识库总览</div>
+              <div className="ps-node-s">从故事线、文档和图谱查找相关知识与证据。</div>
             </div>
           </div>
         </section>

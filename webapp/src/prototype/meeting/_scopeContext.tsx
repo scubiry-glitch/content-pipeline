@@ -1,8 +1,9 @@
 // MeetingScopeContext — /meeting/* 全局作用域状态
 // 被 MeetingShell 包裹；DimShell（ScopePill/RunBadge/CrossAxisLink）、LongitudinalView 消费
-// 数据来源：fixture 起步 → Phase 8 useEffect 调 listScopes({kind}) 增量替换
+// 选择由 URL 驱动，工作区切换时父级重新挂载。
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useForceMock } from './_mockToggle';
 
@@ -24,13 +25,10 @@ export interface ScopeKindGroup {
 interface ScopeContextValue {
   kindId: string;       // 当前 kind id ('all' / 'project' / ...)
   instanceId: string;   // 当前 instance id ('all' / 'p-ai-q2' / ...)
-  /**
-   * 当前作用域用于 API 调用的 scope id：
-   *   - 当用户已选具体 instance（kindId !== 'all'）时 = instanceId
-   *   - 当 kindId === 'all'（默认）时 = 第一个 project 的 id（API 加载后替换 fixture）
-   *   - 没有任何 project 时退回 fixture id（保持原型可独立运行）
-   * 各 axis 页用这个值替换历史上硬编码的 'p-ai-q2'，从而无须用户先操作 ScopePill。
-   */
+  /** 空串代表未选具体范围，禁止拿项目列表首项作为全库数据。 */
+  unavailable: boolean;
+  failed: boolean;
+  retry: () => void;
   effectiveScopeId: string;
   kind: ScopeKind;
   label: string;
@@ -67,102 +65,79 @@ const EMPTY_KINDS: ScopeKindGroup[] = [
   { id: 'topic',   label: '主题', kind: 'TOPIC',   instances: [] },
 ];
 
-const LIBRARY_META = '48 meetings · 14 projects · 9 people';
-
 const ScopeCtx = createContext<ScopeContextValue | null>(null);
+const kindsToLoad = EMPTY_KINDS.slice(1);
+const emptyScope: ScopeContextValue = {
+  kindId: 'all', instanceId: 'all', effectiveScopeId: '', kind: 'LIBRARY',
+  label: '全库', meta: '', kinds: EMPTY_KINDS, loading: false, unavailable: false, failed: false,
+  retry: () => {}, setKind: () => {}, setInstance: () => {},
+};
 
 export function MeetingScopeProvider({ children }: { children: ReactNode }) {
   const forceMock = useForceMock();
-  const [kinds, setKinds] = useState<ScopeKindGroup[]>(forceMock ? MOCK_KINDS : EMPTY_KINDS);
-  const [loading, setLoading] = useState(false);
-  const [kindId, setKindId] = useState<string>('all');
-  const [instanceIds, setInstanceIds] = useState<Record<string, string>>({
-    project: forceMock ? MOCK_KINDS[1].instances[0].id : '',
-    client:  forceMock ? MOCK_KINDS[2].instances[0].id : '',
-    topic:   forceMock ? MOCK_KINDS[3].instances[0].id : '',
-  });
+  return <ScopeDirectory key={forceMock ? 'demo' : 'live'} demo={forceMock}>{children}</ScopeDirectory>;
+}
 
-  // 用 listScopes({kind}) 增量填充. forceMock 用 MOCK_KINDS 不发请求;
-  // API 模式失败的 group 保持空 (不再回退 mock).
+function ScopeDirectory({ demo, children }: { demo: boolean; children: ReactNode }) {
+  const [kinds, setKinds] = useState(demo ? MOCK_KINDS : EMPTY_KINDS);
+  const [loading, setLoading] = useState(!demo);
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const { pathname } = useLocation();
+  const scoped = /^\/meeting\/(axes\/|longitudinal|scopes|generation-center)/.test(pathname);
+  const requested = scoped ? params.get('scopeId') : null;
+  const group = kinds.find(g => g.instances.some(i => i.id === requested));
+  const instance = group?.instances.find(i => i.id === requested);
+  const unavailable = Boolean(requested && !instance && !loading);
+
   useEffect(() => {
-    if (forceMock) { setKinds(MOCK_KINDS); return; }
-    setKinds(EMPTY_KINDS); // 切换到 API 模式时立刻清掉残留 mock
+    if (demo) return;
     let cancelled = false;
     setLoading(true);
-    Promise.allSettled([
-      meetingNotesApi.listScopes({ kind: 'project' }),
-      meetingNotesApi.listScopes({ kind: 'client' }),
-      meetingNotesApi.listScopes({ kind: 'topic' }),
-    ]).then((results) => {
+    Promise.allSettled(kindsToLoad.map(g => meetingNotesApi.listScopes({ kind: g.id }))).then(results => {
       if (cancelled) return;
-      setKinds((prev) => prev.map((g) => {
-        if (g.id === 'all') return g;
-        const idx = { project: 0, client: 1, topic: 2 }[g.id as 'project' | 'client' | 'topic'];
-        if (idx === undefined) return g;
-        const r = results[idx];
-        // API 失败/空数据 → 保持 instances=[](API 模式不再回退 mock).
-        if (r.status !== 'fulfilled' || !Array.isArray(r.value?.items)) {
-          return { ...g, instances: [] };
-        }
-        const instances: ScopeInstance[] = r.value.items.map((s: { id?: string; name?: string; label?: string; meetingsCount?: number; n?: number; lastUpdate?: string }) => {
-          const cnt = s.meetingsCount ?? s.n;
-          const meta = cnt != null
-            ? `${cnt} 场会议${s.lastUpdate ? ` · ${s.lastUpdate}` : ''}`
-            : (s.lastUpdate ?? '');
-          return { id: s.id ?? '', label: s.name ?? s.label ?? s.id ?? '', meta };
-        });
-        return { ...g, instances };
-      }));
+      setFailed(results.some(r => r.status === 'rejected' || !Array.isArray(r.value?.items)));
+      setKinds([EMPTY_KINDS[0], ...kindsToLoad.map((g, index) => {
+        const result = results[index];
+        const rows = result.status === 'fulfilled' && Array.isArray(result.value?.items) ? result.value.items : [];
+        return {
+          ...g,
+          instances: rows.flatMap(row => {
+            if (!row.id) return [];
+            const n = row.meetingsCount ?? row.meetingCount ?? row.n;
+            return [{ id: row.id, label: row.name || row.label || row.slug || '未命名', meta: n == null ? '' : n + ' 场会议' }];
+          }),
+        };
+      })]);
       setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [forceMock]);
+  }, [demo, revision]);
 
-  const setInstance = useCallback((targetKind: string, targetInst: string) => {
-    setInstanceIds((prev) => ({ ...prev, [targetKind]: targetInst }));
-    setKindId(targetKind);
-  }, []);
+  const setInstance = useCallback((kind: string, id: string) => {
+    const target = kind === 'all' ? '' : id;
+    if (target && !kinds.some(g => g.id === kind && g.instances.some(i => i.id === target))) return;
+    if (!scoped) return;
+    const next = new URLSearchParams(params);
+    for (const key of ['scopeKind', 'scopeId', 'meetingId', 'version', 'personId']) next.delete(key);
+    if (target) next.set('scopeId', target);
+    setParams(next);
+  }, [scoped, kinds, params, setParams]);
 
-  const value = useMemo<ScopeContextValue>(() => {
-    const group = kinds.find((g) => g.id === kindId) ?? kinds[0];
-    // 默认聚合：第一个 project（API 加载后即为真实 DB scope）→ 各 axis 页面 effectiveScopeId 用它
-    const projectGroup = kinds.find((g) => g.id === 'project');
-    // API 模式无 project 时返回空字符串, 调用方用 UUID_RE.test 等判断不发请求.
-    const firstProjectId = projectGroup?.instances[0]?.id ?? '';
-    if (group.id === 'all') {
-      return {
-        kindId: 'all', instanceId: 'all', effectiveScopeId: firstProjectId,
-        kind: 'LIBRARY',
-        label: group.label, meta: LIBRARY_META,
-        kinds, loading, setKind: setKindId, setInstance,
-      };
-    }
-    const inst = group.instances.find((i) => i.id === instanceIds[group.id]) ?? group.instances[0];
-    const instId = inst?.id ?? '';
-    return {
-      kindId: group.id, instanceId: instId, effectiveScopeId: instId || firstProjectId,
-      kind: group.kind, label: inst?.label ?? group.label, meta: inst?.meta ?? '',
-      kinds, loading, setKind: setKindId, setInstance,
-    };
-  }, [kinds, kindId, instanceIds, loading, setInstance]);
+  const value = useMemo<ScopeContextValue>(() => ({
+    ...emptyScope, kinds, loading, failed, unavailable, setInstance,
+    setKind: kind => { if (kind === 'all') setInstance('all', ''); },
+    retry: () => setRevision(n => n + 1),
+    ...(instance && group ? {
+      kindId: group.id, instanceId: instance.id, effectiveScopeId: instance.id,
+      kind: group.kind, label: instance.label, meta: instance.meta,
+    } : unavailable ? { label: '范围不可用' } : {}),
+  }), [kinds, instance, group, loading, failed, unavailable, setInstance]);
 
   return <ScopeCtx.Provider value={value}>{children}</ScopeCtx.Provider>;
 }
 
 export function useMeetingScope(): ScopeContextValue {
-  const v = useContext(ScopeCtx);
-  if (!v) {
-    // 不强依赖 Provider — 降级为 LIBRARY all，便于单独测试某个轴页
-    return {
-      kindId: 'all', instanceId: 'all',
-      effectiveScopeId: MOCK_KINDS[1].instances[0]?.id ?? 'p-ai-q2',
-      kind: 'LIBRARY',
-      label: '全库', meta: LIBRARY_META,
-      kinds: MOCK_KINDS, loading: false,
-      setKind: () => {}, setInstance: () => {},
-    };
-  }
-  return v;
+  return useContext(ScopeCtx) ?? emptyScope;
 }
-
-export const LIBRARY_SCOPE_META = LIBRARY_META;

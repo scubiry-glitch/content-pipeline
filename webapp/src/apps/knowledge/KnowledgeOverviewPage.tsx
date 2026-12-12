@@ -1,15 +1,15 @@
-// webapp/src/apps/knowledge/KnowledgeOverviewPage.tsx
-// 知识看板总览（/kb）：一句话结论 + 4 张 KPI + 故事线雷达 + 生长诊断 + 主体分布 + 入库趋势 + 质检趋势。
-// 每块数据独立加载、独立空态：任一接口失败不拖垮整页。
+// /kb 按信号分展示重点故事线，需复核的来源和异常独立提示。
 import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, ChevronDown, ChevronRight, CircleAlert, GitBranch, ChartNoAxesCombined } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useWorkspaceContext } from '../../shared';
-import { DIAGNOSTIC_LIST, type DiagnosticFlag, type GraphLineSummary, type KnowledgeGraphData } from './graphModel';
+import { DIAGNOSTIC_BY_KEY, type DiagnosticFlag, type KnowledgeGraphData } from './graphModel';
 import { knowledgeApi, type QcHistorySummary } from './knowledgeApi';
 import type { DailyIngestRow, IngestProgressData } from './KnowledgeOpsViews';
 import { useKnowledgeShell } from './KnowledgeShell';
-import { IngestLegend, IngestTrendChart, QC_STATUS, QcTrendChart, qcPercent } from './KnowledgeCharts';
+import { IngestLegend, IngestTrendChart, QC_STATUS, QcTrendChart, qcPercent, qcScoreChange } from './KnowledgeCharts';
 import { diagnosticTiles, overviewHeadline, subjectDistribution, topStorylines } from './overviewModel';
+import './knowledge-overview.css';
 
 export { qcPercent } from './KnowledgeCharts';
 
@@ -18,11 +18,12 @@ export interface OverviewData {
   progress: IngestProgressData | null;
   daily: DailyIngestRow[] | null;
   qc: QcHistorySummary | null;
+  hasIngestFailures?: boolean | null;
 }
 
 type Section = keyof OverviewData;
 
-const TONE_PILL: Record<string, string> = {
+const TONE_PILL = {
   info: 'kb-pill-indigo',
   ok: 'kb-pill-sage',
   muted: 'kb-pill-muted',
@@ -30,20 +31,13 @@ const TONE_PILL: Record<string, string> = {
   accent: 'kb-pill-accent',
 };
 
-/** 一条故事线最值得被看见的那个标记（需要动作的优先） */
-const FLAG_PRIORITY: DiagnosticFlag[] = ['okr_candidate', 'anchor_candidate', 'split_review', 'dirty', 'new', 'active', 'stable'];
-const DIAG_BY_KEY = new Map(DIAGNOSTIC_LIST.map((d) => [d.key, d]));
-
-const TREND_LABEL: Record<QcHistorySummary['trend'], string> = {
-  improving: '在变好',
-  stable: '持平',
-  regressing: '在变差',
-  na: '数据不足',
+const FLAG_PRIORITY: DiagnosticFlag[] = ['dirty', 'split_review', 'okr_candidate', 'anchor_candidate', 'new', 'active', 'stable'];
+const ACTION_LABEL: Partial<Record<DiagnosticFlag, string>> = {
+  dirty: '核对归属',
+  split_review: '复核相似故事线',
+  anchor_candidate: '查看强候选',
+  okr_candidate: '查看 OKR 候选',
 };
-
-function primaryFlag(line: GraphLineSummary): DiagnosticFlag | null {
-  return FLAG_PRIORITY.find((f) => line.flags.includes(f)) ?? null;
-}
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className="kb-empty">{children}</div>;
@@ -54,172 +48,146 @@ export function KnowledgeOverviewView({
   loading = {},
   errors = {},
   basePath = '/kb',
+  onRetry,
 }: {
   data: OverviewData;
   loading?: Partial<Record<Section, boolean>>;
   errors?: Partial<Record<Section, string>>;
   basePath?: string;
+  onRetry?: () => void;
 }) {
-  const { graph, progress, daily, qc } = data;
+  const { graph, progress, daily, qc, hasIngestFailures } = data;
   const subjectNames = useMemo(() => new Map((graph?.subjects ?? []).map((s) => [s.id, s.name])), [graph]);
-  const stories = useMemo(() => (graph ? topStorylines(graph.lines, 8) : []), [graph]);
+  const stories = useMemo(() => (graph ? topStorylines(graph.lines, 3) : []), [graph]);
   const tiles = useMemo(() => (graph ? diagnosticTiles(graph) : []), [graph]);
   const subjects = useMemo(() => (graph ? subjectDistribution(graph, 6) : []), [graph]);
-
-  const diag = graph?.diagnostics;
-  const toConfirm = (diag?.anchor_candidate ?? 0) + (diag?.okr_candidate ?? 0);
-  const toClean = (diag?.dirty ?? 0) + (diag?.split_review ?? 0);
+  const subjectMax = subjects.reduce((m, s) => Math.max(m, s.total), 0);
   const ingestedTotal = progress
     ? (progress.meeting?.ingested ?? 0) + (progress.document?.ingested ?? 0) + (progress.discussion?.ingested ?? 0)
     : null;
-  const subjectMax = subjects.reduce((m, s) => Math.max(m, s.total), 0);
-  const latestStatus = qc?.series?.length ? qc.series[qc.series.length - 1].status : null;
 
-  const headline = graph ? overviewHeadline(graph) : loading.graph ? '正在汇总知识库…' : overviewHeadline(null);
+  const latest = qc?.series?.at(-1);
+  const status = latest?.status;
+  const qcIssue = status === 'fail' || status === 'warn';
+  const attention = tiles.filter(t => t.attention);
+  // 一条故事线可能命中多个诊断。待复核来源又按来源去重，各自列出不求和。
+  const needsReview = !!graph?.reviewCount || attention.length > 0 || hasIngestFailures || qcIssue;
+  const failed = Object.values(errors).some(Boolean);
+  const pending = Object.values(loading).some(Boolean);
+  const clear = !pending && !needsReview && !failed && graph && progress &&
+    hasIngestFailures === false && status === 'ok' && latest.overall != null;
 
   return (
     <div className="kb-overview">
-      <header className="kb-hero">
-        <div>
-          <h1>知识总览</h1>
-          <p className="kb-hero-sub" data-testid="kb-headline">
-            {headline}
-          </p>
-        </div>
-        {latestStatus && QC_STATUS[latestStatus] && (
-          <Link to={`${basePath}/qc`} className={`kb-pill ${QC_STATUS[latestStatus].pill} kb-hero-pill`}>
-            <span aria-hidden>{QC_STATUS[latestStatus].icon}</span>
-            流水线{QC_STATUS[latestStatus].label}
-          </Link>
-        )}
+      <header className="kb-overview-head">
+        <h1>知识总览</h1>
+        {!!graph?.lines.length && <p data-testid="kb-headline">{overviewHeadline(graph)}</p>}
       </header>
 
-      <div className="kb-kpi-grid" role="group" aria-label="关键指标">
-        <Link to={`${basePath}/storylines`} className="kb-kpi-card">
-          <div className="kb-kpi-label">
-            <span>故事线</span>
-            <span aria-hidden>≋</span>
+      {needsReview && (
+        <aside aria-labelledby="kb-attention-title" className="kb-overview-alert">
+          <h2 id="kb-attention-title"><CircleAlert size={17} aria-hidden />需要关注</h2>
+          <div className="kb-overview-actions">
+            {hasIngestFailures && <Link to={`${basePath}/ingest`}>查看入库失败项<ChevronRight size={15} aria-hidden /></Link>}
+            {qcIssue && <Link to={`${basePath}/qc`}>质检{QC_STATUS[status].label}<ChevronRight size={15} aria-hidden /></Link>}
+            {attention.map(t => (
+              <Link key={t.key} to={`${basePath}/graph?diag=${t.key}`} title={t.description}>
+                {ACTION_LABEL[t.key] ?? t.label} · {t.count} 条<ChevronRight size={15} aria-hidden />
+              </Link>
+            ))}
+            {!!graph?.reviewCount && <span>{graph.reviewCount} 份来源待复核</span>}
           </div>
-          <div className="kb-kpi-value">{graph ? graph.lines.length : '—'}</div>
-          <div className="kb-kpi-foot">
-            {graph ? (
-              <>
-                活跃 {diag?.active ?? 0} · 新芽 {diag?.new ?? 0} · 归档 {diag?.archived ?? 0}
-              </>
-            ) : (
-              errors.graph ? '图谱加载失败' : '加载中…'
-            )}
-          </div>
-        </Link>
+        </aside>
+      )}
+      {failed && (
+        <div role="alert" className="kb-overview-warning">
+          <span>{errors.hasIngestFailures ? '暂时无法核实入库失败项。' : '部分数据加载失败。'}</span>
+          {onRetry && <button type="button" onClick={onRetry}>重试</button>}
+        </div>
+      )}
 
-        <Link to={`${basePath}/ingest`} className="kb-kpi-card">
-          <div className="kb-kpi-label">
-            <span>已入库素材</span>
-            <span aria-hidden>⇣</span>
+      <div className="kb-overview-main">
+        <section aria-labelledby="kb-focus-title">
+          <div className="kb-overview-row">
+            <h2 id="kb-focus-title" className="kb-panel-title">重点故事线</h2>
+            <Link to={`${basePath}/storylines`} className="kb-panel-link">全部故事线 <ArrowRight size={15} aria-hidden /></Link>
           </div>
-          <div className="kb-kpi-value">{ingestedTotal ?? '—'}</div>
-          <div className="kb-kpi-foot">
-            {progress ? (
-              <>
-                会议 {progress.meeting?.ingested ?? 0} · 文档 {progress.document?.ingested ?? 0} · 讨论{' '}
-                {progress.discussion?.ingested ?? 0}
-              </>
-            ) : (
-              errors.progress ? '入库进度加载失败' : '加载中…'
-            )}
-          </div>
-        </Link>
-
-        <Link to={`${basePath}/graph`} className="kb-kpi-card">
-          <div className="kb-kpi-label">
-            <span>等你处理</span>
-            <span aria-hidden>◈</span>
-          </div>
-          <div className="kb-kpi-value">{graph ? toConfirm + toClean : '—'}</div>
-          <div className="kb-kpi-foot">
-            {graph ? (
-              <>
-                待确认 {toConfirm} · 待清理 {toClean}
-              </>
-            ) : (
-              errors.graph ? '图谱加载失败' : '加载中…'
-            )}
-          </div>
-        </Link>
-
-        <Link to={`${basePath}/qc`} className="kb-kpi-card">
-          <div className="kb-kpi-label">
-            <span>流水线质检</span>
-            <span aria-hidden>✦</span>
-          </div>
-          <div className="kb-kpi-value">{qc ? qcPercent(qc.latestOverall) : '—'}</div>
-          <div className="kb-kpi-foot">
-            {qc ? (
-              <>
-                {qc.deltaOverall != null && (
-                  <span className={`kb-pill ${qc.deltaOverall >= 0 ? 'kb-pill-sage' : 'kb-pill-rose'}`}>
-                    {qc.deltaOverall >= 0 ? '▲' : '▼'} {qcPercent(Math.abs(qc.deltaOverall))}
-                  </span>
-                )}
-                <span>{TREND_LABEL[qc.trend] ?? '—'}</span>
-              </>
-            ) : (
-              errors.qc ? '质检历史加载失败' : '加载中…'
-            )}
-          </div>
-        </Link>
-      </div>
-
-      <div className="kb-grid-main">
-        <section className="kb-panel" aria-labelledby="kb-radar-title">
-          <div className="kb-panel-head">
-            <h2 className="kb-panel-title" id="kb-radar-title">
-              故事线雷达
-            </h2>
-            <Link to={`${basePath}/storylines`} className="kb-panel-link">
-              全部故事线 →
-            </Link>
-          </div>
-          {stories.length === 0 ? (
-            <Empty>{errors.graph ? `图谱加载失败：${errors.graph}` : loading.graph ? '加载中…' : '还没有故事线'}</Empty>
-          ) : (
-            <ol className="kb-story-list">
-              {stories.map((line) => {
-                const flag = primaryFlag(line);
-                const def = flag ? DIAG_BY_KEY.get(flag) : null;
-                const names = line.subjectIds.map((id) => subjectNames.get(id) ?? id).join('、') || '未归属主体';
-                const score = Math.max(0, Math.min(5, line.signal.score5));
-                return (
-                  <li key={line.key}>
-                    <Link to={`${basePath}/storylines/${encodeURIComponent(line.key)}`} className="kb-story-row">
-                      <div className="kb-story-main">
-                        <div className="kb-story-title">{line.label}</div>
-                        <div className="kb-story-meta">
-                          {names} · {line.memberCount} 份证据
-                        </div>
-                      </div>
-                      <div className="kb-story-side">
-                        {def && <span className={`kb-pill ${TONE_PILL[def.tone] ?? 'kb-pill-muted'}`}>{def.label}</span>}
-                        <span className="kb-score" title={`信号分 ${score.toFixed(1)} / 5`}>
-                          <span className="kb-score-bar-track" aria-hidden>
-                            <span className="kb-score-bar-fill" style={{ width: `${(score / 5) * 100}%` }} />
+          {stories.length ? (
+            <>
+              <p className="kb-overview-order">按信号分排序 · 满分 5 分</p>
+              <ol className="kb-overview-stories">
+                {stories.map((line) => {
+                  const flag = FLAG_PRIORITY.find(f => line.flags.includes(f));
+                  const def = flag && DIAGNOSTIC_BY_KEY[flag];
+                  const names = line.subjectIds.map(id => subjectNames.get(id) ?? id).join('、') || '未归属主体';
+                  const score = Math.max(0, Math.min(5, line.signal.score5)).toFixed(1);
+                  return (
+                    <li key={line.key}>
+                      <Link to={`${basePath}/storylines/${encodeURIComponent(line.key)}`} className="kb-overview-story">
+                        <span className="kb-overview-score" aria-label={`信号分 ${score} 分`}>{score}</span>
+                        <span className="kb-overview-line">
+                          <strong>{line.label}</strong>
+                          <span className="kb-overview-meta">
+                            <span title={names}>{names}</span>
+                            <span>· {line.memberCount} 份证据</span>
                           </span>
-                          <span className="kb-score-num">{score.toFixed(1)}</span>
                         </span>
-                      </div>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ol>
+                        {def && <span className={`kb-pill ${TONE_PILL[def.tone]}`}>{flag === 'dirty' ? '归属待核对' : def.label}</span>}
+                        <ChevronRight size={16} aria-hidden />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
+          ) : (
+            <Empty>
+              {errors.graph ? '图谱加载失败' : loading.graph ? '故事线加载中…' : graph?.lines.length ? (
+                <>故事线均已归档。<Link to={`${basePath}/graph?diag=archived`}>查看已归档故事线</Link></>
+              ) : (
+                <>还没有故事线。<Link to={`${basePath}/ingest`}>查看入库进度</Link></>
+              )}
+            </Empty>
           )}
         </section>
 
-        <div className="kb-side-stack">
+        <section aria-labelledby="kb-health-title" className="kb-overview-health">
+          <div className="kb-overview-row">
+            <h2 className="kb-panel-title" id="kb-health-title">知识库状态</h2>
+            {clear && <span className="kb-pill kb-pill-sage">暂无待处理项</span>}
+            {pending && <span role="status">更新中…</span>}
+          </div>
+          <Link to={`${basePath}/ingest`} className="kb-overview-health-link">
+            <div>
+              {ingestedTotal != null ? <>已入库 <strong>{ingestedTotal}</strong> 份</> : errors.progress ? '入库进度加载失败' : '入库进度加载中…'}
+              {progress && <small>会议 {progress.meeting?.ingested ?? 0} · 文档 {progress.document?.ingested ?? 0} · 讨论 {progress.discussion?.ingested ?? 0}</small>}
+            </div>
+            <ChevronRight size={16} aria-hidden />
+          </Link>
+          <Link to={`${basePath}/qc`} className="kb-overview-health-link">
+            <div>
+              {status && QC_STATUS[status] ? (
+                <>
+                  质检{QC_STATUS[status].label} {latest.overall != null && <strong>{qcPercent(latest.overall)}</strong>}
+                  <small>
+                    {latest.day}
+                    {latest.overall != null && qc?.deltaOverall != null && <> · 较上次 {qcScoreChange(qc.deltaOverall)}</>}
+                  </small>
+                </>
+              ) : errors.qc ? '质检历史加载失败' : loading.qc ? '质检加载中…' : status ? '暂无有效质检分数' : '还没有质检记录'}
+            </div>
+            <ChevronRight size={16} aria-hidden />
+          </Link>
+        </section>
+      </div>
+
+      <details className="kb-overview-more">
+        <summary><GitBranch size={17} aria-hidden />图谱诊断与主体分布<ChevronDown size={16} aria-hidden /></summary>
+        <div className="kb-grid-2">
           <section className="kb-panel" aria-labelledby="kb-diag-title">
             <div className="kb-panel-head">
               <h2 className="kb-panel-title" id="kb-diag-title">
-                生长诊断
+                图谱诊断
               </h2>
               <Link to={`${basePath}/graph`} className="kb-panel-link">
                 图谱树 →
@@ -236,7 +204,7 @@ export function KnowledgeOverviewView({
                     className={`kb-diag-tile ${t.attention ? 'attention' : ''}`}
                     title={t.description}
                   >
-                    <span>{t.label}</span>
+                    <span>{t.key === 'dirty' ? '归属待核对' : t.label}</span>
                     <span className="kb-diag-num">{t.count}</span>
                   </Link>
                 ))}
@@ -282,25 +250,27 @@ export function KnowledgeOverviewView({
             )}
           </section>
         </div>
-      </div>
+      </details>
+      <details className="kb-overview-more">
+        <summary><ChartNoAxesCombined size={17} aria-hidden />入库与质检趋势<ChevronDown size={16} aria-hidden /></summary>
+        <div className="kb-grid-2">
+          <section className="kb-panel" aria-labelledby="kb-ingest-title">
+            <div className="kb-panel-head">
+              <h2 className="kb-panel-title" id="kb-ingest-title">
+                近 30 天入库
+              </h2>
+              <IngestLegend />
+            </div>
+            {daily && daily.length > 0 ? (
+              <IngestTrendChart rows={daily} />
+            ) : (
+              <Empty>{errors.daily ? '入库趋势加载失败' : loading.daily ? '加载中…' : '近 30 天没有入库记录'}</Empty>
+            )}
+          </section>
 
-      <div className="kb-grid-2">
-        <section className="kb-panel" aria-labelledby="kb-ingest-title">
-          <div className="kb-panel-head">
-            <h2 className="kb-panel-title" id="kb-ingest-title">
-              近 30 天入库
-            </h2>
-            <IngestLegend />
-          </div>
-          {daily && daily.length > 0 ? (
-            <IngestTrendChart rows={daily} />
-          ) : (
-            <Empty>{errors.daily ? `入库趋势加载失败：${errors.daily}` : loading.daily ? '加载中…' : '近 30 天没有入库记录'}</Empty>
-          )}
-        </section>
-
-        <QcTrendPanel qc={qc} basePath={basePath} loading={!!loading.qc} error={errors.qc} />
-      </div>
+          <QcTrendPanel qc={qc} basePath={basePath} loading={!!loading.qc} error={errors.qc} />
+        </div>
+      </details>
     </div>
   );
 }
@@ -323,55 +293,68 @@ function QcTrendPanel({
           质检走势
         </h2>
         <Link to={`${basePath}/qc`} className="kb-panel-link">
-          体检卡 →
+          质检详情 →
         </Link>
       </div>
       {qc && qc.series?.length ? (
         <QcTrendChart qc={qc} />
       ) : (
-        <Empty>{error ? `质检历史加载失败：${error}` : loading ? '加载中…' : '还没有质检记录'}</Empty>
+        <Empty>{error ? '质检历史加载失败' : loading ? '加载中…' : '还没有质检记录'}</Empty>
       )}
     </section>
   );
 }
 
-function errText(r: PromiseSettledResult<unknown>): string | undefined {
-  if (r.status === 'fulfilled') return undefined;
-  const e = r.reason as { message?: string } | undefined;
-  return String(e?.message ?? e ?? '未知错误');
-}
+const REQUESTS = {
+  graph: () => knowledgeApi.getGraph().then(result => result.data),
+  progress: () => knowledgeApi.getIngestProgress(),
+  daily: () => knowledgeApi.getIngestDaily(30),
+  qc: () => knowledgeApi.getQcHistory(30).then(result => result.history),
+  // 失败清单按页获取，不提供总数。只检查是否有待处理的失败项。
+  hasIngestFailures: () => knowledgeApi.getIngestFailures(1, 0).then(items => items.length > 0),
+};
+const SECTIONS = Object.keys(REQUESTS) as Section[];
 
-export function KnowledgeOverviewPage() {
-  const { workspaceId } = useWorkspaceContext();
-  const { basePath } = useKnowledgeShell();
+function WorkspaceOverview({ basePath }: { basePath: string }) {
   const [data, setData] = useState<OverviewData>({ graph: null, progress: null, daily: null, qc: null });
-  const [loading, setLoading] = useState<Partial<Record<Section, boolean>>>({});
+  const [loading, setLoading] = useState<Partial<Record<Section, boolean>>>(() =>
+    Object.fromEntries(SECTIONS.map(section => [section, true])),
+  );
   const [errors, setErrors] = useState<Partial<Record<Section, string>>>({});
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading({ graph: true, progress: true, daily: true, qc: true });
+    setLoading(Object.fromEntries(SECTIONS.map(section => [section, true])));
     setErrors({});
-    Promise.allSettled([
-      knowledgeApi.getGraph(),
-      knowledgeApi.getIngestProgress(),
-      knowledgeApi.getIngestDaily(30),
-      knowledgeApi.getQcHistory(30),
-    ]).then(([g, p, d, q]) => {
-      if (cancelled) return;
-      setData({
-        graph: g.status === 'fulfilled' ? g.value.data : null,
-        progress: p.status === 'fulfilled' ? p.value : null,
-        daily: d.status === 'fulfilled' ? d.value : null,
-        qc: q.status === 'fulfilled' ? q.value.history : null,
+    for (const section of SECTIONS) {
+      REQUESTS[section]().then(
+        value => {
+          if (!cancelled) setData(previous => ({ ...previous, [section]: value }));
+        },
+        () => {
+          if (cancelled) return;
+          setData(previous => ({ ...previous, [section]: null }));
+          setErrors(previous => ({ ...previous, [section]: '加载失败' }));
+        },
+      ).finally(() => {
+        if (!cancelled) setLoading(previous => ({ ...previous, [section]: false }));
       });
-      setErrors({ graph: errText(g), progress: errText(p), daily: errText(d), qc: errText(q) });
-      setLoading({});
-    });
+    }
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+  }, [revision]);
 
-  return <KnowledgeOverviewView data={data} loading={loading} errors={errors} basePath={basePath} />;
+  return (
+    <KnowledgeOverviewView data={data} loading={loading} errors={errors} basePath={basePath}
+      onRetry={() => setRevision(v => v + 1)} />
+  );
+}
+
+export function KnowledgeOverviewPage() {
+  const { workspaceId, loading } = useWorkspaceContext();
+  const { basePath } = useKnowledgeShell();
+  if (!workspaceId) return <p role="status">{loading ? '工作区加载中…' : '请选择工作区。'}</p>;
+  return <WorkspaceOverview key={workspaceId} basePath={basePath} />;
 }

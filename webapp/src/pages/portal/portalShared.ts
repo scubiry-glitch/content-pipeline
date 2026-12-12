@@ -1,6 +1,17 @@
 // 中枢大厅共享类型、配置与导航常量（严格对齐 WHY.md v2.0 优先级与六大能力）
 
+import { knowledgeNav } from '../../apps/knowledge/navigation';
+import { meetingLedger, meetingNav, meetingReview } from '../../apps/meeting/navigation';
 import { PRISM_ROOMS } from '../../apps/ceo/shared/PrismRegistry';
+
+export const PORTAL_SHORTCUTS: Readonly<Record<string, string>> = {
+  '1': meetingNav[0].to,
+  '2': '/ceo/internal/ceo',
+  '3': knowledgeNav[0].to,
+  '4': '/expert-library',
+  '5': '/tasks',
+};
+export const portalLedger = meetingLedger[0].to;
 
 export type PortalLayoutId = 'dossier' | 'spine' | 'command' | 'cadence';
 
@@ -92,17 +103,17 @@ export const DIRECTORY_GROUPS: ReadonlyArray<DirectoryGroup> = [
   {
     title: '复核与数据治理 · Governance',
     links: [
-      { label: '关系复核', to: '/meeting/review/relations' },
-      { label: '实体合并', to: '/meeting/review/merges' },
-      { label: '待认领人名', to: '/meeting/review/unresolved' },
+      ...meetingReview,
       { label: '人物花名册', to: '/meeting/people-roster' },
       { label: '生成中心', to: '/meeting/generation-center' },
-      { label: '纵向视图', to: '/meeting/longitudinal' },
+      { label: '跨会演变', to: '/meeting/longitudinal' },
     ],
   },
   {
     title: '记忆与深度研究 · Memory',
     links: [
+      { label: '知识库总览', to: PORTAL_SHORTCUTS['3'] },
+      { label: '故事线', to: '/kb/storylines' },
       { label: 'Wiki 物化空间', to: '/content-library/wiki' },
       { label: '事实三元组', to: '/content-library/facts' },
       { label: '实体知识图谱', to: '/content-library/entities' },

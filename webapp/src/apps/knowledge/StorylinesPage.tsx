@@ -1,3 +1,5 @@
+import { knowledgeReturn, withKnowledgeReturn } from '../../shared/knowledgeReturn';
+import { useLocation } from 'react-router-dom';
 // webapp/src/apps/knowledge/StorylinesPage.tsx
 // App 2 · 故事线列表（专题 / 时间流）与故事线详情（8 个视图 + 目标确认）（ADR-006 A3.4）
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -578,6 +580,8 @@ export function StorylineDetailPage() {
   const navigate = useNavigate();
   const { workspaceId } = useWorkspaceContext();
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const back = knowledgeReturn(params);
   // 兼容旧 8 视图 URL：timeline/causality → timeline_causal，fiveW2H/consensus/factCheck → analysis
   const activeTab = parseDetailTab(params.get('tab'));
 
@@ -615,7 +619,7 @@ export function StorylineDetailPage() {
     setLoading(true);
     setError(null);
     knowledgeApi
-      .getStorylineDetail(id)
+      .getStorylineDetail(id, storyCtx ?? undefined)
       .then((res) => {
         if (cancelled) return;
         setDetail(res.data);
@@ -724,8 +728,8 @@ export function StorylineDetailPage() {
     <div style={{ padding: '24px 16px', maxWidth: 1200, margin: '0 auto' }}>
       <KnowledgeNavBar />
       <div style={{ marginBottom: 10 }}>
-        <Link to={`${basePath}/storylines`} style={{ fontSize: 13, color: 'var(--kb-ink-2, #4b5563)', textDecoration: 'none' }}>
-          ← 返回故事线列表
+        <Link to={back?.to ?? `${basePath}/storylines?line=${encodeURIComponent(id ?? '')}${scopeId ? '&scopeId=' + encodeURIComponent(scopeId) : ''}`} style={{ fontSize: 13, color: 'var(--kb-ink-2, #4b5563)', textDecoration: 'none' }}>
+          ← 返回{back?.label ?? '故事线'}
         </Link>
       </div>
 
@@ -801,8 +805,8 @@ export function StorylineDetailPage() {
           consensusItems={consensusItems}
           onSaveGoal={handleSaveGoal}
           savingGoal={savingGoal}
-          onOpenNode={(kind, nodeId) => navigate(`${basePath}/nodes/${encodeURIComponent(nodeId)}?kind=${encodeURIComponent(kind)}`)}
-          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
+          onOpenNode={(kind, nodeId) => navigate(withKnowledgeReturn(`${basePath}/nodes/${encodeURIComponent(nodeId)}?kind=${encodeURIComponent(kind)}${scopeId ? '&scopeId=' + encodeURIComponent(scopeId) : ''}`, location.pathname + location.search))}
+          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}${scopeId ? "?scopeId=" + encodeURIComponent(scopeId) : ""}`)}
           summarySlot={storyCtx && id ? <KbStorylineSummaryCard ctx={storyCtx} lineKey={id} basePath={basePath} /> : null}
           memberAdderSlot={
             storyCtx && id && (richDetail?.editable ?? true) ? (

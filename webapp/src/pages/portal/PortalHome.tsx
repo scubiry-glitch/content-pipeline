@@ -14,6 +14,7 @@ import { PortalCommandPalette } from './PortalCommandPalette';
 import {
   LAYOUT_STORAGE_KEY,
   PORTAL_LAYOUTS,
+  PORTAL_SHORTCUTS,
   getTimeContext,
   resolveInitialLayout,
   type PortalLayoutId,
@@ -74,11 +75,7 @@ export function PortalHome() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if (e.key === '1') navigate('/meeting/today');
-      else if (e.key === '2') navigate('/ceo/internal/ceo');
-      else if (e.key === '3') navigate('/content-library/wiki');
-      else if (e.key === '4') navigate('/expert-library');
-      else if (e.key === '5') navigate('/tasks');
+      if (Object.hasOwn(PORTAL_SHORTCUTS, e.key)) navigate(PORTAL_SHORTCUTS[e.key]);
       else if (e.key.toLowerCase() === 't') {
         const idx = PORTAL_LAYOUTS.findIndex((s) => s.id === layoutId);
         const next = PORTAL_LAYOUTS[(idx + 1) % PORTAL_LAYOUTS.length].id;

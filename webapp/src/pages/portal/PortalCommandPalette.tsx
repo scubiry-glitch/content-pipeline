@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ceoPlanningLink } from '../../shared/appLinks';
+import { meetingAdmin, meetingNav } from '../../apps/meeting/navigation';
+import { knowledgeNav, knowledgeAdmin } from '../../apps/knowledge/navigation';
+import { ceoPlanningLink, meetingDetailLink } from '../../shared/appLinks';
 
 export interface CommandEntry {
   id: string;
@@ -13,18 +15,21 @@ export interface CommandEntry {
   keywords?: string;
 }
 
-const STATIC_ENTRIES: CommandEntry[] = [
-  // 核心应用
-  { id: 'app-meeting', label: '会议洞察 · 今天', sub: '/meeting/today', group: '核心世界', path: '/meeting/today', keywords: 'meeting minutes 会议 纪要' },
-  { id: 'app-meeting-new', label: '新建会议纪要', sub: '/meeting/new', group: '核心世界', path: '/meeting/new', keywords: 'new upload 新建 上传 录音 转写' },
-  { id: 'app-meeting-lib', label: '会议库', sub: '/meeting/library', group: '核心世界', path: '/meeting/library', keywords: 'library 会议 列表' },
-  { id: 'app-meeting-people', label: '三轴 · 人物轴', sub: '/meeting/axes/people', group: '会议洞察', path: '/meeting/axes/people', keywords: 'people 人物' },
-  { id: 'app-meeting-projects', label: '三轴 · 项目轴', sub: '/meeting/axes/projects', group: '会议洞察', path: '/meeting/axes/projects', keywords: 'projects 项目 决策 假设' },
-  { id: 'app-meeting-knowledge', label: '三轴 · 知识轴', sub: '/meeting/axes/knowledge', group: '会议洞察', path: '/meeting/axes/knowledge', keywords: 'knowledge 知识 洞察' },
-  { id: 'app-meeting-long', label: '跨会议纵向视图', sub: '/meeting/longitudinal', group: '会议洞察', path: '/meeting/longitudinal', keywords: 'longitudinal 纵向 趋势 漂移' },
-  { id: 'app-meeting-rel', label: '关系复核队列', sub: '/meeting/review/relations', group: '复核治理', path: '/meeting/review/relations', keywords: 'review relations 复核 关系' },
-  { id: 'app-meeting-merge', label: '实体合并复核', sub: '/meeting/review/merges', group: '复核治理', path: '/meeting/review/merges', keywords: 'merge 实体 合并' },
-  { id: 'app-meeting-roster', label: '人物花名册', sub: '/meeting/people-roster', group: '复核治理', path: '/meeting/people-roster', keywords: 'roster 花名册' },
+function command(group: string, item: { to: string; label: string }, keywords = ''): CommandEntry {
+  return { id: item.to, label: item.label, sub: item.to, group, path: item.to, keywords };
+}
+
+const meetingCommands = meetingNav.flatMap(section => section.children
+  ? section.children.map(item => command('会议 · ' + section.label, item, 'meeting ' + (item.to === '/meeting/longitudinal' ? '纵向 趋势 漂移' : '')))
+  : [command('会议', section, 'meeting 会议 纪要')]);
+
+export const portalCommands: CommandEntry[] = [
+  ...meetingCommands.filter(item => item.group === '会议'),
+  command('会议', { to: '/meeting/new', label: '新建会议纪要' }, 'new upload 新建 上传 录音 转写'),
+  ...knowledgeNav.map(item => command('知识库', item, 'kb knowledge')),
+  ...meetingCommands.filter(item => item.group !== '会议'),
+  ...meetingAdmin.map(item => command('会议管理', item, 'meeting 管理')),
+  ...knowledgeAdmin.map(item => command('知识库管理', item, 'kb knowledge 管理')),
 
   // CEO 棱镜
   { id: 'ceo-home', label: 'CEO 六棱镜主页', sub: '/ceo/internal/ceo', group: 'CEO 棱镜', path: '/ceo/internal/ceo', keywords: 'ceo prism 棱镜 主页' },
@@ -38,12 +43,12 @@ const STATIC_ENTRIES: CommandEntry[] = [
   { id: 'ceo-balcony', label: '个人 · Balcony', sub: '/ceo/internal/ceo/balcony', group: 'CEO 棱镜', path: '/ceo/internal/ceo/balcony', keywords: 'balcony 阳台 复盘 反思' },
 
   // 内容知识库
-  { id: 'cl-overview', label: '内容库 · 产出物总览', sub: '/content-library', group: '内容知识库', path: '/content-library', keywords: 'content library 内容库 总览' },
-  { id: 'cl-wiki', label: 'Wiki 物化空间', sub: '/content-library/wiki', group: '内容知识库', path: '/content-library/wiki', keywords: 'wiki 知识库 obsidian' },
-  { id: 'cl-facts', label: '关键事实浏览', sub: '/content-library/facts', group: '内容知识库', path: '/content-library/facts', keywords: 'facts 事实 spo' },
-  { id: 'cl-entities', label: '实体知识图谱', sub: '/content-library/entities', group: '内容知识库', path: '/content-library/entities', keywords: 'entities 实体 图谱' },
-  { id: 'cl-topics', label: '议题推荐与空白', sub: '/content-library/topics', group: '内容知识库', path: '/content-library/topics', keywords: 'topics 议题 推荐' },
-  { id: 'cl-beliefs', label: '观点演化与争议', sub: '/content-library/beliefs', group: '内容知识库', path: '/content-library/beliefs', keywords: 'beliefs 观点 演化' },
+  { id: 'cl-overview', label: '内容库 · 产出物总览', sub: '/content-library', group: '内容库与 Wiki', path: '/content-library', keywords: 'content library 内容库 总览' },
+  { id: 'cl-wiki', label: 'Wiki 物化空间', sub: '/content-library/wiki', group: '内容库与 Wiki', path: '/content-library/wiki', keywords: 'wiki 知识库 obsidian' },
+  { id: 'cl-facts', label: '关键事实浏览', sub: '/content-library/facts', group: '内容库与 Wiki', path: '/content-library/facts', keywords: 'facts 事实 spo' },
+  { id: 'cl-entities', label: '实体知识图谱', sub: '/content-library/entities', group: '内容库与 Wiki', path: '/content-library/entities', keywords: 'entities 实体 图谱' },
+  { id: 'cl-topics', label: '议题推荐与空白', sub: '/content-library/topics', group: '内容库与 Wiki', path: '/content-library/topics', keywords: 'topics 议题 推荐' },
+  { id: 'cl-beliefs', label: '观点演化与争议', sub: '/content-library/beliefs', group: '内容库与 Wiki', path: '/content-library/beliefs', keywords: 'beliefs 观点 演化' },
 
   // 专家 & 生产流水线
   { id: 'exp-lib', label: '专家库', sub: '/expert-library', group: '专家与流水线', path: '/expert-library', keywords: 'expert 专家 顾问' },
@@ -76,19 +81,19 @@ export function PortalCommandPalette({ open, onClose, recentMeetings = [] }: Pro
     const dynamic: CommandEntry[] = recentMeetings.slice(0, 5).map((m) => ({
       id: `m-${m.id}`,
       label: m.title || '未命名会议',
-      sub: m.date ? `会议 · ${m.date}` : `/meeting/${m.id}/a`,
+      sub: m.date ? `会议 · ${m.date}` : meetingDetailLink(m.id),
       group: '近期会议',
-      path: `/meeting/${m.id}/a`,
+      path: meetingDetailLink(m.id),
       keywords: `meeting 会议 ${m.title}`,
     }));
-    return [...dynamic, ...STATIC_ENTRIES];
+    return [...dynamic, ...portalCommands];
   }, [recentMeetings]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return allEntries.slice(0, 12);
     return allEntries.filter((e) =>
-      `${e.label} ${e.sub} ${e.group} ${e.keywords ?? ''}`.toLowerCase().includes(q),
+      q.split(/\s+/).every(term => `${e.group} ${e.label} ${e.sub} ${e.keywords ?? ''}`.toLowerCase().includes(term)),
     );
   }, [allEntries, query]);
 

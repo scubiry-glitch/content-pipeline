@@ -251,6 +251,8 @@ describe('runEngine execute · PersonRoster flag 门控', () => {
       if (/UPDATE mn_runs/i.test(sql) && /RETURNING id/i.test(sql)) {
         return { rows: [{ id: 'run-r1' }], rowCount: 1 };
       }
+      if (/SELECT workspace_id::text AS workspace_id FROM mn_runs/.test(sql)) return { rows: [{ workspace_id: 'ws' }] };
+      if (/SELECT id FROM assets WHERE id = .1 AND workspace_id/.test(sql)) return { rows: [{ id: 'meet-1' }] };
       return { rows: [], rowCount: 0 };
     });
     const eventBus = makeEventBus();

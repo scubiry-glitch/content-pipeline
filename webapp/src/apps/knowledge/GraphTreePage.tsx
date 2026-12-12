@@ -1,20 +1,24 @@
+import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
 // webapp/src/apps/knowledge/GraphTreePage.tsx
 // App 2 · 知识图谱树 + 生长诊断 + 人工操作（改主体 / 移领域 / 移线）（ADR-006 A3.3）
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
+import { useIsMobile } from '../../shared/useIsMobile';
+import { useGraphMembers } from './useGraphMembers';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
 import { graphApi, type GraphContext } from './graphApi';
 import {
   buildKnowledgeGraphTree,
+  DIAGNOSTIC_LIST,
   type DiagnosticFlag,
   type GraphLineSummary,
   type GraphTreeSubjectNode,
   type KnowledgeGraphData,
 } from './graphModel';
-import { GraphTreeView, type ExpandedLineMembersState } from './GraphTreeView';
+import { GraphTreeView } from './GraphTreeView';
 import { KnowledgeNavBar } from './KnowledgeNavBar';
 import { knowledgeApi } from './knowledgeApi';
 
@@ -26,76 +30,65 @@ type ActionModal =
   | { type: 'move_line_subject'; line: GraphLineSummary; subjectId: string };
 
 export function GraphTreePage() {
+  const { workspaceId, loading } = useWorkspaceContext();
+  const [params] = useSearchParams();
+  const scopeId = params.get('scopeId') || undefined;
+  const context = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
+  if (!workspaceId) return <p role="status">{loading ? '工作区加载中…' : '请选择工作区。'}</p>;
+  // 切换工作区或项目时，同名故事线也不得沿用旧成员、编辑弹窗或保存反馈。
+  return <GraphWorkspace key={JSON.stringify(context)} graphCtx={context} />;
+}
+
+function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
   const { basePath } = useKnowledgeShell();
-  const { workspaceId } = useWorkspaceContext();
+  const { scopeId } = graphCtx;
+  const narrow = useIsMobile(860);
+  const [editing, setEditing] = useState(false);
+  const showEditActions = !narrow || editing;
   const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const activeDiagnostic = (params.get('diag') as DiagnosticFlag | 'all') || 'all';
-  const [query, setQuery] = useState(params.get('q') ?? '');
+  const activeDiagnostic = DIAGNOSTIC_LIST.find(d => d.key === params.get('diag'))?.key ?? 'all';
+  const query = params.get('q') ?? '';
+  const setQuery = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set('q', value);
+    else next.delete('q');
+    setParams(next, { replace: true });
+  };
 
   const [graph, setGraph] = useState<KnowledgeGraphData | null>(null);
   const [meta, setMeta] = useState<ViewMeta | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const reload = () => setRevision(value => value + 1);
   const [action, setAction] = useState<ActionModal | null>(null);
   const [saving, setSaving] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
-  const [expandedMembers, setExpandedMembers] = useState<Record<string, ExpandedLineMembersState>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const members = useGraphMembers(graphCtx, revision);
 
-  const scopeId = params.get('scopeId') || undefined;
-  const graphCtx: GraphContext = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
+  const dismiss = () => {
+    if (saving) return;
+    setSaveError(null);
+    setAction(null);
+  };
 
-  const handleToggleLineMembers = useCallback(
-    (lineKey: string) => {
-      setExpandedMembers((prev) => {
-        if (prev[lineKey]) {
-          const next = { ...prev };
-          delete next[lineKey];
-          return next;
-        }
-        const controller = new AbortController();
-        void graphApi
-          .members(graphCtx, lineKey, controller.signal)
-          .then((res) => {
-            setExpandedMembers((cur) =>
-              cur[lineKey] ? { ...cur, [lineKey]: { loading: false, members: res.data.members } } : cur,
-            );
-          })
-          .catch((e) => {
-            setExpandedMembers((cur) =>
-              cur[lineKey] ? { ...cur, [lineKey]: { loading: false, error: e instanceof Error ? e.message : String(e) } } : cur,
-            );
-          });
-        return { ...prev, [lineKey]: { loading: true } };
-      });
-    },
-    [graphCtx],
-  );
-
-  const load = useCallback(() => {
+  useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    knowledgeApi
-      .getGraph()
-      .then((res) => {
+    setGraph(null);
+    setMeta(null);
+    setFailed(false);
+    knowledgeApi.getGraph({ scopeId }).then(
+      res => {
         if (cancelled) return;
         setGraph(res.data);
         setMeta(res.meta);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        setError(String(e?.message ?? e));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId]);
-
-  useEffect(() => load(), [load]);
+      },
+      () => { if (!cancelled) setFailed(true); },
+    );
+    return () => { cancelled = true; };
+  }, [scopeId, revision]);
 
   const tree = useMemo(() => {
     if (!graph) return null;
@@ -110,13 +103,16 @@ export function GraphTreePage() {
   };
 
   const handleConfirmAction = async () => {
-    if (!action) return;
+    if (!action || saving) return;
+    if ('name' in action && !action.name.trim()) return setSaveError('主体名称不能为空');
+    if (action.type === 'move_domain' && !action.domainId) return setSaveError('请选择目标领域');
+    if (action.type === 'move_line_subject' && !action.subjectId) return setSaveError('请选择目标主体');
+    setSaveError(null);
     setSaving(true);
     setActionFeedback(null);
     try {
       if (action.type === 'create_subject') {
         const trimmed = action.name.trim();
-        if (!trimmed) throw new Error('主体名称不能为空');
         const created = await knowledgeApi.createSubject(trimmed, action.domainId || undefined);
         setActionFeedback(
           created.domain
@@ -125,18 +121,15 @@ export function GraphTreePage() {
         );
       } else if (action.type === 'rename_subject') {
         const trimmed = action.name.trim();
-        if (!trimmed) throw new Error('主体名称不能为空');
         await knowledgeApi.renameSubject(action.subject.id, trimmed);
         setActionFeedback(`已将主体「${action.subject.name}」更名为「${trimmed}」（原名自动保留为别名）。`);
       } else if (action.type === 'move_domain') {
-        if (!action.domainId) throw new Error('请选择目标领域');
         await knowledgeApi.moveSubjectDomain(action.subject.id, action.domainId);
         setActionFeedback(`已将主体「${action.subject.name}」迁移到目标领域。`);
       } else if (action.type === 'move_line') {
         await knowledgeApi.assignStorylineTopic(action.line.key, action.topicId || null);
         setActionFeedback(`已手动更新故事线「${action.line.label}」的归属议题（重跑受人工保护）。`);
       } else if (action.type === 'move_line_subject') {
-        if (!action.subjectId) throw new Error('请选择目标主体');
         await graphApi.edit(
           graphCtx,
           { kind: 'subject', id: action.line.key, label: action.line.label },
@@ -146,16 +139,16 @@ export function GraphTreePage() {
         setActionFeedback(`已将故事线「${action.line.label}」迁移至主体「${targetName}」。`);
       }
       setAction(null);
-      load();
-    } catch (e: any) {
-      setActionFeedback(`操作失败：${e?.message ?? String(e)}`);
+      reload();
+    } catch {
+      setSaveError('保存失败，请核对内容后重试。');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div style={{ padding: '24px 16px', maxWidth: 1320, margin: '0 auto' }}>
+    <div className="kb-graph-page">
       <KnowledgeNavBar />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
@@ -165,58 +158,32 @@ export function GraphTreePage() {
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <ViewMetaBar meta={meta} compact quiet />
+          {meta && <ViewMetaBar meta={meta} compact quiet />}
           <Link to={`${basePath}/pivot`} style={{ fontSize: 13, color: 'var(--kb-accent, #1d4ed8)', textDecoration: 'none' }}>
             透视矩阵 →
           </Link>
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+      <div className="kb-graph-tools">
         <input
           type="search"
           aria-label="搜索图谱节点"
           placeholder="搜索主体或故事线…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', width: 260, fontSize: 13 }}
         />
-        {graph && (
-          <button
-            type="button"
-            onClick={() => setAction({ type: 'create_subject', name: '', domainId: '' })}
-            style={{
-              padding: '6px 12px',
-              borderRadius: 6,
-              border: '1px dashed var(--kb-line, #d1d5db)',
-              background: 'var(--kb-surface, #fff)',
-              color: 'var(--kb-ink-2, #374151)',
-              fontSize: 13,
-              cursor: 'pointer',
-            }}
-          >
-            ＋ 新建主体
+        {graph && narrow && (
+          <button type="button" aria-expanded={editing} onClick={() => setEditing(value => !value)}>
+            {editing ? '完成编辑' : '编辑图谱'}
           </button>
         )}
-        {graph && (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>
-            {graph.lines.length} 条故事线
-            {graph.reviewCount > 0 && (
-              <span
-                style={{
-                  fontSize: 11,
-                  padding: '1px 6px',
-                  borderRadius: 999,
-                  background: 'var(--kb-amber-soft, #fffbeb)',
-                  color: 'var(--kb-amber, #b45309)',
-                  border: '1px solid var(--kb-amber-soft, #fde68a)',
-                }}
-              >
-                待复核 {graph.reviewCount}
-              </span>
-            )}
-          </span>
+        {graph && showEditActions && (
+          <button type="button" onClick={() => setAction({ type: 'create_subject', name: '', domainId: '' })}>
+            新建主体
+          </button>
         )}
+        {!!graph?.reviewCount && <span className="kb-pill kb-pill-amber">{graph.reviewCount} 份来源待复核</span>}
       </div>
 
       {actionFeedback && (
@@ -226,8 +193,8 @@ export function GraphTreePage() {
             marginBottom: 12,
             padding: '8px 12px',
             borderRadius: 8,
-            background: actionFeedback.startsWith('操作失败') ? 'var(--kb-rose-soft, #fef2f2)' : 'var(--kb-sage-soft, #ecfdf5)',
-            color: actionFeedback.startsWith('操作失败') ? 'var(--kb-rose, #b91c1c)' : 'var(--kb-sage, #047857)',
+            background: 'var(--kb-sage-soft, #ecfdf5)',
+            color: 'var(--kb-sage, #047857)',
             fontSize: 13,
           }}
         >
@@ -235,12 +202,12 @@ export function GraphTreePage() {
         </div>
       )}
 
-      {error && (
-        <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', marginBottom: 12, fontSize: 13 }}>
-          加载图谱失败：{error}
+      {failed && (
+        <div role="alert" className="kb-graph-warning">
+          图谱加载失败。<button type="button" onClick={reload}>重试</button>
         </div>
       )}
-      {loading && !graph && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
+      {!failed && !graph && <p role="status">正在加载图谱…</p>}
 
       {graph && tree && (
         <GraphTreeView
@@ -265,10 +232,13 @@ export function GraphTreePage() {
               subjectId: graph.subjects.find((s) => !line.subjectIds.includes(s.id))?.id ?? graph.subjects[0]?.id ?? '',
             })
           }
-          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}`)}
-          expandedLineMembers={expandedMembers}
-          onToggleLineMembers={handleToggleLineMembers}
-          onOpenNode={(kind, id) => navigate(`${basePath}/nodes/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}`)}
+          onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}${scopeId ? "?scopeId=" + encodeURIComponent(scopeId) : ""}`)}
+          compact={narrow}
+          showEditActions={showEditActions}
+          expandedLineMembers={members.expanded}
+          onToggleLineMembers={members.toggle}
+          onRetryLineMembers={members.retry}
+          onOpenNode={(kind, id) => navigate(withKnowledgeReturn(`${basePath}/nodes/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}${scopeId ? '&scopeId=' + encodeURIComponent(scopeId) : ''}`, location.pathname + location.search))}
         />
       )}
 
@@ -276,6 +246,9 @@ export function GraphTreePage() {
         <div
           role="dialog"
           aria-modal="true"
+          aria-labelledby="kb-graph-edit-title"
+          onKeyDown={event => { if (event.key === 'Escape') dismiss(); }}
+          onChange={() => setSaveError(null)}
           style={{
             position: 'fixed',
             inset: 0,
@@ -287,8 +260,8 @@ export function GraphTreePage() {
             padding: 16,
           }}
         >
-          <div style={{ background: 'var(--kb-surface, #fff)', borderRadius: 10, padding: 20, width: '100%', maxWidth: 440, boxShadow: '0 20px 40px rgba(0,0,0,0.18)' }}>
-            <h2 style={{ fontSize: 16, margin: '0 0 12px' }}>
+          <div className="kb-graph-dialog">
+            <h2 id="kb-graph-edit-title" style={{ fontSize: 16, margin: '0 0 12px' }}>
               {action.type === 'create_subject'
                 ? '新建主体'
                 : action.type === 'rename_subject'
@@ -303,7 +276,7 @@ export function GraphTreePage() {
             {action.type === 'create_subject' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <input
-                  type="text"
+                  type="text" aria-label="主体名称"
                   autoFocus
                   placeholder="主体名称（如：长租公寓）"
                   value={action.name}
@@ -311,6 +284,7 @@ export function GraphTreePage() {
                   style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', boxSizing: 'border-box' }}
                 />
                 <select
+                  aria-label="主体领域"
                   value={action.domainId}
                   onChange={(e) => setAction({ ...action, domainId: e.target.value })}
                   style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)' }}
@@ -327,7 +301,7 @@ export function GraphTreePage() {
 
             {action.type === 'rename_subject' && (
               <input
-                type="text"
+                type="text" aria-label="主体名称" autoFocus
                 value={action.name}
                 onChange={(e) => setAction({ ...action, name: e.target.value })}
                 style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', boxSizing: 'border-box' }}
@@ -336,6 +310,8 @@ export function GraphTreePage() {
 
             {action.type === 'move_domain' && (
               <select
+                aria-label="目标领域"
+                autoFocus
                 value={action.domainId}
                 onChange={(e) => setAction({ ...action, domainId: e.target.value })}
                 style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)' }}
@@ -350,6 +326,8 @@ export function GraphTreePage() {
 
             {action.type === 'move_line' && (
               <select
+                aria-label="目标议题"
+                autoFocus
                 value={action.topicId}
                 onChange={(e) => setAction({ ...action, topicId: e.target.value })}
                 style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)' }}
@@ -365,6 +343,8 @@ export function GraphTreePage() {
 
             {action.type === 'move_line_subject' && (
               <select
+                aria-label="目标主体"
+                autoFocus
                 value={action.subjectId}
                 onChange={(e) => setAction({ ...action, subjectId: e.target.value })}
                 style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)' }}
@@ -377,11 +357,12 @@ export function GraphTreePage() {
               </select>
             )}
 
+            {saveError && <p role="alert" className="kb-graph-warning">{saveError}</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => setAction(null)}
+                onClick={dismiss}
                 style={{ padding: '6px 12px', borderRadius: 6, border: '1px solid var(--kb-line, #d1d5db)', background: 'var(--kb-surface, #fff)', cursor: 'pointer' }}
               >
                 取消

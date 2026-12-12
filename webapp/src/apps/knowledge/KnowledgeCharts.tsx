@@ -18,6 +18,12 @@ export const QC_STATUS: Record<string, { icon: string; label: string; pill: stri
   fail: { icon: '✕', label: '失败', pill: 'kb-pill-rose' },
 };
 
+// 历史接口给出百分制得分之差，不能再套用比例格式化。
+export function qcScoreChange(delta: number | null | undefined): string {
+  if (delta == null || !Number.isFinite(delta)) return '—';
+  return delta === 0 ? '持平' : `${delta > 0 ? '+' : ''}${delta} 分`;
+}
+
 /** QC 总分统一显示为百分比（接口给 0–1；若已是 0–100 则原样） */
 export function qcPercent(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return '—';

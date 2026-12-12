@@ -24,7 +24,7 @@ describe('VersionStore.snapshot', () => {
     ]);
     const vs = new VersionStore(deps);
     const r = await vs.snapshot({
-      runId: 'r-1',
+      workspaceId: 'ws', runId: 'r-1',
       scopeKind: 'meeting',
       scopeId: 'm-1',
       axis: 'people',
@@ -46,7 +46,7 @@ describe('VersionStore.snapshot', () => {
     ]);
     const vs = new VersionStore(deps);
     const r = await vs.snapshot({
-      runId: 'r-2',
+      workspaceId: 'ws', runId: 'r-2',
       scopeKind: 'meeting',
       scopeId: 'm-1',
       axis: 'people',
@@ -77,7 +77,7 @@ describe('VersionStore.snapshot', () => {
     ]);
     const vs = new VersionStore(deps);
     const r = await vs.snapshot({
-      runId: 'r-3',
+      workspaceId: 'ws', runId: 'r-3',
       scopeKind: 'meeting',
       scopeId: 'm-1',
       axis: 'people',
@@ -97,8 +97,64 @@ describe('VersionStore.snapshot', () => {
     ]);
     const vs = new VersionStore(deps);
     const r = await vs.snapshot({
-      runId: 'r-4', scopeKind: 'meeting', scopeId: 'm-1', axis: 'meta', data: next,
+      workspaceId: 'ws', runId: 'r-4', scopeKind: 'meeting', scopeId: 'm-1', axis: 'meta', data: next,
     });
     expect(r.diff.changed).toContain('meta/decision_quality');
   });
+});
+
+describe('版本的工作区和范围', () => {
+  it('全库的版本号、前版和写入都跟随当前运行的工作区', async () => {
+    const { deps, query } = makeDeps([[], [{ max_v: 1 }], [{ id: 'v2' }]]);
+    await new VersionStore(deps).snapshot({
+      workspaceId: 'ws', runId: 'r', scopeKind: 'library', scopeId: null, axis: 'people', data: {},
+    });
+    for (const call of query.mock.calls as unknown as [string, unknown[]][]) {
+      expect(call[0]).toMatch(/workspace_id = \$\d/);
+      expect(call[1]).toContain('ws');
+      expect(call[0]).not.toContain('is_shared');
+    }
+  });
+  it('仅列出当前工作区的版本，历史跨区快照不可比较', async () => {
+    const { deps, query } = makeDeps([[], []]);
+    const store = new VersionStore(deps);
+    await store.listVersions('ws', 'library', null, 'people');
+    expect(await store.diff('ws', 'a', 'b')).toBeNull();
+    for (const [sql, params] of query.mock.calls as unknown as [string, unknown[]][]) {
+      expect(sql).toMatch(/workspace_id = \$\d/);
+      expect(params).toContain('ws');
+    }
+  });
+  it.each(['axis', 'scope_id', 'scope_kind'])('禁止在不同 %s 之间比较', async field => {
+    const base = { scope_id: 'one', scope_kind: 'project', axis: 'people', snapshot: {} };
+    const { deps } = makeDeps([[{ ...base, id: 'a' }, { ...base, id: 'b', [field]: 'other' }]]);
+    expect(await new VersionStore(deps).diff('ws', 'a', 'b')).toBeNull();
+  });
+  it('同一工作区同一分组按传入顺序比较', async () => {
+    const base = { scope_id: null, scope_kind: 'library', axis: 'people', snapshot: {} };
+    const { deps } = makeDeps([[{ ...base, id: 'a' }, { ...base, id: 'b' }]]);
+    expect(await new VersionStore(deps).diff('ws', 'b', 'a')).toMatchObject({ a: { id: 'b' }, b: { id: 'a' } });
+  });
+});
+
+it('旧版单场快照即使 scope_id 为空，也必须按真实会议分组', async () => {
+  const { deps, query } = makeDeps([[], [{ max_v: 1 }], [{ id: 'v2' }]]);
+  const store = new VersionStore(deps);
+  await store.snapshot({
+    workspaceId: 'ws', runId: 'r', scopeKind: 'meeting', scopeId: null, axis: 'all',
+    data: { _meta: { scopeId: 'meeting-1', meetingIds: ['meeting-1'] } },
+  });
+  for (const [sql, args] of query.mock.calls.slice(0, 2) as unknown as [string, unknown[]][]) {
+    expect(sql).toContain('{_meta,scopeId}');
+    expect(args).toContain('meeting-1');
+  }
+});
+
+it('单场手工备份能与同场自动版本按时间顺序比对', async () => {
+  const base = { scope_kind: 'meeting', axis: 'people' };
+  const { deps } = makeDeps([[
+    { ...base, id: 'manual', scope_id: null, snapshot: { _meta: { scopeId: 'a' } } },
+    { ...base, id: 'auto', scope_id: 'a', snapshot: {} },
+  ]]);
+  expect(await new VersionStore(deps).diff('ws', 'manual', 'auto')).toMatchObject({ b: { id: 'auto' } });
 });

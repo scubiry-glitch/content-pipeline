@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import './people-review.css';
 import { meetingNotesApi, type PeopleMergeCandidate, type PeopleMergeLogRow } from '../../api/meetingNotes';
 
 const TIER_LABEL: Record<string, string> = {
   exact: '同名/别名', honorific: '称谓', given: '名+称谓', pinyin: '同音', fuzzy: '近音/近形', ambiguous: '多人同名',
 };
 const VERDICT: Record<string, { label: string; color: string }> = {
-  same: { label: 'LLM：同一人', color: '#047857' },
-  different: { label: 'LLM：不同人', color: '#b91c1c' },
-  unsure: { label: 'LLM：不确定', color: '#92400e' },
+  same: { label: '模型判断为同一人', color: '#047857' },
+  different: { label: '模型判断为不同人', color: '#b91c1c' },
+  unsure: { label: '模型无法确定', color: '#92400e' },
 };
 
 export function PeopleDedupeReview() {
@@ -18,15 +19,24 @@ export function PeopleDedupeReview() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  const request = useRef(0);
   const load = async () => {
+    const current = ++request.current;
     setLoading(true);
+    setLoadFailed(false);
     try {
-      if (tab === 'pending') setItems((await meetingNotesApi.listPeopleMergeCandidates({ status: 'pending', limit: 300 })).items);
-      else setLog((await meetingNotesApi.listPeopleMergeLog(100)).items);
-    } catch (e: any) {
-      alert(e?.message || '加载失败');
+      if (tab === 'pending') {
+        const result = await meetingNotesApi.listPeopleMergeCandidates({ status: 'pending', limit: 300 });
+        if (current === request.current) setItems(result.items);
+      } else {
+        const result = await meetingNotesApi.listPeopleMergeLog(100);
+        if (current === request.current) setLog(result.items);
+      }
+    } catch {
+      if (request.current === current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (request.current === current) setLoading(false);
     }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [tab]);
@@ -64,58 +74,50 @@ export function PeopleDedupeReview() {
       <div>
         <div style={{ fontWeight: 600 }}>
           {p.name}
-          {suggested && <span style={{ marginLeft: 6, fontSize: 11, color: '#2563eb' }}>建议保留</span>}
+          {suggested && <span className="mn-suggestion">建议保留</span>}
         </div>
-        {p.aliases.length > 0 && <div style={{ fontSize: 11, color: '#94a3b8' }}>别名：{p.aliases.slice(0, 5).join('、')}</div>}
-        <a href={`/meeting/people-roster?q=${encodeURIComponent(p.name)}`} style={{ fontSize: 11, color: '#64748b' }}>花名册</a>
+        {p.aliases.length > 0 && <div className="mn-quiet">别名：{p.aliases.slice(0, 5).join('、')}</div>}
+        <a href={`/meeting/people-roster?q=${encodeURIComponent(p.name)}`} className="mn-quiet">花名册</a>
       </div>
     );
   };
 
   return (
-    <div className="mn-admin-page" style={{ padding: 32, maxWidth: 1180, margin: '0 auto' }}>
-      <div className="mn-admin-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#0f172a' }}>疑似重复人物</h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
-            同一工作区内按同名/别名、称谓、同音、近音近形找出的人物对。合并可撤销；判为「不是同一人」后不再推荐。
-          </p>
+    <section className="mn-people-review">
+      <header>
+        <h1>疑似重复人物</h1>
+        <p>核对姓名、别名和称谓相近的人物。合并后可在合并记录中撤销。标记为不同人后不再推荐。</p>
+        <div className="mn-row">
+          <button disabled={!!busy} aria-pressed={tab === 'pending'} onClick={() => setTab('pending')}>待处理</button>
+          <button disabled={!!busy} aria-pressed={tab === 'log'} onClick={() => setTab('log')}>合并记录</button>
+          <button onClick={scan} disabled={!!busy}>{busy === 'scan' ? '扫描中…' : '重新扫描'}</button>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button onClick={() => setTab('pending')} style={{ ...tabBtn, ...(tab === 'pending' ? tabOn : {}) }}>待处理</button>
-          <button onClick={() => setTab('log')} style={{ ...tabBtn, ...(tab === 'log' ? tabOn : {}) }}>合并记录</button>
-          <button onClick={scan} disabled={busy === 'scan'} style={smallBtn}>{busy === 'scan' ? '扫描中…' : '重新扫描'}</button>
-        </div>
-      </div>
-
-      {msg && (
-        <div onClick={() => setMsg(null)} style={{ marginBottom: 12, padding: '8px 12px', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 6, fontSize: 13, color: '#065f46', cursor: 'pointer' }}>{msg}</div>
-      )}
-
-      <div className="mn-table-scroll" style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: 8 }}>
-        {loading ? (
-          <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Loading…</div>
-        ) : tab === 'pending' ? (
-          items.length === 0 ? <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>没有待处理的疑似重复</div> : (
-            <table style={tableStyle}>
-              <thead><tr style={{ background: '#f8fafc' }}>
-                <th style={th}>A</th><th style={th}>B</th><th style={th}>依据</th><th style={th}>操作</th>
+      </header>
+      {msg && <div className="mn-notice" role="status">{msg}<button aria-label="关闭提示" onClick={() => setMsg(null)}>×</button></div>}
+      <div className="mn-review-table">
+        {loading ? <p className="mn-state" role="status">正在读取人物记录…</p>
+          : loadFailed ? <p className="mn-state" role="alert">人物记录读取失败。<button onClick={load}>重试</button></p>
+          : tab === 'pending' ? (
+          items.length === 0 ? <p className="mn-state" role="status">暂无待处理的重复人物</p> : (
+            <table>
+              <thead><tr>
+                <th>人物 A</th><th>人物 B</th><th>依据</th><th>操作</th>
               </tr></thead>
               <tbody>
                 {items.map((c) => (
-                  <tr key={c.id} style={{ borderTop: '1px solid #e2e8f0', verticalAlign: 'top' }}>
-                    <td style={td}>{personCell(c.a, c)}</td>
-                    <td style={td}>{personCell(c.b, c)}</td>
-                    <td style={{ ...td, fontSize: 12 }}>
+                  <tr key={c.id}>
+                    <td data-label="人物 A">{personCell(c.a, c)}</td>
+                    <td data-label="人物 B">{personCell(c.b, c)}</td>
+                    <td data-label="依据"><div>
                       <div>{TIER_LABEL[c.tier] ?? c.tier} · {Math.round(c.score * 100)}%{c.evidence?.auto ? ' · 高置信' : ''}</div>
                       {c.evidence?.coPresent?.length ? <div style={{ color: '#b45309' }}>同场都有发言（{c.evidence.coPresent.length} 场）</div> : null}
                       {c.llmVerdict && <div style={{ color: VERDICT[c.llmVerdict]?.color }}>{VERDICT[c.llmVerdict]?.label}{c.llmReason ? `：${c.llmReason}` : ''}</div>}
-                    </td>
-                    <td style={{ ...td, width: 260 }}>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button disabled={busy === c.id} onClick={() => merge(c, c.a.id)} style={smallBtn}>保留 A 合并</button>
-                        <button disabled={busy === c.id} onClick={() => merge(c, c.b.id)} style={smallBtn}>保留 B 合并</button>
-                        <button disabled={busy === c.id} onClick={() => reject(c)} style={{ ...smallBtn, color: '#b91c1c' }}>不是同一人</button>
+                    </div></td>
+                    <td className="mn-review-actions">
+                      <div className="mn-row">
+                        <button disabled={!!busy} onClick={() => merge(c, c.a.id)}>保留 A 合并</button>
+                        <button disabled={!!busy} onClick={() => merge(c, c.b.id)}>保留 B 合并</button>
+                        <button disabled={!!busy} onClick={() => reject(c)} className="mn-danger">不是同一人</button>
                       </div>
                     </td>
                   </tr>
@@ -124,21 +126,21 @@ export function PeopleDedupeReview() {
             </table>
           )
         ) : (
-          log.length === 0 ? <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>暂无合并记录</div> : (
-            <table style={tableStyle}>
-              <thead><tr style={{ background: '#f8fafc' }}>
-                <th style={th}>并入</th><th style={th}>保留</th><th style={th}>方式</th><th style={th}>时间</th><th style={th}></th>
+          log.length === 0 ? <p role="status" className="mn-state">暂无合并记录</p> : (
+            <table>
+              <thead><tr>
+                <th>并入</th><th>保留</th><th>方式</th><th>时间</th><th></th>
               </tr></thead>
               <tbody>
                 {log.map((r) => (
-                  <tr key={r.id} style={{ borderTop: '1px solid #e2e8f0' }}>
-                    <td style={td}>{r.source_name}</td>
-                    <td style={td}>{r.target_name}</td>
-                    <td style={{ ...td, fontSize: 12, color: '#64748b' }}>{r.method}{r.reason ? ` · ${r.reason}` : ''}</td>
-                    <td style={{ ...td, fontSize: 12, color: '#64748b' }}>{new Date(r.created_at).toLocaleString()}</td>
-                    <td style={td}>
-                      {r.undone_at ? <span style={{ fontSize: 12, color: '#94a3b8' }}>已撤销</span> : (
-                        <button disabled={busy === r.id} onClick={() => undo(r)} style={smallBtn}>撤销</button>
+                  <tr key={r.id}>
+                    <td data-label="并入">{r.source_name}</td>
+                    <td data-label="保留">{r.target_name}</td>
+                    <td data-label="方式"><span>{r.method === 'manual' ? '人工合并' : r.method === 'auto' ? '自动合并' : r.method}{r.reason ? ` · ${r.reason}` : ''}</span></td>
+                    <td data-label="时间">{new Date(r.created_at).toLocaleString()}</td>
+                    <td data-label="操作">
+                      {r.undone_at ? <span className="mn-quiet">已撤销</span> : (
+                        <button disabled={!!busy} onClick={() => undo(r)}>撤销</button>
                       )}
                     </td>
                   </tr>
@@ -148,13 +150,6 @@ export function PeopleDedupeReview() {
           )
         )}
       </div>
-    </div>
+    </section>
   );
 }
-
-const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'collapse' };
-const th: React.CSSProperties = { padding: '10px 12px', textAlign: 'left', fontSize: 12, fontWeight: 600, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.3 };
-const td: React.CSSProperties = { padding: '10px 12px', fontSize: 13, color: '#0f172a' };
-const smallBtn: React.CSSProperties = { padding: '4px 10px', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 12, cursor: 'pointer', background: '#f1f5f9', color: '#475569' };
-const tabBtn: React.CSSProperties = { padding: '5px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, cursor: 'pointer', background: 'white', color: '#475569' };
-const tabOn: React.CSSProperties = { background: '#0f172a', color: 'white', borderColor: '#0f172a' };

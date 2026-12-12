@@ -41,6 +41,22 @@ export interface StagedRunReport {
   } | null;
 }
 
+export interface MeetingTodayItem {
+  id: string;
+  text: string;
+  meetingId: string | null;
+  owner: string | null;
+  date: string;
+}
+
+export interface MeetingTodayStats {
+  meta: import('../shared/viewMeta').ViewMeta;
+  commitments?: { total: number; dueThisWeek: number; overdue: number };
+  openQuestions?: { total: number; longUnresolved: number };
+  newJudgments?: { total: number };
+  previews?: Record<'due' | 'overdue' | 'unresolved' | 'judgments', MeetingTodayItem[]>;
+}
+
 const API_BASE = '/api/v1/meeting-notes';
 
 // Fastify 4 默认对 Content-Type: application/json 的 DELETE / 空 POST 校验 body 非空，
@@ -203,17 +219,9 @@ export const meetingNotesApi = {
   refreshScopeSuggestions: (meetingIds?: string[]) =>
     jpost<{ meetings: number; suggested: number; written: number; removed: number }>(
       '/scope-suggestions/refresh', meetingIds ? { meetingIds } : {}),
-  /**
-   * /today 页面底部 3 张 mini-stat（待验证承诺 / 开放问题 / 新入库判断）的真实数据。
-   * 后端跨 mn_commitments / mn_open_questions / mn_judgments 聚合，按 workspace 过滤；
-   * DB 不可达时返回全 0 而不是抛错。
-   */
-  getTodayStats: () =>
-    jget<{
-      commitments: { total: number; dueThisWeek: number };
-      openQuestions: { total: number; longUnresolved: number };
-      newJudgments: { total: number };
-    }>('/today/stats'),
+  /** 当前工作区的跟进统计与明细。自然周以用户所在时区为准。 */
+  getTodayStats: (timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) =>
+    jget<MeetingTodayStats>(`/today/stats?timeZone=${encodeURIComponent(timeZone)}`),
 
   // Meeting-level
   parseMeeting: (assetId: string) => jpost<any>('/ingest/parse', { assetId }),
@@ -250,7 +258,7 @@ export const meetingNotesApi = {
         return acc;
       }, {}),
     ).toString();
-    return jget<{ items: any[]; nextCursor?: string | null; libraryRuns?: any[] }>(`/meetings${qs ? '?' + qs : ''}`, signal);
+    return jget<{ items: any[]; nextCursor?: string | null; libraryRuns?: any[]; meta?: import('../shared/viewMeta').ViewMeta }>(`/meetings${qs ? '?' + qs : ''}`, signal);
   },
   getMeetingAxes: (id: string) => jget<any>(`/meetings/${id}/axes`),
   getMeetingDetail: async (id: string, view: 'A' | 'B' | 'C' = 'A') => {

@@ -1,13 +1,5 @@
-// webapp/src/apps/knowledge/StorylineIndexTree.tsx
-// 故事线工作区 · 左栏紧凑索引（图谱树的导航形态）：主体 → 目标组 → 线（ADR-006 A3.4）
-// 层次语言：主体强调行（衬线+计数胶囊）→ O 组导轨线（indigo 胶囊）→ 线行（缩进+选中左竖条）
-// 线行样式在 knowledge-studio.css 的 .kb-tree-row：稳定线调浅，新建/活跃有圆点，选中靠底色+左竖条
 import { buildStorylineIndex, type StorylineIndexEntry } from './storylinesModel';
-
-const STATUS_COLOR: Record<string, string> = {
-  new: 'var(--kb-amber, #B87B22)',
-  active: 'var(--kb-sage, #4F7A65)',
-};
+import { growthNames, type Growth } from './graphApi';
 
 export interface StorylineIndexTreeProps {
   cards: readonly {
@@ -22,138 +14,40 @@ export interface StorylineIndexTreeProps {
   onSelect: (key: string) => void;
 }
 
-/** 状态微标：新芽/活跃着色，稳定不着色（视觉降噪）。 */
-function statusDot(status: string): React.ReactNode {
-  // 稳定线也占位（透明），保证同级线名左缘对齐
-  const color = STATUS_COLOR[status] ?? 'transparent';
-  return (
-    <span
-      aria-hidden
-      style={{
-        flexShrink: 0,
-        width: 6,
-        height: 6,
-        borderRadius: '50%',
-        background: color,
-      }}
-    />
-  );
-}
-
-function entryRow(
-  entry: StorylineIndexEntry,
-  selectedKey: string,
-  onSelect: (key: string) => void,
-  indent: number,
-): React.ReactNode {
-  const selected = entry.key === selectedKey;
-  return (
-    <button
-      key={entry.key}
-      type="button"
-      onClick={() => onSelect(entry.key)}
-      aria-current={selected ? 'true' : undefined}
-      className="kb-tree-row"
-      data-status={entry.status}
-      style={{ paddingLeft: indent }}
-    >
-      {statusDot(entry.status)}
-      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.label}</span>
-      <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 10, fontVariantNumeric: 'tabular-nums', color: 'var(--kb-ink-3, #6b7280)' }}>
-        {entry.memberCount}
-      </span>
-    </button>
-  );
-}
-
+/** 一个索引展示主体、目标组和故事线。数字只表示该行的证据数量。 */
 export function StorylineIndexTree({ cards, selectedKey, onSelect }: StorylineIndexTreeProps) {
   const groups = buildStorylineIndex(cards);
-  if (groups.length === 0) {
-    return <div style={{ padding: '8px 4px', fontSize: 12, color: 'var(--kb-ink-3, #6b7280)' }}>暂无故事线。</div>;
-  }
+  const row = (entry: StorylineIndexEntry) => {
+    const status = growthNames[entry.status as Growth] ?? entry.status;
+    const label = `${entry.label} · ${status} · ${entry.memberCount} 份证据`;
+    return (
+      <button
+        key={entry.key}
+        type="button"
+        onClick={() => onSelect(entry.key)}
+        aria-current={entry.key === selectedKey ? 'true' : undefined}
+        className="kb-tree-row"
+        data-story-key={entry.key}
+        data-status={entry.status}
+        title={label}
+        aria-label={label}
+      >
+        <span className="kb-story-name">{entry.label}</span>
+        <span aria-hidden="true" className="kb-story-count">{entry.memberCount}</span>
+      </button>
+    );
+  };
+
   return (
-    <div>
-      {groups.map((group, gi) => (
-        <div
-          key={group.subject}
-          style={{
-            marginBottom: 10,
-            ...(gi > 0 ? { borderTop: '1px solid var(--kb-line-soft, #EAE6DB)', paddingTop: 10 } : null),
-          }}
-        >
-          {/* 主体行：衬线加重 + 计数胶囊，与线行拉开一级 */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 7,
-              padding: '4px 8px 6px',
-            }}
-          >
-            <span
-              aria-hidden
-              style={{ flexShrink: 0, width: 4, height: 12, borderRadius: 2, background: 'var(--kb-accent, #C25E3B)', opacity: 0.75 }}
-            />
-            <span
-              style={{
-                fontFamily: 'var(--kb-font-serif, Georgia, serif)',
-                fontWeight: 700,
-                fontSize: 13,
-                letterSpacing: '0.02em',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {group.subject}
-            </span>
-            <span
-              style={{
-                marginLeft: 'auto',
-                flexShrink: 0,
-                fontSize: 10,
-                fontVariantNumeric: 'tabular-nums',
-                color: 'var(--kb-ink-2, #4A5561)',
-                padding: '1px 7px',
-                borderRadius: 999,
-                background: 'var(--kb-surface, #fff)',
-                border: '1px solid var(--kb-line-soft, #EAE6DB)',
-              }}
-            >
-              {group.directEntries.length + group.objectiveGroups.reduce((n, o) => n + o.entries.length, 0)} 线 · {group.total}
-            </span>
-          </div>
-          {group.directEntries.map((entry) => entryRow(entry, selectedKey, onSelect, 12))}
-          {group.objectiveGroups.map((og) => (
-            <div
-              key={og.label}
-              style={{
-                margin: '4px 0 2px 12px',
-                borderLeft: '1px solid var(--kb-line, #DDD8CC)',
-                paddingLeft: 6,
-              }}
-            >
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  margin: '3px 0 2px',
-                  padding: '2px 9px',
-                  borderRadius: 999,
-                  fontSize: 10.5,
-                  fontWeight: 600,
-                  color: 'var(--kb-indigo, #395B8A)',
-                  background: 'var(--kb-indigo-soft, rgba(57,91,138,0.06))',
-                  border: '1px solid var(--kb-indigo-soft, rgba(57,91,138,0.22))',
-                }}
-              >
-                {og.label}
-                <span style={{ fontWeight: 400, fontVariantNumeric: 'tabular-nums' }}>
-                  {og.entries.length} · {og.entries.reduce((n, e) => n + e.memberCount, 0)}
-                </span>
-              </div>
-              {og.entries.map((entry) => entryRow(entry, selectedKey, onSelect, 10))}
+    <div className="kb-story-tree">
+      {groups.map((group) => (
+        <div key={group.subject} className="kb-story-subject">
+          <h3>{group.subject}</h3>
+          {group.directEntries.map(row)}
+          {group.objectiveGroups.map((objective) => (
+            <div key={objective.label} className="kb-story-objective">
+              <h4>{objective.label}</h4>
+              {objective.entries.map(row)}
             </div>
           ))}
         </div>

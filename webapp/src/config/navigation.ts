@@ -1,6 +1,8 @@
 // 主导航/系统菜单配置 — 全局唯一的导航数据源
 // Layout 组件只消费此配置，新增/调整导航项在此处修改
 
+import { knowledgeNav } from '../apps/knowledge/navigation';
+import { meetingNav } from '../apps/meeting/navigation';
 import { ROUTES } from './routes';
 
 export interface NavItem {
@@ -83,38 +85,36 @@ export const mainNavItems: NavItem[] = [
     ],
   },
   {
+    to: '/meeting/today', label: '会议', icon: '🗂️', matchPrefixes: ['/meeting/'],
+    children: meetingNav.map(({ label, to }) => ({ label, to })),
+  },
+  {
+    to: '/kb', label: '知识库', icon: '📚', matchPrefixes: ['/kb'],
+    children: knowledgeNav,
+  },
+  {
     to: ROUTES.contentLibrary.overview,
-    label: '内容库',
+    label: '内容工具',
     icon: '📚',
     children: [
-      { to: ROUTES.contentLibrary.overview, label: '产出物总览', icon: '📊' },
-      { to: ROUTES.contentLibrary.topics, label: '①③④ 议题推荐', icon: '🎯' },
-      { to: ROUTES.contentLibrary.trends, label: '② 趋势信号', icon: '📈' },
-      { to: ROUTES.contentLibrary.facts, label: '⑤ 事实浏览', icon: '📋' },
-      { to: ROUTES.contentLibrary.entities, label: '⑥ 实体图谱', icon: '🔗' },
-      { to: ROUTES.contentLibrary.delta, label: '⑦ 信息增量', icon: '🔄' },
-      { to: ROUTES.contentLibrary.freshness, label: '⑧ 保鲜度', icon: '⏱️' },
-      { to: ROUTES.contentLibrary.cards, label: '⑨ 知识卡片', icon: '🃏' },
-      { to: ROUTES.contentLibrary.synthesis, label: '⑩ 认知综合', icon: '💡' },
-      { to: ROUTES.contentLibrary.materials, label: '⑪ 素材推荐', icon: '📦' },
-      { to: ROUTES.contentLibrary.consensus, label: '⑫ 专家共识', icon: '🤝' },
-      { to: ROUTES.contentLibrary.contradictions, label: '⑬ 争议话题', icon: '⚡' },
-      { to: ROUTES.contentLibrary.beliefs, label: '⑭ 观点演化', icon: '🔀' },
-      { to: ROUTES.contentLibrary.crossDomain, label: '⑮ 跨域关联', icon: '🌐' },
-      { to: ROUTES.contentLibrary.documents, label: '文档节点', icon: '📄' },
-      { to: ROUTES.contentLibrary.concepts, label: '路由与概念', icon: '🔖' },
-      { to: ROUTES.contentLibrary.ingest, label: '入库进度', icon: '📥' },
-      { to: ROUTES.contentLibrary.runs, label: '流水线运行状况', icon: '◷' },
-      { to: ROUTES.contentLibrary.timeline, label: '时间轴与时间链', icon: '◷' },
-      { to: ROUTES.contentLibrary.storylines, label: '故事线', icon: '📖' },
-      { to: ROUTES.contentLibrary.graph, label: '知识图谱树', icon: '🌳' },
-      { to: ROUTES.contentLibrary.pivot, label: '透视矩阵', icon: '▦' },
+      { to: ROUTES.contentLibrary.topics, label: '议题推荐', icon: '🎯' },
+      { to: ROUTES.contentLibrary.trends, label: '趋势信号', icon: '📈' },
+      { to: ROUTES.contentLibrary.facts, label: '事实浏览', icon: '📋' },
+      { to: ROUTES.contentLibrary.entities, label: '实体图谱', icon: '🔗' },
+      { to: ROUTES.contentLibrary.delta, label: '信息增量', icon: '🔄' },
+      { to: ROUTES.contentLibrary.freshness, label: '保鲜度', icon: '⏱️' },
+      { to: ROUTES.contentLibrary.cards, label: '知识卡片', icon: '🃏' },
+      { to: ROUTES.contentLibrary.synthesis, label: '认知综合', icon: '💡' },
+      { to: ROUTES.contentLibrary.materials, label: '素材推荐', icon: '📦' },
+      { to: ROUTES.contentLibrary.consensus, label: '专家共识', icon: '🤝' },
+      { to: ROUTES.contentLibrary.contradictions, label: '争议话题', icon: '⚡' },
+      { to: ROUTES.contentLibrary.beliefs, label: '观点演化', icon: '🔀' },
+      { to: ROUTES.contentLibrary.crossDomain, label: '跨域关联', icon: '🌐' },
       { to: ROUTES.contentLibrary.wiki, label: 'Wiki 物化', icon: '📖' },
-      { to: '/meeting/today', label: '会议纪要 v2', icon: '🗂️' },
       { to: ROUTES.contentLibrary.batchOps, label: '批量操作', icon: '⚡' },
       { to: ROUTES.contentLibrary.pipeline, label: '生产流水线', icon: '🔀' },
     ],
-    matchPrefixes: ['/meeting', '/kb/matrix'],
+    matchPrefixes: ['/content-library'],
   },
   {
     to: ROUTES.hotTopics.list,

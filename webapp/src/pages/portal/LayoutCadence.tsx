@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './layout-cadence.css';
-import { DIRECTORY_GROUPS, fmtCount } from './portalShared';
+import { DIRECTORY_GROUPS, fmtCount, PORTAL_SHORTCUTS, portalLedger } from './portalShared';
 import type { PortalLayoutProps } from './LayoutDossier';
 
 type CadenceAct = 'morning' | 'noon' | 'dusk';
@@ -77,21 +77,21 @@ export function LayoutCadence({
                 <button type="button" className="pk-btn-solid" onClick={() => navigate('/ceo/internal/ceo/compass')}>
                   进入 CEO 罗盘规划 →
                 </button>
-                <button type="button" className="pk-btn-line" onClick={() => navigate('/meeting/axes/projects')}>
+                <button type="button" className="pk-btn-line" onClick={() => navigate(portalLedger)}>
                   核对承诺账本
                 </button>
               </div>
             </div>
 
             <div className="pk-stage-right">
-              <button type="button" className="pk-card" onClick={() => navigate('/meeting/axes/projects')}>
+              <button type="button" className="pk-card" onClick={() => navigate(portalLedger)}>
                 <div className="pk-card-k">01 · 今日必盯承诺（跟得紧）</div>
                 <div className="pk-card-t">
                   {dueThisWeek > 0
                     ? `${dueThisWeek} 项承诺本周到期，账本共 ${openCommitments} 条在途`
                     : `账本共 ${fmtCount(briefing.commitmentsTotal)} 条承诺 · 无今日逾期告警`}
                 </div>
-                <div className="pk-card-s">每条承诺均绑定原话出处，点击直接确认完成、风险或延期</div>
+                <div className="pk-card-s">查看负责人、截止时间和来源会议</div>
               </button>
 
               <button type="button" className="pk-card" onClick={() => navigate('/ceo/internal/ceo')}>
@@ -117,7 +117,7 @@ export function LayoutCadence({
                 让跨时间线索自己连上。
               </h1>
               <p className="pk-stage-desc">
-                日间会议密集，大厅切换为安静的信号接收口：一键投喂会议录音或研报，系统自动拆解人物、项目、知识三轴并对齐历史判断。
+                日间会议密集，大厅切换为安静的信号接收口：一键投喂会议录音或研报，系统整理承诺、决策和相关判断。
               </p>
               <div className="pk-stage-actions">
                 <button type="button" className="pk-btn-solid" onClick={() => navigate('/meeting/new')}>
@@ -147,7 +147,7 @@ export function LayoutCadence({
               <button
                 type="button"
                 className="pk-card"
-                onClick={() => navigate(leadRelation ? '/meeting/review/relations' : '/content-library/wiki')}
+                onClick={() => navigate(leadRelation ? '/meeting/review/relations' : PORTAL_SHORTCUTS['3'])}
               >
                 <div className="pk-card-k">02 · 跨会议自动关联（连得上）</div>
                 <div className="pk-card-t">
@@ -158,7 +158,7 @@ export function LayoutCadence({
                 <div className="pk-card-s">
                   {leadRelation?.quote
                     ? `原话：“${leadRelation.quote}”`
-                    : '点击进入 Wiki 物化空间或跨会议纵向视图'}
+                    : '打开知识库总览，查看故事线和图谱'}
                 </div>
               </button>
             </div>
@@ -234,12 +234,12 @@ export function LayoutCadence({
           </div>
         </button>
 
-        <button type="button" className="pk-pillar" onClick={() => navigate('/content-library/wiki')}>
+        <button type="button" className="pk-pillar" onClick={() => navigate(PORTAL_SHORTCUTS['3'])}>
           <div className="pk-pillar-top">
             <span>03 · BASE</span>
             <span>KEY 3</span>
           </div>
-          <div className="pk-pillar-title">知识图谱与 Wiki</div>
+          <div className="pk-pillar-title">知识库与图谱</div>
           <div className="pk-pillar-sub">
             {fmtCount(briefing.factsTotal)} 事实 · {fmtCount(briefing.entitiesTotal)} 实体
           </div>

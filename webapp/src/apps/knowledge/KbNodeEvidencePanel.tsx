@@ -1,9 +1,10 @@
 // webapp/src/apps/knowledge/KbNodeEvidencePanel.tsx
 // /kb 节点详情增强：原始 L1 摘录 / 上游来源 / 5W2H / 共识分歧 / 事实核查 / 故事线归属调整 / 讨论深挖
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { meetingDetailLink, nodeLink, storyLink } from '../../shared/appLinks';
+import { knowledgeReturn, withKnowledgeReturn } from '../../shared/knowledgeReturn';
 import { knowledgeRequest } from './knowledgeApi';
-import { useKnowledgeShell } from './KnowledgeShell';
 import { boardUrl, tierLabel, type BoardContext } from './OperationsControls';
 import type { KnowledgeSourceKind } from './pivotModel';
 import { storiesApi } from './storiesApi';
@@ -86,7 +87,8 @@ export function KbNodeEvidenceSection({
   kind: KnowledgeSourceKind;
   onMembershipChanged?: () => void;
 }) {
-  const { basePath } = useKnowledgeShell();
+  const location = useLocation();
+  const from = location.pathname + location.search + location.hash;
   const [data, setData] = useState<NodeEvidenceData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -214,9 +216,12 @@ export function KbNodeEvidenceSection({
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: 'var(--kb-ink-2, #4b5563)' }}>
               {data.upstream.map((u) => (
                 <li key={u.id} style={{ margin: '3px 0' }}>
-                  <span>{u.label}</span>
-                  {u.label !== u.id && (
-                    <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--kb-ink-3, #6b7280)' }}>({u.id})</span>
+                  {(kind === 'meeting_question' || kind === 'meeting_signal') && u.id ? (
+                    <Link to={withKnowledgeReturn(meetingDetailLink(u.id), from)} className="kb-story-meeting">
+                      {u.label || '来源会议'} <span>查看原会议 →</span>
+                    </Link>
+                  ) : (
+                    <span title={u.id}>{u.label || u.id}</span>
                   )}
                 </li>
               ))}
@@ -353,7 +358,7 @@ export function KbNodeEvidenceSection({
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <Link
-                    to={`${basePath}/storylines/${encodeURIComponent(l.key)}`}
+                    to={storyLink(l.key, { scopeId: ctx.scopeId })}
                     style={{ fontSize: 13, fontWeight: 600, color: 'var(--kb-accent, #1d4ed8)', textDecoration: 'none' }}
                   >
                     {l.label}
@@ -498,7 +503,8 @@ const SCORE_SOURCE_LABELS: Record<string, string> = {
 };
 
 export function KbDiscussionDeepDive({ ctx, id }: { ctx: BoardContext; id: string }) {
-  const { basePath } = useKnowledgeShell();
+  const [params] = useSearchParams();
+  const back = knowledgeReturn(params);
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<DiscussionAnalysisData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -674,7 +680,7 @@ export function KbDiscussionDeepDive({ ctx, id }: { ctx: BoardContext; id: strin
                     {data.relatedDocuments.map((doc) => (
                       <li key={doc.id} style={{ margin: '4px 0' }}>
                         <Link
-                          to={`${basePath}/nodes/${encodeURIComponent(doc.id)}?kind=document`}
+                          to={withKnowledgeReturn(nodeLink(doc.id, 'document', ctx.scopeId), back?.to ?? '')}
                           style={{ color: 'var(--kb-accent, #1d4ed8)', textDecoration: 'none', fontWeight: 500 }}
                         >
                           {doc.title}

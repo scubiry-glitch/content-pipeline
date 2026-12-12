@@ -1,0 +1,114 @@
+import { useEffect, useState } from 'react';
+import { Link, Outlet, useLocation } from 'react-router-dom';
+import { ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ClipboardCheck, Folder, Layers, Menu, PanelLeft, Plus, Settings2, X } from 'lucide-react';
+import { WorkspacePill } from '../../components/WorkspacePill';
+import { MeetingScopeProvider, useMeetingScope } from '../../prototype/meeting/_scopeContext';
+import { ScopePill } from '../../prototype/meeting/_axisShared';
+import { meetingAdmin, meetingDestination, meetingNav, meetingSection } from './navigation';
+import '../../prototype/meeting/_tokens.css';
+import '../../prototype/meeting/meetingMobile.css';
+import './meeting-shell.css';
+
+const icons = [CalendarDays, Folder, BookOpen, Layers, ClipboardCheck];
+
+export function MeetingShell() {
+  return <MeetingScopeProvider><MeetingLayout /></MeetingScopeProvider>;
+}
+
+function MeetingLayout() {
+  const { pathname, search } = useLocation();
+  const { effectiveScopeId } = useMeetingScope();
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches);
+  const [open, setOpen] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [admin, setAdmin] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const collapsed = compact && !narrow;
+  const section = meetingSection(pathname, search);
+  const axis = /^\/meeting\/(axes\/|longitudinal)/.test(pathname);
+  const current = meetingNav.find(it => it.label === section);
+  const tab = new URLSearchParams(search).get('tab');
+  const managed = section === '管理';
+  const subitems = managed ? meetingAdmin : current?.children;
+  const activeChild = subitems?.find(it => {
+    const [path, q] = it.to.split('?');
+    return path === pathname && new URLSearchParams(q).get('tab') === tab;
+  }) ?? subitems?.find(it => it.to.split('?')[0] === pathname);
+  const title = activeChild?.label ?? (pathname.startsWith('/meeting/people/') ? '人物档案' : section);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const update = () => { setNarrow(mq.matches); setOpen(false); };
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+  useEffect(() => {
+    setOpen(false);
+    setAdmin(managed);
+    setExpanded(section);
+  }, [pathname, search, managed, section]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [open]);
+
+  const children = (items: typeof meetingAdmin) => <div className="mn-subnav">
+    {items.map(item => <Link key={item.to} to={meetingDestination(item.to, effectiveScopeId)}
+      aria-current={activeChild?.to === item.to ? 'page' : undefined}
+      onClick={() => setOpen(false)}>{item.label}</Link>)}
+  </div>;
+
+  return <div className="meeting-proto mn-layout" data-compact={collapsed}>
+    {narrow && open && <button type="button" className="mn-scrim" aria-label="关闭导航" onClick={() => setOpen(false)} />}
+    {(!narrow || open) && <aside className="mn-rail" id="meeting-navigation">
+      <div className="mn-brand">
+        <Link to="/" title="返回中枢大堂"><span>会</span>{!collapsed && '会议'}</Link>
+        {narrow && <button aria-label="收起导航" onClick={() => setOpen(false)}><X size={18} /></button>}
+      </div>
+      {!collapsed && <WorkspacePill tone="light" size="xs" />}
+      <Link to="/meeting/new" title="新建会议" className="mn-create" onClick={() => setOpen(false)}><Plus size={17} />{!collapsed && '新建会议'}</Link>
+      <nav aria-label="会议导航">
+        {meetingNav.map((item, index) => {
+          const Icon = icons[index];
+          const active = item.label === section;
+          const show = expanded === item.label && !collapsed;
+          return <div key={item.to}>
+            <div className="mn-nav-row">
+            <Link to={meetingDestination(item.to, effectiveScopeId)} className="mn-nav-item" title={item.label}
+              aria-current={active ? 'page' : undefined} onClick={() => { setExpanded(item.label); setOpen(false); }}>
+              <Icon size={17} />{!collapsed && item.label}
+            </Link>
+            {item.children && !collapsed && <button type="button" aria-label={item.label + '子导航'} aria-expanded={show}
+              onClick={() => setExpanded(show ? null : item.label)}><ChevronDown size={15}/></button>}
+            </div>
+            {show && item.children && children(item.children)}
+          </div>;
+        })}
+        <button className="mn-nav-item mn-admin" aria-expanded={admin && !collapsed} title="管理" onClick={() => {
+          if (collapsed) setCompact(false);
+          setAdmin(collapsed || !admin);
+        }}>
+          <Settings2 size={17} />{!collapsed && <>管理<ChevronDown size={15} /></>}
+        </button>
+        {admin && !collapsed && children(meetingAdmin)}
+      </nav>
+      <div className="mn-rail-foot">
+        <Link className="mn-nav-item" to="/kb" title="知识库">{!collapsed && '知识库'}<ArrowUpRight size={16}/></Link>
+        {!narrow && <button className="mn-nav-item" title={compact ? '展开导航' : '收起导航'} onClick={() => setCompact(!compact)}>
+          <PanelLeft size={16}/>{!compact && '收起导航'}
+        </button>}
+      </div>
+    </aside>}
+    <main className="mn-main">
+      {(narrow || (!axis && pathname !== '/meeting/library')) && <header className="mn-toolbar">
+        {narrow && <button title="打开导航" aria-controls="meeting-navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={19} /></button>}
+        <span>{title}</span>
+        {((axis && narrow) || (pathname === '/meeting/generation-center' && tab === 'versions')) && <ScopePill />}
+        {narrow && ['/meeting/library','/meeting/today'].includes(pathname) && <Link to="/meeting/new" className="mn-create"><Plus size={15} />新建</Link>}
+      </header>}
+      <div className="mn-outlet"><Outlet /></div>
+    </main>
+  </div>;
+}

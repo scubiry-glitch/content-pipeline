@@ -3,12 +3,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { act, create } from 'react-test-renderer';
 import { expect, it, vi } from 'vitest';
 import { RunsPage } from '../src/apps/knowledge/RunsPage';
+vi.mock('../src/contexts/AuthContext', () => ({ useAuth: () => ({ user: { isSuperAdmin: false } }) }));
 const session = vi.hoisted(() => ({ workspaceId: 'alpha', loading: false }));
 vi.mock('../src/shared/workspaceContext', () => ({ useWorkspaceContext: () => session }));
 it('运行页切换工作区时清掉旧记录，并明确展示旧库状态', async () => {
   const urls: string[] = [];
   vi.stubGlobal('fetch', async (input: string) => {
     urls.push(input);
+    if (input.includes('/reorg/events')) return new Response(JSON.stringify({ events: [] }));
     const tracked = input.includes('workspaceId=alpha');
     return new Response(
       JSON.stringify({
@@ -99,6 +101,7 @@ it('文档页按范围读取，设为关键和移出故事线后刷新，详情�
       );
     }
     if (u.pathname.endsWith('/nodes/a')) {
+      expect(u.searchParams.get('scopeId')).toBe('scope');
       // getNodeDetail 期待 { data: <单个 node> }
       return new Response(JSON.stringify({ data: node, meta: null }));
     }
@@ -136,6 +139,7 @@ it('文档页按范围读取，设为关键和移出故事线后刷新，详情�
     // 点击文档标题进入详情页（同 renderer 内的真实导航）
     await click('验收文档');
     expect(JSON.stringify(root.toJSON())).toContain('实际原文');
+    expect(root.root.findAllByType('a').map(a => a.props.href)).toContain('/kb/documents?scopeId=scope');
     await click('确认纳入');
     expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
       { pinned: true },
@@ -294,6 +298,28 @@ it('文档页支持勾选多篇待归属文档并批量指派到故事线', asyn
     ]);
   } finally {
     act(() => root?.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it('运行状况汇总重试会重新查询失败的指标，异常历史响应不会使页面崩溃', async () => {
+  const { RunsStatusPage } = await import('../src/apps/knowledge/KnowledgeOpsPages');
+  const { knowledgeApi } = await import('../src/apps/knowledge/knowledgeApi');
+  const qc = vi.spyOn(knowledgeApi, 'getQcDaily').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ days: [], dimensions: [] });
+  vi.spyOn(knowledgeApi, 'getIngestFailures').mockResolvedValue([]);
+  vi.spyOn(knowledgeApi, 'getPendingResplits').mockResolvedValue([]);
+  vi.spyOn(knowledgeApi, 'getGraph').mockResolvedValue({ data: { reviewCount: 0 } } as any);
+  vi.stubGlobal('fetch', async () => Response.json({ items: [] }));
+  let root!: ReturnType<typeof create>;
+  try {
+    await act(async () => { root = create(<MemoryRouter><RunsStatusPage /></MemoryRouter>); });
+    expect(JSON.stringify(root.toJSON())).toContain('每日质检暂时不可用');
+    await act(async () => { root.root.findAllByType('button').find(b => b.children.includes('重试'))!.props.onClick(); });
+    expect(qc).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(root.toJSON())).not.toContain('每日质检暂时不可用');
+  } finally {
+    act(() => root?.unmount());
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   }
 });

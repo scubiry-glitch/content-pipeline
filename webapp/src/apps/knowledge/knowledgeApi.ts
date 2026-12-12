@@ -199,8 +199,13 @@ export const knowledgeApi = {
       `/knowledge/storylines${qs ? `?${qs}` : ''}`,
     );
   },
-  getStorylineDetail(lineKey: string) {
-    return request<KnowledgeViewResponse<StorylineDetailData>>(`/knowledge/storylines/${encodeURIComponent(lineKey)}`);
+  getStorylineDetail(lineKey: string, context?: { workspaceId: string; scopeId?: string; source?: PivotSource }) {
+    const params = new URLSearchParams();
+    if (context?.workspaceId) params.set('workspaceId', context.workspaceId);
+    if (context?.scopeId) params.set('scopeId', context.scopeId);
+    if (context?.source) params.set('source', context.source);
+    const query = params.size ? `?${params}` : '';
+    return request<KnowledgeViewResponse<StorylineDetailData>>(`/knowledge/storylines/${encodeURIComponent(lineKey)}${query}`);
   },
   getStorylineGoal(lineKey: string) {
     return get<{ goal: StorylineGoalView | null }>(`/storylines/${encodeURIComponent(lineKey)}/goal`);
@@ -289,8 +294,9 @@ export const knowledgeApi = {
       `/knowledge/nodes${qs ? `?${qs}` : ''}`,
     );
   },
-  getNodeDetail(id: string, kind: KnowledgeSourceKind) {
+  getNodeDetail(id: string, kind: KnowledgeSourceKind, scopeId?: string) {
     const q = new URLSearchParams({ kind });
+    if (scopeId) q.set('scopeId', scopeId);
     return request<KnowledgeViewResponse<KnowledgeNodeItem>>(`/knowledge/nodes/${encodeURIComponent(id)}?${q}`);
   },
   setDocumentPin(id: string, pinned: boolean) {

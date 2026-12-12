@@ -1,0 +1,228 @@
+// 每次选择故事线都单独挂载，避免上一次的异步分析或因果边出现在新故事线下。
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Settings2 } from 'lucide-react';
+import { nodeLink } from '../../shared/appLinks';
+import { CausalSpine } from './CausalSpine';
+import { growthNames } from './graphApi';
+import { knowledgeApi } from './knowledgeApi';
+import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
+import { isSourceKind, sourceKindLabel } from './sourceKinds';
+import { storiesApi, type Card, type Detail, type StoryContext } from './storiesApi';
+import { StorylineAnalysisPanel } from './StorylineAnalysisPanel';
+import { LaneDimensionSwitch, StorylineLineLanes, type LaneDimension } from './StorylineLineLanes';
+import { mergeNote, tidyStorylineMembers } from './storylineMembers';
+import {
+  mergeMemberDates,
+  sortStorylineMembersByTime,
+  unifyCausalEdges,
+  unifyStages,
+  type StorylineCausalEdge,
+  type StorylineDetailData,
+  type StorylineMemberItem,
+  type StorylineSynthesisView,
+} from './storylinesModel';
+
+interface Props {
+  card: Card;
+  context: StoryContext;
+  onSelect: (key: string) => void;
+}
+
+export function StorylineReader({ card, context, onSelect }: Props) {
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const from = location.pathname + location.search;
+  const { scopeId } = context;
+  const query = scopeId ? '?' + new URLSearchParams({ scopeId }) : '';
+  const manage = withKnowledgeReturn('/kb/storylines/full/' + encodeURIComponent(card.key) + query, from);
+  const [detail, setDetail] = useState<StorylineDetailData | null>(null);
+  const [rich, setRich] = useState<Detail | null>(null);
+  const [causal, setCausal] = useState<StorylineCausalEdge[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [degraded, setDegraded] = useState(false);
+  const [revision, refresh] = useState(0);
+  const [synthesis, setSynthesis] = useState<StorylineSynthesisView | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [laneBy, setLaneBy] = useState<LaneDimension>(() => {
+    try {
+      const saved = localStorage.getItem('kb_lane_by');
+      return saved === 'scope' || saved === 'owner' ? saved : 'kind';
+    } catch {
+      return 'kind';
+    }
+  });
+  const laneMode = params.get('view') === 'lanes';
+  const detailTab = params.get('tab');
+  const tab = laneMode ? 'lanes' : detailTab === 'analysis' || detailTab === 'evidence' ? detailTab : 'spine';
+  const setTab = (next: string) => {
+    const updated = new URLSearchParams(params);
+    if (next === 'lanes') updated.set('view', 'lanes');
+    else updated.delete('view');
+    if (next === 'analysis' || next === 'evidence') updated.set('tab', next);
+    else updated.delete('tab');
+    setParams(updated);
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setFailed(false);
+    setDegraded(false);
+    knowledgeApi.getStorylineDetail(card.key, context)
+      .then((res) => {
+        if (signal.aborted) return;
+        setDetail(res.data);
+        storiesApi.detail(context, card.key, signal)
+          .then((res) => { if (!signal.aborted) setRich(res.data); })
+          .catch(() => { if (!signal.aborted) setDegraded(true); });
+        if (/^[0-9a-f-]{36}$/i.test(card.key)) {
+          knowledgeApi.getStorylineCausality(card.key)
+            .then((data) => {
+              const edges = (data as { edges?: unknown }).edges;
+              if (!signal.aborted && Array.isArray(edges)) setCausal(edges);
+            })
+            .catch(() => { if (!signal.aborted) setDegraded(true); });
+        }
+      })
+      .catch(() => { if (!signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [card.key, context, revision]);
+
+  const generate = async () => {
+    if (generating) return;
+    setGenerating(true);
+    setNote(null);
+    try {
+      const r = await knowledgeApi.synthesizeStoryline(card.key);
+      if (r.jobStatus === 'generated' || r.jobStatus === 'cached') {
+        setSynthesis({
+          judgment: r.judgment,
+          conclusions: r.conclusions ?? [],
+          keyFacts: r.keyFacts ?? [],
+          fiveW2H: r.fiveW2H ?? {},
+          factCheck: { claims: r.factCheck?.claims ?? [] },
+          consensus: { agreements: r.consensus?.agreements ?? [], divergences: r.consensus?.divergences ?? [] },
+          source: r.source,
+        });
+      } else if (r.jobStatus === 'disabled') {
+        setNote('分析任务尚未启用，请联系工作区管理员。');
+      } else if (r.jobStatus === 'limited') {
+        setNote('今日生成额度已用完，明天再试。');
+      } else if (!r.jobStatus) {
+        setNote('未找到故事线或返回异常，请刷新后重试。');
+      } else {
+        setNote('这条故事线正在生成分析，请稍后刷新。');
+      }
+    } catch (e) {
+      setNote(`生成失败：${String((e as Error)?.message ?? e)}`);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const members = useMemo(() => detail ? mergeMemberDates(detail.members, rich?.members) : [], [detail, rich]);
+  const shown = useMemo(() => tidyStorylineMembers(members), [members]);
+  const edges = useMemo(() => unifyCausalEdges(causal, rich?.causality?.edges), [causal, rich]);
+  const stages = useMemo(() => unifyStages(rich?.causality?.steps), [rich]);
+  const evidenceUrl = (kind: StorylineMemberItem['kind'], id: string) =>
+    withKnowledgeReturn(nodeLink(id, kind, scopeId), from);
+  const openNode = (kind: string, id: string) => {
+    if (isSourceKind(kind)) navigate(evidenceUrl(kind, id));
+  };
+  const goal = rich?.goal?.text?.trim();
+
+  return (
+    <article className="kb-story-reader">
+      <header>
+        <div className="kb-story-kicker">
+          <span>{card.subjectNames.join(' · ') || '未归属'}</span>
+          <span className="kb-story-status">{growthNames[card.status] ?? card.status}</span>
+          <Link className="kb-story-manage" to={manage} title="确认目标、管理成员、生成信息图">
+            <Settings2 size={15} aria-hidden="true" /> 管理
+          </Link>
+        </div>
+        <h2>{card.label}</h2>
+        {rich && <p className="kb-story-goal">{goal || '目标待确认'}{goal && !rich.goal.confirmed && '（待确认）'}</p>}
+        <div className="kb-story-facts">
+          <span>{card.memberCount} 份原始证据</span>
+          <span>信号分 {card.signal.score5.toFixed(1)}{card.signal.tier === 'high' && ' · 高信号'}</span>
+          {!card.content.qualified && <span title={card.content.reasons?.join('、')}>未达标</span>}
+          {card.lastAt && <span>最近活跃 {card.lastAt.slice(0, 10)}</span>}
+        </div>
+      </header>
+      <div role="group" aria-label="故事线视图" className="kb-story-views">
+        {[
+          ['spine', '脉络'], ['analysis', '分析'],
+          ['evidence', detail ? `证据 ${shown.length}` : '证据'], ['lanes', '泳道分析'],
+        ].map(([key, label]) => (
+          <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {(failed || degraded) && (
+        <div className="kb-story-message" role="alert">
+          {failed ? '故事线详情加载失败。' : '部分分析或关联数据未能加载。'}
+          <button type="button" onClick={() => refresh((v) => v + 1)}>重试</button>
+        </div>
+      )}
+      {!failed && !detail && <p className="kb-story-message" role="status">正在加载详情…</p>}
+      {detail && (
+        <div className="kb-story-panel">
+          {laneMode ? (
+            <>
+              <LaneDimensionSwitch value={laneBy} onChange={(next) => {
+                setLaneBy(next);
+                try { localStorage.setItem('kb_lane_by', next); } catch { /* 仅本次生效 */ }
+              }} />
+              <StorylineLineLanes label={card.label} members={shown} laneBy={laneBy} onOpenNode={openNode} />
+            </>
+          ) : tab === 'analysis' ? (
+            <StorylineAnalysisPanel richDetail={rich} memberCount={card.memberCount} synthesis={synthesis}
+              generating={generating} generateNote={note} onGenerate={generate} />
+          ) : tab === 'evidence' ? (
+            <StorylineEvidence shown={shown} folded={members.length - shown.length} evidenceUrl={evidenceUrl} />
+          ) : (
+            <CausalSpine detail={{ ...detail, members }} displayMembers={shown} edges={edges} stages={stages}
+              richDetail={rich} onOpenNode={openNode} onOpenStoryline={onSelect} />
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function StorylineEvidence({ shown, folded, evidenceUrl }: {
+  shown: StorylineMemberItem[];
+  folded: number;
+  evidenceUrl: (kind: StorylineMemberItem['kind'], id: string) => string;
+}) {
+  const items = sortStorylineMembersByTime(shown);
+  const undated = items.filter((m) => !m.at).length;
+  if (!items.length) return <p className="kb-story-message">暂无证据。</p>;
+  return (
+    <>
+      <p className="kb-story-facts">
+        按时间排序{undated > 0 && ` · ${undated} 份缺日期，排在最后`}
+        {folded > 0 && ` · 已折叠 ${folded} 条重复或相似记录`}
+      </p>
+      <ol className="kb-story-evidence">
+        {items.map((item) => (
+          <li key={item.kind + ':' + item.id}>
+            <Link to={evidenceUrl(item.kind, item.id)}>
+              <span title={item.dateFlag === 'future' ? '原日期晚于今天，已按无日期显示' : undefined}>
+                {item.at ? item.at.slice(0, 10) : '无日期'}
+              </span>
+              <strong>{item.title || '未命名证据'}</strong>
+              <span>{sourceKindLabel(item.kind, item.signalType)}</span>
+              {mergeNote(item) && <small>{mergeNote(item)}</small>}
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}

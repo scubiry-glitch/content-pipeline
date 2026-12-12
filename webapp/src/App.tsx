@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
-import { ResearchProductsPage } from './apps/knowledge/ResearchProductsPage';
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { TasksProvider } from './contexts/TasksContext';
 import { SettingsProvider } from './contexts/SettingsContext';
 import { NotificationProvider } from './contexts/NotificationContext';
@@ -13,10 +12,9 @@ import { RequireAuth } from './components/RequireAuth';
 import { Login } from './pages/Login';
 import { WorkspaceList } from './pages/settings/WorkspaceList';
 import { WorkspaceDetail } from './pages/settings/WorkspaceDetail';
-import { WorkspaceMeetingLink } from './apps/meeting/WorkspaceMeetingLink';
 import { initTheme } from './themes';
 
-// 直接导入所有页面组件（不使用懒加载）
+// 旧壳页面，Meeting 与 KB 各自维护路由。
 import { PortalHome } from './pages/portal/PortalHome';
 import { Dashboard } from './pages/Dashboard';
 import { QualityDashboard } from './pages/QualityDashboard';
@@ -61,49 +59,8 @@ import { ContentLibraryWiki } from './pages/ContentLibraryWiki';
 import { ContentLibraryBatchOps } from './pages/ContentLibraryBatchOps';
 import { ContentLibraryPipeline } from './pages/ContentLibraryPipeline';
 import { ContentLibraryMaterials } from './pages/ContentLibraryMaterials';
-import { MeetingShell } from './prototype/meeting/MeetingShell';
-import { MeetingDetailShell } from './prototype/meeting/MeetingDetailShell';
-import { MeetingToday } from './prototype/meeting/MeetingToday';
-import { Library as MeetingLibraryProto } from './prototype/meeting/Library';
-import { NewMeeting as NewMeetingProto } from './prototype/meeting/NewMeeting';
-import { LongitudinalView } from './prototype/meeting/LongitudinalView';
-import { ScopeExpertConfig } from './prototype/meeting/ScopeExpertConfig';
-import { StrategiesPanel } from './prototype/meeting/StrategiesPanel';
-import { GenerationCenter as GenerationCenterProto } from './prototype/meeting/GenerationCenter';
-import { AxisPeople as AxisPeopleProto } from './prototype/meeting/AxisPeople';
-import { AxisProjects as AxisProjectsProto } from './prototype/meeting/AxisProjects';
-import { AxisKnowledge as AxisKnowledgeProto } from './prototype/meeting/AxisKnowledge';
-import { AxisMeta as AxisMetaProto } from './prototype/meeting/AxisMeta';
-import { VariantEditorial } from './prototype/meeting/VariantEditorial';
-import { VariantReview } from './prototype/meeting/VariantReview';
-import { SharedMeetingPage } from './prototype/meeting/SharedMeetingPage';
-import { SharedMeetingDetailShell } from './prototype/meeting/SharedMeetingDetailShell';
-import { VariantThreads } from './prototype/meeting/VariantThreads';
-import { EntityMergeReview } from './prototype/meeting/EntityMergeReview';
-import { UnresolvedReview } from './prototype/meeting/UnresolvedReview';
-import { RelationReview } from './prototype/meeting/RelationReview';
-import { PeopleRoster } from './prototype/meeting/PeopleRoster';
-import { PeopleDedupeReview } from './prototype/meeting/PeopleDedupeReview';
-import { PersonDossierPage } from './apps/meeting/person/PersonDossierPage';
-import {
-  ConceptsPage, IngestPage, RunsPage,
-  CapabilityMatrixPage,
-  DocumentsPage,
-  GraphTreePage,
-  IngestProgressPage,
-  KnowledgeOverviewPage,
-  KnowledgeShell,
-  NodeDetailPage,
-  PivotMatrixPage,
-  QcCardPage,
-  RoutesRegistryPage,
-  RunsStatusPage,
-  StorylineDeepLinkRedirect,
-  StorylineDetailPage,
-  StorylinesPage,
-  StorylineWorkspace,
-  TimelinePage,
-} from './apps/knowledge';
+import { meetingRoutes, publicMeetingRoutes } from './apps/meeting/routes';
+import { knowledgeRoutes } from './apps/knowledge/routes';
 import { WorldShell as CeoWorldShell } from './apps/ceo/WorldShell';
 import { ExternalMeetingsPane as CeoExternalMeetingsPane } from './apps/ceo/external/ExternalMeetingsPane';
 import { ExternalLibraryPane as CeoExternalLibraryPane } from './apps/ceo/external/ExternalLibraryPane';
@@ -143,13 +100,6 @@ import { FirstLoginGuide } from './components/FirstLoginGuide';
 
 import './App.css';
 
-/** 旧 /knowledge/* 路径 → /kb 新壳（保留子路径与查询参数，replace 避免污染历史记录） */
-function LegacyKnowledgeRedirect() {
-  const { pathname, search } = useLocation();
-  const rest = pathname.replace(/^\/knowledge/, '');
-  return <Navigate to={`/kb${rest || '/'}${search}`} replace />;
-}
-
 function App() {
   // 初始化主题系统
   useEffect(() => {
@@ -165,40 +115,11 @@ function App() {
           <AuthProvider>
             <Routes>
               <Route path="/login" element={<Login />} />
-              {/* 分享链接公开视图 —— 无需登录，凭 share_token 访问会议摘要 */}
-              <Route path="/meeting/shared/:token" element={<SharedMeetingPage />} />
-              {/* 分享链接详情视图 —— 与内部 A/B/C 相同内容，隐藏返回库/分享/Mock 开关 */}
-              <Route path="/meeting/shared/:token/detail" element={<SharedMeetingDetailShell />}>
-                <Route index element={<Navigate to="a" replace />} />
-                <Route path="a" element={<VariantEditorial />} />
-                <Route path="b" element={<VariantThreads />} />
-                <Route path="c" element={<Navigate to="../b" relative="path" replace />} />
-              </Route>
+              {publicMeetingRoutes}
               <Route element={<RequireAuth />}>
               {/* 登录后中枢导航大堂 — 独立于旧 Layout 的全屏入口 */}
               <Route path="/" element={<PortalHome />} />
-              {/* 知识库独立看板（新版前端，兼容移动端）；旧 /knowledge/* 仍保留在主布局内 */}
-              <Route path="/kb" element={<KnowledgeShell />}>
-                <Route index element={<KnowledgeOverviewPage />} />
-                <Route path="graph" element={<GraphTreePage />} />
-                <Route path="storylines" element={<StorylineWorkspace />} />
-                <Route path="storylines/full/:id" element={<StorylineDetailPage />} />
-                <Route path="storylines/:id" element={<StorylineDeepLinkRedirect />} />
-                <Route path="timeline" element={<TimelinePage />} />
-                <Route path="pivot" element={<PivotMatrixPage />} />
-                <Route path="documents" element={<DocumentsPage />} />
-                <Route path="nodes/:id" element={<NodeDetailPage />} />
-                <Route path="routes" element={<RoutesRegistryPage />} />
-                <Route path="ingest" element={<IngestProgressPage />} />
-                <Route path="runs" element={<RunsStatusPage />} />
-                <Route path="research-products" element={<ResearchProductsPage />} />
-                <Route path="matrix" element={<CapabilityMatrixPage />} />
-                <Route path="qc" element={<QcCardPage />} />
-                {/* 旧版独占页迁入新壳（原 /knowledge/kb-ingest 等） */}
-                <Route path="story-topic-routes" element={<ConceptsPage />} />
-                <Route path="ingest-board" element={<IngestPage />} />
-                <Route path="scheduler-runs" element={<RunsPage />} />
-              </Route>
+              {knowledgeRoutes}
               <Route element={<Layout />}>
               <Route path="dashboard" element={<Dashboard />} />
               <Route path="settings/workspaces" element={<WorkspaceList />} />
@@ -274,8 +195,6 @@ function App() {
               <Route path="orchestrator" element={<Orchestrator />} />
               <Route path="rss-sources" element={<RSSSources />} />
               <Route path="meeting-note-sources" element={<MeetingNoteSources />} />
-              {/* 旧版 /knowledge/* 前端路由已退役：统一 302 到 /kb 新壳，保留路径后缀与查询参数 */}
-              <Route path="knowledge/*" element={<LegacyKnowledgeRedirect />} />
 <Route path="rss-items" element={<RSSItems />} />
               <Route path="archive/hidden" element={<HiddenTasks />} />
               <Route path="archive/recycle-bin" element={<RecycleBin />} />
@@ -291,42 +210,7 @@ function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
 
-            {/* 会议纪要 v2 原型 — /meeting/* 独立于主站 Layout，全屏原型壳 */}
-            <Route path="/meeting" element={<MeetingShell />}>
-              <Route index element={<Navigate to="today" replace />} />
-              <Route path="today" element={<MeetingToday />} />
-              <Route path="new" element={<NewMeetingProto />} />
-              <Route path="library" element={<MeetingLibraryProto />} />
-              <Route path="generation-center" element={<GenerationCenterProto />} />
-              <Route path="longitudinal" element={<LongitudinalView />} />
-              <Route path="scopes" element={<ScopeExpertConfig />} />
-              <Route path="strategies" element={<StrategiesPanel />} />
-              <Route path="axes/people" element={<AxisPeopleProto />} />
-              <Route path="axes/projects" element={<AxisProjectsProto />} />
-              <Route path="axes/knowledge" element={<AxisKnowledgeProto />} />
-              {/* R3-A 改动一：/meeting/axes/meta 重定向到 /meeting/longitudinal?tab=health
-                  会议本身（meta）的全局视角并入纵向视图的"健康度"分屏（趋势 + 分布）；
-                  单场体征通过 /meeting/:id/{a,b,c} 顶部 4 徽章访问。
-                  老组件 AxisMeta 暂保留以便对照查看。 */}
-              <Route path="axes/meta" element={<Navigate to="/meeting/longitudinal?tab=health" replace />} />
-              <Route path="review/merges" element={<EntityMergeReview />} />
-              <Route path="review/unresolved" element={<UnresolvedReview />} />
-              <Route path="review/relations" element={<RelationReview />} />
-              <Route path="relations/review" element={<Navigate to="/meeting/review/relations" replace />} />
-              <Route path="people-roster" element={<PeopleRoster />} />
-              <Route path="people/:id" element={<PersonDossierPage />} />
-              <Route path="review/people-dedupe" element={<PeopleDedupeReview />} />
-              <Route path="axes/meta-legacy" element={<AxisMetaProto />} />
-            </Route>
-            {/* 会议详情 A/B/C —— 独立 shell，顶栏 + tab，不显示主导航侧栏 */}
-            <Route path="/meeting/open/:id" element={<WorkspaceMeetingLink />} />
-            <Route path="/meeting/:id" element={<MeetingDetailShell />}>
-              <Route index element={<Navigate to="a" replace />} />
-              <Route path="a" element={<VariantEditorial />} />
-              <Route path="b" element={<VariantThreads />} />
-              <Route path="c" element={<VariantReview />} />
-            </Route>
-
+              {meetingRoutes}
             {/* CEO 应用 —— 双模主壳，独立于主站 Layout */}
             <Route path="/ceo" element={<CeoWorldShell />}>
               <Route index element={<Navigate to="internal/ceo" replace />} />

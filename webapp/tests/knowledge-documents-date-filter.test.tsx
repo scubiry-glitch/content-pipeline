@@ -57,3 +57,25 @@ it('文档页按开始、结束日期筛选，清空后不再带日期参数', a
     vi.unstubAllGlobals();
   }
 });
+
+it('文档筛选可收起，读取失败不显示空结果和零计数，重试后恢复', async () => {
+  const { DocumentsPage } = await import('../src/apps/knowledge/KnowledgeOpsPages');
+  const get = vi.fn().mockResolvedValueOnce(Response.json({ message: '断开' }, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ data: { items: [], total: 0, lines: [] } }));
+  vi.stubGlobal('fetch', get);
+  let root!: ReturnType<typeof create>;
+  try {
+    await act(async () => { root = create(<MemoryRouter initialEntries={['/kb/documents?groupBy=tier']}><DocumentsPage /></MemoryRouter>); });
+    const page = () => JSON.stringify(root.toJSON());
+    expect(page()).toContain('文档读取失败');
+    expect(page()).not.toContain('份可见文档');
+    expect(page()).not.toContain('当前条件下没有文档');
+    expect(root.root.findAllByType('summary').some(e => e.children.includes('更多筛选'))).toBe(true);
+    await act(async () => { root.root.findAllByType('button').find(e => e.children.includes('重试'))!.props.onClick(); });
+    expect(page()).toContain('份可见文档');
+    expect(page()).not.toContain('文档读取失败');
+  } finally {
+    act(() => root?.unmount());
+    vi.unstubAllGlobals();
+  }
+});

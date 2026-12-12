@@ -121,7 +121,11 @@ export function KbPipelineRunsSection({
       controller.signal,
     )
       .then((res) => {
-        if (!controller.signal.aborted) setData(res);
+        if (controller.signal.aborted) return;
+        if (!res || ![res.runs, res.latest, res.daily, res.receipts].every(Array.isArray)) {
+          throw new Error('运行记录格式不完整，请稍后重试。');
+        }
+        setData(res);
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e instanceof Error ? e.message : String(e));

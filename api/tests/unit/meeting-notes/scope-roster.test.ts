@@ -67,8 +67,9 @@ describe('runEngine · scope 运行也构建花名册', () => {
   function makeDeps() {
     const query = vi.fn(async (sql: string) => {
       if (/UPDATE mn_runs/i.test(sql) && /RETURNING id/i.test(sql)) return { rows: [{ id: 'run-s1' }], rowCount: 1 };
-      if (/SELECT meeting_id::text AS meeting_id FROM mn_scope_members/i.test(sql)) {
-        return { rows: [{ meeting_id: 'm-a' }, { meeting_id: 'm-b' }], rowCount: 2 };
+      if (/SELECT workspace_id::text AS workspace_id FROM mn_runs/.test(sql)) return { rows: [{ workspace_id: 'ws' }] };
+      if (/FROM mn_scope_members m/i.test(sql)) {
+        return { rows: [{ id: 'm-a' }, { id: 'm-b' }], rowCount: 2 };
       }
       return { rows: [], rowCount: 0 };
     });
@@ -107,6 +108,7 @@ describe('runEngine · scope 运行也构建花名册', () => {
     const engine = new MeetingNotesEngine(deps);
     await (engine.runEngine as any).execute(scopePayload);
 
+    expect(deps.db.query).toHaveBeenCalledWith(expect.stringContaining('m.workspace_id = $2'), ['scope-1', 'ws', 'project']);
     expect(buildSpy).toHaveBeenCalledWith(deps, 'm-a');
     expect(buildSpy).toHaveBeenCalledWith(deps, 'm-b');
     const byMeeting = new Map(captured.map((a) => [a.meetingId, a.personRoster]));

@@ -1,20 +1,21 @@
 // MeetingDetailShell — /meeting/:id/{a,b,c} 的外层
 // 顶栏显示 meeting 元数据 + A/B/C tab 切换 + 导航回库
-// 真正内容由子路由 VariantEditorial / VariantWorkbench / VariantThreads 提供
+// 真正内容由子路由 VariantEditorial / VariantThreads / VariantReview 提供
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { NavLink, Outlet, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { Icon, MonoMeta, Chip } from './_atoms';
-import { MEETING } from './_fixtures';
+import { knowledgeReturn } from '../../shared/knowledgeReturn';
 import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
-import { MockToggleProvider, MockToggleBar, useForceMock } from './_mockToggle';
+import { useForceMock } from './_mockToggle';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { AxisVersionPanel } from './AxisVersionPanel';
 import { MeetingAskProvider } from '../../apps/meeting/ask/MeetingAskProvider';
 import { AskButton } from '../../apps/meeting/ask/askContext';
 import './_tokens.css';
+import './meetingMobile.css';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type MeetingShellContext = {
   /** Title being edited in the shell top bar. Children should prefer this over their own fetch. */
@@ -67,7 +68,10 @@ export function MeetingDetailShell() {
   const forceMock = useForceMock();
   const isMobile = useIsMobile();
 
-  const m = id && id !== MEETING.id ? { ...MEETING, id } : MEETING;
+  const [params] = useSearchParams();
+  const back = knowledgeReturn(params);
+  const [retry, setRetry] = useState(0);
+  const returnTo = back ? '?' + new URLSearchParams({ returnTo: back.to }) : '';
 
   const [apiTitle, setApiTitle] = useState<string | null>(null);
   const [apiState, setApiState] = useState<'loading' | 'ok' | 'error' | 'skipped'>('skipped');
@@ -116,7 +120,11 @@ export function MeetingDetailShell() {
     meetingNotesApi.getMeetingDetail(id, 'A')
       .then((r: any) => {
         if (cancelled) return;
-        const a = r?.analysis ?? {};
+        if (r?.analysis?.meetingId !== id) {
+          setApiState('error');
+          return;
+        }
+        const a = r.analysis;
         if (a.title) setApiTitle(String(a.title));
         setClaudeSession(a.claudeSession ?? null);
         setRunSource(a.runSource ?? null);
@@ -130,12 +138,9 @@ export function MeetingDetailShell() {
         setApiState('error');
       });
     return () => { cancelled = true; };
-  }, [id, forceMock]);
+  }, [id, forceMock, retry]);
 
-  // 默认 API 优先：加载中显示占位，避免闪 fixture 标题；仅 forceMock / API 错误时才回 mock
-  const effectiveTitle = apiTitle
-    ?? (forceMock || apiState === 'error' || apiState === 'skipped' ? m.title : '加载中…');
-  const demoDate = forceMock || !UUID_RE.test(id);
+  const effectiveTitle = apiTitle ?? (apiState === 'ok' ? '未命名会议' : '加载中…');
   const detailDate = apiDetail?.analysis?.meetingId === id ? apiDetail.analysis.date : undefined;
   const liveDate = detailDate === null ? '会议日期待确认' : String(detailDate ?? '—').slice(0, 10);
 
@@ -200,7 +205,7 @@ export function MeetingDetailShell() {
       {views.map((v) => (
         <NavLink
           key={v.to}
-          to={v.to}
+          to={v.to + returnTo}
           title={v.sub}
           style={({ isActive }) => ({
             padding: isMobile ? '4px 10px' : '5px 12px',
@@ -218,8 +223,17 @@ export function MeetingDetailShell() {
     </div>
   );
 
+  if (!UUID_RE.test(id) || apiState === 'error') return (
+    <main className="meeting-proto" style={{ padding: 'clamp(20px,5vw,70px)' }}>
+      <h1 role="alert">{UUID_RE.test(id) ? '暂时无法读取这场会议' : '会议链接无效'}</h1>
+      <p>请检查链接或当前工作区。</p>
+      <button onClick={() => navigate(back?.to ?? '/meeting/library')}>返回{back?.label ?? '会议库'}</button>
+      {UUID_RE.test(id) && <button style={{ marginLeft: 12 }} onClick={() => setRetry(n => n + 1)}>重新加载</button>}
+    </main>
+  );
+  if (apiState !== 'ok') return <main className="meeting-proto" role="status" style={{ padding: 32 }}>正在读取会议…</main>;
+
   return (
-    <MockToggleProvider>
     <MeetingAskProvider meetingId={id} meetingTitle={String(effectiveTitle ?? '')} enabled={!forceMock && UUID_RE.test(id) && apiState === 'ok'}>
     <div
       className="meeting-proto"
@@ -239,7 +253,8 @@ export function MeetingDetailShell() {
         {/* Row 1: 返回 + title + date + (desktop: badges/share/tabs) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 16 }}>
           <button
-            onClick={() => navigate('/meeting/library')}
+            aria-label={back ? '返回' + back.label : '返回会议库'}
+            onClick={() => navigate(back?.to ?? '/meeting/library')}
             style={{
               background: 'transparent', border: 0, cursor: 'pointer',
               color: 'var(--ink-3)', fontFamily: 'var(--sans)', fontSize: 12.5,
@@ -247,7 +262,7 @@ export function MeetingDetailShell() {
             }}
           >
             <Icon name="chevron" size={14} style={{ transform: 'rotate(180deg)' }} />
-            {!isMobile && '返回库'}
+            {!isMobile && (back ? '返回' + back.label : '会议库')}
           </button>
 
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0, flex: 1 }}>
@@ -330,10 +345,9 @@ export function MeetingDetailShell() {
                 </div>
               </button>
             )}
-            {(demoDate || (liveDate && !effectiveTitle.includes(liveDate))) && (
+            {liveDate && liveDate !== '—' && !effectiveTitle.includes(liveDate) && (
               <MonoMeta style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
-                {demoDate ? m.date : liveDate}
-                {demoDate && !isMobile && ` · ${m.duration}`}
+                {liveDate}
               </MonoMeta>
             )}
           </div>
@@ -411,7 +425,6 @@ export function MeetingDetailShell() {
                   <span style={{ opacity: 0.6, fontWeight: 500 }}>· {claudeSession.sessionId.slice(0, 8)}…</span>
                 </span>
               )}
-              <Chip tone="ghost">{m.id}</Chip>
               <VersionsButton meetingId={id} disabled={!UUID_RE.test(id)} />
               <AskButton label="💬 问" title="就这场会提问：本会、参会人（模拟）、专家或花名册里的人" style={{ padding: '5px 12px', fontSize: 12.5, borderRadius: 6, fontWeight: 600 }} />
               <ShareButton meetingId={id} disabled={!UUID_RE.test(id)} />
@@ -458,10 +471,8 @@ export function MeetingDetailShell() {
           runMode: runSource?.mode ?? null,
         } satisfies MeetingShellContext} />
       </main>
-      <MockToggleBar />
     </div>
     </MeetingAskProvider>
-    </MockToggleProvider>
   );
 }
 

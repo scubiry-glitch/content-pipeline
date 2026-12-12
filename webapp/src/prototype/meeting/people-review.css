@@ -1,0 +1,89 @@
+/* 花名册与复核页共用会议模块的字号、留白和控件。 */
+.mn-people-review {
+  padding: clamp(16px, 3vw, 32px);
+  max-width: 1100px;
+  font: 400 13px/1.6 var(--sans);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.mn-people-review h1 { margin: 0; font-size: 20px; font-weight: 600; }
+.mn-people-review header > p { margin: 5px 0 16px; color: var(--ink-2); }
+.mn-people-review a { color: #884326; text-underline-offset: 3px; }
+.mn-people-review :where(button, select, input:not([type=checkbox])) {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--ink-2);
+  font: 500 13px/1.4 var(--sans);
+}
+.mn-people-review :is(button, select, input[type=checkbox]) { cursor: pointer; }
+.mn-people-review :is(button, select):disabled { cursor: not-allowed; opacity: .55; }
+.mn-people-review button:hover:not(:disabled) { border-color: var(--ink-3); }
+.mn-people-review :is(button[aria-pressed=true], .mn-primary) { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.mn-people-review .mn-danger { color: #923517; border-color: var(--accent); }
+.mn-people-review input[type=checkbox] { accent-color: var(--ink); width: 16px; height: 16px; }
+.mn-people-review .mn-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mn-people-review header { margin-bottom: 16px; }
+.mn-people-review .mn-state {
+  margin: 0;
+  padding: 32px 12px;
+  text-align: center;
+  color: var(--ink-3);
+}
+.mn-people-review [role=alert] { color: #913c24; }
+.mn-people-review [role=alert] button { margin-left: 10px; }
+.mn-people-review .mn-notice {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; margin-bottom: 14px; padding: 6px 12px;
+  border-radius: 6px; color: var(--ink); background: var(--teal-soft);
+}
+.mn-people-review .mn-notice button { background: transparent; border: 0; }
+.mn-people-review .mn-quiet { color: var(--ink-3); font-size: 12px; }
+.mn-people-review .mn-suggestion { color: var(--ink-2); background: var(--teal-soft); margin-left: 6px; font-size: 12px; padding: 2px 5px; border-radius: 4px; }
+.mn-people-review .mn-person-chip { display: inline-flex; max-width: 100%; }
+.mn-people-review .mn-person-chip button:first-child { border-radius: 5px 0 0 5px; }
+.mn-people-review .mn-person-chip button:last-child { border-radius: 0 5px 5px 0; margin-left: -1px; }
+.mn-people-review .mn-person-search { flex: 1 1 100%; min-width: 0; }
+.mn-people-review .mn-person-search :is(input, button) { width: 100%; text-align: left; }
+.mn-people-review .mn-search-results { margin-top: 6px; display: grid; gap: 4px; }
+.mn-people-review .mn-selection { background: var(--teal-soft); border-radius: 6px; padding: 12px; margin: 12px 0; }
+.mn-people-review .mn-pager { justify-content: center; margin: 18px 0; }
+.mn-people-review .mn-roster-filter { display: grid; grid-template-columns: auto minmax(0, 270px) auto auto; gap: 8px; justify-content: start; }
+.mn-people-review .mn-roster-filter input { min-width: 0; }
+.mn-people-review .mn-roster-filter .mn-clear { grid-column: 4; }
+.mn-people-review table { width: 100%; border-collapse: collapse; text-align: left; }
+.mn-people-review :is(th, td) { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.mn-people-review th { font-size: 12px; color: var(--ink-3); font-weight: 500; }
+.mn-people-review .mn-review-actions { width: 270px; }
+.mn-people-review .mn-roster-table { overflow-x: auto; }
+.mn-people-review .mn-roster-table table { min-width: 730px; }
+.mn-people-review .mn-fold { padding: 0 4px; min-height: 28px; border: 0; background: transparent; }
+.mn-people-review .mn-roster-alias { display: inline-flex; align-items: center; gap: 4px; background: var(--teal-soft); border-radius: 5px; padding-left: 8px; }
+.mn-people-review .mn-roster-alias button { background: transparent; border: 0; padding-inline: 8px; }
+@media (max-width: 940px) {
+  .mn-people-review .mn-review-table :is(table, tbody, tr) { display: block; }
+  .mn-people-review .mn-review-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .mn-people-review .mn-review-table tr { padding: 12px 0; border-top: 1px solid var(--line); }
+  .mn-people-review .mn-review-table td {
+    display: grid; grid-template-columns: 72px minmax(0, 1fr);
+    align-items: baseline; gap: 10px; width: auto; padding: 5px 0; border: 0;
+  }
+  .mn-people-review .mn-review-table td::before { content: attr(data-label); font-size: 12px; color: var(--ink-3); }
+  .mn-people-review .mn-review-table td:empty { display: none; }
+  .mn-people-review .mn-review-table .mn-review-actions { display: block; margin-top: 6px; }
+  .mn-people-review .mn-review-table .mn-review-actions::before { display: none; }
+  .mn-people-review .mn-review-table .mn-review-actions:empty { display: none; }
+}
+@media (max-width: 767px) {
+  .mn-people-review :where(button, select, input:not([type=checkbox])) { min-height: 42px; padding-inline: 10px; }
+  .mn-people-review input:not([type=checkbox]) { font-size: 16px; }
+  .mn-people-review .mn-roster-filter { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .mn-people-review .mn-roster-filter .mn-clear { grid-column: 3; }
+}
+.mn-people-review .mn-roster-details { display: grid; gap: 12px; margin-top: 6px; padding: 14px; border-radius: 6px; background: var(--paper-2); }
+.mn-people-review .mn-roster-person { padding: 12px 0; border-top: 1px solid var(--line); }
+.mn-people-review [data-selected=true] { background: var(--teal-soft); }
+.mn-people-review .mn-roster-person a { margin-left: auto; }

@@ -1,3 +1,5 @@
+import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
+import { useLocation } from 'react-router-dom';
 // webapp/src/apps/knowledge/PivotMatrixPage.tsx
 // App 2 · 知识透视矩阵（ADR-006 A3.2）
 // - 维度任意选行列、一键互换、来源过滤、行列筛选、隐藏 0、排序、行列合计与总计
@@ -60,6 +62,7 @@ const MONTH_OPTIONS = [
 ];
 
 export function PivotMatrixPage() {
+  const location = useLocation();
   const { workspaceId } = useWorkspaceContext();
   const [params, setParams] = useSearchParams();
 
@@ -522,7 +525,7 @@ export function PivotMatrixPage() {
                                 <span style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 12, marginRight: 6 }}>
                                   {n.at ? n.at.slice(0, 10) : '无日期'} · {KIND_LABEL[n.kind] ?? n.kind}
                                 </span>
-                                <Link to={nodeLink(n.id, n.kind, scopeId)}>{n.title || '（无标题）'}</Link>
+                                <Link to={withKnowledgeReturn(nodeLink(n.id, n.kind, scopeId), location.pathname + location.search)}>{n.title || '（无标题）'}</Link>
                               </li>
                             ))}
                           </ul>

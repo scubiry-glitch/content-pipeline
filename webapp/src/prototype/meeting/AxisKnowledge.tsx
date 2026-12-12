@@ -3,10 +3,11 @@
 // 可复用判断 · 心智模型激活 · 证据层级 · 认知偏差探测 · 反事实
 
 import { useState, useEffect, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Avatar, Chip, MonoMeta, MockBadge } from './_atoms';
-import { DimShell, CalloutCard, RegenerateOverlay, useStickyTab, AxisLoadingSkeleton, useScopeUrlSync } from './_axisShared';
-import { MeetingPicker } from './_meetingPicker';
+import { DimShell, CalloutCard, RegenerateOverlay, useAxisTab, AxisLoadingSkeleton } from './_axisShared';
+import { ScopeMeeting, MeetingKnowledgeView, ScopeEvidence } from './ScopedMeetings';
+import { meetingDetailLink } from '../../shared/appLinks';
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
 import { P, MEETING } from './_fixtures';
 import { meetingNotesApi } from '../../api/meetingNotes';
@@ -106,6 +107,7 @@ function Judgments({ scopeId }: { scopeId: string }) {
   const forceMock = useForceMock();
   const [items, setItems] = useState<JudgmentRow[]>([]);
   const [isMock, setIsMock] = useState(() => forceMock);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(() => !forceMock);
   useEffect(() => {
     if (forceMock) { setItems(REUSABLE_JUDGMENTS); setIsMock(true); setLoading(false); return; }
@@ -118,8 +120,8 @@ function Judgments({ scopeId }: { scopeId: string }) {
         const mapped: JudgmentRow[] = list.map((j) => ({
           id: 'J-' + j.id.slice(0, 6).toUpperCase(),
           text: j.text,
-          abstractedFrom: j.abstracted_from_meeting_id?.slice(0, 12) ?? '',
-          generalityScore: Number(j.generality_score ?? 0.5),
+          abstractedFrom: j.abstracted_from_meeting_id ?? '',
+          generalityScore: j.generality_score == null ? null : Number(j.generality_score),
           reuseCount: Number(j.reuse_count ?? 0),
           linkedMeetings: (j.linked_meeting_ids ?? []).map((m) => m.slice(0, 12)),
           domain: j.domain ?? '—',
@@ -127,21 +129,23 @@ function Judgments({ scopeId }: { scopeId: string }) {
         }));
         setItems(mapped); setIsMock(false); setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId, forceMock]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>判断读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={4} />;
+  if (!items.length) return <p role="status" style={{ padding: 24 }}>暂无判断记录。</p>;
 
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px' }}>
-          可复用判断 · Reusable judgments
+          可复用判断
         </h3>
         {isMock && <MockBadge />}
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 22, maxWidth: 700 }}>
-        从具体讨论中抽离出的<b>脱离当前语境仍然成立</b>的通用结论。系统自动入知识库，并跟踪其在未来会议中的被引用次数。
+        查看从讨论中提炼的判断、来源会议及复用次数。
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {items.map(j => (
@@ -162,17 +166,17 @@ function Judgments({ scopeId }: { scopeId: string }) {
                 {j.text}
               </div>
               <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 10, display: 'flex', gap: 6, alignItems: 'baseline' }}>
-                <span style={{ color: 'var(--ink-4)' }}>提炼自</span>{j.abstractedFrom}
+                {isMock ? j.abstractedFrom : j.abstractedFrom && <Link style={{ color: 'var(--teal)' }} to={meetingDetailLink(j.abstractedFrom)}>来源会议</Link>}
               </div>
             </div>
             <div>
-              <MonoMeta style={{ fontSize: 9.5 }}>GENERALITY</MonoMeta>
+              <MonoMeta style={{ fontSize: 9.5 }}>通用性</MonoMeta>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
                 <div style={{ flex: 1, height: 4, background: 'var(--line-2)', borderRadius: 2 }}>
                   <div style={{ width: `${j.generalityScore * 100}%`, height: '100%', background: 'var(--accent)' }} />
                 </div>
                 <MonoMeta style={{ fontSize: 11, color: 'var(--ink)', fontWeight: 600 }}>
-                  {j.generalityScore.toFixed(2)}
+                  {j.generalityScore?.toFixed(2) ?? '—'}
                 </MonoMeta>
               </div>
               <div style={{ fontSize: 10.5, color: 'var(--ink-3)', marginTop: 10 }}>
@@ -442,7 +446,7 @@ function Counterfactuals() {
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px' }}>
-        反事实 / 未走的路 · Counterfactuals
+        反事实 · Counterfactuals
       </h3>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 22, maxWidth: 700 }}>
         本场<b>被否决的路径</b>会被持续追踪。每条反事实在未来某个检查点，都会被拉出来做"如果当时走了会怎样"的复盘。
@@ -487,198 +491,51 @@ function Counterfactuals() {
 
 // ── Main export ─────────────────────────────────────────────────────────────
 
-const AXIS_KNOWLEDGE_TABS = ['cognition', 'mental_models', 'evidence', 'counterfactuals', 'consensus', 'concept', 'lineage', 'external'] as const;
 
 export function AxisKnowledge() {
   // R4 · tab id 重组：默认 → 'cognition' (原 judgments tab 升级为合并段)
-  const [stickyTab, setStickyTab] = useStickyTab('axis.knowledge.tab', 'cognition', AXIS_KNOWLEDGE_TABS);
   const [regenOpen, setRegenOpen] = useState(false);
-  const [searchParams, setSearchParams] = useSearchParams();
   const scope = useMeetingScope();
   const forceMock = useForceMock();
 
-  // F10 · 支持 URL ?scopeId=<uuid> [&scopeKind=project|client|topic|library|meeting]
-  // 直链场景：调试 / 分享某项目的视图，无需先点 ScopePill
-  // 优先级：URL > useMeetingScope().effectiveScopeId
-  const scopeIdFromUrl = searchParams.get('scopeId');
-  const scopeKindFromUrl = searchParams.get('scopeKind');
-  const version = searchParams.get('version') ?? undefined;
-  const scopeId = scopeIdFromUrl ?? scope.effectiveScopeId;
-  // scopeKind 默认 project；library 时 listScopeMeetings 不适用，由 auto-pick 兜底
-  const scopeKind = scopeKindFromUrl ?? (scopeIdFromUrl ? 'project' : scope.kindId === 'all' ? 'project' : scope.kindId);
+  const scopeId = scope.effectiveScopeId;
 
-  // 双向同步 scopeId ↔ URL
-  useScopeUrlSync(setSearchParams, scopeIdFromUrl ?? undefined);
-
-  // tab：URL ?tab 优先，写回时同步 URL（replace 不进历史）
-  const urlTab = searchParams.get('tab');
-  const tab = (urlTab && (AXIS_KNOWLEDGE_TABS as readonly string[]).includes(urlTab)) ? urlTab : stickyTab;
-  const setTab = (next: string) => {
-    setStickyTab(next);
-    setSearchParams((p) => { const n = new URLSearchParams(p); n.set('tab', next); return n; }, { replace: true });
-  };
-
-  // F7 → F9.1 · 智能 auto-pick：listScopeMeetings 后预拉 axes，选第一个 mental_models /
-  // cognitive_biases / counterfactuals 任一非空的会议；都为空则用第一个（兜底）。
-  // 之前按 created_at 顺序硬选，常落到刚建的"空会议"上 → tab 永远空。
-  const [autoMeetingId, setAutoMeetingId] = useState<string | null>(null);
-  useEffect(() => {
-    if (forceMock || searchParams.get('meetingId') || !UUID_RE.test(scopeId)) { setAutoMeetingId(null); return; }
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await meetingNotesApi.listScopeMeetings(scopeId);
-        const ids: string[] = list?.meetingIds ?? [];
-        if (ids.length === 0) return;
-        // 并行拉每场 axes，找第一个 knowledge 三个 list-output subDim 任一非空的
-        const axesArr = await Promise.all(ids.map((id) => meetingNotesApi.getMeetingAxes(id).catch(() => null)));
-        let chosen = ids[0];
-        for (let i = 0; i < ids.length; i++) {
-          const k = axesArr[i]?.knowledge;
-          if (!k) continue;
-          const hasContent = (k.mental_models?.length ?? 0) > 0
-            || (k.cognitive_biases?.length ?? 0) > 0
-            || (k.counterfactuals?.length ?? 0) > 0
-            || (k.judgments?.length ?? 0) > 0;
-          if (hasContent) { chosen = ids[i]; break; }
-        }
-        if (!cancelled) setAutoMeetingId(chosen);
-      } catch { /* ignore */ }
-    })();
-    return () => { cancelled = true; };
-  }, [searchParams, scopeId, forceMock]);
-  const meetingId = searchParams.get('meetingId') ?? autoMeetingId ?? MEETING.id;
-
-  // 一次性拉 getMeetingAxes，让 5 个 tab 读取真实 mn_* 数据（之前 mental_models /
-  // evidence / counterfactuals 都查错表或纯 mock）
-  const [knowledgeData, setKnowledgeData] = useState<any>(null);
-  const [isMock, setIsMock] = useState(() => forceMock);
-  useEffect(() => {
-    if (forceMock) { setKnowledgeData(null); setIsMock(true); return; }
-    if (!UUID_RE.test(meetingId)) { setKnowledgeData(null); setIsMock(false); return; }
-    setIsMock(false);
-    let cancelled = false;
-    meetingNotesApi.getMeetingAxes(meetingId)
-      .then((r) => {
-        if (cancelled) return;
-        setKnowledgeData(r?.knowledge ?? null);
-        setIsMock(false);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [meetingId, forceMock]);
-
-  // F7.1 · evidence_grades 跨 scope 聚合：单 meeting 经常 0/0/0/0（如 db866879
-  // 没跑 evidence_grading），需要把 scope 下三场会议的 dist_a/b/c/d 加总，重新
-  // 计算 weighted_score = (4A+3B+2C+1D)/total，才能反映项目级证据分布
-  const [aggregatedEvidence, setAggregatedEvidence] = useState<{
-    dist_a: number; dist_b: number; dist_c: number; dist_d: number; weighted_score: number;
-  } | null>(null);
-  useEffect(() => {
-    if (forceMock || !UUID_RE.test(scopeId)) { setAggregatedEvidence(null); return; }
-    let cancelled = false;
-    (async () => {
-      try {
-        const meetings = await meetingNotesApi.listScopeMeetings(scopeId);
-        const ids = meetings?.meetingIds ?? [];
-        if (ids.length === 0) return;
-        const axesList = await Promise.all(ids.map((mid) => meetingNotesApi.getMeetingAxes(mid).catch(() => null)));
-        let A = 0, B = 0, C = 0, D = 0;
-        for (const a of axesList) {
-          const eg = a?.knowledge?.evidence_grades;
-          if (!eg) continue;
-          A += Number(eg.dist_a ?? 0);
-          B += Number(eg.dist_b ?? 0);
-          C += Number(eg.dist_c ?? 0);
-          D += Number(eg.dist_d ?? 0);
-        }
-        const total = A + B + C + D;
-        const weighted = total === 0 ? 0 : Math.round((4 * A + 3 * B + 2 * C + 1 * D) / total * 100) / 100;
-        if (cancelled) return;
-        setAggregatedEvidence({ dist_a: A, dist_b: B, dist_c: C, dist_d: D, weighted_score: weighted });
-      } catch { /* ignore */ }
-    })();
-    return () => { cancelled = true; };
-  }, [scopeId, forceMock]);
-
-  // R4 · 改动三：10 → 8 tabs。
-  //   - cognition: 合并 reusable_judgments + 新认知摘要
-  //   - mental_models: 合并 mental_models 激活 + model_hitrate 命中率
-  //   - 移除 biases 独立 tab（cognitive_biases 数据 + sub_dim 后端保留，UI 转到 /meeting/axes/people 的盲区档案）
-  //   - 议题谱系与健康: lineage + rehash 占位
-  //   - 概念辨析: 升级标签（原 concept_drift）
-  // 后端 mn_runs / AXIS_SUBDIMS 完全不动，老 sub_dim 'cognitive_biases' 等仍可执行
   const tabs = [
     { id: 'cognition',       label: '认知沉淀',       sub: '可复用判断 + 本场新认知',          icon: 'book' as const },
-    { id: 'mental_models',   label: '心智模型',       sub: '激活 + 6 个月命中率',              icon: 'compass' as const },
+    { id: 'mental_models',   label: '心智模型',       sub: '查看本场用到的模型',              icon: 'compass' as const },
     { id: 'evidence',        label: '证据层级',       sub: 'A/B/C/D 分级统计',                icon: 'layers' as const },
-    { id: 'counterfactuals', label: '反事实 / 未走的路', sub: '被否决的路径持续追踪',         icon: 'git' as const },
+    { id: 'counterfactuals', label: '反事实', sub: '被否决的路径持续追踪',         icon: 'git' as const },
     { id: 'consensus',       label: '共识与分歧',     sub: '一个 topic 的多场表态',            icon: 'layers' as const },
     { id: 'concept',         label: '概念辨析',       sub: '同词不同义诊断',                   icon: 'wand' as const },
-    { id: 'lineage',         label: '议题谱系与健康', sub: '出生 / 健康 / 濒危 + rehash 指数', icon: 'git' as const },
+    { id: 'lineage',         label: '议题谱系', sub: '查看议题状态和变化', icon: 'git' as const },
     { id: 'external',        label: '外脑批注',       sub: '引用源 + 事后准确度',              icon: 'book' as const },
   ];
+  const [tab, setTab] = useAxisTab(tabs);
   return (
     <>
-      <DimShell axis="知识" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={isMock} version={version}>
-        {/* MeetingPicker 只对消费 meetingId 的 tab 有意义。
-            混合 tab（cognition/mental_models/evidence）有 meeting 级子组件 → 保留。
-            纯 scope tab（consensus/concept/lineage/external）按 scope 聚合 → 隐藏，避免误导。 */}
-        {(tab === 'cognition' || tab === 'mental_models' || tab === 'evidence' || tab === 'counterfactuals') && (
-          <MeetingPicker
-            scopeId={scopeId}
-            autoMeetingId={autoMeetingId}
-            scopeKind={scopeKind}
-            scopeOverridden={!!scopeIdFromUrl}
-          />
+      <DimShell axis="知识" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={forceMock}>
+        {tab === 'cognition' && <Judgments scopeId={scopeId} />}
+        {['cognition', 'mental_models', 'counterfactuals'].includes(tab) && (
+          <ScopeMeeting scopeId={scopeId}>{id => tab === 'cognition'
+            ? <NewCognitionSummary meetingId={id} />
+            : <MeetingKnowledgeView id={id}>{data => tab === 'mental_models'
+              ? <MentalModelsLive data={data.mental_models} fallback={<MentalModels scopeId={scopeId} />} />
+              : <CounterfactualsLive data={data.counterfactuals} fallback={<Counterfactuals />} />}
+            </MeetingKnowledgeView>}
+          </ScopeMeeting>
         )}
-        {/* R4 · 改动三：tabs 重组 + 合并段
-            - cognition = Judgments（沉淀） + 简短提示"新认知摘要"
-            - mental_models tab = MentalModelsLive (激活) 上方 + model_hitrate 占位下方
-            - 议题谱系与健康 = topic_lineage 占位 + rehash 占位 */}
-        {tab === 'cognition' && (
-          <>
-            <Judgments scopeId={scopeId} />
-            <NewCognitionSummary meetingId={meetingId} />
-          </>
+        {tab === 'mental_models' && !forceMock && (
+          <div style={{ padding: '0 24px 24px' }}>
+            <Link style={{ color: 'var(--teal)', fontSize: 13 }} to={'/meeting/longitudinal?tab=hitrate&scopeId=' + encodeURIComponent(scopeId)}>查看当前范围的模型命中率 →</Link>
+          </div>
         )}
-        {tab === 'mental_models' && (
-          <>
-            <MentalModelsLive data={knowledgeData?.mental_models} fallback={<MentalModels scopeId={scopeId} />} />
-            <div style={{ padding: '0 32px 28px' }}>
-              <div style={{
-                background: 'var(--paper-2)', border: '1px dashed var(--line-2)',
-                borderRadius: 6, padding: '14px 18px', fontSize: 12, color: 'var(--ink-3)',
-              }}>
-                <strong style={{ color: 'var(--ink-2)' }}>6 个月命中率校准</strong>{' '}
-                <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5 }}>
-                  · 来源 mn_model_hitrates · 跑生成中心 → knowledge/model_hitrate 后填充
-                </span>
-              </div>
-            </div>
-          </>
-        )}
-        {tab === 'evidence'        && <EvidenceLive data={aggregatedEvidence ?? knowledgeData?.evidence_grades} fallback={<Evidence />} scopeAggregated={!!aggregatedEvidence} />}
-        {tab === 'counterfactuals' && <CounterfactualsLive data={knowledgeData?.counterfactuals} fallback={<Counterfactuals />} />}
-        {tab === 'consensus'       && <ConsensusTracksTab scopeId={scopeId} hint="跑生成中心 → knowledge/consensus_track 后写入 mn_consensus_tracks" />}
-        {tab === 'concept'         && <ConceptDriftsTab scopeId={scopeId} hint="跑生成中心 → knowledge/concept_drift 后写入 mn_concept_drifts" />}
-        {tab === 'lineage'         && (
-          <>
-            <TopicLineageTab scopeId={scopeId} hint="跑生成中心 → knowledge/topic_lineage 后写入 mn_topic_lineage" />
-            <div style={{ padding: '0 32px 28px' }}>
-              <div style={{
-                background: 'var(--paper-2)', border: '1px dashed var(--line-2)',
-                borderRadius: 6, padding: '14px 18px', fontSize: 12, color: 'var(--ink-3)',
-              }}>
-                <strong style={{ color: 'var(--ink-2)' }}>rehash 指数</strong>{' '}
-                <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5 }}>
-                  · 待接入 ceo rehash 计算；v1 占位
-                </span>
-              </div>
-            </div>
-          </>
-        )}
-        {tab === 'external'        && <ExternalExpertsTab scopeId={scopeId} hint="跑生成中心 → knowledge/external_experts 后写入 mn_external_experts" />}
+        {tab === 'evidence' && <ScopeEvidence scopeId={scopeId}>
+          {data => <EvidenceLive data={data} fallback={<Evidence />} scopeAggregated />}
+        </ScopeEvidence>}
+        {tab === 'consensus'       && <ConsensusTracksTab scopeId={scopeId} />}
+        {tab === 'concept'         && <ConceptDriftsTab scopeId={scopeId} />}
+        {tab === 'lineage' && <TopicLineageTab scopeId={scopeId} />}
+        {tab === 'external'        && <ExternalExpertsTab scopeId={scopeId} />}
       </DimShell>
       <RegenerateOverlay open={regenOpen} onClose={() => setRegenOpen(false)}>
         <AxisRegeneratePanel initialAxis="knowledge" currentTab={tab} onClose={() => setRegenOpen(false)} />
@@ -695,7 +552,7 @@ function MentalModelsLive({ data, fallback }: { data: any[] | undefined; fallbac
   const forceMock = useForceMock();
   if (!data || data.length === 0) {
     if (forceMock) return <>{fallback}</>;
-    return <PendingSubdimTab title="心智模型激活" subDim="mental_models" hint="该 scope 还没有 mental_models 数据;在生成中心跑 knowledge/mental_models 后展示" />;
+    return <PendingSubdimTab title="心智模型激活" />;
   }
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
@@ -705,7 +562,7 @@ function MentalModelsLive({ data, fallback }: { data: any[] | undefined; fallbac
         </h3>
       </div>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 18 }}>
-        来自 mn_mental_model_invocations · 该会议被激活的心智模型 + LLM 判断
+        本场会议中识别的心智模型及其依据
       </div>
       {data.map((m: any, i: number) => (
         <div key={m.id ?? i} style={{
@@ -733,7 +590,7 @@ function BiasesLive({ data, fallback }: { data: any[] | undefined; fallback: Rea
   const forceMock = useForceMock();
   if (!data || data.length === 0) {
     if (forceMock) return <>{fallback}</>;
-    return <PendingSubdimTab title="认知偏差" subDim="cognitive_biases" hint="该 scope 还没有 cognitive_biases 数据;在生成中心跑 knowledge/cognitive_biases 后展示" />;
+    return <PendingSubdimTab title="认知偏差" />;
   }
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
@@ -770,15 +627,15 @@ function CounterfactualsLive({ data, fallback }: { data: any[] | undefined; fall
   const forceMock = useForceMock();
   if (!data || data.length === 0) {
     if (forceMock) return <>{fallback}</>;
-    return <PendingSubdimTab title="反事实 / 未走的路" subDim="counterfactuals" hint="该 scope 还没有 counterfactuals 数据;在生成中心跑 knowledge/counterfactuals 后展示" />;
+    return <PendingSubdimTab title="反事实" />;
   }
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px' }}>
-        反事实 / 未走的路 · {data.length} 条
+        反事实 · {data.length} 条
       </h3>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 18 }}>
-        来自 mn_counterfactuals · 此会议明确否决或未选的路径，用于事后回看
+        查看本场会议中明确否决或未选择的路径。
       </div>
       {data.map((c: any, i: number) => (
         <div key={c.id ?? i} style={{
@@ -809,7 +666,7 @@ function EvidenceLive({ data, fallback, scopeAggregated }: { data: { dist_a: num
   const total = data ? (data.dist_a ?? 0) + (data.dist_b ?? 0) + (data.dist_c ?? 0) + (data.dist_d ?? 0) : 0;
   if (!data || total === 0) {
     if (forceMock) return <>{fallback}</>;
-    return <PendingSubdimTab title="证据层级" subDim="evidence_grades" hint="该 scope 还没有 evidence_grades 数据;在生成中心跑 knowledge/evidence_grades 后展示" />;
+    return <PendingSubdimTab title="证据层级" />;
   }
   const grades = [
     { k: 'A', n: data.dist_a, label: '硬数据', color: 'oklch(0.7 0.14 145)' },
@@ -824,8 +681,8 @@ function EvidenceLive({ data, fallback, scopeAggregated }: { data: { dist_a: num
       </h3>
       <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 18 }}>
         {scopeAggregated
-          ? '来自 mn_evidence_grades 跨 scope 聚合 · A=4 / B=3 / C=2 / D=1 加权均值'
-          : '来自 mn_evidence_grades 单 meeting · A=4 / B=3 / C=2 / D=1 加权均值'}
+          ? '当前范围内全部会议 · A=4 / B=3 / C=2 / D=1 加权均值'
+          : '本场会议 · A=4 / B=3 / C=2 / D=1 加权均值'}
       </div>
       <div style={{
         display: 'grid',
@@ -851,34 +708,8 @@ function EvidenceLive({ data, fallback, scopeAggregated }: { data: { dist_a: num
   );
 }
 
-// R3-A · 知识轴扩展 5 子维度的统一占位 tab。
-// computer 已就位（lite 派生：从 mn_mental_model_invocations / mn_judgments /
-// mn_open_questions / mn_silence_signals 推导），第一版用统一空态卡片，hint
-// 引导用户跑生成中心补齐。质量v2 Phase 2 后，4 个 tab 已接 live API（数据为空时
-// 仍走该占位组件）。
-function PendingSubdimTab({ title, subDim, hint }: { title: string; subDim: string; hint: string }) {
-  const isMobile = useIsMobile();
-  return (
-    <div style={{ padding: isMobile ? '14px 14px' : '28px 32px' }}>
-      <div style={{ fontFamily: 'var(--serif)', fontSize: 22, fontWeight: 600, color: 'var(--ink)', marginBottom: 6 }}>
-        {title}
-      </div>
-      <div style={{ fontSize: 12, color: 'var(--ink-3)', fontFamily: 'var(--mono)', marginBottom: 18 }}>
-        knowledge / {subDim}  ·  R3-A 新增子维度
-      </div>
-      <div style={{
-        background: 'var(--paper-2)', border: '1px dashed var(--line-2)',
-        borderRadius: 8, padding: '40px 28px', textAlign: 'center',
-      }}>
-        <div style={{ fontSize: 14, color: 'var(--ink-2)', marginBottom: 10, fontFamily: 'var(--serif)' }}>
-          数据待生成
-        </div>
-        <div style={{ fontSize: 12, color: 'var(--ink-3)', fontFamily: 'var(--mono)', lineHeight: 1.6 }}>
-          {hint}
-        </div>
-      </div>
-    </div>
-  );
+function PendingSubdimTab({ title }: { title: string }) {
+  return <p role="status" style={{ padding: '18px 24px', color: 'var(--ink-2)' }}>暂无{title}记录。</p>;
 }
 
 // 质量v2 Phase 4 · 本场新认知摘要 —— 取该 meeting 的 judgments 高 generality 子集
@@ -887,6 +718,7 @@ function NewCognitionSummary({ meetingId }: { meetingId: string }) {
   const isMobile = useIsMobile();
   const forceMock = useForceMock();
   const [items, setItems] = useState<Array<{ id: string; text: string; domain: string; generality_score: number; reuse_count: number }>>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (forceMock || !UUID_RE.test(meetingId)) { setItems([]); setLoading(false); return; }
@@ -913,10 +745,11 @@ function NewCognitionSummary({ meetingId }: { meetingId: string }) {
         setItems(top);
         setLoading(false);
       })
-      .catch(() => { if (!cancelled) { setItems([]); setLoading(false); } });
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [meetingId, forceMock]);
 
+  if (failed) return <p role="alert" style={{ padding: 24 }}>本场判断读取失败。</p>;
   return (
     <div style={{ padding: isMobile ? '0 14px 24px' : '0 32px 28px' }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 12 }}>
@@ -924,7 +757,7 @@ function NewCognitionSummary({ meetingId }: { meetingId: string }) {
           本场新认知摘要
         </h4>
         <span style={{ fontSize: 11, color: 'var(--ink-4)', fontFamily: 'var(--mono)' }}>
-          ≥0.7 generality_score 子集 · 取本场最具复用性的 1-3 条
+          按通用性展示，最多 3 条
         </span>
       </div>
       {loading ? (
@@ -934,7 +767,7 @@ function NewCognitionSummary({ meetingId }: { meetingId: string }) {
           background: 'var(--paper-2)', border: '1px dashed var(--line-2)',
           borderRadius: 6, padding: '14px 18px', fontSize: 12, color: 'var(--ink-3)',
         }}>
-          本场尚未提炼出可复用新认知 · 跑生成中心 → knowledge/reusable_judgments 后回看
+          本场尚未提炼出可复用的新认知。
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -954,7 +787,7 @@ function NewCognitionSummary({ meetingId }: { meetingId: string }) {
                 </div>
               </div>
               <div style={{ minWidth: 90, textAlign: 'right' }}>
-                <MonoMeta style={{ fontSize: 9.5 }}>GENERALITY</MonoMeta>
+                <MonoMeta style={{ fontSize: 9.5 }}>通用性</MonoMeta>
                 <div style={{ fontFamily: 'var(--mono)', fontSize: 13, fontWeight: 600, color: 'var(--ink)', marginTop: 2 }}>
                   {j.generality_score.toFixed(2)}
                 </div>
@@ -982,10 +815,11 @@ const LIVE_CARD: React.CSSProperties = {
   boxSizing: 'border-box', maxWidth: '100%', overflow: 'hidden',
 };
 
-function ConsensusTracksTab({ scopeId, hint }: { scopeId: string; hint: string }) {
+function ConsensusTracksTab({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
   type Row = Awaited<ReturnType<typeof meetingNotesApi.listScopeConsensusTracks>>['items'][number];
   const [items, setItems] = useState<Row[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!scopeId) { setLoading(false); return; }
@@ -993,15 +827,16 @@ function ConsensusTracksTab({ scopeId, hint }: { scopeId: string; hint: string }
     let cancelled = false;
     meetingNotesApi.listScopeConsensusTracks(scopeId)
       .then((r) => { if (!cancelled) { setItems(r?.items ?? []); setLoading(false); } })
-      .catch(() => { if (!cancelled) setLoading(false); });
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>共识与分歧读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={4} />;
-  if (items.length === 0) return <PendingSubdimTab title="共识 / 分歧轨迹" subDim="consensus_track" hint={hint} />;
+  if (items.length === 0) return <PendingSubdimTab title="共识 / 分歧轨迹" />;
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <div style={LIVE_TAB_HEADER}>共识 / 分歧轨迹</div>
-      <div style={LIVE_TAB_SUB}>knowledge / consensus_track  ·  共 {items.length} 条</div>
+      <div style={LIVE_TAB_SUB}>共 {items.length} 条</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {items.map((it) => (
           <div key={it.id} style={LIVE_CARD}>
@@ -1017,10 +852,11 @@ function ConsensusTracksTab({ scopeId, hint }: { scopeId: string; hint: string }
   );
 }
 
-function ConceptDriftsTab({ scopeId, hint }: { scopeId: string; hint: string }) {
+function ConceptDriftsTab({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
   type Row = Awaited<ReturnType<typeof meetingNotesApi.listScopeConceptDrifts>>['items'][number];
   const [items, setItems] = useState<Row[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!scopeId) { setLoading(false); return; }
@@ -1028,15 +864,16 @@ function ConceptDriftsTab({ scopeId, hint }: { scopeId: string; hint: string }) 
     let cancelled = false;
     meetingNotesApi.listScopeConceptDrifts(scopeId)
       .then((r) => { if (!cancelled) { setItems(r?.items ?? []); setLoading(false); } })
-      .catch(() => { if (!cancelled) setLoading(false); });
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>概念辨析读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={4} />;
-  if (items.length === 0) return <PendingSubdimTab title="概念辨析" subDim="concept_drift" hint={hint} />;
+  if (items.length === 0) return <PendingSubdimTab title="概念辨析" />;
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <div style={LIVE_TAB_HEADER}>概念辨析 · 漂移候选</div>
-      <div style={LIVE_TAB_SUB}>knowledge / concept_drift  ·  共 {items.length} 条</div>
+      <div style={LIVE_TAB_SUB}>共 {items.length} 条</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: '100%', overflow: 'hidden' }}>
         {items.map((it) => {
           const defs = Array.isArray(it.definition_at_meeting) ? it.definition_at_meeting as Array<{
@@ -1086,10 +923,11 @@ function ConceptDriftsTab({ scopeId, hint }: { scopeId: string; hint: string }) 
   );
 }
 
-function TopicLineageTab({ scopeId, hint }: { scopeId: string; hint: string }) {
+function TopicLineageTab({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
   type Row = Awaited<ReturnType<typeof meetingNotesApi.listScopeTopicLineage>>['items'][number];
   const [items, setItems] = useState<Row[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!scopeId) { setLoading(false); return; }
@@ -1097,16 +935,17 @@ function TopicLineageTab({ scopeId, hint }: { scopeId: string; hint: string }) {
     let cancelled = false;
     meetingNotesApi.listScopeTopicLineage(scopeId)
       .then((r) => { if (!cancelled) { setItems(r?.items ?? []); setLoading(false); } })
-      .catch(() => { if (!cancelled) setLoading(false); });
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>议题谱系读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={4} />;
-  if (items.length === 0) return <PendingSubdimTab title="议题谱系与健康" subDim="topic_lineage" hint={hint} />;
+  if (items.length === 0) return <PendingSubdimTab title="议题谱系与健康" />;
   const colorMap: Record<string, string> = { alive: '#15803d', endangered: '#d97706', dead: '#9ca3af' };
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <div style={LIVE_TAB_HEADER}>议题谱系与健康</div>
-      <div style={LIVE_TAB_SUB}>knowledge / topic_lineage  ·  共 {items.length} 条</div>
+      <div style={LIVE_TAB_SUB}>共 {items.length} 条</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {items.slice(0, 100).map((it) => (
           <div key={it.id} style={LIVE_CARD}>
@@ -1126,10 +965,11 @@ function TopicLineageTab({ scopeId, hint }: { scopeId: string; hint: string }) {
   );
 }
 
-function ExternalExpertsTab({ scopeId, hint }: { scopeId: string; hint: string }) {
+function ExternalExpertsTab({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
   type Row = Awaited<ReturnType<typeof meetingNotesApi.listScopeExternalExperts>>['items'][number];
   const [items, setItems] = useState<Row[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!scopeId) { setLoading(false); return; }
@@ -1137,15 +977,16 @@ function ExternalExpertsTab({ scopeId, hint }: { scopeId: string; hint: string }
     let cancelled = false;
     meetingNotesApi.listScopeExternalExperts(scopeId)
       .then((r) => { if (!cancelled) { setItems(r?.items ?? []); setLoading(false); } })
-      .catch(() => { if (!cancelled) setLoading(false); });
+      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
     return () => { cancelled = true; };
   }, [scopeId]);
+  if (failed) return <p role="alert" style={{ padding: 24 }}>外脑批注读取失败。</p>;
   if (loading) return <AxisLoadingSkeleton rows={4} />;
-  if (items.length === 0) return <PendingSubdimTab title="外脑批注" subDim="external_experts" hint={hint} />;
+  if (items.length === 0) return <PendingSubdimTab title="外脑批注" />;
   return (
     <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
       <div style={LIVE_TAB_HEADER}>外脑批注</div>
-      <div style={LIVE_TAB_SUB}>knowledge / external_experts  ·  共 {items.length} 位</div>
+      <div style={LIVE_TAB_SUB}>共 {items.length} 位</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {items.map((it) => (
           <div key={it.id} style={LIVE_CARD}>

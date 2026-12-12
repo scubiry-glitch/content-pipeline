@@ -33,7 +33,7 @@ export function ContentLibrary() {
     { number: '⑧', name: '事实保鲜度', phase: '研究', status: 'live', endpoint: '/freshness/stale', page: '/content-library/freshness', count: null },
     { number: '⑨', name: '知识卡片', phase: '研究', status: 'live', endpoint: '/cards', page: '/content-library/cards', count: null },
     { number: '⑩', name: '有价值的认知', phase: '写作', status: 'live', endpoint: '/synthesize', page: '/content-library/synthesis', count: null },
-    { number: '⑪', name: '素材组合推荐', phase: '写作', status: 'live', endpoint: '/recommendations', page: '/content-library/cards', count: null },
+    { number: '⑪', name: '素材组合推荐', phase: '写作', status: 'live', endpoint: '/recommendations', page: '/content-library/materials', count: null },
     { number: '⑫', name: '专家共识图', phase: '写作', status: 'live', endpoint: '/consensus', page: '/content-library/consensus', count: null },
     { number: '⑬', name: '争议话题', phase: '审核', status: 'live', endpoint: '/contradictions', page: '/content-library/contradictions', count: null },
     { number: '⑭', name: '观点演化', phase: '审核', status: 'live', endpoint: '/beliefs', page: '/content-library/beliefs', count: null },
