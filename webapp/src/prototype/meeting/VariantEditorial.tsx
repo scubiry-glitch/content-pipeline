@@ -7,7 +7,7 @@ import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meet
 import { TopicBriefsView } from '../../apps/meeting/topics/TopicBriefsView';
 import { MEETING, EXPERTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
-import { Icon, Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, momentToText } from './_atoms';
+import { Icon, Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, MobileSubTabs, momentToText } from './_atoms';
 import { useForceMock } from './_mockToggle';
 import { makeLaneResolver, makeMeetingParticipantLookup } from './_participantRefs';
 import { partitionConsensus, type ResolvePositionOwner } from './_consensusAttribution';
@@ -714,32 +714,15 @@ export function VariantEditorial() {
       <aside style={{
         width: isMobile ? '100%' : 260,
         flexShrink: 0,
-        padding: isMobile ? '8px 12px 6px' : '32px 24px 24px 32px',
+        padding: isMobile ? 0 : '32px 24px 24px 32px',
         borderRight: isMobile ? 'none' : '1px solid var(--line-2)',
-        borderBottom: isMobile ? '1px solid var(--line-2)' : 'none',
+        borderBottom: 'none',
         display: 'flex', flexDirection: 'column', gap: isMobile ? 12 : 28,
         overflowY: isMobile ? 'visible' : 'auto',
       }}>
-        {/* Mobile: horizontal section nav pills */}
+        {/* Mobile: 与 B/C 共用的下划线二级 tab */}
         {isMobile ? (
-          <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-            <nav style={{ display: 'flex', gap: 4, paddingBottom: 2, width: 'max-content' }}>
-              {navItems.map((n) => {
-                const active = n.id === dim;
-                return (
-                  <button key={n.id} onClick={() => setDim(n.id)} style={{
-                    padding: '5px 10px', borderRadius: 99, border: 0, cursor: 'pointer',
-                    background: active ? 'var(--ink)' : 'var(--paper-2)',
-                    color: active ? 'var(--paper)' : 'var(--ink-2)',
-                    fontFamily: 'var(--sans)', fontSize: 12, fontWeight: active ? 600 : 450,
-                    whiteSpace: 'nowrap',
-                  }}>
-                    {n.label}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
+          <MobileSubTabs items={navItems} value={dim} onChange={setDim} />
         ) : (
           <>
             <div>

@@ -6,7 +6,7 @@ import { useParams } from 'react-router-dom';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { MEETING, EXPERTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
-import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge, momentToText, momentSpeaker, momentBody } from './_atoms';
+import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge, MobileSubTabs, momentToText, momentSpeaker, momentBody } from './_atoms';
 import { CrossAxisLinkInline } from './_axisShared';
 import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments } from './_apiAdapters';
@@ -792,16 +792,32 @@ export function VariantWorkbench() {
     );
   }
 
+  const askButton = !shellDetail?.shared ? (
+    <button
+      type="button"
+      onClick={() => openChatDrawer(null)}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 6, padding: isMobile ? '3px 9px' : '5px 10px',
+        border: '1px solid var(--accent)', background: 'var(--accent-soft)',
+        color: 'oklch(0.32 0.1 40)', fontSize: 12, borderRadius: 5, cursor: 'pointer',
+        fontFamily: 'var(--sans)', fontWeight: 600, flexShrink: 0,
+      }}
+      title="基于会议上下文向 Claude 或专家追问"
+    >
+      💬 {isMobile ? '追问' : '追问此会'}
+    </button>
+  ) : null;
+
   return (
     <div style={{
       width: '100%', height: '100%', background: 'var(--paper-2)',
       display: 'grid',
-      gridTemplateRows: isMobile ? '44px 36px 1fr' : '44px 1fr',
+      gridTemplateRows: isMobile ? 'auto 1fr' : '44px 1fr',
       color: 'var(--ink)',
       fontFamily: 'var(--sans)', fontSize: 13, overflow: 'hidden',
     }}>
-      {/* ── Top bar ── */}
-      <header className={isMobile ? 'mp-scroll-h' : undefined} style={{
+      {/* ── Top bar（桌面）；手机端只保留与 A/C 一致的二级 tab ── */}
+      {!isMobile && <header style={{
         display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 14, padding: isMobile ? '0 12px' : '0 16px',
         borderBottom: '1px solid var(--line)', background: 'var(--paper)',
         ...(isMobile ? { overflowX: 'auto' as const, WebkitOverflowScrolling: 'touch' as const } : {}),
@@ -833,49 +849,24 @@ export function VariantWorkbench() {
             <Chip tone="accent">3 experts active</Chip>
             <div style={{ width: 1, height: 22, background: 'var(--line)' }} />
           </>}
-          {!shellDetail?.shared && <button
-            type="button"
-            onClick={() => openChatDrawer(null)}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 6, padding: '5px 10px',
-              border: '1px solid var(--accent)', background: 'var(--accent-soft)',
-              color: 'oklch(0.32 0.1 40)', fontSize: 12, borderRadius: 5, cursor: 'pointer',
-              fontFamily: 'var(--sans)', fontWeight: 600, flexShrink: 0,
-            }}
-            title="基于会议上下文向 Claude 或专家追问"
-          >
-            💬 {isMobile ? '追问' : '追问此会'}
-          </button>}
+          {askButton}
           {!isMobile && <TopBtn icon="search">搜索</TopBtn>}
           {!isMobile && <TopBtn icon="upload">导出</TopBtn>}
         </div>
-      </header>
+      </header>}
 
-      {/* ── Mobile-only segmented switcher：左 / 中 / 右 三栏切换 ── */}
+      {/* ── Mobile：左 / 中 / 右 三栏切换（共用二级 tab 样式） ── */}
       {isMobile && (
-        <div style={{
-          display: 'flex', alignItems: 'stretch', gap: 0,
-          borderBottom: '1px solid var(--line)', background: 'var(--paper-2)',
-          padding: '0 12px',
-        }}>
-          {([
-            { id: 'left',   label: '维度' },
+        <MobileSubTabs
+          items={[
+            { id: 'left', label: '维度' },
             { id: 'center', label: activeDim.label },
-            { id: 'right',  label: '锚点' },
-          ] as const).map((p) => {
-            const active = mobilePane === p.id;
-            return (
-              <button key={p.id} onClick={() => setMobilePane(p.id)} style={{
-                flex: 1, minWidth: 0, padding: '0 6px', border: 0, background: 'transparent',
-                color: active ? 'var(--ink)' : 'var(--ink-3)',
-                fontWeight: active ? 600 : 450,
-                fontSize: 12.5, cursor: 'pointer',
-                borderBottom: active ? '2px solid var(--ink)' : '2px solid transparent',
-                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-              }}>{p.label}</button>
-            );
-          })}
-        </div>
+            { id: 'right', label: '锚点' },
+          ] as const}
+          value={mobilePane}
+          onChange={setMobilePane}
+          trailing={askButton}
+        />
       )}
 
       {/* ── Main grid: 桌面三栏并排，mobile 单栏切换 ── */}

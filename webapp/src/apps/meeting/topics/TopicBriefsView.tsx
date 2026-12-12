@@ -130,16 +130,31 @@ export function TopicBriefsView({
   const meta = data?.meta ?? { source: 'unknown', freshness: null, display_state: 'empty', proposed_relation_count: 0 };
   const isDegraded = meta.display_state === 'degraded';
   const isEmpty = meta.display_state === 'empty' || (data?.topics.length ?? 0) === 0;
+  const pendingTotal = Math.max(0, Number(meta.proposed_relation_count ?? 0)) + Math.max(0, data?.pendingUnownedCount ?? 0);
+  // 手机端：标题 + 指示条整行去掉（二级 tab 已写明「议题脉络」），只有降级/引文偏低时才露出一颗提示；
+  // 待复核数并进筛选按钮。
+  const mobileShowsMeta = isDegraded || (meta.quote_hit_rate ?? 1) < 0.7;
 
   return (
     <div data-testid="topic-briefs-view" style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 10 : 16, maxWidth: 940 }}>
-      {/* 顶部标题 + ViewMeta 指示条；手机上去掉英文眉题、标题缩小、指示条用紧凑样式 */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: isMobile ? 6 : 12 }}>
+      {/* 顶部标题 + ViewMeta 指示条（桌面） */}
+      {isMobile ? (mobileShowsMeta && (
+        <ViewMetaBar
+          meta={meta}
+          sourceRefs={['v_decision_lineage', 'v_commitment_ledger', 'v_question_ledger']}
+          unownedCount={data?.pendingUnownedCount ?? 0}
+          compact
+          quiet
+          style={{ alignSelf: 'flex-start' }}
+          onOpenReview={readOnly ? undefined : () => navigate(relationReviewLink(targetKind === 'meeting' ? targetId : null))}
+        />
+      )) : (
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <div>
-          {!isMobile && <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'var(--ink-4, #94a3b8)', letterSpacing: '0.12em', textTransform: 'uppercase' }}>
+          <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'var(--ink-4, #94a3b8)', letterSpacing: '0.12em', textTransform: 'uppercase' }}>
             TOPIC-FIRST · {targetKind === 'meeting' ? '单场议题脉络' : 'Scope 跨会议议题聚合'}
-          </div>}
-          <h2 style={{ margin: isMobile ? 0 : '4px 0 0', fontFamily: 'var(--serif, Georgia, serif)', fontSize: isMobile ? 17 : 22, fontWeight: 500, color: 'var(--ink, #111827)' }}>
+          </div>
+          <h2 style={{ margin: '4px 0 0', fontFamily: 'var(--serif, Georgia, serif)', fontSize: 22, fontWeight: 500, color: 'var(--ink, #111827)' }}>
             {targetKind === 'scope' && data?.title ? `${data.title} · 议题总览` : '议题总览'}
           </h2>
         </div>
@@ -147,10 +162,10 @@ export function TopicBriefsView({
           meta={meta}
           sourceRefs={['v_decision_lineage', 'v_commitment_ledger', 'v_question_ledger']}
           unownedCount={data?.pendingUnownedCount ?? 0}
-          compact={isMobile}
           onOpenReview={readOnly ? undefined : () => navigate(relationReviewLink(targetKind === 'meeting' ? targetId : null))}
         />
       </div>
+      )}
 
       {/* 降级状态防御横幅 */}
       {isDegraded && (
@@ -181,8 +196,8 @@ export function TopicBriefsView({
           }}
         >
           {([
-            { id: 'all', label: `全部议题 (${data?.topics.filter((t) => t.kind !== 'other').length ?? 0})` },
-            { id: 'review', label: '待复核 / 无主' },
+            { id: 'all', label: `${isMobile ? '全部' : '全部议题'} (${data?.topics.filter((t) => t.kind !== 'other').length ?? 0})` },
+            { id: 'review', label: isMobile ? (pendingTotal > 0 ? `待复核 ${pendingTotal}` : '待复核') : '待复核 / 无主' },
             { id: 'tension', label: '有分歧张力' },
             { id: 'chronic', label: '含顽疾问题' },
           ] as Array<{ id: TopicFilter; label: string }>).map((f) => {
@@ -193,14 +208,14 @@ export function TopicBriefsView({
                 type="button"
                 onClick={() => setFilter(f.id)}
                 style={{
-                  padding: isMobile ? '4px 10px' : '5px 11px',
+                  padding: isMobile ? '3px 10px' : '5px 11px',
                   borderRadius: 999,
                   flexShrink: 0,
                   whiteSpace: 'nowrap',
-                  border: `1px solid ${active ? 'var(--ink, #111827)' : 'var(--line, #e2e8f0)'}`,
-                  background: active ? 'var(--ink, #111827)' : 'var(--paper, #fff)',
+                  border: `1px solid ${active ? 'var(--ink, #111827)' : isMobile ? 'transparent' : 'var(--line, #e2e8f0)'}`,
+                  background: active ? 'var(--ink, #111827)' : isMobile ? 'var(--paper-2, #f1f5f9)' : 'var(--paper, #fff)',
                   color: active ? 'var(--paper, #fff)' : 'var(--ink-2, #475569)',
-                  fontSize: 12,
+                  fontSize: isMobile ? 11.5 : 12,
                   cursor: 'pointer',
                 }}
               >

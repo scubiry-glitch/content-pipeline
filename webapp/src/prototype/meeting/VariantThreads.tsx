@@ -6,7 +6,7 @@ import { useParams } from 'react-router-dom';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { MEETING, PARTICIPANTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
-import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge } from './_atoms';
+import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge, MobileSubTabs } from './_atoms';
 import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis, consensusSide } from './_apiAdapters';
 import { makeLaneResolver, makeMeetingParticipantLookup, tensionSpeakerRefs } from './_participantRefs';
@@ -900,6 +900,13 @@ export function VariantThreads() {
     );
   }
 
+  const threadViews = [
+    { id: 'threads',   label: '信念线' },
+    { id: 'consensus', label: '共识 / 分歧图' },
+    { id: 'focus',     label: '关注点星云' },
+    { id: 'affect',    label: '情绪温度曲线' },
+  ] as const;
+
   return (
     <div style={{
       width: '100%', height: '100%', background: 'var(--paper)',
@@ -908,8 +915,16 @@ export function VariantThreads() {
       color: 'var(--ink)',
       fontFamily: 'var(--sans)', overflow: 'hidden',
     }}>
-      {/* Top — mobile: 横滑保留全部信息（标题 + 4 tab + chips），不强行换行 */}
-      <header className={isMobile ? 'mp-scroll-h' : undefined} style={{
+      {/* Top — 手机端只保留与 A/B 一致的二级 tab；人数 chip 放到 tab 行右侧 */}
+      {isMobile ? (
+        <MobileSubTabs
+          items={threadViews}
+          value={view}
+          onChange={setView}
+          trailing={<MonoMeta>{usingMock ? '6 人' : `${apiParticipants.length} 人`}</MonoMeta>}
+        />
+      ) : (
+      <header style={{
         display: 'flex', alignItems: 'center',
         padding: isMobile ? '8px 14px' : '0 28px',
         gap: isMobile ? 10 : 18,
@@ -930,12 +945,7 @@ export function VariantThreads() {
           display: 'flex', gap: 2, border: '1px solid var(--line)', borderRadius: 6, padding: 2,
           flexShrink: 0,
         }}>
-          {([
-            { id: 'threads',   label: '信念线' },
-            { id: 'consensus', label: '共识 / 分歧图' },
-            { id: 'focus',     label: '关注点星云' },
-            { id: 'affect',    label: '情绪温度曲线' },
-          ] as const).map((v) => (
+          {threadViews.map((v) => (
             <button key={v.id} onClick={() => setView(v.id)} style={{
               padding: '5px 12px', border: 0, borderRadius: 4, fontSize: 12,
               background: view === v.id ? 'var(--ink)' : 'transparent',
@@ -951,6 +961,7 @@ export function VariantThreads() {
         <Chip tone="ghost" style={{ flexShrink: 0 }}><Icon name="users" size={11} /> {usingMock ? '6 人' : `${apiParticipants.length} 人`}</Chip>
         {usingMock && <Chip tone="accent" style={{ flexShrink: 0 }}>3 experts · standard</Chip>}
       </header>
+      )}
 
       {view === 'threads'   && <ThreadView    a={a} isMock={usingMock} P={P} participants={lanePeople} events={derivedEvents} />}
       {view === 'consensus' && <ConsensusGraph a={a} isMock={forceMock} participants={lanePeople} P={P} resolve={resolveLane} />}

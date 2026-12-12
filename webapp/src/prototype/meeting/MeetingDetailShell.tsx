@@ -491,6 +491,9 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
 
   const necTone = verdictTone(necessity);
 
+  // 手机端：去掉胶囊边框底色，只留色点 + 文字，标签也缩短，让这一行轻一些
+  const flat = isMobile ? { background: 'transparent', border: '1px solid transparent', padding: '2px 0' } : {};
+
   const goAnchor = (id: string) => {
     const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -499,7 +502,7 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
   return (
     <div className={isMobile ? 'mp-scroll-h' : undefined} style={{
       display: 'flex', alignItems: 'center',
-      flexWrap: isMobile ? 'nowrap' : 'wrap', gap: 6,
+      flexWrap: isMobile ? 'nowrap' : 'wrap', gap: isMobile ? 14 : 6,
       padding: isMobile ? '6px 14px' : '8px 28px', background: 'var(--paper-2)',
       borderBottom: '1px solid var(--line-2)',
       fontFamily: 'var(--mono)', fontSize: 11,
@@ -509,12 +512,14 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
         WebkitOverflowScrolling: 'touch' as const,
       } : {}),
     }}>
-      <span style={{
-        color: 'var(--ink-3)', letterSpacing: '0.16em', textTransform: 'uppercase', marginRight: 4,
-        flexShrink: 0,
-      }}>
-        体征
-      </span>
+      {!isMobile && (
+        <span style={{
+          color: 'var(--ink-3)', letterSpacing: '0.16em', textTransform: 'uppercase', marginRight: 4,
+          flexShrink: 0,
+        }}>
+          体征
+        </span>
+      )}
       <button
         onClick={() => goAnchor('quality-section')}
         title="决策质量 5D · 跳到 A 视图文末「质量审定」"
@@ -525,6 +530,7 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
           color: 'oklch(0.32 0.10 285)',
           border: '1px solid oklch(0.85 0.07 285)',
           fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
+          ...flat,
         }}
       >
         <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.55 0.16 285)' }} />
@@ -538,10 +544,11 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
           padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
           background: necTone.bg, color: necTone.fg, border: `1px solid ${necTone.bd}`,
           fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
+          ...flat,
         }}
       >
         <span style={{ width: 6, height: 6, borderRadius: 99, background: necTone.fg }} />
-        必要性 {verdictText(necessity)}
+        {isMobile ? verdictText(necessity) : `必要性 ${verdictText(necessity)}`}
       </button>
       <button
         onClick={() => goAnchor('affect-section')}
@@ -553,10 +560,11 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
           color: 'oklch(0.40 0.10 75)',
           border: '1px solid oklch(0.85 0.08 75)',
           fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
+          ...flat,
         }}
       >
         <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.65 0.14 75)' }} />
-        情绪峰 {affectPeak ? `${affectPeak.valence > 0 ? '+' : ''}${affectPeak.valence.toFixed(2)}` : '—'}
+        {isMobile ? '情绪' : '情绪峰'} {affectPeak ? `${affectPeak.valence > 0 ? '+' : ''}${affectPeak.valence.toFixed(2)}` : '—'}
       </button>
       <button
         onClick={() => goAnchor('tension-section')}
@@ -568,10 +576,11 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
           color: 'oklch(0.40 0.11 25)',
           border: '1px solid oklch(0.85 0.08 25)',
           fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
+          ...flat,
         }}
       >
         <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.60 0.16 25)' }} />
-        张力峰 {tensionPeak > 0 ? tensionPeak.toFixed(2) : '—'}
+        {isMobile ? '张力' : '张力峰'} {tensionPeak > 0 ? tensionPeak.toFixed(2) : '—'}
         {tensionCount > 0 && <span style={{ opacity: 0.6, fontWeight: 500 }}>· {tensionCount}</span>}
       </button>
       {onToggleRun && (
@@ -580,14 +589,14 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
           aria-expanded={runOpen}
           style={{
             display: 'inline-flex', alignItems: 'center', gap: 4,
-            padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
+            padding: '2px 8px', borderRadius: 4, cursor: 'pointer', flexShrink: 0, marginLeft: 'auto',
             background: runOpen ? 'var(--ink)' : 'var(--paper)',
             color: runOpen ? 'var(--paper)' : 'var(--ink-2)',
             border: '1px solid var(--line)',
             fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
           }}
         >
-          运行详情 {runOpen ? '▴' : '▾'}
+          运行 {runOpen ? '▴' : '▾'}
         </button>
       )}
       {!isMobile && (

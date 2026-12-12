@@ -248,3 +248,44 @@ export function MockBadge({ style }: { style?: CSSProperties }) {
     </span>
   );
 }
+
+// ── MobileSubTabs ────────────────────────────────────────────
+// 手机端 A/B/C 三个视图共用的二级 tab：下划线文字样式，与一级 A/B/C 实心分段区分层级；
+// 超出宽度横滑（隐藏滚动条），右侧可放少量操作（如「追问」）。
+export function MobileSubTabs<T extends string>({
+  items, value, onChange, trailing,
+}: {
+  items: ReadonlyArray<{ id: T; label: ReactNode }>;
+  value: T;
+  onChange: (id: T) => void;
+  trailing?: ReactNode;
+}) {
+  return (
+    <div style={{
+      display: 'flex', alignItems: 'stretch', gap: 8,
+      borderBottom: '1px solid var(--line-2)', background: 'var(--paper)',
+      padding: '0 12px', flexShrink: 0,
+    }}>
+      <nav className="mp-scroll-h" style={{
+        display: 'flex', alignItems: 'stretch', gap: 16, flex: 1, minWidth: 0,
+        overflowX: 'auto', WebkitOverflowScrolling: 'touch',
+      }}>
+        {items.map((it) => {
+          const active = it.id === value;
+          return (
+            <button key={it.id} type="button" onClick={() => onChange(it.id)} style={{
+              flexShrink: 0, padding: '9px 0 7px', border: 0, background: 'transparent',
+              borderBottom: `2px solid ${active ? 'var(--ink)' : 'transparent'}`,
+              color: active ? 'var(--ink)' : 'var(--ink-3)',
+              fontFamily: 'var(--sans)', fontSize: 13, fontWeight: active ? 600 : 450,
+              whiteSpace: 'nowrap', cursor: 'pointer',
+            }}>
+              {it.label}
+            </button>
+          );
+        })}
+      </nav>
+      {trailing && <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>{trailing}</div>}
+    </div>
+  );
+}
