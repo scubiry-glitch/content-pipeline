@@ -473,3 +473,30 @@
   - 已知：单主题会议里各条张力配到的模型和判断高度重合，原算法本就如此，未改。
   - 专家栈另做设计，与追问合并考虑（待用户确认方案）。
   - 验证：`tsc -b` 0 错误；webapp 283 项中 279 通过，4 项既有失败不变；手机 390 宽、桌面 1400 宽截图已核对。
+
+### P6.18 会议详情「问」：追问 + 专家栈 + 花名册合并（2026-12-12，用户新开）
+
+- 分支 `feat/p618-ask`（worktree `/Users/oz/website/content-pipeline-rar`）。
+- 后端：
+  - `ask/askPrompt.ts`：纯函数，拼 system 与 stdin。
+  - `ask/askContext.ts`：读库组装上下文，复用 `getPersonDossier`、`listPeopleV1`。
+  - `routes/meetingAsk.ts`：两个接口。
+  - `config/meetingAsk.ts`：环境变量 `MN_ASK_MODEL` / `MN_ASK_TIMEOUT_MS` / `MN_ASK_CONCURRENCY`。
+  - `meetingChat.ts` 只把 SSE 两个工具函数改为导出。
+  - 参会人按 id、原稿标签或已确认人物 id 三种匹配，张力双方两种 id 都能用。
+- 前端：
+  - `apps/meeting/ask/`：Provider、抽屉、回答者选择、流式 hook、`AskButton`。
+  - 外壳顶栏加「问」，各处就地入口见计划。
+  - 析里原 `MeetingChatDrawer` 与「追问此会」按钮改为走「问」。
+- 真实数据验证：99wiki 会议 76b75639，585 段原文、7 位参会人。
+  - 模拟「网金条线汇报人」回答饭卡场景顾虑，引用了其本人发言 #T332/#T339/#T342。
+  - system 约 7.5 万字，首次 cache 写入约 7.8 万 token。
+- 已知：
+  - 99wiki 工作区专家库为空（187 位专家都在 Default 工作区，按工作区隔离不跨区），抽屉里不显示专家分组。
+  - 原 `MeetingChatDrawer` 的「接着分析会话问」模式不再有入口（全工作区仅 1 场会有会话）。
+- 测试：
+  - API 303 文件，2213 项全过（含棘轮：环境变量读取移到 `src/config/`）。
+  - webapp 286 项中 282 项通过，4 项既有失败不变。
+  - 新增 API 8 项、webapp 3 项测试。
+  - `tsc -b` 与 API tsc 均 0 错误。
+- **待确认删除（🧑）**：`webapp/src/prototype/meeting/MeetingChatDrawer.tsx`（已无路由内引用，仅剩 `VariantWorkbench.tsx` 引用），与 `VariantWorkbench.tsx` 一并待确认。

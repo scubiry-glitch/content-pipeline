@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meetingNotes';
 import { ParticipantMergeModal } from './ParticipantMergeModal';
 import { MonoMeta } from './_atoms';
+import { AskButton, type AskRespondentRef } from '../../apps/meeting/ask/askContext';
 
 type ReviewEntry = {
   participantId: string; canLearnAlias?: boolean; sourceVersion?: string; sourceObservation?: boolean;
@@ -98,6 +99,9 @@ export function ParticipantReviewPanel({ meetingId, participants, entries, loade
             ? <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>原稿标签，未进名单</div>
             : <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>未确认</div>)}
       </div>
+      <AskButton label="问他" title={`以「${name}」的身份模拟回答`} style={{ padding: '4px 9px', fontSize: 12 }}
+        focus={{ kind: '人物', title: `${name} 在本场的立场与关切` }}
+        respondents={[{ kind: 'participant', id: fallbackId ?? name, name }]} />
       {!readOnly && entry?.participantId && meetingId && (
         <button
           type="button"
@@ -137,9 +141,35 @@ export function ParticipantReviewPanel({ meetingId, participants, entries, loade
 
 type Turn = { index?: number; turn?: number; speaker?: string; text?: string; content?: string };
 
+/** 原文里选中的段落：起止段号 + 选中文字 */
+type TurnSelection = { from: number; to: number; text: string };
+
+function turnOf(node: Node | null): number | null {
+  const el = node instanceof Element ? node : node?.parentElement ?? null;
+  const row = el?.closest('[data-turn]');
+  const n = row ? Number(row.getAttribute('data-turn')) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
 export function TranscriptPanel({ turns, focusTurn }: { turns: Turn[]; focusTurn: number | null }) {
   const [q, setQ] = useState('');
   const focusRef = useRef<HTMLDivElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [sel, setSel] = useState<TurnSelection | null>(null);
+  // 选中一段原文 → 底部浮出「就这段问」（手机长按选择同样触发 selectionchange）
+  useEffect(() => {
+    const onSel = () => {
+      const s = window.getSelection();
+      const box = boxRef.current;
+      if (!s || s.isCollapsed || !box || !s.anchorNode || !box.contains(s.anchorNode)) return;
+      const a = turnOf(s.anchorNode); const b = turnOf(s.focusNode);
+      const text = s.toString().trim();
+      if (a == null || b == null || !text) return;
+      setSel({ from: Math.min(a, b), to: Math.max(a, b), text: text.slice(0, 2000) });
+    };
+    document.addEventListener('selectionchange', onSel);
+    return () => document.removeEventListener('selectionchange', onSel);
+  }, []);
   const rows = useMemo(() => turns.map((t, i) => ({
     n: typeof t.turn === 'number' ? t.turn : typeof t.index === 'number' ? t.index : i + 1,
     speaker: t.speaker ?? '',
@@ -151,12 +181,14 @@ export function TranscriptPanel({ turns, focusTurn }: { turns: Turn[]; focusTurn
   }, [focusTurn, rows.length]);
 
   if (rows.length === 0) return <Note>本场没有可展示的逐字原文。</Note>;
+  const selTurns = sel ? rows.filter((r) => r.n >= sel.from && r.n <= sel.to) : [];
+  const selSpeakers = Array.from(new Set(selTurns.map((r) => r.speaker).filter(Boolean))).slice(0, 2);
   return (
-    <div style={{ maxWidth: 760 }}>
+    <div ref={boxRef} style={{ maxWidth: 760 }}>
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="在原文里搜索"
+        placeholder="在原文里搜索；选中一段文字可以就这段提问"
         style={{
           width: '100%', boxSizing: 'border-box', padding: '8px 10px', marginBottom: 8,
           border: '1px solid var(--line)', borderRadius: 6, background: 'var(--paper)',
@@ -169,6 +201,7 @@ export function TranscriptPanel({ turns, focusTurn }: { turns: Turn[]; focusTurn
           <div
             key={r.n}
             id={`turn-${r.n}`}
+            data-turn={r.n}
             ref={focused ? focusRef : undefined}
             style={{
               padding: '10px 10px', borderTop: '1px solid var(--line-2)',
@@ -185,6 +218,24 @@ export function TranscriptPanel({ turns, focusTurn }: { turns: Turn[]; focusTurn
         );
       })}
       {shown.length === 0 && <Note>没有匹配的发言。</Note>}
+      {sel && selTurns.length > 0 && (
+        <div style={{
+          position: 'sticky', bottom: 12, marginTop: 12, display: 'flex', alignItems: 'center', gap: 8,
+          padding: '8px 10px', borderRadius: 8, background: 'var(--ink)', color: 'var(--paper)',
+          boxShadow: '0 8px 20px -10px rgba(0,0,0,0.4)', fontSize: 12.5,
+        }}>
+          <span style={{ flex: 1, minWidth: 0 }}>已选 #T{sel.from}{sel.to !== sel.from ? `–#T${sel.to}` : ''}</span>
+          <AskButton label="就这段问" style={{ padding: '3px 10px', fontSize: 12.5 }}
+            focus={{
+              kind: '原文', title: `#T${sel.from}${sel.to !== sel.from ? `–#T${sel.to}` : ''}：${sel.text.slice(0, 40)}${sel.text.length > 40 ? '…' : ''}`,
+              text: sel.text, turns: selTurns.map((r) => r.n).slice(0, 40),
+            }}
+            respondents={[{ kind: 'meeting', name: '本会' } as AskRespondentRef,
+              ...selSpeakers.map((sp) => ({ kind: 'participant', id: sp }) as AskRespondentRef)]} />
+          <button type="button" onClick={() => { setSel(null); window.getSelection()?.removeAllRanges(); }} aria-label="取消选择"
+            style={{ border: 0, background: 'transparent', color: 'var(--paper)', cursor: 'pointer', fontSize: 13 }}>✕</button>
+        </div>
+      )}
     </div>
   );
 }

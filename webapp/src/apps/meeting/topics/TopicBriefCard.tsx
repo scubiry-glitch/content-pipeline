@@ -13,6 +13,7 @@ import {
   personDossierLink,
 } from '../../../shared/appLinks';
 import type { SummaryMarkFields, TopicBrief } from '../v1Api';
+import { AskButton, type AskRespondentRef } from '../ask/askContext';
 
 export interface TranscriptTurnLike {
   index?: number;
@@ -73,6 +74,12 @@ const CMT_STATE_LABEL: Record<string, string> = {
   slipped: '已逾期',
   cancelled: '已取消',
 };
+
+/** 预选本会 + 相关的人（模拟） */
+function askWith(personId: string | null | undefined, name: string | null | undefined): AskRespondentRef[] {
+  const base: AskRespondentRef[] = [{ kind: 'meeting', name: '本会' }];
+  return personId ? [...base, { kind: 'person', personId, name: name ?? undefined }] : base;
+}
 
 export function TopicBriefCard({
   readOnly = false,
@@ -201,6 +208,13 @@ export function TopicBriefCard({
               </p>
             )}
           </div>
+          {!readOnly && (
+            <AskButton style={{ marginTop: 1 }} focus={{
+              kind: '议题', title: topic.title,
+              text: [topic.summary, ...topic.decisions.map((d) => `决策：${d.title}`)].filter(Boolean).join('\n'),
+              turns: topic.anchors.slice(0, 30),
+            }} />
+          )}
           <span style={{
             fontFamily: 'var(--mono, monospace)', fontSize: 11, color: 'var(--ink-3, #64748b)',
             padding: '2px 8px', borderRadius: 4, border: '1px solid var(--line-2, #e2e8f0)', flexShrink: 0,
@@ -336,6 +350,10 @@ export function TopicBriefCard({
                         )}
                         {renderAnchorChips(d.anchors, d.meetingId, { node: 'decision:' + d.id })}
                         <SummaryMark item={d} />
+                        {!readOnly && (!d.meetingId || d.meetingId === meetingId) && (
+                          <AskButton focus={{ kind: '决策', title: d.title, text: d.rationale ?? undefined, turns: d.anchors }}
+                            respondents={askWith(d.proposerPersonId, d.proposerName)} />
+                        )}
                         {!readOnly && d.proposedRelationCount > 0 && (
                           <button
                             type="button"
@@ -359,6 +377,9 @@ export function TopicBriefCard({
                                 {CMT_STATE_LABEL[c.state] ?? c.state}
                               </Badge>
                               <span style={{ color: 'var(--ink, #111827)' }}>{c.text}</span>
+                              {!readOnly && !c.unowned && (!c.meetingId || c.meetingId === meetingId) && (
+                                <AskButton focus={{ kind: '承诺', title: c.text, turns: c.anchors }} respondents={askWith(c.personId, c.ownerName)} />
+                              )}
                               {c.unowned && !readOnly ? (
                                 <button
                                   type="button"

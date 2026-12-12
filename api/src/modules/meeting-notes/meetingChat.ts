@@ -72,7 +72,7 @@ function filterAnalysisTurns(
 }
 
 // === SSE helper ===
-function sseEvent(reply: any, event: string, data: unknown): void {
+export function sseEvent(reply: any, event: string, data: unknown): void {
   reply.raw.write(`event: ${event}\n`);
   reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
 }
@@ -93,7 +93,7 @@ function sseEvent(reply: any, event: string, data: unknown): void {
 //   {type:"result",subtype:"success"|"error_during_execution",result,session_id,usage,total_cost_usd}
 //
 // 注意：CLI 要求 --output-format=stream-json 同时配 --verbose
-function dispatchStreamJsonLine(reply: any, line: string, state: { earlyMetaSent: boolean }): void {
+export function dispatchStreamJsonLine(reply: any, line: string, state: { earlyMetaSent: boolean }): void {
   let entry: any;
   try { entry = JSON.parse(line); } catch { return; }
   if (!entry || typeof entry !== 'object') return;

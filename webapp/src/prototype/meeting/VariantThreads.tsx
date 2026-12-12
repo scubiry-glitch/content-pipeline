@@ -6,7 +6,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { MEETING, PARTICIPANTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
-import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge, MobileSubTabs } from './_atoms';
+import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge, MobileSubTabs, momentToText } from './_atoms';
 import { useForceMock } from './_mockToggle';
 import { adaptApiAnalysis, consensusSide } from './_apiAdapters';
 import { makeLaneResolver, makeMeetingParticipantLookup, tensionSpeakerRefs } from './_participantRefs';
@@ -17,7 +17,7 @@ import { useIsMobile } from '../../shared/useIsMobile';
 import { SecTension, SecCrossView, SecNewCognition, useMeetingTensionCards } from './_analysisSections';
 import { computeTensionInterp, useMeetingAxes } from './_tensionInterp';
 import { CrossAxisLinkInline } from './_axisShared';
-import { MeetingChatDrawer } from './MeetingChatDrawer';
+import { AskButton, useMeetingAsk, turnsFromText, type AskRespondentRef } from '../../apps/meeting/ask/askContext';
 import { useMeetingShellTitle } from './MeetingDetailShell';
 
 type PFn = (id: string) => Participant;
@@ -770,7 +770,7 @@ export function VariantThreads() {
   const [aBase, setA] = useState<typeof ANALYSIS>(ANALYSIS);
   const tensionCards = useMeetingTensionCards(id, forceMock);
   // 「追问此会」抽屉（P6.17 从原 B 工作台移来）：null = 会议级，非空 = 张力级
-  const [chat, setChat] = useState<{ open: boolean; tension: typeof ANALYSIS.tension[number] | null }>({ open: false, tension: null });
+  const openAsk = useMeetingAsk();
   const shellTitle = useMeetingShellTitle();
   const a = useMemo(() => (tensionCards ? { ...aBase, tension: tensionCards } : aBase), [aBase, tensionCards]);
   // 与 forceMock 同步：API 模式下初值为 false，避免 API 数据未到达前 UI 把 fixture 当真实数据
@@ -929,17 +929,21 @@ export function VariantThreads() {
     { id: 'affect',    label: '情绪' },
   ];
   const pad = isMobile ? '16px 14px 22px' : '26px 56px 32px';
-  const canAsk = !shellDetail?.shared;
   // 跨轴线索：按当前 tab 选轴；分享页无 :id，不显示
   const crossAxis = ({ tension: '知识', consensus: '项目', people: '人物', affect: '会议本身' } as const)[view];
   const crossLink = id && !shellDetail?.shared ? <CrossAxisLinkInline key={crossAxis} axis={crossAxis} /> : null;
-  const askButton = canAsk ? (
-    <button type="button" onClick={() => setChat({ open: true, tension: null })} title="基于会议上下文向 Claude 或专家追问" style={{
-      display: 'flex', alignItems: 'center', gap: 6, padding: isMobile ? '3px 9px' : '5px 10px', flexShrink: 0,
-      border: '1px solid var(--accent)', background: 'var(--accent-soft)', color: 'oklch(0.32 0.1 40)',
-      fontSize: 12, borderRadius: 5, cursor: 'pointer', fontFamily: 'var(--sans)', fontWeight: 600,
-    }}>💬 {isMobile ? '追问' : '追问此会'}</button>
-  ) : null;
+  const askPeople: Array<{ id: string; name: string }> = ((shellDetail?.analysis as any)?.participants ?? [])
+    .filter((p: any) => p && typeof p.id === 'string')
+    .map((p: any) => ({ id: String(p.id), name: String(p.name ?? p.id) }));
+  // 张力级「问」：带上张力内容与引文段号，预选本会 + 张力双方（P6.18；分享页没有 Provider，openAsk 为 null）
+  const askTension = openAsk ? (t: typeof ANALYSIS.tension[number]) => {
+    const moments = (t.moments ?? []).map((m) => momentToText(m));
+    openAsk({
+      focus: { kind: '张力', title: String(t.topic ?? ''), text: [t.summary, ...moments].filter(Boolean).join('\n'), turns: turnsFromText(moments) },
+      respondents: [{ kind: 'meeting', name: '本会' } as AskRespondentRef,
+        ...(t.between ?? []).slice(0, 2).map((pid) => ({ kind: 'participant', id: String(pid), name: P(pid)?.name }) as AskRespondentRef)],
+    });
+  } : undefined;
 
   return (
     <div style={{
@@ -955,9 +959,7 @@ export function VariantThreads() {
           items={threadViews}
           value={view}
           onChange={setView}
-          trailing={askButton
-            ? <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{crossLink}{askButton}</div>
-            : <MonoMeta>{usingMock ? '6 人' : `${apiParticipants.length} 人`}</MonoMeta>}
+          trailing={crossLink ?? <MonoMeta>{usingMock ? '6 人' : `${apiParticipants.length} 人`}</MonoMeta>}
         />
       ) : (
       <header style={{
@@ -997,14 +999,13 @@ export function VariantThreads() {
         <Chip tone="ghost" style={{ flexShrink: 0 }}><Icon name="users" size={11} /> {usingMock ? '6 人' : `${apiParticipants.length} 人`}</Chip>
         {usingMock && <Chip tone="accent" style={{ flexShrink: 0 }}>3 experts · standard</Chip>}
         {crossLink}
-        {askButton}
       </header>
       )}
 
       {view === 'tension' && (
         <div style={{ padding: pad, overflowY: 'auto' }}>
           {(a.tension?.length ?? 0) > 0
-            ? <SecTension a={a} isMock={usingMock} P={P} interp={tensionInterp} onAsk={canAsk ? (t) => setChat({ open: true, tension: t }) : undefined} />
+            ? <SecTension a={a} isMock={usingMock} P={P} interp={tensionInterp} onAsk={askTension} />
             : <EmptyNote>本场没有抽取到张力。</EmptyNote>}
         </div>
       )}
@@ -1025,6 +1026,16 @@ export function VariantThreads() {
       )}
       {view === 'people' && (
         <div style={{ overflowY: 'auto' }}>
+          {openAsk && askPeople.length > 0 && (
+            <div style={{ padding: isMobile ? '10px 14px 0' : '14px 56px 0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>模拟提问：</span>
+              {askPeople.map((p) => (
+                <AskButton key={p.id} label={p.name} title={`以「${p.name}」的身份模拟回答`}
+                  focus={{ kind: '人物', title: `${p.name} 在本场的立场与关切` }}
+                  respondents={[{ kind: 'participant', id: p.id, name: p.name }]} />
+              ))}
+            </div>
+          )}
           <SectionJump pad={pad} items={[
             { id: 'sec-threads', label: '信念线', count: lanePeople.length },
             { id: 'sec-focus', label: '关注点', count: a.focusMap?.length ?? 0 },
@@ -1042,16 +1053,6 @@ export function VariantThreads() {
         </div>
       )}
       {view === 'affect' && <AffectiveTrace isMock={usingMock} />}
-      {canAsk && (
-        <MeetingChatDrawer
-          open={chat.open}
-          onClose={() => setChat((c) => ({ ...c, open: false }))}
-          meetingId={id ?? null}
-          meetingTitle={shellTitle || '会议'}
-          tension={chat.tension}
-          resolveParticipant={P}
-        />
-      )}
     </div>
   );
 }

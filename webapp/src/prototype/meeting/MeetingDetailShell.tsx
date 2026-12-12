@@ -10,6 +10,8 @@ import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
 import { MockToggleProvider, MockToggleBar, useForceMock } from './_mockToggle';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { AxisVersionPanel } from './AxisVersionPanel';
+import { MeetingAskProvider } from '../../apps/meeting/ask/MeetingAskProvider';
+import { AskButton } from '../../apps/meeting/ask/askContext';
 import './_tokens.css';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
@@ -218,6 +220,7 @@ export function MeetingDetailShell() {
 
   return (
     <MockToggleProvider>
+    <MeetingAskProvider meetingId={id} meetingTitle={String(effectiveTitle ?? '')} enabled={!forceMock && UUID_RE.test(id) && apiState === 'ok'}>
     <div
       className="meeting-proto"
       style={{
@@ -410,6 +413,7 @@ export function MeetingDetailShell() {
               )}
               <Chip tone="ghost">{m.id}</Chip>
               <VersionsButton meetingId={id} disabled={!UUID_RE.test(id)} />
+              <AskButton label="💬 问" title="就这场会提问：本会、参会人（模拟）、专家或花名册里的人" style={{ padding: '5px 12px', fontSize: 12.5, borderRadius: 6, fontWeight: 600 }} />
               <ShareButton meetingId={id} disabled={!UUID_RE.test(id)} />
               {viewTabsRow}
             </div>
@@ -419,6 +423,7 @@ export function MeetingDetailShell() {
           {isMobile && (
             <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
               {viewTabsRow}
+              <AskButton label="问" title="就这场会提问" style={{ padding: '5px 10px', fontSize: 13, borderRadius: 6, fontWeight: 600 }} />
               <ShareButton meetingId={id} disabled={!UUID_RE.test(id)} iconOnly />
             </div>
           )}
@@ -455,6 +460,7 @@ export function MeetingDetailShell() {
       </main>
       <MockToggleBar />
     </div>
+    </MeetingAskProvider>
     </MockToggleProvider>
   );
 }

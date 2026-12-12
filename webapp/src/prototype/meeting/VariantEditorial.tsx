@@ -13,6 +13,7 @@ import { makeMeetingParticipantLookup } from './_participantRefs';
 import { adaptApiAnalysis, presentationText } from './_apiAdapters';
 import { useMeetingShellTitle, useMeetingDetail } from './MeetingDetailShell';
 import { useIsMobile } from '../../shared/useIsMobile';
+import { AskButton } from '../../apps/meeting/ask/askContext';
 
 type ReviewEntry = {
   participantId: string; canLearnAlias?: boolean; sourceVersion?: string; sourceObservation?: boolean;
@@ -148,7 +149,10 @@ function SecMinutes({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
         borderLeft: '2px solid var(--accent)',
         padding: '18px 22px', borderRadius: 4, maxWidth: 760, marginBottom: 28,
       }}>
-        <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)', letterSpacing: 0.3 }}>DECISION</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)', letterSpacing: 0.3 }}>DECISION</div>
+          {presentationText(summary.decision) && <AskButton focus={{ kind: '决策', title: presentationText(summary.decision) }} />}
+        </div>
         <p style={{
           fontFamily: 'var(--serif)', fontSize: 18, lineHeight: 1.55, margin: '6px 0 0',
           color: 'var(--ink)',
@@ -172,6 +176,10 @@ function SecMinutes({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Avatar p={P(it.who)} size={22} />
               <span style={{ fontSize: 13 }}>{P(it.who).name}</span>
+              {presentationText(it.what) && (
+                <AskButton focus={{ kind: '待办', title: presentationText(it.what), text: it.due ? `期限：${presentationText(it.due)}` : undefined }}
+                  respondents={[{ kind: 'meeting', name: '本会' }, ...(it.who ? [{ kind: 'participant' as const, id: String(it.who), name: P(it.who).name }] : [])]} />
+              )}
             </div>
             {isMobile && <MonoMeta style={{ textAlign: 'right' }}>{presentationText(it.due)}</MonoMeta>}
             <div style={{
@@ -186,7 +194,9 @@ function SecMinutes({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
 
       <h3 style={{ fontFamily: 'var(--serif)', fontWeight: 600, fontSize: 16, margin: '32px 0 14px' }}>Open Risks</h3>
       <ul style={{ margin: 0, paddingLeft: 18, maxWidth: 760, color: 'var(--ink)', fontSize: 14, lineHeight: 1.75 }}>
-        {(summary.risks ?? []).map((r: unknown, i: number) => <li key={i}>{presentationText(r)}</li>)}
+        {(summary.risks ?? []).map((r: unknown, i: number) => (
+          <li key={i}>{presentationText(r)} <AskButton style={{ marginLeft: 4, verticalAlign: 'middle' }} focus={{ kind: '风险', title: presentationText(r) }} /></li>
+        ))}
       </ul>
     </section>
   );

@@ -8,6 +8,7 @@ import { tensionPartyIds, normalizeTensionMoments, presentationText } from './_a
 import { TensionSourceEvidence } from './TensionSourceEvidence';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { TensionInterpPanel, type TensionInterp } from './_tensionInterp';
+import { AskButton, type AskRespondentRef } from '../../apps/meeting/ask/askContext';
 
 type PFn = (id: string) => Participant;
 
@@ -92,10 +93,10 @@ export function SecTension({ a, isMock, P = defaultP, onAsk, interp }: {
                     </div>
                   ) : <MonoMeta>强度 {(t.intensity * 100).toFixed(0)}</MonoMeta>}
                   {onAsk && (
-                    <button type="button" onClick={() => onAsk(t)} title="就这条张力追问" style={{
+                    <button type="button" onClick={() => onAsk(t)} title="就这条张力提问" style={{
                       padding: '2px 8px', borderRadius: 5, cursor: 'pointer', fontSize: 11.5,
                       border: '1px solid var(--accent)', background: 'var(--accent-soft)', color: 'oklch(0.32 0.1 40)',
-                    }}>追问</button>
+                    }}>问</button>
                   )}
                 </div>
               </div>
@@ -194,6 +195,14 @@ export function SecNewCognition({ a, P = defaultP }: { a: typeof ANALYSIS; P?: P
   );
 }
 
+// 观点对位的预选回答者：主张方 + 不附议的人（最多 3 位，模拟）；不足两位时补上「本会」
+function crossViewRespondents(v: typeof ANALYSIS.crossView[number], P: PFn): AskRespondentRef[] {
+  const ids = [v.claimBy, ...(v.responses ?? []).filter((r) => r.stance !== 'support').map((r) => r.who)]
+    .filter((x, i, arr) => x && arr.indexOf(x) === i).slice(0, 3);
+  const people: AskRespondentRef[] = ids.map((id) => ({ kind: 'participant', id: String(id), name: P(id).name }));
+  return people.length >= 2 ? people : [{ kind: 'meeting', name: '本会' }, ...people];
+}
+
 // ── SecCrossView ──
 export function SecCrossView({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
   const isMobile = useIsMobile();
@@ -217,7 +226,11 @@ export function SecCrossView({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn 
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                   <Avatar p={claimer} size={24} />
-                  <span style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>{claimer.name} 主张</span>
+                  <span style={{ fontSize: 12.5, color: 'var(--ink-2)', flex: 1, minWidth: 0 }}>{claimer.name} 主张</span>
+                  <AskButton title="让主张方和持不同意见的人各自回答" focus={{
+                    kind: '观点', title: presentationText(v.claim),
+                    text: (v.responses ?? []).map((r) => `${P(r.who).name}（${stanceLabel[r.stance] ?? r.stance}）：${presentationText(r.text)}`).join('\n'),
+                  }} respondents={crossViewRespondents(v, P)} />
                 </div>
                 <div style={{ fontFamily: 'var(--serif)', fontSize: 19, lineHeight: 1.45, fontWeight: 500 }}>
                   {presentationText(v.claim)}

@@ -908,6 +908,15 @@ export const meetingNotesApi = {
   getMeetingTranscript: (id: string) =>
     jget<{ turns: Array<{ turn: number; speaker: string | null; text: string }> }>(`/meetings/${id}/transcript`),
 
+  // P6.18「问」：候选回答者（本场参会人 / 花名册 / 专家库）
+  getAskRespondents: (id: string) =>
+    jget<{
+      participants: Array<{ id: string; name: string; role: string | null; rawLabel: string | null; confirmedPersonId: string | null; turnCount: number }>;
+      roster: Array<{ id: string; name: string; role: string | null; org: string | null }>;
+      experts: Array<{ id: string; name: string; title: string | null; domains: string[]; recommended: boolean }>;
+      turnCount: number;
+    }>(`/meetings/${id}/ask/respondents`),
+
   // 会议级 person-id(UUID) → 姓名 解析 map（张力/共识/分歧里出现的人物），供 P() 补种；悬空 id 不在 map 里
   getMeetingPersonNames: (id: string) =>
     jget<{ map: Record<string, string> }>(`/meetings/${id}/person-names`),
