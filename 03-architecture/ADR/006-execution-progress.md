@@ -457,4 +457,13 @@
 
 ### P6.17 会议详情 A/B/C 按任务重组：读 / 析 / 核（2026-12-12，用户新开）
 
-- 进行中：worktree `/Users/oz/website/content-pipeline-rar`，分支 `feat/meeting-read-analyze-review`。
+- 分支 `feat/meeting-read-analyze-review`（worktree `/Users/oz/website/content-pipeline-rar`），2026-12-12 合入本机 main。
+- A 读：议题脉络 + 常规纪要；左栏参会人只读（状态改按原稿标签匹配，原按展示名匹配会把已确认的人显示为未审核），确认入口统一到核。旧 `?dim=` 分析类深链跳到 `/b?view=`。
+- B 析：张力（独立 tensions 接口、带原文核对）/ 共识与分歧（分歧图 + 观点对位）/ 人物（信念线 + 关注点星云 + 新认知）/ 情绪；「追问此会」和张力级追问从原工作台移入。
+- C 核：待复核（议题「待复核」筛选，tab 显示待确认关系 + 无主承诺总数）/ 参会人（按原稿标签匹配复核记录）/ 原文 / 质量（决策质量、会议代价、staged 运行详情）。
+- 新增只读接口 `GET /meetings/:id/transcript`（新路由文件 `routes/transcript.ts`，Stage 0 turn 与 #T 锚点同号，仅本工作区成员，API key 403）。原「回到原话」跳到的 `/b?turn=` 工作台从未处理 turn 参数，现指向 `/c?tab=transcript&turn=`。
+- 体征徽章改为跳视图（质量/必要性→核·质量，张力/情绪→析）；外壳不再常驻运行详情；分享页只有读/析，`/c` 回落 `/b`。
+- 测试：API 全量 299 文件 2,193 通过（含此前的 frozen-legacy 一项也通过）；webapp 125 通过、4 项既有失败（ceo-room-clarity / knowledge-operations / knowledge-pivot）；API tsc 0 错误。
+- **发现**：webapp 根 `tsconfig.json` 是 `files: []` + references，`npx tsc --noEmit -p .` 实际不检查任何文件；须用 `-p tsconfig.app.json`（或 `tsc -b`）。此前本会话两次手机端提交据此报「tsc 通过」并不成立，其中 `MobileSubTabs` 引入 2 个类型错误（运行时无影响，但让 huoshanpro 远端 `tsc -b` 构建失败），另一会话已在 `1cd3a00c` 修复；本次另把 `MobileSubTabs` 的 value/onChange 改为 `NoInfer<T>` 防再犯。合入前 `tsc -b` 0 错误。
+- 截图核对：本机预览（dist.next + 临时会话）手机 393 宽与桌面 1280 宽逐个 tab 看过；原文 tab 需 API 重启后才有数据。
+- **待确认删除（🧑）**：`webapp/src/prototype/meeting/VariantWorkbench.tsx`（1,226 行，已无路由与引用，`CostAndTensionCard` 已复制到 `_qualityPanels.tsx`）。专家栈（原工作台左栏）随之不再展示；真实数据多为空（无 run.expertRoles）。
