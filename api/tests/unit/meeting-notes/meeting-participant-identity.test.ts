@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  confirmMeetingParticipantBinding,
   listMeetingParticipantReview,
   observeMeetingParticipants,
   resolveConfirmedMeetingParticipant,
@@ -54,5 +55,48 @@ describe('meetingParticipantIdentity', () => {
     );
     expect(query.mock.calls[0][0]).toContain("status = 'confirmed'");
     expect(query.mock.calls[0][1]).toEqual(['asset_legacy_1']);
+  });
+
+  describe('确认绑定时记录称呼', () => {
+    const person = 'a1b2c3d4-1111-4222-8333-123456789abc';
+    async function confirm(rawLabel: string, opts: Record<string, unknown> = {}) {
+      const calls: Array<{ sql: string; params: unknown[] }> = [];
+      const query = vi.fn(async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (/FOR UPDATE OF a, mp/.test(sql)) {
+          return { rows: [{
+            id: 'part-1', raw_label: rawLabel, normalized_label: rawLabel, status: 'pending', content: '零售部胡总汇报。',
+            meeting_workspace: 'ws-1', person_id: person, canonical_name: '胡胜', workspace_id: 'ws-1',
+            person_kind: 'person', person_org: '零售部', person_role: '副总',
+          }] };
+        }
+        if (/UPDATE mn_people p/.test(sql)) return { rows: [{ id: person }] };
+        if (/SET confirmed_person_id/.test(sql)) return { rows: [{ id: 'part-1' }] };
+        if (/FROM mn_people/.test(sql)) return { rows: [] };
+        return { rows: [{}] };
+      });
+      const result = await confirmMeetingParticipantBinding({ db: { query } } as any, 'meeting-1', 'part-1', person, 'ws-1', opts as any);
+      return { calls, result, sqls: calls.map((c) => c.sql) };
+    }
+
+    it('确认的是称呼 → 把称呼、单位、职务、会议写到人物档案', async () => {
+      const { sqls, calls, result } = await confirm('胡总');
+      expect(result.target.canonicalName).toBe('胡胜');
+      const i = sqls.findIndex((sql) => /UPDATE mn_people p/.test(sql));
+      expect(i).toBeGreaterThan(0);
+      expect(sqls[i]).toContain("'callSigns'");
+      expect(calls[i].params).toEqual([person, '胡总', '零售部', '副总', 'meeting-1']);
+    });
+
+    it('显式给出的单位优先于档案上的单位', async () => {
+      const { calls, sqls } = await confirm('胡总', { unit: '南京分行' });
+      const i = sqls.findIndex((sql) => /UPDATE mn_people p/.test(sql));
+      expect(calls[i].params.slice(1, 3)).toEqual(['胡总', '南京分行']);
+    });
+
+    it.each(['说话人2', '胡胜', '胡胜总', '采购流程'])('确认的不是称呼（%s）→ 不写人物档案', async (label) => {
+      const { sqls } = await confirm(label);
+      expect(sqls.some((sql) => /UPDATE mn_people p/.test(sql))).toBe(false);
+    });
   });
 });

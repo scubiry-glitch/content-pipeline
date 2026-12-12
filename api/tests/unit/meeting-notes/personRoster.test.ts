@@ -187,3 +187,43 @@ describe('PersonRoster · 同稿会议复用绑定', () => {
     expect(roster.resolve('刘静')).toBe('a');
   });
 });
+
+describe('PersonRoster · 称呼记录与单位', () => {
+  const members = [
+    { id: 'hs', canonical_name: '胡胜', aliases: [], call_signs: [{ label: '胡总', unit: '零售部' }, { label: '说话人1', unit: 'x' }] },
+    { id: 'hn', canonical_name: '胡宁', aliases: [], call_signs: [{ label: '胡总', unit: '南京分行' }] },
+  ];
+  function depsWithDoc(overrides: Record<string, string> | null, content: string | null) {
+    const base = deps({ members, overrides });
+    const inner = base.db.query;
+    base.db.query = vi.fn(async (sql: string) => {
+      if (/AS ws_id/.test(sql)) return { rows: [{ ws_id: 'ws-1', overrides, content }] };
+      return inner(sql);
+    });
+    return base;
+  }
+
+  it('promptHint 列出参会人被确认过的称呼；占位标签不当称呼', async () => {
+    const roster = await PersonRoster.build(depsWithDoc({ 说话人2: 'hs' }, null), 'meeting-1');
+    const hint = roster.promptHint();
+    expect(hint).toContain('胡胜（别名：胡总）');
+    expect(hint).toContain('胡宁');
+    expect(hint).not.toContain('说话人1');
+  });
+
+  it('参会人有两个同称呼记录时按原文单位绑定；单位都出现或原文为空时不绑', async () => {
+    const overrides = { 说话人2: 'hs', 说话人3: 'hn' };
+    expect((await PersonRoster.build(depsWithDoc(overrides, '零售部先汇报'), 'meeting-1')).match('胡总'))
+      .toMatchObject({ personId: 'hs', tier: 'call_sign' });
+    for (const content of ['零售部和南京分行都到会', null, '']) {
+      expect((await PersonRoster.build(depsWithDoc(overrides, content), 'meeting-1')).match('胡总').personId).toBeNull();
+    }
+  });
+
+  it('称呼对应的不是参会人时只给候选，不绑定', async () => {
+    const roster = await PersonRoster.build(depsWithDoc(null, '零售部先汇报'), 'meeting-1');
+    const r = roster.match('胡总');
+    expect(r.personId).toBeNull();
+    expect(r.candidates[0]).toMatchObject({ id: 'hs', tier: 'call_sign' });
+  });
+});

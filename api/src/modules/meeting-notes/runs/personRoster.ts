@@ -3,13 +3,14 @@
 // 匹配逻辑见 personMatcher.ts（精确 → 称谓 → 同音 → 近音候选）。本类负责 IO：
 //   - 载入工作区成员、本场参会人（用于消歧）、本场标签绑定、忽略名单、人工驳回过的候选
 //   - 同稿会议复用：另一工作区里内容完全相同的会议已确认的标签绑定，按标准名映射到本工作区成员
+//   - 载入成员的称呼记录（人工确认过的「胡总 → 某人」及单位），并记下本场原文里出现过的单位
 //   - 命不中的名字带候选停到 mn_unresolved_mentions，供复核页一键绑定 / 新建 / 忽略
 //   - promptHint() 给抽取 prompt 注入「已知人物名单」，从源头减少别名与错字
 import type { MeetingNotesDeps } from '../types.js';
-import { normalizeName, matchKey, cleanAlias, parseNameExpression } from '../parse/nameNormalize.js';
+import { normalizeName, matchKey, cleanAlias, parseNameExpression, isSpeakerPlaceholder } from '../parse/nameNormalize.js';
 import {
   buildMatchIndex, idx_add, matchPerson,
-  type MatchIndex, type MatchResult, type MatcherMember, type MatchCandidate, type MatchTier,
+  type CallSign, type MatchIndex, type MatchResult, type MatcherMember, type MatchCandidate, type MatchTier,
 } from './personMatcher.js';
 
 export interface UnresolvedEntry {
@@ -46,6 +47,22 @@ const TWIN_BINDING_SQL = `
      AND COALESCE(s.content, '') <> ''
      AND t.content = s.content`;
 
+interface TwinBindingRow { normalized_label: string; confirmed_person_id: string; canonical_name?: string }
+
+/** mn_people.metadata.callSigns：只收「有称呼文本」的条目，占位标签不算称呼 */
+function readCallSigns(raw: unknown): CallSign[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CallSign[] = [];
+  for (const c of raw) {
+    const label = (c as CallSign | null)?.label;
+    if (typeof label === 'string' && label && !isSpeakerPlaceholder(label)) {
+      const unit = (c as CallSign).unit;
+      out.push({ label, unit: typeof unit === 'string' && unit ? unit : null });
+    }
+  }
+  return out;
+}
+
 export class PersonRoster {
   private idx: MatchIndex;
   private unresolvedMap = new Map<string, UnresolvedEntry>();
@@ -58,6 +75,8 @@ export class PersonRoster {
     private readonly meetingBindings: Map<string, string> = new Map(),
     private readonly ignored: Set<string> = new Set(),
     private readonly rejectedByName: Map<string, Set<string>> = new Map(),
+    /** 本场原文里出现过的单位（取自各成员的称呼记录），用于区分同称呼的不同人 */
+    private readonly unitsInDoc: Set<string> = new Set(),
   ) {
     this.idx = buildMatchIndex(members);
   }
@@ -66,26 +85,27 @@ export class PersonRoster {
     const db = deps.db;
     const [memRes, wsRes, partRes, attRes, twinRes] = await Promise.all([
       db.query(
-        `SELECT p.id, p.canonical_name, p.aliases, p.metadata->>'person_kind' AS person_kind, p.workspace_id
+        `SELECT p.id, p.canonical_name, p.aliases, p.metadata->'callSigns' AS call_signs, p.metadata->>'person_kind' AS person_kind, p.workspace_id
            FROM mn_people p
           WHERE p.workspace_id = (SELECT workspace_id FROM assets WHERE id::text = $1::text LIMIT 1)
             AND (p.metadata->>'is_person') IS DISTINCT FROM 'false'`,
         [meetingId],
       ),
-      db.query(`SELECT workspace_id::text AS ws_id, metadata->'participantOverrides' AS overrides FROM assets WHERE id::text = $1::text LIMIT 1`, [meetingId]),
+      db.query(`SELECT workspace_id::text AS ws_id, metadata->'participantOverrides' AS overrides, content FROM assets WHERE id::text = $1::text LIMIT 1`, [meetingId]),
       db.query(
         `SELECT normalized_label, confirmed_person_id::text AS confirmed_person_id, label_kind, status
            FROM mn_meeting_participants WHERE meeting_id = $1::text`,
         [meetingId],
       ).catch(() => ({ rows: [] as any[] })),
       db.query(ATTENDEE_SQL, [meetingId]).catch(() => ({ rows: [] as any[] })),
-      db.query(TWIN_BINDING_SQL, [meetingId]).catch(() => ({ rows: [] as any[] })),
+      db.query(TWIN_BINDING_SQL, [meetingId]).catch(() => ({ rows: [] as TwinBindingRow[] })),
     ]);
     const members: MatcherMember[] = (memRes.rows ?? []).map((r: any) => ({
       id: String(r.id),
       canonicalName: r.canonical_name,
       aliases: Array.isArray(r.aliases) ? r.aliases : [],
       personKind: r.person_kind ?? null,
+      callSigns: readCallSigns(r.call_signs),
     }));
     const wsId: string | null = wsRes.rows?.[0]?.ws_id ?? memRes.rows?.[0]?.workspace_id ?? null;
     const memberIds = new Set(members.map((m) => m.id));
@@ -97,7 +117,7 @@ export class PersonRoster {
       const k = matchKey(m.canonicalName);
       localByName.set(k, localByName.has(k) ? null : m.id);
     }
-    for (const r of (twinRes.rows ?? []) as any[]) {
+    for (const r of (twinRes.rows ?? []) as TwinBindingRow[]) {
       const local = r.canonical_name ? localByName.get(matchKey(r.canonical_name)) : undefined;
       if (local && r.confirmed_person_id) bindings.set(matchKey(r.normalized_label), local);
     }
@@ -132,7 +152,14 @@ export class PersonRoster {
       for (const r of rj.rows ?? []) rejected.set(matchKey(r.normalized_name), new Set((r.ids ?? []).map(String)));
     }
 
-    const roster = new PersonRoster(deps, members, wsId, attendees, bindings, ignored, rejected);
+    // 只保留本场原文里确实出现过的单位；原文为空时不提供单位信息（匹配时不按单位区分）
+    const content: string = wsRes.rows?.[0]?.content ?? '';
+    const unitsInDoc = new Set<string>();
+    if (content) {
+      for (const m of members) for (const c of m.callSigns ?? []) if (c.unit && content.includes(c.unit)) unitsInDoc.add(c.unit);
+    }
+
+    const roster = new PersonRoster(deps, members, wsId, attendees, bindings, ignored, rejected, unitsInDoc);
     // 本场「具名」参会人标签（王林 / 张总监）精确命中的人也算参会人，用于后续称谓/同音消歧
     for (const r of partRes.rows ?? []) {
       if (r.label_kind === 'generic_asr') continue;
@@ -161,6 +188,7 @@ export class PersonRoster {
       meetingBindings: this.meetingBindings,
       ignored: this.ignored,
       rejected: this.rejectedByName.get(key),
+      unitsInDoc: this.unitsInDoc,
     });
   }
 
@@ -199,6 +227,13 @@ export class PersonRoster {
     all.sort((a, b) => Number(this.attendeeIds.has(b.id)) - Number(this.attendeeIds.has(a.id)) || a.canonicalName.localeCompare(b.canonicalName, 'zh'));
     const lines = all.slice(0, limit).map((m) => {
       const aliases = [...new Set((m.aliases ?? []).map(cleanAlias).filter((a): a is string => !!a && a !== normalizeName(m.canonicalName)))].slice(0, 4);
+      // 参会人被人工确认过的称呼也列出来，让抽取直接输出标准名
+      if (this.attendeeIds.has(m.id)) {
+        for (const c of m.callSigns ?? []) {
+          const a = cleanAlias(c.label);
+          if (a && !aliases.includes(a) && a !== normalizeName(m.canonicalName)) aliases.push(a);
+        }
+      }
       return `- ${normalizeName(m.canonicalName)}${aliases.length ? `（别名：${aliases.join('、')}）` : ''}`;
     });
     if (lines.length === 0) return '';

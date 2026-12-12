@@ -4,6 +4,7 @@ import { reassignMeetingPerson, type ReassignResult } from './reassignMeetingPer
 
 import { confirmAttendance } from './confirmAttendance.js';
 import { aliasHeaderLine, captureBindingEvidence, readIdentitySource } from './identitySource.js';
+import { callSignKeyOf } from '../runs/personMatcher.js';
 import { rankMeetingCandidates, type MeetingParticipantCandidate } from './profileCandidates.js';
 
 type ParticipantDeps = Pick<MeetingNotesDeps, 'db'>;
@@ -267,7 +268,31 @@ export async function listMeetingParticipantReview(
   return items;
 }
 
-interface BindingOptions { attendanceOnly?: boolean; learnAlias?: boolean; sourceVersion?: string }
+interface BindingOptions {
+  attendanceOnly?: boolean;
+  learnAlias?: boolean;
+  sourceVersion?: string;
+  /** 确认时这个称呼对应的单位；不传则用人物档案上的单位 */
+  unit?: string;
+}
+
+/** 同一称呼 + 同一单位只保留一条，重复确认只更新时间 */
+async function recordCallSign(db: Db, personId: string, rawLabel: string, unit: string | null, role: string | null, meetingId: string): Promise<void> {
+  const label = normalizeName(rawLabel);
+  if (!callSignKeyOf(label)) return;
+  await db.query(
+    `UPDATE mn_people p
+        SET metadata = COALESCE(p.metadata, '{}'::jsonb) || jsonb_build_object('callSigns', (
+              SELECT COALESCE(jsonb_agg(e), '[]'::jsonb) FROM (
+                SELECT e FROM jsonb_array_elements(COALESCE(p.metadata->'callSigns', '[]'::jsonb)) e
+                 WHERE NOT (e->>'label' = $2 AND COALESCE(e->>'unit', '') = COALESCE($3::text, ''))
+                UNION ALL
+                SELECT jsonb_build_object('label', $2, 'unit', $3::text, 'role', $4::text, 'meetingId', $5::text, 'at', NOW()::text)
+              ) x(e)))
+      WHERE p.id = $1::uuid`,
+    [personId, label, unit ?? null, role ?? null, meetingId],
+  );
+}
 
 export async function confirmMeetingParticipantBinding(
   deps: ParticipantDeps,
@@ -290,7 +315,7 @@ async function confirmInWorkspace(deps: ParticipantDeps, meetingId: string, part
   const current = await deps.db.query(
     `SELECT mp.id::text AS id, mp.raw_label, mp.normalized_label, mp.status,
             mp.metadata->'identityEvidence' AS prior_evidence, a.content, a.workspace_id::text AS meeting_workspace, p.id::text AS person_id, p.canonical_name, p.workspace_id::text AS workspace_id,
-            p.metadata->>'person_kind' AS person_kind
+            p.metadata->>'person_kind' AS person_kind, p.org AS person_org, p.role AS person_role
        FROM mn_meeting_participants mp
        JOIN assets a ON a.id = mp.meeting_id AND ($4::uuid IS NULL OR a.workspace_id = $4::uuid)
        CROSS JOIN LATERAL (
@@ -339,6 +364,8 @@ async function confirmInWorkspace(deps: ParticipantDeps, meetingId: string, part
     [participantId, targetPersonId, JSON.stringify(evidence), meetingWorkspaceId, row.content ?? '', row.raw_label],
   );
   if (!written.rows.length) throw Object.assign(new Error('会议原文或标签已更新，请重新核对'), { code: 'SOURCE_CHANGED' });
+  // 确认的是称呼（胡总 / 一帆总）时，把「称呼 + 当时的单位 + 职务」记到人物上，供后续会议匹配复用
+  if (!options.attendanceOnly) await recordCallSign(deps.db, targetPersonId, row.raw_label, options.unit ?? row.person_org ?? null, row.person_role ?? null, meetingId);
   await syncParticipantOverride(
     deps.db,
     meetingId,

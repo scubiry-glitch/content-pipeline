@@ -6,6 +6,10 @@
 //   L3 pinyin     : 同音（ASR 错字）。三字及以上名工作区唯一即绑；二字名需是本场参会人
 //   L4 fuzzy      : 近音（l/n、in/ing、zh/z）或同姓字形差 1 —— 永远只给候选，不自动绑
 //
+// 称呼记录（callSign）：人工确认「某称呼 → 某人」时，随人记下称呼和当时的单位（如 胡总 / 零售部）。
+// 它不单独触发自动绑定；作用是 (1) 本场有多个同姓参会人时按「稿里提到过的单位」区分，
+// (2) 否则排在该称呼候选的最前面，供复核页一键确认。
+//
 // 「宁可送人工，也不绑错」：只有唯一命中才自动绑定，其余带候选返回。
 import {
   normalizeName, matchKey, parseNameExpression, stripHonorific, isCjkName,
@@ -18,11 +22,15 @@ export interface MatcherMember {
   canonicalName: string;
   aliases: string[];
   personKind?: string | null;
+  /** 人工确认过的称呼（胡总 / 一帆总）及当时的单位 */
+  callSigns?: CallSign[];
 }
+
+export interface CallSign { label: string; unit?: string | null }
 
 export type MatchTier =
   | 'meeting_binding' | 'exact' | 'honorific' | 'given' | 'pinyin' | 'fuzzy'
-  | 'ambiguous' | 'placeholder' | 'compound' | 'ignored' | 'none';
+  | 'call_sign' | 'ambiguous' | 'placeholder' | 'compound' | 'ignored' | 'none';
 
 export interface MatchCandidate { id: string; name: string; tier: MatchTier; score: number }
 
@@ -43,13 +51,15 @@ export interface MatchContext {
   ignored?: Set<string>;
   /** 对这个名字已被人工驳回的候选 id */
   rejected?: Set<string>;
+  /** 本场原文里出现过的单位（用于区分同称呼的不同人）；未提供时视为不清楚 */
+  unitsInDoc?: Set<string>;
 }
 
 /** 模糊层只考虑这些分类（role/topic/section/metadata/placeholder 只允许精确命中） */
 const FUZZY_KINDS = new Set<string | null>([null, 'person', 'unclear']);
 
 export const AUTO_SCORE: Record<string, number> = {
-  meeting_binding: 1, exact: 1, honorific: 0.9, given: 0.85, pinyin: 0.8, fuzzy: 0.55,
+  meeting_binding: 1, exact: 1, honorific: 0.9, given: 0.85, call_sign: 0.8, pinyin: 0.8, fuzzy: 0.55,
 };
 
 export interface MatchIndex {
@@ -66,6 +76,10 @@ export interface MatchIndex {
   byRomanized: Map<string, Set<string>>;
   /** 派生名精确键（低于标准名/别名） */
   byDerived: Map<string, Set<string>>;
+  /** 称呼记录：matchKey(称呼) → 成员 id */
+  byCallSign: Map<string, Set<string>>;
+  /** 称呼记录里各成员的单位：`${称呼键}\u0000${成员id}` → 单位（'' 表示未记单位） */
+  callSignUnits: Map<string, Set<string>>;
   fuzzyNames: Array<{ id: string; name: string }>;
 }
 
@@ -106,13 +120,33 @@ export function buildMatchIndex(members: MatcherMember[]): MatchIndex {
     members: new Map(), byKey: new Map(), byHonCore: new Map(), bySurname: new Map(),
     byGiven: new Map(), byPinyin: new Map(), byFuzzyPinyin: new Map(),
     byGivenOnlyPinyin: new Map(), byRomanized: new Map(), byDerived: new Map(), fuzzyNames: [],
+    byCallSign: new Map(), callSignUnits: new Map(),
   };
   for (const m of members) idx_add(idx, m);
   return idx;
 }
 
+/** 标签是「姓 + 称谓」「名 + 称谓」或两字以内的名时，返回它的匹配键；全名、占位、其他表达返回 null */
+export function callSignKeyOf(raw: string): string | null {
+  const n = normalizeName(raw ?? '');
+  if (!n || isSpeakerPlaceholder(n)) return null;
+  const h = stripHonorific(n);
+  if (h.form === 'surname' || h.form === 'given') return matchKey(n);
+  if (h.form === 'none' && isCjkName(n) && n.length === 2 && !looksLikeFullName(n)) return matchKey(n);
+  return null;
+}
+
 export function idx_add(idx: MatchIndex, m: MatcherMember): void {
   idx.members.set(m.id, m);
+  for (const c of m.callSigns ?? []) {
+    const k = matchKey(c.label ?? '');
+    if (!k) continue;
+    add(idx.byCallSign, k, m.id);
+    const uk = `${k}\u0000${m.id}`;
+    let units = idx.callSignUnits.get(uk);
+    if (!units) idx.callSignUnits.set(uk, (units = new Set()));
+    if (c.unit) units.add(c.unit);
+  }
   const fuzzyOk = FUZZY_KINDS.has(m.personKind ?? null);
   for (const d of derivedNames(m)) add(idx.byDerived, matchKey(d), m.id);
   for (const name of [...memberNames(m), ...derivedNames(m)]) {
@@ -134,6 +168,24 @@ export function idx_add(idx: MatchIndex, m: MatcherMember): void {
     }
     for (const rk of romanizedKeys(base)) add(idx.byRomanized, rk, m.id);
   }
+}
+
+/** 本场有多个候选人共用同一个称呼时，用称呼记录里的单位区分；稿里没提供单位信息则不区分 */
+function matchCallSign(idx: MatchIndex, name: string, ctx: MatchContext, col: Collector): string | null {
+  const key = matchKey(name);
+  const ids = live(idx.byCallSign.get(key), ctx);
+  if (!ids.length) return null;
+  const unitsOf = (id: string) => {
+    const u = idx.callSignUnits.get(`${key}\u0000${id}`);
+    return u && u.size ? [...u] : [''];
+  };
+  const mentioned = (id: string) => ctx.unitsInDoc ? unitsOf(id).some((u) => !u || ctx.unitsInDoc!.has(u)) : true;
+  const eligible = ids.filter(mentioned);
+  const att = inAttendees(eligible, ctx);
+  // 自动绑定仍只认本场参会人；称呼记录只负责在多个参会人之间按单位选出一个
+  if (att.length === 1 && inAttendees(ids, ctx).length > 1) return att[0];
+  for (const id of eligible) col.addAll([id], 'call_sign', 0.65);
+  return null;
 }
 
 class Collector {
@@ -244,6 +296,11 @@ export function matchPerson(idx: MatchIndex, raw: string, ctx: MatchContext = {}
 
   // L2 honorific / given
   const h = stripHonorific(name);
+
+  // L2-pre 称呼记录：见文件头。只在「称呼」这一层介入，不越过精确匹配。
+  const callSignHit = matchCallSign(idx, name, ctx, col);
+  if (callSignHit) return hit(callSignHit, 'call_sign', normalized, AUTO_SCORE.call_sign);
+
   if (h.form === 'full') {
     const ids = [...new Set([...live(idx.byKey.get(matchKey(h.core)), ctx), ...live(idx.byHonCore.get(matchKey(h.core)), ctx)])];
     if (ids.length === 1) return hit(ids[0], 'honorific', normalized);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildMatchIndex, matchPerson, type MatcherMember } from '../../../src/modules/meeting-notes/runs/personMatcher.js';
+import { buildMatchIndex, callSignKeyOf, matchPerson, type MatcherMember } from '../../../src/modules/meeting-notes/runs/personMatcher.js';
 
 const m = (id: string, canonicalName: string, aliases: string[] = [], personKind: string | null = 'person'): MatcherMember =>
   ({ id, canonicalName, aliases, personKind });
@@ -167,5 +167,44 @@ describe('扩展召回（留一别名评估暴露的漏召回）', () => {
   it('单字母后缀不当中英混写：投资人A ≠ 投资人', () => {
     const idx = buildMatchIndex([m('r', '投资人', [], 'role')]);
     expect(matchPerson(idx, '投资人A').personId).toBeNull();
+  });
+});
+
+describe('称呼记录（人工确认过的「胡总 → 某人」）', () => {
+  const cs = (id: string, canonicalName: string, unit: string): MatcherMember =>
+    ({ id, canonicalName, aliases: [], personKind: 'person', callSigns: [{ label: '胡总', unit }] });
+  const idx = buildMatchIndex([cs('p-hs', '胡胜', '零售部'), cs('p-hn', '胡宁', '南京分行'), m('p-lj', '刘静')]);
+  const both = new Set(['p-hs', 'p-hn']);
+
+  it('只有称呼记录、不是本场参会人 → 不自动绑定，但排在候选最前', () => {
+    const r = matchPerson(idx, '胡总');
+    expect(r.personId).toBeNull();
+    expect(r.candidates.map((c) => c.id).sort()).toEqual(['p-hn', 'p-hs']);
+    expect(r.candidates.every((c) => c.tier === 'call_sign')).toBe(true);
+  });
+
+  it('两个同称呼的参会人，稿里只提到其中一个的单位 → 绑定该人', () => {
+    const r = matchPerson(idx, '胡总', { attendeeIds: both, unitsInDoc: new Set(['零售部', '公司部']) });
+    expect(r).toMatchObject({ personId: 'p-hs', tier: 'call_sign' });
+  });
+
+  it('两个单位都提到，或不知道稿里提到哪些单位 → 不绑', () => {
+    const units = new Set(['零售部', '南京分行']);
+    expect(matchPerson(idx, '胡总', { attendeeIds: both, unitsInDoc: units }).personId).toBeNull();
+    expect(matchPerson(idx, '胡总', { attendeeIds: both }).personId).toBeNull();
+    expect(matchPerson(idx, '胡总', { attendeeIds: both, unitsInDoc: new Set() }).personId).toBeNull();
+  });
+
+  it('不越过精确匹配，也不把全名 + 称谓当成称呼记录', () => {
+    expect(matchPerson(idx, '胡胜')).toMatchObject({ personId: 'p-hs', tier: 'exact' });
+    expect(callSignKeyOf('胡胜总')).toBeNull();
+    expect(callSignKeyOf('说话人3')).toBeNull();
+    expect(callSignKeyOf('胡 总')).toBe('胡总');
+    expect(callSignKeyOf('一帆总')).toBe('一帆总');
+  });
+
+  it('被人工驳回过的候选人不再出现', () => {
+    const r = matchPerson(idx, '胡总', { rejected: new Set(['p-hs']) });
+    expect(r.candidates.map((c) => c.id)).toEqual(['p-hn']);
   });
 });
