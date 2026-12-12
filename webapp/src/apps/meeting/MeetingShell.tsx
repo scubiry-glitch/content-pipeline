@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ClipboardCheck, Folder, GitBranch, Layers, Menu, Users, PanelLeft, Plus, Settings2, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder, GitBranch, Layers, Menu, Users, PanelLeft, Plus, Settings2, X } from 'lucide-react';
+import { axisPeopleLink } from '../../shared/appLinks';
 import { WorkspacePill } from '../../components/WorkspacePill';
 import { MeetingScopeProvider, useMeetingScope } from '../../prototype/meeting/_scopeContext';
 import { LibraryScopeShortcut, ScopePill } from '../../prototype/meeting/AxisScopeControls';
@@ -30,14 +31,16 @@ function MeetingLayout() {
   const section = meetingSection(pathname, search);
   const axis = /^\/meeting\/(axes\/|longitudinal|scopes)/.test(pathname);
   const current = meetingNav.find(it => it.label === section);
-  const tab = new URLSearchParams(search).get('tab');
+  const params = new URLSearchParams(search);
+  const tab = params.get('tab');
+  const dossier = pathname.startsWith('/meeting/people/');
   const managed = section === '管理';
   const subitems = managed ? meetingAdmin : current?.children;
   const activeChild = subitems?.find(it => {
     const [path, q] = it.to.split('?');
     return path === pathname && new URLSearchParams(q).get('tab') === tab;
   }) ?? subitems?.find(it => it.to.split('?')[0] === pathname);
-  const title = activeChild?.label ?? (pathname.startsWith('/meeting/people/') ? '人物档案' : section);
+  const title = activeChild?.label ?? section;
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 767px)');
@@ -105,10 +108,14 @@ function MeetingLayout() {
         </button>}
       </div>
     </aside>}
-    <main className="mn-main">
+    <main className={dossier ? 'mn-main mn-person-main' : 'mn-main'}>
       {(narrow || (!axis && pathname !== '/meeting/library')) && <header className="mn-toolbar">
         {narrow && <button title="打开导航" aria-controls="meeting-navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={19} /></button>}
-        <span>{title}</span>
+        {dossier ? <nav className="mn-person-trail" aria-label="档案导航">
+          <Link to={axisPeopleLink('commitments', params.get('scopeId'))} aria-label="返回人物轴">人物轴</Link>
+          <ChevronRight size={14} aria-hidden />
+          <span aria-current="page">人物档案</span>
+        </nav> : <span>{title}</span>}
         {pathname === '/meeting/today' && <LibraryScopeShortcut />}
         {((axis && narrow) || (pathname === '/meeting/generation-center' && tab === 'versions')) && <ScopePill />}
         {narrow && ['/meeting/library','/meeting/today'].includes(pathname) && <Link to="/meeting/new" className="mn-create"><Plus size={15} />新建</Link>}

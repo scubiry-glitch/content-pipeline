@@ -60,3 +60,24 @@
 @container axis-tabs (max-width: 548px) {
   .mn-axis-tabs[data-count="7"] {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+/* 人物档案只保留一行路径，和姓名、正文共用左边线。 */
+.mn-person-main {
+  --person-gutter:clamp(20px,3vw,36px);
+  --person-width:1080px;
+  background:var(--paper);
+}
+.mn-person-main .mn-toolbar {
+  width:100%;max-width:var(--person-width);margin-inline:auto;padding:6px var(--person-gutter);
+  min-height:48px;border-bottom:0;
+}
+.mn-person-trail,.mn-person-trail a {display:flex;align-items:center}
+.mn-person-trail {gap:7px;font:500 13px var(--sans);color:var(--ink-2)}
+.mn-person-trail svg {color:var(--ink-4)}
+.mn-person-trail a {color:var(--ink-3);min-height:36px}
+.mn-person-trail a:hover {color:var(--accent);text-decoration:underline}
+@media(max-width:767px) {
+  .mn-person-main {--person-gutter:14px}
+  .mn-person-main .mn-toolbar {padding:3px var(--person-gutter) 3px 6px}
+  .mn-person-trail a {min-height:44px}
+}

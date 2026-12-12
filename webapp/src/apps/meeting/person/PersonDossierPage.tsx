@@ -1,15 +1,14 @@
 // webapp/src/apps/meeting/person/PersonDossierPage.tsx
 // 人物单页（Person Dossier）：信用分 + 关切议题 + 立场演变 + 承诺账本 + 参会记录（ADR-006 P2.4 / PRD-014 M2）
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useIsMobile } from '../../../shared/useIsMobile';
-import { IdentityEvidence } from './IdentityEvidence';
-import { ViewMetaBar } from '../../../shared/ViewMetaBar';
-import { axisPeopleLink, meetingTopicsLink, relationReviewLink } from '../../../shared/appLinks';
+import { PersonDossierHeader, type RangeMode } from './PersonDossierHeader';
+import './person-dossier.css';
+import { meetingTopicsLink } from '../../../shared/appLinks';
 import { meetingV1Api, type PersonDossierResponse } from '../v1Api';
 
-type RangeMode = 'all' | '30d' | 'scope' | 'meeting';
 type CmtFilter = 'all' | 'done' | 'slipped' | 'active' | 'cancelled';
 
 const CMT_LABEL: Record<string, { label: string; bg: string; fg: string }> = {
@@ -28,7 +27,7 @@ export function PersonDossierPage() {
   const { id = '' } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile(767);
 
   const initialScopeId = searchParams.get('scopeId');
   const initialMeetingId = searchParams.get('meetingId');
@@ -40,172 +39,58 @@ export function PersonDossierPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
     if (!id) return;
+    let current = true;
     setLoading(true);
     setError(null);
-    try {
-      const res = await meetingV1Api.getPersonDossier(id, {
-        days: range === '30d' ? 30 : null,
-        scopeId: range === 'scope' ? initialScopeId : null,
-        meetingId: range === 'meeting' ? initialMeetingId : null,
-      });
+    meetingV1Api.getPersonDossier(id, {
+      days: range === '30d' ? 30 : null,
+      scopeId: range === 'scope' ? initialScopeId : null,
+      meetingId: range === 'meeting' ? initialMeetingId : null,
+    }).then(res => {
+      if (!current) return;
       setData(res);
-    } catch (e: any) {
-      setError(e?.message || '人物档案加载失败');
-      setData(null);
-    } finally {
       setLoading(false);
-    }
+    }).catch(error => {
+      if (!current) return;
+      setError(error?.message || '人物档案加载失败');
+      setData(null);
+      setLoading(false);
+    });
+    return () => { current = false; };
   }, [id, range, initialScopeId, initialMeetingId]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   if (loading && !data) {
-    return <div style={{ padding: isMobile ? 16 : 36, color: 'var(--ink-3)', fontSize: 13 }}>正在加载人物档案…</div>;
+    return <div className="mn-person-state" role="status">正在加载人物档案…</div>;
   }
 
   if (error || !data) {
-    return (
-      <div style={{ padding: isMobile ? 16 : 36, maxWidth: 720 }}>
-        <button type="button" onClick={() => navigate(axisPeopleLink())} style={backBtnStyle}>
-          ← 返回人物轴
-        </button>
-        <div style={{ marginTop: 16, padding: 20, borderRadius: 8, border: '1px solid rgba(220,38,38,0.35)', color: '#b91c1c', fontSize: 13 }}>
-          {error ?? '未找到该人物档案'}
-        </div>
-      </div>
-    );
+    return <div className="mn-person-state" role="alert">{error ?? '未找到该人物档案'}</div>;
   }
 
-  const { person, reliability, topics, stanceEvolution, roleDistribution, commitments, decisions, judgments, questions, silences, meetings, meta } = data;
+  const { reliability, topics, stanceEvolution, roleDistribution, commitments, decisions, judgments, questions, silences, meetings } = data;
   const filteredCmts = commitments.items.filter((c) => {
     if (cmtFilter === 'all') return true;
     if (cmtFilter === 'active') return c.state === 'on_track' || c.state === 'at_risk';
     return c.state === cmtFilter;
   });
 
-  // 时间与范围切换（桌面右对齐于身份行，手机单独一行）
-  const rangeChips = (
-    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-      {([
-        { id: 'all' as const, label: '全部记录', show: true },
-        { id: '30d' as const, label: '近 30 天', show: true },
-        { id: 'scope' as const, label: '当前 Scope', show: Boolean(initialScopeId) },
-        { id: 'meeting' as const, label: '本场会议', show: Boolean(initialMeetingId) },
-      ]).filter((x) => x.show).map((r) => (
-        <button
-          key={r.id}
-          type="button"
-          onClick={() => setRange(r.id)}
-          style={{
-            padding: isMobile ? '4px 10px' : '5px 11px', borderRadius: 999, fontSize: 12, cursor: 'pointer',
-            border: `1px solid ${range === r.id ? 'var(--ink, #111827)' : 'var(--line, #cbd5e1)'}`,
-            background: range === r.id ? 'var(--ink, #111827)' : 'var(--paper, #fff)',
-            color: range === r.id ? 'var(--paper, #fff)' : 'var(--ink-2, #475569)',
-          }}
-        >
-          {r.label}
-        </button>
-      ))}
-    </div>
-  );
-
   return (
-    <div
-      data-testid="person-dossier-page"
-      style={{ padding: isMobile ? '16px 14px 44px' : '24px 36px 56px', maxWidth: 1080, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: isMobile ? 16 : 22 }}
-    >
-      {/* 顶栏导航 + 人物身份 + ViewMeta。手机上：返回 + 身份并一行、范围切换单独一行、徽章安静化 */}
-      <header style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 8 : 12, paddingBottom: isMobile ? 10 : 16, borderBottom: '1px solid var(--line-2, #e5e7eb)' }}>
-        {isMobile ? (
-          <>
-            {/* nowrap：徽章不换行，姓名块收缩加省略号 */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'nowrap', gap: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: '1 1 auto' }}>
-                <button type="button" onClick={() => navigate(axisPeopleLink())} style={{ ...backBtnStyle, flexShrink: 0 }}>
-                  ← 人物轴
-                </button>
-                <div style={{
-                  width: 34, height: 34, borderRadius: 10, background: 'var(--ink, #111827)', color: 'var(--paper, #fff)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                  fontFamily: 'var(--serif, Georgia, serif)', fontSize: 15, fontWeight: 600,
-                }}>
-                  {person.name.slice(0, 1)}
-                </div>
-                <div style={{ minWidth: 0, flex: '0 1 auto' }}>
-                  <h1 style={{ margin: 0, fontFamily: 'var(--serif, Georgia, serif)', fontSize: 20, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {person.name}
-                  </h1>
-                  <div style={{ fontSize: 12.5, color: 'var(--ink-3, #64748b)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {[person.role, person.org].filter(Boolean).join(' · ') || '参会人物'}
-                  </div>
-                </div>
-              </div>
-              {/* 安静模式：数据状态正常时整条隐藏，只在降级/待复核/低引文时出一颗小徽章 */}
-              <ViewMetaBar
-                meta={meta}
-                compact
-                quiet
-                style={{ flexShrink: 0 }}
-                sourceRefs={['v_person_reliability', 'v_commitment_ledger', 'v_decision_lineage']}
-                onOpenReview={() => navigate(relationReviewLink())}
-              />
-            </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {rangeChips}
-            </div>
-          </>
-        ) : (
-          <>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-              <button type="button" onClick={() => navigate(axisPeopleLink())} style={backBtnStyle}>
-                ← 返回人物轴
-              </button>
-              <ViewMetaBar
-                meta={meta}
-                sourceRefs={['v_person_reliability', 'v_commitment_ledger', 'v_decision_lineage']}
-                onOpenReview={() => navigate(relationReviewLink())}
-              />
-            </div>
-            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{
-                  width: 42, height: 42, borderRadius: 10, background: 'var(--ink, #111827)', color: 'var(--paper, #fff)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                  fontFamily: 'var(--serif, Georgia, serif)', fontSize: 18, fontWeight: 600,
-                }}>
-                  {person.name.slice(0, 1)}
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <h1 style={{ margin: 0, fontFamily: 'var(--serif, Georgia, serif)', fontSize: 26, fontWeight: 600 }}>
-                    {person.name}
-                  </h1>
-                  <div style={{ fontSize: 12.5, color: 'var(--ink-3, #64748b)', marginTop: 2 }}>
-                    {[person.role, person.org].filter(Boolean).join(' · ') || '参会人物'}
-                    {person.aliases.length > 0 && ` · 别名：${person.aliases.join(' / ')}`}
-                  </div>
-                </div>
-              </div>
-              {rangeChips}
-            </div>
-          </>
-        )}
-      </header>
-      <IdentityEvidence evidence={data.identityEvidence} />
+    <div className="mn-person-page" data-testid="person-dossier-page" aria-busy={loading}>
+      <PersonDossierHeader key={id} data={data} range={range} onRange={setRange}
+        hasScope={Boolean(initialScopeId)} hasMeeting={Boolean(initialMeetingId)} />
 
       {/* 上半区 · 信用与行为画像 (v_person_reliability + roleDistribution) */}
-      <section style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(170px, 1fr))', gap: isMobile ? 8 : 12 }}>
+      <section className="mn-person-stats" aria-label="履约与判断概览">
         <KpiCard compact={isMobile} label="守约率" value={fmtPct(reliability.commitKeptRate)} sub={`兑现 ${reliability.commitDone} / 逾期 ${reliability.commitSlipped}`} />
         <KpiCard compact={isMobile} label="假设命中率" value={fmtPct(reliability.assumptionHitRate)} sub="支撑决议的假设验证" />
         <KpiCard compact={isMobile} label="反事实准确率" value={fmtPct(reliability.counterfactualAccuracy)} sub="被否决路径事后校验" />
         <KpiCard
           compact={isMobile}
-          label="样本量 sample_n"
+          label="样本量"
           value={String(reliability.sampleN)}
-          sub={reliability.sampleN < 3 ? '样本偏少（降级提示）' : '样本充足'}
+          sub={reliability.sampleN < 3 ? '样本偏少，仅供参考' : '样本充足'}
           warn={reliability.sampleN < 3}
         />
       </section>
@@ -447,15 +332,5 @@ function Panel({ title, extra, children, compact = false }: { title: string; ext
 function EmptyText({ text }: { text: string }) {
   return <div style={{ fontSize: 12.5, color: 'var(--ink-3, #64748b)', fontStyle: 'italic' }}>{text}</div>;
 }
-
-const backBtnStyle: React.CSSProperties = {
-  border: '1px solid var(--line, #cbd5e1)',
-  background: 'var(--paper, #fff)',
-  color: 'var(--ink-2, #334155)',
-  borderRadius: 6,
-  padding: '5px 10px',
-  fontSize: 12,
-  cursor: 'pointer',
-};
 
 export default PersonDossierPage;

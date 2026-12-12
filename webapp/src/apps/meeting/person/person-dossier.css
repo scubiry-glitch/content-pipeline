@@ -1,0 +1,86 @@
+.mn-person-page, .mn-person-state {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--person-width);
+  margin-inline: auto;
+  padding: 10px var(--person-gutter) 52px;
+}
+.mn-person-state { font-size: 14px; color: var(--ink-3) }
+.mn-person-state[role="alert"] { color: var(--accent) }
+.mn-person-page { container: dossier / inline-size; display: flex; flex-direction: column; gap: 20px }
+.mn-person-header { padding-bottom: 12px; border-bottom: 1px solid var(--line-2); overflow-wrap: anywhere }
+.mn-person-overview, .mn-person-info, .mn-person-identity, .mn-person-toggle, .mn-person-toggle span {
+  display: flex;
+  align-items: center;
+}
+.mn-person-overview, .mn-person-info { justify-content: space-between; gap: 16px }
+.mn-person-identity { gap: 14px; min-width: 0 }
+.mn-person-avatar {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: #823c21;
+  font: 600 23px/1 var(--serif);
+}
+.mn-person-identity h1 { font: 600 27px/1.25 var(--serif); text-wrap: balance }
+.mn-person-identity p { text-wrap: pretty; margin: 4px 0 0; color: var(--ink-3); font: 13px/1.55 var(--sans) }
+.mn-person-range {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--paper-2);
+}
+.mn-person-range button, .mn-person-toggle {
+  border: 0;
+  color: var(--ink-2);
+  background: none;
+  cursor: pointer;
+  font: 500 13px/1.45 var(--sans);
+}
+.mn-person-range button { white-space: nowrap; min-height: 32px; padding: 4px 13px; border-radius: 6px }
+.mn-person-range button:hover { background: var(--paper-3) }
+.mn-person-range button[aria-pressed="true"] { color: var(--paper); background: var(--ink) }
+.mn-person-info { margin-top: 12px; flex-wrap: wrap; gap: 6px 14px }
+.mn-person-info > * { min-width: 0; max-width: 100% }
+.mn-person-toggle { padding: 0; min-height: 32px; flex-wrap: wrap; text-align: left; gap: 4px 12px }
+.mn-person-toggle span { gap: 4px; flex-shrink: 0 }
+.mn-person-toggle:hover span, .mn-person-toggle[aria-expanded="true"] span { color: #823c21 }
+.mn-person-toggle[aria-expanded="true"] svg { transform: rotate(180deg) }
+.mn-person-toggle small { font: 12px/1.5 var(--sans); color: var(--ink-3) }
+.mn-person-toggle strong { font-size: 12px; color: #945314 }
+#person-dossier-details:not([hidden], :empty) {
+  background: var(--paper-2);
+  margin-top: 8px;
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.mn-person-aliases { color: var(--ink-2); margin: 0 }
+#person-dossier-details section { margin-block: 6px }
+#person-dossier-details summary { cursor: pointer; padding-block: 3px }
+#person-dossier-details details details { padding-left: 12px }
+#person-dossier-details a { color: var(--teal); text-decoration: underline; text-underline-offset: 3px }
+.mn-person-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px }
+@container dossier (max-width: 690px) {
+  .mn-person-overview { align-items: stretch; flex-direction: column; gap: 14px }
+  .mn-person-identity { gap: 11px; align-items: flex-start }
+  .mn-person-avatar { width: 44px; height: 44px; font-size: 19px; border-radius: 12px }
+  .mn-person-identity h1 { font-size: 23px }
+  .mn-person-range button { min-height: 38px; min-width: 0; padding: 4px 2px }
+  .mn-person-toggle { min-height: 40px }
+  .mn-person-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
+}
+@media(max-width: 767px) {
+  .mn-person-page { gap: 16px; padding-top: 6px }
+  .mn-person-info { margin-top: 8px }
+}
