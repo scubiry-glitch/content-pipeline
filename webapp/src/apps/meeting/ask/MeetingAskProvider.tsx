@@ -93,7 +93,9 @@ export function MeetingAskProvider({ meetingId, meetingTitle, enabled, children 
   return (
     <MeetingAskContext.Provider value={enabled ? openAsk : null}>
       {children}
+      {/* 抽屉渲染在 .meeting-proto 外层之外，套一层取得设计变量（display: contents 不影响布局） */}
       {enabled && (
+        <div className="meeting-proto" style={{ display: 'contents' }}>
         <MeetingAskDrawer
           open={open} onClose={() => setOpen(false)}
           meetingId={meetingId} meetingTitle={meetingTitle}
@@ -104,6 +106,7 @@ export function MeetingAskProvider({ meetingId, meetingTitle, enabled, children 
           onSend={(q) => void stream.send(q, named, focus)}
           onStop={stream.stop} onClear={stream.clear} onSave={save}
         />
+        </div>
       )}
     </MeetingAskContext.Provider>
   );

@@ -19,7 +19,6 @@ import { buildAskPrompt, parseRespondent, type AskFocus, type AskHistoryItem } f
 import { listAskRespondents, loadAskMeeting, resolveAskPersona } from '../ask/askContext.js';
 import { UUID_RE, type MeetingNotesRouteCtx } from './context.js';
 
-const { bin: CLAUDE_BIN, model: ASK_MODEL, timeoutMs: ASK_TIMEOUT_MS, concurrency: ASK_CONCURRENCY } = meetingAskSettings();
 const QUESTION_CAP = 4_000;
 
 let running = 0;
@@ -74,6 +73,8 @@ export function registerMeetingAskRoutes(fastify: FastifyInstance, { engine }: M
     const persona = await resolveAskPersona(db, wsId, ctx, respondent);
     if (!persona) return reply.code(404).send({ error: 'Not Found', code: 'RESPONDENT_NOT_FOUND' });
 
+    // 每次请求现读：模块加载早于 dotenv，顶层常量会拿不到 .env 里的 CLAUDE_CLI_BIN
+    const { bin: CLAUDE_BIN, model: ASK_MODEL, timeoutMs: ASK_TIMEOUT_MS, concurrency: ASK_CONCURRENCY } = meetingAskSettings();
     if (running >= ASK_CONCURRENCY) {
       return reply.code(429).send({ error: 'Too Many Requests', code: 'ASK_BUSY', message: '同时进行的追问太多，请稍后再试' });
     }
@@ -121,15 +122,18 @@ export function registerMeetingAskRoutes(fastify: FastifyInstance, { engine }: M
       });
       let stderr = '';
       proc.stderr.on('data', (c: Buffer) => { stderr += c.toString('utf8'); });
+      let spawnError: string | null = null;
       const code: number = await new Promise((res) => {
-        proc.on('error', () => res(-1));
+        proc.on('error', (e) => { spawnError = e.message; res(-1); });
         proc.on('close', (c) => res(c ?? -1));
       });
       clearTimeout(timer);
       request.raw.off('close', onClientClose);
       if (code !== 0 && !reply.raw.destroyed) {
         const limited = /429|rate.?limit|overloaded|529/i.test(stderr);
-        sseEvent(reply, 'error', { message: limited ? '模型额度繁忙，请稍后再试' : `claude exit ${code}${stderr ? `: ${stderr.slice(0, 300)}` : ''}` });
+        if (spawnError) request.log.error({ id, bin: CLAUDE_BIN, err: spawnError }, 'meetingAsk spawn failed');
+        sseEvent(reply, 'error', { message: limited ? '模型额度繁忙，请稍后再试'
+          : spawnError ? `无法启动 Claude CLI（${spawnError}）` : `claude exit ${code}${stderr ? `: ${stderr.slice(0, 300)}` : ''}` });
       }
       if (!reply.raw.destroyed) {
         sseEvent(reply, 'done', {});
