@@ -18,8 +18,8 @@ import { SUB_AFFECTS, AXIS_SHORT_LABEL } from './AxisRegeneratePanel';
 
 const gateLabels = { title: '标题', participants: '参会人', topics: '议题脉络', tensions: '张力双方', beliefs: '信念演化' } as const;
 const gateStates = { passed: '通过', needs_review: '待复核', not_observed: '已查未见', insufficient_source: '原文不足', read_error: '核验失败', skipped: '已跳过' } as const;
-export function StagedRunDetails({ runId }: { runId: string }) {
-  const [open, setOpen] = useState(false);
+export function StagedRunDetails({ runId, defaultOpen = false }: { runId: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const { data, error, isLoading } = useSWR(
     open ? ['meeting-notes/staged-report', runId] : null,
     () => meetingNotesApi.getStagedRunReport(runId),
@@ -67,6 +67,7 @@ export function StagedRunDetails({ runId }: { runId: string }) {
 
   return (
     <details
+      open={defaultOpen || undefined}
       onToggle={(event) => setOpen(event.currentTarget.open)}
       style={{ padding: '8px 12px', margin: '8px 0', border: '1px solid var(--line-2)', borderRadius: 6, fontSize: 12, color: 'var(--ink-2)' }}
     >

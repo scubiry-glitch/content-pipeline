@@ -714,7 +714,7 @@ export function VariantEditorial() {
       <aside style={{
         width: isMobile ? '100%' : 260,
         flexShrink: 0,
-        padding: isMobile ? '14px 16px 10px' : '32px 24px 24px 32px',
+        padding: isMobile ? '8px 12px 6px' : '32px 24px 24px 32px',
         borderRight: isMobile ? 'none' : '1px solid var(--line-2)',
         borderBottom: isMobile ? '1px solid var(--line-2)' : 'none',
         display: 'flex', flexDirection: 'column', gap: isMobile ? 12 : 28,
@@ -849,7 +849,7 @@ export function VariantEditorial() {
       </aside>
 
       {/* ── Article body ── */}
-      <main style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '14px 16px 40px' : '48px 56px 80px', position: 'relative' }}>
+      <main style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '12px 16px 40px' : '48px 56px 80px', position: 'relative' }}>
         {/* Header */}
         <div style={{ maxWidth: 720 }}>
           {!isMobile && (
@@ -864,10 +864,10 @@ export function VariantEditorial() {
           )}
           <h1 style={{
             fontFamily: 'var(--serif)', fontWeight: 500,
-            fontSize: isMobile ? 22 : 44,
-            lineHeight: isMobile ? 1.3 : 1.12,
+            fontSize: isMobile ? 18 : 44,
+            lineHeight: isMobile ? 1.35 : 1.12,
             letterSpacing: '-0.02em',
-            margin: isMobile ? '0 0 6px' : '14px 0 8px',
+            margin: isMobile ? '0 0 2px' : '14px 0 8px',
           }}>
             {displayTitle}
           </h1>
@@ -878,7 +878,7 @@ export function VariantEditorial() {
           </div>
         </div>
 
-        <div style={{ height: 1, background: 'var(--line-2)', margin: isMobile ? '12px 0 16px' : '36px 0 44px', maxWidth: 860 }} />
+        <div style={{ height: 1, background: 'var(--line-2)', margin: isMobile ? '10px 0 12px' : '36px 0 44px', maxWidth: 860 }} />
 
         {/* Dimension content */}
         {dim === 'topics' && (

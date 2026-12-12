@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
+import { useIsMobile } from '../../../shared/useIsMobile';
 import { relationReviewLink } from '../../../shared/appLinks';
 import { meetingV1Api, type TopicBriefsResponse } from '../v1Api';
 import { TopicBriefCard, type TranscriptTurnLike } from './TopicBriefCard';
@@ -41,6 +42,7 @@ export function TopicBriefsView({
   onEmptyOrError,
 }: TopicBriefsViewProps) {
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const [response, setData] = useState<TopicBriefsResponse | null>(null);
   const candidate = readOnly ? sharedData : response;
   const data = candidate?.targetId === targetId && candidate?.targetKind === targetKind ? candidate : null;
@@ -130,14 +132,14 @@ export function TopicBriefsView({
   const isEmpty = meta.display_state === 'empty' || (data?.topics.length ?? 0) === 0;
 
   return (
-    <div data-testid="topic-briefs-view" style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 940 }}>
-      {/* 顶部标题 + ViewMeta 指示条 */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+    <div data-testid="topic-briefs-view" style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 10 : 16, maxWidth: 940 }}>
+      {/* 顶部标题 + ViewMeta 指示条；手机上去掉英文眉题、标题缩小、指示条用紧凑样式 */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: isMobile ? 6 : 12 }}>
         <div>
-          <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'var(--ink-4, #94a3b8)', letterSpacing: '0.12em', textTransform: 'uppercase' }}>
+          {!isMobile && <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 10.5, color: 'var(--ink-4, #94a3b8)', letterSpacing: '0.12em', textTransform: 'uppercase' }}>
             TOPIC-FIRST · {targetKind === 'meeting' ? '单场议题脉络' : 'Scope 跨会议议题聚合'}
-          </div>
-          <h2 style={{ margin: '4px 0 0', fontFamily: 'var(--serif, Georgia, serif)', fontSize: 22, fontWeight: 500, color: 'var(--ink, #111827)' }}>
+          </div>}
+          <h2 style={{ margin: isMobile ? 0 : '4px 0 0', fontFamily: 'var(--serif, Georgia, serif)', fontSize: isMobile ? 17 : 22, fontWeight: 500, color: 'var(--ink, #111827)' }}>
             {targetKind === 'scope' && data?.title ? `${data.title} · 议题总览` : '议题总览'}
           </h2>
         </div>
@@ -145,6 +147,7 @@ export function TopicBriefsView({
           meta={meta}
           sourceRefs={['v_decision_lineage', 'v_commitment_ledger', 'v_question_ledger']}
           unownedCount={data?.pendingUnownedCount ?? 0}
+          compact={isMobile}
           onOpenReview={readOnly ? undefined : () => navigate(relationReviewLink(targetKind === 'meeting' ? targetId : null))}
         />
       </div>
@@ -169,7 +172,14 @@ export function TopicBriefsView({
 
       {/* 筛选栏 */}
       {!isEmpty && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <div
+          className={isMobile ? 'mp-scroll-h' : undefined}
+          style={{
+            display: 'flex', alignItems: 'center', gap: 6,
+            flexWrap: isMobile ? 'nowrap' : 'wrap',
+            ...(isMobile ? { overflowX: 'auto' as const, WebkitOverflowScrolling: 'touch' as const, margin: '0 -16px', padding: '0 16px' } : {}),
+          }}
+        >
           {([
             { id: 'all', label: `全部议题 (${data?.topics.filter((t) => t.kind !== 'other').length ?? 0})` },
             { id: 'review', label: '待复核 / 无主' },
@@ -183,8 +193,10 @@ export function TopicBriefsView({
                 type="button"
                 onClick={() => setFilter(f.id)}
                 style={{
-                  padding: '5px 11px',
+                  padding: isMobile ? '4px 10px' : '5px 11px',
                   borderRadius: 999,
+                  flexShrink: 0,
+                  whiteSpace: 'nowrap',
                   border: `1px solid ${active ? 'var(--ink, #111827)' : 'var(--line, #e2e8f0)'}`,
                   background: active ? 'var(--ink, #111827)' : 'var(--paper, #fff)',
                   color: active ? 'var(--paper, #fff)' : 'var(--ink-2, #475569)',

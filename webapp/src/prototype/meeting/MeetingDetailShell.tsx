@@ -62,6 +62,7 @@ export function MeetingDetailShell() {
   const navigate = useNavigate();
   const forceMock = useForceMock();
   const isMobile = useIsMobile();
+  const [runOpen, setRunOpen] = useState(false);
 
   const m = id && id !== MEETING.id ? { ...MEETING, id } : MEETING;
 
@@ -191,7 +192,7 @@ export function MeetingDetailShell() {
     <div style={{
       display: 'flex', gap: 2, border: '1px solid var(--line)',
       borderRadius: 6, padding: 3, background: 'var(--paper-2)',
-      ...(isMobile ? { width: '100%' } : {}),
+      ...(isMobile ? { flexShrink: 0, padding: 2 } : {}),
     }}>
       {views.map((v) => (
         <NavLink
@@ -199,13 +200,13 @@ export function MeetingDetailShell() {
           to={v.to}
           title={v.sub}
           style={({ isActive }) => ({
-            padding: isMobile ? '7px 0' : '5px 12px',
+            padding: isMobile ? '4px 10px' : '5px 12px',
             borderRadius: 4, fontSize: 12.5,
             fontFamily: 'var(--sans)', textDecoration: 'none',
             fontWeight: isActive ? 600 : 450,
             background: isActive ? 'var(--ink)' : 'transparent',
             color: isActive ? 'var(--paper)' : 'var(--ink-2)',
-            ...(isMobile ? { flex: 1, textAlign: 'center' } : {}),
+            ...(isMobile ? { textAlign: 'center' } : {}),
           })}
         >
           {isMobile ? v.to.toUpperCase() : v.label}
@@ -228,8 +229,8 @@ export function MeetingDetailShell() {
         position: 'sticky', top: 0, zIndex: 10,
         background: 'var(--paper)',
         borderBottom: '1px solid var(--line-2)',
-        padding: isMobile ? '10px 14px' : '12px 28px',
-        display: 'flex', flexDirection: 'column', gap: isMobile ? 8 : 0,
+        padding: isMobile ? '6px 12px' : '12px 28px',
+        display: 'flex', flexDirection: 'column', gap: 0,
       }}>
         {/* Row 1: 返回 + title + date + (desktop: badges/share/tabs) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 16 }}>
@@ -319,7 +320,7 @@ export function MeetingDetailShell() {
                   fontFamily: 'var(--serif)', fontWeight: 600,
                   fontSize: isMobile ? 14 : 15,
                   whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                  maxWidth: isMobile ? '52vw' : 520,
+                  maxWidth: isMobile ? '100%' : 520,
                 }}>
                   {effectiveTitle}
                 </div>
@@ -413,16 +414,14 @@ export function MeetingDetailShell() {
             </div>
           )}
 
-          {/* Mobile: share button only */}
+          {/* Mobile: A/B/C 切换 + 图标分享并入同一行，省掉第二行 */}
           {isMobile && (
-            <div style={{ flexShrink: 0 }}>
-              <ShareButton meetingId={id} disabled={!UUID_RE.test(id)} />
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+              {viewTabsRow}
+              <ShareButton meetingId={id} disabled={!UUID_RE.test(id)} iconOnly />
             </div>
           )}
         </div>
-
-        {/* Row 2 (mobile only): A/B/C tab switcher */}
-        {isMobile && viewTabsRow}
         {apiDetail?.analysis?.attendanceNote && !apiDetail.analysis.participants?.length && (
           <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ink-2)', overflowWrap: 'anywhere' }}>
             参会说明（原文第 {apiDetail.analysis.attendanceNote.line} 行） {apiDetail.analysis.attendanceNote.text}
@@ -431,11 +430,16 @@ export function MeetingDetailShell() {
       </header>
 
       {/* R3-A · 改动一：4 徽章 status bar — 决策质量 / 必要性 / 情绪峰 / 张力峰 */}
-      <MeetingHealthBadges health={health} />
+      <MeetingHealthBadges
+        health={health}
+        onToggleRun={isMobile && runSource?.mode === 'staged' && runSource.runId ? () => setRunOpen((v) => !v) : undefined}
+        runOpen={runOpen}
+      />
 
-      {runSource?.mode === 'staged' && runSource.runId && (
-        <div style={{ padding: '0 16px' }}>
-          <StagedRunDetails key={runSource.runId} runId={runSource.runId} />
+      {/* 手机上运行详情默认不占行：体征条末尾的「运行」按钮展开 */}
+      {runSource?.mode === 'staged' && runSource.runId && (!isMobile || runOpen) && (
+        <div style={{ padding: isMobile ? '0 12px' : '0 16px' }}>
+          <StagedRunDetails key={runSource.runId} runId={runSource.runId} defaultOpen={isMobile} />
         </div>
       )}
 
@@ -464,7 +468,11 @@ export function MeetingDetailShell() {
 
 // R3-A · 改动一：单场会议 health 4 徽章
 // 决策质量 / 必要性 / 情绪峰 / 张力峰；点击徽章 → 当前视图内对应 anchor 的平滑滚动
-function MeetingHealthBadges({ health }: { health: MeetingHealth | null }) {
+function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
+  health: MeetingHealth | null;
+  onToggleRun?: () => void;
+  runOpen?: boolean;
+}) {
   const isMobile = useIsMobile();
   // 数据完全空也保留一行轻量占位，让用户知道有这个区域（避免页面突然多/少一条）
   const verdictText = (v?: 'async_ok' | 'partial' | 'needed') =>
@@ -566,6 +574,22 @@ function MeetingHealthBadges({ health }: { health: MeetingHealth | null }) {
         张力峰 {tensionPeak > 0 ? tensionPeak.toFixed(2) : '—'}
         {tensionCount > 0 && <span style={{ opacity: 0.6, fontWeight: 500 }}>· {tensionCount}</span>}
       </button>
+      {onToggleRun && (
+        <button
+          onClick={onToggleRun}
+          aria-expanded={runOpen}
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: 4,
+            padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
+            background: runOpen ? 'var(--ink)' : 'var(--paper)',
+            color: runOpen ? 'var(--paper)' : 'var(--ink-2)',
+            border: '1px solid var(--line)',
+            fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
+          }}
+        >
+          运行详情 {runOpen ? '▴' : '▾'}
+        </button>
+      )}
       {!isMobile && (
         <span style={{ marginLeft: 'auto', color: 'var(--ink-3)', fontSize: 10 }}>
           来源 · GET /meetings/:id/health
@@ -619,7 +643,7 @@ function VersionsButton({ meetingId, disabled }: { meetingId: string; disabled?:
   );
 }
 
-function ShareButton({ meetingId, disabled }: { meetingId: string; disabled?: boolean }) {
+function ShareButton({ meetingId, disabled, iconOnly }: { meetingId: string; disabled?: boolean; iconOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -639,7 +663,7 @@ function ShareButton({ meetingId, disabled }: { meetingId: string; disabled?: bo
         disabled={disabled}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 5,
-          padding: '5px 12px', borderRadius: 6, cursor: disabled ? 'default' : 'pointer',
+          padding: iconOnly ? '6px 8px' : '5px 12px', borderRadius: 6, cursor: disabled ? 'default' : 'pointer',
           border: '1px solid var(--line)', background: open ? 'var(--paper-2)' : 'var(--paper)',
           color: 'var(--ink-2)', fontFamily: 'var(--sans)', fontSize: 12.5,
           opacity: disabled ? 0.5 : 1,
@@ -653,7 +677,7 @@ function ShareButton({ meetingId, disabled }: { meetingId: string; disabled?: bo
           <line x1="4.4" y1="7.2" x2="11.6" y2="3.8" />
           <line x1="4.4" y1="8.8" x2="11.6" y2="12.2" />
         </svg>
-        分享
+        {!iconOnly && '分享'}
       </button>
       {open && (
         <div ref={panelRef} style={{
