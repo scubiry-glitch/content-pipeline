@@ -1,8 +1,8 @@
-// VariantThreads — C 视图 · 人物编织
+// VariantThreads — B 视图 · 析（P6.17 前为 C · Threads） · 人物编织
 // 原型来源：/tmp/mn-proto/variant-c.jsx VariantThreads
 
 import { useState, useEffect, useMemo, type CSSProperties } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { MEETING, PARTICIPANTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
@@ -14,6 +14,9 @@ import { partitionConsensus, type ResolvePositionOwner } from './_consensusAttri
 import { SingleAttributionSection, UnverifiedAttributionSection } from './SingleAttributionSection';
 import { useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { useIsMobile } from '../../shared/useIsMobile';
+import { SecTension, SecCrossView, SecNewCognition, useMeetingTensionCards } from './_analysisSections';
+import { MeetingChatDrawer } from './MeetingChatDrawer';
+import { useMeetingShellTitle } from './MeetingDetailShell';
 
 type PFn = (id: string) => Participant;
 type ThreadEvent = { t: number; kind: string; label?: string; ref?: string };
@@ -751,8 +754,23 @@ export function VariantThreads() {
   const { id } = useParams<{ id: string }>();
   const forceMock = useForceMock();
   const isMobile = useIsMobile();
-  const [view, setView] = useState<'threads' | 'consensus' | 'focus' | 'affect'>('threads');
-  const [a, setA] = useState<typeof ANALYSIS>(ANALYSIS);
+  // P6.17「析」：张力 / 共识与分歧 / 人物 / 情绪，?view= 指定 tab
+  const [searchParams, setSearchParams] = useSearchParams();
+  const qView = searchParams.get('view');
+  const view: AnalyzeView = isAnalyzeView(qView) ? qView : 'tension';
+  const setView = (next: AnalyzeView) => {
+    setSearchParams((prev) => {
+      const p = new URLSearchParams(prev);
+      if (next === 'tension') p.delete('view'); else p.set('view', next);
+      return p;
+    }, { replace: true });
+  };
+  const [aBase, setA] = useState<typeof ANALYSIS>(ANALYSIS);
+  const tensionCards = useMeetingTensionCards(id, forceMock);
+  // 「追问此会」抽屉（P6.17 从原 B 工作台移来）：null = 会议级，非空 = 张力级
+  const [chat, setChat] = useState<{ open: boolean; tension: typeof ANALYSIS.tension[number] | null }>({ open: false, tension: null });
+  const shellTitle = useMeetingShellTitle();
+  const a = useMemo(() => (tensionCards ? { ...aBase, tension: tensionCards } : aBase), [aBase, tensionCards]);
   // 与 forceMock 同步：API 模式下初值为 false，避免 API 数据未到达前 UI 把 fixture 当真实数据
   const usingMock = forceMock;
   const [apiState, setApiState] = useState<'loading' | 'ok' | 'error' | 'skipped'>('skipped');
@@ -900,12 +918,21 @@ export function VariantThreads() {
     );
   }
 
-  const threadViews = [
-    { id: 'threads',   label: '信念线' },
-    { id: 'consensus', label: '共识 / 分歧图' },
-    { id: 'focus',     label: '关注点星云' },
-    { id: 'affect',    label: '情绪温度曲线' },
-  ] as const;
+  const threadViews: ReadonlyArray<{ id: AnalyzeView; label: string }> = [
+    { id: 'tension',   label: a.tension?.length ? `张力 ${a.tension.length}` : '张力' },
+    { id: 'consensus', label: '共识与分歧' },
+    { id: 'people',    label: '人物' },
+    { id: 'affect',    label: '情绪' },
+  ];
+  const pad = isMobile ? '16px 14px 22px' : '26px 56px 32px';
+  const canAsk = !shellDetail?.shared;
+  const askButton = canAsk ? (
+    <button type="button" onClick={() => setChat({ open: true, tension: null })} title="基于会议上下文向 Claude 或专家追问" style={{
+      display: 'flex', alignItems: 'center', gap: 6, padding: isMobile ? '3px 9px' : '5px 10px', flexShrink: 0,
+      border: '1px solid var(--accent)', background: 'var(--accent-soft)', color: 'oklch(0.32 0.1 40)',
+      fontSize: 12, borderRadius: 5, cursor: 'pointer', fontFamily: 'var(--sans)', fontWeight: 600,
+    }}>💬 {isMobile ? '追问' : '追问此会'}</button>
+  ) : null;
 
   return (
     <div style={{
@@ -920,8 +947,8 @@ export function VariantThreads() {
         <MobileSubTabs
           items={threadViews}
           value={view}
-          onChange={(id: 'threads' | 'consensus' | 'focus' | 'affect') => setView(id)}
-          trailing={<MonoMeta>{usingMock ? '6 人' : `${apiParticipants.length} 人`}</MonoMeta>}
+          onChange={setView}
+          trailing={askButton ?? <MonoMeta>{usingMock ? '6 人' : `${apiParticipants.length} 人`}</MonoMeta>}
         />
       ) : (
       <header style={{
@@ -937,8 +964,8 @@ export function VariantThreads() {
           <div style={{
             fontFamily: 'var(--serif)', fontStyle: 'italic', fontWeight: 600,
             fontSize: isMobile ? 18 : 22, letterSpacing: '-0.01em',
-          }}>Threads</div>
-          {!isMobile && <MonoMeta>· 会议编织视图</MonoMeta>}
+          }}>析</div>
+          {!isMobile && <MonoMeta>· 张力、分歧、人物与情绪</MonoMeta>}
           {usingMock && <MockBadge />}
         </div>
         <div style={{
@@ -960,15 +987,62 @@ export function VariantThreads() {
         {usingMock && <Chip tone="ghost" style={{ flexShrink: 0 }}><Icon name="clock" size={11} /> {MEETING.duration}</Chip>}
         <Chip tone="ghost" style={{ flexShrink: 0 }}><Icon name="users" size={11} /> {usingMock ? '6 人' : `${apiParticipants.length} 人`}</Chip>
         {usingMock && <Chip tone="accent" style={{ flexShrink: 0 }}>3 experts · standard</Chip>}
+        {askButton}
       </header>
       )}
 
-      {view === 'threads'   && <ThreadView    a={a} isMock={usingMock} P={P} participants={lanePeople} events={derivedEvents} />}
-      {view === 'consensus' && <ConsensusGraph a={a} isMock={forceMock} participants={lanePeople} P={P} resolve={resolveLane} />}
-      {view === 'focus'     && <FocusNebula   a={a} isMock={forceMock} P={P} />}
-      {view === 'affect'    && <AffectiveTrace isMock={usingMock} />}
+      {view === 'tension' && (
+        <div style={{ padding: pad, overflowY: 'auto' }}>
+          {(a.tension?.length ?? 0) > 0
+            ? <SecTension a={a} isMock={usingMock} P={P} onAsk={canAsk ? (t) => setChat({ open: true, tension: t }) : undefined} />
+            : <EmptyNote>本场没有抽取到张力。</EmptyNote>}
+        </div>
+      )}
+      {view === 'consensus' && (
+        <div style={{ overflowY: 'auto' }}>
+          <ConsensusGraph a={a} isMock={forceMock} participants={lanePeople} P={P} resolve={resolveLane} />
+          {(a.crossView?.length ?? 0) > 0 && (
+            <div style={{ padding: pad, borderTop: '1px solid var(--line-2)' }}>
+              <SecCrossView a={a} P={P} />
+            </div>
+          )}
+        </div>
+      )}
+      {view === 'people' && (
+        <div style={{ overflowY: 'auto' }}>
+          <ThreadView a={a} isMock={usingMock} P={P} participants={lanePeople} events={derivedEvents} />
+          <div style={{ borderTop: '1px solid var(--line-2)' }}>
+            <FocusNebula a={a} isMock={forceMock} P={P} />
+          </div>
+          {(a.newCognition?.length ?? 0) > 0 && (
+            <div style={{ padding: pad, borderTop: '1px solid var(--line-2)' }}>
+              <SecNewCognition a={a} P={P} />
+            </div>
+          )}
+        </div>
+      )}
+      {view === 'affect' && <AffectiveTrace isMock={usingMock} />}
+      {canAsk && (
+        <MeetingChatDrawer
+          open={chat.open}
+          onClose={() => setChat((c) => ({ ...c, open: false }))}
+          meetingId={id ?? null}
+          meetingTitle={shellTitle || '会议'}
+          tension={chat.tension}
+          resolveParticipant={P}
+        />
+      )}
     </div>
   );
+}
+
+type AnalyzeView = 'tension' | 'consensus' | 'people' | 'affect';
+function isAnalyzeView(v: string | null): v is AnalyzeView {
+  return v === 'tension' || v === 'consensus' || v === 'people' || v === 'affect';
+}
+
+function EmptyNote({ children }: { children: string }) {
+  return <div style={{ color: 'var(--ink-3)', fontSize: 13, padding: '24px 0' }}>{children}</div>;
 }
 
 // ── label slot allocator：按 x 坐标贪心分配行，避免水平重叠 ──

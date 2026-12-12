@@ -5,7 +5,6 @@ import { expect, it, vi } from 'vitest';
 import { meetingNotesApi } from '../src/api/meetingNotes';
 import { SharedMeetingDetailShell } from '../src/prototype/meeting/SharedMeetingDetailShell';
 import { VariantEditorial } from '../src/prototype/meeting/VariantEditorial';
-import { VariantWorkbench } from '../src/prototype/meeting/VariantWorkbench';
 import { VariantThreads } from '../src/prototype/meeting/VariantThreads';
 
 vi.mock('../src/contexts/AuthContext', () => ({ useAuth: () => ({ user: null, currentWorkspace: null }) }));
@@ -14,8 +13,9 @@ vi.mock('../src/shared/useIsMobile', () => ({ useIsMobile: () => false }));
 const visibleText = (node: ReactTestInstance | string): string => typeof node === 'string'
   ? node : node.children.map(visibleText).join('');
 
-for (const [view, Component] of [['a', VariantEditorial], ['b', VariantWorkbench], ['c', VariantThreads]] as const) {
-  it(`共享 ${view.toUpperCase()} 页按已确认人物归并同一人的观点，保留两种主张`, async () => {
+// P6.17：共识与分歧只在「析」（/b?view=consensus）；旧 /a?dim=consensus 深链跳转过去
+for (const [label, entry] of [['析 · 共识与分歧', 'b?view=consensus'], ['旧 A 深链跳转', 'a?dim=consensus']] as const) {
+  it(`共享页按已确认人物归并同一人的观点，保留两种主张（${label}）`, async () => {
     const get = vi.spyOn(meetingNotesApi, 'getSharedMeeting').mockResolvedValue({
       meeting: {
         meetingId: 'm', title: '收储方案讨论', runSource: { state: 'succeeded' },
@@ -36,17 +36,12 @@ for (const [view, Component] of [['a', VariantEditorial], ['b', VariantWorkbench
     });
     let root: ReturnType<typeof create> | undefined;
     try {
-      await act(async () => { root = create(<MemoryRouter initialEntries={[`/meeting/shared/token/detail/${view}?dim=consensus`]}>
+      await act(async () => { root = create(<MemoryRouter initialEntries={[`/meeting/shared/token/detail/${entry}`]}>
         <Routes><Route path="/meeting/shared/:token/detail" element={<SharedMeetingDetailShell />}>
-          <Route path={view} element={<Component />} />
+          <Route path="a" element={<VariantEditorial />} />
+          <Route path="b" element={<VariantThreads />} />
         </Route></Routes>
       </MemoryRouter>); });
-      if (view !== 'a') {
-        const button = root!.root.findAllByType('button').find(b => visibleText(b).includes('共识/分歧') ||
-          visibleText(b).includes('共识 / 分歧图'));
-        expect(button).toBeDefined();
-        act(() => button!.props.onClick());
-      }
       const section = root!.root.findByProps({ 'aria-label': '同一署名下的观点' });
       const shown = visibleText(section);
       for (const text of ['低价回收无法实现目标', '高价回收带来流通压力', '覆盖存量资产', '需要覆盖资金成本', '甲']) {

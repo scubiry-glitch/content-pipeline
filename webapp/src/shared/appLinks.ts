@@ -11,8 +11,9 @@ export function meetingTopicsLink(meetingId: string): string {
 }
 
 export function meetingTranscriptTurnLink(meetingId: string, turn?: number | string | null): string {
-  const base = `/meeting/${encodeURIComponent(meetingId)}/b`;
-  return turn !== undefined && turn !== null ? `${base}?turn=${encodeURIComponent(String(turn))}` : base;
+  // P6.17：逐字原文在「核 · 原文」
+  const base = `/meeting/${encodeURIComponent(meetingId)}/c?tab=transcript`;
+  return turn !== undefined && turn !== null ? `${base}&turn=${encodeURIComponent(String(turn))}` : base;
 }
 
 export function scopeTopicsLink(scopeId?: string | null): string {

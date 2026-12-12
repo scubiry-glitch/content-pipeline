@@ -6,7 +6,7 @@ import { SharedMeetingDetailShell } from '../src/prototype/meeting/SharedMeeting
 import { adaptApiAnalysis } from '../src/prototype/meeting/_apiAdapters';
 import { meetingNotesApi } from '../src/api/meetingNotes';
 import { VariantEditorial } from '../src/prototype/meeting/VariantEditorial';
-import { VariantWorkbench } from '../src/prototype/meeting/VariantWorkbench';
+import { VariantThreads } from '../src/prototype/meeting/VariantThreads';
 
 let mobileMock = false;
 vi.mock('../src/contexts/AuthContext', () => ({ useAuth: () => ({ user: null, currentWorkspace: null }) }));
@@ -43,17 +43,18 @@ it('共享 C 视图读取与普通页相同的完整精读数据，不丢失星�
   } finally { if (root) act(() => root!.unmount()); get.mockRestore(); }
 });
 
-it('共享工作台保留内容，隐藏需要成员权限的追问入口', async () => {
+it('共享「析」视图四个 tab 齐全，不显示需要成员权限的追问入口', async () => {
   const get = vi.spyOn(meetingNotesApi, 'getSharedMeeting').mockResolvedValue({ meeting: {
     meetingId: 'm', title: '评审', participants: [], runSource: { state: 'succeeded' }, sections: [], axes: {},
   } });
   let root: ReturnType<typeof create> | undefined;
   try {
     await act(async () => { root = create(<MemoryRouter initialEntries={['/meeting/shared/token/detail/b']}><Routes>
-      <Route path="/meeting/shared/:token/detail" element={<SharedMeetingDetailShell />}><Route path="b" element={<VariantWorkbench />} /></Route>
+      <Route path="/meeting/shared/:token/detail" element={<SharedMeetingDetailShell />}><Route path="b" element={<VariantThreads />} /></Route>
     </Routes></MemoryRouter>); });
-    expect(JSON.stringify(root!.toJSON())).toContain('三栏工作台');
-    expect(JSON.stringify(root!.toJSON())).not.toContain('追问此会');
+    const shown = visibleText(root!.root);
+    for (const label of ['张力', '共识与分歧', '人物', '情绪']) expect(shown).toContain(label);
+    expect(shown).not.toContain('追问此会');
   } finally { if (root) act(() => root!.unmount()); get.mockRestore(); }
 });
 
@@ -86,7 +87,9 @@ it('分享详情头部隐藏内部 UUID，移动端使用两行防挤压布局',
     expect(header.props.style.flexDirection).toBe('column');
     expect(visibleText(header)).not.toContain(uuid);
     expect(visibleText(header)).toContain('只读分享');
-    expect(visibleText(header)).toContain('A · 精读');
+    // P6.17：分享页只有「读 / 析」，没有「核」
+    const tabs = header.findAll((n) => typeof n.props?.to === 'string').map((n) => n.props.to);
+    expect([...new Set(tabs)]).toEqual(['a', 'b']);
     // 标题已自带日期时，顶栏不再重复渲染一遍日期
     expect(visibleText(header).match(/2026-12-10/g)?.length).toBe(1);
     const badge = header.findAllByType('span').find((s) => visibleText(s).includes('只读分享'));

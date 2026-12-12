@@ -256,8 +256,8 @@ export function MobileSubTabs<T extends string>({
   items, value, onChange, trailing,
 }: {
   items: ReadonlyArray<{ id: T; label: ReactNode }>;
-  value: T;
-  onChange: (id: T) => void;
+  value: NoInfer<T>;
+  onChange: (id: NoInfer<T>) => void;
   trailing?: ReactNode;
 }) {
   return (

@@ -75,9 +75,9 @@ import { AxisProjects as AxisProjectsProto } from './prototype/meeting/AxisProje
 import { AxisKnowledge as AxisKnowledgeProto } from './prototype/meeting/AxisKnowledge';
 import { AxisMeta as AxisMetaProto } from './prototype/meeting/AxisMeta';
 import { VariantEditorial } from './prototype/meeting/VariantEditorial';
+import { VariantReview } from './prototype/meeting/VariantReview';
 import { SharedMeetingPage } from './prototype/meeting/SharedMeetingPage';
 import { SharedMeetingDetailShell } from './prototype/meeting/SharedMeetingDetailShell';
-import { VariantWorkbench } from './prototype/meeting/VariantWorkbench';
 import { VariantThreads } from './prototype/meeting/VariantThreads';
 import { EntityMergeReview } from './prototype/meeting/EntityMergeReview';
 import { UnresolvedReview } from './prototype/meeting/UnresolvedReview';
@@ -171,8 +171,8 @@ function App() {
               <Route path="/meeting/shared/:token/detail" element={<SharedMeetingDetailShell />}>
                 <Route index element={<Navigate to="a" replace />} />
                 <Route path="a" element={<VariantEditorial />} />
-                <Route path="b" element={<VariantWorkbench />} />
-                <Route path="c" element={<VariantThreads />} />
+                <Route path="b" element={<VariantThreads />} />
+                <Route path="c" element={<Navigate to="../b" relative="path" replace />} />
               </Route>
               <Route element={<RequireAuth />}>
               {/* 登录后中枢导航大堂 — 独立于旧 Layout 的全屏入口 */}
@@ -323,8 +323,8 @@ function App() {
             <Route path="/meeting/:id" element={<MeetingDetailShell />}>
               <Route index element={<Navigate to="a" replace />} />
               <Route path="a" element={<VariantEditorial />} />
-              <Route path="b" element={<VariantWorkbench />} />
-              <Route path="c" element={<VariantThreads />} />
+              <Route path="b" element={<VariantThreads />} />
+              <Route path="c" element={<VariantReview />} />
             </Route>
 
             {/* CEO 应用 —— 双模主壳，独立于主站 Layout */}

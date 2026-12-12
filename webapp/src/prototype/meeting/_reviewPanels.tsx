@@ -1,0 +1,194 @@
+// 「核」视图的参会人确认与原文面板（P6.17）
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meetingNotes';
+import { ParticipantMergeModal } from './ParticipantMergeModal';
+import { MonoMeta } from './_atoms';
+
+type ReviewEntry = {
+  participantId: string; canLearnAlias?: boolean; sourceVersion?: string; sourceObservation?: boolean;
+  reviewed: boolean; rejected: boolean; canonicalName: string | null; candidates: ParticipantReviewCandidate[];
+};
+
+type MergeTarget = {
+  id: string; name: string; participantId?: string; canLearnAlias?: boolean;
+  sourceVersion?: string; candidates?: ParticipantReviewCandidate[];
+};
+
+export function useParticipantReview(meetingId: string | undefined) {
+  const [entries, setEntries] = useState<Record<string, ReviewEntry>>({});
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!meetingId) return;
+    let cancelled = false;
+    setLoaded(false);
+    meetingNotesApi.getParticipantsReview(meetingId)
+      .then((r) => {
+        if (cancelled) return;
+        const m: Record<string, ReviewEntry> = {};
+        (r.items ?? []).forEach((it) => {
+          m[it.rawLabel] = {
+            participantId: it.participantId,
+            canLearnAlias: it.canLearnAlias, sourceVersion: it.sourceVersion,
+            reviewed: it.status === 'confirmed', rejected: it.status === 'rejected',
+            sourceObservation: it.sourceObservation,
+            canonicalName: it.confirmedPerson?.canonicalName ?? null,
+            candidates: it.candidates ?? [],
+          };
+        });
+        setEntries(m);
+        setLoaded(true);
+      })
+      .catch(() => { if (!cancelled) setLoaded(true); });
+    return () => { cancelled = true; };
+  }, [meetingId]);
+  return { entries, loaded };
+}
+
+/** 未确认人数：名单里未审核 + 原稿里出现但不在名单里的标签 */
+type RosterParticipant = { id?: string; name: string; rawLabel?: string; role?: string };
+// 复核记录按原稿标签（说话人N）登记；名单里 name 可能已是推断出的称呼
+const reviewKey = (p: RosterParticipant) => p.rawLabel ?? p.name;
+const listedLabels = (participants: RosterParticipant[]) =>
+  new Set(participants.flatMap((p) => [p.name, p.rawLabel].filter((x): x is string => Boolean(x))));
+
+export function countUnconfirmed(
+  participants: RosterParticipant[],
+  entries: Record<string, ReviewEntry>,
+): number {
+  const listed = listedLabels(participants);
+  const pendingListed = participants.filter((p) => {
+    const e = entries[reviewKey(p)];
+    return e && !e.reviewed && !e.rejected;
+  }).length;
+  const extras = Object.entries(entries).filter(([label, e]) => e.sourceObservation && !e.rejected && !e.reviewed
+    && !listed.has(label) && !(e.canonicalName && listed.has(e.canonicalName))).length;
+  return pendingListed + extras;
+}
+
+export function ParticipantReviewPanel({ meetingId, participants, entries, loaded, readOnly }: {
+  meetingId: string | undefined;
+  participants: RosterParticipant[];
+  entries: Record<string, ReviewEntry>;
+  loaded: boolean;
+  readOnly?: boolean;
+}) {
+  const [mergeFor, setMergeFor] = useState<MergeTarget | null>(null);
+  const listed = listedLabels(participants);
+  const extras = Object.entries(entries).filter(([label, e]) => e.sourceObservation && !e.rejected
+    && !listed.has(label) && !(e.canonicalName && listed.has(e.canonicalName)));
+
+  if (!loaded) return <Note>正在读取参会人复核状态…</Note>;
+  if (participants.length === 0 && extras.length === 0) return <Note>本场尚无可确认的参会人。</Note>;
+
+  const row = (key: string, name: string, role: string | undefined, entry: ReviewEntry | undefined, fallbackId?: string) => (
+    <div key={key} style={{
+      display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', borderTop: '1px solid var(--line-2)',
+    }}>
+      <div style={{
+        width: 32, height: 32, borderRadius: 6, background: 'var(--paper-3)', flexShrink: 0,
+        color: 'var(--ink-2)', fontFamily: 'var(--mono)', fontSize: 11, fontWeight: 600,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+      }}>{name.slice(0, 2)}</div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 500 }}>{name}</div>
+        {role && <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 2 }}>{role}</div>}
+        {entry && (entry.reviewed
+          ? <div style={{ fontSize: 11.5, color: '#059669', marginTop: 3 }}>✓ 已确认{entry.canonicalName && entry.canonicalName !== name ? ` · ${entry.canonicalName}` : ''}</div>
+          : entry.sourceObservation && !listed.has(name)
+            ? <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>原稿标签，未进名单</div>
+            : <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>未确认</div>)}
+      </div>
+      {!readOnly && entry?.participantId && meetingId && (
+        <button
+          type="button"
+          onClick={() => setMergeFor({
+            id: fallbackId ?? entry.participantId, name, participantId: entry.participantId,
+            candidates: entry.candidates, canLearnAlias: entry.canLearnAlias, sourceVersion: entry.sourceVersion,
+          })}
+          style={{
+            flexShrink: 0, padding: '5px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 12,
+            border: `1px solid ${entry.reviewed ? 'var(--line)' : 'var(--ink)'}`,
+            background: entry.reviewed ? 'transparent' : 'var(--ink)',
+            color: entry.reviewed ? 'var(--ink-2)' : 'var(--paper)',
+          }}
+        >{entry.reviewed ? '改' : '确认'}</button>
+      )}
+    </div>
+  );
+
+  // 未确认的排前面
+  const sorted = [...participants].sort((x, y) => Number(Boolean(entries[reviewKey(x)]?.reviewed)) - Number(Boolean(entries[reviewKey(y)]?.reviewed)));
+  return (
+    <div style={{ maxWidth: 720 }}>
+      {sorted.map((p, i) => row(`p-${i}`, p.name, p.role, entries[reviewKey(p)], p.id))}
+      {extras.map(([label, e]) => row(`x-${e.participantId}`, label, undefined, e))}
+      {mergeFor && meetingId && (
+        <ParticipantMergeModal
+          meetingId={meetingId}
+          participant={mergeFor}
+          onClose={() => setMergeFor(null)}
+          // 合并会 reassign 人物 id，Shell 的 detail 缓存会失效，整页重载最稳
+          onMerged={() => { setMergeFor(null); window.location.reload(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+type Turn = { index?: number; turn?: number; speaker?: string; text?: string; content?: string };
+
+export function TranscriptPanel({ turns, focusTurn }: { turns: Turn[]; focusTurn: number | null }) {
+  const [q, setQ] = useState('');
+  const focusRef = useRef<HTMLDivElement | null>(null);
+  const rows = useMemo(() => turns.map((t, i) => ({
+    n: typeof t.turn === 'number' ? t.turn : typeof t.index === 'number' ? t.index : i + 1,
+    speaker: t.speaker ?? '',
+    text: t.text ?? t.content ?? '',
+  })), [turns]);
+  const shown = q.trim() ? rows.filter((r) => r.text.includes(q.trim()) || r.speaker.includes(q.trim())) : rows;
+  useEffect(() => {
+    if (focusTurn != null) focusRef.current?.scrollIntoView({ block: 'center' });
+  }, [focusTurn, rows.length]);
+
+  if (rows.length === 0) return <Note>本场没有可展示的逐字原文。</Note>;
+  return (
+    <div style={{ maxWidth: 760 }}>
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="在原文里搜索"
+        style={{
+          width: '100%', boxSizing: 'border-box', padding: '8px 10px', marginBottom: 8,
+          border: '1px solid var(--line)', borderRadius: 6, background: 'var(--paper)',
+          color: 'var(--ink)', fontSize: 13,
+        }}
+      />
+      {shown.map((r) => {
+        const focused = r.n === focusTurn;
+        return (
+          <div
+            key={r.n}
+            id={`turn-${r.n}`}
+            ref={focused ? focusRef : undefined}
+            style={{
+              padding: '10px 10px', borderTop: '1px solid var(--line-2)',
+              background: focused ? 'var(--accent-soft)' : 'transparent',
+              borderRadius: focused ? 4 : 0,
+            }}
+          >
+            <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', marginBottom: 3 }}>
+              <MonoMeta>#T{r.n}</MonoMeta>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)' }}>{r.speaker}</span>
+            </div>
+            <div style={{ fontSize: 14, lineHeight: 1.65, color: 'var(--ink)', fontFamily: 'var(--serif)' }}>{r.text}</div>
+          </div>
+        );
+      })}
+      {shown.length === 0 && <Note>没有匹配的发言。</Note>}
+    </div>
+  );
+}
+
+function Note({ children }: { children: string }) {
+  return <div style={{ color: 'var(--ink-3)', fontSize: 13, padding: '20px 0' }}>{children}</div>;
+}

@@ -9,7 +9,6 @@ import { MEETING } from './_fixtures';
 import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
 import { MockToggleProvider, MockToggleBar, useForceMock } from './_mockToggle';
 import { useIsMobile } from '../../shared/useIsMobile';
-import { StagedRunDetails } from './GenerationCenter';
 import { AxisVersionPanel } from './AxisVersionPanel';
 import './_tokens.css';
 
@@ -24,13 +23,16 @@ export type MeetingShellContext = {
   detailState: 'loading' | 'ok' | 'error' | 'skipped';
   /** R3-A · 改动一：单场会议体征（quality+necessity+affect+tension），来自 GET /meetings/:id/health */
   health: MeetingHealth | null;
+  /** 最近一次 run（「核 · 质量」展示 staged 运行详情） */
+  runId?: string | null;
+  runMode?: string | null;
 };
 
 // R3-A · 改动一：单场会议 health 聚合（quality + necessity + affect + tension）
 // 由 GET /meetings/:id/health 一次取齐 → 顶部 4 徽章 + Outlet context 透传给 A/B/C
 export interface MeetingHealth {
   quality: { overall: number; dims: Array<{ id: string; label: string; score: number; note: string }>; computedAt?: string } | null;
-  necessity: { verdict: 'async_ok' | 'partial' | 'needed'; suggestedDurationMin?: number; reasons?: Array<{ k?: string; t?: string }>; computedAt?: string } | null;
+  necessity: { verdict: 'async_ok' | 'partial' | 'needed'; suggestedDurationMin?: number; reasons?: Array<string | { k?: string; t?: string }>; computedAt?: string } | null;
   affect: {
     samples?: Array<{ t?: number; v?: number; i?: number; tag?: string }>;
     tensionPeaks?: unknown;
@@ -62,7 +64,6 @@ export function MeetingDetailShell() {
   const navigate = useNavigate();
   const forceMock = useForceMock();
   const isMobile = useIsMobile();
-  const [runOpen, setRunOpen] = useState(false);
 
   const m = id && id !== MEETING.id ? { ...MEETING, id } : MEETING;
 
@@ -183,9 +184,9 @@ export function MeetingDetailShell() {
   };
 
   const views = [
-    { to: 'a', label: 'A · Editorial', sub: '文档精读' },
-    { to: 'b', label: 'B · Workbench', sub: '三栏工作台' },
-    { to: 'c', label: 'C · Threads',   sub: '人物编织' },
+    { to: 'a', short: '读', label: '读 · 议题与纪要', sub: '议题脉络、决策、行动与风险' },
+    { to: 'b', short: '析', label: '析 · 分歧与人物', sub: '张力、共识与分歧、人物、情绪' },
+    { to: 'c', short: '核', label: '核 · 复核与原文', sub: '待复核、参会人确认、逐字原文、质量' },
   ];
 
   const viewTabsRow = (
@@ -209,7 +210,7 @@ export function MeetingDetailShell() {
             ...(isMobile ? { textAlign: 'center' } : {}),
           })}
         >
-          {isMobile ? v.to.toUpperCase() : v.label}
+          {isMobile ? v.short : v.label}
         </NavLink>
       ))}
     </div>
@@ -430,18 +431,8 @@ export function MeetingDetailShell() {
       </header>
 
       {/* R3-A · 改动一：4 徽章 status bar — 决策质量 / 必要性 / 情绪峰 / 张力峰 */}
-      <MeetingHealthBadges
-        health={health}
-        onToggleRun={isMobile && runSource?.mode === 'staged' && runSource.runId ? () => setRunOpen((v) => !v) : undefined}
-        runOpen={runOpen}
-      />
-
-      {/* 手机上运行详情默认不占行：体征条末尾的「运行」按钮展开 */}
-      {runSource?.mode === 'staged' && runSource.runId && (!isMobile || runOpen) && (
-        <div style={{ padding: isMobile ? '0 12px' : '0 16px' }}>
-          <StagedRunDetails key={runSource.runId} runId={runSource.runId} defaultOpen={isMobile} />
-        </div>
-      )}
+      {/* 徽章点击跳到对应视图：质量/必要性 → 核·质量，张力/情绪 → 析（P6.17）；运行详情在 核·质量 */}
+      <MeetingHealthBadges health={health} basePath={`/meeting/${encodeURIComponent(id)}`} />
 
       {/* 尚未成功运行时的分析启动横幅 */}
       {!forceMock && UUID_RE.test(id) && apiState === 'ok' && runSource?.state !== 'succeeded' && (
@@ -458,6 +449,8 @@ export function MeetingDetailShell() {
           meetingDetail: apiDetail,
           detailState: apiState,
           health,
+          runId: runSource?.runId ?? null,
+          runMode: runSource?.mode ?? null,
         } satisfies MeetingShellContext} />
       </main>
       <MockToggleBar />
@@ -468,12 +461,12 @@ export function MeetingDetailShell() {
 
 // R3-A · 改动一：单场会议 health 4 徽章
 // 决策质量 / 必要性 / 情绪峰 / 张力峰；点击徽章 → 当前视图内对应 anchor 的平滑滚动
-function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
+function MeetingHealthBadges({ health, basePath }: {
   health: MeetingHealth | null;
-  onToggleRun?: () => void;
-  runOpen?: boolean;
+  basePath: string;
 }) {
   const isMobile = useIsMobile();
+  const navigate = useNavigate();
   // 数据完全空也保留一行轻量占位，让用户知道有这个区域（避免页面突然多/少一条）
   const verdictText = (v?: 'async_ok' | 'partial' | 'needed') =>
     v === 'async_ok' ? '本可异步' : v === 'partial' ? '部分必要' : v === 'needed' ? '确有必要' : '—';
@@ -494,9 +487,8 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
   // 手机端：去掉胶囊边框底色，只留色点 + 文字，标签也缩短，让这一行轻一些
   const flat = isMobile ? { background: 'transparent', border: '1px solid transparent', padding: '2px 0' } : {};
 
-  const goAnchor = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const go = (target: 'quality' | 'tension' | 'affect') => {
+    navigate(target === 'quality' ? `${basePath}/c?tab=quality` : `${basePath}/b?view=${target}`);
   };
 
   return (
@@ -521,8 +513,8 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
         </span>
       )}
       <button
-        onClick={() => goAnchor('quality-section')}
-        title="决策质量 5D · 跳到 A 视图文末「质量审定」"
+        onClick={() => go('quality')}
+        title="决策质量 5D · 跳到「核 · 质量」"
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6,
           padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
@@ -537,8 +529,8 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
         质量 {qualityScore !== undefined ? qualityScore.toFixed(2) : '—'}
       </button>
       <button
-        onClick={() => goAnchor('necessity-section')}
-        title="本场必要性评估 · 跳到 B 视图右栏「这场会的代价」"
+        onClick={() => go('quality')}
+        title="本场必要性评估 · 跳到「核 · 质量」"
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6,
           padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
@@ -551,8 +543,8 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
         {isMobile && necessity ? verdictText(necessity) : `必要性 ${verdictText(necessity)}`}
       </button>
       <button
-        onClick={() => goAnchor('affect-section')}
-        title="情绪曲线峰值 · 跳到 C 视图时间轴叠加层"
+        onClick={() => go('affect')}
+        title="情绪曲线峰值 · 跳到「析 · 情绪」"
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6,
           padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
@@ -567,8 +559,8 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
         {isMobile ? '情绪' : '情绪峰'} {affectPeak ? `${affectPeak.valence > 0 ? '+' : ''}${affectPeak.valence.toFixed(2)}` : '—'}
       </button>
       <button
-        onClick={() => goAnchor('tension-section')}
-        title="张力清单峰值 · 跳到 B 视图右栏张力时序条"
+        onClick={() => go('tension')}
+        title="张力峰值 · 跳到「析 · 张力」"
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6,
           padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
@@ -583,22 +575,6 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
         {isMobile ? '张力' : '张力峰'} {tensionPeak > 0 ? tensionPeak.toFixed(2) : '—'}
         {tensionCount > 0 && !isMobile && <span style={{ opacity: 0.6, fontWeight: 500 }}>· {tensionCount}</span>}
       </button>
-      {onToggleRun && (
-        <button
-          onClick={onToggleRun}
-          aria-expanded={runOpen}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 4,
-            padding: '2px 6px', borderRadius: 4, cursor: 'pointer', flexShrink: 0, marginLeft: 'auto',
-            background: runOpen ? 'var(--ink)' : 'var(--paper)',
-            color: runOpen ? 'var(--paper)' : 'var(--ink-2)',
-            border: '1px solid var(--line)',
-            fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
-          }}
-        >
-          运行 {runOpen ? '▴' : '▾'}
-        </button>
-      )}
       {!isMobile && (
         <span style={{ marginLeft: 'auto', color: 'var(--ink-3)', fontSize: 10 }}>
           来源 · GET /meetings/:id/health

@@ -904,6 +904,10 @@ export const meetingNotesApi = {
   getMeetingTensions: (id: string) =>
     jget<{ items: Array<{ id: string; tension_key: string; between_ids: string[]; display_between?: string[]; between_names?: string[]; topic: string; intensity: number; summary: string; moments: Array<{ who: string; text: string }>; display_moments?: Array<{ who: string; quote: string; turn?: number; reported?: boolean }>; source_review?: TensionSourceReview }> }>(`/meetings/${id}/tensions`),
 
+  // P6.17「核 · 原文」：逐字原文，turn 与议题 #T 锚点同号
+  getMeetingTranscript: (id: string) =>
+    jget<{ turns: Array<{ turn: number; speaker: string | null; text: string }> }>(`/meetings/${id}/transcript`),
+
   // 会议级 person-id(UUID) → 姓名 解析 map（张力/共识/分歧里出现的人物），供 P() 补种；悬空 id 不在 map 里
   getMeetingPersonNames: (id: string) =>
     jget<{ map: Record<string, string> }>(`/meetings/${id}/person-names`),

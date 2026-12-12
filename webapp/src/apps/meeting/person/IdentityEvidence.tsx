@@ -1,11 +1,11 @@
 import { Link } from 'react-router-dom';
-import { meetingDetailLink } from '../../../shared/appLinks';
+import { meetingDetailLink, meetingTranscriptTurnLink } from '../../../shared/appLinks';
 
 import type { EvidenceCitation, ProfileEvidence } from '../v1Api';
 
 export function EvidenceSources({ sources }: { sources: EvidenceCitation[] }) {
   return <div>{sources.map(source => <div key={source.meetingId} style={{ margin: '6px 0' }}>
-    <Link to={meetingDetailLink(source.meetingId, 'b')}>{source.title}</Link>
+    <Link to={meetingTranscriptTurnLink(source.meetingId)}>{source.title}</Link>
     {source.date && !source.title.includes(source.date) && <small> · {source.date}</small>}
     {source.excerpts.map(e => <div key={e.line} style={{ marginLeft: 12, overflowWrap: 'anywhere' }}>
       <small>原文第 {e.line} 行</small>　{e.text}

@@ -25,9 +25,13 @@ export interface TopicBriefsViewProps {
   sharedError?: string | null;
   /** 加载完成后若议题为空或报错，通知外层（用于默认 tab 自动回落） */
   onEmptyOrError?: () => void;
+  /** 初始筛选（「核」视图默认落在待复核） */
+  initialFilter?: TopicFilter;
+  /** 待复核总数（待确认关系 + 无主承诺）变化时回调 */
+  onPendingCount?: (n: number) => void;
 }
 
-type TopicFilter = 'all' | 'review' | 'tension' | 'chronic';
+export type TopicFilter = 'all' | 'review' | 'tension' | 'chronic';
 
 export function TopicBriefsView({
   targetKind,
@@ -40,6 +44,8 @@ export function TopicBriefsView({
   sharedData,
   sharedError,
   onEmptyOrError,
+  initialFilter = 'all',
+  onPendingCount,
 }: TopicBriefsViewProps) {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
@@ -51,7 +57,7 @@ export function TopicBriefsView({
   onEmptyOrErrorRef.current = onEmptyOrError;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<TopicFilter>('all');
+  const [filter, setFilter] = useState<TopicFilter>(initialFilter);
   const [visibleLimit, setVisibleLimit] = useState(20);
   const [inlineTarget, setInlineTarget] = useState<InlineReviewTarget | null>(null);
   const [showFolded, setShowFolded] = useState(false);
@@ -92,6 +98,13 @@ export function TopicBriefsView({
     void load();
     return () => { requestId.current++; };
   }, [load, refreshKey]);
+
+  const pendingCountForCallback = data
+    ? Math.max(0, Number(data.meta?.proposed_relation_count ?? 0)) + Math.max(0, data.pendingUnownedCount ?? 0)
+    : null;
+  useEffect(() => {
+    if (pendingCountForCallback != null) onPendingCount?.(pendingCountForCallback);
+  }, [pendingCountForCallback, onPendingCount]);
 
   const filteredTopics = useMemo(() => {
     const list = data?.topics ?? [];

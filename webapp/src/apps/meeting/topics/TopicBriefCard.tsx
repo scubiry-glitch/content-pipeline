@@ -254,7 +254,7 @@ export function TopicBriefCard({
                   fontSize: 12.5, color: 'var(--ink, #111827)', marginTop: 4, lineHeight: 1.6,
                   whiteSpace: 'pre-line', maxHeight: 260, overflowY: 'auto',
                 }}>
-                  {activeTurnPreview?.text ?? '当前视图未内嵌完整转写原文，点击右侧按钮直达三栏工作台定位该发言段。'}
+                  {activeTurnPreview?.text ?? '当前视图未内嵌完整转写原文，点击右侧按钮到「核 · 原文」定位该发言段。'}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>

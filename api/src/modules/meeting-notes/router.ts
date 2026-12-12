@@ -37,6 +37,7 @@ import { registerAxesRoutes } from './routes/axes.js';
 import { registerScopesRoutes } from './routes/scopes.js';
 import { registerReviewRoutes } from './routes/review.js';
 import { registerTopicBriefsRoutes } from './routes/topicBriefs.js';
+import { registerTranscriptRoutes } from './routes/transcript.js';
 import { registerPersonDossierRoutes } from './routes/personDossier.js';
 import { mergeContentEntities } from '../content-library/consolidation/mergeEntities.js';
 import { ensurePersonByName } from './parse/participantExtractor.js';
@@ -2889,6 +2890,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     registerScopesRoutes(fastify, { engine });
     registerReviewRoutes(fastify, { engine });
     registerTopicBriefsRoutes(fastify, { engine });
+    registerTranscriptRoutes(fastify, { engine });
     registerPersonDossierRoutes(fastify, { engine });
 
     /**

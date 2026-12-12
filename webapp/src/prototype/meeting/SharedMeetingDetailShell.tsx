@@ -30,9 +30,9 @@ export function useMeetingDetailShared(): { detail: any | null; state: 'loading'
 }
 
 const views = [
-  { to: 'a', label: 'A · Editorial', mobileLabel: 'A · 精读',   sub: '文档精读' },
-  { to: 'b', label: 'B · Workbench', mobileLabel: 'B · 工作台', sub: '三栏工作台' },
-  { to: 'c', label: 'C · Threads',   mobileLabel: 'C · 人物',   sub: '人物编织' },
+  // P6.17：分享页只读，不显示「核」
+  { to: 'a', label: '读 · 议题与纪要', mobileLabel: '读', sub: '议题脉络、决策、行动与风险' },
+  { to: 'b', label: '析 · 分歧与人物', mobileLabel: '析', sub: '张力、共识与分歧、人物、情绪' },
 ];
 
 export function SharedMeetingDetailShell() {

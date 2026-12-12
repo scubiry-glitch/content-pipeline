@@ -850,9 +850,9 @@ function PreviewPanel({ m, tree, groupBy, onAction, onClose, busy }: {
   busy?: PreviewAction | null;
 }) {
   const quickActions: Array<{ icon: IconName; label: string; action: PreviewAction }> = [
-    { icon: 'book',    label: '打开 Editorial 视图',     action: 'view-a' },
-    { icon: 'layers',  label: '打开 Workbench',           action: 'view-b' },
-    { icon: 'network', label: '打开 Threads',             action: 'view-c' },
+    { icon: 'book',    label: '打开「读」视图',          action: 'view-a' },
+    { icon: 'layers',  label: '打开「析」视图',          action: 'view-b' },
+    { icon: 'network', label: '打开「核」视图',          action: 'view-c' },
     { icon: 'folder',  label: '移动到其他分组…',         action: 'move'   },
     { icon: 'upload',  label: '导出为 PDF / Markdown',    action: 'export' },
   ];

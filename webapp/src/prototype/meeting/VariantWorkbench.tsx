@@ -1186,7 +1186,7 @@ function CostAndTensionCard() {
                 <ul style={{ margin: '6px 0 0', padding: 0, listStyle: 'none' }}>
                   {n.reasons.slice(0, 3).map((r, i) => (
                     <li key={i} style={{ fontSize: 11.5, color: 'var(--ink-2)', lineHeight: 1.5, marginTop: 3 }}>
-                      · {r.t || r.k || ''}
+                      · {typeof r === 'string' ? r : r.t || r.k || ''}
                     </li>
                   ))}
                 </ul>

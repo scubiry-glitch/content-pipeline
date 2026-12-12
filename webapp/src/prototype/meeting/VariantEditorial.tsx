@@ -1,20 +1,17 @@
-// VariantEditorial — A 视图 · 文档精读
+// VariantEditorial — A 视图 · 读（议题脉络 + 常规纪要；P6.17 起分析类维度移到「析」）
 // 原型来源：/tmp/mn-proto/variant-a.jsx VariantEditorial
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meetingNotes';
 import { TopicBriefsView } from '../../apps/meeting/topics/TopicBriefsView';
 import { MEETING, EXPERTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
-import { Icon, Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, MobileSubTabs, momentToText } from './_atoms';
+import { Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, MobileSubTabs } from './_atoms';
 import { useForceMock } from './_mockToggle';
-import { makeLaneResolver, makeMeetingParticipantLookup } from './_participantRefs';
-import { partitionConsensus, type ResolvePositionOwner } from './_consensusAttribution';
-import { SingleAttributionSection, UnverifiedAttributionSection } from './SingleAttributionSection';
-import { adaptApiAnalysis, tensionPartyIds, normalizeTensionMoments, presentationText } from './_apiAdapters';
-import { TensionSourceEvidence } from './TensionSourceEvidence';
-import { useMeetingShellTitle, useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
+import { makeMeetingParticipantLookup } from './_participantRefs';
+import { adaptApiAnalysis, presentationText } from './_apiAdapters';
+import { useMeetingShellTitle, useMeetingDetail } from './MeetingDetailShell';
 import { ParticipantMergeModal } from './ParticipantMergeModal';
 import { useIsMobile } from '../../shared/useIsMobile';
 
@@ -196,309 +193,6 @@ function SecMinutes({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
   );
 }
 
-// ── TensionArrow ──
-function TensionArrow({ intensity }: { intensity: number }) {
-  const segs = 12;
-  const filled = Math.round(intensity * segs);
-  return (
-    <div style={{ display: 'flex', gap: 2, alignItems: 'center', padding: '0 6px' }}>
-      {Array.from({ length: segs }).map((_, i) => (
-        <div key={i} style={{
-          width: 5, height: 2 + Math.abs(i - segs / 2) * 0.5,
-          background: i < filled ? 'var(--accent)' : 'var(--line)',
-          borderRadius: 1,
-        }} />
-      ))}
-    </div>
-  );
-}
-
-// ── SecTension ──
-function SecTension({ a, isMock, P = defaultP }: { a: typeof ANALYSIS; isMock?: boolean; P?: PFn }) {
-  return (
-    <section>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-        {sectionHeader('02', '张力', '不是冲突 —— 是未解的推拉。每一条张力附带触发点、强度与未化解的残留。')}
-        {isMock && <MockBadge style={{ marginTop: 6, flexShrink: 0 }} />}
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 760 }}>
-        {(a.tension ?? []).map((t) => {
-          const between = t.between ?? [];
-          const a1 = between.length > 0 ? P(between[0]) : null;
-          const a2 = between.length > 1 ? P(between[1]) : null;
-          return (
-            <article key={t.id} style={{
-              border: '1px solid var(--line-2)', borderRadius: 6, padding: '20px 22px',
-              background: 'var(--paper-2)',
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  {a1 && <><Avatar p={a1} size={26} /><span style={{ fontSize: 13, color: 'var(--ink-2)' }}>{a1.name}</span></>}
-                  <TensionArrow intensity={t.intensity} />
-                  {a2 && <><span style={{ fontSize: 13, color: 'var(--ink-2)' }}>{a2.name}</span><Avatar p={a2} size={26} /></>}
-                </div>
-                <MonoMeta>强度 {(t.intensity * 100).toFixed(0)}</MonoMeta>
-              </div>
-              <div style={{ fontFamily: 'var(--serif)', fontWeight: 600, fontSize: 17, letterSpacing: '-0.005em' }}>
-                {presentationText(t.topic)}
-              </div>
-              {t.sourceReview ? <TensionSourceEvidence review={t.sourceReview} original={t.summary} /> : <>
-              <p style={{ fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.65, marginTop: 8 }}>{presentationText(t.summary)}</p>
-              {(t.moments ?? []).length > 0 && (
-                <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {(t.moments ?? []).map((m, i) => (
-                    <div key={i} style={{
-                      fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 14,
-                      color: 'var(--ink-2)', paddingLeft: 14, borderLeft: '2px solid var(--accent-soft)',
-                    }}>{momentToText(m)}</div>
-                  ))}
-                </div>
-              )}
-              </>}
-            </article>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-// ── SecNewCognition ──
-function SecNewCognition({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
-  const isMobile = useIsMobile();
-  return (
-    <section>
-      {sectionHeader('03', '新认知', '会议前后，谁的信念被更新？谁被什么触发？')}
-      <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 800 }}>
-        {(a.newCognition ?? []).map((n, idx) => {
-          const p = P(n.who);
-          return (
-            <div key={n.id} style={{
-              display: 'grid',
-              gridTemplateColumns: isMobile ? '1fr' : '80px 1fr',
-              gap: isMobile ? 14 : 24,
-              padding: isMobile ? '20px 0' : '28px 0',
-              borderTop: idx === 0 ? 'none' : '1px solid var(--line-2)',
-            }}>
-              <div style={{ display: isMobile ? 'flex' : 'block', alignItems: 'center', gap: isMobile ? 10 : 0 }}>
-                <Avatar p={p} size={isMobile ? 32 : 48} radius={isMobile ? 6 : 8} />
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 500, marginTop: isMobile ? 0 : 8 }}>{p.name}</div>
-                  <div style={{ fontSize: 10.5, color: 'var(--ink-3)', marginTop: 2 }}>{p.role}</div>
-                </div>
-              </div>
-              <div>
-                {/* mobile: BEFORE → arrow → AFTER 改为竖向堆叠（保留全部信息，箭头变成横向分隔） */}
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: isMobile ? '1fr' : '1fr auto 1fr',
-                  gridAutoFlow: isMobile ? 'row' : 'column',
-                  gap: isMobile ? 8 : 14,
-                  alignItems: 'stretch',
-                }}>
-                  <div style={{
-                    background: 'var(--paper-2)', border: '1px solid var(--line-2)',
-                    padding: '12px 14px', borderRadius: 4,
-                  }}>
-                    <MonoMeta>BEFORE</MonoMeta>
-                    <div style={{ fontFamily: 'var(--serif)', fontSize: 15, marginTop: 4, lineHeight: 1.5, color: 'var(--ink-2)' }}>{presentationText(n.before)}</div>
-                  </div>
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--accent)',
-                    ...(isMobile ? { transform: 'rotate(90deg)', height: 18 } : {}),
-                  }}>
-                    <Icon name="arrow" size={22} stroke={1.3} />
-                  </div>
-                  <div style={{
-                    background: 'var(--accent-soft)', border: '1px solid oklch(0.85 0.07 40)',
-                    padding: '12px 14px', borderRadius: 4,
-                  }}>
-                    <MonoMeta style={{ color: 'oklch(0.4 0.1 40)' }}>AFTER</MonoMeta>
-                    <div style={{ fontFamily: 'var(--serif)', fontSize: 15, marginTop: 4, lineHeight: 1.5, color: 'oklch(0.28 0.08 40)' }}>{presentationText(n.after)}</div>
-                  </div>
-                </div>
-                <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 12, display: 'flex', gap: 6, alignItems: 'baseline' }}>
-                  <span style={{ color: 'var(--ink-4)' }}>触发</span>
-                  <span>{presentationText(n.trigger)}</span>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-// ── SecFocusMap ──
-function SecFocusMap({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
-  const isMobile = useIsMobile();
-  const maxR = Math.max(1, ...(a.focusMap ?? []).map((x) => x.returnsTo));
-  return (
-    <section>
-      {sectionHeader('04', '各自关注点', '每人反复回到的主题 · 圆点尺寸为回归次数。')}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr',
-        gap: 20, maxWidth: 820,
-      }}>
-        {(a.focusMap ?? []).map((f) => {
-          const p = P(f.who);
-          return (
-            <div key={f.who} style={{
-              border: '1px solid var(--line-2)', borderRadius: 6, padding: '16px 18px', background: 'var(--paper-2)',
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Avatar p={p} size={32} />
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 500 }}>{p.name}</div>
-                  <div style={{ fontSize: 10.5, color: 'var(--ink-3)' }}>{p.role}</div>
-                </div>
-                <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Dot color="var(--amber)" size={8 + (f.returnsTo / maxR) * 8} />
-                  <MonoMeta>×{f.returnsTo}</MonoMeta>
-                </div>
-              </div>
-              <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {(f.themes ?? []).map((t, i) => <Chip key={i} tone="amber">{presentationText(t)}</Chip>)}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-// ── SecConsensus ──
-function SecConsensus({ a, P, resolve }: { a: typeof ANALYSIS; P: PFn; resolve: ResolvePositionOwner }) {
-  const isMobile = useIsMobile();
-  const { agreements: cons, divergences: divs, singleAttribution, unverifiedAttribution } = partitionConsensus(a.consensus ?? [], resolve);
-  return (
-    <section>
-      {sectionHeader('05', '共识与分歧', '已对齐的默认共识 vs 仍在分岔的判断。')}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr',
-        gap: isMobile ? 18 : 24, maxWidth: 820, marginTop: 4,
-      }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-            <Icon name="check" size={16} style={{ color: 'var(--accent)' }} />
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>共识 · Consensus</span>
-            <MonoMeta>{cons.length}</MonoMeta>
-          </div>
-          {cons.map((c) => (
-            <div key={c.id} style={{
-              padding: '12px 14px', background: 'var(--accent-soft)',
-              border: '1px solid oklch(0.87 0.06 40)', borderRadius: 4, marginBottom: 10,
-            }}>
-              <div style={{ fontFamily: 'var(--serif)', fontSize: 14.5, lineHeight: 1.55, color: 'oklch(0.28 0.08 40)' }}>
-                {presentationText(c.text)}
-              </div>
-              <div style={{ display: 'flex', gap: 4, marginTop: 10 }}>
-                {c.supportedBy.map((id) => (
-                  <Avatar key={id} p={P(id)} size={20} radius={4} />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-            <Icon name="git" size={16} style={{ color: 'var(--teal)' }} />
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>分歧 · Divergence</span>
-            <MonoMeta>{divs.length}</MonoMeta>
-          </div>
-          {divs.map((d) => (
-            <div key={d.id} style={{
-              padding: '12px 14px', background: 'var(--paper-2)',
-              border: '1px solid var(--line-2)', borderRadius: 4, marginBottom: 10,
-            }}>
-              <div style={{ fontFamily: 'var(--serif)', fontSize: 14.5, lineHeight: 1.45, color: 'var(--ink)', marginBottom: 10 }}>
-                {presentationText(d.text)}
-              </div>
-              {(d.sides ?? []).map((s, i) => (
-                <div key={i} style={{
-                  display: 'grid', gridTemplateColumns: '80px 1fr auto', gap: 10, alignItems: 'center',
-                  padding: '8px 10px', marginTop: i === 0 ? 0 : 4,
-                  background: i === 0 ? 'var(--teal-soft)' : 'oklch(0.95 0.02 200)',
-                  borderRadius: 3, fontSize: 12.5,
-                }}>
-                  <span style={{ fontWeight: 600, color: 'oklch(0.3 0.08 200)' }}>{presentationText(s.stance)}</span>
-                  <span style={{ color: 'var(--ink-2)' }}>{presentationText(s.reason)}</span>
-                  <div style={{ display: 'flex', gap: 3 }}>
-                    {s.by.map((id) => <Avatar key={id} p={P(id)} size={18} radius={3} />)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-        <SingleAttributionSection items={singleAttribution} person={P} />
-        <UnverifiedAttributionSection items={unverifiedAttribution} person={P} resolve={resolve} />
-      </div>
-    </section>
-  );
-}
-
-// ── SecCrossView ──
-function SecCrossView({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
-  const stanceTone: Record<string, 'accent' | 'teal' | 'amber' | 'ghost'> = {
-    support: 'accent', oppose: 'teal', partial: 'amber', neutral: 'ghost',
-  };
-  const stanceLabel: Record<string, string> = {
-    support: '附议', oppose: '反对', partial: '部分认同', neutral: '中性',
-  };
-  return (
-    <section>
-      {sectionHeader('06', '观点对位 · Cross-view', '对一条关键主张，其他人如何回应？')}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 30, maxWidth: 800 }}>
-        {(a.crossView ?? []).map((v) => {
-          const claimer = P(v.claimBy);
-          return (
-            <article key={v.id}>
-              <div style={{
-                background: 'var(--paper-2)', border: '1px solid var(--line-2)',
-                borderLeft: '2px solid var(--accent)', padding: '16px 20px', borderRadius: 4,
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                  <Avatar p={claimer} size={24} />
-                  <span style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>{claimer.name} 主张</span>
-                </div>
-                <div style={{ fontFamily: 'var(--serif)', fontSize: 19, lineHeight: 1.45, fontWeight: 500 }}>
-                  {presentationText(v.claim)}
-                </div>
-              </div>
-              <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column' }}>
-                {(v.responses ?? []).map((r, i) => {
-                  const rp = P(r.who);
-                  return (
-                    <div key={i} style={{
-                      display: 'grid', gridTemplateColumns: '110px 72px 1fr', gap: 16, alignItems: 'center',
-                      padding: '12px 0', borderTop: '1px solid var(--line-2)',
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Avatar p={rp} size={22} />
-                        <span style={{ fontSize: 12.5 }}>{rp.name}</span>
-                      </div>
-                      <Chip tone={stanceTone[r.stance]}>{stanceLabel[r.stance]}</Chip>
-                      <div style={{ fontSize: 13.5, lineHeight: 1.55, fontFamily: 'var(--serif)', color: 'var(--ink-2)' }}>{presentationText(r.text)}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 // ── API meeting metadata ──
 // 后端透传 assets.metadata.participants 的全部字段（含 id/initials/tone/speakingPct），
 // 这样 P() 解析人物时可以优先用 API ID（如 'p1'），不会回落到 mock 的陈汀/沈岚。
@@ -515,6 +209,15 @@ interface ApiMeetingMeta {
   date: string | null;
   participants: ApiParticipant[];
 }
+
+// 旧 A 视图维度 → 「析」视图 tab
+export const ANALYZE_VIEW_BY_DIM: Record<string, string> = {
+  tension: 'tension',
+  consensus: 'consensus',
+  cross_view: 'consensus',
+  focus_map: 'people',
+  new_cognition: 'people',
+};
 
 // ── VariantEditorial ──
 export function VariantEditorial() {
@@ -550,10 +253,7 @@ export function VariantEditorial() {
     autoFallbackDoneRef.current = true;
     setDimState('minutes');
   }, [explicitDim]);
-  const [detailAnalysis, setA] = useState<typeof ANALYSIS>(ANALYSIS);
-  const [axisTensions, setAxisTensions] = useState<{ id: string; cards: typeof ANALYSIS.tension } | null>(null);
-  const a = !forceMock && id && axisTensions?.id === id
-    ? { ...detailAnalysis, tension: axisTensions.cards } : detailAnalysis;
+  const [a, setA] = useState<typeof ANALYSIS>(ANALYSIS);
   // 默认与 forceMock 同步：API 模式下初值为 false，避免在 API 加载完成前误把 fixture 标成 mock 数据回填到 UI
   const usingMock = forceMock;
   const [apiMeta, setApiMeta] = useState<ApiMeetingMeta | null>(null);
@@ -630,28 +330,6 @@ export function VariantEditorial() {
     setApiState('ok');
   }, [forceMock, shellDetail, shellDetailState, fallbackTopicsToMinutes]);
 
-  // Phase 15.15 · C.1 · tension probe（独立 endpoint，与 Shell 抓的 detail 互不重叠）
-  useEffect(() => {
-    if (forceMock || !id) return;
-    let active = true;
-    meetingNotesApi.getMeetingTensions(id)
-      .then((data) => {
-        if (active && data?.items?.length) {
-          setAxisTensions({ id, cards: data.items.map((t) => ({
-            id: t.tension_key,
-            between: tensionPartyIds(t),
-            sourceReview: t.source_review,
-            topic: t.topic,
-            intensity: t.intensity,
-            summary: t.summary ?? '',
-            moments: normalizeTensionMoments(t.display_moments ?? t.moments),
-          })) });
-        }
-      })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [id, forceMock]);
-
   // 会议级 person-id → 姓名 解析 map（张力/共识里的人物 UUID）
   useEffect(() => {
     if (forceMock || !id) return;
@@ -664,20 +342,15 @@ export function VariantEditorial() {
     makeMeetingParticipantLookup(apiMeta?.participants ?? [], { ...personNames, ...shellDetail?.analysis?.personNames },
       { ...partReview, ...shellDetail?.analysis?.participantReview }),
     [forceMock, apiMeta, personNames, partReview, shellDetail]);
-  const resolvePositionOwner = useMemo(() => makeLaneResolver(forceMock ? [] : apiMeta?.participants ?? [],
-    { ...personNames, ...shellDetail?.analysis?.personNames },
-    { ...partReview, ...shellDetail?.analysis?.participantReview }),
-    [forceMock, apiMeta, personNames, partReview, shellDetail]);
-
   const navItems = [
-    { id: 'topics',        label: '〇、议题脉络',   num: '00' },
-    { id: 'minutes',       label: '一、常规纪要',   num: '01' },
-    { id: 'tension',       label: '二、张力',        num: '02' },
-    { id: 'new_cognition', label: '三、新认知',      num: '03' },
-    { id: 'focus_map',     label: '四、各自关注点',  num: '04' },
-    { id: 'consensus',     label: '五、共识与分歧',  num: '05' },
-    { id: 'cross_view',    label: '六、观点对位',    num: '06' },
+    { id: 'topics',  label: '议题脉络', num: '01' },
+    { id: 'minutes', label: '常规纪要', num: '02' },
   ];
+  // P6.17：分析类维度已移到「析」，旧深链跳过去
+  const movedView = ANALYZE_VIEW_BY_DIM[dim];
+  if (movedView) {
+    return <Navigate to={{ pathname: '../b', search: `?view=${movedView}` }} relative="path" replace />;
+  }
 
   // 严格 API 模式：loading / error / skipped(非 UUID id) 都不渲染 fixture，避免误把 mock 当真实数据
   if (!forceMock && (apiState === 'loading' || shellDetailState === 'loading' || (id && shellDetailState === 'ok' && shellDetail?.analysis?.meetingId !== id))) {
@@ -876,14 +549,8 @@ export function VariantEditorial() {
           />
         )}
         {dim === 'minutes'       && <SecMinutes       a={a} P={P} />}
-        {dim === 'tension'       && <SecTension       a={a} isMock={forceMock} P={P} />}
-        {dim === 'new_cognition' && <SecNewCognition  a={a} P={P} />}
-        {dim === 'focus_map'     && <SecFocusMap      a={a} P={P} />}
-        {dim === 'consensus'     && <SecConsensus a={a} P={P} resolve={resolvePositionOwner} />}
-        {dim === 'cross_view'    && <SecCrossView     a={a} P={P} />}
 
-        {/* R3-A · 改动一：质量审定段 — 文末，5D 雷达 + 评注，与 serif 风格契合 */}
-        <SecQualityAudit />
+
       </main>
 
       {mergeFor && id && (
@@ -903,56 +570,3 @@ export function VariantEditorial() {
   );
 }
 
-// R3-A · 改动一：A 视图吸收会议本身轴的「决策质量」
-// 数据源：useMeetingHealth() — Shell 已统一拉好；此处只读不抓
-// anchor: id='quality-section'，对应顶部"质量"徽章点击平滑滚动
-function SecQualityAudit() {
-  const isMobile = useIsMobile();
-  const health = useMeetingHealth();
-  const q = health?.quality;
-  return (
-    <section id="quality-section" style={{ marginTop: 56, paddingTop: 32, borderTop: '1px solid var(--line-2)', maxWidth: 860 }}>
-      <SectionLabel>质量审定 · Decision Quality</SectionLabel>
-      {!q ? (
-        <div style={{ marginTop: 18, padding: '16px 20px', background: 'var(--paper-2)', borderRadius: 6, color: 'var(--ink-3)', fontSize: 12.5 }}>
-          数据待生成 · 跑生成中心 → meta/decision_quality 后写入 mn_decision_quality
-        </div>
-      ) : (
-        <div style={{ marginTop: 18 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, marginBottom: 18 }}>
-            <div style={{ fontFamily: 'var(--serif)', fontSize: 36, fontWeight: 600, color: 'var(--ink)' }}>
-              {q.overall.toFixed(2)}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--ink-3)', fontFamily: 'var(--mono)' }}>
-              五维加权 · 0..1 · 来自 mn_decision_quality
-            </div>
-          </div>
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(5, 1fr)',
-            gap: isMobile ? 8 : 12,
-          }}>
-            {q.dims.map((d) => (
-              <div key={d.id} style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6, padding: 14 }}>
-                <div style={{ fontSize: 11, color: 'var(--ink-3)', fontFamily: 'var(--mono)' }}>{d.label}</div>
-                <div style={{ fontFamily: 'var(--serif)', fontSize: 22, fontWeight: 600, color: 'var(--ink)', marginTop: 4 }}>
-                  {d.score.toFixed(2)}
-                </div>
-                <div style={{ height: 4, background: 'var(--line-2)', borderRadius: 2, marginTop: 8, overflow: 'hidden' }}>
-                  <div style={{ width: `${Math.max(0, Math.min(1, d.score)) * 100}%`, height: '100%', background: 'oklch(0.55 0.16 285)' }} />
-                </div>
-                {d.note && (
-                  <div style={{ fontSize: 11.5, color: 'var(--ink-2)', fontFamily: 'var(--serif)', fontStyle: 'italic', lineHeight: 1.5, marginTop: 10 }}>
-                    {d.note}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
-export default VariantEditorial;
