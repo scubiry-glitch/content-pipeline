@@ -23,6 +23,8 @@ import { groundedTitle, saveStagedTitle, titleNames, type TitlePhrase, type Titl
 import { repairStagedTitle, stagedTitleEvidence, type TitleRepairState } from '../../titles/stagedTitleRepair.js';
 import { needsTopicTitle, titleProtected } from '../../titles/summaryTitle.js';
 import { readConfirmedMeetingPeople } from '../../l3/meetingViewRows.js';
+import { applyParticipantFallback, loadKnownParticipantLabels, type KnownParticipantLabel } from '../participantFallback.js';
+import { logger } from '../../../../db/logger.js';
 import { quoteMatches } from './stage4.js';
 import {
   composeAnalysisFromAxes,
@@ -959,6 +961,15 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
     }
     analysis.participants = people;
   }
+  // 仍是「说话人N」的条目：沿用本场或同稿会议已有的角色标签（已确认到人的条目在上面处理过，这里不碰）。
+  // 分层模式的说话人没有模型给的 role，所以这里只会复用已有标签，不会凭空起名。
+  let knownLabels: KnownParticipantLabel[] = [];
+  try {
+    knownLabels = await loadKnownParticipantLabels(deps.db, input.meetingId);
+  } catch (e) {
+    logger.warn('[stage5] loadKnownParticipantLabels failed, 占位说话人保持原样:', (e as Error).message);
+  }
+  analysis.participants = applyParticipantFallback(analysis.participants ?? [], knownLabels).participants;
   const analysisStatus = await persistAnalysisToAsset(deps.db, input.meetingId, analysis, input.expectedPage);
 
   if (analysisStatus === 'written' && titleStatus === 'needs_evidence' && input.expectedPage && input.runId) {

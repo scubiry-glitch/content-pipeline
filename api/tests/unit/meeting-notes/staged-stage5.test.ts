@@ -381,6 +381,42 @@ describe('runStage5 · 编排', () => {
     expect(existsSync(join(dir, 'entities', 'org', `${E_BK}.md`))).toBe(true);
   });
 
+  it('占位说话人沿用同稿会议已有的角色标签；原始标签保留在 rawLabel，已具名的参会人不变', async () => {
+    const a = mkDeps('{}');
+    const placeholderStage0: any = {
+      ...stage0,
+      turns: [
+        { n: 1, speaker: '张三', text: '华东试点要不要继续扩？' },
+        { n: 2, speaker: '说话人1', text: '财务口径我来解释。' },
+        { n: 3, speaker: '张三', text: '成本太高了，我反对现在就扩。' },
+      ],
+      speakers: [
+        { ...stage0.speakers[0] },
+        { key: 'p2', label: '说话人1', personId: null, personRef: null, matchTier: 'placeholder', turnCount: 1, chars: 9, durationSec: null, speakingPct: 20 },
+      ],
+      stats: { ...stage0.stats, speakerCount: 2 },
+    };
+    a.deps.db.query.mockImplementation(async (sql: string, params: any[] = []) => {
+      a.sqls.push({ sql, params });
+      if (/UPDATE assets SET metadata/.test(sql)) return { rows: [{ id: params[0] }] };
+      if (/AS origin/.test(sql)) {
+        return { rows: [{ origin: 'twin', label: '说话人1', name: '财务部汇报人（待实名）', role: '财务口径', identity_status: 'role' }] };
+      }
+      return { rows: [] };
+    });
+    const r = await runStage5(a.deps, {
+      meetingId: M, runId: 'run-5', title: '周会', stage0: placeholderStage0, resolved: { skeleton } as any, stage3: stage3Result(), roster: null,
+    });
+    expect(r.stats.analysis).toBe('written');
+    const upd = a.sqls.find((x) => /UPDATE assets SET metadata/.test(x.sql))!;
+    const saved = JSON.parse(upd.params[2]) as Array<Record<string, unknown>>;
+    const carried = saved.filter((p) => p.name === '财务部汇报人（待实名）');
+    expect(carried).toHaveLength(1);
+    expect(carried[0]).toMatchObject({ rawLabel: '说话人1', identityStatus: 'role', participantFallback: 'carried' });
+    expect(saved.some((p) => p.name === '张三')).toBe(true);
+    expect(saved.some((p) => p.name === '说话人1')).toBe(false);
+  });
+
   it('叙述调用失败不影响渲染；没传 wikiRoot 不写 wiki；MN_STAGED_STAGE5_NARRATIVE=0 不调用 LLM', async () => {
     const a = mkDeps(new Error('boom'));
     const r = await runStage5(a.deps, { meetingId: M, runId: 'r', title: '周会', stage0, resolved: { skeleton } as any, stage3: stage3Result(), roster: null });
