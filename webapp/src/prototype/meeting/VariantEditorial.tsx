@@ -2,7 +2,7 @@
 // 原型来源：/tmp/mn-proto/variant-a.jsx VariantEditorial
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meetingNotes';
 import { TopicBriefsView } from '../../apps/meeting/topics/TopicBriefsView';
 import { MEETING, EXPERTS, ANALYSIS, P as defaultP } from './_fixtures';
@@ -12,7 +12,6 @@ import { useForceMock } from './_mockToggle';
 import { makeMeetingParticipantLookup } from './_participantRefs';
 import { adaptApiAnalysis, presentationText } from './_apiAdapters';
 import { useMeetingShellTitle, useMeetingDetail } from './MeetingDetailShell';
-import { ParticipantMergeModal } from './ParticipantMergeModal';
 import { useIsMobile } from '../../shared/useIsMobile';
 
 type ReviewEntry = {
@@ -260,14 +259,6 @@ export function VariantEditorial() {
   // 会议级 person-id(UUID) → 姓名，供 P() 补种（张力/共识里的人物 UUID 才解析得出「说话人N」）
   const [personNames, setPersonNames] = useState<Record<string, string>>({});
   const [apiState, setApiState] = useState<'loading' | 'ok' | 'error' | 'skipped'>('skipped');
-  const [mergeFor, setMergeFor] = useState<{
-    id: string;
-    name: string;
-    participantId?: string;
-    canLearnAlias?: boolean;
-    sourceVersion?: string;
-    candidates?: ParticipantReviewCandidate[];
-  } | null>(null);
   // 参会人 → 花名册审核状态（key = participant.name）
   const [partReview, setPartReview] = useState<Record<string, ReviewEntry>>({});
   const [reviewLoaded, setReviewLoaded] = useState(false);
@@ -453,7 +444,6 @@ export function VariantEditorial() {
                   ? EXPERTS.filter(e => e.selected).map(e => ({ name: e.name, role: e.field, id: undefined as string | undefined }))
                   : apiMeta?.participants ?? []
                 ).map((p, i) => {
-                  const pid = (p as { id?: string }).id;
                   return (
                     <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
                       <div style={{
@@ -464,41 +454,25 @@ export function VariantEditorial() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 12, fontWeight: 500, lineHeight: 1.3 }}>{p.name}</div>
                         {p.role && <div style={{ fontSize: 10.5, color: 'var(--ink-3)', marginTop: 2 }}>{p.role}</div>}
-                        {reviewLoaded && (
-                          partReview[p.name]?.reviewed
-                            ? <div style={{ fontSize: 10.5, color: '#059669', marginTop: 3, fontWeight: 500 }}>
-                                ✓ 花名册 · {partReview[p.name].canonicalName}
-                              </div>
-                            : <div style={{ fontSize: 10.5, color: '#b45309', marginTop: 3 }}>未审核</div>
-                        )}
+                        {reviewLoaded && (() => {
+                          // 复核记录按原稿标签（说话人N）登记
+                          const entry = partReview[(p as { rawLabel?: string }).rawLabel ?? p.name];
+                          if (!entry) return null;
+                          return entry.reviewed
+                            ? <div style={{ fontSize: 10.5, color: '#059669', marginTop: 3, fontWeight: 500 }}>✓ 已确认</div>
+                            : <div style={{ fontSize: 10.5, color: '#b45309', marginTop: 3 }}>未确认</div>;
+                        })()}
                       </div>
-                      {partReview[p.name]?.participantId && id && (
-                        <button
-                          onClick={() => setMergeFor({
-                            id: pid ?? partReview[p.name].participantId,
-                            name: p.name,
-                            participantId: partReview[p.name].participantId,
-                            candidates: partReview[p.name].candidates,
-                            canLearnAlias: partReview[p.name].canLearnAlias, sourceVersion: partReview[p.name].sourceVersion,
-                          })}
-                          title="确认本场参会人"
-                          style={{
-                            flexShrink: 0, marginTop: 1,
-                            padding: '2px 6px', border: '1px solid var(--line-2)',
-                            background: 'transparent', borderRadius: 3, cursor: 'pointer',
-                            fontFamily: 'var(--mono)', fontSize: 9.5, letterSpacing: 0.3,
-                            color: 'var(--ink-3)', textTransform: 'uppercase',
-                          }}
-                        >确认→</button>
-                      )}
-                      {!forceMock && id && extraLabels.map(([name, entry]) =>
-                  <button key={entry.participantId} type="button" onClick={() => setMergeFor({
-                    ...entry, name, id: entry.participantId,
-                  })}>{entry.reviewed ? '已确认参会' : '核对原稿标签'} · {name}</button>)}
               </div>
                   );
                 })}
               </div>
+              {/* P6.17：参会人确认统一在「核 · 参会人」 */}
+              {!forceMock && id && !shellDetail?.shared && (
+                <Link to={{ pathname: '../c', search: '?tab=people' }} relative="path" style={{
+                  display: 'inline-block', marginTop: 12, fontSize: 11.5, color: 'var(--ink-2)', textDecoration: 'none',
+                }}>去「核 · 参会人」确认 →</Link>
+              )}
             </div>
           </>
         )}
@@ -553,19 +527,6 @@ export function VariantEditorial() {
 
       </main>
 
-      {mergeFor && id && (
-        <ParticipantMergeModal
-          meetingId={id}
-          participant={mergeFor}
-          onClose={() => setMergeFor(null)}
-          onMerged={() => {
-            setMergeFor(null);
-            // 合并后 mn_* 链上 fromId 全部 reassign + DELETE，detail 缓存仍指旧 id 会 404；
-            // 直接 reload 让 Shell + VariantEditorial 重新拉 detail。
-            window.location.reload();
-          }}
-        />
-      )}
     </div>
   );
 }
