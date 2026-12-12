@@ -1721,7 +1721,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     });
 
     /** GET /people/:id · 单人详情（含 aliases） */
-    /** GET /people · 全局人物花名册（跨 workspace，读 mn_people）；?q= 名字/别名模糊，?limit= */
+    /** GET /people · 人物花名册（session 用户限当前工作区 + is_shared；api-key 全局视图）；?q= 名字/别名模糊，?limit= */
     fastify.get('/people', { preHandler: authenticate }, async (request) => {
       const q = request.query as { q?: string; limit?: string; offset?: string; kind?: string; includeJunk?: string };
       return await listPeopleRoster(engine.deps.db, {
@@ -1730,6 +1730,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         offset: q.offset ? parseInt(q.offset, 10) : undefined,
         kind: q.kind,
         includeJunk: q.includeJunk === 'true' || q.includeJunk === '1',
+        workspaceId: currentWorkspaceId(request),
       });
     });
 

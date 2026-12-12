@@ -1,4 +1,4 @@
-// 全局人物花名册：列 mn_people（跨 workspace），供花名册页。只读。
+// 人物花名册：列 mn_people（session 用户限当前工作区 + is_shared 共享库；api-key 全局视图），供花名册页。只读。
 type Db = { query(sql: string, params?: any[]): Promise<{ rows: any[] }> };
 
 export interface PeopleRosterRow {
@@ -26,8 +26,8 @@ export interface PersonMeeting {
   date: string | null;
 }
 
-// 组装 WHERE：名字/别名模糊 + 默认排除硬 junk(is_person=false) + 可选 person_kind 精确过滤
-function buildWhere(qParam: string, kindParam: string | null, includeJunk: boolean): string {
+// 组装 WHERE：名字/别名模糊 + 默认排除硬 junk(is_person=false) + 可选 person_kind 精确过滤 + 可选工作区过滤
+function buildWhere(qParam: string, kindParam: string | null, includeJunk: boolean, wsParam: string | null): string {
   const parts = [
     `(${qParam}::text IS NULL
       OR canonical_name ILIKE '%' || ${qParam} || '%'
@@ -35,24 +35,28 @@ function buildWhere(qParam: string, kindParam: string | null, includeJunk: boole
   ];
   if (!includeJunk) parts.push(`(metadata->>'is_person') IS DISTINCT FROM 'false'`);
   if (kindParam) parts.push(`metadata->>'person_kind' = ${kindParam}`);
+  if (wsParam) parts.push(`(workspace_id = ${wsParam}::uuid OR workspace_id IN (SELECT id FROM workspaces WHERE is_shared))`);
   return parts.join(' AND ');
 }
 
 export async function listPeopleRoster(
   db: Db,
-  opts?: { limit?: number; offset?: number; q?: string; kind?: string; includeJunk?: boolean },
+  opts?: { limit?: number; offset?: number; q?: string; kind?: string; includeJunk?: boolean; workspaceId?: string | null },
 ): Promise<PeopleRosterResult> {
   const limit = Math.min(2000, Math.max(1, opts?.limit ?? 50));
   const offset = Math.max(0, opts?.offset ?? 0);
   const q = opts?.q && opts.q.trim() ? opts.q.trim() : null;
   const kind = opts?.kind && opts.kind.trim() ? opts.kind.trim() : null;
   const includeJunk = opts?.includeJunk === true;
+  const workspaceId = opts?.workspaceId ?? null;
 
-  // list: $1=limit $2=offset $3=q [$4=kind]；count: $1=q [$2=kind]
+  // list: $1=limit $2=offset $3=q [$4=kind] [$n=workspace]；count: $1=q [$2=kind] [$n=workspace]
   const listParams: any[] = [limit, offset, q];
   const countParams: any[] = [q];
-  const listKindP = kind ? (listParams.push(kind), '$4') : null;
-  const countKindP = kind ? (countParams.push(kind), '$2') : null;
+  const listKindP = kind ? (listParams.push(kind), `$${listParams.length}`) : null;
+  const countKindP = kind ? (countParams.push(kind), `$${countParams.length}`) : null;
+  const listWsP = workspaceId ? (listParams.push(workspaceId), `$${listParams.length}`) : null;
+  const countWsP = workspaceId ? (countParams.push(workspaceId), `$${countParams.length}`) : null;
 
   const [listRes, countRes] = await Promise.all([
     db.query(
@@ -60,12 +64,12 @@ export async function listPeopleRoster(
               metadata->>'description' AS description,
               metadata->>'person_kind' AS person_kind, workspace_id, created_at
          FROM mn_people
-        WHERE ${buildWhere('$3', listKindP, includeJunk)}
+        WHERE ${buildWhere('$3', listKindP, includeJunk, listWsP)}
         ORDER BY canonical_name ASC
         LIMIT $1 OFFSET $2`,
       listParams,
     ),
-    db.query(`SELECT count(*)::int AS total FROM mn_people WHERE ${buildWhere('$1', countKindP, includeJunk)}`, countParams),
+    db.query(`SELECT count(*)::int AS total FROM mn_people WHERE ${buildWhere('$1', countKindP, includeJunk, countWsP)}`, countParams),
   ]);
 
   const items = (listRes.rows ?? []).map((r: any) => ({

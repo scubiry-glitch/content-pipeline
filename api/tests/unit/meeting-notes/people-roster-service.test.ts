@@ -47,6 +47,40 @@ describe('listPeopleRoster', () => {
     expect(listCall.sql).toMatch(/unnest\(aliases\)/i);
     expect(listCall.params[2]).toBe('张');
   });
+
+  it('workspaceId 提供时按工作区过滤（含 is_shared 可读），list 与 count 都带条件与参数', async () => {
+    const { db, calls } = mkDb([]);
+    await listPeopleRoster(db as any, { workspaceId: 'w-1' });
+    const listCall = calls.find((c) => /LIMIT/i.test(c.sql))!;
+    const countCall = calls.find((c) => /count\(\*\)/i.test(c.sql))!;
+    expect(listCall.sql).toMatch(/workspace_id = \$4::uuid/);
+    expect(listCall.sql).toMatch(/is_shared/);
+    expect(listCall.params).toEqual([50, 0, null, 'w-1']);
+    expect(countCall.sql).toMatch(/workspace_id = \$2::uuid/);
+    expect(countCall.params).toEqual([null, 'w-1']);
+  });
+
+  it('kind + workspaceId 同时给：list [limit,offset,q,kind,ws]，count [q,kind,ws]', async () => {
+    const { db, calls } = mkDb([]);
+    await listPeopleRoster(db as any, { kind: 'person', workspaceId: 'w-1' });
+    const listCall = calls.find((c) => /LIMIT/i.test(c.sql))!;
+    const countCall = calls.find((c) => /count\(\*\)/i.test(c.sql))!;
+    expect(listCall.sql).toMatch(/person_kind' = \$4/);
+    expect(listCall.sql).toMatch(/workspace_id = \$5::uuid/);
+    expect(listCall.params).toEqual([50, 0, null, 'person', 'w-1']);
+    expect(countCall.sql).toMatch(/workspace_id = \$3::uuid/);
+    expect(countCall.params).toEqual([null, 'person', 'w-1']);
+  });
+
+  it('workspaceId 为 null（api-key 全局视图）不加工作区过滤', async () => {
+    const { db, calls } = mkDb([]);
+    await listPeopleRoster(db as any, { workspaceId: null });
+    const listCall = calls.find((c) => /LIMIT/i.test(c.sql))!;
+    const countCall = calls.find((c) => /count\(\*\)/i.test(c.sql))!;
+    expect(listCall.sql).not.toMatch(/workspace_id = /);
+    expect(listCall.params).toEqual([50, 0, null]);
+    expect(countCall.params).toEqual([null]);
+  });
 });
 
 describe('getPersonMeetings', () => {
