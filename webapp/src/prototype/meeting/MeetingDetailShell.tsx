@@ -502,8 +502,8 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
   return (
     <div className={isMobile ? 'mp-scroll-h' : undefined} style={{
       display: 'flex', alignItems: 'center',
-      flexWrap: isMobile ? 'nowrap' : 'wrap', gap: isMobile ? 14 : 6,
-      padding: isMobile ? '6px 14px' : '8px 28px', background: 'var(--paper-2)',
+      flexWrap: isMobile ? 'nowrap' : 'wrap', gap: isMobile ? 11 : 6,
+      padding: isMobile ? '6px 12px' : '8px 28px', background: 'var(--paper-2)',
       borderBottom: '1px solid var(--line-2)',
       fontFamily: 'var(--mono)', fontSize: 11,
       // mobile: 信息不省略，横滑代替换行
@@ -548,7 +548,7 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
         }}
       >
         <span style={{ width: 6, height: 6, borderRadius: 99, background: necTone.fg }} />
-        {isMobile ? verdictText(necessity) : `必要性 ${verdictText(necessity)}`}
+        {isMobile && necessity ? verdictText(necessity) : `必要性 ${verdictText(necessity)}`}
       </button>
       <button
         onClick={() => goAnchor('affect-section')}
@@ -581,7 +581,7 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
       >
         <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.60 0.16 25)' }} />
         {isMobile ? '张力' : '张力峰'} {tensionPeak > 0 ? tensionPeak.toFixed(2) : '—'}
-        {tensionCount > 0 && <span style={{ opacity: 0.6, fontWeight: 500 }}>· {tensionCount}</span>}
+        {tensionCount > 0 && !isMobile && <span style={{ opacity: 0.6, fontWeight: 500 }}>· {tensionCount}</span>}
       </button>
       {onToggleRun && (
         <button
@@ -589,7 +589,7 @@ function MeetingHealthBadges({ health, onToggleRun, runOpen }: {
           aria-expanded={runOpen}
           style={{
             display: 'inline-flex', alignItems: 'center', gap: 4,
-            padding: '2px 8px', borderRadius: 4, cursor: 'pointer', flexShrink: 0, marginLeft: 'auto',
+            padding: '2px 6px', borderRadius: 4, cursor: 'pointer', flexShrink: 0, marginLeft: 'auto',
             background: runOpen ? 'var(--ink)' : 'var(--paper)',
             color: runOpen ? 'var(--paper)' : 'var(--ink-2)',
             border: '1px solid var(--line)',
