@@ -149,6 +149,8 @@ export function CrossAxisLinkInline(props: { axis: AxisName }) {
 
 function CrossAxisLink({ axis }: { axis: AxisName }) {
   const [open, setOpen] = useState(false);
+  // 窄屏：按钮不一定贴右边，absolute 右对齐会被左侧裁掉，改为 fixed 左右各留 12px
+  const [narrowTop, setNarrowTop] = useState<number | null>(null);
   const navigate = useNavigate();
   // 双数据源：优先 meetingId（view A/B/C 路由 /meeting/:id/...），
   // 没有时退到 scope context（axis 聚合页 /meeting/axes/* 没 :id）
@@ -187,7 +189,11 @@ function CrossAxisLink({ axis }: { axis: AxisName }) {
   return (
     <div style={{ position: 'relative' }}>
       <button
-        onClick={() => setOpen((o) => !o)}
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          setNarrowTop(window.innerWidth < 500 ? rect.bottom + 6 : null);
+          setOpen((o) => !o);
+        }}
         title="此轴与其他轴的跨维线索"
         style={{
           display: 'flex', alignItems: 'center', gap: 5,
@@ -206,8 +212,10 @@ function CrossAxisLink({ axis }: { axis: AxisName }) {
         <>
           <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
           <div style={{
-            position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 41,
-            minWidth: 340, background: 'var(--paper)', border: '1px solid var(--line)',
+            ...(narrowTop != null
+              ? { position: 'fixed' as const, top: narrowTop, left: 12, right: 12 }
+              : { position: 'absolute' as const, top: 'calc(100% + 6px)', right: 0, minWidth: 340 }),
+            zIndex: 41, background: 'var(--paper)', border: '1px solid var(--line)',
             borderRadius: 8, boxShadow: '0 12px 28px -12px rgba(0,0,0,0.18)',
             padding: 10, fontFamily: 'var(--sans)',
           }}>

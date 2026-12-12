@@ -467,3 +467,9 @@
 - **发现**：webapp 根 `tsconfig.json` 是 `files: []` + references，`npx tsc --noEmit -p .` 实际不检查任何文件；须用 `-p tsconfig.app.json`（或 `tsc -b`）。此前本会话两次手机端提交据此报「tsc 通过」并不成立，其中 `MobileSubTabs` 引入 2 个类型错误（运行时无影响，但让 huoshanpro 远端 `tsc -b` 构建失败），另一会话已在 `1cd3a00c` 修复；本次另把 `MobileSubTabs` 的 value/onChange 改为 `NoInfer<T>` 防再犯。合入前 `tsc -b` 0 错误。
 - 截图核对：本机预览（dist.next + 临时会话）手机 393 宽与桌面 1280 宽逐个 tab 看过；原文 tab 需 API 重启后才有数据。
 - **待确认删除（🧑）**：`webapp/src/prototype/meeting/VariantWorkbench.tsx`（1,226 行，已无路由与引用，`CostAndTensionCard` 已复制到 `_qualityPanels.tsx`）。专家栈（原工作台左栏）随之不再展示；真实数据多为空（无 run.expertRoles）。
+- **补回（2026-12-12，分支 `feat/p617-analyze-extras`）**：用户复查后要求补回原工作台两项。
+  - 张力解读：axes 的认知偏差 / 心智模型 / 判断 / 情绪曲线张力峰按主题词配到每条张力。现为「析 · 张力」卡片底部的折叠面板，默认收起，无匹配不显示；逻辑照搬到 `_tensionInterp.tsx`，并补单测 `tests/meeting-tension-interp.test.ts`。
+  - 跨轴线索：「相关 n」放在析的 tab 行右侧，轴随 tab 切换（张力→知识、共识与分歧→项目、人物→人物、情绪→会议本身）；分享页不显示。窄屏弹层改为 fixed 左右留边，原 absolute 右对齐会被左侧裁掉。
+  - 已知：单主题会议里各条张力配到的模型和判断高度重合，原算法本就如此，未改。
+  - 专家栈另做设计，与追问合并考虑（待用户确认方案）。
+  - 验证：`tsc -b` 0 错误；webapp 283 项中 279 通过，4 项既有失败不变；手机 390 宽、桌面 1400 宽截图已核对。

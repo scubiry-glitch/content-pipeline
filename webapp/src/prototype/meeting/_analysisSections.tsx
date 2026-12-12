@@ -7,6 +7,7 @@ import { Icon, Avatar, Chip, MonoMeta, MockBadge, momentToText } from './_atoms'
 import { tensionPartyIds, normalizeTensionMoments, presentationText } from './_apiAdapters';
 import { TensionSourceEvidence } from './TensionSourceEvidence';
 import { useIsMobile } from '../../shared/useIsMobile';
+import { TensionInterpPanel, type TensionInterp } from './_tensionInterp';
 
 type PFn = (id: string) => Participant;
 
@@ -46,10 +47,12 @@ function TensionArrow({ intensity }: { intensity: number }) {
 }
 
 // ── SecTension ──
-export function SecTension({ a, isMock, P = defaultP, onAsk }: {
+export function SecTension({ a, isMock, P = defaultP, onAsk, interp }: {
   a: typeof ANALYSIS; isMock?: boolean; P?: PFn;
   /** 张力级「追问」入口（分享页不传） */
   onAsk?: (t: typeof ANALYSIS.tension[number]) => void;
+  /** axes 解读（偏差 / 心智模型 / 判断 / 张力峰），按张力 id */
+  interp?: Record<string, TensionInterp>;
 }) {
   const isMobile = useIsMobile();
   return (
@@ -112,6 +115,7 @@ export function SecTension({ a, isMock, P = defaultP, onAsk }: {
                 </div>
               )}
               </>}
+              <TensionInterpPanel ip={interp?.[t.id]} />
             </article>
           );
         })}

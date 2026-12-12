@@ -15,6 +15,8 @@ import { SingleAttributionSection, UnverifiedAttributionSection } from './Single
 import { useMeetingDetail, useMeetingHealth } from './MeetingDetailShell';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { SecTension, SecCrossView, SecNewCognition, useMeetingTensionCards } from './_analysisSections';
+import { computeTensionInterp, useMeetingAxes } from './_tensionInterp';
+import { CrossAxisLinkInline } from './_axisShared';
 import { MeetingChatDrawer } from './MeetingChatDrawer';
 import { useMeetingShellTitle } from './MeetingDetailShell';
 
@@ -779,6 +781,8 @@ export function VariantThreads() {
   const [personNames, setPersonNames] = useState<Record<string, string>>({});
   // 复用 Shell 已经抓的 detail，避免重复 fetch
   const { detail: shellDetail, state: shellDetailState } = useMeetingDetail();
+  const axes = useMeetingAxes(id, forceMock, (shellDetail?.analysis as any)?.axes);
+  const tensionInterp = useMemo(() => computeTensionInterp((a.tension ?? []) as any[], axes), [a.tension, axes]);
 
   // 参会人 → 花名册审核状态（key = participant.name）；花名册制定后用规范名替换本场名(与 A 视图一致)
   const [partReview, setPartReview] = useState<Record<string, { reviewed: boolean; canonicalName: string | null; confirmedId?: string | null; rejected?: boolean }>>({});
@@ -926,6 +930,9 @@ export function VariantThreads() {
   ];
   const pad = isMobile ? '16px 14px 22px' : '26px 56px 32px';
   const canAsk = !shellDetail?.shared;
+  // 跨轴线索：按当前 tab 选轴；分享页无 :id，不显示
+  const crossAxis = ({ tension: '知识', consensus: '项目', people: '人物', affect: '会议本身' } as const)[view];
+  const crossLink = id && !shellDetail?.shared ? <CrossAxisLinkInline key={crossAxis} axis={crossAxis} /> : null;
   const askButton = canAsk ? (
     <button type="button" onClick={() => setChat({ open: true, tension: null })} title="基于会议上下文向 Claude 或专家追问" style={{
       display: 'flex', alignItems: 'center', gap: 6, padding: isMobile ? '3px 9px' : '5px 10px', flexShrink: 0,
@@ -948,7 +955,9 @@ export function VariantThreads() {
           items={threadViews}
           value={view}
           onChange={setView}
-          trailing={askButton ?? <MonoMeta>{usingMock ? '6 人' : `${apiParticipants.length} 人`}</MonoMeta>}
+          trailing={askButton
+            ? <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{crossLink}{askButton}</div>
+            : <MonoMeta>{usingMock ? '6 人' : `${apiParticipants.length} 人`}</MonoMeta>}
         />
       ) : (
       <header style={{
@@ -987,6 +996,7 @@ export function VariantThreads() {
         {usingMock && <Chip tone="ghost" style={{ flexShrink: 0 }}><Icon name="clock" size={11} /> {MEETING.duration}</Chip>}
         <Chip tone="ghost" style={{ flexShrink: 0 }}><Icon name="users" size={11} /> {usingMock ? '6 人' : `${apiParticipants.length} 人`}</Chip>
         {usingMock && <Chip tone="accent" style={{ flexShrink: 0 }}>3 experts · standard</Chip>}
+        {crossLink}
         {askButton}
       </header>
       )}
@@ -994,7 +1004,7 @@ export function VariantThreads() {
       {view === 'tension' && (
         <div style={{ padding: pad, overflowY: 'auto' }}>
           {(a.tension?.length ?? 0) > 0
-            ? <SecTension a={a} isMock={usingMock} P={P} onAsk={canAsk ? (t) => setChat({ open: true, tension: t }) : undefined} />
+            ? <SecTension a={a} isMock={usingMock} P={P} interp={tensionInterp} onAsk={canAsk ? (t) => setChat({ open: true, tension: t }) : undefined} />
             : <EmptyNote>本场没有抽取到张力。</EmptyNote>}
         </div>
       )}
