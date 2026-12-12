@@ -9,6 +9,7 @@
 
 import { decideUploadMode, parseImportantField } from '../runs/modePolicy.js';
 import { classifyMeeting } from './meetingClassifier.js';
+import { deriveUploadTitle } from './uploadTitle.js';
 import type { FastifyInstance, FastifyPluginOptions } from 'fastify';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -452,7 +453,7 @@ export async function meetingNotesRoutes(
       reply.status(400);
       return { error: 'Bad Request', message: 'file is empty or unreadable as text' };
     }
-    const title = originalFilename;
+    const title = deriveUploadTitle(originalFilename);
 
     // Register a one-shot adapter with this single draft
     const oneShot = {
@@ -636,7 +637,7 @@ export async function meetingNotesRoutes(
       requestedMode: requestedMode ?? null,
       sourceDefaultMode: typeof sourceDefaults.mode === 'string' ? sourceDefaults.mode : null,
       important: parseImportantField(fieldValue((mp as any).fields, 'important')),
-      title: originalFilename,
+      title: deriveUploadTitle(originalFilename),
       content,
       meetingKind: classifyMeeting(originalFilename, content).kind,
       workspaceId: effectiveWorkspaceId ?? (source as any).workspaceId ?? null,
@@ -678,7 +679,7 @@ export async function meetingNotesRoutes(
     const oneShot = {
       fetchDrafts: async () => [{
         externalId: `sha256:${sha}`,
-        title: originalFilename,
+        title: deriveUploadTitle(originalFilename),
         content,
         metadata: {
           origin: 'upload',
