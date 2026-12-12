@@ -42,7 +42,9 @@ import {
   takeBellaUsage,
   withRunArchive,
 } from '../../../lib/archiveBatch.js';
+import { logger } from '../../../db/logger.js';
 import { PersonRoster } from './personRoster.js';
+import { applyParticipantFallback, loadKnownParticipantLabels, type KnownParticipantLabel } from './participantFallback.js';
 import { readRunDiagnostics } from './runDiagnostics.js';
 
 interface QueuePayload {
@@ -832,6 +834,19 @@ export class RunEngine {
     return { ok: true, runId };
   }
 
+  /** 写 metadata.participants 前，给没对上人物的占位说话人补角色标签（读不到已知标签时原样写回） */
+  private async storedParticipantsWithFallback<T extends Record<string, unknown>>(
+    meetingId: string,
+    participants: T[],
+  ): Promise<T[]> {
+    const known = await loadKnownParticipantLabels(this.deps.db, meetingId).catch((e: Error) => {
+      logger.warn('[runEngine] loadKnownParticipantLabels failed, 占位说话人保持原样:', e.message);
+      return [] as KnownParticipantLabel[];
+    });
+    // 复用 / 默认了多少条不另打日志：每条都带 participantFallback 标记，落在 metadata.participants 里可查。
+    return applyParticipantFallback(participants, known).participants;
+  }
+
   async get(id: string): Promise<RunRecord | null> {
     const r = await this.deps.db.query(
       `SELECT * FROM mn_runs WHERE id = $1`,
@@ -1440,11 +1455,12 @@ export class RunEngine {
           await persistAnalysisToAsset(this.deps.db, payload.meetingId!, stampedAnalysis);
 
           // 7b) 写本场 participants：未确认标签不能把模型 p1/p2 当作全局人物 ID。
-          const storedParticipants = claudeParticipants.map((p: any, index: number) => {
-            const localId = String(p?.id ?? '').trim();
-            const confirmedId = cliPersonMap[localId] ?? null;
-            return { ...p, id: confirmedId ?? `local:${index + 1}`, confirmedPersonId: confirmedId };
-          });
+          const storedParticipants = await this.storedParticipantsWithFallback(payload.meetingId!,
+            claudeParticipants.map((p: any, index: number) => {
+              const localId = String(p?.id ?? '').trim();
+              const confirmedId = cliPersonMap[localId] ?? null;
+              return { ...p, id: confirmedId ?? `local:${index + 1}`, confirmedPersonId: confirmedId };
+            }));
           if (storedParticipants.length > 0) {
             try {
               await this.deps.db.query(
@@ -1885,11 +1901,12 @@ export class RunEngine {
           await persistAnalysisToAsset(this.deps.db, payload.meetingId!, stampedAnalysis);
 
           // 6b) 写本场 participants，未确认标签保留 local:* ID。
-          const storedParticipants = oneshotParticipants.map((p: any, index: number) => {
-            const localId = String(p?.id ?? '').trim();
-            const confirmedId = cliPersonMap[localId] ?? null;
-            return { ...p, id: confirmedId ?? `local:${index + 1}`, confirmedPersonId: confirmedId };
-          });
+          const storedParticipants = await this.storedParticipantsWithFallback(payload.meetingId!,
+            oneshotParticipants.map((p: any, index: number) => {
+              const localId = String(p?.id ?? '').trim();
+              const confirmedId = cliPersonMap[localId] ?? null;
+              return { ...p, id: confirmedId ?? `local:${index + 1}`, confirmedPersonId: confirmedId };
+            }));
           if (storedParticipants.length > 0) {
             try {
               await this.deps.db.query(
