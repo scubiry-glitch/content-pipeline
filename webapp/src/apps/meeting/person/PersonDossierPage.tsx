@@ -87,70 +87,112 @@ export function PersonDossierPage() {
     return c.state === cmtFilter;
   });
 
+  // 时间与范围切换（桌面右对齐于身份行，手机单独一行）
+  const rangeChips = (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+      {([
+        { id: 'all' as const, label: '全部记录', show: true },
+        { id: '30d' as const, label: '近 30 天', show: true },
+        { id: 'scope' as const, label: '当前 Scope', show: Boolean(initialScopeId) },
+        { id: 'meeting' as const, label: '本场会议', show: Boolean(initialMeetingId) },
+      ]).filter((x) => x.show).map((r) => (
+        <button
+          key={r.id}
+          type="button"
+          onClick={() => setRange(r.id)}
+          style={{
+            padding: isMobile ? '4px 10px' : '5px 11px', borderRadius: 999, fontSize: 12, cursor: 'pointer',
+            border: `1px solid ${range === r.id ? 'var(--ink, #111827)' : 'var(--line, #cbd5e1)'}`,
+            background: range === r.id ? 'var(--ink, #111827)' : 'var(--paper, #fff)',
+            color: range === r.id ? 'var(--paper, #fff)' : 'var(--ink-2, #475569)',
+          }}
+        >
+          {r.label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div
       data-testid="person-dossier-page"
       style={{ padding: isMobile ? '16px 14px 44px' : '24px 36px 56px', maxWidth: 1080, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: isMobile ? 16 : 22 }}
     >
-      {/* 顶栏导航 + 人物身份 + ViewMeta */}
-      <header style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--line-2, #e5e7eb)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-          <button type="button" onClick={() => navigate(axisPeopleLink())} style={backBtnStyle}>
-            ← 返回人物轴
-          </button>
-          <ViewMetaBar
-            meta={meta}
-            sourceRefs={['v_person_reliability', 'v_commitment_ledger', 'v_decision_lineage']}
-            onOpenReview={() => navigate(relationReviewLink())}
-          />
-        </div>
-
-        <div style={{ display: 'flex', alignItems: isMobile ? 'flex-start' : 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: isMobile ? 12 : 16 }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 10 }}>
-              <div style={{
-                width: isMobile ? 34 : 42, height: isMobile ? 34 : 42, borderRadius: 10, background: 'var(--ink, #111827)', color: 'var(--paper, #fff)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                fontFamily: 'var(--serif, Georgia, serif)', fontSize: isMobile ? 15 : 18, fontWeight: 600,
-              }}>
-                {person.name.slice(0, 1)}
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <h1 style={{ margin: 0, fontFamily: 'var(--serif, Georgia, serif)', fontSize: isMobile ? 21 : 26, fontWeight: 600 }}>
-                  {person.name}
-                </h1>
-                <div style={{ fontSize: 12.5, color: 'var(--ink-3, #64748b)', marginTop: 2 }}>
-                  {[person.role, person.org].filter(Boolean).join(' · ') || '参会人物'}
-                  {person.aliases.length > 0 && ` · 别名：${person.aliases.join(' / ')}`}
+      {/* 顶栏导航 + 人物身份 + ViewMeta。手机上：返回 + 身份并一行、范围切换单独一行、徽章安静化 */}
+      <header style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 8 : 12, paddingBottom: isMobile ? 10 : 16, borderBottom: '1px solid var(--line-2, #e5e7eb)' }}>
+        {isMobile ? (
+          <>
+            {/* nowrap：徽章不换行，姓名块收缩加省略号 */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'nowrap', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: '1 1 auto' }}>
+                <button type="button" onClick={() => navigate(axisPeopleLink())} style={{ ...backBtnStyle, flexShrink: 0 }}>
+                  ← 人物轴
+                </button>
+                <div style={{
+                  width: 34, height: 34, borderRadius: 10, background: 'var(--ink, #111827)', color: 'var(--paper, #fff)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                  fontFamily: 'var(--serif, Georgia, serif)', fontSize: 15, fontWeight: 600,
+                }}>
+                  {person.name.slice(0, 1)}
+                </div>
+                <div style={{ minWidth: 0, flex: '0 1 auto' }}>
+                  <h1 style={{ margin: 0, fontFamily: 'var(--serif, Georgia, serif)', fontSize: 20, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {person.name}
+                  </h1>
+                  <div style={{ fontSize: 12.5, color: 'var(--ink-3, #64748b)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {[person.role, person.org].filter(Boolean).join(' · ') || '参会人物'}
+                  </div>
                 </div>
               </div>
+              {/* 安静模式：数据状态正常时整条隐藏，只在降级/待复核/低引文时出一颗小徽章 */}
+              <ViewMetaBar
+                meta={meta}
+                compact
+                quiet
+                style={{ flexShrink: 0 }}
+                sourceRefs={['v_person_reliability', 'v_commitment_ledger', 'v_decision_lineage']}
+                onOpenReview={() => navigate(relationReviewLink())}
+              />
             </div>
-          </div>
-
-          {/* 时间与范围切换 */}
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {([
-              { id: 'all' as const, label: '全部记录', show: true },
-              { id: '30d' as const, label: '近 30 天', show: true },
-              { id: 'scope' as const, label: '当前 Scope', show: Boolean(initialScopeId) },
-              { id: 'meeting' as const, label: '本场会议', show: Boolean(initialMeetingId) },
-            ]).filter((x) => x.show).map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setRange(r.id)}
-                style={{
-                  padding: '5px 11px', borderRadius: 999, fontSize: 12, cursor: 'pointer',
-                  border: `1px solid ${range === r.id ? 'var(--ink, #111827)' : 'var(--line, #cbd5e1)'}`,
-                  background: range === r.id ? 'var(--ink, #111827)' : 'var(--paper, #fff)',
-                  color: range === r.id ? 'var(--paper, #fff)' : 'var(--ink-2, #475569)',
-                }}
-              >
-                {r.label}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {rangeChips}
+            </div>
+          </>
+        ) : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <button type="button" onClick={() => navigate(axisPeopleLink())} style={backBtnStyle}>
+                ← 返回人物轴
               </button>
-            ))}
-          </div>
-        </div>
+              <ViewMetaBar
+                meta={meta}
+                sourceRefs={['v_person_reliability', 'v_commitment_ledger', 'v_decision_lineage']}
+                onOpenReview={() => navigate(relationReviewLink())}
+              />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{
+                  width: 42, height: 42, borderRadius: 10, background: 'var(--ink, #111827)', color: 'var(--paper, #fff)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                  fontFamily: 'var(--serif, Georgia, serif)', fontSize: 18, fontWeight: 600,
+                }}>
+                  {person.name.slice(0, 1)}
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <h1 style={{ margin: 0, fontFamily: 'var(--serif, Georgia, serif)', fontSize: 26, fontWeight: 600 }}>
+                    {person.name}
+                  </h1>
+                  <div style={{ fontSize: 12.5, color: 'var(--ink-3, #64748b)', marginTop: 2 }}>
+                    {[person.role, person.org].filter(Boolean).join(' · ') || '参会人物'}
+                    {person.aliases.length > 0 && ` · 别名：${person.aliases.join(' / ')}`}
+                  </div>
+                </div>
+              </div>
+              {rangeChips}
+            </div>
+          </>
+        )}
       </header>
       <IdentityEvidence evidence={data.identityEvidence} />
 

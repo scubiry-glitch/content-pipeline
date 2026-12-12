@@ -265,8 +265,8 @@ export function MeetingShell() {
           <header style={{
             borderBottom: '1px solid var(--line-2)',
             background: 'var(--paper)',
-            padding: '10px 28px',
-            display: 'flex', alignItems: 'center', gap: 14,
+            padding: isMobile ? '7px 14px' : '10px 28px',
+            display: 'flex', alignItems: 'center', gap: 10,
           }}>
             {isMobile && (
               <button
@@ -283,7 +283,16 @@ export function MeetingShell() {
                 </svg>
               </button>
             )}
-            <MonoMeta>/meeting{location.pathname === '/meeting' ? '' : location.pathname.replace('/meeting', '')}</MonoMeta>
+            {/* 手机上路径只起提示作用，UUID 段截短到 8 位，避免一整行编号喧宾夺主 */}
+            <MonoMeta
+              style={isMobile ? {
+                maxWidth: '42vw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexShrink: 1, minWidth: 0,
+              } : undefined}
+            >
+              /meeting{location.pathname === '/meeting' ? '' : (isMobile
+                ? location.pathname.replace('/meeting', '').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, (m) => `${m.slice(0, 8)}…`)
+                : location.pathname.replace('/meeting', ''))}
+            </MonoMeta>
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
               <ScopePill />
             </div>
