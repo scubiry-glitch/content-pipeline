@@ -4,7 +4,7 @@
 
 .ceo-proto {
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
-  --serif: "Source Serif 4", "Noto Serif SC", Georgia, serif;
+  --serif: "Source Serif 4", "Noto Serif SC", "Songti SC", SimSun, Georgia, serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   /* 外部世界 - 亮色 */

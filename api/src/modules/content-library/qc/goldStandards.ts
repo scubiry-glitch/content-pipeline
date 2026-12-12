@@ -1,3 +1,4 @@
+import { qcTimeZone } from '../../../config/qualityCheck.js';
 // api/src/modules/content-library/qc/goldStandards.ts
 // A4.7 金标准范例管理、漂移评估与质检历史趋势汇总
 import type { DatabaseAdapter } from '../types.js';
@@ -327,7 +328,7 @@ export async function getQcHistoryReport(db: DatabaseAdapter, workspaceId: strin
   const daily = await db.query(
     `SELECT day::text,overall,status,dimensions FROM content_qc_daily
     WHERE workspace_id=$1 AND day BETWEEN (now() AT TIME ZONE $3)::date-($2::int-1) AND (now() AT TIME ZONE $3)::date ORDER BY day`,
-    [workspaceId, Math.max(1, Math.min(90, days)), process.env.QC_TIMEZONE || 'Australia/Sydney'],
+    [workspaceId, Math.max(1, Math.min(90, days)), qcTimeZone()],
   );
   return {
     history: summarizeQcHistory(daily.rows),

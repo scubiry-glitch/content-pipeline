@@ -2,7 +2,8 @@
 // 来源: 07-archive/会议纪要 (20260501)/world-shell.jsx
 // 路由感知改造: 模式 (external/internal) 与子 tab (meetings/library/ceo/brain) 由 URL path 驱动
 
-import { useEffect, useRef } from 'react';
+import { PageLoading } from '../../shared/WorkspaceScreen';
+import { Suspense, useEffect, useRef } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import './_tokens.css';
@@ -95,7 +96,7 @@ export function WorldShell() {
             mode={mode}
           />
           <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-            <Outlet />
+            <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
           </div>
         </>
       ) : (
@@ -113,7 +114,7 @@ export function WorldShell() {
           />
           <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
             <CeoDirtyBar />
-            <Outlet />
+            <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
           </div>
         </>
       )}

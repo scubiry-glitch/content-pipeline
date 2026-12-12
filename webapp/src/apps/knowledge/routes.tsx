@@ -3,8 +3,15 @@ import { Navigate, Route, useLocation } from 'react-router-dom';
 import { WorkspaceScreen } from '../../shared/WorkspaceScreen';
 import { knowledgeDestination } from './navigation';
 
-const KnowledgeShell = lazy(() => import('./KnowledgeShell').then(m => ({ default: m.KnowledgeShell })));
-const KnowledgeOverviewPage = lazy(() => import('./KnowledgeOverviewPage').then(m => ({ default: m.KnowledgeOverviewPage })));
+const loadKnowledgeShell = () => import('./KnowledgeShell').then(m => ({ default: m.KnowledgeShell }));
+const loadKnowledgeOverviewPage = () => import('./KnowledgeOverviewPage').then(m => ({ default: m.KnowledgeOverviewPage }));
+
+export function preloadKnowledgeHome() {
+  return Promise.all([loadKnowledgeShell(), loadKnowledgeOverviewPage()]);
+}
+
+const KnowledgeShell = lazy(loadKnowledgeShell);
+const KnowledgeOverviewPage = lazy(loadKnowledgeOverviewPage);
 const GraphTreePage = lazy(() => import('./GraphTreePage').then(m => ({ default: m.GraphTreePage })));
 const StorylineWorkspace = lazy(() => import('./StorylineWorkspace').then(m => ({ default: m.StorylineWorkspace })));
 const StorylineDetailPage = lazy(() => import('./StorylinesPage').then(m => ({ default: m.StorylineDetailPage })));

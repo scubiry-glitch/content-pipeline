@@ -3,35 +3,31 @@ import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import type { GraphLineSummary, KnowledgeGraphData } from './graphModel';
+import type { KnowledgeOverview } from './overviewModel';
 import { KnowledgeOverviewView, qcPercent, type OverviewData } from './KnowledgeOverviewPage';
 
-function line(key: string, over: Partial<GraphLineSummary> = {}): GraphLineSummary {
+type Highlight = KnowledgeOverview['highlights'][number];
+function line(key: string, over: Partial<Highlight> = {}): Highlight {
   return {
     key,
     label: `线 ${key}`,
-    subjectIds: ['s1'],
-    topicId: null,
-    fixed: false,
-    facet: null,
-    groupIds: [],
+    subjectNames: ['主体一'],
     memberCount: 3,
-    status: 'active',
     flags: ['active'],
-    signal: { count: 3, high: 1, score5: 3, tier: 'mid' },
-    content: { qualified: true, reasons: [] },
+    score5: 3,
     ...over,
   };
 }
 
-const graph: KnowledgeGraphData = {
-  domains: [],
-  subjects: [{ id: 's1', name: '江苏银行' }],
-  topics: [],
-  groups: [],
-  lines: [
-    line('a/b', { label: '零售转型', flags: ['active', 'anchor_candidate'], signal: { count: 9, high: 5, score5: 4.6, tier: 'high' } }),
-    line('c', { label: '旧线', subjectIds: [], flags: ['dirty'] }),
+const graph: KnowledgeOverview = {
+  lineCount: 2,
+  subjects: [
+    { id: 's1', name: '主体一', high: 1, mid: 0, low: 0, total: 1 },
+    { id: '__none', name: '未归属主体', high: 0, mid: 1, low: 0, total: 1 },
+  ],
+  highlights: [
+    line('a/b', { label: '零售转型', flags: ['active', 'anchor_candidate'], score5: 4.6 }),
+    line('c', { label: '旧线', subjectNames: [], flags: ['dirty'] }),
   ],
   diagnostics: { new: 0, active: 1, stable: 0, dirty: 1, split_review: 0, anchor_candidate: 1, archived: 0, okr_candidate: 0 },
   reviewCount: 1,
@@ -46,7 +42,7 @@ function render(data: OverviewData, extra: Record<string, unknown> = {}) {
 const healthy: OverviewData = {
   graph: {
     ...graph,
-    lines: [line('b'), line('a', { memberCount: 6 })],
+    highlights: [line('a', { memberCount: 6 }), line('b')],
     diagnostics: { ...graph.diagnostics, active: 2, dirty: 0, anchor_candidate: 0 },
     reviewCount: 0,
   },
@@ -57,18 +53,14 @@ const healthy: OverviewData = {
   },
   daily: [],
   hasIngestFailures: false,
-  qc: {
-    windowDays: 30, latestOverall: 84, previousOverall: 83, deltaOverall: 1, trend: 'stable',
-    okDays: 1, warnDays: 0, failDays: 0,
-    series: [{ day: '2026-12-07', overall: 84, status: 'ok' }],
-  },
+  qc: { latest: { day: '2026-12-07', overall: 84, status: 'ok' }, deltaOverall: 1 },
 };
 
 describe('KnowledgeOverviewView', () => {
   it('正常时先读重点故事线，保留全部故事线入口和折叠的诊断与趋势', () => {
     const html = render({ ...healthy, graph: {
       ...healthy.graph!,
-      lines: [...healthy.graph!.lines, line('c'), line('d')],
+      lineCount: 4, highlights: [...healthy.graph!.highlights, line('c')],
       diagnostics: { ...healthy.graph!.diagnostics, active: 4 },
     } });
     expect(html).toContain('重点故事线');
@@ -79,7 +71,7 @@ describe('KnowledgeOverviewView', () => {
     expect(html.indexOf('线 a')).toBeLessThan(html.indexOf('线 b'));
     expect(html).toContain('线 c');
     expect(html).not.toContain('线 d');
-    expect(html).toContain('4 条活跃');
+    expect(html).toContain('4 条故事线 · 4 条活跃');
     expect(html.indexOf('线 b')).toBeLessThan(html.indexOf('知识库状态'));
     expect(html).toContain('暂无待处理项');
     expect(html).not.toContain('需要关注');
@@ -99,7 +91,8 @@ describe('KnowledgeOverviewView', () => {
         { day: '2026-12-07', meeting: 2, document: 1, discussion: 0 },
         { day: '2026-12-06', meeting: 1, document: 0, discussion: 0 },
       ],
-      qc: {
+      qc: { latest: { day: '2026-12-07', overall: 0.82, status: 'ok' }, deltaOverall: 0.03 },
+      qcHistory: {
         windowDays: 30,
         latestOverall: 0.82,
         previousOverall: 0.79,
@@ -134,7 +127,7 @@ describe('KnowledgeOverviewView', () => {
   it.each(['warn', 'fail'])('质检 %s 和入库失败优先显示，不把失败接口的一页当总量', status => {
     const html = render({
       ...healthy, hasIngestFailures: true,
-      qc: { ...healthy.qc!, series: [{ day: '2026-12-07', overall: 63, status }] },
+      qc: { ...healthy.qc!, latest: { day: '2026-12-07', overall: 63, status } },
     });
     const actions = html.slice(0, html.indexOf('线 a'));
     expect(actions).toContain('href="/kb/qc"');
@@ -159,7 +152,7 @@ describe('KnowledgeOverviewView', () => {
 
   it('最新质检如没有得分，不把历史分数或分差放在本次失败旁', () => {
     const html = render({ ...healthy, qc: {
-      ...healthy.qc!, series: [...healthy.qc!.series, { day: '2026-12-08', status: 'fail', overall: null }],
+      ...healthy.qc!, latest: { day: '2026-12-08', status: 'fail', overall: null },
     } });
     const state = html.slice(html.indexOf('知识库状态'), html.indexOf('<details'));
     expect(state).toContain('质检失败');
@@ -168,11 +161,11 @@ describe('KnowledgeOverviewView', () => {
   });
 
   it('区分无记录与仅有归档，提供从入库或图谱开始的路径', () => {
-    const empty = render({ ...healthy, graph: { ...healthy.graph!, lines: [] } });
+    const empty = render({ ...healthy, graph: { ...healthy.graph!, lineCount: 0, highlights: [] } });
     expect(empty).toContain('还没有故事线');
     expect(empty).toContain('查看入库进度');
     const archived = render({ ...healthy, graph: {
-      ...healthy.graph!, lines: [line('归档记录', { status: 'archived', flags: ['archived'] })],
+      ...healthy.graph!, lineCount: 1, highlights: [], diagnostics: { ...graph.diagnostics, active: 0, archived: 1 },
     } });
     expect(archived).not.toContain('线 归档记录');
     expect(archived).toContain('故事线均已归档');
@@ -184,7 +177,7 @@ describe('KnowledgeOverviewView', () => {
     expect(html).toContain('线 a');
     expect(html).toContain('暂时无法核实入库失败项');
     expect(html).not.toMatch(/暂无待处理项|internal/);
-    const noQc = render({ ...healthy, qc: { ...healthy.qc!, series: [], latestOverall: null } });
+    const noQc = render({ ...healthy, qc: { latest: null, deltaOverall: null } });
     expect(noQc).toContain('还没有质检记录');
     expect(noQc).not.toMatch(/质检正常|暂无待处理项/);
   });

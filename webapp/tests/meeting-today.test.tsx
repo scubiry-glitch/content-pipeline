@@ -4,17 +4,17 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MeetingToday } from '../src/prototype/meeting/MeetingToday';
 
-const { getTodayStats, listRuns, listMeetings, auth } = vi.hoisted(() => ({
-  getTodayStats: vi.fn(), listRuns: vi.fn(), listMeetings: vi.fn(),
+const { getTodayStats, getRecentMeetings, listRuns, listMeetings, auth } = vi.hoisted(() => ({
+  getTodayStats: vi.fn(), getRecentMeetings: vi.fn(), listRuns: vi.fn(), listMeetings: vi.fn(),
   auth: { currentWorkspace: { id: 'ws-a', name: '测试甲' } as { id: string; name: string } | null },
 }));
-vi.mock('../src/api/meetingNotes', () => ({ meetingNotesApi: { getTodayStats, listRuns, listMeetings } }));
+vi.mock('../src/api/meetingNotes', () => ({ meetingNotesApi: { getTodayStats, getRecentMeetings, listRuns, listMeetings } }));
 vi.mock('../src/contexts/AuthContext', () => ({ useAuth: () => auth }));
 
 const first = '19122830-64cb-488a-842f-8e158683faf1';
 const second = 'ae136454-1fc8-4869-937b-be9057ca7464';
-const run = (id: string, finishedAt: string) => ({
-  state: 'succeeded', scope: { kind: 'meeting', id }, finishedAt,
+const recent = (id: string, title: string | null = null) => ({
+  id, title, finishedAt: '2026-11-03T10:00:00Z',
 });
 const stats = {
   commitments: { total: 6, dueThisWeek: 2, overdue: 1 },
@@ -39,8 +39,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 11, 13, 11, 0));
   auth.currentWorkspace = { id: 'ws-a', name: '测试甲' };
   getTodayStats.mockResolvedValue(stats);
-  listRuns.mockResolvedValue({ items: [] });
-  listMeetings.mockResolvedValue({ items: [] });
+  getRecentMeetings.mockResolvedValue({ items: [], meta: { display_state: 'empty' } });
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -64,23 +63,21 @@ it('先显示工作区跟进，按本地日历分开展示本周剩余和逾期�
   expect(text()).not.toMatch(/2026 · 04|API|Mock|未知轴/);
 });
 
-it('按完成时间排序和去重，仅用已完成的单场会议打开读页，标题缺失也可追溯', async () => {
-  listRuns.mockResolvedValue({ items: [
-    run(first, '2026-11-01T10:00:00Z'), run(second, '2026-11-02T10:00:00Z'), run(first, '2026-11-03T10:00:00Z'),
-    { state: 'succeeded', scope: { kind: 'project', id: 'project' } },
-    { state: 'running', scope: { kind: 'meeting', id: 'pending' } },
-  ] });
-  listMeetings.mockResolvedValue({ items: [{ id: first, title: '本周工作会' }] });
+it('用一次轻量请求读取已经排序去重的最近会议，不再拉取运行列表和整页会议', async () => {
+  getRecentMeetings.mockResolvedValue({ items: [recent(first, '本周工作会'), recent(second)] });
   await render();
-  expect(listRuns).toHaveBeenCalledWith(expect.objectContaining({ state: 'succeeded', module: 'mn', scopeKind: 'meeting' }));
+  expect(getRecentMeetings).toHaveBeenCalledOnce();
+  expect(listRuns).not.toHaveBeenCalled();
+  expect(listMeetings).not.toHaveBeenCalled();
   expect(links().filter(href => href.endsWith('/a'))).toEqual(['/meeting/' + first + '/a', '/meeting/' + second + '/a']);
   expect(text()).toContain('本周工作会');
+  expect(text()).toContain('查看会议纪要');
   expect(text()).not.toContain('generation-center');
 });
 
 it('统计与解析独立降级，可重试，不把不可用当作零或示例', async () => {
   getTodayStats.mockResolvedValueOnce({ ...stats, meta: { display_state: 'degraded' } });
-  listRuns.mockResolvedValueOnce({ items: [], meta: { display_state: 'degraded' } });
+  getRecentMeetings.mockResolvedValueOnce({ items: [], meta: { display_state: 'degraded' } });
   await render();
   expect(text()).toContain('跟进数据暂时无法加载');
   expect(text()).toContain('解析记录暂时无法加载');
@@ -90,38 +87,42 @@ it('统计与解析独立降级，可重试，不把不可用当作零或示例'
   expect(text()).toContain('发出验收清单');
 });
 
-it('即使跟进统计未返回，也能独立看到解析记录，标题服务失败仍保留可用链接', async () => {
+it('跟进统计尚未返回时已可打开最近会议，标题缺失也有可用链接', async () => {
   getTodayStats.mockReturnValueOnce(new Promise(() => {}));
-  listRuns.mockResolvedValue({ items: [run(first, '2026-11-03T10:00:00Z')] });
-  listMeetings.mockRejectedValue(new Error('failed'));
+  getRecentMeetings.mockResolvedValue({ items: [recent(first, '  ')] });
   await render();
   expect(links()).toContain('/meeting/' + first + '/a');
-  expect(text()).toContain('标题暂时无法加载');
+  expect(text()).toContain('查看会议纪要');
   expect(text()).not.toContain('暂无新解析');
 });
 
 it('切换工作区立即清掉旧内容并忽略较晚返回的旧请求，无工作区不查询', async () => {
   let finish!: (r: unknown) => void;
-  listRuns.mockReturnValueOnce(new Promise(r => { finish = r; }));
+  getRecentMeetings.mockReturnValueOnce(new Promise(r => { finish = r; }));
   await render();
   expect(text()).toContain('发出验收清单');
   getTodayStats.mockRejectedValueOnce(new Error('failed'));
   auth.currentWorkspace = { id: 'ws-b', name: '测试乙' };
   await act(async () => { root.update(view()); });
-  await act(async () => { finish({ items: [run(second, '2026-11-03T10:00:00Z')] }); });
+  await act(async () => { finish({ items: [recent(second)] }); });
   expect(text()).not.toContain('发出验收清单');
   expect(text()).toContain('跟进数据暂时无法加载');
   expect(links()).not.toContain('/meeting/' + second + '/a');
   auth.currentWorkspace = null;
   await act(async () => { root.update(view()); });
   expect(text()).toContain('选择工作区');
-  expect(listRuns).toHaveBeenCalledTimes(2);
+  expect(getRecentMeetings).toHaveBeenCalledTimes(2);
 });
 
-it('会议列表降级时标题标明不可用，仍可凭任务记录打开来源', async () => {
-  listRuns.mockResolvedValue({ items: [run(first, '2026-11-03T10:00:00Z')] });
-  listMeetings.mockResolvedValue({ items: [], meta: { display_state: 'degraded' } });
+it('最近会议请求失败可单独重试，不会重取跟进数据和整页列表', async () => {
+  getRecentMeetings.mockRejectedValueOnce(new Error('断连')).mockResolvedValueOnce({ items: [recent(first, '例会')] });
   await render();
-  expect(text()).toContain('标题暂时无法加载');
+  expect(text()).toContain('解析记录暂时无法加载');
+  expect(text()).toContain('发出验收清单');
+  await act(async () => root.root.findByType('button').props.onClick());
+  expect(text()).toContain('例会');
   expect(links()).toContain('/meeting/' + first + '/a');
+  expect(getRecentMeetings).toHaveBeenCalledTimes(2);
+  expect(getTodayStats).toHaveBeenCalledOnce();
+  expect(listMeetings).not.toHaveBeenCalled();
 });

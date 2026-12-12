@@ -96,7 +96,9 @@
 
 /* Navigation - Pill Style */
 .header-nav {
-  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
   gap: 4px;
   background: var(--surface-alt);
   padding: 4px;
@@ -275,12 +277,15 @@
     gap: 16px;
   }
   
-  .header-nav {
-    order: 3;
-    width: 100%;
+  .app-container .theme-trigger-name {
+    display: none;
+  }
+
+  .app-container .theme-trigger {
+    width: 40px;
+    height: 40px;
     justify-content: center;
-    overflow-x: auto;
-    padding: 2px;
+    padding: 0;
   }
   
   .app-main {

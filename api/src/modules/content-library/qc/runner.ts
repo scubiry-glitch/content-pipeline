@@ -1,3 +1,4 @@
+import { qcTimeZone } from '../../../config/qualityCheck.js';
 import { recordRun } from '../operations/runs.js';
 import { goldReport, goldSnapshot } from './goldStandards.js';
 // qc/runner.ts — 采集运行、内容及故事线指标、评分并按 (工作区, 日期) 入库（ADR-006 P5.4）
@@ -107,7 +108,7 @@ export async function collectQcRaw(db: DatabaseAdapter, ws: string, now: Date): 
 }
 
 /** 运行日（Sydney 本地日期，与服务器时区一致）。 */
-export function qcDay(now: Date, timeZone = process.env.QC_TIMEZONE || 'Australia/Sydney'): string {
+export function qcDay(now: Date, timeZone = qcTimeZone()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 

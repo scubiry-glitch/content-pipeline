@@ -49,6 +49,41 @@ const todaySql = `
     FROM ranked
    GROUP BY bucket`;
 
+// 按完成时间找最近五场，同场只认最新一次未归档的成功运行。先限制五条再去重会漏掉高频补跑的情况。
+// 运行和会议的 metadata 可能很大。OFFSET 0 将排序和逐条排重保留为独立步骤，
+// 配合 LATERAL 主键查会议，凑齐五场即停，避免全库解压 JSONB 判断归档状态。
+const recentSql = `
+  WITH successes AS NOT MATERIALIZED (
+    SELECT r.id, r.scope_id, r.finished_at, r.metadata
+      FROM mn_runs r
+     WHERE r.workspace_id = $1::uuid
+       AND r.module = 'mn' AND r.scope_kind = 'meeting' AND r.state = 'succeeded'
+       AND r.scope_id IS NOT NULL AND r.finished_at IS NOT NULL
+  )
+  SELECT a.id, a.title, r.finished_at
+    FROM (
+      SELECT id, scope_id, finished_at, metadata FROM successes
+       ORDER BY finished_at DESC, scope_id, id DESC OFFSET 0
+    ) r
+    CROSS JOIN LATERAL (
+      SELECT a.id, COALESCE(NULLIF(btrim(a.title), ''), NULLIF(btrim(a.metadata->>'title'), '')) AS title
+        FROM assets a
+       WHERE a.workspace_id = $1::uuid AND a.id::text = r.scope_id::text
+         AND a.is_deleted IS NOT TRUE AND (a.metadata->>'archived')::boolean IS NOT TRUE
+         AND (a.type IN ('meeting_note', 'meeting_minutes') OR a.metadata ? 'meeting_kind')
+       LIMIT 1
+    ) a
+   WHERE (r.metadata->>'archived')::boolean IS NOT TRUE
+     AND NOT EXISTS (
+       SELECT 1 FROM successes newer
+        WHERE newer.scope_id = r.scope_id
+          AND (newer.finished_at, newer.id) > (r.finished_at, r.id)
+          AND (newer.metadata->>'archived')::boolean IS NOT TRUE
+       OFFSET 0
+     )
+   ORDER BY r.finished_at DESC, r.scope_id, r.id DESC
+   LIMIT 5`;
+
 export function registerTodayRoutes(app: FastifyInstance, { engine }: MeetingNotesRouteCtx) {
   app.get<{ Querystring: { timeZone?: string } }>('/today/stats', { preHandler: authenticate }, async (request, reply) => {
     reply.header('cache-control', 'no-store');
@@ -81,6 +116,23 @@ export function registerTodayRoutes(app: FastifyInstance, { engine }: MeetingNot
       if (!isConnectionError(error)) throw error;
       request.log.warn({ err: error }, 'today/stats degraded: database unavailable');
       return { meta: buildViewMeta([], { forceDegraded: true }) };
+    }
+  });
+
+  app.get('/today/recent', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('cache-control', 'no-store');
+    const workspaceId = requireSessionWorkspace(request, reply);
+    if (!workspaceId) return;
+    try {
+      const { rows } = await engine.deps.db.query(recentSql, [workspaceId]);
+      return {
+        items: rows.map(row => ({ id: row.id, title: row.title, finishedAt: row.finished_at })),
+        meta: buildViewMeta(rows.map(row => ({ updated_at: row.finished_at }))),
+      };
+    } catch (error) {
+      if (!isConnectionError(error)) throw error;
+      request.log.warn({ err: error }, 'today/recent degraded: database unavailable');
+      return { items: [], meta: buildViewMeta([], { forceDegraded: true }) };
     }
   });
 }

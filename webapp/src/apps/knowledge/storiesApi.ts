@@ -126,6 +126,15 @@ function storyBase(key: string) {
   return '/knowledge/storylines/' + encodeURIComponent(key);
 }
 export const storiesApi = {
+  index(ctx: StoryContext, search: string, first: string | null, offset: number, signal: AbortSignal) {
+    const p = query(ctx);
+    p.set('offset', String(offset));
+    p.set('limit', '30');
+    p.set('order', 'members');
+    if (search) p.set('q', search);
+    if (first) p.set('first', first);
+    return knowledgeRequest<Response<Page<Card>>>('/knowledge/storylines?' + p, 'GET', signal);
+  },
   list(
     ctx: StoryContext,
     stream: boolean,

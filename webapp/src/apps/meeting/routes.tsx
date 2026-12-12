@@ -3,9 +3,16 @@ import { Navigate, Route, useLocation } from 'react-router-dom';
 import { PageLoading, WorkspaceScreen } from '../../shared/WorkspaceScreen';
 import { WorkspaceMeetingLink } from './WorkspaceMeetingLink';
 
-const MeetingShell = lazy(() => import('./MeetingShell').then(m => ({ default: m.MeetingShell })));
+const loadMeetingShell = () => import('./MeetingShell').then(m => ({ default: m.MeetingShell }));
+const loadMeetingToday = () => import('./today/MeetingToday').then(m => ({ default: m.MeetingToday }));
+
+export function preloadMeetingHome() {
+  return Promise.all([loadMeetingShell(), loadMeetingToday()]);
+}
+
+const MeetingShell = lazy(loadMeetingShell);
 const MeetingDetailShell = lazy(() => import('../../prototype/meeting/MeetingDetailShell').then(m => ({ default: m.MeetingDetailShell })));
-const MeetingToday = lazy(() => import('./today/MeetingToday').then(m => ({ default: m.MeetingToday })));
+const MeetingToday = lazy(loadMeetingToday);
 const Library = lazy(() => import('../../prototype/meeting/Library').then(m => ({ default: m.Library })));
 const NewMeeting = lazy(() => import('../../prototype/meeting/NewMeeting').then(m => ({ default: m.NewMeeting })));
 const LongitudinalView = lazy(() => import('../../prototype/meeting/LongitudinalView').then(m => ({ default: m.LongitudinalView })));

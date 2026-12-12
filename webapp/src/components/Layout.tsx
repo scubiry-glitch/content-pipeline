@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { PageLoading } from '../shared/WorkspaceScreen';
+import { Suspense, useState, useEffect } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { GlobalSearch } from './GlobalSearch';
 import { NotificationBell } from './NotificationBell';
@@ -49,18 +50,18 @@ export function Layout() {
       />
       
       {/* 一级导航 */}
-      <header className="sticky top-0 z-50 flex justify-between items-center w-full px-6 h-16 bg-white dark:bg-slate-900 shadow-sm dark:shadow-none border-b border-slate-100 dark:border-slate-800">
-        <div className="flex items-center justify-between w-full mx-auto max-w-[1600px]">
-          <div className="flex items-center gap-4">
+      <header className="sticky top-0 z-50 flex justify-between items-center w-full px-3 sm:px-6 h-16 bg-white dark:bg-slate-900 shadow-sm dark:shadow-none border-b border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-between gap-2 w-full min-w-0 mx-auto max-w-[1600px]">
+          <div className="flex items-center min-w-0 gap-2 sm:gap-4">
             <button
               type="button"
               onClick={() => navigate('/')}
               title="返回中枢导航大堂"
-              className="text-xl font-bold text-slate-900 dark:text-slate-50 tracking-tight font-headline hover:opacity-80 transition-opacity cursor-pointer bg-transparent border-0 p-0 text-left"
+              className="shrink-0 whitespace-nowrap text-base sm:text-xl font-bold text-slate-900 dark:text-slate-50 tracking-tight font-headline hover:opacity-80 transition-opacity cursor-pointer bg-transparent border-0 p-0 text-left"
               style={{ margin: 0 }}
             >
               墨凡笔记
-              <span className="ml-1.5 align-middle text-xs font-medium tracking-widest text-slate-400 dark:text-slate-500 uppercase">MemoFan</span>
+              <span className="hidden xl:inline ml-1.5 align-middle text-xs font-medium tracking-widest text-slate-400 dark:text-slate-500 uppercase">MemoFan</span>
             </button>
             <WorkspaceSwitcher />
           </div>
@@ -82,8 +83,8 @@ export function Layout() {
             ))}
           </nav>
 
-          <div className="header-right flex items-center gap-4">
-            <div className="relative hidden sm:block">
+          <div className="flex shrink-0 items-center gap-0 sm:gap-3">
+            <div className="relative hidden lg:block">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg">🔍</span>
               <input 
                 className="pl-10 pr-4 py-1.5 bg-slate-100 dark:bg-slate-800 border-none rounded-lg text-sm focus:ring-1 focus:ring-primary w-64 transition-all" 
@@ -131,7 +132,7 @@ export function Layout() {
       {/* 二级横向导航 - 紧贴一级导航 */}
       {activeParentItem?.children && (
         <nav className="secondary-nav sticky top-16 z-40 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700">
-          <div className="max-w-[1600px] mx-auto px-6">
+          <div className="max-w-[1600px] mx-auto px-3 sm:px-6 overflow-x-auto">
             <div className="flex gap-1">
               {activeParentItem.children.map((child) => (
                 <NavLink
@@ -139,7 +140,7 @@ export function Layout() {
                   to={child.to}
                   end={child.to === activeParentItem.to}
                   className={({ isActive }) => 
-                    `secondary-nav-link px-4 py-3 text-sm font-medium transition-colors relative ${
+                    `secondary-nav-link shrink-0 whitespace-nowrap px-4 py-3 text-sm font-medium transition-colors relative ${
                       isActive 
                         ? 'text-primary after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:bg-primary' 
                         : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
@@ -155,7 +156,7 @@ export function Layout() {
       )}
 
       <main className={`app-main animate-fade-in ${location.pathname.startsWith('/tasks/') ? 'app-main-fullwidth' : 'app-main'}`}>
-        <Outlet />
+        <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
       </main>
     </div>
   );

@@ -2,7 +2,7 @@
 
 .portal-atlas {
   --p-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
-  --p-serif: "Source Serif 4", "Noto Serif SC", Georgia, "Songti SC", serif;
+  --p-serif: "Source Serif 4", "Noto Serif SC", "Songti SC", SimSun, Georgia, serif;
   --p-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   /* 默认亮色壳层 token（首席参谋案头：宣纸青黛） */

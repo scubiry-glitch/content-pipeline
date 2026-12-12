@@ -1,33 +1,10 @@
 import { pivotDimensions } from '../../modules/content-library/views/pivot.js';
+import {
+  bool, id, integer, kinds, list, listing, nullableText, object, paged, query, readView,
+  scope, source, strings, text, workspace, workspaceRead, type Schema,
+} from '../../modules/content-library/contracts/viewSchema.js';
+import { knowledgeOverviewPaths } from '../../modules/content-library/contracts/overviewSchema.js';
 
-type Schema = Record<string, unknown>;
-const text = { type: 'string' },
-  integer = { type: 'integer' },
-  bool = { type: 'boolean' },
-  nullableText = { type: ['string', 'null'] };
-const list = (items: Schema) => ({ type: 'array', items });
-const object = (properties: Record<string, Schema>) => ({
-  type: 'object',
-  properties,
-  required: Object.keys(properties),
-});
-const strings = list(text);
-const kinds = { type: 'string', enum: ['document', 'meeting_question', 'discussion', 'meeting_signal'] };
-const query = (name: string, schema: Schema, required = false) => ({ name, in: 'query', required, schema });
-const workspace = query('workspaceId', {
-  type: 'string',
-  format: 'uuid',
-  description: 'Must match the workspace selected in the session',
-});
-const scope = query('scopeId', { type: 'string', format: 'uuid' });
-const source = query('source', kinds);
-const id = { name: 'id', in: 'path', required: true, schema: text };
-const listing = [
-  query('q', { type: 'string', maxLength: 200 }),
-  query('offset', { type: 'integer', minimum: 0, default: 0 }),
-  query('limit', { type: 'integer', minimum: 1, maximum: 200, default: 50 }),
-];
-const paged = (item: Schema) => object({ items: list(item), total: integer, limit: integer, offset: integer });
 const lineFields = {
   key: text,
   label: text,
@@ -122,34 +99,6 @@ const storyDetail = object({
 });
 const axis = object({ id: text, label: text, total: integer });
 
-function readView(
-  operationId: string,
-  description: string,
-  data: Schema,
-  params: typeof listing = [],
-  sourceParam: typeof source | null = source,
-) {
-  return {
-    get: {
-      operationId,
-      description,
-      security: [{ bearerAuth: [] }, { cookieAuth: [] }],
-      parameters: [workspace, scope, ...(sourceParam ? [sourceParam] : []), ...params],
-      responses: {
-        200: {
-          description,
-          content: {
-            'application/json': { schema: object({ data, meta: { $ref: '#/components/schemas/ViewMeta' } }) },
-          },
-        },
-        400: { description: 'Invalid query' },
-        401: { description: 'Authentication required' },
-        403: { description: 'A session in the requested workspace is required' },
-        404: { description: 'Scope or record unavailable in this workspace' },
-      },
-    },
-  };
-}
 const uuid = { type: 'string', format: 'uuid' };
 const entry = object({ id: uuid, name: text });
 function graphEdit(operationId: string, payload: Schema, response: Schema, scoped = false) {
@@ -269,16 +218,6 @@ const conceptWrite = {
     },
   ],
 };
-function workspaceRead(operationId: string, description: string, schema: Schema, params: typeof listing = []) {
-  const base = readView(operationId, description, schema).get;
-  return {
-    get: {
-      ...base,
-      parameters: [workspace, ...params],
-      responses: { ...base.responses, 200: { description, content: { 'application/json': { schema } } } },
-    },
-  };
-}
 const createConcept = graphEdit('createWorkspaceConcept', conceptWrite, entry).patch;
 const summaryEvidence = list(
   object({ text, label: text, detail: text, source: object({ id: text, kind: kinds, title: text }) }),
@@ -315,6 +254,7 @@ const summaryRead = readView(
   [id],
 ).get;
 export const knowledgeViewPaths = {
+  ...knowledgeOverviewPaths,
   '/api/v1/knowledge/graph': readView(
     'getKnowledgeGraph',
     'Confirmed subjects, topics, axes, storyline summaries and growth queues',
@@ -333,7 +273,11 @@ export const knowledgeViewPaths = {
     'listKnowledgeStorylines',
     'Paged aggregate storylines with evidence counts',
     paged(object({ ...lineFields, ...storyLabels, lastAt: nullableText })),
-    storyFilters,
+    [
+      ...storyFilters,
+      query('order', { type: 'string', enum: ['members'], description: 'Most evidence first' }),
+      query('first', { type: 'string', minLength: 1, maxLength: 1024, description: 'Prioritize a matching key before pagination' }),
+    ],
   ),
   '/api/v1/knowledge/storylines/{id}': readView(
     'getKnowledgeStoryline',

@@ -1,74 +1,17 @@
 // 知识看板总览（/kb）纯计算模型测试
 import { describe, it, expect } from 'vitest';
-import type { GraphLineSummary, KnowledgeGraphData } from './graphModel';
 import {
-  topStorylines,
-  subjectDistribution,
   diagnosticTiles,
   overviewHeadline,
   ingestTotals,
   sparkPath,
 } from './overviewModel';
 
-function line(key: string, over: Partial<GraphLineSummary> = {}): GraphLineSummary {
-  return {
-    key,
-    label: `线 ${key}`,
-    subjectIds: ['s1'],
-    topicId: null,
-    fixed: false,
-    facet: null,
-    groupIds: [],
-    memberCount: 3,
-    status: 'active',
-    flags: ['active'],
-    signal: { count: 3, high: 1, score5: 3, tier: 'mid' },
-    content: { qualified: true, reasons: [] },
-    ...over,
-  };
-}
-
-function graph(lines: GraphLineSummary[]): KnowledgeGraphData {
-  return {
-    domains: [],
-    subjects: [{ id: 's1', name: '江苏银行' }, { id: 's2', name: '贵阳旅居' }],
-    topics: [],
-    groups: [],
-    lines,
-    diagnostics: { new: 1, active: 2, stable: 0, dirty: 3, split_review: 1, anchor_candidate: 2, archived: 1, okr_candidate: 0 },
-    reviewCount: 4,
-  };
-}
-
-describe('topStorylines', () => {
-  it('按信号分、成员数排序，排除已归档，取前 n 条', () => {
-    const lines = [
-      line('a', { signal: { count: 1, high: 0, score5: 2, tier: 'low' } }),
-      line('b', { signal: { count: 9, high: 4, score5: 5, tier: 'high' }, memberCount: 2 }),
-      line('c', { signal: { count: 9, high: 4, score5: 5, tier: 'high' }, memberCount: 8 }),
-      line('z', { status: 'archived', flags: ['archived'], signal: { count: 9, high: 9, score5: 5, tier: 'high' } }),
-    ];
-    expect(topStorylines(lines, 2).map((l) => l.key)).toEqual(['c', 'b']);
-  });
-});
-
-describe('subjectDistribution', () => {
-  it('按主体统计故事线并按信号档拆分，未归属主体单列，按总数降序', () => {
-    const g = graph([
-      line('a', { subjectIds: ['s2'], signal: { count: 1, high: 1, score5: 5, tier: 'high' } }),
-      line('b', { subjectIds: ['s2'] }),
-      line('c', { subjectIds: ['s1'], signal: { count: 1, high: 0, score5: 1, tier: 'low' } }),
-      line('d', { subjectIds: [] }),
-    ]);
-    const rows = subjectDistribution(g, 5);
-    expect(rows[0]).toMatchObject({ name: '贵阳旅居', high: 1, mid: 1, low: 0, total: 2 });
-    expect(rows.map((r) => r.name)).toEqual(['贵阳旅居', '江苏银行', '未归属主体']);
-  });
-});
+const diagnostics = { new: 1, active: 2, stable: 0, dirty: 3, split_review: 1, anchor_candidate: 2, archived: 1, okr_candidate: 0 };
 
 describe('diagnosticTiles', () => {
   it('8 类诊断全部列出并带计数，需处理的类标 attention', () => {
-    const tiles = diagnosticTiles(graph([]));
+    const tiles = diagnosticTiles({ diagnostics });
     expect(tiles).toHaveLength(8);
     expect(tiles.find((t) => t.key === 'dirty')).toMatchObject({ count: 3, attention: true });
     expect(tiles.find((t) => t.key === 'stable')).toMatchObject({ count: 0, attention: false });
@@ -77,12 +20,11 @@ describe('diagnosticTiles', () => {
 
 describe('overviewHeadline', () => {
   it('展示故事线总量和活跃数，不累加可能重叠的诊断标记', () => {
-    const h = overviewHeadline(graph([line('a'), line('b'), line('old', { status: 'archived' })]));
+    const h = overviewHeadline({ lineCount: 3, diagnostics });
     expect(h).toBe('3 条故事线 · 2 条活跃 · 1 条已归档');
   });
   it('没有归档时省略归档，空数据不补全统计', () => {
-    const g = graph([line('a')]);
-    g.diagnostics = { new: 0, active: 1, stable: 0, dirty: 0, split_review: 0, anchor_candidate: 0, archived: 0, okr_candidate: 0 };
+    const g = { lineCount: 1, diagnostics: { ...diagnostics, active: 1, archived: 0 } };
     expect(overviewHeadline(g)).toBe('1 条故事线 · 1 条活跃');
     expect(overviewHeadline(null)).toBe('知识库还没有可展示的故事线');
   });

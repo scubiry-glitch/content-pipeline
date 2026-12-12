@@ -5,7 +5,7 @@ import { Settings2 } from 'lucide-react';
 import { nodeLink } from '../../shared/appLinks';
 import { CausalSpine } from './CausalSpine';
 import { growthNames } from './graphApi';
-import { knowledgeApi } from './knowledgeApi';
+import { knowledgeApi, KnowledgeRequestError } from './knowledgeApi';
 import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
 import { isSourceKind, sourceKindLabel } from './sourceKinds';
 import { storiesApi, type Card, type Detail, type StoryContext } from './storiesApi';
@@ -13,12 +13,10 @@ import { StorylineAnalysisPanel } from './StorylineAnalysisPanel';
 import { LaneDimensionSwitch, StorylineLineLanes, type LaneDimension } from './StorylineLineLanes';
 import { mergeNote, tidyStorylineMembers } from './storylineMembers';
 import {
-  mergeMemberDates,
   sortStorylineMembersByTime,
   unifyCausalEdges,
   unifyStages,
   type StorylineCausalEdge,
-  type StorylineDetailData,
   type StorylineMemberItem,
   type StorylineSynthesisView,
 } from './storylinesModel';
@@ -37,7 +35,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
   const { scopeId } = context;
   const query = scopeId ? '?' + new URLSearchParams({ scopeId }) : '';
   const manage = withKnowledgeReturn('/kb/storylines/full/' + encodeURIComponent(card.key) + query, from);
-  const [detail, setDetail] = useState<StorylineDetailData | null>(null);
+  const [members, setMembers] = useState<StorylineMemberItem[] | null>(null);
   const [rich, setRich] = useState<Detail | null>(null);
   const [causal, setCausal] = useState<StorylineCausalEdge[]>([]);
   const [failed, setFailed] = useState(false);
@@ -71,23 +69,33 @@ export function StorylineReader({ card, context, onSelect }: Props) {
     const { signal } = controller;
     setFailed(false);
     setDegraded(false);
-    knowledgeApi.getStorylineDetail(card.key, context)
-      .then((res) => {
+    // 扩展详情已包含全部成员、日期和会议分组。只有它暂时不可用时才重读基础视图。
+    async function read() {
+      try {
+        const { data } = await storiesApi.detail(context, card.key, signal);
         if (signal.aborted) return;
-        setDetail(res.data);
-        storiesApi.detail(context, card.key, signal)
-          .then((res) => { if (!signal.aborted) setRich(res.data); })
-          .catch(() => { if (!signal.aborted) setDegraded(true); });
-        if (/^[0-9a-f-]{36}$/i.test(card.key)) {
-          knowledgeApi.getStorylineCausality(card.key)
-            .then((data) => {
-              const edges = (data as { edges?: unknown }).edges;
-              if (!signal.aborted && Array.isArray(edges)) setCausal(edges);
-            })
-            .catch(() => { if (!signal.aborted) setDegraded(true); });
-        }
-      })
-      .catch(() => { if (!signal.aborted) setFailed(true); });
+        if (!Array.isArray(data.members)) throw new Error('缺少故事线成员');
+        setRich(data);
+        setMembers(data.members);
+      } catch (error) {
+        if (signal.aborted) return;
+        if (error instanceof KnowledgeRequestError && error.status < 500) throw error;
+        const { data } = await knowledgeApi.getStorylineDetail(card.key, context, signal);
+        if (signal.aborted) return;
+        setRich(null);
+        setMembers(data.members);
+        setDegraded(true);
+      }
+    }
+    read().catch(() => { if (!signal.aborted) setFailed(true); });
+    if (/^[0-9a-f-]{36}$/i.test(card.key)) {
+      knowledgeApi.getStorylineCausality(card.key, signal)
+        .then((data) => {
+          const edges = (data as { edges?: unknown }).edges;
+          if (!signal.aborted && Array.isArray(edges)) setCausal(edges);
+        })
+        .catch(() => { if (!signal.aborted) setDegraded(true); });
+    }
     return () => controller.abort();
   }, [card.key, context, revision]);
 
@@ -123,8 +131,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
     }
   };
 
-  const members = useMemo(() => detail ? mergeMemberDates(detail.members, rich?.members) : [], [detail, rich]);
-  const shown = useMemo(() => tidyStorylineMembers(members), [members]);
+  const shown = useMemo(() => tidyStorylineMembers(members ?? []), [members]);
   const edges = useMemo(() => unifyCausalEdges(causal, rich?.causality?.edges), [causal, rich]);
   const stages = useMemo(() => unifyStages(rich?.causality?.steps), [rich]);
   const evidenceUrl = (kind: StorylineMemberItem['kind'], id: string) =>
@@ -156,7 +163,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
       <div role="group" aria-label="故事线视图" className="kb-story-views">
         {[
           ['spine', '脉络'], ['analysis', '分析'],
-          ['evidence', detail ? `证据 ${shown.length}` : '证据'], ['lanes', '泳道分析'],
+          ['evidence', members ? `证据 ${shown.length}` : '证据'], ['lanes', '泳道分析'],
         ].map(([key, label]) => (
           <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}>
             {label}
@@ -169,8 +176,8 @@ export function StorylineReader({ card, context, onSelect }: Props) {
           <button type="button" onClick={() => refresh((v) => v + 1)}>重试</button>
         </div>
       )}
-      {!failed && !detail && <p className="kb-story-message" role="status">正在加载详情…</p>}
-      {detail && (
+      {!failed && !members && <p className="kb-story-message" role="status">正在加载详情…</p>}
+      {members && (
         <div className="kb-story-panel">
           {laneMode ? (
             <>
@@ -186,7 +193,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
           ) : tab === 'evidence' ? (
             <StorylineEvidence shown={shown} folded={members.length - shown.length} evidenceUrl={evidenceUrl} />
           ) : (
-            <CausalSpine detail={{ ...detail, members }} displayMembers={shown} edges={edges} stages={stages}
+            <CausalSpine detail={{ label: card.label, members }} displayMembers={shown} edges={edges} stages={stages}
               richDetail={rich} onOpenNode={openNode} onOpenStoryline={onSelect} />
           )}
         </div>

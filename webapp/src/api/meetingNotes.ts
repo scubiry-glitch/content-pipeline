@@ -223,6 +223,13 @@ export const meetingNotesApi = {
   getTodayStats: (timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) =>
     jget<MeetingTodayStats>(`/today/stats?timeZone=${encodeURIComponent(timeZone)}`),
 
+  /** 当前工作区最近完成解析的五场会议，按完成时间倒序，补跑不重复。 */
+  getRecentMeetings: () =>
+    jget<{
+      items: Array<{ id: string; title: string | null; finishedAt: string }>;
+      meta: import('../shared/viewMeta').ViewMeta;
+    }>('/today/recent'),
+
   // Meeting-level
   parseMeeting: (assetId: string) => jpost<any>('/ingest/parse', { assetId }),
   uploadMeetingTask: async (

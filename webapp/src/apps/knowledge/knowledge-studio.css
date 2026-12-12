@@ -5,7 +5,7 @@
 
 .kb-studio {
   --kb-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
-  --kb-serif: "Source Serif 4", "Noto Serif SC", Georgia, "Songti SC", serif;
+  --kb-serif: "Source Serif 4", "Noto Serif SC", "Songti SC", SimSun, Georgia, serif;
   --kb-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   /* Light Editorial Palette (宣纸陶土) */

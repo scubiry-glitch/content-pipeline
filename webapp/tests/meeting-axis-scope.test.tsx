@@ -2,6 +2,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WorkspaceScreen } from '../src/shared/WorkspaceScreen';
 import { MeetingScopeProvider, useMeetingScope } from '../src/prototype/meeting/_scopeContext';
 import { AxisKnowledge } from '../src/prototype/meeting/AxisKnowledge';
 import { AxisPeople } from '../src/prototype/meeting/AxisPeople';
@@ -18,6 +19,8 @@ const api = vi.hoisted(() => ({
   listRuns: vi.fn(async () => ({ items: [] })), listMeetings: vi.fn(async () => ({ items: [] })),
   diffVersionsStructured: vi.fn(async () => null), getRun: vi.fn(),
 }));
+const auth = vi.hoisted(() => ({ currentWorkspace: { id: 'ws-a' } }));
+vi.mock('../src/contexts/AuthContext', () => ({ useAuth: () => auth }));
 const getLedger = vi.hoisted(() => vi.fn());
 vi.mock('../src/api/meetingNotes', () => ({ meetingNotesApi: api }));
 vi.mock('../src/apps/meeting/v1Api', () => ({ meetingV1Api: { getLedger } }));
@@ -43,6 +46,7 @@ async function render(path: string, view?: React.ReactNode) {
 const text = () => JSON.stringify(root.toJSON());
 beforeEach(() => {
   vi.clearAllMocks();
+  auth.currentWorkspace = { id: 'ws-a' };
   api.listScopes.mockImplementation(async ({ kind } = {}) => ({ items: kind === 'project'
     ? [{ id: ids[0], name: '项目甲' }, { id: ids[1], name: '项目乙' }] : [] }));
   api.listScopeCommitments.mockResolvedValue({ items: [{ id: 'a', text: '核实日期', meeting_id: ids[0], state: 'done' }] });
@@ -189,4 +193,52 @@ it('人物分析只显示人物维度的页签', async () => {
   await render('/meeting/axes/people?tab=belief', <AxisPeople />);
   expect(text()).toContain('角色画像演化');
   expect(text()).not.toMatch(/人物管理|承诺与兑现/);
+});
+
+it('今天、会议库和复核等页面不预取范围，首次进入账本才读一次并跨页复用', async () => {
+  await render('/meeting/today?scopeId=' + ids[0]);
+  expect(scope.loading).toBe(false);
+  expect(scope.effectiveScopeId).toBe('');
+  for (const path of ['/meeting/library', '/meeting/new', '/meeting/review/relations']) {
+    await act(async () => go(path));
+  }
+  expect(api.listScopes).not.toHaveBeenCalled();
+  await act(async () => go('/meeting/axes/people?scopeId=' + ids[1]));
+  expect(scope.label).toBe('项目乙');
+  expect(api.listScopes.mock.calls.map(([params]) => params.kind)).toEqual(['project', 'client', 'topic']);
+  await act(async () => go('/meeting/today'));
+  expect(scope.effectiveScopeId).toBe('');
+  await act(async () => go('/meeting/scopes?scopeId=' + ids[0]));
+  expect(scope.label).toBe('项目甲');
+  expect(api.listScopes).toHaveBeenCalledTimes(3);
+});
+
+it('切换工作区丢弃先前的范围目录及迟到的结果', async () => {
+  let finish!: (value: unknown) => void;
+  api.listScopes.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const view = () => <MemoryRouter initialEntries={['/meeting/axes/people?scopeId=' + ids[0]]}>
+    <WorkspaceScreen><MeetingScopeProvider><Probe /></MeetingScopeProvider></WorkspaceScreen>
+  </MemoryRouter>;
+  await act(async () => { root = create(view()); });
+  expect(scope.loading).toBe(true);
+  auth.currentWorkspace = { id: 'ws-b' };
+  api.listScopes.mockResolvedValue({ items: [] });
+  await act(async () => { root.update(view()); });
+  await act(async () => finish({ items: [{ id: ids[0], name: '先前的范围' }] }));
+  expect(scope.unavailable).toBe(true);
+  expect(scope.effectiveScopeId).toBe('');
+  expect(api.listScopes).toHaveBeenCalledTimes(6);
+});
+
+it('范围请求失败时保留目标链接，重试成功后解析原选中的项目', async () => {
+  api.listScopes.mockRejectedValueOnce(new Error('offline'));
+  await render('/meeting/scopes?scopeId=' + ids[0]);
+  expect(scope.failed).toBe(true);
+  expect(scope.unavailable).toBe(true);
+  expect(scope.effectiveScopeId).toBe('');
+  await act(async () => scope.retry());
+  expect(scope.failed).toBe(false);
+  expect(scope.unavailable).toBe(false);
+  expect(scope.effectiveScopeId).toBe(ids[0]);
+  expect(scope.label).toBe('项目甲');
 });

@@ -1,54 +1,37 @@
 // webapp/src/apps/knowledge/overviewModel.ts
-// 知识总览（/kb）纯计算：重点故事线、主体分布、生长诊断、入库趋势、迷你折线。
-import { DIAGNOSTIC_LIST, type DiagnosticFlag, type GraphLineSummary, type KnowledgeGraphData } from './graphModel';
+// 知识总览（/kb）的汇总数据、诊断和趋势。
+import { DIAGNOSTIC_LIST, type DiagnosticFlag, type KnowledgeGraphData } from './graphModel';
 import type { DailyIngestRow } from './KnowledgeOpsViews';
 
 /** 需要人处理的诊断类：强候选 / 可升级 OKR（等你确认），脏归属 / 疑似分裂（等你清理） */
 const ATTENTION: ReadonlySet<DiagnosticFlag> = new Set(['dirty', 'split_review', 'anchor_candidate', 'okr_candidate']);
 
-export function topStorylines(lines: readonly GraphLineSummary[], n: number): GraphLineSummary[] {
-  return lines
-    .filter((l) => l.status !== 'archived' && !l.flags.includes('archived'))
-    .slice()
-    .sort((a, b) => b.signal.score5 - a.signal.score5 || b.memberCount - a.memberCount || a.label.localeCompare(b.label))
-    .slice(0, n);
-}
-
-export interface SubjectRow { id: string; name: string; high: number; mid: number; low: number; total: number }
-
-export function subjectDistribution(graph: KnowledgeGraphData, n: number): SubjectRow[] {
-  const names = new Map(graph.subjects.map((s) => [s.id, s.name]));
-  const rows = new Map<string, SubjectRow>();
-  for (const l of graph.lines) {
-    const ids = l.subjectIds.length > 0 ? l.subjectIds : ['__none'];
-    for (const id of ids) {
-      const name = id === '__none' ? '未归属主体' : names.get(id) ?? id;
-      const r = rows.get(id) ?? { id, name, high: 0, mid: 0, low: 0, total: 0 };
-      r[l.signal.tier] += 1;
-      r.total += 1;
-      rows.set(id, r);
-    }
-  }
-  // 未归属主体始终排在最后（它是待清理项，不是一个主体）
-  const none = rows.get('__none');
-  rows.delete('__none');
-  const sorted = [...rows.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-  return (none ? [...sorted.slice(0, Math.max(0, n - 1)), none] : sorted.slice(0, n));
+export interface KnowledgeOverview extends Pick<KnowledgeGraphData, 'diagnostics' | 'reviewCount'> {
+  lineCount: number;
+  highlights: Array<{
+    key: string;
+    label: string;
+    flags: DiagnosticFlag[];
+    score5: number;
+    memberCount: number;
+    subjectNames: string[];
+  }>;
+  subjects: Array<{ id: string; name: string; high: number; mid: number; low: number; total: number }>;
 }
 
 export interface DiagnosticTile { key: DiagnosticFlag; label: string; description: string; tone: string; count: number; attention: boolean }
 
-export function diagnosticTiles(graph: KnowledgeGraphData): DiagnosticTile[] {
+export function diagnosticTiles(graph: Pick<KnowledgeOverview, 'diagnostics'>): DiagnosticTile[] {
   return DIAGNOSTIC_LIST.map((d) => {
     const count = graph.diagnostics?.[d.key] ?? 0;
     return { key: d.key, label: d.label, description: d.description, tone: d.tone, count, attention: ATTENTION.has(d.key) && count > 0 };
   });
 }
 
-export function overviewHeadline(graph: KnowledgeGraphData | null): string {
-  if (!graph || graph.lines.length === 0) return '知识库还没有可展示的故事线';
+export function overviewHeadline(graph: Pick<KnowledgeOverview, 'diagnostics' | 'lineCount'> | null): string {
+  if (!graph || graph.lineCount === 0) return '知识库还没有可展示的故事线';
   const { active = 0, archived = 0 } = graph.diagnostics ?? {};
-  return `${graph.lines.length} 条故事线 · ${active} 条活跃${archived ? ` · ${archived} 条已归档` : ''}`;
+  return `${graph.lineCount} 条故事线 · ${active} 条活跃${archived ? ` · ${archived} 条已归档` : ''}`;
 }
 
 export interface IngestDay { day: string; meeting: number; document: number; discussion: number; total: number }

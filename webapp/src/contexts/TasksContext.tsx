@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useCallback } from 'react';
 import type { Task } from '../types';
 import { tasksApi } from '../api/client';
-import { useCachedData, mutateCache } from '../hooks/useSWRConfig';
+import { useCachedData } from '../hooks/useSWRConfig';
 
 interface TasksContextType {
   tasks: Task[];
@@ -20,7 +20,6 @@ interface TasksContextType {
 const TasksContext = createContext<TasksContextType | undefined>(undefined);
 
 // SWR key for tasks list
-const TASKS_KEY = 'tasks/list';
 const TASKS_PAGE_SIZE = 50;
 const TASKS_MAX_PAGES = 6;
 
@@ -50,7 +49,7 @@ async function fetchTasksByCursor(): Promise<Task[]> {
   return allItems;
 }
 
-export function TasksProvider({ children }: { children: React.ReactNode }) {
+export function TasksProvider({ children, cacheKey }: { children: React.ReactNode; cacheKey: string }) {
   // 使用 SWR 缓存任务列表数据（5分钟缓存）
   const {
     data: tasksData,
@@ -59,7 +58,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     isOffline,
     mutate,
   } = useCachedData(
-    TASKS_KEY,
+    cacheKey,
     fetchTasksByCursor,
     {
       // 每30秒自动刷新（对应 Dashboard 自动刷新需求）

@@ -3,21 +3,22 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronRight, CircleAlert, GitBranch, ChartNoAxesCombined } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useWorkspaceContext } from '../../shared';
-import { DIAGNOSTIC_BY_KEY, type DiagnosticFlag, type KnowledgeGraphData } from './graphModel';
-import { knowledgeApi, type QcHistorySummary } from './knowledgeApi';
+import { DIAGNOSTIC_BY_KEY, type DiagnosticFlag } from './graphModel';
+import { knowledgeApi, type QcHistorySummary, type QcSnapshot } from './knowledgeApi';
 import type { DailyIngestRow, IngestProgressData } from './KnowledgeOpsViews';
 import { useKnowledgeShell } from './KnowledgeShell';
 import { IngestLegend, IngestTrendChart, QC_STATUS, QcTrendChart, qcPercent, qcScoreChange } from './KnowledgeCharts';
-import { diagnosticTiles, overviewHeadline, subjectDistribution, topStorylines } from './overviewModel';
+import { diagnosticTiles, overviewHeadline, type KnowledgeOverview } from './overviewModel';
 import './knowledge-overview.css';
 
 export { qcPercent } from './KnowledgeCharts';
 
 export interface OverviewData {
-  graph: KnowledgeGraphData | null;
+  graph: KnowledgeOverview | null;
   progress: IngestProgressData | null;
-  daily: DailyIngestRow[] | null;
-  qc: QcHistorySummary | null;
+  daily?: DailyIngestRow[] | null;
+  qc: QcSnapshot | null;
+  qcHistory?: QcHistorySummary | null;
   hasIngestFailures?: boolean | null;
 }
 
@@ -49,24 +50,25 @@ export function KnowledgeOverviewView({
   errors = {},
   basePath = '/kb',
   onRetry,
+  onExpandTrends,
 }: {
   data: OverviewData;
   loading?: Partial<Record<Section, boolean>>;
   errors?: Partial<Record<Section, string>>;
   basePath?: string;
   onRetry?: () => void;
+  onExpandTrends?: () => void;
 }) {
-  const { graph, progress, daily, qc, hasIngestFailures } = data;
-  const subjectNames = useMemo(() => new Map((graph?.subjects ?? []).map((s) => [s.id, s.name])), [graph]);
-  const stories = useMemo(() => (graph ? topStorylines(graph.lines, 3) : []), [graph]);
+  const { graph, progress, daily, qc, qcHistory, hasIngestFailures } = data;
+  const stories = graph?.highlights ?? [];
+  const subjects = graph?.subjects ?? [];
   const tiles = useMemo(() => (graph ? diagnosticTiles(graph) : []), [graph]);
-  const subjects = useMemo(() => (graph ? subjectDistribution(graph, 6) : []), [graph]);
   const subjectMax = subjects.reduce((m, s) => Math.max(m, s.total), 0);
   const ingestedTotal = progress
     ? (progress.meeting?.ingested ?? 0) + (progress.document?.ingested ?? 0) + (progress.discussion?.ingested ?? 0)
     : null;
 
-  const latest = qc?.series?.at(-1);
+  const latest = qc?.latest;
   const status = latest?.status;
   const qcIssue = status === 'fail' || status === 'warn';
   const attention = tiles.filter(t => t.attention);
@@ -81,7 +83,7 @@ export function KnowledgeOverviewView({
     <div className="kb-overview">
       <header className="kb-overview-head">
         <h1>知识总览</h1>
-        {!!graph?.lines.length && <p data-testid="kb-headline">{overviewHeadline(graph)}</p>}
+        {!!graph?.lineCount && <p data-testid="kb-headline">{overviewHeadline(graph)}</p>}
       </header>
 
       {needsReview && (
@@ -119,8 +121,8 @@ export function KnowledgeOverviewView({
                 {stories.map((line) => {
                   const flag = FLAG_PRIORITY.find(f => line.flags.includes(f));
                   const def = flag && DIAGNOSTIC_BY_KEY[flag];
-                  const names = line.subjectIds.map(id => subjectNames.get(id) ?? id).join('、') || '未归属主体';
-                  const score = Math.max(0, Math.min(5, line.signal.score5)).toFixed(1);
+                  const names = line.subjectNames.join('、') || '未归属主体';
+                  const score = Math.max(0, Math.min(5, line.score5)).toFixed(1);
                   return (
                     <li key={line.key}>
                       <Link to={`${basePath}/storylines/${encodeURIComponent(line.key)}`} className="kb-overview-story">
@@ -142,7 +144,7 @@ export function KnowledgeOverviewView({
             </>
           ) : (
             <Empty>
-              {errors.graph ? '图谱加载失败' : loading.graph ? '故事线加载中…' : graph?.lines.length ? (
+              {errors.graph ? '图谱加载失败' : loading.graph ? '故事线加载中…' : graph?.lineCount ? (
                 <>故事线均已归档。<Link to={`${basePath}/graph?diag=archived`}>查看已归档故事线</Link></>
               ) : (
                 <>还没有故事线。<Link to={`${basePath}/ingest`}>查看入库进度</Link></>
@@ -251,7 +253,9 @@ export function KnowledgeOverviewView({
           </section>
         </div>
       </details>
-      <details className="kb-overview-more">
+      <details className="kb-overview-more" onToggle={event => {
+        if (event.currentTarget.open) onExpandTrends?.();
+      }}>
         <summary><ChartNoAxesCombined size={17} aria-hidden />入库与质检趋势<ChevronDown size={16} aria-hidden /></summary>
         <div className="kb-grid-2">
           <section className="kb-panel" aria-labelledby="kb-ingest-title">
@@ -268,7 +272,7 @@ export function KnowledgeOverviewView({
             )}
           </section>
 
-          <QcTrendPanel qc={qc} basePath={basePath} loading={!!loading.qc} error={errors.qc} />
+          <QcTrendPanel qc={qcHistory} basePath={basePath} loading={!!loading.qcHistory} error={errors.qcHistory} />
         </div>
       </details>
     </div>
@@ -306,49 +310,58 @@ function QcTrendPanel({
 }
 
 const REQUESTS = {
-  graph: () => knowledgeApi.getGraph().then(result => result.data),
-  progress: () => knowledgeApi.getIngestProgress(),
-  daily: () => knowledgeApi.getIngestDaily(30),
-  qc: () => knowledgeApi.getQcHistory(30).then(result => result.history),
+  graph: (signal: AbortSignal) => knowledgeApi.getOverview(signal).then(result => result.data),
+  qc: (signal: AbortSignal) => knowledgeApi.getQcSnapshot(signal).then(result => result.data),
+  daily: (signal: AbortSignal) => knowledgeApi.getIngestDaily(30, signal),
+  qcHistory: (signal: AbortSignal) => knowledgeApi.getQcHistory(30, signal).then(result => result.history),
   // 失败清单按页获取，不提供总数。只检查是否有待处理的失败项。
-  hasIngestFailures: () => knowledgeApi.getIngestFailures(1, 0).then(items => items.length > 0),
+  hasIngestFailures: (signal: AbortSignal) => knowledgeApi.getIngestFailures(1, 0, signal).then(items => items.length > 0),
 };
-const SECTIONS = Object.keys(REQUESTS) as Section[];
+
+function useSection<T>(read: (signal: AbortSignal) => Promise<T>, enabled = true) {
+  const [value, setValue] = useState<T | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    read(signal).then(
+      result => { if (!signal.aborted) setValue(result); },
+      () => { if (!signal.aborted) setFailed(true); },
+    );
+    return () => controller.abort();
+  }, [read, enabled, attempt]);
+  return {
+    value, failed, loading: enabled && !failed && value === null,
+    retry: () => { setFailed(false); setAttempt(n => n + 1); },
+  };
+}
 
 function WorkspaceOverview({ basePath }: { basePath: string }) {
-  const [data, setData] = useState<OverviewData>({ graph: null, progress: null, daily: null, qc: null });
-  const [loading, setLoading] = useState<Partial<Record<Section, boolean>>>(() =>
-    Object.fromEntries(SECTIONS.map(section => [section, true])),
-  );
-  const [errors, setErrors] = useState<Partial<Record<Section, string>>>({});
-  const [revision, setRevision] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(Object.fromEntries(SECTIONS.map(section => [section, true])));
-    setErrors({});
-    for (const section of SECTIONS) {
-      REQUESTS[section]().then(
-        value => {
-          if (!cancelled) setData(previous => ({ ...previous, [section]: value }));
-        },
-        () => {
-          if (cancelled) return;
-          setData(previous => ({ ...previous, [section]: null }));
-          setErrors(previous => ({ ...previous, [section]: '加载失败' }));
-        },
-      ).finally(() => {
-        if (!cancelled) setLoading(previous => ({ ...previous, [section]: false }));
-      });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [revision]);
-
+  const [showTrends, setShowTrends] = useState(false);
+  const sections = {
+    graph: useSection(REQUESTS.graph),
+    progress: useSection(knowledgeApi.getIngestProgress),
+    qc: useSection(REQUESTS.qc),
+    hasIngestFailures: useSection(REQUESTS.hasIngestFailures),
+    daily: useSection(REQUESTS.daily, showTrends),
+    qcHistory: useSection(REQUESTS.qcHistory, showTrends),
+  };
+  const loading: Partial<Record<Section, boolean>> = {};
+  const errors: Partial<Record<Section, string>> = {};
+  for (const key of Object.keys(sections) as Section[]) {
+    loading[key] = sections[key].loading;
+    if (sections[key].failed) errors[key] = '加载失败';
+  }
+  const data = {
+    graph: sections.graph.value, progress: sections.progress.value, qc: sections.qc.value,
+    hasIngestFailures: sections.hasIngestFailures.value, daily: sections.daily.value, qcHistory: sections.qcHistory.value,
+  };
   return (
     <KnowledgeOverviewView data={data} loading={loading} errors={errors} basePath={basePath}
-      onRetry={() => setRevision(v => v + 1)} />
+      onExpandTrends={() => setShowTrends(true)}
+      onRetry={() => Object.values(sections).forEach(section => { if (section.failed) section.retry(); })} />
   );
 }
 

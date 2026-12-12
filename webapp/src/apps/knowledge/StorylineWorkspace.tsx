@@ -5,7 +5,8 @@ import { ArrowLeft, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useWorkspaceContext } from '../../shared';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { isSourceKind, sourceKindLabel } from './sourceKinds';
-import { storiesApi, type Card, type StoryContext } from './storiesApi';
+import type { StoryContext } from './storiesApi';
+import { useStorylineIndex } from './useStorylineIndex';
 import { StorylineIndexTree } from './StorylineIndexTree';
 import { StorylineReader } from './StorylineReader';
 import './storyline-workspace.css';
@@ -32,7 +33,7 @@ export function StorylineWorkspace() {
   const context = useMemo(() => ({ workspaceId, scopeId, source }), [workspaceId, scopeId, source]);
   if (!workspaceId) return <p role="status">请选择工作区。</p>;
   // 工作区或数据范围改变时，旧索引和旧详情不能继续留在页面上。
-  return <StorylineBrowser key={JSON.stringify(context)} context={context} />;
+  return <StorylineBrowser key={JSON.stringify([context, params.get('q')?.trim()])} context={context} />;
 }
 
 function StorylineBrowser({ context }: { context: StoryContext }) {
@@ -40,9 +41,8 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
   const selectedKey = params.get('line');
   const query = params.get('q')?.trim() ?? '';
   const narrow = useIsMobile(860);
-  const [cards, setCards] = useState<Card[] | null>(null);
-  const [error, setError] = useState(false);
-  const [revision, refresh] = useState(0);
+  const { page, loading, error, more, retry } = useStorylineIndex(context, query, selectedKey);
+  const cards = page?.cards;
   const detailRef = useRef<HTMLDivElement>(null);
   const indexRef = useRef<HTMLElement>(null);
   const indexPosition = useRef<{ query: string; top: number; key: string } | null>(null);
@@ -54,48 +54,21 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
     }
   });
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    setError(false);
-    async function load() {
-      const all: Card[] = [];
-      for (let offset = 0; ; offset += 30) {
-        const res = await storiesApi.list(context, false, '', '', offset, signal);
-        if (signal.aborted) return;
-        const items = res.data.items as Card[];
-        all.push(...items);
-        if (items.length === 0 || all.length >= (res.data.total ?? all.length)) break;
-      }
-      setCards(all);
-    }
-    load().catch(() => { if (!signal.aborted) setError(true); });
-    return () => controller.abort();
-  }, [context, revision]);
-
-  // 与故事线检索接口保持一致，复用索引已加载的卡片，避免每次输入都重新拉整棵树。
-  const filtered = useMemo(() => {
-    if (!cards || !query) return cards ?? [];
-    const q = query.toLocaleLowerCase();
-    return cards.filter((c) => [c.label, c.topicLabel ?? '', ...c.subjectNames]
-      .some((label) => label.toLocaleLowerCase().includes(q)));
-  }, [cards, query]);
-
   // 桌面默认展开结果中证据最多的一条。窄屏无 line 时先看索引。
   useEffect(() => {
-    if (selectedKey || narrow || !filtered.length) return;
-    const top = filtered.reduce((a, b) => b.memberCount > a.memberCount ? b : a);
+    if (selectedKey || narrow || !cards?.length) return;
+    const top = cards.reduce((a, b) => b.memberCount > a.memberCount ? b : a);
     const next = new URLSearchParams(params);
     next.set('line', top.key);
     setParams(next, { replace: true });
-  }, [filtered, narrow, selectedKey, params, setParams]);
+  }, [cards, narrow, selectedKey, params, setParams]);
 
-  const card = filtered.find((c) => c.key === selectedKey);
+  const card = cards?.find((c) => c.key === selectedKey);
   const selectLine = (key: string) => {
     // 仅记住本次索引 → 详情。切换工作区、项目或来源会重建浏览器并丢弃位置。
     if (narrow && !card) indexPosition.current = { query, top: window.scrollY, key };
     const next = new URLSearchParams(params);
-    if (!filtered.some((item) => item.key === key)) next.delete('q');
+    if (!cards?.some((item) => item.key === key)) next.delete('q');
     next.set('line', key);
     next.delete('tab');
     setParams(next);
@@ -133,12 +106,12 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
     } catch { /* 无本地存储时仅在当前页面生效 */ }
   };
 
-  if (error) {
+  if (error && !page) {
     return <div className="kb-story-message" role="alert">故事线加载失败。
-      <button type="button" onClick={() => refresh((v) => v + 1)}>重试</button>
+      <button type="button" onClick={retry}>重试</button>
     </div>;
   }
-  if (!cards) return <p className="kb-story-message" role="status">正在加载故事线…</p>;
+  if (!page) return <p className="kb-story-message" role="status">正在加载故事线…</p>;
 
   return (
     <div className="kb-fill kb-story-browser" data-collapsed={collapsed} data-single={narrow || !card}>
@@ -153,7 +126,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               <div className="kb-story-index-head">
                 <div className="kb-story-index-title">
                   <strong>故事线</strong>
-                  <span aria-live="polite">{filtered.length} 条</span>
+                  <span aria-live="polite">{page.total} 条</span>
                   {!narrow && card && !query && (
                     <button type="button" onClick={toggleIndex} aria-label="收起故事线索引" title="收起故事线索引">
                       <PanelLeftClose size={17} aria-hidden="true" />
@@ -174,12 +147,21 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               {selectedKey && !card && (
                 <p className="kb-story-message" role="status">当前范围内找不到所选故事线，请重新选择。</p>
               )}
-              {filtered.length ? (
-                <StorylineIndexTree cards={filtered} selectedKey={selectedKey ?? ''} onSelect={selectLine} />
+              {cards.length ? (
+                <StorylineIndexTree cards={cards} selectedKey={selectedKey ?? ''} onSelect={selectLine} />
               ) : (
                 <p className="kb-story-message" role="status">
                   {query || context.source ? '没有匹配的故事线，试试其他关键词或清除筛选。' : '当前范围暂无故事线。'}
                 </p>
+              )}
+              {page.next !== null && (
+                <div className="kb-story-more">
+                  {error && <span role="alert">更多故事线加载失败。</span>}
+                  <button type="button" onClick={error ? retry : more} disabled={loading}
+                    aria-label={error ? '重试加载更多故事线' : '加载更多故事线'}>
+                    {loading ? '正在加载…' : error ? '重试' : '加载更多'} · {cards.length}/{page.total}
+                  </button>
+                </div>
               )}
             </>
           )}

@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { meetingNotesApi, type MeetingTodayStats } from '../../../api/meetingNotes';
-import type { ViewMeta } from '../../../shared/viewMeta';
 
 type TodayStats = Required<MeetingTodayStats>;
-type Run = { state?: string; scope?: { kind?: string; id?: string }; finishedAt?: string | null };
 
 export async function fetchFollowUps(): Promise<TodayStats> {
   const stats = await meetingNotesApi.getTodayStats(Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -18,37 +16,19 @@ export async function fetchFollowUps(): Promise<TodayStats> {
   return { commitments, openQuestions, newJudgments, previews, meta };
 }
 
-export async function fetchRecentRuns() {
-  const result: { items: Run[]; meta?: ViewMeta } = await meetingNotesApi.listRuns({
-    module: 'mn', scopeKind: 'meeting', state: 'succeeded', limit: 50,
-  });
-  if (!Array.isArray(result.items) || result.meta?.display_state === 'degraded') {
+export async function fetchRecentMeetings() {
+  const { items, meta } = await meetingNotesApi.getRecentMeetings();
+  if (!Array.isArray(items) || meta?.display_state === 'degraded') {
     throw new Error('解析记录暂时无法加载');
   }
-  // 服务端按开始时间返回，同一场会议可能先后补跑了多次。
-  const meetings = new Map<string, number>();
-  for (const run of result.items) {
-    const id = run.scope?.id;
-    if (run.state !== 'succeeded' || run.scope?.kind !== 'meeting' || !id) continue;
-    const time = Date.parse(run.finishedAt ?? '');
-    meetings.set(id, Math.max(meetings.get(id) ?? 0, Number.isFinite(time) ? time : 0));
-  }
-  return Array.from(meetings, ([id, time]) => ({ id, time })).sort((a, b) => b.time - a.time).slice(0, 5);
-}
-
-export async function fetchMeetingTitles() {
-  const { items, meta } = await meetingNotesApi.listMeetings({ limit: 100 });
-  if (meta?.display_state === 'degraded') throw new Error('会议标题暂时无法加载');
-  const titles = new Map<string, string>();
-  for (const item of items) {
-    if (item.id && typeof item.title === 'string' && item.title.trim()) titles.set(item.id, item.title.trim());
-  }
-  return titles;
+  return items.map(({ id, title, finishedAt }) => ({
+    id, title: title?.trim() || '查看会议纪要', time: Date.parse(finishedAt),
+  }));
 }
 
 type LoadState<T> = { status: 'loading' | 'error'; data?: undefined } | { status: 'ready'; data: T };
 
-// 三个读请求独立呈现和重试，标题和统计都不会阻塞会议直达。
+// 跟进和最近会议独立呈现和重试，不互相阻塞。
 export function useTodaySection<T>(load: () => Promise<T>) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LoadState<T>>({ status: 'loading' });

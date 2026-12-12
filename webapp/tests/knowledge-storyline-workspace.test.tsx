@@ -80,7 +80,9 @@ beforeEach(() => {
       } });
     }
     if (request.pathname.endsWith('/storylines')) {
-      return Response.json({ data: { items: cards, total: cards.length } });
+      const q = request.searchParams.get('q') ?? '';
+      const items = cards.filter(c => [c.label, c.topicLabel, ...c.subjectNames].some(value => value.includes(q)));
+      return Response.json({ data: { items, total: items.length } });
     }
     const card = cards.find((c) => request.pathname.includes('/storylines/' + c.key));
     return Response.json({ data: { ...card, members: [member], origins: [], goal: { text: '产品交付' }, analysis: [] } });
@@ -118,7 +120,7 @@ it('旧故事线深链保留筛选和项目，证据与管理链接可原路返�
   expect(url.searchParams.get('source')).toBe('meeting_signal');
   expect(url.searchParams.get('line')).toBe('b');
   expect(url.searchParams.get('tab')).toBe('evidence');
-  for (const path of ['/storylines', '/storylines/b', '/storylines/b/detail']) {
+  for (const path of ['/storylines', '/storylines/b/detail']) {
     const request = calls.find((c) => c.pathname.endsWith(path));
     expect(request?.searchParams.get('scopeId')).toBe('scope');
     expect(request?.searchParams.get('source')).toBe('meeting_signal');
@@ -240,4 +242,56 @@ it('管理页的综述缺少统计时仅提示本卡片失败，可单独重读'
   expect(result()).not.toContain('暂时无法读取综述');
   expect(result()).toContain('份证据');
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('首批索引不等待下一页，翻页失败仍保留已选详情，重试只加载缺失页', async () => {
+  const original = globalThis.fetch;
+  const offsets: number[] = [];
+  const first = Array.from({ length: 30 }, (_, i) => i ? { ...cards[1], key: 'k' + i } : cards[0]);
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const u = new URL(input, 'http://local');
+    if (!u.pathname.endsWith('/storylines')) return original(input, init);
+    const offset = Number(u.searchParams.get('offset'));
+    offsets.push(offset);
+    if (offset > 0 && offsets.length === 2) throw new Error('offline');
+    return Response.json({ data: { items: offset ? [cards[1]] : first, total: 31 } });
+  });
+  await render('/kb/storylines');
+  expect(offsets).toEqual([0]);
+  expect(entries()).toHaveLength(30);
+  expect(url.searchParams.get('line')).toBe('a');
+  await act(async () => button('加载更多故事线').props.onClick());
+  expect(result()).toContain('更多故事线加载失败');
+  expect(entries()).toHaveLength(30);
+  expect(area('故事线详情')).toBe(1);
+  await act(async () => button('重试加载更多故事线').props.onClick());
+  expect(entries()).toHaveLength(31);
+  expect(offsets).toEqual([0, 30, 30]);
+  expect(calls.filter(c => c.pathname.endsWith('/a/detail'))).toHaveLength(1);
+});
+
+it('按当前条件请求全局索引并优先显示深链，正常详情仅计算一次', async () => {
+  await render('/kb/storylines?line=b&q=设计');
+  const index = calls.find(c => c.pathname.endsWith('/storylines'))!;
+  expect(index.searchParams.get('q')).toBe('设计');
+  expect(index.searchParams.get('order')).toBe('members');
+  expect(index.searchParams.get('first')).toBe('b');
+  expect(calls.some(c => c.pathname.endsWith('/storylines/b'))).toBe(false);
+  expect(result()).toContain('产品评审');
+  expect(result()).toContain('脉络 · ');
+});
+
+it('扩展详情暂不可用时保留同范围的基础详情', async () => {
+  const original = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    if (new URL(input, 'http://local').pathname.endsWith('/a/detail')) return new Response('', { status: 503 });
+    return original(input, init);
+  });
+  await render('/kb/storylines?line=a&scopeId=project&source=meeting_signal');
+  expect(result()).toContain('部分分析或关联数据未能加载');
+  expect(result()).toContain('北区开业');
+  expect(result()).toContain('脉络 · ');
+  const fallback = calls.find(c => c.pathname.endsWith('/storylines/a'))!;
+  expect(fallback.searchParams.get('scopeId')).toBe('project');
+  expect(fallback.searchParams.get('source')).toBe('meeting_signal');
 });

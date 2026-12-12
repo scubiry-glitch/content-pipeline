@@ -23,9 +23,34 @@ export interface DimensionValue {
   label: string;
 }
 interface SourceDetails extends ViewMetaRowLike, SourceRef {
-  group_id: string | null;
-  confidentiality: string | null;
-  parties: string[];
+  group_id?: string | null;
+  confidentiality?: string | null;
+  parties?: string[];
+}
+
+/** 总览仅需要来源新鲜度及待确认关系数，省去逐文档查询关系方和讨论组。 */
+export async function readSourceDetails(
+  db: StorylineQueryClient,
+  ws: string,
+  records: readonly SourceRef[],
+  mode: 'meta' | 'nodes',
+) {
+  const { assets, questions } = sourceIdLists(records);
+  if (!assets.length && !questions.length) return new Map<string, SourceDetails>();
+  const nodeColumns = mode === 'nodes' ? `, a.confidentiality, a.metadata->'discussion'->>'groupId' AS group_id,
+      ARRAY(SELECT DISTINCT f.value FROM content_document_facets f WHERE (f.workspace_id,f.asset_id)=(a.workspace_id,a.id)
+            AND f.kind='party' ORDER BY f.value) AS parties` : '';
+  const metaRows = await db.query(
+    `SELECT a.id, a.updated_at, a.created_at, a.metadata->'analysis'->'_generated'->>'by' AS source,
+      CASE WHEN a.source_kind='discussion' THEN 'discussion' ELSE 'document' END AS kind,
+      NULL::text AS display_state, 0 AS proposed_relation_count${nodeColumns}
+    FROM assets a WHERE a.workspace_id=$1 AND a.id=ANY($2::text[])
+    UNION ALL SELECT q.id::text,q.updated_at,q.created_at,q.source,'meeting_question',
+      q.display_state,q.proposed_relation_count${mode === 'nodes' ? ",NULL,NULL,'{}'::text[]" : ''}
+    FROM v_question_ledger q WHERE q.workspace_id=$1 AND q.id::text=ANY($3::text[])`,
+    [ws, assets, questions],
+  );
+  return new Map((metaRows.rows as SourceDetails[]).map((r) => [sourceKey(r), r]));
 }
 
 export async function loadKnowledgeProjection(
@@ -42,24 +67,7 @@ export async function loadKnowledgeProjection(
     source ? [source] : undefined,
   );
   const records = inputs.candidates;
-  // Reuse only currently visible IDs. Meeting question IDs and asset IDs have distinct namespaces.
-  const { assets: assetIds, questions: questionIds } = sourceIdLists(records);
-  const metaRows = await db.query(
-    `SELECT a.id, a.updated_at, a.created_at, a.metadata->'analysis'->'_generated'->>'by' AS source,
-      CASE WHEN a.source_kind='discussion' THEN 'discussion' ELSE 'document' END AS kind,
-      a.confidentiality, a.metadata->'discussion'->>'groupId' AS group_id,
-      ARRAY(SELECT DISTINCT f.value FROM content_document_facets f WHERE (f.workspace_id,f.asset_id)=(a.workspace_id,a.id)
-            AND f.kind='party' ORDER BY f.value) AS parties, NULL::text AS display_state, 0 AS proposed_relation_count
-    FROM assets a WHERE a.workspace_id=$1 AND a.id=ANY($2::text[])
-    UNION ALL SELECT q.id::text,q.updated_at,q.created_at,q.source,'meeting_question',NULL,NULL,'{}'::text[],q.display_state,q.proposed_relation_count
-    FROM v_question_ledger q WHERE q.workspace_id=$1 AND q.id::text=ANY($3::text[])`,
-    [
-      ws,
-      assetIds,
-      questionIds,
-    ],
-  );
-  const details = new Map((metaRows.rows as SourceDetails[]).map((r) => [sourceKey(r), r]));
+  const details = await readSourceDetails(db, ws, records, 'nodes');
   const review = new Map(view.review.map((r) => [sourceKey(r), r.reason]));
   const lineMemberships = new Map<string, string[]>();
   const groupByLine = new Map<string, typeof view.groups>();

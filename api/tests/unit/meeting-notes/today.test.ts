@@ -82,3 +82,32 @@ it('会议库首页保留列表兼容形状，断连带降级标记，正常空�
   expect(empty).toMatchObject({ items: [], libraryRuns: [], nextCursor: null });
   expect(empty.meta?.display_state).not.toBe('degraded');
 });
+
+it('最近会议在工作区内按最后成功时间去重，单次查询只返回五场所需的字段', async () => {
+  const finishedAt = '2026-12-12T23:00:00.000Z';
+  query.mockResolvedValue({ rows: [
+    { id: 'm1', title: '例会', finished_at: new Date(finishedAt), metadata: { private: true } },
+    { id: 'm2', title: null, finished_at: '2026-12-12T21:00:00Z' },
+  ] });
+  const res = await app.inject('/today/recent?workspaceId=other&limit=99');
+  expect(res.statusCode).toBe(200);
+  expect(res.headers['cache-control']).toBe('no-store');
+  expect(res.json().items).toEqual([
+    { id: 'm1', title: '例会', finishedAt }, { id: 'm2', title: null, finishedAt: '2026-12-12T21:00:00Z' },
+  ]);
+  expect(res.json().meta).toMatchObject({ freshness: finishedAt, display_state: 'ok' });
+  expect(query).toHaveBeenCalledOnce();
+  const [sql, params] = query.mock.calls[0];
+  expect(params).toEqual([workspace]);
+  expect(sql).toContain('r.workspace_id = $1');
+  expect(sql).toContain('a.workspace_id = $1');
+  expect(sql).not.toMatch(/\.content\b/);
+});
+
+it('最近会议要求会话工作区，空数据和数据库断连分别处理', async () => {
+  expect((await app.inject({ url: '/today/recent', headers: { 'x-api-key': 'key' } })).statusCode).toBe(403);
+  expect(query).not.toHaveBeenCalled();
+  query.mockResolvedValueOnce({ rows: [] }).mockRejectedValueOnce(Object.assign(new Error('offline'), { code: '08006' }));
+  expect((await app.inject('/today/recent')).json()).toMatchObject({ items: [], meta: { display_state: 'empty' } });
+  expect((await app.inject('/today/recent')).json()).toMatchObject({ items: [], meta: { display_state: 'degraded' } });
+});

@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { reportsApi, tasksApi } from '../api/client';
 import type { Report, ReportMatch, Task } from '../types';
-import { PDFPreview } from '../components/PDFPreview';
 import './ReportDetail.css';
+
+const PDFPreview = lazy(() => import('../components/PDFPreview').then(m => ({ default: m.PDFPreview })));
 
 // Helper function to download blob as file
 const downloadBlob = (blob: Blob, filename: string) => {
@@ -256,7 +257,9 @@ export function ReportDetail() {
       <div className="detail-content">
         {activeTab === 'preview' && report.fileUrl && (
           <div className="preview-panel">
-            <PDFPreview pdfUrl={report.fileUrl} />
+            <Suspense fallback={<p role="status">正在加载 PDF 预览…</p>}>
+              <PDFPreview pdfUrl={report.fileUrl} />
+            </Suspense>
           </div>
         )}
 

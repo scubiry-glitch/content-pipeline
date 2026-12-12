@@ -20,7 +20,7 @@ import {
 import type { Detail as RichStorylineDetail } from './storiesApi';
 
 export interface CausalSpineProps {
-  detail: StorylineDetailData;
+  detail: Pick<StorylineDetailData, 'label' | 'members'>;
   edges: UnifiedCausalEdge[];
   stages: UnifiedStage[];
   richDetail?: RichStorylineDetail | null;
@@ -65,7 +65,7 @@ interface ResolvedRef {
 }
 
 function buildMemberLookup(
-  detail: StorylineDetailData,
+  detail: Pick<StorylineDetailData, 'label' | 'members'>,
   richDetail?: RichStorylineDetail | null,
 ): Map<string, ResolvedRef> {
   const map = new Map<string, ResolvedRef>();

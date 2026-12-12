@@ -261,3 +261,18 @@
   .kb-story-evidence strong { grid-column: 1 / -1; grid-row: 1; font-size: 15px; }
   .kb-story-evidence small { grid-column: 1 / -1; }
 }
+
+.kb-story-more {
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--kb-line);
+  color: var(--kb-ink-2);
+  font-size: 13px;
+  text-align: center;
+}
+.kb-story-more button {
+  width: 100%;
+  padding: 8px;
+  color: var(--kb-accent);
+  cursor: pointer;
+}
+.kb-story-more button:disabled { opacity: .65; cursor: wait; }

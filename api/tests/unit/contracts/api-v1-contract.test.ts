@@ -100,6 +100,8 @@ describe('P1.7 · OpenAPI v1 契约快照锁定', () => {
           "/api/v1/ceo/planning/items/{key}",
           "/api/v1/ceo/planning/export",
           "/api/v1/ceo/planning/push/feishu",
+          "/api/v1/knowledge/overview",
+          "/api/v1/knowledge/overview/qc",
           "/api/v1/knowledge/graph",
           "/api/v1/knowledge/storylines",
           "/api/v1/knowledge/storylines/{id}",

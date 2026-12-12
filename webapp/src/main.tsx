@@ -2,6 +2,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
+import { preloadMeetingHome } from './apps/meeting/routes';
+import { preloadKnowledgeHome } from './apps/knowledge/routes';
+
+// 只预取当前入口的代码，与会话检查并行。业务请求仍由 RequireAuth 内的页面发起。
+// 预取失败时由后续 React.lazy 正常加载并交给错误边界处理。
+const path = window.location.pathname.replace(/\/+$/, '');
+if (path === '/meeting' || path === '/meeting/today') void preloadMeetingHome().catch(() => {});
+if (path === '/kb' || path === '/knowledge') void preloadKnowledgeHome().catch(() => {});
 
 // Clipboard polyfill: navigator.clipboard 在非 secure context (http://) 上是 undefined.
 // 全部 navigator.clipboard.writeText(...) 调用会爆 "Cannot read properties of undefined".

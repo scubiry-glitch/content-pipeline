@@ -5,6 +5,7 @@ import { resolve } from 'path'
 import { parse } from 'dotenv'
 import { networkInterfaces } from 'os'
 import { execSync } from 'child_process'
+import { createRequire } from 'node:module'
 
 // 只读取 api/.env 里的 PORT 用于本地 dev server 代理（X-API-Key 不再由代理注入）
 const apiEnvPath = resolve(__dirname, '../api/.env')
@@ -50,7 +51,20 @@ const API_URL = `http://${pickApiHost(apiPort)}:${apiPort}`
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'font-licenses',
+      apply: 'build',
+      generateBundle() {
+        const fromWebapp = createRequire(import.meta.url)
+        const licenses = Object.keys(fromWebapp('./package.json').dependencies)
+          .filter(name => name.startsWith('@fontsource-variable/') || name.startsWith('@material-symbols/'))
+          .map(name => name + '\n' + readFileSync(fromWebapp.resolve(name + '/LICENSE'), 'utf8'))
+        this.emitFile({ type: 'asset', fileName: 'font-licenses.txt', source: licenses.join('\n\n') })
+      },
+    },
+  ],
   optimizeDeps: {
     include: ['echarts', 'echarts-for-react'],
     force: true

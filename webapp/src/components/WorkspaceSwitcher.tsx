@@ -88,7 +88,7 @@ export function WorkspaceSwitcher() {
     : '未选择工作区';
 
   return (
-    <div ref={wrapperRef} style={{ position: 'relative' }}>
+    <div ref={wrapperRef} className="min-w-0 sm:relative">
       <button
         onClick={() => setOpen((v) => !v)}
         title="切换工作区"
@@ -104,7 +104,7 @@ export function WorkspaceSwitcher() {
           fontWeight: 500,
           color: '#334155',
           cursor: 'pointer',
-          maxWidth: 240,
+          maxWidth: 'min(240px, 100%)',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
           whiteSpace: 'nowrap',
@@ -117,10 +117,8 @@ export function WorkspaceSwitcher() {
 
       {open && (
         <div
+          className="absolute top-full left-3 sm:left-0"
           style={{
-            position: 'absolute',
-            top: '100%',
-            left: 0,
             marginTop: 6,
             background: 'white',
             border: '1px solid #e2e8f0',

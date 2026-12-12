@@ -1,3 +1,15 @@
+@import './fonts.css';
+@import '@material-symbols/font-400/outlined.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0;
+  vertical-align: middle;
+}
+
 :root {
   /* Premium Design System v4.0 - Content Pipeline */
 

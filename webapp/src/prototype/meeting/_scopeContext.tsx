@@ -79,26 +79,26 @@ export function MeetingScopeProvider({ children }: { children: ReactNode }) {
 }
 
 function ScopeDirectory({ demo, children }: { demo: boolean; children: ReactNode }) {
-  const [kinds, setKinds] = useState(demo ? MOCK_KINDS : EMPTY_KINDS);
-  const [loading, setLoading] = useState(!demo);
+  // 首次进入需要范围的页面才加载，已取得的目录在本工作区内随页面切换复用。
+  const [directory, setDirectory] = useState<ScopeKindGroup[] | null>(demo ? MOCK_KINDS : null);
   const [failed, setFailed] = useState(false);
-  const [revision, setRevision] = useState(0);
+  const kinds = directory ?? EMPTY_KINDS;
   const [params, setParams] = useSearchParams();
   const { pathname } = useLocation();
   const scoped = /^\/meeting\/(axes\/|longitudinal|scopes|generation-center)/.test(pathname);
+  const loading = scoped && directory === null;
   const requested = scoped ? params.get('scopeId') : null;
   const group = kinds.find(g => g.instances.some(i => i.id === requested));
   const instance = group?.instances.find(i => i.id === requested);
   const unavailable = Boolean(requested && !instance && !loading);
 
   useEffect(() => {
-    if (demo) return;
+    if (!loading) return;
     let cancelled = false;
-    setLoading(true);
     Promise.allSettled(kindsToLoad.map(g => meetingNotesApi.listScopes({ kind: g.id }))).then(results => {
       if (cancelled) return;
       setFailed(results.some(r => r.status === 'rejected' || !Array.isArray(r.value?.items)));
-      setKinds([EMPTY_KINDS[0], ...kindsToLoad.map((g, index) => {
+      setDirectory([EMPTY_KINDS[0], ...kindsToLoad.map((g, index) => {
         const result = results[index];
         const rows = result.status === 'fulfilled' && Array.isArray(result.value?.items) ? result.value.items : [];
         return {
@@ -110,10 +110,9 @@ function ScopeDirectory({ demo, children }: { demo: boolean; children: ReactNode
           }),
         };
       })]);
-      setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [demo, revision]);
+  }, [loading]);
 
   const setInstance = useCallback((kind: string, id: string) => {
     const target = kind === 'all' ? '' : id;
@@ -128,14 +127,14 @@ function ScopeDirectory({ demo, children }: { demo: boolean; children: ReactNode
   const value = useMemo<ScopeContextValue>(() => ({
     ...emptyScope, kinds, loading, failed, unavailable, setInstance,
     setKind: kind => { if (kind === 'all') setInstance('all', ''); },
-    retry: () => setRevision(n => n + 1),
+    retry: () => { setFailed(false); setDirectory(null); },
     ...(instance && group ? {
       kindId: group.id, instanceId: instance.id, effectiveScopeId: instance.id,
       kind: group.kind, label: instance.label, meta: instance.meta,
     } : unavailable ? { label: '范围不可用' } : {}),
   }), [kinds, instance, group, loading, failed, unavailable, setInstance]);
 
-  return <ScopeCtx.Provider value={value}>{children}</ScopeCtx.Provider>;
+  return <ScopeCtx.Provider value={scoped ? value : emptyScope}>{children}</ScopeCtx.Provider>;
 }
 
 export function useMeetingScope(): ScopeContextValue {

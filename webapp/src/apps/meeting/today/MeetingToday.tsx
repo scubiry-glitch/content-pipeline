@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import type { MeetingTodayItem, MeetingTodayStats } from '../../../api/meetingNotes';
 import { useAuth } from '../../../contexts/AuthContext';
 import { axisKnowledgeLink, axisPeopleLink, axisProjectsLink, meetingDetailLink, meetingTopicsLink } from '../../../shared/appLinks';
-import { fetchFollowUps, fetchMeetingTitles, fetchRecentRuns, useLocalDay, useTodaySection } from './todayData';
+import { fetchFollowUps, fetchRecentMeetings, useLocalDay, useTodaySection } from './todayData';
 import './today.css';
 
 const commitmentsPath = axisPeopleLink('commitments');
@@ -80,26 +80,22 @@ function FollowUps({ stats }: { stats: Required<MeetingTodayStats> }) {
 }
 
 function RecentMeetings() {
-  const runs = useTodaySection(fetchRecentRuns);
-  const titles = useTodaySection(fetchMeetingTitles);
+  const recent = useTodaySection(fetchRecentMeetings);
   return <section aria-label="最近完成的解析">
     <Heading title="最近完成的解析" link="会议库" to="/meeting/library" />
-    {runs.status === 'loading' && <p role="status">正在读取解析记录…</p>}
-    {runs.status === 'error' && <Retry message="解析记录暂时无法加载" onRetry={runs.retry} />}
-    {runs.status === 'ready' && (!runs.data.length
+    {recent.status === 'loading' && <p role="status">正在读取解析记录…</p>}
+    {recent.status === 'error' && <Retry message="解析记录暂时无法加载" onRetry={recent.retry} />}
+    {recent.status === 'ready' && (!recent.data.length
       ? <div className="mt-empty"><strong>暂无新解析</strong><p>新会议处理完成后会出现在这里。</p></div>
-      : <>
-          {titles.status === 'error' && <Retry message="会议标题暂时无法加载" onRetry={titles.retry} />}
-          <ul>
-            {runs.data.map(({ id, time }) => <li key={id}>
-              <Link className="mt-row mt-meeting" to={meetingDetailLink(id)}>
-                <span className="mt-title">{titles.data?.get(id) ?? (titles.status === 'loading' ? '正在读取会议标题…' : '查看会议纪要')}</span>
-                {time > 0 && <time dateTime={new Date(time).toISOString()}>{shortDate.format(time)} {finishTime.format(time)}</time>}
-                <span aria-hidden="true" className="mt-caret">›</span>
-              </Link>
-            </li>)}
-          </ul>
-        </>)}
+      : <ul>
+          {recent.data.map(({ id, title, time }) => <li key={id}>
+            <Link className="mt-row mt-meeting" to={meetingDetailLink(id)}>
+              <span className="mt-title">{title}</span>
+              {Number.isFinite(time) && <time dateTime={new Date(time).toISOString()}>{shortDate.format(time)} {finishTime.format(time)}</time>}
+              <span aria-hidden="true" className="mt-caret">›</span>
+            </Link>
+          </li>)}
+        </ul>)}
   </section>;
 }
 

@@ -4,6 +4,7 @@
 import { API_KEY, BASE_URL } from '../../api/client';
 import type { ViewMeta } from '../../shared/viewMeta';
 import type { GraphLineSummary, KnowledgeGraphData } from './graphModel';
+import type { KnowledgeOverview } from './overviewModel';
 import type { KnowledgePivotData, KnowledgeSourceKind, PivotDimension } from './pivotModel';
 import type { AttentionData, AttentionEvidence, AttentionTarget } from './attentionModel';
 import type { StorylineDetailData, StorylineGoalView } from './storylinesModel';
@@ -67,6 +68,11 @@ export interface QcHistorySummary {
   warnDays: number;
   failDays: number;
   series: Array<{ day: string; overall: number | null; status: string }>;
+}
+
+export interface QcSnapshot {
+  latest: QcHistorySummary['series'][number] | null;
+  deltaOverall: number | null;
 }
 
 export interface PivotAxisValue { id: string; label: string; total: number }
@@ -166,6 +172,12 @@ export const knowledgeApi = {
     if (scopeId) q.set('scopeId', scopeId);
     return request<KnowledgeViewResponse<AttentionEvidence>>(`/knowledge/attention/evidence?${q}`);
   },
+  getOverview(signal?: AbortSignal) {
+    return knowledgeRequest<KnowledgeViewResponse<KnowledgeOverview>>('/knowledge/overview', 'GET', signal);
+  },
+  getQcSnapshot(signal?: AbortSignal) {
+    return knowledgeRequest<KnowledgeViewResponse<QcSnapshot>>('/knowledge/overview/qc', 'GET', signal);
+  },
   getGraph(params: { source?: KnowledgeSourceKind; scopeId?: string } = {}) {
     const q = new URLSearchParams();
     if (params.source) q.set('source', params.source);
@@ -199,13 +211,13 @@ export const knowledgeApi = {
       `/knowledge/storylines${qs ? `?${qs}` : ''}`,
     );
   },
-  getStorylineDetail(lineKey: string, context?: { workspaceId: string; scopeId?: string; source?: PivotSource }) {
+  getStorylineDetail(lineKey: string, context?: { workspaceId: string; scopeId?: string; source?: PivotSource }, signal?: AbortSignal) {
     const params = new URLSearchParams();
     if (context?.workspaceId) params.set('workspaceId', context.workspaceId);
     if (context?.scopeId) params.set('scopeId', context.scopeId);
     if (context?.source) params.set('source', context.source);
     const query = params.size ? `?${params}` : '';
-    return request<KnowledgeViewResponse<StorylineDetailData>>(`/knowledge/storylines/${encodeURIComponent(lineKey)}${query}`);
+    return knowledgeRequest<KnowledgeViewResponse<StorylineDetailData>>(`/knowledge/storylines/${encodeURIComponent(lineKey)}${query}`, 'GET', signal);
   },
   getStorylineGoal(lineKey: string) {
     return get<{ goal: StorylineGoalView | null }>(`/storylines/${encodeURIComponent(lineKey)}/goal`);
@@ -269,8 +281,8 @@ export const knowledgeApi = {
       decision: String(data?.gate?.decision ?? 'allowed'),
     };
   },
-  getStorylineCausality(storylineId: string) {
-    return get(`/storylines/${encodeURIComponent(storylineId)}/causality`);
+  getStorylineCausality(storylineId: string, signal?: AbortSignal) {
+    return knowledgeRequest(`/content-library/storylines/${encodeURIComponent(storylineId)}/causality`, 'GET', signal);
   },
   getConsensus(query: string) {
     const q = new URLSearchParams({ q: query });
@@ -319,17 +331,17 @@ export const knowledgeApi = {
   addRegistryAlias(id: string, alias: string) {
     return get(`/registry/entries/${encodeURIComponent(id)}/aliases`, 'POST', { alias });
   },
-  getIngestProgress() {
-    return request<IngestProgressData>('/knowledge/ingest/progress');
+  getIngestProgress(signal?: AbortSignal) {
+    return knowledgeRequest<IngestProgressData>('/knowledge/ingest/progress', 'GET', signal);
   },
-  getIngestDaily(days = 30) {
-    return request<DailyIngestRow[]>(`/knowledge/ingest/daily?days=${days}`);
+  getIngestDaily(days = 30, signal?: AbortSignal) {
+    return knowledgeRequest<DailyIngestRow[]>(`/knowledge/ingest/daily?days=${days}`, 'GET', signal);
   },
   getIngestPins(limit = 50, offset = 0) {
     return request<IngestPinRow[]>(`/knowledge/ingest/pins?limit=${limit}&offset=${offset}`);
   },
-  getIngestFailures(limit = 50, offset = 0) {
-    return request<IngestFailureRow[]>(`/knowledge/ingest/failures?limit=${limit}&offset=${offset}`);
+  getIngestFailures(limit = 50, offset = 0, signal?: AbortSignal) {
+    return knowledgeRequest<IngestFailureRow[]>(`/knowledge/ingest/failures?limit=${limit}&offset=${offset}`, 'GET', signal);
   },
   getPendingResplits() {
     return get<unknown[]>('/quality/resplits');
@@ -352,8 +364,10 @@ export const knowledgeApi = {
       signal,
     );
   },
-  getQcHistory(days = 30) {
-    return get<{ history: QcHistorySummary; goldStandards: GoldStandardItem[] }>(`/qc/history?days=${days}`);
+  getQcHistory(days = 30, signal?: AbortSignal) {
+    return knowledgeRequest<{ history: QcHistorySummary; goldStandards: GoldStandardItem[] }>(
+      `/content-library/qc/history?days=${days}`, 'GET', signal,
+    );
   },
   upsertGoldStandard(body: {
     kind: 'storyline' | 'document' | 'synthesis';
