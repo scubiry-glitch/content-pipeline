@@ -2,6 +2,7 @@
 //
 // 匹配逻辑见 personMatcher.ts（精确 → 称谓 → 同音 → 近音候选）。本类负责 IO：
 //   - 载入工作区成员、本场参会人（用于消歧）、本场标签绑定、忽略名单、人工驳回过的候选
+//   - 同稿会议复用：另一工作区里内容完全相同的会议已确认的标签绑定，按标准名映射到本工作区成员
 //   - 命不中的名字带候选停到 mn_unresolved_mentions，供复核页一键绑定 / 新建 / 忽略
 //   - promptHint() 给抽取 prompt 注入「已知人物名单」，从源头减少别名与错字
 import type { MeetingNotesDeps } from '../types.js';
@@ -32,6 +33,19 @@ const ATTENDEE_SQL = `
     UNION SELECT proposer_person_id FROM mn_decisions          WHERE meeting_id::text = $1
   ) t WHERE x IS NOT NULL`;
 
+// 同一场会议的转写稿被导入两个工作区时（逐字稿相同），另一份上人工确认过的「说话人N → 某人」
+// 对这一份同样成立。只取已确认的绑定；对方的人按 canonical_name 对到本工作区名册，对不上的不复制。
+const TWIN_BINDING_SQL = `
+  SELECT mp.normalized_label, mp.confirmed_person_id::text AS confirmed_person_id, p.canonical_name
+    FROM mn_meeting_participants mp
+    JOIN assets t ON t.id = mp.meeting_id
+    JOIN assets s ON s.id::text = $1::text
+    JOIN mn_people p ON p.id = mp.confirmed_person_id
+   WHERE mp.status = 'confirmed'
+     AND t.workspace_id <> s.workspace_id
+     AND COALESCE(s.content, '') <> ''
+     AND t.content = s.content`;
+
 export class PersonRoster {
   private idx: MatchIndex;
   private unresolvedMap = new Map<string, UnresolvedEntry>();
@@ -50,7 +64,7 @@ export class PersonRoster {
 
   static async build(deps: MeetingNotesDeps, meetingId: string): Promise<PersonRoster> {
     const db = deps.db;
-    const [memRes, wsRes, partRes, attRes] = await Promise.all([
+    const [memRes, wsRes, partRes, attRes, twinRes] = await Promise.all([
       db.query(
         `SELECT p.id, p.canonical_name, p.aliases, p.metadata->>'person_kind' AS person_kind, p.workspace_id
            FROM mn_people p
@@ -65,6 +79,7 @@ export class PersonRoster {
         [meetingId],
       ).catch(() => ({ rows: [] as any[] })),
       db.query(ATTENDEE_SQL, [meetingId]).catch(() => ({ rows: [] as any[] })),
+      db.query(TWIN_BINDING_SQL, [meetingId]).catch(() => ({ rows: [] as any[] })),
     ]);
     const members: MatcherMember[] = (memRes.rows ?? []).map((r: any) => ({
       id: String(r.id),
@@ -76,6 +91,16 @@ export class PersonRoster {
     const memberIds = new Set(members.map((m) => m.id));
 
     const bindings = new Map<string, string>();
+    // 标准名 → 本工作区成员；同名对应多个成员时记为 null，不用于映射
+    const localByName = new Map<string, string | null>();
+    for (const m of members) {
+      const k = matchKey(m.canonicalName);
+      localByName.set(k, localByName.has(k) ? null : m.id);
+    }
+    for (const r of (twinRes.rows ?? []) as any[]) {
+      const local = r.canonical_name ? localByName.get(matchKey(r.canonical_name)) : undefined;
+      if (local && r.confirmed_person_id) bindings.set(matchKey(r.normalized_label), local);
+    }
     const overrides = wsRes.rows?.[0]?.overrides;
     if (overrides && typeof overrides === 'object') {
       for (const [label, pid] of Object.entries(overrides as Record<string, string>)) {

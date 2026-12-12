@@ -123,3 +123,67 @@ describe('PersonRoster', () => {
     expect(roster.resolve('刘潇')).toBe('n1');
   });
 });
+
+describe('PersonRoster · 同稿会议复用绑定', () => {
+  function depsWithTwin(f: Fixture, twin: Array<{ normalized_label: string; confirmed_person_id: string; canonical_name: string }>) {
+    const base = deps(f);
+    const inner = base.db.query;
+    base.db.query = vi.fn(async (sql: string, params: string[]) => {
+      if (/t\.workspace_id <> s\.workspace_id/.test(sql)) {
+        expect(params).toEqual(['meeting-1']);
+        return { rows: twin };
+      }
+      return inner(sql, params);
+    });
+    return base;
+  }
+
+  it('另一工作区同稿会议已确认的「说话人2」按标准名对到本工作区成员', async () => {
+    const d = depsWithTwin(
+      { members: [{ id: 'w1', canonical_name: '王一帆', aliases: [] }, { id: 'o1', canonical_name: '袁军', aliases: [] }] },
+      [{ normalized_label: '说话人2', confirmed_person_id: 'other-ws-person', canonical_name: '王一帆' }],
+    );
+    const roster = await PersonRoster.build(d, 'meeting-1');
+    expect(roster.resolve('说话人2')).toBe('w1');
+    expect(roster.match('说话人2').tier).toBe('meeting_binding');
+    // 同稿会议里确认过的说话人也是这一场的参会人，用于称谓消歧
+    expect(roster.attendees()).toContain('w1');
+    expect(roster.resolve('说话人1')).toBeNull();
+  });
+
+  it('对方的人在本工作区名册里没有、或同名对应多人时不复制（不造人）', async () => {
+    const d = depsWithTwin(
+      { members: [{ id: 'a', canonical_name: '张伟', aliases: [] }, { id: 'b', canonical_name: '张伟', aliases: [] }] },
+      [
+        { normalized_label: '说话人1', confirmed_person_id: 'x1', canonical_name: '李强' },
+        { normalized_label: '说话人2', confirmed_person_id: 'x2', canonical_name: '张伟' },
+      ],
+    );
+    const roster = await PersonRoster.build(d, 'meeting-1');
+    expect(roster.resolve('说话人1')).toBeNull();
+    expect(roster.resolve('说话人2')).toBeNull();
+    expect(roster.attendees()).toEqual([]);
+  });
+
+  it('本场自己的绑定优先于同稿会议的绑定', async () => {
+    const d = depsWithTwin(
+      {
+        members: [{ id: 'a', canonical_name: '刘静', aliases: [] }, { id: 'b', canonical_name: '姜斌', aliases: [] }],
+        participants: [{ normalized_label: '说话人1', confirmed_person_id: 'b' }],
+      },
+      [{ normalized_label: '说话人1', confirmed_person_id: 'x1', canonical_name: '刘静' }],
+    );
+    const roster = await PersonRoster.build(d, 'meeting-1');
+    expect(roster.resolve('说话人1')).toBe('b');
+  });
+
+  it('同稿查询失败时照常建花名册', async () => {
+    const base = deps({ members: [{ id: 'a', canonical_name: '刘静', aliases: [] }] });
+    base.db.query = vi.fn(async (sql: string) => {
+      if (/t\.workspace_id <> s\.workspace_id/.test(sql)) throw new Error('relation missing');
+      return (deps({ members: [{ id: 'a', canonical_name: '刘静', aliases: [] }] }).db.query as any)(sql);
+    });
+    const roster = await PersonRoster.build(base, 'meeting-1');
+    expect(roster.resolve('刘静')).toBe('a');
+  });
+});
