@@ -3885,12 +3885,22 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           state: q.state,
           limit: q.limit ? parseInt(q.limit, 10) : undefined,
           workspaceId: currentWorkspaceId(request) ?? undefined,
+          includeArchived: q.includeArchived === 'true',
         });
         return { items };
       } catch (e) {
         request.log.warn({ err: e }, 'listRuns degraded: database unavailable');
         return { items: [] };
       }
+    });
+
+    /** P5 · run 软归档：POST /runs/:id/archive，body {archived?:boolean}（默认 true）；列表默认隐藏 */
+    fastify.post('/runs/:id/archive', { preHandler: authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const body = (request.body ?? {}) as { archived?: boolean };
+      const ok = await engine.setRunArchived(id, body.archived !== false);
+      if (!ok) return reply.code(404).send({ error: 'Not Found', message: 'run 不存在' });
+      return { ok: true, id, archived: body.archived !== false };
     });
 
     /**

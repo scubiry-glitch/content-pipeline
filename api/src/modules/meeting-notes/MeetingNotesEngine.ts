@@ -547,8 +547,14 @@ export class MeetingNotesEngine {
     state?: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
     limit?: number;
     workspaceId?: string;
+    includeArchived?: boolean;
   }): Promise<RunRecord[]> {
     return this.runEngine.list(filter);
+  }
+
+  /** run 软归档（P5）：metadata.archived 标记，列表默认隐藏；不删行 */
+  async setRunArchived(id: string, archived: boolean): Promise<boolean> {
+    return this.runEngine.setArchived(id, archived);
   }
 
   async cancelRun(id: string): Promise<boolean> {

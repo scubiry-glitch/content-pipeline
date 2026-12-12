@@ -889,6 +889,8 @@ export class RunEngine {
     state?: RunState;
     limit?: number;
     workspaceId?: string;
+    /** 默认排除 metadata.archived=true 的 run（软归档，见 setArchived） */
+    includeArchived?: boolean;
   }): Promise<RunRecord[]> {
     const where: string[] = [];
     const params: any[] = [];
@@ -904,6 +906,7 @@ export class RunEngine {
     if (filter.axis)   { params.push(filter.axis);   where.push(`axis = $${params.length}`); }
     if (filter.module) { params.push(filter.module); where.push(`module = $${params.length}`); }
     if (filter.state)  { params.push(filter.state);  where.push(`state = $${params.length}`); }
+    if (!filter.includeArchived) { where.push(`(metadata->>'archived')::boolean IS NOT TRUE`); }
     params.push(Math.min(100, Math.max(1, filter.limit ?? 20)));
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     // 列表把 metadata 里只在详情页用的大字段剔掉（jsonb 减号操作 = 服务端读一次即可，
@@ -952,6 +955,22 @@ export class RunEngine {
       console.warn('[RunEngine] bellaUsage flush on cancel failed:', (e as Error).message);
     }
     return (r as any).rowCount > 0;
+  }
+
+  /**
+   * run 软归档（P5，2026-12-12）：metadata.archived=true + archived_at，列表默认隐藏，不删行。
+   * 仿会议归档模式（router 的 metadata.archived/archived_at）；传 false 清理标记（unarchive）。
+   */
+  async setArchived(id: string, archived: boolean): Promise<boolean> {
+    const r = await this.deps.db.query(
+      `UPDATE mn_runs
+          SET metadata = COALESCE(metadata, '{}'::jsonb)
+                          || jsonb_build_object('archived', $2, 'archived_at', CASE WHEN $2 THEN NOW() ELSE NULL END)
+        WHERE id = $1::uuid
+        RETURNING 1`,
+      [id, archived],
+    );
+    return r.rows.length > 0;
   }
 
   /**
