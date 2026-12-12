@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { ARCHIVE_FALLBACK_MODEL, ARCHIVE_PRIMARY_MODEL } from '../../../../lib/archiveBatch.js';
 import { storeDocument } from '../../documents/store.js';
+import { newArchiveAssetId } from './document.js';
 
 // Bella 网关模型白名单：跟随归档批次配置（主路由 + 降级），不再写死 glm-5.3-flash
 function escapeRe(s: string): string {
@@ -107,7 +108,7 @@ export async function saveArchiveWorkerResult(db: PoolClient, input: unknown) {
     existing.rows[0]?.id ??
     (
       await storeDocument(db, ws, {
-        id: 'archive_' + randomUUID(),
+        id: newArchiveAssetId(),
         filename,
         title: filename.slice(0, -doc.format.length - 1),
         text: doc.text,
