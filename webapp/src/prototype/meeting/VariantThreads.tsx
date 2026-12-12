@@ -1000,25 +1000,35 @@ export function VariantThreads() {
       )}
       {view === 'consensus' && (
         <div style={{ overflowY: 'auto' }}>
-          <ConsensusGraph a={a} isMock={forceMock} participants={lanePeople} P={P} resolve={resolveLane} />
-          {(a.crossView?.length ?? 0) > 0 && (
-            <div style={{ padding: pad, borderTop: '1px solid var(--line-2)' }}>
-              <SecCrossView a={a} P={P} />
-            </div>
-          )}
+          {/* 合并页顶部列出本页包含的原维度，点一下跳到对应段落 */}
+          <SectionJump pad={pad} items={[
+            { id: 'sec-consensus', label: '共识 / 分歧', count: a.consensus?.length ?? 0 },
+            { id: 'sec-crossview', label: '观点对位', count: a.crossView?.length ?? 0 },
+          ]} />
+          <div id="sec-consensus">
+            <ConsensusGraph a={a} isMock={forceMock} participants={lanePeople} P={P} resolve={resolveLane} />
+          </div>
+          <div id="sec-crossview" style={{ padding: pad, borderTop: '1px solid var(--line-2)' }}>
+            {(a.crossView?.length ?? 0) > 0 ? <SecCrossView a={a} P={P} /> : <EmptySection title="观点对位" note="本场没有抽取到观点对位。" />}
+          </div>
         </div>
       )}
       {view === 'people' && (
         <div style={{ overflowY: 'auto' }}>
-          <ThreadView a={a} isMock={usingMock} P={P} participants={lanePeople} events={derivedEvents} />
-          <div style={{ borderTop: '1px solid var(--line-2)' }}>
+          <SectionJump pad={pad} items={[
+            { id: 'sec-threads', label: '信念线', count: lanePeople.length },
+            { id: 'sec-focus', label: '关注点', count: a.focusMap?.length ?? 0 },
+            { id: 'sec-newcog', label: '新认知', count: a.newCognition?.length ?? 0 },
+          ]} />
+          <div id="sec-threads">
+            <ThreadView a={a} isMock={usingMock} P={P} participants={lanePeople} events={derivedEvents} />
+          </div>
+          <div id="sec-focus" style={{ borderTop: '1px solid var(--line-2)' }}>
             <FocusNebula a={a} isMock={forceMock} P={P} />
           </div>
-          {(a.newCognition?.length ?? 0) > 0 && (
-            <div style={{ padding: pad, borderTop: '1px solid var(--line-2)' }}>
-              <SecNewCognition a={a} P={P} />
-            </div>
-          )}
+          <div id="sec-newcog" style={{ padding: pad, borderTop: '1px solid var(--line-2)' }}>
+            {(a.newCognition?.length ?? 0) > 0 ? <SecNewCognition a={a} P={P} /> : <EmptySection title="新认知" note="本场没有抽取到信念更新。" />}
+          </div>
         </div>
       )}
       {view === 'affect' && <AffectiveTrace isMock={usingMock} />}
@@ -1039,6 +1049,34 @@ export function VariantThreads() {
 type AnalyzeView = 'tension' | 'consensus' | 'people' | 'affect';
 function isAnalyzeView(v: string | null): v is AnalyzeView {
   return v === 'tension' || v === 'consensus' || v === 'people' || v === 'affect';
+}
+
+function SectionJump({ items, pad }: { items: Array<{ id: string; label: string; count: number }>; pad: string }) {
+  return (
+    <nav className="mp-scroll-h" style={{
+      display: 'flex', gap: 6, overflowX: 'auto', padding: pad.replace(/^(\S+) (\S+) \S+$/, '$1 $2 0'),
+    }}>
+      {items.map((it) => (
+        <button key={it.id} type="button"
+          onClick={() => document.getElementById(it.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          style={{
+            flexShrink: 0, padding: '3px 10px', borderRadius: 999, border: '1px solid transparent',
+            background: 'var(--paper-2)', color: 'var(--ink-2)', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap',
+          }}>
+          {it.label} <span style={{ color: 'var(--ink-4)' }}>{it.count}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function EmptySection({ title, note }: { title: string; note: string }) {
+  return (
+    <section>
+      <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: 'clamp(20px, 4vw, 26px)', margin: '0 0 8px' }}>{title}</h2>
+      <div style={{ color: 'var(--ink-3)', fontSize: 13 }}>{note}</div>
+    </section>
+  );
 }
 
 function EmptyNote({ children }: { children: string }) {
