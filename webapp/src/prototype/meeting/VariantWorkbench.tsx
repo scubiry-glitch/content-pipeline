@@ -864,7 +864,7 @@ export function VariantWorkbench() {
             { id: 'right', label: '锚点' },
           ] as const}
           value={mobilePane}
-          onChange={setMobilePane}
+          onChange={(id: 'left' | 'center' | 'right') => setMobilePane(id)}
           trailing={askButton}
         />
       )}

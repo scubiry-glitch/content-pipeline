@@ -39,8 +39,8 @@ export function UnverifiedAttributionSection({ items, person, resolve }: Props &
           {!item.sides.length && <div style={{ color: 'var(--ink-2)', marginTop: 8 }}>未记录可核对的立场</div>}
           <ul style={{ margin: '8px 0 0', paddingLeft: 20 }}>
             {item.sides.map((side, index) => {
-              const owners = [...new Set(side.by.map(resolve).filter((ref): ref is string => Boolean(ref)))];
-              const names = owners.map(ref => person(ref).name).join('、');
+              const owners = [...new Set(side.by.map(resolve).filter((ref): ref is string => Boolean(ref)))].map((ref): string => String(ref));
+              const names = owners.map((ref: string) => person(ref).name).join('、');
               const incomplete = side.by.some(ref => !resolve(ref));
               return <li key={index}>
                 <span>{presentationText(side.stance) || '未记录可核对的立场'}</span>

@@ -920,7 +920,7 @@ export function VariantThreads() {
         <MobileSubTabs
           items={threadViews}
           value={view}
-          onChange={setView}
+          onChange={(id: 'threads' | 'consensus' | 'focus' | 'affect') => setView(id)}
           trailing={<MonoMeta>{usingMock ? '6 人' : `${apiParticipants.length} 人`}</MonoMeta>}
         />
       ) : (
