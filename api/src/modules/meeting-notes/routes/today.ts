@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { isConnectionError } from '../../../db/connection.js';
 import { buildViewMeta } from '../../../kernel/contracts/index.js';
 import { authenticate } from '../../../middleware/auth.js';
@@ -6,7 +7,12 @@ import { requireSessionWorkspace, type MeetingNotesRouteCtx } from './context.js
 
 // 在用户时区按日历划分承诺。日期型截止日在当天结束前仍算本周待办。
 // 计数与展开时的前三条来自同一快照，撤回的节点不会重新出现在待办里。
-const todaySql = `
+function todayQuery(paged: boolean) {
+  // 在排名前限定分类。页码只截断聚合的条目，翻过最后一页时仍能返回正确总数。
+  const filter = paged
+    ? 'row_number_in_bucket > $4::bigint AND row_number_in_bucket <= $4::bigint + $5::int'
+    : "row_number_in_bucket <= 3 AND bucket IN ('due','overdue','unresolved','judgments')";
+  return `
   WITH boundaries AS (
     SELECT date_trunc('day', now() AT TIME ZONE $2::text) AT TIME ZONE $2::text AS today,
            (date_trunc('week', now() AT TIME ZONE $2::text) + interval '1 week') AT TIME ZONE $2::text AS next_monday
@@ -40,14 +46,33 @@ const todaySql = `
       PARTITION BY bucket ORDER BY
         CASE WHEN bucket = 'judgments' THEN event_at END DESC, event_at, id
     ) AS row_number_in_bucket
-    FROM entries
+    FROM entries ${paged ? 'WHERE bucket = $3' : ''}
   )
   SELECT bucket, count(*)::int AS total, max(updated_at) AS updated_at,
          json_agg(json_build_object('id', id, 'text', text, 'meetingId', meeting_id,
                     'owner', owner, 'date', event_at) ORDER BY row_number_in_bucket)
-           FILTER (WHERE row_number_in_bucket <= 3 AND bucket IN ('due','overdue','unresolved','judgments')) AS items
+           FILTER (WHERE ${filter}) AS items
     FROM ranked
    GROUP BY bucket`;
+}
+
+const todaySql = todayQuery(false);
+const followUpsSql = todayQuery(true);
+const pageNumber = z.string().regex(/^\d+$/).transform(Number);
+const followUpQuery = z.object({
+  bucket: z.enum(['overdue', 'due', 'unresolved', 'judgments']),
+  timeZone: z.string().optional(),
+  offset: pageNumber.pipe(z.number().int().min(0).max(2147483647)).default('0'),
+  limit: pageNumber.pipe(z.number().int().min(1).max(100)).default('30'),
+}).strict();
+
+function resolveTimeZone(timeZone?: string) {
+  try {
+    return new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
 
 // 按完成时间找最近五场，同场只认最新一次未归档的成功运行。先限制五条再去重会漏掉高频补跑的情况。
 // 运行和会议的 metadata 可能很大。OFFSET 0 将排序和逐条排重保留为独立步骤，
@@ -89,12 +114,8 @@ export function registerTodayRoutes(app: FastifyInstance, { engine }: MeetingNot
     reply.header('cache-control', 'no-store');
     const workspaceId = requireSessionWorkspace(request, reply);
     if (!workspaceId) return;
-    let timeZone: string;
-    try {
-      timeZone = new Intl.DateTimeFormat('en', { timeZone: request.query.timeZone }).resolvedOptions().timeZone;
-    } catch {
-      return reply.code(400).send({ code: 'INVALID_TIME_ZONE', message: '无法识别所选时区' });
-    }
+    const timeZone = resolveTimeZone(request.query.timeZone);
+    if (!timeZone) return reply.code(400).send({ code: 'INVALID_TIME_ZONE', message: '无法识别所选时区' });
     try {
       const { rows } = await engine.deps.db.query(todaySql, [workspaceId, timeZone]);
       const buckets = new Map(rows.map(row => [row.bucket, row]));
@@ -116,6 +137,25 @@ export function registerTodayRoutes(app: FastifyInstance, { engine }: MeetingNot
       if (!isConnectionError(error)) throw error;
       request.log.warn({ err: error }, 'today/stats degraded: database unavailable');
       return { meta: buildViewMeta([], { forceDegraded: true }) };
+    }
+  });
+
+  app.get('/today/follow-ups', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('cache-control', 'no-store');
+    const workspaceId = requireSessionWorkspace(request, reply);
+    if (!workspaceId) return;
+    const parsed = followUpQuery.safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ code: 'INVALID_QUERY', message: '跟进类别或分页参数无效' });
+    const { bucket, offset, limit } = parsed.data;
+    const timeZone = resolveTimeZone(parsed.data.timeZone);
+    if (!timeZone) return reply.code(400).send({ code: 'INVALID_TIME_ZONE', message: '无法识别所选时区' });
+    try {
+      const { rows } = await engine.deps.db.query(followUpsSql, [workspaceId, timeZone, bucket, offset, limit]);
+      return { items: rows[0]?.items ?? [], total: Number(rows[0]?.total ?? 0), meta: buildViewMeta(rows) };
+    } catch (error) {
+      if (!isConnectionError(error)) throw error;
+      request.log.warn({ err: error }, 'today/follow-ups degraded: database unavailable');
+      return { items: [], total: 0, meta: buildViewMeta([], { forceDegraded: true }) };
     }
   });
 

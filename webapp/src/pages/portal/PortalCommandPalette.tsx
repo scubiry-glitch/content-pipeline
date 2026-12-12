@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { meetingAdmin, meetingNav } from '../../apps/meeting/navigation';
 import { knowledgeNav, knowledgeAdmin } from '../../apps/knowledge/navigation';
 import { ceoPlanningLink, meetingDetailLink } from '../../shared/appLinks';
+import { portalCommitments, portalDueThisWeek } from './portalShared';
 
 export interface CommandEntry {
   id: string;
@@ -20,13 +21,18 @@ function command(group: string, item: { to: string; label: string }, keywords = 
 }
 
 const meetingCommands = meetingNav.flatMap(section => section.children
-  ? section.children.map(item => command('会议 · ' + section.label, item, 'meeting ' + (item.to === '/meeting/longitudinal' ? '纵向 趋势 漂移' : '')))
+  ? section.children.map(item => {
+    const aliases = item.to === portalCommitments() ? '全部承诺 执行账本 履约'
+      : item.to === '/meeting/longitudinal' ? '纵向 趋势 漂移' : '';
+    return command('会议 · ' + section.label, item, 'meeting ' + aliases);
+  })
   : [command('会议', section, 'meeting 会议 纪要')]);
 
 export const portalCommands: CommandEntry[] = [
   ...meetingCommands.filter(item => item.group === '会议'),
   command('会议', { to: '/meeting/new', label: '新建会议纪要' }, 'new upload 新建 上传 录音 转写'),
   ...knowledgeNav.map(item => command('知识库', item, 'kb knowledge')),
+  command('会议 · 今天', { to: portalDueThisWeek, label: '本周到期承诺' }, 'meeting 本周到期的承诺 跟进'),
   ...meetingCommands.filter(item => item.group !== '会议'),
   ...meetingAdmin.map(item => command('会议管理', item, 'meeting 管理')),
   ...knowledgeAdmin.map(item => command('知识库管理', item, 'kb knowledge 管理')),

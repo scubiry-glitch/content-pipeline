@@ -1,7 +1,8 @@
 // 中枢大厅共享类型、配置与导航常量（严格对齐 WHY.md v2.0 优先级与六大能力）
 
 import { knowledgeNav } from '../../apps/knowledge/navigation';
-import { meetingLedger, meetingNav, meetingReview } from '../../apps/meeting/navigation';
+import { meetingNav, meetingReview } from '../../apps/meeting/navigation';
+import { axisPeopleLink } from '../../shared/appLinks';
 import { PRISM_ROOMS } from '../../apps/ceo/shared/PrismRegistry';
 
 export const PORTAL_SHORTCUTS: Readonly<Record<string, string>> = {
@@ -11,7 +12,12 @@ export const PORTAL_SHORTCUTS: Readonly<Record<string, string>> = {
   '4': '/expert-library',
   '5': '/tasks',
 };
-export const portalLedger = meetingLedger[0].to;
+
+export const portalDueThisWeek = '/meeting/today?followUp=due';
+
+export function portalCommitments(dueThisWeek = 0) {
+  return dueThisWeek > 0 ? portalDueThisWeek : axisPeopleLink('commitments');
+}
 
 export type PortalLayoutId = 'dossier' | 'spine' | 'command' | 'cadence';
 
@@ -37,7 +43,7 @@ export const PORTAL_LAYOUTS: ReadonlyArray<PortalLayoutMeta> = [
     id: 'spine',
     code: '02 · SPINE',
     label: '时间复利星轨',
-    shortDesc: '冷钛银灰 · 信号 → 账本 → 决策三轨',
+    shortDesc: '冷钛银灰 · 信号 → 跟进 → 决策三轨',
     swatch: '#D97706',
     darkChrome: false,
   },

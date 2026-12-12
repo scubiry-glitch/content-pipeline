@@ -16,7 +16,6 @@ const MeetingToday = lazy(loadMeetingToday);
 const Library = lazy(() => import('../../prototype/meeting/Library').then(m => ({ default: m.Library })));
 const NewMeeting = lazy(() => import('../../prototype/meeting/NewMeeting').then(m => ({ default: m.NewMeeting })));
 const LongitudinalView = lazy(() => import('../../prototype/meeting/LongitudinalView').then(m => ({ default: m.LongitudinalView })));
-const ScopeTopicsPage = lazy(() => import('./topics/ScopeTopicsPage').then(m => ({ default: m.ScopeTopicsPage })));
 const StrategiesPanel = lazy(() => import('../../prototype/meeting/StrategiesPanel').then(m => ({ default: m.StrategiesPanel })));
 const GenerationCenter = lazy(() => import('../../prototype/meeting/GenerationCenter').then(m => ({ default: m.GenerationCenter })));
 const AxisPeople = lazy(() => import('../../prototype/meeting/AxisPeople').then(m => ({ default: m.AxisPeople })));
@@ -34,6 +33,14 @@ const RelationReview = lazy(() => import('../../prototype/meeting/RelationReview
 const PeopleRoster = lazy(() => import('../../prototype/meeting/PeopleRoster').then(m => ({ default: m.PeopleRoster })));
 const PeopleDedupeReview = lazy(() => import('../../prototype/meeting/PeopleDedupeReview').then(m => ({ default: m.PeopleDedupeReview })));
 const PersonDossierPage = lazy(() => import('./person/PersonDossierPage').then(m => ({ default: m.PersonDossierPage })));
+
+function ProjectAxisRoute() {
+  const { search, hash } = useLocation();
+  if (new URLSearchParams(search).get('tab') === 'assumptions') {
+    return <Navigate replace to={{ pathname: '/meeting/axes/knowledge', search, hash }} />;
+  }
+  return <AxisProjects />;
+}
 
 function MeetingDetailIndex() {
   const { search, hash } = useLocation();
@@ -77,10 +84,10 @@ export const meetingRoutes = (
       <Route path="library" element={<Library />} />
       <Route path="generation-center" element={<GenerationCenter />} />
       <Route path="longitudinal" element={<LongitudinalView />} />
-      <Route path="scopes" element={<ScopeTopicsPage />} />
+      <Route path="scopes" element={<LongitudinalView />} />
       <Route path="strategies" element={<StrategiesPanel />} />
       <Route path="axes/people" element={<AxisPeople />} />
-      <Route path="axes/projects" element={<AxisProjects />} />
+      <Route path="axes/projects" element={<ProjectAxisRoute />} />
       <Route path="axes/knowledge" element={<AxisKnowledge />} />
       <Route path="axes/meta" element={<LegacyMetaRedirect />} />
       <Route path="review/merges" element={<EntityMergeReview />} />

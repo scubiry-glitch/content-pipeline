@@ -1,12 +1,22 @@
-import { Link } from 'react-router-dom';
-import type { MeetingTodayItem, MeetingTodayStats } from '../../../api/meetingNotes';
+import { Link, useSearchParams } from 'react-router-dom';
+import type { MeetingTodayBucket, MeetingTodayItem, MeetingTodayStats } from '../../../api/meetingNotes';
 import { useAuth } from '../../../contexts/AuthContext';
-import { axisKnowledgeLink, axisPeopleLink, axisProjectsLink, meetingDetailLink, meetingTopicsLink } from '../../../shared/appLinks';
-import { fetchFollowUps, fetchRecentMeetings, useLocalDay, useTodaySection } from './todayData';
+import { axisKnowledgeLink, axisPeopleLink, axisProjectsLink, meetingDetailLink } from '../../../shared/appLinks';
+import { fetchFollowUps, fetchRecentMeetings, useFollowUpList, useTodaySection } from './todayData';
+import { useLocalDay } from '../calendarDay';
+import { followUpLink, followUpSourceLink } from './followUpLinks';
 import './today.css';
 
 const commitmentsPath = axisPeopleLink('commitments');
+const groups = {
+  overdue: { tag: '逾期', title: '已逾期的承诺', unit: '项', dateLabel: '到期', axis: '人物轴 · 全部承诺', to: commitmentsPath },
+  due: { tag: '到期', title: '本周内将到期的承诺', unit: '项', dateLabel: '到期', axis: '人物轴 · 全部承诺', to: commitmentsPath },
+  unresolved: { tag: '未决', title: '超过两周未解决的问题', unit: '个', dateLabel: '提出', axis: '项目轴 · 全部问题', to: axisProjectsLink('questions') },
+  judgments: { tag: '判断', title: '近 7 天新增判断', unit: '条', dateLabel: '入库', axis: '知识轴 · 全部判断', to: axisKnowledgeLink('cognition') },
+} satisfies Record<MeetingTodayBucket, object>;
+
 const calendar = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
+const fullDate = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
 const shortDate = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric' });
 const finishTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -21,33 +31,29 @@ function Heading({ title, link, to }: { title: string; link: string; to: string 
   </div>;
 }
 
-function Item({ item, label }: { item: MeetingTodayItem; label: string }) {
+function Item({ item, bucket, full }: { item: MeetingTodayItem; bucket: MeetingTodayBucket; full?: boolean }) {
   const date = Date.parse(item.date);
   const line = [
-    item.owner, Number.isFinite(date) ? shortDate.format(date) + label : null,
+    item.owner, Number.isFinite(date) ? (full ? fullDate : shortDate).format(date) + groups[bucket].dateLabel : null,
     item.meetingId ? '查看来源会议' : null,
   ].filter(Boolean).join(' · ');
   const body = <><span>{item.text}</span>{line && <small>{line}</small>}</>;
   return <li>{item.meetingId
-    ? <Link to={meetingTopicsLink(item.meetingId)}>{body}</Link>
+    ? <Link to={followUpSourceLink(item.meetingId, bucket)}>{body}</Link>
     : <div>{body}</div>}
   </li>;
 }
 
 interface RowProps {
-  tag: string;
-  title: string;
+  bucket: MeetingTodayBucket;
   count: number;
-  unit: string;
   items: MeetingTodayItem[];
-  dateLabel: string;
-  axisLink: string;
-  highlight?: boolean;
 }
 
-function FollowUpRow({ tag, title, count, unit, items, dateLabel, axisLink, highlight }: RowProps) {
+function FollowUpRow({ bucket, count, items }: RowProps) {
+  const { tag, title, unit } = groups[bucket];
   const summary = <>
-    <span className={'mt-label' + (highlight ? ' mt-late' : '')}>{tag}</span>
+    <span className={'mt-label' + (bucket === 'overdue' ? ' mt-late' : '')}>{tag}</span>
     <span className="mt-title">{title}</span>
     <span className="mt-count">{count} {unit}</span>
   </>;
@@ -56,10 +62,12 @@ function FollowUpRow({ tag, title, count, unit, items, dateLabel, axisLink, high
     : <details className="mt-group">
         <summary className="mt-row">{summary}<span aria-hidden="true" className="mt-caret">›</span></summary>
         <div className="mt-details">
-          {items.length > 0 && <ul>{items.map(item => <Item key={item.id} item={item} label={dateLabel} />)}</ul>}
+          {items.length > 0 && <ul>{items.map(item => <Item key={item.id} item={item} bucket={bucket} />)}</ul>}
           <div className="mt-more">
-            {!items.length ? '明细暂不可用' : items.length < count ? `仅显示 ${items.length} ${unit}` : null}
-            <Link to={axisLink}>前往对应账本 <span aria-hidden="true">→</span></Link>
+            {items.length > 0 && items.length < count && <span>仅显示 {items.length} {unit}</span>}
+            <Link to={followUpLink(bucket)} aria-label={'查看全部' + title}>
+              查看全部 {count} {unit} <span aria-hidden="true">→</span>
+            </Link>
           </div>
         </div>
       </details>;
@@ -68,15 +76,39 @@ function FollowUpRow({ tag, title, count, unit, items, dateLabel, axisLink, high
 function FollowUps({ stats }: { stats: Required<MeetingTodayStats> }) {
   const { commitments, openQuestions, newJudgments, previews } = stats;
   return <>
-    {commitments.overdue > 0 && <FollowUpRow tag="逾期" title="已逾期的承诺" count={commitments.overdue} unit="项"
-      items={previews.overdue} dateLabel="到期" axisLink={commitmentsPath} highlight />}
-    <FollowUpRow tag="到期" title="本周内将到期的承诺" count={commitments.dueThisWeek} unit="项"
-      items={previews.due} dateLabel="到期" axisLink={commitmentsPath} />
-    <FollowUpRow tag="未决" title="超过两周未解决的问题" count={openQuestions.longUnresolved} unit="个"
-      items={previews.unresolved} dateLabel="提出" axisLink={axisProjectsLink('questions')} />
-    <FollowUpRow tag="判断" title="近 7 天新增判断" count={newJudgments.total} unit="条"
-      items={previews.judgments} dateLabel="入库" axisLink={axisKnowledgeLink('cognition')} />
+    {commitments.overdue > 0 && <FollowUpRow bucket="overdue" count={commitments.overdue} items={previews.overdue} />}
+    <FollowUpRow bucket="due" count={commitments.dueThisWeek} items={previews.due} />
+    <FollowUpRow bucket="unresolved" count={openQuestions.longUnresolved} items={previews.unresolved} />
+    <FollowUpRow bucket="judgments" count={newJudgments.total} items={previews.judgments} />
   </>;
+}
+
+function FollowUpList({ bucket, workspace }: { bucket: MeetingTodayBucket; workspace: string }) {
+  const { title, axis, to, unit } = groups[bucket];
+  const { items, total, status, next, load, refreshed } = useFollowUpList(bucket);
+  return <div className="meeting-today">
+    <div className="mt-content mt-follow-ups">
+      <header>
+        <div className="mt-context">
+          <Link to="/meeting/today"><span aria-hidden="true">←</span> 返回今天</Link>
+          <span>·</span> {workspace} · 全库
+        </div>
+        <h1>{title}</h1>
+        <div className="mt-heading">
+          <p aria-live="polite">{total != null && `共 ${total} ${unit}`}</p>
+          <Link to={to}>{axis} <span aria-hidden="true">→</span></Link>
+        </div>
+      </header>
+      {refreshed && status === 'ready' && <p role="status">列表已更新，已从头显示。</p>}
+      {items.length > 0 && <ul className="mt-follow-up-list" aria-label={title}>
+        {items.map(item => <Item key={item.id} item={item} bucket={bucket} full />)}
+      </ul>}
+      {status === 'loading' && <p role="status">正在读取跟进明细…</p>}
+      {status === 'error' && <Retry message="跟进明细暂时无法加载" onRetry={load} />}
+      {status === 'ready' && !items.length && <p role="status">暂无符合条件的记录。</p>}
+      {status === 'ready' && next !== null && <button className="mt-load-more" type="button" onClick={load}>加载更多</button>}
+    </div>
+  </div>;
 }
 
 function RecentMeetings() {
@@ -112,7 +144,7 @@ function TodayView({ date, workspace }: { date: Date; workspace: string }) {
       </header>
       <div className="mt-columns">
         <section aria-label="需要跟进">
-          <Heading title="需要跟进" link="执行账本" to={commitmentsPath} />
+          <Heading title="需要跟进" link="全部承诺" to={commitmentsPath} />
           {stats.status === 'loading' && <p role="status">正在读取跟进数据…</p>}
           {stats.status === 'error' && <Retry message="跟进数据暂时无法加载" onRetry={stats.retry} />}
           {stats.status === 'ready' && <FollowUps stats={stats.data} />}
@@ -126,8 +158,14 @@ function TodayView({ date, workspace }: { date: Date; workspace: string }) {
 export function MeetingToday() {
   const { currentWorkspace } = useAuth();
   const date = useLocalDay();
+  const [params] = useSearchParams();
+  const bucket = params.get('followUp');
   if (!currentWorkspace) {
     return <div className="meeting-today"><div className="mt-content" role="status">请先选择工作区。</div></div>;
   }
-  return <TodayView key={currentWorkspace.id + date.toDateString()} date={date} workspace={currentWorkspace.name} />;
+  const key = currentWorkspace.id + ':' + date.toDateString();
+  if (bucket && Object.hasOwn(groups, bucket)) {
+    return <FollowUpList key={key + ':' + bucket} bucket={bucket as MeetingTodayBucket} workspace={currentWorkspace.name} />;
+  }
+  return <TodayView key={key} date={date} workspace={currentWorkspace.name} />;
 }

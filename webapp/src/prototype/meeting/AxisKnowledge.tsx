@@ -1,13 +1,12 @@
-// AxisKnowledge.tsx — 知识轴的五个细分维度
-// 原型来源：/tmp/mn-proto/dimensions-knowledge.jsx DimensionKnowledge
-// 可复用判断 · 心智模型激活 · 证据层级 · 认知偏差探测 · 反事实
-
+// 知识轴
 import { useState, useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar, Chip, MonoMeta, MockBadge } from './_atoms';
 import { DimShell, CalloutCard, RegenerateOverlay, useAxisTab, AxisLoadingSkeleton } from './_axisShared';
 import { ScopeMeeting, MeetingKnowledgeView, ScopeEvidence } from './ScopedMeetings';
 import { meetingDetailLink } from '../../shared/appLinks';
+import { AssumptionLedger } from './AssumptionLedger';
+import { KNOWLEDGE_TABS } from '../../apps/meeting/axisTabs';
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
 import { P, MEETING } from './_fixtures';
 import { meetingNotesApi } from '../../api/meetingNotes';
@@ -500,20 +499,11 @@ export function AxisKnowledge() {
 
   const scopeId = scope.effectiveScopeId;
 
-  const tabs = [
-    { id: 'cognition',       label: '认知沉淀',       sub: '可复用判断 + 本场新认知',          icon: 'book' as const },
-    { id: 'mental_models',   label: '心智模型',       sub: '查看本场用到的模型',              icon: 'compass' as const },
-    { id: 'evidence',        label: '证据层级',       sub: 'A/B/C/D 分级统计',                icon: 'layers' as const },
-    { id: 'counterfactuals', label: '反事实', sub: '被否决的路径持续追踪',         icon: 'git' as const },
-    { id: 'consensus',       label: '共识与分歧',     sub: '一个 topic 的多场表态',            icon: 'layers' as const },
-    { id: 'concept',         label: '概念辨析',       sub: '同词不同义诊断',                   icon: 'wand' as const },
-    { id: 'lineage',         label: '议题谱系', sub: '查看议题状态和变化', icon: 'git' as const },
-    { id: 'external',        label: '外脑批注',       sub: '引用源 + 事后准确度',              icon: 'book' as const },
-  ];
-  const [tab, setTab] = useAxisTab(tabs);
+  const [tab, setTab] = useAxisTab(KNOWLEDGE_TABS);
   return (
     <>
-      <DimShell axis="知识" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={forceMock}>
+      <DimShell axis="知识" tabs={KNOWLEDGE_TABS} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={forceMock}>
+        {tab === 'assumptions' && <AssumptionLedger scopeId={scopeId} />}
         {tab === 'cognition' && <Judgments scopeId={scopeId} />}
         {['cognition', 'mental_models', 'counterfactuals'].includes(tab) && (
           <ScopeMeeting scopeId={scopeId}>{id => tab === 'cognition'

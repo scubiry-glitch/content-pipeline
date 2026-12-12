@@ -13,7 +13,7 @@ import {
 
 export interface ViewMetaBarProps {
   meta?: ViewMeta | null;
-  /** 可选的数据表/视图来源说明（如 _axisDisplayTabs.ts 的 refs） */
+  /** 可选的数据表/视图来源说明（如 axisTabs.ts 的 refs） */
   sourceRefs?: string[];
   sourceLabel?: string;
   /** 当前范围无主承诺数（unowned） */

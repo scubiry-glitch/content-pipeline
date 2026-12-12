@@ -58,7 +58,7 @@ it('先显示工作区跟进，按本地日历分开展示本周剩余和逾期�
   expect(text()).toContain('小林');
   expect(text()).toContain('暂无新解析');
   expect(links()).toContain('/meeting/axes/people?tab=commitments');
-  expect(links()).toContain('/meeting/' + first + '/a?dim=topics');
+  expect(links()).toContain('/meeting/' + first + '/a?dim=topics&returnTo=' + encodeURIComponent('/meeting/today?followUp=due'));
   expect(links()).toContain('/meeting/library');
   expect(text()).not.toMatch(/2026 · 04|API|Mock|未知轴/);
 });

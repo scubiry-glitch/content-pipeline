@@ -2,7 +2,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { AxisRegeneratePanel } from '../src/prototype/meeting/AxisRegeneratePanel';
+import { AxisRegeneratePanel, analysisResultLink } from '../src/prototype/meeting/AxisRegeneratePanel';
 
 const state = vi.hoisted(() => ({
   scope: { kindId: 'project', label: '项目甲', effectiveScopeId: 'p-1', loading: false, unavailable: false, failed: false },
@@ -140,4 +140,26 @@ it('模式尚未加载完不允许创建备份，避免打开确认后默认范�
   expect(prepare().props.disabled).toBe(true);
   await act(async () => prepare().props.onClick());
   expect(state.snapshot).not.toHaveBeenCalled();
+});
+
+it('知识轴假设清单只备份和重算当前分组的项目假设', async () => {
+  await act(async () => {
+    root = create(<MemoryRouter><AxisRegeneratePanel initialAxis="knowledge" currentTab="assumptions" /></MemoryRouter>);
+  });
+  await act(async () => prepare().props.onClick());
+  expect(state.snapshot).toHaveBeenCalledWith({ scopeKind: 'project', scopeId: 'p-1', axis: 'projects' });
+  await confirm();
+  await act(async () => submit().props.onClick());
+  expect(state.enqueue).toHaveBeenCalledWith(expect.objectContaining({
+    scope: { kind: 'project', id: 'p-1' }, axis: 'projects', subDims: ['assumptions'],
+  }));
+});
+
+it.each([
+  ['assumptions', 'knowledge?tab=assumptions'], ['risk_heat', 'projects?tab=risks'],
+  ['commitments', 'people?tab=commitments'], ['cognitive_biases', 'people?tab=blind_spots'],
+  ['model_hitrate', 'knowledge?tab=mental_models'],
+])('生成中心的 %s 结果回到具体页签和原分组', (sub, path) => {
+  expect(analysisResultLink(sub, 's-1')).toBe('/meeting/axes/' + path + '&scopeId=s-1');
+  expect(analysisResultLink(sub)).toBe('/meeting/axes/' + path);
 });

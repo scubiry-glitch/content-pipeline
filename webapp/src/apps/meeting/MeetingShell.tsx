@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ClipboardCheck, Folder, Layers, Menu, PanelLeft, Plus, Settings2, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ClipboardCheck, Folder, GitBranch, Layers, Menu, Users, PanelLeft, Plus, Settings2, X } from 'lucide-react';
 import { WorkspacePill } from '../../components/WorkspacePill';
 import { MeetingScopeProvider, useMeetingScope } from '../../prototype/meeting/_scopeContext';
 import { LibraryScopeShortcut, ScopePill } from '../../prototype/meeting/AxisScopeControls';
@@ -9,7 +9,10 @@ import '../../prototype/meeting/_tokens.css';
 import '../../prototype/meeting/meetingMobile.css';
 import './meeting-shell.css';
 
-const icons = [CalendarDays, Folder, BookOpen, Layers, ClipboardCheck];
+const icons = {
+  today: CalendarDays, library: Folder, people: Users, projects: Layers,
+  knowledge: BookOpen, evolution: GitBranch, review: ClipboardCheck,
+};
 
 export function MeetingShell() {
   return <MeetingScopeProvider><MeetingLayout /></MeetingScopeProvider>;
@@ -25,7 +28,7 @@ function MeetingLayout() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const collapsed = compact && !narrow;
   const section = meetingSection(pathname, search);
-  const axis = /^\/meeting\/(axes\/|longitudinal)/.test(pathname);
+  const axis = /^\/meeting\/(axes\/|longitudinal|scopes)/.test(pathname);
   const current = meetingNav.find(it => it.label === section);
   const tab = new URLSearchParams(search).get('tab');
   const managed = section === '管理';
@@ -70,20 +73,21 @@ function MeetingLayout() {
       {!collapsed && <WorkspacePill tone="light" size="xs" />}
       <Link to="/meeting/new" title="新建会议" className="mn-create" onClick={() => setOpen(false)}><Plus size={17} />{!collapsed && '新建会议'}</Link>
       <nav aria-label="会议导航">
-        {meetingNav.map((item, index) => {
-          const Icon = icons[index];
+        {meetingNav.map((item) => {
+          const Icon = icons[item.id];
           const active = item.label === section;
+          const submenu = item.id === 'review' && item.children;
           const show = expanded === item.label && !collapsed;
-          return <div key={item.to}>
+          return <div key={item.id} data-entry={item.id}>
             <div className="mn-nav-row">
             <Link to={meetingDestination(item.to, effectiveScopeId)} className="mn-nav-item" title={item.label}
               aria-current={active ? 'page' : undefined} onClick={() => { setExpanded(item.label); setOpen(false); }}>
               <Icon size={17} />{!collapsed && item.label}
             </Link>
-            {item.children && !collapsed && <button type="button" aria-label={item.label + '子导航'} aria-expanded={show}
+            {submenu && !collapsed && <button type="button" aria-label={item.label + '子导航'} aria-expanded={show}
               onClick={() => setExpanded(show ? null : item.label)}><ChevronDown size={15}/></button>}
             </div>
-            {show && item.children && children(item.children)}
+            {show && submenu && children(submenu)}
           </div>;
         })}
         <button className="mn-nav-item mn-admin" aria-expanded={admin && !collapsed} title="管理" onClick={() => {
@@ -106,7 +110,7 @@ function MeetingLayout() {
         {narrow && <button title="打开导航" aria-controls="meeting-navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={19} /></button>}
         <span>{title}</span>
         {pathname === '/meeting/today' && <LibraryScopeShortcut />}
-        {((axis && narrow) || pathname === '/meeting/scopes' || (pathname === '/meeting/generation-center' && tab === 'versions')) && <ScopePill />}
+        {((axis && narrow) || (pathname === '/meeting/generation-center' && tab === 'versions')) && <ScopePill />}
         {narrow && ['/meeting/library','/meeting/today'].includes(pathname) && <Link to="/meeting/new" className="mn-create"><Plus size={15} />新建</Link>}
       </header>}
       <div className="mn-outlet"><Outlet /></div>

@@ -1,14 +1,15 @@
-// AxisProjects.tsx — 项目轴的四个细分维度
+// AxisProjects.tsx — 项目轴
 // 原型来源：/tmp/mn-proto/dimensions-projects.jsx DimensionProjects
-// 决策溯源链 · 假设清单 · 未解问题 · 风险热度
+// 决策溯源 · 未决问题 · 风险跟进 · 责任盘点 · 对外影响
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { knowledgeMatrixLink, meetingDetailLink } from '../../shared/appLinks';
+import { axisKnowledgeLink, knowledgeMatrixLink, meetingDetailLink } from '../../shared/appLinks';
 import { Avatar, Chip, MonoMeta, Icon, MockBadge, SectionLabel } from './_atoms';
 import { DimShell, CalloutCard, RegenerateOverlay, useAxisTab, AxisLoadingSkeleton } from './_axisShared';
+import { PROJECTS_TABS } from '../../apps/meeting/axisTabs';
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
 import { P, pickPerson } from './_fixtures';
 import { meetingNotesApi } from '../../api/meetingNotes';
@@ -17,9 +18,6 @@ import { useForceMock } from './_mockToggle';
 import client from '../../api/client';
 import { useMeetingScope } from './_scopeContext';
 import { useIsMobile } from '../../shared/useIsMobile';
-import {
-  ASSUMPTIONS_INTRO,
-} from '../../i18n/commentary';
 import { DecisionTree } from './LongitudinalView';
 
 // ── Mock data ───────────────────────────────────────────────────────────────
@@ -48,27 +46,6 @@ const DECISION_CHAIN = [
     who: 'p2', basedOn: '推理层 7 家客户报价曲线 + 毛利结构', confidence: 0.74, superseded: false },
   { id: 'D-07', at: 'M-2026-04-11', title: '单笔上限定为 6,000 万（非 8,000 万）',
     who: 'p1', basedOn: 'LP 反馈 + 集中度自查', confidence: 0.78, superseded: false, current: true },
-];
-
-const ASSUMPTIONS = [
-  { id: 'AS-01', text: '推理层毛利在 2027 之前保持 > 45%',
-    underpins: ['D-06', 'D-07'], introducedAt: 'M-2026-02-08', by: 'p2',
-    evidenceGrade: 'B', verificationState: '测试中', verifier: 'p4', verifyDue: '2026-04-25', confidence: 0.62 },
-  { id: 'AS-02', text: 'H-chip 配额不会在 Q3 再次收紧',
-    underpins: ['D-04', 'D-06'], introducedAt: 'M-2026-02-08', by: 'p2',
-    evidenceGrade: 'C', verificationState: '未验证', verifier: '—', verifyDue: '—', confidence: 0.48 },
-  { id: 'AS-03', text: 'Subadvisor 结构每月可稳定产生 3-5 个 warm intro',
-    underpins: ['D-05'], introducedAt: 'M-2026-03-14', by: 'p6',
-    evidenceGrade: 'A', verificationState: '已验证', verifier: 'p6', verifyDue: '2026-03-28', confidence: 0.85 },
-  { id: 'AS-04', text: 'LP 对 6,000 万单笔上限不会显著反弹',
-    underpins: ['D-07'], introducedAt: 'M-2026-04-11', by: 'p1',
-    evidenceGrade: 'D', verificationState: '未验证 · 高风险', verifier: 'p1', verifyDue: '2026-04-18', confidence: 0.55 },
-  { id: 'AS-05', text: '推理层头部 3 家在 2026 内不会合并',
-    underpins: ['D-06'], introducedAt: 'M-2026-03-22', by: 'p3',
-    evidenceGrade: 'C', verificationState: '观察中', verifier: 'p3', verifyDue: '持续', confidence: 0.50 },
-  { id: 'AS-06', text: '同类样本历史毛利中位数可作为基准',
-    underpins: ['D-06', 'D-07'], introducedAt: 'M-2026-04-11', by: 'p4',
-    evidenceGrade: 'B', verificationState: '已验证', verifier: 'p4', verifyDue: '2026-04-18', confidence: 0.72 },
 ];
 
 const OPEN_QUESTIONS = [
@@ -105,21 +82,6 @@ const RISKS = [
 ];
 
 // ── Style lookups ───────────────────────────────────────────────────────────
-
-const EVIDENCE_TONE: Record<string, { bg: string; fg: string; label: string }> = {
-  'A': { bg: 'oklch(0.93 0.06 140)', fg: 'oklch(0.35 0.12 140)', label: '硬数据' },
-  'B': { bg: 'var(--teal-soft)',     fg: 'oklch(0.3 0.08 200)',   label: '类比 / 案例' },
-  'C': { bg: 'var(--amber-soft)',    fg: 'oklch(0.38 0.09 75)',   label: '直觉 / 口述' },
-  'D': { bg: 'var(--accent-soft)',   fg: 'oklch(0.32 0.1 40)',    label: '道听途说' },
-};
-
-const VERIFY_TONE: Record<string, { bg: string; fg: string }> = {
-  '已验证':           { bg: 'oklch(0.93 0.06 140)', fg: 'oklch(0.35 0.12 140)' },
-  '测试中':           { bg: 'var(--teal-soft)',     fg: 'oklch(0.3 0.08 200)' },
-  '观察中':           { bg: 'var(--paper-3)',       fg: 'var(--ink-3)' },
-  '未验证':           { bg: 'var(--amber-soft)',    fg: 'oklch(0.38 0.09 75)' },
-  '未验证 · 高风险':  { bg: 'var(--accent-soft)',   fg: 'oklch(0.32 0.1 40)' },
-};
 
 const QCATEGORY: Record<string, { label: string; tone: 'accent' | 'teal' | 'amber' | 'ghost' }> = {
   strategic:   { label: '战略', tone: 'accent' },
@@ -346,155 +308,6 @@ function DecisionTreeSection({ scopeId }: { scopeId: string }) {
   return (
     <div style={{ marginTop: 28, paddingTop: 18, borderTop: '1px solid var(--line-2)' }}>
       <DecisionTree scopeId={scopeId} embedded />
-    </div>
-  );
-}
-
-type AssumptionRow = typeof ASSUMPTIONS[number];
-
-function AssumptionLedger({ scopeId }: { scopeId: string }) {
-  const forceMock = useForceMock();
-  const isMobile = useIsMobile();
-  const [rows, setRows] = useState<AssumptionRow[]>([]);
-  const [isMock, setIsMock] = useState(() => forceMock);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(() => !forceMock);
-  useEffect(() => {
-    if (forceMock) { setRows(ASSUMPTIONS); setIsMock(true); setLoading(false); return; }
-    if (!UUID_RE.test(scopeId)) { setRows([]); setIsMock(false); setLoading(false); return; }
-    setLoading(true); setIsMock(false);
-    let cancelled = false;
-    meetingNotesApi.listScopeAssumptions(scopeId)
-      .then((r) => {
-        if (cancelled) return;
-        const items = r?.items ?? [];
-        const stateLabel: Record<string, string> = {
-          'unverified': '未验证',
-          'verifying': '验证中',
-          'confirmed': '已验证',
-          'falsified': '已证伪',
-        };
-        const mapped: AssumptionRow[] = items.map((a) => {
-          const verifierKey = pickPerson(a.verifier_person_id, a.verifier_name);
-          return {
-            id: a.id.slice(0, 8).toUpperCase(),
-            text: a.text,
-            underpins: a.underpins_decision_ids?.map((u) => u.slice(0, 6)) ?? [],
-            introducedAt: a.meeting_id ?? '',
-            by: '',
-            evidenceGrade: a.evidence_grade,
-            verificationState: stateLabel[a.verification_state] ?? a.verification_state,
-            verifier: a.verifier_person_id || a.verifier_name ? verifierKey : '—',
-            verifyDue: a.due_at ? a.due_at.slice(0, 10) : '—',
-            confidence: a.confidence == null ? null : Number(a.confidence),
-          };
-        });
-        setRows(mapped); setIsMock(false); setLoading(false);
-      })
-      .catch(() => { if (!cancelled) { setFailed(true); setLoading(false); } });
-    return () => { cancelled = true; };
-  }, [scopeId, forceMock]);
-
-  // 质量v2 Phase 5 · 高危假设派生：未验证 + 证据弱（C/D），按 confidence DESC 取 top 3。
-  // isMock=true（forceMock 或非 UUID scope 回退到 ASSUMPTIONS）时给 [], 保留下面 callout 的
-  // hardcoded fallback 文案，避免 demo 数据上跑 dynamic 让人看不懂"AS-04 / AS-02"那段叙事。
-  const highRisk = isMock
-    ? []
-    : rows
-        .filter((r) => typeof r.verificationState === 'string' && r.verificationState.startsWith('未验证'))
-        .filter((r) => r.evidenceGrade === 'C' || r.evidenceGrade === 'D')
-        .sort((a, b) => Number(b.confidence ?? 0) - Number(a.confidence ?? 0));
-
-  // 质量v2 Phase 6 · 证据分布派生：按 evidenceGrade 计数，给 callout 提供真实分布
-  const evidenceDist = isMock
-    ? null
-    : rows.reduce<Record<'A' | 'B' | 'C' | 'D', number>>(
-        (acc, r) => {
-          const g = r.evidenceGrade as 'A' | 'B' | 'C' | 'D';
-          if (g === 'A' || g === 'B' || g === 'C' || g === 'D') acc[g] = (acc[g] ?? 0) + 1;
-          return acc;
-        },
-        { A: 0, B: 0, C: 0, D: 0 },
-      );
-
-  if (failed) return <p role="alert" style={{ padding: 24 }}>假设读取失败。</p>;
-  if (loading) return <AxisLoadingSkeleton rows={6} />;
-  if (!rows.length) return <p role="status" style={{ padding: 24 }}>暂无假设记录。</p>;
-
-  return (
-    <div style={{ padding: isMobile ? '14px 14px 24px' : '22px 32px 36px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.005em' }}>
-          假设清单
-        </h3>
-        {isMock && <MockBadge />}
-      </div>
-      <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 20, maxWidth: 700 }}>
-        {ASSUMPTIONS_INTRO}
-      </div>
-
-      <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-       <div style={{ minWidth: 850 }}>
-      <div style={{
-        display: 'grid', gridTemplateColumns: '80px minmax(280px,1fr) 110px 140px 140px 80px',
-        padding: '10px 14px', fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-4)',
-        letterSpacing: 0.3, textTransform: 'uppercase', borderBottom: '1px solid var(--line-2)',
-      }}>
-        <span>ID</span><span>假设</span><span>证据级</span><span>验证状态</span>
-        <span>验证人 / 截止</span><span style={{ textAlign: 'right' }}>置信</span>
-      </div>
-      {rows.map((a, i) => {
-        const e = EVIDENCE_TONE[a.evidenceGrade] ?? { bg: 'var(--paper-2)', fg: 'var(--ink-3)', label: '未评级' };
-        const v = VERIFY_TONE[a.verificationState] ?? { bg: 'var(--paper-3)', fg: 'var(--ink-3)' };
-        const verifier = a.verifier === '—' ? null : (isMock ? P : sourceParticipant)(a.verifier);
-        return (
-          <div key={a.id} style={{
-            display: 'grid', gridTemplateColumns: '80px minmax(280px,1fr) 110px 140px 140px 80px',
-            alignItems: 'center', gap: 10, padding: '14px 14px',
-            borderBottom: '1px solid var(--line-2)', background: i % 2 === 0 ? 'var(--paper-2)' : 'var(--paper)',
-          }}>
-            <MonoMeta>{a.id}</MonoMeta>
-            <div>
-              <div style={{ fontSize: 13.5, fontFamily: 'var(--serif)', lineHeight: 1.5 }}>{a.text}</div>
-              <div style={{ fontSize: 10.5, color: 'var(--ink-3)', marginTop: 5, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {a.underpins.length > 0 && <span>支撑决策</span>}
-                {a.underpins.map(u => <span key={u} style={{ fontFamily: 'var(--mono)', color: 'var(--ink-2)' }}>{u}</span>)}
-                {isMock ? a.introducedAt : a.introducedAt && <Link to={meetingDetailLink(a.introducedAt)} style={{ color: 'var(--teal)' }}>来源会议</Link>}
-              </div>
-            </div>
-            <div>
-              <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 3, fontWeight: 600, background: e.bg, color: e.fg }}>
-                {a.evidenceGrade} · {e.label}
-              </span>
-            </div>
-            <div>
-              <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 3, fontWeight: 500, background: v.bg, color: v.fg }}>
-                {a.verificationState}
-              </span>
-            </div>
-            <div style={{ fontSize: 11.5 }}>
-              {verifier ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Avatar p={verifier} size={18} radius={4} />
-                  <span>{verifier.name}</span>
-                </div>
-              ) : <span style={{ color: 'var(--ink-4)' }}>未分派</span>}
-              <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)', marginTop: 3 }}>{a.verifyDue}</div>
-            </div>
-            <div style={{
-              textAlign: 'right', fontFamily: 'var(--serif)', fontSize: 18, fontWeight: 600,
-              color: a.confidence < 0.6 ? 'var(--accent)' : 'var(--ink)', letterSpacing: '-0.01em',
-            }}>{a.confidence?.toFixed(2) ?? '—'}</div>
-          </div>
-        );
-      })}
-       </div>
-      </div>
-
-      {evidenceDist && <div style={{ marginTop: 20, fontSize: 13, color: 'var(--ink-2)' }}>
-        证据分布 · {Object.entries(evidenceDist).map(([key, count]) => key + ' 级 ' + count).join(' · ')}
-        <p>其中 {highRisk.length} 条假设未验证且证据为 C 或 D 级。</p>
-      </div>}
     </div>
   );
 }
@@ -797,27 +610,18 @@ export function AxisProjects() {
 
   const scopeId = scope.effectiveScopeId;
 
-  const tabs = [
-    { id: 'provenance',     label: '决策溯源',     sub: '链 + 树 · 决策如何一步步走到这里', icon: 'git' as const },
-    { id: 'assumptions',    label: '假设清单',     sub: '每个决策背后的未验证假设',   icon: 'layers' as const },
-    { id: 'questions',      label: '未决问题',     sub: '跨会议追踪',                 icon: 'search' as const },
-    { id: 'risks',          label: '风险跟进',   sub: '按热度查看风险与跟进行动',         icon: 'bolt' as const },
-    // R4 · 跨模块下沉
-    { id: 'responsibility', label: '责任盘点',     sub: '承诺 × 清晰度 × 兑现率',     icon: 'check' as const },
-    { id: 'stakeholders',   label: '对外影响',     sub: '查看利益相关方的影响力', icon: 'target' as const },
-  ];
-  const [tab, setTab] = useAxisTab(tabs);
+  const [tab, setTab] = useAxisTab(PROJECTS_TABS);
   return (
     <>
-      <DimShell axis="项目" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={forceMock}>
+      <DimShell axis="项目" tabs={PROJECTS_TABS} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={forceMock}>
         {forceMock && <ProjectBanner />}
         {scope.kindId === 'project' && UUID_RE.test(scopeId) && (
-          <div style={{ padding: '8px 28px 0', fontSize: 12 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, padding: '8px 28px 0', fontSize: 12 }}>
+            {tab === 'provenance' && <Link to={axisKnowledgeLink('assumptions', scopeId)} style={{ color: 'var(--teal)' }}>查看此项目的假设 →</Link>}
             <Link to={knowledgeMatrixLink({ projectScopeId: scopeId })} style={{ color: 'var(--teal)' }}>查看此项目的能力矩阵 →</Link>
           </div>
         )}
         {tab === 'provenance'     && <ProvenanceChain scopeId={scopeId} />}
-        {tab === 'assumptions'    && <AssumptionLedger scopeId={scopeId} />}
         {tab === 'questions'      && <OpenQuestions scopeId={scopeId} />}
         {tab === 'risks'          && <RiskHeat scopeId={scopeId} />}
         {/* R4 · 2 个新 tab */}

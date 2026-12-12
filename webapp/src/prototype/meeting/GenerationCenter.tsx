@@ -17,7 +17,7 @@ import { useMeetingScope } from './_scopeContext';
 // R3-A · 改动五：AXIS_SUB 改为从 shared/axisRegistry 共享，避免与 NewMeeting / Panorama 双写
 import { AXIS_SUB } from '../../shared/axisRegistry';
 // R5 · 粒度 1：sub_dim → 主驱动 tab 反向表（panel 已建好，复用避免双写）
-import { SUB_AFFECTS, AXIS_SHORT_LABEL } from './AxisRegeneratePanel';
+import { analysisResultLink, SUB_AFFECTS, AXIS_SHORT_LABEL } from './AxisRegeneratePanel';
 
 const gateLabels = { title: '标题', participants: '参会人', topics: '议题脉络', tensions: '张力双方', beliefs: '信念演化' } as const;
 const gateStates = { passed: '通过', needs_review: '待复核', not_observed: '已查未见', insufficient_source: '原文不足', read_error: '核验失败', skipped: '已跳过' } as const;
@@ -684,10 +684,7 @@ function QueueView({ runId }: { runId: string | null }) {
                       if (primaryTab) {
                         const ax = primaryTab.axis;
                         if (ax === 'people' || ax === 'projects' || ax === 'knowledge') {
-                          // 通过 axisRegistry tab id 查 — primaryTab.tabLabel 是中文 label，需要 tab id
-                          // 简化：拼一个查询参数 tab=<tabLabel> 不够稳；这里用 axis 路由 + 让用户在 axis 页里
-                          // 自己点对应 tab。改进版可加 tab id 反向表，本次先到 axis 一级。
-                          href = '/meeting/axes/' + ax + '?scopeId=' + encodeURIComponent(r.scope === 'meeting' ? '' : r.scopeId ?? '');
+                          href = analysisResultLink(sdId, r.scope === 'meeting' ? null : r.scopeId);
                           hrefHint = `${AXIS_SHORT_LABEL[ax] ?? ax} · ${primaryTab.tabLabel}`;
                         } else if ((ax === 'a' || ax === 'b' || ax === 'c') && r.triggerMeetingId) {
                           href = `/meeting/${r.triggerMeetingId}/${ax}`;

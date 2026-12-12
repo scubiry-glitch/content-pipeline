@@ -1,19 +1,6 @@
 import { axisPeopleLink, axisProjectsLink, axisKnowledgeLink, scopeTopicsLink } from '../../shared/appLinks';
+import { PEOPLE_TABS, PROJECTS_TABS, KNOWLEDGE_TABS, EVOLUTION_TABS, type AxisTab } from './axisTabs';
 
-export const meetingLedger = [
-  { id: 'commitments', label: '承诺与兑现', icon: 'check' as const, sub: '按负责人查看承诺与进展', to: axisPeopleLink('commitments') },
-  { id: 'provenance', label: '决策溯源', icon: 'git' as const, sub: '查看决策依据与变化', to: axisProjectsLink('provenance') },
-  { id: 'assumptions', label: '假设清单', icon: 'layers' as const, sub: '查看决策背后的假设', to: axisProjectsLink('assumptions') },
-  { id: 'questions', label: '未决问题', icon: 'search' as const, sub: '追踪仍未解决的问题', to: axisProjectsLink('questions') },
-  { id: 'risks', label: '风险', icon: 'bolt' as const, sub: '查看风险与跟进行动', to: axisProjectsLink('risks') },
-];
-export const meetingAnalysis = [
-  { label: '议题脉络', to: scopeTopicsLink() },
-  { label: '人物', to: axisPeopleLink('trajectory') },
-  { label: '项目', to: axisProjectsLink('responsibility') },
-  { label: '判断', to: axisKnowledgeLink('cognition') },
-  { label: '跨会演变', to: '/meeting/longitudinal' },
-];
 export const meetingReview = [
   { label: '关系', to: '/meeting/review/relations' },
   { label: '实体合并', to: '/meeting/review/merges' },
@@ -21,31 +8,50 @@ export const meetingReview = [
   { label: '人物去重', to: '/meeting/review/people-dedupe' },
 ];
 export const meetingAdmin = [
+  { label: '生成中心', to: '/meeting/generation-center' },
   { label: '花名册', to: '/meeting/people-roster' },
   { label: '分组人物管理', to: axisPeopleLink('manage') },
-  { label: '生成中心', to: '/meeting/generation-center' },
   { label: '采集来源', to: '/meeting-note-sources' },
 ];
 
-export const meetingNav = [
-  { label: '今天', to: '/meeting/today' },
-  { label: '会议库', to: '/meeting/library' },
-  { label: '执行账本', to: meetingLedger[0].to, children: meetingLedger },
-  { label: '跨会分析', to: meetingAnalysis[0].to, children: meetingAnalysis },
-  { label: '待复核', to: meetingReview[0].to, children: meetingReview },
+export function evolutionLink(id: string) {
+  if (id === 'topics') return scopeTopicsLink();
+  return id === 'drift' ? '/meeting/longitudinal' : '/meeting/longitudinal?tab=' + id;
+}
+
+function axisSection(id: 'people' | 'projects' | 'knowledge' | 'evolution', label: string,
+  tabs: AxisTab[], link: (tab: string) => string) {
+  const children = tabs.filter(tab => tab.id !== 'manage').map(tab => ({ label: tab.label, to: link(tab.id) }));
+  return { id, label, to: children[0].to, children };
+}
+
+type NavItem = {
+  id: 'today' | 'library' | 'people' | 'projects' | 'knowledge' | 'evolution' | 'review';
+  label: string;
+  to: string;
+  children?: { label: string; to: string }[];
+};
+
+export const meetingNav: NavItem[] = [
+  { id: 'today', label: '今天', to: '/meeting/today' },
+  { id: 'library', label: '会议库', to: '/meeting/library' },
+  axisSection('people', '人物轴', PEOPLE_TABS, axisPeopleLink),
+  axisSection('projects', '项目轴', PROJECTS_TABS, axisProjectsLink),
+  axisSection('knowledge', '知识轴', KNOWLEDGE_TABS, axisKnowledgeLink),
+  axisSection('evolution', '跨会演变', EVOLUTION_TABS, evolutionLink),
+  { id: 'review', label: '待复核', to: meetingReview[0].to, children: meetingReview },
 ];
 
 export function meetingSection(path: string, search: string): string {
   const tab = new URLSearchParams(search).get('tab');
-  if (path === '/meeting/axes/people') {
-    if (tab === 'manage') return '管理';
-    return !tab || tab === 'commitments' ? '执行账本' : '跨会分析';
-  }
-  if (path === '/meeting/axes/projects') return tab === 'responsibility' || tab === 'stakeholders' ? '跨会分析' : '执行账本';
-  if (/^\/meeting\/(scopes|axes\/|longitudinal)/.test(path)) return '跨会分析';
+  if (path === '/meeting/axes/people' && tab === 'manage') return '管理';
+  if (path.startsWith('/meeting/people/')) return '人物轴';
+  if (path === '/meeting/axes/projects' && tab === 'assumptions') return '知识轴';
+  if (path.startsWith('/meeting/axes/meta')) return '跨会演变';
   if (path.startsWith('/meeting/review/')) return '待复核';
   if (path === '/meeting/new') return '新建会议';
-  return meetingNav.find(item => item.to === path)?.label ?? '管理';
+  return meetingNav.find(item => item.to.split('?')[0] === path
+    || item.children?.some(child => child.to.split('?')[0] === path))?.label ?? '管理';
 }
 
 export function meetingDestination(to: string, scopeId?: string) {

@@ -3,18 +3,36 @@ import { meetingNav, meetingSection, meetingDestination } from '../src/apps/meet
 import { knowledgeNav, knowledgeSection, knowledgeDestination } from '../src/apps/knowledge/navigation';
 
 it('常用入口按用户任务组织，设置和占位内容不抢占日常导航', () => {
-  expect(meetingNav.map(i => i.label)).toEqual(['今天', '会议库', '执行账本', '跨会分析', '待复核']);
+  expect(meetingNav.map(i => i.label)).toEqual(['今天', '会议库', '人物轴', '项目轴', '知识轴', '跨会演变', '待复核']);
   expect(knowledgeNav.map(i => i.label)).toEqual(['总览', '故事线', '文档', '图谱', '分析', '研究产品']);
 });
 it.each([
-  ['/meeting/axes/projects','?tab=questions','执行账本'],
-  ['/meeting/axes/projects','?tab=responsibility','跨会分析'],
+  ['/meeting/axes/projects','?tab=questions','项目轴'],
+  ['/meeting/axes/projects','?tab=responsibility','项目轴'],
   ['/meeting/axes/people','?tab=manage','管理'],
-  ['/meeting/axes/people','','执行账本'],
-  ['/meeting/axes/knowledge','?tab=consensus','跨会分析'],
+  ['/meeting/axes/people','','人物轴'],
+  ['/meeting/axes/knowledge','?tab=consensus','知识轴'],
+  ['/meeting/axes/knowledge','?tab=assumptions','知识轴'],
+  ['/meeting/axes/projects','?tab=assumptions','知识轴'],
+  ['/meeting/scopes','?tab=topics','跨会演变'],
+  ['/meeting/longitudinal','?tab=tree','跨会演变'],
+  ['/meeting/people/abcd','','人物轴'],
   ['/meeting/review/people-dedupe','','待复核'],
 ])('会议深链按任务高亮 %s %s', (path,q,label) => {
   expect(meetingSection(path, q)).toBe(label);
+});
+it('三轴以全库可读的内容为默认页，分组人物管理留在管理区', () => {
+  const axes = meetingNav.slice(2, 5);
+  expect(axes.map(item => item.to)).toEqual([
+    '/meeting/axes/people?tab=commitments',
+    '/meeting/axes/projects?tab=provenance',
+    '/meeting/axes/knowledge?tab=cognition',
+  ]);
+  const links = axes.flatMap(item => item.children ?? []);
+  expect(links.some(link => link.to.includes('tab=manage'))).toBe(false);
+  expect(links.filter(link => link.to.includes('tab=assumptions')).map(x => x.to))
+    .toEqual(['/meeting/axes/knowledge?tab=assumptions']);
+  expect(links.map(x => x.to)).toContain('/meeting/axes/projects?tab=responsibility');
 });
 it('作用域只在同类分析页面之间传递', () => {
   expect(meetingDestination('/meeting/axes/projects?tab=risks', 'scope-1')).toBe('/meeting/axes/projects?tab=risks&scopeId=scope-1');

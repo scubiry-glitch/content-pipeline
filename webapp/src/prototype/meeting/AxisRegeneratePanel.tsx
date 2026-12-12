@@ -7,6 +7,7 @@ import { useIsMobile } from '../../shared/useIsMobile';
 import { Icon, Chip, MonoMeta, SectionLabel } from './_atoms';
 import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
 import { useMeetingScope } from './_scopeContext';
+import { axisPeopleLink, axisProjectsLink, axisKnowledgeLink } from '../../shared/appLinks';
 import { AXIS_REGISTRY, ALL_AXES } from '../../shared/axisRegistry';
 
 // 生成模式的展示元信息（label / 简介），按 axis_recompute.modes 顺序渲染
@@ -157,14 +158,14 @@ export const SUB_AFFECTS: Record<string, AffectedTab[]> = {
   ],
   role_trajectory:     [{ axis: 'people', tabLabel: '角色画像演化' }],
   speech_quality:      [{ axis: 'people', tabLabel: '发言质量' }],
-  silence_signal:      [{ axis: 'people', tabLabel: '沉默信号 + RASIC' }],
+  silence_signal:      [{ axis: 'people', tabLabel: '沉默信号' }],
   // projects
   decision_provenance: [{ axis: 'projects', tabLabel: '决策溯源' }],
-  assumptions:         [{ axis: 'projects', tabLabel: '假设清单' }],
-  open_questions:      [{ axis: 'projects', tabLabel: '未解问题' }],
-  risk_heat:           [{ axis: 'projects', tabLabel: '风险与收益' }],
+  assumptions:         [{ axis: 'knowledge', tabLabel: '假设清单' }],
+  open_questions:      [{ axis: 'projects', tabLabel: '未决问题' }],
+  risk_heat:           [{ axis: 'projects', tabLabel: '风险跟进' }],
   // knowledge
-  reusable_judgments:  [{ axis: 'knowledge', tabLabel: '认知沉淀' }],
+  reusable_judgments:  [{ axis: 'knowledge', tabLabel: '判断与认知' }],
   mental_models:       [{ axis: 'knowledge', tabLabel: '心智模型 · 上半段' }],
   cognitive_biases:    [{ axis: 'people',    tabLabel: '盲区档案', note: '跨轴搬家' }],
   counterfactuals:     [{ axis: 'knowledge', tabLabel: '反事实 / 未走的路' }],
@@ -220,13 +221,13 @@ const TAB_TO_SUBS: Record<string, Record<string, TabPreset>> = {
   },
   projects: {
     provenance:     { axis: 'projects', subs: ['decision_provenance'] },
-    assumptions:    { axis: 'projects', subs: ['assumptions'] },
     questions:      { axis: 'projects', subs: ['open_questions'] },
     risks:          { axis: 'projects', subs: ['risk_heat'] },
     responsibility: { axis: 'people',   subs: ['commitments'] },         // 跨轴派生
     stakeholders:   { axis: 'projects', subs: [] },                      // 跨模块（CEO Situation）
   },
   knowledge: {
+    assumptions:     { axis: 'projects',  subs: ['assumptions'] },
     cognition:       { axis: 'knowledge', subs: ['reusable_judgments'] },
     mental_models:   { axis: 'knowledge', subs: ['mental_models', 'model_hitrate'] },  // 合并段
     evidence:        { axis: 'knowledge', subs: ['evidence_grading'] },
@@ -244,6 +245,15 @@ const TAB_TO_SUBS: Record<string, Record<string, TabPreset>> = {
     emotion:    { axis: 'people',   subs: ['affect_curve'] },
   },
 };
+
+// 用重算预选表反查结果页，入口名称变化不会影响原有任务。
+export function analysisResultLink(sub: string, scopeId?: string | null) {
+  const axis = SUB_AFFECTS[sub]?.[0]?.axis;
+  if (axis !== 'people' && axis !== 'projects' && axis !== 'knowledge') return null;
+  const tab = Object.keys(TAB_TO_SUBS[axis]).find(id => TAB_TO_SUBS[axis][id].subs.includes(sub));
+  const link = { people: axisPeopleLink, projects: axisProjectsLink, knowledge: axisKnowledgeLink }[axis];
+  return link(tab, scopeId);
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 

@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './layout-cadence.css';
-import { DIRECTORY_GROUPS, fmtCount, PORTAL_SHORTCUTS, portalLedger } from './portalShared';
+import { DIRECTORY_GROUPS, fmtCount, PORTAL_SHORTCUTS, portalCommitments } from './portalShared';
 import type { PortalLayoutProps } from './LayoutDossier';
 
 type CadenceAct = 'morning' | 'noon' | 'dusk';
@@ -77,19 +77,19 @@ export function LayoutCadence({
                 <button type="button" className="pk-btn-solid" onClick={() => navigate('/ceo/internal/ceo/compass')}>
                   进入 CEO 罗盘规划 →
                 </button>
-                <button type="button" className="pk-btn-line" onClick={() => navigate(portalLedger)}>
-                  核对承诺账本
+                <button type="button" className="pk-btn-line" onClick={() => navigate(portalCommitments())}>
+                  人物轴 · 全部承诺
                 </button>
               </div>
             </div>
 
             <div className="pk-stage-right">
-              <button type="button" className="pk-card" onClick={() => navigate(portalLedger)}>
-                <div className="pk-card-k">01 · 今日必盯承诺（跟得紧）</div>
+              <button type="button" className="pk-card" onClick={() => navigate(portalCommitments(dueThisWeek))}>
+                <div className="pk-card-k">01 · 承诺跟进</div>
                 <div className="pk-card-t">
                   {dueThisWeek > 0
-                    ? `${dueThisWeek} 项承诺本周到期，账本共 ${openCommitments} 条在途`
-                    : `账本共 ${fmtCount(briefing.commitmentsTotal)} 条承诺 · 无今日逾期告警`}
+                    ? `${dueThisWeek} 项承诺本周到期，共 ${openCommitments} 项待跟进`
+                    : `人物轴 · 全部承诺（${fmtCount(briefing.commitmentsTotal)} 项待跟进）`}
                 </div>
                 <div className="pk-card-s">查看负责人、截止时间和来源会议</div>
               </button>
@@ -217,7 +217,7 @@ export function LayoutCadence({
             <span>01 · MAIN</span>
             <span>KEY 1</span>
           </div>
-          <div className="pk-pillar-title">会议理解与账本</div>
+          <div className="pk-pillar-title">会议纪要与今日跟进</div>
           <div className="pk-pillar-sub">
             {fmtCount(briefing.meetingsTotal)} 档案 · {fmtCount(briefing.commitmentsTotal)} 承诺
           </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { commitmentOverdueDays, localDay, useLocalDay } from '../../apps/meeting/calendarDay';
 import { meetingV1Api } from '../../apps/meeting/v1Api';
 import { meetingDetailLink, relationReviewLink } from '../../shared/appLinks';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
@@ -25,7 +26,6 @@ interface Row {
   unowned?: boolean;
   proposer_name?: string;
   due_at?: string;
-  overdue_days?: number;
   grade?: string;
   needs_review?: boolean;
   superseded_by?: string;
@@ -45,13 +45,15 @@ const statusLabels: Record<string, string> = {
   confirmed: '已证实', falsified: '已证伪', unverified: '待验证', invalidated: '已失效',
   low: '低风险', medium: '中风险', high: '高风险', critical: '严重风险',
 };
-function describe(row: Row, kind: Kind) {
+function describe(row: Row, kind: Kind, today: string) {
+  const due = row.due_at ? localDay(row.due_at) : '';
+  const lateDays = kind === 'commitments' ? commitmentOverdueDays(row.state, due, today) : 0;
   const state = row.status || row.state || row.severity;
   return [
     row.unowned ? '负责人待确认' : row.owner_name || row.proposer_name,
     state && statusLabels[state],
-    row.due_at && '截止 ' + row.due_at.slice(0, 10),
-    row.overdue_days != null && row.overdue_days > 0 && '逾期 ' + row.overdue_days + ' 天',
+    due && '截止 ' + due,
+    lateDays > 0 && '逾期 ' + lateDays + ' 天',
     row.needs_review && '待复核',
     row.superseded_by ? '已替代' : row.is_current && '当前决策',
     row.grade && '证据 ' + row.grade,
@@ -82,10 +84,11 @@ export function WorkspaceLedger({ kind }: { kind: Kind }) {
     return () => { active = false; };
   }, [kind, revision]);
 
+  const today = localDay(useLocalDay());
   const label = names[kind];
   const q = query.trim().toLowerCase();
   const rows = (data?.items ?? []).filter(row => !q ||
-    [row.title, row.text, describe(row, kind)].join(' ').toLowerCase().includes(q));
+    [row.title, row.text, describe(row, kind, today)].join(' ').toLowerCase().includes(q));
   return (
     <section aria-label={'全库' + label} style={{ maxWidth: 1040, margin: '0 auto', padding: '22px clamp(14px, 3vw, 32px) 40px' }}>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
@@ -107,7 +110,7 @@ export function WorkspaceLedger({ kind }: { kind: Kind }) {
         </p>}
       {rows.slice(0, visible).map(row => {
         const meeting = row.meeting_id || row.last_meeting || row.first_meeting || row.abstracted_from_meeting_id;
-        const note = describe(row, kind);
+        const note = describe(row, kind, today);
         return <article key={row.id} style={{ display: 'flex', gap: 12, padding: '15px 0', alignItems: 'center', borderTop: '1px solid var(--line-2)' }}>
           <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontSize: 15, lineHeight: 1.6 }}>
             {row.title || row.text || '未命名' + label}

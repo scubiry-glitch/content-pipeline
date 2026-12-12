@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { meetingNotesApi, type MeetingTodayStats } from '../../../api/meetingNotes';
+import { meetingNotesApi, type MeetingTodayBucket, type MeetingTodayItem, type MeetingTodayStats } from '../../../api/meetingNotes';
 
 type TodayStats = Required<MeetingTodayStats>;
 
@@ -44,12 +44,50 @@ export function useTodaySection<T>(load: () => Promise<T>) {
   return { ...state, retry: () => setAttempt(n => n + 1) };
 }
 
-export function useLocalDay() {
-  const [date, setDate] = useState(() => new Date());
+interface FollowUpListState {
+  items: MeetingTodayItem[];
+  total?: number;
+  refreshed?: boolean;
+  status: 'loading' | 'ready' | 'error';
+}
+
+// 详情按工作区、自然日和分类重新挂载。分页请求失败时保留前面的条目。
+export function useFollowUpList(bucket: MeetingTodayBucket) {
+  const [list, setList] = useState<FollowUpListState>({ items: [], status: 'loading' });
   useEffect(() => {
-    const tomorrow = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
-    const timer = setTimeout(() => setDate(new Date()), Math.max(1, tomorrow.getTime() - Date.now()));
-    return () => clearTimeout(timer);
-  }, [date]);
-  return date;
+    if (list.status !== 'loading') return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const offset = list.items.length;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    meetingNotesApi.getTodayFollowUps({ bucket, timeZone, offset, limit: 30 }, signal)
+      .then(({ items, total, meta }) => {
+        if (signal.aborted) return;
+        if (!Array.isArray(items) || !Number.isInteger(total) || total < 0 || meta?.display_state === 'degraded') {
+          throw new Error('跟进明细暂时无法加载');
+        }
+        const merged = list.items.concat(items);
+        const overlap = new Set(merged.map(item => item.id)).size !== merged.length;
+        // 两次请求之间若发生增删，旧偏移量可能跳过记录。按最新顺序从头获取。
+        if (offset && (list.total !== total || overlap || !items.length || merged.length > total)) {
+          setList({ items: [], status: 'loading', refreshed: true });
+          return;
+        }
+        if (overlap || merged.length > total || (total && !items.length)) throw new Error('跟进明细不完整');
+        setList({ items: merged, total, status: 'ready', refreshed: list.refreshed });
+      })
+      .catch(() => {
+        if (!signal.aborted) setList({ ...list, status: 'error' });
+      });
+    return () => controller.abort();
+  }, [bucket, list]);
+
+  const next = list.total != null && list.items.length < list.total ? list.items.length : null;
+  return {
+    ...list, next,
+    load: () => {
+      if (list.status === 'loading' || (list.status === 'ready' && next === null)) return;
+      setList({ ...list, status: 'loading', refreshed: list.refreshed && !list.items.length });
+    },
+  };
 }

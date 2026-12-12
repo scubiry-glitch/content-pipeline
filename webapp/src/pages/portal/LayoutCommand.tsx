@@ -11,7 +11,7 @@ import {
   fmtCount,
   isRoomDirty,
   PORTAL_SHORTCUTS,
-  portalLedger,
+  portalCommitments,
 } from './portalShared';
 import type { PortalLayoutProps } from './LayoutDossier';
 
@@ -74,9 +74,9 @@ export function LayoutCommand({
           <button
             type="button"
             className="pc-chip"
-            onClick={() => navigate(portalLedger)}
+            onClick={() => navigate(portalCommitments())}
           >
-            核对承诺账本 {dueThisWeek > 0 ? `(${dueThisWeek} 到期)` : ''}
+            人物轴 · 全部承诺
           </button>
           <button
             type="button"
@@ -107,7 +107,7 @@ export function LayoutCommand({
         {/* 左 70% · 2×2 精密仪器盘（非模块卡片） */}
         <section className="pc-instruments">
           {/* 仪器 1：承诺水位仪 */}
-          <article className="pc-gauge" onClick={() => navigate(portalLedger)}>
+          <article className="pc-gauge" onClick={() => navigate(portalCommitments(dueThisWeek))}>
             <div className="pc-g-head">
               <span>01 · COMMITMENT WATERLINE</span>
               <span className={dueThisWeek > 0 ? 'pc-status-alert' : 'pc-status-ok'}>
@@ -126,7 +126,7 @@ export function LayoutCommand({
               <span className="pc-mono">{duePct}%</span>
             </div>
             <div className="pc-g-sub">
-              只把高风险与临期承诺推送到前排，点击进入项目轴逐项推进终态。
+              {dueThisWeek > 0 ? '查看本周到期承诺的负责人、截止时间和来源会议。' : '进入人物轴查看全部承诺。'}
             </div>
           </article>
 
@@ -223,7 +223,7 @@ export function LayoutCommand({
 
           <button type="button" className="pc-elev is-primary" onClick={() => navigate('/meeting/today')}>
             <div>
-              <div className="pc-elev-t">会议理解与执行账本</div>
+              <div className="pc-elev-t">会议纪要与今日跟进</div>
               <div className="pc-elev-s">记得住 · 跟得紧</div>
             </div>
             <span className="pc-key">1</span>

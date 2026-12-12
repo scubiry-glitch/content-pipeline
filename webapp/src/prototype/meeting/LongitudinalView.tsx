@@ -1,8 +1,8 @@
 // LongitudinalView — 纵向视图 · 跨会议
 // 原型来源：/tmp/mn-proto/longitudinal.jsx
 
-import { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useState, useEffect } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Avatar, Chip, MonoMeta, MockBadge } from './_atoms';
 import { DimShell, CalloutCard } from './_axisShared';
 import { P } from './_fixtures';
@@ -10,6 +10,11 @@ import { sourceParticipant } from './_participantRefs';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useMeetingScope } from './_scopeContext';
 import { useForceMock } from './_mockToggle';
+
+import { EVOLUTION_TABS } from '../../apps/meeting/axisTabs';
+
+const TopicBriefsView = lazy(() => import('../../apps/meeting/topics/TopicBriefsView')
+  .then(m => ({ default: m.TopicBriefsView })));
 
 // ── Mock data ────────────────────────────────────────────────────────────────
 
@@ -435,21 +440,19 @@ function ModelHitrate({ scopeId }: { scopeId: string }) {
 }
 
 export function LongitudinalView() {
-  const [params, setParams] = useSearchParams();
-  const scope = useMeetingScope();
-  const scopeId = scope.effectiveScopeId;
+  const [params] = useSearchParams();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const scopeId = useMeetingScope().effectiveScopeId;
   const forceMock = useForceMock();
-  const tabs = [
-    { id: 'drift', label: '信念漂移', sub: '同一人在同一议题上的判断变化', icon: 'arrow' as const },
-    { id: 'tree', label: '决策树', sub: '跨会议的决策变化', icon: 'git' as const },
-    { id: 'hitrate', label: '心智模型命中率', sub: '模型的激活与命中记录', icon: 'target' as const },
-  ];
-  const tab = tabs.find(item => item.id === params.get('tab'))?.id || 'drift';
+  const tabs = EVOLUTION_TABS;
+  const tab = pathname === '/meeting/scopes' ? 'topics'
+    : tabs.find(item => item.id === params.get('tab'))?.id ?? tabs[0].id;
   function setTab(next: string) {
     const updated = new URLSearchParams(params);
     updated.delete('from');
     updated.set('tab', next);
-    setParams(updated);
+    navigate({ pathname: next === 'topics' ? '/meeting/scopes' : '/meeting/longitudinal', search: updated.toString() });
   }
   return (
     <DimShell axis="纵向视图 · 跨会议" tabs={tabs} tab={tab} setTab={setTab} mock={forceMock}>
@@ -457,6 +460,13 @@ export function LongitudinalView() {
         <p role="status" style={{ padding: '12px 20px', fontSize: 14, lineHeight: 1.6 }}>
           暂无跨会议的质量汇总。要核对单场会议，请打开该会议的「核」页查看质量。
         </p>}
+      {tab === 'topics' && scopeId && (
+        <section style={{ maxWidth: 1040, margin: '0 auto', padding: 'clamp(16px, 3vw, 36px)' }}>
+          <Suspense fallback={<p role="status">正在读取议题…</p>}>
+            <TopicBriefsView targetKind="scope" targetId={scopeId} />
+          </Suspense>
+        </section>
+      )}
       {tab === 'drift' && <BeliefDrift scopeId={scopeId} />}
       {tab === 'tree' && <DecisionTree scopeId={scopeId} />}
       {tab === 'hitrate' && <ModelHitrate scopeId={scopeId} />}

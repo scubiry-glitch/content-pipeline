@@ -7,10 +7,10 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, RotateCw } from 'lucide-react';
 import { Icon, MonoMeta, SectionLabel, MockBadge } from './_atoms';
-import type { IconName } from './_atoms';
+import { axisKnowledgeLink } from '../../shared/appLinks';
 import { useMeetingScope } from './_scopeContext';
 import { ScopePill, ScopeSelection } from './AxisScopeControls';
-import { meetingLedger, meetingDestination } from '../../apps/meeting/navigation';
+import type { AxisTab } from '../../apps/meeting/axisTabs';
 import { ledgerFor, WorkspaceLedger } from './WorkspaceLedger';
 export { ScopePill };
 import { AxisVersionPanel } from './AxisVersionPanel';
@@ -21,14 +21,7 @@ import { AxisSourceIndicator } from '../../apps/meeting/review/AxisSourceIndicat
 
 export type AxisName = '人物' | '项目' | '知识' | '会议本身' | '纵向视图 · 跨会议';
 
-export interface TabDef {
-  id: string;
-  label: string;
-  sub: string;
-  icon: IconName;
-}
-
-export function useAxisTab(tabs: TabDef[]): [string, (next: string) => void] {
+export function useAxisTab(tabs: AxisTab[]): [string, (next: string) => void] {
   const [params, setParams] = useSearchParams();
   const current = tabs.find(tab => tab.id === params.get('tab')) ?? tabs[0];
   const select = (id: string) => {
@@ -63,7 +56,7 @@ const CROSSAXIS_RELATED: Record<string, { targetAxis: string; targetLabel: strin
   ],
   '知识': [
     { targetAxis: '人物', targetLabel: '人物轴 · 发言质量', detail: '引用率最高的 3 位的心智模型覆盖',     count: 3, to: '/meeting/axes/people' },
-    { targetAxis: '项目', targetLabel: '项目轴 · 假设清单', detail: 'J-01 判断关联 5 条未验证假设',        count: 5, to: '/meeting/axes/projects' },
+    { targetAxis: '知识', targetLabel: '知识轴 · 假设清单', detail: 'J-01 判断关联 5 条未验证假设',        count: 5, to: axisKnowledgeLink('assumptions') },
   ],
   '会议本身': [
     { targetAxis: '人物', targetLabel: '人物轴 · 沉默信号', detail: '低质量会议中的普遍沉默者',            count: 2, to: '/meeting/axes/people' },
@@ -127,7 +120,11 @@ function CrossAxisLink({ axis }: { axis: AxisName }) {
     promise
       .then((r) => {
         if (!active) return;
-        setApiItems(r.items ?? []);
+        // 线索里仍携带原项目轴地址。单场线索保留原会议落点，分组线索转到新页签。
+        setApiItems((r.items ?? []).map(item => item.anchor?.kind === 'assumptions'
+          ? { ...item, targetAxis: '知识', label: '知识轴 · 假设清单',
+              to: meetingId ? item.to : axisKnowledgeLink('assumptions') }
+          : item));
         setApiState((r.items?.length ?? 0) > 0 ? 'ok' : 'empty');
       })
       .catch(() => { if (active) setApiState('error'); });
@@ -394,10 +391,10 @@ const AXIS_BACKEND_ID: Record<AxisName, string> = {
 };
 
 export function DimShell({
-  axis, tabs: axisTabs, tab, setTab: selectAxis, children, onOpenRegenerate, mock, version, scopeLabel,
+  axis, tabs: axisTabs, tab, setTab, children, onOpenRegenerate, mock, version, scopeLabel,
 }: {
   axis: AxisName;
-  tabs: TabDef[];
+  tabs: AxisTab[];
   tab: string;
   setTab: (id: string) => void;
   children: ReactNode;
@@ -412,35 +409,29 @@ export function DimShell({
   const scope = useMeetingScope();
   const scoped = Boolean(scope.effectiveScopeId && !scope.unavailable);
   const ledger = ledgerFor(tab);
-  const navigate = useNavigate();
-  const inLedger = meetingLedger.some(item => item.id === tab);
   const management = tab === 'manage';
-  const tabs: TabDef[] = inLedger ? meetingLedger
-    : management ? axisTabs.filter(t => t.id === 'manage')
-    : axisTabs.filter(t => t.id !== 'manage' && !meetingLedger.some(item => item.id === t.id));
-  const setTab = (id: string) => {
-    const item = meetingLedger.find(entry => entry.id === id);
-    if (item) navigate(meetingDestination(item.to, scope.effectiveScopeId));
-    else selectAxis(id);
-  };
-  const title = inLedger ? '执行账本' : management ? '分组人物管理'
-    : axis === '纵向视图 · 跨会议' ? '跨会演变' : axis === '知识' ? '判断' : axis;
+  const tabs = axisTabs.filter(item => (item.id === 'manage') === management);
+  const title = management ? '分组人物管理' : axis === '纵向视图 · 跨会议' ? '跨会演变'
+    : axis === '会议本身' ? axis : axis + '轴';
+  // 假设从知识轴阅读，既有快照、版本与分析任务属于项目数据。
+  const dataAxis = tab === 'assumptions' ? '项目' : axis;
+  const source = tabs.find(item => item.id === tab)?.source;
 
   const showContent = scoped || mock || axis === '会议本身';
-  const showTools = scoped && axis !== '纵向视图 · 跨会议' && !mock;
+  const showTools = scoped && !management && axis !== '纵向视图 · 跨会议' && !mock;
   const content = showContent ? children
     : !ledger || scope.unavailable || scope.loading ? <ScopeSelection />
     : <WorkspaceLedger key={ledger} kind={ledger} />;
   const centerParams = new URLSearchParams({ tab: 'queue' });
-  if (axis !== '纵向视图 · 跨会议') centerParams.set('axis', AXIS_BACKEND_ID[axis]);
+  if (axis !== '纵向视图 · 跨会议') centerParams.set('axis', AXIS_BACKEND_ID[dataAxis]);
   if (scoped) centerParams.set('scopeId', scope.effectiveScopeId);
   const centerUrl = '/meeting/generation-center?' + centerParams;
   const regenerate = !mock && !management && !scope.loading && !scope.unavailable && !scope.failed && axis !== '纵向视图 · 跨会议'
     ? onOpenRegenerate : undefined;
   const tools = showTools && (
-    <Fragment key={scope.effectiveScopeId}>
-      <CrossAxisLink axis={axis} />
-      <RunBadge axis={axis} centerUrl={centerUrl} onRegenerate={regenerate} />
+    <Fragment key={scope.effectiveScopeId + dataAxis}>
+      <CrossAxisLink axis={dataAxis} />
+      <RunBadge axis={dataAxis} centerUrl={centerUrl} onRegenerate={regenerate} />
     </Fragment>
   );
   const isMobile = useIsMobile(767);
@@ -479,11 +470,12 @@ export function DimShell({
     </div>
   );
 
-  // tab refs（仅 mobile 用于 scrollIntoView 自动居中）
+  // 手机端切换后把当前页签滚动到可见位置。
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const tabStrip = tabs.length > 1 && (
-    <div style={{
-      width: 'max-content', display: 'flex', gap: 2, border: '1px solid var(--line)', borderRadius: 6, padding: 2,
+    <div className={isMobile ? undefined : 'mn-axis-tabs'} data-count={tabs.length} style={{
+      width: 'max-content', maxWidth: isMobile ? undefined : '100%', flexWrap: isMobile ? 'nowrap' : 'wrap',
+      display: isMobile ? 'flex' : undefined, gap: 2, border: '1px solid var(--line)', borderRadius: 6, padding: 2,
       flexShrink: 0,
       ...(isMobile ? {
         // mobile: 每个 tab snap 到中央，整条 strip 占满父滚动容器
@@ -501,7 +493,7 @@ export function DimShell({
             onClick={() => setTab(t.id)}
             title={t.sub}
             style={{
-              minHeight: isMobile ? 42 : 34, padding: isMobile ? '7px 12px' : '6px 13px',
+              minHeight: isMobile ? 42 : 34, padding: isMobile ? '7px 12px' : tabs.length > 6 ? '6px 10px' : '6px 13px',
               border: 0, borderRadius: 4, fontSize: 12.5,
               background: active ? 'var(--ink)' : 'transparent',
               color: active ? 'var(--paper)' : 'var(--ink-2)',
@@ -572,7 +564,7 @@ export function DimShell({
       width: '100%', maxWidth: '100vw', height: '100%', background: 'var(--paper)',
       display: 'grid',
       gridTemplateColumns: 'minmax(0, 1fr)',
-      gridTemplateRows: isMobile ? 'auto 1fr' : 'auto 1fr', color: 'var(--ink)',
+      gridTemplateRows: 'auto minmax(0, 1fr)', color: 'var(--ink)',
       fontFamily: 'var(--sans)', overflow: 'hidden',
     }}>
       {isMobile ? (
@@ -681,16 +673,13 @@ export function DimShell({
               {actions}
             </div>
           </div>
-          {/* Row 2: tab strip 整行 + 当前 sub label */}
-          <div style={{
-            display: 'flex', alignItems: 'center', gap: 14,
+          {tabStrip && <div className="mn-axis-row" style={{
+            display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px',
             padding: compact ? '0 16px 10px' : '0 28px 10px',
             minWidth: 0,
           }}>
-            <div style={{ minWidth: 0, overflowX: 'auto' }} className="mp-scroll-h">
-              {tabStrip}
-            </div>
-            {!compact && subLabel && (
+            {tabStrip}
+            {!compact && tabs.length <= 6 && subLabel && (
               <span style={{
                 fontSize: 12, color: 'var(--ink-3)',
                 fontFamily: 'var(--sans)',
@@ -701,11 +690,11 @@ export function DimShell({
               </span>
             )}
             {!compact && showTools && ledger && <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
-              <AxisSourceIndicator key={scope.effectiveScopeId + tab} axis={axis} tab={tab} />
+              <AxisSourceIndicator key={scope.effectiveScopeId + tab} kind={ledger} sourceRefs={source?.refs} />
             </div>}
-          </div>
+          </div>}
           {compact && showTools && <div className="mn-analysis-meta">
-            {ledger && <AxisSourceIndicator key={scope.effectiveScopeId + tab} axis={axis} tab={tab} />}
+            {ledger && <AxisSourceIndicator key={scope.effectiveScopeId + tab} kind={ledger} sourceRefs={source?.refs} />}
             {tools}
           </div>}
         </header>

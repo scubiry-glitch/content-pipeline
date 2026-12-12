@@ -111,3 +111,42 @@ it('最近会议要求会话工作区，空数据和数据库断连分别处理'
   expect((await app.inject('/today/recent')).json()).toMatchObject({ items: [], meta: { display_state: 'empty' } });
   expect((await app.inject('/today/recent')).json()).toMatchObject({ items: [], meta: { display_state: 'degraded' } });
 });
+
+it.each(['overdue', 'due', 'unresolved', 'judgments'])('跟进明细 %s 只读当前工作区，先筛选再按预览顺序分页', async bucket => {
+  const item = { id: 'a', text: '跟进事项', meetingId: 'm', owner: '小林', date: '2026-11-04T00:00:00Z' };
+  query.mockResolvedValue({ rows: [{ bucket, items: [item], total: 31, updated_at: '2026-12-01T08:30:00Z' }] });
+  const result = await app.inject('/today/follow-ups?bucket=' + bucket + '&timeZone=Australia%2FSydney&offset=30&limit=5');
+  expect(result.statusCode).toBe(200);
+  expect(result.headers['cache-control']).toBe('no-store');
+  expect(result.json()).toMatchObject({
+    items: [item], total: 31, meta: { display_state: 'ok', freshness: '2026-12-01T08:30:00.000Z' },
+  });
+  expect(query).toHaveBeenCalledOnce();
+  const [sql, params] = query.mock.calls[0];
+  expect(params).toEqual([workspace, 'Australia/Sydney', bucket, 30, 5]);
+  expect(sql.match(/workspace_id = \$1/g)).toHaveLength(3);
+  expect(sql.match(/node_status = 'active'/g)).toHaveLength(3);
+  expect(sql).toContain('WHERE bucket = $3');
+  expect(sql).toContain('ORDER BY row_number_in_bucket');
+});
+
+it('跟进明细限制分类和分页输入，拒绝缺少会话工作区的访问', async () => {
+  const path = '/today/follow-ups?bucket=due';
+  expect((await app.inject({ url: path, headers: { 'x-api-key': 'key' } })).statusCode).toBe(403);
+  for (const url of ['/today/follow-ups', '/today/follow-ups?bucket=otherCommitments',
+    ...['timeZone=Wrong', 'limit=0', 'offset=-1', 'limit=3.5', 'offset=1e2', 'limit=101', 'offset=',
+      'offset=999999999999999999999', 'bucket=overdue', 'workspaceId=other'].map(q => path + '&' + q)]) {
+    expect((await app.inject(url)).statusCode, url).toBe(400);
+  }
+  expect(query).not.toHaveBeenCalled();
+});
+
+it('默认读前三十项，翻到末页保留总数，区分空数据与降级', async () => {
+  const url = '/today/follow-ups?bucket=judgments&timeZone=UTC';
+  query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ total: 4, items: null }] })
+    .mockRejectedValueOnce(Object.assign(new Error('offline'), { code: '08006' }));
+  expect((await app.inject(url)).json()).toMatchObject({ items: [], total: 0, meta: { display_state: 'empty' } });
+  expect(query.mock.calls[0][1]).toEqual([workspace, 'UTC', 'judgments', 0, 30]);
+  expect((await app.inject(url + '&offset=30')).json()).toMatchObject({ items: [], total: 4 });
+  expect((await app.inject(url)).json()).toMatchObject({ items: [], meta: { display_state: 'degraded' } });
+});

@@ -49,12 +49,14 @@ export interface MeetingTodayItem {
   date: string;
 }
 
+export type MeetingTodayBucket = 'due' | 'overdue' | 'unresolved' | 'judgments';
+
 export interface MeetingTodayStats {
   meta: import('../shared/viewMeta').ViewMeta;
   commitments?: { total: number; dueThisWeek: number; overdue: number };
   openQuestions?: { total: number; longUnresolved: number };
   newJudgments?: { total: number };
-  previews?: Record<'due' | 'overdue' | 'unresolved' | 'judgments', MeetingTodayItem[]>;
+  previews?: Record<MeetingTodayBucket, MeetingTodayItem[]>;
 }
 
 const API_BASE = '/api/v1/meeting-notes';
@@ -222,6 +224,14 @@ export const meetingNotesApi = {
   /** 当前工作区的跟进统计与明细。自然周以用户所在时区为准。 */
   getTodayStats: (timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) =>
     jget<MeetingTodayStats>(`/today/stats?timeZone=${encodeURIComponent(timeZone)}`),
+
+  getTodayFollowUps: (params: { bucket: MeetingTodayBucket; timeZone: string; offset: number; limit: number }, signal?: AbortSignal) => {
+    const { bucket, timeZone, offset, limit } = params;
+    const query = new URLSearchParams({ bucket, timeZone, offset: String(offset), limit: String(limit) });
+    return jget<{
+      items: MeetingTodayItem[]; total: number; meta: import('../shared/viewMeta').ViewMeta;
+    }>(`/today/follow-ups?${query}`, signal);
+  },
 
   /** 当前工作区最近完成解析的五场会议，按完成时间倒序，补跑不重复。 */
   getRecentMeetings: () =>

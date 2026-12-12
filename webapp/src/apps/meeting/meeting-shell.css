@@ -11,7 +11,7 @@
 .mn-rail .mn-nav-item[aria-current] {background:var(--accent-soft);color:#823c21;font-weight:650}
 .mn-create {background:#a34c2c;color:white;font-size:14px;justify-content:center;font-weight:600;gap:6px}
 .mn-create:hover {background:#893d22;color:white}
-.mn-rail .mn-admin {margin-top:16px}
+.mn-rail :is([data-entry="people"],[data-entry="evolution"]) {margin-top:10px;padding-top:8px;border-top:1px solid var(--line-2)}
 .mn-admin svg:last-child:not(:first-child) {margin-left:auto}
 .mn-admin[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
 .mn-subnav {margin:6px 0 10px 20px;border-left:1px solid var(--line);padding-left:8px;display:grid}
@@ -46,3 +46,17 @@
 .mn-nav-row button:hover {background:var(--paper-2)}
 .mn-nav-row button[aria-expanded=true] svg {transform:rotate(180deg)}
 @media(max-width:767px) { .mn-nav-row button {flex-basis:44px;height:44px} }
+
+.mn-axis-row {container: axis-tabs / inline-size}
+.mn-axis-tabs {display:flex}
+@container axis-tabs (max-width: 866px) {
+  .mn-axis-tabs[data-count="9"] svg {display:none}
+}
+@container axis-tabs (max-width: 706px) {
+  .mn-axis-tabs[data-count="7"] svg {display:none}
+  .mn-axis-tabs[data-count="9"] {display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+  .mn-axis-tabs button {justify-content:center}
+}
+@container axis-tabs (max-width: 548px) {
+  .mn-axis-tabs[data-count="7"] {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+}

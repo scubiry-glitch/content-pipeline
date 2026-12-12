@@ -15,7 +15,7 @@ import {
   fmtCount,
   isRoomDirty,
   PORTAL_SHORTCUTS,
-  portalLedger,
+  portalCommitments,
 } from './portalShared';
 import type { PortalLayoutProps } from './LayoutDossier';
 
@@ -142,7 +142,7 @@ export function LayoutSpine({
           <div className="ps-col-head">
             <div>
               <span className="ps-col-idx is-hot">02</span>
-              <strong>活账本与跨会议因果 · 连得上 × 跟得紧</strong>
+              <strong>承诺跟进与跨会议关系</strong>
             </div>
             <span className="ps-col-badge">
               {slice === 'today' ? '高风险优先' : slice === 'week' ? '周度收口' : 'L2 演化网'}
@@ -165,36 +165,32 @@ export function LayoutSpine({
                 {!agenda && <div className="ps-node-s" role="status">{agendaError ? '本周安排暂时无法读取。' : '正在读取本周安排…'}</div>}
               </section>
             )}
-            {/* 承诺收口警报卡 */}
+            {/* 本周到期与承诺跟进 */}
             <div
               className={`ps-node ps-node-ledger ${focusTrack === 'commitments' ? 'is-lit-amber' : ''}`}
               role="button"
               tabIndex={0}
               onMouseEnter={() => setFocusTrack('commitments')}
-              onClick={() => navigate(portalLedger)}
-              onKeyDown={(e) => e.key === 'Enter' && navigate(portalLedger)}
+              onClick={() => navigate(portalCommitments(dueThisWeek))}
+              onKeyDown={(e) => e.key === 'Enter' && navigate(portalCommitments(dueThisWeek))}
             >
               <div className="ps-node-k">
-                <span className="ps-pill-amber">承诺账本水位</span>
+                <span className="ps-pill-amber">承诺跟进</span>
                 <span>
                   {dueThisWeek > 0 ? `本周到期 ${dueThisWeek} 条` : `共 ${fmtCount(briefing.commitmentsTotal)} 条在途`}
                 </span>
               </div>
               <div className="ps-node-t">
                 {dueThisWeek > 0
-                  ? `${dueThisWeek} 条承诺本周内必须收口，避免停留在默认跟踪态`
-                  : openCommitments > 0
-                    ? `共 ${openCommitments} 条承诺已纳入追踪，开放问题 ${fmtCount(briefing.openQuestionsTotal)} 条`
-                    : '查看执行账本中的承诺与到期时间'}
+                  ? '核对本周到期承诺的负责人和截止时间'
+                  : '按负责人查看承诺与兑现情况'}
               </div>
               <div className="ps-meter">
                 <div className="ps-meter-track">
                   <div className="ps-meter-amber" style={{ width: `${Math.max(dueRatio, dueThisWeek > 0 ? 18 : 6)}%` }} />
                 </div>
                 <span className="ps-meter-label">
-                  {briefing.longUnresolvedQuestions
-                    ? `其中 ${briefing.longUnresolvedQuestions} 个长期未决问题`
-                    : '点击进入项目轴核销状态'}
+                  {dueThisWeek > 0 ? '查看到期明细' : '人物轴 · 全部承诺'}
                 </span>
               </div>
             </div>

@@ -83,7 +83,8 @@ function ScopeDirectory({ demo, children }: { demo: boolean; children: ReactNode
   // 首次进入需要范围的页面才加载，已取得的目录在本工作区内随页面切换复用。
   const [params, setParams] = useSearchParams();
   const { pathname } = useLocation();
-  const scoped = /^\/meeting\/(axes\/|longitudinal|scopes|generation-center)/.test(pathname);
+  const library = pathname === '/meeting/library' && Boolean(params.get('scopeId'));
+  const scoped = library || /^\/meeting\/(axes\/|longitudinal|scopes|generation-center)/.test(pathname);
   const today = pathname === '/meeting/today';
   const source = useDirectorySource(!demo && scoped);
   const { data, loading, request, refresh } = source;
@@ -102,7 +103,8 @@ function ScopeDirectory({ demo, children }: { demo: boolean; children: ReactNode
     });
   }, [demo, data]);
   const requested = scoped ? params.get('scopeId') : null;
-  const group = kinds.find(g => g.instances.some(i => i.id === requested));
+  const group = kinds.find(g => (!library || g.id === (params.get('scopeKind') || 'project'))
+    && g.instances.some(i => i.id === requested));
   const instance = group?.instances.find(i => i.id === requested);
   const unavailable = Boolean(requested && !instance && !loading);
 

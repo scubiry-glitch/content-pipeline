@@ -1,6 +1,6 @@
 // 01 · 首席参谋案头（The Chief-of-Staff Desk）
 // 视觉语言：宣纸青黛 × 朱砂批注（精装内参感）
-// 空间布局：左 62% 今日决策简报（高风险承诺 / 跨会议关系 / 周规划） × 右 38% 主链路脊椎（会议→账本→规划 + 常驻底座 + 低调外延工坊）
+// 空间布局：左 62% 今日决策简报（高风险承诺 / 跨会议关系 / 周规划） × 右 38% 主链路脊椎（会议→跟进→规划 + 常驻底座 + 低调外延工坊）
 
 import { useNavigate } from 'react-router-dom';
 import './layout-dossier.css';
@@ -10,7 +10,7 @@ import {
   fmtCount,
   isRoomDirty,
   PORTAL_SHORTCUTS,
-  portalLedger,
+  portalCommitments,
 } from './portalShared';
 import type { PortalBriefingData } from './usePortalBriefing';
 
@@ -51,8 +51,8 @@ export function LayoutDossier({
 
   // 合成一句基于真实数据的参谋长态势头题（绝不编造）
   const headlineParts: string[] = [];
-  if (dueThisWeek > 0) headlineParts.push(`本周 ${dueThisWeek} 项承诺进入收口窗口`);
-  else if (openCommitments > 0) headlineParts.push(`账本中有 ${openCommitments} 条承诺持续跟踪`);
+  if (dueThisWeek > 0) headlineParts.push(`本周有 ${dueThisWeek} 项承诺到期`);
+  else if (openCommitments > 0) headlineParts.push(`有 ${openCommitments} 条承诺待跟进`);
   if (briefing.proposedRelations.length > 0) {
     headlineParts.push(`${briefing.proposedRelations.length} 条跨会议关系待人工复核`);
   } else if (dirtyCount > 0) {
@@ -120,23 +120,23 @@ export function LayoutDossier({
             </button>
           </div>
 
-          {/* 条目 1：承诺与风险账本 */}
-          <article className="pd-brief-item" onClick={() => navigate(portalLedger)}>
+          {/* 条目 1：本周到期与承诺跟进 */}
+          <article className="pd-brief-item" onClick={() => navigate(portalCommitments(dueThisWeek))}>
             <div className="pd-brief-meta">
               <span className={`pd-stamp ${dueThisWeek > 0 ? 'pd-stamp-red' : 'pd-stamp-ink'}`}>
-                {dueThisWeek > 0 ? '高风险 · 跟得紧' : '账本状态 · 跟得紧'}
+                {dueThisWeek > 0 ? '本周到期' : '承诺跟进'}
               </span>
-              <span className="pd-cite">进入项目与承诺轴 ↗</span>
+              <span className="pd-cite">{dueThisWeek > 0 ? '查看到期明细' : '人物轴 · 全部承诺'} ↗</span>
             </div>
             <h2 className="pd-brief-title">
               {dueThisWeek > 0
-                ? `${dueThisWeek} 项承诺本周到期（账本共 ${openCommitments} 条待跟踪）`
+                ? `${dueThisWeek} 项承诺本周到期`
                 : openCommitments > 0
-                  ? `账本现有 ${openCommitments} 条承诺处于跟踪中，可逐项推进至终态`
-                  : '尚无待跟进承诺——投入首场会议录音后自动提取承诺与责任人'}
+                  ? `${openCommitments} 项承诺待跟进`
+                  : briefing.commitmentsTotal == null ? '查看全部承诺' : '尚无待跟进的承诺'}
             </h2>
             <p className="pd-brief-sub">
-              承诺不再沉睡在零散纪要里：每条均绑定原话出处、负责人与截止窗口，只对到期或出现风险的条目发起提醒。
+              查看负责人、截止时间和来源会议。
             </p>
           </article>
 
@@ -271,21 +271,15 @@ export function LayoutDossier({
 
               <button
                 type="button"
-                className={`pd-room ${dueThisWeek > 0 ? 'pd-room-hot' : ''}`}
-                onClick={() => navigate(portalLedger)}
+                className="pd-room"
+                onClick={() => navigate(portalCommitments())}
               >
                 <div className="pd-room-main">
-                  <div className="pd-room-kicker">02 · 跟得紧 · LEDGER</div>
-                  <div className="pd-room-title">承诺、决策与假设账本</div>
-                  <div className="pd-room-sub">
-                    {dueThisWeek > 0
-                      ? `${dueThisWeek} 项本周到期 · ${openCommitments} 条在途`
-                      : `${fmtCount(briefing.commitmentsTotal)} 条承诺 · ${briefing.proposedRelations.length} 条待复核`}
-                  </div>
+                  <div className="pd-room-kicker">02 · 跟得紧 · FOLLOW-UP</div>
+                  <div className="pd-room-title">人物轴 · 全部承诺</div>
+                  <div className="pd-room-sub">按负责人查看承诺与兑现情况</div>
                 </div>
-                <span className={`pd-room-badge ${dueThisWeek > 0 ? 'is-alert' : ''}`}>
-                  {dueThisWeek > 0 ? `${dueThisWeek} DUE` : '账本'}
-                </span>
+                <span className="pd-room-badge">{fmtCount(briefing.commitmentsTotal)} 待跟进</span>
               </button>
 
               <button type="button" className="pd-room pd-room-ceo" onClick={() => navigate('/ceo/internal/ceo')}>

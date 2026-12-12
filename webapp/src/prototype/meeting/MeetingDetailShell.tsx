@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { NavLink, Outlet, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { Icon, MonoMeta, Chip } from './_atoms';
 import { knowledgeReturn } from '../../shared/knowledgeReturn';
+import { followUpReturn } from '../../apps/meeting/today/followUpLinks';
 import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
 import { useForceMock } from './_mockToggle';
 import { useIsMobile } from '../../shared/useIsMobile';
@@ -69,7 +70,7 @@ export function MeetingDetailShell() {
   const isMobile = useIsMobile();
 
   const [params] = useSearchParams();
-  const back = knowledgeReturn(params);
+  const back = knowledgeReturn(params) ?? followUpReturn(params);
   const [retry, setRetry] = useState(0);
   const returnTo = back ? '?' + new URLSearchParams({ returnTo: back.to }) : '';
 

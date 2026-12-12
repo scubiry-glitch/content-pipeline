@@ -1,7 +1,4 @@
-// AxisPeople.tsx — 人物轴的四个细分维度
-// 原型来源：/tmp/mn-proto/dimensions-people.jsx DimensionPeople
-// 承诺与兑现 · 角色画像演化 · 发言质量 · 沉默信号
-
+// 人物轴
 import { useState, useEffect, Fragment } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Avatar, Chip, MonoMeta, SectionLabel, MockBadge } from './_atoms';
@@ -9,6 +6,8 @@ import { DimShell, CalloutCard, StatCell, BigStat, RegenerateOverlay, useAxisTab
 import { BeliefDrift } from './LongitudinalView';
 import { ScopeMeeting } from './ScopedMeetings';
 import { meetingDetailLink } from '../../shared/appLinks';
+import { commitmentOverdueDays, localDay, useLocalDay } from '../../apps/meeting/calendarDay';
+import { PEOPLE_TABS } from '../../apps/meeting/axisTabs';
 import { AxisRegeneratePanel } from './AxisRegeneratePanel';
 import { PARTICIPANTS, P, MEETING, pickPerson } from './_fixtures';
 import { meetingNotesApi, type PersonMeeting } from '../../api/meetingNotes';
@@ -73,7 +72,7 @@ const stateStyle: Record<string, { bg: string; fg: string; bd: string; label: st
   'done':     { bg: 'oklch(0.93 0.06 140)', fg: 'oklch(0.35 0.12 140)', bd: 'oklch(0.85 0.08 140)', label: '已兑现' },
   'on-track': { bg: 'var(--teal-soft)',      fg: 'oklch(0.3 0.08 200)',   bd: 'oklch(0.85 0.05 200)', label: '进行中' },
   'at-risk':  { bg: 'var(--amber-soft)',     fg: 'oklch(0.38 0.09 75)',   bd: 'oklch(0.85 0.07 75)',  label: '有风险' },
-  'slipped':  { bg: 'var(--accent-soft)',    fg: 'oklch(0.32 0.1 40)',    bd: 'oklch(0.85 0.07 40)',  label: '已逾期' },
+  'slipped':  { bg: 'var(--accent-soft)',    fg: 'oklch(0.32 0.1 40)',    bd: 'oklch(0.85 0.07 40)',  label: '已延期' },
 };
 
 const ROLE_TONES: Record<string, { bg: string; fg: string }> = {
@@ -137,6 +136,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
   const forceMock = useForceMock();
   const isMobile = useIsMobile();
   const [items, setItems] = useState<CommitmentRow[]>([]);
+  const today = localDay(useLocalDay());
   const [personNames, setPersonNames] = useState<Record<string, string>>({});
   const [isMock, setIsMock] = useState(() => forceMock);
   const [failed, setFailed] = useState(false);
@@ -165,7 +165,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
             who: c.person_id,
             meeting: c.meeting_id,
             what: c.text,
-            due: c.due_at ? c.due_at.slice(0, 10) : '—',
+            due: c.due_at ? localDay(c.due_at) : '',
             state: stateMap[c.state] ?? 'unknown',
             progress: Math.min(1, Number(c.progress ?? 0) / 100),
           };
@@ -179,6 +179,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
   if (loading) return <AxisLoadingSkeleton rows={5} />;
   if (!items.length) return <p role="status" style={{ padding: 24 }}>暂无承诺记录。</p>;
 
+  const overdue = (item: CommitmentRow) => commitmentOverdueDays(item.state, item.due, today);
   const byPerson = isMock
     ? PARTICIPANTS.map(p => ({
         p,
@@ -202,7 +203,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, fontWeight: 600, margin: '0 0 4px', letterSpacing: '-0.005em' }}>
-            承诺账本
+            承诺与兑现
           </h3>
           {isMock && <MockBadge />}
         </div>
@@ -235,6 +236,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
               <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {items.map((c, i) => {
                   const s = stateStyle[c.state];
+                  const lateDays = overdue(c);
                   return (
                     <div key={c.id} style={{
                       display: 'grid',
@@ -251,7 +253,8 @@ function PCommitments({ scopeId }: { scopeId: string }) {
                         </div>
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-                        <div>{c.due === '—' ? '未定期限' : c.due}</div>
+                        <div>{c.due && c.due !== '—' ? c.due : '未定期限'}</div>
+                        {lateDays > 0 && <div style={{ color: 'var(--accent)' }}>{'逾期 ' + lateDays + ' 天'}</div>}
                         {!isMock && c.meeting && <Link style={{ color: 'var(--teal)' }} to={meetingDetailLink(c.meeting)}>来源会议</Link>}
                       </div>
                       <span style={{
@@ -273,7 +276,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
             <StatCell l="承诺" v={items.length} />
             <StatCell l="已兑现" v={items.filter(i => i.state === 'done').length} />
-            <StatCell l="已逾期" v={items.filter(i => i.state === 'slipped').length} />
+            <StatCell l="已逾期" v={items.filter(item => overdue(item) > 0).length} />
             <StatCell l="负责人待确认" v={items.filter(i => !i.who).length} />
           </div>
         </div>
@@ -845,23 +848,10 @@ export function AxisPeople() {
 
   const scopeId = scope.effectiveScopeId;
 
-  const tabs = [
-    { id: 'commitments', label: '承诺与兑现', sub: '按负责人查看承诺与进展', icon: 'check' as const },
-    { id: 'trajectory',  label: '角色画像演化', sub: '功能角色的漂移 · 提出者 / 质疑者 / 执行者', icon: 'git' as const },
-    { id: 'speech',      label: '发言质量',   sub: '信息熵 · 被追问率 · 引用率', icon: 'mic' as const },
-    { id: 'silence',     label: '沉默信号', sub: '按议题查看发言与反常沉默', icon: 'wand' as const },
-    // R4 · 跨模块下沉
-    { id: 'belief',      label: '信念轨迹', sub: '同一人在同一议题上的判断变化', icon: 'arrow' as const },
-    { id: 'formation',   label: '阵型',     sub: '不同成员在讨论中的立场', icon: 'layers' as const },
-    // R4 · 跨轴搬家：cognitive_biases 知识 → 人物
-    { id: 'blind_spots', label: '盲区档案', sub: '认知偏差 + 自认矛盾', icon: 'wand' as const },
-    // 保留：人物管理（R4 设计原则 #2）
-    { id: 'manage',      label: '人物管理',   sub: '维护姓名和历史别名', icon: 'users' as const },
-  ];
-  const [tab, setTab] = useAxisTab(tabs);
+  const [tab, setTab] = useAxisTab(PEOPLE_TABS);
   return (
     <>
-      <DimShell axis="人物" tabs={tabs} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={forceMock}>
+      <DimShell axis="人物" tabs={PEOPLE_TABS} tab={tab} setTab={setTab} onOpenRegenerate={() => setRegenOpen(true)} mock={forceMock}>
         {tab === 'commitments' && <PCommitments scopeId={scopeId} />}
         {tab === 'trajectory' && <PTrajectory scopeId={scopeId} />}
         {(tab === 'speech' || tab === 'silence') && (

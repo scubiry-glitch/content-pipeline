@@ -9,13 +9,10 @@
 
 import type { ReactNode } from 'react';
 
-// AxisProjects · 假设清单 (Assumptions ledger) ─────────────────────────────────
+// AxisKnowledge · 假设清单 (Assumptions ledger) ─────────────────────────────────
 
 /** 假设清单顶部说明 */
-export const ASSUMPTIONS_INTRO: ReactNode = (
-  <>把决议背后的 <b>未经验证的信念</b> 明摆出来，并给每一条安排一个 verifier 和 deadline。
-    这就是<i>"把会议室里的自信变成可验证的 bet"</i>。</>
-);
+export const ASSUMPTIONS_INTRO = '查看决策依赖的假设、现有证据，以及谁在何时负责验证。';
 
 /** 假设清单底部"机制价值"callout 正文 */
 export const ASSUMPTIONS_MECHANISM_VALUE: ReactNode = (

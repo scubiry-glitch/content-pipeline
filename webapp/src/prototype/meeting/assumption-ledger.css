@@ -1,0 +1,41 @@
+.mn-assumptions { container: assumptions / inline-size; border-top: 1px solid var(--line-2) }
+.mn-assumption-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px 108px 140px 56px;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 8px;
+  border-bottom: 1px solid var(--line-2);
+  overflow-wrap: anywhere;
+}
+.mn-assumption-head { color: var(--ink-3); font-size: 12px; padding-block: 10px }
+.mn-assumption-title { font: 500 15px/1.6 var(--serif) }
+.mn-assumption-title > div, .mn-assumption-owner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font: 12px/1.5 var(--sans);
+}
+.mn-assumption-title > div { margin-top: 5px; color: var(--ink-3) }
+.mn-assumption-title a { color: var(--teal) }
+.mn-assumption-owner small { flex-basis: 100%; color: var(--ink-3); font-size: 11px }
+.mn-assumption-tag {
+  justify-self: start;
+  font-size: 11.5px;
+  font-weight: 550;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: var(--paper-2);
+}
+.mn-assumption-confidence, .mn-assumption-head > :last-child { text-align: right; font-variant-numeric: tabular-nums }
+.mn-assumption-confidence span { display: none }
+@container assumptions (max-width: 750px) {
+  .mn-assumption-row { display: flex; flex-wrap: wrap; padding-inline: 0; gap: 10px 8px }
+  .mn-assumption-head { display: none }
+  .mn-assumption-title { flex-basis: 100% }
+  .mn-assumption-owner { order: 1; flex-basis: 100% }
+  .mn-assumption-owner small { flex-basis: auto; margin-left: auto }
+  .mn-assumption-confidence { margin-left: auto; font-size: 12px; color: var(--ink-2) }
+  .mn-assumption-confidence span { display: inline }
+}
