@@ -597,13 +597,30 @@ export class RunEngine {
     const reqNorm: EnqueueRunRequest = { ...req, scope: scopeNorm };
     const triggeredBy = coerceRunTrigger(req.triggeredBy);
 
+    // 有效工作区解析：显式 req.workspaceId 优先；meeting scope 缺省时按资产 workspace_id 兜底。
+    // 背景：API-key / 脚本等无会话上下文的入队不传 workspaceId，run 曾静默落 Default，
+    // 与资产所在（非共享）工作区不一致 → persistQualityGate 命中 0 行，staged 跑完全部
+    // stage 后抛「质检回执未写入」整场判 failed。查不到资产时维持原 DEFAULT 行为。
+    let wsId: string | null = req.workspaceId ?? null;
+    if (!wsId && scopeNorm.kind === 'meeting' && scopeNorm.id) {
+      try {
+        const ws = await this.deps.db.query(
+          `SELECT workspace_id::text AS workspace_id FROM assets WHERE id = $1`,
+          [scopeNorm.id],
+        );
+        wsId = (ws.rows[0] as { workspace_id?: string } | undefined)?.workspace_id ?? null;
+      } catch (e) {
+        console.warn('[runEngine.enqueue] asset workspace lookup failed:', (e as Error).message);
+      }
+    }
+
     // F5 · scope+axis 级去重：同 scope+axis 已有 queued/running 时直接复用，
     // 避免用户连点 / scheduler 反复触发把同一作业堆 30+ 条进队（实测 4-28 美租金融
     // 一天堆 30 条全 cancelled）。命中已有 run 时返回它的 id 让前端能跟 SSE 进度，
     // 而不是悄悄插一条新的让用户在生成中心看到一堆复制品。
     try {
       const dup = await this.deps.db.query(
-        `SELECT id::text FROM mn_runs
+        `SELECT id::text, state, workspace_id::text AS workspace_id FROM mn_runs
           WHERE scope_kind = $1
             AND COALESCE(scope_id::text,'') = COALESCE($2::text,'')
             AND axis = $3
@@ -613,8 +630,20 @@ export class RunEngine {
         [scopeNorm.kind, scopeNorm.id ?? null, req.axis],
       );
       if (dup.rows.length > 0) {
-        const existingId = dup.rows[0].id as string;
-        return { ok: true, runId: existingId, reason: 'dedupe-existing' };
+        const existing = dup.rows[0] as { id: string; state: string; workspace_id: string | null };
+        // 历史 queued run 可能是兜底修复前落 Default 的脏数据：复用前顺手改到有效工作区，
+        // 否则跑完仍会被 persistQualityGate 判 failed。running 的不动（可能已在跑）。
+        if (wsId && existing.state === 'queued' && existing.workspace_id !== wsId) {
+          try {
+            await this.deps.db.query(
+              `UPDATE mn_runs SET workspace_id = $2::uuid WHERE id = $1::uuid AND state = 'queued'`,
+              [existing.id, wsId],
+            );
+          } catch (e) {
+            console.warn('[runEngine.enqueue] dedupe workspace repair failed:', (e as Error).message);
+          }
+        }
+        return { ok: true, runId: existing.id, reason: 'dedupe-existing' };
       }
     } catch (e) {
       console.warn('[RunEngine] enqueue dedupe lookup failed:', (e as Error).message);
@@ -706,8 +735,8 @@ export class RunEngine {
     const targetWorker = await resolveTargetWorker(this.deps.db, _routingCriteria);
     console.log('[runEngine.enqueue] routing decision:', JSON.stringify(_routingCriteria), '→ target_worker:', targetWorker);
 
-    // workspace_id 显式注入；不传时由 mn_runs 的 DEFAULT (default ws) 兜底
-    const ins = req.workspaceId
+    // workspace_id 显式注入（含资产兜底解析出的 wsId）；仍为空时由 mn_runs 的 DEFAULT (default ws) 兜底
+    const ins = wsId
       ? await this.deps.db.query(
           `INSERT INTO mn_runs
              (scope_kind, scope_id, axis, sub_dims, preset, strategy_spec,
@@ -726,7 +755,7 @@ export class RunEngine {
             triggeredBy,
             req.parentRunId ?? null,
             JSON.stringify(initialMeta),
-            req.workspaceId,
+            wsId,
             dagStage,
             dagDeps,
             dagTriggerMeeting,
