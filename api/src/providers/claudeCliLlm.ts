@@ -8,7 +8,9 @@
 //
 // 只在调用方显式指定 provider='claude-cli' 时使用（不进 routing 表）。需要本机装 claude 并已登录（OAuth）。
 // 环境变量：CLAUDE_CLI_BIN（默认 claude）、MN_STAGED_CLAUDE_MODEL（默认 sonnet）、
-//           MN_STAGED_CLAUDE_TIMEOUT_MS（默认 600000）。
+//           MN_STAGED_CLAUDE_TIMEOUT_MS（默认 600000）、
+//           MN_CLI_429_RETRIES（网关 429/529 退避重试次数，默认 2，0..5）、
+//           MN_CLI_429_BACKOFF_MS（退避基数，默认 20000；×3 递增，120s 封顶 → 20s/60s）。
 //
 // 2026-12-08 归档批次扩展（archiveBatchId，见 lib/archiveBatch.ts）：
 //   - 网关真实 429/529（结构化识别：非零退出 stderr、is_error 结果、错误事件字段、
@@ -27,6 +29,7 @@ import { join } from 'node:path';
 import { LLMProvider } from './base';
 import { GenerationParams, GenerationResult } from '../types/index.js';
 import { normalizeAnthropicUsage } from './claude.js';
+import { claudeCli429RetrySettings } from '../config/claudeCliRetry.js';
 import {
   ARCHIVE_FALLBACK_MODEL,
   ARCHIVE_PRIMARY_MODEL,
@@ -87,10 +90,22 @@ function oauthEnv(): NodeJS.ProcessEnv {
 
 export class ClaudeCliLLMProvider extends LLMProvider {
   private exec: ClaudeCliExec;
+  /** 运行日志注入点：默认 noop（棘轮 G4.2：providers 不新增 console）；接线处传 console.warn */
+  private log: (msg: string) => void;
 
-  constructor(opts: { exec?: ClaudeCliExec } = {}) {
+  constructor(opts: { exec?: ClaudeCliExec; log?: (msg: string) => void } = {}) {
     super('claude-cli', 'oauth');
     this.exec = opts.exec ?? defaultExec;
+    this.log = opts.log ?? (() => {});
+  }
+
+  /** 网关 429/529 退避参数（MN_CLI_429_RETRIES / MN_CLI_429_BACKOFF_MS，读集中在 config/claudeCliRetry.ts） */
+  private retrySettings() {
+    return claudeCli429RetrySettings();
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   private model(params?: GenerationParams): string {
@@ -188,58 +203,88 @@ export class ClaudeCliLLMProvider extends LLMProvider {
     return models.length ? models.join('+') : fallbackModel;
   }
 
+  /** 单次调用（不做降级判断），返回解析后的结果对象与原始退出信息 */
+  private async attemptOnce(
+    model: string,
+    prompt: string,
+    params: GenerationParams | undefined,
+  ) {
+    const { res, j } = await this.callOnce(model, prompt, params);
+    const surf = this.errorSurface(res.code, res.stderr, j);
+    const status = detectGatewayStatus(surf);
+    const gateway = status ? ` (HTTP ${status})` : '';
+    // 失败判定（结构化）：非零退出 / is_error / 空 result
+    if (res.code !== 0) {
+      return { ok: false as const, model, res, j, surf,
+        error: new Error(`claude CLI exit ${res.code}${gateway}`) };
+    }
+    if (j && (j.is_error || (typeof j.subtype === 'string' && j.subtype.startsWith('error_')))) {
+      const reason = gateway || (/rate[ _]limit/i.test(surf) ? ' (rate limited)' : '');
+      return { ok: false as const, model, res, j, surf,
+        error: new Error(`claude CLI 返回错误${reason}`) };
+    }
+    if (!j) {
+      return { ok: false as const, model, res, j, surf: res.stderr || '',
+        error: new Error(`claude CLI 缺少结果对象或输出不是合法 JSON`) };
+    }
+    const content = j.result;
+    if (typeof content !== 'string' || !content.trim()) {
+      return { ok: false as const, model, res, j, surf: this.errorSurface(0, '', j),
+        error: new Error('claude CLI 结果正文为空或类型无效') };
+    }
+    return { ok: true as const, model, res, j, surf: '', error: null };
+  }
+
+  /**
+   * 单模型调用 + 网关 429/529 指数退避重试：只在错误面识别到真实网关限流时重试
+   * （detectGatewayStatus 锚定模式），其它错误立即返回/传播。重试次数与退避由
+   * MN_CLI_429_RETRIES / MN_CLI_429_BACKOFF_MS 控制，默认 2 次、20s/60s，120s 封顶。
+   */
+  private async attemptWithBackoff(
+    model: string,
+    prompt: string,
+    params: GenerationParams | undefined,
+  ) {
+    const { retries, backoffMs, capMs } = this.retrySettings();
+    let out = await this.attemptOnce(model, prompt, params);
+    let retried = 0;
+    for (;;) {
+      if (out.ok || retried >= retries) return out;
+      const gw = detectGatewayStatus(out.surf);
+      if (!gw) return out;
+      retried++;
+      const delayMs = Math.min(capMs, backoffMs * 3 ** (retried - 1));
+      this.log(`[claude-cli] ${model} 网关 ${gw}，退避 ${delayMs}ms 后重试 ${retried}/${retries}`);
+      await this.sleep(delayMs);
+      out = await this.attemptOnce(model, prompt, params);
+    }
+  }
+
   async generate(prompt: string, params?: GenerationParams): Promise<GenerationResult> {
     const runId = currentRunArchive()?.runId;
     const requested = this.model(params);
     const { model: firstModel, preSwitched } = this.modelForRun(requested);
     const policyActive = archivePolicyApplies();
 
-    const attempt = async (model: string) => {
-      const { res, j } = await this.callOnce(model, prompt, params);
-      const surf = this.errorSurface(res.code, res.stderr, j);
-      const status = detectGatewayStatus(surf);
-      const gateway = status ? ` (HTTP ${status})` : '';
-      // 失败判定（结构化）：非零退出 / is_error / 空 result
-      if (res.code !== 0) {
-        return { ok: false as const, model, res, j, surf,
-          error: new Error(`claude CLI exit ${res.code}${gateway}`) };
-      }
-      if (j && (j.is_error || (typeof j.subtype === 'string' && j.subtype.startsWith('error_')))) {
-        const reason = gateway || (/rate[ _]limit/i.test(surf) ? ' (rate limited)' : '');
-        return { ok: false as const, model, res, j, surf,
-          error: new Error(`claude CLI 返回错误${reason}`) };
-      }
-      if (!j) {
-        return { ok: false as const, model, res, j, surf: res.stderr || '',
-          error: new Error(`claude CLI 缺少结果对象或输出不是合法 JSON`) };
-      }
-      const content = j.result;
-      if (typeof content !== 'string' || !content.trim()) {
-        return { ok: false as const, model, res, j, surf: this.errorSurface(0, '', j),
-          error: new Error('claude CLI 结果正文为空或类型无效') };
-      }
-      return { ok: true as const, model, res, j, surf: '', error: null };
-    };
-
-    // ---- 第 1 次尝试 ----
-    let out = await attempt(firstModel);
+    const first = await this.attemptWithBackoff(firstModel, prompt, params);
+    let out = first;
     let executedModel = firstModel;
 
-    // ---- 网关真实 429/529 → 批次切换 + 同输入重试一次 ----
+    // ---- 网关真实 429/529 → 批次切换 + fallback（fallback 同样带退避重试）----
     // 只在错误面上识别（detectGatewayStatus 的锚定模式），成功正文绝不扫描；
-    // latch 已切换的直连调用（preSwitched）再失败 → 照常传播，不无限重试。
+    // latch 已切换的直连调用（preSwitched）再失败 → 退避耗尽后照常传播。
     if (!out.ok) {
       const gw = detectGatewayStatus(out.surf);
       if (gw && policyActive && firstModel === ARCHIVE_PRIMARY_MODEL && !preSwitched) {
         // 并发安全（单进程同步段）：先记 latch 再计数，多路并发只切一次
         latchMarkSwitched(gw);
         if (runId) noteFallbackSwitch(runId, gw);
-        const retry = await attempt(ARCHIVE_FALLBACK_MODEL);
+        const retry = await this.attemptWithBackoff(ARCHIVE_FALLBACK_MODEL, prompt, params);
         if (retry.ok) {
           out = retry;
           executedModel = ARCHIVE_FALLBACK_MODEL;
         } else {
-          // DeepSeek 也失败（含再限流）：传播，不无限重试
+          // fallback 退避耗尽仍失败：传播，不无限重试
           throw retry.error;
         }
       } else {

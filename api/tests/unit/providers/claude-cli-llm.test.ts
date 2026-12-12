@@ -2,9 +2,11 @@
  * claude CLI 作为普通 LLM provider（staged 用）：system + 共享前缀写进 --system-prompt-file（可缓存），
  * 其余 user 走 stdin；OAuth（剥掉 ANTHROPIC_* 网关 env）；usage 含缓存读写
  */
-import { describe, it, expect, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { takeBellaUsage, withRunArchive } from '../../../src/lib/archiveBatch.js';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { takeBellaUsage, withRunArchive, clearArchiveLatch } from '../../../src/lib/archiveBatch.js';
 import { ClaudeCliLLMProvider, type ClaudeCliExec } from '../../../src/providers/claudeCliLlm.js';
 
 function fakeExec(out: any, capture: any = {}): ClaudeCliExec {
@@ -16,6 +18,33 @@ function fakeExec(out: any, capture: any = {}): ClaudeCliExec {
   }) as any;
 }
 const OK = { type: 'result', is_error: false, result: '{"ok":true}', usage: { input_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 9000, output_tokens: 20 } };
+
+/** 每次调用返回不同结果的 exec：seq[i] 全部消费完后重复最后一个 */
+function seqExec(seq: Array<{ code?: number; stdout?: string; stderr?: string }>, capture: { calls?: number } = {}): any {
+  let i = 0;
+  return vi.fn(async () => {
+    capture.calls = (capture.calls ?? 0) + 1;
+    const s = seq[Math.min(i, seq.length - 1)];
+    i++;
+    return { code: s.code ?? 0, stdout: s.stdout ?? '', stderr: s.stderr ?? '' };
+  });
+}
+const ERR429 = { code: 1, stderr: 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}' };
+const ERR529 = { code: 1, stderr: 'API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}' };
+
+/** 独立 latch 文件 + 批次 ID，避免读到本机真实 latch 或污染它 */
+function isolateBatch(): () => void {
+  const dir = mkdtempSync(join(tmpdir(), 'mn-cli-test-'));
+  vi.stubEnv('MN_ARCHIVE_LATCH_FILE', join(dir, 'latch.json'));
+  vi.stubEnv('MN_ARCHIVE_BATCH_ID', 'unit-batch');
+  vi.stubEnv('MN_STAGED_CLAUDE_MODEL', 'glm-5.3-flash');
+  vi.stubEnv('MN_CLI_429_BACKOFF_MS', '1');
+  return () => {
+    clearArchiveLatch();
+    rmSync(dir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  };
+}
 
 describe('ClaudeCliLLMProvider', () => {
   it('cachePrefix 匹配：system+前缀进 system 文件，余下走 stdin；usage 归一', async () => {
@@ -95,5 +124,66 @@ describe('ClaudeCliLLMProvider', () => {
     await expect(events.generate('x')).rejects.toThrow('缺少结果对象');
     const empty = new ClaudeCliLLMProvider({ exec: fakeExec({ type: 'result', result: ' ' }) });
     await expect(empty.generate('x')).rejects.toThrow('结果正文为空');
+  });
+
+  describe('网关 429/529 指数退避重试（P3）', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('主模型 429/529 → 指数退避后同模型重试成功', async () => {
+      const done = isolateBatch();
+      try {
+        const cap: { calls?: number } = {};
+        const p = new ClaudeCliLLMProvider({ exec: seqExec([ERR429, ERR529, { stdout: JSON.stringify(OK) }], cap) });
+        const r = await withRunArchive({ runId: 'p3-backoff', archiveBatchId: 'unit-batch' },
+          () => p.generate('x', { model: 'glm-5.3-flash' }));
+        expect(r.content).toBe('{"ok":true}');
+        expect(cap.calls).toBe(3);
+      } finally { done(); }
+    });
+
+    it('主模型退避耗尽 → 切 fallback；fallback 也可退避重试后成功；后续调用经 latch 直连 fallback', async () => {
+      const done = isolateBatch();
+      try {
+        const cap: { calls?: number } = {};
+        const p = new ClaudeCliLLMProvider({ exec: seqExec(
+          [ERR429, ERR429, ERR429, ERR429, { stdout: JSON.stringify(OK) }], cap) });
+        const r = await withRunArchive({ runId: 'p3-fallback', archiveBatchId: 'unit-batch' },
+          () => p.generate('x', { model: 'glm-5.3-flash' }));
+        expect(r.content).toBe('{"ok":true}');
+        // 主模型 1+2 次（默认重试 2 次）+ fallback 1+1 次 = 5
+        expect(cap.calls).toBe(5);
+        const usage = takeBellaUsage('p3-fallback');
+        expect(usage?.fallback429).toBe(1);
+        // latch 已切换：下一次同批次调用直接走 fallback，不再撞主模型
+        const cap2: { calls?: number } = {};
+        const p2 = new ClaudeCliLLMProvider({ exec: seqExec([{ stdout: JSON.stringify(OK) }], cap2) });
+        await withRunArchive({ runId: 'p3-fallback-2', archiveBatchId: 'unit-batch' },
+          () => p2.generate('x', { model: 'glm-5.3-flash' }));
+        expect(cap2.calls).toBe(1);
+      } finally { done(); }
+    });
+
+    it('非网关错误（无 429/529 特征）不重试，立即传播', async () => {
+      const done = isolateBatch();
+      try {
+        const cap: { calls?: number } = {};
+        const p = new ClaudeCliLLMProvider({ exec: seqExec([{ stdout: JSON.stringify({ is_error: true, result: 'boom' }) }], cap) });
+        await expect(withRunArchive({ runId: 'p3-no-retry', archiveBatchId: 'unit-batch' },
+          () => p.generate('x', { model: 'glm-5.3-flash' }))).rejects.toThrow('claude CLI 返回错误');
+        expect(cap.calls).toBe(1);
+      } finally { done(); }
+    });
+
+    it('主/备模型退避耗尽后抛错（MN_CLI_429_RETRIES=1：主2次+备2次=4）', async () => {
+      const done = isolateBatch();
+      try {
+        vi.stubEnv('MN_CLI_429_RETRIES', '1');
+        const cap: { calls?: number } = {};
+        const p = new ClaudeCliLLMProvider({ exec: seqExec([ERR429], cap) });
+        await expect(withRunArchive({ runId: 'p3-exhaust', archiveBatchId: 'unit-batch' },
+          () => p.generate('x', { model: 'glm-5.3-flash' }))).rejects.toThrow();
+        expect(cap.calls).toBe(4);
+      } finally { done(); }
+    });
   });
 });

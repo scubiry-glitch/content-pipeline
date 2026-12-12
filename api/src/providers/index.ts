@@ -348,7 +348,7 @@ export function initLLMRouter(config?: LLMRouterConfig): LLMRouter {
   // 最后注册、不进 routing 表，仅 provider='claude-cli' 的调用使用
   if (process.env.MN_STAGED_LLM?.trim() === 'claude-cli') {
     console.log('[LLM Router] 注册 claude-cli Provider（claude -p，仅 provider=claude-cli 时使用）');
-    router.registerProvider(new ClaudeCliLLMProvider());
+    router.registerProvider(new ClaudeCliLLMProvider({ log: console.warn.bind(console) }));
   }
 
   // 确保至少有一个 Provider
