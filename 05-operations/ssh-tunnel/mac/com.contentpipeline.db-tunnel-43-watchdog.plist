@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.contentpipeline.db-tunnel-43-watchdog</string>
+  <key>ProgramArguments</key><array><string>/Users/oz/bin/tunnel-watchdog-mac.sh</string></array>
+  <key>StartInterval</key><integer>30</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardErrorPath</key><string>/tmp/cp-db-tunnel-43-watchdog.log</string>
+  <key>StandardOutPath</key><string>/tmp/cp-db-tunnel-43-watchdog.log</string>
+</dict>
+</plist>

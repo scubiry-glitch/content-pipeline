@@ -1,0 +1,10 @@
+[Unit]
+Description=Run tunnel watchdog every 20s
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=20
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

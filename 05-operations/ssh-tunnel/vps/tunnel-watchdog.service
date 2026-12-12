@@ -1,0 +1,7 @@
+[Unit]
+Description=SSH reverse tunnel watchdog (port 25432)
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/tunnel-watchdog
+ExecStart=/usr/local/bin/tunnel-watchdog.sh check
