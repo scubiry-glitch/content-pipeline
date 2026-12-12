@@ -499,4 +499,8 @@
   - webapp 286 项中 282 项通过，4 项既有失败不变。
   - 新增 API 8 项、webapp 3 项测试。
   - `tsc -b` 与 API tsc 均 0 错误。
+- 上线（2026-12-12 12:4x 悉尼时间）：已合入 main、重启 API、替换 dist。
+  - 线上实测：手机端从张力「问」进入，预选双方，模拟姜斌和网金条线汇报人依次回答，引用各自原话。
+  - 桌面端核对：议题卡片、析 · 人物「模拟提问」、原文选段浮条。
+  - 上线后修了两处：CLI 路径在模块加载时读取，早于 dotenv，launchd 下找不到 claude；抽屉缺设计变量。另外原文浮条改为 fixed。
 - **待确认删除（🧑）**：`webapp/src/prototype/meeting/MeetingChatDrawer.tsx`（已无路由内引用，仅剩 `VariantWorkbench.tsx` 引用），与 `VariantWorkbench.tsx` 一并待确认。
