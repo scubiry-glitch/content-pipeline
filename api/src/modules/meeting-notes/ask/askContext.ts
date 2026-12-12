@@ -82,6 +82,12 @@ export async function loadAskMeeting(db: DatabaseAdapter, wsId: string, meetingI
       confirmedPersonId: typeof p.confirmedPersonId === 'string' ? p.confirmedPersonId : null,
       turnCount: typeof p.rawLabel === 'string' ? turnCount.get(p.rawLabel) ?? 0 : 0,
     }));
+  // 分析没给参会人名单（或漏了人）时，用原文说话人补齐，保证每个发言人都能被选中
+  const covered = new Set(participants.map((p) => p.rawLabel).filter(Boolean) as string[]);
+  for (const [label, n] of turnCount) {
+    if (covered.has(label)) continue;
+    participants.push({ id: label, name: label, role: null, rawLabel: label, confirmedPersonId: null, turnCount: n });
+  }
   const byId = new Map(participants.map((p) => [p.id, p]));
   const speakerNames: Record<string, string> = {};
   for (const p of participants) if (p.rawLabel && p.name !== p.rawLabel) speakerNames[p.rawLabel] = p.name;
@@ -177,6 +183,32 @@ function expertBrief(r: any): string {
   return clip(lines.filter(Boolean).join('\n'), BRIEF_CAP);
 }
 
+/**
+ * 入口只给了 id 或名字、又不在参会人名单里（如纪要待办的负责人写的是「一帆」）：
+ * 人物 id → 人物档案；名字 → 花名册同名或别名 → 人物档案；都没有 → 只按本场原文里对他的提及模拟。
+ */
+async function resolveLooseRef(db: DatabaseAdapter, wsId: string, ctx: AskMeetingContext, ref: string): Promise<AskPersona | null> {
+  if (UUID_RE.test(ref)) return resolveAskPersona(db, wsId, ctx, { kind: 'person', personId: ref });
+  const name = ref.trim();
+  if (!name || name.length > 60) return null;
+  const hit = await db.query(
+    `SELECT id::text AS id FROM mn_people
+      WHERE workspace_id = $1::uuid AND (canonical_name = $2 OR $2 = ANY(COALESCE(aliases, '{}'::text[])))
+      LIMIT 2`,
+    [wsId, name],
+  ).catch(() => ({ rows: [] as Array<Record<string, any>> }));
+  // 同名多人时不猜，退回只按本场提及
+  if (hit.rows?.length === 1) {
+    const persona = await resolveAskPersona(db, wsId, ctx, { kind: 'person', personId: String(hit.rows[0].id) });
+    if (persona) return persona;
+  }
+  const mentions = ctx.base.turns.filter((t) => t.text.includes(name)).length;
+  return {
+    kind: 'participant', name, rawLabel: null,
+    brief: `此人没有作为发言人被识别，也没有对应的人物档案；本场原文里约有 ${mentions} 段提到「${name}」。只能依据这些提及和他被分配的事项推断其立场。`,
+  };
+}
+
 /** 回答者设定；找不到返回 null（路由回 404） */
 export async function resolveAskPersona(
   db: DatabaseAdapter, wsId: string, ctx: AskMeetingContext, r: AskRespondent,
@@ -186,8 +218,8 @@ export async function resolveAskPersona(
       return { kind: 'meeting', name: '本会', brief: '' };
     case 'participant': {
       // 入口给的可能是参会人 id、原稿标签或已确认的人物 id（张力双方两种都有）
-      const p = ctx.participants.find((x) => x.id === r.id || x.rawLabel === r.id || x.confirmedPersonId === r.id);
-      if (!p) return UUID_RE.test(r.id) ? resolveAskPersona(db, wsId, ctx, { kind: 'person', personId: r.id }) : null;
+      const p = ctx.participants.find((x) => x.id === r.id || x.rawLabel === r.id || x.confirmedPersonId === r.id || x.name === r.id);
+      if (!p) return resolveLooseRef(db, wsId, ctx, r.id);
       const extra = p.confirmedPersonId ? await personBrief(db, wsId, p.confirmedPersonId) : null;
       const brief = [
         p.role ? `本场角色：${p.role}` : '',

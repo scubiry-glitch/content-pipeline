@@ -71,7 +71,7 @@ export function registerMeetingAskRoutes(fastify: FastifyInstance, { engine }: M
     if (!ctx) return reply.code(404).send({ error: 'Not Found', code: 'MEETING_NOT_FOUND' });
     if (ctx.base.turns.length === 0) return reply.code(409).send({ error: 'Conflict', code: 'NO_TRANSCRIPT', message: '本场没有原文，无法追问' });
     const persona = await resolveAskPersona(db, wsId, ctx, respondent);
-    if (!persona) return reply.code(404).send({ error: 'Not Found', code: 'RESPONDENT_NOT_FOUND' });
+    if (!persona) return reply.code(404).send({ error: 'Not Found', code: 'RESPONDENT_NOT_FOUND', message: '找不到这位回答者的记录' });
 
     // 每次请求现读：模块加载早于 dotenv，顶层常量会拿不到 .env 里的 CLAUDE_CLI_BIN
     const { bin: CLAUDE_BIN, model: ASK_MODEL, timeoutMs: ASK_TIMEOUT_MS, concurrency: ASK_CONCURRENCY } = meetingAskSettings();
