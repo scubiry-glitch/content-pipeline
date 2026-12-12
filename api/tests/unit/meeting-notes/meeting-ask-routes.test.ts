@@ -92,7 +92,19 @@ describe('会议「问」接口', () => {
     const a = await app();
     expect((await a.inject({ method: 'POST', url: `/meetings/${MID}/ask/stream`, payload: {} })).statusCode).toBe(400);
     expect((await a.inject({ method: 'POST', url: `/meetings/${MID}/ask/stream`, payload: { question: 'q', respondent: { kind: 'x' } } })).statusCode).toBe(400);
-    expect((await a.inject({ method: 'POST', url: `/meetings/${MID}/ask/stream`, payload: { question: 'q', respondent: { kind: 'participant', id: 'nobody' } } })).statusCode).toBe(404);
+    expect((await a.inject({ method: 'POST', url: `/meetings/${MID}/ask/stream`, payload: { question: 'q', respondent: { kind: 'participant', id: '00000000-0000-4000-8000-000000000000' } } })).statusCode).toBe(404);
     expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('名单外的名字（纪要待办负责人）按本场提及模拟，不再 404；原文说话人补进候选', async () => {
+    const row = { ...meetingRow, analysis: { participants: [] } };
+    query.mockImplementation(async (sql: string) => (String(sql).includes('v_mn_meeting') ? { rows: [row] } : { rows: [] }));
+    spawnMock.mockImplementation(() => fakeProc([JSON.stringify({ type: 'result', subtype: 'success', usage: {} })]));
+    const a = await app();
+    const list = (await a.inject({ method: 'GET', url: `/meetings/${MID}/ask/respondents` })).json();
+    expect(list.participants.map((p: any) => p.id)).toEqual(expect.arrayContaining(['说话人1', '说话人4']));
+    const res = await a.inject({ method: 'POST', url: `/meetings/${MID}/ask/stream`, payload: { question: 'q', respondent: { kind: 'participant', id: '一帆' } } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('"name":"一帆"');
   });
 });
