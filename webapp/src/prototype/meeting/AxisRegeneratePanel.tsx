@@ -1,7 +1,9 @@
 // AxisRegeneratePanel — 轴内快捷重算浮层
 // 原型来源：/tmp/mn-proto/axis-regenerate.jsx AxisRegeneratePanel
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { useIsMobile } from '../../shared/useIsMobile';
 import { Icon, Chip, MonoMeta, SectionLabel } from './_atoms';
 import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
 import { useMeetingScope } from './_scopeContext';
@@ -10,20 +12,20 @@ import { AXIS_REGISTRY, ALL_AXES } from '../../shared/axisRegistry';
 // 生成模式的展示元信息（label / 简介），按 axis_recompute.modes 顺序渲染
 const MODE_META: Record<MeetingRunMode, { label: string; desc: string }> = {
   'multi-axis': {
-    label: '多轴循环（默认）',
-    desc: '按 16 轴循环 LLM · 多次小调用 · 走火山 deepseek-v3-2 · 受 RPM 限流影响（已加全局 token-bucket）',
+    label: '多轴循环',
+    desc: '按选中的分析项分别调用模型，适合局部更新。',
   },
   'claude-cli': {
     label: 'Claude CLI 一次性',
-    desc: 'spawn claude -p 单次大调用产 16 轴 JSON · 不撞火山 RPM · 占 Claude 配额 · 异步入 mn_runs',
+    desc: '使用 Claude CLI，需要可用的执行环境和配额。',
   },
   'api-oneshot': {
     label: 'API Oneshot',
-    desc: '一次 HTTP 调用产 16 轴 JSON · 走 services/llm.ts 多 provider · 异步入 mn_runs',
+    desc: '通过已配置的模型服务生成分析结果。',
   },
   staged: {
     label: '分层流水线（staged）',
-    desc: '分阶段抽取 → 跨会议对齐 → 解读 → 校验 → 渲染；调用次数多、无截断、带关系',
+    desc: '对一场会议分阶段抽取、对齐和校验，更新全部分析项。',
   },
 };
 
@@ -37,10 +39,10 @@ function isRecomputeMode(mode: unknown): mode is MeetingRunMode {
 function mapEnqueueError(raw: string): string {
   // raw 形如：POST /runs → 400 [INSUFFICIENT_TRANSCRIPT]: scope 下 ... 字符...
   if (raw.includes('[SCOPE_ID_REQUIRED]')) {
-    return '入队失败：当前 scope 缺少具体 id。请在右上 ScopePill 选一个具体的项目/客户/主题，再重试。';
+    return '入队失败：请在右上角重新选择项目、相关方或主题。';
   }
   if (raw.includes('[EMPTY_SCOPE]')) {
-    return '入队失败：当前 scope 下还没绑定任何会议。请先到「会议纪要库」绑定至少一场会议。';
+    return '入队失败：当前范围还没有会议。请先到会议库绑定至少一场会议。';
   }
   if (raw.includes('[INSUFFICIENT_TRANSCRIPT]')) {
     return `入队失败：scope 下会议的 transcript 总字数不足，LLM 跑出来会是空集（直接覆盖原数据更危险）。请先把 transcript 文本上传到 assets.content。\n\n${raw}`;
@@ -265,16 +267,29 @@ const linkBtnStyle: React.CSSProperties = {
 
 // ── Main export ──────────────────────────────────────────────────────────────
 
-export function AxisRegeneratePanel({
-  initialAxis = 'knowledge',
-  currentTab,
-  onClose,
-}: {
+interface PanelProps {
   initialAxis?: string;
-  /** 用户从轴视图哪个 tab 点开重算 → 自动定位 axis + 预勾对应 sub_dim */
   currentTab?: string;
   onClose?: () => void;
-} = {}) {
+}
+
+const scopeNames: Record<string, string> = { project: '项目', client: '相关方', topic: '主题' };
+
+export function AxisRegeneratePanel(props: PanelProps = {}) {
+  const { kindId, effectiveScopeId, label, loading, unavailable, failed } = useMeetingScope();
+  const isLibrary = kindId === 'all';
+  const valid = isLibrary ? !effectiveScopeId : ['project', 'client', 'topic'].includes(kindId) && !!effectiveScopeId;
+  if (loading || unavailable || failed || !valid) {
+    return <p role="alert" style={{ padding: 32 }}>会议范围尚未就绪或已失效，暂时无法重算。请重新选择范围。</p>;
+  }
+  // 范围变更时卸载旧表单，不能沿用前一范围的备份和二次确认。
+  return <RegenerateForm key={JSON.stringify([kindId, effectiveScopeId, props.initialAxis, props.currentTab])}
+    {...props} kind={isLibrary ? 'library' : kindId} id={effectiveScopeId} label={label} />;
+}
+
+function RegenerateForm({ initialAxis = 'knowledge', currentTab, onClose, kind, id, label }:
+  PanelProps & { kind: string; id: string; label: string }) {
+  const narrow = useIsMobile(900);
   // 如果调用方传了 currentTab，就用 TAB_TO_SUBS 表查"该 tab 由哪些 sub 驱动"
   // 跨轴 tab（blind_spots / responsibility）会切到 sub 实际所在的 axis
   const tabPreset = currentTab ? TAB_TO_SUBS[initialAxis]?.[currentTab] : undefined;
@@ -294,7 +309,7 @@ export function AxisRegeneratePanel({
     return meta ? meta.subs.map((s) => s.id) : [];
   });
   const [preset, setPreset] = useState<'lite' | 'standard' | 'max'>('standard');
-  const [scope, setScope] = useState<'project' | 'library'>('project');
+  const [scope, setScope] = useState(kind);
   const axisMeta = AXIS_SUB[axis];
 
   // mode 选择：从 /config/axis-recompute 拉默认值与可选项；按 axis 走 presets[axis].default_mode 覆盖
@@ -304,6 +319,7 @@ export function AxisRegeneratePanel({
     presets: Record<string, { default_mode?: MeetingRunMode }>;
   }>({ default_mode: 'multi-axis', modes: RECOMPUTE_MODES, presets: {} });
   const [mode, setMode] = useState<MeetingRunMode>('multi-axis');
+  const [configured, setConfigured] = useState(false);
   useEffect(() => {
     let cancel = false;
     meetingNotesApi.getAxisRecomputeConfig()
@@ -320,7 +336,8 @@ export function AxisRegeneratePanel({
         }
         setModeConfig({ default_mode: safeDefault, modes: safeModes, presets: safePresets });
       })
-      .catch(() => { /* fallback to local default */ });
+      .catch(() => { /* fallback to local default */ })
+      .finally(() => { if (!cancel) setConfigured(true); });
     return () => { cancel = true; };
   }, []);
   // 切轴时按 presets[axis].default_mode 重置 mode
@@ -332,15 +349,18 @@ export function AxisRegeneratePanel({
   const [meetingId, setMeetingId] = useState('');
   const [meetings, setMeetings] = useState<Array<{ id: string; title?: string }>>([]);
   const [meetingListStatus, setMeetingListStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
-  const meetingScope = useMeetingScope();
   const isStaged = mode === 'staged';
   const runScope = isStaged
     ? { kind: 'meeting', id: meetingId }
-    : scope === 'library' ? { kind: 'library' } : { kind: scope, id: meetingScope.effectiveScopeId };
+    : scope === 'library' ? { kind: 'library' } : { kind: scope, id };
+  const meeting = meetings.find(item => item.id === meetingId);
+  const scopeLabel = scope === 'library' ? '全库' : scopeNames[scope] + ' · ' + label;
+  const centerParams = new URLSearchParams({ tab: 'queue', axis });
+  if (!isStaged && runScope.id) centerParams.set('scopeId', runScope.id);
   const runAxis = isStaged ? 'all' : axis;
-  const canSubmit = isStaged
-    ? meetingListStatus === 'loaded' && Boolean(meetingId)
-    : selected.length > 0;
+  const canSubmit = configured && modeConfig.modes.includes(mode) && (isStaged
+    ? meetingListStatus === 'loaded' && !!meetingId && !!meeting
+    : selected.length > 0);
   useEffect(() => {
     if (!isStaged) return;
     let cancelled = false;
@@ -381,8 +401,16 @@ export function AxisRegeneratePanel({
     | { kind: 'failed'; message: string };
   const [snapshot, setSnapshot] = useState<SnapshotState>({ kind: 'idle' });
 
+  // 关闭后重新打开时，旧请求不能把新弹窗的备份标成已保存。
+  const requestId = useRef(0);
+  const target = JSON.stringify([runScope, runAxis, mode, preset, selected]);
+  const [backupTarget, setBackupTarget] = useState('');
+  const canConfirm = canSubmit && target === backupTarget && confirmOpen && !submitting
+    && snapshot.kind === 'saved' && confirmCheck && confirmText.trim() === '重算';
   async function openConfirm() {
-    if (!canSubmit) return;
+    if (!canSubmit || submitting || confirmOpen) return;
+    const request = ++requestId.current;
+    setBackupTarget(target);
     setConfirmText('');
     setConfirmCheck(false);
     setSnapshot({ kind: 'saving' });
@@ -393,6 +421,8 @@ export function AxisRegeneratePanel({
         scopeId: runScope.id ?? null,
         axis: runAxis,
       });
+      if (request !== requestId.current) return;
+      if (!r.versionId || !r.versionLabel) throw new Error('未收到有效的备份版本');
       setSnapshot({
         kind: 'saved',
         versionLabel: r.versionLabel,
@@ -401,6 +431,7 @@ export function AxisRegeneratePanel({
         warning: r.warning,
       });
     } catch (e) {
+      if (request !== requestId.current) return;
       setSnapshot({
         kind: 'failed',
         message: e instanceof Error ? e.message : String(e),
@@ -408,6 +439,7 @@ export function AxisRegeneratePanel({
     }
   }
   async function handleEnqueue() {
+    if (!canConfirm) return;
     setConfirmOpen(false);
     setSubmitting(true);
     try {
@@ -439,58 +471,32 @@ export function AxisRegeneratePanel({
 
   return (
     <div style={{
-      width: '100%', height: '100%', background: 'var(--paper-2)', padding: '36px 44px',
+      width: '100%', height: '100%', background: 'var(--paper-2)', padding: narrow ? '18px 14px' : '32px 28px',
       fontFamily: 'var(--sans)', color: 'var(--ink)', display: 'flex', flexDirection: 'column',
       overflow: 'hidden',
     }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, marginBottom: 6 }}>
-        <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: 26, margin: 0, letterSpacing: '-0.01em' }}>
-          重新生成 · 轴视图
-        </h2>
-        <MonoMeta>axis.regenerate · inline</MonoMeta>
-        {tabPreset && (
-          tabPreset.subs.length > 0 ? (
-            <span style={{
-              fontSize: 11.5, color: 'var(--ink-3)', fontFamily: 'var(--mono)',
-              background: 'var(--paper-2)', padding: '3px 8px', borderRadius: 4,
-              border: '1px dashed var(--line-2)',
-            }}>
-              已为 tab=<b style={{ color: 'var(--ink-2)' }}>{currentTab}</b> 预勾 {tabPreset.subs.length} 个 sub
-              {tabPreset.axis !== initialAxis && (
-                <span style={{ color: 'var(--ink-4)', marginLeft: 6 }}>
-                  (落在 {AXIS_SHORT_LABEL[tabPreset.axis] ?? tabPreset.axis} 轴)
-                </span>
-              )}
-            </span>
-          ) : (
-            <span style={{
-              fontSize: 11.5, color: 'var(--ink-3)', fontFamily: 'var(--mono)',
-              background: 'var(--paper-2)', padding: '3px 8px', borderRadius: 4,
-              border: '1px dashed var(--line-2)',
-            }}>
-              tab=<b style={{ color: 'var(--ink-2)' }}>{currentTab}</b> 不在本面板重算职责内
-            </span>
-          )
-        )}
-      </div>
-      <div style={{ fontSize: 13, color: 'var(--ink-3)', marginBottom: 22, maxWidth: 720, lineHeight: 1.55 }}>
-        从轴视图右上角「↻ 重算」打开。只暴露核心参数：选哪些子维度 · 用什么 preset · 在什么 scope 下。
-        <b style={{ color: 'var(--ink-2)' }}>project 层自动增量</b>，你只在需要更深分析时手动覆盖；
-        <b style={{ color: 'var(--ink-2)' }}>library 层全量手动</b>，每次都在这里决定。
-      </div>
+      <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 600, fontSize: narrow ? 20 : 24, margin: '0 32px 6px 0' }}>
+        重算会议分析
+      </h2>
+      <p style={{ fontSize: 13, color: 'var(--ink-3)', margin: '0 0 16px', lineHeight: 1.55, overflowWrap: 'anywhere' }}>
+        {isStaged ? '分层流水线将分析选中的单场会议。' : <>当前范围 <b>{scopeLabel}</b>。{tabPreset && (tabPreset.subs.length
+          ? '已根据当前页面预选分析项。' : '当前页面由其他模块维护，请手动选择分析项。')}</>}
+        提交前会先备份原有结果。
+      </p>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: 22, flex: 1, overflow: 'hidden' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,1fr) 310px',
+        gap: 18, flex: 1, overflow: narrow ? 'auto' : 'hidden', overflowWrap: 'anywhere' }}>
         {/* Main: axis picker + sub-dimension checklist */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, overflow: 'auto' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, overflow: narrow ? 'visible' : 'auto' }}>
           <div>
             <SectionLabel>① 选择轴</SectionLabel>
-            <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: `repeat(${PANEL_AXES.length},1fr)`, gap: 8 }}>
+            <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: `repeat(${PANEL_AXES.length},minmax(0,1fr))`, gap: 8 }}>
               {PANEL_AXES.map((id) => {
                 const a = AXIS_SUB[id];
                 const active = id === axis;
                 return (
-                  <button key={id} onClick={() => { setAxis(id); setSelected([]); }} style={{
-                    border: 0, cursor: 'pointer', padding: '12px 14px', borderRadius: 7, textAlign: 'left',
+                  <button key={id} aria-pressed={active} onClick={() => { setAxis(id); setSelected([]); }} style={{
+                    border: 0, cursor: 'pointer', padding: narrow ? '10px 6px' : '12px 14px', borderRadius: 7, textAlign: 'left',
                     background: 'var(--paper)',
                     boxShadow: active ? `inset 0 0 0 2px ${a.color}` : 'inset 0 0 0 1px var(--line-2)',
                     display: 'flex', flexDirection: 'column', gap: 4,
@@ -499,7 +505,7 @@ export function AxisRegeneratePanel({
                       <span style={{ width: 8, height: 8, borderRadius: 99, background: a.color }} />
                       <span style={{ fontFamily: 'var(--serif)', fontSize: 15, fontWeight: 600 }}>{a.label}</span>
                     </div>
-                    <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)' }}>{a.subs.length} sub</span>
+                    <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)' }}>{a.subs.length} 项</span>
                   </button>
                 );
               })}
@@ -512,7 +518,7 @@ export function AxisRegeneratePanel({
               display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
             }}>
               <Icon name="info" size={11} />
-              <span>跨模块 tab 不在本面板重算（数据由其他模块写入）：</span>
+              <span>以下内容由其他模块更新</span>
               {CROSS_MODULE_TABS.map((t, i) => (
                 <Chip key={i} tone="ghost" style={{ fontSize: 10.5 }}>
                   {t.axisLabel} · {t.tabLabel} ← {t.source}
@@ -522,7 +528,8 @@ export function AxisRegeneratePanel({
           </div>
 
           <div>
-            <SectionLabel>② 勾选要重算的子维度（可多选）</SectionLabel>
+            <SectionLabel>② 选择分析项</SectionLabel>
+            {isStaged ? <p style={{ fontSize: 13 }}>分层流水线会更新单场会议的全部分析项。</p> : <>
             <div style={{
               marginTop: 10, display: 'flex', flexDirection: 'column', gap: 5,
               border: '1px solid var(--line-2)', borderRadius: 8, overflow: 'hidden', background: 'var(--paper)',
@@ -531,9 +538,10 @@ export function AxisRegeneratePanel({
                 const on = selected.includes(sub.id);
                 const cost = COST_TABLE[sub.cost];
                 return (
-                  <div key={sub.id} onClick={() => toggle(sub.id)} style={{
-                    display: 'grid', gridTemplateColumns: '20px 1fr 100px 80px 80px', gap: 14, alignItems: 'center',
-                    padding: '12px 16px', cursor: 'pointer',
+                  <button key={sub.id} type="button" aria-label={sub.label} aria-pressed={on} onClick={() => toggle(sub.id)} style={{
+                    border: 0, textAlign: 'left', color: 'var(--ink)', fontFamily: 'var(--sans)',
+                    display: 'grid', gridTemplateColumns: narrow ? '20px minmax(0,1fr)' : '20px minmax(0,1fr) auto auto auto', gap: 8, alignItems: 'center',
+                    padding: narrow ? '10px' : '12px', cursor: 'pointer',
                     background: on ? 'var(--accent-soft)' : 'transparent',
                     borderTop: i === 0 ? 'none' : '1px solid var(--line-2)',
                   }}>
@@ -557,15 +565,12 @@ export function AxisRegeneratePanel({
                           }}>← {AXIS_REGISTRY[sub.sourceAxis]?.label ?? sub.sourceAxis}</span>
                         )}
                       </div>
-                      <div style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-3)', marginTop: 3 }}>
-                        deps: {sub.depsOn.length === 0 ? '—' : sub.depsOn.slice(0, 2).join(' · ')}{sub.depsOn.length > 2 && ' …'}
-                      </div>
                       {SUB_AFFECTS[sub.id] && SUB_AFFECTS[sub.id].length > 0 && (
                         <div style={{
                           fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-3)',
                           marginTop: 3, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center',
                         }}>
-                          <span style={{ color: 'var(--ink-4)' }}>→ tab:</span>
+                          <span style={{ color: 'var(--ink-4)' }}>更新</span>
                           {SUB_AFFECTS[sub.id].map((t, ti) => (
                             <span key={ti} style={{
                               background: 'var(--paper-2)', padding: '1px 6px', borderRadius: 3,
@@ -580,14 +585,14 @@ export function AxisRegeneratePanel({
                         </div>
                       )}
                     </div>
-                    <span style={{
+                    {!narrow && <><span style={{
                       fontFamily: 'var(--mono)', fontSize: 10.5, padding: '2px 8px', borderRadius: 3,
                       background: sub.cost === 'high' ? 'var(--amber-soft)' : sub.cost === 'medium' ? 'var(--teal-soft)' : 'var(--paper-2)',
                       color: 'var(--ink-2)', justifySelf: 'start',
                     }}>{sub.cost}</span>
                     <MonoMeta>{cost.tok}</MonoMeta>
-                    <MonoMeta>{cost.time}</MonoMeta>
-                  </div>
+                    <MonoMeta>{cost.time}</MonoMeta></>}
+                  </button>
                 );
               })}
             </div>
@@ -595,13 +600,14 @@ export function AxisRegeneratePanel({
               <button onClick={() => setSelected(axisMeta.subs.map(s => s.id))} style={linkBtnStyle}>全选</button>
               <button onClick={() => setSelected([])} style={linkBtnStyle}>清空</button>
             </div>
+            </>}
           </div>
         </div>
 
         {/* Right: scope + preset + estimate */}
-        <aside style={{ display: 'flex', flexDirection: 'column', gap: 14, overflow: 'auto' }}>
+        <aside style={{ display: 'flex', flexDirection: 'column', gap: 14, overflow: narrow ? 'visible' : 'auto' }}>
           <div style={cardBase}>
-            <SectionLabel>③ 作用 scope</SectionLabel>
+            <SectionLabel>③ 重算范围</SectionLabel>
             {isStaged ? (
               <label style={{ display: 'grid', gap: 6, marginTop: 10, fontSize: 12 }}>
                 本次分析的会议
@@ -609,7 +615,7 @@ export function AxisRegeneratePanel({
                   value={meetingId}
                   onChange={(event) => setMeetingId(event.target.value)}
                   disabled={meetingListStatus !== 'loaded'}
-                  style={linkBtnStyle}
+                  style={{ ...linkBtnStyle, width: '100%', minWidth: 0 }}
                 >
                   <option value="">
                     {{ loading: '加载会议…', loaded: meetings.length ? '请选择会议' : '暂无会议', error: '会议列表加载失败' }[meetingListStatus]}
@@ -620,24 +626,21 @@ export function AxisRegeneratePanel({
                 </select>
               </label>
             ) : <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {[
-                { id: 'project' as const, label: '项目层', auto: true,  sub: '当前项目内跨会议增量' },
-                { id: 'library' as const, label: '库层',   auto: false, sub: '全库跨项目重扫 · 慢且贵' },
-              ].map(s => {
-                const active = s.id === scope;
+              {(kind === 'library' ? ['library'] : [kind, 'library']).map(option => {
+                const active = option === scope;
                 return (
-                  <button key={s.id} onClick={() => setScope(s.id)} style={{
+                  <button key={option} aria-label={option === 'library' ? '全库' : scopeNames[option] + ' · ' + label}
+                    aria-pressed={active} onClick={() => setScope(option)} style={{
                     border: 0, textAlign: 'left', cursor: 'pointer', padding: '10px 12px', borderRadius: 5,
                     background: active ? 'var(--paper-2)' : 'transparent',
                     boxShadow: active ? 'inset 0 0 0 1px var(--accent)' : 'inset 0 0 0 1px var(--line-2)',
                   }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontFamily: 'var(--serif)', fontSize: 13, fontWeight: active ? 600 : 500 }}>{s.label}</span>
-                      <Chip tone={s.auto ? 'accent' : 'ghost'} style={{ padding: '1px 6px', fontSize: 9.5 }}>
-                        {s.auto ? 'auto · 默认自动增量' : 'manual · 每次手动'}
-                      </Chip>
+                    <span style={{ fontSize: 13, fontWeight: active ? 600 : 500 }}>
+                      {option === 'library' ? '全库' : scopeNames[option] + ' · ' + label}
+                    </span>
+                    <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 3 }}>
+                      {option === 'library' ? '涉及当前工作区的全部会议，耗时和费用较高。' : '仅重算本分组关联的会议。'}
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 3 }}>{s.sub}</div>
                   </button>
                 );
               })}
@@ -674,7 +677,7 @@ export function AxisRegeneratePanel({
                 const meta = MODE_META[m];
                 return (
                   <button
-                    key={m}
+                    key={m} aria-pressed={active}
                     onClick={() => setMode(m)}
                     style={{
                       border: 0, textAlign: 'left', cursor: 'pointer', padding: '10px 12px', borderRadius: 5,
@@ -695,10 +698,7 @@ export function AxisRegeneratePanel({
                 );
               })}
             </div>
-            <div style={{ fontSize: 10.5, color: 'var(--ink-4)', marginTop: 6, lineHeight: 1.5 }}>
-              默认按 <code style={{ fontFamily: 'var(--mono)' }}>config/run-routing.json</code> 的{' '}
-              <code style={{ fontFamily: 'var(--mono)' }}>axis_recompute.presets.{axis}</code> 取值；可手动覆盖
-            </div>
+            {!configured && <p role="status" style={{ fontSize: 12 }}>正在读取生成模式…</p>}
           </div>
 
           <div style={cardBase}>
@@ -710,7 +710,7 @@ export function AxisRegeneratePanel({
               <Stat label="子维度" v={isStaged ? '全部' : `${selected.length} / ${axisMeta.subs.length}`} />
               <Stat label="tokens (估)" v={isStaged ? '—' : `${total.toFixed(0)}k`} />
               <Stat label="preset" v={preset} />
-              <Stat label="scope" v={runScope.kind} />
+              <Stat label="范围" v={isStaged ? meeting?.title || meetingId || '待选择' : scopeLabel} />
             </div>
           </div>
 
@@ -721,11 +721,11 @@ export function AxisRegeneratePanel({
               color: 'var(--paper)', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer',
               opacity: (!canSubmit || submitting) ? 0.4 : 1,
             }} disabled={!canSubmit || submitting} onClick={openConfirm}>
-              {submitting ? '入队中…' : '入队 · 开始重算 →'}
+              {submitting ? '入队中…' : '备份并确认重算'}
             </button>
           </div>
           <div style={{ fontSize: 10.5, color: 'var(--ink-3)', textAlign: 'center' }}>
-            任务进入<a style={{ color: 'var(--accent)', cursor: 'pointer' }} onClick={() => { if (onClose) onClose(); }}>生成中心</a>后台执行，可继续其他操作
+            提交后可在<Link style={{ color: 'var(--accent)' }} to={'/meeting/generation-center?' + centerParams}>生成中心</Link>查看进度。
           </div>
         </aside>
       </div>
@@ -740,12 +740,12 @@ export function AxisRegeneratePanel({
             fontFamily: 'var(--sans)',
           }}
         >
-          <div
+          <div role="alertdialog" aria-modal="true" aria-label="确认重算"
             onClick={(e) => e.stopPropagation()}
             style={{
               background: 'var(--paper)', borderRadius: 10, maxWidth: 560, width: '90%',
               border: '2px solid #b91c1c', boxShadow: '0 24px 64px -16px rgba(0,0,0,0.4)',
-              overflow: 'hidden',
+              maxHeight: '92dvh', overflow: 'auto', overflowWrap: 'anywhere',
             }}
           >
             {/* Red banner header */}
@@ -759,7 +759,7 @@ export function AxisRegeneratePanel({
                   此操作会删除并覆盖现有数据
                 </div>
                 <div style={{ fontSize: 11.5, color: '#7f1d1d', fontFamily: 'var(--mono)', marginTop: 2 }}>
-                  axis-regenerate · destructive
+                  请核对会议范围和备份版本
                 </div>
               </div>
             </div>
@@ -773,7 +773,7 @@ export function AxisRegeneratePanel({
                   border: '1px solid var(--line-2)', display: 'flex', alignItems: 'center', gap: 10,
                 }}>
                   <span style={{ fontSize: 16 }}>⏳</span>
-                  <span>正在快照当前 <b>「{axisMeta.label}」</b> 数据到临时版本…</span>
+                  <span>正在备份{isStaged ? '单场会议' : axisMeta.label}的分析结果…</span>
                 </div>
               )}
               {snapshot.kind === 'saved' && (
@@ -788,7 +788,7 @@ export function AxisRegeneratePanel({
                       {' '}<code style={{ fontFamily: 'var(--mono)', fontSize: 11, color: '#047857' }}>
                         id={snapshot.versionId.slice(0, 8)}…
                       </code>
-                      （覆盖 {snapshot.meetingCount} 场会议） · 即使重算翻车也能从此版本回溯
+                      （包含 {snapshot.meetingCount} 场会议）
                     </span>
                   </div>
                   {snapshot.warning && (
@@ -812,45 +812,25 @@ export function AxisRegeneratePanel({
                     <span><b>临时版本快照失败</b>：{snapshot.message}</span>
                   </div>
                   <div style={{ fontSize: 11, marginTop: 4, color: '#7f1d1d' }}>
-                    继续按钮已锁死。请关闭弹窗重试，或检查后端 <code style={{ fontFamily: 'var(--mono)' }}>POST /versions</code> 路由。
+                    尚未提交重算，请关闭弹窗后重试。
                   </div>
                 </div>
               )}
 
               {isStaged ? (
                 <div style={{ marginBottom: 10 }}>
-                  即将对 <b>{meetings.find((meeting) => meeting.id === meetingId)?.title || meetingId}</b> 运行分层流水线并更新分析结果。
+                  即将对 <b>{meeting?.title || meetingId}</b> 运行分层流水线并更新分析结果。
                 </div>
               ) : <>
                 <div style={{ marginBottom: 10 }}>
-                  即将对 <b>「{axisMeta.label}」</b> · scope=<b>{scope}</b> · 子维度
-                  {' '}<b>{selected.length}</b> 个 触发 LLM 重算。开始后将发生：
+                  将对 <b>{scopeLabel}</b> 的 <b>{axisMeta.label}</b> 重算 {selected.length} 项。
                 </div>
                 <ul style={{ margin: '0 0 12px', paddingLeft: 18, fontSize: 12.5 }}>
-                  <li>
-                    对每个所选子维度，<b style={{ color: '#991b1b' }}>先 DELETE 现有 mn_* 行</b>，再用 LLM 抽取重写
-                    （后端 <code style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>replaceExisting=true</code>）
-                  </li>
-                  <li>
-                    调用真实 LLM（DeepSeek/Kimi）· 估算 <b>~{total.toFixed(0)}k tokens</b> · 不可中途回滚
-                  </li>
-                  <li>
-                    会议 transcript（<code style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>assets.content</code>）必须有内容，否则抽取空集 → 旧数据被删却没新数据填回
-                  </li>
-                  <li style={{ color: '#991b1b' }}>
-                    <b>已手工导入的高质量人工聚合数据将永久丢失</b>，被 LLM 自动抽取（质量较低）替换
-                  </li>
+                  <li>重算将调用模型，预计消耗约 {total.toFixed(0)}k tokens。开始后不能自动回滚。</li>
+                  <li>所选分析项会先删除旧记录再写入新结果。如果会议原文缺失，可能无法生成新结果。</li>
+                  <li style={{ color: '#991b1b' }}>人工录入的分析记录也可能被永久覆盖。请确认已保留需要的数据。</li>
                 </ul>
               </>}
-
-              <div style={{
-                background: 'var(--paper-2)', borderRadius: 6, padding: '10px 12px', marginBottom: 12,
-                fontSize: 12, color: 'var(--ink-3)', borderLeft: '3px solid #b91c1c',
-              }}>
-                <b style={{ color: 'var(--ink-2)' }}>建议</b>：上面的临时版本是兜底，
-                出问题可在 <code style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>mn_axis_versions</code>
-                {' '}表按 <code style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>id</code> 找回原 snapshot。
-              </div>
 
               {/* 闸门 #2：复选框（仅快照成功后可勾） */}
               <label style={{
@@ -906,27 +886,20 @@ export function AxisRegeneratePanel({
                   fontFamily: 'var(--sans)',
                 }}
               >
-                取消（不改任何运行数据；快照保留）
+                取消重算
               </button>
               <button
                 onClick={handleEnqueue}
-                disabled={
-                  snapshot.kind !== 'saved'
-                  || !confirmCheck
-                  || confirmText.trim() !== '重算'
-                }
+                disabled={!canConfirm}
                 style={{
                   padding: '8px 18px', border: '1px solid #991b1b',
-                  background: (snapshot.kind === 'saved' && confirmCheck && confirmText.trim() === '重算')
-                    ? '#b91c1c' : '#fca5a5',
+                  background: canConfirm ? '#b91c1c' : '#fca5a5',
                   color: 'var(--paper)', borderRadius: 5, fontSize: 13, fontWeight: 600,
-                  cursor: (snapshot.kind === 'saved' && confirmCheck && confirmText.trim() === '重算')
-                    ? 'pointer' : 'not-allowed',
-                  fontFamily: 'var(--sans)',
-                  opacity: (snapshot.kind === 'saved' && confirmCheck && confirmText.trim() === '重算') ? 1 : 0.7,
+                  cursor: canConfirm ? 'pointer' : 'not-allowed',
+                  fontFamily: 'var(--sans)', opacity: canConfirm ? 1 : 0.7,
                 }}
               >
-                我已确认 · 继续重算
+                确认重算
               </button>
             </div>
           </div>

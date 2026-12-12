@@ -9,14 +9,14 @@
   gap: 12px;
 }
 .meeting-library .ml-header {
-  flex-wrap: wrap;
+  min-width: 0;
   padding: 10px 22px;
   border-bottom: 1px solid var(--line-2);
 }
 .meeting-library :is(.ml-header h1, .ml-title h2) { margin: 0; font: 600 22px/1.4 var(--serif); }
 .meeting-library .ml-title { justify-content: space-between; margin-bottom: 14px; }
 .ml-modes { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--paper-2); }
-.ml-header button, .ml-title button, .ml-modes button, .meeting-search button, .ml-filter select {
+.ml-header .ml-archive, .ml-title button, .ml-modes button, .meeting-search button, .ml-filter select {
   background: transparent;
   border: 0;
   border-radius: 6px;
@@ -27,6 +27,13 @@
 }
 .ml-modes button[aria-pressed=true] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 4px #40230718; }
 .ml-header .ml-archive, .ml-title .ml-archive { margin-left: auto; padding-inline: 6px; color: #88401d; flex-shrink: 0; }
+.ml-header :is(h1, .ml-modes) { flex: none; }
+.ml-header .mn-picker { max-width: 37%; }
+.ml-scope-error button { margin-inline-start: 8px; color: var(--accent); cursor: pointer; }
+@media (min-width: 768px) and (max-width: 979px) {
+  .meeting-library .ml-header { gap: 8px; padding-inline: 12px; }
+  .ml-header .ml-modes button { padding-inline: 7px; }
+}
 .ml-filter { justify-content: space-between; margin: 8px 0 14px; }
 .ml-filter select { min-width: 0; max-width: 72%; border: 1px solid var(--line); background: var(--paper); }
 .ml-total, .meeting-search-note, .meeting-search-results { color: var(--ink-3); font-size: 13px; }

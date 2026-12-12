@@ -3,7 +3,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import { ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ClipboardCheck, Folder, Layers, Menu, PanelLeft, Plus, Settings2, X } from 'lucide-react';
 import { WorkspacePill } from '../../components/WorkspacePill';
 import { MeetingScopeProvider, useMeetingScope } from '../../prototype/meeting/_scopeContext';
-import { ScopePill } from '../../prototype/meeting/_axisShared';
+import { LibraryScopeShortcut, ScopePill } from '../../prototype/meeting/AxisScopeControls';
 import { meetingAdmin, meetingDestination, meetingNav, meetingSection } from './navigation';
 import '../../prototype/meeting/_tokens.css';
 import '../../prototype/meeting/meetingMobile.css';
@@ -105,7 +105,8 @@ function MeetingLayout() {
       {(narrow || (!axis && pathname !== '/meeting/library')) && <header className="mn-toolbar">
         {narrow && <button title="打开导航" aria-controls="meeting-navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={19} /></button>}
         <span>{title}</span>
-        {((axis && narrow) || (pathname === '/meeting/generation-center' && tab === 'versions')) && <ScopePill />}
+        {pathname === '/meeting/today' && <LibraryScopeShortcut />}
+        {((axis && narrow) || pathname === '/meeting/scopes' || (pathname === '/meeting/generation-center' && tab === 'versions')) && <ScopePill />}
         {narrow && ['/meeting/library','/meeting/today'].includes(pathname) && <Link to="/meeting/new" className="mn-create"><Plus size={15} />新建</Link>}
       </header>}
       <div className="mn-outlet"><Outlet /></div>

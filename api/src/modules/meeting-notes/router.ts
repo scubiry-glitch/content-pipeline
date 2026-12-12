@@ -38,6 +38,8 @@ import { registerScopesRoutes } from './routes/scopes.js';
 import { registerReviewRoutes } from './routes/review.js';
 import { registerTopicBriefsRoutes } from './routes/topicBriefs.js';
 import { registerVersionsRoutes } from './routes/versions.js';
+import { resolveRunScope } from './routes/runScope.js';
+import { meetingsForVersion } from './runs/versionScope.js';
 import { registerRestoreVersionRoutes } from './routes/restoreVersion.js';
 import { registerTodayRoutes } from './routes/today.js';
 import { registerTranscriptRoutes } from './routes/transcript.js';
@@ -71,28 +73,6 @@ async function resolveScopeUuid(db: any, idOrSlug: string): Promise<string | nul
   if (UUID_RE.test(idOrSlug)) return idOrSlug;
   const r = await db.query(`SELECT id FROM mn_scopes WHERE slug = $1 LIMIT 1`, [idOrSlug]);
   return r.rows[0]?.id ?? null;
-}
-
-/** P1 闸门 helper：列出 scope 下所有 meeting asset.id（assets.id 是 varchar） */
-async function collectMeetingsInScope(
-  db: any,
-  scope: { kind: string; id?: string | null },
-): Promise<string[]> {
-  if (scope.kind === 'meeting') return scope.id ? [scope.id] : [];
-  if (scope.kind === 'library') {
-    const r = await db.query(
-      `SELECT id FROM assets
-        WHERE type = 'meeting_note' OR type = 'meeting_minutes' OR (metadata ? 'meeting_kind')`,
-    );
-    return r.rows.map((row: any) => String(row.id));
-  }
-  // project / client / topic
-  if (!scope.id) return [];
-  const r = await db.query(
-    `SELECT meeting_id::text AS meeting_id FROM mn_scope_members WHERE scope_id = $1`,
-    [scope.id],
-  );
-  return r.rows.map((row: any) => row.meeting_id);
 }
 
 function emptyAxes(meetingId: string) {
@@ -1376,7 +1356,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 
       if (mode !== 'multi-axis') {
         // 异步入队：必须有 scope（claude-cli 跑全 meeting 上下文，scope=meeting 时拿单场，
-        // scope=project/client/topic/library 走 collectMeetingsInScope 的展开路径但
+        // scope=project/client/topic/library 走会议列表的展开路径但
         // claude-cli mode 在 runEngine.execute 里只用第一场 meeting 跑——目前不支持
         // 项目级 claude-cli 一锅端）
         const scope = body.scope ?? (body.meetingId ? { kind: 'meeting', id: body.meetingId } : null);
@@ -3649,63 +3629,18 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         reply.status(400);
         return { error: 'Bad Request', message: 'scope and axis are required' };
       }
-      let scope = body.scope as { kind?: string; id?: string };
+      const rawScope = body.scope as { kind?: string; id?: string };
       // 默认引擎 = staged（分层流水线）。未显式传 mode 的调用一律走 staged；
       // 历史兼容：显式传 multi-axis / api-oneshot / claude-cli 仍然生效。
       const mode: RunMode = parseRunMode(body.mode, 'staged');
       const archiveBatchId = body.archiveBatchId;
-      if (archiveBatchId !== undefined && (mode !== 'staged' || scope.kind !== 'meeting' ||
+      if (archiveBatchId !== undefined && (mode !== 'staged' || rawScope.kind !== 'meeting' ||
           typeof archiveBatchId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(archiveBatchId))) {
         return reply.status(400).send({ error: 'Bad Request', code: 'INVALID_ARCHIVE_BATCH_ID' });
       }
-      const allowedKinds = new Set(['library', 'project', 'client', 'topic', 'meeting']);
-      if (scope?.kind === 'scope' && scope?.id) {
-        const r = await engine.deps.db.query(
-          `SELECT id, kind
-             FROM mn_scopes
-            WHERE id::text = $1::text OR slug::text = $1::text
-            LIMIT 1`,
-          [scope.id],
-        );
-        if (r.rows[0]) {
-          scope = { kind: r.rows[0].kind, id: r.rows[0].id };
-        } else {
-          reply.status(400);
-          return { error: 'Bad Request', message: `unknown scope: ${scope.id}` };
-        }
-      } else if (
-        scope?.id
-        && scope.kind
-        && ['project', 'client', 'topic'].includes(scope.kind)
-        && !UUID_RE.test(scope.id)
-      ) {
-        const uuid = await resolveScopeUuid(engine.deps.db, scope.id);
-        if (uuid) {
-          scope = { ...scope, id: uuid };
-        } else {
-          reply.status(400);
-          return { error: 'Bad Request', message: `unknown scope: ${scope.id}` };
-        }
-      }
-      if (!scope?.kind || !allowedKinds.has(scope.kind)) {
-        reply.status(400);
-        return { error: 'Bad Request', message: `invalid scope kind: ${scope?.kind ?? 'unknown'}` };
-      }
-      const normalizedScope: { kind: string; id?: string } = { kind: scope.kind, id: scope.id };
-
-      // ============================================================
-      // P1 前置闸门：拦下 silent-succeeded 空跑（详情见 docs/plans/P1-precheck-gates.md）
-      // ============================================================
-
-      // Gate 1: project / client / topic 必须传 scope.id（meeting/library 例外）
-      if (['project', 'client', 'topic'].includes(scope.kind) && !scope.id) {
-        reply.status(400);
-        return {
-          error: 'Bad Request',
-          code: 'SCOPE_ID_REQUIRED',
-          message: `scope.id required for kind=${scope.kind}; otherwise we can't resolve which meetings to compute over`,
-        };
-      }
+      const resolved = await resolveRunScope(engine.deps.db, request, reply, rawScope);
+      if (!resolved) return;
+      const { workspaceId, scope } = resolved;
 
       // Gate 4: subDims 必须能映射到 computer（避免短 id 跑成 silent-succeeded 0 行）
       if (Array.isArray(body.subDims) && body.subDims.length > 0 && body.axis !== 'all') {
@@ -3723,7 +3658,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       }
 
       // Gate 2: 解析 scope 下的 meetings；project/client/topic 为 0 则拒
-      const meetingIds = await collectMeetingsInScope(engine.deps.db, normalizedScope);
+      const meetingIds = await meetingsForVersion(engine.deps.db, workspaceId, scope);
       if (meetingIds.length === 0 && scope.kind !== 'library') {
         reply.status(400);
         return {
@@ -3738,11 +3673,11 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       if (meetingIds.length > 0) {
         // F5 修：原 SQL 用 `id = ANY($1::text[])`，把 text[] 跟 UUID 列比，
         // PG 不隐式 cast 导致始终 0 命中，所有有内容的会议都被错判为 "0 字符"。
-        // 改成 id::text 比对，跟 collectMeetingsInScope 返回的 string[] 对齐。
+        // 改成 id::text 比对，跟 meetingsForVersion 返回的 string[] 对齐。
         const sumLen = await engine.deps.db.query(
           `SELECT COALESCE(SUM(LENGTH(content)), 0)::int AS total
-             FROM assets WHERE id::text = ANY($1::text[])`,
-          [meetingIds],
+             FROM assets WHERE id::text = ANY($1::text[]) AND workspace_id = $2`,
+          [meetingIds, workspaceId],
         );
         const totalChars = sumLen.rows[0]?.total ?? 0;
         const requiredMin = getMinTranscriptChars();
@@ -3751,8 +3686,8 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
             body.mode === 'staged' && scope.kind === 'meeting') {
           const short = await engine.deps.db.query(
             `SELECT content FROM assets WHERE id::text = $1
-               AND ($2::uuid IS NULL OR workspace_id = $2::uuid)`,
-            [scope.id, currentWorkspaceId(request)],
+               AND workspace_id = $2`,
+            [scope.id, workspaceId],
           );
           hasShortBody = parseTranscript(short.rows[0]?.content ?? '').segments
             .some((segment) => /[\p{L}\p{N}]/u.test(segment.text));
@@ -3785,7 +3720,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 
       // mode：默认 'multi-axis'；接受 'multi-axis' / 'claude-cli' / 'api-oneshot'
       const r = await engine.enqueueRun({
-        scope: scope as any,
+        scope,
         axis: body.axis,
         subDims: body.subDims,
         preset: body.preset,
@@ -3799,7 +3734,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         dependsOn: Array.isArray(body.dependsOn) ? body.dependsOn.filter((x: unknown) => typeof x === 'string') : undefined,
         triggerMeetingId: typeof body.triggerMeetingId === 'string' ? body.triggerMeetingId : undefined,
         expertRoles,
-        workspaceId: currentWorkspaceId(request) ?? undefined,
+        workspaceId,
         workerHint: typeof body.workerHint === 'string' ? body.workerHint : undefined,
         archiveBatchId,
         skipDuplicateMeetings: typeof body.skipDuplicateMeetings === 'boolean' ? body.skipDuplicateMeetings : undefined,

@@ -10,24 +10,15 @@ import { meetingNotesApi } from '../../api/meetingNotes';
 import { useAuth } from '../../contexts/AuthContext';
 import { CandidateReview } from './CandidateReview';
 import { SuggestionReview } from './SuggestionReview';
+import { ScopePicker } from './ScopePicker';
+import { useLibraryScopes, type ColorKey, type GroupKey, type TreeNode } from '../../apps/meeting/library/useLibraryScopes';
 import './libraryReview.css';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { MeetingSearch } from '../../apps/meeting/library/MeetingSearch';
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
-type GroupKey = 'project' | 'client' | 'topic';
-type ColorKey = 'accent' | 'teal' | 'amber' | 'ghost';
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-interface TreeNode {
-  id: string;
-  name: string;
-  color?: ColorKey;
-  count: number;
-  children?: TreeNode[];
-}
 
 interface Meeting {
   id: string;
@@ -881,8 +872,6 @@ export function Library() {
 
 function LibraryContent() {
   const navigate = useNavigate();
-  const [groupBy, setGroupBy] = useState<GroupKey>('project');
-  const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
 
@@ -890,23 +879,20 @@ function LibraryContent() {
   const usePreviewSheet = useIsMobile(1180);
   const [apiMeetings, setApiMeetings] = useState<Meeting[] | null>(null);
   const [apiState, setApiState] = useState<'loading' | 'ok' | 'error'>('loading');
-  const [scopeFailures, setScopeFailures] = useState<GroupKey[]>([]);
-  const [showArchived, setShowArchived] = useState(false);
-  // parentScopeId / parent_scope_id 兼容后端 camelCase + snake_case
-  type ApiScope = {
-    id: string; kind: 'project' | 'client' | 'topic'; slug: string; name: string;
-    status?: string;
-    parentScopeId?: string | null;
-    parent_scope_id?: string | null;
-  };
-  const [apiScopes, setApiScopes] = useState<Record<GroupKey, ApiScope[]> | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const reloadLibrary = () => setReloadTick((t) => t + 1);
+  const {
+    apiScopes, scopeFailures, retryScopes, groupBy, activeGroup, showArchived, toggleArchive,
+    select, setActiveGroup, groups, tree, groupOptions, grouped, unavailable,
+  } = useLibraryScopes(reloadTick, apiState === 'ok' ? apiMeetings : null);
+  const scopePending = Boolean(activeGroup && !apiScopes);
+  const scopeFailed = scopeFailures.includes(groupBy);
+  const blocked = unavailable || scopePending;
+  const activeNode = activeGroup && !blocked ? findNode(tree, activeGroup) : null;
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
     setApiState('loading');
-    setScopeFailures([]);
     loadMeetingLibrary(showArchived, controller.signal)
       .then((meetings) => {
         if (cancelled) return;
@@ -917,107 +903,17 @@ function LibraryContent() {
         if (cancelled) return;
         setApiState('error');
       });
-    Promise.allSettled([
-      meetingNotesApi.listScopes({ kind: 'project' }),
-      meetingNotesApi.listScopes({ kind: 'client' }),
-      meetingNotesApi.listScopes({ kind: 'topic' }),
-    ]).then((results) => {
-      if (cancelled) return;
-      const next: Record<GroupKey, ApiScope[]> = { project: [], client: [], topic: [] };
-      const kinds: GroupKey[] = ['project', 'client', 'topic'];
-      const failed: GroupKey[] = [];
-      results.forEach((r, i) => {
-        if (r.status === 'fulfilled' && Array.isArray(r.value?.items)) {
-          next[kinds[i]] = (r.value.items as ApiScope[]).filter((x) => x?.id);
-        } else failed.push(kinds[i]);
-      });
-      setScopeFailures(failed);
-      setApiScopes(next);
-    });
     return () => { cancelled = true; controller.abort(); };
   }, [showArchived, reloadTick]);
   const meetingsDisplay = apiState === 'ok' ? (apiMeetings ?? []) : [];
   const isLoading = apiState === 'loading';
   const isApiError = apiState === 'error';
 
-  const tree: TreeNode[] = useMemo(() => {
-    if (apiScopes && apiScopes[groupBy]?.length) {
-      const counts = new Map<string, number>();
-      for (const m of (apiMeetings ?? [])) {
-        // 049: 相关方多绑定 — 一场会议给多个 client 节点各计一次
-        const gids = groupBy === 'client'
-          ? (m.clientIds ?? (m.groups.client ? [m.groups.client] : []))
-          : [m.groups[groupBy]];
-        for (const gid of gids) {
-          if (gid) counts.set(gid, (counts.get(gid) ?? 0) + 1);
-        }
-      }
-      const colorPool: ColorKey[] = ['accent', 'teal', 'amber', 'ghost'];
-      // Pass 1: 建 id → 节点 map（带空 children）
-      const idMap = new Map<string, TreeNode & { _parent: string | null }>();
-      apiScopes[groupBy].forEach((s, i) => {
-        idMap.set(s.id, {
-          id: s.id,
-          name: s.name,
-          color: colorPool[i % colorPool.length],
-          count: counts.get(s.id) ?? counts.get(s.slug) ?? 0,
-          children: [],
-          _parent: s.parentScopeId ?? s.parent_scope_id ?? null,
-        });
-      });
-      // Pass 2: 把每个非根节点挂到父节点 children
-      const roots: TreeNode[] = [];
-      idMap.forEach((node) => {
-        const parentId = node._parent;
-        if (parentId && idMap.has(parentId)) {
-          idMap.get(parentId)!.children!.push(node);
-        } else {
-          roots.push(node);
-        }
-      });
-      // Pass 3: 节点按 name 中文排序；空 children 数组转 undefined（FolderNode 据此决定显示 caret）
-      const sortDeep = (nodes: TreeNode[]) => {
-        nodes.sort((a, b) => a.name.localeCompare(b.name, 'zh'));
-        nodes.forEach((n) => {
-          if (n.children && n.children.length === 0) (n as any).children = undefined;
-          else if (n.children) sortDeep(n.children);
-        });
-      };
-      sortDeep(roots);
-      return roots;
-    }
-    return [];
-  }, [apiScopes, groupBy, apiMeetings]);
-
-  const groupOptions = useMemo(() => {
-    function flatten(nodes: TreeNode[], prefix = ''): Array<{ id: string; label: string }> {
-      return nodes.flatMap(n => [{ id: n.id, label: prefix + n.name }, ...flatten(n.children ?? [], prefix + n.name + ' / ')]);
-    }
-    return flatten(tree);
-  }, [tree]);
-
-  const matchGroup = (m: Meeting, gid: string | null): boolean => {
-    if (!gid) return true;
-    // 049: 相关方多绑定 — 会议挂在任一命中的 client 节点（含父级后代）下都显示
-    const mids = groupBy === 'client'
-      ? (m.clientIds ?? (m.groups.client ? [m.groups.client] : []))
-      : [m.groups[groupBy]];
-    if (mids.includes(gid)) return true;
-    // 递归：选中父级时, 后代节点（任意深度）下绑定的会议也要显示
-    const node = findNode(tree, gid);
-    if (!node?.children) return false;
-    const collectDescendants = (n: TreeNode): string[] =>
-      (n.children ?? []).flatMap((c) => [c.id, ...collectDescendants(c)]);
-    const descendants = collectDescendants(node);
-    return mids.some((mid) => descendants.includes(mid));
-  };
-
   const [searchQuery, setSearchQuery] = useState('');
   const normalizedQ = searchQuery.trim().toLowerCase();
-  const grouped = meetingsDisplay.filter(m => matchGroup(m, activeGroup));
   const visible = !normalizedQ ? grouped : grouped.filter(m =>
     [m.title, ...m.tags, ...Object.values(m.groupNames)].join(' ').toLowerCase().includes(normalizedQ));
-  const selected = selectedId ? (meetingsDisplay.find(m => m.id === selectedId) ?? null) : null;
+  const selected = selectedId ? (visible.find(m => m.id === selectedId) ?? null) : null;
   const closePreview = useCallback(() => setSelectedId(null), []);
 
   // 分页：客户端切片 visible · 过滤变化时回到第 1 页
@@ -1208,13 +1104,14 @@ function LibraryContent() {
   const groupMode = (
     <div className="ml-modes" aria-label="分组方式">
       {groupTabs.map(g => <button key={g.id} type="button" aria-pressed={groupBy === g.id}
-        onClick={() => { setGroupBy(g.id); setActiveGroup(null); }}>{g.label}</button>)}
+        onClick={() => select(g.id, '')}>{g.label}</button>)}
     </div>
   );
-  const archiveSwitch = <button className="ml-archive" type="button" onClick={() => setShowArchived(v => !v)}>
+  const archiveSwitch = <button className="ml-archive" type="button" onClick={toggleArchive}>
     {showArchived ? '返回会议库' : '查看归档'}
   </button>;
-  const total = apiState === 'ok' && <span className="ml-total">{visible.length} 场会议</span>;
+  const ready = apiState === 'ok' && !blocked;
+  const total = ready && <span className="ml-total">{visible.length} 场会议</span>;
   return (
     <div className="meeting-library" style={{
       height: '100%', minWidth: 0, display: 'grid', gridTemplateRows: isMobile ? 'minmax(0, 1fr)' : 'auto minmax(0, 1fr)',
@@ -1223,6 +1120,9 @@ function LibraryContent() {
         <h1>会议库</h1>
         {groupMode}
         {archiveSwitch}
+        <ScopePicker groups={groups} selectedId={unavailable ? '' : activeGroup ?? ''} onSelect={select}
+          loading={!apiScopes} failed={scopeFailures.length > 0} retry={retryScopes} unavailable={unavailable}
+          meta={ready ? grouped.length + (showArchived ? ' 场已归档' : ' 场会议') : ''} />
       </header>}
       <div style={{
         display: 'grid',
@@ -1268,7 +1168,7 @@ function LibraryContent() {
           <div style={{ height: 8 }} />
 
           {apiState === 'ok' && tree.map(node => (
-            <FolderNode key={node.id} node={node} active={activeGroup}
+            <FolderNode key={node.id} node={node} active={unavailable ? null : activeGroup}
               onSelect={setActiveGroup} onRename={setRenaming} renaming={renaming}
               onCommitRename={handleRenameScope} onDelete={handleDeleteScope}
               onDropMeeting={handleDropMeeting}
@@ -1284,42 +1184,43 @@ function LibraryContent() {
 
         <div role="region" aria-label="会议列表" style={{ minWidth: 0, overflow: 'auto', padding: isMobile ? '16px' : '22px 28px' }}>
           <div className="ml-title">
-            <h2>{showArchived ? '已归档会议' : activeGroup ? findNode(tree, activeGroup)?.name ?? '所选分组' : '全部会议'}</h2>
+            <h2>{unavailable ? '范围不可用' : scopePending ? '所选分组'
+              : showArchived ? '已归档会议' : activeNode?.name ?? '全部会议'}</h2>
             {isMobile ? archiveSwitch : total}
           </div>
-          <MeetingSearch key={[activeGroup, groupBy, showArchived, reloadTick].join(':')}
+          <MeetingSearch key={[activeGroup, groupBy, blocked, showArchived, reloadTick].join(':')}
             query={searchQuery} setQuery={setSearchQuery} meetings={grouped} />
           {isMobile && <>
             {groupMode}
             <div className="ml-filter">
-              <select aria-label="筛选分组" value={activeGroup ?? ''} onChange={e => setActiveGroup(e.target.value || null)}>
+              <select aria-label="筛选分组" value={blocked ? 'unavailable' : activeGroup ?? ''} onChange={e => setActiveGroup(e.target.value || null)}>
                 <option value="">全部{groupBy === 'project' ? '项目' : groupBy === 'client' ? '相关方' : '主题'}</option>
+                {blocked && <option value="unavailable" disabled>{scopePending ? '正在读取分组…' : '范围不可用'}</option>}
                 {groupOptions.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
               </select>
               {total}
             </div>
           </>}
-          {scopeFailures.includes(groupBy) && <p role="alert">暂时无法读取分组。<button onClick={reloadLibrary}>重试</button></p>}
+          {(scopeFailed || unavailable) && <p className="ml-scope-error" role="alert">
+            {scopeFailed ? <>暂时无法读取分组。<button onClick={retryScopes}>重试</button></> : '所选分组不存在或已不可用。'}
+            {unavailable && <button onClick={() => setActiveGroup(null)}>返回全部</button>}
+          </p>}
           {/* Sub-folders if current group has children */}
-          {activeGroup && (() => {
-            const node = findNode(tree, activeGroup);
-            if (!node?.children) return null;
-            return (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-                {node.children.map(c => (
-                  <button key={c.id} onClick={() => setActiveGroup(c.id)} style={{
-                    padding: '6px 12px', border: '1px solid var(--line-2)', background: 'var(--paper)',
-                    borderRadius: 5, fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6,
-                    fontFamily: 'var(--sans)', color: 'var(--ink-2)',
-                  }}>
-                    <Icon name="folder" size={11} />
-                    {c.name}
-                    <MonoMeta style={{ fontSize: 10 }}>{c.count}</MonoMeta>
-                  </button>
-                ))}
-              </div>
-            );
-          })()}
+          {activeNode?.children && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+              {activeNode.children.map(c => (
+                <button key={c.id} onClick={() => setActiveGroup(c.id)} style={{
+                  padding: '6px 12px', border: '1px solid var(--line-2)', background: 'var(--paper)',
+                  borderRadius: 5, fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6,
+                  fontFamily: 'var(--sans)', color: 'var(--ink-2)',
+                }}>
+                  <Icon name="folder" size={11} />
+                  {c.name}
+                  <MonoMeta style={{ fontSize: 10 }}>{c.count}</MonoMeta>
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="ml-cards">
             {pagedVisible.map(m => (
@@ -1331,11 +1232,11 @@ function LibraryContent() {
                 draggable={!isMobile && UUID_RE.test(m.id)}
               />
             ))}
-            {visible.length === 0 && (
+            {!unavailable && visible.length === 0 && (
               <div role="status" className="ml-meta" style={{ gridColumn: '1 / -1', padding: '24px 0' }}>
                 {isLoading ? '正在读取会议…' : isApiError ?
                   <>会议列表暂时无法加载。<button onClick={reloadLibrary}>重试</button></>
-                  : normalizedQ ? '标题、类型或分组中无匹配项。'
+                  : scopePending ? '正在读取分组…' : normalizedQ ? '标题、类型或分组中无匹配项。'
                   : showArchived ? '暂无归档会议。' : activeGroup ? '这个分组里还没有会议。' : '暂无会议。'}
               </div>
             )}
@@ -1344,7 +1245,7 @@ function LibraryContent() {
           {visible.length > PAGE_SIZE && (
             <Pager page={safePage} totalPages={totalPages} total={visible.length} pageSize={PAGE_SIZE} onChange={setPage} />
           )}
-          {!showArchived && (
+          {!showArchived && !blocked && (
             <section className="library-review" aria-label="会议分组审核">
               <SuggestionReview onChange={reloadLibrary} />
               {apiScopes && !scopeFailures.length && <CandidateReview scopes={apiScopes} onChange={reloadLibrary} />}

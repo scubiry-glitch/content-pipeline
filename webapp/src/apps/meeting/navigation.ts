@@ -23,7 +23,7 @@ export const meetingReview = [
 export const meetingAdmin = [
   { label: '花名册', to: '/meeting/people-roster' },
   { label: '分组人物管理', to: axisPeopleLink('manage') },
-  { label: '生成任务', to: '/meeting/generation-center' },
+  { label: '生成中心', to: '/meeting/generation-center' },
   { label: '采集来源', to: '/meeting-note-sources' },
 ];
 

@@ -5,6 +5,7 @@
 
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowUpRight, RotateCw } from 'lucide-react';
 import { Icon, MonoMeta, SectionLabel, MockBadge } from './_atoms';
 import type { IconName } from './_atoms';
 import { useMeetingScope } from './_scopeContext';
@@ -230,8 +231,8 @@ type RunDetail = {
   startedAt: string; finishedAt: string; costTokens: number; costMs: number;
 };
 
-function RunBadge({ axis, onRegenerate }: {
-  axis: AxisName; onRegenerate?: () => void;
+function RunBadge({ axis, centerUrl, onRegenerate }: {
+  axis: AxisName; centerUrl: string; onRegenerate?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
@@ -365,7 +366,7 @@ function RunBadge({ axis, onRegenerate }: {
                   borderRadius: 4, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5,
                 }}>📚 版本</button>
               )}
-              <button onClick={() => navigate(versionsUrl)} style={{
+              <button onClick={() => navigate(centerUrl)} style={{
                 flex: 1, padding: '7px 10px', fontSize: 11.5, fontFamily: 'var(--sans)',
                 border: '1px solid var(--ink)', background: 'var(--ink)', color: 'var(--paper)',
                 borderRadius: 4, cursor: 'pointer',
@@ -430,13 +431,20 @@ export function DimShell({
   const content = showContent ? children
     : !ledger || scope.unavailable || scope.loading ? <ScopeSelection />
     : <WorkspaceLedger key={ledger} kind={ledger} />;
+  const centerParams = new URLSearchParams({ tab: 'queue' });
+  if (axis !== '纵向视图 · 跨会议') centerParams.set('axis', AXIS_BACKEND_ID[axis]);
+  if (scoped) centerParams.set('scopeId', scope.effectiveScopeId);
+  const centerUrl = '/meeting/generation-center?' + centerParams;
+  const regenerate = !mock && !management && !scope.loading && !scope.unavailable && !scope.failed && axis !== '纵向视图 · 跨会议'
+    ? onOpenRegenerate : undefined;
   const tools = showTools && (
     <Fragment key={scope.effectiveScopeId}>
       <CrossAxisLink axis={axis} />
-      <RunBadge axis={axis} onRegenerate={scope.kindId === 'project' ? onOpenRegenerate : undefined} />
+      <RunBadge axis={axis} centerUrl={centerUrl} onRegenerate={regenerate} />
     </Fragment>
   );
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile(767);
+  const compact = useIsMobile(1050);
 
   const axisTitle = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -550,22 +558,12 @@ export function DimShell({
     };
   }, [isMobile]);
 
-  const regenerateButton = (
-    <button
-      onClick={onOpenRegenerate}
-      disabled={!onOpenRegenerate}
-      title="重新生成此轴数据"
-      style={{
-        border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 5,
-        padding: '5px 10px', fontSize: 11.5,
-        cursor: onOpenRegenerate ? 'pointer' : 'not-allowed',
-        color: onOpenRegenerate ? 'var(--ink-2)' : 'var(--ink-4)',
-        display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'var(--sans)',
-        opacity: onOpenRegenerate ? 1 : 0.6, flexShrink: 0,
-      }}>
-      <span style={{ fontSize: 13, lineHeight: 1 }}>↻</span>{!isMobile && ' 重算'}
-    </button>
-  );
+  const actions = !mock && <div className="mn-analysis-actions">
+    {regenerate && <button type="button" aria-label="重算" onClick={regenerate}>
+      <RotateCw size={14} aria-hidden />重算
+    </button>}
+    <Link to={centerUrl} aria-label="生成中心">生成中心<ArrowUpRight size={14} aria-hidden /></Link>
+  </div>;
 
   const subLabel = tabs.find((t) => t.id === tab)?.sub;
 
@@ -585,7 +583,7 @@ export function DimShell({
             minHeight: 48,
           }}>
             {axisTitle}
-            {showTools && scope.kindId === 'project' && <div style={{ marginLeft: 'auto', flexShrink: 0 }}>{regenerateButton}</div>}
+            {actions}
           </div>
           {/* Row 2: tab strip — snap-scroll + 自动居中 + 左右渐隐 + 位置点 */}
           <div style={{ position: 'relative' }}>
@@ -673,25 +671,26 @@ export function DimShell({
               避免 3 row 堆叠 */}
           <div style={{
             display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
-            padding: '10px 28px 8px',
+            padding: compact ? '10px 16px 8px' : '10px 28px 8px',
             minHeight: 52,
           }}>
             {axisTitle}
-            <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+            <div className="mn-analysis-toolbar">
               <ScopePill />
-              {tools}
+              {!compact && tools}
+              {actions}
             </div>
           </div>
           {/* Row 2: tab strip 整行 + 当前 sub label */}
           <div style={{
             display: 'flex', alignItems: 'center', gap: 14,
-            padding: '0 28px 10px',
+            padding: compact ? '0 16px 10px' : '0 28px 10px',
             minWidth: 0,
           }}>
             <div style={{ minWidth: 0, overflowX: 'auto' }} className="mp-scroll-h">
               {tabStrip}
             </div>
-            {subLabel && (
+            {!compact && subLabel && (
               <span style={{
                 fontSize: 12, color: 'var(--ink-3)',
                 fontFamily: 'var(--sans)',
@@ -701,10 +700,14 @@ export function DimShell({
                 {subLabel}
               </span>
             )}
-            <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
-              {showTools && ledger && <AxisSourceIndicator key={scope.effectiveScopeId + tab} axis={axis} tab={tab} />}
-            </div>
+            {!compact && showTools && ledger && <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
+              <AxisSourceIndicator key={scope.effectiveScopeId + tab} axis={axis} tab={tab} />
+            </div>}
           </div>
+          {compact && showTools && <div className="mn-analysis-meta">
+            {ledger && <AxisSourceIndicator key={scope.effectiveScopeId + tab} axis={axis} tab={tab} />}
+            {tools}
+          </div>}
         </header>
       )}
 
@@ -739,7 +742,7 @@ export function RegenerateOverlay({
         background: 'var(--paper)', boxShadow: '-20px 0 40px -10px rgba(0,0,0,0.2)',
         display: 'flex', flexDirection: 'column', position: 'relative',
       }}>
-        <button onClick={onClose} title="关闭" style={{
+        <button onClick={onClose} title="关闭" aria-label="关闭重算面板" style={{
           position: 'absolute', top: 14, right: 16, zIndex: 2,
           border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 4,
           width: 28, height: 28, cursor: 'pointer',

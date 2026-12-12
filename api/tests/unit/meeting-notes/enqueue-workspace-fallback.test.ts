@@ -88,6 +88,9 @@ describe('runEngine.enqueue · 按资产工作区兜底', () => {
     const [ins] = insertCalls(query);
     expect(isExplicitWsInsert(ins[0])).toBe(false);
     expect(assetWsLookups(query).length).toBe(0);
+    const dedupe = query.mock.calls.find(([sql]) => sql.includes("state IN ('queued','running')"));
+    expect(dedupe?.[0]).toContain("FROM workspaces WHERE slug = 'default'");
+    expect(dedupe?.[1]).toEqual(['library', null, 'all', null, true]);
   });
 
   it('meeting scope 资产查不到 → 回落 DEFAULT INSERT', async () => {
@@ -145,5 +148,34 @@ describe('runEngine.enqueue · 按资产工作区兜底', () => {
     const r = await engine.enqueueRun(ENQUEUE);
     expect(r).toEqual({ ok: true, runId: 'run-old', reason: 'dedupe-existing' });
     expect(wsRepairUpdates(query).length).toBe(0);
+  });
+
+  it.each(['queued', 'running'])('全库重算不能复用或改写其他工作区的 %s 任务', async state => {
+    const { deps, query } = makeDeps();
+    query.mockImplementation(async (sql: string, args: unknown[]) => {
+      if (sql.includes("state IN ('queued','running')")) {
+        if (sql.includes('workspace_id = $4') && args[3] === ASSET_WS && args[4] === false) return { rows: [] };
+        return { rows: [{ id: 'run-other', state, workspace_id: DEFAULT_WS }] };
+      }
+      if (sql.includes('INSERT INTO mn_runs')) return { rows: [{ id: 'run-new' }] };
+      return { rows: [] };
+    });
+    const result = await new MeetingNotesEngine(deps).enqueueRun({
+      scope: { kind: 'library' }, axis: 'people', workspaceId: ASSET_WS, triggeredBy: 'manual',
+    });
+    expect(result.runId).toBe('run-new');
+    expect(wsRepairUpdates(query)).toHaveLength(0);
+    expect(insertCalls(query)).toHaveLength(1);
+  });
+
+  it('全库同工作区、同轴的任务仍然复用', async () => {
+    const { deps, query } = makeDeps();
+    query.mockImplementation(async (sql: string) => sql.includes("state IN ('queued','running')")
+      ? { rows: [{ id: 'run-same', state: 'queued', workspace_id: ASSET_WS }] } : { rows: [] });
+    const result = await new MeetingNotesEngine(deps).enqueueRun({
+      scope: { kind: 'library' }, axis: 'people', workspaceId: ASSET_WS, triggeredBy: 'manual',
+    });
+    expect(result).toMatchObject({ runId: 'run-same', reason: 'dedupe-existing' });
+    expect(insertCalls(query)).toHaveLength(0);
   });
 });

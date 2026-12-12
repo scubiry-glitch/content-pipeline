@@ -242,3 +242,66 @@ it('范围请求失败时保留目标链接，重试成功后解析原选中的�
   expect(scope.effectiveScopeId).toBe(ids[0]);
   expect(scope.label).toBe('项目甲');
 });
+
+const pickerButton = () => root.root.findByProps({ 'aria-haspopup': 'dialog', 'data-scope-trigger': true });
+const press = async (label: string) => {
+  const button = root.root.findAllByType('button').find(b => b.props['aria-label'] === label);
+  expect(button, label).toBeDefined();
+  await act(async () => button!.props.onClick());
+};
+
+it('范围胶囊按全库、项目、相关方和主题分组，浏览分类不改变当前范围或误选第一项', async () => {
+  api.listScopes.mockImplementation(async ({ kind }) => ({ items: kind === 'client'
+    ? [{ id: ids[2], name: '相关方甲', meetingCount: 8 }] : kind === 'project' ? [{ id: ids[0], name: '项目甲' }] : [] }));
+  await render('/meeting/axes/people?tab=commitments', <AxisPeople />);
+  expect(text()).toContain('LIBRARY');
+  expect(text()).not.toContain('48 meetings');
+  await act(async () => pickerButton().props.onClick());
+  expect(text()).toContain('主题');
+  await press('项目');
+  expect(scope.effectiveScopeId).toBe('');
+  expect(api.listScopeCommitments).not.toHaveBeenCalled();
+  await press('相关方');
+  await press('相关方甲');
+  expect(scope.kindId).toBe('client');
+  expect(scope.effectiveScopeId).toBe(ids[2]);
+  expect(pickerButton().props['aria-expanded']).toBe(false);
+  expect(text()).toContain('8 场会议');
+  expect(text()).not.toContain('已入队');
+  await act(async () => pickerButton().props.onClick());
+  await press('全库');
+  expect(search).toBe('?tab=commitments');
+});
+
+it('全库和有效分组可直接打开重算与生成中心，保留轴和范围且不需悬停', async () => {
+  await render('/meeting/axes/projects?tab=risks', <AxisProjects />);
+  const links = () => root.root.findAllByType('a').filter(a => a.props['aria-label'] === '生成中心');
+  const regen = () => root.root.findAllByType('button').filter(b => b.props['aria-label'] === '重算');
+  expect(links()).toHaveLength(1);
+  expect(links()[0].props.href).toBe('/meeting/generation-center?tab=queue&axis=projects');
+  expect(regen()).toHaveLength(1);
+  await act(async () => scope.setInstance('project', ids[1]));
+  expect(links()[0].props.href).toBe('/meeting/generation-center?tab=queue&axis=projects&scopeId=' + ids[1]);
+  expect(regen()).toHaveLength(1);
+  await act(async () => go('/meeting/axes/projects?tab=risks&scopeId=' + ids[2]));
+  expect(regen()).toHaveLength(0);
+  expect(text()).toContain('范围不可用');
+});
+
+it('跨会演变提供队列入口，不提供不支持的重算', async () => {
+  await render('/meeting/longitudinal?scopeId=' + ids[0], <LongitudinalView />);
+  expect(text()).toContain('/meeting/generation-center?tab=queue&scopeId=' + ids[0]);
+  expect(text()).not.toContain('"aria-label":"重算"');
+});
+
+it('今天页只在打开范围菜单时读目录，选项目打开已筛选的会议库', async () => {
+  const { LibraryScopeShortcut } = await import('../src/prototype/meeting/AxisScopeControls');
+  await render('/meeting/today', <LibraryScopeShortcut />);
+  expect(api.listScopes).not.toHaveBeenCalled();
+  await act(async () => pickerButton().props.onClick());
+  expect(api.listScopes).toHaveBeenCalledTimes(3);
+  await press('项目');
+  await press('项目乙');
+  expect(search).toBe('?scopeKind=project&scopeId=' + ids[1]);
+  expect(api.listScopes).toHaveBeenCalledTimes(3);
+});

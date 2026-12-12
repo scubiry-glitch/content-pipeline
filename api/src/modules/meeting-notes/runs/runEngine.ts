@@ -617,7 +617,8 @@ export class RunEngine {
       }
     }
 
-    // F5 · scope+axis 级去重：同 scope+axis 已有 queued/running 时直接复用，
+    // 同工作区、范围和轴去重。仅无显式工作区的内部单场补算兼容历史 Default 任务。
+    // 未解析工作区的内部任务与 INSERT 的 DEFAULT 保持一致。
     // 避免用户连点 / scheduler 反复触发把同一作业堆 30+ 条进队（实测 4-28 美租金融
     // 一天堆 30 条全 cancelled）。命中已有 run 时返回它的 id 让前端能跟 SSE 进度，
     // 而不是悄悄插一条新的让用户在生成中心看到一堆复制品。
@@ -627,10 +628,11 @@ export class RunEngine {
           WHERE scope_kind = $1
             AND COALESCE(scope_id::text,'') = COALESCE($2::text,'')
             AND axis = $3
+            AND (workspace_id = $4::uuid OR ($5::boolean AND workspace_id = (SELECT id FROM workspaces WHERE slug = 'default')))
             AND state IN ('queued','running')
           ORDER BY created_at DESC
           LIMIT 1`,
-        [scopeNorm.kind, scopeNorm.id ?? null, req.axis],
+        [scopeNorm.kind, scopeNorm.id ?? null, req.axis, wsId, !wsId || (!req.workspaceId && scopeNorm.kind === 'meeting')],
       );
       if (dup.rows.length > 0) {
         const existing = dup.rows[0] as { id: string; state: string; workspace_id: string | null };
