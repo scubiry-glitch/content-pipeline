@@ -167,8 +167,8 @@ remote_rebuild_dist() {
     ok "远端 npm install ($ws)"
   done
 
-  # npm run build（仅 rebuild_csv 的 workspace）
-  for ws in "${build_ws[@]}"; do
+  # npm run build（仅 rebuild_csv 的 workspace）；${var[@]+…} 防 bash 3.2 set -u 空数组崩
+  for ws in ${build_ws[@]+"${build_ws[@]}"}; do
     if ! ssh "${SSH_BASE[@]}" -p "$port" "$ssh_target" "bash -lc \"set -euo pipefail; cd $repo/$ws && npm run build\""; then
       fail "远端 npm run build ($ws) 失败"
       return 1
