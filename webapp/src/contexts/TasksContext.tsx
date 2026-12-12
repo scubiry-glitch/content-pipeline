@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useCallback } from 'react';
 import type { Task } from '../types';
 import { tasksApi } from '../api/client';
+import { useSettings } from './SettingsContext';
 import { useCachedData } from '../hooks/useSWRConfig';
 
 interface TasksContextType {
@@ -19,7 +20,6 @@ interface TasksContextType {
 
 const TasksContext = createContext<TasksContextType | undefined>(undefined);
 
-// SWR key for tasks list
 const TASKS_PAGE_SIZE = 50;
 const TASKS_MAX_PAGES = 6;
 
@@ -50,7 +50,7 @@ async function fetchTasksByCursor(): Promise<Task[]> {
 }
 
 export function TasksProvider({ children, cacheKey }: { children: React.ReactNode; cacheKey: string }) {
-  // 使用 SWR 缓存任务列表数据（5分钟缓存）
+  const { settings } = useSettings();
   const {
     data: tasksData,
     error,
@@ -61,8 +61,9 @@ export function TasksProvider({ children, cacheKey }: { children: React.ReactNod
     cacheKey,
     fetchTasksByCursor,
     {
-      // 每30秒自动刷新（对应 Dashboard 自动刷新需求）
-      refreshInterval: 30000,
+      // 合并同一时刻的重复请求，但不要用全局五分钟去重期跳过用户设置的轮询。
+      dedupingInterval: 2000,
+      refreshInterval: settings.autoRefresh ? settings.refreshInterval * 1000 : 0,
       // 避免后端启动/迁移阶段 HTTP 长时间 pending 时 SWR 一直 isLoading，导致 /tasks 无限「加载中」
       fallbackData: [],
     }

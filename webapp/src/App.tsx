@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from 'react';
+import { Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { SettingsProvider } from './contexts/SettingsContext';
 import { AuthProvider } from './contexts/AuthContext';
@@ -7,7 +7,6 @@ import { ApiErrorContainer } from './components/ApiErrorToast';
 import { RequireAuth } from './components/RequireAuth';
 import { PageLoading } from './shared/WorkspaceScreen';
 import { Login } from './pages/Login';
-import { initTheme } from './themes';
 import { meetingRoutes, publicMeetingRoutes } from './apps/meeting/routes';
 import { knowledgeRoutes } from './apps/knowledge/routes';
 import { ceoRoutes } from './apps/ceo/routes';
@@ -28,10 +27,6 @@ export const appRoutes = (
 );
 
 export default function App() {
-  useEffect(() => {
-    initTheme();
-  }, []);
-
   return (
     <ErrorBoundary>
       <SettingsProvider>

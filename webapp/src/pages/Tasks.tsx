@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { TaskList } from '../components/TaskList';
 import { CreateTaskModal, type CreateTaskData } from '../components/CreateTaskModal';
 import { ExportButton } from '../components/ExportButton';
+import { TASK_STATUS_FILTERS, useSettings } from '../contexts/SettingsContext';
 import { useTasks } from '../contexts/TasksContext';
 import './Tasks.css';
 
@@ -12,17 +13,6 @@ const TABS = [
   { id: 'hidden', label: '🙈 隐藏任务', path: '/archive/hidden', description: '管理已隐藏的任务' },
   { id: 'recycle', label: '🗑️ 回收站', path: '/archive/recycle-bin', description: '恢复或永久删除任务' },
   { id: 'orchestrator', label: '🎼 编排器', path: '/orchestrator', description: '配置工作流程规则' },
-];
-
-// 状态筛选器
-const STATUS_FILTERS = [
-  { key: 'all', label: '全部任务' },
-  { key: 'pending', label: '待处理' },
-  { key: 'planning', label: '选题中' },
-  { key: 'researching', label: '研究中' },
-  { key: 'writing', label: '写作中' },
-  { key: 'reviewing', label: '评审中' },
-  { key: 'completed', label: '已完成' },
 ];
 
 // Tab导航组件 - 横向样式
@@ -61,7 +51,8 @@ function TasksTabs() {
 }
 
 export function Tasks() {
-  const [activeFilter, setActiveFilter] = useState('all');
+  const { settings } = useSettings();
+  const [activeFilter, setActiveFilter] = useState<string>(settings.defaultFilter);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const { tasks, createTask } = useTasks();
@@ -138,7 +129,7 @@ export function Tasks() {
         <div className="sidebar-filters">
           <div className="nav-section-title">状态筛选</div>
           <ul className="filter-list">
-            {STATUS_FILTERS.map((filter) => (
+            {TASK_STATUS_FILTERS.map((filter) => (
               <li key={filter.key}>
                 <button
                   className={`filter-item ${activeFilter === filter.key ? 'active' : ''}`}
@@ -172,7 +163,7 @@ export function Tasks() {
               共 {filteredTasks.length} 个任务
               {activeFilter !== 'all' && (
                 <span className="filter-tag">
-                  {STATUS_FILTERS.find(f => f.key === activeFilter)?.label}
+                  {TASK_STATUS_FILTERS.find(f => f.key === activeFilter)?.label}
                 </span>
               )}
             </span>

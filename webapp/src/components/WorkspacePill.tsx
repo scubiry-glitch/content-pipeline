@@ -12,9 +12,10 @@ type Tone = 'light' | 'dark';
 interface Props {
   tone?: Tone;
   size?: 'sm' | 'xs';
+  beforeManage?: () => boolean;
 }
 
-export function WorkspacePill({ tone = 'light', size = 'sm' }: Props) {
+export function WorkspacePill({ tone = 'light', size = 'sm', beforeManage }: Props) {
   const { user, currentWorkspace, workspaces, switchWorkspace } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -154,6 +155,7 @@ export function WorkspacePill({ tone = 'light', size = 'sm' }: Props) {
 
           <button
             onClick={() => {
+              if (beforeManage && !beforeManage()) return;
               setOpen(false);
               navigate('/settings/workspaces');
             }}

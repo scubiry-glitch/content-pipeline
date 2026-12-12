@@ -89,6 +89,7 @@ export const legacyRoutes = (
     <Route element={<TaskListRoute />}>
       <Route path="/" element={<PortalHome />} />
     </Route>
+    <Route path="/settings" element={<Settings />} />
     <Route element={<NotificationProvider><ActivityProvider><Layout /></ActivityProvider></NotificationProvider>}>
       <Route element={<TaskListRoute />}>
         <Route path="dashboard" element={<Dashboard />} />
@@ -167,7 +168,6 @@ export const legacyRoutes = (
       <Route path="archive/hidden" element={<HiddenTasks />} />
       <Route path="archive/recycle-bin" element={<RecycleBin />} />
       <Route path="quality-dashboard" element={<QualityDashboard />} />
-      <Route path="settings" element={<Settings />} />
       <Route path="notifications" element={<Notifications />} />
       <Route path="ai-task-recommendations" element={<AITaskRecommendations />} />
       <Route path="admin/taxonomy" element={<AdminTaxonomy />} />

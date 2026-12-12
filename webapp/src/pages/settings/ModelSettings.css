@@ -1,0 +1,177 @@
+.pref-models {
+  container-type: inline-size;
+  width: 100%;
+  max-width: 780px;
+  min-width: 0;
+  color: var(--pref-ink);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.pref-models :is(h2, h3, p, ul) { margin: 0; }
+.pref-models h2 { margin-bottom: 16px; font-size: 20px; letter-spacing: -.025em; font-weight: 650; }
+.pref-models h3 { margin: 28px 0 5px; font-size: 17px; font-weight: 650; }
+.pref-models ul { padding: 0; list-style: none; }
+.pref-models strong { font-weight: 600; }
+.pref-models .pm-description { margin-bottom: 14px; font-size: 13px; color: var(--pref-muted); }
+.pref-models .pm-empty { padding: 22px 20px; color: var(--pref-muted); }
+.pref-models .pm-load,
+.pref-models .pm-confirm,
+.pref-models .pm-actions,
+.pref-models .pm-default {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 20px;
+}
+
+.pref-models .pm-default { border-bottom: 1px solid var(--pref-line); }
+.pref-models .pm-symbol {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--pref-soft);
+  color: var(--pref-accent);
+}
+.pref-models .pm-default code {
+  max-width: 100%;
+  color: var(--pref-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.pref-models .pm-service {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  margin: 0 20px;
+  padding: 16px 0;
+}
+.pref-models .pm-service + .pm-service { border-top: 1px solid var(--pref-line); }
+.pref-models .pm-info { min-width: 0; flex: 1 1 125px; overflow-wrap: anywhere; }
+.pref-models .pm-info :is(p, summary),
+.pref-models .pm-name span,
+.pref-models .pm-task-label span,
+.pref-models .pm-confirm p {
+  color: var(--pref-muted);
+  font-size: 12px;
+}
+.pref-models .pm-info :is(p, details) { margin-top: 4px; }
+.pref-models .pm-name { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; }
+.pref-models .pm-info summary { cursor: pointer; width: fit-content; list-style: none; }
+.pref-models .pm-info summary::-webkit-details-marker { display: none; }
+.pref-models .pm-info summary:hover { color: var(--pref-accent); }
+.pref-models .pm-info summary svg { display: inline-block; vertical-align: middle; margin-left: 4px; }
+.pref-models .pm-info details[open] summary svg { transform: rotate(180deg); }
+.pref-models .pm-confirm {
+  grid-column: 1 / -1;
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--pref-soft);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.pref-models .pm-confirm p { margin-top: 3px; }
+.pref-models .pm-confirm button { margin-left: auto; }
+
+.pref-models .pm-grid {
+  display: grid;
+  grid-template-columns: minmax(120px, .8fr) repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+}
+.pref-models .pm-column-head {
+  background: var(--pref-bg);
+  border-radius: inherit;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+  color: var(--pref-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.pref-models .pm-task { border-top: 1px solid var(--pref-line); }
+.pref-models .pm-task-label { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.pref-models .pm-task.is-edited { background: var(--pref-soft); }
+.pref-models .pm-task.is-edited strong { color: var(--pref-accent); }
+.pref-models .pm-task .pm-error { grid-column: 1 / -1; font-size: 12px; }
+
+.pref-models .pm-select { display: block; min-width: 0; position: relative; }
+.pref-models .pm-select span { display: none; }
+.pref-models .pm-select select {
+  display: block;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 30px 7px 10px;
+  background: var(--pref-card);
+  border: 1px solid var(--pref-line);
+  border-radius: 8px;
+  color: var(--pref-ink);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.pref-models .pm-select select:disabled { cursor: default; opacity: .65; }
+.pref-models .pm-select select:enabled:hover { border-color: var(--pref-accent); }
+.pref-models .pm-select svg {
+  position: absolute;
+  right: 10px;
+  bottom: 12px;
+  color: var(--pref-muted);
+  pointer-events: none;
+}
+.pref-models :is(summary, select, button):focus-visible {
+  outline: 2px solid var(--pref-accent);
+  outline-offset: 3px;
+}
+
+.pref-models .pm-actions {
+  border-top: 1px solid var(--pref-line);
+  border-bottom-right-radius: inherit;
+  border-bottom-left-radius: inherit;
+  background: var(--pref-card);
+}
+.pref-models .pm-actions > :is(p, div) { display: flex; align-items: center; gap: 8px; }
+.pref-models .pm-actions > div { margin-left: auto; }
+.pref-models .pm-actions > p { font-size: 13px; color: var(--pref-muted); }
+.pref-models[data-dirty="true"] .pm-actions > p:not(.pm-error) { color: var(--pref-accent); }
+.pref-models .pm-actions p.pm-error,
+.pref-models .pm-info .pm-error,
+.pref-models .pm-task .pm-error { color: #ae4235; color: light-dark(#ab392c, #ffa99a); }
+.pref-models .pm-actions p.pm-ok,
+.pref-models .pm-info .pm-ok { color: var(--pref-accent); }
+
+@container (max-width: 535px) {
+  .pref-models .pm-load,
+  .pref-models .pm-default,
+  .pref-models .pm-actions,
+  .pref-models .pm-grid { padding: 15px; }
+  .pref-models .pm-default code { flex-basis: 100%; }
+  .pref-models .pm-service { margin: 0 15px; }
+  .pref-models .pm-task:first-child { border-top: 0; }
+  .pref-models .pm-column-head { display: none; }
+  .pref-models .pm-task { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pref-models .pm-task-label { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
+  .pref-models .pm-select span { display: block; margin-bottom: 5px; color: var(--pref-muted); font-size: 12px; }
+  .pref-models .pm-select select { min-height: 44px; padding-left: 8px; font-size: 16px; }
+  .pref-models .pm-select svg { bottom: 14px; right: 8px; }
+  .pref-models .pref-button { min-height: 42px; }
+}
+
+@container (max-width: 310px) {
+  .pref-models .pm-task { grid-template-columns: minmax(0, 1fr); }
+  .pref-models .pm-service { grid-template-columns: minmax(0, 1fr); }
+  .pref-models .pm-actions > div { width: 100%; flex-wrap: wrap; }
+  .pref-models .pm-actions button { flex-grow: 1; }
+}

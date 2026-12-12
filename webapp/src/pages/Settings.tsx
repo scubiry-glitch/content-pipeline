@@ -1,439 +1,212 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useSettings } from '../contexts/SettingsContext';
-import { useTheme, themes, type ThemeId } from '../themes';
-import { llmConfigApi, type ModelConfigResponse, type ModelRoutingRule, type TestProviderResult } from '../api/client';
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  Archive, ArrowLeft, ArrowUpRight, Bot, Check, ChevronDown, CircleCheck, Layers3,
+  ListFilter, Monitor, Palette, RotateCcw, SlidersHorizontal, Users,
+} from 'lucide-react';
+import { WorkspacePill } from '../components/WorkspacePill';
 import { useAuth } from '../contexts/AuthContext';
-import { ArchiveSettingsSection } from './ArchiveSettingsSection';
+import { REFRESH_INTERVALS, TASK_STATUS_FILTERS, useSettings } from '../contexts/SettingsContext';
+import { getThemeById, useTheme, type Theme } from '../themes';
+import { PageLoading } from '../shared/WorkspaceScreen';
 import './Settings.css';
 
-// Provider 友好名称映射
-const PROVIDER_LABELS: Record<string, string> = {
-  'siliconflow': 'SiliconFlow',
-  'volcano-engine': '火山引擎',
-  'kimi': 'Kimi',
-  'claude': 'Claude',
-  'openai': 'OpenAI',
-  'dashboard-llm': 'Dashboard LLM',
-  'claude-code': 'Claude Code',
-};
+const ModelSettings = lazy(() => import('./settings/ModelSettings').then(m => ({ default: m.ModelSettings })));
+const ArchiveSettings = lazy(() => import('./ArchiveSettingsSection').then(m => ({ default: m.ArchiveSettingsSection })));
 
-// 任务类型友好名称
-const TASK_TYPE_LABELS: Record<string, string> = {
-  'planning': '选题规划',
-  'analysis': '数据分析',
-  'blue_team_review': '蓝军评审',
-  'writing': '正文写作',
-  'content_library': '内容库解析',
-  'expert_library': '专家库生成',
-  'summarization': '摘要生成',
-  'tagging': '标签分类',
-  'embedding': '向量嵌入',
-  'health_check': '健康检查',
-};
+function ThemeSample({ theme }: { theme: Theme }) {
+  const c = theme.colors;
+  const style = {
+    '--sample-paper': c.surface, '--sample-ink': c.text, '--sample-line': c.border,
+    '--sample-mark': c.primary, background: c.background,
+  } as CSSProperties;
+  return (
+    <span className="pref-sample" style={style} aria-hidden="true">
+      <span className="pref-sample-sheet">
+        <span className="pref-sample-rail"><i /><i /><i /></span>
+        <span className="pref-sample-type" style={{ fontFamily: theme.fonts.heading }}>Aa</span>
+        <span className="pref-sample-lines"><i /><i /></span>
+      </span>
+    </span>
+  );
+}
+
+function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="pref-switch">
+      <input type="checkbox" role="switch" checked={checked} aria-label={label}
+        onChange={e => onChange(e.target.checked)} />
+      <span aria-hidden="true" />
+    </label>
+  );
+}
+
+function PreferenceRow({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="pref-row">
+      <div><strong>{title}</strong>{hint && <p>{hint}</p>}</div>
+      {children}
+    </div>
+  );
+}
+
+function Preferences() {
+  const { settings, updateSetting, resetSettings, storageError, lightThemeId } = useSettings();
+  const { themes, currentTheme, setTheme } = useTheme();
+  const [confirming, setConfirming] = useState(false);
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 2400);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const stored = storageError ? '无法写入浏览器，仅本次有效' : notice || '自动保存在本机';
+  return (
+    <div className="pref-personal" onChange={() => setNotice('已保存到本机')}>
+      <header className="pref-heading">
+        <h2>个人偏好</h2>
+        <span role="status" className="pref-storage">
+          {storageError ? <Monitor size={15} /> : <CircleCheck size={15} />}{stored}
+        </span>
+      </header>
+
+      <section className="pref-card pref-block" aria-labelledby="pref-appearance">
+        <h3 id="pref-appearance"><Palette size={18} />界面风格</h3>
+        <div className="pref-palettes" role="radiogroup" aria-label="界面风格">
+          {themes.map(theme => (
+            <label key={theme.id} className="pref-choice">
+              <input type="radio" name="design" aria-label={theme.name} checked={currentTheme.id === theme.id}
+                onChange={() => setTheme(theme.id)} />
+              <ThemeSample theme={theme} />
+              <span className="pref-choice-label">{theme.name}
+                {currentTheme.id === theme.id && <Check size={15} strokeWidth={2.5} aria-hidden="true" />}
+              </span>
+            </label>
+          ))}
+        </div>
+        <PreferenceRow title="跟随系统外观"
+          hint={`浅色使用「${getThemeById(lightThemeId).name}」，深色使用「科技」。`}>
+          <Toggle label="跟随系统外观" checked={settings.theme === 'system'}
+            onChange={enabled => updateSetting('theme', enabled ? 'system' : currentTheme.isDark ? 'dark' : 'light')} />
+        </PreferenceRow>
+      </section>
+
+      <section className="pref-card pref-block" aria-labelledby="pref-tasks">
+        <h3 id="pref-tasks"><ListFilter size={18} />任务列表</h3>
+        <PreferenceRow title="默认筛选" hint="下次进入任务列表时应用。">
+          <span className="pref-select">
+            <select aria-label="默认筛选" value={settings.defaultFilter}
+              onChange={e => updateSetting('defaultFilter', e.target.value)}>
+              {TASK_STATUS_FILTERS.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+            </select>
+            <ChevronDown size={15} aria-hidden="true" />
+          </span>
+        </PreferenceRow>
+        <PreferenceRow title="自动刷新" hint="仅在中枢、仪表盘和任务列表打开时更新。">
+          <Toggle label="自动刷新" checked={settings.autoRefresh}
+            onChange={value => updateSetting('autoRefresh', value)} />
+        </PreferenceRow>
+        {settings.autoRefresh && <PreferenceRow title="刷新间隔">
+          <span className="pref-select">
+            <select aria-label="刷新间隔" value={settings.refreshInterval}
+              onChange={e => updateSetting('refreshInterval', Number(e.target.value))}>
+              {REFRESH_INTERVALS.map(seconds => <option key={seconds} value={seconds}>
+                {seconds < 60 ? seconds + ' 秒' : seconds / 60 + ' 分钟'}
+              </option>)}
+            </select>
+            <ChevronDown size={15} aria-hidden="true" />
+          </span>
+        </PreferenceRow>}
+      </section>
+
+      {confirming ? (
+        <div role="group" aria-label="确认恢复本机偏好" className="pref-confirm">
+          <p>恢复本机的主题和任务偏好？模型服务和文档归档配置会保留。</p>
+          <button className="pref-button" type="button" onClick={() => setConfirming(false)}>取消</button>
+          <button className="pref-button is-primary" type="button" aria-label="确认恢复默认" onClick={() => {
+            resetSettings();
+            setNotice('已恢复本机默认设置');
+            setConfirming(false);
+          }}>确认恢复</button>
+        </div>
+      ) : (
+        <button type="button" className="pref-reset" aria-label="恢复本机默认设置" onClick={() => setConfirming(true)}>
+          <RotateCcw size={14} />恢复默认设置
+        </button>
+      )}
+    </div>
+  );
+}
+
+// 第一次进入才挂载管理面板。切换分区保留草稿，切换用户或权限时卸载。
+function VisitedPanel({ active, children }: { active: boolean; children: ReactNode }) {
+  const [visited, setVisited] = useState(active);
+  useEffect(() => { if (active) setVisited(true); }, [active]);
+  if (!visited && !active) return null;
+  return <div hidden={!active}><Suspense fallback={<PageLoading />}>{children}</Suspense></div>;
+}
 
 export function Settings() {
-  const { user } = useAuth();
-  const { settings, updateSetting, updateNestedSetting, resetSettings } = useSettings();
-  const { currentTheme, setTheme } = useTheme();
-
-  // ===== 模型配置状态 =====
-  const [modelConfig, setModelConfig] = useState<ModelConfigResponse | null>(null);
-  const [configLoading, setConfigLoading] = useState(false);
-  const [configError, setConfigError] = useState<string | null>(null);
-  const [testResults, setTestResults] = useState<Record<string, TestProviderResult | 'testing'>>({});
-  const [editedRules, setEditedRules] = useState<ModelRoutingRule[]>([]);
-  const [saveStatus, setSaveStatus] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const loadModelConfig = useCallback(async () => {
-    setConfigLoading(true);
-    setConfigError(null);
-    try {
-      const config = await llmConfigApi.getConfig();
-      setModelConfig(config);
-      setEditedRules(config.routingRules);
-    } catch (err: any) {
-      setConfigError(err.message || '加载模型配置失败');
-    } finally {
-      setConfigLoading(false);
-    }
-  }, []);
-
+  const { user, currentWorkspace } = useAuth();
+  const { currentTheme } = useTheme();
+  const [params] = useSearchParams();
+  const panel = params.get('section');
+  const section = panel === 'models' || (panel === 'archive' && user?.isSuperAdmin) ? panel : 'personal';
+  const content = useRef<HTMLElement>(null);
+  const hasDraft = () => !!content.current?.querySelector('[data-dirty="true"]');
+  const canLeave = () => !hasDraft() || window.confirm('还有未保存的设置。离开将丢弃这些修改，确定离开吗？');
+  function onLeave(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!canLeave()) event.preventDefault();
+  }
   useEffect(() => {
-    loadModelConfig();
-  }, [loadModelConfig]);
-
-  const handleTestProvider = async (providerName: string) => {
-    setTestResults(prev => ({ ...prev, [providerName]: 'testing' }));
-    try {
-      const result = await llmConfigApi.testProvider(providerName);
-      setTestResults(prev => ({ ...prev, [providerName]: result }));
-    } catch (err: any) {
-      setTestResults(prev => ({
-        ...prev,
-        [providerName]: { provider: providerName, success: false, error: err.message || '测试失败' },
-      }));
-    }
-  };
-
-  const handleRuleChange = (taskType: string, field: keyof ModelRoutingRule, value: string) => {
-    setEditedRules(prev =>
-      prev.map(rule =>
-        rule.taskType === taskType ? { ...rule, [field]: value } : rule
-      )
-    );
-    setSaveStatus(null);
-  };
-
-  const handleSaveConfig = async () => {
-    setSaving(true);
-    setSaveStatus(null);
-    try {
-      await llmConfigApi.updateConfig({
-        routingRules: editedRules.map(r => ({
-          taskType: r.taskType,
-          preferredProvider: r.preferredProvider,
-          fallbackProvider: r.fallbackProvider,
-          priority: r.priority,
-        })),
-      });
-      setSaveStatus('已保存');
-      setTimeout(() => setSaveStatus(null), 3000);
-    } catch (err: any) {
-      setSaveStatus(`保存失败: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // 所有可用 provider 名称
-  const allProviderNames = modelConfig ? Object.keys(modelConfig.providers) : [];
-
-  const themeOptions = [
-    { key: 'light', label: '☀️ 浅色', description: '明亮的界面风格' },
-    { key: 'dark', label: '🌙 深色', description: '护眼的暗色主题' },
-    { key: 'system', label: '💻 跟随系统', description: '自动匹配系统设置' },
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasDraft()) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, []);
+  const nav = [
+    { id: 'personal', label: '个人偏好', icon: SlidersHorizontal },
+    { id: 'models', label: '模型服务', icon: Bot },
+    ...(user?.isSuperAdmin ? [{ id: 'archive', label: '文档归档', icon: Archive }] : []),
   ];
-
-  const themeStyleOptions = themes.map(t => ({
-    key: t.id,
-    label: `${t.preview} ${t.name}`,
-    description: t.description,
-  }));
-
-  const intervalOptions = [
-    { key: 10, label: '10秒' },
-    { key: 30, label: '30秒' },
-    { key: 60, label: '1分钟' },
-    { key: 300, label: '5分钟' },
-  ];
-
   return (
-    <div className="settings-page">
-      <div className="page-header">
-        <h1 className="page-title">⚙️ 偏好设置</h1>
-        <button className="btn btn-secondary" onClick={resetSettings}>
-          恢复默认
-        </button>
-      </div>
-
-      <div className="settings-sections">
-        {/* 外观设置 */}
-        <section className="settings-section">
-          <h2 className="section-title">🎨 外观</h2>
-
-          {/* 主题风格选择 */}
-          <div className="setting-item">
-            <div className="setting-info">
-              <label className="setting-label">主题风格</label>
-              <p className="setting-desc">选择界面整体风格</p>
-            </div>
-            <div className="theme-style-options">
-              {themeStyleOptions.map((option) => (
-                <label
-                  key={option.key}
-                  className={`theme-style-option ${currentTheme.id === option.key ? 'active' : ''}`}
-                  onClick={() => setTheme(option.key as ThemeId)}
-                >
-                  <span className="theme-style-label">{option.label}</span>
-                  <span className="theme-style-desc">{option.description}</span>
-                </label>
-              ))}
-            </div>
+    <div className="prefs" data-palette={currentTheme.id}>
+      <header className="pref-top">
+        <div className="pref-container">
+          <Link className="pref-home" to="/" onClick={onLeave}><ArrowLeft size={16} />返回中枢</Link>
+          <h1>设置</h1>
+          <WorkspacePill beforeManage={canLeave} tone={currentTheme.isDark ? 'dark' : 'light'} />
+        </div>
+      </header>
+      <div className="pref-container pref-layout">
+        <nav aria-label="设置分区" className="pref-nav">
+          <div className="pref-sections">
+            {nav.map(({ id, icon: Icon, label }) => (
+              <Link key={id} to={id === 'personal' ? '/settings' : '/settings?section=' + id}
+                aria-current={section === id ? 'page' : undefined}>
+                <Icon size={17} aria-hidden="true" />{label}
+              </Link>
+            ))}
           </div>
-
-          {/* 明暗模式选择 */}
-          <div className="setting-item">
-            <div className="setting-info">
-              <label className="setting-label">显示模式</label>
-              <p className="setting-desc">选择您喜欢的界面明暗模式</p>
-            </div>
-            <div className="theme-options">
-              {themeOptions.map((option) => (
-                <label
-                  key={option.key}
-                  className={`theme-option ${settings.theme === option.key ? 'active' : ''}`}
-                >
-                  <input
-                    type="radio"
-                    name="theme"
-                    value={option.key}
-                    checked={settings.theme === option.key}
-                    onChange={(e) => updateSetting('theme', e.target.value as 'light' | 'dark' | 'system')}
-                  />
-                  <span className="theme-label">{option.label}</span>
-                  <span className="theme-desc">{option.description}</span>
-                </label>
-              ))}
-            </div>
+          <div className="pref-workspaces">
+            <Link to="/settings/workspaces" onClick={onLeave}><Layers3 size={16} />工作区管理<ArrowUpRight size={14} /></Link>
+            {currentWorkspace && (
+              <Link onClick={onLeave} to={'/settings/workspaces/' + encodeURIComponent(currentWorkspace.id)}>
+                <Users size={16} />成员与推送<ArrowUpRight size={14} />
+              </Link>
+            )}
           </div>
-        </section>
-
-        {/* 数据刷新设置 */}
-        <section className="settings-section">
-          <h2 className="section-title">🔄 数据刷新</h2>
-          <div className="setting-item">
-            <div className="setting-info">
-              <label className="setting-label">自动刷新</label>
-              <p className="setting-desc">自动获取最新数据</p>
-            </div>
-            <label className="toggle">
-              <input
-                type="checkbox"
-                checked={settings.autoRefresh}
-                onChange={(e) => updateSetting('autoRefresh', e.target.checked)}
-              />
-              <span className="toggle-slider"></span>
-            </label>
-          </div>
-          {settings.autoRefresh && (
-            <div className="setting-item">
-              <div className="setting-info">
-                <label className="setting-label">刷新间隔</label>
-                <p className="setting-desc">自动刷新的时间间隔</p>
-              </div>
-              <select
-                className="setting-select"
-                value={settings.refreshInterval}
-                onChange={(e) => updateSetting('refreshInterval', Number(e.target.value))}
-              >
-                {intervalOptions.map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </section>
-
-        {/* 通知设置 */}
-        <section className="settings-section">
-          <h2 className="section-title">🔔 通知</h2>
-          <div className="setting-item">
-            <div className="setting-info">
-              <label className="setting-label">任务逾期提醒</label>
-              <p className="setting-desc">当任务即将逾期或已逾期时通知</p>
-            </div>
-            <label className="toggle">
-              <input
-                type="checkbox"
-                checked={settings.notifications.taskDue}
-                onChange={(e) =>
-                  updateNestedSetting('notifications', 'taskDue', e.target.checked)
-                }
-              />
-              <span className="toggle-slider"></span>
-            </label>
-          </div>
-          <div className="setting-item">
-            <div className="setting-info">
-              <label className="setting-label">任务完成通知</label>
-              <p className="setting-desc">当任务被标记为完成时通知</p>
-            </div>
-            <label className="toggle">
-              <input
-                type="checkbox"
-                checked={settings.notifications.taskCompleted}
-                onChange={(e) =>
-                  updateNestedSetting('notifications', 'taskCompleted', e.target.checked)
-                }
-              />
-              <span className="toggle-slider"></span>
-            </label>
-          </div>
-          <div className="setting-item">
-            <div className="setting-info">
-              <label className="setting-label">热点推送</label>
-              <p className="setting-desc">当发现新的热门话题时通知</p>
-            </div>
-            <label className="toggle">
-              <input
-                type="checkbox"
-                checked={settings.notifications.hotTopics}
-                onChange={(e) =>
-                  updateNestedSetting('notifications', 'hotTopics', e.target.checked)
-                }
-              />
-              <span className="toggle-slider"></span>
-            </label>
-          </div>
-        </section>
-
-        {/* 默认设置 */}
-        <section className="settings-section">
-          <h2 className="section-title">⚡ 快捷设置</h2>
-          <div className="setting-item">
-            <div className="setting-info">
-              <label className="setting-label">默认筛选</label>
-              <p className="setting-desc">任务列表的默认筛选条件</p>
-            </div>
-            <select
-              className="setting-select"
-              value={settings.defaultFilter}
-              onChange={(e) => updateSetting('defaultFilter', e.target.value)}
-            >
-              <option value="all">全部</option>
-              <option value="pending">待处理</option>
-              <option value="planning">选题中</option>
-              <option value="researching">研究中</option>
-              <option value="writing">写作中</option>
-              <option value="reviewing">评审中</option>
-              <option value="completed">已完成</option>
-            </select>
-          </div>
-        </section>
-
-        {/* 模型配置 */}
-        <section className="settings-section">
-          <h2 className="section-title">🤖 模型配置</h2>
-
-          {configLoading && <p className="setting-desc">加载中...</p>}
-          {configError && <p className="setting-desc" style={{ color: '#ef4444' }}>{configError}</p>}
-
-          {modelConfig && (
-            <>
-              {/* 全局默认模型 */}
-              <div className="setting-item">
-                <div className="setting-info">
-                  <label className="setting-label">全局默认模型</label>
-                  <p className="setting-desc">DEFAULT_LLM_MODEL 环境变量</p>
-                </div>
-                <span className="env-value">
-                  {modelConfig.env.DEFAULT_LLM_MODEL || '未设置 (kimi-for-coding)'}
-                </span>
-              </div>
-
-              {/* Provider 状态 */}
-              <div className="setting-item" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-                <div className="setting-info" style={{ marginBottom: 12 }}>
-                  <label className="setting-label">Provider 状态</label>
-                  <p className="setting-desc">已注册的 LLM 服务提供商，点击"测试"验证连通性</p>
-                </div>
-                <div className="provider-grid">
-                  {allProviderNames.map(name => {
-                    const info = modelConfig.providers[name];
-                    const testResult = testResults[name];
-                    const isTesting = testResult === 'testing';
-                    const result = typeof testResult === 'object' ? testResult : null;
-
-                    return (
-                      <div key={name} className={`provider-card ${result?.success ? 'online' : 'offline'}`}>
-                        <div className="provider-card-header">
-                          <span className="provider-name">{PROVIDER_LABELS[name] || name}</span>
-                          <span className={`provider-status ${result ? (result.success ? 'online' : 'offline') : isTesting ? 'testing' : 'offline'}`}>
-                            {result ? (result.success ? '在线' : '离线') : isTesting ? '测试中...' : '未测试'}
-                          </span>
-                        </div>
-                        <span className="provider-model">
-                          {info.models.length > 0 ? info.models[0] : '无模型'}
-                          {info.models.length > 1 && ` +${info.models.length - 1}`}
-                        </span>
-                        <button
-                          className="provider-test-btn"
-                          onClick={() => handleTestProvider(name)}
-                          disabled={isTesting}
-                        >
-                          {isTesting ? '测试中...' : '测试连通'}
-                        </button>
-                        {result && (
-                          <span className={`provider-test-result ${result.success ? 'success' : 'error'}`}>
-                            {result.success
-                              ? `${result.latencyMs}ms | ${result.model} | ${result.content?.substring(0, 60)}...`
-                              : result.error}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 任务路由配置 */}
-              <div className="setting-item" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-                <div className="setting-info" style={{ marginBottom: 12 }}>
-                  <label className="setting-label">任务路由配置</label>
-                  <p className="setting-desc">按任务类型配置主 Provider 和备选 Provider（运行时修改，重启后还原）</p>
-                </div>
-                <table className="routing-table">
-                  <thead>
-                    <tr>
-                      <th>任务类型</th>
-                      <th>主 Provider</th>
-                      <th>备选 Provider</th>
-                      <th>优先级</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {editedRules.map(rule => (
-                      <tr key={rule.taskType}>
-                        <td className="task-type">{TASK_TYPE_LABELS[rule.taskType] || rule.taskType}</td>
-                        <td>
-                          <select
-                            value={rule.preferredProvider}
-                            onChange={(e) => handleRuleChange(rule.taskType, 'preferredProvider', e.target.value)}
-                          >
-                            {allProviderNames.map(p => (
-                              <option key={p} value={p}>{PROVIDER_LABELS[p] || p}</option>
-                            ))}
-                          </select>
-                        </td>
-                        <td>
-                          <select
-                            value={rule.fallbackProvider || ''}
-                            onChange={(e) => handleRuleChange(rule.taskType, 'fallbackProvider', e.target.value)}
-                          >
-                            <option value="">无</option>
-                            {allProviderNames
-                              .filter(p => p !== rule.preferredProvider)
-                              .map(p => (
-                                <option key={p} value={p}>{PROVIDER_LABELS[p] || p}</option>
-                              ))}
-                          </select>
-                        </td>
-                        <td>
-                          <span className={`priority-badge ${rule.priority}`}>{rule.priority}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="config-actions">
-                  {saveStatus && <span className="save-status">{saveStatus}</span>}
-                  <button
-                    className="btn-save"
-                    onClick={handleSaveConfig}
-                    disabled={saving}
-                  >
-                    {saving ? '保存中...' : '保存配置'}
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-        </section>
-
-        {user?.isSuperAdmin && <ArchiveSettingsSection />}
+        </nav>
+        <main className="pref-content" key={user?.id} ref={content}>
+          {section === 'personal' && <Preferences />}
+          <VisitedPanel active={section === 'models'}><ModelSettings /></VisitedPanel>
+          {user?.isSuperAdmin && <VisitedPanel active={section === 'archive'}><ArchiveSettings /></VisitedPanel>}
+        </main>
       </div>
     </div>
   );

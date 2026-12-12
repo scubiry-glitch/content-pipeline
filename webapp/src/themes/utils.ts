@@ -51,14 +51,10 @@ export function applyTheme(theme: Theme): void {
   // 设置data-theme属性用于CSS选择器
   root.setAttribute('data-theme', theme.id);
 
-  // 设置暗色模式类
-  if (theme.isDark) {
-    root.classList.add('dark-theme');
-    root.classList.remove('light-theme');
-  } else {
-    root.classList.add('light-theme');
-    root.classList.remove('dark-theme');
-  }
+  // Tailwind 的 dark 变体和旧样式的 dark-theme 共用同一个实际色板。
+  root.classList.toggle('dark', theme.isDark);
+  root.classList.toggle('dark-theme', theme.isDark);
+  root.classList.toggle('light-theme', !theme.isDark);
 
   // 更新body背景色
   document.body.style.background = theme.colors.background;

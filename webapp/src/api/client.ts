@@ -1760,9 +1760,9 @@ export interface ArchiveSettingsView {
   workspaces: Array<{ slug: string; name: string }>;
 }
 export const archiveSettingsApi = {
-  get: () => client.get('/knowledge/archive/settings').then(r => r.data as ArchiveSettingsView),
+  get: () => client.get<ArchiveSettingsView, ArchiveSettingsView>('/knowledge/archive/settings'),
   save: (revision: number, settings: ArchiveSettings) =>
-    client.put('/knowledge/archive/settings', { revision, settings }).then(r => r.data as ArchiveSettingsView),
+    client.put<ArchiveSettingsView, ArchiveSettingsView>('/knowledge/archive/settings', { revision, settings }),
 };
 
 export default client;
