@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useIsMobile } from '../../shared/useIsMobile';
 import { meetingNotesApi, type PersonRosterRow, type PersonMeeting } from '../../api/meetingNotes';
 import { personDossierLink } from '../../shared/appLinks';
 
@@ -16,6 +17,7 @@ const KIND_COLOR: Record<string, { bg: string; fg: string }> = {
 
 export function PeopleRoster() {
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const [items, setItems] = useState<PersonRosterRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -172,13 +174,84 @@ export function PeopleRoster() {
   const from = total === 0 ? 0 : page * PAGE_SIZE + 1;
   const to = Math.min(total, (page + 1) * PAGE_SIZE);
 
+  // 展开详情（表格的 colSpan 单元格与手机卡片共用）
+  const detailsBody = (p: PersonRosterRow) => {
+    const mtgs = meetings[p.id];
+    return (
+      <>
+        <div style={{ marginBottom: 10 }}>
+          <span style={sub}>本命</span> <b style={{ color: '#0f172a' }}>{p.canonicalName}</b>
+          <button style={{ ...btn, padding: '1px 8px', marginLeft: 8, fontSize: 12 }}
+            onClick={(e) => { e.stopPropagation(); doRename(p); }}>✎ 改名</button>
+          <button style={{ ...btn, padding: '1px 8px', marginLeft: 6, fontSize: 12, color: '#dc2626', borderColor: '#fecaca', background: '#fef2f2' }}
+            onClick={(e) => { e.stopPropagation(); deletePerson(p); }}>🗑 删除人物</button>
+          {p.aliases.length > 0 && (
+            <>
+              <span style={{ ...sub, marginLeft: 16 }}>合并别名</span>{' '}
+              {p.aliases.map((a) => (
+                <span key={a} style={{ ...badge, background: '#eef2ff', color: '#3730a3', marginRight: 4 }}>
+                  {a}
+                  <button title="删除该别名" onClick={(e) => { e.stopPropagation(); removeAlias(p, a); }}
+                    style={{ marginLeft: 4, border: 'none', background: 'transparent', color: '#6366f1', cursor: 'pointer', fontSize: 12, padding: 0, lineHeight: 1 }}>×</button>
+                </span>
+              ))}
+            </>
+          )}
+        </div>
+        <div style={{ marginBottom: 10 }}>
+          <span style={sub}>角色</span>
+          <span style={{ fontSize: 13, marginLeft: 8, color: p.role ? '#0f172a' : '#94a3b8' }}>{p.role || '—'}</span>
+          {(roleLabels[p.id]?.length ?? 0) > 0 && (
+            <>
+              <span style={{ ...sub, marginLeft: 16 }}>会议参考</span>{' '}
+              {roleLabels[p.id].map((rl, k) => (
+                <span key={k} style={{ ...badge, background: '#f1f5f9', color: '#475569', marginRight: 4 }}>{rl}</span>
+              ))}
+            </>
+          )}
+        </div>
+        <div style={{ marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: isMobile ? 'wrap' : undefined }}>
+          <span style={sub}>描述</span>
+          <input
+            value={descEdit[p.id] ?? p.description ?? ''}
+            onChange={(e) => setDescEdit((d) => ({ ...d, [p.id]: e.target.value }))}
+            onClick={(e) => e.stopPropagation()}
+            placeholder="合并参考语言 / 备注（如：集团财务负责人）"
+            style={{ flex: 1, minWidth: 0, maxWidth: 460, padding: '4px 8px', border: '1px solid #cbd5e1', borderRadius: 5, fontSize: 12.5 }}
+          />
+          <button style={{ ...btn, padding: '3px 10px', fontSize: 12 }} disabled={savingDesc === p.id}
+            onClick={(e) => { e.stopPropagation(); saveDesc(p); }}>{savingDesc === p.id ? '保存中…' : '保存'}</button>
+        </div>
+        <div>
+          <span style={sub}>出现的会议</span>
+          {mtgs === 'loading' ? (
+            <span style={{ color: '#94a3b8', fontSize: 12, marginLeft: 8 }}>加载中…</span>
+          ) : !mtgs || mtgs.length === 0 ? (
+            <span style={{ color: '#94a3b8', fontSize: 12, marginLeft: 8 }}>无关联会议</span>
+          ) : (
+            <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+              {mtgs.map((m) => (
+                <li key={m.id} style={{ fontSize: 13, marginBottom: 3 }}>
+                  <a href={`/meeting/${m.id}`} style={{ color: '#2563eb', textDecoration: 'none' }}>
+                    {m.title}
+                  </a>
+                  {m.date && <span style={{ color: '#94a3b8', marginLeft: 8, fontSize: 11 }}>{m.date.slice(0, 10)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </>
+    );
+  };
+
   return (
     <div className="mn-admin-page" style={{ padding: 32, maxWidth: 1100, margin: '0 auto' }}>
       <div className="mn-admin-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#0f172a' }}>人物花名册</h1>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
-            全局 mn_people（跨 workspace）· 共 {total} 人 · 第 {from}–{to} 条 · 点行展开看别名与会议
+            当前工作区 · 共 {total} 人 · 第 {from}–{to} 条 · 点行展开看别名与会议
           </p>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); setPage(0); setSubmittedQ(q); }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -229,6 +302,64 @@ export function PeopleRoster() {
           <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Loading…</div>
         ) : items.length === 0 ? (
           <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>无人物</div>
+        ) : isMobile ? (
+          /* 手机：卡片列表，替代宽表格（勾选/展开/详情交互与桌面一致） */
+          <div>
+            {items.map((p) => {
+              const open = expandedId === p.id;
+              const kc = KIND_COLOR[p.personKind || ''] || { bg: '#e5e7eb', fg: '#374151' };
+              return (
+                <div key={p.id} style={{
+                  borderTop: '1px solid #e2e8f0',
+                  background: selected.includes(p.id) ? '#eff6ff' : open ? '#f8fafc' : 'white',
+                }}>
+                  <div
+                    onClick={() => toggle(p)}
+                    style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '11px 12px', cursor: 'pointer' }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(p.id)}
+                      readOnly
+                      onClick={(e) => { e.stopPropagation(); toggleSelect(p); }}
+                      style={{ marginTop: 3, cursor: 'pointer', flexShrink: 0 }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 600, fontSize: 14, color: '#0f172a' }}>{p.canonicalName}</span>
+                        <span style={{ ...badge, background: kc.bg, color: kc.fg }}>{KIND_LABEL[p.personKind || ''] || p.personKind || '—'}</span>
+                        <span style={{ ...badge, background: p.bridged ? '#d1fae5' : '#fef3c7', color: p.bridged ? '#065f46' : '#92400e' }}>
+                          {p.bridged ? '已桥接' : '未桥接'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap', fontSize: 12, color: '#64748b' }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {[p.role, p.org].filter(Boolean).join(' · ') || '—'} · 别名 {p.aliases.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); navigate(personDossierLink(p.id)); }}
+                          title="查看人物单页档案"
+                          style={{
+                            padding: '1px 8px', fontSize: 11, borderRadius: 4, flexShrink: 0,
+                            border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f766e', cursor: 'pointer',
+                          }}
+                        >
+                          档案 ↗
+                        </button>
+                      </div>
+                    </div>
+                    <span style={{ color: '#94a3b8', flexShrink: 0, marginTop: 2, fontSize: 12 }}>{open ? '▾' : '▸'}</span>
+                  </div>
+                  {open && (
+                    <div style={{ padding: '10px 12px 14px', borderTop: '1px dashed #e2e8f0' }}>
+                      {detailsBody(p)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
@@ -247,7 +378,6 @@ export function PeopleRoster() {
               {items.map((p) => {
                 const open = expandedId === p.id;
                 const kc = KIND_COLOR[p.personKind || ''] || { bg: '#e5e7eb', fg: '#374151' };
-                const mtgs = meetings[p.id];
                 return (
                   <Fragment key={p.id}>
                     <tr onClick={() => toggle(p)}
@@ -286,68 +416,7 @@ export function PeopleRoster() {
                       <tr style={{ background: '#f8fafc' }}>
                         <td colSpan={2} />
                         <td colSpan={6} style={{ padding: '4px 12px 16px' }}>
-                          <div style={{ marginBottom: 10 }}>
-                            <span style={sub}>本命</span> <b style={{ color: '#0f172a' }}>{p.canonicalName}</b>
-                            <button style={{ ...btn, padding: '1px 8px', marginLeft: 8, fontSize: 12 }}
-                              onClick={(e) => { e.stopPropagation(); doRename(p); }}>✎ 改名</button>
-                            <button style={{ ...btn, padding: '1px 8px', marginLeft: 6, fontSize: 12, color: '#dc2626', borderColor: '#fecaca', background: '#fef2f2' }}
-                              onClick={(e) => { e.stopPropagation(); deletePerson(p); }}>🗑 删除人物</button>
-                            {p.aliases.length > 0 && (
-                              <>
-                                <span style={{ ...sub, marginLeft: 16 }}>合并别名</span>{' '}
-                                {p.aliases.map((a) => (
-                                  <span key={a} style={{ ...badge, background: '#eef2ff', color: '#3730a3', marginRight: 4 }}>
-                                    {a}
-                                    <button title="删除该别名" onClick={(e) => { e.stopPropagation(); removeAlias(p, a); }}
-                                      style={{ marginLeft: 4, border: 'none', background: 'transparent', color: '#6366f1', cursor: 'pointer', fontSize: 12, padding: 0, lineHeight: 1 }}>×</button>
-                                  </span>
-                                ))}
-                              </>
-                            )}
-                          </div>
-                          <div style={{ marginBottom: 10 }}>
-                            <span style={sub}>角色</span>
-                            <span style={{ fontSize: 13, marginLeft: 8, color: p.role ? '#0f172a' : '#94a3b8' }}>{p.role || '—'}</span>
-                            {(roleLabels[p.id]?.length ?? 0) > 0 && (
-                              <>
-                                <span style={{ ...sub, marginLeft: 16 }}>会议参考</span>{' '}
-                                {roleLabels[p.id].map((rl, k) => (
-                                  <span key={k} style={{ ...badge, background: '#f1f5f9', color: '#475569', marginRight: 4 }}>{rl}</span>
-                                ))}
-                              </>
-                            )}
-                          </div>
-                          <div style={{ marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={sub}>描述</span>
-                            <input
-                              value={descEdit[p.id] ?? p.description ?? ''}
-                              onChange={(e) => setDescEdit((d) => ({ ...d, [p.id]: e.target.value }))}
-                              onClick={(e) => e.stopPropagation()}
-                              placeholder="合并参考语言 / 备注（如：集团财务负责人）"
-                              style={{ flex: 1, maxWidth: 460, padding: '4px 8px', border: '1px solid #cbd5e1', borderRadius: 5, fontSize: 12.5 }}
-                            />
-                            <button style={{ ...btn, padding: '3px 10px', fontSize: 12 }} disabled={savingDesc === p.id}
-                              onClick={(e) => { e.stopPropagation(); saveDesc(p); }}>{savingDesc === p.id ? '保存中…' : '保存'}</button>
-                          </div>
-                          <div>
-                            <span style={sub}>出现的会议</span>
-                            {mtgs === 'loading' ? (
-                              <span style={{ color: '#94a3b8', fontSize: 12, marginLeft: 8 }}>加载中…</span>
-                            ) : !mtgs || mtgs.length === 0 ? (
-                              <span style={{ color: '#94a3b8', fontSize: 12, marginLeft: 8 }}>无关联会议</span>
-                            ) : (
-                              <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                                {mtgs.map((m) => (
-                                  <li key={m.id} style={{ fontSize: 13, marginBottom: 3 }}>
-                                    <a href={`/meeting/${m.id}`} style={{ color: '#2563eb', textDecoration: 'none' }}>
-                                      {m.title}
-                                    </a>
-                                    {m.date && <span style={{ color: '#94a3b8', marginLeft: 8, fontSize: 11 }}>{m.date.slice(0, 10)}</span>}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
+                          {detailsBody(p)}
                         </td>
                       </tr>
                     )}
