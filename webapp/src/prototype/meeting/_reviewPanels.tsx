@@ -220,7 +220,9 @@ export function TranscriptPanel({ turns, focusTurn }: { turns: Turn[]; focusTurn
       {shown.length === 0 && <Note>没有匹配的发言。</Note>}
       {sel && selTurns.length > 0 && (
         <div style={{
-          position: 'sticky', bottom: 12, marginTop: 12, display: 'flex', alignItems: 'center', gap: 8,
+          // fixed：这页是整页滚动，sticky 以 main 为参照不会贴到视口底部
+          position: 'fixed', zIndex: 250, bottom: 16, left: '50%', transform: 'translateX(-50%)',
+          width: 'min(520px, calc(100vw - 24px))', display: 'flex', alignItems: 'center', gap: 8,
           padding: '8px 10px', borderRadius: 8, background: 'var(--ink)', color: 'var(--paper)',
           boxShadow: '0 8px 20px -10px rgba(0,0,0,0.4)', fontSize: 12.5,
         }}>
