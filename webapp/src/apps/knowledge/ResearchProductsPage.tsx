@@ -35,6 +35,12 @@ interface Product {
   product: string;
   config: Config;
   revision: number;
+  schedule?: { day: string; at?: string; mode: 'manual' | 'disabled' | 'waiting' | 'due' };
+  issue_date?: string;
+  state?: string;
+  attempts?: number;
+  delivery_state?: string;
+  has_receipt?: boolean;
 }
 interface Run {
   id: string;
@@ -380,8 +386,15 @@ function WorkspacePage({ role }: { role: string }) {
           <article key={p.product}>
             <h2>{names[p.product]}</h2>
             <p>
-              {p.config.owner} · {p.config.enabled ? '已启用' : '已停用'}
+              {p.config.owner} · {!p.config.enabled ? '已停用' : !p.schedule?.at ? '仅手动生成' :
+                '每日 ' + p.schedule.at + ' · ' + p.config.timezone}
+              {' · '}{p.config.delivery.mode === 'shadow' ? '仅预览' : '正式投递'}
             </p>
+            {p.schedule?.mode === 'due' && p.issue_date !== p.schedule.day && <p>已到运行时间，今日尚无任务</p>}
+            {p.issue_date && <p>最近报期 {p.issue_date} · {p.state === 'ready' ? '已生成' :
+              p.state === 'failed' ? '生成失败' : p.state === 'running' ? '生成中' : '排队中'}
+              {' · 尝试 '}{p.attempts} 次 · {p.delivery_state === 'delivered' && p.has_receipt ? '已有投递回执' :
+                p.delivery_state === 'rejected' ? '投递失败' : p.delivery_state ? '投递待核对' : '无投递回执'}</p>}
             <button
               disabled={busy || !day || !p.config.enabled}
               onClick={() =>

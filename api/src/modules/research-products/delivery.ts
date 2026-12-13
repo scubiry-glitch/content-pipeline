@@ -456,6 +456,7 @@ export async function deliverReady(tx: Tx, ws: string) {
     db.query(
       `SELECT r.id FROM research_runs r JOIN research_products p USING(workspace_id,product)
     WHERE r.workspace_id=$1 AND r.state='ready' AND r.input->'config'->'delivery'->>'mode'='live'
+    AND r.issue_date=(now() AT TIME ZONE (r.input->'config'->>'timezone'))::date
     AND (p.config->>'enabled')::boolean AND p.config->'delivery'=r.input->'config'->'delivery'
     AND NOT EXISTS(SELECT FROM research_deliveries d WHERE d.workspace_id=r.workspace_id AND d.run_id=r.id)
     AND NOT EXISTS(SELECT FROM research_runs n WHERE n.workspace_id=r.workspace_id AND n.product=r.product AND n.kind=r.kind AND n.business_key=r.business_key AND n.version>r.version)

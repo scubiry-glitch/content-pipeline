@@ -1,3 +1,4 @@
+import { scheduleStatus } from './schedule.js';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
@@ -7,7 +8,6 @@ import {
   evidenceEntry,
   fail,
   hash,
-  localClock,
   cutoffInstant,
   publication,
   thesisSchema,
@@ -451,9 +451,7 @@ export async function dueIssues(db: DB, ws: string, now: Date) {
   const rows = (await db.query('SELECT product,config FROM research_products WHERE workspace_id=$1', [ws]))
     .rows;
   for (const { product, config } of rows) {
-    if (!config.enabled || !config.scheduledAt) continue;
-    const clock = localClock(now, config.timezone);
-    if (clock.time >= config.scheduledAt && clock.time >= config.cutoff)
-      await createIssue(db, ws, product, clock.day);
+    const status = scheduleStatus(config, now);
+    if (status.mode === 'due') await createIssue(db, ws, product, status.day);
   }
 }

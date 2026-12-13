@@ -1,3 +1,4 @@
+import { scheduleStatus } from './schedule.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z, ZodError } from 'zod';
 import { authenticate } from '../../middleware/auth.js';
@@ -58,14 +59,26 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
     const { ws, slug } = session(req);
     const rows = await tx(ws, (db) =>
       db.query(
-        'SELECT product,config,revision FROM research_products WHERE workspace_id=$1 ORDER BY product',
+        `SELECT p.product,p.config,p.revision,last_run.issue_date,last_run.state,last_run.attempts,
+                receipt.state AS delivery_state,receipt.message_id IS NOT NULL AS has_receipt
+           FROM research_products p
+           LEFT JOIN LATERAL (
+             SELECT r.id,r.issue_date::text AS issue_date,r.state,r.attempts FROM research_runs r
+             WHERE r.workspace_id=$1 AND r.product=p.product AND r.kind IN ('topics','daily')
+             ORDER BY r.issue_date DESC,r.version DESC LIMIT 1
+           ) last_run ON true
+           LEFT JOIN LATERAL (
+             SELECT d.state,d.message_id FROM research_deliveries d
+             WHERE d.workspace_id=$1 AND d.run_id=last_run.id ORDER BY d.updated_at DESC LIMIT 1
+           ) receipt ON true
+           WHERE p.workspace_id=$1 ORDER BY p.product`,
         [ws],
       ),
     );
     return {
       workspace: ws,
       slug,
-      products: rows.rows,
+      products: rows.rows.map(row => ({ ...row, schedule: scheduleStatus(row.config, new Date()) })),
       templates:
         slug === 'default' ? initialProducts('98wiki') : slug === '99wiki' ? initialProducts('99wiki') : {},
     };
