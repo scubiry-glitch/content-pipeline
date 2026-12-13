@@ -12,10 +12,12 @@ import { normalizeQuoteText } from './stage4.js';
 import type { Stage5Result } from './stage5.js';
 
 type Axis = 'title' | 'participants' | 'topics' | 'tensions' | 'beliefs';
-const qualityGateVersion = 'staged-quality@v4';
+import {audit,extract} from './attendance.js';
+const qualityGateVersion = 'staged-quality@v5';
 type CheckState = 'passed' | 'needs_review' | 'not_observed' | 'insufficient_source' | 'read_error' | 'skipped';
 interface Check { state: CheckState; reasons: string[]; counts: Record<string, number>; turns: number[] }
 export interface QualityGateInput {
+  source?: string;
   runId: string;
   meetingId: string;
   workspaceId: string | null;
@@ -70,7 +72,8 @@ function participantCheck(input: QualityGateInput, roster: Roster, confirmed: Co
   const { participants, reviews, resolve } = roster;
   const seenNames = new Set<string>(), seenIds = new Set<string>();
   let ambiguous = 0, duplicates = 0, unsupported = 0;
-  const inSource = (label: string) => hasAttendanceEvidence(input.stage0, label);
+  const proof = new Set(extract(input.source??"").map(e=>e.name));
+  const inSource = (label: string) => proof.has(label)||hasAttendanceEvidence(input.stage0, label);
   for (const p of participants) {
     const review = reviews[p.name];
     const name = identifiableName(review?.canonicalName || p.name);
@@ -87,7 +90,7 @@ function participantCheck(input: QualityGateInput, roster: Roster, confirmed: Co
     (confirmed.some(c => c.id === p.id) || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(p.id)) &&
     p.id !== reviews[p.name].confirmedId).length;
   const missingSpeakers = input.stage0.speakers.filter(s => s.personId && !resolve(s.personId) && !resolve(s.label)).length;
-  const reasons = [!participants.length && 'empty_roster', !participants.length && readAttendanceNote(attendanceHeader) && 'partial_roster_described_in_source',
+  const reasons = [...audit(input.source??'',participants,input.stage0.speakers), !participants.length && 'empty_roster', !participants.length && readAttendanceNote(attendanceHeader) && 'partial_roster_described_in_source',
     ambiguous && 'unclear_participant', unsupported && 'participant_unverified',
     duplicates && 'duplicate_participant', missedBindings && 'confirmed_person_missing', conflicts && 'binding_conflict', missingSpeakers && 'speaker_unmapped'].filter(Boolean) as string[];
   return check(reasons.length ? 'needs_review' : 'passed', reasons, { displayed: participants.length, ambiguous, unsupported, duplicates, missedBindings, conflicts, missingSpeakers });

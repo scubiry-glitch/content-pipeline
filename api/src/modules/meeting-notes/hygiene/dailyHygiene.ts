@@ -1,3 +1,4 @@
+import { attendanceWorkerEnabled } from '../../../config/attendance.js';
 // hygiene/dailyHygiene.ts — 会议每日整理：新会议进来后自动做完三件事，结果写 mn_hygiene_daily
 //
 //   1. 同场会议识别（确定性、无 LLM）：重复导入 / 逐字稿 + 纪要 / 同一录音再转写 → mn_meeting_same_as
@@ -6,6 +7,7 @@
 //
 // 每步独立 try/catch：一步失败不影响后面；工作区之间也互不影响。
 // 默认每天 04:00（悉尼，排在 04:15 pipelineQC 之前）；MN_HYGIENE_DAILY=0 关闭，MN_HYGIENE_CRON 改时间。
+import { repairAttendance } from '../runs/staged/attendanceWorker.js';
 import { refreshSameMeetings } from '../dedupe/sameMeetingRepository.js';
 import { applySummaryTitles, type TitleLlm } from '../titles/applySummaryTitles.js';
 import { computeTopicLineage } from '../axes/knowledge/topicLineageComputer.js';
@@ -20,6 +22,7 @@ export function hygieneDailyEnabled(): boolean {
 export interface HygieneWorkspaceResult {
   workspaceId: string;
   status: 'ok' | 'partial' | 'error';
+  attendance?: Awaited<ReturnType<typeof repairAttendance>>;
   sameMeeting?: { meetings: number; mapped: number; written: number; removed: number };
   titles?: { generic: number; candidates: number; renamed: number; rejected: number };
   storylines?: { scopes: number; lines: number; semanticGroups: number; crossMeetingLines: number };
@@ -51,6 +54,11 @@ export async function runMeetingHygieneForWorkspace(deps: HygieneDeps, workspace
     const r = await refreshSameMeetings(db, workspaceId, { execute: true });
     out.sameMeeting = { meetings: r.meetings, mapped: r.detected.length, written: r.written, removed: r.removed };
   } catch (e) { out.errors.push(`same-meeting: ${(e as Error).message}`); }
+
+  if (attendanceWorkerEnabled()) {
+    try { out.attendance = await repairAttendance(db, workspaceId, true); }
+    catch (e) { out.errors.push(`attendance: ${(e as Error).message}`); }
+  }
 
   try {
     const r = await applySummaryTitles(db, workspaceId, { llm: deps.llm, execute: true });

@@ -11,7 +11,7 @@ import { DECORATOR_FRAGMENTS } from '../../promptTemplates/claudeCliFullPipeline
 import { renderTurn, type Stage0Result } from '../stage0.js';
 import type { ResolvedSkeleton } from '../stage15.js';
 
-export const STAGE3_PROMPT_VERSION = 'stage3@v6';
+export const STAGE3_PROMPT_VERSION = 'stage3@v7';
 
 export type Stage3Branch = 'people' | 'knowledge' | 'tension' | 'meta';
 export const STAGE3_BRANCHES: Stage3Branch[] = ['people', 'knowledge', 'tension', 'meta'];
@@ -61,7 +61,8 @@ const BRANCH_TASK: Record<Stage3Branch, { schema: string; rules: string }> = {
   "newCognition": [{"person":${REF},"before":"原先的看法","after":"本场之后的看法","trigger":"触发改变的内容","anchorTurns":[28,29,30],"quote":"逐字引文","evidence":{"before":{"turn":28,"quote":"此人原判断的原话"},"trigger":{"turn":29,"quote":"改变判断的事实或发言原文"},"after":{"turn":30,"quote":"此人修正判断的原话"}}}],
   "beliefReview":{"finding":"not_observed|insufficient_source","turns":[30]}`,
     rules: `- speakerLabels（必填字段，不可省略）：该人在逐字稿里的匿名标签（说话人1/说话人A 等）。仅当有明确依据（被直呼其名、自我介绍、他人指认、身份唯一）才填真实标签；没有依据就给空数组。宁缺勿猜，绝不把两个标签绑到同一人。
-- people：每位实际发言或被点名的人一条；speechQuality 看信息密度和是否推动结论，entropyPct 是发言内容的多样性（0–100）。
+- 先独立逐段查参会栏、开场介绍、报幕、自报姓名、现场接话和反证，再核对说话人标签。把出席、具体发言、跨会议身份分开判断。保留原字，职务放 role，不按同音合并。只在行动项、邀请、转述、缺席说明里出现的人不得据此列为参会人。设备、团队和共用账号不代表一个自然人，不把其中一次自报扩展到整个声道。无引文时不编造。
+- people：每位实际发言或明确出席的人一条；speechQuality 看信息密度和是否推动结论，entropyPct 是发言内容的多样性（0–100）。
 - silence：只列本场讨论过、此人与之相关却没说话的议题（abnormal_silence）或正常沉默；没有就给空数组。
 - newCognition：只写有明确「改变看法」证据的，没有就输出空数组。before、trigger、after 各直接采用对应引文中的完整短句，保留否定词和条件。逐项摘录三段不同的原文，可出自同一轮，转述须明确指名并标 reported:true。空数组时填写 beliefReview，区分通读未见变化与材料不足，列实际查过的代表轮次。`,
   },

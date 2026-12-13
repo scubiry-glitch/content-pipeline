@@ -1,3 +1,5 @@
+import { promote } from './attendance.js';
+import { reviewedNames } from './attendanceWorker.js';
 // runs/staged/stage5.ts — Stage 5 渲染（ADR-005 §6 Stage 5 / §9.1 View A / §9.3 wiki / G4.2）
 //
 // 由模板生成（纯代码）：
@@ -850,6 +852,8 @@ export function renderSourceEntry(args: {
 // ---------- 编排 ----------
 
 export interface Stage5Input {
+  source?: string;
+  workspaceId?: string | null;
   meetingId: string;
   runId: string | null;
   title: string;
@@ -953,7 +957,9 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
     for (const binding of confirmed) {
       const matches = people.filter(p => p.id === binding.id || p.name === binding.raw_label || p.name === binding.name);
       const person = { ...matches[0], id: binding.id, name: binding.name, ...(binding.role ? { role: binding.role } : {}) };
-      if (!matches.length) people.push(person);
+      if (!matches.length) {
+        if(!input.source || !input.workspaceId || input.stage0.speakers.some(s=>s.personId===binding.id&&s.chars>0)) people.push(person);
+      }
       else {
         people[people.indexOf(matches[0])] = person;
         for (const duplicate of matches.slice(1)) people.splice(people.indexOf(duplicate), 1);
@@ -970,7 +976,17 @@ export async function runStage5(deps: Pick<MeetingNotesDeps, 'db' | 'llm'>, inpu
     logger.warn('[stage5] loadKnownParticipantLabels failed, 占位说话人保持原样:', (e as Error).message);
   }
   analysis.participants = applyParticipantFallback(analysis.participants ?? [], knownLabels).participants;
-  const analysisStatus = await persistAnalysisToAsset(deps.db, input.meetingId, analysis, input.expectedPage);
+  if(input.source && input.workspaceId){
+    const rejected=await deps.db.query(`SELECT mp.raw_label FROM mn_meeting_participants mp JOIN assets a ON a.id=mp.meeting_id
+      WHERE a.workspace_id=$1 AND a.id=$2 AND mp.status='rejected'`,[input.workspaceId,input.meetingId]);
+    const previous = reviewedNames(input.assetMetadata,input.expectedPage?.sourceHash);
+    const plan=promote({meetingId:input.meetingId,source:input.source,previous,protected:true,confirmed,speakers:input.stage0.speakers,
+      rejected:rejected.rows.map(r=>r.raw_label),generated:analysis.participants,
+      proposals:(input.stage3?.output?.people??[]).map(p=>s(p.person.name))});
+    analysis.participants=plan.people;
+    Object.assign(analysis,{attendanceReceipts:plan.receipts,attendanceSourceHash:input.expectedPage?.sourceHash});
+  }
+  const analysisStatus = await persistAnalysisToAsset(deps.db, input.meetingId, analysis, input.expectedPage ? {...input.expectedPage,workspaceId:input.workspaceId}:undefined);
 
   if (analysisStatus === 'written' && titleStatus === 'needs_evidence' && input.expectedPage && input.runId) {
     const fallback = titleNodes.flatMap(n => n.anchorTurns.map(turn => ({ turn, text: n.label })));

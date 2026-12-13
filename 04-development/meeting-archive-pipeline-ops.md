@@ -126,3 +126,11 @@ python3 onekeydeploy/meeting-archive/install-public-affairs.py --workspace <公�
 数据表为 `mn_workspace_push_settings`、`mn_workspace_push_deliveries`，迁移 052 在启动账本中；两表均含 NOT NULL 工作区与强制 RLS。原件、webhook 和运行回执只存私有环境，不进入 Git。
 
 结构化纪要中的“会议时间、会议性质、记录来源”和业务小节属于文档字段。解析时按格式区分字段与发言者，保留已声明名册及带时间码的发言归属，并保持原有段落和证据轮次。原始 ASR 的编号只是录音标签；姓名绑定需本场证据或人工确认，有依据的业务角色与已实名人物分开记录。人工确认不把转写误字学习成跨会议别名。
+
+## 参会人校对与回放
+
+Stage 3 的人员提示词按原文区分参会、发言、任务提及和反证。Stage 5 通过 attendance.ts 独立读取名单与介绍，把逐候选结果放在 analysis.attendanceReceipts。来源版本在 analysis.attendanceSourceHash。质检按原文反查漏项、未定位的长发言、设备标签和单账号对话。候选未被采纳时可按 reason 查到具体原因。
+
+每日会议整理刷新同场映射后执行 repairAttendance。每工作区每轮最多 50 份有版本差异的 staged 档案。MN_ATTENDANCE_WORKER=0 可以关闭这一环节。脚本直接调用默认只读，第三个参数为 true 才写回。校对结果见 metadata.attendanceReview。版本包含原文、分析、现有名单、人工覆盖、确认和驳回、同行映射材料与规则版本。只允许同工作区 duplicate、contained、same_recording 关系共享具名名单和介绍。人工分析不进入自动修复。需移除旧条目或存在别名冲突时保留原名单并标记 check_references，复核分歧、观点和行动项。空名单应先看原文是否提供出席信息。
+
+本地批次通过 batchAttendance 调用同一规则。回放从批次运行目录执行 node quality-attendance-replay.cjs，使用只读事务、原文哈希和修复前快照，回放结果只存本地。该脚本依赖批次自身的配置及快照。仓库内使用合成样本，运行 npx vitest run tests/unit/meeting-notes/attendance.test.ts。修改采纳条件时同时复查没有引入账号重复、缺席者和行动项收件人，抽查新增称谓，避免把新增候选数当作识别正确率。

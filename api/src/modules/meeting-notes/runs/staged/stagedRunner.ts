@@ -375,7 +375,7 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
         roster,
         wikiRoot: ctx.wikiRoot ?? null,
         expectedPage: { sourceHash, version: asset.page_version },
-        assetMetadata: asset.metadata,
+        assetMetadata: asset.metadata, source: asset.content, workspaceId: asset.workspace_id,
       });
       stage5 = s5;
       await mergeStagedMetadata(deps, ctx.runId, {
@@ -397,7 +397,7 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
   const wsId = asset.workspace_id ? String(asset.workspace_id) : null;
   if (wsId) await observeIdentitySource(deps.db, wsId, ctx.meetingId, asset.content);
   const qualityGate = await checkMeetingQuality(deps.db, { runId: ctx.runId, meetingId: ctx.meetingId, workspaceId: wsId,
-    sourceHash, stage0, stage3, writeStatus: process.env.MN_STAGED_STAGE5 === '0' ? 'disabled' : stage5?.stats.analysis ?? 'failed' });
+    sourceHash, source: asset.content, stage0, stage3, writeStatus: process.env.MN_STAGED_STAGE5 === '0' ? 'disabled' : stage5?.stats.analysis ?? 'failed' });
   if (!await persistQualityGate(deps.db, qualityGate)) throw new Error('staged：本次会议运行的质检回执未写入');
   await ctx.writeStep('render', 1, `staged · 产出质检 ${qualityGate.level} · ${gateSummaryLine(qualityGate)}`);
 

@@ -44,7 +44,9 @@ export interface StagedInput {
 export async function prepareStagedInput(deps: MeetingNotesDeps, meetingId: string): Promise<StagedInput> {
   const a = await deps.db.query(
     `SELECT id, title, content, metadata, workspace_id,
-            md5(jsonb_build_array(metadata->'analysis', metadata->'participants')::text) AS page_version
+            md5(jsonb_build_array(metadata->'analysis', metadata->'participants',metadata->'participantOverrides',
+              metadata->'attendanceReview', (SELECT jsonb_agg(jsonb_build_array(mp.id,mp.status,mp.confirmed_person_id,mp.raw_label,mp.role) ORDER BY mp.id)
+              FROM mn_meeting_participants mp WHERE mp.meeting_id=assets.id AND mp.status IN ('confirmed','rejected')))::text) AS page_version
        FROM assets
       WHERE id = $1 AND content IS NOT NULL AND length(content) > 0`,
     [meetingId],

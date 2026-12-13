@@ -588,7 +588,7 @@ export async function persistAnalysisToAsset(
   db: DatabaseAdapter,
   meetingId: string,
   analysis: AnalysisObject,
-  expectedPage?: { sourceHash: string; version: string },
+  expectedPage?: { sourceHash: string; version: string; workspaceId?:string|null },
 ): Promise<'written' | 'skipped-manual' | 'superseded' | 'failed'> {
   // 先读现状
   let existing: any = null;
@@ -617,14 +617,17 @@ export async function persistAnalysisToAsset(
     const r = await db.query(
       `UPDATE assets SET metadata = COALESCE(metadata, '{}'::jsonb)
           || jsonb_build_object('analysis', $2::jsonb)
-          || CASE WHEN jsonb_array_length($3::jsonb) > 0 THEN jsonb_build_object('participants', $3::jsonb) ELSE '{}'::jsonb END
+          || CASE WHEN jsonb_array_length($3::jsonb) > 0 OR ($2::jsonb ? 'attendanceReceipts' AND jsonb_typeof(metadata->'participants')='array' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(metadata->'participants')='array' THEN metadata->'participants' ELSE '[]'::jsonb END) AS old_person WHERE coalesce(old_person->>'id','') NOT LIKE 'local:%')) THEN jsonb_build_object('participants', $3::jsonb) ELSE '{}'::jsonb END
         WHERE id = $1
           AND ((metadata->'analysis' IS NULL OR metadata->'analysis' = 'null'::jsonb) OR
                (jsonb_typeof(metadata #> '{analysis,_generated}') = 'object' AND (metadata #>> '{analysis,manualOverride}') IS DISTINCT FROM 'true'))
-          AND ($4::text IS NULL OR (md5(jsonb_build_array(metadata->'analysis', metadata->'participants')::text) = $4
+          AND ($6::uuid IS NULL OR workspace_id=$6::uuid)
+          AND ($4::text IS NULL OR (md5(jsonb_build_array(metadata->'analysis', metadata->'participants',metadata->'participantOverrides',
+              metadata->'attendanceReview', (SELECT jsonb_agg(jsonb_build_array(mp.id,mp.status,mp.confirmed_person_id,mp.raw_label,mp.role) ORDER BY mp.id)
+              FROM mn_meeting_participants mp WHERE mp.meeting_id=assets.id AND mp.status IN ('confirmed','rejected')))::text) = $4
                AND encode(sha256(convert_to(content, 'UTF8')), 'hex') = $5))
         RETURNING id`,
-      [meetingId, JSON.stringify(analysis), JSON.stringify(parts), expectedPage?.version ?? null, expectedPage?.sourceHash ?? null],
+      [meetingId, JSON.stringify(analysis), JSON.stringify(parts), expectedPage?.version ?? null, expectedPage?.sourceHash ?? null,expectedPage?.workspaceId??null],
     );
     if (!r.rows.length) return 'superseded';
     return 'written';
