@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { initialProducts } from '../../src/modules/research-products/contracts.js';
-import { dueIssues } from '../../src/modules/research-products/store.js';
+import { createIssue, dueIssues } from '../../src/modules/research-products/store.js';
 import { scheduleStatus } from '../../src/modules/research-products/schedule.js';
 
 const config = { ...initialProducts('99wiki').learning!, enabled: true };
@@ -29,4 +29,26 @@ describe('研究产品报期', () => {
     for (let i=0; i<2; i++) await dueIssues({query} as any, 'ws', now);
     expect(query.mock.calls.filter(([s]) => s.includes('FROM research_runs'))).toHaveLength(2);
   });
+});
+
+it.each(['scheduled','manual','reevaluation'] as const)('保留真实触发来源 %s，定时扫描不能改写已入队的来源',async trigger=>{
+  const cfg={...config,scheduledAt:'06:00'};
+  const day='2020-01-02';
+  const clock=new Date('2020-01-01T23:01:00Z');
+  const rows:any[]=trigger==='reevaluation' ? [{version:1,state:'ready'}] : [];
+  const db={query:async(sql:string, args:any[])=>{
+    expect(args[0]).toBe(sql.includes('AT TIME ZONE') ? day : 'ws');
+    if(sql.includes('FROM research_products'))return {rows:[{product:'learning',config:cfg,revision:3}]};
+    if(sql.includes('FROM research_runs'))return {rows:rows.slice(-1)};
+    if(sql.includes('AT TIME ZONE'))return {rows:[{cutoff:new Date('2020-01-01T23:00:00Z')}]};
+    if(!sql.includes('INSERT INTO research_runs'))throw Error(sql);
+    const value={input:args[5],version:args[4],state:'queued'};
+    rows.push(value);
+    return {rows:[value]};
+  }} as any;
+  if(trigger!=='scheduled')await createIssue(db,'ws','learning',day,trigger==='reevaluation'?1:undefined);
+  await dueIssues(db,'ws',clock);
+  await dueIssues(db,'ws',clock);
+  expect(rows).toHaveLength(trigger==='reevaluation'?2:1);
+  expect(rows.at(-1).input.trigger).toBe(trigger);
 });

@@ -27,6 +27,7 @@ export type Tx = <T>(workspace: string, fn: (client: PoolClient) => Promise<T>) 
 export type DB = Pick<PoolClient, 'query'>;
 type Actor = { id: string; role: string };
 export interface Input {
+  trigger?: 'scheduled' | 'manual' | 'reevaluation';
   config: Config;
   configRevision: number;
   cutoff: string;
@@ -145,6 +146,7 @@ export async function createIssue(
   key: Product,
   day: string,
   previousVersion?: number,
+  source: 'scheduled' | 'manual' = 'manual',
 ): Promise<Run> {
   date.parse(day);
   const p = await getProduct(db, ws, key, true);
@@ -170,7 +172,12 @@ export async function createIssue(
   ]);
   const cutoff: Date = c.rows[0].cutoff;
   if (cutoff.getTime() > Date.now()) fail(409, '本期尚未到截稿时间');
-  const input: Input = { config: p.config, configRevision: p.revision, cutoff: cutoff.toISOString() };
+  const input: Input = {
+    config: p.config,
+    configRevision: p.revision,
+    cutoff: cutoff.toISOString(),
+    trigger: previousVersion === undefined ? source : 'reevaluation',
+  };
   return (
     await db.query(
       "INSERT INTO research_runs(workspace_id,product,kind,business_key,issue_date,version,state,step,input) VALUES($1,$2,$3,$4,$4::text::date,$5,'queued','compose',$6) RETURNING " +
@@ -501,6 +508,6 @@ export async function dueIssues(db: DB, ws: string, now: Date) {
     .rows;
   for (const { product, config } of rows) {
     const status = scheduleStatus(config, now);
-    if (status.mode === 'due') await createIssue(db, ws, product, status.day);
+    if (status.mode === 'due') await createIssue(db, ws, product, status.day, undefined, 'scheduled');
   }
 }
