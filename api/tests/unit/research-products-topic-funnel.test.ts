@@ -159,9 +159,28 @@ describe('选题门控卡数值硬闸', () => {
     });
     expect(result.funnel).toBeDefined();
     expect(result.funnel!.selected).toBe(1);
-    expect(result.funnel!.candidates).toBe(1);
+    expect(result.funnel!.candidates).toBe(2);
     expect(result.funnel!.avgWeighted).toBe(6.6);
     expect(result.funnel!.maxWeighted).toBe(6.6);
     expect(result.funnel!.zeroInternalHits).toBe(1);
   });
+});
+
+it('实际引文覆盖虚报密度，模型拒绝和规则淘汰各计一次', () => {
+  const r = makeRun({});
+  const out = filterTopics(r, {
+    topics: [topic(), topic()],
+    rejected: [{ title: '评审拒绝', reason: '无增量' }],
+  });
+  expect(out.topics[0].density).toMatchObject({ N: 0, S: 1 });
+  expect(out.funnel).toMatchObject({ candidates: 3, selected: 1, rejectedCount: 2, zeroInternalHits: 1 });
+});
+
+it('内部引用去重，待核验外部证据不计入 S', () => {
+  const id = 'b2e2ed04-3333-4000-8000-000000000001';
+  const pending = 'b2e2ed04-4444-4000-8000-000000000002';
+  const r = makeRun({}, [], [evidenceItem(id, '会议', 0, true),
+    { ...evidenceItem(pending, '摘要', 0), verification: 'pending' }]);
+  const out = filterTopics(r, { topics: [topic({ evidenceIds: [id, id, pending] })], rejected: [] });
+  expect(out.topics[0].density).toMatchObject({ N: 1, S: 0 });
 });

@@ -174,7 +174,7 @@ export async function processNext(ws: string, deps: WorkerDeps, kind?: Run['kind
               ),
           })
         : await compose(frozen, deps.model ?? generate);
-    // 选题产出后用本地索引复核：indexHits 挂载 + 虚报内部密度降级（T8 零命中判定）。
+    // 已有逐题引文核算的结果沿用检索快照，旧格式才回查索引。
     const result: Record<string, any> =
       frozen.kind === 'topics'
         ? await deps.tx(ws, (db) => auditTopics(db, ws, frozen, base))

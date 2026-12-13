@@ -118,9 +118,9 @@ describe('选题流水线：立候选 → 逐题补搜 → 逐题评审', () => 
       ],
     }));
     model.mockImplementation(async (_t, _i, data: any) => ({
-      topic: { ...topic(data.candidate.key, data.candidate.title), tier: data.candidate.key === '社保投资办法' ? '前瞻' : '当期高热' },
+      topic: { ...topic(data.candidate.key, data.candidate.title, data.candidate.preliminaryIds), tier: data.candidate.key === '社保投资办法' ? '前瞻' : '当期高热' },
     }));
-    const gather = vi.fn(async () => [
+    const gather = vi.fn(async (query: string) => query.includes("社保") ? [] : [
       {
         title: '中证网：风险评级调整影响保有量',
         url: 'https://www.cs.com.cn/xw/202612/t20261210.htm',
@@ -142,7 +142,10 @@ describe('选题流水线：立候选 → 逐题补搜 → 逐题评审', () => 
     const out = await runTopicPipeline(r, { model, ws: 'ws1', tx: txSave, gather });
     expect(gather).toHaveBeenCalledTimes(2);
     expect(gather.mock.calls[0][0]).toContain('代销公募');
-    expect(inserts.filter((s) => s.startsWith('INSERT INTO research_source_versions'))).toHaveLength(2);
+    expect(inserts.filter((s) => s.startsWith('INSERT INTO research_source_versions'))).toHaveLength(1);
+    const reviews = model.mock.calls.slice(-2).map(call => call[2] as any);
+    expect(reviews[0].evidence).toHaveLength(2);
+    expect(reviews[1].evidence.map((e: any) => e.id)).toEqual([U(2)]);
     expect(r.input.evidence.some((e: any) => e.channel === '候选深挖 · 代销公募评级')).toBe(true);
     expect(r.input.evidence.length).toBe(3);
     expect(out.topics).toHaveLength(2);
@@ -156,7 +159,7 @@ describe('选题流水线：立候选 → 逐题补搜 → 逐题评审', () => 
       ],
     }));
     model.mockImplementation(async (_t, _i, data: any) => ({
-      topic: { ...topic(data.candidate.key, data.candidate.title), tier: data.candidate.key === '社保投资办法' ? '前瞻' : '当期高热' },
+      topic: { ...topic(data.candidate.key, data.candidate.title, data.candidate.preliminaryIds), tier: data.candidate.key === '社保投资办法' ? '前瞻' : '当期高热' },
     }));
     const r = run();
     const out = await runTopicPipeline(r, { model, ...deps([], true) });
@@ -177,7 +180,8 @@ describe('选题流水线：立候选 → 逐题补搜 → 逐题评审', () => 
     });
     const txHit = async (_ws: string, fn: (db: any) => Promise<unknown>) =>
       fn({ query: async () => ({ rows: [{ n: 7 }] }) } as never);
-    await runTopicPipeline(run(), { model, ws: 'ws1', tx: txHit, gather: async () => [] });
+    const result = await runTopicPipeline(run(), { model, ws: 'ws1', tx: txHit, gather: async () => [] });
+    expect(result.topics[0]).toMatchObject({ indexHits: 7, density: { N: 0 } });
     expect(seen).toHaveLength(1);
     const ctx = seen[0];
     expect(ctx.candidate.key).toBe('代销公募评级');
@@ -201,4 +205,13 @@ describe('选题流水线：立候选 → 逐题补搜 → 逐题评审', () => 
     expect(out.funnel.selected).toBe(0);
     expect(JSON.stringify(out.rejected)).toContain('双维信号不足');
   });
+});
+
+it('无匹配材料时不回填全池，拒绝引用其他题的证据', async () => {
+  const c = { key: '独立候选', title: '独立候选没有材料', tier: '前瞻', mechanism: '独立候选', keywords: ['不匹配'] };
+  model.mockImplementationOnce(async () => ({ candidates: [c] }));
+  model.mockImplementationOnce(async () => ({ topic: topic(c.key, c.title) }));
+  const out = await runTopicPipeline(run(), { model, ...deps() });
+  expect(out.topics).toHaveLength(0);
+  expect(out.rejected[0].reason).toContain('证据');
 });

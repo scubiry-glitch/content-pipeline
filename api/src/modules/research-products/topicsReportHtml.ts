@@ -113,7 +113,7 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
       '<div class="kpi"><b>' + esc(funnel.rejectedCount) + '</b><small>淘汰</small></div>' +
       '<div class="kpi"><b>' + esc(funnel.maxWeighted ?? '—') + '</b><small>加权最高</small></div>' +
       '</div>' +
-      '<p class="meta">四维加权平均 ' + esc(funnel.avgWeighted ?? '—') + ' · 零内部命中机制 ' +
+      '<p class="meta">四维加权平均 ' + esc(funnel.avgWeighted ?? '—') + ' · 无内部引用选题 ' +
       esc(funnel.zeroInternalHits) + ' 个</p>' +
       (funnel.momentumChannels.length
         ? '<div class="chips"><b>动量渠道</b>' +

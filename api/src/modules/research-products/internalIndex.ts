@@ -138,12 +138,17 @@ export async function auditTopics(
   db: IndexDB,
   ws: string,
   r: AuditRun,
-  result: { topics?: any[]; rejected?: any[]; funnel?: any },
+  result: { topics?: any[]; rejected?: any[]; funnel?: any; byTopic?: Record<string, { internalIds: string[] }> },
 ) {
   const cutoff = cutoffInstant(r.issue_date, r.input.config.cutoff, r.input.config.timezone);
   const topics: any[] = [];
   const rejected = [...(result.rejected ?? [])];
   for (const t of result.topics ?? []) {
+    // 新流水线已用实际引文计算 N/S。保留逐题查询的快照，缺失也不推断为零。
+    if (Array.isArray(result.byTopic?.[t.key]?.internalIds)) {
+      topics.push(t);
+      continue;
+    }
     const keyHit = await totalHits(db, ws, norm(t.key), cutoff);
     const mechHit = await totalHits(db, ws, norm(t.mechanism), cutoff);
     const hits = Math.max(keyHit, mechHit);

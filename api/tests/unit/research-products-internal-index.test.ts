@@ -124,6 +124,13 @@ describe('auditTopics', () => {
       return { rows: [{ n: hitsByKey[term] ?? 0 }] };
     },
   });
+  it('已核算内部引用后保留逐词快照，长词零命中不推翻真实引文', async () => {
+    const result = await auditTopics(fakeDb({}) as any, 'ws1', makeRun(), {
+      topics: [{ key: '完整长词', mechanism: '完整机制', indexHits: 7, density: { N: 3 } }],
+      byTopic: { 完整长词: { internalIds: ['a', 'b', 'c'] } },
+    });
+    expect(result.topics).toMatchObject([{ indexHits: 7, density: { N: 3 } }]);
+  });
   it('虚报内部密度 N>=3 且索引零命中 → 降级观察并修正漏斗', async () => {
     const r = makeRun();
     const result = await auditTopics(fakeDb({}) as any, 'ws1', r, {
