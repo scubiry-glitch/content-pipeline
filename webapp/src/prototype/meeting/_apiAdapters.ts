@@ -142,7 +142,8 @@ export function adaptApiAnalysis(data: any): typeof ANALYSIS {
     })),
     newCognition: newCogBody.map((n: any) => ({
       id: n.id ?? String(Math.random()),
-      who: n.who ?? n.by_person_id ?? '',
+      // v1 形状 who；staged knowledge 轴形状为 judgments.author_person_id / counterfactuals.rejected_by_person_id
+      who: n.who ?? n.by_person_id ?? n.author_person_id ?? n.rejected_by_person_id ?? '',
       before: presentationText(n.before ?? n.prior_belief),
       after: presentationText(n.after ?? n.updated_belief),
       trigger: presentationText(n.trigger),

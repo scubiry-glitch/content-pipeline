@@ -186,7 +186,7 @@ export class MeetingNotesEngine {
           WHERE scope_id IN (SELECT scope_id FROM mn_scope_members WHERE meeting_id = $1)
             AND node_status = 'active'
           ORDER BY heat_score DESC`),
-      q(`SELECT id, text, domain, generality_score, reuse_count
+      q(`SELECT id, text, domain, generality_score, reuse_count, author_person_id
            FROM mn_judgments WHERE $1 = ANY(linked_meeting_ids) AND node_status = 'active' ORDER BY generality_score DESC`),
       q(`SELECT id, model_name, invoked_by_person_id, correctly_used, outcome, confidence
            FROM mn_mental_model_invocations WHERE meeting_id = $1`),
@@ -328,6 +328,26 @@ export class MeetingNotesEngine {
         if (parsed && typeof parsed === 'object') storedAnalysis = parsed;
       }
     } catch { /* ignore parse errors */ }
+
+    // participants 无 id 时按 canonical_name 解析 mn_people 补齐：roster lane 需要 person id
+    // 才能被 makeLaneResolver 解析（ids.has(ref)），否则信念事件/人物轨道全部不可见
+    const missingIds = participants.filter(p => !p.id && p.name);
+    if (missingIds.length) {
+      try {
+        const resolved = await this.deps.db.query(
+          `SELECT p.id::text AS id, p.canonical_name AS name
+             FROM mn_people p
+             JOIN assets a ON a.workspace_id = p.workspace_id
+            WHERE a.id::text = $1 AND p.canonical_name = ANY($2::text[])`,
+          [meetingId, [...new Set(missingIds.map(p => p.name))]],
+        );
+        const idByName = new Map<string, string>();
+        for (const row of resolved.rows as Array<{ id: string; name: string }>) {
+          if (row.id && row.name && !idByName.has(row.name)) idByName.set(row.name, row.id);
+        }
+        for (const p of participants) if (!p.id) p.id = idByName.get(p.name);
+      } catch { /* 名册解析失败时保持无 id（诚实降级） */ }
+    }
 
     const attendanceNote = opts.includeAttendanceNote && !participants.length ? readAttendanceNote(asset?.attendance_header) : undefined;
     const attendance = attendanceNote ? { participants, attendanceNote } : { participants };

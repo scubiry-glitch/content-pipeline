@@ -128,6 +128,35 @@ describe('MeetingNotesEngine.enqueueRun + state', () => {
     expect(nc.body.length).toBe(2);
   });
 
+  it('view A: participants without ids are enriched with person ids by canonical name', async () => {
+    const participantsRaw = JSON.stringify([{ name: '陶琦' }, { name: '赵一濛' }, { id: 'p-fixed', name: '已有id' }]);
+    const analysisRaw = JSON.stringify({ summary: {}, newCognition: [{ who: 'p1', before: 'a', trigger: 'b', after: 'c' }] });
+    const { deps, query } = makeDeps();
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM assets WHERE id = $1 LIMIT 1')) {
+        return {
+          rows: [{
+            title: 'T', occurred_at: null, reviewed_meeting_date: null, documented_date: null,
+            participants_raw: participantsRaw,
+            attendance_header: null, meeting_kind: null,
+            analysis_raw: analysisRaw,
+            tension_reviews: null, created_at: new Date('2026-12-01T00:00:00Z'),
+          }],
+        };
+      }
+      if (sql.includes('FROM mn_people p')) {
+        return { rows: [{ id: 'p-tao', name: '陶琦' }, { id: 'p-zhao', name: '赵一濛' }] };
+      }
+      return { rows: [] };
+    });
+    const engine = new MeetingNotesEngine(deps);
+    const detail = await engine.getMeetingDetail('m1', 'A');
+    const byName = new Map(detail.participants.map((p: any) => [p.name, p.id]));
+    expect(byName.get('陶琦')).toBe('p-tao');
+    expect(byName.get('赵一濛')).toBe('p-zhao');
+    expect(byName.get('已有id')).toBe('p-fixed');
+  });
+
   it('respects an undated source in all views and shows a subsequently documented date', async () => {
     const { deps, query } = makeDeps();
     const row = {
