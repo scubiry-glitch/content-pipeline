@@ -160,8 +160,10 @@ function reviewContext(r: Run, c: (z.infer<typeof draftSchema>['candidates'])[nu
 
 /** 立候选 → 逐题补搜 → 逐题评审 → filterTopics 硬闸（T1-T8/去重/重开/INDEX 复核/funnel 照旧）。 */
 export async function runTopicPipeline(r: Run, deps: TopicPipelineDeps & TopicPipelineOpts) {
+  const discover = r.input.config.internalDiscovery !== false;
+  const hasConcerns = discover && !!r.input.concerns?.length;
   const ev = (r.input.evidence ?? []).filter(e => e.sourceId && e.confidentiality === 'public');
-  if (!ev.length && !r.input.concerns?.length) throw Object.assign(new Error('本期证据为空，补证后重试'), { status: 422 });
+  if (!ev.length && !hasConcerns) throw Object.assign(new Error('本期证据为空，补证后重试'), { status: 422 });
   const candidateGaps: string[] = [];
   const draft = !ev.length ? { candidates: [] } : await structured(deps.model, draftSchema, 'planning', draftInstructions, {
     date: r.issue_date,
@@ -174,7 +176,7 @@ export async function runTopicPipeline(r: Run, deps: TopicPipelineDeps & TopicPi
     internalIndex: r.input.internalIndex ?? [],
     minCandidates: r.input.config.topicCandidates ?? 4,
   }).catch(error => {
-    if (!r.input.concerns?.length) throw error;
+    if (!hasConcerns) throw error;
     candidateGaps.push('外部选题生成失败，仅展示内部关切');
     return { candidates:[] };
   });
@@ -218,10 +220,10 @@ export async function runTopicPipeline(r: Run, deps: TopicPipelineDeps & TopicPi
       topics.push({ ...t, indexHits: hits });
     }
   }
-  if (draft.candidates.length && !r.input.concerns?.length &&
+  if (draft.candidates.length && !hasConcerns &&
       rejected.every(x=>x.reason==='外部评审未完成') && rejected.length===draft.candidates.length)
     throw new Error('外部候选全部评审失败');
   const out = filterTopics(r, { topics, rejected: [...rejected] }) as Record<string, any>;
   out.candidateGaps = candidateGaps;
-  return mergeConcerns(r,out);
+  return discover ? mergeConcerns(r, out) : out;
 }

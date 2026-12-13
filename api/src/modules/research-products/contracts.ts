@@ -36,6 +36,7 @@ export const configSchema = z
       .default([]),
     minHotSources: z.number().int().min(1).max(10).default(1),
     minTopicWeight: z.number().min(0).max(10).default(0),
+    internalDiscovery: z.boolean().optional(),
     requireInternalForHot: z.boolean().default(false),
     topicCandidates: z.number().int().min(2).max(12).default(4),
     minCardFacts: z.number().int().min(0).max(50).default(0),

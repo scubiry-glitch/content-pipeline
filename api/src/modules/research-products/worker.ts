@@ -151,7 +151,7 @@ export async function processNext(ws: string, deps: WorkerDeps, kind?: Run['kind
       (run.kind !== 'study' || run.step !== 'draft' || run.result.studyEvidenceFrozen);
     const gaps = alreadyFrozen ? [] : await (deps.collect ?? collect)(ws, run, deps.tx);
     // 独立只读事务，旧库缺少会议视图时仍能生成外部观察。
-    const concerns = !alreadyFrozen && run.kind === 'topics'
+    const concerns = !alreadyFrozen && run.kind === 'topics' && run.input.config.internalDiscovery !== false
       ? await deps.tx(ws, db => loadConcerns(db, ws, run.input.cutoff)).catch(() => {
           gaps.push('工作区内部议题读取未完成');
           return [];

@@ -24,6 +24,7 @@ interface Config {
   scope: string;
   rules: string;
   timezone: string;
+  internalDiscovery?: boolean;
   scheduledAt: string | null;
   cutoff: string;
   channels: string[];
@@ -109,6 +110,16 @@ function ProductSettings({
           截稿时间
           <input type="time" value={c.cutoff} onChange={(e) => set({ ...c, cutoff: e.target.value })} />
         </label>
+        {row.product === 'learning' && (
+          <label>
+            <input
+              type="checkbox"
+              checked={c.internalDiscovery !== false}
+              onChange={(e) => set({ ...c, internalDiscovery: e.target.checked })}
+            />
+            从工作区发现内部关切（关闭后新一期仅评审外部三类）
+          </label>
+        )}
         <label>
           定时运行
           <input

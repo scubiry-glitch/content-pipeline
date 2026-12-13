@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { discoverConcerns, type Signal } from '../../src/modules/research-products/concerns.js';
 import { runTopicPipeline } from '../../src/modules/research-products/topicPipeline.js';
-import { initialProducts, topicsSchema } from '../../src/modules/research-products/contracts.js';
+import { configSchema, initialProducts, topicsSchema } from '../../src/modules/research-products/contracts.js';
 import type { Run } from '../../src/modules/research-products/store.js';
 
 const cutoff = '2026-12-12T23:00:00Z';
@@ -20,6 +20,12 @@ it('无新闻时独立生成两条，保留出处且不外发',async()=>{
   expect(out.topics[0].concern.reference).not.toContain('私密');
   expect(r.input.evidence?.map(e=>e.id)).toContain(out.topics[0].evidenceIds[0]);
 });
+it('关闭内部发现时不以已有线索替代缺失的公开证据', async () => {
+  const r = run();
+  r.input.config = configSchema.parse({ ...r.input.config, internalDiscovery: false });
+  await expect(runTopicPipeline(r, local)).rejects.toThrow('本期证据为空');
+  expect(r.input.concerns).toEqual(concerns);
+});
 it('内外共振合并，外部三类和内部两个席位独立，原文不进模型或检索',async()=>{
   const r=run();
   const ids=[1,2,3].map(i=>'00000000-0000-4000-8000-00000000000'+i);
@@ -28,6 +34,13 @@ it('内外共振合并，外部三类和内部两个席位独立，原文不进�
   const model=vi.fn(async (_t:string,_i:string,data:any)=>data.candidate?{topic:{...data.candidate,responsible:'经营',action:'对照',evidenceIds:data.candidate.preliminaryIds,gates:Object.fromEntries(Array.from({length:8},(_,i)=>['T'+(i+1),{status:'pass',reason:'证据'}])),scores:{density:6,momentum:6,importance:6,actionability:6,weighted:6},density:{N:0,S:1,L:0,R:0}}}:{candidates:cs});
   const gather=vi.fn(async()=>[]);
   const out=await runTopicPipeline(r,{...local,model,gather});
+  const external = run();
+  external.input.config = configSchema.parse({ ...external.input.config, internalDiscovery: false });
+  external.input.evidence = r.input.evidence!.filter(e => e.sourceId);
+  const preview = await runTopicPipeline(external, { ...local, model, gather });
+  expect(preview.topics.map(t => t.tier)).toEqual(cs.map(c => c.tier));
+  expect(preview.topics.every(t => !t.concern)).toBe(true);
+  expect(preview.candidateGaps.join('')).not.toContain('内部关切');
   expect(out.topics).toHaveLength(5);
   expect(out.topics[0].concern.kind).toBe('决策缺口');
   expect(out.topics[0].density.N).toBe(1);
