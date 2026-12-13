@@ -1,3 +1,4 @@
+import { mergeConcerns } from './dualTrack.js';
 /** 选题流水线（对齐 vm46）：先立候选池，再逐题补搜落库，最后逐题独立评审。
  *  替代旧的一次性 compose('topics')——题目之间不再互相挤占注意力。 */
 import { z } from 'zod';
@@ -146,7 +147,7 @@ function reviewContext(r: Run, c: (z.infer<typeof draftSchema>['candidates'])[nu
     rules: r.input.config.rules,
     candidate: c,
     evidence,
-    history: r.input.history,
+    history: r.input.history?.filter(h=>!h.key.startsWith('internal-')),
     dismissedTopics: r.input.dismissedTopics ?? [],
     internalIndex: r.input.internalIndex ?? [],
     localHits: hits === undefined ? {} : { [c.key]: hits },
@@ -159,20 +160,24 @@ function reviewContext(r: Run, c: (z.infer<typeof draftSchema>['candidates'])[nu
 
 /** 立候选 → 逐题补搜 → 逐题评审 → filterTopics 硬闸（T1-T8/去重/重开/INDEX 复核/funnel 照旧）。 */
 export async function runTopicPipeline(r: Run, deps: TopicPipelineDeps & TopicPipelineOpts) {
-  const ev = r.input.evidence ?? [];
-  if (!ev.length) throw Object.assign(new Error('本期证据为空，补证后重试'), { status: 422 });
-  const draft = await structured(deps.model, draftSchema, 'planning', draftInstructions, {
+  const ev = (r.input.evidence ?? []).filter(e => e.sourceId && e.confidentiality === 'public');
+  if (!ev.length && !r.input.concerns?.length) throw Object.assign(new Error('本期证据为空，补证后重试'), { status: 422 });
+  const candidateGaps: string[] = [];
+  const draft = !ev.length ? { candidates: [] } : await structured(deps.model, draftSchema, 'planning', draftInstructions, {
     date: r.issue_date,
     scope: r.input.config.scope,
     rules: r.input.config.rules,
     evidence: ev,
-    history: r.input.history,
+    history: r.input.history?.filter(h=>!h.key.startsWith('internal-')),
     dismissedTopics: r.input.dismissedTopics ?? [],
     momentum: momentumByChannel(ev, r.input.config.timezone),
     internalIndex: r.input.internalIndex ?? [],
     minCandidates: r.input.config.topicCandidates ?? 4,
+  }).catch(error => {
+    if (!r.input.concerns?.length) throw error;
+    candidateGaps.push('外部选题生成失败，仅展示内部关切');
+    return { candidates:[] };
   });
-  const candidateGaps: string[] = [];
   const minCandidates = r.input.config.topicCandidates ?? 4;
   if (draft.candidates.length < minCandidates)
     candidateGaps.push('候选 ' + draft.candidates.length + ' 个低于下限 ' + minCandidates + '，可能错过可成题方向');
@@ -200,17 +205,23 @@ export async function runTopicPipeline(r: Run, deps: TopicPipelineDeps & TopicPi
       }
     }
     const ctx = reviewContext(r, c, ev, fresh, hits);
-    const verdict = await structured(deps.model, reviewSchema, 'planning', reviewInstructions, ctx);
+    const verdict = await structured(deps.model, reviewSchema, 'planning', reviewInstructions, ctx)
+      .catch(() => ({ topic:undefined, rejectedReason:'外部评审未完成' }));
     const t = verdict.topic;
     if (!t) {
       rejected.push({ title: c.title, reason: verdict.rejectedReason ?? '评审未给成题理由' });
+    } else if (t.concern || !['当期高热','加速趋势','前瞻'].includes(t.tier) || t.key.startsWith('internal-')) {
+      rejected.push({ title: c.title, reason:'外部候选不得声明内部议题' });
     } else if (t.evidenceIds.some(id => !ctx.evidence.some(e => e.id === id))) {
       rejected.push({ title: c.title, reason: '引用了本候选材料之外的证据' });
     } else {
       topics.push({ ...t, indexHits: hits });
     }
   }
+  if (draft.candidates.length && !r.input.concerns?.length &&
+      rejected.every(x=>x.reason==='外部评审未完成') && rejected.length===draft.candidates.length)
+    throw new Error('外部候选全部评审失败');
   const out = filterTopics(r, { topics, rejected: [...rejected] }) as Record<string, any>;
   out.candidateGaps = candidateGaps;
-  return out;
+  return mergeConcerns(r,out);
 }

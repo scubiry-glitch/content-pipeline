@@ -150,9 +150,9 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
     });
   });
   app.post('/runs/:id/select', async (req) => {
-    const { ws } = session(req);
-    const { key } = z.object({ key: z.string().min(1).max(4000) }).parse(req.body);
-    return tx(ws, (db) => selectTopic(db, ws, pid(req), key));
+    const { ws,actor } = session(req);
+    const { key,confirmed } = z.object({ key: z.string().min(1).max(4000), confirmed:z.boolean().default(false) }).parse(req.body);
+    return tx(ws, (db) => selectTopic(db, ws, pid(req), key, {...actor,confirmed}));
   });
   app.post('/runs/:id/decision', async (req) => {
     const { ws, actor } = session(req);

@@ -180,7 +180,12 @@ export const densitySchema = z.object({
 export const topicSchema = z.object({
   key: text,
   title: text,
-  tier: z.enum(['当期高热', '加速趋势', '前瞻']),
+  tier: z.enum(['当期高热', '加速趋势', '前瞻', '内部热点', '内部矛盾', '决策缺口']),
+  concern: z.object({
+    key: text, kind: z.enum(['内部热点','内部矛盾','决策缺口']), reference: text,
+    question: text, sides: z.array(text).optional(), resonance:z.boolean(),
+    evidenceIds:z.array(z.string().uuid()).min(1),
+  }).optional(),
   mechanism: text,
   responsible: text,
   action: text,

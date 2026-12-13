@@ -297,6 +297,8 @@ export async function deliver(
     )
       fail(409, '本期未获得当前目的地的发送权');
     if (actor && !config.approverRoles.includes(actor.role as 'owner')) fail(403, '本工作区角色无投递权限');
+    if (run.result.topics?.some((t: {concern?:unknown})=>t.concern) && !actor?.confirmed)
+      fail(409,'含内部议题的报告需要人工确认');
     const existing = (
       await db.query(
         'SELECT state,message_id FROM research_deliveries WHERE workspace_id=$1 AND run_id=$2 AND account=$3 AND destination=$4',
@@ -456,6 +458,7 @@ export async function deliverReady(tx: Tx, ws: string) {
     db.query(
       `SELECT r.id FROM research_runs r JOIN research_products p USING(workspace_id,product)
     WHERE r.workspace_id=$1 AND r.state='ready' AND r.input->'config'->'delivery'->>'mode'='live'
+    AND NOT EXISTS(SELECT FROM jsonb_array_elements(r.result->'topics') t WHERE t ? 'concern')
     AND r.issue_date=(now() AT TIME ZONE (r.input->'config'->>'timezone'))::date
     AND (p.config->>'enabled')::boolean AND p.config->'delivery'=r.input->'config'->'delivery'
     AND NOT EXISTS(SELECT FROM research_deliveries d WHERE d.workspace_id=r.workspace_id AND d.run_id=r.id)

@@ -1,3 +1,5 @@
+import { studyInput } from './dualTrack.js';
+import { evaluateEgressGate } from '../../kernel/egress/gate.js';
 import type { Concern } from './concerns.js';
 import { scheduleStatus } from './schedule.js';
 import { randomUUID } from 'node:crypto';
@@ -36,6 +38,7 @@ export interface Input {
   cardVersion?: number;
   localEvidenceIds?: string[];
   concerns?: Concern[];
+  publicBenchmark?: boolean;
   priorFacts?: string[];
   internalIndex?: IndexTerm[];
 }
@@ -257,6 +260,17 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
       date: row.day,
     })),
   );
+  for (const row of h.rows) {
+    if (row.day === r.issue_date) continue;
+    for (const t of row.result.topics ?? []) {
+      if (!t.concern) continue;
+      if (t.concern.resonance) history.push({key:t.concern.key, title:'内部议题',mechanism:'内部议题',date:row.day});
+      else {
+        const entry = history.find(item=>item.key===t.key && item.date===row.day);
+        if (entry) Object.assign(entry,{title:'内部议题',mechanism:'内部议题'});
+      }
+    }
+  }
   for (const row of archives.rows) {
     if (row.day === r.issue_date || currentDays.has(row.day)) continue;
     for (const t of row.archive.selected)
@@ -311,13 +325,14 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
   }
   r.input = {
     ...r.input,
-    evidence: [...entries.values()],
+    evidence: [...entries.values()].filter(e=>!r.input.publicBenchmark ||
+      (e.sourceId && e.confidentiality==='public' && r.input.config.channels.includes(e.channel))),
     ...(concerns ? { concerns } : {}),
     // gaps 只反映本次采集周期：旧失败文本不保留（否则重试成功后仍会误导合成）。
     gaps: [...new Set(gaps)],
-    history,
+    history: r.input.publicBenchmark ? [] : history,
     ...(r.kind === 'topics' ? { dismissedTopics: [...dismissed.values()] } : {}),
-    priorFacts,
+    priorFacts: r.input.publicBenchmark ? [] : priorFacts,
     internalIndex,
   };
   if (r.kind === 'study' && r.step === 'draft') r.result.studyEvidenceFrozen = true;
@@ -338,6 +353,10 @@ export async function finish(
   step = run.step,
 ) {
   await owned(db, run);
+  if (run.kind === 'topics') {
+    // Include supplementary search and internal citations in the same transaction as the result.
+    await db.query('UPDATE research_runs SET input=$3 WHERE workspace_id=$1 AND id=$2', [run.workspace_id,run.id,run.input]);
+  }
   if (artifacts.length) {
     const prefix = run.step === 'annex' ? 'annex-page-%' : 'report-page-%';
     await db.query(
@@ -360,7 +379,7 @@ export async function finish(
     [run.workspace_id, run.id, run.claim],
   );
 }
-export async function selectTopic(db: DB, ws: string, id: string, key: string): Promise<Run> {
+export async function selectTopic(db: DB, ws: string, id: string, key: string, actor?: Actor & { confirmed: boolean }): Promise<Run> {
   const parent = await getRun(db, ws, id, true);
   if (parent.kind !== 'topics' || parent.state !== 'ready') fail(409, '请从已验收的选题单中选题');
   const p = await getProduct(db, ws, 'learning');
@@ -368,7 +387,16 @@ export async function selectTopic(db: DB, ws: string, id: string, key: string): 
   const topic =
     topicsSchema.parse(parent.result).topics.find((t) => t.key === key) ?? fail(404, '选题不存在');
   const business = parent.id + '/' + topic.key;
-  const input: Input = { ...parent.input, parent: id, topic, cardVersion: 1 };
+  if (topic.concern) {
+    if (!actor?.confirmed) fail(409, '需确认只检索公开对标问题');
+    const gate = await evaluateEgressGate(db, {
+      workspaceId:ws, channel:'webhook',destination:'research-public-benchmark',
+      items:[{id:topic.concern.key,confidentiality:'internal'}],
+      payloadSummary:topic.concern.reference,actorId:actor.id,humanConfirmed:true,confirmedBy:actor.id,
+    });
+    if (!gate.allowed) fail(403,'外发门禁未通过');
+  }
+  const input: Input = { ...studyInput(parent.input,topic), parent:id, cardVersion:1 };
   await db.query(
     `INSERT INTO research_runs(workspace_id,product,kind,business_key,issue_date,version,state,step,input)
     VALUES($1,'learning','study',$2,$3,1,'queued','card',$4) ON CONFLICT DO NOTHING`,

@@ -23,7 +23,7 @@ import { runTopicPipeline } from './topicPipeline.js';
 
 export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
   const gaps: string[] = [];
-  if (r.product === 'learning') {
+  if (r.product === 'learning' && !r.input.publicBenchmark) {
     const terms = [r.input.config.scope, ...r.input.config.channels, r.input.topic?.title ?? ''];
     try {
       await tx(ws, async (db) => {
@@ -81,6 +81,7 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
     } catch {
       try {
         // 借鉴 vm46 研究漏斗：检索失败换角度重搜，不原样重发同一查询。
+        if (r.input.publicBenchmark) throw new Error('只允许已确认的检索词');
         hits = await fetchHits(channel + ' 政策 影响 分析');
       } catch {
         gaps.push(channel + ' · 检索未完成');
