@@ -1,3 +1,4 @@
+import type { Concern } from './concerns.js';
 import { scheduleStatus } from './schedule.js';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -34,6 +35,7 @@ export interface Input {
   topic?: Topic;
   cardVersion?: number;
   localEvidenceIds?: string[];
+  concerns?: Concern[];
   priorFacts?: string[];
   internalIndex?: IndexTerm[];
 }
@@ -202,7 +204,7 @@ export async function owned(db: DB, run: Run) {
     fail(409, '本次执行租约已结束');
   return current;
 }
-export async function freeze(db: DB, run: Run, gaps: string[]) {
+export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concern[]) {
   const ws = run.workspace_id;
   const r = await owned(db, run);
   if (r.input.evidence && (r.kind !== 'study' || r.step !== 'draft' || r.result.studyEvidenceFrozen))
@@ -310,6 +312,7 @@ export async function freeze(db: DB, run: Run, gaps: string[]) {
   r.input = {
     ...r.input,
     evidence: [...entries.values()],
+    ...(concerns ? { concerns } : {}),
     // gaps 只反映本次采集周期：旧失败文本不保留（否则重试成功后仍会误导合成）。
     gaps: [...new Set(gaps)],
     history,

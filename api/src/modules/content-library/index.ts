@@ -279,3 +279,4 @@ export {
 } from './ceoBridge/okrCoverage.js';
 
 export { bellaArtwork } from './infographics/bellaArtwork.js';
+export { readDocumentSignals } from './researchSignals.js';

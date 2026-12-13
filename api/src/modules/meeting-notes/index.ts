@@ -133,3 +133,4 @@ export {
 } from './review/commitmentStatusService.js';
 
 export { repairAttendance } from './runs/staged/attendanceWorker.js';
+export { readMeetingSignals } from './researchSignals.js';

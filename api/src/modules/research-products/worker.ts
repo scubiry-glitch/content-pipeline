@@ -1,3 +1,4 @@
+import { loadConcerns } from './concerns.js';
 import type { PoolClient } from 'pg';
 import { getWebSearchService } from '../../services/webSearch.js';
 import {
@@ -154,7 +155,14 @@ export async function processNext(ws: string, deps: WorkerDeps, kind?: Run['kind
       run.input.evidence?.length &&
       (run.kind !== 'study' || run.step !== 'draft' || run.result.studyEvidenceFrozen);
     const gaps = alreadyFrozen ? [] : await (deps.collect ?? collect)(ws, run, deps.tx);
-    const frozen = await deps.tx(ws, (db) => freeze(db, run, gaps));
+    // 独立只读事务，旧库缺少会议视图时仍能生成外部观察。
+    const concerns = !alreadyFrozen && run.kind === 'topics'
+      ? await deps.tx(ws, db => loadConcerns(db, ws, run.input.cutoff)).catch(() => {
+          gaps.push('工作区内部议题读取未完成');
+          return [];
+        })
+      : undefined;
+    const frozen = await deps.tx(ws, (db) => freeze(db, run, gaps, concerns));
     // 选题走流水线：立候选 → 逐题补搜落库 → 逐题独立评审（对齐 vm46），daily/study 仍走一次性 compose。
     const base: Record<string, any> =
       frozen.kind === 'topics'
