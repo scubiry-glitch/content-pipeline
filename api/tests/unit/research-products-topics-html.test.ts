@@ -138,3 +138,7 @@ it('逐条分页观察记录和证据，保留长清单的最后一项',()=>{
   expect(html.match(/<ol class="reject">/g)).toHaveLength(36);
   expect(html).toContain('合成议题35');
 });
+it('外部原始来源为零时明确标注待核验，不把模型自评当作核验',()=>{
+  const t={...result.topics[0],tier:'加速趋势',density:{...result.topics[0].density,S:0}};
+  expect(buildTopicsHtml(run,{...result,topics:[t]})).toContain('缺少已核验的外部原始来源');
+});

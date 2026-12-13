@@ -184,6 +184,8 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
           <h3>
             {t.concern?.resonance ? '内外共振' : t.concern ? '内部关切' : '外部观察'} · {t.tier} · {t.title}
           </h3>
+          {t.density?.S===0 && (!t.concern || t.concern.resonance) &&
+            <p><strong>待核验 · 缺少已核验的外部原始来源，仅作研究线索</strong></p>}
           <p>{t.mechanism}</p>
           {t.concern && <>
             <p>内部问题 · {t.concern.question}</p>

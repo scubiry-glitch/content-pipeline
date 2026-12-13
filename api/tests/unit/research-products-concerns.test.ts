@@ -22,3 +22,19 @@ it('无外部新闻也提出可对标的问题，不复制内部敏感信息到�
   expect(c.reference).toContain('代发');
   expect(c.reference).not.toContain('A123');
 });
+it('同属代发但准入和有效户考核属于两项决策，不能叠加热度',()=>{
+  const items=find({...row,text:'财政支付及工资代发合作是否可行？'},
+    {...row,id:'2',canonical:'b',meeting:'b',text:'代发有效户的考核如何确定？'});
+  expect(items.map(c=>c.kind)).toEqual(['决策缺口','决策缺口']);
+  expect(items.find(c=>c.sources[0].id==='1')?.reference).toContain('财政');
+  expect(items.find(c=>c.sources[0].id==='2')?.reference).toContain('有效');
+});
+it('不同决策不会因为业务名相同成为跨会热点',()=>{
+  const items=find({...row,text:'工资代发业务切入，谨慎推进',kind:'decision'},
+    {...row,id:'2',canonical:'b',meeting:'b',text:'代发有效户口径如何确定？'});
+  expect(items).toHaveLength(1);
+  expect(items[0].kind).toBe('决策缺口');
+});
+it('拓客职责划分与具体客户切入策略不能算同一决策',()=>{
+  expect(find({...row,text:'代发业务如何切入？'},{...row,id:'2',canonical:'b',meeting:'b',text:'代发拓客权责如何划分？'}).every(c=>c.kind!=='内部热点')).toBe(true);
+});

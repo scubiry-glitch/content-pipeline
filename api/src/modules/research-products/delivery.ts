@@ -211,7 +211,8 @@ export function issueCard(run: Run, workspaceName?: string | null, appUrl?: stri
         text: {
           tag: 'lark_md',
           content:
-            '**' + (TIER_ICONS[t.tier] ?? '📌') + ' ' + clip(t.tier, 8) + '｜' + clip(t.title, 60) + '**\n' + clip(t.mechanism, 110),
+            '**' + (TIER_ICONS[t.tier] ?? '📌') + ' ' + clip(t.tier, 8) + '｜' + clip(t.title, 60) + '**\n' +
+            (t.density?.S===0 ? '待核验 · 仅作研究线索\n' : '') + clip(t.mechanism, 110),
         },
       });
       elements.push({

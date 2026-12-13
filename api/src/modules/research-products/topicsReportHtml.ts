@@ -77,6 +77,8 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
       const n = data.topics.length > 1 ? '题' + (i + 1) + ' · ' : '';
       return [
         '<section class="topic"><div class="tier">' + esc(t.concern?.resonance ? '内外共振 · '+t.tier : t.concern ? '内部关切 · '+t.tier : '外部观察 · '+t.tier) + '</div><h2>' + n + esc(t.title) + '</h2>' +
+        (t.density?.S===0 && (!t.concern || t.concern.resonance)
+          ? '<p class="callout warn">待核验 · 缺少已核验的外部原始来源，仅作研究线索</p>' : '') +
         '<p><b>机制</b>' + esc(t.mechanism) + '</p>' +
         (t.concern ? '<p><b>内部问题</b>'+esc(t.concern.question)+' '+cite(t.concern.evidenceIds)+'</p>'+
           '<p><b>外部对标</b>'+esc(t.concern.reference)+'</p>' : '') +
