@@ -38,6 +38,7 @@ function Today({ plan, today, save, onWeek, signals }: PlanProps & {
   onWeek: () => void; signals: DeskFeed['signals'];
 }) {
   const [selected, setSelected] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const list = plan.dailyFocus;
   const item = list.find(i => i.sourceKey === selected) ?? list[0];
   if (!item) return <div className="desk-empty">
@@ -47,6 +48,8 @@ function Today({ plan, today, save, onWeek, signals }: PlanProps & {
   </div>;
   const report = plan.focusReport?.items.find(i => i.id === item.id);
   const saved = plan.agenda.find(a => a.sourceKey === item.sourceKey);
+  const others = list.map((other, index) => ({ other, index })).filter(row => row.other !== item);
+  const previewCount = 2;
   return <>
     <div className="desk-heading">
       <h2>今日重点</h2>
@@ -66,11 +69,14 @@ function Today({ plan, today, save, onWeek, signals }: PlanProps & {
         <Basis item={item} signals={signals} />
       </div>
     </article>
-    {list.map((other, index) => other !== item && <button key={other.sourceKey} className="desk-focus-row"
+    {(expanded ? others : others.slice(0, previewCount)).map(({ other, index }) => <button key={other.sourceKey} className="desk-focus-row"
       onClick={() => setSelected(other.sourceKey)}>
       <span>{String(index + 1).padStart(2, '0')}</span>{other.title}
       <small>{other.basisChanged ? '依据已变化' : categories[other.category]}</small><ChevronRight size={15} />
     </button>)}
+    {others.length > previewCount && <button className="desk-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? '收起其余重点' : '展开其余 ' + (others.length - previewCount) + ' 项重点'}
+    </button>}
   </>;
 }
 

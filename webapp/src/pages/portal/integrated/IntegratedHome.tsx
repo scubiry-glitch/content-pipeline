@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { FileUp, Plus } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
-import { BusinessRibbon, CreationRibbons, ReadingRibbons } from './channels/Ribbons';
+import { ChannelRibbons } from './channels/Ribbons';
 import { DeskHeader } from './DeskHeader';
 import { MomentDeck } from '../../../shared/moments/MomentDeck';
 import { getTimeContext } from '../portalShared';
 import { InkLandscape } from './InkLandscape';
 import { DeskPlanning } from './DeskPlanning';
-import { DeskRail, RecentInputs, RecentChanges } from './DeskSections';
+import { DeskRail, FollowUps, RecentInputs, RecentChanges } from './DeskSections';
 import { useDeskFeed, type DeskFeed } from './useDeskFeed';
 import '../portal.css';
 import './integrated-home.css';
@@ -62,16 +62,16 @@ function WorkspaceDesk({ workspaceId, name }: { workspaceId: string; name?: stri
   }, []);
   return <div className="portal-atlas integrated-home">
     <div className="desk-wrap">
+      <div className="desk-hero">
+        <InkLandscape />
+        <div className="desk-intro">
+          <div className="desk-date">{time.dateStampCn}</div>
+          <h1>{time.greeting}{name && '，' + name}</h1>
+          <p><Brief feed={feed} period={period} act={time.defaultAct} /></p>
+        </div>
+      </div>
       <DeskHeader signals={feed.signals} />
       <main>
-        <div className="desk-hero">
-          <InkLandscape />
-          <div className="desk-intro">
-            <div className="desk-date">{time.dateStampCn}</div>
-            <h1>{time.greeting}{name && '，' + name}</h1>
-            <p><Brief feed={feed} period={period} act={time.defaultAct} /></p>
-          </div>
-        </div>
         <div className="desk-toolbar" ref={toolbar}>
           <div role="group" aria-label="规划周期">
             {(Object.keys(periods) as DeskPeriod[]).map(key =>
@@ -86,21 +86,22 @@ function WorkspaceDesk({ workspaceId, name }: { workspaceId: string; name?: stri
           {feed.failed.join('、')}暂时无法读取
           <button onClick={feed.reload}>重试</button>
         </div>}
-        <BusinessRibbon feed={feed} />
+        <div className="desk-grid">
+          <DeskPlanning workspaceId={workspaceId} feed={feed} period={period} onWeek={() => switchPeriod('week')} />
+          <aside className="desk-rail"><FollowUps feed={feed} /></aside>
+        </div>
+        <ChannelRibbons feed={feed} />
         <div className="desk-grid">
           <div className="desk-stream">
-            <DeskPlanning workspaceId={workspaceId} feed={feed} period={period} onWeek={() => switchPeriod('week')} />
             <RecentChanges feed={feed} />
             <div className="desk-moments">
               <div className="desk-heading"><h2>时光小笺</h2><Link to="/home-preview/moments">全部信笺 →</Link></div>
               <MomentDeck />
             </div>
-            <ReadingRibbons feed={feed} />
             <RecentInputs feed={feed} />
           </div>
           <DeskRail feed={feed} onWeek={() => switchPeriod('week')} />
         </div>
-        <CreationRibbons />
       </main>
     </div>
   </div>;

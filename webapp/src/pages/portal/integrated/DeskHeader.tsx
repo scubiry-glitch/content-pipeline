@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useNavigationType } from 'react-router-dom';
 import { MailOpen, Search } from 'lucide-react';
 import { WorkspacePill } from '../../../components/WorkspacePill';
 import { PortalCommandPalette } from '../PortalCommandPalette';
@@ -8,6 +8,13 @@ import type { DeskFeed } from './useDeskFeed';
 
 export function DeskHeader({ signals, page }: Pick<DeskFeed, 'signals'> & { page?: DeskPage }) {
   const [open, setOpen] = useState(false);
+  // 频道切换会重新挂载题头。仅在进入新页时回到画面顶部，周期切换和历史回退保留位置。
+  const entry = useRef(useNavigationType());
+  useLayoutEffect(() => {
+    if (entry.current === 'PUSH' && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, []);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     function onKey(event: KeyboardEvent) {
@@ -31,9 +38,9 @@ export function DeskHeader({ signals, page }: Pick<DeskFeed, 'signals'> & { page
         </svg>墨凡
       </Link>
       <nav aria-label="频道">
-        <Link aria-current={!page ? 'page' : undefined} to="/home-preview">工作台</Link>
-        {channelKeys.map(id => <Link key={id} aria-current={page === id ? 'page' : undefined}
-          to={channelPath(id)}>{sections[id].name}</Link>)}
+        <Link aria-current={!page ? 'page' : undefined} to="/home-preview">首页</Link>
+        {channelKeys.filter(id => id !== 'studio' || page === id).map(id =>
+          <Link key={id} aria-current={page === id ? 'page' : undefined} to={channelPath(id)}>{sections[id].title}</Link>)}
       </nav>
       <div className="desk-tools">
         <Link className="desk-letter" aria-current={page === 'moments' ? 'page' : undefined}

@@ -14,7 +14,8 @@ it('案头水墨图随主题配色，纯装饰，渲染时不请求资源', () =
 });
 
 it('多个画幅的蒙版和渐变不会互相覆盖', () => {
-  const html = renderToStaticMarkup(<><InkLandscape /><InkLandscape /></>);
+  const html = renderToStaticMarkup(<><InkLandscape /><InkLandscape scene="pavilion" />
+    <InkLandscape scene="sails" /><InkLandscape scene="sails" /></>);
   const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(match => match[1]);
   expect(ids.length).toBeGreaterThan(0);
   expect(new Set(ids).size).toBe(ids.length);

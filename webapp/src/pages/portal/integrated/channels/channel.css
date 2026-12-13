@@ -6,13 +6,26 @@
   --desk-accent: color-mix(in srgb, var(--pigment, #dd8a68) 40%, #fff1d2);
   --desk-mount: color-mix(in srgb, var(--desk-accent) 83%, #74a59c);
 }
-.channel-head { border-bottom: 1px solid var(--desk-line); margin-bottom: 28px; }
-.channel-head .desk-intro h1 { font-weight: 600; letter-spacing: .09em; margin-block: 7px 14px; }
+.channel-page .desk-header { margin-bottom: 28px; }
+.channel-head .desk-date { color: var(--desk-accent); }
+.channel-head img.desk-landscape { width: 44%; max-width: 470px; color-scheme: light; }
+:root.dark .channel-head img.desk-landscape { color-scheme: dark; }
+.channel-page[data-channel="ceo"] .channel-head { --desk-mount: #375975; }
+:root.dark .channel-page[data-channel="ceo"] .channel-head { --desk-mount: #b8d6e4; }
+.channel-page[data-channel="experts"] .channel-head {
+  --desk-mount: #e4c890; --desk-seal: #efd3a0; --desk-accent: #f7dfb2;
+  --desk-mid: #e8e1d8; color: #f7eddc;
+}
+.channel-page[data-channel="experts"] .channel-head::before { background: linear-gradient(115deg, #14121e 25%, #1d1e30 75%); }
+:root.dark .integrated-home[data-channel="experts"] {
+  --desk-accent: #e1bf93; --desk-bg: #12121b; --desk-ink: #f7eddc;
+}
+.channel-head .desk-intro h1 { letter-spacing: .05em; }
 .channel-actions, .channel-actions a, .channel-index a, .channel-form, .channel-stats { display: flex; align-items: center; }
 .channel-actions { gap: 20px; font-size: 13px; }
 .channel-actions a { gap: 7px; min-height: 36px; color: var(--desk-mid); }
 .channel-actions a:first-child { color: var(--desk-accent); font-weight: 650; }
-.channel-actions a:last-child { padding: 4px 13px; border: 1px solid var(--desk-line); border-radius: 5px; background: var(--desk-bg); }
+.channel-actions a:hover { text-decoration: underline; text-underline-offset: 5px; }
 .channel-columns {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 29%);
   gap: var(--desk-gap); align-items: start;
@@ -66,11 +79,11 @@
 }
 @media (max-width: 680px) {
   .channel-columns { grid-template-columns: 1fr; gap: 28px; }
-  .channel-head { margin-bottom: 17px; }
+  .channel-page .desk-header { margin-bottom: 17px; }
   .channel-index { padding: 19px 0 0; border: none; border-top: 1px solid var(--desk-line); }
   .channel-actions { gap: 12px; }
-  .channel-head .desk-intro { padding-block: 20px 17px; }
-  .channel-head .desk-landscape { width: 69%; top: -7%; }
+  .channel-head .desk-intro { padding-block: 20px 14px; }
+  .channel-head img.desk-landscape { width: 51%; }
   .channel-page .desk-wrap .channel-feature { min-height: 124px; padding: 16px 15px 16px 6px; }
   .channel-page .desk-wrap .channel-feature img { width: 22%; }
   .channel-feature h2 { font-size: 18px; }

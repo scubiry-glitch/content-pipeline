@@ -22,28 +22,20 @@ function Ribbon({ page, children, caption }: { page: Section; children: string; 
   </Link>;
 }
 
-export function BusinessRibbon({ feed }: { feed: DeskFeed }) {
+export function ChannelRibbons({ feed }: { feed: DeskFeed }) {
   const review = feed.plan?.weeklyReview;
   const project = review?.attentionSummary?.[0];
   const score = review?.commitmentScorecard;
   const headline = project ? project.projectName + '占本周投入的 ' + project.sharePct + '%，符合你的预期吗？'
     : score?.total ? '本周 ' + score.total + ' 项承诺，已兑现 ' + score.done + ' 项' + (score.slipped ? '，' + score.slipped + ' 项延期' : '')
     : '这一周，最重要的事分到了多少时间？';
-  return <Ribbon page="ceo" caption={project ? '精力分配' : score?.total ? '承诺兑现' : '方向与规划'}>{headline}</Ribbon>;
-}
-
-export function ReadingRibbons({ feed }: { feed: DeskFeed }) {
   const overdue = feed.stats?.commitments?.overdue;
-  const docs = feed.signals.filter(s=>s.source==='document').length;
-  return <div className="desk-ribbon-pair">
+  const docs = feed.signals.filter(s => s.source === 'document').length;
+  return <section className="desk-ribbons" aria-label="频道题签">
+    <Ribbon page="ceo" caption={project ? '精力分配' : score?.total ? '承诺兑现' : '方向与规划'}>{headline}</Ribbon>
     <Ribbon page="meetings" caption="会后跟进">{overdue ? overdue + ' 项逾期承诺待核对' : '翻一翻最近的会议纪要'}</Ribbon>
     <Ribbon page="knowledge" caption="资料与摘录">{docs ? '从近期 ' + docs + ' 份资料读起' : '沿着故事线找回原文'}</Ribbon>
-  </div>;
-}
-
-export function CreationRibbons() {
-  return <div className="desk-ribbon-pair">
     <Ribbon page="experts" caption="问策">为眼前的议题找一位顾问</Ribbon>
     <Ribbon page="studio" caption="写作">接着写，或从新选题开始</Ribbon>
-  </div>;
+  </section>;
 }

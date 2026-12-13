@@ -130,10 +130,41 @@ it('跨会变化同时展示待核实和已生效的记录，原话可追溯到�
   expect(links()).toContain('/meeting/source/c?tab=transcript&turn=0');
 });
 
-it('五个原型横幅独立可点，附有常驻的全部信笺入口', () => {
+it('首页先呈现头图再呈现五个主导航项，工坊仍可从题签进入', () => {
   mount();
-  const bands = tree.root.findAllByType('a').filter(a => a.props.className === 'desk-ribbon');
+  const wrap = tree.root.findByProps({ className: 'desk-wrap' });
+  expect(wrap.findByType('h1')).toBeTruthy();
+  expect(content().indexOf('desk-hero')).toBeLessThan(content().indexOf('desk-header'));
+  const nav = wrap.findByProps({ 'aria-label': '频道' });
+  expect(nav.findAllByType('a').map(a => a.props.href)).toEqual([
+    '/home-preview', '/home-preview/meetings', '/home-preview/knowledge', '/home-preview/ceo', '/home-preview/experts',
+  ]);
+  expect(links()).toContain('/home-preview/studio');
+});
+
+it('五幅题签集中在今日重点和待跟进之后，保留常驻的全部信笺入口', () => {
+  mount();
+  const bands = tree.root.findByProps({ 'aria-label': '频道题签' }).findAllByType('a');
+  const html = content();
+  expect(html.indexOf('频道题签')).toBeGreaterThan(html.indexOf('今日重点'));
+  expect(html.indexOf('频道题签')).toBeGreaterThan(html.indexOf('待跟进'));
+  expect(html.indexOf('频道题签')).toBeLessThan(html.indexOf('新发生的变化'));
   expect(bands.map(b => b.props.href).sort()).toEqual(['ceo','experts','knowledge','meetings','studio'].map(key=>'/home-preview/' + key));
   expect(bands.every(b=>b.findByType('img').props.src)).toBe(true);
   expect(content()).toContain('全部信笺');
+});
+
+it('重点很多时首屏保留前三项，可展开选择其余重点', async () => {
+  const dailyFocus = Array.from({ length: 8 }, (_, i) => ({
+    ...focus, id: String(i), sourceKey: 'source-' + i, title: '事项' + (i + 1),
+  }));
+  load.mockReturnValue({ ...data, plan: { ...plan, dailyFocus } });
+  mount();
+  expect(content()).toContain('事项3');
+  expect(content()).not.toContain('事项4');
+  await click('展开其余');
+  await click('事项8');
+  await click('收起其余');
+  expect(tree.root.findByType('h3').children).toContain('事项8');
+  expect(content()).toContain('事项1');
 });

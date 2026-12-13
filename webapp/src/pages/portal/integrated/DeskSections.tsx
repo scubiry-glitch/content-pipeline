@@ -61,7 +61,7 @@ export function RecentInputs({ feed: { signals, loading, failed } }: FeedProps) 
   </section>;
 }
 
-function FollowUps({ feed: { stats, failed } }: FeedProps) {
+export function FollowUps({ feed: { stats, failed } }: FeedProps) {
   const rows = [
     ['overdue', '逾期承诺', stats?.commitments?.overdue, Clock3],
     ['due', '本周到期', stats?.commitments?.dueThisWeek, CalendarClock],
@@ -85,7 +85,6 @@ export function DeskRail({ feed, onWeek }: FeedProps & { onWeek: () => void }) {
   const delegated = agenda?.filter(a => a.state === 'delegated').length;
   const projects = feed.plan?.weeklyReview.attentionSummary;
   return <aside className="desk-rail">
-    <FollowUps feed={feed} />
     <section>
       <div className="desk-heading">
         <h2>本周安排</h2><button onClick={onWeek}>查看 <ChevronRight size={14} /></button>

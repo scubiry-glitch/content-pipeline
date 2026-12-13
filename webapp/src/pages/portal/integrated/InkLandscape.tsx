@@ -1,4 +1,5 @@
 import { memo, useId } from 'react';
+import { Letters, Pavilion, Sails, Study } from './InkScenes';
 
 type Point = [x: number, y: number];
 const round = (v: number) => Math.round(v * 10) / 10;
@@ -47,11 +48,19 @@ const ripple = Array.from({ length: 95 }, (_, i) => {
   return x > 280 && x < 379 && y < 140 ? '' : `M${x} ${y}h${2 + (i * 17) % 29}`;
 }).join('');
 
-export const InkLandscape = memo(function InkLandscape() {
+type Scene = 'river' | 'pavilion' | 'sails' | 'study' | 'letters';
+const riverBanks = [
+  { ...mountains[0], transform: 'translate(0 -2) scale(1 .89)' },
+  { ...mountains[2], transform: 'translate(45 -32) scale(.94 1.21)' },
+];
+
+export const InkLandscape = memo(function InkLandscape({ scene = 'river' }: { scene?: Scene }) {
   const id = useId();
+  const sailing = scene === 'sails';
+  const closeUp = scene === 'study' || scene === 'letters';
   return (
-    <svg className="desk-landscape" viewBox="0 0 600 172" preserveAspectRatio="xMaxYMid meet"
-      aria-hidden="true" focusable="false">
+    <svg className="desk-landscape" data-scene={scene} viewBox="0 0 600 172" preserveAspectRatio="xMaxYMid meet"
+      aria-hidden={true} focusable="false">
       <defs>
         <linearGradient id={id + 'fade'}>
           <stop stopColor="white" stopOpacity="0" />
@@ -72,25 +81,30 @@ export const InkLandscape = memo(function InkLandscape() {
         </mask>
       </defs>
       <g mask={`url(#${id}mist)`} color="var(--desk-mount)" strokeLinecap="round">
-        <circle cx="393" cy="52" r="26" fill={`url(#${id}sun)`} opacity=".93" />
-        {mountains.map(({ edge, brush, trees, fill, opacity }, index) => (
-          <g key={index} opacity={opacity} fill="none" stroke="currentColor">
+        {!sailing && !closeUp && <circle cx="393" cy="52" r="26" fill={`url(#${id}sun)`} opacity=".93" />}
+        {(sailing ? riverBanks : mountains).map(({ edge, brush, trees, fill, opacity }, index) => (
+          <g key={index} transform={sailing ? riverBanks[index].transform : undefined}
+            opacity={closeUp ? opacity * .43 : opacity} fill="none" stroke="currentColor">
             <path d={fill} stroke="none" fill={`url(#${id}wash)`} />
             <path d={edge} opacity=".68" />
             <path d={brush} opacity=".24" strokeWidth=".9" />
             {trees && <path d={trees} opacity=".9" strokeWidth=".9" />}
           </g>
         ))}
-        <path d={ripple} fill="none" stroke="currentColor" opacity=".2" strokeWidth=".6" />
+        {!closeUp && <path d={ripple} fill="none" stroke="currentColor" opacity=".2" strokeWidth=".6" />}
         <path d="M236 33q3 -.5 5 2q1 -2.5 5 -3.5M255 24q4 -.5 6 2q1 -2.5 6 -3.5
           M282 37q2 -.5 4 2q1 -2.5 4 -3.5M293 22q2 -.5 3 2q1 -2.5 3 -3.5"
           fill="none" stroke="currentColor" opacity=".88" strokeWidth="1.15" />
-        <g transform="translate(319 132)" fill="currentColor">
+        {scene === 'pavilion' && <Pavilion />}
+        {scene === 'sails' && <Sails id={id} />}
+        {scene === 'study' && <Study />}
+        {scene === 'letters' && <Letters />}
+        {scene === 'river' && <g transform="translate(319 132)" fill="currentColor">
           <path d="M-18 -2Q-4 0 18 -2l-6 4h-23Z M-10 -2q1-6 4-6h8q2 1 3 6Z M8 -1l1-8 3 7Z" />
           <circle cx="9" cy="-9" r="1.6" />
           <path d="M8 -6l14 10" stroke="currentColor" />
           <path d="M-14 5h27m-18 3h9" stroke="currentColor" opacity=".5" />
-        </g>
+        </g>}
       </g>
     </svg>
   );

@@ -1,0 +1,129 @@
+<svg viewBox="0 0 400 168" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round" style="--pi:var(--artink,#493c32);--pr:var(--berry,#bd5038);--pp:var(--artpaper,#fbf8f1);--pk:var(--feather,#25272a)">
+  <style>svg{--artink:#544235;--berry:#b84535}@media(prefers-color-scheme:dark){svg{--artink:#cfb79e;--berry:#f19979;--artpaper:#f5eadf}}</style>
+<defs>
+ <linearGradient id="sliv-bark" x2=".18" y2="1">
+  <stop stop-color="var(--pi)" stop-opacity=".6"/><stop offset=".48" stop-color="var(--pi)" stop-opacity=".88"/><stop offset="1" stop-color="var(--pi)"/>
+ </linearGradient>
+ <radialGradient id="sliv-petal" cx=".5" cy=".87" r=".86">
+  <stop stop-color="var(--pr)" stop-opacity=".95"/><stop offset=".48" stop-color="var(--pr)" stop-opacity=".62"/><stop offset="1" stop-color="var(--pr)" stop-opacity=".34"/>
+ </radialGradient>
+ <radialGradient id="sliv-warm" cx=".34" cy=".67" r=".68">
+  <stop stop-color="#fbefd7"/><stop offset=".33" stop-color="#ecd3aa"/><stop offset=".59" stop-color="#d7ad77"/><stop offset="1" stop-color="#936740"/>
+ </radialGradient>
+ <linearGradient id="sliv-quill" x1="0" y1="1" x2=".82" y2=".06">
+  <stop stop-color="#473e34"/><stop offset=".55" stop-color="#77715e"/><stop offset="1" stop-color="#ae9163"/>
+ </linearGradient>
+ <linearGradient id="sliv-cap" x2=".55" y2=".94">
+  <stop stop-color="#5e6258"/><stop offset=".45" stop-color="var(--pk)"/><stop offset="1" stop-color="#151c24"/>
+ </linearGradient>
+ <g id="sliv-leaf">
+  <path d="M.2 .1C-2.3-1.4-5.8-4-4.6-7.7C-3.9-10-2.2-10-.9-9.7C.1-10 1.1-10.8 2.6-9.9C6.1-8.2 4.9-4.4 2.2-1.7L.2 .1Z" fill="var(--pp)" opacity=".92"/>
+  <path d="M.2 .1C-2.3-1.4-5.8-4-4.6-7.7C-3.9-10-2.2-10-.9-9.7C.1-10 1.1-10.8 2.6-9.9C6.1-8.2 4.9-4.4 2.2-1.7L.2 .1Z" fill="url(#sliv-petal)" stroke="var(--pr)" stroke-width=".48"/>
+  <path d="M-2.7-7Q-2.2-4-.4-1M2.9-6.7Q2.7-4 .5-1M.5-7L0-2" stroke="var(--pr)" stroke-width=".29" opacity=".51"/>
+ </g>
+ <g id="sliv-bloom">
+  <use href="#sliv-leaf" transform="rotate(54) scale(1 .93)"/>
+  <use href="#sliv-leaf" transform="rotate(199) scale(1.13 .9)"/>
+  <use href="#sliv-leaf" transform="rotate(278) scale(1.14 .94)"/>
+  <use href="#sliv-leaf" transform="rotate(124) scale(.96 1.09)"/>
+  <use href="#sliv-leaf" transform="rotate(-10) scale(1.1)"/>
+  <path d="M0 .4Q-1-2-3-2.7M-.3 .2Q-1-3-1-4.9M0 0Q.7-2.9 2.9-3.6M0 0L.7-5.5M0 0Q2-1.3 4-1M.5 .2L4.2 1.6M0 0L1.6 3.2M0 0L-2 2.8M0 0Q-2.6-1-4.4 0" stroke="#f8d999" stroke-width=".51"/>
+  <path d="M-3-2.7h.25M-1-4.9h.25M2.9-3.6h.3M.7-5.5h.33M4-1h.3M4.2 1.6h.25M1.6 3.2h.3M-2 2.8h.2M-4.4 0h.25" stroke="#78432e" stroke-width="1.03"/>
+  <circle r=".95" fill="#e2b051"/>
+ </g>
+ <g id="sliv-bud">
+  <path d="M0 0C-3.7-1-5-6-.7-7.5C2-8.3 4.8-5 2-1Z" fill="var(--pr)" opacity=".85"/>
+  <path d="M-2.1-4.5Q-1.6-6.1.4-6.3" stroke="#f9be98" stroke-width=".77"/>
+  <path d="M-.4 1Q-2-.2-3-3Q-.7-1 .2-2.7Q1-1 3.4-3L.4.8Z" fill="var(--pi)"/>
+ </g>
+</defs>
+<g stroke="var(--pi)" stroke-width=".44">
+ <path d="M399 53C376 71 350 76 344 81L333 80L296 101Q273 107 258 113Q248 121 227 125" opacity=".27"/>
+ <path d="M409 12Q392 19 386 31L378 32L365 43L356 43Q344 45 334 56L321 66L316 65Q309 74 295 81L283 83Q274 90 260 92L250 98L227 104L209 109Q201 112 191 111L178 110Q157 115 141 114L136 113L129 117L109 122L92 132L63 138L33 141L17 147L43 142L72 140L92 135L113 126L140 119Q154 120 170 118L180 117L187 119Q202 118 219 114L234 115Q246 110 255 110L277 100L286 101Q304 94 311 87L324 85L342 71Q355 63 366 62L382 51Q388 51 393 47L410 43Z" fill="url(#sliv-bark)" stroke-width=".38"/>
+ <path d="M411 19L393 33L381 36L370 49L357 49L346 54M325 69L312 79L297 85L285 87L277 93L266 95M248 104L235 107L226 107L213 111M185 114L177 113L156 116M138 117L120 122" stroke="var(--pp)" opacity=".55" stroke-width=".76"/>
+ <path d="M399 38L384 43L369 55L353 60L344 67M365 52L346 57L339 64L320 75L312 76M304 87L290 93L279 95M266 100L252 105L245 106M243 103L227 109M179 117L168 115L150 119" stroke-width="1.3" opacity=".83"/>
+ <path d="M397 24L388 29L379 44M382 38L376 40L359 53M372 42L357 48L353 52L346 54M333 64L314 73M300 89L309 87L317 79M329 79L337 71L352 61M374 53L384 47M285 89L292 87M223 109L212 112M154 117L168 116" stroke="var(--pp)" opacity=".68" stroke-width=".49"/>
+ <path d="M331 69L341 46L336 27L325 15L322 3L324 15L334 31L337 44L330 58L320 68Z" fill="var(--pi)"/>
+ <path d="M338 46Q337 35 313 35L303 31L292 30L303 32L312 37Q329 37 335 46Z" fill="var(--pi)"/>
+ <path d="M300 31L288 24Q280 18 269 22M314 36L305 43L295 46M331 25Q339 16 352 14L360 9M334 29L343 27" stroke-width=".9"/>
+ <path d="M381 46L381 29L374 18L374 4L372 19L378 30L375 46Z" fill="var(--pi)"/>
+ <path d="M373 22L363 14M383 46Q369 73 363 80L354 85L350 103L344 111L352 103L356 87L367 81L383 58Z" fill="var(--pi)"/>
+ <path d="M363 81Q368 90 382 94L387 101M353 90L343 89L330 93M351 101L352 115" stroke-width="1.13"/>
+ <path d="M150 117Q134 112 127 96L119 88L117 75L104 58L100 44L102 59L114 76L115 89L124 99L131 112L137 117Z" fill="var(--pi)"/>
+ <path d="M126 95L131 84L140 76L140 68L150 51L148 44L152 51L143 68L143 76L133 86L129 98Z" fill="var(--pi)"/>
+ <path d="M140 74L159 71L168 65L176 64L168 66L160 73L140 76Z" fill="var(--pi)"/>
+ <path d="M142 65L135 53M117 78L125 65M102 58L89 50L86 41M106 122L109 113L105 103M167 116L175 105L171 95M175 105L186 101" stroke-width="1.14"/>
+ <path d="M119 91Q105 85 90 86L73 79L54 80L26 69L54 81L73 81Q82 89 97 88L117 94Z" fill="var(--pi)"/>
+ <path d="M83 85L74 92L46 92L39 98L20 100M55 80L45 72L42 60M99 87L94 78L79 69M133 109L148 105L154 94" stroke-width=".91"/>
+ <path d="M112 124Q95 120 88 110L80 106L88 111L94 121L101 126Z" fill="var(--pi)"/>
+ <path d="M109 124L106 137L94 146L79 146L59 160L78 148L96 148L111 138L115 124Z" fill="var(--pi)"/>
+ <path d="M99 144Q110 147 116 155M61 137L46 127L37 128M72 140Q64 151 54 153M187 116Q174 128 164 130L146 147L172 130L193 117Z" fill="var(--pi)"/>
+ <path d="M164 133L148 132L139 128M386 46l12 7M315 82L309 93L294 101M104 125L97 132L87 135" stroke-width=".8"/>
+ <path d="M323 66h2m-26 17h1m-30 9h2m-115 21h1m14 5h.3M347 48h2m21-9h2M137 112h2M103 128h1M367 62h1M189 120h2" stroke-width="2.5"/>
+</g>
+<g>
+ <use href="#sliv-bloom" transform="translate(136 77) rotate(-24) scale(1.01 .88)"/>
+ <use href="#sliv-bloom" transform="translate(152 71) rotate(37) scale(.79 .88)"/>
+ <use href="#sliv-bloom" transform="translate(113 87) rotate(57) scale(.94)"/>
+ <use href="#sliv-bloom" transform="translate(120 68) rotate(-42) scale(.5 .65)"/>
+ <use href="#sliv-bloom" transform="translate(87 85) rotate(73) scale(.59)"/>
+ <use href="#sliv-bloom" transform="translate(163 112) rotate(-21) scale(.84 .73)"/>
+ <use href="#sliv-bloom" transform="translate(99 145) rotate(-21) scale(.67)"/>
+ <use href="#sliv-bloom" transform="translate(64 137) rotate(19) scale(.75 .56)"/>
+ <use href="#sliv-bloom" transform="translate(311 36) rotate(-22) scale(.88 .78)"/>
+ <use href="#sliv-bloom" transform="translate(337 45) rotate(-73) scale(1.13 1.02)"/>
+ <use href="#sliv-bloom" transform="translate(333 24) rotate(-20) scale(.86)"/>
+ <use href="#sliv-bloom" transform="translate(372 22) rotate(124) scale(.64 .77)"/>
+ <use href="#sliv-bloom" transform="translate(359 84) rotate(37) scale(.87)"/>
+ <use href="#sliv-bloom" transform="translate(348 100) rotate(-15) scale(.8 .68)"/>
+ <use href="#sliv-bud" transform="translate(168 66) rotate(49) scale(.82)"/>
+ <use href="#sliv-bud" transform="translate(149 51) rotate(-41) scale(.95)"/>
+ <use href="#sliv-bud" transform="translate(135 56) rotate(-20) scale(.7)"/>
+ <use href="#sliv-bud" transform="translate(104 58) rotate(6) scale(.92)"/>
+ <use href="#sliv-bud" transform="translate(87 46) rotate(-38) scale(.68)"/>
+ <use href="#sliv-bud" transform="translate(55 80) rotate(-26) scale(.86)"/>
+ <use href="#sliv-bud" transform="translate(74 91) rotate(127) scale(.66)"/>
+ <use href="#sliv-bud" transform="translate(40 97) rotate(-62) scale(.57)"/>
+ <use href="#sliv-bud" transform="translate(47 127) rotate(-36) scale(.8)"/>
+ <use href="#sliv-bud" transform="translate(77 149) rotate(195) scale(.68)"/>
+ <use href="#sliv-bud" transform="translate(111 138) rotate(54) scale(.89)"/>
+ <use href="#sliv-bud" transform="translate(151 100) rotate(25) scale(1.22)"/>
+ <use href="#sliv-bud" transform="translate(172 96) rotate(-42) scale(.81)"/>
+ <use href="#sliv-bud" transform="translate(150 143) rotate(225) scale(.78)"/>
+ <use href="#sliv-bud" transform="translate(175 127) rotate(170) scale(1.12)"/>
+ <use href="#sliv-bud" transform="translate(290 25) rotate(-50) scale(.72)"/>
+ <use href="#sliv-bud" transform="translate(296 46) rotate(-98) scale(.85)"/>
+ <use href="#sliv-bud" transform="translate(324 13) rotate(-52) scale(.8)"/>
+ <use href="#sliv-bud" transform="translate(350 14) rotate(25) scale(1)"/>
+ <use href="#sliv-bud" transform="translate(376 32) rotate(-131) scale(.72)"/>
+ <use href="#sliv-bud" transform="translate(333 92) rotate(-133) scale(.88)"/>
+ <use href="#sliv-bud" transform="translate(352 114) rotate(144) scale(1)"/>
+ <use href="#sliv-bud" transform="translate(380 94) rotate(54) scale(.92)"/>
+</g>
+<g stroke="var(--pk)" stroke-width=".65">
+ <path d="M246 81Q269 89 323 136Q327 143 317 140L253 100Z" fill="#484842"/>
+ <path d="M245 89Q285 110 316 142Q317 145 309 143L243 100Z" fill="#69655b"/>
+ <path d="M263 96L319 137M263 102L309 140M270 99Q305 125 322 137" stroke="#b2ad95" stroke-width=".83"/>
+ <path d="M223 91L218 108Q222 108 222 112M219 106Q213 102 212 110M219 107Q216 106 215 111M237 94L233 103Q226 100 226 106M234 102Q233 101 230 102L229 107M233 102Q237 102 237 106" stroke-width="1.55"/>
+ <path d="M217 109L222 95M233 101L236 95" stroke="#cebea3" stroke-width=".5"/>
+ <path d="M192 50C190 34 210 26 224 37Q231 41 234 51Q260 64 274 86L285 100L264 99L251 102Q239 103 227 99C208 96 195 83 196 65Z" fill="url(#sliv-warm)"/>
+ <path d="M193 52Q194 29 218 35Q231 39 233 52Q229 49 225 50Q225 57 217 63L207 68L203 73L199 67L195 64Z" fill="#f7edda" stroke="none"/>
+ <path d="M192 51Q191 35 205 32Q227 27 235 53Q226 48 220 49Q206 50 201 54L196 53Z" fill="url(#sliv-cap)"/>
+ <path d="M193 54Q197 53 202 56Q208 61 217 61L213 64L207 66L205 72L203 69L202 75Q196 69 196 63L193 62Z" fill="#252425"/>
+ <path d="M193 50L177 54L195 55L196 53Z" fill="#272621"/>
+ <path d="M179 54L194 53" stroke="#908976"/>
+ <path d="M196 43Q204 33 220 38M212 34Q223 35 229 44M215 39Q224 40 230 49" stroke="#878a7b" stroke-width=".38"/>
+ <circle cx="204" cy="49" r="3.4" fill="#120f0e" stroke="#c7af8e" stroke-width="1"/>
+ <circle cx="203.3" cy="48" r=".9" fill="#fff" stroke="none"/>
+ <path d="M197 56L200 57M209 53L214 52M210 55L219 53M214 56L223 54M214 58L221 57M198 67L201 71M201 65L203 69M205 65L204 68" stroke="#968164" stroke-width=".32"/>
+ <path d="M226 53C238 49 251 61 261 72L281 94L289 108L258 93Q242 88 231 77Q225 69 223 62" fill="url(#sliv-quill)" stroke="#655644"/>
+ <path d="M230 70Q246 88 289 108L282 98Q261 83 251 72Z" fill="#514b40"/>
+ <path d="M243 78Q265 93 287 106M250 77L282 100M254 77L279 95M255 74L276 90M240 79L266 95M236 79L258 93" stroke="#c5b796" stroke-width=".93"/>
+ <path d="M227 65Q230 74 240 76L243 74L249 75L253 72L241 59L233 58Z" fill="#7a745f" stroke="none"/>
+ <path d="M232 66Q238 80 255 74M232 68Q241 81 255 76" stroke="#e3dbc1" stroke-width="1.3"/>
+ <path d="M234 55Q251 57 261 73L251 69Q247 73 241 69Q235 70 231 64L226 61" fill="#998656" stroke="#635d48" stroke-width=".46"/>
+ <path d="M226 63Q232 57 238 58M228 66Q230 62 237 61M230 70Q230 66 236 62M238 59L244 65M241 59L249 67M234 63L238 68M243 67L246 69M249 65L255 70" stroke="#c6ad7b" stroke-width=".72"/>
+ <path d="M207 74Q208 80 211 81M209 74L212 78M216 70L220 77M219 74L224 81M221 72L225 76M223 71L228 78M219 80L224 85M224 80L232 85M227 80L232 82M230 84L236 87M233 88L241 91M233 92L244 95M240 88L247 92M218 89L225 92M212 86L217 90M242 97L250 98" stroke="#926c42" opacity=".83" stroke-width=".47"/>
+ <path d="M202 76Q209 91 223 94M206 79Q212 88 220 90M217 85L224 89M220 83L225 87M226 94L235 97M227 87L234 90M230 90L240 94M246 96L254 97" stroke="#f6ead5" stroke-width=".84"/>
+</g>
+</svg>

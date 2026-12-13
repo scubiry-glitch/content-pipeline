@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '../../../../contexts/AuthContext';
+import plum from '../../../../shared/ink/plum.svg';
+import bamboo from '../../../../shared/ink/bamboo.svg';
 import { WorkspaceMoments } from '../../../../shared/moments/WorkspaceMoments';
 import { followUpLink } from '../../../../apps/meeting/today/followUpLinks';
 import { PRISM_ROOMS } from '../../../../apps/ceo/shared/PrismRegistry';
@@ -18,10 +20,20 @@ import '../../portal.css';
 import '../integrated-home.css';
 import './channel.css';
 
+function ChannelArt({ page }: { page: DeskPage }) {
+  if (page === 'meetings' || page === 'knowledge') {
+    const meeting = page === 'meetings';
+    return <img className="desk-landscape" data-scene={meeting ? 'plum' : 'bamboo'} aria-hidden={true}
+      src={meeting ? plum : bamboo} alt="" width="400" height="168" />;
+  }
+  const scenes = { ceo: 'sails', experts: 'pavilion', studio: 'study', moments: 'letters' } as const;
+  return <InkLandscape scene={scenes[page]} />;
+}
+
 function Masthead({ page }: { page: DeskPage }) {
   const section = page === 'moments' ? null : sections[page];
   return <div className="desk-hero channel-head">
-    <InkLandscape />
+    <ChannelArt page={page} />
     <div className="desk-intro">
       <div className="desk-date">{getTimeContext().dateStampCn}</div>
       <h1>{section?.title ?? '全部信笺'}</h1>
@@ -149,9 +161,9 @@ function ChannelDesk({ page, workspaceId }: { page: DeskPage; workspaceId: strin
   const feed = useDeskFeed(scope ? workspaceId : undefined, scope);
   return <div className="portal-atlas integrated-home channel-page" data-channel={page}>
     <div className="desk-wrap">
+      <Masthead page={page} />
       <DeskHeader signals={feed.signals} page={page} />
       <main>
-        <Masthead page={page} />
         {page === 'moments' ? <WorkspaceMoments /> : <div className="channel-columns">
           <div className="channel-main">
             {feed.failed.length > 0 && <div className="desk-warning" role="status">{feed.failed.join('、')}暂时无法读取

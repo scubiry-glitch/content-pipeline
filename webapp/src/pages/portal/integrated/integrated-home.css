@@ -41,24 +41,31 @@
 .desk-kicker, .desk-metric, .desk-meta, .desk-evidence, .desk-evidence a, .desk-rooms a, .desk-source {
   display: flex; align-items: center;
 }
-.desk-header { gap: clamp(18px, 3.5vw, 46px); border-bottom: 1px solid var(--desk-line); white-space: nowrap; }
+.desk-header { gap: clamp(18px, 3.5vw, 46px); border-block: 1px solid var(--desk-line); white-space: nowrap; }
 .desk-brand { gap: 9px; font: 700 23px var(--desk-song); letter-spacing: .07em; }
-.desk-header nav { gap: clamp(14px, 2.45vw, 32px); color: var(--desk-muted); }
+.desk-header nav { gap: clamp(14px, 2.25vw, 30px); color: var(--desk-muted); font: 550 16px/1.5 var(--desk-song); }
 .desk-header nav a { padding: 20px 0; position: relative; }
-.desk-header nav [aria-current] { font-weight: 600; color: var(--desk-ink); }
+.desk-header nav [aria-current] { font-weight: 650; color: var(--desk-accent); }
 .desk-header nav [aria-current]::after, .desk-toolbar button[aria-pressed=true]::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--desk-accent);
 }
 .desk-tools { margin-left: auto; gap: 16px; color: var(--desk-muted); }
 .desk-search { gap: 7px; font-size: 12px; padding: 6px; }
 .desk-search kbd { font: inherit; }
-.desk-hero { position: relative; display: flex; align-items: center; min-height: clamp(153px, 17vw, 198px); }
-.desk-landscape { position: absolute; right: 0; top: 0; height: 100%; width: 62%; pointer-events: none; }
-.desk-intro { position: relative; padding: 24px 0; max-width: 61%; }
-.desk-date { font-size: 12px; letter-spacing: .09em; color: var(--desk-muted); }
-.desk-intro h1 { font: 700 clamp(30px, 3.4vw, 41px)/1.37 var(--desk-song); margin: 8px 0; letter-spacing: .035em; }
+.desk-hero { position: relative; display: flex; align-items: center; min-height: clamp(172px, 20vw, 246px); isolation: isolate; }
+.desk-hero::before {
+  content: ""; position: absolute; inset: 0 -50vw; z-index: -1;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--desk-mount) 5%, transparent), transparent);
+}
+.desk-landscape {
+  position: absolute; right: 0; top: 0; height: 100%; width: 64%; pointer-events: none;
+  object-fit: contain; object-position: right center;
+}
+.desk-intro { position: relative; padding: 26px 0; max-width: 53%; }
+.desk-date { font-size: 12px; font-weight: 550; letter-spacing: .1em; color: var(--desk-green); }
+.desk-intro h1 { font: 600 clamp(32px, 4vw, 50px)/1.36 var(--desk-song); margin: 10px 0; letter-spacing: .035em; }
 .desk-intro p { font-size: 15px; color: var(--desk-mid); }
-.desk-intro b { color: var(--desk-accent); font-weight: 650; }
+.desk-intro b { color: var(--desk-accent); font: 600 1.45em/1 Georgia, var(--desk-song); }
 .desk-toolbar { justify-content: space-between; border-bottom: 1px solid var(--desk-line); margin-bottom: 26px; }
 .desk-toolbar [role=group] { gap: 29px; }
 .desk-toolbar button { position: relative; padding: 14px 1px; color: var(--desk-muted); font-size: 15px; }
@@ -70,7 +77,7 @@
 .desk-notice { color: var(--desk-green); }
 .desk-notice button, .desk-warning button { margin-left: 16px; text-decoration: underline; }
 .desk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(212px, 31%); gap: var(--desk-gap); }
-.desk-stream, .desk-rail { min-width: 0; }
+.desk-stream, .desk-rail, .desk-planning { min-width: 0; }
 .desk-rail { padding-left: var(--desk-gap); border-left: 1px solid var(--desk-line); }
 .desk-grid section + section { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--desk-line); }
 .desk-heading { justify-content: space-between; gap: 8px; margin-bottom: 15px; flex-wrap: wrap; }
@@ -105,7 +112,7 @@
 .desk-focus-row :is(span,small,svg), .desk-source :is(small,svg,time) { font-size: 12px; color: var(--desk-muted); font-weight: 400; }
 .desk-focus-row span { font-family: var(--p-mono); }
 .desk-focus-row small { white-space: nowrap; }
-.desk-stream .desk-planning:has(.desk-focus-row) + section { margin-top: 0; }
+.desk-more { color: var(--desk-green); font-size: 13px; padding: 6px 0; }
 .desk-wrap .planning-agenda { padding: 0; border: 0; }
 .desk-wrap .desk-sync { margin-bottom: 12px; }
 .desk-wrap .planning-agenda :is(h2,h3) { color: var(--desk-ink); margin-bottom: 12px; }
@@ -178,13 +185,13 @@
   .desk-wrap { width: calc(100% - 48px); }
 }
 @media (max-width: 840px) {
-  .desk-header { flex-wrap: wrap; gap: 0; padding-top: 14px; }
-  .desk-header nav { order: 3; width: 100%; justify-content: space-between; gap: 8px; font-size: 14px; }
-  .desk-header nav a { padding: 12px 0; }
-  .desk-hero { min-height: 144px; }
+  .desk-header { flex-wrap: wrap; gap: 0; padding-bottom: 10px; }
+  .desk-header nav { order: -1; width: 100%; justify-content: space-between; gap: 8px; font-size: 16px;
+    margin-bottom: 10px; border-bottom: 1px solid var(--desk-line); }
+  .desk-header nav a { padding: 13px 0; }
   .desk-intro p { font-size: 13px; }
   .desk-intro { padding: 18px 0; }
-  .desk-landscape { width: 57%; }
+  .desk-landscape { width: 60%; }
   .desk-ingest { gap: 12px; }
   .desk-focus-row { gap: 8px; }
   .desk-grid { --desk-gap: 19px; }
@@ -192,14 +199,13 @@
 }
 @media (max-width: 680px) {
   .desk-wrap { width: calc(100% - 34px); }
-  .desk-header nav { font-size: clamp(11px, 3.2vw, 13px); gap: 6px; }
+  .desk-header nav { font-size: clamp(12px, 3.65vw, 16px); gap: 5px; }
   .desk-brand { font-size: 21px; }
   .desk-brand svg { width: 27px; }
-  .desk-hero { min-height: 147px; }
-  .desk-landscape { width: 64%; top: -4%; }
-  .desk-intro { max-width: none; width: 100%; padding: 22px 0 14px; }
-  .desk-intro h1 { max-width: 69%; margin: 12px 0 20px; font-size: clamp(22px, 6.3vw, 30px); text-wrap: balance; }
-  .desk-landscape { mask-image: linear-gradient(90deg,transparent 6%,black 48%); }
+  .desk-hero { min-height: clamp(150px, 38vw, 184px); }
+  .desk-landscape { right: -4%; width: 61%; height: 79%; mask-image: linear-gradient(90deg,transparent,black 37%); }
+  .desk-intro { max-width: none; width: 100%; padding: 22px 0; }
+  .desk-intro h1 { max-width: 52%; margin: 11px 0 17px; font-size: clamp(22px, 6.65vw, 33px); text-wrap: balance; }
   .desk-intro p { text-shadow: 0 0 4px var(--desk-bg); }
   .desk-date { font-size: 11px; }
   .desk-toolbar { margin-bottom: 18px; }
@@ -216,8 +222,8 @@
   .desk-inputs { order: 3; }
   .desk-rail > section { order: 4; }
   .desk-grid section + section, .desk-follow { margin-top: 21px; padding-top: 20px; border-top: 1px solid var(--desk-line); }
-  .desk-stream .desk-planning:has(.desk-focus-row) + section { margin-top: 21px; }
-  .desk-focus-row { font-size: 13px; }
+  .desk-focus-row { font-size: 13px; padding-block: 11px; }
+  .desk-grid .desk-rail > section:first-child:not(.desk-follow) { margin-top: 21px; padding-top: 20px; border-top: 1px solid var(--desk-line); }
   .desk-heading { gap: 6px; margin-bottom: 12px; }
   .desk-heading h2 { font-size: 16px; }
   .desk-inputs button { padding: 3px 5px; }

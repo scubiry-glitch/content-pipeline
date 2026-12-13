@@ -33,7 +33,7 @@ beforeEach(() => {
   ], relations: [], stats: null, plan: null, loading: false, failed: [], reload: vi.fn() });
   pulse.mockResolvedValue({ rooms: {}, savedSourceKeys: [] });
 });
-afterEach(() => { if (tree) act(() => tree.unmount()); vi.clearAllMocks(); });
+afterEach(() => { if (tree) act(() => tree.unmount()); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 it.each([
   ['meetings', '/meeting/today', '/meeting/library', '校对预算'],
   ['knowledge', '/kb', '/kb/graph', '开店手册'],
@@ -48,6 +48,29 @@ it.each([
   expect(text()).toContain('原频道首页');
   expect(text()).toContain(content);
 });
+it.each([
+  ['meetings', 'plum'], ['knowledge', 'bamboo'], ['ceo', 'sails'],
+  ['experts', 'pavilion'], ['studio', 'study'], ['moments', 'letters'],
+])('%s 先呈现专属画面 %s，再显示频道导航', async (page, scene) => {
+  await mount(page);
+  const art = tree.root.findByProps({ 'data-scene': scene });
+  expect(art.props['aria-hidden']).toBe(true);
+  expect(text().indexOf('data-scene')).toBeLessThan(text().indexOf('desk-header'));
+  if (page === 'experts') {
+    expect(art.findAllByProps({ transform: 'translate(313 128)' })).toHaveLength(1);
+    expect(art.findAllByProps({ transform: 'translate(319 132)' })).toHaveLength(0);
+  }
+  if (page !== 'studio') expect(tree.root.findByType('nav').findAllByType('a')).toHaveLength(5);
+});
+it('进入新频道从头图开始，直接载入时保留浏览器记录的位置', async () => {
+  const scrollTo = vi.fn();
+  vi.stubGlobal('window', { scrollTo, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  await mount('knowledge');
+  expect(scrollTo).not.toHaveBeenCalled();
+  const link = tree.root.findAllByType('a').find(a => a.props.href === '/home-preview/experts')!;
+  await act(async () => { link.props.onClick({ button: 0, preventDefault: vi.fn() }); });
+  expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
+});
 it('频道切换后只保留当前来源',async()=>{
   await mount('knowledge');
   expect(text()).not.toContain('校对预算');
@@ -56,6 +79,8 @@ it('频道切换后只保留当前来源',async()=>{
   await act(async()=>{link.props.onClick({button:0,preventDefault:vi.fn()});});
   expect(text()).toContain('校对预算');
   expect(text()).not.toContain('开店手册');
+  expect(text()).toContain('plum');
+  expect(text()).not.toContain('bamboo');
 });
 it('没有工作区时不加载任何业务数据',async()=>{
   auth.currentWorkspace.id=null;

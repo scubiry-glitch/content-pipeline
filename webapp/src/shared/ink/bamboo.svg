@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 168" fill="var(--bamboo,#355e50)" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <style>@media(prefers-color-scheme:dark){svg{--bamboo:#a1c1a0}}</style>
+  <defs>
+    <path id="mo-jian" d="M0 0Q8-1 15-2C24-3 30 .7 49 5 31 4 24 6 15 4Q7 2 0 0Z"/>
+    <path id="mo-zhu" d="M0 0C19-6 26-1 44 9 24 2 16 8 0 0Z"/>
+    <path id="mo-yu" d="M0 0C20-5 28-4 57 6 32 1 23 5 10 2Q4 .3 0 0Z"/>
+    <path id="mo-su" d="M0 0Q15-6 36 2C20 1 19 5 0 0Z"/>
+    <path id="mo-cao" d="M0 0C19-10 39-1 54 11 37 1 36 4 27 3L31 4Q12 4 0 0Z"/>
+    <path id="mo-bi" d="M0 0Q10-3 15-2L38 2Q24 3 20 3T0 0Z"/>
+    <path id="mo-xi" d="M0 0C10-2 18-3 36 0Q12 3 0 0Z"/>
+  </defs>
+  <g opacity=".16">
+    <path d="M312 180Q279 150 251 116L247 119Q275 148 303 180ZM248 115Q217 87 196 59L192 62Q219 90 245 118ZM193 58Q162 27 142-4L136-5Q154 22 190 61ZM187 61L197 56L192 61L188 63ZM241 118L252 114L247 119Z"/>
+    <path d="M364 172Q367 138 377 99L381 99Q374 132 370 172ZM377 97Q383 67 391 39L395 39Q387 67 382 97ZM392 37L402-6H406L396 37ZM374 97L383 96L385 99L374 98Z"/>
+    <path d="M248 117Q213 91 166 97L129 100Q181 87 217 100ZM194 61Q160 46 136 50L85 63Q155 39 168 50ZM378 99Q355 71 341 72L314 73Q356 64 378 99Z"/>
+    <use href="#mo-yu" transform="translate(172 95) rotate(-160)"/>
+    <use href="#mo-bi" transform="translate(165 96) rotate(151)"/>
+    <use href="#mo-cao" transform="translate(153 96) rotate(167)"/>
+    <use href="#mo-su" transform="translate(129 99) rotate(127)"/>
+    <use href="#mo-xi" transform="translate(139 49) rotate(197)"/>
+    <use href="#mo-zhu" transform="translate(139 49) rotate(156)"/>
+    <use href="#mo-su" transform="translate(100 58) rotate(164)"/>
+    <use href="#mo-jian" transform="translate(109 56) rotate(116)"/>
+    <use href="#mo-cao" transform="translate(353 73) rotate(212)"/>
+    <use href="#mo-yu" transform="translate(340 72) rotate(135)"/>
+    <use href="#mo-zhu" transform="translate(325 72) rotate(159)"/>
+  </g>
+  <g opacity=".52">
+    <path d="M313 176Q300 155 285 124L279 127Q296 156 305 177ZM283 122Q267 96 255 68L249 71Q266 99 277 125ZM253 67Q238 38 222-3H216Q233 39 248 69Z"/>
+    <path opacity=".55" d="M304 176L278 128L280 128ZM276 126L248 72L251 73ZM245 67L225 24L235 47ZM255 65L232 16L243 42Z"/>
+    <path d="M273 125Q279 125 285 120L288 120L288 123L285 122Q279 127 274 128ZM244 70Q253 67 254 64L258 66L256 67Q252 67 248 71L244 72Z"/>
+    <path d="M281 125Q270 103 274 63L281 39Q272 74 279 102L290 79Q283 105 281 125ZM252 69Q237 54 211 48Q193 41 152 41Q121 40 105 46Q161 28 213 46Q244 54 252 69Z"/>
+    <path d="M210 47Q181 25 147 27Q177 21 210 47ZM171 40L142 61L115 71L145 58ZM135 41Q107 40 84 54L56 71Q87 47 102 45ZM128 40Q101 33 78 38Q106 31 128 40Z"/>
+    <use href="#mo-cao" transform="translate(171 29) rotate(192) scale(.94 1)"/>
+    <use href="#mo-su" transform="translate(161 27) rotate(210)"/>
+    <use href="#mo-yu" transform="translate(150 27) rotate(165)"/>
+    <use href="#mo-zhu" transform="translate(191 41) rotate(120) scale(.9 1)"/>
+    <use href="#mo-xi" transform="translate(166 43) rotate(96)"/>
+    <use href="#mo-jian" transform="translate(145 58) rotate(139)"/>
+    <use href="#mo-cao" transform="translate(135 63) rotate(162) scale(.85 1)"/>
+    <use href="#mo-su" transform="translate(109 36) rotate(207)"/>
+    <use href="#mo-xi" transform="translate(91 36) rotate(170)"/>
+    <use href="#mo-jian" transform="translate(97 47) rotate(144)"/>
+    <use href="#mo-yu" transform="translate(85 53) rotate(161) scale(.92 1)"/>
+    <use href="#mo-xi" transform="translate(66 64) rotate(133)"/>
+    <use href="#mo-su" transform="translate(274 65) rotate(-40)"/>
+    <use href="#mo-zhu" transform="translate(276 57) rotate(-108)"/>
+    <use href="#mo-jian" transform="translate(279 48) rotate(-67)"/>
+    <use href="#mo-xi" transform="translate(287 84) rotate(-41)"/>
+    <use href="#mo-bi" transform="translate(283 95) rotate(-12)"/>
+  </g>
+  <g opacity=".77">
+    <path d="M352 181Q352 163 344 122Q344 119 352 120Q355 150 362 176ZM344 119Q343 90 335 55Q337 53 343 54Q346 87 352 117ZM335 52Q330 12 326-4L333-5Q337 18 343 50Z"/>
+    <path opacity=".53" d="M351 177L343 126L344 149ZM361 167L353 122L354 149ZM352 114L344 59L345 79ZM342 113L334 58L336 81ZM334 50L326 7L329 30Z"/>
+    <path d="M339 122Q341 118 346 118Q351 118 353 115L355 117L353 119Q348 118 344 121L340 124ZM332 56L333 52L339 52L344 49L347 51L344 52Q337 52 332 56Z"/>
+    <path d="M339 54Q321 26 302 22Q299 21 298 19Q324 24 339 54ZM344 120Q333 98 312 91L269 87Q238 83 211 91L165 105Q226 80 257 83L310 88L298 72Q321 91 323 93Q340 104 344 120Z"/>
+    <path d="M348 119Q360 91 374 82L406 60Q360 92 348 119ZM342 55Q350 41 357 40L385 20Q349 41 342 55ZM221 87Q190 89 170 80L143 77Q159 75 178 81ZM195 94Q174 96 160 123L152 147Q172 93 195 94ZM313 90Q289 92 280 104L261 130Q276 97 313 90Z"/>
+    <use href="#mo-jian" transform="translate(317 30) rotate(207)"/>
+    <use href="#mo-zhu" transform="translate(306 23) rotate(163)"/>
+    <use href="#mo-jian" transform="translate(356 41) rotate(-67)"/>
+    <use href="#mo-cao" transform="translate(360 39) rotate(-4)"/>
+    <use href="#mo-bi" transform="translate(369 33) rotate(-46)"/>
+    <use href="#mo-su" transform="translate(366 88) rotate(-69)"/>
+    <use href="#mo-zhu" transform="translate(373 82) rotate(3)"/>
+    <use href="#mo-yu" transform="translate(364 92) rotate(29)"/>
+    <use href="#mo-cao" transform="translate(300 94) rotate(75)"/>
+    <use href="#mo-bi" transform="translate(292 97) rotate(106)"/>
+    <use href="#mo-jian" transform="translate(277 108) rotate(103)"/>
+    <use href="#mo-yu" transform="translate(269 116) rotate(135)"/>
+    <use href="#mo-zhu" transform="translate(250 84) rotate(124)"/>
+    <use href="#mo-su" transform="translate(237 85) rotate(95)"/>
+    <use href="#mo-cao" transform="translate(205 87) rotate(207)"/>
+    <use href="#mo-jian" transform="translate(187 84) rotate(183)"/>
+    <use href="#mo-yu" transform="translate(171 80) rotate(192) scale(.74 1)"/>
+    <use href="#mo-zhu" transform="translate(182 99) rotate(163)"/>
+    <use href="#mo-su" transform="translate(173 105) rotate(131)"/>
+    <use href="#mo-cao" transform="translate(164 116) rotate(116)"/>
+    <use href="#mo-xi" transform="translate(159 129) rotate(143)"/>
+  </g>
+  <g opacity=".93">
+    <path d="M336 55q-5-6-6-3l.3 4 1-2 8 .5 5-2.5-2-.3ZM345 121l-5 4 .6-4.2 8.4-3.6 3 1.3 2.5-4.5-4 2.6ZM347 129l-3-5q-1 7 3 5ZM343 70l2 10-1-14ZM353 139l-1-12-3-6Z"/>
+    <path d="M345 121Q326 102 308 114Q323 106 338 118ZM309 113Q321 117 333 143Q324 118 319 117ZM314 112Q305 116 305 124L296 154Q299 123 314 112Z"/>
+    <use href="#mo-yu" transform="translate(319 118) rotate(49) scale(.9 1.06)"/>
+    <use href="#mo-su" transform="translate(313 113) rotate(96)"/>
+    <path d="M238 85Q214 77 205 51Q220 74 230 78ZM217 88C209 87 194 109 193 135Q199 122 204 118C209 111 211 96 217 88Z"/>
+    <use href="#mo-xi" transform="translate(220 89) rotate(155)"/>
+    <use href="#mo-bi" transform="translate(218 86) rotate(94) scale(.76 1)"/>
+    <path d="M261 84Q287 78 300 61Q281 75 271 76ZM339 54Q342 35 328 16Q331 34 335 40Z"/>
+  </g>
+</svg>
