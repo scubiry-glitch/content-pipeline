@@ -1,26 +1,23 @@
-/* 会议纪要原型色板 + 字体栈
-   来源：/tmp/mn-proto/index.html :root
-   作用域：.meeting-proto（所有原型页面的外层根加这个类） */
-
+/* 保留现有会议组件使用的变量名，与应用主题同步。 */
 .meeting-proto {
-  --ink: oklch(0.22 0.01 60);
-  --ink-2: oklch(0.38 0.01 60);
-  --ink-3: oklch(0.47 0.01 60);
-  --ink-4: oklch(0.52 0.01 60);
-  --paper: oklch(0.985 0.006 75);
-  --paper-2: oklch(0.965 0.008 75);
-  --paper-3: oklch(0.94 0.01 75);
-  --line: oklch(0.88 0.01 75);
-  --line-2: oklch(0.92 0.008 75);
-  --accent: oklch(0.58 0.13 40);           /* terracotta */
-  --accent-soft: oklch(0.92 0.04 40);
-  --teal: oklch(0.55 0.09 200);            /* cool contrast */
+  --ink: var(--ui-ink);
+  --ink-2: var(--ui-ink-2);
+  --ink-3: var(--ui-ink-3);
+  --ink-4: var(--ui-ink-3);
+  --paper: var(--ui-paper);
+  --paper-2: var(--ui-muted);
+  --paper-3: var(--ui-line-soft);
+  --line: var(--ui-line);
+  --line-2: var(--ui-line-soft);
+  --accent: var(--ui-accent);
+  --accent-soft: var(--ui-accent-soft);
+  --teal: var(--ui-teal);
   --teal-soft: oklch(0.93 0.03 200);
   --amber: oklch(0.7 0.11 75);
   --amber-soft: oklch(0.95 0.04 75);
-  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
-  --serif: "Source Serif 4", "Noto Serif SC", "Songti SC", SimSun, Georgia, serif;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --sans: var(--ui-sans);
+  --serif: var(--ui-serif);
+  --mono: var(--ui-mono);
 
   /* Legacy global headings and controls must follow this page's paper palette. */
   --text: var(--ink);
@@ -28,7 +25,7 @@
   --text-muted: var(--ink-3);
   color-scheme: light;
 
-  background: #f0eee9;
+  background: var(--paper);
   color: var(--ink);
   font-family: var(--sans);
   min-height: 100vh;
@@ -68,4 +65,42 @@
 }
 .meeting-proto .mp-scroll-h {
   scrollbar-width: none;
+}
+
+/* 会议库分组、跨轴页面及纪要视图共用同一套切换控件。 */
+.mn-segments {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  background: var(--paper-2);
+  border-radius: var(--ui-radius);
+}
+.mn-segments > :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: calc(var(--ui-control) - 6px);
+  padding: 5px 11px;
+  border: 0;
+  border-radius: calc(var(--ui-radius) - 2px);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  font: 500 13px/1.45 var(--sans);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.mn-segments > :is(button, a):hover { color: var(--ink); background: var(--line-2); }
+.mn-segments > :is([aria-pressed=true], [aria-current=page]) {
+  color: var(--ink);
+  background: var(--ui-surface);
+  font-weight: 600;
+  box-shadow: 0 1px 3px #3023191a, 0 0 0 1px #3023190a;
+}
+.mn-segments > :is(button, a):focus-visible { outline-offset: -2px; }
+@media (max-width: 860px) {
+  .mn-segments > :is(button, a) { min-height: 44px; }
 }

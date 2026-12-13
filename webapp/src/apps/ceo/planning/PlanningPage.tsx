@@ -2,6 +2,7 @@
 // App 3 CEO 规划台：今日焦点（3–5 条，卡片网格）+ 本周复盘草稿（焦点下方一排） + 依据下钻 App 1 + 保密外发门禁（ADR-006 P3.4）
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Download, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AgendaPanel, PlanActions } from './AgendaPanel';
 import { GoalEvidencePanel } from './GoalEvidencePanel';
@@ -197,12 +198,13 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
   };
 
   if (loading && !bundle) {
-    return <div style={{ padding: 36, color: 'rgba(244,238,225,0.65)', fontSize: 13 }}>正在从账本聚合今日焦点与本周复盘…</div>;
+    return <div role="status" className="ceo-planning-state">正在读取本周安排和今日焦点…</div>;
   }
   if (error || !bundle) {
     return (
-      <div style={{ padding: 36, color: '#fca5a5', fontSize: 13 }}>
-        规划台加载失败：{error ?? '未知错误'}
+      <div role="alert" className="ceo-planning-state">
+        <span title={error ?? undefined}>规划台暂时无法读取。</span>
+        <button type="button" style={secondaryBtnStyle} onClick={() => void loadAll()}>重试</button>
       </div>
     );
   }
@@ -212,52 +214,34 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
   const confStyle = CONF_BADGE[bundle.highestConfidentiality];
 
   return (
-    <div
-      data-testid="ceo-planning-page"
-      style={{
-        padding: 'clamp(16px, 4vw, 24px) clamp(12px, 4vw, 32px) 64px',
-        maxWidth: 1220,
-        margin: '0 auto',
-        color: '#F4EEE1',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 20,
-      }}
-    >
-      {/* 顶部栏 */}
-      <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, paddingBottom: 16, borderBottom: '1px solid rgba(217,184,142,0.16)' }}>
+    <main className="ceo-planning" data-testid="ceo-planning-page">
+      <header className="ceo-planning-header">
         <div>
-          <h1 style={{ margin: '6px 0 4px', fontFamily: 'var(--serif, Georgia, serif)', fontSize: 28, fontWeight: 500, letterSpacing: '-0.01em', color: '#F8F3E8' }}>
-            CEO 规划台
-          </h1>
-          <div style={{ fontSize: 13, color: 'rgba(244,238,225,0.72)' }}>
-            {bundle.weeklyReview.weekStart} ~ {bundle.weeklyReview.weekEnd} · 悉尼时间
+          <div className="ceo-planning-title">
+            <h1>CEO 规划台</h1>
+            <span style={{ background: confStyle.bg, color: confStyle.fg }}>{confStyle.label}</span>
+          </div>
+          <div className="ceo-planning-period">
+            <span>{bundle.weeklyReview.weekStart} 至 {bundle.weeklyReview.weekEnd} · 悉尼时间</span>
+            <span>{bundle.cached ? '已同步最新账本' : '刚刚更新'}</span>
           </div>
         </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <span style={{ padding: '3px 9px', borderRadius: 999, fontSize: 10.5, fontFamily: 'var(--mono, monospace)', background: confStyle.bg, color: confStyle.fg, fontWeight: 600 }}>
-            {confStyle.label}
-          </span>
-          <span
-            title={bundle.cached ? '账本未变化，直接读取缓存' : '已按最新会议账本重算'}
-            style={{ padding: '3px 9px', borderRadius: 999, fontSize: 10.5, border: '1px solid rgba(217,184,142,0.28)', color: '#D9B88E' }}
-          >
-            {bundle.cached ? '已同步最新账本' : '刚刚更新'}
-          </span>
-          <button type="button" onClick={() => void loadAll(true)} style={secondaryBtnStyle}>↻ 刷新</button>
-          <button type="button" disabled={busyAction} onClick={() => void handleExport(false)} style={secondaryBtnStyle}>
-            导出复盘
+        <div className="ceo-planning-tools">
+          <button type="button" disabled={loading} onClick={() => void loadAll(true)}>
+            <RefreshCw size={14} aria-hidden="true" />{loading ? '刷新中…' : '刷新'}
           </button>
-          <button type="button" disabled={busyAction} onClick={() => void handleFeishuPreview(false)} style={primaryBtnStyle}>
+          <button type="button" disabled={busyAction} onClick={() => void handleExport(false)}>
+            <Download size={15} aria-hidden="true" />导出复盘
+          </button>
+          <button type="button" disabled={busyAction} onClick={() => void handleFeishuPreview(false)}>
             飞书推送预演
           </button>
         </div>
       </header>
 
-      {/* ViewMeta + 依据已变化提醒 + Toast */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <div className="ceo-planning-notices">
         <ViewMetaBar
+          quiet
           compact
           sourceLabel={bundle.meta && { staged: '会议账本', legacy: '历史记录', mixed: '会议账本与历史记录', unknown: '待核实' }[bundle.meta.source]}
           meta={bundle.meta}
@@ -284,7 +268,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
             fontSize: 13,
           }}
         >
-          ⚠️ <strong>前置依据已变化</strong>：有 {bundle.basisChangedIds.length} 项会议依据已撤回或变更，下方对应焦点已标注「依据已变化」，请优先复核。
+          <TriangleAlert size={15} aria-hidden="true" /> <strong>前置依据已变化</strong>：有 {bundle.basisChangedIds.length} 项会议依据已撤回或变更，下方对应焦点已标注「依据已变化」，请优先复核。
         </div>
       )}
 
@@ -295,9 +279,9 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
       <div className="planning-columns">
         {/* 左栏：今日焦点 3–5 条 */}
         <section style={panelStyle}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
             <h2 style={panelTitleStyle}>今日焦点（{bundle.dailyFocus.length} 条）</h2>
-            <span style={{ fontFamily: 'var(--mono, monospace)', fontSize: 11, color: 'rgba(244,238,225,0.5)' }}>
+            <span style={{ fontSize: 12, color: 'var(--int-ink-3)' }}>
               可查看原会议与人物档案
             </span>
           </div>
@@ -342,15 +326,15 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
                       <span className="pfc-chip" style={{ fontFamily: 'var(--mono, monospace)', background: cs.bg, color: cs.fg }}>{cs.label}</span>
                       {item.basisChanged && (
                         <span className="pfc-chip" style={{ fontWeight: 600, background: 'rgba(245,158,11,0.2)', color: '#fde68a' }}>
-                          ⚠️ {item.basisNotice ?? '依据已变化'}
+                          {item.basisNotice ?? '依据已变化'}
                         </span>
                       )}
                       {item.evidenceDay && <span>最近依据 {item.evidenceDay}</span>}
                     </div>
-                    <div className="pfc-clamp" style={{ fontSize: 12.5, color: 'rgba(244,238,225,0.76)' }} title={report?.brief ?? item.rationale}>
+                    <div className="pfc-clamp" style={{ fontSize: 13, color: 'var(--int-ink-3)' }} title={report?.brief ?? item.rationale}>
                       {report?.brief ?? item.rationale}
                     </div>
-                    <div className="pfc-clamp" style={{ fontSize: 12, color: '#D9B88E' }} title={report?.action ?? item.actionHint}>
+                    <div className="pfc-clamp" style={{ fontSize: 13, color: '#D9B88E' }} title={report?.action ?? item.actionHint}>
                       → {report?.action ?? item.actionHint}
                     </div>
 
@@ -561,7 +545,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }
 
@@ -578,7 +562,8 @@ const panelStyle: React.CSSProperties = {
   padding: 'clamp(12px, 3vw, 18px) clamp(12px, 3vw, 20px)',
   borderRadius: 12,
   border: '1px solid rgba(217,184,142,0.16)',
-  background: 'rgba(255,255,255,0.025)',
+  background: 'var(--int-paper-2, #19181f)',
+  minWidth: 0,
 };
 
 const panelTitleStyle: React.CSSProperties = {
@@ -602,7 +587,8 @@ const primaryBtnStyle: React.CSSProperties = {
 
 const secondaryBtnStyle: React.CSSProperties = {
   padding: '7px 12px',
-  borderRadius: 7,
+  borderRadius: 8,
+  minHeight: 'var(--ui-control, 36px)',
   border: '1px solid rgba(217,184,142,0.32)',
   background: 'transparent',
   color: '#F4EEE1',

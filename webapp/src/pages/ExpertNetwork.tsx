@@ -276,7 +276,7 @@ export function ExpertNetwork() {
     <div className="expert-network-page">
       {/* 页面头部 */}
       <div className="page-header">
-        <h1>🕸️ 专家协作网络</h1>
+        <h1>专家协作网络</h1>
         <p className="subtitle">可视化展示专家影响力关系和领域协作</p>
       </div>
 

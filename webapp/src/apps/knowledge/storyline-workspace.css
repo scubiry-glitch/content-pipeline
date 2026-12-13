@@ -23,8 +23,8 @@
 
 .kb-story-index {
   position: sticky;
-  top: 74px;
-  max-height: calc(100dvh - 90px);
+  top: calc(var(--ui-bar-height) + 16px);
+  max-height: calc(100dvh - var(--ui-bar-height) - 32px);
   overflow-y: auto;
   scrollbar-width: thin;
   border: 1px solid var(--kb-line);

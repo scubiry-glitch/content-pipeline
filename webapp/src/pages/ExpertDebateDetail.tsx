@@ -83,7 +83,7 @@ export function ExpertDebateDetail() {
 
   if (error || !result) {
     return (
-      <div className="min-h-screen bg-surface p-6 flex flex-col items-center justify-center gap-4">
+      <div className="min-w-0 flex flex-col items-center justify-center gap-4">
         <p className="text-on-surface-variant">{error || '未找到辩论记录'}</p>
         <button
           onClick={() => navigate(ROUTES.expert.debate)}
@@ -96,8 +96,8 @@ export function ExpertDebateDetail() {
   }
 
   return (
-    <div className="min-h-screen bg-surface p-6">
-      <div className="max-w-5xl mx-auto mt-6 space-y-6">
+    <div className="min-w-0">
+      <div className="max-w-5xl mx-auto space-y-6">
         {/* 顶部导航 + 操作 */}
         <div className="flex items-center justify-between">
           <button
@@ -108,7 +108,6 @@ export function ExpertDebateDetail() {
             返回
           </button>
           <h1 className="text-xl font-bold text-on-surface flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary">forum</span>
             {result.topic}
           </h1>
           <div className="flex items-center gap-3">

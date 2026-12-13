@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { ArrowRight, ArrowUpRight, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PRISM_ROOMS, findRoomBySlug, type PrismRoom } from './shared/PrismRegistry';
 import { WorkspaceObjectives } from './shared/WorkspaceObjectives';
@@ -78,6 +79,11 @@ export function CEOHomePane() {
     }
   }
 
+  function retry() {
+    setError(false);
+    setRevision(n => n + 1);
+  }
+
   const priority = pulse && priorityRoom(pulse);
   const failedRooms = pulse ? PRISM_ROOMS.filter(r => pulse.rooms[r.slug]?.loadFailed) : [];
   const failedParts = [
@@ -87,34 +93,34 @@ export function CEOHomePane() {
   const planningFailed = Boolean(pulse?.failedSources?.includes('planning'));
   return <main className="ceo-home">
     <header className="ceo-home-header">
-      <h1>CEO 主页</h1>
+      <h1>六室概览</h1>
       <nav aria-label="主页操作">
-        <Link to={HOME + '/planning'}>本周议程{pulse && ` · ${planningFailed ? '—' : pulse.plannedCount} 项`} →</Link>
-        <button type="button" onClick={refresh} disabled={refreshing}>{refreshing ? '正在更新…' : '刷新六室'}</button>
+        <Link to={HOME + '/planning'}>本周议程{pulse && ` · ${planningFailed ? '—' : pulse.plannedCount} 项`} <ArrowRight size={15} aria-hidden="true" /></Link>
+        <button type="button" onClick={refresh} disabled={refreshing}><RefreshCw size={14} aria-hidden="true" />{refreshing ? '正在更新…' : '刷新六室'}</button>
       </nav>
     </header>
     {notice && <p role="status">{notice}</p>}
-    {error && <p role="alert">房间概览暂时无法读取。 <button onClick={() => setRevision(n => n + 1)}>重试</button></p>}
+    {error && <p role="alert">房间概览暂时无法读取。 <button onClick={retry}>重试</button></p>}
     {pulse && !error && failedParts.length > 0 && <p role="alert">
-      {failedParts.join('、')}读取失败，下面只显示读到的部分{planningFailed && '；已办结标记可能缺失'}。
-      <button onClick={() => setRevision(n => n + 1)}>重试</button>
+      {failedParts.join('、')}暂时无法读取{planningFailed && '；已办结标记可能缺失'}。
+      <button onClick={retry}>重试</button>
     </p>}
     {pulse && !error && failedRooms.length === 0 && Object.values(pulse.rooms).every(room => !room?.rowId) && <div className="ceo-workspace-start">
-      <p>六室尚未生成分析报告。可以先从本工作区的目标建立主线，再用会议记录对账。</p>
+      <p>六室还没有分析报告。先添加目标，再结合会议记录查看进展。</p>
       <WorkspaceObjectives />
     </div>}
     {priority && <Link className="ceo-priority" to={HOME + '/' + priority.room}>
       <span>今日先看 <b>{findRoomBySlug(priority.room)?.label}</b></span>
-      <strong>{priority.topQuestion || priority.headline}</strong><span aria-hidden="true">→</span>
+      <strong>{priority.topQuestion || priority.headline}</strong><ArrowRight size={17} aria-hidden="true" />
     </Link>}
     {pulse && !error && !priority && Object.values(pulse.rooms).some(r => r?.headline) && <p className="ceo-priority-none">
-      今天没有需要先看的房间：现有结论都已办结、超过 {STALE_DAYS} 天未更新，或读取失败。
+      今天暂无优先事项。已办结、超过 {STALE_DAYS} 天未更新或读取失败的报告不参与推荐。
     </p>}
-    <div className="ceo-home-grid">
-      {PRISM_ROOMS.map(room => <RoomCard key={room.id} room={room} pulse={pulse} dirty={items}
+    <div className="ceo-home-grid" aria-busy={!pulse && !error}>
+      {PRISM_ROOMS.map(room => <RoomCard key={room.id} room={room} pulse={pulse} dirty={items} unavailable={error}
         prismFailed={Boolean(pulse?.failedSources?.includes('prisms'))} />)}
     </div>
-    <footer><Link to={HOME + '/panorama'}>查看全景画板 →</Link>
+    <footer><Link to={HOME + '/panorama'}>查看全景画板 <ArrowUpRight size={15} aria-hidden="true" /></Link>
       {pulse?.prismComputedAt && <time dateTime={pulse.prismComputedAt}>评分更新于 {new Date(pulse.prismComputedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>}
     </footer>
   </main>;
@@ -124,29 +130,26 @@ export function CEOHomePane() {
  * 首页卡片只给三样东西（G-H4 / D-H5）：一句结论、一个状态、更新时间。
  * 健康分放到房名悬停提示；追问在"今日先看"里；纳入议程在房间 hero 与规划台里。
  */
-function RoomCard({ room, pulse, dirty, prismFailed }: { room: PrismRoom; pulse: RoomsPulse | null; dirty: CeoDirtyItem[]; prismFailed: boolean }) {
+function RoomCard({ room, pulse, dirty, prismFailed, unavailable }: { room: PrismRoom; unavailable: boolean; pulse: RoomsPulse | null; dirty: CeoDirtyItem[]; prismFailed: boolean }) {
   const item = pulse?.rooms[room.slug];
   const points = prismPoints(item?.prismScore);
-  const compass = room.slug === 'compass';
-  const status = roomStatus(item, pulse);
-  const scoreHint = points === null ? (prismFailed ? '健康分读取失败' : '暂无健康分') : `健康分 ${points} / 100`;
+  const status = pulse ? roomStatus(item, pulse) : { tone: 'quiet', label: unavailable ? '暂时不可用' : '读取中…' };
+  const scoreHint = !pulse ? status.label : points === null ? (prismFailed ? '健康分读取失败' : '暂无健康分') : `健康分 ${points} / 100`;
   const conclusion = item?.loadFailed
-    ? '结论读取失败，这不代表没有结论'
+    ? '暂时无法读取结论，请稍后重试。'
     : item?.headline || (item?.inputHint ? `待补资料：${item.inputHint}` : room.question);
   const age = ageDays(item?.generatedAt);
   const dirtyCount = dirty.filter(d => d.room === room.slug).length;
-  const timeNotes = [item?.degraded && '模型降级', dirtyCount > 0 && '输入已变化，待重算'].filter(Boolean).join(' · ');
+  const timeNotes = [item?.degraded && '模型降级', dirtyCount > 0 && '资料已更新，待重新分析'].filter(Boolean).join(' · ');
   return <article className="ceo-home-card" style={{
-    '--room-tone': compass ? '#9EBDEF' : room.tone,
-    backgroundColor: compass ? '#141B2F' : room.bg,
-    color: compass ? '#E1E9FA' : room.ink,
+    '--room-tone': room.tone,
   } as CSSProperties}>
-    <RoomVisual kind={room.id} color="var(--room-tone)" />
+    <RoomVisual kind={room.id} color="var(--room-tone)" size={104} />
     <header>
       <h2><Link to={HOME + '/' + room.slug} title={`${room.room}${item?.featureName ? ' · ' + item.featureName : ''} · ${scoreHint}`}>{room.label}</Link></h2>
       <span className={'ceo-room-status ' + status.tone} role={status.tone === 'alert' ? 'alert' : undefined}>{status.label}</span>
     </header>
-    <p className="ceo-room-headline">{conclusion}</p>
+    <p className={item?.headline ? "ceo-room-headline" : "ceo-room-headline hint"}>{conclusion}</p>
     <div className="ceo-card-footer">
       {item?.headline && item.stale
         ? <span className="ceo-stale">{age == null ? '更新时间不明' : `已 ${age} 天未更新`}{timeNotes && ` · ${timeNotes}`}</span>

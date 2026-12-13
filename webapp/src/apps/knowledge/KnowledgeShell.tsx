@@ -1,9 +1,9 @@
 // webapp/src/apps/knowledge/KnowledgeShell.tsx
 // 知识库独立看板主壳（/kb/*）：脱离旧版杂乱侧边栏，宣纸暖白 / 深海夜墨双主题切换；
 // 窄屏（≤860px）左侧导航收进抽屉，顶栏汉堡按钮打开，切换路由或按 Esc 自动收起
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowUpRight, ChevronsLeft, ChevronsRight, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import { CalendarDays, ChevronsLeft, ChevronsRight, Compass, House, Menu, Moon, Search, Sun, X } from 'lucide-react';
 import { WorkspacePill } from '../../components/WorkspacePill';
 import { KnowledgeNavigation, KnowledgeSections } from './KnowledgeNavigation';
 import { knowledgeSection } from './navigation';
@@ -29,7 +29,25 @@ export function KnowledgeShell() {
   const onStories = pathname === '/kb/storylines' || pathname === '/kb/storylines/';
   const keyword = onStories ? new URLSearchParams(query).get('q') ?? '' : '';
   const [search, setSearch] = useState(keyword);
-  useEffect(() => setSearch(keyword), [keyword, pathname]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchTrigger = useRef<HTMLButtonElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  const main = useRef<HTMLDivElement>(null);
+  function dismissSearch() {
+    setSearch(keyword);
+    setSearchOpen(false);
+    searchTrigger.current?.focus();
+  }
+
+  useEffect(() => {
+    setSearch(keyword);
+    setSearchOpen(false);
+  }, [keyword, pathname]);
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+  }, [searchOpen]);
   const [railOpen, setRailOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try {
@@ -65,15 +83,26 @@ export function KnowledgeShell() {
   // 切换页面后自动收起抽屉
   useEffect(() => {
     setRailOpen(false);
-  }, [pathname]);
+    setSearchOpen(false);
+  }, [pathname, isNarrow]);
 
   useEffect(() => {
     if (!railOpen) return;
+    const content = main.current;
+    if (content) content.inert = true;
+    (rail.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? rail.current?.querySelector<HTMLElement>('.kb-brand'))?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setRailOpen(false);
+      if (e.key === 'Escape') {
+        setRailOpen(false);
+        if (content) content.inert = false;
+        menuTrigger.current?.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      if (content) content.inert = false;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [railOpen]);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -98,7 +127,11 @@ export function KnowledgeShell() {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const q = search.trim();
-    if (!q && !keyword) return;
+    if (!q && !keyword) {
+      searchInput.current?.focus();
+      return;
+    }
+    setSearchOpen(false);
     const current = new URLSearchParams(query);
     const next = new URLSearchParams();
     const scope = current.get('scopeId');
@@ -117,60 +150,38 @@ export function KnowledgeShell() {
           <button type="button" className="kb-scrim" aria-label="关闭导航" onClick={() => setRailOpen(false)} />
         )}
         <aside
+          ref={rail}
           className="kb-rail"
           id="kb-rail"
           aria-hidden={isNarrow && !railOpen || undefined}
           aria-label="知识看板导航"
           data-collapsed={collapsed ? 'true' : 'false'}
-          style={
-            collapsed
-              ? {
-                  width: 52,
-                  padding: '18px 6px 16px',
-                  alignItems: 'center',
-                  overflowX: 'hidden',
-                }
-              : undefined
-          }
         >
-          <Link
-            to="/kb"
-            className="kb-brand"
-            title="知识看板"
-            style={collapsed ? { justifyContent: 'center' } : undefined}
-          >
+          <Link to="/kb" className="kb-brand" title="知识库总览" aria-label="知识库总览" onClick={() => setRailOpen(false)}>
             <span className="kb-brand-mark">知</span>
-            {!collapsed && (
-              <div>
-                <div className="kb-brand-title">知识库</div>
-                <div className="kb-brand-sub">知识与研究</div>
-              </div>
-            )}
+            {!collapsed && <span className="kb-brand-title">知识库</span>}
           </Link>
-
           <KnowledgeNavigation collapsed={collapsed} close={() => setRailOpen(false)} />
 
-          <div className="kb-rail-footer" style={collapsed ? { width: '100%' } : undefined}>
-            <Link to="/ceo/internal/ceo/planning" className="kb-rail-ext" title="CEO 规划台" style={collapsed ? { justifyContent: 'center' } : undefined}>
-              {!collapsed && <span>CEO 规划台</span>}
-              <ArrowUpRight size={15}/>
+          <div className="kb-rail-footer">
+            <Link to="/ceo/internal/ceo/planning" className="kb-rail-ext" title="CEO 规划台" aria-label="CEO 规划台">
+              <Compass size={17} />{!collapsed && 'CEO 规划台'}
             </Link>
-            <Link to="/meeting" className="kb-rail-ext" title="会议工作台" style={collapsed ? { justifyContent: 'center' } : undefined}>
-              {!collapsed && <span>会议工作台</span>}
-              <ArrowUpRight size={15}/>
+            <Link to="/meeting" className="kb-rail-ext" title="会议工作台" aria-label="会议工作台">
+              <CalendarDays size={17} />{!collapsed && '会议工作台'}
             </Link>
-            <Link to="/" className="kb-rail-ext" title="中枢大堂" style={collapsed ? { justifyContent: 'center' } : undefined}>
-              {!collapsed && <span>中枢大堂</span>}
-              <ArrowUpRight size={15}/>
+            <Link to="/" className="kb-rail-ext" title="中枢大堂" aria-label="中枢大堂">
+              <House size={17} />{!collapsed && '中枢大堂'}
             </Link>
           </div>
         </aside>
 
-        <div className="kb-main">
-          <header className="kb-topbar">
+        <div className="kb-main" ref={main}>
+          <header className="kb-topbar" data-search-open={searchOpen}>
             <div className="kb-topbar-left">
               <button
                 type="button"
+                ref={menuTrigger}
                 className="kb-menu-btn"
                 aria-label={railOpen ? '收起导航' : '打开导航'}
                 aria-expanded={railOpen}
@@ -201,11 +212,23 @@ export function KnowledgeShell() {
             </div>
 
             <div className="kb-topbar-right">
-              <form className="kb-search-box" onSubmit={handleSearch}>
+              {isNarrow && (
+                <button type="button" className="kb-menu-btn kb-open-search" ref={searchTrigger}
+                  aria-expanded={searchOpen} aria-controls="kb-search" aria-label="打开知识库搜索"
+                  onClick={() => setSearchOpen(true)}><Search size={18} /></button>
+              )}
+              <form id="kb-search" className="kb-search-box" role="search" onSubmit={handleSearch}
+                onKeyDown={e => {
+                  if (searchOpen && e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    dismissSearch();
+                  }
+                }}>
                 <button type="submit" className="kb-story-search-submit" aria-label="搜索故事线">
                   <Search size={16} aria-hidden="true" />
                 </button>
                 <input
+                  ref={searchInput}
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -213,8 +236,9 @@ export function KnowledgeShell() {
                   placeholder="搜索故事线、议题或主体"
                   aria-label="全局搜索知识故事线"
                 />
+                {searchOpen && <button type="button" className="kb-menu-btn" aria-label="取消搜索" onClick={dismissSearch}><X size={18} /></button>}
               </form>
-              <WorkspacePill />
+              <WorkspacePill tone={theme} />
               <button
                 type="button"
                 className="kb-theme-btn"

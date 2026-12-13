@@ -1,3 +1,4 @@
+import { ArrowUpDown } from 'lucide-react';
 import { calculatePriority, getPriorityStyle } from '../utils/priority';
 import type { Task } from '../types';
 import './PriorityBadge.css';
@@ -19,12 +20,7 @@ export function PriorityBadge({ task, showScore = false, showTooltip = true }: P
     >
       <span
         className={`priority-badge priority-${priority.level}`}
-        style={{
-          backgroundColor: style.bg,
-          color: style.color
-        }}
       >
-        <span className="priority-icon">{style.icon}</span>
         <span className="priority-label">{style.label}</span>
         {showScore && (
           <span className="priority-score">{priority.score}</span>
@@ -41,24 +37,23 @@ interface PriorityFilterProps {
 
 export function PriorityFilter({ value, onChange }: PriorityFilterProps) {
   const options = [
-    { key: 'all', label: '全部优先级', icon: '📋' },
-    { key: 'urgent', label: '紧急', icon: '🔴' },
-    { key: 'high', label: '高', icon: '🟠' },
-    { key: 'medium', label: '中', icon: '🔵' },
-    { key: 'low', label: '低', icon: '🟢' },
+    { key: 'all', label: '全部优先级' },
+    { key: 'urgent', label: '紧急' },
+    { key: 'high', label: '高' },
+    { key: 'medium', label: '中' },
+    { key: 'low', label: '低' },
   ];
 
   return (
     <div className="priority-filter">
-      <label className="filter-label">优先级:</label>
       <select
-        className="priority-select"
+        aria-label="任务优先级" className="priority-select"
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
         {options.map((opt) => (
           <option key={opt.key} value={opt.key}>
-            {opt.icon} {opt.label}
+            {opt.label}
           </option>
         ))}
       </select>
@@ -75,10 +70,11 @@ export function PrioritySortButton({ onSort, isActive }: PrioritySortButtonProps
   return (
     <button
       className={`priority-sort-btn ${isActive ? 'active' : ''}`}
+      aria-pressed={isActive}
       onClick={onSort}
       title="按智能优先级排序"
     >
-      {isActive ? '🔽' : '🔃'} 智能排序
+      <ArrowUpDown size={14} aria-hidden /> 智能排序
     </button>
   );
 }

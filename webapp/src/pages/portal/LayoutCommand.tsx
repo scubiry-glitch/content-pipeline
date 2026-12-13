@@ -1,6 +1,6 @@
 // 03 · 深海指挥台（The War-Table & Command Bar）
 // 视觉语言：深松夜墨 × 磨砂铜金 × 翡翠微光（私人座舱仪器盘，区别于 CEO 的紫黑剧场风）
-// 空间布局：顶部参谋指令穹顶 + 左 70% 决策仪器盘（2×2 异常与水位） + 右 30% 1–5 空间电梯与 RLS 隐私盾牌
+// 空间布局：顶部参谋指令穹顶 + 左 70% 决策仪器盘（2×2 异常与水位） + 右 30% 1–5 空间电梯与工作区入口
 
 import { useNavigate } from 'react-router-dom';
 import { ceoPlanningLink } from '../../shared/appLinks';
@@ -267,13 +267,13 @@ export function LayoutCommand({
             type="button"
             className="pc-shield"
             onClick={() => navigate('/settings/workspaces')}
-            title="查看工作区与多租户隔离设置"
+            title="管理工作区"
           >
             <span className="pc-shield-left">
               <span className="pc-shield-dot" />
-              <span>RLS 租户隔离 · {workspaceName || '私密工作区'}</span>
+              <span>{workspaceName || '当前工作区'}</span>
             </span>
-            <span className="pc-shield-right">外发门禁 ↗</span>
+            <span className="pc-shield-right">管理工作区 ↗</span>
           </button>
         </aside>
       </div>

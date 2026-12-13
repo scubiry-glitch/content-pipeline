@@ -15,6 +15,8 @@ import { MeetingAskProvider } from '../../apps/meeting/ask/MeetingAskProvider';
 import { AskButton } from '../../apps/meeting/ask/askContext';
 import './_tokens.css';
 import './meetingMobile.css';
+import './meeting-detail.css';
+import { History, Share2, X } from 'lucide-react';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -198,30 +200,13 @@ export function MeetingDetailShell() {
   ];
 
   const viewTabsRow = (
-    <div style={{
-      display: 'flex', gap: 2, border: '1px solid var(--line)',
-      borderRadius: 6, padding: 3, background: 'var(--paper-2)',
-      ...(isMobile ? { flexShrink: 0, padding: 2 } : {}),
-    }}>
-      {views.map((v) => (
-        <NavLink
-          key={v.to}
-          to={v.to + returnTo}
-          title={v.sub}
-          style={({ isActive }) => ({
-            padding: isMobile ? '4px 10px' : '5px 12px',
-            borderRadius: 4, fontSize: 12.5,
-            fontFamily: 'var(--sans)', textDecoration: 'none',
-            fontWeight: isActive ? 600 : 450,
-            background: isActive ? 'var(--ink)' : 'transparent',
-            color: isActive ? 'var(--paper)' : 'var(--ink-2)',
-            ...(isMobile ? { textAlign: 'center' } : {}),
-          })}
-        >
+    <nav className="mn-segments mn-detail-views" aria-label="纪要视图">
+      {views.map(v => (
+        <NavLink key={v.to} to={v.to + returnTo} title={v.sub} aria-label={v.label}>
           {isMobile ? v.short : v.label}
         </NavLink>
       ))}
-    </div>
+    </nav>
   );
 
   if (!UUID_RE.test(id) || apiState === 'error') return (
@@ -243,33 +228,22 @@ export function MeetingDetailShell() {
         width: '100%', maxWidth: '100vw', overflowX: 'hidden',
       }}
     >
-      {/* Detail top bar */}
-      <header style={{
-        position: 'sticky', top: 0, zIndex: 10,
-        background: 'var(--paper)',
-        borderBottom: '1px solid var(--line-2)',
-        padding: isMobile ? '6px 12px' : '12px 28px',
-        display: 'flex', flexDirection: 'column', gap: 0,
-      }}>
-        {/* Row 1: 返回 + title + date + (desktop: badges/share/tabs) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 16 }}>
+      <header className="mn-detail-bar">
+        <div className="mn-detail-top">
           <button
             aria-label={back ? '返回' + back.label : '返回会议库'}
             onClick={() => navigate(back?.to ?? '/meeting/library')}
-            style={{
-              background: 'transparent', border: 0, cursor: 'pointer',
-              color: 'var(--ink-3)', fontFamily: 'var(--sans)', fontSize: 12.5,
-              display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0,
-            }}
+            className="mn-detail-back"
           >
             <Icon name="chevron" size={14} style={{ transform: 'rotate(180deg)' }} />
             {!isMobile && (back ? '返回' + back.label : '会议库')}
           </button>
 
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0, flex: 1 }}>
+          <div className="mn-detail-name">
             {editingTitle ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
                 <input
+                  aria-label="会议标题"
                   value={titleDraft}
                   onChange={(e) => setTitleDraft(e.target.value)}
                   autoFocus
@@ -279,7 +253,7 @@ export function MeetingDetailShell() {
                   }}
                   style={{
                     flex: 1,
-                    maxWidth: isMobile ? '100%' : '48vw',
+                    minWidth: 0,
                     padding: '5px 8px',
                     borderRadius: 6,
                     border: '1px solid var(--line)',
@@ -307,6 +281,7 @@ export function MeetingDetailShell() {
                   {savingTitle ? '…' : '保存'}
                 </button>
                 <button
+                  aria-label="取消编辑标题"
                   onClick={cancelEditTitle}
                   disabled={savingTitle}
                   style={{
@@ -318,7 +293,7 @@ export function MeetingDetailShell() {
                     fontSize: 12,
                   }}
                 >
-                  ✕
+                  <X size={16} aria-hidden />
                 </button>
               </div>
             ) : (
@@ -334,113 +309,58 @@ export function MeetingDetailShell() {
                   textAlign: 'left',
                 }}
                 disabled={!UUID_RE.test(id)}
-                title={UUID_RE.test(id) ? '点击编辑会议名称' : undefined}
+                title={effectiveTitle + ' · 点击编辑会议名称'}
               >
                 <div style={{
                   fontFamily: 'var(--serif)', fontWeight: 600,
-                  fontSize: isMobile ? 14 : 15,
+                  fontSize: isMobile ? 17 : 19,
                   whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                  maxWidth: isMobile ? '100%' : 520,
+                  maxWidth: '100%',
                 }}>
                   {effectiveTitle}
                 </div>
               </button>
             )}
-            {liveDate && liveDate !== '—' && !effectiveTitle.includes(liveDate) && (
+            {!editingTitle && liveDate && liveDate !== '—' && !effectiveTitle.includes(liveDate) && (
               <MonoMeta style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
                 {liveDate}
               </MonoMeta>
             )}
           </div>
 
-          {/* Desktop-only: run badges + ID chip + share + view tabs */}
-          {!isMobile && (
-            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+          <div className="mn-detail-actions">
+            {viewTabsRow}
+            {!isMobile && <>
               {runSource?.mode === 'multi-axis' && (
                 <span
                   title={`Multi-axis run · ${runSource.runId?.slice(0, 8) ?? '-'} · ${runSource.state ?? 'unknown'}\n模型: ${runSource.modelName ?? 'unknown'}`}
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 6,
-                    padding: '3px 8px', borderRadius: 4,
-                    background: 'oklch(0.93 0.04 160)',
-                    color: 'oklch(0.31 0.10 160)',
-                    border: '1px solid oklch(0.80 0.08 160)',
-                    fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
-                    letterSpacing: 0.2,
-                  }}
-                >
-                  <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.52 0.16 160)' }} />
-                  Multi-axis
-                </span>
+                  className="mn-detail-mode"
+                >多轴分析</span>
               )}
               {runSource?.mode === 'api-oneshot' && (
                 <span
                   title={`API Oneshot run · ${runSource.runId?.slice(0, 8) ?? '-'} · ${runSource.state ?? 'unknown'}\n模型: ${runSource.modelName ?? 'unknown'}`}
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 6,
-                    padding: '3px 8px', borderRadius: 4,
-                    background: 'oklch(0.93 0.04 210)',
-                    color: 'oklch(0.30 0.11 210)',
-                    border: '1px solid oklch(0.80 0.08 210)',
-                    fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
-                    letterSpacing: 0.2,
-                  }}
-                >
-                  <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.50 0.16 210)' }} />
-                  API Oneshot
-                </span>
+                  className="mn-detail-mode"
+                >单次分析</span>
               )}
               {runSource?.mode === 'staged' && (
                 <span
                   title={`Staged 分层流水线 run · ${runSource.runId?.slice(0, 8) ?? '-'} · ${runSource.state ?? 'unknown'}\n模型: ${runSource.modelName ?? 'unknown'}${runSource.llmCalls != null ? `\nLLM 调用: ${runSource.llmCalls} 次${runSource.inputTokens != null ? ` · 输入 ${runSource.inputTokens.toLocaleString()} tok` : ''}${runSource.outputTokens != null ? ` · 输出 ${runSource.outputTokens.toLocaleString()} tok` : ''}` : ''}`}
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 6,
-                    padding: '3px 8px', borderRadius: 4,
-                    background: 'oklch(0.93 0.05 70)',
-                    color: 'oklch(0.35 0.10 70)',
-                    border: '1px solid oklch(0.80 0.09 70)',
-                    fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
-                    letterSpacing: 0.2,
-                  }}
-                >
-                  <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.60 0.15 70)' }} />
-                  Staged 分层流水线
-                  <span style={{ opacity: 0.6, fontWeight: 500 }}>· {runSource.runId?.slice(0, 8)}…</span>
-                </span>
+                  className="mn-detail-mode"
+                >分层分析</span>
               )}
               {(claudeSession?.sessionId && (!runSource || runSource.mode === 'claude-cli')) && (
                 <span
                   title={`Claude CLI session ${claudeSession.sessionId}${claudeSession.runCount ? ` · ${claudeSession.runCount} runs` : ''}${claudeSession.lastResumedAt ? ` · last ${claudeSession.lastResumedAt}` : ''}`}
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 6,
-                    padding: '3px 8px', borderRadius: 4,
-                    background: 'oklch(0.93 0.04 285)',
-                    color: 'oklch(0.32 0.12 285)',
-                    border: '1px solid oklch(0.78 0.08 285)',
-                    fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
-                    letterSpacing: 0.2,
-                  }}
-                >
-                  <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.55 0.18 285)' }} />
-                  Claude CLI
-                  <span style={{ opacity: 0.6, fontWeight: 500 }}>· {claudeSession.sessionId.slice(0, 8)}…</span>
-                </span>
+                  className="mn-detail-mode"
+                >Claude CLI</span>
               )}
-              <VersionsButton meetingId={id} disabled={!UUID_RE.test(id)} />
-              <AskButton label="💬 问" title="就这场会提问：本会、参会人（模拟）、专家或花名册里的人" style={{ padding: '5px 12px', fontSize: 12.5, borderRadius: 6, fontWeight: 600 }} />
-              <ShareButton meetingId={id} disabled={!UUID_RE.test(id)} />
-              {viewTabsRow}
-            </div>
-          )}
-
-          {/* Mobile: A/B/C 切换 + 图标分享并入同一行，省掉第二行 */}
-          {isMobile && (
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
-              {viewTabsRow}
-              <AskButton label="问" title="就这场会提问" style={{ padding: '5px 10px', fontSize: 13, borderRadius: 6, fontWeight: 600 }} />
-              <ShareButton meetingId={id} disabled={!UUID_RE.test(id)} iconOnly />
-            </div>
-          )}
+            </>}
+            <VersionsButton meetingId={id} disabled={!UUID_RE.test(id)} iconOnly={isMobile} />
+            <AskButton label={isMobile ? '问' : '提问'} title="就这场会提问"
+              style={{ padding: '5px 12px', fontSize: 13, borderRadius: 'var(--ui-radius)', fontWeight: 600 }} />
+            <ShareButton meetingId={id} disabled={!UUID_RE.test(id)} iconOnly={isMobile} />
+          </div>
         </div>
         {apiDetail?.analysis?.attendanceNote && !apiDetail.analysis.participants?.length && (
           <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ink-2)', overflowWrap: 'anywhere' }}>
@@ -485,118 +405,39 @@ function MeetingHealthBadges({ health, basePath }: {
 }) {
   const isMobile = useIsMobile();
   const navigate = useNavigate();
-  // 数据完全空也保留一行轻量占位，让用户知道有这个区域（避免页面突然多/少一条）
-  const verdictText = (v?: 'async_ok' | 'partial' | 'needed') =>
-    v === 'async_ok' ? '本可异步' : v === 'partial' ? '部分必要' : v === 'needed' ? '确有必要' : '—';
-  const verdictTone = (v?: 'async_ok' | 'partial' | 'needed'): { fg: string; bg: string; bd: string } =>
-    v === 'async_ok' ? { fg: 'oklch(0.40 0.10 30)',  bg: 'oklch(0.95 0.04 30)',  bd: 'oklch(0.85 0.07 30)' }
-    : v === 'partial' ? { fg: 'oklch(0.45 0.09 75)',  bg: 'oklch(0.96 0.05 75)',  bd: 'oklch(0.85 0.08 75)' }
-    : v === 'needed'  ? { fg: 'oklch(0.40 0.09 160)', bg: 'oklch(0.95 0.04 160)', bd: 'oklch(0.85 0.07 160)' }
-    : { fg: 'var(--ink-3)', bg: 'var(--paper-2)', bd: 'var(--line-2)' };
+  const quality = health?.quality?.overall;
+  const verdict = health?.necessity?.verdict;
+  const valence = health?.affect?.peak?.valence;
+  const tension = health?.tension;
+  const verdicts = { async_ok: '本可异步', partial: '部分必要', needed: '确有必要' };
 
-  const qualityScore = health?.quality?.overall;
-  const necessity = health?.necessity?.verdict;
-  const affectPeak = health?.affect?.peak;
-  const tensionPeak = health?.tension?.peakIntensity ?? 0;
-  const tensionCount = health?.tension?.count ?? 0;
-
-  const necTone = verdictTone(necessity);
-
-  // 手机端：去掉胶囊边框底色，只留色点 + 文字，标签也缩短，让这一行轻一些
-  const flat = isMobile ? { background: 'transparent', border: '1px solid transparent', padding: '2px 0' } : {};
-
+  if (quality == null && !verdict && valence == null && !tension?.count && !tension?.peakIntensity) return null;
   const go = (target: 'quality' | 'tension' | 'affect') => {
     navigate(target === 'quality' ? `${basePath}/c?tab=quality` : `${basePath}/b?view=${target}`);
   };
 
   return (
-    <div className={isMobile ? 'mp-scroll-h' : undefined} style={{
-      display: 'flex', alignItems: 'center',
-      flexWrap: isMobile ? 'nowrap' : 'wrap', gap: isMobile ? 11 : 6,
-      padding: isMobile ? '6px 12px' : '8px 28px', background: 'var(--paper-2)',
-      borderBottom: '1px solid var(--line-2)',
-      fontFamily: 'var(--mono)', fontSize: 11,
-      // mobile: 信息不省略，横滑代替换行
-      ...(isMobile ? {
-        overflowX: 'auto' as const, overflowY: 'hidden' as const,
-        WebkitOverflowScrolling: 'touch' as const,
-      } : {}),
-    }}>
-      {!isMobile && (
-        <span style={{
-          color: 'var(--ink-3)', letterSpacing: '0.16em', textTransform: 'uppercase', marginRight: 4,
-          flexShrink: 0,
-        }}>
-          体征
-        </span>
+    <div className="mn-health" role="group" aria-label="会议体征">
+      {quality != null && (
+        <button type="button" onClick={() => go('quality')} title="决策质量 · 核对评分">
+          质量 {quality.toFixed(2)}
+        </button>
       )}
-      <button
-        onClick={() => go('quality')}
-        title="决策质量 5D · 跳到「核 · 质量」"
-        style={{
-          display: 'inline-flex', alignItems: 'center', gap: 6,
-          padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
-          background: 'oklch(0.96 0.03 285)',
-          color: 'oklch(0.32 0.10 285)',
-          border: '1px solid oklch(0.85 0.07 285)',
-          fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
-          ...flat,
-        }}
-      >
-        <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.55 0.16 285)' }} />
-        质量 {qualityScore !== undefined ? qualityScore.toFixed(2) : '—'}
-      </button>
-      <button
-        onClick={() => go('quality')}
-        title="本场必要性评估 · 跳到「核 · 质量」"
-        style={{
-          display: 'inline-flex', alignItems: 'center', gap: 6,
-          padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
-          background: necTone.bg, color: necTone.fg, border: `1px solid ${necTone.bd}`,
-          fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
-          ...flat,
-        }}
-      >
-        <span style={{ width: 6, height: 6, borderRadius: 99, background: necTone.fg }} />
-        {isMobile && necessity ? verdictText(necessity) : `必要性 ${verdictText(necessity)}`}
-      </button>
-      <button
-        onClick={() => go('affect')}
-        title="情绪曲线峰值 · 跳到「析 · 情绪」"
-        style={{
-          display: 'inline-flex', alignItems: 'center', gap: 6,
-          padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
-          background: 'oklch(0.96 0.04 75)',
-          color: 'oklch(0.40 0.10 75)',
-          border: '1px solid oklch(0.85 0.08 75)',
-          fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
-          ...flat,
-        }}
-      >
-        <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.65 0.14 75)' }} />
-        {isMobile ? '情绪' : '情绪峰'} {affectPeak ? `${affectPeak.valence > 0 ? '+' : ''}${affectPeak.valence.toFixed(2)}` : '—'}
-      </button>
-      <button
-        onClick={() => go('tension')}
-        title="张力峰值 · 跳到「析 · 张力」"
-        style={{
-          display: 'inline-flex', alignItems: 'center', gap: 6,
-          padding: '3px 10px', borderRadius: 4, cursor: 'pointer', flexShrink: 0,
-          background: 'oklch(0.96 0.04 25)',
-          color: 'oklch(0.40 0.11 25)',
-          border: '1px solid oklch(0.85 0.08 25)',
-          fontFamily: 'var(--mono)', fontSize: 10.5, fontWeight: 600,
-          ...flat,
-        }}
-      >
-        <span style={{ width: 6, height: 6, borderRadius: 99, background: 'oklch(0.60 0.16 25)' }} />
-        {isMobile ? '张力' : '张力峰'} {tensionPeak > 0 ? tensionPeak.toFixed(2) : '—'}
-        {tensionCount > 0 && !isMobile && <span style={{ opacity: 0.6, fontWeight: 500 }}>· {tensionCount}</span>}
-      </button>
-      {!isMobile && (
-        <span style={{ marginLeft: 'auto', color: 'var(--ink-3)', fontSize: 10 }}>
-          来源 · GET /meetings/:id/health
-        </span>
+      {verdict && (
+        <button type="button" onClick={() => go('quality')} title="查看会议必要性评估">
+          {isMobile ? verdicts[verdict] : '必要性 · ' + verdicts[verdict]}
+        </button>
+      )}
+      {valence != null && (
+        <button type="button" onClick={() => go('affect')} title="查看情绪曲线">
+          {isMobile ? '情绪' : '情绪峰'} {valence > 0 ? '+' : ''}{valence.toFixed(2)}
+        </button>
+      )}
+      {tension && (tension.count > 0 || tension.peakIntensity > 0) && (
+        <button type="button" onClick={() => go('tension')} title="查看张力分析">
+          {isMobile ? '张力' : '张力峰'} {tension.peakIntensity.toFixed(2)}
+          {tension.count > 0 && !isMobile && <span> · {tension.count} 处</span>}
+        </button>
       )}
     </div>
   );
@@ -615,24 +456,18 @@ type ShareRecord = {
   expires_at: string | null;
 };
 
-function VersionsButton({ meetingId, disabled }: { meetingId: string; disabled?: boolean }) {
+function VersionsButton({ meetingId, disabled, iconOnly }: { meetingId: string; disabled?: boolean; iconOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button
         onClick={() => !disabled && setOpen(true)}
         disabled={disabled}
-        title={disabled ? '' : '查看本场会议的版本历史 / 回滚（每次重跑 oneshot/CLI 都会写一版 vN）'}
-        style={{
-          display: 'inline-flex', alignItems: 'center', gap: 5,
-          border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 5,
-          padding: '5px 10px', fontSize: 11.5,
-          cursor: disabled ? 'not-allowed' : 'pointer',
-          color: disabled ? 'var(--ink-4)' : 'var(--ink-2)', fontFamily: 'var(--sans)',
-          opacity: disabled ? 0.6 : 1,
-        }}
+        className="mn-detail-action"
+        aria-label="版本历史"
+        title="查看版本历史和回滚"
       >
-        <span style={{ fontSize: 13, lineHeight: 1 }}>📚</span> 版本
+        <History size={15} aria-hidden />{!iconOnly && '版本'}
       </button>
       {open && (
         <AxisVersionPanel
@@ -655,39 +490,34 @@ function ShareButton({ meetingId, disabled, iconOnly }: { meetingId: string; dis
     const handler = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) setOpen(false);
     };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      panelRef.current?.querySelector('button')?.focus();
+    };
     document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', handler);
+      document.removeEventListener('keydown', escape);
+    };
   }, [open]);
 
   return (
-    <div style={{ position: 'relative' }}>
+    <div ref={panelRef} style={{ position: 'relative' }}>
       <button
         onClick={() => setOpen((v) => !v)}
         disabled={disabled}
-        style={{
-          display: 'inline-flex', alignItems: 'center', gap: 5,
-          padding: iconOnly ? '6px 8px' : '5px 12px', borderRadius: 6, cursor: disabled ? 'default' : 'pointer',
-          border: '1px solid var(--line)', background: open ? 'var(--paper-2)' : 'var(--paper)',
-          color: 'var(--ink-2)', fontFamily: 'var(--sans)', fontSize: 12.5,
-          opacity: disabled ? 0.5 : 1,
-        }}
+        className="mn-detail-action"
+        aria-label="分享这条会议纪要"
+        aria-expanded={open}
         title="分享这条会议纪要"
       >
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8">
-          <circle cx="13" cy="3" r="1.5" />
-          <circle cx="13" cy="13" r="1.5" />
-          <circle cx="3" cy="8" r="1.5" />
-          <line x1="4.4" y1="7.2" x2="11.6" y2="3.8" />
-          <line x1="4.4" y1="8.8" x2="11.6" y2="12.2" />
-        </svg>
+        <Share2 size={15} aria-hidden />
         {!iconOnly && '分享'}
       </button>
       {open && (
-        <div ref={panelRef} style={{
-          position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 200,
-          width: 340, background: 'var(--paper)', border: '1px solid var(--line)',
-          borderRadius: 10, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', padding: 20,
-        }}>
+        <div className="mn-share-panel">
           <SharePanel meetingId={meetingId} onClose={() => setOpen(false)} />
         </div>
       )}

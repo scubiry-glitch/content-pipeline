@@ -5,6 +5,7 @@
 //   03 command  · 深海指挥台（深松夜墨 × 磨砂铜金 × 翡翠微光）
 //   04 cadence  · 三幕剧场（清水灰泥 × 枯山水墨 × 晨昼暮天光）
 
+import { ChevronDown, PanelsTopLeft, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -66,8 +67,11 @@ export function PortalHome() {
   // 全局快捷键：⌘K 打开直达面板；1–5 速跳空间；T 循环切换 4 套布局
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') setUserMenuOpen(false);
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setUserMenuOpen(false);
         setCmdOpen((v) => !v);
         return;
       }
@@ -98,7 +102,7 @@ export function PortalHome() {
   }, [userMenuOpen]);
 
   const activeTasksCount = useMemo(
-    () => tasks.filter((t) => !['completed', 'failed', 'cancelled'].includes(t.status)).length,
+    () => tasks.filter((t) => !t.is_hidden && !['completed', 'failed', 'cancelled'].includes(t.status)).length,
     [tasks],
   );
 
@@ -107,7 +111,7 @@ export function PortalHome() {
   const layoutProps: PortalLayoutProps = {
     briefing,
     activeTasksCount,
-    totalTasksCount: tasks.length,
+    totalTasksCount: tasks.filter(t => !t.is_hidden).length,
     displayName,
     workspaceName: currentWorkspace?.name,
     greeting: timeCtx.greeting,
@@ -129,60 +133,30 @@ export function PortalHome() {
       <header className="portal-topbar">
         <div className="portal-topbar-inner">
           <div className="portal-brand">
-            <div className="portal-crest">A</div>
-            <div style={{ minWidth: 0 }}>
-              <div className="portal-brand-title">Atelier</div>
-              <div className="portal-brand-sub">参谋部 · 中枢大厅</div>
-            </div>
-            <div style={{ marginLeft: 6 }}>
-              <WorkspacePill tone={activeMeta.darkChrome ? 'dark' : 'light'} size="xs" />
-            </div>
+            <div className="portal-crest">墨</div>
+            <div className="portal-brand-title">墨凡笔记</div>
+            <WorkspacePill tone={activeMeta.darkChrome ? 'dark' : 'light'} size="xs" />
           </div>
-
-          {/* 4 套内核驱动布局实时切换 */}
-          <div
-            className="portal-style-switcher"
-            role="group"
-            aria-label="切换中枢大厅布局方案"
-            title="切换中枢大厅布局与风格（快捷键 T）"
-          >
-            {PORTAL_LAYOUTS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="portal-style-btn"
-                data-active={layoutId === item.id}
-                onClick={() => selectLayout(item.id)}
-                title={item.shortDesc}
-              >
-                <span
-                  className="portal-style-dot"
-                  style={{ background: layoutId === item.id ? 'currentColor' : item.swatch }}
-                />
-                <span className="portal-style-text">{item.label}</span>
-              </button>
-            ))}
-          </div>
-
           <div className="portal-topbar-right">
-            <button
-              type="button"
-              className="portal-search-trigger"
-              onClick={() => setCmdOpen(true)}
-              title="打开快捷直达 (⌘K)"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="11" cy="11" r="7" />
-                <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
-              </svg>
-              <span className="portal-search-label">直达房间或会议…</span>
-              <span className="portal-kbd">⌘K</span>
+            <label className="portal-layout" title={activeMeta.shortDesc + '（快捷键 T）'}>
+              <PanelsTopLeft size={16} />
+              <span>{activeMeta.label}</span>
+              <ChevronDown size={13} />
+              <select aria-label="切换中枢布局" value={layoutId} onChange={e => selectLayout(e.target.value as PortalLayoutId)}>
+                {PORTAL_LAYOUTS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select>
+            </label>
+            <button type="button" className="portal-search-trigger" onClick={() => setCmdOpen(true)}
+              title="快捷导航 (⌘K)" aria-label="搜索页面或近期会议">
+              <Search size={17} />
+              <span className="portal-search-label">搜索页面或会议</span>
+              <span className="portal-kbd">⌘ K</span>
             </button>
 
             <div ref={userMenuRef} style={{ position: 'relative' }}>
               <button
                 type="button"
-                className="portal-user-btn"
+                className="portal-user-btn" aria-label="账户菜单" aria-expanded={userMenuOpen}
                 onClick={() => setUserMenuOpen((v) => !v)}
               >
                 <span className="portal-user-avatar">
@@ -224,7 +198,7 @@ export function PortalHome() {
                     </div>
                   )}
                   {[
-                    { label: '工作区隔离管理', to: '/settings/workspaces' },
+                    { label: '工作区管理', to: '/settings/workspaces' },
                     { label: '系统设置', to: '/settings' },
                     { label: '通知中心', to: '/notifications' },
                   ].map((it) => (

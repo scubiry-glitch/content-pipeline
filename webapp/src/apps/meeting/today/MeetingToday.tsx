@@ -1,3 +1,4 @@
+import { CalendarDays, ChevronRight, CircleHelp, Clock3, Lightbulb } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { MeetingTodayBucket, MeetingTodayItem, MeetingTodayStats } from '../../../api/meetingNotes';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -9,10 +10,10 @@ import './today.css';
 
 const commitmentsPath = axisPeopleLink('commitments');
 const groups = {
-  overdue: { tag: '逾期', title: '已逾期的承诺', unit: '项', dateLabel: '到期', axis: '人物轴 · 全部承诺', to: commitmentsPath },
-  due: { tag: '到期', title: '本周内将到期的承诺', unit: '项', dateLabel: '到期', axis: '人物轴 · 全部承诺', to: commitmentsPath },
-  unresolved: { tag: '未决', title: '超过两周未解决的问题', unit: '个', dateLabel: '提出', axis: '项目轴 · 全部问题', to: axisProjectsLink('questions') },
-  judgments: { tag: '判断', title: '近 7 天新增判断', unit: '条', dateLabel: '入库', axis: '知识轴 · 全部判断', to: axisKnowledgeLink('cognition') },
+  overdue: { icon: Clock3, title: '已逾期的承诺', unit: '项', dateLabel: '到期', axis: '人物轴 · 全部承诺', to: commitmentsPath },
+  due: { icon: CalendarDays, title: '本周内将到期的承诺', unit: '项', dateLabel: '到期', axis: '人物轴 · 全部承诺', to: commitmentsPath },
+  unresolved: { icon: CircleHelp, title: '超过两周未解决的问题', unit: '个', dateLabel: '提出', axis: '项目轴 · 全部问题', to: axisProjectsLink('questions') },
+  judgments: { icon: Lightbulb, title: '近 7 天新增判断', unit: '条', dateLabel: '入库', axis: '知识轴 · 全部判断', to: axisKnowledgeLink('cognition') },
 } satisfies Record<MeetingTodayBucket, object>;
 
 const calendar = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
@@ -51,16 +52,16 @@ interface RowProps {
 }
 
 function FollowUpRow({ bucket, count, items }: RowProps) {
-  const { tag, title, unit } = groups[bucket];
+  const { icon: Icon, title, unit } = groups[bucket];
   const summary = <>
-    <span className={'mt-label' + (bucket === 'overdue' ? ' mt-late' : '')}>{tag}</span>
+    <Icon className={'mt-label' + (bucket === 'overdue' ? ' mt-late' : '')} aria-hidden size={17} />
     <span className="mt-title">{title}</span>
     <span className="mt-count">{count} {unit}</span>
   </>;
   return count === 0
     ? <div className="mt-row mt-empty-row">{summary}</div>
     : <details className="mt-group">
-        <summary className="mt-row">{summary}<span aria-hidden="true" className="mt-caret">›</span></summary>
+        <summary className="mt-row">{summary}<ChevronRight aria-hidden className="mt-caret" size={15} /></summary>
         <div className="mt-details">
           {items.length > 0 && <ul>{items.map(item => <Item key={item.id} item={item} bucket={bucket} />)}</ul>}
           <div className="mt-more">
@@ -124,7 +125,7 @@ function RecentMeetings() {
             <Link className="mt-row mt-meeting" to={meetingDetailLink(id)}>
               <span className="mt-title">{title}</span>
               {Number.isFinite(time) && <time dateTime={new Date(time).toISOString()}>{shortDate.format(time)} {finishTime.format(time)}</time>}
-              <span aria-hidden="true" className="mt-caret">›</span>
+              <ChevronRight aria-hidden className="mt-caret" size={15} />
             </Link>
           </li>)}
         </ul>)}

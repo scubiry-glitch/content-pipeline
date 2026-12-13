@@ -1,6 +1,8 @@
 // ⌘K 瞬时直达面板 — 搜索全部模块、房间、视图与近期会议
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import './command.css';
+import { systemNavItems, mainNavItems } from '../../config/navigation';
 import { useNavigate } from 'react-router-dom';
 import { meetingAdmin, meetingNav } from '../../apps/meeting/navigation';
 import { knowledgeNav, knowledgeAdmin } from '../../apps/knowledge/navigation';
@@ -71,6 +73,16 @@ export const portalCommands: CommandEntry[] = [
   { id: 'sys-settings', label: '系统设置', sub: '/settings', group: '系统', path: '/settings', keywords: 'settings 设置 配置' },
 ];
 
+// Supplement the curated list without duplicating routes or changing the default order.
+const knownPaths = new Set(portalCommands.map(item => item.path));
+for (const section of [...mainNavItems, ...systemNavItems]) {
+  for (const item of [section, ...(section.children ?? [])]) {
+    if (knownPaths.has(item.to)) continue;
+    portalCommands.push(command(section.label, item));
+    knownPaths.add(item.to);
+  }
+}
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -82,6 +94,7 @@ export function PortalCommandPalette({ open, onClose, recentMeetings = [] }: Pro
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
 
   const allEntries = useMemo<CommandEntry[]>(() => {
     const dynamic: CommandEntry[] = recentMeetings.slice(0, 5).map((m) => ({
@@ -107,7 +120,10 @@ export function PortalCommandPalette({ open, onClose, recentMeetings = [] }: Pro
     if (open) {
       setQuery('');
       setActiveIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 20);
+      const element = dialog.current;
+      element?.showModal();
+      inputRef.current?.focus();
+      return () => element?.close();
     }
   }, [open]);
 
@@ -118,6 +134,7 @@ export function PortalCommandPalette({ open, onClose, recentMeetings = [] }: Pro
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || (e.key !== 'Escape' && inputRef.current && e.target !== inputRef.current)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
@@ -137,16 +154,21 @@ export function PortalCommandPalette({ open, onClose, recentMeetings = [] }: Pro
     return () => window.removeEventListener('keydown', onKey);
   }, [open, filtered, activeIndex, navigate, onClose]);
 
+  useEffect(() => {
+    if (open) inputRef.current?.closest('.portal-cmd-dialog')
+      ?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, open]);
+
   if (!open) return null;
 
   return (
-    <div
+    <dialog ref={dialog} aria-label="快捷导航" onCancel={onClose}
       className="portal-cmd-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="portal-cmd-dialog" role="dialog" aria-label="快捷导航">
+      <div className="portal-cmd-dialog">
         <div className="portal-cmd-input-row">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'var(--p-ink-3)', flexShrink: 0 }}>
             <circle cx="11" cy="11" r="7" />
@@ -157,9 +179,10 @@ export function PortalCommandPalette({ open, onClose, recentMeetings = [] }: Pro
             className="portal-cmd-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="直达模块、棱镜房间、视图或近期会议…"
+            aria-label="搜索页面或会议"
+            placeholder={recentMeetings.length ? "搜索页面或近期会议" : "搜索页面"}
           />
-          <span className="portal-kbd">ESC</span>
+          <button type="button" aria-label="关闭快捷导航" onClick={onClose}>关闭</button>
         </div>
 
         <div className="portal-cmd-list">
@@ -206,6 +229,6 @@ export function PortalCommandPalette({ open, onClose, recentMeetings = [] }: Pro
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

@@ -1,3 +1,4 @@
+import { BookOpen, Building2, ChevronDown, Settings2 } from 'lucide-react';
 // 紧凑版 workspace 切换器，专给 CEO / Minutes 等独立原型壳用。
 // 与 WorkspaceSwitcher 区别：去掉用户信息/退出/会话过期等大块内容，只留切换 + 管理入口。
 // 视觉默认 ghost 风格，适配深/浅两种主题。
@@ -33,6 +34,13 @@ export function WorkspacePill({ tone = 'light', size = 'sm', beforeManage }: Pro
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
 
+  function dismiss(event: React.KeyboardEvent) {
+    if (!open || event.key !== 'Escape') return;
+    event.stopPropagation();
+    setOpen(false);
+    wrapperRef.current?.querySelector('button')?.focus();
+  }
+
   if (!user) return null;
 
   async function onSwitch(wsId: string) {
@@ -50,60 +58,29 @@ export function WorkspacePill({ tone = 'light', size = 'sm', beforeManage }: Pro
     }
   }
 
-  const isDark = tone === 'dark';
-  const isXs = size === 'xs';
   const label = currentWorkspace?.name ?? '未选择';
 
   return (
-    <div ref={wrapperRef} style={{ position: 'relative', display: 'inline-flex' }}>
+    <div ref={wrapperRef} className="mf-workspace" data-tone={tone} onKeyDown={dismiss}>
       <button
+        type="button"
+        className="mf-ws-trigger" data-size={size}
         onClick={() => setOpen((v) => !v)}
-        title={`当前工作区: ${label}（点击切换）`}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 5,
-          padding: isXs ? '2px 7px' : '4px 9px',
-          background: isDark ? 'rgba(217,184,142,0.10)' : 'rgba(0,0,0,0.04)',
-          border: isDark ? '1px solid rgba(217,184,142,0.22)' : '1px solid rgba(0,0,0,0.08)',
-          borderRadius: 99,
-          fontSize: isXs ? 10.5 : 11,
-          fontFamily: 'var(--mono)',
-          color: isDark ? 'rgba(232,227,216,0.7)' : '#7A6E5E',
-          cursor: 'pointer',
-          maxWidth: 160,
-          whiteSpace: 'nowrap',
-          lineHeight: 1.4,
-        }}
+        aria-expanded={open}
+        aria-label={`切换工作区，当前为${label}`}
+        title={`当前工作区 · ${label}`}
       >
-        <span style={{ fontSize: isXs ? 10 : 11 }}>🏢</span>
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 90 }}>{label}</span>
-        <span style={{ opacity: 0.6, fontSize: 8 }}>▾</span>
+        <Building2 size={15} />
+        <span>{currentWorkspace?.name || '未选择'}</span>
+        <ChevronDown size={13} />
       </button>
-
       {open && (
-        <div
-          style={{
-            position: 'absolute',
-            top: '100%',
-            right: 0,
-            marginTop: 6,
-            background: 'white',
-            border: '1px solid #e2e8f0',
-            borderRadius: 8,
-            boxShadow: '0 12px 32px rgba(0,0,0,0.14)',
-            minWidth: 220,
-            zIndex: 200,
-            padding: 4,
-            color: '#0f172a',
-            fontFamily: 'var(--sans)',
-          }}
-        >
+        <div className="mf-ws-panel">
           <div
             style={{
               padding: '6px 10px',
               fontSize: 10,
-              color: '#94a3b8',
+              color: 'var(--ui-ink-3)',
               fontWeight: 600,
               textTransform: 'uppercase',
               letterSpacing: 0.5,
@@ -112,7 +89,7 @@ export function WorkspacePill({ tone = 'light', size = 'sm', beforeManage }: Pro
             您的工作区
           </div>
           {workspaces.length === 0 && (
-            <div style={{ padding: '8px 10px', fontSize: 12, color: '#64748b' }}>暂无工作区</div>
+            <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--ui-ink-3)' }}>暂无工作区</div>
           )}
           {workspaces.map((ws) => {
             const active = ws.id === currentWorkspace?.id;
@@ -127,31 +104,31 @@ export function WorkspacePill({ tone = 'light', size = 'sm', beforeManage }: Pro
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   padding: '7px 10px',
-                  background: active ? '#eff6ff' : 'transparent',
+                  background: active ? 'var(--ui-accent-soft)' : 'transparent',
                   border: 'none',
                   borderRadius: 5,
                   fontSize: 12.5,
-                  color: '#0f172a',
+                  color: 'var(--ui-ink)',
                   cursor: busy ? 'not-allowed' : 'pointer',
                   textAlign: 'left',
                 }}
                 onMouseEnter={(e) => {
-                  if (!active) e.currentTarget.style.background = '#f8fafc';
+                  if (!active) e.currentTarget.style.background = 'var(--ui-muted)';
                 }}
                 onMouseLeave={(e) => {
                   if (!active) e.currentTarget.style.background = 'transparent';
                 }}
               >
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ width: 12, color: '#3b82f6' }}>{active ? '✓' : ''}</span>
+                  <span style={{ width: 12, color: 'var(--ui-accent)' }}>{active ? '✓' : ''}</span>
                   <span style={{ fontWeight: 500 }}>{ws.name}</span>
                 </span>
-                <span style={{ fontSize: 10, color: '#94a3b8' }}>{ws.role}</span>
+                <span style={{ fontSize: 10, color: 'var(--ui-ink-3)' }}>{{ owner: '所有者', admin: '管理员', member: '成员' }[ws.role]}</span>
               </button>
             );
           })}
 
-          <div style={{ borderTop: '1px solid #e2e8f0', margin: '4px 0' }} />
+          <div style={{ borderTop: '1px solid var(--ui-line)', margin: '4px 0' }} />
 
           <button
             onClick={() => {
@@ -169,14 +146,14 @@ export function WorkspacePill({ tone = 'light', size = 'sm', beforeManage }: Pro
               border: 'none',
               borderRadius: 5,
               fontSize: 12,
-              color: '#334155',
+              color: 'var(--ui-ink-2)',
               cursor: 'pointer',
               textAlign: 'left',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--ui-muted)')}
             onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
           >
-            <span style={{ width: 12 }}>⚙</span> 管理工作区…
+            <Settings2 size={14} /> 管理工作区
           </button>
           <button
             onClick={() => {
@@ -193,14 +170,14 @@ export function WorkspacePill({ tone = 'light', size = 'sm', beforeManage }: Pro
               border: 'none',
               borderRadius: 5,
               fontSize: 12,
-              color: '#334155',
+              color: 'var(--ui-ink-2)',
               cursor: 'pointer',
               textAlign: 'left',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--ui-muted)')}
             onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
           >
-            <span style={{ width: 12 }}>👋</span> 入门引导
+            <BookOpen size={14} /> 入门引导
           </button>
         </div>
       )}

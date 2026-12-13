@@ -70,7 +70,7 @@ export function FreshnessBadge({ room, style }: { room: RoomId; style?: CSSPrope
       style={{
         ...badgeBase,
         background: warn ? 'rgba(196,80,60,0.12)' : 'rgba(62,140,90,0.12)',
-        color: warn ? '#A8432F' : '#2F6B45',
+        color: warn ? 'var(--room-warning, #A8432F)' : 'var(--room-fresh, #2F6B45)',
         ...style,
       }}
     >
@@ -82,12 +82,11 @@ export function FreshnessBadge({ room, style }: { room: RoomId; style?: CSSPrope
 
 const badgeBase: CSSProperties = {
   display: 'inline-block',
-  fontFamily: 'var(--mono)',
+  fontFamily: 'var(--sans)',
   fontStyle: 'normal',
-  fontSize: 11,
+  fontSize: 12,
   padding: '3px 9px',
-  borderRadius: 99,
-  marginLeft: 12,
+  borderRadius: 6,
   whiteSpace: 'nowrap',
   cursor: 'help',
 };
@@ -98,11 +97,12 @@ export function EmptyHint({ children = '暂无数据', style }: { children?: Rea
       style={{
         padding: '28px 12px',
         textAlign: 'center',
-        fontFamily: 'var(--mono)',
-        fontSize: 11.5,
-        color: 'rgba(90,90,90,0.7)',
+        fontFamily: 'var(--sans)',
+        fontSize: 13,
+        lineHeight: 1.65,
+        color: 'color-mix(in srgb, currentColor 76%, transparent)',
         border: '1px dashed rgba(140,140,140,0.35)',
-        borderRadius: 4,
+        borderRadius: 'var(--ui-radius, 8px)',
         ...style,
       }}
     >
@@ -136,11 +136,12 @@ export function LoadError({ what, reason, onRetry, style }: { what: string; reas
       role="alert"
       style={{
         padding: '16px 12px',
-        fontFamily: 'var(--mono)',
-        fontSize: 11.5,
-        color: '#C0392B',
+        fontFamily: 'var(--sans)',
+        fontSize: 13,
+        lineHeight: 1.65,
+        color: 'var(--room-warning, #a43b2b)',
         border: '1px solid rgba(192,57,43,0.45)',
-        borderRadius: 4,
+        borderRadius: 'var(--ui-radius, 8px)',
         ...style,
       }}
     >

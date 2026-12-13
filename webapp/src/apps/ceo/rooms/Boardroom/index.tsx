@@ -1,9 +1,9 @@
+import { RoomHeader } from '../_shared/RoomHeader';
 import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 // Boardroom 房间 · 董事会厅 主壳
 // 6 个 block 网格布局 (暗色金线主题)
 
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ConcernAnnotationsTabs } from './ConcernAnnotationsTabs';
 import { BriefPanel } from './BriefPanel';
 import { BringList } from './BringList';
@@ -14,7 +14,7 @@ import { ConsistencyAudit } from './ConsistencyAudit';
 import { SaidRealityTimeline } from './SaidRealityTimeline';
 import { useSelectedScopes } from '../../shared/ScopePicker';
 import { GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
-import { FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
+import { PlanningTriageLink } from '../_shared/DataState';
 
 interface HeaderData {
   metric: { label: string; value: string; delta: string };
@@ -24,7 +24,6 @@ interface HeaderData {
 }
 
 export function Boardroom() {
-  const navigate = useNavigate();
   const [header, setHeader] = useState<HeaderData | null>(null);
   const scopeIds = useSelectedScopes();
   const scopesQuery = scopeIds.length > 0 ? `?scopes=${scopeIds.join(',')}` : '';
@@ -57,116 +56,15 @@ export function Boardroom() {
         fontFamily: 'var(--sans)',
       }}
     >
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '18px 36px',
-          borderBottom: '1px solid rgba(212,168,75,0.18)',
-          background: 'rgba(26,20,16,0.85)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 5,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: '50%',
-              border: '1.5px solid #D4A84B',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 20,
-              background: 'rgba(212,168,75,0.06)',
-              boxShadow: '0 0 18px rgba(212,168,75,0.18) inset',
-            }}
-          >
-            🏛️
-          </div>
-          <div>
-            <h1
-              style={{
-                fontFamily: 'var(--serif)',
-                fontStyle: 'italic',
-                fontWeight: 600,
-                fontSize: 22,
-                margin: 0,
-                color: '#F0E8D6',
-              }}
-            >
-              Boardroom
-            </h1>
-            <div
-              style={{
-                fontFamily: 'var(--mono)',
-                fontSize: 9.5,
-                letterSpacing: '0.3em',
-                color: '#D4A84B',
-                textTransform: 'uppercase',
-                marginTop: 2,
-              }}
-            >
-              internal · 董事会 · 厅
-            </div>
-          </div>
-        </div>
-
-        <div
-          style={{
-            flex: 1,
-            textAlign: 'center',
-            fontFamily: 'var(--serif)',
-            fontStyle: 'italic',
-            fontSize: 14.5,
-            color: 'rgba(240,232,214,0.7)',
-            padding: '0 30px',
-          }}
-        >
-          "下次董事会我要带什么 ?"
-          <FreshnessBadge room="boardroom" />
-          {header && (
-            <span
-              title={header.state === 'failed' ? '查询失败：数字不可用，不等于 0' : header.state === 'empty' ? '没有简报，无基线' : '最近一份简报里前瞻章节的页数占比'}
-              style={{
-                marginLeft: 12,
-                fontFamily: 'var(--mono)',
-                fontStyle: 'normal',
-                fontSize: 11,
-                padding: '3px 9px',
-                background: header.state === 'ok' ? 'rgba(212,168,75,0.15)' : 'rgba(196,106,80,0.18)',
-                borderRadius: 99,
-                color: header.state === 'ok' ? '#D4A84B' : '#C46A50',
-              }}
-            >
-              {header.metric?.label ?? ''} {header.metric?.value ?? ''}
-              {header.state === 'failed' && ' · 查询失败'}
-              {header.state === 'empty' && ' · 暂无简报'}
-            </span>
-          )}
-        </div>
-
-        <button
-          onClick={() => navigate('/ceo/internal/ceo')}
-          style={{
-            fontFamily: 'var(--mono)',
-            fontSize: 11,
-            letterSpacing: '0.18em',
-            color: 'rgba(240,232,214,0.7)',
-            textTransform: 'uppercase',
-            padding: '7px 14px',
-            border: '1px solid rgba(212,168,75,0.4)',
-            borderRadius: 3,
-            background: 'rgba(212,168,75,0.05)',
-            cursor: 'pointer',
-          }}
-        >
-          ← 回到 CEO 主页
-        </button>
-      </header>
+      <RoomHeader slug="boardroom">
+        {header && (
+          <span data-state={header.state} title={header.state === 'failed' ? '查询失败：数字不可用，不等于 0' : header.state === 'empty' ? '没有简报，无基线' : '最近一份简报里前瞻章节的页数占比'}>
+            {header.metric?.label ?? ''} {header.metric?.value ?? ''}
+            {header.state === 'failed' && ' · 查询失败'}
+            {header.state === 'empty' && ' · 暂无简报'}
+          </span>
+        )}
+      </RoomHeader>
 
       <GlobalScopeFilter />
 
@@ -175,7 +73,7 @@ export function Boardroom() {
           display: 'grid',
           gridTemplateColumns: '1.3fr 1fr',
           gap: 20,
-          padding: '24px 36px 50px',
+          padding: '24px var(--ui-gutter, 32px) 50px',
           maxWidth: 1480,
           margin: '0 auto',
         }}
@@ -322,8 +220,8 @@ function Block({ num, title, meta, tall, spanFull, id, children }: BlockProps) {
       style={{
         background: 'rgba(0,0,0,0.25)',
         border: '1px solid rgba(212,168,75,0.18)',
-        borderRadius: 4,
-        padding: '22px 24px',
+        borderRadius: 'var(--ui-panel-radius, 12px)',
+        padding: '20px 22px',
         gridRow: tall ? 'span 2' : undefined,
         gridColumn: spanFull ? '1 / -1' : undefined,
         minHeight: tall ? 580 : undefined,

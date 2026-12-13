@@ -1,3 +1,4 @@
+import { RoomHeader } from '../_shared/RoomHeader';
 import './compass.css';
 import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 // Compass 房间 · 方向罗盘 主壳
@@ -15,7 +16,7 @@ import { DriftRadar, type DriftRadarCard } from './DriftRadar';
 import { ProjectAtlasCard } from './ProjectAtlasCard';
 import { StrategicEchoSankey } from './StrategicEchoSankey';
 import { SayDoAudit } from './SayDoAudit';
-import { FreshnessBadge, EmptyHint, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
+import { EmptyHint, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
 import { fractionToPercent } from '../_shared/freshnessMath';
 
 interface AstroApi { stars: Array<{ id: string; scope_id?: string | null; name: string; kind: 'main'|'branch'|'drift'; alignment_score: number | null; cx: number; cy: number; r: number }>; }
@@ -150,117 +151,18 @@ export function Compass() {
       />
 
       {/* topbar */}
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '18px 36px',
-          borderBottom: '1px solid #D8CFBF',
-          background: 'rgba(250,247,240,0.7)',
-          position: 'relative',
-          zIndex: 5,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: '50%',
-              border: '1.5px solid #3E6E8C',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 20,
-              background: '#fff',
-              boxShadow: '0 0 18px rgba(62,110,140,0.15) inset',
-            }}
-          >
-            🧭
-          </div>
-          <div>
-            <h1
-              style={{
-                fontFamily: 'var(--serif)',
-                fontStyle: 'italic',
-                fontWeight: 600,
-                fontSize: 22,
-                margin: 0,
-                letterSpacing: '-0.005em',
-              }}
-            >
-              Compass
-            </h1>
-            <div
-              style={{
-                fontFamily: 'var(--mono)',
-                fontSize: 9.5,
-                letterSpacing: '0.3em',
-                color: '#3E6E8C',
-                textTransform: 'uppercase',
-                marginTop: 2,
-              }}
-            >
-              internal · 方向 · 罗盘
-            </div>
-          </div>
-        </div>
-
-        <div
-          style={{
-            flex: 1,
-            textAlign: 'center',
-            fontFamily: 'var(--serif)',
-            fontStyle: 'italic',
-            fontSize: 14.5,
-            color: 'rgba(26,46,61,0.62)',
-            padding: '0 30px',
-          }}
-        >
-          "我把时间花在战略主线上了吗 ?"
-          <FreshnessBadge room="compass" />
-          {!loading && alignment != null && (
-            <span
-              style={{
-                marginLeft: 12,
-                fontFamily: 'var(--mono)',
-                fontStyle: 'normal',
-                fontSize: 11,
-                padding: '3px 9px',
-                background: 'rgba(62,110,140,0.1)',
-                borderRadius: 99,
-                color: '#3E6E8C',
-              }}
-            >
-              对齐度 {Math.round(alignment * 100)} 分
-            </span>
-          )}
-          {!loading && failed.dashboard && (
-            <span role="alert" title={failed.dashboard} style={{ marginLeft: 12, fontFamily: 'var(--mono)', fontStyle: 'normal', fontSize: 11, color: '#C0392B' }}>
-              对齐度读取失败
-            </span>
-          )}
-        </div>
-
-        <button
-          onClick={() => navigate('/ceo/internal/ceo')}
-          style={{
-            fontFamily: 'var(--mono)',
-            fontSize: 11,
-            letterSpacing: '0.18em',
-            color: 'rgba(26,46,61,0.62)',
-            textTransform: 'uppercase',
-            padding: '7px 14px',
-            border: '1px solid #C8BCA8',
-            borderRadius: 3,
-            background: '#fff',
-            cursor: 'pointer',
-          }}
-        >
-          ← 回到 CEO 主页
-        </button>
-      </header>
+      <RoomHeader slug="compass">
+        {!loading && alignment != null && (
+          <span>
+            对齐度 {Math.round(alignment * 100)} 分
+          </span>
+        )}
+        {!loading && failed.dashboard && (
+          <span role="alert" title={failed.dashboard}>
+            对齐度读取失败
+          </span>
+        )}
+      </RoomHeader>
 
       <GlobalScopeFilter theme="light" />
 
@@ -275,7 +177,7 @@ export function Compass() {
           display: 'grid',
           gridTemplateColumns: '1.3fr 1fr',
           gap: 20,
-          padding: '24px 36px 50px',
+          padding: '24px var(--ui-gutter, 32px) 50px',
           maxWidth: 1480,
           margin: '0 auto',
         }}
@@ -397,8 +299,8 @@ function Block({ num, title, meta, id, spanFull, children }: BlockProps) {
       style={{
         background: '#FAF7F0',
         border: '1px solid #D8CFBF',
-        borderRadius: 4,
-        padding: '22px 24px',
+        borderRadius: 'var(--ui-panel-radius, 12px)',
+        padding: '20px 22px',
         minWidth: 0,
         gridColumn: spanFull ? '1 / -1' : undefined,
 

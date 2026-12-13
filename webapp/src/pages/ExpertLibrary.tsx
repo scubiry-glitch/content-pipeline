@@ -1,7 +1,6 @@
-// 专家库 v5.2 - Expert Library
 // 专家档案列表；其余子页面通过二级导航进入
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   getExpertFeedbackStats,
@@ -12,15 +11,16 @@ import {
 import { expertLibraryApi } from '../api/client';
 import { useExperts } from '../hooks/useExpertApi';
 import type { Expert } from '../types';
-import { EXPERT_DOMAINS as DOMAINS, findDomainByCode } from '../config/expertDomains';
+import { EXPERT_DOMAINS as DOMAINS } from '../config/expertDomains';
 import { DomainCascadeSelect, selectionToCode } from '../components/DomainCascadeSelect';
 import type { TaxonomySelection } from '../types/taxonomy';
+import { Check, Search, SlidersHorizontal, X } from 'lucide-react';
 import './ExpertLibrary.css';
 
 export function ExpertLibrary() {
   const navigate = useNavigate();
   const { experts, isLoading: expertsLoading, refresh: refreshExperts } = useExperts();
-  const [filteredExperts, setFilteredExperts] = useState<Expert[]>([]);
+  const profileRef = useRef<HTMLDialogElement>(null);
   const [selectedDomain, setSelectedDomain] = useState<string>('all');
   // 二级子领域（可选）：当 taxonomy.l2 设置时，精确匹配 domainCode；当仅 l1 设置时，同步 selectedDomain 按钮状态
   const [selectedTaxonomy, setSelectedTaxonomy] = useState<TaxonomySelection>({ l1: null, l2: null });
@@ -76,8 +76,12 @@ export function ExpertLibrary() {
   };
 
   useEffect(() => {
+    if (selectedExpert) profileRef.current?.showModal();
+  }, [selectedExpert]);
+
+  const filteredExperts = useMemo(() => {
     let result = experts;
-    const taxCode = selectionToCode(selectedTaxonomy);
+    const taxCode = selectionToCode(selectedTaxonomy) || (selectedDomain === 'all' ? null : selectedDomain);
     if (taxCode) {
       // 二级 code 精确匹配；一级 code 作前缀匹配
       result = result.filter((e) => {
@@ -87,11 +91,9 @@ export function ExpertLibrary() {
         }
         return e.domainCode === taxCode;
       });
-    } else if (selectedDomain !== 'all') {
-      result = result.filter((e) => e.domainCode === selectedDomain);
     }
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
+    if (searchQuery.trim()) {
+      const query = searchQuery.trim().toLowerCase();
       result = result.filter(
         (e) =>
           e.name.toLowerCase().includes(query) ||
@@ -100,25 +102,19 @@ export function ExpertLibrary() {
           e.philosophy.core.some((p) => p.toLowerCase().includes(query))
       );
     }
-    setFilteredExperts(result);
+    return result;
   }, [experts, selectedDomain, selectedTaxonomy, searchQuery]);
 
   const stats = {
     total: experts.length,
     senior: experts.filter((e) => e.level === 'senior').length,
     domain: experts.filter((e) => e.level === 'domain').length,
-    active: experts.filter((e) => e.status === 'active').length,
+    coverage: new Set(experts.map(e => e.domainCode?.split('.')[0]).filter(code => code && code !== 'S')).size,
   };
 
   const getExpertLevelLabel = (level: string) => {
     return level === 'senior' ? '特级专家' : '领域专家';
   };
-
-  const getExpertLevelColor = (level: string) => {
-    return level === 'senior' ? '#f59e0b' : '#6366f1';
-  };
-
-  const getDomainByCode = findDomainByCode;
 
   const getAngleLabel = (angle: string) => {
     const labels: Record<string, string> = {
@@ -127,15 +123,6 @@ export function ExpertLibrary() {
       synthesizer: '整合者',
     };
     return labels[angle] || angle;
-  };
-
-  const getAngleColor = (angle: string) => {
-    const colors: Record<string, string> = {
-      challenger: '#ef4444',
-      expander: '#22c55e',
-      synthesizer: '#6366f1',
-    };
-    return colors[angle] || '#6b7280';
   };
 
   const refreshExpertsList = async () => {
@@ -233,9 +220,16 @@ export function ExpertLibrary() {
     });
   };
 
+  const allSelected = filteredExperts.length > 0 && filteredExperts.every(e => selectedExpertIds.has(e.id));
+  const clearFilters = () => {
+    setSelectedDomain('all');
+    setSelectedTaxonomy({ l1: null, l2: null });
+    setSearchQuery('');
+  };
+
   // 全选/取消全选
   const toggleSelectAll = () => {
-    if (selectedExpertIds.size === filteredExperts.length) {
+    if (allSelected) {
       setSelectedExpertIds(new Set());
     } else {
       setSelectedExpertIds(new Set(filteredExperts.map(e => e.id)));
@@ -247,67 +241,38 @@ export function ExpertLibrary() {
     setSelectedExpertIds(new Set());
   };
 
-  if (loading) {
-    return (
-      <div className="expert-library-page loading">
-        <div className="loading-spinner"></div>
-        <p>加载专家库...</p>
-      </div>
-    );
-  }
+  if (loading) return <div className="directory-empty" role="status">正在加载专家库…</div>;
 
   return (
-    <div className="expert-library-page">
-      {/* 页面标题 */}
-      <div className="page-header expert-library-page-header">
-        <div className="page-header-main">
-          <div className="header-title expert-library-header-title">
-            <div className="header-title-text">
-              <h1>专家库 v5.2</h1>
-              <span className="version-badge">{stats.total}位专家</span>
-            </div>
-            <div className="header-title-sync">
-              <button
-                type="button"
-                className="expert-library-sync-builtins-btn"
-                onClick={handleSyncBuiltinExperts}
-                disabled={syncingBuiltins}
-                title="按内置顺序同步专家档案；已存在时请选跳过或覆盖，可对该条或后续全部生效"
-              >
-                {syncingBuiltins ? '同步中…' : '同步内置专家到数据库'}
-              </button>
-              {syncProgress && syncingBuiltins && (
-                <div className="expert-library-sync-progress">
-                  <div className="expert-library-sync-progress-bar" aria-hidden>
-                    <div
-                      className="expert-library-sync-progress-fill"
-                      style={{
-                        width: `${
-                          syncProgress.total
-                            ? Math.min(100, Math.round((syncProgress.current / syncProgress.total) * 100))
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-                  <span className="expert-library-sync-progress-label">
-                    {syncProgress.current}/{syncProgress.total}
-                    {syncProgress.currentName ? ` · ${syncProgress.currentName}` : ''}
-                  </span>
-                </div>
-              )}
-              {syncBuiltinMessage && !syncingBuiltins && (
-                <p
-                  className={`expert-library-sync-msg ${syncBuiltinMessage.startsWith('错误：') ? 'is-error' : 'is-ok'}`}
-                >
-                  {syncBuiltinMessage}
-                </p>
-              )}
-            </div>
-          </div>
-          <p className="header-desc">基于真实商业领袖和领域专家构建的智能评审体系</p>
+    <section className="expert-library-page" aria-labelledby="directory-title">
+      <header className="directory-header">
+        <div>
+          <h1 id="directory-title">专家库</h1>
+          <p>共 {stats.total} 位专家 · 特级 {stats.senior} · 领域专家 {stats.domain} · 覆盖 {stats.coverage} 个领域</p>
         </div>
-      </div>
+        <div className="directory-actions">
+          <button type="button" className="directory-button" aria-pressed={selectMode}
+            onClick={() => {
+              setSelectMode(!selectMode);
+              if (selectMode) clearSelection();
+            }}>
+            {selectMode ? '退出选择' : '批量选择'}
+          </button>
+          <button className="directory-button" onClick={handleSyncBuiltinExperts} disabled={syncingBuiltins}
+            title="同步内置档案。如有同名专家，可选择跳过或覆盖">
+            {syncingBuiltins ? '同步中…' : '同步内置专家'}
+          </button>
+        </div>
+      </header>
+      {syncProgress && syncingBuiltins && (
+        <div className="directory-progress" role="status">
+          <progress aria-label="同步进度" value={syncProgress.current} max={syncProgress.total || 1} />
+          {syncProgress.current} / {syncProgress.total} {syncProgress.currentName}
+        </div>
+      )}
+      {syncBuiltinMessage && !syncingBuiltins && (
+        <p role="status" className="directory-progress">{syncBuiltinMessage}</p>
+      )}
 
       {duplicateModal && (
         <div
@@ -354,234 +319,79 @@ export function ExpertLibrary() {
         </div>
       )}
 
-      {/* 统计栏 */}
-      <div className="stats-bar">
-        <div className="stat-card">
-          <span className="stat-value">{stats.total}</span>
-          <span className="stat-label">专家总数</span>
-        </div>
-        <div className="stat-card senior">
-          <span className="stat-value">{stats.senior}</span>
-          <span className="stat-label">特级专家</span>
-        </div>
-        <div className="stat-card domain">
-          <span className="stat-value">{stats.domain}</span>
-          <span className="stat-label">领域专家</span>
-        </div>
-        <div className="stat-card domains">
-          <span className="stat-value">12</span>
-          <span className="stat-label">覆盖领域</span>
-        </div>
+      <div className="directory-tools">
+        <label className="directory-search">
+          <Search size={16} aria-hidden />
+          <input type="search" aria-label="搜索专家" placeholder="搜索姓名、职位或核心思想"
+            value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+        </label>
+        <DomainCascadeSelect value={selectedTaxonomy} compact className="directory-cascade"
+          onChange={t => { setSelectedTaxonomy(t); setSelectedDomain('all'); }} />
+        <span className="directory-count" role="status">{filteredExperts.length} 位专家</span>
       </div>
-
-      {/* 筛选栏 */}
-      <div className="filter-section">
-        <div className="domain-filters" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <button
-            className={`domain-btn ${selectedDomain === 'all' && !selectedTaxonomy.l1 ? 'active' : ''}`}
-            onClick={() => { setSelectedDomain('all'); setSelectedTaxonomy({ l1: null, l2: null }); }}
-          >
-            全部
+      <div className="directory-domains" role="group" aria-label="按领域筛选">
+        <button aria-pressed={selectedDomain === 'all' && !selectedTaxonomy.l1} onClick={() => {
+          setSelectedDomain('all'); setSelectedTaxonomy({ l1: null, l2: null });
+        }}>全部</button>
+        {DOMAINS.map(domain => (
+          <button key={domain.code} aria-pressed={(selectedTaxonomy.l1 || selectedDomain) === domain.code}
+            onClick={() => { setSelectedDomain(domain.code); setSelectedTaxonomy({ l1: null, l2: null }); }}>
+            {domain.name}
           </button>
-          {DOMAINS.map((domain) => (
-            <button
-              key={domain.code}
-              className={`domain-btn ${selectedDomain === domain.code ? 'active' : ''}`}
-              onClick={() => { setSelectedDomain(domain.code); setSelectedTaxonomy({ l1: null, l2: null }); }}
-              style={{
-                borderColor: selectedDomain === domain.code ? domain.color : undefined,
-                background: selectedDomain === domain.code ? `${domain.color}20` : undefined,
-              }}
-            >
-              <span>{domain.icon}</span>
-              <span>{domain.name}</span>
-            </button>
-          ))}
-        </div>
-        <div className="sub-domain-cascade" style={{ marginTop: 8 }}>
-          <DomainCascadeSelect
-            value={selectedTaxonomy}
-            onChange={(t) => { setSelectedTaxonomy(t); setSelectedDomain('all'); }}
-            compact
-          />
-        </div>
-        <div className="search-box" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <input
-            type="text"
-            placeholder="搜索专家姓名、职位、核心思想..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ flex: 1 }}
-          />
-          <button
-            className={`domain-btn ${selectMode ? 'active' : ''}`}
-            onClick={() => {
-              setSelectMode(!selectMode);
-              if (selectMode) clearSelection();
-            }}
-            style={{ 
-              background: selectMode ? '#3b82f6' : '#f3f4f6',
-              color: selectMode ? 'white' : '#374151'
-            }}
-          >
-            {selectMode ? '退出选择' : '选择模式'}
-          </button>
-        </div>
+        ))}
       </div>
-
-      {/* 选择操作栏 */}
       {selectMode && (
-        <div className="selection-bar" style={{ 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'space-between',
-          padding: '12px 16px',
-          background: '#f0f9ff',
-          borderRadius: '8px',
-          marginBottom: '16px'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <button
-              className="domain-btn"
-              onClick={toggleSelectAll}
-              style={{ fontSize: '14px' }}
-            >
-              {selectedExpertIds.size === filteredExperts.length ? '取消全选' : '全选'}
-            </button>
-            <button
-              className="domain-btn"
-              onClick={clearSelection}
-              style={{ fontSize: '14px' }}
-            >
-              清空
-            </button>
-          </div>
-          <span style={{ fontSize: '14px', color: '#0369a1', fontWeight: 500 }}>
-            已选择 {selectedExpertIds.size} 位专家
-          </span>
+        <div className="directory-selection">
+          <button onClick={toggleSelectAll} disabled={!filteredExperts.length}>{allSelected ? '取消全选' : '全选'}</button>
+          <button onClick={clearSelection} disabled={!selectedExpertIds.size}>清空</button>
+          <span>已选择 {selectedExpertIds.size} 位专家</span>
         </div>
       )}
-
-      {/* 专家列表 */}
       {filteredExperts.length === 0 ? (
-        <div className="empty-state">
-          <div className="empty-icon">🔍</div>
-          <div className="empty-title">未找到匹配的专家</div>
-          <p>请尝试其他搜索条件</p>
+        <div className="directory-empty" role="status">
+          {experts.length ? (
+            <>
+              未找到匹配的专家
+              <button className="directory-button" aria-label="清空专家筛选" onClick={clearFilters}>清空筛选</button>
+            </>
+          ) : '暂无专家，可同步内置专家。'}
         </div>
       ) : (
-        <div className="experts-grid">
-          {filteredExperts.map((expert) => {
-            const domain = getDomainByCode(expert.domainCode);
+        <div className="directory-grid">
+          {filteredExperts.map(expert => {
+            const checked = selectedExpertIds.has(expert.id);
             return (
-              <div
-                key={expert.id}
-                className={`expert-card ${expert.level}`}
-                onClick={() => {
-                  if (selectMode) {
-                    toggleExpertSelection(expert.id);
-                  } else {
+              <article className="directory-card" key={expert.id}>
+                <button className="directory-file" aria-pressed={selectMode ? checked : undefined}
+                  aria-label={selectMode ? '选择' + expert.name : '查看' + expert.name + '的档案'}
+                  onClick={() => {
+                    if (selectMode) return toggleExpertSelection(expert.id);
                     setSelectedExpert(expert);
                     loadExpertStats(expert);
-                  }
-                }}
-                style={{ position: 'relative' }}
-              >
-                {/* 选择复选框 */}
-                {selectMode && (
-                  <div 
-                    style={{ 
-                      position: 'absolute', 
-                      top: '12px', 
-                      right: '12px',
-                      zIndex: 10
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleExpertSelection(expert.id);
-                    }}
-                  >
-                    <div style={{
-                      width: '24px',
-                      height: '24px',
-                      borderRadius: '4px',
-                      border: '2px solid',
-                      borderColor: selectedExpertIds.has(expert.id) ? '#3b82f6' : '#d1d5db',
-                      background: selectedExpertIds.has(expert.id) ? '#3b82f6' : 'white',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer'
-                    }}>
-                      {selectedExpertIds.has(expert.id) && (
-                        <span style={{ color: 'white', fontSize: '16px' }}>✓</span>
-                      )}
-                    </div>
-                  </div>
-                )}
-                {/* 左侧头像 */}
-                <div
-                  className="expert-avatar"
-                  style={{
-                    background:
-                      expert.level === 'senior'
-                        ? 'linear-gradient(135deg, #f59e0b 0%, #f97316 100%)'
-                        : `linear-gradient(135deg, ${domain.color} 0%, ${domain.color}dd 100%)`,
-                  }}
-                >
-                  {expert.name.charAt(0)}
-                </div>
-
-                {/* 中间内容 */}
-                <div className="expert-content">
-                  <div className="expert-header">
-                    <h3 className="expert-name">{expert.name}</h3>
-                    <span className="expert-title">{expert.profile.title}</span>
-                  </div>
-                  
-                  <div className="expert-tags">
-                    <span className="tag level">{getExpertLevelLabel(expert.level)}</span>
-                    <span className="tag domain">{domain.icon} {expert.domainName}</span>
-                    {expert.angle && (
-                      <span className="tag angle">{getAngleLabel(expert.angle)}</span>
-                    )}
-                  </div>
-
-                  <p className="expert-desc">{expert.profile.personality}</p>
-
-                  <div className="expert-core">
-                    {expert.philosophy.core.slice(0, 3).map((tag, idx) => (
-                      <span key={idx} className="core-tag">{tag}</span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 右侧指标 */}
-                <div className="expert-metrics">
-                  <div className="metric">
-                    <span className="metric-value">{(expert.acceptanceRate * 100).toFixed(0)}%</span>
-                    <span className="metric-label">采纳率</span>
-                  </div>
-                  <div className="metric">
-                    <span className="metric-value">{expert.totalReviews}</span>
-                    <span className="metric-label">评审次数</span>
-                  </div>
-                </div>
-
-                {/* 调试按钮 — 始终可见 */}
+                  }}>
+                  <span className="directory-identity">
+                    <span className={'directory-monogram ' + expert.level}>{expert.name.charAt(0)}</span>
+                    <span><strong>{expert.name}</strong><span>{expert.profile.title}</span></span>
+                  </span>
+                  <span className="directory-specialty">
+                    {getExpertLevelLabel(expert.level)} · {expert.domainName}
+                    {expert.angle && ' · ' + getAngleLabel(expert.angle)}
+                  </span>
+                  <span className="directory-bio">{expert.profile.personality}</span>
+                  <span className="directory-ideas">{expert.philosophy.core.slice(0, 3).join(' · ')}</span>
+                  <span className="directory-metrics">
+                    评审 {expert.totalReviews} 次
+                    <span>采纳率 {expert.totalReviews ? (expert.acceptanceRate * 100).toFixed(0) + '%' : '—'}</span>
+                  </span>
+                  {selectMode && <span className="directory-check">{checked && <Check size={16} />}</span>}
+                </button>
                 {!selectMode && (
-                  <button
-                    className="expert-tune-btn"
-                    title="调试专家"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigate(`/expert-admin/${expert.id}`);
-                    }}
-                  >
-                    ⚙
+                  <button className="directory-tune" title="调试专家" aria-label={'调试' + expert.name}
+                    onClick={() => navigate('/expert-admin/' + expert.id)}>
+                    <SlidersHorizontal size={16} />
                   </button>
                 )}
-              </div>
+              </article>
             );
           })}
         </div>
@@ -589,8 +399,11 @@ export function ExpertLibrary() {
 
       {/* 专家详情弹窗 */}
       {selectedExpert && (
-        <div className="modal-overlay" onClick={() => setSelectedExpert(null)}>
-          <div className="expert-detail-modal" onClick={(e) => e.stopPropagation()}>
+        <dialog ref={profileRef} className="directory-dialog" aria-label={selectedExpert.name + '的档案'}
+          onCancel={() => setSelectedExpert(null)} onClick={e => {
+            if (e.target === e.currentTarget) setSelectedExpert(null);
+          }}>
+          <div className="expert-detail-modal">
             <div className="modal-header">
               <div className="header-avatar">
                 {selectedExpert.name.charAt(0)}
@@ -603,23 +416,23 @@ export function ExpertLibrary() {
                     {getExpertLevelLabel(selectedExpert.level)}
                   </span>
                   {selectedExpert.angle && (
-                    <span className="angle-badge" style={{ background: `${getAngleColor(selectedExpert.angle)}20`, color: getAngleColor(selectedExpert.angle) }}>
+                    <span className="angle-badge">
                       {getAngleLabel(selectedExpert.angle)}
                     </span>
                   )}
                   <span className="domain-badge">
-                    {getDomainByCode(selectedExpert.domainCode).icon} {selectedExpert.domainName}
+                    {selectedExpert.domainName}
                   </span>
                 </div>
               </div>
-              <button className="close-btn" onClick={() => setSelectedExpert(null)}>
-                ×
+              <button className="directory-button" aria-label="关闭" onClick={() => setSelectedExpert(null)}>
+                <X size={16} />
               </button>
             </div>
 
             <div className="modal-body">
               <section className="detail-section">
-                <h4>🎯 人设背景</h4>
+                <h4>人设背景</h4>
                 <p className="background-text">{selectedExpert.profile.background}</p>
                 <p className="personality-text">
                   <strong>性格特点：</strong>
@@ -628,7 +441,7 @@ export function ExpertLibrary() {
               </section>
 
               <section className="detail-section">
-                <h4>💡 核心思想</h4>
+                <h4>核心思想</h4>
                 <div className="philosophy-core">
                   {selectedExpert.philosophy.core.map((item, idx) => (
                     <span key={idx} className="core-tag">
@@ -645,7 +458,7 @@ export function ExpertLibrary() {
 
               {selectedExpert.achievements.length > 0 && (
                 <section className="detail-section">
-                  <h4>🏆 成功实践</h4>
+                  <h4>成功实践</h4>
                   <div className="achievements-list">
                     {selectedExpert.achievements.map((achievement, idx) => (
                       <div key={idx} className="achievement-item">
@@ -663,7 +476,7 @@ export function ExpertLibrary() {
               )}
 
               <section className="detail-section">
-                <h4>📋 评审维度</h4>
+                <h4>评审维度</h4>
                 <div className="review-dimensions">
                   {selectedExpert.reviewDimensions.map((dim, idx) => (
                     <span key={idx} className="dimension-tag">
@@ -678,7 +491,7 @@ export function ExpertLibrary() {
                 <>
                   {cdtProfile.persona?.cognition && (
                     <section className="detail-section cdt-section">
-                      <h4>🧠 认知模型</h4>
+                      <h4>认知模型</h4>
                       <div className="cdt-grid">
                         {cdtProfile.persona.cognition.mentalModel && (
                           <div className="cdt-item">
@@ -711,10 +524,10 @@ export function ExpertLibrary() {
                         <div style={{ marginTop: 12 }}>
                           <span className="cdt-label" style={{ fontWeight: 600 }}>心智模型 ({cdtProfile.persona.cognition.mentalModels.length})</span>
                           {cdtProfile.persona.cognition.mentalModels.map((mm: any, i: number) => (
-                            <div key={i} style={{ borderLeft: '3px solid #7c3aed', paddingLeft: 10, margin: '8px 0' }}>
+                            <div key={i} style={{ borderLeft: '2px solid var(--ui-line)', paddingLeft: 10, margin: '8px 0' }}>
                               <div style={{ fontWeight: 600, fontSize: 13 }}>{mm.name}</div>
-                              <div style={{ fontSize: 12, color: '#666' }}>{mm.summary}</div>
-                              <div style={{ fontSize: 11, color: '#999' }}>适用: {mm.applicationContext} | 失效: {mm.failureCondition}</div>
+                              <div style={{ fontSize: 12, color: 'var(--ui-ink-2)' }}>{mm.summary}</div>
+                              <div style={{ fontSize: 11, color: 'var(--ui-ink-2)' }}>适用: {mm.applicationContext} | 失效: {mm.failureCondition}</div>
                             </div>
                           ))}
                         </div>
@@ -725,10 +538,10 @@ export function ExpertLibrary() {
                         <div style={{ marginTop: 12 }}>
                           <span className="cdt-label" style={{ fontWeight: 600 }}>决策启发式 ({cdtProfile.persona.cognition.heuristics.length})</span>
                           {cdtProfile.persona.cognition.heuristics.map((h: any, i: number) => (
-                            <div key={i} style={{ borderLeft: '3px solid #f59e0b', paddingLeft: 10, margin: '6px 0', fontSize: 12 }}>
+                            <div key={i} style={{ borderLeft: '2px solid var(--ui-line)', paddingLeft: 10, margin: '6px 0', fontSize: 12 }}>
                               <div><strong>When:</strong> {h.trigger}</div>
                               <div><strong>Rule:</strong> {h.rule}</div>
-                              {h.example && <div style={{ color: '#888', fontStyle: 'italic' }}>e.g. {h.example}</div>}
+                              {h.example && <div style={{ color: 'var(--ui-ink-2)', fontStyle: 'italic' }}>e.g. {h.example}</div>}
                             </div>
                           ))}
                         </div>
@@ -739,7 +552,7 @@ export function ExpertLibrary() {
                   {/* Expression DNA */}
                   {cdtProfile.persona?.expressionDNA && (
                     <section className="detail-section cdt-section">
-                      <h4>🗣️ 表达 DNA</h4>
+                      <h4>表达 DNA</h4>
                       <div className="cdt-grid">
                         {[
                           { label: '句式偏好', val: cdtProfile.persona.expressionDNA.sentencePattern },
@@ -759,12 +572,12 @@ export function ExpertLibrary() {
                   {/* Contradictions */}
                   {cdtProfile.persona?.contradictions?.length > 0 && (
                     <section className="detail-section cdt-section">
-                      <h4>⚡ 已知矛盾</h4>
+                      <h4>已知矛盾</h4>
                       {cdtProfile.persona.contradictions.map((c: any, i: number) => (
-                        <div key={i} style={{ borderLeft: '3px solid #ef4444', paddingLeft: 10, margin: '8px 0' }}>
+                        <div key={i} style={{ borderLeft: '2px solid var(--ui-line)', paddingLeft: 10, margin: '8px 0' }}>
                           <div style={{ fontWeight: 600, fontSize: 13 }}>{c.tension}</div>
-                          <div style={{ fontSize: 12, color: '#666' }}>场景: {c.context}</div>
-                          <div style={{ fontSize: 12, color: '#059669' }}>调和: {c.resolution}</div>
+                          <div style={{ fontSize: 12, color: 'var(--ui-ink-2)' }}>场景: {c.context}</div>
+                          <div style={{ fontSize: 12, color: 'var(--ui-ink-2)' }}>调和: {c.resolution}</div>
                         </div>
                       ))}
                     </section>
@@ -772,7 +585,7 @@ export function ExpertLibrary() {
 
                   {cdtProfile.persona?.values && (
                     <section className="detail-section cdt-section">
-                      <h4>⚡ 品味与价值观</h4>
+                      <h4>品味与价值观</h4>
                       {cdtProfile.persona.values.excites?.length > 0 && (
                         <div className="cdt-tag-group">
                           <span className="cdt-tag-label positive">兴奋点</span>
@@ -804,7 +617,7 @@ export function ExpertLibrary() {
 
                   {cdtProfile.method?.analysis_steps?.length > 0 && (
                     <section className="detail-section cdt-section">
-                      <h4>🔬 分析方法论</h4>
+                      <h4>分析方法论</h4>
                       <div className="cdt-frameworks">
                         {cdtProfile.method.frameworks?.map((f: string, i: number) => (
                           <span key={i} className="cdt-framework">{f}</span>
@@ -855,7 +668,7 @@ export function ExpertLibrary() {
 
                   {cdtProfile.emm?.veto_rules?.length > 0 && (
                     <section className="detail-section cdt-section">
-                      <h4>🚫 EMM 门控规则</h4>
+                      <h4>EMM 门控规则</h4>
                       <div className="cdt-factors">
                         {cdtProfile.emm.critical_factors?.map((f: string) => {
                           const weight = cdtProfile.emm.factor_hierarchy?.[f];
@@ -882,7 +695,7 @@ export function ExpertLibrary() {
 
                   {cdtProfile.signature_phrases?.length > 0 && (
                     <section className="detail-section cdt-section">
-                      <h4>💬 标志性表达</h4>
+                      <h4>标志性表达</h4>
                       <div className="cdt-phrases">
                         {cdtProfile.signature_phrases.map((phrase: string, i: number) => (
                           <blockquote key={i} className="cdt-phrase">"{phrase}"</blockquote>
@@ -894,7 +707,7 @@ export function ExpertLibrary() {
               )}
 
               <section className="detail-section stats-section">
-                <h4>📊 统计数据</h4>
+                <h4>统计数据</h4>
                 <div className="stats-grid">
                   <div className="stat-item">
                     <span className="stat-value">{selectedExpert.totalReviews}</span>
@@ -952,7 +765,7 @@ export function ExpertLibrary() {
 
               {selectedExpertHistory.length > 0 && (
                 <section className="detail-section history-section">
-                  <h4>📜 历史评审记录</h4>
+                  <h4>历史评审记录</h4>
                   <div className="review-timeline">
                     {selectedExpertHistory.map((record, idx) => (
                       <div key={record.id} className={`timeline-item ${record.action}`}>
@@ -978,19 +791,19 @@ export function ExpertLibrary() {
             </div>
 
             <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setSelectedExpert(null)}>
+              <button className="directory-button" onClick={() => setSelectedExpert(null)}>
                 关闭
               </button>
               <button
-                className="btn btn-primary"
+                className="directory-button"
                 onClick={() => navigate(`/expert-admin/${selectedExpert.id}`)}
               >
-                ⚙ 调试专家
+                调试专家
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
-    </div>
+    </section>
   );
 }

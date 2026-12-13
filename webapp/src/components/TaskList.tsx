@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTasks } from '../contexts/TasksContext';
 import { STATUS_MAP, type Task, type TaskStatus } from '../types';
 import { ConfirmModal } from './ConfirmModal';
+import { ExportButton } from './ExportButton';
 import './TaskList.css';
 import { PriorityBadge, PriorityFilter, PrioritySortButton } from './PriorityBadge';
 import { sortTasksByPriority, calculatePriority } from '../utils/priority';
@@ -62,11 +63,11 @@ function EditTaskModal({ task, isOpen, onClose, onSave }: EditTaskModalProps) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal modal-md" onClick={(e) => e.stopPropagation()}>
+    <div className="work-overlay" onClick={onClose}>
+      <div className="work-dialog" role="dialog" aria-label="编辑任务" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3>编辑任务</h3>
-          <button className="modal-close" onClick={onClose}>×</button>
+          <button className="modal-close" aria-label="关闭" onClick={onClose}>×</button>
         </div>
         <form onSubmit={handleSubmit}>
           <div className="modal-body">
@@ -139,6 +140,10 @@ export function TaskList({ filter = 'all', showHidden = false }: TaskListProps) 
     if (filter === 'hidden') return task.is_hidden;
     return task.status === filter && !task.is_hidden;
   });
+
+  useEffect(() => {
+    setSelectedTasks(new Set());
+  }, [filter, priorityFilter, showHidden]);
 
   // 优先级筛选
   if (priorityFilter !== 'all') {
@@ -270,6 +275,7 @@ export function TaskList({ filter = 'all', showHidden = false }: TaskListProps) 
       <div className="batch-info">
         <input
           type="checkbox"
+          aria-label="全选当前列表"
           checked={selectedTasks.size === filteredTasks.length && filteredTasks.length > 0}
           onChange={toggleAllSelection}
         />
@@ -304,66 +310,45 @@ export function TaskList({ filter = 'all', showHidden = false }: TaskListProps) 
     </div>
   );
 
-  // 条件渲染
   if (loading && tasks.length === 0) {
-    return <div className="loading">加载中...</div>;
+    return <div className="work-empty" role="status">正在加载任务…</div>;
   }
-
-  if (filteredTasks.length === 0) {
-    if (error && tasks.length === 0) {
-      return (
-        <div className="empty-state task-list-fetch-error">
-          <div className="empty-icon">⚠️</div>
-          <div className="empty-title">无法加载任务列表</div>
-          <p className="task-list-error-detail">{error}</p>
-          <p className="task-list-error-hint">若 API 正在启动或数据库迁移中，请稍后重试。</p>
-          <button type="button" className="btn btn-primary" onClick={() => void fetchTasks()}>
-            重新加载
-          </button>
-        </div>
-      );
-    }
+  if (error && tasks.length === 0) {
     return (
-      <div className="empty-state">
-        <div className="empty-icon">📭</div>
-        <div className="empty-title">暂无任务</div>
-        <p>点击上方按钮创建新任务</p>
+      <div className="work-empty" role="alert">
+        <strong>无法加载任务列表</strong>
+        <p>{error}</p>
+        <button onClick={() => void fetchTasks()}>重新加载</button>
       </div>
     );
   }
 
   return (
-    <>
-      {/* 优先级筛选和排序 */}
-      <div className="task-list-controls">
+    <div className="work-list">
+      <div className="work-tools">
         <PriorityFilter value={priorityFilter} onChange={setPriorityFilter} />
-        <PrioritySortButton
-          onSort={() => setSortByPriority(!sortByPriority)}
-          isActive={sortByPriority}
-        />
-      </div>
-
-      {/* 批量模式切换 */}
-      <div className="batch-mode-toggle">
-        <label className="batch-mode-label">
-          <input
-            type="checkbox"
-            checked={batchMode}
-            onChange={(e) => {
-              setBatchMode(e.target.checked);
-              if (!e.target.checked) {
-                setSelectedTasks(new Set());
-              }
-            }}
-          />
-          <span>批量操作模式</span>
+        <PrioritySortButton onSort={() => setSortByPriority(!sortByPriority)} isActive={sortByPriority} />
+        <label className="work-batch-switch">
+          <input type="checkbox" checked={batchMode} onChange={() => batchMode ? clearSelection() : setBatchMode(true)} />
+          批量操作
         </label>
+        {!showHidden && <ExportButton type="tasks" data={filteredTasks} filename="tasks_export" />}
       </div>
+      {filteredTasks.length === 0 && (
+        <div className="work-empty" role="status">
+          {priorityFilter !== 'all' ? (
+            <>
+              <strong>当前优先级下没有任务</strong>
+              <button onClick={() => setPriorityFilter('all')}>清除优先级筛选</button>
+            </>
+          ) : showHidden ? '暂无隐藏任务' : filter === 'all' ? '暂无任务，点击「新建任务」开始' : '这个阶段暂无任务'}
+        </div>
+      )}
 
       {/* 批量操作工具栏 */}
       {batchMode && <BatchToolbar />}
 
-      <div className="task-list">
+      <div className="work-rows">
         {filteredTasks.map((task) => (
           <TaskCard
             key={task.id}
@@ -457,7 +442,7 @@ export function TaskList({ filter = 'all', showHidden = false }: TaskListProps) 
           processing={batchProcessing}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -489,11 +474,11 @@ function BatchStageModal({
   ];
 
   return (
-    <div className="modal-overlay" onClick={onCancel}>
-      <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+    <div className="work-overlay" onClick={onCancel}>
+      <div className="work-dialog" role="dialog" aria-label="批量修改阶段" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3>批量修改阶段</h3>
-          <button className="modal-close" onClick={onCancel}>×</button>
+          <button className="modal-close" aria-label="关闭" onClick={onCancel}>×</button>
         </div>
         <div className="modal-body">
           <p>将选中的 {count} 个任务修改为以下阶段：</p>
@@ -552,68 +537,48 @@ function TaskCard({
   onUnhide?: () => void;
   onEdit?: () => void;
 }) {
+  const navigate = useNavigate();
   const status = STATUS_MAP[task.status] ?? { className: 'badge-pending', text: task.status };
+  const title = task.topic?.split('\n')[0] || '未命名任务';
+  const progress = Math.min(100, Math.max(0, task.progress));
 
   return (
-    <div
-      className={`task-card ${selected ? 'selected' : ''}`}
-      onClick={onClick}
-      style={{ cursor: 'pointer' }}
-    >
-      <div className="task-header">
+    <article className={selected ? 'work-row is-selected' : 'work-row'} onClick={onClick}>
+      <div className="work-subject">
         {batchMode && (
-          <input
-            type="checkbox"
-            checked={selected}
-            onChange={(e) => {
-              e.stopPropagation();
-              onSelect?.();
-            }}
-            className="task-checkbox"
-          />
+          <input type="checkbox" aria-label={'选择' + title} checked={selected}
+            onClick={e => e.stopPropagation()} onChange={onSelect} />
         )}
-        <h3 className="task-title">{task.topic}</h3>
-        <div className="task-badges">
-          <PriorityBadge task={task} />
-          <span className={`badge ${status.className}`}>{status.text}</span>
+        <div>
+          <h3 title={task.topic}>{title}</h3>
+          <div className="work-meta">
+            <time>{new Date(task.created_at).toLocaleDateString('zh-CN')}</time>
+            <span>{task.target_formats?.join(' / ') || 'markdown'}</span>
+          </div>
         </div>
       </div>
-
-      <div className="task-meta">
-        <span>📄 {task.target_formats?.join(', ') || 'markdown'}</span>
-        <span>📅 {new Date(task.created_at).toLocaleDateString()}</span>
+      <div className="work-stage">
+        <PriorityBadge task={task} />
+        <span className={status.className}>{status.text}</span>
+        {progress > 0 && <span className="work-progress">
+          <progress value={progress} max={100} aria-label="任务进度" />{progress}%
+        </span>}
       </div>
-
-      {task.progress > 0 && (
-        <div className="task-progress">
-          <div className="progress-bar">
-            <div
-              className="progress-fill"
-              style={{ width: `${task.progress}%` }}
-            />
-          </div>
-          <span className="progress-text">{task.progress}%</span>
+      {!batchMode && (
+        <div className="work-actions" onClick={e => e.stopPropagation()}>
+          <button onClick={onClick}>详情</button>
+          {!showHidden && <button onClick={onEdit}>编辑</button>}
+          {task.status === 'reviewing' && (
+            <button onClick={() => navigate('/tasks/' + task.id + '/reviews')}>处理评审</button>
+          )}
+          {showHidden ? <button onClick={onUnhide}>取消隐藏</button> : (
+            <>
+              <button onClick={onHide}>隐藏</button>
+              <button className="work-danger" onClick={onDelete}>删除</button>
+            </>
+          )}
         </div>
       )}
-
-      <div className="task-actions" onClick={(e) => e.stopPropagation()}>
-        <button className="btn btn-sm btn-secondary" onClick={onClick}>查看详情</button>
-        {!showHidden && (
-          <button className="btn btn-sm btn-info" onClick={onEdit}>编辑</button>
-        )}
-        {task.status === 'reviewing' && (
-          <button className="btn btn-sm btn-primary">处理评审</button>
-        )}
-        {!showHidden && (
-          <>
-            <button className="btn btn-sm btn-warning" onClick={onHide}>隐藏</button>
-            <button className="btn btn-sm btn-danger" onClick={onDelete}>删除</button>
-          </>
-        )}
-        {showHidden && (
-          <button className="btn btn-sm btn-primary" onClick={onUnhide}>取消隐藏</button>
-        )}
-      </div>
-    </div>
+    </article>
   );
 }

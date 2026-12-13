@@ -1,3 +1,4 @@
+import { RoomHomeLink } from '../_shared/RoomHeader';
 import { WeeklyReflectionPrompts } from './WeeklyReflectionPrompts';
 import '../_shared/roomHero.css';
 // Balcony 房间 · 个人 主壳
@@ -452,24 +453,7 @@ export function Balcony() {
           zIndex: 5,
         }}
       >
-        <button
-          onClick={() => navigate('/ceo/internal/ceo')}
-          style={{
-            fontFamily: 'var(--mono)',
-            fontSize: 11,
-            letterSpacing: '0.18em',
-            color: 'rgba(232,220,196,0.72)',
-            textTransform: 'uppercase',
-            padding: '6px 14px',
-            border: '1px solid rgba(217,184,142,0.3)',
-            borderRadius: 3,
-            background: 'rgba(217,184,142,0.05)',
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          ← 回到 CEO 主页
-        </button>
+        <RoomHomeLink />
         <FreshnessBadge room="balcony" style={{ marginLeft: 0 }} />
       </div>
 
@@ -501,13 +485,13 @@ export function Balcony() {
             fontFamily: 'var(--serif)',
             fontStyle: 'italic',
             fontWeight: 500,
-            fontSize: 38,
+            fontSize: 'clamp(26px, 5vw, 36px)',
             margin: '14px 0 14px',
             color: '#E8DCC4',
             letterSpacing: '-0.015em',
           }}
         >
-          这一周,你 <em style={{ color: '#D9B88E' }}>走到了</em> 哪里?
+          这一周，你<em style={{ color: '#D9B88E' }}>走到了</em>哪里？
         </h1>
         <p
           style={{
@@ -691,7 +675,7 @@ export function Balcony() {
             {feedback.promoted && (
               <button
                 type="button"
-                onClick={() => navigate('/ceo/planning')}
+                onClick={() => navigate('/ceo/internal/ceo/planning')}
                 style={{
                   border: '1px solid rgba(166,204,154,0.5)',
                   background: 'transparent',

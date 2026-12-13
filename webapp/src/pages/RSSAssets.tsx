@@ -1,50 +1,51 @@
 // RSSAssets.tsx - RSS订阅独立页面 (支持打分和删除)
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  rssSourcesApi, 
-  type RSSSource, 
+import {
+  rssSourcesApi,
+  type RSSSource,
   type RSSItem,
-  type RSSCollectionProgress 
+  type RSSCollectionProgress
 } from '../api/client';
 import { AIQualityBadge, AICategoryTag, AISentimentTag } from '../components/AIQualityBadge';
+import './RSSSources.css';
 import './RSSAssets.css';
 
 export function RSSAssets() {
   const navigate = useNavigate();
-  
+
   // Tab 状态
   const [activeSubTab, setActiveSubTab] = useState<'items' | 'sources'>('items');
-  
+
   // 数据状态
   const [sources, setSources] = useState<RSSSource[]>([]);
   const [items, setItems] = useState<RSSItem[]>([]);
-  const [stats, setStats] = useState({ 
-    totalItems: 0, 
-    todayItems: 0, 
+  const [stats, setStats] = useState({
+    totalItems: 0,
+    todayItems: 0,
     totalSources: 0,
-    activeSources: 0 
+    activeSources: 0
   });
-  
+
   // UI 状态
   const [loading, setLoading] = useState(true);
   const [crawling, setCrawling] = useState(false);
   const [jobStatus, setJobStatus] = useState<'idle' | 'running' | 'completed' | 'failed'>('idle');
   const [progress, setProgress] = useState<RSSCollectionProgress | null>(null);
   const [showProgress, setShowProgress] = useState(false);
-  
+
   // 打分弹窗状态
   const [showScoreModal, setShowScoreModal] = useState(false);
   const [scoringItem, setScoringItem] = useState<RSSItem | null>(null);
   const [scoreValue, setScoreValue] = useState(0.5);
-  
+
   // 分页
   const [pagination, setPagination] = useState({
     limit: 20,
     offset: 0,
     total: 0,
   });
-  
+
   // 排序
   const [sortBy, setSortBy] = useState<'published_at' | 'relevance_score' | 'manual_score' | 'ai_quality_score'>('published_at');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -84,8 +85,8 @@ export function RSSAssets() {
       // 转换数据类型
       const normalizedItems = (itemsRes.items || []).map(item => ({
         ...item,
-        relevance_score: typeof item.relevance_score === 'string' 
-          ? parseFloat(item.relevance_score) 
+        relevance_score: typeof item.relevance_score === 'string'
+          ? parseFloat(item.relevance_score)
           : item.relevance_score,
         manual_score: typeof item.manual_score === 'string'
           ? parseFloat(item.manual_score)
@@ -192,39 +193,16 @@ export function RSSAssets() {
     });
   };
 
-  // 获取源颜色
-  const getSourceColor = (sourceName: string): string => {
-    const colors: Record<string, string> = {
-      'Slashdot': '#006666',
-      'BBC Technology': '#bb1919',
-      'The Verge': '#e2127a',
-      'MIT Technology Review': '#000000',
-      'Ars Technica': '#ff4e00',
-      'Nature News': '#9c27b0',
-      'GitHub Blog': '#24292e',
-    };
-    return colors[sourceName] || '#6366f1';
-  };
-
   // 获取相关度颜色
   const getScoreColor = (score: number) => {
-    if (score >= 0.7) return '#22c55e';
-    if (score >= 0.4) return '#f59e0b';
-    return '#6b7280';
+    if (score >= 0.7) return 'var(--ui-teal)';
+    if (score >= 0.4) return 'var(--ui-accent)';
+    return 'var(--ui-ink-3)';
   };
 
   // 获取有效分数
   const getEffectiveScore = (item: RSSItem) => {
     return item.manual_score ?? item.relevance_score ?? 0;
-  };
-
-  // 获取趋势图标
-  const getTrendIcon = (trend: string) => {
-    switch (trend) {
-      case 'up': return '📈';
-      case 'down': return '📉';
-      default: return '➡️';
-    }
   };
 
   // 计算进度百分比
@@ -237,18 +215,19 @@ export function RSSAssets() {
     <div className="rss-assets-page">
       {/* 页面标题 */}
       <div className="page-header">
-        <h1>📡 RSS 订阅</h1>
+        <h1>RSS 订阅</h1>
         <div className="header-actions">
-          <button 
+          <button
             className="btn btn-primary"
             onClick={handleCrawl}
             disabled={crawling}
           >
-            {crawling ? '⏳ 采集中...' : '🔄 立即采集'}
+            {crawling ? '采集中…' : '立即采集'}
           </button>
-          <button 
+          <button
             className="btn btn-secondary"
-            onClick={() => setShowProgress(!showProgress)}
+            aria-expanded={showProgress}
+            onClick={() => { if (!showProgress) void loadProgress(); setShowProgress(!showProgress); }}
           >
             {showProgress ? '隐藏进度' : '查看进度'}
           </button>
@@ -267,7 +246,7 @@ export function RSSAssets() {
         </div>
         <div className="stat-card">
           <div className="stat-value">{stats.totalSources}</div>
-          <div className="stat-label">RSS源数</div>
+          <div className="stat-label">订阅源</div>
         </div>
         <div className="stat-card">
           <div className="stat-value">{stats.activeSources}</div>
@@ -276,10 +255,11 @@ export function RSSAssets() {
       </div>
 
       {/* 进度面板 */}
+      {showProgress && !progress && <p className="progress-empty" role="status">{crawling ? '正在启动采集…' : '暂无运行中的采集任务'}</p>}
       {showProgress && progress && (
         <div className="progress-section">
           <div className="progress-header">
-            <h3>📊 采集进度</h3>
+            <h3>采集进度</h3>
             <span className={`status-tag ${jobStatus}`}>
               {jobStatus === 'running' ? '采集中' : jobStatus === 'completed' ? '已完成' : jobStatus === 'failed' ? '失败' : '空闲'}
             </span>
@@ -321,13 +301,13 @@ export function RSSAssets() {
           className={`sub-tab-btn ${activeSubTab === 'items' ? 'active' : ''}`}
           onClick={() => setActiveSubTab('items')}
         >
-          📰 文章列表 ({stats.totalItems})
+          文章列表 ({stats.totalItems})
         </button>
         <button
           className={`sub-tab-btn ${activeSubTab === 'sources' ? 'active' : ''}`}
           onClick={() => setActiveSubTab('sources')}
         >
-          📡 源管理 ({sources.length})
+          订阅源 ({sources.length})
         </button>
       </div>
 
@@ -337,8 +317,8 @@ export function RSSAssets() {
           {/* 排序工具栏 */}
           <div className="filter-bar">
             <div className="filter-group">
-              <label>排序:</label>
-              <select
+              <label htmlFor="rss-order-by">排序</label>
+              <select id="rss-order-by"
                 value={sortBy}
                 onChange={(e) => {
                   setSortBy(e.target.value as typeof sortBy);
@@ -352,8 +332,8 @@ export function RSSAssets() {
               </select>
             </div>
             <div className="filter-group">
-              <label>顺序:</label>
-              <select
+              <label htmlFor="rss-direction">顺序</label>
+              <select id="rss-direction"
                 value={sortOrder}
                 onChange={(e) => {
                   setSortOrder(e.target.value as typeof sortOrder);
@@ -367,12 +347,12 @@ export function RSSAssets() {
           </div>
 
           {loading ? (
-            <div className="loading">加载中...</div>
+            <div className="loading">正在加载…</div>
           ) : items.length === 0 ? (
             <div className="empty-state">
-              <div className="empty-icon">📭</div>
-              <div className="empty-title">暂无RSS文章</div>
-              <p>点击"立即采集"按钮获取最新文章</p>
+
+              <div className="empty-title">暂无订阅文章</div>
+              <p>选择「立即采集」获取最新文章。</p>
             </div>
           ) : (
             <>
@@ -383,7 +363,6 @@ export function RSSAssets() {
                       <div className="header-left">
                         <span
                           className="rss-item-source"
-                          style={{ background: getSourceColor(item.source_name) }}
                         >
                           {item.source_name}
                         </span>
@@ -397,21 +376,21 @@ export function RSSAssets() {
                             <AISentimentTag sentiment={item.ai_sentiment} />
                           </>
                         ) : (
-                          <span className="ai-pending-badge">🤖 待分析</span>
+                          <span className="ai-pending-badge">待分析</span>
                         )}
                         <button
                           className="btn btn-sm btn-secondary"
                           onClick={() => openScoreModal(item)}
                           title="打分"
                         >
-                          ⭐ 打分
+                          打分
                         </button>
                         <button
                           className="btn btn-sm btn-danger"
                           onClick={() => handleDelete(item.id)}
                           title="删除"
                         >
-                          🗑️ 删除
+                          删除
                         </button>
                       </div>
                     </div>
@@ -421,7 +400,7 @@ export function RSSAssets() {
                       </a>
                     </h3>
                     <p className="rss-item-summary">{item.summary}</p>
-                    
+
                     <div className="rss-item-footer">
                       <div className="rss-item-tags">
                         {item.tags?.slice(0, 5).map((tag, idx) => (
@@ -434,8 +413,8 @@ export function RSSAssets() {
                           style={{ color: getScoreColor(getEffectiveScore(item)) }}
                           title={item.manual_score !== undefined ? '人工评分' : '自动评分'}
                         >
-                          {item.manual_score !== undefined ? '👤 ' : '🤖 '}
-                          相关度: {(getEffectiveScore(item) * 100).toFixed(0)}%
+                          {item.manual_score !== undefined ? '人工' : '自动'}
+                          相关度 {(getEffectiveScore(item) * 100).toFixed(0)}%
                         </span>
                       </div>
                     </div>
@@ -470,9 +449,9 @@ export function RSSAssets() {
         <div className="sources-section">
           {sources.length === 0 ? (
             <div className="empty-state">
-              <div className="empty-icon">📡</div>
-              <div className="empty-title">暂无RSS源</div>
-              <p>请前往 RSS源管理 页面添加源</p>
+
+              <div className="empty-title">暂无订阅源</div>
+              <p>可在采集管理中查看订阅源和采集进度。</p>
               <button className="btn btn-primary" onClick={() => navigate('/rss-sources')}>
                 前往管理 →
               </button>
@@ -493,12 +472,12 @@ export function RSSAssets() {
                   </div>
                   <span className="category-tag">{source.category || '其他'}</span>
                   <span className={`status-badge ${source.isActive ? 'active' : 'inactive'}`}>
-                    {source.isActive ? '● 启用' : '○ 停用'}
+                    {source.isActive ? '启用' : '停用'}
                   </span>
                   <span className="last-crawl">
-                    {source.lastCrawledAt 
+                    {source.lastCrawledAt
                       ? formatDate(source.lastCrawledAt)
-                      : '从未'}
+                      : '尚未采集'}
                   </span>
                 </div>
               ))}
@@ -514,9 +493,9 @@ export function RSSAssets() {
             <h3>为文章打分</h3>
             <p className="modal-item-title">{scoringItem.title}</p>
             <div className="score-input">
-              <label>评分 (0-100):</label>
+              <label htmlFor="rss-rating">评分</label>
               <input
-                type="range"
+                id="rss-rating" type="range"
                 min="0"
                 max="100"
                 value={Math.round(scoreValue * 100)}

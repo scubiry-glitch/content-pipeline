@@ -1,3 +1,5 @@
+import { Bell, Inbox } from 'lucide-react';
+import { NotificationIcon } from './NotificationIcon';
 import { useState } from 'react';
 import { useNotifications } from '../contexts/NotificationContext';
 import './NotificationBell.css';
@@ -5,15 +7,6 @@ import './NotificationBell.css';
 export function NotificationBell() {
   const { notifications, unreadCount, markAsRead, markAllAsRead, deleteNotification } = useNotifications();
   const [showPanel, setShowPanel] = useState(false);
-
-  const getIcon = (type: string) => {
-    switch (type) {
-      case 'success': return '✅';
-      case 'warning': return '⚠️';
-      case 'error': return '❌';
-      default: return 'ℹ️';
-    }
-  };
 
   const formatTime = (date: Date) => {
     const now = new Date();
@@ -30,13 +23,18 @@ export function NotificationBell() {
   };
 
   return (
-    <div className="notification-bell-wrapper">
+    <div className="notification-bell-wrapper" onKeyDown={e => {
+      if (e.key === 'Escape') {
+        setShowPanel(false);
+        e.currentTarget.querySelector('button')?.focus();
+      }
+    }}>
       <button
         className="notification-bell"
         onClick={() => setShowPanel(!showPanel)}
-        title="通知"
+        title="通知" aria-label="通知" aria-expanded={showPanel}
       >
-        🔔
+        <Bell size={18} />
         {unreadCount > 0 && (
           <span className="notification-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
         )}
@@ -58,7 +56,7 @@ export function NotificationBell() {
             <div className="notification-list">
               {notifications.length === 0 ? (
                 <div className="notification-empty">
-                  <span>📭</span>
+                  <Inbox size={26} />
                   <p>暂无通知</p>
                 </div>
               ) : (
@@ -66,28 +64,20 @@ export function NotificationBell() {
                   <div
                     key={n.id}
                     className={`notification-item ${n.read ? 'read' : 'unread'}`}
-                    onClick={() => {
-                      markAsRead(n.id);
-                      if (n.link) {
-                        window.location.href = n.link;
-                      }
-                    }}
                   >
-                    <span className="notification-icon">{getIcon(n.type)}</span>
-                    <div className="notification-content">
-                      <div className="notification-title">{n.title}</div>
-                      <div className="notification-message">{n.message}</div>
-                      <div className="notification-time">{formatTime(n.timestamp)}</div>
-                    </div>
-                    <button
-                      className="notification-delete"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        deleteNotification(n.id);
-                      }}
-                    >
-                      ×
+                    <button type="button" className="notification-open" onClick={() => {
+                      markAsRead(n.id);
+                      if (n.link) window.location.href = n.link;
+                    }}>
+                      <NotificationIcon type={n.type} />
+                      <span className="notification-content">
+                        <span className="notification-title">{n.title}</span>
+                        <span className="notification-message">{n.message}</span>
+                        <span className="notification-time">{formatTime(n.timestamp)}</span>
+                      </span>
                     </button>
+                    <button type="button" className="notification-delete" aria-label="删除通知"
+                      onClick={() => deleteNotification(n.id)}>×</button>
                   </div>
                 ))
               )}

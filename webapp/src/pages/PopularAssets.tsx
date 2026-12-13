@@ -2,13 +2,13 @@
 // v3.0.2: 热门素材Top10页面
 
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { assetUsageService } from '../services/assetUsageService';
 import type { PopularAsset } from '../api/client';
+import './RSSSources.css';
 import './PopularAssets.css';
 
 export function PopularAssets() {
-  const navigate = useNavigate();
   const [popularAssets, setPopularAssets] = useState<PopularAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,20 +30,20 @@ export function PopularAssets() {
     }
   };
 
-  const getAssetTypeIcon = (type?: string) => {
+  const getAssetTypeLabel = (type?: string) => {
     switch (type) {
-      case 'report': return '📄';
-      case 'data': return '📊';
-      case 'quote': return '💬';
-      case 'news': return '📰';
-      default: return '📎';
+      case 'report': return '报告';
+      case 'data': return '数据';
+      case 'quote': return '引文';
+      case 'news': return '新闻';
+      default: return '素材';
     }
   };
 
   if (loading) {
     return (
       <div className="popular-assets loading">
-        <div className="loading-spinner">⏳ 加载热门素材...</div>
+        <div className="loading-spinner">正在读取热门素材…</div>
       </div>
     );
   }
@@ -51,7 +51,7 @@ export function PopularAssets() {
   if (error) {
     return (
       <div className="popular-assets error">
-        <div className="error-message">⚠️ {error}</div>
+        <div className="error-message">{error}</div>
         <button className="btn btn-primary" onClick={loadPopularAssets}>
           重试
         </button>
@@ -62,36 +62,30 @@ export function PopularAssets() {
   return (
     <div className="popular-assets">
       <div className="page-header">
-        <h1>🔥 热门素材Top10</h1>
-        <p className="subtitle">按引用次数排序，发现最有价值的素材</p>
+        <h1>热门素材</h1>
+        <p className="subtitle">按引用次数展示前 10 项</p>
       </div>
 
       {popularAssets.length === 0 ? (
         <div className="empty-state">
-          <div className="empty-icon">📭</div>
+
           <div className="empty-title">暂无热门素材</div>
-          <p>还没有素材被引用，快去使用素材吧！</p>
+          <p>引用素材后，这里会显示使用排行。</p>
         </div>
       ) : (
         <div className="popular-list">
           {popularAssets.map((item, index) => (
-            <div
+            <Link
               key={item.asset.id}
               className={`popular-item rank-${index + 1}`}
-              onClick={() => navigate(`/assets/${item.asset.id}`)}
+              to={`/assets/${item.asset.id}`}
             >
               <div className="rank-badge">
-                {index < 3 ? (
-                  <span className={`medal rank-${index + 1}`}>
-                    {index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉'}
-                  </span>
-                ) : (
-                  <span className="rank-number">{index + 1}</span>
-                )}
+                <span className="rank-number">{index + 1}</span>
               </div>
 
               <div className="asset-icon">
-               <span className="item-type">{getAssetTypeIcon(item.asset.asset_type)}</span>
+               <span className="item-type">{getAssetTypeLabel(item.asset.asset_type)}</span>
               </div>
 
               <div className="asset-info">
@@ -125,18 +119,7 @@ export function PopularAssets() {
                 </div>
               </div>
 
-              <div className="asset-actions">
-                <button
-                  className="btn btn-sm btn-primary"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate(`/assets/${item.asset.id}`);
-                  }}
-                >
-                  查看
-                </button>
-              </div>
-            </div>
+            </Link>
           ))}
         </div>
       )}

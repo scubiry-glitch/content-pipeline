@@ -145,3 +145,28 @@ it('窄屏（≤860px）走抽屉：不渲染桌面折叠开关，侧栏不折�
   expect(buttonByLabel(root, '打开导航')).toBeTruthy();
   expect(aside(root).props['data-collapsed']).toBe('false');
 });
+
+it('窄屏搜索按需展开，取消后恢复当前网址中的查询词', async () => {
+  narrow = true;
+  const root = await render();
+  const open = buttonByLabel(root, '打开知识库搜索')!;
+  expect(open.props['aria-expanded']).toBe(false);
+  await act(async () => open.props.onClick());
+  const input = () => root.root.findByProps({ 'aria-label': '全局搜索知识故事线' });
+  expect(open.props['aria-expanded']).toBe(true);
+  await act(async () => input().props.onChange({ target: { value: '临时关键词' } }));
+  await act(async () => buttonByLabel(root, '取消搜索')!.props.onClick());
+  expect(open.props['aria-expanded']).toBe(false);
+  expect(input().props.value).toBe('');
+  root.unmount();
+});
+
+it('窄屏点导航中的知识库标志也会关闭抽屉', async () => {
+  narrow = true;
+  const root = await render();
+  await act(async () => buttonByLabel(root, '打开导航')!.props.onClick());
+  expect(aside(root).props['aria-hidden']).toBeUndefined();
+  await act(async () => root.root.findByProps({ className: 'kb-brand' }).props.onClick());
+  expect(aside(root).props['aria-hidden']).toBe(true);
+  root.unmount();
+});

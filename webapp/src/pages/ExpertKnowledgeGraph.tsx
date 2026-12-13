@@ -350,7 +350,7 @@ export function ExpertKnowledgeGraph() {
     <div className="expert-knowledge-graph-page">
       {/* 页面头部 */}
       <div className="page-header">
-        <h1>🧠 专家知识图谱</h1>
+        <h1>专家知识图谱</h1>
         <p className="subtitle">可视化展示专家知识体系与概念关联</p>
       </div>
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder, GitBranch, Layers, Menu, Users, PanelLeft, Plus, Settings2, X } from 'lucide-react';
 import { axisPeopleLink } from '../../shared/appLinks';
@@ -22,8 +22,11 @@ export function MeetingShell() {
 function MeetingLayout() {
   const { pathname, search } = useLocation();
   const { effectiveScopeId } = useMeetingScope();
-  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches);
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 860px)').matches);
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dismiss = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLElement>(null);
   const [compact, setCompact] = useState(false);
   const [admin, setAdmin] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -43,7 +46,7 @@ function MeetingLayout() {
   const title = activeChild?.label ?? section;
 
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 767px)');
+    const mq = window.matchMedia('(max-width: 860px)');
     const update = () => { setNarrow(mq.matches); setOpen(false); };
     mq.addEventListener('change', update);
     return () => mq.removeEventListener('change', update);
@@ -55,9 +58,17 @@ function MeetingLayout() {
   }, [pathname, search, managed, section]);
   useEffect(() => {
     if (!open) return;
+    const content = main.current;
+    const opener = trigger.current;
+    if (content) content.inert = true;
+    dismiss.current?.focus();
     const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('keydown', close);
+      if (content) content.inert = false;
+      opener?.focus();
+    };
   }, [open]);
 
   const children = (items: typeof meetingAdmin) => <div className="mn-subnav">
@@ -67,14 +78,15 @@ function MeetingLayout() {
   </div>;
 
   return <div className="meeting-proto mn-layout" data-compact={collapsed}>
-    {narrow && open && <button type="button" className="mn-scrim" aria-label="关闭导航" onClick={() => setOpen(false)} />}
-    {(!narrow || open) && <aside className="mn-rail" id="meeting-navigation">
+    {narrow && open && <button type="button" className="mn-scrim" aria-label="关闭导航" tabIndex={-1} onClick={() => setOpen(false)} />}
+    {(!narrow || open) && <aside className="mn-rail" id="meeting-navigation"
+      role={narrow ? 'dialog' : undefined} aria-modal={narrow || undefined} aria-label="会议导航">
       <div className="mn-brand">
-        <Link to="/" title="返回中枢大堂"><span>会</span>{!collapsed && '会议'}</Link>
-        {narrow && <button aria-label="收起导航" onClick={() => setOpen(false)}><X size={18} /></button>}
+        <Link to="/" title="返回中枢大堂" aria-label="返回中枢大堂"><span>会</span>{!collapsed && '会议'}</Link>
+        {narrow && <button ref={dismiss} aria-label="收起导航" onClick={() => setOpen(false)}><X size={18} /></button>}
       </div>
       {!collapsed && <WorkspacePill tone="light" size="xs" />}
-      <Link to="/meeting/new" title="新建会议" className="mn-create" onClick={() => setOpen(false)}><Plus size={17} />{!collapsed && '新建会议'}</Link>
+      <Link to="/meeting/new" title="新建会议" aria-label="新建会议" className="mn-create" onClick={() => setOpen(false)}><Plus size={17} />{!collapsed && '新建会议'}</Link>
       <nav aria-label="会议导航">
         {meetingNav.map((item) => {
           const Icon = icons[item.id];
@@ -83,7 +95,7 @@ function MeetingLayout() {
           const show = expanded === item.label && !collapsed;
           return <div key={item.id} data-entry={item.id}>
             <div className="mn-nav-row">
-            <Link to={meetingDestination(item.to, effectiveScopeId)} className="mn-nav-item" title={item.label}
+            <Link to={meetingDestination(item.to, effectiveScopeId)} className="mn-nav-item" title={item.label} aria-label={item.label}
               aria-current={active ? 'page' : undefined} onClick={() => { setExpanded(item.label); setOpen(false); }}>
               <Icon size={17} />{!collapsed && item.label}
             </Link>
@@ -93,7 +105,7 @@ function MeetingLayout() {
             {show && submenu && children(submenu)}
           </div>;
         })}
-        <button className="mn-nav-item mn-admin" aria-expanded={admin && !collapsed} title="管理" onClick={() => {
+        <button className="mn-nav-item mn-admin" aria-expanded={admin && !collapsed} title="管理" aria-label="管理" onClick={() => {
           if (collapsed) setCompact(false);
           setAdmin(collapsed || !admin);
         }}>
@@ -102,15 +114,15 @@ function MeetingLayout() {
         {admin && !collapsed && children(meetingAdmin)}
       </nav>
       <div className="mn-rail-foot">
-        <Link className="mn-nav-item" to="/kb" title="知识库">{!collapsed && '知识库'}<ArrowUpRight size={16}/></Link>
-        {!narrow && <button className="mn-nav-item" title={compact ? '展开导航' : '收起导航'} onClick={() => setCompact(!compact)}>
+        <Link className="mn-nav-item" to="/kb" title="知识库" aria-label="知识库">{!collapsed && '知识库'}<ArrowUpRight size={16}/></Link>
+        {!narrow && <button className="mn-nav-item" aria-label={compact ? '展开导航' : '收起导航'} title={compact ? '展开导航' : '收起导航'} onClick={() => setCompact(!compact)}>
           <PanelLeft size={16}/>{!compact && '收起导航'}
         </button>}
       </div>
     </aside>}
-    <main className={dossier ? 'mn-main mn-person-main' : 'mn-main'}>
+    <main ref={main} className={dossier ? 'mn-main mn-person-main' : 'mn-main'}>
       {(narrow || (!axis && pathname !== '/meeting/library')) && <header className="mn-toolbar">
-        {narrow && <button title="打开导航" aria-controls="meeting-navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={19} /></button>}
+        {narrow && <button ref={trigger} aria-label="打开导航" title="打开导航" aria-controls="meeting-navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={19} /></button>}
         {dossier ? <nav className="mn-person-trail" aria-label="档案导航">
           <Link to={axisPeopleLink('commitments', params.get('scopeId'))} aria-label="返回人物轴">人物轴</Link>
           <ChevronRight size={14} aria-hidden />

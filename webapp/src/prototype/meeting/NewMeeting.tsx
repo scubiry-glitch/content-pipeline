@@ -316,7 +316,7 @@ function FlowUpload({ onNext, onUploaded, onScopesSelected, onRunQueued }: {
         <h1>选择会议资料</h1>
         <p>上传录音、文字稿或笔记，生成会议纪要。已有分析结果可直接导入。</p>
       </header>
-      <div className="mn-source" role="group" aria-label="资料来源">
+      <div className="mn-segments mn-source" role="group" aria-label="资料来源">
         {([['files', '上传文件'], ['folder', '绑定目录'], ['recent', '从历史中选'], ['json', 'JSON 导入']] as const)
           .map(([id, label]) => (
             <button key={id} disabled={uploading || bindingFolder || jsonImporting} aria-pressed={mode === id}

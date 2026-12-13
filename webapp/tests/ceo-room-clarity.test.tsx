@@ -6,26 +6,66 @@ import { MeetingEvidence, RoomAgendaAction } from '../src/apps/ceo/rooms/_shared
 import { formatMeetingChip } from '../src/apps/ceo/rooms/_shared/meetingTitle';
 import { CommitmentTriagePanel } from '../src/apps/ceo/planning/CommitmentTriagePanel';
 import { ceoPlanningApi } from '../src/apps/ceo/planning/planningApi';
-import { priorityRoom, prismPoints, type RoomPulseItem, type RoomsPulse } from '../src/apps/ceo/shared/roomPulse';
+import { priorityRoom, prismPoints, roomStatus } from '../src/apps/ceo/shared/roomPulse';
+import { getRoomsPulse } from '../../api/src/modules/ceo/rooms/pulse';
 
-const tower: RoomPulseItem = {
-  room: 'tower', rowId: 'audit1', featureName: '执行诊断', headline: '截止日需要确认', topQuestion: '谁来确认？',
-  generatedAt: '2026-12-08', prismScore: 0, highSeverityCount: 1, findingCount: 3,
-};
-const pulse: RoomsPulse = { rooms: { tower }, savedSourceKeys: [], doneSourceKeys: [], prismComputedAt: null, plannedCount: 0 };
+// 用真实 pulse 生成推荐结果和稳定议程键，只模拟底层查询，不在前端测试里重写排序。
+function pulseFixture(doneKeys: string[] = [], towerId = 'audit1') {
+  const now = new Date('2026-12-08T08:00:00Z');
+  const report = (id: string) => ({
+    id, generated_at: now,
+    payload: {
+      headline: '截止日需要确认', questions: [{ q: '谁来确认？' }],
+      findings: [
+        { kind: 'overdue', severity: 'high', evidence: [{ meetingId: 'meeting1' }] },
+        { kind: 'delayed', severity: 'medium' },
+        { kind: 'stalled', severity: 'medium' },
+      ],
+    },
+  });
+  return getRoomsPulse({
+    async query(sql) {
+      if (sql.includes('FROM ceo_prisms')) return { rows: [{ coord: 0, board_score: 0.13, alignment: null }] };
+      if (sql.includes('FROM ceo_tower_delay_shapes')) return { rows: [report(towerId)] };
+      if (sql.includes('FROM ceo_boardroom_consistency')) return { rows: [report('previous')] };
+      if (sql.includes('FROM ceo_say_do_audits')) return { rows: [report('compass1')] };
+      if (sql.includes('FROM ceo_planning_items')) {
+        return { rows: doneKeys.map(source_key => ({ source_key, state: 'done', wk: '2026-12-07' })) };
+      }
+      return { rows: [] };
+    },
+  }, 'workspace1', { now });
+}
+
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-it('首页保留零分，排除无分与已经收口的诊断', () => {
-  const board = { ...tower, room: 'boardroom' as const, rowId: 'previous', prismScore: 0.13 };
-  const rooms = { tower, boardroom: board, compass: { ...tower, room: 'compass' as const, prismScore: null } };
-  expect(prismPoints(null)).toBeNull();
+it('首页保留零分，无分排后，已收口的诊断不再推荐', async () => {
+  const pulse = await pulseFixture();
+  const { tower, compass } = pulse.rooms;
+  expect(prismPoints(tower.prismScore)).toBe(0);
+  expect(prismPoints(compass.prismScore)).toBeNull();
   expect(prismPoints(0.279)).toBe(28);
-  expect(priorityRoom({ ...pulse, rooms })).toBe(tower);
-  expect(priorityRoom({ ...pulse, rooms, doneSourceKeys: ['manual:audit1'] })).toBe(board);
-  expect(priorityRoom({ ...pulse, rooms: {} })).toBeUndefined();
+  expect(priorityRoom(pulse)).toBe(tower);
+  expect(priorityRoom({ ...pulse, priorityRoom: null })).toBeUndefined();
+
+  const legacy = await pulseFixture(['manual:audit1']);
+  expect(roomStatus(legacy.rooms.tower, legacy).label).toBe('已办结');
+  expect(priorityRoom(legacy)).toBe(legacy.rooms.boardroom);
+
+  // 同一批发现重算后结果行会变，规划台稳定键仍能识别之前的办结记录。
+  const closed = await pulseFixture([tower.agendaKey!], 'audit2');
+  expect(closed.rooms.tower.agendaKey).toBe(tower.agendaKey);
+  expect(roomStatus(closed.rooms.tower, closed).label).toBe('已办结');
+  expect(priorityRoom(closed)).toBe(closed.rooms.boardroom);
+  const allDone = await pulseFixture([tower.agendaKey!, pulse.rooms.boardroom.agendaKey!, compass.agendaKey!]);
+  expect(priorityRoom(allDone)).toBeUndefined();
+  expect(priorityRoom({ ...pulse, rooms: {}, priorityRoom: null })).toBeUndefined();
 });
 
 it('房间内按当前报告入议程，失败可重试，保存后禁止重复提交', async () => {
+  const pulse = await pulseFixture();
+  const { tower } = pulse.rooms;
+  expect(tower.agendaKey).toMatch(/^manual:fk\.tower\.[0-9a-f]{16}$/);
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(pulse))));
   const save = vi.spyOn(ceoPlanningApi, 'saveItem').mockRejectedValueOnce(new Error()).mockResolvedValue(undefined);
   let root!: ReturnType<typeof create>;
@@ -34,11 +74,15 @@ it('房间内按当前报告入议程，失败可重试，保存后禁止重复�
   expect(root.root.findAllByType('button')).toHaveLength(0);
   await act(async () => { root.update(render(tower.generatedAt!)); });
   await act(async () => { await root.root.findByType('button').props.onClick(); });
+  expect(save).toHaveBeenCalledTimes(1);
   expect(root.root.findByProps({ role: 'alert' }).children.join('')).toContain('重试');
+  expect(root.root.findByType('button').props.disabled).toBe(false);
   await act(async () => { await root.root.findByType('button').props.onClick(); });
-  expect(save).toHaveBeenCalledWith('manual:audit1', {
-    state: 'planned', title: '【协调·执行诊断】截止日需要确认', nextStep: '谁来确认？',
-  });
+  expect(save).toHaveBeenCalledTimes(2);
+  const planned = { state: 'planned', title: '【协调·拖延的形状】截止日需要确认', nextStep: '谁来确认？' };
+  expect(save).toHaveBeenNthCalledWith(1, tower.agendaKey, planned);
+  expect(save).toHaveBeenNthCalledWith(2, tower.agendaKey, planned);
+  expect(root.root.findAllByProps({ role: 'alert' })).toHaveLength(0);
   expect(root.root.findByType('button').props.disabled).toBe(true);
   act(() => root.unmount());
 });

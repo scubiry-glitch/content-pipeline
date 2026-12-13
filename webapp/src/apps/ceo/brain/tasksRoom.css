@@ -1,0 +1,18 @@
+.ceo-tasks { font-size: 14px; color: var(--int-ink-3); font-variant-numeric: tabular-nums; }
+.ceo-tasks strong { color: var(--int-ink); }
+.ceo-tasks-overview, .ceo-tasks-overview > div, .ceo-tasks-filters, .ceo-tasks li { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; }
+.ceo-tasks-overview { justify-content: space-between; background: var(--int-paper-2); padding: 16px; border-radius: var(--ui-panel-radius); }
+.ceo-tasks-filters { gap: 6px; margin-block: 14px; }
+.ceo-tasks-filters button { border: 1px solid var(--int-line); min-height: var(--ui-control); border-radius: var(--ui-radius); background: transparent; color: inherit; cursor: pointer; font: inherit; padding-inline: 12px; }
+.ceo-tasks-filters button[aria-pressed=true], .ceo-tasks-filters button:hover { color: var(--int-accent); background: var(--ceo-highlight); }
+.ceo-tasks ul { list-style: none; margin: 0; padding: 0; }
+.ceo-tasks li { padding-block: 14px; border-top: 1px solid var(--int-line); overflow-wrap: anywhere; }
+.ceo-tasks [data-state] { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.ceo-tasks [data-state=failed], .ceo-tasks [role=alert] { color: #ffb89a; }
+.ceo-tasks [data-state=running] { color: var(--int-accent); }
+.ceo-tasks [data-state=succeeded] { color: #a6cc9a; }
+.ceo-tasks progress { width: 64px; accent-color: var(--int-accent); }
+@media (max-width: 600px) {
+  .ceo-tasks li small { order: 1; flex-basis: 100%; }
+  .ceo-tasks-overview > div { gap: 6px 10px; font-size: 13px; }
+}

@@ -1,30 +1,25 @@
-/* CEO 应用原型色板 + 字体栈
-   来源: 07-archive/会议纪要 (20260501)/world-shell.jsx
-   作用域: .ceo-proto（所有原型页面外层根加这个类） */
-
 .ceo-proto {
-  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
-  --serif: "Source Serif 4", "Noto Serif SC", "Songti SC", SimSun, Georgia, serif;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --sans: var(--ui-sans, system-ui, sans-serif);
+  --serif: var(--ui-serif, Georgia, "Songti SC", serif);
+  --mono: var(--ui-mono, ui-monospace, monospace);
 
-  /* 外部世界 - 亮色 */
-  --ext-paper: #FAF7F0;
-  --ext-paper-2: #F0E9DC;
-  --ext-ink: #1F1B16;
-  --ext-ink-2: #5A5146;
-  --ext-ink-3: #7A6E5E;
-  --ext-ink-4: #8A7C6A;
-  --ext-line: rgba(0,0,0,0.08);
-  --ext-line-2: rgba(0,0,0,0.06);
-  --ext-accent: #D64545;
+  --ext-paper: var(--ui-paper, #faf9f6);
+  --ext-paper-2: var(--ui-muted, #f3f1eb);
+  --ext-ink: var(--ui-ink, #242520);
+  --ext-ink-2: var(--ui-ink-2, #52554e);
+  --ext-ink-3: var(--ui-ink-3, #696d65);
+  --ext-ink-4: var(--ext-ink-3);
+  --ext-line: var(--ui-line, #dedbd4);
+  --ext-line-2: var(--ui-line-soft, #ebe8e1);
+  --ext-accent: var(--ui-accent, #9d482d);
 
   /* 内部世界 - 暗色 */
   --int-paper: #0F0E15;
-  --int-paper-2: #1A1420;
+  --int-paper-2: #19181F;
   --int-ink: #F3ECDD;
   --int-ink-2: #E8E3D8;
-  --int-ink-3: rgba(232,227,216,0.55);
-  --int-ink-4: rgba(232,227,216,0.4);
+  --int-ink-3: rgba(232,227,216,0.74);
+  --int-ink-4: rgba(232,227,216,0.62);
   --int-line: rgba(217,184,142,0.15);
   --int-line-2: rgba(217,184,142,0.1);
   --int-accent: #D9B88E;
@@ -50,6 +45,7 @@
 .ceo-proto h2,
 .ceo-proto h3,
 .ceo-proto h4 {
+  color: inherit;
   margin: 0;
   font-family: var(--serif);
   font-weight: 500;
@@ -67,3 +63,80 @@
 
 /* 微信等内置浏览器会按系统字号放大文字，锁定以保证布局可控 */
 .ceo-proto { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+.ceo-world {
+  --ceo-dim: var(--ext-ink-2);
+  --ceo-edge: var(--ext-line);
+  --ceo-accent: var(--ext-accent);
+  --ceo-wash: var(--ext-paper-2);
+  --ceo-highlight: var(--ui-surface, #fffefa);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.ceo-world.ceo-proto-internal {
+  --ceo-dim: var(--int-ink-3);
+  --ceo-edge: var(--int-line);
+  --ceo-accent: var(--int-accent);
+  --ceo-wash: var(--int-paper-2);
+  --ceo-highlight: #37302e;
+}
+.ceo-world-content { flex: 1; min-height: 0; overflow: auto; }
+.ceo-world :where(a,button,summary,input,select,textarea):focus-visible {
+  outline: 2px solid var(--ceo-accent);
+  outline-offset: 2px;
+}
+.ceo-bar {
+  position: relative;
+  z-index: 5;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 0 clamp(16px, 2vw, 32px);
+  padding-inline: var(--ui-gutter, 24px);
+  min-height: var(--ui-bar-height, 56px);
+  border-bottom: 1px solid var(--ceo-edge);
+}
+.ceo-bar > .ceo-brand, .ceo-bar > nav a {
+  display: inline-flex;
+  gap: 7px;
+  justify-content: center;
+  align-items: center;
+  white-space: nowrap;
+  text-decoration: none;
+  color: inherit;
+  transition: color var(--ui-fast, 150ms) ease, background var(--ui-fast, 150ms) ease;
+}
+.ceo-bar > .ceo-brand { font-size: 15px; font-weight: 600; min-height: 44px; }
+.ceo-brand svg { color: var(--ceo-accent); }
+.ceo-bar > nav { display: flex; align-items: stretch; color: var(--ceo-dim); }
+.ceo-bar > nav a:hover, .ceo-bar > nav a[aria-current] { color: var(--ceo-accent); }
+.ceo-tabs { align-self: stretch; gap: clamp(18px, 2vw, 30px); font-size: 14px; }
+.ceo-tabs a { position: relative; min-height: 44px; }
+.ceo-tabs a[aria-current]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: currentColor; }
+.ceo-worlds { background: var(--ceo-wash); padding: 3px; border-radius: 10px; font-size: 13px; }
+.ceo-worlds a { padding: 0 10px; min-height: calc(var(--ui-control, 36px) - 6px); border-radius: 7px; }
+.ceo-worlds a[aria-current] { background: var(--ceo-highlight); box-shadow: 0 1px 3px #0001; }
+.ceo-current-workspace { display: flex; justify-content: flex-end; min-width: 0; }
+.ceo-current-workspace > div, .ceo-current-workspace > div > button { min-width: 0; max-width: 100%; }
+@media (max-width: 960px) {
+  .ceo-bar { grid-template-columns: 1fr auto auto; grid-template-rows: var(--ui-bar-height, 56px) auto; }
+  .ceo-tabs { grid-area: 2 / 1 / auto / -1; }
+  .ceo-bar > .ceo-brand { justify-self: start; }
+}
+@media (max-width: 600px) {
+  .ceo-bar { grid-template-columns: auto max-content minmax(0, 1fr); column-gap: 10px; }
+  .ceo-brand span, .ceo-worlds a span span { display: none; }
+  .ceo-bar > .ceo-brand { min-width: 36px; }
+  .ceo-bar > nav a { gap: 5px; }
+  .ceo-tabs { justify-content: space-around; gap: 6px; font-size: 13px; }
+  .ceo-worlds a { padding-inline: 8px; }
+}
+@media (max-width: 360px) {
+  .ceo-tabs svg { display: none; }
+  .ceo-worlds a { padding-inline: 6px; }
+}

@@ -1,10 +1,10 @@
+import { RoomHeader } from '../_shared/RoomHeader';
 import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 // War Room 房间 · 团队战情 主壳
 // 4 block (深红主题) - formation / sandbox / conflict thermo / formation analysis tabs
 // 来源: 07-archive/会议纪要 (20260501)/war-room.html
 
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { FormationMap } from './FormationMap';
 import { SandboxList } from './SandboxList';
 import { ConflictThermo } from './ConflictThermo';
@@ -12,7 +12,6 @@ import { FormationAnalysis } from './FormationAnalysis';
 import { Premortem } from './Premortem';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { FreshnessBadge } from '../_shared/DataState';
 
 interface DashboardData {
   metric: { label: string; value: string; delta: string };
@@ -23,7 +22,6 @@ interface DashboardData {
 }
 
 export function WarRoom() {
-  const navigate = useNavigate();
   const [dash, setDash] = useState<DashboardData | null>(null);
   const { scopeIds } = useGlobalScope();
   const scopeKey = scopeIds.join(',');
@@ -52,113 +50,13 @@ export function WarRoom() {
         fontFamily: 'var(--sans)',
       }}
     >
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '18px 36px',
-          borderBottom: '1px solid rgba(214,69,69,0.22)',
-          background: 'rgba(26,14,14,0.85)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 5,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: '50%',
-              border: '1.5px solid #D64545',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 20,
-              background: 'rgba(214,69,69,0.06)',
-              boxShadow: '0 0 18px rgba(214,69,69,0.2) inset',
-            }}
-          >
-            ⚔️
-          </div>
-          <div>
-            <h1
-              style={{
-                fontFamily: 'var(--serif)',
-                fontStyle: 'italic',
-                fontWeight: 600,
-                fontSize: 22,
-                margin: 0,
-                color: '#F5D9D9',
-              }}
-            >
-              War Room
-            </h1>
-            <div
-              style={{
-                fontFamily: 'var(--mono)',
-                fontSize: 9.5,
-                letterSpacing: '0.3em',
-                color: '#D64545',
-                textTransform: 'uppercase',
-                marginTop: 2,
-              }}
-            >
-              internal · 团队 · 战情
-            </div>
-          </div>
-        </div>
-
-        <div
-          style={{
-            flex: 1,
-            textAlign: 'center',
-            fontFamily: 'var(--serif)',
-            fontStyle: 'italic',
-            fontSize: 14.5,
-            color: 'rgba(245,217,217,0.7)',
-            padding: '0 30px',
-          }}
-        >
-          "团队健康吗? 有建设性冲突吗?"
-          <FreshnessBadge room="war-room" />
-          {dash && (
-            <span
-              style={{
-                marginLeft: 12,
-                fontFamily: 'var(--mono)',
-                fontStyle: 'normal',
-                fontSize: 11,
-                padding: '3px 9px',
-                background: 'rgba(214,69,69,0.18)',
-                borderRadius: 99,
-                color: '#FFB89A',
-              }}
-            >
-              {dash.metric?.label ?? ''} {dash.metric?.value ?? ''}
-            </span>
-          )}
-        </div>
-
-        <button
-          onClick={() => navigate('/ceo/internal/ceo')}
-          style={{
-            fontFamily: 'var(--mono)',
-            fontSize: 11,
-            letterSpacing: '0.18em',
-            color: 'rgba(245,217,217,0.7)',
-            textTransform: 'uppercase',
-            padding: '7px 14px',
-            border: '1px solid rgba(214,69,69,0.4)',
-            borderRadius: 3,
-            background: 'rgba(214,69,69,0.05)',
-            cursor: 'pointer',
-          }}
-        >
-          ← 回到 CEO 主页
-        </button>
-      </header>
+      <RoomHeader slug="war-room">
+        {dash && (
+          <span>
+            {dash.metric?.label ?? ''} {dash.metric?.value ?? ''}
+          </span>
+        )}
+      </RoomHeader>
 
       <GlobalScopeFilter />
 
@@ -167,7 +65,7 @@ export function WarRoom() {
           display: 'grid',
           gridTemplateColumns: '1.2fr 1fr',
           gap: 20,
-          padding: '24px 36px 50px',
+          padding: '24px var(--ui-gutter, 32px) 50px',
           maxWidth: 1480,
           margin: '0 auto',
         }}
@@ -228,8 +126,8 @@ function Block({ num, title, meta, tall, spanFull, children, id }: BlockProps) {
       style={{
         background: 'rgba(0,0,0,0.25)',
         border: '1px solid rgba(214,69,69,0.18)',
-        borderRadius: 4,
-        padding: '22px 24px',
+        borderRadius: 'var(--ui-panel-radius, 12px)',
+        padding: '20px 22px',
         gridRow: tall ? 'span 2' : undefined,
         gridColumn: spanFull ? '1 / -1' : undefined,
         minHeight: tall ? 580 : undefined,

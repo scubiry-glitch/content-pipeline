@@ -123,7 +123,7 @@ export function ExpertComparison() {
     <div className="expert-comparison-page">
       {/* 页面头部 */}
       <div className="page-header">
-        <h1>⚖️ 专家观点对比</h1>
+        <h1>专家观点对比</h1>
         <p className="subtitle">选择2-3位专家，对比分析同一话题的不同观点</p>
       </div>
 

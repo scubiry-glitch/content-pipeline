@@ -289,28 +289,28 @@ export function ExpertChat() {
                 const isActive = !!eid && !!selectedExpert && expertKey(selectedExpert) === eid;
 
                 return (
-                  <li
-                    key={eid || `expert-${expert.name || 'unknown'}`}
-                    className={`expert-item ${isActive ? 'active' : ''}`}
-                    onClick={() => handleSelectExpert(expert)}
-                  >
-                    <div className="expert-avatar">
-                      {(expert.name || '?').charAt(0)}
-                    </div>
-                    <div className="expert-info">
-                      <div className="expert-name-row">
-                        <span className="expert-name">{expert.name || eid || '专家'}</span>
-                        {hasConv && (
-                          <span className="conv-badge">{msgCount}</span>
-                        )}
-                      </div>
-                      <p className="expert-style">{expert.persona?.style ?? '—'}</p>
-                      <div className="expert-domains">
-                        {(expert.domain ?? []).slice(0, 2).map(d => (
-                          <span key={d} className="domain-tag">{d}</span>
-                        ))}
-                      </div>
-                    </div>
+                  <li key={eid || `expert-${expert.name || 'unknown'}`}>
+                    <button type="button" aria-label={'与' + expert.name + '对话'} aria-pressed={isActive}
+                      className={`expert-item ${isActive ? 'active' : ''}`}
+                      onClick={() => handleSelectExpert(expert)}>
+                      <span className="expert-avatar">
+                        {(expert.name || '?').charAt(0)}
+                      </span>
+                      <span className="expert-info">
+                        <span className="expert-name-row">
+                          <span className="expert-name">{expert.name || eid || '专家'}</span>
+                          {hasConv && (
+                            <span className="conv-badge">{msgCount}</span>
+                          )}
+                        </span>
+                        <span className="expert-style">{expert.persona?.style ?? '—'}</span>
+                        <span className="expert-domains">
+                          {(expert.domain ?? []).slice(0, 2).map(d => (
+                            <span key={d} className="domain-tag">{d}</span>
+                          ))}
+                        </span>
+                      </span>
+                    </button>
                   </li>
                 );
               })}

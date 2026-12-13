@@ -1,7 +1,5 @@
-// 01 · 首席参谋案头（The Chief-of-Staff Desk）
-// 视觉语言：宣纸青黛 × 朱砂批注（精装内参感）
-// 空间布局：左 62% 今日决策简报（高风险承诺 / 跨会议关系 / 周规划） × 右 38% 主链路脊椎（会议→跟进→规划 + 常驻底座 + 低调外延工坊）
-
+// 中枢默认布局。今日简报与常用入口共享同一份工作区数据。
+import { ArrowUpRight, BookOpen, Compass, ListChecks, Mic, Plus, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import './layout-dossier.css';
 import {
@@ -29,328 +27,125 @@ export interface PortalLayoutProps {
 }
 
 export function LayoutDossier({
-  briefing,
-  activeTasksCount,
-  totalTasksCount,
-  displayName,
-  workspaceName,
-  greeting,
-  dateStamp,
-  weekNo,
+  briefing, activeTasksCount, totalTasksCount, displayName, greeting, dateStampCn,
 }: PortalLayoutProps) {
   const navigate = useNavigate();
-
-  const dueThisWeek = briefing.commitmentsDueThisWeek ?? 0;
-  const openCommitments = briefing.commitmentsTotal ?? 0;
-  const dirtyCount = briefing.ceoDirtyItems.length;
-  const topRelations =
-    briefing.proposedRelations.length > 0
-      ? briefing.proposedRelations.slice(0, 2)
-      : briefing.activeRelations.slice(0, 2);
-  const latestMeeting = briefing.recentMeetings[0] ?? null;
-
-  // 合成一句基于真实数据的参谋长态势头题（绝不编造）
-  const headlineParts: string[] = [];
-  if (dueThisWeek > 0) headlineParts.push(`本周有 ${dueThisWeek} 项承诺到期`);
-  else if (openCommitments > 0) headlineParts.push(`有 ${openCommitments} 条承诺待跟进`);
-  if (briefing.proposedRelations.length > 0) {
-    headlineParts.push(`${briefing.proposedRelations.length} 条跨会议关系待人工复核`);
-  } else if (dirtyCount > 0) {
-    headlineParts.push(`CEO 六棱镜有 ${dirtyCount} 处新信号待刷新`);
-  }
-  const hasHeadlineSignals = headlineParts.length > 0;
+  const due = briefing.commitmentsDueThisWeek ?? 0;
+  const pending = briefing.commitmentsTotal;
+  const dirty = briefing.ceoDirtyItems.length;
+  const relations = (briefing.proposedRelations.length ? briefing.proposedRelations : briefing.activeRelations).slice(0, 2);
+  const recent = briefing.recentMeetings;
+  const followUp = due > 0 ? `${due} 项承诺本周到期`
+    : pending == null ? '查看全部承诺' : pending > 0 ? `${pending} 项承诺待跟进` : '暂无待跟进的承诺';
+  const metrics = [
+    ['待解决问题', briefing.openQuestionsTotal],
+    ['长期未决', briefing.longUnresolvedQuestions],
+    ['本周新增判断', briefing.newJudgmentsTotal],
+  ] as const;
 
   return (
     <div className="pd-wrap portal-reveal">
-      {/* 刊头分隔带 */}
       <div className="pd-masthead">
-        <div className="pd-masthead-left">
-          <span className="pd-issue-tag">
-            CHIEF-OF-STAFF BRIEFING · WEEK {String(weekNo).padStart(2, '0')} · {dateStamp}
-          </span>
-          <h1 className="pd-headline">
-            {hasHeadlineSignals ? (
-              <>
-                {greeting}{displayName ? `，${displayName}` : ''}：
-                <em>{headlineParts[0]}</em>
-                {headlineParts[1] ? `，${headlineParts[1]}。` : '。'}
-              </>
-            ) : (
-              <>
-                {greeting}{displayName ? `，${displayName}` : ''}：
-                <em>案头清朗</em>，主链路已就绪。
-              </>
-            )}
-          </h1>
-          <p className="pd-deck">
-            自动为主、复核为辅——只把需要你拍板的高风险承诺、跨会议碰撞与战略偏移推到桌前，其余交由系统静默沉淀。
-          </p>
+        <div>
+          <div className="pd-date">{dateStampCn}</div>
+          <h1>{greeting}{displayName && `，${displayName}`}</h1>
         </div>
-
-        <div className="pd-vault-card">
-          <div className="pd-vault-badge">
-            <span className="pd-vault-dot" />
-            <span>PRIVATE VAULT · RLS 租户隔离</span>
-          </div>
-          <div className="pd-vault-row">
-            <span>当前工作区</span>
-            <strong>{workspaceName || '个人工作空间'}</strong>
-          </div>
-          <div className="pd-vault-row">
-            <span>开放问题 / 久未决</span>
-            <strong>
-              {fmtCount(briefing.openQuestionsTotal)} / {fmtCount(briefing.longUnresolvedQuestions)}
-            </strong>
-          </div>
-          <div className="pd-vault-row">
-            <span>本周新增判断</span>
-            <strong>{fmtCount(briefing.newJudgmentsTotal)}</strong>
-          </div>
-        </div>
+        <dl className="pd-metrics">
+          {metrics.map(([label, value]) => (
+            <div key={label}><dt>{label}</dt><dd>{fmtCount(value)}</dd></div>
+          ))}
+        </dl>
       </div>
-
-      {/* 主体两栏：左 62% 参谋简报 × 右 38% 主链路脊椎 */}
       <div className="pd-grid">
-        {/* 左栏 · 今日决策简报 */}
-        <section className="pd-dossier">
+        <section aria-label="今日简报">
           <div className="pd-sec-head">
-            <span>§01 · 今日决策简报（60 秒批阅）</span>
-            <button type="button" className="pd-inline-link" onClick={() => navigate('/meeting/today')}>
-              展开今日全部信号 →
-            </button>
+            <h2>今日简报</h2>
+            <button type="button" onClick={() => navigate('/meeting/today')}>查看今天 <ArrowUpRight size={14} /></button>
           </div>
-
-          {/* 条目 1：本周到期与承诺跟进 */}
-          <article className="pd-brief-item" onClick={() => navigate(portalCommitments(dueThisWeek))}>
-            <div className="pd-brief-meta">
-              <span className={`pd-stamp ${dueThisWeek > 0 ? 'pd-stamp-red' : 'pd-stamp-ink'}`}>
-                {dueThisWeek > 0 ? '本周到期' : '承诺跟进'}
-              </span>
-              <span className="pd-cite">{dueThisWeek > 0 ? '查看到期明细' : '人物轴 · 全部承诺'} ↗</span>
-            </div>
-            <h2 className="pd-brief-title">
-              {dueThisWeek > 0
-                ? `${dueThisWeek} 项承诺本周到期`
-                : openCommitments > 0
-                  ? `${openCommitments} 项承诺待跟进`
-                  : briefing.commitmentsTotal == null ? '查看全部承诺' : '尚无待跟进的承诺'}
-            </h2>
-            <p className="pd-brief-sub">
-              查看负责人、截止时间和来源会议。
-            </p>
-          </article>
-
-          {/* 条目 2：跨会议关系与原话溯源 */}
-          {topRelations.length > 0 ? (
-            topRelations.map((rel) => (
-              <article
-                key={rel.id}
-                className="pd-brief-item"
-                onClick={() =>
-                  navigate(
-                    rel.status === 'proposed'
-                      ? '/meeting/review/relations'
-                      : rel.meetingId
-                        ? `/meeting/${rel.meetingId}/a`
-                        : '/meeting/longitudinal',
-                  )
-                }
-              >
-                <div className="pd-brief-meta">
-                  <span className="pd-stamp pd-stamp-ink">
-                    L2 跨会议 · {rel.relLabel}
-                  </span>
-                  <span className="pd-cite">
-                    [{rel.meetingDate || '历史关联'}
-                    {rel.turn !== null ? ` · 原话 #${rel.turn}` : ' · 原话溯源'} ↗]
-                  </span>
-                </div>
-                <h2 className="pd-brief-title">
-                  {rel.srcTypeLabel}「{rel.srcText}」{rel.relLabel}了 {rel.dstTypeLabel}「{rel.dstText}」
-                </h2>
-                <p className="pd-brief-sub">
-                  {rel.quote
-                    ? `原话摘录：“${rel.quote}”`
-                    : rel.meetingTitle
-                      ? `来源会议：《${rel.meetingTitle}》`
-                      : '点击进入关系复核台核对原话并确认演化状态'}
-                </p>
-              </article>
-            ))
-          ) : (
-            <article className="pd-brief-item" onClick={() => navigate('/meeting/review/relations')}>
-              <div className="pd-brief-meta">
-                <span className="pd-stamp pd-stamp-ink">跨时间演化 · 连得上</span>
-                <span className="pd-cite">[关系复核队列 ↗]</span>
-              </div>
-              <h2 className="pd-brief-title">
-                当前无待复核的跨会议冲突或推翻关系
-              </h2>
-              <p className="pd-brief-sub">
-                当新会议中的决策、假设或判断与历史记录产生推翻、证伪或推进关系时，参谋部会自动提取原话引文并推送至此。
-              </p>
-            </article>
-          )}
-
-          {/* 条目 3：周规划与注意力校准 */}
-          <article className="pd-brief-item" onClick={() => navigate('/ceo/internal/ceo/compass')}>
-            <div className="pd-brief-meta">
-              <span className="pd-stamp pd-stamp-teal">周规划 · 排得清</span>
-              <span className="pd-cite">[进入 30 分钟规划 · 罗盘 →]</span>
-            </div>
-            <h2 className="pd-brief-title">
-              {dirtyCount > 0
-                ? `CEO 六棱镜收到 ${dirtyCount} 条新业务信号，建议刷新并校准本周战略重心`
-                : '六间决策棱镜已同步——随时进入罗盘或全景画板校准本周注意力分配'}
-            </h2>
-            <div className="pd-prism-strip">
-              {CEO_PRISM_ROOMS.map((room) => {
-                const dirty = isRoomDirty(briefing.ceoDirtyRooms, room.key);
-                return (
-                  <button
-                    key={room.key}
-                    type="button"
-                    className={`pd-prism-pill ${dirty ? 'is-dirty' : ''}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigate(room.to);
-                    }}
-                  >
-                    <span className="pd-prism-dot" style={{ background: room.color }} />
-                    <span>{room.label}</span>
-                    {dirty && <span className="pd-prism-flag">新</span>}
-                  </button>
-                );
-              })}
-            </div>
-          </article>
-
-          {/* 近期会议速览行 */}
-          {briefing.recentMeetings.length > 0 && (
-            <div className="pd-recent-strip">
-              <div className="pd-recent-label">近期已入库会议</div>
-              <div className="pd-recent-list">
-                {briefing.recentMeetings.slice(0, 3).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className="pd-recent-item"
-                    onClick={() => navigate(`/meeting/${m.id}/a`)}
-                  >
-                    <span className="pd-recent-date">{m.date || '—'}</span>
-                    <span className="pd-recent-title">{m.title}</span>
-                    <span>→</span>
+          <div className="pd-brief" aria-busy={briefing.loading}>
+            <button type="button" className="pd-brief-item" onClick={() => navigate(portalCommitments(due))}>
+              <span className="pd-tag" data-urgent={due > 0}>承诺跟进</span>
+              <strong>{briefing.loading ? '正在读取承诺…' : followUp}</strong>
+              <span className="pd-caption">查看负责人、截止时间和来源会议</span>
+            </button>
+            {relations.length ? relations.map(rel => (
+              <button type="button" key={rel.id} className="pd-brief-item" onClick={() =>
+                navigate(rel.status === 'proposed' ? '/meeting/review/relations'
+                  : rel.meetingId ? `/meeting/${rel.meetingId}/a` : '/meeting/longitudinal')}>
+                <span className="pd-tag">{rel.status === 'proposed' ? '待复核' : '跨会议关联'} · {rel.relLabel}</span>
+                <strong>{rel.srcTypeLabel}「{rel.srcText}」{rel.relLabel}了{rel.dstTypeLabel}「{rel.dstText}」</strong>
+                <span className="pd-caption">
+                  {rel.meetingDate} {rel.meetingTitle} {rel.turn != null && ` · 原话 #${rel.turn}`} {rel.quote && `“${rel.quote}”`}
+                </span>
+              </button>
+            )) : (
+              <button type="button" className="pd-brief-item" onClick={() => navigate('/meeting/review/relations')}>
+                <span className="pd-tag">跨会议关联</span>
+                <strong>{briefing.loading ? '正在读取关联…' : briefing.relationsAvailable ? '暂无待复核的关联' : '查看关联复核队列'}</strong>
+              </button>
+            )}
+            <div className="pd-planning">
+              <button type="button" className="pd-brief-item" onClick={() => navigate('/ceo/internal/ceo/compass')}>
+                <span className="pd-tag">本周规划</span>
+                <strong>{dirty > 0 ? `${dirty} 条新信号待查看` : '查看本周重点'}</strong>
+              </button>
+              <div className="pd-rooms">
+                {CEO_PRISM_ROOMS.map(room => (
+                  <button key={room.key} type="button" onClick={() => navigate(room.to)}>
+                    {room.label}{isRoomDirty(briefing.ceoDirtyRooms, room.key) && <small>新</small>}
                   </button>
                 ))}
               </div>
             </div>
+          </div>
+          {recent.length > 0 && (
+            <section className="pd-recent">
+              <h2>最近会议</h2>
+              {recent.slice(0, 3).map(m => (
+                <button key={m.id} type="button" onClick={() => navigate(`/meeting/${m.id}/a`)}>
+                  <time>{m.date}</time><span>{m.title}</span><ArrowUpRight size={15} />
+                </button>
+              ))}
+            </section>
           )}
         </section>
-
-        {/* 右栏 · 参谋部功能室脊椎（显性优先级） */}
         <aside className="pd-wing">
-          <div>
-            <div className="pd-sec-head">
-              <span>§02 · 主链路三室（优先）</span>
-              <span className="pd-hint-mono">会议 1 · 规划 2</span>
-            </div>
-
-            <div className="pd-spine">
-              <button type="button" className="pd-room" onClick={() => navigate('/meeting/today')}>
-                <div className="pd-room-main">
-                  <div className="pd-room-kicker">01 · 记得住 · SIGNAL</div>
-                  <div className="pd-room-title">会议理解与信号捕捉</div>
-                  <div className="pd-room-sub">
-                    {latestMeeting
-                      ? `最新：《${latestMeeting.title}》`
-                      : `共 ${fmtCount(briefing.meetingsTotal)} 场档案 · Staged 极速解析`}
-                  </div>
-                </div>
-                <span className="pd-room-badge">{fmtCount(briefing.meetingsTotal)}</span>
-              </button>
-
-              <button
-                type="button"
-                className="pd-room"
-                onClick={() => navigate(portalCommitments())}
-              >
-                <div className="pd-room-main">
-                  <div className="pd-room-kicker">02 · 跟得紧 · FOLLOW-UP</div>
-                  <div className="pd-room-title">人物轴 · 全部承诺</div>
-                  <div className="pd-room-sub">按负责人查看承诺与兑现情况</div>
-                </div>
-                <span className="pd-room-badge">{fmtCount(briefing.commitmentsTotal)} 待跟进</span>
-              </button>
-
-              <button type="button" className="pd-room pd-room-ceo" onClick={() => navigate('/ceo/internal/ceo')}>
-                <div className="pd-room-main">
-                  <div className="pd-room-kicker">03 · 排得清 · PLANNING</div>
-                  <div className="pd-room-title">CEO 六棱镜驾驶舱</div>
-                  <div className="pd-room-sub">
-                    {dirtyCount > 0
-                      ? `${dirtyCount} 项视图待刷新 · 罗盘 / 作战室 / 全景`
-                      : '六间决策室与全景画板 · 30 分钟周复盘'}
-                  </div>
-                </div>
-                <span className="pd-room-badge">{dirtyCount > 0 ? `${dirtyCount} 新` : '6 室'}</span>
-              </button>
-            </div>
-
-            <div className="pd-quick-add">
-              <button type="button" className="pd-btn-primary" onClick={() => navigate('/meeting/new')}>
-                + 投入新会议 / 逐字稿
-              </button>
-              <button type="button" className="pd-btn-ghost" onClick={() => navigate('/ceo/internal/ceo/panorama')}>
-                全景画板
-              </button>
-            </div>
+          <div className="pd-sec-head">
+            <h2>常用入口</h2>
+            <button type="button" onClick={() => navigate('/ceo/internal/ceo/panorama')}>全景画板 <ArrowUpRight size={14} /></button>
           </div>
-
-          {/* 常驻底座：知识图谱 + 专家顾问 */}
-          <div className="pd-base-section">
-            <div className="pd-sec-head">
-              <span>§03 · 常驻底座（记忆与智囊）</span>
-              <span className="pd-hint-mono">知识库 3 · 专家 4</span>
-            </div>
-            <div className="pd-base-grid">
-              <button type="button" className="pd-mini-card" onClick={() => navigate(PORTAL_SHORTCUTS['3'])}>
-                <div className="pd-mini-kicker">连得上 · MEMORY</div>
-                <div className="pd-mini-title">知识库与图谱</div>
-                <div className="pd-mini-sub">
-                  {fmtCount(briefing.factsTotal)} 事实 · {fmtCount(briefing.entitiesTotal)} 实体
-                </div>
-              </button>
-              <button type="button" className="pd-mini-card" onClick={() => navigate('/expert-library')}>
-                <div className="pd-mini-kicker">想得深 · COUNCIL</div>
-                <div className="pd-mini-title">传唤专家顾问团</div>
-                <div className="pd-mini-sub">多视角辩论与历史判断校验</div>
-              </button>
-            </div>
+          <div className="pd-links">
+            <button type="button" className="pd-room" onClick={() => navigate('/meeting/today')}>
+              <Mic /><span>会议纪要</span><small>{fmtCount(briefing.meetingsTotal)} 场</small>
+            </button>
+            <button type="button" className="pd-room" onClick={() => navigate(portalCommitments())}>
+              <ListChecks /><span>人物轴 · 全部承诺</span><small>{pending == null ? '查看' : `${pending} 待跟进`}</small>
+            </button>
+            <button type="button" className="pd-room" onClick={() => navigate(PORTAL_SHORTCUTS['2'])}>
+              <Compass /><span>决策驾驶舱</span><small>{dirty ? `${dirty} 项更新` : '六棱镜'}</small>
+            </button>
           </div>
-
-          {/* 外延工坊：按 WHY.md 降权置底 */}
-          <button type="button" className="pd-ext-bar" onClick={() => navigate('/tasks')}>
-            <div>
-              <span className="pd-ext-kicker">05 · 写得出 · 外延工坊</span>
-              <div className="pd-ext-title">内容生产流水线 · 3×3×2 蓝军评审</div>
-            </div>
-            <span className="pd-ext-stat">
-              {activeTasksCount > 0 ? `${activeTasksCount} 进行中` : `共 ${totalTasksCount} 项`} →
-            </span>
+          <button type="button" className="pd-create" onClick={() => navigate('/meeting/new')}><Plus size={16} />新建会议</button>
+          <div className="pd-links">
+            <button type="button" className="pd-room" onClick={() => navigate(PORTAL_SHORTCUTS['3'])}>
+              <BookOpen /><span>知识库</span><small>{fmtCount(briefing.factsTotal)} 事实 · {fmtCount(briefing.entitiesTotal)} 实体</small>
+            </button>
+            <button type="button" className="pd-room" onClick={() => navigate(PORTAL_SHORTCUTS['4'])}>
+              <Users /><span>专家库</span><small>对话与辩论</small>
+            </button>
+          </div>
+          <button type="button" className="pd-tasks" onClick={() => navigate(PORTAL_SHORTCUTS['5'])}>
+            <span>任务中心</span><small>{activeTasksCount > 0 ? `${activeTasksCount} 进行中` : `共 ${totalTasksCount} 项`}</small>
           </button>
         </aside>
       </div>
-
-      {/* 底部极简索引带 */}
       <footer className="pd-directory">
-        {DIRECTORY_GROUPS.map((g) => (
-          <div key={g.title}>
-            <div className="pd-dir-title">{g.title}</div>
-            <div className="pd-dir-links">
-              {g.links.map((lk) => (
-                <button key={lk.to} type="button" className="pd-dir-link" onClick={() => navigate(lk.to)}>
-                  {lk.label}
-                </button>
+        {DIRECTORY_GROUPS.map(group => (
+          <div key={group.title}>
+            <h3>{group.title}</h3>
+            <div>
+              {group.links.map(link => (
+                <button key={link.to} type="button" onClick={() => navigate(link.to)}>{link.label}</button>
               ))}
             </div>
           </div>

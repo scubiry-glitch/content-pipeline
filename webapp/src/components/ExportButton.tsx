@@ -1,3 +1,4 @@
+import { Download } from 'lucide-react';
 import { useState } from 'react';
 import {
   exportTasksToCSV,
@@ -35,25 +36,25 @@ export function ExportButton({ type, data, filename }: ExportButtonProps) {
 
   const exportOptions = {
     tasks: [
-      { key: 'csv', label: '导出为 CSV', icon: '📊' },
-      { key: 'html', label: '导出为 HTML报告', icon: '📄' },
+      { key: 'csv', label: '导出为 CSV' },
+      { key: 'html', label: '导出为 HTML报告' },
     ],
     assets: [
-      { key: 'json', label: '导出为 JSON', icon: '📋' },
+      { key: 'json', label: '导出为 JSON' },
     ],
     reports: [
-      { key: 'csv', label: '导出为 CSV', icon: '📊' },
-      { key: 'html', label: '导出为 HTML', icon: '📄' },
+      { key: 'csv', label: '导出为 CSV' },
+      { key: 'html', label: '导出为 HTML' },
     ],
   };
 
   return (
     <div className="export-button-wrapper">
       <button
-        className="btn btn-secondary export-btn"
+        className="export-btn" aria-expanded={showMenu}
         onClick={() => setShowMenu(!showMenu)}
       >
-        📥 导出
+        <Download aria-hidden size={15} /> 导出
       </button>
       {showMenu && (
         <>
@@ -65,7 +66,6 @@ export function ExportButton({ type, data, filename }: ExportButtonProps) {
                 className="export-option"
                 onClick={() => handleExport(option.key)}
               >
-                <span>{option.icon}</span>
                 <span>{option.label}</span>
               </button>
             ))}

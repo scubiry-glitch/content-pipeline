@@ -49,3 +49,12 @@ it.each([
     navigate.mockClear();
   }
 });
+
+it('案头使用原生操作入口，缺少数据时不显示已同步或已隔离的保证', () => {
+  const briefing = { ...props.briefing, commitmentsTotal: null, commitmentsDueThisWeek: null };
+  const root = create(<LayoutDossier {...props} briefing={briefing} />);
+  const entries = root.root.findAllByProps({ className: 'pd-brief-item' });
+  expect(entries[0].type).toBe('button');
+  expect(JSON.stringify(root.toJSON())).not.toMatch(/已同步|RLS 租户隔离|案头清朗/);
+  root.unmount();
+});

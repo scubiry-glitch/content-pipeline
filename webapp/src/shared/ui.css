@@ -1,0 +1,117 @@
+/* Shared typography, dimensions and the light paper palette. Each themed shell
+   maps its own semantic colors so a dark workspace never recolors its siblings. */
+:root {
+  --ui-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --ui-serif: "Source Serif 4", "Noto Serif SC", "Songti SC", SimSun, Georgia, serif;
+  --ui-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ui-paper: #faf9f6;
+  --ui-surface: #fffefa;
+  --ui-muted: #f3f1eb;
+  --ui-ink: #242520;
+  --ui-ink-2: #52554e;
+  --ui-ink-3: #696d65;
+  --ui-line: #deded6;
+  --ui-line-soft: #ebeae3;
+  --ui-accent: #9d482d;
+  --ui-accent-soft: #f5e7dd;
+  --ui-teal: #276853;
+  --ui-rail-width: 232px;
+  --ui-rail-compact: 64px;
+  --ui-gutter: 32px;
+  --ui-bar-height: 56px;
+  --ui-control: 36px;
+  --ui-radius: 8px;
+  --ui-panel-radius: 12px;
+  --ui-shadow: 0 2px 5px rgb(35 32 22 / 4%), 0 12px 36px -8px rgb(35 32 22 / 14%);
+  --ui-fast: 150ms;
+  --ui-ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+@media (max-width: 1100px) {
+  :root { --ui-gutter: 24px; }
+}
+@media (max-width: 680px) {
+  :root { --ui-gutter: 16px; --ui-bar-height: 52px; --ui-control: 44px; }
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ui-focus, currentColor);
+  outline-offset: 3px;
+}
+:where(button, a, [role="button"]) { -webkit-tap-highlight-color: rgb(153 101 62 / 12%); }
+:where(time, kbd, td, output) { font-variant-numeric: tabular-nums; }
+:where(input, textarea, select, button) { font-family: inherit; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --ui-fast: 0ms; }
+  html:focus-within, #root, #root *, #root *::before, #root *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Shared account menu. The popup stays inside the viewport even when the
+   trigger sits near the left edge of the home or compact header. */
+.mf-workspace {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+.mf-workspace[data-tone="dark"] {
+  --ui-ink: #f1efe7;
+  --ui-ink-2: #deddd5;
+  --ui-ink-3: #b3b8b6;
+  --ui-line: #43494a;
+  --ui-muted: #2e3637;
+  --ui-surface: #1d2526;
+  --ui-accent: #edb38c;
+  --ui-accent-soft: #42332c;
+}
+.mf-workspace .mf-ws-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  gap: 6px;
+  max-width: 165px;
+  min-height: var(--ui-control);
+  background: transparent;
+  border: 0;
+  border-radius: var(--ui-radius);
+  color: var(--ui-ink-2);
+  font: 500 13px/1.4 var(--ui-sans);
+  cursor: pointer;
+  min-width: 0;
+  transition: background var(--ui-fast);
+}
+.mf-workspace .mf-ws-trigger:hover, .mf-ws-trigger[aria-expanded=true] { background: var(--ui-muted); }
+.mf-ws-trigger span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.mf-ws-trigger svg { flex: none; }
+.mf-ws-trigger[data-size="xs"] { font-size: 12px; max-width: 144px; }
+.mf-ws-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font-family: var(--ui-sans);
+  padding: 5px;
+  width: min(280px, 100vw - 32px);
+  z-index: 200;
+  max-height: calc(100dvh - 88px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-panel-radius);
+  box-shadow: var(--ui-shadow);
+}
+.mf-ws-panel button { min-height: var(--ui-control); }
+.mf-ws-panel button:hover { background: var(--ui-muted) !important; }
+.portal-brand .mf-ws-panel { left: 0; right: auto; }
+@media (max-width: 680px) {
+  .mf-workspace .mf-ws-trigger { max-width: 122px; min-width: 40px; }
+  .mf-ws-panel, .portal-brand .mf-ws-panel { position: fixed; left: auto; right: 12px; top: calc(var(--ui-bar-height) + 2px); }
+}

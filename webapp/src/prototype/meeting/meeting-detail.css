@@ -1,0 +1,88 @@
+.mn-detail-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line-2);
+  padding: 12px var(--ui-gutter);
+}
+.mn-detail-top, .mn-detail-actions, .mn-detail-action, .mn-detail-back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mn-detail-top, .mn-detail-actions { flex-wrap: wrap; }
+.mn-detail-top { column-gap: 16px; }
+.mn-detail-name { display: grid; flex: 1 1 280px; min-width: 0; gap: 2px; }
+.mn-detail-name > button { color: var(--ink); }
+.mn-detail-name > button:hover { color: var(--accent); }
+.mn-detail-actions { margin-left: auto; max-width: 100%; }
+.mn-detail-mode { font: 13px var(--sans); color: var(--ink-3); padding-inline: 4px; }
+.mn-detail-actions > button, .mn-detail-name :is(input, div > button), .mn-detail-action, .mn-detail-back {
+  min-height: var(--ui-control);
+}
+.mn-detail-action, .mn-detail-back {
+  justify-content: center;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  font: 500 13px var(--sans);
+  color: var(--ink-2);
+  background: var(--ui-surface);
+  cursor: pointer;
+}
+.mn-detail-back { padding-inline: 0 4px; border: none; background: none; gap: 4px; }
+.mn-detail-action:is(:hover,[aria-expanded=true]), .mn-detail-back:hover { color: var(--accent); border-color: currentColor; }
+.mn-share-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 200;
+  width: min(340px, calc(100vw - 2 * var(--ui-gutter)));
+  max-height: 60dvh;
+  overflow: auto;
+  background: var(--ui-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-panel-radius);
+  box-shadow: var(--ui-shadow);
+  padding: 18px;
+}
+@media (max-width: 1120px) {
+  .mn-detail-actions { width: 100%; gap: 6px; }
+  .mn-detail-views { margin-right: auto; }
+}
+@media (max-width: 768px) {
+  .mn-detail-bar { padding-block: 8px; }
+  .mn-detail-top { column-gap: 6px; }
+  .mn-detail-name { flex-basis: 0%; }
+  .mn-detail-action, .mn-detail-actions > button, .mn-detail-back { min-width: 42px; min-height: 44px; }
+  .mn-detail-views > a { padding-inline: 4px; min-width: 40px; }
+}
+
+.mn-health {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  padding: 3px var(--ui-gutter);
+  border-bottom: 1px solid var(--line-2);
+  background: var(--paper-2);
+}
+.mn-health button {
+  padding-inline: 8px;
+  flex-shrink: 0;
+  min-height: var(--ui-control);
+  border: 0;
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+  font: 500 13px var(--sans);
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  color: var(--ink-2);
+}
+.mn-health button:hover { color: var(--accent); background: var(--paper); }
+@media (max-width: 680px) {
+  .mn-health { gap: 3px; padding: 0 10px; }
+  .mn-health button { font-size: 12px; padding-inline: 6px; }
+}

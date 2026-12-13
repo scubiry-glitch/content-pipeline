@@ -1,17 +1,9 @@
 /* Meeting 模块手机布局（≤768px）。各页面以内联样式为主，这里用 className 钩子 + !important 覆盖。 */
 @media (max-width: 768px) {
   /* 生成中心 */
-  .gc-header { padding: 18px 14px 0 !important; }
   .gc-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
   .gc-tabs::-webkit-scrollbar { display: none; }
   .gc-tabs > button { padding: 10px 12px !important; }
-  .gc-body { padding: 14px 12px 28px !important; }
-  .gc-stats { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
-  .gc-filterbar { flex-direction: column; align-items: flex-start !important; gap: 8px; }
-  .gc-filters { flex-wrap: wrap; gap: 8px 12px !important; }
-  .gc-run-row { display: flex !important; flex-wrap: wrap; gap: 6px 12px !important; padding: 12px !important; }
-  .gc-run-row > * { min-width: 0; }
-  .gc-run-row > :nth-child(2) { order: -1; flex: 1 0 100%; }
   .gc-stack { grid-template-columns: minmax(0,1fr) !important; }
   .gc-row-wrap { display: flex !important; flex-wrap: wrap; gap: 6px 12px !important; }
   .gc-row-wrap > * { min-width: 0; }

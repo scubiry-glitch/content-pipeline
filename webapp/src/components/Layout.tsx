@@ -1,161 +1,109 @@
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { ChevronDown, LayoutGrid, Palette, Search, Settings } from 'lucide-react';
 import { PageLoading } from '../shared/WorkspaceScreen';
-import { Suspense, useState, useEffect } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { GlobalSearch } from './GlobalSearch';
+import { PortalCommandPalette } from '../pages/portal/PortalCommandPalette';
 import { NotificationBell } from './NotificationBell';
-import { ThemeSwitcher, ThemeSwitcherMini } from './ThemeSwitcher';
+import { ThemeSwitcher } from './ThemeSwitcher';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useTheme } from '../themes';
 import { mainNavItems, systemNavItems, isActivePath } from '../config/navigation';
 import './Layout.css';
 
+const frequent = mainNavItems.filter(({ to }) => ['/meeting/today', '/kb', '/tasks', '/expert-library'].includes(to));
+type Panel = 'apps' | 'search' | 'theme';
+
 export function Layout() {
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [isThemeSwitcherOpen, setIsThemeSwitcherOpen] = useState(false);
-  const [isSystemMenuOpen, setIsSystemMenuOpen] = useState(false);
+  const [panel, setPanel] = useState<Panel | null>(null);
   const { currentTheme, setTheme } = useTheme();
-  const location = useLocation();
-  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const menu = useRef<HTMLDivElement>(null);
+  const toggle = (next: Panel) => setPanel(prev => prev === next ? null : next);
+  const close = () => setPanel(null);
+  const current = mainNavItems.find(item => isActivePath(pathname, item));
 
-  // 获取当前激活的父导航项
-  const activeParentItem = mainNavItems.find(item => 
-    item.children && isActivePath(location.pathname, item)
-  );
-
-  // 监听 Command/Ctrl + K 快捷键
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        setIsSearchOpen((prev) => !prev);
-      }
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'T') {
-        e.preventDefault();
-        setIsThemeSwitcherOpen((prev) => !prev);
-      }
-    };
+    setPanel(null);
+  }, [pathname]);
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if (event.isComposing) return;
+      if (event.key === 'Escape' && panel === 'apps') {
+        close();
+        menu.current?.querySelector('button')?.focus();
+      }
+      if (!event.metaKey && !event.ctrlKey) return;
+      if (event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        toggle('search');
+      } else if (event.shiftKey && event.key.toLowerCase() === 't') {
+        event.preventDefault();
+        toggle('theme');
+      }
+    }
+    function dismiss(event: Event) {
+      if (panel === 'apps' && !menu.current?.contains(event.target as Node)) close();
+    }
+    window.addEventListener('keydown', keydown);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      window.removeEventListener('keydown', keydown);
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [panel]);
 
   return (
     <div className="app-container">
-      <GlobalSearch isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
-      <ThemeSwitcher
-        isOpen={isThemeSwitcherOpen}
-        onClose={() => setIsThemeSwitcherOpen(false)}
-        currentTheme={currentTheme}
-        onThemeChange={setTheme}
-      />
-      
-      {/* 一级导航 */}
-      <header className="sticky top-0 z-50 flex justify-between items-center w-full px-3 sm:px-6 h-16 bg-white dark:bg-slate-900 shadow-sm dark:shadow-none border-b border-slate-100 dark:border-slate-800">
-        <div className="flex items-center justify-between gap-2 w-full min-w-0 mx-auto max-w-[1600px]">
-          <div className="flex items-center min-w-0 gap-2 sm:gap-4">
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              title="返回中枢导航大堂"
-              className="shrink-0 whitespace-nowrap text-base sm:text-xl font-bold text-slate-900 dark:text-slate-50 tracking-tight font-headline hover:opacity-80 transition-opacity cursor-pointer bg-transparent border-0 p-0 text-left"
-              style={{ margin: 0 }}
-            >
-              墨凡笔记
-              <span className="hidden xl:inline ml-1.5 align-middle text-xs font-medium tracking-widest text-slate-400 dark:text-slate-500 uppercase">MemoFan</span>
+      <PortalCommandPalette open={panel === 'search'} onClose={close} />
+      <ThemeSwitcher isOpen={panel === 'theme'} onClose={close} currentTheme={currentTheme} onThemeChange={setTheme} />
+      <header className="mf-bar">
+        <div className="mf-bar-inner">
+          <Link className="mf-brand" to="/" aria-label="墨凡笔记 · 返回中枢"><span>墨</span><b>墨凡笔记</b></Link>
+          <div className="mf-apps" ref={menu}>
+            <button type="button" aria-label="切换应用" title="切换应用" aria-expanded={panel === 'apps'}
+              className="mf-tool" onClick={() => toggle('apps')}>
+              <LayoutGrid size={17} /><span>{current?.label ?? '应用'}</span><ChevronDown size={13} />
             </button>
-            <WorkspaceSwitcher />
+            {panel === 'apps' && (
+              <nav aria-label="全部应用" className="mf-app-menu">
+                {mainNavItems.map(item => (
+                  <Link key={item.to} to={item.to} aria-current={item === current ? 'page' : undefined} onClick={close}>
+                    {item.label}
+                  </Link>
+                ))}
+                <div>{systemNavItems.map(item => <Link key={item.to} to={item.to} onClick={close}>{item.label}</Link>)}</div>
+              </nav>
+            )}
           </div>
-
-          <nav className="header-nav hidden md:flex gap-6 items-center">
-            {mainNavItems.map((item) => (
-              <div key={item.to} className="nav-item-wrapper relative">
-                <NavLink
-                  to={item.to}
-                  className={({ isActive }) => 
-                    `nav-link font-['Manrope'] font-semibold text-sm transition-colors ${isActivePath(location.pathname, item) ? 'text-primary' : 'text-slate-500 hover:text-blue-500'}`
-                  }
-                  end={item.to === '/'}
-                  style={{ textDecoration: 'none', background: 'transparent', border: 'none' }}
-                >
-                  <span className="nav-label">{item.label}</span>
-                </NavLink>
-              </div>
+          <nav aria-label="常用应用" className="mf-frequent">
+            {frequent.map(item => (
+              <Link key={item.to} to={item.to} aria-current={item === current ? 'page' : undefined}>{item.label}</Link>
             ))}
           </nav>
-
-          <div className="flex shrink-0 items-center gap-0 sm:gap-3">
-            <div className="relative hidden lg:block">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg">🔍</span>
-              <input 
-                className="pl-10 pr-4 py-1.5 bg-slate-100 dark:bg-slate-800 border-none rounded-lg text-sm focus:ring-1 focus:ring-primary w-64 transition-all" 
-                placeholder="Search topics... (⌘K)" 
-                type="text"
-                onClick={() => setIsSearchOpen(true)}
-              />
-            </div>
-            
-            <ThemeSwitcherMini currentTheme={currentTheme} onThemeChange={setTheme} />
+          <div className="mf-actions">
+            <WorkspaceSwitcher />
+            <button type="button" className="mf-tool mf-search" aria-label="搜索页面" title="快捷导航" onClick={() => toggle('search')}>
+              <Search size={17} /><span>搜索页面</span><kbd>⌘ K</kbd>
+            </button>
+            <button type="button" className="mf-tool" aria-label="切换主题" title="切换主题" onClick={() => toggle('theme')}><Palette size={18} /></button>
             <NotificationBell />
-            
-            {/* 系统管理下拉菜单 */}
-            <div className="nav-dropdown relative">
-              <button 
-                className={`p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-all flex items-center justify-center`}
-                onClick={() => setIsSystemMenuOpen(!isSystemMenuOpen)}
-                onBlur={() => setTimeout(() => setIsSystemMenuOpen(false), 200)}
-                title="系统管理"
-              >
-                <span className="text-xl" style={{ margin: 0 }}>⚙️</span>
-              </button>
-              {isSystemMenuOpen && (
-                <div className="dropdown-menu absolute right-0 mt-2 bg-white shadow-lg rounded-lg border border-slate-100 p-2 z-50 min-w-[180px]">
-                  {systemNavItems.map((item) => (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      className={({ isActive }) => 
-                        `dropdown-item ${isActive ? 'active' : ''}`
-                      }
-                      onClick={() => setIsSystemMenuOpen(false)}
-                    >
-                      <span className="item-icon">{item.icon}</span>
-                      <span className="item-label">{item.label}</span>
-                    </NavLink>
-                  ))}
-                </div>
-              )}
-            </div>
+            <Link className="mf-tool" to="/settings" aria-label="设置" title="设置"><Settings size={18} /></Link>
           </div>
         </div>
       </header>
-
-      {/* 二级横向导航 - 紧贴一级导航 */}
-      {activeParentItem?.children && (
-        <nav className="secondary-nav sticky top-16 z-40 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700">
-          <div className="max-w-[1600px] mx-auto px-3 sm:px-6 overflow-x-auto">
-            <div className="flex gap-1">
-              {activeParentItem.children.map((child) => (
-                <NavLink
-                  key={child.to}
-                  to={child.to}
-                  end={child.to === activeParentItem.to}
-                  className={({ isActive }) => 
-                    `secondary-nav-link shrink-0 whitespace-nowrap px-4 py-3 text-sm font-medium transition-colors relative ${
-                      isActive 
-                        ? 'text-primary after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:bg-primary' 
-                        : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                    }`
-                  }
-                >
-                  {child.label}
-                </NavLink>
-              ))}
-            </div>
+      {current?.children && current.children.length > 1 && (
+        <nav className="mf-tabs" aria-label="模块内导航">
+          <div>
+            {current.children.map(child => (
+              <NavLink key={child.to} to={child.to} end={child.to === current.to}>{child.label}</NavLink>
+            ))}
           </div>
         </nav>
       )}
-
-      <main className={`app-main animate-fade-in ${location.pathname.startsWith('/tasks/') ? 'app-main-fullwidth' : 'app-main'}`}>
+      <main className={pathname.startsWith('/tasks/') ? 'app-main app-main-fullwidth' : 'app-main'}>
         <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
       </main>
     </div>

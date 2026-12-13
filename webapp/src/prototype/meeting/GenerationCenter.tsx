@@ -1,3 +1,4 @@
+import './generation-center.css';
 import { ArchiveOverview } from './ArchiveOverview';
 // GenerationCenter — 生成中心
 // 原型来源：/tmp/mn-proto/axis-regenerate.jsx GenerationCenter
@@ -365,63 +366,52 @@ function QueueView({ runId }: { runId: string | null }) {
       {status === 'loading' && <p role="status">正在读取任务…</p>}
       {status === 'error' && <p role="alert">{runId ? '无法读取此任务，请检查工作区和任务编号。' : '队列读取失败。'} <button onClick={refetch}>重试</button></p>}
       {!runId && status === 'ready' && (
-      <div className="gc-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10, marginBottom: 18 }}>
+      <div className="gc-stats">
         {[
           { l: '运行中',                 v: String(counts.running),  c: 'var(--teal)' },
-          { l: '排队中',                  v: String(counts.queued),   c: 'var(--amber)' },
+          { l: '排队中',                  v: String(counts.queued),   c: 'var(--ink)' },
           // F5 · 'done · 24h' / 'failed · 24h' 标签虚假声称按 24h 窗口（实际是
           // 最近 50 条 listRuns），改为不带时间限定的口径
-          { l: '已完成',               v: String(counts.done),     c: 'var(--accent)' },
+          { l: '已完成',               v: String(counts.done),     c: 'var(--ink)' },
           { l: '失败或取消',      v: String(counts.failed),   c: 'oklch(0.55 0.16 25)' },
         ].map(s => (
-          <div key={s.l} style={{
-            padding: '14px 16px', background: 'var(--paper-2)', border: '1px solid var(--line-2)',
-            borderRadius: 6, display: 'flex', flexDirection: 'column', gap: 4,
-          }}>
-            <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: 0.3 }}>{s.l}</div>
-            <div style={{ fontFamily: 'var(--serif)', fontSize: 24, fontWeight: 600, color: s.c }}>{s.v}</div>
+          <div key={s.l}>
+            <span>{s.l}</span>
+            <strong style={{ color: s.c }}>{s.v}</strong>
           </div>
         ))}
       </div>
 
       )}
-      {!runId && <div className="gc-filterbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+      {!runId && <div className="gc-filterbar">
         <SectionLabel>任务列表</SectionLabel>
-        <div className="gc-filters" style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 11.5 }}>
+        <div className="gc-filters">
           {/* 模块筛选：mn 会议分析 / ceo / 全部 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ color: 'var(--ink-3)' }}>模块</span>
             <select
-              value={moduleFilter}
+              aria-label="模块" value={moduleFilter}
               onChange={(e) => { setModuleFilter(e.target.value); setAxisFilter(''); setStageFilter(''); }}
-              style={{
-                border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 4,
-                padding: '4px 8px', fontSize: 11.5, fontFamily: 'var(--sans)', cursor: 'pointer',
-              }}
             >
               <option value="">全部</option>
-              <option value="mn">🤝 会议分析</option>
-              <option value="ceo">🏢 CEO</option>
+              <option value="mn">会议分析</option>
+              <option value="ceo">CEO</option>
             </select>
           </div>
           {/* 轴筛选：按模块动态切换 MN 轴 vs CEO g3/g4/g5 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ color: 'var(--ink-3)' }}>轴</span>
             <select
-              value={axisFilter}
+              aria-label="轴" value={axisFilter}
               onChange={(e) => setAxisFilter(e.target.value)}
-              style={{
-                border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 4,
-                padding: '4px 8px', fontSize: 11.5, fontFamily: 'var(--sans)', cursor: 'pointer',
-              }}
             >
               <option value="">全部</option>
               {(moduleFilter === '' || moduleFilter === 'mn') && <>
-                <option value="meta">体征 (meta)</option>
-                <option value="people">人物 (people)</option>
-                <option value="projects">项目 (projects)</option>
-                <option value="knowledge">知识 (knowledge)</option>
-                <option value="tension">张力 (tension)</option>
+                <option value="meta">体征</option>
+                <option value="people">人物</option>
+                <option value="projects">项目</option>
+                <option value="knowledge">知识</option>
+                <option value="tension">张力</option>
               </>}
               {(moduleFilter === '' || moduleFilter === 'ceo') && <>
                 <option value="g3">G3 专家标注</option>
@@ -435,24 +425,20 @@ function QueueView({ runId }: { runId: string | null }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ color: 'var(--ink-3)' }}>阶段</span>
               <select
-                value={stageFilter}
+                aria-label="阶段" value={stageFilter}
                 onChange={(e) => setStageFilter(e.target.value)}
-                style={{
-                  border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 4,
-                  padding: '4px 8px', fontSize: 11.5, fontFamily: 'var(--sans)', cursor: 'pointer',
-                }}
               >
                 <option value="">全部</option>
-                <option value="L1_meeting">🔵 L1 体征</option>
-                <option value="L2_aggregate">🟡 L2 聚合</option>
-                <option value="null">⚪ 单条</option>
+                <option value="L1_meeting">L1 体征</option>
+                <option value="L2_aggregate">L2 聚合</option>
+                <option value="null">单条</option>
               </select>
             </div>
           )}
         </div>
       </div>}
       {status === 'ready' && !visible.length && <p role="status">暂无符合条件的任务。</p>}
-      <div style={{ marginTop: 10, border: visible.length ? '1px solid var(--line-2)' : 0, borderRadius: 8, overflow: 'hidden', background: 'var(--paper-2)' }}>
+      <div style={{ marginTop: 10, border: visible.length ? '1px solid var(--line-2)' : 0, borderRadius: 'var(--ui-panel-radius)', overflow: 'hidden', background: 'var(--ui-surface)' }}>
         {visible.map((r, i) => {
           // F5 · 'succeeded' 跟 'done' 同色（绿）；'cancelled' 跟 'failed' 同色（红）
           const color = r.state === 'running'
@@ -474,9 +460,6 @@ function QueueView({ runId }: { runId: string | null }) {
           return (
             <div key={r.id}>
             <div className="gc-run-row" style={{
-              padding: '14px 18px', display: 'grid',
-              gridTemplateColumns: '80px minmax(0, 1.4fr) 1fr 1fr 1fr 64px', overflowWrap: 'anywhere',
-              gap: 14, alignItems: 'center',
               borderTop: i === 0 ? 'none' : '1px solid var(--line-2)',
               background: r.state === 'running' ? 'var(--teal-soft)' : 'transparent',
             }}>
@@ -503,9 +486,9 @@ function QueueView({ runId }: { runId: string | null }) {
                   )}
                   <span style={{ width: 8, height: 8, borderRadius: 99, background: axisMeta.color }} />
                   <span style={{ fontFamily: 'var(--serif)', fontSize: 14, fontWeight: 600 }}>{axisMeta.label}</span>
-                  <span style={{ fontFamily: 'var(--mono)', fontSize: 10.5, color: 'var(--ink-3)' }}>
+                  {r.subs.length > 0 && <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
                     · {r.subs.map(s => axisMeta.subs.find(x => x.id === s)?.label ?? s).join(' / ')}
-                  </span>
+                  </span>}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, fontSize: 11, color: 'var(--ink-3)' }}>
                   {isMock || runId ? <MonoMeta>{r.id}</MonoMeta> : (
@@ -525,11 +508,7 @@ function QueueView({ runId }: { runId: string | null }) {
               </div>
               <div>
                 <div style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--ink-2)' }}>
-                  {r.scope === 'meeting' && '📄 '}
-                  {r.scope === 'project' && '📁 '}
-                  {r.scope === 'topic' && '🏷 '}
-                  {r.scope === 'library' && '📚 '}
-                  {r.scope} · {r.preset}
+                  {{ meeting: '会议', project: '项目', topic: '主题', client: '相关方', library: '全库' }[r.scope] ?? r.scope} · {r.preset}
                 </div>
                 {/* 优先用 id→名称反查；meeting 用 meetingTitles，project/topic/client 用 scopeTitles */}
                 <div style={{ fontFamily: 'var(--serif)', fontSize: 12, color: 'var(--ink-2)', marginTop: 3, lineHeight: 1.35 }}>
@@ -560,23 +539,16 @@ function QueueView({ runId }: { runId: string | null }) {
                   </div>
                 )}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div className="gc-run-actions">
                 {!isMock && r.state !== 'cancelled' && r.module !== 'ceo' && (r.scopeId || r.scope === 'library') &&
-                  <button onClick={() => handleRowAction(r)} style={{
-                  border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 4,
-                  padding: '5px 9px', fontSize: 11, cursor: 'pointer', color: 'var(--ink-2)',
-                }}>
+                  <button onClick={() => handleRowAction(r)}>
                   {r.state === 'failed' ? '重试' : r.state === 'queued' || r.state === 'running' ? '取消' : '查看'}
                 </button>}
                 {/* R5 · 粒度 1：展开看 per-sub_dim 计数 */}
                 <button
                   onClick={() => setExpandedRunId(isExpanded ? null : r.id)}
-                  title={isExpanded ? '折叠' : '展开 sub_dim 详情'}
-                  style={{
-                    border: '1px solid var(--line)', background: isExpanded ? 'var(--paper-2)' : 'transparent',
-                    borderRadius: 4, padding: '4px 9px', fontSize: 10, cursor: 'pointer',
-                    color: 'var(--ink-3)', fontFamily: 'var(--mono)', letterSpacing: 0.2,
-                  }}
+                  aria-expanded={isExpanded}
+                  title={isExpanded ? '折叠详情' : '展开任务详情'}
                 >{isExpanded ? '▴ 折叠' : '▾ 详情'}</button>
               </div>
             </div>
@@ -1114,18 +1086,15 @@ function WikiView() {
         )}
       </div>
 
-      <div className="gc-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, marginBottom: 18 }}>
+      <div className="gc-stats">
         {[
           { l: '总数',           v: String(rows.length),       c: 'var(--ink)' },
           { l: '有会话记录',    v: String(generated.length),  c: 'var(--accent)' },
-          { l: '无会话记录',         v: String(pending.length),    c: 'var(--amber)' },
+          { l: '无会话记录',         v: String(pending.length),    c: 'var(--ink-2)' },
         ].map((s) => (
-          <div key={s.l} style={{
-            padding: '14px 16px', background: 'var(--paper-2)', border: '1px solid var(--line-2)',
-            borderRadius: 6, display: 'flex', flexDirection: 'column', gap: 4,
-          }}>
-            <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: 0.3 }}>{s.l}</div>
-            <div style={{ fontFamily: 'var(--serif)', fontSize: 24, fontWeight: 600, color: s.c }}>{s.v}</div>
+          <div key={s.l}>
+            <span>{s.l}</span>
+            <strong style={{ color: s.c }}>{s.v}</strong>
           </div>
         ))}
       </div>
@@ -1273,25 +1242,14 @@ export function GenerationCenter() {
       width: '100%', height: '100%', background: 'var(--paper)', color: 'var(--ink)',
       display: 'flex', flexDirection: 'column', overflow: 'hidden', fontFamily: 'var(--sans)',
     }}>
-      <header className="gc-header" style={{ padding: '28px 36px 0', borderBottom: '1px solid var(--line-2)' }}>
-        <div className="gc-tabs" style={{ display: 'flex', gap: 2, overflowX: 'auto' }}>
-          {tabs.map(t => {
-            const active = t.id === tab;
-            return (
-              <button key={t.id} aria-pressed={active} onClick={() => setTab(t.id)} style={{
-                border: 0, background: 'transparent', padding: '10px 16px', cursor: 'pointer',
-                borderBottom: active ? '2px solid var(--accent)' : '2px solid transparent',
-                color: active ? 'var(--ink)' : 'var(--ink-3)', fontSize: 13,
-                fontWeight: active ? 600 : 500, fontFamily: 'var(--sans)',
-                display: 'flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap', flexShrink: 0,
-              }}>
-                {t.label}
-              </button>
-            );
-          })}
+      <header className="gc-header">
+        <div className="mn-segments gc-sections" role="group" aria-label="生成中心视图">
+          {tabs.map(t => <button key={t.id} aria-pressed={t.id === tab} onClick={() => setTab(t.id)}>
+            {t.label}
+          </button>)}
         </div>
       </header>
-      <div className="gc-body" style={{ flex: 1, overflow: 'auto', padding: '22px 36px 32px' }}>
+      <div className="gc-body">
         {tab === 'queue'    && <QueueView key={runId} runId={runId} />}
         {tab === 'versions' && (scope.loading || scope.unavailable ? <ScopeSelection />
           : <GenerationVersions key={scope.kindId + ':' + scope.effectiveScopeId + ':' + searchParams.get('axis')} />)}

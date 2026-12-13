@@ -72,11 +72,9 @@ export function ExpertDebate() {
   };
 
   return (
-    <div className="min-h-screen bg-surface p-6">
-      <div className="max-w-7xl mx-auto mt-6">
+    <section className="min-w-0">
         <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold text-on-surface flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary">forum</span>
+          <h1 className="text-2xl md:text-[28px] font-semibold text-[var(--ui-ink)] [font-family:var(--ui-serif)] flex items-center gap-2">
             专家辩论
           </h1>
           <button
@@ -144,7 +142,7 @@ export function ExpertDebate() {
               <h2 className="font-bold text-on-surface mb-3">
                 选择辩论专家 ({selectedExperts.length}/4)
               </h2>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {experts.map((e: any) => {
                   // /experts/full 返回 id，/experts 返回 expert_id，兼容两种
                   const expertId = e.expert_id ?? e.id;
@@ -316,7 +314,6 @@ export function ExpertDebate() {
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </section>
   );
 }

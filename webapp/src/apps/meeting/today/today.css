@@ -1,5 +1,5 @@
 .meeting-today {
-  --mt-link: #95401f;
+  --mt-link: var(--accent);
   background: var(--paper);
   color: var(--ink);
   min-height: 100%;
@@ -9,7 +9,7 @@
 .mt-content {
   max-width: 1120px;
   margin-inline: auto;
-  padding: clamp(28px, 4vw, 60px) clamp(24px, 4vw, 56px) 64px;
+  padding: clamp(24px, 3vw, 44px) var(--ui-gutter) 64px;
 }
 .meeting-today :is(ul,p) { margin: 0; padding: 0; list-style: none; }
 .meeting-today p { color: var(--ink-3); font-size: 14px; }
@@ -23,12 +23,12 @@
 .mt-context span { margin: 0 6px; }
 .meeting-today h1 {
   margin: 8px 0;
-  font: 600 clamp(27px, 3vw, 38px)/1.35 var(--serif);
+  font: 600 clamp(25px, 2.5vw, 32px)/1.35 var(--serif);
   letter-spacing: .01em;
 }
 .meeting-today .mt-summary { color: var(--ink-2); font-size: 16px; }
 .mt-columns {
-  margin-top: 32px;
+  margin-top: 24px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(28px, 4vw, 56px);
@@ -61,18 +61,15 @@
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
-.mt-label { min-width: 34px; }
 .mt-label.mt-late { color: var(--mt-link); font-weight: 600; }
 .mt-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 550; }
 .mt-count { color: var(--ink-2); font-size: 14px; }
 .mt-caret {
   color: var(--ink-3);
-  font: 21px/1 var(--sans);
-  width: 10px;
-  text-align: center;
+  flex-shrink: 0;
 }
 .mt-group[open] .mt-caret { transform: rotate(90deg); }
-.meeting-today .mt-empty-row { padding-right: 22px; }
+.meeting-today .mt-empty-row { padding-right: 27px; }
 .mt-empty-row :is(.mt-title,.mt-count) { color: var(--ink-3); font-weight: 400; }
 .mt-details { background: var(--paper-2); padding: 0 14px; border-radius: 0 0 8px 8px; }
 .mt-details li > :is(a,div) { display: block; padding: 12px 0; color: var(--ink); font-size: 14px; }
@@ -93,6 +90,7 @@
   cursor: pointer;
 }
 @media (hover: hover) {
+  .meeting-today :is(summary,a).mt-row:hover { background: var(--paper-2); box-shadow: 8px 0 var(--paper-2), -8px 0 var(--paper-2); }
   .meeting-today :is(summary,a):hover .mt-title, .mt-details li a:hover { color: var(--mt-link); }
   .mt-heading a:hover, .mt-more a:hover { text-decoration: underline; }
   .mt-retry button:hover { border-color: currentColor; }
@@ -102,14 +100,13 @@
   .mt-content { max-width: 760px; }
 }
 @media (max-width: 600px) {
-  .mt-content { padding: 22px 5vw 48px; }
+  .mt-content { padding: 22px var(--ui-gutter) 48px; }
   .meeting-today .mt-summary { font-size: 15px; }
   .mt-columns { margin-top: 14px; gap: 16px; }
   .meeting-today .mt-row { padding-block: 13px; min-height: 56px; gap: 8px; }
   .meeting-today .mt-heading h2 { font-size: 16px; }
   .mt-row time { font-size: 12px; }
-  .mt-label { min-width: 30px; }
-  .meeting-today .mt-empty-row { padding-right: 18px; }
+  .meeting-today .mt-empty-row { padding-right: 23px; }
 }
 .mt-content.mt-follow-ups { max-width: 860px; }
 .mt-follow-ups .mt-context a { display: inline-block; padding: 8px 0; font-weight: 550; }

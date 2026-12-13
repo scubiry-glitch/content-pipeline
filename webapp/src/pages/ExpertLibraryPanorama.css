@@ -1,8 +1,13 @@
 /* 专家体系全景图 — 样式镜像 ContentLibraryPipeline.css，选择器前缀改为 panorama-* */
 
-.panorama-page { padding: 24px; }
+.panorama-page { min-width: 0; }
+.panorama-page h1 { font: 600 28px/1.3 var(--ui-serif); color: var(--ui-ink); }
+.panorama-page h1 + p { font-size: 14px; color: var(--ui-ink-3); }
+@media (max-width: 860px) {
+  .panorama-page h1 { font-size: 24px; }
+}
 
-.panorama-flow {
+.panorama-page .panorama-flow {
   position: relative;
   background: white;
   border: 1px solid hsl(30 20% 88%);
@@ -11,14 +16,14 @@
   overflow-x: auto;
   min-height: 560px;
 }
-.panorama-svg-overlay {
+.panorama-page .panorama-svg-overlay {
   position: absolute;
   top: 0; left: 0;
   width: 100%; height: 100%;
   pointer-events: none;
   z-index: 1;
 }
-.panorama-flow-inner {
+.panorama-page .panorama-flow-inner {
   display: grid;
   grid-template-columns: 140px 200px 1fr 220px;
   gap: 24px;
@@ -28,7 +33,7 @@
   z-index: 2;
 }
 
-.panorama-col-label {
+.panorama-page .panorama-col-label {
   font-size: 11px;
   font-weight: 600;
   color: hsl(30 20% 55%);
@@ -40,8 +45,8 @@
 }
 
 /* 数据源 */
-.panorama-source { display: flex; flex-direction: column; gap: 12px; }
-.source-node {
+.panorama-page .panorama-source { display: flex; flex-direction: column; gap: 12px; }
+.panorama-page .source-node {
   background: hsl(40 30% 96%);
   border: 1.5px solid hsl(30 25% 80%);
   border-radius: 8px;
@@ -50,14 +55,14 @@
   cursor: pointer;
   transition: all 0.15s;
 }
-.source-node:hover { border-color: hsl(30 50% 55%); box-shadow: 0 2px 8px hsl(30 30% 80% / 0.4); }
-.source-icon { font-size: 18px; display: block; margin-bottom: 2px; }
-.source-label { font-size: 12px; font-weight: 600; color: hsl(20 30% 30%); display: block; }
-.source-count { font-size: 11px; color: hsl(30 20% 55%); }
+.panorama-page .source-node:hover { border-color: hsl(30 50% 55%); box-shadow: 0 2px 8px hsl(30 30% 80% / 0.4); }
+.panorama-page .source-icon { font-size: 18px; display: block; margin-bottom: 2px; }
+.panorama-page .source-label { font-size: 12px; font-weight: 600; color: hsl(20 30% 30%); display: block; }
+.panorama-page .source-count { font-size: 11px; color: hsl(30 20% 55%); }
 
 /* 加工步骤 */
-.panorama-steps { display: flex; flex-direction: column; gap: 10px; }
-.step-node {
+.panorama-page .panorama-steps { display: flex; flex-direction: column; gap: 10px; }
+.panorama-page .step-node {
   background: white;
   border: 2px solid hsl(220 40% 75%);
   border-radius: 8px;
@@ -66,8 +71,8 @@
   transition: all 0.15s;
   position: relative;
 }
-.step-node:hover { border-color: hsl(220 50% 55%); box-shadow: 0 2px 8px hsl(220 30% 80% / 0.4); }
-.step-node.parallel-hint::after {
+.panorama-page .step-node:hover { border-color: hsl(220 50% 55%); box-shadow: 0 2px 8px hsl(220 30% 80% / 0.4); }
+.panorama-page .step-node.parallel-hint::after {
   content: '⇅ 可并行';
   position: absolute;
   right: -4px;
@@ -79,8 +84,8 @@
   border-radius: 4px;
   border: 1px solid hsl(150 30% 80%);
 }
-.step-header { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
-.step-number {
+.panorama-page .step-header { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.panorama-page .step-number {
   font-size: 10px;
   font-weight: 700;
   color: white;
@@ -90,36 +95,36 @@
   min-width: 16px;
   text-align: center;
 }
-.step-label { font-size: 12px; font-weight: 600; color: hsl(220 40% 25%); }
-.step-desc { font-size: 10px; color: hsl(220 20% 55%); margin-top: 2px; }
-.step-stat { font-size: 10px; color: hsl(220 30% 50%); margin-top: 4px; font-weight: 500; }
+.panorama-page .step-label { font-size: 12px; font-weight: 600; color: hsl(220 40% 25%); }
+.panorama-page .step-desc { font-size: 10px; color: hsl(220 20% 55%); margin-top: 2px; }
+.panorama-page .step-stat { font-size: 10px; color: hsl(220 30% 50%); margin-top: 4px; font-weight: 500; }
 
 /* 产出物 */
-.panorama-outputs { display: flex; flex-direction: column; gap: 14px; }
-.phase-group {
+.panorama-page .panorama-outputs { display: flex; flex-direction: column; gap: 14px; }
+.panorama-page .phase-group {
   border-radius: 8px;
   padding: 10px;
   border: 1.5px dashed;
 }
-.phase-group.phase-profile   { border-color: hsl(210 40% 75%); background: hsl(210 40% 98%); }
-.phase-group.phase-match     { border-color: hsl(140 35% 70%); background: hsl(140 30% 98%); }
-.phase-group.phase-output    { border-color: hsl(30 45% 70%);  background: hsl(30 40% 98%);  }
-.phase-group.phase-collab    { border-color: hsl(260 40% 75%); background: hsl(260 30% 98%); }
-.phase-group.phase-feedback  { border-color: hsl(0 40% 75%);   background: hsl(0 35% 98%);   }
-.phase-label {
+.panorama-page .phase-group.phase-profile   { border-color: hsl(210 40% 75%); background: hsl(210 40% 98%); }
+.panorama-page .phase-group.phase-match     { border-color: hsl(140 35% 70%); background: hsl(140 30% 98%); }
+.panorama-page .phase-group.phase-output    { border-color: hsl(30 45% 70%);  background: hsl(30 40% 98%);  }
+.panorama-page .phase-group.phase-collab    { border-color: hsl(260 40% 75%); background: hsl(260 30% 98%); }
+.panorama-page .phase-group.phase-feedback  { border-color: hsl(0 40% 75%);   background: hsl(0 35% 98%);   }
+.panorama-page .phase-label {
   font-size: 11px;
   font-weight: 700;
   margin-bottom: 6px;
   letter-spacing: 0.3px;
 }
-.phase-profile  .phase-label { color: hsl(210 50% 40%); }
-.phase-match    .phase-label { color: hsl(140 45% 35%); }
-.phase-output   .phase-label { color: hsl(30 55% 35%);  }
-.phase-collab   .phase-label { color: hsl(260 45% 40%); }
-.phase-feedback .phase-label { color: hsl(0 50% 40%);   }
-.phase-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.panorama-page .phase-profile  .phase-label { color: hsl(210 50% 40%); }
+.panorama-page .phase-match    .phase-label { color: hsl(140 45% 35%); }
+.panorama-page .phase-output   .phase-label { color: hsl(30 55% 35%);  }
+.panorama-page .phase-collab   .phase-label { color: hsl(260 45% 40%); }
+.panorama-page .phase-feedback .phase-label { color: hsl(0 50% 40%);   }
+.panorama-page .phase-items { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.output-node {
+.panorama-page .output-node {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -131,10 +136,10 @@
   transition: all 0.15s;
   font-size: 12px;
 }
-.output-node:hover { border-color: hsl(250 50% 55%); box-shadow: 0 1px 6px hsl(250 30% 70% / 0.3); }
-.output-id { font-weight: 700; color: hsl(250 40% 50%); }
-.output-name { color: hsl(20 30% 25%); font-weight: 500; }
-.output-count {
+.panorama-page .output-node:hover { border-color: hsl(250 50% 55%); box-shadow: 0 1px 6px hsl(250 30% 70% / 0.3); }
+.panorama-page .output-id { font-weight: 700; color: hsl(250 40% 50%); }
+.panorama-page .output-name { color: hsl(20 30% 25%); font-weight: 500; }
+.panorama-page .output-count {
   font-size: 10px;
   color: white;
   background: hsl(250 45% 55%);
@@ -143,7 +148,7 @@
   margin-left: 2px;
   font-weight: 600;
 }
-.output-step-tag {
+.panorama-page .output-step-tag {
   font-size: 9px;
   color: hsl(220 40% 55%);
   background: hsl(220 30% 94%);
@@ -151,19 +156,19 @@
   padding: 0 4px;
   font-weight: 600;
 }
-.output-mode-badge {
+.panorama-page .output-mode-badge {
   font-size: 9px;
   border-radius: 3px;
   padding: 0 4px;
   font-weight: 700;
 }
-.precomputed-badge { color: hsl(140 50% 30%); background: hsl(140 40% 92%); }
-.querytime-badge   { color: hsl(30 60% 40%);  background: hsl(30 50% 92%);  }
-.output-precomputed { border-color: hsl(140 35% 70%); }
-.output-precomputed:hover { border-color: hsl(140 50% 50%); }
-.output-querytime { border-style: dashed; }
+.panorama-page .precomputed-badge { color: hsl(140 50% 30%); background: hsl(140 40% 92%); }
+.panorama-page .querytime-badge   { color: hsl(30 60% 40%);  background: hsl(30 50% 92%);  }
+.panorama-page .output-precomputed { border-color: hsl(140 35% 70%); }
+.panorama-page .output-precomputed:hover { border-color: hsl(140 50% 50%); }
+.panorama-page .output-querytime { border-style: dashed; }
 
-.flow-arrow {
+.panorama-page .flow-arrow {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -173,53 +178,53 @@
 }
 
 /* 弹窗 */
-.panorama-modal .modal-content { max-width: 520px; width: 95vw; }
-.panorama-modal .modal-header { background: hsl(250 30% 97%); }
-.panorama-modal-stats {
+.panorama-page .panorama-modal .modal-content { max-width: 520px; width: 95vw; }
+.panorama-page .panorama-modal .modal-header { background: hsl(250 30% 97%); }
+.panorama-page .panorama-modal-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
   margin-bottom: 16px;
 }
-.panorama-stat-card {
+.panorama-page .panorama-stat-card {
   background: hsl(40 30% 97%);
   border: 1px solid hsl(30 20% 90%);
   border-radius: 6px;
   padding: 10px;
   text-align: center;
 }
-.panorama-stat-value {
+.panorama-page .panorama-stat-value {
   font-size: 22px;
   font-weight: 700;
   color: hsl(250 45% 45%);
 }
-.panorama-stat-label {
+.panorama-page .panorama-stat-label {
   font-size: 11px;
   color: hsl(30 20% 50%);
   margin-top: 2px;
 }
-.panorama-modal-section { margin-bottom: 14px; }
-.panorama-modal-section h4 {
+.panorama-page .panorama-modal-section { margin-bottom: 14px; }
+.panorama-page .panorama-modal-section h4 {
   font-size: 12px;
   font-weight: 600;
   margin: 0 0 6px;
 }
-.section-upstream h4 { color: hsl(210 50% 40%); }
-.section-downstream h4 { color: hsl(140 45% 35%); }
-.panorama-modal-section ul {
+.panorama-page .section-upstream h4 { color: hsl(210 50% 40%); }
+.panorama-page .section-downstream h4 { color: hsl(140 45% 35%); }
+.panorama-page .panorama-modal-section ul {
   margin: 0;
   padding: 0 0 0 14px;
   font-size: 12px;
   line-height: 1.8;
   color: hsl(20 20% 40%);
 }
-.panorama-modal-actions {
+.panorama-page .panorama-modal-actions {
   display: flex;
   gap: 8px;
   padding-top: 12px;
   border-top: 1px solid hsl(30 20% 92%);
 }
-.panorama-modal-actions a {
+.panorama-page .panorama-modal-actions a {
   flex: 1;
   padding: 8px 12px;
   border-radius: 6px;
@@ -231,16 +236,16 @@
   border: 1px solid hsl(30 20% 85%);
   transition: all 0.15s;
 }
-.panorama-modal-actions .action-primary {
+.panorama-page .panorama-modal-actions .action-primary {
   background: hsl(250 45% 55%);
   color: white !important;
   border-color: hsl(250 45% 55%) !important;
 }
-.panorama-modal-actions .action-primary:hover { background: hsl(250 45% 48%); }
+.panorama-page .panorama-modal-actions .action-primary:hover { background: hsl(250 45% 48%); }
 
 /* 应用场景 */
-.panorama-apps { display: flex; flex-direction: column; gap: 10px; }
-.app-node {
+.panorama-page .panorama-apps { display: flex; flex-direction: column; gap: 10px; }
+.panorama-page .app-node {
   padding: 10px 12px;
   background: white;
   border: 1.5px solid hsl(260 30% 85%);
@@ -248,21 +253,21 @@
   cursor: pointer;
   transition: all 0.15s;
 }
-.app-node:hover {
+.panorama-page .app-node:hover {
   border-color: hsl(260 50% 55%);
   box-shadow: 0 2px 8px hsl(260 30% 80% / 0.4);
   transform: translateX(2px);
 }
-.app-header { display: flex; align-items: center; gap: 6px; }
-.app-icon { font-size: 16px; }
-.app-label { font-size: 12px; font-weight: 600; color: hsl(20 30% 25%); }
-.app-desc {
+.panorama-page .app-header { display: flex; align-items: center; gap: 6px; }
+.panorama-page .app-icon { font-size: 16px; }
+.panorama-page .app-label { font-size: 12px; font-weight: 600; color: hsl(20 30% 25%); }
+.panorama-page .app-desc {
   font-size: 10px;
   color: hsl(30 20% 55%);
   margin-top: 3px;
   line-height: 1.4;
 }
-.app-link {
+.panorama-page .app-link {
   font-size: 9px;
   color: hsl(250 40% 55%);
   margin-top: 4px;
@@ -271,19 +276,19 @@
 
 /* 暗色模式 */
 @media (prefers-color-scheme: dark) {
-  .panorama-flow { background: hsl(220 15% 12%); border-color: hsl(220 15% 22%); }
-  .source-node { background: hsl(220 15% 16%); border-color: hsl(220 15% 28%); }
-  .source-label { color: hsl(30 20% 85%); }
-  .step-node { background: hsl(220 15% 16%); }
-  .output-node { background: hsl(220 15% 16%); border-color: hsl(220 15% 28%); }
-  .output-name { color: hsl(30 20% 85%); }
-  .phase-group.phase-profile  { background: hsl(210 20% 13%); }
-  .phase-group.phase-match    { background: hsl(140 15% 13%); }
-  .phase-group.phase-output   { background: hsl(30 20% 13%);  }
-  .phase-group.phase-collab   { background: hsl(260 15% 13%); }
-  .phase-group.phase-feedback { background: hsl(0 15% 13%);   }
-  .panorama-stat-card { background: hsl(220 15% 16%); border-color: hsl(220 15% 25%); }
-  .app-node { background: hsl(220 15% 16%); border-color: hsl(220 15% 28%); }
-  .app-label { color: hsl(30 20% 85%); }
-  .app-desc { color: hsl(30 15% 60%); }
+  .panorama-page .panorama-flow { background: hsl(220 15% 12%); border-color: hsl(220 15% 22%); }
+  .panorama-page .source-node { background: hsl(220 15% 16%); border-color: hsl(220 15% 28%); }
+  .panorama-page .source-label { color: hsl(30 20% 85%); }
+  .panorama-page .step-node { background: hsl(220 15% 16%); }
+  .panorama-page .output-node { background: hsl(220 15% 16%); border-color: hsl(220 15% 28%); }
+  .panorama-page .output-name { color: hsl(30 20% 85%); }
+  .panorama-page .phase-group.phase-profile  { background: hsl(210 20% 13%); }
+  .panorama-page .phase-group.phase-match    { background: hsl(140 15% 13%); }
+  .panorama-page .phase-group.phase-output   { background: hsl(30 20% 13%);  }
+  .panorama-page .phase-group.phase-collab   { background: hsl(260 15% 13%); }
+  .panorama-page .phase-group.phase-feedback { background: hsl(0 15% 13%);   }
+  .panorama-page .panorama-stat-card { background: hsl(220 15% 16%); border-color: hsl(220 15% 25%); }
+  .panorama-page .app-node { background: hsl(220 15% 16%); border-color: hsl(220 15% 28%); }
+  .panorama-page .app-label { color: hsl(30 20% 85%); }
+  .panorama-page .app-desc { color: hsl(30 15% 60%); }
 }

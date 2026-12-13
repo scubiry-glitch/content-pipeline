@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState, type FormEvent, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type CSSProperties } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { authClient } from '../api/client';
-import '../prototype/meeting/_tokens.css';
-import '../apps/ceo/_tokens.css';
 
 // ───────────────────────────────────────────────────────────────
 // 应用入口表 — 下拉项 → 着陆路径 + 主题
@@ -30,7 +28,7 @@ const APPS: AppEntry[] = [
 const DEFAULT_APP_ID = 'portal';
 
 // ───────────────────────────────────────────────────────────────
-// 主题 token 解析（避开 var(--…) 因为不在对应 className 容器下）
+// 登录面板随所选入口切换色板，排版共用应用主题
 // ───────────────────────────────────────────────────────────────
 interface ThemeTokens {
   pageBg: string;
@@ -46,10 +44,8 @@ interface ThemeTokens {
   accent: string;
   accentSoft: string;
   accentInk: string;      // 按钮上的字色
-  monoLabel: string;      // mono 小标签 (§01 / 邮箱 / 密码) 颜色
   serif: string;
   sans: string;
-  mono: string;
   cardShadow: string;
   buttonShadow: string;
   logoBg: string;
@@ -58,44 +54,38 @@ interface ThemeTokens {
   logoFontStyle: 'normal' | 'italic';
   logoBorder?: string;
   logoRadius: number;
-  cardRadius: number;
-  titleItalic: boolean;   // 标题是否斜体
   errorBg: string;
   errorFg: string;
   errorBorder: string;
   errorBar: string;
-  metaTopRight: string;   // 顶部右侧 meta 文本
   // moonlight / cinematic glow（仅 ceo dark 用，meeting 留空）
   moonlight?: string;
 }
 
-const SANS = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Noto Sans SC", sans-serif';
-const SERIF = '"Source Serif 4", "Noto Serif SC", Georgia, serif';
-const MONO = '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace';
+const SANS = 'var(--ui-sans)';
+const SERIF = 'var(--ui-serif)';
 
 const THEMES: Record<ThemeId, ThemeTokens> = {
   portal: {
-    pageBg: '#F2F1EC',
+    pageBg: 'var(--ui-paper)',
     pageGradient: `
       radial-gradient(ellipse 640px 420px at 14% 10%, rgba(35,104,92,0.11) 0%, transparent 60%),
       radial-gradient(ellipse 680px 440px at 86% 88%, rgba(166,117,70,0.11) 0%, transparent 60%)
     `,
-    paper: '#FBFAF7',
-    paper2: '#F2F1EC',
-    ink: '#16201D',
-    ink2: '#3A4743',
-    ink3: '#63706B',
-    ink4: '#8B9691',
-    line: 'rgba(22,32,29,0.14)',
-    line2: 'rgba(22,32,29,0.08)',
+    paper: 'var(--ui-surface)',
+    paper2: 'var(--ui-muted)',
+    ink: 'var(--ui-ink)',
+    ink2: 'var(--ui-ink-2)',
+    ink3: 'var(--ui-ink-3)',
+    ink4: 'var(--ui-ink-3)',
+    line: 'var(--ui-line)',
+    line2: 'var(--ui-line-soft)',
     accent: '#132A25',
     accentSoft: 'rgba(35,104,92,0.10)',
     accentInk: '#F4EFE6',
-    monoLabel: '#23685C',
     serif: SERIF,
     sans: SANS,
-    mono: MONO,
-    cardShadow: '0 1px 0 rgba(255,255,255,0.75) inset, 0 28px 64px -30px rgba(19,42,37,0.22), 0 4px 16px -6px rgba(19,42,37,0.08)',
+    cardShadow: 'var(--ui-shadow)',
     buttonShadow: '0 1px 0 rgba(166,117,70,0.35) inset, 0 4px 14px -4px rgba(19,42,37,0.35)',
     logoBg: '#132A25',
     logoFg: '#F4EFE6',
@@ -103,49 +93,41 @@ const THEMES: Record<ThemeId, ThemeTokens> = {
     logoFontStyle: 'italic',
     logoBorder: '1px solid rgba(166,117,70,0.45)',
     logoRadius: 8,
-    cardRadius: 10,
-    titleItalic: false,
     errorBg: 'rgba(181,61,48,0.07)',
     errorFg: '#962E23',
     errorBorder: 'rgba(181,61,48,0.25)',
     errorBar: '#B53D30',
-    metaTopRight: 'atlas · hub',
   },
   meeting: {
-    pageBg: '#f0eee9',
+    pageBg: 'var(--ui-paper)',
     pageGradient: `
       radial-gradient(ellipse at 18% 12%, oklch(0.92 0.04 40 / 0.35) 0%, transparent 45%),
       radial-gradient(ellipse at 82% 88%, oklch(0.93 0.03 200 / 0.35) 0%, transparent 45%)
     `,
-    paper: 'oklch(0.985 0.006 75)',
-    paper2: 'oklch(0.965 0.008 75)',
-    ink: 'oklch(0.22 0.01 60)',
-    ink2: 'oklch(0.38 0.01 60)',
-    ink3: 'oklch(0.55 0.01 60)',
-    ink4: 'oklch(0.72 0.01 60)',
-    line: 'oklch(0.88 0.01 75)',
-    line2: 'oklch(0.92 0.008 75)',
-    accent: 'oklch(0.58 0.13 40)',
-    accentSoft: 'oklch(0.92 0.04 40)',
+    paper: 'var(--ui-surface)',
+    paper2: 'var(--ui-muted)',
+    ink: 'var(--ui-ink)',
+    ink2: 'var(--ui-ink-2)',
+    ink3: 'var(--ui-ink-3)',
+    ink4: 'var(--ui-ink-3)',
+    line: 'var(--ui-line)',
+    line2: 'var(--ui-line-soft)',
+    accent: 'var(--ui-accent)',
+    accentSoft: 'var(--ui-accent-soft)',
     accentInk: 'oklch(0.985 0.006 75)',
-    monoLabel: 'oklch(0.55 0.01 60)',
     serif: SERIF,
     sans: SANS,
-    mono: MONO,
-    cardShadow: '0 1px 0 rgba(255,255,255,0.6) inset, 0 24px 60px -28px rgba(40,28,18,0.18), 0 4px 14px -6px rgba(40,28,18,0.08)',
+    cardShadow: 'var(--ui-shadow)',
     buttonShadow: '0 1px 0 rgba(255,255,255,0.18) inset, 0 1px 2px rgba(80,40,20,0.18)',
     logoBg: 'oklch(0.22 0.01 60)',
     logoFg: 'oklch(0.985 0.006 75)',
     logoFontFamily: SERIF,
     logoFontStyle: 'italic',
     logoRadius: 8,
-    cardRadius: 8,
-    titleItalic: false,
     errorBg: 'oklch(0.96 0.025 25)',
     errorFg: 'oklch(0.42 0.13 25)',
     errorBorder: 'oklch(0.88 0.05 25)',
     errorBar: 'oklch(0.55 0.15 25)',
-    metaTopRight: 'v2.0',
   },
   // CEO 内部世界 — 暗色 / 月光 / 金色棱镜
   // 来源: apps/ceo/_tokens.css .ceo-proto-internal + CEOHomePane "欢迎回来" 头部
@@ -167,10 +149,8 @@ const THEMES: Record<ThemeId, ThemeTokens> = {
     accent: '#D9B88E',
     accentSoft: 'rgba(217,184,142,0.14)',
     accentInk: '#1F1B16',
-    monoLabel: '#D9B88E',
     serif: SERIF,
     sans: SANS,
-    mono: MONO,
     cardShadow: '0 1px 0 rgba(217,184,142,0.10) inset, 0 40px 90px -30px rgba(0,0,0,0.7), 0 12px 30px -10px rgba(0,0,0,0.45), 0 0 0 1px rgba(217,184,142,0.04)',
     buttonShadow: '0 1px 0 rgba(255,240,210,0.30) inset, 0 6px 18px -6px rgba(217,184,142,0.40), 0 0 0 1px rgba(217,184,142,0.20)',
     logoBg: 'rgba(217,184,142,0.10)',
@@ -179,13 +159,10 @@ const THEMES: Record<ThemeId, ThemeTokens> = {
     logoFontStyle: 'italic',
     logoBorder: '1px solid rgba(217,184,142,0.25)',
     logoRadius: 10,
-    cardRadius: 10,
-    titleItalic: true,
     errorBg: 'rgba(214,69,69,0.10)',
     errorFg: '#F0B4A8',
     errorBorder: 'rgba(214,69,69,0.30)',
     errorBar: '#D64545',
-    metaTopRight: 'world · internal',
     moonlight: 'radial-gradient(circle, rgba(217,184,142,0.30), transparent 70%)',
   },
 };
@@ -255,7 +232,7 @@ export function Login() {
       const msg =
         err?.response?.data?.message ||
         err?.message ||
-        'Login failed';
+        '登录失败，请检查用户名和密码。';
       setError(msg);
     } finally {
       setSubmitting(false);
@@ -264,13 +241,13 @@ export function Login() {
 
   return (
     <div style={{
-      minHeight: '100vh',
+      minHeight: '100dvh',
+      colorScheme: selectedApp.theme === 'ceo' ? 'dark' : 'light',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      padding: 24,
+      padding: '24px var(--ui-gutter)',
       position: 'relative',
-      overflow: 'hidden',
       background: t.pageBg,
       fontFamily: t.sans,
       color: t.ink,
@@ -301,49 +278,37 @@ export function Login() {
         position: 'relative',
         background: t.paper,
         border: `1px solid ${t.line2}`,
-        borderRadius: t.cardRadius,
-        padding: '36px 40px 32px',
+        borderRadius: 'var(--ui-panel-radius)',
+        padding: 'clamp(22px, 6vw, 36px)',
         boxShadow: t.cardShadow,
         transition: 'background 300ms ease, border-color 300ms ease, box-shadow 300ms ease, border-radius 300ms ease',
       }}>
-        {/* 顶部 mono 标记 */}
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          marginBottom: 28,
-        }}>
-          <span style={monoMeta(t, t.ink4)}>/auth/login</span>
-          <span style={monoMeta(t, selectedApp.theme === 'ceo' ? t.accent : t.ink4)}>
-            {t.metaTopRight}
-          </span>
-        </div>
-
         {/* Logo + 标题 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 6 }}>
-          <div style={{
+          <div aria-hidden style={{
             width: 44, height: 44, borderRadius: t.logoRadius,
             background: t.logoBg, color: t.logoFg,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontFamily: t.logoFontFamily, fontStyle: t.logoFontStyle,
-            fontWeight: 500, fontSize: 24,
+            fontFamily: t.serif,
+            fontWeight: 600, fontSize: 23,
             flexShrink: 0,
             border: t.logoBorder ?? 'none',
             boxShadow: selectedApp.theme === 'ceo'
               ? '0 0 24px -4px rgba(217,184,142,0.30), 0 0 0 1px rgba(217,184,142,0.10) inset'
               : 'none',
             transition: 'background 300ms ease, border-radius 300ms ease',
-          }}>{selectedApp.glyph}</div>
+          }}>墨</div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <h1 style={{
               margin: 0,
-              fontFamily: t.serif, fontWeight: 500, fontSize: 28,
-              fontStyle: t.titleItalic ? 'italic' : 'normal',
+              fontFamily: t.serif, fontWeight: 600, fontSize: 25,
               letterSpacing: '-0.015em', color: t.ink,
               lineHeight: 1.1,
             }}>
-              {selectedApp.label}
+              墨凡笔记
             </h1>
-            <div style={{ ...monoMeta(t, t.ink3), marginTop: 2 }}>
-              {selectedApp.sub}
+            <div style={{ color: t.ink3, fontSize: 13, marginTop: 4 }}>
+              登录工作区
             </div>
           </div>
         </div>
@@ -351,42 +316,41 @@ export function Login() {
         {/* 分割 */}
         <div style={{ height: 1, background: t.line2, margin: '24px 0 22px' }} />
 
-        <div style={{ ...sectionLabel(t), marginBottom: 16 }}>
-          <span style={{ color: t.ink4 }}>§01</span>{' '}登录到您的工作区
-        </div>
-
-        <form onSubmit={onSubmit}>
-          <label style={labelStyle(t)}>用户名或邮箱</label>
+        <form onSubmit={onSubmit} aria-label="登录工作区" aria-busy={submitting}>
+          <label htmlFor="login-user" style={labelStyle(t)}>用户名或邮箱</label>
           <input
             type="text"
+            id="login-user"
             inputMode="email"
             autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             onFocus={() => setEmailFocus(true)}
             onBlur={() => setEmailFocus(false)}
-            placeholder="用户名或 xx@abc.com"
+            placeholder="请输入用户名或邮箱"
             required
             autoFocus
             disabled={submitting}
             style={inputStyle(t, emailFocus)}
           />
 
-          <label style={{ ...labelStyle(t), marginTop: 18 }}>密码</label>
+          <label htmlFor="login-password" style={{ ...labelStyle(t), marginTop: 16 }}>密码</label>
           <input
             type="password"
+            id="login-password"
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             onFocus={() => setPasswordFocus(true)}
             onBlur={() => setPasswordFocus(false)}
-            placeholder="••••••••"
+            placeholder="请输入密码"
             required
             disabled={submitting}
             style={inputStyle(t, passwordFocus)}
           />
 
           {/* 应用入口下拉 */}
-          <label style={{ ...labelStyle(t), marginTop: 18 }}>登录后前往</label>
+          <label htmlFor="login-destination" style={{ ...labelStyle(t), marginTop: 16 }}>登录后前往</label>
           <AppSelect
             t={t}
             apps={APPS}
@@ -397,30 +361,19 @@ export function Login() {
             disabled={submitting}
           />
 
-          {/* 记住登录 + hint */}
-          <div style={{
-            marginTop: 16,
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            gap: 12,
+          <label style={{
+            display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, marginTop: 6,
+            fontSize: 13, color: t.ink2, cursor: submitting ? 'default' : 'pointer',
           }}>
-            <Checkbox
-              t={t}
-              checked={rememberMe}
-              onChange={setRememberMe}
-              disabled={submitting}
-              label="30 天免登录"
-            />
-            <span style={{
-              fontFamily: t.mono, fontSize: 10, letterSpacing: 0.2,
-              color: t.ink4,
-            }}>
-              {rememberMe ? '30 d · persistent' : '1 d · session'}
-            </span>
-          </div>
+            <input type="checkbox" checked={rememberMe} disabled={submitting}
+              onChange={e => setRememberMe(e.target.checked)}
+              style={{ margin: 0, width: 16, height: 16, accentColor: t.accent }} />
+            30 天免登录
+          </label>
 
           {error && (
-            <div style={{
-              marginTop: 14,
+            <div role="alert" style={{
+              overflowWrap: 'anywhere', marginBottom: 6,
               padding: '10px 12px',
               background: t.errorBg,
               color: t.errorFg,
@@ -431,12 +384,7 @@ export function Login() {
               fontFamily: t.sans,
               display: 'flex', alignItems: 'flex-start', gap: 8,
             }}>
-              <span style={{
-                fontFamily: t.mono, fontSize: 10, letterSpacing: '0.12em',
-                textTransform: 'uppercase', color: t.errorBar,
-                flexShrink: 0, marginTop: 1,
-              }}>err</span>
-              <span>{error}</span>
+              {error}
             </div>
           )}
 
@@ -444,15 +392,15 @@ export function Login() {
             type="submit"
             disabled={submitting}
             style={{
-              marginTop: 24,
+              marginTop: 10, minHeight: 46,
               width: '100%',
               padding: '11px 16px',
               background: submitting ? mix(t.accent, t.paper2, 0.55) : t.accent,
               color: t.accentInk,
               border: `1px solid ${submitting ? mix(t.accent, t.paper2, 0.55) : t.accent}`,
-              borderRadius: 6,
-              fontSize: 14,
-              fontWeight: 500,
+              borderRadius: 'var(--ui-radius)',
+              fontSize: 15,
+              fontWeight: 600,
               fontFamily: t.sans,
               letterSpacing: 0.2,
               cursor: submitting ? 'not-allowed' : 'pointer',
@@ -463,12 +411,11 @@ export function Login() {
             onMouseUp={(e) => ((e.currentTarget as HTMLButtonElement).style.transform = 'translateY(0)')}
             onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.transform = 'translateY(0)')}
           >
-            {submitting ? '登录中…' : `登录 → ${selectedApp.label}`}
+            {submitting ? '登录中…' : '登录'}
           </button>
         </form>
 
-        {/* OAuth 区 */}
-        <div style={{
+        {googleEnabled && <div style={{
           marginTop: 26,
           paddingTop: 20,
           borderTop: `1px solid ${t.line2}`,
@@ -477,86 +424,41 @@ export function Login() {
           <div style={{
             position: 'absolute', top: -8, left: '50%', transform: 'translateX(-50%)',
             background: t.paper, padding: '0 10px',
-            fontFamily: t.mono, fontSize: 10, letterSpacing: '0.18em',
-            textTransform: 'uppercase', color: t.ink4,
+            fontFamily: t.sans, fontSize: 12, color: t.ink3,
           }}>
             或
           </div>
 
-          {googleEnabled ? (
-            <a
-              href={`/api/auth/oauth/google/start?next=${encodeURIComponent(next || selectedApp.path)}`}
-              style={{
-                padding: '10px 16px',
-                background: t.paper,
-                color: t.ink2,
-                border: `1px solid ${t.line}`,
-                borderRadius: 6,
-                fontSize: 13.5,
-                fontWeight: 500,
-                fontFamily: t.sans,
-                cursor: 'pointer',
-                textAlign: 'center',
-                textDecoration: 'none',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
-                transition: 'background 0.15s, border-color 0.15s',
-              }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLAnchorElement).style.background = t.paper2;
-                (e.currentTarget as HTMLAnchorElement).style.borderColor = t.ink4;
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLAnchorElement).style.background = t.paper;
-                (e.currentTarget as HTMLAnchorElement).style.borderColor = t.line;
-              }}
-            >
-              <GoogleGlyph />
-              使用 Google 登录
-            </a>
-          ) : (
-            <button
-              type="button"
-              disabled
-              title="后端未配置 GOOGLE_OAUTH_CLIENT_ID / SECRET; admin 配置后自动启用"
-              style={{
-                width: '100%',
-                padding: '10px 16px',
-                background: t.paper2,
-                color: t.ink4,
-                border: `1px dashed ${t.line}`,
-                borderRadius: 6,
-                fontSize: 12.5,
-                fontFamily: t.sans,
-                cursor: 'not-allowed',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-              }}
-            >
-              <span style={{
-                fontFamily: t.mono, fontSize: 10, letterSpacing: '0.12em',
-                textTransform: 'uppercase', color: t.ink4,
-              }}>oauth</span>
-              使用 Google 登录（未配置）
-            </button>
-          )}
-        </div>
-
-        {/* 底部 mono footer */}
-        <div style={{
-          marginTop: 28,
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          fontFamily: t.mono, fontSize: 10, letterSpacing: '0.1em',
-          color: t.ink4,
-        }}>
-          <span>scubiry · pipeline</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <span style={{
-              width: 6, height: 6, borderRadius: 99,
-              background: 'oklch(0.7 0.13 145)',
-              boxShadow: '0 0 0 3px oklch(0.7 0.13 145 / 0.15)',
-            }} />
-            ready
-          </span>
-        </div>
+          <a
+            href={`/api/auth/oauth/google/start?next=${encodeURIComponent(next || selectedApp.path)}`}
+            style={{
+              padding: '10px 16px',
+              background: t.paper,
+              color: t.ink2,
+              border: `1px solid ${t.line}`,
+              borderRadius: 'var(--ui-radius)',
+              fontSize: 13.5,
+              fontWeight: 500,
+              fontFamily: t.sans,
+              cursor: 'pointer',
+              textAlign: 'center',
+              textDecoration: 'none',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
+              transition: 'background 0.15s, border-color 0.15s',
+            }}
+            onMouseEnter={(e) => {
+              (e.currentTarget as HTMLAnchorElement).style.background = t.paper2;
+              (e.currentTarget as HTMLAnchorElement).style.borderColor = t.ink4;
+            }}
+            onMouseLeave={(e) => {
+              (e.currentTarget as HTMLAnchorElement).style.background = t.paper;
+              (e.currentTarget as HTMLAnchorElement).style.borderColor = t.line;
+            }}
+          >
+            <GoogleGlyph />
+            使用 Google 登录
+          </a>
+        </div>}
       </div>
     </div>
   );
@@ -577,10 +479,24 @@ function AppSelect({
   onPick: (id: string) => void;
   disabled?: boolean;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
-    <div data-app-menu style={{ position: 'relative' }}>
+    <div data-app-menu style={{ position: 'relative' }}
+      onBlur={e => { if (open && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) onToggle(); }}
+      onKeyDown={e => {
+        if (open && e.key === 'Escape') {
+          e.preventDefault();
+          onToggle();
+          trigger.current?.focus();
+        }
+      }}>
       <button
         type="button"
+        id="login-destination"
+        aria-expanded={open}
+        aria-controls={open ? 'login-apps' : undefined}
+        aria-label={'登录后前往' + selected.label}
+        ref={trigger}
         onClick={onToggle}
         disabled={disabled}
         style={{
@@ -588,14 +504,13 @@ function AppSelect({
           padding: '10px 12px',
           paddingRight: 36,
           border: `1px solid ${open ? t.accent : t.line}`,
-          borderRadius: 5,
+          borderRadius: 'var(--ui-radius)',
           background: t.paper,
           color: t.ink,
           fontFamily: t.sans, fontSize: 14,
           textAlign: 'left',
           cursor: disabled ? 'not-allowed' : 'pointer',
           display: 'flex', alignItems: 'center', gap: 10,
-          outline: 'none',
           boxShadow: open ? `0 0 0 3px ${t.accentSoft}` : 'none',
           transition: 'border-color 0.15s, box-shadow 0.15s',
           position: 'relative',
@@ -613,7 +528,7 @@ function AppSelect({
           <span style={{ fontWeight: 500 }}>{selected.label}</span>
           <span style={{
             display: 'block', marginTop: 2,
-            fontFamily: t.mono, fontSize: 10, letterSpacing: 0.2, color: t.ink4,
+            fontFamily: t.sans, fontSize: 12, color: t.ink3,
           }}>
             {selected.sub}
           </span>
@@ -622,15 +537,15 @@ function AppSelect({
       </button>
 
       {open && (
-        <div style={{
+        <div id="login-apps" role="group" aria-label="登录目的地" style={{
           position: 'absolute',
-          top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 30,
+          bottom: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 30,
           background: t.paper,
           border: `1px solid ${t.line}`,
-          borderRadius: 6,
+          borderRadius: 'var(--ui-radius)',
           boxShadow: '0 12px 32px -10px rgba(0,0,0,0.18), 0 4px 10px -4px rgba(0,0,0,0.08)',
           padding: 4,
-          maxHeight: 280, overflowY: 'auto',
+          maxHeight: 'min(280px, 40dvh)', overflowY: 'auto',
         }}>
           {apps.map((a) => {
             const active = a.id === selected.id;
@@ -638,7 +553,8 @@ function AppSelect({
               <button
                 type="button"
                 key={a.id}
-                onClick={() => onPick(a.id)}
+                aria-pressed={active}
+                onClick={() => { onPick(a.id); trigger.current?.focus(); }}
                 onMouseEnter={(e) => {
                   if (!active) (e.currentTarget as HTMLButtonElement).style.background = t.paper2;
                 }}
@@ -646,7 +562,7 @@ function AppSelect({
                   if (!active) (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
                 }}
                 style={{
-                  width: '100%',
+                  width: '100%', minHeight: 44,
                   display: 'flex', alignItems: 'center', gap: 10,
                   padding: '8px 10px', borderRadius: 4,
                   border: 0, cursor: 'pointer',
@@ -663,7 +579,7 @@ function AppSelect({
                   border: `1px solid ${t.line}`,
                   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                   fontFamily: SERIF,
-                  fontStyle: a.theme === 'ceo' ? 'italic' : 'italic',
+                  fontStyle: 'italic',
                   fontWeight: 500, fontSize: 12,
                   flexShrink: 0,
                 }}>{a.glyph}</span>
@@ -671,72 +587,18 @@ function AppSelect({
                   <span style={{ fontWeight: active ? 600 : 500 }}>{a.label}</span>
                   <span style={{
                     display: 'block', marginTop: 1,
-                    fontFamily: t.mono, fontSize: 10, color: t.ink4, letterSpacing: 0.2,
+                    fontFamily: t.sans, fontSize: 12, color: t.ink3,
                   }}>
-                    {a.path}
+                    {a.sub}
                   </span>
                 </span>
-                {/* 主题徽标 */}
-                <span style={{
-                  fontFamily: t.mono, fontSize: 9, letterSpacing: '0.12em',
-                  textTransform: 'uppercase', color: t.ink4,
-                  border: `1px solid ${t.line}`, borderRadius: 99,
-                  padding: '1px 6px',
-                }}>
-                  {a.theme}
-                </span>
+                {active && <span aria-hidden style={{ color: t.accent }}>✓</span>}
               </button>
             );
           })}
         </div>
       )}
     </div>
-  );
-}
-
-function Checkbox({
-  t, checked, onChange, disabled, label,
-}: {
-  t: ThemeTokens;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  disabled?: boolean;
-  label: string;
-}) {
-  return (
-    <label style={{
-      display: 'inline-flex', alignItems: 'center', gap: 8,
-      cursor: disabled ? 'not-allowed' : 'pointer',
-      userSelect: 'none',
-    }}>
-      <span style={{
-        width: 16, height: 16, borderRadius: 4,
-        border: `1px solid ${checked ? t.accent : t.line}`,
-        background: checked ? t.accent : t.paper,
-        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        transition: 'background 0.15s, border-color 0.15s',
-        flexShrink: 0,
-      }}>
-        {checked && (
-          <svg width={11} height={11} viewBox="0 0 24 24" fill="none"
-            stroke={t.accentInk} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M5 13l4 4L19 7" />
-          </svg>
-        )}
-      </span>
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.checked)}
-        style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 0, height: 0 }}
-      />
-      <span style={{
-        fontSize: 13, fontFamily: t.sans, color: t.ink2,
-      }}>
-        {label}
-      </span>
-    </label>
   );
 }
 
@@ -774,12 +636,10 @@ function GoogleGlyph() {
 function labelStyle(t: ThemeTokens): CSSProperties {
   return {
     display: 'block',
-    fontFamily: t.mono,
-    fontSize: 10.5,
-    fontWeight: 500,
-    letterSpacing: '0.14em',
-    textTransform: 'uppercase',
-    color: t.monoLabel,
+    fontFamily: t.sans,
+    fontSize: 14,
+    fontWeight: 550,
+    color: t.ink2,
     marginBottom: 7,
   };
 }
@@ -789,8 +649,8 @@ function inputStyle(t: ThemeTokens, focused: boolean): CSSProperties {
     width: '100%',
     padding: '10px 12px',
     border: `1px solid ${focused ? t.accent : t.line}`,
-    borderRadius: 5,
-    fontSize: 14,
+    borderRadius: 'var(--ui-radius)',
+    fontSize: 16, minHeight: 46,
     fontFamily: t.sans,
     color: t.ink,
     background: t.paper,
@@ -798,20 +658,6 @@ function inputStyle(t: ThemeTokens, focused: boolean): CSSProperties {
     boxSizing: 'border-box',
     transition: 'border-color 0.15s, box-shadow 0.15s',
     boxShadow: focused ? `0 0 0 3px ${t.accentSoft}` : 'none',
-  };
-}
-
-function monoMeta(t: ThemeTokens, color: string): CSSProperties {
-  return {
-    fontFamily: t.mono, fontSize: 10.5, letterSpacing: '0.14em',
-    textTransform: 'uppercase', color,
-  };
-}
-
-function sectionLabel(t: ThemeTokens): CSSProperties {
-  return {
-    fontFamily: t.mono, fontSize: 10.5, letterSpacing: '0.14em',
-    textTransform: 'uppercase', color: t.monoLabel,
   };
 }
 

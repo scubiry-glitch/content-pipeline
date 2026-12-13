@@ -1,4 +1,4 @@
-// 任务详情页 - 左右分栏布局（带独立路由Tab）
+// 任务详情页
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
@@ -21,15 +21,15 @@ import type { Task, Asset } from '../types';
 import './TaskDetailLayout.css';
 import './TaskDetail.css';
 
-// Tab 配置 (映射为左侧边导航)
+// 任务阶段导航
 const TABS = [
-  { id: 'overview', label: '概览', materialIcon: 'dashboard', path: 'overview' },
-  { id: 'planning', label: '选题策划', materialIcon: 'lightbulb', path: 'planning' },
-  { id: 'research', label: '深度研究', materialIcon: 'search', path: 'research' },
-  { id: 'writing', label: '文稿生成', materialIcon: 'edit_note', path: 'writing' },
-  { id: 'reviews', label: '蓝军评审', materialIcon: 'fact_check', path: 'reviews' },
-  { id: 'quality', label: '质量分析', materialIcon: 'analytics', path: 'quality' },
-  { id: 'portal', label: '发布预览', materialIcon: 'preview', path: 'portal' },
+  { id: 'overview', label: '概览', path: 'overview' },
+  { id: 'planning', label: '选题策划', path: 'planning' },
+  { id: 'research', label: '深度研究', path: 'research' },
+  { id: 'writing', label: '文稿生成', path: 'writing' },
+  { id: 'reviews', label: '蓝军评审', path: 'reviews' },
+  { id: 'quality', label: '质量分析', path: 'quality' },
+  { id: 'portal', label: '发布预览', path: 'portal' },
 ];
 
 export function TaskDetailLayout() {
@@ -628,7 +628,6 @@ export function TaskDetailLayout() {
     return (
       <div className="task-detail-layout">
         <div className="empty-state">
-          <div className="empty-icon">📭</div>
           <div className="empty-title">任务不存在</div>
           <button className="btn btn-primary" onClick={() => navigate('/tasks')}>
             返回任务列表
@@ -690,56 +689,30 @@ export function TaskDetailLayout() {
 
   return (
     <div className="task-detail-layout">
-      {/* 左侧边栏 - 复用新版 HTML 样式架构 */}
-      <aside className="task-sidebar-new">
-        <div className="task-header-info mb-6 px-2 pt-4">
-          <h1 className="task-topic-preview" title={task.topic}>{task.topic || 'Untitled Task'}</h1>
+      <header className="task-workspace-heading">
+        <div className="task-workspace-line">
+          <NavLink to="/tasks" aria-label="返回任务列表">← 任务列表</NavLink>
+          <h1 title={task.topic}>{task.topic?.split('\n')[0] || '未命名任务'}</h1>
+          <div className="task-workspace-actions">
+            <button onClick={() => setShowAssetModal(true)}>关联素材</button>
+            {(task.status === 'planning' || task.status === 'outline_pending') && (
+              <button className="task-confirm" onClick={handleConfirmOutline}
+                disabled={actionLoading === 'confirm-outline'}>
+                {actionLoading === 'confirm-outline' ? '处理中…' : '确认大纲'}
+              </button>
+            )}
+            <button onClick={handleDelete}>删除任务</button>
+          </div>
         </div>
-
-        <nav className="sidebar-nav-menu">
-          {TABS.map((tab) => (
-            <NavLink
-              key={tab.id}
-              to={`/tasks/${id}/${tab.path}`}
-              className={({ isActive }) => `sidebar-nav-item ${isActive ? 'active' : ''}`}
-              end={tab.id === 'overview'}
-            >
-              <span className="material-symbols-outlined nav-item-icon" style={{ fontVariationSettings: "'FILL' 1" }}>
-                {tab.materialIcon}
-              </span>
-              <span>{tab.label}</span>
-              {tab.id === 'reviews' && reviewSummary.total > 0 && (
-                <span className="nav-item-badge">{reviewSummary.total}</span>
-              )}
+        <nav className="task-workspace-steps" aria-label="任务阶段">
+          {TABS.map(tab => (
+            <NavLink key={tab.id} to={`/tasks/${id}/${tab.path}`} end={tab.id === 'overview'}>
+              {tab.label}
+              {tab.id === 'reviews' && reviewSummary.total > 0 && <span>{reviewSummary.total}</span>}
             </NavLink>
           ))}
         </nav>
-
-        {/* 快捷操作 (移到底部) */}
-        <div className="sidebar-bottom-actions mt-auto p-2 border-t border-slate-200 dark:border-slate-800 pt-4 flex flex-col gap-2">
-          <button className="w-full flex items-center justify-center gap-2 py-2.5 bg-white border border-slate-300 dark:bg-slate-800 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-lg font-semibold shadow-sm hover:bg-slate-50 transition-all text-sm" onClick={() => setShowAssetModal(true)}>
-            <span className="material-symbols-outlined text-sm">attach_file</span>
-            <span>关联素材</span>
-          </button>
-          
-          {(task.status === 'planning' || task.status === 'outline_pending') && (
-            <button
-              className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-600 text-white rounded-lg font-semibold shadow-md hover:bg-blue-700 transition-all text-sm"
-              onClick={handleConfirmOutline}
-              disabled={actionLoading === 'confirm-outline'}
-            >
-              <span className="material-symbols-outlined text-sm">play_arrow</span>
-              <span>{actionLoading === 'confirm-outline' ? '处理中...' : '确认大纲'}</span>
-            </button>
-          )}
-
-          <button className="w-full flex items-center justify-center gap-2 py-2 bg-transparent text-slate-400 hover:text-red-500 rounded-lg font-semibold transition-all text-xs mt-2" onClick={handleDelete}>
-            <span className="material-symbols-outlined text-sm">delete</span>
-            <span>删除任务</span>
-          </button>
-        </div>
-      </aside>
-      {/* 右侧主内容区 */}
+      </header>
       <main className="task-main-content-new">
         {/* Tab 内容 - 通过 Outlet 渲染，各 Tab 自身维护 Input/Process/Output 的 UI 结构 */}
         <div className="tab-content-wrapper-new">

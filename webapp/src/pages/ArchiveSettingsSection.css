@@ -49,21 +49,22 @@
 .pref-archive :is(input:not([type=checkbox]), select, textarea) {
   width: 100%;
   min-width: 0;
-  min-height: 38px;
+  min-height: var(--pref-control);
   padding: 7px 10px;
   color: var(--pref-ink);
   border: 1px solid var(--pref-line);
-  border-radius: 8px;
+  border-radius: var(--ui-radius);
   background-color: var(--pref-card);
   font: inherit;
   box-shadow: none;
   text-overflow: ellipsis;
 }
+.pref-archive :is(input:not([type=checkbox]), select, textarea):enabled:hover { border-color: var(--pref-accent); }
 .pref-archive .ar-block select { padding-right: 34px; }
 .pref-archive .ar-row :is(select, input[type=number]) { width: min(168px, 100%); }
 .pref-archive .ar-field textarea {
   resize: vertical;
-  font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 13px/1.6 var(--ui-mono);
   overflow-wrap: anywhere;
 }
 .pref-archive input[type=checkbox] {

@@ -123,10 +123,10 @@ const dotColor: Record<ColorKey, string> = {
 function folderRowStyle(active: boolean): CSSProperties {
   return {
     display: 'flex', alignItems: 'center', gap: 8, width: '100%',
-    padding: '6px 10px', border: 0, borderRadius: 5, cursor: 'pointer',
+    padding: '7px 10px', minHeight: 'var(--ui-control)', border: 0, borderRadius: 'var(--ui-radius)', cursor: 'pointer',
     background: active ? 'var(--accent-soft)' : 'transparent',
-    color: active ? 'oklch(0.32 0.1 40)' : 'var(--ink-2)',
-    fontWeight: active ? 600 : 450, fontSize: 12.5, fontFamily: 'var(--sans)',
+    color: active ? 'var(--accent)' : 'var(--ink-2)',
+    fontWeight: active ? 600 : 450, fontSize: 14, fontFamily: 'var(--sans)',
     textAlign: 'left', margin: '1px 0',
   };
 }
@@ -461,15 +461,11 @@ function MeetingCard({ m, active, onClick, onOpen, groupName, draggable }: {
       } : undefined}
       onDragEnd={draggable ? () => setIsDragging(false) : undefined}
       className="ml-card"
+      aria-pressed={active}
       title={draggable ? '⋮⋮ 拖到左侧分组节点绑定 · 单击预览 · 双击打开' : '点击查看会议预览'}
       style={{
         position: 'relative',
-        textAlign: 'left', background: 'var(--paper)',
-        border: active ? '1px solid var(--accent)' : '1px solid var(--line-2)',
-        borderRadius: 8, padding: '14px 16px', cursor: draggable ? 'grab' : 'pointer',
-        display: 'flex', flexDirection: 'column', gap: 10,
-        boxShadow: active ? '0 0 0 3px var(--accent-soft)' : 'none',
-        fontFamily: 'var(--sans)', color: 'var(--ink)',
+        cursor: draggable ? 'grab' : 'pointer',
         opacity: isDragging ? 0.4 : 1,
         userSelect: draggable ? 'none' : 'auto',  // 拖拽时不闪烁选区
       }}
@@ -485,8 +481,8 @@ function MeetingCard({ m, active, onClick, onOpen, groupName, draggable }: {
           }}
         >⋮⋮</div>
       )}
-      <div className="ml-meta">{[meetingMeta(m), groupName].filter(Boolean).join(' · ')}</div>
       <div className="ml-name">{m.title}</div>
+      <div className="ml-meta">{[meetingMeta(m), groupName].filter(Boolean).join(' · ')}</div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
         {m.tension > 0 && <MiniStat icon="bolt" color="var(--accent)" v={m.tension} label="张力" />}
         {m.consensus > 0 && <MiniStat icon="check" color="var(--teal)" v={m.consensus} label="共识" />}
@@ -875,7 +871,7 @@ function LibraryContent() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
 
-  const isMobile = useIsMobile(767);
+  const isMobile = useIsMobile(860);
   const usePreviewSheet = useIsMobile(1180);
   const [apiMeetings, setApiMeetings] = useState<Meeting[] | null>(null);
   const [apiState, setApiState] = useState<'loading' | 'ok' | 'error'>('loading');
@@ -1102,7 +1098,7 @@ function LibraryContent() {
   ];
 
   const groupMode = (
-    <div className="ml-modes" aria-label="分组方式">
+    <div className="mn-segments ml-modes" role="group" aria-label="分组方式">
       {groupTabs.map(g => <button key={g.id} type="button" aria-pressed={groupBy === g.id}
         onClick={() => select(g.id, '')}>{g.label}</button>)}
     </div>
@@ -1132,7 +1128,7 @@ function LibraryContent() {
       }}>
         {/* 移动端通过下拉菜单切换分组。 */}
         {!isMobile && <aside style={{
-          borderRight: '1px solid var(--line-2)', background: 'var(--paper-2)',
+          borderRight: '1px solid var(--line-2)', background: 'var(--paper)',
           padding: '18px 14px', overflowY: 'auto',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, padding: '0 4px' }}>
@@ -1182,7 +1178,7 @@ function LibraryContent() {
           <p className="ml-meta">拖动会议卡片可调整分组。</p>
         </aside>}
 
-        <div role="region" aria-label="会议列表" style={{ minWidth: 0, overflow: 'auto', padding: isMobile ? '16px' : '22px 28px' }}>
+        <div role="region" aria-label="会议列表" style={{ minWidth: 0, overflow: 'auto', padding: isMobile ? '16px var(--ui-gutter)' : '22px var(--ui-gutter)' }}>
           <div className="ml-title">
             <h2>{unavailable ? '范围不可用' : scopePending ? '所选分组'
               : showArchived ? '已归档会议' : activeNode?.name ?? '全部会议'}</h2>

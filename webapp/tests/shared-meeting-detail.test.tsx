@@ -188,6 +188,7 @@ it('分享精读页默认落在议题脉络 tab；若本场无议题则回落到
       );
     });
     expect(visibleText(root!.root)).toContain('旧版常规纪要摘要');
+    expect(visibleText(root!.root)).not.toMatch(/DECISION|Action Items|Open Risks|会议决议|行动项|待处理风险/);
 
     const topicsBtn = root!.root.findAllByType('button').find((b) => visibleText(b).includes('议题脉络'));
     expect(topicsBtn).toBeDefined();

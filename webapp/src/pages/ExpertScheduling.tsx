@@ -69,15 +69,13 @@ export function ExpertScheduling() {
   const getLoadBarWidth = (count: number) => Math.min(100, count * 20);
 
   return (
-    <div className="min-h-screen bg-surface p-6">
-      <div className="max-w-7xl mx-auto mt-6">
-        <h1 className="text-2xl font-bold text-on-surface mb-6 flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary">schedule</span>
+    <section className="min-w-0">
+        <h1 className="text-2xl md:text-[28px] font-semibold text-[var(--ui-ink)] [font-family:var(--ui-serif)] mb-6 flex items-center gap-2">
           专家调度中心
         </h1>
 
         {/* 概览卡片 */}
-        <div className="grid grid-cols-4 gap-4 mb-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div className="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant/20">
             <div className="text-xs text-on-surface-variant">总专家数</div>
             <div className="text-2xl font-bold text-on-surface">{workloads.length}</div>
@@ -124,7 +122,7 @@ export function ExpertScheduling() {
             </button>
           </div>
           {recommendations.length > 0 && (
-            <div className="mt-3 grid grid-cols-3 gap-3">
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
               {recommendations.map((r, i) => (
                 <div key={r.expert_id} className="p-3 bg-surface-container-low rounded-lg border border-primary/20">
                   <div className="flex items-center gap-2 mb-2">
@@ -237,7 +235,7 @@ export function ExpertScheduling() {
               <span className="material-symbols-outlined text-sm">person</span>
               {selectedExpert.expertName} — 详细信息
             </h3>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <div className="text-xs text-on-surface-variant">领域</div>
                 <div className="text-sm text-on-surface mt-1">{selectedExpert.domain.join('、')}</div>
@@ -257,7 +255,6 @@ export function ExpertScheduling() {
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </section>
   );
 }

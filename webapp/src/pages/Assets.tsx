@@ -3,6 +3,7 @@
 // v7.x: 领域分类与 /content-library 对齐；新增内容类型（会议纪要/述职材料/访谈实录/音视频转录）
 
 import { useState, useEffect, useRef } from 'react';
+import { Plus, Search, X, Sparkles, FileText, FolderOpen, Pin, Pencil, Trash2, Calendar, BadgeCheck, CirclePlus, Folder, Library, Check, Clock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   assetsApi,
@@ -43,6 +44,7 @@ export function Assets() {
   // 数据状态
   const [assets, setAssets] = useState<ExtendedAsset[]>([]);
   const [themes, setThemes] = useState<AssetTheme[]>([]);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -108,7 +110,7 @@ export function Assets() {
     name: '',
     description: '',
     icon: '📁',
-    color: '#6366f1',
+    color: 'var(--ui-accent)',
     domain: '',
     taxonomy: { l1: null, l2: null } as TaxonomySelection,
   });
@@ -417,7 +419,7 @@ export function Assets() {
         title="点击进行 AI 分析"
         onClick={(e) => openAIAnalysisModal(asset, e)}
       >
-        <span className="material-icon">auto_awesome</span>
+        <Sparkles size={16} aria-hidden="true" />
       </div>
     );
   };
@@ -467,7 +469,7 @@ export function Assets() {
         ...(taxCode ? { taxonomy_code: taxCode } : {}),
       } as any);
       setShowCreateThemeModal(false);
-      setThemeForm({ name: '', description: '', icon: '📁', color: '#6366f1', domain: '', taxonomy: { l1: null, l2: null } });
+      setThemeForm({ name: '', description: '', icon: '📁', color: 'var(--ui-accent)', domain: '', taxonomy: { l1: null, l2: null } });
       loadData();
     } catch (err) {
       alert('创建失败: ' + (err instanceof Error ? err.message : '未知错误'));
@@ -477,11 +479,12 @@ export function Assets() {
   // 类型 chip 样式
   const chipStyle = (active: boolean): React.CSSProperties => ({
     padding: '4px 10px',
-    borderRadius: 16,
-    fontSize: 12,
-    border: `1px solid ${active ? '#6366f1' : '#e5e7eb'}`,
-    background: active ? '#eef2ff' : '#fff',
-    color: active ? '#4338ca' : '#374151',
+    borderRadius: 8,
+    minHeight: 'var(--ui-control)',
+    fontSize: 13,
+    border: `1px solid ${active ? 'var(--ui-accent)' : '#e5e7eb'}`,
+    background: active ? 'var(--ui-accent-soft)' : '#fff',
+    color: active ? 'var(--ui-accent)' : '#374151',
     cursor: 'pointer',
     whiteSpace: 'nowrap',
   });
@@ -490,13 +493,13 @@ export function Assets() {
   const getStatusConfig = (status?: AssetStatus) => {
     switch (status) {
       case 'research':
-        return { label: 'Research', bgColor: '#9a4800', color: '#fff' };
+        return { label: '研究', bgColor: '#9a4800', color: '#fff' };
       case 'draft':
-        return { label: 'Draft', bgColor: '#005bc1', color: '#fff' };
+        return { label: '草稿', bgColor: 'var(--ui-accent)', color: '#fff' };
       case 'final':
-        return { label: 'Final', bgColor: '#5b5f64', color: '#fff' };
+        return { label: '定稿', bgColor: '#5b5f64', color: '#fff' };
       default:
-        return { label: 'File', bgColor: '#5b5f64', color: '#fff' };
+        return { label: '文件', bgColor: '#5b5f64', color: '#fff' };
     }
   };
 
@@ -535,11 +538,11 @@ export function Assets() {
             />
           ) : asset.content_type?.includes('pdf') ? (
             <div className="file-preview pdf">
-              <span className="file-icon-large">📄</span>
+              <span className="file-icon-large"><FileText size={16} aria-hidden="true" /></span>
             </div>
           ) : (
             <div className="file-preview">
-              <span className="file-icon-large">📝</span>
+              <span className="file-icon-large"><FileText size={16} aria-hidden="true" /></span>
             </div>
           )}
           {/* 状态标签 */}
@@ -563,12 +566,12 @@ export function Assets() {
               onClick={(e) => handleTogglePin(asset, e)}
               title={asset.is_pinned ? '取消置顶' : '置顶'}
             >
-              <span className="material-icon">push_pin</span>
+              <Pin size={16} aria-hidden="true" />
             </button>
           </div>
 
           <p className="asset-card-meta">
-            <span className="material-icon text-xs">calendar_today</span>
+            <Calendar size={16} aria-hidden="true" />
             {formatDate(asset.created_at)} • {(asset.word_count || 0).toLocaleString()} words
           </p>
 
@@ -581,7 +584,7 @@ export function Assets() {
           {/* 质量指标 */}
           <div className="asset-card-metrics">
             <div className="metric-box">
-              <span className="metric-label">Quality Score</span>
+              <span className="metric-label">质量评分</span>
               <div className="metric-value-row">
                 <div className="metric-bar">
                   <div 
@@ -595,9 +598,9 @@ export function Assets() {
               </div>
             </div>
             <div className="metric-box">
-              <span className="metric-label">Fact-Check</span>
+              <span className="metric-label">事实核查</span>
               <div className="metric-value-row">
-                <span className="material-icon text-sm" style={{ color: '#005bc1', fontVariationSettings: "'FILL' 1" }}>verified</span>
+                <BadgeCheck size={16} aria-hidden="true" />
                 <span className="metric-value">{factScore}%</span>
               </div>
             </div>
@@ -610,21 +613,21 @@ export function Assets() {
               onClick={(e) => requestExpertAnnotation(asset, e)}
               title="专家解读"
             >
-              <span className="material-icon">psychology</span>
+              <Sparkles size={16} aria-hidden="true" />
             </button>
             <button
               className="action-btn"
               onClick={(e) => openEditModal(asset, e)}
               title="编辑"
             >
-              <span className="material-icon">edit</span>
+              <Pencil size={16} aria-hidden="true" />
             </button>
             <button
               className="action-btn danger"
               onClick={(e) => handleDelete(asset, e)}
               title="删除"
             >
-              <span className="material-icon">delete</span>
+              <Trash2 size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -636,10 +639,10 @@ export function Assets() {
   const renderEmptyCard = () => (
     <div className="empty-card" onClick={() => setShowUploadModal(true)}>
       <div className="empty-card-icon">
-        <span className="material-icon">add_circle</span>
+        <CirclePlus size={16} aria-hidden="true" />
       </div>
-      <span className="empty-card-title">Create New Asset</span>
-      <span className="empty-card-subtitle">Start a fresh editorial project</span>
+      <span className="empty-card-title">添加素材</span>
+      <span className="empty-card-subtitle">上传文件或添加文字</span>
     </div>
   );
 
@@ -652,12 +655,12 @@ export function Assets() {
       {/* 页面标题区域 */}
       <div className="assets-page-header">
         <div className="header-left">
-          <h1 className="page-title">Content Assets</h1>
-          <p className="page-subtitle">Manage and monitor editorial production quality.</p>
+          <h1 className="page-title">素材库</h1>
+          <p className="page-subtitle">按领域、主题或类型查找素材。</p>
         </div>
         <div className="header-right">
           <div className="assets-search-box">
-            <span className="material-icon assets-search-icon">search</span>
+            <Search size={16} aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
@@ -672,13 +675,13 @@ export function Assets() {
                 onClick={() => setSearchQuery('')}
                 title="清除搜索"
               >
-                <span className="material-icon">close</span>
+                <X size={16} aria-hidden="true" />
               </button>
             )}
           </div>
           {/* 批量 AI 分析按钮 */}
           <button className="btn-batch-ai" onClick={handleBatchAI} title="批量 AI 分析">
-            <span className="material-icon">auto_awesome</span>
+            <Sparkles size={16} aria-hidden="true" />
             AI 分析
           </button>
           {/* 筛选切换 */}
@@ -687,31 +690,31 @@ export function Assets() {
               className={`filter-tab ${filterTab === 'all' ? 'active' : ''}`}
               onClick={() => setFilterTab('all')}
             >
-              All Assets
+              全部
             </button>
             <button
               className={`filter-tab ${filterTab === 'my' ? 'active' : ''}`}
               onClick={() => setFilterTab('my')}
             >
-              My Content
+              我的
             </button>
             <button
               className={`filter-tab ${filterTab === 'shared' ? 'active' : ''}`}
               onClick={() => setFilterTab('shared')}
             >
-              Shared
+              共享
             </button>
           </div>
           {/* 新建按钮 */}
           <button className="btn-new-asset" onClick={() => setShowUploadModal(true)}>
-            <span className="material-icon text-sm">add</span>
-            New Asset
+            <Plus size={16} aria-hidden="true" />
+            添加素材
           </button>
         </div>
       </div>
 
       {/* 类型筛选 chips */}
-      <div className="asset-type-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '0 16px 12px' }}>
+      <div className="asset-type-chips">
         <button
           className={`type-chip ${selectedType === null ? 'active' : ''}`}
           onClick={() => setSelectedType(null)}
@@ -730,7 +733,6 @@ export function Assets() {
               style={chipStyle(selectedType === t)}
               title={`${meta.label}（${count}）`}
             >
-              <span style={{ marginRight: 4 }}>{meta.icon}</span>
               {meta.label}
               <span style={{ marginLeft: 4, opacity: 0.6 }}>{count}</span>
             </button>
@@ -740,11 +742,15 @@ export function Assets() {
 
       <div className="assets-layout-v2">
         {/* 左侧领域 + 主题导航 */}
-        <aside className="theme-sidebar-v2">
+        <button type="button" className="asset-filter-toggle" aria-expanded={filtersOpen}
+          aria-controls="asset-filters" onClick={() => setFiltersOpen(open => !open)}>
+          {filtersOpen ? '收起筛选' : '领域与主题筛选'}
+        </button>
+        <aside id="asset-filters" className="theme-sidebar-v2">
           <div className="sidebar-header-v2">
             <span className="sidebar-title">领域分类</span>
             <button className="btn-add-theme" onClick={() => setShowCreateThemeModal(true)} title="新建主题">
-              <span className="material-icon">add</span>
+              <Plus size={16} aria-hidden="true" />
             </button>
           </div>
           <nav className="theme-nav">
@@ -756,7 +762,7 @@ export function Assets() {
                 setSelectedTheme(null);
               }}
             >
-              <span className="theme-nav-icon">📚</span>
+              <span className="theme-nav-icon"><Library size={16} aria-hidden="true" /></span>
               <span className="theme-nav-name">全部素材</span>
               <span className="theme-nav-count">{assets.length}</span>
             </div>
@@ -768,7 +774,7 @@ export function Assets() {
                 setSelectedTaxonomy({ l1: null, l2: null });
               }}
             >
-              <span className="theme-nav-icon">📂</span>
+              <span className="theme-nav-icon"><Folder size={16} aria-hidden="true" /></span>
               <span className="theme-nav-name">未分类</span>
               <span className="theme-nav-count">
                 {assets.filter((a) => !a.theme_id).length}
@@ -777,7 +783,7 @@ export function Assets() {
 
             {/* 二级领域级联（taxonomy_code，单一真源） */}
             <div className="sidebar-section">
-              <span className="sidebar-section-title">领域（级联）</span>
+              <span className="sidebar-section-title">领域</span>
               <div className="px-2 py-1">
                 <DomainCascadeSelect
                   value={selectedTaxonomy}
@@ -818,7 +824,7 @@ export function Assets() {
                 className={`theme-nav-item ${selectedTheme === 'ai-completed' ? 'active' : ''}`}
                 onClick={() => setSelectedTheme(selectedTheme === 'ai-completed' ? null : 'ai-completed')}
               >
-                <span className="theme-nav-icon">✅</span>
+                <span className="theme-nav-icon"><Check size={16} aria-hidden="true" /></span>
                 <span className="theme-nav-name">已完成</span>
                 <span className="theme-nav-count">
                   {assets.filter(a => a.ai_processing_status === 'completed').length}
@@ -828,7 +834,7 @@ export function Assets() {
                 className={`theme-nav-item ${selectedTheme === 'ai-pending' ? 'active' : ''}`}
                 onClick={() => setSelectedTheme(selectedTheme === 'ai-pending' ? null : 'ai-pending')}
               >
-                <span className="theme-nav-icon">⏳</span>
+                <span className="theme-nav-icon"><Clock size={16} aria-hidden="true" /></span>
                 <span className="theme-nav-name">待分析</span>
                 <span className="theme-nav-count">
                   {assets.filter(a => !a.ai_processing_status || a.ai_processing_status === 'pending').length}
@@ -869,9 +875,8 @@ export function Assets() {
           </div>
           {filteredAssets.length === 0 ? (
             <div className="empty-state-v2">
-              <div className="empty-state-icon">📭</div>
               <div className="empty-state-title">暂无素材</div>
-              <p>{searchQuery ? '未匹配到搜索结果，请尝试其他关键词' : '点击"New Asset"上传您的第一个文件'}</p>
+              <p>{searchQuery ? '未匹配到搜索结果，请尝试其他关键词' : '选择「添加素材」上传第一个文件。'}</p>
             </div>
           ) : (
             <>
@@ -927,10 +932,10 @@ export function Assets() {
                 onClick={() => fileInputRef.current?.click()}
               >
                 {uploadForm.file ? (
-                  <div className="selected-file">📄 {uploadForm.file.name}</div>
+                  <div className="selected-file">{uploadForm.file.name}</div>
                 ) : (
                   <div className="upload-placeholder">
-                    <span className="upload-icon">📁</span>
+                    <span className="upload-icon"><FolderOpen size={16} aria-hidden="true" /></span>
                     <p>点击选择文件</p>
                   </div>
                 )}

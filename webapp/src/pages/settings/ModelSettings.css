@@ -110,11 +110,11 @@
   appearance: none;
   width: 100%;
   min-width: 0;
-  min-height: 38px;
+  min-height: var(--pref-control);
   padding: 7px 30px 7px 10px;
   background: var(--pref-card);
   border: 1px solid var(--pref-line);
-  border-radius: 8px;
+  border-radius: var(--ui-radius);
   color: var(--pref-ink);
   font-family: inherit;
   font-size: 13px;
@@ -156,9 +156,9 @@
   .pref-models .pm-load,
   .pref-models .pm-default,
   .pref-models .pm-actions,
-  .pref-models .pm-grid { padding: 15px; }
+  .pref-models .pm-grid { padding: 16px; }
   .pref-models .pm-default code { flex-basis: 100%; }
-  .pref-models .pm-service { margin: 0 15px; }
+  .pref-models .pm-service { margin: 0 16px; }
   .pref-models .pm-task:first-child { border-top: 0; }
   .pref-models .pm-column-head { display: none; }
   .pref-models .pm-task { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -166,7 +166,6 @@
   .pref-models .pm-select span { display: block; margin-bottom: 5px; color: var(--pref-muted); font-size: 12px; }
   .pref-models .pm-select select { min-height: 44px; padding-left: 8px; font-size: 16px; }
   .pref-models .pm-select svg { bottom: 14px; right: 8px; }
-  .pref-models .pref-button { min-height: 42px; }
 }
 
 @container (max-width: 310px) {

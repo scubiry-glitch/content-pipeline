@@ -7,7 +7,7 @@ import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meet
 import { TopicBriefsView } from '../../apps/meeting/topics/TopicBriefsView';
 import { MEETING, EXPERTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
-import { Avatar, Chip, Dot, MonoMeta, SectionLabel, StatTile, MockBadge, MobileSubTabs } from './_atoms';
+import { Avatar, Chip, MonoMeta, SectionLabel, StatTile, MockBadge, MobileSubTabs } from './_atoms';
 import { useForceMock } from './_mockToggle';
 import { makeMeetingParticipantLookup } from './_participantRefs';
 import { adaptApiAnalysis, presentationText } from './_apiAdapters';
@@ -22,24 +22,6 @@ type ReviewEntry = {
 
 type PFn = (id: string) => Participant;
 
-// ── Section header helper ──
-function sectionHeader(num: string, title: string, sub: string) {
-  return (
-    <header style={{ marginBottom: 28, maxWidth: 720 }}>
-      <div style={{
-        fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--ink-4)', letterSpacing: '0.14em',
-        textTransform: 'uppercase',
-      }}>§ {num}</div>
-      <h2 style={{
-        fontFamily: 'var(--serif)', fontWeight: 500,
-        fontSize: 'clamp(20px, 4vw, 30px)', letterSpacing: '-0.01em',
-        margin: '6px 0 10px',
-      }}>{title}</h2>
-      <p style={{ fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.55, margin: 0, maxWidth: 620 }}>{sub}</p>
-    </header>
-  );
-}
-
 // ── SecMinutes 金字塔 4 层 ──
 // 1) TL;DR 横幅(serif 大字, accent 边框)
 // 2) Metrics 数字带(5 个 StatTile, 含 necessity 徽章)
@@ -49,6 +31,9 @@ function SecMinutes({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
   const isMobile = useIsMobile();
   const summary: any = a.summary ?? {};
   const tldr = presentationText(summary.tldr) || null;
+  const decision = presentationText(summary.decision);
+  const hasActions = Boolean(summary.actionItems?.length);
+  const hasRisks = Boolean(summary.risks?.length);
   const scqa = summary.scqa && typeof summary.scqa === 'object' ? summary.scqa : null;
   const metrics = summary.metrics && typeof summary.metrics === 'object' ? summary.metrics : null;
 
@@ -69,19 +54,20 @@ function SecMinutes({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
   ) : null;
 
   return (
-    <section>
-      {sectionHeader('01', '常规会议纪要', '以事实与行动为主干的标准纪要，保留决议链条。')}
+    <section aria-label="常规会议纪要">
+      {!tldr && !metrics && !scqa && !decision && !hasActions && !hasRisks &&
+        <p role="status" style={{ color: 'var(--ink-3)' }}>暂无常规会议纪要。</p>}
 
       {/* ── L1 · TL;DR 横幅 ── */}
       {tldr && (
         <div style={{
           background: 'var(--paper-2)', border: '1px solid var(--line-2)',
           borderLeft: '3px solid var(--accent)',
-          padding: '20px 26px', borderRadius: 4, maxWidth: 760, marginBottom: 22,
+          padding: isMobile ? 16 : 22, borderRadius: 8, maxWidth: 760, marginBottom: 22,
         }}>
-          <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)', letterSpacing: 0.3 }}>TL;DR</div>
+          <div style={{ fontSize: 13, fontWeight: 550, color: 'var(--ink-2)' }}>会议摘要</div>
           <p style={{
-            fontFamily: 'var(--serif)', fontSize: 24, lineHeight: 1.4, fontWeight: 500,
+            fontFamily: 'var(--serif)', fontSize: isMobile ? 18 : 21, lineHeight: 1.5, fontWeight: 500,
             letterSpacing: '-0.005em', margin: '8px 0 0', color: 'var(--ink)',
           }}>{tldr}</p>
         </div>
@@ -143,61 +129,59 @@ function SecMinutes({ a, P = defaultP }: { a: typeof ANALYSIS; P?: PFn }) {
         </div>
       )}
 
-      {/* ── L4 · 既有决议（证据层）── */}
-      <div style={{
-        background: 'var(--paper-2)', border: '1px solid var(--line-2)',
-        borderLeft: '2px solid var(--accent)',
-        padding: '18px 22px', borderRadius: 4, maxWidth: 760, marginBottom: 28,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)', letterSpacing: 0.3 }}>DECISION</div>
-          {presentationText(summary.decision) && <AskButton focus={{ kind: '决策', title: presentationText(summary.decision) }} />}
-        </div>
-        <p style={{
-          fontFamily: 'var(--serif)', fontSize: 18, lineHeight: 1.55, margin: '6px 0 0',
-          color: 'var(--ink)',
-        }}>{presentationText(summary.decision)}</p>
-      </div>
-
-      <h3 style={{ fontFamily: 'var(--serif)', fontWeight: 600, fontSize: 16, margin: '0 0 14px' }}>Action Items</h3>
-      <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 760 }}>
-        {(summary.actionItems ?? []).map((it: any) => (
-          <div key={it.id} style={{
-            display: 'grid',
-            // mobile: 第一行 ID + 负责人，第二行 what 跨满，第三行 due 右对齐 — 不再压缩到 109px 内列
-            gridTemplateColumns: isMobile ? '42px 1fr auto' : '42px 100px 1fr 92px',
-            gridTemplateRows: isMobile ? 'auto auto' : 'auto',
-            alignItems: 'center',
-            padding: isMobile ? '12px 0' : '14px 0',
-            borderTop: '1px solid var(--line-2)',
-            gap: isMobile ? '4px 10px' : 16,
-          }}>
-            <MonoMeta>{it.id}</MonoMeta>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Avatar p={P(it.who)} size={22} />
-              <span style={{ fontSize: 13 }}>{P(it.who).name}</span>
-              {presentationText(it.what) && (
-                <AskButton focus={{ kind: '待办', title: presentationText(it.what), text: it.due ? `期限：${presentationText(it.due)}` : undefined }}
-                  respondents={[{ kind: 'meeting', name: '本会' }, ...(it.who ? [{ kind: 'participant' as const, id: String(it.who), name: P(it.who).name }] : [])]} />
-              )}
-            </div>
-            {isMobile && <MonoMeta style={{ textAlign: 'right' }}>{presentationText(it.due)}</MonoMeta>}
-            <div style={{
-              fontSize: 14, lineHeight: 1.5, color: 'var(--ink)',
-              ...(isMobile ? { gridColumn: '1 / -1' } : {}),
-            }}>{presentationText(it.what)}</div>
-            {!isMobile && <MonoMeta style={{ textAlign: 'right' }}>{presentationText(it.due)}</MonoMeta>}
+      {decision && (
+        <div style={{ marginBottom: 24, maxWidth: 760 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <h3 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>会议决议</h3>
+            <AskButton focus={{ kind: '决策', title: decision }} />
           </div>
-        ))}
-        <div style={{ height: 1, background: 'var(--line-2)' }} />
-      </div>
+          <p style={{ fontSize: 15, lineHeight: 1.7, marginTop: 6 }}>{decision}</p>
+        </div>
+      )}
 
-      <h3 style={{ fontFamily: 'var(--serif)', fontWeight: 600, fontSize: 16, margin: '32px 0 14px' }}>Open Risks</h3>
-      <ul style={{ margin: 0, paddingLeft: 18, maxWidth: 760, color: 'var(--ink)', fontSize: 14, lineHeight: 1.75 }}>
-        {(summary.risks ?? []).map((r: unknown, i: number) => (
-          <li key={i}>{presentationText(r)} <AskButton style={{ marginLeft: 4, verticalAlign: 'middle' }} focus={{ kind: '风险', title: presentationText(r) }} /></li>
-        ))}
-      </ul>
+      {hasActions && <>
+        <h3 style={{ fontFamily: 'var(--serif)', fontWeight: 600, fontSize: 16, margin: '0 0 14px' }}>行动项</h3>
+        <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 760 }}>
+          {(summary.actionItems ?? []).map((it: any) => (
+            <div key={it.id} style={{
+              display: 'grid',
+              // mobile: 第一行 ID + 负责人，第二行 what 跨满，第三行 due 右对齐 — 不再压缩到 109px 内列
+              gridTemplateColumns: isMobile ? '42px 1fr auto' : '42px 100px 1fr 92px',
+              gridTemplateRows: isMobile ? 'auto auto' : 'auto',
+              alignItems: 'center',
+              padding: isMobile ? '12px 0' : '14px 0',
+              borderTop: '1px solid var(--line-2)',
+              gap: isMobile ? '4px 10px' : 16,
+            }}>
+              <MonoMeta>{it.id}</MonoMeta>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Avatar p={P(it.who)} size={22} />
+                <span style={{ fontSize: 13 }}>{P(it.who).name}</span>
+                {presentationText(it.what) && (
+                  <AskButton focus={{ kind: '待办', title: presentationText(it.what), text: it.due ? `期限：${presentationText(it.due)}` : undefined }}
+                    respondents={[{ kind: 'meeting', name: '本会' }, ...(it.who ? [{ kind: 'participant' as const, id: String(it.who), name: P(it.who).name }] : [])]} />
+                )}
+              </div>
+              {isMobile && <MonoMeta style={{ textAlign: 'right' }}>{presentationText(it.due)}</MonoMeta>}
+              <div style={{
+                fontSize: 14, lineHeight: 1.5, color: 'var(--ink)',
+                ...(isMobile ? { gridColumn: '1 / -1' } : {}),
+              }}>{presentationText(it.what)}</div>
+              {!isMobile && <MonoMeta style={{ textAlign: 'right' }}>{presentationText(it.due)}</MonoMeta>}
+            </div>
+          ))}
+          <div style={{ height: 1, background: 'var(--line-2)' }} />
+        </div>
+      </>}
+
+      {hasRisks && <>
+        <h3 style={{ fontFamily: 'var(--serif)', fontWeight: 600, fontSize: 16, margin: '24px 0 12px' }}>待处理风险</h3>
+        <ul style={{ margin: 0, paddingLeft: 18, maxWidth: 760, color: 'var(--ink)', fontSize: 14, lineHeight: 1.75 }}>
+          {(summary.risks ?? []).map((r: unknown, i: number) => (
+            <li key={i}>{presentationText(r)} <AskButton style={{ marginLeft: 4, verticalAlign: 'middle' }} focus={{ kind: '风险', title: presentationText(r) }} /></li>
+          ))}
+        </ul>
+      </>}
     </section>
   );
 }
@@ -264,7 +248,6 @@ export function VariantEditorial() {
   }, [explicitDim]);
   const [a, setA] = useState<typeof ANALYSIS>(ANALYSIS);
   // 默认与 forceMock 同步：API 模式下初值为 false，避免在 API 加载完成前误把 fixture 标成 mock 数据回填到 UI
-  const usingMock = forceMock;
   const [apiMeta, setApiMeta] = useState<ApiMeetingMeta | null>(null);
   // 会议级 person-id(UUID) → 姓名，供 P() 补种（张力/共识里的人物 UUID 才解析得出「说话人N」）
   const [personNames, setPersonNames] = useState<Record<string, string>>({});
@@ -400,28 +383,7 @@ export function VariantEditorial() {
         ) : (
           <>
             <div>
-              <SectionLabel>Meeting · 会议</SectionLabel>
-              {(id || forceMock) && (
-                <div style={{
-                  fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-4)',
-                  marginTop: 10, letterSpacing: 0.3,
-                }}>{id ?? MEETING.id}</div>
-              )}
-              <div style={{
-                fontFamily: 'var(--serif)', fontSize: 20, lineHeight: 1.25, fontWeight: 500,
-                color: 'var(--ink)', marginTop: 8, letterSpacing: '-0.005em',
-              }}>
-                {displayTitle}
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 12, lineHeight: 1.7 }}>
-                {usingMock ? `${MEETING.date} · ${MEETING.duration}` : apiMeta?.date?.slice(0, 10) || '会议日期待确认'}
-                {usingMock && <><br />{MEETING.room}</>}
-              </div>
-              {usingMock && <MockBadge style={{ marginTop: 8 }} />}
-            </div>
-
-            <div>
-              <SectionLabel>Contents</SectionLabel>
+              <SectionLabel>阅读目录</SectionLabel>
               <nav style={{ marginTop: 12, display: 'flex', flexDirection: 'column' }}>
                 {navItems.map((n) => {
                   const active = n.id === dim;
@@ -447,7 +409,7 @@ export function VariantEditorial() {
             </div>
 
             <div>
-              <SectionLabel>Participants · 在场</SectionLabel>
+              <SectionLabel>参会人</SectionLabel>
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {!forceMock && !apiMeta?.participants.length && !extraLabels.length && <span style={{ color: 'var(--ink-3)', fontSize: 12 }}>{shellDetail?.analysis?.attendanceNote ? '个人名单待补。' : '本场尚无可确认的参会人。'}</span>}
                 {(forceMock
@@ -489,36 +451,22 @@ export function VariantEditorial() {
       </aside>
 
       {/* ── Article body ── */}
-      <main style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '12px 16px 40px' : '48px 56px 80px', position: 'relative' }}>
-        {/* Header */}
-        <div style={{ maxWidth: 720 }}>
-          {!isMobile && (
-            <div style={{
-              display: 'flex', alignItems: 'center', gap: 10, color: 'var(--ink-3)',
-              fontFamily: 'var(--mono)', fontSize: 11, letterSpacing: 0.5,
-            }}>
-              <Dot color="var(--accent)" />
-              会议纪要 · 深度解析版
-              {forceMock && <><span style={{ color: 'var(--ink-4)' }}>|</span>由 3 位专家并行分析 · preset: standard</>}
-            </div>
-          )}
+      <main style={{
+        flex: 1, minWidth: 0, overflowY: 'auto', position: 'relative', overflowWrap: 'anywhere',
+        padding: isMobile ? '16px 16px 40px' : '30px clamp(24px, 4vw, 56px) 64px',
+      }}>
+        <header style={{ maxWidth: 760, marginBottom: isMobile ? 18 : 26 }}>
           <h1 style={{
-            fontFamily: 'var(--serif)', fontWeight: 500,
-            fontSize: isMobile ? 18 : 44,
-            lineHeight: isMobile ? 1.35 : 1.12,
-            letterSpacing: '-0.02em',
-            margin: isMobile ? '0 0 2px' : '14px 0 8px',
-          }}>
-            {displayTitle}
-          </h1>
-          <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>
-            {apiMeta
-              ? apiMeta.participants.length ? `参与者 ${apiMeta.participants.length} 人 · 深度解析` : '深度解析'
-              : `参与者 6 人 · 发言 237 段`}
+            fontFamily: 'var(--serif)', fontWeight: 600, fontSize: isMobile ? 21 : 'clamp(24px, 2.5vw, 34px)',
+            lineHeight: 1.35, letterSpacing: '-0.015em', margin: 0,
+          }}>{displayTitle}</h1>
+          <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 8 }}>
+            {forceMock ? <>{MEETING.date} · {MEETING.duration} · {MEETING.room} <MockBadge /></> : (
+              [apiMeta?.date?.slice(0, 10), apiMeta?.participants.length ? `${apiMeta.participants.length} 人参会` : null]
+                .filter(Boolean).join(' · ')
+            )}
           </div>
-        </div>
-
-        <div style={{ height: 1, background: 'var(--line-2)', margin: isMobile ? '10px 0 12px' : '36px 0 44px', maxWidth: 860 }} />
+        </header>
 
         {/* Dimension content */}
         {dim === 'topics' && (

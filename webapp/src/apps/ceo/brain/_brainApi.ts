@@ -26,27 +26,27 @@ export async function fetchBrainTasks(filter: {
   state?: string;
   module?: string;
   limit?: number;
-}): Promise<BrainTask[]> {
+}): Promise<BrainTask[] | null> {
   const q = new URLSearchParams();
   if (filter.state) q.set('state', filter.state);
   if (filter.module) q.set('module', filter.module);
   if (filter.limit) q.set('limit', String(filter.limit));
   try {
     const res = await fetch(`/api/v1/ceo/brain/tasks?${q.toString()}`);
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const data = (await res.json()) as { items: BrainTask[] };
     return data.items ?? [];
   } catch {
-    return [];
+    return null;
   }
 }
 
-export async function fetchBrainOverview(): Promise<BrainOverview> {
+export async function fetchBrainOverview(): Promise<BrainOverview | null> {
   try {
     const res = await fetch('/api/v1/ceo/brain/overview');
-    if (!res.ok) return { byModule: {}, recentLlmCalls: 0 };
+    if (!res.ok) return null;
     return (await res.json()) as BrainOverview;
   } catch {
-    return { byModule: {}, recentLlmCalls: 0 };
+    return null;
   }
 }

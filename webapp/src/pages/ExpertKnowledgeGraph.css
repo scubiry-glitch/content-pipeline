@@ -1,9 +1,8 @@
 /* 专家知识图谱页面样式 */
 
 .expert-knowledge-graph-page {
-  padding: 24px;
-  max-width: 1400px;
-  margin: 0 auto;
+  min-width: 0;
+  color: var(--ui-ink);
 }
 
 .expert-knowledge-graph-page.loading {
@@ -15,120 +14,119 @@
   gap: 16px;
 }
 
-.loading-spinner {
+.expert-knowledge-graph-page .loading-spinner {
   width: 48px;
   height: 48px;
-  border: 3px solid #e2e8f0;
-  border-top-color: #6366f1;
+  border: 3px solid var(--ui-line);
+  border-top-color: var(--ui-accent);
   border-radius: 50%;
-  animation: spin 1s linear infinite;
+  animation: KnowledgeGraphSpin 1s linear infinite;
 }
 
-@keyframes spin {
+@keyframes KnowledgeGraphSpin {
   to {
     transform: rotate(360deg);
   }
 }
 
 /* 页面头部 */
-.page-header {
+.expert-knowledge-graph-page .page-header {
   margin-bottom: 24px;
 }
 
-.page-header h1 {
-  font-size: 28px;
-  font-weight: 700;
-  color: #1e293b;
+.expert-knowledge-graph-page .page-header h1 {
+  font: 600 28px/1.3 var(--ui-serif);
+  color: var(--ui-ink);
   margin-bottom: 8px;
 }
 
-.page-header .subtitle {
+.expert-knowledge-graph-page .page-header .subtitle {
   font-size: 14px;
-  color: #64748b;
+  color: var(--ui-ink-3);
 }
 
 /* 控制面板 */
-.control-panel {
+.expert-knowledge-graph-page .control-panel {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  background: white;
+  background: var(--ui-surface);
   border-radius: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--ui-line);
   margin-bottom: 20px;
   flex-wrap: wrap;
   gap: 16px;
 }
 
-.filter-section {
+.expert-knowledge-graph-page .filter-section {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.filter-section .label {
+.expert-knowledge-graph-page .filter-section .label {
   font-size: 14px;
   font-weight: 500;
-  color: #475569;
+  color: var(--ui-ink-2);
 }
 
-.domain-select {
+.expert-knowledge-graph-page .domain-select {
   padding: 8px 16px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--ui-line);
   border-radius: 8px;
   font-size: 14px;
-  color: #475569;
-  background: white;
+  color: var(--ui-ink-2);
+  background: var(--ui-surface);
   cursor: pointer;
   min-width: 140px;
 }
 
-.domain-select:focus {
+.expert-knowledge-graph-page .domain-select:focus {
   outline: none;
-  border-color: #6366f1;
+  border-color: var(--ui-accent);
 }
 
-.view-toggle {
+.expert-knowledge-graph-page .view-toggle {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.view-toggle .label {
+.expert-knowledge-graph-page .view-toggle .label {
   font-size: 14px;
   font-weight: 500;
-  color: #475569;
+  color: var(--ui-ink-2);
 }
 
-.toggle-group {
+.expert-knowledge-graph-page .toggle-group {
   display: flex;
   gap: 8px;
 }
 
-.toggle-group button {
+.expert-knowledge-graph-page .toggle-group button {
   padding: 8px 16px;
-  background: #f1f5f9;
+  background: var(--ui-muted);
   border: none;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 500;
-  color: #64748b;
+  color: var(--ui-ink-3);
   cursor: pointer;
   transition: all 0.2s;
 }
 
-.toggle-group button:hover {
-  background: #e2e8f0;
+.expert-knowledge-graph-page .toggle-group button:hover {
+  background: var(--ui-line);
 }
 
-.toggle-group button.active {
-  background: #6366f1;
-  color: white;
+.expert-knowledge-graph-page .toggle-group button.active {
+  background: var(--ui-accent);
+  color: var(--ui-surface);
 }
 
 /* 主内容区 */
-.graph-content {
+.expert-knowledge-graph-page .graph-content {
   display: grid;
   grid-template-columns: 1fr 320px;
   gap: 20px;
@@ -136,16 +134,16 @@
   min-height: 600px;
 }
 
-.chart-container {
-  background: white;
+.expert-knowledge-graph-page .chart-container {
+  background: var(--ui-surface);
   border-radius: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--ui-line);
   padding: 16px;
   overflow: hidden;
 }
 
 /* 信息面板 */
-.info-panel {
+.expert-knowledge-graph-page .info-panel {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -153,20 +151,20 @@
 }
 
 /* 节点详情卡片 */
-.node-detail-card {
-  background: white;
+.expert-knowledge-graph-page .node-detail-card {
+  background: var(--ui-surface);
   border-radius: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--ui-line);
   overflow: hidden;
 }
 
-.card-header {
+.expert-knowledge-graph-page .card-header {
   padding: 20px;
   text-align: center;
-  color: white;
+  color: var(--ui-surface);
 }
 
-.card-header .node-type {
+.expert-knowledge-graph-page .card-header .node-type {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 1px;
@@ -175,99 +173,99 @@
   display: block;
 }
 
-.card-header h3 {
+.expert-knowledge-graph-page .card-header h3 {
   font-size: 18px;
   font-weight: 600;
   margin: 0;
 }
 
-.card-body {
+.expert-knowledge-graph-page .card-body {
   padding: 20px;
 }
 
-.card-body .description {
+.expert-knowledge-graph-page .card-body .description {
   font-size: 14px;
-  color: #475569;
+  color: var(--ui-ink-2);
   line-height: 1.6;
   margin: 0;
 }
 
-.expert-title {
+.expert-knowledge-graph-page .expert-title {
   font-size: 14px;
-  color: #6366f1;
+  color: var(--ui-accent);
   font-weight: 500;
   margin-bottom: 16px;
 }
 
-.expert-stats {
+.expert-knowledge-graph-page .expert-stats {
   display: flex;
   gap: 16px;
   margin-bottom: 20px;
 }
 
-.expert-stats .stat {
+.expert-knowledge-graph-page .expert-stats .stat {
   flex: 1;
   text-align: center;
   padding: 12px;
-  background: #f8fafc;
+  background: var(--ui-muted);
   border-radius: 8px;
 }
 
-.expert-stats .stat-value {
+.expert-knowledge-graph-page .expert-stats .stat-value {
   font-size: 20px;
   font-weight: 700;
-  color: #1e293b;
+  color: var(--ui-ink);
   display: block;
 }
 
-.expert-stats .stat-label {
+.expert-knowledge-graph-page .expert-stats .stat-label {
   font-size: 12px;
-  color: #64748b;
+  color: var(--ui-ink-3);
   margin-top: 4px;
   display: block;
 }
 
-.expert-philosophy h4,
-.topic-keywords h4 {
+.expert-knowledge-graph-page .expert-philosophy h4,
+.expert-knowledge-graph-page .topic-keywords h4 {
   font-size: 14px;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--ui-ink);
   margin-bottom: 12px;
 }
 
-.expert-philosophy ul {
+.expert-knowledge-graph-page .expert-philosophy ul {
   list-style: none;
   padding: 0;
   margin: 0;
 }
 
-.expert-philosophy li {
+.expert-knowledge-graph-page .expert-philosophy li {
   font-size: 13px;
-  color: #475569;
+  color: var(--ui-ink-2);
   padding: 8px 0;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--ui-muted);
   position: relative;
   padding-left: 16px;
 }
 
-.expert-philosophy li:last-child {
+.expert-knowledge-graph-page .expert-philosophy li:last-child {
   border-bottom: none;
 }
 
-.expert-philosophy li::before {
+.expert-knowledge-graph-page .expert-philosophy li::before {
   content: '•';
   position: absolute;
   left: 0;
-  color: #6366f1;
+  color: var(--ui-accent);
 }
 
-.topic-keywords .keyword-tags {
+.expert-knowledge-graph-page .topic-keywords .keyword-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.keyword-tag {
+.expert-knowledge-graph-page .keyword-tag {
   font-size: 12px;
   padding: 4px 10px;
   background: #ede9fe;
@@ -275,16 +273,16 @@
   border-radius: 20px;
 }
 
-.card-actions {
+.expert-knowledge-graph-page .card-actions {
   padding: 16px 20px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--ui-muted);
 }
 
-.btn-primary {
+.expert-knowledge-graph-page .btn-primary {
   width: 100%;
   padding: 10px;
-  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-  color: white;
+  background: var(--ui-accent);
+  color: var(--ui-surface);
   border: none;
   border-radius: 8px;
   font-size: 13px;
@@ -293,87 +291,87 @@
   transition: all 0.2s;
 }
 
-.btn-primary:hover {
+.expert-knowledge-graph-page .btn-primary:hover {
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
 }
 
 /* 空面板 */
-.empty-panel {
-  background: white;
+.expert-knowledge-graph-page .empty-panel {
+  background: var(--ui-surface);
   border-radius: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--ui-line);
   padding: 40px 20px;
   text-align: center;
 }
 
-.empty-panel .empty-icon {
+.expert-knowledge-graph-page .empty-panel .empty-icon {
   font-size: 48px;
   margin-bottom: 12px;
 }
 
-.empty-panel p {
+.expert-knowledge-graph-page .empty-panel p {
   font-size: 15px;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--ui-ink);
   margin-bottom: 4px;
 }
 
-.empty-panel span {
+.expert-knowledge-graph-page .empty-panel span {
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--ui-ink-3);
 }
 
 /* 图例面板 */
-.legend-panel {
-  background: white;
+.expert-knowledge-graph-page .legend-panel {
+  background: var(--ui-surface);
   border-radius: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--ui-line);
   padding: 16px 20px;
 }
 
-.legend-panel h4 {
+.expert-knowledge-graph-page .legend-panel h4 {
   font-size: 14px;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--ui-ink);
   margin-bottom: 12px;
 }
 
-.legend-items {
+.expert-knowledge-graph-page .legend-items {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.legend-item {
+.expert-knowledge-graph-page .legend-item {
   display: flex;
   align-items: center;
   gap: 10px;
   font-size: 13px;
-  color: #475569;
+  color: var(--ui-ink-2);
 }
 
-.legend-item .symbol {
+.expert-knowledge-graph-page .legend-item .symbol {
   width: 12px;
   height: 12px;
   flex-shrink: 0;
 }
 
-.legend-item .line {
+.expert-knowledge-graph-page .legend-item .line {
   width: 20px;
   height: 2px;
   flex-shrink: 0;
 }
 
-.legend-item .line.solid {
-  background: #cbd5e1;
+.expert-knowledge-graph-page .legend-item .line.solid {
+  background: var(--ui-line);
 }
 
-.legend-item .line.dashed {
+.expert-knowledge-graph-page .legend-item .line.dashed {
   background: repeating-linear-gradient(
     to right,
-    #cbd5e1,
-    #cbd5e1 4px,
+    var(--ui-line),
+    var(--ui-line) 4px,
     transparent 4px,
     transparent 8px
   );
@@ -382,34 +380,34 @@
 
 /* 响应式 */
 @media (max-width: 1024px) {
-  .graph-content {
+  .expert-knowledge-graph-page .graph-content {
     grid-template-columns: 1fr;
     grid-template-rows: 1fr auto;
   }
 
-  .info-panel {
+  .expert-knowledge-graph-page .info-panel {
     flex-direction: row;
     overflow-x: auto;
   }
 
-  .node-detail-card,
-  .empty-panel,
-  .legend-panel {
+  .expert-knowledge-graph-page .node-detail-card,
+  .expert-knowledge-graph-page .empty-panel,
+  .expert-knowledge-graph-page .legend-panel {
     min-width: 280px;
   }
 }
 
 @media (max-width: 768px) {
-  .control-panel {
+  .expert-knowledge-graph-page .control-panel {
     flex-direction: column;
     align-items: flex-start;
   }
 
-  .toggle-group {
+  .expert-knowledge-graph-page .toggle-group {
     flex-wrap: wrap;
   }
 
   .expert-knowledge-graph-page {
-    padding: 16px;
+    padding: 0;
   }
 }

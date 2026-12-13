@@ -71,6 +71,7 @@ export interface PortalBriefingData {
   entitiesTotal: number | null;
   ceoDirtyItems: CeoDirtyItem[];
   ceoDirtyRooms: string[];
+  relationsAvailable?: boolean;
   proposedRelations: RelationBrief[];
   activeRelations: RelationBrief[];
   latestRunLabel: string | null;
@@ -199,7 +200,7 @@ export function usePortalBriefing(workspaceId?: string | null): PortalBriefingDa
 
   useEffect(() => {
     let cancelled = false;
-    setData((prev) => ({ ...prev, loading: true }));
+    setData(INITIAL_DATA);
 
     Promise.allSettled([
       // 列表按入库时间倒序；批量补录旧会议会把新会议挤出前几条，所以多取一页再按会议日期排
@@ -273,7 +274,7 @@ export function usePortalBriefing(workspaceId?: string | null): PortalBriefingDa
           meetingsTotal,
           recentMeetings,
           recentSignals: mergeSignals(recentMeetings, recentDocuments, localToday()),
-          recentDocumentsTotal: rDocuments.status === 'fulfilled' && rDocuments.value ? rDocuments.value.data.total : null,
+          recentDocumentsTotal: rDocuments.status === 'fulfilled' ? rDocuments.value?.data?.total ?? null : null,
           commitmentsTotal: statsPayload?.commitments?.total ?? null,
           commitmentsDueThisWeek: statsPayload?.commitments?.dueThisWeek ?? null,
           openQuestionsTotal: statsPayload?.openQuestions?.total ?? null,
@@ -283,6 +284,7 @@ export function usePortalBriefing(workspaceId?: string | null): PortalBriefingDa
           entitiesTotal: rEntities.status === 'fulfilled' ? extractTotal(rEntities.value) : null,
           ceoDirtyItems,
           ceoDirtyRooms,
+          relationsAvailable: rRelProp.status === 'fulfilled' && Array.isArray(rRelProp.value?.items),
           proposedRelations,
           activeRelations,
           latestRunLabel,

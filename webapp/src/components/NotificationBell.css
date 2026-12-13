@@ -55,11 +55,11 @@
   top: 100%;
   right: 0;
   margin-top: 12px;
-  width: 360px;
-  max-height: 480px;
-  background: white;
+  width: min(360px, 100vw - 32px);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-surface);
   border-radius: 12px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--ui-shadow);
   z-index: 201;
   overflow: hidden;
   animation: slideDown 0.2s ease;
@@ -81,21 +81,21 @@
   justify-content: space-between;
   align-items: center;
   padding: 16px 20px;
-  border-bottom: 1px solid var(--linen);
+  border-bottom: 1px solid var(--ui-line);
 }
 
 .notification-header h3 {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-  color: var(--earth);
+  color: var(--ui-ink-2);
 }
 
 .mark-all-read {
   padding: 6px 12px;
   border: none;
   background: transparent;
-  color: var(--terracotta);
+  color: var(--ui-accent);
   font-size: 13px;
   cursor: pointer;
   border-radius: 4px;
@@ -107,7 +107,7 @@
 }
 
 .notification-list {
-  max-height: 400px;
+  max-height: min(400px, 100dvh - 148px);
   overflow-y: auto;
 }
 
@@ -116,7 +116,7 @@
   flex-direction: column;
   align-items: center;
   padding: 40px 20px;
-  color: var(--pebble);
+  color: var(--ui-ink-3);
 }
 
 .notification-empty span {
@@ -129,14 +129,14 @@
   align-items: flex-start;
   gap: 12px;
   padding: 16px 20px;
-  border-bottom: 1px solid var(--linen);
+  border-bottom: 1px solid var(--ui-line);
   cursor: pointer;
   transition: background 0.2s;
   position: relative;
 }
 
 .notification-item:hover {
-  background: var(--cream);
+  background: var(--ui-muted);
 }
 
 .notification-item.unread {
@@ -150,7 +150,7 @@
   top: 0;
   bottom: 0;
   width: 3px;
-  background: var(--terracotta);
+  background: var(--ui-accent);
 }
 
 .notification-icon {
@@ -166,19 +166,19 @@
 .notification-title {
   font-size: 14px;
   font-weight: 500;
-  color: var(--earth);
+  color: var(--ui-ink-2);
   margin-bottom: 4px;
 }
 
 .notification-message {
   font-size: 13px;
-  color: var(--pebble);
+  color: var(--ui-ink-3);
   line-height: 1.4;
 }
 
 .notification-time {
   font-size: 12px;
-  color: var(--sand);
+  color: var(--ui-ink-3);
   margin-top: 4px;
 }
 
@@ -187,7 +187,7 @@
   height: 24px;
   border: none;
   background: transparent;
-  color: var(--stone);
+  color: var(--ui-ink-3);
   font-size: 18px;
   cursor: pointer;
   border-radius: 4px;
@@ -207,47 +207,14 @@
   color: #ff4d4f;
 }
 
-/* 深色模式 */
-.dark .notification-panel {
-  background: #1f2937;
-  border: 1px solid #374151;
+@media (max-width: 680px) {
+  .mf-bar .notification-panel { position: fixed; top: var(--ui-bar-height); right: 16px; margin-top: 4px; }
 }
 
-.dark .notification-header {
-  border-color: #374151;
-}
-
-.dark .notification-header h3 {
-  color: #f3f4f6;
-}
-
-.dark .notification-item {
-  border-color: #374151;
-}
-
-.dark .notification-item:hover {
-  background: #374151;
-}
-
-.dark .notification-title {
-  color: #f3f4f6;
-}
-
-.dark .notification-message {
-  color: #9ca3af;
-}
-
-.dark .notification-time {
-  color: #6b7280;
-}
-
-/* 响应式 */
-@media (max-width: 480px) {
-  .notification-panel {
-    position: fixed;
-    top: 60px;
-    left: 16px;
-    right: 16px;
-    width: auto;
-  }
+.notification-open { display: flex; gap: 12px; align-items: flex-start; flex: 1; min-width: 0; text-align: left; }
+.notification-open > svg { flex: none; }
+.notification-content span { display: block; overflow-wrap: anywhere; }
+.notification-delete:focus-visible { opacity: 1; }
+@media (hover: none) {
+  .notification-delete { opacity: 1; height: 40px; width: 40px; }
 }

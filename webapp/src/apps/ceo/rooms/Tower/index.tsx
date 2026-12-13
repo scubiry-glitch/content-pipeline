@@ -1,10 +1,10 @@
+import { RoomHeader } from '../_shared/RoomHeader';
 import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 // Tower 房间 · 协调 主壳
 // 6 个 block (深绿色主题)
 // 来源: 07-archive/会议纪要 (20260501)/tower.html
 
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { CommitmentKanban } from './CommitmentKanban';
 import { CommitmentFunnel } from './CommitmentFunnel';
 import { DeficitAlert } from './DeficitAlert';
@@ -13,7 +13,7 @@ import { PersonalRhythm } from './PersonalRhythm';
 import { DelayShape } from './DelayShape';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { FreshnessBadge, PlanningTriageLink } from '../_shared/DataState';
+import { PlanningTriageLink } from '../_shared/DataState';
 import { timePanelsEnabled, visiblePanels } from '../_shared/roomPanels';
 
 interface DashboardData {
@@ -23,7 +23,6 @@ interface DashboardData {
 }
 
 export function Tower() {
-  const navigate = useNavigate();
   // P1 去伪：透支预警依赖日历（无来源）默认隐藏；编号按可见面板重排
   const showTime = timePanelsEnabled(import.meta.env);
   const mark = Object.fromEntries(visiblePanels([
@@ -60,113 +59,13 @@ export function Tower() {
         fontFamily: 'var(--sans)',
       }}
     >
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '18px 36px',
-          borderBottom: '1px solid rgba(95,163,158,0.2)',
-          background: 'rgba(10,20,16,0.85)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 5,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: '50%',
-              border: '1.5px solid #5FA39E',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 20,
-              background: 'rgba(95,163,158,0.06)',
-              boxShadow: '0 0 18px rgba(95,163,158,0.2) inset',
-            }}
-          >
-            🎯
-          </div>
-          <div>
-            <h1
-              style={{
-                fontFamily: 'var(--serif)',
-                fontStyle: 'italic',
-                fontWeight: 600,
-                fontSize: 22,
-                margin: 0,
-                color: '#E8EFF2',
-              }}
-            >
-              Tower
-            </h1>
-            <div
-              style={{
-                fontFamily: 'var(--mono)',
-                fontSize: 9.5,
-                letterSpacing: '0.3em',
-                color: '#5FA39E',
-                textTransform: 'uppercase',
-                marginTop: 2,
-              }}
-            >
-              internal · 协调 · 塔
-            </div>
-          </div>
-        </div>
-
-        <div
-          style={{
-            flex: 1,
-            textAlign: 'center',
-            fontFamily: 'var(--serif)',
-            fontStyle: 'italic',
-            fontSize: 14.5,
-            color: 'rgba(232,239,242,0.7)',
-            padding: '0 30px',
-          }}
-        >
-          "谁欠谁什么? 卡在哪?"
-          <FreshnessBadge room="tower" />
-          {dash && (
-            <span
-              style={{
-                marginLeft: 12,
-                fontFamily: 'var(--mono)',
-                fontStyle: 'normal',
-                fontSize: 11,
-                padding: '3px 9px',
-                background: 'rgba(95,163,158,0.18)',
-                borderRadius: 99,
-                color: '#5FA39E',
-              }}
-            >
-              {dash.metric?.label ?? ''} {dash.metric?.value ?? ''}
-            </span>
-          )}
-        </div>
-
-        <button
-          onClick={() => navigate('/ceo/internal/ceo')}
-          style={{
-            fontFamily: 'var(--mono)',
-            fontSize: 11,
-            letterSpacing: '0.18em',
-            color: 'rgba(232,239,242,0.7)',
-            textTransform: 'uppercase',
-            padding: '7px 14px',
-            border: '1px solid rgba(95,163,158,0.4)',
-            borderRadius: 3,
-            background: 'rgba(95,163,158,0.05)',
-            cursor: 'pointer',
-          }}
-        >
-          ← 回到 CEO 主页
-        </button>
-      </header>
+      <RoomHeader slug="tower">
+        {dash && (
+          <span>
+            {dash.metric?.label ?? ''} {dash.metric?.value ?? ''}
+          </span>
+        )}
+      </RoomHeader>
 
       <GlobalScopeFilter />
 
@@ -175,7 +74,7 @@ export function Tower() {
           display: 'grid',
           gridTemplateColumns: '1.5fr 1fr',
           gap: 20,
-          padding: '24px 36px 50px',
+          padding: '24px var(--ui-gutter, 32px) 50px',
           maxWidth: 1480,
           margin: '0 auto',
         }}
@@ -237,8 +136,8 @@ function Block({ num, title, meta, spanFull, children, id }: BlockProps) {
       style={{
         background: 'rgba(0,0,0,0.25)',
         border: '1px solid rgba(95,163,158,0.18)',
-        borderRadius: 4,
-        padding: '22px 24px',
+        borderRadius: 'var(--ui-panel-radius, 12px)',
+        padding: '20px 22px',
         gridColumn: spanFull ? '1 / -1' : undefined,
       }}
     >

@@ -4,9 +4,9 @@
 .mn-picker [data-kind=CLIENT] { --kind-color: var(--accent); }
 .mn-picker [data-kind=TOPIC] { --kind-color: oklch(0.53 0.115 75); }
 .mn-picker button.mn-picker-trigger {
-  display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 31px;
+  display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: var(--ui-control);
   border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px 5px 8px;
-  background: var(--paper); color: var(--ink); cursor: pointer; font: 12px/1.4 var(--sans);
+  background: var(--paper); color: var(--ink); cursor: pointer; font: 13px/1.4 var(--sans);
   white-space: nowrap;
 }
 .mn-picker .mn-picker-trigger:is(:hover,[aria-expanded=true]) { border-color: var(--ink-4); background: var(--paper); }
@@ -20,8 +20,8 @@
 }
 .mn-picker .mn-picker-menu {
   position: fixed; z-index: 55; padding: 12px; overflow: auto; overscroll-behavior: contain;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink);
-  box-shadow: 0 12px 36px -12px #2e211442, 0 2px 6px #2e211408;
+  border: 1px solid var(--line); border-radius: var(--ui-panel-radius); background: var(--ui-surface); color: var(--ink);
+  box-shadow: var(--ui-shadow);
 }
 .mn-picker-heading { padding: 0 3px 9px; color: var(--ink-3); font-size: 12px; font-weight: 500; }
 .mn-picker-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
@@ -49,9 +49,9 @@
   .mn-picker-trigger small { display: none; }
   .mn-picker-trigger strong { max-width: 106px; }
 }
-@media (max-width: 767px) {
-  .mn-picker button.mn-picker-trigger { min-height: 36px; gap: 6px; }
-  .mn-picker .mn-picker-menu button { min-height: 42px; padding-inline: 8px; gap: 6px; }
+@media (max-width: 860px) {
+  .mn-picker button.mn-picker-trigger { min-height: 44px; gap: 6px; }
+  .mn-picker .mn-picker-menu button { min-height: 44px; padding-inline: 8px; gap: 6px; }
   .mn-picker-search input { font-size: 16px; }
 }
 .mn-analysis-toolbar, .mn-analysis-actions, .mn-quick-scopes {
@@ -61,16 +61,16 @@
 .mn-analysis-actions { margin-left: auto; flex-shrink: 0; }
 .mn-analysis-actions :is(a, button), .mn-quick-scopes button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink-2);
-  font: 500 12px/1.45 var(--sans); padding: 6px 10px; text-decoration: none; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--ui-radius); background: var(--ui-surface); color: var(--ink-2);
+  font: 500 13px/1.45 var(--sans); padding: 6px 10px; min-height: var(--ui-control); text-decoration: none; cursor: pointer;
 }
 .mn-analysis-actions a { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .mn-analysis-actions a:hover { background: var(--ink-2); }
 .mn-analysis-actions button:hover, .mn-quick-scopes button:hover { border-color: var(--ink-4); }
 .mn-quick-scopes button { max-width: 100%; overflow-wrap: anywhere; font-size: 14px; padding: 9px 12px; }
 .mn-quick-scopes small { color: var(--ink-3); flex-shrink: 0; }
-@media (max-width: 767px) {
-  .mn-analysis-actions :is(a, button) { min-height: 36px; padding-inline: 9px; }
+@media (max-width: 860px) {
+  .mn-analysis-actions :is(a, button) { min-height: 44px; padding-inline: 9px; }
   .mn-toolbar .mn-picker { flex-shrink: 1; }
   .mn-toolbar .mn-create { white-space: nowrap; flex-shrink: 0; }
 }
@@ -79,9 +79,9 @@
   .mn-analysis-actions :is(a,button) { padding-inline: 7px; }
   .mn-analysis-actions a svg { display: none; }
 }
-.mn-analysis-meta { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 16px 10px; }
+.mn-analysis-meta { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 var(--ui-gutter) 10px; }
 .mn-analysis-meta > :first-child:not(:only-child) { margin-right: auto; }
-@media (min-width: 768px) and (max-width: 1050px) {
+@media (min-width: 861px) and (max-width: 1050px) {
   .mn-analysis-toolbar .mn-picker-trigger small { display: none; }
   .mn-analysis-toolbar .mn-picker-trigger strong { max-width: clamp(64px, calc(100vw - 714px), 154px); }
 }

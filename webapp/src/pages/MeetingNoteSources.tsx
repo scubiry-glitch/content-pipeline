@@ -25,9 +25,9 @@ const KIND_HINT: Record<MeetingNoteSourceKind, string> = {
   manual: '在此页直接粘贴/录入纪要文本。无需额外配置。',
   upload: '通过 REST 上传 .md/.txt/.docx 文件，自动落为会议纪要资产。',
   folder: '监听本地目录（例如 /data/minutes），新文件自动导入。',
-  lark: 'v1 占位。实现后支持按飞书会议室 ID 拉取纪要。',
-  zoom: 'v1 占位。实现后支持 Zoom 会议转录自动导入。',
-  teams: 'v1 占位。实现后支持 Teams 会议文本导入。',
+  lark: '飞书自动采集暂未开放。',
+  zoom: 'Zoom 自动采集暂未开放。',
+  teams: 'Teams 自动采集暂未开放。',
 };
 
 interface FormState {
@@ -183,7 +183,7 @@ export function MeetingNoteSources() {
         <div>
           <h1>会议纪要采集渠道</h1>
           <p className="mns-subtitle">
-            配置外部来源（飞书 / Zoom / Teams / 上传 / 本地目录），统一落为 asset_type=meeting_minutes 资产。
+            管理纪要来源，查看采集结果和历史记录。
           </p>
         </div>
         <button className="mns-btn mns-btn-primary" onClick={openCreate}>
@@ -191,10 +191,10 @@ export function MeetingNoteSources() {
         </button>
       </header>
 
-      {message && <div className="mns-message">{message}</div>}
+      {message && <div className="mns-message" role="status">{message}</div>}
 
       <section className="mns-panel">
-        <h2>表单</h2>
+        <h2>{editing ? '编辑采集源' : '新建采集源'}</h2>
         <div className="mns-form">
           <label>
             名称
@@ -218,7 +218,7 @@ export function MeetingNoteSources() {
             <small className="mns-hint">{KIND_HINT[form.kind]}</small>
           </label>
           <label>
-            config (JSON)
+            采集配置（JSON）
             <textarea
               rows={6}
               value={form.configText}
@@ -227,7 +227,7 @@ export function MeetingNoteSources() {
             />
           </label>
           <label>
-            schedule_cron（v1 暂未生效，仅记录）
+            采集计划（Cron 表达式，仅记录）
             <input
               value={form.scheduleCron}
               onChange={(e) => setForm({ ...form, scheduleCron: e.target.value })}

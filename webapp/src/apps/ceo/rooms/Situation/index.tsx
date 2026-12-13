@@ -1,16 +1,16 @@
+import { RoomHeader } from '../_shared/RoomHeader';
 import { RoomDetails, RoomHeadlineStrip } from '../_shared/RoomHeroShared';
 // Situation 房间 · 各方 主壳 (navy + amber 主题)
 // 来源: 07-archive/会议纪要 (20260501)/situation.html
 
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { StakeholderHeatmap } from './StakeholderHeatmap';
 import { SignalWall } from './SignalWall';
 import { RubricMatrix } from './RubricMatrix';
 import { BlindspotRadar } from './BlindspotRadar';
 import { useGlobalScope, GlobalScopeFilter } from '../../shared/GlobalScopeFilter';
 import { buildScopeQuery } from '../../_apiAdapters';
-import { FreshnessBadge, LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
+import { LoadError, loadErrorText, readRoomJson } from '../_shared/DataState';
 
 // 视野时序的三个时间窗（纯 UI tab，事件内容来自 /situation/horizon）
 const HORIZON_TABS = [
@@ -35,7 +35,6 @@ const HORIZON_TAB_TO_RANGE: Record<string, 'near' | 'mid' | 'far'> = {
 };
 
 export function Situation() {
-  const navigate = useNavigate();
   const [dash, setDash] = useState<DashboardData | null>(null);
   const [horizonEvents, setHorizonEvents] = useState<HorizonEvent[] | null>(null);
   const [horizon, setHorizon] = useState<string>(HORIZON_TABS[0].id);
@@ -93,119 +92,19 @@ export function Situation() {
         fontFamily: 'var(--sans)',
       }}
     >
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '18px 36px',
-          borderBottom: '1px solid rgba(255,200,87,0.18)',
-          background: 'rgba(14,20,40,0.85)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 5,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: '50%',
-              border: '1.5px solid #FFC857',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 20,
-              background: 'rgba(255,200,87,0.05)',
-              boxShadow: '0 0 18px rgba(255,200,87,0.2) inset',
-            }}
-          >
-            🌐
-          </div>
-          <div>
-            <h1
-              style={{
-                fontFamily: 'var(--serif)',
-                fontStyle: 'italic',
-                fontWeight: 600,
-                fontSize: 22,
-                margin: 0,
-                color: '#FDF3D4',
-              }}
-            >
-              Situation
-            </h1>
-            <div
-              style={{
-                fontFamily: 'var(--mono)',
-                fontSize: 9.5,
-                letterSpacing: '0.3em',
-                color: '#FFC857',
-                textTransform: 'uppercase',
-                marginTop: 2,
-              }}
-            >
-              internal · 各方 · 时局图
-            </div>
-          </div>
-        </div>
-
-        <div
-          style={{
-            flex: 1,
-            textAlign: 'center',
-            fontFamily: 'var(--serif)',
-            fontStyle: 'italic',
-            fontSize: 14.5,
-            color: 'rgba(253,243,212,0.7)',
-            padding: '0 30px',
-          }}
-        >
-          "外面在发生什么?"
-          <FreshnessBadge room="situation" />
-          {dash && (
-            <span
-              style={{
-                marginLeft: 12,
-                fontFamily: 'var(--mono)',
-                fontStyle: 'normal',
-                fontSize: 11,
-                padding: '3px 9px',
-                background: 'rgba(255,200,87,0.15)',
-                borderRadius: 99,
-                color: '#FFC857',
-              }}
-            >
-              {dash.metric?.label ?? ''} {dash.metric?.value ?? ''}
-              {dash.metric?.delta && dash.metric.delta !== '齐' && ` · ${dash.metric.delta}`}
-            </span>
-          )}
-          {failed.dashboard && (
-            <span role="alert" title={failed.dashboard} style={{ marginLeft: 12, fontFamily: 'var(--mono)', fontStyle: 'normal', fontSize: 11, color: '#E07A5F' }}>
-              态势指标读取失败
-            </span>
-          )}
-        </div>
-
-        <button
-          onClick={() => navigate('/ceo/internal/ceo')}
-          style={{
-            fontFamily: 'var(--mono)',
-            fontSize: 11,
-            letterSpacing: '0.18em',
-            color: 'rgba(253,243,212,0.7)',
-            textTransform: 'uppercase',
-            padding: '7px 14px',
-            border: '1px solid rgba(255,200,87,0.4)',
-            borderRadius: 3,
-            background: 'rgba(255,200,87,0.05)',
-            cursor: 'pointer',
-          }}
-        >
-          ← 回到 CEO 主页
-        </button>
-      </header>
+      <RoomHeader slug="situation">
+        {dash && (
+          <span>
+            {dash.metric?.label ?? ''} {dash.metric?.value ?? ''}
+            {dash.metric?.delta && dash.metric.delta !== '齐' && ` · ${dash.metric.delta}`}
+          </span>
+        )}
+        {failed.dashboard && (
+          <span role="alert" title={failed.dashboard}>
+            态势指标读取失败
+          </span>
+        )}
+      </RoomHeader>
 
       <GlobalScopeFilter />
 
@@ -214,7 +113,7 @@ export function Situation() {
           display: 'grid',
           gridTemplateColumns: '1fr 1fr',
           gap: 20,
-          padding: '24px 36px 50px',
+          padding: '24px var(--ui-gutter, 32px) 50px',
           maxWidth: 1480,
           margin: '0 auto',
         }}
@@ -317,8 +216,8 @@ function Block({ num, title, meta, spanFull, children, id }: BlockProps) {
       style={{
         background: 'rgba(0,0,0,0.25)',
         border: '1px solid rgba(255,200,87,0.18)',
-        borderRadius: 4,
-        padding: '22px 24px',
+        borderRadius: 'var(--ui-panel-radius, 12px)',
+        padding: '20px 22px',
         gridColumn: spanFull ? '1 / -1' : undefined,
       }}
     >

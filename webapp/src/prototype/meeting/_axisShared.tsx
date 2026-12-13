@@ -434,7 +434,7 @@ export function DimShell({
       <RunBadge axis={dataAxis} centerUrl={centerUrl} onRegenerate={regenerate} />
     </Fragment>
   );
-  const isMobile = useIsMobile(767);
+  const isMobile = useIsMobile(860);
   const compact = useIsMobile(1050);
 
   const axisTitle = (
@@ -473,15 +473,8 @@ export function DimShell({
   // 手机端切换后把当前页签滚动到可见位置。
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const tabStrip = tabs.length > 1 && (
-    <div className={isMobile ? undefined : 'mn-axis-tabs'} data-count={tabs.length} style={{
-      width: 'max-content', maxWidth: isMobile ? undefined : '100%', flexWrap: isMobile ? 'nowrap' : 'wrap',
-      display: isMobile ? 'flex' : undefined, gap: 2, border: '1px solid var(--line)', borderRadius: 6, padding: 2,
-      flexShrink: 0,
-      ...(isMobile ? {
-        // mobile: 每个 tab snap 到中央，整条 strip 占满父滚动容器
-        scrollSnapAlign: 'start' as const,
-      } : {}),
-    }}>
+    <div className={isMobile ? 'mn-segments mn-axis-scroll' : 'mn-segments mn-axis-tabs'}
+      role="group" aria-label={title + '视图'} data-count={tabs.length}>
       {tabs.map((t, idx) => {
         const active = t.id === tab;
         return (
@@ -492,19 +485,7 @@ export function DimShell({
             data-tab-id={t.id}
             onClick={() => setTab(t.id)}
             title={t.sub}
-            style={{
-              minHeight: isMobile ? 42 : 34, padding: isMobile ? '7px 12px' : tabs.length > 6 ? '6px 10px' : '6px 13px',
-              border: 0, borderRadius: 4, fontSize: 12.5,
-              background: active ? 'var(--ink)' : 'transparent',
-              color: active ? 'var(--paper)' : 'var(--ink-2)',
-              cursor: 'pointer', fontWeight: active ? 600 : 450,
-              fontFamily: 'var(--sans)', display: 'flex', alignItems: 'center', gap: 6,
-              whiteSpace: 'nowrap', flexShrink: 0,
-              ...(isMobile ? {
-                scrollSnapAlign: 'center' as const,
-                scrollSnapStop: 'always' as const,
-              } : {}),
-            }}>
+          >
             <Icon name={t.icon} size={12} />{t.label}
           </button>
         );
@@ -571,7 +552,7 @@ export function DimShell({
         <header style={{ borderBottom: '1px solid var(--line-2)' }}>
           {/* Row 1: axis title + regenerate */}
           <div style={{
-            display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px',
+            display: 'flex', alignItems: 'center', gap: 10, padding: '8px var(--ui-gutter)', flexWrap: 'wrap',
             minHeight: 48,
           }}>
             {axisTitle}
@@ -584,7 +565,7 @@ export function DimShell({
               className="mp-scroll-h"
               style={{
                 overflowX: 'auto', overflowY: 'hidden',
-                padding: '0 14px 8px', WebkitOverflowScrolling: 'touch',
+                padding: '0 var(--ui-gutter) 4px', WebkitOverflowScrolling: 'touch',
                 scrollSnapType: 'x proximity',
               }}
             >
@@ -611,7 +592,7 @@ export function DimShell({
           {tabs.length >= 4 && (
             <div style={{
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              gap: 5, padding: '0 14px 6px',
+              gap: 0, padding: '0 var(--ui-gutter) 2px',
             }}>
               {tabs.map((t, i) => {
                 const active = t.id === tab;
@@ -620,13 +601,8 @@ export function DimShell({
                     key={t.id}
                     onClick={() => setTab(t.id)}
                     aria-label={`跳到 ${t.label}`}
-                    style={{
-                      width: active ? 16 : 5, height: 5, borderRadius: 99, border: 0,
-                      background: active ? 'var(--ink)' : 'var(--ink-4)',
-                      opacity: active ? 1 : 0.45,
-                      cursor: 'pointer', padding: 0,
-                      transition: 'width 200ms ease, opacity 200ms ease, background 200ms ease',
-                    }}
+                    className="mn-axis-dot"
+                    aria-pressed={active}
                   />
                 );
               })}
@@ -635,7 +611,7 @@ export function DimShell({
           {/* Row 3: sub label + meta controls (flex wrap so popovers don't get clipped) */}
           <div style={{
             display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
-            padding: '6px 14px 8px',
+            padding: '6px var(--ui-gutter) 8px',
             borderTop: '1px solid var(--line-2)',
           }}>
             {subLabel && (
@@ -663,7 +639,7 @@ export function DimShell({
               避免 3 row 堆叠 */}
           <div style={{
             display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
-            padding: compact ? '10px 16px 8px' : '10px 28px 8px',
+            padding: '10px var(--ui-gutter) 8px',
             minHeight: 52,
           }}>
             {axisTitle}
@@ -675,7 +651,7 @@ export function DimShell({
           </div>
           {tabStrip && <div className="mn-axis-row" style={{
             display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px',
-            padding: compact ? '0 16px 10px' : '0 28px 10px',
+            padding: '0 var(--ui-gutter) 12px',
             minWidth: 0,
           }}>
             {tabStrip}

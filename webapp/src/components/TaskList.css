@@ -1,510 +1,137 @@
-/* 任务列表 - 响应式网格布局 */
-.task-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  gap: 20px;
-}
-
-@media (max-width: 1200px) {
-  .task-list {
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  }
-}
-
-@media (max-width: 768px) {
-  .task-list {
-    grid-template-columns: 1fr;
-  }
-}
-
-
-
-.task-card {
-  background: white;
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: var(--shadow);
-  transition: all 0.2s;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.task-card:hover {
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
-}
-
-.task-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 12px;
-}
-
-.task-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--gray-800);
-  flex: 1;
-  margin-right: 12px;
-}
-
-.task-meta {
-  display: flex;
-  gap: 16px;
-  font-size: 13px;
-  color: var(--gray-500);
-  margin-bottom: 12px;
-}
-
-.task-progress {
+.work-tools, .work-tools button, .work-batch-switch, .work-row, .work-meta,
+.work-subject, .work-stage, .work-progress, .work-actions,
+.work-list :is(.batch-toolbar,.batch-info,.batch-actions) {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 10px;
 }
-
-.progress-bar {
-  flex: 1;
-  height: 6px;
-  background: var(--gray-100);
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--primary) 0%, var(--secondary) 100%);
-  border-radius: 3px;
-  transition: width 0.3s ease;
-}
-
-.progress-text {
-  font-size: 12px;
-  color: var(--gray-500);
-  min-width: 40px;
-  text-align: right;
-}
-
-.task-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 16px;
-  flex-wrap: wrap;
-}
-
-.task-actions .btn-sm {
-  padding: 4px 12px;
-  font-size: 12px;
-  border-radius: 4px;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.task-actions .btn-secondary {
-  background: var(--gray-100);
-  color: var(--gray-700);
-  border-color: var(--gray-200);
-}
-
-.task-actions .btn-secondary:hover {
-  background: var(--gray-200);
-}
-
-.task-actions .btn-primary {
-  background: var(--primary);
-  color: white;
-}
-
-.task-actions .btn-primary:hover {
-  background: var(--primary-dark);
-}
-
-.task-actions .btn-warning {
-  background: #faad14;
-  color: white;
-}
-
-.task-actions .btn-warning:hover {
-  background: #ffc53d;
-}
-
-.task-actions .btn-danger {
-  background: #ff4d4f;
-  color: white;
-}
-
-.task-actions .btn-danger:hover {
-  background: #ff7875;
-}
-
-.task-actions .btn-info {
-  background: #1890ff;
-  color: white;
-}
-
-.task-actions .btn-info:hover {
-  background: #40a9ff;
-}
-
-/* Format options */
-.format-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.format-checkbox {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  background: var(--gray-50);
-  border: 1px solid var(--gray-200);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.format-checkbox:hover {
-  background: var(--gray-100);
-}
-
-.format-checkbox input[type="checkbox"] {
+.work-tools { flex-wrap: wrap; margin: 14px 0; }
+.work-batch-switch { min-height: var(--ui-control); gap: 6px; margin-left: auto; cursor: pointer; }
+.work-list input[type=checkbox], .work-overlay input[type=checkbox] {
+  accent-color: var(--ui-accent);
   width: 16px;
   height: 16px;
   cursor: pointer;
 }
-
-.format-checkbox span {
-  font-size: 14px;
-  color: var(--gray-700);
+.work-tools :is(button,select), .work-empty button, .work-actions button,
+.work-list .batch-actions .btn, .work-dialog .btn {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  min-height: var(--ui-control);
+  color: var(--ui-ink-2);
+  background: var(--ui-surface);
+  box-shadow: none;
+  padding: 0 12px;
+  font: 500 13px var(--ui-sans);
+  cursor: pointer;
 }
-
-/* Modal styles */
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 20px;
-}
-
-.modal {
-  background: white;
-  border-radius: 12px;
-  width: 100%;
-  max-width: 480px;
-  max-height: 90vh;
+.work-list :is(button,select):hover, .work-empty button:hover { background: var(--ui-muted); color: var(--ui-ink); }
+.work-list button:disabled { cursor: default; opacity: .5; }
+.work-list .batch-toolbar, .work-list .batch-actions { justify-content: space-between; flex-wrap: wrap; }
+.work-list .batch-toolbar { padding: 12px; border-radius: var(--ui-radius); background: var(--ui-muted); margin-bottom: 12px; }
+.work-rows:not(:empty), .work-empty {
+  border: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  border-radius: var(--ui-panel-radius);
   overflow: hidden;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
 }
-
-.modal-md {
-  max-width: 560px;
+.work-empty {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 64px 16px;
+  color: var(--ui-ink-3);
+  overflow-wrap: anywhere;
 }
-
-.modal-header {
+.work-row { gap: 20px; padding: 17px 20px; cursor: pointer; transition: background var(--ui-fast) var(--ui-ease); }
+.work-row + .work-row { border-top: 1px solid var(--ui-line-soft); }
+.work-row:hover { background: var(--ui-paper); }
+.work-row.is-selected { background: var(--ui-accent-soft); }
+.work-subject { min-width: 0; flex: 1; }
+.work-subject > div { min-width: 0; }
+.work-subject input { flex-shrink: 0; }
+.work-subject h3 {
+  margin: 0 0 5px;
+  font: 600 16px/1.5 var(--ui-sans);
+  color: var(--ui-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-meta, .work-stage, .work-progress {
+  color: var(--ui-ink-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+.work-stage { gap: 16px; }
+.work-stage > span[class^=badge-] { background: transparent; color: var(--ui-teal); padding: 0; }
+.work-stage > span.badge-pending { color: var(--ui-ink-2); }
+.work-stage > span.badge-failed, .work-actions button.work-danger, .work-list .batch-actions .btn-danger { color: var(--ui-accent); }
+.work-progress { font: 12px var(--ui-mono); }
+.work-progress progress { width: 64px; height: 5px; accent-color: var(--ui-teal); }
+.work-actions { gap: 0; flex-wrap: wrap; }
+.work-actions button { padding: 0 9px; border: 0; background: transparent; }
+.work-overlay {
+  display: grid;
+  place-items: center;
+  position: fixed;
+  inset: 0;
+  padding: 16px;
+  background: rgb(20 20 15 / 32%);
+  z-index: 1100;
+}
+.work-dialog {
+  width: min(480px, 100%);
+  max-height: 88dvh;
+  overflow: auto;
+  border-radius: var(--ui-panel-radius);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
+}
+.work-dialog :is(.modal-header,.modal-footer,.modal-body) { padding: 16px 20px; background: transparent; }
+.work-dialog :is(.modal-header,.modal-footer,.format-options,.status-options) {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px 24px;
-  border-bottom: 1px solid var(--gray-200);
-}
-
-.modal-header h3 {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--gray-800);
-  margin: 0;
-}
-
-.modal-close {
-  width: 32px;
-  height: 32px;
-  border: none;
-  background: var(--gray-100);
-  border-radius: 8px;
-  font-size: 20px;
-  color: var(--gray-500);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.modal-close:hover {
-  background: var(--gray-200);
-}
-
-.modal-body {
-  padding: 24px;
-  overflow-y: auto;
-  max-height: 60vh;
-}
-
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
   gap: 12px;
-  padding: 16px 24px;
-  border-top: 1px solid var(--gray-200);
-  background: var(--gray-50);
+  align-items: center;
+  flex-wrap: wrap;
 }
-
-/* Form styles */
-.form-group {
-  margin-bottom: 16px;
-}
-
-.form-group label {
+.work-dialog .modal-footer { justify-content: flex-end; }
+.work-dialog .modal-header { justify-content: space-between; }
+.work-dialog .modal-close { background: transparent; border: 0; color: inherit; font-size: 22px; cursor: pointer; }
+.work-dialog .btn-primary { background: var(--ui-accent); color: var(--ui-surface); }
+.work-dialog input[type=text] {
   display: block;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--gray-700);
-  margin-bottom: 6px;
-}
-
-.form-group input,
-.form-group select,
-.form-group textarea {
   width: 100%;
-  padding: 10px 14px;
-  border: 1px solid var(--gray-200);
-  border-radius: 8px;
-  font-size: 14px;
-  color: var(--gray-800);
-  background: white;
+  padding: 10px;
+  margin: 8px 0 16px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-paper);
+  color: var(--ui-ink);
+}
+.work-dialog :is(.radio-label,.format-checkbox) { display: flex; align-items: center; gap: 6px; }
+@media (max-width: 1160px) {
+  .work-row { flex-wrap: wrap; gap: 10px; }
+  .work-subject { flex-basis: 100%; }
+  .work-stage { flex: 1 1 240px; }
+}
+@media (max-width: 620px) {
+  .work-row { padding: 14px; }
+  .work-subject h3 { white-space: normal; overflow-wrap: anywhere; }
+  .work-actions { margin-left: -8px; }
+  .work-tools .export-button-wrapper { margin-left: auto; }
+  .work-batch-switch { margin-left: 0; }
+  .work-tools { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; }
+  .work-tools .priority-select { width: 100%; }
 }
 
-.form-group input:focus,
-.form-group select:focus,
-.form-group textarea:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+.work-list .confirm-modal {
+  width: min(420px, calc(100% - 32px));
+  min-width: 0;
+  color: var(--ui-ink);
+  background: var(--ui-surface);
+  border-radius: var(--ui-panel-radius);
+  box-shadow: var(--ui-shadow);
 }
-
-.checkbox-label {
-  display: flex !important;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-
-.checkbox-label input {
-  width: auto !important;
-}
-
-/* Button styles */
-.btn {
-  padding: 10px 20px;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s;
-  border: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.btn-primary {
-  background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
-  color: white;
-}
-
-.btn-primary:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
-}
-
-.btn-secondary {
-  background: var(--gray-100);
-  color: var(--gray-700);
-}
-
-.btn-secondary:hover {
-  background: var(--gray-200);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* 批量操作样式 */
-.batch-mode-toggle {
-  margin-bottom: 16px;
-  padding: 12px 16px;
-  background: var(--cream);
-  border-radius: 8px;
-  border: 1px solid var(--linen);
-}
-
-.batch-mode-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 14px;
-  color: var(--soil);
-}
-
-.batch-mode-label input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  cursor: pointer;
-}
-
-.batch-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  background: linear-gradient(135deg, var(--terracotta) 0%, var(--ochre) 100%);
-  border-radius: 8px;
-  margin-bottom: 16px;
-  color: white;
-}
-
-.batch-info {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-weight: 500;
-}
-
-.batch-info input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  cursor: pointer;
-}
-
-.batch-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.batch-actions .btn-sm {
-  padding: 6px 14px;
-  font-size: 13px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.15);
-  color: white;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.batch-actions .btn-sm:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.25);
-}
-
-.batch-actions .btn-sm:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* 任务卡片选择样式 */
-.task-card.selected {
-  border: 2px solid var(--terracotta);
-  background: linear-gradient(145deg, white 0%, var(--cream) 100%);
-}
-
-.task-checkbox {
-  width: 20px !important;
-  height: 20px;
-  margin-right: 12px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-/* 阶段选择弹窗 */
-.modal-sm {
-  max-width: 400px;
-}
-
-.status-options {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.radio-label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px;
-  background: var(--gray-50);
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.radio-label:hover {
-  background: var(--gray-100);
-}
-
-.radio-label input[type="radio"] {
-  width: 18px;
-  height: 18px;
-  cursor: pointer;
-}
-
-/* 任务列表控制栏 */
-.task-list-controls {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-  padding: 12px 16px;
-  background: var(--cream);
-  border-radius: 8px;
-  border: 1px solid var(--linen);
-}
-
-.task-badges {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.radio-label span {
-  font-size: 14px;
-  color: var(--gray-700);
-}
-
-/* 任务列表：拉取失败（含 API 未就绪 / 网络错误） */
-.task-list-fetch-error.empty-state {
-  text-align: center;
-  padding: 48px 24px;
-  max-width: 420px;
-  margin: 0 auto;
-}
-
-.task-list-fetch-error .task-list-error-detail {
-  color: var(--gray-700, #374151);
-  margin: 8px 0 4px;
-}
-
-.task-list-fetch-error .task-list-error-hint {
-  font-size: 13px;
-  color: var(--gray-500, #6b7280);
-  margin: 0 0 20px;
-}
-
-.task-list-fetch-error .btn {
-  margin-top: 8px;
-}
+.work-list .confirm-modal :is(.modal-header,.modal-body,.modal-footer) { background: transparent; border-color: var(--ui-line); color: inherit; }

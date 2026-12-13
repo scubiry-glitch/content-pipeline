@@ -1,102 +1,14 @@
-/* 优先级徽章样式 */
-
-.priority-badge-wrapper {
-  display: inline-block;
-}
-
-.priority-badge {
+.work-stage .priority-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.priority-icon {
-  font-size: 10px;
-}
-
-.priority-score {
-  margin-left: 4px;
-  padding-left: 6px;
-  border-left: 1px solid rgba(255, 255, 255, 0.3);
-  font-size: 11px;
-  opacity: 0.9;
-}
-
-/* 优先级筛选器 */
-.priority-filter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.filter-label {
-  font-size: 14px;
-  color: var(--soil);
-}
-
-.priority-select {
-  padding: 8px 12px;
-  border: 2px solid var(--linen);
-  border-radius: var(--radius);
-  font-size: 14px;
-  color: var(--soil);
-  background: white;
-  cursor: pointer;
-}
-
-.priority-select:focus {
-  outline: none;
-  border-color: var(--terracotta);
-}
-
-/* 优先级排序按钮 */
-.priority-sort-btn {
-  display: flex;
-  align-items: center;
   gap: 6px;
-  padding: 8px 16px;
-  border: 2px solid var(--linen);
-  background: white;
-  border-radius: var(--radius);
-  font-size: 14px;
-  color: var(--soil);
-  cursor: pointer;
-  transition: all 0.2s;
+  color: var(--ui-ink-3);
 }
-
-.priority-sort-btn:hover {
-  border-color: var(--terracotta);
-  color: var(--terracotta);
-}
-
-.priority-sort-btn.active {
-  background: var(--terracotta);
-  border-color: var(--terracotta);
-  color: white;
-}
-
-/* 深色模式 */
-.dark .priority-select {
-  background: #1f2937;
-  border-color: #374151;
-  color: #f3f4f6;
-}
-
-.dark .priority-sort-btn {
-  background: #1f2937;
-  border-color: #374151;
-  color: #f3f4f6;
-}
-
-.dark .priority-sort-btn:hover {
-  border-color: var(--terracotta);
-}
-
-.dark .filter-label {
-  color: #f3f4f6;
+.work-stage .priority-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.work-stage .priority-urgent, .work-stage .priority-high { color: var(--ui-accent); }
+.work-stage .priority-medium { color: var(--ui-teal); }
+.work-tools .priority-sort-btn[aria-pressed=true] {
+  color: var(--ui-accent);
+  background: var(--ui-accent-soft);
+  border-color: transparent;
 }

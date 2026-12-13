@@ -267,11 +267,11 @@ export function CreateTaskModal({ isOpen, onClose, onCreate, isCreating = false 
   const selectedFormatsCount = Object.values(formData.outputFormats).filter(Boolean).length;
 
   return (
-    <div className="modal-overlay active" onClick={onClose}>
-      <div className="modal create-task-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="task-compose-overlay" onClick={onClose}>
+      <div className="create-task-modal" role="dialog" aria-modal="true" aria-label="新建内容生产任务" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3 className="modal-title">新建内容生产任务</h3>
-          <button className="modal-close" onClick={onClose}>
+          <button className="modal-close" aria-label="关闭" onClick={onClose}>
             ×
           </button>
         </div>
