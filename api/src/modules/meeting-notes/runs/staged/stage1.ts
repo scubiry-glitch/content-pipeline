@@ -353,13 +353,15 @@ export function agendaDigests(sk: Skeleton, samplesPer = 4): AgendaDigest[] {
   };
   return (sk.agendaItems ?? []).map((t) => {
     const samples: string[] = [];
+    let nodeCount = 0;
     for (const k of NODE_KINDS) {
       for (const n of (sk[k.key] ?? []) as Array<{ topics?: string[] }>) {
-        if (samples.length >= samplesPer) break;
-        if (n.topics?.includes(t.localId)) samples.push(`${label[k.key]}：${String(textOf(k.key, n)).slice(0, 40)}`);
+        if (!n.topics?.includes(t.localId)) continue;
+        nodeCount += 1;
+        if (samples.length < samplesPer) samples.push(`${label[k.key]}：${String(textOf(k.key, n)).slice(0, 40)}`);
       }
     }
-    return { id: t.localId, title: t.title, samples };
+    return { id: t.localId, title: t.title, samples, nodeCount };
   });
 }
 
