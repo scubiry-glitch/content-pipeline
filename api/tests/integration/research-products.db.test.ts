@@ -53,6 +53,8 @@ const fixtureModel: ResearchModel = async (_task, instructions, d: any) => {
         title: t.title,
         mechanism: t.T6.slice(5),
         tier: t.tier,
+        scores: { density: 8, momentum: 8, importance: 8, actionability: 8, weighted: 8 },
+        density: { N: 0, S: 0, L: 0, R: 0 },
         responsible: d.scope,
         action: '核对条线落实进度',
         evidenceIds: ids,
@@ -192,7 +194,11 @@ describe('workspace research products', () => {
   const fileStub = async () => [
     { name: 'report.pdf', mime: 'application/pdf', data: Buffer.from('isolated fixture') },
   ];
-  const deps = () => ({ tx, model: fixtureModel, collect: async () => [], render: fileStub });
+  // Replay the archived single-call format offline, without live search.
+  const deps = () => ({
+    tx, model: fixtureModel, collect: async () => [], render: fileStub,
+    topicPipeline: (run: Run, { model }: { model: ResearchModel }) => compose(run, model),
+  });
   beforeAll(async () => {
     db = await workspaceTestDatabase([a, b]);
     await db.pool.query(
@@ -222,6 +228,8 @@ describe('workspace research products', () => {
         ),
       ),
     );
+    await db.pool.query(`CREATE TABLE assets (workspace_id uuid, is_deleted boolean, is_hidden boolean,
+      content text, title text, updated_at timestamptz, created_at timestamptz)`);
     await db.pool.query('CREATE ROLE ' + role + ' NOLOGIN NOSUPERUSER NOBYPASSRLS');
     await db.pool.query('GRANT USAGE ON SCHEMA ' + db.schema + ' TO ' + role);
     await db.pool.query('GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA ' + db.schema + ' TO ' + role);
@@ -313,6 +321,11 @@ describe('workspace research products', () => {
     expect((await db.pool.query('SELECT count(*)::int AS n FROM research_source_versions')).rows[0].n).toBe(
       1,
     );
+    for (const ws of [a, b]) {
+      const response = await apiCall(ws, '/products');
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().products).toHaveLength(ws === a ? 1 : 2);
+    }
     expect((await apiCall('', '/products')).statusCode).toBe(403);
   });
   it('replays both issue profiles, applies only local dedup history, gates the two approval stages, and isolates downloads', async () => {
@@ -363,7 +376,7 @@ describe('workspace research products', () => {
       expect(result?.state, result?.error).toBe('ready');
       const detail = (await apiCall(ws, '/runs/' + result!.id)).json();
       runs.push(detail);
-      expect(detail.result.topics).toHaveLength(3);
+      expect(detail.result.topics, JSON.stringify(detail.result.rejected)).toHaveLength(3);
       expect(detail.input.history).toHaveLength(0);
       if (out) await exportRun(ws, detail, out);
     }
@@ -440,6 +453,7 @@ describe('workspace research products', () => {
     if (out) await exportRun(b, (await apiCall(b, '/runs/' + s.id)).json(), out);
   }, 180000);
   it('renders two separate daily issues with a missing section and persists uncertain delivery without resending', async () => {
+    const approver = { id: 'tester', role: 'owner', confirmed: true };
     const day = '2026-12-08',
       out = process.env.RESEARCH_REPLAY_DIR;
     await tx(b, (c) =>
@@ -480,13 +494,15 @@ describe('workspace research products', () => {
         });
       await expect(deliver(withoutRls, b, r.id, undefined, crash)).rejects.toThrow(/行级隔离/);
       expect(sends).toBe(0);
-      const first = await deliver(tx, b, r.id, undefined, crash);
+      await expect(deliver(tx, b, r.id, undefined, crash)).rejects.toThrow(/人工确认/);
+      expect(sends).toBe(0);
+      const first = await deliver(tx, b, r.id, approver, crash);
       expect(first.state).toBe('uncertain');
-      await deliver(tx, b, r.id, undefined, crash);
+      await deliver(tx, b, r.id, approver, crash);
       expect(sends).toBe(1);
       const [receipt] = (await apiCall(b, '/runs/' + r.id)).json().receipts;
       await tx(b, (c) => reconcile(c, b, r.id, receipt.id, 'om_fixture', 'tester'));
-      const after = await deliver(tx, b, r.id, undefined, crash);
+      const after = await deliver(tx, b, r.id, approver, crash);
       expect(after.message_id).toBe('om_fixture');
       expect(sends).toBe(1);
     }

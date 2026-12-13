@@ -150,3 +150,23 @@ it('只统计真正引用的来源，重复 ID 去重，缺失与待核验分开
   expect(text).toContain('待核验 1 条');
   expect(text).toContain('缺失 1 条');
 });
+
+it.each(['topics','daily','study'] as const)('%s 即使全为公开材料也须有本次人工确认',async kind=>{
+  const {deliver}=await import('../../src/modules/research-products/delivery.js');
+  const r=runOf(kind,{});
+  Object.assign(r,{id:'run',state:'ready'});
+  const config={enabled:true,delivery:{mode:'live',account:'demo',chat:'oc_demo'},approverRoles:['owner']};
+  Object.assign(r.input,{config,evidence:[]});
+  let sends=0;
+  const tx=async (_ws:string,fn:any)=>fn({query:async(sql:string)=>{
+    if(sql.includes('row_security_active')) return {rows:[{isolated:true}]};
+    if(sql.includes('FROM research_runs')) return {rows:[r]};
+    if(sql.includes('FROM research_products'))return {rows:[{config}]};
+    throw Error('未经确认进入投递流程');
+  }});
+  for(const actor of [undefined,{id:'owner',role:'owner',confirmed:false},{id:' ',role:'owner',confirmed:true}]){
+    await expect(deliver(tx,'ws','run',actor,async()=>{sends++;return 'test'},async()=>{sends++;return 'card'}))
+      .rejects.toThrow('人工确认');
+  }
+  expect(sends).toBe(0);
+});

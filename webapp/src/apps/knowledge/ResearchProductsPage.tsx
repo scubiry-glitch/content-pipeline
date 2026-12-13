@@ -41,6 +41,8 @@ interface Product {
   attempts?: number;
   delivery_state?: string;
   has_receipt?: boolean;
+  destination_current?: boolean;
+  topic_count?: number | null;
 }
 interface Run {
   id: string;
@@ -124,7 +126,7 @@ function ProductSettings({
             }
           >
             <option value="shadow">仅生成和验收</option>
-            <option value="live">正式投递</option>
+            <option value="live">确认后投递</option>
           </select>
         </label>
         <label>
@@ -344,6 +346,16 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
     </article>
   );
 }
+function deliveryStatus(p: Product) {
+  if (p.delivery_state === 'delivered' && p.has_receipt) return '已有投递回执';
+  if (p.delivery_state === 'rejected') return '投递失败';
+  if (p.delivery_state) return '投递待核对';
+  if (p.state !== 'ready') return '未投递';
+  if (p.config.delivery.mode === 'shadow') return '预览未投递';
+  if (!p.config.enabled || !p.destination_current) return '当前配置不可投递';
+  return '等待人工确认';
+}
+
 function WorkspacePage({ role }: { role: string }) {
   const [products, setProducts] = useState<Product[]>([]),
     [runs, setRuns] = useState<Run[]>([]),
@@ -413,13 +425,12 @@ function WorkspacePage({ role }: { role: string }) {
             <p>
               {p.config.owner} · {!p.config.enabled ? '已停用' : !p.schedule?.at ? '仅手动生成' :
                 '每日 ' + p.schedule.at + ' · ' + p.config.timezone}
-              {' · '}{p.config.delivery.mode === 'shadow' ? '仅预览' : '正式投递'}
+              {' · '}{p.config.delivery.mode === 'shadow' ? '仅预览' : '确认后投递'}
             </p>
             {p.schedule?.mode === 'due' && p.issue_date !== p.schedule.day && <p>已到运行时间，今日尚无任务</p>}
-            {p.issue_date && <p>最近报期 {p.issue_date} · {p.state === 'ready' ? '已生成' :
+            {p.issue_date && <p>最近报期 {p.issue_date} · {p.state === 'ready' ? (p.topic_count === 0 ? '本期无入选题' : '已生成') :
               p.state === 'failed' ? '生成失败' : p.state === 'running' ? '生成中' : '排队中'}
-              {' · 尝试 '}{p.attempts} 次 · {p.delivery_state === 'delivered' && p.has_receipt ? '已有投递回执' :
-                p.delivery_state === 'rejected' ? '投递失败' : p.delivery_state ? '投递待核对' : '无投递回执'}</p>}
+              {' · 尝试 '}{p.attempts} 次 · {deliveryStatus(p)}</p>}
             <button
               disabled={busy || !day || !p.config.enabled}
               onClick={() =>

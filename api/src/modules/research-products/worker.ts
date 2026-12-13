@@ -229,7 +229,6 @@ export async function retry(db: PoolClient, ws: string, id: string, refreshEvide
 export function startResearchWorker(
   deps: WorkerDeps,
   workspaces: () => Promise<string[]>,
-  deliverReady: (ws: string) => Promise<void>,
 ) {
   let active = false,
     stopped = false;
@@ -254,7 +253,6 @@ export function startResearchWorker(
           await deps.tx(ws, (db) => dueIssues(db, ws, new Date()));
           for (const kind of ['topics', 'daily', 'study'] as const)
             start(ws + '/' + kind, () => processNext(ws, deps, kind));
-          start(ws + '/delivery', () => deliverReady(ws));
         } catch (e) {
           console.error('[研究产品] 工作区运行失败', ws, e instanceof Error ? e.message : 'unknown');
         }

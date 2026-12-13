@@ -18,7 +18,7 @@ import {
   selectTopic,
   type Tx,
 } from './store.js';
-import { deliver, deliverReady, reconcile } from './delivery.js';
+import { deliver, reconcile } from './delivery.js';
 import { retry, startResearchWorker } from './worker.js';
 
 function session(req: FastifyRequest, admin = false) {
@@ -61,11 +61,14 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
     const { ws, slug } = session(req);
     const rows = await tx(ws, (db) =>
       db.query(
-        `SELECT p.product,p.config,p.revision,last_run.issue_date,last_run.state,last_run.attempts,
+        `SELECT p.product,p.config,p.revision,last_run.issue_date,last_run.state,last_run.attempts,last_run.topic_count,
+                last_run.delivery=p.config->'delivery' AS destination_current,
                 receipt.state AS delivery_state,receipt.message_id IS NOT NULL AS has_receipt
            FROM research_products p
            LEFT JOIN LATERAL (
-             SELECT r.id,r.issue_date::text AS issue_date,r.state,r.attempts FROM research_runs r
+             SELECT r.id,r.issue_date::text AS issue_date,r.state,r.attempts,
+                    jsonb_array_length(r.result->'topics') AS topic_count,
+                    r.input->'config'->'delivery' AS delivery FROM research_runs r
              WHERE r.workspace_id=$1 AND r.product=p.product AND r.kind IN ('topics','daily')
              ORDER BY r.issue_date DESC,r.version DESC LIMIT 1
            ) last_run ON true
@@ -220,7 +223,6 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
         stop = startResearchWorker(
           { tx },
           async () => (await query('SELECT id FROM workspaces')).rows.map((r) => String(r.id)),
-          (ws) => deliverReady(deliveryTx, ws),
         );
     });
     app.addHook('onClose', async () => stop?.());

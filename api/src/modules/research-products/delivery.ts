@@ -306,16 +306,15 @@ export async function deliver(
       old.chat !== current.chat
     )
       fail(409, '本期未获得当前目的地的发送权');
-    if (actor && !config.approverRoles.includes(actor.role as 'owner')) fail(403, '本工作区角色无投递权限');
-    if ((run.input.concerns?.length || run.result.topics?.some((t: {concern?:unknown})=>t.concern)) && !actor?.confirmed)
-      fail(409,'含内部议题的报告需要人工确认');
+    if (!actor?.confirmed || !actor.id.trim()) fail(409, '本次投递需要人工确认');
+    if (!config.approverRoles.includes(actor.role as 'owner')) fail(403, '本工作区角色无投递权限');
     const existing = (
       await db.query(
         'SELECT state,message_id FROM research_deliveries WHERE workspace_id=$1 AND run_id=$2 AND account=$3 AND destination=$4',
         [ws, id, current.account, current.chat],
       )
     ).rows[0];
-    if (existing && !(actor?.confirmed && existing.state === 'rejected')) return { existing } as const;
+    if (existing && existing.state !== 'rejected') return { existing } as const;
     const newer = await db.query(
       'SELECT 1 FROM research_runs WHERE workspace_id=$1 AND product=$2 AND kind=$3 AND business_key=$4 AND version>$5 LIMIT 1',
       [ws, run.product, run.kind, run.business_key, run.version],
@@ -348,9 +347,9 @@ export async function deliver(
         ...evidence.map((e) => ({ id: e.id, confidentiality: e.confidentiality })),
       ],
       payloadSummary: pdfs.map((p) => p.digest).join('/'),
-      actorId: actor?.id,
-      humanConfirmed: actor?.confirmed,
-      confirmedBy: actor?.id,
+      actorId: actor.id,
+      humanConfirmed: actor.confirmed,
+      confirmedBy: actor.id,
     });
     if (!gate.allowed) return { blocked: true } as const;
     const receipt = (
@@ -462,22 +461,4 @@ export async function reconcile(
     JSON.stringify([{ stage: 'delivery', receipt, messageId, actor, at: new Date().toISOString() }]),
   ]);
   return r.rows[0];
-}
-export async function deliverReady(tx: Tx, ws: string) {
-  const rows = await tx(ws, (db) =>
-    db.query(
-      `SELECT r.id FROM research_runs r JOIN research_products p USING(workspace_id,product)
-    WHERE r.workspace_id=$1 AND r.state='ready' AND r.input->'config'->'delivery'->>'mode'='live'
-    AND coalesce(jsonb_array_length(r.input->'concerns'),0)=0
-    AND NOT EXISTS(SELECT FROM jsonb_array_elements(r.result->'topics') t WHERE t ? 'concern')
-    AND r.issue_date=(now() AT TIME ZONE (r.input->'config'->>'timezone'))::date
-    AND (p.config->>'enabled')::boolean AND p.config->'delivery'=r.input->'config'->'delivery'
-    AND NOT EXISTS(SELECT FROM research_deliveries d WHERE d.workspace_id=r.workspace_id AND d.run_id=r.id)
-    AND NOT EXISTS(SELECT FROM research_runs n WHERE n.workspace_id=r.workspace_id AND n.product=r.product AND n.kind=r.kind AND n.business_key=r.business_key AND n.version>r.version)
-    AND NOT EXISTS(SELECT FROM jsonb_array_elements(r.input->'evidence') e WHERE e->>'confidentiality'='secret')
-    ORDER BY r.created_at LIMIT 5`,
-      [ws],
-    ),
-  );
-  for (const r of rows.rows) await deliver(tx, ws, r.id);
 }
