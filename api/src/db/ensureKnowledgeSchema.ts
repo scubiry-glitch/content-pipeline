@@ -24,6 +24,7 @@ const migrations = [
   '035-archive-settings.sql',
   '036-archive-public-affairs.sql',
   '037-moments.sql',
+  '038-moment-writing.sql',
 ];
 export async function ensureKnowledgeSchema(
   runSql: (sql: string) => Promise<unknown>,

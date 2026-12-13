@@ -56,14 +56,17 @@ function meetingPassages(brief: NonNullable<Awaited<ReturnType<typeof getMeeting
   return Array.from(byText, ([text, turn]) => ({ text, turn }));
 }
 
-export async function loadMomentSources(db: MomentDb, workspaceId: string, limit: number): Promise<MomentSource[]> {
+export async function loadMomentSources(
+  db: MomentDb, workspaceId: string, limit: number, publicDocumentsOnly = false,
+): Promise<MomentSource[]> {
   if (!Number.isSafeInteger(limit) || limit < 1) return [];
   const result = await db.query(
-    `SELECT ${sourceType} AS "sourceType", a.id::text AS "sourceId", a.title AS "sourceTitle",
+    `SELECT ${sourceType} AS "sourceType", a.id::text AS "sourceId", ${publicDocumentsOnly ? "''" : 'a.title'} AS "sourceTitle",
       ${sourceAt} AS "sourceAt", ${revision} AS "sourceRevision",
       CASE WHEN m.id IS NULL THEN ${verifiedDocumentPoints} END AS points
      FROM assets a ${meetingJoin}
      WHERE ${visible}
+       ${publicDocumentsOnly ? "AND a.confidentiality='public' AND m.id IS NULL AND a.source_kind='document'" : ''}
        AND NOT EXISTS (SELECT 1 FROM cl_moments c
          WHERE c.workspace_id = a.workspace_id AND c.source_id = a.id AND c.source_type = ${sourceType}
            AND c.source_revision = ${revision})
@@ -74,6 +77,7 @@ export async function loadMomentSources(db: MomentDb, workspaceId: string, limit
   for (const { points, sourceAt: at, ...candidate } of result.rows as Candidate[]) {
     let passages: MomentSource['passages'];
     if (candidate.sourceType === 'meeting') {
+      if (publicDocumentsOnly) continue;
       // These excerpts have been checked against the referenced turn, unlike topic summaries.
       const meetingNotes = await import('../../meeting-notes/index.js');
       const brief = await meetingNotes.getMeetingTopicBriefs(db, workspaceId, candidate.sourceId, 'workspace');

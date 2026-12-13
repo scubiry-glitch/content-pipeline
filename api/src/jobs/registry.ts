@@ -4,7 +4,8 @@
  * 一张表回答"哪个进程跑什么"：
  *   - api    进程：`npx tsx src/server.ts`（Mac mini，开 HTTP）
  *   - worker 进程：`MN_WORKER_ONLY=true npx tsx src/server.ts`（如 laptop-worker，不开 HTTP）
- * 通用定时任务只在 api 进程跑。时刻任务仅在显式绑定的笔记本 worker 上启用。
+ *   - moments 进程：火山北京的独立小笺任务，不加载会议引擎、其他队列或迁移。
+ * 通用定时任务只在 api 进程跑。小笺任务必须显式绑定主机和身份。
  *
  * 顺序、错峰、日志文案、失败策略与 G5.1 之前 server.ts 里的写法逐项一致：
  *   - failure 'fatal'：异常向上抛 → server.ts 外层 catch → process.exit(1)（原来没包 try 的那些）
@@ -12,13 +13,13 @@
  *   - stagger：本任务启用后等 STARTUP_TASK_STAGGER_MS 再启动下一个（失败也等，同原写法）
  * 新增定时任务：在这里加一项，不要再往 server.ts 写 `if (workerOnly)`。
  */
-import { hostname } from 'node:os';
+import { momentWorkerEnabled } from '../config/momentWorker.js';
 import type { QueryResult } from 'pg';
 import type { ContentLibraryEngine } from '../modules/content-library/ContentLibraryEngine.js';
 import type { MeetingNotesEngine } from '../modules/meeting-notes/MeetingNotesEngine.js';
 import type { withWorkspaceTx as WithWorkspaceTx } from '../kernel/workspace/index.js';
 
-export type ProcessRole = 'api' | 'worker';
+export type ProcessRole = 'api' | 'worker' | 'moments';
 
 export interface JobContext {
   query: (text: string, params?: any[]) => Promise<QueryResult<any>>;
@@ -49,6 +50,28 @@ export interface JobDef {
 }
 
 const hasDb = (env: NodeJS.ProcessEnv) => Boolean(env.DATABASE_URL || env.DB_HOST);
+
+type MomentJobContext = Pick<JobContext, 'query' | 'withWorkspaceTx' | 'onClose'>
+  | { standalone: () => Promise<void> };
+
+// The standalone entrypoint supplies no server engines, migration runner or shared pool.
+export const sourceMomentJob = {
+  id: 'source-moments',
+  runsIn: ['worker', 'moments'],
+  phase: 'schedulers',
+  failure: 'warn',
+  enabled: momentWorkerEnabled,
+  async start(ctx: MomentJobContext, env: NodeJS.ProcessEnv) {
+    const expected = 'standalone' in ctx ? 'volcano-beijing' : 'laptop-worker';
+    if (momentWorkerEnabled(env) !== true || env.WORKER_ID !== expected) throw Error('小笺启动方式或主机不匹配');
+    const { getWorkerId } = await import('../modules/run-routing/index.js');
+    if (getWorkerId() !== expected) throw Error('小笺 worker 路由身份不匹配');
+    if ('standalone' in ctx) return ctx.standalone();
+    const { startMomentWorker } = await import('../modules/content-library/moments/worker.js');
+    const task = startMomentWorker({ query: ctx.query, withWorkspaceTx: ctx.withWorkspaceTx, env });
+    ctx.onClose(task.stop);
+  },
+} satisfies JobDef;
 
 export const JOBS: JobDef[] = [
   {
@@ -96,24 +119,7 @@ export const JOBS: JobDef[] = [
     },
   },
 
-  {
-    id: 'source-moments',
-    runsIn: ['worker'],
-    phase: 'schedulers',
-    failure: 'warn',
-    enabled(env) {
-      if (env.MOMENTS_ENABLED !== 'true') return null;
-      return env.WORKER_ID === 'laptop-worker' && env.MOMENTS_WORKER_HOST === hostname()
-        ? true : '[source-moments] 当前机器未绑定，已跳过';
-    },
-    async start(ctx, env) {
-      const { getWorkerId } = await import('../modules/run-routing/index.js');
-      if (getWorkerId() !== 'laptop-worker') throw Error('笔记本 worker 身份不匹配');
-      const { startMomentWorker } = await import('../modules/content-library/moments/worker.js');
-      const task = startMomentWorker({ query: ctx.query, withWorkspaceTx: ctx.withWorkspaceTx, env });
-      ctx.onClose(task.stop);
-    },
-  },
+  sourceMomentJob,
 
   // ── api 进程定时任务（顺序即启动顺序）──
   {

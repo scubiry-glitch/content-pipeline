@@ -2,7 +2,7 @@
 
 ## 调度位置
 
-`source-moments` 注册在 [jobs/registry.ts](../src/jobs/registry.ts)。它与会议队列和远程信息图共用一个 worker 进程，自己处理定时、重试与关闭。每次启动立即检查一次，之后默认每 15 分钟检查一次。每个工作区每轮最多读取 8 份新增或有变动的材料。任务之间不共享队列或并发设置。
+`source-moments` 注册在 [jobs/registry.ts](../src/jobs/registry.ts)。在笔记本上，它与会议队列和远程信息图共用主进程，自己处理定时、重试与关闭。启动时立即检查一次，之后默认每 15 分钟检查一次，每个工作区每轮最多读取 8 份新增或有变动的材料。火山北京使用独立进程，每轮最多检查 64 份有引用依据的公开文档。两端以工作区事务锁互斥选取材料，按来源版本去重，配图另按工作区和主题领取。
 
 | 主 worker 的环境配置 | 用途 |
 | --- | --- |
@@ -14,19 +14,36 @@
 | `MOMENTS_ART_CONFIRMED_BY` | 实际确认画意的人员标识 |
 | `MOMENTS_ART_APPROVAL` | 人工核对后固定的画意目录 SHA-256。禁止在启动时自动赋值 |
 
-仅主 worker 需要上述新增配置。按目标机器现有方式配置 Bella 凭据，支持 `BELLA_API_KEY`、`BELLA_AUTH_TOKEN` 与已确认指向官方 Bella HTTPS 网关的 Claude 设置。密钥不写入代码、日志或版本库。暂停小笺可关闭 `MOMENTS_ENABLED`，只暂停配画可移除画意确认。重启前确认主进程身份和队列空闲。并发文件最小值为 1，写入 0 无法暂停。
+按目标机器现有方式配置 Bella 凭据，支持 `BELLA_API_KEY`、`BELLA_AUTH_TOKEN` 与已确认指向官方 Bella HTTPS 网关的 Claude 设置。密钥不写入代码、日志或版本库。暂停小笺可关闭 `MOMENTS_ENABLED`，只暂停配画可移除画意确认。重启前确认主进程身份和队列空闲。并发文件最小值为 1，写入 0 无法暂停。
 
 [迁移 037](../src/modules/content-library/migrations/037-moments.sql) 由 API 的知识库迁移清单管理。若数据库中尚无对应表，任务只读取表是否存在，记录「等待时刻表就绪」。后续检查会自动恢复。该状态不会发送图片请求。
+
+## 火山北京独立进程
+
+从 api 目录执行 `pnpm run worker:moments`，或运行同一入口打包的 `moment-worker.cjs`。独立服务为 `content-pipeline-moments.service`，不启动 HTTP、会议引擎、其他队列或数据库迁移。禁用或重启它不影响原有会议 worker。使用固定主机名、`WORKER_ID=volcano-beijing`、`MOMENTS_ENABLED=true`，本次配置 `MOMENTS_INTERVAL_MINUTES=5`。生产部署只用 `MOMENTS_DATABASE_URL_FILE` 指向当前用户所有、权限 0600 的绝对路径普通文件。文件中为经已有隧道访问数据库的回环 URL，勿打印或写入版本库。无连接配置时仅待机，配置后需重启。
+
+### 写作授权
+
+- [写作模板](../src/modules/content-library/moments/prompts.ts)按类型区分。微光时刻写细节，人生来信写给日后重读的人，念念不忘保留追问，高光时刻记下具体行动。只更换标题与配文，原话和出处保持不变。
+- 火山进程不读取会议转写。它只从公开文档的已核验片段中选取候选，另可领取笔记本已选出的公开会议摘句。领取前核对工作区、来源版本、可见性、公开密级和原文命中。内部和机密会议只走本地规则，未标为公开的文档不进入此任务。
+- 公开摘句先在进程内脱敏。只放行受限词表覆盖的句子或可确认的通用词组，跳过敏感模式和信息不足的摘句。只把脱敏结果与文体要求交给隔离目录中的 Claude CLI，禁用工具、会话持久化及非必要流量。经 Bella 调用 `glm-5.3-flash`，核实返回的模型和 JSON 格式。模型无权读取材料、人员和来源信息。
+- `MOMENTS_CLAUDE_BIN` 指向 Claude CLI。设置 `MOMENTS_WRITING_CONFIRMED_BY` 和经人工审阅后固定的 `MOMENTS_WRITING_APPROVAL`，与配画分开确认。禁用写作可移除写作授权并重启。核对摘要的命令如下，禁止用运行时计算值自动批准。
+
+```sh
+pnpm exec tsx -e "import { momentWritingDigest } from './src/modules/content-library/moments/writing.ts'; console.log(momentWritingDigest)"
+```
+
+[迁移 038](../src/modules/content-library/migrations/038-moment-writing.sql) 在小笺表增加写作状态，兼容原笔记本版本。按来源和已批准的写作版本领取，每轮每个工作区最多处理八张。先提交租约与外发审计，再请求模型。写回前复核权限、来源版本和租约。失败时仍显示规则文案，15、30 分钟后可重试，总计最多三次。诊断时仅统计当前工作区的状态和尝试次数，勿记录摘句或模型响应。
 
 ## 摘录与归属
 
 - 一张卡归属于一个工作区内的一份材料。会议使用有转写依据的发言和轮次。知识库文档限当前可见、公开、已引用且原文与版本吻合的证据点。
-- 原话在本地选取，配文为规则生成的短笺。每个来源保留一张，没找到合适的原句就记为已检查，不展示空卡。内容、权限、锚点材料或分析版本变化后重新检查。隐藏、归档或撤下的材料会在重新读取时失效。
+- 先按规则选取原话并生成短笺。公开材料可以按下文的授权范围由 GLM 改写配文。每个来源保留一张，没找到合适的原句就记为已检查，不展示空卡。内容、权限、锚点材料或分析版本变化后重新检查。隐藏、归档或撤下的材料会在重新读取时失效。
 - `GET /api/v1/moments` 返回当前工作区最近的卡片。`sourceType` 与 `sourceId` 成对传入时只读该来源。`GET /api/v1/moments/:id/image` 通过当前卡片权限读取配画，两个接口均要求登录并返回 ViewMeta。
 
 ## Bella 配画
 
-[四种固定画意](../src/modules/content-library/moments/art.ts) 与私有内容分离。工作区首次有卡片时，按固定顺序为四种主题各准备一幅图。同一工作区的同类卡复用主题配画。Bella 仅收到固定画意与渲染选项。出图模型为 `doubao-seedream-5.0-pro-gen`，目的地为 `https://bella-openapi.ke.com/v1/images/generations`，无备用模型。
+[四种固定画意](../src/modules/content-library/moments/art.ts) 与私有内容分离。工作区首次有卡片时，按固定顺序为四种主题各准备一幅图。同一工作区的同类卡复用主题配画。出图接口仅收到固定画意与渲染选项。出图模型为 `doubao-seedream-5.0-pro-gen`，目的地为 `https://bella-openapi.ke.com/v1/images/generations`，无备用模型。
 
 人工审阅具体画意、模型与目的地后，可在 api 目录核对当前摘要，单独记录确认人和批准的版本。
 

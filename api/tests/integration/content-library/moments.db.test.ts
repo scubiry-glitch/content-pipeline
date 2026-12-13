@@ -6,6 +6,7 @@ import { loadMomentSources } from '../../../src/modules/content-library/moments/
 import { listMoments, readMomentImage, saveMoment } from '../../../src/modules/content-library/moments/repository.js';
 import type { MomentDraft } from '../../../src/modules/content-library/moments/types.js';
 import { runMomentBatch, type MomentTransaction } from '../../../src/modules/content-library/moments/worker.js';
+import { writeNextMoment, momentWritingDigest } from '../../../src/modules/content-library/moments/writing.js';
 
 const ws = randomUUID(), other = randomUUID(), late = randomUUID(), documents = randomUUID(), batch = randomUUID();
 const draft: MomentDraft = {
@@ -29,9 +30,13 @@ beforeAll(async () => {
       metadata jsonb DEFAULT '{}');
     CREATE TABLE content_document_candidates(workspace_id uuid, asset_id text, document_sha256 char(64), facts_state text);
     CREATE VIEW v_mn_meeting AS SELECT id, workspace_id, created_at AS meeting_date FROM assets WHERE source_kind='meeting';`);
-  const migration = readFileSync('src/modules/content-library/migrations/037-moments.sql', 'utf8');
-  await db.query(migration);
-  await db.query(migration);
+  const audit = readFileSync('src/db/migrations/049-confidentiality-and-egress-audit.sql', 'utf8');
+  await db.query(audit.slice(audit.indexOf('CREATE TABLE IF NOT EXISTS kernel_egress_audit')));
+  for (const file of ['037-moments.sql', '038-moment-writing.sql']) {
+    const migration = readFileSync('src/modules/content-library/migrations/' + file, 'utf8');
+    await db.query(migration);
+    await db.query(migration);
+  }
 });
 afterAll(async () => { await fixture?.close(); });
 
@@ -73,6 +78,56 @@ it('处理四篇含可核验细节的文档，首页和原页共用同一条记�
   }
   expect(await runMomentBatch(tx,batch)).toBe(0);
   expect(await listMoments(db,batch)).toEqual(cards);
+});
+
+it('云端只选公开文档，GLM 排队去重并在写回时再次核验原句和权限', async () => {
+  const db = fixture.pool, id = randomUUID();
+  const tx: MomentTransaction = async (ws,fn) => {
+    const c = await db.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.workspace_id',$1,true)",[ws]);
+      const result = await fn(c);
+      await c.query('COMMIT');
+      return result;
+    } catch(e) { await c.query('ROLLBACK'); throw e; }
+    finally { c.release(); }
+  };
+  await db.query('INSERT INTO workspaces(id) VALUES ($1)',[id]);
+  const text = '林老师说，下午三点，光刚好落在长桌中央。';
+  const meta = { documentL1: { points: [{ unit:'page', index:1, text }] } };
+  await db.query(`INSERT INTO assets(workspace_id,id,title,content,source_kind,confidentiality,metadata,document_sha256)
+    VALUES ($1,'a','手记',$2,'document','public',$3,repeat('f',64)),
+           ($1,'b','内部',$2,'meeting','internal',$3,NULL),
+           ($1,'c','保密',$2,'meeting','secret',$3,NULL)`,[id,text,meta]);
+  await db.query("INSERT INTO content_document_candidates VALUES ($1,'a',repeat('f',64),'cited')",[id]);
+  expect(await loadMomentSources(db,id,8,true)).toMatchObject([{sourceId:'a',sourceTitle:''}]);
+  expect(await runMomentBatch(tx,id,true)).toBe(1);
+  const rest = await loadMomentSources(db,id,8);
+  expect(rest).toHaveLength(2);
+  for(const candidate of rest) await saveMoment(db,id,candidate,draft);
+  const env = { MOMENTS_WRITING_APPROVAL:momentWritingDigest, MOMENTS_WRITING_CONFIRMED_BY:'owner' };
+  const writer = { destination:'https://bella-openapi.ke.com/v1/messages',model:'glm-5.3-flash',
+    write:vi.fn(async (_system:string,input:string)=>{
+      expect(input).toBe('有人说，下午三点，光刚好落在长桌中央。');
+      const audit=await db.query("SELECT * FROM kernel_egress_audit WHERE workspace_id=$1 AND channel='moment_writing'",[id]);
+      expect(audit.rows[0]).toMatchObject({human_confirmed:true,decision:'allowed'});
+      return '{"title":"一束光","body":"目光在长桌中央停了一会儿。"}';
+    }) };
+  const run = () => writeNextMoment(tx,id,writer,env);
+  expect((await Promise.all([run(),run()])).sort()).toEqual(['idle','written']);
+  expect(await run()).toBe('idle');
+  expect(writer.write).toHaveBeenCalledTimes(1);
+  const filter = { sourceType:'document' as const,sourceId:'a' };
+  expect(await listMoments(db,id,filter)).toMatchObject([{title:'一束光', quote:text}]);
+  await db.query("UPDATE assets SET updated_at=now() WHERE workspace_id=$1 AND id='a'",[id]);
+  expect(await runMomentBatch(tx,id,true)).toBe(1);
+  writer.write.mockImplementationOnce(async()=>{
+    await db.query("UPDATE assets SET confidentiality='internal' WHERE workspace_id=$1 AND id='a'",[id]);
+    return '{"title":"已撤销","body":"目光在长桌中央停了一会儿。"}';
+  });
+  expect(await run()).toBe('stale');
+  expect(await listMoments(db,id,filter)).toEqual([]);
 });
 
 it('同编号的其他工作区不可见，原文改变、隐藏或软删除后列表和图片立即失效', async () => {

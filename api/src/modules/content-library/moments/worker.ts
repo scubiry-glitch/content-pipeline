@@ -1,4 +1,5 @@
 import { generateMomentArt, momentKinds } from './art.js';
+import { createMomentWriter } from './claude.js';
 import { draftMoment } from './draft.js';
 import { saveMoment } from './repository.js';
 import { loadMomentSources } from './sources.js';
@@ -10,16 +11,17 @@ type WorkerOptions = {
   withWorkspaceTx: MomentTransaction;
   env: NodeJS.ProcessEnv;
   log?: (message: string) => void;
+  keepAlive?: boolean;
 };
 
-export function runMomentBatch(tx: MomentTransaction, workspaceId: string) {
+export function runMomentBatch(tx: MomentTransaction, workspaceId: string, publicDocumentsOnly = false) {
   return tx(workspaceId, async db => {
     const { rows: [row] } = await db.query(
       "SELECT pg_try_advisory_xact_lock(hashtextextended('source-moments:' || $1, 0)) AS locked",
       [workspaceId],
     );
     if (!row?.locked) return 0;
-    const sources = await loadMomentSources(db, workspaceId, 8);
+    const sources = await loadMomentSources(db, workspaceId, publicDocumentsOnly ? 64 : 8, publicDocumentsOnly);
     let selected = 0;
     for (const source of sources) {
       const draft = draftMoment(source.passages);
@@ -30,36 +32,55 @@ export function runMomentBatch(tx: MomentTransaction, workspaceId: string) {
   });
 }
 
-// No schema creation on the laptop. Missing tables leave the task idle until the API's migration.
+// Only the API host migrates. Beijing never loads meeting transcripts or non-public documents.
 export function startMomentWorker(options: WorkerOptions) {
   const { query, withWorkspaceTx: tx, env, log = console.log } = options;
   const minutes = Number(env.MOMENTS_INTERVAL_MINUTES ?? 15);
   if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 1440) throw Error('MOMENTS_INTERVAL_MINUTES 须为 1 到 1440');
   let active = true;
-  let running = false;
+  const cloud = env.WORKER_ID === 'volcano-beijing';
+  const writer = env.MOMENTS_WRITING_APPROVAL ? createMomentWriter(env) : null;
+  let running: Promise<void> | undefined;
   let waiting = false;
-  async function tick() {
-    if (!active || running) return;
-    running = true;
+  async function cycle() {
     try {
       const { rows: [schema] } = await query(
-        `SELECT to_regclass('cl_moments') IS NOT NULL AND to_regclass('cl_moment_art') IS NOT NULL AS ready`,
+        `SELECT to_regclass('cl_moments') IS NOT NULL AND to_regclass('cl_moment_art') IS NOT NULL AS ready,
+          EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('cl_moments')
+            AND attname='writing_lease' AND NOT attisdropped) AS writing`,
       );
       if (!schema?.ready) {
         if (!waiting) log('[source-moments] 等待时刻表就绪');
         waiting = true;
         return;
       }
+      if (waiting) log('[source-moments] 时刻表已就绪');
       waiting = false;
+      const writing = writer && schema.writing ? await import('./writing.js') : null;
+      if (env.MOMENTS_WRITING_APPROVAL && (!writing || !writing.writingApproved(env, writer))) {
+        log('[source-moments] 写作配置或表未就绪，保留本地短笺');
+      }
       const { rows } = await query('SELECT id::text FROM workspaces ORDER BY id');
       for (const { id } of rows) {
         if (!active) break;
         try {
-          const selected = await runMomentBatch(tx, id);
+          const selected = await runMomentBatch(tx, id, cloud);
           if (selected) log('[source-moments] 本轮选出 ' + selected + ' 张小笺');
+          if (writer && writing?.writingApproved(env, writer)) {
+            for (let n = 0; active && n < 8; n++) {
+              const state = await writing.writeNextMoment(tx, id, writer, env);
+              if (state === 'idle' || state === 'disabled') break;
+              if (state !== 'local') log('[source-moments] GLM ' + state);
+              if (state === 'retry') break;
+            }
+          }
           // Order and artwork are independent of the private text, including its classification.
           const hasCards = await tx(id, async db => (await db.query(
-            'SELECT 1 FROM cl_moments WHERE workspace_id=$1 AND kind IS NOT NULL LIMIT 1', [id],
+            cloud
+              ? `SELECT 1 FROM cl_moments c JOIN assets a ON a.workspace_id=c.workspace_id AND a.id=c.source_id
+                 WHERE c.workspace_id=$1 AND c.kind IS NOT NULL AND a.confidentiality='public'
+                   AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE LIMIT 1`
+              : 'SELECT 1 FROM cl_moments WHERE workspace_id=$1 AND kind IS NOT NULL LIMIT 1', [id],
           )).rows.length > 0);
           if (!hasCards) continue;
           for (const kind of momentKinds) {
@@ -81,15 +102,17 @@ export function startMomentWorker(options: WorkerOptions) {
       }
     } catch {
       log('[source-moments] 无法读取调度状态，下轮重试');
-    } finally {
-      running = false;
     }
   }
+  function tick() {
+    if (!active) return Promise.resolve();
+    return running ??= cycle().finally(() => { running = undefined; });
+  }
   const timer = setInterval(() => void tick(), minutes * 60_000);
-  timer.unref();
+  if (!options.keepAlive) timer.unref();
   void tick();
   return {
-    stop() { active = false; clearInterval(timer); },
+    async stop() { active = false; clearInterval(timer); await running; },
     runNow: tick,
   };
 }
