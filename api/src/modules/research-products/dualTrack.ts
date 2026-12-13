@@ -49,7 +49,7 @@ export function mergeConcerns(r: Run, out: Record<string,any>) {
   const order = (c:Concern)=>c.priority+(actions[c.key]?.action==='watch'?3:0);
   for (const c of [...(r.input.concerns ?? [])].sort((a,b)=>order(b)-order(a))) {
     if (!c.sources.length || c.sources.some(s => s.workspace !== r.workspace_id)) continue;
-    const skip = (reason:string) => out.rejected.push({ title:c.key,reason });
+    const skip = (reason:string) => out.rejected.push({ title:'内部观察 · '+c.kind+' · '+c.subject,reason, internal:true });
     const lastAction = actions[c.key];
     if (lastAction && !c.sources.some(s=>Date.parse(s.occurred)>Date.parse(lastAction.at))) {
       skip('处置后未出现新材料');

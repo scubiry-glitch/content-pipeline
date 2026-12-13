@@ -1,3 +1,4 @@
+import { freshnessGap } from './publicSearch.js';
 import { studyInput } from './dualTrack.js';
 import { evaluateEgressGate } from '../../kernel/egress/gate.js';
 import type { Concern } from './concerns.js';
@@ -239,6 +240,8 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
       sourceUrl: row.url,
       publisher: row.publisher,
     });
+  const stale = freshnessGap([...entries.values()],r.input.cutoff);
+  if (stale && r.kind!=='study') gaps.push(stale);
   const h = await db.query(
     `SELECT DISTINCT ON(business_key) result,decisions,issue_date::text AS day FROM research_runs
     WHERE workspace_id=$1 AND product=$2 AND kind='topics' AND state='ready'
@@ -298,6 +301,7 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
     }
     for (const row of [...archives.rows, ...h.rows]) {
       for (const item of row.archive?.rejected ?? row.result?.rejected ?? []) {
+        if (item?.internal) continue;
         const title = item?.title ?? item?.signal;
         if (typeof title !== 'string' || !title.trim()) continue;
         const reason = [item.reason, item.action, item.ledger]

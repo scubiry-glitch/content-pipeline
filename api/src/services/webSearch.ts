@@ -141,7 +141,7 @@ export class WebSearchService {
    * Search using DeepSeek Search API (POST /v1/tools/search).
    * query 上限 128 字符；dateRange/site 过滤用搜索语法 after:/site: 附加。
    */
-  private async searchWithDeepSeek(options: SearchOptions, maxResults: number): Promise<SearchResult[]> {
+  public async searchWithDeepSeek(options: SearchOptions, maxResults: number): Promise<SearchResult[]> {
     try {
       const range = options.filters?.dateRange;
       let suffix = '';

@@ -1,3 +1,4 @@
+import { freshnessGap } from './publicSearch.js';
 import { z } from 'zod';
 import {
   assertCitations,
@@ -63,7 +64,7 @@ const topicResearchInstructions =
   '先对照本区 history 与 dismissedTopics 的处置理由，按机制而非标题去重。续记或淘汰线索只有出现能改变原决定的新证据，才能重新入选；在 incremental 写出原缺口、此次新增事实与所引来源，且必须引用观察时间晚于原处置时点的证据条目，改标题或复述旧材料不算增量。' +
   '以报期为准分别核对文件发布、生效、统计和观察日期。机制要解释谁承担成本或风险，反方要指出何种观察会推翻判断。责任部门的行动需带验证指标、分母和观察时点；情景测算与已披露结果分别标明。';
 const dailyFormat =
-  '输出 {date,dateNote,keyData:[{label,value,evidenceId}],sections:[{title,items:[{title,fact,interpretation,evidenceIds}]}],insights:[{text,evidenceIds}],gaps:[]}。一手优先，四格关键数和三到四条对我行启示仅在有证据时输出。不可把节日或日期注记当新闻。每一栏按实际材料组织。';
+  '按每条证据的发布时间明确标注发生日期，早于截稿前三天的材料只能作为背景，禁止写成今日动态。输出 {date,dateNote,keyData:[{label,value,evidenceId}],sections:[{title,items:[{title,fact,interpretation,evidenceIds}]}],insights:[{text,evidenceIds}],gaps:[]}。一手优先，四格关键数和三到四条对我行启示仅在有证据时输出。不可把节日或日期注记当新闻。每一栏按实际材料组织。';
 const cardFormat =
   '输出 {claim,figures:[{metric,basis,evidenceId}],preliminaryFacts:[{fact,excerpt,evidenceId}],gaps:[文字],counterargument,decision:"GO"|"CONDITIONAL"|"NO-GO"}。论点应可证伪，寻找三个带来源与口径的数字。excerpt 必须逐字摘自所引证据的 quote。preliminaryFacts 列出可追溯的外部新增事实，证据不足时留下缺口并降低判定。';
 const studyFormat =
@@ -177,6 +178,10 @@ export function filterTopics(r: Run, raw: unknown) {
           !used.some((e) => !e.sourceId && e.confidentiality !== 'public')))
     ) {
       rejected.push({ title: t.title, reason: 'T3 双维信号不足，保留观察' });
+      return false;
+    }
+    if (t.tier==='当期高热' && r.input.cutoff && freshnessGap(used,r.input.cutoff)) {
+      rejected.push({title:t.title, reason:'缺少截稿前 72 小时内的外部证据，不能作为当期热点'});
       return false;
     }
     const prior = r.input.history?.find(

@@ -1,3 +1,4 @@
+import { researchSearchFallbackAvailable } from '../../config/researchSearch.js';
 import { randomUUID } from 'node:crypto';
 import type { SearchResult } from '../../services/webSearch.js';
 import type { Tx } from './store.js';
@@ -58,4 +59,29 @@ export async function searchChannel(
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error('公开采集仍在进行');
+}
+
+/** Preserve verified-only mode across configured search providers. */
+export async function verifiedResearchSearch(
+  service: Pick<import('../../services/webSearch.js').WebSearchService,'search'|'searchWithDeepSeek'>,
+  query: string,
+  fallback = researchSearchFallbackAvailable(),
+) {
+  const options = {query, maxResults:10, includeContent:true, verifiedSearchOnly:true, filters:{dateRange:'week' as const}};
+  try {
+    const results = await service.search(options);
+    if (!fallback || results.some(r => r.publishedAt)) return results;
+  } catch (error) {
+    if (!fallback) throw error;
+  }
+  return service.searchWithDeepSeek(options,options.maxResults);
+}
+
+export function freshnessGap(entries: {observedAt:string;sourceId:string|null}[], cutoff: string) {
+  const end = Date.parse(cutoff);
+  const fresh = entries.some(e => {
+    const age = end-Date.parse(e.observedAt);
+    return e.sourceId && age>=0 && age<=72*3600000;
+  });
+  if (!fresh) return '截稿前 72 小时无新增外部证据，旧材料仅作背景，不能视为当日热点';
 }

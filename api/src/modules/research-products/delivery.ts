@@ -189,7 +189,7 @@ export function issueCard(run: Run, workspaceName?: string | null, appUrl?: stri
             '**本期无满足门控的新题**\n' +
             (result.rejected as Array<{ title: string; reason?: string }>)
               .slice(0, 5)
-              .map((t, i) => (i ? '\n' : '') + (i + 1) + '. **' + clip(t.title, 34) + '**：' + clip(t.reason, 52))
+              .map((t, i) => (i ? '\n' : '') + (i + 1) + '. **' + clip('internal' in t ? '内部观察' : t.title, 34) + '**：' + clip(t.reason, 52))
               .join('') +
             ((result.rejected as unknown[]).length > 5
               ? '\n…… 其余 ' + ((result.rejected as unknown[]).length - 5) + ' 项详见 PDF 附页'
@@ -303,7 +303,7 @@ export async function deliver(
     )
       fail(409, '本期未获得当前目的地的发送权');
     if (actor && !config.approverRoles.includes(actor.role as 'owner')) fail(403, '本工作区角色无投递权限');
-    if (run.result.topics?.some((t: {concern?:unknown})=>t.concern) && !actor?.confirmed)
+    if ((run.input.concerns?.length || run.result.topics?.some((t: {concern?:unknown})=>t.concern)) && !actor?.confirmed)
       fail(409,'含内部议题的报告需要人工确认');
     const existing = (
       await db.query(
@@ -464,6 +464,7 @@ export async function deliverReady(tx: Tx, ws: string) {
     db.query(
       `SELECT r.id FROM research_runs r JOIN research_products p USING(workspace_id,product)
     WHERE r.workspace_id=$1 AND r.state='ready' AND r.input->'config'->'delivery'->>'mode'='live'
+    AND coalesce(jsonb_array_length(r.input->'concerns'),0)=0
     AND NOT EXISTS(SELECT FROM jsonb_array_elements(r.result->'topics') t WHERE t ? 'concern')
     AND r.issue_date=(now() AT TIME ZONE (r.input->'config'->>'timezone'))::date
     AND (p.config->>'enabled')::boolean AND p.config->'delivery'=r.input->'config'->'delivery'

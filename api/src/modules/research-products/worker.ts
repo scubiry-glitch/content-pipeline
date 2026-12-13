@@ -17,7 +17,7 @@ import { compose, generate, type ResearchModel } from './composition.js';
 import { render } from './render.js';
 import { fail, cutoffInstant } from './contracts.js';
 import { readWorkspaceSources } from '../../agents/workspaceResearchSources.js';
-import { searchChannel } from './publicSearch.js';
+import { searchChannel, verifiedResearchSearch } from './publicSearch.js';
 import { auditTopics } from './internalIndex.js';
 import { runTopicPipeline } from './topicPipeline.js';
 
@@ -67,13 +67,7 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
   for (const channel of r.input.config.channels) {
     const fetchHits = (query: string) =>
       searchChannel(tx, ws, query, () =>
-        getWebSearchService().search({
-          query,
-          maxResults: 10,
-          includeContent: true,
-          verifiedSearchOnly: true,
-          filters: { dateRange: 'week' },
-        }),
+        verifiedResearchSearch(getWebSearchService(), query),
       );
     let hits: Awaited<ReturnType<typeof searchChannel>>;
     try {
@@ -173,13 +167,7 @@ export async function processNext(ws: string, deps: WorkerDeps, kind?: Run['kind
             tx: deps.tx,
             gather: (query: string) =>
               searchChannel(deps.tx, ws, query, () =>
-                getWebSearchService().search({
-                  query,
-                  maxResults: 10,
-                  includeContent: true,
-                  verifiedSearchOnly: true,
-                  filters: { dateRange: 'week' },
-                }),
+                verifiedResearchSearch(getWebSearchService(), query),
               ),
           })
         : await compose(frozen, deps.model ?? generate);
