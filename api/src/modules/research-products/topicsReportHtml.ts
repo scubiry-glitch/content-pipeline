@@ -96,17 +96,12 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
     })
     .join('');
 
-  const rejectedHtml = data.rejected.length
-    ? '<section><h2>观察及淘汰记录（' + data.rejected.length + ' 项）</h2><ol class="reject">' +
-      data.rejected
-        .map(
-          (x) =>
-            '<li><b>' + esc(x.title) + '</b><span>' + esc(x.reason) +
-            '</span>' + '</li>',
-        )
-        .join('') +
-      '</ol></section>'
-    : '';
+  // The paginator moves top-level nodes. Keep the heading with the first entry.
+  const rejectedHtml = data.rejected.map((x,i) =>
+    '<section>' + (i ? '' : '<h2>观察及淘汰记录（' + data.rejected.length + ' 项）</h2>') +
+    '<ol class="reject"><li><b>' + (i+1) + '. ' + esc(x.title) + '</b><span>' + esc(x.reason) +
+    '</span></li></ol></section>',
+  ).join('');
 
   const funnelHtml = funnel
     ? '<section class="funnel"><h2>研究漏斗</h2><div class="kpis">' +
@@ -125,21 +120,14 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
     : '';
 
   const gaps = [...(r.input.gaps ?? []),...(result.candidateGaps as string[] ?? [])];
-  const gapsHtml = gaps.length ? '<section><h3>本期缺口</h3>'+gaps.map(g=>'<p>'+esc(g)+'</p>').join('')+'</section>' : '';
-  const sourcesHtml = refs.size
-    ? '<section><h2>证据来源</h2><ol class="sources">' +
-      [...refs.entries()]
-        .sort((a, b) => a[1] - b[1])
-        .map(([id, n]) => {
-          const e = evidence.get(id)!;
-          return (
-            '<li><b>〔' + n + '〕</b>' + esc(e.publisher ?? '') + ' · ' + esc(e.title) +
-            ' · ' + esc(new Date(e.observedAt).toLocaleDateString('sv-SE',{timeZone:r.input.config.timezone})) + ' <span class="url">' + esc(e.sourceUrl ?? e.originalUrl ?? e.locator) + '</span></li>'
-          );
-        })
-        .join('') +
-      '</ol></section>'
-    : '';
+  const gapsHtml = gaps.map((g,i)=>'<section>'+(i?'':'<h3>本期缺口</h3>')+'<p>'+esc(g)+'</p></section>').join('');
+  const sourcesHtml = [...refs.entries()].map(([id,n]) => {
+    const e = evidence.get(id)!;
+    return '<section>' + (n===1 ? '<h2>证据来源</h2>' : '') + '<ol class="sources"><li><b>〔' + n + '〕</b>' +
+      esc(e.publisher ?? '') + ' · ' + esc(e.title) + ' · ' +
+      esc(new Date(e.observedAt).toLocaleDateString('sv-SE',{timeZone:r.input.config.timezone})) +
+      ' <span class="url">' + esc(e.sourceUrl ?? e.originalUrl ?? e.locator) + '</span></li></ol></section>';
+  }).join('');
 
   const header =
     '<template id="head"><header style="border-color:' + ACCENT + '">' +
@@ -159,7 +147,7 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
     '.brand{font-size:17pt;font-weight:700;color:var(--accent);letter-spacing:.5px}' +
     '.issue{float:right;font-size:9.5pt;color:#42576b}.issue .level{background:#fdf6e7;color:#8a6d1f;border:1px solid var(--gold);padding:1px 7px;border-radius:9px;margin-left:5px}' +
     '.scope{font-size:9pt;color:#526a7c;margin-top:2px}' +
-    'main{flex:1;min-height:0;padding:3mm 0}' +
+    'main{flex:1;min-height:0;padding:3mm 0;overflow-wrap:anywhere}' +
     'footer{flex:none;border-top:1px solid #80919c;font-size:8.5pt;color:#5c7080;display:flex;justify-content:space-between}' +
     'h2{font-size:12.5pt;color:var(--accent);margin:10px 0 4px;padding-left:8px;border-left:4px solid var(--gold)}' +
     'h3{font-size:10pt;color:#38586c;margin:8px 0 3px}' +
@@ -170,7 +158,7 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
     '.kpi b{display:block;color:var(--accent);font-size:15pt}' +
     '.kpi small{color:#526a7c}.kpi.total{border-top-color:var(--gold);background:#fdf9ef}.kpi.total b{color:#8a6d1f}' +
     '.chips{margin:4px 0}.chips b{font-size:9.5pt;color:var(--accent);margin-right:7px}' +
-    '.chips span{display:inline-block;background:#e9f0f4;color:#29506a;border:1px solid #c8d8e2;border-radius:10px;padding:1px 9px;margin:2px 3px 2px 0;font-size:8.5pt}' +
+    '.chips span{display:inline-block;max-width:100%;background:#e9f0f4;color:#29506a;border:1px solid #c8d8e2;border-radius:10px;padding:1px 9px;margin:2px 3px 2px 0;font-size:8.5pt}' +
     '.topic{border:1px solid #d4dee5;border-radius:6px;padding:8px 11px;margin:9px 0 4px;background:#fbfcfd}' +
     '.cardbox{border:1px solid #d4dee5;border-top:none;border-radius:0 0 6px 6px;margin:0 0 4px;padding:8px 11px;background:#fbfcfd}' +
     '.cardbox h3{margin-top:0}' +

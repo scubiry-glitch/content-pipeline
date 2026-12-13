@@ -131,3 +131,10 @@ it('显示内部来源和对标问题，转义议题文本',()=>{
   expect(html).toContain('关切&lt;script&gt;');
   expect(html).toContain('对标留存');
 });
+
+it('逐条分页观察记录和证据，保留长清单的最后一项',()=>{
+  const rejected=Array.from({length:36},(_,i)=>({title:'合成议题'+i,reason:'保留完整理由。'.repeat(18)}));
+  const html=buildTopicsHtml(run,{...result,rejected});
+  expect(html.match(/<ol class="reject">/g)).toHaveLength(36);
+  expect(html).toContain('合成议题35');
+});
