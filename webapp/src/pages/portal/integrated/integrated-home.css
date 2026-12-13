@@ -212,7 +212,7 @@
   .desk-rail .desk-follow { order: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
   .desk-follow .desk-heading, .desk-follow p { grid-column: 1 / -1; }
   .desk-metric { gap: 6px; font-size: 13px; }
-  .desk-changes { order: 2; }
+  .desk-changes, .desk-stream .moment-deck { order: 2; }
   .desk-inputs { order: 3; }
   .desk-rail > section { order: 4; }
   .desk-grid section + section, .desk-follow { margin-top: 21px; padding-top: 20px; border-top: 1px solid var(--desk-line); }

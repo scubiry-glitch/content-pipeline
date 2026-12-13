@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { hostname } from 'node:os';
+import { jobsFor } from '../../../src/jobs/registry.js';
+import { generateMomentArt, momentArtDigest } from '../../../src/modules/content-library/moments/art.js';
+import { runMomentBatch, startMomentWorker } from '../../../src/modules/content-library/moments/worker.js';
+import { loadMomentSources } from '../../../src/modules/content-library/moments/sources.js';
+import { saveMoment } from '../../../src/modules/content-library/moments/repository.js';
+
+vi.mock('../../../src/modules/content-library/moments/sources.js', () => ({loadMomentSources: vi.fn()}));
+vi.mock('../../../src/modules/content-library/moments/repository.js', () => ({saveMoment: vi.fn()}));
+
+const ws = '310db9ab-bcb9-4519-b132-76dcb3683861';
+const env = { MOMENTS_ENABLED: 'true', MOMENTS_WORKER_HOST: hostname(), WORKER_ID: 'laptop-worker',
+  MOMENTS_ART_APPROVAL: momentArtDigest, MOMENTS_ART_CONFIRMED_BY: 'owner', BELLA_API_KEY: 'mock',
+  BELLA_DISABLE_CLAUDE_SETTINGS: 'true', CONTENT_INFOGRAPHIC_MODEL:'wrong-model', GEMINI_API_KEY:'must-not-use' };
+const rows = (v: unknown) => ({rows: v ? [v] : []});
+function fixture() {
+  let inTx = false;
+  const record: string[] = [];
+  const db = {query:vi.fn(async (s:string, args?: unknown[]) => {
+    if (s.includes('pg_try_advisory_xact_lock')) return rows({locked:true});
+    if (s.includes('INSERT INTO cl_moment_art')) return rows({attempts:1});
+    if (s.includes('kernel_egress_audit')) {record.push('gate');return rows({id:'audit'});}
+    if (s.includes('UPDATE cl_moment_art')) record.push('save');
+    return rows(null);
+  })};
+  const tx = async <T>(id:string, fn:(db:any)=>Promise<T>) => {
+    expect(id).toBe(ws);
+    inTx = true;
+    const v = await fn(db);
+    inTx = false;
+    record.push('commit');
+    return v;
+  };
+  const transport = vi.fn(async (_url: string, _req:RequestInit) => {
+    expect(inTx).toBe(false);
+    record.push('send');
+    return Response.json({data:[{b64_json:'/9j/2Q=='}]});
+  });
+  vi.stubGlobal('fetch', transport);
+  return {db,tx,transport,record};
+}
+afterEach(()=>{vi.clearAllMocks();vi.unstubAllGlobals();vi.useRealTimers();});
+
+describe('时刻任务',()=>{
+  it('只在显式绑定的笔记本进程运行',()=>{
+    const job = jobsFor('worker','schedulers').find(j=>j.id==='source-moments')!;
+    expect(job.enabled!(env)).toBe(true);
+    expect(job.enabled!({...env,WORKER_ID:'other'})).not.toBe(true);
+    expect(job.enabled!({...env,MOMENTS_WORKER_HOST:''})).not.toBe(true);
+    expect(job.enabled!({...env,MOMENTS_ENABLED:'false'})).toBeNull();
+  });
+  it('同一事务中留原话和归属，未命中也记录修订，网络不可用不影响文字',async()=>{
+    const {tx,db,transport} = fixture();
+    const src = {sourceId:'private-id',sourceTitle:'内部标题',sourceType:'meeting' as const,sourceAt:null,
+      passages:[{text:'先听听孩子们的意见，再考虑第二间教室。',turn:43}]};
+    const skip = {...src,sourceId:'empty',passages:[]};
+    vi.mocked(loadMomentSources).mockResolvedValueOnce([src,skip]);
+    await runMomentBatch(tx,ws);
+    expect(saveMoment).toHaveBeenCalledWith(db,ws,src,expect.objectContaining({kind:'echo',turn:43}));
+    expect(saveMoment).toHaveBeenCalledWith(db,ws,skip,null);
+    expect(transport).not.toHaveBeenCalled();
+  });
+  it('同一工作区争锁失败时跳过',async()=>{
+    const {tx,db}=fixture();
+    db.query.mockResolvedValueOnce(rows({locked:false}));
+    await runMomentBatch(tx,ws);
+    expect(loadMomentSources).not.toHaveBeenCalled();
+  });
+  it('无凭据、无确认人或画意版本变化时均不发送，也不切换模型',async()=>{
+    const {tx,transport,db}=fixture();
+    for (const change of [{BELLA_API_KEY:''},{MOMENTS_ART_APPROVAL:'expired'},{MOMENTS_ART_CONFIRMED_BY:' '}]) {
+      await generateMomentArt(tx,ws,'letter',{...env,...change});
+    }
+    expect(transport).not.toHaveBeenCalled();
+    expect(db.query).not.toHaveBeenCalled();
+  });
+  it('先提交审计再外发，固定模型、目的地和题材，图片在独立事务入库',async()=>{
+    const {tx,transport,record,db}=fixture();
+    await generateMomentArt(tx,ws,'glimmer',env);
+    expect(record).toEqual(['gate','commit','send','save','commit']);
+    const [url,req]=transport.mock.calls[0];
+    expect(url).toBe('https://bella-openapi.ke.com/v1/images/generations');
+    const body=JSON.parse(String(req.body));
+    expect(body.model).toBe('doubao-seedream-5.0-pro-gen');
+    expect(body.prompt).toContain('窗');
+    expect(JSON.stringify(body)).not.toContain(ws);
+    expect(db.query.mock.calls[1][1]).toEqual(expect.arrayContaining([ws,true,'owner','public']));
+    expect(db.query.mock.calls.at(-1)![1]).toEqual([ws,'glimmer',1,'image/jpeg',Buffer.from('/9j/2Q==','base64')]);
+  });
+  it('其他执行器已领取或已缓存时不重复外发',async()=>{
+    const {tx,transport,db}=fixture();
+    db.query.mockResolvedValueOnce(rows(null));
+    await generateMomentArt(tx,ws,'echo',env);
+    expect(transport).not.toHaveBeenCalled();
+  });
+  it('审计不可用、事务未提交时绝不发图',async()=>{
+    const {tx,transport,db}=fixture();
+    db.query.mockResolvedValueOnce(rows({attempts:1})).mockRejectedValueOnce(Error('tx failed'));
+    await expect(generateMomentArt(tx,ws,'echo',env)).rejects.toThrow('tx failed');
+    expect(transport).not.toHaveBeenCalled();
+  });
+  it('没有迁移时保持待命，按独立频率重试并可停止',async()=>{
+    vi.useFakeTimers();
+    const {tx,db,transport}=fixture();
+    const query=vi.fn().mockResolvedValue(rows({ready:false}));
+    const job=startMomentWorker({query,withWorkspaceTx:tx,env,log:vi.fn()});
+    await vi.advanceTimersByTimeAsync(15*60*1000);
+    expect(query).toHaveBeenCalledTimes(2);
+    job.stop();
+    await vi.advanceTimersByTimeAsync(15*60*1000);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(db.query).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+  });
+  it('表就绪后按固定顺序出图，单次失败不阻塞其他主题，材料和工作区均不进入请求', async () => {
+    vi.useFakeTimers();
+    const { tx, db, transport } = fixture();
+    const query = vi.fn().mockResolvedValueOnce(rows({ready:true})).mockResolvedValueOnce(rows({id:ws}));
+    const source = {
+      sourceId:'internal-id', sourceType:'meeting' as const, sourceTitle:'业务进度', sourceAt:null,
+      passages:[{text:'先问问林老师愿不愿意，再约周五的日程。',turn:9}],
+    };
+    vi.mocked(loadMomentSources).mockResolvedValueOnce([source]);
+    db.query.mockResolvedValueOnce(rows({locked:true})).mockResolvedValueOnce(rows({exists:1}));
+    transport.mockResolvedValueOnce(new Response('private provider error',{status:502}));
+    const log=vi.fn();
+    const job=startMomentWorker({query,withWorkspaceTx:tx,env,log});
+    await vi.advanceTimersByTimeAsync(5);
+    job.stop();
+    expect(saveMoment).toHaveBeenCalledTimes(1);
+    const payloads=transport.mock.calls.map(([,req])=>JSON.parse(String(req.body)).prompt);
+    expect(payloads).toEqual(['窗下日光','案头书信','江上回声','枝头新芽'].map(p=>expect.stringContaining(p)));
+    for (const forbidden of [ws, source.sourceTitle, source.sourceId, '林老师', 'private provider error']) {
+      expect(JSON.stringify([payloads,log.mock.calls])).not.toContain(forbidden);
+    }
+  });
+});

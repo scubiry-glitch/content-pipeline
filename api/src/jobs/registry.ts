@@ -4,7 +4,7 @@
  * 一张表回答"哪个进程跑什么"：
  *   - api    进程：`npx tsx src/server.ts`（Mac mini，开 HTTP）
  *   - worker 进程：`MN_WORKER_ONLY=true npx tsx src/server.ts`（如 laptop-worker，不开 HTTP）
- * 定时任务只在 api 进程跑，否则多台 worker 会重复执行（c578e376 修过一次）。
+ * 通用定时任务只在 api 进程跑。时刻任务仅在显式绑定的笔记本 worker 上启用。
  *
  * 顺序、错峰、日志文案、失败策略与 G5.1 之前 server.ts 里的写法逐项一致：
  *   - failure 'fatal'：异常向上抛 → server.ts 外层 catch → process.exit(1)（原来没包 try 的那些）
@@ -12,6 +12,7 @@
  *   - stagger：本任务启用后等 STARTUP_TASK_STAGGER_MS 再启动下一个（失败也等，同原写法）
  * 新增定时任务：在这里加一项，不要再往 server.ts 写 `if (workerOnly)`。
  */
+import { hostname } from 'node:os';
 import type { QueryResult } from 'pg';
 import type { ContentLibraryEngine } from '../modules/content-library/ContentLibraryEngine.js';
 import type { MeetingNotesEngine } from '../modules/meeting-notes/MeetingNotesEngine.js';
@@ -44,7 +45,7 @@ export interface JobDef {
   warnPrefix?: string;
   stagger?: boolean;
   /** 返回启动成功后要打印的日志（可无） */
-  start: (ctx: JobContext) => Promise<string | void>;
+  start: (ctx: JobContext, env: NodeJS.ProcessEnv) => Promise<string | void>;
 }
 
 const hasDb = (env: NodeJS.ProcessEnv) => Boolean(env.DATABASE_URL || env.DB_HOST);
@@ -92,6 +93,25 @@ export const JOBS: JobDef[] = [
         import('../modules/run-routing/index.js'),
       ]);
       startRemoteInfographicWorker({ query: ctx.query, workerId: getWorkerId() });
+    },
+  },
+
+  {
+    id: 'source-moments',
+    runsIn: ['worker'],
+    phase: 'schedulers',
+    failure: 'warn',
+    enabled(env) {
+      if (env.MOMENTS_ENABLED !== 'true') return null;
+      return env.WORKER_ID === 'laptop-worker' && env.MOMENTS_WORKER_HOST === hostname()
+        ? true : '[source-moments] 当前机器未绑定，已跳过';
+    },
+    async start(ctx, env) {
+      const { getWorkerId } = await import('../modules/run-routing/index.js');
+      if (getWorkerId() !== 'laptop-worker') throw Error('笔记本 worker 身份不匹配');
+      const { startMomentWorker } = await import('../modules/content-library/moments/worker.js');
+      const task = startMomentWorker({ query: ctx.query, withWorkspaceTx: ctx.withWorkspaceTx, env });
+      ctx.onClose(task.stop);
     },
   },
 
@@ -307,7 +327,7 @@ export async function startJobs(role: ProcessRole, phase: JobDef['phase'], ctx: 
       continue;
     }
     try {
-      const msg = await job.start(ctx);
+      const msg = await job.start(ctx, env);
       if (msg) log.log(msg);
       started.push(job.id);
     } catch (err) {

@@ -195,6 +195,14 @@
   margin-bottom: 24px;
 }
 
+.content-body .moment-deck { margin-top: 24px; }
+.content-body .content-text mark {
+  background: #f3d98c85;
+  color: inherit;
+  border-bottom: 1px solid #b68744;
+  scroll-margin-block: 3em;
+}
+
 .content-text {
   white-space: pre-wrap;
   word-wrap: break-word;

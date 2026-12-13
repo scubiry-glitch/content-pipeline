@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
+import { MomentDeck } from '../../shared/moments/MomentDeck';
 import type { ViewMeta } from '../../shared/viewMeta';
 import { KbDiscussionDeepDive, KbNodeEvidenceSection } from './KbNodeEvidencePanel';
 import { knowledgeApi } from './knowledgeApi';
@@ -89,6 +90,9 @@ export function NodeDetailPage() {
             onTogglePin={node.kind === 'document' ? handleTogglePin : undefined}
             onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}${scopeId ? "?scopeId=" + encodeURIComponent(scopeId) : ""}`)}
           />
+        )}
+        {id && kind === 'document' && node?.kind === 'document' && node.id === id && (
+          <MomentDeck sourceType="document" sourceId={id} />
         )}
         {id && node && (
           <KbNodeEvidenceSection

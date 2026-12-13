@@ -37,6 +37,7 @@ export async function createStandaloneServer(config: StandaloneConfig): Promise<
 
 export { ContentLibraryEngine } from './ContentLibraryEngine.js';
 export { createRouter } from './router.js';
+export { momentRoutes } from './moments/router.js';
 
 // Adapters
 export { PostgresTextSearch } from './adapters/postgres-text-search.js';
@@ -276,3 +277,5 @@ export {
   type CeoOkrCoverageResponse,
   type ImportOkrConfigResult,
 } from './ceoBridge/okrCoverage.js';
+
+export { bellaArtwork } from './infographics/bellaArtwork.js';

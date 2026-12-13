@@ -3,11 +3,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MemoryRouter } from 'react-router-dom';
 import IntegratedHome from './IntegratedHome';
 
-const { load, save, reload, auth } = vi.hoisted(() => ({
-  load: vi.fn(), save: vi.fn(), reload: vi.fn(),
+const { load, save, reload, auth, get } = vi.hoisted(() => ({
+  load: vi.fn(), save: vi.fn(), reload: vi.fn(), get: vi.fn(),
   auth: { user: { id: 'me', name: '测试' }, currentWorkspace: { id: 'workspace-a' as string | null } },
 }));
 vi.mock('./useDeskFeed', () => ({ useDeskFeed: load }));
+vi.mock('../../../api/client', () => ({ default: { get } }));
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../../../components/WorkspacePill', () => ({ WorkspacePill: () => null }));
 vi.mock('../../../apps/ceo/planning/planningApi', () => ({ ceoPlanningApi: { saveItem: save } }));
@@ -40,6 +41,7 @@ function click(label: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   auth.currentWorkspace.id='workspace-a';
+  get.mockResolvedValue({ items: [] });
   load.mockReturnValue(data);
 });
 afterEach(() => { if (tree) act(() => tree.unmount()); });
@@ -88,8 +90,20 @@ it('无工作区时不请求规划，显示工作区入口', () => {
   auth.currentWorkspace.id=null;
   mount();
   expect(load).not.toHaveBeenCalled();
+  expect(get).not.toHaveBeenCalled();
   expect(content()).not.toContain('确认报价');
   expect(links()).toContain('/settings/workspaces');
+});
+
+it('时刻在跨会变化与近期资料之间，读取工作区内的时刻', async () => {
+  get.mockResolvedValueOnce({ items: [{ id: 'one', kind: 'echo', sourceType: 'meeting', sourceId: 'a',
+    title: '一张手稿', quote: '请把这张手稿留下来。', turn: 2 }] });
+  await act(async () => { mount(); });
+  expect(get).toHaveBeenCalledWith('/moments', expect.objectContaining({ params: { workspaceId: 'workspace-a' } }));
+  const page = content();
+  expect(page.indexOf('念念不忘')).toBeGreaterThan(page.indexOf('新发生的变化'));
+  expect(page.indexOf('念念不忘')).toBeLessThan(page.indexOf('近期会议与资料'));
+  expect(links()).toContain('/meeting/a/c?tab=transcript&turn=2');
 });
 
 

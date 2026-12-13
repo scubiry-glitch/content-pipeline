@@ -65,7 +65,7 @@ import { streamingSequentialRoutes } from './routes/streamingSequential.js';
 import { createExpertEngine, createRouter as createExpertLibraryRouter } from './modules/expert-library/index.js';
 import { createPipelineDeps } from './modules/expert-library/adapters/pipeline.js';
 import { initExpertEngineSingleton } from './modules/expert-library/singleton.js';
-import { createContentLibraryEngine, createRouter as createContentLibraryRouter } from './modules/content-library/index.js';
+import { createContentLibraryEngine, createRouter as createContentLibraryRouter, momentRoutes } from './modules/content-library/index.js';
 import { knowledgeViewRoutes } from './modules/content-library/routes/views.js';
 import { ingestRoutes } from './modules/content-library/routes/ingest.js';
 import { createContentLibraryPipelineDeps } from './modules/content-library/adapters/pipeline.js';
@@ -119,6 +119,7 @@ import { v1Routes } from './routes/v1/index.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { getDirectoryWatcherService } from './services/directoryWatcher.js';
 import { initLLMRouter, isClaudeCodeEnvironment } from './providers/index.js';
+import { databaseBootMode } from './config/databaseBoot.js';
 import { createPool, ensureDbPoolConnected, ensureRuntimePerformanceIndexes, initDatabase, setupAuthSchema } from './db/connection.js';
 import { ensureCeoModuleSchema } from './db/ensureCeoSchema.js';
 import { ensureKnowledgeSchema } from './db/ensureKnowledgeSchema.js';
@@ -270,6 +271,7 @@ async function main() {
   );
   initContentLibraryEngineSingleton(contentLibraryEngine);
   await fastify.register(knowledgeViewRoutes, { prefix: '/api/v1/knowledge' });
+  await fastify.register(momentRoutes, { prefix: '/api/v1/moments' });
   await fastify.register(ingestRoutes, { prefix: '/api/v1/knowledge/ingest' });
   await fastify.register(createContentLibraryRouter(contentLibraryEngine), { prefix: '/api/v1/content-library' });
 
@@ -407,7 +409,6 @@ async function main() {
 
   const PORT = parseInt(process.env.PORT || '3006', 10);
   const HOST = process.env.HOST || '0.0.0.0';
-  const autoMigrate = process.env.DB_AUTO_MIGRATE === 'true';
   const schedulerStaggerMs = Math.max(0, parseInt(process.env.STARTUP_TASK_STAGGER_MS || '15000', 10));
   const taxonomyBootstrap = process.env.TAXONOMY_BOOTSTRAP !== 'false';
 
@@ -443,8 +444,11 @@ async function main() {
     }
 
     try {
-      if (process.env.DATABASE_URL || process.env.DB_HOST) {
-        if (autoMigrate) {
+      const bootMode = databaseBootMode(workerOnly);
+      if (bootMode === 'connect') {
+        await ensureDbPoolConnected();
+      } else if (process.env.DATABASE_URL || process.env.DB_HOST) {
+        if (bootMode === 'migrate') {
           console.log('[Server] Running database migrations / schema setup…');
           await initDatabase();
         } else {
@@ -506,7 +510,7 @@ async function main() {
       console.log('📁 Directory watcher disabled (set DIRECTORY_WATCHER_ENABLED=true to enable)');
     }
 
-    // worker 进程只消费 mn_runs（RunEngine 构造时已启动）与远程信息图队列；定时任务只在 api 进程跑
+    // worker 进程消费 mn_runs、远程信息图队列，并按机器绑定启用时刻任务
     const started = await startJobs(role, 'schedulers', jobCtx, { staggerMs: schedulerStaggerMs });
     console.log(`[jobs] ${role} 进程已启动：${started.join(', ') || '无'}`);
 

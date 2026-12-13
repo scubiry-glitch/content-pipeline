@@ -203,6 +203,8 @@ export const ASSET_TYPES: AssetType[] = Object.keys(ASSET_TYPE_META) as AssetTyp
 // 资产基础接口
 export interface Asset {
   id: string;
+  is_hidden?: boolean;
+  source_kind?: string;
   title: string;
   content: string;
   content_preview?: string;

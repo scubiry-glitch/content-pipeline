@@ -13,6 +13,7 @@ import { makeMeetingParticipantLookup } from './_participantRefs';
 import { adaptApiAnalysis, presentationText } from './_apiAdapters';
 import { useMeetingShellTitle, useMeetingDetail } from './MeetingDetailShell';
 import { useIsMobile } from '../../shared/useIsMobile';
+import { MomentDeck } from '../../shared/moments/MomentDeck';
 import { AskButton } from '../../apps/meeting/ask/askContext';
 
 type ReviewEntry = {
@@ -480,9 +481,10 @@ export function VariantEditorial() {
             onEmptyOrError={fallbackTopicsToMinutes}
           />
         )}
-        {dim === 'minutes'       && <SecMinutes       a={a} P={P} />}
-
-
+        {dim === 'minutes' && <SecMinutes a={a} P={P} />}
+        {!forceMock && id && !shellDetail?.shared && shellDetail?.analysis?.meetingId === id && (
+          <MomentDeck sourceType="meeting" sourceId={id} />
+        )}
       </main>
 
     </div>

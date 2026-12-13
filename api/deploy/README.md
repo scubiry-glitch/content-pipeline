@@ -20,3 +20,5 @@ are read at runtime from the machine's existing Claude Code user config
 Install: copy both to the host worker dir, `chmod +x`, and point the launchd
 agent at `run-worker.sh`. Keep the host copies as the source of truth; these
 templates exist so the deployment scripts are versioned with the repo.
+
+See [时光小笺](source-moments.md) for the optional, host-bound job on the primary laptop worker.

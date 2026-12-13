@@ -3,10 +3,17 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { assetsApi, type Asset, type AssetUsage } from '../api/client';
 import { AssetAIAnalysis } from '../components/AssetAIAnalysis';
 import { MeetingKindBadge } from '../components/MeetingKindBadge';
+import { useAuth } from '../contexts/AuthContext';
+import { AssetText } from './AssetText';
 import './AssetDetail.css';
 
 export function AssetDetail() {
   const { id } = useParams<{ id: string }>();
+  const { user, currentWorkspace } = useAuth();
+  return <AssetView key={JSON.stringify([user?.id, currentWorkspace?.id, id])} id={id} />;
+}
+
+function AssetView({ id }: { id: string }) {
   const navigate = useNavigate();
   const [asset, setAsset] = useState<Asset | null>(null);
   const [loading, setLoading] = useState(true);
@@ -397,7 +404,7 @@ export function AssetDetail() {
     );
   }
 
-  if (!asset) {
+  if (!asset || asset.id !== id) {
     return <div className="asset-detail empty">素材不存在</div>;
   }
 
@@ -506,7 +513,7 @@ export function AssetDetail() {
                 {asset.content_type?.includes('image') ? (
                   <img src={asset.content} alt={asset.title} className="content-image" />
                 ) : (
-                  <pre className="content-text">{asset.content}</pre>
+                  <AssetText asset={asset} />
                 )}
               </div>
             ) : (

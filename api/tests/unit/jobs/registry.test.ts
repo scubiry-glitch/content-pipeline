@@ -14,9 +14,13 @@ describe('两种进程的任务清单（与 G5.1 前 server.ts 的启动顺序�
       'content-self-heal', 'discussion-analysis', 'pipeline-qc', 'storyline-reorg', 'meeting-notes-module', 'ceo',
     ]);
   });
-  it('worker 进程：只有远程信息图队列，不跑任何定时任务', () => {
+  it('worker 进程：远程信息图和单独启用的时刻任务，不重复跑 API 任务', () => {
     expect(ids(jobsFor('worker', 'consumers'))).toEqual([]);
-    expect(ids(jobsFor('worker', 'schedulers'))).toEqual(['remote-infographic-worker']);
+    expect(ids(jobsFor('worker', 'schedulers'))).toEqual(['remote-infographic-worker', 'source-moments']);
+    const job = jobsFor('worker','schedulers').find(j => j.id === 'source-moments')!;
+    expect(job.enabled!({WORKER_ID:'laptop-worker'})).toBeNull();
+    expect(job.enabled!({MOMENTS_ENABLED:'true', WORKER_ID:'laptop-worker', MOMENTS_WORKER_HOST:'different-host'})).not.toBe(true);
+    expect(job.failure).toBe('warn');
   });
   it('角色由 MN_WORKER_ONLY 决定', () => {
     expect(roleFromEnv({ MN_WORKER_ONLY: 'true' })).toBe('worker');

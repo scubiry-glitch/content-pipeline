@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { FileUp, Plus, Search } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { WorkspacePill } from '../../../components/WorkspacePill';
+import { MomentDeck } from '../../../shared/moments/MomentDeck';
 import { PortalCommandPalette } from '../PortalCommandPalette';
 import { getTimeContext } from '../portalShared';
 import { InkLandscape } from './InkLandscape';
@@ -135,6 +136,7 @@ function WorkspaceDesk({ workspaceId, name }: { workspaceId: string; name?: stri
           <div className="desk-stream">
             <DeskPlanning workspaceId={workspaceId} feed={feed} period={period} onWeek={() => switchPeriod('week')} />
             <RecentChanges feed={feed} />
+            <MomentDeck />
             <RecentInputs feed={feed} />
           </div>
           <DeskRail feed={feed} onWeek={() => switchPeriod('week')} />
