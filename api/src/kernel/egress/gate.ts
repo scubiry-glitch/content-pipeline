@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 
 export type ConfidentialityLevel = 'public' | 'internal' | 'secret';
-export type EgressChannel = 'feishu' | 'markdown_export' | 'webhook' | 'infographic' | 'moment_writing';
+export type EgressChannel = 'feishu' | 'markdown_export' | 'webhook' | 'infographic' | 'moment_writing' | 'document_enrichment';
 export type EgressDecision = 'allowed' | 'blocked' | 'confirmed_allowed';
 
 export interface EgressDbLike {

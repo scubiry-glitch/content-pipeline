@@ -3837,8 +3837,8 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       await new Promise<void>((resolve) => raw.on('close', resolve));
     });
 
-    fastify.get('/runs/_diagnostics', { preHandler: authenticate }, async () => {
-      return engine.getRunDiagnostics();
+    fastify.get('/runs/_diagnostics', { preHandler: authenticate }, async (request) => {
+      return engine.getRunDiagnostics(currentWorkspaceId(request) ?? undefined);
     });
 
     /**

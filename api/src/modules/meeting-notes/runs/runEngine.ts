@@ -1,3 +1,4 @@
+import { meetingTarget, beijing } from '../../../kernel/operations/dispatch.js';
 // runs/runEngine.ts — Run 编排
 //
 // 生命周期：enqueueRun → mn_runs(queued) → pick → running → 各 axis × subDim
@@ -169,6 +170,7 @@ export class RunEngine {
         return { recovered: 0 };
       }
       const workerId = getWorkerId();
+      if (workerId === beijing) return { recovered: 0 };
       // 质量v2 · Fix B：min-age 安全垫（10s）。pm2 restart 期间老进程在 SIGKILL 前
       // 的 1.6s kill_timeout 内仍有可能 reaper / in-memory 抢拿新 queued run，
       // 导致老代码执行（实测 Phase 8 验证时旧 pid 390917 抢拿了 108b2809）。
@@ -596,6 +598,9 @@ export class RunEngine {
 
   /** 入队一条 run 并立即触发 drain（异步） */
   async enqueue(req: EnqueueRunRequest): Promise<{ ok: boolean; runId?: string; reason?: string }> {
+    if (req.scope.kind === 'meeting' && req.workerHint) {
+      try { meetingTarget(req.workerHint); } catch { return {ok:false,reason:'目标节点不接受会议原文'}; }
+    }
     const scopeNorm = normalizeScopeForDb(req.scope as ScopeRef & { ref?: unknown });
     const reqNorm: EnqueueRunRequest = { ...req, scope: scopeNorm };
     const triggeredBy = coerceRunTrigger(req.triggeredBy);
@@ -722,10 +727,7 @@ export class RunEngine {
 
     // 路由解析 (api/config/run-routing.json)：根据 (module='mn', scope_id, axis, mode)
     // 决定 target_worker。
-    //   runMode='claude-cli'   → model='claude-cli'  → prod-tencent
-    //   runMode='api-oneshot'  → model='api-oneshot' → huoshanpro
-    //   runMode='multi-axis'   → model=null         → 兜底 local-mac
-    // metadata.workerHint 短路所有规则（显式声明）
+    // 单场会议默认只入笔记本队列，允许明确指定本机。其他范围使用既有规则。
     const { resolveTargetWorker } = await import('../../run-routing/index.js');
     const _routingCriteria = {
       module: 'mn' as const,
@@ -737,7 +739,9 @@ export class RunEngine {
         : null,
       workerHint: (initialMeta as any).workerHint ?? null,
     };
-    const targetWorker = await resolveTargetWorker(this.deps.db, _routingCriteria);
+    const targetWorker = scopeNorm.kind === 'meeting'
+      ? meetingTarget(_routingCriteria.workerHint)
+      : await resolveTargetWorker(this.deps.db, _routingCriteria);
     console.log('[runEngine.enqueue] routing decision:', JSON.stringify(_routingCriteria), '→ target_worker:', targetWorker);
 
     // workspace_id 显式注入（含资产兜底解析出的 wsId）；仍为空时由 mn_runs 的 DEFAULT (default ws) 兜底
@@ -859,6 +863,9 @@ export class RunEngine {
   }
 
   /** 2026-12-08 · MN_RUN_CONCURRENCY 热更新：安全动态调整执行并发（只提高/降低上限，不动在途 run） */
+  dispatchInstance?: string;
+  get dispatchSlots() { return this.queue; }
+
   setRunConcurrency(n: number): void {
     this.queue.setConcurrency(n);
     console.log(`[RunEngine] run concurrency set to ${this.queue.stats().concurrency}`);
@@ -1047,6 +1054,9 @@ export class RunEngine {
     // F3 · 标记 worker_id + 初次 heartbeat（也覆盖 resume 路径上 state='queued' 的回切）
     // F5 · 用 RETURNING 确认 UPDATE 命中：若 0 行说明 run 已不是 queued
     //      （被 reaper cancel / 已 succeeded / 重复入队的 stale 副本），直接 skip 不跑 LLM
+    const { getWorkerId } = await import('../../run-routing/index.js');
+    const node = getWorkerId();
+    if (node === beijing) return;
     const claim = await this.deps.db.query(
       // apiHost / apiPid：启动孤儿清理（reapPriorOrphans 等）按 apiHost 只清本机的 run。
       // 不写的话所有 run 都被当成“老 run 缺字段”，多台机器跑 worker 时任何一台重启都会把别台在跑的 run 标成失败。
@@ -1054,9 +1064,11 @@ export class RunEngine {
           SET state = 'running', started_at = NOW(),
               worker_id = $2, last_heartbeat_at = NOW(),
               metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('apiHost', $3::text, 'apiPid', $4::int)
-        WHERE id = $1 AND state = 'queued'
+        WHERE id = $1 AND state = 'queued' AND (target_worker IS NULL OR target_worker=$5)
+        ${this.dispatchInstance ? `AND EXISTS(SELECT FROM dispatch_workers w WHERE w.workspace_id=mn_runs.workspace_id
+           AND w.worker=$5 AND w.instance=$6 AND w.heartbeat>now()-interval '90 seconds' AND 'meeting'=ANY(w.features))` : ''}
         RETURNING id`,
-      [payload.runId, this.workerId, osHostname(), process.pid],
+      [payload.runId, this.workerId, osHostname(), process.pid, node, ...(this.dispatchInstance ? [this.dispatchInstance] : [])],
     );
     const claimed = ((claim as any).rowCount ?? claim.rows?.length ?? 0) > 0;
     if (!claimed) {

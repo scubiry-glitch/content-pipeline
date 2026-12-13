@@ -97,6 +97,18 @@ export class RunQueue<T = any> {
     }
   }
 
+  reserveBackground(): (() => void) | null {
+    if (this.active >= this.concurrency || this.items.length) return null;
+    this.active++;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.active--;
+      this.tick();
+    };
+  }
+
   stats() {
     return {
       pending: this.items.length,

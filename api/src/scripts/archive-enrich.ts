@@ -12,6 +12,8 @@ import { writeFile } from 'node:fs/promises';
 import { closePool, getClient } from '../db/connection.js';
 import { getLLMRouter, initLLMRouter } from '../providers/index.js';
 import { runEnrichment, type EnrichCall } from '../modules/content-library/sources/archive/enrich.js';
+import { queuePublic } from '../modules/content-library/sources/archive/publicDispatch.js';
+import { withWorkspaceTx } from '../kernel/workspace/index.js';
 import { readArchiveSettings } from '../modules/content-library/sources/archive/settings.js';
 
 function initRouter() {
@@ -71,6 +73,15 @@ async function main() {
     const locked = (await db.query("SELECT pg_try_advisory_lock(hashtext('archive-enrich')) AS ok")).rows[0].ok;
     if (!locked) {
       console.log(JSON.stringify({ status: 'skipped', reason: 'already_running' }));
+      return;
+    }
+    if (values.scheduled && values.apply && (await db.query("SELECT to_regclass('dispatch_enrichment') AS tasks")).rows[0]?.tasks) {
+      let queued=0;
+      for (const {id} of (await db.query('SELECT id::text FROM workspaces ORDER BY id')).rows) {
+        if(queued>=limit) break;
+        queued+=await withWorkspaceTx(id, client=>queuePublic(client,id,limit-queued));
+      }
+      console.log(JSON.stringify({status:'queued',queued,route:'published-public-document'}));
       return;
     }
     initRouter();

@@ -1,3 +1,4 @@
+import { requestReview } from '../../../kernel/operations/dispatch.js';
 import { attendanceWorkerEnabled } from '../../../config/attendance.js';
 // hygiene/dailyHygiene.ts — 会议每日整理：新会议进来后自动做完三件事，结果写 mn_hygiene_daily
 //
@@ -22,6 +23,7 @@ export function hygieneDailyEnabled(): boolean {
 export interface HygieneWorkspaceResult {
   workspaceId: string;
   status: 'ok' | 'partial' | 'error';
+  reviewQueued?: boolean;
   attendance?: Awaited<ReturnType<typeof repairAttendance>>;
   sameMeeting?: { meetings: number; mapped: number; written: number; removed: number };
   titles?: { generic: number; candidates: number; renamed: number; rejected: number };
@@ -56,7 +58,12 @@ export async function runMeetingHygieneForWorkspace(deps: HygieneDeps, workspace
   } catch (e) { out.errors.push(`same-meeting: ${(e as Error).message}`); }
 
   if (attendanceWorkerEnabled()) {
-    try { out.attendance = await repairAttendance(db, workspaceId, true); }
+    try {
+      out.reviewQueued = db.withWorkspace
+        ? await db.withWorkspace(workspaceId, scoped => requestReview(scoped, workspaceId))
+        : await requestReview(db, workspaceId);
+      if (!out.reviewQueued) out.attendance = await repairAttendance(db, workspaceId, true);
+    }
     catch (e) { out.errors.push(`attendance: ${(e as Error).message}`); }
   }
 

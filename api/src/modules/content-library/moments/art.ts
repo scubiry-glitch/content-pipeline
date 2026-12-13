@@ -13,6 +13,8 @@ const artwork = bellaArtwork('source-moments',
   '宋代院体小景，绢本设色，细笔勾勒，低饱和石青、赭石与温润米白。横幅三比二，物象居中，画面通透留白。无人物、文字、题跋、印章、水印或边框。',
   scenes);
 export const momentArtDigest = artwork.digest;
+export const artApproved = (env:NodeJS.ProcessEnv) =>
+  Boolean(artwork.bind(env,env.MOMENTS_ART_APPROVAL,env.MOMENTS_ART_CONFIRMED_BY));
 
 // The catalog is independent of source material, even the order of requests is fixed.
 // A 15-minute lease exceeds the renderer timeout. Retry after 15, 30 and 60 minutes.

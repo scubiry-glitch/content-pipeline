@@ -13,6 +13,8 @@
  *   - stagger：本任务启用后等 STARTUP_TASK_STAGGER_MS 再启动下一个（失败也等，同原写法）
  * 新增定时任务：在这里加一项，不要再往 server.ts 写 `if (workerOnly)`。
  */
+import { createDispatch, type Dispatch } from '../kernel/operations/dispatch.js';
+import { attendanceWorkerEnabled } from '../config/attendance.js';
 import { momentWorkerEnabled } from '../config/momentWorker.js';
 import type { QueryResult } from 'pg';
 import type { ContentLibraryEngine } from '../modules/content-library/ContentLibraryEngine.js';
@@ -22,6 +24,7 @@ import type { withWorkspaceTx as WithWorkspaceTx } from '../kernel/workspace/ind
 export type ProcessRole = 'api' | 'worker' | 'moments';
 
 export interface JobContext {
+  dispatch?: Dispatch;
   query: (text: string, params?: any[]) => Promise<QueryResult<any>>;
   withWorkspaceTx: typeof WithWorkspaceTx;
   contentLibraryEngine: ContentLibraryEngine;
@@ -51,7 +54,7 @@ export interface JobDef {
 
 const hasDb = (env: NodeJS.ProcessEnv) => Boolean(env.DATABASE_URL || env.DB_HOST);
 
-type MomentJobContext = Pick<JobContext, 'query' | 'withWorkspaceTx' | 'onClose'>
+type MomentJobContext = Pick<JobContext, 'query' | 'withWorkspaceTx' | 'onClose' | 'dispatch'>
   | { standalone: () => Promise<void> };
 
 // The standalone entrypoint supplies no server engines, migration runner or shared pool.
@@ -68,7 +71,8 @@ export const sourceMomentJob = {
     if (getWorkerId() !== expected) throw Error('小笺 worker 路由身份不匹配');
     if ('standalone' in ctx) return ctx.standalone();
     const { startMomentWorker } = await import('../modules/content-library/moments/worker.js');
-    const task = startMomentWorker({ query: ctx.query, withWorkspaceTx: ctx.withWorkspaceTx, env });
+    if (!ctx.dispatch) throw Error('信笺任务等待调度器');
+    const task = startMomentWorker({ query: ctx.query, withWorkspaceTx: ctx.withWorkspaceTx, env, dispatch: ctx.dispatch });
     ctx.onClose(task.stop);
   },
 } satisfies JobDef;
@@ -104,6 +108,27 @@ export const JOBS: JobDef[] = [
   },
 
   // ── worker 进程 ──
+  {
+    id: 'dispatch', runsIn: ['worker'], phase: 'schedulers', failure: 'warn',
+    enabled: env => env.WORKER_ID === 'laptop-worker' ? true : null,
+    async start(ctx) {
+      const { getWorkerId } = await import('../modules/run-routing/index.js');
+      const worker = getWorkerId();
+      if (worker !== 'laptop-worker') throw Error('会议节点身份不匹配');
+      const { repairAttendance } = await import('../modules/meeting-notes/index.js');
+      const review = attendanceWorkerEnabled();
+      const dispatch = createDispatch({
+        worker, query: ctx.query, tx: ctx.withWorkspaceTx, slots: ctx.meetingNotesEngine.runEngine.dispatchSlots,
+        features: review ? ['meeting','review'] : ['meeting'],
+        onReview: review ? async ws => {
+          await ctx.withWorkspaceTx(ws, db => repairAttendance(db, ws, true));
+        } : undefined,
+      });
+      ctx.meetingNotesEngine.runEngine.dispatchInstance = dispatch.instance;
+      ctx.dispatch = dispatch;
+      ctx.onClose(dispatch.stop);
+    },
+  },
   {
     id: 'remote-infographic-worker',
     runsIn: ['worker'],

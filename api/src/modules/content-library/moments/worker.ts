@@ -1,4 +1,6 @@
-import { generateMomentArt, momentKinds } from './art.js';
+import { createDispatch, type Dispatch } from '../../../kernel/operations/dispatch.js';
+import { artApproved, generateMomentArt, momentKinds } from './art.js';
+import { enrichNext, enrichmentAuthorized } from '../sources/archive/publicDispatch.js';
 import { createMomentWriter } from './claude.js';
 import { draftMoment } from './draft.js';
 import { saveMoment } from './repository.js';
@@ -12,16 +14,30 @@ type WorkerOptions = {
   env: NodeJS.ProcessEnv;
   log?: (message: string) => void;
   keepAlive?: boolean;
+  dispatch?: Dispatch;
 };
 
-export function runMomentBatch(tx: MomentTransaction, workspaceId: string, publicDocumentsOnly = false) {
-  return tx(workspaceId, async db => {
-    const { rows: [row] } = await db.query(
+export function runMomentBatch(
+  tx: MomentTransaction,
+  workspaceId: string,
+  publicDocumentsOnly = false,
+  meetingsOnly = false,
+) {
+  return tx(workspaceId, async (db) => {
+    const {
+      rows: [row],
+    } = await db.query(
       "SELECT pg_try_advisory_xact_lock(hashtextextended('source-moments:' || $1, 0)) AS locked",
       [workspaceId],
     );
     if (!row?.locked) return 0;
-    const sources = await loadMomentSources(db, workspaceId, publicDocumentsOnly ? 64 : 8, publicDocumentsOnly);
+    const sources = await loadMomentSources(
+      db,
+      workspaceId,
+      publicDocumentsOnly ? 64 : 8,
+      publicDocumentsOnly,
+      meetingsOnly,
+    );
     let selected = 0;
     for (const source of sources) {
       const draft = draftMoment(source.passages);
@@ -36,15 +52,33 @@ export function runMomentBatch(tx: MomentTransaction, workspaceId: string, publi
 export function startMomentWorker(options: WorkerOptions) {
   const { query, withWorkspaceTx: tx, env, log = console.log } = options;
   const minutes = Number(env.MOMENTS_INTERVAL_MINUTES ?? 15);
-  if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 1440) throw Error('MOMENTS_INTERVAL_MINUTES 须为 1 到 1440');
+  if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 1440)
+    throw Error('MOMENTS_INTERVAL_MINUTES 须为 1 到 1440');
   let active = true;
   const cloud = env.WORKER_ID === 'volcano-beijing';
-  const writer = env.MOMENTS_WRITING_APPROVAL ? createMomentWriter(env) : null;
+  const writer = env.MOMENTS_WRITING_APPROVAL || env.PUBLIC_ENRICH_APPROVAL ? createMomentWriter(env) : null;
+  const own =
+    options.keepAlive && cloud
+      ? createDispatch({
+          query,
+          tx,
+          worker: 'volcano-beijing',
+          features: ['document'],
+          log,
+        })
+      : undefined;
+  const dispatch = options.dispatch ?? own;
+  dispatch?.enable('document');
+  if (dispatch && enrichmentAuthorized(env, writer)) dispatch.enable('enrich');
+  if (!cloud) dispatch?.enable('excerpt');
+  if (dispatch && artApproved(env)) dispatch.enable('art');
   let running: Promise<void> | undefined;
   let waiting = false;
   async function cycle() {
     try {
-      const { rows: [schema] } = await query(
+      const {
+        rows: [schema],
+      } = await query(
         `SELECT to_regclass('cl_moments') IS NOT NULL AND to_regclass('cl_moment_art') IS NOT NULL AS ready,
           EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('cl_moments')
             AND attname='writing_lease' AND NOT attisdropped) AS writing`,
@@ -60,42 +94,72 @@ export function startMomentWorker(options: WorkerOptions) {
       if (env.MOMENTS_WRITING_APPROVAL && (!writing || !writing.writingApproved(env, writer))) {
         log('[source-moments] 写作配置或表未就绪，保留本地短笺');
       }
+      if (dispatch && !(await dispatch.available())) {
+        log('[source-moments] 等待统一调度表就绪');
+        return;
+      }
+      if (dispatch && writer && writing?.writingApproved(env, writer)) dispatch.enable('writing');
       const { rows } = await query('SELECT id::text FROM workspaces ORDER BY id');
       for (const { id } of rows) {
         if (!active) break;
         try {
-          const selected = await runMomentBatch(tx, id, cloud);
-          if (selected) log('[source-moments] 本轮选出 ' + selected + ' 张小笺');
-          if (writer && writing?.writingApproved(env, writer)) {
-            for (let n = 0; active && n < 8; n++) {
-              const state = await writing.writeNextMoment(tx, id, writer, env);
-              if (state === 'idle' || state === 'disabled') break;
-              if (state !== 'local') log('[source-moments] GLM ' + state);
-              if (state === 'retry') break;
+          const select = async (documents: boolean, meetings = false) => {
+            const selected = await runMomentBatch(tx, id, documents, meetings);
+            if (selected) log('[source-moments] 本轮选出 ' + selected + ' 张小笺');
+          };
+          if (dispatch) {
+            if (!cloud) await dispatch.run(id, 'excerpt', () => select(false, true));
+            await dispatch.run(id, 'document', () => select(true));
+            if (enrichmentAuthorized(env, writer))
+              await dispatch.run(id, 'enrich', async () => {
+                await enrichNext(tx, id, writer, env);
+              });
+          } else await select(cloud);
+          const write = async () => {
+            if (writer && writing?.writingApproved(env, writer)) {
+              for (let n = 0; active && n < 8; n++) {
+                const state = await writing.writeNextMoment(tx, id, writer, env);
+                if (state === 'idle' || state === 'disabled') break;
+                if (state !== 'local') log('[source-moments] GLM ' + state);
+                if (state === 'retry') break;
+              }
             }
-          }
-          // Order and artwork are independent of the private text, including its classification.
-          const hasCards = await tx(id, async db => (await db.query(
-            cloud
-              ? `SELECT 1 FROM cl_moments c JOIN assets a ON a.workspace_id=c.workspace_id AND a.id=c.source_id
+          };
+          if (dispatch) await dispatch.run(id, 'writing', write);
+          else await write();
+          const art = async () => {
+            // Order and artwork are independent of the private text, including its classification.
+            const hasCards = await tx(
+              id,
+              async (db) =>
+                (
+                  await db.query(
+                    cloud
+                      ? `SELECT 1 FROM cl_moments c JOIN assets a ON a.workspace_id=c.workspace_id AND a.id=c.source_id
                  WHERE c.workspace_id=$1 AND c.kind IS NOT NULL AND a.confidentiality='public'
                    AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE LIMIT 1`
-              : 'SELECT 1 FROM cl_moments WHERE workspace_id=$1 AND kind IS NOT NULL LIMIT 1', [id],
-          )).rows.length > 0);
-          if (!hasCards) continue;
-          for (const kind of momentKinds) {
-            if (!active) break;
-            try {
-              const state = await generateMomentArt(tx, id, kind, env);
-              if (state === 'disabled') {
-                log('[source-moments] 缺少有效画意确认或 Bella 凭据，本轮只做文字小笺');
-                break;
+                      : 'SELECT 1 FROM cl_moments WHERE workspace_id=$1 AND kind IS NOT NULL LIMIT 1',
+                    [id],
+                  )
+                ).rows.length > 0,
+            );
+            if (!hasCards) return;
+            for (const kind of momentKinds) {
+              if (!active) break;
+              try {
+                const state = await generateMomentArt(tx, id, kind, env);
+                if (state === 'disabled') {
+                  log('[source-moments] 缺少有效画意确认或 Bella 凭据，本轮只做文字小笺');
+                  break;
+                }
+                if (state === 'blocked' || state === 'ready') log('[source-moments] ' + kind + ' ' + state);
+              } catch {
+                log('[source-moments] ' + kind + ' 配图失败，已保留文字和重试记录');
               }
-              if (state === 'blocked' || state === 'ready') log('[source-moments] ' + kind + ' ' + state);
-            } catch {
-              log('[source-moments] ' + kind + ' 配图失败，已保留文字和重试记录');
             }
-          }
+          };
+          if (dispatch) await dispatch.run(id, 'art', art);
+          else await art();
         } catch {
           log('[source-moments] 单个工作区处理失败，下轮重试');
         }
@@ -106,13 +170,20 @@ export function startMomentWorker(options: WorkerOptions) {
   }
   function tick() {
     if (!active) return Promise.resolve();
-    return running ??= cycle().finally(() => { running = undefined; });
+    return (running ??= cycle().finally(() => {
+      running = undefined;
+    }));
   }
   const timer = setInterval(() => void tick(), minutes * 60_000);
   if (!options.keepAlive) timer.unref();
   void tick();
   return {
-    async stop() { active = false; clearInterval(timer); await running; },
+    async stop() {
+      active = false;
+      clearInterval(timer);
+      await running;
+      await own?.stop();
+    },
     runNow: tick,
   };
 }

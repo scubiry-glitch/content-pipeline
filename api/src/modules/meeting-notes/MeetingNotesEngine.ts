@@ -591,8 +591,15 @@ export class MeetingNotesEngine {
   }
 
   /** F4 · run 队列 + DB 状态运维诊断 */
-  async getRunDiagnostics() {
-    return this.runEngine.getDiagnostics();
+  async getRunDiagnostics(workspaceId?: string) {
+    const diagnostics = await this.runEngine.getDiagnostics();
+    if (!workspaceId) return diagnostics;
+    const { dispatchStatus } = await import('../../kernel/operations/dispatch.js');
+    const db = this.deps.db;
+    const dispatch = db.withWorkspace
+      ? await db.withWorkspace(workspaceId, tx => dispatchStatus(tx, workspaceId))
+      : await dispatchStatus(db, workspaceId);
+    return { ...diagnostics, dispatch };
   }
 
   /** Fix-① · 清理 last_heartbeat_at IS NULL 且 started_at 已早于 staleMin 的"从未起步"孤儿 run */

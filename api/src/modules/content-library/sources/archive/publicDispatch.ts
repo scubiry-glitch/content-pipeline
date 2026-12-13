@@ -1,0 +1,106 @@
+import { createHash } from 'node:crypto';
+import { evaluateEgressGate } from '../../../../kernel/egress/index.js';
+import type { MomentWriter } from '../../moments/claude.js';
+import type { MomentTransaction } from '../../moments/worker.js';
+import type { MomentDb } from '../../moments/types.js';
+import { enrichPrompt, ENRICH_SYSTEM, extractEnrichment } from './enrich.js';
+
+const destinations = [
+  'https://bella-openapi.ke.com/v1/messages',
+  'https://bella-openapi.ke.com/api/anthropic/v1/messages',
+];
+const model = 'glm-5.3-flash';
+export const publicEnrichmentDigest = createHash('sha256')
+  .update(
+    JSON.stringify({
+      policy: 'published-public-document-v1',
+      model,
+      destinations,
+      system: ENRICH_SYSTEM,
+      template: enrichPrompt('', ''),
+      limit: 12000,
+    }),
+  )
+  .digest('hex');
+export function enrichmentAuthorized(env: NodeJS.ProcessEnv, writer: MomentWriter | null): writer is MomentWriter {
+  return (
+    !!writer &&
+    writer.model === model &&
+    destinations.includes(writer.destination) &&
+    env.PUBLIC_ENRICH_APPROVAL === publicEnrichmentDigest &&
+    !!env.PUBLIC_ENRICH_CONFIRMED_BY?.trim()
+  );
+}
+
+// Only use the published asset, never return raw archive data to a worker.
+const published = `content_archive_imports i
+ JOIN archive_raw_records r ON r.id=i.raw_id AND r.sha256=i.file_sha256 AND r.text_sha256=i.text_sha256
+ JOIN assets a ON a.workspace_id=i.workspace_id AND a.id=i.asset_id`;
+const allowed = `i.workspace_id=$1 AND a.source_kind='document' AND a.confidentiality='public'
+ AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE AND coalesce(a.metadata->>'archived','false')<>'true'
+ AND r.confidential IS FALSE AND r.extraction_status='success' AND r.document_enrichment IS NULL
+ AND a.document_sha256=i.file_sha256 AND length(trim(a.content))>0
+ AND NOT EXISTS (SELECT FROM v_mn_meeting m WHERE m.workspace_id=$1 AND m.id=a.id)`;
+const revision = 'md5(jsonb_build_array(i.asset_id,i.text_sha256,a.title,a.content)::text)';
+
+export async function queuePublic(db: MomentDb, ws: string, limit: number) {
+  const r = await db.query(
+    `INSERT INTO dispatch_enrichment AS q(workspace_id,raw_id,revision)
+ SELECT $1,i.raw_id,${revision} FROM ${published} WHERE ${allowed}
+ AND NOT EXISTS (SELECT FROM dispatch_enrichment e WHERE e.workspace_id=$1 AND e.raw_id=i.raw_id AND e.revision=${revision})
+ ORDER BY r.first_seen_at,i.raw_id LIMIT $2
+ ON CONFLICT(workspace_id,raw_id) DO UPDATE SET revision=excluded.revision,attempt=0,requested=now(),due=now(),completed=NULL
+ WHERE q.workspace_id=$1 AND q.revision<>excluded.revision RETURNING raw_id`,
+    [ws, limit],
+  );
+  return r.rows.length;
+}
+
+export async function enrichNext(tx: MomentTransaction, ws: string, writer: MomentWriter, env: NodeJS.ProcessEnv) {
+  if (!enrichmentAuthorized(env, writer)) return false;
+  const job = await tx(ws, async (db) => {
+    const {
+      rows: [item],
+    } = await db.query(
+      `SELECT q.raw_id,q.revision,i.asset_id,a.title,left(a.content,12000) AS body
+    FROM ${published} JOIN dispatch_enrichment q ON q.workspace_id=i.workspace_id AND q.raw_id=i.raw_id
+    WHERE ${allowed} AND q.revision=${revision} AND q.attempt<3 AND q.completed IS NULL AND q.due<=now()
+    ORDER BY q.requested,q.raw_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED`,
+      [ws],
+    );
+    if (!item) return null;
+    const prompt = enrichPrompt(item.title, item.body);
+    const approval = await evaluateEgressGate(db, {
+      workspaceId: ws,
+      channel: 'document_enrichment',
+      destination: writer.destination,
+      items: [{ id: item.asset_id, confidentiality: 'public' }],
+      humanConfirmed: true,
+      confirmedBy: env.PUBLIC_ENRICH_CONFIRMED_BY,
+      payloadSummary:
+        'public-document:' + publicEnrichmentDigest + ':' + createHash('sha256').update(prompt).digest('hex'),
+    });
+    if (!approval.allowed || !approval.auditId) return null;
+    await db.query(
+      "UPDATE dispatch_enrichment SET attempt=attempt+1,due=now()+interval '15 minutes' WHERE workspace_id=$1 AND raw_id=$2",
+      [ws, item.raw_id],
+    );
+    return { id: item.raw_id, revision: item.revision, prompt };
+  });
+  if (!job) return false;
+  const result = extractEnrichment(await writer.write(ENRICH_SYSTEM, job.prompt));
+  return tx(ws, async (db) => {
+    const saved = await db.query(
+      `WITH eligible AS (SELECT r.id FROM ${published} WHERE ${allowed} AND i.raw_id=$2 AND ${revision}=$3)
+   UPDATE archive_raw_records SET document_enrichment=$4::jsonb,document_enriched_at=now(),updated_at=now()
+   WHERE id IN (SELECT id FROM eligible) AND document_enrichment IS NULL RETURNING id`,
+      [ws, job.id, job.revision, JSON.stringify(result)],
+    );
+    if (!saved.rows.length) return false;
+    await db.query(
+      'UPDATE dispatch_enrichment SET completed=now() WHERE workspace_id=$1 AND raw_id=$2 AND revision=$3',
+      [ws, job.id, job.revision],
+    );
+    return true;
+  });
+}

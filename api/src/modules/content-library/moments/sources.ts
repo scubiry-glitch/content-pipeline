@@ -57,7 +57,7 @@ function meetingPassages(brief: NonNullable<Awaited<ReturnType<typeof getMeeting
 }
 
 export async function loadMomentSources(
-  db: MomentDb, workspaceId: string, limit: number, publicDocumentsOnly = false,
+  db: MomentDb, workspaceId: string, limit: number, publicDocumentsOnly = false, meetingsOnly = false,
 ): Promise<MomentSource[]> {
   if (!Number.isSafeInteger(limit) || limit < 1) return [];
   const result = await db.query(
@@ -66,6 +66,7 @@ export async function loadMomentSources(
       CASE WHEN m.id IS NULL THEN ${verifiedDocumentPoints} END AS points
      FROM assets a ${meetingJoin}
      WHERE ${visible}
+       ${meetingsOnly ? 'AND m.id IS NOT NULL' : ''}
        ${publicDocumentsOnly ? "AND a.confidentiality='public' AND m.id IS NULL AND a.source_kind='document'" : ''}
        AND NOT EXISTS (SELECT 1 FROM cl_moments c
          WHERE c.workspace_id = a.workspace_id AND c.source_id = a.id AND c.source_type = ${sourceType}

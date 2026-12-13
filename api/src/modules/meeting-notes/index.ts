@@ -131,3 +131,5 @@ export {
   type BatchTriageInput,
   type BatchTriageResult,
 } from './review/commitmentStatusService.js';
+
+export { repairAttendance } from './runs/staged/attendanceWorker.js';

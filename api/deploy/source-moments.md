@@ -60,3 +60,14 @@ pnpm exec tsx -e "import { momentArtDigest } from './src/modules/content-library
 调度器每轮重新枚举工作区，已有工作区和新建工作区均默认纳入。一个工作区处理失败不影响其余工作区。工作区没有符合条件的材料时不生成占位记录或请求配画。不可借用其他工作区的真实配图。
 
 整合工作台的常驻入口为 `/home-preview/moments`。带会话调用 `GET /api/v1/moments?view=archive` 每页最多读取 24 张，可选 `kind` 和上次返回的 `nextCursor` 作为 `cursor`。游标仅用于原工作区和原文体，且不授予访问权限。每次读取列表和图片时都重新核实来源。配画未就绪或图片接口不可用时由前端显示随版本附带的固定插画。
+
+## 统一调度和故障处理
+
+迁移 039 注册三个按工作区隔离的表。dispatch_workers 的同一节点同一工作区只接受一个实例，30 秒续期，超过 90 秒失效。dispatch_tasks 按任务和工作区发放 120 秒租约，运行中续期。原有信笺版本、写作租约、图片缓存和外发门禁继续生效。数据库不可用时等待，审批不会自动转移。现有会议诊断接口 /runs/_diagnostics 的 dispatch 字段提供当前工作区在线状态、空余位置、任务回执和公开分析积压。
+
+- 单场会议默认进入 laptop-worker，明确指定 local-mac 可在本机处理。其他机器不能作为单场会议的手动目标。笔记本不可用时保留队列，原有任务超时规则仍适用。每天整理时由主机提交名单核查请求，笔记本空闲时领取。旧批次独立质检工具仍由原计划管理。
+- 信笺和会议使用同一个笔记本进程的并发上限。会议摘句只能留在笔记本。公开文档选材、公开摘句改写和固定配图优先 volcano-beijing，离线、忙碌或无对应能力时，具备该能力的笔记本可领取。每次领取前检查能力，写作与配画继续各自校验授权。没有授权的节点只做本地处理。
+- archive-enrich 的 scheduled + apply 模式将已发布、可见、公开、非会议且原件版本相符的文档加入 dispatch_enrichment。独立分析要求 PUBLIC_ENRICH_APPROVAL 匹配 publicDispatch.ts 导出的 publicEnrichmentDigest，并且 PUBLIC_ENRICH_CONFIRMED_BY 已由授权人设置。该审批覆盖公开标题及正文前 12000 字，不能用公开摘句的审批代替。未审批的文档停在待处理状态。每次尝试均先提交外发审计，最多三次。其他原件不进入此云端队列。历史手工分析命令独立于自动调度。
+- 在 api 目录使用 node deploy/build-moment-worker.cjs /绝对目录/moment-worker.cjs 构建独立包，保留服务器现有 pg 依赖和服务配置。重启后旧实例的有效心跳最多保留 90 秒，再由新实例接管。核对工作区数量、worker、features、heartbeat 及 outcome。outcome 为 ok 表示扫描执行成功，空扫描也可成功。
+
+迁移按 API 清单执行。需要回退服务时恢复原程序包，保留数据表和任务回执。
