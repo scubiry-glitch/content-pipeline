@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { workspaceTestDatabase } from '../../helpers/workspaceTestDatabase.js';
 import { loadMomentSources } from '../../../src/modules/content-library/moments/sources.js';
-import { listMoments, readMomentImage, saveMoment } from '../../../src/modules/content-library/moments/repository.js';
+import { listMomentArchive, listMoments, readMomentImage, saveMoment } from '../../../src/modules/content-library/moments/repository.js';
 import type { MomentDraft } from '../../../src/modules/content-library/moments/types.js';
 import { runMomentBatch, type MomentTransaction } from '../../../src/modules/content-library/moments/worker.js';
 import { writeNextMoment, momentWritingDigest } from '../../../src/modules/content-library/moments/writing.js';
@@ -39,6 +39,35 @@ beforeAll(async () => {
   }
 });
 afterAll(async () => { await fixture?.close(); });
+
+it('目录按微秒和相同时间的 ID 续页，首屏之外的文体可查，撤下卡片和其他工作区始终不可见', async () => {
+  const db = fixture.pool, workspace = randomUUID();
+  await db.query('INSERT INTO workspaces(id) VALUES ($1)', [workspace]);
+  await db.query(`INSERT INTO assets(workspace_id,id,title,content,source_kind,confidentiality)
+    SELECT $1, 'archive-' || i, '会议', $2, 'meeting', 'internal' FROM generate_series(1,29) AS i`,
+    [workspace, draft.quote]);
+  const sources = await loadMomentSources(db, workspace, 29);
+  for (const source of sources) {
+    await saveMoment(db, workspace, source, { ...draft, kind: source.sourceId === 'archive-29' ? 'letter' : 'echo' });
+  }
+  await db.query(`UPDATE cl_moments SET created_at = '2026-12-10 10:30:00.123999+00'::timestamptz
+     - CASE WHEN source_id IN ('archive-28','archive-29') THEN interval '1 microsecond' ELSE interval '0' END
+     WHERE workspace_id=$1`, [workspace]);
+  const first = await listMomentArchive(db, workspace, {});
+  expect(first.items).toEqual(await listMoments(db, workspace));
+  expect(first.items).toHaveLength(24);
+  expect(first.cursor?.at).toBe('2026-12-10T10:30:00.123999Z');
+  expect(first.items.every(item => item.kind === 'echo')).toBe(true);
+  await db.query("UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id='archive-28'", [workspace]);
+  const second = await listMomentArchive(db, workspace, { cursor: first.cursor! });
+  expect(second.items).toHaveLength(4);
+  expect(second.cursor).toBeNull();
+  expect(new Set([...first.items, ...second.items].map(item => item.id)).size).toBe(28);
+  expect(second.items.at(-1)?.sourceId).toBe('archive-29');
+  const letters = await listMomentArchive(db, workspace, { kind: 'letter' });
+  expect(letters.items).toEqual([second.items.at(-1)]);
+  expect((await listMomentArchive(db, other, {})).items).toHaveLength(0);
+});
 
 it('处理四篇含可核验细节的文档，首页和原页共用同一条记录，第二轮不会再写', async () => {
   const db = fixture.pool;

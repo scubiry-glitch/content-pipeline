@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hostname } from 'node:os';
 import { jobsFor } from '../../../src/jobs/registry.js';
 import { generateMomentArt, momentArtDigest } from '../../../src/modules/content-library/moments/art.js';
-import { runMomentBatch, startMomentWorker } from '../../../src/modules/content-library/moments/worker.js';
+import { runMomentBatch, startMomentWorker, type MomentTransaction } from '../../../src/modules/content-library/moments/worker.js';
 import { loadMomentSources } from '../../../src/modules/content-library/moments/sources.js';
 import { saveMoment } from '../../../src/modules/content-library/moments/repository.js';
 
@@ -111,6 +111,29 @@ describe('时刻任务',()=>{
     await vi.advanceTimersByTimeAsync(15*60*1000);
     expect(query).toHaveBeenCalledTimes(2);
     expect(db.query).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+  });
+  it.each(['laptop-worker', 'volcano-beijing'])('%s 每轮重新枚举工作区，单区失败不影响其余与新建工作区', async workerId => {
+    vi.useFakeTimers();
+    const { db, transport } = fixture();
+    const ids = [ws, '420db9ab-bcb9-4519-b132-76dcb3683862'];
+    const query = vi.fn(async (sql: string) => sql.includes('FROM workspaces')
+      ? { rows: ids.map(id => ({ id })) } : rows({ ready: true }));
+    const tx: MomentTransaction = async (_id, fn) => fn(db);
+    const loader = vi.mocked(loadMomentSources);
+    loader.mockRejectedValueOnce(Error('单区故障')).mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const job = startMomentWorker({ query, withWorkspaceTx: tx, env: { ...env, WORKER_ID: workerId }, log: vi.fn() });
+    await vi.advanceTimersByTimeAsync(5);
+    expect(loader.mock.calls.map(call => call[1])).toEqual(ids);
+    const existing = [...ids];
+    ids.push('530db9ab-bcb9-4519-b132-76dcb3683863');
+    await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+    await job.stop();
+    expect(loader.mock.calls.map(call => call[1])).toEqual([...existing, ...ids]);
+    const scans = query.mock.calls.filter(([sql]) => sql.includes('FROM workspaces'));
+    expect(scans).toHaveLength(2);
+    for (const [sql] of scans) expect(sql).not.toMatch(/\b(WHERE|LIMIT)\b/i);
     expect(transport).not.toHaveBeenCalled();
   });
   it('表就绪后按固定顺序出图，单次失败不阻塞其他主题，材料和工作区均不进入请求', async () => {

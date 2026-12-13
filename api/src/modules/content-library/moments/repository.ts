@@ -1,6 +1,6 @@
 import type { RasterImage } from '../infographics/renderer.js';
 import { meetingJoin, revision, sourceAt, sourceType, visible } from './sources.js';
-import type { Moment, MomentDb, MomentDraft, MomentSource } from './types.js';
+import type { Moment, MomentDb, MomentDraft, MomentKind, MomentSource } from './types.js';
 
 /** A null draft records a skipped revision. Re-evaluate it after the source changes. */
 export async function saveMoment(
@@ -26,6 +26,10 @@ export async function saveMoment(
   );
 }
 
+const cardColumns = `c.id::text, c.kind, c.source_type AS "sourceType", c.source_id AS "sourceId",
+       a.title AS "sourceTitle", ${sourceAt} AS "sourceAt", c.title, c.quote, c.body, c.turn,
+       c.created_at AS "createdAt", art.image_data IS NOT NULL AS "hasImage"`;
+
 const currentCards = `FROM cl_moments c
   JOIN assets a ON a.workspace_id = c.workspace_id AND a.id = c.source_id
   ${meetingJoin}
@@ -33,21 +37,46 @@ const currentCards = `FROM cl_moments c
   WHERE c.workspace_id = $1 AND c.kind IS NOT NULL AND ${visible}
     AND c.source_type = ${sourceType} AND c.source_revision = ${revision}`;
 
+function card({ cursorAt: _, ...row }: Moment & { cursorAt?: string }): Moment {
+  return {
+    ...row, createdAt: new Date(row.createdAt).toISOString(), sourceAt: row.sourceAt ? new Date(row.sourceAt).toISOString() : null,
+  };
+}
+
 export async function listMoments(
   db: MomentDb, workspaceId: string, filter?: Pick<MomentSource, 'sourceType' | 'sourceId'>,
 ): Promise<Moment[]> {
   const result = await db.query(
-    `SELECT c.id::text, c.kind, c.source_type AS "sourceType", c.source_id AS "sourceId",
-       a.title AS "sourceTitle", ${sourceAt} AS "sourceAt", c.title, c.quote, c.body, c.turn,
-       c.created_at AS "createdAt", art.image_data IS NOT NULL AS "hasImage"
+    `SELECT ${cardColumns}
      ${currentCards}
        ${filter ? 'AND c.source_type = $2 AND c.source_id = $3' : ''}
      ORDER BY c.created_at DESC, c.id LIMIT 24`,
     filter ? [workspaceId, filter.sourceType, filter.sourceId] : [workspaceId],
   );
-  return result.rows.map(row => ({
-    ...row, createdAt: new Date(row.createdAt).toISOString(), sourceAt: row.sourceAt ? new Date(row.sourceAt).toISOString() : null,
-  }));
+  return result.rows.map(card);
+}
+
+type Boundary = { at: string; id: string };
+
+export async function listMomentArchive(
+  db: MomentDb, workspaceId: string, { kind, cursor }: { kind?: MomentKind; cursor?: Boundary },
+): Promise<{ items: Moment[]; cursor: Boundary | null }> {
+  // created_at has microsecond precision. Using a JS Date as the boundary skips cards
+  // in the same millisecond. Match the existing DESC timestamp / ASC UUID ordering.
+  const { rows } = await db.query(
+    `SELECT ${cardColumns},
+       to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorAt"
+     ${currentCards}
+       AND ($2::text IS NULL OR c.kind = $2)
+       AND ($3::timestamptz IS NULL OR c.created_at < $3 OR (c.created_at = $3 AND c.id > $4::uuid))
+     ORDER BY c.created_at DESC, c.id LIMIT 25`,
+    [workspaceId, kind ?? null, cursor?.at ?? null, cursor?.id ?? null],
+  );
+  const last = rows.length > 24 ? rows[23] : null;
+  return {
+    items: rows.slice(0, 24).map(card),
+    cursor: last ? { at: last.cursorAt, id: last.id } : null,
+  };
 }
 
 export async function readMomentImage(db: MomentDb, workspaceId: string, id: string): Promise<{

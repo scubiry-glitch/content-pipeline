@@ -116,6 +116,48 @@ describe('时刻只读接口', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it('仅信笺目录接受分页。拒绝错工作区、错文体、无效日期和来源混用', async () => {
+    const calls = query.mock.calls.length;
+    const cursor = [ws, 'echo', '2026-12-01T10:00:00.123456Z', id].join('~');
+    const url = '?view=archive&kind=echo&cursor=';
+    for (const invalid of [
+      '?cursor=' + cursor, '?kind=echo', '?view=other', '?view=archive&kind=bad',
+      '?view=archive&sourceType=meeting&sourceId=a', '?view=archive&limit=50', url,
+      url + cursor.replace(ws, id), url + cursor.replace('echo', 'letter'),
+      url + cursor.replace('12-01', '02-31'), url + cursor.replace('123456', '123'),
+      url + cursor.replace(id, 'bad'), url + cursor + '~tail', url + cursor + '&cursor=' + cursor,
+    ]) expect((await get(invalid)).statusCode, invalid).toBe(400);
+    expect((await get('?view=archive&workspaceId=' + id)).statusCode).toBe(403);
+    expect(query.mock.calls).toHaveLength(calls);
+  });
+
+  it('按文体读取所有符合条件的信笺，使用最后一张的微秒时间和编号继续', async () => {
+    const cursorAt = '2026-12-01T10:00:00.123456Z';
+    const rows = Array.from({ length: 25 }, (_, i) => ({
+      ...draft, id: 'bbbbbbbb-bbbb-4bbb-8bbb-' + String(i).padStart(12, '0'),
+      kind: 'echo', createdAt: new Date(cursorAt), cursorAt, sourceAt: null,
+    }));
+    query.mockResolvedValueOnce({ rows }).mockResolvedValueOnce({ rows: rows.slice(24) });
+    const url = '?view=archive&kind=echo';
+    const first = await get(url);
+    expect(first.headers['cache-control']).toBe('no-store');
+    expect(first.json().items).toHaveLength(24);
+    expect(first.json().items[0]).not.toHaveProperty('cursorAt');
+    expect(first.json().meta).toBeTruthy();
+    const next = first.json().nextCursor;
+    expect(next).toBe([ws, 'echo', cursorAt, rows[23].id].join('~'));
+    const second = await get(url + '&cursor=' + encodeURIComponent(next));
+    expect(second.json()).toMatchObject({ items: [{ id: rows[24].id }], nextCursor: null });
+    const [sql, args] = query.mock.calls.at(-1)!;
+    expect(args).toEqual([ws, 'echo', cursorAt, rows[23].id]);
+    expect(sql).toContain('c.workspace_id = $1');
+    expect(sql).toContain('c.source_revision');
+    expect(sql).toContain('a.is_hidden IS NOT TRUE');
+    expect(sql).toContain('c.kind = $2');
+    expect(sql).toContain('c.id > $4::uuid');
+    expect(sql).toContain('LIMIT 25');
+  });
+
   it('不缓存列表，指定来源时显式过滤，空列表带标准 meta', async () => {
     query.mockResolvedValueOnce({ rows: [] });
     const response = await get('?sourceType=meeting&sourceId=m1');

@@ -81,14 +81,30 @@
 }
 .moment-card .moment-text blockquote::before { content: '“'; color: var(--tone); }
 .moment-card .moment-text blockquote::after { content: '”'; color: var(--tone); }
-.moment-art img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+/* 四种文体都给画面留下整幅横卷。完整配画仅在选中时加载。 */
+.moment-art { position: relative; width: 100%; overflow: hidden; }
+.moment-art summary { list-style: none; cursor: zoom-in; }
+.moment-art summary::-webkit-details-marker { display: none; }
+.moment-art[open] summary { cursor: zoom-out; }
+.moment-art img { display: block; width: 100%; height: clamp(148px, 35cqi, 292px); object-fit: cover; }
+.moment-art[open] img { height: auto; }
+.moment-art summary::after {
+  content: '查看全图'; position: absolute; bottom: 12px; right: 14px; padding: 4px 10px;
+  background: #15191399; color: #fffbef; border-radius: 15px; font: 12px/1.55 var(--ui-sans, sans-serif);
 }
+.moment-art[open] summary::after { content: '收起'; }
+.moment-illustration {
+  --scene: url('../ink/experts.svg');
+  --silk: #38554d;
+  height: clamp(120px, 27cqi, 220px);
+  background: var(--scene) center / auto 98% no-repeat,
+    radial-gradient(ellipse at 50% 90%, #ceaa7040, transparent 63%), linear-gradient(118deg, #0002, #0000, #0003), var(--silk);
+}
+.moment-card[data-kind="echo"] .moment-illustration { --scene: url('../ink/studio.svg'); --silk: #354d67; }
+.moment-card[data-kind="highlight"] .moment-illustration { --scene: url('../ink/knowledge.svg'); --silk: #475333; }
+.moment-card[data-kind="letter"] .moment-illustration { --scene: url('../ink/meetings.svg'); --silk: #69423c; }
 
-/* 微光 · 月洞窗 */
+/* 微光 · 暖色题签 */
 .moment-card[data-kind="glimmer"] {
   background: radial-gradient(ellipse at 89% 6%, #cdaf6628, transparent 54%),
     linear-gradient(15deg, #637d6810, transparent 46%), var(--paper-tone);
@@ -104,24 +120,7 @@
   background: linear-gradient(to right, #bd8a50, #8ca18f);
   border-radius: 1px;
 }
-.moment-card[data-kind="glimmer"] .moment-sheet:has(.moment-art) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min(32%, 260px);
-  align-items: center;
-  padding-right: var(--inset);
-}
-.moment-card[data-kind="glimmer"] .moment-art {
-  grid-area: 1 / 2;
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: 50%;
-  outline: 1px solid var(--line);
-  outline-offset: 5px;
-  margin-block: var(--inset);
-}
-.moment-card[data-kind="glimmer"] .moment-text { grid-area: 1 / 1; }
-
-/* 来信 · 信封折边、齿孔邮票与水波戳 */
+/* 来信 · 信封折边与水波戳 */
 .moment-card[data-kind="letter"] .moment-sheet {
   padding-top: 5px;
   background: repeating-linear-gradient(118deg, #a05848 0 31px, transparent 31px 35px,
@@ -129,18 +128,6 @@
     no-repeat top / 100% 5px;
 }
 .moment-card[data-kind="letter"] .moment-byline { padding-right: 96px; min-height: 34px; }
-.moment-card[data-kind="letter"] .moment-art {
-  position: absolute;
-  right: var(--inset);
-  top: 17px;
-  width: 56px;
-  height: 66px;
-  padding: 6px;
-  background: #ebdfc5;
-  transform: rotate(4deg);
-  mask: radial-gradient(circle, transparent 1.5px, #000 1.9px) -2.8px -3px / 5.6px 6px,
-    linear-gradient(#000 0 0) center / calc(100% - 5px) calc(100% - 5px) no-repeat;
-}
 .moment-postmark {
   position: absolute;
   width: 103px;
@@ -150,21 +137,11 @@
   opacity: .68;
   pointer-events: none;
 }
-.moment-art + .moment-postmark { right: calc(var(--inset) + 22px); transform: rotate(-8deg); }
+.moment-card[data-kind="letter"] .moment-text { position: relative; }
 .moment-card[data-kind="letter"] .moment-text h3 { margin-top: 29px; }
 .moment-card[data-kind="letter"] .moment-text p { line-height: 2; }
 
 /* 念念不忘 · 把原话放在视线中心 */
-.moment-card[data-kind="echo"] .moment-art {
-  position: absolute;
-  top: calc(var(--inset) * .6);
-  right: var(--inset);
-  height: 52px;
-  width: 52px;
-  border-radius: 50%;
-  overflow: hidden;
-}
-.moment-card[data-kind="echo"] .moment-byline { padding-right: 54px; }
 .moment-card[data-kind="echo"] .moment-text h3 {
   margin-top: 25px;
   font-size: 15px;
@@ -197,7 +174,7 @@
 }
 
 /* 高光 · 横幅画页 */
-.moment-card[data-kind="highlight"] .moment-art { height: clamp(166px, 38cqi, 310px); }
+
 .moment-card[data-kind="highlight"] .moment-text { padding-top: 22px; }
 .moment-card[data-kind="highlight"] .moment-byline {
   border-top: 3px double var(--line);
@@ -270,14 +247,6 @@
 .moment-card :is(a, button):focus-visible { outline: 2px solid var(--tone); outline-offset: 1px; }
 
 @container moments (max-width: 550px) {
-  .moment-card[data-kind="glimmer"] .moment-sheet:has(.moment-art) { display: block; padding-right: 0; }
-  .moment-card[data-kind="glimmer"] .moment-art {
-    float: right;
-    width: min(31%, 116px);
-    margin: calc(var(--inset) + 6px) calc(var(--inset) + 5px) 12px 20px;
-    shape-outside: circle();
-    shape-margin: 10px;
-  }
   .moment-card .moment-byline { column-gap: 10px; }
   .moment-card .moment-byline time { font-size: 11px; }
   .moment-card .moment-text h3 { font-size: 20px; }

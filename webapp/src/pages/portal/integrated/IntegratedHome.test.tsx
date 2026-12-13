@@ -48,7 +48,8 @@ afterEach(() => { if (tree) act(() => tree.unmount()); });
 it('汇合当前工作区的规划、跨会待核实、原话、文档与真实频道链接', () => {
   mount();
   expect(load).toHaveBeenCalledWith('workspace-a');
-  expect(links()).toEqual(expect.arrayContaining(['/', '/meeting/today', '/kb', '/ceo/internal/ceo', '/expert-library', '/tasks',
+  expect(links()).toEqual(expect.arrayContaining(['/', '/home-preview/meetings', '/home-preview/knowledge',
+    '/home-preview/ceo', '/home-preview/experts', '/home-preview/studio', '/home-preview/moments',
     '/kb/nodes/d?kind=document', '/meeting/source/c?tab=transcript&turn=17', '/meeting/today?followUp=due']));
   expect(content()).toContain('需求发生变化');
   expect(content()).toContain('确认报价');
@@ -127,4 +128,12 @@ it('跨会变化同时展示待核实和已生效的记录，原话可追溯到�
   expect(content()).toContain('已生效');
   expect(content()).toContain('交付范围已确认');
   expect(links()).toContain('/meeting/source/c?tab=transcript&turn=0');
+});
+
+it('五个原型横幅独立可点，附有常驻的全部信笺入口', () => {
+  mount();
+  const bands = tree.root.findAllByType('a').filter(a => a.props.className === 'desk-ribbon');
+  expect(bands.map(b => b.props.href).sort()).toEqual(['ceo','experts','knowledge','meetings','studio'].map(key=>'/home-preview/' + key));
+  expect(bands.every(b=>b.findByType('img').props.src)).toBe(true);
+  expect(content()).toContain('全部信笺');
 });

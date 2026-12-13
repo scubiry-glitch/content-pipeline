@@ -22,8 +22,8 @@ const snapshots: DeskFeed[] = [];
 let tree: ReactTestRenderer;
 let feed: DeskFeed;
 
-function Probe({ workspace }: { workspace?: string }) {
-  feed = useDeskFeed(workspace);
+function Probe({ workspace, scope }: { workspace?: string; scope?: 'meetings' | 'knowledge' | 'ceo' }) {
+  feed = useDeskFeed(workspace, scope);
   snapshots.push(feed);
   return null;
 }
@@ -147,4 +147,14 @@ it('保留会议和文档各自最近的内容，避免频道被另一类的高�
   await show('A');
   expect(feed.signals.filter(s => s.source === 'meeting')).toHaveLength(6);
   expect(feed.signals.at(-1)?.key).toBe('document:d');
+});
+
+it.each([
+  ['knowledge', ['documents']],
+  ['meetings', ['list', 'stats', 'relations']],
+  ['ceo', ['plan']],
+] as const)('频道 %s 只加载本页用到的资料', async (scope, expected) => {
+  await act(async () => { tree = create(<Probe workspace="A" scope={scope} />); });
+  const called = Object.entries(read).filter(([,fn]) => fn.mock.calls.length).map(([name])=>name);
+  expect(called.sort()).toEqual([...expected].sort());
 });

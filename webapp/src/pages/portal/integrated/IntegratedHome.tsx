@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { FileUp, Plus, Search } from 'lucide-react';
+import { FileUp, Plus } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
-import { WorkspacePill } from '../../../components/WorkspacePill';
+import { BusinessRibbon, CreationRibbons, ReadingRibbons } from './channels/Ribbons';
+import { DeskHeader } from './DeskHeader';
 import { MomentDeck } from '../../../shared/moments/MomentDeck';
-import { PortalCommandPalette } from '../PortalCommandPalette';
 import { getTimeContext } from '../portalShared';
 import { InkLandscape } from './InkLandscape';
 import { DeskPlanning } from './DeskPlanning';
@@ -13,54 +13,8 @@ import { useDeskFeed, type DeskFeed } from './useDeskFeed';
 import '../portal.css';
 import './integrated-home.css';
 
-const channels = [
-  ['会议', '/meeting/today'], ['知识库', '/kb'], ['经营全景', '/ceo/internal/ceo'],
-  ['专家顾问', '/expert-library'], ['内容工坊', '/tasks'],
-];
 const periods = { today: '今天', week: '本周', review: '复盘' };
 export type DeskPeriod = keyof typeof periods;
-
-function DeskHeader({ signals }: Pick<DeskFeed, 'signals'>) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    function onKey(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setOpen(value => !value);
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
-  return <>
-    <header className="desk-header">
-      <Link to="/" title="返回原首页" className="desk-brand">
-        <svg viewBox="0 0 34 34" width="30" height="30" aria-hidden="true">
-          <rect width="34" height="34" rx="8" fill="var(--desk-seal)" />
-          <path d="M7 25V9l10 11L27 8v17M7 19l6-6m8 0 6 6" fill="none" stroke="#fffaf0" strokeWidth="2.3" strokeLinejoin="round" strokeLinecap="round" />
-          <circle cx="17" cy="9" r="2" fill="#fffaf0" />
-        </svg>墨凡
-      </Link>
-      <nav aria-label="频道">
-        <Link aria-current="page" to="/home-preview">工作台</Link>
-        {channels.map(([label, path]) => <Link key={path} to={path}>{label}</Link>)}
-      </nav>
-      <div className="desk-tools">
-        <button className="desk-search" aria-label="快捷导航，⌘ K 或 Ctrl K" onClick={() => setOpen(true)}>
-          <Search size={15} /><kbd>⌘ K</kbd>
-        </button>
-        <WorkspacePill size="xs" tone={dark ? 'dark' : 'light'} />
-      </div>
-    </header>
-    {open && <PortalCommandPalette open onClose={() => setOpen(false)}
-      recentMeetings={signals.filter(s => s.source === 'meeting').map(s => ({
-        id: s.key.slice('meeting:'.length), title: s.title, date: s.date,
-      }))} />}
-  </>;
-}
 
 function Brief({ feed, period, act }: {
   feed: DeskFeed; period: DeskPeriod; act: ReturnType<typeof getTimeContext>['defaultAct'];
@@ -132,15 +86,21 @@ function WorkspaceDesk({ workspaceId, name }: { workspaceId: string; name?: stri
           {feed.failed.join('、')}暂时无法读取
           <button onClick={feed.reload}>重试</button>
         </div>}
+        <BusinessRibbon feed={feed} />
         <div className="desk-grid">
           <div className="desk-stream">
             <DeskPlanning workspaceId={workspaceId} feed={feed} period={period} onWeek={() => switchPeriod('week')} />
             <RecentChanges feed={feed} />
-            <MomentDeck />
+            <div className="desk-moments">
+              <div className="desk-heading"><h2>时光小笺</h2><Link to="/home-preview/moments">全部信笺 →</Link></div>
+              <MomentDeck />
+            </div>
+            <ReadingRibbons feed={feed} />
             <RecentInputs feed={feed} />
           </div>
           <DeskRail feed={feed} onWeek={() => switchPeriod('week')} />
         </div>
+        <CreationRibbons />
       </main>
     </div>
   </div>;

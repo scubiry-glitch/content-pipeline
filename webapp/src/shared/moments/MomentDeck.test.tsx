@@ -45,6 +45,7 @@ it('首页四种时刻手动翻阅，保留原话、原始日期与可定位到�
   await mount();
   expect(get).toHaveBeenCalledWith('/moments', expect.objectContaining({ params: { workspaceId: 'ws' }, signal: expect.any(AbortSignal) }));
   expect(output()).toContain('微光时刻');
+  expect(output()).toContain('moment-illustration');
   expect(output()).toContain(moment.quote);
   expect(output()).toContain(moment.body);
   expect(tree.root.findByType('time').props.dateTime).toBe(moment.sourceAt);
@@ -78,6 +79,7 @@ it('只加载当前卡片的私有配图，切换时清除旧图，图片失败�
   await page();
   expect(get.mock.calls[2][0]).toBe('/moments/m2/image');
   expect(tree.root.findAllByType('img')).toHaveLength(0);
+  expect(output()).toContain('moment-illustration');
   expect(output()).toContain(doc.quote);
 });
 

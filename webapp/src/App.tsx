@@ -13,6 +13,7 @@ import { ceoRoutes } from './apps/ceo/routes';
 import { legacyRoutes } from './legacyRoutes';
 import './App.css';
 
+const ChannelPage = lazy(() => import('./pages/portal/integrated/channels/ChannelPage'));
 const IntegratedHome = lazy(() => import('./pages/portal/integrated/IntegratedHome'));
 
 export const appRoutes = (
@@ -21,6 +22,7 @@ export const appRoutes = (
     {publicMeetingRoutes}
     <Route element={<RequireAuth />}>
       <Route path="/home-preview" element={<IntegratedHome />} />
+      <Route path="/home-preview/:channel" element={<ChannelPage />} />
       {meetingRoutes}
       {knowledgeRoutes}
       {ceoRoutes}

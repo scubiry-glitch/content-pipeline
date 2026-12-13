@@ -30,7 +30,10 @@ interface Sources {
   active: RelationBrief[];
 }
 
+type Scope = 'desk' | 'meetings' | 'knowledge' | 'ceo';
+
 interface Snapshot extends Sources {
+  scope: Scope;
   workspaceId: string | null;
   attempt: number;
   loading: boolean;
@@ -38,7 +41,7 @@ interface Snapshot extends Sources {
 }
 
 const EMPTY: Snapshot = {
-  workspaceId: null, attempt: 0, loading: false, failed: [],
+  scope: 'desk', workspaceId: null, attempt: 0, loading: false, failed: [],
   plan: null, stats: null, meetings: [], documents: [], proposed: [], active: [],
 };
 
@@ -93,7 +96,7 @@ async function readRelations(workspaceId: string, status: 'proposed' | 'active')
     .slice(0, 5).map(mapRelation);
 }
 
-export function useDeskFeed(workspaceId?: string | null): DeskFeed {
+export function useDeskFeed(workspaceId?: string | null, scope: Scope = 'desk'): DeskFeed {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState(EMPTY);
   const reload = useCallback(() => setAttempt(n => n + 1), []);
@@ -105,7 +108,7 @@ export function useDeskFeed(workspaceId?: string | null): DeskFeed {
     }
     const controller = new AbortController();
     const { signal } = controller;
-    setState({ ...EMPTY, workspaceId, attempt, loading: true });
+    setState({ ...EMPTY, scope, workspaceId, attempt, loading: true });
 
     // 不支持 AbortSignal 的客户端也要丢弃切区或重试前发出的请求结果。
     async function read<K extends keyof Sources>(key: K, label: string, load: () => Promise<Sources[K]>) {
@@ -117,21 +120,22 @@ export function useDeskFeed(workspaceId?: string | null): DeskFeed {
       }
     }
 
+    const meetings = scope === 'desk' || scope === 'meetings';
     void Promise.all([
-      read('plan', '规划', () => readPlan(workspaceId)),
-      read('stats', '今日统计', fetchFollowUps),
-      read('meetings', '会议', () => readMeetings(signal)),
-      read('documents', '文档', () => readDocuments(workspaceId, signal)),
-      read('proposed', '待复核关系', () => readRelations(workspaceId, 'proposed')),
-      read('active', '已生效关系', () => readRelations(workspaceId, 'active')),
+      (scope === 'desk' || scope === 'ceo') && read('plan', '规划', () => readPlan(workspaceId)),
+      meetings && read('stats', '今日统计', fetchFollowUps),
+      meetings && read('meetings', '会议', () => readMeetings(signal)),
+      (scope === 'desk' || scope === 'knowledge') && read('documents', '文档', () => readDocuments(workspaceId, signal)),
+      meetings && read('proposed', '待复核关系', () => readRelations(workspaceId, 'proposed')),
+      meetings && read('active', '已生效关系', () => readRelations(workspaceId, 'active')),
     ]).then(() => {
       if (!signal.aborted) setState(prev => ({ ...prev, loading: false }));
     });
     return () => controller.abort();
-  }, [workspaceId, attempt]);
+  }, [workspaceId, scope, attempt]);
 
   // effect 在渲染后执行。切区的第一帧也不能展示旧工作区的内容。
-  const current = workspaceId && workspaceId === state.workspaceId && state.attempt === attempt
+  const current = workspaceId && workspaceId === state.workspaceId && scope === state.scope && state.attempt === attempt
     ? state : { ...EMPTY, loading: Boolean(workspaceId) };
   const { plan, stats, meetings, documents, proposed, active, loading, failed } = current;
   const today = localDay(new Date());
