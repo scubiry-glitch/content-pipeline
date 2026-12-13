@@ -449,12 +449,14 @@ export const ceoPlanningApi = {
   async saveItem(key: string, input: {
     state: AgendaItem['state']; title?: string; owner?: string; reviewOn?: string; nextStep?: string;
     revision?: string; basisVersion?: string; scopeId?: string | null;
-  }) {
-    await callV1('PUT', '/ceo/planning/items/' + encodeURIComponent(key), input);
+  }, expectedWorkspaceId?: string) {
+    const query = expectedWorkspaceId ? '?' + new URLSearchParams({ expectedWorkspaceId }) : '';
+    await callV1('PUT', '/ceo/planning/items/' + encodeURIComponent(key) + query, input);
   },
 
-  async getPlanning(opts?: { scopeId?: string | null; refresh?: boolean }): Promise<PlanningBundle> {
+  async getPlanning(opts?: { scopeId?: string | null; refresh?: boolean; expectedWorkspaceId?: string }): Promise<PlanningBundle> {
     const q = new URLSearchParams();
+    if (opts?.expectedWorkspaceId) q.set('expectedWorkspaceId', opts.expectedWorkspaceId);
     if (opts?.scopeId) q.set('scopeId', opts.scopeId);
     if (opts?.refresh) q.set('refresh', '1');
     const qs = q.toString();

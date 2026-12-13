@@ -96,7 +96,7 @@ const INITIAL_DATA: PortalBriefingData = {
   latestRunLabel: null,
 };
 
-function mapRelation(r: ReviewRelation): RelationBrief {
+export function mapRelation(r: ReviewRelation): RelationBrief {
   const ev = normalizeEvidence(r.evidence);
   const firstEv = ev[0] ?? null;
   return {

@@ -8,7 +8,7 @@ import { registerDailyFocusReport } from './dailyFocus.js';
 import { dailyFocusReport } from '../../modules/ceo/planning/dailyFocusReport.js';
 import { query as defaultQuery } from '../../db/connection.js';
 import { authenticate } from '../../middleware/auth.js';
-import { currentWorkspaceId, NO_WORKSPACE_SENTINEL, withWorkspaceTx } from '../../kernel/workspace/index.js';
+import { checkExpectedWorkspace, currentWorkspaceId, NO_WORKSPACE_SENTINEL, withWorkspaceTx } from '../../kernel/workspace/index.js';
 import { buildViewMeta } from '../../kernel/contracts/index.js';
 import { EgressBlockedError, listEgressAudit } from '../../kernel/egress/index.js';
 import {
@@ -431,7 +431,7 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
       return readCommitmentTriage(db, { workspaceId, scopeId: q.scopeId ?? null, limit: q.limit ? Number(q.limit) : undefined });
     });
 
-    fastify.get('/ceo/planning', async (request) => {
+    fastify.get('/ceo/planning', { preHandler: checkExpectedWorkspace }, async (request) => {
       const wsId = currentWorkspaceId(request);
       const q = (request.query as Record<string, string | undefined>) ?? {};
       const bundle = await readPlan(wsId, {
@@ -545,7 +545,7 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
       }
     });
 
-    fastify.put<{ Params: { key: string } }>('/ceo/planning/items/:key', async (request, reply) => {
+    fastify.put<{ Params: { key: string } }>('/ceo/planning/items/:key', { preHandler: checkExpectedWorkspace }, async (request, reply) => {
       const ws = currentWorkspaceId(request);
       if (!ws || ws === NO_WORKSPACE_SENTINEL) return reply.code(403).send({ message: '请先选择工作区' });
       const parsed = agendaCommand.safeParse(request.body);

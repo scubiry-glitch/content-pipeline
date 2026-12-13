@@ -1,4 +1,5 @@
 import { knowledgeViewPaths } from './knowledgeSchema.js';
+import { planningReadContract, planningItemContract } from '../../modules/ceo/planning/contract.js';
 
 // api/src/routes/v1/schema.ts
 // /api/v1 稳定契约 OpenAPI 3.1 定义（ADR-006 P1.7，由快照测试锁定结构）
@@ -249,19 +250,7 @@ export const V1_OPENAPI_SPEC = {
         },
       },
     },
-    '/api/v1/ceo/planning': {
-      get: {
-        operationId: 'getCeoPlanningV1',
-        parameters: [
-          { name: 'scopeId', in: 'query', schema: { type: 'string', format: 'uuid' } },
-          { name: 'refresh', in: 'query', schema: { type: 'boolean' } },
-        ],
-        responses: {
-          200: { description: 'Daily focus (3-5 items) and weekly review draft with memberHash, dependsOnIds, and ViewMeta' },
-          401: { description: 'Unauthorized', schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
-        },
-      },
-    },
+    '/api/v1/ceo/planning': planningReadContract,
     '/api/v1/ceo/planning/goal-board': {
       get: {
         operationId: 'getCeoPlanningGoalBoardV1',
@@ -364,21 +353,7 @@ export const V1_OPENAPI_SPEC = {
         responses: { 200: { description: 'Overdue and no-due commitment queues with counts' }, 403: { description: 'Workspace required' } },
       },
     },
-    '/api/v1/ceo/planning/items/{key}': {
-      put: {
-        operationId: 'saveCeoPlanningItem',
-        parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }],
-        requestBody: { required: true, content: { 'application/json': { schema: {
-          type: 'object', required: ['state'], properties: {
-            state: { type: 'string', enum: ['planned', 'delegated', 'done'] }, title: { type: 'string' },
-            owner: { type: 'string' }, reviewOn: { type: 'string', format: 'date' }, nextStep: { type: 'string' },
-            revision: { type: 'string', format: 'uuid' }, basisVersion: { type: 'string' }, scopeId: { type: 'string', format: 'uuid' },
-          },
-        } } } },
-        responses: { 200: { description: 'Saved' }, 400: { description: 'Invalid planning action' },
-          403: { description: 'Workspace required' }, 404: { description: 'Item unavailable' }, 409: { description: 'Item changed' } },
-      },
-    },
+    '/api/v1/ceo/planning/items/{key}': planningItemContract,
     '/api/v1/ceo/planning/export': {
       post: {
         operationId: 'exportCeoPlanningV1',

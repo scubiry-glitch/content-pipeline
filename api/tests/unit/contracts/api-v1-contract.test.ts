@@ -294,3 +294,33 @@ describe('承诺状态人工更新 · PATCH /api/v1/commitments/:id/status', () 
     expect(unauth.statusCode).toBe(401);
   });
 });
+
+describe('工作台按打开页面时的工作区核对规划会话', () => {
+  it.each(['GET', 'PUT'] as const)('%s 会话已切区时拒绝访问规划，不读写数据库', async method => {
+    const query = vi.fn(async () => ({ rows: [] }));
+    const app = await buildTestApp(query);
+    try {
+      const path = '/api/v1/ceo/planning' + (method === 'PUT' ? '/items/manual%3A' + SCOPE : '');
+      const response = await app.inject({
+        method, url: path + '?expectedWorkspaceId=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        headers: { authorization: 'Bearer valid-bearer-session' },
+        ...(method === 'PUT' ? { payload: { state: 'planned', title: '本周的事' } } : {}),
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.json().message).toContain('工作区已切换');
+      expect(query).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+  it('未切换工作区或未传校验参数时，保留原有的表单校验', async () => {
+    const app = await buildTestApp(vi.fn());
+    try {
+      for (const suffix of ['', '?expectedWorkspaceId=' + WS]) {
+        const res = await app.inject({
+          method: 'PUT', url: '/api/v1/ceo/planning/items/manual%3A' + SCOPE + suffix,
+          headers: { authorization: 'Bearer valid-bearer-session' }, payload: { state: 'unknown' },
+        });
+        expect(res.statusCode).toBe(400);
+      }
+    } finally { await app.close(); }
+  });
+});

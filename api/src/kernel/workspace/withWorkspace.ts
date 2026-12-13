@@ -24,6 +24,14 @@ export function currentWorkspaceId(request: FastifyRequest): string | null {
   return auth.workspace?.id ?? NO_WORKSPACE_SENTINEL;
 }
 
+/** 在 authenticate 后执行。预期工作区仅用于识别旧标签页，不能用来指定实际查询范围。 */
+export async function checkExpectedWorkspace(request: FastifyRequest, reply: FastifyReply) {
+  const { expectedWorkspaceId } = request.query as { expectedWorkspaceId?: string };
+  if (expectedWorkspaceId !== undefined && expectedWorkspaceId !== currentWorkspaceId(request)) {
+    return reply.code(409).send({ message: '工作区已切换，请刷新页面后重试' });
+  }
+}
+
 /** 强制取 workspace id；没有就 reply 403 并返回 null。 */
 export function requireWorkspaceId(
   request: FastifyRequest,

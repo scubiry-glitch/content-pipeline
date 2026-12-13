@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { SettingsProvider } from './contexts/SettingsContext';
 import { AuthProvider } from './contexts/AuthContext';
@@ -13,11 +13,14 @@ import { ceoRoutes } from './apps/ceo/routes';
 import { legacyRoutes } from './legacyRoutes';
 import './App.css';
 
+const IntegratedHome = lazy(() => import('./pages/portal/integrated/IntegratedHome'));
+
 export const appRoutes = (
   <>
     <Route path="/login" element={<Login />} />
     {publicMeetingRoutes}
     <Route element={<RequireAuth />}>
+      <Route path="/home-preview" element={<IntegratedHome />} />
       {meetingRoutes}
       {knowledgeRoutes}
       {ceoRoutes}

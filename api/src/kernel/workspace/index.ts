@@ -2,6 +2,7 @@
 export {
   NO_WORKSPACE_SENTINEL,
   currentWorkspaceId,
+  checkExpectedWorkspace,
   requireWorkspaceId,
   resolveWriteWorkspaceId,
   assertRowInWorkspace,
