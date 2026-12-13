@@ -79,6 +79,12 @@ describe('meetingParticipantIdentity', () => {
       return { calls, result, sqls: calls.map((c) => c.sql) };
     }
 
+    it('绑定查询从人物子查询取出单位和职务', async () => {
+      const { sqls } = await confirm('胡总');
+      const fields = sqls[0].match(/JOIN LATERAL\s*\(\s*SELECT\s+([^()]+?)\s+FROM mn_people/i)?.[1];
+      expect(fields?.split(/\s*,\s*/)).toEqual(expect.arrayContaining(['org', 'role']));
+    });
+
     it('确认的是称呼 → 把称呼、单位、职务、会议写到人物档案', async () => {
       const { sqls, calls, result } = await confirm('胡总');
       expect(result.target.canonicalName).toBe('胡胜');

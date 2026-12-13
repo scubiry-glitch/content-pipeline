@@ -319,7 +319,7 @@ async function confirmInWorkspace(deps: ParticipantDeps, meetingId: string, part
        FROM mn_meeting_participants mp
        JOIN assets a ON a.id = mp.meeting_id AND ($4::uuid IS NULL OR a.workspace_id = $4::uuid)
        CROSS JOIN LATERAL (
-         SELECT id, canonical_name, workspace_id, metadata
+         SELECT id, canonical_name, workspace_id, metadata, org, role
            FROM mn_people WHERE id = $2::uuid
        ) p
       WHERE mp.id = $1::uuid AND mp.meeting_id = $3 FOR UPDATE OF a, mp`,
