@@ -38,6 +38,7 @@ export interface Input {
   cardVersion?: number;
   localEvidenceIds?: string[];
   concerns?: Concern[];
+  concernActions?: Record<string,{action:'watch'|'study'|'dismiss'; at:string}>;
   publicBenchmark?: boolean;
   priorFacts?: string[];
   internalIndex?: IndexTerm[];
@@ -239,7 +240,7 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
       publisher: row.publisher,
     });
   const h = await db.query(
-    `SELECT DISTINCT ON(business_key) result,issue_date::text AS day FROM research_runs
+    `SELECT DISTINCT ON(business_key) result,decisions,issue_date::text AS day FROM research_runs
     WHERE workspace_id=$1 AND product=$2 AND kind='topics' AND state='ready'
     AND (issue_date<$3 OR (issue_date=$3 AND updated_at<=$4)) AND issue_date>=$3::date-30
     ORDER BY business_key,version DESC`,
@@ -281,7 +282,20 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
     string,
     { title: string; reason: string; date: string; mechanism?: string }
   >();
+  const concernActions: NonNullable<Input['concernActions']> = {};
   if (r.kind === 'topics') {
+    for (const row of h.rows) {
+      for (const t of row.result.topics ?? []) {
+        const d = (row.decisions ?? []).filter((v:any) => v.stage==='topic' && v.key===t.key && v.at<=r.input.cutoff).at(-1);
+        if (!d) continue;
+        const k = t.concern?.key;
+        if (k && (!concernActions[k] || concernActions[k].at < d.at))
+          concernActions[k] = {action:d.action,at:d.at};
+        if (t.key.startsWith('internal-')) continue;
+        const reason = d.action==='dismiss' ? '暂不关注' : d.action==='study' ? '已立项' : '持续观察';
+        dismissed.set(JSON.stringify([row.day,t.key]),{title:t.title,mechanism:t.mechanism,reason,date:row.day});
+      }
+    }
     for (const row of [...archives.rows, ...h.rows]) {
       for (const item of row.archive?.rejected ?? row.result?.rejected ?? []) {
         const title = item?.title ?? item?.signal;
@@ -327,7 +341,7 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
     ...r.input,
     evidence: [...entries.values()].filter(e=>!r.input.publicBenchmark ||
       (e.sourceId && e.confidentiality==='public' && r.input.config.channels.includes(e.channel))),
-    ...(concerns ? { concerns } : {}),
+    ...(concerns ? { concerns, concernActions } : {}),
     // gaps 只反映本次采集周期：旧失败文本不保留（否则重试成功后仍会误导合成）。
     gaps: [...new Set(gaps)],
     history: r.input.publicBenchmark ? [] : history,

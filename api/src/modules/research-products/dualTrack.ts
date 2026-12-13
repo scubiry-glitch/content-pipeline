@@ -45,9 +45,16 @@ export function mergeConcerns(r: Run, out: Record<string,any>) {
   const evidence = new Map((r.input.evidence ?? []).map(e=>[e.id,e]));
   let seats = 0;
   let merged = 0;
-  for (const c of r.input.concerns ?? []) {
+  const actions = r.input.concernActions ?? {};
+  const order = (c:Concern)=>c.priority+(actions[c.key]?.action==='watch'?3:0);
+  for (const c of [...(r.input.concerns ?? [])].sort((a,b)=>order(b)-order(a))) {
     if (!c.sources.length || c.sources.some(s => s.workspace !== r.workspace_id)) continue;
     const skip = (reason:string) => out.rejected.push({ title:c.key,reason });
+    const lastAction = actions[c.key];
+    if (lastAction && !c.sources.some(s=>Date.parse(s.occurred)>Date.parse(lastAction.at))) {
+      skip('处置后未出现新材料');
+      continue;
+    }
     const previous = r.input.history?.filter(h=>h.key===c.key).map(h=>h.date).sort().at(-1);
     if (previous && !c.sources.some(s => Date.parse(s.occurred) >
         Date.parse(cutoffInstant(previous,r.input.config.cutoff,r.input.config.timezone)))) {

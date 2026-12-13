@@ -99,3 +99,44 @@ describe('issueCard 结构化卡片', () => {
     expect(JSON.stringify(card.card.elements)).toContain('蓝军评审 1 轮');
   });
 });
+
+it('三加二整卡、共振和授权入口，不在卡片泄露会议原文', () => {
+  const concern = {kind:'内部热点',question:'私密内容',reference:'对标留存',resonance:false};
+  const topics = ['当期高热','加速趋势','前瞻','内部热点','内部矛盾'].map((tier,i)=>({
+    tier,title:i<3?'外部观察'+i:'私密内容',mechanism:i<3?'行业变化':'私密内容',
+    concern:i===0?{...concern,resonance:true}:i>=3?{...concern,kind:tier}:undefined,
+  }));
+  const run = runOf('topics',{topics});
+  run.id='12345678-1234-4000-8000-123456789012';
+  const value=JSON.stringify(issueCard(run,'工作区','https://app.example.org'));
+  expect(value).toContain('入选 5 题');
+  expect(value).toContain('内外共振');
+  expect(value).toContain('内部矛盾');
+  expect(value).toContain('对标留存');
+  expect(value).not.toContain('私密内容');
+  expect(value).toContain('/kb/research-products?run='+run.id);
+});
+
+it('含内部关切时拒绝无确认、非审批角色；模拟发送后重复请求复用回执',async()=>{
+  const { deliver } = await import('../../src/modules/research-products/delivery.js');
+  const run=runOf('topics',{topics:[{concern:{kind:'内部热点',reference:'公开对标'}}]});
+  Object.assign(run,{id:'test',state:'ready'});
+  Object.assign(run.input,{config:{enabled:true,approverRoles:['owner'],delivery:{mode:'live',chat:'oc_test',account:'test'}}});
+  let sent=false,files=0,cards=0;
+  const tx=async (_ws:string,fn:any)=>fn({query:async(sql:string)=>{
+    const rows=sql.includes('row_security_active')?[{isolated:true}]:
+      sql.includes('SELECT *,')?[run]:sql.includes('SELECT config,revision')?[{config:run.input.config}]:
+      sql.includes('SELECT state,message_id') && sent?[{state:'delivered',message_id:'fake'}]:
+      sql.includes('SELECT name,content')?[{name:'report.pdf',content:Buffer.from('test'),digest:'d'}]:
+      sql.includes('RETURNING id')?[{id:'receipt'}]:[];
+    if(sql.includes("SET state='delivered'"))sent=true;
+    return {rows,rowCount:rows.length};
+  }});
+  const send=(role:string,confirmed:boolean)=>deliver(tx,'ws','test',{id:'user',role,confirmed},
+    async()=>{files++;return 'fake'},async()=>{cards++;return 'fake-card'});
+  await expect(send('owner',false)).rejects.toThrow('人工确认');
+  await expect(send('member',true)).rejects.toThrow('无投递权限');
+  expect(await send('owner',true)).toMatchObject({state:'delivered',cardMessageId:'fake-card'});
+  await send('owner',true);
+  expect([files,cards]).toEqual([1,1]);
+});

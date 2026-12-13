@@ -133,7 +133,7 @@ function formatCardDay(v: unknown): string {
   return String(v ?? '').slice(0, 10);
 }
 
-export function issueCard(run: Run, workspaceName?: string | null): Record<string, unknown> {
+export function issueCard(run: Run, workspaceName?: string | null, appUrl?: string): Record<string, unknown> {
   const result = run.result ?? {};
   const elements: Array<Record<string, unknown>> = [];
   let note = '';
@@ -178,7 +178,7 @@ export function issueCard(run: Run, workspaceName?: string | null): Record<strin
   } else if (run.kind === 'topics') {
     template = 'violet';
     icon = '🧭';
-    const topics = (result.topics ?? []).slice(0, 3);
+    const topics = (result.topics ?? []).slice(0, 5);
     // 空期也要有内容：观察池前列条目 + 简短理由，替代之前只有一句「另有 N 项候选继续观察」的空洞卡片。
     if (!topics.length && result.rejected?.length) {
       elements.push({
@@ -197,8 +197,14 @@ export function issueCard(run: Run, workspaceName?: string | null): Record<strin
         },
       });
     }
-    topics.forEach((t: { tier: string; title: string; mechanism: string; responsible?: string; action?: string }, idx: number) => {
+    topics.forEach((t: import('./contracts.js').Topic, idx: number) => {
       if (idx) elements.push({ tag: 'hr' });
+      if (t.concern && !t.concern.resonance) {
+        elements.push({ tag:'div',text:{tag:'plain_text',content:
+          '内部关切 · '+t.concern.kind+'\n'+t.concern.reference+'\n出处与分歧请在工作区查看'} });
+        return;
+      }
+      if (t.concern?.resonance) elements.push({tag:'div',text:{tag:'plain_text',content:'内外共振 · '+t.concern.reference}});
       elements.push({
         tag: 'div',
         text: {
@@ -232,7 +238,7 @@ export function issueCard(run: Run, workspaceName?: string | null): Record<strin
   if (!elements.length) elements.push({ tag: 'div', text: { tag: 'lark_md', content: '本期正文为空，请查看 PDF 归档。' } });
   elements.push({ tag: 'hr' });
   elements.push({ tag: 'note', elements: [{ tag: 'plain_text', content: note + ' · 密级：内部' }] });
-  const base = (process.env.APP_PUBLIC_BASE_URL ?? process.env.APP_BASE_URL ?? '').replace(/\/$/, '');
+  const base = (appUrl ?? process.env.APP_PUBLIC_BASE_URL ?? process.env.APP_BASE_URL ?? '').replace(/\/$/, '');
   if (base)
     elements.push({
       tag: 'action',
@@ -241,16 +247,16 @@ export function issueCard(run: Run, workspaceName?: string | null): Record<strin
           tag: 'button',
           text: { tag: 'plain_text', content: '打开研究产品 →' },
           type: 'primary',
-          url: base + '/kb/research-products',
+          url: base + '/kb/research-products' + (run.id ? '?run='+encodeURIComponent(run.id) : ''),
         },
       ],
     });
   // 标题 = 账号名 + 日期 + 本期内容摘要；workspaceName 查询失败时由调用方兜底传账号名，绝不显示 UUID。
   let headline = '';
   if (run.kind === 'topics') {
-    const picked = (result.topics ?? []) as Array<{ title: string }>;
+    const picked = (result.topics ?? []) as import('./contracts.js').Topic[];
     headline = picked.length
-      ? '入选 ' + picked.length + ' 题：' + picked.slice(0, 2).map((t) => clip(t.title, 16)).join('／')
+      ? '入选 ' + picked.length + ' 题：' + picked.slice(0, 2).map((t) => clip(t.concern && !t.concern.resonance ? t.concern.kind : t.title, 16)).join('／')
       : (result.rejected as unknown[] | undefined)?.length
         ? '空窗 · 观察 ' + result.rejected.length + ' 项'
         : '空窗';

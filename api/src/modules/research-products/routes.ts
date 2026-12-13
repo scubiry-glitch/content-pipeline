@@ -1,3 +1,4 @@
+import { recordFeedback } from './feedback.js';
 import { scheduleStatus } from './schedule.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z, ZodError } from 'zod';
@@ -149,10 +150,19 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
       return { ...detail, artifacts: artifacts.rows, receipts: receipts.rows, attemptHistory: attempts.rows };
     });
   });
+  app.post('/runs/:id/feedback', async req => {
+    const { ws,actor } = session(req);
+    const { key,action } = z.object({key:z.string().min(1).max(4000), action:z.enum(['watch','dismiss'])}).parse(req.body);
+    return tx(ws, db=>recordFeedback(db,ws,pid(req),key,action,actor.id));
+  });
   app.post('/runs/:id/select', async (req) => {
     const { ws,actor } = session(req);
     const { key,confirmed } = z.object({ key: z.string().min(1).max(4000), confirmed:z.boolean().default(false) }).parse(req.body);
-    return tx(ws, (db) => selectTopic(db, ws, pid(req), key, {...actor,confirmed}));
+    return tx(ws, async db => {
+      const study = await selectTopic(db, ws, pid(req), key, {...actor,confirmed});
+      await recordFeedback(db,ws,pid(req),key,'study',actor.id);
+      return study;
+    });
   });
   app.post('/runs/:id/decision', async (req) => {
     const { ws, actor } = session(req);

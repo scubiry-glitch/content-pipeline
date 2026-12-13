@@ -56,3 +56,9 @@ it('选中外部题也不能将同一报告的内部议题原文带进深挖',as
   expect(input.config.channels).toEqual([out.topics[0].concern.reference]);
   expect(input.evidence).toBeUndefined();
 });
+it('内部议题新证据早于人工处置时点时不得重开',async()=>{
+  const r=run();
+  r.input.concernActions=Object.fromEntries(concerns.map(c=>[c.key,{action:'dismiss',at:'2026-12-12T10:00:00Z'}]));
+  const result=await runTopicPipeline(r,local);
+  expect(result.topics).toHaveLength(0);
+});

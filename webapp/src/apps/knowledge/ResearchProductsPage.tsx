@@ -53,6 +53,7 @@ interface Run {
 }
 interface Detail extends Run {
   result: any;
+  decisions?: {stage:string; key:string; action:string}[];
   input: {
     config: Config;
     topic?: { title: string };
@@ -179,9 +180,18 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
       {r.result.topics?.map((t: any) => (
         <section key={t.key}>
           <h3>
-            {t.tier} · {t.title}
+            {t.concern?.resonance ? '内外共振' : t.concern ? '内部关切' : '外部观察'} · {t.tier} · {t.title}
           </h3>
           <p>{t.mechanism}</p>
+          {t.concern && <>
+            <p>内部问题 · {t.concern.question}</p>
+            <p>外部对标 · {t.concern.reference}</p>
+            <details>
+              <summary>工作区出处（{t.concern.evidenceIds.length}）</summary>
+              {r.input.evidence?.filter(e=>t.concern.evidenceIds.includes(e.id)).map(e=>
+                <blockquote key={e.id}>{e.title}<br/>{e.quote}</blockquote>)}
+            </details>
+          </>}
           <p>
             {t.responsible} · {t.action}
           </p>
@@ -198,13 +208,21 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
             disabled={r.state !== 'ready'}
             onClick={() =>
               action(async () => {
-                const task: any = await post('select', { key: t.key });
+                if (t.concern && !window.confirm('确认仅将以下通用问题用于公开检索和研究？\n'+t.concern.reference)) return;
+                const task: any = await post('select', { key: t.key, confirmed:!!t.concern });
                 select(task.id);
               })
             }
           >
-            选中深挖
+            深度研究
           </button>
+          {(['watch','dismiss'] as const).map(value=>{
+            const current=r.decisions?.filter(d=>d.stage==='topic' && d.key===t.key).at(-1)?.action;
+            return <button key={value} disabled={r.state!=='ready' || current===value} aria-pressed={current===value}
+              onClick={()=>action(()=>post('feedback',{key:t.key,action:value}))}>
+              {current===value?'✓ ':''}{value==='watch'?'持续观察':'暂不关注'}
+            </button>;
+          })}
         </section>
       ))}
       {r.result.rejected?.length > 0 && (
@@ -288,7 +306,7 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
           ))}
         </details>
       )}
-      {r.input.gaps?.map((g) => (
+      {[...(r.input.gaps ?? []),...(r.result.candidateGaps ?? [])].map((g:string) => (
         <p key={g}>待核验 · {g}</p>
       ))}
       {r.receipts.map((row) => (
@@ -325,7 +343,10 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
 function WorkspacePage({ role }: { role: string }) {
   const [products, setProducts] = useState<Product[]>([]),
     [runs, setRuns] = useState<Run[]>([]),
-    [selected, select] = useState('');
+    [selected, select] = useState(()=>{
+      const id=new URLSearchParams(window.location.search).get('run');
+      return id && /^[a-f0-9-]{36}$/i.test(id) ? id : '';
+    });
   const [detail, setDetail] = useState<Detail | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),

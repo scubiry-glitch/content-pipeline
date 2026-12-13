@@ -123,3 +123,11 @@ describe('topicsReportHtml', () => {
     expect(html).toContain('@page{size:A4');
   });
 });
+
+it('显示内部来源和对标问题，转义议题文本',()=>{
+  const t=result.topics[0];
+  const html=buildTopicsHtml(run,{...result,topics:[{...t,concern:{key:'k',kind:'内部热点',question:'关切<script>',reference:'对标留存',resonance:true,evidenceIds:t.evidenceIds}}]});
+  expect(html).toContain('内外共振');
+  expect(html).toContain('关切&lt;script&gt;');
+  expect(html).toContain('对标留存');
+});

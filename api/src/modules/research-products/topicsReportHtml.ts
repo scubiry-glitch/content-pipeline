@@ -74,8 +74,10 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
     .flatMap((t, i) => {
       const n = data.topics.length > 1 ? '题' + (i + 1) + ' · ' : '';
       return [
-        '<section class="topic"><div class="tier">' + esc(t.tier) + '</div><h2>' + n + esc(t.title) + '</h2>' +
+        '<section class="topic"><div class="tier">' + esc(t.concern?.resonance ? '内外共振 · '+t.tier : t.concern ? '内部关切 · '+t.tier : '外部观察 · '+t.tier) + '</div><h2>' + n + esc(t.title) + '</h2>' +
         '<p><b>机制</b>' + esc(t.mechanism) + '</p>' +
+        (t.concern ? '<p><b>内部问题</b>'+esc(t.concern.question)+' '+cite(t.concern.evidenceIds)+'</p>'+
+          '<p><b>外部对标</b>'+esc(t.concern.reference)+'</p>' : '') +
         (t.incremental ? '<p class="meta"><b>本期增量</b>' + esc(t.incremental) + '</p>' : '') +
         '<p class="meta"><b>对口</b>' + esc(t.responsible) + ' · <b>动作</b>' + esc(t.action) +
         (t.evidenceIds.length ? '　' + cite(t.evidenceIds) : '') + '</p></section>',
@@ -122,6 +124,8 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
       '</section>'
     : '';
 
+  const gaps = [...(r.input.gaps ?? []),...(result.candidateGaps as string[] ?? [])];
+  const gapsHtml = gaps.length ? '<section><h3>本期缺口</h3>'+gaps.map(g=>'<p>'+esc(g)+'</p>').join('')+'</section>' : '';
   const sourcesHtml = refs.size
     ? '<section><h2>证据来源</h2><ol class="sources">' +
       [...refs.entries()]
@@ -130,7 +134,7 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
           const e = evidence.get(id)!;
           return (
             '<li><b>〔' + n + '〕</b>' + esc(e.publisher ?? '') + ' · ' + esc(e.title) +
-            ' · ' + esc(String(e.observedAt).slice(0, 10)) + ' <span class="url">' + esc(e.sourceUrl ?? e.originalUrl) + '</span></li>'
+            ' · ' + esc(new Date(e.observedAt).toLocaleDateString('sv-SE',{timeZone:r.input.config.timezone})) + ' <span class="url">' + esc(e.sourceUrl ?? e.originalUrl ?? e.locator) + '</span></li>'
           );
         })
         .join('') +
@@ -187,7 +191,7 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
     'ol.sources .url{color:#7f93a3;overflow-wrap:anywhere}' +
     '</style>' +
     header +
-    '<template id="body">' + funnelHtml + topicsHtml + rejectedHtml + sourcesHtml + '</template>' +
+    '<template id="body">' + funnelHtml + topicsHtml + gapsHtml + rejectedHtml + sourcesHtml + '</template>' +
     '<div id="pages"></div><script>' +
     "function paginate(){var p=document.querySelector('#pages');p.replaceChildren();var total=0,box;function page(){var a=document.createElement('article');a.className='page';a.append(document.querySelector('#head').content.cloneNode(true));box=document.createElement('main');a.append(box);var f=document.createElement('footer');f.textContent='密级：内部 · 99wiki 参谋部 · P.'+(++total)+' · '+new Date().toLocaleDateString('zh-CN');a.append(f);p.append(a)}page();for(const src of document.querySelector('#body').content.children){const item=src.cloneNode(true);box.append(item);if(box.scrollHeight>box.clientHeight+1&&box.childElementCount>1){item.remove();page();box.append(item)}}document.documentElement.dataset.pages=String(total);document.documentElement.dataset.overflow=String([...p.querySelectorAll('main')].some(b=>b.scrollHeight>b.clientHeight+1||b.scrollWidth>b.clientWidth+1))}paginate();document.fonts.ready.then(paginate);" +
     '</script></html>'
