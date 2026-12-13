@@ -1,3 +1,4 @@
+import { citationSummary } from './citationSummary.js';
 import JSZip from 'jszip';
 import { evaluateEgressGate } from '../../kernel/egress/gate.js';
 import { fail } from './contracts.js';
@@ -235,6 +236,8 @@ export function issueCard(run: Run, workspaceName?: string | null, appUrl?: stri
     if (draft?.summary?.text) elements.push({ tag: 'div', text: { tag: 'lark_md', content: clip(draft.summary.text, 200) } });
     note = '蓝军评审 ' + (result.reviews ?? []).length + ' 轮 · 证据快照 ' + (run.input.evidence ?? []).length + ' 条';
   }
+  const summary = citationSummary(run);
+  if (summary) elements.unshift({tag:'div',text:{tag:'plain_text',content:summary}});
   if (!elements.length) elements.push({ tag: 'div', text: { tag: 'lark_md', content: '本期正文为空，请查看 PDF 归档。' } });
   elements.push({ tag: 'hr' });
   elements.push({ tag: 'note', elements: [{ tag: 'plain_text', content: note + ' · 密级：内部' }] });

@@ -53,11 +53,12 @@ interface Run {
 }
 interface Detail extends Run {
   result: any;
+  citationSummary?: string;
   decisions?: {stage:string; key:string; action:string}[];
   input: {
     config: Config;
     topic?: { title: string };
-    evidence: { id: string; title: string; origin: string; quote: string }[];
+    evidence: { id: string; title: string; origin: string; quote: string; verification?: string }[];
     gaps?: string[];
   };
   artifacts: { name: string }[];
@@ -175,6 +176,7 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
       <p>
         {states[r.state]} · v{r.version}
       </p>
+      {r.citationSummary && <p><strong>{r.citationSummary}</strong></p>}
       {r.error && <p role="alert">{r.error}</p>}
       {r.state === 'failed' && <button onClick={() => action(() => post('retry'))}>重试本期</button>}
       {r.result.topics?.map((t: any) => (
@@ -299,7 +301,7 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
           <summary>本期证据（{r.input.evidence.length}）</summary>
           {r.input.evidence.map((e) => (
             <p key={e.id}>
-              {e.title} · {e.origin}
+              {e.verification==='pending' && <strong>待核验 · </strong>}{e.title} · {e.origin}
               <br />
               {e.quote}
             </p>

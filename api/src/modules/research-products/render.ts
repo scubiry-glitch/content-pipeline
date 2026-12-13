@@ -1,3 +1,4 @@
+import { citationSummary } from './citationSummary.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -131,6 +132,8 @@ export function reportBlocks(r: Run, result: Record<string, any>, annex = false)
     title = '消费信贷 · 信用卡行业日报';
     const d = dailySchema.parse(result);
     if (d.date !== r.issue_date) throw new Error('日报内容报期不符');
+    const summary = citationSummary(r,result);
+    if (summary) blocks.push({heading:'核验状态',lines:[summary]});
     if (d.dateNote) blocks.push({ heading: '报期注记', lines: [d.dateNote] });
     if (d.keyData.length)
       blocks.push({

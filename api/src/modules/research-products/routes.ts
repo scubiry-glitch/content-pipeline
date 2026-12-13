@@ -1,3 +1,4 @@
+import { citationSummary } from './citationSummary.js';
 import { recordFeedback } from './feedback.js';
 import { scheduleStatus } from './schedule.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -147,7 +148,7 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
         [ws, id],
       );
       const { claim, lease_until, ...detail } = r as typeof r & { lease_until: unknown };
-      return { ...detail, artifacts: artifacts.rows, receipts: receipts.rows, attemptHistory: attempts.rows };
+      return { ...detail, citationSummary:citationSummary(r), artifacts: artifacts.rows, receipts: receipts.rows, attemptHistory: attempts.rows };
     });
   });
   app.post('/runs/:id/feedback', async req => {

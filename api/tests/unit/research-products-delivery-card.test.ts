@@ -140,3 +140,13 @@ it('含内部关切时拒绝无确认、非审批角色；模拟发送后重复�
   await send('owner',true);
   expect([files,cards]).toEqual([1,1]);
 });
+
+it('只统计真正引用的来源，重复 ID 去重，缺失与待核验分开',()=>{
+  const r=runOf('daily',{keyData:[{label:'值',value:'1',evidenceId:'a'}],
+    sections:[{items:[{title:'消息',fact:'文字',evidenceIds:['a','b','missing']}]}]});
+  r.input.evidence=[{id:'a',verification:'pending'},{id:'b',verification:'single'},{id:'c',verification:'pending'}] as any;
+  const text=JSON.stringify(issueCard(r));
+  expect(text).toContain('引用 3 条');
+  expect(text).toContain('待核验 1 条');
+  expect(text).toContain('缺失 1 条');
+});

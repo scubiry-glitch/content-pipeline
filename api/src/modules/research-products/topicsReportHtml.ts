@@ -1,3 +1,4 @@
+import { citationSummary } from './citationSummary.js';
 // 选题单 PDF 专用版式：中文标题、研究漏斗、门控卡与淘汰台账的 A4 排版。
 // QA 链路沿用 render.ts 的契约：data-pages、data-overflow、每页页脚 P.N、无 U+FFFD。
 import type { Run } from './store.js';
@@ -70,6 +71,7 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
       .join(' ');
 
   const funnel = data.funnel;
+  const summary = citationSummary(r,result);
   const topicsHtml = data.topics
     .flatMap((t, i) => {
       const n = data.topics.length > 1 ? '题' + (i + 1) + ' · ' : '';
@@ -110,7 +112,8 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
       '<div class="kpi"><b>' + esc(funnel.rejectedCount) + '</b><small>淘汰</small></div>' +
       '<div class="kpi"><b>' + esc(funnel.maxWeighted ?? '—') + '</b><small>加权最高</small></div>' +
       '</div>' +
-      '<p class="meta">四维加权平均 ' + esc(funnel.avgWeighted ?? '—') + ' · 无内部引用选题 ' +
+      (summary ? '<p class="meta">'+esc(summary)+'</p>' : '') +
+      '<p class="meta">外部选题四维加权平均 ' + esc(funnel.avgWeighted ?? '—') + ' · 无内部引用选题 ' +
       esc(funnel.zeroInternalHits) + ' 个</p>' +
       (funnel.momentumChannels.length
         ? '<div class="chips"><b>动量渠道</b>' +
@@ -124,7 +127,7 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
   const sourcesHtml = [...refs.entries()].map(([id,n]) => {
     const e = evidence.get(id)!;
     return '<section>' + (n===1 ? '<h2>证据来源</h2>' : '') + '<ol class="sources"><li><b>〔' + n + '〕</b>' +
-      esc(e.publisher ?? '') + ' · ' + esc(e.title) + ' · ' +
+      esc(e.verification==='pending'?'待核验':e.sourceId===null?'内部记录':e.verification==='single'?'单源':'已核验') + ' · ' + esc(e.publisher ?? '') + ' · ' + esc(e.title) + ' · ' +
       esc(new Date(e.observedAt).toLocaleDateString('sv-SE',{timeZone:r.input.config.timezone})) +
       ' <span class="url">' + esc(e.sourceUrl ?? e.originalUrl ?? e.locator) + '</span></li></ol></section>';
   }).join('');
