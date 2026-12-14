@@ -25,6 +25,7 @@ const tabs = [['discuss', '研讨'], ['research', '深度研究'], ['review', '�
 export type Desk = {
   backlog: { open_questions: number; overdue_paths: number; key_assumptions: number };
   meeting: DeskItem[];
+  asks?: DeskItem[];
   daily: { date: string | null; insights: DeskItem[]; gaps: string[] } | null;
   research: { date: string | null; candidates: number | null; selected: number | null; gaps: string[]; topics: ResearchTopic[] } | null;
   review: { paths: Array<{ rejectedPath: string; check: string; due: string | null; meeting: string | null }>; assumptions: DeskItem[] };
@@ -98,13 +99,17 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 
 function DiscussPanel({ desk, debates }: { desk: Desk; debates: Discussion[] | undefined }) {
   const { roster, meeting, daily } = desk;
-  if (!meeting.length && !daily?.insights.length && !debates?.length) return <div className="expert-empty">
+  const asks = desk.asks ?? [];
+  if (!meeting.length && !asks.length && !daily?.insights.length && !debates?.length) return <div className="expert-empty">
     <p>会议里还没有待想透的问题。写下一个待决的问题，请几位顾问各自表态。</p>
     <Link to="/expert-debate">发起研讨 <ArrowRight size={15} /></Link>
   </div>;
   return <>
     {meeting.length > 0 && <Section title="来自会议" note="未决问题 · 张力 · 关键前提 · 风险">
       <div className="desk-grid">{meeting.map((m, i) => <TopicCard key={m.kind + i} item={m} origin="会议" roster={roster} />)}</div>
+    </Section>}
+    {asks.length > 0 && <Section title="来自会议追问" note="在会议里「问」过的，回答自动留存">
+      <div className="desk-grid">{asks.map((m, i) => <TopicCard key={'ask' + i} item={m} origin="会议" roster={roster} />)}</div>
     </Section>}
     {daily && daily.insights.length > 0 && <Section title="来自日报" note={daily.date ? daily.date.slice(5).replace('-', '·') + ' 期' : undefined}>
       <div className="desk-grid">

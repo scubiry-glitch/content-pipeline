@@ -17,6 +17,7 @@ import { meetingAskSettings } from '../../../config/meetingAsk.js';
 import { dispatchStreamJsonLine, sseEvent } from '../meetingChat.js';
 import { buildAskPrompt, parseRespondent, type AskFocus, type AskHistoryItem } from '../ask/askPrompt.js';
 import { listAskRespondents, loadAskMeeting, resolveAskPersona } from '../ask/askContext.js';
+import { readAnswerLine, saveAsk } from '../ask/askArchive.js';
 import { UUID_RE, type MeetingNotesRouteCtx } from './context.js';
 
 const QUESTION_CAP = 4_000;
@@ -80,8 +81,10 @@ export function registerMeetingAskRoutes(fastify: FastifyInstance, { engine }: M
     }
     running += 1;
 
+    const focus = parseFocus(body.focus);
+    const simulated = persona.kind === 'participant' || persona.kind === 'person';
     const { system, stdin } = buildAskPrompt({
-      base: ctx.base, persona, question, focus: parseFocus(body.focus), history: parseHistory(body.history),
+      base: ctx.base, persona, question, focus, history: parseHistory(body.history),
     });
 
     reply.raw.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -89,7 +92,7 @@ export function registerMeetingAskRoutes(fastify: FastifyInstance, { engine }: M
     reply.raw.setHeader('Connection', 'keep-alive');
     reply.raw.setHeader('X-Accel-Buffering', 'no');
     reply.raw.flushHeaders?.();
-    sseEvent(reply, 'meta', { phase: 'respondent', name: persona.name, kind: persona.kind, simulated: persona.kind === 'participant' || persona.kind === 'person' });
+    sseEvent(reply, 'meta', { phase: 'respondent', name: persona.name, kind: persona.kind, simulated });
 
     const dir = await mkdtemp(join(tmpdir(), 'mn-ask-'));
     try {
@@ -110,13 +113,20 @@ export function registerMeetingAskRoutes(fastify: FastifyInstance, { engine }: M
 
       const state = { earlyMetaSent: false };
       let buf = '';
+      let answer = '';
+      let failed = false;
       proc.stdout.on('data', (chunk: Buffer) => {
         buf += chunk.toString('utf8');
         let nl = buf.indexOf('\n');
         while (nl >= 0) {
           const line = buf.slice(0, nl).trim();
           buf = buf.slice(nl + 1);
-          if (line) dispatchStreamJsonLine(reply, line, state);
+          if (line) {
+            dispatchStreamJsonLine(reply, line, state);
+            const a = readAnswerLine(line);
+            answer += a.text;
+            failed ||= a.failed;
+          }
           nl = buf.indexOf('\n');
         }
       });
@@ -129,6 +139,13 @@ export function registerMeetingAskRoutes(fastify: FastifyInstance, { engine }: M
       });
       clearTimeout(timer);
       request.raw.off('close', onClientClose);
+      // 正常结束才存档：停止、超时、出错的回答不进研讨
+      if (code === 0 && !failed && answer.trim()) {
+        await saveAsk(db, {
+          workspaceId: wsId, meetingId: id, userId: request.auth?.user?.id ?? null, question, focusTitle: focus?.title ?? null,
+          respondent, name: persona.name, simulated, answer: answer.trim(),
+        }).catch((e: Error) => request.log.warn({ id, err: e.message }, 'meetingAsk archive failed'));
+      }
       if (code !== 0 && !reply.raw.destroyed) {
         const limited = /429|rate.?limit|overloaded|529/i.test(stderr);
         if (spawnError) request.log.error({ id, bin: CLAUDE_BIN, err: spawnError }, 'meetingAsk spawn failed');

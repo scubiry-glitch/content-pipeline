@@ -6,12 +6,15 @@ import { discussionProfile, matchDiscussion } from './discussionClassifier.js';
 type Db = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 export type DeskItem = {
-  kind: 'question' | 'tension' | 'assumption' | 'risk' | 'insight';
+  kind: 'question' | 'tension' | 'assumption' | 'risk' | 'insight' | 'ask';
   title: string;
   detail: string;
   meta: string;
   meeting: string | null;
   decisions?: string[];
+  /** 追问：所在会议 id 与各位回答者的回答 */
+  meetingId?: string;
+  answers?: Array<{ name: string; simulated: boolean; text: string }>;
   lead: Lead | null;
 };
 export type ResearchTopic = {
@@ -102,8 +105,12 @@ export async function readDesk(db: Db, ws: string) {
         FROM research_runs r LEFT JOIN research_products p ON p.workspace_id = r.workspace_id AND p.product = r.product
        WHERE r.workspace_id = $1 AND r.state = 'ready' AND r.kind IN ('topics','daily')
        ORDER BY r.kind, r.issue_date DESC`, [ws]],
+    [`SELECT k.meeting_id::text meeting_id, k.question, k.focus_title, k.respondent_kind, k.respondent_ref, k.respondent_name,
+             k.simulated, k.answer, a.title meeting
+        FROM mn_asks k LEFT JOIN assets a ON a.id::text = k.meeting_id::text
+       WHERE k.workspace_id = $1 ORDER BY k.created_at DESC LIMIT 30`, [ws]],
   ] as const) results.push(await db.query(sql, [...params]));
-  const [questions, tensions, assumptions, risks, counterfactuals, backlog, runs] = results;
+  const [questions, tensions, assumptions, risks, counterfactuals, backlog, runs, askRows] = results;
 
   const meeting: DeskItem[] = [
     ...questions.rows.slice(0, 3).map(q => ({
@@ -127,6 +134,24 @@ export async function readDesk(db: Db, ws: string) {
       lead: lead(clean(r.text) + ' 风险'),
     })),
   ];
+
+  // 会议「问」：同一场会的同一个问题归为一条，回答者按提问顺序排列。
+  const asked = new Map<string, typeof askRows.rows>();
+  for (const r of askRows.rows) {
+    const key = r.meeting_id + '\u0000' + str(r.question);
+    asked.set(key, [r, ...(asked.get(key) ?? [])]);
+  }
+  const asks: DeskItem[] = [...asked.values()].slice(0, 6).map(rs => {
+    const q = str(rs[0].question);
+    const expert = rs.find(r => r.respondent_kind === 'expert' && ids.includes(r.respondent_ref));
+    return {
+      kind: 'ask', title: q, meeting: rs[0].meeting ?? null, meetingId: rs[0].meeting_id,
+      detail: clip(rs[0].answer, 120),
+      meta: rs[0].focus_title ? `围绕「${clip(rs[0].focus_title, 24)}」` : '',
+      answers: rs.map(r => ({ name: str(r.respondent_name), simulated: r.simulated === true, text: clip(r.answer, 600) })),
+      lead: expert ? { id: expert.respondent_ref, reason: '回答过此问' } : lead(q),
+    };
+  });
 
   const runOf = (kind: string) => runs.rows.find(r => r.kind === kind);
   const ownerPrefer = (owner: unknown) => {
@@ -158,7 +183,7 @@ export async function readDesk(db: Db, ws: string) {
 
   return {
     backlog: backlog.rows[0] as { open_questions: number; overdue_paths: number; key_assumptions: number },
-    meeting, daily, research, roster,
+    meeting, asks, daily, research, roster,
     review: {
       paths: counterfactuals.rows.map((c): Counterfactual => ({
         rejectedPath: clean(c.rejected_path), check: clean(c.tracking_note).replace(/^检验\s*[:：]\s*/, ''), due: day(c.due), meeting: c.meeting ?? null,

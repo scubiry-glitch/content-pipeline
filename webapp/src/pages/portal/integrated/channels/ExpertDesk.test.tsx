@@ -19,6 +19,8 @@ const desk = (extra: Partial<Desk> = {}): Desk => ({
     { kind: 'tension', title: '是否接受银联的合作/围标方案', detail: '一方认为也还行，一方明确拒绝', meta: '强度 0.90', meeting: '有奖发票推进会', lead: { id: 'bank-11', reason: '命中「围标」「银联」' } },
     { kind: 'risk', title: '跨部门数据对接难', detail: '严重度 high，尚无应对', meta: '', meeting: null, lead: null },
   ],
+  asks: [{ kind: 'ask', title: '饭卡能不能做？', detail: '先算成本', meta: '', meeting: '代发汇报', meetingId: 'm1', lead: { id: 'bank-10', reason: '回答过此问' },
+    answers: [{ name: '一一', simulated: false, text: '先算成本' }, { name: '老王', simulated: true, text: '先试点' }] }],
   daily: { date: '2026-12-13', insights: [{ kind: 'insight', title: '贴息收官', detail: '贴息 12 月 31 日收官，建议集中冲刺', meta: '', meeting: null, lead: { id: 'bank-10', reason: '日报负责人' } }], gaps: ['经营数据待核验'] },
   research: { date: '2026-12-13', candidates: 22, selected: 5, gaps: ['开门红 · 深挖未完成'], topics: [
     { tier: '前瞻', title: '社保基金可投 REITs', action: '1) 评估代销承接；2) 梳理货架', mechanism: '长期资金入市', counterClaim: '增量有限', lossIfWrong: '错过窗口', responsible: '财富条线', sides: [], lead: { id: 'e13-01', reason: '命中「社保」' } },
@@ -59,6 +61,10 @@ it('研讨按来源列出会议与日报议题，每题一位主理，可带主�
   expect(text()).toContain('一一主理日报负责人');
   expect(text()).toContain('经营数据待核验');
   expect(links()).toContain('/expert-debate?topic=%E8%B4%B4%E6%81%AF%E6%94%B6%E5%AE%98&experts=bank-10');
+  expect(text()).toContain('来自会议追问');
+  expect(text()).toContain('一一主理回答过此问');
+  expect(text()).toContain('老王（模拟，非本人发言）：先试点');
+  expect(links()).toContain('/meeting/m1');
   expect(text()).toContain('专家研讨记录');
   await press('分歧');
   expect(text()).toContain('要不要先批上限');
