@@ -155,3 +155,12 @@ describe('输出安全检查不误伤常用说法', () => {
     expect(ok('号码是一三八一二三四五六七八，记得回。')).toBeNull();
   });
 });
+
+describe('整句外发后，输出里的通称不再误拦', () => {
+  it('银行、流程、方式放行；人名仍拦', () => {
+    const ok = (body: string) => parseMomentWriting(JSON.stringify({ title: '底座', body }));
+    expect(ok('房子一拆，抵押就没了着落，银行要重排风险。要动的是底下认定的方式。')).toBeTruthy();
+    expect(ok('托着我们这个流程出问题的那块底座，是哪一块？')).toBeTruthy();
+    expect(ok('王小明说，下次再来看看这根树枝。')).toBeNull();
+  });
+});
