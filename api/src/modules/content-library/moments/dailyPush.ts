@@ -46,6 +46,8 @@ export interface MomentDailyPushOptions {
   actorId?: string | null;
   appBaseUrl?: string | null;
   includeArt?: boolean;
+  manual?: boolean;
+  preferredKind?: MomentKind;
   dryRun?: boolean;
   fetchFn?: typeof fetch;
   publishToOutbox?: boolean;
@@ -356,11 +358,11 @@ export async function pushDailyMomentToFeishu(
     };
   }
 
-  // 1. 当日幂等检查：已成功送达或 10 分钟内正在发送则直接跳过
-  if (!opts.dryRun) {
+  // 1. 当日幂等检查：自动日推若当日已有成功送达或 10 分钟内正在发送则直接跳过；手动加推允许同日再推新信笺
+  if (!opts.dryRun && !opts.manual) {
     const existing = await db.query(
       `SELECT state, message_id FROM cl_moment_pushes
-        WHERE workspace_id = $1::uuid AND destination = $2 AND push_day = $3::date
+        WHERE workspace_id = $1::uuid AND destination = $2 AND push_day = $3::date AND manual IS FALSE
           AND (state = 'sent' OR (state = 'sending' AND updated_at > now() - interval '10 minutes'))
         LIMIT 1`,
       [opts.workspaceId, destination, pushDay],
@@ -418,14 +420,15 @@ export async function pushDailyMomentToFeishu(
              AND m2.quote = c.quote
         )
       ORDER BY
-        (c.quote ~ '[。！？!?”」』）)]$' AND c.quote !~ '^[的了着过地得面⾯][的]?') DESC,
+        ($3::text IS NOT NULL AND c.kind = $3) DESC,
         (c.kind IS DISTINCT FROM (SELECT kind FROM last_pushed)) DESC,
+        (c.quote ~ '[。！？!?”」』）)]$' AND c.quote !~ '^[的了着过地得面⾯][的]?') DESC,
         (c.writing_state = 'written') DESC,
         (char_length(c.quote) BETWEEN 18 AND 78) DESC,
         c.created_at DESC,
         c.id
       LIMIT 1`,
-    [opts.workspaceId, destination],
+    [opts.workspaceId, destination, opts.preferredKind ?? null],
   );
 
   const candidate = candidateRes.rows[0] as CandidateRow | undefined;
@@ -484,17 +487,24 @@ export async function pushDailyMomentToFeishu(
     };
   }
 
-  // 4. 抢占当日账本租约
-  const claim = await db.query(
-    `INSERT INTO cl_moment_pushes (workspace_id, moment_id, destination, push_day, state)
-     VALUES ($1::uuid, $2::uuid, $3, $4::date, 'sending')
-     ON CONFLICT (workspace_id, destination, push_day) DO UPDATE
-       SET moment_id = EXCLUDED.moment_id, state = 'sending', error_code = NULL, updated_at = now()
-     WHERE cl_moment_pushes.state = 'failed'
-        OR (cl_moment_pushes.state = 'sending' AND cl_moment_pushes.updated_at <= now() - interval '10 minutes')
-     RETURNING id::text AS id`,
-    [opts.workspaceId, candidate.id, destination, pushDay],
-  );
+  // 4. 抢占当日账本租约（自动日推走唯一日期槽，手动加推直接插入新记录）
+  const claim = opts.manual
+    ? await db.query(
+        `INSERT INTO cl_moment_pushes (workspace_id, moment_id, destination, push_day, manual, state)
+         VALUES ($1::uuid, $2::uuid, $3, $4::date, true, 'sending')
+         RETURNING id::text AS id`,
+        [opts.workspaceId, candidate.id, destination, pushDay],
+      )
+    : await db.query(
+        `INSERT INTO cl_moment_pushes (workspace_id, moment_id, destination, push_day, manual, state)
+         VALUES ($1::uuid, $2::uuid, $3, $4::date, false, 'sending')
+         ON CONFLICT (workspace_id, destination, push_day) WHERE manual IS FALSE DO UPDATE
+           SET moment_id = EXCLUDED.moment_id, state = 'sending', error_code = NULL, updated_at = now()
+         WHERE cl_moment_pushes.state = 'failed'
+            OR (cl_moment_pushes.state = 'sending' AND cl_moment_pushes.updated_at <= now() - interval '10 minutes')
+         RETURNING id::text AS id`,
+        [opts.workspaceId, candidate.id, destination, pushDay],
+      );
   const pushId = claim.rows[0]?.id ? String(claim.rows[0].id) : null;
   if (!pushId) {
     return {
