@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import {
   beijing,
@@ -9,6 +10,7 @@ import {
   type Worker,
 } from '../../../src/kernel/operations/dispatch.js';
 import {
+  KNOWN_WORKERS,
   canFallbackClaimQueueItem,
   fallbackOrder,
   isRetryableError,
@@ -43,6 +45,14 @@ describe('dispatch & fallback policy', () => {
     const tx = (async () => undefined) as any;
     expect(() => createDispatch({ worker: 'cloud-worker-14', query, tx, features: ['meeting'] })).not.toThrow();
     expect(() => createDispatch({ worker: 'huoshanpro', query, tx, features: ['meeting'] })).toThrow('未知执行节点');
+  });
+
+  it('KNOWN_WORKERS 与 dispatch_workers 的库约束一致（最新迁移已纳入启动清单）', () => {
+    const read = (p: string) => readFileSync(new URL('../../../src/' + p, import.meta.url), 'utf8');
+    expect(read('db/ensureKnowledgeSchema.ts')).toContain('042-dispatch-cloud-worker-14.sql');
+    const sql = read('modules/content-library/migrations/042-dispatch-cloud-worker-14.sql');
+    const allowed = [...(sql.match(/worker IN \(([^)]*)\)/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+    expect(allowed).toEqual([...KNOWN_WORKERS].sort());
   });
 
   it('keeps raw and private tasks off volcano-beijing and allows local-mac fallback', () => {
