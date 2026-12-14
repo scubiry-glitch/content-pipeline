@@ -9,7 +9,7 @@ import {
   initialProducts,
   type Evidence,
 } from '../../src/modules/research-products/contracts.js';
-import type { Run } from '../../src/modules/research-products/store.js';
+import { collectDismissedTopics, type Run } from '../../src/modules/research-products/store.js';
 
 const oldId = 'b2e2ed04-1111-4000-8000-000000000009';
 const newId = 'b2e2ed04-2222-4000-8000-000000000009';
@@ -109,3 +109,24 @@ for (const e of editions) {
     }
   });
 }
+
+describe('collectDismissedTopics', () => {
+  it('跳过同日层级名额溢出和内部记录，保留真实淘汰原因', () => {
+    const out = collectDismissedTopics([
+      {
+        day: '2026-12-10',
+        result: {
+          rejected: [
+            { title: '名额溢出新', reason: '本期该层级名额已满，留待后续观察' },
+            { title: '名额溢出旧', reason: '本期该机制或层级已入选' },
+            { title: '内部条目', reason: '内部席位已满', internal: true },
+            { title: '真实淘汰', reason: 'T3 双维信号不足，保留观察', mechanism: '同机制' },
+          ],
+        },
+      },
+    ]);
+    expect(out).toEqual([
+      { title: '真实淘汰', reason: 'T3 双维信号不足，保留观察', date: '2026-12-10', mechanism: '同机制' },
+    ]);
+  });
+});

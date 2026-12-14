@@ -9,6 +9,21 @@ function monthEndLimit(day: string, months: number) {
   return target.toISOString().slice(0, 10);
 }
 
+/** 校验引文摘录是否提及目标日期（兼容 YYYY-MM-DD、YYYY/M/D、YYYY年M月D日 与 M月D日；若带年份须一致）。 */
+function excerptMentionsDay(excerpt: string, day: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return false;
+  const [, yearStr, monthStr, dayStr] = match;
+  const m = Number(monthStr);
+  const d = Number(dayStr);
+  if (new RegExp(`(?<!\\d)${yearStr}[-/.]0?${m}[-/.]0?${d}(?!\\d)`).test(excerpt)) return true;
+  const zhRe = new RegExp(`(?:(\\d{4})\\s*年\\s*)?(?<!\\d)0?${m}\\s*月\\s*0?${d}\\s*[日号]`, 'g');
+  for (const hit of excerpt.matchAll(zhRe)) {
+    if (!hit[1] || hit[1] === yearStr) return true;
+  }
+  return false;
+}
+
 // Applied to new candidate reviews only. Archived reports keep their original contract.
 export function externalGap(r: Run, t: Topic, evidence: Evidence[]): string | undefined {
   const cited = evidence.filter(e => t.evidenceIds.includes(e.id) && e.sourceId && e.confidentiality === 'public');
@@ -48,7 +63,7 @@ export function externalGap(r: Run, t: Topic, evidence: Evidence[]): string | un
     const age = Date.parse(r.issue_date) - Date.parse(point.day);
     if (!date.safeParse(point.day).success || point.day <= previous || age < 0 || age > 30 * dayMs ||
         point.day > published || Date.parse(source.observedAt) > cutoff ||
-        (point.day !== published && !point.excerpt.includes(point.day)))
+        (point.day !== published && !excerptMentionsDay(point.excerpt, point.day)))
       return '趋势观测须按时间递增，日期须对应近 30 天内的来源日期或原文日期';
     previous = point.day;
   }

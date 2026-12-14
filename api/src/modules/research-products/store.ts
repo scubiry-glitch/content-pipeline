@@ -216,6 +216,27 @@ export async function owned(db: DB, run: Run) {
     fail(409, '本次执行租约已结束');
   return current;
 }
+export function collectDismissedTopics(
+  rows: { day: string; archive?: { rejected?: any[] }; result?: { rejected?: any[] } }[],
+  dismissed: Map<string, { title: string; reason: string; date: string; mechanism?: string }> = new Map(),
+) {
+  for (const row of rows) {
+    for (const item of row.archive?.rejected ?? row.result?.rejected ?? []) {
+      if (item?.internal) continue;
+      const rawReason = typeof item?.reason === 'string' ? item.reason.trim() : '';
+      if (rawReason.startsWith('本期该层级名额已满') || rawReason === '本期该机制或层级已入选') continue;
+      const title = item?.title ?? item?.signal;
+      if (typeof title !== 'string' || !title.trim()) continue;
+      const reason = [item.reason, item.action, item.ledger]
+        .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
+        .join(' · ');
+      const mechanism =
+        typeof item?.mechanism === 'string' && item.mechanism.trim() ? item.mechanism.trim() : undefined;
+      dismissed.set(JSON.stringify([row.day, title]), { title, reason, date: row.day, mechanism });
+    }
+  }
+  return [...dismissed.values()];
+}
 export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concern[]) {
   const ws = run.workspace_id;
   const r = await owned(db, run);
@@ -309,19 +330,7 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
         dismissed.set(JSON.stringify([row.day,t.key]),{title:t.title,mechanism:t.mechanism,reason,date:row.day});
       }
     }
-    for (const row of [...archives.rows, ...h.rows]) {
-      for (const item of row.archive?.rejected ?? row.result?.rejected ?? []) {
-        if (item?.internal) continue;
-        const title = item?.title ?? item?.signal;
-        if (typeof title !== 'string' || !title.trim()) continue;
-        const reason = [item.reason, item.action, item.ledger]
-          .filter((s): s is string => typeof s === 'string' && s.trim() !== '')
-          .join(' · ');
-        const mechanism =
-          typeof item?.mechanism === 'string' && item.mechanism.trim() ? item.mechanism.trim() : undefined;
-        dismissed.set(JSON.stringify([row.day, title]), { title, reason, date: row.day, mechanism });
-      }
-    }
+    collectDismissedTopics([...archives.rows, ...h.rows], dismissed);
   }
   const priorFacts =
     r.kind === 'study'

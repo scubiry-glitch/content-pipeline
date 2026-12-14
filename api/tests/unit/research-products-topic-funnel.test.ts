@@ -87,6 +87,17 @@ describe('momentumByChannel', () => {
     const evidence = [evidenceItem('a1', '', 0), evidenceItem('a2', '', 1)];
     expect(momentumByChannel(evidence, 'Asia/Shanghai').byChannel).toHaveLength(0);
   });
+  it('anchorDay 锚定历史报期计算近三日动量，不依赖当前系统时间', () => {
+    const evidence = [
+      { ...evidenceItem('a1', '银行监管公告', 0), observedAt: '2026-12-09T04:00:00.000Z' },
+      { ...evidenceItem('a2', '银行监管公告', 0), observedAt: '2026-12-10T04:00:00.000Z' },
+    ];
+    const m = momentumByChannel(evidence, 'Asia/Shanghai', '2026-12-11');
+    const reg = m.byChannel.find((c) => c.channel === '银行监管公告');
+    expect(reg).toBeDefined();
+    expect(reg?.days.map((d) => d.day)).toEqual(['2026-12-09', '2026-12-10', '2026-12-11']);
+    expect(reg?.days.map((d) => d.count)).toEqual([1, 1, 0]);
+  });
 });
 
 describe('选题门控卡数值硬闸', () => {
@@ -183,4 +194,24 @@ it('内部引用去重，待核验外部证据不计入 S', () => {
     { ...evidenceItem(pending, '摘要', 0), verification: 'pending' }]);
   const out = filterTopics(r, { topics: [topic({ evidenceIds: [id, id, pending] })], rejected: [] });
   expect(out.topics[0].density).toMatchObject({ N: 1, S: 0 });
+});
+
+it('同层级多题通过门控时按加权分最高者入选，名额溢出与同机制区分拒因，并按报期计算动量渠道', () => {
+  const evs = [
+    { ...evidenceItem('b2e2ed04-3333-4000-8000-000000000001', '银行监管公告', 0), observedAt: '2026-12-09T04:00:00.000Z' },
+    { ...evidenceItem('b2e2ed04-4444-4000-8000-000000000002', '银行监管公告', 0), observedAt: '2026-12-10T04:00:00.000Z' },
+  ];
+  const r = { ...makeRun({ minTopicWeight: 6, requireInternalForHot: false, minHotSources: 1 }, [], evs), issue_date: '2026-12-11' } as Run;
+  const out = filterTopics(r, {
+    topics: [
+      topic({ key: '低分趋势', title: '低分趋势题', mechanism: '低分机制', scores: { ...scores, weighted: 6.2 } }),
+      topic({ key: '高分趋势', title: '高分趋势题', mechanism: '高分机制', scores: { ...scores, weighted: 8.4 } }),
+      topic({ key: '高分趋势', title: '同机制次分题', mechanism: '高分机制', scores: { ...scores, weighted: 7.0 } }),
+    ],
+    rejected: [],
+  });
+  expect(out.topics.map((t) => t.key)).toEqual(['高分趋势']);
+  expect(out.rejected.find((x) => x.title === '低分趋势题')?.reason).toContain('名额已满');
+  expect(out.rejected.find((x) => x.title === '同机制次分题')?.reason).toContain('同机制已入选');
+  expect(out.funnel?.momentumChannels).toContain('银行监管公告');
 });

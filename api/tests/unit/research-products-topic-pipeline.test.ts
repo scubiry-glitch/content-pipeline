@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { runTopicPipeline } from '../../src/modules/research-products/topicPipeline.js';
+import { externalGap } from '../../src/modules/research-products/externalReview.js';
+import { isPrimaryHost } from '../../src/modules/research-products/publicSearch.js';
+import { initialProducts } from '../../src/modules/research-products/contracts.js';
 import type { Run } from '../../src/modules/research-products/store.js';
 
 const iso = (d: number) => new Date(Date.UTC(2026, 11, d, 2)).toISOString();
@@ -249,4 +252,186 @@ it('前瞻需要未来 3–12 个月的信号、反证和不晚于预测期的�
 });
 it('热点缺少本期增量解释时留空',async()=>{
   expect((await assess('当期高热',{incremental:' '})).topics).toHaveLength(0);
+});
+
+it('isPrimaryHost 放行权威财经域名并拒绝股吧等 UGC 子域', () => {
+  const domains = initialProducts('99wiki').learning!.primaryDomains;
+  expect(isPrimaryHost('financialnews.com.cn', domains)).toBe(true);
+  expect(isPrimaryHost('www.cls.cn', domains)).toBe(true);
+  expect(isPrimaryHost('www.cnfin.com', domains)).toBe(true);
+  expect(isPrimaryHost('www.bbtnews.com.cn', domains)).toBe(true);
+  expect(isPrimaryHost('finance.eastmoney.com', domains)).toBe(true);
+  expect(isPrimaryHost('guba.eastmoney.com', domains)).toBe(false);
+  expect(isPrimaryHost('gubatr.eastmoney.com', domains)).toBe(false);
+  expect(isPrimaryHost('caifuhao.eastmoney.com', domains)).toBe(false);
+  expect(isPrimaryHost('news.qq.com', domains)).toBe(false);
+});
+
+it('externalGap 识别中文日期原文，拒绝年份不符的日期', () => {
+  const baseRun = {
+    ...run(),
+    issue_date: '2026-12-11',
+    input: { ...run().input, cutoff: '2026-12-10T23:00:00.000Z' },
+  } as unknown as Run;
+  const e1 = { ...ev(U(1), '前期报道', '2026-12-09T16:00:00.000Z'), quote: '截至11月25日，R2理财破净率升至12%' };
+  const e2 = { ...ev(U(2), '当期报道', '2026-12-09T16:00:00.000Z'), quote: '截至12月10日，R2理财破净率升至17.4%' };
+  const tOk = {
+    ...topic('理财破净', 'R2理财破净率走高', [U(1), U(2)]),
+    tier: '加速趋势' as const,
+    trend: {
+      metric: '破净率',
+      points: [
+        { day: '2026-11-25', excerpt: '截至11月25日，R2理财破净率升至12%', evidenceId: U(1) },
+        { day: '2026-12-10', excerpt: '截至12月10日，R2理财破净率升至17.4%', evidenceId: U(2) },
+      ],
+    },
+  };
+  expect(externalGap(baseRun, tOk as any, [e1, e2])).toBeUndefined();
+
+  const eFullYear = { ...e1, quote: '截至2026年11月25日，R2理财破净率升至12%' };
+  const tFullYear = {
+    ...tOk,
+    trend: {
+      metric: '破净率',
+      points: [
+        { day: '2026-11-25', excerpt: '截至2026年11月25日，R2理财破净率升至12%', evidenceId: U(1) },
+        { day: '2026-12-10', excerpt: '截至12月10日，R2理财破净率升至17.4%', evidenceId: U(2) },
+      ],
+    },
+  };
+  expect(externalGap(baseRun, tFullYear as any, [eFullYear, e2])).toBeUndefined();
+
+  const eWrongYear = { ...e1, quote: '截至2025年11月25日，R2理财破净率升至12%' };
+  const tWrongYear = {
+    ...tOk,
+    trend: {
+      metric: '破净率',
+      points: [
+        { day: '2026-11-25', excerpt: '截至2025年11月25日，R2理财破净率升至12%', evidenceId: U(1) },
+        { day: '2026-12-10', excerpt: '截至12月10日，R2理财破净率升至17.4%', evidenceId: U(2) },
+      ],
+    },
+  };
+  expect(externalGap(baseRun, tWrongYear as any, [eWrongYear, e2])).toContain('趋势观测须按时间递增');
+});
+
+it('draft 禁提内部议题且透传 publishedDay 不污染原证据，review 明确 N=0 为正常', async () => {
+  const e1 = { ...ev(U(1), '多家银行上调代销公募风险评级', '2026-12-10T16:00:00.000Z'), channel: '银行代销公募基金 风险评级' };
+  const e2 = { ...ev(U(2), '多家银行持续跟进上调代销评级', '2026-12-09T16:00:00.000Z'), channel: '银行代销公募基金 风险评级' };
+  const r = run({
+    cutoff: '2026-12-10T23:00:00.000Z',
+    evidence: [e1, e2],
+  });
+  r.issue_date = '2026-12-11';
+  const calls: { instr: string; data: any }[] = [];
+  const localModel = vi.fn(async (_t: string, instr: string, data: any) => {
+    calls.push({ instr, data });
+    if (!data.candidate) {
+      return {
+        candidates: [
+          { key: 'internal-1234', title: '团队分工内部议题', tier: '当期高热', mechanism: '内部分工', keywords: ['分工'], preliminaryIds: [U(1)] },
+          { key: '代销公募评级', title: '多家银行上调代销公募评级', tier: '当期高热', mechanism: '代销公募评级', keywords: ['代销公募'], preliminaryIds: [U(1), U(2)] },
+        ],
+      };
+    }
+    return { topic: topic('代销公募评级', '多家银行上调代销公募评级', [U(1), U(2)]) };
+  });
+  const gather = vi.fn(async () => []);
+  const out = await runTopicPipeline(r, { model: localModel, ws: 'ws1', tx, gather });
+  expect(out.topics).toHaveLength(1);
+  expect(gather).toHaveBeenCalledTimes(1);
+  expect(calls).toHaveLength(2);
+  expect(calls[0].instr).toContain('内部');
+  expect(calls[0].data.evidence[0].publishedDay).toBe('2026-12-11');
+  expect(calls[0].data.evidence[1].publishedDay).toBe('2026-12-10');
+  expect((r.input.evidence![0] as any).publishedDay).toBeUndefined();
+  expect(calls[1].instr).toContain('N=0');
+  expect(calls[1].data.evidence[0].publishedDay).toBe('2026-12-11');
+  expect(calls[1].data.momentum.byChannel.some((m: any) => m.channel === '银行代销公募基金 风险评级')).toBe(true);
+});
+
+it('deepen 趋势候选传 month，单条保存异常跳过并保留已入库证据且不报深挖未完成，409 仍上抛', async () => {
+  const e1 = { ...ev(U(1), '前期基线', '2026-12-01T04:00:00.000Z'), quote: '2026-12-01 指标10%' };
+  const r = run({ evidence: [e1] });
+  const localModel = vi.fn(async (_t: string, _i: string, data: any) => {
+    if (!data.candidate) {
+      return {
+        candidates: [
+          { key: '指标趋势', title: '行业指标持续上升趋势', tier: '加速趋势', mechanism: '指标上升', keywords: ['指标'], preliminaryIds: [U(1)] },
+        ],
+      };
+    }
+    const freshId = U(9);
+    const freshHit = data.evidence.find((e: any) => e.id === freshId);
+    return {
+      topic: {
+        ...topic('指标趋势', '行业指标持续上升趋势', freshHit ? [U(1), freshId] : [U(1)]),
+        tier: '加速趋势',
+        trend: {
+          metric: '指标',
+          points: [
+            { day: '2026-12-01', excerpt: '2026-12-01 指标10%', evidenceId: U(1) },
+            { day: '2026-12-09', excerpt: '2026-12-09 指标20%', evidenceId: freshHit ? freshId : U(1) },
+          ],
+        },
+      },
+    };
+  });
+  const gather = vi.fn(async () => [
+    { title: '合规命中', url: 'https://www.cs.com.cn/good.html', snippet: 's', content: '2026-12-09 指标20%', source: '中证网', publishedAt: iso(9) },
+    { title: '坏条目', url: 'https://bad.example/fail', snippet: 's', content: 'bad', source: 'bad', publishedAt: iso(9) },
+  ]);
+  const txPartialFail = async (_ws: string, fn: (db: any) => Promise<unknown>) =>
+    fn({
+      query: vi.fn(async (_sql: string, params: unknown[]) => {
+        if (JSON.stringify(params).includes('bad.example')) throw new Error('单条入库失败');
+        return { rows: [{ id: U(9), sourceId: 'sv-saved-1', digest: 'dg-1' }], rowCount: 1 };
+      }),
+    } as never);
+  const out = await runTopicPipeline(r, { model: localModel, ws: 'ws1', tx: txPartialFail, gather });
+  expect(gather).toHaveBeenCalledWith(expect.any(String), { dateRange: 'month' });
+  expect(out.candidateGaps.join('')).not.toContain('深挖检索未完成');
+  expect(out.topics).toHaveLength(1);
+
+  const tx409 = async (_ws: string, fn: (db: any) => Promise<unknown>) =>
+    fn({
+      query: vi.fn(async () => {
+        throw Object.assign(new Error('租约已失效'), { statusCode: 409 });
+      }),
+    } as never);
+  await expect(runTopicPipeline(run({ evidence: [e1] }), { model: localModel, ws: 'ws1', tx: tx409, gather })).rejects.toThrow('租约已失效');
+});
+
+it('externalGap 初审不合规则触发一次修复，修复合规后入选', async () => {
+  const e2 = ev(U(2), '社保基金养老金融新政', '2026-12-09T16:00:00.000Z');
+  const r = run({ evidence: [e2] });
+  const localModel = vi.fn(async (_t: string, _i: string, data: any) => {
+    if (!data.candidate) {
+      return {
+        candidates: [
+          { key: '养老金融前瞻', title: '个人养老金长期配置转型', tier: '前瞻', mechanism: '养老配置', keywords: ['养老金'], preliminaryIds: [U(2)] },
+        ],
+      };
+    }
+    if (data.validationGap) {
+      return {
+        topic: {
+          ...topic('养老金融前瞻', '个人养老金长期配置转型', [U(2)]),
+          tier: '前瞻',
+          forecast: { months: 3, signal: '试点扩大', disproof: '试点停止', reviewOn: '2027-03-10' },
+        },
+      };
+    }
+    return {
+      topic: {
+        ...topic('养老金融前瞻', '个人养老金长期配置转型', [U(2)]),
+        tier: '前瞻',
+        forecast: { months: 3, signal: '试点扩大', disproof: '试点停止', reviewOn: '2027-03-31' },
+      },
+    };
+  });
+  const out = await runTopicPipeline(r, { model: localModel, ws: 'ws1', tx, gather: async () => [] });
+  expect(localModel).toHaveBeenCalledTimes(3);
+  expect(out.topics).toHaveLength(1);
+  expect(out.topics[0].forecast.reviewOn).toBe('2027-03-10');
 });

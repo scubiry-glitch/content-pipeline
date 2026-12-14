@@ -73,7 +73,7 @@ const studyFormat =
 function context(r: Run) {
   const ev = r.input.evidence ?? [];
   const momentum =
-    r.kind === 'topics' ? momentumByChannel(ev, r.input.config.timezone) : { byChannel: [], windowDays: 0 };
+    r.kind === 'topics' ? momentumByChannel(ev, r.input.config.timezone, r.issue_date) : { byChannel: [], windowDays: 0 };
   return {
     date: r.issue_date,
     scope: r.input.config.scope,
@@ -105,8 +105,8 @@ function norm(s: string) {
     .toLowerCase()
     .replace(/[\s\p{P}]/gu, '');
 }
-/** 近三日各渠道逐日命中数（本地时区），供 compose 读动量：两日连发的权威报道应得高分。 */
-export function momentumByChannel(evidence: Evidence[], timezone: string) {
+/** 近三日各渠道逐日命中数（本地时区，锚定报期或当前日期），供 compose 读动量：两日连发的权威报道应得高分。 */
+export function momentumByChannel(evidence: Evidence[], timezone: string, anchorDay?: string) {
   const days = 3;
   const counts = new Map<string, Map<string, number>>();
   for (const e of evidence) {
@@ -118,7 +118,10 @@ export function momentumByChannel(evidence: Evidence[], timezone: string) {
     const m = counts.get(e.channel)!;
     m.set(day, (m.get(day) ?? 0) + 1);
   }
-  const today = wallClock(new Date().toISOString(), timezone)!.slice(0, 10);
+  const today =
+    anchorDay && /^\d{4}-\d{2}-\d{2}$/.test(anchorDay)
+      ? anchorDay
+      : wallClock(new Date().toISOString(), timezone)!.slice(0, 10);
   const byChannel: { channel: string; days: { day: string; count: number }[]; streak: number }[] = [];
   for (const [channel, m] of counts) {
     const series = Array.from({ length: days }, (_, i) => {
@@ -159,7 +162,7 @@ export function filterTopics(r: Run, raw: unknown) {
   const mechanismCount = (mechanism: string) =>
     (r.input.history ?? []).filter((h) => norm(h.mechanism) === norm(mechanism) || norm(h.key) === norm(mechanism))
       .length;
-  const topics = parsed.topics.filter((t) => {
+  const eligible = parsed.topics.filter((t) => {
     assertCitations(t.evidenceIds, evidence);
     if (!t.scores || !t.density) {
       rejected.push({ title: t.title, mechanism: t.mechanism, reason: '缺少四维评分或密度计数，无法过门控' });
@@ -247,17 +250,27 @@ export function filterTopics(r: Run, raw: unknown) {
           ? '近30天机制重复，缺少增量'
           : t.tier === '当期高热' && minWeight > 0 && t.scores.weighted < minWeight
             ? '四维加权 ' + t.scores.weighted + ' 低于门限 ' + minWeight + '，降级观察'
-            : seen.has(norm(t.key)) || tiers.has(t.tier)
-              ? '本期该机制或层级已入选'
-              : null;
+            : null;
     if (reason) {
       rejected.push({ title: t.title, reason });
       return false;
     }
-    seen.add(norm(t.key));
-    tiers.add(t.tier);
     return true;
   });
+  const topics: typeof eligible = [];
+  for (const t of [...eligible].sort((a, b) => (b.scores?.weighted ?? 0) - (a.scores?.weighted ?? 0))) {
+    if (seen.has(norm(t.key))) {
+      rejected.push({ title: t.title, reason: '本期同机制已入选' });
+      continue;
+    }
+    if (tiers.has(t.tier)) {
+      rejected.push({ title: t.title, reason: '本期该层级名额已满，留待后续观察' });
+      continue;
+    }
+    seen.add(norm(t.key));
+    tiers.add(t.tier);
+    topics.push(t);
+  }
   const byTopic = Object.fromEntries(
     topics.map((t) => {
       const used = evidence.filter((e) => t.evidenceIds.includes(e.id));
@@ -292,7 +305,7 @@ export function filterTopics(r: Run, raw: unknown) {
         ? Math.round((weights.reduce((a, b) => a + b, 0) / weights.length) * 10) / 10
         : null,
       zeroInternalHits: topics.filter((t) => (t.density?.N ?? 0) === 0).length,
-      momentumChannels: momentumByChannel(evidence, r.input.config.timezone).byChannel.map(
+      momentumChannels: momentumByChannel(evidence, r.input.config.timezone, r.issue_date).byChannel.map(
         (m) => m.channel,
       ),
     },

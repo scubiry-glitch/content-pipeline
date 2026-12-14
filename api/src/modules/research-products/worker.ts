@@ -17,7 +17,7 @@ import { compose, generate, type ResearchModel } from './composition.js';
 import { render } from './render.js';
 import { fail, cutoffInstant } from './contracts.js';
 import { readWorkspaceSources } from '../../agents/workspaceResearchSources.js';
-import { searchChannel, verifiedResearchSearch } from './publicSearch.js';
+import { isPrimaryHost, searchChannel, verifiedResearchSearch } from './publicSearch.js';
 import { auditTopics } from './internalIndex.js';
 import { runTopicPipeline } from './topicPipeline.js';
 
@@ -85,40 +85,45 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
     try {
       let found = 0;
       for (const hit of hits) {
-        const at = hit.publishedAt ? new Date(hit.publishedAt) : null;
-        if (!at || !Number.isFinite(at.getTime()) || at.getTime() > Date.parse(r.input.cutoff)) continue;
-        const content = hit.content || hit.snippet;
-        if (!content || !/^https?:\/\//.test(hit.url)) continue;
-        const host = new URL(hit.url).hostname;
-        const direct =
-          hit.content && r.input.config.primaryDomains.some((d) => host === d || host.endsWith('.' + d));
-        await tx(ws, async (db) => {
-          await owned(db, r);
-          await saveEvidence(db, ws, {
-            publication: {
-              url: hit.url,
-              publisher: hit.source || new URL(hit.url).hostname,
-              publishedAt: at.toISOString(),
-              content: content.slice(0, 200000),
-            },
-            entry: {
-              title: hit.title.slice(0, 4000),
-              quote: content.slice(0, 4000),
-              locator: hit.content ? '检索返回正文' : '检索摘要',
-              figure: '',
-              basis: '',
-              verification: direct ? 'single' : 'pending',
-              confidentiality: 'public',
-              channel,
-              origin: hit.url,
-              observedAt: at.toISOString(),
-            },
+        try {
+          const at = hit.publishedAt ? new Date(hit.publishedAt) : null;
+          if (!at || !Number.isFinite(at.getTime()) || at.getTime() > Date.parse(r.input.cutoff)) continue;
+          const title = (hit.title ?? '').trim().slice(0, 4000);
+          const content = (hit.content || hit.snippet || '').trim();
+          if (!title || !content || !/^https?:\/\//.test(hit.url)) continue;
+          const host = new URL(hit.url).hostname;
+          const direct = Boolean(hit.content) && isPrimaryHost(host, r.input.config.primaryDomains ?? []);
+          await tx(ws, async (db) => {
+            await owned(db, r);
+            await saveEvidence(db, ws, {
+              publication: {
+                url: hit.url,
+                publisher: (hit.source || host).trim() || host,
+                publishedAt: at.toISOString(),
+                content: content.slice(0, 200000),
+              },
+              entry: {
+                title,
+                quote: content.slice(0, 4000),
+                locator: hit.content ? '检索返回正文' : '检索摘要',
+                figure: '',
+                basis: '',
+                verification: direct ? 'single' : 'pending',
+                confidentiality: 'public',
+                channel,
+                origin: hit.url,
+                observedAt: at.toISOString(),
+              },
+            });
           });
-        });
-        found++;
+          found++;
+        } catch (e) {
+          if ((e as { statusCode?: number })?.statusCode === 409) throw e;
+        }
       }
       if (!found) gaps.push(channel + ' · 缺少可核日期和正文的条目');
-    } catch {
+    } catch (e) {
+      if ((e as { statusCode?: number })?.statusCode === 409) throw e;
       gaps.push(channel + ' · 检索未完成');
     }
   }
@@ -155,9 +160,9 @@ async function prepareReport(ws: string, run: Run, deps: WorkerDeps) {
           model: deps.model ?? generate,
           ws,
           tx: deps.tx,
-          gather: (query: string) =>
+          gather: (query: string, opts?: { dateRange?: 'week' | 'month' }) =>
             searchChannel(deps.tx, ws, query, () =>
-              verifiedResearchSearch(getWebSearchService(), query),
+              verifiedResearchSearch(getWebSearchService(), query, undefined, opts?.dateRange),
             ),
         })
       : await compose(frozen, deps.model ?? generate);

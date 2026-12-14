@@ -61,13 +61,26 @@ export async function searchChannel(
   throw new Error('公开采集仍在进行');
 }
 
+const ugcSubdomain = /^(?:guba|gubatr|caifuhao|blog|bbs|forum|tieba)\./i;
+
+/** 判定命中域名是否属于可核验一手/权威媒体（排除股吧、财富号、博客等 UGC 子域）。 */
+export function isPrimaryHost(host: string, primaryDomains: string[]): boolean {
+  const h = host.trim().toLowerCase();
+  if (!h || ugcSubdomain.test(h)) return false;
+  return primaryDomains.some((raw) => {
+    const d = raw.trim().toLowerCase();
+    return !!d && (h === d || h.endsWith('.' + d));
+  });
+}
+
 /** Preserve verified-only mode across configured search providers. */
 export async function verifiedResearchSearch(
   service: Pick<import('../../services/webSearch.js').WebSearchService,'search'|'searchWithDeepSeek'>,
   query: string,
   fallback = researchSearchFallbackAvailable(),
+  dateRange: 'week' | 'month' = 'week',
 ) {
-  const options = {query, maxResults:10, includeContent:true, verifiedSearchOnly:true, filters:{dateRange:'week' as const}};
+  const options = {query, maxResults:10, includeContent:true, verifiedSearchOnly:true, filters:{dateRange}};
   try {
     const results = await service.search(options);
     if (!fallback || results.some(r => r.publishedAt)) return results;
