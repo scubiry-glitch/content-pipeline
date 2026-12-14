@@ -248,3 +248,17 @@ describe('rules-8：短笺按落点分写法、PDF 折行半句不入笺', () =>
     expect(draftMoment([passage('我们这个事情其实讨论了很久一直没有定下来的那个', 3), passage(quote, 4)])?.quote).toBe(quote);
   });
 });
+
+describe('rules-9：会议摘句误触', () => {
+  it.each([
+    ['阳光私募不是窗下拾光', '这个喜阅私募阳光这个袁，好。'],
+    ['条件句不是已发生的高光', '只要跑通了高品质的 SOP（标准作业程序），规模只是复制的过程。'],
+    ['口语交代不是门槛', '它只有新的一些机构才能给我们开。'],
+  ])('%s', (_name, text) => {
+    expect(draftMoment([passage(text, 5)])?.title ?? '').not.toMatch(/阳光|翻过去|门槛/u);
+  });
+  it('真实分歧与书面门槛照常入选', () => {
+    expect(draftMoment([passage('他们不同意，那肯定这事没法干！', 3)])?.title).toBe('留给时间裁判的分歧');
+    expect(draftMoment([passage('只有适配的人才觉得它有用。')])?.title).toBe('门槛在哪里');
+  });
+});

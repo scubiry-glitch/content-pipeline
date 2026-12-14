@@ -11,7 +11,7 @@ type Reading = {
 };
 
 const glimmerNoise =
-  /阳光(?:融资|信贷|贷款|食堂|政务|采购|保险|理财|招采)|掌声欢迎|热烈掌声|灯光秀|打卡|光线追踪|[\p{Unified_Ideograph}]{2,6}(?:苑|大厦|小区|花园)|曝光|等距视角|低多边形|3D|生图|提示词|渲染|像素|亿元|万元|利率报到|股票代码/iu;
+  /阳光(?:融资|信贷|贷款|食堂|政务|采购|保险|理财|招采|私募|基金|银行|社区|城)|私募阳光|掌声欢迎|热烈掌声|灯光秀|打卡|光线追踪|[\p{Unified_Ideograph}]{2,6}(?:苑|大厦|小区|花园)|曝光|等距视角|低多边形|3D|生图|提示词|渲染|像素|亿元|万元|利率报到|股票代码/iu;
 const highlightNegative =
   /没有|未能|并未|尚未|仍未|待明确|待定|待确认|拟|将于|初步规划|目前处于|准备阶段|如果|希望|计划|预计|争取|能否|是否|[?？]/u;
 const proverb =
@@ -167,7 +167,8 @@ const readings: Reading[] = [
   {
     match: /只有[^，,；;]{2,14}才[^，,；;]{2,16}[。！!]$/u,
     maxHit: 40,
-    guard: (norm) => norm.length <= 36,
+    // 「它只有新的一些机构才能给我们开」是会上的口语交代，不是一句立得住的门槛。
+    guard: (norm) => norm.length <= 36 && !/我们|咱们|你们|一些|这个|那个|就是/u.test(norm),
     note: () => ({
       kind: 'echo',
       title: '门槛在哪里',
@@ -226,6 +227,7 @@ const readings: Reading[] = [
     // A glimmer is a scene, not a market report: no institutions, no figures, at most one enumeration.
     guard: (norm) =>
       !glimmerNoise.test(norm) && !/[\p{Unified_Ideograph}]{1,6}(?:部门|企业|项目|市场|政策|行业)|同比|增长|[%％]|\d{2,}/u.test(norm) &&
+      (norm.match(/这个|那个/gu)?.length ?? 0) < 2 &&
       (norm.match(/、/gu)?.length ?? 0) <= 1,
     note: (hit) => ({
       kind: 'glimmer',
@@ -240,7 +242,7 @@ const readings: Reading[] = [
     maxHit: 14,
     // 「供领导拍板」「能拍板的动作」是在写拍板，不是拍了板；带大额数字或同比的是统计口径，不是现场。
     guard: (norm) =>
-      norm.length >= 12 && !highlightNegative.test(norm) && !/力争|目标是|有望|争创|确保|(?:供|请|需要?|待|能|让)[\p{Unified_Ideograph}]{0,4}拍板/u.test(norm) &&
+      norm.length >= 12 && !highlightNegative.test(norm) && !/只要|一旦|只需|假如|要是|力争|目标是|有望|争创|确保|(?:供|请|需要?|待|能|让)[\p{Unified_Ideograph}]{0,4}拍板/u.test(norm) &&
       !/\d+(?:\.\d+)?\s*(?:亿|万|%|％)|同比|增量/u.test(norm),
     note: (hit) => ({
       kind: 'highlight',
