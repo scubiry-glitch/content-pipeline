@@ -51,6 +51,7 @@ const readings: Reading[] = [
     match:
       /证伪条件[:：]|则本文.{1,18}判断错|未来不是.{2,28}而是.{4,42}(?:优势|胜出|留存)|时刻准备迎接变化/u,
     maxHit: 80,
+    guard: (norm) => /[。！？!?”」』）)]$/u.test(norm),
     note: () => ({
       kind: 'letter',
       title: '留待时间对账',
@@ -209,6 +210,16 @@ function extractCleanQuoteSlice(rawLine: string): string | null {
   return quote;
 }
 
+const CJK_SUPP_MAP: Readonly<Record<string, string>> = Object.freeze({
+  '⺂': '乛', '⺇': '几', '⺞': '歹', '⺟': '母', '⺠': '民', '⺡': '氵', '⺰': '纟',
+  '⻁': '虎', '⻄': '西', '⻅': '见', '⻆': '角', '⻈': '讠', '⻉': '贝', '⻋': '车',
+  '⻓': '长', '⻔': '门', '⻘': '青', '⻚': '页', '⻛': '风', '⻜': '飞', '⻝': '食',
+  '⻢': '马', '⻣': '骨', '⻤': '鬼', '⻥': '鱼', '⻦': '鸟', '⻨': '麦', '⻩': '黄',
+  '⻬': '齐', '⻮': '齿', '⻰': '龙',
+});
+const normalizeLine = (s: string) =>
+  s.replace(/[\u2e80-\u2fdf]/gu, (ch) => CJK_SUPP_MAP[ch] ?? ch).normalize('NFKC');
+
 export function draftMoment(passages: MomentSource['passages']): MomentDraft | null {
   let best: MomentDraft | null = null;
   let score = 0;
@@ -216,9 +227,9 @@ export function draftMoment(passages: MomentSource['passages']): MomentDraft | n
     for (const rawLine of text.split(/(?<=[。！？!?])|[\r\n]/u)) {
       const quote = extractCleanQuoteSlice(rawLine);
       if (!quote || quote.length < 9 || quote.length > 108) continue;
-      const norm = quote.normalize('NFKC');
+      const norm = normalizeLine(quote);
       const oddQuotes = ((norm.match(/"/gu) ?? []).length) % 2 === 1;
-      if (hardReject.test(norm) || oddQuotes || /[：:]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm) || spoken(norm)) continue;
+      if (hardReject.test(norm) || /^[的了着过地得]|^面的/u.test(norm) || oddQuotes || /[：:]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm) || spoken(norm)) continue;
       for (const [i, { match, maxHit = 12, guard, bonus, note }] of readings.entries()) {
         const hit = match.exec(norm);
         if (!hit || hit[0].length > maxHit) continue;

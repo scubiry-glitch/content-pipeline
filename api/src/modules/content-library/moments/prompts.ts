@@ -113,10 +113,18 @@ function fragments(text: string): string | null {
   return out + (end === text.length ? '' : '…');
 }
 
+const CJK_SUPP_MAP: Readonly<Record<string, string>> = Object.freeze({
+  '⺂': '乛', '⺇': '几', '⺞': '歹', '⺟': '母', '⺠': '民', '⺡': '氵', '⺰': '纟',
+  '⻁': '虎', '⻄': '西', '⻅': '见', '⻆': '角', '⻈': '讠', '⻉': '贝', '⻋': '车',
+  '⻓': '长', '⻔': '门', '⻘': '青', '⻚': '页', '⻛': '风', '⻜': '飞', '⻝': '食',
+  '⻢': '马', '⻣': '骨', '⻤': '鬼', '⻥': '鱼', '⻦': '鸟', '⻨': '麦', '⻩': '黄',
+  '⻬': '齐', '⻮': '齿', '⻰': '龙',
+});
+
 export function sanitizeMomentQuote(quote: string): string | null {
   if (typeof quote !== 'string' || quote.length > 108 || /[\p{C}]/u.test(quote)) return null;
   // Normalize PDF Kangxi / CJK radicals (U+2E80..U+2FDF) without altering fullwidth ASCII/digits.
-  const source = quote.replace(/[\u2e80-\u2fdf]/gu, ch => ch.normalize('NFKC')).trim();
+  const source = quote.replace(/[\u2e80-\u2fdf]/gu, ch => CJK_SUPP_MAP[ch] ?? ch.normalize('NFKC')).trim();
   if (source.length < 9 || unsafe(source)) return null;
   const text = source
     .replace(/(^|[，。！？])\p{Unified_Ideograph}{1,4}(?:老师|校长|先生|女士|经理|主任)?(说|问|表示)(?=[，：“「])/gu, '$1有人$2')

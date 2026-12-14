@@ -63,11 +63,19 @@ export interface MomentDailyPushResult {
   card?: Record<string, unknown>;
 }
 
+const CJK_SUPP_MAP: Readonly<Record<string, string>> = Object.freeze({
+  '⺂': '乛', '⺇': '几', '⺞': '歹', '⺟': '母', '⺠': '民', '⺡': '氵', '⺰': '纟',
+  '⻁': '虎', '⻄': '西', '⻅': '见', '⻆': '角', '⻈': '讠', '⻉': '贝', '⻋': '车',
+  '⻓': '长', '⻔': '门', '⻘': '青', '⻚': '页', '⻛': '风', '⻜': '飞', '⻝': '食',
+  '⻢': '马', '⻣': '骨', '⻤': '鬼', '⻥': '鱼', '⻦': '鸟', '⻨': '麦', '⻩': '黄',
+  '⻬': '齐', '⻮': '齿', '⻰': '龙',
+});
+
 /** 仅清洗卡片展示用的 PDF 康熙/CJK 部首与多余空白，不回写原表 quote */
 function cleanDisplayText(raw: string | null | undefined): string {
   if (!raw) return '';
   return raw
-    .replace(/[\u2e80-\u2fdf]/gu, (ch) => ch.normalize('NFKC'))
+    .replace(/[\u2e80-\u2fdf]/gu, (ch) => CJK_SUPP_MAP[ch] ?? ch.normalize('NFKC'))
     .replace(/([：:，,（(])\s+/gu, '$1')
     .replace(/\s+([）)，,。！？])/gu, '$1')
     .replace(/"\s*([^"]+?)\s*"/gu, '“$1”')
@@ -410,7 +418,7 @@ export async function pushDailyMomentToFeishu(
              AND m2.quote = c.quote
         )
       ORDER BY
-        (c.quote ~ '[。！？!?”」』）)]$' AND c.quote !~ '^[的了着过地得面的]') DESC,
+        (c.quote ~ '[。！？!?”」』）)]$' AND c.quote !~ '^[的了着过地得面⾯][的]?') DESC,
         (c.kind IS DISTINCT FROM (SELECT kind FROM last_pushed)) DESC,
         (c.writing_state = 'written') DESC,
         (char_length(c.quote) BETWEEN 18 AND 78) DESC,

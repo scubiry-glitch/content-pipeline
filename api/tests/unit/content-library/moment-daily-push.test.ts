@@ -35,7 +35,7 @@ describe('每日八点半信笺飞书推送（知识库助手）', () => {
         sourceTitle: '零售证伪与苏行零售重定位',
         sourceAt: '2026-09-28T00:00:00.000Z',
         title: '留待时间对账',
-        quote: '证伪条件：2026年报⾏业个贷增速回升⾄2%以上，则本⽂判断错。',
+        quote: '证伪条件：2026年报⾏业⻛险与⻔槛回升⾄2%以上，则本⽂判断错。',
         body: '把今天的判断封存起来，走到验证节点再拆开对照。',
         turn: null,
       },
@@ -49,7 +49,7 @@ describe('每日八点半信笺飞书推送（知识库助手）', () => {
     const raw = JSON.stringify(card);
     expect(raw).toContain('寄往日后｜留待时间对账');
     expect(raw).toContain('99wiki · 每日一笺 · 2026-12-15');
-    expect(raw).toContain('证伪条件：2026年报行业个贷增速回升至2%以上，则本文判断错。');
+    expect(raw).toContain('证伪条件：2026年报行业风险与门槛回升至2%以上，则本文判断错。');
     expect(raw).not.toMatch(/[\u2e80-\u2fdf]/u);
     expect(raw).toContain('img_v3_song_art');
     expect(raw).toContain('https://mf.renos.life/assets/asset-99#moment=m-doc-1');
