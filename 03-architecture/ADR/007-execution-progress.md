@@ -14,6 +14,14 @@
 
 4. ~~G2.2 逐组决定~~ 用户决定**「按建议」**（2026-12-10），已执行：冻结 103 个文件（登记 `03-architecture/frozen-legacy.json`）；下线 LangGraph 与 12 个死文件；并入（内核 → kernel、RSS/Zep → content-library、v2.0 专家剩余 → kernel/expert-library）是搬目录，归 G5.2。详见日志。
 
+5. **会议分析节点 TODO（2026-12-14 记）**
+   - [ ] **第三个分析节点（待用户拍板）**：Mac mini 上再起一个 worker（如 `local-bella`），库在本机，模型经 `com.yimeng.bella-forward`（`127.0.0.1:18900` → 14 → Bella GLM-5.3-Flash）。依据：同一场 MCP，local-mac 1 分 52 秒、cloud-worker-14 18 分 23 秒，后者时间几乎全耗在跨境数据库往返；经 18900 调一次 MCP 规模的模型约 44–51 秒（14 本地 25–39 秒）。要做：登记节点（代码白名单 + 库约束迁移，注意与 043 编号错开）、wrapper 放行本地转发地址、launchd、实测。依赖 14（ssh、yunshu、18900 转发）。
+   - [ ] **数据库跨境链路**：Mac ↔ 14 单条 ssh 隧道丢包时队头阻塞，笔记本与 14 都受影响（21:01–21:07 连续探测失败；笔记本 3cb05036 连库超时）。候选：WireGuard（需本机 sudo 安装 + 14 配置，需用户确认）。做了第三节点后可降级处理。
+   - [ ] 14 的 run 不记 Bella 用量（3c2e0592 的 `bellaUsage` 为空），成本统计缺口。
+   - [ ] GLM 产出质检 beliefs / tensions 常为 needs_review，核实是否模型能力问题。
+   - [ ] 14 重启后 4–5 分钟内无心跳，期间显式派给它的任务仍会被转走。
+   - [ ] 笔记本临时目录 `/tmp/laptop-deploy-20261214.*`、14 上 `/root/laptop-deploy-20261214/` 可删（删除前列清单）。
+
 
 ## Goals
 
