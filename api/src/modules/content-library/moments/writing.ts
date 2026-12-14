@@ -29,7 +29,11 @@ export function writingApproved(env: NodeJS.ProcessEnv, writer: MomentWriter | n
 // Only return a verified public excerpt to this worker, never a transcript, title, or speaker list.
 // The prompt approval is distinct from the fixed art catalog. Failed requests leave the local card intact.
 export async function writeNextMoment(
-  tx: MomentTransaction, ws: string, writer: MomentWriter, env: NodeJS.ProcessEnv,
+  tx: MomentTransaction,
+  ws: string,
+  writer: MomentWriter,
+  env: NodeJS.ProcessEnv,
+  opts?: { fastRetrySeconds?: number; onError?: (err: unknown) => void },
 ) {
   if (!writingApproved(env, writer)) return 'disabled';
   const actor = env.MOMENTS_WRITING_CONFIRMED_BY!.trim();
@@ -72,13 +76,25 @@ export async function writeNextMoment(
   if (!job.quote || !job.instructions) return 'local';
 
   let parsed;
+  let writeErrored = false;
   try {
     parsed = parseMomentWriting(await writer.write(job.instructions, job.quote));
-  } catch {
+  } catch (err) {
     parsed = null;
+    writeErrored = true;
+    opts?.onError?.(err);
   }
   if (!parsed || parsed.title.includes(job.quote) || parsed.body.includes(job.quote)) {
-    if (job.attempt !== 3) return 'retry';
+    if (job.attempt !== 3) {
+      if (writeErrored && opts?.fastRetrySeconds) {
+        await tx(ws, db => db.query(
+          `UPDATE cl_moments SET writing_due_at = now() + ($4::int * interval '1 second')
+           WHERE workspace_id=$1 AND id=$2 AND writing_lease=$3 AND writing_state='leased'`,
+          [ws, job.id, job.lease, opts.fastRetrySeconds],
+        ));
+      }
+      return 'retry';
+    }
     await tx(ws, db => db.query(
       `UPDATE cl_moments SET writing_state='local', writing_lease=NULL, writing_due_at=NULL
        WHERE workspace_id=$1 AND id=$2 AND writing_lease=$3 AND writing_revision=source_revision`,

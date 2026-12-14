@@ -63,11 +63,13 @@ pnpm exec tsx -e "import { momentArtDigest } from './src/modules/content-library
 
 ## 统一调度和故障处理
 
-迁移 039 注册三个按工作区隔离的表。dispatch_workers 的同一节点同一工作区只接受一个实例，30 秒续期，超过 90 秒失效。dispatch_tasks 按任务和工作区发放 120 秒租约，运行中续期。原有信笺版本、写作租约、图片缓存和外发门禁继续生效。数据库不可用时等待，审批不会自动转移。现有会议诊断接口 /runs/_diagnostics 的 dispatch 字段提供当前工作区在线状态、空余位置、任务回执和公开分析积压。
+迁移 039 和 040（知识库）以及 056（会议/CEO）注册并发调度与失败重试机制。`dispatch_workers` 允许 `volcano-beijing`、`laptop-worker` 和 `local-mac` 三个节点，30 秒续期，超过 90 秒离线失效。`dispatch_tasks` 按任务和工作区发放 120 秒租约，瞬时失败后对当前节点写入冷却期并在退避后重试或由健康备援接管。原有信笺版本、写作租约、图片缓存和外发门禁继续生效。数据库不可用时等待，审批不会自动转移。现有会议诊断接口 `/runs/_diagnostics` 的 `dispatch` 字段提供当前工作区在线状态、空余位置、任务回执、重试次数与冷却状态。
 
-- 单场会议默认进入 laptop-worker，明确指定 local-mac 可在本机处理。其他机器不能作为单场会议的手动目标。笔记本不可用时保留队列，原有任务超时规则仍适用。每天整理时由主机提交名单核查请求，笔记本空闲时领取。旧批次独立质检工具仍由原计划管理。
-- 信笺和会议使用同一个笔记本进程的并发上限。会议摘句只能留在笔记本。公开文档选材、公开摘句改写和固定配图优先 volcano-beijing，离线、忙碌或无对应能力时，具备该能力的笔记本可领取。每次领取前检查能力，写作与配画继续各自校验授权。没有授权的节点只做本地处理。
-- archive-enrich 的 scheduled + apply 模式将已发布、可见、公开、非会议且原件版本相符的文档加入 dispatch_enrichment。独立分析要求 PUBLIC_ENRICH_APPROVAL 匹配 publicDispatch.ts 导出的 publicEnrichmentDigest，并且 PUBLIC_ENRICH_CONFIRMED_BY 已由授权人设置。该审批覆盖公开标题及正文前 12000 字，不能用公开摘句的审批代替。未审批的文档停在待处理状态。每次尝试均先提交外发审计，最多三次。其他原件不进入此云端队列。历史手工分析命令独立于自动调度。
-- 在 api 目录使用 node deploy/build-moment-worker.cjs /绝对目录/moment-worker.cjs 构建独立包，保留服务器现有 pg 依赖和服务配置。重启后旧实例的有效心跳最多保留 90 秒，再由新实例接管。核对工作区数量、worker、features、heartbeat 及 outcome。outcome 为 ok 表示扫描执行成功，空扫描也可成功。
+- 单场会议（`meeting`）、名单核查（`review`）和会议摘句（`excerpt`）默认路由给 `laptop-worker`；仅 `local-mac` 可作为本地备援（当 `laptop-worker` 离线、冷却或超时被僵尸回收时自动接管，笔记本健康在线满载时不抢单）。`volcano-beijing` 永远禁止领取私有任务或未脱敏会议原文。
+- CEO 规划任务（`ceo`）优先在 `local-mac` 运行，故障或冷却时可由启用该模块的 `laptop-worker` 备援，禁止进入 `volcano-beijing`。
+- **故事线远程信息图（`infographic`）**已由笔记本迁移至 `volcano-beijing` 独立进程作为首选执行器（避免笔记本经 SSH 隧道写大图阻塞）；`laptop-worker` 默认关闭 `remote-infographic-worker`（仅当 `CONTENT_INFOGRAPHIC_WORKER_ENABLED=true` 时启用），由 `local-mac` API 进程直连本地库提供自动备援。出图超时（5 分钟）或瞬时失败会先冷却问题节点并重新排队（最多 3 次），确定性 4xx/门禁错误立即终止不重试。
+- 公开文档选材（`document`）、公开摘要增强（`enrich`）和公开摘句配文（`writing`）优先 `volcano-beijing`，离线或冷却时降级给 `laptop-worker` 或 `local-mac`；固定配画（`art`）优先 `volcano-beijing`，备援顺序为 `local-mac` → `laptop-worker`。
+- `archive-enrich` 的 `scheduled + apply` 模式将已发布、可见、公开、非会议且原件版本相符的文档加入 `dispatch_enrichment`。独立分析要求 `PUBLIC_ENRICH_APPROVAL` 匹配 `publicDispatch.ts` 导出的 `publicEnrichmentDigest`，并且 `PUBLIC_ENRICH_CONFIRMED_BY` 已由授权人设置。
+- 在 `api` 目录使用 `node deploy/build-moment-worker.cjs /绝对目录/moment-worker.cjs` 构建独立包，构建护栏会校验打包输入不包含任何 `meeting-notes/`、`server.ts` 或 `db/connection.ts`。重启后旧实例的有效心跳最多保留 90 秒，再由新实例接管。
 
 迁移按 API 清单执行。需要回退服务时恢复原程序包，保留数据表和任务回执。

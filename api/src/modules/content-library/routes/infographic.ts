@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { knowledgeRequest } from './knowledge.js';
 import { generateInfographic } from '../infographics/generate.js';
 import { configuredInfographicRenderer, type InfographicRenderer } from '../infographics/renderer.js';
+import { isInfographicLocalOnly } from '../../../config/dispatchConfig.js';
 import {
   configuredRemoteInfographicWorker,
   readRemoteInfographicJob,
@@ -36,19 +37,27 @@ export function registerInfographic(app: FastifyInstance, renderer?: Infographic
       const lineKey = z.object({ id: z.string().min(1).max(200) }).parse(req.params).id;
       const input = body.parse(req.body);
       const localRenderer = renderer ?? configuredInfographicRenderer();
-      const result = await generateInfographic(
-        {
-          ws,
-          lineKey,
-          scopeId: q.scopeId?.toLowerCase() ?? null,
-          source: q.source,
-          ...input,
-          actor: req.auth!.user.id,
-          sessionActor: req.auth!.via === 'session',
-        },
-        localRenderer,
-        localRenderer ? undefined : configuredRemoteInfographicWorker(),
+      const remoteWorker =
+        renderer || isInfographicLocalOnly()
+          ? undefined
+          : configuredRemoteInfographicWorker();
+      const reqInput = {
+        ws,
+        lineKey,
+        scopeId: q.scopeId?.toLowerCase() ?? null,
+        source: q.source,
+        ...input,
+        actor: req.auth!.user.id,
+        sessionActor: req.auth!.via === 'session',
+      };
+      let result = await generateInfographic(
+        reqInput,
+        remoteWorker ? undefined : localRenderer,
+        remoteWorker,
       );
+      if (!renderer && result?.status === 'unconfigured' && remoteWorker && localRenderer) {
+        result = await generateInfographic(reqInput, localRenderer, undefined);
+      }
       if (result?.status === 'blocked') reply.code(403);
       if (result?.status === 'changed') reply.code(409);
       return result;

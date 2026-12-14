@@ -9,6 +9,24 @@
 import type { CeoEngineDeps } from '../types.js';
 import { handleCeoRun, type CeoRunRow } from './runHandlers.js';
 import { getWorkerId, resolveTargetWorker, workerAcceptsModule } from '../../run-routing/index.js';
+import {
+  beijing,
+  canFallbackClaimQueueItem,
+  choose,
+  isRetryableError,
+  markWorkerCooldown,
+  retryBackoffMs,
+  type Worker,
+} from '../../../kernel/operations/dispatchPolicy.js';
+
+interface CeoCandidateRow extends CeoRunRow {
+  target_worker?: string | null;
+  preferred_worker?: string | null;
+  retry_count?: number;
+  max_retries?: number;
+  failed_workers?: unknown;
+  created_at?: string | Date | null;
+}
 
 const POLL_INTERVAL_MS = Number(process.env.CEO_RUN_POLL_MS ?? 15000);
 
@@ -47,32 +65,87 @@ export class CeoRunQueue {
     let picked = 0;
     try {
       const workerId = getWorkerId();
+      if (workerId === beijing) return { picked: 0 };
+      const dispatchCheck = await this.deps.db.query("SELECT to_regclass('dispatch_workers') AS name");
+      const hasDispatch = Boolean(dispatchCheck.rows[0]?.name);
+
       while (this.running) {
-        // 路由过滤：只拿 target_worker IS NULL（无路由 = 任意 worker）或 = 本进程的 WORKER_ID
-        // 老 mn_runs 行 target_worker = NULL → 兼容
         const r = await this.deps.db.query(
-          `SELECT id::text, axis, scope_kind, scope_id::text, workspace_id::text, metadata
+          `SELECT id::text, axis, scope_kind, scope_id::text, workspace_id::text, metadata,
+                  target_worker, preferred_worker, retry_count, max_retries, failed_workers, created_at
              FROM mn_runs
             WHERE module = 'ceo' AND state = 'queued'
-              AND (target_worker IS NULL OR target_worker = $1)
+              AND (next_retry_at IS NULL OR next_retry_at <= NOW())
             ORDER BY created_at ASC
-            LIMIT 1`,
-          [workerId],
+            LIMIT 10`,
         );
         if (r.rows.length === 0) break;
-        const run = r.rows[0] as CeoRunRow;
 
-        // 标 running
+        const candidates = r.rows as CeoCandidateRow[];
+        const wsIds = [...new Set(candidates.map((x) => x.workspace_id).filter((x): x is string => Boolean(x)))];
+        const liveByWs = new Map<string, Worker[]>();
+        if (hasDispatch && wsIds.length > 0) {
+          const liveRes = await this.deps.db.query(
+            `SELECT workspace_id::text AS workspace_id, worker, features, free
+               FROM dispatch_workers
+              WHERE workspace_id = ANY($1::uuid[]) AND heartbeat > NOW() - INTERVAL '90 seconds'`,
+            [wsIds],
+          );
+          for (const lw of liveRes.rows as Array<{
+            workspace_id: string;
+            worker: string;
+            features: string[];
+            free: number;
+          }>) {
+            const arr = liveByWs.get(lw.workspace_id) ?? [];
+            arr.push({ worker: lw.worker, features: lw.features ?? [], free: Number(lw.free ?? 0) });
+            liveByWs.set(lw.workspace_id, arr);
+          }
+        }
+
+        const nowMs = Date.now();
+        let chosenRow: CeoCandidateRow | null = null;
+        for (const row of candidates) {
+          const preferred = row.preferred_worker ?? row.target_worker ?? null;
+          const liveWorkers = row.workspace_id ? (liveByWs.get(String(row.workspace_id)) ?? []) : [];
+          const createdMs = row.created_at ? new Date(row.created_at).getTime() : 0;
+          const queuedAgeMs = Number.isFinite(createdMs) && createdMs > 0 ? Math.max(0, nowMs - createdMs) : 0;
+          const decision = canFallbackClaimQueueItem({
+            task: 'ceo',
+            workerId,
+            preferredWorker: preferred,
+            liveWorkers,
+            failedWorkers: row.failed_workers,
+            queuedAgeMs,
+            offlineGraceMs: 60_000,
+            nowMs,
+          });
+          if (decision.allowed) {
+            chosenRow = row;
+            break;
+          }
+        }
+        if (!chosenRow) break;
+
         const claimed = await this.deps.db.query(
           `UPDATE mn_runs
               SET state = 'running', started_at = NOW(),
+                  preferred_worker = COALESCE(preferred_worker, target_worker),
+                  target_worker = $2,
                   metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('ceoRunStartedAt', NOW()::text)
-            WHERE id = $1::uuid AND state='queued' RETURNING id`,
-          [run.id],
+            WHERE id = $1::uuid AND state = 'queued'
+              AND (next_retry_at IS NULL OR next_retry_at <= NOW())
+            RETURNING id`,
+          [chosenRow.id, workerId],
         );
 
         if (!claimed.rows.length) continue;
-        const result = await handleCeoRun(this.deps, run);
+        let result: { ok: boolean; result?: unknown; error?: string };
+        try {
+          result = await handleCeoRun(this.deps, chosenRow);
+        } catch (err) {
+          result = { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
 
         if (result.ok) {
           await this.deps.db.query(
@@ -81,16 +154,54 @@ export class CeoRunQueue {
                     progress_pct = 100,
                     metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb
               WHERE id = $1::uuid`,
-            [run.id, JSON.stringify({ ceoResult: result.result })],
+            [chosenRow.id, JSON.stringify({ ceoResult: result.result })],
           );
         } else {
-          await this.deps.db.query(
-            `UPDATE mn_runs
-                SET state = 'failed', finished_at = NOW(),
-                    error_message = COALESCE(error_message, $2)
-              WHERE id = $1::uuid`,
-            [run.id, result.error ?? '[CEO] run failed'],
-          );
+          const errMsg = result.error ?? '[CEO] run failed';
+          const currentRetry = Number(chosenRow.retry_count ?? 0);
+          const maxRetries = Number(chosenRow.max_retries ?? 2);
+          if (isRetryableError(errMsg) && currentRetry < maxRetries) {
+            const nextRetry = currentRetry + 1;
+            const preferred = chosenRow.preferred_worker ?? chosenRow.target_worker ?? null;
+            const updatedFailed = markWorkerCooldown(chosenRow.failed_workers, workerId, nextRetry);
+            const liveWorkers = chosenRow.workspace_id ? (liveByWs.get(String(chosenRow.workspace_id)) ?? []) : [];
+            const selected = choose('ceo', liveWorkers, {
+              preferred,
+              failedWorkers: updatedFailed,
+              requireFree: false,
+            });
+            const nextWorker = selected ?? chosenRow.target_worker ?? null;
+            const delayMs = retryBackoffMs(nextRetry, Boolean(selected && selected !== workerId));
+            await this.deps.db.query(
+              `UPDATE mn_runs
+                  SET state = 'queued',
+                      started_at = NULL,
+                      finished_at = NULL,
+                      retry_count = $2,
+                      preferred_worker = COALESCE(preferred_worker, target_worker),
+                      target_worker = $3,
+                      next_retry_at = NOW() + ($4::int * INTERVAL '1 millisecond'),
+                      failed_workers = $5::jsonb,
+                      error_message = $6
+                WHERE id = $1::uuid`,
+              [
+                chosenRow.id,
+                nextRetry,
+                nextWorker,
+                delayMs,
+                JSON.stringify(updatedFailed),
+                errMsg.slice(0, 500),
+              ],
+            );
+          } else {
+            await this.deps.db.query(
+              `UPDATE mn_runs
+                  SET state = 'failed', finished_at = NOW(),
+                      error_message = COALESCE(error_message, $2)
+                WHERE id = $1::uuid`,
+              [chosenRow.id, errMsg.slice(0, 500)],
+            );
+          }
         }
         picked++;
       }
@@ -153,8 +264,8 @@ export async function enqueueCeoRun(
       workspaceId = wsr.rows[0]?.workspace_id ?? null;
     }
 
-    const baseCols = '(module, scope_kind, scope_id, axis, state, triggered_by, preset, sub_dims, metadata, target_worker';
-    const baseVals = `('ceo', $1, $2, $3, 'queued', 'manual', 'lite', '{}', $4::jsonb, $5`;
+    const baseCols = '(module, scope_kind, scope_id, axis, state, triggered_by, preset, sub_dims, metadata, target_worker, preferred_worker';
+    const baseVals = `('ceo', $1, $2, $3, 'queued', 'manual', 'lite', '{}', $4::jsonb, $5, $5`;
     const params: unknown[] = [
       input.scopeKind ?? 'project',
       input.scopeId ?? null,

@@ -19,7 +19,11 @@ export const artApproved = (env:NodeJS.ProcessEnv) =>
 // The catalog is independent of source material, even the order of requests is fixed.
 // A 15-minute lease exceeds the renderer timeout. Retry after 15, 30 and 60 minutes.
 export async function generateMomentArt(
-  tx: MomentTransaction, workspaceId: string, kind: MomentKind, env: NodeJS.ProcessEnv,
+  tx: MomentTransaction,
+  workspaceId: string,
+  kind: MomentKind,
+  env: NodeJS.ProcessEnv,
+  opts?: { failoverDelaySeconds?: number },
 ) {
   const authorize = artwork.bind(env, env.MOMENTS_ART_APPROVAL, env.MOMENTS_ART_CONFIRMED_BY);
   if (!authorize) return 'disabled';
@@ -40,7 +44,22 @@ export async function generateMomentArt(
   });
   if (!job) return 'skip';
   if (!job.send) return 'blocked';
-  const image = await job.send();
+  let image;
+  try {
+    image = await job.send();
+  } catch (err) {
+    if (opts?.failoverDelaySeconds && job.attempt < 4) {
+      await tx(workspaceId, (db) =>
+        db.query(
+          `UPDATE cl_moment_art
+              SET next_attempt_at = now() + ($4::int * interval '1 second')
+            WHERE workspace_id = $1 AND kind = $2 AND attempts = $3 AND image_data IS NULL`,
+          [workspaceId, kind, job.attempt, opts.failoverDelaySeconds],
+        ),
+      );
+    }
+    throw err;
+  }
   await tx(workspaceId, db => db.query(
     `UPDATE cl_moment_art SET mime_type=$4, image_data=$5, created_at=now()
      WHERE workspace_id=$1 AND kind=$2 AND attempts=$3 AND image_data IS NULL`,

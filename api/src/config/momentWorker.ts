@@ -4,7 +4,10 @@ import { isAbsolute } from 'node:path';
 
 export function momentWorkerEnabled(env: NodeJS.ProcessEnv): true | string | null {
   if (env.MOMENTS_ENABLED !== 'true') return null;
-  const known = env.WORKER_ID === 'laptop-worker' || env.WORKER_ID === 'volcano-beijing';
+  const known =
+    env.WORKER_ID === 'laptop-worker' ||
+    env.WORKER_ID === 'volcano-beijing' ||
+    env.WORKER_ID === 'local-mac';
   return known && env.MOMENTS_WORKER_HOST === hostname()
     ? true : '[source-moments] 当前机器未绑定，已跳过';
 }

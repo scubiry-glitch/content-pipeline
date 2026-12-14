@@ -32,11 +32,13 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('小笺独立入口', () => {
-  it('空配置关闭，主机和身份必须分别匹配，保留笔记本原有绑定', () => {
+  it('空配置关闭，主机和身份必须分别匹配，支持笔记本与本机备援绑定', () => {
     expect(momentWorkerEnabled({})).toBeNull();
     expect(momentWorkerEnabled(env)).toBe(true);
     expect(momentWorkerEnabled({...env,WORKER_ID:'laptop-worker'})).toBe(true);
-    expect(momentWorkerEnabled({...env,WORKER_ID:'local-mac'})).not.toBe(true);
+    expect(momentWorkerEnabled({...env,WORKER_ID:'local-mac'})).toBe(true);
+    expect(momentWorkerEnabled({WORKER_ID:'local-mac'})).toBeNull();
+    expect(momentWorkerEnabled({...env,WORKER_ID:'unknown-node'})).not.toBe(true);
     expect(momentWorkerEnabled({...env,MOMENTS_WORKER_HOST:'other'})).not.toBe(true);
     expect(jobsFor('moments','schedulers').map(j=>j.id)).toEqual(['source-moments']);
     expect(jobsFor('moments','consumers')).toEqual([]);

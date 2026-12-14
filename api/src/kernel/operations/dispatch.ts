@@ -1,32 +1,52 @@
 import { randomUUID } from 'node:crypto';
+import {
+  beijing,
+  choose,
+  fallbackOrder,
+  isRetryableError,
+  laptop,
+  localMac,
+  markWorkerCooldown,
+  meetingTarget,
+  pruneFailedWorkers,
+  retryBackoffMs,
+  type DispatchTask,
+  type Feature,
+  type Worker,
+} from './dispatchPolicy.js';
 
-export const laptop = 'laptop-worker';
-export const beijing = 'volcano-beijing';
-type Feature = 'meeting' | 'review' | 'enrich' | 'excerpt' | 'document' | 'writing' | 'art';
-type Task = Exclude<Feature, 'meeting'>;
-export type Worker = { worker: string; free: number; features: Feature[] };
+export {
+  beijing,
+  choose,
+  fallbackOrder,
+  isRetryableError,
+  laptop,
+  localMac,
+  meetingTarget,
+  type DispatchTask,
+  type Feature,
+  type Worker,
+};
+
+type Task = DispatchTask;
 type Db = { query(sql: string, args?: any[]): Promise<{ rows: any[] }> };
 type Tx = <T>(workspace: string, run: (db: Db) => Promise<T>) => Promise<T>;
 type Slots = {
   stats(): { running: number; pending: number; concurrency: number };
   reserveBackground(): null | (() => void);
 };
-export function choose(task: Feature, live: Worker[]) {
-  const order = ['meeting', 'review', 'excerpt'].includes(task) ? [laptop] : [beijing, laptop];
-  return order.find((id) => live.some((w) => w.worker === id && w.free > 0 && w.features.includes(task))) ?? null;
-}
-
-export function meetingTarget(hint: string | null | undefined) {
-  if (hint?.trim() && ![laptop, 'local-mac'].includes(hint.trim())) throw Error('该节点不能领取会议任务');
-  return hint?.trim() || laptop;
-}
 
 export async function requestReview(db: Db, ws: string) {
   const { rows } = await db.query("SELECT to_regclass('dispatch_tasks') IS NOT NULL AS ready");
   if (!rows[0]?.ready) return false;
   await db.query(
     `INSERT INTO dispatch_tasks(workspace_id,task,requested) VALUES($1,'review',now())
- ON CONFLICT(workspace_id,task) DO UPDATE SET requested=now() WHERE dispatch_tasks.workspace_id=$1`,
+ ON CONFLICT(workspace_id,task) DO UPDATE SET
+  requested=now(),
+  attempts=0,
+  next_retry_at=NULL,
+  failed_workers='{}'::jsonb
+ WHERE dispatch_tasks.workspace_id=$1`,
     [ws],
   );
   return true;
@@ -42,18 +62,20 @@ export function createDispatch(opts: {
   log?: (message: string) => void;
 }) {
   const { worker, tx, slots } = opts;
-  if (worker !== laptop && worker !== beijing) throw Error('未知执行节点');
-  const instance = randomUUID(),
-    features = new Set(opts.features);
+  if (![laptop, beijing, localMac].includes(worker)) throw Error('未知执行节点');
+  const instance = randomUUID();
+  const features = new Set<Feature>(opts.features);
   const active = new Set<string>();
   let closed = false;
   const warn = () => (opts.log ?? console.warn)('[dispatch] 调度状态不可用，等待下一轮');
+
   async function available() {
     const { rows } = await opts.query(
       "SELECT to_regclass('dispatch_workers') IS NOT NULL AND to_regclass('dispatch_tasks') IS NOT NULL AS ready",
     );
     return !!rows[0]?.ready;
   }
+
   async function beat(ws: string) {
     const stats = slots?.stats() ?? { concurrency: 1, running: active.size, pending: 0 };
     const free = Math.max(0, stats.concurrency - stats.running - stats.pending);
@@ -65,25 +87,97 @@ export function createDispatch(opts: {
      WHERE w.workspace_id=$1 AND (w.instance=$3 OR w.heartbeat<now()-interval '90 seconds') RETURNING worker`,
         [ws, worker, instance, [...features], stats.concurrency, free],
       );
-      if (rows.length && active.size)
+      if (rows.length && active.size) {
         await db.query(
           `UPDATE dispatch_tasks SET expires=now()+interval '120 seconds'
      WHERE workspace_id=$1 AND owner=$2 AND expires>now()`,
           [ws, instance],
         );
+      }
       return !!rows.length;
     });
   }
+
+  async function finalizeTask(ws: string, task: Task, ran: boolean, ok: boolean, jobError: string | null) {
+    await tx(ws, async (db) => {
+      if (!ran) {
+        await db.query(
+          `UPDATE dispatch_tasks SET owner=NULL,expires=NULL,outcome='deferred'
+     WHERE workspace_id=$1 AND task=$2 AND owner=$3`,
+          [ws, task, instance],
+        );
+        return;
+      }
+      if (ok) {
+        await db.query(
+          `UPDATE dispatch_tasks SET owner=NULL,expires=NULL,outcome='ok',completed=started,
+      attempts=0,next_retry_at=NULL,last_error=NULL,failed_workers='{}'::jsonb
+     WHERE workspace_id=$1 AND task=$2 AND owner=$3`,
+          [ws, task, instance],
+        );
+        return;
+      }
+      const rowRes = await db.query(
+        `SELECT attempts,max_attempts,failed_workers FROM dispatch_tasks WHERE workspace_id=$1 AND task=$2`,
+        [ws, task],
+      );
+      const cur = (rowRes.rows[0] ?? {}) as { attempts?: number; max_attempts?: number; failed_workers?: unknown };
+      const nextAttempts = Number(cur.attempts ?? 0) + 1;
+      const maxAttempts = Number(cur.max_attempts ?? 3);
+      const updatedFailed = markWorkerCooldown(cur.failed_workers, worker, nextAttempts);
+      const liveRes = await db.query(
+        `SELECT worker,features,free FROM dispatch_workers
+     WHERE workspace_id=$1 AND heartbeat>now()-interval '90 seconds'`,
+        [ws],
+      );
+      const hasFallback = choose(task, liveRes.rows, { failedWorkers: updatedFailed }) !== null;
+      const shouldRetry = isRetryableError(jobError) && nextAttempts < maxAttempts;
+      const outcome = shouldRetry ? 'retry' : 'failed';
+      const delayMs = shouldRetry ? retryBackoffMs(nextAttempts, hasFallback) : 15 * 60_000;
+      await db.query(
+        `UPDATE dispatch_tasks SET owner=NULL,expires=NULL,outcome=$4,
+      attempts=$5,failed_workers=$6::jsonb,last_error=$7,
+      next_retry_at=now()+($8::int * interval '1 millisecond')
+     WHERE workspace_id=$1 AND task=$2 AND owner=$3`,
+        [
+          ws,
+          task,
+          instance,
+          outcome,
+          nextAttempts,
+          JSON.stringify(updatedFailed),
+          (jobError ?? 'task failed').slice(0, 500),
+          delayMs,
+        ],
+      );
+    });
+  }
+
   async function run(ws: string, task: Task, job: () => Promise<void>) {
     const key = ws + '/' + task;
     if (closed || active.has(key) || !features.has(task) || !(await beat(ws))) return false;
     const claimed = await tx(ws, async (db) => {
+      const existingRes = await db.query(
+        `SELECT next_retry_at,requested,started,failed_workers
+     FROM dispatch_tasks WHERE workspace_id=$1 AND task=$2`,
+        [ws, task],
+      );
+      const existing = existingRes.rows[0] as
+        | { next_retry_at?: string | Date | null; requested?: string | Date | null; started?: string | Date | null; failed_workers?: unknown }
+        | undefined;
+      const superseded =
+        existing?.requested != null &&
+        (existing.started == null || new Date(existing.requested).getTime() > new Date(existing.started).getTime());
+      if (existing?.next_retry_at && !superseded && new Date(existing.next_retry_at).getTime() > Date.now()) {
+        return false;
+      }
+      const failedWorkers = pruneFailedWorkers(existing?.failed_workers);
       const { rows } = await db.query(
         `SELECT worker,features,free FROM dispatch_workers
     WHERE workspace_id=$1 AND heartbeat>now()-interval '90 seconds'`,
         [ws],
       );
-      if (choose(task, rows) !== worker) return false;
+      if (choose(task, rows, { failedWorkers }) !== worker) return false;
       if (task === 'review') {
         const request = await db.query(
           `SELECT 1 FROM dispatch_tasks WHERE workspace_id=$1 AND task='review'
@@ -93,45 +187,44 @@ export function createDispatch(opts: {
         if (!request.rows.length) return false;
       }
       const r = await db.query(
-        `INSERT INTO dispatch_tasks AS t(workspace_id,task,owner,worker,expires,started,outcome)
-    VALUES($1,$2,$3,$4,now()+interval '120 seconds',now(),'running')
-    ON CONFLICT(workspace_id,task) DO UPDATE SET owner=$3,worker=$4,expires=excluded.expires,started=now(),outcome='running'
+        `INSERT INTO dispatch_tasks AS t(workspace_id,task,owner,worker,expires,started,outcome,failed_workers)
+    VALUES($1,$2,$3,$4,now()+interval '120 seconds',now(),'running',$5::jsonb)
+    ON CONFLICT(workspace_id,task) DO UPDATE SET
+     owner=$3,worker=$4,expires=excluded.expires,started=now(),outcome='running',failed_workers=$5::jsonb
     WHERE t.workspace_id=$1 AND (t.owner IS NULL OR t.expires<=now())
+    AND (t.next_retry_at IS NULL OR t.next_retry_at<=now() OR (t.requested IS NOT NULL AND (t.started IS NULL OR t.requested>t.started)))
     AND ($2<>'review' OR t.completed IS NULL OR t.requested>t.completed) RETURNING task`,
-        [ws, task, instance, worker],
+        [ws, task, instance, worker, JSON.stringify(failedWorkers)],
       );
       return !!r.rows.length;
     });
     if (!claimed) return false;
-    let outcome = 'deferred';
+    let ran = false;
+    let ok = false;
+    let jobError: string | null = null;
     const release = slots ? slots.reserveBackground() : active.size ? null : () => {};
     try {
       if (!release || closed) return false;
       active.add(key);
-      outcome = 'failed';
+      ran = true;
       await job();
-      outcome = 'ok';
+      ok = true;
       return true;
+    } catch (err) {
+      jobError = err instanceof Error ? err.message : String(err);
+      throw err;
     } finally {
       active.delete(key);
       release?.();
-      await tx(ws, (db) =>
-        db.query(
-          `UPDATE dispatch_tasks SET owner=NULL,expires=NULL,outcome=$4,
-    completed=CASE WHEN $4='ok' THEN started ELSE completed END
-    WHERE workspace_id=$1 AND task=$2 AND owner=$3`,
-          [ws, task, instance, outcome],
-        ),
-      );
+      await finalizeTask(ws, task, ran, ok, jobError);
     }
   }
+
   let pending: Promise<void> | undefined;
   let review: Promise<void> | undefined;
   async function pulse() {
     if (closed || !(await available())) return;
     const { rows } = await opts.query('SELECT id::text FROM workspaces ORDER BY id');
-    // Refresh this process's rows in one round trip. Under strict RLS, invisible rows
-    // are registered and renewed using the per-workspace transaction below.
     const ids = rows.map((r) => r.id);
     const stats = slots?.stats() ?? { concurrency: 1, running: active.size, pending: 0 };
     const free = Math.max(0, stats.concurrency - stats.running - stats.pending);
@@ -166,6 +259,7 @@ export function createDispatch(opts: {
       });
     }
   }
+
   const tick = () =>
     (pending ??= pulse()
       .catch(warn)
@@ -201,7 +295,7 @@ export async function dispatchStatus(db: Db, ws: string) {
     [ws],
   );
   const tasks = await db.query(
-    `SELECT task,worker,requested,started,completed,outcome,expires>now() AS leased
+    `SELECT task,worker,requested,started,completed,outcome,attempts,max_attempts,next_retry_at,last_error,failed_workers,expires>now() AS leased
  FROM dispatch_tasks WHERE workspace_id=$1 ORDER BY task`,
     [ws],
   );

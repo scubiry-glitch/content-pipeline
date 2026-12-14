@@ -38,6 +38,10 @@ import { renderMultiDim } from './renderMultiDim.js';
 import { composeAnalysisFromAxes, persistAnalysisToAsset } from './composeAnalysis.js';
 import { parseMeeting } from '../parse/meetingParser.js';
 import { emitProgress, emitTerminal } from './runStreamRegistry.js';
+import {
+  filterClaimableMnRuns, finishZombieSweep, prepareMnRunClaimWithFailover, requeueOrFailMnRun,
+} from './workerFailover.js';
+import { mnReaperIntervalMs } from '../../../config/dispatchConfig.js';
 import { resolveWorkspaceSlug, resolveWikiRoot } from '../../../lib/wikiRoot.js';
 import {
   resetBellaUsage,
@@ -145,7 +149,7 @@ export class RunEngine {
     //   - 长跑进程中 worker 崩溃导致的 zombie（heartbeat 5min 超时 + 这里 60s 检测）
     //   - 多进程时其它 worker 入了 queued 状态本进程没看到（重新捡回内存队列）
     //   - 浏览器/外部直接 INSERT mn_runs(state='queued') 的运维口径
-    const reaperInterval = setInterval(initialReap, 60_000);
+    const reaperInterval = setInterval(initialReap, mnReaperIntervalMs());
     if (typeof reaperInterval.unref === 'function') reaperInterval.unref();
   }
 
@@ -177,18 +181,17 @@ export class RunEngine {
       // 让新 run 至少 10s 后才被 reaper 拣选 → 老进程已确定退出，新进程独占。
       // 代价：手动 INSERT 的 run 多 ≤10s 入队延迟（自动 enqueue 走 in-memory 不受影响）。
       const r = await this.deps.db.query(
-        `SELECT id, scope_kind, scope_id::text AS scope_id, axis, sub_dims, preset,
-                strategy_spec, triggered_by, parent_run_id, metadata,
-                stage, depends_on, trigger_meeting_id::text AS trigger_meeting_id
+        `SELECT id, workspace_id::text AS workspace_id, scope_kind, scope_id::text AS scope_id, axis, sub_dims, preset,
+                strategy_spec, triggered_by, parent_run_id, metadata, stage, depends_on,
+                trigger_meeting_id::text AS trigger_meeting_id, target_worker, preferred_worker, failed_workers, created_at
            FROM mn_runs
-          WHERE state = 'queued'
-            AND module = 'mn'
-            AND (target_worker IS NULL OR target_worker = $1)
+          WHERE state = 'queued' AND module = 'mn'
+            AND (next_retry_at IS NULL OR next_retry_at <= NOW())
             AND created_at < NOW() - INTERVAL '10 seconds'
           ORDER BY created_at ASC`,
-        [workerId],
       );
-      for (const row of r.rows) {
+      const claimableRows = await filterClaimableMnRuns(this.deps.db, workerId, r.rows);
+      for (const row of claimableRows) {
         // DAG gate：L2_aggregate 且仍有 depends_on 未 succeeded → 跳过这一轮
         // 老 run（stage=NULL）路径完全不受影响
         if (row.stage === 'L2_aggregate' && Array.isArray(row.depends_on) && row.depends_on.length > 0) {
@@ -403,19 +406,13 @@ export class RunEngine {
           RETURNING id`,
         [zombieMin, heartbeatStaleMin, myHost, crossHostStaleHours],
       );
-      const failedIds = (r1.rows ?? []).map((row: any) => row.id as string);
-      failedRuns = failedIds.length;
-      // 让外部 webhook 订阅器（analysisWebhookSubscriber）能接到 reaper 标 failed 的 run
-      for (const id of failedIds) {
-        try {
-          await this.deps.eventBus.publish('mn.run.failed', {
-            runId: id,
-            error: 'heartbeat-timeout: process restart or crash',
-          });
-        } catch (e) {
-          console.warn('[RunEngine] publish mn.run.failed (zombie) failed:', (e as Error).message);
-        }
-      }
+      const localIds = (r1.rows ?? []).map((row: any) => row.id as string);
+      const rz = await finishZombieSweep(
+        this.deps.db, (ev, p) => this.deps.eventBus.publish(ev, p),
+        localIds, 'heartbeat-timeout: process restart or crash', { heartbeatStaleMin, myHost },
+        (e) => logger.warn('[RunEngine] publish mn.run.failed failed:', (e as Error).message),
+      );
+      failedRuns = rz.failedIds.length;
     } catch (e) {
       console.warn('[RunEngine] cleanup running zombies failed:', (e as Error).message);
     }
@@ -488,20 +485,13 @@ export class RunEngine {
           RETURNING id`,
         [staleMin, myHost],
       );
-      const ids = (r.rows ?? []).map((row: any) => row.id as string);
-      if (ids.length > 0) {
-        console.log(`[RunEngine] orphan reap: failed=${ids.length} ids=${ids.join(',')}`);
-      }
-      for (const id of ids) {
-        try {
-          await this.deps.eventBus.publish('mn.run.failed', {
-            runId: id,
-            error: 'orphan-reap: never-started run after process restart',
-          });
-        } catch (e) {
-          console.warn('[RunEngine] publish mn.run.failed (orphan) failed:', (e as Error).message);
-        }
-      }
+      const rawIds = (r.rows ?? []).map((row: any) => row.id as string);
+      const { failedIds: ids } = await finishZombieSweep(
+        this.deps.db, (ev, p) => this.deps.eventBus.publish(ev, p),
+        rawIds, 'orphan-reap: never-started run after process restart', undefined,
+        (e) => logger.warn('[RunEngine] publish mn.run.failed failed:', (e as Error).message),
+      );
+      if (ids.length > 0) console.log(`[RunEngine] orphan reap: failed=${ids.length} ids=${ids.join(',')}`);
       return { failedRuns: ids.length, ids };
     } catch (e) {
       console.warn('[RunEngine] reapOrphans failed:', (e as Error).message);
@@ -750,9 +740,9 @@ export class RunEngine {
           `INSERT INTO mn_runs
              (scope_kind, scope_id, axis, sub_dims, preset, strategy_spec,
               state, triggered_by, parent_run_id, metadata, workspace_id,
-              stage, depends_on, trigger_meeting_id, target_worker)
+              stage, depends_on, trigger_meeting_id, target_worker, preferred_worker)
            VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $9::jsonb, $10,
-                   $11, $12::uuid[], $13::uuid, $14)
+                   $11, $12::uuid[], $13::uuid, $14, $14)
            RETURNING id`,
           [
             scopeNorm.kind,
@@ -775,9 +765,9 @@ export class RunEngine {
           `INSERT INTO mn_runs
              (scope_kind, scope_id, axis, sub_dims, preset, strategy_spec,
               state, triggered_by, parent_run_id, metadata,
-              stage, depends_on, trigger_meeting_id, target_worker)
+              stage, depends_on, trigger_meeting_id, target_worker, preferred_worker)
            VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $9::jsonb,
-                   $10, $11::uuid[], $12::uuid, $13)
+                   $10, $11::uuid[], $12::uuid, $13, $13)
            RETURNING id`,
           [
             scopeNorm.kind,
@@ -1057,18 +1047,21 @@ export class RunEngine {
     const { getWorkerId } = await import('../../run-routing/index.js');
     const node = getWorkerId();
     if (node === beijing) return;
+    const gate = await prepareMnRunClaimWithFailover(this.deps.db, { runId: payload.runId, node, dispatchInstance: this.dispatchInstance });
+    if (!gate.allowed) { console.log(`[RunEngine] skip claim ${payload.runId} (worker=${node})`); return; }
     const claim = await this.deps.db.query(
       // apiHost / apiPid：启动孤儿清理（reapPriorOrphans 等）按 apiHost 只清本机的 run。
       // 不写的话所有 run 都被当成“老 run 缺字段”，多台机器跑 worker 时任何一台重启都会把别台在跑的 run 标成失败。
       `UPDATE mn_runs
           SET state = 'running', started_at = NOW(),
               worker_id = $2, last_heartbeat_at = NOW(),
+              preferred_worker = COALESCE(preferred_worker, target_worker), target_worker = $5,
               metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('apiHost', $3::text, 'apiPid', $4::int)
-        WHERE id = $1 AND state = 'queued' AND (target_worker IS NULL OR target_worker=$5)
-        ${this.dispatchInstance ? `AND EXISTS(SELECT FROM dispatch_workers w WHERE w.workspace_id=mn_runs.workspace_id
-           AND w.worker=$5 AND w.instance=$6 AND w.heartbeat>now()-interval '90 seconds' AND 'meeting'=ANY(w.features))` : ''}
+        WHERE id = $1 AND state = 'queued'
+          AND ($6::boolean OR target_worker IS NULL OR target_worker=$5)
+          AND (next_retry_at IS NULL OR next_retry_at <= NOW())
         RETURNING id`,
-      [payload.runId, this.workerId, osHostname(), process.pid, node, ...(this.dispatchInstance ? [this.dispatchInstance] : [])],
+      [payload.runId, this.workerId, osHostname(), process.pid, node, Boolean(gate.failover)],
     );
     const claimed = ((claim as any).rowCount ?? claim.rows?.length ?? 0) > 0;
     if (!claimed) {
@@ -2794,6 +2787,8 @@ export class RunEngine {
       const msg = (err as Error)?.message || String(err);
       // 归档审计：失败 run 同样冲正 bellaUsage（部分调用可能已成功/切换）
       const bellaUsageFail = takeBellaUsage(payload.runId);
+      const retry = await requeueOrFailMnRun(this.deps.db, { runId: payload.runId, node, errorMessage: msg, costMs: Date.now() - startedAt, inputTokens: counter.input, outputTokens: counter.output, llmCalls: counter.calls, bellaUsageJson: bellaUsageFail ? JSON.stringify(bellaUsageFail) : null });
+      if (retry.requeued) { console.warn(`[runEngine] retry queued ${payload.runId.slice(0, 8)} (#${retry.retryCount} → ${retry.nextWorker ?? 'same'} in ${retry.delayMs}ms)`); return; }
       await this.deps.db.query(
         `UPDATE mn_runs
             SET state = 'failed', finished_at = NOW(),

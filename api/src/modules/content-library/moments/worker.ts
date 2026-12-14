@@ -1,5 +1,6 @@
-import { createDispatch, type Dispatch } from '../../../kernel/operations/dispatch.js';
+import { beijing, createDispatch, type Dispatch } from '../../../kernel/operations/dispatch.js';
 import { artApproved, generateMomentArt, momentKinds } from './art.js';
+import { startRemoteInfographicWorker } from '../infographics/remoteWorker.js';
 import { enrichNext, enrichmentAuthorized } from '../sources/archive/publicDispatch.js';
 import { createMomentWriter } from './claude.js';
 import { draftMoment } from './draft.js';
@@ -62,7 +63,7 @@ export function startMomentWorker(options: WorkerOptions) {
       ? createDispatch({
           query,
           tx,
-          worker: 'volcano-beijing',
+          worker: beijing,
           features: ['document'],
           log,
         })
@@ -72,6 +73,12 @@ export function startMomentWorker(options: WorkerOptions) {
   if (dispatch && enrichmentAuthorized(env, writer)) dispatch.enable('enrich');
   if (!cloud) dispatch?.enable('excerpt');
   if (dispatch && artApproved(env)) dispatch.enable('art');
+  const infographicWorker =
+    (options.keepAlive || options.dispatch) &&
+    cloud &&
+    env.CONTENT_INFOGRAPHIC_WORKER_ENABLED !== 'false'
+      ? startRemoteInfographicWorker({ query, withWorkspaceTx: tx, workerId: beijing, env, dispatch, log })
+      : undefined;
   let running: Promise<void> | undefined;
   let waiting = false;
   async function cycle() {
@@ -102,67 +109,98 @@ export function startMomentWorker(options: WorkerOptions) {
       const { rows } = await query('SELECT id::text FROM workspaces ORDER BY id');
       for (const { id } of rows) {
         if (!active) break;
-        try {
-          const select = async (documents: boolean, meetings = false) => {
-            const selected = await runMomentBatch(tx, id, documents, meetings);
-            if (selected) log('[source-moments] 本轮选出 ' + selected + ' 张小笺');
-          };
-          if (dispatch) {
-            if (!cloud) await dispatch.run(id, 'excerpt', () => select(false, true));
-            await dispatch.run(id, 'document', () => select(true));
-            if (enrichmentAuthorized(env, writer))
-              await dispatch.run(id, 'enrich', async () => {
+        const select = async (documents: boolean, meetings = false) => {
+          const selected = await runMomentBatch(tx, id, documents, meetings);
+          if (selected) log('[source-moments] 本轮选出 ' + selected + ' 张小笺');
+        };
+        const runStep = async (fn: () => Promise<unknown>) => {
+          try {
+            await fn();
+          } catch {
+            log('[source-moments] 单个工作区处理失败，下轮重试');
+          }
+        };
+        if (dispatch) {
+          if (!cloud) await runStep(() => dispatch.run(id, 'excerpt', () => select(false, true)));
+          await runStep(() => dispatch.run(id, 'document', () => select(true)));
+          if (enrichmentAuthorized(env, writer)) {
+            await runStep(() =>
+              dispatch.run(id, 'enrich', async () => {
                 await enrichNext(tx, id, writer, env);
-              });
-          } else await select(cloud);
-          const write = async () => {
-            if (writer && writing?.writingApproved(env, writer)) {
-              for (let n = 0; active && n < 8; n++) {
-                const state = await writing.writeNextMoment(tx, id, writer, env);
-                if (state === 'idle' || state === 'disabled') break;
-                if (state !== 'local') log('[source-moments] GLM ' + state);
-                if (state === 'retry') break;
-              }
+              }),
+            );
+          }
+        } else {
+          await runStep(() => select(cloud));
+        }
+        const write = async () => {
+          if (writer && writing?.writingApproved(env, writer)) {
+            let written = 0;
+            let writeErrored = false;
+            for (let n = 0; active && n < 8; n++) {
+              const state = await writing.writeNextMoment(
+                tx,
+                id,
+                writer,
+                env,
+                dispatch ? { fastRetrySeconds: 15, onError: () => { writeErrored = true; } } : undefined,
+              );
+              if (state === 'idle' || state === 'disabled') break;
+              if (state === 'written') written++;
+              if (state !== 'local') log('[source-moments] GLM ' + state);
+              if (state === 'retry') break;
             }
-          };
-          if (dispatch) await dispatch.run(id, 'writing', write);
-          else await write();
-          const art = async () => {
-            // Order and artwork are independent of the private text, including its classification.
-            const hasCards = await tx(
-              id,
-              async (db) =>
-                (
-                  await db.query(
-                    cloud
-                      ? `SELECT 1 FROM cl_moments c JOIN assets a ON a.workspace_id=c.workspace_id AND a.id=c.source_id
+            if (dispatch && writeErrored && written === 0) {
+              throw Error('moments-writing-failed');
+            }
+          }
+        };
+        await runStep(() => (dispatch ? dispatch.run(id, 'writing', write) : write()));
+        const art = async () => {
+          // Order and artwork are independent of the private text, including its classification.
+          const hasCards = await tx(
+            id,
+            async (db) =>
+              (
+                await db.query(
+                  cloud
+                    ? `SELECT 1 FROM cl_moments c JOIN assets a ON a.workspace_id=c.workspace_id AND a.id=c.source_id
                  WHERE c.workspace_id=$1 AND c.kind IS NOT NULL AND a.confidentiality='public'
                    AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE LIMIT 1`
-                      : 'SELECT 1 FROM cl_moments WHERE workspace_id=$1 AND kind IS NOT NULL LIMIT 1',
-                    [id],
-                  )
-                ).rows.length > 0,
-            );
-            if (!hasCards) return;
-            for (const kind of momentKinds) {
-              if (!active) break;
-              try {
-                const state = await generateMomentArt(tx, id, kind, env);
-                if (state === 'disabled') {
-                  log('[source-moments] 缺少有效画意确认或 Bella 凭据，本轮只做文字小笺');
-                  break;
-                }
-                if (state === 'blocked' || state === 'ready') log('[source-moments] ' + kind + ' ' + state);
-              } catch {
-                log('[source-moments] ' + kind + ' 配图失败，已保留文字和重试记录');
+                    : 'SELECT 1 FROM cl_moments WHERE workspace_id=$1 AND kind IS NOT NULL LIMIT 1',
+                  [id],
+                )
+              ).rows.length > 0,
+          );
+          if (!hasCards) return;
+          let artSucceeded = 0;
+          let artFailed = 0;
+          for (const kind of momentKinds) {
+            if (!active) break;
+            try {
+              const state = await generateMomentArt(
+                tx,
+                id,
+                kind,
+                env,
+                dispatch ? { failoverDelaySeconds: 15 } : undefined,
+              );
+              if (state === 'disabled') {
+                log('[source-moments] 缺少有效画意确认或 Bella 凭据，本轮只做文字小笺');
+                break;
               }
+              if (state === 'ready') artSucceeded++;
+              if (state === 'blocked' || state === 'ready') log('[source-moments] ' + kind + ' ' + state);
+            } catch {
+              artFailed++;
+              log('[source-moments] ' + kind + ' 配图失败，已保留文字和重试记录');
             }
-          };
-          if (dispatch) await dispatch.run(id, 'art', art);
-          else await art();
-        } catch {
-          log('[source-moments] 单个工作区处理失败，下轮重试');
-        }
+          }
+          if (dispatch && artFailed > 0 && artSucceeded === 0) {
+            throw Error('moments-art-failed');
+          }
+        };
+        await runStep(() => (dispatch ? dispatch.run(id, 'art', art) : art()));
       }
     } catch {
       log('[source-moments] 无法读取调度状态，下轮重试');
@@ -182,6 +220,7 @@ export function startMomentWorker(options: WorkerOptions) {
       active = false;
       clearInterval(timer);
       await running;
+      await infographicWorker?.stop();
       await own?.stop();
     },
     runNow: tick,

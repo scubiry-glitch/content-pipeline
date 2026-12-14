@@ -81,14 +81,32 @@ export async function enrichNext(tx: MomentTransaction, ws: string, writer: Mome
         'public-document:' + publicEnrichmentDigest + ':' + createHash('sha256').update(prompt).digest('hex'),
     });
     if (!approval.allowed || !approval.auditId) return null;
-    await db.query(
-      "UPDATE dispatch_enrichment SET attempt=attempt+1,due=now()+interval '15 minutes' WHERE workspace_id=$1 AND raw_id=$2",
+    const updated = await db.query(
+      "UPDATE dispatch_enrichment SET attempt=attempt+1,due=now()+interval '15 minutes' WHERE workspace_id=$1 AND raw_id=$2 RETURNING attempt",
       [ws, item.raw_id],
     );
-    return { id: item.raw_id, revision: item.revision, prompt };
+    return {
+      id: item.raw_id,
+      revision: item.revision,
+      attempt: Number(updated.rows[0]?.attempt ?? 1),
+      prompt,
+    };
   });
   if (!job) return false;
-  const result = extractEnrichment(await writer.write(ENRICH_SYSTEM, job.prompt));
+  let result;
+  try {
+    result = extractEnrichment(await writer.write(ENRICH_SYSTEM, job.prompt));
+  } catch (err) {
+    if (job.attempt < 3) {
+      await tx(ws, (db) =>
+        db.query(
+          "UPDATE dispatch_enrichment SET due=now()+interval '15 seconds' WHERE workspace_id=$1 AND raw_id=$2 AND revision=$3 AND completed IS NULL",
+          [ws, job.id, job.revision],
+        ),
+      );
+    }
+    throw err;
+  }
   return tx(ws, async (db) => {
     const saved = await db.query(
       `WITH eligible AS (SELECT r.id FROM ${published} WHERE ${allowed} AND i.raw_id=$2 AND ${revision}=$3)

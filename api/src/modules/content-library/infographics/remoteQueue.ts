@@ -1,15 +1,21 @@
 // api/src/modules/content-library/infographics/remoteQueue.ts
-// 远程 Worker（如 laptop-worker）Bella Seedream 信息图出图队列与轮询执行器
-import type { PoolClient } from 'pg';
+// 远程 Worker（默认 volcano-beijing，local-mac 备援）Bella Seedream 信息图出图入队与状态查询
+import { beijing } from '../../../kernel/operations/dispatchPolicy.js';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { contentModelJobInputHash } from '../model/jobs.js';
 import {
   DEFAULT_BELLA_GATEWAY,
-  configuredInfographicRenderer,
   readRaster,
   type InfographicRenderer,
   type RasterImage,
 } from './renderer.js';
+import {
+  processNextRemoteInfographicJob as processNextWithTx,
+  reclaimTimedOutInfographicJobs,
+  startRemoteInfographicWorker as startWithTx,
+  type InfographicWorkspaceTx,
+  type ProcessInfographicResult,
+} from './remoteWorker.js';
 
 export interface RemoteInfographicWorkerTarget {
   workerId: string;
@@ -21,7 +27,7 @@ export function configuredRemoteInfographicWorker(
 ): RemoteInfographicWorkerTarget | undefined {
   const flag = env.CONTENT_INFOGRAPHIC_REMOTE?.trim().toLowerCase();
   if (flag === '0' || flag === 'false') return undefined;
-  const workerId = (env.CONTENT_INFOGRAPHIC_WORKER || 'laptop-worker').trim();
+  const workerId = (env.CONTENT_INFOGRAPHIC_WORKER || beijing).trim();
   if (!workerId) return undefined;
   const base = (env.BELLA_BASE_URL || env.BELLA_API_BASE_URL || DEFAULT_BELLA_GATEWAY).trim().replace(/\/+$/, '');
   const cleanBase = base.replace(/\/api\/anthropic\/?$/i, '').replace(/\/v1\/?$/i, '');
@@ -78,16 +84,11 @@ export async function enqueueRemoteInfographicJob(
       };
     }
 
-    // 回收超过 5 分钟无回执的僵死 running 任务，避免同 input_hash 永久卡住
-    await db.query(
-      `UPDATE content_infographic_jobs
-          SET status = 'failed', finished_at = now(), error_message = '远程出图超时（5 分钟未收到结果）'
-        WHERE workspace_id = $1 AND status = 'running' AND started_at < now() - interval '5 minutes'`,
-      [input.workspaceId],
-    );
+    // 回收超过 5 分钟无回执的僵死 running 任务：未耗尽重试次数则重新入队并冷却超时节点，否则标记 failed
+    await reclaimTimedOutInfographicJobs(db, input.workspaceId);
 
     const active = await db.query(
-      `SELECT id::text, target_worker, claimed_by
+      `SELECT id::text, target_worker, preferred_worker, claimed_by
          FROM content_infographic_jobs
         WHERE workspace_id = $1 AND input_hash = $2 AND status IN ('queued', 'running')
         LIMIT 1`,
@@ -99,7 +100,7 @@ export async function enqueueRemoteInfographicJob(
         status: 'in_flight' as const,
         jobId: row.id as string,
         destination: input.target.destination,
-        workerId: (row.claimed_by || row.target_worker || input.target.workerId) as string,
+        workerId: (row.claimed_by || row.target_worker || row.preferred_worker || input.target.workerId) as string,
       };
     }
 
@@ -137,8 +138,8 @@ export async function enqueueRemoteInfographicJob(
     const inserted = await db.query(
       `INSERT INTO content_infographic_jobs (
          workspace_id, line_key, actor_id, input_hash, revision, destination,
-         system_prompt, user_prompt, status, target_worker
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued', $9)
+         system_prompt, user_prompt, status, target_worker, preferred_worker
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued', $9, $9)
        RETURNING id::text`,
       [
         input.workspaceId,
@@ -177,7 +178,7 @@ export async function readRemoteInfographicJob(
     if (!exists.rows[0]?.name) return undefined;
 
     const r = await db.query(
-      `SELECT id::text, status, input_hash, destination, target_worker, claimed_by, error_message
+      `SELECT id::text, status, input_hash, destination, target_worker, preferred_worker, claimed_by, error_message
          FROM content_infographic_jobs
         WHERE workspace_id = $1 AND id = $2::uuid AND line_key = $3 AND actor_id = $4`,
       [params.workspaceId, params.jobId, params.lineKey, params.actorId],
@@ -189,6 +190,7 @@ export async function readRemoteInfographicJob(
       input_hash: string;
       destination: string;
       target_worker: string | null;
+      preferred_worker: string | null;
       claimed_by: string | null;
       error_message: string | null;
     };
@@ -198,7 +200,7 @@ export async function readRemoteInfographicJob(
         status: 'in_flight',
         jobId: row.id,
         destination: row.destination,
-        workerId: row.claimed_by ?? row.target_worker,
+        workerId: row.claimed_by ?? row.target_worker ?? row.preferred_worker,
       };
     }
     if (row.status === 'failed') {
@@ -231,147 +233,29 @@ export async function readRemoteInfographicJob(
   });
 }
 
-interface ClaimedInfographicJob {
-  id: string;
-  workspace_id: string;
-  input_hash: string;
-  system_prompt: string;
-  user_prompt: string;
-}
-
 export async function processNextRemoteInfographicJob(deps: {
   listWorkspaces: () => Promise<string[]>;
-  withWorkspace?: typeof withWorkspaceTx;
+  withWorkspace?: InfographicWorkspaceTx;
   renderer: InfographicRenderer;
   workerId: string;
-}): Promise<{ processed: boolean; jobId?: string; status?: 'succeeded' | 'failed'; error?: string }> {
-  const withWs = deps.withWorkspace ?? withWorkspaceTx;
-  const workspaces = await deps.listWorkspaces();
-
-  let claimed: ClaimedInfographicJob | null = null;
-  for (const ws of workspaces) {
-    const row = await withWs(ws, async (db: PoolClient) => {
-      const installed = await db.query("SELECT to_regclass('content_infographic_jobs') AS name");
-      if (!installed.rows[0]?.name) return null;
-
-      await db.query(
-        `UPDATE content_infographic_jobs
-            SET status = 'failed', finished_at = now(), error_message = '远程出图超时（5 分钟未收到结果）'
-          WHERE workspace_id = $1 AND status = 'running' AND started_at < now() - interval '5 minutes'`,
-        [ws],
-      );
-
-      const res = await db.query(
-        `UPDATE content_infographic_jobs
-            SET status = 'running', claimed_by = $2, started_at = now()
-          WHERE id = (
-            SELECT id
-              FROM content_infographic_jobs
-             WHERE workspace_id = $1
-               AND status = 'queued'
-               AND (target_worker IS NULL OR target_worker = $2)
-             ORDER BY created_at ASC
-             FOR UPDATE SKIP LOCKED
-             LIMIT 1
-          )
-        RETURNING id::text, workspace_id::text, input_hash, system_prompt, user_prompt`,
-        [ws, deps.workerId],
-      );
-      return (res.rows[0] as ClaimedInfographicJob | undefined) ?? null;
-    });
-    if (row) {
-      claimed = row;
-      break;
-    }
-  }
-
-  if (!claimed) return { processed: false };
-
-  try {
-    const raster = readRaster(await deps.renderer.render(claimed.system_prompt, claimed.user_prompt));
-    const serialized = JSON.stringify(raster);
-    await withWs(claimed.workspace_id, async (db: PoolClient) => {
-      await db.query(
-        `INSERT INTO content_model_job_cache(workspace_id, job, input_hash, output)
-         VALUES ($1, 'infographic', $2, $3)
-         ON CONFLICT (workspace_id, job, input_hash) DO UPDATE SET output = EXCLUDED.output`,
-        [claimed!.workspace_id, claimed!.input_hash, serialized],
-      );
-      await db.query(
-        `UPDATE content_infographic_jobs
-            SET status = 'succeeded', finished_at = now(), error_message = NULL
-          WHERE workspace_id = $1 AND id = $2::uuid`,
-        [claimed!.workspace_id, claimed!.id],
-      );
-    });
-    return { processed: true, jobId: claimed.id, status: 'succeeded' };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await withWs(claimed.workspace_id, async (db: PoolClient) => {
-      await db.query(
-        `UPDATE content_infographic_jobs
-            SET status = 'failed', finished_at = now(), error_message = $3
-          WHERE workspace_id = $1 AND id = $2::uuid`,
-        [claimed!.workspace_id, claimed!.id, message.slice(0, 500)],
-      );
-    });
-    return { processed: true, jobId: claimed.id, status: 'failed', error: message };
-  }
+  maxAttempts?: number;
+  log?: (msg: string) => void;
+}): Promise<ProcessInfographicResult> {
+  return processNextWithTx({
+    ...deps,
+    withWorkspace: deps.withWorkspace ?? (withWorkspaceTx as unknown as InfographicWorkspaceTx),
+  });
 }
 
 export function startRemoteInfographicWorker(opts: {
   query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
   workerId: string;
+  withWorkspaceTx?: InfographicWorkspaceTx;
   pollMs?: number;
   log?: (msg: string) => void;
 }) {
-  const log = opts.log ?? console.log;
-  const renderer = configuredInfographicRenderer();
-  if (!renderer) {
-    log(`🖼️ [infographic-worker] 未检测到 Bella/Gemini 出图凭证，跳过远程出图消费 (worker=${opts.workerId})`);
-    return { stop() {} };
-  }
-  const pollMs = Math.max(1000, opts.pollMs ?? Number(process.env.CONTENT_INFOGRAPHIC_POLL_MS || 3000));
-  let active = true;
-  let running = false;
-
-  const listWorkspaces = async (): Promise<string[]> => {
-    const res = await opts.query('SELECT id::text FROM workspaces ORDER BY created_at ASC');
-    return res.rows.map((r: { id: string }) => r.id);
-  };
-
-  const tick = async () => {
-    if (!active || running) return;
-    running = true;
-    try {
-      while (active) {
-        const res = await processNextRemoteInfographicJob({
-          listWorkspaces,
-          renderer,
-          workerId: opts.workerId,
-        });
-        if (!res.processed) break;
-        log(
-          `🖼️ [infographic-worker] job=${res.jobId} status=${res.status}${res.error ? ` err=${res.error}` : ''}`,
-        );
-      }
-    } catch (err) {
-      console.warn('[infographic-worker] poll error:', err instanceof Error ? err.message : String(err));
-    } finally {
-      running = false;
-    }
-  };
-
-  const timer = setInterval(() => {
-    void tick();
-  }, pollMs);
-  if (typeof timer.unref === 'function') timer.unref();
-  void tick();
-  log(`🖼️ [infographic-worker] started (worker=${opts.workerId}, dest=${renderer.destination}, poll=${pollMs}ms)`);
-  return {
-    stop() {
-      active = false;
-      clearInterval(timer);
-    },
-  };
+  return startWithTx({
+    ...opts,
+    withWorkspaceTx: opts.withWorkspaceTx ?? (withWorkspaceTx as unknown as InfographicWorkspaceTx),
+  });
 }
