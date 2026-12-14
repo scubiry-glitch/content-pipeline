@@ -10,7 +10,8 @@ vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../../../../components/WorkspacePill', () => ({ WorkspacePill: () => null }));
 vi.mock('../../../../shared/moments/WorkspaceMoments', () => ({ WorkspaceMoments: () => <p>小笺目录</p> }));
 vi.mock('../useDeskFeed', () => ({ useDeskFeed: load }));
-vi.mock('./DirectoryFeeds', () => ({ ExpertBody: () => <p>顾问列表</p>, StudioBody: () => <p>任务进度</p> }));
+vi.mock('./DirectoryFeeds', () => ({ StudioBody: () => <p>任务进度</p> }));
+vi.mock('./ExpertDesk', () => ({ ExpertDesk: () => <p>顾问列表</p> }));
 vi.mock('../../../../apps/ceo/shared/roomPulse', async orig => ({ ...await orig<object>(), fetchRoomsPulse: pulse }));
 
 let tree: ReactTestRenderer;
@@ -38,7 +39,7 @@ it.each([
   ['meetings', '/meeting/today', '/meeting/library', '校对预算'],
   ['knowledge', '/kb', '/kb/graph', '开店手册'],
   ['ceo', '/ceo/internal/ceo', '/ceo/internal/ceo/planning', '六棱镜'],
-  ['experts', '/expert-library', '/expert-debate', '顾问列表'],
+  ['experts', '/expert-library', '/expert-comparison', '顾问列表'],
   ['studio', '/tasks', '/assets', '任务进度'],
 ])('新版 %s 保留原频道入口、重点子页和当前导航', async (key, old, sub, content) => {
   await mount(key);
