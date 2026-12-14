@@ -68,6 +68,9 @@ function cleanDisplayText(raw: string | null | undefined): string {
   if (!raw) return '';
   return raw
     .replace(/[\u2e80-\u2fdf]/gu, (ch) => ch.normalize('NFKC'))
+    .replace(/([：:，,（(])\s+/gu, '$1')
+    .replace(/\s+([）)，,。！？])/gu, '$1')
+    .replace(/"\s*([^"]+?)\s*"/gu, '“$1”')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 }
@@ -407,6 +410,7 @@ export async function pushDailyMomentToFeishu(
              AND m2.quote = c.quote
         )
       ORDER BY
+        (c.quote ~ '[。！？!?”」』）)]$' AND c.quote !~ '^[的了着过地得面的]') DESC,
         (c.kind IS DISTINCT FROM (SELECT kind FROM last_pushed)) DESC,
         (c.writing_state = 'written') DESC,
         (char_length(c.quote) BETWEEN 18 AND 78) DESC,
