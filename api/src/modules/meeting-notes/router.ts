@@ -46,6 +46,7 @@ import { registerTranscriptRoutes } from './routes/transcript.js';
 import { registerMeetingAskRoutes } from './routes/meetingAsk.js';
 import { registerMeetingDiscussRoutes } from './routes/meetingDiscuss.js';
 import { registerPersonDossierRoutes } from './routes/personDossier.js';
+import { collectPersonProfileMaterials, countPersonMeetingsSince } from './l3/personLlmProfileService.js';
 import { mergeContentEntities } from '../content-library/consolidation/mergeEntities.js';
 import { ensurePersonByName } from './parse/participantExtractor.js';
 import { parseTranscript } from './parse/transcriptParser.js';
@@ -1880,24 +1881,12 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         return { cached: false };
       }
 
-      // 缓存陈旧度：自 generatedAt 之后该人物出现在多少场新会议（4 张轴表 union 去重）
+      // 缓存陈旧度：自 generatedAt 之后该人物新关联的会议数
       let meetingsSinceCache: number | null = null;
       const generatedAt: string | null = profile.generatedAt ?? null;
       if (generatedAt) {
         try {
-          const sc = await db.query(
-            `SELECT COUNT(DISTINCT meeting_id)::int AS c FROM (
-               SELECT meeting_id FROM mn_speech_quality        WHERE person_id = $1 AND created_at > $2::timestamptz
-               UNION
-               SELECT meeting_id FROM mn_commitments           WHERE person_id = $1 AND created_at > $2::timestamptz
-               UNION
-               SELECT meeting_id FROM mn_role_trajectory_points WHERE person_id = $1 AND COALESCE(occurred_at, created_at) > $2::timestamptz
-               UNION
-               SELECT meeting_id FROM mn_silence_signals       WHERE person_id = $1 AND created_at > $2::timestamptz
-             ) u`,
-            [id, generatedAt],
-          );
-          meetingsSinceCache = sc.rows[0]?.c ?? 0;
+          meetingsSinceCache = await countPersonMeetingsSince(db, id, generatedAt);
         } catch (e) {
           request.log.warn({ err: e, personId: id }, 'meetingsSinceCache count failed (non-fatal)');
         }
@@ -1938,7 +1927,6 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       );
       if (pr.rows.length === 0) { reply.status(404); return { error: 'Not Found' }; }
       const person = pr.rows[0];
-      const aliases: string[] = Array.isArray(person.aliases) ? person.aliases : [];
 
       // 2) 解析 scope 限定（可选）
       let scopeUuid: string | null = null;
@@ -1947,178 +1935,20 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         if (!scopeUuid) { reply.status(404); return { error: 'scope not found' }; }
       }
 
-      // 3) 收集本人参与过的 meetingIds（4 张表 union），可选与 scope 求交
-      const meetingsRes = await db.query(
-        `SELECT DISTINCT m.id::text AS id, m.title, m.created_at,
-                COALESCE(m.metadata->>'occurred_at', m.metadata->'analysis'->>'date') AS date,
-                COALESCE(m.metadata->>'occurred_at', m.metadata->'analysis'->>'date', m.created_at::text) AS sort_key
-           FROM (
-             SELECT meeting_id FROM mn_speech_quality        WHERE person_id = $1
-             UNION
-             SELECT meeting_id FROM mn_commitments           WHERE person_id = $1
-             UNION
-             SELECT meeting_id FROM mn_role_trajectory_points WHERE person_id = $1
-             UNION
-             SELECT meeting_id FROM mn_silence_signals       WHERE person_id = $1
-           ) mids
-           JOIN assets m ON m.id::text = mids.meeting_id::text
-          WHERE ($2::uuid IS NULL OR mids.meeting_id IN (
-                  SELECT meeting_id::uuid FROM mn_scope_members WHERE scope_id = $2::uuid
-                ))
-          ORDER BY sort_key DESC
-          LIMIT 10`,
-        [id, scopeUuid],
-      );
-      const meetings: Array<{ id: string; title: string | null; date: string | null; created_at: any }> = meetingsRes.rows;
-      if (meetings.length === 0) {
+      // 3-6) 收集全部关联会议、结构化轨迹、原文发言/提及片段并拼装 userPrompt
+      const materials = await collectPersonProfileMaterials(db, person, {
+        scopeId: q.scopeId ?? null,
+        scopeUuid,
+      });
+      if (!materials) {
         reply.status(409);
         return {
           error: 'NO_HISTORY',
+          code: 'NO_HISTORY',
           message: '该人物没有任何关联会议轨迹，无法生成画像（先跑过会议解析或导入数据）。',
         };
       }
-      const meetingIds = meetings.map((m) => m.id);
-
-      // 4) 该人物的原料：commitments / role_trajectory / speech_quality / silence_signals
-      const [cmtR, roleR, sqR, silenceR, biasR] = await Promise.all([
-        db.query(
-          `SELECT meeting_id::text AS meeting_id, text, due_at, state, progress, created_at
-             FROM mn_commitments
-            WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-            ORDER BY created_at DESC LIMIT 60`,
-          [id, meetingIds],
-        ).catch(() => ({ rows: [] })),
-        db.query(
-          `SELECT meeting_id::text AS meeting_id, role_label, confidence, occurred_at
-             FROM mn_role_trajectory_points
-            WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-            ORDER BY occurred_at DESC NULLS LAST LIMIT 30`,
-          [id, meetingIds],
-        ).catch(() => ({ rows: [] })),
-        db.query(
-          `SELECT meeting_id::text AS meeting_id, entropy_pct, followed_up_count,
-                  quality_score, created_at
-             FROM mn_speech_quality
-            WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-            ORDER BY created_at DESC LIMIT 30`,
-          [id, meetingIds],
-        ).catch(() => ({ rows: [] })),
-        db.query(
-          `SELECT meeting_id::text AS meeting_id, state, created_at
-             FROM mn_silence_signals
-            WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-            ORDER BY created_at DESC LIMIT 30`,
-          [id, meetingIds],
-        ).catch(() => ({ rows: [] })),
-        db.query(
-          `SELECT meeting_id::text AS meeting_id, bias_type, where_excerpt, severity, mitigated, created_at
-             FROM mn_cognitive_biases
-            WHERE by_person_id = $1 AND meeting_id::text = ANY($2::text[])
-            ORDER BY created_at DESC LIMIT 20`,
-          [id, meetingIds],
-        ).catch(() => ({ rows: [] })),
-      ]);
-
-      // 5) 原文：从 assets.metadata.parse_segments.segments 里挑出 speaker 是该人物的段落
-      const segRes = await db.query(
-        `SELECT id::text AS meeting_id, metadata->'parse_segments'->'segments' AS segs
-           FROM assets WHERE id::text = ANY($1::text[])`,
-        [meetingIds],
-      ).catch(() => ({ rows: [] }));
-      const speakerNames = new Set<string>([person.canonical_name, ...aliases].map((n: string) => String(n).toLowerCase()));
-      const speakerSegments: Array<{ meeting_id: string; text: string }> = [];
-      const PER_MEETING_SEG_CAP = 5;
-      const SEG_CHAR_CAP = 400;
-      for (const row of segRes.rows) {
-        const raw = row.segs;
-        const segs: any[] = Array.isArray(raw) ? raw : (typeof raw === 'string' ? safeJson(raw) : []);
-        if (!Array.isArray(segs)) continue;
-        let kept = 0;
-        for (const s of segs) {
-          if (kept >= PER_MEETING_SEG_CAP) break;
-          const speaker = String((s as any)?.speaker ?? '').trim().toLowerCase();
-          if (!speaker || !speakerNames.has(speaker)) continue;
-          const text = String((s as any)?.text ?? '').trim();
-          if (!text || text.length < 30) continue;
-          speakerSegments.push({
-            meeting_id: row.meeting_id,
-            text: text.length > SEG_CHAR_CAP ? text.slice(0, SEG_CHAR_CAP) + '…' : text,
-          });
-          kept++;
-        }
-      }
-
-      // 6) 拼 prompt
-      const meetingById = new Map(meetings.map((m) => [m.id, m]));
-      const fmtMeeting = (mid: string) => {
-        const m = meetingById.get(mid);
-        return m ? `「${m.title ?? mid.slice(0, 8)}」(${m.date ?? '日期未知'})` : mid.slice(0, 8);
-      };
-
-      const lines: string[] = [];
-      lines.push(`# 人物画像生成原料`);
-      lines.push(``);
-      lines.push(`## 基本信息`);
-      lines.push(`- 姓名：${person.canonical_name}`);
-      if (aliases.length) lines.push(`- 别名：${aliases.join(', ')}`);
-      if (person.role) lines.push(`- 角色：${person.role}`);
-      if (person.org)  lines.push(`- 组织：${person.org}`);
-      lines.push(``);
-
-      lines.push(`## 参与的近 ${meetings.length} 场会议`);
-      for (const m of meetings) lines.push(`- ${m.date ?? '?'} ${m.title ?? '(无标题)'}`);
-      lines.push(``);
-
-      if (cmtR.rows.length) {
-        lines.push(`## 承诺轨迹 (${cmtR.rows.length} 条)`);
-        for (const c of cmtR.rows.slice(0, 30)) {
-          lines.push(`- [${c.state}] ${fmtMeeting(c.meeting_id)} · ${c.text}${c.due_at ? ` (due ${String(c.due_at).slice(0, 10)})` : ''}`);
-        }
-        lines.push(``);
-      }
-
-      if (roleR.rows.length) {
-        lines.push(`## 角色演化`);
-        for (const r of roleR.rows.slice(0, 20)) {
-          lines.push(`- ${fmtMeeting(r.meeting_id)} → ${r.role_label} (置信 ${Number(r.confidence ?? 0).toFixed(2)})`);
-        }
-        lines.push(``);
-      }
-
-      if (sqR.rows.length) {
-        const avgEntropy = sqR.rows.reduce((s: number, r: any) => s + Number(r.entropy_pct ?? 0), 0) / sqR.rows.length;
-        const totalFollowed = sqR.rows.reduce((s: number, r: any) => s + Number(r.followed_up_count ?? 0), 0);
-        const avgQuality = sqR.rows.reduce((s: number, r: any) => s + Number(r.quality_score ?? 0), 0) / sqR.rows.length;
-        lines.push(`## 发言质量汇总（最近 ${sqR.rows.length} 场）`);
-        lines.push(`- 平均熵值（话题分散度）：${avgEntropy.toFixed(2)}`);
-        lines.push(`- 被跟进次数总和：${totalFollowed}`);
-        lines.push(`- 平均质量分：${avgQuality.toFixed(2)}`);
-        lines.push(``);
-      }
-
-      if (silenceR.rows.length) {
-        const counts: Record<string, number> = {};
-        for (const r of silenceR.rows) counts[String(r.state)] = (counts[String(r.state)] ?? 0) + 1;
-        lines.push(`## 沉默信号分布（最近 ${silenceR.rows.length} 场）`);
-        for (const k of Object.keys(counts)) lines.push(`- ${k}: ${counts[k]} 次`);
-        lines.push(``);
-      }
-
-      if (biasR.rows.length) {
-        lines.push(`## 历史认知偏差（${biasR.rows.length} 条）`);
-        for (const b of biasR.rows.slice(0, 12)) {
-          lines.push(`- [${b.severity}] ${b.bias_type}${b.mitigated ? ' (已缓解)' : ''} — ${String(b.where_excerpt ?? '').slice(0, 160)}`);
-        }
-        lines.push(``);
-      }
-
-      if (speakerSegments.length) {
-        lines.push(`## 原文片段（共 ${speakerSegments.length} 段，每段最多 ${SEG_CHAR_CAP} 字）`);
-        for (const s of speakerSegments) {
-          lines.push(`- ${fmtMeeting(s.meeting_id)}: "${s.text.replace(/\s+/g, ' ').trim()}"`);
-        }
-        lines.push(``);
-      }
+      const { userPrompt, sources } = materials;
 
       const systemPrompt = `你是一位资深的组织行为分析师 + 决策心智建模师 + 专家档案构建师。基于一位成员在多场内部会议中的承诺轨迹、发言质量数据、角色演化、沉默信号和原文发言片段，生成一份"人物画像 + 可直接灌入专家库的档案"。
 
@@ -2238,15 +2068,13 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 约束：
 - 每条断言必须能映射回原料中的某条承诺/发言/事件；引用用「会议名」+ 摘要的形式
 - JSON 部分**必须是合法 JSON**（双引号、无尾逗号、无 # 注释），所有"<...>"占位符替换为真实内容
-- signature_phrases 必须从原料里真实摘取，不许编造
+- signature_phrases 必须从"本人原文发言片段"里真实摘取，不许编造；若原料中仅有参会记录或他人提及、无本人直接发言片段，则 signature_phrases 填 []
 - mentalModels：至少 2 条，最多 4 条；每条 evidence 必须能在原料里指出来，原料不足就少给一条而非编造
 - heuristics：至少 1 条，最多 4 条；trigger 写他在什么场景下触发该规则，rule 写一句话规则
 - emm.factor_hierarchy 是权重映射，每个 key 必须出现在 critical_factors 里，value 是 0~1 的小数，所有权重之和≈1
 - emm.veto_rules：必须能映射回原料里"他实际拒绝过/警告过"的发言，找不到就给 1-2 条最保守的占位（不能为空数组）
 - output_schema.rubrics：至少 1 维度，levels 必须给 score=1/3/5 三档（不能只给 5）
 - 整体语气贯穿欣赏式：把这个人当作"值得为他建一个专家智能体"的对象来描摹`;
-
-      const userPrompt = lines.join('\n');
 
       // 7) 调 LLM
       let result: { content: string; model: string; usage?: any };
@@ -2259,20 +2087,10 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       } catch (e: any) {
         request.log.error({ err: e, personId: id }, 'llm-profile generation failed');
         reply.status(503);
-        return { error: 'LLM_UNAVAILABLE', message: e?.message ?? String(e) };
+        return { error: 'LLM_UNAVAILABLE', code: 'LLM_UNAVAILABLE', message: e?.message ?? String(e) };
       }
 
       const generatedAt = new Date().toISOString();
-      const sources = {
-        meetings: meetings.length,
-        commitments: cmtR.rows.length,
-        roleTrajectory: roleR.rows.length,
-        speechRows: sqR.rows.length,
-        silenceRows: silenceR.rows.length,
-        biases: biasR.rows.length,
-        segments: speakerSegments.length,
-        scopeId: q.scopeId ?? null,
-      };
 
       // 8) 可选持久化
       if (body.persist) {

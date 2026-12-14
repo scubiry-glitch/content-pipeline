@@ -97,11 +97,13 @@ export async function getPersonMeetings(db: Db, personId: string): Promise<Perso
   const res = await db.query(
     `WITH mtgs AS (
        SELECT meeting_id::text AS mid FROM mn_commitments            WHERE person_id            = $1
+       UNION SELECT meeting_id::text FROM mn_meeting_participants     WHERE confirmed_person_id  = $1
        UNION SELECT meeting_id::text FROM mn_role_trajectory_points   WHERE person_id            = $1
        UNION SELECT meeting_id::text FROM mn_speech_quality           WHERE person_id            = $1
        UNION SELECT meeting_id::text FROM mn_silence_signals          WHERE person_id            = $1
        UNION SELECT meeting_id::text FROM mn_focus_map                WHERE person_id            = $1
        UNION SELECT meeting_id::text FROM mn_decisions                WHERE proposer_person_id   = $1
+       UNION SELECT abstracted_from_meeting_id::text FROM mn_judgments WHERE author_person_id    = $1
        UNION SELECT meeting_id::text FROM mn_assumptions              WHERE verifier_person_id   = $1
        UNION SELECT meeting_id::text FROM mn_cognitive_biases         WHERE by_person_id         = $1
        UNION SELECT meeting_id::text FROM mn_counterfactuals          WHERE rejected_by_person_id = $1
