@@ -14,6 +14,17 @@ const glimmerNoise =
   /阳光(?:融资|信贷|贷款|食堂|政务|采购|保险|理财|招采)|掌声欢迎|热烈掌声|灯光秀|打卡|光线追踪|[\p{Unified_Ideograph}]{2,6}(?:苑|大厦|小区|花园)|曝光|等距视角|低多边形|3D|生图|提示词|渲染|像素|亿元|万元|利率报到|股票代码/iu;
 const highlightNegative =
   /没有|未能|并未|尚未|仍未|待明确|待定|待确认|拟|将于|初步规划|目前处于|准备阶段|如果|希望|计划|预计|争取|能否|是否|[?？]/u;
+const proverb =
+  /酒香也怕巷子深|磨刀不误砍柴工|欲速则不达|一口吃不成(?:个)?胖子|罗马不是一天建成的?|万事开头难|巧妇难为无米之炊|好钢(?:要)?用在刀刃上|摸着石头过河|牵一发而动全身|行百里者半九十|千里之堤[，,]?溃于蚁穴|授人以鱼不如授人以渔|治标不治本|头痛医头[，,]?脚痛医脚|雷声大[，,]?雨点小|换汤不换药|一分钱一分货|羊毛出在羊身上|天下没有免费的午餐|鸡蛋(?:不要)?放在(?:同)?一个篮子|船到桥头自然直|丑媳妇总要见公婆|心急吃不了热豆腐|兵马未动[，,]?粮草先行|没有金刚钻[，,]?别揽瓷器活|赔了夫人又折兵|捡了芝麻丢了西瓜/u;
+const emotion =
+  /哭了|红了眼|眼眶|眼泪|泪水|崩溃|心疼|心酸|委屈|憋屈|窝火|揪心|扛不住|熬不住|撑不住|睡不着|舍不得|不甘心|太难了|真的很难|很感动|特别感动|挺感动|鼻子一酸|激动得|手心冒汗|后背发凉|吓了一跳|心里发慌|心里没底|很焦虑|特别焦虑|很失望|特别失望|憋了一口气|咬着牙/u;
+const dissent =
+  /坚决反对|强烈反对|明确反对|当场反对|不同意(?!见)|不认同|不赞成|吵了起来|吵起来|争执不下|争论不休|争了(?:很久|半天|一下午|好几轮)|拍了桌子|拍桌子|各执一词|僵持不下|分歧(?:很大|巨大|明显|严重)|针锋相对|唱反调|不买账|当场否|否决了|驳回了/u;
+const milestone =
+  /拍板(?=了|定|[，,])|一锤定音|定下来了|就这么定了|签下|签约了|正式签约|中标(?![金项额率统])|拿下了|首单落地|第一单|(?:成功)?破冰(?:了|成功)|成功破冰|扭亏为盈|扭亏|打通了|跑通了|零的突破|翻了一番|创历史新高|叫停了|当场叫停|砍掉了(?!\s*[\d.])|果断放弃|及时收手/u;
+// 年报、政府工作报告的套话：句式再像论断也不入笺。
+const officialese =
+  /牢牢|筑牢|守牢|守住.{0,8}底线|确保.{2,14}(?:可控|落实|到位|安全)|零容忍|高质量发展|深入贯彻|全面贯彻|稳中求进|坚决打好|扎实推进|奋力|全力以赴|保驾护航|习近平|党中央|党委|新时代|主题教育/u;
 const bureaucratic = /先(?:核清|通读|梳理|收集|汇总|报送).{2,24}再(?:选择|按本|开展|推进|上报)/u;
 
 // 先选高辨识度细节、边界论断与时间对账信号；同类候选优先选干净完整、适合独立阅读的一句。
@@ -71,6 +82,68 @@ const readings: Reading[] = [
     }),
   },
   {
+    // 「低用信率不是病，…才是病」「真正的窗口是财政贴息，不是对手虚弱」「解决的是获客，不是授信闭环」：病灶型论断。
+    match: /不是.{1,24}[，,].{1,32}才是|真正的.{1,16}是.{2,24}[，,]不是|解决的是.{2,20}[，,]不是/u,
+    maxHit: 64,
+    bonus: () => 1.4,
+    note: (_hit, norm) =>
+      /病|症|根/u.test(norm)
+        ? {
+            kind: 'echo',
+            title: '病根在后半句',
+            body: '前半句替一个常见的误诊开了脱，后半句才点出真正的病根。眼下我们在治哪一个？',
+          }
+        : {
+            kind: 'echo',
+            title: '后半句才是正题',
+            body: '容易被当成答案的，被这句话轻轻放到了一边。若按后半句重排，手头哪件事要先挪位置？',
+          },
+  },
+  {
+    match: /只有[^，,；;]{2,14}才[^，,；;]{2,16}[。！!]$/u,
+    maxHit: 40,
+    guard: (norm) => norm.length <= 36,
+    note: () => ({
+      kind: 'echo',
+      title: '门槛在哪里',
+      body: '一句话划出了门槛：不是人人都适用。我们要服务的人，站在门槛的哪一边？',
+    }),
+  },
+  {
+    match: proverb,
+    maxHit: 16,
+    bonus: () => 0.6,
+    note: (hit) => ({
+      kind: 'echo',
+      title: '一句老话',
+      body: '「' + hit + '」是老话，放在这里却正好压住了整段分析。换到手头的事，它提醒的是哪一处？',
+    }),
+  },
+  {
+    // 情感强烈：人在事里的真实反应，比结论更容易被记住。
+    match: emotion,
+    maxHit: 10,
+    guard: (norm) => norm.length <= 72 && !/感动中国|[%％]|同比|亿元|万元/u.test(norm),
+    bonus: () => 0.4,
+    note: () => ({
+      kind: 'glimmer',
+      title: '心里那一下',
+      body: '结论会被改写，那一刻的心情却很难再找回来。再读一遍，当时压在心上的是什么？',
+    }),
+  },
+  {
+    // 分歧剧烈：先不判输赢，封存起来留给结果对账。
+    match: dissent,
+    maxHit: 12,
+    guard: (norm) => norm.length <= 90 && !/请|如有|可于|反馈|征求意见|异议的?[，,]?(?:应|须|可)/u.test(norm),
+    bonus: () => 0.5,
+    note: () => ({
+      kind: 'letter',
+      title: '留给时间裁判的分歧',
+      body: '分歧先记下，不急着判输赢。等结果出来再翻回这一页：当时谁的担心落了地？',
+    }),
+  },
+  {
     match:
       /不抢戏但永远在|一起坚持了\s*[零一二三四五六七八九十百\d]+\s*天|两人一起登顶|只凭运气[，,]?可不容易|家里最大的一笔决定|不是带看[，,]是做诊断/u,
     maxHit: 32,
@@ -98,8 +171,39 @@ const readings: Reading[] = [
     }),
   },
   {
+    match: milestone,
+    maxHit: 14,
+    // 「供领导拍板」「能拍板的动作」是在写拍板，不是拍了板；带大额数字或同比的是统计口径，不是现场。
+    guard: (norm) =>
+      norm.length >= 12 && !highlightNegative.test(norm) && !/力争|目标是|有望|争创|确保|(?:供|请|需要?|待|能|让)[\p{Unified_Ideograph}]{0,4}拍板/u.test(norm) &&
+      !/\d+(?:\.\d+)?\s*(?:亿|万|%|％)|同比|增量/u.test(norm),
+    note: (hit) => ({
+      kind: 'highlight',
+      title: /拍板|定音|定下|这么定/u.test(hit)
+        ? '拍板的那一刻'
+        : /叫停|砍掉|放弃|收手/u.test(hit)
+          ? '停下也是一步'
+          : /破冰|扭亏|打通|跑通|零的突破/u.test(hit)
+            ? '翻过去的那一页'
+            : '拿下的这一城',
+      body: '把这一步单独留出来。回头看，是哪一个判断或哪一次坚持，让它在那时落了地？',
+    }),
+  },
+  {
+    // 「不要一页塞十个观点；宁可拆两页。」「清批次表，不等集中爆发。」：短促、可照做的一步。
+    match: /不要.{2,20}[；;，,]\s*宁可|宁可.{1,16}[，,]也不|[，,]不等(?![于同])[^，,]{2,12}[。！!]$/u,
+    maxHit: 40,
+    guard: (norm) => norm.length <= 40,
+    bonus: () => 0.4,
+    note: () => ({
+      kind: 'highlight',
+      title: '先落这一子',
+      body: '短短一句，能照着做的只有一步。明天开工前，先把哪件事按它来？',
+    }),
+  },
+  {
     match:
-      /终于(?:等到|做到|完成|解决|达成|通过|找到|成功|实现|能)|首次(?:完成|实现|突破|达成|通过|成功|省级立法)|第一次(?:做到|成功|完成|收到|实现|独立)|由.{2,14}转为直接运营|真正的时机窗口是.{2,20}[，,]不是|达成一致|如期交付|提前完成|正式上线|顺利通过|下轮再加/u,
+      /终于(?:等到|做到|完成|解决|达成|通过|找到|成功|实现|能)|首次(?:完成|实现|突破|达成|通过|成功|省级立法)|第一次(?:做到|成功|完成|收到|实现|独立)|由.{2,14}转为直接运营|达成一致|如期交付|提前完成|正式上线|顺利通过|下轮再加/u,
     maxHit: 36,
     guard: (norm) => norm.length >= 14 && !highlightNegative.test(norm),
     note: (hit) => ({
@@ -192,7 +296,7 @@ const cutOff = (norm: string) => !/[。！？!?”』）)]$|(?:判断错|不成�
 // keeping. hardReject is case-insensitive, so these live apart from it to tell `base_prompt` from `Token`.
 const engineering =
   /[A-Za-z]+_[A-Za-z]+|\b[a-z]+[A-Z][A-Za-z]+\b|\.(?:html|pdf|md|ts|json)\b|\bDOM\b|\bCLI\b|\bWAF\b|\bAPI\b|\bUE\b|preflight|build[A-Z]|\bHTML\b|\bLLM\b/u;
-const strayHead = (norm: string) => /^[^，,。！？][，,]|^[^，,。！？]{1,4}的[，,]/u.test(norm);
+const strayHead = (norm: string) => /^[^，,。！？、][，,、]|^[^，,。！？]{1,4}的[，,]/u.test(norm);
 // Two or more spaces inside Chinese text mark a table cell or a heading skeleton.
 const spacedFragment = (norm: string) => (norm.match(/\p{Unified_Ideograph} \p{Unified_Ideograph}/gu) ?? []).length >= 2;
 const doubled = (norm: string) => (norm.match(/([\p{Unified_Ideograph}])\1/gu)?.length ?? 0) >= 3;
@@ -265,7 +369,7 @@ export function draftMoment(passages: MomentSource['passages']): MomentDraft | n
       const keepsLabel = stripped !== labeled && /证伪/u.test(labeled.slice(0, labeled.length - stripped.length));
       for (const norm of [...new Set(keepsLabel ? [labeled, stripped] : [stripped, labeled])]) {
       const oddQuotes = ((norm.match(/"/gu) ?? []).length) % 2 === 1;
-      if (hardReject.test(norm) || engineering.test(norm) || /^[的了着过地得]|^面的/u.test(norm) || oddQuotes || /[：:，,、]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm) || spoken(norm) || cutOff(norm) || strayHead(norm) || doubled(norm) || spacedFragment(norm)) continue;
+      if (hardReject.test(norm) || officialese.test(norm) || engineering.test(norm) || /^[的了着过地得]|^面的/u.test(norm) || oddQuotes || /[：:，,、]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm) || spoken(norm) || cutOff(norm) || strayHead(norm) || doubled(norm) || spacedFragment(norm)) continue;
       const quote = clean.slice(labeled.indexOf(norm));
       for (const [i, { match, maxHit = 12, guard, bonus, note }] of readings.entries()) {
         const hit = match.exec(norm);
