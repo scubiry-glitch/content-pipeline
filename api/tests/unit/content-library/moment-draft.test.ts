@@ -262,3 +262,16 @@ describe('rules-9：会议摘句误触', () => {
     expect(draftMoment([passage('只有适配的人才觉得它有用。')])?.title).toBe('门槛在哪里');
   });
 });
+
+describe('rules-10：报告体句式与待办清单', () => {
+  const one = (text: string) => draftMoment([{ text, turn: 0 }]);
+  it('省掉「而是」的反转也算', () => {
+    expect(one('挡住 3.2 万亿的从来不是预算，是民法典第二百零六条抹不掉的抵押权追及效力。')).toMatchObject({ kind: 'echo' });
+    expect(one('洞察：存量时代的政策红利主要是确权红利，不是杠杆红利。'))
+      .toMatchObject({ kind: 'echo', title: '划掉的那一半', quote: '存量时代的政策红利主要是确权红利，不是杠杆红利。' });
+  });
+  it('待补、挂账和「首单落地时间」这类清单项不是喜报', () => {
+    expect(one('广东正式稿文本（10-24 后）、首单落地时间（待补挂账）。')).toBeNull();
+    expect(one('他是新来的，不是老员工。')).toBeNull();
+  });
+});
