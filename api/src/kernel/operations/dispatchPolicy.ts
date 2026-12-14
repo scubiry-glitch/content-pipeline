@@ -62,15 +62,16 @@ export function meetingTarget(hint: string | null | undefined): string {
   if (trimmed && !MEETING_NODES.includes(trimmed)) {
     throw Error('该节点不能领取会议任务');
   }
-  return trimmed || laptop;
+  // 12-15 路由评估：本机 3/3 成功约 2 分钟，笔记本/14 走跨境隧道连库常超时，未指定节点的会议默认改由本机跑。
+  return trimmed || localMac;
 }
 
 /** Ordered worker preference chain per task, preserving optional eligible preferred override. */
 export function fallbackOrder(task: Feature, preferred?: string | null): string[] {
   let defaults: string[];
-  if (task === 'meeting' || task === 'review' || task === 'excerpt') {
+  if (task === 'review' || task === 'excerpt') {
     defaults = [laptop, localMac];
-  } else if (task === 'ceo') {
+  } else if (task === 'meeting' || task === 'ceo') {
     defaults = [localMac, laptop];
   } else if (task === 'infographic' || task === 'art') {
     defaults = [beijing, localMac, laptop];

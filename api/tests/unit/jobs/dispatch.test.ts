@@ -57,8 +57,10 @@ describe('dispatch & fallback policy', () => {
 
   it('keeps raw and private tasks off volcano-beijing and allows local-mac fallback', () => {
     for (const task of ['meeting', 'review', 'excerpt'] as const) {
-      expect(choose(task, [cloud, laptopWorker, localMacWorker])).toBe(laptop);
+      // 12-15 起会议默认本机优先，审阅/摘录仍笔记本优先
+      expect(choose(task, [cloud, laptopWorker, localMacWorker])).toBe(task === 'meeting' ? localMac : laptop);
       expect(choose(task, [cloud, localMacWorker])).toBe(localMac);
+      expect(choose(task, [cloud, laptopWorker])).toBe(laptop);
       expect(choose(task, [cloud])).toBeNull();
     }
     expect(choose('ceo', [cloud, laptopWorker, localMacWorker])).toBe(localMac);
@@ -67,7 +69,7 @@ describe('dispatch & fallback policy', () => {
     expect(meetingTarget(localMac)).toBe(localMac);
     expect(meetingTarget('cloud-worker-14')).toBe('cloud-worker-14'); // 12-14 用户放开：会议原文可派火山 14
     expect(() => meetingTarget('huoshanpro')).toThrow();
-    expect(meetingTarget(null)).toBe(laptop);
+    expect(meetingTarget(null)).toBe(localMac);
   });
 
   it('orders public infographic/art as beijing -> local-mac -> laptop, document as local-mac -> beijing -> laptop, writing as beijing -> laptop -> local-mac', () => {

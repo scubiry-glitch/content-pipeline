@@ -717,7 +717,7 @@ export class RunEngine {
 
     // 路由解析 (api/config/run-routing.json)：根据 (module='mn', scope_id, axis, mode)
     // 决定 target_worker。
-    // 单场会议默认只入笔记本队列，允许明确指定本机。其他范围使用既有规则。
+    // 单场会议默认入本机队列（12-15 改），可显式指定笔记本或 14。其他范围使用既有规则。
     const { resolveTargetWorker } = await import('../../run-routing/index.js');
     const _routingCriteria = {
       module: 'mn' as const,
