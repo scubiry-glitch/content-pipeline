@@ -11,7 +11,7 @@ type Reading = {
 };
 
 const glimmerNoise =
-  /阳光(?:融资|信贷|贷款|食堂|政务|采购|保险|理财|招采)|等距视角|低多边形|3D|生图|提示词|渲染|像素|亿元|万元|利率报到|股票代码/iu;
+  /阳光(?:融资|信贷|贷款|食堂|政务|采购|保险|理财|招采)|[\p{Unified_Ideograph}]{2,6}(?:苑|大厦|小区|花园)|曝光|等距视角|低多边形|3D|生图|提示词|渲染|像素|亿元|万元|利率报到|股票代码/iu;
 const highlightNegative =
   /没有|未能|并未|尚未|仍未|待明确|待定|待确认|拟|将于|初步规划|目前处于|准备阶段|如果|希望|计划|预计|争取|能否|是否|[?？]/u;
 const bureaucratic = /先(?:核清|通读|梳理|收集|汇总|报送).{2,24}再(?:选择|按本|开展|推进|上报)/u;
@@ -96,7 +96,7 @@ const readings: Reading[] = [
     match:
       /终于(?:等到|做到|完成|解决|达成|通过|找到|成功|实现|能)|首次(?:完成|实现|突破|达成|通过|成功|省级立法)|第一次(?:做到|成功|完成|收到|实现|独立)|由.{2,14}转为直接运营|真正的时机窗口是.{2,20}[，,]不是|达成一致|如期交付|提前完成|正式上线|顺利通过|(?:决定|敲定|确定)了|下轮再加/u,
     maxHit: 36,
-    guard: (norm) => !highlightNegative.test(norm),
+    guard: (norm) => norm.length >= 14 && !highlightNegative.test(norm),
     note: (hit) => ({
       kind: 'highlight',
       title: /第一次|首次/u.test(hit) ? '第一次，值得记下' : '往前走了一步',
@@ -166,6 +166,8 @@ const hardReject =
   /https?:|www\.|@|<[^>]+>|!\[[^\]]*\]\(|[/\\](?:root|Users|var|tmp)[/\\]|99wiki[/\\]|INDEX\s*#\d|[|{}]|说话人\s*\d|\[\d{1,2}:\d{2}(?::\d{2})?\]|\(\d{1,2}:\d{2}(?::\d{2})?\)|→|⇒|^\p{L}[\p{L}\p{N}·]{0,15}(?:\([^)\n]{0,24}\)){1,3}\s*[:：]|这个这个|(?:这个|那个){2,}|对对对|呃.{0,8}呃|题外话|玩一圈|归档于|接手后应|详见附件|请查收|以下简称|股票代码|\*\*|\\n|\u0000/iu;
 const truncatedTail = /[；;]\s*(?:同时|另外|此外|并且|而且|其中|后续|已请|详见)[^。！？!?]*$/u;
 const chatterCount = (norm: string) => (norm.match(/然后|就是|其实|的话|嘛|呢|那么|那个|对吧/gu)?.length ?? 0);
+// Six or more commas before any full stop marks pasted ASR transcript rather than a written sentence.
+const runOn = (norm: string) => /,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,/u.test(norm);
 
 /** 仅通过索引切片剥离行首项目符号与标签，确保返回字符串永远是原文的精确连续子串 */
 function extractCleanQuoteSlice(rawLine: string): string | null {
@@ -177,7 +179,7 @@ function extractCleanQuoteSlice(rawLine: string): string | null {
   if (end - start < 9) return null;
 
   const prefixNorm = rawLine.slice(start, Math.min(end, start + 28)).normalize('NFKC');
-  const bulletMatch = /^(?:[>\-*•●▪]+\s*|\d{1,2}[.、）)]\s*|[（(]\d{1,2}[)）]\s*|\d{1,2}[\p{Unified_Ideograph}]{0,10}[:：]\s*)+/u.exec(prefixNorm);
+  const bulletMatch = /^(?:[>\-*•●▪]+\s*|\d{1,2}[.、）)]\s*|[（(]\d{1,2}[)）]\s*|[一二三四五六七八九十]{1,3}\s+|\d{1,2}[\p{Unified_Ideograph}]{0,10}[:：]\s*)+/u.exec(prefixNorm);
   if (bulletMatch && bulletMatch[0].length < end - start) {
     start += bulletMatch[0].length;
   }
@@ -210,7 +212,7 @@ export function draftMoment(passages: MomentSource['passages']): MomentDraft | n
       if (!quote || quote.length < 9 || quote.length > 108) continue;
       const norm = quote.normalize('NFKC');
       const oddQuotes = ((norm.match(/"/gu) ?? []).length) % 2 === 1;
-      if (hardReject.test(norm) || oddQuotes || /[：:]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4) continue;
+      if (hardReject.test(norm) || oddQuotes || /[：:]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm)) continue;
       for (const [i, { match, maxHit = 12, guard, bonus, note }] of readings.entries()) {
         const hit = match.exec(norm);
         if (!hit || hit[0].length > maxHit) continue;

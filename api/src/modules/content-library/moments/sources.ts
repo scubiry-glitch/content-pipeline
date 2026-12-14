@@ -31,7 +31,7 @@ const latestAnalysis = `(SELECT jsonb_build_array(r.id, extract(epoch FROM r.fin
 
 // Bump when the reading rules in draft.ts change. Checked-but-empty sources are keyed by revision only,
 // so a new version re-examines them without deleting rows.
-export const momentRulesVersion = 'moments-rules-2';
+export const momentRulesVersion = 'moments-rules-3';
 
 // Hash the text even if an importer forgot to advance updated_at. Numeric time is session-timezone independent.
 export const revision = `encode(sha256(convert_to(jsonb_build_array(

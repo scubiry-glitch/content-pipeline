@@ -93,5 +93,14 @@ describe('时刻只摘录当前来源的完整句子', () => {
     const d = draftMoment([passage(numbered)]);
     expect(d?.quote.startsWith('深耕优质客群')).toBe(true);
     expect(numbered.includes(d!.quote)).toBe(true);
+
+    expect(draftMoment([passage('让，决定了可⽐性。')])).toBeNull();
+    expect(draftMoment([passage('五 下⼀阶段：从「购买曝光」迁移到「购买确定性」')])).toBeNull();
+    expect(draftMoment([passage('洋滨海大厦、阳光花地苑、心语家园、鼎太风华等密集成交。')])).toBeNull();
+    expect(
+      draftMoment([
+        passage('应该我们去沟通，我觉得是一个沟通问题，先放一边上就可以肯定聊，然后主要是咱们商业上是不是决定他的决策点不在于趣活支不支持，而在于'),
+      ]),
+    ).toBeNull();
   });
 });
