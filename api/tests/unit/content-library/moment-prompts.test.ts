@@ -143,3 +143,15 @@ describe('公开来源发完整原句加规则角度（public-full-quote-v2）',
     }
   });
 });
+
+describe('输出安全检查不误伤常用说法', () => {
+  it('哪一层、一块、年份放行；门牌、金额、号码仍拦', () => {
+    const ok = (body: string) => parseMomentWriting(JSON.stringify({ title: '底座', body }));
+    expect(ok('眼下这件工作，卡住我们的那个触发点，藏在哪一层底座里？')).toBeTruthy();
+    expect(ok('眼下这件事，托着它的底座是哪一块，哪一环能删掉？')).toBeTruthy();
+    expect(ok('一九七八年建成的老楼，五十四户，把这条路走通了。')).toBeTruthy();
+    expect(ok('那栋楼在二十八号楼旁边，再去看看。')).toBeNull();
+    expect(ok('我们把最后二十万元留给他们。')).toBeNull();
+    expect(ok('号码是一三八一二三四五六七八，记得回。')).toBeNull();
+  });
+});
