@@ -621,3 +621,9 @@
 - 新发起的辩论在 `params.workspaceId` 记录工作区；新增 `GET /expert-library/discussions` 与 `PATCH /expert-library/discussions/:id/review`，均只读写本工作区记录。回看结论记在 `params.review`，与原辩论页星级评分分开，不改表结构。此前 29 条辩论没有工作区归属，不出现在频道中，仍可在原辩论页查看。
 - 前瞻、预演、假设三种看法与采纳理由、前提核对留待下一步，需要新的生成提示词和存储。
 - 验证：API 2556 项单测中仅迁移清单一项失败，主分支同样失败；前端 679 项中仅研究产品页一项既有失败。两端类型检查、生产构建通过；SQL 在真实库的回滚事务中验证。
+- 2026-12-14 上线：前端在 `desk-mast-20261213-203311/source` 上只叠加本项补丁构建（main 上未发布的研究产品页改动不随行），API 17:10 AEDT 重启。部署记录 `content-pipeline-backups/deployments/experts-20261214-170830/`，旧 dist 备份 `~/content-pipeline-data/webapp-dist-before-experts-20261214-170830`。
+- 2026-12-14 旧辩论归入工作区（用户确认「归入各自的」）：按议题与各工作区资料标题的匹配归属，只给 `params` 增加 `workspaceId`，不改内容、不删记录。撤回：`params - 'workspaceId'`。清单 `content-pipeline-backups/deployments/experts-backfill-20261214/plan.json`。
+  - **99wiki（10）**：江苏银行信用卡复盘提纲、高端权益信用卡与境外经营、车抵贷宁波兜底、省外四分行消费贷对标、银行保险合作、车生活方案评审、江苏银行车生活可行性、Token 信用卡、个体工商户贷款复制、OPC。
+  - **Default（5）**：高端美租装修消费贷、北京二手房后市、省心租核心价值、贝壳 ACN 与经纪人、保租房定价。
+  - **不归（14）**：测试 4 条（SRC-TEST、测试 Kimi 路由、测试议题、仅「江苏银行」）；重复 10 条，只保留同一议题更新的一条。
+  - 判断依据较弱、可按需改归：省心租（99wiki 3 / Default 2 篇资料）、银行保险合作（按银行类归 99wiki）。
