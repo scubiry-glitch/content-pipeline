@@ -47,6 +47,8 @@ describe('dispatch & fallback policy', () => {
     expect(choose('ceo', [cloud])).toBeNull();
     expect(() => meetingTarget(beijing)).toThrow();
     expect(meetingTarget(localMac)).toBe(localMac);
+    expect(meetingTarget('cloud-worker-14')).toBe('cloud-worker-14'); // 12-14 用户放开：会议原文可派火山 14
+    expect(() => meetingTarget('huoshanpro')).toThrow();
     expect(meetingTarget(null)).toBe(laptop);
   });
 

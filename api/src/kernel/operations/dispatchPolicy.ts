@@ -48,10 +48,18 @@ export function isWorkerEligibleForTask(worker: string, task: Feature): boolean 
   return true;
 }
 
-/** Validate explicit workerHint for single-meeting tasks. Only local trusted nodes are allowed. */
+/**
+ * 火山北京上的会议分析 worker（WORKER_ID=cloud-worker-14，经 Bella 调 glm-5.3-flash）。
+ * 2026-12-14 用户决定放开限制：会议原文可显式派到这台云服务器分析。
+ * 与调度节点 `volcano-beijing`（配图/写作）是同一台机器的不同进程，后者仍不领私密任务。
+ */
+export const cloudWorker14 = 'cloud-worker-14';
+const MEETING_NODES = [laptop, localMac, cloudWorker14];
+
+/** Validate explicit workerHint for single-meeting tasks. Only nodes the user has approved for meeting text. */
 export function meetingTarget(hint: string | null | undefined): string {
   const trimmed = hint?.trim();
-  if (trimmed && ![laptop, localMac].includes(trimmed)) {
+  if (trimmed && !MEETING_NODES.includes(trimmed)) {
     throw Error('该节点不能领取会议任务');
   }
   return trimmed || laptop;
