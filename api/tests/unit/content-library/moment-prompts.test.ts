@@ -86,3 +86,15 @@ describe('GLM 输出只允许干净的标题与短文', () => {
     expect(parseMomentWriting(raw)).toBeNull();
   });
 });
+
+describe('GLM 改写结果校验', () => {
+  it('放行中文冒号与分号：12-14 线上 GLM 输出几乎都带「：」，曾被整批退回', () => {
+    const raw = '{"title": "管理的三次出现", "body": "最让人停下来的地方，是那处反转：不是管理过程，而是管理决定消费；那么，信任究竟是前提，还是结果？"}';
+    expect(parseMomentWriting(raw)).toMatchObject({ title: '管理的三次出现' });
+  });
+  it('英文标点、数字与超长正文仍退回', () => {
+    expect(parseMomentWriting('{"title": "标题", "body": "这里有英文冒号: 不行"}')).toBeNull();
+    expect(parseMomentWriting('{"title": "标题", "body": "这里有数字3个，不行。"}')).toBeNull();
+    expect(parseMomentWriting(JSON.stringify({ title: '标题', body: '长'.repeat(91) }))).toBeNull();
+  });
+});

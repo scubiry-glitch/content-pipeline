@@ -145,7 +145,7 @@ function safeWriting(value: unknown, min: number, max: number): value is string 
   if (typeof value !== 'string' || /\p{C}/u.test(value)) return false;
   const text = value.trim();
   const length = Array.from(text).length;
-  if (length < min || length > max || !/^[\p{Unified_Ideograph}，。！？、“”「」『』…—]+$/u.test(text)) return false;
+  if (length < min || length > max || !/^[\p{Unified_Ideograph}，。！？、：；“”「」『』…—]+$/u.test(text)) return false;
   if ((text.match(/\p{Unified_Ideograph}/gu)?.length ?? 0) < Math.min(min, 6) || unsafe(text) || placeholder.test(text)) return false;
   // High-frequency words that start with a common surname, especially relative times in letters.
   return !likelyName.test(text.replace(/(?:[一两三四五六七八九十下这]周后?|周末|周围|一张|这张|那张|叶子|方向|方法|地方|江上|高光|阳光|白天|曾经|如果|为什么|记得)/gu, '，'));
