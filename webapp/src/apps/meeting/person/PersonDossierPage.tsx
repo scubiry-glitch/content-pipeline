@@ -8,6 +8,8 @@ import { PersonDossierHeader, type RangeMode } from './PersonDossierHeader';
 import './person-dossier.css';
 import { meetingTopicsLink } from '../../../shared/appLinks';
 import { meetingV1Api, type PersonDossierResponse } from '../v1Api';
+import { meetingNotesApi } from '../../../api/meetingNotes';
+import { PersonLLMProfileModal, type PersonExpertExport } from '../../../prototype/meeting/PersonLLMProfileModal';
 
 type CmtFilter = 'all' | 'done' | 'slipped' | 'active' | 'cancelled';
 
@@ -38,6 +40,23 @@ export function PersonDossierPage() {
   const [data, setData] = useState<PersonDossierResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // 专家档案：mn_people.metadata.expert_export（上次导入专家库的记录），只决定按钮文案和默认写回哪条
+  const [expertOpen, setExpertOpen] = useState(false);
+  const [expertExport, setExpertExport] = useState<PersonExpertExport | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    let current = true;
+    meetingNotesApi.getPerson(id).then((person) => {
+      if (!current) return;
+      const exp = person.metadata?.expert_export;
+      setExpertExport(exp && typeof exp.expert_id === 'string' ? (exp as PersonExpertExport) : null);
+    }).catch(() => {
+      if (current) setExpertExport(null);
+    });
+    return () => { current = false; };
+  }, [id]);
 
   useEffect(() => {
     if (!id) return;
@@ -80,6 +99,44 @@ export function PersonDossierPage() {
     <div className="mn-person-page" data-testid="person-dossier-page" aria-busy={loading}>
       <PersonDossierHeader key={id} data={data} range={range} onRange={setRange}
         hasScope={Boolean(initialScopeId)} hasMeeting={Boolean(initialMeetingId)} />
+
+      {/* 专家档案：用最近会议纪要抽取出的内容做上下文，生成 / 更新 expert profile */}
+      <section aria-label="专家档案" style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12,
+        padding: '12px 16px', border: '1px solid var(--line-2)', borderRadius: 8, background: 'var(--paper-2)',
+      }}>
+        <div style={{ minWidth: 0, flex: '1 1 320px' }}>
+          <div style={{ fontSize: 13.5, fontWeight: 600 }}>专家档案</div>
+          <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4, lineHeight: 1.55 }}>
+            点开后按该人物最近 10 场会议重新抽取承诺 / 角色 / 发言质量 / 沉默信号 / 认知偏差和原文片段，生成画像，预览确认后写入当前工作区的专家库。
+          </div>
+          {expertExport && (
+            <div style={{ fontSize: 11.5, color: 'var(--ink-2)', marginTop: 4, overflowWrap: 'anywhere' }}>
+              已导出 <code style={{ fontFamily: 'var(--mono, monospace)' }}>{expertExport.expert_id}</code>
+              {expertExport.exportedAt && ` · 上次 ${new Date(expertExport.exportedAt).toLocaleString('zh-CN')}`}
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setExpertOpen(true)}
+          style={{
+            flex: 'none', minHeight: 34, padding: '6px 14px', borderRadius: 6, cursor: 'pointer',
+            border: '1px solid var(--ink)', background: 'var(--ink)', color: 'var(--paper)',
+            fontSize: 12.5, fontWeight: 500,
+          }}
+        >{expertExport ? '更新专家档案' : '生成专家档案'}</button>
+      </section>
+      {expertOpen && (
+        <PersonLLMProfileModal
+          personId={id}
+          personName={data.person.name}
+          expertExport={expertExport}
+          freshOnOpen
+          onExported={setExpertExport}
+          onClose={() => setExpertOpen(false)}
+        />
+      )}
 
       {/* 上半区 · 信用与行为画像 (v_person_reliability + roleDistribution) */}
       <section className="mn-person-stats" aria-label="履约与判断概览">

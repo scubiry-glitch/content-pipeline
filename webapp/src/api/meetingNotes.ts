@@ -500,7 +500,15 @@ export const meetingNotesApi = {
     }>(`/scopes/${scopeId}/people`),
 
   getPerson: (id: string) =>
-    jget<{ id: string; canonical_name: string; aliases: string[]; role: string | null; org: string | null }>(`/people/${id}`),
+    jget<{
+      id: string;
+      canonical_name: string;
+      aliases: string[];
+      role: string | null;
+      org: string | null;
+      /** mn_people.metadata：含 llm_profile（已保存画像）与 expert_export（上次导入专家库的记录） */
+      metadata?: Record<string, any> | null;
+    }>(`/people/${id}`),
 
   /**
    * 合并两个人物：把 fromId 合并到 :id（target 胜出）。
@@ -587,6 +595,7 @@ export const meetingNotesApi = {
    * 把已"保存到人物 metadata"的画像里的 ```json``` 区块抽出来，
    * 合并用户选择的 domainCode + level，UPSERT 进 expert_profiles 表。
    * 必须先持久化画像 (POST /llm-profile {persist:true}) 才能调用。
+   * 专家存到发起请求的当前工作区；已存在的 expert_id 原地覆盖、不换工作区。
    */
   importPersonAsExpert: (
     id: string,
@@ -597,12 +606,19 @@ export const meetingNotesApi = {
           ok: true;
           dryRun: true;
           willOverwrite: boolean;
+          /** 覆盖的是别的 工作区 的同名专家（expert_id 全局唯一） */
+          crossWorkspace: boolean;
+          /** 写入后专家所在的工作区：新建 = 当前工作区；覆盖 = 原有工作区 */
+          workspaceId: string | null;
+          workspaceName: string | null;
           existing: {
             expert_id: string;
             name: string;
             domain: string[] | null;
             display_metadata: any;
             updated_at: string;
+            workspace_id: string | null;
+            workspace_name: string | null;
           } | null;
           preview: {
             expert_id: string;
@@ -624,6 +640,9 @@ export const meetingNotesApi = {
           ok: true;
           dryRun: false;
           wasOverwrite: boolean;
+          crossWorkspace: boolean;
+          workspaceId: string | null;
+          workspaceName: string | null;
           expert_id: string;
           domainCode: string;
           domainName: string;

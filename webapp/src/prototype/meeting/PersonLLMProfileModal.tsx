@@ -32,15 +32,47 @@ type Result = {
   meetingsSinceCache?: number | null;
 };
 
+/** mn_people.metadata.expert_export —— 上次把该人物导入专家库时留下的痕迹 */
+export type PersonExpertExport = {
+  expert_id: string;
+  domainCode: string;
+  level: 'senior' | 'domain';
+  exportedAt?: string;
+  wasOverwrite?: boolean;
+};
+
+/**
+ * 后端 import-as-expert 只认 S / E01–E12（见 router.ts 的 DOMAIN_NAMES）。
+ * expertDomains.ts 里的其它 code（如 E13）选了必然 400，这里过滤掉。
+ */
+const IMPORTABLE_DOMAINS = EXPERT_DOMAINS.filter((d) => d.code === 'S' || /^E(0[1-9]|1[0-2])$/.test(d.code));
+
+/** 从上次的 expert_id（形如 `S-<slug>` / `E07-<slug>`）里取回 slug，保证"更新"写回同一条而不是新开一条 */
+function slugFromExpertId(expertId: string | undefined): string | undefined {
+  const m = /^(?:S|E\d{2})-(.+)$/.exec(expertId ?? '');
+  return m ? m[1] : undefined;
+}
+
 export function PersonLLMProfileModal({
   personId,
   personName,
   scopeId,
+  expertExport,
+  freshOnOpen,
+  onExported,
   onClose,
 }: {
   personId: string;
   personName: string;
   scopeId?: string;
+  /** 上次导入专家库的记录；有则默认"更新同一条"，无则默认新建 */
+  expertExport?: PersonExpertExport | null;
+  /**
+   * true = 打开就按最近会议重新抽取 + 生成（不读缓存）。
+   * 人物档案页的"生成 / 更新专家档案"用它，保证带的是最新会议纪要抽取出的内容。
+   */
+  freshOnOpen?: boolean;
+  onExported?: (info: PersonExpertExport) => void;
   onClose: () => void;
 }) {
   const [state, setState] = useState<'idle' | 'loading' | 'ok' | 'err'>('loading');
@@ -49,15 +81,24 @@ export function PersonLLMProfileModal({
   const [persisting, setPersisting] = useState(false);
   const [persisted, setPersisted] = useState(false);
 
-  // 写入专家库相关：domain + level 用户手选，提升准确率
-  const [exportDomainCode, setExportDomainCode] = useState<string>('S');
-  const [exportLevel, setExportLevel] = useState<'senior' | 'domain'>('senior');
+  // 写入专家库相关：domain + level 用户手选，提升准确率。
+  // 有上次导出记录时回填，否则默认 S / senior。
+  const [exportDomainCode, setExportDomainCode] = useState<string>(() =>
+    expertExport && IMPORTABLE_DOMAINS.some((d) => d.code === expertExport.domainCode) ? expertExport.domainCode : 'S',
+  );
+  const [exportLevel, setExportLevel] = useState<'senior' | 'domain'>(() =>
+    expertExport?.level === 'domain' || expertExport?.level === 'senior' ? expertExport.level : 'senior',
+  );
+  // LLM 每次生成的 JSON expert_id 可能不一样；锁定为上次的 slug，更新才落到同一条
+  const lockedSlug = slugFromExpertId(expertExport?.expert_id);
   // phase: idle = 未开始 / previewing = 正在 dry-run / preview = preview 已就绪等用户确认 / confirming = 正在真写 / done = 写入完成
   type ExportPhase = 'idle' | 'previewing' | 'preview' | 'confirming' | 'done';
   const [exportPhase, setExportPhase] = useState<ExportPhase>('idle');
   const [exportPreview, setExportPreview] = useState<{
     willOverwrite: boolean;
-    existing: { expert_id: string; name: string; domain: string[] | null; updated_at: string } | null;
+    crossWorkspace: boolean;
+    workspaceName: string | null;
+    existing: { expert_id: string; name: string; domain: string[] | null; updated_at: string; workspace_name: string | null } | null;
     preview: {
       expert_id: string; name: string; domain: string[];
       persona: any; method: any;
@@ -68,7 +109,7 @@ export function PersonLLMProfileModal({
     };
     domainName: string;
   } | null>(null);
-  const [exported, setExported] = useState<{ expert_id: string; domainName: string; level: string; wasOverwrite: boolean } | null>(null);
+  const [exported, setExported] = useState<{ expert_id: string; domainName: string; level: string; wasOverwrite: boolean; workspaceName: string | null } | null>(null);
   const [exportErr, setExportErr] = useState<string | null>(null);
 
   function exportErrMsg(e: any) {
@@ -86,19 +127,23 @@ export function PersonLLMProfileModal({
       const r = await meetingNotesApi.importPersonAsExpert(personId, {
         domainCode: exportDomainCode,
         level: exportLevel,
+        expertIdSlug: lockedSlug,
         dryRun: true,
       });
       if (r.dryRun === false) {
         // 不该走到这里（我们传的是 dryRun:true），保险一下
-        setExported({ expert_id: r.expert_id, domainName: r.domainName, level: r.level, wasOverwrite: r.wasOverwrite });
+        setExported({ expert_id: r.expert_id, domainName: r.domainName, level: r.level, wasOverwrite: r.wasOverwrite, workspaceName: r.workspaceName });
         setExportPhase('done');
         return;
       }
       setExportPreview({
         willOverwrite: r.willOverwrite,
+        crossWorkspace: r.crossWorkspace,
+        workspaceName: r.workspaceName,
         existing: r.existing ? {
           expert_id: r.existing.expert_id, name: r.existing.name,
           domain: r.existing.domain, updated_at: r.existing.updated_at,
+          workspace_name: r.existing.workspace_name,
         } : null,
         preview: r.preview,
         domainName: r.domainName,
@@ -117,10 +162,18 @@ export function PersonLLMProfileModal({
       const r = await meetingNotesApi.importPersonAsExpert(personId, {
         domainCode: exportDomainCode,
         level: exportLevel,
+        expertIdSlug: lockedSlug,
       });
       if (r.dryRun === true) return; // 不会发生
-      setExported({ expert_id: r.expert_id, domainName: r.domainName, level: r.level, wasOverwrite: r.wasOverwrite });
+      setExported({ expert_id: r.expert_id, domainName: r.domainName, level: r.level, wasOverwrite: r.wasOverwrite, workspaceName: r.workspaceName });
       setExportPhase('done');
+      onExported?.({
+        expert_id: r.expert_id,
+        domainCode: r.domainCode,
+        level: r.level,
+        exportedAt: new Date().toISOString(),
+        wasOverwrite: r.wasOverwrite,
+      });
     } catch (e: any) {
       setExportErr(exportErrMsg(e));
       setExportPhase('preview');
@@ -160,7 +213,7 @@ export function PersonLLMProfileModal({
   // 这里用 ref 锁住 (personId|scopeId) 这个键：同一个键的第二次 effect 直接 return。
   const inflightKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    const key = `${personId}|${scopeId ?? ''}`;
+    const key = `${personId}|${scopeId ?? ''}|${freshOnOpen ? 'fresh' : 'cache'}`;
     if (inflightKeyRef.current === key) return;
     inflightKeyRef.current = key;
 
@@ -168,6 +221,11 @@ export function PersonLLMProfileModal({
     (async () => {
       setState('loading');
       setErrMsg(null);
+      if (freshOnOpen) {
+        // 不读缓存：直接按最近会议重新抽取 + 生成。结果仍要手动点"保存到人物 metadata"才会覆盖已存画像。
+        if (!cancelled) generate(false);
+        return;
+      }
       try {
         const cached = await meetingNotesApi.getPersonLLMProfile(personId);
         if (cancelled) return;
@@ -231,7 +289,7 @@ export function PersonLLMProfileModal({
             letterSpacing: '-0.005em',
           }}>{personName}</h2>
           <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 6, lineHeight: 1.5 }}>
-            把该人物在历史会议中的承诺 / 角色 / 发言质量 / 沉默信号 / 认知偏差 + 原文片段全部丢给 LLM，生成结构化画像。
+            把该人物在最近 10 场会议中的承诺 / 角色 / 发言质量 / 沉默信号 / 认知偏差 + 原文片段全部丢给 LLM，生成结构化画像。
           </div>
         </div>
 
@@ -323,6 +381,7 @@ export function PersonLLMProfileModal({
                   }}>
                     ✓ {exported.wasOverwrite ? '已覆盖更新' : '已新建'}专家库条目：<code style={{ fontFamily: 'var(--mono)' }}>{exported.expert_id}</code>
                     （{exported.domainName} · {exported.level === 'senior' ? '特级专家' : '领域专家'}）
+                    {exported.workspaceName && ` · 工作区「${exported.workspaceName}」`}
                     <div style={{ marginTop: 6 }}>
                       <a href="/expert-library" target="_blank" rel="noreferrer" style={{
                         color: '#059669', textDecoration: 'underline',
@@ -337,10 +396,16 @@ export function PersonLLMProfileModal({
                         background: '#fef3c7', border: '1px solid #fde68a', borderRadius: 4,
                         fontSize: 12.5, color: '#854d0e', lineHeight: 1.55,
                       }}>
-                        ⚠️ 该 expert_id 已存在，确认后会**覆盖**已有专家：
+                        ⚠️ 该 expert_id 已存在，确认后会<b>覆盖</b>已有专家：
                         <div style={{ marginTop: 4, fontFamily: 'var(--mono)', fontSize: 11 }}>
                           existing: {exportPreview.existing?.name} · 上次更新 {exportPreview.existing?.updated_at && new Date(exportPreview.existing.updated_at).toLocaleString('zh-CN')}
+                          {exportPreview.existing?.workspace_name && ` · 工作区「${exportPreview.existing.workspace_name}」`}
                         </div>
+                        {exportPreview.crossWorkspace && (
+                          <div style={{ marginTop: 4, color: '#b91c1c' }}>
+                            这条专家在另一个工作区。确认后原地覆盖，它不会搬到当前工作区。
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div style={{
@@ -348,7 +413,7 @@ export function PersonLLMProfileModal({
                         background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 4,
                         fontSize: 12.5, color: '#065f46',
                       }}>
-                        ✓ 将**新建**专家
+                        ✓ 将在{exportPreview.workspaceName ? `工作区「${exportPreview.workspaceName}」` : '当前工作区'}<b>新建</b>专家
                       </div>
                     )}
                     <div style={{
@@ -426,6 +491,17 @@ export function PersonLLMProfileModal({
                     <div style={{ fontSize: 12, color: 'var(--ink-2)', marginBottom: 10, lineHeight: 1.55 }}>
                       LLM 已生成结构化档案；为提升分类准确率，下方两项请手选：
                     </div>
+                    {expertExport && (
+                      <div style={{
+                        padding: '6px 10px', marginBottom: 10,
+                        background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 4,
+                        fontSize: 11.5, color: 'var(--ink-2)', lineHeight: 1.55,
+                      }}>
+                        上次导出：<code style={{ fontFamily: 'var(--mono)' }}>{expertExport.expert_id}</code>
+                        {expertExport.exportedAt && `（${new Date(expertExport.exportedAt).toLocaleString('zh-CN')}）`}
+                        。本次默认写回同一条（覆盖更新）；改选其它领域 / 等级会在新前缀下另建一条。
+                      </div>
+                    )}
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 10 }}>
                       <label style={{ fontSize: 12, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 6 }}>
                         领域
@@ -438,7 +514,7 @@ export function PersonLLMProfileModal({
                             background: 'var(--paper)',
                           }}
                         >
-                          {EXPERT_DOMAINS.map((d) => (
+                          {IMPORTABLE_DOMAINS.map((d) => (
                             <option key={d.code} value={d.code}>{d.icon} {d.code} · {d.name}</option>
                           ))}
                         </select>
