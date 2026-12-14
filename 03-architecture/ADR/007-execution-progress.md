@@ -123,7 +123,9 @@
 - 现象：显式派给 cloud-worker-14 的会议 90 秒后被判离线、转给笔记本 / local-mac；取消的 run（1fb31a0a、fdd84913）在笔记本跑完仍写回分析并改成 succeeded。
 - 心跳（1f8e90f4、aeead9ba）：`KNOWN_WORKERS` / `createDispatch` / registry dispatch 作业放行 cloud-worker-14，只报 `meeting`；库里 `dispatch_workers_worker_check` 也要放宽——迁移 042，新增测试钉住代码白名单与库约束一致。未显式指定时会议仍是 laptop → local-mac。
 - 取消（c9a94c37）：`persistAnalysisToAsset` 发现产出 run 已 cancelled 就不写；终态 succeeded / failed 的 UPDATE 加 `state = 'running'` 守护。
-- 部署：14 已更新 6 个源文件（备份后缀 `.bak-20261214b`）并重启；20 个工作区心跳正常。笔记本 worker 仍是旧代码，取消修复未部署（待用户确认）。
+- 部署：14 已更新 6 个源文件（备份后缀 `.bak-20261214b`）并重启；20 个工作区心跳正常。
+- 14 每次 Stage 1 都 `claude CLI exit 1`（a9cb2e31）：systemd 服务没配 `User=`，进程无 HOME，wrapper `set -u` 引用 `$HOME` 直接退出。手动测试自带 HOME，所以一直"正常"。修复：14 加 drop-in `Environment=HOME=/root`；wrapper 兜底 HOME；报错附 stderr 摘要。
+- 显式派单仍被转走（b0ea8b68）：在线按工作区判，14 重启后心跳要几分钟才铺满。改为按节点判：本工作区没有新鲜行时借该节点在其它工作区的最新心跳。14 重启后约 4.5 分钟才出第一次心跳（启动期查询经隧道慢），这段窗口仍会转走。
 
 ### 2026-12-09 · 定时任务注册表（G5.1 收窄版）
 
