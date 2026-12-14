@@ -98,3 +98,21 @@ describe('GLM 改写结果校验', () => {
     expect(parseMomentWriting(JSON.stringify({ title: '标题', body: '长'.repeat(91) }))).toBeNull();
   });
 });
+
+describe('GLM 评论句子本身的稿子一律退回，保留规则文案', () => {
+  it('12-15 线上真实输出：谈省略号、词序、某词出现几次', () => {
+    for (const [title, body] of [
+      ['而是后面空着', '这句话走到一半忽然拐了个弯：不是需求问题，而是……什么问题？'],
+      ['两个不是，一个悬着', '一句话里出现了两个不是。前一个由而是接住，转到了服务质量。'],
+      ['省略号两边的次序', '字面上只看得见这两个词：质量在前，价值在后，中间隔着省略号。'],
+      ['四个词的先后', '成本、战略、需求、结果依次落地。四个词各占一步，中间隔着看不见的话。'],
+      ['字缝里的阳光', '一排词里，最容易错过的是阳光。它落在字缝里停了停。'],
+      ['词与词的空当里', '那些词都很大，一个接一个往前走。只有阳光是小的，落在字与字的空当里。'],
+      ['换了个词，换了条路', '一句话先否定，再换一个说法。前后各三个字，一个像指着做完的东西。'],
+    ]) expect(parseMomentWriting(JSON.stringify({ title, body })), title).toBeNull();
+  });
+  it('就事论事的稿子照常放行', () => {
+    expect(parseMomentWriting(JSON.stringify({ title: '先有数，再动手', body: '先拿到数，判断才有底。下一个决定，手里有它需要的那组数吗？' }))).toBeTruthy();
+    expect(parseMomentWriting(JSON.stringify({ title: '他们为什么而来', body: '把视线挪到客户那一侧：真正留住人的，是服务变好了，还是问题被解决了？' }))).toBeTruthy();
+  });
+});

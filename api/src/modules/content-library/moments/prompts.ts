@@ -151,6 +151,15 @@ function safeWriting(value: unknown, min: number, max: number): value is string 
   return !likelyName.test(text.replace(/(?:[一两三四五六七八九十下这]周后?|周末|周围|一张|这张|那张|叶子|方向|方法|地方|江上|高光|阳光|白天|曾经|如果|为什么|记得)/gu, '，'));
 }
 
+// 模型只拿到脱敏残句时，常转而评论句子本身（省略号、词序、某词出现几次）。这类稿子不靠谱，一律退回，前台保留规则文案。
+const metaCommentary = new RegExp([
+  '省略', '隐去', '缺口', '空着', '空位', '空白处', '补全', '补齐', '字缝', '笔画', '标点', '摘句', '原句', '原话',
+  '字眼', '[这那一两三四五六几]个词', '那些词', '词语', '同一个词', '换词', '换一个说法', '[两三四五]个字', '字与字', '看得见的', '露面',
+  '出现了?[两三四几]次', '说了?[两三]遍', '[两三]次开口',
+  '这句话?|这一句|一句话|句子|句首|句末|句中|半句|前半|后半',
+  '转折|转弯|拐了?个?弯|不是[与和、]而是|而是之后|而是后面|[「“]不是[」”]|[「“]而是[」”]',
+].join('|'), 'u');
+
 export function parseMomentWriting(raw: string): { title: string; body: string } | null {
   if (typeof raw !== 'string' || raw.length > 2048) return null;
   try {
@@ -160,6 +169,7 @@ export function parseMomentWriting(raw: string): { title: string; body: string }
       raw.match(/"(?:[^"\\]|\\.)*"/g)?.length !== 4) return null;
     const { title, body } = parsed as Record<string, unknown>;
     if (!safeWriting(title, 2, 20) || !safeWriting(body, 8, 90)) return null;
+    if (metaCommentary.test(title) || metaCommentary.test(body)) return null;
     return { title: title.trim(), body: body.trim() };
   } catch {
     return null;
