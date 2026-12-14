@@ -481,7 +481,14 @@ describe('workspace research products', () => {
       expect(detail.result.sections).toHaveLength(d === day ? 5 : 4);
       expect(detail.artifacts.some((f: any) => f.name === 'report-page-1.png')).toBe(true);
       if (out) await exportRun(b, detail, out);
-      if (d !== day) continue;
+      if (d !== day) {
+        await deliver(tx, b, r.id, approver, async () => 'om_file', async () => 'om_card');
+        const products = (await apiCall(b, '/products')).json().products;
+        expect(products.find((p: any) => p.product === 'credit-daily')).toMatchObject({
+          has_receipt: true, has_card_receipt: true,
+        });
+        continue;
+      }
       let sends = 0;
       const crash = async () => {
         sends++;
@@ -584,6 +591,13 @@ describe('workspace research products', () => {
     expect(first).toMatchObject({ id: issue.id, state: 'failed', error: '模拟排版中断' });
     const failed = await tx(b, db => getRun(db, b, issue.id));
     expect(failed.result.renderPending).toBeDefined();
+    const audit = await readFile('../03-architecture/ADR/006-research-acceptance.sql', 'utf8');
+    const rows = (await tx(b, db => db.query(audit, [b, '2026-12-07']))).rows;
+    const daily = rows.filter(row => row.product === 'credit-daily');
+    expect(daily[0]).toMatchObject({ delivered: true, card_receipt: true, confirmation_logged: true });
+    expect(daily[1]).toMatchObject({ delivered: true, card_receipt: false });
+    expect(rows.find(row => row.product === product && row.day === issue.issue_date))
+      .toMatchObject({ render_pending: true, pdf: false, delivered: false, card_receipt: false });
     await tx(b, db => retry(db, b, issue.id));
     const forbidden = async (): Promise<never> => { throw Error('不应再次采集或生成'); };
     const next = await processNext(b, {

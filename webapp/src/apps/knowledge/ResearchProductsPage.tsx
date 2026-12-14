@@ -42,6 +42,7 @@ interface Product {
   attempts?: number;
   delivery_state?: string;
   has_receipt?: boolean;
+  has_card_receipt?: boolean;
   destination_current?: boolean;
   topic_count?: number | null;
 }
@@ -57,7 +58,7 @@ interface Run {
 interface Detail extends Run {
   result: any;
   citationSummary?: string;
-  decisions?: {stage:string; key:string; action:string}[];
+  decisions?: {stage:string; key:string; action:string; cardMessageId?:string | null}[];
   input: {
     config: Config;
     topic?: { title: string };
@@ -330,7 +331,7 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
       ))}
       {r.receipts.map((row) => (
         <p key={row.id}>
-          {states[row.state]} {row.message_id ?? ''}{' '}
+          文件 · {row.state === 'delivered' && !row.message_id?.trim() ? '回执待核对' : states[row.state]} {row.message_id ?? ''}{' '}
           {admin && ['uncertain', 'sending'].includes(row.state) && (
             <button
               onClick={() => {
@@ -343,6 +344,9 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
           )}
         </p>
       ))}
+      {r.receipts.some(row => row.state === 'delivered' && row.message_id?.trim()) && (
+        <p>飞书卡片 · {r.decisions?.find(d => d.stage === 'delivery' && d.cardMessageId?.trim())?.cardMessageId ?? '暂无回执'}</p>
+      )}
       {canDecide &&
         r.state === 'ready' &&
         r.input.config.delivery.mode === 'live' &&
@@ -360,7 +364,7 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
   );
 }
 function deliveryStatus(p: Product) {
-  if (p.delivery_state === 'delivered' && p.has_receipt) return '已有投递回执';
+  if (p.delivery_state === 'delivered' && p.has_receipt) return p.has_card_receipt ? '文件和卡片均有回执' : '文件已送达，卡片暂无回执';
   if (p.delivery_state === 'rejected') return '投递失败';
   if (p.delivery_state) return '投递待核对';
   if (p.state !== 'ready') return '未投递';

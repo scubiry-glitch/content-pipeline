@@ -395,7 +395,8 @@ export async function deliver(
       bytes = await zip.generateAsync({ type: 'nodebuffer' });
       name = item.filename + '.zip';
     }
-    messageId = await sender({ account: item.account, chat: item.chat, id: item.receipt, name, bytes });
+    messageId = (await sender({ account: item.account, chat: item.chat, id: item.receipt, name, bytes })).trim();
+    if (!messageId) throw new Error('文件缺少消息回执');
   } catch (e) {
     const status = e instanceof FeishuRejection ? 'rejected' : 'uncertain';
     await tx(ws, (db) =>
@@ -416,12 +417,14 @@ export async function deliver(
   let cardMessageId: string | null = null,
     cardError: string | null = null;
   try {
-    cardMessageId = await cardSender({
+    const cardId = await cardSender({
       account: item.account,
       chat: item.chat,
       id: item.receipt + '-card',
       card: item.card,
     });
+    if (!cardId.trim()) throw new Error('卡片缺少消息回执');
+    cardMessageId = cardId.trim();
   } catch (e) {
     cardError = (e instanceof FeishuRejection ? '飞书拒绝：' : '发送未确认：') + (e instanceof Error ? e.message : String(e));
   }
@@ -447,6 +450,7 @@ export async function reconcile(
   messageId: string,
   actor: string,
 ) {
+  if (!messageId.trim()) fail(400, '缺少已核实的文件回执');
   await getRun(db, ws, runId, true);
   const r = await db.query(
     `UPDATE research_deliveries SET state='delivered',message_id=$4,updated_at=now()

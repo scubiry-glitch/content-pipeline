@@ -63,10 +63,12 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
       db.query(
         `SELECT p.product,p.config,p.revision,last_run.issue_date,last_run.state,last_run.attempts,last_run.topic_count,
                 last_run.delivery=p.config->'delivery' AS destination_current,
-                receipt.state AS delivery_state,receipt.message_id IS NOT NULL AS has_receipt
+                receipt.state AS delivery_state,coalesce(receipt.message_id ~ '[^[:space:]]',false) AS has_receipt,
+                EXISTS (SELECT FROM jsonb_array_elements(last_run.decisions) c
+                  WHERE c->>'stage'='delivery' AND c->>'cardMessageId' ~ '[^[:space:]]') AS has_card_receipt
            FROM research_products p
            LEFT JOIN LATERAL (
-             SELECT r.id,r.issue_date::text AS issue_date,r.state,r.attempts,
+             SELECT r.id,r.issue_date::text AS issue_date,r.state,r.attempts,r.decisions,
                     jsonb_array_length(r.result->'topics') AS topic_count,
                     r.input->'config'->'delivery' AS delivery FROM research_runs r
              WHERE r.workspace_id=$1 AND r.product=p.product AND r.kind IN ('topics','daily')

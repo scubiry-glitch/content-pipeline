@@ -117,7 +117,7 @@ it('三加二整卡、共振和授权入口，不在卡片泄露会议原文', (
   expect(value).toContain('/kb/research-products?run='+run.id);
 });
 
-it('含内部关切时拒绝无确认、非审批角色；模拟发送后重复请求复用回执',async()=>{
+async function deliveryFixture() {
   const { deliver } = await import('../../src/modules/research-products/delivery.js');
   const run=runOf('topics',{topics:[{concern:{kind:'内部热点',reference:'公开对标'}}]});
   Object.assign(run,{id:'test',state:'ready'});
@@ -132,13 +132,34 @@ it('含内部关切时拒绝无确认、非审批角色；模拟发送后重复�
     if(sql.includes("SET state='delivered'"))sent=true;
     return {rows,rowCount:rows.length};
   }});
-  const send=(role:string,confirmed:boolean)=>deliver(tx,'ws','test',{id:'user',role,confirmed},
-    async()=>{files++;return 'fake'},async()=>{cards++;return 'fake-card'});
+  return {
+    send: (role: string, confirmed: boolean, file = 'fake', card = 'fake-card') =>
+      deliver(tx, 'ws', 'test', {id:'user',role,confirmed},
+        async()=>{files++;return file},async()=>{cards++;return card}),
+    counts: () => [files, cards],
+  };
+}
+
+it('文件回执为空时保持待查，不发送卡片', async () => {
+  const { send, counts } = await deliveryFixture();
+  expect(await send('owner', true, '  ')).toEqual({ state: 'uncertain' });
+  expect(counts()).toEqual([1, 0]);
+});
+it('卡片回执为空时只确认文件，重复操作不重发', async () => {
+  const { send, counts } = await deliveryFixture();
+  expect(await send('owner', true, 'om_file', '  ')).toMatchObject({
+    state: 'delivered', message_id: 'om_file', cardMessageId: null, cardError: expect.stringContaining('回执'),
+  });
+  await send('owner', true);
+  expect(counts()).toEqual([1, 1]);
+});
+it('含内部关切时拒绝无确认、非审批角色；模拟发送后重复请求复用回执',async()=>{
+  const { send, counts } = await deliveryFixture();
   await expect(send('owner',false)).rejects.toThrow('人工确认');
   await expect(send('member',true)).rejects.toThrow('无投递权限');
   expect(await send('owner',true)).toMatchObject({state:'delivered',cardMessageId:'fake-card'});
   await send('owner',true);
-  expect([files,cards]).toEqual([1,1]);
+  expect(counts()).toEqual([1,1]);
 });
 
 it('只统计真正引用的来源，重复 ID 去重，缺失与待核验分开',()=>{

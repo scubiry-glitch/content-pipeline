@@ -21,6 +21,8 @@ SELECT i.day::text, i.product, i.version, coalesce(i.state,'missing') AS state,
   i.attempts, a.claims, a.failed_or_expired, a.first_claim_local, a.completed_local,
   i.cfg->'delivery'->>'mode' AS mode,
   jsonb_array_length(i.input->'gaps') AS collection_gaps,
+  coalesce(i.result ? 'renderPending',false) AS render_pending,
+  jsonb_array_length(i.result->'renderPending'->'topics') AS pending_topics,
   jsonb_array_length(i.result->'candidateGaps') AS review_gaps,
   jsonb_array_length(i.result->'topics') AS topics,
   (SELECT count(*) FROM jsonb_array_elements(i.result->'topics') t WHERE t ? 'concern') AS internal_or_merged,
@@ -34,7 +36,7 @@ SELECT i.day::text, i.product, i.version, coalesce(i.state,'missing') AS state,
     AND k.decision IN ('allowed','confirmed_allowed')) AS confirmation_logged,
   d.delivery_records, d.delivery_states, d.delivered,
   EXISTS(SELECT FROM jsonb_array_elements(i.decisions) c WHERE c->>'stage'='delivery'
-    AND nullif(c->>'cardMessageId','') IS NOT NULL) AS card_receipt
+    AND c->>'cardMessageId' ~ '[^[:space:]]') AS card_receipt
 FROM issues i
 LEFT JOIN LATERAL (
   SELECT count(*) AS claims, count(*) FILTER (WHERE state IN ('expired','failed')) AS failed_or_expired,
@@ -44,7 +46,7 @@ LEFT JOIN LATERAL (
 ) a ON true
 LEFT JOIN LATERAL (
   SELECT count(*) AS delivery_records, array_agg(state ORDER BY updated_at) AS delivery_states,
-         count(*) FILTER (WHERE state='delivered' AND nullif(message_id,'') IS NOT NULL)>0 AS delivered
+         count(*) FILTER (WHERE state='delivered' AND message_id ~ '[^[:space:]]')>0 AS delivered
   FROM research_deliveries WHERE workspace_id=$1 AND run_id=i.id
 ) d ON true
 ORDER BY i.day,i.product,i.version;
