@@ -18,11 +18,10 @@ import { dispatchStreamJsonLine, sseEvent } from '../meetingChat.js';
 import { buildAskPrompt, parseRespondent, type AskFocus, type AskHistoryItem } from '../ask/askPrompt.js';
 import { listAskRespondents, loadAskMeeting, resolveAskPersona } from '../ask/askContext.js';
 import { readAnswerLine, saveAsk } from '../ask/askArchive.js';
+import { releaseAskSlot, tryAcquireAskSlot } from '../ask/askCli.js';
 import { UUID_RE, type MeetingNotesRouteCtx } from './context.js';
 
 const QUESTION_CAP = 4_000;
-
-let running = 0;
 
 function parseFocus(raw: unknown): AskFocus | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -76,10 +75,10 @@ export function registerMeetingAskRoutes(fastify: FastifyInstance, { engine }: M
 
     // 每次请求现读：模块加载早于 dotenv，顶层常量会拿不到 .env 里的 CLAUDE_CLI_BIN
     const { bin: CLAUDE_BIN, model: ASK_MODEL, timeoutMs: ASK_TIMEOUT_MS, concurrency: ASK_CONCURRENCY } = meetingAskSettings();
-    if (running >= ASK_CONCURRENCY) {
+    // 与研讨共用并发名额
+    if (!tryAcquireAskSlot(ASK_CONCURRENCY)) {
       return reply.code(429).send({ error: 'Too Many Requests', code: 'ASK_BUSY', message: '同时进行的追问太多，请稍后再试' });
     }
-    running += 1;
 
     const focus = parseFocus(body.focus);
     const simulated = persona.kind === 'participant' || persona.kind === 'person';
@@ -160,7 +159,7 @@ export function registerMeetingAskRoutes(fastify: FastifyInstance, { engine }: M
       request.log.error({ id, err: (e as Error).message }, 'meetingAsk stream failed');
       try { sseEvent(reply, 'error', { message: (e as Error).message }); reply.raw.end(); } catch { /* closed */ }
     } finally {
-      running -= 1;
+      releaseAskSlot();
       await rm(dir, { recursive: true, force: true }).catch(() => { /* ignore */ });
     }
     return reply;
