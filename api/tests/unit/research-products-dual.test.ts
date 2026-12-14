@@ -1,3 +1,4 @@
+import { buildTopicsHtml } from '../../src/modules/research-products/topicsReportHtml.js';
 import { expect, it, vi } from 'vitest';
 import { discoverConcerns, type Signal } from '../../src/modules/research-products/concerns.js';
 import { runTopicPipeline } from '../../src/modules/research-products/topicPipeline.js';
@@ -43,6 +44,7 @@ it('内外共振合并，外部三类和内部两个席位独立，原文不进�
   expect(preview.candidateGaps.join('')).not.toContain('内部关切');
   expect(out.topics).toHaveLength(5);
   expect(out.topics[0].concern.kind).toBe('决策缺口');
+  expect(out.topics[0].concern.reconsider).toContain('留存');
   expect(out.topics[0].density.N).toBe(1);
   expect(out.funnel.candidates).toBe(out.funnel.selected+out.funnel.rejectedCount);
   expect(JSON.stringify([model.mock.calls,gather.mock.calls])).not.toContain('私密');
@@ -74,4 +76,20 @@ it('内部议题新证据早于人工处置时点时不得重开',async()=>{
   r.input.concernActions=Object.fromEntries(concerns.map(c=>[c.key,{action:'dismiss',at:'2026-12-12T10:00:00Z'}]));
   const result=await runTopicPipeline(r,local);
   expect(result.topics).toHaveLength(0);
+});
+it('显示本地日期、独立来源和足以改变动作的反证，保留原有通用检索问题', async () => {
+  const r = run();
+  r.input.concerns = discoverConcerns('w', cutoff, [
+    { ...rows[0], text: '审批通过率应否调整', occurred: '2026-12-11T21:00:00Z' },
+    { ...rows[1], text: '审批通过率如何调整', occurred: '2026-12-10' },
+  ]);
+  const out = await runTopicPipeline(r, local);
+  const c = topicsSchema.parse(out).topics[0].concern!;
+  expect(c.reference).toBe(r.input.concerns[0].reference);
+  expect(c.whyNow).toContain('2026-12-12');
+  expect(c.whyNow).toContain('2 份');
+  expect(c.reconsider).toContain('逾期');
+  const html = buildTopicsHtml(r, out);
+  expect(html).toContain(c.reconsider);
+  expect(html).toContain(c.whyNow);
 });

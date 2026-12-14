@@ -81,7 +81,9 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
           ? '<p class="callout warn">待核验 · 缺少已核验的外部原始来源，仅作研究线索</p>' : '') +
         '<p><b>机制</b>' + esc(t.mechanism) + '</p>' +
         (t.concern ? '<p><b>内部问题</b>'+esc(t.concern.question)+' '+cite(t.concern.evidenceIds)+'</p>'+
-          '<p><b>外部对标</b>'+esc(t.concern.reference)+'</p>' : '') +
+          (t.concern.whyNow ? '<p><b>为何现在看</b>' + esc(t.concern.whyNow) + '</p>' : '') +
+          '<p><b>外部对标</b>'+esc(t.concern.reference)+'</p>' +
+          (t.concern.reconsider ? '<p><b>何时改变判断</b>' + esc(t.concern.reconsider) + '</p>' : '') : '') +
         (t.incremental ? '<p class="meta"><b>本期增量</b>' + esc(t.incremental) + '</p>' : '') +
         '<p class="meta"><b>对口</b>' + esc(t.responsible) + ' · <b>动作</b>' + esc(t.action) +
         (t.evidenceIds.length ? '　' + cite(t.evidenceIds) : '') + '</p></section>',

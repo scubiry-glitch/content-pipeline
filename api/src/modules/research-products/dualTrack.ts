@@ -1,3 +1,4 @@
+import { decisionCheck } from './decisionCheck.js';
 import { cutoffInstant, gateNames, hash, type Evidence, type Topic } from './contracts.js';
 import type { Run } from './store.js';
 import type { Concern, Signal } from './concerns.js';
@@ -71,7 +72,7 @@ export function mergeConcerns(r: Run, out: Record<string,any>) {
     for (const e of refs) evidence.set(e.id,e);
     const t = match ?? localTopic(c,refs);
     const ids = refs.map(e=>e.id);
-    t.concern = { key:c.key, kind:c.kind, reference:c.reference, question:c.sources[0].text,
+    t.concern = { ...decisionCheck(c, r.input.config.timezone), key:c.key, kind:c.kind, reference:c.reference, question:c.sources[0].text,
       sides:c.kind==='内部矛盾' ? c.sources[0].sides?.slice(0,2) : undefined,
       evidenceIds:ids, resonance:!!match };
     if (match) {

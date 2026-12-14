@@ -202,7 +202,9 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
           <p>{t.mechanism}</p>
           {t.concern && <>
             <p>内部问题 · {t.concern.question}</p>
+            {t.concern.whyNow && <p>为何现在看 · {t.concern.whyNow}</p>}
             <p>外部对标 · {t.concern.reference}</p>
+            {t.concern.reconsider && <p>何时改变判断 · {t.concern.reconsider}</p>}
             <details>
               <summary>工作区出处（{t.concern.evidenceIds.length}）</summary>
               {r.input.evidence?.filter(e=>t.concern.evidenceIds.includes(e.id)).map(e=>
