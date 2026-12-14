@@ -27,6 +27,7 @@ const migrations = [
   '038-moment-writing.sql',
   '039-dispatch.sql',
   '040-dispatch-retry-fallback.sql',
+  '041-moment-pushes.sql',
 ];
 export async function ensureKnowledgeSchema(
   runSql: (sql: string) => Promise<unknown>,
