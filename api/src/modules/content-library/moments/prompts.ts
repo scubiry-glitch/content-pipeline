@@ -163,7 +163,7 @@ function safeWriting(value: unknown, min: number, max: number): value is string 
   // 金融材料里「银行」是通称；输出只对它放行，其余机构词、私密信息、金额、号码照拦。
   if ((text.match(/\p{Unified_Ideograph}/gu)?.length ?? 0) < Math.min(min, 6) || unsafe(text.replace(/银行/gu, '，')) || placeholder.test(text)) return false;
   // High-frequency words that start with a common surname, especially relative times in letters.
-  return !likelyName.test(text.replace(/(?:[一两三四五六七八九十下这]周后?|周末|周围|一张|这张|那张|叶子|方向|方法|方式|方案|地方|流程|程序|过程|进程|工程|程度|江上|高光|阳光|白天|曾经|如果|为什么|记得)/gu, '，'));
+  return !likelyName.test(text.replace(/(?:[一两三四五六七八九十下这]周后?|周末|周围|一张|这张|那张|一段|这段|那段|阶段|片段|手段|叶子|方向|方法|方式|方案|地方|流程|程序|过程|进程|工程|程度|江上|高光|阳光|白天|曾经|如果|为什么|记得)/gu, '，'));
 }
 
 // 模型只拿到脱敏残句时，常转而评论句子本身（省略号、词序、某词出现几次）。这类稿子不靠谱，一律退回，前台保留规则文案。

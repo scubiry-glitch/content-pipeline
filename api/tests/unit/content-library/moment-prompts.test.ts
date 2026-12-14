@@ -161,6 +161,7 @@ describe('整句外发后，输出里的通称不再误拦', () => {
     const ok = (body: string) => parseMomentWriting(JSON.stringify({ title: '底座', body }));
     expect(ok('房子一拆，抵押就没了着落，银行要重排风险。要动的是底下认定的方式。')).toBeTruthy();
     expect(ok('托着我们这个流程出问题的那块底座，是哪一块？')).toBeTruthy();
+    expect(ok('流程里便空出一段等待，这一阶段怎么过？')).toBeTruthy();
     expect(ok('王小明说，下次再来看看这根树枝。')).toBeNull();
   });
 });
