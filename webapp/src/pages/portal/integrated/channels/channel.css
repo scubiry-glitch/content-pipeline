@@ -93,3 +93,52 @@
   .channel-stats b { font-size: 20px; }
   .channel-row strong { font-size: 14px; }
 }
+/* 专家频道：研讨 / 判断回看 / 名录 */
+.channel-main .expert-desk { margin-top: 0; }
+.expert-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.expert-summary p { font: 550 clamp(18px,1.9vw,22px)/1.55 var(--desk-song); margin: 0; text-wrap: pretty; }
+.expert-summary b { font-family: Georgia, serif; color: var(--desk-accent); }
+.expert-summary a, .expert-empty a { display: inline-flex; align-items: center; gap: 6px; color: var(--desk-accent); font-weight: 650; font-size: 13px; min-height: 36px; }
+.expert-tabs { display: flex; gap: 26px; margin: 18px 0 4px; border-bottom: 1px solid var(--desk-line); }
+.expert-tabs button { padding: 10px 0; margin-bottom: -1px; border-bottom: 2px solid transparent; font: 600 16px/1.4 var(--desk-song); color: var(--desk-muted); letter-spacing: .05em; }
+.expert-tabs button[aria-selected="true"] { color: var(--desk-ink); border-color: var(--desk-accent); }
+.expert-tabs small { color: var(--desk-accent); font: 13px Georgia, serif; }
+.expert-desk .channel-section { margin-top: 14px; border-top: 0; padding-top: 0; }
+.expert-cards { display: grid; }
+.expert-card, .expert-review { border-bottom: 1px solid var(--desk-line); padding: 16px 0; }
+.expert-card-head { display: grid; gap: 4px; width: 100%; text-align: left; }
+.expert-card-head strong, .expert-review > strong { font: 600 17px/1.55 var(--desk-song); color: var(--desk-ink); text-wrap: pretty; }
+.expert-card-head:hover strong { color: var(--desk-accent); }
+.expert-lens { display: inline-flex; gap: 4px; margin: 14px 0 6px; padding: 3px; border: 1px solid var(--desk-line); border-radius: 999px; }
+.expert-lens button { padding: 4px 14px; border-radius: 999px; font-size: 13px; color: var(--desk-muted); }
+.expert-lens button[aria-pressed="true"] { background: var(--desk-accent); color: var(--desk-bg); }
+.expert-lens button:disabled { opacity: .45; cursor: default; }
+.expert-voices, .expert-splits, .expert-questions { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; }
+.expert-voices li { border-left: 2px solid var(--desk-line); padding-left: 14px; }
+.expert-voices b, .expert-questions b { font-weight: 650; font-size: 14px; }
+.expert-questions b { color: var(--desk-accent); margin-right: 10px; }
+.expert-voices p, .expert-splits li, .expert-questions li { margin: 3px 0 0; font-size: 14px; line-height: 1.7; }
+.expert-splits li { border-left: 2px solid var(--desk-accent); padding-left: 14px; }
+.expert-verdict { margin: 14px 0 0; font-size: 14px; line-height: 1.7; }
+.channel-main .expert-verdict small { display: inline-block; margin-right: 10px; color: var(--desk-accent); letter-spacing: .12em; }
+.expert-more, .expert-source { display: flex; width: fit-content; align-items: center; gap: 5px; margin-top: 12px; font-size: 13px; color: var(--desk-accent); }
+.expert-source { color: var(--desk-muted); }
+.expert-source:hover { color: var(--desk-accent); }
+.expert-review { display: grid; gap: 6px; }
+.expert-questions { gap: 6px; margin-top: 10px; }
+.expert-verdicts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; font-size: 13px; }
+.expert-verdicts > span { color: var(--desk-muted); margin-right: 4px; }
+.expert-verdicts > span b { color: var(--desk-accent); margin-left: 6px; }
+.expert-verdicts button:not(.expert-more) { border: 1px solid var(--desk-line); border-radius: 5px; padding: 6px 14px; }
+.expert-verdicts button[aria-pressed="true"], .expert-verdicts button:not(.expert-more):hover { border-color: var(--desk-accent); color: var(--desk-accent); }
+.expert-verdicts .expert-more { margin: 0 0 0 8px; }
+.expert-empty { padding: 18px 0; }
+.expert-empty p { margin: 0 0 6px; color: var(--desk-muted); }
+.channel-links { display: inline-flex; gap: 16px; font-size: 13px; }
+.channel-list div.channel-row strong a:hover { color: var(--desk-accent); }
+.channel-invite { font-size: 13px; color: var(--desk-accent); white-space: nowrap; }
+@media (max-width: 680px) {
+  .expert-tabs { gap: 20px; }
+  .expert-tabs button { font-size: 15px; }
+  .expert-card-head strong, .expert-review > strong { font-size: 16px; }
+}

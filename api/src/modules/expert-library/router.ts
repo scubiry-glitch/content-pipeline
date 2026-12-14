@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { withWorkspaceTx } from '../../kernel/workspace/index.js';
+import { listWorkspaceDiscussions, reviewWorkspaceDiscussion, reviewScores } from './discussions.js';
 // Expert Library Router — Fastify 插件
 // 挂载: fastify.register(createRouter(engine), { prefix: '/api/v1/expert-library' })
 
@@ -748,7 +749,8 @@ export function createRouter(engine: ExpertEngine) {
         }
 
         const debateEngine = new DebateEngine(engine, engine['deps']);
-        const result = await debateEngine.debate({ topic, content, expertIds, rounds, temperature, context });
+        const workspaceId = request.auth?.workspace?.id;
+        const result = await debateEngine.debate({ topic, content, expertIds, rounds, temperature, context, workspaceId });
         return reply.send(result);
       } catch (error: any) {
         console.error('[ExpertLibrary] Debate error:', error);
@@ -846,6 +848,38 @@ export function createRouter(engine: ExpertEngine) {
       } catch (error: any) {
         return reply.status(500).send({ error: error.message });
       }
+    });
+
+    // ===== 专家频道研讨（按工作区） =====
+
+    /** GET /discussions — 本工作区发起的研讨，含立场、分歧与交叉质疑摘要 */
+    fastify.get('/discussions', async (request: FastifyRequest, reply: FastifyReply) => {
+      const ws = request.auth?.workspace?.id;
+      if (!ws) return reply.code(403).send({ status: 'error', error: '请选择工作区' });
+      const limit = Number((request.query as { limit?: string })?.limit) || 20;
+      const items = await withWorkspaceTx(ws, db => listWorkspaceDiscussions(db, ws, limit));
+      return reply.send({ status: 'success', data: items });
+    });
+
+    /** PATCH /discussions/:id/review — 回看结论：5 成立、3 部分成立、1 不成立，并反馈给参与专家 */
+    fastify.patch('/discussions/:id/review', async (request: FastifyRequest, reply: FastifyReply) => {
+      const ws = request.auth?.workspace?.id;
+      if (!ws) return reply.code(403).send({ status: 'error', error: '请选择工作区' });
+      const { id } = request.params as { id: string };
+      const score = Number((request.body as { score?: unknown } | undefined)?.score);
+      if (!(reviewScores as readonly number[]).includes(score)) {
+        return reply.code(400).send({ status: 'error', error: '回看结论无效' });
+      }
+      const saved = await withWorkspaceTx(ws, db => reviewWorkspaceDiscussion(db, ws, id, score));
+      if (!saved) return reply.code(404).send({ status: 'error', error: '没有找到这次研讨' });
+      const label = score === 5 ? '成立' : score === 3 ? '部分成立' : '不成立';
+      for (const eid of saved.expertIds) {
+        await submitFeedback(
+          { expert_id: eid, invoke_id: id, human_score: score, human_notes: `研讨回看：结论${label}` },
+          engine['deps'],
+        ).catch(err => request.log.warn({ err, expertId: eid }, '[Discussion review] feedback failed'));
+      }
+      return reply.send({ status: 'success', data: { id, review: score, reviewedAt: saved.reviewedAt } });
     });
 
     // ===== 校准接口 =====

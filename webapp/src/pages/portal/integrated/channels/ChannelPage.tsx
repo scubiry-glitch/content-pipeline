@@ -14,7 +14,8 @@ import { RecentChanges } from '../DeskSections';
 import { InkLandscape } from '../InkLandscape';
 import { useDeskFeed, type DeskFeed } from '../useDeskFeed';
 import { emblems } from './Ribbons';
-import { ExpertBody, StudioBody } from './DirectoryFeeds';
+import { StudioBody } from './DirectoryFeeds';
+import { ExpertDesk } from './ExpertDesk';
 import { sections, channelPath, type DeskPage, type Section } from './sections';
 import '../../portal.css';
 import '../integrated-home.css';
@@ -169,9 +170,10 @@ function ChannelDesk({ page, workspaceId }: { page: DeskPage; workspaceId: strin
             {feed.failed.length > 0 && <div className="desk-warning" role="status">{feed.failed.join('、')}暂时无法读取
               <button onClick={feed.reload}>重试</button></div>}
             {page === 'meetings' || page === 'knowledge' ? <Records page={page} feed={feed} />
-              : page === 'ceo' ? <Business feed={feed} /> : <>
+              : page === 'ceo' ? <Business feed={feed} />
+              : page === 'experts' ? <ExpertDesk workspaceId={workspaceId} /> : <>
                 <Feature page={page} />
-                {page === 'experts' ? <ExpertBody workspaceId={workspaceId} /> : <StudioBody workspaceId={workspaceId} />}
+                <StudioBody workspaceId={workspaceId} />
               </>}
           </div>
           <Index page={page} />
