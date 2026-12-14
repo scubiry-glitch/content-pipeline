@@ -26,6 +26,20 @@ export async function saveMoment(
   );
 }
 
+/** A currently displayed card in this workspace already carries this sentence from another source. */
+export async function momentQuoteTaken(
+  db: MomentDb, workspaceId: string, quote: string, sourceId: string,
+): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT 1 FROM cl_moments c JOIN assets a ON a.workspace_id = c.workspace_id AND a.id = c.source_id
+      ${meetingJoin}
+     WHERE c.workspace_id = $1 AND c.quote = $2 AND c.source_id::text <> $3 AND c.kind IS NOT NULL
+       AND ${visible} AND c.source_revision = ${revision} LIMIT 1`,
+    [workspaceId, quote, sourceId],
+  );
+  return rows.length > 0;
+}
+
 const cardColumns = `c.id::text, c.kind, c.source_type AS "sourceType", c.source_id AS "sourceId",
        a.title AS "sourceTitle", ${sourceAt} AS "sourceAt", c.title, c.quote, c.body, c.turn,
        c.created_at AS "createdAt", art.image_data IS NOT NULL AS "hasImage"`;
@@ -36,6 +50,10 @@ const currentCards = `FROM cl_moments c
   LEFT JOIN cl_moment_art art ON art.workspace_id = c.workspace_id AND art.kind = c.kind
   WHERE c.workspace_id = $1 AND c.kind IS NOT NULL AND ${visible}
     AND c.source_type = ${sourceType} AND c.source_revision = ${revision}`;
+
+// One displayed card per sentence. Rows written before the write-side check stay in the table.
+const onePerQuote = `AND NOT EXISTS (SELECT 1 FROM cl_moments d
+  WHERE d.workspace_id = c.workspace_id AND d.quote = c.quote AND d.kind IS NOT NULL AND d.created_at > c.created_at)`;
 
 function card({ cursorAt: _, ...row }: Moment & { cursorAt?: string }): Moment {
   return {
@@ -48,7 +66,7 @@ export async function listMoments(
 ): Promise<Moment[]> {
   const result = await db.query(
     `SELECT ${cardColumns}
-     ${currentCards}
+     ${currentCards} ${onePerQuote}
        ${filter ? 'AND c.source_type = $2 AND c.source_id = $3' : ''}
      ORDER BY c.created_at DESC, c.id LIMIT 24`,
     filter ? [workspaceId, filter.sourceType, filter.sourceId] : [workspaceId],
@@ -66,7 +84,7 @@ export async function listMomentArchive(
   const { rows } = await db.query(
     `SELECT ${cardColumns},
        to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorAt"
-     ${currentCards}
+     ${currentCards} ${onePerQuote}
        AND ($2::text IS NULL OR c.kind = $2)
        AND ($3::timestamptz IS NULL OR c.created_at < $3 OR (c.created_at = $3 AND c.id > $4::uuid))
      ORDER BY c.created_at DESC, c.id LIMIT 25`,

@@ -5,9 +5,10 @@ import { generateMomentArt, momentArtDigest } from '../../../src/modules/content
 import { runMomentBatch, startMomentWorker, type MomentTransaction } from '../../../src/modules/content-library/moments/worker.js';
 import { loadMomentSources } from '../../../src/modules/content-library/moments/sources.js';
 import { saveMoment } from '../../../src/modules/content-library/moments/repository.js';
+import { momentQuoteTaken } from '../../../src/modules/content-library/moments/repository.js';
 
 vi.mock('../../../src/modules/content-library/moments/sources.js', () => ({loadMomentSources: vi.fn()}));
-vi.mock('../../../src/modules/content-library/moments/repository.js', () => ({saveMoment: vi.fn()}));
+vi.mock('../../../src/modules/content-library/moments/repository.js', () => ({saveMoment: vi.fn(), momentQuoteTaken: vi.fn(async () => false)}));
 
 const ws = '310db9ab-bcb9-4519-b132-76dcb3683861';
 const env = { MOMENTS_ENABLED: 'true', MOMENTS_WORKER_HOST: hostname(), WORKER_ID: 'laptop-worker',
@@ -61,15 +62,24 @@ describe('时刻任务',()=>{
     expect(saveMoment).toHaveBeenCalledWith(db,ws,skip,null);
     expect(transport).not.toHaveBeenCalled();
   });
-  it('同一轮不同来源的相同原句只保留第一张',async()=>{
+  it('同工作区已有同句卡片时，本轮及后续轮的相同原句都不再入选',async()=>{
     const {tx,db}=fixture();
     const src={sourceType:'document' as const,sourceId:'a',sourceTitle:'',sourceAt:null,sourceRevision:'1',
       passages:[{text:'先听听孩子们的意见，再考虑第二间教室。',turn:null}]};
     const copy={...src,sourceId:'b',sourceRevision:'2'};
-    vi.mocked(loadMomentSources).mockResolvedValueOnce([src,copy]);
+    const quote='先听听孩子们的意见，再考虑第二间教室。';
+    // a 落库后 b 在同一轮被拦下；下一轮 c 到达时，a 的卡片仍在展示，同样被拦下。
+    vi.mocked(momentQuoteTaken).mockImplementation(async(_db,_ws,q,id)=>q===quote && id!=='a');
+    vi.mocked(loadMomentSources).mockResolvedValueOnce([src,copy]).mockResolvedValueOnce([{...src,sourceId:'c'}]);
     expect(await runMomentBatch(tx,ws)).toBe(1);
-    expect(saveMoment).toHaveBeenCalledWith(db,ws,src,expect.objectContaining({kind:'echo'}));
+    expect(await runMomentBatch(tx,ws)).toBe(0);
+    expect(saveMoment).toHaveBeenCalledWith(db,ws,src,expect.objectContaining({kind:'echo',quote}));
     expect(saveMoment).toHaveBeenCalledWith(db,ws,copy,null);
+    expect(saveMoment).toHaveBeenCalledWith(db,ws,expect.objectContaining({sourceId:'c'}),null);
+    // 原持有者不再展示时，这句话重新可选。
+    vi.mocked(momentQuoteTaken).mockResolvedValue(false);
+    vi.mocked(loadMomentSources).mockResolvedValueOnce([{...src,sourceId:'d'}]);
+    expect(await runMomentBatch(tx,ws)).toBe(1);
   });
   it('同一工作区争锁失败时跳过',async()=>{
     const {tx,db}=fixture();

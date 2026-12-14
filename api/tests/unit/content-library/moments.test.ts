@@ -3,7 +3,7 @@ import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { momentRoutes } from '../../../src/modules/content-library/moments/router.js';
 import { loadMomentSources, momentRulesVersion, revision } from '../../../src/modules/content-library/moments/sources.js';
-import { saveMoment } from '../../../src/modules/content-library/moments/repository.js';
+import { listMomentArchive, listMoments, saveMoment } from '../../../src/modules/content-library/moments/repository.js';
 import type { MomentDraft, MomentSource } from '../../../src/modules/content-library/moments/types.js';
 
 const { query, briefs } = vi.hoisted(() => ({ query: vi.fn(), briefs: vi.fn() }));
@@ -88,6 +88,16 @@ describe('时刻取材与保存', () => {
     // 修订号哈希的输入数组以规则版本开头，后续字段不变。
     expect(sql).toContain(`jsonb_build_array(
   '${momentRulesVersion}', a.title, a.confidentiality`);
+  });
+
+  it('列表与信笺目录读取时同句只显示最新一张，图片读取不做此过滤', async () => {
+    const own = vi.fn().mockResolvedValue({ rows: [] });
+    await listMoments({ query: own }, ws);
+    await listMomentArchive({ query: own }, ws, {});
+    for (const [sql] of own.mock.calls as [string][]) {
+      expect(sql.replace(/\s+/gu, ' ')).toContain('cl_moments d WHERE d.workspace_id = c.workspace_id AND d.quote = c.quote AND d.kind IS NOT NULL AND d.created_at > c.created_at)');
+    }
+    expect(own).toHaveBeenCalledTimes(2);
   });
 
   it('兼容返回 ISO 字符串的数据库适配器', async () => {
