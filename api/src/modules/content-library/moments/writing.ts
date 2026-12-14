@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { evaluateEgressGate } from '../../../kernel/egress/index.js';
 import type { MomentWriter } from './claude.js';
-import { momentWritingPrompts, parseMomentWriting, sanitizeMomentQuote } from './prompts.js';
+import { draftMoment } from './draft.js';
+import { momentWritingInput, momentWritingPrompts, parseMomentWriting } from './prompts.js';
 import { meetingJoin, revision, sourceType, visible } from './sources.js';
 import type { MomentKind } from './types.js';
 import type { MomentTransaction } from './worker.js';
@@ -50,7 +51,9 @@ export async function claimWritingJob(
     );
     const card = rows[0] as Candidate | undefined;
     if (!card || card.confidentiality !== 'public') return null;
-    const quote = sanitizeMomentQuote(card.quote);
+    // 角度按原句重算规则文案，不读库里的 title/body：重写时库里可能已是上一版模型稿。
+    const rule = card.quote ? draftMoment([{ text: card.quote, turn: 0 }]) : null;
+    const quote = momentWritingInput(card.quote, rule && rule.kind === card.kind ? rule : null);
     const instructions = momentWritingPrompts[card.kind];
     const lease = randomUUID();
     const attempt = card.attempt;
@@ -78,6 +81,15 @@ export async function claimWritingJob(
   return job;
 }
 
+// 输入是「摘句：…」加角度；成稿照搬原句里任意十个字以上就算复述。
+function copiesQuote(parsed: { title: string; body: string }, input: string): boolean {
+  const quote = /^摘句：(.*)$/mu.exec(input)?.[1] ?? input;
+  const text = parsed.title + '\n' + parsed.body;
+  if (text.includes(quote)) return true;
+  for (let i = 0; i + 10 <= quote.length; i++) if (text.includes(quote.slice(i, i + 10))) return true;
+  return false;
+}
+
 /** raw=null 表示模型调用失败（errored=true）或无输出。返回值与 writeNextMoment 一致。 */
 export async function settleWritingJob(
   tx: MomentTransaction,
@@ -87,7 +99,7 @@ export async function settleWritingJob(
   opts?: { errored?: boolean; fastRetrySeconds?: number },
 ): Promise<'written' | 'stale' | 'retry' | 'local'> {
   const parsed = raw === null ? null : parseMomentWriting(raw);
-  if (!parsed || parsed.title.includes(job.quote) || parsed.body.includes(job.quote)) {
+  if (!parsed || copiesQuote(parsed, job.quote)) {
     if (job.attempt !== 3) {
       if (opts?.errored && opts.fastRetrySeconds) {
         await tx(ws, db => db.query(

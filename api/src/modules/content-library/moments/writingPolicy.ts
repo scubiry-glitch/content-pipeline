@@ -5,7 +5,7 @@ import { momentWritingPrompts } from './prompts.js';
 
 export const momentWritingModel = 'glm-5.3-flash';
 export const momentWritingDestinations = ['https://bella-openapi.ke.com/v1/messages', 'https://bella-openapi.ke.com/api/anthropic/v1/messages'];
-const policy = 'public-excerpt-v1';
+const policy = 'public-full-quote-v2';
 export const momentWritingDigest = createHash('sha256')
   .update(JSON.stringify({ policy, model: momentWritingModel, destinations: momentWritingDestinations, prompts: momentWritingPrompts }))
   .digest('hex');

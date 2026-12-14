@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { momentWritingPrompts, parseMomentWriting, sanitizeMomentQuote } from '../../../src/modules/content-library/moments/prompts.js';
+import { momentWritingInput, momentWritingPrompts, parseMomentWriting, sanitizeMomentQuote } from '../../../src/modules/content-library/moments/prompts.js';
 
 describe('四种小笺各有写作要求', () => {
   it('同一摘句按文体选择不同的指令，只生成短笺，不生成原话', () => {
@@ -114,5 +114,32 @@ describe('GLM 评论句子本身的稿子一律退回，保留规则文案', () 
   it('就事论事的稿子照常放行', () => {
     expect(parseMomentWriting(JSON.stringify({ title: '先有数，再动手', body: '先拿到数，判断才有底。下一个决定，手里有它需要的那组数吗？' }))).toBeTruthy();
     expect(parseMomentWriting(JSON.stringify({ title: '他们为什么而来', body: '把视线挪到客户那一侧：真正留住人的，是服务变好了，还是问题被解决了？' }))).toBeTruthy();
+  });
+});
+
+describe('公开来源发完整原句加规则角度（public-full-quote-v2）', () => {
+  const quote = '真正重要的不是练了多少次，而是服务质量有没有提高，客户的问题是不是更好地解决了。';
+  it('整句外发，附上规则给的标题与点评', () => {
+    expect(momentWritingInput(quote, { title: '他们为什么而来', body: '站在他们的位置看。' }))
+      .toBe(`摘句：${quote}\n写作角度：他们为什么而来——站在他们的位置看。`);
+    expect(momentWritingInput('平安的优势不是信用卡单点能力，而是寿险等业务持续产生可验证事件。', null))
+      .toBe('摘句：平安的优势不是信用卡单点能力，而是寿险等业务持续产生可验证事件。');
+  });
+  it('讲述人称呼泛化，部首异体归一', () => {
+    expect(momentWritingInput('林老师说，下午三点，光刚好落在长桌中央。', null)).toBe('摘句：有人说，下午三点，光刚好落在长桌中央。');
+    expect(momentWritingInput('运营费⽤不是固定背景，⽽是会随产品定位变化。', null)).toBe('摘句：运营费用不是固定背景，而是会随产品定位变化。');
+  });
+  it.each([
+    '客户反馈、信任和价格发给 18900000000。', '下午三点联系：reader@example.test，再谈客户反馈。',
+    '明天登录 ｈｔｔｐｓ：／／example.test 看客户反馈。', '他的身份证是一个要保密的号码，客户都知道。',
+    '太短。', '光'.repeat(109), '窗外的光落​在长桌中央，客户都看见了。',
+  ])('私密信息或异常输入不外发 %s', q => {
+    expect(momentWritingInput(q, null)).toBeNull();
+  });
+  it('提示词要求就事论事，不评论句子本身', () => {
+    for (const p of Object.values(momentWritingPrompts)) {
+      expect(p).toContain('写作角度');
+      expect(p).toMatch(/不评论句子本身/u);
+    }
   });
 });
