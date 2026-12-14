@@ -102,8 +102,8 @@ it('时刻在跨会变化与近期资料之间，读取工作区内的时刻', a
   await act(async () => { mount(); });
   expect(get).toHaveBeenCalledWith('/moments', expect.objectContaining({ params: { workspaceId: 'workspace-a' } }));
   const page = content();
-  expect(page.indexOf('念念不忘')).toBeGreaterThan(page.indexOf('新发生的变化'));
-  expect(page.indexOf('念念不忘')).toBeLessThan(page.indexOf('近期会议与资料'));
+  expect(page.indexOf('江上回响')).toBeGreaterThan(page.indexOf('新发生的变化'));
+  expect(page.indexOf('江上回响')).toBeLessThan(page.indexOf('近期会议与资料'));
   expect(links()).toContain('/meeting/a/c?tab=transcript&turn=2');
 });
 

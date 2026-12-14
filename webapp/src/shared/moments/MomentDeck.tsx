@@ -8,10 +8,10 @@ import type { ViewMeta } from '../viewMeta';
 import './moment-deck.css';
 
 export const momentNames = {
-  glimmer: '微光时刻',
-  letter: '人生来信',
-  echo: '念念不忘',
-  highlight: '高光时刻',
+  glimmer: '窗下拾光',
+  letter: '寄往日后',
+  echo: '江上回响',
+  highlight: '落子留痕',
 } as const;
 
 type Source = { sourceType: 'meeting' | 'document'; sourceId: string };

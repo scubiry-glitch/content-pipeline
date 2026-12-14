@@ -10,22 +10,22 @@ const style = [
 
 export const momentWritingPrompts: Readonly<Record<MomentKind, string>> = Object.freeze({
   glimmer: [
-    '微光时刻。选原句里一个容易错过的具体细节，写成明信片。标题点出这个细节。',
+    '窗下拾光。选原句里一个容易错过的具体细节，写成明信片。标题点出这个细节。',
     '正文一两句，把目光留在那件小事上。有光就写光，有停顿就写停顿。原句没写的景物和感受不要加。结尾留白。',
     style,
   ].join('\n'),
   letter: [
-    '人生来信。以第二人称给日后重读这句话的你写一封短信。标题像信封上的收信人。',
-    '正文先接住眼前的心愿，再给未来的你留一个可以回信的问题。时间沿用原句的相对说法，不预言事情的结果。',
+    '寄往日后。以第二人称给日后重读这句话的你写一封短信。标题像信封上的收信人。',
+    '正文先接住眼前的心愿或判断，再给未来的你留一个可以回信对账的问题。时间沿用原句的相对说法，不预言事情的结果。',
     style,
   ].join('\n'),
   echo: [
-    '念念不忘。辨认一句话里反复出现的字眼、先后次序或两难之处，留一个追问。标题短而具体。',
+    '江上回响。辨认一句话里反复出现的字眼、认知反转、先后次序或两难之处，留一个追问。标题短而具体。',
     '正文写一处让人停下来重读的地方，再问一个开放的问题。问题从摘句长出来，不替说话的人回答。',
     style,
   ].join('\n'),
   highlight: [
-    '高光时刻。找出一句话里最具体的行动或决定。标题用动词点明发生的那一步。',
+    '落子留痕。找出一句话里最具体的行动或决定。标题用动词点明发生的那一步。',
     '正文扣住这一小步，写清哪个选择值得记住。保留原句对进度的分寸，提议和计划不能写成已经取得的成果。',
     style,
   ].join('\n'),
@@ -115,7 +115,8 @@ function fragments(text: string): string | null {
 
 export function sanitizeMomentQuote(quote: string): string | null {
   if (typeof quote !== 'string' || quote.length > 108 || /[\p{C}]/u.test(quote)) return null;
-  const source = quote.trim();
+  // Normalize PDF Kangxi / CJK radicals (U+2E80..U+2FDF) without altering fullwidth ASCII/digits.
+  const source = quote.replace(/[\u2e80-\u2fdf]/gu, ch => ch.normalize('NFKC')).trim();
   if (source.length < 9 || unsafe(source)) return null;
   const text = source
     .replace(/(^|[，。！？])\p{Unified_Ideograph}{1,4}(?:老师|校长|先生|女士|经理|主任)?(说|问|表示)(?=[，：“「])/gu, '$1有人$2')
@@ -139,7 +140,7 @@ function safeWriting(value: unknown, min: number, max: number): value is string 
   if (length < min || length > max || !/^[\p{Unified_Ideograph}，。！？、“”「」『』…—]+$/u.test(text)) return false;
   if ((text.match(/\p{Unified_Ideograph}/gu)?.length ?? 0) < Math.min(min, 6) || unsafe(text) || placeholder.test(text)) return false;
   // High-frequency words that start with a common surname, especially relative times in letters.
-  return !likelyName.test(text.replace(/(?:[一两三四五六七八九十下这]周后?|周末|周围|一张|这张|那张|叶子|方向|方法|地方|高光|阳光|白天|曾经|如果|为什么|记得)/gu, '，'));
+  return !likelyName.test(text.replace(/(?:[一两三四五六七八九十下这]周后?|周末|周围|一张|这张|那张|叶子|方向|方法|地方|江上|高光|阳光|白天|曾经|如果|为什么|记得)/gu, '，'));
 }
 
 export function parseMomentWriting(raw: string): { title: string; body: string } | null {
