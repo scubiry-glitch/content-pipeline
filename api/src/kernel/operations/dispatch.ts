@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  KNOWN_WORKERS,
   beijing,
   choose,
   fallbackOrder,
@@ -62,7 +63,7 @@ export function createDispatch(opts: {
   log?: (message: string) => void;
 }) {
   const { worker, tx, slots } = opts;
-  if (![laptop, beijing, localMac].includes(worker)) throw Error('未知执行节点');
+  if (!(KNOWN_WORKERS as readonly string[]).includes(worker)) throw Error('未知执行节点');
   const instance = randomUUID();
   const features = new Set<Feature>(opts.features);
   const active = new Set<string>();

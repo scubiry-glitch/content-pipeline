@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   beijing,
   choose,
+  createDispatch,
   laptop,
   localMac,
   meetingTarget,
@@ -37,6 +38,13 @@ const cloud: Worker = {
 };
 
 describe('dispatch & fallback policy', () => {
+  it('cloud-worker-14 可以注册派单心跳，未知节点仍被拒绝', () => {
+    const query = (async () => ({ rows: [] })) as any;
+    const tx = (async () => undefined) as any;
+    expect(() => createDispatch({ worker: 'cloud-worker-14', query, tx, features: ['meeting'] })).not.toThrow();
+    expect(() => createDispatch({ worker: 'huoshanpro', query, tx, features: ['meeting'] })).toThrow('未知执行节点');
+  });
+
   it('keeps raw and private tasks off volcano-beijing and allows local-mac fallback', () => {
     for (const task of ['meeting', 'review', 'excerpt'] as const) {
       expect(choose(task, [cloud, laptopWorker, localMacWorker])).toBe(laptop);
