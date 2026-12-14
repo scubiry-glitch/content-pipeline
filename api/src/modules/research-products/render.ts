@@ -1,3 +1,4 @@
+import { recoverStage } from './recovery.js';
 import { citationSummary } from './citationSummary.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -319,22 +320,20 @@ export async function render(r: Run, result: Record<string, any>, annex = false)
       '--disable-background-networking',
       '--no-first-run',
       '--no-default-browser-check',
-      '--user-data-dir=' + join(dir, 'profile'),
       '--virtual-time-budget=1200',
     ];
     if (process.getuid?.() === 0) args.push('--no-sandbox');
     const url = pathToFileURL(file).href;
-    const dom = await exec(browser, [...args, '--dump-dom', url], {
-      timeout: 60000,
-      maxBuffer: 12 * 1024 * 1024,
-    });
+    const launch = (phase: string, flags: string[]) =>
+      recoverStage('chrome', attempt => exec(browser, [
+        ...args, '--user-data-dir=' + join(dir, phase + '-' + attempt), ...flags, url,
+      ], { timeout: 60000, maxBuffer: 12 * 1024 * 1024 }));
+    const dom = await launch('layout', ['--dump-dom']);
     const pages = Number(dom.stdout.match(/data-pages="(\d+)"/)?.[1]);
     if (!pages || !dom.stdout.includes('data-overflow="false"')) throw new Error('A4 DOM 分页或溢出检查失败');
     if (completeMain && pages !== 12) throw new Error('完整主文需要封面与十一章');
     if (annex && !dom.stdout.includes('data-flow-count="15"')) throw new Error('逻辑附件缺少推导图');
-    await exec(browser, [...args, '--no-pdf-header-footer', '--print-to-pdf=' + pdf, url], {
-      timeout: 60000,
-    });
+    await launch('print', ['--no-pdf-header-footer', '--print-to-pdf=' + pdf]);
     const data = await readFile(pdf);
     const texts: string[] = [];
     const parse = pdfParse as unknown as (
