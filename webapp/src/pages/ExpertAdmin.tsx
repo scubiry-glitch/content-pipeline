@@ -1,6 +1,6 @@
 // Expert Admin — 专家详情页（调试/校准台）
 // 设计系统: Architectural Authority — Champagne Silk × Industrial Steel
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import './ExpertAdmin.css';
 
@@ -49,15 +49,37 @@ interface ExpertProfile {
 interface KnowledgeSource { id: string; source_type: string; title: string; summary: string; created_at: string }
 interface Performance { total_invocations: number; average_confidence: string; average_human_score: string; feedback_count: number; emm_pass_rate: string; calibration_status: string }
 
+// 页面顺序与导航一致：先是"这位专家是谁"（画像），再是"怎么调他"（工作台）
 const NAV_ITEMS = [
-  { id: 'persona',     icon: 'psychology',       label: 'PERSONA' },
-  { id: 'methodology', icon: 'architecture',      label: 'METHODOLOGY' },
-  { id: 'emm',         icon: 'gavel',             label: 'EMM GATE' },
-  { id: 'calibrate',   icon: 'science',           label: 'CALIBRATE' },
-  { id: 'history',     icon: 'history',            label: 'HISTORY' },
-  { id: 'materials',   icon: 'library_books',     label: 'MATERIALS' },
-  { id: 'signature',   icon: 'draw',              label: 'SIGNATURE' },
+  { id: 'persona',     icon: 'psychology',    label: 'PERSONA',     zh: '认知画像',   group: 'profile' },
+  { id: 'methodology', icon: 'architecture',  label: 'METHODOLOGY', zh: '方法论',     group: 'profile' },
+  { id: 'emm',         icon: 'gavel',         label: 'EMM GATE',    zh: '质量门控',   group: 'profile' },
+  { id: 'signature',   icon: 'draw',          label: 'SIGNATURE',   zh: '表达与输出', group: 'profile' },
+  { id: 'calibrate',   icon: 'science',       label: 'CALIBRATE',   zh: '试跑与校准', group: 'workbench' },
+  { id: 'history',     icon: 'history',       label: 'HISTORY',     zh: '调用与反馈', group: 'workbench' },
+  { id: 'materials',   icon: 'library_books', label: 'MATERIALS',   zh: '知识材料',   group: 'workbench' },
 ];
+
+const NAV_GROUPS = [
+  { id: 'profile',   label: 'PROFILE',   zh: '专家画像' },
+  { id: 'workbench', label: 'WORKBENCH', zh: '调优工作台' },
+];
+
+function SectionHeader({ index, icon, title, desc, light = false, children }: {
+  index: string; icon: string; title: string; desc: string; light?: boolean; children?: ReactNode;
+}) {
+  return (
+    <div className={`ea-section-header${light ? ' light' : ''}`}>
+      <span className="ea-section-index">{index}</span>
+      <span className={`material-symbols-outlined ea-section-icon${light ? ' gold' : ''}`}>{icon}</span>
+      <div className="ea-section-heading">
+        <h2 className={`ea-section-title${light ? ' light' : ''}`}>{title}</h2>
+        <p className={`ea-section-desc${light ? ' light' : ''}`}>{desc}</p>
+      </div>
+      {children && <div className="ea-section-tools">{children}</div>}
+    </div>
+  );
+}
 
 export function ExpertAdmin() {
   const { expertId } = useParams<{ expertId: string }>();
@@ -116,6 +138,8 @@ export function ExpertAdmin() {
 
   // Section refs for scrollspy
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const mainRef = useRef<HTMLElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
 
   // ── Load data ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -175,15 +199,52 @@ export function ExpertAdmin() {
   }, [expertId]);
 
   // ── Scrollspy ──────────────────────────────────────────────────────────────
+  // 滚动到哪一节：取"已越过视口上 1/4 线"的最后一节；滚到底时高亮最后一节。
+  // （不用 IntersectionObserver 的比例阈值：长章节在手机上永远达不到 20% 可见。）
   useEffect(() => {
-    const obs = new IntersectionObserver(entries => {
-      entries.forEach(e => { if (e.isIntersecting) setActiveSection(e.target.id); });
-    }, { threshold: 0.2 });
-    Object.values(sectionRefs.current).forEach(el => el && obs.observe(el));
-    return () => obs.disconnect();
+    const main = mainRef.current;
+    if (!main) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const line = window.innerHeight * 0.25;
+      let current = NAV_ITEMS[0].id;
+      for (const item of NAV_ITEMS) {
+        const el = sectionRefs.current[item.id];
+        if (el && el.getBoundingClientRect().top <= line) current = item.id;
+      }
+      // 只有真的存在可滚动溢出时，"滚到底"才有意义
+      const atBottom =
+        (main.scrollHeight > main.clientHeight + 2 && main.scrollHeight - main.scrollTop - main.clientHeight <= 2) ||
+        (document.documentElement.scrollHeight > window.innerHeight + 2 &&
+          window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2);
+      if (atBottom) current = NAV_ITEMS[NAV_ITEMS.length - 1].id;
+      setActiveSection(prev => (prev === current ? prev : current));
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+    update();
+    main.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      cancelAnimationFrame(raf);
+      main.removeEventListener('scroll', onScroll);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
   }, [expert]);
 
+  // 移动端横向导航：让当前节的目标按钮滚到可见区域中间
+  useEffect(() => {
+    const nav = navRef.current;
+    const btn = nav?.querySelector<HTMLElement>(`[data-nav="${activeSection}"]`);
+    if (!nav || !btn || nav.scrollWidth <= nav.clientWidth) return;
+    const target = btn.offsetLeft - nav.clientWidth / 2 + btn.offsetWidth / 2;
+    nav.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+  }, [activeSection]);
+
   const scrollTo = (id: string) => {
+    setActiveSection(id);
     sectionRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -363,6 +424,35 @@ export function ExpertAdmin() {
     ? Math.max(...Object.values(expert.emm.factor_hierarchy))
     : 1;
 
+  const domains = Array.isArray(expert.domain) ? expert.domain : [];
+
+  // 导航角标：每节里有多少条内容
+  const sectionCounts: Record<string, number> = {
+    persona: (expert.persona.cognition?.mentalModels?.length ?? 0) + (expert.persona.cognition?.heuristics?.length ?? 0),
+    methodology: Array.isArray(expert.method.frameworks) ? expert.method.frameworks.length : 0,
+    emm: expert.emm?.veto_rules?.length ?? 0,
+    signature: signatures.length + antiPatterns.length,
+    calibrate: perf?.total_invocations ?? 0,
+    history: historyTotal.invocations + historyTotal.feedback,
+    materials: knowledge.length,
+  };
+
+  // 首屏概览：把原先散在侧栏底部和校准区里的数字集中到一处
+  const pct = (v?: string) => (v && v !== 'N/A' ? v : '—');
+  const calibStatus = perf?.calibration_status ?? 'No data';
+  const kpis: Array<{ label: string; value: string; note?: string; status?: 'optimal' | 'tuning' | 'none' }> = [
+    { label: '调用次数', value: perf ? String(perf.total_invocations) : '—', note: perf ? `${perf.feedback_count} 条反馈` : undefined },
+    { label: '平均置信度', value: pct(perf?.average_confidence), note: '模型自评' },
+    { label: 'EMM 通过率', value: pct(perf?.emm_pass_rate) },
+    { label: '人工评分', value: perf && perf.average_human_score !== 'N/A' ? `${perf.average_human_score}/5` : '—', note: '反馈均分' },
+    {
+      label: '校准状态', value: calibStatus,
+      note: calibStatus === 'Optimal' ? '均分 ≥ 4' : calibStatus === 'Needs Tuning' ? '均分 < 4' : '尚无反馈',
+      status: calibStatus === 'Optimal' ? 'optimal' : calibStatus === 'Needs Tuning' ? 'tuning' : 'none',
+    },
+    { label: '知识材料', value: String(knowledge.length), note: '条语料' },
+  ];
+
   return (
     <div className="ea-root">
       {/* ── Top bar ───────────────────────────────────────────────────────── */}
@@ -386,75 +476,92 @@ export function ExpertAdmin() {
         <aside className="ea-sidebar">
           <div className="ea-sidebar-identity">
             <div className="ea-ident-avatar">{expert.name.charAt(0)}</div>
-            <div>
+            <div className="ea-ident-text">
               <div className="ea-ident-name">{expert.name}</div>
               <div className="ea-ident-id">{expert.expert_id}</div>
             </div>
           </div>
-          <div className="ea-ident-domains">
-            {(Array.isArray(expert.domain) ? expert.domain : []).slice(0, 3).map(d => <span key={d} className="ea-domain-chip">{d}</span>)}
-          </div>
 
-          <nav className="ea-sidenav">
-            {NAV_ITEMS.map(item => (
-              <button
-                key={item.id}
-                className={`ea-navitem ${activeSection === item.id ? 'active' : ''}`}
-                onClick={() => scrollTo(item.id)}
-              >
-                <span className="material-symbols-outlined ea-nav-icon">{item.icon}</span>
-                <span>{item.label}</span>
-                {item.id === 'materials' && knowledge.length > 0 &&
-                  <span className="ea-nav-badge">{knowledge.length}</span>}
-                {item.id === 'calibrate' && perf && perf.total_invocations > 0 &&
-                  <span className="ea-nav-badge">{perf.total_invocations}</span>}
-              </button>
+          <nav className="ea-sidenav" ref={navRef}>
+            {NAV_GROUPS.map(group => (
+              <div key={group.id} className="ea-navgroup">
+                <div className="ea-navgroup-label">
+                  <span>{group.label}</span>
+                  <span className="ea-navgroup-zh">{group.zh}</span>
+                </div>
+                {NAV_ITEMS.filter(i => i.group === group.id).map(item => {
+                  const count = sectionCounts[item.id] ?? 0;
+                  return (
+                    <button
+                      key={item.id}
+                      data-nav={item.id}
+                      className={`ea-navitem ${activeSection === item.id ? 'active' : ''}`}
+                      aria-current={activeSection === item.id ? 'location' : undefined}
+                      onClick={() => scrollTo(item.id)}
+                    >
+                      <span className="material-symbols-outlined ea-nav-icon">{item.icon}</span>
+                      <span className="ea-nav-text">
+                        <span className="ea-nav-en">{item.label}</span>
+                        <span className="ea-nav-zh">{item.zh}</span>
+                      </span>
+                      {count > 0 && <span className="ea-nav-badge">{count}</span>}
+                    </button>
+                  );
+                })}
+              </div>
             ))}
           </nav>
-
-          <div className="ea-sidebar-footer">
-            <div className="ea-perf-row">
-              <span className="ea-perf-label">调用次数</span>
-              <span className="ea-perf-val">{perf?.total_invocations ?? '—'}</span>
-            </div>
-            <div className="ea-perf-row">
-              <span className="ea-perf-label">EMM通过率</span>
-              <span className="ea-perf-val">{perf?.emm_pass_rate ?? '—'}</span>
-            </div>
-            <div className="ea-perf-row">
-              <span className="ea-perf-label">校准状态</span>
-              <span className={`ea-calib-status ${perf?.calibration_status === 'Optimal' ? 'optimal' : ''}`}>
-                {perf?.calibration_status ?? 'No data'}
-              </span>
-            </div>
-          </div>
         </aside>
 
         {/* ── Main scroll area ──────────────────────────────────────────── */}
-        <main className="ea-main">
+        <main className="ea-main" ref={mainRef}>
           {/* Expert header */}
-          <div className="ea-hero">
-            <div>
+          <header className="ea-hero">
+            <div className="ea-hero-main">
               <p className="ea-hero-id">CONFIGURATION NODE: {expert.expert_id}</p>
               <h1 className="ea-hero-name">{expert.name}</h1>
               <p className="ea-hero-style">{expert.persona.style}</p>
+              {domains.length > 0 && (
+                <div className="ea-hero-domains">
+                  {domains.map(d => <span key={d} className="ea-domain-chip">{d}</span>)}
+                </div>
+              )}
             </div>
-            <div className="ea-constraints-row">
-              <div className={`ea-constraint-chip ${expert.constraints.must_conclude ? 'on' : 'off'}`}>
-                MUST CONCLUDE {expert.constraints.must_conclude ? '✓' : '✗'}
-              </div>
-              <div className={`ea-constraint-chip ${expert.constraints.allow_assumption ? 'on' : 'off'}`}>
-                ALLOW ASSUMPTIONS {expert.constraints.allow_assumption ? '✓' : '✗'}
+            <div className="ea-hero-side">
+              <div className="ea-constraints-row">
+                <div className={`ea-constraint-chip ${expert.constraints.must_conclude ? 'on' : 'off'}`}>
+                  MUST CONCLUDE {expert.constraints.must_conclude ? '✓' : '✗'}
+                </div>
+                <div className={`ea-constraint-chip ${expert.constraints.allow_assumption ? 'on' : 'off'}`}>
+                  ALLOW ASSUMPTIONS {expert.constraints.allow_assumption ? '✓' : '✗'}
+                </div>
               </div>
             </div>
-          </div>
+          </header>
+
+          {/* At a glance */}
+          <section className="ea-kpis" aria-label="关键指标">
+            {kpis.map(k => (
+              <div key={k.label} className="ea-kpi">
+                <span className="ea-kpi-label">{k.label}</span>
+                {k.status ? (
+                  <span className={`ea-kpi-status ${k.status}`}>
+                    <span className="material-symbols-outlined">
+                      {k.status === 'optimal' ? 'check_circle' : k.status === 'tuning' ? 'tune' : 'radio_button_unchecked'}
+                    </span>
+                    {k.value}
+                  </span>
+                ) : (
+                  <span className="ea-kpi-value">{k.value}</span>
+                )}
+                {k.note && <span className="ea-kpi-note">{k.note}</span>}
+              </div>
+            ))}
+          </section>
 
           {/* ═══ PERSONA ═══════════════════════════════════════════════════ */}
           <section id="persona" ref={el => { sectionRefs.current['persona'] = el; }} className="ea-section">
-            <div className="ea-section-header">
-              <span className="material-symbols-outlined ea-section-icon">psychology</span>
-              <h2 className="ea-section-title">COGNITIVE PERSONA</h2>
-            </div>
+            <SectionHeader index="01" icon="psychology" title="COGNITIVE PERSONA" desc="专家如何思考：心智模型、决策启发式、价值观与表达方式" />
 
             {expert.persona.cognition && (
               <div className="ea-grid-4 ea-mb">
@@ -476,19 +583,19 @@ export function ExpertAdmin() {
             {expert.persona.cognition?.mentalModels && expert.persona.cognition.mentalModels.length > 0 && (
               <div className="ea-card ea-mb">
                 <span className="ea-field-label">MENTAL MODELS ({expert.persona.cognition.mentalModels.length})</span>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+                <div className="ea-stack">
                   {expert.persona.cognition.mentalModels.map((mm, i) => (
-                    <div key={i} style={{ borderLeft: '3px solid #7c3aed', paddingLeft: 12 }}>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>{mm.name}</div>
+                    <div key={i} className="ea-entry">
+                      <div className="ea-entry-title">{mm.name}</div>
                       <p className="ea-field-val sm">{mm.summary}</p>
-                      <div className="ea-tag-row" style={{ marginTop: 4 }}>
+                      <div className="ea-tag-row ea-mt-xs">
                         {(Array.isArray(mm.evidence) ? mm.evidence : []).map((ev, j) => (
-                          <span key={j} className="ea-tag neutral" style={{ fontSize: 11 }}>{ev}</span>
+                          <span key={j} className="ea-tag neutral">{ev}</span>
                         ))}
                       </div>
-                      <div style={{ display: 'flex', gap: 16, marginTop: 4, fontSize: 12, color: '#888' }}>
-                        <span>Applies: {mm.applicationContext}</span>
-                        <span>Fails: {mm.failureCondition}</span>
+                      <div className="ea-entry-meta">
+                        <span><b>Applies</b>{mm.applicationContext}</span>
+                        <span><b>Fails</b>{mm.failureCondition}</span>
                       </div>
                     </div>
                   ))}
@@ -500,20 +607,12 @@ export function ExpertAdmin() {
             {expert.persona.cognition?.heuristics && expert.persona.cognition.heuristics.length > 0 && (
               <div className="ea-card ea-mb">
                 <span className="ea-field-label">DECISION HEURISTICS ({expert.persona.cognition.heuristics.length})</span>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                <div className="ea-stack sm">
                   {expert.persona.cognition.heuristics.map((h, i) => (
-                    <div key={i} style={{ borderLeft: '3px solid #f59e0b', paddingLeft: 12 }}>
-                      <div style={{ fontSize: 13 }}>
-                        <strong>When:</strong> {h.trigger}
-                      </div>
-                      <div style={{ fontSize: 13 }}>
-                        <strong>Rule:</strong> {h.rule}
-                      </div>
-                      {h.example && (
-                        <div style={{ fontSize: 12, color: '#888', fontStyle: 'italic' }}>
-                          e.g. {h.example}
-                        </div>
-                      )}
+                    <div key={i} className="ea-entry">
+                      <div className="ea-kv"><b>When</b>{h.trigger}</div>
+                      <div className="ea-kv"><b>Rule</b>{h.rule}</div>
+                      {h.example && <div className="ea-note">e.g. {h.example}</div>}
                     </div>
                   ))}
                 </div>
@@ -524,7 +623,7 @@ export function ExpertAdmin() {
             {expert.persona.expressionDNA && (
               <div className="ea-card ea-mb">
                 <span className="ea-field-label">EXPRESSION DNA</span>
-                <div className="ea-grid-2" style={{ marginTop: 8 }}>
+                <div className="ea-grid-2 ea-mt-sm">
                   {[
                     { label: 'SENTENCE PATTERN', val: expert.persona.expressionDNA.sentencePattern },
                     { label: 'VOCABULARY', val: expert.persona.expressionDNA.vocabularyPreference },
@@ -532,7 +631,7 @@ export function ExpertAdmin() {
                     { label: 'CITATION HABIT', val: expert.persona.expressionDNA.citationHabit },
                   ].map(({ label, val }) => (
                     <div key={label}>
-                      <span className="ea-field-label" style={{ fontSize: 10 }}>{label}</span>
+                      <span className="ea-field-label xs">{label}</span>
                       <p className="ea-field-val sm">{val}</p>
                     </div>
                   ))}
@@ -544,12 +643,12 @@ export function ExpertAdmin() {
             {expert.persona.contradictions && expert.persona.contradictions.length > 0 && (
               <div className="ea-card ea-mb">
                 <span className="ea-field-label">KNOWN CONTRADICTIONS ({expert.persona.contradictions.length})</span>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
+                <div className="ea-stack sm">
                   {expert.persona.contradictions.map((c, i) => (
-                    <div key={i} style={{ borderLeft: '3px solid #ef4444', paddingLeft: 12 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{c.tension}</div>
-                      <div style={{ fontSize: 12, color: '#666' }}>Context: {c.context}</div>
-                      <div style={{ fontSize: 12, color: '#059669' }}>Resolution: {c.resolution}</div>
+                    <div key={i} className="ea-entry danger">
+                      <div className="ea-entry-title sm">{c.tension}</div>
+                      <div className="ea-kv sm"><b>Context</b>{c.context}</div>
+                      <div className="ea-kv sm resolved"><b>Resolution</b>{c.resolution}</div>
                     </div>
                   ))}
                 </div>
@@ -578,7 +677,7 @@ export function ExpertAdmin() {
             )}
 
             {(expert.persona.voice || expert.persona.blindSpots) && (
-              <div className="ea-grid-2">
+              <div className="ea-grid-2 ea-items-start">
                 {expert.persona.voice && (
                   <div className="ea-card">
                     <span className="ea-field-label">DISAGREEMENT STYLE</span>
@@ -613,21 +712,21 @@ export function ExpertAdmin() {
                     )}
                     {expert.persona.blindSpots.informationCutoff && (
                       <>
-                        <span className="ea-field-label" style={{ marginTop: 8 }}>INFORMATION BOUNDARY</span>
+                        <span className="ea-field-label ea-mt-sm">INFORMATION BOUNDARY</span>
                         <p className="ea-field-val sm">{expert.persona.blindSpots.informationCutoff}</p>
                       </>
                     )}
                     {expert.persona.blindSpots.confidenceThreshold && (
                       <>
-                        <span className="ea-field-label" style={{ marginTop: 8 }}>UNCERTAINTY THRESHOLD</span>
+                        <span className="ea-field-label ea-mt-sm">UNCERTAINTY THRESHOLD</span>
                         <p className="ea-field-val sm">{expert.persona.blindSpots.confidenceThreshold}</p>
                       </>
                     )}
                     {expert.persona.blindSpots.explicitLimitations && expert.persona.blindSpots.explicitLimitations.length > 0 && (
                       <>
-                        <span className="ea-field-label" style={{ marginTop: 8 }}>EXPLICIT LIMITATIONS</span>
+                        <span className="ea-field-label ea-mt-sm">EXPLICIT LIMITATIONS</span>
                         <div className="ea-tag-row">
-                          {expert.persona.blindSpots.explicitLimitations.map(l => <span key={l} className="ea-tag warn" style={{ fontSize: 11 }}>{l}</span>)}
+                          {expert.persona.blindSpots.explicitLimitations.map(l => <span key={l} className="ea-tag warn">{l}</span>)}
                         </div>
                       </>
                     )}
@@ -658,10 +757,7 @@ export function ExpertAdmin() {
 
           {/* ═══ METHODOLOGY ════════════════════════════════════════════════ */}
           <section id="methodology" ref={el => { sectionRefs.current['methodology'] = el; }} className="ea-section">
-            <div className="ea-section-header">
-              <span className="material-symbols-outlined ea-section-icon">architecture</span>
-              <h2 className="ea-section-title">METHODOLOGY</h2>
-            </div>
+            <SectionHeader index="02" icon="architecture" title="METHODOLOGY" desc="分析框架与评审视角：拿到问题后按什么步骤拆解" />
 
             <div className="ea-grid-2">
               <div>
@@ -737,7 +833,7 @@ export function ExpertAdmin() {
             {expert.method.agenticProtocol && (
               <div className="ea-card ea-mt">
                 <span className="ea-field-label">AGENTIC PROTOCOL</span>
-                <div style={{ display: 'flex', gap: 12, marginTop: 8, marginBottom: 8 }}>
+                <div className="ea-btn-row ea-mt-sm ea-mb-sm">
                   <div className={`ea-constraint-chip ${expert.method.agenticProtocol.requiresResearch ? 'on' : 'off'}`}>
                     REQUIRES RESEARCH {expert.method.agenticProtocol.requiresResearch ? '✓' : '✗'}
                   </div>
@@ -759,13 +855,13 @@ export function ExpertAdmin() {
             {expert.output_schema.rubrics && expert.output_schema.rubrics.length > 0 && (
               <div className="ea-card ea-mt">
                 <span className="ea-field-label">EVALUATION RUBRICS ({expert.output_schema.rubrics.length})</span>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+                <div className="ea-stack">
                   {expert.output_schema.rubrics.map((rubric, i) => (
-                    <div key={i} style={{ borderLeft: '3px solid #3b82f6', paddingLeft: 12 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{rubric.dimension}</div>
-                      <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+                    <div key={i} className="ea-entry">
+                      <div className="ea-entry-title sm">{rubric.dimension}</div>
+                      <div className="ea-tag-row ea-mt-xs">
                         {(Array.isArray(rubric.levels) ? rubric.levels : []).map(level => (
-                          <span key={level.score} className="ea-tag neutral" style={{ fontSize: 11 }}>
+                          <span key={level.score} className="ea-tag neutral">
                             {level.score}★ {level.description}
                           </span>
                         ))}
@@ -779,13 +875,11 @@ export function ExpertAdmin() {
 
           {/* ═══ EMM GATE (dark steel) ══════════════════════════════════════ */}
           <section id="emm" ref={el => { sectionRefs.current['emm'] = el; }} className="ea-section ea-section-steel">
-            <div className="ea-section-header light">
-              <span className="material-symbols-outlined ea-section-icon gold">gavel</span>
-              <h2 className="ea-section-title light">EMM GATE LOGIC</h2>
+            <SectionHeader index="03" icon="gavel" title="EMM GATE LOGIC" desc="质量门控：关键因子权重与一票否决规则" light>
               {expert.emm && (
                 <span className="ea-emm-logic-tag">{expert.emm.aggregation_logic}</span>
               )}
-            </div>
+            </SectionHeader>
 
             {expert.emm ? (
               <div className="ea-grid-2">
@@ -825,523 +919,9 @@ export function ExpertAdmin() {
             )}
           </section>
 
-          {/* ═══ CALIBRATE ══════════════════════════════════════════════════ */}
-          <section id="calibrate" ref={el => { sectionRefs.current['calibrate'] = el; }} className="ea-section">
-            <div className="ea-section-header">
-              <span className="material-symbols-outlined ea-section-icon">science</span>
-              <h2 className="ea-section-title">CALIBRATE &amp; TEST</h2>
-            </div>
-
-            <div className="ea-grid-2">
-              {/* Test panel */}
-              <div>
-                <div className="ea-task-type-row ea-mb">
-                  {(['analysis', 'evaluation', 'generation'] as const).map(t => (
-                    <button
-                      key={t}
-                      className={`ea-type-btn ${testType === t ? 'active' : ''}`}
-                      onClick={() => setTestType(t)}
-                    >
-                      {t.toUpperCase()}
-                    </button>
-                  ))}
-                </div>
-                <span className="ea-field-label">TEST INPUT</span>
-                <textarea
-                  className="ea-textarea ea-mb"
-                  rows={6}
-                  placeholder="输入需要用该专家分析/评估/生成的内容..."
-                  value={testInput}
-                  onChange={e => setTestInput(e.target.value)}
-                />
-                <button
-                  className={`ea-run-btn ${isRunning ? 'running' : ''}`}
-                  onClick={runTest}
-                  disabled={isRunning || !testInput.trim()}
-                >
-                  {isRunning ? '◌ RUNNING...' : '▶ INVOKE EXPERT'}
-                </button>
-              </div>
-
-              {/* Performance panel */}
-              <div>
-                <span className="ea-field-label">PERFORMANCE METRICS</span>
-                {perf ? (
-                  <div className="ea-perf-grid">
-                    <div className="ea-perf-cell">
-                      <span className="ea-perf-big">{perf.total_invocations}</span>
-                      <span className="ea-perf-caption">TOTAL INVOCATIONS</span>
-                    </div>
-                    <div className="ea-perf-cell">
-                      <span className="ea-perf-big">{perf.average_confidence}</span>
-                      <span className="ea-perf-caption">AVG CONFIDENCE</span>
-                    </div>
-                    <div className="ea-perf-cell">
-                      <span className="ea-perf-big">{perf.emm_pass_rate}</span>
-                      <span className="ea-perf-caption">EMM PASS RATE</span>
-                    </div>
-                    <div className="ea-perf-cell">
-                      <span className="ea-perf-big">{perf.average_human_score !== 'N/A' ? perf.average_human_score + '/5' : '—'}</span>
-                      <span className="ea-perf-caption">HUMAN SCORE</span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="ea-no-data">暂无数据</div>
-                )}
-
-                {/* Feedback form */}
-                <span className="ea-field-label ea-mt">SUBMIT FEEDBACK</span>
-                <div style={{ fontSize: 11, color: '#888', margin: '4px 0 8px' }}>总体评分</div>
-                <div className="ea-score-row ea-mb-sm">
-                  {[1, 2, 3, 4, 5].map(n => (
-                    <button
-                      key={n}
-                      className={`ea-score-btn ${fbScore === n ? 'active' : ''}`}
-                      onClick={() => setFbScore(n)}
-                    >{n}</button>
-                  ))}
-                </div>
-
-                {/* Phase 6: 按 rubric 维度打分（仅当专家配置了 rubrics 时显示） */}
-                {expert.output_schema.rubrics && expert.output_schema.rubrics.length > 0 && (
-                  <div style={{ margin: '8px 0 12px', padding: 10, background: 'rgba(59, 130, 246, 0.05)', borderLeft: '3px solid #3b82f6', borderRadius: 4 }}>
-                    <div style={{ fontSize: 11, color: '#3b82f6', fontWeight: 600, marginBottom: 6 }}>
-                      📊 按维度打分 (Phase 6)
-                    </div>
-                    {expert.output_schema.rubrics.map((rubric, i) => (
-                      <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                        <span style={{ fontSize: 12, flex: 1 }}>{rubric.dimension}</span>
-                        <div style={{ display: 'flex', gap: 2 }}>
-                          {[1, 2, 3, 4, 5].map(n => (
-                            <button
-                              key={n}
-                              className={`ea-score-btn ${fbRubricScores[rubric.dimension] === n ? 'active' : ''}`}
-                              style={{ minWidth: 24, padding: '2px 6px', fontSize: 11 }}
-                              onClick={() => setFbRubricScores(s => ({ ...s, [rubric.dimension]: n }))}
-                            >{n}</button>
-                          ))}
-                          {fbRubricScores[rubric.dimension] && (
-                            <button
-                              style={{ minWidth: 20, padding: '2px 4px', fontSize: 10, color: '#aaa' }}
-                              onClick={() => setFbRubricScores(s => {
-                                const next = { ...s };
-                                delete next[rubric.dimension];
-                                return next;
-                              })}
-                              title="清除"
-                            >×</button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <textarea
-                  className="ea-textarea ea-mb-sm"
-                  rows={2}
-                  placeholder="反馈备注（可选）..."
-                  value={fbNotes}
-                  onChange={e => setFbNotes(e.target.value)}
-                />
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="ea-secondary-btn" onClick={submitFeedback}>
-                    {fbSent ? '✓ RECEIVED' : 'SUBMIT FEEDBACK'}
-                  </button>
-                  <button
-                    className="ea-secondary-btn"
-                    onClick={runCalibration}
-                    disabled={calibrating}
-                    style={{ background: calibrating ? undefined : '#f59e0b', color: calibrating ? undefined : '#fff' }}
-                  >
-                    {calibrating ? '◌ CALIBRATING...' : '⚖ RUN CALIBRATION'}
-                  </button>
-                </div>
-
-                {/* Phase 6: 校准结果展示 */}
-                {calibrationResult && (
-                  <div style={{ marginTop: 12, padding: 10, background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 4 }}>
-                    <div style={{ fontSize: 11, fontWeight: 600, color: '#92400e', marginBottom: 6 }}>
-                      ⚖ 校准结果: {calibrationResult.status}
-                    </div>
-                    {calibrationResult.dimensionAverages && Object.keys(calibrationResult.dimensionAverages).length > 0 && (
-                      <div style={{ marginBottom: 8 }}>
-                        <div style={{ fontSize: 10, color: '#92400e', marginBottom: 4 }}>维度平均分：</div>
-                        {Object.entries(calibrationResult.dimensionAverages as Record<string, { avg: number; count: number }>).map(([dim, v]) => (
-                          <div key={dim} style={{ fontSize: 11, display: 'flex', gap: 6, marginBottom: 2 }}>
-                            <span style={{ flex: 1 }}>{dim}</span>
-                            <span style={{ fontWeight: 600, color: v.avg < 3 ? '#ef4444' : v.avg >= 4 ? '#059669' : '#f59e0b' }}>
-                              {v.avg.toFixed(2)}
-                            </span>
-                            <span style={{ color: '#aaa', minWidth: 30 }}>n={v.count}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {Array.isArray(calibrationResult.suggestions) && calibrationResult.suggestions.length > 0 && (
-                      <div>
-                        <div style={{ fontSize: 10, color: '#92400e', marginBottom: 4 }}>建议：</div>
-                        <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11 }}>
-                          {calibrationResult.suggestions.map((s: string, i: number) => (
-                            <li key={i} style={{ marginBottom: 2 }}>{s}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Test result */}
-            {testResult && (
-              <div className="ea-test-result">
-                <div className="ea-test-result-header">
-                  <span className="material-symbols-outlined">output</span>
-                  <span>EXPERT OUTPUT</span>
-                  {testResult.metadata && (
-                    <span className="ea-result-meta">
-                      confidence: {(testResult.metadata.confidence * 100).toFixed(0)}% ·
-                      EMM: {testResult.metadata.emm_gates_passed?.join(', ') || '—'}
-                      {testResult.metadata.agentic_research_performed && (
-                        <span style={{
-                          marginLeft: 8,
-                          padding: '2px 8px',
-                          background: '#7c3aed',
-                          color: '#fff',
-                          borderRadius: 4,
-                          fontSize: 11,
-                        }} title="该专家 agenticProtocol.requiresResearch=true，已执行主题感知知识检索">
-                          🔍 AGENTIC
-                        </span>
-                      )}
-                    </span>
-                  )}
-                </div>
-                {testResult.error ? (
-                  <p className="ea-result-error">{testResult.error}</p>
-                ) : (
-                  <>
-                    {/* Phase 1: Rubric scores 雷达/柱状 */}
-                    {Array.isArray(testResult.metadata?.rubric_scores) && testResult.metadata.rubric_scores.length > 0 && (
-                      <div style={{ margin: '12px 0', padding: 12, background: 'rgba(59, 130, 246, 0.05)', borderLeft: '3px solid #3b82f6', borderRadius: 4 }}>
-                        <div style={{ fontSize: 12, fontWeight: 600, color: '#3b82f6', marginBottom: 8 }}>
-                          📊 RUBRIC SCORES (Phase 1)
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-                          {testResult.metadata.rubric_scores.map((rs: any, i: number) => (
-                            <div key={i} style={{ padding: '6px 8px', background: '#fff', borderRadius: 4, border: '1px solid rgba(0,0,0,0.06)' }}>
-                              <div style={{ fontSize: 11, color: '#666' }}>{rs.dimension}</div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '2px 0' }}>
-                                <span style={{ fontSize: 18, fontWeight: 600 }}>{rs.score}</span>
-                                <span style={{ fontSize: 12, color: '#aaa' }}>/5</span>
-                                <div style={{ flex: 1, height: 6, background: '#eee', borderRadius: 3, overflow: 'hidden' }}>
-                                  <div style={{ width: `${rs.score * 20}%`, height: '100%', background: rs.score >= 4 ? '#10b981' : rs.score >= 3 ? '#f59e0b' : '#ef4444' }} />
-                                </div>
-                              </div>
-                              {rs.rationale && <div style={{ fontSize: 11, color: '#555', lineHeight: 1.4 }}>{rs.rationale}</div>}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Phase 5: Model applications 推理链追溯 */}
-                    {Array.isArray(testResult.metadata?.model_applications) && testResult.metadata.model_applications.length > 0 && (
-                      <div style={{ margin: '12px 0', padding: 12, background: 'rgba(124, 58, 237, 0.05)', borderLeft: '3px solid #7c3aed', borderRadius: 4 }}>
-                        <div style={{ fontSize: 12, fontWeight: 600, color: '#7c3aed', marginBottom: 8 }}>
-                          🧠 心智模型应用 (Phase 5, {testResult.metadata.model_applications.length})
-                        </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                          {testResult.metadata.model_applications.map((ma: any, i: number) => (
-                            <div key={i} style={{ padding: '8px 10px', background: '#fff', borderRadius: 4, border: '1px solid rgba(0,0,0,0.06)' }}>
-                              <div style={{ fontSize: 13, fontWeight: 600, color: '#111' }}>【{ma.modelName}】</div>
-                              {ma.application && (
-                                <div style={{ fontSize: 12, color: '#555', margin: '4px 0' }}>
-                                  <strong>应用：</strong>{ma.application}
-                                </div>
-                              )}
-                              {ma.conclusion && (
-                                <div style={{ fontSize: 12, color: '#059669' }}>
-                                  <strong>结论：</strong>{ma.conclusion}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="ea-result-sections">
-                      {testResult.output?.sections?.map((s: any, i: number) => (
-                        <div key={i} className="ea-result-section">
-                          <div className="ea-result-section-title">{s.title}</div>
-                          <p className="ea-result-section-body">{s.content}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-            {/* AI Research Enhance */}
-            <div className="ea-mt" style={{ borderTop: '1px solid rgba(0,0,0,0.08)', paddingTop: 20 }}>
-              <span className="ea-field-label">AI RESEARCH ENHANCE (6 Agent)</span>
-              <p style={{ fontSize: 13, color: '#888', margin: '4px 0 12px' }}>
-                6 维并行调研 + 三重验证，增强专家认知框架（心智模型、决策启发式、表达 DNA、矛盾管理）
-              </p>
-              <div className="ea-task-type-row ea-mb">
-                {(['quick', 'standard', 'deep'] as const).map(d => (
-                  <button
-                    key={d}
-                    className={`ea-type-btn ${aiResearchDepth === d ? 'active' : ''}`}
-                    onClick={() => setAiResearchDepth(d)}
-                  >
-                    {d.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-              <button
-                className={`ea-run-btn ${aiResearching ? 'running' : ''}`}
-                onClick={runAiResearch}
-                disabled={aiResearching}
-                style={{ background: aiResearching ? undefined : '#7c3aed' }}
-              >
-                {aiResearching ? '◌ RESEARCHING...' : '⚡ AI RESEARCH ENHANCE'}
-              </button>
-
-              {aiResearchResult && (
-                <div className="ea-test-result" style={{ marginTop: 16 }}>
-                  <div className="ea-test-result-header">
-                    <span className="material-symbols-outlined">neurology</span>
-                    <span>RESEARCH RESULT</span>
-                  </div>
-                  {aiResearchResult.ok === false ? (
-                    <p className="ea-result-error">{aiResearchResult.error}</p>
-                  ) : (
-                    <div className="ea-result-sections">
-                      {aiResearchResult.phase2_synthesis?.mentalModels?.map((m: any, i: number) => (
-                        <div key={i} className="ea-result-section">
-                          <div className="ea-result-section-title">Mental Model: {m.name}</div>
-                          <p className="ea-result-section-body">{m.summary}</p>
-                          <p style={{ fontSize: 12, color: '#888' }}>
-                            Evidence: {m.evidence?.join(' | ')}
-                          </p>
-                        </div>
-                      ))}
-                      {aiResearchResult.phase2_synthesis?.heuristics?.map((h: any, i: number) => (
-                        <div key={`h-${i}`} className="ea-result-section">
-                          <div className="ea-result-section-title">Heuristic: {h.trigger}</div>
-                          <p className="ea-result-section-body">{h.rule}</p>
-                        </div>
-                      ))}
-                      {aiResearchResult.phase2_synthesis?.contradictions?.map((c: any, i: number) => (
-                        <div key={`c-${i}`} className="ea-result-section">
-                          <div className="ea-result-section-title">Contradiction: {c.tension}</div>
-                          <p className="ea-result-section-body">{c.resolution}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* ═══ HISTORY ═════════════════════════════════════════════════════ */}
-          <section id="history" ref={el => { sectionRefs.current['history'] = el; }} className="ea-section">
-            <div className="ea-section-header">
-              <span className="material-symbols-outlined ea-section-icon">history</span>
-              <h2 className="ea-section-title">INVOCATION & FEEDBACK HISTORY</h2>
-              <button className="ea-add-btn" onClick={loadHistory}>
-                {historyLoading ? '◌ LOADING...' : '🔄 LOAD HISTORY'}
-              </button>
-            </div>
-
-            {historyTotal.invocations === 0 && historyTotal.feedback === 0 && !historyLoading && invocationHistory.length === 0 && (
-              <p style={{ color: '#888', fontSize: 13 }}>点击 LOAD HISTORY 加载调用和反馈记录</p>
-            )}
-
-            {/* Invocation History */}
-            {invocationHistory.length > 0 && (
-              <div style={{ marginBottom: 20 }}>
-                <span className="ea-field-label">INVOCATIONS ({historyTotal.invocations} total)</span>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-                  {invocationHistory.map((inv: any) => {
-                    const isExpanded = expandedInvokeId === inv.invoke_id;
-                    return (
-                      <div key={inv.invoke_id} style={{ border: '1px solid rgba(0,0,0,0.08)', borderRadius: 6, overflow: 'hidden' }}>
-                        <div
-                          onClick={() => setExpandedInvokeId(isExpanded ? null : inv.invoke_id)}
-                          style={{
-                            padding: '10px 14px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 10,
-                            background: isExpanded ? 'rgba(59,130,246,0.04)' : '#fff',
-                          }}
-                        >
-                          <span style={{
-                            fontSize: 10,
-                            padding: '2px 8px',
-                            borderRadius: 4,
-                            fontWeight: 600,
-                            background: inv.task_type === 'evaluation' ? '#dbeafe' : inv.task_type === 'analysis' ? '#f3e8ff' : '#d1fae5',
-                            color: inv.task_type === 'evaluation' ? '#1d4ed8' : inv.task_type === 'analysis' ? '#7c3aed' : '#059669',
-                          }}>
-                            {inv.task_type?.toUpperCase()}
-                          </span>
-                          <span style={{ flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {inv.input_summary?.substring(0, 80) || '(no summary)'}
-                          </span>
-                          <span style={{ fontSize: 11, color: '#888', whiteSpace: 'nowrap' }}>
-                            {inv.confidence ? `${(inv.confidence * 100).toFixed(0)}%` : '—'}
-                          </span>
-                          <span style={{ fontSize: 11, color: '#aaa', whiteSpace: 'nowrap' }}>
-                            {inv.created_at ? new Date(inv.created_at).toLocaleString() : ''}
-                          </span>
-                          <span style={{ color: '#aaa' }}>{isExpanded ? '▼' : '▶'}</span>
-                        </div>
-                        {isExpanded && inv.output_sections && (
-                          <div style={{ padding: '0 14px 12px', background: 'rgba(0,0,0,0.01)' }}>
-                            {(Array.isArray(inv.output_sections) ? inv.output_sections : []).map((s: any, i: number) => (
-                              <div key={i} style={{ marginTop: 8, borderLeft: '3px solid #3b82f6', paddingLeft: 10 }}>
-                                <div style={{ fontSize: 12, fontWeight: 600, color: '#333' }}>{s.title}</div>
-                                <div style={{ fontSize: 12, color: '#555', whiteSpace: 'pre-wrap', maxHeight: 150, overflow: 'auto' }}>{s.content}</div>
-                              </div>
-                            ))}
-                            <div style={{ marginTop: 8, fontSize: 10, color: '#aaa' }}>
-                              invoke_id: {inv.invoke_id}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Feedback History */}
-            {feedbackHistory.length > 0 && (
-              <div>
-                <span className="ea-field-label">FEEDBACK ({historyTotal.feedback} total)</span>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-                  {feedbackHistory.map((fb: any) => (
-                    <div key={fb.feedback_id} style={{
-                      padding: '10px 14px',
-                      border: '1px solid rgba(0,0,0,0.08)',
-                      borderRadius: 6,
-                      borderLeft: `4px solid ${fb.human_score >= 4 ? '#10b981' : fb.human_score >= 3 ? '#f59e0b' : '#ef4444'}`,
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{ fontSize: 18, fontWeight: 600 }}>{fb.human_score ?? '—'}<span style={{ fontSize: 12, color: '#aaa' }}>/5</span></span>
-                        <span style={{ flex: 1, fontSize: 12, color: '#555' }}>{fb.human_notes || '(no notes)'}</span>
-                        <span style={{ fontSize: 11, color: '#aaa' }}>{fb.created_at ? new Date(fb.created_at).toLocaleString() : ''}</span>
-                      </div>
-                      {fb.rubric_scores && Object.keys(fb.rubric_scores).length > 0 && (
-                        <div style={{ display: 'flex', gap: 12, marginTop: 6, flexWrap: 'wrap' }}>
-                          {Object.entries(fb.rubric_scores as Record<string, number>).map(([dim, score]) => (
-                            <span key={dim} style={{
-                              fontSize: 11,
-                              padding: '2px 8px',
-                              borderRadius: 4,
-                              background: score >= 4 ? '#d1fae5' : score >= 3 ? '#fef3c7' : '#fce7f3',
-                              color: score >= 4 ? '#065f46' : score >= 3 ? '#92400e' : '#9d174d',
-                            }}>
-                              {dim}: {score}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {fb.invoke_id && (
-                        <div style={{ fontSize: 10, color: '#ccc', marginTop: 4 }}>invoke: {fb.invoke_id}</div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* ═══ MATERIALS ══════════════════════════════════════════════════ */}
-          <section id="materials" ref={el => { sectionRefs.current['materials'] = el; }} className="ea-section">
-            <div className="ea-section-header">
-              <span className="material-symbols-outlined ea-section-icon">library_books</span>
-              <h2 className="ea-section-title">KNOWLEDGE MATERIALS</h2>
-              <button className="ea-add-btn" onClick={() => setShowAddMaterial(v => !v)}>
-                {showAddMaterial ? '× CANCEL' : '+ ADD SOURCE'}
-              </button>
-            </div>
-
-            {showAddMaterial && (
-              <div className="ea-add-form ea-mb">
-                <div className="ea-grid-2 ea-mb-sm">
-                  <div>
-                    <span className="ea-field-label">SOURCE TYPE</span>
-                    <select className="ea-select" value={matType} onChange={e => setMatType(e.target.value)}>
-                      <option value="publication">文章/论文</option>
-                      <option value="interview">访谈记录</option>
-                      <option value="meeting_minutes">会议纪要</option>
-                      <option value="conference">演讲/会议</option>
-                      <option value="link">网页链接</option>
-                    </select>
-                  </div>
-                  <div>
-                    <span className="ea-field-label">TITLE</span>
-                    <input
-                      className="ea-input"
-                      placeholder="材料标题..."
-                      value={matTitle}
-                      onChange={e => setMatTitle(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <span className="ea-field-label">CONTENT</span>
-                <textarea
-                  className="ea-textarea ea-mb-sm"
-                  rows={5}
-                  placeholder="粘贴原文内容（LLM 将自动提取摘要和关键洞察）..."
-                  value={matContent}
-                  onChange={e => setMatContent(e.target.value)}
-                />
-                <button
-                  className="ea-run-btn"
-                  onClick={addMaterial}
-                  disabled={matSaving || !matTitle.trim() || !matContent.trim()}
-                >
-                  {matSaving ? '◌ PROCESSING...' : '↑ UPLOAD & EXTRACT'}
-                </button>
-              </div>
-            )}
-
-            {knowledge.length === 0 ? (
-              <div className="ea-no-data">暂无知识材料 — 添加访谈记录、文章、会议纪要来增强该专家的判断依据</div>
-            ) : (
-              <div className="ea-material-list">
-                {knowledge.map(k => (
-                  <div key={k.id} className="ea-material-item">
-                    <div className="ea-mat-type-badge">{k.source_type.replace('_', ' ')}</div>
-                    <div className="ea-mat-body">
-                      <div className="ea-mat-title">{k.title}</div>
-                      {k.summary && <p className="ea-mat-summary">{k.summary}</p>}
-                    </div>
-                    <div className="ea-mat-meta">
-                      <span className="ea-mat-date">{new Date(k.created_at).toLocaleDateString('zh-CN')}</span>
-                      <button className="ea-mat-delete" onClick={() => deleteMaterial(k.id)}>DELETE</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
           {/* ═══ SIGNATURE ══════════════════════════════════════════════════ */}
           <section id="signature" ref={el => { sectionRefs.current['signature'] = el; }} className="ea-section">
-            <div className="ea-section-header">
-              <span className="material-symbols-outlined ea-section-icon">draw</span>
-              <h2 className="ea-section-title">BRAND &amp; SIGNATURE</h2>
+            <SectionHeader index="04" icon="draw" title="BRAND &amp; SIGNATURE" desc="标志性表达、禁用模式与输出结构">
               {!editingSig ? (
                 <button className="ea-add-btn" onClick={() => setEditingSig(true)}>✎ EDIT</button>
               ) : (
@@ -1353,7 +933,7 @@ export function ExpertAdmin() {
                   {saveMsg && <span className="ea-save-msg">{saveMsg}</span>}
                 </div>
               )}
-            </div>
+            </SectionHeader>
 
             <div className="ea-grid-2">
               {/* Signature phrases */}
@@ -1427,8 +1007,437 @@ export function ExpertAdmin() {
             </div>
           </section>
 
-          {/* Bottom spacer */}
-          <div style={{ height: 80 }} />
+          {/* ═══ CALIBRATE ══════════════════════════════════════════════════ */}
+          <section id="calibrate" ref={el => { sectionRefs.current['calibrate'] = el; }} className="ea-section">
+            <SectionHeader index="05" icon="science" title="CALIBRATE &amp; TEST" desc="用真实输入试跑专家、打分反馈并触发校准" />
+
+            <div className="ea-grid-2">
+              {/* Test panel */}
+              <div>
+                <div className="ea-task-type-row ea-mb">
+                  {(['analysis', 'evaluation', 'generation'] as const).map(t => (
+                    <button
+                      key={t}
+                      className={`ea-type-btn ${testType === t ? 'active' : ''}`}
+                      onClick={() => setTestType(t)}
+                    >
+                      {t.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+                <span className="ea-field-label">TEST INPUT</span>
+                <textarea
+                  className="ea-textarea ea-mb"
+                  rows={6}
+                  placeholder="输入需要用该专家分析/评估/生成的内容..."
+                  value={testInput}
+                  onChange={e => setTestInput(e.target.value)}
+                />
+                <button
+                  className={`ea-run-btn ${isRunning ? 'running' : ''}`}
+                  onClick={runTest}
+                  disabled={isRunning || !testInput.trim()}
+                >
+                  {isRunning ? '◌ RUNNING...' : '▶ INVOKE EXPERT'}
+                </button>
+              </div>
+
+              {/* Performance panel — 指标已在页首 KPI 条呈现，这里只放反馈与校准 */}
+              <div>
+                {/* Feedback form */}
+                <span className="ea-field-label">SUBMIT FEEDBACK</span>
+                <div className="ea-note ea-mb-sm">总体评分</div>
+                <div className="ea-score-row ea-mb-sm">
+                  {[1, 2, 3, 4, 5].map(n => (
+                    <button
+                      key={n}
+                      className={`ea-score-btn ${fbScore === n ? 'active' : ''}`}
+                      onClick={() => setFbScore(n)}
+                    >{n}</button>
+                  ))}
+                </div>
+
+                {/* Phase 6: 按 rubric 维度打分（仅当专家配置了 rubrics 时显示） */}
+                {expert.output_schema.rubrics && expert.output_schema.rubrics.length > 0 && (
+                  <div className="ea-panel ea-mb">
+                    <div className="ea-panel-title">按维度打分</div>
+                    {expert.output_schema.rubrics.map((rubric, i) => (
+                      <div key={i} className="ea-rubric-row">
+                        <span className="ea-rubric-name">{rubric.dimension}</span>
+                        <div className="ea-rubric-btns">
+                          {[1, 2, 3, 4, 5].map(n => (
+                            <button
+                              key={n}
+                              className={`ea-score-btn sm ${fbRubricScores[rubric.dimension] === n ? 'active' : ''}`}
+                              onClick={() => setFbRubricScores(s => ({ ...s, [rubric.dimension]: n }))}
+                            >{n}</button>
+                          ))}
+                          {fbRubricScores[rubric.dimension] && (
+                            <button
+                              className="ea-score-clear"
+                              onClick={() => setFbRubricScores(s => {
+                                const next = { ...s };
+                                delete next[rubric.dimension];
+                                return next;
+                              })}
+                              title="清除"
+                            >×</button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <textarea
+                  className="ea-textarea ea-mb-sm"
+                  rows={2}
+                  placeholder="反馈备注（可选）..."
+                  value={fbNotes}
+                  onChange={e => setFbNotes(e.target.value)}
+                />
+                <div className="ea-btn-row">
+                  <button className="ea-secondary-btn" onClick={submitFeedback}>
+                    {fbSent ? '✓ RECEIVED' : 'SUBMIT FEEDBACK'}
+                  </button>
+                  <button
+                    className="ea-secondary-btn gold"
+                    onClick={runCalibration}
+                    disabled={calibrating}
+                  >
+                    {calibrating ? '◌ CALIBRATING...' : '⚖ RUN CALIBRATION'}
+                  </button>
+                </div>
+
+                {/* Phase 6: 校准结果展示 */}
+                {calibrationResult && (
+                  <div className="ea-panel warn ea-mt">
+                    <div className="ea-panel-title">校准结果 · {calibrationResult.status}</div>
+                    {calibrationResult.dimensionAverages && Object.keys(calibrationResult.dimensionAverages).length > 0 && (
+                      <div className="ea-panel-body">
+                        <div className="ea-field-label">维度平均分</div>
+                        {Object.entries(calibrationResult.dimensionAverages as Record<string, { avg: number; count: number }>).map(([dim, v]) => (
+                          <div key={dim} className="ea-dim-row">
+                            <span className="ea-dim-name">{dim}</span>
+                            <span className={`ea-dim-val ${v.avg < 3 ? 'bad' : v.avg >= 4 ? 'good' : 'warn'}`}>
+                              {v.avg.toFixed(2)}
+                            </span>
+                            <span className="ea-dim-n">n={v.count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {Array.isArray(calibrationResult.suggestions) && calibrationResult.suggestions.length > 0 && (
+                      <div className="ea-panel-body">
+                        <div className="ea-field-label">建议</div>
+                        <ul className="ea-list">
+                          {calibrationResult.suggestions.map((s: string, i: number) => (
+                            <li key={i}>{s}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Test result */}
+            {testResult && (
+              <div className="ea-test-result">
+                <div className="ea-test-result-header">
+                  <span className="material-symbols-outlined">output</span>
+                  <span>EXPERT OUTPUT</span>
+                  {testResult.metadata && (
+                    <span className="ea-result-meta">
+                      confidence: {(testResult.metadata.confidence * 100).toFixed(0)}% ·
+                      EMM: {testResult.metadata.emm_gates_passed?.join(', ') || '—'}
+                      {testResult.metadata.agentic_research_performed && (
+                        <span className="ea-flag" title="该专家 agenticProtocol.requiresResearch=true，已执行主题感知知识检索">
+                          <span className="material-symbols-outlined">travel_explore</span>
+                          AGENTIC
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </div>
+                {testResult.error ? (
+                  <p className="ea-result-error">{testResult.error}</p>
+                ) : (
+                  <>
+                    {/* Phase 1: Rubric scores 雷达/柱状 */}
+                    {Array.isArray(testResult.metadata?.rubric_scores) && testResult.metadata.rubric_scores.length > 0 && (
+                      <div className="ea-result-panel">
+                        <div className="ea-panel-title">RUBRIC SCORES</div>
+                        <div className="ea-score-cards">
+                          {testResult.metadata.rubric_scores.map((rs: any, i: number) => (
+                            <div key={i} className="ea-score-card">
+                              <div className="ea-score-card-head">
+                                <span className="ea-score-card-dim">{rs.dimension}</span>
+                                <span className="ea-score-num">{rs.score}<span className="ea-score-max">/5</span></span>
+                              </div>
+                              <div className={`ea-meter ${rs.score >= 4 ? 'good' : rs.score >= 3 ? 'warn' : 'bad'}`}>
+                                <i style={{ width: `${Math.max(0, Math.min(100, rs.score * 20))}%` }} />
+                              </div>
+                              {rs.rationale && <p className="ea-score-card-note">{rs.rationale}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Phase 5: Model applications 推理链追溯 */}
+                    {Array.isArray(testResult.metadata?.model_applications) && testResult.metadata.model_applications.length > 0 && (
+                      <div className="ea-result-panel">
+                        <div className="ea-panel-title">心智模型应用 ({testResult.metadata.model_applications.length})</div>
+                        <div className="ea-stack sm">
+                          {testResult.metadata.model_applications.map((ma: any, i: number) => (
+                            <div key={i} className="ea-entry">
+                              <div className="ea-entry-title sm">{ma.modelName}</div>
+                              {ma.application && <div className="ea-kv sm"><b>应用</b>{ma.application}</div>}
+                              {ma.conclusion && <div className="ea-kv sm resolved"><b>结论</b>{ma.conclusion}</div>}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="ea-result-sections">
+                      {testResult.output?.sections?.map((s: any, i: number) => (
+                        <div key={i} className="ea-result-section">
+                          <div className="ea-result-section-title">{s.title}</div>
+                          <p className="ea-result-section-body">{s.content}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {/* AI Research Enhance */}
+            <div className="ea-mt ea-divider">
+              <span className="ea-field-label">AI RESEARCH ENHANCE (6 Agent)</span>
+              <p className="ea-note ea-mb">
+                6 维并行调研 + 三重验证，增强专家认知框架（心智模型、决策启发式、表达 DNA、矛盾管理）
+              </p>
+              <div className="ea-task-type-row ea-mb">
+                {(['quick', 'standard', 'deep'] as const).map(d => (
+                  <button
+                    key={d}
+                    className={`ea-type-btn ${aiResearchDepth === d ? 'active' : ''}`}
+                    onClick={() => setAiResearchDepth(d)}
+                  >
+                    {d.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <button
+                className={`ea-run-btn ${aiResearching ? 'running' : ''}`}
+                onClick={runAiResearch}
+                disabled={aiResearching}
+              >
+                {aiResearching ? '◌ RESEARCHING...' : '⚡ AI RESEARCH ENHANCE'}
+              </button>
+
+              {aiResearchResult && (
+                <div className="ea-test-result ea-mt">
+                  <div className="ea-test-result-header">
+                    <span className="material-symbols-outlined">neurology</span>
+                    <span>RESEARCH RESULT</span>
+                  </div>
+                  {aiResearchResult.ok === false ? (
+                    <p className="ea-result-error">{aiResearchResult.error}</p>
+                  ) : (
+                    <div className="ea-result-sections">
+                      {aiResearchResult.phase2_synthesis?.mentalModels?.map((m: any, i: number) => (
+                        <div key={i} className="ea-result-section">
+                          <div className="ea-result-section-title">Mental Model: {m.name}</div>
+                          <p className="ea-result-section-body">{m.summary}</p>
+                          <p className="ea-note">Evidence: {m.evidence?.join(' | ')}</p>
+                        </div>
+                      ))}
+                      {aiResearchResult.phase2_synthesis?.heuristics?.map((h: any, i: number) => (
+                        <div key={`h-${i}`} className="ea-result-section">
+                          <div className="ea-result-section-title">Heuristic: {h.trigger}</div>
+                          <p className="ea-result-section-body">{h.rule}</p>
+                        </div>
+                      ))}
+                      {aiResearchResult.phase2_synthesis?.contradictions?.map((c: any, i: number) => (
+                        <div key={`c-${i}`} className="ea-result-section">
+                          <div className="ea-result-section-title">Contradiction: {c.tension}</div>
+                          <p className="ea-result-section-body">{c.resolution}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* ═══ HISTORY ═════════════════════════════════════════════════════ */}
+          <section id="history" ref={el => { sectionRefs.current['history'] = el; }} className="ea-section">
+            <SectionHeader index="06" icon="history" title="INVOCATION & FEEDBACK HISTORY" desc="最近的调用与反馈记录">
+              <button className="ea-add-btn" onClick={loadHistory}>
+                {historyLoading ? '◌ LOADING...' : (<><span className="material-symbols-outlined">refresh</span>LOAD HISTORY</>)}
+              </button>
+            </SectionHeader>
+
+            {historyTotal.invocations === 0 && historyTotal.feedback === 0 && !historyLoading && invocationHistory.length === 0 && (
+              <p className="ea-note">点击 LOAD HISTORY 加载调用和反馈记录</p>
+            )}
+
+            {/* Invocation History */}
+            {invocationHistory.length > 0 && (
+              <div className="ea-mb">
+                <span className="ea-field-label">INVOCATIONS ({historyTotal.invocations} total)</span>
+                <div className="ea-hist-list">
+                  {invocationHistory.map((inv: any) => {
+                    const isExpanded = expandedInvokeId === inv.invoke_id;
+                    return (
+                      <div key={inv.invoke_id} className="ea-hist-item">
+                        <button
+                          type="button"
+                          className={`ea-hist-head${isExpanded ? ' open' : ''}`}
+                          aria-expanded={isExpanded}
+                          onClick={() => setExpandedInvokeId(isExpanded ? null : inv.invoke_id)}
+                        >
+                          <span className={`ea-hist-type ${inv.task_type === 'evaluation' ? 'evaluation' : inv.task_type === 'analysis' ? 'analysis' : 'generation'}`}>
+                            {inv.task_type?.toUpperCase()}
+                          </span>
+                          <span className="ea-hist-summary">
+                            {inv.input_summary?.substring(0, 80) || '(no summary)'}
+                          </span>
+                          <span className="ea-hist-num">
+                            {inv.confidence ? `${(inv.confidence * 100).toFixed(0)}%` : '—'}
+                          </span>
+                          <span className="ea-hist-date">
+                            {inv.created_at ? new Date(inv.created_at).toLocaleString() : ''}
+                          </span>
+                          <span className="material-symbols-outlined ea-hist-caret">
+                            {isExpanded ? 'expand_less' : 'expand_more'}
+                          </span>
+                        </button>
+                        {isExpanded && inv.output_sections && (
+                          <div className="ea-hist-body">
+                            {(Array.isArray(inv.output_sections) ? inv.output_sections : []).map((s: any, i: number) => (
+                              <div key={i} className="ea-entry">
+                                <div className="ea-entry-title sm">{s.title}</div>
+                                <div className="ea-hist-text">{s.content}</div>
+                              </div>
+                            ))}
+                            <div className="ea-fb-id">invoke_id: {inv.invoke_id}</div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Feedback History */}
+            {feedbackHistory.length > 0 && (
+              <div>
+                <span className="ea-field-label">FEEDBACK ({historyTotal.feedback} total)</span>
+                <div className="ea-hist-list">
+                  {feedbackHistory.map((fb: any) => {
+                    const tone = fb.human_score == null ? 'none' : fb.human_score >= 4 ? 'good' : fb.human_score >= 3 ? 'warn' : 'bad';
+                    return (
+                      <div key={fb.feedback_id} className={`ea-fb-item ${tone}`}>
+                        <div className="ea-fb-head">
+                          <span className="ea-fb-score">{fb.human_score ?? '—'}<span className="ea-score-max">/5</span></span>
+                          <span className="ea-fb-notes">{fb.human_notes || '(no notes)'}</span>
+                          <span className="ea-hist-date">{fb.created_at ? new Date(fb.created_at).toLocaleString() : ''}</span>
+                        </div>
+                        {fb.rubric_scores && Object.keys(fb.rubric_scores).length > 0 && (
+                          <div className="ea-tag-row ea-mt-xs">
+                            {Object.entries(fb.rubric_scores as Record<string, number>).map(([dim, score]) => (
+                              <span key={dim} className={`ea-tag ${score >= 4 ? 'positive' : score >= 3 ? 'warn' : 'negative'}`}>
+                                {dim}: {score}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {fb.invoke_id && <div className="ea-fb-id">invoke: {fb.invoke_id}</div>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* ═══ MATERIALS ══════════════════════════════════════════════════ */}
+          <section id="materials" ref={el => { sectionRefs.current['materials'] = el; }} className="ea-section">
+            <SectionHeader index="07" icon="library_books" title="KNOWLEDGE MATERIALS" desc="喂给专家的语料：访谈、文章、会议纪要">
+              <button className="ea-add-btn" onClick={() => setShowAddMaterial(v => !v)}>
+                {showAddMaterial ? '× CANCEL' : '+ ADD SOURCE'}
+              </button>
+            </SectionHeader>
+
+            {showAddMaterial && (
+              <div className="ea-add-form ea-mb">
+                <div className="ea-grid-2 ea-mb-sm">
+                  <div>
+                    <span className="ea-field-label">SOURCE TYPE</span>
+                    <select className="ea-select" value={matType} onChange={e => setMatType(e.target.value)}>
+                      <option value="publication">文章/论文</option>
+                      <option value="interview">访谈记录</option>
+                      <option value="meeting_minutes">会议纪要</option>
+                      <option value="conference">演讲/会议</option>
+                      <option value="link">网页链接</option>
+                    </select>
+                  </div>
+                  <div>
+                    <span className="ea-field-label">TITLE</span>
+                    <input
+                      className="ea-input"
+                      placeholder="材料标题..."
+                      value={matTitle}
+                      onChange={e => setMatTitle(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <span className="ea-field-label">CONTENT</span>
+                <textarea
+                  className="ea-textarea ea-mb-sm"
+                  rows={5}
+                  placeholder="粘贴原文内容（LLM 将自动提取摘要和关键洞察）..."
+                  value={matContent}
+                  onChange={e => setMatContent(e.target.value)}
+                />
+                <button
+                  className="ea-run-btn"
+                  onClick={addMaterial}
+                  disabled={matSaving || !matTitle.trim() || !matContent.trim()}
+                >
+                  {matSaving ? '◌ PROCESSING...' : '↑ UPLOAD & EXTRACT'}
+                </button>
+              </div>
+            )}
+
+            {knowledge.length === 0 ? (
+              <div className="ea-no-data">暂无知识材料 — 添加访谈记录、文章、会议纪要来增强该专家的判断依据</div>
+            ) : (
+              <div className="ea-material-list">
+                {knowledge.map(k => (
+                  <div key={k.id} className="ea-material-item">
+                    <div className="ea-mat-type-badge">{k.source_type.replace('_', ' ')}</div>
+                    <div className="ea-mat-body">
+                      <div className="ea-mat-title">{k.title}</div>
+                      {k.summary && <p className="ea-mat-summary">{k.summary}</p>}
+                    </div>
+                    <div className="ea-mat-meta">
+                      <span className="ea-mat-date">{new Date(k.created_at).toLocaleDateString('zh-CN')}</span>
+                      <button className="ea-mat-delete" onClick={() => deleteMaterial(k.id)}>DELETE</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
         </main>
       </div>
 
