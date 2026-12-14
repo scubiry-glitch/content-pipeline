@@ -85,6 +85,20 @@ describe('会议「问」接口', () => {
     expect(res.body).toContain('event: done');
     expect(proc.input()).toContain('【模拟】');
     expect(proc.input()).toContain('#T2 说话人4');
+    const saved = query.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO mn_asks'));
+    expect(saved?.[1]).toEqual([WS, MID, null, '你怎么看饭卡？', 'T1', 'participant', '说话人4', '网金条线汇报人', true, '成本是关键']);
+  });
+
+  it('出错或没有回答的追问不存档', async () => {
+    query.mockImplementation(async (sql: string) => (String(sql).includes('v_mn_meeting') ? { rows: [meetingRow] } : { rows: [] }));
+    const delta = JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: '半句' } } });
+    const a = await app();
+    for (const [lines, code] of [[[delta], 1], [[delta, JSON.stringify({ type: 'result', is_error: true })], 0], [[JSON.stringify({ type: 'result', subtype: 'success' })], 0]] as const) {
+      spawnMock.mockImplementationOnce(() => fakeProc([...lines], code));
+      const res = await a.inject({ method: 'POST', url: `/meetings/${MID}/ask/stream`, payload: { question: 'q', respondent: { kind: 'meeting' } } });
+      expect(res.statusCode).toBe(200);
+    }
+    expect(query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO mn_asks'))).toBe(false);
   });
 
   it('参数不对 400；回答者不存在 404', async () => {

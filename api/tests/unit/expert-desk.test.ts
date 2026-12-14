@@ -35,6 +35,11 @@ it('总览只查当前工作区，按日报负责人指派，缺少研究产品�
     ] };
     if (sql.includes('FROM mn_open_questions q')) return { rows: [{ text: '见 analysis.q T1：信用卡还是借记卡？', times_raised: 2, status: 'chronic', meeting: '会A' }] };
     if (sql.includes('FROM mn_risks')) return { rows: [{ text: '网贷监管趋严', severity: 'critical', action_taken: false }] };
+    if (sql.includes('FROM mn_asks k')) return { rows: [
+      { meeting_id: 'm1', question: '饭卡能不能做？', focus_title: null, respondent_kind: 'expert', respondent_ref: 'bank-10', respondent_name: '一一', simulated: false, answer: '先算成本', meeting: '会C' },
+      { meeting_id: 'm1', question: '饭卡能不能做？', focus_title: '张力 T1', respondent_kind: 'meeting', respondent_ref: null, respondent_name: '本会', simulated: false, answer: '会上倾向先试点', meeting: '会C' },
+      { meeting_id: 'm2', question: '网贷监管怎么看？', focus_title: null, respondent_kind: 'participant', respondent_ref: '说话人2', respondent_name: '老王', simulated: true, answer: '收紧', meeting: '会D' },
+    ] };
     if (sql.includes('FROM mn_counterfactuals c')) return { rows: [{ rejected_path: '返佣固定', tracking_note: '检验：若高于 2.7% 说明上限失守', due: new Date('2026-06-25T00:00:00Z'), meeting: '会B' }] };
     if (sql.includes('count(*)::int')) return { rows: [{ open_questions: 1, overdue_paths: 0, key_assumptions: 0 }] };
     if (sql.includes('FROM research_runs')) return { rows: [{ kind: 'daily', issue_date: new Date('2026-12-13T00:00:00Z'), owner: '一一',
@@ -49,5 +54,12 @@ it('总览只查当前工作区，按日报负责人指派，缺少研究产品�
   expect(d.daily?.insights).toHaveLength(1);
   expect(d.daily?.insights[0].lead).toEqual({ id: 'bank-10', reason: '日报负责人' });
   expect(d.review.paths[0]).toMatchObject({ rejectedPath: '返佣固定', check: '若高于 2.7% 说明上限失守', meeting: '会B' });
+  expect(d.asks.map(a => [a.title, a.meetingId, a.lead])).toEqual([
+    ['饭卡能不能做？', 'm1', { id: 'bank-10', reason: '回答过此问' }],
+    ['网贷监管怎么看？', 'm2', { id: 'e13-03', reason: '命中「监管」「网贷」' }],
+  ]);
+  expect(d.asks[0]).toMatchObject({ detail: '会上倾向先试点', meta: '围绕「张力 T1」' });
+  expect(d.asks[0].answers?.map(a => a.name)).toEqual(['本会', '一一']);
+  expect(d.asks[1].answers?.[0].simulated).toBe(true);
   expect(d.research).toBeNull();
 });

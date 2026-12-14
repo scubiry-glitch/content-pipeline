@@ -5,8 +5,9 @@ import { debateLink } from './DirectoryFeeds';
 // 专家频道卡片：印章头像、主理人、议题卡、深度研究卡、顾问卡。
 export type Lead = { id: string; reason: string } | null;
 export type DeskItem = {
-  kind: 'question' | 'tension' | 'assumption' | 'risk' | 'insight';
+  kind: 'question' | 'tension' | 'assumption' | 'risk' | 'insight' | 'ask';
   title: string; detail: string; meta: string; meeting: string | null; decisions?: string[]; lead: Lead;
+  meetingId?: string; answers?: Array<{ name: string; simulated: boolean; text: string }>;
 };
 export type ResearchTopic = {
   tier: string; title: string; action: string; mechanism: string; counterClaim: string;
@@ -33,8 +34,8 @@ export function LeadLine({ lead, roster }: { lead: Lead; roster: RosterExpert[] 
   </span>;
 }
 
-const lenses = { question: ['issue', '议题'], insight: ['issue', '议题'], tension: ['split', '分歧'], assumption: ['assume', '假设'], risk: ['pre', '预演'] } as const;
-const sources = { question: '未决问题', tension: '张力', assumption: '关键前提', risk: '风险', insight: '对我行启示' } as const;
+const lenses = { question: ['issue', '议题'], insight: ['issue', '议题'], ask: ['issue', '追问'], tension: ['split', '分歧'], assumption: ['assume', '假设'], risk: ['pre', '预演'] } as const;
+const sources = { question: '未决问题', tension: '张力', assumption: '关键前提', risk: '风险', insight: '对我行启示', ask: '问' } as const;
 
 function Acts({ topic, lead, roster }: { topic: string; lead: Lead; roster: RosterExpert[] }) {
   return <div className="desk-acts">
@@ -53,6 +54,11 @@ export function TopicCard({ item, origin, roster }: { item: DeskItem; origin: st
       {item.detail}
       {item.decisions?.length ? <ul>{item.decisions.map(d => <li key={d}>{d}</li>)}</ul> : null}
     </div></div>
+    {item.answers?.length ? <details>
+      <summary>{item.answers.map(a => a.name + (a.simulated ? '（模拟）' : '')).join('、')} 的回答</summary>
+      {item.answers.map((a, i) => <p key={i}><b>{a.name}{a.simulated ? '（模拟，非本人发言）' : ''}</b>：{a.text}</p>)}
+      {item.meetingId && <Link to={'/meeting/' + item.meetingId}>回到会议继续问</Link>}
+    </details> : null}
     <Acts topic={item.title} lead={item.lead} roster={roster} />
   </article>;
 }
