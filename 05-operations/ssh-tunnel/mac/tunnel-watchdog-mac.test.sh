@@ -24,7 +24,8 @@ ok()   { passed=$((passed+1)); echo "  ok   $1"; }
 bad()  { fail=$((fail+1)); echo "  FAIL $1"; }
 # 每次用例重新开始：清状态、清桩
 reset() {
-  rm -rf "$HOME/.tunnel-watchdog" "$ROOT/kicks.log" "$ROOT/ssh-seq" "$ROOT/ssh-calls"
+  rm -rf "$HOME/.tunnel-watchdog" "$ROOT/kicks.log" "$ROOT/ssh-seq" "$ROOT/ssh-calls" "$ROOT/rx"
+  echo "${RX_STEP:-0}" >"$ROOT/rx-step"
   echo "${LAUNCHD_PID:-4242}" >"$ROOT/launchd-pid"
 }
 # 桩 ssh：按 "退出码 毫秒" 序列依次返回，只输出毫秒
@@ -43,7 +44,17 @@ case "\$1" in
              echo "\$(date +%s)" >>"$ROOT/kicks.log" ;;
 esac
 EOF
-chmod +x "$ROOT/bin/ssh" "$ROOT/bin/launchctl"
+# 桩 lsof / netstat：隧道进程连 VPS:22 的那条 TCP；每读一次已收字节按 rx-step 增长
+cat >"$ROOT/bin/lsof" <<'EOF'
+#!/bin/bash
+echo p4242; echo 'n192.168.1.2:50001->203.0.113.1:22'
+EOF
+cat >"$ROOT/bin/netstat" <<EOF
+#!/bin/bash
+rx=\$(( \$(cat "$ROOT/rx" 2>/dev/null || echo 1000) + \$(cat "$ROOT/rx-step") )); echo "\$rx" >"$ROOT/rx"
+echo "tcp4       0      0  192.168.1.2.50001      203.0.113.1.22         ESTABLISHED  \$rx  777"
+EOF
+chmod +x "$ROOT/bin/ssh" "$ROOT/bin/launchctl" "$ROOT/bin/lsof" "$ROOT/bin/netstat"
 seq_lines() { : >"$ROOT/ssh-seq"; for l in "$@"; do echo "$l" >>"$ROOT/ssh-seq"; done; }
 # 跑 count 次探测；返回期间重启次数
 run() { local count=$1 i; for ((i=0;i<count;i++)); do bash "$SCRIPT" >>"$ROOT/out.log" 2>&1; done
@@ -80,6 +91,14 @@ reset; mkdir -p "$ST"; N=$(date +%s); printf '%s\n' $((N-1000)) $((N-1100)) $((N
 [ "$(run 4)" = 0 ] && grep -q "熔断" "$ROOT/out.log" && ok "1 小时内满 3 次后熔断" || bad "熔断未生效"
 reset; mkdir -p "$ST"; echo $(( $(date +%s) - 10 )) >"$ST/kicks"; seq_lines "10 6000" "10 6000" "10 6000" "10 6000"
 [ "$(run 4)" = 0 ] && ok "刚重启 90 秒内不再探测" || bad "宽限期内不应重启"
+
+echo "丢包链路：探测超时但隧道仍在收数据"
+reset; echo 20000 >"$ROOT/rx-step"; seq_lines "10 6000" "10 6000" "10 6000" "10 6000"
+[ "$(run 4)" = 0 ] && grep -q "链路拥塞" "$ROOT/out.log" && ok "在收数据时假死探测不重启" || bad "在收数据时不应重启，实际 $(kicks)"
+reset; echo 20000 >"$ROOT/rx-step"; seq_lines "0 3500" "0 3500" "0 3500" "0 3500" "0 3500" "0 3500"
+[ "$(run 6)" = 0 ] && ok "在收数据时变慢不重启" || bad "在收数据时变慢不应重启，实际 $(kicks)"
+reset; echo 100 >"$ROOT/rx-step"; seq_lines "10 6000" "10 6000" "10 6000"
+[ "$(run 3)" = 1 ] && ok "只有保活小包时照常重启" || bad "仅保活流量应重启，实际 $(kicks)"
 
 echo "隧道服务不在跑"
 reset; echo - >"$ROOT/launchd-pid"; seq_lines "10 6000" "10 6000" "10 6000"; [ "$(run 3)" = 0 ] && [ ! -e "$ROOT/ssh-calls" ] && ok "launchd 自己在处理，不探测不重启" || bad "隧道不在跑时不应探测或重启"
