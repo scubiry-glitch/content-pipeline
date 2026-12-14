@@ -36,6 +36,10 @@ async function startStandalone(env: NodeJS.ProcessEnv, log: Log) {
   const pool = new pg.Pool({
     connectionString: mode.connectionString, max: 2, connectionTimeoutMillis: 10000,
     application_name: 'source-moments',
+    // 经跨境隧道连库：隧道重连时发出的查询会挂在断开的连接上永远等不到回复，整个小笺循环随之停摆。
+    // 开 TCP keepalive 并给单条查询设上限，超时即报错，本轮失败、下轮照常。
+    keepAlive: true, keepAliveInitialDelayMillis: 10000,
+    query_timeout: 300000, statement_timeout: 300000,
   });
   pool.on('error', () => log('[source-moments] 数据库连接中断'));
   try {
