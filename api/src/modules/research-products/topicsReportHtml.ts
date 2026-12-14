@@ -87,6 +87,13 @@ export function buildTopicsHtml(r: Run, result: Record<string, any>): string {
         (t.incremental ? '<p class="meta"><b>本期增量</b>' + esc(t.incremental) + '</p>' : '') +
         '<p class="meta"><b>对口</b>' + esc(t.responsible) + ' · <b>动作</b>' + esc(t.action) +
         (t.evidenceIds.length ? '　' + cite(t.evidenceIds) : '') + '</p></section>',
+        ...(t.tier === '加速趋势' && t.trend ? t.trend.points.map((point, index) =>
+          '<section class="cardbox"><b>' + (index ? '后续观测' : '基线') + ' · ' + esc(t.trend?.metric) +
+          '</b><p>' + esc(point.day) + '　' + esc(point.excerpt) + ' ' + cite([point.evidenceId]) + '</p></section>') : []),
+        ...(t.tier === '前瞻' && t.forecast ? [
+          '<section class="cardbox"><b>未来 ' + t.forecast.months + ' 个月 · 复查日 ' + esc(t.forecast.reviewOn) +
+          '</b><p>先行信号　' + esc(t.forecast.signal) + '</p><p>反证条件　' + esc(t.forecast.disproof) + '</p></section>',
+        ] : []),
         '<section class="cardbox"><h3>门控卡</h3>' + scoreCard(t) + '</section>',
         '<section class="cardbox"><table class="gates"><tr><th>门</th><th>结论</th><th>理由</th></tr>' +
         gateNames

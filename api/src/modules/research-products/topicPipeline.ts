@@ -1,3 +1,4 @@
+import { externalGap } from './externalReview.js';
 import { mergeConcerns } from './dualTrack.js';
 /** 选题流水线（对齐 vm46）：先立候选池，再逐题补搜落库，最后逐题独立评审。
  *  替代旧的一次性 compose('topics')——题目之间不再互相挤占注意力。 */
@@ -54,6 +55,7 @@ const draftInstructions =
   '你是选题编辑。先通读全部证据与动量，提出尽可能多的候选题方向（跨机制、跨层级，不要同质化），' +
   '数量下限见 material.minCandidates；凑不够就在每条候选里给出最接近的方向，不得编造。' +
   '已在本区 history/dismissedTopics 有处置且无新增量的方向不要列。' +
+  '兼顾当期高热、加速趋势、前瞻。趋势寻找近 7–30 天的基线与新观测，前瞻关注未来 3–12 个月的变量。' +
   '每条候选给 key（可跨期比较的机制名）、title、tier、mechanism、keywords（2-3 个独立检索词组）、' +
   'preliminaryIds（本池中支持该方向的证据 ID）。输出 {candidates:[...]}。';
 
@@ -62,6 +64,10 @@ const reviewInstructions =
   topicFormatSingle() +
   '输出 {topic:{...}} 或 {rejectedReason:"..."}：能成题就给完整 topic（gates T1-T8、scores、density、counterClaim、lossIfWrong 齐全，' +
   'evidenceIds 只能引用材料.evidence 里的 ID）；证据不足、机制不在本区范围、或与 history/dismissedTopics 冲突且无增量，就给 rejectedReason 说清死因。' +
+  '当期高热必须引用截稿前72小时内非pending的原始来源，incremental说明为何今天关注。' +
+  '仅加速趋势填写 trend:{metric,points:[{day,excerpt,evidenceId}]}。同指标从基线到最新至少两点，间隔7–30天，按日递增，排除转载。' +
+  'day为报期时区的发布日期或原文中的YYYY-MM-DD，excerpt逐字摘自quote（最多160字），包含对应观测，evidenceId须同时列在evidenceIds。' +
+  '仅前瞻填写 forecast:{months,signal,disproof,reviewOn}，分别为3至12的整数月数、先行信号、反证条件、晚于报期且不超过预测期的复查日YYYY-MM-DD。' +
   '续记或翻案必须引用观察时间晚于原处置时点的证据，并在 incremental 写明原缺口与新增事实。';
 
 function topicFormatSingle() {
@@ -145,6 +151,7 @@ function reviewContext(r: Run, c: (z.infer<typeof draftSchema>['candidates'])[nu
     date: r.issue_date,
     scope: r.input.config.scope,
     rules: r.input.config.rules,
+    timezone: r.input.config.timezone,
     candidate: c,
     evidence,
     history: r.input.history?.filter(h=>!h.key.startsWith('internal-')),
@@ -217,7 +224,9 @@ export async function runTopicPipeline(r: Run, deps: TopicPipelineDeps & TopicPi
     } else if (t.evidenceIds.some(id => !ctx.evidence.some(e => e.id === id))) {
       rejected.push({ title: c.title, reason: '引用了本候选材料之外的证据' });
     } else {
-      topics.push({ ...t, indexHits: hits });
+      const gap = externalGap(r, t, ctx.evidence);
+      if (gap) rejected.push({ title: c.title, reason: gap });
+      else topics.push({ ...t, indexHits: hits });
     }
   }
   if (draft.candidates.length && !hasConcerns &&

@@ -574,6 +574,25 @@ describe('workspace research products', () => {
     );
     expect(JSON.stringify(old.rows[0].input)).not.toContain('更正后的原文');
   });
+  it('extends only public topic baselines to 30 days without widening daily or private scope', async () => {
+    const observedAt = '2026-11-19T00:00:00Z';
+    const old = await tx(b, db => saveEvidence(db, b, {
+      entry: { ...sample, observedAt, title:'前期基线' },
+      publication: { ...publicSource, publishedAt: observedAt, url:'https://example.test/base' },
+    }));
+    const privateId = await tx(b, db => saveEvidence(db, b, {
+      entry: { ...sample, observedAt, title:'本区旧材料', confidentiality:'internal' },
+    }));
+    const { freeze } = await import('../../src/modules/research-products/store.js');
+    for (const product of ['learning','credit-daily'] as const) {
+      const issue = await tx(b, db => createIssue(db, b, product, '2026-12-12'));
+      const job = await tx(b, db => claimRun(db, b, issue.kind));
+      const frozen = await tx(b, db => freeze(db, job!, []));
+      const ids = frozen.input.evidence!.map(item => item.id);
+      expect(ids.includes(old)).toBe(product === 'learning');
+      expect(ids).not.toContain(privateId);
+    }
+  });
   it.each(['learning', 'credit-daily'] as const)('resumes %s rendering with the exact reviewed evidence', async product => {
     const issue = await tx(b, db => createIssue(db, b, product, '2026-12-09'));
     let original: unknown;

@@ -31,8 +31,14 @@ it('内外共振合并，外部三类和内部两个席位独立，原文不进�
   const r=run();
   const ids=[1,2,3].map(i=>'00000000-0000-4000-8000-00000000000'+i);
   const cs=['当期高热','加速趋势','前瞻'].map((tier,i)=>({key:['代发业务考核','资产管理变化','人口结构变化'][i],title:'行业观察的最新情况'+i,tier,mechanism:'行业机制变动',keywords:['行业'],preliminaryIds:[ids[i]]}));
-  r.input.evidence=ids.map((id,i)=>({id,title:'行业材料',quote:'公开',origin:'public',channel:'公开',sourceId:id,sourceUrl:'https://test/'+i,confidentiality:'public',observedAt:cutoff,verification:'single'} as any));
-  const model=vi.fn(async (_t:string,_i:string,data:any)=>data.candidate?{topic:{...data.candidate,responsible:'经营',action:'对照',evidenceIds:data.candidate.preliminaryIds,gates:Object.fromEntries(Array.from({length:8},(_,i)=>['T'+(i+1),{status:'pass',reason:'证据'}])),scores:{density:6,momentum:6,importance:6,actionability:6,weighted:6},density:{N:0,S:1,L:0,R:0}}}:{candidates:cs});
+  r.input.evidence=ids.map((id,i)=>({id,title:'行业材料',quote:'2026-12-01 规模10，2026-12-12 规模20',origin:'public',channel:'公开',sourceId:id,sourceUrl:'https://test/'+i,confidentiality:'public',observedAt:cutoff,verification:'single'} as any));
+  const model=vi.fn(async (_t:string,_i:string,data:any)=>data.candidate?{topic:{...data.candidate,incremental:'本期新公告',
+    trend:data.candidate.tier==='加速趋势'?{metric:'规模',points:[
+      {day:'2026-12-01',excerpt:'2026-12-01 规模10',evidenceId:ids[1]},
+      {day:'2026-12-12',excerpt:'2026-12-12 规模20',evidenceId:ids[1]},
+    ]}:undefined,
+    forecast:data.candidate.tier==='前瞻'?{months:6,signal:'扩大试点',disproof:'停止试点',reviewOn:'2027-01-10'}:undefined,
+    responsible:'经营',action:'对照',evidenceIds:data.candidate.preliminaryIds,gates:Object.fromEntries(Array.from({length:8},(_,i)=>['T'+(i+1),{status:'pass',reason:'证据'}])),scores:{density:6,momentum:6,importance:6,actionability:6,weighted:6},density:{N:0,S:1,L:0,R:0}}}:{candidates:cs});
   const gather=vi.fn(async()=>[]);
   const out=await runTopicPipeline(r,{...local,model,gather});
   const external = run();
@@ -42,6 +48,9 @@ it('内外共振合并，外部三类和内部两个席位独立，原文不进�
   expect(preview.topics.map(t => t.tier)).toEqual(cs.map(c => c.tier));
   expect(preview.topics.every(t => !t.concern)).toBe(true);
   expect(preview.candidateGaps.join('')).not.toContain('内部关切');
+  const html = buildTopicsHtml(r, out);
+  for (const label of ['基线','后续观测','规模10','规模20','复查日 2027-01-10','扩大试点','停止试点'])
+    expect(html).toContain(label);
   expect(out.topics).toHaveLength(5);
   expect(out.topics[0].concern.kind).toBe('决策缺口');
   expect(out.topics[0].concern.reconsider).toContain('留存');

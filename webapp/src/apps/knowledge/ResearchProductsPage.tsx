@@ -201,6 +201,15 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
           {t.density?.S===0 && (!t.concern || t.concern.resonance) &&
             <p><strong>待核验 · 缺少已核验的外部原始来源，仅作研究线索</strong></p>}
           <p>{t.mechanism}</p>
+          {t.incremental && <p>本期增量 · {t.incremental}</p>}
+          {t.tier === '加速趋势' && t.trend?.points.map((point: { day:string; excerpt:string; evidenceId:string }, index:number) =>
+            <p key={point.day}>{index ? '后续观测' : '基线'} · {t.trend.metric} · {point.day} · {point.excerpt}
+              （{r.input.evidence?.find(e => e.id === point.evidenceId)?.title ?? '出处待核对'}）</p>)}
+          {t.tier === '前瞻' && t.forecast && <>
+            <p>未来 {t.forecast.months} 个月 · 复查日 {t.forecast.reviewOn}</p>
+            <p>先行信号 · {t.forecast.signal}</p>
+            <p>反证条件 · {t.forecast.disproof}</p>
+          </>}
           {t.concern && <>
             <p>内部问题 · {t.concern.question}</p>
             {t.concern.whyNow && <p>为何现在看 · {t.concern.whyNow}</p>}

@@ -197,6 +197,15 @@ export const topicSchema = z.object({
   scores: scoreSchema.optional(),
   density: densitySchema.optional(),
   indexHits: z.number().int().min(0).optional(),
+  trend: z.object({
+    metric: z.string().max(120),
+    points: z.array(z.object({
+      day: z.string(), excerpt: z.string().max(160), evidenceId: z.string().uuid(),
+    })).max(8),
+  }).optional(),
+  forecast: z.object({
+    months: z.number(), signal: z.string().max(300), disproof: z.string().max(300), reviewOn: z.string(),
+  }).optional(),
   counterClaim: z.string().max(2000).optional(),
   lossIfWrong: z.string().max(2000).optional(),
 });

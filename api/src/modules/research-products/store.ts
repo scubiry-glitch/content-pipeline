@@ -225,7 +225,9 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
     `SELECT e.id,e.digest,e.entry,e.source_id AS "sourceId",s.url,s.publisher FROM research_evidence e
     LEFT JOIN research_source_versions s ON s.id=e.source_id
     WHERE workspace_id=$1 AND source_date<=$2::timestamptz
-    AND (source_date>=$2::timestamptz-($3::int*interval '1 day') OR (source_ref LIKE 'asset:%' AND $5='learning'))
+    AND (source_date>=$2::timestamptz-($3::int*interval '1 day') OR (source_ref LIKE 'asset:%' AND $5='learning')
+      OR ($7::boolean AND source_id IS NOT NULL AND entry->>'confidentiality'='public'
+          AND source_date >= $2::timestamptz - interval '30 days'))
     AND (source_ref NOT LIKE 'asset:%' OR e.id=ANY($6::uuid[]))
     AND (entry->>'channel'='' OR entry->>'channel'=ANY($4::text[])) ORDER BY source_date DESC,e.id LIMIT 250`,
     [
@@ -235,6 +237,7 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
       r.input.config.channels,
       r.product,
       r.input.localEvidenceIds ?? [],
+      r.kind === 'topics', // 公开趋势基线可回看 30 天，不扩大内部材料或日报的时间窗。
     ],
   );
   const entries = new Map((r.input.evidence ?? []).map((e) => [e.id, e]));

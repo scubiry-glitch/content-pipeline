@@ -118,7 +118,7 @@ describe('选题流水线：立候选 → 逐题补搜 → 逐题评审', () => 
       ],
     }));
     model.mockImplementation(async (_t, _i, data: any) => ({
-      topic: { ...topic(data.candidate.key, data.candidate.title, data.candidate.preliminaryIds), tier: data.candidate.key === '社保投资办法' ? '前瞻' : '当期高热' },
+      topic: { ...topic(data.candidate.key, data.candidate.title, data.candidate.preliminaryIds), ...(data.candidate.key === '社保投资办法' ? {tier:'前瞻',forecast} : {tier:'当期高热'}) },
     }));
     const gather = vi.fn(async (query: string) => query.includes("社保") ? [] : [
       {
@@ -159,7 +159,7 @@ describe('选题流水线：立候选 → 逐题补搜 → 逐题评审', () => 
       ],
     }));
     model.mockImplementation(async (_t, _i, data: any) => ({
-      topic: { ...topic(data.candidate.key, data.candidate.title, data.candidate.preliminaryIds), tier: data.candidate.key === '社保投资办法' ? '前瞻' : '当期高热' },
+      topic: { ...topic(data.candidate.key, data.candidate.title, data.candidate.preliminaryIds), ...(data.candidate.key === '社保投资办法' ? {tier:'前瞻',forecast} : {tier:'当期高热'}) },
     }));
     const r = run();
     const out = await runTopicPipeline(r, { model, ...deps([], true) });
@@ -214,4 +214,39 @@ it('无匹配材料时不回填全池，拒绝引用其他题的证据', async (
   const out = await runTopicPipeline(run(), { model, ...deps() });
   expect(out.topics).toHaveLength(0);
   expect(out.rejected[0].reason).toContain('证据');
+});
+
+const forecast = { months: 6, signal: '试点范围扩大', disproof: '试点停止', reviewOn: '2027-01-10' };
+const trend = { metric: '覆盖率', points: [
+  { day:'2026-12-01', excerpt:'覆盖率为10%', evidenceId:U(1) },
+  { day:'2026-12-09', excerpt:'覆盖率为20%', evidenceId:U(2) },
+] };
+async function assess(tier: string, extra: Record<string,unknown>, reprint=false, copy=false) {
+  const r=run({ evidence: [
+    {...ev(U(1),'行业资料',iso(1)), quote:'覆盖率为10%'},
+    {...ev(U(2),'行业资料',iso(9)), quote:copy?'覆盖率为10%':'覆盖率为20%', originalUrl:'https://example.com/'+U(reprint?1:2)},
+  ] });
+  const candidate={key:'覆盖率变化',title:'市场覆盖率变化',tier,mechanism:'市场覆盖率变化',keywords:['覆盖率'],preliminaryIds:[U(1),U(2)]};
+  return runTopicPipeline(r,{...deps(),model:async (_t,_i,data:any)=>data.candidate
+    ? {topic:{...topic(candidate.key,candidate.title,candidate.preliminaryIds),tier,...extra}}
+    : {candidates:[candidate]}});
+}
+it('趋势要求基线、跨周原始材料和可逐字定位的序列', async()=>{
+  expect((await assess('加速趋势',{trend})).topics[0]?.trend).toEqual(trend);
+  for(const invalid of [
+    {},{trend:{...trend,points:trend.points.slice(1)}},
+    {trend:{...trend,points:[trend.points[0],{...trend.points[1],excerpt:'覆盖率为90%'}]}},
+    {trend:{...trend,points:[trend.points[0],{...trend.points[1],day:'2026-12-03'}]}},
+  ]) expect((await assess('加速趋势',invalid)).topics).toHaveLength(0);
+  expect((await assess('加速趋势',{trend},true)).topics).toHaveLength(0);
+  const copied = { ...trend, points: [trend.points[0], {...trend.points[1], excerpt:trend.points[0].excerpt}] };
+  expect((await assess('加速趋势',{trend:copied},false,true)).topics).toHaveLength(0);
+});
+it('前瞻需要未来 3–12 个月的信号、反证和不晚于预测期的复查日期', async()=>{
+  expect((await assess('前瞻',{forecast})).topics[0]?.forecast).toEqual(forecast);
+  for (const patch of [{months:2},{months:13},{disproof:''},{signal:''},{reviewOn:'2026-12-10'},{reviewOn:'2027-06-11'}])
+    expect((await assess('前瞻',{forecast:{...forecast,...patch}})).topics).toHaveLength(0);
+});
+it('热点缺少本期增量解释时留空',async()=>{
+  expect((await assess('当期高热',{incremental:' '})).topics).toHaveLength(0);
 });
