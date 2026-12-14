@@ -40,8 +40,12 @@ export function runMomentBatch(
       meetingsOnly,
     );
     let selected = 0;
+    // The same sentence copied into several documents yields one card per round.
+    const seen = new Set<string>();
     for (const source of sources) {
-      const draft = draftMoment(source.passages);
+      const found = draftMoment(source.passages);
+      const draft = found && !seen.has(found.quote) ? found : null;
+      if (draft) seen.add(draft.quote);
       await saveMoment(db, workspaceId, source, draft);
       if (draft) selected++;
     }

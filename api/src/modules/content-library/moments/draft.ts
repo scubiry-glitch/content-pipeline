@@ -168,6 +168,10 @@ const truncatedTail = /[；;]\s*(?:同时|另外|此外|并且|而且|其中|后
 const chatterCount = (norm: string) => (norm.match(/然后|就是|其实|的话|嘛|呢|那么|那个|对吧/gu)?.length ?? 0);
 // Five or more commas before any full stop, or an immediately repeated 2-8 character phrase, marks pasted ASR
 // transcript rather than a written sentence.
+// A conversational opener plus two or more spoken-register words marks pasted meeting transcript.
+const spoken = (norm: string) =>
+  /^(?:应该|那么|那么就是|然后|就是|我觉得|咱们|这个|那个|反正|好吧)/u.test(norm) &&
+  (norm.match(/我觉得|咱们|聊|搞|弄|干明白|弄明白|咋|啥|吧/gu)?.length ?? 0) >= 2;
 const runOn = (norm: string) =>
   /,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,/u.test(norm) || /([\p{Unified_Ideograph}]{2,8})\1/u.test(norm);
 
@@ -214,7 +218,7 @@ export function draftMoment(passages: MomentSource['passages']): MomentDraft | n
       if (!quote || quote.length < 9 || quote.length > 108) continue;
       const norm = quote.normalize('NFKC');
       const oddQuotes = ((norm.match(/"/gu) ?? []).length) % 2 === 1;
-      if (hardReject.test(norm) || oddQuotes || /[：:]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm)) continue;
+      if (hardReject.test(norm) || oddQuotes || /[：:]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm) || spoken(norm)) continue;
       for (const [i, { match, maxHit = 12, guard, bonus, note }] of readings.entries()) {
         const hit = match.exec(norm);
         if (!hit || hit[0].length > maxHit) continue;

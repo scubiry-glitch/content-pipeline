@@ -61,6 +61,16 @@ describe('时刻任务',()=>{
     expect(saveMoment).toHaveBeenCalledWith(db,ws,skip,null);
     expect(transport).not.toHaveBeenCalled();
   });
+  it('同一轮不同来源的相同原句只保留第一张',async()=>{
+    const {tx,db}=fixture();
+    const src={sourceType:'document' as const,sourceId:'a',sourceTitle:'',sourceAt:null,sourceRevision:'1',
+      passages:[{text:'先听听孩子们的意见，再考虑第二间教室。',turn:null}]};
+    const copy={...src,sourceId:'b',sourceRevision:'2'};
+    vi.mocked(loadMomentSources).mockResolvedValueOnce([src,copy]);
+    expect(await runMomentBatch(tx,ws)).toBe(1);
+    expect(saveMoment).toHaveBeenCalledWith(db,ws,src,expect.objectContaining({kind:'echo'}));
+    expect(saveMoment).toHaveBeenCalledWith(db,ws,copy,null);
+  });
   it('同一工作区争锁失败时跳过',async()=>{
     const {tx,db}=fixture();
     db.query.mockResolvedValueOnce(rows({locked:false}));
