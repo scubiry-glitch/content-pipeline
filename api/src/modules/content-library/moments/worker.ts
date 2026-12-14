@@ -113,25 +113,29 @@ export function startMomentWorker(options: WorkerOptions) {
           const selected = await runMomentBatch(tx, id, documents, meetings);
           if (selected) log('[source-moments] 本轮选出 ' + selected + ' 张小笺');
         };
-        const runStep = async (fn: () => Promise<unknown>) => {
+        const runStep = async (step: string, fn: () => Promise<unknown>) => {
           try {
             await fn();
-          } catch {
-            log('[source-moments] 单个工作区处理失败，下轮重试');
+          } catch (error) {
+            // 只记步骤与机器可读的错误码。PG 错误码为 5 位数字/大写字母；自定错误码为 ASCII 标识符。原始信息可能带材料，不入日志。
+            const raw = (error as { code?: unknown; message?: unknown } | null)?.code
+              ?? (error as { message?: unknown } | null)?.message;
+            const code = typeof raw === 'string' && /^(?:[0-9A-Z]{5}|moments-[a-z-]+)$/u.test(raw) ? raw : 'unknown';
+            log(`[source-moments] 单个工作区处理失败，下轮重试（${step} ${code}）`);
           }
         };
         if (dispatch) {
-          if (!cloud) await runStep(() => dispatch.run(id, 'excerpt', () => select(false, true)));
-          await runStep(() => dispatch.run(id, 'document', () => select(true)));
+          if (!cloud) await runStep('excerpt', () => dispatch.run(id, 'excerpt', () => select(false, true)));
+          await runStep('document', () => dispatch.run(id, 'document', () => select(true)));
           if (enrichmentAuthorized(env, writer)) {
-            await runStep(() =>
+            await runStep('enrich', () =>
               dispatch.run(id, 'enrich', async () => {
                 await enrichNext(tx, id, writer, env);
               }),
             );
           }
         } else {
-          await runStep(() => select(cloud));
+          await runStep('document', () => select(cloud));
         }
         const write = async () => {
           if (writer && writing?.writingApproved(env, writer)) {
@@ -155,7 +159,7 @@ export function startMomentWorker(options: WorkerOptions) {
             }
           }
         };
-        await runStep(() => (dispatch ? dispatch.run(id, 'writing', write) : write()));
+        await runStep('writing', () => (dispatch ? dispatch.run(id, 'writing', write) : write()));
         const art = async () => {
           // Order and artwork are independent of the private text, including its classification.
           const hasCards = await tx(
@@ -200,7 +204,7 @@ export function startMomentWorker(options: WorkerOptions) {
             throw Error('moments-art-failed');
           }
         };
-        await runStep(() => (dispatch ? dispatch.run(id, 'art', art) : art()));
+        await runStep('art', () => (dispatch ? dispatch.run(id, 'art', art) : art()));
       }
     } catch {
       log('[source-moments] 无法读取调度状态，下轮重试');

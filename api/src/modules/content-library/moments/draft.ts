@@ -12,7 +12,7 @@ type Reading = {
 
 const glimmerNoise =
   /阳光(?:融资|信贷|贷款|食堂|政务|采购|保险|理财|招采)|等距视角|低多边形|3D|生图|提示词|渲染|像素|亿元|万元|利率报到|股票代码/iu;
-const highlightNegative = /没有|未能|并未|尚未|如果|希望|计划|预计|争取|能否|是否|[?？]/u;
+const highlightNegative = /没有|未能|并未|尚未|仍未|待明确|待定|待确认|如果|希望|计划|预计|争取|能否|是否|[?？]/u;
 const bureaucratic = /先(?:核清|通读|梳理|收集|汇总|报送).{2,24}再(?:选择|按本|开展|推进|上报)/u;
 
 // 先选高辨识度细节、边界论断与时间对账信号；同类候选优先选干净完整、适合独立阅读的一句。
@@ -38,7 +38,7 @@ const readings: Reading[] = [
   },
   {
     match:
-      /(?:下次|下一次|明年|明天|来年|下周|下个月|[一二三四五六七八九十两半\d]+(?:天|周|年|个月)后)(?=.{0,18}(?:再看|记得|别忘|回[到来头]|重读|写给|试着|再问|再来))/u,
+      /(?:下次|下一次|明年|明天|来年|下周|下个月|[一二三四五六七八九十两半\d]+(?:天|周|年|个月)后)(?=.{0,18}(?:再看|记得|别忘|回(?:头|来)(?=.{0,6}(?:再)?(?:看|读))|重读|写给|试着|再问|再来))/u,
     maxHit: 12,
     note: (hit) => ({
       kind: 'letter',
@@ -106,6 +106,7 @@ const readings: Reading[] = [
     match:
       /(?:从来|根本)?不是(?=.{1,42}而是)|并非(?=.{1,42}而是)|不在于(?=.{1,36}而在于)|不该再当(?=.{1,24}而要当)|不再是(?=.{1,24}而是)/u,
     maxHit: 16,
+    guard: (norm) => !/(?:而是|而在于|而要当)[^。！？!?…”」』]*$/u.test(norm),
     bonus: (norm) =>
       (/本质|真正|放大|重构|入口|诊断|忠实|履约|授权|信任|跳跃|长期/u.test(norm) ? 1.1 : 0) +
       (bureaucratic.test(norm) ? -1.5 : 0),
@@ -131,6 +132,7 @@ const readings: Reading[] = [
   {
     match: /与其(?=.{1,36}不如)|宁可(?=.{1,36}也)|从来在落地[，,]规划只是开头|先(?=.{2,32}[，,]再)/u,
     maxHit: 24,
+    guard: (norm) => /[。！？…”」』）)]$/u.test(norm),
     bonus: (norm) => (bureaucratic.test(norm) ? -2 : 0),
     note: () => ({
       kind: 'echo',
@@ -160,8 +162,9 @@ const readings: Reading[] = [
 ];
 
 const hardReject =
-  /https?:|www\.|@|<[^>]+>|!\[[^\]]*\]\(|[/\\](?:root|Users|var|tmp)[/\\]|99wiki[/\\]|INDEX\s*#\d|[|{}]|说话人\s*\d|\[\d{1,2}:\d{2}(?::\d{2})?\]|这个这个|(?:这个|那个){2,}|对对对|呃.{0,8}呃|题外话|玩一圈|归档于|接手后应|详见附件|请查收|以下简称|股票代码|\u0000/iu;
+  /https?:|www\.|@|<[^>]+>|!\[[^\]]*\]\(|[/\\](?:root|Users|var|tmp)[/\\]|99wiki[/\\]|INDEX\s*#\d|[|{}]|说话人\s*\d|\[\d{1,2}:\d{2}(?::\d{2})?\]|\(\d{1,2}:\d{2}(?::\d{2})?\)|→|⇒|^\p{L}[\p{L}\p{N}·]{0,15}(?:\([^)\n]{0,24}\)){1,3}\s*[:：]|这个这个|(?:这个|那个){2,}|对对对|呃.{0,8}呃|题外话|玩一圈|归档于|接手后应|详见附件|请查收|以下简称|股票代码|\u0000/iu;
 const truncatedTail = /[；;]\s*(?:同时|另外|此外|并且|而且|其中|后续|已请|详见)[^。！？!?]*$/u;
+const chatterCount = (norm: string) => (norm.match(/然后|就是|其实|的话|嘛|呢|那么|那个|对吧/gu)?.length ?? 0);
 
 /** 仅通过索引切片剥离行首项目符号与标签，确保返回字符串永远是原文的精确连续子串 */
 function extractCleanQuoteSlice(rawLine: string): string | null {
@@ -205,7 +208,8 @@ export function draftMoment(passages: MomentSource['passages']): MomentDraft | n
       const quote = extractCleanQuoteSlice(rawLine);
       if (!quote || quote.length < 9 || quote.length > 108) continue;
       const norm = quote.normalize('NFKC');
-      if (hardReject.test(norm) || /[：:]$/u.test(norm) || truncatedTail.test(norm)) continue;
+      const oddQuotes = ((norm.match(/"/gu) ?? []).length) % 2 === 1;
+      if (hardReject.test(norm) || oddQuotes || /[：:]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4) continue;
       for (const [i, { match, maxHit = 12, guard, bonus, note }] of readings.entries()) {
         const hit = match.exec(norm);
         if (!hit || hit[0].length > maxHit) continue;
