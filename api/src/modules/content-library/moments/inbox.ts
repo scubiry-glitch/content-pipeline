@@ -255,11 +255,17 @@ export async function runCourierCycle(deps: CourierDeps): Promise<CourierStat> {
   }
 
   let claimed = 0;
+  let localOnly = 0;
   let claimError: string | null = null;
   try {
     for (const ws of await deps.workspaces()) {
       while (inflight.size < deps.cap) {
         const c = await deps.claim(ws);
+        // 'local'：这张卡不外发（已在库里标记），继续领下一张；每轮最多跳过 50 张防止空转。
+        if (c === 'local' && localOnly < 50) {
+          localOnly++;
+          continue;
+        }
         if (typeof c === 'string') break;
         const issued = now();
         const ttl = deps.leaseMinutes * 2 ** (Math.max(1, c.attempt) - 1) * 60000;
@@ -284,7 +290,7 @@ export async function runCourierCycle(deps: CourierDeps): Promise<CourierStat> {
   } catch (err) {
     const s: CourierStat = {
       type: 'cycle', ok: false, error: String((err as Error)?.message ?? 'exchange-failed').slice(0, 80),
-      exchangeMs: Date.now() - t0, claimed, lost, inflight: inflight.size, claimError,
+      exchangeMs: Date.now() - t0, claimed, localOnly, lost, inflight: inflight.size, claimError,
     };
     await deps.stat(s);
     return s;
@@ -328,7 +334,7 @@ export async function runCourierCycle(deps: CourierDeps): Promise<CourierStat> {
   await writeAtomic(ackFile, [...acks]);
 
   const s: CourierStat = {
-    type: 'cycle', ok: true, exchangeMs, claimed, sent: put.length, lost, inflight: inflight.size,
+    type: 'cycle', ok: true, exchangeMs, claimed, localOnly, sent: put.length, lost, inflight: inflight.size,
     remoteQueued: resp.queued, remoteRunning: resp.running, workerSeenAt: resp.status?.seenAt ?? null,
     results: resp.results.length, outcomes: JSON.stringify(outcomes), claimError,
   };

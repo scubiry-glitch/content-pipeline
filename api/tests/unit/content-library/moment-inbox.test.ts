@@ -163,6 +163,14 @@ describe('runCourierCycle (本机搬运工)', () => {
     expect(s3).toMatchObject({ sent: 0 });
   });
 
+  it('不外发的卡（local）跳过继续领，不当成没活', async () => {
+    const t = setup({ claims: 2 });
+    const seq: Array<'local'> = ['local', 'local'];
+    const claim = t.deps.claim;
+    const s = await runCourierCycle({ ...t.deps, claim: async () => seq.shift() ?? claim() });
+    expect(s).toMatchObject({ ok: true, claimed: 2, localOnly: 2 });
+  });
+
   it('超过租约的在途任务记为 lost 并释放名额', async () => {
     const t = setup({ claims: 1 });
     let now = new Date();
