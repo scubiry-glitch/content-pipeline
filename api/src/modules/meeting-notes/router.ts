@@ -19,7 +19,7 @@ import { authenticate, requireSuperAdmin } from '../../middleware/auth.js';
 import { isConnectionError } from '../../db/connection.js';
 import { AXIS_SUBDIMS } from './axes/registry.js';
 import { buildViewMeta } from '../../kernel/contracts/index.js';
-import { assertRowInWorkspace, currentWorkspaceId, requireWorkspaceId } from '../../db/repos/withWorkspace.js';
+import { assertRowInWorkspace, currentWorkspaceId, requireWorkspaceId, resolveWriteWorkspaceId } from '../../db/repos/withWorkspace.js';
 import { subscribe, unsubscribe } from './runs/runStreamRegistry.js';
 import { salvageTruncatedJson } from './runs/oneshotRunner.js';
 import { getLLMRouter } from '../../providers/index.js';
@@ -2310,14 +2310,22 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
      *   合并用户在前端选择的 domainCode + level，写到 expert_profiles。
      *   前置条件：必须先在画像 modal 里点过"保存到人物 metadata"。
      *
-     *   body: { domainCode: string, level: 'senior' | 'domain', expertIdSlug?: string }
-     *   返回: { ok: true, expert_id }
+     *   body: { domainCode: string, level: 'senior' | 'domain', expertIdSlug?: string, dryRun?: boolean }
+     *   返回: { ok: true, expert_id, workspaceId, workspaceName }
+     *
+     *   workspace：在哪个工作区发起，专家就存到哪个工作区（session 用户取当前工作区；
+     *   未加入任何工作区 → 403）。已存在的 expert_id 原地覆盖，不改它所在的工作区。
+     *   api-key（admin 全局视图）没有工作区概念，沿用表默认值（default workspace）。
      */
     fastify.post('/people/:id/import-as-expert', { preHandler: authenticate }, async (request, reply) => {
       const { id } = request.params as { id: string };
       if (!UUID_RE.test(id)) { reply.status(404); return { error: 'Not Found' }; }
       const body = (request.body ?? {}) as { domainCode?: string; level?: 'senior' | 'domain'; expertIdSlug?: string; dryRun?: boolean };
       const dryRun = body.dryRun === true;
+
+      // 写路径解析工作区：undefined = 已回 401/403；null = api-key；string = 当前工作区
+      const targetWorkspaceId = resolveWriteWorkspaceId(request, reply);
+      if (targetWorkspaceId === undefined) return;
       if (!body.domainCode || !body.level) {
         reply.status(400);
         return { error: 'BAD_REQUEST', message: 'domainCode 和 level 必填' };
@@ -2471,11 +2479,26 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 
       // 6) 检查目标 expert_id 是否已存在 —— 用于前端 preview 区分 create / overwrite
       const existing = await db.query(
-        `SELECT expert_id, name, domain, display_metadata, updated_at
-           FROM expert_profiles WHERE expert_id = $1`,
+        `SELECT e.expert_id, e.name, e.domain, e.display_metadata, e.updated_at,
+                e.workspace_id, w.name AS workspace_name
+           FROM expert_profiles e
+           LEFT JOIN workspaces w ON w.id = e.workspace_id
+          WHERE e.expert_id = $1`,
         [expert_id],
       );
       const existsRow = existing.rows[0] ?? null;
+
+      // 目标工作区名（api-key → null，沿用表默认值）
+      let targetWorkspaceName: string | null = null;
+      if (targetWorkspaceId) {
+        const wr = await db.query(`SELECT name FROM workspaces WHERE id = $1`, [targetWorkspaceId]);
+        targetWorkspaceName = wr.rows[0]?.name ?? null;
+      }
+      // 实写后专家实际所在的工作区：已存在 → 留在原工作区；新建 → 当前工作区
+      const finalWorkspaceId: string | null = existsRow?.workspace_id ?? targetWorkspaceId;
+      const finalWorkspaceName: string | null = existsRow ? (existsRow.workspace_name ?? null) : targetWorkspaceName;
+      // 覆盖的是别的 工作区 的专家（expert_id 全局唯一，同号必然跨工作区）
+      const crossWorkspace = !!existsRow && !!targetWorkspaceId && existsRow.workspace_id !== targetWorkspaceId;
 
       // 7) Dry-run：返回会写入什么，但不真写
       if (dryRun) {
@@ -2483,12 +2506,17 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           ok: true,
           dryRun: true,
           willOverwrite: !!existsRow,
+          crossWorkspace,
+          workspaceId: finalWorkspaceId,
+          workspaceName: finalWorkspaceName,
           existing: existsRow ? {
             expert_id: existsRow.expert_id,
             name: existsRow.name,
             domain: existsRow.domain,
             display_metadata: existsRow.display_metadata,
             updated_at: existsRow.updated_at,
+            workspace_id: existsRow.workspace_id,
+            workspace_name: existsRow.workspace_name ?? null,
           } : null,
           preview: {
             expert_id,
@@ -2508,13 +2536,9 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         };
       }
 
-      // 8) 实写 UPSERT
-      await db.query(
-        `INSERT INTO expert_profiles
-           (expert_id, name, domain, persona, method, emm, constraints_config, output_schema,
-            anti_patterns, signature_phrases, display_metadata, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true)
-         ON CONFLICT (expert_id) DO UPDATE SET
+      // 8) 实写 UPSERT —— 新建时 workspace_id = 当前工作区；
+      //    覆盖时不碰 workspace_id（专家留在它被建的那个工作区，不跟着这次请求搬家）。
+      const upsertTail = `ON CONFLICT (expert_id) DO UPDATE SET
            name = EXCLUDED.name,
            domain = EXCLUDED.domain,
            persona = EXCLUDED.persona,
@@ -2526,20 +2550,33 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
            signature_phrases = EXCLUDED.signature_phrases,
            display_metadata = EXCLUDED.display_metadata,
            is_active = true,
-           updated_at = NOW()`,
-        [
-          expert_id,
-          finalName,
-          domain,
-          JSON.stringify(persona),
-          JSON.stringify(method),
-          JSON.stringify(emm),
-          JSON.stringify({ must_conclude: false, allow_assumption: true }),
-          JSON.stringify(outputSchema),
-          finalAntiPatterns,
-          finalSignaturePhrases,
-          JSON.stringify(dm),
-        ],
+           updated_at = NOW()`;
+      const insertValues = [
+        expert_id,
+        finalName,
+        domain,
+        JSON.stringify(persona),
+        JSON.stringify(method),
+        JSON.stringify(emm),
+        JSON.stringify({ must_conclude: false, allow_assumption: true }),
+        JSON.stringify(outputSchema),
+        finalAntiPatterns,
+        finalSignaturePhrases,
+        JSON.stringify(dm),
+      ];
+      await db.query(
+        targetWorkspaceId
+          ? `INSERT INTO expert_profiles
+               (expert_id, name, domain, persona, method, emm, constraints_config, output_schema,
+                anti_patterns, signature_phrases, display_metadata, is_active, workspace_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, $12::uuid)
+             ${upsertTail}`
+          : `INSERT INTO expert_profiles
+               (expert_id, name, domain, persona, method, emm, constraints_config, output_schema,
+                anti_patterns, signature_phrases, display_metadata, is_active)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true)
+             ${upsertTail}`,
+        targetWorkspaceId ? [...insertValues, targetWorkspaceId] : insertValues,
       );
 
       // 9) 在 mn_people.metadata 里记一笔 import 痕迹（方便人查"这个人导出过哪个专家"）
@@ -2556,6 +2593,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
             level: body.level,
             exportedAt: new Date().toISOString(),
             wasOverwrite: !!existsRow,
+            workspaceId: finalWorkspaceId,
           })],
         );
       } catch (e) {
@@ -2566,6 +2604,9 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         ok: true,
         dryRun: false,
         wasOverwrite: !!existsRow,
+        crossWorkspace,
+        workspaceId: finalWorkspaceId,
+        workspaceName: finalWorkspaceName,
         expert_id,
         domainCode: body.domainCode,
         domainName,
