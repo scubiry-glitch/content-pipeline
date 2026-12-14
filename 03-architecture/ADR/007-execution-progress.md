@@ -118,6 +118,13 @@
 - 没有任何 token / 金额上限，只有内容库的每日调用次数上限与会议分析并发。
 - 后续候选 C1–C6：C1/C2 纯补漏可直接做；C4（统一 `llm_calls` 表）/C5（预算拦截）需用户先定预算口径。
 
+### 2026-12-14 · cloud-worker-14 加入派单心跳 + 远端尊重取消（G5.1 延伸）
+
+- 现象：显式派给 cloud-worker-14 的会议 90 秒后被判离线、转给笔记本 / local-mac；取消的 run（1fb31a0a、fdd84913）在笔记本跑完仍写回分析并改成 succeeded。
+- 心跳（1f8e90f4、aeead9ba）：`KNOWN_WORKERS` / `createDispatch` / registry dispatch 作业放行 cloud-worker-14，只报 `meeting`；库里 `dispatch_workers_worker_check` 也要放宽——迁移 042，新增测试钉住代码白名单与库约束一致。未显式指定时会议仍是 laptop → local-mac。
+- 取消（c9a94c37）：`persistAnalysisToAsset` 发现产出 run 已 cancelled 就不写；终态 succeeded / failed 的 UPDATE 加 `state = 'running'` 守护。
+- 部署：14 已更新 6 个源文件（备份后缀 `.bak-20261214b`）并重启；20 个工作区心跳正常。笔记本 worker 仍是旧代码，取消修复未部署（待用户确认）。
+
 ### 2026-12-09 · 定时任务注册表（G5.1 收窄版）
 
 - `api/src/jobs/registry.ts`：api 进程 1 个消费者（outbox `doc.ingested`）+ 10 个定时任务，worker 进程 1 个（远程信息图队列）。顺序、错峰、日志文案、失败策略（6 个 fatal 抛出 → 进程退出，4 个 warn 继续）逐项照搬原 `server.ts`。
