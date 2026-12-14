@@ -4,7 +4,7 @@ import { startRemoteInfographicWorker } from '../infographics/remoteWorker.js';
 import { enrichNext, enrichmentAuthorized } from '../sources/archive/publicDispatch.js';
 import { createMomentWriter } from './claude.js';
 import { draftMoment } from './draft.js';
-import { momentQuoteTaken, saveMoment } from './repository.js';
+import { displayedMomentQuotes, momentQuoteKey, saveMoment } from './repository.js';
 import { loadMomentSources } from './sources.js';
 import type { MomentDb } from './types.js';
 
@@ -40,11 +40,14 @@ export function runMomentBatch(
       meetingsOnly,
     );
     let selected = 0;
-    // The same sentence copied into several documents yields one card, whether they arrive in one
-    // round or several. The holder must itself still be displayed; otherwise the sentence is free.
+    // The same sentence copied into several documents yields one card, whether they arrive in one round
+    // or several, whatever their PDF glyphs or spacing. A holder that stops being displayed frees the sentence.
+    const taken = new Set((await displayedMomentQuotes(db, workspaceId)).map(momentQuoteKey));
     for (const source of sources) {
       const found = draftMoment(source.passages);
-      const draft = found && !(await momentQuoteTaken(db, workspaceId, found.quote, source.sourceId)) ? found : null;
+      const key = found ? momentQuoteKey(found.quote) : null;
+      const draft = found && key && !taken.has(key) ? found : null;
+      if (draft && key) taken.add(key);
       await saveMoment(db, workspaceId, source, draft);
       if (draft) selected++;
     }

@@ -1,4 +1,5 @@
 import type { RasterImage } from '../infographics/renderer.js';
+import { normalizeLine } from './draft.js';
 import { meetingJoin, revision, sourceAt, sourceType, visible } from './sources.js';
 import type { Moment, MomentDb, MomentDraft, MomentKind, MomentSource } from './types.js';
 
@@ -26,20 +27,20 @@ export async function saveMoment(
   );
 }
 
-/** A currently displayed card in this workspace already carries this sentence from another source. */
-export async function momentQuoteTaken(
-  db: MomentDb, workspaceId: string, quote: string, sourceId: string,
-): Promise<boolean> {
-  const { rows } = await db.query(
-    `SELECT 1 FROM cl_moments c JOIN assets a ON a.workspace_id = c.workspace_id AND a.id = c.source_id
-      ${meetingJoin}
-     WHERE c.workspace_id = $1 AND c.quote = $2 AND c.source_id::text <> $3 AND c.kind IS NOT NULL
-       AND ${visible} AND c.source_revision = ${revision} LIMIT 1`,
-    [workspaceId, quote, sourceId],
-  );
-  return rows.length > 0;
-}
+/** Sentences that differ only by PDF radical glyphs, spacing or punctuation are the same sentence. */
+export const momentQuoteKey = (quote: string) =>
+  normalizeLine(quote).replace(/[\s"“”'‘’「」『』（）(),,.。!！?？:：;；、~～]/gu, '');
 
+/** Quotes of the cards currently displayed in this workspace. */
+export async function displayedMomentQuotes(db: MomentDb, workspaceId: string): Promise<string[]> {
+  const { rows } = await db.query(
+    `SELECT c.quote FROM cl_moments c JOIN assets a ON a.workspace_id = c.workspace_id AND a.id = c.source_id
+      ${meetingJoin}
+     WHERE c.workspace_id = $1 AND c.kind IS NOT NULL AND ${visible} AND c.source_revision = ${revision}`,
+    [workspaceId],
+  );
+  return rows.map((row) => row.quote);
+}
 const cardColumns = `c.id::text, c.kind, c.source_type AS "sourceType", c.source_id AS "sourceId",
        a.title AS "sourceTitle", ${sourceAt} AS "sourceAt", c.title, c.quote, c.body, c.turn,
        c.created_at AS "createdAt", art.image_data IS NOT NULL AS "hasImage"`;

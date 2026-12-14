@@ -410,7 +410,7 @@ const CJK_SUPP_MAP: Readonly<Record<string, string>> = Object.freeze({
   '⻢': '马', '⻣': '骨', '⻤': '鬼', '⻥': '鱼', '⻦': '鸟', '⻨': '麦', '⻩': '黄',
   '⻬': '齐', '⻮': '齿', '⻰': '龙',
 });
-const normalizeLine = (s: string) =>
+export const normalizeLine = (s: string) =>
   s.replace(/[\u2e80-\u2fdf]/gu, (ch) => CJK_SUPP_MAP[ch] ?? ch).normalize('NFKC');
 
 export function draftMoment(passages: MomentSource['passages']): MomentDraft | null {

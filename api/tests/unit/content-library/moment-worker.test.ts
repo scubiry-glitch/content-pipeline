@@ -5,10 +5,16 @@ import { generateMomentArt, momentArtDigest } from '../../../src/modules/content
 import { runMomentBatch, startMomentWorker, type MomentTransaction } from '../../../src/modules/content-library/moments/worker.js';
 import { loadMomentSources } from '../../../src/modules/content-library/moments/sources.js';
 import { saveMoment } from '../../../src/modules/content-library/moments/repository.js';
-import { momentQuoteTaken } from '../../../src/modules/content-library/moments/repository.js';
+import { displayedMomentQuotes, momentQuoteKey } from '../../../src/modules/content-library/moments/repository.js';
 
-vi.mock('../../../src/modules/content-library/moments/sources.js', () => ({loadMomentSources: vi.fn()}));
-vi.mock('../../../src/modules/content-library/moments/repository.js', () => ({saveMoment: vi.fn(), momentQuoteTaken: vi.fn(async () => false)}));
+vi.mock('../../../src/modules/content-library/moments/sources.js', async () => ({
+  ...(await vi.importActual('../../../src/modules/content-library/moments/sources.js')),
+  loadMomentSources: vi.fn(),
+}));
+vi.mock('../../../src/modules/content-library/moments/repository.js', async () => ({
+  ...(await vi.importActual('../../../src/modules/content-library/moments/repository.js')),
+  saveMoment: vi.fn(), displayedMomentQuotes: vi.fn(async () => []),
+}));
 
 const ws = '310db9ab-bcb9-4519-b132-76dcb3683861';
 const env = { MOMENTS_ENABLED: 'true', MOMENTS_WORKER_HOST: hostname(), WORKER_ID: 'laptop-worker',
@@ -62,24 +68,20 @@ describe('时刻任务',()=>{
     expect(saveMoment).toHaveBeenCalledWith(db,ws,skip,null);
     expect(transport).not.toHaveBeenCalled();
   });
-  it('同工作区已有同句卡片时，本轮及后续轮的相同原句都不再入选',async()=>{
+  it('同工作区已有同句卡片时，本轮及后续轮的相同原句（含部首异体、空格标点差异）都不再入选',async()=>{
     const {tx,db}=fixture();
     const src={sourceType:'document' as const,sourceId:'a',sourceTitle:'',sourceAt:null,sourceRevision:'1',
-      passages:[{text:'先听听孩子们的意见，再考虑第二间教室。',turn:null}]};
-    const copy={...src,sourceId:'b',sourceRevision:'2'};
-    const quote='先听听孩子们的意见，再考虑第二间教室。';
-    // a 落库后 b 在同一轮被拦下；下一轮 c 到达时，a 的卡片仍在展示，同样被拦下。
-    vi.mocked(momentQuoteTaken).mockImplementation(async(_db,_ws,q,id)=>q===quote && id!=='a');
-    vi.mocked(loadMomentSources).mockResolvedValueOnce([src,copy]).mockResolvedValueOnce([{...src,sourceId:'c'}]);
+      passages:[{text:'先听听孩⼦们的意见，再考虑第⼆间教室。',turn:null}]};
+    const copy={...src,sourceId:'b',sourceRevision:'2',passages:[{text:'先听听孩子们的意见， 再考虑第二间教室。',turn:null}]};
+    const other={...src,sourceId:'c',sourceRevision:'3',passages:[{text:'先听听孩子们的意见，再考虑第二家机构。',turn:null}]};
+    // c 的原句与已展示的 a 只差部首与空格，被判重；d 是另一句，照常入选。
+    vi.mocked(displayedMomentQuotes).mockResolvedValue([src.passages[0].text]);
+    vi.mocked(loadMomentSources).mockResolvedValueOnce([copy,other]);
     expect(await runMomentBatch(tx,ws)).toBe(1);
-    expect(await runMomentBatch(tx,ws)).toBe(0);
-    expect(saveMoment).toHaveBeenCalledWith(db,ws,src,expect.objectContaining({kind:'echo',quote}));
     expect(saveMoment).toHaveBeenCalledWith(db,ws,copy,null);
-    expect(saveMoment).toHaveBeenCalledWith(db,ws,expect.objectContaining({sourceId:'c'}),null);
-    // 原持有者不再展示时，这句话重新可选。
-    vi.mocked(momentQuoteTaken).mockResolvedValue(false);
-    vi.mocked(loadMomentSources).mockResolvedValueOnce([{...src,sourceId:'d'}]);
-    expect(await runMomentBatch(tx,ws)).toBe(1);
+    expect(saveMoment).toHaveBeenCalledWith(db,ws,other,expect.objectContaining({kind:'echo'}));
+    expect(momentQuoteKey(src.passages[0].text)).toBe(momentQuoteKey(copy.passages[0].text));
+    expect(momentQuoteKey(src.passages[0].text)).not.toBe(momentQuoteKey(other.passages[0].text));
   });
   it('同一工作区争锁失败时跳过',async()=>{
     const {tx,db}=fixture();
