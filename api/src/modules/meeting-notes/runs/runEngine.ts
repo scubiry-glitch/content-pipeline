@@ -2731,7 +2731,7 @@ export class RunEngine {
                 )
                 || CASE WHEN $7::jsonb IS NULL THEN '{}'::jsonb
                         ELSE jsonb_build_object('bellaUsage', $7::jsonb) END
-          WHERE id = $1`,
+          WHERE id = $1 AND state = 'running'`,
         [payload.runId, Date.now() - startedAt, counter.input + counter.output, counter.input, counter.output, counter.calls,
          bellaUsage ? JSON.stringify(bellaUsage) : null],
       );
@@ -2802,7 +2802,7 @@ export class RunEngine {
                 )
                 || CASE WHEN $8::jsonb IS NULL THEN '{}'::jsonb
                         ELSE jsonb_build_object('bellaUsage', $8::jsonb) END
-          WHERE id = $1`,
+          WHERE id = $1 AND state = 'running'`,
         [payload.runId, Date.now() - startedAt, msg, counter.input + counter.output, counter.input, counter.output, counter.calls,
          bellaUsageFail ? JSON.stringify(bellaUsageFail) : null],
       );

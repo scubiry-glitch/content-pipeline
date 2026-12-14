@@ -874,7 +874,7 @@ export interface Stage5Result {
   entityPages: EntityPage[];
   errors: string[];
   stats: {
-    analysis: 'written' | 'skipped-manual' | 'superseded' | 'failed';
+    analysis: 'written' | 'skipped-manual' | 'superseded' | 'cancelled' | 'failed';
     title?: TitleStatus;
     titleRepair?: TitleRepairState;
     narrative: 'ok' | 'fallback' | 'unparsable' | 'failed' | 'disabled' | 'skipped';

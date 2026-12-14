@@ -589,7 +589,17 @@ export async function persistAnalysisToAsset(
   meetingId: string,
   analysis: AnalysisObject,
   expectedPage?: { sourceHash: string; version: string; workspaceId?:string|null },
-): Promise<'written' | 'skipped-manual' | 'superseded' | 'failed'> {
+): Promise<'written' | 'skipped-manual' | 'superseded' | 'cancelled' | 'failed'> {
+  // 产出本分析的 run 已被取消（远端 worker 不知情、仍跑完）→ 不写，避免取消后的重复分析覆盖
+  const generated = (analysis as { _generated?: { runId?: unknown } } | null)?._generated;
+  const producerRunId = String(generated?.runId ?? '');
+  if (/^[0-9a-f-]{36}$/i.test(producerRunId)) {
+    // 查不到状态（表缺失等）就按未取消处理，照常写回
+    const st = await db
+      .query(`SELECT state FROM mn_runs WHERE id = $1::uuid`, [producerRunId])
+      .catch(() => ({ rows: [] as Array<{ state?: string }> }));
+    if (st.rows[0]?.state === 'cancelled') return 'cancelled';
+  }
   // 先读现状
   let existing: any = null;
   try {

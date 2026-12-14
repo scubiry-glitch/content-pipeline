@@ -441,4 +441,17 @@ describe('runStage5 · 编排', () => {
     expect(r.stats.analysis).toBe('skipped-manual');
     expect(sqls.some((x) => /UPDATE assets/.test(x.sql))).toBe(false);
   });
+
+  it('产出 run 已被取消时不写回 analysis（远端 worker 跑完被取消的任务不覆盖）', async () => {
+    const { deps, sqls } = mkDeps('{}');
+    const runId = '1fb31a0a-0000-4000-8000-000000000001';
+    deps.db.query.mockImplementation(async (sql: string, params: any[] = []) => {
+      sqls.push({ sql, params });
+      if (/FROM mn_runs/.test(sql)) return { rows: [{ state: 'cancelled' }] };
+      return { rows: [] };
+    });
+    const r = await runStage5(deps, { meetingId: M, runId, title: '周会', stage0, resolved: { skeleton } as any, stage3: null, roster: null });
+    expect(r.stats.analysis).toBe('cancelled');
+    expect(sqls.some((x) => /UPDATE assets/.test(x.sql))).toBe(false);
+  });
 });
