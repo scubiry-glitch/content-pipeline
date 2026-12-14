@@ -11,7 +11,7 @@ type Reading = {
 };
 
 const glimmerNoise =
-  /阳光(?:融资|信贷|贷款|食堂|政务|采购|保险|理财|招采)|[\p{Unified_Ideograph}]{2,6}(?:苑|大厦|小区|花园)|曝光|等距视角|低多边形|3D|生图|提示词|渲染|像素|亿元|万元|利率报到|股票代码/iu;
+  /阳光(?:融资|信贷|贷款|食堂|政务|采购|保险|理财|招采)|掌声欢迎|热烈掌声|灯光秀|打卡|光线追踪|[\p{Unified_Ideograph}]{2,6}(?:苑|大厦|小区|花园)|曝光|等距视角|低多边形|3D|生图|提示词|渲染|像素|亿元|万元|利率报到|股票代码/iu;
 const highlightNegative =
   /没有|未能|并未|尚未|仍未|待明确|待定|待确认|拟|将于|初步规划|目前处于|准备阶段|如果|希望|计划|预计|争取|能否|是否|[?？]/u;
 const bureaucratic = /先(?:核清|通读|梳理|收集|汇总|报送).{2,24}再(?:选择|按本|开展|推进|上报)/u;
@@ -30,7 +30,8 @@ const readings: Reading[] = [
   {
     match: /第二(?=.{1,28}第二)/u,
     maxHit: 12,
-    guard: (norm) => !/第三个|第四个|不也是|第[一二三四五六七八九十]+季度/u.test(norm),
+    // 「第二主卡」「第二张年费」是序数，不是两次落子；只有「第二个 / 第二次 / 第二间」这类量词才是。
+    guard: (norm) => !/第三个|第四个|不也是|第[一二三四五六七八九十]+季度/u.test(norm) && !/第二(?![个次间遍步轮天周句声眼面站家份封本页行字章节幕场所遍])[\p{Unified_Ideograph}]/u.test(norm),
     note: () => ({
       kind: 'echo',
       title: '两个「第二」',
@@ -51,7 +52,7 @@ const readings: Reading[] = [
     match:
       /证伪条件[:：]|则本文.{1,18}判断错|未来不是.{2,28}而是.{4,42}(?:优势|胜出|留存)|时刻准备迎接变化/u,
     maxHit: 80,
-    guard: (norm) => /[。！？!?”」』）)]$/u.test(norm),
+    guard: (norm) => !cutOff(norm),
     note: () => ({
       kind: 'letter',
       title: '留待时间对账',
@@ -84,7 +85,10 @@ const readings: Reading[] = [
     match:
       /光(?=.{0,8}(?:照|落|洒|透|移|斜))|阳光|日光|灯光|树影|晚霞|晨光|一盏灯|一杯[茶水]|笑声|掌声|松了[一口]+气|露出笑|轻声|笑了|停顿了|沉默了/u,
     maxHit: 12,
-    guard: (norm) => !glimmerNoise.test(norm),
+    // A glimmer is a scene, not a market report: no institutions, no figures, at most one enumeration.
+    guard: (norm) =>
+      !glimmerNoise.test(norm) && !/[\p{Unified_Ideograph}]{1,6}(?:部门|企业|项目|市场|政策|行业)|同比|增长|[%％]|\d{2,}/u.test(norm) &&
+      (norm.match(/、/gu)?.length ?? 0) <= 1,
     note: (hit) => ({
       kind: 'glimmer',
       title: /了$|轻声/u.test(hit) ? '停在这一刻' : '那一刻的' + hit,
@@ -164,7 +168,7 @@ const readings: Reading[] = [
 ];
 
 const hardReject =
-  /https?:|www\.|@|<[^>]+>|!\[[^\]]*\]\(|[/\\](?:root|Users|var|tmp)[/\\]|99wiki[/\\]|INDEX\s*#\d|[|{}]|说话人\s*\d|\[\d{1,2}:\d{2}(?::\d{2})?\]|\(\d{1,2}:\d{2}(?::\d{2})?\)|→|⇒|^\p{L}[\p{L}\p{N}·]{0,15}(?:\([^)\n]{0,24}\)){1,3}\s*[:：]|这个这个|(?:这个|那个){2,}|对对对|呃.{0,8}呃|题外话|玩一圈|归档于|接手后应|详见附件|请查收|以下简称|股票代码|\*\*|\\n|\u0000/iu;
+  /https?:|www\.|@|<[^>]+>|!\[[^\]]*\]\(|[/\\](?:root|Users|var|tmp)[/\\]|99wiki[/\\]|INDEX\s*#\d|[|{}]|说话人\s*\d|\[\d{1,2}:\d{2}(?::\d{2})?\]|\(\d{1,2}:\d{2}(?::\d{2})?\)|→|⇒|^\p{L}[\p{L}\p{N}·]{0,15}(?:\([^)\n]{0,24}\)){1,3}\s*[:：]|这个这个|(?:这个|那个){2,}|对对对|呃.{0,8}呃|题外话|玩一圈|归档于|接手后应|详见附件|请查收|以下简称|股票代码|\*\*|\\n|\u0000|`|[◆■►✦✓]|翻船|淹死|毒死|遇难|遗体|跳楼|自杀|见各章|见附录/iu;
 const truncatedTail = /[；;]\s*(?:同时|另外|此外|并且|而且|其中|后续|已请|详见)[^。！？!?]*$/u;
 const chatterCount = (norm: string) => (norm.match(/然后|就是|其实|的话|嘛|呢|那么|那个|对吧/gu)?.length ?? 0);
 // Five or more commas before any full stop, or an immediately repeated 2-8 character phrase, marks pasted ASR
@@ -177,6 +181,34 @@ const runOn = (norm: string) =>
   /,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,/u.test(norm) || /([\p{Unified_Ideograph}]{2,8})\1/u.test(norm);
 
 /** 仅通过索引切片剥离行首项目符号与标签，确保返回字符串永远是原文的精确连续子串 */
+// A PDF line that ends without a full stop in the middle of a sentence, or whose first clause is a stray
+// character left over from the previous line, is a fragment rather than a sentence.
+// 「…则本文判断错」 states a falsification condition and legitimately ends without a full stop.
+const cutOff = (norm: string) => !/[。！？!?”』）)]$|(?:判断错|不成立)$/u.test(norm);
+// norm is NFKC, so a full-width comma arrives as ",".
+// 「决，理由是…」「个部门的，应…」 begin with a stray fragment of the previous PDF line; short openers
+// (「因此，」「只凭运气，」) are a legitimate first clause.
+// Code identifiers, file extensions and build-tool vocabulary belong to engineering notes, not to a sentence worth
+// keeping. hardReject is case-insensitive, so these live apart from it to tell `base_prompt` from `Token`.
+const engineering =
+  /[A-Za-z]+_[A-Za-z]+|\b[a-z]+[A-Z][A-Za-z]+\b|\.(?:html|pdf|md|ts|json)\b|\bDOM\b|\bCLI\b|\bWAF\b|\bAPI\b|\bUE\b|preflight|build[A-Z]|\bHTML\b|\bLLM\b/u;
+const strayHead = (norm: string) => /^[^，,。！？][，,]|^[^，,。！？]{1,4}的[，,]/u.test(norm);
+// Two or more spaces inside Chinese text mark a table cell or a heading skeleton.
+const spacedFragment = (norm: string) => (norm.match(/\p{Unified_Ideograph} \p{Unified_Ideograph}/gu) ?? []).length >= 2;
+const doubled = (norm: string) => (norm.match(/([\p{Unified_Ideograph}])\1/gu)?.length ?? 0) >= 3;
+// 「阅读结论：」「①【反常识】」「9.3 / 10 · 结论：」 are the document's labels, not the sentence.
+const genericLabel =
+  /^(?:\d?【[^】\n]{1,8}】\s*[:：]?|[\p{Unified_Ideograph}A-Za-z0-9 .·/\-—]{2,14}?[:：])\s*/u;
+const stripGenericLabel = (norm: string) => {
+  let out = norm;
+  for (let i = 0; i < 2; i++) {
+    const hit = genericLabel.exec(out);
+    if (!hit || out.length - hit[0].length < 16) break;
+    out = out.slice(hit[0].length);
+  }
+  return out;
+};
+
 function extractCleanQuoteSlice(rawLine: string): string | null {
   if (/^\s*#{1,6}\s/u.test(rawLine) || /^\s*P\d+\s/iu.test(rawLine)) return null;
   let start = 0;
@@ -225,11 +257,16 @@ export function draftMoment(passages: MomentSource['passages']): MomentDraft | n
   let score = 0;
   for (const { text, turn } of passages) {
     for (const rawLine of text.split(/(?<=[。！？!?])|[\r\n]/u)) {
-      const quote = extractCleanQuoteSlice(rawLine);
-      if (!quote || quote.length < 9 || quote.length > 108) continue;
-      const norm = normalizeLine(quote);
+      const clean = extractCleanQuoteSlice(rawLine);
+      if (!clean || clean.length < 9 || clean.length > 108) continue;
+      const labeled = normalizeLine(clean);
+      // Prefer the sentence under its label; 「证伪条件」 itself is the rule keyword, so there the label stays.
+      const stripped = stripGenericLabel(labeled);
+      const keepsLabel = stripped !== labeled && /证伪/u.test(labeled.slice(0, labeled.length - stripped.length));
+      for (const norm of [...new Set(keepsLabel ? [labeled, stripped] : [stripped, labeled])]) {
       const oddQuotes = ((norm.match(/"/gu) ?? []).length) % 2 === 1;
-      if (hardReject.test(norm) || /^[的了着过地得]|^面的/u.test(norm) || oddQuotes || /[：:]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm) || spoken(norm)) continue;
+      if (hardReject.test(norm) || engineering.test(norm) || /^[的了着过地得]|^面的/u.test(norm) || oddQuotes || /[：:，,、]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm) || spoken(norm) || cutOff(norm) || strayHead(norm) || doubled(norm) || spacedFragment(norm)) continue;
+      const quote = clean.slice(labeled.indexOf(norm));
       for (const [i, { match, maxHit = 12, guard, bonus, note }] of readings.entries()) {
         const hit = match.exec(norm);
         if (!hit || hit[0].length > maxHit) continue;
@@ -243,6 +280,7 @@ export function draftMoment(passages: MomentSource['passages']): MomentDraft | n
         if (draft.kind === 'highlight' && highlightNegative.test(norm)) continue;
         best = { ...draft, quote, turn };
         score = value;
+      }
       }
     }
   }
