@@ -65,7 +65,7 @@ it('全部信笺按需加载，目录可翻到第 25 张，按文体查找超出
   expect(output()).not.toContain('加载更早的信笺');
   await click('阅读第 25 张');
   expect(card().findByType('a').props.href).toBe('/kb/nodes/d%2F2?kind=document');
-  await click('人生来信');
+  await click('寄往日后');
   expect(get.mock.calls[2][1].params).toEqual({ workspaceId: 'ws', view: 'archive', kind: 'letter' });
   expect(card().findByType('blockquote').children).toEqual([second.quote]);
   expect(get).toHaveBeenCalledTimes(3);
@@ -83,7 +83,7 @@ it('续页失败重试原游标，筛选改变后旧页即使迟到也不混入'
   await click('重试');
   expect(get.mock.calls[2][1].params.cursor).toBe('older');
   expect(output()).not.toContain('加载更早的信笺');
-  await click('人生来信');
+  await click('寄往日后');
   expect(get.mock.calls[2][1].signal.aborted).toBe(true);
   await act(async () => finish({ items: [first], nextCursor: null }));
   expect(output()).toContain(second.quote);
@@ -93,8 +93,8 @@ it('续页失败重试原游标，筛选改变后旧页即使迟到也不混入'
 it('没有该文体时仍可切回全部，不误报整个工作区为空', async () => {
   get.mockResolvedValueOnce({ items: [first] }).mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({ items: [first] });
   await mount();
-  await click('人生来信');
-  expect(tree.root.findByProps({ role: 'status' }).children.join('')).toContain('还没有「人生来信」');
+  await click('寄往日后');
+  expect(tree.root.findByProps({ role: 'status' }).children.join('')).toContain('还没有「寄往日后」');
   expect(tree.root.findAllByType('article')).toHaveLength(0);
   await click('全部');
   expect(card().props['data-kind']).toBe('glimmer');

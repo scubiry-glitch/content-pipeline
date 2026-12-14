@@ -159,3 +159,26 @@ describe('时刻任务',()=>{
     }
   });
 });
+
+describe('单区失败日志', () => {
+  afterEach(() => vi.useRealTimers());
+  it.each(['laptop-worker', 'volcano-beijing'])('%s 记录步骤与错误码，不记录原始错误文本', async workerId => {
+    vi.useFakeTimers();
+    const { db } = fixture();
+    const query = vi.fn(async (sql: string) => sql.includes('FROM workspaces')
+      ? { rows: [{ id: ws }] } : rows({ ready: true }));
+    const tx: MomentTransaction = async (_id, fn) => fn(db);
+    vi.mocked(loadMomentSources)
+      .mockRejectedValueOnce(Object.assign(Error('秘密材料正文不得入日志'), { code: '40001' }))
+      .mockResolvedValue([]);
+    const log = vi.fn();
+    const job = startMomentWorker({ query, withWorkspaceTx: tx, env: { ...env, WORKER_ID: workerId }, log });
+    await vi.advanceTimersByTimeAsync(5);
+    await job.stop();
+    const text = log.mock.calls.map(([m]) => String(m));
+    const line = text.find(m => m.includes('单个工作区处理失败'));
+    expect(line).toMatch(/（document 40001）/);
+    expect(line).toMatch(/40001/);
+    expect(text.join('\n')).not.toContain('秘密材料');
+  });
+});

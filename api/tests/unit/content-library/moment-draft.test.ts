@@ -33,4 +33,50 @@ describe('时刻只摘录当前来源的完整句子', () => {
     }
     expect(draftMoment([])).toBeNull();
   });
+
+  it('过滤专名误伤、口语闲聊、标题页眉与归档套话', () => {
+    const noisy = [
+      '南京市属国企阳光融资奔2.1亿价格、南京银行栖霞国企贷款利率报到1.1亿',
+      '模式不太一样，因为也前面我们跟零售部在做阳光食堂嘛，对吧？',
+      '2. **3D 地图**：等距视角低多边形立体地图，夜晚灯光氛围',
+      '🟣 说话人2 [01:00:34] 再讲个题外话，就我今年9月份会去意大利玩，我玩一圈，为什么选意大利呢？',
+      '这个这个这和我们的零售转型，为什么重视这个事？',
+      '我为什么一开始就讲要？',
+      'P2 为什么要做高端卡？',
+      '# 中美AI竞赛打到今天，决定胜负的不是算力，而是另一样东西',
+      '材料已归档于 99wiki/feishu/（INDEX #226-#236），接手后应先通读下列核心材料，再按本任务书结构展开战略咨询：',
+      '48家商户，已于8月6日正式上线；同时，已请大数据部挖',
+      '赵一濛(千丈松)(01:37:00): 下周回来记得把客户清单带一下。',
+      '⽆变化"→反驳：办法核⼼不是登记⽽是持续尽调义务扩容，T2',
+      '下周吧，下周回来可以参加吗？',
+      '位依据：苏银私⾏的合理卡位不是与⾹港⽐跨境配置，⽽是承',
+      '协同状态以线上台账与审核队列为准，不以即时通讯记录为准；标准争议在每周例会上处理，仍未达成⼀致的，提交双⽅项⽬负责⼈裁决。',
+      '你已经在8号线光光棍去把那几个落地的弄了，然后我们就在做承接嘛行，那么集团的那个就。',
+    ];
+    for (const s of noisy) {
+      expect(draftMoment([passage(s)]), s).toBeNull();
+    }
+  });
+
+  it('兼容 PDF 康熙部首并保留原文子串，覆盖边界论断、待验预判、温情切片与破局落子', () => {
+    const kangxi = '核⼼判断：AI 权益只有在带来真实使⽤、⽀付沉淀或经营回款时，才称得上⽣产资料；否则只是换了名字的营销补贴。';
+    const d1 = draftMoment([passage(kangxi)]);
+    expect(d1?.kind).toBe('echo');
+    expect(kangxi.includes(d1!.quote)).toBe(true);
+
+    const falsifiable = '证伪条件：2026年报行业个贷增速回升至2%以上且零售占比回升，则本文结构拐点判断错。';
+    const d2 = draftMoment([passage(falsifiable)]);
+    expect(d2?.kind).toBe('letter');
+    expect(falsifiable.includes(d2!.quote)).toBe(true);
+
+    const warm = '家园中心的成长树随繁荣度解锁。一一在树旁（不抢戏但永远在）。';
+    const d3 = draftMoment([passage(warm)]);
+    expect(d3?.kind).toBe('glimmer');
+    expect(warm.includes(d3!.quote)).toBe(true);
+
+    const milestone = '房屋体检与保险三项制度首次省级立法化，治理重心正式转向全周期维护。';
+    const d4 = draftMoment([passage(milestone)]);
+    expect(d4?.kind).toBe('highlight');
+    expect(milestone.includes(d4!.quote)).toBe(true);
+  });
 });

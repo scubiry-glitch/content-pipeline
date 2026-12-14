@@ -2,6 +2,12 @@ import type { StorylineQueryClient } from '../storylines/repository.js';
 
 export type MomentDb = StorylineQueryClient;
 export type MomentKind = 'glimmer' | 'letter' | 'echo' | 'highlight';
+export const momentKindLabels: Readonly<Record<MomentKind, string>> = Object.freeze({
+  glimmer: '窗下拾光',
+  letter: '寄往日后',
+  echo: '江上回响',
+  highlight: '落子留痕',
+});
 export type MomentSource = {
   sourceType: 'meeting' | 'document';
   sourceId: string;

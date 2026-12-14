@@ -55,6 +55,30 @@ describe('时刻取材与保存', () => {
     expect(db.query).not.toHaveBeenCalled();
   });
 
+  it('文档除前五行要点外扫描正文高信号段落，剔除表格代码块且保持原文子串可核验', async () => {
+    const fullContent = [
+      '# 封面标题',
+      '2026 年半年度报告',
+      '| 指标 | 数值 |',
+      '| --- | --- |',
+      '```ts',
+      'const skip = true;',
+      '```',
+      '机器可以执行，但不能成为责任终点。银行不是对话入口，而是受约束的资金授权层。',
+    ].join('\n');
+    const row = {
+      ...source,
+      sourceType: 'document',
+      sourceId: 'd-full',
+      points: [{ text: '2026 年半年度报告' }],
+      content: fullContent,
+    };
+    const result = await loadMomentSources({ query: async () => ({ rows: [row] }) }, ws, 1);
+    expect(result[0].passages.some(p => p.text.includes('机器可以执行，但不能成为责任终点。'))).toBe(true);
+    expect(result[0].passages.every(p => fullContent.includes(p.text))).toBe(true);
+    expect(result[0].passages.some(p => p.text.includes('const skip'))).toBe(false);
+  });
+
   it('兼容返回 ISO 字符串的数据库适配器', async () => {
     const sourceAt = '2026-12-04T01:04:00.000Z';
     const row = { ...source, sourceType: 'document', sourceAt, points: [] };

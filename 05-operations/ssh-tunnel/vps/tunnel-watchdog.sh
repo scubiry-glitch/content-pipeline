@@ -3,6 +3,7 @@
 #   tunnel-watchdog.sh probe   单次端到端探测(也供 Mac 侧远程调用)
 #   tunnel-watchdog.sh check   由 systemd timer 每 20s 调用: 连续 N 次"挂起"才恢复
 # probe 退出码: 0=通  10=握手成功但无应答(假死)  11=对端立刻关闭(隧道在,Mac 本地 PG/目标拒绝)  12=无监听
+# probe 始终往 stdout 打印本次耗时(毫秒), 供 Mac 侧判断"变慢"
 set -u
 PORT=${TUNNEL_PORT:-25432}
 TIMEOUT_BIN=${TIMEOUT_BIN:-timeout}
@@ -19,12 +20,14 @@ alert() { log "ALERT: $*"; [ -n "$ALERT_WEBHOOK" ] && curl -fsS -m 5 -H 'Content
 
 probe() {
   # 发 PostgreSQL SSLRequest(8 字节), 任何服务端都会立刻回 1 字节 'S' 或 'N'
+  local t0 rc=0; t0=$(date +%s%3N)
   $TIMEOUT_BIN 12 bash -c '
     { exec 3<>/dev/tcp/127.0.0.1/'"$PORT"'; } 2>/dev/null || exit 12
     printf "\x00\x00\x00\x08\x04\xd2\x16\x2f" >&3 || exit 11
     t0=$SECONDS; IFS= read -r -n1 -t 6 -u 3 _; rc=$?
     if [ $rc -eq 0 ]; then exit 0; elif [ $rc -gt 128 ] || [ $((SECONDS-t0)) -ge 5 ]; then exit 10; else exit 11; fi'
-  local rc=$?; [ $rc -eq 124 ] && rc=10; return $rc
+  rc=$?; [ $rc -eq 124 ] && rc=10
+  echo $(( $(date +%s%3N) - t0 )); return $rc
 }
 
 # 只认"持有该端口监听的那个 sshd 会话进程", 绝不碰 sshd 主进程

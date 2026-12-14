@@ -3,10 +3,10 @@ import { momentWritingPrompts, parseMomentWriting, sanitizeMomentQuote } from '.
 
 describe('四种小笺各有写作要求', () => {
   it('同一摘句按文体选择不同的指令，只生成短笺，不生成原话', () => {
-    expect(momentWritingPrompts.glimmer).toMatch(/微光时刻.*细节/u);
-    expect(momentWritingPrompts.letter).toMatch(/人生来信.*第二人称/u);
-    expect(momentWritingPrompts.echo).toMatch(/念念不忘.*追问/u);
-    expect(momentWritingPrompts.highlight).toMatch(/高光时刻.*行动/u);
+    expect(momentWritingPrompts.glimmer).toMatch(/窗下拾光.*细节/u);
+    expect(momentWritingPrompts.letter).toMatch(/寄往日后.*第二人称/u);
+    expect(momentWritingPrompts.echo).toMatch(/江上回响.*追问/u);
+    expect(momentWritingPrompts.highlight).toMatch(/落子留痕.*行动/u);
     expect(Object.isFrozen(momentWritingPrompts)).toBe(true);
     for (const p of Object.values(momentWritingPrompts)) {
       expect(p).toContain('JSON');

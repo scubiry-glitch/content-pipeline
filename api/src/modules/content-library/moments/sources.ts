@@ -38,7 +38,44 @@ export const revision = `encode(sha256(convert_to(jsonb_build_array(
 type Candidate = Omit<MomentSource, 'passages' | 'sourceAt'> & {
   sourceAt: Date | string | null;
   points: Array<{ text: string }> | null;
+  content?: string | null;
 };
+
+function documentPassages(points: Array<{ text: string }> | null, content?: string | null): MomentSource['passages'] {
+  const seen = new Set<string>();
+  const out: MomentSource['passages'] = [];
+  const push = (text: string) => {
+    if (!text || seen.has(text)) return;
+    seen.add(text);
+    out.push({ text, turn: null });
+  };
+  for (const point of points ?? []) {
+    if (point?.text) push(point.text);
+  }
+  if (typeof content === 'string' && content.length > 0) {
+    let inFence = false;
+    for (const raw of content.slice(0, 80_000).split(/\r?\n/u)) {
+      if (/^\s*```/u.test(raw)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      const trimmed = raw.trim();
+      if (
+        trimmed.length < 9 ||
+        /^\s*\|/u.test(raw) ||
+        /^[-|:=\s]{4,}$/u.test(trimmed) ||
+        /^#{1,6}\s/u.test(trimmed) ||
+        /^!\[/u.test(trimmed)
+      ) {
+        continue;
+      }
+      push(trimmed);
+      if (out.length >= 240) break;
+    }
+  }
+  return out;
+}
 
 function meetingPassages(brief: NonNullable<Awaited<ReturnType<typeof getMeetingTopicBriefs>>>) {
   const byText = new Map<string, number>();
@@ -63,7 +100,8 @@ export async function loadMomentSources(
   const result = await db.query(
     `SELECT ${sourceType} AS "sourceType", a.id::text AS "sourceId", ${publicDocumentsOnly ? "''" : 'a.title'} AS "sourceTitle",
       ${sourceAt} AS "sourceAt", ${revision} AS "sourceRevision",
-      CASE WHEN m.id IS NULL THEN ${verifiedDocumentPoints} END AS points
+      CASE WHEN m.id IS NULL THEN ${verifiedDocumentPoints} END AS points,
+      CASE WHEN m.id IS NULL THEN a.content END AS content
      FROM assets a ${meetingJoin}
      WHERE ${visible}
        ${meetingsOnly ? 'AND m.id IS NOT NULL' : ''}
@@ -75,7 +113,7 @@ export async function loadMomentSources(
     [workspaceId, limit],
   );
   const sources: MomentSource[] = [];
-  for (const { points, sourceAt: at, ...candidate } of result.rows as Candidate[]) {
+  for (const { points, content, sourceAt: at, ...candidate } of result.rows as Candidate[]) {
     let passages: MomentSource['passages'];
     if (candidate.sourceType === 'meeting') {
       if (publicDocumentsOnly) continue;
@@ -85,7 +123,7 @@ export async function loadMomentSources(
       if (!brief) continue;
       passages = meetingPassages(brief);
     } else {
-      passages = (points ?? []).map(point => ({ text: point.text, turn: null }));
+      passages = documentPassages(points, content);
     }
     sources.push({ ...candidate, sourceAt: at ? new Date(at).toISOString() : null, passages });
   }
