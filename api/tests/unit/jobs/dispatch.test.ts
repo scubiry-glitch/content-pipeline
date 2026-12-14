@@ -70,14 +70,18 @@ describe('dispatch & fallback policy', () => {
     expect(meetingTarget(null)).toBe(laptop);
   });
 
-  it('orders public infographic/art as beijing -> local-mac -> laptop, and other public tasks as beijing -> laptop -> local-mac', () => {
+  it('orders public infographic/art as beijing -> local-mac -> laptop, document as local-mac -> beijing -> laptop, writing as beijing -> laptop -> local-mac', () => {
     for (const task of ['infographic', 'art'] as const) {
       expect(fallbackOrder(task)).toEqual([beijing, localMac, laptop]);
       expect(choose(task, [laptopWorker, localMacWorker, cloud])).toBe(beijing);
       expect(choose(task, [laptopWorker, localMacWorker, { ...cloud, free: 0 }])).toBe(localMac);
       expect(choose(task, [laptopWorker])).toBe(laptop);
     }
-    for (const task of ['document', 'writing'] as const) {
+    expect(fallbackOrder('document')).toEqual([localMac, beijing, laptop]);
+    expect(choose('document', [laptopWorker, cloud, localMacWorker])).toBe(localMac);
+    expect(choose('document', [laptopWorker, cloud, { ...localMacWorker, free: 0 }])).toBe(beijing);
+    expect(choose('document', [laptopWorker])).toBe(laptop);
+    for (const task of ['writing'] as const) {
       expect(choose(task, [localMacWorker, laptopWorker, cloud])).toBe(beijing);
       expect(choose(task, [localMacWorker, laptopWorker, { ...cloud, free: 0 }])).toBe(laptop);
       expect(choose(task, [localMacWorker, { ...laptopWorker, free: 0 }])).toBe(localMac);
