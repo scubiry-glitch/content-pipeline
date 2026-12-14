@@ -4,9 +4,12 @@ import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import client from '../../../../api/client';
 import { ExpertBody, useDirectory } from './DirectoryFeeds';
 import { ExpertCard, ResearchCard, Seal, TopicCard, type DeskItem, type ResearchTopic, type RosterExpert } from './ExpertDeskCards';
+import { DiscussDrawer, DiscussionRecord, type DeskDiscussion } from './ExpertDiscuss';
+import { DiscussContext, type DiscussTarget } from './discussTarget';
 
-// 专家频道：研讨（按议题、分歧两种看法读同一次研讨）、判断回看、名录。
-// 研讨只读取本工作区发起的记录；更早的辩论没有工作区归属，仍在原辩论页。
+// 专家频道：研讨、深度研究、判断回看、名录。
+// 研讨是「问」的多轮版：卡片上就地发起，按会议原文或卡片原文请顾问各自判断、交叉质疑、主理人归纳。
+// 早先的辩论（expert_invocations）只读保留在「早先的辩论」与判断回看里。
 
 export type Discussion = {
   id: string;
@@ -26,6 +29,7 @@ export type Desk = {
   backlog: { open_questions: number; overdue_paths: number; key_assumptions: number };
   meeting: DeskItem[];
   asks?: DeskItem[];
+  discussions?: DeskDiscussion[];
   daily: { date: string | null; insights: DeskItem[]; gaps: string[] } | null;
   research: { date: string | null; candidates: number | null; selected: number | null; gaps: string[]; topics: ResearchTopic[] } | null;
   review: { paths: Array<{ rejectedPath: string; check: string; due: string | null; meeting: string | null }>; assumptions: DeskItem[] };
@@ -100,9 +104,9 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 function DiscussPanel({ desk, debates }: { desk: Desk; debates: Discussion[] | undefined }) {
   const { roster, meeting, daily } = desk;
   const asks = desk.asks ?? [];
-  if (!meeting.length && !asks.length && !daily?.insights.length && !debates?.length) return <div className="expert-empty">
+  const records = desk.discussions ?? [];
+  if (!meeting.length && !asks.length && !daily?.insights.length && !debates?.length && !records.length) return <div className="expert-empty">
     <p>会议里还没有待想透的问题。写下一个待决的问题，请几位顾问各自表态。</p>
-    <Link to="/expert-debate">发起研讨 <ArrowRight size={15} /></Link>
   </div>;
   return <>
     {meeting.length > 0 && <Section title="来自会议" note="未决问题 · 张力 · 关键前提 · 风险">
@@ -120,7 +124,10 @@ function DiscussPanel({ desk, debates }: { desk: Desk; debates: Discussion[] | u
         </article>}
       </div>
     </Section>}
-    {debates && debates.length > 0 && <Section title="专家研讨记录" note="议题与分歧两种看法"><Discuss items={debates} /></Section>}
+    {records.length > 0 && <Section title="研讨记录" note="各自判断 · 交叉质疑 · 主理人归纳">
+      <div className="desk-grid">{records.map(r => <DiscussionRecord key={r.id} item={r} roster={roster} />)}</div>
+    </Section>}
+    {debates && debates.length > 0 && <Section title="早先的辩论" note="议题与分歧两种看法"><Discuss items={debates} /></Section>}
   </>;
 }
 
@@ -222,7 +229,10 @@ function ReviewPanel({ desk, debates, onSaved }: { desk: Desk; debates: Discussi
 export function ExpertDesk({ workspaceId }: { workspaceId: string }) {
   const [params, setParams] = useSearchParams();
   const tab: Tab = tabs.some(([key]) => key === params.get('tab')) ? params.get('tab') as Tab : 'discuss';
-  const loadDesk = useCallback((signal: AbortSignal) => readDesk(signal), []);
+  const [version, setVersion] = useState(0);
+  const [target, setTarget] = useState<DiscussTarget | null>(null);
+  // version 变化即重读总览（研讨结束后刷新研讨记录）
+  const loadDesk = useCallback((signal: AbortSignal) => readDesk(signal), [version]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadDebates = useCallback((signal: AbortSignal) => readDiscussions(signal), []);
   const { data: desk, notice } = useDirectory(loadDesk);
   const { data: debatesRaw } = useDirectory(loadDebates);
@@ -235,10 +245,10 @@ export function ExpertDesk({ workspaceId }: { workspaceId: string }) {
     return next;
   }, { replace: true });
   const b = desk?.backlog;
-  return <section className="channel-section expert-desk">
+  return <DiscussContext.Provider value={setTarget}><section className="channel-section expert-desk">
     <div className="expert-summary">
       <p>{b ? <>会议里有 <b>{b.open_questions}</b> 个问题未决，<b>{b.overdue_paths}</b> 条放弃的路径已过复查日，<b>{b.key_assumptions}</b> 个支撑决策的前提还没验证。</> : '专家顾问'}</p>
-      <Link to="/expert-debate">发起研讨 <ArrowRight size={15} /></Link>
+      <button type="button" className="expert-start" onClick={() => setTarget({ topic: '', source: null, lead: null, label: '' })}>发起研讨 <ArrowRight size={15} /></button>
     </div>
     <div className="expert-tabs" role="tablist" aria-label="专家频道">
       {tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key}
@@ -250,5 +260,7 @@ export function ExpertDesk({ workspaceId }: { workspaceId: string }) {
         : tab === 'review' ? <ReviewPanel desk={desk} debates={debates} onSaved={d => setSaved(s => ({ ...s, [d.id]: d }))} />
         : <RosterPanel desk={desk} debates={debates} workspaceId={workspaceId} />))}
     </div>
-  </section>;
+    {target && desk && <DiscussDrawer key={target.topic + target.label} target={target} roster={desk.roster}
+      onClose={() => setTarget(null)} onDone={() => setVersion(v => v + 1)} />}
+  </section></DiscussContext.Provider>;
 }

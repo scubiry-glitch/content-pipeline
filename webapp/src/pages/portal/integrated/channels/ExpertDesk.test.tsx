@@ -47,6 +47,12 @@ type Node = ReactTestRenderer['root'];
 const textOf = (n: Node | string): string => typeof n === 'string' ? n : n.children.map(textOf).join('');
 const text = () => textOf(tree.root);
 const links = () => tree.root.findAllByType('a').map(a => a.props.href);
+const articleWith = (needle: string) => tree.root.findAll(n => n.type === 'article' && textOf(n).includes(needle))[0];
+const pressIn = (needle: string, label: string) => act(async () => {
+  articleWith(needle).findAllByType('button').find(n => textOf(n).includes(label))!.props.onClick();
+});
+const drawerPicks = () => tree.root.findByProps({ className: 'discuss-drawer' }).findAll(n => n.type === 'button' && n.props['aria-pressed'] === true)
+  .map(n => textOf(n)).filter(t => !t.includes('加主理人归纳')).map(t => t.replace(/主理.*$/, ''));
 const press = (label: string) => act(async () => { tree.root.findAllByType('button').find(n => textOf(n).includes(label))!.props.onClick(); });
 beforeEach(() => { vi.resetAllMocks(); });
 afterEach(() => { if (tree) act(() => tree.unmount()); });
@@ -60,14 +66,60 @@ it('研讨按来源列出会议与日报议题，每题一位主理，可带主�
   expect(text()).toContain('暂无对口顾问');
   expect(text()).toContain('一一主理日报负责人');
   expect(text()).toContain('经营数据待核验');
-  expect(links()).toContain('/expert-debate?topic=%E8%B4%B4%E6%81%AF%E6%94%B6%E5%AE%98&experts=bank-10');
   expect(text()).toContain('来自会议追问');
   expect(text()).toContain('一一主理回答过此问');
   expect(text()).toContain('老王（模拟，非本人发言）：先试点');
   expect(links()).toContain('/meeting/m1');
-  expect(text()).toContain('专家研讨记录');
+  expect(text()).toContain('早先的辩论');
   await press('分歧');
   expect(text()).toContain('要不要先批上限');
+});
+
+function sse(frames: Array<[string, object]>) {
+  const chunks = frames.map(([e, d]) => new TextEncoder().encode(`event: ${e}\ndata: ${JSON.stringify(d)}\n\n`));
+  return { ok: true, body: { getReader: () => ({ read: async () => chunks.length ? { value: chunks.shift(), done: false } : { value: undefined, done: true } }) } };
+}
+
+it('日报议题就地研讨：主理人预选，逐位显示回答与归纳，结束后刷新研讨记录', async () => {
+  serve(desk({ discussions: [] }));
+  await mount();
+  await pressIn('贴息收官', '请专家补充');
+  expect(text()).toContain('研讨 · 对我行启示');
+  expect(drawerPicks()).toEqual(['一一']);
+  const fetchMock = vi.fn().mockResolvedValue(sse([
+    ['discussion', { id: 'd1', rounds: 3 }],
+    ['meta', { phase: 'respondent', round: 1, name: '一一', simulated: false }], ['content', { delta: '先冲刺' }], ['turn', { round: 1, ok: true }],
+    ['meta', { phase: 'respondent', round: 3, name: '一一' }], ['content', { delta: '### 结论\n设上限冲刺' }], ['turn', { round: 3, ok: true }],
+    ['done', { id: 'd1', state: 'done' }],
+  ]));
+  vi.stubGlobal('fetch', fetchMock);
+  const calls = get.mock.calls.length;
+  await press('开始研讨');
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/meeting-notes/discuss/stream');
+  expect(body).toMatchObject({ topic: '贴息收官', lead: 'bank-10', rounds: 3, respondents: [{ kind: 'expert', expertId: 'bank-10' }],
+    source: { kind: 'note', origin: '日报', title: '贴息收官' } });
+  expect(text()).toContain('第一轮 · 各自判断');
+  expect(text()).toContain('先冲刺');
+  expect(text()).toContain('主理人归纳');
+  expect(text()).toContain('设上限冲刺');
+  expect(text()).toContain('研讨已完成');
+  expect(get.mock.calls.slice(calls).map(c => c[0])).toContain('/expert-library/desk');
+  vi.unstubAllGlobals();
+});
+
+it('研讨记录显示主理归纳，可展开各轮回答', async () => {
+  serve(desk({ discussions: [{ id: 'd1', topic: '要不要冲刺', origin: '日报', meeting: null, meetingId: null, lead: 'bank-10',
+    state: 'done', synthesis: '### 结论\n设上限冲刺', names: ['一一', '琉'], date: '2026-12-14' }] }));
+  await mount();
+  expect(text()).toContain('研讨记录');
+  expect(text()).toContain('一一 主理归纳');
+  expect(text()).toContain('早先的辩论');
+  get.mockResolvedValueOnce({ discussion: {}, turns: [{ round: 2, respondent_name: '琉', simulated: false, answer: '上限要看额度' }] });
+  await pressIn('要不要冲刺', '看各轮回答');
+  expect(get).toHaveBeenLastCalledWith('/meeting-notes/discuss/d1');
+  expect(text()).toContain('第二轮 · 交叉质疑');
+  expect(text()).toContain('上限要看额度');
 });
 
 it('深度研究独立成页，先显示一句行动，展开看分歧与误判代价', async () => {
@@ -104,7 +156,9 @@ it('名录显示顾问头像、口头禅、盲点与参与次数，模拟角色�
   expect(text()).toContain('参与 2 次研讨');
   expect(text()).toContain('按议题找顾问');
   expect(text()).toContain('甲模拟');
-  expect(links()).toContain('/expert-debate?topic=&experts=bank-11');
+  await pressIn('先定义问题', '请他参与');
+  expect(text()).toContain('背景材料');
+  expect(drawerPicks()).toEqual(['琉']);
 });
 
 it('总览读取失败可重试', async () => {

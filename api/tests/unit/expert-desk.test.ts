@@ -33,8 +33,12 @@ it('总览只查当前工作区，按日报负责人指派，缺少研究产品�
         persona: { bias: ['偏好结构化'] }, signature_phrases: ['先确认问题'] },
       { expert_id: 'e13-03', name: '风控守门员', domain: ['银行战略'], dm: { profile: { title: '风控守门员' } }, persona: {}, signature_phrases: [] },
     ] };
-    if (sql.includes('FROM mn_open_questions q')) return { rows: [{ text: '见 analysis.q T1：信用卡还是借记卡？', times_raised: 2, status: 'chronic', meeting: '会A' }] };
+    if (sql.includes('FROM mn_open_questions q')) return { rows: [{ text: '见 analysis.q T1：信用卡还是借记卡？', times_raised: 2, status: 'chronic', meeting: '会A', meeting_id: 'mA' }] };
     if (sql.includes('FROM mn_risks')) return { rows: [{ text: '网贷监管趋严', severity: 'critical', action_taken: false }] };
+    if (sql.includes('FROM mn_discussions d')) return { rows: [
+      { id: 'd1', topic: '要不要冲刺', source_kind: 'note', source_origin: '日报', meeting_id: null, meeting: null, lead_expert_id: 'bank-10',
+        state: 'done', synthesis: '### 结论\n设上限', created_at: new Date('2026-12-14T08:00:00Z'), names: ['一一', null] },
+    ] };
     if (sql.includes('FROM mn_asks k')) return { rows: [
       { meeting_id: 'm1', question: '饭卡能不能做？', focus_title: null, respondent_kind: 'expert', respondent_ref: 'bank-10', respondent_name: '一一', simulated: false, answer: '先算成本', meeting: '会C' },
       { meeting_id: 'm1', question: '饭卡能不能做？', focus_title: '张力 T1', respondent_kind: 'meeting', respondent_ref: null, respondent_name: '本会', simulated: false, answer: '会上倾向先试点', meeting: '会C' },
@@ -49,7 +53,10 @@ it('总览只查当前工作区，按日报负责人指派，缺少研究产品�
   const d = await readDesk(db, WS);
   expect(calls.every(([, p]) => p[0] === WS)).toBe(true);
   expect(d.roster.map(r => [r.initials, r.title, r.dims])).toEqual([['一', '', ['口径一致性', '证据纪律']], ['风', '', []]]);
-  expect(d.meeting.find(m => m.kind === 'question')).toMatchObject({ title: '信用卡还是借记卡？', lead: { id: 'bank-10' } });
+  expect(d.meeting.find(m => m.kind === 'question')).toMatchObject({ title: '信用卡还是借记卡？', meetingId: 'mA', lead: { id: 'bank-10' } });
+  expect(d.discussions).toEqual([{ id: 'd1', topic: '要不要冲刺', origin: '日报', meeting: null, meetingId: null, lead: 'bank-10',
+    state: 'done', synthesis: '### 结论\n设上限', names: ['一一'], date: '2026-12-14' }]);
+  expect(calls.find(([sql]) => sql.includes('FROM mn_asks k'))?.[0]).toContain('discussion_id IS NULL');
   expect(d.meeting.find(m => m.kind === 'risk')?.lead?.id).toBe('e13-03');
   expect(d.daily?.insights).toHaveLength(1);
   expect(d.daily?.insights[0].lead).toEqual({ id: 'bank-10', reason: '日报负责人' });

@@ -21,6 +21,10 @@ export type ResearchTopic = {
   tier: string; title: string; action: string; mechanism: string;
   counterClaim: string; lossIfWrong: string; responsible: string; sides: string[]; lead: Lead | null;
 };
+export type DeskDiscussion = {
+  id: string; topic: string; origin: string; meeting: string | null; meetingId: string | null;
+  lead: string | null; state: string; synthesis: string | null; names: string[]; date: string | null;
+};
 export type Counterfactual = { rejectedPath: string; check: string; due: string | null; meeting: string | null };
 export type RosterExpert = {
   id: string; name: string; initials: string; title: string; domain: string; level: string;
@@ -76,14 +80,14 @@ export async function readDesk(db: Db, ws: string) {
   // 同一事务连接上逐条执行（pg 不支持同一连接并发查询）。
   const results = [];
   for (const [sql, params] of [
-    [`SELECT q.text, q.times_raised, q.status, a.title meeting
+    [`SELECT q.text, q.times_raised, q.status, a.title meeting, q.last_raised_meeting_id::text meeting_id
         FROM mn_open_questions q LEFT JOIN assets a ON a.id::text = q.last_raised_meeting_id::text
        WHERE q.workspace_id = $1 AND q.node_status = 'active' AND q.status IN ('open','chronic','assigned')
        ORDER BY (q.status = 'chronic') DESC, q.times_raised DESC, q.updated_at DESC LIMIT 12`, [ws]],
-    [`SELECT t.topic, t.summary, t.intensity::float intensity, a.title meeting
+    [`SELECT t.topic, t.summary, t.intensity::float intensity, a.title meeting, a.id::text meeting_id
         FROM mn_tensions t LEFT JOIN assets a ON a.id::text = t.meeting_id::text
        WHERE t.workspace_id = $1 ORDER BY t.intensity DESC NULLS LAST, t.computed_at DESC LIMIT 12`, [ws]],
-    [`SELECT x.text, x.evidence_grade, a.title meeting,
+    [`SELECT x.text, x.evidence_grade, a.title meeting, a.id::text meeting_id,
              (SELECT array_agg(d.title::text) FROM mn_decisions d WHERE d.id = ANY(x.underpins_decision_ids) AND d.node_status = 'active') decisions
         FROM mn_assumptions x LEFT JOIN assets a ON a.id::text = x.meeting_id::text
        WHERE x.workspace_id = $1 AND x.node_status = 'active' AND x.verification_state = 'unverified'
@@ -108,22 +112,27 @@ export async function readDesk(db: Db, ws: string) {
     [`SELECT k.meeting_id::text meeting_id, k.question, k.focus_title, k.respondent_kind, k.respondent_ref, k.respondent_name,
              k.simulated, k.answer, a.title meeting
         FROM mn_asks k LEFT JOIN assets a ON a.id::text = k.meeting_id::text
-       WHERE k.workspace_id = $1 ORDER BY k.created_at DESC LIMIT 30`, [ws]],
+       WHERE k.workspace_id = $1 AND k.discussion_id IS NULL ORDER BY k.created_at DESC LIMIT 30`, [ws]],
+    [`SELECT d.id::text id, d.topic, d.source_kind, d.source_origin, d.meeting_id::text meeting_id, a.title meeting,
+             d.lead_expert_id, d.state, d.synthesis, d.created_at,
+             (SELECT array_agg(DISTINCT k.respondent_name) FROM mn_asks k WHERE k.discussion_id = d.id) names
+        FROM mn_discussions d LEFT JOIN assets a ON a.id::text = d.meeting_id::text
+       WHERE d.workspace_id = $1 AND d.state <> 'running' ORDER BY d.created_at DESC LIMIT 8`, [ws]],
   ] as const) results.push(await db.query(sql, [...params]));
-  const [questions, tensions, assumptions, risks, counterfactuals, backlog, runs, askRows] = results;
+  const [questions, tensions, assumptions, risks, counterfactuals, backlog, runs, askRows, discussionRows] = results;
 
   const meeting: DeskItem[] = [
     ...questions.rows.slice(0, 3).map(q => ({
-      kind: 'question' as const, title: clean(q.text), meeting: q.meeting ?? null,
+      kind: 'question' as const, title: clean(q.text), meeting: q.meeting ?? null, meetingId: q.meeting_id ?? undefined,
       detail: `已在会上提起 ${q.times_raised} 次，${q.status === 'chronic' ? '长期悬而未决' : q.status === 'assigned' ? '已指派' : '未决'}`,
       meta: '', lead: lead(clean(q.text)),
     })),
     ...dedupe(tensions.rows, r => clean(r.topic) + clean(r.summary)).slice(0, 3).map(t => ({
-      kind: 'tension' as const, title: clean(t.topic), detail: clean(t.summary), meeting: t.meeting ?? null,
+      kind: 'tension' as const, title: clean(t.topic), detail: clean(t.summary), meeting: t.meeting ?? null, meetingId: t.meeting_id ?? undefined,
       meta: t.intensity != null ? '强度 ' + Number(t.intensity).toFixed(2) : '', lead: lead(clean(t.topic) + clean(t.summary)),
     })),
     ...dedupe(assumptions.rows, r => clean(r.text), 0.3).slice(0, 2).map(a => ({
-      kind: 'assumption' as const, title: clean(a.text), meeting: a.meeting ?? null,
+      kind: 'assumption' as const, title: clean(a.text), meeting: a.meeting ?? null, meetingId: a.meeting_id ?? undefined,
       detail: `未验证，证据等级 ${str(a.evidence_grade) || '未标'}`, meta: '',
       decisions: (a.decisions ?? []).map((d: string) => clip(d, 60)).slice(0, 3),
       lead: lead(clean(a.text) + (a.decisions ?? []).join(' ')),
@@ -184,6 +193,11 @@ export async function readDesk(db: Db, ws: string) {
   return {
     backlog: backlog.rows[0] as { open_questions: number; overdue_paths: number; key_assumptions: number },
     meeting, asks, daily, research, roster,
+    discussions: discussionRows.rows.map((d): DeskDiscussion => ({
+      id: d.id, topic: str(d.topic), origin: d.source_kind === 'meeting' ? '会议' : str(d.source_origin) || '材料',
+      meeting: d.meeting ?? null, meetingId: d.meeting_id ?? null, lead: d.lead_expert_id ?? null, state: str(d.state),
+      synthesis: d.synthesis ?? null, names: (d.names ?? []).filter(Boolean), date: day(d.created_at),
+    })),
     review: {
       paths: counterfactuals.rows.map((c): Counterfactual => ({
         rejectedPath: clean(c.rejected_path), check: clean(c.tracking_note).replace(/^检验\s*[:：]\s*/, ''), due: day(c.due), meeting: c.meeting ?? null,

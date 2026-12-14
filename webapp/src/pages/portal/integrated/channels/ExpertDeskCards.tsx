@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { debateLink } from './DirectoryFeeds';
+import { DiscussContext, targetOfItem, targetOfTopic, type DiscussTarget } from './discussTarget';
 
 // 专家频道卡片：印章头像、主理人、议题卡、深度研究卡、顾问卡。
 export type Lead = { id: string; reason: string } | null;
@@ -37,10 +38,17 @@ export function LeadLine({ lead, roster }: { lead: Lead; roster: RosterExpert[] 
 const lenses = { question: ['issue', '议题'], insight: ['issue', '议题'], ask: ['issue', '追问'], tension: ['split', '分歧'], assumption: ['assume', '假设'], risk: ['pre', '预演'] } as const;
 const sources = { question: '未决问题', tension: '张力', assumption: '关键前提', risk: '风险', insight: '对我行启示', ask: '问' } as const;
 
-function Acts({ topic, lead, roster }: { topic: string; lead: Lead; roster: RosterExpert[] }) {
+// 频道里有研讨抽屉时就地研讨；单独使用卡片时退回原发起研讨页
+function Ask({ target, label }: { target: DiscussTarget; label: string }) {
+  const open = useContext(DiscussContext);
+  return open ? <button type="button" onClick={() => open(target)}>{label}</button>
+    : <Link to={debateLink(target.topic, target.lead ? [target.lead] : [])}>{label}</Link>;
+}
+
+function Acts({ target, lead, roster }: { target: DiscussTarget; lead: Lead; roster: RosterExpert[] }) {
   return <div className="desk-acts">
     <LeadLine lead={lead} roster={roster} />
-    <Link to={debateLink(topic, lead ? [lead.id] : [])}>请专家补充</Link>
+    <Ask target={target} label="请专家补充" />
   </div>;
 }
 
@@ -59,7 +67,7 @@ export function TopicCard({ item, origin, roster }: { item: DeskItem; origin: st
       {item.answers.map((a, i) => <p key={i}><b>{a.name}{a.simulated ? '（模拟，非本人发言）' : ''}</b>：{a.text}</p>)}
       {item.meetingId && <Link to={'/meeting/' + item.meetingId}>回到会议继续问</Link>}
     </details> : null}
-    <Acts topic={item.title} lead={item.lead} roster={roster} />
+    <Acts target={targetOfItem(item)} lead={item.lead} roster={roster} />
   </article>;
 }
 
@@ -82,7 +90,7 @@ export function ResearchCard({ topic, roster }: { topic: ResearchTopic; roster: 
     {rows.length > 0 && <details><summary>分歧 · 误判代价 · 机制 · 完整行动</summary>
       {rows.map(([tone, label, body]) => <div className="lens" key={label}><span className={'tag t-' + tone}>{label}</span><div className="body">{body}</div></div>)}
     </details>}
-    <Acts topic={topic.title} lead={topic.lead} roster={roster} />
+    <Acts target={targetOfTopic(topic)} lead={topic.lead} roster={roster} />
   </article>;
 }
 
@@ -97,6 +105,6 @@ export function ExpertCard({ person, joined }: { person: RosterExpert; joined: n
       <div className="chips">{person.dims.map(d => <span className="chip" key={d}>{d}</span>)}</div></div>}
     {person.blind && <div className="row"><span className="k warn">盲点</span><div className="v">{person.blind}</div></div>}
     <div className="foot"><span>{joined ? '参与 ' + joined + ' 次研讨' : '尚未参与本区研讨'}</span>
-      <Link to={debateLink('', [person.id])}>请他参与</Link></div>
+      <Ask target={{ topic: '', source: null, lead: person.id, label: person.name + ' 主理' }} label="请他参与" /></div>
   </article>;
 }

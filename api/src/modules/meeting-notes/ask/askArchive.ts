@@ -29,12 +29,16 @@ export function respondentRef(r: AskRespondent): string | null {
 }
 
 export async function saveAsk(db: Db, row: {
-  workspaceId: string; meetingId: string; userId: string | null; question: string; focusTitle: string | null;
+  workspaceId: string; meetingId: string | null; userId: string | null; question: string; focusTitle: string | null;
   respondent: AskRespondent; name: string; simulated: boolean; answer: string;
+  /** 研讨里的一轮回答；单独追问不传 */
+  discussionId?: string; round?: number;
 }): Promise<void> {
+  const cols = ['workspace_id', 'meeting_id', 'user_id', 'question', 'focus_title', 'respondent_kind', 'respondent_ref', 'respondent_name', 'simulated', 'answer'];
+  const vals: unknown[] = [row.workspaceId, row.meetingId, row.userId, row.question, row.focusTitle, row.respondent.kind, respondentRef(row.respondent), row.name, row.simulated, row.answer];
+  if (row.discussionId) { cols.push('discussion_id', 'round'); vals.push(row.discussionId, row.round ?? 1); }
   await db.query(
-    `INSERT INTO mn_asks (workspace_id, meeting_id, user_id, question, focus_title, respondent_kind, respondent_ref, respondent_name, simulated, answer)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    [row.workspaceId, row.meetingId, row.userId, row.question, row.focusTitle, row.respondent.kind, respondentRef(row.respondent), row.name, row.simulated, row.answer],
+    `INSERT INTO mn_asks (${cols.join(', ')}) VALUES (${vals.map((_, i) => '$' + (i + 1)).join(', ')})`,
+    vals,
   );
 }
