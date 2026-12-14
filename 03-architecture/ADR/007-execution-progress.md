@@ -126,6 +126,13 @@
 - 没有任何 token / 金额上限，只有内容库的每日调用次数上限与会议分析并发。
 - 后续候选 C1–C6：C1/C2 纯补漏可直接做；C4（统一 `llm_calls` 表）/C5（预算拦截）需用户先定预算口径。
 
+### 2026-12-15 · 小笺写作收件箱模式试点（火山北京不连数据库）
+
+- 改动：9f650c82、37a580bb。本机 launchd `com.contentpipeline.moment-inbox-courier` 每 60 秒一次 ssh 交换（租约 20 分钟、在途上限 15）；14 上新服务 `content-pipeline-moment-inbox`（/root/worker/moment-inbox，并发 5，不含数据库驱动）。旧服务 `content-pipeline-moments` 未动、仍在跑。
+- 首轮（悉尼 12-15 00:51–00:58）：8 轮交换全部成功，耗时 4–8 秒；29 个结果，写成 20、格式不合格待重试 9、丢失 0；模型耗时中位 13 秒、最长 60 秒；另有 96 张卡按原规则标为不外发。积压已清空。
+- 统计：`~/Library/Application Support/content-pipeline/moment-inbox/stats.jsonl`（只有计数与耗时）。
+- 回退：`launchctl bootout gui/$UID/com.contentpipeline.moment-inbox-courier` + 14 上 `systemctl disable --now content-pipeline-moment-inbox`，在途卡片租约到期后由旧服务接手。
+
 ### 2026-12-15 · 会议分析默认改由本机跑（路由评估后第一轮调整）
 
 - 依据 12-14 18:09–22:30（悉尼）评估：本机会议分析 3/3、质检重跑 12/12，约 2 分钟一场；笔记本 4/6、质检重跑 0/6；14 修好后 1/1、质检重跑 2/6。远端失败与 Mac↔14 隧道丢包/卡死时段吻合。
