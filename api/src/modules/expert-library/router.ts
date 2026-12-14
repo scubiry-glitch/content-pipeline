@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { withWorkspaceTx } from '../../kernel/workspace/index.js';
 import { listWorkspaceDiscussions, reviewWorkspaceDiscussion, reviewScores } from './discussions.js';
+import { readDesk } from './desk.js';
 // Expert Library Router — Fastify 插件
 // 挂载: fastify.register(createRouter(engine), { prefix: '/api/v1/expert-library' })
 
@@ -859,6 +860,14 @@ export function createRouter(engine: ExpertEngine) {
       const limit = Number((request.query as { limit?: string })?.limit) || 20;
       const items = await withWorkspaceTx(ws, db => listWorkspaceDiscussions(db, ws, limit));
       return reply.send({ status: 'success', data: items });
+    });
+
+    /** GET /desk — 专家频道总览：会议议题、日报、深度研究、待回看与本区顾问（只读） */
+    fastify.get('/desk', async (request: FastifyRequest, reply: FastifyReply) => {
+      const ws = request.auth?.workspace?.id;
+      if (!ws) return reply.code(403).send({ status: 'error', error: '请选择工作区' });
+      const data = await withWorkspaceTx(ws, db => readDesk(db, ws));
+      return reply.send({ status: 'success', data });
     });
 
     /** PATCH /discussions/:id/review — 回看结论：5 成立、3 部分成立、1 不成立，并反馈给参与专家 */

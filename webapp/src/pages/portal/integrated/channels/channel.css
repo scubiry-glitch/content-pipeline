@@ -142,3 +142,55 @@
   .expert-tabs button { font-size: 15px; }
   .expert-card-head strong, .expert-review > strong { font-size: 16px; }
 }
+/* 专家频道总览：议题卡、深度研究、判断回看、名录 */
+.expert-desk { --t-issue: #315d76; --t-split: #a6432b; --t-assume: #2a665c; --t-pre: #7a4f8c; --desk-card: color-mix(in srgb, var(--desk-ink) 3%, transparent); }
+:root.dark .expert-desk { --t-issue: #94c2d8; --t-split: #f2a184; --t-assume: #84c7b6; --t-pre: #c9a6db; }
+.expert-desk .desk-src { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 24px 0 10px; }
+.expert-desk .desk-src h2 { font: 650 18px/1.5 var(--desk-song); letter-spacing: .06em; margin: 0; }
+.expert-desk .desk-src small { font-size: 12px; color: var(--desk-muted); }
+.expert-desk .desk-grid, .expert-desk .people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.expert-desk .desk-card, .expert-desk .person { background: var(--desk-card); border: 1px solid var(--desk-line); border-radius: 8px; padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; }
+.expert-desk .desk-meta { font-size: 12px; color: var(--desk-muted); }
+.expert-desk .desk-card h3 { font: 600 16px/1.55 var(--desk-song); margin: 4px 0 8px; text-wrap: pretty; }
+.expert-desk .lens { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 8px; margin-top: 6px; align-items: start; }
+.expert-desk .lens .body { font-size: 13.5px; line-height: 1.7; color: var(--desk-mid); min-width: 0; }
+.expert-desk .lens ul { margin: 4px 0 0; padding-left: 18px; }
+.expert-desk .tag { font-size: 12px; font-weight: 600; text-align: center; border: 1px solid currentColor; border-radius: 4px; }
+.expert-desk .t-issue { color: var(--t-issue); } .expert-desk .t-split { color: var(--t-split); }
+.expert-desk .t-assume { color: var(--t-assume); } .expert-desk .t-pre { color: var(--t-pre); }
+.expert-desk .desk-acts { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-top: auto; padding-top: 12px; }
+.expert-desk .desk-acts > a { font-size: 12.5px; color: var(--desk-accent); border: 1px solid var(--desk-line); border-radius: 5px; padding: 3px 10px; }
+.expert-desk .lead { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--desk-muted); min-width: 0; }
+.expert-desk .lead b { font-weight: 600; color: var(--desk-mid); }
+.expert-desk .lead i { font-style: normal; color: var(--desk-accent); }
+.expert-desk .lead small { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 11em; }
+.expert-desk .lead.none { font-style: italic; }
+.expert-desk .seal { --c: hsl(var(--h) 42% 36%); flex: none; display: inline-grid; place-items: center; border-radius: 50%; font-family: var(--desk-song); font-weight: 700; color: #fff8ec;
+  background: radial-gradient(circle at 32% 28%, hsl(var(--h) 45% 50%), var(--c) 70%); box-shadow: 0 0 0 2px var(--desk-bg), 0 0 0 3px color-mix(in srgb, var(--c) 70%, transparent); }
+.expert-desk .s-l { width: 52px; height: 52px; font-size: 22px; } .expert-desk .s-m { width: 42px; height: 42px; font-size: 18px; }
+.expert-desk .s-s { width: 24px; height: 24px; font-size: 11px; } .expert-desk .s-xs { width: 18px; height: 18px; font-size: 10px; box-shadow: 0 0 0 1px var(--desk-bg); }
+.expert-desk .tier { display: inline-block; font-size: 12px; font-weight: 600; color: var(--desk-accent); border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; margin-right: 6px; }
+.expert-desk .desk-lead { margin: 0; font-size: 13.5px; color: var(--desk-mid); }
+.expert-desk details { margin-top: 8px; } .expert-desk summary { cursor: pointer; font-size: 12.5px; color: var(--desk-accent); }
+.expert-desk .desk-gaps { margin: 0; padding-left: 20px; color: var(--desk-mid); font-size: 13.5px; }
+.expert-desk .desk-kpis { display: flex; gap: 28px; flex-wrap: wrap; margin: 16px 0 4px; font-size: 13px; color: var(--desk-muted); }
+.expert-desk .desk-kpis b { display: block; font: 26px Georgia, serif; color: var(--desk-accent); }
+.expert-desk .person { gap: 10px; } .expert-desk .person.slim { gap: 6px; }
+.expert-desk .who { display: flex; gap: 12px; align-items: center; } .expert-desk .who > div { flex: 1; min-width: 0; }
+.expert-desk .who h3 { font: 600 17px/1.3 var(--desk-song); margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; letter-spacing: .04em; }
+.expert-desk .person .title { font-size: 12.5px; color: var(--desk-muted); margin: 2px 0 5px; }
+.expert-desk .badge { display: inline-block; font-size: 11.5px; border: 1px solid var(--desk-line); border-radius: 999px; padding: 0 8px; color: var(--desk-mid); letter-spacing: 0; }
+.expert-desk .badge.gold { color: var(--desk-accent); border-color: var(--desk-accent); } .expert-desk .badge.sim { color: var(--desk-muted); border-style: dashed; }
+.expert-desk blockquote { margin: 0; padding: 7px 12px; border-left: 3px solid var(--desk-accent); font: 500 14px/1.6 var(--desk-song); background: color-mix(in srgb, var(--desk-accent) 7%, transparent); border-radius: 0 6px 6px 0; }
+.expert-desk blockquote::before { content: "「"; } .expert-desk blockquote::after { content: "」"; }
+.expert-desk .row { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.expert-desk .k { font-size: 12px; color: var(--desk-muted); padding-top: 2px; } .expert-desk .k.warn { color: var(--t-split); }
+.expert-desk .v { color: var(--desk-mid); }
+.expert-desk .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.expert-desk .chip { font-size: 12px; padding: 1px 8px; border-radius: 4px; background: color-mix(in srgb, var(--t-assume) 12%, transparent); color: var(--desk-mid); }
+.expert-desk .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--desk-line); font-size: 12.5px; color: var(--desk-muted); }
+.expert-desk .foot a { color: var(--desk-accent); border: 1px solid var(--desk-accent); border-radius: 5px; padding: 2px 10px; }
+.expert-desk .count { font: 600 22px Georgia, serif; color: var(--desk-accent); text-align: right; line-height: 1; }
+.expert-desk .count small { display: block; font-size: 12px; color: var(--desk-muted); }
+.expert-desk .occ { margin: 0; padding-left: 16px; font-size: 13px; color: var(--desk-mid); }
+@media (max-width: 760px) { .expert-desk .desk-grid, .expert-desk .people { grid-template-columns: 1fr; } }
