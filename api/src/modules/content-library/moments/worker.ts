@@ -1,4 +1,5 @@
 import { beijing, createDispatch, type Dispatch } from '../../../kernel/operations/dispatch.js';
+import { startMomentCardArtBackfill, type MomentArtTx } from './cardArt.js';
 import { artApproved, generateMomentArt, momentKinds } from './art.js';
 import { startRemoteInfographicWorker } from '../infographics/remoteWorker.js';
 import { enrichNext, enrichmentAuthorized } from '../sources/archive/publicDispatch.js';
@@ -84,6 +85,11 @@ export function startMomentWorker(options: WorkerOptions) {
     cloud &&
     env.CONTENT_INFOGRAPHIC_WORKER_ENABLED !== 'false'
       ? startRemoteInfographicWorker({ query, withWorkspaceTx: tx, workerId: beijing, env, dispatch, log })
+      : undefined;
+  // 一笺一画：本机有库、连不上 Bella，只负责排队和收图，出图交给能连 Bella 的节点。
+  const cardArt =
+    options.dispatch && !cloud && env.MOMENTS_CARD_ART_BACKFILL !== 'false'
+      ? startMomentCardArtBackfill({ query, tx: tx as unknown as MomentArtTx, log })
       : undefined;
   let running: Promise<void> | undefined;
   let waiting = false;
@@ -235,6 +241,7 @@ export function startMomentWorker(options: WorkerOptions) {
       if (warmup) clearTimeout(warmup);
       await running;
       await infographicWorker?.stop();
+      await cardArt?.stop();
       await own?.stop();
     },
     runNow: tick,

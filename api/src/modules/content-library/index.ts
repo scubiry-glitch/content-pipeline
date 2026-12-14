@@ -40,6 +40,14 @@ export { createRouter } from './router.js';
 export { momentRoutes } from './moments/router.js';
 export { momentKindLabels, type MomentKind } from './moments/types.js';
 export {
+  SONG_CARD_ART_STYLE,
+  composeMomentCardScene,
+  ensureMomentCardArt,
+  type MomentSceneInput,
+  type EnsureMomentCardArtOptions,
+  type MomentCardArtResult,
+} from './moments/cardArt.js';
+export {
   MOMENT_DAILY_PUSHED_EVENT,
   momentPushClock,
   isMomentPushWindow,

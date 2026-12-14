@@ -7,6 +7,8 @@ import {
   type EgressDbLike,
 } from '../../../kernel/egress/index.js';
 import { publish as publishOutboxEvent, type OutboxQueryClient } from '../../../kernel/events/index.js';
+import type { InfographicRenderer } from '../infographics/renderer.js';
+import { ensureMomentCardArt } from './cardArt.js';
 import { meetingJoin, revision, sourceAt, sourceType, visible } from './sources.js';
 import { momentKindLabels, type MomentKind } from './types.js';
 
@@ -46,6 +48,7 @@ export interface MomentDailyPushOptions {
   actorId?: string | null;
   appBaseUrl?: string | null;
   includeArt?: boolean;
+  artRenderer?: InfographicRenderer | null;
   manual?: boolean;
   preferredKind?: MomentKind;
   dryRun?: boolean;
@@ -333,7 +336,10 @@ async function sendInteractiveCardViaLarkCli(
 }
 
 type CandidateRow = MomentCardInput & {
+  sourceRevision: string;
   confidentiality: string;
+  cardArtMimeType: string | null;
+  cardArtImageData: Buffer | null;
   artMimeType: string | null;
   artImageData: Buffer | null;
 };
@@ -391,12 +397,15 @@ export async function pushDailyMomentToFeishu(
         LIMIT 1
      )
      SELECT c.id::text, c.kind, c.source_type AS "sourceType", c.source_id AS "sourceId",
+            c.source_revision AS "sourceRevision",
             a.title AS "sourceTitle", a.confidentiality,
             ${sourceAt} AS "sourceAt", c.title, c.quote, c.body, c.turn,
+            cart.mime_type AS "cardArtMimeType", cart.image_data AS "cardArtImageData",
             art.mime_type AS "artMimeType", art.image_data AS "artImageData"
        FROM cl_moments c
        JOIN assets a ON a.workspace_id = c.workspace_id AND a.id = c.source_id
        ${meetingJoin}
+       LEFT JOIN cl_moment_card_art cart ON cart.workspace_id = c.workspace_id AND cart.moment_id = c.id AND cart.source_revision = c.source_revision
        LEFT JOIN cl_moment_art art ON art.workspace_id = c.workspace_id AND art.kind = c.kind
       WHERE c.workspace_id = $1::uuid
         AND c.kind IS NOT NULL
@@ -422,6 +431,7 @@ export async function pushDailyMomentToFeishu(
       ORDER BY
         ($3::text IS NOT NULL AND c.kind = $3) DESC,
         (c.kind IS DISTINCT FROM (SELECT kind FROM last_pushed)) DESC,
+        (c.quote !~ '掌声欢迎|热烈掌声') DESC,
         (c.quote ~ '[。！？!?”」』）)]$' AND c.quote !~ '^[的了着过地得面⾯][的]?') DESC,
         (c.writing_state = 'written') DESC,
         (char_length(c.quote) BETWEEN 18 AND 78) DESC,
@@ -531,15 +541,41 @@ export async function pushDailyMomentToFeishu(
   try {
     if (appId && appSecret) {
       const token = await fetchTenantToken(doFetch, appId, appSecret);
-      if (opts.includeArt !== false && candidate.artImageData && candidate.artMimeType) {
-        const imageKey = await tryUploadArtImage(doFetch, token, candidate.artMimeType, candidate.artImageData);
-        if (imageKey) {
-          card = buildMomentFeishuCard(candidate, {
-            workspaceName: opts.workspaceName,
-            pushDay,
-            appBaseUrl,
-            imageKey,
-          });
+      if (opts.includeArt !== false) {
+        let artMime = candidate.cardArtMimeType;
+        let artBytes = candidate.cardArtImageData;
+        if (!artBytes && candidate.sourceRevision) {
+          const generated = await ensureMomentCardArt(db, {
+            workspaceId: opts.workspaceId,
+            momentId: candidate.id,
+            sourceRevision: candidate.sourceRevision,
+            kind: candidate.kind,
+            title: candidate.title,
+            quote: candidate.quote,
+            body: candidate.body,
+            actorId: opts.actorId ?? 'system:moment-daily-push',
+            // 单测若传入自定义 fetchFn 而未显式传 artRenderer，默认不发真实外网 Bella 请求，回退已有分类画
+            renderer: opts.artRenderer !== undefined ? opts.artRenderer : opts.fetchFn ? null : undefined,
+          }).catch(() => null);
+          if (generated) {
+            artMime = generated.mimeType;
+            artBytes = generated.imageData;
+          }
+        }
+        if (!artBytes && candidate.artImageData && candidate.artMimeType) {
+          artMime = candidate.artMimeType;
+          artBytes = candidate.artImageData;
+        }
+        if (artBytes && artMime) {
+          const imageKey = await tryUploadArtImage(doFetch, token, artMime, artBytes);
+          if (imageKey) {
+            card = buildMomentFeishuCard(candidate, {
+              workspaceName: opts.workspaceName,
+              pushDay,
+              appBaseUrl,
+              imageKey,
+            });
+          }
         }
       }
       messageId = await sendInteractiveCardViaApp(doFetch, token, chatId, pushId, card);

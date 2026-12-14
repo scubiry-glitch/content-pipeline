@@ -41,13 +41,15 @@ export async function displayedMomentQuotes(db: MomentDb, workspaceId: string): 
   );
   return rows.map((row) => row.quote);
 }
+
 const cardColumns = `c.id::text, c.kind, c.source_type AS "sourceType", c.source_id AS "sourceId",
        a.title AS "sourceTitle", ${sourceAt} AS "sourceAt", c.title, c.quote, c.body, c.turn,
-       c.created_at AS "createdAt", art.image_data IS NOT NULL AS "hasImage"`;
+       c.created_at AS "createdAt", COALESCE(cart.image_data, art.image_data) IS NOT NULL AS "hasImage"`;
 
 const currentCards = `FROM cl_moments c
   JOIN assets a ON a.workspace_id = c.workspace_id AND a.id = c.source_id
   ${meetingJoin}
+  LEFT JOIN cl_moment_card_art cart ON cart.workspace_id = c.workspace_id AND cart.moment_id = c.id AND cart.source_revision = c.source_revision
   LEFT JOIN cl_moment_art art ON art.workspace_id = c.workspace_id AND art.kind = c.kind
   WHERE c.workspace_id = $1 AND c.kind IS NOT NULL AND ${visible}
     AND c.source_type = ${sourceType} AND c.source_revision = ${revision}`;
@@ -103,8 +105,11 @@ export async function readMomentImage(db: MomentDb, workspaceId: string, id: str
   createdAt: Date | string;
 } | null> {
   const { rows: [art] } = await db.query(
-    `SELECT art.mime_type, art.image_data, art.created_at ${currentCards}
-       AND c.id = $2 AND art.image_data IS NOT NULL`,
+    `SELECT COALESCE(cart.mime_type, art.mime_type) AS mime_type,
+            COALESCE(cart.image_data, art.image_data) AS image_data,
+            COALESCE(cart.created_at, art.created_at) AS created_at
+       ${currentCards}
+       AND c.id = $2 AND COALESCE(cart.image_data, art.image_data) IS NOT NULL`,
     [workspaceId, id],
   );
   return art ? {

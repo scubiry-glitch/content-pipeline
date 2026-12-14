@@ -17,7 +17,7 @@ vi.mock('../../../src/modules/content-library/moments/repository.js', async () =
 }));
 
 const ws = '310db9ab-bcb9-4519-b132-76dcb3683861';
-const env = { MOMENTS_ENABLED: 'true', MOMENTS_WORKER_HOST: hostname(), WORKER_ID: 'laptop-worker',
+const env = { MOMENTS_ENABLED: 'true', MOMENTS_CARD_ART_BACKFILL: 'false', MOMENTS_WORKER_HOST: hostname(), WORKER_ID: 'laptop-worker',
   MOMENTS_ART_APPROVAL: momentArtDigest, MOMENTS_ART_CONFIRMED_BY: 'owner', BELLA_API_KEY: 'mock',
   BELLA_DISABLE_CLAUDE_SETTINGS: 'true', CONTENT_INFOGRAPHIC_MODEL:'wrong-model', GEMINI_API_KEY:'must-not-use' };
 const rows = (v: unknown) => ({rows: v ? [v] : []});

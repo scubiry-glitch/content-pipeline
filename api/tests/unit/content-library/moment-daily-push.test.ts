@@ -206,6 +206,73 @@ describe('每日八点半信笺飞书推送（知识库助手）', () => {
     expect(ok.messageId).toBe('om_text_only');
   });
 
+  it('未缓存单卡配画时按该笺内容实时调用 Bella 生成专属宋画并落库上传', async () => {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGMQMgmrmLUHAAYnAmsO3tV6AAAAAElFTkSuQmCC';
+    let savedPrompt = '';
+    const db = {
+      query: vi.fn(async (sql: string, params?: unknown[]) => {
+        if (sql.includes('FROM cl_moments c')) {
+          return {
+            rows: [
+              {
+                id: '55555555-5555-4555-8555-555555555555',
+                kind: 'echo',
+                sourceRevision: 'b'.repeat(64),
+                sourceType: 'document',
+                sourceId: 'doc-boundary',
+                sourceTitle: '智能体支付的责任边界',
+                confidentiality: 'public',
+                sourceAt: null,
+                title: '立住的边界',
+                quote: '机器可以执行，但不能成为责任终点。',
+                body: '拿它去量眼下的事，哪一步最该守住分寸？',
+                turn: null,
+                cardArtMimeType: null,
+                cardArtImageData: null,
+                artMimeType: null,
+                artImageData: null,
+              },
+            ],
+          };
+        }
+        if (sql.includes('FROM cl_moment_pushes')) return { rows: [] };
+        if (sql.includes('FROM cl_moment_card_art')) return { rows: [] };
+        if (sql.includes('INSERT INTO cl_moment_card_art')) {
+          savedPrompt = String(params?.[3] ?? '');
+          return { rows: [{ moment_id: '55555555-5555-4555-8555-555555555555' }] };
+        }
+        if (sql.includes('kernel_egress_audit')) return { rows: [{ id: 'audit-art' }] };
+        if (sql.includes('INSERT INTO cl_moment_pushes')) return { rows: [{ id: '66666666-6666-4666-8666-666666666666' }] };
+        return { rows: [{ id: 'ok' }], rowCount: 1 };
+      }),
+    };
+    const artRenderer = {
+      destination: 'https://bella-openapi.ke.com/v1/images/generations',
+      render: vi.fn(async () => ({ mimeType: 'image/png' as const, data: png })),
+    };
+    const fetchFn = vi.fn(async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes('/tenant_access_token')) return Response.json({ code: 0, tenant_access_token: 'tok' });
+      if (u.includes('/im/v1/images')) return Response.json({ code: 0, data: { image_key: 'img_bespoke_1' } });
+      return Response.json({ code: 0, data: { message_id: 'om_bespoke_1' } });
+    });
+
+    const res = await pushDailyMomentToFeishu(db, {
+      workspaceId: ws,
+      chatId,
+      appId: 'cli_kb_assistant',
+      appSecret: 'sec_mock',
+      artRenderer,
+      fetchFn: fetchFn as unknown as typeof fetch,
+      publishToOutbox: false,
+    });
+
+    expect(res.delivered).toBe(true);
+    expect(artRenderer.render).toHaveBeenCalledTimes(1);
+    expect(savedPrompt).toMatch(/印|界尺|齿轮/u);
+    expect(JSON.stringify(res.card)).toContain('img_bespoke_1');
+  });
+
   it('041-moment-pushes.sql 已纳入启动迁移并启用强制 RLS 与部分唯一索引', () => {
     const read = (p: string) => readFileSync(new URL('../../../src/' + p, import.meta.url), 'utf8');
     expect(read('db/ensureKnowledgeSchema.ts')).toContain('041-moment-pushes.sql');
