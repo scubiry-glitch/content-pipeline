@@ -204,3 +204,47 @@ describe('rules-7 真实文档误触回归', () => {
     expect(draftMoment([passage(s)])?.title ?? '').not.toMatch(/拍板|先落这一子|拿下|翻过去|停下|门槛/u);
   });
 });
+
+describe('rules-8：短笺按落点分写法、PDF 折行半句不入笺', () => {
+  it.each([
+    ['先别急着下诊断', '这种波动并非资产质量的实质性恶化，而是风险管控政策滞后释放的体现。'],
+    ['他们为什么而来', '客户不是为了领几块钱来办卡，而是因为这里有买不到的稀缺算力额度。'],
+    ['拉长了看', '旅居竞争最终不是房源数量，而是长期生活的确定性。'],
+    ['换一把尺子', '判断标准不是“哪张最炫”，而是“哪张最像一张真能卖的银行卡”。'],
+    ['要动的是底座', '技术重点不是再建一个权益页面，而是建立识别到归因的数据闭环。'],
+    ['先小后大', '先小范围验证产品与规则，再复制到更多分行、门店与高端美租场景。'],
+    ['先有数，再动手', '先补客群、报价、兑付和对照组数据，再谈规模。'],
+    ['先把问题问对', '先厘清授信类型，再决定该不该加压、往哪加。'],
+  ])('%s：%s', (title, text) => {
+    const d = draftMoment([passage(text)]);
+    expect(d?.title).toBe(title);
+    expect(d!.body.length).toBeLessThanOrEqual(68);
+  });
+
+  it('兜底写法按句子稳定分配，不是全部同一张', () => {
+    const titles = new Set(
+      ['平台能力不是房源撮合，而是四层能力的组合。', '这不是单一因素驱动，而是三者共振的结果。', '家庭树不是一个孤立的装饰页面，而是共同生活的记录。', '民生打法不是补贴换发卡，而是把权益嵌进会员体系。']
+        .map((s) => draftMoment([passage(s)])?.title),
+    );
+    expect(titles.size).toBeGreaterThan(1);
+    const s = '缺的不是场景，而是组织方式。';
+    expect(draftMoment([passage(s)])?.title).toBe(draftMoment([passage(s)])?.title);
+  });
+
+  it('上一行停在字上的长正文行，下一行的首个分句是折行半句', () => {
+    const lines = [
+      '在项目遴选阶段，分行认真准备投标材料与整体服务方案，全面展示综合',
+      '竞争优势，最终成功中标，成为本次活动的唯一承办平台。',
+    ];
+    expect(draftMoment(lines.map((t) => passage(t)))).toBeNull();
+    expect(draftMoment([passage(lines.join('\n'))])).toBeNull();
+  });
+
+  it('上一行是逗号、分隔线、列表元数据或会议轮次时照常入选', () => {
+    const quote = '只有适配的人才觉得它有用。';
+    for (const prev of ['但权益永远只适配一部分人，像机场贵宾厅一样，', '------------------------------', '- **抓取方式**: web_reader 全文提取全文提取全文提取']) {
+      expect(draftMoment([passage(prev), passage(quote)])?.quote, prev).toBe(quote);
+    }
+    expect(draftMoment([passage('我们这个事情其实讨论了很久一直没有定下来的那个', 3), passage(quote, 4)])?.quote).toBe(quote);
+  });
+});

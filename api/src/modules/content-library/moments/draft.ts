@@ -25,6 +25,71 @@ const milestone =
 // 年报、政府工作报告的套话：句式再像论断也不入笺。
 const officialese =
   /牢牢|筑牢|守牢|守住.{0,8}底线|确保.{2,14}(?:可控|落实|到位|安全)|零容忍|高质量发展|深入贯彻|全面贯彻|稳中求进|坚决打好|扎实推进|奋力|全力以赴|保驾护航|习近平|党中央|党委|新时代|主题教育/u;
+// 「不是…而是」「先…再…」是最常见的两类句子；同一张短笺重复几十次就成了模板。按句子落点分写法，
+// 只看原句里的词，不替原句补事实。
+type Variant = { when?: RegExp; title: string; body: string };
+const pickVariant = (norm: string, variants: Variant[]) => {
+  const hit = variants.find((v) => v.when?.test(norm));
+  if (hit) return { title: hit.title, body: hit.body };
+  const rest = variants.filter((v) => !v.when);
+  let h = 0;
+  for (const ch of norm) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
+  const v = rest[h % rest.length];
+  return { title: v.title, body: v.body };
+};
+const contrastVariants: Variant[] = [
+  {
+    when: /(?:并非|不是).{0,20}(?:波动|缩量|下降|恶化|失血|偏离|问题|困境|断点|阻碍|不能用)|(?:波动|缩量|下降|恶化|失血|偏离|阻碍|困境).{0,12}(?:并非|不是|不在于)/u,
+    title: '先别急着下诊断',
+    body: '看得见的症状和真正的成因，被这句话拆开了。眼下的数字，我们读成了哪一种？',
+  },
+  {
+    when: /客户|用户|消费者|客群/u,
+    title: '他们为什么而来',
+    body: '这句话把视线挪到了对方那一侧。站在他们的位置看，真正留住人的是哪样东西？',
+  },
+  {
+    when: /未来|最终|长期|下半场|终极|方向/u,
+    title: '拉长了看',
+    body: '把时间拉长，眼前的热闹就退到了一边。三年后回看，今天哪一步还算数？',
+  },
+  {
+    when: /闭环|机制|体系|组织|治理|中台|约束|底座|结构|判据|流程|纽带|入口/u,
+    title: '要动的是底座',
+    body: '前半句是看得见的一件事，后半句是撑着它的那一层。手头的方案，动的是哪一层？',
+  },
+  {
+    when: /重点|关键|变量|标准|判断|衡量|核心/u,
+    title: '换一把尺子',
+    body: '尺子一换，排序跟着就变了。用后半句这把尺子量，手头哪件事会掉到后面？',
+  },
+  { title: '一念之辨', body: '前一半是容易滑过去的惯性，后一半才是真正的落点。对照眼下，我们停在哪一边？' },
+  { title: '错开的那一步', body: '最顺手的那件事，未必是最该做的那件。这句话把两者分开了，我们在做哪一件？' },
+];
+const orderVariants: Variant[] = [
+  {
+    when: /宁可|与其/u,
+    title: '舍得的那一半',
+    body: '为了保住一样东西，宁愿放下另一样。眼下我们愿意放下的，是哪一样？',
+  },
+  {
+    when: /先.{0,6}(?:验证|试点|小范围|对照|跑通|试)/u,
+    title: '先小后大',
+    body: '先在小处验证，再往大处铺开。眼下有没有哪一步，还没验证就想先铺开了？',
+  },
+  {
+    when: /数据|基线|标签户数|数$|先有数/u,
+    title: '先有数，再动手',
+    body: '先拿到数，判断才有底。下一个决定，手里有它需要的那组数吗？',
+  },
+  {
+    when: /先.{0,4}(?:定义|厘清|明确|问|选|定|理清|想清)/u,
+    title: '先把问题问对',
+    body: '动手之前，先把问题问对。这件事里，还有哪个前提没说清楚？',
+  },
+  { title: '取舍的次序', body: '先后之间藏着真正的轻重。如果只能先保住前半步，眼下最该放下哪一件？' },
+  { title: '一步一步来', body: '顺序本身就是判断。把这两步对调一下，会先坏掉哪一环？' },
+];
 const bureaucratic = /先(?:核清|通读|梳理|收集|汇总|报送).{2,24}再(?:选择|按本|开展|推进|上报)/u;
 
 // 先选高辨识度细节、边界论断与时间对账信号；同类候选优先选干净完整、适合独立阅读的一句。
@@ -233,22 +298,14 @@ const readings: Reading[] = [
               title: '换一道锚点',
               body: '旧的习惯说法被轻轻划掉，新的锚点落在了后半句。若按后半句重排优先级，第一步先改什么？',
             }
-          : {
-              kind: 'echo',
-              title: '一念之辨',
-              body: '前一半是容易滑过去的惯性，后一半才是真正的落点。对照眼下，我们停在哪一边？',
-            },
+          : { kind: 'echo', ...pickVariant(norm, contrastVariants) },
   },
   {
     match: /与其(?=.{1,36}不如)|宁可(?=.{1,36}也)|从来在落地[，,]规划只是开头|先(?=.{2,32}[，,]再)/u,
     maxHit: 24,
     guard: (norm) => /[。！？…”」』）)]$/u.test(norm),
     bonus: (norm) => (bureaucratic.test(norm) ? -2 : 0),
-    note: () => ({
-      kind: 'echo',
-      title: '取舍的次序',
-      body: '先后之间藏着真正的轻重。如果只能先保住前半步，眼下最该放下哪一件？',
-    }),
+    note: (_hit, norm) => ({ kind: 'echo', ...pickVariant(norm, orderVariants) }),
   },
   {
     match:
@@ -359,8 +416,18 @@ const normalizeLine = (s: string) =>
 export function draftMoment(passages: MomentSource['passages']): MomentDraft | null {
   let best: MomentDraft | null = null;
   let score = 0;
+  // PDF 硬折行：上一行是没写完的长句时，这一行的第一个分句只是它的后半截（「竞争优势，最终成功中标…」）。
+  let prevOpen = false;
   for (const { text, turn } of passages) {
-    for (const rawLine of text.split(/(?<=[。！？!?])|[\r\n]/u)) {
+    for (const physical of text.split(/\r?\n/u)) {
+    const trimmed = physical.trim();
+    const continues = turn === null && prevOpen && !/^(?:[>\-*•●▪]|\d{1,2}[.、）)]|[（(]\d|[一二三四五六七八九十]{1,3}、)/u.test(trimmed);
+    // 只认停在字或数字上的长正文行；以逗号收尾的下一行是完整分句，分隔线、列表元数据、来源栏不是正文。
+    prevOpen =
+      trimmed.length >= 20 && /[\p{L}\p{N}]$/u.test(trimmed) && /\p{Unified_Ideograph}/u.test(trimmed) &&
+      !/^(?:[-*>]\s|\d{1,2}[.、]\s)|\*\*|[|｜]/u.test(trimmed);
+    for (const [segment, rawLine] of physical.split(/(?<=[。！？!?])/u).entries()) {
+      if (continues && segment === 0) continue;
       const clean = extractCleanQuoteSlice(rawLine);
       if (!clean || clean.length < 9 || clean.length > 108) continue;
       const labeled = normalizeLine(clean);
@@ -386,6 +453,7 @@ export function draftMoment(passages: MomentSource['passages']): MomentDraft | n
         score = value;
       }
       }
+    }
     }
   }
   return best;
