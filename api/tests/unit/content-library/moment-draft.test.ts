@@ -79,4 +79,19 @@ describe('时刻只摘录当前来源的完整句子', () => {
     expect(d4?.kind).toBe('highlight');
     expect(milestone.includes(d4!.quote)).toBe(true);
   });
+
+  it('公开文档里的计划、季度名、Markdown 碎片和编号前缀不入选', () => {
+    const plans = [
+      '银联留学生卡产品拟于2026年上半年正式上线，同时产品及服务体系将于全年持续。',
+      '2026年底正式上线，目前处于服务商入驻准备阶段（量子教育拟以服务商身份入驻，平台用户购课享9折）。',
+      '央行货币政策委员会召开2021 年第二季度例会：中国人民银行货币政策委员会2021 年第二季度（总第',
+      '所以**先用核心文档把"能力骨架"立起来（自上而下），再把老线归并进去（自下而上）**，两头对齐。',
+    ];
+    for (const s of plans) expect(draftMoment([passage(s)]), s).toBeNull();
+
+    const numbered = '01产品做精做细：深耕优质客群产品是连接用户的第一触点，差异化的产品能力决定了精度。';
+    const d = draftMoment([passage(numbered)]);
+    expect(d?.quote.startsWith('深耕优质客群')).toBe(true);
+    expect(numbered.includes(d!.quote)).toBe(true);
+  });
 });

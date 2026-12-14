@@ -12,7 +12,8 @@ type Reading = {
 
 const glimmerNoise =
   /阳光(?:融资|信贷|贷款|食堂|政务|采购|保险|理财|招采)|等距视角|低多边形|3D|生图|提示词|渲染|像素|亿元|万元|利率报到|股票代码/iu;
-const highlightNegative = /没有|未能|并未|尚未|仍未|待明确|待定|待确认|如果|希望|计划|预计|争取|能否|是否|[?？]/u;
+const highlightNegative =
+  /没有|未能|并未|尚未|仍未|待明确|待定|待确认|拟|将于|初步规划|目前处于|准备阶段|如果|希望|计划|预计|争取|能否|是否|[?？]/u;
 const bureaucratic = /先(?:核清|通读|梳理|收集|汇总|报送).{2,24}再(?:选择|按本|开展|推进|上报)/u;
 
 // 先选高辨识度细节、边界论断与时间对账信号；同类候选优先选干净完整、适合独立阅读的一句。
@@ -29,7 +30,7 @@ const readings: Reading[] = [
   {
     match: /第二(?=.{1,28}第二)/u,
     maxHit: 12,
-    guard: (norm) => !/第三个|第四个|不也是/u.test(norm),
+    guard: (norm) => !/第三个|第四个|不也是|第[一二三四五六七八九十]+季度/u.test(norm),
     note: () => ({
       kind: 'echo',
       title: '两个「第二」',
@@ -162,7 +163,7 @@ const readings: Reading[] = [
 ];
 
 const hardReject =
-  /https?:|www\.|@|<[^>]+>|!\[[^\]]*\]\(|[/\\](?:root|Users|var|tmp)[/\\]|99wiki[/\\]|INDEX\s*#\d|[|{}]|说话人\s*\d|\[\d{1,2}:\d{2}(?::\d{2})?\]|\(\d{1,2}:\d{2}(?::\d{2})?\)|→|⇒|^\p{L}[\p{L}\p{N}·]{0,15}(?:\([^)\n]{0,24}\)){1,3}\s*[:：]|这个这个|(?:这个|那个){2,}|对对对|呃.{0,8}呃|题外话|玩一圈|归档于|接手后应|详见附件|请查收|以下简称|股票代码|\u0000/iu;
+  /https?:|www\.|@|<[^>]+>|!\[[^\]]*\]\(|[/\\](?:root|Users|var|tmp)[/\\]|99wiki[/\\]|INDEX\s*#\d|[|{}]|说话人\s*\d|\[\d{1,2}:\d{2}(?::\d{2})?\]|\(\d{1,2}:\d{2}(?::\d{2})?\)|→|⇒|^\p{L}[\p{L}\p{N}·]{0,15}(?:\([^)\n]{0,24}\)){1,3}\s*[:：]|这个这个|(?:这个|那个){2,}|对对对|呃.{0,8}呃|题外话|玩一圈|归档于|接手后应|详见附件|请查收|以下简称|股票代码|\*\*|\\n|\u0000/iu;
 const truncatedTail = /[；;]\s*(?:同时|另外|此外|并且|而且|其中|后续|已请|详见)[^。！？!?]*$/u;
 const chatterCount = (norm: string) => (norm.match(/然后|就是|其实|的话|嘛|呢|那么|那个|对吧/gu)?.length ?? 0);
 
@@ -176,7 +177,7 @@ function extractCleanQuoteSlice(rawLine: string): string | null {
   if (end - start < 9) return null;
 
   const prefixNorm = rawLine.slice(start, Math.min(end, start + 28)).normalize('NFKC');
-  const bulletMatch = /^(?:[>\-*•●▪]+\s*|\d{1,2}[.、）)]\s*|[（(]\d{1,2}[)）]\s*)+/u.exec(prefixNorm);
+  const bulletMatch = /^(?:[>\-*•●▪]+\s*|\d{1,2}[.、）)]\s*|[（(]\d{1,2}[)）]\s*|\d{1,2}[\p{Unified_Ideograph}]{0,10}[:：]\s*)+/u.exec(prefixNorm);
   if (bulletMatch && bulletMatch[0].length < end - start) {
     start += bulletMatch[0].length;
   }
@@ -216,9 +217,8 @@ export function draftMoment(passages: MomentSource['passages']): MomentDraft | n
         if (guard && !guard(norm)) continue;
         const lengthBonus = norm.length >= 16 && norm.length <= 68 ? 0.6 : 0;
         const completeBonus = /[。！？!?”」』）)]$/u.test(norm) ? 0.3 : 0;
-        const markdownPenalty = norm.includes('**') ? -0.5 : 0;
         const extra = bonus ? bonus(norm) : 0;
-        const value = readings.length - i + lengthBonus + completeBonus + markdownPenalty + extra;
+        const value = readings.length - i + lengthBonus + completeBonus + extra;
         if (value <= score) continue;
         const draft = note(hit[0], norm);
         if (draft.kind === 'highlight' && highlightNegative.test(norm)) continue;
