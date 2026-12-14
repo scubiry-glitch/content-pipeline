@@ -10,6 +10,10 @@
 # 缺网关 / 缺 token / 缺本机 CLI / 目标模型不符 → 失败退出，绝不回退到其他模型或网关。
 # =============================================================================
 set -u
+# systemd 服务没配 User= 时不设 HOME（2026-12-14 cloud-worker-14 因此每次 exit 1）：按当前用户兜底
+HOME="${HOME:-$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)}"
+HOME="${HOME:-$(eval echo ~)}"
+export HOME
 SETTINGS_FILE="$HOME/.claude/settings.json"
 # REAL_CLAUDE 可用 CLAUDE_CLI_REAL_BIN 覆盖（仅离线测试用；默认本机真实 claude CLI）
 REAL_CLAUDE="${CLAUDE_CLI_REAL_BIN:-$HOME/.nvm/versions/node/v22.22.2/bin/claude}"
