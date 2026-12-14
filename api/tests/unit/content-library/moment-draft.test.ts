@@ -91,8 +91,12 @@ describe('时刻只摘录当前来源的完整句子', () => {
 
     const numbered = '01产品做精做细：深耕优质客群产品是连接用户的第一触点，差异化的产品能力决定了精度。';
     const d = draftMoment([passage(numbered)]);
-    expect(d?.quote.startsWith('深耕优质客群')).toBe(true);
-    expect(numbered.includes(d!.quote)).toBe(true);
+    // 分析文里的「决定了」是因果论述，不是已经走出的一步；编号前缀剥离后仍可被其他规则选中。
+    expect(d === null || (d.kind !== 'highlight' && numbered.includes(d.quote))).toBe(true);
+    for (const transcript of [
+      '标准时间确定好标准确定了之后，因为这几个大标准确定了之后往下走，就是客户这边就可以按照这个标准储备。',
+      '信用卡经营的重点环节是资产经营，而资产经营的好坏直接决定了业务规模和业务收益。',
+    ]) expect(draftMoment([passage(transcript)]), transcript).toBeNull();
 
     expect(draftMoment([passage('让，决定了可⽐性。')])).toBeNull();
     expect(draftMoment([passage('五 下⼀阶段：从「购买曝光」迁移到「购买确定性」')])).toBeNull();

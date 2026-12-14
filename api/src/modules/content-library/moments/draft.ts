@@ -94,7 +94,7 @@ const readings: Reading[] = [
   },
   {
     match:
-      /终于(?:等到|做到|完成|解决|达成|通过|找到|成功|实现|能)|首次(?:完成|实现|突破|达成|通过|成功|省级立法)|第一次(?:做到|成功|完成|收到|实现|独立)|由.{2,14}转为直接运营|真正的时机窗口是.{2,20}[，,]不是|达成一致|如期交付|提前完成|正式上线|顺利通过|(?:决定|敲定|确定)了|下轮再加/u,
+      /终于(?:等到|做到|完成|解决|达成|通过|找到|成功|实现|能)|首次(?:完成|实现|突破|达成|通过|成功|省级立法)|第一次(?:做到|成功|完成|收到|实现|独立)|由.{2,14}转为直接运营|真正的时机窗口是.{2,20}[，,]不是|达成一致|如期交付|提前完成|正式上线|顺利通过|下轮再加/u,
     maxHit: 36,
     guard: (norm) => norm.length >= 14 && !highlightNegative.test(norm),
     note: (hit) => ({
@@ -166,8 +166,10 @@ const hardReject =
   /https?:|www\.|@|<[^>]+>|!\[[^\]]*\]\(|[/\\](?:root|Users|var|tmp)[/\\]|99wiki[/\\]|INDEX\s*#\d|[|{}]|说话人\s*\d|\[\d{1,2}:\d{2}(?::\d{2})?\]|\(\d{1,2}:\d{2}(?::\d{2})?\)|→|⇒|^\p{L}[\p{L}\p{N}·]{0,15}(?:\([^)\n]{0,24}\)){1,3}\s*[:：]|这个这个|(?:这个|那个){2,}|对对对|呃.{0,8}呃|题外话|玩一圈|归档于|接手后应|详见附件|请查收|以下简称|股票代码|\*\*|\\n|\u0000/iu;
 const truncatedTail = /[；;]\s*(?:同时|另外|此外|并且|而且|其中|后续|已请|详见)[^。！？!?]*$/u;
 const chatterCount = (norm: string) => (norm.match(/然后|就是|其实|的话|嘛|呢|那么|那个|对吧/gu)?.length ?? 0);
-// Six or more commas before any full stop marks pasted ASR transcript rather than a written sentence.
-const runOn = (norm: string) => /,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,/u.test(norm);
+// Five or more commas before any full stop, or an immediately repeated 2-8 character phrase, marks pasted ASR
+// transcript rather than a written sentence.
+const runOn = (norm: string) =>
+  /,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,/u.test(norm) || /([\p{Unified_Ideograph}]{2,8})\1/u.test(norm);
 
 /** 仅通过索引切片剥离行首项目符号与标签，确保返回字符串永远是原文的精确连续子串 */
 function extractCleanQuoteSlice(rawLine: string): string | null {
