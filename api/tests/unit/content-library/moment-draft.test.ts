@@ -275,3 +275,18 @@ describe('rules-10：报告体句式与待办清单', () => {
     expect(one('他是新来的，不是老员工。')).toBeNull();
   });
 });
+
+describe('rules-10 首轮线上误收', () => {
+  it.each([
+    '本文件是给独立内容评审的审核线索，不是正文小标题的复述。',
+    '他反过来就是说我们一定要对新过来房子有去化的一个信心，不是说对赌就是我们大概率还是有。',
+    '咱不是按固定比例付费（比例口径已脱敏），是按商机实际消耗付费？',
+    '若 10 年期国债月均回到 2026 年 2 月的 1.8116% 以上，被推翻的是本章前提「资金成本已到低位」，不是本文结论。',
+  ])('不入笺 %s', text => {
+    expect(draftMoment([{ text, turn: 0 }])).toBeNull();
+  });
+  it('正常论断照收', () => {
+    expect(draftMoment([{ text: '以客户为中心不是口号，是产品的指北针。', turn: 0 }])).toMatchObject({ kind: 'echo' });
+    expect(draftMoment([{ text: '没有责任人的风险清单只是提醒，不是治理工具。', turn: 0 }])).toMatchObject({ kind: 'echo' });
+  });
+});
