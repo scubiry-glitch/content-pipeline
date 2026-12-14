@@ -225,10 +225,14 @@ export function startMomentWorker(options: WorkerOptions) {
   const timer = setInterval(() => void tick(), minutes * 60_000);
   if (!options.keepAlive) timer.unref();
   void tick();
+  // 重启后旧实例的心跳在 90 秒内仍有效，新实例这段时间领不到任务；补跑一轮，免得等满整个间隔。
+  const warmup = dispatch && minutes > 2 ? setTimeout(() => void tick(), 100_000) : undefined;
+  if (warmup && !options.keepAlive) warmup.unref();
   return {
     async stop() {
       active = false;
       clearInterval(timer);
+      if (warmup) clearTimeout(warmup);
       await running;
       await infographicWorker?.stop();
       await own?.stop();

@@ -135,6 +135,23 @@ describe('时刻任务',()=>{
     expect(db.query).not.toHaveBeenCalled();
     expect(transport).not.toHaveBeenCalled();
   });
+  it('有调度器时重启约 100 秒后补跑一轮，避开旧实例仍有效的 90 秒心跳', async () => {
+    vi.useFakeTimers();
+    const { tx } = fixture();
+    const query = vi.fn(async (sql: string) => sql.includes('FROM workspaces') ? { rows: [{ id: ws }] } : rows({ ready: true }));
+    const dispatch = { enable: vi.fn(), available: vi.fn(async () => true), run: vi.fn(async () => false) };
+    const job = startMomentWorker({ query, withWorkspaceTx: tx, env: { ...env, WORKER_ID: 'local-mac' }, log: vi.fn(), dispatch: dispatch as never });
+    await vi.advanceTimersByTimeAsync(5);
+    const scans = () => query.mock.calls.filter(([sql]) => sql.includes('FROM workspaces')).length;
+    expect(scans()).toBe(1);
+    await vi.advanceTimersByTimeAsync(99_000);
+    expect(scans()).toBe(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(scans()).toBe(2);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(scans()).toBe(2);
+    await job.stop();
+  });
   it.each(['laptop-worker', 'volcano-beijing'])('%s 每轮重新枚举工作区，单区失败不影响其余与新建工作区', async workerId => {
     vi.useFakeTimers();
     const { db, transport } = fixture();
