@@ -1,16 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { evaluateEgressGate } from '../../../kernel/egress/index.js';
 import type { MomentWriter } from './claude.js';
 import { momentWritingPrompts, parseMomentWriting, sanitizeMomentQuote } from './prompts.js';
 import { meetingJoin, revision, sourceType, visible } from './sources.js';
 import type { MomentKind } from './types.js';
 import type { MomentTransaction } from './worker.js';
+import { momentWritingDigest, momentWritingModel as model, writingTargetApproved, type WriterTarget } from './writingPolicy.js';
 
-const model = 'glm-5.3-flash';
-const destinations = ['https://bella-openapi.ke.com/v1/messages', 'https://bella-openapi.ke.com/api/anthropic/v1/messages'];
-const policy = 'public-excerpt-v1';
-export const momentWritingDigest = createHash('sha256')
-  .update(JSON.stringify({ policy, model, destinations, prompts: momentWritingPrompts })).digest('hex');
+export { momentWritingDigest } from './writingPolicy.js';
 
 const publicCard = `c.workspace_id=$1 AND a.workspace_id=c.workspace_id AND a.id=c.source_id
   AND a.confidentiality='public' AND c.kind IS NOT NULL AND ${visible}
@@ -22,21 +19,25 @@ type Candidate = {
 };
 
 export function writingApproved(env: NodeJS.ProcessEnv, writer: MomentWriter | null): writer is MomentWriter {
-  return !!writer && writer.model === model && destinations.includes(writer.destination)
-    && env.MOMENTS_WRITING_APPROVAL === momentWritingDigest && !!env.MOMENTS_WRITING_CONFIRMED_BY?.trim();
+  return writingTargetApproved(env, writer);
 }
+
+export type WritingJob = { id: string; kind: MomentKind; instructions: string; quote: string; lease: string; attempt: number };
+export type { WriterTarget } from './writingPolicy.js';
 
 // Only return a verified public excerpt to this worker, never a transcript, title, or speaker list.
 // The prompt approval is distinct from the fixed art catalog. Failed requests leave the local card intact.
-export async function writeNextMoment(
+// leaseMinutes 只给收件箱模式用：结果要等搬运回来，租约需覆盖一轮往返。
+export async function claimWritingJob(
   tx: MomentTransaction,
   ws: string,
-  writer: MomentWriter,
+  writer: WriterTarget,
   env: NodeJS.ProcessEnv,
-  opts?: { fastRetrySeconds?: number; onError?: (err: unknown) => void },
-) {
-  if (!writingApproved(env, writer)) return 'disabled';
+  opts?: { leaseMinutes?: number },
+): Promise<WritingJob | 'idle' | 'local' | 'disabled'> {
+  if (!writingTargetApproved(env, writer)) return 'disabled';
   const actor = env.MOMENTS_WRITING_CONFIRMED_BY!.trim();
+  const leaseMinutes = opts?.leaseMinutes ?? 15;
   const job = await tx(ws, async db => {
     const { rows } = await db.query(
       `SELECT c.id, c.kind, c.source_revision, c.quote, a.confidentiality,
@@ -66,27 +67,29 @@ export async function writeNextMoment(
     await db.query(
       `UPDATE cl_moments SET writing_revision=source_revision, writing_catalog=$2,
          writing_state=$4, writing_attempts=$5, writing_lease=$6,
-         writing_due_at=CASE WHEN $4='leased' THEN now() + interval '15 minutes' * power(2, $5::smallint - 1) END
+         writing_due_at=CASE WHEN $4='leased' THEN now() + ($7::int * interval '1 minute') * power(2, $5::smallint - 1) END
        WHERE workspace_id=$1 AND id=$3`,
-      [ws, momentWritingDigest, card.id, ready ? 'leased' : 'local', attempt, ready ? lease : null],
+      [ws, momentWritingDigest, card.id, ready ? 'leased' : 'local', attempt, ready ? lease : null, leaseMinutes],
     );
-    return { id: card.id, instructions, quote, lease, attempt };
+    return { id: card.id, kind: card.kind, instructions: instructions ?? '', quote: quote ?? '', lease, attempt };
   });
   if (!job) return 'idle';
   if (!job.quote || !job.instructions) return 'local';
+  return job;
+}
 
-  let parsed;
-  let writeErrored = false;
-  try {
-    parsed = parseMomentWriting(await writer.write(job.instructions, job.quote));
-  } catch (err) {
-    parsed = null;
-    writeErrored = true;
-    opts?.onError?.(err);
-  }
+/** raw=null 表示模型调用失败（errored=true）或无输出。返回值与 writeNextMoment 一致。 */
+export async function settleWritingJob(
+  tx: MomentTransaction,
+  ws: string,
+  job: Pick<WritingJob, 'id' | 'quote' | 'lease' | 'attempt'>,
+  raw: string | null,
+  opts?: { errored?: boolean; fastRetrySeconds?: number },
+): Promise<'written' | 'stale' | 'retry' | 'local'> {
+  const parsed = raw === null ? null : parseMomentWriting(raw);
   if (!parsed || parsed.title.includes(job.quote) || parsed.body.includes(job.quote)) {
     if (job.attempt !== 3) {
-      if (writeErrored && opts?.fastRetrySeconds) {
+      if (opts?.errored && opts.fastRetrySeconds) {
         await tx(ws, db => db.query(
           `UPDATE cl_moments SET writing_due_at = now() + ($4::int * interval '1 second')
            WHERE workspace_id=$1 AND id=$2 AND writing_lease=$3 AND writing_state='leased'`,
@@ -112,4 +115,25 @@ export async function writeNextMoment(
     [ws, job.id, job.lease, title, body],
   ));
   return saved.rows.length ? 'written' : 'stale';
+}
+
+export async function writeNextMoment(
+  tx: MomentTransaction,
+  ws: string,
+  writer: MomentWriter,
+  env: NodeJS.ProcessEnv,
+  opts?: { fastRetrySeconds?: number; onError?: (err: unknown) => void },
+) {
+  if (!writingApproved(env, writer)) return 'disabled';
+  const job = await claimWritingJob(tx, ws, writer, env);
+  if (typeof job === 'string') return job;
+  let raw: string | null = null;
+  let errored = false;
+  try {
+    raw = await writer.write(job.instructions, job.quote);
+  } catch (err) {
+    errored = true;
+    opts?.onError?.(err);
+  }
+  return settleWritingJob(tx, ws, job, raw, { errored, fastRetrySeconds: opts?.fastRetrySeconds });
 }
