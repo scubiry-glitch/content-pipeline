@@ -1,0 +1,6 @@
+{
+  "name": "quality-review-runner",
+  "private": true,
+  "type": "module",
+  "description": "laptop-private review ticket runner for mn_archive_quality batch 20261208-laptop"
+}
