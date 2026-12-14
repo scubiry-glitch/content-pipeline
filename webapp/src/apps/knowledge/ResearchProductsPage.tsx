@@ -191,7 +191,7 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
       </p>
       {r.citationSummary && <p><strong>{r.citationSummary}</strong></p>}
       {r.error && <p role="alert">{r.error}</p>}
-      {r.state === 'failed' && <button onClick={() => action(() => post('retry'))}>重试本期</button>}
+      {r.state === 'failed' && <button onClick={() => action(() => post('retry'))}>{r.result.renderPending ? '沿用已保存的评审，重试排版' : '重试本期'}</button>}
       {r.result.topics?.map((t: any) => (
         <section key={t.key}>
           <h3>

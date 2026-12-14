@@ -131,6 +131,54 @@ export interface WorkerDeps {
   topicPipeline?: typeof runTopicPipeline;
   render?: (r: Run, result: Record<string, any>, annex?: boolean) => Promise<Artifact[]>;
 }
+async function prepareReport(ws: string, run: Run, deps: WorkerDeps) {
+  // A reclaimed lease or manual retry can reuse a fully reviewed issue, even with no citations.
+  if (run.kind !== 'study' && run.result.renderPending) {
+    return { frozen: run, result: run.result.renderPending as Run['result'] };
+  }
+  const alreadyFrozen =
+    run.input.evidence?.length &&
+    (run.kind !== 'study' || run.step !== 'draft' || run.result.studyEvidenceFrozen);
+  const gaps = alreadyFrozen ? [] : await (deps.collect ?? collect)(ws, run, deps.tx);
+  // 独立只读事务，旧库缺少会议视图时仍能生成外部观察。
+  const concerns = !alreadyFrozen && run.kind === 'topics' && run.input.config.internalDiscovery !== false
+    ? await deps.tx(ws, db => loadConcerns(db, ws, run.input.cutoff)).catch(() => {
+        gaps.push('工作区内部议题读取未完成');
+        return [];
+      })
+    : undefined;
+  const frozen = await deps.tx(ws, (db) => freeze(db, run, gaps, concerns));
+  // 选题走流水线：立候选 → 逐题补搜落库 → 逐题独立评审（对齐 vm46），daily/study 仍走一次性 compose。
+  const base: Record<string, any> =
+    frozen.kind === 'topics'
+      ? await (deps.topicPipeline ?? runTopicPipeline)(frozen, {
+          model: deps.model ?? generate,
+          ws,
+          tx: deps.tx,
+          gather: (query: string) =>
+            searchChannel(deps.tx, ws, query, () =>
+              verifiedResearchSearch(getWebSearchService(), query),
+            ),
+        })
+      : await compose(frozen, deps.model ?? generate);
+  // 已有逐题引文核算的结果沿用检索快照，旧格式才回查索引。
+  const result: Record<string, any> =
+    frozen.kind === 'topics'
+      ? await deps.tx(ws, (db) => auditTopics(db, ws, frozen, base))
+      : base;
+  if (frozen.kind !== 'study') {
+    // Supplementary citations and verdicts must survive together. Only finish() publishes them.
+    await deps.tx(ws, async db => {
+      await owned(db, frozen);
+      await db.query(
+        'UPDATE research_runs SET input=$3,result=$4 WHERE workspace_id=$1 AND id=$2',
+        [ws, frozen.id, frozen.input, { renderPending: result }],
+      );
+    });
+  }
+  return { frozen, result };
+}
+
 export async function processNext(ws: string, deps: WorkerDeps, kind?: Run['kind']) {
   const run = await deps.tx(ws, (db) => claimRun(db, ws, kind));
   if (!run) return null;
@@ -146,36 +194,7 @@ export async function processNext(ws: string, deps: WorkerDeps, kind?: Run['kind
   }, 60000);
   heartbeat.unref();
   try {
-    const alreadyFrozen =
-      run.input.evidence?.length &&
-      (run.kind !== 'study' || run.step !== 'draft' || run.result.studyEvidenceFrozen);
-    const gaps = alreadyFrozen ? [] : await (deps.collect ?? collect)(ws, run, deps.tx);
-    // 独立只读事务，旧库缺少会议视图时仍能生成外部观察。
-    const concerns = !alreadyFrozen && run.kind === 'topics' && run.input.config.internalDiscovery !== false
-      ? await deps.tx(ws, db => loadConcerns(db, ws, run.input.cutoff)).catch(() => {
-          gaps.push('工作区内部议题读取未完成');
-          return [];
-        })
-      : undefined;
-    const frozen = await deps.tx(ws, (db) => freeze(db, run, gaps, concerns));
-    // 选题走流水线：立候选 → 逐题补搜落库 → 逐题独立评审（对齐 vm46），daily/study 仍走一次性 compose。
-    const base: Record<string, any> =
-      frozen.kind === 'topics'
-        ? await (deps.topicPipeline ?? runTopicPipeline)(frozen, {
-            model: deps.model ?? generate,
-            ws,
-            tx: deps.tx,
-            gather: (query: string) =>
-              searchChannel(deps.tx, ws, query, () =>
-                verifiedResearchSearch(getWebSearchService(), query),
-              ),
-          })
-        : await compose(frozen, deps.model ?? generate);
-    // 已有逐题引文核算的结果沿用检索快照，旧格式才回查索引。
-    const result: Record<string, any> =
-      frozen.kind === 'topics'
-        ? await deps.tx(ws, (db) => auditTopics(db, ws, frozen, base))
-        : base;
+    const { frozen, result } = await prepareReport(ws, run, deps);
     const pendingCard = frozen.kind === 'study' && frozen.step === 'card';
     const needsAnnex = frozen.kind === 'study' && frozen.step === 'draft' && frozen.input.config.fullPackage;
     const artifacts: Artifact[] = [];
@@ -218,7 +237,9 @@ export async function retry(db: PoolClient, ws: string, id: string, refreshEvide
   // A failed run retains its locked inputs. An empty snapshot must be rebuilt after evidence arrives.
   const r = await db.query(
     `UPDATE research_runs r SET state='queued',error=NULL,
-    input=CASE WHEN ($3 AND step<>'annex') OR jsonb_array_length(coalesce(input->'evidence','[]'::jsonb))=0 THEN input-'evidence' ELSE input END
+    result=CASE WHEN $3 AND kind IN ('topics','daily') THEN result-'renderPending' ELSE result END,
+    input=CASE WHEN NOT $3 AND result ? 'renderPending' THEN input
+      WHEN ($3 AND step<>'annex') OR jsonb_array_length(coalesce(input->'evidence','[]'::jsonb))=0 THEN input-'evidence' ELSE input END
     WHERE workspace_id=$1 AND id=$2 AND state='failed' AND EXISTS
     (SELECT 1 FROM research_products p WHERE p.workspace_id=r.workspace_id AND p.product=r.product AND (p.config->>'enabled')::boolean)
     RETURNING id`,

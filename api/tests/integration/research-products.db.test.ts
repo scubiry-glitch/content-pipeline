@@ -511,6 +511,7 @@ describe('workspace research products', () => {
     );
     await expect(tx(b, (c) => createIssue(c, b, 'credit-daily', day))).rejects.toThrow(/停用/);
     expect((await tx(b, (c) => getProduct(c, b, 'learning'))).config.enabled).toBe(true);
+    await tx(b, c => putProduct(c, b, 'credit-daily', original.config, original.revision + 2));
   }, 180000);
   it('keeps historical source versions and groups two republications under the original announcement', async () => {
     const originalUrl = 'https://origin.example.test/policy/1';
@@ -565,6 +566,72 @@ describe('workspace research products', () => {
       db.query("SELECT input FROM research_runs WHERE workspace_id=$1 AND kind='topics' AND version=1", [b]),
     );
     expect(JSON.stringify(old.rows[0].input)).not.toContain('更正后的原文');
+  });
+  it.each(['learning', 'credit-daily'] as const)('resumes %s rendering with the exact reviewed evidence', async product => {
+    const issue = await tx(b, db => createIssue(db, b, product, '2026-12-09'));
+    let original: unknown;
+    const first = await processNext(b, {
+      ...deps(),
+      topicPipeline: async r => {
+        r.input.evidence!.push({ ...r.input.evidence![0], id: randomUUID(), title: '补搜独立材料' });
+        return { topics: [], rejected: [], byTopic: {}, funnel: {} };
+      },
+      render: async (r, result) => {
+        original = JSON.parse(JSON.stringify([r.input.evidence, result]));
+        throw Error('模拟排版中断');
+      },
+    }, issue.kind);
+    expect(first).toMatchObject({ id: issue.id, state: 'failed', error: '模拟排版中断' });
+    const failed = await tx(b, db => getRun(db, b, issue.id));
+    expect(failed.result.renderPending).toBeDefined();
+    await tx(b, db => retry(db, b, issue.id));
+    const forbidden = async (): Promise<never> => { throw Error('不应再次采集或生成'); };
+    const next = await processNext(b, {
+      tx, model: forbidden, topicPipeline: forbidden, collect: forbidden,
+      render: async (r, result) => {
+        expect([r.input.evidence, result]).toEqual(original);
+        return fileStub();
+      },
+    }, issue.kind);
+    expect(next?.state, next?.error).toBe('ready');
+    const done = await tx(b, db => getRun(db, b, issue.id));
+    expect(done.result.renderPending).toBeUndefined();
+    expect(done.attempts).toBe(2);
+    expect((await apiCall(b, '/runs/' + issue.id)).json().receipts).toEqual([]);
+  });
+  it('discards the unfinished rendering when evidence is explicitly refreshed', async () => {
+    const issue = await tx(b, db => createIssue(db, b, 'credit-daily', '2026-12-10'));
+    await processNext(b, { ...deps(), render: async () => { throw Error('排版中断'); } }, 'daily');
+    expect((await tx(b, db => getRun(db, b, issue.id))).result.renderPending).toBeDefined();
+    await tx(b, db => retry(db, b, issue.id, true));
+    const queued = await tx(b, db => getRun(db, b, issue.id));
+    expect(queued.input.evidence).toBeUndefined();
+    expect(queued.result.renderPending).toBeUndefined();
+    expect((await processNext(b, deps(), 'daily'))?.state).toBe('ready');
+  });
+  it('reclaims an expired rendering lease without regenerating or publishing the stale output', async () => {
+    const issue = await tx(b, db => createIssue(db, b, 'credit-daily', '2026-12-11'));
+    const stale = await processNext(b, {
+      ...deps(),
+      render: async () => {
+        await tx(b, db => db.query(
+          "UPDATE research_runs SET lease_until=now()-interval '1 second' WHERE workspace_id=$1 AND id=$2",
+          [b, issue.id],
+        ));
+        const winner = await processNext(b, {
+          ...deps(),
+          model: async () => { throw Error('不得重复生成'); },
+        }, 'daily');
+        expect(winner?.state, winner?.error).toBe('ready');
+        return [{ name: 'stale.pdf', mime: 'application/pdf', data: Buffer.from('expired') }];
+      },
+    }, 'daily');
+    expect(stale?.error).toContain('租约');
+    const detail = (await apiCall(b, '/runs/' + issue.id)).json();
+    expect(detail.state).toBe('ready');
+    expect(detail.attemptHistory.map((a: any) => a.state)).toEqual(['expired', 'completed']);
+    expect(detail.artifacts.map((a: any) => a.name)).not.toContain('stale.pdf');
+    expect(detail.receipts).toEqual([]);
   });
   it('schedules by the Shanghai issue date; simultaneous claims and expired leases have one owner', async () => {
     const p = await tx(a, (c) => getProduct(c, a, 'learning'));
