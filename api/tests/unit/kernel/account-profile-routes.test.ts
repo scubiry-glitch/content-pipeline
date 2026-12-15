@@ -10,7 +10,8 @@ const USER = '0f1c7d1e-6a2b-4c1e-9d2a-9f1d4a2b3c4d';
 async function app(auth: Record<string, unknown>) {
   const a = Fastify();
   a.addHook('preHandler', async (req) => { (req as unknown as { auth: unknown }).auth = auth; });
-  registerAccountRoutes(a, { db: { query: mocks.query } });
+  // 和 server.ts 一样经 fastify.register 挂载，确保插件在 ready() 内正常启动（同步 2 参函数会被 avvio 当成回调式）
+  a.register(registerAccountRoutes, { db: { query: mocks.query } });
   await a.ready();
   return a;
 }

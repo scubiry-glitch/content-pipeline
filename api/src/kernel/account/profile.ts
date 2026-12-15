@@ -10,7 +10,8 @@ export interface AccountRouteDeps {
   db: { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> };
 }
 
-export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDeps) {
+// 注意：经 fastify.register 注册的插件若声明 2 个形参且不返回 Promise，avvio 会按回调式等待 done()；这里必须是 async。
+export async function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDeps) {
   app.addHook('preHandler', authenticate);
 
   app.patch('/profile', async (req: FastifyRequest, reply: FastifyReply) => {
