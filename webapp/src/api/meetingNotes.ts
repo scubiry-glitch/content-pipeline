@@ -625,6 +625,7 @@ export const meetingNotesApi = {
         promptChars: number;
       }) => void;
       onDelta?: (delta: string) => void;
+      onFallback?: (info: { from: string; to: string; label: string; model: string; reason: string }) => void;
     } = {},
     signal?: AbortSignal,
   ) => {
@@ -664,6 +665,8 @@ export const meetingNotesApi = {
     const handleFrame = (f: { event: string; data: any }) => {
       if (f.event === 'meta' && f.data) {
         callbacks.onMeta?.(f.data);
+      } else if (f.event === 'fallback' && f.data) {
+        callbacks.onFallback?.(f.data);
       } else if (f.event === 'delta' && typeof f.data?.delta === 'string') {
         callbacks.onDelta?.(f.data.delta);
       } else if (f.event === 'done' && f.data) {

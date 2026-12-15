@@ -84,6 +84,7 @@ export function PersonLLMProfileModal({
   const [state, setState] = useState<'idle' | 'loading' | 'ok' | 'err'>('loading');
   const [result, setResult] = useState<Result | null>(null);
   const [streamMeta, setStreamMeta] = useState<{ sources: Sources; promptChars: number } | null>(null);
+  const [streamFallback, setStreamFallback] = useState<{ label: string; model: string; reason: string } | null>(null);
   const [streamText, setStreamText] = useState('');
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [errStatus, setErrStatus] = useState<number | null>(null);
@@ -240,6 +241,7 @@ export function PersonLLMProfileModal({
       setErrStatus(null);
       setPersisted(false);
       setStreamMeta(null);
+      setStreamFallback(null);
       setStreamText('');
     }
     try {
@@ -249,6 +251,7 @@ export function PersonLLMProfileModal({
             { scopeId, persist },
             {
               onMeta: (m) => setStreamMeta(m),
+              onFallback: (fb) => setStreamFallback({ label: fb.label, model: fb.model, reason: fb.reason }),
               onDelta: (delta) => setStreamText((prev) => prev + delta),
             },
             ctrl?.signal,
@@ -390,7 +393,7 @@ export function PersonLLMProfileModal({
                 fontSize: 12.5, lineHeight: 1.5,
               }}>
                 {streamMeta
-                  ? `已汇集 ${streamMeta.sources.meetings} 场会议 · ${streamMeta.sources.segments} 段原文（${streamMeta.promptChars} 字），流式生成中…${streamText ? `（已输出 ${streamText.length} 字）` : ''}`
+                  ? `已汇集 ${streamMeta.sources.meetings} 场会议 · ${streamMeta.sources.segments} 段原文（${streamMeta.promptChars} 字），${streamFallback ? `主通道${streamFallback.reason}，已切备用 ${streamFallback.label}（${streamFallback.model}）` : ''}流式生成中…${streamText ? `（已输出 ${streamText.length} 字）` : ''}`
                   : '正在汇集会议轨迹与原文片段，连接 LLM 流式生成…'}
               </div>
               {streamText && (

@@ -3,26 +3,20 @@
 
 import type { FastifyInstance } from 'fastify';
 import { authenticate } from '../../../middleware/auth.js';
+import { readPersonLlmFallbackChannels } from '../../../config/personLlmFallbacks.js';
 import { getLLMRouter } from '../../../providers/index.js';
-import type { GenerationParams } from '../../../types/index.js';
 import {
   collectPersonProfileMaterials,
   countPersonMeetingsSince,
   type PersonProfileRow,
   type PersonProfileSources,
 } from '../l3/personLlmProfileService.js';
+import {
+  runPersonProfileWithFallback,
+  streamOpenAiCompatChannel,
+} from '../l3/personLlmStreamRunner.js';
 import type { DatabaseAdapter } from '../types.js';
 import { UUID_RE, type MeetingNotesRouteCtx } from './context.js';
-
-interface StreamEventChunk {
-  type: string;
-  delta?: string;
-  model?: string;
-}
-
-interface StreamableProvider {
-  streamGenerate?: (prompt: string, params?: GenerationParams) => AsyncGenerator<StreamEventChunk>;
-}
 
 const PERSON_LLM_PROFILE_SYSTEM_PROMPT = `你是一位资深的组织行为分析师 + 决策心智建模师 + 专家档案构建师。基于一位成员在多场内部会议中的承诺轨迹、发言质量数据、角色演化、沉默信号和原文发言片段，生成一份"人物画像 + 可直接灌入专家库的档案"。
 
@@ -296,11 +290,35 @@ export function registerPersonLlmProfileRoutes(fastify: FastifyInstance, { engin
         temperature: 0.5,
         maxTokens: 8192,
       });
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      request.log.error({ err: e, personId: id }, 'llm-profile generation failed');
-      reply.status(503);
-      return { error: 'LLM_UNAVAILABLE', code: 'LLM_UNAVAILABLE', message: msg };
+    } catch (primaryErr: unknown) {
+      const fallbacks = readPersonLlmFallbackChannels();
+      let recovered: { content: string; model: string; usage?: unknown } | null = null;
+      let lastErr: unknown = primaryErr;
+      for (const ch of fallbacks) {
+        request.log.warn({ personId: id, to: ch.id, model: ch.model }, 'llm-profile primary failed, trying fallback');
+        try {
+          let content = '';
+          let model = ch.model;
+          for await (const chunk of streamOpenAiCompatChannel(ch, userPrompt, PERSON_LLM_PROFILE_SYSTEM_PROMPT, {
+            temperature: 0.5,
+            maxTokens: 8192,
+          })) {
+            if (chunk.type === 'content' && chunk.delta) content += chunk.delta;
+            else if (chunk.type === 'done' && chunk.model) model = chunk.model;
+          }
+          recovered = { content, model, usage: null };
+          break;
+        } catch (fbErr: unknown) {
+          lastErr = fbErr;
+        }
+      }
+      if (!recovered) {
+        const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
+        request.log.error({ err: lastErr, personId: id }, 'llm-profile generation failed');
+        reply.status(503);
+        return { error: 'LLM_UNAVAILABLE', code: 'LLM_UNAVAILABLE', message: msg };
+      }
+      result = recovered;
     }
 
     const generatedAt = new Date().toISOString();
@@ -355,55 +373,40 @@ export function registerPersonLlmProfileRoutes(fastify: FastifyInstance, { engin
       if (!closed && !raw.writableEnded) raw.write(': ping\n\n');
     }, 10_000);
 
-    let fullContent = '';
-    let model = 'claude';
-    let usage: unknown = null;
-
     try {
-      const llmRouter = getLLMRouter();
-      const claude = typeof llmRouter.getProvider === 'function'
-        ? (llmRouter.getProvider('claude') as StreamableProvider | undefined)
-        : undefined;
-
-      if (claude && typeof claude.streamGenerate === 'function') {
-        for await (const chunk of claude.streamGenerate(userPrompt, {
-          systemPrompt: PERSON_LLM_PROFILE_SYSTEM_PROMPT,
-          temperature: 0.5,
-          maxTokens: 8192,
-        })) {
-          if (closed) break;
-          if (chunk.type === 'content' && chunk.delta) {
-            fullContent += chunk.delta;
-            write('delta', { delta: chunk.delta });
-          } else if (chunk.type === 'done' && chunk.model) {
-            model = chunk.model;
-          }
-        }
-      } else {
-        const res = await llmRouter.generate(userPrompt, 'analysis', {
-          systemPrompt: PERSON_LLM_PROFILE_SYSTEM_PROMPT,
-          temperature: 0.5,
-          maxTokens: 8192,
-        });
-        fullContent = res.content;
-        model = res.model;
-        usage = res.usage ?? null;
-        if (!closed && fullContent) write('delta', { delta: fullContent });
-      }
+      const runRes = await runPersonProfileWithFallback({
+        llmRouter: getLLMRouter(),
+        fallbacks: readPersonLlmFallbackChannels(),
+        userPrompt,
+        systemPrompt: PERSON_LLM_PROFILE_SYSTEM_PROMPT,
+        temperature: 0.5,
+        maxTokens: 8192,
+        isAborted: () => closed,
+        onDelta: (delta) => write('delta', { delta }),
+        onFallback: (info) => {
+          request.log.warn({ personId: id, ...info }, 'llm-profile stream switching to fallback channel');
+          write('fallback', info);
+        },
+      });
 
       if (!closed) {
         const generatedAt = new Date().toISOString();
-        if (body.persist && fullContent) {
+        if (body.persist && runRes.content) {
           try {
-            await persistProfile(db, id, { content: fullContent, model, generatedAt, sources });
+            await persistProfile(db, id, {
+              content: runRes.content,
+              model: runRes.model,
+              generatedAt,
+              sources,
+            });
           } catch (e) {
             request.log.warn({ err: e, personId: id }, 'llm-profile stream persist failed (non-fatal)');
           }
         }
         write('done', {
-          content: fullContent,
-          model,
-          usage,
+          content: runRes.content,
+          model: runRes.model,
+          usage: runRes.usage ?? null,
           generatedAt,
           sources,
           promptChars: userPrompt.length,

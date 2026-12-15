@@ -24,12 +24,16 @@ vi.mock('../../../src/db/connection.js', async importOriginal => ({
 
 const llmGenerate = vi.fn();
 const llmStreamGenerate = vi.fn();
+const readFallbacksMock = vi.fn();
 vi.mock('../../../src/providers/index.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/providers/index.js')>(),
   getLLMRouter: () => ({
     generate: llmGenerate,
     getProvider: (name: string) => (name === 'claude' ? { streamGenerate: llmStreamGenerate } : undefined),
   }),
+}));
+vi.mock('../../../src/config/personLlmFallbacks.js', () => ({
+  readPersonLlmFallbackChannels: () => readFallbacksMock(),
 }));
 
 describe('GET & POST /people/:id/llm-profile', () => {
@@ -38,6 +42,7 @@ describe('GET & POST /people/:id/llm-profile', () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
+    readFallbacksMock.mockReturnValue([]);
     guardQuery.mockResolvedValue({ rows: [{ ok: 1 }] });
     llmGenerate.mockResolvedValue({
       content: '# 丁忠宏\n\n## 7. 专家库档案\n```json\n{"expert_id":"ding-zhonghong","name":"丁忠宏"}\n```',
@@ -349,5 +354,74 @@ describe('GET & POST /people/:id/llm-profile', () => {
     expect(dbQuery.mock.calls.some(([sql]) => /UPDATE mn_people/.test(sql))).toBe(true);
     expect(llmGenerate).not.toHaveBeenCalled();
     expect(llmStreamGenerate).not.toHaveBeenCalled();
+  });
+
+  it('主通道 429 时流式自动切 Bella，Bella 失败再切 DeepSeek 官方并推 fallback + done 事件', async () => {
+    dbQuery.mockImplementation(async (sql: string) => {
+      if (/FROM mn_people WHERE id = \$1/.test(sql)) {
+        return { rows: [{ id: PERSON_ID, canonical_name: '测试人物', aliases: [], role: null, org: null, metadata: {} }] };
+      }
+      if (/JOIN assets m ON/i.test(sql)) {
+        return { rows: [{ id: MEETING_ID, title: '评审会', date: '2026-12-10', created_at: '2026-12-10T00:00:00Z' }] };
+      }
+      return { rows: [] };
+    });
+    llmStreamGenerate.mockImplementation(async function* () {
+      throw new Error('Claude stream error: 429 {"error":{"code":"1302"}}');
+    });
+    readFallbacksMock.mockReturnValue([
+      {
+        id: 'bella',
+        label: 'Bella 网关',
+        url: 'http://127.0.0.1:18900/v1/chat/completions',
+        apiKey: 'bk',
+        model: 'deepseek-v4.1-flash',
+        disableThinking: true,
+      },
+      {
+        id: 'deepseek',
+        label: 'DeepSeek 官方',
+        url: 'https://api.deepseek.com/v1/chat/completions',
+        apiKey: 'dk',
+        model: 'deepseek-chat',
+        disableThinking: false,
+      },
+    ]);
+
+    const enc = new TextEncoder();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).includes('18900')) {
+        return new Response('bad gateway', { status: 502 });
+      }
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(enc.encode('data: {"model":"deepseek-chat","choices":[{"delta":{"content":"# 测试人物\\n\\n"}}]}\n'));
+          controller.enqueue(enc.encode('data: {"model":"deepseek-chat","choices":[{"delta":{"content":"来自备用通道"}}]}\n'));
+          controller.enqueue(enc.encode('data: [DONE]\n'));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    });
+
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/people/${PERSON_ID}/llm-profile/stream`,
+        payload: { persist: false },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain('event: fallback');
+      expect(res.body).toContain('429 速率限制');
+      expect(res.body).toContain('Bella 网关');
+      expect(res.body).toContain('DeepSeek 官方');
+      expect(res.body).toContain('来自备用通道');
+      expect(res.body).toContain('event: done');
+      expect(res.body).toContain('deepseek-chat');
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
