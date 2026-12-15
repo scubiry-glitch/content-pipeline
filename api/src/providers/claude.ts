@@ -165,7 +165,7 @@ export class ClaudeProvider extends LLMProvider {
       stream: true,
     };
     if (systemText) body.system = systemText;
-    if (/deepseek/i.test(model)) body.thinking = { type: 'disabled' };
+    if (/deepseek|glm/i.test(model)) body.thinking = { type: 'disabled' };
 
     // timeoutMs=0：流式响应可能很长，不能用整体超时把流掐断
     const res = await fetchWithTimeout(

@@ -1,4 +1,5 @@
 import type { MeetingArchiveStatus } from '../prototype/meeting/ArchiveOverview';
+import { SseStreamReader } from '../components/expert-chat/sseParser';
 // Meeting Notes API client — 薄封装 fetch 调用 /api/v1/meeting-notes/*
 // 样式与既有 api/contentLibrary 类（实为直接 fetch）一致
 
@@ -601,6 +602,122 @@ export const meetingNotesApi = {
       `/people/${id}/llm-profile${body.scopeId ? `?scopeId=${encodeURIComponent(body.scopeId)}` : ''}`,
       { persist: body.persist ?? false },
     ),
+
+  /**
+   * 流式生成人物画像（SSE），持续接收增量文本，避免长请求超时或移动端断连。
+   * 前置校验失败（404 / 409 NO_HISTORY）按正常 HTTP 错误抛出；流中途失败通过 error 事件抛出。
+   */
+  streamPersonLLMProfile: async (
+    id: string,
+    body: { scopeId?: string; persist?: boolean } = {},
+    callbacks: {
+      onMeta?: (meta: {
+        sources: {
+          meetings: number;
+          commitments: number;
+          roleTrajectory: number;
+          speechRows: number;
+          silenceRows: number;
+          biases: number;
+          segments: number;
+          scopeId: string | null;
+        };
+        promptChars: number;
+      }) => void;
+      onDelta?: (delta: string) => void;
+    } = {},
+    signal?: AbortSignal,
+  ) => {
+    const path = `/people/${id}/llm-profile/stream${body.scopeId ? `?scopeId=${encodeURIComponent(body.scopeId)}` : ''}`;
+    const r = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { ...jsonHeaders(), Accept: 'text/event-stream' },
+      body: JSON.stringify({ persist: body.persist ?? false }),
+      signal,
+    });
+    if (!r.ok) await throwHttpError('POST', path, r);
+    if (!r.body) throw new Error('流式响应体为空');
+
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    const sse = new SseStreamReader();
+    let donePayload: {
+      content: string;
+      model: string;
+      usage: { inputTokens?: number; outputTokens?: number } | null;
+      generatedAt: string;
+      sources: {
+        meetings: number;
+        commitments: number;
+        roleTrajectory: number;
+        speechRows: number;
+        silenceRows: number;
+        biases: number;
+        segments: number;
+        scopeId: string | null;
+      };
+      promptChars: number;
+    } | null = null;
+    let streamErr: { code?: string; message?: string } | null = null;
+
+    const handleFrame = (f: { event: string; data: any }) => {
+      if (f.event === 'meta' && f.data) {
+        callbacks.onMeta?.(f.data);
+      } else if (f.event === 'delta' && typeof f.data?.delta === 'string') {
+        callbacks.onDelta?.(f.data.delta);
+      } else if (f.event === 'done' && f.data) {
+        donePayload = f.data;
+      } else if (f.event === 'error') {
+        streamErr = { code: f.data?.code, message: f.data?.message || '生成失败' };
+      }
+    };
+
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        for (const frame of sse.push(decoder.decode(value, { stream: true }))) {
+          handleFrame(frame as any);
+        }
+      }
+      for (const frame of sse.flush()) {
+        handleFrame(frame as any);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch { /* ignore */ }
+    }
+
+    if (streamErr) {
+      const err = new Error(streamErr.message || '流式生成失败');
+      (err as any).code = streamErr.code;
+      throw err;
+    }
+    if (!donePayload) {
+      throw new Error('生成连接提前中断，请点“重试”再试一次。');
+    }
+    return donePayload;
+  },
+
+  /** 直接保存前端已审阅好的画像到 mn_people.metadata.llm_profile，无需重跑 LLM */
+  savePersonLLMProfile: (
+    id: string,
+    body: {
+      content: string;
+      model?: string | null;
+      generatedAt?: string | null;
+      sources?: {
+        meetings: number;
+        commitments: number;
+        roleTrajectory: number;
+        speechRows: number;
+        silenceRows: number;
+        biases: number;
+        segments: number;
+        scopeId: string | null;
+      } | null;
+    },
+  ) => jput<{ ok: true; generatedAt: string }>(`/people/${id}/llm-profile`, body),
 
   /**
    * 把已"保存到人物 metadata"的画像里的 ```json``` 区块抽出来，

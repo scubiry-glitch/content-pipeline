@@ -82,11 +82,14 @@ export function PersonLLMProfileModal({
 }) {
   const [state, setState] = useState<'idle' | 'loading' | 'ok' | 'err'>('loading');
   const [result, setResult] = useState<Result | null>(null);
+  const [streamMeta, setStreamMeta] = useState<{ sources: Sources; promptChars: number } | null>(null);
+  const [streamText, setStreamText] = useState('');
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [errStatus, setErrStatus] = useState<number | null>(null);
   const [switchingWs, setSwitchingWs] = useState(false);
   const [persisting, setPersisting] = useState(false);
   const [persisted, setPersisted] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   // 写入专家库相关：domain + level 用户手选，提升准确率。
   // 有上次导出记录时回填，否则默认 S / senior。
@@ -202,14 +205,59 @@ export function PersonLLMProfileModal({
   }
 
   async function generate(persist: boolean) {
+    // 已有审阅好的画像时，点击"保存"直接 PUT 落库，不重复调 LLM
+    if (persist && result?.content && typeof meetingNotesApi.savePersonLLMProfile === 'function') {
+      setPersisting(true);
+      try {
+        const saved = await meetingNotesApi.savePersonLLMProfile(personId, {
+          content: result.content,
+          model: result.model,
+          generatedAt: result.generatedAt,
+          sources: result.sources,
+        });
+        setResult((prev) => (prev ? { ...prev, generatedAt: saved.generatedAt } : prev));
+        setPersisted(true);
+      } catch (e: any) {
+        const status = (e as { status?: number }).status ?? null;
+        setErrStatus(status);
+        setErrMsg(status === 404 ? formatNotFoundMsg() : (e?.message ?? String(e)));
+        setState('err');
+      } finally {
+        setPersisting(false);
+      }
+      return;
+    }
+
+    abortRef.current?.abort();
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    abortRef.current = ctrl;
+
     if (persist) setPersisting(true);
-    else { setState('loading'); setErrMsg(null); setErrStatus(null); setPersisted(false); }
+    else {
+      setState('loading');
+      setErrMsg(null);
+      setErrStatus(null);
+      setPersisted(false);
+      setStreamMeta(null);
+      setStreamText('');
+    }
     try {
-      const r = await meetingNotesApi.generatePersonLLMProfile(personId, { scopeId, persist });
+      const r = typeof meetingNotesApi.streamPersonLLMProfile === 'function'
+        ? await meetingNotesApi.streamPersonLLMProfile(
+            personId,
+            { scopeId, persist },
+            {
+              onMeta: (m) => setStreamMeta(m),
+              onDelta: (delta) => setStreamText((prev) => prev + delta),
+            },
+            ctrl?.signal,
+          )
+        : await meetingNotesApi.generatePersonLLMProfile(personId, { scopeId, persist });
       setResult({ ...r, fromCache: false });
       setState('ok');
       if (persist) setPersisted(true);
     } catch (e: any) {
+      if (e?.name === 'AbortError') return;
       const code = (e as { code?: string }).code;
       const status = (e as { status?: number }).status ?? null;
       const msg = status === 404
@@ -223,6 +271,7 @@ export function PersonLLMProfileModal({
       setErrMsg(msg);
       setState('err');
     } finally {
+      if (abortRef.current === ctrl) abortRef.current = null;
       setPersisting(false);
     }
   }
@@ -283,7 +332,10 @@ export function PersonLLMProfileModal({
       }
       if (!cancelled) generate(false);
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      abortRef.current?.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personId, scopeId]);
 
@@ -329,8 +381,24 @@ export function PersonLLMProfileModal({
 
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '8px 24px 16px' }}>
           {state === 'loading' && (
-            <div style={{ padding: 28, color: 'var(--ink-3)', fontSize: 13 }}>
-              收集原料 + LLM 生成中…（可能 10-30 秒）
+            <div style={{ padding: streamText ? '8px 0' : 24 }}>
+              <div style={{
+                marginBottom: streamText ? 12 : 0,
+                padding: '8px 12px', borderRadius: 4,
+                background: 'var(--paper-2)', color: 'var(--ink-3)',
+                fontSize: 12.5, lineHeight: 1.5,
+              }}>
+                {streamMeta
+                  ? `已汇集 ${streamMeta.sources.meetings} 场会议 · ${streamMeta.sources.segments} 段原文（${streamMeta.promptChars} 字），流式生成中…${streamText ? `（已输出 ${streamText.length} 字）` : ''}`
+                  : '正在汇集会议轨迹与原文片段，连接 LLM 流式生成…'}
+              </div>
+              {streamText && (
+                <pre style={{
+                  margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+                  fontFamily: 'var(--serif)', fontSize: 14, lineHeight: 1.7,
+                  color: 'var(--ink)', background: 'transparent',
+                }}>{streamText}</pre>
+              )}
             </div>
           )}
           {state === 'err' && (

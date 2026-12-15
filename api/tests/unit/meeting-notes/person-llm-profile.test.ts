@@ -23,9 +23,13 @@ vi.mock('../../../src/db/connection.js', async importOriginal => ({
 }));
 
 const llmGenerate = vi.fn();
+const llmStreamGenerate = vi.fn();
 vi.mock('../../../src/providers/index.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/providers/index.js')>(),
-  getLLMRouter: () => ({ generate: llmGenerate }),
+  getLLMRouter: () => ({
+    generate: llmGenerate,
+    getProvider: (name: string) => (name === 'claude' ? { streamGenerate: llmStreamGenerate } : undefined),
+  }),
 }));
 
 describe('GET & POST /people/:id/llm-profile', () => {
@@ -253,5 +257,97 @@ describe('GET & POST /people/:id/llm-profile', () => {
       code: 'NO_HISTORY',
     });
     expect(llmGenerate).not.toHaveBeenCalled();
+  });
+
+  it('POST /people/:id/llm-profile/stream 按 SSE 推送 meta、delta、done', async () => {
+    dbQuery.mockImplementation(async (sql: string) => {
+      if (/FROM mn_people WHERE id = \$1/.test(sql)) {
+        return { rows: [{ id: PERSON_ID, canonical_name: '刘静', aliases: [], role: '顾问', org: '示例', metadata: {} }] };
+      }
+      if (/JOIN assets m ON/i.test(sql)) {
+        return { rows: [{ id: MEETING_ID, title: '评审会', date: '2026-12-10', created_at: '2026-12-10T00:00:00Z' }] };
+      }
+      return { rows: [] };
+    });
+    llmStreamGenerate.mockImplementation(async function* () {
+      yield { type: 'content', delta: '# 刘静\n\n' };
+      yield { type: 'content', delta: '## 1. 决策风格' };
+      yield { type: 'done', model: 'glm-5.3-flash' };
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/people/${PERSON_ID}/llm-profile/stream`,
+      payload: { persist: false },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/event-stream');
+    expect(res.body).toContain('event: meta');
+    expect(res.body).toContain('event: delta');
+    expect(res.body).toContain('# 刘静');
+    expect(res.body).toContain('event: done');
+    expect(res.body).toContain('glm-5.3-flash');
+    expect(llmStreamGenerate).toHaveBeenCalledTimes(1);
+    expect(llmGenerate).not.toHaveBeenCalled();
+  });
+
+  it('POST /people/:id/llm-profile/stream 流中途出错发 error 事件；无历史记录直接返回 409', async () => {
+    dbQuery.mockImplementation(async (sql: string) => {
+      if (/FROM mn_people WHERE id = \$1/.test(sql)) {
+        return { rows: [{ id: PERSON_ID, canonical_name: '空人物', aliases: [], role: null, org: null, metadata: {} }] };
+      }
+      return { rows: [] };
+    });
+    const noHistory = await app.inject({
+      method: 'POST',
+      url: `/people/${PERSON_ID}/llm-profile/stream`,
+      payload: {},
+    });
+    expect(noHistory.statusCode).toBe(409);
+    expect(noHistory.json()).toMatchObject({ code: 'NO_HISTORY' });
+
+    dbQuery.mockImplementation(async (sql: string) => {
+      if (/FROM mn_people WHERE id = \$1/.test(sql)) {
+        return { rows: [{ id: PERSON_ID, canonical_name: '刘静', aliases: [], role: null, org: null, metadata: {} }] };
+      }
+      if (/JOIN assets m ON/i.test(sql)) {
+        return { rows: [{ id: MEETING_ID, title: '评审会', date: '2026-12-10', created_at: '2026-12-10T00:00:00Z' }] };
+      }
+      return { rows: [] };
+    });
+    llmStreamGenerate.mockImplementation(async function* () {
+      yield { type: 'content', delta: '# 刘静' };
+      throw new Error('Claude stream error: 429 rate_limit');
+    });
+
+    const errRes = await app.inject({
+      method: 'POST',
+      url: `/people/${PERSON_ID}/llm-profile/stream`,
+      payload: {},
+    });
+    expect(errRes.statusCode).toBe(200);
+    expect(errRes.body).toContain('event: error');
+    expect(errRes.body).toContain('LLM_UNAVAILABLE');
+    expect(errRes.body).toContain('429 rate_limit');
+  });
+
+  it('PUT /people/:id/llm-profile 直接落库已生成画像，不再重跑 LLM', async () => {
+    dbQuery.mockImplementation(async (sql: string) => {
+      if (/SELECT id FROM mn_people WHERE id = \$1/.test(sql)) return { rows: [{ id: PERSON_ID }] };
+      return { rows: [] };
+    });
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/people/${PERSON_ID}/llm-profile`,
+      payload: { content: '# 刘静\n正文', model: 'glm-5.3-flash', generatedAt: '2026-12-15T00:00:00Z' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ ok: true, generatedAt: '2026-12-15T00:00:00Z' });
+    expect(dbQuery.mock.calls.some(([sql]) => /UPDATE mn_people/.test(sql))).toBe(true);
+    expect(llmGenerate).not.toHaveBeenCalled();
+    expect(llmStreamGenerate).not.toHaveBeenCalled();
   });
 });
