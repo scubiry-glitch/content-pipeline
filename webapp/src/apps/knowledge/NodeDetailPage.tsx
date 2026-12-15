@@ -78,6 +78,20 @@ function NodeDetailContent() {
     }
   };
 
+  const [deleting, setDeleting] = useState(false);
+  const handleDelete = async () => {
+    if (!node || deleting) return;
+    if (!window.confirm(`删除文档节点「${node.title}」？\n删除后它不再出现在知识库的节点、故事线和时间线中，相关原始记录仍保留在系统里。`)) return;
+    setDeleting(true);
+    try {
+      await knowledgeApi.deleteDocument(node.id);
+      navigate(`${basePath}/documents`);
+    } catch (e: any) {
+      setError(String(e?.message ?? e));
+      setDeleting(false);
+    }
+  };
+
   return (
     <div style={pageStyle}>
       <KnowledgeNavBar />
@@ -88,13 +102,15 @@ function NodeDetailContent() {
         <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes/:id', '/api/v1/knowledge/nodes/:id/evidence']} compact />
       </div>
 
-      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>暂时无法读取这条记录。<button type="button" onClick={() => setRevision(n => n + 1)}>重试</button></div>}
+      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>{error} <button type="button" onClick={() => setRevision(n => n + 1)}>重试</button></div>}
       {loading && !node && <ContentSkeleton variant="detail" label="正在读取节点详情…" showBar />}
       <div className={node ? 'mf-fade-in' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {node && (
           <NodeDetailView
             node={node}
             onTogglePin={node.kind === 'document' ? handleTogglePin : undefined}
+            onDelete={node.kind === 'document' && node.id === id ? handleDelete : undefined}
+            deleting={deleting}
             onOpenStoryline={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}${scopeId ? "?scopeId=" + encodeURIComponent(scopeId) : ""}`)}
           />
         )}

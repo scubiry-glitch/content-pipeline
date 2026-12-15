@@ -8,6 +8,7 @@ import { nodeEvidence } from '../views/nodeEvidence.js';
 import { documentDateRange, withinDocumentDateRange } from '../views/documentDateRange.js';
 import { registerOverview } from './overview.js';
 import { registerOperations } from './operations.js';
+import { registerDocumentDelete } from './documentDelete.js';
 import { registerArchiveSettings } from './archiveSettings.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
@@ -75,6 +76,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   }
   registerOverview(app);
   registerOperations(app);
+  registerDocumentDelete(app);
   registerArchiveSettings(app);
   registerGraphActions(app);
   registerStorylineEdits(app);
