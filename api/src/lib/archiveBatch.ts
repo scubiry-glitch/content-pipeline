@@ -229,8 +229,11 @@ export function detectGatewayStatus(errSurface: string): '429' | '529' | null {
     errSurface.match(/\bgw_status=(429|529)\b/) ||
     errSurface.match(/\bAPI Error\b[^\n]{0,120}?\b(429|529)\b/) ||
     errSurface.match(/\bHTTP status\b[^\n]{0,40}?\b(429|529)\b/) ||
+    errSurface.match(/\bHTTP\s+(429|529)\b/) ||
     errSurface.match(/"status"\s*:\s*(429|529)\b/) ||
-    errSurface.match(/\boverloaded_error\b[^\n]{0,120}?\b(529)\b/);
+    errSurface.match(/\boverloaded_error\b[^\n]{0,120}?\b(529)\b/) ||
+    // pi CLI：网关错误码裸露在 stderr/stdout 行首（如 `429 {"error":...}`）
+    errSurface.match(/^\s*(429|529)\s*(\{|$)/m);
   if (!m) return null;
   return m[1] === '529' ? '529' : '429';
 }

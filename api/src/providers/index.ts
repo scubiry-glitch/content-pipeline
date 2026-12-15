@@ -11,6 +11,7 @@ import { VolcanoEngineProvider } from './volcanoEngine';
 import { CodexProvider, codexCliAvailable } from './codex';
 import { ZhipuProvider, zhipuKeyFromEnv } from './zhipu';
 import { ClaudeCliLLMProvider } from './claudeCliLlm';
+import { PiCliLLMProvider } from './piCliLlm';
 import { GenerationParams, GenerationResult } from '../types/index.js';
 
 export { LLMProvider, ClaudeProvider, OpenAIProvider, ClaudeCodeProvider, KimiProvider, DashboardLlmProvider, SiliconFlowProvider, VolcanoEngineProvider };
@@ -349,6 +350,16 @@ export function initLLMRouter(config?: LLMRouterConfig): LLMRouter {
   if (process.env.MN_STAGED_LLM?.trim() === 'claude-cli') {
     console.log('[LLM Router] 注册 claude-cli Provider（claude -p，仅 provider=claude-cli 时使用）');
     router.registerProvider(new ClaudeCliLLMProvider({ log: console.warn.bind(console) }));
+  }
+
+  // pi CLI 作为普通 LLM（bella/GLM，凭 ~/.pi auth）· 仅 MN_STAGED_LLM=pi-cli 时注册；
+  // pi 优先、claude CLI 兜底（兜底实例自带 429 → Bella DeepSeek latch 政策）
+  if (process.env.MN_STAGED_LLM?.trim() === 'pi-cli') {
+    console.log('[LLM Router] 注册 pi-cli Provider（pi -p 优先，claude CLI 兜底，仅 provider=pi-cli 时使用）');
+    router.registerProvider(new PiCliLLMProvider({
+      log: console.warn.bind(console),
+      fallback: new ClaudeCliLLMProvider({ log: console.warn.bind(console) }),
+    }));
   }
 
   // 确保至少有一个 Provider
