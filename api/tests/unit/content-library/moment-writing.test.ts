@@ -88,3 +88,19 @@ describe('公开小笺的写作与外发范围',()=>{
     expect(events).not.toContain('save');
   });
 });
+
+describe('照抄写作角度不算写过',()=>{
+  const echo={...sample,kind:'echo',quote:'强调先把贵阳干明白，再去鼓楼等地。'};
+  it('正文照抄规则角度时不写回',async()=>{
+    const {tx,events,writer}=fixture(echo);
+    writer.write.mockResolvedValueOnce(JSON.stringify({title:'贵阳在前',body:'先后之间藏着真正的轻重。如果只能先保住前半步，眼下最该放下哪一件？'}));
+    expect(await writeNextMoment(tx,workspaceId,writer,env)).toBe('retry');
+    expect(events).not.toContain('save');
+  });
+  it('标题与角度标题相同也不写回',async()=>{
+    const {tx,events,writer}=fixture(echo);
+    writer.write.mockResolvedValueOnce(JSON.stringify({title:'取舍的次序',body:'贵阳这一步扎稳了，鼓楼才有了落脚的地方。'}));
+    expect(await writeNextMoment(tx,workspaceId,writer,env)).toBe('retry');
+    expect(events).not.toContain('save');
+  });
+});

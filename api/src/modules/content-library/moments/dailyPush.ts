@@ -410,6 +410,8 @@ export async function pushDailyMomentToFeishu(
       WHERE c.workspace_id = $1::uuid
         AND c.kind IS NOT NULL
         AND a.confidentiality IN ('public', 'internal')
+        -- 只推模型写过的卡：规则模板稿（含 internal 永不外发写作的卡）不进群
+        AND c.writing_state = 'written'
         AND ${visible}
         AND c.source_type = ${sourceType}
         AND c.source_revision = ${revision}

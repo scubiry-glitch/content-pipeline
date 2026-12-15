@@ -290,3 +290,13 @@ describe('rules-10 首轮线上误收', () => {
     expect(draftMoment([{ text: '没有责任人的风险清单只是提醒，不是治理工具。', turn: 0 }])).toMatchObject({ kind: 'echo' });
   });
 });
+
+describe('rules-12 含糊话不当高光', () => {
+  it('「可能也不知道」「万一」「大概拍个数」不是拿下的一城', () => {
+    const text = '然后大概这样子可能也不知道，万一明年签的，它就高了，这个事儿我们只能自己内部大概拍个数，就按照我们现在谈的这个房源签下来占个百分比来去算。';
+    expect(draftMoment([{ text, turn: 0 }])?.kind).not.toBe('highlight');
+  });
+  it('确定的落地照收', () => {
+    expect(draftMoment([{ text: '经过三轮谈判，我们终于签下了第一家省级分行。', turn: 0 }])).toMatchObject({ kind: 'highlight' });
+  });
+});

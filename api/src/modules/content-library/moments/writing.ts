@@ -82,11 +82,18 @@ export async function claimWritingJob(
 }
 
 // 输入是「摘句：…」加角度；成稿照搬原句里任意十个字以上就算复述。
-function copiesQuote(parsed: { title: string; body: string }, input: string): boolean {
+// 照抄角度（规则模板的标题或正文里任意十个字）也不算写过：那只是把模板换了个状态存回去。
+function copiesInput(parsed: { title: string; body: string }, input: string): boolean {
   const quote = /^摘句：(.*)$/mu.exec(input)?.[1] ?? input;
+  const angle = /^写作角度：(.*?)——(.*)$/mu.exec(input);
   const text = parsed.title + '\n' + parsed.body;
-  if (text.includes(quote)) return true;
-  for (let i = 0; i + 10 <= quote.length; i++) if (text.includes(quote.slice(i, i + 10))) return true;
+  const runs = (src: string) => {
+    if (text.includes(src)) return true;
+    for (let i = 0; i + 10 <= src.length; i++) if (text.includes(src.slice(i, i + 10))) return true;
+    return false;
+  };
+  if (runs(quote)) return true;
+  if (angle && (parsed.title.trim() === angle[1].trim() || runs(angle[2]))) return true;
   return false;
 }
 
@@ -99,7 +106,7 @@ export async function settleWritingJob(
   opts?: { errored?: boolean; fastRetrySeconds?: number },
 ): Promise<'written' | 'stale' | 'retry' | 'local'> {
   const parsed = raw === null ? null : parseMomentWriting(raw);
-  if (!parsed || copiesQuote(parsed, job.quote)) {
+  if (!parsed || copiesInput(parsed, job.quote)) {
     if (job.attempt !== 3) {
       if (opts?.errored && opts.fastRetrySeconds) {
         await tx(ws, db => db.query(
