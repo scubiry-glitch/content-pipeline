@@ -24,6 +24,7 @@ import { LLMProvider } from './base';
 import { GenerationParams, GenerationResult } from '../types/index.js';
 import { normalizeAnthropicUsage } from './claude.js';
 import { claudeCli429RetrySettings } from '../config/claudeCliRetry.js';
+import { piCliBin, piCliChildEnv, piCliFallbackModel, piCliProvider, piCliThinking, piCliTimeoutMs } from '../config/piCli.js';
 import { stderrTail, type ClaudeCliExecResult } from './claudeCliLlm.js';
 import {
   ARCHIVE_PRIMARY_MODEL,
@@ -126,13 +127,11 @@ export class PiCliLLMProvider extends LLMProvider {
   private model(params?: GenerationParams): string {
     const m = params?.model?.trim();
     if (m && /^glm/i.test(m)) return m;
-    return process.env.MN_STAGED_PI_MODEL?.trim()
-      || process.env.PI_MODEL?.trim()
-      || 'GLM-5.3-Flash';
+    return piCliFallbackModel();
   }
 
   private piProvider(): string {
-    return process.env.PI_CLI_PROVIDER?.trim() || process.env.PI_PROVIDER?.trim() || 'bella';
+    return piCliProvider();
   }
 
   private callOnce(
@@ -150,16 +149,15 @@ export class PiCliLLMProvider extends LLMProvider {
       const args = ['-p', '--mode', 'json', ...ISOLATION_FLAGS,
         // 默认不传 --thinking：实测 glm-5.3-flash 在 pi 下 --thinking off 会返回空正文；
         // MN_STAGED_PI_THINKING 显式设置时才透传（off/minimal/low/...）
-        ...(process.env.MN_STAGED_PI_THINKING?.trim() ? ['--thinking', process.env.MN_STAGED_PI_THINKING.trim()] : []),
+        ...(piCliThinking() ? ['--thinking', piCliThinking()!] : []),
         '--provider', this.piProvider(), '--model', model];
       if (system) {
         const f = join(dir, 'system.txt');
         writeFileSync(f, system);
         args.push('--append-system-prompt', f);
       }
-      const timeout = Number(process.env.MN_STAGED_PI_TIMEOUT_MS ?? 600_000);
-      // 浅拷贝快照：不把 process.env 引用交给子进程侧（防外部 mutate 影响捕获）
-      const output = this.exec(process.env.PI_CLI_BIN?.trim() || 'pi', args, stdin || ' ', { ...process.env }, timeout);
+      const timeout = piCliTimeoutMs();
+      const output = this.exec(piCliBin(), args, stdin || ' ', piCliChildEnv(), timeout);
       return Promise.resolve(output).then((o) => {
         const res = typeof o === 'string' ? { code: 0, stdout: o, stderr: '' } : o;
         return { res, j: parsePiEvents(res.stdout) };
@@ -277,7 +275,7 @@ export class PiCliLLMProvider extends LLMProvider {
   }
 
   getAvailableModels(): string[] {
-    return [process.env.MN_STAGED_PI_MODEL?.trim() || process.env.PI_MODEL?.trim() || 'GLM-5.3-Flash'];
+    return [piCliFallbackModel()];
   }
 }
 

@@ -1,6 +1,6 @@
 {
   "process-env": {
-    "total": 387,
+    "total": 382,
     "files": {
       "db/bootDdl.ts": 2,
       "db/config.ts": 12,
@@ -27,10 +27,8 @@
       "modules/ceo/recommendation/service.ts": 1,
       "modules/ceo/rooms/balcony/router.ts": 2,
       "modules/content-library/adapters/pipeline.ts": 2,
-      "modules/content-library/infographics/remoteQueue.ts": 2,
+      "modules/content-library/infographics/remoteQueue.ts": 1,
       "modules/content-library/infographics/renderer.ts": 1,
-      "modules/content-library/qc/goldStandards.ts": 1,
-      "modules/content-library/qc/runner.ts": 1,
       "modules/content-library/qc/scheduler.ts": 2,
       "modules/content-library/router.ts": 1,
       "modules/content-library/zepSyncJob.ts": 1,
@@ -62,7 +60,7 @@
       "modules/meeting-notes/runs/staged/stage5.ts": 1,
       "modules/meeting-notes/runs/staged/stagedLlm.ts": 1,
       "modules/meeting-notes/runs/staged/stagedRunner.ts": 7,
-      "modules/meeting-notes/runs/workerDiagnostics.ts": 5,
+      "modules/meeting-notes/runs/workerDiagnostics.ts": 4,
       "modules/meeting-notes/scheduler.ts": 3,
       "modules/research-products/delivery.ts": 8,
       "modules/research-products/render.ts": 1,
@@ -82,7 +80,7 @@
       "routes/llm.ts": 5,
       "routes/v1/dailyPush.ts": 1,
       "routes/v1/index.ts": 1,
-      "server.ts": 23,
+      "server.ts": 22,
       "services/ai/llmClient.ts": 2,
       "services/ai/monitoring.ts": 1,
       "services/apiCheck.ts": 14,
@@ -98,7 +96,7 @@
     }
   },
   "console": {
-    "total": 1034,
+    "total": 1029,
     "files": {
       "agents/base.ts": 1,
       "agents/contentLibraryContext.ts": 1,
@@ -127,7 +125,6 @@
       "modules/content-library/consolidation/autoMergeEntities.ts": 2,
       "modules/content-library/consolidation/factExtractor.ts": 10,
       "modules/content-library/discussions/scheduler.ts": 2,
-      "modules/content-library/infographics/remoteQueue.ts": 1,
       "modules/content-library/operations/runs.ts": 1,
       "modules/content-library/quality/scheduler.ts": 2,
       "modules/content-library/reasoning/contradictionRecall.ts": 3,
@@ -174,9 +171,8 @@
       "modules/meeting-notes/runs/nodeIdentity.ts": 3,
       "modules/meeting-notes/runs/persistClaudeWiki.ts": 11,
       "modules/meeting-notes/runs/runDiagnostics.ts": 1,
-      "modules/meeting-notes/runs/runEngine.ts": 106,
+      "modules/meeting-notes/runs/runEngine.ts": 105,
       "modules/meeting-notes/runs/runQueue.ts": 1,
-      "modules/meeting-notes/runs/scopeMatcher.ts": 3,
       "modules/meeting-notes/runs/staged/stage5.ts": 1,
       "modules/meeting-notes/runs/staged/stagedInput.ts": 2,
       "modules/meeting-notes/runs/staged/stagedRunner.ts": 7,
@@ -259,7 +255,7 @@
     }
   },
   "as-any": {
-    "total": 682,
+    "total": 674,
     "files": {
       "agents/blueTeam.ts": 1,
       "kernel/events/outbox.ts": 2,
@@ -273,7 +269,7 @@
       "modules/ceo/prompts/war-room-formation.ts": 7,
       "modules/ceo/rooms/balcony/service.ts": 1,
       "modules/ceo/rooms/balcony/threeQuestionsRun.ts": 4,
-      "modules/ceo/rooms/boardroom/service.ts": 5,
+      "modules/ceo/rooms/boardroom/service.ts": 4,
       "modules/ceo/rooms/compass/sayDoRun.ts": 1,
       "modules/ceo/rooms/compass/service.ts": 3,
       "modules/ceo/rooms/people-agents/service.ts": 1,
@@ -312,7 +308,7 @@
       "modules/meeting-notes/review/peopleMergeService.ts": 1,
       "modules/meeting-notes/review/reassignMeetingPerson.ts": 4,
       "modules/meeting-notes/review/unresolvedReviewService.ts": 1,
-      "modules/meeting-notes/router.ts": 68,
+      "modules/meeting-notes/router.ts": 61,
       "modules/meeting-notes/runs/claudeSessionFiles.ts": 1,
       "modules/meeting-notes/runs/composeAnalysis.ts": 24,
       "modules/meeting-notes/runs/cpFallback.ts": 1,

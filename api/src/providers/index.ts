@@ -347,19 +347,23 @@ export function initLLMRouter(config?: LLMRouterConfig): LLMRouter {
 
   // claude CLI 作为普通 LLM（OAuth 直连 Anthropic，prompt cache 可靠）· 只在 MN_STAGED_LLM=claude-cli 时注册，
   // 最后注册、不进 routing 表，仅 provider='claude-cli' 的调用使用
-  if (process.env.MN_STAGED_LLM?.trim() === 'claude-cli') {
-    console.log('[LLM Router] 注册 claude-cli Provider（claude -p，仅 provider=claude-cli 时使用）');
+  // staged 的本地 LLM 引擎（MN_STAGED_LLM）· 不进路由表，仅显式 provider 调用使用；
+  // pi-cli：pi -p 优先（bella/GLM），claude CLI 兜底（兜底实例自带 429 → Bella DeepSeek latch 政策）
+  const stagedProviders: string[] = [];
+  const stagedLlm = process.env.MN_STAGED_LLM?.trim();
+  if (stagedLlm === 'claude-cli') {
     router.registerProvider(new ClaudeCliLLMProvider({ log: console.warn.bind(console) }));
+    stagedProviders.push('claude-cli');
   }
-
-  // pi CLI 作为普通 LLM（bella/GLM，凭 ~/.pi auth）· 仅 MN_STAGED_LLM=pi-cli 时注册；
-  // pi 优先、claude CLI 兜底（兜底实例自带 429 → Bella DeepSeek latch 政策）
-  if (process.env.MN_STAGED_LLM?.trim() === 'pi-cli') {
-    console.log('[LLM Router] 注册 pi-cli Provider（pi -p 优先，claude CLI 兜底，仅 provider=pi-cli 时使用）');
+  if (stagedLlm === 'pi-cli') {
     router.registerProvider(new PiCliLLMProvider({
       log: console.warn.bind(console),
       fallback: new ClaudeCliLLMProvider({ log: console.warn.bind(console) }),
     }));
+    stagedProviders.push('pi-cli');
+  }
+  if (stagedProviders.length) {
+    console.log(`[LLM Router] 注册 staged Providers: ${stagedProviders.join(', ')}（MN_STAGED_LLM，不进路由表）`);
   }
 
   // 确保至少有一个 Provider
