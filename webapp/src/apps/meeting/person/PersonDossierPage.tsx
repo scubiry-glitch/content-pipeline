@@ -158,7 +158,7 @@ export function PersonDossierPage() {
           expertExport={expertExport}
           expectedWorkspace={loadedWorkspace}
           onSwitchWorkspace={auth?.switchWorkspace}
-          freshOnOpen
+          selectSourcesFirst
           onExported={setExpertExport}
           onClose={() => setExpertOpen(false)}
         />

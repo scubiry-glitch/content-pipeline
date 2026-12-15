@@ -211,3 +211,69 @@ it('新建专家模式（willOverwrite=false）：直接确认新建，不显示
   expect(text).toContain('确认新建专家');
   expect(text).not.toContain('保留旧版');
 });
+
+it('selectSourcesFirst 模式：打开先展开原料勾选清单，不自动启动 LLM，勾选文档点开始后再带所选清单生成', async () => {
+  getExpertProfileSources.mockResolvedValue({
+    expertId: 'E07-li-yingxin',
+    linkedPersonId: 'p-li',
+    domainCode: 'E07',
+    level: 'domain',
+    meetings: [{ id: 'm1', title: 'Q4渠道复盘会', date: '2026-12-10', hasAnalysis: true }],
+    knowledgeSources: [{ id: 'ks1', sourceType: 'publication', title: '渠道白皮书', summary: '摘要', assetId: 'asset_1', createdAt: '2026-12-15' }],
+    workspaceDocs: [{ id: 'doc1', title: '年度复盘文档', type: 'file', createdAt: '2026-12-14' }],
+  });
+  streamExpertLLMProfile.mockResolvedValue({
+    content: '# 黎颖欣\n```json\n{"name":"黎颖欣"}\n```',
+    model: 'glm-5.3-flash',
+    usage: null,
+    generatedAt: '2026-12-15T10:00:00Z',
+    sources: { meetings: 1, commitments: 0, roleTrajectory: 0, speechRows: 0, silenceRows: 0, biases: 0, segments: 1, documents: 2, scopeId: null },
+    promptChars: 1400,
+  });
+
+  await act(async () => {
+    root = create(
+      <PersonLLMProfileModal
+        expertId="E07-li-yingxin"
+        personName="黎颖欣"
+        selectSourcesFirst
+        onClose={() => {}}
+      />,
+    );
+  });
+
+  // 打开时不自动调 LLM，且原料清单默认展开可见
+  expect(streamExpertLLMProfile).not.toHaveBeenCalled();
+  const initialText = JSON.stringify(root.toJSON());
+  expect(initialText).toContain('Q4渠道复盘会');
+  expect(initialText).toContain('年度复盘文档');
+  expect(initialText).toContain('开始生成画像');
+
+  // 勾选知识库文档 doc1（第三个 checkbox）
+  const checkboxes = root.root.findAllByType('input').filter((i) => i.props.type === 'checkbox');
+  expect(checkboxes.length).toBe(3);
+  await act(async () => {
+    checkboxes[2].props.onChange();
+  });
+
+  // 点“开始生成画像”
+  const startBtn = root.root.findAllByType('button').find((b) =>
+    b.children.some((c) => typeof c === 'string' && c.includes('开始生成画像')),
+  )!;
+  expect(startBtn).toBeDefined();
+  await act(async () => {
+    await startBtn.props.onClick();
+  });
+
+  expect(streamExpertLLMProfile).toHaveBeenCalledTimes(1);
+  expect(streamExpertLLMProfile).toHaveBeenCalledWith(
+    'E07-li-yingxin',
+    expect.objectContaining({
+      meetingIds: ['m1'],
+      knowledgeSourceIds: ['ks1'],
+      assetIds: ['doc1'],
+    }),
+    expect.any(Object),
+    expect.anything(),
+  );
+});

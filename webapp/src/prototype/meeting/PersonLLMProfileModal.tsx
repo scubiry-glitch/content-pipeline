@@ -71,6 +71,7 @@ export function PersonLLMProfileModal({
   expectedWorkspace,
   onSwitchWorkspace,
   freshOnOpen,
+  selectSourcesFirst,
   onExported,
   onClose,
 }: {
@@ -85,15 +86,20 @@ export function PersonLLMProfileModal({
   expectedWorkspace?: { id: string; name: string } | null;
   onSwitchWorkspace?: (workspaceId: string) => Promise<void>;
   /**
-   * true = 打开就按最近会议重新抽取 + 生成（不读缓存）。
-   * 人物档案页的"生成 / 更新专家档案"用它，保证带的是最新会议纪要抽取出的内容。
+   * true = 打开立即重新抽取 + 生成（不读缓存、不等待选原料）。
    */
   freshOnOpen?: boolean;
+  /**
+   * true = 打开时先展开「抽取原料清单」，让用户勾选会议纪要和文档后再手动点「开始生成画像」。
+   * 新建 / 更新专家档案入口使用此模式。
+   */
+  selectSourcesFirst?: boolean;
   onExported?: (info: PersonExpertExport) => void;
   onClose: () => void;
 }) {
   const isExpertMode = Boolean(expertId);
-  const [state, setState] = useState<'idle' | 'loading' | 'ok' | 'err'>('loading');
+  const [state, setState] = useState<'idle' | 'loading' | 'ok' | 'err'>(() => (selectSourcesFirst ? 'idle' : 'loading'));
+  const [pickerOpen, setPickerOpen] = useState<boolean>(() => Boolean(selectSourcesFirst));
   const [result, setResult] = useState<Result | null>(null);
   const [streamMeta, setStreamMeta] = useState<{ sources: Sources; promptChars: number } | null>(null);
   const [streamFallback, setStreamFallback] = useState<{ label: string; model: string; reason: string } | null>(null);
@@ -294,6 +300,7 @@ export function PersonLLMProfileModal({
 
     if (persist) setPersisting(true);
     else {
+      setPickerOpen(false);
       setState('loading');
       setErrMsg(null);
       setErrStatus(null);
@@ -374,7 +381,7 @@ export function PersonLLMProfileModal({
   // 这里用 ref 锁住 (personId|scopeId) 这个键：同一个键的第二次 effect 直接 return。
   const inflightKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    const key = `${personId ?? ''}|${expertId ?? ''}|${scopeId ?? ''}|${freshOnOpen ? 'fresh' : 'cache'}`;
+    const key = `${personId ?? ''}|${expertId ?? ''}|${scopeId ?? ''}|${selectSourcesFirst ? 'pick' : freshOnOpen ? 'fresh' : 'cache'}`;
     if (inflightKeyRef.current === key) return;
     inflightKeyRef.current = key;
 
@@ -382,6 +389,12 @@ export function PersonLLMProfileModal({
 
     let cancelled = false;
     (async () => {
+      if (selectSourcesFirst) {
+        setState('idle');
+        setPickerOpen(true);
+        setErrMsg(null);
+        return;
+      }
       setState('loading');
       setErrMsg(null);
       if (freshOnOpen || isExpertMode) {
@@ -407,9 +420,12 @@ export function PersonLLMProfileModal({
           return;
         }
       } catch {
-        // GET 缓存失败不阻塞主流程，掉到现场生成
+        // GET 缓存失败不阻塞主流程
       }
-      if (!cancelled) generate(false);
+      if (!cancelled) {
+        setState('idle');
+        setPickerOpen(true);
+      }
     })();
     return () => {
       cancelled = true;
@@ -474,16 +490,48 @@ export function PersonLLMProfileModal({
           <ProfileSourcesPicker
             catalog={sourcesCatalog}
             loading={sourcesLoading}
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
             selectedMeetingIds={selectedMeetingIds}
             selectedKnowledgeIds={selectedKnowledgeIds}
             selectedAssetIds={selectedAssetIds}
             onToggleMeeting={(id) => toggleId(selectedMeetingIds, id, setSelectedMeetingIds)}
+            onSelectAllMeetings={() => {
+              if (!sourcesCatalog) return;
+              setSourcesTouched(true);
+              setSelectedMeetingIds(sourcesCatalog.meetings.map((m) => m.id));
+            }}
+            onClearMeetings={() => {
+              setSourcesTouched(true);
+              setSelectedMeetingIds([]);
+            }}
             onToggleKnowledge={(id) => toggleId(selectedKnowledgeIds, id, setSelectedKnowledgeIds)}
             onToggleAsset={(id) => toggleId(selectedAssetIds, id, setSelectedAssetIds)}
             onSearchDocs={(q) => { void loadSourcesCatalog(q); }}
             onRegenerate={() => { void generate(false, true); }}
+            actionMode={state === 'idle' && !result ? 'start' : 'regenerate'}
             busy={state === 'loading'}
           />
+          {state === 'idle' && !pickerOpen && (
+            <div style={{
+              padding: '16px', borderRadius: 6,
+              background: 'var(--paper-2)', border: '1px dashed var(--line)',
+              fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.6,
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
+            }}>
+              <span>请先在上方展开「抽取原料清单」确认要纳入的会议纪要与文档，或直接开始生成。</span>
+              <button
+                type="button"
+                disabled={sourcesLoading || (selectedMeetingIds.length === 0 && selectedKnowledgeIds.length === 0 && selectedAssetIds.length === 0)}
+                onClick={() => { void generate(false, true); }}
+                style={{
+                  padding: '7px 14px', borderRadius: 4, fontSize: 12.5, fontWeight: 500,
+                  border: '1px solid #1A1410', background: '#1A1410', color: '#F0E8D6',
+                  cursor: sourcesLoading ? 'not-allowed' : 'pointer',
+                }}
+              >{sourcesLoading ? '加载清单中…' : '开始生成画像'}</button>
+            </div>
+          )}
           {state === 'loading' && (
             <div style={{ padding: streamText ? '8px 0' : 24 }}>
               <div style={{
@@ -797,6 +845,27 @@ export function PersonLLMProfileModal({
           padding: '12px 24px 16px', borderTop: '1px solid var(--line-2)',
           display: 'flex', alignItems: 'center', gap: 10,
         }}>
+          {state === 'idle' && (
+            <button
+              type="button"
+              disabled={sourcesLoading || (selectedMeetingIds.length === 0 && selectedKnowledgeIds.length === 0 && selectedAssetIds.length === 0)}
+              onClick={() => { void generate(false, true); }}
+              style={{
+                padding: '7px 16px', borderRadius: 4, fontSize: 12.5, fontWeight: 500,
+                border: '1px solid #1A1410',
+                background: sourcesLoading || (selectedMeetingIds.length === 0 && selectedKnowledgeIds.length === 0 && selectedAssetIds.length === 0)
+                  ? 'var(--paper-3)' : '#1A1410',
+                color: sourcesLoading || (selectedMeetingIds.length === 0 && selectedKnowledgeIds.length === 0 && selectedAssetIds.length === 0)
+                  ? 'var(--ink-3)' : '#F0E8D6',
+                cursor: sourcesLoading || (selectedMeetingIds.length === 0 && selectedKnowledgeIds.length === 0 && selectedAssetIds.length === 0)
+                  ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {sourcesLoading
+                ? '加载清单中…'
+                : `开始生成画像（${selectedMeetingIds.length} 会议 + ${selectedKnowledgeIds.length + selectedAssetIds.length} 文档）`}
+            </button>
+          )}
           {state === 'ok' && result && (
             <>
               {!isExpertMode && !result.fromCache && (

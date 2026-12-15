@@ -1798,7 +1798,7 @@ export function ExpertAdmin() {
         <PersonLLMProfileModal
           expertId={expertId}
           personName={expert.name}
-          freshOnOpen
+          selectSourcesFirst
           onExported={() => {
             void reloadExpert();
           }}
