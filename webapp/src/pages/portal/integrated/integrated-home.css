@@ -234,3 +234,26 @@
   .desk-focus-row small { display: none; }
   .desk-toolbar [role=group] { gap: 12px; }
 }
+
+/* 「我是谁」：问候里的名字可点开，编辑昵称并绑定当前工作区花名册里的人物 */
+.desk-name-wrap { position: relative; }
+.desk-name { all: unset; cursor: pointer; border-bottom: 1px dashed var(--desk-line); transition: color .15s, border-color .15s; }
+.desk-name:hover, .desk-name:focus-visible { color: var(--desk-accent); border-color: var(--desk-accent); }
+.desk-profile { position: absolute; z-index: 8; top: 100%; left: 0; margin-top: 10px; width: min(440px, 92vw); padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 12px; background: var(--desk-bg); border: 1px solid var(--desk-line); border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, .14); font: 14px/1.5 var(--desk-sans, system-ui, sans-serif); color: var(--desk-ink); text-align: left; }
+.desk-profile-title { font: 650 15px/1.4 var(--desk-song); }
+.desk-profile-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--desk-mid); }
+.desk-profile input { padding: 7px 10px; border: 1px solid var(--desk-line); border-radius: 8px; background: #fff; color: var(--desk-ink); font: inherit; }
+.desk-profile-binding { font-size: 14px; color: var(--desk-ink); }
+.desk-profile-muted { color: var(--desk-muted); }
+.desk-profile-link { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--desk-accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.desk-profile-results { list-style: none; margin: 2px 0 0; padding: 0; max-height: 200px; overflow: auto; border: 1px solid var(--desk-line); border-radius: 8px; }
+.desk-profile-results li + li { border-top: 1px solid var(--desk-line); }
+.desk-profile-results button { width: 100%; padding: 7px 10px; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.desk-profile-results button:hover, .desk-profile-results button[aria-pressed=true] { background: var(--desk-fill); color: var(--desk-accent); }
+.desk-profile-error { color: #b91c1c; font-size: 13px; }
+.desk-profile-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.desk-profile-actions button { padding: 6px 14px; border-radius: 8px; border: 1px solid var(--desk-line); background: var(--desk-bg); color: var(--desk-mid); font: inherit; cursor: pointer; }
+.desk-profile-actions .desk-profile-save { background: var(--desk-accent); border-color: var(--desk-accent); color: #fff; }
+.desk-profile-actions button:disabled { opacity: .6; cursor: default; }

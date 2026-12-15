@@ -72,6 +72,7 @@ const FILES = [
   '057-people-unique-per-workspace.sql',
   '058-meeting-asks.sql',
   '059-meeting-discussions.sql',
+  '060-user-person-binding.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {

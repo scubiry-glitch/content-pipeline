@@ -5,7 +5,7 @@ import IntegratedHome from './IntegratedHome';
 
 const { load, save, reload, auth, get } = vi.hoisted(() => ({
   load: vi.fn(), save: vi.fn(), reload: vi.fn(), get: vi.fn(),
-  auth: { user: { id: 'me', name: '测试' }, currentWorkspace: { id: 'workspace-a' as string | null } },
+  auth: { user: { id: 'me', name: '测试' }, currentWorkspace: { id: 'workspace-a' as string | null }, refresh: vi.fn() },
 }));
 vi.mock('./useDeskFeed', () => ({ useDeskFeed: load }));
 vi.mock('../../../api/client', () => ({ default: { get } }));
@@ -13,6 +13,7 @@ vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../../../components/WorkspacePill', () => ({ WorkspacePill: () => null }));
 vi.mock('../../../apps/ceo/planning/planningApi', () => ({ ceoPlanningApi: { saveItem: save } }));
 vi.mock('./AskOnFocus', () => ({ default: () => <button>问这场会</button> }));
+vi.mock('./ProfileEditor', () => ({ ProfileEditor: ({ name }: { name: string }) => <div>profile-editor:{name}</div> }));
 
 const focus = { id: 'a', sourceKey: 'mn.commitment:1', title: '确认报价', basisVersion: 'v1',
   category: 'due_soon_commitment', priority: 'P1', rationale: '期限提前', actionHint: '向负责人核实',
@@ -94,6 +95,13 @@ it('无工作区时不请求规划，显示工作区入口', () => {
   expect(get).not.toHaveBeenCalled();
   expect(content()).not.toContain('确认报价');
   expect(links()).toContain('/settings/workspaces');
+});
+
+it('问候里的名字可点开，编辑昵称与花名册人物', () => {
+  mount();
+  expect(content()).not.toContain('profile-editor');
+  click('测试');
+  expect(content()).toContain('profile-editor:');
 });
 
 it('时刻在跨会变化与近期资料之间，读取工作区内的时刻', async () => {

@@ -46,6 +46,7 @@ import { registerTranscriptRoutes } from './routes/transcript.js';
 import { registerMeetingAskRoutes } from './routes/meetingAsk.js';
 import { registerMeetingDiscussRoutes } from './routes/meetingDiscuss.js';
 import { registerPersonDossierRoutes } from './routes/personDossier.js';
+import { registerPersonBindingRoutes } from './routes/personBinding.js';
 import { registerPersonLlmProfileRoutes } from './routes/personLlmProfile.js';
 import {
   mergeExpertProfileFields,
@@ -2620,6 +2621,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     registerMeetingAskRoutes(fastify, { engine });
     registerMeetingDiscussRoutes(fastify, { engine });
     registerPersonDossierRoutes(fastify, { engine });
+    registerPersonBindingRoutes(fastify, { engine });
 
     /**
      * PUT /people/:id · 改名

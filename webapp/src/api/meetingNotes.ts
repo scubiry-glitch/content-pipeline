@@ -593,6 +593,25 @@ export const meetingNotesApi = {
     }>(`/people/${id}`),
 
   /**
+   * 我在当前工作区花名册里绑定的人物（整合工作台「我是谁」）；未绑定返回 data=null。
+   */
+  getMyPerson: () =>
+    jget<{ data: { personId: string; canonicalName: string; aliases: string[] } | null; meta: import('../shared/viewMeta').ViewMeta }>('/me/person'),
+
+  /** 绑定 / 解除（personId=null）我在当前工作区的人物。人物必须属于当前工作区，否则 404。 */
+  setMyPerson: (personId: string | null) =>
+    jput<{ data: { personId: string; canonicalName: string; aliases: string[] } | null; meta: import('../shared/viewMeta').ViewMeta }>(
+      '/me/person',
+      { personId },
+    ),
+
+  /** 按姓名 / 别名模糊搜索花名册（含共享库），用于「绑定到哪个人物」的选择。 */
+  searchPeople: (q: string, limit = 8) =>
+    jget<{ items: Array<{ id: string; canonicalName: string; aliases: string[]; role: string | null; org: string | null }> }>(
+      `/people?q=${encodeURIComponent(q)}&limit=${limit}`,
+    ),
+
+  /**
    * 合并两个人物：把 fromId 合并到 :id（target 胜出）。
    * 11 张引用表 person_id reassign，source 的 canonical+aliases 并入 target.aliases，
    * 最后 DELETE source 行。整个操作 atomic（plpgsql 函数体隐式 transactional）。
