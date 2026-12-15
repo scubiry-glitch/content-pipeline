@@ -58,6 +58,8 @@ export function PersonLLMProfileModal({
   personName,
   scopeId,
   expertExport,
+  expectedWorkspace,
+  onSwitchWorkspace,
   freshOnOpen,
   onExported,
   onClose,
@@ -67,6 +69,9 @@ export function PersonLLMProfileModal({
   scopeId?: string;
   /** 上次导入专家库的记录；有则默认"更新同一条"，无则默认新建 */
   expertExport?: PersonExpertExport | null;
+  /** 页面加载该人物时所在的工作区（用于多标签页切换工作区后给出明确提示并一键切回） */
+  expectedWorkspace?: { id: string; name: string } | null;
+  onSwitchWorkspace?: (workspaceId: string) => Promise<void>;
   /**
    * true = 打开就按最近会议重新抽取 + 生成（不读缓存）。
    * 人物档案页的"生成 / 更新专家档案"用它，保证带的是最新会议纪要抽取出的内容。
@@ -78,6 +83,8 @@ export function PersonLLMProfileModal({
   const [state, setState] = useState<'idle' | 'loading' | 'ok' | 'err'>('loading');
   const [result, setResult] = useState<Result | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [errStatus, setErrStatus] = useState<number | null>(null);
+  const [switchingWs, setSwitchingWs] = useState(false);
   const [persisting, setPersisting] = useState(false);
   const [persisted, setPersisted] = useState(false);
 
@@ -112,9 +119,18 @@ export function PersonLLMProfileModal({
   const [exported, setExported] = useState<{ expert_id: string; domainName: string; level: string; wasOverwrite: boolean; workspaceName: string | null } | null>(null);
   const [exportErr, setExportErr] = useState<string | null>(null);
 
+  function formatNotFoundMsg() {
+    if (expectedWorkspace?.name) {
+      return `当前工作区找不到该人物（可能已在其他标签页切换了工作区；此页打开时位于「${expectedWorkspace.name}」）。`;
+    }
+    return '当前工作区找不到该人物（可能已在其他标签页切换了工作区，或该人物已被合并/删除），请切换回对应工作区并刷新页面后重试。';
+  }
+
   function exportErrMsg(e: any) {
     const code = (e as { code?: string }).code;
-    return code === 'NO_PROFILE' ? '请先点"保存到人物 metadata"再导入。'
+    const status = (e as { status?: number }).status;
+    return status === 404 ? formatNotFoundMsg()
+      : code === 'NO_PROFILE' ? '请先点"保存到人物 metadata"再导入。'
       : code === 'NO_JSON_BLOCK' ? '画像里没有结构化 JSON 区块，请点"重新生成"再试。'
       : code === 'JSON_PARSE_FAIL' ? `LLM 生成的 JSON 不合法：${e?.message ?? ''}`
       : e?.message ?? String(e);
@@ -187,7 +203,7 @@ export function PersonLLMProfileModal({
 
   async function generate(persist: boolean) {
     if (persist) setPersisting(true);
-    else { setState('loading'); setErrMsg(null); setPersisted(false); }
+    else { setState('loading'); setErrMsg(null); setErrStatus(null); setPersisted(false); }
     try {
       const r = await meetingNotesApi.generatePersonLLMProfile(personId, { scopeId, persist });
       setResult({ ...r, fromCache: false });
@@ -195,15 +211,33 @@ export function PersonLLMProfileModal({
       if (persist) setPersisted(true);
     } catch (e: any) {
       const code = (e as { code?: string }).code;
-      const msg = code === 'NO_HISTORY'
+      const status = (e as { status?: number }).status ?? null;
+      const msg = status === 404
+        ? formatNotFoundMsg()
+        : code === 'NO_HISTORY'
         ? '该人物没有任何关联会议轨迹，无法生成画像。'
         : code === 'LLM_UNAVAILABLE'
         ? `LLM 不可达：${e.message ?? ''}`
         : e?.message ?? String(e);
+      setErrStatus(status);
       setErrMsg(msg);
       setState('err');
     } finally {
       setPersisting(false);
+    }
+  }
+
+  async function switchBackAndRetry() {
+    if (!expectedWorkspace || !onSwitchWorkspace) return;
+    setSwitchingWs(true);
+    try {
+      await onSwitchWorkspace(expectedWorkspace.id);
+      await generate(false);
+    } catch (e: any) {
+      setErrMsg(`切回工作区「${expectedWorkspace.name}」失败：${e?.message ?? String(e)}`);
+      setState('err');
+    } finally {
+      setSwitchingWs(false);
     }
   }
 
@@ -306,8 +340,14 @@ export function PersonLLMProfileModal({
               fontSize: 12.5, lineHeight: 1.5,
             }}>
               {errMsg}
-              <div style={{ marginTop: 10 }}>
-                <button onClick={() => generate(false)} style={{
+              <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {errStatus === 404 && expectedWorkspace && onSwitchWorkspace && (
+                  <button onClick={switchBackAndRetry} disabled={switchingWs} style={{
+                    padding: '6px 12px', border: '1px solid #991b1b', background: '#991b1b',
+                    color: '#fff', borderRadius: 4, fontSize: 12, cursor: switchingWs ? 'wait' : 'pointer',
+                  }}>{switchingWs ? '切换中…' : `切回「${expectedWorkspace.name}」并重试`}</button>
+                )}
+                <button onClick={() => generate(false)} disabled={switchingWs} style={{
                   padding: '6px 12px', border: '1px solid #fecaca', background: '#fff',
                   color: '#991b1b', borderRadius: 4, fontSize: 12, cursor: 'pointer',
                 }}>重试</button>

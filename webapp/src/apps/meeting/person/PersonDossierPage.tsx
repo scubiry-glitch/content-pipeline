@@ -9,6 +9,7 @@ import './person-dossier.css';
 import { meetingTopicsLink } from '../../../shared/appLinks';
 import { meetingV1Api, type PersonDossierResponse } from '../v1Api';
 import { meetingNotesApi } from '../../../api/meetingNotes';
+import { useOptionalAuth } from '../../../contexts/AuthContext';
 import { PersonLLMProfileModal, type PersonExpertExport } from '../../../prototype/meeting/PersonLLMProfileModal';
 
 type CmtFilter = 'all' | 'done' | 'slipped' | 'active' | 'cancelled';
@@ -42,11 +43,13 @@ export function PersonDossierPage() {
   const [error, setError] = useState<string | null>(null);
 
   // 专家档案：mn_people.metadata.expert_export（上次导入专家库的记录），只决定按钮文案和默认写回哪条
+  const auth = useOptionalAuth();
   const [expertOpen, setExpertOpen] = useState(false);
   const [expertExport, setExpertExport] = useState<PersonExpertExport | null>(null);
+  const [loadedWorkspace, setLoadedWorkspace] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || typeof meetingNotesApi.getPerson !== 'function') return;
     let current = true;
     meetingNotesApi.getPerson(id).then((person) => {
       if (!current) return;
@@ -70,6 +73,9 @@ export function PersonDossierPage() {
     }).then(res => {
       if (!current) return;
       setData(res);
+      if (auth?.currentWorkspace) {
+        setLoadedWorkspace({ id: auth.currentWorkspace.id, name: auth.currentWorkspace.name });
+      }
       setLoading(false);
     }).catch(error => {
       if (!current) return;
@@ -132,6 +138,8 @@ export function PersonDossierPage() {
           personId={id}
           personName={data.person.name}
           expertExport={expertExport}
+          expectedWorkspace={loadedWorkspace}
+          onSwitchWorkspace={auth?.switchWorkspace}
           freshOnOpen
           onExported={setExpertExport}
           onClose={() => setExpertOpen(false)}

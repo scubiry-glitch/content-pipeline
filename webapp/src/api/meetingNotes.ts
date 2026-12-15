@@ -62,10 +62,19 @@ export interface MeetingTodayStats {
 const API_BASE = '/api/v1/meeting-notes';
 
 // Fastify 4 默认对 Content-Type: application/json 的 DELETE / 空 POST 校验 body 非空，
-// 否则抛 FST_ERR_CTP_EMPTY_JSON_BODY (400)。所以无 body 时只发 X-API-Key，不带 Content-Type。
-const authHeader = () => ({
-  'X-API-Key': (import.meta as any).env?.VITE_API_KEY || 'dev-api-key',
-});
+// 否则抛 FST_ERR_CTP_EMPTY_JSON_BODY (400)。所以无 body 时只发认证头，不带 Content-Type。
+const authHeader = (): Record<string, string> => {
+  const headers: Record<string, string> = {};
+  try {
+    const bearer = typeof localStorage !== 'undefined' ? localStorage.getItem('cp_bearer_token') : null;
+    if (bearer) {
+      headers.Authorization = `Bearer ${bearer}`;
+      return headers;
+    }
+  } catch { /* ignore */ }
+  headers['X-API-Key'] = (import.meta as any).env?.VITE_API_KEY || 'dev-api-key';
+  return headers;
+};
 const jsonHeaders = () => ({
   ...authHeader(),
   'Content-Type': 'application/json',
@@ -93,7 +102,7 @@ async function throwHttpError(method: string, path: string, r: Response): Promis
 }
 
 async function jget<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const r = await fetch(`${API_BASE}${path}`, { headers: authHeader(), signal });
+  const r = await fetch(`${API_BASE}${path}`, { headers: authHeader(), credentials: 'include', signal });
   if (!r.ok) await throwHttpError('GET', path, r);
   return r.json();
 }
@@ -102,6 +111,7 @@ async function jpost<T>(path: string, body?: any): Promise<T> {
   const hasBody = body !== undefined && body !== null;
   const r = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
+    credentials: 'include',
     headers: hasBody ? jsonHeaders() : authHeader(),
     body: hasBody ? JSON.stringify(body) : undefined,
   });
@@ -110,7 +120,7 @@ async function jpost<T>(path: string, body?: any): Promise<T> {
 }
 
 async function jdelete<T>(path: string): Promise<T> {
-  const r = await fetch(`${API_BASE}${path}`, { method: 'DELETE', headers: authHeader() });
+  const r = await fetch(`${API_BASE}${path}`, { method: 'DELETE', credentials: 'include', headers: authHeader() });
   if (!r.ok) throw new Error(`DELETE ${path} → ${r.status}`);
   return r.json();
 }
@@ -119,6 +129,7 @@ async function jput<T>(path: string, body?: any): Promise<T> {
   const hasBody = body !== undefined && body !== null;
   const r = await fetch(`${API_BASE}${path}`, {
     method: 'PUT',
+    credentials: 'include',
     headers: hasBody ? jsonHeaders() : authHeader(),
     body: hasBody ? JSON.stringify(body) : undefined,
   });
