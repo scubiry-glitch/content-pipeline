@@ -18,7 +18,8 @@ interface AppEntry {
 }
 
 const APPS: AppEntry[] = [
-  { id: 'portal',    label: '中枢导航',   sub: 'Atelier · 全域工作台', path: '/',                     theme: 'portal',  glyph: 'A' },
+  { id: 'portal',    label: '中枢导航',   sub: '整合工作台 · 默认主页', path: '/',                     theme: 'portal',  glyph: 'A' },
+  { id: 'portal-v2', label: '原首页',     sub: 'Atelier · 全域工作台', path: '/v2',                   theme: 'portal',  glyph: '原' },
   { id: 'meeting',   label: '会议纪要',   sub: 'Minutes · 三轴视图',   path: '/meeting/today',        theme: 'meeting', glyph: 'M' },
   { id: 'ceo',       label: 'CEO 应用',   sub: '六棱镜 · 内部世界',    path: '/ceo/internal/ceo',     theme: 'ceo',     glyph: 'C' },
   { id: 'library',   label: '内容库',     sub: '事实 · 实体 · 知识',   path: '/content-library',      theme: 'meeting', glyph: 'L' },

@@ -142,6 +142,11 @@ it('首页先呈现头图再呈现五个主导航项，工坊仍可从题签进�
   expect(links()).toContain('/home-preview/studio');
 });
 
+it('题头保留通往原首页 /v2 的入口', () => {
+  mount();
+  expect(links()).toContain('/v2');
+});
+
 it('五幅题签集中在今日重点和待跟进之后，保留常驻的全部信笺入口', () => {
   mount();
   const bands = tree.root.findByProps({ 'aria-label': '频道题签' }).findAllByType('a');

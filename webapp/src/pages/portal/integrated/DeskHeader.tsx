@@ -45,6 +45,7 @@ export function DeskHeader({ signals, page }: Pick<DeskFeed, 'signals'> & { page
       <div className="desk-tools">
         <Link className="desk-letter" aria-current={page === 'moments' ? 'page' : undefined}
           to={channelPath('moments')}><MailOpen size={15} />全部信笺</Link>
+        <Link className="desk-letter" to="/v2" title="原 Atelier 门户首页">原首页</Link>
         <button className="desk-search" aria-label="快捷导航，⌘ K 或 Ctrl K" onClick={() => setOpen(true)}>
           <Search size={15} /><kbd>⌘ K</kbd>
         </button>

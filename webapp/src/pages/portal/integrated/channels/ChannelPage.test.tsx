@@ -43,7 +43,7 @@ it.each([
   ['studio', '/tasks', '/assets', '任务进度'],
 ])('新版 %s 保留原频道入口、重点子页和当前导航', async (key, old, sub, content) => {
   await mount(key);
-  expect(links()).toEqual(expect.arrayContaining([old, sub, '/', '/home-preview/moments']));
+  expect(links()).toEqual(expect.arrayContaining([old, sub, '/', '/home-preview/moments', '/v2']));
   expect(tree.root.findAllByType('a').filter(a=>a.props['aria-current']==='page').map(a=>a.props.href))
     .toEqual(['/home-preview/' + key]);
   expect(text()).toContain('原频道首页');
