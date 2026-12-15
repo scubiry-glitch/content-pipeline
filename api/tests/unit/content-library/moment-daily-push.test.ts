@@ -282,3 +282,11 @@ describe('每日八点半信笺飞书推送（知识库助手）', () => {
     expect(sql).toContain("WHERE state IN ('sending', 'sent')");
   });
 });
+
+describe('日推只发本版本模型稿', () => {
+  it('候选 SQL 要求 written 且 writing_revision 与当前来源版本一致', () => {
+    const src = readFileSync(new URL('../../../src/modules/content-library/moments/dailyPush.ts', import.meta.url), 'utf8');
+    expect(src).toContain("AND c.writing_state = 'written'");
+    expect(src).toContain('AND c.writing_revision = c.source_revision');
+  });
+});

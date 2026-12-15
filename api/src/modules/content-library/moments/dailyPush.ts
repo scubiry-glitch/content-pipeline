@@ -412,6 +412,8 @@ export async function pushDailyMomentToFeishu(
         AND a.confidentiality IN ('public', 'internal')
         -- 只推模型写过的卡：规则模板稿（含 internal 永不外发写作的卡）不进群
         AND c.writing_state = 'written'
+        -- 重筛后正文会被换回规则稿，但 writing_state 仍是旧值；只认本版本写过的
+        AND c.writing_revision = c.source_revision
         AND ${visible}
         AND c.source_type = ${sourceType}
         AND c.source_revision = ${revision}
