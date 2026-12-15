@@ -2,7 +2,7 @@
 // 顶栏显示 meeting 元数据 + A/B/C tab 切换 + 导航回库
 // 真正内容由子路由 VariantEditorial / VariantThreads / VariantReview 提供
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { NavLink, Outlet, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { Icon, MonoMeta, Chip } from './_atoms';
 import { knowledgeReturn } from '../../shared/knowledgeReturn';
@@ -10,6 +10,10 @@ import { followUpReturn } from '../../apps/meeting/today/followUpLinks';
 import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
 import { useForceMock } from './_mockToggle';
 import { useIsMobile } from '../../shared/useIsMobile';
+import { ContentSkeleton } from '../../shared/LoadingFrame';
+import { PageLoading } from '../../shared/WorkspaceScreen';
+import { useViewCache } from '../../shared/viewCache';
+import { preloadMeetingDetailTab } from '../../apps/meeting/preload';
 import { AxisVersionPanel } from './AxisVersionPanel';
 import { MeetingAskProvider } from '../../apps/meeting/ask/MeetingAskProvider';
 import { AskButton } from '../../apps/meeting/ask/askContext';
@@ -70,23 +74,37 @@ export function MeetingDetailShell() {
   const navigate = useNavigate();
   const forceMock = useForceMock();
   const isMobile = useIsMobile();
+  const viewCache = useViewCache();
 
   const [params] = useSearchParams();
   const back = knowledgeReturn(params) ?? followUpReturn(params);
   const [retry, setRetry] = useState(0);
   const returnTo = back ? '?' + new URLSearchParams({ returnTo: back.to }) : '';
 
-  const [apiTitle, setApiTitle] = useState<string | null>(null);
-  const [apiState, setApiState] = useState<'loading' | 'ok' | 'error' | 'skipped'>('skipped');
+  const canUseLive = !forceMock && Boolean(id) && UUID_RE.test(id);
+  const detailCacheKey = canUseLive ? `meeting:detail:${id}` : '';
+  const healthCacheKey = canUseLive ? `meeting:health:${id}` : '';
+  const initialDetailHit = detailCacheKey ? viewCache?.get<any>(detailCacheKey)?.data : undefined;
+  const initialValidDetail = initialDetailHit?.analysis?.meetingId === id ? initialDetailHit : null;
+  const initialHealthHit = healthCacheKey ? viewCache?.get<MeetingHealth | null>(healthCacheKey)?.data : undefined;
+
+  const [apiTitle, setApiTitle] = useState<string | null>(() =>
+    initialValidDetail?.analysis?.title ? String(initialValidDetail.analysis.title) : null,
+  );
+  const [apiState, setApiState] = useState<'loading' | 'ok' | 'error' | 'skipped'>(() =>
+    !canUseLive ? 'skipped' : initialValidDetail ? 'ok' : 'loading',
+  );
   /** 缓存完整 detail 响应供 Variants 通过 Outlet context 复用 — 避免子组件重复 fetch */
-  const [apiDetail, setApiDetail] = useState<any | null>(null);
+  const [apiDetail, setApiDetail] = useState<any | null>(() => initialValidDetail);
   /** R3-A · 改动一：单场体征 health 数据（4 徽章 + Outlet 透传） */
-  const [health, setHealth] = useState<MeetingHealth | null>(null);
+  const [health, setHealth] = useState<MeetingHealth | null>(() => initialHealthHit ?? null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [savingTitle, setSavingTitle] = useState(false);
   // claude-cli 模式标记 — 取自 assets.metadata.claudeSession
-  const [claudeSession, setClaudeSession] = useState<{ sessionId?: string; lastResumedAt?: string; runCount?: number } | null>(null);
+  const [claudeSession, setClaudeSession] = useState<{ sessionId?: string; lastResumedAt?: string; runCount?: number } | null>(
+    () => initialValidDetail?.analysis?.claudeSession ?? null,
+  );
   // 最近一次 run 来源（mode + model），用于 B 视图顶部展示模式标签 + hover 模型名
   const [runSource, setRunSource] = useState<{
     runId?: string;
@@ -96,11 +114,11 @@ export function MeetingDetailShell() {
     llmCalls?: number;
     inputTokens?: number;
     outputTokens?: number;
-  } | null>(null);
+  } | null>(() => initialValidDetail?.analysis?.runSource ?? null);
   const [triggering, setTriggering] = useState(false);
 
   useEffect(() => {
-    if (forceMock || !id || !UUID_RE.test(id)) {
+    if (!canUseLive) {
       setApiState('skipped');
       setApiDetail(null);
       setRunSource(null);
@@ -108,25 +126,44 @@ export function MeetingDetailShell() {
       setEditingTitle(false);
       return;
     }
-    setApiState('loading');
-    setApiTitle(null);
-    setApiDetail(null);
-    setRunSource(null);
-    setHealth(null);
+    const rawHit = retry === 0 && detailCacheKey ? viewCache?.get<any>(detailCacheKey)?.data : undefined;
+    const hit = rawHit?.analysis?.meetingId === id ? rawHit : null;
+    const healthHit = retry === 0 && healthCacheKey ? viewCache?.get<MeetingHealth | null>(healthCacheKey)?.data : undefined;
+    if (hit) {
+      setApiTitle(hit.analysis?.title ? String(hit.analysis.title) : null);
+      setClaudeSession(hit.analysis?.claudeSession ?? null);
+      setRunSource(hit.analysis?.runSource ?? null);
+      setApiDetail(hit);
+      setHealth(healthHit ?? null);
+      setApiState('ok');
+    } else {
+      setApiState('loading');
+      setApiTitle(null);
+      setApiDetail(null);
+      setRunSource(null);
+      setHealth(null);
+    }
     setEditingTitle(false);
     let cancelled = false;
     // R3-A · 并行拉 health（顶部 4 徽章 + Outlet 透传），失败不影响主 detail 加载
     meetingNotesApi.getMeetingHealth(id)
-      .then((h: MeetingHealth | null) => { if (!cancelled) setHealth(h); })
-      .catch(() => { if (!cancelled) setHealth(null); });
+      .then((h: MeetingHealth | null) => {
+        if (cancelled) return;
+        if (healthCacheKey) viewCache?.set(healthCacheKey, h);
+        setHealth(h);
+      })
+      .catch(() => {
+        if (!cancelled && !hit) setHealth(null);
+      });
     // 单一 fetch — 同时供 shell 顶栏与子 Variants 消费，Variants 通过 useMeetingDetail() 读取
     meetingNotesApi.getMeetingDetail(id, 'A')
       .then((r: any) => {
         if (cancelled) return;
         if (r?.analysis?.meetingId !== id) {
-          setApiState('error');
+          if (!hit) setApiState('error');
           return;
         }
+        if (detailCacheKey) viewCache?.set(detailCacheKey, r);
         const a = r.analysis;
         if (a.title) setApiTitle(String(a.title));
         setClaudeSession(a.claudeSession ?? null);
@@ -135,13 +172,13 @@ export function MeetingDetailShell() {
         setApiState('ok');
       })
       .catch(() => {
-        if (cancelled) return;
+        if (cancelled || hit) return;
         setRunSource(null);
         setApiDetail(null);
         setApiState('error');
       });
     return () => { cancelled = true; };
-  }, [id, forceMock, retry]);
+  }, [id, canUseLive, retry, viewCache, detailCacheKey, healthCacheKey]);
 
   const effectiveTitle = apiTitle ?? (apiState === 'ok' ? '未命名会议' : '加载中…');
   const detailDate = apiDetail?.analysis?.meetingId === id ? apiDetail.analysis.date : undefined;
@@ -167,7 +204,15 @@ export function MeetingDetailShell() {
     try {
       setSavingTitle(true);
       const updated = await meetingNotesApi.updateMeeting(id, { title: nextTitle });
-      setApiTitle(updated?.title ?? nextTitle);
+      const savedTitle = updated?.title ?? nextTitle;
+      setApiTitle(savedTitle);
+      if (detailCacheKey && apiDetail) {
+        const nextDetail = { ...apiDetail, analysis: { ...apiDetail.analysis, title: savedTitle } };
+        setApiDetail(nextDetail);
+        viewCache?.set(detailCacheKey, nextDetail);
+      }
+      viewCache?.invalidate('meeting:library:');
+      viewCache?.invalidate('meeting:today:');
       setEditingTitle(false);
       setTitleDraft('');
     } finally {
@@ -186,6 +231,7 @@ export function MeetingDetailShell() {
         triggeredBy: 'manual',
       });
       if (res.ok) {
+        if (detailCacheKey) viewCache?.invalidate(detailCacheKey);
         setRunSource((prev) => ({ ...prev, runId: res.runId ?? '', state: 'queued', mode: 'multi-axis' }));
       }
     } finally {
@@ -202,7 +248,9 @@ export function MeetingDetailShell() {
   const viewTabsRow = (
     <nav className="mn-segments mn-detail-views" aria-label="纪要视图">
       {views.map(v => (
-        <NavLink key={v.to} to={v.to + returnTo} title={v.sub} aria-label={v.label}>
+        <NavLink key={v.to} to={v.to + returnTo} title={v.sub} aria-label={v.label}
+          onMouseEnter={() => { void preloadMeetingDetailTab(v.to); }}
+          onFocus={() => { void preloadMeetingDetailTab(v.to); }}>
           {isMobile ? v.short : v.label}
         </NavLink>
       ))}
@@ -217,7 +265,6 @@ export function MeetingDetailShell() {
       {UUID_RE.test(id) && <button style={{ marginLeft: 12 }} onClick={() => setRetry(n => n + 1)}>重新加载</button>}
     </main>
   );
-  if (apiState !== 'ok') return <main className="meeting-proto" role="status" style={{ padding: 32 }}>正在读取会议…</main>;
 
   return (
     <MeetingAskProvider meetingId={id} meetingTitle={String(effectiveTitle ?? '')} enabled={!forceMock && UUID_RE.test(id) && apiState === 'ok'}>
@@ -240,7 +287,9 @@ export function MeetingDetailShell() {
           </button>
 
           <div className="mn-detail-name">
-            {editingTitle ? (
+            {apiState === 'loading' ? (
+              <ContentSkeleton variant="inline" label="正在读取会议标题…" />
+            ) : editingTitle ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
                 <input
                   aria-label="会议标题"
@@ -356,10 +405,10 @@ export function MeetingDetailShell() {
                 >Claude CLI</span>
               )}
             </>}
-            <VersionsButton meetingId={id} disabled={!UUID_RE.test(id)} iconOnly={isMobile} />
+            <VersionsButton meetingId={id} disabled={!UUID_RE.test(id) || apiState !== 'ok'} iconOnly={isMobile} />
             <AskButton label={isMobile ? '问' : '提问'} title="就这场会提问"
               style={{ padding: '5px 12px', fontSize: 13, borderRadius: 'var(--ui-radius)', fontWeight: 600 }} />
-            <ShareButton meetingId={id} disabled={!UUID_RE.test(id)} iconOnly={isMobile} />
+            <ShareButton meetingId={id} disabled={!UUID_RE.test(id) || apiState !== 'ok'} iconOnly={isMobile} />
           </div>
         </div>
         {apiDetail?.analysis?.attendanceNote && !apiDetail.analysis.participants?.length && (
@@ -383,14 +432,22 @@ export function MeetingDetailShell() {
       )}
 
       <main style={{ flex: 1, minWidth: 0, width: '100%', maxWidth: '100%', overflow: 'auto' }}>
-        <Outlet key={id + (forceMock ? '/demo' : '/live')} context={{
-          shellTitle: effectiveTitle,
-          meetingDetail: apiDetail,
-          detailState: apiState,
-          health,
-          runId: runSource?.runId ?? null,
-          runMode: runSource?.mode ?? null,
-        } satisfies MeetingShellContext} />
+        {apiState === 'loading' ? (
+          <ContentSkeleton variant="detail" label="正在读取会议…" showBar />
+        ) : (
+          <div className="mf-fade-in">
+            <Suspense fallback={<PageLoading variant="detail" label="正在切换纪要视图…" />}>
+              <Outlet key={id + (forceMock ? '/demo' : '/live')} context={{
+                shellTitle: effectiveTitle,
+                meetingDetail: apiDetail,
+                detailState: apiState,
+                health,
+                runId: runSource?.runId ?? null,
+                runMode: runSource?.mode ?? null,
+              } satisfies MeetingShellContext} />
+            </Suspense>
+          </div>
+        )}
       </main>
     </div>
     </MeetingAskProvider>

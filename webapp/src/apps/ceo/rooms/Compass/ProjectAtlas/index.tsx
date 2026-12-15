@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWorkspaceContext } from '../../../../../shared/workspaceContext';
+import { ContentSkeleton } from '../../../../../shared/LoadingFrame';
 import { fetchProjectAtlas, EMPTY_ATLAS, type AtlasData, type AtlasStar } from './_atlasApi';
 import { AtlasDecisionEchoes, AtlasTensions, MilestoneRiver } from './EvidencePanels';
 import './atlas.css';
@@ -24,7 +25,13 @@ const HEALTH_STROKE: Record<AtlasStar['health'], string> = {
 
 export function ProjectAtlas() {
   const { workspaceId, loading } = useWorkspaceContext();
-  if (loading) return <p role="status">正在读取工作区…</p>;
+  if (loading) {
+    return (
+      <div className="project-atlas" style={{ minHeight: '100vh', background: '#0E1A1A', color: '#E8EEF2', fontFamily: 'var(--sans)' }}>
+        <ContentSkeleton variant="detail" label="正在读取工作区…" showBar />
+      </div>
+    );
+  }
   return <AtlasView key={workspaceId} />;
 }
 
@@ -176,9 +183,15 @@ function AtlasView() {
       >
         <Block num="① starmap" title="项目星图" meta="大小=投入 · 颜色=健康 · 距中心=战略相关性" tall>
           {failed && <p role="alert">项目数据读取失败。 <button onClick={() => setAttempt(n => n + 1)}>重试</button></p>}
-          {loaded && !data.stars.length && <p className="atlas-note">当前工作区尚未建立战略线。</p>}
-          <Starmap stars={data.stars} hovered={hovered} setHovered={setHovered} />
-          <Legend legend={data.legend} />
+          {!loaded && !failed ? (
+            <ContentSkeleton variant="list" rows={4} label="正在读取项目星图…" />
+          ) : (
+            <div className="mf-fade-in">
+              {loaded && !data.stars.length && <p className="atlas-note">当前工作区尚未建立战略线。</p>}
+              <Starmap stars={data.stars} hovered={hovered} setHovered={setHovered} />
+              <Legend legend={data.legend} />
+            </div>
+          )}
           {hovered && (
             <div
               style={{

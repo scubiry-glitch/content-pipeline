@@ -743,12 +743,14 @@ export function CalloutCard({
 
 export function AxisLoadingSkeleton({ rows = 4 }: { rows?: number }) {
   return (
-    <div style={{ padding: '24px 32px 36px' }}>
+    <div className="mf-loading-shell" role="status" aria-busy="true" style={{ padding: '24px 32px 36px' }}>
+      <span className="mf-sr-only">正在读取列表…</span>
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} style={{
+        <div key={i} className="mf-skel-block" style={{
           height: i === 0 ? 20 : 52,
-          background: 'var(--paper-2)', borderRadius: 5, marginBottom: 10,
-          opacity: Math.max(0.3, 1 - i * 0.18),
+          borderRadius: 5,
+          marginBottom: 10,
+          opacity: Math.max(0.35, 1 - i * 0.14),
         }} />
       ))}
     </div>

@@ -2,6 +2,7 @@ import { CalendarDays, ChevronRight, CircleHelp, Clock3, Lightbulb } from 'lucid
 import { Link, useSearchParams } from 'react-router-dom';
 import type { MeetingTodayBucket, MeetingTodayItem, MeetingTodayStats } from '../../../api/meetingNotes';
 import { useAuth } from '../../../contexts/AuthContext';
+import { ContentSkeleton } from '../../../shared/LoadingFrame';
 import { axisKnowledgeLink, axisPeopleLink, axisProjectsLink, meetingDetailLink } from '../../../shared/appLinks';
 import { fetchFollowUps, fetchRecentMeetings, useFollowUpList, useTodaySection } from './todayData';
 import { useLocalDay } from '../calendarDay';
@@ -76,12 +77,12 @@ function FollowUpRow({ bucket, count, items }: RowProps) {
 
 function FollowUps({ stats }: { stats: Required<MeetingTodayStats> }) {
   const { commitments, openQuestions, newJudgments, previews } = stats;
-  return <>
+  return <div className="mf-fade-in">
     {commitments.overdue > 0 && <FollowUpRow bucket="overdue" count={commitments.overdue} items={previews.overdue} />}
     <FollowUpRow bucket="due" count={commitments.dueThisWeek} items={previews.due} />
     <FollowUpRow bucket="unresolved" count={openQuestions.longUnresolved} items={previews.unresolved} />
     <FollowUpRow bucket="judgments" count={newJudgments.total} items={previews.judgments} />
-  </>;
+  </div>;
 }
 
 function FollowUpList({ bucket, workspace }: { bucket: MeetingTodayBucket; workspace: string }) {
@@ -101,10 +102,12 @@ function FollowUpList({ bucket, workspace }: { bucket: MeetingTodayBucket; works
         </div>
       </header>
       {refreshed && status === 'ready' && <p role="status">列表已更新，已从头显示。</p>}
-      {items.length > 0 && <ul className="mt-follow-up-list" aria-label={title}>
+      {items.length > 0 && <ul className="mt-follow-up-list mf-fade-in" aria-label={title}>
         {items.map(item => <Item key={item.id} item={item} bucket={bucket} full />)}
       </ul>}
-      {status === 'loading' && <p role="status">正在读取跟进明细…</p>}
+      {status === 'loading' && (items.length === 0
+        ? <ContentSkeleton variant="list" rows={5} label="正在读取跟进明细…" />
+        : <p role="status">正在读取跟进明细…</p>)}
       {status === 'error' && <Retry message="跟进明细暂时无法加载" onRetry={load} />}
       {status === 'ready' && !items.length && <p role="status">暂无符合条件的记录。</p>}
       {status === 'ready' && next !== null && <button className="mt-load-more" type="button" onClick={load}>加载更多</button>}
@@ -113,14 +116,14 @@ function FollowUpList({ bucket, workspace }: { bucket: MeetingTodayBucket; works
 }
 
 function RecentMeetings() {
-  const recent = useTodaySection(fetchRecentMeetings);
+  const recent = useTodaySection(fetchRecentMeetings, 'meeting:today:recent');
   return <section aria-label="最近完成的解析">
     <Heading title="最近完成的解析" link="会议库" to="/meeting/library" />
-    {recent.status === 'loading' && <p role="status">正在读取解析记录…</p>}
+    {recent.status === 'loading' && <ContentSkeleton variant="list" rows={4} label="正在读取解析记录…" />}
     {recent.status === 'error' && <Retry message="解析记录暂时无法加载" onRetry={recent.retry} />}
     {recent.status === 'ready' && (!recent.data.length
       ? <div className="mt-empty"><strong>暂无新解析</strong><p>新会议处理完成后会出现在这里。</p></div>
-      : <ul>
+      : <ul className="mf-fade-in">
           {recent.data.map(({ id, title, time }) => <li key={id}>
             <Link className="mt-row mt-meeting" to={meetingDetailLink(id)}>
               <span className="mt-title">{title}</span>
@@ -133,7 +136,7 @@ function RecentMeetings() {
 }
 
 function TodayView({ date, workspace }: { date: Date; workspace: string }) {
-  const stats = useTodaySection(fetchFollowUps);
+  const stats = useTodaySection(fetchFollowUps, 'meeting:today:followups:' + date.toDateString());
   return <div className="meeting-today">
     <div className="mt-content">
       <header>
@@ -146,7 +149,7 @@ function TodayView({ date, workspace }: { date: Date; workspace: string }) {
       <div className="mt-columns">
         <section aria-label="需要跟进">
           <Heading title="需要跟进" link="全部承诺" to={commitmentsPath} />
-          {stats.status === 'loading' && <p role="status">正在读取跟进数据…</p>}
+          {stats.status === 'loading' && <ContentSkeleton variant="list" rows={4} label="正在读取跟进数据…" />}
           {stats.status === 'error' && <Retry message="跟进数据暂时无法加载" onRetry={stats.retry} />}
           {stats.status === 'ready' && <FollowUps stats={stats.data} />}
         </section>

@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronRight, CircleAlert, GitBranch, ChartNoAxesCombined } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useWorkspaceContext } from '../../shared';
+import { ContentSkeleton } from '../../shared/LoadingFrame';
+import { useViewCache } from '../../shared/viewCache';
 import { DIAGNOSTIC_BY_KEY, type DiagnosticFlag } from './graphModel';
 import { knowledgeApi, type QcHistorySummary, type QcSnapshot } from './knowledgeApi';
 import type { DailyIngestRow, IngestProgressData } from './KnowledgeOpsViews';
@@ -117,7 +119,7 @@ export function KnowledgeOverviewView({
           {stories.length ? (
             <>
               <p className="kb-overview-order">按信号分排序 · 满分 5 分</p>
-              <ol className="kb-overview-stories">
+              <ol className="kb-overview-stories mf-fade-in">
                 {stories.map((line) => {
                   const flag = FLAG_PRIORITY.find(f => line.flags.includes(f));
                   const def = flag && DIAGNOSTIC_BY_KEY[flag];
@@ -142,9 +144,11 @@ export function KnowledgeOverviewView({
                 })}
               </ol>
             </>
+          ) : loading.graph && !errors.graph ? (
+            <ContentSkeleton variant="list" rows={5} label="故事线加载中…" />
           ) : (
             <Empty>
-              {errors.graph ? '图谱加载失败' : loading.graph ? '故事线加载中…' : graph?.lineCount ? (
+              {errors.graph ? '图谱加载失败' : graph?.lineCount ? (
                 <>故事线均已归档。<Link to={`${basePath}/graph?diag=archived`}>查看已归档故事线</Link></>
               ) : (
                 <>还没有故事线。<Link to={`${basePath}/ingest`}>查看入库进度</Link></>
@@ -196,7 +200,11 @@ export function KnowledgeOverviewView({
               </Link>
             </div>
             {tiles.length === 0 ? (
-              <Empty>{errors.graph ? '图谱加载失败' : '加载中…'}</Empty>
+              !errors.graph && loading.graph ? (
+                <ContentSkeleton variant="list" rows={3} label="加载中…" />
+              ) : (
+                <Empty>{errors.graph ? '图谱加载失败' : '加载中…'}</Empty>
+              )
             ) : (
               <div className="kb-diag-grid">
                 {tiles.map((t) => (
@@ -226,7 +234,11 @@ export function KnowledgeOverviewView({
               </div>
             </div>
             {subjects.length === 0 ? (
-              <Empty>{errors.graph ? '图谱加载失败' : loading.graph ? '加载中…' : '还没有主体'}</Empty>
+              !errors.graph && loading.graph ? (
+                <ContentSkeleton variant="list" rows={3} label="加载中…" />
+              ) : (
+                <Empty>{errors.graph ? '图谱加载失败' : '还没有主体'}</Empty>
+              )
             ) : (
               <ul className="kb-subject-list">
                 {subjects.map((s) => (
@@ -267,8 +279,10 @@ export function KnowledgeOverviewView({
             </div>
             {daily && daily.length > 0 ? (
               <IngestTrendChart rows={daily} />
+            ) : !errors.daily && loading.daily ? (
+              <ContentSkeleton variant="list" rows={3} label="加载中…" />
             ) : (
-              <Empty>{errors.daily ? '入库趋势加载失败' : loading.daily ? '加载中…' : '近 30 天没有入库记录'}</Empty>
+              <Empty>{errors.daily ? '入库趋势加载失败' : '近 30 天没有入库记录'}</Empty>
             )}
           </section>
 
@@ -302,8 +316,10 @@ function QcTrendPanel({
       </div>
       {qc && qc.series?.length ? (
         <QcTrendChart qc={qc} />
+      ) : !error && loading ? (
+        <ContentSkeleton variant="list" rows={3} label="加载中…" />
       ) : (
-        <Empty>{error ? '质检历史加载失败' : loading ? '加载中…' : '还没有质检记录'}</Empty>
+        <Empty>{error ? '质检历史加载失败' : '还没有质检记录'}</Empty>
       )}
     </section>
   );
@@ -318,20 +334,36 @@ const REQUESTS = {
   hasIngestFailures: (signal: AbortSignal) => knowledgeApi.getIngestFailures(1, 0, signal).then(items => items.length > 0),
 };
 
-function useSection<T>(read: (signal: AbortSignal) => Promise<T>, enabled = true) {
-  const [value, setValue] = useState<T | null>(null);
+function useSection<T>(read: (signal: AbortSignal) => Promise<T>, enabled = true, cacheKey?: string) {
+  const cache = useViewCache();
+  const [value, setValue] = useState<T | null>(() => {
+    if (!enabled || !cacheKey) return null;
+    return cache?.get<T>(cacheKey)?.data ?? null;
+  });
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!enabled) return;
+    const hit = attempt === 0 && cacheKey ? cache?.get<T>(cacheKey)?.data ?? null : null;
+    if (hit !== null) {
+      setValue(hit);
+      setFailed(false);
+    }
     const controller = new AbortController();
     const { signal } = controller;
     read(signal).then(
-      result => { if (!signal.aborted) setValue(result); },
-      () => { if (!signal.aborted) setFailed(true); },
+      result => {
+        if (signal.aborted) return;
+        if (cacheKey) cache?.set(cacheKey, result);
+        setValue(result);
+        setFailed(false);
+      },
+      () => {
+        if (!signal.aborted && hit === null) setFailed(true);
+      },
     );
     return () => controller.abort();
-  }, [read, enabled, attempt]);
+  }, [read, enabled, attempt, cache, cacheKey]);
   return {
     value, failed, loading: enabled && !failed && value === null,
     retry: () => { setFailed(false); setAttempt(n => n + 1); },
@@ -341,12 +373,12 @@ function useSection<T>(read: (signal: AbortSignal) => Promise<T>, enabled = true
 function WorkspaceOverview({ basePath }: { basePath: string }) {
   const [showTrends, setShowTrends] = useState(false);
   const sections = {
-    graph: useSection(REQUESTS.graph),
-    progress: useSection(knowledgeApi.getIngestProgress),
-    qc: useSection(REQUESTS.qc),
-    hasIngestFailures: useSection(REQUESTS.hasIngestFailures),
-    daily: useSection(REQUESTS.daily, showTrends),
-    qcHistory: useSection(REQUESTS.qcHistory, showTrends),
+    graph: useSection(REQUESTS.graph, true, 'kb:overview:graph'),
+    progress: useSection(knowledgeApi.getIngestProgress, true, 'kb:overview:progress'),
+    qc: useSection(REQUESTS.qc, true, 'kb:overview:qc'),
+    hasIngestFailures: useSection(REQUESTS.hasIngestFailures, true, 'kb:overview:failures'),
+    daily: useSection(REQUESTS.daily, showTrends, 'kb:overview:daily'),
+    qcHistory: useSection(REQUESTS.qcHistory, showTrends, 'kb:overview:qcHistory'),
   };
   const loading: Partial<Record<Section, boolean>> = {};
   const errors: Partial<Record<Section, string>> = {};

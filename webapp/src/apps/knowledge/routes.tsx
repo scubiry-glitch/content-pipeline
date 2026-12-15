@@ -2,29 +2,41 @@ import { lazy } from 'react';
 import { Navigate, Route, useLocation } from 'react-router-dom';
 import { WorkspaceScreen } from '../../shared/WorkspaceScreen';
 import { knowledgeDestination } from './navigation';
+import {
+  loadDocumentsPage,
+  loadGraphTreePage,
+  loadIngestWorkspace,
+  loadKnowledgeOverviewPage,
+  loadKnowledgeShell,
+  loadNodeDetailPage,
+  loadPivotMatrixPage,
+  loadQcCardPage,
+  loadResearchProductsPage,
+  loadRoutesRegistryPage,
+  loadRunsWorkspace,
+  loadStorylineDeepLinkRedirect,
+  loadStorylineDetailPage,
+  loadStorylineWorkspace,
+  loadTimelinePage,
+} from './preload';
 
-const loadKnowledgeShell = () => import('./KnowledgeShell').then(m => ({ default: m.KnowledgeShell }));
-const loadKnowledgeOverviewPage = () => import('./KnowledgeOverviewPage').then(m => ({ default: m.KnowledgeOverviewPage }));
-
-export function preloadKnowledgeHome() {
-  return Promise.all([loadKnowledgeShell(), loadKnowledgeOverviewPage()]);
-}
+export { preloadKnowledgeHome } from './preload';
 
 const KnowledgeShell = lazy(loadKnowledgeShell);
 const KnowledgeOverviewPage = lazy(loadKnowledgeOverviewPage);
-const GraphTreePage = lazy(() => import('./GraphTreePage').then(m => ({ default: m.GraphTreePage })));
-const StorylineWorkspace = lazy(() => import('./StorylineWorkspace').then(m => ({ default: m.StorylineWorkspace })));
-const StorylineDetailPage = lazy(() => import('./StorylinesPage').then(m => ({ default: m.StorylineDetailPage })));
-const StorylineDeepLinkRedirect = lazy(() => import('./StorylineWorkspace').then(m => ({ default: m.StorylineDeepLinkRedirect })));
-const TimelinePage = lazy(() => import('./TimelinePage').then(m => ({ default: m.TimelinePage })));
-const PivotMatrixPage = lazy(() => import('./PivotMatrixPage').then(m => ({ default: m.PivotMatrixPage })));
-const DocumentsPage = lazy(() => import('./DocumentsPage').then(m => ({ default: m.DocumentsPage })));
-const NodeDetailPage = lazy(() => import('./NodeDetailPage').then(m => ({ default: m.NodeDetailPage })));
-const RoutesRegistryPage = lazy(() => import('./RoutesRegistryPage').then(m => ({ default: m.RoutesRegistryPage })));
-const IngestWorkspace = lazy(() => import('./OperationsWorkspaces').then(m => ({ default: m.IngestWorkspace })));
-const RunsWorkspace = lazy(() => import('./OperationsWorkspaces').then(m => ({ default: m.RunsWorkspace })));
-const ResearchProductsPage = lazy(() => import('./ResearchProductsPage').then(m => ({ default: m.ResearchProductsPage })));
-const QcCardPage = lazy(() => import('./QcCardPage').then(m => ({ default: m.QcCardPage })));
+const GraphTreePage = lazy(loadGraphTreePage);
+const StorylineWorkspace = lazy(loadStorylineWorkspace);
+const StorylineDetailPage = lazy(loadStorylineDetailPage);
+const StorylineDeepLinkRedirect = lazy(loadStorylineDeepLinkRedirect);
+const TimelinePage = lazy(loadTimelinePage);
+const PivotMatrixPage = lazy(loadPivotMatrixPage);
+const DocumentsPage = lazy(loadDocumentsPage);
+const NodeDetailPage = lazy(loadNodeDetailPage);
+const RoutesRegistryPage = lazy(loadRoutesRegistryPage);
+const IngestWorkspace = lazy(loadIngestWorkspace);
+const RunsWorkspace = lazy(loadRunsWorkspace);
+const ResearchProductsPage = lazy(loadResearchProductsPage);
+const QcCardPage = lazy(loadQcCardPage);
 
 function LegacyKnowledgeRedirect() {
   const { pathname, search, hash } = useLocation();

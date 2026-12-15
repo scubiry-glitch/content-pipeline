@@ -8,6 +8,7 @@ import { PersonDrawer } from './shared/PersonDrawer';
 import { BookOpen, CalendarDays, Compass, Globe2, LayoutGrid, ListChecks, Moon, PanelsTopLeft } from 'lucide-react';
 import { WorkspacePill } from '../../components/WorkspacePill';
 import { CeoDirtyBar } from './shared/CeoDirtyBar';
+import { preloadCeoPath } from './preload';
 
 type Mode = 'external' | 'internal';
 type ExtTab = 'meetings' | 'library';
@@ -78,19 +79,28 @@ export function WorldShell() {
           </Link>
           <nav className="ceo-tabs" aria-label="驾驶舱导航">
             {TABS[mode].map(({ id, label, icon: Icon, path }) => (
-              <Link key={id} to={path} aria-current={id === tab ? 'page' : undefined}>
+              <Link key={id} to={path}
+                onMouseEnter={() => { void preloadCeoPath(path); }}
+                onFocus={() => { void preloadCeoPath(path); }}
+                aria-current={id === tab ? 'page' : undefined}>
                 <Icon size={16} aria-hidden="true" />{label}
               </Link>
             ))}
           </nav>
           <nav className="ceo-worlds" aria-label="世界切换">
-            {WORLDS.map(({ id, label, icon: Icon }) => (
+            {WORLDS.map(({ id, label, icon: Icon }) => {
+              const dest = id === mode ? { pathname, search, hash } : MODE_DEFAULTS[id];
+              const destPath = typeof dest === 'string' ? dest : dest.pathname;
+              return (
               <Link key={id} aria-label={label + '世界'} aria-current={id === mode ? 'true' : undefined}
-                to={id === mode ? { pathname, search, hash } : MODE_DEFAULTS[id]}>
+                onMouseEnter={() => { void preloadCeoPath(destPath); }}
+                onFocus={() => { void preloadCeoPath(destPath); }}
+                to={dest}>
                 <Icon size={15} aria-hidden="true" />
                 <span>{label}<span>世界</span></span>
               </Link>
-            ))}
+              );
+            })}
           </nav>
           <div className="ceo-current-workspace">
             <WorkspacePill tone={internal ? 'dark' : 'light'} size="xs" />

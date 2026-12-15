@@ -3,7 +3,7 @@
 // 三栏：左侧文件夹树 · 中间会议卡片 · 右侧详情预览
 
 import { useState, useMemo, useEffect, useCallback, CSSProperties } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Chip, Dot, Icon, MonoMeta, SectionLabel } from './_atoms';
 import type { IconName } from './_atoms';
 import { meetingNotesApi } from '../../api/meetingNotes';
@@ -14,6 +14,8 @@ import { ScopePicker } from './ScopePicker';
 import { useLibraryScopes, type ColorKey, type GroupKey, type TreeNode } from '../../apps/meeting/library/useLibraryScopes';
 import './libraryReview.css';
 import { useIsMobile } from '../../shared/useIsMobile';
+import { ContentSkeleton } from '../../shared/LoadingFrame';
+import { useViewCache } from '../../shared/viewCache';
 import { MeetingSearch } from '../../apps/meeting/library/MeetingSearch';
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -868,15 +870,22 @@ export function Library() {
 
 function LibraryContent() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
 
   const isMobile = useIsMobile(860);
   const usePreviewSheet = useIsMobile(1180);
-  const [apiMeetings, setApiMeetings] = useState<Meeting[] | null>(null);
-  const [apiState, setApiState] = useState<'loading' | 'ok' | 'error'>('loading');
+  const viewCache = useViewCache();
+  const initialArchived = searchParams.get('archived') === '1';
+  const initialHit = viewCache?.get<Meeting[]>(`meeting:library:${initialArchived ? 'archived' : 'active'}`)?.data;
+  const [apiMeetings, setApiMeetings] = useState<Meeting[] | null>(() => initialHit ?? null);
+  const [apiState, setApiState] = useState<'loading' | 'ok' | 'error'>(() => (initialHit ? 'ok' : 'loading'));
   const [reloadTick, setReloadTick] = useState(0);
-  const reloadLibrary = () => setReloadTick((t) => t + 1);
+  const reloadLibrary = () => {
+    viewCache?.invalidate('meeting:library:');
+    setReloadTick((t) => t + 1);
+  };
   const {
     apiScopes, scopeFailures, retryScopes, groupBy, activeGroup, showArchived, toggleArchive,
     select, setActiveGroup, groups, tree, groupOptions, grouped, unavailable,
@@ -888,19 +897,27 @@ function LibraryContent() {
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
-    setApiState('loading');
+    const cacheKey = `meeting:library:${showArchived ? 'archived' : 'active'}`;
+    const hit = reloadTick === 0 ? viewCache?.get<Meeting[]>(cacheKey)?.data : undefined;
+    if (hit) {
+      setApiMeetings(hit);
+      setApiState('ok');
+    } else {
+      setApiState('loading');
+    }
     loadMeetingLibrary(showArchived, controller.signal)
       .then((meetings) => {
         if (cancelled) return;
+        viewCache?.set(cacheKey, meetings);
         setApiMeetings(meetings);
         setApiState('ok');
       })
       .catch(() => {
         if (cancelled) return;
-        setApiState('error');
+        if (!hit) setApiState('error');
       });
     return () => { cancelled = true; controller.abort(); };
-  }, [showArchived, reloadTick]);
+  }, [showArchived, reloadTick, viewCache]);
   const meetingsDisplay = apiState === 'ok' ? (apiMeetings ?? []) : [];
   const isLoading = apiState === 'loading';
   const isApiError = apiState === 'error';
@@ -1011,12 +1028,14 @@ function LibraryContent() {
       if (action === 'archive') {
         setBusyAction('archive');
         await meetingNotesApi.archiveMeeting(m.id);
+        viewCache?.invalidate('meeting:library:');
         // 默认列表只显示 active：归档后从当前列表移除
         setApiMeetings((prev) => (prev ?? []).filter((x) => x.id !== m.id));
         if (selectedId === m.id) setSelectedId(null);
       } else if (action === 'unarchive') {
         setBusyAction('unarchive');
         await meetingNotesApi.unarchiveMeeting(m.id);
+        viewCache?.invalidate('meeting:library:');
         setApiMeetings((prev) => (prev ?? []).filter((x) => x.id !== m.id));
         if (selectedId === m.id) setSelectedId(null);
       } else if (action === 'delete') {
@@ -1024,6 +1043,7 @@ function LibraryContent() {
         if (!ok) return;
         setBusyAction('delete');
         await meetingNotesApi.deleteMeeting(m.id);
+        viewCache?.invalidate('meeting:library:');
         setApiMeetings((prev) => (prev ?? []).filter((x) => x.id !== m.id));
         if (selectedId === m.id) setSelectedId(null);
       }
@@ -1229,12 +1249,18 @@ function LibraryContent() {
               />
             ))}
             {!unavailable && visible.length === 0 && (
-              <div role="status" className="ml-meta" style={{ gridColumn: '1 / -1', padding: '24px 0' }}>
-                {isLoading ? '正在读取会议…' : isApiError ?
-                  <>会议列表暂时无法加载。<button onClick={reloadLibrary}>重试</button></>
-                  : scopePending ? '正在读取分组…' : normalizedQ ? '标题、类型或分组中无匹配项。'
-                  : showArchived ? '暂无归档会议。' : activeGroup ? '这个分组里还没有会议。' : '暂无会议。'}
-              </div>
+              isLoading ? (
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <ContentSkeleton variant="cards" count={6} label="正在读取会议…" />
+                </div>
+              ) : (
+                <div role="status" className="ml-meta" style={{ gridColumn: '1 / -1', padding: '24px 0' }}>
+                  {isApiError ?
+                    <>会议列表暂时无法加载。<button onClick={reloadLibrary}>重试</button></>
+                    : scopePending ? '正在读取分组…' : normalizedQ ? '标题、类型或分组中无匹配项。'
+                    : showArchived ? '暂无归档会议。' : activeGroup ? '这个分组里还没有会议。' : '暂无会议。'}
+                </div>
+              )
             )}
           </div>
 

@@ -8,7 +8,16 @@ import { ThemeSwitcher } from './ThemeSwitcher';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useTheme } from '../themes';
 import { mainNavItems, systemNavItems, isActivePath } from '../config/navigation';
+import { preloadMeetingPath } from '../apps/meeting/preload';
+import { preloadKnowledgePath } from '../apps/knowledge/preload';
+import { preloadCeoPath } from '../apps/ceo/preload';
 import './Layout.css';
+
+function preloadNavRoute(to: string) {
+  if (to === '/meeting' || to.startsWith('/meeting/')) void preloadMeetingPath(to);
+  else if (to === '/kb' || to.startsWith('/kb/') || to.startsWith('/knowledge')) void preloadKnowledgePath(to);
+  else if (to === '/ceo' || to.startsWith('/ceo/')) void preloadCeoPath(to);
+}
 
 const frequent = mainNavItems.filter(({ to }) => ['/meeting/today', '/kb', '/tasks', '/expert-library'].includes(to));
 type Panel = 'apps' | 'search' | 'theme';
@@ -70,7 +79,10 @@ export function Layout() {
             {panel === 'apps' && (
               <nav aria-label="全部应用" className="mf-app-menu">
                 {mainNavItems.map(item => (
-                  <Link key={item.to} to={item.to} aria-current={item === current ? 'page' : undefined} onClick={close}>
+                  <Link key={item.to} to={item.to} aria-current={item === current ? 'page' : undefined}
+                    onMouseEnter={() => preloadNavRoute(item.to)}
+                    onFocus={() => preloadNavRoute(item.to)}
+                    onClick={close}>
                     {item.label}
                   </Link>
                 ))}
@@ -80,7 +92,10 @@ export function Layout() {
           </div>
           <nav aria-label="常用应用" className="mf-frequent">
             {frequent.map(item => (
-              <Link key={item.to} to={item.to} aria-current={item === current ? 'page' : undefined}>{item.label}</Link>
+              <Link key={item.to} to={item.to}
+                onMouseEnter={() => preloadNavRoute(item.to)}
+                onFocus={() => preloadNavRoute(item.to)}
+                aria-current={item === current ? 'page' : undefined}>{item.label}</Link>
             ))}
           </nav>
           <div className="mf-actions">

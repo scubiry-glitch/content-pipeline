@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
+import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import { MomentDeck } from '../../shared/moments/MomentDeck';
 import type { ViewMeta } from '../../shared/viewMeta';
@@ -17,6 +18,12 @@ import { isSourceKind } from './sourceKinds';
 const pageStyle = { padding: '24px 16px', maxWidth: 1320, margin: '0 auto' } as const;
 
 export function NodeDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const { workspaceId } = useWorkspaceContext();
+  return <NodeDetailContent key={`${workspaceId ?? ''}/${id ?? ''}`} />;
+}
+
+function NodeDetailContent() {
   const { basePath } = useKnowledgeShell();
   const { id } = useParams<{ id: string }>();
   const [params] = useSearchParams();
@@ -82,8 +89,8 @@ export function NodeDetailPage() {
       </div>
 
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>暂时无法读取这条记录。<button type="button" onClick={() => setRevision(n => n + 1)}>重试</button></div>}
-      {loading && !node && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {loading && !node && <ContentSkeleton variant="detail" label="正在读取节点详情…" showBar />}
+      <div className={node ? 'mf-fade-in' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {node && (
           <NodeDetailView
             node={node}

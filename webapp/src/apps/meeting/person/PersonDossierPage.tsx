@@ -4,6 +4,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useIsMobile } from '../../../shared/useIsMobile';
+import { ContentSkeleton } from '../../../shared/LoadingFrame';
+import { useViewCache } from '../../../shared/viewCache';
 import { PersonDossierHeader, type RangeMode } from './PersonDossierHeader';
 import './person-dossier.css';
 import { meetingTopicsLink } from '../../../shared/appLinks';
@@ -28,6 +30,11 @@ function fmtPct(v: number | null): string {
 
 export function PersonDossierPage() {
   const { id = '' } = useParams<{ id: string }>();
+  const auth = useOptionalAuth();
+  return <PersonDossierContent key={`${auth?.currentWorkspace?.id ?? ''}/${id}`} id={id} />;
+}
+
+function PersonDossierContent({ id }: { id: string }) {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const isMobile = useIsMobile(767);
@@ -38,8 +45,11 @@ export function PersonDossierPage() {
     initialMeetingId ? 'meeting' : initialScopeId ? 'scope' : 'all',
   );
   const [cmtFilter, setCmtFilter] = useState<CmtFilter>('all');
-  const [data, setData] = useState<PersonDossierResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const viewCache = useViewCache();
+  const cacheKey = id ? `meeting:person:${id}:${range}:${initialScopeId ?? ''}:${initialMeetingId ?? ''}` : '';
+  const initialHit = cacheKey ? viewCache?.get<PersonDossierResponse>(cacheKey)?.data : undefined;
+  const [data, setData] = useState<PersonDossierResponse | null>(() => initialHit ?? null);
+  const [loading, setLoading] = useState(() => !initialHit);
   const [error, setError] = useState<string | null>(null);
 
   // 专家档案：mn_people.metadata.expert_export（上次导入专家库的记录），只决定按钮文案和默认写回哪条
@@ -64,7 +74,13 @@ export function PersonDossierPage() {
   useEffect(() => {
     if (!id) return;
     let current = true;
-    setLoading(true);
+    const hit = cacheKey ? viewCache?.get<PersonDossierResponse>(cacheKey)?.data : undefined;
+    if (hit) {
+      setData(hit);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     meetingV1Api.getPersonDossier(id, {
       days: range === '30d' ? 30 : null,
@@ -72,6 +88,7 @@ export function PersonDossierPage() {
       meetingId: range === 'meeting' ? initialMeetingId : null,
     }).then(res => {
       if (!current) return;
+      if (cacheKey) viewCache?.set(cacheKey, res);
       setData(res);
       if (auth?.currentWorkspace) {
         setLoadedWorkspace({ id: auth.currentWorkspace.id, name: auth.currentWorkspace.name });
@@ -79,15 +96,21 @@ export function PersonDossierPage() {
       setLoading(false);
     }).catch(error => {
       if (!current) return;
-      setError(error?.message || '人物档案加载失败');
-      setData(null);
+      if (!hit) {
+        setError(error?.message || '人物档案加载失败');
+        setData(null);
+      }
       setLoading(false);
     });
     return () => { current = false; };
-  }, [id, range, initialScopeId, initialMeetingId]);
+  }, [id, range, initialScopeId, initialMeetingId, viewCache, cacheKey]);
 
   if (loading && !data) {
-    return <div className="mn-person-state" role="status">正在加载人物档案…</div>;
+    return (
+      <div className="mn-person-page">
+        <ContentSkeleton variant="detail" label="正在加载人物档案…" showBar />
+      </div>
+    );
   }
 
   if (error || !data) {
@@ -102,7 +125,7 @@ export function PersonDossierPage() {
   });
 
   return (
-    <div className="mn-person-page" data-testid="person-dossier-page" aria-busy={loading}>
+    <div className="mn-person-page mf-fade-in" data-testid="person-dossier-page" aria-busy={loading}>
       <PersonDossierHeader key={id} data={data} range={range} onRange={setRange}
         hasScope={Boolean(initialScopeId)} hasMeeting={Boolean(initialMeetingId)} />
 

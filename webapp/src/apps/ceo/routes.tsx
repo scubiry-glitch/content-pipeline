@@ -1,23 +1,42 @@
 import { lazy } from 'react';
 import { Navigate, Route } from 'react-router-dom';
+import {
+  loadCeoBalcony,
+  loadCeoBoardroom,
+  loadCeoBrainShell,
+  loadCeoBrainStub,
+  loadCeoCompass,
+  loadCeoExternalLibrary,
+  loadCeoExternalMeetings,
+  loadCeoHomePane,
+  loadCeoPanorama,
+  loadCeoPlanningPage,
+  loadCeoProjectAtlas,
+  loadCeoRoomStub,
+  loadCeoSandboxDetail,
+  loadCeoSituation,
+  loadCeoTower,
+  loadCeoWarRoom,
+  loadCeoWorldShell,
+} from './preload';
 
-const CeoWorldShell = lazy(() => import('./WorldShell').then(m => ({ default: m.WorldShell })));
-const CeoExternalMeetingsPane = lazy(() => import('./external/ExternalMeetingsPane').then(m => ({ default: m.ExternalMeetingsPane })));
-const CeoExternalLibraryPane = lazy(() => import('./external/ExternalLibraryPane').then(m => ({ default: m.ExternalLibraryPane })));
-const CEOHomePane = lazy(() => import('./CEOHomePane').then(m => ({ default: m.CEOHomePane })));
-const CeoRoomStub = lazy(() => import('./RoomStub').then(m => ({ default: m.RoomStub })));
-const CeoPanorama = lazy(() => import('./panorama').then(m => ({ default: m.Panorama })));
-const CeoBrainShell = lazy(() => import('./brain/BrainShell').then(m => ({ default: m.BrainShell })));
-const CeoBrainStub = lazy(() => import('./brain/BrainStub').then(m => ({ default: m.BrainStub })));
-const CeoCompass = lazy(() => import('./rooms/Compass').then(m => ({ default: m.Compass })));
-const CeoProjectAtlas = lazy(() => import('./rooms/Compass/ProjectAtlas').then(m => ({ default: m.ProjectAtlas })));
-const CeoBoardroom = lazy(() => import('./rooms/Boardroom').then(m => ({ default: m.Boardroom })));
-const CeoTower = lazy(() => import('./rooms/Tower').then(m => ({ default: m.Tower })));
-const CeoWarRoom = lazy(() => import('./rooms/WarRoom').then(m => ({ default: m.WarRoom })));
-const CeoSandboxDetail = lazy(() => import('./rooms/WarRoom/SandboxDetail').then(m => ({ default: m.SandboxDetail })));
-const CeoSituation = lazy(() => import('./rooms/Situation').then(m => ({ default: m.Situation })));
-const CeoBalcony = lazy(() => import('./rooms/Balcony').then(m => ({ default: m.Balcony })));
-const CeoPlanningPage = lazy(() => import('./planning/PlanningPage').then(m => ({ default: m.PlanningPage })));
+const CeoWorldShell = lazy(loadCeoWorldShell);
+const CeoExternalMeetingsPane = lazy(loadCeoExternalMeetings);
+const CeoExternalLibraryPane = lazy(loadCeoExternalLibrary);
+const CEOHomePane = lazy(loadCeoHomePane);
+const CeoRoomStub = lazy(loadCeoRoomStub);
+const CeoPanorama = lazy(loadCeoPanorama);
+const CeoBrainShell = lazy(loadCeoBrainShell);
+const CeoBrainStub = lazy(loadCeoBrainStub);
+const CeoCompass = lazy(loadCeoCompass);
+const CeoProjectAtlas = lazy(loadCeoProjectAtlas);
+const CeoBoardroom = lazy(loadCeoBoardroom);
+const CeoTower = lazy(loadCeoTower);
+const CeoWarRoom = lazy(loadCeoWarRoom);
+const CeoSandboxDetail = lazy(loadCeoSandboxDetail);
+const CeoSituation = lazy(loadCeoSituation);
+const CeoBalcony = lazy(loadCeoBalcony);
+const CeoPlanningPage = lazy(loadCeoPlanningPage);
 
 export const ceoRoutes = (
   <Route path="/ceo" element={<CeoWorldShell />}>

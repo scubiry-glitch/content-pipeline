@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
+import { ContentSkeleton } from '../../shared/LoadingFrame';
+import { useViewCache } from '../../shared/viewCache';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { useGraphMembers } from './useGraphMembers';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
@@ -57,8 +59,12 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
     setParams(next, { replace: true });
   };
 
-  const [graph, setGraph] = useState<KnowledgeGraphData | null>(null);
-  const [meta, setMeta] = useState<ViewMeta | null>(null);
+  const viewCache = useViewCache();
+  const cacheKey = `kb:graph:${scopeId ?? ''}`;
+  const initialHit = viewCache?.get<{ data: KnowledgeGraphData; meta: ViewMeta | null }>(cacheKey)?.data;
+
+  const [graph, setGraph] = useState<KnowledgeGraphData | null>(() => initialHit?.data ?? null);
+  const [meta, setMeta] = useState<ViewMeta | null>(() => initialHit?.meta ?? null);
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const reload = () => setRevision(value => value + 1);
@@ -76,19 +82,27 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
 
   useEffect(() => {
     let cancelled = false;
-    setGraph(null);
-    setMeta(null);
-    setFailed(false);
+    const hit = revision === 0 ? viewCache?.get<{ data: KnowledgeGraphData; meta: ViewMeta | null }>(cacheKey)?.data : undefined;
+    if (hit) {
+      setGraph(hit.data);
+      setMeta(hit.meta);
+      setFailed(false);
+    } else {
+      setGraph(null);
+      setMeta(null);
+      setFailed(false);
+    }
     knowledgeApi.getGraph({ scopeId }).then(
       res => {
         if (cancelled) return;
+        viewCache?.set(cacheKey, { data: res.data, meta: res.meta });
         setGraph(res.data);
         setMeta(res.meta);
       },
-      () => { if (!cancelled) setFailed(true); },
+      () => { if (!cancelled && !hit) setFailed(true); },
     );
     return () => { cancelled = true; };
-  }, [scopeId, revision]);
+  }, [scopeId, revision, viewCache, cacheKey]);
 
   const tree = useMemo(() => {
     if (!graph) return null;
@@ -139,6 +153,7 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
         setActionFeedback(`已将故事线「${action.line.label}」迁移至主体「${targetName}」。`);
       }
       setAction(null);
+      viewCache?.invalidate('kb:');
       reload();
     } catch {
       setSaveError('保存失败，请核对内容后重试。');
@@ -207,27 +222,28 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
           图谱加载失败。<button type="button" onClick={reload}>重试</button>
         </div>
       )}
-      {!failed && !graph && <p role="status">正在加载图谱…</p>}
+      {!failed && !graph && <ContentSkeleton variant="list" rows={6} label="正在加载图谱…" showBar />}
 
       {graph && tree && (
-        <GraphTreeView
-          graph={graph}
-          tree={tree}
-          activeDiagnostic={activeDiagnostic}
-          onSelectDiagnostic={setDiagnostic}
-          filtered={activeDiagnostic !== 'all' || query.trim() !== ''}
-          onRenameSubject={(subject) => setAction({ type: 'rename_subject', subject, name: subject.name })}
-          onMoveSubjectDomain={(subject, currentDomainId) =>
-            setAction({
-              type: 'move_domain',
-              subject,
-              domainId: graph.domains.find((d) => d.id !== currentDomainId)?.id ?? graph.domains[0]?.id ?? '',
-            })
-          }
-          onMoveStoryline={(line) => setAction({ type: 'move_line', line, topicId: line.topicId ?? '' })}
-          onMoveStorylineSubject={(line) =>
-            setAction({
-              type: 'move_line_subject',
+        <div className="mf-fade-in">
+          <GraphTreeView
+            graph={graph}
+            tree={tree}
+            activeDiagnostic={activeDiagnostic}
+            onSelectDiagnostic={setDiagnostic}
+            filtered={activeDiagnostic !== 'all' || query.trim() !== ''}
+            onRenameSubject={(subject) => setAction({ type: 'rename_subject', subject, name: subject.name })}
+            onMoveSubjectDomain={(subject, currentDomainId) =>
+              setAction({
+                type: 'move_domain',
+                subject,
+                domainId: graph.domains.find((d) => d.id !== currentDomainId)?.id ?? graph.domains[0]?.id ?? '',
+              })
+            }
+            onMoveStoryline={(line) => setAction({ type: 'move_line', line, topicId: line.topicId ?? '' })}
+            onMoveStorylineSubject={(line) =>
+              setAction({
+                type: 'move_line_subject',
               line,
               subjectId: graph.subjects.find((s) => !line.subjectIds.includes(s.id))?.id ?? graph.subjects[0]?.id ?? '',
             })
@@ -240,6 +256,7 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
           onRetryLineMembers={members.retry}
           onOpenNode={(kind, id) => navigate(withKnowledgeReturn(`${basePath}/nodes/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}${scopeId ? '&scopeId=' + encodeURIComponent(scopeId) : ''}`, location.pathname + location.search))}
         />
+        </div>
       )}
 
       {action && graph && (
