@@ -58,6 +58,80 @@ export function createRouter(engine: ExpertEngine) {
     // ADR-007 G1.2：整组路由需要登录（清单见 03-architecture/route-auth-inventory.md）
     fastify.addHook('preHandler', authenticate);
 
+    // ===== 工作区可见性：专家列表 / 详情按工作区隔离 =====
+    // 登录 session：只看当前工作区 + 共享工作区的专家（口径同 ExpertMatcher.visibleRows）；
+    // API Key（内部脚本 / 兼容期）：保持全量。session 没选工作区时视为什么都看不到。
+
+    /** session 的当前工作区 id；API Key 返回 undefined（不限制），session 未选工作区返回 null。 */
+    function sessionWorkspaceId(request: FastifyRequest): string | null | undefined {
+      if (request.auth?.via !== 'session') return undefined;
+      return request.auth.workspace?.id ?? null;
+    }
+
+    /** 当前请求可见的在职专家 id；null = 不限（API Key）。 */
+    async function visibleExpertIds(request: FastifyRequest): Promise<Set<string> | null> {
+      const ws = sessionWorkspaceId(request);
+      if (ws === undefined) return null;
+      if (ws === null) return new Set();
+      return withWorkspaceTx(ws, async (db) => {
+        const { rows } = await db.query(
+          `SELECT expert_id FROM expert_profiles
+            WHERE is_active AND (workspace_id = $1::uuid OR workspace_id IN (SELECT id FROM _shared_workspace_ids))`,
+          [ws],
+        );
+        return new Set(rows.map((r) => r.expert_id as string));
+      });
+    }
+
+    /** 专家对当前请求不可见时回复 404 并返回 false；调用方须 return。 */
+    async function ensureExpertVisible(
+      request: FastifyRequest,
+      reply: FastifyReply,
+      id: string,
+    ): Promise<boolean> {
+      const visible = await visibleExpertIds(request);
+      if (visible === null || visible.has(id)) return true;
+      reply.status(404).send({ error: 'Expert not found' });
+      return false;
+    }
+
+    /**
+     * PUT 兼作"不存在则创建"：已存在但不在当前工作区 → 404（不能跨工作区覆盖，含已停用的）；
+     * 不存在 → 放行，之后落到当前工作区。
+     */
+    async function ensureExpertSavable(
+      request: FastifyRequest,
+      reply: FastifyReply,
+      id: string,
+    ): Promise<boolean> {
+      const ws = sessionWorkspaceId(request);
+      if (ws === undefined) return true;
+      if (ws === null) {
+        reply.status(403).send({ status: 'error', error: '请选择工作区' });
+        return false;
+      }
+      const ok = await withWorkspaceTx(ws, async (db) => {
+        const { rows } = await db.query(
+          `SELECT (workspace_id = $2::uuid OR workspace_id IN (SELECT id FROM _shared_workspace_ids)) AS visible
+             FROM expert_profiles WHERE expert_id = $1`,
+          [id, ws],
+        );
+        return rows.length === 0 || !!rows[0].visible;
+      });
+      if (ok) return true;
+      reply.status(404).send({ error: 'Expert not found' });
+      return false;
+    }
+
+    /** 新建的专家落到 session 的当前工作区，否则没有工作区、谁也看不到。 */
+    async function claimNewExpert(ws: string | null | undefined, expertId: string): Promise<void> {
+      if (!ws) return;
+      await engine['deps'].db.query(
+        `UPDATE expert_profiles SET workspace_id = $1::uuid WHERE expert_id = $2 AND workspace_id IS NULL`,
+        [ws, expertId],
+      );
+    }
+
     // ===== 全景图统一统计 (供 /expert-library/panorama 页面) =====
     fastify.get('/stats/overview', async () => getExpertOverviewStats(engine.getDeps()));
 
@@ -223,11 +297,13 @@ export function createRouter(engine: ExpertEngine) {
     fastify.get('/experts', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { domain, taxonomy_code, role } = request.query as { domain?: string; taxonomy_code?: string; role?: string };
+        const visible = await visibleExpertIds(request);
         // role：旧版专家库的评审角色（fact_checker / logic_checker / domain_expert / reader_rep），
         // 存在 display_metadata.role；带 role 查询时返回带 title/role 的列表（蓝军评审、读者画像选择用）
         if (role) {
           if (!isExpertRole(role)) return reply.status(400).send({ error: `invalid role: ${role}` });
-          const list = await listExpertsByRole(engine.getDeps().db, role);
+          const list = (await listExpertsByRole(engine.getDeps().db, role))
+            .filter((e) => visible === null || visible.has(e.expert_id));
           return reply.send({
             total: list.length,
             experts: list.map(({ profile: _p, ...e }) => e),
@@ -237,7 +313,8 @@ export function createRouter(engine: ExpertEngine) {
         // we rely on the engine's existing prefix matching; for level-2 we pass
         // the full "E07.LLM" string so downstream string-compare paths can match.
         const filter = taxonomy_code ? taxonomy_code : domain;
-        const experts = await engine.listExperts(filter ? { domain: filter } : undefined);
+        const experts = (await engine.listExperts(filter ? { domain: filter } : undefined))
+          .filter((e) => visible === null || visible.has(e.expert_id));
 
         return reply.send({
           total: experts.length,
@@ -258,6 +335,7 @@ export function createRouter(engine: ExpertEngine) {
     fastify.get('/experts/:id', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
+        if (!(await ensureExpertVisible(request, reply, id))) return;
         const expert = await engine.loadExpert(id);
         if (!expert) {
           return reply.status(404).send({ error: 'Expert not found' });
@@ -272,6 +350,7 @@ export function createRouter(engine: ExpertEngine) {
     fastify.patch('/experts/:id', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
+        if (!(await ensureExpertVisible(request, reply, id))) return;
         const body = request.body as any;
         const patch: any = {};
         if (Array.isArray(body.signature_phrases)) patch.signature_phrases = body.signature_phrases;
@@ -294,12 +373,14 @@ export function createRouter(engine: ExpertEngine) {
     fastify.put('/experts/:id', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
+        if (!(await ensureExpertSavable(request, reply, id))) return;
         const body = request.body as any;
         const profile = { ...body, expert_id: id };
         const ok = engine.updateExpert(id, profile);
         if (!ok) {
           // 新专家，创建
           await engine.createExpert(profile);
+          await claimNewExpert(sessionWorkspaceId(request), id);
         }
         return reply.send({ status: 'saved', expert_id: id });
       } catch (error: any) {
@@ -314,7 +395,10 @@ export function createRouter(engine: ExpertEngine) {
         if (!body.expert_id || !body.name) {
           return reply.status(400).send({ error: 'Missing required fields: expert_id, name' });
         }
+        const ws = sessionWorkspaceId(request);
+        if (ws === null) return reply.status(403).send({ status: 'error', error: '请选择工作区' });
         await engine.createExpert(body);
+        await claimNewExpert(ws, body.expert_id);
         return reply.status(201).send({ status: 'created', expert_id: body.expert_id });
       } catch (error: any) {
         return reply.status(500).send({ error: error.message });
@@ -325,6 +409,7 @@ export function createRouter(engine: ExpertEngine) {
     fastify.delete('/experts/:id', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
+        if (!(await ensureExpertVisible(request, reply, id))) return;
         const ok = await engine.deleteExpert(id);
         if (!ok) return reply.status(404).send({ error: 'Expert not found' });
         return reply.send({ status: 'deleted', expert_id: id });
@@ -340,10 +425,16 @@ export function createRouter(engine: ExpertEngine) {
         // Accept taxonomy_code as a superset of domain. Level-1 codes (E07) match by
         // prefix; level-2 codes (E07.LLM) match exactly against domainCode.
         const filterCode = taxonomy_code || domain;
-        // 直接从 DB 查询含 display_metadata 的数据
-        const result = await engine['deps'].db.query(
-          `SELECT * FROM expert_profiles WHERE is_active = true ORDER BY name`
-        );
+        // 直接从 DB 查询含 display_metadata 的数据（session 按工作区过滤）
+        const visible = await visibleExpertIds(request);
+        const result = visible === null
+          ? await engine['deps'].db.query(
+              `SELECT * FROM expert_profiles WHERE is_active = true ORDER BY name`
+            )
+          : await engine['deps'].db.query(
+              `SELECT * FROM expert_profiles WHERE is_active = true AND expert_id = ANY($1::varchar[]) ORDER BY name`,
+              [[...visible]]
+            );
 
         const experts = result.rows.map(expertDisplayProfile);
 
@@ -459,6 +550,7 @@ export function createRouter(engine: ExpertEngine) {
     fastify.get('/experts/:id/performance', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
+        if (!(await ensureExpertVisible(request, reply, id))) return;
 
         // 从 DB 查询真实数据，fallback 到 mock
         let stats = { total_invocations: 0, avg_confidence: 0, avg_human_score: 0, feedback_count: 0 };
@@ -497,6 +589,7 @@ export function createRouter(engine: ExpertEngine) {
     fastify.get('/experts/:id/invocations', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
+        if (!(await ensureExpertVisible(request, reply, id))) return;
         const { limit = '20', offset = '0' } = request.query as any;
         const lim = Math.min(100, Math.max(1, parseInt(limit) || 20));
         const off = Math.max(0, parseInt(offset) || 0);
@@ -542,6 +635,7 @@ export function createRouter(engine: ExpertEngine) {
     fastify.get('/experts/:id/feedback-history', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
+        if (!(await ensureExpertVisible(request, reply, id))) return;
         const { limit = '20', offset = '0' } = request.query as any;
         const lim = Math.min(100, Math.max(1, parseInt(limit) || 20));
         const off = Math.max(0, parseInt(offset) || 0);
@@ -589,6 +683,7 @@ export function createRouter(engine: ExpertEngine) {
     /** GET /experts/:id/knowledge — 列出知识源 */
     fastify.get('/experts/:id/knowledge', async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as any;
+      if (!(await ensureExpertVisible(request, reply, id))) return;
       const sources = await listKnowledgeSources(id, engine['deps']);
       return reply.send({ expert_id: id, sources });
     });
@@ -597,6 +692,7 @@ export function createRouter(engine: ExpertEngine) {
     fastify.post('/experts/:id/knowledge', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
+        if (!(await ensureExpertVisible(request, reply, id))) return;
         const { source_type, title, content, original_file_url, metadata } = request.body as any;
 
         if (!title || !content) {
@@ -617,7 +713,8 @@ export function createRouter(engine: ExpertEngine) {
 
     /** DELETE /experts/:id/knowledge/:sid — 删除知识源 */
     fastify.delete('/experts/:id/knowledge/:sid', async (request: FastifyRequest, reply: FastifyReply) => {
-      const { sid } = request.params as any;
+      const { id, sid } = request.params as any;
+      if (!(await ensureExpertVisible(request, reply, id))) return;
       await deleteKnowledgeSource(sid, engine['deps']);
       return reply.send({ status: 'deleted' });
     });
@@ -854,6 +951,7 @@ export function createRouter(engine: ExpertEngine) {
     fastify.post('/calibrate/:id', async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
+        if (!(await ensureExpertVisible(request, reply, id))) return;
         const result = await applyCalibration(id, engine['deps']);
         return reply.send(result);
       } catch (error: any) {
