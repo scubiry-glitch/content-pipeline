@@ -2,7 +2,7 @@
 // 人物单页（Person Dossier）：信用分 + 关切议题 + 立场演变 + 承诺账本 + 参会记录（ADR-006 P2.4 / PRD-014 M2）
 
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useIsMobile } from '../../../shared/useIsMobile';
 import { PersonDossierHeader, type RangeMode } from './PersonDossierHeader';
 import './person-dossier.css';
@@ -106,7 +106,7 @@ export function PersonDossierPage() {
       <PersonDossierHeader key={id} data={data} range={range} onRange={setRange}
         hasScope={Boolean(initialScopeId)} hasMeeting={Boolean(initialMeetingId)} />
 
-      {/* 专家档案：用最近会议纪要抽取出的内容做上下文，生成 / 更新 expert profile */}
+      {/* 专家档案：用最近会议纪要与知识文档做上下文，生成 / 更新 expert profile，并直达专家详情页 */}
       <section aria-label="专家档案" style={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12,
         padding: '12px 16px', border: '1px solid var(--line-2)', borderRadius: 8, background: 'var(--paper-2)',
@@ -114,24 +114,42 @@ export function PersonDossierPage() {
         <div style={{ minWidth: 0, flex: '1 1 320px' }}>
           <div style={{ fontSize: 13.5, fontWeight: 600 }}>专家档案</div>
           <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4, lineHeight: 1.55 }}>
-            点开后按该人物最近 10 场会议重新抽取承诺 / 角色 / 发言质量 / 沉默信号 / 认知偏差和原文片段，生成画像，预览确认后写入当前工作区的专家库。
+            结合该人物关联的会议纪要清单与知识文档生成画像，新建可直接确认，更新支持逐项对比保留旧版或采用新版。
           </div>
           {expertExport && (
             <div style={{ fontSize: 11.5, color: 'var(--ink-2)', marginTop: 4, overflowWrap: 'anywhere' }}>
-              已导出 <code style={{ fontFamily: 'var(--mono, monospace)' }}>{expertExport.expert_id}</code>
+              已关联专家{' '}
+              <Link
+                to={`/expert-admin/${encodeURIComponent(expertExport.expert_id)}`}
+                style={{ color: 'var(--ink)', textDecoration: 'underline', fontFamily: 'var(--mono, monospace)' }}
+              >
+                {expertExport.expert_id}
+              </Link>
               {expertExport.exportedAt && ` · 上次 ${new Date(expertExport.exportedAt).toLocaleString('zh-CN')}`}
             </div>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setExpertOpen(true)}
-          style={{
-            flex: 'none', minHeight: 34, padding: '6px 14px', borderRadius: 6, cursor: 'pointer',
-            border: '1px solid var(--ink)', background: 'var(--ink)', color: 'var(--paper)',
-            fontSize: 12.5, fontWeight: 500,
-          }}
-        >{expertExport ? '更新专家档案' : '生成专家档案'}</button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flex: 'none' }}>
+          {expertExport?.expert_id && (
+            <Link
+              to={`/expert-admin/${encodeURIComponent(expertExport.expert_id)}`}
+              style={{
+                display: 'inline-flex', alignItems: 'center', minHeight: 34, padding: '6px 14px',
+                borderRadius: 6, border: '1px solid var(--line)', background: 'var(--paper)',
+                color: 'var(--ink)', fontSize: 12.5, fontWeight: 500, textDecoration: 'none',
+              }}
+            >进入专家页面 ↗</Link>
+          )}
+          <button
+            type="button"
+            onClick={() => setExpertOpen(true)}
+            style={{
+              flex: 'none', minHeight: 34, padding: '6px 14px', borderRadius: 6, cursor: 'pointer',
+              border: '1px solid var(--ink)', background: 'var(--ink)', color: 'var(--paper)',
+              fontSize: 12.5, fontWeight: 500,
+            }}
+          >{expertExport ? '更新专家档案' : '生成专家档案'}</button>
+        </div>
       </section>
       {expertOpen && (
         <PersonLLMProfileModal

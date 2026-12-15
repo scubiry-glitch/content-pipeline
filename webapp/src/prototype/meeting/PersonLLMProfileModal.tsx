@@ -594,7 +594,10 @@ export function PersonLLMProfileModal({
                     ✓ {exported.wasOverwrite ? '已覆盖更新' : '已新建'}专家库条目：<code style={{ fontFamily: 'var(--mono)' }}>{exported.expert_id}</code>
                     （{exported.domainName} · {exported.level === 'senior' ? '特级专家' : '领域专家'}）
                     {exported.workspaceName && ` · 工作区「${exported.workspaceName}」`}
-                    <div style={{ marginTop: 6 }}>
+                    <div style={{ marginTop: 6, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                      <a href={`/expert-admin/${encodeURIComponent(exported.expert_id)}`} style={{
+                        color: '#059669', textDecoration: 'underline', fontWeight: 600,
+                      }}>进入专家页面 ↗</a>
                       <a href="/expert-library" target="_blank" rel="noreferrer" style={{
                         color: '#059669', textDecoration: 'underline',
                       }}>打开专家库 →</a>

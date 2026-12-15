@@ -1533,6 +1533,17 @@ export function ExpertAdmin() {
                 <span>
                   工作区知识库可选文档 <strong>{linkedSources?.workspaceDocs.length ?? 0}</strong> 份
                 </span>
+                {linkedSources?.linkedPersonId && (
+                  <>
+                    <span>·</span>
+                    <Link
+                      to={`/meeting/people/${encodeURIComponent(linkedSources.linkedPersonId)}`}
+                      style={{ color: 'var(--ea-gold-dark)', fontWeight: 600, textDecoration: 'underline' }}
+                    >
+                      查看关联人物档案 ↗
+                    </Link>
+                  </>
+                )}
                 <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--ea-text-muted)' }}>
                   点「↻ 更新专家画像」可勾选会议纪要清单与文档，并逐项对比保留旧版/采用新版
                 </span>

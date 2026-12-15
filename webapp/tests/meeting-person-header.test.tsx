@@ -6,8 +6,9 @@ import { MeetingShell } from '../src/apps/meeting/MeetingShell';
 import { PersonDossierPage } from '../src/apps/meeting/person/PersonDossierPage';
 
 const get = vi.hoisted(() => vi.fn());
+const getPerson = vi.hoisted(() => vi.fn());
 vi.mock('../src/apps/meeting/v1Api', () => ({ meetingV1Api: { getPersonDossier: get } }));
-vi.mock('../src/api/meetingNotes', () => ({ meetingNotesApi: {} }));
+vi.mock('../src/api/meetingNotes', () => ({ meetingNotesApi: { getPerson } }));
 vi.mock('../src/components/WorkspacePill', () => ({ WorkspacePill: () => null }));
 
 const profile = {
@@ -38,7 +39,10 @@ const text = () => JSON.stringify(root.toJSON());
 const button = (label: string) => root.root.findAllByType('button').find(b => b.children.includes(label))!;
 const backLinks = () => root.root.findAllByType('a').filter(a => a.props['aria-label'] === '返回人物轴');
 const details = () => root.root.findAllByType('button').find(b => b.props['aria-controls'] === 'person-dossier-details')!;
-beforeEach(() => get.mockReset().mockResolvedValue(profile));
+beforeEach(() => {
+  get.mockReset().mockResolvedValue(profile);
+  getPerson.mockReset().mockResolvedValue({ id: 'p', metadata: {} });
+});
 afterEach(() => {
   act(() => root?.unmount());
   vi.unstubAllGlobals();
@@ -111,4 +115,22 @@ it('缺少别名和身份依据时仍可查看资料来源，不展示空的详�
   await act(async () => details().props.onClick());
   expect(text()).toContain('Staged');
   expect(text()).not.toContain('身份依据');
+});
+
+it('已关联专家档案时，展示直达专家详情页的快捷入口', async () => {
+  getPerson.mockResolvedValue({
+    id: 'p',
+    metadata: {
+      expert_export: {
+        expert_id: 'E07-li-yingxin',
+        domainCode: 'E07',
+        level: 'domain',
+        exportedAt: '2026-12-15T06:41:49.357Z',
+      },
+    },
+  });
+  await mount();
+  const expertLinks = root.root.findAllByType('a').filter((a) => a.props.href === '/expert-admin/E07-li-yingxin');
+  expect(expertLinks.length).toBeGreaterThanOrEqual(2);
+  expect(text()).toContain('进入专家页面');
 });
