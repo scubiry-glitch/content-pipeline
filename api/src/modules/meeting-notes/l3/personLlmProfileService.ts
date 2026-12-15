@@ -2,9 +2,13 @@
 // 人物 AI 画像（GET/POST /people/:id/llm-profile）的会议发现、原料汇集与 prompt 组装。
 
 import type { DatabaseAdapter } from '../types.js';
+import {
+  formatDocumentsPromptSection,
+  loadProfileDocuments,
+} from './personProfileDocuments.js';
 
 export interface PersonProfileRow {
-  id: string;
+  id: string | null;
   canonical_name: string;
   aliases: unknown;
   role: string | null;
@@ -23,6 +27,7 @@ export interface PersonProfileSources {
   decisions: number;
   judgments: number;
   questions: number;
+  documents?: number;
   scopeId: string | null;
 }
 
@@ -208,144 +213,178 @@ export async function countPersonMeetingsSince(
   return sc.rows[0]?.c ?? 0;
 }
 
-/** 汇集人物近 10 场关联会议及全部结构化轨迹 + 原文发言/提及片段，拼出 LLM userPrompt */
+/** 汇集人物近 10 场关联会议、结构化轨迹、原文片段及文档/知识材料，拼出 LLM userPrompt */
 export async function collectPersonProfileMaterials(
   db: DatabaseAdapter,
   person: PersonProfileRow,
-  opts: { scopeId?: string | null; scopeUuid?: string | null } = {},
+  opts: {
+    scopeId?: string | null;
+    scopeUuid?: string | null;
+    meetingIds?: string[];
+    expertId?: string | null;
+    knowledgeSourceIds?: string[];
+    assetIds?: string[];
+    workspaceId?: string | null;
+  } = {},
 ): Promise<CollectedPersonProfileMaterials | null> {
   const id = person.id;
   const aliases: string[] = Array.isArray(person.aliases) ? person.aliases.map(String) : [];
 
-  // 1) 收集该人物关联的全部会议（覆盖参会确认、承诺、决议、判断、问题、发言/角色/沉默/偏差、首次出现、本场覆写）
-  const meetingsRes = await db.query(
-    `SELECT DISTINCT m.id::text AS id, m.title, m.created_at,
-            COALESCE(m.metadata->>'occurred_at', m.metadata->'analysis'->>'date') AS date,
-            COALESCE(m.metadata->>'occurred_at', m.metadata->'analysis'->>'date', m.created_at::text) AS sort_key
-       FROM (
-         SELECT meeting_id::text AS meeting_id FROM mn_speech_quality           WHERE person_id = $1
-         UNION
-         SELECT meeting_id::text AS meeting_id FROM mn_commitments              WHERE person_id = $1 AND COALESCE(node_status, 'active') = 'active'
-         UNION
-         SELECT meeting_id::text AS meeting_id FROM mn_role_trajectory_points   WHERE person_id = $1
-         UNION
-         SELECT meeting_id::text AS meeting_id FROM mn_silence_signals          WHERE person_id = $1
-         UNION
-         SELECT meeting_id::text AS meeting_id FROM mn_meeting_participants     WHERE confirmed_person_id = $1
-         UNION
-         SELECT meeting_id::text AS meeting_id FROM mn_decisions                WHERE proposer_person_id = $1 AND COALESCE(node_status, 'active') = 'active'
-         UNION
-         SELECT abstracted_from_meeting_id::text AS meeting_id FROM mn_judgments WHERE author_person_id = $1 AND abstracted_from_meeting_id IS NOT NULL AND COALESCE(node_status, 'active') = 'active'
-         UNION
-         SELECT first_raised_meeting_id::text AS meeting_id FROM mn_open_questions WHERE owner_person_id = $1 AND first_raised_meeting_id IS NOT NULL AND COALESCE(node_status, 'active') = 'active'
-         UNION
-         SELECT last_raised_meeting_id::text AS meeting_id FROM mn_open_questions  WHERE owner_person_id = $1 AND last_raised_meeting_id IS NOT NULL AND COALESCE(node_status, 'active') = 'active'
-         UNION
-         SELECT meeting_id::text AS meeting_id FROM mn_assumptions              WHERE verifier_person_id = $1 AND COALESCE(node_status, 'active') = 'active'
-         UNION
-         SELECT meeting_id::text AS meeting_id FROM mn_cognitive_biases         WHERE by_person_id = $1
-         UNION
-         SELECT meeting_id::text AS meeting_id FROM mn_counterfactuals          WHERE rejected_by_person_id = $1 AND COALESCE(node_status, 'active') = 'active'
-         UNION
-         SELECT meeting_id::text AS meeting_id FROM mn_mental_model_invocations WHERE invoked_by_person_id = $1
-         UNION
-         SELECT meeting_id::text AS meeting_id FROM mn_focus_map                WHERE person_id = $1
-         UNION
-         SELECT first_seen_meeting_id::text AS meeting_id FROM mn_people        WHERE id = $1 AND first_seen_meeting_id IS NOT NULL
-         UNION
-         SELECT a2.id::text AS meeting_id FROM assets a2
-          WHERE a2.metadata ? 'participantOverrides'
-            AND EXISTS (SELECT 1 FROM jsonb_each_text(a2.metadata->'participantOverrides') e WHERE e.value = $1::text)
-       ) mids
-       JOIN assets m ON m.id::text = mids.meeting_id
-      WHERE ($2::uuid IS NULL OR m.id::text IN (
-              SELECT meeting_id::text FROM mn_scope_members WHERE scope_id = $2::uuid
-            ))
-      ORDER BY sort_key DESC
-      LIMIT 10`,
-    [id, opts.scopeUuid ?? null],
-  );
+  // 若该人物曾导出过专家，默认顺带纳入该专家的知识材料
+  const inferredExpertId =
+    opts.expertId ??
+    (typeof person.metadata?.expert_export?.expert_id === 'string'
+      ? String(person.metadata.expert_export.expert_id)
+      : null);
 
-  const meetings: MeetingRow[] = meetingsRes.rows ?? [];
-  if (meetings.length === 0) return null;
+  // 1) 收集该人物关联会议（支持按勾选 meetingIds 过滤；若显式传 [] 或无关联人物则跳过会议查询）
+  const explicitMeetingIds = Array.isArray(opts.meetingIds) ? opts.meetingIds : null;
+  let meetings: MeetingRow[] = [];
+  if (id && (explicitMeetingIds === null || explicitMeetingIds.length > 0)) {
+    const meetingsRes = await db.query(
+      `SELECT DISTINCT m.id::text AS id, m.title, m.created_at,
+              COALESCE(m.metadata->>'occurred_at', m.metadata->'analysis'->>'date') AS date,
+              COALESCE(m.metadata->>'occurred_at', m.metadata->'analysis'->>'date', m.created_at::text) AS sort_key
+         FROM (
+           SELECT meeting_id::text AS meeting_id FROM mn_speech_quality           WHERE person_id = $1
+           UNION
+           SELECT meeting_id::text AS meeting_id FROM mn_commitments              WHERE person_id = $1 AND COALESCE(node_status, 'active') = 'active'
+           UNION
+           SELECT meeting_id::text AS meeting_id FROM mn_role_trajectory_points   WHERE person_id = $1
+           UNION
+           SELECT meeting_id::text AS meeting_id FROM mn_silence_signals          WHERE person_id = $1
+           UNION
+           SELECT meeting_id::text AS meeting_id FROM mn_meeting_participants     WHERE confirmed_person_id = $1
+           UNION
+           SELECT meeting_id::text AS meeting_id FROM mn_decisions                WHERE proposer_person_id = $1 AND COALESCE(node_status, 'active') = 'active'
+           UNION
+           SELECT abstracted_from_meeting_id::text AS meeting_id FROM mn_judgments WHERE author_person_id = $1 AND abstracted_from_meeting_id IS NOT NULL AND COALESCE(node_status, 'active') = 'active'
+           UNION
+           SELECT first_raised_meeting_id::text AS meeting_id FROM mn_open_questions WHERE owner_person_id = $1 AND first_raised_meeting_id IS NOT NULL AND COALESCE(node_status, 'active') = 'active'
+           UNION
+           SELECT last_raised_meeting_id::text AS meeting_id FROM mn_open_questions  WHERE owner_person_id = $1 AND last_raised_meeting_id IS NOT NULL AND COALESCE(node_status, 'active') = 'active'
+           UNION
+           SELECT meeting_id::text AS meeting_id FROM mn_assumptions              WHERE verifier_person_id = $1 AND COALESCE(node_status, 'active') = 'active'
+           UNION
+           SELECT meeting_id::text AS meeting_id FROM mn_cognitive_biases         WHERE by_person_id = $1
+           UNION
+           SELECT meeting_id::text AS meeting_id FROM mn_counterfactuals          WHERE rejected_by_person_id = $1 AND COALESCE(node_status, 'active') = 'active'
+           UNION
+           SELECT meeting_id::text AS meeting_id FROM mn_mental_model_invocations WHERE invoked_by_person_id = $1
+           UNION
+           SELECT meeting_id::text AS meeting_id FROM mn_focus_map                WHERE person_id = $1
+           UNION
+           SELECT first_seen_meeting_id::text AS meeting_id FROM mn_people        WHERE id = $1 AND first_seen_meeting_id IS NOT NULL
+           UNION
+           SELECT a2.id::text AS meeting_id FROM assets a2
+            WHERE a2.metadata ? 'participantOverrides'
+              AND EXISTS (SELECT 1 FROM jsonb_each_text(a2.metadata->'participantOverrides') e WHERE e.value = $1::text)
+         ) mids
+         JOIN assets m ON m.id::text = mids.meeting_id
+        WHERE ($2::uuid IS NULL OR m.id::text IN (
+                SELECT meeting_id::text FROM mn_scope_members WHERE scope_id = $2::uuid
+              ))
+        ORDER BY sort_key DESC
+        LIMIT 20`,
+      [id, opts.scopeUuid ?? null],
+    );
+    const allMeetings: MeetingRow[] = meetingsRes.rows ?? [];
+    meetings = explicitMeetingIds
+      ? allMeetings.filter((m) => explicitMeetingIds.includes(m.id)).slice(0, 12)
+      : allMeetings.slice(0, 10);
+  }
+
+  // 1b) 收集知识材料（expert_knowledge_sources）+ 选中的知识库文档（assets）
+  const documents = await loadProfileDocuments(db, {
+    expertId: inferredExpertId,
+    knowledgeSourceIds: opts.knowledgeSourceIds,
+    assetIds: opts.assetIds,
+    workspaceId: opts.workspaceId ?? null,
+  });
+
+  if (meetings.length === 0 && documents.length === 0) return null;
   const meetingIds = meetings.map((m) => m.id);
 
-  // 2) 并行读取结构化轨迹与参会绑定（全部使用各表真实列名）
-  const [cmtR, roleR, sqR, silenceR, biasR, decR, jdgR, oqR, partR, assetR] = await Promise.all([
-    db.query(
-      `SELECT meeting_id::text AS meeting_id, text, due_at, state, progress, created_at
-         FROM mn_commitments
-        WHERE person_id = $1 AND meeting_id::text = ANY($2::text[]) AND COALESCE(node_status, 'active') = 'active'
-        ORDER BY created_at DESC LIMIT 60`,
-      [id, meetingIds],
-    ).catch(() => ({ rows: [] })),
-    db.query(
-      `SELECT meeting_id::text AS meeting_id, role_label, confidence, detected_at
-         FROM mn_role_trajectory_points
-        WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-        ORDER BY detected_at DESC NULLS LAST LIMIT 30`,
-      [id, meetingIds],
-    ).catch(() => ({ rows: [] })),
-    db.query(
-      `SELECT meeting_id::text AS meeting_id, entropy_pct, followed_up_count,
-              quality_score, sample_quotes, computed_at
-         FROM mn_speech_quality
-        WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-        ORDER BY computed_at DESC NULLS LAST LIMIT 30`,
-      [id, meetingIds],
-    ).catch(() => ({ rows: [] })),
-    db.query(
-      `SELECT meeting_id::text AS meeting_id, topic_id, state, anomaly_score, computed_at
-         FROM mn_silence_signals
-        WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-        ORDER BY computed_at DESC NULLS LAST LIMIT 30`,
-      [id, meetingIds],
-    ).catch(() => ({ rows: [] })),
-    db.query(
-      `SELECT meeting_id::text AS meeting_id, bias_type, where_excerpt, severity, mitigated, created_at
-         FROM mn_cognitive_biases
-        WHERE by_person_id = $1 AND meeting_id::text = ANY($2::text[])
-        ORDER BY created_at DESC LIMIT 20`,
-      [id, meetingIds],
-    ).catch(() => ({ rows: [] })),
-    db.query(
-      `SELECT meeting_id::text AS meeting_id, title, rationale, is_current, created_at
-         FROM mn_decisions
-        WHERE proposer_person_id = $1 AND meeting_id::text = ANY($2::text[]) AND COALESCE(node_status, 'active') = 'active'
-        ORDER BY created_at DESC LIMIT 30`,
-      [id, meetingIds],
-    ).catch(() => ({ rows: [] })),
-    db.query(
-      `SELECT abstracted_from_meeting_id::text AS meeting_id, text, domain, reuse_count, created_at
-         FROM mn_judgments
-        WHERE author_person_id = $1 AND COALESCE(node_status, 'active') = 'active'
-        ORDER BY reuse_count DESC NULLS LAST, created_at DESC LIMIT 20`,
-      [id],
-    ).catch(() => ({ rows: [] })),
-    db.query(
-      `SELECT COALESCE(last_raised_meeting_id, first_raised_meeting_id)::text AS meeting_id, text, status, times_raised
-         FROM mn_open_questions
-        WHERE owner_person_id = $1 AND COALESCE(node_status, 'active') = 'active'
-        ORDER BY times_raised DESC NULLS LAST, created_at DESC LIMIT 20`,
-      [id],
-    ).catch(() => ({ rows: [] })),
-    db.query(
-      `SELECT meeting_id::text AS meeting_id, raw_label, normalized_label, role, occurrences
-         FROM mn_meeting_participants
-        WHERE confirmed_person_id = $1 AND meeting_id::text = ANY($2::text[])`,
-      [id, meetingIds],
-    ).catch(() => ({ rows: [] })),
-    db.query(
-      `SELECT id::text AS meeting_id,
-              metadata->'parse_segments'->'segments' AS segs,
-              metadata->'participantOverrides' AS participant_overrides,
-              metadata->'analysis'->'summary' AS analysis_summary,
-              content
-         FROM assets
-        WHERE id::text = ANY($1::text[])`,
-      [meetingIds],
-    ).catch(() => ({ rows: [] })),
-  ]);
+  // 2) 并行读取结构化轨迹与参会绑定（仅在有会议且有 person.id 时查）
+  const emptyRes = { rows: [] as Record<string, any>[] };
+  const [cmtR, roleR, sqR, silenceR, biasR, decR, jdgR, oqR, partR, assetR] =
+    id && meetingIds.length > 0
+      ? await Promise.all([
+          db.query(
+            `SELECT meeting_id::text AS meeting_id, text, due_at, state, progress, created_at
+               FROM mn_commitments
+              WHERE person_id = $1 AND meeting_id::text = ANY($2::text[]) AND COALESCE(node_status, 'active') = 'active'
+              ORDER BY created_at DESC LIMIT 60`,
+            [id, meetingIds],
+          ).catch(() => emptyRes),
+          db.query(
+            `SELECT meeting_id::text AS meeting_id, role_label, confidence, detected_at
+               FROM mn_role_trajectory_points
+              WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
+              ORDER BY detected_at DESC NULLS LAST LIMIT 30`,
+            [id, meetingIds],
+          ).catch(() => emptyRes),
+          db.query(
+            `SELECT meeting_id::text AS meeting_id, entropy_pct, followed_up_count,
+                    quality_score, sample_quotes, computed_at
+               FROM mn_speech_quality
+              WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
+              ORDER BY computed_at DESC NULLS LAST LIMIT 30`,
+            [id, meetingIds],
+          ).catch(() => emptyRes),
+          db.query(
+            `SELECT meeting_id::text AS meeting_id, topic_id, state, anomaly_score, computed_at
+               FROM mn_silence_signals
+              WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
+              ORDER BY computed_at DESC NULLS LAST LIMIT 30`,
+            [id, meetingIds],
+          ).catch(() => emptyRes),
+          db.query(
+            `SELECT meeting_id::text AS meeting_id, bias_type, where_excerpt, severity, mitigated, created_at
+               FROM mn_cognitive_biases
+              WHERE by_person_id = $1 AND meeting_id::text = ANY($2::text[])
+              ORDER BY created_at DESC LIMIT 20`,
+            [id, meetingIds],
+          ).catch(() => emptyRes),
+          db.query(
+            `SELECT meeting_id::text AS meeting_id, title, rationale, is_current, created_at
+               FROM mn_decisions
+              WHERE proposer_person_id = $1 AND meeting_id::text = ANY($2::text[]) AND COALESCE(node_status, 'active') = 'active'
+              ORDER BY created_at DESC LIMIT 30`,
+            [id, meetingIds],
+          ).catch(() => emptyRes),
+          db.query(
+            `SELECT abstracted_from_meeting_id::text AS meeting_id, text, domain, reuse_count, created_at
+               FROM mn_judgments
+              WHERE author_person_id = $1 AND COALESCE(node_status, 'active') = 'active'
+              ORDER BY reuse_count DESC NULLS LAST, created_at DESC LIMIT 20`,
+            [id],
+          ).catch(() => emptyRes),
+          db.query(
+            `SELECT COALESCE(last_raised_meeting_id, first_raised_meeting_id)::text AS meeting_id, text, status, times_raised
+               FROM mn_open_questions
+              WHERE owner_person_id = $1 AND COALESCE(node_status, 'active') = 'active'
+              ORDER BY times_raised DESC NULLS LAST, created_at DESC LIMIT 20`,
+            [id],
+          ).catch(() => emptyRes),
+          db.query(
+            `SELECT meeting_id::text AS meeting_id, raw_label, normalized_label, role, occurrences
+               FROM mn_meeting_participants
+              WHERE confirmed_person_id = $1 AND meeting_id::text = ANY($2::text[])`,
+            [id, meetingIds],
+          ).catch(() => emptyRes),
+          db.query(
+            `SELECT id::text AS meeting_id,
+                    metadata->'parse_segments'->'segments' AS segs,
+                    metadata->'participantOverrides' AS participant_overrides,
+                    metadata->'analysis'->'summary' AS analysis_summary,
+                    content
+               FROM assets
+              WHERE id::text = ANY($1::text[])`,
+            [meetingIds],
+          ).catch(() => emptyRes),
+        ])
+      : [emptyRes, emptyRes, emptyRes, emptyRes, emptyRes, emptyRes, emptyRes, emptyRes, emptyRes, emptyRes];
 
   // 3) 按会议汇集参会角色与绑定的说话人标签（支持 说话人4 → personId 覆写）
   const participantByMeeting = new Map<string, { roles: Set<string>; labels: Set<string> }>();
@@ -465,13 +504,15 @@ export async function collectPersonProfileMaterials(
   }
   lines.push('');
 
-  lines.push(`## 参与的近 ${meetings.length} 场会议`);
-  for (const m of meetings) {
-    const roles = participantByMeeting.get(m.id)?.roles;
-    const roleTag = roles && roles.size > 0 ? `（参会角色：${[...roles].join(' / ')}）` : '';
-    lines.push(`- ${m.date ?? '?'} ${m.title ?? '(无标题)'}${roleTag}`);
+  if (meetings.length > 0) {
+    lines.push(`## 参与的近 ${meetings.length} 场会议`);
+    for (const m of meetings) {
+      const roles = participantByMeeting.get(m.id)?.roles;
+      const roleTag = roles && roles.size > 0 ? `（参会角色：${[...roles].join(' / ')}）` : '';
+      lines.push(`- ${m.date ?? '?'} ${m.title ?? '(无标题)'}${roleTag}`);
+    }
+    lines.push('');
   }
-  lines.push('');
 
   if (cmtR.rows.length) {
     lines.push(`## 承诺轨迹 (${cmtR.rows.length} 条)`);
@@ -556,12 +597,16 @@ export async function collectPersonProfileMaterials(
     lines.push('');
   }
 
-  if (meetingSummaries.length && speakerSegments.length < 3) {
-    lines.push('## 参会会议背景摘要');
+  if (meetingSummaries.length) {
+    lines.push('## 参会会议纪要摘要');
     for (const ms of meetingSummaries) {
       lines.push(`- ${fmtMeeting(ms.meeting_id)}: ${ms.text}`);
     }
     lines.push('');
+  }
+
+  if (documents.length) {
+    lines.push(...formatDocumentsPromptSection(documents));
   }
 
   return {
@@ -577,6 +622,7 @@ export async function collectPersonProfileMaterials(
       decisions: decR.rows.length,
       judgments: jdgR.rows.length,
       questions: oqR.rows.length,
+      documents: documents.length,
       scopeId: opts.scopeId ?? null,
     },
   };

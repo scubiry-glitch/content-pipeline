@@ -47,6 +47,12 @@ import { registerMeetingAskRoutes } from './routes/meetingAsk.js';
 import { registerMeetingDiscussRoutes } from './routes/meetingDiscuss.js';
 import { registerPersonDossierRoutes } from './routes/personDossier.js';
 import { registerPersonLlmProfileRoutes } from './routes/personLlmProfile.js';
+import {
+  mergeExpertProfileFields,
+  normalizeExistingExpertFields,
+  type ExpertFieldChoices,
+  type ExpertProfileFields,
+} from './l3/expertProfileDiff.js';
 import { mergeContentEntities } from '../content-library/consolidation/mergeEntities.js';
 import { ensurePersonByName } from './parse/participantExtractor.js';
 import { parseTranscript } from './parse/transcriptParser.js';
@@ -1878,7 +1884,14 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     fastify.post('/people/:id/import-as-expert', { preHandler: authenticate }, async (request, reply) => {
       const { id } = request.params as { id: string };
       if (!UUID_RE.test(id)) { reply.status(404); return { error: 'Not Found' }; }
-      const body = (request.body ?? {}) as { domainCode?: string; level?: 'senior' | 'domain'; expertIdSlug?: string; dryRun?: boolean };
+      const body = (request.body ?? {}) as {
+        domainCode?: string;
+        level?: 'senior' | 'domain';
+        expertIdSlug?: string;
+        dryRun?: boolean;
+        profileContent?: string;
+        fieldChoices?: ExpertFieldChoices;
+      };
       const dryRun = body.dryRun === true;
 
       // 写路径解析工作区：undefined = 已回 401/403；null = api-key；string = 当前工作区
@@ -1907,7 +1920,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 
       const db = engine.deps.db;
 
-      // 1) 读持久化的画像
+      // 1) 读持久化的画像（也支持前端直接传 profileContent 预览/写入）
       const r = await db.query(
         `SELECT canonical_name, metadata->'llm_profile' AS profile
            FROM mn_people WHERE id = $1`,
@@ -1915,13 +1928,16 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       );
       if (r.rows.length === 0) { reply.status(404); return { error: 'Not Found' }; }
       const persisted = r.rows[0].profile;
-      if (!persisted || typeof persisted !== 'object' || !persisted.content) {
+      const effectiveContent = typeof body.profileContent === 'string' && body.profileContent.trim()
+        ? body.profileContent
+        : (persisted && typeof persisted === 'object' ? persisted.content : null);
+      if (!effectiveContent) {
         reply.status(409);
         return { error: 'NO_PROFILE', code: 'NO_PROFILE', message: '请先在画像 modal 里点"保存到人物 metadata"，再导入专家库。' };
       }
 
       // 2) 抽 ```json ... ``` 区块（兼容因 token 上限截断、缺少闭合围栏的情况，并自动 salvage 修复）
-      const contentStr = String(persisted.content);
+      const contentStr = String(effectiveContent);
       const closedMatch = contentStr.match(/```json\s*\n([\s\S]+?)\n```/);
       const openMatch = closedMatch ?? contentStr.match(/```json\s*\n([\s\S]+)$/);
       if (!openMatch) {
@@ -2045,9 +2061,10 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       const finalAntiPatterns = Array.isArray(parsed.anti_patterns) ? parsed.anti_patterns.filter((s: any) => typeof s === 'string') : [];
       const finalSignaturePhrases = Array.isArray(parsed.signature_phrases) ? parsed.signature_phrases.filter((s: any) => typeof s === 'string') : [];
 
-      // 6) 检查目标 expert_id 是否已存在 —— 用于前端 preview 区分 create / overwrite
+      // 6) 检查目标 expert_id 是否已存在 —— 拉全字段供前端做前后对比与逐项保留
       const existing = await db.query(
-        `SELECT e.expert_id, e.name, e.domain, e.display_metadata, e.updated_at,
+        `SELECT e.expert_id, e.name, e.domain, e.persona, e.method, e.emm, e.output_schema,
+                e.signature_phrases, e.anti_patterns, e.display_metadata, e.updated_at,
                 e.workspace_id, w.name AS workspace_name
            FROM expert_profiles e
            LEFT JOIN workspaces w ON w.id = e.workspace_id
@@ -2055,6 +2072,19 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         [expert_id],
       );
       const existsRow = existing.rows[0] ?? null;
+      const existingFields = existsRow ? normalizeExistingExpertFields(existsRow) : null;
+      const incomingFields: ExpertProfileFields = {
+        name: finalName,
+        domain,
+        persona,
+        method,
+        emm,
+        output_schema: outputSchema,
+        signature_phrases: finalSignaturePhrases,
+        anti_patterns: finalAntiPatterns,
+        display_metadata: dm,
+      };
+      const mergedFields = mergeExpertProfileFields(existingFields, incomingFields, body.fieldChoices);
 
       // 目标工作区名（api-key → null，沿用表默认值）
       let targetWorkspaceName: string | null = null;
@@ -2068,7 +2098,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       // 覆盖的是别的 工作区 的专家（expert_id 全局唯一，同号必然跨工作区）
       const crossWorkspace = !!existsRow && !!targetWorkspaceId && existsRow.workspace_id !== targetWorkspaceId;
 
-      // 7) Dry-run：返回会写入什么，但不真写
+      // 7) Dry-run：返回新旧完整字段，供前端做新建确认或更新逐项对比
       if (dryRun) {
         return {
           ok: true,
@@ -2077,26 +2107,16 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           crossWorkspace,
           workspaceId: finalWorkspaceId,
           workspaceName: finalWorkspaceName,
-          existing: existsRow ? {
+          existing: existsRow && existingFields ? {
             expert_id: existsRow.expert_id,
-            name: existsRow.name,
-            domain: existsRow.domain,
-            display_metadata: existsRow.display_metadata,
+            ...existingFields,
             updated_at: existsRow.updated_at,
             workspace_id: existsRow.workspace_id,
             workspace_name: existsRow.workspace_name ?? null,
           } : null,
           preview: {
             expert_id,
-            name: finalName,
-            domain,
-            persona,
-            method,
-            emm,
-            output_schema: outputSchema,
-            signature_phrases: finalSignaturePhrases,
-            anti_patterns: finalAntiPatterns,
-            display_metadata: dm,
+            ...incomingFields,
           },
           domainCode: body.domainCode,
           domainName,
@@ -2121,16 +2141,16 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
            updated_at = NOW()`;
       const insertValues = [
         expert_id,
-        finalName,
-        domain,
-        JSON.stringify(persona),
-        JSON.stringify(method),
-        JSON.stringify(emm),
+        mergedFields.name,
+        mergedFields.domain,
+        JSON.stringify(mergedFields.persona),
+        JSON.stringify(mergedFields.method),
+        JSON.stringify(mergedFields.emm),
         JSON.stringify({ must_conclude: false, allow_assumption: true }),
-        JSON.stringify(outputSchema),
-        finalAntiPatterns,
-        finalSignaturePhrases,
-        JSON.stringify(dm),
+        JSON.stringify(mergedFields.output_schema),
+        mergedFields.anti_patterns,
+        mergedFields.signature_phrases,
+        JSON.stringify(mergedFields.display_metadata),
       ];
       await db.query(
         targetWorkspaceId
@@ -2179,6 +2199,186 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         domainCode: body.domainCode,
         domainName,
         level: body.level,
+      };
+    });
+
+    /**
+     * POST /experts/:expertId/apply-profile
+     *   在专家管理页（/expert-admin/:expertId）直接用刚生成的画像更新该专家：
+     *   - dryRun=true 返回 existing（库中当前完整字段）+ preview（本次新生成字段），供前端逐项对比；
+     *   - dryRun=false 按 fieldChoices（每项选 old/new）合并后更新 expert_profiles。
+     */
+    fastify.post('/experts/:expertId/apply-profile', { preHandler: authenticate }, async (request, reply) => {
+      const { expertId } = request.params as { expertId: string };
+      const body = (request.body ?? {}) as {
+        profileContent?: string;
+        domainCode?: string;
+        level?: 'senior' | 'domain';
+        dryRun?: boolean;
+        fieldChoices?: ExpertFieldChoices;
+      };
+      const targetWorkspaceId = resolveWriteWorkspaceId(request, reply);
+      if (targetWorkspaceId === undefined) return;
+      const contentStr = typeof body.profileContent === 'string' ? body.profileContent : '';
+      if (!contentStr.trim()) {
+        reply.status(400);
+        return { error: 'NO_PROFILE', code: 'NO_PROFILE', message: '请先生成画像后再预览或写入。' };
+      }
+
+      const db = engine.deps.db;
+      const existing = await db.query(
+        `SELECT e.expert_id, e.name, e.domain, e.persona, e.method, e.emm, e.output_schema,
+                e.signature_phrases, e.anti_patterns, e.display_metadata, e.updated_at,
+                e.workspace_id, w.name AS workspace_name
+           FROM expert_profiles e
+           LEFT JOIN workspaces w ON w.id = e.workspace_id
+          WHERE e.expert_id = $1`,
+        [expertId],
+      );
+      const existsRow = existing.rows[0] ?? null;
+      if (!existsRow) { reply.status(404); return { error: 'Not Found' }; }
+
+      const closedMatch = contentStr.match(/```json\s*\n([\s\S]+?)\n```/);
+      const openMatch = closedMatch ?? contentStr.match(/```json\s*\n([\s\S]+)$/);
+      if (!openMatch) {
+        reply.status(422);
+        return { error: 'NO_JSON_BLOCK', code: 'NO_JSON_BLOCK', message: '画像里没找到 ```json``` 区块，请点"重新生成"再试。' };
+      }
+      let parsed: any;
+      try {
+        parsed = JSON.parse(openMatch[1]);
+      } catch (e: any) {
+        const salvaged = salvageTruncatedJson(openMatch[1]);
+        if (salvaged.ok && salvaged.value && typeof salvaged.value === 'object') {
+          parsed = salvaged.value;
+        } else {
+          reply.status(422);
+          return { error: 'JSON_PARSE_FAIL', code: 'JSON_PARSE_FAIL', message: `专家档案 JSON 解析失败：${e?.message ?? String(e)}` };
+        }
+      }
+
+      const DOMAIN_NAMES: Record<string, string> = {
+        S: '特级专家',
+        E01: '宏观经济', E02: '金融科技', E03: '新能源', E04: '医疗健康',
+        E05: '消费零售', E06: '半导体', E07: '人工智能', E08: '房地产',
+        E09: '文化传媒', E10: '先进制造', E11: 'ESG可持续', E12: '跨境出海',
+      };
+      const existingDm = (existsRow.display_metadata && typeof existsRow.display_metadata === 'object')
+        ? existsRow.display_metadata : {};
+      const domainCode = body.domainCode || (typeof existingDm.domainCode === 'string' ? existingDm.domainCode : (expertId.startsWith('S-') ? 'S' : expertId.split('-')[0])) || 'S';
+      const level: 'senior' | 'domain' = body.level || (existingDm.level === 'domain' ? 'domain' : (domainCode === 'S' ? 'senior' : 'domain'));
+      const domainName = DOMAIN_NAMES[domainCode] || (Array.isArray(existsRow.domain) && existsRow.domain[0]) || '特级专家';
+
+      const llmDmProfile = parsed.display_metadata?.profile && typeof parsed.display_metadata.profile === 'object'
+        ? parsed.display_metadata.profile : {};
+      const llmDmPhilosophy = parsed.display_metadata?.philosophy && typeof parsed.display_metadata.philosophy === 'object'
+        ? parsed.display_metadata.philosophy : {};
+      const dm = {
+        ...existingDm,
+        code: expertId,
+        level,
+        domainCode,
+        domainName,
+        profile: {
+          title: typeof llmDmProfile.title === 'string' ? llmDmProfile.title : (parsed.persona?.tone ?? ''),
+          background: typeof llmDmProfile.background === 'string' ? llmDmProfile.background : '',
+          personality: typeof llmDmProfile.personality === 'string' ? llmDmProfile.personality : (parsed.persona?.style ?? ''),
+        },
+        philosophy: {
+          core: Array.isArray(llmDmPhilosophy.core) ? llmDmPhilosophy.core : (Array.isArray(parsed.persona?.bias) ? parsed.persona.bias : []),
+          quotes: Array.isArray(llmDmPhilosophy.quotes) ? llmDmPhilosophy.quotes : (Array.isArray(parsed.signature_phrases) ? parsed.signature_phrases : []),
+        },
+        status: existingDm.status ?? 'active',
+      };
+      const llmDomain: string[] = Array.isArray(parsed.domain) ? parsed.domain.filter((s: any) => typeof s === 'string') : [];
+      const parsedEmm = parsed.emm && typeof parsed.emm === 'object' ? parsed.emm : {};
+      const parsedOs = parsed.output_schema && typeof parsed.output_schema === 'object' ? parsed.output_schema : {};
+      const incomingFields: ExpertProfileFields = {
+        name: (typeof parsed.name === 'string' && parsed.name.trim()) ? parsed.name.trim() : String(existsRow.name),
+        domain: [domainName, ...llmDomain.filter((d) => d !== domainName)].slice(0, 6),
+        persona: parsed.persona && typeof parsed.persona === 'object' ? parsed.persona : { style: '', tone: '', bias: [] },
+        method: parsed.method && typeof parsed.method === 'object' ? parsed.method : { frameworks: [], reasoning: '', analysis_steps: [] },
+        emm: {
+          critical_factors: Array.isArray(parsedEmm.critical_factors) ? parsedEmm.critical_factors.filter((s: any) => typeof s === 'string') : [],
+          factor_hierarchy: parsedEmm.factor_hierarchy && typeof parsedEmm.factor_hierarchy === 'object' ? parsedEmm.factor_hierarchy : {},
+          veto_rules: Array.isArray(parsedEmm.veto_rules) ? parsedEmm.veto_rules.filter((s: any) => typeof s === 'string') : [],
+        },
+        output_schema: {
+          format: typeof parsedOs.format === 'string' ? parsedOs.format : 'markdown',
+          sections: Array.isArray(parsedOs.sections) ? parsedOs.sections : [],
+          rubrics: Array.isArray(parsedOs.rubrics)
+            ? parsedOs.rubrics
+                .filter((r: any) => r && typeof r === 'object' && typeof r.dimension === 'string')
+                .map((r: any) => ({
+                  dimension: r.dimension,
+                  levels: Array.isArray(r.levels) ? r.levels.filter((l: any) => l && typeof l === 'object' && typeof l.description === 'string') : [],
+                }))
+            : [],
+        },
+        signature_phrases: Array.isArray(parsed.signature_phrases) ? parsed.signature_phrases.filter((s: any) => typeof s === 'string') : [],
+        anti_patterns: Array.isArray(parsed.anti_patterns) ? parsed.anti_patterns.filter((s: any) => typeof s === 'string') : [],
+        display_metadata: dm,
+      };
+      const existingFields = normalizeExistingExpertFields(existsRow);
+      const crossWorkspace = !!targetWorkspaceId && existsRow.workspace_id !== targetWorkspaceId;
+
+      if (body.dryRun === true) {
+        return {
+          ok: true,
+          dryRun: true,
+          willOverwrite: true,
+          crossWorkspace,
+          workspaceId: existsRow.workspace_id ?? targetWorkspaceId,
+          workspaceName: existsRow.workspace_name ?? null,
+          existing: {
+            expert_id: existsRow.expert_id,
+            ...existingFields,
+            updated_at: existsRow.updated_at,
+            workspace_id: existsRow.workspace_id,
+            workspace_name: existsRow.workspace_name ?? null,
+          },
+          preview: {
+            expert_id: expertId,
+            ...incomingFields,
+          },
+          domainCode,
+          domainName,
+          level,
+        };
+      }
+
+      const merged = mergeExpertProfileFields(existingFields, incomingFields, body.fieldChoices);
+      await db.query(
+        `UPDATE expert_profiles
+            SET name = $2, domain = $3, persona = $4, method = $5, emm = $6,
+                output_schema = $7, anti_patterns = $8, signature_phrases = $9,
+                display_metadata = $10, is_active = true, updated_at = NOW()
+          WHERE expert_id = $1`,
+        [
+          expertId,
+          merged.name,
+          merged.domain,
+          JSON.stringify(merged.persona),
+          JSON.stringify(merged.method),
+          JSON.stringify(merged.emm),
+          JSON.stringify(merged.output_schema),
+          merged.anti_patterns,
+          merged.signature_phrases,
+          JSON.stringify(merged.display_metadata),
+        ],
+      );
+
+      return {
+        ok: true,
+        dryRun: false,
+        wasOverwrite: true,
+        crossWorkspace,
+        workspaceId: existsRow.workspace_id ?? targetWorkspaceId,
+        workspaceName: existsRow.workspace_name ?? null,
+        expert_id: expertId,
+        domainCode,
+        domainName,
+        level,
       };
     });
 

@@ -10,9 +10,10 @@ import { authenticate } from '../../middleware/auth.js';
 import type { StreamChunk } from '../../services/llm.js';
 import type { ClaudeProvider } from '../../providers/index.js';
 import type { ExpertEngine } from './ExpertEngine.js';
-import type { ExpertRequest, OutlineReviewRequest } from './types.js';
+import type { ExpertRequest, KnowledgeSource, OutlineReviewRequest } from './types.js';
 import { submitFeedback, applyCalibration } from './feedbackLoop.js';
 import { addKnowledgeSource, listKnowledgeSources, deleteKnowledgeSource } from './knowledgeService.js';
+import { uploadExpertKnowledgeFile, syncTextToKnowledgeBase } from './knowledgeUpload.js';
 import { OutlineExpertReviewer } from './outlineReviewer.js';
 import { DebateEngine } from './debateEngine.js';
 import { expertDisplayProfile } from './expertProfileDb.js';
@@ -595,25 +596,98 @@ export function createRouter(engine: ExpertEngine) {
       return reply.send({ expert_id: id, sources });
     });
 
-    /** POST /experts/:id/knowledge — 添加知识源 */
-    fastify.post('/experts/:id/knowledge', async (request: FastifyRequest, reply: FastifyReply) => {
+    /** POST /experts/:id/knowledge — 添加知识源（支持 sync_to_kb 同步写入知识库 assets） */
+    fastify.post('/experts/:id/knowledge', { preHandler: authenticate }, async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
-        const { source_type, title, content, original_file_url, metadata } = request.body as any;
+        const { source_type, title, content, original_file_url, metadata, sync_to_kb } = request.body as any;
 
         if (!title || !content) {
           return reply.status(400).send({ error: 'Missing required fields: title, content' });
         }
 
+        let assetId: string | null = metadata?.asset_id ?? null;
+        if (sync_to_kb === true && !assetId) {
+          const er = await engine['deps'].db.query(
+            `SELECT name, workspace_id::text AS workspace_id FROM expert_profiles WHERE expert_id = $1 LIMIT 1`,
+            [id],
+          ).catch(() => ({ rows: [] }));
+          const expertRow = er.rows[0] as { name?: string; workspace_id?: string } | undefined;
+          const wsId = request.auth?.workspace?.id ?? expertRow?.workspace_id ?? null;
+          assetId = await syncTextToKnowledgeBase(engine['deps'], {
+            expertId: id,
+            expertName: expertRow?.name || id,
+            workspaceId: wsId,
+            title,
+            content,
+            sourceType: source_type || 'publication',
+          }).catch(() => null);
+        }
+
+        const mergedMeta = {
+          ...(metadata && typeof metadata === 'object' ? metadata : {}),
+          ...(assetId ? { asset_id: assetId, synced_to_kb: true } : {}),
+        };
+
         const result = await addKnowledgeSource(
           id,
-          { source_type: source_type || 'publication', title, content, original_file_url, metadata },
+          {
+            source_type: source_type || 'publication',
+            title,
+            content,
+            original_file_url: original_file_url || (assetId ? `/assets/${assetId}` : undefined),
+            metadata: mergedMeta,
+          },
           engine['deps']
         );
 
-        return reply.status(201).send({ status: 'created', expert_id: id, ...result });
+        return reply.status(201).send({
+          status: 'created',
+          expert_id: id,
+          asset_id: assetId,
+          synced_to_kb: Boolean(assetId),
+          ...result,
+        });
       } catch (error: any) {
         return reply.status(500).send({ error: error.message });
+      }
+    });
+
+    /** POST /experts/:id/knowledge/upload — 上传文件（PDF/DOCX/PPTX/MD/TXT），同步保存至知识库并写入专家知识源 */
+    fastify.post('/experts/:id/knowledge/upload', { preHandler: authenticate }, async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { id } = request.params as { id: string };
+        const file = await request.file();
+        if (!file) {
+          return reply.status(400).send({ error: '请先选择要上传的文件', code: 'NO_FILE' });
+        }
+        const buffer = await file.toBuffer();
+        const fields: Record<string, string> = {};
+        if (file.fields) {
+          for (const [key, field] of Object.entries(file.fields)) {
+            if (field && typeof field === 'object' && 'value' in field) {
+              fields[key] = String((field as { value: unknown }).value ?? '');
+            }
+          }
+        }
+        const syncToKb = fields.sync_to_kb !== 'false';
+        const result = await uploadExpertKnowledgeFile(
+          {
+            expertId: id,
+            buffer,
+            filename: file.filename,
+            mimetype: file.mimetype,
+            title: fields.title || undefined,
+            sourceType: (fields.source_type as KnowledgeSource['source_type']) || 'publication',
+            syncToKb,
+            workspaceId: request.auth?.workspace?.id ?? null,
+          },
+          engine['deps'],
+        );
+        return reply.status(201).send({ status: 'created', expert_id: id, ...result });
+      } catch (error: any) {
+        const status = error?.statusCode === 422 ? 422 : 500;
+        return reply.status(status).send({ error: error?.message || '上传失败' });
       }
     });
 

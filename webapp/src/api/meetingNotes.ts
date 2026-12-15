@@ -42,6 +42,76 @@ export interface StagedRunReport {
   } | null;
 }
 
+export interface ProfileSourcesCatalog {
+  linkedExpertId?: string | null;
+  linkedPersonId?: string | null;
+  linkedPersonName?: string | null;
+  domainCode?: string | null;
+  level?: string | null;
+  meetings: Array<{ id: string; title: string; date: string | null; hasAnalysis: boolean }>;
+  knowledgeSources: Array<{
+    id: string;
+    sourceType: string;
+    title: string;
+    summary: string | null;
+    assetId: string | null;
+    createdAt: string | null;
+  }>;
+  workspaceDocs: Array<{ id: string; title: string; type: string; createdAt: string | null }>;
+}
+
+export type ExpertImportPreviewResult =
+  | {
+      ok: true;
+      dryRun: true;
+      willOverwrite: boolean;
+      crossWorkspace: boolean;
+      workspaceId: string | null;
+      workspaceName: string | null;
+      existing: {
+        expert_id: string;
+        name: string;
+        domain: string[];
+        persona: any;
+        method: any;
+        emm: { critical_factors: string[]; factor_hierarchy: Record<string, number>; veto_rules: string[] };
+        output_schema: { format: string; sections: any[]; rubrics: { dimension: string; levels: any[] }[] };
+        signature_phrases: string[];
+        anti_patterns: string[];
+        display_metadata: any;
+        updated_at: string;
+        workspace_id: string | null;
+        workspace_name: string | null;
+      } | null;
+      preview: {
+        expert_id: string;
+        name: string;
+        domain: string[];
+        persona: any;
+        method: any;
+        emm: { critical_factors: string[]; factor_hierarchy: Record<string, number>; veto_rules: string[] };
+        output_schema: { format: string; sections: any[]; rubrics: { dimension: string; levels: any[] }[] };
+        signature_phrases: string[];
+        anti_patterns: string[];
+        display_metadata: any;
+      };
+      domainCode: string;
+      domainName: string;
+      level: 'senior' | 'domain';
+    }
+  | {
+      ok: true;
+      dryRun: false;
+      wasOverwrite: boolean;
+      crossWorkspace: boolean;
+      workspaceId: string | null;
+      workspaceName: string | null;
+      expert_id: string;
+      domainCode: string;
+      domainName: string;
+      level: 'senior' | 'domain';
+    };
+
 export interface MeetingTodayItem {
   id: string;
   text: string;
@@ -603,13 +673,29 @@ export const meetingNotesApi = {
       { persist: body.persist ?? false },
     ),
 
+  getPersonProfileSources: (id: string, q?: string) =>
+    jget<ProfileSourcesCatalog>(
+      `/people/${encodeURIComponent(id)}/profile-sources${q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`,
+    ),
+
+  getExpertProfileSources: (expertId: string, q?: string) =>
+    jget<ProfileSourcesCatalog>(
+      `/experts/${encodeURIComponent(expertId)}/profile-sources${q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`,
+    ),
+
   /**
-   * 流式生成人物画像（SSE），持续接收增量文本，避免长请求超时或移动端断连。
-   * 前置校验失败（404 / 409 NO_HISTORY）按正常 HTTP 错误抛出；流中途失败通过 error 事件抛出。
+   * 流式生成人物画像（SSE），支持传入选中的会议清单、专家知识材料与知识库文档。
    */
   streamPersonLLMProfile: async (
     id: string,
-    body: { scopeId?: string; persist?: boolean } = {},
+    body: {
+      scopeId?: string;
+      persist?: boolean;
+      meetingIds?: string[];
+      expertId?: string;
+      knowledgeSourceIds?: string[];
+      assetIds?: string[];
+    } = {},
     callbacks: {
       onMeta?: (meta: {
         sources: {
@@ -620,6 +706,7 @@ export const meetingNotesApi = {
           silenceRows: number;
           biases: number;
           segments: number;
+          documents?: number;
           scopeId: string | null;
         };
         promptChars: number;
@@ -634,7 +721,13 @@ export const meetingNotesApi = {
       method: 'POST',
       credentials: 'include',
       headers: { ...jsonHeaders(), Accept: 'text/event-stream' },
-      body: JSON.stringify({ persist: body.persist ?? false }),
+      body: JSON.stringify({
+        persist: body.persist ?? false,
+        meetingIds: body.meetingIds,
+        expertId: body.expertId,
+        knowledgeSourceIds: body.knowledgeSourceIds,
+        assetIds: body.assetIds,
+      }),
       signal,
     });
     if (!r.ok) await throwHttpError('POST', path, r);
@@ -656,6 +749,7 @@ export const meetingNotesApi = {
         silenceRows: number;
         biases: number;
         segments: number;
+        documents?: number;
         scopeId: string | null;
       };
       promptChars: number;
@@ -702,6 +796,83 @@ export const meetingNotesApi = {
     return donePayload;
   },
 
+  /** 从专家管理页按专家维度流式生成画像（合并关联会议纪要 + 专家知识材料 + 知识库文档） */
+  streamExpertLLMProfile: async (
+    expertId: string,
+    body: {
+      persist?: boolean;
+      meetingIds?: string[];
+      knowledgeSourceIds?: string[];
+      assetIds?: string[];
+    } = {},
+    callbacks: {
+      onMeta?: (meta: { sources: any; promptChars: number }) => void;
+      onDelta?: (delta: string) => void;
+      onFallback?: (info: { from: string; to: string; label: string; model: string; reason: string }) => void;
+    } = {},
+    signal?: AbortSignal,
+  ) => {
+    const path = `/experts/${encodeURIComponent(expertId)}/llm-profile/stream`;
+    const r = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { ...jsonHeaders(), Accept: 'text/event-stream' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!r.ok) await throwHttpError('POST', path, r);
+    if (!r.body) throw new Error('流式响应体为空');
+
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    const sse = new SseStreamReader();
+    let donePayload: any = null;
+    let streamErr: { code?: string; message?: string } | null = null;
+
+    const handleFrame = (f: { event: string; data: any }) => {
+      if (f.event === 'meta' && f.data) callbacks.onMeta?.(f.data);
+      else if (f.event === 'fallback' && f.data) callbacks.onFallback?.(f.data);
+      else if (f.event === 'delta' && typeof f.data?.delta === 'string') callbacks.onDelta?.(f.data.delta);
+      else if (f.event === 'done' && f.data) donePayload = f.data;
+      else if (f.event === 'error') streamErr = { code: f.data?.code, message: f.data?.message || '生成失败' };
+    };
+
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        for (const frame of sse.push(decoder.decode(value, { stream: true }))) handleFrame(frame as any);
+      }
+      for (const frame of sse.flush()) handleFrame(frame as any);
+    } finally {
+      try { reader.releaseLock(); } catch { /* ignore */ }
+    }
+    if (streamErr) {
+      const err = new Error(streamErr.message || '流式生成失败');
+      (err as any).code = streamErr.code;
+      throw err;
+    }
+    if (!donePayload) throw new Error('生成连接提前中断，请点“重试”再试一次。');
+    return donePayload as {
+      content: string;
+      model: string;
+      usage: { inputTokens?: number; outputTokens?: number } | null;
+      generatedAt: string;
+      sources: {
+        meetings: number;
+        commitments: number;
+        roleTrajectory: number;
+        speechRows: number;
+        silenceRows: number;
+        biases: number;
+        segments: number;
+        documents?: number;
+        scopeId: string | null;
+      };
+      promptChars: number;
+    };
+  },
+
   /** 直接保存前端已审阅好的画像到 mn_people.metadata.llm_profile，无需重跑 LLM */
   savePersonLLMProfile: (
     id: string,
@@ -717,69 +888,38 @@ export const meetingNotesApi = {
         silenceRows: number;
         biases: number;
         segments: number;
+        documents?: number;
         scopeId: string | null;
       } | null;
     },
   ) => jput<{ ok: true; generatedAt: string }>(`/people/${id}/llm-profile`, body),
 
   /**
-   * 把已"保存到人物 metadata"的画像里的 ```json``` 区块抽出来，
-   * 合并用户选择的 domainCode + level，UPSERT 进 expert_profiles 表。
-   * 必须先持久化画像 (POST /llm-profile {persist:true}) 才能调用。
-   * 专家存到发起请求的当前工作区；已存在的 expert_id 原地覆盖、不换工作区。
+   * 人物画像导入/更新到 expert_profiles（dryRun=true 返回新旧全字段，dryRun=false 支持 fieldChoices 逐项保留）。
    */
   importPersonAsExpert: (
     id: string,
-    body: { domainCode: string; level: 'senior' | 'domain'; expertIdSlug?: string; dryRun?: boolean },
-  ) =>
-    jpost<
-      | {
-          ok: true;
-          dryRun: true;
-          willOverwrite: boolean;
-          /** 覆盖的是别的 工作区 的同名专家（expert_id 全局唯一） */
-          crossWorkspace: boolean;
-          /** 写入后专家所在的工作区：新建 = 当前工作区；覆盖 = 原有工作区 */
-          workspaceId: string | null;
-          workspaceName: string | null;
-          existing: {
-            expert_id: string;
-            name: string;
-            domain: string[] | null;
-            display_metadata: any;
-            updated_at: string;
-            workspace_id: string | null;
-            workspace_name: string | null;
-          } | null;
-          preview: {
-            expert_id: string;
-            name: string;
-            domain: string[];
-            persona: any;
-            method: any;
-            emm: { critical_factors: string[]; factor_hierarchy: Record<string, number>; veto_rules: string[] };
-            output_schema: { format: string; sections: any[]; rubrics: { dimension: string; levels: any[] }[] };
-            signature_phrases: string[];
-            anti_patterns: string[];
-            display_metadata: any;
-          };
-          domainCode: string;
-          domainName: string;
-          level: 'senior' | 'domain';
-        }
-      | {
-          ok: true;
-          dryRun: false;
-          wasOverwrite: boolean;
-          crossWorkspace: boolean;
-          workspaceId: string | null;
-          workspaceName: string | null;
-          expert_id: string;
-          domainCode: string;
-          domainName: string;
-          level: 'senior' | 'domain';
-        }
-    >(`/people/${id}/import-as-expert`, body),
+    body: {
+      domainCode: string;
+      level: 'senior' | 'domain';
+      expertIdSlug?: string;
+      dryRun?: boolean;
+      profileContent?: string;
+      fieldChoices?: Record<string, 'old' | 'new'>;
+    },
+  ) => jpost<ExpertImportPreviewResult>(`/people/${id}/import-as-expert`, body),
+
+  /** 专家管理页直接对比并按项更新已有 expert_profiles */
+  applyExpertProfile: (
+    expertId: string,
+    body: {
+      profileContent: string;
+      domainCode?: string;
+      level?: 'senior' | 'domain';
+      dryRun?: boolean;
+      fieldChoices?: Record<string, 'old' | 'new'>;
+    },
+  ) => jpost<ExpertImportPreviewResult>(`/experts/${encodeURIComponent(expertId)}/apply-profile`, body),
 
   /**
    * 改名：旧 canonical_name 自动入 aliases[]，让 LLM 抽取里出现旧名仍能 dedup 到同一行。

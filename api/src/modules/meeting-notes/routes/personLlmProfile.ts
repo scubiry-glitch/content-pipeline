@@ -3,6 +3,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { authenticate } from '../../../middleware/auth.js';
+import { currentWorkspaceId } from '../../../kernel/workspace/index.js';
 import { readPersonLlmFallbackChannels } from '../../../config/personLlmFallbacks.js';
 import { getLLMRouter } from '../../../providers/index.js';
 import {
@@ -11,6 +12,12 @@ import {
   type PersonProfileRow,
   type PersonProfileSources,
 } from '../l3/personLlmProfileService.js';
+import {
+  findLinkedPersonForExpert,
+  listExpertCandidateKnowledge,
+  listPersonCandidateMeetings,
+  listWorkspaceCandidateAssets,
+} from '../l3/personProfileDocuments.js';
 import {
   runPersonProfileWithFallback,
   streamOpenAiCompatChannel,
@@ -165,10 +172,25 @@ async function persistProfile(
   );
 }
 
+interface ProfileGenBody {
+  persist?: boolean;
+  meetingIds?: string[];
+  expertId?: string;
+  knowledgeSourceIds?: string[];
+  assetIds?: string[];
+}
+
 async function loadPersonAndMaterials(
   db: DatabaseAdapter,
   id: string,
-  scopeId?: string,
+  opts: {
+    scopeId?: string;
+    meetingIds?: string[];
+    expertId?: string | null;
+    knowledgeSourceIds?: string[];
+    assetIds?: string[];
+    workspaceId?: string | null;
+  } = {},
 ): Promise<
   | { ok: true; userPrompt: string; sources: PersonProfileSources }
   | { ok: false; status: number; body: Record<string, string> }
@@ -183,14 +205,19 @@ async function loadPersonAndMaterials(
   const person = pr.rows[0] as PersonProfileRow;
 
   let scopeUuid: string | null = null;
-  if (scopeId) {
-    scopeUuid = await resolveScopeUuid(db, scopeId);
+  if (opts.scopeId) {
+    scopeUuid = await resolveScopeUuid(db, opts.scopeId);
     if (!scopeUuid) return { ok: false, status: 404, body: { error: 'scope not found' } };
   }
 
   const materials = await collectPersonProfileMaterials(db, person, {
-    scopeId: scopeId ?? null,
+    scopeId: opts.scopeId ?? null,
     scopeUuid,
+    meetingIds: opts.meetingIds,
+    expertId: opts.expertId ?? null,
+    knowledgeSourceIds: opts.knowledgeSourceIds,
+    assetIds: opts.assetIds,
+    workspaceId: opts.workspaceId ?? null,
   });
   if (!materials) {
     return {
@@ -199,11 +226,75 @@ async function loadPersonAndMaterials(
       body: {
         error: 'NO_HISTORY',
         code: 'NO_HISTORY',
-        message: '该人物没有任何关联会议轨迹，无法生成画像（先跑过会议解析或导入数据）。',
+        message: '该人物没有任何关联会议轨迹或知识文档，无法生成画像（先跑过会议解析或补充知识库文档）。',
       },
     };
   }
   return { ok: true, ...materials };
+}
+
+async function loadExpertAndMaterials(
+  db: DatabaseAdapter,
+  expertId: string,
+  opts: {
+    meetingIds?: string[];
+    knowledgeSourceIds?: string[];
+    assetIds?: string[];
+    workspaceId?: string | null;
+  } = {},
+): Promise<
+  | { ok: true; userPrompt: string; sources: PersonProfileSources; linkedPersonId: string | null }
+  | { ok: false; status: number; body: Record<string, string> }
+> {
+  const er = await db.query(
+    `SELECT expert_id, name, domain, display_metadata, workspace_id
+       FROM expert_profiles WHERE expert_id = $1 LIMIT 1`,
+    [expertId],
+  );
+  if (er.rows.length === 0) return { ok: false, status: 404, body: { error: 'Not Found' } };
+  const expert = er.rows[0];
+  const expertWs = expert.workspace_id ? String(expert.workspace_id) : (opts.workspaceId ?? null);
+  const linkedPerson = await findLinkedPersonForExpert(db, expertId, String(expert.name ?? ''), expertWs);
+
+  const syntheticPerson: PersonProfileRow = linkedPerson
+    ? {
+        id: linkedPerson.id,
+        canonical_name: linkedPerson.canonical_name,
+        aliases: linkedPerson.aliases,
+        role: linkedPerson.role,
+        org: linkedPerson.org,
+        metadata: linkedPerson.metadata as Record<string, unknown> | null,
+      }
+    : {
+        id: null,
+        canonical_name: String(expert.name ?? expertId),
+        aliases: [],
+        role: typeof expert.display_metadata?.profile?.title === 'string'
+          ? expert.display_metadata.profile.title
+          : null,
+        org: null,
+        metadata: null,
+      };
+
+  const materials = await collectPersonProfileMaterials(db, syntheticPerson, {
+    meetingIds: opts.meetingIds,
+    expertId,
+    knowledgeSourceIds: opts.knowledgeSourceIds,
+    assetIds: opts.assetIds,
+    workspaceId: opts.workspaceId ?? expertWs,
+  });
+  if (!materials) {
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: 'NO_HISTORY',
+        code: 'NO_HISTORY',
+        message: '该专家暂无关联会议纪要或知识材料，请先上传文档或选择知识库文档后再更新画像。',
+      },
+    };
+  }
+  return { ok: true, ...materials, linkedPersonId: linkedPerson?.id ?? null };
 }
 
 export function registerPersonLlmProfileRoutes(fastify: FastifyInstance, { engine }: MeetingNotesRouteCtx): void {
@@ -272,14 +363,82 @@ export function registerPersonLlmProfileRoutes(fastify: FastifyInstance, { engin
     return { ok: true, generatedAt };
   });
 
+  /** GET /people/:id/profile-sources · 列出该人物可选的会议纪要清单 + 已导出专家知识材料 + 工作区文档 */
+  fastify.get('/people/:id/profile-sources', { preHandler: authenticate }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!UUID_RE.test(id)) { reply.status(404); return { error: 'Not Found' }; }
+    const q = (request.query ?? {}) as { q?: string };
+    const db = engine.deps.db;
+    const pr = await db.query(
+      `SELECT id::text AS id, canonical_name, metadata->'expert_export'->>'expert_id' AS expert_id
+         FROM mn_people WHERE id = $1`,
+      [id],
+    );
+    if (pr.rows.length === 0) { reply.status(404); return { error: 'Not Found' }; }
+    const linkedExpertId = pr.rows[0].expert_id ? String(pr.rows[0].expert_id) : null;
+    const wsId = currentWorkspaceId(request);
+    const [meetings, knowledgeSources, workspaceDocs] = await Promise.all([
+      listPersonCandidateMeetings(db, id, 20),
+      linkedExpertId ? listExpertCandidateKnowledge(db, linkedExpertId) : Promise.resolve([]),
+      listWorkspaceCandidateAssets(db, wsId, q.q ?? null, 25),
+    ]);
+    return {
+      personId: id,
+      personName: String(pr.rows[0].canonical_name ?? ''),
+      linkedExpertId,
+      meetings,
+      knowledgeSources,
+      workspaceDocs,
+    };
+  });
+
+  /** GET /experts/:expertId/profile-sources · 专家管理页列出关联会议纪要清单 + 专家知识材料 + 工作区文档 */
+  fastify.get('/experts/:expertId/profile-sources', { preHandler: authenticate }, async (request, reply) => {
+    const { expertId } = request.params as { expertId: string };
+    const q = (request.query ?? {}) as { q?: string };
+    const db = engine.deps.db;
+    const er = await db.query(
+      `SELECT expert_id, name, workspace_id, display_metadata FROM expert_profiles WHERE expert_id = $1 LIMIT 1`,
+      [expertId],
+    );
+    if (er.rows.length === 0) { reply.status(404); return { error: 'Not Found' }; }
+    const expert = er.rows[0];
+    const wsId = currentWorkspaceId(request);
+    const expertWs = expert.workspace_id ? String(expert.workspace_id) : wsId;
+    const linkedPerson = await findLinkedPersonForExpert(db, expertId, String(expert.name ?? ''), expertWs);
+    const [meetings, knowledgeSources, workspaceDocs] = await Promise.all([
+      linkedPerson ? listPersonCandidateMeetings(db, linkedPerson.id, 20) : Promise.resolve([]),
+      listExpertCandidateKnowledge(db, expertId),
+      listWorkspaceCandidateAssets(db, wsId ?? expertWs, q.q ?? null, 25),
+    ]);
+    return {
+      expertId,
+      expertName: String(expert.name ?? ''),
+      domainCode: typeof expert.display_metadata?.domainCode === 'string' ? expert.display_metadata.domainCode : null,
+      level: typeof expert.display_metadata?.level === 'string' ? expert.display_metadata.level : null,
+      linkedPersonId: linkedPerson?.id ?? null,
+      linkedPersonName: linkedPerson?.canonical_name ?? null,
+      meetings,
+      knowledgeSources,
+      workspaceDocs,
+    };
+  });
+
   /** POST /people/:id/llm-profile?scopeId=... · 同步 JSON 生成（保留兼容） */
   fastify.post('/people/:id/llm-profile', { preHandler: authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const q = (request.query ?? {}) as { scopeId?: string };
-    const body = (request.body ?? {}) as { persist?: boolean };
+    const body = (request.body ?? {}) as ProfileGenBody;
     const db = engine.deps.db;
 
-    const loaded = await loadPersonAndMaterials(db, id, q.scopeId);
+    const loaded = await loadPersonAndMaterials(db, id, {
+      scopeId: q.scopeId,
+      meetingIds: body.meetingIds,
+      expertId: body.expertId ?? null,
+      knowledgeSourceIds: body.knowledgeSourceIds,
+      assetIds: body.assetIds,
+      workspaceId: currentWorkspaceId(request),
+    });
     if (!loaded.ok) { reply.status(loaded.status); return loaded.body; }
     const { userPrompt, sources } = loaded;
 
@@ -344,10 +503,17 @@ export function registerPersonLlmProfileRoutes(fastify: FastifyInstance, { engin
   fastify.post('/people/:id/llm-profile/stream', { preHandler: authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const q = (request.query ?? {}) as { scopeId?: string };
-    const body = (request.body ?? {}) as { persist?: boolean };
+    const body = (request.body ?? {}) as ProfileGenBody;
     const db = engine.deps.db;
 
-    const loaded = await loadPersonAndMaterials(db, id, q.scopeId);
+    const loaded = await loadPersonAndMaterials(db, id, {
+      scopeId: q.scopeId,
+      meetingIds: body.meetingIds,
+      expertId: body.expertId ?? null,
+      knowledgeSourceIds: body.knowledgeSourceIds,
+      assetIds: body.assetIds,
+      workspaceId: currentWorkspaceId(request),
+    });
     if (!loaded.ok) { reply.status(loaded.status); return loaded.body; }
     const { userPrompt, sources } = loaded;
 
@@ -368,7 +534,6 @@ export function registerPersonLlmProfileRoutes(fastify: FastifyInstance, { engin
 
     write('meta', { sources, promptChars: userPrompt.length });
 
-    // 每 10 秒发一次 SSE 注释心跳，防止首字延迟期间 Cloudflare / 移动端代理断开空闲连接
     const heartbeat = setInterval(() => {
       if (!closed && !raw.writableEnded) raw.write(': ping\n\n');
     }, 10_000);
@@ -415,6 +580,91 @@ export function registerPersonLlmProfileRoutes(fastify: FastifyInstance, { engin
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       request.log.error({ err: e, personId: id }, 'llm-profile stream generation failed');
+      write('error', { error: 'LLM_UNAVAILABLE', code: 'LLM_UNAVAILABLE', message: msg });
+    } finally {
+      clearInterval(heartbeat);
+      if (!raw.writableEnded) raw.end();
+    }
+  });
+
+  /** POST /experts/:expertId/llm-profile/stream · 从专家管理页直接结合会议纪要 + 知识材料流式重生成画像 */
+  fastify.post('/experts/:expertId/llm-profile/stream', { preHandler: authenticate }, async (request, reply) => {
+    const { expertId } = request.params as { expertId: string };
+    const body = (request.body ?? {}) as ProfileGenBody;
+    const db = engine.deps.db;
+
+    const loaded = await loadExpertAndMaterials(db, expertId, {
+      meetingIds: body.meetingIds,
+      knowledgeSourceIds: body.knowledgeSourceIds,
+      assetIds: body.assetIds,
+      workspaceId: currentWorkspaceId(request),
+    });
+    if (!loaded.ok) { reply.status(loaded.status); return loaded.body; }
+    const { userPrompt, sources, linkedPersonId } = loaded;
+
+    reply.hijack();
+    const raw = reply.raw;
+    raw.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    raw.setHeader('Cache-Control', 'no-cache, no-transform');
+    raw.setHeader('Connection', 'keep-alive');
+    raw.setHeader('X-Accel-Buffering', 'no');
+    raw.flushHeaders?.();
+
+    let closed = false;
+    request.raw.on('close', () => { closed = true; });
+    const write = (event: string, data: unknown) => {
+      if (closed || raw.writableEnded) return;
+      raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    write('meta', { sources, promptChars: userPrompt.length });
+
+    const heartbeat = setInterval(() => {
+      if (!closed && !raw.writableEnded) raw.write(': ping\n\n');
+    }, 10_000);
+
+    try {
+      const runRes = await runPersonProfileWithFallback({
+        llmRouter: getLLMRouter(),
+        fallbacks: readPersonLlmFallbackChannels(),
+        userPrompt,
+        systemPrompt: PERSON_LLM_PROFILE_SYSTEM_PROMPT,
+        temperature: 0.5,
+        maxTokens: 8192,
+        isAborted: () => closed,
+        onDelta: (delta) => write('delta', { delta }),
+        onFallback: (info) => {
+          request.log.warn({ expertId, ...info }, 'expert llm-profile stream switching to fallback channel');
+          write('fallback', info);
+        },
+      });
+
+      if (!closed) {
+        const generatedAt = new Date().toISOString();
+        if (body.persist && linkedPersonId && runRes.content) {
+          try {
+            await persistProfile(db, linkedPersonId, {
+              content: runRes.content,
+              model: runRes.model,
+              generatedAt,
+              sources,
+            });
+          } catch (e) {
+            request.log.warn({ err: e, expertId, linkedPersonId }, 'expert llm-profile persist failed (non-fatal)');
+          }
+        }
+        write('done', {
+          content: runRes.content,
+          model: runRes.model,
+          usage: runRes.usage ?? null,
+          generatedAt,
+          sources,
+          promptChars: userPrompt.length,
+        });
+      }
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      request.log.error({ err: e, expertId }, 'expert llm-profile stream generation failed');
       write('error', { error: 'LLM_UNAVAILABLE', code: 'LLM_UNAVAILABLE', message: msg });
     } finally {
       clearInterval(heartbeat);

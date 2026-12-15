@@ -137,11 +137,12 @@ export async function listKnowledgeSources(
   source_type: string;
   title: string;
   summary: string;
+  metadata?: Record<string, unknown>;
   created_at: string;
 }>> {
   try {
     const result = await deps.db.query(
-      `SELECT id, source_type, title, summary, created_at
+      `SELECT id, source_type, title, summary, metadata, created_at
        FROM expert_knowledge_sources
        WHERE expert_id = $1 AND is_active = true
        ORDER BY created_at DESC`,

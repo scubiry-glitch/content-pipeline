@@ -1,10 +1,21 @@
 // Expert Admin — 专家详情页（调试/校准台）
 // 设计系统: Architectural Authority — Champagne Silk × Industrial Steel
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
+import { meetingNotesApi, type ProfileSourcesCatalog } from '../api/meetingNotes';
+import { PersonLLMProfileModal } from '../prototype/meeting/PersonLLMProfileModal';
 import './ExpertAdmin.css';
 
 const API = '/api/v1/expert-library';
+
+function getAuthHeaders(): Record<string, string> {
+  try {
+    const bearer = typeof localStorage !== 'undefined' ? localStorage.getItem('cp_bearer_token') : null;
+    return bearer ? { Authorization: `Bearer ${bearer}` } : {};
+  } catch {
+    return {};
+  }
+}
 
 // ─── types ───────────────────────────────────────────────────────────────────
 interface ExpertProfile {
@@ -46,7 +57,14 @@ interface ExpertProfile {
   signature_phrases: string[];
 }
 
-interface KnowledgeSource { id: string; source_type: string; title: string; summary: string; created_at: string }
+interface KnowledgeSource {
+  id: string;
+  source_type: string;
+  title: string;
+  summary: string;
+  created_at: string;
+  metadata?: { asset_id?: string; filename?: string; synced_to_kb?: boolean } | null;
+}
 interface Performance { total_invocations: number; average_confidence: string; average_human_score: string; feedback_count: number; emm_pass_rate: string; calibration_status: string }
 
 // 页面顺序与导航一致：先是"这位专家是谁"（画像），再是"怎么调他"（工作台）
@@ -99,10 +117,20 @@ export function ExpertAdmin() {
 
   // Materials add
   const [showAddMaterial, setShowAddMaterial]   = useState(false);
+  const [matInputMode, setMatInputMode]         = useState<'file' | 'text'>('file');
+  const [matFile, setMatFile]                   = useState<File | null>(null);
   const [matTitle, setMatTitle]                 = useState('');
   const [matContent, setMatContent]             = useState('');
   const [matType, setMatType]                   = useState('publication');
+  const [matSyncToKb, setMatSyncToKb]           = useState(true);
   const [matSaving, setMatSaving]               = useState(false);
+  const [matErr, setMatErr]                     = useState<string | null>(null);
+  const [matSuccessMsg, setMatSuccessMsg]       = useState<string | null>(null);
+
+  // Profile update modal & linked sources (meetings + materials + KB assets)
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [linkedSources, setLinkedSources]       = useState<ProfileSourcesCatalog | null>(null);
+  const [showLinkedMeetings, setShowLinkedMeetings] = useState(false);
 
   // Signature edit
   const [editingSig, setEditingSig]       = useState(false);
@@ -142,7 +170,17 @@ export function ExpertAdmin() {
   const navRef = useRef<HTMLElement | null>(null);
 
   // ── Load data ──────────────────────────────────────────────────────────────
-  useEffect(() => {
+  const refreshLinkedSources = useCallback(async () => {
+    if (!expertId) return;
+    try {
+      const cat = await meetingNotesApi.getExpertProfileSources(expertId);
+      setLinkedSources(cat);
+    } catch {
+      setLinkedSources(null);
+    }
+  }, [expertId]);
+
+  const reloadExpert = useCallback(async () => {
     if (!expertId) return;
     setLoading(true);
     setLoadError(null);
@@ -155,48 +193,53 @@ export function ExpertAdmin() {
       !!(d as ExpertProfile).persona &&
       !!(d as ExpertProfile).method;
 
-    (async () => {
-      try {
-        const res = await fetch(`${API}/experts/${expertId}`);
-        const exp = await res.json();
-        if (!res.ok || !isProfile(exp)) {
-          setExpert(null);
-          setSignatures([]);
-          setAntiPatterns([]);
-          setLoadError(typeof exp?.error === 'string' ? exp.error : !res.ok ? `HTTP ${res.status}` : 'Invalid profile payload');
-        } else {
-          setExpert(exp);
-          setSignatures(exp.signature_phrases || []);
-          setAntiPatterns(exp.anti_patterns || []);
-        }
-
-        const pr = await fetch(`${API}/experts/${expertId}/performance`).catch(() => null);
-        if (pr?.ok) {
-          const p = await pr.json();
-          setPerf(p && !p.error ? p : null);
-        } else {
-          setPerf(null);
-        }
-
-        const kr = await fetch(`${API}/experts/${expertId}/knowledge`).catch(() => null);
-        if (kr?.ok) {
-          const k = await kr.json();
-          setKnowledge(Array.isArray(k.sources) ? k.sources : []);
-        } else {
-          setKnowledge([]);
-        }
-      } catch (e: any) {
+    try {
+      const headers = getAuthHeaders();
+      const res = await fetch(`${API}/experts/${expertId}`, { credentials: 'include', headers });
+      const exp = await res.json();
+      if (!res.ok || !isProfile(exp)) {
         setExpert(null);
         setSignatures([]);
         setAntiPatterns([]);
-        setPerf(null);
-        setKnowledge([]);
-        setLoadError(e?.message || 'Network error');
-      } finally {
-        setLoading(false);
+        setLoadError(typeof exp?.error === 'string' ? exp.error : !res.ok ? `HTTP ${res.status}` : 'Invalid profile payload');
+      } else {
+        setExpert(exp);
+        setSignatures(exp.signature_phrases || []);
+        setAntiPatterns(exp.anti_patterns || []);
       }
-    })();
-  }, [expertId]);
+
+      const pr = await fetch(`${API}/experts/${expertId}/performance`, { credentials: 'include', headers }).catch(() => null);
+      if (pr?.ok) {
+        const p = await pr.json();
+        setPerf(p && !p.error ? p : null);
+      } else {
+        setPerf(null);
+      }
+
+      const kr = await fetch(`${API}/experts/${expertId}/knowledge`, { credentials: 'include', headers }).catch(() => null);
+      if (kr?.ok) {
+        const k = await kr.json();
+        setKnowledge(Array.isArray(k.sources) ? k.sources : []);
+      } else {
+        setKnowledge([]);
+      }
+
+      await refreshLinkedSources();
+    } catch (e: any) {
+      setExpert(null);
+      setSignatures([]);
+      setAntiPatterns([]);
+      setPerf(null);
+      setKnowledge([]);
+      setLoadError(e?.message || 'Network error');
+    } finally {
+      setLoading(false);
+    }
+  }, [expertId, refreshLinkedSources]);
+
+  useEffect(() => {
+    void reloadExpert();
+  }, [reloadExpert]);
 
   // ── Scrollspy ──────────────────────────────────────────────────────────────
   // 滚动到哪一节：取"已越过视口上 1/4 线"的最后一节；滚到底时高亮最后一节。
@@ -294,25 +337,87 @@ export function ExpertAdmin() {
 
   // ── Materials ──────────────────────────────────────────────────────────────
   const addMaterial = async () => {
-    if (!matTitle.trim() || !matContent.trim() || !expertId) return;
+    if (!expertId) return;
+    if (matInputMode === 'file' && !matFile) return;
+    if (matInputMode === 'text' && (!matTitle.trim() || !matContent.trim())) return;
     setMatSaving(true);
+    setMatErr(null);
+    setMatSuccessMsg(null);
     try {
-      const r = await fetch(`${API}/experts/${expertId}/knowledge`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source_type: matType, title: matTitle, content: matContent }),
-      });
-      const data = await r.json();
-      setKnowledge(prev => [{ id: data.id, source_type: matType, title: matTitle, summary: data.summary || '', created_at: new Date().toISOString() }, ...prev]);
-      setMatTitle(''); setMatContent(''); setShowAddMaterial(false);
+      const headers = getAuthHeaders();
+      let r: Response;
+      if (matInputMode === 'file' && matFile) {
+        const fd = new FormData();
+        fd.append('file', matFile);
+        fd.append('source_type', matType);
+        if (matTitle.trim()) fd.append('title', matTitle.trim());
+        fd.append('sync_to_kb', String(matSyncToKb));
+        r = await fetch(`${API}/experts/${expertId}/knowledge/upload`, {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+          body: fd,
+        });
+      } else {
+        r = await fetch(`${API}/experts/${expertId}/knowledge`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({
+            source_type: matType,
+            title: matTitle.trim(),
+            content: matContent,
+            sync_to_kb: matSyncToKb,
+          }),
+        });
+      }
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setMatErr(typeof data?.error === 'string' ? data.error : `上传失败 (HTTP ${r.status})`);
+        return;
+      }
+      const createdTitle = (typeof data?.title === 'string' && data.title) || matTitle.trim() || matFile?.name || '未命名材料';
+      const synced = Boolean(data?.synced_to_kb || data?.asset_id);
+      setKnowledge(prev => [
+        {
+          id: data.id,
+          source_type: matType,
+          title: createdTitle,
+          summary: data.summary || '',
+          created_at: new Date().toISOString(),
+          metadata: {
+            asset_id: data.asset_id || undefined,
+            filename: data.filename || matFile?.name || undefined,
+            synced_to_kb: synced,
+          },
+        },
+        ...prev,
+      ]);
+      setMatTitle('');
+      setMatContent('');
+      setMatFile(null);
+      setShowAddMaterial(false);
+      setMatSuccessMsg(
+        synced
+          ? `已保存「${createdTitle}」并同步入知识库；现在可以直接更新专家画像。`
+          : `已保存「${createdTitle}」；现在可以直接更新专家画像。`,
+      );
+      void refreshLinkedSources();
+    } catch (e: unknown) {
+      setMatErr(e instanceof Error ? e.message : '网络错误，请重试');
     } finally {
       setMatSaving(false);
     }
   };
 
   const deleteMaterial = async (sid: string) => {
-    await fetch(`${API}/experts/${expertId}/knowledge/${sid}`, { method: 'DELETE' });
+    await fetch(`${API}/experts/${expertId}/knowledge/${sid}`, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: getAuthHeaders(),
+    });
     setKnowledge(prev => prev.filter(k => k.id !== sid));
+    void refreshLinkedSources();
   };
 
   // ── Signature save ─────────────────────────────────────────────────────────
@@ -1370,14 +1475,148 @@ export function ExpertAdmin() {
 
           {/* ═══ MATERIALS ══════════════════════════════════════════════════ */}
           <section id="materials" ref={el => { sectionRefs.current['materials'] = el; }} className="ea-section">
-            <SectionHeader index="07" icon="library_books" title="KNOWLEDGE MATERIALS" desc="喂给专家的语料：访谈、文章、会议纪要">
-              <button className="ea-add-btn" onClick={() => setShowAddMaterial(v => !v)}>
-                {showAddMaterial ? '× CANCEL' : '+ ADD SOURCE'}
-              </button>
+            <SectionHeader index="07" icon="library_books" title="KNOWLEDGE MATERIALS" desc="喂给专家的语料：上传文档（同步入知识库）、粘贴文本与关联会议纪要">
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  className="ea-run-btn"
+                  style={{ padding: '6px 14px', fontSize: 11 }}
+                  onClick={() => setProfileModalOpen(true)}
+                  title="结合会议纪要清单 + 已上传知识材料 + 知识库文档，重新生成并逐项对比更新该专家画像"
+                >
+                  ↻ 更新专家画像
+                </button>
+                <button
+                  className="ea-add-btn"
+                  onClick={() => {
+                    setMatErr(null);
+                    setShowAddMaterial(v => !v);
+                  }}
+                >
+                  {showAddMaterial ? '× CANCEL' : '+ ADD SOURCE'}
+                </button>
+              </div>
             </SectionHeader>
+
+            {/* 关联原料概览：会议纪要清单 + 知识材料 + 知识库文档 */}
+            <div
+              className="ea-mb-sm"
+              style={{
+                padding: '10px 14px',
+                background: 'var(--ea-surface-cont)',
+                border: '1px solid var(--ea-outline-ghost)',
+                fontSize: 12,
+                color: 'var(--ea-text-mid)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <span>
+                  专家知识材料 <strong>{knowledge.length}</strong> 份
+                </span>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={() => setShowLinkedMeetings(v => !v)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    cursor: 'pointer',
+                    color: 'var(--ea-gold-dark)',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    textDecoration: 'underline',
+                  }}
+                >
+                  关联会议纪要 {linkedSources?.meetings.length ?? 0} 场 {showLinkedMeetings ? '▴' : '▾'}
+                </button>
+                <span>·</span>
+                <span>
+                  工作区知识库可选文档 <strong>{linkedSources?.workspaceDocs.length ?? 0}</strong> 份
+                </span>
+                <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--ea-text-muted)' }}>
+                  点「↻ 更新专家画像」可勾选会议纪要清单与文档，并逐项对比保留旧版/采用新版
+                </span>
+              </div>
+              {showLinkedMeetings && (
+                <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--ea-outline-ghost)' }}>
+                  {!linkedSources || linkedSources.meetings.length === 0 ? (
+                    <div style={{ fontSize: 11, color: 'var(--ea-text-muted)' }}>
+                      暂未匹配到关联会议纪要（将仅使用知识材料与知识库文档更新画像）
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 160, overflowY: 'auto' }}>
+                      {linkedSources.meetings.map(m => (
+                        <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 11 }}>
+                          <span style={{ color: 'var(--ea-text)' }}>• {m.title}</span>
+                          <span style={{ color: 'var(--ea-text-muted)', whiteSpace: 'nowrap' }}>
+                            {m.date ? m.date.slice(0, 10) : ''}
+                            {m.hasAnalysis ? ' · 有纪要' : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {matSuccessMsg && (
+              <div
+                className="ea-mb-sm"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  padding: '10px 14px',
+                  background: '#eef7f1',
+                  border: '1px solid #b7dfc4',
+                  color: '#1e5b35',
+                  fontSize: 12,
+                }}
+              >
+                <span>{matSuccessMsg}</span>
+                <button
+                  type="button"
+                  className="ea-run-btn"
+                  style={{ padding: '4px 12px', fontSize: 11 }}
+                  onClick={() => {
+                    setMatSuccessMsg(null);
+                    setProfileModalOpen(true);
+                  }}
+                >
+                  立即更新专家画像 →
+                </button>
+              </div>
+            )}
 
             {showAddMaterial && (
               <div className="ea-add-form ea-mb">
+                <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                  <button
+                    type="button"
+                    className={matInputMode === 'file' ? 'ea-run-btn' : 'ea-add-btn'}
+                    style={{ padding: '5px 12px', fontSize: 11 }}
+                    onClick={() => {
+                      setMatInputMode('file');
+                      setMatErr(null);
+                    }}
+                  >
+                    上传文件（PDF / DOCX / PPTX / MD / TXT）
+                  </button>
+                  <button
+                    type="button"
+                    className={matInputMode === 'text' ? 'ea-run-btn' : 'ea-add-btn'}
+                    style={{ padding: '5px 12px', fontSize: 11 }}
+                    onClick={() => {
+                      setMatInputMode('text');
+                      setMatErr(null);
+                    }}
+                  >
+                    粘贴文本
+                  </button>
+                </div>
+
                 <div className="ea-grid-2 ea-mb-sm">
                   <div>
                     <span className="ea-field-label">SOURCE TYPE</span>
@@ -1393,39 +1632,121 @@ export function ExpertAdmin() {
                     <span className="ea-field-label">TITLE</span>
                     <input
                       className="ea-input"
-                      placeholder="材料标题..."
+                      placeholder={matInputMode === 'file' ? '留空则默认使用文件名...' : '材料标题...'}
                       value={matTitle}
                       onChange={e => setMatTitle(e.target.value)}
                     />
                   </div>
                 </div>
-                <span className="ea-field-label">CONTENT</span>
-                <textarea
-                  className="ea-textarea ea-mb-sm"
-                  rows={5}
-                  placeholder="粘贴原文内容（LLM 将自动提取摘要和关键洞察）..."
-                  value={matContent}
-                  onChange={e => setMatContent(e.target.value)}
-                />
-                <button
-                  className="ea-run-btn"
-                  onClick={addMaterial}
-                  disabled={matSaving || !matTitle.trim() || !matContent.trim()}
+
+                {matInputMode === 'file' ? (
+                  <div className="ea-mb-sm">
+                    <span className="ea-field-label">FILE (PDF / DOCX / PPTX / MD / TXT / CSV / JSON)</span>
+                    <input
+                      type="file"
+                      accept=".pdf,.docx,.pptx,.md,.markdown,.txt,.csv,.json"
+                      className="ea-input"
+                      onChange={e => {
+                        const file = e.target.files?.[0] ?? null;
+                        setMatFile(file);
+                        setMatErr(null);
+                        if (file && !matTitle.trim()) {
+                          setMatTitle(file.name.replace(/\.[^.]+$/, ''));
+                        }
+                      }}
+                    />
+                    {matFile && (
+                      <div style={{ marginTop: 4, fontSize: 11, color: 'var(--ea-text-muted)' }}>
+                        已选择：{matFile.name}（{(matFile.size / 1024).toFixed(1)} KB）
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <span className="ea-field-label">CONTENT</span>
+                    <textarea
+                      className="ea-textarea ea-mb-sm"
+                      rows={5}
+                      placeholder="粘贴原文内容（LLM 将自动提取摘要和关键洞察）..."
+                      value={matContent}
+                      onChange={e => setMatContent(e.target.value)}
+                    />
+                  </>
+                )}
+
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: 12,
+                    color: 'var(--ea-text)',
+                    marginBottom: 12,
+                    cursor: 'pointer',
+                  }}
                 >
-                  {matSaving ? '◌ PROCESSING...' : '↑ UPLOAD & EXTRACT'}
-                </button>
+                  <input
+                    type="checkbox"
+                    checked={matSyncToKb}
+                    onChange={e => setMatSyncToKb(e.target.checked)}
+                  />
+                  <span>同步保存到工作区知识库（assets），供后续检索与专家画像复用</span>
+                </label>
+
+                {matErr && (
+                  <div style={{ marginBottom: 10, fontSize: 12, color: 'var(--ea-error)' }}>
+                    {matErr}
+                  </div>
+                )}
+
+                <div>
+                  <button
+                    className="ea-run-btn"
+                    onClick={addMaterial}
+                    disabled={
+                      matSaving ||
+                      (matInputMode === 'file' ? !matFile : !matTitle.trim() || !matContent.trim())
+                    }
+                  >
+                    {matSaving ? '◌ PROCESSING...' : matInputMode === 'file' ? '↑ UPLOAD & SYNC' : '↑ SAVE & EXTRACT'}
+                  </button>
+                </div>
               </div>
             )}
 
             {knowledge.length === 0 ? (
-              <div className="ea-no-data">暂无知识材料 — 添加访谈记录、文章、会议纪要来增强该专家的判断依据</div>
+              <div className="ea-no-data">暂无知识材料 — 上传文档或添加访谈记录、文章、会议纪要来增强该专家的判断依据</div>
             ) : (
               <div className="ea-material-list">
                 {knowledge.map(k => (
                   <div key={k.id} className="ea-material-item">
                     <div className="ea-mat-type-badge">{k.source_type.replace('_', ' ')}</div>
                     <div className="ea-mat-body">
-                      <div className="ea-mat-title">{k.title}</div>
+                      <div className="ea-mat-title" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span>{k.title}</span>
+                        {k.metadata?.asset_id && (
+                          <Link
+                            to={`/assets/${k.metadata.asset_id}`}
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 600,
+                              padding: '1px 7px',
+                              borderRadius: 999,
+                              background: '#eef7f1',
+                              border: '1px solid #b7dfc4',
+                              color: '#1e5b35',
+                              textDecoration: 'none',
+                            }}
+                          >
+                            已入知识库 ↗
+                          </Link>
+                        )}
+                        {k.metadata?.filename && (
+                          <span style={{ fontSize: 10, color: 'var(--ea-text-muted)', fontWeight: 400 }}>
+                            {k.metadata.filename}
+                          </span>
+                        )}
+                      </div>
                       {k.summary && <p className="ea-mat-summary">{k.summary}</p>}
                     </div>
                     <div className="ea-mat-meta">
@@ -1447,6 +1768,9 @@ export function ExpertAdmin() {
           ← EXPERT PROFILES
         </button>
         <div className="ea-action-right">
+          <button className="ea-secondary-btn" onClick={() => setProfileModalOpen(true)}>
+            ↻ UPDATE PROFILE
+          </button>
           <button className="ea-secondary-btn" onClick={exportJSON}>
             ↓ EXPORT JSON
           </button>
@@ -1458,6 +1782,18 @@ export function ExpertAdmin() {
           </button>
         </div>
       </footer>
+
+      {profileModalOpen && expertId && expert && (
+        <PersonLLMProfileModal
+          expertId={expertId}
+          personName={expert.name}
+          freshOnOpen
+          onExported={() => {
+            void reloadExpert();
+          }}
+          onClose={() => setProfileModalOpen(false)}
+        />
+      )}
     </div>
   );
 }
