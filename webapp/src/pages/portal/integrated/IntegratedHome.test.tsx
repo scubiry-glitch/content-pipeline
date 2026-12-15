@@ -28,7 +28,7 @@ const data = { plan, loading: false, failed: [], reload, signals: [
 ], relations: [{ id: '1', status: 'proposed', srcText: '需求发生变化', dstText: '发布日期不变', meetingId: 'source', turn: 17 }],
 stats: { commitments: { overdue: 2, dueThisWeek: 3 }, openQuestions: { longUnresolved: 1 }, newJudgments: { total: 4 } } };
 let tree: ReactTestRenderer;
-function mount(url = '/home-preview') {
+function mount(url = '/') {
   act(() => { tree = create(<MemoryRouter initialEntries={[url]}><IntegratedHome /></MemoryRouter>); });
 }
 const links = () => tree.root.findAllByType('a').map(a => a.props.href);
@@ -64,7 +64,7 @@ it('选择另一焦点按其来源和版本纳入本周，成功后重读', asyn
 });
 it('本周的办结复用既有规划项，不改承诺状态，失败时保留原安排', async () => {
   save.mockRejectedValueOnce(new Error('安排已有更新'));
-  mount('/home-preview?tab=week');
+  mount('/?tab=week');
   await click('办结');
   expect(save).toHaveBeenCalledWith('manual:x', expect.objectContaining({ state:'done', revision:'r1' }), 'workspace-a');
   expect(content()).toContain('安排已有更新');
@@ -137,7 +137,7 @@ it('首页先呈现头图再呈现五个主导航项，工坊仍可从题签进�
   expect(content().indexOf('desk-hero')).toBeLessThan(content().indexOf('desk-header'));
   const nav = wrap.findByProps({ 'aria-label': '频道' });
   expect(nav.findAllByType('a').map(a => a.props.href)).toEqual([
-    '/home-preview', '/home-preview/meetings', '/home-preview/knowledge', '/home-preview/ceo', '/home-preview/experts',
+    '/', '/home-preview/meetings', '/home-preview/knowledge', '/home-preview/ceo', '/home-preview/experts',
   ]);
   expect(links()).toContain('/home-preview/studio');
 });

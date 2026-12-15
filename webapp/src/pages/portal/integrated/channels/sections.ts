@@ -27,10 +27,10 @@ export const sections = {
       ['全景画板', '/ceo/internal/ceo/panorama', '查看全局信号'],
       ['规划工作台', '/ceo/internal/ceo/planning', '核对安排与依据'],
       ['项目全景', '/ceo/internal/ceo/compass/atlas', '检视项目投入'],
-      ['本周复盘', '/home-preview?tab=review', '回看判断与兑现'],
+      ['本周复盘', '/?tab=review', '回看判断与兑现'],
     ],
     focus: ['CEO 六室', '这周的精力，用在了最重要的事上吗？', '查看方向', '/ceo/internal/ceo/compass'],
-    action: ['本周安排', '/home-preview?tab=week'],
+    action: ['本周安排', '/?tab=week'],
   },
   experts: {
     name: '专家顾问', title: '专家顾问', original: '/expert-library', series: '问策录',

@@ -30,7 +30,7 @@ export function DeskHeader({ signals, page }: Pick<DeskFeed, 'signals'> & { page
   const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   return <>
     <header className="desk-header">
-      <Link to="/" title="返回原首页" className="desk-brand">
+      <Link to="/" title="返回首页" className="desk-brand">
         <svg viewBox="0 0 34 34" width="30" height="30" aria-hidden="true">
           <rect width="34" height="34" rx="8" fill="var(--desk-seal)" />
           <path d="M7 25V9l10 11L27 8v17M7 19l6-6m8 0 6 6" fill="none" stroke="#fffaf0" strokeWidth="2.3" strokeLinejoin="round" strokeLinecap="round" />
@@ -38,7 +38,7 @@ export function DeskHeader({ signals, page }: Pick<DeskFeed, 'signals'> & { page
         </svg>墨凡
       </Link>
       <nav aria-label="频道">
-        <Link aria-current={!page ? 'page' : undefined} to="/home-preview">首页</Link>
+        <Link aria-current={!page ? 'page' : undefined} to="/">首页</Link>
         {channelKeys.filter(id => id !== 'studio' || page === id).map(id =>
           <Link key={id} aria-current={page === id ? 'page' : undefined} to={channelPath(id)}>{sections[id].title}</Link>)}
       </nav>
