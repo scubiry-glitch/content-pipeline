@@ -1917,25 +1917,35 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       const persisted = r.rows[0].profile;
       if (!persisted || typeof persisted !== 'object' || !persisted.content) {
         reply.status(409);
-        return { error: 'NO_PROFILE', message: '请先在画像 modal 里点"保存到人物 metadata"，再导入专家库。' };
+        return { error: 'NO_PROFILE', code: 'NO_PROFILE', message: '请先在画像 modal 里点"保存到人物 metadata"，再导入专家库。' };
       }
 
-      // 2) 抽 ```json ... ``` 区块
-      const m = String(persisted.content).match(/```json\s*\n([\s\S]+?)\n```/);
-      if (!m) {
+      // 2) 抽 ```json ... ``` 区块（兼容因 token 上限截断、缺少闭合围栏的情况，并自动 salvage 修复）
+      const contentStr = String(persisted.content);
+      const closedMatch = contentStr.match(/```json\s*\n([\s\S]+?)\n```/);
+      const openMatch = closedMatch ?? contentStr.match(/```json\s*\n([\s\S]+)$/);
+      if (!openMatch) {
         reply.status(422);
-        return { error: 'NO_JSON_BLOCK', message: '画像里没找到 ```json``` 区块。请在画像 modal 里点"重新生成"再保存一次。' };
+        return { error: 'NO_JSON_BLOCK', code: 'NO_JSON_BLOCK', message: '画像里没找到 ```json``` 区块。请在画像 modal 里点"重新生成"再保存一次。' };
       }
+      const rawJson = openMatch[1];
       let parsed: any;
       try {
-        parsed = JSON.parse(m[1]);
+        parsed = JSON.parse(rawJson);
       } catch (e: any) {
-        reply.status(422);
-        return {
-          error: 'JSON_PARSE_FAIL',
-          message: `专家档案 JSON 解析失败：${e?.message ?? String(e)}`,
-          rawHead: m[1].slice(0, 240),
-        };
+        const salvaged = salvageTruncatedJson(rawJson);
+        if (salvaged.ok && salvaged.value && typeof salvaged.value === 'object') {
+          parsed = salvaged.value;
+          request.log.warn({ personId: id, usedAt: salvaged.usedAt }, 'import-as-expert salvaged truncated json block');
+        } else {
+          reply.status(422);
+          return {
+            error: 'JSON_PARSE_FAIL',
+            code: 'JSON_PARSE_FAIL',
+            message: `专家档案 JSON 解析失败：${e?.message ?? String(e)}`,
+            rawHead: rawJson.slice(0, 240),
+          };
+        }
       }
 
       // 3) expert_id 拼装：S-<slug>（特级）或 <Exx>-<slug>（领域）

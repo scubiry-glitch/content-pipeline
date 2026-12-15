@@ -104,11 +104,22 @@ it('流式生成实时渲染增量文本，点击保存直接调 PUT 落库不�
 
   const midText = JSON.stringify(root.toJSON());
   expect(midText).toContain('已汇集 10 场会议');
-  expect(midText).toContain('## 1. 决策风格');
+  expect(midText).toContain('1. 决策风格');
+  expect(midText).not.toContain('## 1. 决策风格');
 
   await act(async () => {
     resolveStream({
-      content: '# 刘静\n\n## 1. 决策风格\n完整内容',
+      content: [
+        '# 刘静',
+        '',
+        '## 1. 决策风格',
+        '是一位**实干派管理者**。',
+        '',
+        '## 7. 专家库档案',
+        '```json',
+        '{"expert_id":"liu-jing","name":"刘静"}',
+        '```',
+      ].join('\n'),
       model: 'glm-5.3-flash',
       usage: null,
       generatedAt: '2026-12-15T03:29:00Z',
@@ -116,6 +127,13 @@ it('流式生成实时渲染增量文本，点击保存直接调 PUT 落库不�
       promptChars: 9515,
     });
   });
+
+  const okJson = JSON.stringify(root.toJSON());
+  expect(okJson).not.toContain('**实干派管理者**');
+  expect(okJson).toContain('实干派管理者');
+  expect(okJson).toContain('结构化专家档案 JSON');
+  expect(root.root.findAllByType('details')).toHaveLength(1);
+  expect(root.root.findAllByType('strong').some((s) => JSON.stringify(s.children).includes('实干派管理者'))).toBe(true);
 
   const saveBtn = root.root.findAllByType('button').find((b) =>
     b.children.some((c) => typeof c === 'string' && c.includes('保存到人物 metadata')),

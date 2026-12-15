@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { EXPERT_DOMAINS } from '../../config/expertDomains';
 import { Icon } from './_atoms';
+import { PersonLLMProfileContent } from './PersonLLMProfileContent';
 
 type Sources = {
   meetings: number;
@@ -393,11 +394,11 @@ export function PersonLLMProfileModal({
                   : '正在汇集会议轨迹与原文片段，连接 LLM 流式生成…'}
               </div>
               {streamText && (
-                <pre style={{
-                  margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                  fontFamily: 'var(--serif)', fontSize: 14, lineHeight: 1.7,
-                  color: 'var(--ink)', background: 'transparent',
-                }}>{streamText}</pre>
+                <PersonLLMProfileContent
+                  content={streamText}
+                  personName={personName}
+                  streaming
+                />
               )}
             </div>
           )}
@@ -465,11 +466,10 @@ export function PersonLLMProfileModal({
                   <span>tokens: {result.usage.inputTokens ?? '?'}↓/{result.usage.outputTokens ?? '?'}↑</span>
                 )}
               </div>
-              <pre style={{
-                margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                fontFamily: 'var(--serif)', fontSize: 14, lineHeight: 1.7,
-                color: 'var(--ink)', background: 'transparent',
-              }}>{result.content}</pre>
+              <PersonLLMProfileContent
+                content={result.content}
+                personName={personName}
+              />
 
               {/* 写入专家库面板：必须先持久化画像才能导入 */}
               <div style={{

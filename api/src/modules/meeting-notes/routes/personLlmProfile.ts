@@ -294,7 +294,7 @@ export function registerPersonLlmProfileRoutes(fastify: FastifyInstance, { engin
       result = await getLLMRouter().generate(userPrompt, 'analysis', {
         systemPrompt: PERSON_LLM_PROFILE_SYSTEM_PROMPT,
         temperature: 0.5,
-        maxTokens: 4000,
+        maxTokens: 8192,
       });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -369,7 +369,7 @@ export function registerPersonLlmProfileRoutes(fastify: FastifyInstance, { engin
         for await (const chunk of claude.streamGenerate(userPrompt, {
           systemPrompt: PERSON_LLM_PROFILE_SYSTEM_PROMPT,
           temperature: 0.5,
-          maxTokens: 4000,
+          maxTokens: 8192,
         })) {
           if (closed) break;
           if (chunk.type === 'content' && chunk.delta) {
@@ -383,7 +383,7 @@ export function registerPersonLlmProfileRoutes(fastify: FastifyInstance, { engin
         const res = await llmRouter.generate(userPrompt, 'analysis', {
           systemPrompt: PERSON_LLM_PROFILE_SYSTEM_PROMPT,
           temperature: 0.5,
-          maxTokens: 4000,
+          maxTokens: 8192,
         });
         fullContent = res.content;
         model = res.model;
