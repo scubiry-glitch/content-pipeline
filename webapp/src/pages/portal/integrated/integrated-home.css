@@ -235,11 +235,14 @@
   .desk-toolbar [role=group] { gap: 12px; }
 }
 
-/* 「我是谁」：问候里的名字可点开，编辑昵称并绑定当前工作区花名册里的人物 */
+/* 「我是谁」：问候里的名字可点开，编辑昵称并绑定当前工作区花名册里的人物。
+   .desk-hero 用 isolation 形成独立层叠上下文（背景带 ::before 需要），浮层的 z-index 出不了这个上下文，
+   所以编辑时把整个 hero 抬到后续内容之上；仍低于顶栏（40）以上的弹窗/引导层。 */
+.desk-hero.is-editing { z-index: 60; }
 .desk-name-wrap { position: relative; }
 .desk-name { all: unset; cursor: pointer; border-bottom: 1px dashed var(--desk-line); transition: color .15s, border-color .15s; }
 .desk-name:hover, .desk-name:focus-visible { color: var(--desk-accent); border-color: var(--desk-accent); }
-.desk-profile { position: absolute; z-index: 8; top: 100%; left: 0; margin-top: 10px; width: min(440px, 92vw); padding: 16px 18px;
+.desk-profile { position: absolute; z-index: 8; top: 100%; left: 0; margin-top: 10px; width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 120px); overflow: auto; padding: 16px 18px;
   display: flex; flex-direction: column; gap: 12px; background: var(--desk-bg); border: 1px solid var(--desk-line); border-radius: 12px;
   box-shadow: 0 18px 40px rgba(15, 23, 42, .14); font: 14px/1.5 var(--desk-sans, system-ui, sans-serif); color: var(--desk-ink); text-align: left; }
 .desk-profile-title { font: 650 15px/1.4 var(--desk-song); }

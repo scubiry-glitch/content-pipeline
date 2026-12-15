@@ -65,7 +65,7 @@ function WorkspaceDesk({ workspaceId, name }: { workspaceId: string; name?: stri
   }, []);
   return <div className="portal-atlas integrated-home">
     <div className="desk-wrap">
-      <div className="desk-hero">
+      <div className={editing ? 'desk-hero is-editing' : 'desk-hero'}>
         <InkLandscape />
         <div className="desk-intro">
           <div className="desk-date">{time.dateStampCn}</div>

@@ -100,8 +100,11 @@ it('无工作区时不请求规划，显示工作区入口', () => {
 it('问候里的名字可点开，编辑昵称与花名册人物', () => {
   mount();
   expect(content()).not.toContain('profile-editor');
+  expect(tree.root.findAllByProps({ className: 'desk-hero is-editing' })).toHaveLength(0);
   click('测试');
   expect(content()).toContain('profile-editor:');
+  // hero 自成层叠上下文，编辑时必须整体抬到后续内容之上，否则浮层会被下方卡片盖住
+  expect(tree.root.findAllByProps({ className: 'desk-hero is-editing' })).toHaveLength(1);
 });
 
 it('时刻在跨会变化与近期资料之间，读取工作区内的时刻', async () => {
