@@ -34,3 +34,35 @@ export function readBellaCardArtCredentials(env: NodeJS.ProcessEnv = process.env
   const cardArtEnabled = env.MOMENTS_CARD_ART_ENABLED !== '0' && Boolean(apiKey);
   return { apiKey, baseUrl, model, cardArtEnabled };
 }
+
+/** 某工作区信笺日推改走自己的飞书应用和群（如公共事务线用爽爽机器人），不碰 CEO 日报绑定。 */
+export interface MomentWorkspaceApp {
+  chatId: string;
+  appId: string;
+  appSecret: string;
+}
+
+/**
+ * MOMENTS_DAILY_PUSH_WORKSPACE_APPS = {"<workspaceId>": {"chatId":"oc_…","appIdEnv":"…","appSecretEnv":"…"}}
+ * 只存环境变量名，密钥本身另放一个变量；配置不完整的工作区直接忽略（回落到默认绑定）。
+ */
+export function readMomentWorkspaceApps(env: NodeJS.ProcessEnv = process.env): Map<string, MomentWorkspaceApp> {
+  const out = new Map<string, MomentWorkspaceApp>();
+  const raw = env.MOMENTS_DAILY_PUSH_WORKSPACE_APPS?.trim();
+  if (!raw) return out;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return out;
+  }
+  if (!parsed || typeof parsed !== 'object') return out;
+  for (const [ws, v] of Object.entries(parsed as Record<string, unknown>)) {
+    const o = (v ?? {}) as Record<string, unknown>;
+    const chatId = typeof o.chatId === 'string' ? o.chatId.trim() : '';
+    const appId = typeof o.appIdEnv === 'string' ? (env[o.appIdEnv] ?? '').trim() : '';
+    const appSecret = typeof o.appSecretEnv === 'string' ? (env[o.appSecretEnv] ?? '').trim() : '';
+    if (/^oc_[A-Za-z0-9]+$/.test(chatId) && appId && appSecret) out.set(ws, { chatId, appId, appSecret });
+  }
+  return out;
+}

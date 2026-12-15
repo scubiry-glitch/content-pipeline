@@ -9,7 +9,7 @@
 // - 工作日 13:00：知识看板日报（昨日信号三分类，与焦点卡错峰；KB_DAILY_PUSH_AUTO 未设时跟随 CEO_DAILY_PUSH_AUTO）
 
 import type { CeoEngineDeps } from '../types.js';
-import { readMomentDailyPushConfig } from '../../../config/momentDailyPush.js';
+import { readMomentDailyPushConfig, readMomentWorkspaceApps } from '../../../config/momentDailyPush.js';
 import { enqueueCeoRun } from './runQueue.js';
 import { refreshAttentionForActiveScopes } from '../aggregators/attention-alloc.js';
 import { aggregateTimeRoi } from '../aggregators/time-roi.js';
@@ -109,8 +109,10 @@ async function runAutoMomentDailyPush(
   let pushed = 0;
   let skipped = 0;
   let failed = 0;
+  const ownApps = readMomentWorkspaceApps();
   for (const row of wsRes.rows as Array<{ id: string; name?: string }>) {
-    const dest = await resolveDigestDestination(deps.db, row.id).catch(() => null);
+    const own = ownApps.get(row.id);
+    const dest = own ? { chatId: own.chatId } : await resolveDigestDestination(deps.db, row.id).catch(() => null);
     if (!dest) {
       skipped++;
       continue;
@@ -121,6 +123,7 @@ async function runAutoMomentDailyPush(
         workspaceId: row.id,
         workspaceName: row.name ?? null,
         chatId: dest.chatId,
+        ...(own ? { appId: own.appId, appSecret: own.appSecret } : {}),
         now,
         actorId: 'system:ceo-scheduler',
         appBaseUrl: cfg.appBaseUrl,
