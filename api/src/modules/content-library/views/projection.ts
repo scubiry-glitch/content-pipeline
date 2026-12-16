@@ -116,6 +116,7 @@ export async function loadKnowledgeProjection(
       id: n.id,
       kind: n.kind,
       title: n.title,
+      meetingId: n.meetingId ?? null,
       at: n.at,
       subjects: n.subjects,
       signalTier: n.signalTier ?? null,

@@ -1,3 +1,4 @@
+import { readBoard } from '../views/storylineBoard.js';
 import { resolveLine } from '../storylines/identity.js';
 import { applyOwnershipReview, ownershipReview } from '../storylines/ownershipReview.js';
 import { registerInfographic } from './infographic.js';
@@ -114,6 +115,9 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     limit: z.coerce.number().int().min(1).max(200).default(25), offset: z.coerce.number().int().min(0).max(2147483647).default(0),
   }), (p, q, _req, db, ws) => goalBoard(db, ws, q.scopeId ?? null, p, q));
   const stories = listing.extend({ tier: z.enum(['high', 'mid', 'low']).optional() });
+  register('/storylines/board', listing.extend({
+    since: z.string().datetime({ offset: true }).optional(), first: z.string().min(1).max(200).optional(),
+  }), (p,q,_req,db,ws) => readBoard(db,ws,p,q));
   register('/storylines/stream', stories, (p, q) => storyStream(p, q));
   register('/storylines', stories.extend({
     order: z.literal('members').optional(),

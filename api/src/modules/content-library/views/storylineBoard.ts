@@ -1,0 +1,125 @@
+import { sourceKey } from '../storylines/aggregation.js';
+import { summarizeLine } from '../storylines/changes.js';
+import { digest, type LineFact } from '../storylines/issues.js';
+import type { StorylineQueryClient } from '../storylines/repository.js';
+import type { KnowledgeProjection } from './projection.js';
+
+type LineRef = { lineId: string; key: string; label: string; ids: string[] };
+const idOf = (fact: LineFact) => fact.kind + ':' + fact.id;
+export function buildBoard(lines: LineRef[], raw: LineFact[], now: Date, since?: string) {
+  const byId = new Map(raw.map((f) => [idOf(f), f]));
+  const assigned = new Set<string>();
+  const related = new Map<string, string[]>();
+  for (const f of raw) {
+    const id = f.implements ?? f.related ?? f.supersedes;
+    if (!id) continue;
+    const decision = 'decision:' + id;
+    if (!byId.has(decision)) continue;
+    const from = f.supersedes ? idOf(f) : decision,
+      to = f.supersedes ? decision : idOf(f);
+    if (!related.has(from)) related.set(from, []);
+    related.get(from)!.push(to);
+  }
+  const items = lines
+    .flatMap(({ ids, ...line }) => {
+      const keys = new Set(ids.filter((k) => byId.has(k)));
+      for (const k of keys) for (const other of related.get(k) ?? []) keys.add(other);
+      if (!keys.size) return [];
+      const facts = [...keys].sort().map((k) => byId.get(k)!);
+      for (const key of keys) assigned.add(key);
+      const summary = summarizeLine(facts, now, since);
+      const urgency = summary.attention.some((f) => f.reasons.includes('pending'))
+        ? 3
+        : summary.attention.length
+          ? 2
+          : summary.stalled
+            ? 1
+            : 0;
+      return [
+        {
+          ...line,
+          ...summary,
+          urgency,
+          sourceCount: keys.size,
+          meetingCount: new Set(facts.flatMap((f) => f.meetingId ?? [])).size,
+        },
+      ];
+    })
+    .sort(
+      (a, b) =>
+        b.urgency - a.urgency ||
+        (b.lastChange ?? '').localeCompare(a.lastChange ?? '') ||
+        a.lineId.localeCompare(b.lineId),
+    );
+  const unassigned = [...byId]
+    .filter(([key]) => !assigned.has(key))
+    .map(([, fact]) => fact)
+    .sort((a, b) => idOf(a).localeCompare(idOf(b)));
+  const version = digest([items.map((l) => [l.lineId, l.label, l.version]), unassigned]);
+  return {
+    version,
+    items,
+    unassigned,
+    totals: {
+      sources: byId.size,
+      assigned: assigned.size,
+      actions: [...byId.values()].filter((f) => f.kind === 'commitment').length,
+    },
+  };
+}
+
+export async function readBoard(
+  db: StorylineQueryClient,
+  ws: string,
+  p: KnowledgeProjection,
+  q: { scopeId?: string; since?: string; limit: number; offset: number; first?: string; source?: string },
+) {
+  const { readStorylineLedger } = await import('../../meeting-notes/index.js');
+  const ledger = await readStorylineLedger(db, ws, q.scopeId ?? null);
+  const signalMeetings = [...new Set(p.nodes.flatMap((n) => n.meetingId ?? []))];
+  const allowed = new Set(
+    signalMeetings.length
+      ? (
+          await db.query(
+            `SELECT id FROM assets WHERE workspace_id=$1 AND id=ANY($2::text[])
+   AND is_deleted IS NOT TRUE AND is_hidden IS NOT TRUE AND confidentiality IN ('public','internal')
+   AND metadata->>'archived' IS DISTINCT FROM 'true'`,
+            [ws, signalMeetings],
+          )
+        ).rows.map((a) => a.id)
+      : [],
+  );
+  const sources = new Map<string, string>();
+  const raw: LineFact[] = ledger.filter(
+    (f) =>
+      !q.source ||
+      (q.source === 'meeting_question'
+        ? f.kind === 'question'
+        : q.source === 'meeting_signal' && f.kind !== 'question' && f.kind !== 'risk'),
+  );
+  for (const node of p.nodes) {
+    const kind =
+      node.kind === 'meeting_question' ? 'question' : node.kind === 'meeting_signal' ? node.signalType : node.kind;
+    if (!kind || (node.kind === 'meeting_signal' && (!node.meetingId || !allowed.has(node.meetingId)))) continue;
+    sources.set(sourceKey(node), kind + ':' + node.id);
+    if (kind !== 'decision' && kind !== 'question' && kind !== 'commitment')
+      raw.push({ kind, id: node.id, text: node.title, at: node.at, meetingId: node.meetingId });
+  }
+  const lines = p.lines.map((l) => ({
+    key: l.key,
+    label: l.label,
+    lineId: l.lineId,
+    ids: l.members.flatMap((m) => sources.get(sourceKey(m)) ?? []),
+  }));
+  const board = buildBoard(lines, raw, new Date(), q.since);
+  const first = board.items.findIndex((i) => i.lineId === q.first || i.key === q.first);
+  if (first > 0) board.items.unshift(...board.items.splice(first, 1));
+  const total = board.items.length;
+  return {
+    data: { ...board, total, items: board.items.slice(q.offset, q.offset + q.limit) },
+    meta: p.meta(
+      p.nodes.filter((n) => sources.has(sourceKey(n))),
+      ledger.map((f) => ({ updated_at: f.updated })),
+    ),
+  };
+}
