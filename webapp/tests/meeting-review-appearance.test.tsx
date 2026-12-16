@@ -12,6 +12,12 @@ const api = vi.hoisted(() => ({
   listUnresolvedMentions: vi.fn(), listMergeCandidates: vi.fn(), approveMergeCandidate: vi.fn(),
 }));
 vi.mock('../src/api/meetingNotes', () => ({ meetingNotesApi: api }));
+const session = vi.hoisted(() => ({
+  user: { id: 'tester' },
+  via: 'session',
+  currentWorkspace: null as { id: string; name: string } | null,
+}));
+vi.mock('../src/contexts/AuthContext', () => ({ useAuth: () => session }));
 vi.mock('../src/shared/useIsMobile', () => ({ useIsMobile: () => true }));
 let root: ReactTestRenderer;
 const text = (node: ReactTestInstance | string): string =>
@@ -22,6 +28,7 @@ async function render(view: React.ReactNode, path = '/') {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  session.currentWorkspace = { id: 'one', name: '工作区甲' };
   vi.stubGlobal('alert', vi.fn());
   vi.stubGlobal('confirm', vi.fn(() => true));
   for (const method of Object.values(api)) method.mockResolvedValue({ items: [], total: 0 });
@@ -96,9 +103,9 @@ it('手机花名册保留预览和二次确认，取消后不执行合并', asyn
 
 it('盘点候选显示独立会议数与复核原因，仍由用户按场次处理', async () => {
   api.listUnresolvedMentions.mockResolvedValueOnce({ items: [
-    { id: '1', rawName: '王晓晴', normalizedName: '王晓晴', status: 'pending', occurrences: 22, rosterReview: { meetings: 2, reason: 'ambiguous' } },
-    { id: '2', rawName: '王明', normalizedName: '王明', status: 'pending', occurrences: 12, rosterReview: { meetings: 1, reason: 'insufficient' } },
-    { id: '3', rawName: '王伟', normalizedName: '王伟', status: 'pending', occurrences: 4, rosterReview: { meetings: 1, reason: 'channel' } },
+    { id: '1', workspaceId: 'one', rawName: '王晓晴', normalizedName: '王晓晴', status: 'pending', occurrences: 22, rosterReview: { meetings: 2, reason: 'ambiguous' } },
+    { id: '2', workspaceId: 'one', rawName: '王明', normalizedName: '王明', status: 'pending', occurrences: 12, rosterReview: { meetings: 1, reason: 'insufficient' } },
+    { id: '3', workspaceId: 'one', rawName: '王伟', normalizedName: '王伟', status: 'pending', occurrences: 4, rosterReview: { meetings: 1, reason: 'channel' } },
   ] });
   await render(<UnresolvedReview />);
   expect(text(root.root)).toContain('2 场独立会议');
@@ -106,4 +113,56 @@ it('盘点候选显示独立会议数与复核原因，仍由用户按场次处�
   expect(text(root.root)).toContain('实名证据不足');
   expect(text(root.root)).toContain('疑似多人共用账号');
   expect(text(root.root)).not.toContain('22 场');
+});
+
+it('人名认领切换工作区立即清空旧名单，旧请求迟到也不会显示', async () => {
+  let finish!: (result: unknown) => void;
+  api.listUnresolvedMentions.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await render(<UnresolvedReview />);
+  session.currentWorkspace = { id: 'two', name: '工作区乙' };
+  api.listUnresolvedMentions.mockResolvedValueOnce({ items: [
+    { id: '2', workspaceId: 'two', rawName: '乙区姓名', status: 'pending' },
+  ] });
+  await act(async () => root.update(<MemoryRouter><UnresolvedReview /></MemoryRouter>));
+  await act(async () => finish({ items: [{ id: '1', workspaceId: 'one', rawName: '甲区姓名', status: 'pending' }] }));
+  expect(text(root.root)).toContain('工作区乙');
+  expect(text(root.root)).toContain('乙区姓名');
+  expect(text(root.root)).not.toContain('甲区姓名');
+  expect(api.listUnresolvedMentions).toHaveBeenCalledTimes(2);
+  session.currentWorkspace = null;
+  await act(async () => root.update(<MemoryRouter><UnresolvedReview /></MemoryRouter>));
+  expect(text(root.root)).not.toContain('乙区姓名');
+  expect(api.listUnresolvedMentions).toHaveBeenCalledTimes(2);
+});
+
+it('人名认领拒绝混入外区或来源不明的数据，不能据此认领', async () => {
+  api.listUnresolvedMentions.mockResolvedValueOnce({items:[
+    { id:'1',workspaceId:'two',rawName:'外区姓名',status:'pending' },
+    { id:'2',rawName:'来源不明',status:'pending' },
+  ]});
+  await render(<UnresolvedReview />);
+  expect(text(root.root)).not.toMatch(/外区姓名|来源不明/);
+  expect(button('新建人物')).toBeUndefined();
+  expect(text(root.root.findByProps({ role:'alert' }))).toContain('工作区');
+});
+
+it('人名认领的花名册搜索只显示本区可绑定的人物', async () => {
+  vi.useFakeTimers();
+  try {
+    api.listUnresolvedMentions.mockResolvedValueOnce({ items: [
+      { id: '1', workspaceId: 'one', rawName: '待认领', status: 'pending' },
+    ] });
+    api.listPeopleRoster.mockResolvedValueOnce({ items: [
+      { id: 'p1', workspaceId: 'one', canonicalName: '本区候选', aliases: [] },
+      { id: 'p2', workspaceId: 'shared', canonicalName: '外区候选', aliases: [] },
+    ] });
+    await render(<UnresolvedReview />);
+    const input = root.root.findByProps({ 'aria-label': '搜索花名册' });
+    await act(async () => input.props.onChange({ target: { value: '候选' } }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(text(root.root)).toContain('本区候选');
+    expect(text(root.root)).not.toContain('外区候选');
+  } finally {
+    vi.useRealTimers();
+  }
 });

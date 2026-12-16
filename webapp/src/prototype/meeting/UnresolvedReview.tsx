@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
 import './people-review.css';
 import { meetingNotesApi, type UnresolvedMention, type PersonRosterRow } from '../../api/meetingNotes';
 
@@ -18,7 +19,11 @@ const ROSTER_REASON: Record<string, string> = {
   ambiguous: '身份有歧义', channel: '疑似多人共用账号', insufficient: '实名证据不足',
 };
 
-function PersonSearch({ onPick, disabled }: { onPick: (p: PersonRosterRow) => void; disabled?: boolean }) {
+function PersonSearch({ onPick, disabled, workspaceId }: {
+  onPick: (p: PersonRosterRow) => void;
+  disabled?: boolean;
+  workspaceId: string;
+}) {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<PersonRosterRow[]>([]);
   const [searchState, setSearchState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
@@ -30,11 +35,14 @@ function PersonSearch({ onPick, disabled }: { onPick: (p: PersonRosterRow) => vo
     const t = setTimeout(async () => {
       try {
         const result = await meetingNotesApi.listPeopleRoster({ q: q.trim(), limit: 8, kind: 'person' });
-        if (active) { setHits(result.items); setSearchState('done'); }
+        if (active) {
+          setHits(result.items.filter(p => p.workspaceId === workspaceId));
+          setSearchState('done');
+        }
       } catch { if (active) setSearchState('error'); }
     }, 250);
     return () => { active = false; clearTimeout(t); };
-  }, [q]);
+  }, [q, workspaceId]);
   return (
     <div className="mn-person-search">
       <input aria-label="搜索花名册" value={q} onChange={e => setQ(e.target.value)} placeholder="搜索花名册并绑定" disabled={disabled} />
@@ -57,29 +65,46 @@ function PersonSearch({ onPick, disabled }: { onPick: (p: PersonRosterRow) => vo
 }
 
 export function UnresolvedReview() {
+  const { currentWorkspace, loading, user } = useAuth();
+  if (loading) return <p role="status">正在读取工作区…</p>;
+  if (!currentWorkspace?.id) return <p role="status">请先选择工作区。</p>;
+  return <WorkspaceMentions key={JSON.stringify([user?.id, currentWorkspace.id])}
+    workspaceId={currentWorkspace.id} workspaceName={currentWorkspace.name} />;
+}
+
+function WorkspaceMentions({ workspaceId, workspaceName }: { workspaceId: string; workspaceName: string }) {
   const [items, setItems] = useState<UnresolvedMention[]>([]);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('pending');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState('');
   const request = useRef(0);
   const load = async () => {
     const current = ++request.current;
     setLoading(true);
-    setLoadFailed(false);
+    setLoadFailed('');
     try {
       const r = await meetingNotesApi.listUnresolvedMentions({ status, limit: 200 });
       if (request.current !== current) return;
+      if (r.items?.some(row => row.workspaceId !== workspaceId)) {
+        setItems([]);
+        setLoadFailed('返回的人名和当前工作区不一致，已隐藏列表。请刷新页面后重试。');
+        return;
+      }
       setItems(r.items || []);
     } catch {
-      if (request.current === current) setLoadFailed(true);
+      if (request.current === current) setLoadFailed('人名读取失败。');
     } finally {
       if (request.current === current) setLoading(false);
     }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [status]);
+  useEffect(() => {
+    void load();
+    return () => { request.current++; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, workspaceId]);
 
   const run = async (row: UnresolvedMention, fn: () => Promise<string | void>) => {
     setBusyId(row.id);
@@ -119,7 +144,7 @@ export function UnresolvedReview() {
     <section className="mn-people-review">
       <header>
         <h1>人名认领</h1>
-        <p>将会议中的人名绑定到花名册，或新建人物。标记为「不是人名」后，当前工作区不再提示该名字。</p>
+        <p>当前工作区 · <strong>{workspaceName}</strong>　认领或新建人物后，将关联到本工作区的花名册。</p>
         <select aria-label="认领状态" disabled={!!busyId} value={status} onChange={e => setStatus(e.target.value)}>
           {STATUS_FILTERS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
         </select>
@@ -127,7 +152,7 @@ export function UnresolvedReview() {
       {toast && <div className="mn-notice" role="status">{toast}<button aria-label="关闭提示" onClick={() => setToast(null)}>×</button></div>}
       <div className="mn-review-table">
         {loading ? <p role="status" className="mn-state">正在读取人名…</p>
-          : loadFailed ? <p role="alert" className="mn-state">人名读取失败。<button onClick={load}>重试</button></p>
+          : loadFailed ? <p role="alert" className="mn-state">{loadFailed}<button onClick={load}>重试</button></p>
           : !items.length ? <p role="status" className="mn-state">{status === 'pending' ? '暂无待认领的人名' : '没有符合条件的人名'}</p>
           : (
           <table>
@@ -163,7 +188,7 @@ export function UnresolvedReview() {
                     </div></td>
                     <td className="mn-review-actions">{pending && (
                       <div className="mn-row">
-                        <PersonSearch disabled={busy} onPick={person => bind(it, person.id, person.canonicalName)} />
+                        <PersonSearch workspaceId={workspaceId} disabled={busy} onPick={person => bind(it, person.id, person.canonicalName)} />
                         <button onClick={() => create(it)} disabled={busy}>新建人物</button>
                         <button onClick={() => ignore(it)} disabled={busy}>不是人名</button>
                       </div>

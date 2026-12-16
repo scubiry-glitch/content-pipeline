@@ -286,3 +286,20 @@ it('旧复核页无法覆盖盘点结果，切换工作区后无法操作旧工�
   expect(await rejectMentionCandidate(tx, row.id, wrong, ws)).toBe(false);
   expect((await tx.query('SELECT aliases FROM mn_people WHERE id=$1', [wrong])).rows[0].aliases).toEqual([]);
 });
+
+it('只展示本工作区仍有效的候选，历史缓存不能把外区姓名带回来', async () => {
+  const id = await meeting('讨论安排');
+  await mention(id, '李老师');
+  const here = randomUUID(), there = randomUUID();
+  await tx.query(`INSERT INTO mn_people(id,workspace_id,canonical_name)
+    VALUES ($1,$2,'本区成员'), ($3,$4,'其他区成员')`, [here,ws,there,other]);
+  const candidates = [
+    { id: there, name: '其他区成员', tier: 'ambiguous', score: .6 },
+    { id: here, name: '本区成员', tier: 'ambiguous', score: .5 },
+    { id: 'invalid', name: '未知', tier: 'ambiguous', score: .4 },
+  ];
+  await tx.query('UPDATE mn_unresolved_mentions SET candidates=$2 WHERE workspace_id=$1', [ws,JSON.stringify(candidates)]);
+  const [row] = await listUnresolvedMentions(tx, {workspaceId:ws});
+  expect(row.candidates).toEqual([candidates[1]]);
+  await expect(bindUnresolvedMention(tx,row.id,there,{workspaceId:ws})).rejects.toMatchObject({code:'PERSON_NOT_FOUND'});
+});

@@ -44,9 +44,18 @@ export async function listUnresolvedMentions(
   }
   if (opts?.meetingId) filters.push(`m.meeting_id = $${params.push(opts.meetingId)}::uuid`);
   const prioritize = opts?.workspaceId && status === 'pending' ? "(m.metadata ? 'rosterReview') DESC, " : '';
+  // Stored suggestions can predate a workspace move or a people merge. Only show current local identities.
+  const candidates = opts?.workspaceId ? `COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('id', p.id, 'name', p.canonical_name,
+                        'tier', c.entry->'tier', 'score', c.entry->'score') ORDER BY c.ord)
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.candidates)='array' THEN m.candidates ELSE '[]' END)
+           WITH ORDINALITY AS c(entry, ord)
+      JOIN mn_people p ON p.workspace_id=m.workspace_id AND p.id::text=c.entry->>'id'
+  ), '[]'::jsonb)` : 'm.candidates';
   const res = await db.query(
     `SELECT m.id, m.meeting_id, m.raw_name, m.normalized_name, m.occurrences, m.status, m.created_at,
-            m.metadata->'rosterReview' AS roster_review, m.workspace_id, m.resolution, m.resolved_person_id, m.match_tier, m.candidates,
+            m.metadata->'rosterReview' AS roster_review, m.workspace_id, m.resolution, m.resolved_person_id, m.match_tier,
+            ${candidates} AS candidates,
             COALESCE(NULLIF(trim(a.title), ''), a.metadata->>'title') AS meeting_title,
             CASE WHEN strpos(a.content, m.raw_name) > 0
                  THEN substring(a.content FROM greatest(1, strpos(a.content, m.raw_name) - 60) FOR 160)
