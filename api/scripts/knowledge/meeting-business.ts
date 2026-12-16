@@ -52,6 +52,7 @@ export async function auditBusiness(
     | 'mandate-proof'
     | 'captured'
     | 'evolution'
+    | 'parallel-actions'
     | 'stage-recall'
     | 'directory'
     | 'directory-check'
@@ -208,6 +209,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   if (
+    methodsOnly === 'parallel-actions' ||
     methodsOnly === 'evolution' ||
     methodsOnly === 'party-ledger' ||
     methodsOnly === 'work-review' ||
@@ -252,7 +254,7 @@ export async function auditBusiness(
       refs,
       banned,
       methodsOnly === 'arrival' ? undefined : coverage,
-      methodsOnly === 'work-review' || methodsOnly === 'evolution'
+      methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated }
         : methodsOnly === 'stack' || methodsOnly === 'directory' || methodsOnly === 'party-ledger' ? base : undefined,
     );
@@ -294,20 +296,26 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
-  if (methodsOnly === 'evolution') {
+  if (methodsOnly === 'evolution' || methodsOnly === 'parallel-actions') {
     if (!validation) throw Error('evolution requires validation');
     const { readFirstRun } = await import('./meeting-first-run.js');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { readEvolution, evolutionStudy } = await import('./meeting-evolution.js');
     const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
-    return evolutionStudy({
+    const cohort = {
       workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
       catalog: scopes.map(s => ({ ...s, workspace: ws })), deny, refs,
       runs: await readFirstRun(db, ws, ids),
       base, isolated,
       anchors: await readActionAnchors(db, ws, ids),
       ...await readEvolution(db, ws, ids),
-    });
+    };
+    if (methodsOnly === 'evolution') return evolutionStudy(cohort);
+    if (!modelRoot) throw Error('parallel actions require an offline encoder');
+    const { actionVectors, parallelStudy, readAlignmentRuns } = await import('./meeting-parallel-actions.js');
+    const records = await readAlignmentRuns(db, ws, ids);
+    const vectors = await actionVectors(ws, cohort.docs, cohort.anchors, xs => encodeLocal(modelRoot, xs));
+    return parallelStudy({ ...cohort, records }, vectors);
   }
   if (methodsOnly === 'captured') {
     if (!validation) throw Error('stage snapshots require validation');
