@@ -1,3 +1,4 @@
+import { diagnoseStartup } from './bootstrap.js';
 import { readDecisions, type MemberDecision } from './editorial.js';
 import { sourceKey } from './aggregation.js';
 import { prepareAggregation } from './aggregationRepository.js';
@@ -109,6 +110,10 @@ export async function readStorylineDiagnostics(
   now = new Date(),
   sources?: readonly RoutingCandidate['kind'][],
 ) {
-  const { inputs, diagnostics } = await readDiagnosedAggregation(db, ws, scope, now, sources);
-  return { ...diagnostics, gate: inputs.gate };
+  const { inputs, diagnostics, view, catalog } = await readDiagnosedAggregation(db, ws, scope, now, sources);
+  const startup = diagnoseStartup({
+    candidates: inputs.candidates.length, signals: inputs.gate.signalTypes, rules: inputs.rules.length,
+    subjects: catalog.subjects.length, issues: catalog.issues.length, review: view.review,
+  });
+  return { ...diagnostics, gate: inputs.gate, startup };
 }

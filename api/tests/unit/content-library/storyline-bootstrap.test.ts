@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  bootstrapStorylines,
+  diagnoseStartup,
+} from '../../../src/modules/content-library/storylines/bootstrap.js';
+
+function workspace(settings: unknown) {
+  const query = vi.fn(async (sql: string, args: unknown[]) => {
+    expect(args[0]).toBe('ws');
+    if (sql.startsWith('SELECT settings')) return { rows: [{ settings }] };
+    if (!sql.startsWith('UPDATE workspaces') || !sql.includes('WHERE id=$1')) throw Error(sql);
+    settings = JSON.parse(String(args[1]));
+    return { rows: [], rowCount: 1 };
+  });
+  return { query, read: () => settings };
+}
+describe('S1.1 工作区冷启动', () => {
+  it('预演不写，应用能建父对象，重跑不产生第二次写入', async () => {
+    const db = workspace(null);
+    const preview = await bootstrapStorylines(db, 'ws', false);
+    expect(preview?.changes).toContain('storylineSignals');
+    expect(db.read()).toBeNull();
+    expect((await bootstrapStorylines(db, 'ws', true))?.applied).toBe(true);
+    expect(db.read()).toMatchObject({
+      contentLibraryQuality: { storylineSignals: true },
+      storylineAutomation: { growth: true, subjects: true, scopes: true },
+    });
+    expect((await bootstrapStorylines(db, 'ws', true))?.changes).toEqual([]);
+    expect(db.query.mock.calls.filter(([sql]) => sql.startsWith('UPDATE'))).toHaveLength(1);
+    expect(db.query.mock.calls[1][0]).toContain('FOR UPDATE');
+  });
+  it.each([false, { decision: true, commitment: false }])('保留显式策略和其它设置 %j', async (signals) => {
+    const original = {
+      other: 'private',
+      contentLibraryQuality: { storylineSignals: signals, dropLowSignal: true },
+      storylineAutomation: { growth: false },
+    };
+    const db = workspace(original);
+    const result = await bootstrapStorylines(db, 'ws', true);
+    expect(db.read()).toMatchObject(original);
+    expect(result?.changes).not.toContain('storylineSignals');
+    expect(JSON.stringify(result)).not.toContain('private');
+  });
+  it('配置格式异常时拒绝覆盖，工作区不存在时不写入', async () => {
+    const db = workspace({ contentLibraryQuality: 'legacy' });
+    expect((await bootstrapStorylines(db, 'ws', true))?.invalid).toContain('contentLibraryQuality');
+    expect(db.query).toHaveBeenCalledTimes(1);
+    expect(await bootstrapStorylines({ query: async () => ({ rows: [] }) }, 'ws', true)).toBeUndefined();
+  });
+  it('区分无候选、策略关闭、缺主体和缺议题，列出待审原因', () => {
+    const empty = diagnoseStartup({ candidates: 0, subjects: 0, issues: 0, rules: 0, signals: [], review: [] });
+    expect(empty.blockers).toEqual(['no-candidates', 'signals-off', 'no-subjects', 'no-issues']);
+    const active = diagnoseStartup({
+      candidates: 3,
+      subjects: 1,
+      issues: 2,
+      rules: 0,
+      signals: ['decision'],
+      review: [{ reason: 'topic' }, { reason: 'subject' }],
+    });
+    expect(active.blockers).toEqual([]);
+    expect(active.pending).toMatchObject({ subject: 1, topic: 1 });
+  });
+});
