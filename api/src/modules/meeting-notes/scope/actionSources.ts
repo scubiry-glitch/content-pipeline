@@ -59,6 +59,33 @@ export async function readActionAnchors(db: SuggestDb, ws: string, ids: string[]
   return result.rows;
 }
 
+export function sourceLocator(content: string) {
+  // Keep original turn numbering, including the parts beyond the list preview.
+  const turns = buildStage0({ content }).turns.map((t) => norm(t.text.replace(/<!--[\s\S]*?-->/g, '')));
+  const locate = (quote: string, points: number[]) => {
+    const needle = compact(quote);
+    if (needle.length < 6 || !Array.isArray(points)) return;
+    const hits = unique(points).filter(
+      (i) => Number.isInteger(i) && i > 0 && turns[i - 1] && compact(turns[i - 1]).includes(needle),
+    );
+    if (hits.length !== 1) return;
+    const turn = hits[0],
+      text = turns[turn - 1].replace(/\s+/g, ' ');
+    const positions = Array.from(text.matchAll(/\S/g), (m) => m.index!);
+    const off = compact(text).indexOf(needle);
+    if (compact(text).lastIndexOf(needle) !== off) return;
+    const start = positions[off],
+      end = positions[off + needle.length - 1] + 1;
+    // The tokenizer accepts Unicode scalar values. Trim an incomplete
+    // surrogate at a cut edge while leaving every complete pair intact.
+    const context = text
+      .slice(Math.max(0, start - 70), end + 70)
+      .replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/gu, '');
+    return { turn, context };
+  };
+  return locate;
+}
+
 // The immutable quote must still occur in exactly one of the original numbered
 // turns. Never repair a stale anchor by searching for similar text elsewhere.
 export async function traceActions(
@@ -86,31 +113,7 @@ export async function traceActions(
     secondary: unknown[] = [];
   for (const d of docs) {
     if (d.workspace !== ws || !d.when || !d.text.trim()) continue;
-    // Keep original turn numbering, including the parts beyond the list preview.
-    const turns = buildStage0({ content: d.text }).turns.map((t) =>
-      norm(t.text.replace(/<!--[\s\S]*?-->/g, '')),
-    );
-    const locate = (quote: string, points: number[]) => {
-      const needle = compact(quote);
-      if (needle.length < 6 || !Array.isArray(points)) return;
-      const hits = unique(points).filter(
-        (i) => Number.isInteger(i) && i > 0 && turns[i - 1] && compact(turns[i - 1]).includes(needle),
-      );
-      if (hits.length !== 1) return;
-      const turn = hits[0],
-        text = turns[turn - 1].replace(/\s+/g, ' ');
-      const positions = Array.from(text.matchAll(/\S/g), (m) => m.index!);
-      const off = compact(text).indexOf(needle);
-      if (compact(text).lastIndexOf(needle) !== off) return;
-      const start = positions[off],
-        end = positions[off + needle.length - 1] + 1;
-      // The tokenizer accepts Unicode scalar values. Trim an incomplete
-      // surrogate at a cut edge while leaving every complete pair intact.
-      const context = text
-        .slice(Math.max(0, start - 70), end + 70)
-        .replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/gu, '');
-      return { turn, context };
-    };
+    const locate = sourceLocator(d.text);
     for (const node of d.nodes) {
       if (
         !node.key ||

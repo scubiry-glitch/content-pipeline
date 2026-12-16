@@ -35,7 +35,15 @@ export async function auditBusiness(
   deliveryRoot?: string,
   speechRoot?: string,
   briefRoot?: string,
-  methodsOnly: false | 'rank' | 'three' | 'neighbors' | 'arrival' | 'contrast' = false,
+  methodsOnly:
+    | false
+    | 'rank'
+    | 'three'
+    | 'neighbors'
+    | 'arrival'
+    | 'contrast'
+    | 'formation'
+    | 'turns' = false,
   attributionRoot?: string,
   projectCards = false,
   definitions = false,
@@ -237,6 +245,36 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  if (methodsOnly === 'turns') {
+    if (!modelRoot) throw Error('turn recovery requires offline encoder');
+    const { reviewTurnRecovery } = await import('./meeting-turns.js');
+    const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    const anchors = await readActionAnchors(db, ws, ids);
+    const run = (sample: string[]) =>
+      reviewTurnRecovery(
+        ws,
+        docs.filter((d) => sample.includes(d.id)).map((d) => ({ ...d, workspace: ws })),
+        anchors,
+        (xs) => encodeLocal(modelRoot, xs),
+      );
+    return { all: await run(ids), held: await run(holdout) };
+  }
+  if (methodsOnly === 'formation') {
+    if (!modelRoot || !attributionRoot) throw Error('formation requires offline models');
+    const { formProjects } = await import('../../src/modules/meeting-notes/scope/projectFormation.js');
+    const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    const { rosterForBusiness } = await import('../../src/modules/meeting-notes/scope/rosterForBusiness.js');
+    const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
+    const frozen = await formProjects(
+      ws,
+      visible,
+      await readActionAnchors(db, ws, ids),
+      (xs) => encodeLocal(modelRoot, xs),
+      (xs, mode) => localEvidenceJudge(attributionRoot, xs, mode),
+    );
+    const { formationReport } = await import('./meeting-formation.js');
+    return formationReport(frozen, visible, scopes, refs, deny, holdout);
+  }
   if (methodsOnly === 'contrast') {
     const { contrastStability } = await import('./meeting-contrast.js');
     const { buildProjectCards } = await import('../../src/modules/meeting-notes/scope/projectCards.js');
