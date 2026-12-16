@@ -283,10 +283,75 @@ describe('每日八点半信笺飞书推送（知识库助手）', () => {
   });
 });
 
-describe('日推只发本版本模型稿', () => {
-  it('候选 SQL 要求 written 且 writing_revision 与当前来源版本一致', () => {
+describe('日推候选策略（新内容优先 + 允许 internal 会议 + public 只发本版本模型稿）', () => {
+  it('public 仍要求本版本模型稿，同时放行 internal 会议且保持 secret 排除', () => {
     const src = readFileSync(new URL('../../../src/modules/content-library/moments/dailyPush.ts', import.meta.url), 'utf8');
-    expect(src).toContain("AND c.writing_state = 'written'");
-    expect(src).toContain('AND c.writing_revision = c.source_revision');
+    expect(src).toContain("AND a.confidentiality IN ('public', 'internal')");
+    expect(src).toContain("c.writing_state = 'written' AND c.writing_revision = c.source_revision");
+    expect(src).toContain("m.id IS NOT NULL AND a.confidentiality = 'internal'");
+  });
+
+  it('按真实素材日期优先推近 7 天/30 天新内容，无新内容才翻旧笺，且 NULL 安全排序', () => {
+    const src = readFileSync(new URL('../../../src/modules/content-library/moments/dailyPush.ts', import.meta.url), 'utf8');
+    expect(src).toContain("a.metadata->'archive'->>'documentDate'");
+    expect(src).toContain("<= now() + interval '1 day'");
+    expect(src).toContain("interval '7 days'");
+    expect(src).toContain("interval '30 days'");
+    const orderIdx = src.lastIndexOf('ORDER BY');
+    const orderSql = src.slice(orderIdx, src.indexOf('LIMIT 1', orderIdx));
+    const recentIdx = orderSql.indexOf("interval '7 days'");
+    const kindRotateIdx = orderSql.indexOf('last_pushed');
+    const createdAtIdx = orderSql.indexOf('c.created_at DESC');
+    expect(recentIdx).toBeGreaterThan(-1);
+    expect(kindRotateIdx).toBeGreaterThan(recentIdx);
+    expect(createdAtIdx).toBeGreaterThan(kindRotateIdx);
+    expect(orderSql).toContain('NULLS LAST');
+    expect(orderSql).toContain("c.writing_state IS NOT DISTINCT FROM 'written'");
+  });
+
+  it('internal 会议候选在 dryRun 模式下可通过外发门禁并展示真实来源日期', async () => {
+    const db = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('FROM cl_moments c')) {
+          return {
+            rows: [
+              {
+                id: '77777777-7777-4777-8777-777777777777',
+                kind: 'highlight',
+                sourceRevision: 'c'.repeat(64),
+                sourceType: 'meeting',
+                sourceId: 'mtg-internal-1',
+                sourceTitle: '贵阳旅居落地推进会',
+                confidentiality: 'internal',
+                sourceAt: '2026-12-15T06:00:00.000Z',
+                title: '先把标准立住',
+                quote: '所有城市都先按这套闭环跑通，再谈差异化扩展。',
+                body: '这句话把公共底座和城市差异划清了界线。',
+                turn: 12,
+                cardArtMimeType: null,
+                cardArtImageData: null,
+                artMimeType: null,
+                artImageData: null,
+              },
+            ],
+          };
+        }
+        if (sql.includes('kernel_egress_audit')) return { rows: [{ id: 'audit-internal-1' }] };
+        return { rows: [] };
+      }),
+    };
+    const res = await pushDailyMomentToFeishu(db, {
+      workspaceId: ws,
+      workspaceName: '公共事务线',
+      chatId,
+      dryRun: true,
+      now: new Date('2026-12-16T00:35:00Z'),
+    });
+    expect(res.dryRun).toBe(true);
+    expect(res.delivered).toBe(false);
+    expect(res.momentId).toBe('77777777-7777-4777-8777-777777777777');
+    expect(res.gate?.allowed).toBe(true);
+    expect(JSON.stringify(res.card)).toContain('2026-12-15');
+    expect(JSON.stringify(res.card)).toContain('贵阳旅居落地推进会');
   });
 });

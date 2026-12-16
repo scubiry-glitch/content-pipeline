@@ -132,6 +132,19 @@ describe('时刻取材与保存', () => {
     }
   });
 
+  it('来源修订变化覆盖卡片时同步清空旧写作状态与租约，防止规则稿伪装已写', async () => {
+    const db = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+    await saveMoment(db, ws, source, draft);
+    const [sql] = db.query.mock.calls[0] as [string];
+    const updateClause = sql.slice(sql.indexOf('DO UPDATE SET'));
+    expect(updateClause).toContain('writing_revision = NULL');
+    expect(updateClause).toContain('writing_catalog = NULL');
+    expect(updateClause).toContain('writing_state = NULL');
+    expect(updateClause).toContain('writing_lease = NULL');
+    expect(updateClause).toContain('writing_attempts = 0');
+    expect(updateClause).toContain('writing_due_at = NULL');
+  });
+
   it('两张表在启动迁移中登记且强制隔离，允许首次出图前尚无图片', () => {
     const name = '037-moments.sql';
     const read = (path: string) => readFileSync(new URL('../../../src/' + path, import.meta.url), 'utf8');

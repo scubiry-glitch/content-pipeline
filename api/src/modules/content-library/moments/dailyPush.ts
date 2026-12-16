@@ -386,7 +386,15 @@ export async function pushDailyMomentToFeishu(
     }
   }
 
-  // 2. 选取 1 张尚未推过该群、且引文文本也未重复推过的有效非机密信笺；优先轮换不同文体
+  // 2. 选取 1 张尚未推过该群、且引文文本也未重复推过的有效非机密信笺；
+  // 新内容优先（近 7 天 > 近 30 天 > 存量旧笺），同梯队内轮换文体并按真实素材日期倒序；
+  // public 来源只发本版本模型稿，internal 会议不排除（secret 仍严格拦截）。
+  const effectiveSourceAt = `COALESCE(
+    CASE WHEN (a.metadata->'archive'->>'documentDate') ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+          AND ((a.metadata->'archive'->>'documentDate')::date::timestamp AT TIME ZONE 'UTC') <= now() + interval '1 day'
+         THEN ((a.metadata->'archive'->>'documentDate')::date::timestamp AT TIME ZONE 'UTC') END,
+    ${sourceAt}
+  )`;
   const candidateRes = await db.query(
     `WITH last_pushed AS (
        SELECT m.kind
@@ -399,7 +407,7 @@ export async function pushDailyMomentToFeishu(
      SELECT c.id::text, c.kind, c.source_type AS "sourceType", c.source_id AS "sourceId",
             c.source_revision AS "sourceRevision",
             a.title AS "sourceTitle", a.confidentiality,
-            ${sourceAt} AS "sourceAt", c.title, c.quote, c.body, c.turn,
+            ${effectiveSourceAt} AS "sourceAt", c.title, c.quote, c.body, c.turn,
             cart.mime_type AS "cardArtMimeType", cart.image_data AS "cardArtImageData",
             art.mime_type AS "artMimeType", art.image_data AS "artImageData"
        FROM cl_moments c
@@ -410,10 +418,11 @@ export async function pushDailyMomentToFeishu(
       WHERE c.workspace_id = $1::uuid
         AND c.kind IS NOT NULL
         AND a.confidentiality IN ('public', 'internal')
-        -- 只推模型写过的卡：规则模板稿（含 internal 永不外发写作的卡）不进群
-        AND c.writing_state = 'written'
-        -- 重筛后正文会被换回规则稿，但 writing_state 仍是旧值；只认本版本写过的
-        AND c.writing_revision = c.source_revision
+        -- public 来源只推本版本模型稿；internal 会议永不外发写作，允许直接进日推
+        AND (
+          (c.writing_state = 'written' AND c.writing_revision = c.source_revision)
+          OR (m.id IS NOT NULL AND a.confidentiality = 'internal')
+        )
         AND ${visible}
         AND c.source_type = ${sourceType}
         AND c.source_revision = ${revision}
@@ -434,11 +443,14 @@ export async function pushDailyMomentToFeishu(
         )
       ORDER BY
         ($3::text IS NOT NULL AND c.kind = $3) DESC,
-        (c.kind IS DISTINCT FROM (SELECT kind FROM last_pushed)) DESC,
+        COALESCE(${effectiveSourceAt} >= now() - interval '7 days', false) DESC,
+        COALESCE(${effectiveSourceAt} >= now() - interval '30 days', false) DESC,
         (c.quote !~ '掌声欢迎|热烈掌声') DESC,
         (c.quote ~ '[。！？!?”」』）)]$' AND c.quote !~ '^[的了着过地得面⾯][的]?') DESC,
-        (c.writing_state = 'written') DESC,
+        (c.kind IS DISTINCT FROM (SELECT kind FROM last_pushed)) DESC,
         (char_length(c.quote) BETWEEN 18 AND 78) DESC,
+        ${effectiveSourceAt} DESC NULLS LAST,
+        (c.writing_state IS NOT DISTINCT FROM 'written') DESC,
         c.created_at DESC,
         c.id
       LIMIT 1`,

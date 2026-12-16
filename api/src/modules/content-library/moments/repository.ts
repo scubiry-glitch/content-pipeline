@@ -20,7 +20,9 @@ export async function saveMoment(
      FOR SHARE OF a
      ON CONFLICT (workspace_id, source_type, source_id) DO UPDATE SET
        source_revision = EXCLUDED.source_revision, kind = EXCLUDED.kind, title = EXCLUDED.title,
-       quote = EXCLUDED.quote, body = EXCLUDED.body, turn = EXCLUDED.turn, created_at = now()
+       quote = EXCLUDED.quote, body = EXCLUDED.body, turn = EXCLUDED.turn, created_at = now(),
+       writing_revision = NULL, writing_catalog = NULL, writing_state = NULL,
+       writing_lease = NULL, writing_attempts = 0, writing_due_at = NULL
      WHERE cl_moments.source_revision <> EXCLUDED.source_revision`,
     [workspaceId, source.sourceType, source.sourceId, source.sourceRevision,
       draft?.kind ?? null, draft?.title ?? null, draft?.quote ?? null, draft?.body ?? null, draft?.turn ?? null],
