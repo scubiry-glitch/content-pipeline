@@ -3547,6 +3547,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         triggerMeetingId: typeof body.triggerMeetingId === 'string' ? body.triggerMeetingId : undefined,
         expertRoles,
         workspaceId,
+        routeMode: body.routeMode,
         workerHint: typeof body.workerHint === 'string' ? body.workerHint : undefined,
         archiveBatchId,
         skipDuplicateMeetings: typeof body.skipDuplicateMeetings === 'boolean' ? body.skipDuplicateMeetings : undefined,
@@ -3647,6 +3648,21 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 
       // 保持连接直到客户端断开
       await new Promise<void>((resolve) => raw.on('close', resolve));
+    });
+
+    fastify.route({
+      method: ['GET','POST'], url: '/workers', preHandler: requireSuperAdmin,
+      async handler(request,reply) {
+        const ws = currentWorkspaceId(request);
+        if (!ws) return reply.code(400).send({error:'请选择工作区'});
+        const change = request.method === 'POST' ? request.body as {worker:string; instance:string; paused:boolean} : undefined;
+        if (request.method === 'POST' && (typeof change?.worker !== 'string' ||
+          typeof change.paused !== 'boolean' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(change.instance)))
+          return reply.code(400).send({error:'无效的节点或操作'});
+        const result = await engine.workerPanel(ws,change);
+        if (!result) return reply.code(409).send({error:'节点实例已变更，请刷新'});
+        return {...result,meta:buildViewMeta(result.workers.map(w=>({updated_at:w.heartbeat})))};
+      },
     });
 
     fastify.get('/runs/_diagnostics', { preHandler: authenticate }, async (request) => {

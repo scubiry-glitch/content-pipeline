@@ -7,7 +7,7 @@ import { createMomentWriter } from './claude.js';
 import { draftMoment } from './draft.js';
 import { displayedMomentQuotes, momentQuoteKey, saveMoment } from './repository.js';
 import { loadMomentSources } from './sources.js';
-import type { MomentDb } from './types.js';
+import type { MomentDb, MomentDraft, MomentSource } from './types.js';
 
 export type MomentTransaction = <T>(workspaceId: string, fn: (db: MomentDb) => Promise<T>) => Promise<T>;
 type WorkerOptions = {
@@ -24,6 +24,7 @@ export function runMomentBatch(
   workspaceId: string,
   publicDocumentsOnly = false,
   meetingsOnly = false,
+  remote?: (db:MomentDb, sources:MomentSource[])=>Promise<(MomentDraft|null)[]>,
 ) {
   return tx(workspaceId, async (db) => {
     const {
@@ -40,12 +41,14 @@ export function runMomentBatch(
       publicDocumentsOnly,
       meetingsOnly,
     );
+    if (remote && (!publicDocumentsOnly || meetingsOnly)) throw Error('public-only');
+    const drafts = remote ? await remote(db,sources) : undefined;
     let selected = 0;
     // The same sentence copied into several documents yields one card, whether they arrive in one round
     // or several, whatever their PDF glyphs or spacing. A holder that stops being displayed frees the sentence.
     const taken = new Set((await displayedMomentQuotes(db, workspaceId)).map(momentQuoteKey));
-    for (const source of sources) {
-      const found = draftMoment(source.passages);
+    for (const [i,source] of sources.entries()) {
+      const found = drafts ? drafts[i] : draftMoment(source.passages);
       const key = found ? momentQuoteKey(found.quote) : null;
       const draft = found && key && !taken.has(key) ? found : null;
       if (draft && key) taken.add(key);

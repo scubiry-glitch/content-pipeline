@@ -239,6 +239,7 @@ export interface EnqueueRunRequest {
   archiveBatchId?: string;
   /** 指定执行的 worker（写 metadata.workerHint，路由时短路所有规则），如批量归档全部交给笔记本 'laptop-worker' */
   workerHint?: string;
+  routeMode?: 'auto' | 'preferred' | 'locked';
 }
 
 export interface RunRecord {

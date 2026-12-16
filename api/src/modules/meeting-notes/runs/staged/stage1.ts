@@ -463,7 +463,7 @@ export interface Stage1Result {
 
 export async function runStage1(
   deps: Pick<MeetingNotesDeps, 'llm'>,
-  args: { title: string; stage0: Stage0Result; concurrency?: number; maxTokens?: number; consolidateAgenda?: boolean; thinRetry?: boolean; rateLimitDelayMs?: number },
+  args: { checkpoint?: import('./checkpoint.js').StageCheckpoint; title: string; stage0: Stage0Result; concurrency?: number; maxTokens?: number; consolidateAgenda?: boolean; thinRetry?: boolean; rateLimitDelayMs?: number },
 ): Promise<Stage1Result> {
   const t0 = Date.now();
   const system = buildSkeletonSystemPrompt();
@@ -479,6 +479,13 @@ export async function runStage1(
 
   async function runSegment(i: number): Promise<void> {
     const user = buildSkeletonUserPrompt({ title: args.title, stage0: args.stage0, segmentIndex: i });
+    const cacheKey = JSON.stringify(['segment', i, system, user, args.maxTokens, args.thinRetry]);
+    const prior = await args.checkpoint?.get<{skeleton: Skeleton; issues: string[]}>(cacheKey);
+    if (prior) {
+      perSegment[i] = prior.skeleton;
+      for (const x of prior.issues) issues.push(`seg${i+1}: ${x}`);
+      return;
+    }
     const segChars = args.stage0.segments[i]?.text?.length ?? 0;
     let lastErr = '';
     let lastWasCall = false;
@@ -501,6 +508,7 @@ export async function runStage1(
             continue;
           }
           const best = thin && thin.nodes > nodes ? thin : { skeleton: parsed.skeleton, issues: parsed.issues };
+          await args.checkpoint?.put(cacheKey, best);
           perSegment[i] = best.skeleton;
           for (const x of best.issues) issues.push(`seg${i + 1}: ${x}`);
           return;

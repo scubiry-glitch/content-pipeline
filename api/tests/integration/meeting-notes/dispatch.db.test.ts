@@ -30,6 +30,7 @@ it('支持首选选举、失败冷却重试切换、offline接管、信息图备
       'src/modules/content-library/migrations/031-infographic-remote-queue.sql',
       'src/modules/content-library/migrations/039-dispatch.sql',
       'src/modules/content-library/migrations/040-dispatch-retry-fallback.sql',
+      'src/modules/content-library/migrations/045-worker-redundancy.sql',
     ]) {
       const sql = readFileSync(file, 'utf8');
       await db.query(sql);
@@ -77,7 +78,10 @@ it('支持首选选举、失败冷却重试切换、offline接管、信息图备
       const work = async () => {
         n++;
       };
-      // 公开 document：cloud 优先
+      // 默认本机优先。暂停本工作区后，北京接管。
+      expect(await cloud.run(ws, 'document', work)).toBe(false);
+      expect(await macMini.run(ws, 'document', async()=>{})).toBe(true);
+      await db.query("UPDATE dispatch_workers SET paused=true WHERE workspace_id=$1 AND worker='local-mac'",[ws]);
       expect(await local.run(ws, 'document', work)).toBe(false);
       expect(await cloud.run(ws, 'document', work)).toBe(true);
 
@@ -101,6 +105,14 @@ it('支持首选选举、失败冷却重试切换、offline接管、信息图备
       release();
       expect(await local.run(ws, 'document', work)).toBe(true);
 
+      const backup = createDispatch({query,tx,worker:'vm46',features:['document','meeting','review']});
+      try {
+        await backup.tick();
+        expect(await backup.run(ws,'review',work)).toBe(false);
+        await db.query("UPDATE dispatch_workers SET paused=true WHERE workspace_id=$1 AND worker='volcano-beijing'",[ws]);
+        expect(await backup.run(ws,'document',async()=>{})).toBe(true);
+        await db.query("UPDATE dispatch_workers SET paused=false WHERE workspace_id=$1",[ws]);
+      } finally { await backup.stop(); }
       // laptop-worker 离线 → local-mac 接管新 review
       await local.stop();
       await db.query(

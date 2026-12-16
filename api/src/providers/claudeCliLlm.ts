@@ -1,3 +1,4 @@
+import { withModelSlot } from '../kernel/operations/accountSlots.js';
 // claude CLI（`claude -p`）作为普通 LLM provider —— 给 staged 等多次调用的流水线用
 //
 // 为什么：2026-12-07 实测 claude CLI（OAuth 直连 Anthropic）的 prompt cache 可靠，但只在缓存断点处命中：
@@ -196,7 +197,7 @@ export class ClaudeCliLLMProvider extends LLMProvider {
         args.push('--system-prompt-file', f);
       }
       const timeout = Number(process.env.MN_STAGED_CLAUDE_TIMEOUT_MS ?? 600_000);
-      const output = await this.exec(process.env.CLAUDE_CLI_BIN?.trim() || 'claude', args, stdin || ' ', oauthEnv(), timeout);
+      const output = await withModelSlot(() => this.exec(process.env.CLAUDE_CLI_BIN?.trim() || 'claude', args, stdin || ' ', oauthEnv(), timeout));
       const res = typeof output === 'string' ? { code: 0, stdout: output, stderr: '' } : output;
       return { res, j: this.parseResult(res.stdout) };
     } finally {

@@ -892,6 +892,7 @@ export async function persistStage3(
 // ---------- 编排 ----------
 
 export interface Stage3Input {
+  checkpoint?: import('./checkpoint.js').StageCheckpoint;
   meetingId: string;
   workspaceId: string | null;
   runId: string | null;
@@ -975,17 +976,19 @@ export async function runStage3(deps: Pick<MeetingNotesDeps, 'llm' | 'db'>, inpu
     // 张力/共识是解读型任务：低温下模型倾向交白卷（tension_empty），起点更高、重试再升
     const temps = group.includes('tension') ? [0.45, 0.6] : [0.2, 0.4];
     let lastErr = '';
+    const cacheKey = JSON.stringify(['interpret', group, system, user, input.persistedIds, input.maxTokens]);
+    const prior = await input.checkpoint?.get<ParseStage3Result>(cacheKey);
     for (const temperature of temps) {
-      calls += 1;
+      if (!prior) calls += 1;
       try {
-        const raw = await deps.llm.completeWithSystem(system, user, {
+        const parsed = prior ?? parseStage3Output(await deps.llm.completeWithSystem(system, user, {
           temperature,
           maxTokens: input.maxTokens ?? 4000,
           responseFormat: 'json',
           ...(warmup ? { cachePrefix: prefix } : {}),
-        });
-        const parsed = parseStage3Output(raw, group, ctx);
+        }), group, ctx);
         if (!parsed.ok) { lastErr = `${group.join('+')}: ${parsed.issues.join('; ')}`; continue; }
+        if (!prior) await input.checkpoint?.put(cacheKey, parsed);
         Object.assign(evidenceReview, parsed.review);
         rejectedBelief ||= !!parsed.rejectedClaims?.belief;
         rejectedTension ||= !!parsed.rejectedClaims?.tension;

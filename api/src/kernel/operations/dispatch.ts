@@ -1,6 +1,7 @@
+import { hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import {
-  KNOWN_WORKERS,
+  KNOWN_WORKERS, isWorkerEligibleForTask,
   beijing,
   choose,
   fallbackOrder,
@@ -41,9 +42,9 @@ export async function requestReview(db: Db, ws: string) {
   const { rows } = await db.query("SELECT to_regclass('dispatch_tasks') IS NOT NULL AS ready");
   if (!rows[0]?.ready) return false;
   await db.query(
-    `INSERT INTO dispatch_tasks(workspace_id,task,requested) VALUES($1,'review',now())
+    `INSERT INTO dispatch_tasks(workspace_id,task,requested) VALUES($1,'review',clock_timestamp())
  ON CONFLICT(workspace_id,task) DO UPDATE SET
-  requested=now(),
+  requested=clock_timestamp(),
   attempts=0,
   next_retry_at=NULL,
   failed_workers='{}'::jsonb
@@ -55,6 +56,9 @@ export async function requestReview(db: Db, ws: string) {
 
 export function createDispatch(opts: {
   worker: string;
+  machine?: string;
+  build?: string;
+  online?: () => boolean;
   query: Db['query'];
   tx: Tx;
   slots?: Slots;
@@ -65,7 +69,9 @@ export function createDispatch(opts: {
   const { worker, tx, slots } = opts;
   if (!(KNOWN_WORKERS as readonly string[]).includes(worker)) throw Error('未知执行节点');
   const instance = randomUUID();
-  const features = new Set<Feature>(opts.features);
+  const machine = opts.machine || hostname();
+  const build = opts.build || 'g1.1';
+  const features = new Set<Feature>(opts.features.filter(f=>isWorkerEligibleForTask(worker,f)));
   const active = new Set<string>();
   let closed = false;
   const warn = () => (opts.log ?? console.warn)('[dispatch] 调度状态不可用，等待下一轮');
@@ -82,11 +88,11 @@ export function createDispatch(opts: {
     const free = Math.max(0, stats.concurrency - stats.running - stats.pending);
     return tx(ws, async (db) => {
       const { rows } = await db.query(
-        `INSERT INTO dispatch_workers AS w(workspace_id,worker,instance,features,capacity,free,heartbeat)
-     VALUES($1,$2,$3,$4,$5,$6,now()) ON CONFLICT(workspace_id,worker) DO UPDATE SET
-      instance=excluded.instance,features=excluded.features,capacity=excluded.capacity,free=excluded.free,heartbeat=now()
+        `INSERT INTO dispatch_workers AS w(workspace_id,worker,instance,features,capacity,free,heartbeat,machine,build)
+     VALUES($1,$2,$3,$4,$5,$6,now(),$7,$8) ON CONFLICT(workspace_id,worker) DO UPDATE SET
+      instance=excluded.instance,machine=excluded.machine,build=excluded.build,features=excluded.features,capacity=excluded.capacity,free=excluded.free,heartbeat=now()
      WHERE w.workspace_id=$1 AND (w.instance=$3 OR w.heartbeat<now()-interval '90 seconds') RETURNING worker`,
-        [ws, worker, instance, [...features], stats.concurrency, free],
+        [ws, worker, instance, [...features], stats.concurrency, free, machine, build],
       );
       if (rows.length && active.size) {
         await db.query(
@@ -128,7 +134,7 @@ export function createDispatch(opts: {
       const updatedFailed = markWorkerCooldown(cur.failed_workers, worker, nextAttempts);
       const liveRes = await db.query(
         `SELECT worker,features,free FROM dispatch_workers
-     WHERE workspace_id=$1 AND heartbeat>now()-interval '90 seconds'`,
+     WHERE workspace_id=$1 AND NOT paused AND heartbeat>now()-interval '90 seconds'`,
         [ws],
       );
       const hasFallback = choose(task, liveRes.rows, { failedWorkers: updatedFailed }) !== null;
@@ -156,7 +162,7 @@ export function createDispatch(opts: {
 
   async function run(ws: string, task: Task, job: () => Promise<void>) {
     const key = ws + '/' + task;
-    if (closed || active.has(key) || !features.has(task) || !(await beat(ws))) return false;
+    if (closed || opts.online?.() === false || active.has(key) || !features.has(task) || !(await beat(ws))) return false;
     const claimed = await tx(ws, async (db) => {
       const existingRes = await db.query(
         `SELECT next_retry_at,requested,started,failed_workers
@@ -175,7 +181,7 @@ export function createDispatch(opts: {
       const failedWorkers = pruneFailedWorkers(existing?.failed_workers);
       const { rows } = await db.query(
         `SELECT worker,features,free FROM dispatch_workers
-    WHERE workspace_id=$1 AND heartbeat>now()-interval '90 seconds'`,
+    WHERE workspace_id=$1 AND NOT paused AND heartbeat>now()-interval '90 seconds'`,
         [ws],
       );
       if (choose(task, rows, { failedWorkers }) !== worker) return false;
@@ -189,9 +195,9 @@ export function createDispatch(opts: {
       }
       const r = await db.query(
         `INSERT INTO dispatch_tasks AS t(workspace_id,task,owner,worker,expires,started,outcome,failed_workers)
-    VALUES($1,$2,$3,$4,now()+interval '120 seconds',now(),'running',$5::jsonb)
+    VALUES($1,$2,$3,$4,now()+interval '120 seconds',clock_timestamp(),'running',$5::jsonb)
     ON CONFLICT(workspace_id,task) DO UPDATE SET
-     owner=$3,worker=$4,expires=excluded.expires,started=now(),outcome='running',failed_workers=$5::jsonb
+     owner=$3,worker=$4,expires=excluded.expires,started=clock_timestamp(),outcome='running',failed_workers=$5::jsonb
     WHERE t.workspace_id=$1 AND (t.owner IS NULL OR t.expires<=now())
     AND (t.next_retry_at IS NULL OR t.next_retry_at<=now() OR (t.requested IS NOT NULL AND (t.started IS NULL OR t.requested>t.started)))
     AND ($2<>'review' OR t.completed IS NULL OR t.requested>t.completed) RETURNING task`,
@@ -224,15 +230,15 @@ export function createDispatch(opts: {
   let pending: Promise<void> | undefined;
   let review: Promise<void> | undefined;
   async function pulse() {
-    if (closed || !(await available())) return;
+    if (closed || opts.online?.() === false || !(await available())) return;
     const { rows } = await opts.query('SELECT id::text FROM workspaces ORDER BY id');
     const ids = rows.map((r) => r.id);
     const stats = slots?.stats() ?? { concurrency: 1, running: active.size, pending: 0 };
     const free = Math.max(0, stats.concurrency - stats.running - stats.pending);
     const refreshed = await opts.query(
-      `UPDATE dispatch_workers SET instance=$3,heartbeat=now(),capacity=$4,free=$5,features=$6
+      `UPDATE dispatch_workers SET instance=$3,heartbeat=now(),capacity=$4,free=$5,features=$6,machine=$7,build=$8
     WHERE workspace_id=ANY($1::uuid[]) AND worker=$2 AND (instance=$3 OR heartbeat<now()-interval '90 seconds') RETURNING workspace_id`,
-      [ids, worker, instance, stats.concurrency, free, [...features]],
+      [ids, worker, instance, stats.concurrency, free, [...features], machine, build],
     );
     const seen = new Set(refreshed.rows.map((r) => r.workspace_id));
     const renewing = new Set([...active].map((key) => key.split('/')[0]));
@@ -247,7 +253,13 @@ export function createDispatch(opts: {
     }
     if (!review && opts.onReview) {
       review = (async () => {
-        for (const { id } of rows) {
+        // Skip idle workspaces on the shared pool. Under RLS use the scoped transaction fallback.
+        const pendingReviews = await opts.query(
+          `SELECT workspace_id::text AS id FROM dispatch_tasks WHERE workspace_id=ANY($1::uuid[])
+           AND task='review' AND requested IS NOT NULL AND (completed IS NULL OR requested>completed)
+           UNION ALL SELECT NULL WHERE row_security_active('dispatch_tasks')`, [ids]);
+        const targets = pendingReviews.rows.some(row => !row.id) ? rows : pendingReviews.rows;
+        for (const { id } of targets) {
           if (closed) return;
           try {
             await run(id, 'review', () => opts.onReview!(id));
@@ -255,7 +267,7 @@ export function createDispatch(opts: {
             warn();
           }
         }
-      })().finally(() => {
+      })().catch(warn).finally(() => {
         review = undefined;
       });
     }
@@ -274,7 +286,7 @@ export function createDispatch(opts: {
     instance,
     run,
     available,
-    enable: (f: Feature) => features.add(f),
+    enable: (f: Feature) => { if(isWorkerEligibleForTask(worker,f)) features.add(f); },
     tick,
     async stop() {
       closed = true;
@@ -286,11 +298,11 @@ export function createDispatch(opts: {
 }
 export type Dispatch = ReturnType<typeof createDispatch>;
 
-export async function dispatchStatus(db: Db, ws: string) {
+export async function dispatchStatus(db: Db, ws: string, admin = false) {
   const { rows } = await db.query("SELECT to_regclass('dispatch_workers') IS NOT NULL AS ready");
   if (!rows[0]?.ready) return { ready: false };
   const workers = await db.query(
-    `SELECT worker,features,capacity,heartbeat,heartbeat>now()-interval '90 seconds' AS online,
+    `SELECT worker,${admin ? "instance,machine,build," : ""}paused,features,capacity,heartbeat,heartbeat>now()-interval '90 seconds' AS online,
  CASE WHEN heartbeat>now()-interval '90 seconds' THEN free ELSE 0 END AS free
  FROM dispatch_workers WHERE workspace_id=$1 ORDER BY worker`,
     [ws],
@@ -305,4 +317,22 @@ export async function dispatchStatus(db: Db, ws: string) {
     [ws],
   );
   return { ready: true, workers: workers.rows, tasks: tasks.rows, enrichment: queue.rows[0] };
+}
+
+export async function workerPanel(db: Db, ws: string, change?: {worker:string; instance:string; paused:boolean}) {
+  if (change) {
+    const changed = await db.query(
+      `UPDATE dispatch_workers SET paused=$4 WHERE workspace_id=$1 AND worker=$2 AND instance=$3
+       AND build IS NOT NULL RETURNING worker`,[ws,change.worker,change.instance,change.paused]);
+    if (!changed.rows.length) return null;
+  }
+  const status = await dispatchStatus(db,ws,true);
+  const runs = await db.query(
+    `SELECT module,coalesce(target_worker,'auto') AS worker,state,count(*)::int AS total
+     FROM mn_runs WHERE workspace_id=$1 AND state IN ('running','queued') GROUP BY 1,2,3`,[ws]);
+  const mail = await db.query(
+    `SELECT count(*)::int AS leased, count(*) FILTER (WHERE writing_due_at<=now())::int AS due
+     FROM cl_moments WHERE workspace_id=$1 AND writing_state='leased'`,[ws]);
+  return {workers:status.workers ?? [], tasks:(status.tasks??[]).map(({task,worker,outcome,leased,attempts}) =>
+    ({task,worker,outcome,leased,attempts})), runs:runs.rows, mailbox:mail.rows[0]};
 }

@@ -88,7 +88,7 @@ export class CeoRunQueue {
           const liveRes = await this.deps.db.query(
             `SELECT workspace_id::text AS workspace_id, worker, features, free
                FROM dispatch_workers
-              WHERE workspace_id = ANY($1::uuid[]) AND heartbeat > NOW() - INTERVAL '90 seconds'`,
+              WHERE workspace_id = ANY($1::uuid[]) AND NOT paused AND heartbeat > NOW() - INTERVAL '90 seconds'`,
             [wsIds],
           );
           for (const lw of liveRes.rows as Array<{
@@ -112,6 +112,7 @@ export class CeoRunQueue {
           const queuedAgeMs = Number.isFinite(createdMs) && createdMs > 0 ? Math.max(0, nowMs - createdMs) : 0;
           const decision = canFallbackClaimQueueItem({
             task: 'ceo',
+            allowBusyFallbackAfterMs: 15_000,
             workerId,
             preferredWorker: preferred,
             liveWorkers,
@@ -135,6 +136,8 @@ export class CeoRunQueue {
                   metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('ceoRunStartedAt', NOW()::text)
             WHERE id = $1::uuid AND state = 'queued'
               AND (next_retry_at IS NULL OR next_retry_at <= NOW())
+              AND NOT EXISTS (SELECT 1 FROM dispatch_workers w WHERE w.workspace_id=mn_runs.workspace_id
+                AND w.worker=$2 AND w.paused)
             RETURNING id`,
           [chosenRow.id, workerId],
         );

@@ -29,7 +29,7 @@ export async function fetchLiveWorkersByWorkspace(
   // 期间按工作区判离线会把显式派给它的任务转走（2026-12-14 cloud-worker-14 实测）。
   // 本工作区有新鲜行用本工作区的；没有就借该节点在其它工作区最新的一行。
   const { rows } = await db.query(
-    `SELECT workspace_id::text AS workspace_id, worker, features, free
+    `SELECT workspace_id::text AS workspace_id, worker, CASE WHEN paused THEN '{}'::text[] ELSE features END AS features, free
        FROM dispatch_workers
       WHERE heartbeat > NOW() - INTERVAL '90 seconds'
       ORDER BY heartbeat DESC`,
@@ -74,6 +74,7 @@ export async function filterClaimableMnRuns<
     const createdMs = row.created_at ? new Date(row.created_at).getTime() : 0;
     const queuedAgeMs = Number.isFinite(createdMs) && createdMs > 0 ? Math.max(0, nowMs - createdMs) : 0;
     const decision = canFallbackClaimQueueItem({
+      routeMode: (row as {metadata?: any}).metadata?.routeMode,
       task: 'meeting',
       workerId,
       preferredWorker: preferred,
@@ -95,7 +96,7 @@ export async function prepareMnRunClaimWithFailover(
   if (params.node === beijing) return { allowed: false };
   const res = await db.query(
     `SELECT workspace_id::text AS workspace_id, target_worker, preferred_worker,
-            failed_workers, created_at, next_retry_at
+            failed_workers, created_at, next_retry_at, metadata->>'routeMode' AS route_mode
        FROM mn_runs
       WHERE id = $1::uuid AND state = 'queued'`,
     [params.runId],
@@ -120,7 +121,7 @@ export async function prepareMnRunClaimWithFailover(
       `SELECT 1 FROM dispatch_workers
         WHERE workspace_id = $1::uuid
           AND worker = $2
-          AND instance = $3::uuid
+          AND instance = $3::uuid AND NOT paused
           AND heartbeat > NOW() - INTERVAL '90 seconds'
           AND 'meeting' = ANY(features)`,
       [row.workspace_id, params.node, params.dispatchInstance],
@@ -136,6 +137,7 @@ export async function prepareMnRunClaimWithFailover(
   const decision = canFallbackClaimQueueItem({
     task: 'meeting',
     workerId: params.node,
+    routeMode: res.rows[0]?.route_mode,
     preferredWorker: preferred,
     liveWorkers,
     failedWorkers: row.failed_workers,
@@ -166,7 +168,7 @@ export async function requeueOrFailMnRun(
 ): Promise<{ requeued: boolean; retryCount: number; nextWorker: string | null; delayMs?: number }> {
   const curRes = await db.query(
     `SELECT workspace_id::text AS workspace_id, target_worker, preferred_worker,
-            retry_count, max_retries, failed_workers
+            retry_count, max_retries, failed_workers, metadata->>'routeMode' AS route_mode
        FROM mn_runs
       WHERE id = $1::uuid`,
     [params.runId],
@@ -197,7 +199,7 @@ export async function requeueOrFailMnRun(
     failedWorkers: updatedFailed,
     requireFree: false,
   });
-  const nextWorker = chosen ?? cur.target_worker ?? null;
+  const nextWorker = curRes.rows[0]?.route_mode === 'locked' ? preferred : chosen ?? cur.target_worker ?? null;
   const hasFallback = Boolean(chosen && chosen !== params.node);
   const delayMs = retryBackoffMs(nextRetry, hasFallback);
   const errSnippet = params.errorMessage.slice(0, 500);
@@ -259,7 +261,7 @@ export async function requeueZombiesOrOrphans(
   if (!ids.length) return { requeuedIds: [], failedIds: [] };
   const rowsRes = await db.query(
     `SELECT id::text AS id, workspace_id::text AS workspace_id, target_worker, preferred_worker,
-            retry_count, max_retries, failed_workers
+            retry_count, max_retries, failed_workers, metadata->>'routeMode' AS route_mode
        FROM mn_runs
       WHERE id = ANY($1::uuid[]) AND state = 'failed'`,
     [ids],
@@ -283,7 +285,7 @@ export async function requeueZombiesOrOrphans(
       : pruneFailedWorkers(row.failed_workers);
     const liveWorkers = row.workspace_id ? (liveByWs.get(String(row.workspace_id)) ?? []) : [];
     const preferred = (row.preferred_worker as string | null) ?? crashedWorker;
-    const nextWorker =
+    const nextWorker = row.route_mode === 'locked' ? preferred :
       choose('meeting', liveWorkers, { preferred, failedWorkers: updatedFailed, requireFree: false }) ??
       crashedWorker;
 

@@ -119,12 +119,13 @@ export async function processNextRemoteInfographicJob(deps: {
       let liveWorkers: Worker[] = [];
       if (installed.rows[0]?.workers) {
         const liveRes = await db.query(
-          `SELECT worker, features, free
+          `SELECT worker, features, free, paused
              FROM dispatch_workers
             WHERE workspace_id = $1 AND heartbeat > now() - interval '90 seconds'`,
           [ws],
         );
-        liveWorkers = liveRes.rows as Worker[];
+        if (liveRes.rows.some(r=>r.worker===deps.workerId && r.paused)) return null;
+        liveWorkers = liveRes.rows.filter(r=>!r.paused) as Worker[];
       }
 
       const candidates = await db.query(
@@ -230,13 +231,13 @@ export async function processNextRemoteInfographicJob(deps: {
         let hasFallback = false;
         if (hasDispatch.rows[0]?.workers) {
           const liveRes = await db.query(
-            `SELECT worker, features, free
+            `SELECT worker, features, free, paused
                FROM dispatch_workers
               WHERE workspace_id = $1 AND heartbeat > now() - interval '90 seconds'`,
             [claimed!.workspace_id],
           );
           hasFallback =
-            choose('infographic', liveRes.rows as Worker[], {
+            choose('infographic', liveRes.rows.filter(r=>!r.paused) as Worker[], {
               preferred: claimed!.preferred_worker,
               failedWorkers: updatedFailed,
               requireFree: false,

@@ -1,0 +1,11 @@
+.worker-settings { max-width:780px; color:var(--pref-ink); }
+.worker-settings :is(header,footer,.worker-cap,button) { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.worker-settings :is(header,footer) { justify-content:space-between }
+.worker-settings article { margin:16px 0; padding:20px; overflow-wrap:anywhere }
+.worker-settings footer { margin-top:16px; padding-top:12px; border-top:1px solid var(--pref-line) }
+.worker-settings button { font:inherit; color:var(--pref-accent); background:var(--pref-soft); border:1px solid var(--pref-line); border-radius:8px; padding:6px 12px; cursor:pointer }
+.worker-settings button:disabled { cursor:default; opacity:.5 }
+.worker-settings :is(small,p,span) { color:var(--pref-muted) }
+.worker-settings [data-live=true] { color:var(--pref-accent); font-weight:600 }
+.worker-settings [role=alert] { color:var(--pref-danger) }
+.worker-settings progress { flex:1; height:8px; accent-color:var(--pref-accent) }

@@ -591,6 +591,12 @@ export class MeetingNotesEngine {
   }
 
   /** F4 · run 队列 + DB 状态运维诊断 */
+  async workerPanel(ws: string, change?: {worker:string; instance:string; paused:boolean}) {
+    const {workerPanel} = await import('../../kernel/operations/dispatch.js');
+    const db = this.deps.db;
+    return db.withWorkspace ? db.withWorkspace(ws, tx=>workerPanel(tx,ws,change)) : workerPanel(db,ws,change);
+  }
+
   async getRunDiagnostics(workspaceId?: string) {
     const diagnostics = await this.runEngine.getDiagnostics();
     if (!workspaceId) return diagnostics;

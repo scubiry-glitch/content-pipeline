@@ -12,7 +12,7 @@ export const localMac = 'local-mac';
  * 与调度节点 `volcano-beijing`（配图/写作）是同一台机器的不同进程，后者仍不领私密任务。
  */
 export const cloudWorker14 = 'cloud-worker-14';
-export const KNOWN_WORKERS = [beijing, laptop, localMac, cloudWorker14] as const;
+export const KNOWN_WORKERS = [beijing, laptop, localMac, cloudWorker14, 'vm46'] as const;
 const MEETING_NODES: string[] = [laptop, localMac, cloudWorker14];
 export const HEARTBEAT_TTL_SECONDS = 90;
 
@@ -51,6 +51,9 @@ const NON_RETRYABLE_PATTERNS: readonly RegExp[] = [
 
 /** Cloud node (`volcano-beijing`) is strictly blocked from private / raw-meeting tasks. */
 export function isWorkerEligibleForTask(worker: string, task: Feature): boolean {
+  if (!(KNOWN_WORKERS as readonly string[]).includes(worker)) return false;
+  if (worker === 'vm46') return task === 'document';
+  if (worker === cloudWorker14) return task === 'meeting' || task === 'infographic';
   if (worker === beijing && PRIVATE_TASKS.has(task)) return false;
   return true;
 }
@@ -77,7 +80,7 @@ export function fallbackOrder(task: Feature, preferred?: string | null): string[
     defaults = [beijing, localMac, laptop];
   } else if (task === 'document') {
     // 公开文档选材是纯规则、不外发，数据库就在本机；火山经跨境隧道读正文太慢（12-14 一批 64 份要几分钟并堵住同隧道的其他查询）。
-    defaults = [localMac, beijing, laptop];
+    defaults = [localMac, beijing, 'vm46', laptop];
   } else {
     defaults = [beijing, laptop, localMac];
   }
@@ -138,6 +141,7 @@ export function markWorkerCooldown(
 export function isRetryableError(message: string | null | undefined): boolean {
   const text = (message ?? '').trim();
   if (!text) return true;
+  if (/unknown axis:|无 (?:ceo_directors|ceo_stakeholders|draft brief)|无战略线|先跑 compass-stars/i.test(text)) return false;
   if (/\bHTTP\s*(?:429|5\d\d)\b/i.test(text) || /rate[- ]?limit/i.test(text)) {
     return true;
   }
@@ -170,6 +174,14 @@ export function choose(
   return fallbackOrder(task, opts?.preferred).find((id) => live.some((w) => w.worker === id && eligible(w))) ?? null;
 }
 
+export type RouteMode = 'auto' | 'preferred' | 'locked';
+export function meetingRoute(mode: unknown, hint?: string | null): RouteMode {
+  if (mode == null) return hint?.trim() ? 'preferred' : 'auto';
+  if (mode === 'auto' && !hint?.trim()) return mode;
+  if ((mode === 'preferred' || mode === 'locked') && hint?.trim()) return mode;
+  throw Error('自动模式不指定节点，优先或锁定模式需指定节点');
+}
+
 export function canFallbackClaimQueueItem(params: {
   task: Feature;
   workerId: string;
@@ -177,6 +189,7 @@ export function canFallbackClaimQueueItem(params: {
   liveWorkers: Worker[];
   failedWorkers?: unknown;
   queuedAgeMs: number;
+  routeMode?: RouteMode;
   allowBusyFallbackAfterMs?: number;
   offlineGraceMs?: number;
   nowMs?: number;
@@ -190,6 +203,16 @@ export function canFallbackClaimQueueItem(params: {
   const offlineGraceMs = params.offlineGraceMs ?? HEARTBEAT_TTL_SECONDS * 1000;
   const preferred = params.preferredWorker?.trim() || null;
   const prunedFailed = pruneFailedWorkers(params.failedWorkers, nowMs);
+
+  if (workerId === cloudWorker14 && task === 'meeting' && preferred !== workerId)
+    return {allowed:false,failover:false,reason:'explicit-cloud-only'};
+  if (params.routeMode === 'locked')
+    return {allowed: preferred === workerId, failover:false, reason:'locked'};
+  if (params.routeMode === 'auto') {
+    const own = liveWorkers.find(w => w.worker === workerId);
+    const allowed = (!own || (own.free > 0 && own.features.includes(task))) && !prunedFailed[workerId];
+    return {allowed,failover:allowed && preferred !== workerId,reason:'auto'};
+  }
 
   // If this worker is cooling down and a healthy eligible live peer exists, yield to the peer.
   if (prunedFailed[workerId] !== undefined) {
@@ -216,10 +239,11 @@ export function canFallbackClaimQueueItem(params: {
   const preferredCoolingDown = prunedFailed[preferred] !== undefined;
 
   if (preferredLive && !preferredCoolingDown) {
+    const delay = params.allowBusyFallbackAfterMs ?? (params.routeMode === 'preferred' ? 90_000 : undefined);
     const busyFallback =
-      params.allowBusyFallbackAfterMs != null &&
+      delay != null &&
       preferredLive.free <= 0 &&
-      queuedAgeMs >= params.allowBusyFallbackAfterMs;
+      queuedAgeMs >= delay;
     if (!busyFallback) {
       return { allowed: false, failover: false, reason: 'preferred-online' };
     }

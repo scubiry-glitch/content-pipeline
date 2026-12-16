@@ -11,6 +11,7 @@ import { getThemeById, useTheme, type Theme } from '../themes';
 import { PageLoading } from '../shared/WorkspaceScreen';
 import './Settings.css';
 
+const WorkerSettings = lazy(() => import('./settings/WorkerSettings').then(m => ({default:m.WorkerSettings})));
 const ModelSettings = lazy(() => import('./settings/ModelSettings').then(m => ({ default: m.ModelSettings })));
 const ArchiveSettings = lazy(() => import('./ArchiveSettingsSection').then(m => ({ default: m.ArchiveSettingsSection })));
 
@@ -152,7 +153,7 @@ export function Settings() {
   const { currentTheme } = useTheme();
   const [params] = useSearchParams();
   const panel = params.get('section');
-  const section = panel === 'models' || (panel === 'archive' && user?.isSuperAdmin) ? panel : 'personal';
+  const section = panel === 'models' || ((panel === 'archive' || panel === 'workers') && user?.isSuperAdmin) ? panel : 'personal';
   const content = useRef<HTMLElement>(null);
   const hasDraft = () => !!content.current?.querySelector('[data-dirty="true"]');
   const canLeave = () => !hasDraft() || window.confirm('还有未保存的设置。离开将丢弃这些修改，确定离开吗？');
@@ -172,7 +173,7 @@ export function Settings() {
   const nav = [
     { id: 'personal', label: '个人偏好', icon: SlidersHorizontal },
     { id: 'models', label: '模型服务', icon: Bot },
-    ...(user?.isSuperAdmin ? [{ id: 'archive', label: '文档归档', icon: Archive }] : []),
+    ...(user?.isSuperAdmin ? [{ id: 'archive', label: '文档归档', icon: Archive }, { id:'workers', label:'节点与调度', icon:Monitor }] : []),
   ];
   return (
     <div className="prefs" data-palette={currentTheme.id}>
@@ -204,6 +205,7 @@ export function Settings() {
         </nav>
         <main className="pref-content" key={user?.id} ref={content}>
           {section === 'personal' && <Preferences />}
+          {section === 'workers' && user?.isSuperAdmin && <Suspense fallback={<PageLoading />}><WorkerSettings key={currentWorkspace?.id}/></Suspense>}
           <VisitedPanel active={section === 'models'}><ModelSettings /></VisitedPanel>
           {user?.isSuperAdmin && <VisitedPanel active={section === 'archive'}><ArchiveSettings /></VisitedPanel>}
         </main>

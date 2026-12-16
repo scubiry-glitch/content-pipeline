@@ -1,3 +1,4 @@
+import { meetingRoute } from '../../../kernel/operations/dispatchPolicy.js';
 import { meetingTarget, beijing } from '../../../kernel/operations/dispatch.js';
 // runs/runEngine.ts — Run 编排
 //
@@ -39,7 +40,7 @@ import { composeAnalysisFromAxes, persistAnalysisToAsset } from './composeAnalys
 import { parseMeeting } from '../parse/meetingParser.js';
 import { emitProgress, emitTerminal } from './runStreamRegistry.js';
 import {
-  filterClaimableMnRuns, finishZombieSweep, prepareMnRunClaimWithFailover, requeueOrFailMnRun,
+  requeueZombiesOrOrphans, filterClaimableMnRuns, finishZombieSweep, prepareMnRunClaimWithFailover, requeueOrFailMnRun,
 } from './workerFailover.js';
 import { mnReaperIntervalMs } from '../../../config/dispatchConfig.js';
 import { resolveWorkspaceSlug, resolveWikiRoot } from '../../../lib/wikiRoot.js';
@@ -560,10 +561,14 @@ export class RunEngine {
                 END
           WHERE state = 'running'
             AND id = ANY($3::uuid[])
-          RETURNING id, COALESCE(length(metadata->>'oneshotRaw'), 0) >= $1::int AS resumable`,
+            AND started_at < ($2::timestamptz - INTERVAL '30 seconds')
+          RETURNING id, COALESCE(length(metadata->>'oneshotRaw'), 0) >= $1::int AS resumable, metadata->>'mode'='staged' AS staged`,
         [RESUMABLE_MIN_CHARS, this.processStartedAt.toISOString(), reapable],
       );
-      const rows = (r.rows ?? []) as Array<{ id: string; resumable: boolean }>;
+      const recovered = (r.rows ?? []) as Array<{ id: string; resumable: boolean; staged?: boolean }>;
+      const stagedIds = recovered.filter(row => row.staged).map(row => row.id);
+      const {requeuedIds} = await requeueZombiesOrOrphans(this.deps.db, stagedIds, 'startup-reap');
+      const rows = recovered.filter(row => !requeuedIds.includes(row.id));
       const ids = rows.map((row) => row.id);
       const resumableIds = rows.filter((row) => row.resumable).map((row) => row.id);
       if (ids.length > 0 || skipped > 0) {
@@ -588,7 +593,8 @@ export class RunEngine {
 
   /** 入队一条 run 并立即触发 drain（异步） */
   async enqueue(req: EnqueueRunRequest): Promise<{ ok: boolean; runId?: string; reason?: string }> {
-    if (req.scope.kind === 'meeting' && req.workerHint) {
+    if (req.scope.kind === 'meeting') {
+      try { meetingRoute(req.routeMode, req.workerHint); } catch (e) { return {ok:false,reason:(e as Error).message}; }
       try { meetingTarget(req.workerHint); } catch { return {ok:false,reason:'目标节点不接受会议原文'}; }
     }
     const scopeNorm = normalizeScopeForDb(req.scope as ScopeRef & { ref?: unknown });
@@ -703,6 +709,7 @@ export class RunEngine {
     if (req.provider?.trim()) initialMeta.provider = req.provider.trim();
     if (req.model?.trim()) initialMeta.model = req.model.trim();
     if (req.modeDecision) initialMeta.modeDecision = req.modeDecision;
+    if (scopeNorm.kind === 'meeting') initialMeta.routeMode = meetingRoute(req.routeMode, req.workerHint);
     if (req.workerHint?.trim()) initialMeta.workerHint = req.workerHint.trim();
     if (runMode === 'staged' && scopeNorm.kind === 'meeting' && req.archiveBatchId) {
       initialMeta.archiveBatchId = req.archiveBatchId;

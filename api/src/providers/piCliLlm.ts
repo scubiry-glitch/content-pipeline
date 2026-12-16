@@ -1,3 +1,4 @@
+import { withModelSlot } from '../kernel/operations/accountSlots.js';
 // pi CLI（`pi -p`）作为普通 LLM provider —— staged 的 LLM 引擎（MN_STAGED_LLM=pi-cli）
 //
 // 为什么：2026-12-15 用户决策——本机跑的会议分析优先用 pi（bella / GLM-5.3-Flash，与 API 主通道
@@ -181,7 +182,7 @@ export class PiCliLLMProvider extends LLMProvider {
         args.push('--append-system-prompt', f);
       }
       const timeout = piCliTimeoutMs();
-      const output = this.exec(piCliBin(), args, stdin || ' ', piCliChildEnv(), timeout);
+      const output = withModelSlot(() => this.exec(piCliBin(), args, stdin || ' ', piCliChildEnv(), timeout));
       return Promise.resolve(output).then((o) => {
         const res = typeof o === 'string' ? { code: 0, stdout: o, stderr: '' } : o;
         return { res, j: parsePiEvents(res.stdout) };

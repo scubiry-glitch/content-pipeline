@@ -49,8 +49,8 @@ describe('dispatch & fallback policy', () => {
 
   it('KNOWN_WORKERS 与 dispatch_workers 的库约束一致（最新迁移已纳入启动清单）', () => {
     const read = (p: string) => readFileSync(new URL('../../../src/' + p, import.meta.url), 'utf8');
-    expect(read('db/ensureKnowledgeSchema.ts')).toContain('042-dispatch-cloud-worker-14.sql');
-    const sql = read('modules/content-library/migrations/042-dispatch-cloud-worker-14.sql');
+    expect(read('db/ensureKnowledgeSchema.ts')).toContain('045-worker-redundancy.sql');
+    const sql = read('modules/content-library/migrations/045-worker-redundancy.sql');
     const allowed = [...(sql.match(/worker IN \(([^)]*)\)/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
     expect(allowed).toEqual([...KNOWN_WORKERS].sort());
   });
@@ -79,7 +79,7 @@ describe('dispatch & fallback policy', () => {
       expect(choose(task, [laptopWorker, localMacWorker, { ...cloud, free: 0 }])).toBe(localMac);
       expect(choose(task, [laptopWorker])).toBe(laptop);
     }
-    expect(fallbackOrder('document')).toEqual([localMac, beijing, laptop]);
+    expect(fallbackOrder('document')).toEqual([localMac, beijing, 'vm46', laptop]);
     expect(choose('document', [laptopWorker, cloud, localMacWorker])).toBe(localMac);
     expect(choose('document', [laptopWorker, cloud, { ...localMacWorker, free: 0 }])).toBe(beijing);
     expect(choose('document', [laptopWorker])).toBe(laptop);

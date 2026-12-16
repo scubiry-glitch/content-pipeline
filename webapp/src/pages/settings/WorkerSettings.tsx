@@ -1,0 +1,70 @@
+import { useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import client from '../../api/client';
+import './WorkerSettings.css';
+
+type NodeInfo = {
+  worker: string; instance: string; machine: string | null; build: string | null; features: string[];
+  online: boolean; paused: boolean; capacity: number; free: number; heartbeat: string;
+};
+type Panel = {
+  workers: NodeInfo[];
+  runs: {worker:string; module:string; state:string; total:number}[];
+  tasks: {worker:string; task:string; outcome:string; leased:boolean; attempts:number}[];
+  mailbox: {leased:number;due:number};
+};
+const names: Record<string,string> = {
+  meeting:'会议',ceo:'CEO',review:'质检',document:'公开文档',excerpt:'会议摘录',writing:'信笺写作',
+  art:'配图',infographic:'信息图',enrich:'文档分析',mn:'会议',
+};
+const endpoint = '/meeting-notes/workers';
+export function WorkerSettings() {
+  const [data,setData] = useState<Panel>();
+  const [error,setError] = useState('');
+  const [busy,setBusy] = useState(false);
+  const [refresh,setRefresh] = useState(0);
+  useEffect(()=>{
+    if(busy) return;
+    const abort = new AbortController();
+    const read = async()=>{
+      try {
+        const result = await client.get<Panel,Panel>(endpoint,{signal:abort.signal});
+        if(!abort.signal.aborted){setData(result);setError('');}
+      } catch {if(!abort.signal.aborted)setError('节点状态未更新，请检查连接。');}
+    };
+    void read();
+    const timer = window.setInterval(read,30000);
+    return ()=>{abort.abort();window.clearInterval(timer);};
+  },[refresh,busy]);
+
+  async function toggle({worker,instance,paused}:NodeInfo) {
+    setBusy(true);
+    try {
+      setData(await client.post<Panel,Panel>(endpoint,{worker,instance,paused:!paused}));
+    } catch {window.alert('未能更新节点。请核对最新实例状态后再试。');}
+    finally {setBusy(false);}
+  }
+  return <section className="worker-settings">
+    <header><h2>节点与调度</h2><button disabled={busy} onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={14}/>刷新</button></header>
+    <p>仅操作当前工作区。暂停后停止领取新任务，已开始的任务继续运行。每 30 秒更新。</p>
+    {error && <p role="alert">{error}</p>}
+    {!data && !error && <p>正在读取节点…</p>}
+    {data?.workers.length===0 && <p>工作区尚无注册节点。</p>}
+    {data?.workers.map(w=>{
+      const occupied=w.capacity-w.free;
+      const jobs=data.runs.filter(r=>r.worker===w.worker).map(r=>(names[r.module]??r.module)+(r.state==='queued'?'排队':'运行')+' '+r.total);
+      const tasks=data.tasks.filter(t=>t.worker===w.worker && (t.leased||t.outcome==='failed'||t.outcome==='retry'));
+      return <article key={w.worker} className="pref-card pref-block">
+        <header><b>{w.worker}</b><span data-live={w.online&&!w.paused}>{!w.online?'离线':w.paused?'已暂停':'在线'}</span></header>
+        <small>{w.machine??'主机未上报'} · {w.build??'旧版本'} · {w.instance.slice(0,8)}</small>
+        <p>{w.features.map(f=>names[f]??f).join(' · ')}</p>
+        {w.online && <div className="worker-cap"><progress max={w.capacity} value={occupied}/>占用 {occupied} / {w.capacity}</div>}
+        {jobs.length>0 && <p>{jobs.join(' · ')}</p>}
+        {tasks.map(t=><p key={t.task}>{names[t.task]??t.task} · {t.leased?'运行中':t.outcome==='retry'?'等待重试':'失败'} · 已尝试 {t.attempts} 次</p>)}
+        <footer><small>最近心跳 {new Date(w.heartbeat).toLocaleString()}</small>
+          <button disabled={busy||!w.build||!!error} onClick={()=>toggle(w)}>{w.paused?'恢复接单':'暂停接单'}</button></footer>
+      </article>;
+    })}
+    {data && <p>信笺写作已领取 {data.mailbox.leased} 张，其中 {data.mailbox.due} 张租约到期。独立收件箱由搬运任务管理。</p>}
+  </section>;
+}

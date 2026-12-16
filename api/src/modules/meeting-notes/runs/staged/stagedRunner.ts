@@ -14,6 +14,7 @@
 //
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
 
+import { stageCheckpoint } from './checkpoint.js';
 import { createHash } from 'node:crypto';
 import { checkMeetingQuality, persistQualityGate, gateSummaryLine, type QualityGateResult } from './qualityGate.js';
 import type { MeetingNotesDeps } from '../../types.js';
@@ -140,7 +141,9 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
 
   // ── Stage 1 骨架抽取 ─────────────────────────────────────
   await ctx.writeStep('dispatch', 0.1, `staged · Stage 1 骨架抽取（${stage0.segments.length} 段）`);
-  const stage1 = await runStage1(deps, { title: String(asset.title ?? ''), stage0 });
+  const checkpoint = stageCheckpoint(deps.db, asset.workspace_id || null, ctx.runId,
+    JSON.stringify([sourceHash, stagedProvider, stage0.speakers, stage0.people, stage0.entities]));
+  const stage1 = await runStage1(deps, { checkpoint, title: String(asset.title ?? ''), stage0 });
   if (stage1.stats.segments > 0 && stage1.stats.failedSegments === stage1.stats.segments) {
     await mergeStagedMetadata(deps, ctx.runId, { stage1: { ...stage1.stats, errors: stage1.errors.slice(0, 10) } });
     throw new Error(`staged: Stage 1 全部 ${stage1.stats.segments} 段失败：${stage1.errors[0] ?? ''}`);
@@ -322,6 +325,7 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
     await ctx.writeStep('axes', 0.1, `staged · Stage 3 解读层（${warmup ? `预热 1 路后并行 ${branches - 1} 路` : `${branches} 路并行`}）`);
     try {
       const s3 = await runStage3(deps, {
+        checkpoint,
         meetingId: ctx.meetingId,
         workspaceId: asset.workspace_id ? String(asset.workspace_id) : null,
         runId: ctx.runId,
