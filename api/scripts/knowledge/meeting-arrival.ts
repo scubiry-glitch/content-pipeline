@@ -20,6 +20,10 @@ export function arrivalCatalog(
   refs: Ref[],
   banned: (s: { name: string; kind: string }) => boolean,
   coverage?: { first: Set<string>; back: Set<string> },
+  proposals?: {
+    first: import('./meeting-stack.js').Proposal[];
+    back: import('./meeting-stack.js').Proposal[];
+  },
 ) {
   if (!ws) throw Error('missing workspace');
   const result = {
@@ -70,13 +74,15 @@ export function arrivalCatalog(
     const safe = novel.filter(
       (t) => !lookup(t).some((s) => s.status !== 'active' || deny.has(q.id + ':' + s.id)),
     );
+    const emit = (t: (typeof tags)[number]) =>
+      t.id ? { meeting: q.id, scope: t.id } : { meeting: q.id, kind: t.kind, name: t.name };
     if (known.length || safe.length) {
+      proposals?.first.push(...[...known, ...safe].map(emit));
       result.covered++;
       coverage?.first.add(q.id);
     }
-    if (
-      coverage &&
-      full.some(
+    if (coverage) {
+      const back = full.filter(
         (t) =>
           t.meetings.includes(q.id) &&
           !banned(t) &&
@@ -84,9 +90,10 @@ export function arrivalCatalog(
             ? !deny.has(q.id + ':' + t.id)
             : input.some((o) => family(o) !== family(q) && t.meetings.includes(o.id)) &&
               !lookup(t).some((s) => s.status !== 'active' || deny.has(q.id + ':' + s.id))),
-      )
-    )
-      coverage.back.add(q.id);
+      );
+      if (back.length) coverage.back.add(q.id);
+      proposals?.back.push(...back.map(emit));
+    }
     if (known.length) result.existing++;
     else if (safe.length) result.discoveryOnly++;
     const actual = refs.filter((t) => t.meetingId === q.id);

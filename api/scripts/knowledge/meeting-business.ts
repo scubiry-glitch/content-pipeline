@@ -43,6 +43,7 @@ export async function auditBusiness(
     | 'arrival'
     | 'contrast'
     | 'forecast'
+    | 'stack'
     | 'archive'
     | 'search'
     | 'intent'
@@ -192,10 +193,12 @@ export async function auditBusiness(
   const training = new Set(input.filter((m) => !held.has(family(m))).map((m) => m.id));
   const history = refs.filter((t) => training.has(t.meetingId) && !deny.has(t.meetingId + ':' + t.scopeId));
   const coverage = { first: new Set<string>(), back: new Set<string>() };
+  const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   if (
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
     methodsOnly === 'reach' ||
+    methodsOnly === 'stack' ||
     methodsOnly === 'archive' ||
     methodsOnly === 'search' ||
     methodsOnly === 'intent' ||
@@ -232,6 +235,7 @@ export async function auditBusiness(
       refs,
       banned,
       methodsOnly === 'arrival' ? undefined : coverage,
+      methodsOnly === 'stack' ? base : undefined,
     );
     if (methodsOnly === 'arrival') return { arrival };
   }
@@ -276,6 +280,14 @@ export async function auditBusiness(
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
   };
+  if (methodsOnly === 'stack') {
+    if (!validation || !modelRoot) throw Error('stack requires validation and a local encoder');
+    const { compareStack } = await import('./meeting-stack-input.js');
+    return compareStack(db, {
+      workspace: ws, docs, catalog: scopes, deny, refs, base,
+      edges: Array.from(facts.values()).flatMap((t) => t.edges),
+    }, (xs) => encodeLocal(modelRoot, xs));
+  }
   if (methodsOnly === 'archive' || methodsOnly === 'intent' || methodsOnly === 'search') {
     if (!validation) throw Error('decision replay requires validation');
     const { studyIntent } = await import('./meeting-intent.js');
