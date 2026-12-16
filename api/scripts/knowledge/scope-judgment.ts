@@ -199,7 +199,11 @@ export function summarizeJudgments(
   return counts;
 }
 
-export async function localEvidenceJudge(root: string, cases: unknown[], role: boolean | 'delivery' = false) {
+export async function localEvidenceJudge(
+  root: string,
+  cases: unknown[],
+  role: boolean | 'delivery' | 'speech' = false,
+) {
   if (!cases.length) return [];
   return new Promise<string[]>((resolve, reject) => {
     const proc = spawn(
@@ -208,7 +212,7 @@ export async function localEvidenceJudge(root: string, cases: unknown[], role: b
         '-I',
         join(process.cwd(), 'scripts/knowledge/local-judge.py'),
         root,
-        ...(role ? [role === 'delivery' ? '--delivery' : '--role'] : []),
+        ...(role ? [role === true ? '--role' : '--' + role] : []),
       ],
       {
         stdio: ['pipe', 'pipe', 'ignore'],

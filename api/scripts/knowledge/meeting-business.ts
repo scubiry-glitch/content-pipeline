@@ -1,3 +1,5 @@
+import { spokenParties } from '../../src/modules/meeting-notes/scope/spokenParties.js';
+import { localEvidenceJudge } from './scope-judgment.js';
 import { indexExecution } from '../../src/modules/meeting-notes/scope/projectRetrieval.js';
 import { evaluateWork } from './meeting-work.js';
 import { referenceAudit, deliveryAudit, deliveryChoices } from './meeting-references.js';
@@ -30,6 +32,7 @@ export async function auditBusiness(
   discoveryMode = false,
   roleRoot?: string,
   deliveryRoot?: string,
+  speechRoot?: string,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
@@ -100,7 +103,9 @@ export async function auditBusiness(
       .map((m) => [hash(m.text), m.id]),
   );
   const batches: string[][] = [];
-  discoveryMode ||= !!roleRoot || !!deliveryRoot;
+  if (speechRoot && (localJudge || roleRoot || deliveryRoot))
+    throw Error('select one local evidence experiment');
+  discoveryMode ||= !!roleRoot || !!deliveryRoot || !!speechRoot;
   continuityMode ||= discoveryMode;
   subjectMode ||= continuityMode;
   const families = discoveryMode ? await familiesForReplay(db, ws, meetings) : undefined;
@@ -299,6 +304,13 @@ export async function auditBusiness(
     const growth = discoveryMode
       ? await replayDiscovery(db, ws, evaluation.rosterDocs, scopes, roleRoot, deliveryRoot, deny)
       : undefined;
+    const visibleDocs = evaluation.rosterDocs.map((m) => ({ ...m, workspace: ws }));
+    const speech =
+      speechRoot && growth
+        ? await spokenParties(ws, visibleDocs, scopes, deny, growth.work.protectedNames, (cases) =>
+            localEvidenceJudge(speechRoot, cases, 'speech'),
+          )
+        : undefined;
     const work =
       tasks && growth
         ? evaluateWork(
@@ -313,11 +325,8 @@ export async function auditBusiness(
             growth,
             evaluation.rosterDocs,
             [...facts.values()].flatMap((f) => f.edges),
-            await indexExecution(
-              ws,
-              evaluation.rosterDocs.map((m) => ({ ...m, workspace: ws })),
-              (texts) => encodeLocal(modelRoot!, texts),
-            ),
+            await indexExecution(ws, visibleDocs, (texts) => encodeLocal(modelRoot!, texts)),
+            speech,
           )
         : undefined;
     const deliveries = (group: string[]) => {

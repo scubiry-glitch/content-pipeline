@@ -1,3 +1,5 @@
+import type { spokenParties } from '../../src/modules/meeting-notes/scope/spokenParties.js';
+import { speechReport } from './meeting-speech.js';
 import { sourceMandates } from '../../src/modules/meeting-notes/scope/sourceMandates.js';
 import { anchoredParties } from '../../src/modules/meeting-notes/scope/anchoredParties.js';
 import type { SubjectClaim } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
@@ -200,6 +202,7 @@ export function evaluateWork(
   docs: BusinessMeeting[],
   edges: ProjectEdge[],
   index: Awaited<ReturnType<typeof indexExecution>>,
+  speech?: Awaited<ReturnType<typeof spokenParties>>,
 ) {
   const { rows, reserved, protectedNames } = input;
   const known = new Set(refs.filter((t) => !deny.has(t.meetingId + ':' + t.scopeId)).map((t) => t.meetingId));
@@ -239,6 +242,20 @@ export function evaluateWork(
     );
     const withMandates = (sample: string[]) =>
       report(sample, first, mandates, pass.ranks, [...extra, ...newGroups]);
+    const spoken = speech
+      ? speechReport(
+          docs,
+          catalog,
+          deny,
+          mandates,
+          [...extra, ...newGroups],
+          pass.ranks,
+          first,
+          report,
+          speech.links,
+          known,
+        )
+      : undefined;
     const legacy = docs.filter((m) => !m.nodes.some((n) => n.originalAction)).map((m) => m.id);
     const noAction = docs
       .filter((m) => !m.nodes.some((n) => n.kind === 'mn.decision' || n.kind === 'mn.commitment'))
@@ -281,6 +298,7 @@ export function evaluateWork(
     };
     return {
       stats: {
+        ...(spoken ? { speech: spoken.stats } : {}),
         mandates: {
           candidates: proposals.length,
           viaQuestions: proposals.filter((l) => l.prior).length,
@@ -319,6 +337,7 @@ export function evaluateWork(
         project: compare('project'),
         client: compare('client'),
       },
+      spoken,
       mandates: withMandates,
       anchored: withParties,
       retrieved: (ids: string[]) => report(ids, first, combined, pass.ranks, extra),
@@ -333,6 +352,7 @@ export function evaluateWork(
   return {
     stats: {
       ...all,
+      ...(speech ? { speech: speech.stats } : {}),
       relations: relationAudit(docs, edges, refs, deny, ws),
       reach: relationReach(ws, docs, catalog, edges, refs, deny),
       first: arrival.stats,
@@ -350,6 +370,14 @@ export function evaluateWork(
       },
     },
     reports: (ids: string[]) => ({
+      ...(arrival.spoken && back.spoken
+        ? {
+            speechFirst: arrival.spoken.score(ids, false),
+            speechBack: back.spoken.score(ids, false),
+            strictSpeechFirst: arrival.spoken.score(ids, true),
+            strictSpeechBack: back.spoken.score(ids, true),
+          }
+        : {}),
       mandatesFirst: arrival.mandates(ids),
       mandatesBack: back.mandates(ids),
       anchoredFirst: arrival.anchored(ids),
