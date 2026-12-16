@@ -126,6 +126,24 @@ function witnesses(d: Doc, tasks: string[], termsByProject: string[][]) {
   );
 }
 
+// A work example only teaches a name with one unambiguous project in the
+// catalogue available to this query. Never resolve by the current aliases.
+export function projectWitnesses(catalog: BusinessScope[], protectedNames: string[]) {
+  const blocked = new Set(protectedNames.map(clean));
+  const labels = catalog.map((p) => terms(p.name));
+  return (d: Doc, tasks: string[]) => {
+    const mentions = witnesses(d, tasks, labels);
+    return (indices: number[]) => {
+      const candidates = indices.filter((i) =>
+        mentions[i].some(
+          (word) => !blocked.has(word) && !indices.some((j) => j !== i && labels[j].includes(word)),
+        ),
+      );
+      return candidates.length === 1 ? catalog[candidates[0]].id : undefined;
+    };
+  };
+}
+
 // Measure how unusually well each project explains this meeting relative to
 // other projects AND the project's usual similarity to independent meetings.
 // Membership, review decisions, aliases and the target family never train the background.
@@ -153,13 +171,12 @@ export async function projectAffinity(
       short: put(clean(s.name)),
       full: put(clean([s.name, s.description].filter(Boolean).join('。'))),
     }));
-  const blocked = new Set(protectedNames.map(clean));
-  const labels = projects.map((p) => terms(p.name));
+  const witness = projectWitnesses(projects, protectedNames);
   const input = visible.map((d) => {
     const tasks = work(d, anchors);
     return {
       d,
-      mentions: witnesses(d, tasks, labels),
+      identify: witness(d, tasks),
       family: families.get(d.id),
       passages: segments(d.text).map(put),
       focus: put(clean(d.goals.join('。')).slice(0, 200)),
@@ -246,14 +263,7 @@ export async function projectAffinity(
       // Pick exemplars separately from the meeting's project ranking.
       // Only the strongest independent family can cast the first vote.
       if (q.actions >= 2 && q.focus >= 0) {
-        const identify = (p: typeof q) => {
-          const candidates = indices.filter((i) =>
-            p.mentions[i].some(
-              (word) => !blocked.has(word) && !indices.some((j) => j !== i && labels[j].includes(word)),
-            ),
-          );
-          return candidates.length === 1 ? projects[candidates[0]].id : undefined;
-        };
+        const identify = (p: typeof q) => p.identify(indices);
         const sources = prior
           .flatMap((p) => {
             if (p.focus < 0 || p.actions < 2) return [];

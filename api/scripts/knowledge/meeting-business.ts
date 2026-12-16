@@ -42,6 +42,7 @@ export async function auditBusiness(
     | 'neighbors'
     | 'arrival'
     | 'contrast'
+    | 'responsibility'
     | 'affinity'
     | 'reach'
     | 'dialogue'
@@ -187,6 +188,7 @@ export async function auditBusiness(
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
     methodsOnly === 'reach' ||
+    methodsOnly === 'responsibility' ||
     methodsOnly === 'affinity'
   ) {
     const { arrivalCatalog } = await import('./meeting-arrival.js');
@@ -259,6 +261,38 @@ export async function auditBusiness(
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
   };
+  if (methodsOnly === 'responsibility') {
+    if (!modelRoot) throw Error('responsibility requires offline encoder');
+    const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    const { rosterForBusiness } = await import('../../src/modules/meeting-notes/scope/rosterForBusiness.js');
+    const { matchResponsibilities } = await import(
+      '../../src/modules/meeting-notes/scope/responsibilityMatch.js'
+    );
+    const { protectedNames } = await dialogueSubjects();
+    const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
+    const frozen = await matchResponsibilities(
+      ws,
+      visible,
+      scopes.map((s) => ({ ...s, workspace: ws })),
+      await readActionAnchors(db, ws, ids),
+      deny,
+      (xs) => encodeLocal(modelRoot, xs),
+      protectedNames,
+    );
+    const { responsibilityReport } = await import('./meeting-responsibility.js');
+    const { readBoundaryReviews } = await import('./meeting-boundaries.js');
+    return responsibilityReport(
+      ws,
+      visible,
+      scopes,
+      deny,
+      coverage,
+      frozen,
+      refs,
+      holdout,
+      await readBoundaryReviews(db, ws, ids),
+    );
+  }
   if (methodsOnly === 'affinity') {
     if (!modelRoot) throw Error('affinity requires offline encoder');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
