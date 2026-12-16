@@ -94,6 +94,30 @@ describe('runStagedMode · Stage 0', () => {
     expect(steps.some((s) => /Stage 4/.test(s))).toBe(true);
   });
 
+  it('归属证据只写入对应运行，保留行动位置且不复制交付原文', async () => {
+    const text = '红帆厂承诺周三提交第五批原型机';
+    const query = vi.fn(async (sql: string, _params: any[] = []) => {
+      if (sql.includes("'stageMandates'")) return { rows: [{ id: 'run-p' }] };
+      if (/FROM assets/i.test(sql) && /content/i.test(sql) && !/content_entities/.test(sql))
+        return { rows: [{ id: M, title: '例会', content: text, metadata: {}, workspace_id: 'ws-1' }] };
+      return { rows: [] };
+    });
+    vi.spyOn(PersonRoster, 'build').mockRejectedValue(new Error('no roster'));
+    const deps = baseDeps(query);
+    deps.llm.completeWithSystem = vi.fn().mockResolvedValueOnce(JSON.stringify({
+      commitments: [{ localId: 'C1', text, anchorTurns: [1], quote: text,
+        mandate: { deliverable: '第五批原型机', provider: '红帆厂', quote: text, turn: 1 } }],
+    })).mockResolvedValue('{}');
+    const result = await stagedRunner.runStagedMode(deps, { runId: 'run-p', meetingId: M, writeStep: async () => {} });
+    const calls = query.mock.calls.filter(([sql]) => sql.includes("'stageMandates'"));
+    expect(calls).toHaveLength(1);
+    const params = calls[0][1];
+    expect(params.slice(0, 3)).toEqual(['ws-1', M, 'run-p']);
+    expect(JSON.parse(params[3]).items).toHaveLength(1);
+    expect(params[3]).not.toContain('红帆厂');
+    expect(params[3]).not.toContain(result.persisted.ids.C01.id);
+  });
+
   it('Stage 4 在落库前执行：没有有效证据的节点不落库', async () => {
     const sqls: Array<{ sql: string; params: any[] }> = [];
     const query = vi.fn(async (sql: string, params: any[] = []) => {

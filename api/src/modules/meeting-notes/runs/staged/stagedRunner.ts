@@ -21,6 +21,7 @@ import type { Stage0Result } from './stage0.js';
 import { ENTITY_REGISTRY_TYPES, prepareStagedInput } from './stagedInput.js';
 import { WorkspaceLock } from '../workspaceLock.js';
 import { replayAfterBackfill, type ReplaySummary } from './stage2Replay.js';
+import { snapshotMandates, storeMandates } from './stageMandates.js';
 import { runStage1, type Stage1Result } from './stage1.js';
 import { resolveIdentities, persistStagedSkeleton, type PersistResult } from './stage15.js';
 import { runStage4, type Stage4Result, type QualityReport } from './stage4.js';
@@ -217,8 +218,20 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
     resolved,
     roster,
   });
+  let mandateCount: number | null = null;
+  if (asset.workspace_id && ctx.runId) {
+    const identity = { workspace: String(asset.workspace_id), meeting: ctx.meetingId };
+    try {
+      const snapshot = snapshotMandates(identity, stage0, stage1.mandates, stage4.skeleton, persisted.ids);
+      if (await storeMandates(deps.db, identity, ctx.runId, snapshot)) mandateCount = snapshot.items.length;
+    } catch {
+      // A missing snapshot is measured separately from a completed extraction with no evidence.
+      mandateCount = null;
+    }
+  }
   await mergeStagedMetadata(deps, ctx.runId, {
     stage1: {
+      mandateCount,
       promptVersion: stage1.promptVersion,
       ...stage1.stats,
       issues: stage1.issues.slice(0, 20),
