@@ -16,6 +16,7 @@ type RecordRow = {
   at: string;
   outcome: string;
   candidates: number;
+  logic?: unknown;
 };
 type Trial = Omit<EvolutionInput, 'docs'> &
   Pick<Parameters<typeof freezeStack>[0], 'catalog' | 'deny' | 'refs'> & {
@@ -40,6 +41,8 @@ export async function readAlignmentRuns(db: SuggestDb, ws: string, ids: string[]
  AND a.confidentiality IN ('public','internal') AND a.metadata->>'archived' IS DISTINCT FROM 'true'
  AND r.finished_at>=a.created_at)
  SELECT workspace,meeting,at,first,last,coalesce((s->>'candidates')::int,0) AS candidates,
+ CASE WHEN s->>'promptVersion'='stage2@v2' AND NOT (s?'error') AND s->'errors'='[]'::jsonb
+ AND s->>'skipped' IS NULL AND jsonb_typeof(s->'logic')='array' THEN s->'logic' END AS logic,
  CASE WHEN s IS NULL OR jsonb_typeof(s)<>'object' THEN 'missingStage'
  WHEN s?'error' OR s->'errors'->>0 IS NOT NULL THEN 'failed'
  WHEN s->>'skipped' IS NOT NULL THEN 'skipped'

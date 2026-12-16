@@ -56,6 +56,7 @@ const stored = z
     cue: position,
   })
   .strict();
+export const logicSnapshotSchema = z.array(stored).max(12);
 export type LogicSnapshot = z.infer<typeof stored>;
 const digest = (parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const locate = (s: string, value: string): [number, number] | undefined => {
@@ -159,7 +160,7 @@ export function captureLogic(ctx: LogicContext, raw: unknown): LogicSnapshot[] {
 
 // Resolve against authorized, still-visible endpoints. Local labels may be reassigned during a replay.
 export function restoreLogic(ctx: LogicContext, raw: unknown) {
-  const snapshot = z.array(stored).max(12).safeParse(raw);
+  const snapshot = logicSnapshotSchema.safeParse(raw);
   if (!snapshot.success) return [];
   const restored = snapshot.data.flatMap((row) => {
     const body = ctx.turns[row.turn - 1];

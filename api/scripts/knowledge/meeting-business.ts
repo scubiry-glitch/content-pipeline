@@ -441,10 +441,11 @@ export async function auditBusiness(
     const { readAttendance } = await import('./meeting-role-evidence.js');
     const bindings = await readAttendance(db, ws, ids);
     const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
+    const { readAlignmentRuns } = await import('./meeting-parallel-actions.js');
     return logicStudy({
       workspace: ws, nodes, edges, runs: new Map(),
       docs: docs.map(d => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
-    }, tensions, { bindings, refs, deny });
+    }, tensions, { bindings, refs, deny }, await readAlignmentRuns(db, ws, ids));
   }
   if (methodsOnly === 'evolution' || methodsOnly === 'parallel-actions') {
     if (!validation) throw Error('evolution requires validation');

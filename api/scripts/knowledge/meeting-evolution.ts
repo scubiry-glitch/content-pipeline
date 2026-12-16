@@ -23,9 +23,13 @@ export async function readEvolution(db: SuggestDb, ws: string, ids: string[], lo
     const spec = KIND_SPECS[kind];
     // The latest re-raise may be the target itself. Preserve the question's original owner.
     const owner = kind === 'question' ? 'n.first_raised_meeting_id' : spec.meetingId;
+    const details = logic && kind !== 'judgment' && kind !== 'counterfactual'
+      ? `CASE WHEN n.source='staged' THEN ${spec.text} END AS text,
+         n.anchor_turns AS turns, (${spec.open}) AS live,`
+      : '';
     const { rows } = await db.query(
       `SELECT n.workspace_id::text AS workspace, a.id AS meeting,
- '${spec.nodeType}:'||n.id::text AS key,
+ '${spec.nodeType}:'||n.id::text AS key, ${details}
  to_char(greatest(n.created_at,n.updated_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
  FROM ${spec.table} n JOIN assets a ON a.workspace_id=$1 AND a.id=(${owner})::text
  WHERE n.workspace_id=$1 AND a.id=ANY($2::text[]) AND n.node_status='active' AND n.retracted_at IS NULL

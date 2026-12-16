@@ -1,3 +1,4 @@
+import { replayLogic, type LogicInput } from '../../src/modules/meeting-notes/scope/logicReplay.js';
 import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';
 import {
   evolutionFamilies,
@@ -57,7 +58,7 @@ type Comparison = {
 };
 
 // Historical associations are a diagnostic only. Nothing here can create or rank a graph edge.
-function comparePaths(workspace: string, logic: ReturnType<typeof storyLogic>, data: Comparison) {
+function compareMeetings(workspace: string, data: Comparison) {
   const persons = new Map<string, Set<string>>();
   for (const b of data.bindings) {
     if (b.workspace !== workspace || b.status !== 'confirmed' || !b.personId) continue;
@@ -67,7 +68,7 @@ function comparePaths(workspace: string, logic: ReturnType<typeof storyLogic>, d
   const projects = (id: string) => [
     ...new Set(data.refs.filter((r) => r.meetingId === id && r.kind === 'project').map((r) => r.scopeId)),
   ];
-  function compare(paths: EvolutionPath[]) {
+  return function compare(paths: Pick<EvolutionPath, 'prior' | 'meeting'>[]) {
     const counts = () => ({ total: 0, hit: 0, conflict: 0, unknown: 0, multiple: 0, excluded: 0 });
     const result = { shared: counts(), distinct: counts(), unidentified: counts() };
     const pairs = new Map(paths.map((p) => [JSON.stringify([p.prior, p.meeting]), p]));
@@ -94,7 +95,13 @@ function comparePaths(workspace: string, logic: ReturnType<typeof storyLogic>, d
       else row.conflict++;
     }
     return result;
-  }
+  };
+}
+function comparePaths(
+  compare: ReturnType<typeof compareMeetings>,
+  logic: ReturnType<typeof storyLogic>,
+  anchoredDissent: EvolutionPath[],
+) {
   const junction = (groups: typeof logic.forks) =>
     compare(logic.basis.filter((p) => groups.some((g) => g.edges.includes(p.ids[0]))));
   return {
@@ -102,6 +109,7 @@ function comparePaths(workspace: string, logic: ReturnType<typeof storyLogic>, d
     forks: junction(logic.forks),
     joins: junction(logic.joins),
     afterDissent: compare(logic.afterDissent),
+    anchoredDissent: compare(anchoredDissent),
     dependency: compare(logic.dependency),
     assumptions: compare(logic.assumptions),
     execution: compare(logic.execution),
@@ -109,24 +117,48 @@ function comparePaths(workspace: string, logic: ReturnType<typeof storyLogic>, d
   };
 }
 
-export function logicStudy(input: EvolutionInput, tensions: Tension[], evidence?: Comparison) {
+export function logicStudy(
+  input: Omit<EvolutionInput, 'nodes'> & Pick<LogicInput, 'nodes'>,
+  tensions: Tension[],
+  evidence?: Comparison,
+  records?: LogicInput['records'],
+) {
   const logic = storyLogic(input);
   const docs = new Map(input.docs.filter((d) => d.workspace === input.workspace).map((d) => [d.id, d]));
   const verified = new Map(
     tensions.filter((t) => t.workspace === input.workspace && docs.has(t.meeting)).map((t) => [t.key, t]),
   );
   const bodies = new Map<string, string[]>();
-  const both = logic.afterDissent.filter((p) => {
-    const row = verified.get(p.end);
-    if (!row || row.meeting !== p.prior) return false;
-    if (!bodies.has(row.meeting))
+  function speech(id: string) {
+    if (!bodies.has(id))
       bodies.set(
-        row.meeting,
-        buildStage0({ content: docs.get(row.meeting)!.text }).turns.map((t) =>
+        id,
+        buildStage0({ content: docs.get(id)!.text }).turns.map((t) =>
           t.text.replace(/<!--[\s\S]*?-->/g, ' '),
         ),
       );
-    return bilateral(row, bodies.get(row.meeting)!);
+    return bodies.get(id)!;
+  }
+  // The newer link and earlier dispute each need speech from their own decision's turns.
+  const nodes = new Map(input.nodes.filter((n) => n.workspace === input.workspace).map((n) => [n.key, n]));
+  const edges = new Map(input.edges.filter((e) => e.workspace === input.workspace).map((e) => [e.id, e]));
+  const anchored = logic.afterDissent.filter((p) =>
+    p.ids.every((id) => {
+      const edge = edges.get(id);
+      if (!edge || !docs.has(edge.meeting)) return false;
+      const src = nodes.get(edge.from);
+      if (!src?.turns || src.meeting !== edge.meeting) return false;
+      const body = speech(edge.meeting);
+      const shared = [...new Set(edge.turns)].filter((t) => src.turns!.includes(t)).sort((a, b) => a - b);
+      return quoteMatches(
+        edge.quote,
+        shared.map((t) => body[t - 1] ?? ''),
+      );
+    }),
+  );
+  const both = logic.afterDissent.filter((p) => {
+    const row = verified.get(p.end);
+    return row && row.meeting === p.prior && bilateral(row, speech(row.meeting));
   });
   const count = (paths: EvolutionPath[]) => new Set(paths.map((p) => p.meeting)).size;
   function group(paths: EvolutionPath[]) {
@@ -135,15 +167,17 @@ export function logicStudy(input: EvolutionInput, tensions: Tension[], evidence?
       kinds[rel] = count(paths.filter((p) => p.relations[0] === rel));
     return { paths: paths.length, meetings: count(paths), kinds };
   }
+  const compare = evidence ? compareMeetings(input.workspace, evidence) : undefined;
   return {
     total: docs.size,
+    explicit: records ? replayLogic({ ...input, records }, compare) : undefined,
     structures: evidence ? compareStructures(input, logic, evidence) : undefined,
-    comparison: evidence ? comparePaths(input.workspace, logic, evidence) : undefined,
+    comparison: compare ? comparePaths(compare, logic, anchored) : undefined,
     basis: group(logic.basis),
     replacements: group(logic.replacements),
     forks: logic.forks.length,
     joins: logic.joins.length,
-    afterDissent: { ...group(logic.afterDissent), bilateral: count(both) },
+    afterDissent: { ...group(logic.afterDissent), anchored: count(anchored), bilateral: count(both) },
     dependency: group(logic.dependency),
     execution: group(logic.execution),
     assumptions: group(logic.assumptions),
