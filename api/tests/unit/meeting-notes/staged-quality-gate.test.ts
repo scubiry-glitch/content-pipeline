@@ -178,3 +178,20 @@ describe('staged 展示标题',()=>{
     expect(db.query.mock.calls[0][0]).toContain('title IS NOT DISTINCT FROM $3');
   });
 });
+
+it('区分混合来源的议题降级与聚合失败', async () => {
+  const f = fixture();
+  const original = f.db.query.getMockImplementation()!;
+  f.db.query.mockImplementation(async sql => sql.includes('FROM v_question_ledger')
+    ? {rows:['staged','manual_import'].map((source,i)=>({id:'q'+i,meeting_id:mid,text:'测试日期'+i,
+        status:'open',anchor_turns:[2],source,display_state:i?'degraded':'ok'}))}
+    : original(sql));
+  const {checks} = await checkMeetingQuality(f.db,f.input);
+  expect(checks.topics.reasons).toContain('topic_mixed_sources_degraded');
+  expect(checks.topics.state).toBe('needs_review');
+});
+
+it('带日期的 Untitled 仍需标题质检，保留有具体主题的标题', () => {
+  expect(topicTitleIssue('2026-05-08 Untitled')).toBe('title_meeting_template');
+  expect(topicTitleIssue('2026-05-08 Untitled 项目预算评审')).toBeNull();
+});

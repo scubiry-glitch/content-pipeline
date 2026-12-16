@@ -24,7 +24,7 @@ import { LLMProvider } from './base';
 import { GenerationParams, GenerationResult } from '../types/index.js';
 import { normalizeAnthropicUsage } from './claude.js';
 import { claudeCli429RetrySettings } from '../config/claudeCliRetry.js';
-import { piCliBin, piCliChildEnv, piCliFallbackModel, piCliProvider, piCliThinking, piCliTimeoutMs } from '../config/piCli.js';
+import { piCliConcurrency, piCliBin, piCliChildEnv, piCliFallbackModel, piCliProvider, piCliThinking, piCliTimeoutMs } from '../config/piCli.js';
 import { stderrTail, type ClaudeCliExecResult } from './claudeCliLlm.js';
 import {
   ARCHIVE_PRIMARY_MODEL,
@@ -67,7 +67,27 @@ const defaultExec: PiCliExec = (bin, args, stdin, env, timeoutMs) =>
     child.stdin.end(stdin);
   });
 
+let active = 0;
+const waiting: Array<() => void> = [];
+
+async function withPiSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (active >= piCliConcurrency()) await new Promise<void>(resolve => waiting.push(resolve));
+  else active++;
+  try {
+    return await run();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else active--;
+  }
+}
+
+const quotaCode = /"code"\s*:\s*"?1302\b/;
+
 interface PiEvents {
+  quota: boolean;
+  failed: boolean;
+  gateway: '429' | '529' | null;
   text: string | null;
   usage: Record<string, number> | null;
   model: string | null;
@@ -90,7 +110,11 @@ export function parsePiEvents(stdout: string): PiEvents | null {
     const text = typeof c === 'string' ? c
       : Array.isArray(c) ? c.filter((b: any) => b && b.type === 'text').map((b: any) => String(b.text ?? '')).join('')
       : '';
+    const failed = j.message.stopReason === 'error';
     found = {
+      failed,
+      quota: failed && quotaCode.test(String(j.message.errorMessage ?? "")),
+      gateway: failed ? detectGatewayStatus(String(j.message.errorMessage ?? '')) : null,
       text: text || null,
       usage: j.message.usage && typeof j.message.usage === 'object' ? j.message.usage : null,
       model: typeof j.message.model === 'string' && j.message.model.trim() ? j.message.model.trim() : null,
@@ -174,14 +198,28 @@ export class PiCliLLMProvider extends LLMProvider {
     if (code !== 0 && code !== null) {
       if (stderr) parts.push(stderr);
       const tail = String(stdout ?? '').split('\n').filter((l) => l.trim()).slice(-1)[0];
-      if (tail) parts.push(tail.slice(0, 400));
+      // 事件中可能含有用户原文，不能扫描整行寻找状态码。
+      if (tail) {
+        try {
+          const payload = JSON.parse(tail);
+          if (!payload?.type && String(payload?.error?.code) === '1302') parts.push('account_quota');
+          if (!payload?.type && payload?.error && [429, 529].includes(payload.status)) {
+            parts.push('gw_status=' + payload.status);
+          }
+        } catch {
+          if (/^\s*(429|529)(?:\s|$)/.test(tail)) parts.push(tail.slice(0, 400));
+        }
+      }
     }
+    if (j?.quota) parts.push('account_quota');
+    if (j?.gateway) parts.push('gw_status=' + j.gateway);
+    if (code === 0 && (j?.failed || !j?.text?.trim()) && stderr) parts.push(stderr);
     if (j?.aborted) parts.push('Request aborted');
     return parts.join('\n');
   }
 
   private async attemptOnce(model: string, prompt: string, params: GenerationParams | undefined) {
-    const { res, j } = await this.callOnce(model, prompt, params);
+    const { res, j } = await withPiSlot(() => this.callOnce(model, prompt, params));
     const surf = this.errorSurface(res.code, res.stderr, res.stdout, j);
     const gw = detectGatewayStatus(surf);
     const gateway = gw ? ` (HTTP ${gw})` : '';
@@ -193,8 +231,11 @@ export class PiCliLLMProvider extends LLMProvider {
       return { ok: false as const, model, j, surf,
         error: new Error(`pi CLI 调用被中止 (aborted)${gateway}`) };
     }
+    if (j?.failed) {
+      return { ok: false as const, model, j, surf, error: new Error('pi CLI 返回错误' + gateway) };
+    }
     if (!j) {
-      return { ok: false as const, model, j, surf: res.stderr || '',
+      return { ok: false as const, model, j, surf,
         error: new Error('pi CLI 缺少 assistant 正文或输出不是合法 JSON') };
     }
     if (!j.text?.trim()) {
@@ -212,10 +253,14 @@ export class PiCliLLMProvider extends LLMProvider {
     for (;;) {
       if (out.ok || retried >= retries) return out;
       const gw = detectGatewayStatus(out.surf);
-      if (!gw) return out;
+      // 空输出可能是传输中断，仅允许一次同模型重试，不能据此切换批次。
+      const quota = quotaCode.test(out.surf) || out.surf.includes('account_quota');
+      const silent = !out.surf.trim() && !out.j?.failed && !out.j?.text?.trim();
+      if (!gw && (retried || !(quota || silent))) return out;
       retried++;
       const delayMs = Math.min(capMs, backoffMs * 3 ** (retried - 1));
-      this.log(`[pi-cli] ${model} 网关 ${gw}，退避 ${delayMs}ms 后重试 ${retried}/${retries}`);
+      const reason = gw ? '网关 ' + gw : quota ? '账户限制' : '无有效输出';
+      this.log(`[pi-cli] ${model} ${reason}，退避 ${delayMs}ms 后重试 ${retried}/${gw ? retries : 1}`);
       await this.sleep(delayMs);
       out = await this.attemptOnce(model, prompt, params);
     }

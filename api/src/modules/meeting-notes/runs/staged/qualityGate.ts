@@ -102,7 +102,11 @@ async function topicCheck(db: DatabaseAdapter, input: QualityGateInput): Promise
   const readable = view.topics.filter(t => str(t.title) && !/^议题\s*#\d+$/.test(t.title) && (t.hasTension || t.anchors.length || t.decisions.length || t.openQuestions.length || t.risks.length ||
     t.backgroundFacts.length || t.stances.some(s => s.positions.length || s.claims.length || s.concerns.length || s.rejectedAlternatives?.length || s.openQuestions.length || s.progress.length)));
   const reasons = !view.topics.length ? ['empty_topics'] : readable.length < view.topics.length ? ['topic_without_nodes'] : [];
-  if (view.meta.display_state === 'degraded') reasons.push('topic_view_degraded');
+  if (view.meta.display_state === 'degraded') {
+    reasons.push('topic_view_degraded');
+    if (view.meta.source === 'mixed') reasons.push('topic_mixed_sources_degraded');
+    if (view.meta.quote_hit_rate != null && view.meta.quote_hit_rate < 0.7) reasons.push('topic_low_quote_hit_rate');
+  }
   return check(reasons.length ? 'needs_review' : 'passed', reasons, { topics: view.topics.length, withNodes: readable.length });
 }
 function sourcePerson(ref: string, roster: Roster, input: QualityGateInput, names: Record<string, string>) {

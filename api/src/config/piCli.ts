@@ -35,3 +35,9 @@ export function piCliTimeoutMs(): number {
 export function piCliChildEnv(): NodeJS.ProcessEnv {
   return { ...process.env };
 }
+
+/** 每个 worker 进程的 pi 子进程上限，独立于会议并发。 */
+export function piCliConcurrency(): number {
+  const n = Number(process.env.MN_STAGED_PI_CONCURRENCY);
+  return Number.isSafeInteger(n) && n > 0 ? n : 2;
+}

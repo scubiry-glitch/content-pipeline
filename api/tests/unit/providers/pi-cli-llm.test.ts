@@ -128,6 +128,7 @@ describe('PiCliLLMProvider', () => {
   });
 
   it('无 assistant 正文 / 空正文 / aborted → 抛错', async () => {
+    vi.stubEnv("MN_CLI_429_BACKOFF_MS", "1");
     const none = new PiCliLLMProvider({ exec: fakeExec(piEvents(null)) });
     await expect(none.generate('x')).rejects.toThrow('缺少 assistant 正文');
     const empty = new PiCliLLMProvider({ exec: fakeExec(piEvents({ text: ' ' })) });
@@ -234,4 +235,43 @@ describe('PiCliLLMProvider', () => {
     expect(await p.checkHealth()).toBe(true);
     expect(p.getAvailableModels().length).toBeGreaterThan(0);
   });
+});
+
+describe('pi 通道保护', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it.each([{code:1}, {stdout:piEvents({text:''})}, {stdout:JSON.stringify({type:'message_end',message:{role:'assistant',stopReason:'error',errorMessage:'HTTP 429',content:'partial'}})}])('静默失败或结构化网关错误先重试',async first=>{
+    vi.stubEnv('MN_CLI_429_BACKOFF_MS','1');
+    const exec=seqExec([first,{stdout:piEvents(OK)}]);
+    expect((await new PiCliLLMProvider({exec}).generate('x')).content).toBe(OK.text);
+    expect(exec).toHaveBeenCalledTimes(2);
+  });
+  it('多个实例共享并发上限',async()=>{
+    vi.stubEnv('MN_STAGED_PI_CONCURRENCY','2');
+    let peak=0,active=0;
+    const exec=async()=>{peak=Math.max(peak,++active);await Promise.resolve();active--;return piEvents(OK)};
+    await Promise.all(Array.from({length:6},()=>new PiCliLLMProvider({exec}).generate('x')));
+    expect(peak).toBe(2);
+  });
+});
+
+it('静默退出时事件流中的用户内容不计入网关状态，仅重试一次',async()=>{
+  const done=isolateBatch();
+  try {
+    const exec=seqExec([{code:1,stdout:JSON.stringify({type:'message_end',message:{role:'user',content:'HTTP 429'}})}]);
+    const p=new PiCliLLMProvider({exec});
+    await expect(withRunArchive({runId:'silent',archiveBatchId:'unit-batch'},()=>p.generate('x'))).rejects.toThrow('exit 1');
+    expect(exec).toHaveBeenCalledTimes(2);
+    expect(takeBellaUsage('silent')?.fallback429??0).toBe(0);
+  } finally { done(); }
+});
+
+it('账户错误 1302 只退避一次，不作为 HTTP 429 切换依据', async () => {
+  const done = isolateBatch();
+  try {
+    const exec = seqExec([{ code: 1, stderr: '{"error":{"code":"1302"}}' }]);
+    const p = new PiCliLLMProvider({ exec });
+    await expect(withRunArchive({ runId: 'quota', archiveBatchId: 'unit-batch' }, () => p.generate('x'))).rejects.toThrow();
+    expect(exec).toHaveBeenCalledTimes(2);
+    expect(takeBellaUsage('quota')?.fallback429 ?? 0).toBe(0);
+  } finally { done(); }
 });
