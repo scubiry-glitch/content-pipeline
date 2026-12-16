@@ -1,3 +1,4 @@
+import { phraseMatch } from './continuation.js';
 import { createHash } from 'node:crypto';
 import type { MemberSourceKind, TopicLineageInput } from './engine.js';
 import type { SignalType } from './signals.js';
@@ -22,6 +23,8 @@ export type RoutingCandidate = CandidateBase &
   );
 
 export interface ConfirmedRoute {
+  continuous?: boolean;
+  aliases?: string[];
   id: string;
   subjectId: string;
   topicId: string;
@@ -56,7 +59,8 @@ const sorted = (values: string[] = []) => [...new Set(values)].sort(cmp);
 
 function routeRecord(route: ConfirmedRoute) {
   return [route.id, route.subjectId, route.topicId, route.label, route.priority, sorted(route.subjectsAny),
-    sorted(route.matchAny), sorted(route.excludeAny), !!route.backbone, sorted(route.backboneMatchAny), route.signal];
+    sorted(route.matchAny), sorted(route.excludeAny), !!route.backbone, sorted(route.backboneMatchAny), route.signal,
+    ...(route.continuous ? ['continuous-v1', sorted(route.aliases)] : [])];
 }
 
 function nodeRecord(node: RoutingCandidate) {
@@ -113,7 +117,8 @@ export function planSubjectRoutes(
     if (!test) {
       const include = patternTest(rule.backbone ? rule.backboneMatchAny : rule.matchAny);
       const exclude = patternTest(rule.excludeAny);
-      test = value => !exclude(value) && include(value);
+      test = value => !exclude(value) && (include(value) ||
+        (!!rule.continuous && !rule.backbone && phraseMatch(value,[rule.label,...(rule.aliases ?? [])])));
       checks.set(rule, test);
     }
     return test(text);
@@ -125,7 +130,12 @@ export function planSubjectRoutes(
       const text = [input.node.title, input.node.goal, input.node.summary].join('\n');
       const matched = input.routes.filter(route => matches(route, text));
       const primary = matched.find(route => !route.backbone);
-      chosen = matched.filter(route => route === primary || route.backbone || route.signal !== 'high');
+      const primaryBySubject = new Map<string, ConfirmedRoute>();
+      for (const route of matched) {
+        if (!route.backbone && !primaryBySubject.has(route.subjectId)) primaryBySubject.set(route.subjectId,route);
+      }
+      chosen = matched.filter(route => route.backbone || route.signal !== 'high' ||
+        route === (route.continuous ? primaryBySubject.get(route.subjectId) : primary));
       assignments.set(input.node, chosen);
     }
     return chosen;

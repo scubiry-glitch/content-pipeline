@@ -76,6 +76,15 @@ export async function loadRoutingInputs(
   const { rules, resolve: registered } = await loadRoutingRules(db, workspaceId);
   const policy = await db.query("SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled, settings->'contentLibraryQuality'->'storylineSignals' AS signals, settings->'storylineAutomation' AS automation FROM workspaces WHERE id=$1", [workspaceId]);
   const automation = policy.rows[0]?.automation;
+  if (automation?.growth === true && rules.length) {
+    const aliases = await db.query(`SELECT entry_id,alias FROM kernel_registry_aliases
+      WHERE workspace_id=$1 AND entry_id=ANY($2::uuid[]) ORDER BY entry_id,alias`,
+      [workspaceId, rules.map(rule => rule.topicId)]);
+    for (const r of rules) {
+      r.continuous = true;
+      r.aliases = aliases.rows.filter(a => a.entry_id === r.topicId).map(a => a.alias);
+    }
+  }
   const profiles = automation?.subjects === true && kinds.some(k => k === 'meeting_question' || k === 'meeting_signal')
     ? await (await import('../../meeting-notes/index.js')).readSubjectProfiles(db, workspaceId, scopeId) : [];
   const inferred = routingSubjects(profiles.map(p => p.name), profiles.flatMap(p => p.aliases.map(a => [a, p.name] as [string,string])));
