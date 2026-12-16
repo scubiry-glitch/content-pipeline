@@ -43,6 +43,7 @@ export async function auditBusiness(
     | 'arrival'
     | 'contrast'
     | 'forecast'
+    | 'transfer'
     | 'pairs'
     | 'evidence'
     | 'charters'
@@ -192,6 +193,7 @@ export async function auditBusiness(
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
     methodsOnly === 'reach' ||
+    methodsOnly === 'transfer' ||
     methodsOnly === 'pairs' ||
     methodsOnly === 'evidence' ||
     methodsOnly === 'charters' ||
@@ -268,6 +270,24 @@ export async function auditBusiness(
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
   };
+  if (methodsOnly === 'transfer') {
+    if (!validation) throw Error('source transfer requires validation');
+    const { sourceTransfer } = await import('./meeting-source-transfer.js');
+    const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    const { protectedNames } = await dialogueSubjects();
+    const days = new Map(input.map((d) => [d.id, d.date?.slice(0, 10) ?? '']));
+    return sourceTransfer({
+      workspace: ws,
+      docs: docs.map((d) => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
+      catalog: scopes.map((s) => ({ ...s, workspace: ws })),
+      protectedNames,
+      refs,
+      deny,
+      covered: coverage,
+      anchors: await readActionAnchors(db, ws, ids),
+      edges: Array.from(facts.values()).flatMap((t) => t.edges),
+    });
+  }
   if (
     methodsOnly === 'responsibility' ||
     methodsOnly === 'charters' ||
