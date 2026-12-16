@@ -49,3 +49,30 @@ it('两场独立历史关系仅能支持同向候选，冲突降级，单边不�
   expect(factDecision({ ...guess, action: 'bind' }, ['s', 'other']).action).toBe('review');
   expect(factDecision({ ...guess, action: 'bind' }, ['other']).action).toBe('review');
 });
+it('执行关系只认本场可见决策，多重指向不强制选一个，跨会关系保留具体目标', async () => {
+  const nodes = [
+    { id: 'a', kind: 'mn.commitment', node: 'c', body: '更新报价', actor: 'u' },
+    { id: 'a', kind: 'mn.decision', node: 'd', body: '外包维修' },
+    { id: 'a', kind: 'mn.decision', node: 'e', body: '核对预算' },
+    { id: 'b', kind: 'mn.decision', node: 'prev', body: '批准采购' },
+  ];
+  const action = { id: 'a', layer: 'L1', src_type: 'mn.commitment', src_id: 'c', dst_type: 'mn.decision', dst_id: 'd' };
+  const edges = [
+    action,
+    { ...action, dst_id: 'prev' },
+    { ...action, dst_id: 'excluded' },
+    { ...action, layer: 'L2', src_type: 'mn.decision', src_id: 'd', dst_id: 'prev' },
+  ];
+  const db = {
+    query: vi.fn(async (sql: string, params?: unknown[]) => {
+      expect(params).toEqual(['workspace', ['a', 'b']]);
+      return { rows: sql.includes('mn_relations') ? edges : nodes };
+    }),
+  };
+  const read = async () => (await readProjectFacts(db, 'workspace', ['a', 'b'])).get('a')!;
+  const first = await read();
+  expect(first.nodes[0]).toMatchObject({ actor: 'u', decision: 'mn.decision:d' });
+  expect([...first.targets]).toEqual(['mn.decision:prev']);
+  edges.push({ ...action, dst_id: 'e' }, action);
+  expect((await read()).nodes[0].decision).toBeFalsy();
+});

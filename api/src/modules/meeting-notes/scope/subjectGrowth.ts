@@ -82,6 +82,8 @@ export function developSubjects(ws: string, meetings: MeetingClue[], registered:
   const sources = [...new Map(meetings.map((m) => [m.id, m])).values()]
     .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.id.localeCompare(b.id))
     .map((m) => ({ ...m, ...meetingNames(m) }));
+  // Normalize the transcript once per meeting, independently of how many subjects are registered.
+  const bodies = new Map(sources.map((m) => [m.id, norm(m.text)]));
   const owners = new Map<string, Set<string>>();
   const names = new Map<string, string>();
   const aliases = new Map<string, Set<string>>();
@@ -111,7 +113,7 @@ export function developSubjects(ws: string, meetings: MeetingClue[], registered:
     if (existing && existing.state !== 'confirmed') continue;
     const labels = [...aliases.get(key)!].filter((a) => owners.get(norm(a))?.size === 1);
     const history = sources.flatMap((m) => {
-      const matched = labels.find((a) => norm(m.text).includes(norm(a)));
+      const matched = labels.find((a) => bodies.get(m.id)!.includes(norm(a)));
       if (!matched) return [];
       const clause = clauses(m.text).find((c) => norm(c).includes(norm(matched)))!;
       const after = norm(clause).split(norm(matched))[1] ?? '';

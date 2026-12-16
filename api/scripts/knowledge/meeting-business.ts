@@ -1,0 +1,328 @@
+import { semanticProject } from '../../src/modules/meeting-notes/scope/projectSemantics.js';
+import { encodeLocal } from './localEncoder.js';
+import { createHash } from 'node:crypto';
+import type { Client } from 'pg';
+import { titleAuditSample, scopeCoverage, scoreProject } from './meeting-history.js';
+import { businessPlan, type BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
+import { readGrowthInputs } from '../../src/modules/meeting-notes/scope/subjectGrowth.js';
+import { readProjectFacts } from '../../src/modules/meeting-notes/scope/projectFacts.js';
+import { readProjectAgendas } from '../../src/modules/meeting-notes/scope/projectAgenda.js';
+import { planTags } from '../../src/modules/meeting-notes/scope/autoScope.js';
+
+const hash = (s: string) => createHash('sha256').update(s.replace(/\s+/g, '')).digest('hex');
+export async function auditBusiness(
+  db: Client,
+  ws: string,
+  excludeWs?: string,
+  validation = false,
+  modelRoot?: string,
+  localJudge = false,
+) {
+  if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
+    throw Error('read-only required');
+  const exclude = new Set<string>();
+  if (excludeWs) {
+    if (
+      !(
+        await db.query(
+          'select 1 from workspaces a join workspaces b on a.owner_id=b.owner_id where a.id=$1 and b.id=$2',
+          [ws, excludeWs],
+        )
+      ).rowCount
+    )
+      throw Error('owner');
+    for (const m of (await readGrowthInputs(db, excludeWs, null)).meetings) exclude.add(hash(m.text));
+  }
+  const { meetings: all } = await readGrowthInputs(db, ws, null);
+  const meetings = all.filter((m) => !exclude.has(hash(m.text)));
+  const scopes: BusinessScope[] = (
+    await db.query(
+      `SELECT s.id,s.name,s.kind,s.description,s.status,
+    array(select a.alias from kernel_registry_entries e join kernel_registry_aliases a on a.entry_id=e.id and a.workspace_id=$1
+     where e.workspace_id=$1 and e.kind='scope' and e.state='confirmed' and e.external_key='mn_scope:'||s.id::text and a.alias not like 's-%') aliases
+    FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind IN ('project','client')`,
+      [ws],
+    )
+  ).rows;
+  const blocked = (
+    await db.query(
+      "select name,role from kernel_registry_entries where workspace_id=$1 and kind='scope' and state in ('merged','rejected')",
+      [ws],
+    )
+  ).rows;
+  const norm = (s: string) => s.trim().normalize('NFKC').toLowerCase();
+  const banned = (s: { name: string; kind: string }) =>
+    blocked.some((x) => x.role === s.kind && norm(x.name) === norm(s.name));
+  for (const s of scopes) if (banned(s)) s.status = 'blocked';
+  const excluded = (
+    await db.query(
+      "select meeting_id,scope_id from mn_scope_suggestions where workspace_id=$1 and state='rejected'",
+      [ws],
+    )
+  ).rows;
+  if ((await db.query("select to_regclass('mn_scope_tag_events') is not null as ready")).rows[0]?.ready)
+    excluded.push(
+      ...(
+        await db.query(
+          "select meeting_id,scope_id from mn_scope_tag_events where workspace_id=$1 and event='excluded'",
+          [ws],
+        )
+      ).rows,
+    );
+  const deny = new Set(excluded.map((x) => x.meeting_id + ':' + x.scope_id));
+  const refs = (
+    await db.query(
+      `SELECT m.meeting_id::text as "meetingId",s.kind,s.id as "scopeId",
+   to_char(m.bound_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "boundAt"
+   FROM mn_scope_members m join mn_scopes s on s.id=m.scope_id and s.workspace_id=$1
+   WHERE m.workspace_id=$1 AND s.kind IN ('project','client') AND s.status='active'
+   AND m.reason IS DISTINCT FROM 'adr008:classification:v1'`,
+      [ws],
+    )
+  ).rows;
+  const projects = refs.filter((t) => t.kind === 'project');
+  const pool = new Map(
+    meetings
+      .filter((m) => m.date && m.ingestedAt && m.text.trim() && projects.some((p) => p.meetingId === m.id))
+      .map((m) => [hash(m.text), m.id]),
+  );
+  const batches: string[][] = [];
+  for (let i = 0; i < (localJudge ? 8 : 5); i++)
+    batches.push([
+      ...titleAuditSample(
+        [...pool.values()].filter((x) => !batches.flat().includes(x)),
+        projects,
+      ),
+    ]);
+  const diagnostic = batches.slice(0, 3).flat(),
+    holdout = batches.slice(3, 5).flat();
+  const prints = new Set(meetings.filter((m) => holdout.includes(m.id)).map((m) => hash(m.text)));
+  const input = meetings.filter((m) => validation || !prints.has(hash(m.text)));
+  const ids = input.map((m) => m.id);
+  const held = new Set(
+    input.filter((m) => diagnostic.includes(m.id) || holdout.includes(m.id)).map((m) => hash(m.text)),
+  );
+  const training = new Set(input.filter((m) => !held.has(hash(m.text))).map((m) => m.id));
+  const history = refs.filter((t) => training.has(t.meetingId) && !deny.has(t.meetingId + ':' + t.scopeId));
+  const facts = await readProjectFacts(db, ws, ids);
+  const source = (
+    await db.query(
+      `select a.id,a.content as text, a.metadata->'analysis'->'summary'->'scqa' as goal
+   from assets a where a.workspace_id=$1 and a.id=ANY($2::text[]) and a.is_deleted is not true and a.is_hidden is not true
+   and a.confidentiality in ('internal','public') and a.metadata->>'archived' is distinct from 'true'`,
+      [ws, ids],
+    )
+  ).rows;
+  const risk = (
+    await db.query(
+      `SELECT r.metadata->>'firstRaisedMeetingId' AS id,item->>'name' AS name
+    FROM mn_risks r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.metadata->'about')='array' THEN r.metadata->'about' ELSE '[]' END) item
+    WHERE r.workspace_id=$1 AND r.metadata->>'firstRaisedMeetingId'=ANY($2::text[]) AND r.retracted_at IS NULL
+      AND r.node_status='active' AND r.confidentiality IN ('public','internal') AND item->>'name' IS NOT NULL`,
+      [ws, ids],
+    )
+  ).rows;
+  const docs = input.map((m) => {
+    const raw = source.find((t) => t.id === m.id);
+    const f = facts.get(m.id);
+    return {
+      id: m.id,
+      title: m.title,
+      text: raw?.text ?? m.text,
+      when: m.ingestedAt ?? '',
+      nodes: f?.nodes ?? [],
+      targets: f?.targets,
+      links: f?.links ?? new Set<string>(),
+      affected: risk.filter((r) => r.id === m.id).map((r) => r.name),
+      goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
+    };
+  });
+  if (localJudge) {
+    if (!modelRoot) throw Error('missing local model');
+    const { judge, summarizeJudgments } = await import('./scope-judgment.js');
+    const catalog = scopes.filter((s) => s.status === 'active').sort((a, b) => a.id.localeCompare(b.id));
+    const sample = validation ? batches.slice(5).flat() : diagnostic;
+    const predictions = await judge(
+      modelRoot,
+      docs.filter((d) => sample.includes(d.id)),
+      catalog,
+      deny,
+    );
+    return { suggestions: summarizeJudgments(predictions, catalog, refs) };
+  }
+  const projectScopes = scopes.filter((t) => t.kind === 'project' && t.status === 'active');
+  const vectors = modelRoot
+    ? await encodeLocal(modelRoot, [
+        ...input.map((m) => m.text),
+        ...projectScopes.map((s) => s.name + ' ' + (s.description ?? '')),
+      ])
+    : [];
+  const labels = projectScopes.map((s, i) => ({
+    id: s.id,
+    workspace: ws,
+    vector: vectors[input.length + i]?.[0] ?? [],
+  }));
+  const corpus = input.map((m, i) => ({
+    workspace: ws,
+    id: m.id,
+    when: m.ingestedAt ?? '',
+    parts: vectors[i] ?? [],
+    fingerprint: hash(m.text),
+  }));
+  const examples = history
+    .filter((h) => h.kind === 'project')
+    .flatMap((h) => corpus.filter((c) => c.id === h.meetingId).map((c) => ({ ...c, ...h })));
+  function recall(first: boolean) {
+    return new Map(
+      corpus.map((c, i) => {
+        const profiles = labels.map((l, j) => ({
+          ...l,
+          mentions: norm(input[i].text).split(norm(projectScopes[j].name)).length - 1,
+        }));
+        const guess = semanticProject(
+          c,
+          first ? examples : [],
+          projectScopes.map((s) => s.id),
+          profiles,
+        );
+        return [c.id, guess] as const;
+      }),
+    );
+  }
+  const ranked = recall(true),
+    cold = recall(false);
+  const agendas = await readProjectAgendas(db, ws, input);
+  // Reuse the same visible rows. Recompute aliases and profiles at each arrival.
+  const cache = new Map<string, { rows: any[] }>();
+  const snapshot = {
+    query: async (sql: string, args?: unknown[]) => {
+      if (!cache.has(sql)) cache.set(sql, await db.query(sql, args));
+      return cache.get(sql)!;
+    },
+  };
+  const { profiles } = await readGrowthInputs(snapshot, ws, null, new Set(ids));
+  const arrivalLegacy = new Map<string, ReturnType<typeof planTags>>();
+  for (const target of input) {
+    const visible = new Set(
+      input
+        .filter(
+          (m) =>
+            m.id === target.id || (m.ingestedAt && target.ingestedAt && m.ingestedAt < target.ingestedAt),
+        )
+        .map((m) => m.id),
+    );
+    const prefix = await readGrowthInputs(snapshot, ws, null, visible);
+    const candidates = planTags(prefix.meetings, prefix.profiles, scopes, [], agendas);
+    arrivalLegacy.set(
+      target.id,
+      candidates.filter((t) => !banned(t) && t.meetings.includes(target.id)),
+    );
+  }
+  const legacy = planTags(input, profiles, scopes, [], agendas).filter((t) => !banned(t));
+  const legacyTags = (id: string, first: boolean) => {
+    const target = input.find((p) => p.id === id)!;
+    return (first ? arrivalLegacy.get(id)! : legacy).filter((t) => {
+      if (!t.meetings.includes(id) || deny.has(id + ':' + t.id)) return false;
+      if (t.id) return true;
+      return input.some(
+        (p) =>
+          t.meetings.includes(p.id) &&
+          hash(p.text) !== hash(target.text) &&
+          (!first || (p.ingestedAt && target.ingestedAt && p.ingestedAt < target.ingestedAt)),
+      );
+    });
+  };
+  function report(sample: string[], first: boolean, choices: ReturnType<typeof businessPlan>) {
+    const project = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
+    let sameClientMeetings = 0,
+      differentClientMeetings = 0,
+      top = 0,
+      clientMatch = 0,
+      clientOther = 0,
+      clientUnknown = 0,
+      linked = 0,
+      linkedPrior = 0;
+    const covered: string[] = [];
+    for (const id of sample) {
+      const m = docs.find((t) => t.id === id)!;
+      const earlier = docs.filter((p) => p.when && p.when < m.when && m.links.has(p.id) && p.text !== m.text);
+      if (earlier.length) linked++;
+      if (
+        earlier.some((p) =>
+          history.some((h) => h.kind === 'project' && h.meetingId === p.id && h.boundAt < m.when),
+        )
+      )
+        linkedPrior++;
+      const tags = legacyTags(id, first);
+      const own = choices.filter((t) => t.meeting === id).map((t) => scopes.find((s) => s.id === t.scope)!);
+      const planned = [
+        ...tags,
+        ...own.filter((t) => t.kind === 'client' || !tags.some((l) => l.kind === 'project')),
+      ];
+      if (planned.length) covered.push(id);
+      const actual = refs.filter((t) => t.meetingId === id);
+      project[
+        scoreProject(
+          actual.filter((t) => t.kind === 'project').map((t) => t.scopeId),
+          planned.filter((t) => t.kind === 'project').map((t) => t.id),
+        )
+      ]++;
+      const rank = (first ? ranked : cold).get(id);
+      if (rank && actual.some((t) => t.scopeId === rank.scopeId)) top++;
+      const clients = actual.filter((t) => t.kind === 'client');
+      const proposedClients = planned.filter((t) => t.kind === 'client');
+      if (proposedClients.length && clients.length) {
+        if (proposedClients.some((t) => clients.some((a) => a.scopeId === t.id))) sameClientMeetings++;
+        else differentClientMeetings++;
+      }
+      for (const scope of new Set(planned.filter((t) => t.kind === 'client').map((t) => t.id))) {
+        if (!clients.length) clientUnknown++;
+        else if (clients.some((t) => t.scopeId === scope)) clientMatch++;
+        else clientOther++;
+      }
+    }
+    return {
+      ...scopeCoverage(sample, [covered]),
+      project,
+      top,
+      sameClientMeetings,
+      differentClientMeetings,
+      clientMatch,
+      clientOther,
+      clientUnknown,
+      linked,
+      linkedPrior,
+    };
+  }
+  const grounded = docs.filter((m) =>
+    scopes.some(
+      (s) =>
+        s.status === 'active' &&
+        !deny.has(m.id + ':' + s.id) &&
+        [s.name, ...(s.aliases ?? [])].some((a) => a.length >= 2 && norm(m.text).includes(norm(a))),
+    ),
+  );
+  const withTasks = grounded.filter((m) => m.nodes.some((n) => n.kind === 'mn.commitment' && n.actor));
+  const first = businessPlan(docs, scopes, history, deny, ranked);
+  const back = businessPlan(docs, scopes, [], deny, cold);
+  const open = docs.filter((m) => !first.some((t) => t.meeting === m.id) && !legacyTags(m.id, true).length);
+  const gaps = { noNodes: 0, noKnownObject: 0, noOwner: 0, other: 0 };
+  for (const m of open) {
+    if (!m.nodes.length) gaps.noNodes++;
+    else if (!grounded.includes(m)) gaps.noKnownObject++;
+    else if (!withTasks.includes(m)) gaps.noOwner++;
+    else gaps.other++;
+  }
+  return {
+    gaps,
+    grounded: grounded.length,
+    withTasks: withTasks.length,
+    baseline: report(ids, false, []),
+    baselineArrival: report(ids, true, []),
+    arrival: report(ids, true, first),
+    backfill: report(ids, false, back),
+    diagnostic: report(diagnostic, true, first),
+    holdout: validation ? report(holdout, true, first) : undefined,
+    reasons: ['execution', 'continuation', 'history'].map((k) => first.filter((t) => t.reason === k).length),
+  };
+}

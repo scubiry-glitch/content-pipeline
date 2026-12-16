@@ -247,7 +247,8 @@ export async function audit(db: Client, ws: string, modelRoot: string, exclude =
 }
 
 async function main() {
-  const [file, ws, root, excludedWs] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const [file, ws, root, excludedWs] = args.filter(arg => !arg.startsWith('--'));
   if (!file || !ws || !root) throw Error('arguments');
   const e = parse(readFileSync(file));
   if (!e.DB_HOST || !e.DB_USER || !e.DB_NAME || !e.DB_PORT || e.DB_PASSWORD === undefined)
@@ -263,6 +264,11 @@ async function main() {
   try {
     await db.connect();
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    if (args.includes('--business') || args.includes('--judge')) {
+      const { auditBusiness } = await import('./meeting-business.js');
+      console.log(JSON.stringify(await auditBusiness(db, ws, excludedWs, args.includes('--validate'), root, args.includes('--judge'))));
+      return;
+    }
     const excluded = new Set<string>();
     if (excludedWs) {
       if (

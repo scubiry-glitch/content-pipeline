@@ -1,7 +1,14 @@
 import type { SuggestDb } from './suggestRepository.js';
 import type { semanticProject } from './projectSemantics.js';
 
-type Facts = { texts: string[]; links: Set<string>; staged: boolean };
+export type BusinessNode = { key: string; kind: string; text: string; actor?: string; decision?: string };
+type Facts = {
+  targets: Set<string>;
+  nodes: BusinessNode[];
+  texts: string[];
+  links: Set<string>;
+  staged: boolean;
+};
 type Choice = NonNullable<ReturnType<typeof semanticProject>>;
 
 // The caller supplies only visible meeting IDs. No project labels, generated summaries or reference IDs enter the text.
@@ -9,10 +16,10 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
   const result = new Map<string, Facts>();
   if (!ids.length) return result;
   const definitions = [
-    ['mn_decisions', 'meeting_id', 'mn.decision', "concat_ws('。',title,rationale)"],
-    ['mn_commitments', 'meeting_id', 'mn.commitment', 'text'],
-    ['mn_open_questions', 'first_raised_meeting_id', 'mn.question', 'text'],
-    ['mn_judgments', 'abstracted_from_meeting_id', 'mn.judgment', 'text'],
+    ['mn_decisions', 'meeting_id', 'mn.decision', "concat_ws('。',title,rationale)", 'proposer_person_id'],
+    ['mn_commitments', 'meeting_id', 'mn.commitment', 'text', 'person_id'],
+    ['mn_open_questions', 'first_raised_meeting_id', 'mn.question', 'text', 'owner_person_id'],
+    ['mn_judgments', 'abstracted_from_meeting_id', 'mn.judgment', 'text', 'author_person_id'],
   ];
   const sql = definitions
     .map(
@@ -21,7 +28,8 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
         meeting,
         kind,
         body,
-      ]) => `SELECT ${meeting}::text AS id,'${kind}' AS kind,id::text AS node,${body} AS body,source
+        actor,
+      ]) => `SELECT ${meeting}::text AS id,'${kind}' AS kind,id::text AS node,${body} AS body,source,${actor}::text AS actor
  FROM ${table} WHERE workspace_id=$1 AND ${meeting}::text=ANY($2::text[])
  AND retracted_at IS NULL AND node_status='active' AND confidentiality IN ('public','internal')`,
     )
@@ -33,7 +41,11 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
     const text = row.body?.normalize('NFKC').replace(/\s+/g, ' ').trim();
     if (!text) continue;
     owners.set(row.kind + ':' + row.node, row.id);
-    if (!result.has(row.id)) result.set(row.id, { texts: [], links: new Set(), staged: false });
+    if (!result.has(row.id))
+      result.set(row.id, { targets: new Set(), nodes: [], texts: [], links: new Set(), staged: false });
+    result
+      .get(row.id)!
+      .nodes.push({ key: row.kind + ':' + row.node, kind: row.kind, text, actor: row.actor ?? undefined });
     if (row.source === 'staged') result.get(row.id)!.staged = true;
     if (!groups.has(row.id)) groups.set(row.id, new Map());
     const kinds = groups.get(row.id)!;
@@ -53,15 +65,28 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
       }
   }
   const edges = await db.query(
-    `SELECT meeting_id::text AS id,src_type,src_id::text,dst_type,dst_id::text FROM mn_relations
- WHERE workspace_id=$1 AND meeting_id::text=ANY($2::text[]) AND layer='L2' AND status='active'
- AND rel IN ('progresses','based_on','reaffirms','resolves')`,
+    `SELECT meeting_id::text AS id,layer,rel,src_type,src_id::text,dst_type,dst_id::text FROM mn_relations
+ WHERE workspace_id=$1 AND meeting_id::text=ANY($2::text[]) AND status='active'
+ AND ((layer='L2' AND rel IN ('progresses','based_on','reaffirms','resolves'))
+ OR (layer='L1' AND rel='implements' AND src_type='mn.commitment' AND dst_type='mn.decision'))`,
     [workspaceId, ids],
   );
   for (const edge of edges.rows) {
     const from = owners.get(edge.src_type + ':' + edge.src_id);
     const to = owners.get(edge.dst_type + ':' + edge.dst_id);
-    if (from && from === edge.id && to && to !== from) result.get(from)?.links.add(to);
+    if (edge.layer === 'L1') {
+      if (from && from === edge.id && to === from) {
+        const action = result.get(from)?.nodes.find((n) => n.key === edge.src_type + ':' + edge.src_id);
+        const decision = edge.dst_type + ':' + edge.dst_id;
+        if (action)
+          action.decision = action.decision === undefined || action.decision === decision ? decision : '';
+      }
+      continue;
+    }
+    if (from && from === edge.id && to && to !== from) {
+      result.get(from)?.links.add(to);
+      result.get(from)?.targets.add(edge.dst_type + ':' + edge.dst_id);
+    }
   }
   return result;
 }
