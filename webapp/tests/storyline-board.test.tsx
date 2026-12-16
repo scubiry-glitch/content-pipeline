@@ -207,3 +207,47 @@ it('跨会演变按日期呈现被替代、复述与当前决议，保留未知�
   expect(html).toMatch(/已被替代.*复述.*当前有效.*时间未标注.*待核对成本/);
   expect(html.match(/turn=4/g)).toHaveLength(3);
 });
+
+it('旧子议题链接定位到仍可见的决策，失效链接不能按标题猜测', () => {
+  const d = { id: 'd', kind: 'decision', text: '调整交付地点' };
+  const data: BoardData = {
+    version: '1',
+    total: 1,
+    unassigned: [],
+    totals: { assigned: 1, sources: 1, actions: 0 },
+    items: [
+      {
+        key: 'a',
+        lineId: 'line:a',
+        label: '采购',
+        version: '1',
+        meetingCount: 1,
+        sourceCount: 1,
+        stalled: false,
+        current: [],
+        attention: [],
+        changes: [],
+        issues: [
+          {
+            key: 'k',
+            issueId: 'issue:current',
+            issueAliases: ['issue:past'],
+            label: '设备移交',
+            facts: [{ ...d, sources: [d] }],
+          },
+        ],
+      },
+    ],
+  };
+  const render = (id: string) =>
+    renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/kb/storylines?line=line:a&scopeId=p&issue=' + id]}>
+        <BoardContent data={data} />
+      </MemoryRouter>,
+    );
+  const html = render('issue:past');
+  expect(html).toMatch(/<details[^>]*open[^>]*><summary>设备移交/);
+  expect(html).toContain('issue=issue%3Acurrent');
+  expect(html).toContain('scopeId=p');
+  expect(render('issue:missing')).toContain('当前范围内无法定位该子议题');
+});

@@ -7,6 +7,21 @@ import type { KnowledgeProjection } from './projection.js';
 
 type LineRef = { lineId: string; key: string; label: string; ids: string[] };
 const idOf = (fact: LineFact) => fact.kind + ':' + fact.id;
+// 标题只用于分组。引用限定在主线中，旧地址只从仍可见的决策重建。
+function issueReference(lineId: string, sources: LineFact[], current: Set<string>) {
+  const decisions = sources
+    .filter((s) => s.kind === 'decision')
+    .sort(
+      (a, b) =>
+        Number(current.has(b.id)) - Number(current.has(a.id)) ||
+        (b.at ?? '').localeCompare(a.at ?? '') ||
+        a.id.localeCompare(b.id),
+    );
+  if (!decisions.length) return {};
+  const [issueId, ...issueAliases] = decisions.map((s) => 'issue:' + digest([lineId, s.id]));
+  return { issueId, issueAliases };
+}
+
 export function buildBoard(
   lines: LineRef[],
   raw: LineFact[],
@@ -44,6 +59,15 @@ export function buildBoard(
       });
       for (const key of keys) assigned.add(key);
       const summary = summarizeLine(facts, now, since);
+      const current = new Set(summary.current.map((f) => f.id));
+      const issues = summary.issues.map((issue) => ({
+        ...issue,
+        ...issueReference(
+          line.lineId,
+          issue.facts.flatMap((f) => f.sources),
+          current,
+        ),
+      }));
       const urgency = summary.attention.some((f) => f.reasons.includes('pending'))
         ? 3
         : summary.attention.length
@@ -55,6 +79,7 @@ export function buildBoard(
         {
           ...line,
           ...summary,
+          issues,
           urgency,
           sourceCount: keys.size,
           meetingCount: new Set(facts.flatMap((f) => f.meetingId ?? [])).size,

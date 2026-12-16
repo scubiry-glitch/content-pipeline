@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import type { Evidence, Line } from './StorylineBoard';
 
 function timeline(issue: Line['issues'][number]) {
@@ -22,13 +24,23 @@ function timeline(issue: Line['issues'][number]) {
 
 export function IssueGroups({
   issues,
+  target,
+  issueLink,
   Rows,
 }: {
+  target: string | null;
+  issueLink: (id: string) => string;
   Rows: React.ComponentType<{ facts: Evidence[] }>;
   issues: Line['issues'];
 }) {
+  const matches = target ? issues.filter((i) => i.issueId === target || i.issueAliases?.includes(target)) : [];
+  const selected = matches.length === 1 ? matches[0] : undefined;
+  const focus = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (target && selected) focus.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [target, selected?.key]);
   const grouped = issues.filter(
-    (i) => i.evolution || (i.facts.length > 1 && i.facts.some((f) => f.kind === 'decision')),
+    (i) => i === selected || i.evolution || (i.facts.length > 1 && i.facts.some((f) => f.kind === 'decision')),
   );
   const other = issues.filter((i) => !grouped.includes(i));
   const count = (i: Line['issues'][number]) => i.facts.reduce((sum, f) => sum + f.sources.length, 0);
@@ -52,11 +64,12 @@ export function IssueGroups({
   );
   return (
     <>
+      {target && !selected && <p role="status">当前范围内无法定位该子议题。</p>}
       {grouped.length > 0 && (
         <section className="sl-topics">
           <strong>决策子议题（{grouped.length}）</strong>
           {grouped.map((i) => (
-            <details key={i.key}>
+            <details key={i.key} ref={selected === i ? focus : undefined} open={selected === i}>
               <summary>
                 {i.label}{' '}
                 <small>
@@ -64,6 +77,7 @@ export function IssueGroups({
                   {count(i)} 条证据
                 </small>
               </summary>
+              {i.issueId && <Link to={issueLink(i.issueId)}>子议题链接</Link>}
               {i.evolution ? (
                 <>
                   <small>{i.evolution.replacedIds.length ? '含已被替代的决议' : '跨会证据记录'}</small>

@@ -35,6 +35,8 @@ export type Line = {
     key: string;
     label: string;
     facts: Fact[];
+    issueId?: string;
+    issueAliases?: string[];
     evolution?: { meetingCount: number; currentIds: string[]; replacedIds: string[] };
   }[];
   changes: { id: string; kind: string; type: string }[];
@@ -107,6 +109,14 @@ export function Rows({ facts }: { facts: Evidence[] }) {
 }
 function Card({ line, view }: { line: Line; view: View }) {
   const [params] = useSearchParams();
+  const targeted = [line.key, line.lineId].includes(params.get('line') ?? '');
+  const issue = targeted ? params.get('issue') : null;
+  function issueLink(id: string) {
+    const q = new URLSearchParams(params);
+    for (const key of ['boardPage', 'ledger', 'version']) q.delete(key);
+    q.set('issue', id);
+    return boardLink(view, q, line.lineId);
+  }
   const requested = params.get('line') === line.lineId && params.get('version');
   const ledger = requested && params.get('ledger');
   const referenced = ledger
@@ -115,6 +125,7 @@ function Card({ line, view }: { line: Line; view: View }) {
   const detail = new URLSearchParams(params);
   detail.delete('version');
   detail.delete('ledger');
+  detail.delete('issue');
   detail.set('line', line.key);
   detail.delete('view');
   detail.delete('tab');
@@ -159,11 +170,14 @@ function Card({ line, view }: { line: Line; view: View }) {
           <Rows facts={line.attention} />
         </section>
       )}
-      <IssueGroups issues={line.issues} Rows={Rows} />
+      <IssueGroups issues={line.issues} Rows={Rows} target={issue} issueLink={issueLink} />
       <footer>
+        {view === 'meeting' && issue && (
+          <Link to={boardLink('knowledge', params, line.lineId)}>在知识库查看子议题</Link>
+        )}
         <Link to={'/kb/storylines?' + detail}>知识脉络与证据</Link>
         {view === 'knowledge' && params.has('scopeId') && (
-          <Link to={boardLink('meeting', params, line.key)}>在会议中查看</Link>
+          <Link to={boardLink('meeting', targeted ? params : detail, line.lineId)}>在会议中查看</Link>
         )}
       </footer>
     </article>
@@ -335,6 +349,11 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
         </p>
       ) : current?.data ? (
         <>
+          {!page &&
+            params.has('issue') &&
+            !current.data.items.some((i) => i.lineId === first || i.key === first) && (
+              <p role="status">当前范围内无法定位该子议题。</p>
+            )}
           {!page && params.has('version') && !current.data.items.some((i) => i.lineId === first) && (
             <p role="status">当前范围内无法查看该规划引用。</p>
           )}

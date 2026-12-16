@@ -102,3 +102,30 @@ it('子议题标题保留完整的相对账期，避免截成孤立数字', () =
   const board = buildBoard([lines[0]], [d, raw[2]], now);
   expect(board.items[0].issues[0].label).toContain('T+3');
 });
+
+it('决策子议题引用跨改名、替代和可见范围变化，不能落到其他主线或同名决策', () => {
+  const first = raw[0];
+  const second = {
+    ...first,
+    id: 'new',
+    supersedes: first.id,
+    text: '更换交货地点',
+    meetingId: 'm2',
+    at: '2026-02-01',
+  };
+  const get = (facts: LineFact[], lineId = 'L') =>
+    buildBoard([{ ...lines[0], lineId, ids: facts.map((f) => 'decision:' + f.id) }], facts, now).items[0]
+      .issues[0];
+  const old = get([first]);
+  const next = get([first, second]);
+  expect(get([first, { ...first, id: 'repeat', at: '2026-05-02' }]).issueId).toBe(old.issueId);
+  expect(old.issueId).toMatch(/^issue:/);
+  expect(next.issueAliases).toContain(old.issueId);
+  const limited = get([{ ...second, text: '调整交接日期' }]);
+  expect(limited.issueId).toBe(next.issueId);
+  expect(limited.issueAliases).not.toContain(old.issueId);
+  expect(get([{ ...first, text: '新的方案' }]).issueId).toBe(old.issueId);
+  expect(get([{ ...first, id: 'another' }]).issueId).not.toBe(old.issueId);
+  expect(get([first], 'other').issueId).not.toBe(old.issueId);
+  expect(get([second, first])).toEqual(next);
+});
