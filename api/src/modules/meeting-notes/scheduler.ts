@@ -46,7 +46,7 @@ export function startMeetingNotesScheduler(
   let libraryTask: ReturnType<typeof cron.schedule> | null = null;
   let dailyTask: ReturnType<typeof cron.schedule> | null = null;
   let hygieneTask: ReturnType<typeof cron.schedule> | null = null;
-  // 会议每日整理（同场会议识别 → 通用标题起名 → 议题线语义合并）：默认每天 04:00，MN_HYGIENE_DAILY=0 关闭
+  // 每日整理依次处理同场映射、人物盘点、标题和议题线。默认每天 04:00，MN_HYGIENE_DAILY=0 关闭。
   const hygieneCron = process.env.MN_HYGIENE_CRON || DEFAULT_HYGIENE_CRON;
   let hygieneRunning = false;
   // ADR-005 G3.3 · 每日规则（slipped / chronic / review_due / endangered / 完整性检查）：

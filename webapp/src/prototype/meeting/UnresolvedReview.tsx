@@ -14,6 +14,9 @@ const TIER_LABEL: Record<string, string> = {
 };
 
 const RESOLUTION_LABEL: Record<string, string> = { bound: '已绑定', created: '已新建', ignored: '已忽略' };
+const ROSTER_REASON: Record<string, string> = {
+  ambiguous: '身份有歧义', channel: '疑似多人共用账号', insufficient: '实名证据不足',
+};
 
 function PersonSearch({ onPick, disabled }: { onPick: (p: PersonRosterRow) => void; disabled?: boolean }) {
   const [q, setQ] = useState('');
@@ -138,6 +141,9 @@ export function UnresolvedReview() {
                     <td data-label="人名"><div>
                       <b>{it.rawName}</b>
                       <div className="mn-quiet">出现 {it.occurrences} 次{it.matchTier ? ' · ' + (TIER_LABEL[it.matchTier] ?? it.matchTier) : ''}</div>
+                      {pending && it.rosterReview && <div className="mn-quiet">
+                        每日盘点 · {it.rosterReview.meetings} 场独立会议 · {ROSTER_REASON[it.rosterReview.reason] ?? '身份待核'}
+                      </div>}
                       {!pending && <div className="mn-quiet">{RESOLUTION_LABEL[it.resolution ?? ''] ?? '已处理'}</div>}
                     </div></td>
                     <td data-label="出处"><div>

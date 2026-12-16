@@ -32,6 +32,7 @@ export function registerReviewRoutes(fastify: FastifyInstance, { engine }: Meeti
   fastify.get('/unresolved-mentions', { preHandler: authenticate }, async (request) => {
     const q = request.query as { status?: string; limit?: string };
     const items = await listUnresolvedMentions(engine.deps.db, {
+      workspaceId: currentWorkspaceId(request),
       status: q.status,
       limit: q.limit ? parseInt(q.limit, 10) : undefined,
     });
@@ -40,7 +41,7 @@ export function registerReviewRoutes(fastify: FastifyInstance, { engine }: Meeti
 
   fastify.post('/unresolved-mentions/:id/resolve', { preHandler: authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const ok = await resolveUnresolvedMention(engine.deps.db, id);
+    const ok = await resolveUnresolvedMention(engine.deps.db, id, currentWorkspaceId(request));
     if (!ok) { reply.status(404); return { error: 'Not Found' }; }
     return { ok: true };
   });
@@ -96,21 +97,21 @@ export function registerReviewRoutes(fastify: FastifyInstance, { engine }: Meeti
       reply.status(400);
       return { error: 'Bad Request', code: 'INVALID_ID' };
     }
-    try { return await bindUnresolvedMention(engine.deps.db, id, personId); } catch (e) { return reviewError(reply, e); }
+    try { return await bindUnresolvedMention(engine.deps.db, id, personId, { workspaceId: currentWorkspaceId(request) }); } catch (e) { return reviewError(reply, e); }
   });
 
   fastify.post('/unresolved-mentions/:id/create', { preHandler: authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const { canonicalName } = (request.body ?? {}) as { canonicalName?: string };
     if (!UUID_RE.test(id)) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
-    try { return await createPersonFromMention(engine.deps, id, canonicalName); } catch (e) { return reviewError(reply, e); }
+    try { return await createPersonFromMention(engine.deps, id, canonicalName, currentWorkspaceId(request)); } catch (e) { return reviewError(reply, e); }
   });
 
   fastify.post('/unresolved-mentions/:id/ignore', { preHandler: authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const { reason } = (request.body ?? {}) as { reason?: string };
     if (!UUID_RE.test(id)) { reply.status(400); return { error: 'Bad Request', code: 'INVALID_ID' }; }
-    try { return await ignoreUnresolvedMention(engine.deps.db, id, reason); } catch (e) { return reviewError(reply, e); }
+    try { return await ignoreUnresolvedMention(engine.deps.db, id, reason, currentWorkspaceId(request)); } catch (e) { return reviewError(reply, e); }
   });
 
   fastify.post('/unresolved-mentions/:id/reject-candidate', { preHandler: authenticate }, async (request, reply) => {
@@ -120,7 +121,7 @@ export function registerReviewRoutes(fastify: FastifyInstance, { engine }: Meeti
       reply.status(400);
       return { error: 'Bad Request', code: 'INVALID_ID' };
     }
-    const ok = await rejectMentionCandidate(engine.deps.db, id, personId);
+    const ok = await rejectMentionCandidate(engine.deps.db, id, personId, currentWorkspaceId(request));
     if (!ok) { reply.status(404); return { error: 'Not Found' }; }
     return { ok: true };
   });

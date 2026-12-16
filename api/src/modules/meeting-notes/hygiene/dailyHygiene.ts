@@ -1,10 +1,12 @@
+import { runRosterInventory, type InventoryCounts } from './rosterInventory.js';
 import { requestReview } from '../../../kernel/operations/dispatch.js';
 import { attendanceWorkerEnabled } from '../../../config/attendance.js';
-// hygiene/dailyHygiene.ts — 会议每日整理：新会议进来后自动做完三件事，结果写 mn_hygiene_daily
+// hygiene/dailyHygiene.ts — 会议每日整理：新会议进来后自动整理，结果写 mn_hygiene_daily
 //
 //   1. 同场会议识别（确定性、无 LLM）：重复导入 / 逐字稿 + 纪要 / 同一录音再转写 → mn_meeting_same_as
-//   2. 通用会议名起标题（💰 每 15 场 1 次 LLM；只处理有分析摘要、还没起过名的）
-//   3. 议题线重算 + 语义合并（💰 每个范围的问题集合变了才调 1 次 LLM，否则命中缓存）
+//   2. 按工作区设置盘点实名花名册，再派发出席名单校对
+//   3. 通用会议名起标题（💰 每 15 场 1 次 LLM；只处理有分析摘要、还没起过名的）
+//   4. 议题线重算 + 语义合并（💰 每个范围的问题集合变了才调 1 次 LLM，否则命中缓存）
 //
 // 每步独立 try/catch：一步失败不影响后面；工作区之间也互不影响。
 // 默认每天 04:00（悉尼，排在 04:15 pipelineQC 之前）；MN_HYGIENE_DAILY=0 关闭，MN_HYGIENE_CRON 改时间。
@@ -23,6 +25,7 @@ export function hygieneDailyEnabled(): boolean {
 export interface HygieneWorkspaceResult {
   workspaceId: string;
   status: 'ok' | 'partial' | 'error';
+  roster?: InventoryCounts;
   reviewQueued?: boolean;
   attendance?: Awaited<ReturnType<typeof repairAttendance>>;
   sameMeeting?: { meetings: number; mapped: number; written: number; removed: number };
@@ -56,6 +59,16 @@ export async function runMeetingHygieneForWorkspace(deps: HygieneDeps, workspace
     const r = await refreshSameMeetings(db, workspaceId, { execute: true });
     out.sameMeeting = { meetings: r.meetings, mapped: r.detected.length, written: r.written, removed: r.removed };
   } catch (e) { out.errors.push(`same-meeting: ${(e as Error).message}`); }
+
+  // Refresh duplicate mappings first. The attendance worker may be dispatched asynchronously.
+  if (out.sameMeeting) {
+    try {
+      out.roster = await runRosterInventory(db, workspaceId);
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      out.errors.push('roster: ' + (code && /^[A-Z0-9]{5}$/.test(code) ? code : 'inventory failed'));
+    }
+  }
 
   if (attendanceWorkerEnabled()) {
     try {
@@ -124,6 +137,7 @@ export async function runMeetingHygiene(deps: HygieneDeps): Promise<HygieneWorks
       log(`🧹 会议整理记录写入失败 ${ws.slice(0, 8)}: ${(e as Error).message}`);
     }
     log(`🧹 会议整理 ${ws.slice(0, 8)}：${r.status}；同场映射 ${r.sameMeeting?.mapped ?? '-'}，新标题 ${r.titles?.renamed ?? '-'}，` +
+      (r.roster ? `花名册新增 ${r.roster.created}，确认 ${r.roster.confirmed}，待核 ${r.roster.review}，` : '') +
       `跨会议议题线 ${r.storylines?.crossMeetingLines ?? '-'}，LLM ${r.llmCalls} 次，${Math.round(r.ms / 1000)}s` +
       (r.errors.length ? `；错误 ${r.errors.join(' | ')}` : ''));
   }

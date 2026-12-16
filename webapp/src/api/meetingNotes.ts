@@ -222,6 +222,7 @@ export interface MergeCandidate {
   sourceName: string | null;
 }
 export interface UnresolvedMention {
+  rosterReview?: { meetings: number; reason: string };
   id: string;
   meetingId: string | null;
   meetingTitle?: string | null;

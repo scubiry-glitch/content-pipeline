@@ -113,3 +113,27 @@ describe('ignore / reject', () => {
     expect(upd.params).toEqual(['u1', 'p9']);
   });
 });
+
+describe('工作区人名认领', () => {
+  it('按工作区和会议过滤后取前 N 条，返回盘点原因和独立场数', async () => {
+    const query=vi.fn(async (sql:string, params?:unknown[]) => ({rows:[{
+      id:'id', raw_name:'王晓晴',normalized_name:'王晓晴',status:'pending',
+      roster_review:{meetings:1,reason:'insufficient'},workspace_id:'here',
+    }]}));
+    const result=await listUnresolvedMentions({query},{workspaceId:'here',meetingId:'meeting'});
+    expect(query.mock.calls[0][0]).toMatch(/m\.workspace_id\s*=\s*\$3/);
+    expect(query.mock.calls[0][1]).toEqual(['pending',100,'here','meeting']);
+    expect(result[0].rosterReview).toEqual({meetings:1,reason:'insufficient'});
+  });
+  it('不允许通过其他工作区的 mention id 对其绑定、忽略或驳回', async()=>{
+    const query=vi.fn(async (sql:string, params?:unknown[]) => {
+      expect(sql).toContain('workspace_id');
+      expect(params).toContain('here');
+      return {rows:[]};
+    });
+    await expect(bindUnresolvedMention({query},'id','p',{workspaceId:'here'})).rejects.toMatchObject({code:'NOT_FOUND'});
+    await expect(ignoreUnresolvedMention({query},'id',undefined,'here')).rejects.toMatchObject({code:'NOT_FOUND'});
+    expect(await resolveUnresolvedMention({query},'id','here')).toBe(false);
+    expect(await rejectMentionCandidate({query},'id','p','here')).toBe(false);
+  });
+});

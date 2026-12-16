@@ -93,3 +93,17 @@ it('手机花名册保留预览和二次确认，取消后不执行合并', asyn
   await act(async () => button('确认合并 1 人').props.onClick());
   expect(api.mergePeople).toHaveBeenLastCalledWith('p1', { fromId: 'p2' });
 });
+
+it('盘点候选显示独立会议数与复核原因，仍由用户按场次处理', async () => {
+  api.listUnresolvedMentions.mockResolvedValueOnce({ items: [
+    { id: '1', rawName: '王晓晴', normalizedName: '王晓晴', status: 'pending', occurrences: 22, rosterReview: { meetings: 2, reason: 'ambiguous' } },
+    { id: '2', rawName: '王明', normalizedName: '王明', status: 'pending', occurrences: 12, rosterReview: { meetings: 1, reason: 'insufficient' } },
+    { id: '3', rawName: '王伟', normalizedName: '王伟', status: 'pending', occurrences: 4, rosterReview: { meetings: 1, reason: 'channel' } },
+  ] });
+  await render(<UnresolvedReview />);
+  expect(text(root.root)).toContain('2 场独立会议');
+  expect(text(root.root)).toContain('身份有歧义');
+  expect(text(root.root)).toContain('实名证据不足');
+  expect(text(root.root)).toContain('疑似多人共用账号');
+  expect(text(root.root)).not.toContain('22 场');
+});

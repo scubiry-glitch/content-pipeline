@@ -26,29 +26,37 @@ export interface UnresolvedMentionRow {
   matchTier?: string | null;
   candidates?: Array<{ id: string; name: string; tier: string; score: number }>;
   snippet?: string | null;
+  rosterReview?: { meetings: number; reason: string };
   createdAt: string;
 }
 
 export async function listUnresolvedMentions(
   db: Db,
-  opts?: { status?: string; limit?: number },
+  opts?: { status?: string; limit?: number; workspaceId?: string | null; meetingId?: string | null },
 ): Promise<UnresolvedMentionRow[]> {
   const status = opts?.status ?? 'pending';
   const n = Number(opts?.limit);
   const limit = Math.min(500, Math.max(1, Number.isFinite(n) ? n : 100));
+  const params: Array<string | number> = [status, limit];
+  const filters = ["($1 = 'all' OR m.status = $1)"];
+  if (opts?.workspaceId) {
+    filters.push(`m.workspace_id = $${params.push(opts.workspaceId)}::uuid`, 'NOT a.is_deleted', 'NOT a.is_hidden');
+  }
+  if (opts?.meetingId) filters.push(`m.meeting_id = $${params.push(opts.meetingId)}::uuid`);
+  const prioritize = opts?.workspaceId && status === 'pending' ? "(m.metadata ? 'rosterReview') DESC, " : '';
   const res = await db.query(
     `SELECT m.id, m.meeting_id, m.raw_name, m.normalized_name, m.occurrences, m.status, m.created_at,
-            m.workspace_id, m.resolution, m.resolved_person_id, m.match_tier, m.candidates,
+            m.metadata->'rosterReview' AS roster_review, m.workspace_id, m.resolution, m.resolved_person_id, m.match_tier, m.candidates,
             COALESCE(NULLIF(trim(a.title), ''), a.metadata->>'title') AS meeting_title,
             CASE WHEN strpos(a.content, m.raw_name) > 0
                  THEN substring(a.content FROM greatest(1, strpos(a.content, m.raw_name) - 60) FOR 160)
             END AS snippet
        FROM mn_unresolved_mentions m
-       LEFT JOIN assets a ON a.id::text = m.meeting_id::text
-      WHERE ($1 = 'all' OR m.status = $1)
-      ORDER BY occurrences DESC, m.created_at ASC
+       LEFT JOIN assets a ON a.id::text = m.meeting_id::text AND a.workspace_id = m.workspace_id
+      WHERE ${filters.join(' AND ')}
+      ORDER BY ${prioritize}occurrences DESC, m.created_at ASC, m.id
       LIMIT $2`,
-    [status, limit],
+    params,
   );
   return (res.rows ?? []).map((r: any) => ({
     id: String(r.id),
@@ -64,14 +72,16 @@ export async function listUnresolvedMentions(
     matchTier: r.match_tier ?? null,
     candidates: Array.isArray(r.candidates) ? r.candidates : [],
     snippet: r.snippet ?? null,
+    rosterReview: r.roster_review ? { meetings: r.roster_review.meetings, reason: r.roster_review.reason } : undefined,
     createdAt: String(r.created_at),
   }));
 }
 
-export async function resolveUnresolvedMention(db: Db, id: string): Promise<boolean> {
+export async function resolveUnresolvedMention(db: Db, id: string, workspaceId?: string | null): Promise<boolean> {
   const r = await db.query(
-    `UPDATE mn_unresolved_mentions SET status = 'resolved', resolved_at = NOW() WHERE id = $1 RETURNING id`,
-    [id],
+    `UPDATE mn_unresolved_mentions SET status = 'resolved', resolved_at = NOW()
+      WHERE id = $1 AND status = 'pending' AND ($2::uuid IS NULL OR workspace_id=$2) RETURNING id`,
+    [id, workspaceId ?? null],
   );
   return (r.rows?.length ?? 0) > 0;
 }
@@ -80,12 +90,14 @@ function err(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
 }
 
-async function loadMention(db: Db, id: string) {
+async function loadMention(db: Db, id: string, workspaceId?: string | null) {
   const r = await db.query(
     `SELECT m.id::text, m.meeting_id::text AS meeting_id, m.raw_name, m.normalized_name,
             COALESCE(m.workspace_id::text, (SELECT a.workspace_id::text FROM assets a WHERE a.id::text = m.meeting_id::text LIMIT 1)) AS workspace_id
-       FROM mn_unresolved_mentions m WHERE m.id = $1`,
-    [id],
+       FROM mn_unresolved_mentions m WHERE m.id = $1 AND m.status = 'pending'
+        AND ($2::uuid IS NULL OR (m.workspace_id=$2 AND EXISTS (
+          SELECT 1 FROM assets a WHERE a.id=m.meeting_id::text AND a.workspace_id=$2 AND NOT a.is_hidden AND NOT a.is_deleted)))`,
+    [id, workspaceId ?? null],
   );
   const m = r.rows?.[0];
   if (!m) throw err('NOT_FOUND', `unresolved mention ${id} not found`);
@@ -122,10 +134,12 @@ export async function bindUnresolvedMention(
   db: Db,
   id: string,
   personId: string,
-  opts: { resolution?: 'bound' | 'created' } = {},
+  opts: { resolution?: 'bound' | 'created'; workspaceId?: string | null } = {},
 ): Promise<BindResult> {
-  const m = await loadMention(db, id);
-  const pr = await db.query(`SELECT id::text, canonical_name, aliases, workspace_id::text FROM mn_people WHERE id = $1`, [personId]);
+  const m = await loadMention(db, id, opts.workspaceId);
+  const pr = await db.query(
+    `SELECT id::text, canonical_name, aliases, workspace_id::text FROM mn_people WHERE id = $1
+      AND ($2::uuid IS NULL OR workspace_id=$2)`, [personId, opts.workspaceId ?? null]);
   const person = pr.rows?.[0];
   if (!person) throw err('PERSON_NOT_FOUND', `person ${personId} not found`);
   if (m.workspace_id && person.workspace_id && m.workspace_id !== person.workspace_id) {
@@ -160,8 +174,8 @@ export async function bindUnresolvedMention(
                   COALESCE(metadata->'alias_sources', '{}'::jsonb)
                   || jsonb_build_object($2::text, jsonb_build_object('source', 'review', 'mention_id', $3::text, 'at', NOW())), true),
                 updated_at = NOW()
-          WHERE id = $1 AND NOT ($2::text = ANY(COALESCE(aliases, '{}')))`,
-        [personId, alias, m.id],
+          WHERE id = $1 AND workspace_id = $4::uuid AND NOT ($2::text = ANY(COALESCE(aliases, '{}')))`,
+        [personId, alias, m.id, m.workspace_id],
       );
       aliasAdded = alias;
       scope = 'workspace';
@@ -173,8 +187,8 @@ export async function bindUnresolvedMention(
       `UPDATE assets
           SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{participantOverrides}',
                 COALESCE(metadata->'participantOverrides', '{}'::jsonb) || jsonb_build_object($2::text, $3::text), true)
-        WHERE id::text = $1`,
-      [m.meeting_id, normalizeName(m.raw_name) || m.normalized_name, personId],
+        WHERE id::text = $1 AND workspace_id = $4::uuid`,
+      [m.meeting_id, normalizeName(m.raw_name) || m.normalized_name, personId, m.workspace_id],
     );
     scope = 'meeting';
   }
@@ -182,8 +196,8 @@ export async function bindUnresolvedMention(
   await db.query(
     `UPDATE mn_unresolved_mentions
         SET status = 'resolved', resolution = '${resolution}', resolved_person_id = $2::uuid, resolved_at = NOW()
-      WHERE id = $1 RETURNING id`,
-    [m.id, personId],
+      WHERE id = $1 AND status = 'pending' AND workspace_id = $3::uuid RETURNING id`,
+    [m.id, personId, m.workspace_id],
   );
   const alsoResolved = scope === 'workspace' ? await closeSameName(db, m, resolution, personId) : 0;
   // ADR-005 G1.4：staged 模式落库的「无主」行按 raw_name 回填（全局别名 → 同工作区；否则仅本场）
@@ -206,21 +220,23 @@ export async function createPersonFromMention(
   deps: MeetingNotesDeps,
   id: string,
   canonicalName?: string,
+  workspaceId?: string | null,
 ): Promise<BindResult> {
-  const m = await loadMention(deps.db, id);
+  const m = await loadMention(deps.db, id, workspaceId);
   const name = normalizeName(canonicalName ?? '') || cleanAlias(m.normalized_name) || normalizeName(m.raw_name);
   if (!name) throw err('BAD_NAME', '无法从该条目得到人名');
   const personId = await ensurePersonByName(deps, name, undefined, undefined, m.meeting_id ?? undefined);
   if (!personId) throw err('BAD_NAME', `「${name}」被判定为非人物，未创建`);
   await deps.db.query(
-    `UPDATE mn_people SET metadata = COALESCE(metadata, '{}'::jsonb) || '{"person_kind":"person"}'::jsonb WHERE id = $1 AND (metadata->>'person_kind') IS NULL`,
-    [personId],
+    `UPDATE mn_people SET metadata = COALESCE(metadata, '{}'::jsonb) || '{"person_kind":"person"}'::jsonb
+      WHERE id = $1 AND workspace_id = $2::uuid AND (metadata->>'person_kind') IS NULL`,
+    [personId, m.workspace_id],
   );
-  return bindUnresolvedMention(deps.db, id, personId, { resolution: 'created' });
+  return bindUnresolvedMention(deps.db, id, personId, { resolution: 'created', workspaceId });
 }
 
-export async function ignoreUnresolvedMention(db: Db, id: string, reason?: string): Promise<{ ok: true; alsoResolved: number }> {
-  const m = await loadMention(db, id);
+export async function ignoreUnresolvedMention(db: Db, id: string, reason?: string, workspaceId?: string | null): Promise<{ ok: true; alsoResolved: number }> {
+  const m = await loadMention(db, id, workspaceId);
   if (!m.workspace_id) throw err('NO_WORKSPACE', '无法确定该条目的工作区');
   await db.query(
     `INSERT INTO mn_name_ignore (workspace_id, normalized_name, reason) VALUES ($1::uuid, $2, $3)
@@ -228,21 +244,22 @@ export async function ignoreUnresolvedMention(db: Db, id: string, reason?: strin
     [m.workspace_id, matchKey(m.normalized_name), reason ?? null],
   );
   await db.query(
-    `UPDATE mn_unresolved_mentions SET status = 'resolved', resolution = 'ignored', resolved_at = NOW() WHERE id = $1 RETURNING id`,
-    [m.id],
+    `UPDATE mn_unresolved_mentions SET status = 'resolved', resolution = 'ignored', resolved_at = NOW()
+      WHERE id = $1 AND status = 'pending' AND workspace_id = $2::uuid RETURNING id`,
+    [m.id, m.workspace_id],
   );
   const alsoResolved = await closeSameName(db, m, 'ignored', null);
   return { ok: true, alsoResolved };
 }
 
-export async function rejectMentionCandidate(db: Db, id: string, personId: string): Promise<boolean> {
+export async function rejectMentionCandidate(db: Db, id: string, personId: string, workspaceId?: string | null): Promise<boolean> {
   const r = await db.query(
     `UPDATE mn_unresolved_mentions
         SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{rejected_ids}',
               COALESCE(metadata->'rejected_ids', '[]'::jsonb) || to_jsonb($2::text), true),
             candidates = COALESCE((SELECT jsonb_agg(c) FROM jsonb_array_elements(candidates) c WHERE c->>'id' <> $2), '[]'::jsonb)
-      WHERE id = $1 RETURNING id`,
-    [id, personId],
+      WHERE id = $1 AND status = 'pending' ${workspaceId ? 'AND workspace_id=$3::uuid' : ''} RETURNING id`,
+    workspaceId ? [id, personId, workspaceId] : [id, personId],
   );
   return (r.rows?.length ?? 0) > 0;
 }

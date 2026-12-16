@@ -250,12 +250,12 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
 
     fastify.get('/unresolved-mentions', async (request) => {
       const q = (request.query as Record<string, string | undefined>) ?? {};
-      const items = await listUnresolvedMentions(db, {
+      return { items: await listUnresolvedMentions(db, {
+        workspaceId: currentWorkspaceId(request),
+        meetingId: q.meetingId && UUID_RE.test(q.meetingId) ? q.meetingId : null,
         status: q.status,
         limit: q.limit ? Number(q.limit) : undefined,
-      });
-      const meetingId = q.meetingId && UUID_RE.test(q.meetingId) ? q.meetingId : null;
-      return { items: meetingId ? items.filter((m: any) => String(m.meetingId ?? m.meeting_id) === meetingId) : items };
+      }) };
     });
 
     fastify.post<{ Params: { id: string } }>('/unresolved-mentions/:id/bind', async (request, reply) => {
@@ -265,7 +265,7 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
         return reply.code(400).send({ error: 'Bad Request', code: 'INVALID_ID' });
       }
       try {
-        return await bindUnresolvedMention(db, id, personId);
+        return await bindUnresolvedMention(db, id, personId, { workspaceId: currentWorkspaceId(request) });
       } catch (e: any) {
         const status = e?.code === 'NOT_FOUND' || e?.code === 'PERSON_NOT_FOUND' ? 404 : 422;
         return reply.code(status).send({ error: 'Bind Failed', code: e?.code, message: e?.message ?? String(e) });
