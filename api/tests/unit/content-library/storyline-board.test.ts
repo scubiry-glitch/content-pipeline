@@ -28,3 +28,40 @@ it('移除授权来源后不泄露标题或数量，版本和顺序可复现', (
   expect(limited.version).not.toBe(first.version);
   expect(limited.totals.sources).toBe(1);
 });
+
+it('未归线决策按实际履约关系汇集行动，线索单列，计数不变', () => {
+  const d = { ...raw[0], agendaId: 'a', anchors: [4] };
+  const task = { ...raw[2], implements: undefined, meetingId: 'm', agendaId: 'a' };
+  const board = buildBoard(
+    [],
+    [d, raw[2], { ...task, id: 's' }, { ...task, id: 't', agendaId: undefined, anchors: [4] }],
+    now,
+  );
+  expect(board.followUps).toEqual([
+    {
+      decisionId: 'd',
+      actions: [
+        { id: 'c', basis: 'implements' },
+        { id: 's', basis: 'agenda' },
+        { id: 't', basis: 'turn' },
+      ],
+    },
+  ]);
+  expect(board.totals).toEqual({ assigned: 0, sources: 4, actions: 3 });
+  expect(board.unassigned).toHaveLength(4);
+  expect(JSON.stringify(board)).not.toMatch(/agendaId|blockedLink/);
+});
+it('歧义、跨会、排除、已失效或不可见的目标不作建议', () => {
+  const task = { ...raw[2], implements: undefined, meetingId: 'm', agendaId: 'a', anchors: [4] };
+  const d = { ...raw[0], agendaId: 'a', anchors: [4] };
+  for (const entries of [
+    [d, { ...d, id: 'd2' }],
+    [{ ...d, state: 'superseded' }],
+    [{ ...d, meetingId: 'other' }],
+    [],
+  ]) {
+    expect(buildBoard([], [...entries, task], now).followUps).toEqual([]);
+  }
+  expect(buildBoard(lines, [d, { ...d, id: 'd2' }, task], now).followUps).toEqual([]);
+  expect(buildBoard([], [d, { ...task, blockedLink: true }], now).followUps).toEqual([]);
+});

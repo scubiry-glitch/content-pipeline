@@ -4,6 +4,8 @@ import type { SignalType } from './signals.js';
 
 export interface LineFact {
   id: string;
+  agendaId?: string;
+  blockedLink?: boolean;
   meetingId?: string | null;
   kind: SignalType | 'question' | 'risk' | 'document' | 'discussion';
   text: string;

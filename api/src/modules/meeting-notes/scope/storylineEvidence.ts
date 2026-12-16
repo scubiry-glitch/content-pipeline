@@ -2,21 +2,21 @@ import type { SuggestDb } from './suggestRepository.js';
 
 // 只取可见会议中的唯一议程与已生效的直接决策关系。由消费方再验证两个端点。
 export async function storylineEvidence(db: SuggestDb, ws: string, meetings: string[]) {
-  const evidence = new Map<string, { agenda?: string; decision?: string }>();
+  const evidence = new Map<string, { agenda?: string; agendaId?: string; decision?: string }>();
   if (!meetings.length) return evidence;
   const ready = await db.query(
     "SELECT to_regclass('mn_agenda_members') IS NOT NULL AND to_regclass('mn_agenda_items') IS NOT NULL AS agenda",
   );
   if (ready.rows[0]?.agenda) {
     const agenda = await db.query(
-      `SELECT a.meeting_id, m.node_type, m.node_id, min(a.title) title
+      `SELECT a.meeting_id, m.node_type, m.node_id, min(a.title) title, min(a.id::text) agenda_id
       FROM mn_agenda_items a JOIN mn_agenda_members m ON m.agenda_item_id=a.id
       WHERE a.workspace_id=$1 AND a.meeting_id::text=ANY($2::text[])
       GROUP BY a.meeting_id,m.node_type,m.node_id HAVING count(distinct a.id)=1`,
       [ws, meetings],
     );
     for (const r of agenda.rows)
-      evidence.set([r.meeting_id, r.node_type, r.node_id].join(':'), { agenda: r.title });
+      evidence.set([r.meeting_id, r.node_type, r.node_id].join(':'), { agenda: r.title, agendaId: r.agenda_id });
   }
   const links = await db.query(
     `WITH edges AS (

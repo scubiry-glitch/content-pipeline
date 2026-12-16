@@ -77,3 +77,16 @@ it('议程对象与属性在续会上换序仍可匹配，多个决策目标时�
   const b = q('2', '损耗纳入物流报价', 'm2', 'p');
   expect(discoverLines([a, b])).toHaveLength(1);
 });
+
+it('不同目标只共享议程，不把开票问题挂到退款决策', () => {
+  const a = {
+    ...q('1', '议题：售后退款', 'm1', 'p'),
+    kind: 'meeting_signal' as const,
+    signalType: 'decision' as const,
+    scopeIds: [],
+    agenda: '售后退款',
+  };
+  const b = { ...a, id: '2', meetingId: 'm2' };
+  const x = { ...q('3', '开票渠道如何选择', 'm1', 'p'), agenda: '售后退款' };
+  expect(discoverLines([a, b, x])[0].members.map((m) => m.node.id)).toEqual(['1', '2']);
+});

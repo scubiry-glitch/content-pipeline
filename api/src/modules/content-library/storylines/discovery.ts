@@ -100,27 +100,6 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     ].sort();
     assigned.add(sourceKey(node));
   }
-  // 一场会议中，议程已有唯一的决策归属时，补接同议程内的行动与问题。
-  const topics = new Map<string, Set<AggregateLine>>();
-  const agendaKey = (n: Evidence) => JSON.stringify([n.project, n.meetingId, n.agenda]);
-  for (const line of output)
-    for (const { node } of line.members) {
-      if (!node.agenda || !node.project || node.kind !== 'meeting_signal' || node.signalType !== 'decision')
-        continue;
-      const key = agendaKey(node);
-      if (!topics.has(key)) topics.set(key, new Set());
-      topics.get(key)!.add(line);
-    }
-  for (const node of sorted) {
-    if (!node.agenda || node.projectConflict || node.decision || assigned.has(sourceKey(node))) continue;
-    if (node.kind !== 'meeting_question' && !(node.kind === 'meeting_signal' && node.signalType === 'commitment'))
-      continue;
-    const targets = topics.get(agendaKey(node));
-    if (targets?.size !== 1) continue;
-    const [line] = targets;
-    line.members.push({ node, origins: [line.key] });
-    assigned.add(sourceKey(node));
-  }
   const decisions = new Map<string, AggregateLine>();
   for (const line of output)
     for (const { node } of line.members) {
@@ -181,7 +160,13 @@ function agendaTopics(nodes: Evidence[]) {
     const direct = [...tokens(n.title)].filter(distinctive);
     const agenda = n.agenda ? [...tokens(n.agenda)].filter(distinctive) : [];
     const overlap = direct.filter((t) => agenda.includes(t));
-    const choices = overlap.length ? overlap : direct.length ? direct : agenda;
+    // 只有单主题议程可为省略对象的决策补词。问题、行动需正文印证。
+    const single =
+      n.kind === 'meeting_signal' &&
+      n.signalType === 'decision' &&
+      n.agenda &&
+      !/[与及和、，,或/；;]/.test(n.agenda);
+    const choices = overlap.length ? overlap : direct.length ? direct : single ? agenda : [];
 
     const labels = choices.length === 1 ? [choices[0]] : [];
     if (

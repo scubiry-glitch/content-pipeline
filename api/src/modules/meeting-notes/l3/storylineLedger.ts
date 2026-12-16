@@ -13,6 +13,7 @@ export type LedgerEntry = {
   severity: string | null;
   anchors: number[];
   implements?: string;
+  blockedLink?: boolean;
   related?: string;
   supersedes?: string;
 };
@@ -41,11 +42,14 @@ export async function readStorylineLedger(
  FROM v_risk_heat v JOIN mn_risks x ON x.id=v.id
  WHERE v.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))
  )
- SELECT f.*,m.meeting_date, (SELECT min(r.dst_id::text) FROM mn_relations r
+ SELECT f.*,m.meeting_date,
+ (f.kind='commitment' AND EXISTS (SELECT 1 FROM mn_relations r
+   WHERE r.workspace_id=$1 AND r.src_type='mn.commitment' AND r.src_id=f.id AND r.dst_type='mn.decision'
+     AND r.rel='implements')) AS has_link, (SELECT min(r.dst_id::text) FROM mn_relations r
  WHERE r.workspace_id=$1 AND r.src_id=f.id AND r.src_type='mn.'||f.kind
- AND r.status='active' AND r.dst_type='mn.decision' AND r.rel IN ('implements','blocks','threatens','affects')
- AND EXISTS(SELECT 1 FROM facts known WHERE known.kind='decision' AND known.id=r.dst_id)
- HAVING count(DISTINCT r.dst_id)=1) AS linked
+ AND r.status='active' AND r.dst_type='mn.decision' AND ((f.kind='commitment' AND r.rel='implements') OR
+ (f.kind IN ('risk','question') AND r.rel IN ('blocks','threatens','affects')))
+ HAVING count(DISTINCT r.dst_id)=1 AND min(r.dst_id::text) IN (SELECT known.id::text FROM facts known WHERE known.kind='decision')) AS linked
  FROM facts f LEFT JOIN v_mn_meeting m ON m.workspace_id=$1 AND m.id=f.meeting
  LEFT JOIN assets a ON a.workspace_id=$1 AND a.id=m.id
  WHERE (f.kind='risk' AND f.meeting IS NULL) OR
@@ -69,6 +73,7 @@ export async function readStorylineLedger(
     severity: r.severity,
     anchors: Array.isArray(r.anchor_turns) ? r.anchor_turns.filter(Number.isInteger) : [],
     ...(r.kind === 'decision' && previous.has(r.id) ? { supersedes: previous.get(r.id) } : {}),
+    ...(r.has_link && !decisions.has(r.linked) ? { blockedLink: true } : {}),
     ...(decisions.has(r.linked)
       ? r.kind === 'commitment'
         ? { implements: r.linked }

@@ -76,3 +76,34 @@ it('主体角色按日期展示，连续同一角色只保留首次变化并链�
   expect(html).toContain('2026-01-02');
   expect(html).toContain('星港项目');
 });
+
+it('未归线承诺区分账本关系和待核对线索，不重复提醒', () => {
+  const data: BoardData = {
+    total: 0,
+    items: [],
+    version: '1',
+    totals: { assigned: 0, actions: 2, sources: 3 },
+    unassigned: [
+      { kind: 'decision', id: 'd', text: '阶段验收' },
+      { kind: 'commitment', id: 'c', text: '交付复核' },
+      { kind: 'commitment', id: 's', text: '反馈结果' },
+    ],
+    followUps: [
+      {
+        decisionId: 'd',
+        actions: [
+          { id: 'c', basis: 'implements' },
+          { id: 's', basis: 'agenda' },
+        ],
+      },
+    ],
+  };
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <BoardContent data={data} />
+    </MemoryRouter>,
+  );
+  expect(html).toContain('已关联');
+  expect(html).toContain('同一议程，待核对');
+  expect(html).not.toContain('未归线的风险、问题与行动');
+});

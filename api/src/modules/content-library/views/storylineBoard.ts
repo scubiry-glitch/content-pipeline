@@ -1,3 +1,4 @@
+import { actionLinks } from '../storylines/actionLinks.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { summarizeLine } from '../storylines/changes.js';
 import { digest, type LineFact } from '../storylines/issues.js';
@@ -7,7 +8,9 @@ import type { KnowledgeProjection } from './projection.js';
 type LineRef = { lineId: string; key: string; label: string; ids: string[] };
 const idOf = (fact: LineFact) => fact.kind + ':' + fact.id;
 export function buildBoard(lines: LineRef[], raw: LineFact[], now: Date, since?: string) {
-  const byId = new Map(raw.map((f) => [idOf(f), f]));
+  // 消歧字段只供内部使用，不进入证据和版本摘要。
+  const hints = new Map(raw.map((f) => [idOf(f), f]));
+  const byId = new Map<string, LineFact>(raw.map(({ agendaId, blockedLink, ...fact }) => [idOf(fact), fact]));
   const assigned = new Set<string>();
   const related = new Map<string, string[]>();
   for (const f of raw) {
@@ -55,9 +58,14 @@ export function buildBoard(lines: LineRef[], raw: LineFact[], now: Date, since?:
     .filter(([key]) => !assigned.has(key))
     .map(([, fact]) => fact)
     .sort((a, b) => idOf(a).localeCompare(idOf(b)));
-  const version = digest([items.map((l) => [l.lineId, l.label, l.version]), unassigned]);
+  const followUps = actionLinks(
+    unassigned.map((f) => hints.get(idOf(f))!),
+    raw,
+  );
+  const version = digest([followUps, items.map((l) => [l.lineId, l.label, l.version]), unassigned]);
   return {
     version,
+    followUps,
     items,
     unassigned,
     totals: {
@@ -98,7 +106,12 @@ export async function readBoard(
         ? f.kind === 'question'
         : q.source === 'meeting_signal' && f.kind !== 'question' && f.kind !== 'risk'),
   );
-  const raw: LineFact[] = [...visibleLedger];
+  const agendaIds = new Map(
+    p.nodes
+      .filter((n) => n.kind === 'meeting_signal' && n.agendaId)
+      .map((n) => [n.signalType + ':' + n.id, n.agendaId]),
+  );
+  const raw: LineFact[] = visibleLedger.map((f) => ({ ...f, agendaId: agendaIds.get(idOf(f)) }));
   const visibleIds = new Set(visibleLedger.map(idOf));
   for (const node of p.nodes) {
     const kind =

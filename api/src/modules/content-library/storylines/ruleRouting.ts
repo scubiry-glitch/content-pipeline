@@ -10,6 +10,7 @@ interface CandidateBase {
   projectConflict?: boolean;
   decision?: string;
   agenda?: string;
+  agendaId?: string;
   id: string;
   subjects: string[];
   title: string;

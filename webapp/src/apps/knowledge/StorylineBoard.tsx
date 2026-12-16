@@ -45,6 +45,7 @@ export type BoardData = {
   version: string;
   totals: { sources: number; assigned: number; actions: number };
   unassigned: Evidence[];
+  followUps?: { decisionId: string; actions: { id: string; basis: 'implements' | 'turn' | 'agenda' }[] }[];
 };
 type View = 'meeting' | 'knowledge';
 export function boardLink(view: View, params: URLSearchParams, key?: string | null) {
@@ -207,8 +208,23 @@ function RoleHistory({ profile }: { profile: Profile }) {
   );
 }
 export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; view?: View }) {
+  const index = new Map(data.unassigned.map((f) => [f.kind + ':' + f.id, f]));
+  const shown = new Set<string>();
+  const basisLabels = { implements: '已关联', agenda: '同一议程，待核对', turn: '同一段原文，待核对' };
+  const groups = (data.followUps ?? []).flatMap((g) => {
+    const decision = index.get('decision:' + g.decisionId);
+    if (!decision) return [];
+    const actions = g.actions.flatMap((a) => {
+      const fact = index.get('commitment:' + a.id);
+      if (!fact || shown.has(a.id)) return [];
+      shown.add(a.id);
+      return [{ ...fact, reasons: [basisLabels[a.basis]] }];
+    });
+    return actions.length ? [{ decision, actions }] : [];
+  });
   const critical = data.unassigned.filter(
     (f) =>
+      !(f.kind === 'commitment' && shown.has(f.id)) &&
       ['risk', 'tension', 'commitment', 'question'].includes(f.kind) &&
       !['done', 'cancelled', 'closed', 'resolved'].includes(f.state ?? ''),
   );
@@ -219,6 +235,19 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
         项承诺
       </p>
       {!data.total && <p role="status">尚未形成故事线，已有事项可在下方核对。</p>}
+      {groups.length > 0 && (
+        <details className="sl-action" open>
+          <summary>
+            未归线的决策与行动（{groups.length} 项决策，{shown.size} 项行动）
+          </summary>
+          {groups.map(({ decision, actions }) => (
+            <section key={decision.id}>
+              <Rows facts={[decision]} />
+              <Rows facts={actions} />
+            </section>
+          ))}
+        </details>
+      )}
       {critical.length > 0 && (
         <details className="sl-action" open={!data.total}>
           <summary>未归线的风险、问题与行动（{critical.length}）</summary>
