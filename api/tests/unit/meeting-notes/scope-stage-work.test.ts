@@ -305,7 +305,7 @@ it('previews twenty independent cases then opens only the selected evidence with
   );
   const ranked = new Map([[docs[23].id, docs.map((d) => d.id)]]);
   const calls: string[] = [];
-  const r = await inferWork({ ...input, docs }, ranked, false, async (mode, request) => {
+  const r = await inferWork({ ...input, docs }, ranked, false, async (mode, request, _instruction) => {
     expect(JSON.stringify(request)).not.toContain('private-');
     if (mode === 'select') {
       expect(request.index).toHaveLength(20);
@@ -331,7 +331,7 @@ it('fails closed on invalid expansion requests and never supplies unavailable hi
       { ...input, docs, written: new Map() },
       new Map([[docs[7].id, docs.map((d) => d.id)]]),
       true,
-      async (mode, request) => {
+      async (mode, request, _instruction) => {
         if (mode === 'select') {
           expect(JSON.stringify(request.index)).not.toContain('移交');
           return raw;
@@ -347,7 +347,7 @@ it('fails closed on invalid expansion requests and never supplies unavailable hi
 it('runs the label-free ranking and model callback together without copying an existing reference', async () => {
   const index = await workRetrieval(input, encode);
   expect(index.ranked(true).get('a')).toEqual([]);
-  const result = await inferWork(input, index.ranked(true), true, async (mode, request) => {
+  const result = await inferWork(input, index.ranked(true), true, async (mode, request, _instruction) => {
     if (mode === 'select') throw Error('small history');
     if (request.current.facts[0].quote === a.nodes[0].quote) return JSON.stringify([seed]);
     if (request.current.facts[0].quote === b.nodes[0].quote) return JSON.stringify([continuation]);

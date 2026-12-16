@@ -4,6 +4,7 @@ import {
   priorEvidence,
   type WorkInput,
 } from '../../src/modules/meeting-notes/scope/stageWork.js';
+import { passageIndex, previewArms, retention, auditSelection } from './meeting-preview.js';
 import { freezeStack } from './meeting-stack.js';
 type Base = Parameters<typeof freezeStack>[0];
 type Input = WorkInput &
@@ -107,8 +108,16 @@ export async function workCaseStudy(input: Input, encode: Encoder) {
   ];
   const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
   const labels = new Map(visible.map((d) => [d.id, refs.filter((r) => r.meetingId === d.id)]));
-  function replay(first: boolean) {
-    const rows = packets(first);
+  const passages = await passageIndex(input, encode, nearest);
+  async function replay(first: boolean) {
+    const base = packets(first);
+    const arms = await previewArms(
+      input,
+      base.map((t) => t.joint),
+      encode,
+      nearest,
+    );
+    const rows = base.map((row, i) => ({ ...row, ...arms[i], ...passages(row.joint) }));
     // No historical label is used to construct or rank a case. Read them only after freezing all packets.
     // This is the reach of the evidence supply, not model precision. Do not send additional cases.
     const limits = [5, 10, 20, Infinity];
@@ -128,7 +137,10 @@ export async function workCaseStudy(input: Input, encode: Encoder) {
           });
       }
     }
-    function evaluate(view: 'recent' | 'goal' | 'work' | 'joint') {
+    function evaluate(
+      view: 'recent' | 'goal' | 'work' | 'joint' | 'prefix' | 'spread' | 'fixed' | 'focus' | 'layered',
+    ) {
+      const direct = retention();
       const proof = { total: links.length, source: 0, node: 0, excerpt: 0 };
       const any = counts(),
         project = counts(),
@@ -145,12 +157,18 @@ export async function workCaseStudy(input: Input, encode: Encoder) {
           (id) => id !== d.id,
         );
         for (const edge of links) {
-          if (edge.meeting !== d.id || !sources.includes(edge.prior)) continue;
+          if (edge.meeting !== d.id) continue;
+          const quote = byId.get(edge.prior)!.nodes.find((n) => n.key === edge.target)?.quote;
+          if (view === 'prefix' || view === 'spread')
+            auditSelection(direct, row.joint, packet, view, edge, quote);
+          if (view === 'layered') auditSelection(direct, row.layered, packet, 'prefix', edge, quote);
+          if (view === 'focus' || view === 'fixed')
+            auditSelection(direct, row.fixed, packet, 'prefix', edge, quote);
+          if (!sources.includes(edge.prior)) continue;
           proof.source++;
           const candidates = [...packet.sources.values()].filter((x) => x.meeting === edge.prior);
           if (candidates.some((x) => x.fact.key === edge.target)) proof.node++;
           else {
-            const quote = byId.get(edge.prior)!.nodes.find((n) => n.key === edge.target)?.quote;
             if (
               quote &&
               norm(quote) &&
@@ -193,6 +211,7 @@ export async function workCaseStudy(input: Input, encode: Encoder) {
         picks.set(d.id, [{ kind: scope.kind, id: scope.id, novel: false }]);
       }
       return {
+        ...(['prefix', 'spread', 'focus', 'fixed', 'layered'].includes(view) ? { direct } : {}),
         links: proof,
         withPrior,
         withStagePrior,
@@ -210,7 +229,12 @@ export async function workCaseStudy(input: Input, encode: Encoder) {
       goal: evaluate('goal'),
       work: evaluate('work'),
       joint: evaluate('joint'),
+      prefix: evaluate('prefix'),
+      spread: evaluate('spread'),
+      fixed: evaluate('fixed'),
+      focus: evaluate('focus'),
+      layered: evaluate('layered'),
     };
   }
-  return { ...stats, first: replay(true), back: replay(false) };
+  return { ...stats, first: await replay(true), back: await replay(false) };
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { openSelection, previewText, type PreviewMode } from './workPreview.js';
 import type { BusinessScope } from './businessScope.js';
 import type { BusinessNode } from './projectFacts.js';
 import { meetingFamilies } from './scopeDiscovery.js';
@@ -79,7 +80,19 @@ export function priorEvidence(input: WorkInput, facts: Entry[], fallback: Entry[
   });
   return visible.length ? visible : fallback;
 }
+// A passage reference is a position within this source only. The caller cannot supply text.
+export function transcriptWindows(text: string) {
+  const chars = Array.from(text),
+    rows: Entry[] = [];
+  for (let i = 0; i < chars.length; i += 180) {
+    const quote = chars.slice(i, i + 240).join('');
+    if (quote.trim()) rows.push({ kind: 'excerpt', claim: '', quote, key: 'passage:' + i });
+    if (i + 240 >= chars.length) break;
+  }
+  return rows;
+}
 export function workIndex(input: WorkInput) {
+  const windows = new Map<string, Entry[]>();
   const { workspace } = input;
   if (!workspace) throw Error('missing workspace');
   const docs = input.docs.filter((d) => d.workspace === workspace);
@@ -97,16 +110,39 @@ export function workIndex(input: WorkInput) {
   const catalog = input.catalog
     .filter((s) => s.workspace === workspace)
     .sort((a, b) => a.id.localeCompare(b.id));
-  return function prepare(id: string, ranked: string[], first: boolean) {
+  return function prepare(
+    id: string,
+    ranked: string[],
+    first: boolean,
+    passages?: ReadonlyMap<string, number[]>,
+    mode: 'transcript' | 'supplement' = 'transcript',
+  ) {
     const target = index.get(id);
     if (!target) throw Error('outside sample');
     const admitted = (at?: string) => !first || !!(at && target.d.when && at < target.d.when);
     const used = new Set([target.family]);
     const actors = new Map<string, string>();
     const sources = new Map<string, { meeting: string; fact: Entry }>();
+    function read(row: NonNullable<typeof target>) {
+      if (row.d.id === id) return row.facts;
+      const available = first ? priorEvidence(input, row.facts, row.fallback, target!.d.when) : row.facts;
+      if (!passages) return available;
+      if (!windows.has(row.d.id)) windows.set(row.d.id, transcriptWindows(row.d.text));
+      const pool = windows.get(row.d.id)!;
+      const selected = passages.get(row.d.id);
+      if (
+        !selected?.length ||
+        selected.length > 10 ||
+        new Set(selected).size !== selected.length ||
+        selected.some((i) => !Number.isInteger(i) || !pool[i])
+      )
+        throw Error('invalid passage positions');
+      const stage = mode === 'supplement' ? available.filter((f) => f.kind !== 'excerpt') : [];
+      return [...stage, ...selected.slice(0, 10 - stage.length).map((i) => pool[i])];
+    }
     function describe(row: NonNullable<typeof target>, prefix: string) {
       const historical = first && row.d.id !== id;
-      const entries = historical ? priorEvidence(input, row.facts, row.fallback, target!.d.when) : row.facts;
+      const entries = read(row);
       const facts = entries.map((fact, i) => {
         const at = prefix + (i + 1);
         sources.set(at, { meeting: row.d.id, fact });
@@ -147,23 +183,26 @@ export function workIndex(input: WorkInput) {
       );
     const allowed = (scope: string) =>
       available.some((s) => s.id === scope) && !input.deny.has(id + ':' + scope);
+    const previewFacts = (i: number) => {
+      if (i < 0 || i >= 20 || !eligible[i]) return [];
+      const row = index.get(eligible[i])!;
+      return read(row);
+    };
     return {
       workspace,
       first,
+      previewFacts,
       id,
       family: target.family,
       eligible,
-      preview: () =>
+      preview: (mode: PreviewMode = 'prefix') =>
         eligible.slice(0, 20).map((source, i) => {
           const row = index.get(source)!;
-          const facts = first ? priorEvidence(input, row.facts, row.fallback, target.d.when) : row.facts;
+          const facts = previewFacts(i);
           return {
             code: 'R' + (i + 1),
             title: row.d.title.slice(0, 80),
-            work: facts
-              .map((f) => f.claim || f.quote)
-              .join('。')
-              .slice(0, 180),
+            work: previewText(facts, mode),
           };
         }),
       request: { current, history, catalog: menu },
@@ -332,6 +371,7 @@ export async function inferWork(
   ranked: ReadonlyMap<string, string[]>,
   first: boolean,
   infer: Infer,
+  mode: PreviewMode = 'prefix',
 ) {
   const prepare = workIndex(input);
   const packets: Packet[] = [];
@@ -342,25 +382,14 @@ export async function inferWork(
     let packet = prepare(d.id, ranked.get(d.id) ?? [], first);
     if (!packet.request.current.facts.length) continue;
     if (packet.eligible.length > 5) {
-      const index = packet.preview();
+      const index = packet.preview(mode);
       const raw = await infer('select', { current: packet.request.current, index }, SELECT_INSTRUCTION);
-      const map = new Map(index.map((x, i) => [x.code, packet.eligible[i]]));
-      let selected: string[];
-      try {
-        selected = z.array(z.string()).max(5).parse(JSON.parse(raw));
-      } catch {
+      const selected = openSelection(packet.eligible, raw);
+      if (!selected) {
         invalid++;
         continue;
       }
-      if (selected.length !== new Set(selected).size || selected.some((code) => !map.has(code))) {
-        invalid++;
-        continue;
-      }
-      packet = prepare(
-        d.id,
-        selected.map((code) => map.get(code)!),
-        first,
-      );
+      packet = prepare(d.id, selected, first);
     }
     const raw = await infer('decide', packet.request, WORK_INSTRUCTION);
     packets.push(packet);
