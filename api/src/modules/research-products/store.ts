@@ -1,6 +1,7 @@
 import { freshnessGap } from './publicSearch.js';
 import { studyInput } from './dualTrack.js';
 import { evaluateEgressGate } from '../../kernel/egress/gate.js';
+import { nonNews } from './newsIntake.js';
 import type { Concern } from './concerns.js';
 import { scheduleStatus } from './schedule.js';
 import { randomUUID } from 'node:crypto';
@@ -262,7 +263,8 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
     ],
   );
   const entries = new Map((r.input.evidence ?? []).map((e) => [e.id, e]));
-  for (const row of ev.rows)
+  for (const row of ev.rows) {
+    if (r.kind !== 'study' && row.sourceId && (row.entry.channel === '当日农历 节日' || nonNews(row.entry.title))) continue;
     entries.set(row.id, {
       ...row.entry,
       id: row.id,
@@ -271,6 +273,7 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
       sourceUrl: row.url,
       publisher: row.publisher,
     });
+  }
   const stale = freshnessGap([...entries.values()],r.input.cutoff);
   if (stale && r.kind!=='study') gaps.push(stale);
   const h = await db.query(

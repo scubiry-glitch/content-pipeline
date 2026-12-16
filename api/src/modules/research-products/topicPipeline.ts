@@ -1,4 +1,5 @@
 import { isPrimaryHost } from './publicSearch.js';
+import { newsHits } from './newsIntake.js';
 import { externalGap } from './externalReview.js';
 import { mergeConcerns } from './dualTrack.js';
 /** 选题流水线（对齐 vm46）：先立候选池，再逐题补搜落库，最后逐题独立评审。
@@ -113,7 +114,7 @@ async function deepen(
   const query = c.keywords.join(' ');
   const hits = await deps.gather(query, { dateRange: c.tier === '加速趋势' ? 'month' : 'week' });
   const fresh: Evidence[] = [];
-  for (const hit of hits) {
+  for (const hit of newsHits(hits, r.input.cutoff, c.tier === '加速趋势' ? 30 : 7)) {
     try {
       const at = hit.publishedAt ? new Date(hit.publishedAt) : null;
       if (!at || !Number.isFinite(at.getTime()) || at.getTime() > Date.parse(r.input.cutoff)) continue;

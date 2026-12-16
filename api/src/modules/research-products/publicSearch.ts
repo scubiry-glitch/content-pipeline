@@ -78,9 +78,9 @@ export async function verifiedResearchSearch(
   service: Pick<import('../../services/webSearch.js').WebSearchService,'search'|'searchWithDeepSeek'>,
   query: string,
   fallback = researchSearchFallbackAvailable(),
-  dateRange: 'week' | 'month' = 'week',
+  dateRange: 'day' | 'week' | 'month' = 'week',
 ) {
-  const options = {query, maxResults:10, includeContent:true, verifiedSearchOnly:true, filters:{dateRange}};
+  const options = {query, maxResults:dateRange === 'day' ? 20 : 10, includeContent:true, verifiedSearchOnly:true, filters:{dateRange}};
   try {
     const results = await service.search(options);
     if (!fallback || results.some(r => r.publishedAt)) return results;

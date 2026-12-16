@@ -1,3 +1,4 @@
+import { newsStats } from './newsIntake.js';
 import { citationSummary } from './citationSummary.js';
 import { recordFeedback } from './feedback.js';
 import { scheduleStatus } from './schedule.js';
@@ -153,7 +154,8 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
         [ws, id],
       );
       const { claim, lease_until, ...detail } = r as typeof r & { lease_until: unknown };
-      return { ...detail, citationSummary:citationSummary(r), artifacts: artifacts.rows, receipts: receipts.rows, attemptHistory: attempts.rows };
+      const news = r.kind !== 'study' && r.input.evidence ? newsStats(r.input.evidence, r.input.cutoff) : undefined;
+      return { ...detail, news, citationSummary:citationSummary(r), artifacts: artifacts.rows, receipts: receipts.rows, attemptHistory: attempts.rows };
     });
   });
   app.post('/runs/:id/feedback', async req => {

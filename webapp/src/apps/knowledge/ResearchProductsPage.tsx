@@ -57,6 +57,7 @@ interface Run {
 }
 interface Detail extends Run {
   result: any;
+  news?: { links24: number; titles24: number; links72: number };
   citationSummary?: string;
   decisions?: {stage:string; key:string; action:string; cardMessageId?:string | null}[];
   input: {
@@ -190,6 +191,7 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
       <p>
         {states[r.state]} · v{r.version}
       </p>
+      {r.news && <p>截稿前 24 小时 · {r.news.links24} 个链接，{r.news.titles24} 个不同标题　近 72 小时 · {r.news.links72} 个链接</p>}
       {r.citationSummary && <p><strong>{r.citationSummary}</strong></p>}
       {r.error && <p role="alert">{r.error}</p>}
       {r.state === 'failed' && <button onClick={() => action(() => post('retry'))}>{r.result.renderPending ? '沿用已保存的评审，重试排版' : '重试本期'}</button>}

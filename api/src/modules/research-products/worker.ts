@@ -1,3 +1,4 @@
+import { supplementNews } from './newsIntake.js';
 import { loadConcerns } from './concerns.js';
 import type { PoolClient } from 'pg';
 import { getWebSearchService } from '../../services/webSearch.js';
@@ -65,6 +66,7 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
     }
   }
   for (const channel of r.input.config.channels) {
+    if (r.kind !== 'study' && channel.trim() === '当日农历 节日') continue;
     const fetchHits = (query: string) =>
       searchChannel(tx, ws, query, () =>
         verifiedResearchSearch(getWebSearchService(), query),
@@ -83,6 +85,19 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
       }
     }
     try {
+      if (r.kind !== 'study') {
+        const days = r.kind === 'topics' ? Math.max(30, r.input.config.lookbackDays) : r.input.config.lookbackDays;
+        hits = await supplementNews(hits, r.input.cutoff, days, async () => {
+          const since = new Date(Date.parse(r.input.cutoff) - 86400000)
+            .toLocaleDateString('sv-SE', { timeZone: r.input.config.timezone });
+          try {
+            return await verifiedResearchSearch(getWebSearchService(), channel + ' ' + since + ' 最新公告 新闻', undefined, 'day');
+          } catch {
+            gaps.push(channel + ' · 近一天补查失败');
+            return [];
+          }
+        });
+      }
       let found = 0;
       for (const hit of hits) {
         try {
