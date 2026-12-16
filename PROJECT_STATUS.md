@@ -1,16 +1,17 @@
 # 项目状态
 
-**更新**：2026-12-09（ADR-007 收尾后）
-> 目标：[WHY.md](WHY.md)（v2.0，已冻结）。本文件只做总览，细节以两份进度文件为准。
+**更新**：2026-12-16（新增 ADR-008 独立设计线，其余沿用 12 月 9 日总览）
+> 目标：[WHY.md](WHY.md)（v2.0，已冻结）。本文件只做总览，细节以各线进度文件为准。
 
 ## 一句话
 
 底座（内核、outbox、契约测试、`/api/v1`）已到位；"会议 → 账本 → 规划"主链路各段都已建好但尚未被日常使用；租户隔离未开始。ADR-007 工程收口已按收窄范围完成（护栏全绿、迁移统一到账本、定时任务一张表、四条棘轮），接下来回到 ADR-006 主链路。
 
-## 进行中的两条线
+## 各线状态
 
 | 线 | 计划 | 进度 | 当前 | 下一个 |
 |---|---|---|---|---|
+| 故事线 v2.0 | [ADR-008](03-architecture/ADR/008-execution-plan.md) | [进度](03-architecture/ADR/008-execution-progress.md) | S0.0 设计提案 | S0.1 回放与诊断 |
 | 产品主线 | [ADR-006](03-architecture/ADR/006-execution-plan.md) | [进度](03-architecture/ADR/006-execution-progress.md) | Phase 5 | 待用户：P1.9 L2 抽样、P3.4 规划页实际使用、P5.4 连续 3 天 QC 记录；P5.5 旧引擎退役待确认 |
 | 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | ✅ 完成（§1.1 收窄范围） | 无；成本记账表与预算（C4/C5）用户决定暂缓，C6 未排期；改动已于 2026-12-09 22:16 随活 API 重启生效 |
 | 租户隔离 | [隔离线](03-architecture/ADR/006-tenancy-track.md) | 同 ADR-006 进度文件 | 未开始 | T1；**第二个真实用户 / 私有部署之前必须完成** |
