@@ -62,7 +62,7 @@ export async function filterClaimableMnRuns<
     created_at?: string | Date | null;
   },
 >(db: RunDbLike, workerId: string, rows: T[]): Promise<T[]> {
-  if (!rows.length || workerId === beijing) return [];
+  if (!rows.length) return [];
   const wsIds = rows.map((r) => r.workspace_id).filter((id): id is string => Boolean(id));
   const liveByWs = await fetchLiveWorkersByWorkspace(db, wsIds);
   const nowMs = Date.now();
@@ -93,7 +93,7 @@ export async function prepareMnRunClaimWithFailover(
   db: RunDbLike,
   params: { runId: string; node: string; dispatchInstance?: string },
 ): Promise<{ allowed: boolean; failover?: { from: string; to: string; reason: string } }> {
-  if (params.node === beijing) return { allowed: false };
+  if (params.node === beijing && !params.dispatchInstance) return { allowed: false };
   const res = await db.query(
     `SELECT workspace_id::text AS workspace_id, target_worker, preferred_worker,
             failed_workers, created_at, next_retry_at, metadata->>'routeMode' AS route_mode
@@ -111,7 +111,8 @@ export async function prepareMnRunClaimWithFailover(
         next_retry_at?: string | Date | null;
       }
     | undefined;
-  if (!row) return { allowed: true };
+  if (!row) return { allowed: params.node !== beijing };
+  if (params.node === beijing && !row.workspace_id) return { allowed: false };
   if (row.next_retry_at && new Date(row.next_retry_at).getTime() > Date.now()) {
     return { allowed: false };
   }

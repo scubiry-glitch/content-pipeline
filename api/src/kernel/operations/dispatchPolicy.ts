@@ -6,14 +6,10 @@
 export const laptop = 'laptop-worker';
 export const beijing = 'volcano-beijing';
 export const localMac = 'local-mac';
-/**
- * 火山北京上的会议分析 worker（WORKER_ID=cloud-worker-14，经 Bella 调 glm-5.3-flash）。
- * 2026-12-14 用户决定放开限制：会议原文可显式派到这台云服务器分析。
- * 与调度节点 `volcano-beijing`（配图/写作）是同一台机器的不同进程，后者仍不领私密任务。
- */
+// Legacy explicit meeting target. New requests use the unified Beijing identity.
 export const cloudWorker14 = 'cloud-worker-14';
 export const KNOWN_WORKERS = [beijing, laptop, localMac, cloudWorker14, 'vm46'] as const;
-const MEETING_NODES: string[] = [laptop, localMac, cloudWorker14];
+const MEETING_NODES: string[] = [laptop, localMac, cloudWorker14, beijing];
 export const HEARTBEAT_TTL_SECONDS = 90;
 
 export type Feature =
@@ -37,7 +33,7 @@ export type Worker = {
 
 export type FailedWorkersMap = Record<string, string>;
 
-const PRIVATE_TASKS = new Set<Feature>(['meeting', 'ceo', 'review', 'excerpt']);
+const PRIVATE_TASKS = new Set<Feature>(['ceo', 'review', 'excerpt']);
 
 const NON_RETRYABLE_PATTERNS: readonly RegExp[] = [
   /\b(?:cancelled|canceled|aborted by user)\b/i,
@@ -49,7 +45,7 @@ const NON_RETRYABLE_PATTERNS: readonly RegExp[] = [
   /^(?:limited|quota_limited|daily_limit)$/i,
 ];
 
-/** Cloud node (`volcano-beijing`) is strictly blocked from private / raw-meeting tasks. */
+/** Beijing meeting claims require an explicit target below. */
 export function isWorkerEligibleForTask(worker: string, task: Feature): boolean {
   if (!(KNOWN_WORKERS as readonly string[]).includes(worker)) return false;
   if (worker === 'vm46') return task === 'document';
@@ -66,7 +62,7 @@ export function meetingTarget(hint: string | null | undefined): string {
     throw Error('该节点不能领取会议任务');
   }
   // 12-15 路由评估：本机 3/3 成功约 2 分钟，笔记本/14 走跨境隧道连库常超时，未指定节点的会议默认改由本机跑。
-  return trimmed || localMac;
+  return trimmed === cloudWorker14 ? beijing : trimmed || localMac;
 }
 
 /** Ordered worker preference chain per task, preserving optional eligible preferred override. */
@@ -201,10 +197,14 @@ export function canFallbackClaimQueueItem(params: {
 
   const nowMs = params.nowMs ?? Date.now();
   const offlineGraceMs = params.offlineGraceMs ?? HEARTBEAT_TTL_SECONDS * 1000;
-  const preferred = params.preferredWorker?.trim() || null;
+  const hint = params.preferredWorker?.trim() || null;
+  const unified = workerId === beijing || liveWorkers.some(w => w.worker === beijing && w.features.includes(task));
+  const preferred = hint === cloudWorker14 && unified ? beijing : hint;
   const prunedFailed = pruneFailedWorkers(params.failedWorkers, nowMs);
 
-  if (workerId === cloudWorker14 && task === 'meeting' && preferred !== workerId)
+  if (unified && prunedFailed[cloudWorker14] && !prunedFailed[beijing])
+    prunedFailed[beijing] = prunedFailed[cloudWorker14];
+  if ((workerId === beijing || workerId === cloudWorker14) && task === 'meeting' && (preferred !== workerId || params.routeMode === 'auto'))
     return {allowed:false,failover:false,reason:'explicit-cloud-only'};
   if (params.routeMode === 'locked')
     return {allowed: preferred === workerId, failover:false, reason:'locked'};

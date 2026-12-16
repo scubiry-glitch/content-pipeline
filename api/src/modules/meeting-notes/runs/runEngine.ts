@@ -175,7 +175,7 @@ export class RunEngine {
         return { recovered: 0 };
       }
       const workerId = getWorkerId();
-      if (workerId === beijing) return { recovered: 0 };
+      if (workerId === beijing && !this.dispatchInstance) return { recovered: 0 };
       // 质量v2 · Fix B：min-age 安全垫（10s）。pm2 restart 期间老进程在 SIGKILL 前
       // 的 1.6s kill_timeout 内仍有可能 reaper / in-memory 抢拿新 queued run，
       // 导致老代码执行（实测 Phase 8 验证时旧 pid 390917 抢拿了 108b2809）。
@@ -1053,7 +1053,6 @@ export class RunEngine {
     //      （被 reaper cancel / 已 succeeded / 重复入队的 stale 副本），直接 skip 不跑 LLM
     const { getWorkerId } = await import('../../run-routing/index.js');
     const node = getWorkerId();
-    if (node === beijing) return;
     const gate = await prepareMnRunClaimWithFailover(this.deps.db, { runId: payload.runId, node, dispatchInstance: this.dispatchInstance });
     if (!gate.allowed) { console.log(`[RunEngine] skip claim ${payload.runId} (worker=${node})`); return; }
     const claim = await this.deps.db.query(
@@ -1065,7 +1064,12 @@ export class RunEngine {
               preferred_worker = COALESCE(preferred_worker, target_worker), target_worker = $5,
               metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('apiHost', $3::text, 'apiPid', $4::int)
         WHERE id = $1 AND state = 'queued'
-          AND ($6::boolean OR target_worker IS NULL OR target_worker=$5)
+          AND ($6::boolean OR target_worker IS NULL OR target_worker=$5
+               OR ($5='volcano-beijing' AND target_worker='cloud-worker-14'))
+          AND ($5<>'volcano-beijing' OR (
+               module='mn' AND scope_kind='meeting'
+               AND coalesce(preferred_worker,target_worker) IN ('volcano-beijing','cloud-worker-14')
+               AND coalesce(metadata->>'routeMode','preferred')<>'auto'))
           AND (next_retry_at IS NULL OR next_retry_at <= NOW())
         RETURNING id`,
       [payload.runId, this.workerId, osHostname(), process.pid, node, Boolean(gate.failover)],

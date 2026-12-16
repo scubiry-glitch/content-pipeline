@@ -333,6 +333,9 @@ export async function workerPanel(db: Db, ws: string, change?: {worker:string; i
   const mail = await db.query(
     `SELECT count(*)::int AS leased, count(*) FILTER (WHERE writing_due_at<=now())::int AS due
      FROM cl_moments WHERE workspace_id=$1 AND writing_state='leased'`,[ws]);
-  return {workers:status.workers ?? [], tasks:(status.tasks??[]).map(({task,worker,outcome,leased,attempts}) =>
+  const nodes = status.workers ?? [];
+  const merged = nodes.some(w=>w.worker===beijing && w.features.includes('meeting'));
+  const workers = nodes.filter(w=>!merged || w.worker!=='cloud-worker-14' || w.online);
+  return {workers, tasks:(status.tasks??[]).map(({task,worker,outcome,leased,attempts}) =>
     ({task,worker,outcome,leased,attempts})), runs:runs.rows, mailbox:mail.rows[0]};
 }

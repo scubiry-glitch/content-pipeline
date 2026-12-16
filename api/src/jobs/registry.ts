@@ -74,6 +74,13 @@ export const sourceMomentJob = {
       if (getWorkerId() !== 'volcano-beijing') throw Error('小笺 worker 路由身份不匹配');
       return ctx.standalone();
     }
+    if (env.WORKER_ID === 'volcano-beijing') {
+      if (!ctx.dispatch || env.MN_WORKER_ONLY !== 'true' || momentWorkerEnabled(env) !== true)
+        throw Error('北京信笺必须使用已绑定的统一 Worker');
+      const { startStandalone } = await import('../scripts/moment-worker.js');
+      ctx.onClose(await startStandalone(env, message => process.stdout.write(message + '\n'), ctx.dispatch));
+      return;
+    }
     const expected = env.WORKER_ID === 'local-mac' ? 'local-mac' : 'laptop-worker';
     if (momentWorkerEnabled(env) !== true || env.WORKER_ID !== expected) {
       throw Error('小笺启动方式或主机不匹配');
@@ -124,16 +131,18 @@ export const JOBS: JobDef[] = [
     phase: 'schedulers',
     failure: 'warn',
     enabled: (env) =>
-      env.DISPATCH_DISABLED !== 'true' && (env.WORKER_ID === 'laptop-worker' || env.WORKER_ID === 'local-mac' || env.WORKER_ID === 'cloud-worker-14')
+      env.DISPATCH_DISABLED !== 'true' && (env.WORKER_ID === 'laptop-worker' || env.WORKER_ID === 'local-mac' || env.WORKER_ID === 'cloud-worker-14' || env.WORKER_ID === 'volcano-beijing')
         ? true
         : null,
     async start(ctx, env) {
       const { getWorkerId } = await import('../modules/run-routing/index.js');
       const worker = getWorkerId();
-      if (worker !== 'laptop-worker' && worker !== 'local-mac' && worker !== 'cloud-worker-14') throw Error('会议节点身份不匹配');
+      if (worker !== 'laptop-worker' && worker !== 'local-mac' && worker !== 'cloud-worker-14' && worker !== 'volcano-beijing') throw Error('会议节点身份不匹配');
+      if (worker === 'volcano-beijing' && (env.MN_WORKER_ONLY !== 'true' || momentWorkerEnabled(env) !== true))
+        throw Error('北京统一 Worker 未绑定到指定主机');
       const { repairAttendance } = await import('../modules/meeting-notes/index.js');
-      // cloud-worker-14（火山北京）只报会议分析：用户 12-14 只放开会议原文，不接 CEO / 名单复核
-      const cloud = worker === 'cloud-worker-14';
+      // 北京只接受明确指派的会议，信笺在专用连接池启动后追加能力。
+      const cloud = worker === 'cloud-worker-14' || worker === 'volcano-beijing';
       const review = !cloud && attendanceWorkerEnabled();
       const features: Feature[] = [];
       if (env.MN_API_ONLY !== 'true') features.push('meeting');
@@ -163,6 +172,7 @@ export const JOBS: JobDef[] = [
     failure: 'warn',
     warnPrefix: '[Server] remote infographic worker failed to start:',
     enabled: (env) => {
+      if (env.WORKER_ID === 'volcano-beijing') return null; // started once on the dedicated moments pool
       const explicit = env.CONTENT_INFOGRAPHIC_WORKER_ENABLED?.trim().toLowerCase();
       if (explicit === '0' || explicit === 'false') return '🖼️ [infographic-worker] 已禁用';
       if (explicit === 'true' || explicit === '1') return true;

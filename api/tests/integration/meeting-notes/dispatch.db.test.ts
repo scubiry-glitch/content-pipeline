@@ -1,3 +1,4 @@
+import {prepareMnRunClaimWithFailover} from '../../../src/modules/meeting-notes/runs/workerFailover.js';
 import { it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -74,6 +75,18 @@ it('支持首选选举、失败冷却重试切换、offline接管、信息图备
 
     try {
       await Promise.all([local.tick(), macMini.tick(), cloud.tick()]);
+      cloud.enable('meeting');
+      await cloud.tick();
+      await db.query(`CREATE TABLE mn_runs(id uuid PRIMARY KEY, workspace_id uuid NOT NULL,
+        state text, target_worker text, preferred_worker text, failed_workers jsonb, created_at timestamptz,
+        next_retry_at timestamptz, metadata jsonb)`);
+      const id=randomUUID();
+      await db.query(`INSERT INTO mn_runs VALUES($1,$2,'queued','cloud-worker-14','cloud-worker-14','{}',now(),NULL,'{"routeMode":"locked"}')`,[id,ws]);
+      const gate=(instance:string)=>prepareMnRunClaimWithFailover({query},{runId:id,node:'volcano-beijing',dispatchInstance:instance});
+      expect((await gate(cloud.instance)).allowed).toBe(true);
+      expect((await gate(randomUUID())).allowed).toBe(false);
+      await db.query("UPDATE mn_runs SET target_worker='local-mac', preferred_worker='local-mac' WHERE workspace_id=$1",[ws]);
+      expect((await gate(cloud.instance)).allowed).toBe(false);
       let n = 0;
       const work = async () => {
         n++;

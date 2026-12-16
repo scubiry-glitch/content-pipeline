@@ -55,3 +55,16 @@ it('拒绝 Mini 与 MacBook 身份互换及缺少主机绑定',()=>{
   expect(()=>assertMacIdentity('laptop-worker','book',config)).not.toThrow();
   expect(()=>assertMacIdentity('local-mac','mini',config)).not.toThrow();
 });
+
+import {meetingTarget,beijing,cloudWorker14} from '../../../src/kernel/operations/dispatchPolicy.js';
+it('北京合并后仅可显式接会议，旧名称仍然有效',()=>{
+ const bj={worker:beijing,features:['meeting'],free:1};
+ for(const target of [cloudWorker14,beijing]){
+   expect(meetingTarget(target)).toBe(beijing);
+   expect(claim({task:'meeting',workerId:beijing,preferredWorker:target,routeMode:'locked',queuedAgeMs:0,liveWorkers:[bj]}).allowed).toBe(true);
+ }
+ for(const task of ['ceo','excerpt','review'] as const) expect(isWorkerEligibleForTask(beijing,task)).toBe(false);
+ for(const target of ['local-mac',null]) expect(claim({task:'meeting',workerId:beijing,preferredWorker:target,queuedAgeMs:200000,liveWorkers:[bj]}).allowed).toBe(false);
+ expect(choose('meeting',[bj])).toBeNull();
+ expect(meetingTarget(null)).toBe('local-mac');
+});

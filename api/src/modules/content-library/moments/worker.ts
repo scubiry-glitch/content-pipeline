@@ -69,7 +69,7 @@ export function startMomentWorker(options: WorkerOptions) {
   const cloud = env.WORKER_ID === 'volcano-beijing';
   const writer = env.MOMENTS_WRITING_APPROVAL || env.PUBLIC_ENRICH_APPROVAL ? createMomentWriter(env) : null;
   const own =
-    options.keepAlive && cloud
+    options.keepAlive && cloud && !options.dispatch
       ? createDispatch({
           query,
           tx,

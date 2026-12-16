@@ -1,3 +1,4 @@
+import type { Dispatch } from '../kernel/operations/dispatch.js';
 import { basename } from 'node:path';
 import pg, { type Pool } from 'pg';
 import { standaloneMode } from '../config/momentWorker.js';
@@ -25,9 +26,10 @@ function workspaceTransaction(pool: Pool): MomentTransaction {
 
 type Log = (message: string) => void;
 
-async function startStandalone(env: NodeJS.ProcessEnv, log: Log) {
+export async function startStandalone(env: NodeJS.ProcessEnv, log: Log, dispatch?: Dispatch) {
   const mode = standaloneMode(env);
   if (mode.kind === 'waiting') {
+    if (dispatch) throw Error('北京信笺缺少专用数据库配置');
     log('[source-moments] 等待专用数据库配置，配置后需重启');
     const timer = setInterval(() => log('[source-moments] 等待配置'), 3600000);
     return () => clearInterval(timer);
@@ -46,7 +48,7 @@ async function startStandalone(env: NodeJS.ProcessEnv, log: Log) {
     const { MOMENTS_DATABASE_URL, MOMENTS_DATABASE_URL_FILE, ...workerEnv } = env;
     const task = startMomentWorker({
       query: (sql, params) => pool.query(sql, params),
-      withWorkspaceTx: workspaceTransaction(pool), env: workerEnv, log, keepAlive: true,
+      withWorkspaceTx: workspaceTransaction(pool), env: workerEnv, log, keepAlive: true, ...(dispatch ? {dispatch} : {}),
     });
     log('[source-moments] 独立数据库模式已启动');
     return async () => {

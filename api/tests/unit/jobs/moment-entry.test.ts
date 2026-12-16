@@ -112,3 +112,19 @@ describe('小笺独立入口', () => {
     expect(script).not.toMatch(/dotenv|server\.js|initDatabase|ensure\w+Schema/);
   });
 });
+
+it('北京单进程复用调度实例和独立信笺连接，信息图只启动一次',async()=>{
+  const combined={...env,MN_WORKER_ONLY:'true',MOMENTS_DATABASE_URL:url,CONTENT_INFOGRAPHIC_WORKER_ENABLED:'true'};
+  const jobs=jobsFor('worker','schedulers');
+  expect(jobs.find(j=>j.id==='dispatch')!.enabled!(combined)).toBe(true);
+  expect(jobs.find(j=>j.id==='remote-infographic-worker')!.enabled!(combined)).toBeNull();
+  const dispatch={instance:'same'};
+  const onClose=vi.fn();
+  const job=jobs.find(j=>j.id==='source-moments')!;
+  await job.start({dispatch,onClose} as unknown as Parameters<typeof job.start>[0],combined);
+  expect(stubs.worker).toHaveBeenCalledOnce();
+  expect(stubs.worker.mock.calls[0][0].dispatch).toBe(dispatch);
+  expect(stubs.pool).toHaveBeenCalledWith(expect.objectContaining({connectionString:url}));
+  await onClose.mock.calls[0][0]();
+  expect(stubs.end).toHaveBeenCalledOnce();
+});
