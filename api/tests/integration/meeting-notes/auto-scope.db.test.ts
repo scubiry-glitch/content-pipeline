@@ -355,6 +355,80 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await reconcileTags(db, w);
     expect((await derived()).length).toBe(1);
     expect((await reconcileTags(db, w)).changes).toBe(0);
+    // One commissioning organization, three work products, two explicitly
+    // named project proofs. Round-trip the v2 offsets through PostgreSQL jsonb.
+    const work = [randomUUID(), randomUUID(), randomUUID()];
+    for (const [i, meeting] of work.entries()) {
+      const deliverable = ['四号水位图板', '东厅灯光模型', '潮汐定时装置'][i];
+      const node = randomUUID();
+      const action = '本周制作' + deliverable;
+      const quote = (i === 2 ? '本批' : '潮生工程') + '确定交付' + deliverable;
+      const context = {
+        commissioner: { turn: 3, quote: '青鸟社委托制作' + deliverable, value: '青鸟社' },
+        objective: { turn: 4, quote: deliverable + '用于复原南馆潮汐过程', value: '复原南馆潮汐过程' },
+        acceptance: { turn: 5, quote: deliverable + '要求误差小于三秒', value: '误差小于三秒' },
+      };
+      const content = [action, quote, ...Object.values(context).map((c) => c.quote)].join('\n\n');
+      const stage = buildStage0({ content });
+      const sk = {
+        decisions: [],
+        commitments: [
+          {
+            localId: 'C1',
+            quote: action,
+            anchorTurns: [1],
+            mandate: {
+              deliverable,
+              quote,
+              turn: 2,
+              project: i === 2 ? undefined : '潮生工程',
+              context,
+            },
+          },
+        ],
+      } as unknown as Parameters<typeof takeMandates>[1];
+      const snapshot = snapshotMandates({ workspace: w, meeting }, stage, takeMandates(stage, sk), sk, {
+        C1: { type: 'mn.commitment', id: node },
+      });
+      expect(snapshot.version).toBe(2);
+      await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'例会',$3)", [
+        meeting,
+        w,
+        content,
+      ]);
+      await db.query(
+        "INSERT INTO mn_commitments VALUES($1,$2,$3,$4,NULL,$5,'staged',ARRAY[1],now(),now(),'active',NULL,'internal')",
+        [node, w, meeting, action, JSON.stringify([{ quote: action }])],
+      );
+      await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())", [
+        randomUUID(),
+        w,
+        meeting,
+        JSON.stringify({ stageMandates: snapshot }),
+      ]);
+      await reconcileTags(db, w);
+    }
+    const workTags = async () =>
+      (
+        await db.query(
+          `SELECT s.name FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
+      WHERE m.workspace_id=$1 AND m.meeting_id=$2 ORDER BY s.kind`,
+          [w, work[2]],
+        )
+      ).rows
+        .map((r) => r.name)
+        .sort();
+    expect(await workTags()).toEqual(['潮生工程', '青鸟社'].sort());
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query(
+      "UPDATE assets SET content=replace(content,'误差小于三秒','误差小于五秒') WHERE workspace_id=$1 AND id=$2",
+      [w, work[0]],
+    );
+    await reconcileTags(db, w);
+    expect(await workTags()).toEqual(['青鸟社']);
+    await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [w, work[1]]);
+    await reconcileTags(db, w);
+    expect(await workTags()).toEqual([]);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

@@ -1,4 +1,4 @@
-import type { DeliveryIndex, DeliveryProof } from './deliveryScopes.js';
+import { eligibleCommission, type DeliveryIndex, type DeliveryProof } from './deliveryScopes.js';
 import type { MeetingClue } from './subjectGrowth.js';
 import { meetingNames } from './subjectGrowth.js';
 import type { SuggestDb } from './suggestRepository.js';
@@ -73,8 +73,10 @@ export async function readDeliveryPolicy(db: SuggestDb, workspace: string): Prom
 
 const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
 const compact = (s: string) => norm(s).replace(/\s+/g, '');
-const roles = ['project', 'provider', 'recipient'] as const;
+const roles = ['project', 'provider', 'recipient', 'commissioner'] as const;
 type Role = (typeof roles)[number];
+const roleName = (p: DeliveryProof, role: Role) =>
+  role === 'commissioner' ? p.context?.commissioner.value : p[role];
 const kindOf = (role: Role): Kind => (role === 'project' ? 'project' : 'client');
 
 // Only original Stage evidence can support another meeting. Inferred assignments,
@@ -127,7 +129,11 @@ export function deliveryGrowth(
     );
   }
   const claimed = { project: new Set<string>(), client: new Set<string>() };
-  for (const p of rows) for (const k of roles) if (p[k]) claimed[kindOf(k)].add(norm(p[k]!));
+  for (const p of rows)
+    for (const k of roles) {
+      const name = roleName(p, k);
+      if (name) claimed[kindOf(k)].add(norm(name));
+    }
   const allowed = (meeting: string, role: Role, name: string) => {
     const n = norm(name),
       kind = kindOf(role);
@@ -154,7 +160,12 @@ export function deliveryGrowth(
     return true;
   };
   const original = rows.filter((p) => {
-    const fields = roles.flatMap((k) => (p[k] ? [norm(p[k]!)] : []));
+    const fields = [p.project, p.provider, p.recipient].flatMap((v) => (v ? [norm(v)] : []));
+    if (p.context) {
+      const { commissioner } = p.context;
+      if ([p.project, p.provider].some((v) => v && norm(v) === norm(commissioner.value))) return false;
+      if (!eligibleCommission(p.context, p.deliverable, p.action, p.quote)) return false;
+    }
     return (
       fields.length === new Set(fields).size &&
       fields.every((n) => eligibleSubject(n, norm(p.quote), p.quote)) &&
@@ -180,7 +191,7 @@ export function deliveryGrowth(
   const byRole = new Map<string, { role: Role; peers: DeliveryProof[] }>();
   for (const p of original)
     for (const role of roles) {
-      const name = p[role];
+      const name = roleName(p, role);
       if (!name || !allowed(p.meeting, role, name)) continue;
       const key = role + ':' + norm(name);
       const group = byRole.get(key) ?? { role, peers: [] as DeliveryProof[] };
@@ -188,7 +199,7 @@ export function deliveryGrowth(
       byRole.set(key, group);
     }
   for (const { role, peers } of byRole.values()) {
-    for (const p of peers) if (peers.some((q) => independent(p, q))) add(p.meeting, role, p[role]!);
+    for (const p of peers) if (peers.some((q) => independent(p, q))) add(p.meeting, role, roleName(p, role)!);
   }
   // Missing project: two explicit, independently witnessed deliveries must agree
   // on the item and both sides. Keep competing claims visible even if rejected.
@@ -197,31 +208,62 @@ export function deliveryGrowth(
       ? JSON.stringify([p.deliverable, p.provider, p.recipient].map(norm))
       : undefined;
   const eligible = new Set(original);
+  const contract = (p: DeliveryProof) =>
+    p.context &&
+    JSON.stringify(
+      [p.context.commissioner.value, p.context.objective.value, p.context.acceptance.value].map(norm),
+    );
+  const permitted = (p: DeliveryProof) =>
+    roles.every((k) => {
+      const name = roleName(p, k);
+      return !name || allowed(p.meeting, k, name);
+    });
+  const byContract = new Map<string, DeliveryProof[]>();
   const byDelivery = new Map<string, DeliveryProof[]>();
   for (const q of rows) {
+    if (!q.project) continue;
+    const code = contract(q);
+    if (code) byContract.set(code, [...(byContract.get(code) ?? []), q]);
     const key = signature(q);
-    if (!q.project || !key) continue;
+    if (!key) continue;
     const candidates = byDelivery.get(key) ?? [];
     candidates.push(q);
     byDelivery.set(key, candidates);
   }
   for (const p of original) {
-    const key = signature(p);
-    if (
-      p.project ||
-      !key ||
-      !allowed(p.meeting, 'provider', p.provider!) ||
-      !allowed(p.meeting, 'recipient', p.recipient!)
-    )
-      continue;
-    const candidates = byDelivery.get(key) ?? [];
+    if (p.project || !permitted(p)) continue;
+    const key = signature(p),
+      code = contract(p);
+    const exact = key ? (byDelivery.get(key) ?? []) : [];
+    const linked = code ? (byContract.get(code) ?? []) : [];
+    const candidates = [...exact, ...linked];
+    // Do not pool one weak witness from each route. A conflicting role,
+    // project or acceptance condition stays visible even if that vote is vetoed.
     if (new Set(candidates.map((q) => norm(q.project!))).size !== 1) continue;
+    if (new Set([p, ...candidates].flatMap((q) => contract(q) ?? [])).size > 1) continue;
     const name = candidates[0].project!;
     if (!allowed(p.meeting, 'project', name)) continue;
-    const witnesses = candidates.filter(
-      (q) => eligible.has(q) && independent(p, q) && roles.every((k) => allowed(q.meeting, k, q[k]!)),
-    );
-    if (witnesses.some((a) => witnesses.some((b) => independent(a, b)))) add(p.meeting, 'project', name);
+    const supported = (sources: DeliveryProof[], different: boolean) => {
+      const usable = sources.filter((q) => eligible.has(q) && independent(p, q) && permitted(q));
+      return usable.some((a) =>
+        usable.some((b) => independent(a, b) && (!different || norm(a.deliverable) !== norm(b.deliverable))),
+      );
+    };
+    // For a new deliverable the same agreement must already span two
+    // different work products. A change of an explicit party requires review.
+    if (
+      ['provider', 'recipient'].some(
+        (k) =>
+          new Set(
+            [p, ...linked].flatMap((q) => {
+              const n = roleName(q, k as Role);
+              return n ? [norm(n)] : [];
+            }),
+          ).size > 1,
+      )
+    )
+      continue;
+    if (supported(exact, false) || supported(linked, true)) add(p.meeting, 'project', name);
   }
   const conflicts = new Set<string>();
   const projectTags = [...groups.values()].filter((g) => g.kind === 'project');

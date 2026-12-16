@@ -5,7 +5,22 @@ import type { Skeleton } from './stage1.js';
 import type { PersistResult } from './stage15.js';
 import type { DatabaseAdapter } from '../../types.js';
 
+const normalized = (s?: string | null) => s?.normalize('NFKC').toLowerCase();
 const label = z.string().trim().min(2).max(100);
+const detail = z
+  .object({ turn: z.number().int().positive(), quote: z.string().trim().min(6).max(300), value: label })
+  .strict();
+const keys = ['commissioner', 'objective', 'acceptance'] as const;
+const contextSchema = z
+  .object({ commissioner: detail, objective: detail, acceptance: detail })
+  .strict()
+  .refine(
+    (c) =>
+      new Set(keys.map((k) => c[k].value.normalize('NFKC').toLowerCase())).size === 3 &&
+      c.objective.value.length >= 4 &&
+      c.acceptance.value.length >= 4,
+  );
+export type WorkContext = z.infer<typeof contextSchema>;
 export const mandateSchema = z
   .object({
     turn: z.number().int().positive(),
@@ -14,14 +29,22 @@ export const mandateSchema = z
     project: label.nullish(),
     provider: label.nullish(),
     recipient: label.nullish(),
+    context: contextSchema.optional(),
   })
   .strict()
-  .refine((m) => (m.project || m.provider || m.recipient) && (!m.provider || m.provider !== m.recipient));
+  .refine(
+    (m) =>
+      (m.project || m.provider || m.recipient || m.context) &&
+      (!m.provider || m.provider !== m.recipient) &&
+      (!m.context ||
+        ![m.provider, m.project].some((v) => normalized(v) === normalized(m.context?.commissioner.value))),
+  );
 type Mention = z.infer<typeof mandateSchema>;
 type Identity = { workspace: string; meeting: string };
 type Stage = Pick<Stage0Result, 'turns'>;
 const index = z.number().int().nonnegative();
 const span = z.tuple([index, index]);
+const mark = z.object({ turn: index, proof: span, value: span }).strict();
 const item = z
   .object({
     node: z.string().length(64),
@@ -33,10 +56,15 @@ const item = z
     project: span.optional(),
     provider: span.optional(),
     recipient: span.optional(),
+    context: z.object({ commissioner: mark, objective: mark, acceptance: mark }).strict().optional(),
   })
   .strict();
 const schema = z
-  .object({ version: z.literal(1), source: z.string().length(64), items: z.array(item) })
+  .object({
+    version: z.union([z.literal(1), z.literal(2)]),
+    source: z.string().length(64),
+    items: z.array(item),
+  })
   .strict();
 type Snapshot = z.infer<typeof schema>;
 type Draft = Omit<z.infer<typeof item>, 'node'> & { localId: string };
@@ -58,7 +86,37 @@ function turn(stage: Stage, n: number) {
   return t.text;
 }
 
-// Slots are UTF-16 offsets in the original action turn and in one independently located source turn.
+// Each fact needs a literal, non-overlapping link to the action's deliverable.
+function contextOffsets(stage: Stage, c: WorkContext, deliverable: string) {
+  const marks = {} as NonNullable<Draft['context']>;
+  for (const k of keys) {
+    const x = c[k],
+      proof = locate(turn(stage, x.turn), x.quote),
+      value = locate(x.quote, x.value),
+      object = locate(x.quote, deliverable);
+    if (!proof || !value || !object || (value[0] < object[1] && object[0] < value[1])) return;
+    for (const other of Object.values(marks)) {
+      if (other.turn !== x.turn) continue;
+      const start = proof[0] + value[0],
+        end = proof[0] + value[1];
+      if (start < other.proof[0] + other.value[1] && other.proof[0] + other.value[0] < end) return;
+    }
+    marks[k] = { turn: x.turn, proof, value };
+  }
+  return marks;
+}
+function restoreContext(stage: Stage, marks: NonNullable<Draft['context']>, deliverable: string) {
+  const c = {} as WorkContext;
+  for (const k of keys) {
+    const m = marks[k],
+      quote = slice(turn(stage, m.turn), m.proof);
+    const value = quote && slice(quote, m.value);
+    if (!quote || !value) return;
+    c[k] = { turn: m.turn, quote, value };
+  }
+  if (contextOffsets(stage, c, deliverable)) return c;
+}
+// Slots are UTF-16 offsets in the original action and its supporting turns.
 // No local IDs, raw text, organization names or generated summaries are retained in run metadata.
 function draft(
   stage: Stage,
@@ -80,6 +138,11 @@ function draft(
     if (!range) return;
     result[key] = range;
   }
+  if (m.context) {
+    const marks = contextOffsets(stage, m.context, m.deliverable);
+    if (!marks) return;
+    result.context = marks;
+  }
   return result;
 }
 
@@ -90,7 +153,9 @@ export function takeMandates(stage: Stage, sk: Skeleton) {
     const m = n.mandate;
     delete n.mandate;
     if (!m) continue;
-    const result = draft(stage, n, m);
+    const checked = mandateSchema.safeParse(m);
+    if (!checked.success) continue;
+    const result = draft(stage, n, checked.data);
     if (result) entries.push(result);
   }
   return entries;
@@ -120,7 +185,10 @@ export function snapshotMandates(
       continue;
     items.push({ ...d, node: hash([ctx.workspace, ctx.meeting, saved.type + ':' + saved.id]) });
   }
-  return { version: 1, source: source(ctx, stage), items };
+  if (!items.some((i) => i.context)) return { version: 1, source: source(ctx, stage), items };
+  // Parsing canonicalizes object keys before hashing, including after a jsonb round trip.
+  const ordered = items.map((i) => item.parse(i));
+  return { version: 2, source: hash([source(ctx, stage), ordered]), items: ordered };
 }
 export function restoreMandates(
   ctx: Identity,
@@ -129,8 +197,11 @@ export function restoreMandates(
   nodes: { key: string; originalAction?: boolean; quote?: string }[],
 ) {
   const parsed = schema.safeParse(raw);
-  if (!ctx.workspace || !ctx.meeting || !parsed.success || parsed.data.source !== source(ctx, stage))
-    return [];
+  if (!ctx.workspace || !ctx.meeting || !parsed.success) return [];
+  const extended = parsed.data.items.some((i) => i.context);
+  if (extended !== (parsed.data.version === 2)) return [];
+  const fingerprint = source(ctx, stage);
+  if (parsed.data.source !== (extended ? hash([fingerprint, parsed.data.items]) : fingerprint)) return [];
   const active = new Map(
     nodes.filter((n) => n.originalAction).map((n) => [hash([ctx.workspace, ctx.meeting, n.key]), n]),
   );
@@ -146,7 +217,9 @@ export function restoreMandates(
       if (!value) return [];
       fields[k] = value;
     }
-    const m = mandateSchema.safeParse({ ...fields, turn: d.turn, quote });
+    const context = d.context && restoreContext(stage, d.context, fields.deliverable);
+    if (d.context && !context) return [];
+    const m = mandateSchema.safeParse({ ...fields, turn: d.turn, quote, ...(context ? { context } : {}) });
     if (!m.success || !node.quote.includes(m.data.deliverable)) return [];
     return [{ key: node.key, anchor: d.anchor, ...m.data }];
   });

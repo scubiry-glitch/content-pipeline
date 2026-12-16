@@ -1,5 +1,6 @@
 import { buildStage0 } from '../runs/staged/stage0.js';
-import { restoreMandates } from '../runs/staged/stageMandates.js';
+import { eligibleSubject } from './scopeDiscovery.js';
+import { restoreMandates, type WorkContext } from '../runs/staged/stageMandates.js';
 import { readProjectFacts } from './projectFacts.js';
 import { readActionAnchors, sourceLocator } from './actionSources.js';
 import type { WorkDoc } from './stageWork.js';
@@ -49,8 +50,26 @@ export type DeliveryProof = {
   project?: string;
   provider?: string;
   recipient?: string;
+  context?: WorkContext;
 };
 export type DeliveryIndex = Map<string, { projects: string[]; clients: string[]; proofs?: DeliveryProof[] }>;
+
+export function eligibleCommission(c: WorkContext, deliverable: string, action: string, quote: string) {
+  const norm = (s: string) => s.normalize('NFKC').toLowerCase();
+  const facts = [c.commissioner, c.objective, c.acceptance];
+  return (
+    eligibleSubject(deliverable, norm(action), action) &&
+    quote.includes(deliverable) &&
+    facts.every((x) => x.quote.includes(deliverable) && x.quote.includes(x.value)) &&
+    /\p{L}/u.test(c.objective.value) &&
+    /[\p{L}\p{N}]/u.test(c.acceptance.value) &&
+    eligibleSubject(
+      c.commissioner.value,
+      norm(c.commissioner.quote),
+      [quote, ...facts.map((x) => x.quote)].join(' '),
+    )
+  );
+}
 
 // Verify the full transcript and the current staged node. A later edit of a
 // reused node must not satisfy a first-run snapshot with the same identifier.
@@ -90,6 +109,19 @@ export function deliveryScopes(
         )?.turn !== m.anchor
       )
         continue;
+      const context = m.context;
+      if (context) {
+        if (!eligibleCommission(context, m.deliverable, action, m.quote)) continue;
+        const name = context.commissioner.value;
+        const org = meetingNames({
+          id: d.id,
+          title: '',
+          date: null,
+          text: context.commissioner.quote,
+          names: [{ kind: 'client', name }],
+        });
+        if (!org.clients.includes(name)) continue;
+      }
       const names: MeetingClue['names'] = [];
       if (m.project) names.push({ name: m.project, kind: 'project' });
       for (const name of [m.provider, m.recipient]) if (name) names.push({ name, kind: 'client' });
@@ -108,7 +140,8 @@ export function deliveryScopes(
         (n.kind === 'project' ? projects : clients).add(n.name);
         accepted.add(n.name);
       }
-      if (names.every((n) => accepted.has(n.name)))
+      if (names.every((n) => accepted.has(n.name))) {
+        if (context) clients.add(context.commissioner.value);
         proofs.push({
           workspace: ws,
           meeting: d.id,
@@ -120,7 +153,9 @@ export function deliveryScopes(
           project: m.project ?? undefined,
           provider: m.provider ?? undefined,
           recipient: m.recipient ?? undefined,
+          ...(context ? { context } : {}),
         });
+      }
     }
     if (projects.size || clients.size)
       result.set(d.id, { projects: [...projects], clients: [...clients], proofs });

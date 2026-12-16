@@ -61,7 +61,7 @@ async function freeze() {
 }
 it('uses a single Stage 1 call and only stores pointers, tied to a visible persisted action', async () => {
   const r = await stage();
-  expect(r.promptVersion).toBe('stage1@v4');
+  expect(r.promptVersion).toBe('stage1@v5');
   expect(r.skeleton.commitments[0]).not.toHaveProperty('mandate');
   const saved = await freeze();
   for (const s of [action, quote, '晨雀厂', 'private-id', '山海工程'])

@@ -16,7 +16,8 @@ export function captureStudy(
   function trial(first: boolean) {
     let runs = 0,
       snapshots = 0,
-      grounded = 0;
+      grounded = 0,
+      contextual = 0;
     const rows: Proposal[] = [];
     for (const d of docs) {
       const records = input.records.filter(
@@ -39,6 +40,7 @@ export function captureStudy(
         d.nodes,
       );
       if (items.length) grounded++;
+      if (items.some((m) => m.context)) contextual++;
       const projects = new Set(items.flatMap((m) => (m.project ? [norm(m.project)] : [])));
       function add(name: string, kind: 'project' | 'client') {
         const choices = catalog.filter(
@@ -56,11 +58,12 @@ export function captureStudy(
       }
       if (projects.size === 1) add([...projects][0], 'project');
       for (const item of items)
-        for (const org of [item.provider, item.recipient]) if (org) add(norm(org), 'client');
+        for (const org of [item.provider, item.recipient, item.context?.commissioner.value])
+          if (org) add(norm(org), 'client');
     }
     // Directory visibility was checked at completion, not ingestion. Join labels only after selection.
     const { score, kept } = freezeStack({ ...input, roots: new Set() }, [{ name: 'stage', rows }], false);
-    return { runs, snapshots, grounded, score: score(kept) };
+    return { runs, snapshots, grounded, contextual, score: score(kept) };
   }
   return { total: docs.length, first: trial(true), back: trial(false) };
 }

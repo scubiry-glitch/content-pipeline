@@ -1,5 +1,9 @@
 import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';
-import type { EvolutionInput, EvolutionPath } from '../../src/modules/meeting-notes/scope/evolutionGraph.js';
+import {
+  evolutionFamilies,
+  type EvolutionInput,
+  type EvolutionPath,
+} from '../../src/modules/meeting-notes/scope/evolutionGraph.js';
 import { storyLogic } from '../../src/modules/meeting-notes/scope/storyLogic.js';
 import { buildStage0 } from '../../src/modules/meeting-notes/runs/staged/stage0.js';
 import { quoteMatches } from '../../src/modules/meeting-notes/runs/staged/stage4.js';
@@ -133,6 +137,7 @@ export function logicStudy(input: EvolutionInput, tensions: Tension[], evidence?
   }
   return {
     total: docs.size,
+    structures: evidence ? compareStructures(input, logic, evidence) : undefined,
     comparison: evidence ? comparePaths(input.workspace, logic, evidence) : undefined,
     basis: group(logic.basis),
     replacements: group(logic.replacements),
@@ -143,5 +148,124 @@ export function logicStudy(input: EvolutionInput, tensions: Tension[], evidence?
     execution: group(logic.execution),
     assumptions: group(logic.assumptions),
     alternatives: group(logic.alternatives),
+  };
+}
+
+// Grade whole decision structures, including all independent branches, only after
+// freezing the topology. A temporal sequence is not evidence of causal attribution.
+function compareStructures(
+  input: EvolutionInput,
+  logic: ReturnType<typeof storyLogic>,
+  evidence: Comparison,
+) {
+  const docs = input.docs.filter((d) => d.workspace === input.workspace);
+  const family = evolutionFamilies(docs);
+  const days = new Map(docs.map((d) => [d.id, d.day]));
+  const distinct = (a: string, b: string) => family.get(a) !== family.get(b);
+  const grouped = (paths: EvolutionPath[]) => {
+    const map = new Map<string, EvolutionPath[]>();
+    for (const p of paths) {
+      const group = map.get(p.end) ?? [];
+      group.push(p);
+      map.set(p.end, group);
+    }
+    return map;
+  };
+  const junction = (groups: typeof logic.forks) =>
+    groups.map((g) =>
+      logic.basis.filter((p) => g.edges.includes(p.ids[0])).flatMap((p) => [p.prior, p.meeting]),
+    );
+  // One comparison per original item, never pair two different issues in one meeting.
+  function opposite(kinds: string[][]) {
+    const out: string[][] = [];
+    for (const paths of grouped(logic.direct).values()) {
+      for (const [left, right] of kinds) {
+        const a = paths.filter((p) => p.relations[0] === left);
+        const b = paths.filter((p) => p.relations[0] === right);
+        const peers = [
+          ...a.filter((p) => b.some((q) => distinct(p.meeting, q.meeting))),
+          ...b.filter((p) => a.some((q) => distinct(p.meeting, q.meeting))),
+        ];
+        if (peers.length) out.push([peers[0].prior, ...peers.map((p) => p.meeting)]);
+      }
+    }
+    return out;
+  }
+  const later = grouped(
+    logic.direct.filter((p) => ['based_on', 'reaffirms', 'supersedes'].includes(p.relations[0])),
+  );
+  const revisited: string[][] = [],
+    replacedAfterChallenge: string[][] = [];
+  // The middle meeting must have revisited an assumption, blocking issue,
+  // rejected option or commitment tied to the exact same historical decision.
+  const middle = grouped([
+    ...logic.assumptions,
+    ...logic.dependency,
+    ...logic.alternatives,
+    ...logic.execution,
+  ]);
+  for (const [key, paths] of middle) {
+    const all = new Set<string>(),
+      changes = new Set<string>();
+    for (const p of paths) {
+      for (const q of later.get(key) ?? []) {
+        if (!distinct(p.meeting, q.meeting) || days.get(p.meeting)! >= days.get(q.meeting)!) continue;
+        all.add(p.prior).add(p.meeting).add(q.meeting);
+        if (['falsifies', 'validates', 'cancels'].includes(p.relations[0]) && q.relations[0] === 'supersedes')
+          changes.add(p.prior).add(p.meeting).add(q.meeting);
+      }
+    }
+    if (all.size) revisited.push([...all]);
+    if (changes.size) replacedAfterChallenge.push([...changes]);
+  }
+  const groups = {
+    forks: junction(logic.forks),
+    joins: junction(logic.joins),
+    decisionChanges: opposite([['reaffirms', 'supersedes']]),
+    opposingResults: opposite([
+      ['confirms', 'falsifies'],
+      ['validates', 'invalidates'],
+      ['completes', 'cancels'],
+    ]),
+    revisited,
+    replacedAfterChallenge,
+  };
+  const projects = new Map<string, Set<string>>();
+  for (const r of evidence.refs) {
+    if (r.kind !== 'project' || !r.scopeId || !days.has(r.meetingId)) continue;
+    const set = projects.get(r.meetingId) ?? new Set<string>();
+    projects.set(r.meetingId, set.add(r.scopeId));
+  }
+  function score(rows: string[][]) {
+    const result = {
+      total: rows.length,
+      aligned: 0,
+      split: 0,
+      unknown: 0,
+      multiple: 0,
+      excluded: 0,
+      excludedWithSplit: 0,
+    };
+    for (const row of rows) {
+      const ids = [...new Set(row)];
+      const labels = ids.map((id) => projects.get(id) ?? new Set<string>());
+      const known = [...new Set(labels.flatMap((s) => [...s]))];
+      if (labels.some((s) => s.size > 1)) result.multiple++;
+      else if (ids.some((id) => known.some((project) => evidence.deny.has(id + ':' + project)))) {
+        result.excluded++;
+        if (known.length > 1) result.excludedWithSplit++;
+      } else if (known.length > 1) result.split++;
+      else if (labels.some((s) => s.size === 0)) result.unknown++;
+      else result.aligned++;
+    }
+    return result;
+  }
+  return {
+    forks: score(groups.forks),
+    joins: score(groups.joins),
+    decisionChanges: score(groups.decisionChanges),
+    opposingResults: score(groups.opposingResults),
+    revisited: score(groups.revisited),
+    replacedAfterChallenge: score(groups.replacedAfterChallenge),
   };
 }

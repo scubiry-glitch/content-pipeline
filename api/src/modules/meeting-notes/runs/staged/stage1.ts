@@ -545,6 +545,7 @@ export async function runStage1(
     const seg = args.stage0.segments[i];
     for (const item of [...part.decisions, ...part.commitments]) {
       if (item.mandate && (item.mandate.turn < seg.fromTurn || item.mandate.turn > seg.toTurn ||
+          Object.values(item.mandate.context ?? {}).some(p => p.turn < seg.fromTurn || p.turn > seg.toTurn) ||
           item.anchorTurns.some(n => n < seg.fromTurn || n > seg.toTurn))) delete item.mandate;
     }
   }

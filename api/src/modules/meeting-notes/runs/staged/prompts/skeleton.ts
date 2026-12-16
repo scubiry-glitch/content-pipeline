@@ -8,7 +8,7 @@
 
 import type { Stage0Result } from '../stage0.js';
 
-export const SKELETON_PROMPT_VERSION = 'stage1@v4';
+export const SKELETON_PROMPT_VERSION = 'stage1@v5';
 
 /** Stage 1 允许输出的 L1 关系（ADR §4.4） */
 export const SKELETON_L1_RELS = [
@@ -65,7 +65,8 @@ export function buildSkeletonSystemPrompt(): string {
    - 不带个人态度的事实或数据放 claims；已拍板的结论放 decisions，提出人另填在 decisions.proposer。
    - 只是复述自己拍板的决议不算立场。重点记录：不同人的不同意见、顾虑、附加条件、被否掉的方案，以及各方（含外部合作方）的诉求和底线。
 12. decisions.proposer：原文能看出是谁提出或拍板的就填上（包括纪要里「某某：…」「某某定」这类写法），看不出才填 null。
-13. decisions、commitments 可各带一个可选字段 mandate。只在本次实际交付有明确归属时填写，例如 {"deliverable":"一号灯箱","project":"山海工程","provider":"晨雀厂","recipient":"松河社","turn":9,"quote":"山海工程的一号灯箱由晨雀厂供货，松河社验收"}。turn 指本段内证明归属的发言编号，quote 为该轮连续原话。deliverable 是可区别批次、用途或对象的交付短语，须在行动引文和归属引文中都逐字出现。项目名、实际交付机构、实际接收或验收机构各自须逐字出现在归属引文，缺哪个省略哪个，三者都不明确就省略 mandate。别把人名、列席、类比、其他委托、已撤销或多个竞争归属写成依据。不要从例子复制内容，不确定就省略 mandate。`;
+13. decisions、commitments 可各带一个可选字段 mandate。只在本次实际交付有明确归属时填写，例如 {"deliverable":"一号灯箱","project":"山海工程","provider":"晨雀厂","recipient":"松河社","turn":9,"quote":"山海工程的一号灯箱由晨雀厂供货，松河社验收"}。turn 指本段内证明归属的发言编号，quote 为该轮连续原话。deliverable 是可区别批次、用途或对象的交付短语，须在行动引文和归属引文中都逐字出现。项目名、实际交付机构、实际接收或验收机构各自须逐字出现在归属引文，缺哪个省略哪个，三者都不明确时，只有满足第14条才可保留 mandate。别把人名、列席、类比、其他委托、已撤销或多个竞争归属写成依据。不要从例子复制内容，不确定就省略 mandate。
+14. 同一交付物还可附带 mandate.context，用于区分相同合作方的不同委托。commissioner 为明确委托的机构，objective 为可区分的持续业务目标，acceptance 为约定的具体验收条件。这三项缺一则省略整个 context。每项独立取本段中逐字的连续原话 quote、所在 turn 和原话内独立出现的 value。每条原话都要逐字包含同一 deliverable，不拼接，目标和验收值各需四个或更多字符。可以跨轮。只取实际有效的同一委托，排除假设、撤回、否定和有争议的归属。不得用供货方代替委托方，不得编造项目名称。示例 "context":{"commissioner":{"turn":3,"quote":"青鸟社委托制作水位图板","value":"青鸟社"},"objective":{"turn":4,"quote":"水位图板用于复原南馆潮汐过程","value":"复原南馆潮汐过程"},"acceptance":{"turn":5,"quote":"水位图板要求误差小于三秒","value":"误差小于三秒"}}。示例对应的 deliverable 是水位图板，具体内容不照抄。`;
 }
 
 export function buildSkeletonUserPrompt(args: {

@@ -141,3 +141,80 @@ it('grades each meeting pair once, after freezing the graph, and separates share
   expect(other.forks.unidentified).toMatchObject({ total: 2, excluded: 1, multiple: 1 });
   expect(other.forks.shared.total).toBe(0);
 });
+
+function review(input: EvolutionInput, ids: string[], deny: string[] = []) {
+  const refs = ids.flatMap((scopeId, i) =>
+    scopeId ? [{ meetingId: String(i), scopeId, kind: 'project' }] : [],
+  );
+  return logicStudy(input, [], { refs, deny: new Set(deny), bindings: [] }).structures!;
+}
+it('checks all branches jointly and does not let missing labels erase a known split', () => {
+  const r = review(cohort, ['p', 'p', 'q', '']);
+  expect(r.forks).toMatchObject({ total: 1, aligned: 0, split: 1 });
+  expect(r.joins).toMatchObject({ total: 1, split: 1 });
+  expect(review(cohort, ['p', 'p', 'p', '']).joins.unknown).toBe(1);
+  expect(review(cohort, ['p', 'p', 'p', 'p']).forks.aligned).toBe(1);
+  expect(review(cohort, ['p', 'p', 'p', 'p'], ['2:p']).forks.excluded).toBe(1);
+});
+it('distinguishes reversals from incompatible historical outcomes and deduplicates the target', () => {
+  const input = {
+    ...cohort,
+    edges: [edge(1, 0, 'reaffirms'), edge(2, 0, 'supersedes'), edge(3, 0, 'supersedes')],
+  };
+  const r = review(input, ['p', 'p', 'p', 'q']);
+  expect(r.decisionChanges).toMatchObject({ total: 1, split: 1 });
+  expect(r.opposingResults.total).toBe(0);
+  expect(
+    review({ ...input, edges: [edge(1, 0, 'reaffirms'), edge(1, 0, 'supersedes')] }, []).decisionChanges
+      .total,
+  ).toBe(0);
+  expect(
+    review(
+      {
+        ...input,
+        docs: docs.map((d) => (d.id === '2' ? { ...d, family: '1' } : d)),
+        edges: input.edges.slice(0, 2),
+      },
+      [],
+    ).decisionChanges.total,
+  ).toBe(0);
+});
+it('compares opposite evidence only for the same original claim in independent meetings', () => {
+  const a = { ...nodes[0], key: 'mn.assumption:uncertain' };
+  const b = { ...nodes[0], key: 'mn.assumption:other' };
+  const one = { ...edge(1, 0, 'confirms'), from: 'mn.meeting:1', to: a.key };
+  const two = { ...edge(2, 0, 'falsifies'), from: 'mn.meeting:2', to: a.key };
+  const input = { ...cohort, nodes: [...nodes, a, b], edges: [one, two] };
+  const r = review(input, ['p', 'p', 'p']);
+  expect(r.opposingResults).toMatchObject({ total: 1, aligned: 1 });
+  expect(review({ ...input, edges: [one, { ...two, to: b.key }] }, []).opposingResults.total).toBe(0);
+  expect(JSON.stringify(r)).not.toMatch(/uncertain|mn\.meeting|试点/);
+});
+it('counts a possible decision impact only when the same supporting fact is linked to the decision being revisited', () => {
+  const a = { ...nodes[0], key: 'mn.assumption:old' };
+  const b = { ...nodes[0], key: 'mn.decision:other' };
+  const e = { ...edge(1, 0, 'falsifies'), from: 'mn.meeting:1', to: a.key };
+  const link = { ...edge(0, 0, 'underpins'), id: 'local', layer: 'L1' as const, from: a.key };
+  const change = edge(2, 0, 'supersedes');
+  const input = { ...cohort, nodes: [...nodes, a, b], edges: [e, link, change] };
+  const r = review(input, ['p', 'p', 'p']);
+  expect(r.revisited.total).toBe(1);
+  expect(r.replacedAfterChallenge.total).toBe(1);
+  for (const patch of [
+    { edges: [e, link, { ...change, to: b.key }] },
+    { edges: [{ ...e, quote: '不存在' }, link, change] },
+    { docs: docs.map((d) => (d.id === '1' ? { ...d, day: docs[2].day } : d)) },
+  ])
+    expect(review({ ...input, ...patch }, []).revisited.total).toBe(0);
+  expect(
+    review({ ...input, edges: [{ ...e, rel: 'confirms' }, link, change] }, []).replacedAfterChallenge.total,
+  ).toBe(0);
+});
+
+it('retains visible project differences even when a manual exclusion blocks propagation', () => {
+  const r = review(cohort, ['p', 'p', 'q', 'q'], ['2:p']);
+  expect(r.forks).toMatchObject({ split: 0, excluded: 1, excludedWithSplit: 1 });
+  expect(r.joins).toMatchObject({ split: 0, excluded: 1, excludedWithSplit: 1 });
+  const missing = review(cohort, ['p', 'p', '', ''], ['2:p']);
+  expect(missing.forks).toMatchObject({ excluded: 1, excludedWithSplit: 0 });
+});
