@@ -525,6 +525,12 @@ it('未绑定会议可只读识别跨会主体与项目，重复文档不增证�
       supportedSignals: 0,
       needsReview: 1,
     });
+    const { replayHistory } = await import('../../../scripts/knowledge/meeting-history.js');
+    const replay = await replayHistory(db, shadow);
+    expect(replay).toMatchObject({
+      days: 2, dated: 2, lines: 1, assigned: 2, continued: 0, projects: { excluded: 1, unverified: 1 },
+    });
+    expect(JSON.stringify(replay)).not.toMatch(/青山|远航|海岛/);
     expect((await db.query('SELECT 1 FROM mn_scope_members WHERE workspace_id=$1', [shadow])).rowCount).toBe(0);
   } finally {
     db.release();

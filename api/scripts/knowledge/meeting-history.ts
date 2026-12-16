@@ -1,0 +1,205 @@
+import { readFileSync } from 'node:fs';
+import { parse } from 'dotenv';
+import { Client } from 'pg';
+import { readProjectHistory } from '../../src/modules/meeting-notes/scope/projectHeading.js';
+import { planTags } from '../../src/modules/meeting-notes/scope/autoScope.js';
+import {
+  meetingHeading,
+  meetingNames,
+  readGrowthInputs,
+} from '../../src/modules/meeting-notes/scope/subjectGrowth.js';
+import type { StorylineQueryClient } from '../../src/modules/content-library/storylines/repository.js';
+import { loadRoutingInputs } from '../../src/modules/content-library/storylines/routingInputs.js';
+import { discoverLines } from '../../src/modules/content-library/storylines/discovery.js';
+import { sourceKey, type AggregateLine } from '../../src/modules/content-library/storylines/aggregation.js';
+
+export function historyDays(meetings: { id: string; date: string | null }[]) {
+  const days = new Map<string, string[]>();
+  for (const m of meetings) {
+    const day = m.date?.slice(0, 10);
+    if (!day || !/^\d{4}-\d\d-\d\d$/.test(day)) continue;
+    if (!days.has(day)) days.set(day, []);
+    days.get(day)!.push(m.id);
+  }
+  const seen = new Set<string>();
+  return [...days.keys()].sort().map((day) => {
+    const prior = new Set(seen);
+    const incoming = days.get(day)!.sort();
+    for (const id of incoming) seen.add(id);
+    return { prior, incoming };
+  });
+}
+export function scoreProject(actual: string[], proposed: (string | undefined)[], rejected: string[] = []) {
+  if (proposed.some((id) => id && rejected.includes(id))) return 'excluded';
+  if (actual.length > 1 || proposed.length > 1) return 'ambiguous';
+  if (!actual.length) return proposed.length ? 'unverified' : 'unknown';
+  if (!proposed.length) return 'miss';
+  return actual[0] === proposed[0] ? 'hit' : 'conflict';
+}
+function owners(lines: AggregateLine[]) {
+  return new Map(lines.flatMap((l) => l.members.map((m) => [sourceKey(m.node), l.key] as const)));
+}
+export async function replayHistory(db: StorylineQueryClient, ws: string) {
+  await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  try {
+    const guard = await db.query(
+      `SELECT 1 FROM workspaces WHERE id=$1 AND current_setting('transaction_read_only')='on'
+ AND settings->'storylineAutomation' IS NULL AND settings->'contentLibraryQuality' IS NULL`,
+      [ws],
+    );
+    if (guard.rows.length !== 1) throw Error('baseline mismatch');
+    const cache = new Map<string, Awaited<ReturnType<StorylineQueryClient['query']>>>();
+    // 只缓存同一只读快照内不随日期变化的结果。主体、项目和归线每批重算。
+    const snapshot: StorylineQueryClient = {
+      query: async (sql, args) => {
+        if (args?.some(Array.isArray)) return db.query(sql, args);
+        const key = JSON.stringify([sql, args]);
+        if (!cache.has(key)) {
+          const r = await db.query(sql, args);
+          cache.set(
+            key,
+            args?.[0] === ws && sql.includes('AS automation')
+              ? {
+                  rows: r.rows.map((x) => ({ ...x, signals: true, automation: { growth: true, subjects: true } })),
+                }
+              : r,
+          );
+        }
+        return cache.get(key)!;
+      },
+    };
+    const { meetings } = await readGrowthInputs(snapshot, ws, null);
+    const days = historyDays(meetings);
+    const history = await readProjectHistory(db, ws);
+    const scopes = (
+      await db.query(
+        "SELECT id,name,kind,status FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
+        [ws],
+      )
+    ).rows;
+    const rejected = (
+      await db.query(
+        "SELECT meeting_id,scope_id FROM mn_scope_suggestions WHERE workspace_id=$1 AND state='rejected'",
+        [ws],
+      )
+    ).rows;
+    if (
+      (await db.query("SELECT to_regclass('mn_scope_tag_events') IS NOT NULL AS installed")).rows[0]?.installed
+    ) {
+      const events = await db.query(
+        'SELECT DISTINCT ON(meeting_id,scope_id) meeting_id,scope_id,event FROM mn_scope_tag_events WHERE workspace_id=$1 ORDER BY meeting_id,scope_id,id DESC',
+        [ws],
+      );
+      rejected.push(...events.rows.filter((x) => x.event === 'excluded'));
+    }
+    const projects = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
+    const misses = { noTitleMatch: 0, otherProjectClues: 0, insufficientHistory: 0 };
+    let lost = 0,
+      moved = 0;
+    let previous = new Map<string, string>(),
+      continued = 0,
+      signals = 0,
+      profiles = 0,
+      dated = 0;
+    const seenLines = new Set<string>();
+    for (const { prior, incoming } of days) {
+      const meetingIds = new Set([...prior, ...incoming]);
+      dated += incoming.length;
+      const growth = await readGrowthInputs(snapshot, ws, null, meetingIds);
+      profiles = growth.profiles.length;
+      const tags = planTags(
+        growth.meetings,
+        growth.profiles,
+        scopes,
+        history.filter((h) => prior.has(h.meetingId)),
+      );
+      for (const id of incoming) {
+        const actual = history.filter((h) => h.meetingId === id).map((h) => h.scopeId);
+        const proposed = tags.filter((t) => t.kind === 'project' && t.meetings.includes(id)).map((t) => t.id);
+        const outcome = scoreProject(
+          actual,
+          proposed,
+          rejected.filter((x) => x.meeting_id === id).map((x) => x.scope_id),
+        );
+        projects[outcome]++;
+        if (outcome === 'miss') {
+          const m = growth.meetings.find((x) => x.id === id)!;
+          const name = scopes.find((s) => s.id === actual[0])?.name;
+          if (!name || !meetingHeading(m.title).includes(name)) misses.noTitleMatch++;
+          else if (meetingNames(m).projects.length) misses.otherProjectClues++;
+          else misses.insufficientHistory++;
+        }
+      }
+      const { candidates, growth: enabled } = await loadRoutingInputs(
+        snapshot,
+        ws,
+        null,
+        ['meeting_signal', 'meeting_question'],
+        undefined,
+        { meetingIds },
+      );
+      if (!enabled || candidates.some((n) => !n.meetingId || !meetingIds.has(n.meetingId)))
+        throw Error('window mismatch');
+      signals = candidates.length;
+      const lines = discoverLines(candidates);
+      const current = owners(lines);
+      const keys = new Set(previous.values());
+      for (const line of lines) {
+        if (new Set(line.members.map((m) => m.node.meetingId)).size < 2) throw Error('single meeting');
+        seenLines.add(line.key);
+        if (keys.has(line.key) && line.members.some((m) => incoming.includes(m.node.meetingId!))) continued++;
+      }
+      for (const [id, key] of previous)
+        if (!current.has(id)) lost++;
+        else if (current.get(id) !== key) moved++;
+      const retry = owners(discoverLines([...candidates, ...candidates].reverse()));
+      if (current.size !== retry.size || [...current].some(([id, key]) => retry.get(id) !== key))
+        throw Error('unstable replay');
+      previous = current;
+    }
+    return {
+      dated,
+      undated: meetings.length - dated,
+      days: days.length,
+      signals,
+      profiles,
+      lines: new Set(previous.values()).size,
+      assigned: previous.size,
+      ever: seenLines.size,
+      continued,
+      lost,
+      moved,
+      projects,
+      misses,
+    };
+  } finally {
+    await db.query('ROLLBACK');
+  }
+}
+async function main() {
+  const [file, ws] = process.argv.slice(2);
+  if (!file || !ws) throw Error('arguments');
+  const e = parse(readFileSync(file));
+  if (!e.DB_HOST || !e.DB_PORT || !e.DB_NAME || !e.DB_USER || e.DB_PASSWORD === undefined)
+    throw Error('database settings');
+  const db = new Client({
+    host: e.DB_HOST,
+    port: +e.DB_PORT,
+    user: e.DB_USER,
+    password: e.DB_PASSWORD,
+    database: e.DB_NAME,
+    connectionTimeoutMillis: 4000,
+    options: '-c default_transaction_read_only=on -c statement_timeout=5000 -c lock_timeout=1000',
+  });
+  try {
+    await db.connect();
+    console.log(JSON.stringify(await replayHistory(db, ws)));
+  } finally {
+    await db.end();
+  }
+}
+if (/[/]meeting-history\.(ts|js)$/.test(process.argv[1] ?? ''))
+  main().catch(() => {
+    console.error('只读核对失败，请核实配置、时间与工作区边界。');
+    process.exitCode = 1;
+  });

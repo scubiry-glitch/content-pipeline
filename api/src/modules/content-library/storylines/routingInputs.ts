@@ -68,6 +68,8 @@ type SourceKind = RoutingCandidate['kind'];
 export interface RoutingInputOptions {
   /** 覆盖工作区开关，强制加载这些类型的会议信号（只读预演用：开关还没打开时也能看各类型的量）。 */
   signalTypes?: readonly SignalType[];
+  /** 历史回放时，在主体推断和归线前限制可见会议。 */
+  meetingIds?: ReadonlySet<string>;
 }
 export async function loadRoutingInputs(
   db: StorylineQueryClient, workspaceId: string, scopeId: string | null, kinds: readonly SourceKind[] = ['document', 'meeting_question', 'discussion', 'meeting_signal'],
@@ -94,7 +96,7 @@ export async function loadRoutingInputs(
   }
   const context = (automation?.subjects === true || automation?.growth === true)
     && kinds.some(k => k === 'meeting_question' || k === 'meeting_signal')
-    ? await (await import('../../meeting-notes/index.js')).readStorylineContext(db, workspaceId, scopeId) : undefined;
+    ? await (await import('../../meeting-notes/index.js')).readStorylineContext(db, workspaceId, scopeId, options.meetingIds) : undefined;
   const profiles = automation?.subjects === true ? context?.profiles ?? [] : [];
   const inferred = routingSubjects(profiles.map(p => p.name), profiles.flatMap(p => p.aliases.map(a => [a, p.name] as [string,string])));
   const resolve = (names: string[], text: string) => [...new Set([...registered(names,text), ...inferred(names,text)])].sort();
@@ -177,6 +179,8 @@ export async function loadRoutingInputs(
   }
   for (const signalType of signalTypes) candidates.push(...await loadSignalCandidates(db, workspaceId, scopeId, signalType, resolve));
   const visible = candidates.filter(node => {
+    if (options.meetingIds && (node.kind === 'meeting_signal' || node.kind === 'meeting_question')
+      && (!node.meetingId || !options.meetingIds.has(node.meetingId))) return false;
     if (!context || !node.meetingId) return true;
     const projects = context.projects.get(node.meetingId);
     if (!projects) return false;

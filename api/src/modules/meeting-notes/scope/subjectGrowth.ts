@@ -131,7 +131,12 @@ export function developSubjects(ws: string, meetings: MeetingClue[], registered:
   return profiles.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-export async function readGrowthInputs(db: SuggestDb, ws: string, scope: string | null) {
+export async function readGrowthInputs(
+  db: SuggestDb,
+  ws: string,
+  scope: string | null,
+  allowed?: ReadonlySet<string>,
+) {
   const source = await db.query(
     `SELECT v.id::text AS id,v.title,v.meeting_date::text AS date,left(a.content,16384) AS text,
    coalesce(x.names,'[]'::jsonb) AS names, ($2::uuid IS NULL OR EXISTS (
@@ -144,15 +149,17 @@ export async function readGrowthInputs(db: SuggestDb, ws: string, scope: string 
    ORDER BY v.meeting_date,v.id`,
     [ws, scope],
   );
-  const meetings: MeetingClue[] = source.rows.map((m) => ({
-    id: m.id,
-    title: m.title ?? '',
-    date: m.date,
-    text: m.text ?? '',
-    names: Array.isArray(m.names)
-      ? m.names.filter((n: Name) => typeof n?.name === 'string' && ['client', 'project'].includes(n.kind))
-      : [],
-  }));
+  const meetings: MeetingClue[] = source.rows
+    .filter((m) => !allowed || allowed.has(m.id))
+    .map((m) => ({
+      id: m.id,
+      title: m.title ?? '',
+      date: m.date,
+      text: m.text ?? '',
+      names: Array.isArray(m.names)
+        ? m.names.filter((n: Name) => typeof n?.name === 'string' && ['client', 'project'].includes(n.kind))
+        : [],
+    }));
   const registry = await db.query(
     `SELECT e.id,e.name,e.state,
   ARRAY(SELECT a.alias FROM kernel_registry_aliases a WHERE a.workspace_id=$1 AND a.entry_id=e.id ORDER BY a.alias) AS aliases
@@ -173,8 +180,13 @@ export async function readGrowthInputs(db: SuggestDb, ws: string, scope: string 
 }
 
 // 只向知识库返回可用来源及其项目线索，不透传会议全文。
-export async function readStorylineContext(db: SuggestDb, ws: string, scope: string | null) {
-  const { meetings, profiles } = await readGrowthInputs(db, ws, scope);
+export async function readStorylineContext(
+  db: SuggestDb,
+  ws: string,
+  scope: string | null,
+  allowed?: ReadonlySet<string>,
+) {
+  const { meetings, profiles } = await readGrowthInputs(db, ws, scope, allowed);
   const projects = new Map(meetings.map((m) => [m.id, meetingNames(m).projects]));
   const evidence = await storylineEvidence(db, ws, [...projects.keys()]);
   return { profiles, projects, evidence };

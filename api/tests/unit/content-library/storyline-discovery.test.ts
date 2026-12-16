@@ -166,3 +166,42 @@ it('只靠无背景的同词不能跨会议接入，明确决策边和同主体�
     discoverLines([q('1', '付款周期七天', '1', 'p'), q('2', '到账日期', '2', 'p'), conflict])[0].members,
   ).toHaveLength(2);
 });
+
+it('跨会议程主词与独立对象共同复现才补线，单一议程、跨域和泛词不足', () => {
+  const sample = (m: string, term: string, title: string, other = term) => [
+    {
+      ...q(m + 'a', title, m),
+      kind: 'meeting_signal' as const,
+      signalType: 'decision' as const,
+      scopeIds: [],
+      agenda: term + '定价',
+    },
+    { ...q(m + 'b', m === '1' ? '首次安排' : '后续安排', m), agenda: other + '渠道' },
+  ];
+  const a = sample('1', '物流', '城市月报用于对比');
+  const b = sample('2', '物流', '核对城市月报样本');
+  const c = sample('3', '仓储', '准备城市月报材料');
+  const line = discoverLines([...a, ...b, ...c]).find((l) => l.label.includes('城市月报'));
+  expect(line?.members.map((m) => m.node.id).sort()).toEqual(['1a', '2a']);
+  expect(discoverLines([...a, ...sample('2', '物流', '核对城市月报样本', '仓储')])).toHaveLength(0);
+  expect(discoverLines([a[0], a[0], ...b])).toHaveLength(0);
+  expect(
+    discoverLines([...sample('1', '物流', '当前阶段冻结'), ...sample('2', '物流', '明确当前阶段目标')]),
+  ).toHaveLength(0);
+  expect(discoverLines([...a, ...b.map((n) => ({ ...n, projectConflict: true }))])).toHaveLength(0);
+});
+
+it('标题末尾不能截断重复的议程主词，泛词和分票议程不能作佐证', () => {
+  const pair = (m: string, term: string) => [
+    {
+      ...q(m + 'a', m === '1' ? '先推上线后评测' : '研究上线后评测是否重做', m),
+      kind: 'meeting_signal' as const,
+      signalType: 'decision' as const,
+      scopeIds: [],
+      agenda: term + '对象',
+    },
+    { ...q(m + 'b', m, m), agenda: term + '流程' },
+  ];
+  expect(discoverLines([...pair('1', '评测'), ...pair('2', '评测')]).map((l) => l.label)).toEqual(['上线后评测']);
+  expect(discoverLines([...pair('1', '项目'), ...pair('2', '项目')])).toHaveLength(0);
+});

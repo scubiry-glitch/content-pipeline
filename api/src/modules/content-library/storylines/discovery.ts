@@ -1,3 +1,4 @@
+import { agendaContexts, contextObject } from './agendaContext.js';
 import { createHash } from 'node:crypto';
 import { sourceKey, type AggregateLine, type Evidence } from './aggregation.js';
 import { normalizedPhrase, timingReference } from './continuation.js';
@@ -58,6 +59,8 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     (a, b) => (a.at ?? '').localeCompare(b.at ?? '') || sourceKey(a).localeCompare(sourceKey(b)),
   );
   const agendaTerms = agendaTopics(sorted);
+  const contexts = agendaContexts(sorted);
+  const fallback = new Set<string>();
   for (const node of sorted) {
     if (
       node.projectConflict ||
@@ -66,9 +69,15 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     )
       continue;
     const boundary = node.project || [...node.subjects].sort().join('|');
-    for (const label of [...phrases(node), ...(agendaTerms.get(node) ?? [])]) {
-      if (!boundary && !independentTopic(node, label)) continue;
-      const k = JSON.stringify([boundary, label]);
+    for (let label of [...phrases(node), ...(agendaTerms.get(node) ?? [])]) {
+      const weak = !boundary && !independentTopic(node, label);
+      const context = contexts.get(node.meetingId);
+      if (weak && (!context || node.decision || !contextObject(label, context))) continue;
+      if (weak && context && label.endsWith(context[0]) && node.title.includes(label + context.slice(1))) {
+        label += context.slice(1);
+      }
+      const k = weak ? JSON.stringify(['agenda', context, label]) : JSON.stringify([boundary, label]);
+      if (weak) fallback.add(k);
       const bin = bins.get(k) ?? { label, members: new Map<string, Evidence>() };
       bin.members.set(sourceKey(node), node);
       bins.set(k, bin);
@@ -87,6 +96,7 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     .filter(([key]) => established.has(key))
     .sort(
       ([ka, a], [kb, b]) =>
+        Number(fallback.has(ka)) - Number(fallback.has(kb)) ||
         established.get(ka)!.localeCompare(established.get(kb)!) ||
         Number(a.label.includes(' · ')) - Number(b.label.includes(' · ')) ||
         b.label.length - a.label.length ||
