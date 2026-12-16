@@ -409,6 +409,19 @@ export function evaluateWork(
   };
   const arrival = audit(true),
     back = audit(false);
+  function progressScore(first: boolean, ids: string[], extra: Choice[] = []) {
+    const learned = cards?.learned;
+    if (!cards || !learned?.lines) throw Error('missing project worklines');
+    const phase = first ? 'first' : 'back';
+    return (first ? arrival : back).goals.withCards(
+      ids,
+      cards[phase],
+      learned[phase],
+      learned.lines[phase],
+      [],
+      extra,
+    );
+  }
   function origins(ids: string[], first: boolean) {
     const learned = cards?.learned;
     if (!cards || !learned?.lines) return;
@@ -432,6 +445,7 @@ export function evaluateWork(
   }
   const { all, gap, gapIds } = workSample(ids, rows, known);
   return {
+    progressScore,
     stats: {
       ...all,
       ...(speech ? { speech: speech.stats } : {}),

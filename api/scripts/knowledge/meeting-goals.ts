@@ -54,6 +54,7 @@ export function goalReport(
     definitions: import('./meeting-definitions.js').Results = [],
     worklines: import('./meeting-worklines.js').Worklines = [],
     roles: Link[] = [],
+    progress: Link[] = [],
   ) => {
     const additions = rows.flatMap((row) => {
       const scope = row.supported;
@@ -111,7 +112,18 @@ export function goalReport(
         !deny.has(l.meeting + ':' + l.scope) &&
         catalog.some((s) => s.id === l.scope && s.kind === 'client' && s.status === 'active'),
     );
-    return combined(sample, [...extra, ...additions, ...clients]);
+    const existing = [...extra, ...additions, ...clients];
+    const approved = progress.filter(
+      (l) =>
+        sample.includes(l.meeting) &&
+        ids.includes(l.meeting) &&
+        !deny.has(l.meeting + ':' + l.scope) &&
+        catalog.some((s) => s.kind === 'project' && s.status === 'active' && s.id === l.scope) &&
+        !combined([l.meeting], existing).covered &&
+        !progress.some((t) => t.meeting === l.meeting && t.scope !== l.scope),
+    );
+    const unique = new Map(approved.map((l) => [l.meeting, l]));
+    return combined(sample, [...existing, ...unique.values()]);
   };
   const open = new Set(verdicts ? ids.filter((id) => !reviewed([id]).covered) : []);
   const attribution = (sample: string[]) => {

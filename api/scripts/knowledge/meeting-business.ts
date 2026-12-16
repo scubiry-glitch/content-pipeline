@@ -42,9 +42,12 @@ export async function auditBusiness(
   worklines = false,
   commissions = false,
   hierarchy = false,
+  progress = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
+  if (progress && (!worklines || !projectCards || methodsOnly))
+    throw Error('progress requires full worklines');
   if (hierarchy && !commissions && methodsOnly !== 'neighbors')
     throw Error('hierarchy requires commission roles');
   if (commissions && (!projectCards || !worklines)) throw Error('commission roles require full worklines');
@@ -261,11 +264,18 @@ export async function auditBusiness(
             );
           })()
         : undefined;
+      const { projectSeeds } = await import('../../src/modules/meeting-notes/scope/projectSeeds.js');
+      const { seedReport } = await import('./meeting-seeds.js');
       const measure = (first: boolean) => {
         const frozen = findProjectNeighbors(cards, first);
+        const seeds = worklines ? projectSeeds(index, first) : undefined;
         return {
-          ...(worklines
-            ? { lines: lineReport(projectWorklines(index, first, history, testIds), refs, deny, ids) }
+          ...(seeds
+            ? {
+                lines: lineReport(projectWorklines(index, first, history, testIds), refs, deny, ids),
+                seeds: seedReport(seeds, ids, refs, deny, scopes),
+                heldSeeds: seedReport(seeds, holdout, refs, deny, scopes),
+              }
             : {}),
           support: projectSupport(cards, refs, deny, ids, first),
           all: projectNeighborhood(frozen, refs, deny, ids, parents),
@@ -605,6 +615,34 @@ export async function auditBusiness(
             cards,
           )
         : undefined;
+    const moves =
+      progress && work && growth && speechRoot
+        ? await (async () => {
+            const { projectProgress } = await import(
+              '../../src/modules/meeting-notes/scope/projectProgress.js'
+            );
+            const { progressReport } = await import('./meeting-progress.js');
+            const open = visibleDocs.filter(
+              (d) => !work.progressScore(true, [d.id]).covered || !work.progressScore(false, [d.id]).covered,
+            );
+            const results = await projectProgress(
+              ws,
+              open,
+              scopes,
+              deny,
+              growth.work.protectedNames,
+              (xs, mode) => localEvidenceJudge(speechRoot, xs, mode),
+            );
+            const phase = (sample: string[], first: boolean) =>
+              progressReport(sample, results, first, refs, deny, (subset, extra) =>
+                work.progressScore(first, subset, extra),
+              );
+            return (sample: string[]) => ({
+              progressFirst: phase(sample, true),
+              progressBack: phase(sample, false),
+            });
+          })()
+        : undefined;
     const deliveries = (group: string[]) => {
       if (!tasks || !growth?.delivery || !growth.screened) return {};
       const test = (first: boolean, providerOnly: boolean) => {
@@ -622,6 +660,7 @@ export async function auditBusiness(
     };
     const pairs = (group: string[]) => ({
       ...deliveries(group),
+      ...moves?.(group),
       ...work?.reports(group),
       ...(tasks && growth?.screened
         ? {
