@@ -44,9 +44,12 @@ export async function auditBusiness(
   hierarchy = false,
   progress = false,
   boundaries = false,
+  timeline = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
+  if (timeline && (!worklines || !projectCards || methodsOnly))
+    throw Error('timeline requires full worklines');
   if (boundaries && (!worklines || !projectCards || methodsOnly))
     throw Error('boundaries require full worklines');
   if (progress && (!worklines || !projectCards || methodsOnly))
@@ -536,7 +539,7 @@ export async function auditBusiness(
                     '../../src/modules/meeting-notes/scope/projectWorklines.js'
                   );
                   return {
-                    boundaryIndex: boundaries ? evidence : undefined,
+                    boundaryIndex: boundaries || timeline ? evidence : undefined,
                     lines: worklines
                       ? {
                           first: projectWorklines(evidence, true, history, testIds),
@@ -619,6 +622,24 @@ export async function auditBusiness(
             cards,
           )
         : undefined;
+    const sequenceIndex = cards?.learned?.boundaryIndex;
+    const timelineFor =
+      timeline && work && sequenceIndex && speechRoot
+        ? await (async () => {
+            const { timelineReplay } = await import('./meeting-timeline.js');
+            return timelineReplay(
+              db,
+              ws,
+              sequenceIndex,
+              visibleDocs,
+              scopes,
+              refs,
+              deny,
+              work.progressScore,
+              (xs) => localEvidenceJudge(speechRoot, xs, 'milestone'),
+            );
+          })()
+        : undefined;
     const boundariesFor =
       boundaries && work && cards?.learned?.boundaryIndex
         ? await (async () => {
@@ -683,6 +704,7 @@ export async function auditBusiness(
     const pairs = (group: string[]) => ({
       ...deliveries(group),
       ...moves?.(group),
+      ...(timelineFor ? { timeline: timelineFor(group) } : {}),
       ...(boundariesFor ? { boundaries: boundariesFor(group) } : {}),
       ...work?.reports(group),
       ...(tasks && growth?.screened
