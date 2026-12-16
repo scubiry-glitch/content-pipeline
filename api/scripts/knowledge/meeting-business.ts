@@ -42,6 +42,7 @@ export async function auditBusiness(
     | 'neighbors'
     | 'arrival'
     | 'contrast'
+    | 'evidence'
     | 'charters'
     | 'responsibility'
     | 'affinity'
@@ -189,6 +190,7 @@ export async function auditBusiness(
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
     methodsOnly === 'reach' ||
+    methodsOnly === 'evidence' ||
     methodsOnly === 'charters' ||
     methodsOnly === 'responsibility' ||
     methodsOnly === 'affinity'
@@ -263,17 +265,34 @@ export async function auditBusiness(
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
   };
-  if (methodsOnly === 'responsibility' || methodsOnly === 'charters') {
-    if (!modelRoot) throw Error('responsibility requires offline encoder');
+  if (methodsOnly === 'responsibility' || methodsOnly === 'charters' || methodsOnly === 'evidence') {
+    if (!modelRoot) throw Error('supply a local model directory');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { rosterForBusiness } = await import('../../src/modules/meeting-notes/scope/rosterForBusiness.js');
-    const { matchResponsibilities } = await import(
-      '../../src/modules/meeting-notes/scope/responsibilityMatch.js'
-    );
-    const { protectedNames } = await dialogueSubjects();
     const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
     const anchors = await readActionAnchors(db, ws, ids);
     const catalog = scopes.map((s) => ({ ...s, workspace: ws }));
+    if (methodsOnly === 'evidence') {
+      const { readBoundaryReviews } = await import('./meeting-boundaries.js');
+      const { evidenceStudy } = await import('./meeting-evidence-study.js');
+      return evidenceStudy(
+        {
+          workspace: ws,
+          docs: visible,
+          catalog,
+          anchors,
+          deny,
+          refs,
+          covered: coverage,
+          reviews: await readBoundaryReviews(db, ws, ids),
+        },
+        (xs) => localEvidenceJudge(modelRoot, xs, 'delivery'),
+      );
+    }
+    const { protectedNames } = await dialogueSubjects();
+    const { matchResponsibilities } = await import(
+      '../../src/modules/meeting-notes/scope/responsibilityMatch.js'
+    );
     const frozen = await matchResponsibilities(
       ws,
       visible,
