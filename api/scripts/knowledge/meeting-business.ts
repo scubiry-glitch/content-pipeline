@@ -55,6 +55,7 @@ export async function auditBusiness(
     | 'parallel-actions'
     | 'intake'
     | 'branch-subjects'
+    | 'intake-retrieval'
     | 'role-evidence'
     | 'story-logic'
     | 'stage-recall'
@@ -217,6 +218,7 @@ export async function auditBusiness(
   if (
     methodsOnly === 'intake' ||
     methodsOnly === 'branch-subjects' ||
+    methodsOnly === 'intake-retrieval' ||
     methodsOnly === 'role-evidence' ||
     methodsOnly === 'parallel-actions' ||
     methodsOnly === 'evolution' ||
@@ -269,14 +271,30 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects'].includes(methodsOnly) ? base : undefined,
+        : ['stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (methodsOnly === 'branch-subjects') {
+    if (methodsOnly === 'branch-subjects' || methodsOnly === 'intake-retrieval') {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
+    }
+    if (methodsOnly === 'intake-retrieval') {
+      if (!validation || !modelRoot) throw Error('intake retrieval requires validation and an offline encoder');
+      const { readIntakeSources, intakeRetrievalStudy } = await import('./meeting-intake-retrieval.js');
+      const raw = await readIntakeSources(db, ws, ids);
+      const { readLogic } = await import('./meeting-story-logic.js');
+      const { nodes, edges } = await readLogic(db, ws, ids);
+      const docs = input.map(d => ({
+        id: d.id, workspace: ws, family: family(d), when: d.ingestedAt ?? '', day: d.date?.slice(0,10) ?? '',
+        title: raw.get(d.id)?.title ?? '', text: raw.get(d.id)?.text ?? '',
+      }));
+      return intakeRetrievalStudy({
+        workspace: ws, catalog: scopes.map(s => ({ ...s, workspace: ws })), refs, deny,
+        triggered: new Set([...timing.finished.keys(), ...receipts.keys()]),
+        docs,
+      }, base, xs => encodeLocal(modelRoot, xs), { workspace: ws, docs, nodes, edges, runs: timing.finished });
     }
     if (methodsOnly === 'intake') {
       if (!validation) throw Error('intake requires validation');

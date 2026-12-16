@@ -286,6 +286,7 @@ async function main() {
       ['--parallel-actions', 'parallel-actions'],
       ['--intake', 'intake'],
       ['--branch-subjects', 'branch-subjects'],
+      ['--intake-retrieval', 'intake-retrieval'],
       ['--role-evidence', 'role-evidence'],
       ['--story-logic', 'story-logic'],
     ] as const);

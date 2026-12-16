@@ -57,6 +57,7 @@ export function storyLogic(input: EvolutionInput) {
     );
   }
   return {
+    direct,
     basis,
     replacements,
     forks: junctions(true),
