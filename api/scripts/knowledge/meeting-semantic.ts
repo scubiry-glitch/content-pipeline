@@ -267,6 +267,7 @@ async function main() {
     const modes = args.filter(a => a === '--judge' || a === '--methods' || a === '--three-pass' || a === '--project-neighbors' || /^--(speech|role|delivery|brief)-model=/.test(a));
     const attribution=args.find(a=>a.startsWith('--attribution-model='))?.slice('--attribution-model='.length);
     if(args.some(a=>a.startsWith('--attribution-model='))&&(!attribution||!modes.some(m=>m.startsWith('--speech-model=')))) throw Error('attribution requires speech baseline and offline model');
+    if(args.includes('--project-boundaries')&&(!args.includes('--project-worklines')||!args.includes('--project-cards')))throw Error('boundaries require full worklines');
     if(args.includes('--project-progress')&&(!args.includes('--project-worklines')||!args.includes('--project-cards')))throw Error('progress requires full worklines');
     if(args.includes('--client-hierarchy')&&!args.includes('--commission-roles')&&!args.includes('--project-neighbors'))throw Error('client hierarchy requires commission roles or neighbors');
     if(args.includes('--commission-roles')&&(!args.includes('--project-worklines')||!args.includes('--project-cards')))throw Error('commission roles require full worklines');
@@ -297,6 +298,7 @@ async function main() {
         args.includes('--commission-roles'),
         args.includes('--client-hierarchy'),
         args.includes('--project-progress'),
+        args.includes('--project-boundaries'),
       );
       console.log(JSON.stringify(result));
       return;

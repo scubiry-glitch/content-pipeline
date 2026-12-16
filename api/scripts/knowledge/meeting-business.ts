@@ -43,9 +43,12 @@ export async function auditBusiness(
   commissions = false,
   hierarchy = false,
   progress = false,
+  boundaries = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
+  if (boundaries && (!worklines || !projectCards || methodsOnly))
+    throw Error('boundaries require full worklines');
   if (progress && (!worklines || !projectCards || methodsOnly))
     throw Error('progress requires full worklines');
   if (hierarchy && !commissions && methodsOnly !== 'neighbors')
@@ -533,6 +536,7 @@ export async function auditBusiness(
                     '../../src/modules/meeting-notes/scope/projectWorklines.js'
                   );
                   return {
+                    boundaryIndex: boundaries ? evidence : undefined,
                     lines: worklines
                       ? {
                           first: projectWorklines(evidence, true, history, testIds),
@@ -615,6 +619,24 @@ export async function auditBusiness(
             cards,
           )
         : undefined;
+    const boundariesFor =
+      boundaries && work && cards?.learned?.boundaryIndex
+        ? await (async () => {
+            const { boundaryReplay } = await import('./meeting-boundaries.js');
+            return boundaryReplay(
+              db,
+              ws,
+              cards.learned!.boundaryIndex!,
+              scopes,
+              refs,
+              deny,
+              testIds,
+              new Set(holdout),
+              work.progressScore,
+              visibleDocs,
+            );
+          })()
+        : undefined;
     const moves =
       progress && work && growth && speechRoot
         ? await (async () => {
@@ -661,6 +683,7 @@ export async function auditBusiness(
     const pairs = (group: string[]) => ({
       ...deliveries(group),
       ...moves?.(group),
+      ...(boundariesFor ? { boundaries: boundariesFor(group) } : {}),
       ...work?.reports(group),
       ...(tasks && growth?.screened
         ? {
