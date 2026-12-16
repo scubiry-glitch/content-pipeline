@@ -205,10 +205,10 @@ describe('runStagedMode · Stage 0', () => {
     expect(out.stage2?.stats).toMatchObject({ candidates: 1, calls: 1, edges: 1, active: 1 });
     const l2 = sqls.filter((x) => /INSERT INTO mn_relations/.test(x.sql) && x.params.includes('L2'));
     expect(l2).toHaveLength(1);
-    expect(l2[0].params).toEqual(expect.arrayContaining(['mn.meeting', M, 'mn.commitment', 'c-old', 'completes', 'stage2@v1']));
+    expect(l2[0].params).toEqual(expect.arrayContaining(['mn.meeting', M, 'mn.commitment', 'c-old', 'completes', 'stage2@v2']));
     const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
     const m2 = metas.find((m) => m.stage2)!.stage2;
-    expect(m2).toMatchObject({ edges: 1, active: 1, recall: { pool: { commitment: 1 }, selected: { commitment: 1 } } });
+    expect(m2).toMatchObject({ logic: [], edges: 1, active: 1, recall: { pool: { commitment: 1 }, selected: { commitment: 1 } } });
     expect(metas.find((m) => m.stage15)!.stage15.ids).toBeUndefined();
     expect(steps.some((s) => /Stage 2 完成/.test(s))).toBe(true);
 

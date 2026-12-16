@@ -1,0 +1,116 @@
+import { it, expect, vi } from 'vitest';
+import { storyLogic } from '../../../src/modules/meeting-notes/scope/storyLogic.js';
+import type { EvolutionInput } from '../../../src/modules/meeting-notes/scope/evolutionGraph.js';
+const workspace = 'w';
+const docs = ['决定建立展陈试点', '试点拆出东馆展陈', '试点另行拆出西馆展陈', '东西两馆统一验收'].map(
+  (text, i) => ({ workspace, id: String(i), day: '2025-02-0' + (i + 1), when: String(i + 1), text }),
+);
+const nodes = docs.map((d) => ({ workspace, meeting: d.id, at: d.when, key: 'mn.decision:' + d.id }));
+const edge = (i: number, j: number, rel = 'based_on') => ({
+  workspace,
+  id: i + '-' + j,
+  meeting: String(i),
+  at: docs[i].when,
+  from: nodes[i].key,
+  to: nodes[j].key,
+  rel,
+  quote: docs[i].text,
+  turns: [1],
+});
+const cohort: EvolutionInput = {
+  workspace,
+  docs,
+  nodes,
+  edges: [edge(1, 0), edge(2, 0), edge(3, 1), edge(3, 2)],
+  runs: new Map(docs.map((d) => [d.id, d.when])),
+};
+it('finds distinct branches and convergence by decision identity, preserving evidence without asserting causality', () => {
+  const r = storyLogic(cohort);
+  expect(r.forks).toEqual([{ key: nodes[0].key, edges: ['1-0', '2-0'] }]);
+  expect(r.joins).toEqual([{ key: nodes[3].key, edges: ['3-1', '3-2'] }]);
+  expect(r.basis).toHaveLength(4);
+  expect(storyLogic({ ...cohort, edges: [edge(1, 0), edge(2, 0, 'reaffirms')] }).forks).toEqual([]);
+  expect(storyLogic({ ...cohort, edges: [edge(1, 0), edge(2, 0), edge(2, 1)] }).forks).toEqual([]);
+});
+it('excludes duplicate families, other topics and unverifiable edges', () => {
+  const other = { ...nodes[0], key: 'mn.decision:other' };
+  for (const patch of [{ to: other.key }, { workspace: 'z' }, { quote: '不存在的发言' }]) {
+    expect(
+      storyLogic({ ...cohort, nodes: [...nodes, other], edges: [edge(1, 0), { ...edge(2, 0), ...patch }] })
+        .forks,
+    ).toEqual([]);
+  }
+  expect(
+    storyLogic({ ...cohort, docs: docs.map((d) => (d.id === '2' ? { ...d, family: '1' } : d)) }).forks,
+  ).toEqual([]);
+});
+it('separates earlier dissent, changes of decision and evidence about its assumptions', () => {
+  const t = { ...nodes[0], key: 'mn.tension:t' },
+    a = { ...nodes[0], key: 'mn.assumption:a' };
+  const trial = {
+    ...cohort,
+    nodes: [...nodes, t, a],
+    edges: [
+      edge(1, 0, 'supersedes'),
+      { ...edge(0, 0, 'contested_by'), id: 't', layer: 'L1' as const, to: t.key },
+      { ...edge(2, 0, 'confirms'), from: 'mn.meeting:2', to: a.key },
+      { ...edge(0, 0, 'underpins'), id: 'a', layer: 'L1' as const, from: a.key },
+    ],
+  };
+  const r = storyLogic(trial);
+  expect(r.afterDissent.map((p) => p.relations)).toEqual([['supersedes', 'contested_by']]);
+  expect(r.assumptions.map((p) => p.relations)).toEqual([['confirms', 'underpins']]);
+  expect(r.replacements).toHaveLength(1);
+  expect(r.forks).toEqual([]);
+});
+
+import { logicStudy, readLogic } from '../../../scripts/knowledge/meeting-story-logic.js';
+it('requires both sides, incompatible alternatives and grounded speech for a two-sided dispute', () => {
+  const tension = { workspace, key: 'mn.tension:t', meeting: '0', at: '1' };
+  const text = '我支持统一验收。\n\n我要求分开验收。';
+  const moments = [
+    { who: '甲', turn: 1, quote: '我支持统一验收', stance: '支持统一验收' },
+    { who: '乙', turn: 2, quote: '我要求分开验收', stance: '要求分开验收' },
+  ];
+  const info = { ...tension, conflict: '同一批是否分开验收', evidence: 'stated', moments };
+  const trial = {
+    ...cohort,
+    docs: [{ ...docs[0], text }, ...docs.slice(1)],
+    nodes: [...nodes, tension],
+    edges: [
+      edge(1, 0),
+      {
+        ...edge(0, 0, 'contested_by'),
+        id: 't',
+        layer: 'L1' as const,
+        to: tension.key,
+        quote: moments[0].quote,
+      },
+    ],
+  };
+  expect(logicStudy(trial, [info]).afterDissent).toMatchObject({ meetings: 1, bilateral: 1 });
+  for (const patch of [
+    { workspace: 'z' },
+    { conflict: '' },
+    { evidence: 'inferred' },
+    { moments: [moments[0]] },
+    { moments: [moments[0], { ...moments[1], who: '甲' }] },
+    { moments: [moments[0], { ...moments[1], quote: '伪造原话' }] },
+  ]) {
+    expect(logicStudy(trial, [{ ...info, ...patch }]).afterDissent.bilateral).toBe(0);
+  }
+  expect(JSON.stringify(logicStudy(trial, [info]))).not.toContain('验收');
+});
+it('limits extra logic reads to visible workspace history and never reads labels', async () => {
+  const db = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+  await readLogic(db, '', []);
+  expect(db.query).not.toHaveBeenCalled();
+  await readLogic(db, 'w', ['0']);
+  for (const [sql, values] of db.query.mock.calls) {
+    expect(sql).toContain('a.workspace_id=$1');
+    expect(sql).toContain('a.is_hidden IS NOT TRUE');
+    expect(sql).toContain("a.confidentiality IN ('public','internal')");
+    expect(values).toEqual(['w', ['0']]);
+    expect(sql).not.toMatch(/mn_scope_members|UPDATE |INSERT /);
+  }
+});

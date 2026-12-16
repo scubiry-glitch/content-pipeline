@@ -301,6 +301,7 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
           await mergeStagedMetadata(deps, ctx.runId, {
             stage2: {
               promptVersion: s2.promptVersion,
+              logic: s2.logic,
               skipped: s2.skipped,
               ...s2.stats,
               written: s2.written,

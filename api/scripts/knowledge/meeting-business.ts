@@ -53,6 +53,7 @@ export async function auditBusiness(
     | 'captured'
     | 'evolution'
     | 'parallel-actions'
+    | 'story-logic'
     | 'stage-recall'
     | 'directory'
     | 'directory-check'
@@ -296,6 +297,16 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  if (methodsOnly === 'story-logic') {
+    if (!validation) throw Error('story logic requires validation');
+    const { readLogic, logicStudy } = await import('./meeting-story-logic.js');
+    const { nodes, edges, tensions } = await readLogic(db, ws, ids);
+    const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
+    return logicStudy({
+      workspace: ws, nodes, edges, runs: new Map(),
+      docs: docs.map(d => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
+    }, tensions);
+  }
   if (methodsOnly === 'evolution' || methodsOnly === 'parallel-actions') {
     if (!validation) throw Error('evolution requires validation');
     const { readFirstRun } = await import('./meeting-first-run.js');

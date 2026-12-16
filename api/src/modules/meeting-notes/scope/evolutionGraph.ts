@@ -39,6 +39,8 @@ const validDay = (s: string) =>
 const kind = (key: string) => (key.startsWith('mn.') ? key.slice(3).split(':')[0] : '');
 
 const bridges = new Map([
+  ['contested_by', ['decision', 'tension']],
+  ['rejected_at', ['counterfactual', 'decision']],
   ['implements', ['commitment', 'decision']],
   ['underpins', ['assumption', 'decision']],
   ['blocks', ['question', 'decision']],
