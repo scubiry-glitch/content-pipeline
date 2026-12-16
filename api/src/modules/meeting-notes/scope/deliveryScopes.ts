@@ -37,7 +37,20 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
   ).rows;
 }
 
-export type DeliveryIndex = Map<string, { projects: string[]; clients: string[] }>;
+// Transient only. Neither raw quotation is persisted in a scope or an event.
+export type DeliveryProof = {
+  workspace: string;
+  meeting: string;
+  key: string;
+  at: string;
+  action: string;
+  quote: string;
+  deliverable: string;
+  project?: string;
+  provider?: string;
+  recipient?: string;
+};
+export type DeliveryIndex = Map<string, { projects: string[]; clients: string[]; proofs?: DeliveryProof[] }>;
 
 // Verify the full transcript and the current staged node. A later edit of a
 // reused node must not satisfy a first-run snapshot with the same identifier.
@@ -59,29 +72,30 @@ export function deliveryScopes(
     if (!run.snapshot || !run.at || run.at < d.when) continue;
     const stage = buildStage0({ content: d.text });
     const locate = sourceLocator(d.text);
-    const nodes = d.nodes.filter(
-      (n) =>
-        n.originalAction &&
-        n.quote &&
-        n.sourceText?.trim() &&
-        anchors.some(
-          (a) =>
-            a.workspace === ws &&
-            a.meeting === d.id &&
-            a.key === n.key &&
-            a.at &&
-            a.at <= run.at &&
-            locate(n.quote!, a.turns),
-        ),
-    );
+    const nodes = d.nodes.filter((n) => n.originalAction && n.quote && n.sourceText?.trim());
+    const marks = anchors.filter((a) => a.workspace === ws && a.meeting === d.id);
     const projects = new Set<string>(),
       clients = new Set<string>();
+    const proofs: DeliveryProof[] = [];
     for (const m of restoreMandates({ workspace: ws, meeting: d.id }, stage, run.snapshot, nodes)) {
+      const action = nodes.find((n) => n.key === m.key)?.quote;
+      const evidence = marks.filter((a) => a.key === m.key);
+      if (
+        !action ||
+        !evidence.length ||
+        evidence.some((a) => !a.at || a.at > run.at) ||
+        locate(
+          action,
+          evidence.flatMap((a) => a.turns ?? []),
+        )?.turn !== m.anchor
+      )
+        continue;
       const names: MeetingClue['names'] = [];
       if (m.project) names.push({ name: m.project, kind: 'project' });
       for (const name of [m.provider, m.recipient]) if (name) names.push({ name, kind: 'client' });
       // Reuse the same exclusions as raw evidence. Do not interpret a second
       // organization's mention in the same quotation as another participant.
+      const accepted = new Set<string>();
       for (const n of names) {
         const { projects: ps, clients: cs } = meetingNames({
           id: d.id,
@@ -90,11 +104,26 @@ export function deliveryScopes(
           text: m.quote,
           names: [n],
         });
-        if (n.kind === 'project' && ps.includes(n.name)) projects.add(n.name);
-        if (n.kind === 'client' && cs.includes(n.name)) clients.add(n.name);
+        if (!(n.kind === 'project' ? ps : cs).includes(n.name)) continue;
+        (n.kind === 'project' ? projects : clients).add(n.name);
+        accepted.add(n.name);
       }
+      if (names.every((n) => accepted.has(n.name)))
+        proofs.push({
+          workspace: ws,
+          meeting: d.id,
+          key: m.key,
+          at: run.at,
+          action,
+          quote: m.quote,
+          deliverable: m.deliverable,
+          project: m.project ?? undefined,
+          provider: m.provider ?? undefined,
+          recipient: m.recipient ?? undefined,
+        });
     }
-    if (projects.size || clients.size) result.set(d.id, { projects: [...projects], clients: [...clients] });
+    if (projects.size || clients.size)
+      result.set(d.id, { projects: [...projects], clients: [...clients], proofs });
   }
   return result;
 }
@@ -112,7 +141,7 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
       return s && typeof s === 'object' && 'items' in s && Array.isArray(s.items) && s.items.length > 0;
     })
     .map((r) => r.meeting);
-  if (!ids.length) return new Map<string, { projects: string[]; clients: string[] }>();
+  if (!ids.length) return new Map() as DeliveryIndex;
   const facts = await readProjectFacts(db, ws, ids);
   const bodies = await db.query(
     `SELECT a.id,a.content FROM assets a WHERE a.workspace_id=$1 AND a.id=ANY($2::text[])

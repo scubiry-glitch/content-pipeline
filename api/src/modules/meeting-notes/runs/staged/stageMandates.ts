@@ -148,7 +148,7 @@ export function restoreMandates(
     }
     const m = mandateSchema.safeParse({ ...fields, turn: d.turn, quote });
     if (!m.success || !node.quote.includes(m.data.deliverable)) return [];
-    return [{ key: node.key, ...m.data }];
+    return [{ key: node.key, anchor: d.anchor, ...m.data }];
   });
 }
 

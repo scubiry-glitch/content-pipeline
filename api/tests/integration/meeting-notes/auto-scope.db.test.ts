@@ -257,6 +257,104 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query('UPDATE mn_commitments SET retracted_at=now() WHERE workspace_id=$1 AND id=$2', [w, node]);
     await reconcileTags(db, w);
     expect(await countTags()).toBe(0);
+    // Stage-only cold start. No title, person, directory or manual assignment supplies the new names.
+    await db.query(`
+      ALTER TABLE kernel_registry_entries ADD COLUMN external_key text;
+      CREATE TABLE mn_people(workspace_id uuid,canonical_name text,aliases text[],metadata jsonb);
+      CREATE TABLE mn_meeting_same_as(workspace_id uuid,meeting_id uuid,canonical_meeting_id uuid)`);
+    const batch = [randomUUID(), randomUUID(), randomUUID()];
+    const addDelivery = async (i: number) => {
+      const meeting = batch[i],
+        node = randomUUID(),
+        deliverable = '三号展厅模型';
+      const action = ['明天制作', '本周交付', '今天验收'][i] + deliverable;
+      const proof = [
+        '晨雀厂为松河社制作山海工程的三号展厅模型',
+        '山海工程安排晨雀厂把三号展厅模型交给松河社',
+        '松河社收到晨雀厂的三号展厅模型',
+      ][i];
+      const content = action + '\n\n' + proof;
+      const stage = buildStage0({ content });
+      const sk = {
+        decisions: [],
+        commitments: [
+          {
+            localId: 'C1',
+            quote: action,
+            anchorTurns: [1],
+            mandate: {
+              turn: 2,
+              quote: proof,
+              deliverable,
+              provider: '晨雀厂',
+              recipient: '松河社',
+              project: i === 2 ? undefined : '山海工程',
+            },
+          },
+        ],
+      } as unknown as Parameters<typeof takeMandates>[1];
+      const snapshot = snapshotMandates({ workspace: w, meeting }, stage, takeMandates(stage, sk), sk, {
+        C1: { type: 'mn.commitment', id: node },
+      });
+      await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'例会',$3)", [
+        meeting,
+        w,
+        content,
+      ]);
+      await db.query(
+        `INSERT INTO mn_commitments VALUES($1,$2,$3,$4,NULL,$5,'staged',ARRAY[1],now(),now(),'active',NULL,'internal')`,
+        [node, w, meeting, action, JSON.stringify([{ quote: action }])],
+      );
+      await db.query(`INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())`, [
+        randomUUID(),
+        w,
+        meeting,
+        JSON.stringify({ stageMandates: snapshot }),
+      ]);
+    };
+    const derived = async () =>
+      (
+        await db.query(
+          `SELECT m.meeting_id,s.id,s.kind
+      FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
+      WHERE m.workspace_id=$1 AND s.metadata->>'origin'='adr008-delivery' AND m.meeting_id=ANY($2::uuid[])`,
+          [w, batch],
+        )
+      ).rows;
+    await addDelivery(0);
+    await reconcileTags(db, w);
+    expect((await derived()).length).toBe(0);
+    await addDelivery(1);
+    await reconcileTags(db, w, project);
+    expect((await derived()).length).toBe(0);
+    await reconcileTags(db, w);
+    expect((await derived()).length).toBe(6);
+    await addDelivery(2);
+    await reconcileTags(db, w);
+    const delivered = await derived();
+    expect(delivered.length).toBe(9);
+    expect(new Set(delivered.map((r) => r.id)).size).toBe(3);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    // A limited pilot cannot withdraw groups whose full-workspace evidence it cannot inspect.
+    await reconcileTags(db, w, delivered.find((r) => r.kind === 'project')!.id);
+    expect((await derived()).length).toBe(9);
+    // A manually locked assignment survives loss of corroboration. A previous automatic one cannot testify.
+    await db.query(
+      `UPDATE mn_scope_members SET bound_by=$1 WHERE workspace_id=$2 AND meeting_id=$3 AND scope_id=$4`,
+      [randomUUID(), w, batch[2], delivered.find((r) => r.kind === 'project')!.id],
+    );
+    await db.query('UPDATE mn_commitments SET retracted_at=now() WHERE workspace_id=$1 AND meeting_id=$2', [
+      w,
+      batch[0],
+    ]);
+    await reconcileTags(db, w);
+    expect((await derived()).filter((r) => r.kind === 'project').map((r) => r.meeting_id)).toEqual([
+      batch[2],
+    ]);
+    await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [w, batch[1]]);
+    await reconcileTags(db, w);
+    expect((await derived()).length).toBe(1);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

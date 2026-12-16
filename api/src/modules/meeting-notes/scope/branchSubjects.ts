@@ -47,9 +47,9 @@ function grounded(input: SubjectInput) {
   const docs = input.docs.filter((d) => d.workspace === workspace);
   const families = evolutionFamilies(docs);
   const rows: Evidence[] = [];
+  const reachable = { first: new Set<string>(), back: new Set<string>() };
   for (const d of docs) {
     const facts = input.facts.filter((f) => f.workspaceId === workspace && f.meetingId === d.id);
-    if (!facts.length) continue;
     const text = norm(d.text.replace(/<!--[\s\S]*?-->/g, ' '));
     const locate = sourceLocator(d.text);
     const marks = input.anchors.filter((a) => a.workspace === workspace && a.meeting === d.id);
@@ -75,6 +75,11 @@ function grounded(input: SubjectInput) {
         : undefined;
       return [{ turn: hit.turn, key: n.key, at, quote: compact(n.quote) }];
     });
+    if (actions.length) reachable.back.add(d.id);
+    const cutoff = input.runs.get(d.id);
+    if (cutoff && d.when && d.when <= cutoff && actions.some((a) => a.at && a.at <= cutoff))
+      reachable.first.add(d.id);
+    if (!facts.length) continue;
     const links = (input.about ?? []).flatMap((l) => {
       if (l.workspace !== workspace || l.meeting !== d.id || !l.quote || !locate(l.quote, l.turns)) return [];
       const a = actions.find((a) => a.key === l.key);
@@ -111,14 +116,14 @@ function grounded(input: SubjectInput) {
       });
     }
   }
-  return rows;
+  return { evidence: rows, reachable };
 }
 
 // Ground the path evidence before looking at the catalog. Only Scope proposals use
 // the directory. Co-occurrence alone cannot establish a role or a causal relation.
 export function branchSubjects(input: SubjectInput) {
   if (!input.workspace) throw Error('workspace required');
-  const evidence = grounded(input);
+  const { evidence, reachable } = grounded(input);
   const catalog = input.catalog.filter((s) => s.workspace === input.workspace);
   const aliases = (s: BusinessScope) => [s.name, ...(s.aliases ?? [])].map(norm).filter((n) => n.length >= 2);
   const groups = new Map<string, Evidence[]>();
@@ -202,7 +207,7 @@ export function branchSubjects(input: SubjectInput) {
     }
     return result;
   }
-  return { evidence, first: pass(true), back: pass(false) };
+  return { evidence, reachable, first: pass(true), back: pass(false) };
 }
 
 export function compareEndpoints(

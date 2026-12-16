@@ -253,3 +253,13 @@ it('does not accept a competing project or let a later layer displace a previous
   expect(r.first.combined.total.project).toMatchObject({ hit: 1, conflict: 0, unknown: 1 });
   expect(r.back.combined.total.project).toMatchObject({ hit: 0, conflict: 1, unknown: 2 });
 });
+
+it('bounds delivery coverage independently of labels and keeps ungrounded actions out', () => {
+  const result = study({
+    facts: [facts[1], { ...facts[2], createdAt: '5' }],
+    anchors: [anchors[0], { ...anchors[1], at: '4' }, { ...anchors[2], turns: [5] }],
+  });
+  expect(result.opportunity.first).toMatchObject({ action: 1, withAction: 1, withEither: 2 });
+  expect(result.opportunity.back).toMatchObject({ action: 2, withAction: 2, withEither: 3 });
+  expect(result.first.combined.total.covered).toBe(0);
+});

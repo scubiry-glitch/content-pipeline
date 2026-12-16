@@ -7,6 +7,7 @@ import type { DeliveryIndex } from '../../src/modules/meeting-notes/scope/delive
 type Subject = Parameters<typeof developSubjects>[2][number] & { createdAt: string };
 export type EvidenceClock = {
   initialTitles?: ReadonlyMap<string, string>;
+  deliveryPolicy?: import('../../src/modules/meeting-notes/scope/deliveryGrowth.js').DeliveryPolicy;
   firstDelivery?: DeliveryIndex;
   backDelivery?: DeliveryIndex;
   finished: ReadonlyMap<string, string>;
@@ -50,6 +51,16 @@ export function arrivalCatalog(
     created: { project: 0, client: 0, matched: 0, other: 0, noReference: 0, unresolved: 0 },
   };
   const family = (m: Meeting) => m.family ?? m.id;
+  const policy =
+    clock?.deliveryPolicy?.workspace === ws
+      ? {
+          ...clock.deliveryPolicy,
+          families: new Map([
+            ...clock.deliveryPolicy.families,
+            ...input.flatMap((d) => (d.family && d.family !== d.id ? [[d.id, d.family] as const] : [])),
+          ]),
+        }
+      : undefined;
   const full = coverage
     ? planTags(
         input,
@@ -59,6 +70,7 @@ export function arrivalCatalog(
         agendas,
         undefined,
         clock?.backDelivery,
+        policy,
       )
     : [];
   const timedAgendas = new Map<string, EvidenceClock['agendas']>();
@@ -107,6 +119,17 @@ export function arrivalCatalog(
           registered.filter((s) => s.createdAt && s.createdAt < when),
         );
     const delivery = clock?.firstDelivery?.get(q.id);
+    const availableDelivery: DeliveryIndex | undefined =
+      delivery && policy && at
+        ? new Map(
+            prefix.flatMap((m) => {
+              const row = clock?.firstDelivery?.get(m.id);
+              return row?.proofs?.every((p) => p.at && p.at <= at) ? [[m.id, row] as const] : [];
+            }),
+          )
+        : delivery
+          ? new Map([[q.id, delivery]])
+          : undefined;
     const tags = !canRun
       ? []
       : planTags(
@@ -116,7 +139,8 @@ export function arrivalCatalog(
           [],
           new Map(prefix.map((d) => [d.id, agendaAt(d.id)])),
           undefined,
-          delivery ? new Map([[q.id, delivery]]) : undefined,
+          availableDelivery,
+          policy && at ? { ...policy, cutoff: at } : undefined,
         )
           .filter((t) => !!when && t.meetings.includes(q.id) && !banned(t))
           .filter((t) =>

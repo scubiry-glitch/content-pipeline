@@ -210,3 +210,19 @@ it('does not load full transcripts and action records for empty or outdated deli
   expect((await readDeliveries(db, 'w', [m])).size).toBe(0);
   expect(db.query).toHaveBeenCalledTimes(1);
 });
+
+it('does not relocate a captured action to the same quotation on another turn', async () => {
+  const text = content + '\n\n' + action;
+  const stage0 = buildStage0({ content: text });
+  const sk = {
+    decisions: [],
+    commitments: [{ localId: 'C1', quote: action, anchorTurns: [1], mandate }],
+  } as unknown as Parameters<typeof snapshotMandates>[3];
+  const { takeMandates } = await import('../../../src/modules/meeting-notes/runs/staged/stageMandates.js');
+  const snapshot = snapshotMandates(identity, stage0, takeMandates(stage0, sk), sk, { C1: id });
+  const run = { ...identity, first: true, last: true, at: '2', snapshot };
+  const pick = (turn: number) =>
+    deliveryScopes('w', [{ ...doc, text }], [run], [{ ...identity, key, turns: [turn], at: '2' }], false);
+  expect(pick(1).size).toBe(1);
+  expect(pick(3).size).toBe(0);
+});

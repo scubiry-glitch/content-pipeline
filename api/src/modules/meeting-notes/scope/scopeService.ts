@@ -299,14 +299,16 @@ export class ScopeService {
     ), last_event AS (
       SELECT DISTINCT ON(meeting_id,scope_id) meeting_id,scope_id,event FROM mn_scope_tag_events
       WHERE workspace_id=$1 AND ($4::uuid[] IS NULL OR (meeting_id=ANY($4) AND scope_id IN
-        (SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='client'))) ORDER BY meeting_id,scope_id,id DESC
+        (SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='client'
+          AND metadata->>'origin' IS DISTINCT FROM 'adr008-delivery'))) ORDER BY meeting_id,scope_id,id DESC
     ), excluded AS (
       SELECT meeting_id,scope_id FROM last_event l WHERE event IN ('auto','manual') AND NOT EXISTS(
         SELECT 1 FROM mn_scope_members b WHERE b.workspace_id=$1 AND b.meeting_id=l.meeting_id AND b.scope_id=l.scope_id)
     ), withdrawn AS (
       DELETE FROM mn_scope_members b WHERE b.workspace_id=$1 AND b.bound_by IS NULL AND b.reason=$3
       AND ($4::uuid[] IS NULL OR (b.meeting_id=ANY($4) AND b.scope_id IN
-        (SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='client')))
+        (SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='client'
+          AND metadata->>'origin' IS DISTINCT FROM 'adr008-delivery')))
       AND NOT EXISTS (SELECT 1 FROM wanted w WHERE w.meeting=b.meeting_id AND w.scope=b.scope_id)
       RETURNING meeting_id,scope_id
     )

@@ -1,4 +1,5 @@
 import type { semanticProject } from './projectSemantics.js';
+import { deliveryGrowth, readDeliveryPolicy, type DeliveryPolicy, type GrowthTag } from './deliveryGrowth.js';
 import { readDeliveries, type DeliveryIndex } from './deliveryScopes.js';
 import { scopeEvidence } from './scopeEvidence.js';
 import { projectMemory } from './projectMemory.js';
@@ -10,7 +11,14 @@ import { meetingHeading, meetingNames, readGrowthInputs, type MeetingClue } from
 import type { SuggestDb } from './suggestRepository.js';
 
 type Kind = 'project' | 'client';
-type Scope = { id: string; name: string; kind: Kind; status: string; description?: string | null };
+type Scope = {
+  deliveryOrigin?: boolean;
+  id: string;
+  name: string;
+  kind: Kind;
+  status: string;
+  description?: string | null;
+};
 type Profile = Awaited<ReturnType<typeof readGrowthInputs>>['profiles'][number];
 const normalized = (s: string) => s.trim().normalize('NFKC').toLowerCase();
 
@@ -77,7 +85,8 @@ export function planTags(
   agendas = new Map<string, string[]>(),
   semantic?: ReadonlyMap<string, ReturnType<typeof semanticProject>>,
   deliveries?: DeliveryIndex,
-) {
+  policy?: DeliveryPolicy,
+): GrowthTag[] {
   const memory = projectMemory(meetings, history, scopes);
   const lookup = projectFromHistory(meetings, history);
   const groups = new Map<string, { name: string; kind: Kind; ids: Set<string> }>();
@@ -210,12 +219,16 @@ export function planTags(
       )
         add('client', c, m.id);
   }
-  return [...groups.values()].flatMap(({ name, kind, ids }) => {
+  const base = [...groups.values()].flatMap(({ name, kind, ids }) => {
     if (!ids.size) return [];
     const matches = scopes.filter((s) => s.kind === kind && normalized(s.name) === normalized(name));
+    if (matches[0]?.deliveryOrigin) return [];
     if (matches.length > 1 || (matches.length ? matches[0].status !== 'active' : ids.size < 2)) return [];
     return [{ kind, name, id: matches[0]?.id as string | undefined, meetings: [...ids].sort() }];
   });
+  if (!semantic && policy && deliveries)
+    return deliveryGrowth(meetings, scopes, deliveries, policy, base, agendas);
+  return base;
 }
 
 // 调用方持有工作区事务。只写分类关系，不触碰 workspace_members、ACL 或原文。
@@ -231,7 +244,8 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
   const { meetings, profiles } = await readGrowthInputs(db, ws, pilotScopeId ?? null);
   const scopes = (
     await db.query(
-      "SELECT id,kind,name,status,description FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
+      `SELECT id,kind,name,status,description,metadata->>'origin'='adr008-delivery' AS "deliveryOrigin"
+       FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')`,
       [ws],
     )
   ).rows;
@@ -241,6 +255,7 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
       [ws],
     )
   ).rows;
+  const deliveries = allowed ? undefined : await readDeliveries(db, ws, meetings);
   const tags = planTags(
     meetings.filter((m) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(m.id)),
     profiles,
@@ -248,7 +263,8 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
     allowed ? [] : await readProjectHistory(db, ws),
     allowed ? new Map() : await readProjectAgendas(db, ws, meetings),
     undefined,
-    allowed ? undefined : await readDeliveries(db, ws, meetings),
+    deliveries,
+    deliveries && deliveries.size >= 2 ? await readDeliveryPolicy(db, ws) : undefined,
   );
   const desired: { meeting: string; scope: string; kind: Kind }[] = [];
   for (const tag of tags) {
@@ -263,8 +279,14 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
           .digest('hex');
       const result = await db.query(
         `INSERT INTO mn_scopes(workspace_id,kind,name,slug,metadata)
-       VALUES($1,$2,$3,$4,'{"origin":"adr008"}'::jsonb) ON CONFLICT DO NOTHING RETURNING id`,
-        [ws, tag.kind, tag.name, slug],
+       VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT DO NOTHING RETURNING id`,
+        [
+          ws,
+          tag.kind,
+          tag.name,
+          slug,
+          JSON.stringify({ origin: tag.deliveryOrigin ? 'adr008-delivery' : 'adr008' }),
+        ],
       );
       id = result.rows[0]?.id;
     }

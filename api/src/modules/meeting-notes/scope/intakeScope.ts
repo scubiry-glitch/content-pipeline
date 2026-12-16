@@ -50,7 +50,7 @@ export async function classifyIntake(
     );
     if (!raw.rows.length) return;
     const catalog = await db.query(
-      `SELECT id,kind,status,name,description,
+      `SELECT id,kind,status,name,description,metadata->>'origin'='adr008-delivery' AS "deliveryOrigin",
    to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
    FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')`,
       [ws],

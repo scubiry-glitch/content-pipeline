@@ -8,26 +8,7 @@ import type { EvolutionInput, EvolutionPath } from '../../src/modules/meeting-no
 import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
-export async function readReservations(
-  db: SuggestDb,
-  workspace: string,
-): Promise<SubjectInput['reservations']> {
-  if (!workspace) throw Error('workspace required');
-  const { rows } = await db.query(
-    `WITH entries AS (
- SELECT e.id,e.name,CASE WHEN e.state='confirmed' AND left(e.external_key,9)='mn_scope:'
- THEN substr(e.external_key,10) END AS owner
- FROM kernel_registry_entries e WHERE e.workspace_id=$1 AND e.kind='scope' AND e.state IN ('merged','rejected','confirmed')
- )
- SELECT name,owner FROM entries
- UNION SELECT a.alias,e.owner FROM kernel_registry_aliases a JOIN entries e ON e.id=a.entry_id WHERE a.workspace_id=$1
- UNION SELECT unnest(array_prepend(canonical_name,aliases)),NULL FROM mn_people
- WHERE workspace_id=$1 AND metadata->>'is_person' IS DISTINCT FROM 'false'
- AND coalesce(metadata->>'person_kind','person')='person'`,
-    [workspace],
-  );
-  return rows.filter((x) => x.name);
-}
+export { readReservations } from '../../src/modules/meeting-notes/scope/deliveryGrowth.js';
 
 export async function readAbout(
   db: SuggestDb,
@@ -77,8 +58,8 @@ export function branchStudy(
       })),
     ),
   };
-  function score(pass: 'first' | 'back') {
-    const grade = {
+  function grade() {
+    return {
       workspace: input.workspace,
       docs: input.docs,
       catalog: input.catalog,
@@ -86,9 +67,33 @@ export function branchStudy(
       roots: new Set<string>(),
       refs,
     };
+  }
+  // Optimistic limits, never proposals. A locatable action need not have a named
+  // deliverable and a typed fact need not imply that the organization is involved.
+  function opportunity(pass: 'first' | 'back') {
+    const f = freezeStack(grade(), [{ name: 'baseline', rows: base[pass] }], pass === 'first');
+    const actions = r.reachable[pass];
+    const possible = new Set([...f.kept.keys(), ...actions]);
+    const typed = r.evidence
+      .filter((e) => {
+        const cutoff = input.runs.get(e.meeting);
+        return (
+          pass === 'back' ||
+          (cutoff && e.when && e.when <= cutoff && e.fact.createdAt && e.fact.createdAt <= cutoff)
+        );
+      })
+      .map((e) => e.meeting);
+    return {
+      baseline: f.score(f.kept),
+      action: actions.size,
+      withAction: possible.size,
+      withEither: new Set([...possible, ...typed]).size,
+    };
+  }
+  function score(pass: 'first' | 'back') {
     const trial = (rows: Proposal[]) => {
       const f = freezeStack(
-        grade,
+        grade(),
         [
           { name: 'baseline', rows: base[pass] },
           { name: 'subjects', rows },
@@ -111,6 +116,7 @@ export function branchStudy(
     total: input.docs.filter((d) => d.workspace === input.workspace).length,
     grounded: new Set(r.evidence.map((e) => e.meeting)).size,
     paths,
+    opportunity: { first: opportunity('first'), back: opportunity('back') },
     first: score('first'),
     back: score('back'),
   };
