@@ -106,6 +106,7 @@ export function planSubjectRoutes(
 
   const unique = new Map<string, RoutingCandidate>();
   for (const candidate of candidates) {
+    if (candidate.projectConflict) continue;
     const key = JSON.stringify([candidate.kind, candidate.id]);
     const existing = unique.get(key);
     if (existing && JSON.stringify(nodeRecord(existing)) !== JSON.stringify(nodeRecord(candidate))) {

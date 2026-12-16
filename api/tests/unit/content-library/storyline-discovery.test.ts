@@ -276,3 +276,25 @@ it('补识别的背景主体保留唯一跨会同题归属，正文点名其他�
   expect(discoverLines([a, b, c])).toEqual([]);
   expect(discoverLines([a, { ...b, title: '乙方机构设备折旧如何调整' }])).toEqual([]);
 });
+
+it('评估报告与估值报告需同项目、共同主体、同场独立估值线索，排除其他类型的评估', () => {
+  const a = { ...q('1', '银行评估报告如何适配', '1', 'p'), subjects: ['海岛银行'] };
+  const b = { ...q('2', '估值报告需要复核', '2', 'p'), subjects: ['海岛银行'] };
+  const clue = { ...q('3', '房产估值模型校验', '1', 'p'), subjects: ['海岛银行'] };
+  expect(discoverLines([a, b])).toEqual([]);
+  const result = discoverLines([a, b, clue]);
+  expect(result.map((l) => l.label)).toEqual(['估值报告']);
+  expect(result[0].members.map((m) => m.node.id)).toEqual(['1', '2']);
+  for (const wrong of [
+    { ...a, title: '风险评估报告如何适配' },
+    { ...a, project: 'other' },
+    { ...a, subjects: ['远山银行'] },
+    { ...a, projectConflict: true },
+  ]) {
+    expect(discoverLines([wrong, b, clue])).toEqual([]);
+  }
+  expect(discoverLines([a, b, { ...clue, meetingId: '2' }])).toEqual([]);
+  expect(discoverLines([a, b, { ...clue, subjects: ['其他机构'] }])).toEqual([]);
+  expect(discoverLines([a, b, { ...clue, title: '本次不涉及房产估值' }])).toEqual([]);
+  expect(discoverLines([a, b, clue].map((n) => ({ ...n, project: 'pending:p' })))).toEqual([]);
+});

@@ -442,6 +442,31 @@ it('相同问题不能越过尚未打标的项目边界，冲突项目不得凑�
   expect((await board()).items[0]?.meetingCount).toBe(1);
   await patch(line.key, 'members', { ...member, included: true });
   expect((await board()).items[0].lineId).toBe(line.lineId);
+  // 问题本身和来源会议各自有项目时，不能退回到标题推断的项目。
+  const other = randomUUID();
+  await withWorkspaceTx(selected, async (db) => {
+    await db.query(
+      "INSERT INTO mn_scopes(id,workspace_id,kind,name,slug) VALUES($1,$2,'project','远山项目','other-conflict')",
+      [other, selected],
+    );
+    await db.query('UPDATE mn_open_questions SET scope_id=$1 WHERE workspace_id=$2 AND id=$3', [
+      other,
+      selected,
+      next.question,
+    ]);
+    const { loadRoutingInputs } = await import('../../../src/modules/content-library/storylines/routingInputs.js');
+    const inputs = await loadRoutingInputs(db, selected, null, ['meeting_question']);
+    const item = inputs.candidates.find((n) => n.id === next.question);
+    expect(item?.projectConflict).toBe(true);
+    expect(item?.project).toBeUndefined();
+    const signal = randomUUID();
+    await db.query(
+      "INSERT INTO mn_decisions(id,workspace_id,meeting_id,scope_id,title) VALUES($1,$2,$3,$4,'订舱费率核算')",
+      [signal, selected, next.id, other],
+    );
+    const signals = await loadRoutingInputs(db, selected, null, ['meeting_signal']);
+    expect(signals.candidates.find((n) => n.id === signal)?.projectConflict).toBe(true);
+  });
 });
 
 it('试点工作区仅已绑定的项目可归线及添加相关方，事件和夜间任务不写其它会议', async () => {

@@ -1,7 +1,7 @@
 import { agendaContexts, contextObject } from './agendaContext.js';
 import { createHash } from 'node:crypto';
 import { sourceKey, type AggregateLine, type Evidence } from './aggregation.js';
-import { normalizedPhrase, timingReference } from './continuation.js';
+import { normalizedPhrase, timingReference, contextualAliases } from './continuation.js';
 
 const generic =
   /^(?:下次|本次|今天|明天|本周|会上|相关|后续|暂时|暂无|大家|具体|其他|如何|需要|项目|关于|继续|讨论|问题|工作|方案|待定|会议|进展|安排|是否|计划|确认|什么)/;
@@ -110,6 +110,7 @@ function extendLines(
   const bins = new Map<string, { label: string; members: Map<string, Evidence> }>();
   const agendaTerms = agendaTopics(sorted, tokenCache);
   const contexts = agendaContexts(sorted);
+  const aliases = contextualAliases(sorted);
   const fallback = new Set<string>();
   for (const node of sorted) {
     if (
@@ -120,7 +121,8 @@ function extendLines(
       continue;
     if (!phraseCache.has(node)) phraseCache.set(node, phrases(node));
     const boundary = node.project || [...node.subjects].sort().join('|');
-    for (let label of [...phraseCache.get(node)!, ...(agendaTerms.get(node) ?? [])]) {
+    const alias = aliases.get(node)?.label;
+    for (let label of [...phraseCache.get(node)!, ...(agendaTerms.get(node) ?? []), ...(alias ? [alias] : [])]) {
       if (phaseOnly.test(label)) continue;
       const weak = !boundary && !independentTopic(node, label);
       const context = contexts.get(node.meetingId);
@@ -176,7 +178,18 @@ function extendLines(
         ka.localeCompare(kb),
     );
   for (const [k, bin] of ranked) {
-    const items = [...bin.members.values()].filter((n) => !assigned.has(sourceKey(n)));
+    const items = [...bin.members.values()].filter((n) => {
+      if (assigned.has(sourceKey(n))) return false;
+      const alias = aliases.get(n);
+      if (alias?.label !== bin.label) return true;
+      // 佐证节点已归到其他线时，不允许仅剩的别名自行成线。
+      return alias.anchors.some(
+        (a) =>
+          bin.members.has(sourceKey(a)) &&
+          (!assigned.has(sourceKey(a)) ||
+            output.some((l) => l.label === bin.label && l.members.some((m) => m.node === a))),
+      );
+    });
     if (!items.length) continue;
     const key = 'auto:' + createHash('sha256').update(k).digest('hex');
     const ids = [...new Set(items.flatMap((n) => n.subjects.flatMap((s) => subjects.get(s) ?? [])))].sort();

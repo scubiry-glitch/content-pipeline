@@ -120,7 +120,7 @@ export function deriveIssueLines(
   for (const node of nodes) {
     if (occupied.has(sourceKey(node))) continue;
     const owners = unique(node.subjects.flatMap((s) => subjects.get(s) ?? []));
-    const issues = owners.length ? match(node).filter(issue => !blocked?.(node, issue.id)) : [];
+    const issues = owners.length && !node.projectConflict ? match(node).filter(issue => !blocked?.(node, issue.id)) : [];
     let selected = false;
     for (const owner of owners)
       for (const issue of issues) {

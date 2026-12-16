@@ -132,7 +132,8 @@ export async function loadRoutingInputs(
     // PostgreSQL 在解析阶段就检查表和列，CASE 无法保护缺表的旧库。
     const scopeColumns = policy.rows[0]?.has_scopes === false
       ? "NULL::text AS project, NULL::text AS project_name, ARRAY[]::text[] AS scopes"
-      : `(SELECT min(s.id::text) FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind='project' HAVING count(*)=1) AS project,
+      : `(SELECT count(*)>1 FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind='project') AS project_conflict,
+        (SELECT min(s.id::text) FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind='project' HAVING count(*)=1) AS project,
         (SELECT min(s.name) FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind='project' HAVING count(*)=1) AS project_name,
         ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind IN ('project','client') ORDER BY s.name) AS scopes`;
     const questions = await db.query(`SELECT q.id, q.text AS title, q.first_meeting::text AS meeting_id,
@@ -142,7 +143,7 @@ export async function loadRoutingInputs(
     for (const row of questions.rows) {
       const scopes = Array.isArray(row.scopes) ? row.scopes.filter((s: unknown) => typeof s === 'string') : [];
       candidates.push({ kind: 'meeting_question', id: row.id, title: row.title, at: row.at,
-        ...(automation?.growth === true ? {meetingId:row.meeting_id, project:row.project ?? undefined, projectName:row.project_name ?? undefined} : {}),
+        ...(automation?.growth === true ? {meetingId:row.meeting_id, ...(row.project_conflict ? {projectConflict:true} : {}), project:row.project ?? undefined, projectName:row.project_name ?? undefined} : {}),
         subjects: resolve([], [row.title, row.meeting, ...scopes].join('\n')) });
     }
   }
@@ -187,6 +188,7 @@ export async function loadRoutingInputs(
     if (automation?.growth) node.ingestedAt = context.arrivals?.get(node.meetingId);
     const type = node.kind === 'meeting_question' ? 'question' : node.kind === 'meeting_signal' ? node.signalType : null;
     if (automation?.growth && type) Object.assign(node, context.evidence.get([node.meetingId,type,node.id].join(':')));
+    if (node.projectConflict) return true;
     if (projects.length === 1 && !node.project) {
       node.project = 'pending:' + normalize(projects[0]);
       node.projectName = projects[0];

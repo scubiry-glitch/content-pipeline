@@ -30,6 +30,7 @@ export async function loadSignalCandidates(
   const inScope = source.scope ? `x.${source.scope}=$2::uuid OR EXISTS (SELECT 1 FROM mn_scope_members sm WHERE sm.meeting_id::text=m.id::text AND sm.scope_id=$2::uuid)`
     : 'EXISTS (SELECT 1 FROM mn_scope_members sm WHERE sm.meeting_id::text=m.id::text AND sm.scope_id=$2::uuid)';
   const sql = `SELECT x.id::text AS id, ${textSelect}, m.title AS meeting,m.id::text AS meeting_id,
+      (SELECT count(*)>1 FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind='project' AND (${ownScope})) AS project_conflict,
       (SELECT min(s.id::text) FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind='project' AND (${ownScope}) HAVING count(*)=1) AS project,
       (SELECT min(s.name) FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind='project' AND (${ownScope}) HAVING count(*)=1) AS project_name,
       to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
@@ -59,7 +60,7 @@ export async function loadSignalCandidates(
     const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
     out.push({
       kind: 'meeting_signal', signalType, id: row.id,
-      ...(row.meeting_id ? {meetingId:row.meeting_id, project:row.project ?? undefined, projectName:row.project_name ?? undefined} : {}), title, summary, at: row.at, pinned: row.pinned === true,
+      ...(row.meeting_id ? {meetingId:row.meeting_id, ...(row.project_conflict ? {projectConflict:true} : {}), project:row.project ?? undefined, projectName:row.project_name ?? undefined} : {}), title, summary, at: row.at, pinned: row.pinned === true,
       scopeIds: strings(row.scope_ids),
       subjects: resolve([], [title, summary, typeof row.meeting === 'string' ? row.meeting : '', ...strings(row.scopes)].join('\n')),
     });
