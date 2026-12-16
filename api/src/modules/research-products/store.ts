@@ -44,6 +44,7 @@ export interface Input {
   concerns?: Concern[];
   concernActions?: Record<string,{action:'watch'|'study'|'dismiss'; at:string}>;
   publicBenchmark?: boolean;
+  previousDailyFacts?: string[];
   priorFacts?: string[];
   internalIndex?: IndexTerm[];
 }
@@ -337,6 +338,19 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
     }
     collectDismissedTopics([...archives.rows, ...h.rows], dismissed);
   }
+  const previousDailyFacts = r.kind === 'daily' ? (await db.query(
+    `WITH previous AS (
+       SELECT DISTINCT ON (issue_date) result FROM research_runs
+       WHERE workspace_id=$1 AND product=$2 AND kind='daily' AND state='ready'
+       AND issue_date BETWEEN $3::date-7 AND $3::date-1 AND updated_at <= $4::timestamptz
+       ORDER BY issue_date DESC, version DESC
+     )
+     SELECT item->>'fact' fact FROM previous
+     CROSS JOIN LATERAL jsonb_array_elements(result->'sections') s
+     CROSS JOIN LATERAL jsonb_array_elements(s->'items') item
+     WHERE jsonb_typeof(item->'fact')='string'`,
+    [ws,r.product,r.issue_date,r.input.cutoff],
+  )).rows.map(row=>row.fact) : undefined;
   const priorFacts =
     r.kind === 'study'
       ? (
@@ -374,6 +388,7 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
     gaps: [...new Set(gaps)],
     history: r.input.publicBenchmark ? [] : history,
     ...(r.kind === 'topics' ? { dismissedTopics: [...dismissed.values()] } : {}),
+    ...(previousDailyFacts ? {previousDailyFacts} : {}),
     priorFacts: r.input.publicBenchmark ? [] : priorFacts,
     internalIndex,
   };

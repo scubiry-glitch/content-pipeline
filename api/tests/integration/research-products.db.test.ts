@@ -77,7 +77,7 @@ const fixtureModel: ResearchModel = async (_task, instructions, d: any) => {
         items: [
           {
             title: s + ' · ' + d.date,
-            fact: d.evidence[0].quote,
+            fact: s + '样本第' + (sections.indexOf(s) + 1) + '项 · ' + d.date + ' · ' + d.evidence[0].quote,
             interpretation: '供本区核验',
             evidenceIds: [ref],
           },

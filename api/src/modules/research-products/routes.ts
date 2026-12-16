@@ -1,4 +1,5 @@
-import { newsStats } from './newsIntake.js';
+import { groupNews } from './newsEvents.js';
+import { newsStats, nonNews } from './newsIntake.js';
 import { citationSummary } from './citationSummary.js';
 import { recordFeedback } from './feedback.js';
 import { scheduleStatus } from './schedule.js';
@@ -154,7 +155,13 @@ export async function researchRoutes(app: FastifyInstance, opts: ResearchRoutesO
         [ws, id],
       );
       const { claim, lease_until, ...detail } = r as typeof r & { lease_until: unknown };
-      const news = r.kind !== 'study' && r.input.evidence ? newsStats(r.input.evidence, r.input.cutoff) : undefined;
+      const news = r.kind !== 'study' && r.input.evidence ? {
+        ...newsStats(r.input.evidence, r.input.cutoff),
+        events24:groupNews([...new Map(r.input.evidence.filter(e=>{
+          const age = Date.parse(r.input.cutoff)-Date.parse(e.observedAt);
+          return age>=0 && age<=86400000 && !nonNews(e.title) && e.channel!=='当日农历 节日';
+        }).map(e=>[e.originalUrl || e.sourceUrl || e.id,e])).values()]).length,
+      } : undefined;
       return { ...detail, news, citationSummary:citationSummary(r), artifacts: artifacts.rows, receipts: receipts.rows, attemptHistory: attempts.rows };
     });
   });

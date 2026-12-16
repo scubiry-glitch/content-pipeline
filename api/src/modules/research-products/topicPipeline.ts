@@ -1,4 +1,5 @@
 import { isPrimaryHost } from './publicSearch.js';
+import { groupNews, eventContext } from './newsEvents.js';
 import { newsHits } from './newsIntake.js';
 import { externalGap } from './externalReview.js';
 import { mergeConcerns } from './dualTrack.js';
@@ -54,6 +55,7 @@ const reviewSchema = z
   .strict();
 
 const draftInstructions =
+  'eventGroups 标注疑似同一事件的来源 ID。每组只提一个方向，优先引用首个来源，勿用转载数量推断动量。' +
   '你是选题编辑。先通读全部证据与动量，仅基于公开外部证据提出尽可能多的外部市场候选题方向（跨机制、跨层级，不要同质化），' +
   '数量下限见 material.minCandidates；凑不够就在每条候选里给出最接近的方向，不得编造。' +
   '严禁提出内部组织分工、人事归属或内部会议议题（内部关切由独立双轨通道自动产出）；internalIndex 仅作关联线索，不得将内部词条当作候选题。' +
@@ -187,11 +189,12 @@ function reviewContext(r: Run, c: (z.infer<typeof draftSchema>['candidates'])[nu
     timezone: r.input.config.timezone,
     candidate: c,
     evidence: presentEvidence(evidence, r.input.config.timezone),
+    eventGroups: eventContext(evidence),
     history: r.input.history?.filter(h=>!h.key.startsWith('internal-')),
     dismissedTopics: r.input.dismissedTopics ?? [],
     internalIndex: r.input.internalIndex ?? [],
     localHits: hits === undefined ? {} : { [c.key]: hits },
-    momentum: momentumByChannel(evidence, r.input.config.timezone, r.issue_date),
+    momentum: momentumByChannel(groupNews(evidence).map(g=>g[0]), r.input.config.timezone, r.issue_date),
     minHotSources: r.input.config.minHotSources,
     requireInternalForHot: r.input.config.requireInternalForHot,
     minTopicWeight: r.input.config.minTopicWeight,
@@ -225,9 +228,10 @@ export async function runTopicPipeline(r: Run, deps: TopicPipelineDeps & TopicPi
     scope: r.input.config.scope,
     rules: r.input.config.rules,
     evidence: presentEvidence(ev, r.input.config.timezone),
+    eventGroups: eventContext(ev),
     history: r.input.history?.filter(h=>!h.key.startsWith('internal-')),
     dismissedTopics: r.input.dismissedTopics ?? [],
-    momentum: momentumByChannel(ev, r.input.config.timezone, r.issue_date),
+    momentum: momentumByChannel(groupNews(ev).map(g=>g[0]), r.input.config.timezone, r.issue_date),
     internalIndex: r.input.internalIndex ?? [],
     minCandidates: r.input.config.topicCandidates ?? 4,
   }).catch(error => {
