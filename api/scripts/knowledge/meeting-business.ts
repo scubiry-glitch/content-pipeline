@@ -1,10 +1,12 @@
+import { businessReport } from './meeting-report.js';
+import { familiesForReplay, replayDiscovery, scoreRediscovery } from './meeting-discovery.js';
 import { replayTasks } from './meeting-continuity.js';
 import { learnFromFeedback, subjectReach } from './meeting-profiles.js';
 import { semanticProject } from '../../src/modules/meeting-notes/scope/projectSemantics.js';
 import { encodeLocal } from './localEncoder.js';
 import { createHash } from 'node:crypto';
 import type { Client } from 'pg';
-import { titleAuditSample, scopeCoverage, scoreProject } from './meeting-history.js';
+import { titleAuditSample } from './meeting-history.js';
 import { businessPlan, type BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
 import { readGrowthInputs } from '../../src/modules/meeting-notes/scope/subjectGrowth.js';
 import { readProjectFacts } from '../../src/modules/meeting-notes/scope/projectFacts.js';
@@ -22,6 +24,8 @@ export async function auditBusiness(
   profileMode = false,
   subjectMode = false,
   continuityMode = false,
+  discoveryMode = false,
+  roleRoot?: string,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
@@ -92,7 +96,11 @@ export async function auditBusiness(
       .map((m) => [hash(m.text), m.id]),
   );
   const batches: string[][] = [];
+  discoveryMode ||= !!roleRoot;
+  continuityMode ||= discoveryMode;
   subjectMode ||= continuityMode;
+  const families = discoveryMode ? await familiesForReplay(db, ws, meetings) : undefined;
+  const family = (m: (typeof meetings)[number]) => families?.get(m.id) ?? hash(m.text);
   const end = continuityMode ? 23 : subjectMode ? 20 : 17;
   profileMode ||= subjectMode;
   for (let i = 0; i < (profileMode ? end : localJudge ? 8 : 5); i++)
@@ -104,15 +112,15 @@ export async function auditBusiness(
     ]);
   const diagnostic = batches.slice(0, 3).flat(),
     holdout = profileMode ? batches.slice(end - 3, end).flat() : batches.slice(3, 5).flat();
-  const prints = new Set(meetings.filter((m) => holdout.includes(m.id)).map((m) => hash(m.text)));
-  const input = meetings.filter((m) => validation || !prints.has(hash(m.text)));
+  const prints = new Set(meetings.filter((m) => holdout.includes(m.id)).map(family));
+  const input = meetings.filter((m) => validation || !prints.has(family(m)));
   const ids = input.map((m) => m.id);
   // Keep previous semantic cohorts and all profile evaluation batches out of training, including copies.
   const testIds = new Set(
     profileMode ? [...batches.slice(0, 5), ...batches.slice(8, end)].flat() : [...diagnostic, ...holdout],
   );
-  const held = new Set(input.filter((m) => testIds.has(m.id)).map((m) => hash(m.text)));
-  const training = new Set(input.filter((m) => !held.has(hash(m.text))).map((m) => m.id));
+  const held = new Set(input.filter((m) => testIds.has(m.id)).map(family));
+  const training = new Set(input.filter((m) => !held.has(family(m))).map((m) => m.id));
   const history = refs.filter((t) => training.has(t.meetingId) && !deny.has(t.meetingId + ':' + t.scopeId));
   const facts = await readProjectFacts(db, ws, ids);
   const source = (
@@ -137,6 +145,7 @@ export async function auditBusiness(
     const f = facts.get(m.id);
     return {
       id: m.id,
+      family: families?.get(m.id),
       title: m.title,
       text: raw?.text ?? m.text,
       when: m.ingestedAt ?? '',
@@ -177,7 +186,7 @@ export async function auditBusiness(
     id: m.id,
     when: m.ingestedAt ?? '',
     parts: vectors[i] ?? [],
-    fingerprint: hash(m.text),
+    fingerprint: family(m),
   }));
   const examples = history
     .filter((h) => h.kind === 'project')
@@ -237,79 +246,12 @@ export async function auditBusiness(
       return input.some(
         (p) =>
           t.meetings.includes(p.id) &&
-          hash(p.text) !== hash(target.text) &&
+          family(p) !== family(target) &&
           (!first || (p.ingestedAt && target.ingestedAt && p.ingestedAt < target.ingestedAt)),
       );
     });
   };
-  function report(
-    sample: string[],
-    first: boolean,
-    choices: { meeting: string; scope: string }[],
-    ranks?: Map<string, string>,
-  ) {
-    const project = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
-    let sameClientMeetings = 0,
-      differentClientMeetings = 0,
-      top = 0,
-      clientMatch = 0,
-      clientOther = 0,
-      clientUnknown = 0,
-      linked = 0,
-      linkedPrior = 0;
-    const covered: string[] = [];
-    for (const id of sample) {
-      const m = docs.find((t) => t.id === id)!;
-      const earlier = docs.filter((p) => p.when && p.when < m.when && m.links.has(p.id) && p.text !== m.text);
-      if (earlier.length) linked++;
-      if (
-        earlier.some((p) =>
-          history.some((h) => h.kind === 'project' && h.meetingId === p.id && h.boundAt < m.when),
-        )
-      )
-        linkedPrior++;
-      const tags = legacyTags(id, first);
-      const own = choices.filter((t) => t.meeting === id).map((t) => scopes.find((s) => s.id === t.scope)!);
-      const planned = [
-        ...tags,
-        ...own.filter((t) => t.kind === 'client' || !tags.some((l) => l.kind === 'project')),
-      ];
-      if (planned.length) covered.push(id);
-      const actual = refs.filter((t) => t.meetingId === id);
-      project[
-        scoreProject(
-          actual.filter((t) => t.kind === 'project').map((t) => t.scopeId),
-          planned.filter((t) => t.kind === 'project').map((t) => t.id),
-        )
-      ]++;
-      const rank = (first ? ranked : cold).get(id);
-      if (actual.some((t) => t.kind === 'project' && t.scopeId === (ranks ? ranks.get(id) : rank?.scopeId)))
-        top++;
-      const clients = actual.filter((t) => t.kind === 'client');
-      const proposedClients = planned.filter((t) => t.kind === 'client');
-      if (proposedClients.length && clients.length) {
-        if (proposedClients.some((t) => clients.some((a) => a.scopeId === t.id))) sameClientMeetings++;
-        else differentClientMeetings++;
-      }
-      for (const scope of new Set(planned.filter((t) => t.kind === 'client').map((t) => t.id))) {
-        if (!clients.length) clientUnknown++;
-        else if (clients.some((t) => t.scopeId === scope)) clientMatch++;
-        else clientOther++;
-      }
-    }
-    return {
-      ...scopeCoverage(sample, [covered]),
-      project,
-      top,
-      sameClientMeetings,
-      differentClientMeetings,
-      clientMatch,
-      clientOther,
-      clientUnknown,
-      linked,
-      linkedPrior,
-    };
-  }
+  const report = businessReport(docs, scopes, refs, history, ranked, cold, legacyTags);
   const grounded = docs.filter((m) =>
     scopes.some(
       (s) =>
@@ -348,7 +290,28 @@ export async function auditBusiness(
           evaluation.subjectCold,
         )
       : undefined;
+    const growth = discoveryMode
+      ? await replayDiscovery(db, ws, evaluation.rosterDocs, scopes, roleRoot)
+      : undefined;
     const pairs = (group: string[]) => ({
+      ...(tasks && growth?.screened
+        ? {
+            roleFirst: report(
+              group,
+              true,
+              tasks.arrival.choices,
+              tasks.arrival.ranks,
+              growth.screened.arrival,
+            ),
+            roleBack: report(group, false, tasks.cold.choices, tasks.cold.ranks, growth.screened.backfill),
+          }
+        : {}),
+      ...(tasks && growth
+        ? {
+            growthFirst: report(group, true, tasks.arrival.choices, tasks.arrival.ranks, growth.arrival),
+            growthBack: report(group, false, tasks.cold.choices, tasks.cold.ranks, growth.backfill),
+          }
+        : {}),
       ...(tasks
         ? {
             taskFirst: report(group, true, tasks.arrival.choices, tasks.arrival.ranks),
@@ -369,6 +332,19 @@ export async function auditBusiness(
     return {
       profiles: {
         ...evaluation.stats,
+        ...(growth?.hiddenScreened
+          ? {
+              roleStats: growth.roles,
+              checkedFirst: scoreRediscovery(growth.hiddenScreened.arrival, scopes, refs, deny),
+              checkedBack: scoreRediscovery(growth.hiddenScreened.backfill, scopes, refs, deny),
+            }
+          : {}),
+        ...(growth
+          ? {
+              hiddenFirst: scoreRediscovery(growth.hidden.arrival, scopes, refs, deny),
+              hiddenBack: scoreRediscovery(growth.hidden.backfill, scopes, refs, deny),
+            }
+          : {}),
         ...(tasks ? { firstTasks: tasks.arrival.stats, coldTasks: tasks.cold.stats } : {}),
         ...(subjectMode ? { reach: subjectReach(docs, scopes, refs, deny) } : {}),
       },

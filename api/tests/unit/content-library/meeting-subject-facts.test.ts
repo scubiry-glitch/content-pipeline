@@ -25,3 +25,25 @@ it('按工作区可见的会议读取仍然有效且带原文的结构化事实'
     expect(sql).toContain(condition);
   expect(sql).not.toContain('content_entities');
 });
+it('主体类型只按可见事实的实体 ID 校验，不返回全局主体名或别名', async () => {
+  const { readTypedMeetingSubjects } = await import(
+    '../../../src/modules/content-library/facts/meetingSubjectFacts.js'
+  );
+  const db = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+  await readTypedMeetingSubjects(db, 'w', ['m']);
+  const [sql, args] = db.query.mock.calls[0];
+  expect(args).toEqual(['w', ['m']]);
+  for (const condition of [
+    'a.workspace_id=$1',
+    'a.id=f.asset_id',
+    'a.id=ANY($2',
+    'a.is_hidden IS NOT TRUE',
+    'f.is_current IS TRUE',
+    "f.context->>'meetingId'=a.id",
+    "f.context->>'subjectEntityId'",
+    'e.canonical_name=f.subject',
+    "e.entity_type IN ('company','organization','project')",
+  ])
+    expect(sql).toContain(condition);
+  expect(sql.split('FROM content_facts')[0]).not.toMatch(/e\.(aliases|canonical_name)/);
+});

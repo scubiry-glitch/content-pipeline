@@ -4,6 +4,7 @@ import type { BusinessNode } from './projectFacts.js';
 export type BusinessMeeting = {
   id: string;
   when: string;
+  family?: string;
   title: string;
   text: string;
   goals: string[];
@@ -114,7 +115,7 @@ function prepare(m: BusinessMeeting) {
     objectives: terms(goals.join(' ')),
     responsibilities: actions.map((n) => ({ actor: n.actor, words: terms(n.text), key: n.key })),
     terms: terms([...goals, ...nodes.map((n) => n.text)].join(' ')),
-    fingerprint: text.replace(/\s+/g, ''),
+    fingerprint: m.family ?? text.replace(/\s+/g, ''),
   };
 }
 type Prepared = ReturnType<typeof prepare>;

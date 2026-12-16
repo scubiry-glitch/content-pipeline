@@ -51,7 +51,7 @@ function describe(m: BusinessMeeting) {
     text,
     fact,
     excluded,
-    fingerprint: text.replace(/\s+/g, ''),
+    fingerprint: m.family ?? text.replace(/\s+/g, ''),
     all: new Set([...goals, ...jobs, ...topic]),
   };
 }

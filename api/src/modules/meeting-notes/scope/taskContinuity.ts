@@ -128,7 +128,7 @@ function episode(
     rows,
     focus,
     projects,
-    print: text.replace(/\s+/g, ''),
+    print: m.family ?? text.replace(/\s+/g, ''),
     goals: words(goals),
     work: words(nodes.map((t) => t.text)),
     jobs: nodes

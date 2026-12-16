@@ -264,11 +264,12 @@ async function main() {
   try {
     await db.connect();
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    if (['--business','--judge','--profiles','--subject-facts','--continuity'].some(flag => args.includes(flag))) {
+    if (['--business','--judge','--profiles','--subject-facts','--continuity','--discovery'].some(flag => args.includes(flag))) {
       const { auditBusiness } = await import('./meeting-business.js');
       const result = await auditBusiness(
         db, ws, excludedWs, args.includes('--validate'), root, args.includes('--judge'), args.includes('--profiles'),
-        args.includes('--subject-facts'), args.includes('--continuity'),
+        args.includes('--subject-facts'), args.includes('--continuity'), args.includes('--discovery'),
+        args.find(a => a.startsWith('--role-model='))?.slice('--role-model='.length),
       );
       console.log(JSON.stringify(result));
       return;

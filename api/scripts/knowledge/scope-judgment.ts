@@ -150,44 +150,14 @@ export async function judge(
   const needed = menus.flatMap((v, i) => (v.length ? [i] : []));
   const predictions = new Map<number, string>();
   if (!needed.length) return docs.map((m) => ({ id: m.id, proposed: false, accepted: [] as string[] }));
-  const output = await new Promise<string[]>((resolve, reject) => {
-    const proc = spawn(
-      join(root, 'venv/bin/python'),
-      ['-I', join(process.cwd(), 'scripts/knowledge/local-judge.py'), root],
-      {
-        stdio: ['pipe', 'pipe', 'ignore'],
-        timeout: 1800000,
-        env: { PATH: '/usr/bin:/bin', HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1' },
-      },
-    );
-    const fail = () => reject(new Error('offline evaluation failed'));
-    let buf = '';
-    proc.stdout.setEncoding('utf8').on('data', (s) => {
-      buf += s;
-    });
-    proc.on('error', fail);
-    proc.stdin.on('error', fail);
-    proc.on('close', (code) => {
-      if (code !== 0) return fail();
-      try {
-        const rows = JSON.parse(buf);
-        if (!Array.isArray(rows) || rows.length !== needed.length || rows.some((r) => typeof r !== 'string'))
-          return fail();
-        resolve(rows);
-      } catch {
-        fail();
-      }
-    });
-    proc.stdin.end(
-      JSON.stringify(
-        needed.map((i) => ({
-          议题: inputs[i].议题,
-          目标: inputs[i].目标,
-          选项: menus[i].map((p) => [p.key, p.kind, p.name, p.proof]),
-        })),
-      ),
-    );
-  });
+  const output = await localEvidenceJudge(
+    root,
+    needed.map((i) => ({
+      议题: inputs[i].议题,
+      目标: inputs[i].目标,
+      选项: menus[i].map((p) => [p.key, p.kind, p.name, p.proof]),
+    })),
+  );
   needed.forEach((i, j) => predictions.set(i, parseSelection(output[j], menus[i])));
   return docs.map((m, i) => ({
     id: m.id,
@@ -227,4 +197,38 @@ export function summarizeJudgments(
     }
   }
   return counts;
+}
+
+export async function localEvidenceJudge(root: string, cases: unknown[], role = false) {
+  if (!cases.length) return [];
+  return new Promise<string[]>((resolve, reject) => {
+    const proc = spawn(
+      join(root, 'venv/bin/python'),
+      ['-I', join(process.cwd(), 'scripts/knowledge/local-judge.py'), root, ...(role ? ['--role'] : [])],
+      {
+        stdio: ['pipe', 'pipe', 'ignore'],
+        timeout: 1800000,
+        env: { PATH: '/usr/bin:/bin', HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1' },
+      },
+    );
+    const fail = () => reject(new Error('offline evaluation failed'));
+    let buf = '';
+    proc.stdout.setEncoding('utf8').on('data', (s) => {
+      buf += s;
+    });
+    proc.on('error', fail);
+    proc.stdin.on('error', fail);
+    proc.on('close', (code) => {
+      if (code !== 0) return fail();
+      try {
+        const rows = JSON.parse(buf);
+        if (!Array.isArray(rows) || rows.length !== cases.length || rows.some((r) => typeof r !== 'string'))
+          return fail();
+        resolve(rows);
+      } catch {
+        fail();
+      }
+    });
+    proc.stdin.end(JSON.stringify(cases));
+  });
 }
