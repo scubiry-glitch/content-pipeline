@@ -2,6 +2,7 @@ import { registerArchiveRoutes } from './routes/archive.js';
 import { registerWorkspacePushRoutes } from './routes/workspacePush.js';
 import { readMeetingTensions, readMeetingPersonNames } from './l3/meetingViewRows.js';
 import { readSharedPresentation } from './views/sharedPresentation.js';
+import { decideMeetingMerge, meetingNotFoundBody, queryMeetingMerge } from './dedupe/meetingMerge.js';
 import { readAxisConsensus } from './l3/consensusDisplayAuthors.js';
 // Meeting Notes — Fastify 路由适配层
 // PR1: /health + 模块自检
@@ -1165,6 +1166,10 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       // 非 UUID（demo meeting id）直接返回 null · 让前端 fallback mock
       if (!UUID_RE.test(id)) return { analysis: null };
       try {
+        const ws = currentWorkspaceId(request);
+        const merge = ws ? decideMeetingMerge(await queryMeetingMerge(engine.deps.db, id, ws)) : null;
+        if (merge?.status === 'merged_redirect' || (merge?.status === 'not_found' && merge.info.hidden))
+          return reply.code(404).send(meetingNotFoundBody(merge));
         const base = await engine.getMeetingDetail(id, view as 'A' | 'B' | 'C', { forceAxes, includeAttendanceNote: true });
         let payload: Record<string, unknown> = base;
         if (view === 'C') {
@@ -1330,6 +1335,9 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         // 包一层 { analysis } 让 VariantEditorial/Workbench/Threads 的
         // `data?.analysis` 探针生效；具体字段（summary/tension/...）按
         // 前端 ANALYSIS 形态映射，缺失字段在前端 fallback 到 mock
+        if (merge?.status === 'ok' && merge.isDuplicate) payload.sameAs = {
+          canonicalMeetingId:merge.info.canonicalMeetingId, canonicalTitle:merge.info.canonicalTitle, reason:merge.info.mergeReason,
+        };
         return { analysis: payload };
       } catch (e) {
         request.log.warn({ id, view, err: e }, 'getMeetingDetail failed → fallback');

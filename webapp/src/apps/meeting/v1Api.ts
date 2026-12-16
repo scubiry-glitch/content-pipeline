@@ -316,7 +316,7 @@ async function v1Fetch<T>(method: 'GET' | 'POST', path: string, body?: unknown):
 
 export const meetingV1Api = {
   getMeetingTopics(meetingId: string) {
-    return v1Fetch<TopicBriefsResponse>('GET', `/meetings/${encodeURIComponent(meetingId)}/topics`);
+    return v1Fetch<TopicBriefsResponse>('GET', `/meeting-notes/meetings/${encodeURIComponent(meetingId)}/topics`);
   },
   getScopeTopics(scopeId: string) {
     return v1Fetch<TopicBriefsResponse>('GET', `/scopes/${encodeURIComponent(scopeId)}/topics`);

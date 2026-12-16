@@ -181,7 +181,14 @@ export function MeetingDetailShell() {
         setApiState('ok');
       })
       .catch((err: unknown) => {
-        if (cancelled || hit) return;
+        if (cancelled) return;
+        const body = (err as {body?:{code?:string;canonicalMeetingId?:string}})?.body;
+        const target = body?.canonicalMeetingId;
+        if (extractHttpStatus(err) === 404 && body?.code === 'MEETING_NOT_FOUND' && target && UUID_RE.test(target) && target !== id) {
+          navigate(window.location.pathname.replace('/meeting/' + id, '/meeting/' + target) + window.location.search, {replace:true});
+          return;
+        }
+        if (hit) return;
         setRunSource(null);
         setApiDetail(null);
         setApiErrorStatus(extractHttpStatus(err));
@@ -428,6 +435,11 @@ export function MeetingDetailShell() {
             <ShareButton meetingId={id} disabled={!UUID_RE.test(id) || apiState !== 'ok'} iconOnly={isMobile} />
           </div>
         </div>
+        {apiDetail?.analysis?.meetingId === id && apiDetail.analysis.sameAs?.canonicalMeetingId && (
+          <p>此记录还有同场会议资料。<NavLink to={'/meeting/' + encodeURIComponent(apiDetail.analysis.sameAs.canonicalMeetingId) + '/a' + returnTo}>
+            {apiDetail.analysis.sameAs.canonicalTitle || '查看主记录'}
+          </NavLink></p>
+        )}
         {apiDetail?.analysis?.attendanceNote && !apiDetail.analysis.participants?.length && (
           <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ink-2)', overflowWrap: 'anywhere' }}>
             参会说明（原文第 {apiDetail.analysis.attendanceNote.line} 行） {apiDetail.analysis.attendanceNote.text}
