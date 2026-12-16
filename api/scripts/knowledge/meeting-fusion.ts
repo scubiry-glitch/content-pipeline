@@ -1,3 +1,5 @@
+import { earlyLinks } from './meeting-early-links.js';
+import { shortlistReport, type Streams } from './meeting-shortlist.js';
 import { auditLabels } from './meeting-label-quality.js';
 import { graphReport } from './meeting-graph.js';
 import { pairAudit } from './meeting-pair-audit.js';
@@ -84,6 +86,7 @@ export function buildCaseIndex(
   facts: Source[2],
   windows: ReadonlyMap<string, number[][][]>,
   corrections: Parameters<typeof auditLabels>[4] = [],
+  streams: Streams = new Map(),
 ) {
   if (!input.workspace) throw Error('workspace required');
   const { meetings } = relationSubjects(input, people, facts);
@@ -146,6 +149,7 @@ export function buildCaseIndex(
     };
     const graph = graphReport(sample, layers, first, weight);
     const quality = auditLabels(sample, layers, first, weight, corrections);
+    const shortlist = shortlistReport(sample, layers, first, weight, corrections, streams);
     const seedLayers = admitted.filter((_, i) => ['base', 'execution', 'named'].includes(layers[i].name));
     const seeds = new Map(
       cases.map(({ d }) => [d.id, seedLayers.flatMap((l) => l.get(d.id) ?? []).filter((t) => !t.novel)]),
@@ -342,6 +346,8 @@ export function buildCaseIndex(
       mixed,
       graph,
       quality,
+      shortlist,
+      early: first ? earlyLinks(sample, weight) : undefined,
       consensus: score(common),
       gains: { confirmed, repeated, cross, fallback },
       selective: score(conservative),

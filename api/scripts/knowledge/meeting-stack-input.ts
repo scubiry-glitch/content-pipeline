@@ -83,7 +83,7 @@ export async function compareStack(db: Client, input: Input, encode: Parameters<
     roots,
   };
   const corrections = await readCorrections(db, ws, ids);
-  const replayCases = buildCaseIndex(scoring, people, organizations, votes.windows, corrections);
+  const replayCases = buildCaseIndex(scoring, people, organizations, votes.windows, corrections, votes.blind);
   function run(first: boolean) {
     const ranks = new Map(
       votes.decisions.flatMap((t) => (t.project.raw.length ? [[t.d.id, t.project.raw[0]] as const] : [])),

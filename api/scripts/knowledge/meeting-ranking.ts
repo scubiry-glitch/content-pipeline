@@ -28,7 +28,7 @@ function dot(a: number[], b: number[]) {
 
 // Fit a regularized pairwise logistic ranker on visible families. Every family
 // has the same mass regardless of its number of candidates or renditions.
-function fit(examples: { diff: number[]; mass: number }[]) {
+export function fitPairs(examples: { diff: number[]; mass: number }[]) {
   const weights = Array<number>(examples[0].diff.length).fill(0);
   for (let i = 0; i < 20; i++) {
     const gradient = weights.map((w) => -w);
@@ -110,7 +110,7 @@ export function learnOrder(
       results.set(query.id, { pick: fallback, pool: fallback, families });
       continue;
     }
-    const weights = fit(examples);
+    const weights = fitPairs(examples);
     const scored = query.signals
       .filter((t) => allowed(t.scope))
       .map((t) => ({ id: t.scope, value: dot(t.features, weights) }))

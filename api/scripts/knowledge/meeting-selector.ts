@@ -16,7 +16,7 @@ const dot = (a: number[], b: number[]) => {
 
 // Regularized logistic score shared across kinds. Neither identity nor label
 // frequency is a feature. This is a ranking diagnostic, not calibrated confidence.
-function fit(rows: Observation[]) {
+export function fitRelevance(rows: Observation[]) {
   const weights = Array<number>(rows[0].x.length).fill(0);
   const scale = 1 + rows.reduce((s, t) => s + (t.mass * dot(t.x, t.x)) / 4, 0);
   for (let step = 0; step < 60; step++) {
@@ -114,7 +114,7 @@ export function selectorReport(
       const signature = JSON.stringify(valid.map(([k, v]) => [k, v!.source, v!.key]));
       if (!cache.has(signature)) {
         const rows = valid.flatMap(([, v]) => v!.sample);
-        cache.set(signature, rows.some((t) => t.y) && rows.some((t) => !t.y) ? fit(rows) : null);
+        cache.set(signature, rows.some((t) => t.y) && rows.some((t) => !t.y) ? fitRelevance(rows) : null);
       }
       const weights = cache.get(signature);
       if (!weights) continue;

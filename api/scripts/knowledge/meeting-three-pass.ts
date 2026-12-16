@@ -163,7 +163,11 @@ export async function nominate(
     project: new Map<string, { scope: string; features: number[] }[]>(),
     client: new Map<string, { scope: string; features: number[] }[]>(),
   };
+  const blind = new Map<string, Route[][]>();
   const decisions = docs.map((d, i) => {
+    // Only the offline shortlist audit can see scores before the target veto.
+    const streams: Route[][] = [[], [], []];
+    blind.set(d.id, streams);
     const strength = new Map<string, number>();
     function rank(kind: BusinessScope['kind']) {
       const rankings = contents[i].map((lines, v) => {
@@ -171,7 +175,7 @@ export async function nominate(
         if (!lines.length || !parts.length) return [];
         const sorted = labels
           .flatMap(({ s, locate }, j) => {
-            if (s.kind !== kind || deny.has(d.id + ':' + s.id)) return [];
+            if (s.kind !== kind) return [];
             const label = vectors[j][0];
             if (!label?.length || parts.some((p) => p.length !== label.length)) return [];
             const matches = lines.filter((t) => locate(t));
@@ -182,7 +186,8 @@ export async function nominate(
             return score > 0 && Number.isFinite(score) ? [{ id: s.id, score, similarity }] : [];
           })
           .sort((a, b) => b.score - a.score);
-        return sorted;
+        streams[v].push(...sorted);
+        return sorted.filter((r) => !deny.has(d.id + ':' + r.id));
       });
       const arrival = first.get(d.id)?.[kind];
       const decision = alternatives(rankings, eligible, arrival, cold.get(d.id)?.[kind]);
@@ -242,7 +247,7 @@ export async function nominate(
   const windows = new Map(
     docs.map((d, i) => [d.id, vectors.slice(labels.length + 3 * i + 1, labels.length + 3 * i + 3)]),
   );
-  return { decisions, labels, eligible, docs, features, windows };
+  return { decisions, labels, eligible, docs, features, windows, blind };
 }
 
 // Each pass sees only one stream and the same directory. The encoder batches
