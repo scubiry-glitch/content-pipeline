@@ -58,6 +58,7 @@ export async function auditBusiness(
     | 'intake-retrieval'
     | 'conditional-ranking'
     | 'work-cohorts'
+    | 'masked-subjects'
     | 'role-evidence'
     | 'story-logic'
     | 'stage-recall'
@@ -218,6 +219,7 @@ export async function auditBusiness(
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
   if (
+    methodsOnly === 'masked-subjects' ||
     methodsOnly === 'intake' ||
     methodsOnly === 'branch-subjects' ||
     methodsOnly === 'intake-retrieval' ||
@@ -275,14 +277,29 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly) ? base : undefined,
+        : ['masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly)) {
+    if (['masked-subjects', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
+    }
+    if (methodsOnly === 'masked-subjects') {
+      if (!validation || !modelRoot) throw Error('masked subjects require validation and an offline encoder');
+      const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
+      const { readStageEndpoints } = await import('../../src/modules/content-library/index.js');
+      const { readReservations } = await import('../../src/modules/meeting-notes/scope/deliveryGrowth.js');
+      const { maskedStudy } = await import('./meeting-masked-subjects.js');
+      const raw = await readIntakeSources(db, ws, ids);
+      return maskedStudy({
+        workspace: ws, runs: timing.finished, receipts: new Set(receipts.keys()), refs, deny,
+        reservations: await readReservations(db, ws), facts: await readStageEndpoints(db, ws, ids),
+        catalog: scopes.map(s => ({ ...s, workspace: ws })),
+        docs: input.map(d => ({ workspace: ws, id: d.id, family: family(d), day: d.date?.slice(0,10) ?? '',
+          when: d.ingestedAt ?? '', text: raw.get(d.id)?.text ?? '' })),
+      }, base, xs => encodeLocal(modelRoot, xs));
     }
     if (methodsOnly === 'intake-retrieval' || methodsOnly === 'conditional-ranking' || methodsOnly === 'work-cohorts') {
       if (!validation || !modelRoot) throw Error('intake retrieval requires validation and an offline encoder');
