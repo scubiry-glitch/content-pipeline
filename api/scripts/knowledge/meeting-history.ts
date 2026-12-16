@@ -41,6 +41,12 @@ export function historyDays(
 export function availableBindings(history: Awaited<ReturnType<typeof readProjectHistory>>, cutoff: string) {
   return history.filter((h) => h.boundAt && h.boundAt < cutoff);
 }
+export function scopeCoverage(ids: string[], groups: string[][]) {
+  const coveredIds = new Set(groups.flat());
+  const total = new Set(ids).size;
+  const covered = [...new Set(ids)].filter((id) => coveredIds.has(id)).length;
+  return { total, covered, missing: total - covered, passed: total > 0 && covered * 100 >= total * 95 };
+}
 export function scoreProject(actual: string[], proposed: (string | undefined)[], rejected: string[] = []) {
   if (proposed.some((id) => id && rejected.includes(id))) return 'excluded';
   if (actual.length > 1 || proposed.length > 1) return 'ambiguous';
@@ -80,7 +86,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
         return cache.get(key)!;
       },
     };
-    const { meetings } = await readGrowthInputs(snapshot, ws, null);
+    const { meetings, profiles: allProfiles } = await readGrowthInputs(snapshot, ws, null);
     const agendas = await readProjectAgendas(db, ws, meetings);
     const days = historyDays(meetings, order);
     const history = await readProjectHistory(db, ws);
@@ -105,6 +111,28 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       );
       rejected.push(...events.rows.filter((x) => x.event === 'excluded'));
     }
+    const allIds = meetings.map((m) => m.id);
+    const previousScopes = await db.query(
+      `SELECT DISTINCT m.meeting_id::text AS id,m.scope_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1 WHERE m.workspace_id=$1 AND s.status='active' AND s.kind IN ('client','project')`,
+      [ws],
+    );
+    const arrivalIds: string[] = [];
+    const existing = scopeCoverage(allIds, [previousScopes.rows.map((r) => r.id)]);
+    const blocked = (
+      await db.query(
+        "SELECT name,role FROM kernel_registry_entries WHERE workspace_id=$1 AND kind='scope' AND state IN ('rejected','merged')",
+        [ws],
+      )
+    ).rows;
+    const norm = (s: string) => s.trim().normalize('NFKC').toLowerCase();
+    const allowed = (m: string, t: ReturnType<typeof planTags>[number]) =>
+      !blocked.some((r) => r.role === t.kind && norm(r.name) === norm(t.name)) &&
+      !rejected.some((r) => r.meeting_id === m && r.scope_id === t.id);
+    const snapshotTags = planTags(meetings, allProfiles, scopes, [], agendas);
+    const automatic = scopeCoverage(
+      allIds,
+      snapshotTags.map((t) => t.meetings.filter((m) => allowed(m, t))),
+    );
     const projects = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
     const asOfBindings = { ...projects };
     const memoryReview = { ambiguous: 0, withReference: 0, consistent: 0, withoutReference: 0 };
@@ -148,6 +176,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
         projects[outcome]++;
         const current = growth.meetings.find((m) => m.id === id)!;
         if (visible.length && actual.length) withEarlierBinding++;
+        if (strict.some((t) => t.meetings.includes(id) && allowed(id, t))) arrivalIds.push(id);
         const predicted = strict.filter((t) => t.kind === 'project' && t.meetings.includes(id)).map((t) => t.id);
         asOfBindings[
           scoreProject(
@@ -246,6 +275,18 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       lost,
       moved,
       projects,
+      coverage: {
+        existing,
+        automatic,
+        matchingExisting: new Set(
+          previousScopes.rows
+            .filter((r) =>
+              snapshotTags.some((t) => t.id === r.scope_id && t.meetings.includes(r.id) && allowed(r.id, t)),
+            )
+            .map((r) => r.id),
+        ).size,
+        firstPass: scopeCoverage(allIds, [arrivalIds]),
+      },
       asOfBindings,
       withEarlierBinding,
       memoryReview,

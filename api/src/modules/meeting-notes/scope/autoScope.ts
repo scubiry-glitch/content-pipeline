@@ -1,3 +1,4 @@
+import { scopeEvidence } from './scopeEvidence.js';
 import { projectMemory } from './projectMemory.js';
 import { agendaProject, tokenized, readProjectAgendas } from './projectAgenda.js';
 import { projectFromHistory, readProjectHistory } from './projectHeading.js';
@@ -85,7 +86,31 @@ export function planTags(
   for (const m of meetings) {
     const { projects, clients } = meetingNames(m, names);
     const agenda = agendaProject(m, agendas.get(m.id) ?? [], names);
-    if (agenda !== 'ambiguous') {
+    const evidence = scopeEvidence(m, agendas.get(m.id) ?? [], scopes);
+    for (const c of evidence.clients) if (!profiles.some((p) => p.aliases.includes(c))) add('client', c, m.id);
+    const explicit = meetingNames({ ...m, names: [] }, names).projects;
+    const candidate = evidence.projects.length === 1 ? evidence.projects[0] : undefined;
+    // 抽取出的产品名可为项目下属对象。明确的项目字段、已有项目名称和竞争议程优先。
+    const compatible =
+      candidate &&
+      (!projects.length ||
+        projects.every((p) => normalized(p).includes(normalized(candidate.name))) ||
+        (candidate.technical && projects.length === 1 && !projects[0].endsWith('项目')) ||
+        (!projects.some((p) => p.endsWith('项目')) &&
+          [...normalized(candidate.description ?? '').matchAll(/(?=([\p{Script=Han}]{4}))/gu)].some((hit) =>
+            normalized(m.title).includes(hit[1]),
+          )));
+    if (
+      candidate &&
+      compatible &&
+      (!agenda || (agenda !== 'ambiguous' && agenda.name === candidate.name)) &&
+      !explicit.length &&
+      !projects.some((p) => names.includes(p)) &&
+      !lookup(m) &&
+      candidate.status === 'active'
+    ) {
+      add('project', candidate.name, m.id);
+    } else if (agenda !== 'ambiguous') {
       if (projects.length === 1 && (!agenda?.strong || normalized(agenda.name) === normalized(projects[0])))
         add('project', projects[0], m.id);
       if (!projects.length) {
