@@ -785,4 +785,35 @@ describe('workspace research products', () => {
       await writeFile(join(dir, file.name), resp.rawPayload);
     }
   }
+  it('audits citations per frozen topic without exposing private text or counting unused evidence', async () => {
+    const audit = await readFile('../03-architecture/ADR/006-research-acceptance.sql', 'utf8');
+    const date = '2026-12-04';
+    const issue = await tx(b, db => createIssue(db,b,'learning',date));
+    const evidence = [
+      {id:'local',sourceId:null,verification:'single',quote:'合成私密样本'},
+      {id:'public',sourceId:'p',verification:'single',sourceUrl:'https://example.test/1'},
+      {id:'pending',sourceId:'q',verification:'pending'},
+      {id:'checked',sourceId:'s',verification:'verified',sourceUrl:'https://example.test/2'},
+      {id:'unused',sourceId:null,verification:'single'},
+    ];
+    const topics = [
+      {title:'合成私密样本',evidenceIds:['local','local','missing','public','pending','checked'],
+        action:'试点',mechanism:'原因',incremental:'新增',counterClaim:'反例',
+        concern:{resonance:true,whyNow:'今天',question:'决策',reference:'参考',reconsider:'调整'}},
+      {evidenceIds:[],action:'  ',concern:{question:'未决'}},
+    ];
+    await tx(b, db => db.query(
+      "UPDATE research_runs SET input=jsonb_set(input,'{evidence}',$3::jsonb),result=$4 WHERE workspace_id=$1 AND id=$2",
+      [b,issue.id,JSON.stringify(evidence),JSON.stringify({topics})]));
+    const rows=(await tx(b, db=>db.query(audit,[b,date]))).rows;
+    const review=rows.find(row=>row.product==='learning' && row.day===date).topic_checks;
+    expect(review).toEqual([
+      {ordinal:1,track:'merged',cited:5,internal:1,verified_urls:1,single_urls:1,pending:1,missing:1,
+        timing:true,decision:true,countercheck:true},
+      {ordinal:2,track:'internal',cited:0,internal:0,verified_urls:0,single_urls:0,pending:0,missing:0,
+        timing:false,decision:false,countercheck:false},
+    ]);
+    expect(JSON.stringify(rows)).not.toContain('合成私密样本');
+  });
+
 });

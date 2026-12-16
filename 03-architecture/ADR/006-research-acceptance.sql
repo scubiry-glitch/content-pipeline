@@ -26,6 +26,34 @@ SELECT i.day::text, i.product, i.version, coalesce(i.state,'missing') AS state,
   jsonb_array_length(i.result->'candidateGaps') AS review_gaps,
   jsonb_array_length(i.result->'topics') AS topics,
   (SELECT count(*) FROM jsonb_array_elements(i.result->'topics') t WHERE t ? 'concern') AS internal_or_merged,
+  -- 仅核对本题实际引用和字段存在性。内容能否改变决策仍需人工判断。
+  (SELECT jsonb_agg(jsonb_build_object(
+    'ordinal', n, 'track', track,
+    'cited', refs.cited, 'internal', refs.internal, 'verified_urls', refs.verified_urls, 'single_urls', refs.single_urls,
+    'pending', refs.pending, 'missing', refs.missing,
+    'timing', (track='external' OR coalesce(t#>>'{concern,whyNow}','') ~ '[^[:space:]]')
+      AND (track='internal' OR coalesce(t->>'incremental','') ~ '[^[:space:]]'),
+    'decision', coalesce(t->>'action','') ~ '[^[:space:]]' AND coalesce(t->>'mechanism','') ~ '[^[:space:]]'
+      AND (track='external' OR coalesce(t#>>'{concern,question}','') ~ '[^[:space:]]'),
+    'countercheck', (track='internal' OR coalesce(t->>'counterClaim','') ~ '[^[:space:]]')
+      AND (track='external' OR (coalesce(t#>>'{concern,reference}','') ~ '[^[:space:]]'
+        AND coalesce(t#>>'{concern,reconsider}','') ~ '[^[:space:]]'))
+  ) ORDER BY n)
+  FROM jsonb_array_elements(i.result->'topics') WITH ORDINALITY topics(t,n)
+  CROSS JOIN LATERAL (SELECT CASE WHEN t#>>'{concern,resonance}'='true' THEN 'merged'
+    WHEN jsonb_typeof(t->'concern')='object' THEN 'internal' ELSE 'external' END AS track) classification
+  CROSS JOIN LATERAL (
+    SELECT count(*) AS cited, count(*) FILTER (WHERE e->'sourceId'='null'::jsonb) AS internal,
+      count(DISTINCT coalesce(nullif(e->>'originalUrl',''),nullif(e->>'sourceUrl','')))
+        FILTER (WHERE e->>'sourceId' IS NOT NULL AND e->>'verification'='verified') AS verified_urls,
+      count(DISTINCT coalesce(nullif(e->>'originalUrl',''),nullif(e->>'sourceUrl','')))
+        FILTER (WHERE e->>'sourceId' IS NOT NULL AND e->>'verification'='single') AS single_urls,
+      count(*) FILTER (WHERE e->>'verification'='pending') AS pending,
+      count(*) FILTER (WHERE e IS NULL) AS missing
+    FROM (SELECT DISTINCT jsonb_array_elements_text(t->'evidenceIds') AS ref) ids
+    LEFT JOIN LATERAL (SELECT item AS e FROM jsonb_array_elements(i.input->'evidence') item
+      WHERE item->>'id'=ids.ref LIMIT 1) found ON true
+  ) refs) AS topic_checks,
   (SELECT count(*) FROM jsonb_array_elements(i.input->'evidence') s
     WHERE s->>'sourceId' IS NOT NULL AND (s->>'observedAt')::timestamptz
       BETWEEN (i.input->>'cutoff')::timestamptz - interval '72 hours' AND (i.input->>'cutoff')::timestamptz) AS fresh_external,
