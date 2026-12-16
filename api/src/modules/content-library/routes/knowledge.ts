@@ -138,8 +138,8 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
     const role = req.auth?.workspace?.role;
     if (role !== 'owner' && role !== 'admin') return reply.code(403).send({ message: '需要工作区管理权限' });
     return inKnowledgeWorkspace(req, reply, (db, ws) => {
-      const { apply } = z.object({ apply: z.boolean().default(false) }).strict().parse(req.body ?? {});
-      return bootstrapStorylines(db, ws, apply);
+      const { apply, pilotScopeId } = z.object({ apply: z.boolean().default(false), pilotScopeId: z.string().uuid().optional() }).strict().parse(req.body ?? {});
+      return bootstrapStorylines(db, ws, apply, pilotScopeId?.toLowerCase());
     });
   });
   app.get('/storylines/diagnostics', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {

@@ -1,9 +1,14 @@
-import { reconcileTags } from './autoScope.js';
+import { pilotMeetings, reconcileTags } from './autoScope.js';
 // ADR-006 阶段 2b：分组建议的两个触发点
 //   · 单场会议分析完成（mn.run.completed，会议级运行）→ 只刷新这一场
 //   · 每日故事线重整之后（jobs/registry.ts 的 storyline-reorg 任务）→ 逐个工作区全量刷新
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
-import { refreshScopeSuggestions, type LineLoader, type SuggestDb, type SuggestSource } from './suggestRepository.js';
+import {
+  refreshScopeSuggestions,
+  type LineLoader,
+  type SuggestDb,
+  type SuggestSource,
+} from './suggestRepository.js';
 
 type WorkspaceTx = <T>(ws: string, fn: (db: SuggestDb) => Promise<T>) => Promise<T>;
 
@@ -26,20 +31,41 @@ export async function refreshWorkspaceSuggestions(
   deps: Pick<SuggestTriggerDeps, 'tx' | 'loadLines'> = {},
 ) {
   const tx = deps.tx ?? withWorkspaceTx;
-  // 单独事务尽快释放分类写锁，不把知识库读取放在锁内。
-  await tx(ws, async db => {
-    const settings = await db.query(`SELECT settings#>'{storylineAutomation,scopes}' AS automatic
-      FROM workspaces WHERE id=$1 AND settings#>'{storylineAutomation,paused}' IS DISTINCT FROM 'true'::jsonb AND to_regclass('mn_scope_tag_events') IS NOT NULL`, [ws]);
-    if (settings?.rows[0]?.automatic === true) await reconcileTags(db, ws);
+  const policy = async (db: SuggestDb) =>
+    (
+      await db.query(
+        `SELECT
+    settings#>'{storylineAutomation,scopes}' AS automatic,
+    settings#>'{storylineAutomation,paused}' AS paused,
+    settings#>'{storylineAutomation,pilotScopeId}' AS pilot,
+    COALESCE((settings->'storylineAutomation') ? 'pilotScopeId',false) AS limited,
+    to_regclass('mn_scope_tag_events') IS NOT NULL AS ready
+    FROM workspaces WHERE id=$1 FOR SHARE`,
+        [ws],
+      )
+    )?.rows[0];
+  // 分类和建议分开提交，第二个事务重新检查试点集合。
+  await tx(ws, async (db) => {
+    const p = await policy(db);
+    if (p?.automatic !== true || p.paused === true || !p.ready) return;
+    if (p.limited && typeof p.pilot !== 'string') return;
+    await reconcileTags(db, ws, p.limited ? p.pilot : undefined);
   });
-  return tx(ws, (db) =>
-    refreshScopeSuggestions(db, ws, {
+  return tx(ws, async (db) => {
+    const p = await policy(db);
+    let meetingIds = opts.meetingIds;
+    if (p?.limited) {
+      const allowed = await pilotMeetings(db, ws, p.pilot);
+      meetingIds = allowed.filter((id) => !opts.meetingIds || opts.meetingIds.includes(id));
+      if (!meetingIds.length || p.paused) return { meetings: 0, suggested: 0, written: 0, removed: 0, rows: [] };
+    }
+    return refreshScopeSuggestions(db, ws, {
       source: opts.source,
       apply: true,
-      meetingIds: opts.meetingIds,
+      meetingIds,
       loadLines: deps.loadLines ?? knowledgeLines,
-    }),
-  );
+    });
+  });
 }
 
 export async function runScopeSuggestAll(

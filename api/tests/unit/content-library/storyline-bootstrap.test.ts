@@ -71,3 +71,18 @@ it('工作区暂停和恢复只动暂停标志，保留原有显式禁用', asyn
     expect(db.read()).toEqual({ storylineAutomation: { growth: true, scopes: false, paused }, unrelated: 1 });
   }
 });
+
+it('项目试点预演不写，应用保留项目限制，不能静默改为另一项目', async () => {
+  const db = workspace({});
+  const project = 'ce4dba21-5e96-4139-8b72-4ab294d6ab91';
+  const scoped = {
+    query: async (sql: string, args: unknown[]) =>
+      sql.includes('FROM mn_scopes') ? { rows: [{ id: project }] } : db.query(sql, args),
+  };
+  await bootstrapStorylines(scoped, 'ws', false, project);
+  expect(db.read()).toEqual({});
+  await bootstrapStorylines(scoped, 'ws', true, project);
+  await bootstrapStorylines(scoped, 'ws', true);
+  expect(db.read()).toMatchObject({ storylineAutomation: { pilotScopeId: project } });
+  await expect(bootstrapStorylines(scoped, 'ws', true, '00000000-0000-4000-a000-000000000000')).rejects.toThrow();
+});

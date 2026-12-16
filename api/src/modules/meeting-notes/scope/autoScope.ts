@@ -8,7 +8,6 @@ type Scope = { id: string; name: string; kind: Kind; status: string };
 type Profile = Awaited<ReturnType<typeof readGrowthInputs>>['profiles'][number];
 const normalized = (s: string) => s.trim().normalize('NFKC').toLowerCase();
 
-
 export function planTags(meetings: MeetingClue[], profiles: Profile[], scopes: Scope[]) {
   const groups = new Map<string, { name: string; kind: Kind; ids: Set<string> }>();
   function add(kind: Kind, name: string, id: string) {
@@ -40,9 +39,16 @@ export function planTags(meetings: MeetingClue[], profiles: Profile[], scopes: S
 }
 
 // 调用方持有工作区事务。只写分类关系，不触碰 workspace_members、ACL 或原文。
-export async function reconcileTags(db: SuggestDb, ws: string) {
+export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: string) {
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['scope-automation:' + ws]);
-  const { meetings, profiles } = await readGrowthInputs(db, ws, null);
+  let allowed: string[] | null = null;
+  if (pilotScopeId !== undefined) {
+    // 在事务内锁定成员集合，防止手工移动与撤回交叉执行。
+    await db.query('LOCK TABLE mn_scope_members IN SHARE ROW EXCLUSIVE MODE');
+    allowed = await pilotMeetings(db, ws, pilotScopeId);
+    if (!allowed.length) return { added: 0, changes: 0 };
+  }
+  const { meetings, profiles } = await readGrowthInputs(db, ws, pilotScopeId ?? null);
   const scopes = (
     await db.query(
       "SELECT id,kind,name,status FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
@@ -62,6 +68,7 @@ export async function reconcileTags(db: SuggestDb, ws: string) {
   );
   const desired: { meeting: string; scope: string; kind: Kind }[] = [];
   for (const tag of tags) {
+    if (allowed && tag.kind !== 'client') continue;
     if (rejected.some((r) => r.role === tag.kind && normalized(r.name) === normalized(tag.name))) continue;
     let id = tag.id;
     if (!id) {
@@ -79,5 +86,16 @@ export async function reconcileTags(db: SuggestDb, ws: string) {
     }
     if (id) for (const meeting of tag.meetings) desired.push({ meeting, scope: id, kind: tag.kind });
   }
-  return ScopeService.applyClassification(db,ws,desired);
+  return ScopeService.applyClassification(db, ws, desired, allowed);
+}
+
+export async function pilotMeetings(db: SuggestDb, ws: string, project: unknown) {
+  if (typeof project !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(project)) return [];
+  const r = await db.query(
+    `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id
+    WHERE m.workspace_id=$1 AND s.workspace_id=$1 AND s.id=$2 AND s.kind='project' AND s.status='active'
+    FOR SHARE OF m,s`,
+    [ws, project],
+  );
+  return r.rows.map((m) => String(m.meeting_id));
 }

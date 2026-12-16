@@ -282,7 +282,7 @@ export class ScopeService {
   }
 
   /** ADR-008 只替换系统自身产生的分类，人工分组仍优先。调用方持有工作区事务。 */
-  static async applyClassification(db: SuggestDb, ws: string, desired: {meeting:string;scope:string;kind:'project'|'client'}[]) {
+  static async applyClassification(db: SuggestDb, ws: string, desired: {meeting:string;scope:string;kind:'project'|'client'}[], allowed:string[]|null=null) {
     const reason = 'adr008:classification:v1';
     // 049 的项目插入触发器会替换旧项目。序列化最后的短写入窗口，在锁内再次检查人工绑定。
     await db.query('LOCK TABLE mn_scope_members IN SHARE ROW EXCLUSIVE MODE');
@@ -291,19 +291,22 @@ export class ScopeService {
       SELECT * FROM jsonb_to_recordset($2::jsonb) w(meeting uuid,scope uuid,kind text)
     ), last_event AS (
       SELECT DISTINCT ON(meeting_id,scope_id) meeting_id,scope_id,event FROM mn_scope_tag_events
-      WHERE workspace_id=$1 ORDER BY meeting_id,scope_id,id DESC
+      WHERE workspace_id=$1 AND ($4::uuid[] IS NULL OR (meeting_id=ANY($4) AND scope_id IN
+        (SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='client'))) ORDER BY meeting_id,scope_id,id DESC
     ), excluded AS (
       SELECT meeting_id,scope_id FROM last_event l WHERE event IN ('auto','manual') AND NOT EXISTS(
         SELECT 1 FROM mn_scope_members b WHERE b.workspace_id=$1 AND b.meeting_id=l.meeting_id AND b.scope_id=l.scope_id)
     ), withdrawn AS (
       DELETE FROM mn_scope_members b WHERE b.workspace_id=$1 AND b.bound_by IS NULL AND b.reason=$3
+      AND ($4::uuid[] IS NULL OR (b.meeting_id=ANY($4) AND b.scope_id IN
+        (SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='client')))
       AND NOT EXISTS (SELECT 1 FROM wanted w WHERE w.meeting=b.meeting_id AND w.scope=b.scope_id)
       RETURNING meeting_id,scope_id
     )
     INSERT INTO mn_scope_tag_events(workspace_id,meeting_id,scope_id,event)
     SELECT $1,meeting_id,scope_id,'excluded' FROM excluded UNION ALL
     SELECT $1,meeting_id,scope_id,'withdrawn' FROM withdrawn RETURNING scope_id`,
-      [ws, JSON.stringify(desired), reason],
+      [ws, JSON.stringify(desired), reason, allowed],
     );
     const added = await db.query(
       `WITH wanted AS (
@@ -313,7 +316,8 @@ export class ScopeService {
      SELECT $1,w.meeting,w.scope,$3 FROM wanted w
      JOIN mn_scopes s ON s.workspace_id=$1 AND s.id=w.scope AND s.status='active' AND s.kind=w.kind
      JOIN v_mn_meeting v ON v.workspace_id=$1 AND v.id=w.meeting::text
-     WHERE NOT EXISTS (SELECT 1 FROM mn_scope_members b JOIN mn_scopes p ON p.id=b.scope_id
+     WHERE ($4::uuid[] IS NULL OR (w.meeting=ANY($4) AND w.kind='client'))
+     AND NOT EXISTS (SELECT 1 FROM mn_scope_members b JOIN mn_scopes p ON p.id=b.scope_id
        WHERE b.workspace_id=$1 AND b.meeting_id=w.meeting AND (b.scope_id=w.scope OR (w.kind='project' AND p.kind='project')))
      AND NOT EXISTS (SELECT 1 FROM mn_scope_suggestions q WHERE q.workspace_id=$1 AND q.meeting_id=w.meeting AND q.scope_id=w.scope AND q.state='rejected')
      AND NOT EXISTS (SELECT 1 FROM mn_scope_tag_events e WHERE e.workspace_id=$1 AND e.meeting_id=w.meeting AND e.scope_id=w.scope AND e.event='excluded')
@@ -321,7 +325,7 @@ export class ScopeService {
    )
    INSERT INTO mn_scope_tag_events(workspace_id,meeting_id,scope_id,event,evidence)
    SELECT $1,meeting_id,scope_id,'auto',jsonb_build_object('policy',$3::text,'source',meeting_id) FROM bound RETURNING scope_id`,
-      [ws, JSON.stringify(desired), reason],
+      [ws, JSON.stringify(desired), reason, allowed],
     );
     const changed = [...events.rows, ...added.rows].map((r) => r.scope_id);
     if (changed.length)

@@ -46,6 +46,17 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await insert(b, w);
     expect((await reconcileTags(db, w)).added).toBe(6);
     expect((await reconcileTags(db, w)).changes).toBe(0);
+    const project = (await db.query("SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='project'", [w]))
+      .rows[0].id;
+    const outside = randomUUID();
+    await insert(outside, w);
+    const before = await db.query('SELECT * FROM mn_scope_members ORDER BY meeting_id,scope_id');
+    expect((await reconcileTags(db, w, project)).changes).toBe(0);
+    expect((await db.query('SELECT * FROM mn_scope_members ORDER BY meeting_id,scope_id')).rows).toEqual(
+      before.rows,
+    );
+    expect((await db.query('SELECT * FROM mn_scope_tag_events WHERE meeting_id=$1', [outside])).rowCount).toBe(0);
+    await db.query('UPDATE assets SET is_deleted=true WHERE id=$1', [outside]);
     await db.query(
       "DELETE FROM mn_scope_members WHERE meeting_id=$1 AND scope_id IN(SELECT id FROM mn_scopes WHERE name='青屿社')",
       [a],

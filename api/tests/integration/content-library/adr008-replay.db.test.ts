@@ -6,7 +6,10 @@ import { routingTestDatabase } from '../../helpers/routingTestDatabase.js';
 import { installReplaySchema, replayMeeting } from '../../helpers/storylineReplayDatabase.js';
 import { bootstrapStorylines } from '../../../src/modules/content-library/storylines/bootstrap.js';
 import { withWorkspaceTx } from '../../../src/kernel/workspace/index.js';
-import { registerScopeSuggestOnRunCompleted } from '../../../src/modules/meeting-notes/scope/suggestTriggers.js';
+import {
+  refreshWorkspaceSuggestions,
+  registerScopeSuggestOnRunCompleted,
+} from '../../../src/modules/meeting-notes/scope/suggestTriggers.js';
 import { ScopeService } from '../../../src/modules/meeting-notes/scope/scopeService.js';
 import { readCeoGoalBoardAndAggregate } from '../../../src/modules/content-library/ceoBridge/goalBoard.js';
 import { facts } from '../../helpers/storylineReplay.js';
@@ -19,7 +22,8 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
-const conflict = randomUUID(),
+const pilot = randomUUID(),
+  conflict = randomUUID(),
   natural = randomUUID();
 const app = Fastify(),
   cold = randomUUID(),
@@ -38,7 +42,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([cold, warm, natural, conflict]).has(ws)) throw Error('Unexpected workspace');
+      if (!new Set<string>([cold, warm, natural, conflict, pilot]).has(ws)) throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
       await db.query('COMMIT');
@@ -52,7 +56,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([cold, warm, natural, conflict]);
+  fixture = await routingTestDatabase([cold, warm, natural, conflict, pilot]);
   await installReplaySchema(fixture.pool);
   const { createRouter } = await import('../../../src/modules/meeting-notes/router.js');
   await app.register((await import('../../../src/modules/content-library/routes/knowledge.js')).knowledgeRoutes, {
@@ -402,4 +406,58 @@ it('相同问题不能越过尚未打标的项目边界，冲突项目不得凑�
   expect((await board()).items[0]?.meetingCount).toBe(1);
   await patch(line.key, 'members', { ...member, included: true });
   expect((await board()).items[0].lineId).toBe(line.lineId);
+});
+
+it('试点工作区仅已绑定的项目可归线及添加相关方，事件和夜间任务不写其它会议', async () => {
+  selected = pilot;
+  const project = randomUUID();
+  await fixture.pool.query(
+    "INSERT INTO mn_scopes(id,workspace_id,kind,name,slug) VALUES($1,$2,'project','试点项目','pilot')",
+    [project, pilot],
+  );
+  const init = async (id: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/v1/content-library/storylines/bootstrap',
+      payload: { apply: true, pilotScopeId: id },
+    });
+  expect((await init(randomUUID())).statusCode).toBe(404);
+  expect((await init(project)).statusCode).toBe(200);
+  const send = consumer();
+  const inside = [],
+    outside = [];
+  for (let i = 0; i < 4; i++) {
+    const m = await meeting(
+      i < 2 ? '试点项目 合作方：松柏社' : '其他项目 合作方：雪山社',
+      '2026-11-0' + (i + 1),
+      '议题：海岛运输',
+    );
+    if (i < 2) {
+      inside.push(m.id);
+      await withWorkspaceTx(pilot, (db) =>
+        new ScopeService({ db } as any).bindMeeting(project, m.id, { boundBy: randomUUID() }),
+      );
+    } else outside.push(m.id);
+    await send(m.id);
+  }
+  await refreshWorkspaceSuggestions(pilot, { source: 'nightly' }, { tx: withWorkspaceTx });
+  const service = new ScopeService({ db: fixture.pool } as any);
+  for (const id of inside)
+    expect((await service.listScopesForMeeting(id)).map((s) => s.name).sort()).toEqual(
+      ['松柏社', '试点项目'].sort(),
+    );
+  for (const id of outside) expect(await service.listScopesForMeeting(id)).toHaveLength(0);
+  for (const table of ['mn_scope_suggestions', 'mn_scope_tag_events']) {
+    expect(
+      (
+        await fixture.pool.query(
+          'SELECT 1 FROM ' + table + ' WHERE workspace_id=$1 AND meeting_id=ANY($2::uuid[])',
+          [pilot, outside],
+        )
+      ).rowCount,
+    ).toBe(0);
+  }
+  expect((await fixture.pool.query('SELECT name FROM mn_scopes WHERE workspace_id=$1', [pilot])).rowCount).toBe(2);
+  expect((await board('&scopeId=' + project)).items[0].meetingCount).toBe(2);
+  expect((await board()).items).toHaveLength(0);
 });

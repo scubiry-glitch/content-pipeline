@@ -29,7 +29,12 @@ function record(value: unknown): value is Record<string, unknown> {
 const switches = ['growth', 'subjects', 'scopes'] as const;
 
 // 工作区事务中调用。仅补缺失的设置，不改显式 false，不触发模型或登记业务词典。
-export async function bootstrapStorylines(db: StorylineQueryClient, ws: string, apply: boolean) {
+export async function bootstrapStorylines(
+  db: StorylineQueryClient,
+  ws: string,
+  apply: boolean,
+  pilotScopeId?: string,
+) {
   const row = (await db.query('SELECT settings FROM workspaces WHERE id=$1' + (apply ? ' FOR UPDATE' : ''), [ws]))
     .rows[0];
   if (!row) return;
@@ -47,11 +52,23 @@ export async function bootstrapStorylines(db: StorylineQueryClient, ws: string, 
   const quality = section('contentLibraryQuality');
   const automation = section('storylineAutomation');
   const changes: string[] = [];
-  if (quality.storylineSignals === undefined) {
+  if (pilotScopeId) {
+    if (automation.pilotScopeId !== undefined && automation.pilotScopeId !== pilotScopeId)
+      throw Object.assign(new Error('不能覆盖已有试点项目'), { statusCode: 409 });
+    const scope = await db.query(
+      "SELECT id FROM mn_scopes WHERE workspace_id=$1 AND id=$2 AND kind='project' AND status='active'",
+      [ws, pilotScopeId],
+    );
+    if (!scope.rows.length) return;
+    if (automation.pilotScopeId === undefined) changes.push('pilotScopeId');
+    automation.pilotScopeId = pilotScopeId;
+  }
+  if (quality.storylineSignals === undefined && !automation.pilotScopeId) {
     changes.push('storylineSignals');
     quality.storylineSignals = true;
     automation.initializedSignals = true;
   } else if (
+    quality.storylineSignals !== undefined &&
     typeof quality.storylineSignals !== 'boolean' &&
     (!record(quality.storylineSignals) ||
       Object.values(quality.storylineSignals).some((value) => typeof value !== 'boolean'))
@@ -79,7 +96,8 @@ export async function bootstrapStorylines(db: StorylineQueryClient, ws: string, 
     proposed: invalid.length
       ? null
       : {
-          signalTypes: signalTypesEnabled(quality.storylineSignals),
+          ...(automation.pilotScopeId ? { pilotScopeId: automation.pilotScopeId } : {}),
+          signalTypes: signalTypesEnabled(quality.storylineSignals ?? !!automation.pilotScopeId),
           ...Object.fromEntries(switches.map((k) => [k, automation[k]])),
         },
     meta: buildViewMeta([{}], { forceDegraded: invalid.length > 0 }),

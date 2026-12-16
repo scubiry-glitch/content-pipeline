@@ -81,7 +81,8 @@ export async function loadRoutingInputs(
          AND attname IN ('id','workspace_id','name','kind')) AS has_scopes
     FROM workspaces WHERE id=$1`, [workspaceId]);
   const config = policy.rows[0]?.automation;
-  const automation = config?.paused === true ? undefined : config;
+  const outsidePilot = config && Object.hasOwn(config,'pilotScopeId') && (!scopeId || config.pilotScopeId !== scopeId);
+  const automation = config?.paused === true || outsidePilot ? undefined : config;
   if (automation?.growth === true && rules.length) {
     const aliases = await db.query(`SELECT entry_id,alias FROM kernel_registry_aliases
       WHERE workspace_id=$1 AND entry_id=ANY($2::uuid[]) ORDER BY entry_id,alias`,
@@ -99,7 +100,7 @@ export async function loadRoutingInputs(
   const resolve = (names: string[], text: string) => [...new Set([...registered(names,text), ...inferred(names,text)])].sort();
   const enabled = policy.rows[0]?.enabled === true;
   // 会议信号默认跟随工作区开关；未设置 = 不加载。已写入的信号成员此时只是隐藏（不在可见候选里），不删。
-  const signalTypes = kinds.includes('meeting_signal') ? (options.signalTypes ?? signalTypesEnabled(config?.paused && config.initializedSignals ? false : policy.rows[0]?.signals)) : [];
+  const signalTypes = kinds.includes('meeting_signal') ? (options.signalTypes ?? signalTypesEnabled((config?.paused || outsidePilot) && config.initializedSignals ? false : policy.rows[0]?.signals ?? !!automation?.pilotScopeId)) : [];
   const candidates: RoutingCandidate[] = [];
   if (kinds.includes('document')) {
     // Only cited public candidates are released from the archive phase. Re-check current visibility at read time.
