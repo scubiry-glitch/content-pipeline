@@ -73,7 +73,8 @@ export async function auditBusiness(
   const meetings = all.filter((m) => !exclude.has(hash(m.text)));
   const scopes: BusinessScope[] = (
     await db.query(
-      `SELECT s.id,s.entity_id::text AS "entityId",s.name,s.kind,s.description,s.status,
+      `SELECT s.id,s.entity_id::text AS "entityId",
+    to_char(s.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",s.name,s.kind,s.description,s.status,
     array(select a.alias from kernel_registry_entries e join kernel_registry_aliases a on a.entry_id=e.id and a.workspace_id=$1
      where e.workspace_id=$1 and e.kind='scope' and e.state='confirmed' and e.external_key='mn_scope:'||s.id::text and a.alias not like 's-%') aliases
     FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind IN ('project','client')`,
@@ -237,17 +238,19 @@ export async function auditBusiness(
         related.set(l.id, l.parent_scope_id);
         if (active.has(l.id) && active.has(l.parent_scope_id)) parents.set(l.id, l.parent_scope_id);
       }
+      const { discoverAtArrival } = await import('./meeting-origins.js');
+      const { readTypedMeetingSubjects } = await import('../../src/modules/content-library/index.js');
+      const { claims, reserved } = await readScopeDiscovery(
+        db,
+        ws,
+        docs,
+        await readTypedMeetingSubjects(db, ws, ids),
+      );
+      const births = discoverAtArrival(ws, docs, scopes, claims, protectedNames, refs, deny);
       const branches = hierarchy
         ? await (async () => {
-            const { readTypedMeetingSubjects } = await import('../../src/modules/content-library/index.js');
             const { clientTree } = await import('../../src/modules/meeting-notes/scope/clientHierarchy.js');
             const { branchAudit } = await import('./meeting-hierarchy.js');
-            const { claims, reserved } = await readScopeDiscovery(
-              db,
-              ws,
-              docs,
-              await readTypedMeetingSubjects(db, ws, ids),
-            );
             return branchAudit(
               ws,
               clientTree(scopes, related),
@@ -271,6 +274,7 @@ export async function auditBusiness(
       };
       return {
         methods: {
+          births,
           branches,
           clientDirectory: clientAudit(scopes, protectedNames, related, refs, deny, ids),
           inventory: projectInventory(cards, scopes),

@@ -1,3 +1,4 @@
+import { projectOrigins } from './meeting-origins.js';
 import { hierarchyReport } from './meeting-hierarchy.js';
 import { commissionReport } from './meeting-commissions.js';
 import { lineReport, type Worklines } from './meeting-worklines.js';
@@ -408,6 +409,16 @@ export function evaluateWork(
   };
   const arrival = audit(true),
     back = audit(false);
+  function origins(ids: string[], first: boolean) {
+    const learned = cards?.learned;
+    if (!cards || !learned?.lines) return;
+    const phase = first ? 'first' : 'back';
+    const goals = first ? arrival.goals : back.goals;
+    const lines = learned.lines[phase];
+    return projectOrigins(ids, docs, catalog, cards[phase], refs, deny, (id) =>
+      goals.withCards([id], cards[phase], learned[phase], lines),
+    );
+  }
   function hierarchy(ids: string[], first: boolean) {
     const learned = cards?.learned;
     if (!cards?.clients || !learned?.lines || !cards.roles) return;
@@ -496,6 +507,8 @@ export function evaluateWork(
                               ),
                             }
                           : {}),
+                        originFirst: origins(ids, true),
+                        originBack: origins(ids, false),
                         worklineFirst: arrival.goals.withCards(
                           ids,
                           cards.first,
