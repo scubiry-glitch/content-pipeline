@@ -45,3 +45,13 @@ describe('G1',()=>{
    expect(release).toHaveBeenCalledTimes(1);
  });
 });
+
+import { assertMacIdentity } from '../../../src/modules/run-routing/index.js';
+it('拒绝 Mini 与 MacBook 身份互换及缺少主机绑定',()=>{
+  const config={'local-mac':{host:'mini'},'laptop-worker':{host:'book'}};
+  expect(()=>assertMacIdentity('laptop-worker','mini',config)).toThrow();
+  expect(()=>assertMacIdentity('local-mac','book',config)).toThrow();
+  expect(()=>assertMacIdentity('laptop-worker','book',{})).toThrow();
+  expect(()=>assertMacIdentity('laptop-worker','book',config)).not.toThrow();
+  expect(()=>assertMacIdentity('local-mac','mini',config)).not.toThrow();
+});

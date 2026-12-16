@@ -111,28 +111,15 @@
   "workers": {
     "local-mac": {
       "enabled": true,
-      "tags": [
-        "dev",
-        "fallback"
-      ],
-      "host": "localhost",
-      "host_aliases": [
-        "YimengdeMacBook-Pro.local",
-        "192.168.75.220"
-      ],
-      "deploy": {
-        "api_dir": "/Users/scubiry/Documents/Scubiry/lab/pipeline/api"
-      },
-      "runtime": {
-        "concurrency": 1,
-        "env_extra": {
-          "WORKER_ID": "local-mac"
-        }
-      },
-      "health": {
-        "url": "http://localhost:3006/health"
-      },
-      "notes": "本地 macOS PM2 跑的 content-pipeline-api (开发 / 兜底，能消费任意 module)。host=localhost 让 self-check 跳过比对；aliases 提供给 auto-detect 路径用 (.env WORKER_ID 不设时按 hostname / LAN IP 反查)"
+      "host": "OZdeMac-Mini.local",
+      "tags": ["fallback"],
+      "notes": "Mac Mini 常驻实例"
+    },
+    "laptop-worker": {
+      "enabled": true,
+      "host": "YimengdeMacBook-Pro-2.local",
+      "host_aliases": ["YimengdeMacBook-Pro.local"],
+      "notes": "实体 MacBook 弹性实例"
     },
     "prod-TencentOpenClaw": {
       "enabled": true,

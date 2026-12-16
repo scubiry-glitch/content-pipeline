@@ -343,3 +343,16 @@ export async function resolveTargetWorker(
   if (raw === '${WORKER_ID}') return getWorkerId();
   return raw;
 }
+
+// Fail before opening queues, including when a deployment omitted the registry.
+export function assertMacIdentity(
+  worker: string, machine = os.hostname(),
+  workers: Record<string, WorkerSpec> | undefined = loadConfig().workers,
+) {
+  if (worker !== 'local-mac' && worker !== 'laptop-worker') return;
+  const spec = workers?.[worker];
+  if (!spec?.host || spec.host === 'localhost' ||
+      ![spec.host, ...(spec.host_aliases ?? [])].includes(machine)) {
+    throw Error('Worker 身份与当前 Mac 不匹配，请核对 run-routing.json');
+  }
+}

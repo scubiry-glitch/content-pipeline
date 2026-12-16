@@ -1,3 +1,4 @@
+import { assertMacIdentity } from '../modules/run-routing/index.js';
 /**
  * 启动时的关键配置校验（ADR-007 G4.1 收窄版）
  *
@@ -25,6 +26,7 @@ export class MissingConfigError extends Error {
 }
 
 export function checkStartupConfig(env: NodeJS.ProcessEnv = process.env): StartupConfigReport {
+  if (env.WORKER_ID) assertMacIdentity(env.WORKER_ID.trim());
   const db = env.DATABASE_URL ? 'url' : env.DB_HOST ? 'host' : null;
   if (!db) {
     throw new MissingConfigError('缺数据库配置：DATABASE_URL 与 DB_HOST 都没有设置。检查 api/.env 是否存在、是否从 api/ 目录启动。');
