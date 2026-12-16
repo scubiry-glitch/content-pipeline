@@ -48,6 +48,7 @@ const NON_RETRYABLE_PATTERNS: readonly RegExp[] = [
 /** Beijing meeting claims require an explicit target below. */
 export function isWorkerEligibleForTask(worker: string, task: Feature): boolean {
   if (!(KNOWN_WORKERS as readonly string[]).includes(worker)) return false;
+  if (task === 'enrich') return worker === beijing || worker === localMac;
   if (worker === 'vm46') return task === 'document';
   if (worker === cloudWorker14) return task === 'meeting' || task === 'infographic';
   if (worker === beijing && PRIVATE_TASKS.has(task)) return false;
@@ -74,6 +75,8 @@ export function fallbackOrder(task: Feature, preferred?: string | null): string[
     defaults = [localMac, laptop];
   } else if (task === 'infographic' || task === 'art') {
     defaults = [beijing, localMac, laptop];
+  } else if (task === 'enrich') {
+    defaults = [beijing, localMac];
   } else if (task === 'document') {
     // 公开文档选材是纯规则、不外发，数据库就在本机；火山经跨境隧道读正文太慢（12-14 一批 64 份要几分钟并堵住同隧道的其他查询）。
     defaults = [localMac, beijing, 'vm46', laptop];

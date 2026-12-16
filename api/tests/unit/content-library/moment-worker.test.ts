@@ -221,3 +221,22 @@ describe('单区失败日志', () => {
     expect(text.join('\n')).not.toContain('秘密材料');
   });
 });
+
+it('公开分析独立轮询，只在获批节点领单，停止后不再轮询',async()=>{
+  const {publicEnrichmentDigest}=await import('../../../src/modules/content-library/sources/archive/publicDispatch.js');
+  vi.useFakeTimers();
+  try {
+    for (const worker of ['local-mac','volcano-beijing','laptop-worker']) {
+      const dispatch={enable:vi.fn(),available:vi.fn(async()=>true),run:vi.fn(async()=>false)};
+      const query=vi.fn(async(sql:string)=>({rows:sql.includes('dispatch_enrichment')?[{id:ws}]:[]}));
+      const job=startMomentWorker({query,withWorkspaceTx:fixture().tx,log:vi.fn(),dispatch:dispatch as never,
+        env:{...env,WORKER_ID:worker,CONTENT_INFOGRAPHIC_WORKER_ENABLED:'false',
+          PUBLIC_ENRICH_APPROVAL:publicEnrichmentDigest,PUBLIC_ENRICH_CONFIRMED_BY:'owner'}});
+      await vi.advanceTimersByTimeAsync(30000);
+      await job.stop();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(dispatch.run).toHaveBeenCalledTimes(worker==='laptop-worker'?0:1);
+      if(worker!=='laptop-worker') expect(dispatch.run).toHaveBeenCalledWith(ws,'enrich',expect.any(Function));
+    }
+  } finally { vi.useRealTimers(); }
+});

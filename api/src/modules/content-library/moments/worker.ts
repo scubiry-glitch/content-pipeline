@@ -80,7 +80,34 @@ export function startMomentWorker(options: WorkerOptions) {
       : undefined;
   const dispatch = options.dispatch ?? own;
   dispatch?.enable('document');
-  if (dispatch && enrichmentAuthorized(env, writer)) dispatch.enable('enrich');
+  let enriching: Promise<void> | undefined;
+  let enrichmentTimer: ReturnType<typeof setInterval> | undefined;
+  if (dispatch && (cloud || env.WORKER_ID === 'local-mac') && enrichmentAuthorized(env, writer)) {
+    dispatch.enable('enrich');
+    // Independent of the 15-minute letter cycle. Acquire a fresh dispatch lease per document.
+    const poll = async () => {
+      const { rows } = await query(`
+        SELECT w.id::text AS id FROM workspaces w
+        WHERE EXISTS (SELECT FROM content_archive_settings WHERE id=1 AND settings#>>'{enrichment,enabled}'='true')
+          AND (row_security_active('dispatch_enrichment') OR EXISTS (
+            SELECT FROM dispatch_enrichment q JOIN archive_raw_records r ON r.id=q.raw_id
+            WHERE q.workspace_id=w.id AND q.completed IS NULL AND q.attempt<3 AND q.due<=now()
+              AND r.document_enrichment IS NULL))
+        ORDER BY w.id`);
+      for (const { id } of rows) {
+        if (!active) break;
+        try {
+          await dispatch.run(id, 'enrich', async () => { await enrichNext(tx, id, writer, env); });
+        } catch { log('[source-moments] 公开文档分析失败，按调度退避'); }
+      }
+    };
+    enrichmentTimer = setInterval(() => {
+      if (active && !enriching) enriching = poll()
+        .catch(() => log('[source-moments] 公开文档队列读取失败'))
+        .finally(() => { enriching = undefined; });
+    }, 30000);
+    enrichmentTimer.unref();
+  }
   if (!cloud) dispatch?.enable('excerpt');
   if (dispatch && artApproved(env)) dispatch.enable('art');
   const infographicWorker =
@@ -142,13 +169,6 @@ export function startMomentWorker(options: WorkerOptions) {
         if (dispatch) {
           if (!cloud) await runStep('excerpt', () => dispatch.run(id, 'excerpt', () => select(false, true)));
           await runStep('document', () => dispatch.run(id, 'document', () => select(true)));
-          if (enrichmentAuthorized(env, writer)) {
-            await runStep('enrich', () =>
-              dispatch.run(id, 'enrich', async () => {
-                await enrichNext(tx, id, writer, env);
-              }),
-            );
-          }
         } else {
           await runStep('document', () => select(cloud));
         }
@@ -241,6 +261,8 @@ export function startMomentWorker(options: WorkerOptions) {
     async stop() {
       active = false;
       clearInterval(timer);
+      if (enrichmentTimer) clearInterval(enrichmentTimer);
+      await enriching;
       if (warmup) clearTimeout(warmup);
       await running;
       await infographicWorker?.stop();

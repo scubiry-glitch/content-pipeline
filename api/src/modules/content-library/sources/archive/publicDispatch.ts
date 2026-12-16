@@ -122,3 +122,31 @@ export async function enrichNext(tx: MomentTransaction, ws: string, writer: Mome
     return true;
   });
 }
+
+type Snapshot = { pending: number; overdue: number; failed: number; completed: number; workers: string[] };
+
+export async function enrichmentReport(db: MomentDb, ws: string): Promise<Snapshot> {
+  const { rows } = await db.query(
+    `SELECT count(*) FILTER (WHERE q.attempt<3 OR q.due>now())::int AS pending,
+       count(*) FILTER (WHERE q.attempt<3 AND q.due<=now() AND q.requested<now()-interval '30 minutes')::int AS overdue,
+       count(*) FILTER (WHERE q.attempt>=3 AND q.due<=now())::int AS failed,
+       (SELECT count(*)::int FROM dispatch_enrichment d JOIN archive_raw_records raw ON raw.id=d.raw_id
+        WHERE d.workspace_id=$1 AND d.completed>=now()-interval '24 hours'
+          AND raw.document_enrichment IS NOT NULL) AS completed,
+       ARRAY(SELECT w.worker FROM dispatch_workers w WHERE w.workspace_id=$1
+         AND w.worker IN ('volcano-beijing','local-mac') AND 'enrich'=ANY(w.features)
+         AND NOT w.paused AND w.heartbeat>now()-interval '90 seconds') AS workers
+     FROM ${published} JOIN dispatch_enrichment q ON q.workspace_id=i.workspace_id AND q.raw_id=i.raw_id
+     WHERE q.workspace_id=$1 AND ${allowed} AND q.revision=${revision} AND q.completed IS NULL`, [ws]);
+  return rows[0];
+}
+
+export function summarizeEnrichment(rows: Snapshot[]) {
+  const alerts: string[] = [];
+  if (rows.some(r => r.pending && !r.workers.length)) alerts.push('no_consumer');
+  if (rows.some(r => r.overdue)) alerts.push('overdue');
+  if (rows.some(r => r.failed)) alerts.push('attempts_exhausted');
+  const sum = (key: Exclude<keyof Snapshot, 'workers'>) => rows.reduce((n,r) => n+r[key],0);
+  return { alerts, pending: sum('pending'), overdue: sum('overdue'), failed: sum('failed'),
+    completedLast24h: sum('completed'), workers: [...new Set(rows.flatMap(r=>r.workers))] };
+}

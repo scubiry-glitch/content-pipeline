@@ -68,7 +68,7 @@ pnpm exec tsx -e "import { momentArtDigest } from './src/modules/content-library
 - 单场会议（`meeting`）、名单核查（`review`）和会议摘句（`excerpt`）默认路由给 `laptop-worker`；仅 `local-mac` 可作为本地备援（当 `laptop-worker` 离线、冷却或超时被僵尸回收时自动接管，笔记本健康在线满载时不抢单）。`volcano-beijing` 永远禁止领取私有任务或未脱敏会议原文。
 - CEO 规划任务（`ceo`）优先在 `local-mac` 运行，故障或冷却时可由启用该模块的 `laptop-worker` 备援，禁止进入 `volcano-beijing`。
 - **故事线远程信息图（`infographic`）**已由笔记本迁移至 `volcano-beijing` 独立进程作为首选执行器（避免笔记本经 SSH 隧道写大图阻塞）；`laptop-worker` 默认关闭 `remote-infographic-worker`（仅当 `CONTENT_INFOGRAPHIC_WORKER_ENABLED=true` 时启用），由 `local-mac` API 进程直连本地库提供自动备援。出图超时（5 分钟）或瞬时失败会先冷却问题节点并重新排队（最多 3 次），确定性 4xx/门禁错误立即终止不重试。
-- 公开文档选材（`document`）、公开摘要增强（`enrich`）和公开摘句配文（`writing`）优先 `volcano-beijing`，离线或冷却时降级给 `laptop-worker` 或 `local-mac`；固定配画（`art`）优先 `volcano-beijing`，备援顺序为 `local-mac` → `laptop-worker`。
+- 公开文档选材（`document`）优先本机。公开摘要增强（`enrich`）只允许北京优先、Mini 备用。公开摘句配文（`writing`）优先 `volcano-beijing`，离线或冷却时降级给 `laptop-worker` 或 `local-mac`；固定配画（`art`）优先 `volcano-beijing`，备援顺序为 `local-mac` → `laptop-worker`。
 - `archive-enrich` 的 `scheduled + apply` 模式将已发布、可见、公开、非会议且原件版本相符的文档加入 `dispatch_enrichment`。独立分析要求 `PUBLIC_ENRICH_APPROVAL` 匹配 `publicDispatch.ts` 导出的 `publicEnrichmentDigest`，并且 `PUBLIC_ENRICH_CONFIRMED_BY` 已由授权人设置。
 - 在 `api` 目录使用 `node deploy/build-moment-worker.cjs /绝对目录/moment-worker.cjs` 构建独立包，构建护栏会校验打包输入不包含任何 `meeting-notes/`、`server.ts` 或 `db/connection.ts`。重启后旧实例的有效心跳最多保留 90 秒，再由新实例接管。
 
@@ -81,3 +81,10 @@ pnpm exec tsx -e "import { momentArtDigest } from './src/modules/content-library
 - [迁移 041](../src/modules/content-library/migrations/041-moment-pushes.sql) 建立 `cl_moment_pushes` 账本并启用强制 RLS：同一工作区与目标群每天最多推送 1 次（跨进程重启幂等），已成功送达的信笺及相同引文不重复推送，且自动按文体轮换（`窗下拾光 / 寄往日后 / 江上回响 / 落子留痕`）。
 - 所有外发经内核 `evaluateEgressGate`（`channel: 'feishu'`）记账，`secret` 材料自动拦截；[迁移 043](../src/modules/content-library/migrations/043-moment-card-art.sql) 建立 `cl_moment_card_art` 单卡配画缓存，推送前自动按当前信笺内容提炼脱敏纯中文宋画意象（不含机构名、人名与数字），经 `evaluateEgressGate`（`channel: 'infographic'`）记账后调用 `doubao-seedream-5.0-pro-gen` 生成「一笺一画」专属配图并供网页端 `/api/v1/moments/:id/image` 优先读取，出图或上传失败时平滑降级为分类通用配画或纯文字卡片。
 - `MOMENT_DAILY_PUSH_AUTO=1` 强制开启、`=0` 强制关闭；未设置时跟随 `CEO_DAILY_PUSH_AUTO`。时区默认 `Asia/Shanghai`（可通过 `MOMENT_DAILY_PUSH_TZ` 覆盖）。
+
+
+### 公开文档分析验收
+
+- 每日任务按设置上限提交。已批准的北京和 Mini 每 30 秒独立检查一次到期待办，上一轮未完成时跳过。每个工作区每轮最多领取一份，复用调度租约和逐份外发审计。关闭分析设置后停止取新任务。不要用配图授权代替分析授权。
+- 在 api 目录运行 `node --env-file=.env --import tsx src/scripts/archive-enrich.ts --status`，只查状态。queued 为本次新增，completedLast24h 为队列已完成且原始记录已有分析的过去 24 小时写回。pending 只统计当前仍符合发布条件、版本匹配且未耗尽重试的任务（含执行中），不会清除失效的旧记录。
+- no_consumer 表示存在有待办却没有在线、未暂停分析节点的工作区。overdue 表示请求超过 30 分钟且已到取件时间。attempts_exhausted 表示三次尝试后仍未写回且最后租期已过。先检查节点能力、凭据、审批摘要和逐份审计，再判断是否需人工处理。勿重复投递或切换到未获批模型。

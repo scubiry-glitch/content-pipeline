@@ -220,3 +220,24 @@ describe('dispatch & fallback policy', () => {
     ).toBe(cloud.worker);
   });
 });
+
+import { enrichmentReport, summarizeEnrichment } from '../../../src/modules/content-library/sources/archive/publicDispatch.js';
+
+it('公开分析只允许北京主跑和 Mini 备援', () => {
+  expect(fallbackOrder('enrich')).toEqual([beijing,localMac]);
+  expect(choose('enrich',[{...laptopWorker,features:['enrich']}])).toBeNull();
+  expect(choose('enrich',[{...localMacWorker,features:['enrich']}])).toBe(localMac);
+});
+it('分工作区告警且不把新增入队算作实际完成', async () => {
+  const row={pending:2, overdue:1, failed:0, completed:3, workers:[]};
+  const report=await enrichmentReport({query:async(sql,params)=>{
+    expect(sql).toContain('w.workspace_id=$1');
+    expect(sql).toContain('q.workspace_id=$1');
+    expect(params).toEqual(['ws']);
+    return {rows:[row]};
+  }},'ws');
+  const stats=summarizeEnrichment([report,{...row,pending:0,overdue:0,workers:[beijing]}]);
+  expect(stats.alerts).toEqual(['no_consumer','overdue']);
+  expect(stats.completedLast24h).toBe(6);
+  expect(summarizeEnrichment([{...row,pending:0,overdue:0}]).alerts).toEqual([]);
+});

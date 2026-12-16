@@ -12,7 +12,7 @@ import { writeFile } from 'node:fs/promises';
 import { closePool, getClient } from '../db/connection.js';
 import { getLLMRouter, initLLMRouter } from '../providers/index.js';
 import { runEnrichment, type EnrichCall } from '../modules/content-library/sources/archive/enrich.js';
-import { queuePublic } from '../modules/content-library/sources/archive/publicDispatch.js';
+import { queuePublic, enrichmentReport, summarizeEnrichment } from '../modules/content-library/sources/archive/publicDispatch.js';
 import { withWorkspaceTx } from '../kernel/workspace/index.js';
 import { readArchiveSettings } from '../modules/content-library/sources/archive/settings.js';
 
@@ -49,6 +49,7 @@ async function main() {
   const { values } = parseArgs({
     options: {
       apply: { type: 'boolean' },
+      status: { type: 'boolean' },
       scheduled: { type: 'boolean' },
       limit: { type: 'string' },
       doc: { type: 'string', multiple: true },
@@ -59,6 +60,16 @@ async function main() {
   if (values.apply && values.doc?.length) throw new Error('--doc 只用于预演，不会覆盖已有分析');
   const db = await getClient();
   try {
+    const report = async (queued: number) => {
+      const snapshots = [];
+      for (const {id} of (await db.query('SELECT id::text FROM workspaces ORDER BY id')).rows) {
+        snapshots.push(await withWorkspaceTx(id, client => enrichmentReport(client,id)));
+      }
+      const summary = summarizeEnrichment(snapshots);
+      console.log(JSON.stringify({status: summary.alerts.length ? 'warning' : values.status ? 'status' : 'queued',
+        queued, route:'published-public-document', ...summary}));
+    };
+    if (values.status) return await report(0);
     let limit = values.limit === undefined ? 2 : Number(values.limit);
     if (values.scheduled) {
       const { settings } = await readArchiveSettings(db);
@@ -75,13 +86,14 @@ async function main() {
       console.log(JSON.stringify({ status: 'skipped', reason: 'already_running' }));
       return;
     }
-    if (values.scheduled && values.apply && (await db.query("SELECT to_regclass('dispatch_enrichment') AS tasks")).rows[0]?.tasks) {
+    if (values.scheduled && values.apply) {
+      if (!(await db.query("SELECT to_regclass('dispatch_enrichment') AS tasks")).rows[0]?.tasks) throw Error('公开文档调度表不可用');
       let queued=0;
       for (const {id} of (await db.query('SELECT id::text FROM workspaces ORDER BY id')).rows) {
         if(queued>=limit) break;
         queued+=await withWorkspaceTx(id, client=>queuePublic(client,id,limit-queued));
       }
-      console.log(JSON.stringify({status:'queued',queued,route:'published-public-document'}));
+      await report(queued);
       return;
     }
     initRouter();
