@@ -1,6 +1,7 @@
 import { freshnessGap } from './publicSearch.js';
 import { studyInput } from './dualTrack.js';
 import { evaluateEgressGate } from '../../kernel/egress/gate.js';
+import { feedChannels, financeChannels } from './financeFeeds.js';
 import { nonNews } from './newsIntake.js';
 import type { Concern } from './concerns.js';
 import { scheduleStatus } from './schedule.js';
@@ -256,7 +257,8 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
       ws,
       r.input.cutoff,
       r.input.config.lookbackDays,
-      r.input.config.channels,
+      [...r.input.config.channels, ...financeChannels(r.kind, r.input.config.financeFeeds),
+        ...feedChannels(r.kind, r.input.config.financeFeeds)],
       r.product,
       r.input.localEvidenceIds ?? [],
       r.kind === 'topics', // 公开趋势基线可回看 30 天，不扩大内部材料或日报的时间窗。

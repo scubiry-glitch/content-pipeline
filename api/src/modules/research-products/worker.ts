@@ -1,3 +1,4 @@
+import { createFeedPoller, financeChannels } from './financeFeeds.js';
 import { supplementNews } from './newsIntake.js';
 import { loadConcerns } from './concerns.js';
 import type { PoolClient } from 'pg';
@@ -65,7 +66,8 @@ export async function collect(ws: string, r: Run, tx: Tx): Promise<string[]> {
       gaps.push('工作区知识库检索未完成');
     }
   }
-  for (const channel of r.input.config.channels) {
+  const extra = financeChannels(r.kind, r.input.config.financeFeeds);
+  for (const channel of new Set([...r.input.config.channels, ...extra])) {
     if (r.kind !== 'study' && channel.trim() === '当日农历 节日') continue;
     const fetchHits = (query: string) =>
       searchChannel(tx, ws, query, () =>
@@ -273,6 +275,7 @@ export function startResearchWorker(
 ) {
   let active = false,
     stopped = false;
+  const pollFeeds = createFeedPoller();
   const running = new Map<string, Promise<unknown>>();
   function start(key: string, work: () => Promise<unknown>) {
     if (stopped || running.has(key)) return;
@@ -291,6 +294,7 @@ export function startResearchWorker(
       for (const ws of ids) {
         if (stopped) break;
         try {
+          start(ws + '/feeds', () => pollFeeds(deps.tx, ws, new Date()));
           await deps.tx(ws, (db) => dueIssues(db, ws, new Date()));
           for (const kind of ['topics', 'daily', 'study'] as const)
             start(ws + '/' + kind, () => processNext(ws, deps, kind));

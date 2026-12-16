@@ -574,6 +574,28 @@ describe('workspace research products', () => {
     );
     expect(JSON.stringify(old.rows[0].input)).not.toContain('更正后的原文');
   });
+  it('polls subscribed workspaces only, deduplicates publications and scopes feed snapshots', async () => {
+    const { createFeedPoller, feedChannels } = await import('../../src/modules/research-products/financeFeeds.js');
+    const { freeze } = await import('../../src/modules/research-products/store.js');
+    const p = await tx(b, db => getProduct(db, b, 'learning'));
+    await tx(b, db => putProduct(db,b,'learning',{...p.config,financeFeeds:true,scheduledAt:'07:00'},p.revision));
+    const channel = feedChannels('topics',true)[0];
+    const scan = async () => ({ items:[{
+      entry:{...sample,channel,title:'订阅资料'}, publication:{...publicSource,url:'https://example.test/subscribed'}
+    }],gaps:[] });
+    const poll = createFeedPoller();
+    for (const ws of [a,b,b]) await poll(tx, ws, new Date(ws===a?'2026-12-07':Date.now()),scan);
+    await createFeedPoller()(tx,b,new Date(),scan);
+    for (const ws of [a,b]) {
+      const items=await tx(ws, db=>db.query("SELECT id FROM research_evidence WHERE workspace_id=$1 AND entry->>'channel'=$2",[ws,channel]));
+      expect(items.rowCount).toBe(ws===b?1:0);
+    }
+    await tx(b, db => createIssue(db,b,'learning','2026-12-11'));
+    const claimed=await tx(b, db => claimRun(db,b,'topics'));
+    const frozen=await tx(b, db => freeze(db,claimed!,[]));
+    expect(frozen.input.evidence!.some(e=>e.channel===channel)).toBe(true);
+    await tx(b, db => putProduct(db,b,'learning',p.config,p.revision+1));
+  });
   it('extends only public topic baselines to 30 days without widening daily or private scope', async () => {
     const observedAt = '2026-11-19T00:00:00Z';
     const old = await tx(b, db => saveEvidence(db, b, {

@@ -24,6 +24,7 @@ interface Config {
   scope: string;
   rules: string;
   timezone: string;
+  financeFeeds?: boolean;
   internalDiscovery?: boolean;
   scheduledAt: string | null;
   cutoff: string;
@@ -111,6 +112,11 @@ function ProductSettings({
         <label>
           截稿时间
           <input type="time" value={c.cutoff} onChange={(e) => set({ ...c, cutoff: e.target.value })} />
+        </label>
+        <label>
+          <input type="checkbox" checked={c.financeFeeds === true}
+            onChange={e => set({ ...c, financeFeeds:e.target.checked })} />
+          订阅公开金融资讯并扩展行业检索（定时产品每 30 分钟采集）
         </label>
         {row.product === 'learning' && (
           <label>
