@@ -51,6 +51,7 @@ export function goalReport(
     rows: ReturnType<
       typeof import('../../src/modules/meeting-notes/scope/projectCards.js').applyProjectCards
     >,
+    definitions: import('./meeting-definitions.js').Results = [],
   ) => {
     const additions = rows.flatMap((row) => {
       const scope = row.supported;
@@ -69,6 +70,21 @@ export function goalReport(
         return [];
       return [{ meeting: row.meeting, scope }];
     });
+    for (const r of definitions) {
+      const scope = r.accepted;
+      if (
+        !scope ||
+        !sample.includes(r.meeting) ||
+        !ids.includes(r.meeting) ||
+        r.evidence.length !== 2 ||
+        deny.has(r.meeting + ':' + scope) ||
+        additions.some((t) => t.meeting === r.meeting) ||
+        !catalog.some((s) => s.id === scope && s.kind === 'project' && s.status === 'active') ||
+        reviewed([r.meeting]).meetingsWithProject
+      )
+        continue;
+      additions.push({ meeting: r.meeting, scope });
+    }
     return combined(sample, [...extra, ...additions]);
   };
   const open = new Set(verdicts ? ids.filter((id) => !reviewed([id]).covered) : []);

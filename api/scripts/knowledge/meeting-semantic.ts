@@ -267,6 +267,9 @@ async function main() {
     const modes = args.filter(a => a === '--judge' || a === '--methods' || a === '--three-pass' || a === '--project-neighbors' || /^--(speech|role|delivery|brief)-model=/.test(a));
     const attribution=args.find(a=>a.startsWith('--attribution-model='))?.slice('--attribution-model='.length);
     if(args.some(a=>a.startsWith('--attribution-model='))&&(!attribution||!modes.some(m=>m.startsWith('--speech-model=')))) throw Error('attribution requires speech baseline and offline model');
+    if(args.includes('--project-definitions')&&!args.includes('--project-cards'))throw Error('definitions require project cards');
+    const excludes=args.filter(a=>a.startsWith('--exclude-workspace=')).map(a=>a.slice('--exclude-workspace='.length));
+    if(excludes.length&&((!args.includes('--project-definitions')&&!args.includes('--project-neighbors'))||excludes.some(id=>!id)))throw Error('additional exclusions require project definitions or neighbors');
     if(args.includes('--project-cards') && (!modes.some(m=>m.startsWith('--speech-model='))||attribution))throw Error('project cards require speech baseline');
     const brief = modes.find(a => a.startsWith('--brief-model='));
     const speech = modes.find(a => a.startsWith('--speech-model='));
@@ -276,7 +279,7 @@ async function main() {
     if (args.includes('--project-neighbors') || args.includes('--three-pass') || args.includes('--methods') || brief || speech || delivery || ['--business','--judge','--profiles','--subject-facts','--continuity','--discovery'].some(flag => args.includes(flag))) {
       const { auditBusiness } = await import('./meeting-business.js');
       const result = await auditBusiness(
-        db, ws, excludedWs, args.includes('--validate'), root, args.includes('--judge'), args.includes('--profiles'),
+        db, ws, [...(excludedWs?[excludedWs]:[]),...excludes], args.includes('--validate'), root, args.includes('--judge'), args.includes('--profiles'),
         args.includes('--subject-facts'), args.includes('--continuity'), args.includes('--discovery'),
         args.find(a => a.startsWith('--role-model='))?.slice('--role-model='.length),
         delivery?.slice('--delivery-model='.length),
@@ -285,6 +288,7 @@ async function main() {
         args.includes('--project-neighbors') ? 'neighbors' : args.includes('--three-pass') ? 'three' : args.includes('--methods') ? 'rank' : false,
         attribution,
         args.includes('--project-cards'),
+        args.includes('--project-definitions'),
       );
       console.log(JSON.stringify(result));
       return;

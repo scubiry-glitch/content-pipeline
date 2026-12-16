@@ -23,7 +23,7 @@ const hash = (s: string) => createHash('sha256').update(s.replace(/\s+/g, '')).d
 export async function auditBusiness(
   db: Client,
   ws: string,
-  excludeWs?: string,
+  excludeWs?: string | string[],
   validation = false,
   modelRoot?: string,
   localJudge = false,
@@ -38,23 +38,28 @@ export async function auditBusiness(
   methodsOnly: false | 'rank' | 'three' | 'neighbors' = false,
   attributionRoot?: string,
   projectCards = false,
+  definitions = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
   if (projectCards && (!speechRoot || !modelRoot || attributionRoot))
     throw Error('project cards require offline speech baseline');
+  if (definitions && !projectCards) throw Error('definitions require project cards');
   const exclude = new Set<string>();
-  if (excludeWs) {
+  const excludes = Array.isArray(excludeWs) ? excludeWs : excludeWs ? [excludeWs] : [];
+  for (const other of excludes) {
     if (
       !(
         await db.query(
           'select 1 from workspaces a join workspaces b on a.owner_id=b.owner_id where a.id=$1 and b.id=$2',
-          [ws, excludeWs],
+          [ws, other],
         )
       ).rowCount
     )
       throw Error('owner');
-    for (const m of (await readGrowthInputs(db, excludeWs, null)).meetings) exclude.add(hash(m.text));
+  }
+  for (const other of excludes) {
+    for (const m of (await readGrowthInputs(db, other, null)).meetings) exclude.add(hash(m.text));
   }
   const { meetings: all } = await readGrowthInputs(db, ws, null);
   const meetings = all.filter((m) => !exclude.has(hash(m.text)));
@@ -183,6 +188,13 @@ export async function auditBusiness(
       const { buildProjectCards, findProjectNeighbors } = await import(
         '../../src/modules/meeting-notes/scope/projectCards.js'
       );
+      const { rosterForBusiness } = await import(
+        '../../src/modules/meeting-notes/scope/rosterForBusiness.js'
+      );
+      const { indexDefinitions } = await import(
+        '../../src/modules/meeting-notes/scope/projectDefinitions.js'
+      );
+      const { projectSupport, definitionInventory } = await import('./meeting-definitions.js');
       const { projectNeighborhood, projectInventory } = await import('./meeting-project-cards.js');
       const cards = await buildProjectCards(
         ws,
@@ -190,6 +202,14 @@ export async function auditBusiness(
         scopes,
         deny,
         protectedNames,
+        (x) => encodeLocal(modelRoot, x),
+      );
+      const roster = await rosterForBusiness(db, ws, docs);
+      const index = await indexDefinitions(
+        ws,
+        cards,
+        roster.docs.map((d) => ({ ...d, workspace: ws })),
+        scopes,
         (x) => encodeLocal(modelRoot, x),
       );
       const active = new Set(
@@ -205,12 +225,18 @@ export async function auditBusiness(
       const measure = (first: boolean) => {
         const frozen = findProjectNeighbors(cards, first);
         return {
+          support: projectSupport(cards, refs, deny, ids, first),
           all: projectNeighborhood(frozen, refs, deny, ids, parents),
           holdout: projectNeighborhood(frozen, refs, deny, holdout, parents),
         };
       };
       return {
-        methods: { inventory: projectInventory(cards, scopes), first: measure(true), back: measure(false) },
+        methods: {
+          inventory: projectInventory(cards, scopes),
+          definitions: definitionInventory(index, scopes),
+          first: measure(true),
+          back: measure(false),
+        },
       };
     }
     if (methodsOnly === 'three') {
@@ -435,7 +461,22 @@ export async function auditBusiness(
               growth.work.protectedNames,
               (x) => encodeLocal(modelRoot, x),
             );
+            const learned = definitions
+              ? await (async () => {
+                  const { indexDefinitions, defineProjects } = await import(
+                    '../../src/modules/meeting-notes/scope/projectDefinitions.js'
+                  );
+                  const evidence = await indexDefinitions(ws, index, visibleDocs, scopes, (x) =>
+                    encodeLocal(modelRoot, x),
+                  );
+                  return {
+                    first: defineProjects(evidence, true, history, testIds),
+                    back: defineProjects(evidence, false),
+                  };
+                })()
+              : undefined;
             return {
+              learned,
               first: applyProjectCards(index, true, history, testIds),
               back: applyProjectCards(index, false),
             };

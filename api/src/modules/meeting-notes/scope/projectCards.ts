@@ -108,6 +108,7 @@ export async function buildProjectCards(
   if (vectors.length !== texts.length) throw Error('invalid project card vectors');
   const vector = (i: number) => center(vectors[i] ?? []);
   return {
+    workspace: ws,
     projects: definitions.map((t) => ({ id: t.id, definition: vector(t.slot) })),
     rows: rows.map((r) => ({ ...r, views: r.slots.map(vector) })),
   };
@@ -116,7 +117,7 @@ type Cards = Awaited<ReturnType<typeof buildProjectCards>>;
 type Row = Cards['rows'][number];
 type Example = { row: Row; scope: string };
 
-export function applyProjectCards(
+export function projectExamples(
   cards: Cards,
   first: boolean,
   history: Feedback[] = [],
@@ -140,7 +141,7 @@ export function applyProjectCards(
       continue;
     feedback.set(r.id, [...(feedback.get(r.id) ?? []), h]);
   }
-  return rows.map((q) => {
+  return (q: Row) => {
     const families = new Map<string, Example[]>();
     for (const row of rows) {
       if (row.family === q.family || (first && row.when >= q.when)) continue;
@@ -158,6 +159,20 @@ export function applyProjectCards(
     const sources = [...families.values()].flatMap((g) =>
       g.every((x) => x.scope === g[0].scope) ? [g[0]] : [],
     );
+    return sources;
+  };
+}
+
+export function applyProjectCards(
+  cards: Cards,
+  first: boolean,
+  history: Feedback[] = [],
+  held: ReadonlySet<string> = new Set(),
+) {
+  const { projects, rows } = cards;
+  const lookup = projectExamples(cards, first, history, held);
+  return rows.map((q) => {
+    const sources = lookup(q);
     const comparisons = sources.map((s) => ({
       ...s,
       scores: q.views.map((v, i) => cosine(v, s.row.views[i])),
