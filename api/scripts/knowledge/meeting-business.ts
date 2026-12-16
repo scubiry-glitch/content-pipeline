@@ -42,6 +42,7 @@ export async function auditBusiness(
     | 'neighbors'
     | 'arrival'
     | 'contrast'
+    | 'affinity'
     | 'reach'
     | 'dialogue'
     | 'formation'
@@ -182,7 +183,12 @@ export async function auditBusiness(
   const training = new Set(input.filter((m) => !held.has(family(m))).map((m) => m.id));
   const history = refs.filter((t) => training.has(t.meetingId) && !deny.has(t.meetingId + ':' + t.scopeId));
   const coverage = { first: new Set<string>(), back: new Set<string>() };
-  if (methodsOnly === 'arrival' || methodsOnly === 'dialogue' || methodsOnly === 'reach') {
+  if (
+    methodsOnly === 'arrival' ||
+    methodsOnly === 'dialogue' ||
+    methodsOnly === 'reach' ||
+    methodsOnly === 'affinity'
+  ) {
     const { arrivalCatalog } = await import('./meeting-arrival.js');
     const registry = await db.query(
       `SELECT id, name, state, ARRAY[]::text[] AS aliases,
@@ -253,6 +259,45 @@ export async function auditBusiness(
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
   };
+  if (methodsOnly === 'affinity') {
+    if (!modelRoot) throw Error('affinity requires offline encoder');
+    const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    const { projectAffinity } = await import('../../src/modules/meeting-notes/scope/projectAffinity.js');
+    const { readBoundaryReviews } = await import('./meeting-boundaries.js');
+    const { protectedNames } = await dialogueSubjects();
+    const hierarchy = await db.query(
+      'SELECT id,parent_scope_id AS parent FROM mn_scopes WHERE workspace_id=$1 AND kind=$2 AND status=$3',
+      [ws, 'project', 'active'],
+    );
+    const catalog = scopes.map((s) => ({
+      ...s,
+      workspace: ws,
+      parent: hierarchy.rows.find((r) => r.id === s.id)?.parent,
+    }));
+    const visible = docs.map((d) => ({ ...d, workspace: ws }));
+    const frozen = await projectAffinity(
+      ws,
+      visible,
+      catalog,
+      await readActionAnchors(db, ws, ids),
+      deny,
+      (xs) => encodeLocal(modelRoot, xs),
+      protectedNames,
+    );
+    const { affinityReport } = await import('./meeting-affinity.js');
+    return affinityReport(
+      ws,
+      visible,
+      catalog,
+      protectedNames,
+      deny,
+      coverage,
+      frozen,
+      refs,
+      await readBoundaryReviews(db, ws, ids),
+      holdout,
+    );
+  }
   if (methodsOnly === 'reach') {
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { reachReport } = await import('./meeting-dialogue.js');
