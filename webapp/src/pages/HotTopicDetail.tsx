@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { hotTopicsApi, type HotTopic } from '../api/client';
+import { WorkspaceAccessNotice, extractHttpStatus } from '../shared';
 import './HotTopicDetail.css';
 
 export function HotTopicDetail() {
@@ -9,6 +10,8 @@ export function HotTopicDetail() {
   const [topic, setTopic] = useState<HotTopic | null>(null);
   const [trendData, setTrendData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadStatus, setLoadStatus] = useState<number | null>(null);
   const [isFollowing, setIsFollowing] = useState(false);
 
   useEffect(() => {
@@ -19,6 +22,8 @@ export function HotTopicDetail() {
 
   const loadTopicDetail = async () => {
     setLoading(true);
+    setLoadError(null);
+    setLoadStatus(null);
     try {
       const [topicRes, trendRes] = await Promise.all([
         hotTopicsApi.getById(id!),
@@ -28,6 +33,9 @@ export function HotTopicDetail() {
       setTrendData('items' in trendRes ? (trendRes.items as any[]) || [] : []);
     } catch (error) {
       console.error('Failed to load topic detail:', error);
+      setTopic(null);
+      setLoadError(error instanceof Error ? error.message : '加载热点失败');
+      setLoadStatus(extractHttpStatus(error));
     } finally {
       setLoading(false);
     }
@@ -89,7 +97,21 @@ export function HotTopicDetail() {
   }
 
   if (!topic) {
-    return <div className="hot-topic-detail empty">热点不存在</div>;
+    return (
+      <div className="hot-topic-detail">
+        <WorkspaceAccessNotice
+          kind="hot_topic"
+          resourceId={id}
+          resourceLabel="热点"
+          httpStatus={loadStatus}
+          fallbackError={loadError}
+          backTo="/hot-topics"
+          backLabel="热点列表"
+          onRetry={() => { void loadTopicDetail(); }}
+          onSwitched={() => { void loadTopicDetail(); }}
+        />
+      </div>
+    );
   }
 
   return (

@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
-import { useWorkspaceContext } from '../../shared';
+import { useWorkspaceContext, WorkspaceAccessNotice } from '../../shared';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { isSourceKind, sourceKindLabel } from './sourceKinds';
 import type { StoryContext } from './storiesApi';
@@ -145,7 +145,21 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                 )}
               </div>
               {selectedKey && !card && (
-                <p className="kb-story-message" role="status">当前范围内找不到所选故事线，请重新选择。</p>
+                <>
+                  <p className="kb-story-message" role="status">当前范围内找不到所选故事线，请重新选择。</p>
+                  <div style={{ padding: '0 12px' }}>
+                    <WorkspaceAccessNotice
+                      kind="storyline"
+                      resourceId={selectedKey}
+                      resourceLabel="故事线"
+                      httpStatus={404}
+                      backTo="/kb/storylines"
+                      backLabel="故事线列表"
+                      compact
+                      onlySwitchPrompt
+                    />
+                  </div>
+                </>
               )}
               {cards.length ? (
                 <StorylineIndexTree cards={cards} selectedKey={selectedKey ?? ''} onSelect={selectLine} />

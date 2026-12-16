@@ -5,6 +5,7 @@ import { AssetAIAnalysis } from '../components/AssetAIAnalysis';
 import { MeetingKindBadge } from '../components/MeetingKindBadge';
 import { useAuth } from '../contexts/AuthContext';
 import { AssetText } from './AssetText';
+import { WorkspaceAccessNotice, extractHttpStatus } from '../shared';
 import './AssetDetail.css';
 
 export function AssetDetail() {
@@ -18,6 +19,7 @@ function AssetView({ id }: { id: string }) {
   const [asset, setAsset] = useState<Asset | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<'content' | 'meta' | 'citations' | 'ai-analysis' | 'deep-analysis'>('content');
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteResult, setQuoteResult] = useState<any>(null);
@@ -51,11 +53,14 @@ function AssetView({ id }: { id: string }) {
   const loadAsset = async () => {
     setLoading(true);
     setError(null);
+    setErrorStatus(null);
     try {
       const res = await assetsApi.getById(id!);
       setAsset(res);
     } catch (err) {
+      setAsset(null);
       setError(err instanceof Error ? err.message : '加载失败');
+      setErrorStatus(extractHttpStatus(err));
     } finally {
       setLoading(false);
     }
@@ -393,19 +398,22 @@ function AssetView({ id }: { id: string }) {
     return <div className="asset-detail loading">加载中...</div>;
   }
 
-  if (error) {
+  if (error || !asset || asset.id !== id) {
     return (
-      <div className="asset-detail error">
-        <div className="error-message">⚠️ {error}</div>
-        <button className="btn btn-primary" onClick={loadAsset}>
-          重试
-        </button>
+      <div className="asset-detail">
+        <WorkspaceAccessNotice
+          kind="asset"
+          resourceId={id}
+          resourceLabel="素材"
+          httpStatus={errorStatus}
+          fallbackError={error}
+          backTo="/assets"
+          backLabel="素材库"
+          onRetry={() => { void loadAsset(); }}
+          onSwitched={() => { void loadAsset(); }}
+        />
       </div>
     );
-  }
-
-  if (!asset || asset.id !== id) {
-    return <div className="asset-detail empty">素材不存在</div>;
   }
 
   return (

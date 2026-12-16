@@ -9,6 +9,7 @@ import { useViewCache } from '../../../shared/viewCache';
 import { PersonDossierHeader, type RangeMode } from './PersonDossierHeader';
 import './person-dossier.css';
 import { meetingTopicsLink } from '../../../shared/appLinks';
+import { WorkspaceAccessNotice, extractHttpStatus } from '../../../shared';
 import { meetingV1Api, type PersonDossierResponse } from '../v1Api';
 import { meetingNotesApi } from '../../../api/meetingNotes';
 import { useOptionalAuth } from '../../../contexts/AuthContext';
@@ -51,6 +52,8 @@ function PersonDossierContent({ id }: { id: string }) {
   const [data, setData] = useState<PersonDossierResponse | null>(() => initialHit ?? null);
   const [loading, setLoading] = useState(() => !initialHit);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   // 专家档案：mn_people.metadata.expert_export（上次导入专家库的记录），只决定按钮文案和默认写回哪条
   const auth = useOptionalAuth();
@@ -82,6 +85,7 @@ function PersonDossierContent({ id }: { id: string }) {
       setLoading(true);
     }
     setError(null);
+    setErrorStatus(null);
     meetingV1Api.getPersonDossier(id, {
       days: range === '30d' ? 30 : null,
       scopeId: range === 'scope' ? initialScopeId : null,
@@ -94,16 +98,17 @@ function PersonDossierContent({ id }: { id: string }) {
         setLoadedWorkspace({ id: auth.currentWorkspace.id, name: auth.currentWorkspace.name });
       }
       setLoading(false);
-    }).catch(error => {
+    }).catch(err => {
       if (!current) return;
       if (!hit) {
-        setError(error?.message || '人物档案加载失败');
+        setError(err?.message || '人物档案加载失败');
+        setErrorStatus(extractHttpStatus(err));
         setData(null);
       }
       setLoading(false);
     });
     return () => { current = false; };
-  }, [id, range, initialScopeId, initialMeetingId, viewCache, cacheKey]);
+  }, [id, range, initialScopeId, initialMeetingId, viewCache, cacheKey, reloadTick]);
 
   if (loading && !data) {
     return (
@@ -114,7 +119,20 @@ function PersonDossierContent({ id }: { id: string }) {
   }
 
   if (error || !data) {
-    return <div className="mn-person-state" role="alert">{error ?? '未找到该人物档案'}</div>;
+    return (
+      <div className="mn-person-page">
+        <WorkspaceAccessNotice
+          kind="person"
+          resourceId={id}
+          resourceLabel="人物档案"
+          httpStatus={errorStatus}
+          fallbackError={error}
+          backTo="/meeting/people-roster"
+          backLabel="人物花名册"
+          onRetry={() => setReloadTick((n) => n + 1)}
+        />
+      </div>
+    );
   }
 
   const { reliability, topics, stanceEvolution, roleDistribution, commitments, decisions, judgments, questions, silences, meetings } = data;

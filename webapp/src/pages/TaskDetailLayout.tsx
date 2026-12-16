@@ -18,6 +18,7 @@ import {
   type WorkflowRule
 } from '../api/client';
 import type { Task, Asset } from '../types';
+import { WorkspaceAccessNotice, extractHttpStatus } from '../shared';
 import './TaskDetailLayout.css';
 import './TaskDetail.css';
 
@@ -40,6 +41,8 @@ export function TaskDetailLayout() {
   // 基础状态
   const [task, setTask] = useState<Task | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadStatus, setLoadStatus] = useState<number | null>(null);
 
   // 评审相关状态
   const [reviews, setReviews] = useState<BlueTeamReview[]>([]);
@@ -272,6 +275,8 @@ export function TaskDetailLayout() {
     
     try {
       setLoading(true);
+      setLoadError(null);
+      setLoadStatus(null);
       const data = await tasksApi.getById(id);
       
       // 加载 draft versions
@@ -317,6 +322,9 @@ export function TaskDetailLayout() {
       generateAlerts(data, loadedReviews);
     } catch (error) {
       console.error('加载任务失败:', error);
+      setTask(null);
+      setLoadError(error instanceof Error ? error.message : '加载任务失败');
+      setLoadStatus(extractHttpStatus(error));
     } finally {
       setLoading(false);
     }
@@ -627,12 +635,17 @@ export function TaskDetailLayout() {
   if (!task) {
     return (
       <div className="task-detail-layout">
-        <div className="empty-state">
-          <div className="empty-title">任务不存在</div>
-          <button className="btn btn-primary" onClick={() => navigate('/tasks')}>
-            返回任务列表
-          </button>
-        </div>
+        <WorkspaceAccessNotice
+          kind="task"
+          resourceId={id}
+          resourceLabel="任务"
+          httpStatus={loadStatus}
+          fallbackError={loadError}
+          backTo="/tasks"
+          backLabel="任务列表"
+          onRetry={() => { void loadTask(); }}
+          onSwitched={() => { void loadTask(); }}
+        />
       </div>
     );
   }

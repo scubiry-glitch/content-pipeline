@@ -1,0 +1,174 @@
+.ws-access-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(24px, 5vw, 56px) 16px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ws-access-wrap--compact {
+  padding: 12px 0;
+  justify-content: flex-start;
+}
+
+.ws-access-card {
+  width: 100%;
+  max-width: 520px;
+  border-radius: 12px;
+  border: 1px solid var(--line, var(--kb-line, #e2e8f0));
+  background: var(--paper-2, var(--kb-surface, #ffffff));
+  color: var(--ink, var(--kb-ink, #0f172a));
+  padding: 24px;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05);
+  font-family: var(--sans, system-ui, -apple-system, sans-serif);
+}
+
+.ws-access-wrap--compact .ws-access-card {
+  max-width: 640px;
+  padding: 16px 18px;
+  box-shadow: none;
+}
+
+.ws-access-card--dark {
+  border-color: rgba(245, 217, 217, 0.2);
+  background: rgba(28, 22, 24, 0.88);
+  color: #f5e9e9;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.ws-access-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ws-access-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(180, 83, 9, 0.1);
+  color: var(--accent, var(--kb-accent, #b45309));
+}
+
+.ws-access-icon--switch {
+  background: rgba(15, 118, 110, 0.12);
+  color: var(--teal, var(--kb-accent, #0f766e));
+}
+
+.ws-access-icon--error {
+  background: rgba(185, 28, 28, 0.1);
+  color: var(--kb-rose, #b91c1c);
+}
+
+.ws-access-card--dark .ws-access-icon {
+  background: rgba(214, 69, 69, 0.18);
+  color: #f8b4b4;
+}
+
+.ws-access-card--dark .ws-access-icon--switch {
+  background: rgba(45, 212, 191, 0.16);
+  color: #5eead4;
+}
+
+.ws-access-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ws-access-desc {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-2, var(--kb-ink-2, #475569));
+}
+
+.ws-access-card--dark .ws-access-desc {
+  color: rgba(245, 217, 217, 0.78);
+}
+
+.ws-access-error {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--kb-rose, #b91c1c);
+}
+
+.ws-access-card--dark .ws-access-error {
+  color: #fca5a5;
+}
+
+.ws-access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.ws-access-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.ws-access-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ws-access-btn--primary {
+  background: var(--teal, var(--kb-accent, #0f766e));
+  color: #ffffff;
+}
+
+.ws-access-btn--primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.ws-access-card--dark .ws-access-btn--primary {
+  background: #d64545;
+  color: #ffffff;
+}
+
+.ws-access-btn--secondary {
+  background: transparent;
+  border-color: var(--line, var(--kb-line, #cbd5e1));
+  color: var(--ink-2, var(--kb-ink-2, #334155));
+}
+
+.ws-access-btn--secondary:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.ws-access-card--dark .ws-access-btn--secondary {
+  border-color: rgba(245, 217, 217, 0.25);
+  color: #f5d9d9;
+}
+
+.ws-access-checking {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ink-3, var(--kb-ink-3, #64748b));
+}
+
+.ws-access-card--dark .ws-access-checking {
+  color: rgba(245, 217, 217, 0.72);
+}

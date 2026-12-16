@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { authClient } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { WorkspacePushSettings } from './WorkspacePushSettings';
+import { WorkspaceAccessNotice, extractHttpStatus } from '../../shared';
 
 type Role = 'owner' | 'admin' | 'member';
 
@@ -37,6 +38,7 @@ export function WorkspaceDetail() {
   const [ws, setWs] = useState<WorkspaceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
 
   // 邀请表单
   const [inviteEmail, setInviteEmail] = useState('');
@@ -50,11 +52,15 @@ export function WorkspaceDetail() {
   const load = async () => {
     if (!id) return;
     setLoading(true);
+    setError(null);
+    setErrorStatus(null);
     try {
       const res = (await authClient.get(`/workspaces/${id}`)) as WorkspaceDetail;
       setWs(res);
       setNewName(res.name);
     } catch (e: any) {
+      setWs(null);
+      setErrorStatus(extractHttpStatus(e));
       setError(e?.response?.data?.message || '加载失败');
     } finally {
       setLoading(false);
@@ -64,7 +70,25 @@ export function WorkspaceDetail() {
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
 
   if (loading) return <div style={{ padding: 32, color: '#94a3b8' }}>Loading…</div>;
-  if (!ws) return <div style={{ padding: 32, color: '#dc2626' }}>{error || '未找到'}</div>;
+  if (!ws) {
+    const isForbiddenOrMissing = errorStatus === 403 || errorStatus === 404;
+    return (
+      <WorkspaceAccessNotice
+        directDenied={isForbiddenOrMissing}
+        resourceLabel="工作区"
+        httpStatus={errorStatus}
+        fallbackError={error}
+        directMessage={
+          errorStatus === 403
+            ? '你不是该工作区的成员，无法查看其详情或管理设置。如需加入，请联系该工作区管理员。'
+            : '没有此工作区的访问权限，或该工作区不存在。'
+        }
+        backTo="/settings/workspaces"
+        backLabel="工作区列表"
+        onRetry={() => { void load(); }}
+      />
+    );
+  }
 
   const myRole = ws.role;
   const canEdit = myRole === 'owner' || myRole === 'admin';

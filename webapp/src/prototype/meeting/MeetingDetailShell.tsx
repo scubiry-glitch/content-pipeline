@@ -12,6 +12,7 @@ import { useForceMock } from './_mockToggle';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { PageLoading } from '../../shared/WorkspaceScreen';
+import { WorkspaceAccessNotice, extractHttpStatus } from '../../shared';
 import { useViewCache } from '../../shared/viewCache';
 import { preloadMeetingDetailTab } from '../../apps/meeting/preload';
 import { AxisVersionPanel } from './AxisVersionPanel';
@@ -94,6 +95,8 @@ export function MeetingDetailShell() {
   const [apiState, setApiState] = useState<'loading' | 'ok' | 'error' | 'skipped'>(() =>
     !canUseLive ? 'skipped' : initialValidDetail ? 'ok' : 'loading',
   );
+  const [apiErrorStatus, setApiErrorStatus] = useState<number | null>(null);
+  const [apiErrorMessage, setApiErrorMessage] = useState<string | null>(null);
   /** 缓存完整 detail 响应供 Variants 通过 Outlet context 复用 — 避免子组件重复 fetch */
   const [apiDetail, setApiDetail] = useState<any | null>(() => initialValidDetail);
   /** R3-A · 改动一：单场体征 health 数据（4 徽章 + Outlet 透传） */
@@ -120,6 +123,8 @@ export function MeetingDetailShell() {
   useEffect(() => {
     if (!canUseLive) {
       setApiState('skipped');
+      setApiErrorStatus(null);
+      setApiErrorMessage(null);
       setApiDetail(null);
       setRunSource(null);
       setHealth(null);
@@ -135,9 +140,13 @@ export function MeetingDetailShell() {
       setRunSource(hit.analysis?.runSource ?? null);
       setApiDetail(hit);
       setHealth(healthHit ?? null);
+      setApiErrorStatus(null);
+      setApiErrorMessage(null);
       setApiState('ok');
     } else {
       setApiState('loading');
+      setApiErrorStatus(null);
+      setApiErrorMessage(null);
       setApiTitle(null);
       setApiDetail(null);
       setRunSource(null);
@@ -171,16 +180,18 @@ export function MeetingDetailShell() {
         setApiDetail(r ?? null);
         setApiState('ok');
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (cancelled || hit) return;
         setRunSource(null);
         setApiDetail(null);
+        setApiErrorStatus(extractHttpStatus(err));
+        setApiErrorMessage(err instanceof Error ? err.message : null);
         setApiState('error');
       });
     return () => { cancelled = true; };
   }, [id, canUseLive, retry, viewCache, detailCacheKey, healthCacheKey]);
 
-  const effectiveTitle = apiTitle ?? (apiState === 'ok' ? '未命名会议' : '加载中…');
+  const effectiveTitle = apiTitle ?? (apiState === 'ok' ? '未命名会议' : apiState === 'loading' ? '加载中…' : '无法访问会议');
   const detailDate = apiDetail?.analysis?.meetingId === id ? apiDetail.analysis.date : undefined;
   const liveDate = detailDate === null ? '会议日期待确认' : String(detailDate ?? '—').slice(0, 10);
 
@@ -257,12 +268,18 @@ export function MeetingDetailShell() {
     </nav>
   );
 
-  if (!UUID_RE.test(id) || apiState === 'error') return (
-    <main className="meeting-proto" style={{ padding: 'clamp(20px,5vw,70px)' }}>
-      <h1 role="alert">{UUID_RE.test(id) ? '暂时无法读取这场会议' : '会议链接无效'}</h1>
-      <p>请检查链接或当前工作区。</p>
-      <button onClick={() => navigate(back?.to ?? '/meeting/library')}>返回{back?.label ?? '会议库'}</button>
-      {UUID_RE.test(id) && <button style={{ marginLeft: 12 }} onClick={() => setRetry(n => n + 1)}>重新加载</button>}
+  if (!forceMock && (!UUID_RE.test(id) || apiState === 'error')) return (
+    <main className="meeting-proto" style={{ minHeight: '100vh', background: 'var(--paper)' }}>
+      <WorkspaceAccessNotice
+        kind="meeting"
+        resourceId={id}
+        resourceLabel="会议"
+        httpStatus={!UUID_RE.test(id) ? 404 : apiErrorStatus}
+        fallbackError={apiErrorMessage}
+        backTo={back?.to ?? '/meeting/library'}
+        backLabel={back?.label ?? '会议库'}
+        onRetry={UUID_RE.test(id) ? () => setRetry((n) => n + 1) : undefined}
+      />
     </main>
   );
 

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { meetingNotesApi, type ProfileSourcesCatalog } from '../api/meetingNotes';
 import { PersonLLMProfileModal } from '../prototype/meeting/PersonLLMProfileModal';
+import { WorkspaceAccessNotice } from '../shared';
 import './ExpertAdmin.css';
 
 const API = '/api/v1/expert-library';
@@ -108,6 +109,7 @@ export function ExpertAdmin() {
   const [knowledge, setKnowledge]         = useState<KnowledgeSource[]>([]);
   const [activeSection, setActiveSection] = useState('persona');
   const [loading, setLoading]             = useState(true);
+  const [loadStatus, setLoadStatus]       = useState<number | null>(null);
 
   // Calibrate test
   const [testInput, setTestInput]     = useState('');
@@ -184,6 +186,7 @@ export function ExpertAdmin() {
     if (!expertId) return;
     setLoading(true);
     setLoadError(null);
+    setLoadStatus(null);
 
     const isProfile = (d: unknown): d is ExpertProfile =>
       !!d &&
@@ -196,11 +199,12 @@ export function ExpertAdmin() {
     try {
       const headers = getAuthHeaders();
       const res = await fetch(`${API}/experts/${expertId}`, { credentials: 'include', headers });
-      const exp = await res.json();
+      const exp = await res.json().catch(() => null);
       if (!res.ok || !isProfile(exp)) {
         setExpert(null);
         setSignatures([]);
         setAntiPatterns([]);
+        setLoadStatus(res.status);
         setLoadError(typeof exp?.error === 'string' ? exp.error : !res.ok ? `HTTP ${res.status}` : 'Invalid profile payload');
       } else {
         setExpert(exp);
@@ -516,13 +520,17 @@ export function ExpertAdmin() {
   );
 
   if (!expert) return (
-    <div className="ea-error">
-      <span className="material-symbols-outlined">error_outline</span>
-      <p>Expert not found: {expertId}</p>
-      {loadError && <p className="ea-error-detail">{loadError}</p>}
-      <p className="ea-error-hint">请确认 API 已启动且 `GET /api/v1/expert-library/experts/{expertId}` 可访问（内置专家注册于进程内存，需与当前部署同源）。</p>
-      <button onClick={() => navigate('/expert-library')}>← 返回专家库</button>
-    </div>
+    <WorkspaceAccessNotice
+      kind="expert"
+      resourceId={expertId}
+      resourceLabel="专家档案"
+      httpStatus={loadStatus}
+      fallbackError={loadError}
+      backTo="/expert-library"
+      backLabel="专家库"
+      onRetry={() => { void reloadExpert(); }}
+      onSwitched={() => { void reloadExpert(); }}
+    />
   );
 
   const maxWeight = expert.emm?.factor_hierarchy && Object.keys(expert.emm.factor_hierarchy).length > 0

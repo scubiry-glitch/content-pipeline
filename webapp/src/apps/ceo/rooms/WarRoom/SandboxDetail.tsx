@@ -24,6 +24,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams, Link } from 'react-router-dom';
 import { RunProgressPanel } from '../../shared/RunProgressPanel';
+import { WorkspaceAccessNotice } from '../../../../shared';
 
 interface SandboxOption {
   id: string;
@@ -66,14 +67,19 @@ export function SandboxDetail() {
   const [row, setRow] = useState<SandboxRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(location.state?.startError ?? null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
 
   const fetchRow = useCallback(async () => {
     if (!id) return;
+    setLoading(true);
+    setError(null);
+    setErrorStatus(null);
     try {
-      const res = await fetch(`/api/v1/ceo/war-room/sandbox/${id}`);
+      const res = await fetch(`/api/v1/ceo/war-room/sandbox/${id}`, { credentials: 'include' });
       if (!res.ok) {
+        setErrorStatus(res.status);
         setError(res.status === 404 ? '推演不存在' : `${res.status} ${res.statusText}`);
         return;
       }
@@ -124,16 +130,19 @@ export function SandboxDetail() {
   }
   if (!row) {
     return (
-      <Shell title="出错">
-        <div style={{ padding: 40, color: '#FFB89A', fontFamily: 'var(--serif)' }}>
-          ⚠ {error ?? '未知错误'}
-        </div>
-        <button
-          onClick={() => nav('/ceo/internal/ceo/war-room')}
-          style={btnStyle(TONE)}
-        >
-          ← 返回 War Room
-        </button>
+      <Shell title="无法访问推演">
+        <WorkspaceAccessNotice
+          kind="sandbox"
+          resourceId={id}
+          resourceLabel="推演"
+          httpStatus={errorStatus}
+          fallbackError={error}
+          tone="dark"
+          backTo="/ceo/internal/ceo/war-room"
+          backLabel="War Room"
+          onRetry={() => { void fetchRow(); }}
+          onSwitched={() => { void fetchRow(); }}
+        />
       </Shell>
     );
   }

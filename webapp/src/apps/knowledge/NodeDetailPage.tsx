@@ -2,7 +2,7 @@ import { knowledgeReturn } from '../../shared/knowledgeReturn';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
-import { useWorkspaceContext } from '../../shared';
+import { useWorkspaceContext, WorkspaceAccessNotice, extractHttpStatus } from '../../shared';
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import { MomentDeck } from '../../shared/moments/MomentDeck';
@@ -40,6 +40,7 @@ function NodeDetailContent() {
   const [meta, setMeta] = useState<ViewMeta | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
 
   const loadNode = useCallback(() => {
     if (!id) return;
@@ -48,6 +49,7 @@ function NodeDetailContent() {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setErrorStatus(null);
     knowledgeApi
       .getNodeDetail(id, kind, scopeId)
       .then((res) => {
@@ -56,7 +58,10 @@ function NodeDetailContent() {
         setMeta(res.meta);
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e?.message ?? e));
+        if (!cancelled) {
+          setError(String(e?.message ?? e));
+          setErrorStatus(extractHttpStatus(e));
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -102,7 +107,20 @@ function NodeDetailContent() {
         <ViewMetaBar meta={meta} sourceRefs={['/api/v1/knowledge/nodes/:id', '/api/v1/knowledge/nodes/:id/evidence']} compact />
       </div>
 
-      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>{error} <button type="button" onClick={() => setRevision(n => n + 1)}>重试</button></div>}
+      {error && !node && (
+        <WorkspaceAccessNotice
+          kind="knowledge_node"
+          sourceKind={kind}
+          resourceId={id}
+          resourceLabel="知识节点"
+          httpStatus={errorStatus}
+          fallbackError={error}
+          backTo={back?.to ?? (kind === 'document' ? `${basePath}/documents` : `${basePath}/storylines`)}
+          backLabel={back?.label ?? (kind === 'document' ? '文档节点' : '故事线')}
+          onRetry={() => setRevision((n) => n + 1)}
+        />
+      )}
+      {error && node && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>{error} <button type="button" onClick={() => setRevision(n => n + 1)}>重试</button></div>}
       {loading && !node && <ContentSkeleton variant="detail" label="正在读取节点详情…" showBar />}
       <div className={node ? 'mf-fade-in' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {node && (

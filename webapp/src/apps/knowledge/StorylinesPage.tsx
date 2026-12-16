@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Copy } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
-import { useWorkspaceContext } from '../../shared';
+import { useWorkspaceContext, WorkspaceAccessNotice, extractHttpStatus } from '../../shared';
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
@@ -607,6 +607,7 @@ function StorylineDetailContent() {
   const [savingGoal, setSavingGoal] = useState(false);
   const [removingKey, setRemovingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [showInfographic, setShowInfographic] = useState(false);
   const [stagesBusy, setStagesBusy] = useState(false);
@@ -625,6 +626,7 @@ function StorylineDetailContent() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    setErrorStatus(null);
     knowledgeApi
       .getStorylineDetail(id, storyCtx ?? undefined)
       .then((res) => {
@@ -654,7 +656,10 @@ function StorylineDetailContent() {
         }).catch(() => {});
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e?.message ?? e));
+        if (!cancelled) {
+          setError(String(e?.message ?? e));
+          setErrorStatus(extractHttpStatus(e));
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -794,7 +799,19 @@ function StorylineDetailContent() {
           {feedback}
         </div>
       )}
-      {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 12 }}>加载失败：{error}</div>}
+      {error && !detail && (
+        <WorkspaceAccessNotice
+          kind="storyline"
+          resourceId={id}
+          resourceLabel="故事线"
+          httpStatus={errorStatus}
+          fallbackError={error}
+          backTo={back?.to ?? `${basePath}/storylines${scopeId ? '?scopeId=' + encodeURIComponent(scopeId) : ''}`}
+          backLabel={back?.label ?? '故事线列表'}
+          onRetry={load}
+        />
+      )}
+      {error && detail && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 12 }}>加载失败：{error}</div>}
       {loading && !detail && <ContentSkeleton variant="detail" label="正在读取故事线详情…" showBar />}
 
       {detail && (

@@ -1,6 +1,7 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMeetingScope } from './_scopeContext';
 import { ScopePicker } from './ScopePicker';
+import { WorkspaceAccessNotice } from '../../shared';
 
 export function ScopePill() {
   const scope = useMeetingScope();
@@ -23,7 +24,25 @@ export function LibraryScopeShortcut() {
 
 export function ScopeSelection() {
   const scope = useMeetingScope();
+  const [searchParams] = useSearchParams();
+  const requestedScopeId = searchParams.get('scopeId');
   if (scope.loading) return <p role="status" style={{ padding: 24 }}>正在读取会议范围…</p>;
+  if (scope.unavailable && requestedScopeId) {
+    return (
+      <section style={{ margin: '24px auto', padding: '8px clamp(16px, 3vw, 32px)', maxWidth: 800 }}>
+        <h2 style={{ fontSize: 20, fontWeight: 600 }}>范围不可用</h2>
+        <WorkspaceAccessNotice
+          kind="scope"
+          resourceId={requestedScopeId}
+          resourceLabel="分组范围"
+          httpStatus={404}
+          backTo="/meeting/library"
+          backLabel="会议库"
+          compact
+        />
+      </section>
+    );
+  }
   const hasScopes = scope.kinds.some(g => g.instances.length);
   return (
     <section style={{ margin: '24px auto', padding: '8px clamp(16px, 3vw, 32px)', maxWidth: 800 }}>

@@ -96,6 +96,7 @@ import { createServiceLLMCeoAdapter, createClaudeCliCeoLLMAdapterV2 } from './mo
 import { resolveStrategyForMeeting, shouldSkipExpertAnalysis } from './services/expert-application/meetingKindStrategyMap.js';
 import { query } from './db/connection.js';
 import { registerAccountRoutes } from './kernel/account/profile.js';
+import { registerWorkspaceAccessRoutes } from './kernel/workspace/index.js';
 import {
   generateEmbedding,
   hasAvailableLLM,
@@ -275,6 +276,11 @@ async function main() {
   await fastify.register(momentRoutes, { prefix: '/api/v1/moments' });
   // 账号资料（昵称）：登录账号自己的展示名，与 /api/auth/me 返回的 user.name 同一字段
   await fastify.register(registerAccountRoutes, { prefix: '/api/v1/account', db: { query } });
+  // 跨工作区访问诊断：页面无权访问/404 时检查当前用户已加入的其他工作区是否拥有该资源权限
+  await fastify.register(registerWorkspaceAccessRoutes, {
+    prefix: '/api/v1/workspace-access',
+    runInWorkspace: withWorkspaceTx,
+  });
   await fastify.register(ingestRoutes, { prefix: '/api/v1/knowledge/ingest' });
   await fastify.register(createContentLibraryRouter(contentLibraryEngine), { prefix: '/api/v1/content-library' });
 
