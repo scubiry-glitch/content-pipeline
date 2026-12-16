@@ -449,7 +449,9 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
         anchorTurns: [1], confidence: 1 };
       const factWork = snapshotFactWork({ workspace: w, meeting, runId }, buildStage0({ content: quote }), [{
         ...fact, subject: { name: fact.subject, refId: null },
-        work: { role: 'provider', cue: '已交付', deliverable: '灯光图纸' },
+        work: i === 0
+          ? { role: 'provider', cue: '已交付', deliverable: '灯光图纸' }
+          : { provider: '辰光工坊', cue: '已交付', deliverable: '灯光图纸' },
       }]);
       expect(factWork.length).toBe(1);
       await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'工作周会',$3)",
@@ -459,7 +461,7 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       });
       expect(written.inserted).toBe(1);
       await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())",
-        [runId, w, meeting, JSON.stringify({ staged: { stage3: { promptVersion: 'stage3@v8', factWork } } })]);
+        [runId, w, meeting, JSON.stringify({ staged: { stage3: { promptVersion: i === 0 ? 'stage3@v8' : 'stage3@v9', factWork } } })]);
       await reconcileTags(db, w);
       expect(await countRoles()).toBe(i === 0 ? 0 : 2);
     }

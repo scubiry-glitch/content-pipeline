@@ -31,7 +31,7 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at,r.id)=1 AS first,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at DESC,r.id DESC)=1 AS last,
  r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
- CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}'='stage3@v8'
+ CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' IN ('stage3@v8','stage3@v9')
  THEN r.metadata#>'{staged,stage3,factWork}' END AS work
  FROM mn_runs r JOIN assets a ON r.scope_id::text=a.id AND a.workspace_id=$1
  WHERE r.workspace_id=$1 AND r.module='mn' AND r.state='succeeded' AND r.scope_kind='meeting'

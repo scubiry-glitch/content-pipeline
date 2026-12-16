@@ -173,6 +173,11 @@ export function deliveryGrowth(
       eligibleSubject(p.deliverable, norm(p.action), p.action)
     );
   });
+  // A single witnessed project on a second branch still vetoes a meeting-wide inference.
+  for (const p of original) {
+    const names = blocked.get(p.meeting);
+    if (p.project && names && names !== 'all') names.add(norm(p.project));
+  }
   const groups = new Map<string, GrowthTag>();
   function add(meeting: string, role: Role, name: string) {
     const kind = kindOf(role),
