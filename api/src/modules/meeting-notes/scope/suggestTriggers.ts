@@ -31,34 +31,21 @@ export async function refreshWorkspaceSuggestions(
   deps: Pick<SuggestTriggerDeps, 'tx' | 'loadLines'> = {},
 ) {
   const tx = deps.tx ?? withWorkspaceTx;
-  const policy = async (db: SuggestDb) =>
-    (
-      await db.query(
-        `SELECT
-    settings#>'{storylineAutomation,scopes}' AS automatic,
-    settings#>'{storylineAutomation,growth}' AS growth,
-    settings#>'{storylineAutomation,paused}' AS paused,
-    settings#>'{storylineAutomation,pilotScopeId}' AS pilot,
-    COALESCE((settings->'storylineAutomation') ? 'pilotScopeId',false) AS limited,
-    to_regclass('mn_scope_tag_events') IS NOT NULL AS ready
-    FROM workspaces WHERE id=$1 FOR SHARE`,
-        [ws],
-      )
-    )?.rows[0];
   // 分类和建议分开提交，第二个事务重新检查试点集合。
   await tx(ws, async (db) => {
-    const p = await policy(db);
+    const p = await scopePolicy(db, ws);
     if (p?.automatic !== true || p.paused === true || !p.ready) return;
     if (p.limited && typeof p.pilot !== 'string') return;
     await reconcileTags(db, ws, p.limited ? p.pilot : undefined);
   });
   return tx(ws, async (db) => {
-    const p = await policy(db);
+    const p = await scopePolicy(db, ws);
     let meetingIds = opts.meetingIds;
     if (p?.limited) {
       const allowed = await pilotMeetings(db, ws, p.pilot);
       meetingIds = allowed.filter((id) => !opts.meetingIds || opts.meetingIds.includes(id));
-      if (!meetingIds.length || p.paused) return { meetings: 0, suggested: 0, written: 0, removed: 0, rows: [] };
+      if (!meetingIds.length || p.paused)
+        return { meetings: 0, suggested: 0, written: 0, removed: 0, rows: [] };
     }
     if (p?.growth === true && p.paused !== true) {
       const { recordStorylineGrowth } = await import('../../content-library/index.js');
@@ -71,6 +58,22 @@ export async function refreshWorkspaceSuggestions(
       loadLines: deps.loadLines ?? knowledgeLines,
     });
   });
+}
+
+export async function scopePolicy(db: SuggestDb, ws: string) {
+  return (
+    await db.query(
+      `SELECT
+    settings#>'{storylineAutomation,scopes}' AS automatic,
+    settings#>'{storylineAutomation,growth}' AS growth,
+    settings#>'{storylineAutomation,paused}' AS paused,
+    settings#>'{storylineAutomation,pilotScopeId}' AS pilot,
+    COALESCE((settings->'storylineAutomation') ? 'pilotScopeId',false) AS limited,
+    to_regclass('mn_scope_tag_events') IS NOT NULL AS ready
+    FROM workspaces WHERE id=$1 FOR SHARE`,
+      [ws],
+    )
+  )?.rows[0];
 }
 
 export async function runScopeSuggestAll(

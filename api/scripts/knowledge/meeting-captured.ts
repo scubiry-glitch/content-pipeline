@@ -1,38 +1,10 @@
 import { buildStage0 } from '../../src/modules/meeting-notes/runs/staged/stage0.js';
 import { restoreMandates } from '../../src/modules/meeting-notes/runs/staged/stageMandates.js';
 import type { WorkInput } from '../../src/modules/meeting-notes/scope/stageWork.js';
-import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
-type Run = {
-  workspace: string;
-  meeting: string;
-  at: string;
-  first: boolean;
-  last: boolean;
-  snapshot: unknown;
-};
-
-// Never skip a run with no snapshot: a later success must not become first by accident.
-export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Promise<Run[]> {
-  if (!ws || !ids.length) return [];
-  return (
-    await db.query(
-      `WITH runs AS (
- SELECT r.workspace_id::text AS workspace,a.id AS meeting,
- to_char(r.finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
- row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at,r.id)=1 AS first,
- row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at DESC,r.id DESC)=1 AS last,
- r.metadata->'stageMandates' AS snapshot
- FROM mn_runs r JOIN assets a ON r.scope_id::text=a.id AND a.workspace_id=$1
- WHERE r.workspace_id=$1 AND r.module='mn' AND r.state='succeeded' AND r.scope_kind='meeting'
- AND a.id=ANY($2::text[]) AND a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE
- AND a.confidentiality IN ('public','internal') AND a.metadata->>'archived' IS DISTINCT FROM 'true'
- AND r.finished_at>=a.created_at)
- SELECT * FROM runs WHERE first OR last`,
-      [ws, ids],
-    )
-  ).rows;
-}
+import { readCaptured } from '../../src/modules/meeting-notes/scope/deliveryScopes.js';
+export { readCaptured };
+type Run = Awaited<ReturnType<typeof readCaptured>>[number];
 
 export function captureStudy(
   input: WorkInput & { records: Run[]; refs: Parameters<typeof freezeStack>[0]['refs'] },

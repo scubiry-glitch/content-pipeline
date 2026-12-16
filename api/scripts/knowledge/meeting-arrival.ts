@@ -2,9 +2,13 @@ import { developSubjects, type MeetingClue } from '../../src/modules/meeting-not
 import { planTags } from '../../src/modules/meeting-notes/scope/autoScope.js';
 import type { BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
 import { scoreProject } from './meeting-history.js';
+import type { DeliveryIndex } from '../../src/modules/meeting-notes/scope/deliveryScopes.js';
 
 type Subject = Parameters<typeof developSubjects>[2][number] & { createdAt: string };
 export type EvidenceClock = {
+  initialTitles?: ReadonlyMap<string, string>;
+  firstDelivery?: DeliveryIndex;
+  backDelivery?: DeliveryIndex;
   finished: ReadonlyMap<string, string>;
   namesAt: ReadonlyMap<string, string>;
   agendas: { meeting: string; at: string; title: string }[];
@@ -46,7 +50,17 @@ export function arrivalCatalog(
     created: { project: 0, client: 0, matched: 0, other: 0, noReference: 0, unresolved: 0 },
   };
   const family = (m: Meeting) => m.family ?? m.id;
-  const full = coverage ? planTags(input, developSubjects(ws, input, registered), catalog, [], agendas) : [];
+  const full = coverage
+    ? planTags(
+        input,
+        developSubjects(ws, input, registered),
+        catalog,
+        [],
+        agendas,
+        undefined,
+        clock?.backDelivery,
+      )
+    : [];
   const timedAgendas = new Map<string, EvidenceClock['agendas']>();
   for (const row of clock?.agendas ?? []) {
     const list = timedAgendas.get(row.meeting) ?? [];
@@ -63,7 +77,11 @@ export function arrivalCatalog(
     const prefix = [...earlier, q].map((m) => {
       if (!clock) return m;
       const recorded = clock.namesAt.get(m.id);
-      return recorded && at && recorded <= at ? m : { ...m, names: [] };
+      return {
+        ...m,
+        title: clock.initialTitles?.get(m.id) ?? m.title,
+        names: recorded && at && recorded <= at ? m.names : [],
+      };
     });
     const available = catalog.filter((s) => s.createdAt && s.createdAt < when);
     const agendaAt = (id: string) =>
@@ -88,9 +106,18 @@ export function arrivalCatalog(
           prefix,
           registered.filter((s) => s.createdAt && s.createdAt < when),
         );
+    const delivery = clock?.firstDelivery?.get(q.id);
     const tags = !canRun
       ? []
-      : planTags(prefix, profiles, available, [], new Map(prefix.map((d) => [d.id, agendaAt(d.id)])))
+      : planTags(
+          prefix,
+          profiles,
+          available,
+          [],
+          new Map(prefix.map((d) => [d.id, agendaAt(d.id)])),
+          undefined,
+          delivery ? new Map([[q.id, delivery]]) : undefined,
+        )
           .filter((t) => !!when && t.meetings.includes(q.id) && !banned(t))
           .filter((t) =>
             t.id ? !deny.has(q.id + ':' + t.id) : earlier.some((m) => t.meetings.includes(m.id)),

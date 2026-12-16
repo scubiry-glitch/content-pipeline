@@ -84,6 +84,7 @@ describe('upload binds the chosen scopes before analysis is queued', () => {
 
   it('binds every chosen scope (several 相关方 + one project) before enqueueing the run', async () => {
     const result = await upload([CLIENT_A, CLIENT_B, PROJECT_A]);
+    expect(service.runImport).toHaveBeenCalledWith(expect.any(String), 'upload', expect.any(Object), { manualScopes: true });
     expect(bindMeeting).toHaveBeenCalledTimes(3);
     for (const id of [CLIENT_A, CLIENT_B, PROJECT_A]) {
       expect(bindMeeting).toHaveBeenCalledWith(id, 'meeting.txt', expect.objectContaining({ reason: 'bound-at-upload' }));

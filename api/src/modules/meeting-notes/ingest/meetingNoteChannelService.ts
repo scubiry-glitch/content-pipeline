@@ -6,6 +6,7 @@
 //   3. 去重（source_id × external_id）后调用 assetService.createAsset
 //   4. meeting_note_imports 作业审计（pending→running→succeeded/partial/failed）
 
+import { logger } from '../../../db/logger.js';
 import { query as defaultQuery } from '../../../db/connection.js';
 import { AssetService } from '../../../services/assetService.js';
 import { classifyMeeting } from './meetingClassifier.js';
@@ -31,6 +32,7 @@ export interface MeetingNoteAdapter {
 
 export interface MeetingNoteChannelDeps {
   query?: typeof defaultQuery;
+  classify?: (ws: string, ids: string[]) => Promise<void>;
   createAsset?: (dto: CreateAssetDTO) => Promise<Asset>;
   adapters?: Partial<Record<MeetingNoteSourceKind, MeetingNoteAdapter>>;
   /** Fired after createSource/updateSource/deleteSource so the scheduler can re-sync. */
@@ -97,6 +99,7 @@ function mapImportRow(row: Record<string, any>): MeetingNoteImport {
 
 export class MeetingNoteChannelService {
   private query: typeof defaultQuery;
+  private classify: MeetingNoteChannelDeps['classify'];
   private createAsset: (dto: CreateAssetDTO) => Promise<Asset>;
   private adapters: Partial<Record<MeetingNoteSourceKind, MeetingNoteAdapter>>;
   private onSourceChanged: (() => void | Promise<void>) | undefined;
@@ -105,9 +108,11 @@ export class MeetingNoteChannelService {
     this.query = deps.query ?? defaultQuery;
     this.adapters = deps.adapters ?? {};
     this.onSourceChanged = deps.onSourceChanged;
+    this.classify = deps.classify;
     if (deps.createAsset) {
       this.createAsset = deps.createAsset;
     } else {
+      this.classify ??= async (ws, ids) => (await import('../scope/intakeScope.js')).classifyIntake(ws, ids);
       const svc = new AssetService();
       this.createAsset = (dto) => svc.createAsset(dto);
     }
@@ -249,6 +254,7 @@ export class MeetingNoteChannelService {
     sourceId: string,
     triggeredBy: string = 'manual',
     requestAdapter?: MeetingNoteAdapter,
+    options?: { manualScopes: boolean },
   ): Promise<MeetingNoteImport> {
     const source = await this.getSource(sourceId);
     if (!source) {
@@ -307,6 +313,7 @@ export class MeetingNoteChannelService {
 
     // 4. Process drafts: dedup → createAsset → accumulate
     const assetIds: string[] = [];
+    const created: string[] = [];
     let imported = 0;
     let duplicates = 0;
     let errors = 0;
@@ -352,10 +359,20 @@ export class MeetingNoteChannelService {
           },
         });
         assetIds.push(asset.id);
+        created.push(asset.id);
         imported += 1;
       } catch (err) {
         errors += 1;
         errorMessages.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    // Uploads carrying explicit selections are bound by the route before analysis.
+    if (created.length && source.workspaceId && this.classify && !options?.manualScopes) {
+      try {
+        await this.classify(source.workspaceId, created);
+      } catch {
+        logger.warn('[MeetingNoteChannel] Scope 入库分类失败，后续由分析或夜间任务复核');
       }
     }
 

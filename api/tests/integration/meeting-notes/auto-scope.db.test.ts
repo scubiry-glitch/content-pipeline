@@ -2,6 +2,12 @@ import { it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
+import {
+  takeMandates,
+  snapshotMandates,
+} from '../../../src/modules/meeting-notes/runs/staged/stageMandates.js';
+import { classifyIntake } from '../../../src/modules/meeting-notes/scope/intakeScope.js';
 import { reconcileTags } from '../../../src/modules/meeting-notes/scope/autoScope.js';
 
 it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤回', async () => {
@@ -16,15 +22,16 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     const schema = 'adr008_' + randomUUID().replaceAll('-', '');
     await db.query('CREATE SCHEMA ' + schema + ';SET LOCAL search_path=' + schema + ',pg_catalog');
     await db.query("SELECT set_config('app.workspace_id',$1,true)", [w]);
-    await db.query(`CREATE TABLE workspaces(id uuid primary key);
+    await db.query(`CREATE TABLE workspaces(id uuid primary key,settings jsonb DEFAULT '{"storylineAutomation":{"scopes":true}}');
+ CREATE TABLE mn_runs(id uuid,workspace_id uuid,scope_kind text,scope_id uuid,module text,state text,metadata jsonb,finished_at timestamptz);
  CREATE TABLE assets(id text primary key,workspace_id uuid,title text,content text,confidentiality text default 'internal',metadata jsonb default '{}',is_hidden boolean,is_deleted boolean,created_at timestamptz default now());
  CREATE VIEW v_mn_meeting AS SELECT id,workspace_id,title,now() AS meeting_date FROM assets;
- CREATE TABLE mn_scope_extractions(workspace_id uuid,meeting_id uuid,names jsonb);
+ CREATE TABLE mn_scope_extractions(workspace_id uuid,meeting_id uuid,names jsonb,fingerprint text);
  CREATE TABLE kernel_registry_entries(id uuid,workspace_id uuid,name text,state text,kind text,role text);
  CREATE TABLE kernel_registry_aliases(entry_id uuid,workspace_id uuid,alias text);
- CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,description text,slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
+ CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,description text,created_at timestamptz DEFAULT now(),slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
  CREATE TABLE mn_scope_members(scope_id uuid,meeting_id uuid,workspace_id uuid,reason text,bound_by uuid,bound_at timestamptz default now(),primary key(scope_id,meeting_id));`);
-    await db.query('INSERT INTO workspaces VALUES ($1),($2)', [w, other]);
+    await db.query('INSERT INTO workspaces(id) VALUES ($1),($2)', [w, other]);
     const migrate = (f: string) =>
       db.query(readFileSync('src/modules/meeting-notes/migrations/' + f + '.sql', 'utf8'));
     for (const f of [
@@ -48,6 +55,24 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     expect((await reconcileTags(db, w)).changes).toBe(0);
     const project = (await db.query("SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='project'", [w]))
       .rows[0].id;
+    // Classification runs in the same workspace transaction before any successful analysis.
+    const incoming = randomUUID();
+    await insert(incoming, w);
+    await db.query("UPDATE assets SET created_at=now()+interval '1 second' WHERE id=$1", [incoming]);
+    for (let n = 0; n < 2; n++) {
+      await classifyIntake(w, [incoming], (_ws, fn) => fn(db));
+      expect((await db.query('SELECT * FROM mn_scope_members WHERE workspace_id=$1', [w])).rowCount).toBe(9);
+      expect(
+        (
+          await db.query(
+            "SELECT * FROM mn_scope_tag_events WHERE meeting_id=$1 AND evidence->>'trigger'='intake'",
+            [incoming],
+          )
+        ).rowCount,
+      ).toBe(3);
+    }
+    await db.query('UPDATE assets SET is_hidden=true WHERE id=$1', [incoming]);
+    expect((await reconcileTags(db, w)).changes).toBe(3);
     const outside = randomUUID();
     await insert(outside, w);
     const before = await db.query('SELECT * FROM mn_scope_members ORDER BY meeting_id,scope_id');
@@ -55,7 +80,9 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     expect((await db.query('SELECT * FROM mn_scope_members ORDER BY meeting_id,scope_id')).rows).toEqual(
       before.rows,
     );
-    expect((await db.query('SELECT * FROM mn_scope_tag_events WHERE meeting_id=$1', [outside])).rowCount).toBe(0);
+    expect(
+      (await db.query('SELECT * FROM mn_scope_tag_events WHERE meeting_id=$1', [outside])).rowCount,
+    ).toBe(0);
     await db.query('UPDATE assets SET is_deleted=true WHERE id=$1', [outside]);
     await db.query(
       "DELETE FROM mn_scope_members WHERE meeting_id=$1 AND scope_id IN(SELECT id FROM mn_scopes WHERE name='青屿社')",
@@ -113,7 +140,11 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       "INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'周例会','配送需要对账。配送成本下降。')",
       [focus, w],
     );
-    await db.query("INSERT INTO mn_agenda_items VALUES($1,$2,'配送 定价'),($3,$2,'配送 结算')", [w, focus, other]);
+    await db.query("INSERT INTO mn_agenda_items VALUES($1,$2,'配送 定价'),($3,$2,'配送 结算')", [
+      w,
+      focus,
+      other,
+    ]);
     await reconcileTags(db, w);
     expect(await autoCount()).toBe(0);
     await db.query("INSERT INTO mn_agenda_items VALUES($1,$2,'配送 结算')", [w, focus]);
@@ -142,17 +173,20 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     expect(await autoCount()).toBe(0);
     // 两次人工归属支持后续会议。隐藏早期来源后，自动标记不能作为新样本反向维持自己。
     for (const [i, title] of ['港口扩建', '港口验收', '港口增班', '港口复盘'].entries()) {
-      await db.query('UPDATE assets SET is_hidden=false,title=$3,content=$4 WHERE workspace_id=$1 AND id=$2', [
-        w,
-        samples[i],
-        title,
+      await db.query(
+        'UPDATE assets SET is_hidden=false,title=$3,content=$4 WHERE workspace_id=$1 AND id=$2',
         [
-          '港口开始配送。今日配送到达港口。',
-          '港口配送已验收。明天调整港口配送。',
-          '增加港口配送。下周配送到港口。',
-          '港口配送已完成。港口安排新配送。',
-        ][i],
-      ]);
+          w,
+          samples[i],
+          title,
+          [
+            '港口开始配送。今日配送到达港口。',
+            '港口配送已验收。明天调整港口配送。',
+            '增加港口配送。下周配送到港口。',
+            '港口配送已完成。港口安排新配送。',
+          ][i],
+        ],
+      );
     }
     await reconcileTags(db, w);
     expect(await autoCount()).toBe(2);
@@ -160,6 +194,69 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [w, samples[0]]);
     await reconcileTags(db, w);
     expect(await autoCount()).toBe(0);
+    // Exercise the production snapshot reader and writer with a single fictional Stage action.
+    await db.query(`
+      CREATE TABLE mn_commitments(id uuid,workspace_id uuid,meeting_id uuid,text text,person_id uuid,
+        evidence_refs jsonb,source text,anchor_turns int[],created_at timestamptz,updated_at timestamptz,
+        node_status text,retracted_at timestamptz,confidentiality text);
+      CREATE TABLE mn_decisions(LIKE mn_commitments,metadata jsonb,title text,rationale text,
+        is_current boolean,superseded_by_id uuid,proposer_person_id uuid);
+      CREATE TABLE mn_open_questions(LIKE mn_commitments,first_raised_meeting_id uuid,owner_person_id uuid,metadata jsonb);
+      CREATE TABLE mn_judgments(LIKE mn_commitments,abstracted_from_meeting_id uuid,author_person_id uuid);
+      CREATE TABLE mn_relations(id uuid,workspace_id uuid,meeting_id uuid,layer text,rel text,evidence jsonb,
+        status text,src_type text,src_id uuid,dst_type text,dst_id uuid);
+      CREATE TABLE mn_agenda_members(node_type text,node_id uuid,agenda_item_id uuid);
+      ALTER TABLE mn_agenda_items ADD id uuid,ADD source text,ADD created_at timestamptz,ADD quote text,ADD anchor_turns int[]`);
+    const meeting = randomUUID(),
+      node = randomUUID();
+    const action = '明天交付一号灯箱',
+      proof = '星港项目的一号灯箱由青屿社验收';
+    const content = action + '\n\n' + proof;
+    const stage = buildStage0({ content });
+    const sk = {
+      decisions: [],
+      commitments: [
+        {
+          localId: 'C1',
+          quote: action,
+          anchorTurns: [1],
+          mandate: {
+            turn: 2,
+            quote: proof,
+            deliverable: '一号灯箱',
+            project: '星港项目',
+            recipient: '青屿社',
+          },
+        },
+      ],
+    } as unknown as Parameters<typeof takeMandates>[1];
+    const snapshot = snapshotMandates({ workspace: w, meeting }, stage, takeMandates(stage, sk), sk, {
+      C1: { type: 'mn.commitment', id: node },
+    });
+    await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'例会',$3)", [
+      meeting,
+      w,
+      content,
+    ]);
+    await db.query(
+      `INSERT INTO mn_commitments VALUES($1,$2,$3,$4,NULL,$5,'staged',ARRAY[1],now(),now(),'active',NULL,'internal')`,
+      [node, w, meeting, action, JSON.stringify([{ quote: action }])],
+    );
+    await db.query(`INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())`, [
+      randomUUID(),
+      w,
+      meeting,
+      JSON.stringify({ stageMandates: snapshot }),
+    ]);
+    const countTags = async () =>
+      (await db.query('SELECT * FROM mn_scope_members WHERE workspace_id=$1 AND meeting_id=$2', [w, meeting]))
+        .rowCount;
+    await reconcileTags(db, w);
+    expect(await countTags()).toBe(2);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query('UPDATE mn_commitments SET retracted_at=now() WHERE workspace_id=$1 AND id=$2', [w, node]);
+    await reconcileTags(db, w);
+    expect(await countTags()).toBe(0);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

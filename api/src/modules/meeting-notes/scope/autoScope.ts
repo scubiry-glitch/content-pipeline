@@ -1,4 +1,5 @@
 import type { semanticProject } from './projectSemantics.js';
+import { readDeliveries, type DeliveryIndex } from './deliveryScopes.js';
 import { scopeEvidence } from './scopeEvidence.js';
 import { projectMemory } from './projectMemory.js';
 import { agendaProject, tokenized, readProjectAgendas } from './projectAgenda.js';
@@ -75,6 +76,7 @@ export function planTags(
   history: Parameters<typeof projectFromHistory>[1] = [],
   agendas = new Map<string, string[]>(),
   semantic?: ReadonlyMap<string, ReturnType<typeof semanticProject>>,
+  deliveries?: DeliveryIndex,
 ) {
   const memory = projectMemory(meetings, history, scopes);
   const lookup = projectFromHistory(meetings, history);
@@ -89,7 +91,8 @@ export function planTags(
     const { projects, clients } = meetingNames(m, names);
     const agenda = agendaProject(m, agendas.get(m.id) ?? [], names);
     const evidence = scopeEvidence(m, agendas.get(m.id) ?? [], scopes);
-    for (const c of evidence.clients) if (!profiles.some((p) => p.aliases.includes(c))) add('client', c, m.id);
+    for (const c of evidence.clients)
+      if (!profiles.some((p) => p.aliases.includes(c))) add('client', c, m.id);
     if (semantic) {
       // Semantic replay keeps client classification, but never falls back to a title-based project.
       const decision = semantic.get(m.id);
@@ -126,7 +129,8 @@ export function planTags(
           (candidate.anchored && !projects.some((p) => p.endsWith('项目'))) ||
           (projects.some(
             (p) =>
-              normalized(p).includes(normalized(candidate.name)) && normalized(m.title).includes(normalized(p)),
+              normalized(p).includes(normalized(candidate.name)) &&
+              normalized(m.title).includes(normalized(p)),
           ) &&
             !projects.some((p) => p.endsWith('项目'))) ||
           projects.every((p) => normalized(p).includes(normalized(candidate.name))) ||
@@ -165,18 +169,39 @@ export function planTags(
             !agenda?.strong &&
             suggestion &&
             scopes.some(
-              (s) => s.kind === 'project' && s.id === suggestion.scopeId && normalized(s.name) === suggestion.name,
+              (s) =>
+                s.kind === 'project' && s.id === suggestion.scopeId && normalized(s.name) === suggestion.name,
             )
           )
             add('project', suggestion.name, m.id);
         }
       }
     }
+    const delivery = deliveries?.get(m.id);
+    if (delivery && !semantic) {
+      // A role on an anchored action may resolve an existing scope. It cannot
+      // start a group alone or settle competing project statements.
+      const existing = (kind: Kind, name: string) => {
+        const choices = scopes.filter((s) => s.kind === kind && normalized(s.name) === normalized(name));
+        if (choices.length === 1 && choices[0].status === 'active') add(kind, choices[0].name, m.id);
+      };
+      for (const name of delivery.clients) existing('client', name);
+      if (delivery.projects.length) {
+        const prior = [...groups.values()].filter((t) => t.kind === 'project' && t.ids.has(m.id));
+        const options = new Set(
+          [...projects, ...delivery.projects, ...prior.map((t) => t.name)].map(normalized),
+        );
+        if (options.size > 1 || agenda === 'ambiguous' || (agenda && !options.has(normalized(agenda.name)))) {
+          for (const t of prior) t.ids.delete(m.id);
+        } else existing('project', delivery.projects[0]);
+      }
+    }
     for (const p of profiles) {
       const history = p.history.find((h) => h.meetingId === m.id);
       if (!history) continue;
       // Require explicit participation. Mere mentions remain suggestions.
-      if (history.role || clients.some((c) => [p.name, ...p.aliases].includes(c))) add('client', p.name, m.id);
+      if (history.role || clients.some((c) => [p.name, ...p.aliases].includes(c)))
+        add('client', p.name, m.id);
     }
     for (const c of clients)
       if (
@@ -186,6 +211,7 @@ export function planTags(
         add('client', c, m.id);
   }
   return [...groups.values()].flatMap(({ name, kind, ids }) => {
+    if (!ids.size) return [];
     const matches = scopes.filter((s) => s.kind === kind && normalized(s.name) === normalized(name));
     if (matches.length > 1 || (matches.length ? matches[0].status !== 'active' : ids.size < 2)) return [];
     return [{ kind, name, id: matches[0]?.id as string | undefined, meetings: [...ids].sort() }];
@@ -221,6 +247,8 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
     scopes,
     allowed ? [] : await readProjectHistory(db, ws),
     allowed ? new Map() : await readProjectAgendas(db, ws, meetings),
+    undefined,
+    allowed ? undefined : await readDeliveries(db, ws, meetings),
   );
   const desired: { meeting: string; scope: string; kind: Kind }[] = [];
   for (const tag of tags) {

@@ -691,7 +691,7 @@ export async function meetingNotesRoutes(
         },
       }],
     };
-    const result = await svc.runImport(source.id, 'upload', oneShot);
+    const result = await svc.runImport(source.id, 'upload', oneShot, { manualScopes: uploadScopeIds.length > 0 });
     const autoParse = parseBooleanField((mp as any).fields, 'autoParse');
     // 先绑分组、再入队分析：分析读得到会议的分组（无论是否自动分析都绑定）
     const scopeBindings = uploadScopeIds.length > 0 && engine

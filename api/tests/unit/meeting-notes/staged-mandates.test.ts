@@ -1,12 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
 import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
 import { runStage1 } from '../../../src/modules/meeting-notes/runs/staged/stage1.js';
+import { readCaptured, captureStudy } from '../../../scripts/knowledge/meeting-captured.js';
+import { deliveryScopes, readDeliveries } from '../../../src/modules/meeting-notes/scope/deliveryScopes.js';
+import { planTags } from '../../../src/modules/meeting-notes/scope/autoScope.js';
 import {
   snapshotMandates,
   restoreMandates,
   storeMandates,
 } from '../../../src/modules/meeting-notes/runs/staged/stageMandates.js';
-import { readCaptured, captureStudy } from '../../../scripts/knowledge/meeting-captured.js';
 const action = '晨雀厂明天交付一号灯箱';
 const quote = '山海工程的一号灯箱由晨雀厂供货，松河社验收';
 const content = action + '\n\n' + quote;
@@ -40,13 +42,11 @@ const doc = {
   nodes: [{ kind: id.type, key, originalAction: true, quote: action, sourceText: action }],
 };
 async function stage(proof: unknown = mandate) {
-  const completeWithSystem = vi
-    .fn()
-    .mockResolvedValue(
-      JSON.stringify({
-        commitments: [{ localId: 'C1', text: action, quote: action, anchorTurns: [1], mandate: proof }],
-      }),
-    );
+  const completeWithSystem = vi.fn().mockResolvedValue(
+    JSON.stringify({
+      commitments: [{ localId: 'C1', text: action, quote: action, anchorTurns: [1], mandate: proof }],
+    }),
+  );
   const result = await runStage1(
     { llm: { completeWithSystem, complete: vi.fn() } as any },
     { title: '', stage0: input },
@@ -96,7 +96,7 @@ it('discards summary conflicts, dropped nodes, mismatched types and modified anc
     const skeleton = { ...r.skeleton, commitments: [{ ...r.skeleton.commitments[0], ...patch }] };
     expect(snapshotMandates(identity, input, r.mandates, skeleton, { C01: id }).items).toEqual([]);
   }
-  for (const ids of [{}, { C01: { ...id, type: 'mn.decision' } }] as Record<string,typeof id>[])
+  for (const ids of [{}, { C01: { ...id, type: 'mn.decision' } }] as Record<string, typeof id>[])
     expect(snapshotMandates(identity, input, r.mandates, r.skeleton, ids).items).toEqual([]);
 });
 it('refuses replay across workspace, source, changed transcript, hidden or retracted action and malformed spans', async () => {
@@ -167,4 +167,46 @@ it('scores frozen first attribution separately from later corrections, with clie
   expect(captureStudy({ ...batch, deny: new Set(['m:p', 'm:org']) }).first.score.covered).toBe(0);
   expect(captureStudy({ ...batch, records: batch.records.slice(1) }).first.score.covered).toBe(0);
   expect(JSON.stringify(r)).not.toContain('晨雀厂');
+});
+
+it('keeps the original project and role proof tied to a live action, even beyond the preview', async () => {
+  const record = { ...identity, at: '2', first: true, last: true, snapshot: await freeze() };
+  const anchors = [{ ...identity, key, turns: [1], at: '2' }];
+  const pick = (at: string, ws = 'w', text = content) =>
+    deliveryScopes(ws, [{ ...doc, text }], [record], [{ ...anchors[0], at }], true);
+  const scopes = [scope, { ...scope, id: 'org', name: '晨雀厂', kind: 'client' as const }];
+  const m = { id: 'm', title: '例会', text: '截断预览', names: [], date: null };
+  const tags = (proof: ReturnType<typeof pick>, title = m.title) =>
+    planTags([{ ...m, title }], [], scopes, [], new Map(), undefined, proof)
+      .map((t) => t.id)
+      .sort();
+  expect(tags(pick('2'))).toEqual(['org', 'p']);
+  expect(tags(pick('3'))).toEqual([]);
+  expect(tags(pick('2', 'x'))).toEqual([]);
+  expect(tags(pick('2', 'w', content + '更正'))).toEqual([]);
+  expect(tags(pick('2'), '其他项目周会')).toEqual(['org']);
+  expect(tags(deliveryScopes('w', [doc], [record], [], false))).toEqual([]);
+  expect(tags(deliveryScopes('w', [doc], [record], [{ ...anchors[0], turns: [2] }], false))).toEqual([]);
+  expect(tags(deliveryScopes('w', [doc], [{ ...record, last: false }], anchors, false))).toEqual([]);
+});
+it('keeps unregistered or duplicate Stage names out of uncorroborated auto-creation', async () => {
+  const record = { ...identity, at: '2', first: true, last: true, snapshot: await freeze() };
+  const proof = deliveryScopes('w', [doc], [record], [{ ...identity, key, turns: [1], at: '2' }], false);
+  const docs = [{ id: 'm', title: '例会', text: '内容', names: [], date: null }];
+  expect(planTags(docs, [], [scope, { ...scope, id: 'other' }], [], new Map(), undefined, proof)).toEqual([]);
+  expect(planTags(docs, [], [], [], new Map(), undefined, proof)).toEqual([]);
+});
+
+it('does not load full transcripts and action records for empty or outdated delivery snapshots', async () => {
+  const db = {
+    query: vi.fn().mockResolvedValueOnce({
+      rows: [
+        { ...identity, first: true, last: false, snapshot: await freeze() },
+        { ...identity, first: false, last: true, snapshot: { items: [] } },
+      ],
+    }),
+  };
+  const m = { id: 'm', title: '', date: null, text: '', names: [] };
+  expect((await readDeliveries(db, 'w', [m])).size).toBe(0);
+  expect(db.query).toHaveBeenCalledTimes(1);
 });

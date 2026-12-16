@@ -53,6 +53,7 @@ export async function auditBusiness(
     | 'captured'
     | 'evolution'
     | 'parallel-actions'
+    | 'intake'
     | 'role-evidence'
     | 'story-logic'
     | 'stage-recall'
@@ -213,6 +214,7 @@ export async function auditBusiness(
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
   if (
+    methodsOnly === 'intake' ||
     methodsOnly === 'role-evidence' ||
     methodsOnly === 'parallel-actions' ||
     methodsOnly === 'evolution' ||
@@ -243,6 +245,12 @@ export async function auditBusiness(
     // Alias creation times are not recorded. Use the entity name alone.
     const { readEvidenceClock } = await import('./meeting-role-evidence.js');
     timing = await readEvidenceClock(db, ws, ids);
+    const { readIntake, intakeStudy } = await import('./meeting-intake.js');
+    const { readDeliveries } = await import('../../src/modules/meeting-notes/scope/deliveryScopes.js');
+    const { initialTitles, receipts } = await readIntake(db, ws, ids);
+    timing.initialTitles = initialTitles;
+    timing.firstDelivery = await readDeliveries(db, ws, input, true);
+    timing.backDelivery = await readDeliveries(db, ws, input);
     const arrival = arrivalCatalog(
       ws,
       input.map((m) => ({ ...m, family: family(m) })),
@@ -255,10 +263,17 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['stack', 'directory', 'party-ledger', 'role-evidence'].includes(methodsOnly) ? base : undefined,
+        : ['stack', 'directory', 'party-ledger', 'role-evidence', 'intake'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
+    if (methodsOnly === 'intake') {
+      if (!validation) throw Error('intake requires validation');
+      return intakeStudy({
+        workspace: ws, input: input.map(m => ({ ...m, family: family(m) })),
+        catalog: scopes, refs, deny, receipts, finished: timing.finished, base,
+      });
+    }
   }
   const facts = await readProjectFacts(db, ws, ids);
   const source = (

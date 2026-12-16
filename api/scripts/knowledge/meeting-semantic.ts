@@ -284,6 +284,7 @@ async function main() {
       ['--captured', 'captured'],
       ['--evolution', 'evolution'],
       ['--parallel-actions', 'parallel-actions'],
+      ['--intake', 'intake'],
       ['--role-evidence', 'role-evidence'],
       ['--story-logic', 'story-logic'],
     ] as const);
