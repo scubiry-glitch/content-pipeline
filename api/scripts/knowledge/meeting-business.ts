@@ -48,6 +48,7 @@ export async function auditBusiness(
     | 'work-review'
     | 'project-ledger'
     | 'party-ledger'
+    | 'obligations'
     | 'stage-recall'
     | 'directory'
     | 'directory-check'
@@ -289,6 +290,17 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  if (methodsOnly === 'obligations') {
+    if (!validation) throw Error('obligations require validation');
+    const { readFirstRun, readChanges, obligationStudy } = await import('./meeting-first-run.js');
+    return obligationStudy({
+      workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
+      catalog: scopes.map(s => ({ ...s, workspace: ws })), deny, refs,
+      days: new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? ''])),
+      runs: await readFirstRun(db, ws, ids),
+      ...await readChanges(db, ws, ids),
+    });
+  }
   if (methodsOnly === 'party-ledger') {
     if (!validation) throw Error('party ledger requires validation');
     const { readTypedMeetingSubjects } = await import('../../src/modules/content-library/index.js');
