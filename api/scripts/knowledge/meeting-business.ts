@@ -54,6 +54,7 @@ export async function auditBusiness(
     | 'evolution'
     | 'parallel-actions'
     | 'intake'
+    | 'project-witnesses'
     | 'branch-subjects'
     | 'intake-retrieval'
     | 'conditional-ranking'
@@ -230,6 +231,7 @@ export async function auditBusiness(
     methodsOnly === 'stage-participation' ||
     methodsOnly === 'masked-subjects' ||
     methodsOnly === 'intake' ||
+    methodsOnly === 'project-witnesses' ||
     methodsOnly === 'branch-subjects' ||
     methodsOnly === 'intake-retrieval' ||
     methodsOnly === 'conditional-ranking' ||
@@ -286,11 +288,11 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
+        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
+    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
@@ -417,6 +419,17 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  if (methodsOnly === 'project-witnesses') {
+    if (!validation || !timing) throw Error('project witnesses require validation');
+    const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    const { witnessStudy } = await import('./meeting-project-witnesses.js');
+    const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
+    return witnessStudy({
+      workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
+      catalog: scopes.map(s => ({ ...s, workspace: ws })), deny, refs,
+      finished: timing.finished, anchors: await readActionAnchors(db, ws, ids),
+    }, base);
+  }
   if (methodsOnly === 'branch-subjects') {
     if (!validation || !timing) throw Error('branch subjects require validation');
     const { readLogic } = await import('./meeting-story-logic.js');

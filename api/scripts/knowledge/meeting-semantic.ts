@@ -285,6 +285,7 @@ async function main() {
       ['--evolution', 'evolution'],
       ['--parallel-actions', 'parallel-actions'],
       ['--intake', 'intake'],
+      ['--project-witnesses', 'project-witnesses'],
       ['--branch-subjects', 'branch-subjects'],
       ['--intake-retrieval', 'intake-retrieval'],
       ['--conditional-ranking', 'conditional-ranking'],
