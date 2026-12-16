@@ -22,7 +22,8 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
-const pilot = randomUUID(),
+const shadow = randomUUID(),
+  pilot = randomUUID(),
   conflict = randomUUID(),
   natural = randomUUID();
 const app = Fastify(),
@@ -42,7 +43,8 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([cold, warm, natural, conflict, pilot]).has(ws)) throw Error('Unexpected workspace');
+      if (!new Set<string>([cold, warm, natural, conflict, pilot, shadow]).has(ws))
+        throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
       await db.query('COMMIT');
@@ -56,7 +58,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([cold, warm, natural, conflict, pilot]);
+  fixture = await routingTestDatabase([cold, warm, natural, conflict, pilot, shadow]);
   await installReplaySchema(fixture.pool);
   const { createRouter } = await import('../../../src/modules/meeting-notes/router.js');
   await app.register((await import('../../../src/modules/content-library/routes/knowledge.js')).knowledgeRoutes, {
@@ -460,4 +462,71 @@ it('试点工作区仅已绑定的项目可归线及添加相关方，事件和�
   expect((await fixture.pool.query('SELECT name FROM mn_scopes WHERE workspace_id=$1', [pilot])).rowCount).toBe(2);
   expect((await board('&scopeId=' + project)).items[0].meetingCount).toBe(2);
   expect((await board()).items).toHaveLength(0);
+});
+
+it('未绑定会议可只读识别跨会主体与项目，重复文档不增证据也不写试点', async () => {
+  const { shadowDay } = await import('../../../scripts/knowledge/meeting-shadow.js');
+  selected = shadow;
+  const project = randomUUID();
+  const db = await fixture.pool.connect();
+  try {
+    await db.query(
+      "INSERT INTO mn_scopes(id,workspace_id,kind,name,slug) VALUES($1,$2,'project','青山项目','shadow')",
+      [project, shadow],
+    );
+    const prior = await meeting('青山项目 合作方：远航社', '2026-12-11', '议题：海岛运输');
+    const today = await meeting('青山项目 合作方：远航社', '2026-12-16', '议题：海岛运输');
+    await db.query(
+      "UPDATE assets SET created_at=CASE WHEN id=$2 THEN '2026-12-11'::timestamptz ELSE '2026-12-16'::timestamptz END, content=title WHERE workspace_id=$1",
+      [shadow, prior.id],
+    );
+    await db.query(
+      "INSERT INTO mn_scope_suggestions(workspace_id,meeting_id,scope_id,scope_kind,rank,score,source) VALUES($1,$2,$3,'project',1,1,'meeting')",
+      [shadow, today.id, project],
+    );
+    await db.query(
+      'CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id text,trigger_meeting_id uuid,module text,state text,created_at timestamptz default now())',
+    );
+    await db.query("INSERT INTO mn_runs(workspace_id,scope_id,module,state) VALUES($1,$2,'mn','running')", [
+      shadow,
+      today.id,
+    ]);
+    expect((await shadowDay(db, shadow, project, '2026-12-16'))[0]).toMatchObject({
+      analysis: 'running',
+      project: 'await-analysis',
+      crossDayLines: null,
+    });
+    await db.query("UPDATE mn_runs SET state='succeeded' WHERE workspace_id=$1", [shadow]);
+    const before = await shadowDay(db, shadow, project, '2026-12-16');
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({
+      boundToPilot: false,
+      project: 'agree',
+      subjects: 1,
+      crossDayLines: 1,
+      onePrior: 1,
+      supported: 1,
+      supportedSignals: 1,
+      duplicateDocuments: 0,
+    });
+    await db.query(
+      "INSERT INTO assets(workspace_id,id,source_kind,content) SELECT workspace_id,$3,'document',content FROM assets WHERE workspace_id=$1 AND id=$2",
+      [shadow, today.id, randomUUID()],
+    );
+    const after = await shadowDay(db, shadow, project, '2026-12-16');
+    expect(after).toEqual([{ ...before[0], duplicateDocuments: 1 }]);
+    expect(JSON.stringify(after)).not.toMatch(/青山|远航|海岛/);
+    await db.query("UPDATE mn_scope_suggestions SET state='rejected',decided_at=now() WHERE workspace_id=$1", [
+      shadow,
+    ]);
+    expect((await shadowDay(db, shadow, project, '2026-12-16'))[0]).toMatchObject({
+      project: 'excluded',
+      supported: 0,
+      supportedSignals: 0,
+      needsReview: 1,
+    });
+    expect((await db.query('SELECT 1 FROM mn_scope_members WHERE workspace_id=$1', [shadow])).rowCount).toBe(0);
+  } finally {
+    db.release();
+  }
 });
