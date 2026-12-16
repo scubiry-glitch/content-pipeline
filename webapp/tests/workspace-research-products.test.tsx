@@ -16,7 +16,9 @@ vi.mock('../src/api/client', () => ({
   BASE_URL: '/api/v1',
 }));
 
-it('switching workspaces clears selected issues and rejects stale responses from the prior workspace', async () => {
+it('switching workspaces clears selected issues and rejects stale responses from the prior workspace', async ({ onTestFinished }) => {
+  vi.stubGlobal('window', { location: { search: '' } });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
   let pending: ((v: any) => void) | undefined;
   const config = {
     enabled: true,
