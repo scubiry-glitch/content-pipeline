@@ -179,6 +179,8 @@ export async function loadRoutingInputs(
     if (!context || !node.meetingId) return true;
     const projects = context.projects.get(node.meetingId);
     if (!projects) return false;
+    const type = node.kind === 'meeting_question' ? 'question' : node.kind === 'meeting_signal' ? node.signalType : null;
+    if (automation?.growth && type) Object.assign(node, context.evidence.get([node.meetingId,type,node.id].join(':')));
     if (projects.length === 1 && !node.project) {
       node.project = 'pending:' + normalize(projects[0]);
       node.projectName = projects[0];

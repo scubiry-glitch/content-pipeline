@@ -9,6 +9,7 @@ const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
 // 只从独立会议的原始节点抽取短语，同一个主体和同场多份分析都不能单独造线。
 function phrases(n: Evidence) {
   let text = n.title.normalize('NFKC').slice(0, 240);
+  text = text.replace(/(?:最可能错在|前提是有|成立的前提是|最可能错的地方是)/g, '。');
   for (const subject of n.subjects) text = text.replaceAll(subject, ' ');
   const explicit = /(?:议题|主题)\s*:\s*([^,。;！？?!\n]{4,36})/.exec(text);
   if (explicit) return [normalizedPhrase(explicit[1])];
@@ -28,13 +29,16 @@ function phrases(n: Evidence) {
       }
     }
   }
-  return [...out];
+  return [...out].filter(
+    (s) => !/vs|^(?:前提是|最可能|可能错|如果|可以|必须|应该|不能|只有|领导汇报|技术能力|业务规则)/i.test(s),
+  );
 }
 export function discoverLines(nodes: Evidence[], subjects = new Map<string, string>()): AggregateLine[] {
   const bins = new Map<string, { label: string; members: Map<string, Evidence> }>();
   const sorted = [...nodes].sort(
     (a, b) => (a.at ?? '').localeCompare(b.at ?? '') || sourceKey(a).localeCompare(sourceKey(b)),
   );
+  const agendaTerms = agendaTopics(sorted);
   for (const node of sorted) {
     if (
       node.projectConflict ||
@@ -43,7 +47,7 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     )
       continue;
     const boundary = node.project || [...node.subjects].sort().join('|');
-    for (const label of phrases(node)) {
+    for (const label of [...phrases(node), ...(agendaTerms.get(node) ?? [])]) {
       const k = JSON.stringify([boundary, label]);
       const bin = bins.get(k) ?? { label, members: new Map<string, Evidence>() };
       bin.members.set(sourceKey(node), node);
@@ -64,6 +68,7 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     .sort(
       ([ka, a], [kb, b]) =>
         established.get(ka)!.localeCompare(established.get(kb)!) ||
+        Number(a.label.includes(' · ')) - Number(b.label.includes(' · ')) ||
         b.label.length - a.label.length ||
         ka.localeCompare(kb),
     );
@@ -95,9 +100,110 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     ].sort();
     assigned.add(sourceKey(node));
   }
+  // 一场会议中，议程已有唯一的决策归属时，补接同议程内的行动与问题。
+  const topics = new Map<string, Set<AggregateLine>>();
+  const agendaKey = (n: Evidence) => JSON.stringify([n.project, n.meetingId, n.agenda]);
+  for (const line of output)
+    for (const { node } of line.members) {
+      if (!node.agenda || !node.project || node.kind !== 'meeting_signal' || node.signalType !== 'decision')
+        continue;
+      const key = agendaKey(node);
+      if (!topics.has(key)) topics.set(key, new Set());
+      topics.get(key)!.add(line);
+    }
+  for (const node of sorted) {
+    if (!node.agenda || node.projectConflict || node.decision || assigned.has(sourceKey(node))) continue;
+    if (node.kind !== 'meeting_question' && !(node.kind === 'meeting_signal' && node.signalType === 'commitment'))
+      continue;
+    const targets = topics.get(agendaKey(node));
+    if (targets?.size !== 1) continue;
+    const [line] = targets;
+    line.members.push({ node, origins: [line.key] });
+    assigned.add(sourceKey(node));
+  }
+  const decisions = new Map<string, AggregateLine>();
+  for (const line of output)
+    for (const { node } of line.members) {
+      if (node.kind === 'meeting_signal' && node.signalType === 'decision')
+        decisions.set(node.meetingId + ':' + node.id, line);
+    }
+  for (const node of sorted) {
+    if (!node.decision || node.projectConflict || assigned.has(sourceKey(node))) continue;
+    const line = decisions.get(node.meetingId + ':' + node.decision);
+    if (!line || line.members[0].node.project !== node.project) continue;
+    line.members.push({ node, origins: [line.key] });
+    assigned.add(sourceKey(node));
+  }
   for (const line of output) {
     const project = line.members[0].node.projectName;
     if (project && !line.label.includes(project)) line.label = project + ' · ' + line.label;
   }
   return output;
+}
+
+// 只有议程明确提到的业务对象，才允许用短词跨会接续。排除通用阶段、人员和动作。
+function agendaTopics(nodes: Evidence[]) {
+  const stop =
+    /^(?:业务|设计|流程|方案|系统|安排|操作|功能|工作|一期|二期|三期|合作|方式|客户|用户|企业|沟通|渠道|关系|处理|规则|平台|团队|费用|资金|情况|模式|周期|确认|市场|数据|进展|实施|范围|问题|时间|项目|支持|服务|管理|计划|评估|需求|策略|线上|线下|转化|承担|产品|开发|运营|商家|商户|会议|准备|内部|公司|汇报|能力|技术|标准|政府|银行|主体|试点|路径|通道|选择|确定|落地|讨论|阶段|分析|培训|行业|上线|现有|保证|收入|改造|模式|主体|线下|选择|承担|沟通|维护|一期|新增|是否|审核|咨询|商家|公寓|推进)$/;
+  const tokens = (text: string) =>
+    new Set(
+      [...segmenter.segment(normalizedPhrase(text))]
+        .map((t) => t.segment)
+        .filter((t) => /^[\p{Script=Han}]{2,8}$/u.test(t) && !generic.test(t) && !stop.test(t)),
+    );
+  const byProject = new Map<string, Set<string>>();
+  for (const n of nodes) {
+    if (!n.project || !n.agenda || n.projectConflict) continue;
+    const terms = byProject.get(n.project) ?? new Set<string>();
+    for (const term of tokens(n.agenda))
+      if (!n.subjects.includes(term) && !n.projectName?.includes(term)) terms.add(term);
+    byProject.set(n.project, terms);
+  }
+  const frequency = new Map<string, Set<string>>();
+  const counts = new Map<string, Set<string>>();
+  for (const n of nodes) {
+    if (!n.project || !n.meetingId) continue;
+    if (!counts.has(n.project)) counts.set(n.project, new Set());
+    counts.get(n.project)!.add(n.meetingId);
+    for (const term of tokens(n.title)) {
+      const key = n.project + ':' + term;
+      if (!frequency.has(key)) frequency.set(key, new Set());
+      frequency.get(key)!.add(n.meetingId);
+    }
+  }
+  const result = new Map<Evidence, string[]>();
+  for (const n of nodes) {
+    if (!n.project || !n.meetingId) continue;
+    const terms = byProject.get(n.project) ?? new Set<string>();
+    const projectMeetings = counts.get(n.project)!;
+    const distinctive = (t: string) =>
+      terms.has(t) && (frequency.get(n.project + ':' + t)?.size ?? 0) <= Math.max(3, projectMeetings.size * 0.45);
+    const direct = [...tokens(n.title)].filter(distinctive);
+    const agenda = n.agenda ? [...tokens(n.agenda)].filter(distinctive) : [];
+    const overlap = direct.filter((t) => agenda.includes(t));
+    const choices = overlap.length ? overlap : direct.length ? direct : agenda;
+
+    const labels = choices.length === 1 ? [choices[0]] : [];
+    if (
+      n.kind === 'meeting_question' ||
+      (n.kind === 'meeting_signal' && ['decision', 'commitment'].includes(n.signalType))
+    ) {
+      const words = [...tokens(n.title)].filter(
+        (w) =>
+          !n.subjects.includes(w) &&
+          !n.projectName?.includes(w) &&
+          (frequency.get(n.project + ':' + w)?.size ?? 0) >= 2 &&
+          !/^(?:可以|是否|什么|怎么|一起|通过|能否|没有|还是|进一步|实际|具体|作为|解决|进行|目前|部分|另外|重新|形成|直接|全部|已经|采用|提供|实现|存在|考虑|需要|一个|可能|前提|足够|明确|包括|确定)$/.test(
+            w,
+          ),
+      );
+      if (words.length <= 6)
+        for (let i = 0; i < words.length; i++)
+          for (const w of words.slice(i + 1)) {
+            labels.push([words[i], w].sort().join(' · '));
+          }
+    }
+    result.set(n, labels);
+  }
+  return result;
 }

@@ -8,6 +8,8 @@ interface CandidateBase {
   project?: string;
   projectName?: string;
   projectConflict?: boolean;
+  decision?: string;
+  agenda?: string;
   id: string;
   subjects: string[];
   title: string;

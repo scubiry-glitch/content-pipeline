@@ -52,3 +52,28 @@ it('含时间条件的收付表述只能接续同项目已成立的账期问题�
   expect(result[0].members.map((m) => m.node.id)).toEqual(['1', '2', '3', '4']);
   expect(discoverLines(nodes.slice(2))).toEqual([]);
 });
+
+it('从跨会复现的议程对象接续行动，仅沿明确关系补证据', () => {
+  const a = {
+    ...q('1', '费用由哪一方承担', 'm1', 'p'),
+    kind: 'meeting_signal' as const,
+    signalType: 'decision' as const,
+    scopeIds: [],
+    agenda: '退款流程',
+  };
+  const b = { ...q('2', '排查退款异常', 'm2', 'p'), agenda: '退款审核' };
+  const c = { ...q('3', '准备明细报表', 'm1', 'p'), decision: '1' };
+  const d = { ...q('4', '准备明细报表', 'm1', 'other'), decision: '1' };
+  const line = discoverLines([a, b, c, d])[0];
+  expect(line.label).toContain('退款');
+  expect(line.members.map((m) => m.node.id).sort()).toEqual(['1', '2', '3']);
+});
+it('套话和共同项目不能建线，含糊的多个议程不广播归属', () => {
+  expect(discoverLines([q('1', '前提是有足够预算'), q('2', '前提是有合适人选')])).toHaveLength(0);
+  expect(discoverLines([q('1', '最可能错在成本'), q('2', '最可能错在交期')])).toHaveLength(0);
+});
+it('议程对象与属性在续会上换序仍可匹配，多个决策目标时不传播', () => {
+  const a = q('1', '物流如何核算损耗', 'm1', 'p');
+  const b = q('2', '损耗纳入物流报价', 'm2', 'p');
+  expect(discoverLines([a, b])).toHaveLength(1);
+});

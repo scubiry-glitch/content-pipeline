@@ -1,3 +1,4 @@
+import { storylineEvidence } from './storylineEvidence.js';
 import { createHash } from 'node:crypto';
 import type { SuggestDb } from './suggestRepository.js';
 
@@ -141,5 +142,6 @@ export async function readGrowthInputs(db: SuggestDb, ws: string, scope: string 
 export async function readStorylineContext(db: SuggestDb, ws: string, scope: string | null) {
   const { meetings, profiles } = await readGrowthInputs(db, ws, scope);
   const projects = new Map(meetings.map(m => [m.id, meetingNames(m).projects]));
-  return { profiles, projects };
+  const evidence = await storylineEvidence(db, ws, [...projects.keys()]);
+  return { profiles, projects, evidence };
 }
