@@ -129,7 +129,8 @@ export async function auditBusiness(
   const facts = await readProjectFacts(db, ws, ids);
   const source = (
     await db.query(
-      `select a.id,a.content as text, a.metadata->'analysis'->'summary'->'scqa' as goal
+      `select a.id,a.content as text, a.metadata->'analysis'->'summary'->'scqa' as goal,
+    a.metadata->'analysis'->'summary'->>'decision' AS narrative
    from assets a where a.workspace_id=$1 and a.id=ANY($2::text[]) and a.is_deleted is not true and a.is_hidden is not true
    and a.confidentiality in ('internal','public') and a.metadata->>'archived' is distinct from 'true'`,
       [ws, ids],
@@ -151,6 +152,7 @@ export async function auditBusiness(
       id: m.id,
       family: families?.get(m.id),
       title: m.title,
+      decisionSummary: typeof raw?.narrative === 'string' ? raw.narrative : undefined,
       text: raw?.text ?? m.text,
       when: m.ingestedAt ?? '',
       nodes: f?.nodes ?? [],

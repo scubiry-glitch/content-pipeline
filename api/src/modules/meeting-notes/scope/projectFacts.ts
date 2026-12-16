@@ -9,6 +9,8 @@ export type BusinessNode = {
   actor?: string;
   quote?: string;
   originalAction?: boolean;
+  /** Eligible for checking against the transcript. Never use the rationale as the action itself. */
+  sourceText?: string;
   organization?: string;
   decision?: string;
 };
@@ -38,6 +40,12 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
     'mn.commitment':
       "CASE WHEN evidence_refs->0->>'source' IS NULL AND NOT coalesce(evidence_refs,'[]'::jsonb) @> '[{\"source\":\"summary_conflict\"}]'::jsonb THEN coalesce(evidence_refs->0->>'quote','') END",
   };
+  const statements: Record<string, string> = {
+    'mn.decision': `CASE WHEN is_current AND superseded_by_id IS NULL AND (${quotes['mn.decision']}) IS NOT NULL THEN title END`,
+    'mn.commitment': `CASE WHEN (${quotes['mn.commitment']}) IS NOT NULL THEN text END`,
+    'mn.question':
+      "CASE WHEN metadata->>'origin' IS DISTINCT FROM 'summary' AND NOT (coalesce(metadata,'{}'::jsonb) ? 'summaryConflict') THEN text END",
+  };
   const sql = definitions
     .map(
       ([
@@ -46,7 +54,7 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
         kind,
         body,
         actor,
-      ]) => `SELECT ${meeting}::text AS id,'${kind}' AS kind,id::text AS node,${body} AS body,source,${actor}::text AS actor,${quotes[kind] ?? 'NULL::text'} AS quote
+      ]) => `SELECT ${meeting}::text AS id,'${kind}' AS kind,id::text AS node,${body} AS body,source,${actor}::text AS actor,${quotes[kind] ?? 'NULL::text'} AS quote,${statements[kind] ?? 'NULL::text'} AS statement
  FROM ${table} WHERE workspace_id=$1 AND ${meeting}::text=ANY($2::text[])
  AND retracted_at IS NULL AND node_status='active' AND confidentiality IN ('public','internal')`,
     )
@@ -71,6 +79,9 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
       key: row.kind + ':' + row.node,
       kind: row.kind,
       text,
+      ...(typeof row.statement === 'string' && row.statement.trim()
+        ? { sourceText: row.statement.trim() }
+        : {}),
       actor: row.actor ?? undefined,
       ...(row.source === 'staged' && typeof row.quote === 'string' ? { originalAction: true } : {}),
       ...(row.source === 'staged' && typeof row.quote === 'string' && row.quote.trim()

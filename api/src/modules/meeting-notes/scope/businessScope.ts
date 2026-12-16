@@ -8,6 +8,7 @@ export type BusinessMeeting = {
   title: string;
   text: string;
   goals: string[];
+  decisionSummary?: string;
   subjectFacts?: MeetingSubjectFact[];
   affected?: string[];
   nodes: BusinessNode[];

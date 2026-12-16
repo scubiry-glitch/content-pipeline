@@ -1,3 +1,4 @@
+import { sourceMandates } from '../../src/modules/meeting-notes/scope/sourceMandates.js';
 import { anchoredParties } from '../../src/modules/meeting-notes/scope/anchoredParties.js';
 import type { SubjectClaim } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
 import {
@@ -228,6 +229,35 @@ export function evaluateWork(
     );
     const withParties = (sample: string[]) =>
       report(sample, first, partyLinks, pass.ranks, [...extra, ...newGroups]);
+    const proposals = sourceMandates(ws, index.docs, catalog, deny, protectedNames, pass.ranks, first);
+    const priorProjects = new Set(extra.filter((g) => g.kind === 'project').map((g) => g.meeting));
+    const projects = new Set(catalog.filter((s) => s.kind === 'project').map((s) => s.id));
+    const mandates = mergeWork(
+      partyLinks,
+      proposals.filter((l) => !projects.has(l.scope) || !priorProjects.has(l.meeting)),
+      catalog,
+    );
+    const withMandates = (sample: string[]) =>
+      report(sample, first, mandates, pass.ranks, [...extra, ...newGroups]);
+    const legacy = docs.filter((m) => !m.nodes.some((n) => n.originalAction)).map((m) => m.id);
+    const noAction = docs
+      .filter((m) => !m.nodes.some((n) => n.kind === 'mn.decision' || n.kind === 'mn.commitment'))
+      .map((m) => m.id);
+    const delta = (sample: string[]) => {
+      const before = withParties(sample),
+        after = withMandates(sample);
+      return {
+        total: sample.length,
+        before: before.covered,
+        after: after.covered,
+        projectHit: after.project.hit - before.project.hit,
+        projectConflict: after.project.conflict - before.project.conflict,
+        projectUnverified: after.project.unverified - before.project.unverified,
+        clientHit: after.clientMatch - before.clientMatch,
+        clientOther: after.clientOther - before.clientOther,
+        clientUnknown: after.clientUnknown - before.clientUnknown,
+      };
+    };
     const missing = docs.filter((m) => withParties([m.id]).covered === 0);
     const missingEvidence = (subset: BusinessMeeting[]) => ({
       remaining: subset.length,
@@ -251,6 +281,14 @@ export function evaluateWork(
     };
     return {
       stats: {
+        mandates: {
+          candidates: proposals.length,
+          viaQuestions: proposals.filter((l) => l.prior).length,
+          all: delta(ids),
+          legacy: delta(legacy),
+          noAction: delta(noAction),
+          noReference: delta(ids.filter((id) => !known.has(id))),
+        },
         parties: {
           eligible: parties.links.length,
           added: newLinks.length,
@@ -281,6 +319,7 @@ export function evaluateWork(
         project: compare('project'),
         client: compare('client'),
       },
+      mandates: withMandates,
       anchored: withParties,
       retrieved: (ids: string[]) => report(ids, first, combined, pass.ranks, extra),
       continued: (ids: string[]) => report(ids, first, extended, pass.ranks, extra),
@@ -311,6 +350,8 @@ export function evaluateWork(
       },
     },
     reports: (ids: string[]) => ({
+      mandatesFirst: arrival.mandates(ids),
+      mandatesBack: back.mandates(ids),
       anchoredFirst: arrival.anchored(ids),
       anchoredBack: back.anchored(ids),
       retrievedFirst: arrival.retrieved(ids),
