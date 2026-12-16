@@ -1,3 +1,4 @@
+import { lineId } from '../storylines/identity.js';
 import { readGraphDomains } from './domains.js';
 import { buildViewMeta, type ViewMetaRowLike } from '../../../kernel/contracts/index.js';
 import { sourceKey } from '../storylines/aggregation.js';
@@ -59,7 +60,7 @@ export async function loadKnowledgeProjection(
   scope: string | null,
   source?: SourceKind,
 ) {
-  const { inputs, view, catalog, diagnostics, byLine } = await readDiagnosedAggregation(
+  const { inputs, view, catalog, diagnostics, byLine, aliases } = await readDiagnosedAggregation(
     db,
     ws,
     scope,
@@ -89,6 +90,7 @@ export async function loadKnowledgeProjection(
     }
     const d = diagnosis.get(l.key)!;
     return {
+      lineId: lineId(ws, l.key),
       key: l.key,
       label: l.label,
       subjectIds: l.subjects.filter((id) => knownSubjects.has(id)),
@@ -140,6 +142,7 @@ export async function loadKnowledgeProjection(
   const graphCatalog = await readGraphDomains(db, ws, usedSubjects);
   return {
     lines,
+    aliases,
     nodes,
     nodeByKey,
     meta,

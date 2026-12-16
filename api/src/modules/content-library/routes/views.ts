@@ -1,3 +1,4 @@
+import { resolveLine } from '../storylines/identity.js';
 import { applyOwnershipReview, ownershipReview } from '../storylines/ownershipReview.js';
 import { registerInfographic } from './infographic.js';
 import type { InfographicRenderer } from '../infographics/renderer.js';
@@ -117,19 +118,20 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   register('/storylines', stories.extend({
     order: z.literal('members').optional(),
     first: z.string().min(1).max(1024).optional(),
-  }), (p, q) => {
-    const data = storylinePage(storyCards(p), q);
+  }), (p, q, _req, _db, ws) => {
+    const found = q.first ? resolveLine(ws, p.lines, q.first, p.aliases) : undefined;
+    const data = storylinePage(storyCards(p), { ...q, first: found?.line?.key ?? q.first });
     const keys = new Set(data.items.map(l => l.key));
     return { data, meta: p.meta(p.lines.filter(l => keys.has(l.key)).flatMap(l => l.members)) };
   });
   register('/storylines/:id/detail', common, (p, q, req, db, ws) => {
-    const key = idOf(req);
-    const line = p.lines.find(l => l.key === key);
+    const { line, choices } = resolveLine(ws, p.lines, idOf(req), p.aliases);
+    if (choices?.length) return { data: { choices }, meta: p.meta([]) };
     if (line) return storylineDetail(db, ws, q.scopeId ?? null, p, line);
   });
-  register('/storylines/:id', common, (p, _q, req) => {
-    const id = idOf(req);
-    const line = p.lines.find((l) => l.key === id);
+  register('/storylines/:id', common, (p, _q, req, _db, ws) => {
+    const { line, choices } = resolveLine(ws, p.lines, idOf(req), p.aliases);
+    if (choices?.length) return { data: { choices }, meta: p.meta([]) };
     if (!line) return undefined;
     const keys = new Set(line.members.flatMap((m) => m.origins));
     return { data: { ...line, members: line.members.map(m => { const n = p.nodeByKey.get(sourceKey(m))!; return { ...m, title: n.title, at: n.at }; }), origins: p.origins.filter((o) => keys.has(o.key)) }, meta: p.meta(line.members) };

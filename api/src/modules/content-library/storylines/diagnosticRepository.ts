@@ -1,3 +1,4 @@
+import { mergedLineKeys } from './identity.js';
 import { diagnoseStartup } from './bootstrap.js';
 import { readDecisions, type MemberDecision } from './editorial.js';
 import { sourceKey } from './aggregation.js';
@@ -100,7 +101,7 @@ export async function readDiagnosedAggregation(
     };
   });
   const byLine = new Map(lines.map(line => [line.key,line.routeId]));
-  return { inputs, view, catalog, diagnostics: diagnoseGrowth(lines, routes, now), byLine };
+  return { inputs, view, catalog, aliases: mergedLineKeys([...stored.values()]), diagnostics: diagnoseGrowth(lines, routes, now), byLine };
 }
 
 export async function readStorylineDiagnostics(
