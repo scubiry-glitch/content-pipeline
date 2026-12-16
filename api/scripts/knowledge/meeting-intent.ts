@@ -28,7 +28,7 @@ const epsilon = 1e-9;
 const viewNames = ['raw', 'center', 'masked', 'speech'] as const;
 type View = (typeof viewNames)[number];
 
-function independent(d: Doc, input: Input) {
+export function uncitedSpeech(d: Pick<Doc, 'id' | 'text'>, input: Pick<Input, 'edges' | 'workspace'>) {
   const links = input.edges.filter((e) => e.workspaceId === input.workspace && e.meeting === d.id);
   const cited = new Set(links.map((e) => e.source));
   const quotes = links.map((e) => norm(e.quote)).filter((t) => t.length >= 6);
@@ -46,6 +46,11 @@ function independent(d: Doc, input: Input) {
       }
     }
   }
+  return { turns, parts, quotes, blocked, cited };
+}
+
+function independent(d: Doc, input: Input) {
+  const { quotes, blocked, cited } = uncitedSpeech(d, input);
   const anchors = input.anchors.filter((a) => a.workspace === d.workspace && a.meeting === d.id);
   for (const a of anchors) if (cited.has(a.key)) for (const t of a.turns) blocked.add(t);
   const locate = sourceLocator(d.text);

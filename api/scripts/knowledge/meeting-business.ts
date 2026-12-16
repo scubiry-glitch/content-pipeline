@@ -43,6 +43,7 @@ export async function auditBusiness(
     | 'arrival'
     | 'contrast'
     | 'forecast'
+    | 'search'
     | 'intent'
     | 'transfer'
     | 'pairs'
@@ -194,6 +195,7 @@ export async function auditBusiness(
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
     methodsOnly === 'reach' ||
+    methodsOnly === 'search' ||
     methodsOnly === 'intent' ||
     methodsOnly === 'transfer' ||
     methodsOnly === 'pairs' ||
@@ -272,11 +274,25 @@ export async function auditBusiness(
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
   };
-  if (methodsOnly === 'intent') {
+  if (methodsOnly === 'intent' || methodsOnly === 'search') {
     if (!validation || !modelRoot) throw Error('intent requires validation and a local encoder');
     const { studyIntent } = await import('./meeting-intent.js');
     const { readCorrections } = await import('./meeting-corrections.js');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    const shared = {
+      workspace: ws,
+      docs: docs.map((d) => ({ ...d, workspace: ws })),
+      catalog: scopes.map((s) => ({ ...s, workspace: ws })),
+      anchors: await readActionAnchors(db, ws, ids),
+      edges: Array.from(facts.values()).flatMap((t) => t.edges),
+      refs,
+      deny,
+      covered: coverage,
+    };
+    if (methodsOnly === 'search') {
+      const { replayDecisionSearch } = await import('./meeting-decision-search.js');
+      return replayDecisionSearch(shared, (xs) => encodeLocal(modelRoot, xs));
+    }
     const agenda = await db.query(
       `SELECT workspace_id::text AS workspace,meeting_id::text AS meeting,title,quote,anchor_turns AS turns
       FROM mn_agenda_items WHERE workspace_id=$1 AND meeting_id::text=ANY($2::text[]) AND source='staged' ORDER BY meeting_id,ord,id`,
@@ -284,15 +300,8 @@ export async function auditBusiness(
     );
     return studyIntent(
       {
-        workspace: ws,
-        docs: docs.map((d) => ({ ...d, workspace: ws })),
-        catalog: scopes.map((s) => ({ ...s, workspace: ws })),
-        anchors: await readActionAnchors(db, ws, ids),
+        ...shared,
         agenda: agenda.rows,
-        edges: Array.from(facts.values()).flatMap((t) => t.edges),
-        refs,
-        deny,
-        covered: coverage,
         corrections: () => readCorrections(db, ws, ids),
       },
       (xs) => encodeLocal(modelRoot, xs),
