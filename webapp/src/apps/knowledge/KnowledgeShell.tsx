@@ -1,12 +1,16 @@
 // webapp/src/apps/knowledge/KnowledgeShell.tsx
 // 知识库独立看板主壳（/kb/*）：脱离旧版杂乱侧边栏，宣纸暖白 / 深海夜墨双主题切换；
 // 窄屏（≤860px）左侧导航收进抽屉，顶栏汉堡按钮打开，切换路由或按 Esc 自动收起
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CalendarDays, ChevronsLeft, ChevronsRight, Compass, House, Menu, Moon, Search, Sun, X } from 'lucide-react';
 import { WorkspacePill } from '../../components/WorkspacePill';
+import { PageLoading } from '../../shared/WorkspaceScreen';
 import { KnowledgeNavigation, KnowledgeSections } from './KnowledgeNavigation';
 import { knowledgeSection } from './navigation';
+import { preloadKnowledgePath } from './preload';
+import { preloadMeetingPath } from '../meeting/preload';
+import { preloadCeoPath } from '../ceo/preload';
 import './knowledge-studio.css';
 
 interface KnowledgeShellContextValue {
@@ -157,20 +161,29 @@ export function KnowledgeShell() {
           aria-label="知识看板导航"
           data-collapsed={collapsed ? 'true' : 'false'}
         >
-          <Link to="/kb" className="kb-brand" title="知识库总览" aria-label="知识库总览" onClick={() => setRailOpen(false)}>
+          <Link to="/kb" className="kb-brand" title="知识库总览" aria-label="知识库总览"
+            onMouseEnter={() => { void preloadKnowledgePath('/kb'); }}
+            onFocus={() => { void preloadKnowledgePath('/kb'); }}
+            onClick={() => setRailOpen(false)}>
             <span className="kb-brand-mark">知</span>
             {!collapsed && <span className="kb-brand-title">知识库</span>}
           </Link>
           <KnowledgeNavigation collapsed={collapsed} close={() => setRailOpen(false)} />
 
           <div className="kb-rail-footer">
-            <Link to="/ceo/internal/ceo/planning" className="kb-rail-ext" title="CEO 规划台" aria-label="CEO 规划台">
+            <Link to="/ceo/internal/ceo/planning" className="kb-rail-ext" title="CEO 规划台" aria-label="CEO 规划台"
+              onMouseEnter={() => { void preloadCeoPath('/ceo/internal/ceo/planning'); }}
+              onFocus={() => { void preloadCeoPath('/ceo/internal/ceo/planning'); }}>
               <Compass size={17} />{!collapsed && 'CEO 规划台'}
             </Link>
-            <Link to="/meeting" className="kb-rail-ext" title="会议工作台" aria-label="会议工作台">
+            <Link to="/meeting" className="kb-rail-ext" title="会议工作台" aria-label="会议工作台"
+              onMouseEnter={() => { void preloadMeetingPath('/meeting'); }}
+              onFocus={() => { void preloadMeetingPath('/meeting'); }}>
               <CalendarDays size={17} />{!collapsed && '会议工作台'}
             </Link>
-            <Link to="/" className="kb-rail-ext" title="中枢大堂" aria-label="中枢大堂">
+            <Link to="/" className="kb-rail-ext" title="中枢大堂" aria-label="中枢大堂"
+              onMouseEnter={() => { void import('../../pages/portal/integrated/IntegratedHome').catch(() => {}); }}
+              onFocus={() => { void import('../../pages/portal/integrated/IntegratedHome').catch(() => {}); }}>
               <House size={17} />{!collapsed && '中枢大堂'}
             </Link>
           </div>
@@ -254,7 +267,9 @@ export function KnowledgeShell() {
 
           <KnowledgeSections />
           <main className="kb-content">
-            <Outlet />
+            <Suspense fallback={<PageLoading />}>
+              <Outlet />
+            </Suspense>
           </main>
         </div>
       </div>

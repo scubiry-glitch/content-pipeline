@@ -5,9 +5,11 @@
 // - 派生数据（不走 LLM）：每日 04:30（服务器本地时间 = 悉尼）刷新注意力分配，供 Compass / Tower / 规划台
 // - 同一档把 dirty 的房间 L4 生成项入队（l4/autoRefresh.ts，每项每 7 天最多一次）
 // - 工作日 08:30：CEO 每日焦点卡（决策晨报，CEO_DAILY_PUSH_AUTO=1）
+// - 每日 08:30（北京时间，含周末）：每日一笺飞书推送（知识库助手，MOMENT_DAILY_PUSH_AUTO 未设时跟随 CEO_DAILY_PUSH_AUTO）
 // - 工作日 13:00：知识看板日报（昨日信号三分类，与焦点卡错峰；KB_DAILY_PUSH_AUTO 未设时跟随 CEO_DAILY_PUSH_AUTO）
 
 import type { CeoEngineDeps } from '../types.js';
+import { readMomentDailyPushConfig, readMomentWorkspaceApps } from '../../../config/momentDailyPush.js';
 import { enqueueCeoRun } from './runQueue.js';
 import { refreshAttentionForActiveScopes } from '../aggregators/attention-alloc.js';
 import { aggregateTimeRoi } from '../aggregators/time-roi.js';
@@ -15,7 +17,12 @@ import { enqueueDirtyCeoL4, type AutoRefreshResult } from '../l4/autoRefresh.js'
 import { getPlanningBundle } from '../planning/service.js';
 import { pushDailyFocusToFeishu } from '../planning/feishuPush.js';
 import { boundDestinations } from '../planning/dailyPushSettings.js';
-import { getKnowledgeDailyDigest } from '../../content-library/index.js';
+import {
+  getKnowledgeDailyDigest,
+  isMomentPushWindow,
+  momentPushClock,
+  pushDailyMomentToFeishu,
+} from '../../content-library/index.js';
 import { pushKnowledgeDigestToFeishu, resolveDigestDestination } from '../planning/kbDigestPush.js';
 
 interface SchedulerHooks {
@@ -24,6 +31,7 @@ interface SchedulerHooks {
   refreshL4?: (deps: CeoEngineDeps) => Promise<AutoRefreshResult>;
   runDailyPush?: (deps: CeoEngineDeps) => Promise<{ pushed: number; skipped: number }>;
   runKbDigestPush?: (deps: CeoEngineDeps) => Promise<{ pushed: number; skipped: number }>;
+  runMomentPush?: (deps: CeoEngineDeps, now: Date) => Promise<{ pushed: number; skipped: number; failed?: number }>;
 }
 
 /** CEO 每日焦点：工作日 08:30 档遍历绑定工作区推送晨间卡 */
@@ -90,6 +98,45 @@ async function runAutoKbDigestPush(deps: CeoEngineDeps): Promise<{ pushed: numbe
   return { pushed, skipped };
 }
 
+/** 每日一笺（北京时间约 08:30，每天含周末）：遍历绑定工作区走本地飞书应用「知识库助手」各推 1 张未推信笺 */
+async function runAutoMomentDailyPush(
+  deps: CeoEngineDeps,
+  now = new Date(),
+): Promise<{ pushed: number; skipped: number; failed: number }> {
+  const wsRes = await deps.db
+    .query(`SELECT id::text, name FROM workspaces WHERE is_shared IS NOT TRUE LIMIT 20`)
+    .catch(() => ({ rows: [] as Array<{ id: string; name?: string }> }));
+  let pushed = 0;
+  let skipped = 0;
+  let failed = 0;
+  const ownApps = readMomentWorkspaceApps();
+  for (const row of wsRes.rows as Array<{ id: string; name?: string }>) {
+    const own = ownApps.get(row.id);
+    const dest = own ? { chatId: own.chatId } : await resolveDigestDestination(deps.db, row.id).catch(() => null);
+    if (!dest) {
+      skipped++;
+      continue;
+    }
+    try {
+      const cfg = readMomentDailyPushConfig();
+      const res = await pushDailyMomentToFeishu(deps.db, {
+        workspaceId: row.id,
+        workspaceName: row.name ?? null,
+        chatId: dest.chatId,
+        ...(own ? { appId: own.appId, appSecret: own.appSecret } : {}),
+        now,
+        actorId: 'system:ceo-scheduler',
+        appBaseUrl: cfg.appBaseUrl,
+      });
+      if (res.delivered) pushed++;
+      else skipped++;
+    } catch {
+      failed++;
+    }
+  }
+  return { pushed, skipped, failed };
+}
+
 export class CeoScheduler {
   private weeklyTimer: NodeJS.Timeout | null = null;
   private bootTimer: NodeJS.Timeout | null = null;
@@ -97,6 +144,7 @@ export class CeoScheduler {
   private lastDerivedDay: string | null = null;
   private lastWorkdayPushDay: string | null = null;
   private lastKbPushDay: string | null = null;
+  private lastMomentPushDay: string | null = null;
 
   constructor(private readonly deps: CeoEngineDeps, private readonly hooks: SchedulerHooks = {}) {}
 
@@ -111,16 +159,17 @@ export class CeoScheduler {
     this.weeklyTimer = setInterval(() => this.maybeWeeklyTick(), 60 * 60 * 1000);
     if (typeof this.weeklyTimer.unref === 'function') this.weeklyTimer.unref();
 
-    // 每 10 分钟检查一次：04:30 档（派生数据日刷新）+ 工作日 08:30 档（晨间飞书焦点卡）+ 工作日 13:00 档（知识看板日报）
+    // 每 10 分钟检查一次：04:30 档（派生数据日刷新）+ 工作日 08:30 档（晨间飞书焦点卡）+ 北京时间 08:30 档（每日一笺）+ 工作日 13:00 档（知识看板日报）
     this.dailyTimer = setInterval(() => {
       const now = new Date();
       void this.maybeDailyDerivedTick(now);
       void this.maybeWorkdayPushTick(now);
+      void this.maybeMomentDailyPushTick(now);
       void this.maybeKbDigestTick(now);
     }, 10 * 60 * 1000);
     if (typeof this.dailyTimer.unref === 'function') this.dailyTimer.unref();
 
-    console.log('[CeoScheduler] started (g5 boot tick + hourly check + daily derived 04:30 + workday focus push 08:30 + kb digest push 13:00)');
+    console.log('[CeoScheduler] started (g5 boot tick + hourly check + daily derived 04:30 + workday focus push 08:30 + daily moment push 08:30 BJT + kb digest push 13:00)');
   }
 
   stop(): void {
@@ -190,6 +239,29 @@ export class CeoScheduler {
       console.log(`[CeoScheduler] kb digest push: pushed=${res.pushed}, skipped=${res.skipped}`);
     } catch (err) {
       console.warn('[CeoScheduler] kb digest push failed:', (err as Error)?.message ?? err);
+    }
+  }
+
+  /**
+   * 每日（含周末）北京时间 08:30 档向绑定群推送 1 张未推过的信笺（走本地飞书应用「知识库助手」）。
+   * 开关：MOMENT_DAILY_PUSH_AUTO=1 强制开 / =0 强制关；未设置时跟随 CEO_DAILY_PUSH_AUTO（或存在 runMomentPush hook）。
+   */
+  async maybeMomentDailyPushTick(now: Date): Promise<void> {
+    const cfg = readMomentDailyPushConfig();
+    const enabled = cfg.autoEnabled || Boolean(this.hooks.runMomentPush);
+    if (!enabled) return;
+    if (!isMomentPushWindow(now, cfg.timeZone)) return;
+    const { day } = momentPushClock(now, cfg.timeZone);
+    if (this.lastMomentPushDay === day) return;
+    try {
+      const runner = this.hooks.runMomentPush ?? runAutoMomentDailyPush;
+      const res = await runner(this.deps, now);
+      if (!res.failed) this.lastMomentPushDay = day;
+      process.stdout.write(
+        `[CeoScheduler] daily moment push: pushed=${res.pushed}, skipped=${res.skipped}, failed=${res.failed ?? 0}\n`,
+      );
+    } catch (err) {
+      process.stderr.write(`[CeoScheduler] daily moment push failed: ${(err as Error)?.message ?? String(err)}\n`);
     }
   }
 

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.contentpipeline.db-tunnel-14-watchdog</string>
+  <key>ProgramArguments</key><array><string>/Users/oz/bin/tunnel-watchdog-mac.sh</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>VPS</key><string>root@14.103.101.18</string>
+    <key>PORT</key><string>15432</string>
+    <key>LABEL</key><string>com.contentpipeline.db-tunnel-14</string>
+  </dict>
+  <key>StartInterval</key><integer>30</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardErrorPath</key><string>/tmp/cp-db-tunnel-14-watchdog.log</string>
+  <key>StandardOutPath</key><string>/tmp/cp-db-tunnel-14-watchdog.log</string>
+</dict>
+</plist>

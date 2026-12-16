@@ -1,3 +1,5 @@
+@import './loading.css';
+
 /* Shared typography, dimensions and the light paper palette. Each themed shell
    maps its own semantic colors so a dark workspace never recolors its siblings. */
 :root {

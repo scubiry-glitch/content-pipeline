@@ -71,13 +71,14 @@ const RULES = [
   '- 篇幅按问题需要，默认 300 字以内。',
 ].join('\n');
 
-export function personaInstruction(p: AskPersona): string {
+/** material：回答依据的称呼，会议追问为「会议原文」，研讨材料为卡片原文 */
+export function personaInstruction(p: AskPersona, material = '会议原文'): string {
   switch (p.kind) {
     case 'meeting':
       return `你是这场会议的分析助手，基于上面的原文和分析结果回答用户的追问。`;
     case 'expert':
       return [
-        `请以专家「${p.name}」的视角回答。以下是这位专家的设定，回答时遵循其思维方式与语气，但事实只能来自会议原文：`,
+        `请以专家「${p.name}」的视角回答。以下是这位专家的设定，回答时遵循其思维方式与语气，但事实只能来自${material}：`,
         p.brief,
       ].join('\n');
     default:
@@ -91,6 +92,33 @@ export function personaInstruction(p: AskPersona): string {
   }
 }
 
+/** 会议原文 + 分析摘要 + 回答规则；与回答者无关，同一场会可命中 prompt cache */
+export function meetingSystemPrompt(base: AskMeetingBase): string {
+  return [
+    `# 会议：${base.title}${base.date ? `（${base.date}）` : ''}`,
+    '## 原文（#T 段号）',
+    formatTranscript(base),
+    base.analysisDigest ? `## 分析结果摘要\n${base.analysisDigest}` : '',
+    '---',
+    RULES,
+  ].filter(Boolean).join('\n\n');
+}
+
+/** 聚焦片段（张力、决定等）及其相关原文；没有标题时返回空串 */
+export function focusSection(base: AskMeetingBase, f: AskFocus | null | undefined): string {
+  if (!f || !f.title) return '';
+  const turns = (f.turns ?? []).filter((n) => Number.isInteger(n) && n > 0).slice(0, 40);
+  const quoted = turns.length
+    ? turns.map((n) => base.turns.find((t) => t.n === n)).filter(Boolean)
+      .map((t) => `#T${t!.n} ${t!.speaker ?? '—'}：${t!.text}`).join('\n')
+    : '';
+  return [
+    `## 本次聚焦（${f.kind}）：${f.title}`,
+    f.text ? f.text.slice(0, FOCUS_TEXT_CAP) : '',
+    quoted ? `相关原文：\n${quoted}` : '',
+  ].filter(Boolean).join('\n');
+}
+
 export function buildAskPrompt(input: {
   base: AskMeetingBase;
   persona: AskPersona;
@@ -99,29 +127,9 @@ export function buildAskPrompt(input: {
   history?: AskHistoryItem[];
 }): { system: string; stdin: string } {
   const { base, persona, question } = input;
-  const system = [
-    `# 会议：${base.title}${base.date ? `（${base.date}）` : ''}`,
-    '## 原文（#T 段号）',
-    formatTranscript(base),
-    base.analysisDigest ? `## 分析结果摘要\n${base.analysisDigest}` : '',
-    '---',
-    RULES,
-  ].filter(Boolean).join('\n\n');
-
   const parts: string[] = [`## 回答者\n${personaInstruction(persona)}`];
-  const f = input.focus;
-  if (f && f.title) {
-    const turns = (f.turns ?? []).filter((n) => Number.isInteger(n) && n > 0).slice(0, 40);
-    const quoted = turns.length
-      ? turns.map((n) => base.turns.find((t) => t.n === n)).filter(Boolean)
-        .map((t) => `#T${t!.n} ${t!.speaker ?? '—'}：${t!.text}`).join('\n')
-      : '';
-    parts.push([
-      `## 本次聚焦（${f.kind}）：${f.title}`,
-      f.text ? f.text.slice(0, FOCUS_TEXT_CAP) : '',
-      quoted ? `相关原文：\n${quoted}` : '',
-    ].filter(Boolean).join('\n'));
-  }
+  const focus = focusSection(base, input.focus);
+  if (focus) parts.push(focus);
   const hist = (input.history ?? [])
     .filter((h) => (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string' && h.content.trim())
     .slice(-HISTORY_ITEMS_CAP);
@@ -129,7 +137,7 @@ export function buildAskPrompt(input: {
     parts.push('## 之前的对话\n' + hist.map((h) => `${h.role === 'user' ? '用户' : persona.name}：${h.content.slice(0, HISTORY_ITEM_CHAR_CAP)}`).join('\n\n'));
   }
   parts.push(`## 用户的问题\n${question.trim()}`);
-  return { system, stdin: parts.join('\n\n') };
+  return { system: meetingSystemPrompt(base), stdin: parts.join('\n\n') };
 }
 
 export function parseRespondent(raw: unknown): AskRespondent | null {

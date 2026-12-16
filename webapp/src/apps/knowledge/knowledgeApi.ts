@@ -314,6 +314,10 @@ export const knowledgeApi = {
   setDocumentPin(id: string, pinned: boolean) {
     return get(`/documents/${encodeURIComponent(id)}/pin`, 'PATCH', { pinned });
   },
+  /** 软删除文档节点（assets.is_deleted），知识库各视图不再展示，数据保留。 */
+  deleteDocument(id: string) {
+    return get<{ data: { id: string; deleted: boolean } }>(`/documents/${encodeURIComponent(id)}`, 'DELETE');
+  },
   listRegistryEntries(params: { kind?: 'axis' | 'topic' | 'entity'; state?: string; q?: string } = {}) {
     const q = new URLSearchParams();
     if (params.kind) q.set('kind', params.kind);

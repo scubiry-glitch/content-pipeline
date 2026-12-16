@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder, GitBranch, Layers, Menu, Users, PanelLeft, Plus, Settings2, X } from 'lucide-react';
 import { axisPeopleLink } from '../../shared/appLinks';
+import { PageLoading } from '../../shared/WorkspaceScreen';
 import { WorkspacePill } from '../../components/WorkspacePill';
 import { MeetingScopeProvider, useMeetingScope } from '../../prototype/meeting/_scopeContext';
 import { LibraryScopeShortcut, ScopePill } from '../../prototype/meeting/AxisScopeControls';
 import { meetingAdmin, meetingDestination, meetingNav, meetingSection } from './navigation';
+import { preloadMeetingPath } from './preload';
+import { preloadKnowledgePath } from '../knowledge/preload';
 import '../../prototype/meeting/_tokens.css';
 import '../../prototype/meeting/meetingMobile.css';
 import './meeting-shell.css';
@@ -72,9 +75,14 @@ function MeetingLayout() {
   }, [open]);
 
   const children = (items: typeof meetingAdmin) => <div className="mn-subnav">
-    {items.map(item => <Link key={item.to} to={meetingDestination(item.to, effectiveScopeId)}
-      aria-current={activeChild?.to === item.to ? 'page' : undefined}
-      onClick={() => setOpen(false)}>{item.label}</Link>)}
+    {items.map(item => {
+      const dest = meetingDestination(item.to, effectiveScopeId);
+      return <Link key={item.to} to={dest}
+        aria-current={activeChild?.to === item.to ? 'page' : undefined}
+        onMouseEnter={() => { void preloadMeetingPath(dest); }}
+        onFocus={() => { void preloadMeetingPath(dest); }}
+        onClick={() => setOpen(false)}>{item.label}</Link>;
+    })}
   </div>;
 
   return <div className="meeting-proto mn-layout" data-compact={collapsed}>
@@ -86,17 +94,24 @@ function MeetingLayout() {
         {narrow && <button ref={dismiss} aria-label="收起导航" onClick={() => setOpen(false)}><X size={18} /></button>}
       </div>
       {!collapsed && <WorkspacePill tone="light" size="xs" />}
-      <Link to="/meeting/new" title="新建会议" aria-label="新建会议" className="mn-create" onClick={() => setOpen(false)}><Plus size={17} />{!collapsed && '新建会议'}</Link>
+      <Link to="/meeting/new" title="新建会议" aria-label="新建会议" className="mn-create"
+        onMouseEnter={() => { void preloadMeetingPath('/meeting/new'); }}
+        onFocus={() => { void preloadMeetingPath('/meeting/new'); }}
+        onClick={() => setOpen(false)}><Plus size={17} />{!collapsed && '新建会议'}</Link>
       <nav aria-label="会议导航">
         {meetingNav.map((item) => {
           const Icon = icons[item.id];
           const active = item.label === section;
           const submenu = item.id === 'review' && item.children;
           const show = expanded === item.label && !collapsed;
+          const dest = meetingDestination(item.to, effectiveScopeId);
           return <div key={item.id} data-entry={item.id}>
             <div className="mn-nav-row">
-            <Link to={meetingDestination(item.to, effectiveScopeId)} className="mn-nav-item" title={item.label} aria-label={item.label}
-              aria-current={active ? 'page' : undefined} onClick={() => { setExpanded(item.label); setOpen(false); }}>
+            <Link to={dest} className="mn-nav-item" title={item.label} aria-label={item.label}
+              aria-current={active ? 'page' : undefined}
+              onMouseEnter={() => { void preloadMeetingPath(dest); }}
+              onFocus={() => { void preloadMeetingPath(dest); }}
+              onClick={() => { setExpanded(item.label); setOpen(false); }}>
               <Icon size={17} />{!collapsed && item.label}
             </Link>
             {submenu && !collapsed && <button type="button" aria-label={item.label + '子导航'} aria-expanded={show}
@@ -114,7 +129,9 @@ function MeetingLayout() {
         {admin && !collapsed && children(meetingAdmin)}
       </nav>
       <div className="mn-rail-foot">
-        <Link className="mn-nav-item" to="/kb" title="知识库" aria-label="知识库">{!collapsed && '知识库'}<ArrowUpRight size={16}/></Link>
+        <Link className="mn-nav-item" to="/kb" title="知识库" aria-label="知识库"
+          onMouseEnter={() => { void preloadKnowledgePath('/kb'); }}
+          onFocus={() => { void preloadKnowledgePath('/kb'); }}>{!collapsed && '知识库'}<ArrowUpRight size={16}/></Link>
         {!narrow && <button className="mn-nav-item" aria-label={compact ? '展开导航' : '收起导航'} title={compact ? '展开导航' : '收起导航'} onClick={() => setCompact(!compact)}>
           <PanelLeft size={16}/>{!compact && '收起导航'}
         </button>}
@@ -132,7 +149,11 @@ function MeetingLayout() {
         {((axis && narrow) || (pathname === '/meeting/generation-center' && tab === 'versions')) && <ScopePill />}
         {narrow && ['/meeting/library','/meeting/today'].includes(pathname) && <Link to="/meeting/new" className="mn-create"><Plus size={15} />新建</Link>}
       </header>}
-      <div className="mn-outlet"><Outlet /></div>
+      <div className="mn-outlet">
+        <Suspense fallback={<PageLoading />}>
+          <Outlet />
+        </Suspense>
+      </div>
     </main>
   </div>;
 }

@@ -3,11 +3,14 @@
 //   · 通过 share_token 公开 API 取数（无需登录）
 //   · 隐藏「返回库」按钮、「分享」按钮、Mock 开关
 
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import { NavLink, Outlet, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { MonoMeta } from './_atoms';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useAuth } from '../../contexts/AuthContext';
+import { ContentSkeleton } from '../../shared/LoadingFrame';
+import { PageLoading } from '../../shared/WorkspaceScreen';
+import { preloadMeetingDetailTab } from '../../apps/meeting/preload';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { ImportConfirm, importErrorMessage } from './ImportConfirm';
 import './_tokens.css';
@@ -134,6 +137,8 @@ export function SharedMeetingDetailShell() {
           key={v.to}
           to={v.to}
           title={v.sub}
+          onMouseEnter={() => { void preloadMeetingDetailTab(v.to); }}
+          onFocus={() => { void preloadMeetingDetailTab(v.to); }}
           style={({ isActive }) => ({
             padding: isMobile ? '6px 0' : '5px 12px',
             borderRadius: 4, fontSize: isMobile ? 12 : 12.5,
@@ -231,12 +236,20 @@ export function SharedMeetingDetailShell() {
       )}
 
       <main style={{ flex: 1, minWidth: 0, width: '100%', maxWidth: '100%', overflow: 'auto' }}>
-        <Outlet key={token} context={{
-          shellTitle: effectiveTitle,
-          meetingDetail: apiDetail,
-          detailState: apiState,
-          health: apiHealth,
-        } satisfies MeetingShellContext} />
+        {apiState === 'loading' ? (
+          <ContentSkeleton variant="detail" label="正在读取会议…" showBar />
+        ) : (
+          <div className="mf-fade-in">
+            <Suspense fallback={<PageLoading variant="detail" label="正在切换纪要视图…" />}>
+              <Outlet key={token} context={{
+                shellTitle: effectiveTitle,
+                meetingDetail: apiDetail,
+                detailState: apiState,
+                health: apiHealth,
+              } satisfies MeetingShellContext} />
+            </Suspense>
+          </div>
+        )}
       </main>
 
       {showImport && (

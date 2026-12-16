@@ -10,14 +10,15 @@ vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../../../../components/WorkspacePill', () => ({ WorkspacePill: () => null }));
 vi.mock('../../../../shared/moments/WorkspaceMoments', () => ({ WorkspaceMoments: () => <p>小笺目录</p> }));
 vi.mock('../useDeskFeed', () => ({ useDeskFeed: load }));
-vi.mock('./DirectoryFeeds', () => ({ ExpertBody: () => <p>顾问列表</p>, StudioBody: () => <p>任务进度</p> }));
+vi.mock('./DirectoryFeeds', () => ({ StudioBody: () => <p>任务进度</p> }));
+vi.mock('./ExpertDesk', () => ({ ExpertDesk: () => <p>顾问列表</p> }));
 vi.mock('../../../../apps/ceo/shared/roomPulse', async orig => ({ ...await orig<object>(), fetchRoomsPulse: pulse }));
 
 let tree: ReactTestRenderer;
 function view(path: string) {
   return <MemoryRouter initialEntries={['/home-preview/' + path]}><Routes>
     <Route path="/home-preview/:channel" element={<ChannelPage />} />
-    <Route path="/home-preview" element={<div>回到工作台</div>} />
+    <Route path="/" element={<div>回到工作台</div>} />
   </Routes></MemoryRouter>;
 }
 async function mount(path: string) {
@@ -38,11 +39,11 @@ it.each([
   ['meetings', '/meeting/today', '/meeting/library', '校对预算'],
   ['knowledge', '/kb', '/kb/graph', '开店手册'],
   ['ceo', '/ceo/internal/ceo', '/ceo/internal/ceo/planning', '六棱镜'],
-  ['experts', '/expert-library', '/expert-debate', '顾问列表'],
+  ['experts', '/expert-library', '/expert-comparison', '顾问列表'],
   ['studio', '/tasks', '/assets', '任务进度'],
 ])('新版 %s 保留原频道入口、重点子页和当前导航', async (key, old, sub, content) => {
   await mount(key);
-  expect(links()).toEqual(expect.arrayContaining([old, sub, '/home-preview', '/home-preview/moments']));
+  expect(links()).toEqual(expect.arrayContaining([old, sub, '/', '/home-preview/moments', '/v2']));
   expect(tree.root.findAllByType('a').filter(a=>a.props['aria-current']==='page').map(a=>a.props.href))
     .toEqual(['/home-preview/' + key]);
   expect(text()).toContain('原频道首页');

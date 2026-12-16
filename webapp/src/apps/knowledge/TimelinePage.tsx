@@ -6,6 +6,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
+import { ContentSkeleton } from '../../shared/LoadingFrame';
+import { useViewCache } from '../../shared/viewCache';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
 import { KbDiscussionChainsPanel, KbTimelineRulesPanel } from './KbTimelineExtensions';
@@ -43,26 +45,37 @@ export function TimelinePage() {
   };
 
   const storyCtx: StoryContext = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
+  const viewCache = useViewCache();
+  const cacheKey = `kb:timeline:${source}:${scopeId ?? ''}`;
+  const initialHit = viewCache?.get<{ data: KnowledgeTimelineData; meta: ViewMeta | null }>(cacheKey)?.data;
 
-  const [data, setData] = useState<KnowledgeTimelineData | null>(null);
-  const [meta, setMeta] = useState<ViewMeta | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState<KnowledgeTimelineData | null>(() => initialHit?.data ?? null);
+  const [meta, setMeta] = useState<ViewMeta | null>(() => initialHit?.meta ?? null);
+  const [loading, setLoading] = useState(() => !initialHit);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setData(null);
-    setLoading(true);
+    const hit = viewCache?.get<{ data: KnowledgeTimelineData; meta: ViewMeta | null }>(cacheKey)?.data;
+    if (hit) {
+      setData(hit.data);
+      setMeta(hit.meta);
+      setLoading(false);
+    } else {
+      setData(null);
+      setLoading(true);
+    }
     setError(null);
     knowledgeApi
       .getTimeline({ source: source || undefined, scopeId })
       .then((res) => {
         if (cancelled) return;
+        viewCache?.set(cacheKey, { data: res.data, meta: res.meta });
         setData(res.data);
         setMeta(res.meta);
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e?.message ?? e));
+        if (!cancelled && !hit) setError(String(e?.message ?? e));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -70,7 +83,7 @@ export function TimelinePage() {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, source, scopeId]);
+  }, [workspaceId, source, scopeId, viewCache, cacheKey]);
 
   const layout = useMemo(() => (data ? buildTimelineLayout(data, { query, source }) : null), [data, query, source]);
   const chains = useMemo(() => (data ? extractTimeChains(data) : []), [data]);
@@ -172,17 +185,19 @@ export function TimelinePage() {
       {(mode === 'axis' || mode === 'chains') && (
         <>
           {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 12 }}>加载失败：{error}</div>}
-          {loading && !data && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
+          {loading && !data && <ContentSkeleton variant="list" rows={5} label="正在加载时间轴…" showBar />}
 
           {data && layout && (
-            <TimelineCanvasView
-              layout={layout}
-              chains={chains}
-              undated={data.undated}
-              mode={mode}
-              onOpenLane={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}${scopeId ? "?scopeId=" + encodeURIComponent(scopeId) : ""}`)}
-              onOpenNode={(kind, id) => navigate(withKnowledgeReturn(`${basePath}/nodes/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}${scopeId ? '&scopeId=' + encodeURIComponent(scopeId) : ''}`, location.pathname + location.search))}
-            />
+            <div className="mf-fade-in">
+              <TimelineCanvasView
+                layout={layout}
+                chains={chains}
+                undated={data.undated}
+                mode={mode}
+                onOpenLane={(lineKey) => navigate(`${basePath}/storylines/${encodeURIComponent(lineKey)}${scopeId ? "?scopeId=" + encodeURIComponent(scopeId) : ""}`)}
+                onOpenNode={(kind, id) => navigate(withKnowledgeReturn(`${basePath}/nodes/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}${scopeId ? '&scopeId=' + encodeURIComponent(scopeId) : ''}`, location.pathname + location.search))}
+              />
+            </div>
           )}
         </>
       )}

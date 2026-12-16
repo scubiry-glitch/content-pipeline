@@ -14,6 +14,14 @@
 
 4. ~~G2.2 逐组决定~~ 用户决定**「按建议」**（2026-12-10），已执行：冻结 103 个文件（登记 `03-architecture/frozen-legacy.json`）；下线 LangGraph 与 12 个死文件；并入（内核 → kernel、RSS/Zep → content-library、v2.0 专家剩余 → kernel/expert-library）是搬目录，归 G5.2。详见日志。
 
+5. **会议分析节点 TODO（2026-12-14 记）**
+   - [ ] **第三个分析节点（待用户拍板）**：Mac mini 上再起一个 worker（如 `local-bella`），库在本机，模型经 `com.yimeng.bella-forward`（`127.0.0.1:18900` → 14 → Bella GLM-5.3-Flash）。依据：同一场 MCP，local-mac 1 分 52 秒、cloud-worker-14 18 分 23 秒，后者时间几乎全耗在跨境数据库往返；经 18900 调一次 MCP 规模的模型约 44–51 秒（14 本地 25–39 秒）。要做：登记节点（代码白名单 + 库约束迁移，注意与 043 编号错开）、wrapper 放行本地转发地址、launchd、实测。依赖 14（ssh、yunshu、18900 转发）。
+   - [ ] **数据库跨境链路**：Mac ↔ 14 单条 ssh 隧道丢包时队头阻塞，笔记本与 14 都受影响（21:01–21:07 连续探测失败；笔记本 3cb05036 连库超时）。候选：WireGuard（需本机 sudo 安装 + 14 配置，需用户确认）。做了第三节点后可降级处理。
+   - [ ] 14 的 run 不记 Bella 用量（3c2e0592 的 `bellaUsage` 为空），成本统计缺口。
+   - [ ] GLM 产出质检 beliefs / tensions 常为 needs_review，核实是否模型能力问题。
+   - [ ] 14 重启后 4–5 分钟内无心跳，期间显式派给它的任务仍会被转走。
+   - [ ] 笔记本临时目录 `/tmp/laptop-deploy-20261214.*`、14 上 `/root/laptop-deploy-20261214/` 可删（删除前列清单）。
+
 
 ## Goals
 
@@ -117,6 +125,30 @@
 - 最大的两个漏：会议分析 staged 模式的用量计数器 `llmUsageStorage` 写了没接（`runEngine` 从不 `run()` 包住执行），277 个 run 只有 6 个有数；CEO 6 类房间功能调了模型不调 `recordLlmCost`（62 个 run）。
 - 没有任何 token / 金额上限，只有内容库的每日调用次数上限与会议分析并发。
 - 后续候选 C1–C6：C1/C2 纯补漏可直接做；C4（统一 `llm_calls` 表）/C5（预算拦截）需用户先定预算口径。
+
+### 2026-12-15 · 小笺写作收件箱模式试点（火山北京不连数据库）
+
+- 改动：9f650c82、37a580bb。本机 launchd `com.contentpipeline.moment-inbox-courier` 每 60 秒一次 ssh 交换（租约 20 分钟、在途上限 15）；14 上新服务 `content-pipeline-moment-inbox`（/root/worker/moment-inbox，并发 5，不含数据库驱动）。旧服务 `content-pipeline-moments` 未动、仍在跑。
+- 首轮（悉尼 12-15 00:51–00:58）：8 轮交换全部成功，耗时 4–8 秒；29 个结果，写成 20、格式不合格待重试 9、丢失 0；模型耗时中位 13 秒、最长 60 秒；另有 96 张卡按原规则标为不外发。积压已清空。
+- 统计：`~/Library/Application Support/content-pipeline/moment-inbox/stats.jsonl`（只有计数与耗时）。
+- 回退：`launchctl bootout gui/$UID/com.contentpipeline.moment-inbox-courier` + 14 上 `systemctl disable --now content-pipeline-moment-inbox`，在途卡片租约到期后由旧服务接手。
+
+### 2026-12-15 · 会议分析默认改由本机跑（路由评估后第一轮调整）
+
+- 依据 12-14 18:09–22:30（悉尼）评估：本机会议分析 3/3、质检重跑 12/12，约 2 分钟一场；笔记本 4/6、质检重跑 0/6；14 修好后 1/1、质检重跑 2/6。远端失败与 Mac↔14 隧道丢包/卡死时段吻合。
+- `meetingTarget` 默认值、`fallbackOrder('meeting')` 改为本机优先，笔记本为备用；审阅/摘录仍笔记本优先（8428b6c0）。
+- 批次脚本 `quality-repair-consume.cjs`（仓库外）workerHint 改 local-mac，备份 `.bak-20261215`。
+- 验证：未指定节点入队 run 17de494a → target local-mac，排队约 45 秒、运行约 2 分钟、成功。
+- 未做（需用户确认）：笔记本改走 101.47 中转、WireGuard、worker3、删 run-routing.json 中指向 43 的旧规则、调本机并发。
+
+### 2026-12-14 · cloud-worker-14 加入派单心跳 + 远端尊重取消（G5.1 延伸）
+
+- 现象：显式派给 cloud-worker-14 的会议 90 秒后被判离线、转给笔记本 / local-mac；取消的 run（1fb31a0a、fdd84913）在笔记本跑完仍写回分析并改成 succeeded。
+- 心跳（1f8e90f4、aeead9ba）：`KNOWN_WORKERS` / `createDispatch` / registry dispatch 作业放行 cloud-worker-14，只报 `meeting`；库里 `dispatch_workers_worker_check` 也要放宽——迁移 042，新增测试钉住代码白名单与库约束一致。未显式指定时会议仍是 laptop → local-mac。
+- 取消（c9a94c37）：`persistAnalysisToAsset` 发现产出 run 已 cancelled 就不写；终态 succeeded / failed 的 UPDATE 加 `state = 'running'` 守护。
+- 部署：14 已更新 6 个源文件（备份后缀 `.bak-20261214b`）并重启；20 个工作区心跳正常。
+- 14 每次 Stage 1 都 `claude CLI exit 1`（a9cb2e31）：systemd 服务没配 `User=`，进程无 HOME，wrapper `set -u` 引用 `$HOME` 直接退出。手动测试自带 HOME，所以一直"正常"。修复：14 加 drop-in `Environment=HOME=/root`；wrapper 兜底 HOME；报错附 stderr 摘要。
+- 显式派单仍被转走（b0ea8b68）：在线按工作区判，14 重启后心跳要几分钟才铺满。改为按节点判：本工作区没有新鲜行时借该节点在其它工作区的最新心跳。14 重启后约 4.5 分钟才出第一次心跳（启动期查询经隧道慢），这段窗口仍会转走。
 
 ### 2026-12-09 · 定时任务注册表（G5.1 收窄版）
 

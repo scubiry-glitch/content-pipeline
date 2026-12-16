@@ -29,9 +29,13 @@ const latestAnalysis = `(SELECT jsonb_build_array(r.id, extract(epoch FROM r.fin
     AND coalesce(r.metadata->>'archived','false') <> 'true'
   ORDER BY r.finished_at DESC, r.id DESC LIMIT 1)`;
 
+// Bump when the reading rules in draft.ts change. Checked-but-empty sources are keyed by revision only,
+// so a new version re-examines them without deleting rows.
+export const momentRulesVersion = 'moments-rules-12';
+
 // Hash the text even if an importer forgot to advance updated_at. Numeric time is session-timezone independent.
 export const revision = `encode(sha256(convert_to(jsonb_build_array(
-  a.title, a.confidentiality, extract(epoch FROM a.updated_at), encode(sha256(convert_to(a.content, 'UTF8')), 'hex'),
+  '${momentRulesVersion}', a.title, a.confidentiality, extract(epoch FROM a.updated_at), encode(sha256(convert_to(a.content, 'UTF8')), 'hex'),
   CASE WHEN m.id IS NOT NULL THEN ${latestAnalysis} ELSE a.metadata #> '{documentL1,points}' END
 )::text, 'UTF8')), 'hex')`;
 

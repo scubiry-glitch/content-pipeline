@@ -6,7 +6,14 @@
 export const laptop = 'laptop-worker';
 export const beijing = 'volcano-beijing';
 export const localMac = 'local-mac';
-export const KNOWN_WORKERS = [beijing, laptop, localMac] as const;
+/**
+ * 火山北京上的会议分析 worker（WORKER_ID=cloud-worker-14，经 Bella 调 glm-5.3-flash）。
+ * 2026-12-14 用户决定放开限制：会议原文可显式派到这台云服务器分析。
+ * 与调度节点 `volcano-beijing`（配图/写作）是同一台机器的不同进程，后者仍不领私密任务。
+ */
+export const cloudWorker14 = 'cloud-worker-14';
+export const KNOWN_WORKERS = [beijing, laptop, localMac, cloudWorker14] as const;
+const MEETING_NODES: string[] = [laptop, localMac, cloudWorker14];
 export const HEARTBEAT_TTL_SECONDS = 90;
 
 export type Feature =
@@ -48,24 +55,29 @@ export function isWorkerEligibleForTask(worker: string, task: Feature): boolean 
   return true;
 }
 
-/** Validate explicit workerHint for single-meeting tasks. Only local trusted nodes are allowed. */
+
+/** Validate explicit workerHint for single-meeting tasks. Only nodes the user has approved for meeting text. */
 export function meetingTarget(hint: string | null | undefined): string {
   const trimmed = hint?.trim();
-  if (trimmed && ![laptop, localMac].includes(trimmed)) {
+  if (trimmed && !MEETING_NODES.includes(trimmed)) {
     throw Error('该节点不能领取会议任务');
   }
-  return trimmed || laptop;
+  // 12-15 路由评估：本机 3/3 成功约 2 分钟，笔记本/14 走跨境隧道连库常超时，未指定节点的会议默认改由本机跑。
+  return trimmed || localMac;
 }
 
 /** Ordered worker preference chain per task, preserving optional eligible preferred override. */
 export function fallbackOrder(task: Feature, preferred?: string | null): string[] {
   let defaults: string[];
-  if (task === 'meeting' || task === 'review' || task === 'excerpt') {
+  if (task === 'review' || task === 'excerpt') {
     defaults = [laptop, localMac];
-  } else if (task === 'ceo') {
+  } else if (task === 'meeting' || task === 'ceo') {
     defaults = [localMac, laptop];
   } else if (task === 'infographic' || task === 'art') {
     defaults = [beijing, localMac, laptop];
+  } else if (task === 'document') {
+    // 公开文档选材是纯规则、不外发，数据库就在本机；火山经跨境隧道读正文太慢（12-14 一批 64 份要几分钟并堵住同隧道的其他查询）。
+    defaults = [localMac, beijing, laptop];
   } else {
     defaults = [beijing, laptop, localMac];
   }

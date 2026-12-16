@@ -142,7 +142,7 @@ export class DebateEngine {
    * 执行多专家辩论
    */
   async debate(request: DebateRequest): Promise<DebateResult> {
-    const { topic, content, expertIds, rounds = 3, temperature = 0.7, context } = request;
+    const { topic, content, expertIds, rounds = 3, temperature = 0.7, context, workspaceId } = request;
 
     if (expertIds.length < 2 || expertIds.length > 4) {
       throw new Error('Debate requires 2-4 experts');
@@ -189,7 +189,7 @@ export class DebateEngine {
 
     // 持久化：expert_invocations.expert_id 外键要求行必须存在于 expert_profiles；
     // 仅用内存 register 的专家未入库时 INSERT 会失败，故先补齐 profiles。
-    const savedId = await this.persistDebate(experts, result);
+    const savedId = await this.persistDebate(experts, result, workspaceId);
     if (savedId) result.id = savedId;
 
     return result;
@@ -201,7 +201,8 @@ export class DebateEngine {
    */
   private async persistDebate(
     experts: ExpertProfile[],
-    result: DebateResult
+    result: DebateResult,
+    workspaceId?: string,
   ): Promise<string | undefined> {
     try {
       await this.ensureExpertsInDb(experts);
@@ -210,7 +211,7 @@ export class DebateEngine {
         console.warn('[DebateEngine] persistDebate: empty experts');
         return undefined;
       }
-      return await this.saveDebate(result, primaryExpertId);
+      return await this.saveDebate(result, primaryExpertId, workspaceId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const stack = err instanceof Error ? err.stack : '';
@@ -606,7 +607,8 @@ ${allContent}
    */
   private async saveDebate(
     result: DebateResult,
-    primaryExpertId: string
+    primaryExpertId: string,
+    workspaceId?: string,
   ): Promise<string> {
     const { randomUUID } = await import('crypto');
     const id = randomUUID();
@@ -621,6 +623,7 @@ ${allContent}
         JSON.stringify({
           expertIds: result.participantSummary.map(p => p.expertId).filter(Boolean),
           roundCount: result.rounds.length,
+          ...(workspaceId ? { workspaceId } : {}),
         }),
       ]
     );

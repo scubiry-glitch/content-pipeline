@@ -44,7 +44,16 @@ import { registerRestoreVersionRoutes } from './routes/restoreVersion.js';
 import { registerTodayRoutes } from './routes/today.js';
 import { registerTranscriptRoutes } from './routes/transcript.js';
 import { registerMeetingAskRoutes } from './routes/meetingAsk.js';
+import { registerMeetingDiscussRoutes } from './routes/meetingDiscuss.js';
 import { registerPersonDossierRoutes } from './routes/personDossier.js';
+import { registerPersonBindingRoutes } from './routes/personBinding.js';
+import { registerPersonLlmProfileRoutes } from './routes/personLlmProfile.js';
+import {
+  mergeExpertProfileFields,
+  normalizeExistingExpertFields,
+  type ExpertFieldChoices,
+  type ExpertProfileFields,
+} from './l3/expertProfileDiff.js';
 import { mergeContentEntities } from '../content-library/consolidation/mergeEntities.js';
 import { ensurePersonByName } from './parse/participantExtractor.js';
 import { parseTranscript } from './parse/transcriptParser.js';
@@ -1858,451 +1867,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       };
     });
 
-    /**
-     * GET /people/:id/llm-profile
-     *   读取上次"保存到人物 metadata"时持久化在 mn_people.metadata.llm_profile 的画像。
-     *   没有 scopeId —— 持久化是按人物维度，不区分 scope。
-     *   返回 { cached: true, content, model, generatedAt, sources } 或 { cached: false }。
-     */
-    fastify.get('/people/:id/llm-profile', { preHandler: authenticate }, async (request, reply) => {
-      const { id } = request.params as { id: string };
-      if (!UUID_RE.test(id)) { reply.status(404); return { error: 'Not Found' }; }
-      const db = engine.deps.db;
-      const r = await db.query(
-        `SELECT canonical_name, metadata->'llm_profile' AS profile
-           FROM mn_people WHERE id = $1`,
-        [id],
-      );
-      if (r.rows.length === 0) { reply.status(404); return { error: 'Not Found' }; }
-      const profile = r.rows[0].profile;
-      if (!profile || typeof profile !== 'object' || !profile.content) {
-        return { cached: false };
-      }
-
-      // 缓存陈旧度：自 generatedAt 之后该人物出现在多少场新会议（4 张轴表 union 去重）
-      let meetingsSinceCache: number | null = null;
-      const generatedAt: string | null = profile.generatedAt ?? null;
-      if (generatedAt) {
-        try {
-          const sc = await db.query(
-            `SELECT COUNT(DISTINCT meeting_id)::int AS c FROM (
-               SELECT meeting_id FROM mn_speech_quality        WHERE person_id = $1 AND created_at > $2::timestamptz
-               UNION
-               SELECT meeting_id FROM mn_commitments           WHERE person_id = $1 AND created_at > $2::timestamptz
-               UNION
-               SELECT meeting_id FROM mn_role_trajectory_points WHERE person_id = $1 AND COALESCE(occurred_at, created_at) > $2::timestamptz
-               UNION
-               SELECT meeting_id FROM mn_silence_signals       WHERE person_id = $1 AND created_at > $2::timestamptz
-             ) u`,
-            [id, generatedAt],
-          );
-          meetingsSinceCache = sc.rows[0]?.c ?? 0;
-        } catch (e) {
-          request.log.warn({ err: e, personId: id }, 'meetingsSinceCache count failed (non-fatal)');
-        }
-      }
-
-      return {
-        cached: true,
-        personName: r.rows[0].canonical_name,
-        content: profile.content,
-        model: profile.model ?? null,
-        generatedAt,
-        sources: profile.sources ?? null,
-        meetingsSinceCache,
-      };
-    });
-
-    /**
-     * POST /people/:id/llm-profile?scopeId=...
-     *   汇集该人物在历史会议中的全部"轨迹原料"（承诺 / 发言质量 / 角色 / 沉默信号 +
-     *   原文转写中以本人为说话人的段落），喂给 LLM 生成一份人物画像 markdown。
-     *   AxisPeople · manage tab 的"AI 画像"按钮调用。
-     *
-     *   ?scopeId 可选：只用该 scope 下的会议作为原料（默认全库）。
-     *   body.persist=true 时把结果写到 mn_people.metadata.llm_profile，下次直接读。
-     */
-    fastify.post('/people/:id/llm-profile', { preHandler: authenticate }, async (request, reply) => {
-      const { id } = request.params as { id: string };
-      if (!UUID_RE.test(id)) { reply.status(404); return { error: 'Not Found' }; }
-      const q = (request.query ?? {}) as { scopeId?: string };
-      const body = (request.body ?? {}) as { persist?: boolean };
-      const db = engine.deps.db;
-
-      // 1) 取人物基本信息
-      const pr = await db.query(
-        `SELECT id, canonical_name, aliases, role, org, metadata
-           FROM mn_people WHERE id = $1`,
-        [id],
-      );
-      if (pr.rows.length === 0) { reply.status(404); return { error: 'Not Found' }; }
-      const person = pr.rows[0];
-      const aliases: string[] = Array.isArray(person.aliases) ? person.aliases : [];
-
-      // 2) 解析 scope 限定（可选）
-      let scopeUuid: string | null = null;
-      if (q.scopeId) {
-        scopeUuid = await resolveScopeUuid(db, q.scopeId);
-        if (!scopeUuid) { reply.status(404); return { error: 'scope not found' }; }
-      }
-
-      // 3) 收集本人参与过的 meetingIds（4 张表 union），可选与 scope 求交
-      const meetingsRes = await db.query(
-        `SELECT DISTINCT m.id::text AS id, m.title, m.created_at,
-                COALESCE(m.metadata->>'occurred_at', m.metadata->'analysis'->>'date') AS date,
-                COALESCE(m.metadata->>'occurred_at', m.metadata->'analysis'->>'date', m.created_at::text) AS sort_key
-           FROM (
-             SELECT meeting_id FROM mn_speech_quality        WHERE person_id = $1
-             UNION
-             SELECT meeting_id FROM mn_commitments           WHERE person_id = $1
-             UNION
-             SELECT meeting_id FROM mn_role_trajectory_points WHERE person_id = $1
-             UNION
-             SELECT meeting_id FROM mn_silence_signals       WHERE person_id = $1
-           ) mids
-           JOIN assets m ON m.id::text = mids.meeting_id::text
-          WHERE ($2::uuid IS NULL OR mids.meeting_id IN (
-                  SELECT meeting_id::uuid FROM mn_scope_members WHERE scope_id = $2::uuid
-                ))
-          ORDER BY sort_key DESC
-          LIMIT 10`,
-        [id, scopeUuid],
-      );
-      const meetings: Array<{ id: string; title: string | null; date: string | null; created_at: any }> = meetingsRes.rows;
-      if (meetings.length === 0) {
-        reply.status(409);
-        return {
-          error: 'NO_HISTORY',
-          message: '该人物没有任何关联会议轨迹，无法生成画像（先跑过会议解析或导入数据）。',
-        };
-      }
-      const meetingIds = meetings.map((m) => m.id);
-
-      // 4) 该人物的原料：commitments / role_trajectory / speech_quality / silence_signals
-      const [cmtR, roleR, sqR, silenceR, biasR] = await Promise.all([
-        db.query(
-          `SELECT meeting_id::text AS meeting_id, text, due_at, state, progress, created_at
-             FROM mn_commitments
-            WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-            ORDER BY created_at DESC LIMIT 60`,
-          [id, meetingIds],
-        ).catch(() => ({ rows: [] })),
-        db.query(
-          `SELECT meeting_id::text AS meeting_id, role_label, confidence, occurred_at
-             FROM mn_role_trajectory_points
-            WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-            ORDER BY occurred_at DESC NULLS LAST LIMIT 30`,
-          [id, meetingIds],
-        ).catch(() => ({ rows: [] })),
-        db.query(
-          `SELECT meeting_id::text AS meeting_id, entropy_pct, followed_up_count,
-                  quality_score, created_at
-             FROM mn_speech_quality
-            WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-            ORDER BY created_at DESC LIMIT 30`,
-          [id, meetingIds],
-        ).catch(() => ({ rows: [] })),
-        db.query(
-          `SELECT meeting_id::text AS meeting_id, state, created_at
-             FROM mn_silence_signals
-            WHERE person_id = $1 AND meeting_id::text = ANY($2::text[])
-            ORDER BY created_at DESC LIMIT 30`,
-          [id, meetingIds],
-        ).catch(() => ({ rows: [] })),
-        db.query(
-          `SELECT meeting_id::text AS meeting_id, bias_type, where_excerpt, severity, mitigated, created_at
-             FROM mn_cognitive_biases
-            WHERE by_person_id = $1 AND meeting_id::text = ANY($2::text[])
-            ORDER BY created_at DESC LIMIT 20`,
-          [id, meetingIds],
-        ).catch(() => ({ rows: [] })),
-      ]);
-
-      // 5) 原文：从 assets.metadata.parse_segments.segments 里挑出 speaker 是该人物的段落
-      const segRes = await db.query(
-        `SELECT id::text AS meeting_id, metadata->'parse_segments'->'segments' AS segs
-           FROM assets WHERE id::text = ANY($1::text[])`,
-        [meetingIds],
-      ).catch(() => ({ rows: [] }));
-      const speakerNames = new Set<string>([person.canonical_name, ...aliases].map((n: string) => String(n).toLowerCase()));
-      const speakerSegments: Array<{ meeting_id: string; text: string }> = [];
-      const PER_MEETING_SEG_CAP = 5;
-      const SEG_CHAR_CAP = 400;
-      for (const row of segRes.rows) {
-        const raw = row.segs;
-        const segs: any[] = Array.isArray(raw) ? raw : (typeof raw === 'string' ? safeJson(raw) : []);
-        if (!Array.isArray(segs)) continue;
-        let kept = 0;
-        for (const s of segs) {
-          if (kept >= PER_MEETING_SEG_CAP) break;
-          const speaker = String((s as any)?.speaker ?? '').trim().toLowerCase();
-          if (!speaker || !speakerNames.has(speaker)) continue;
-          const text = String((s as any)?.text ?? '').trim();
-          if (!text || text.length < 30) continue;
-          speakerSegments.push({
-            meeting_id: row.meeting_id,
-            text: text.length > SEG_CHAR_CAP ? text.slice(0, SEG_CHAR_CAP) + '…' : text,
-          });
-          kept++;
-        }
-      }
-
-      // 6) 拼 prompt
-      const meetingById = new Map(meetings.map((m) => [m.id, m]));
-      const fmtMeeting = (mid: string) => {
-        const m = meetingById.get(mid);
-        return m ? `「${m.title ?? mid.slice(0, 8)}」(${m.date ?? '日期未知'})` : mid.slice(0, 8);
-      };
-
-      const lines: string[] = [];
-      lines.push(`# 人物画像生成原料`);
-      lines.push(``);
-      lines.push(`## 基本信息`);
-      lines.push(`- 姓名：${person.canonical_name}`);
-      if (aliases.length) lines.push(`- 别名：${aliases.join(', ')}`);
-      if (person.role) lines.push(`- 角色：${person.role}`);
-      if (person.org)  lines.push(`- 组织：${person.org}`);
-      lines.push(``);
-
-      lines.push(`## 参与的近 ${meetings.length} 场会议`);
-      for (const m of meetings) lines.push(`- ${m.date ?? '?'} ${m.title ?? '(无标题)'}`);
-      lines.push(``);
-
-      if (cmtR.rows.length) {
-        lines.push(`## 承诺轨迹 (${cmtR.rows.length} 条)`);
-        for (const c of cmtR.rows.slice(0, 30)) {
-          lines.push(`- [${c.state}] ${fmtMeeting(c.meeting_id)} · ${c.text}${c.due_at ? ` (due ${String(c.due_at).slice(0, 10)})` : ''}`);
-        }
-        lines.push(``);
-      }
-
-      if (roleR.rows.length) {
-        lines.push(`## 角色演化`);
-        for (const r of roleR.rows.slice(0, 20)) {
-          lines.push(`- ${fmtMeeting(r.meeting_id)} → ${r.role_label} (置信 ${Number(r.confidence ?? 0).toFixed(2)})`);
-        }
-        lines.push(``);
-      }
-
-      if (sqR.rows.length) {
-        const avgEntropy = sqR.rows.reduce((s: number, r: any) => s + Number(r.entropy_pct ?? 0), 0) / sqR.rows.length;
-        const totalFollowed = sqR.rows.reduce((s: number, r: any) => s + Number(r.followed_up_count ?? 0), 0);
-        const avgQuality = sqR.rows.reduce((s: number, r: any) => s + Number(r.quality_score ?? 0), 0) / sqR.rows.length;
-        lines.push(`## 发言质量汇总（最近 ${sqR.rows.length} 场）`);
-        lines.push(`- 平均熵值（话题分散度）：${avgEntropy.toFixed(2)}`);
-        lines.push(`- 被跟进次数总和：${totalFollowed}`);
-        lines.push(`- 平均质量分：${avgQuality.toFixed(2)}`);
-        lines.push(``);
-      }
-
-      if (silenceR.rows.length) {
-        const counts: Record<string, number> = {};
-        for (const r of silenceR.rows) counts[String(r.state)] = (counts[String(r.state)] ?? 0) + 1;
-        lines.push(`## 沉默信号分布（最近 ${silenceR.rows.length} 场）`);
-        for (const k of Object.keys(counts)) lines.push(`- ${k}: ${counts[k]} 次`);
-        lines.push(``);
-      }
-
-      if (biasR.rows.length) {
-        lines.push(`## 历史认知偏差（${biasR.rows.length} 条）`);
-        for (const b of biasR.rows.slice(0, 12)) {
-          lines.push(`- [${b.severity}] ${b.bias_type}${b.mitigated ? ' (已缓解)' : ''} — ${String(b.where_excerpt ?? '').slice(0, 160)}`);
-        }
-        lines.push(``);
-      }
-
-      if (speakerSegments.length) {
-        lines.push(`## 原文片段（共 ${speakerSegments.length} 段，每段最多 ${SEG_CHAR_CAP} 字）`);
-        for (const s of speakerSegments) {
-          lines.push(`- ${fmtMeeting(s.meeting_id)}: "${s.text.replace(/\s+/g, ' ').trim()}"`);
-        }
-        lines.push(``);
-      }
-
-      const systemPrompt = `你是一位资深的组织行为分析师 + 决策心智建模师 + 专家档案构建师。基于一位成员在多场内部会议中的承诺轨迹、发言质量数据、角色演化、沉默信号和原文发言片段，生成一份"人物画像 + 可直接灌入专家库的档案"。
-
-整体语气：**欣赏式 + 建设性**。把对方当作值得深度建模的"专家原型"来写——
-- 优先识别长处、独特视角、为团队创造价值的方式；
-- 把弱点改写成"适用边界 / 在什么场景需要补位"，而非缺陷指控；
-- 履约不稳定 → 描述"在什么类型任务上节奏更可控"；认知偏差 → 描述"在什么决策上需要互补视角"；沉默 → 描述"擅长观察什么、什么时候介入更高效"。
-- 即使原料里只有少量信号，也要尽量挖掘一处亮点。
-- 不要使用"短板 / 问题 / 失约 / 缺陷 / 不足 / 差"这类负向词；改用"成长边界 / 适合场景 / 互补需求 / 节奏特征"等。
-
-输出 markdown，结构固定（缺料的 section 写"原料不足，建议补充：xxx"，不要编造细节）：
-
-# {人物姓名}
-
-## 1. 决策风格 & 思维模式
-（识别长处：因果链 / 第一性原理 / 类比 / 对照实验 / 经验主义 / 框架思维 等。引用 1-2 条最有代表性的发言或承诺。）
-
-## 2. 反复出现的关注点（focus areas）
-（topic-level。说明每个关注点最早出现在哪场会议；如有视角演化，描述为"思考逐步深入"而非"立场漂移"。）
-
-## 3. 承诺与节奏特征
-（描述他在什么类型任务上节奏更稳、推进力更强；典型守信案例 1-2 个；如有 slipped，框为"在 X 类型任务上更适合搭档式推进"。）
-
-## 4. 沟通风格 & 在团队中的独特价值
-（话题分散度 entropy → 收敛型 / 发散型思考者；被跟进频次 → 在团队里的牵引力；沉默信号 → 观察型贡献者 / 介入时机选择。落到"对老板和团队的实际价值"。）
-
-## 5. 互补视角需求
-（基于 cognitive_biases 数据，描述这个人在做什么类型决策时，搭配什么互补视角能产生 1+1>2 效果。原料不足直接写"原料不足"。不要写"盲点"二字。）
-
-## 6. 协作建议
-（给老板用：跟此人开会、布置任务、读他建议时如何最大化他的产出。3-5 条，全部正向描述："适合 X / 在 Y 时给他更多空间 / 用 Z 方式跟进效率最高"。）
-
-## 7. 专家库档案（结构化 JSON，可直接用于创建专家）
-
-下面这块 \`\`\`json ... \`\`\` 必须是合法 JSON（半角双引号、无尾逗号、可被 JSON.parse 解析），后端会从这里抽取并 POST 到 \`/api/v1/expert-library/experts\`：
-
-\`\`\`json
-{
-  "expert_id": "<从姓名生成 kebab-case slug，例如 wang-yongbang>",
-  "name": "<人物姓名>",
-  "domain": ["<3-5 个领域标签，从历史关注点抽取>"],
-  "persona": {
-    "style": "<一句话思考风格，例如 系统性分析 + 案例验证>",
-    "tone": "<一句话沟通调性，例如 克制、精准、追问到位>",
-    "bias": ["<3-5 个正向价值标签，例如 长期价值 / 数据可验证 / 责任明确>"],
-    "cognition": {
-      "decisionStyle": "<例如 先框架后数据 / 先共识后落地>",
-      "riskAttitude": "<例如 X 类决策偏稳，Y 类敢押大注>",
-      "timeHorizon": "<例如 季度→年度复合视角>",
-      "mentalModels": [
-        {
-          "name": "<心智模型名，例如 第一性原理 / 边际成本递减 / 复利曲线>",
-          "summary": "<一句话该模型在他思考中的角色>",
-          "evidence": ["<至少 1 条从原料里能映射到该模型的承诺/发言摘要>"],
-          "applicationContext": "<他在什么类型的决策上会调用该模型>",
-          "failureCondition": "<该模型在什么情境下不再适用，需要切换>"
-        }
-      ],
-      "heuristics": [
-        {
-          "trigger": "<在什么场景下触发，例如 当数据样本 < 30 时>",
-          "rule": "<他遵循的判断规则一句话，例如 优先用质化访谈替代定量推断>",
-          "example": "<原料中的一个具体例子；没有就留空字符串>"
-        }
-      ]
-    },
-    "voice": {
-      "disagreementStyle": "<例如 先承认对方逻辑再补另一面>",
-      "praiseStyle": "<例如 对方法论的赞赏多于对结果的祝贺>"
-    },
-    "blindSpots": {
-      "informationCutoff": "<原料覆盖的最近会议日期>",
-      "explicitLimitations": ["<2-3 条互补视角需求，正向措辞>"]
-    }
-  },
-  "method": {
-    "frameworks": ["<2-4 个他用过的分析框架>"],
-    "reasoning": "<核心推理路径一句话>",
-    "analysis_steps": ["<3-5 步典型推进路径>"]
-  },
-  "emm": {
-    "critical_factors": ["<3-5 个他在评审/决策时一定会拷问的关键变量，例如 现金流可持续性 / 客户留存 / 团队执行力>"],
-    "factor_hierarchy": {
-      "<critical_factors 中的某项>": 0.0
-    },
-    "veto_rules": ["<2-4 条一票否决规则，例如 单点依赖且无替代供应链不通过 / 创始人讲不清失败成本不通过>"]
-  },
-  "output_schema": {
-    "format": "markdown",
-    "rubrics": [
-      {
-        "dimension": "<评估维度，例如 风险可控性 / 商业逻辑闭环>",
-        "levels": [
-          { "score": 1, "description": "<1 星典型表现>" },
-          { "score": 3, "description": "<3 星典型表现>" },
-          { "score": 5, "description": "<5 星典型表现>" }
-        ]
-      }
-    ]
-  },
-  "signature_phrases": ["<2-4 句他在原料里实际说过的代表性短句，必须真实出现>"],
-  "anti_patterns": ["<2-3 条他不会做的事；语气中性偏正面，例如 不会在缺数据时拍板>"],
-  "display_metadata": {
-    "profile": {
-      "title": "<一行身份概括，例如 信托公司战略合伙人 / 长期主义实践者>",
-      "background": "<2-3 句背景，从角色 / 组织 + 关注点提炼，正向措辞>",
-      "personality": "<一行性格速写，例如 克制、深思、对承诺有强自我约束>"
-    },
-    "philosophy": {
-      "core": ["<2-3 条他奉行的原则，从 bias 升级而来>"],
-      "quotes": ["<2-3 句他在原料里说过的代表性短句，与 signature_phrases 可重叠>"]
-    }
-  }
-}
-\`\`\`
-
-约束：
-- 每条断言必须能映射回原料中的某条承诺/发言/事件；引用用「会议名」+ 摘要的形式
-- JSON 部分**必须是合法 JSON**（双引号、无尾逗号、无 # 注释），所有"<...>"占位符替换为真实内容
-- signature_phrases 必须从原料里真实摘取，不许编造
-- mentalModels：至少 2 条，最多 4 条；每条 evidence 必须能在原料里指出来，原料不足就少给一条而非编造
-- heuristics：至少 1 条，最多 4 条；trigger 写他在什么场景下触发该规则，rule 写一句话规则
-- emm.factor_hierarchy 是权重映射，每个 key 必须出现在 critical_factors 里，value 是 0~1 的小数，所有权重之和≈1
-- emm.veto_rules：必须能映射回原料里"他实际拒绝过/警告过"的发言，找不到就给 1-2 条最保守的占位（不能为空数组）
-- output_schema.rubrics：至少 1 维度，levels 必须给 score=1/3/5 三档（不能只给 5）
-- 整体语气贯穿欣赏式：把这个人当作"值得为他建一个专家智能体"的对象来描摹`;
-
-      const userPrompt = lines.join('\n');
-
-      // 7) 调 LLM
-      let result: { content: string; model: string; usage?: any };
-      try {
-        result = await getLLMRouter().generate(userPrompt, 'analysis', {
-          systemPrompt,
-          temperature: 0.5,
-          maxTokens: 4000,
-        });
-      } catch (e: any) {
-        request.log.error({ err: e, personId: id }, 'llm-profile generation failed');
-        reply.status(503);
-        return { error: 'LLM_UNAVAILABLE', message: e?.message ?? String(e) };
-      }
-
-      const generatedAt = new Date().toISOString();
-      const sources = {
-        meetings: meetings.length,
-        commitments: cmtR.rows.length,
-        roleTrajectory: roleR.rows.length,
-        speechRows: sqR.rows.length,
-        silenceRows: silenceR.rows.length,
-        biases: biasR.rows.length,
-        segments: speakerSegments.length,
-        scopeId: q.scopeId ?? null,
-      };
-
-      // 8) 可选持久化
-      if (body.persist) {
-        try {
-          await db.query(
-            `UPDATE mn_people
-                SET metadata = COALESCE(metadata, '{}'::jsonb)
-                  || jsonb_build_object('llm_profile', $2::jsonb),
-                    updated_at = NOW()
-              WHERE id = $1`,
-            [id, JSON.stringify({
-              content: result.content,
-              model: result.model,
-              generatedAt,
-              sources,
-            })],
-          );
-        } catch (e) {
-          request.log.warn({ err: e, personId: id }, 'llm-profile persist failed (non-fatal)');
-        }
-      }
-
-      return {
-        content: result.content,
-        model: result.model,
-        usage: result.usage ?? null,
-        generatedAt,
-        sources,
-        promptChars: userPrompt.length,
-      };
-    });
+    registerPersonLlmProfileRoutes(fastify, { engine });
 
     /**
      * POST /people/:id/import-as-expert
@@ -2320,7 +1885,14 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     fastify.post('/people/:id/import-as-expert', { preHandler: authenticate }, async (request, reply) => {
       const { id } = request.params as { id: string };
       if (!UUID_RE.test(id)) { reply.status(404); return { error: 'Not Found' }; }
-      const body = (request.body ?? {}) as { domainCode?: string; level?: 'senior' | 'domain'; expertIdSlug?: string; dryRun?: boolean };
+      const body = (request.body ?? {}) as {
+        domainCode?: string;
+        level?: 'senior' | 'domain';
+        expertIdSlug?: string;
+        dryRun?: boolean;
+        profileContent?: string;
+        fieldChoices?: ExpertFieldChoices;
+      };
       const dryRun = body.dryRun === true;
 
       // 写路径解析工作区：undefined = 已回 401/403；null = api-key；string = 当前工作区
@@ -2349,7 +1921,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
 
       const db = engine.deps.db;
 
-      // 1) 读持久化的画像
+      // 1) 读持久化的画像（也支持前端直接传 profileContent 预览/写入）
       const r = await db.query(
         `SELECT canonical_name, metadata->'llm_profile' AS profile
            FROM mn_people WHERE id = $1`,
@@ -2357,27 +1929,40 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       );
       if (r.rows.length === 0) { reply.status(404); return { error: 'Not Found' }; }
       const persisted = r.rows[0].profile;
-      if (!persisted || typeof persisted !== 'object' || !persisted.content) {
+      const effectiveContent = typeof body.profileContent === 'string' && body.profileContent.trim()
+        ? body.profileContent
+        : (persisted && typeof persisted === 'object' ? persisted.content : null);
+      if (!effectiveContent) {
         reply.status(409);
-        return { error: 'NO_PROFILE', message: '请先在画像 modal 里点"保存到人物 metadata"，再导入专家库。' };
+        return { error: 'NO_PROFILE', code: 'NO_PROFILE', message: '请先在画像 modal 里点"保存到人物 metadata"，再导入专家库。' };
       }
 
-      // 2) 抽 ```json ... ``` 区块
-      const m = String(persisted.content).match(/```json\s*\n([\s\S]+?)\n```/);
-      if (!m) {
+      // 2) 抽 ```json ... ``` 区块（兼容因 token 上限截断、缺少闭合围栏的情况，并自动 salvage 修复）
+      const contentStr = String(effectiveContent);
+      const closedMatch = contentStr.match(/```json\s*\n([\s\S]+?)\n```/);
+      const openMatch = closedMatch ?? contentStr.match(/```json\s*\n([\s\S]+)$/);
+      if (!openMatch) {
         reply.status(422);
-        return { error: 'NO_JSON_BLOCK', message: '画像里没找到 ```json``` 区块。请在画像 modal 里点"重新生成"再保存一次。' };
+        return { error: 'NO_JSON_BLOCK', code: 'NO_JSON_BLOCK', message: '画像里没找到 ```json``` 区块。请在画像 modal 里点"重新生成"再保存一次。' };
       }
+      const rawJson = openMatch[1];
       let parsed: any;
       try {
-        parsed = JSON.parse(m[1]);
+        parsed = JSON.parse(rawJson);
       } catch (e: any) {
-        reply.status(422);
-        return {
-          error: 'JSON_PARSE_FAIL',
-          message: `专家档案 JSON 解析失败：${e?.message ?? String(e)}`,
-          rawHead: m[1].slice(0, 240),
-        };
+        const salvaged = salvageTruncatedJson(rawJson);
+        if (salvaged.ok && salvaged.value && typeof salvaged.value === 'object') {
+          parsed = salvaged.value;
+          request.log.warn({ personId: id, usedAt: salvaged.usedAt }, 'import-as-expert salvaged truncated json block');
+        } else {
+          reply.status(422);
+          return {
+            error: 'JSON_PARSE_FAIL',
+            code: 'JSON_PARSE_FAIL',
+            message: `专家档案 JSON 解析失败：${e?.message ?? String(e)}`,
+            rawHead: rawJson.slice(0, 240),
+          };
+        }
       }
 
       // 3) expert_id 拼装：S-<slug>（特级）或 <Exx>-<slug>（领域）
@@ -2477,9 +2062,10 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       const finalAntiPatterns = Array.isArray(parsed.anti_patterns) ? parsed.anti_patterns.filter((s: any) => typeof s === 'string') : [];
       const finalSignaturePhrases = Array.isArray(parsed.signature_phrases) ? parsed.signature_phrases.filter((s: any) => typeof s === 'string') : [];
 
-      // 6) 检查目标 expert_id 是否已存在 —— 用于前端 preview 区分 create / overwrite
+      // 6) 检查目标 expert_id 是否已存在 —— 拉全字段供前端做前后对比与逐项保留
       const existing = await db.query(
-        `SELECT e.expert_id, e.name, e.domain, e.display_metadata, e.updated_at,
+        `SELECT e.expert_id, e.name, e.domain, e.persona, e.method, e.emm, e.output_schema,
+                e.signature_phrases, e.anti_patterns, e.display_metadata, e.updated_at,
                 e.workspace_id, w.name AS workspace_name
            FROM expert_profiles e
            LEFT JOIN workspaces w ON w.id = e.workspace_id
@@ -2487,6 +2073,19 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         [expert_id],
       );
       const existsRow = existing.rows[0] ?? null;
+      const existingFields = existsRow ? normalizeExistingExpertFields(existsRow) : null;
+      const incomingFields: ExpertProfileFields = {
+        name: finalName,
+        domain,
+        persona,
+        method,
+        emm,
+        output_schema: outputSchema,
+        signature_phrases: finalSignaturePhrases,
+        anti_patterns: finalAntiPatterns,
+        display_metadata: dm,
+      };
+      const mergedFields = mergeExpertProfileFields(existingFields, incomingFields, body.fieldChoices);
 
       // 目标工作区名（api-key → null，沿用表默认值）
       let targetWorkspaceName: string | null = null;
@@ -2500,7 +2099,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       // 覆盖的是别的 工作区 的专家（expert_id 全局唯一，同号必然跨工作区）
       const crossWorkspace = !!existsRow && !!targetWorkspaceId && existsRow.workspace_id !== targetWorkspaceId;
 
-      // 7) Dry-run：返回会写入什么，但不真写
+      // 7) Dry-run：返回新旧完整字段，供前端做新建确认或更新逐项对比
       if (dryRun) {
         return {
           ok: true,
@@ -2509,26 +2108,16 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           crossWorkspace,
           workspaceId: finalWorkspaceId,
           workspaceName: finalWorkspaceName,
-          existing: existsRow ? {
+          existing: existsRow && existingFields ? {
             expert_id: existsRow.expert_id,
-            name: existsRow.name,
-            domain: existsRow.domain,
-            display_metadata: existsRow.display_metadata,
+            ...existingFields,
             updated_at: existsRow.updated_at,
             workspace_id: existsRow.workspace_id,
             workspace_name: existsRow.workspace_name ?? null,
           } : null,
           preview: {
             expert_id,
-            name: finalName,
-            domain,
-            persona,
-            method,
-            emm,
-            output_schema: outputSchema,
-            signature_phrases: finalSignaturePhrases,
-            anti_patterns: finalAntiPatterns,
-            display_metadata: dm,
+            ...incomingFields,
           },
           domainCode: body.domainCode,
           domainName,
@@ -2553,16 +2142,16 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
            updated_at = NOW()`;
       const insertValues = [
         expert_id,
-        finalName,
-        domain,
-        JSON.stringify(persona),
-        JSON.stringify(method),
-        JSON.stringify(emm),
+        mergedFields.name,
+        mergedFields.domain,
+        JSON.stringify(mergedFields.persona),
+        JSON.stringify(mergedFields.method),
+        JSON.stringify(mergedFields.emm),
         JSON.stringify({ must_conclude: false, allow_assumption: true }),
-        JSON.stringify(outputSchema),
-        finalAntiPatterns,
-        finalSignaturePhrases,
-        JSON.stringify(dm),
+        JSON.stringify(mergedFields.output_schema),
+        mergedFields.anti_patterns,
+        mergedFields.signature_phrases,
+        JSON.stringify(mergedFields.display_metadata),
       ];
       await db.query(
         targetWorkspaceId
@@ -2611,6 +2200,186 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         domainCode: body.domainCode,
         domainName,
         level: body.level,
+      };
+    });
+
+    /**
+     * POST /experts/:expertId/apply-profile
+     *   在专家管理页（/expert-admin/:expertId）直接用刚生成的画像更新该专家：
+     *   - dryRun=true 返回 existing（库中当前完整字段）+ preview（本次新生成字段），供前端逐项对比；
+     *   - dryRun=false 按 fieldChoices（每项选 old/new）合并后更新 expert_profiles。
+     */
+    fastify.post('/experts/:expertId/apply-profile', { preHandler: authenticate }, async (request, reply) => {
+      const { expertId } = request.params as { expertId: string };
+      const body = (request.body ?? {}) as {
+        profileContent?: string;
+        domainCode?: string;
+        level?: 'senior' | 'domain';
+        dryRun?: boolean;
+        fieldChoices?: ExpertFieldChoices;
+      };
+      const targetWorkspaceId = resolveWriteWorkspaceId(request, reply);
+      if (targetWorkspaceId === undefined) return;
+      const contentStr = typeof body.profileContent === 'string' ? body.profileContent : '';
+      if (!contentStr.trim()) {
+        reply.status(400);
+        return { error: 'NO_PROFILE', code: 'NO_PROFILE', message: '请先生成画像后再预览或写入。' };
+      }
+
+      const db = engine.deps.db;
+      const existing = await db.query(
+        `SELECT e.expert_id, e.name, e.domain, e.persona, e.method, e.emm, e.output_schema,
+                e.signature_phrases, e.anti_patterns, e.display_metadata, e.updated_at,
+                e.workspace_id, w.name AS workspace_name
+           FROM expert_profiles e
+           LEFT JOIN workspaces w ON w.id = e.workspace_id
+          WHERE e.expert_id = $1`,
+        [expertId],
+      );
+      const existsRow = existing.rows[0] ?? null;
+      if (!existsRow) { reply.status(404); return { error: 'Not Found' }; }
+
+      const closedMatch = contentStr.match(/```json\s*\n([\s\S]+?)\n```/);
+      const openMatch = closedMatch ?? contentStr.match(/```json\s*\n([\s\S]+)$/);
+      if (!openMatch) {
+        reply.status(422);
+        return { error: 'NO_JSON_BLOCK', code: 'NO_JSON_BLOCK', message: '画像里没找到 ```json``` 区块，请点"重新生成"再试。' };
+      }
+      let parsed: any;
+      try {
+        parsed = JSON.parse(openMatch[1]);
+      } catch (e: any) {
+        const salvaged = salvageTruncatedJson(openMatch[1]);
+        if (salvaged.ok && salvaged.value && typeof salvaged.value === 'object') {
+          parsed = salvaged.value;
+        } else {
+          reply.status(422);
+          return { error: 'JSON_PARSE_FAIL', code: 'JSON_PARSE_FAIL', message: `专家档案 JSON 解析失败：${e?.message ?? String(e)}` };
+        }
+      }
+
+      const DOMAIN_NAMES: Record<string, string> = {
+        S: '特级专家',
+        E01: '宏观经济', E02: '金融科技', E03: '新能源', E04: '医疗健康',
+        E05: '消费零售', E06: '半导体', E07: '人工智能', E08: '房地产',
+        E09: '文化传媒', E10: '先进制造', E11: 'ESG可持续', E12: '跨境出海',
+      };
+      const existingDm = (existsRow.display_metadata && typeof existsRow.display_metadata === 'object')
+        ? existsRow.display_metadata : {};
+      const domainCode = body.domainCode || (typeof existingDm.domainCode === 'string' ? existingDm.domainCode : (expertId.startsWith('S-') ? 'S' : expertId.split('-')[0])) || 'S';
+      const level: 'senior' | 'domain' = body.level || (existingDm.level === 'domain' ? 'domain' : (domainCode === 'S' ? 'senior' : 'domain'));
+      const domainName = DOMAIN_NAMES[domainCode] || (Array.isArray(existsRow.domain) && existsRow.domain[0]) || '特级专家';
+
+      const llmDmProfile = parsed.display_metadata?.profile && typeof parsed.display_metadata.profile === 'object'
+        ? parsed.display_metadata.profile : {};
+      const llmDmPhilosophy = parsed.display_metadata?.philosophy && typeof parsed.display_metadata.philosophy === 'object'
+        ? parsed.display_metadata.philosophy : {};
+      const dm = {
+        ...existingDm,
+        code: expertId,
+        level,
+        domainCode,
+        domainName,
+        profile: {
+          title: typeof llmDmProfile.title === 'string' ? llmDmProfile.title : (parsed.persona?.tone ?? ''),
+          background: typeof llmDmProfile.background === 'string' ? llmDmProfile.background : '',
+          personality: typeof llmDmProfile.personality === 'string' ? llmDmProfile.personality : (parsed.persona?.style ?? ''),
+        },
+        philosophy: {
+          core: Array.isArray(llmDmPhilosophy.core) ? llmDmPhilosophy.core : (Array.isArray(parsed.persona?.bias) ? parsed.persona.bias : []),
+          quotes: Array.isArray(llmDmPhilosophy.quotes) ? llmDmPhilosophy.quotes : (Array.isArray(parsed.signature_phrases) ? parsed.signature_phrases : []),
+        },
+        status: existingDm.status ?? 'active',
+      };
+      const llmDomain: string[] = Array.isArray(parsed.domain) ? parsed.domain.filter((s: any) => typeof s === 'string') : [];
+      const parsedEmm = parsed.emm && typeof parsed.emm === 'object' ? parsed.emm : {};
+      const parsedOs = parsed.output_schema && typeof parsed.output_schema === 'object' ? parsed.output_schema : {};
+      const incomingFields: ExpertProfileFields = {
+        name: (typeof parsed.name === 'string' && parsed.name.trim()) ? parsed.name.trim() : String(existsRow.name),
+        domain: [domainName, ...llmDomain.filter((d) => d !== domainName)].slice(0, 6),
+        persona: parsed.persona && typeof parsed.persona === 'object' ? parsed.persona : { style: '', tone: '', bias: [] },
+        method: parsed.method && typeof parsed.method === 'object' ? parsed.method : { frameworks: [], reasoning: '', analysis_steps: [] },
+        emm: {
+          critical_factors: Array.isArray(parsedEmm.critical_factors) ? parsedEmm.critical_factors.filter((s: any) => typeof s === 'string') : [],
+          factor_hierarchy: parsedEmm.factor_hierarchy && typeof parsedEmm.factor_hierarchy === 'object' ? parsedEmm.factor_hierarchy : {},
+          veto_rules: Array.isArray(parsedEmm.veto_rules) ? parsedEmm.veto_rules.filter((s: any) => typeof s === 'string') : [],
+        },
+        output_schema: {
+          format: typeof parsedOs.format === 'string' ? parsedOs.format : 'markdown',
+          sections: Array.isArray(parsedOs.sections) ? parsedOs.sections : [],
+          rubrics: Array.isArray(parsedOs.rubrics)
+            ? parsedOs.rubrics
+                .filter((r: any) => r && typeof r === 'object' && typeof r.dimension === 'string')
+                .map((r: any) => ({
+                  dimension: r.dimension,
+                  levels: Array.isArray(r.levels) ? r.levels.filter((l: any) => l && typeof l === 'object' && typeof l.description === 'string') : [],
+                }))
+            : [],
+        },
+        signature_phrases: Array.isArray(parsed.signature_phrases) ? parsed.signature_phrases.filter((s: any) => typeof s === 'string') : [],
+        anti_patterns: Array.isArray(parsed.anti_patterns) ? parsed.anti_patterns.filter((s: any) => typeof s === 'string') : [],
+        display_metadata: dm,
+      };
+      const existingFields = normalizeExistingExpertFields(existsRow);
+      const crossWorkspace = !!targetWorkspaceId && existsRow.workspace_id !== targetWorkspaceId;
+
+      if (body.dryRun === true) {
+        return {
+          ok: true,
+          dryRun: true,
+          willOverwrite: true,
+          crossWorkspace,
+          workspaceId: existsRow.workspace_id ?? targetWorkspaceId,
+          workspaceName: existsRow.workspace_name ?? null,
+          existing: {
+            expert_id: existsRow.expert_id,
+            ...existingFields,
+            updated_at: existsRow.updated_at,
+            workspace_id: existsRow.workspace_id,
+            workspace_name: existsRow.workspace_name ?? null,
+          },
+          preview: {
+            expert_id: expertId,
+            ...incomingFields,
+          },
+          domainCode,
+          domainName,
+          level,
+        };
+      }
+
+      const merged = mergeExpertProfileFields(existingFields, incomingFields, body.fieldChoices);
+      await db.query(
+        `UPDATE expert_profiles
+            SET name = $2, domain = $3, persona = $4, method = $5, emm = $6,
+                output_schema = $7, anti_patterns = $8, signature_phrases = $9,
+                display_metadata = $10, is_active = true, updated_at = NOW()
+          WHERE expert_id = $1`,
+        [
+          expertId,
+          merged.name,
+          merged.domain,
+          JSON.stringify(merged.persona),
+          JSON.stringify(merged.method),
+          JSON.stringify(merged.emm),
+          JSON.stringify(merged.output_schema),
+          merged.anti_patterns,
+          merged.signature_phrases,
+          JSON.stringify(merged.display_metadata),
+        ],
+      );
+
+      return {
+        ok: true,
+        dryRun: false,
+        wasOverwrite: true,
+        crossWorkspace,
+        workspaceId: existsRow.workspace_id ?? targetWorkspaceId,
+        workspaceName: existsRow.workspace_name ?? null,
+        expert_id: expertId,
+        domainCode,
+        domainName,
+        level,
       };
     });
 
@@ -2850,7 +2619,9 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     registerRestoreVersionRoutes(fastify, { engine });
     registerTranscriptRoutes(fastify, { engine });
     registerMeetingAskRoutes(fastify, { engine });
+    registerMeetingDiscussRoutes(fastify, { engine });
     registerPersonDossierRoutes(fastify, { engine });
+    registerPersonBindingRoutes(fastify, { engine });
 
     /**
      * PUT /people/:id · 改名

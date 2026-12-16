@@ -1,10 +1,11 @@
 import { beijing, createDispatch, type Dispatch } from '../../../kernel/operations/dispatch.js';
+import { startMomentCardArtBackfill, type MomentArtTx } from './cardArt.js';
 import { artApproved, generateMomentArt, momentKinds } from './art.js';
 import { startRemoteInfographicWorker } from '../infographics/remoteWorker.js';
 import { enrichNext, enrichmentAuthorized } from '../sources/archive/publicDispatch.js';
 import { createMomentWriter } from './claude.js';
 import { draftMoment } from './draft.js';
-import { saveMoment } from './repository.js';
+import { displayedMomentQuotes, momentQuoteKey, saveMoment } from './repository.js';
 import { loadMomentSources } from './sources.js';
 import type { MomentDb } from './types.js';
 
@@ -40,8 +41,14 @@ export function runMomentBatch(
       meetingsOnly,
     );
     let selected = 0;
+    // The same sentence copied into several documents yields one card, whether they arrive in one round
+    // or several, whatever their PDF glyphs or spacing. A holder that stops being displayed frees the sentence.
+    const taken = new Set((await displayedMomentQuotes(db, workspaceId)).map(momentQuoteKey));
     for (const source of sources) {
-      const draft = draftMoment(source.passages);
+      const found = draftMoment(source.passages);
+      const key = found ? momentQuoteKey(found.quote) : null;
+      const draft = found && key && !taken.has(key) ? found : null;
+      if (draft && key) taken.add(key);
       await saveMoment(db, workspaceId, source, draft);
       if (draft) selected++;
     }
@@ -78,6 +85,11 @@ export function startMomentWorker(options: WorkerOptions) {
     cloud &&
     env.CONTENT_INFOGRAPHIC_WORKER_ENABLED !== 'false'
       ? startRemoteInfographicWorker({ query, withWorkspaceTx: tx, workerId: beijing, env, dispatch, log })
+      : undefined;
+  // 一笺一画：本机有库、连不上 Bella，只负责排队和收图，出图交给能连 Bella 的节点。
+  const cardArt =
+    options.dispatch && !cloud && env.MOMENTS_CARD_ART_BACKFILL !== 'false'
+      ? startMomentCardArtBackfill({ query, tx: tx as unknown as MomentArtTx, log })
       : undefined;
   let running: Promise<void> | undefined;
   let waiting = false;
@@ -219,12 +231,17 @@ export function startMomentWorker(options: WorkerOptions) {
   const timer = setInterval(() => void tick(), minutes * 60_000);
   if (!options.keepAlive) timer.unref();
   void tick();
+  // 重启后旧实例的心跳在 90 秒内仍有效，新实例这段时间领不到任务；补跑一轮，免得等满整个间隔。
+  const warmup = dispatch && minutes > 2 ? setTimeout(() => void tick(), 100_000) : undefined;
+  if (warmup && !options.keepAlive) warmup.unref();
   return {
     async stop() {
       active = false;
       clearInterval(timer);
+      if (warmup) clearTimeout(warmup);
       await running;
       await infographicWorker?.stop();
+      await cardArt?.stop();
       await own?.stop();
     },
     runNow: tick,

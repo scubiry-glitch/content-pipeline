@@ -25,18 +25,30 @@ export async function fetchLiveWorkersByWorkspace(
   const reg = await db.query("SELECT to_regclass('dispatch_workers') IS NOT NULL AS ready");
   if (!reg.rows[0]?.ready) return map;
 
+  // 节点是否在线是节点属性，不是工作区属性：心跳逐工作区写入，重启或链路慢时首轮要几分钟才铺满，
+  // 期间按工作区判离线会把显式派给它的任务转走（2026-12-14 cloud-worker-14 实测）。
+  // 本工作区有新鲜行用本工作区的；没有就借该节点在其它工作区最新的一行。
   const { rows } = await db.query(
     `SELECT workspace_id::text AS workspace_id, worker, features, free
        FROM dispatch_workers
-      WHERE workspace_id = ANY($1::uuid[])
-        AND heartbeat > NOW() - INTERVAL '90 seconds'`,
-    [unique],
+      WHERE heartbeat > NOW() - INTERVAL '90 seconds'
+      ORDER BY heartbeat DESC`,
+    [],
   );
-  for (const row of rows as Array<{ workspace_id: string; worker: string; features: string[]; free: number }>) {
-    const list = map.get(row.workspace_id);
-    const entry: Worker = { worker: row.worker, features: row.features ?? [], free: Number(row.free ?? 0) };
-    if (list) list.push(entry);
-    else map.set(row.workspace_id, [entry]);
+  type Row = { workspace_id: string; worker: string; features: string[]; free: number };
+  const toWorker = (row: Row): Worker => ({ worker: row.worker, features: row.features ?? [], free: Number(row.free ?? 0) });
+  const freshestByWorker = new Map<string, Row>();
+  for (const row of rows as Row[]) {
+    if (!freshestByWorker.has(row.worker)) freshestByWorker.set(row.worker, row);
+  }
+  for (const ws of unique) {
+    const own = (rows as Row[]).filter((row) => row.workspace_id === ws);
+    const seen = new Set(own.map((row) => row.worker));
+    const list = own.map(toWorker);
+    for (const [worker, row] of freshestByWorker) {
+      if (!seen.has(worker)) list.push(toWorker(row));
+    }
+    if (list.length) map.set(ws, list);
   }
   return map;
 }

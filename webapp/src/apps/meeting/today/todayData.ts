@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { meetingNotesApi, type MeetingTodayBucket, type MeetingTodayItem, type MeetingTodayStats } from '../../../api/meetingNotes';
+import { useViewCache } from '../../../shared/viewCache';
 
 type TodayStats = Required<MeetingTodayStats>;
 
@@ -29,18 +30,33 @@ export async function fetchRecentMeetings() {
 type LoadState<T> = { status: 'loading' | 'error'; data?: undefined } | { status: 'ready'; data: T };
 
 // 跟进和最近会议独立呈现和重试，不互相阻塞。
-export function useTodaySection<T>(load: () => Promise<T>) {
+export function useTodaySection<T>(load: () => Promise<T>, cacheKey?: string) {
+  const cache = useViewCache();
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<LoadState<T>>({ status: 'loading' });
+  const [state, setState] = useState<LoadState<T>>(() => {
+    const hit = cacheKey ? cache?.get<T>(cacheKey) : undefined;
+    return hit ? { status: 'ready', data: hit.data } : { status: 'loading' };
+  });
   useEffect(() => {
     let active = true;
-    setState({ status: 'loading' });
+    const hit = attempt === 0 && cacheKey ? cache?.get<T>(cacheKey) : undefined;
+    if (hit) {
+      setState({ status: 'ready', data: hit.data });
+    } else {
+      setState({ status: 'loading' });
+    }
     load().then(
-      data => { if (active) setState({ status: 'ready', data }); },
-      () => { if (active) setState({ status: 'error' }); },
+      data => {
+        if (!active) return;
+        if (cacheKey) cache?.set(cacheKey, data);
+        setState({ status: 'ready', data });
+      },
+      () => {
+        if (active && !hit) setState({ status: 'error' });
+      },
     );
     return () => { active = false; };
-  }, [load, attempt]);
+  }, [load, attempt, cache, cacheKey]);
   return { ...state, retry: () => setAttempt(n => n + 1) };
 }
 

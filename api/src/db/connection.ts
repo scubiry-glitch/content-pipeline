@@ -20,6 +20,21 @@ export interface DBConfig {
   ssl?: boolean;
 }
 
+function logPoolError(err: Error): void {
+  console.error('Unexpected database pool error:', err);
+}
+
+/**
+ * pg-pool 只在连接空闲时挂 error 监听；连接被借出、两条语句之间（事务里等 LLM 时最常见）
+ * 若隧道重置，Client 会 emit 'error' 而无人监听 → 整个进程崩溃，重启后 startup-reap 判死所有在途 run。
+ * 给每条新连接挂常驻监听：只记日志，借用方下一条语句自然失败并走自己的错误处理。
+ */
+export function guardCheckedOutClients(p: Pick<Pool, 'on'>): void {
+  p.on('connect', (client) => {
+    client.on('error', logPoolError);
+  });
+}
+
 export function createPool(): Pool {
   if (!pool) {
     const databaseUrl = process.env.DATABASE_URL?.trim();
@@ -61,9 +76,8 @@ export function createPool(): Pool {
       });
     }
 
-    pool.on('error', (err) => {
-      console.error('Unexpected database pool error:', err);
-    });
+    pool.on('error', logPoolError);
+    guardCheckedOutClients(pool);
   }
   return pool;
 }
@@ -136,6 +150,8 @@ export async function initDatabase(config?: DBConfig): Promise<void> {
       keepAlive: true,
       keepAliveInitialDelayMillis: 5000,
     });
+    pool.on('error', logPoolError);
+    guardCheckedOutClients(pool);
   } else {
     createPool();
   }

@@ -2,13 +2,16 @@
 // 人物单页（Person Dossier）：信用分 + 关切议题 + 立场演变 + 承诺账本 + 参会记录（ADR-006 P2.4 / PRD-014 M2）
 
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useIsMobile } from '../../../shared/useIsMobile';
+import { ContentSkeleton } from '../../../shared/LoadingFrame';
+import { useViewCache } from '../../../shared/viewCache';
 import { PersonDossierHeader, type RangeMode } from './PersonDossierHeader';
 import './person-dossier.css';
 import { meetingTopicsLink } from '../../../shared/appLinks';
 import { meetingV1Api, type PersonDossierResponse } from '../v1Api';
 import { meetingNotesApi } from '../../../api/meetingNotes';
+import { useOptionalAuth } from '../../../contexts/AuthContext';
 import { PersonLLMProfileModal, type PersonExpertExport } from '../../../prototype/meeting/PersonLLMProfileModal';
 
 type CmtFilter = 'all' | 'done' | 'slipped' | 'active' | 'cancelled';
@@ -27,6 +30,11 @@ function fmtPct(v: number | null): string {
 
 export function PersonDossierPage() {
   const { id = '' } = useParams<{ id: string }>();
+  const auth = useOptionalAuth();
+  return <PersonDossierContent key={`${auth?.currentWorkspace?.id ?? ''}/${id}`} id={id} />;
+}
+
+function PersonDossierContent({ id }: { id: string }) {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const isMobile = useIsMobile(767);
@@ -37,16 +45,21 @@ export function PersonDossierPage() {
     initialMeetingId ? 'meeting' : initialScopeId ? 'scope' : 'all',
   );
   const [cmtFilter, setCmtFilter] = useState<CmtFilter>('all');
-  const [data, setData] = useState<PersonDossierResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const viewCache = useViewCache();
+  const cacheKey = id ? `meeting:person:${id}:${range}:${initialScopeId ?? ''}:${initialMeetingId ?? ''}` : '';
+  const initialHit = cacheKey ? viewCache?.get<PersonDossierResponse>(cacheKey)?.data : undefined;
+  const [data, setData] = useState<PersonDossierResponse | null>(() => initialHit ?? null);
+  const [loading, setLoading] = useState(() => !initialHit);
   const [error, setError] = useState<string | null>(null);
 
   // 专家档案：mn_people.metadata.expert_export（上次导入专家库的记录），只决定按钮文案和默认写回哪条
+  const auth = useOptionalAuth();
   const [expertOpen, setExpertOpen] = useState(false);
   const [expertExport, setExpertExport] = useState<PersonExpertExport | null>(null);
+  const [loadedWorkspace, setLoadedWorkspace] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || typeof meetingNotesApi.getPerson !== 'function') return;
     let current = true;
     meetingNotesApi.getPerson(id).then((person) => {
       if (!current) return;
@@ -61,7 +74,13 @@ export function PersonDossierPage() {
   useEffect(() => {
     if (!id) return;
     let current = true;
-    setLoading(true);
+    const hit = cacheKey ? viewCache?.get<PersonDossierResponse>(cacheKey)?.data : undefined;
+    if (hit) {
+      setData(hit);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     meetingV1Api.getPersonDossier(id, {
       days: range === '30d' ? 30 : null,
@@ -69,19 +88,29 @@ export function PersonDossierPage() {
       meetingId: range === 'meeting' ? initialMeetingId : null,
     }).then(res => {
       if (!current) return;
+      if (cacheKey) viewCache?.set(cacheKey, res);
       setData(res);
+      if (auth?.currentWorkspace) {
+        setLoadedWorkspace({ id: auth.currentWorkspace.id, name: auth.currentWorkspace.name });
+      }
       setLoading(false);
     }).catch(error => {
       if (!current) return;
-      setError(error?.message || '人物档案加载失败');
-      setData(null);
+      if (!hit) {
+        setError(error?.message || '人物档案加载失败');
+        setData(null);
+      }
       setLoading(false);
     });
     return () => { current = false; };
-  }, [id, range, initialScopeId, initialMeetingId]);
+  }, [id, range, initialScopeId, initialMeetingId, viewCache, cacheKey]);
 
   if (loading && !data) {
-    return <div className="mn-person-state" role="status">正在加载人物档案…</div>;
+    return (
+      <div className="mn-person-page">
+        <ContentSkeleton variant="detail" label="正在加载人物档案…" showBar />
+      </div>
+    );
   }
 
   if (error || !data) {
@@ -96,11 +125,11 @@ export function PersonDossierPage() {
   });
 
   return (
-    <div className="mn-person-page" data-testid="person-dossier-page" aria-busy={loading}>
+    <div className="mn-person-page mf-fade-in" data-testid="person-dossier-page" aria-busy={loading}>
       <PersonDossierHeader key={id} data={data} range={range} onRange={setRange}
         hasScope={Boolean(initialScopeId)} hasMeeting={Boolean(initialMeetingId)} />
 
-      {/* 专家档案：用最近会议纪要抽取出的内容做上下文，生成 / 更新 expert profile */}
+      {/* 专家档案：用最近会议纪要与知识文档做上下文，生成 / 更新 expert profile，并直达专家详情页 */}
       <section aria-label="专家档案" style={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12,
         padding: '12px 16px', border: '1px solid var(--line-2)', borderRadius: 8, background: 'var(--paper-2)',
@@ -108,31 +137,51 @@ export function PersonDossierPage() {
         <div style={{ minWidth: 0, flex: '1 1 320px' }}>
           <div style={{ fontSize: 13.5, fontWeight: 600 }}>专家档案</div>
           <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4, lineHeight: 1.55 }}>
-            点开后按该人物最近 10 场会议重新抽取承诺 / 角色 / 发言质量 / 沉默信号 / 认知偏差和原文片段，生成画像，预览确认后写入当前工作区的专家库。
+            结合该人物关联的会议纪要清单与知识文档生成画像，新建可直接确认，更新支持逐项对比保留旧版或采用新版。
           </div>
           {expertExport && (
             <div style={{ fontSize: 11.5, color: 'var(--ink-2)', marginTop: 4, overflowWrap: 'anywhere' }}>
-              已导出 <code style={{ fontFamily: 'var(--mono, monospace)' }}>{expertExport.expert_id}</code>
+              已关联专家{' '}
+              <Link
+                to={`/expert-admin/${encodeURIComponent(expertExport.expert_id)}`}
+                style={{ color: 'var(--ink)', textDecoration: 'underline', fontFamily: 'var(--mono, monospace)' }}
+              >
+                {expertExport.expert_id}
+              </Link>
               {expertExport.exportedAt && ` · 上次 ${new Date(expertExport.exportedAt).toLocaleString('zh-CN')}`}
             </div>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setExpertOpen(true)}
-          style={{
-            flex: 'none', minHeight: 34, padding: '6px 14px', borderRadius: 6, cursor: 'pointer',
-            border: '1px solid var(--ink)', background: 'var(--ink)', color: 'var(--paper)',
-            fontSize: 12.5, fontWeight: 500,
-          }}
-        >{expertExport ? '更新专家档案' : '生成专家档案'}</button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flex: 'none' }}>
+          {expertExport?.expert_id && (
+            <Link
+              to={`/expert-admin/${encodeURIComponent(expertExport.expert_id)}`}
+              style={{
+                display: 'inline-flex', alignItems: 'center', minHeight: 34, padding: '6px 14px',
+                borderRadius: 6, border: '1px solid var(--line)', background: 'var(--paper)',
+                color: 'var(--ink)', fontSize: 12.5, fontWeight: 500, textDecoration: 'none',
+              }}
+            >进入专家页面 ↗</Link>
+          )}
+          <button
+            type="button"
+            onClick={() => setExpertOpen(true)}
+            style={{
+              flex: 'none', minHeight: 34, padding: '6px 14px', borderRadius: 6, cursor: 'pointer',
+              border: '1px solid var(--ink)', background: 'var(--ink)', color: 'var(--paper)',
+              fontSize: 12.5, fontWeight: 500,
+            }}
+          >{expertExport ? '更新专家档案' : '生成专家档案'}</button>
+        </div>
       </section>
       {expertOpen && (
         <PersonLLMProfileModal
           personId={id}
           personName={data.person.name}
           expertExport={expertExport}
-          freshOnOpen
+          expectedWorkspace={loadedWorkspace}
+          onSwitchWorkspace={auth?.switchWorkspace}
+          selectSourcesFirst
           onExported={setExpertExport}
           onClose={() => setExpertOpen(false)}
         />

@@ -5,6 +5,7 @@ import {
   ListChecks, Network, Orbit, Settings2, Workflow,
 } from 'lucide-react';
 import { knowledgeAdmin, knowledgeNav, knowledgeSection } from './navigation';
+import { preloadKnowledgePath } from './preload';
 
 const icons = [LayoutDashboard, GitFork, FileText, Network, ChartNoAxesCombined, BookText];
 const adminIcons = [Orbit, Inbox, Workflow, ListChecks];
@@ -19,7 +20,10 @@ export function KnowledgeNavigation({ collapsed, close }: { collapsed: boolean; 
     return items.map((item, i) => {
       const active = item.to === current?.to;
       const Icon = symbols[i];
-      return <Link key={item.to} to={item.to} onClick={close} className={'kb-nav-link' + (active ? ' active' : '')}
+      return <Link key={item.to} to={item.to} onClick={close}
+        onMouseEnter={() => { void preloadKnowledgePath(item.to); }}
+        onFocus={() => { void preloadKnowledgePath(item.to); }}
+        className={'kb-nav-link' + (active ? ' active' : '')}
         title={item.label} aria-label={item.label} aria-current={active ? 'page' : undefined}>
         <Icon size={17} strokeWidth={1.75} aria-hidden="true" />{!collapsed && item.label}
       </Link>;
@@ -57,6 +61,9 @@ export function KnowledgeSections() {
   const selected = analysis ? Number(pathname === '/kb/timeline') :
     Number(section === (pathname === '/kb/runs' ? 'schedule' : 'details'));
   return <nav className="kb-secondary-nav" aria-label="切换视图">
-    {links.map(([label, to], i) => <Link key={label} to={to} aria-current={i === selected ? 'page' : undefined}>{label}</Link>)}
+    {links.map(([label, to], i) => <Link key={label} to={to}
+      onMouseEnter={() => { void preloadKnowledgePath(to); }}
+      onFocus={() => { void preloadKnowledgePath(to); }}
+      aria-current={i === selected ? 'page' : undefined}>{label}</Link>)}
   </nav>;
 }

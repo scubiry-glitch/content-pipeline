@@ -7,7 +7,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { takeBellaUsage, withRunArchive, clearArchiveLatch } from '../../../src/lib/archiveBatch.js';
-import { ClaudeCliLLMProvider, type ClaudeCliExec } from '../../../src/providers/claudeCliLlm.js';
+import { ClaudeCliLLMProvider, stderrTail, type ClaudeCliExec } from '../../../src/providers/claudeCliLlm.js';
 
 function fakeExec(out: any, capture: any = {}): ClaudeCliExec {
   return vi.fn(async (bin, args, stdin, env) => {
@@ -187,3 +187,13 @@ describe('ClaudeCliLLMProvider', () => {
     });
   });
 });
+
+describe('stderrTail · 非零退出附错误摘要', () => {
+  it('保留真实错误、剔除网关模型名提示、压成单行并截断', () => {
+    const err = 'Claude Code doesn\'t recognize the model "glm-5.3-flash", so ...\n[claude-code:unrecognized_model] {}\ndeploy/claude-cli-wrapper.sh: line 13: HOME: unbound variable\n';
+    expect(stderrTail(err)).toBe(': deploy/claude-cli-wrapper.sh: line 13: HOME: unbound variable');
+    expect(stderrTail('')).toBe('');
+    expect(stderrTail('x'.repeat(500)).length).toBe(302);
+  });
+});
+

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { mutateCache } from '../hooks/useSWRConfig';
+import { useViewCache } from '../shared/viewCache';
 import { openWelcomeGuide } from './FirstLoginGuide';
 
 type Tone = 'light' | 'dark';
@@ -18,6 +19,7 @@ interface Props {
 
 export function WorkspacePill({ tone = 'light', size = 'sm', beforeManage }: Props) {
   const { user, currentWorkspace, workspaces, switchWorkspace } = useAuth();
+  const viewCache = useViewCache();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,6 +54,7 @@ export function WorkspacePill({ tone = 'light', size = 'sm', beforeManage }: Pro
       setBusy(true);
       await switchWorkspace(wsId);
       setOpen(false);
+      viewCache?.clear();
       await mutateCache(() => true);
     } finally {
       setBusy(false);

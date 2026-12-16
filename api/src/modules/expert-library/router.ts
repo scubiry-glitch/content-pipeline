@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { withWorkspaceTx } from '../../kernel/workspace/index.js';
+import { listWorkspaceDiscussions, reviewWorkspaceDiscussion, reviewScores } from './discussions.js';
+import { readDesk } from './desk.js';
 // Expert Library Router — Fastify 插件
 // 挂载: fastify.register(createRouter(engine), { prefix: '/api/v1/expert-library' })
 
@@ -8,9 +10,10 @@ import { authenticate } from '../../middleware/auth.js';
 import type { StreamChunk } from '../../services/llm.js';
 import type { ClaudeProvider } from '../../providers/index.js';
 import type { ExpertEngine } from './ExpertEngine.js';
-import type { ExpertRequest, OutlineReviewRequest } from './types.js';
+import type { ExpertRequest, KnowledgeSource, OutlineReviewRequest } from './types.js';
 import { submitFeedback, applyCalibration } from './feedbackLoop.js';
 import { addKnowledgeSource, listKnowledgeSources, deleteKnowledgeSource } from './knowledgeService.js';
+import { uploadExpertKnowledgeFile, syncTextToKnowledgeBase } from './knowledgeUpload.js';
 import { OutlineExpertReviewer } from './outlineReviewer.js';
 import { DebateEngine } from './debateEngine.js';
 import { expertDisplayProfile } from './expertProfileDb.js';
@@ -688,26 +691,99 @@ export function createRouter(engine: ExpertEngine) {
       return reply.send({ expert_id: id, sources });
     });
 
-    /** POST /experts/:id/knowledge — 添加知识源 */
-    fastify.post('/experts/:id/knowledge', async (request: FastifyRequest, reply: FastifyReply) => {
+    /** POST /experts/:id/knowledge — 添加知识源（支持 sync_to_kb 同步写入知识库 assets） */
+    fastify.post('/experts/:id/knowledge', { preHandler: authenticate }, async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const { id } = request.params as any;
         if (!(await ensureExpertVisible(request, reply, id))) return;
-        const { source_type, title, content, original_file_url, metadata } = request.body as any;
+        const { source_type, title, content, original_file_url, metadata, sync_to_kb } = request.body as any;
 
         if (!title || !content) {
           return reply.status(400).send({ error: 'Missing required fields: title, content' });
         }
 
+        let assetId: string | null = metadata?.asset_id ?? null;
+        if (sync_to_kb === true && !assetId) {
+          const er = await engine['deps'].db.query(
+            `SELECT name, workspace_id::text AS workspace_id FROM expert_profiles WHERE expert_id = $1 LIMIT 1`,
+            [id],
+          ).catch(() => ({ rows: [] }));
+          const expertRow = er.rows[0] as { name?: string; workspace_id?: string } | undefined;
+          const wsId = request.auth?.workspace?.id ?? expertRow?.workspace_id ?? null;
+          assetId = await syncTextToKnowledgeBase(engine['deps'], {
+            expertId: id,
+            expertName: expertRow?.name || id,
+            workspaceId: wsId,
+            title,
+            content,
+            sourceType: source_type || 'publication',
+          }).catch(() => null);
+        }
+
+        const mergedMeta = {
+          ...(metadata && typeof metadata === 'object' ? metadata : {}),
+          ...(assetId ? { asset_id: assetId, synced_to_kb: true } : {}),
+        };
+
         const result = await addKnowledgeSource(
           id,
-          { source_type: source_type || 'publication', title, content, original_file_url, metadata },
+          {
+            source_type: source_type || 'publication',
+            title,
+            content,
+            original_file_url: original_file_url || (assetId ? `/assets/${assetId}` : undefined),
+            metadata: mergedMeta,
+          },
           engine['deps']
         );
 
-        return reply.status(201).send({ status: 'created', expert_id: id, ...result });
+        return reply.status(201).send({
+          status: 'created',
+          expert_id: id,
+          asset_id: assetId,
+          synced_to_kb: Boolean(assetId),
+          ...result,
+        });
       } catch (error: any) {
         return reply.status(500).send({ error: error.message });
+      }
+    });
+
+    /** POST /experts/:id/knowledge/upload — 上传文件（PDF/DOCX/PPTX/MD/TXT），同步保存至知识库并写入专家知识源 */
+    fastify.post('/experts/:id/knowledge/upload', { preHandler: authenticate }, async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const { id } = request.params as { id: string };
+        const file = await request.file();
+        if (!file) {
+          return reply.status(400).send({ error: '请先选择要上传的文件', code: 'NO_FILE' });
+        }
+        const buffer = await file.toBuffer();
+        const fields: Record<string, string> = {};
+        if (file.fields) {
+          for (const [key, field] of Object.entries(file.fields)) {
+            if (field && typeof field === 'object' && 'value' in field) {
+              fields[key] = String((field as { value: unknown }).value ?? '');
+            }
+          }
+        }
+        const syncToKb = fields.sync_to_kb !== 'false';
+        const result = await uploadExpertKnowledgeFile(
+          {
+            expertId: id,
+            buffer,
+            filename: file.filename,
+            mimetype: file.mimetype,
+            title: fields.title || undefined,
+            sourceType: (fields.source_type as KnowledgeSource['source_type']) || 'publication',
+            syncToKb,
+            workspaceId: request.auth?.workspace?.id ?? null,
+          },
+          engine['deps'],
+        );
+        return reply.status(201).send({ status: 'created', expert_id: id, ...result });
+      } catch (error: any) {
+        const status = error?.statusCode === 422 ? 422 : 500;
+        return reply.status(status).send({ error: error?.message || '上传失败' });
       }
     });
 
@@ -845,7 +921,8 @@ export function createRouter(engine: ExpertEngine) {
         }
 
         const debateEngine = new DebateEngine(engine, engine['deps']);
-        const result = await debateEngine.debate({ topic, content, expertIds, rounds, temperature, context });
+        const workspaceId = request.auth?.workspace?.id;
+        const result = await debateEngine.debate({ topic, content, expertIds, rounds, temperature, context, workspaceId });
         return reply.send(result);
       } catch (error: any) {
         console.error('[ExpertLibrary] Debate error:', error);
@@ -943,6 +1020,46 @@ export function createRouter(engine: ExpertEngine) {
       } catch (error: any) {
         return reply.status(500).send({ error: error.message });
       }
+    });
+
+    // ===== 专家频道研讨（按工作区） =====
+
+    /** GET /discussions — 本工作区发起的研讨，含立场、分歧与交叉质疑摘要 */
+    fastify.get('/discussions', async (request: FastifyRequest, reply: FastifyReply) => {
+      const ws = request.auth?.workspace?.id;
+      if (!ws) return reply.code(403).send({ status: 'error', error: '请选择工作区' });
+      const limit = Number((request.query as { limit?: string })?.limit) || 20;
+      const items = await withWorkspaceTx(ws, db => listWorkspaceDiscussions(db, ws, limit));
+      return reply.send({ status: 'success', data: items });
+    });
+
+    /** GET /desk — 专家频道总览：会议议题、日报、深度研究、待回看与本区顾问（只读） */
+    fastify.get('/desk', async (request: FastifyRequest, reply: FastifyReply) => {
+      const ws = request.auth?.workspace?.id;
+      if (!ws) return reply.code(403).send({ status: 'error', error: '请选择工作区' });
+      const data = await withWorkspaceTx(ws, db => readDesk(db, ws));
+      return reply.send({ status: 'success', data });
+    });
+
+    /** PATCH /discussions/:id/review — 回看结论：5 成立、3 部分成立、1 不成立，并反馈给参与专家 */
+    fastify.patch('/discussions/:id/review', async (request: FastifyRequest, reply: FastifyReply) => {
+      const ws = request.auth?.workspace?.id;
+      if (!ws) return reply.code(403).send({ status: 'error', error: '请选择工作区' });
+      const { id } = request.params as { id: string };
+      const score = Number((request.body as { score?: unknown } | undefined)?.score);
+      if (!(reviewScores as readonly number[]).includes(score)) {
+        return reply.code(400).send({ status: 'error', error: '回看结论无效' });
+      }
+      const saved = await withWorkspaceTx(ws, db => reviewWorkspaceDiscussion(db, ws, id, score));
+      if (!saved) return reply.code(404).send({ status: 'error', error: '没有找到这次研讨' });
+      const label = score === 5 ? '成立' : score === 3 ? '部分成立' : '不成立';
+      for (const eid of saved.expertIds) {
+        await submitFeedback(
+          { expert_id: eid, invoke_id: id, human_score: score, human_notes: `研讨回看：结论${label}` },
+          engine['deps'],
+        ).catch(err => request.log.warn({ err, expertId: eid }, '[Discussion review] feedback failed'));
+      }
+      return reply.send({ status: 'success', data: { id, review: score, reviewedAt: saved.reviewedAt } });
     });
 
     // ===== 校准接口 =====

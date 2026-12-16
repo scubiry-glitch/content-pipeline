@@ -462,6 +462,8 @@ export interface DebateRequest {
   rounds?: number;               // 辩论轮数，默认3
   temperature?: number;          // 创造性温度 0.1-1.0，默认0.7
   context?: string;
+  /** 发起时的工作区，研讨频道只读取本工作区的记录。 */
+  workspaceId?: string;
 }
 
 export interface DebateRound {

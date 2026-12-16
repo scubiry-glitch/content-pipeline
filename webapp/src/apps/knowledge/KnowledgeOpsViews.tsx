@@ -231,10 +231,14 @@ export function DocumentsTableView({
 export function NodeDetailView({
   node,
   onTogglePin,
+  onDelete,
+  deleting = false,
   onOpenStoryline,
 }: {
   node: KnowledgeNodeItem;
   onTogglePin?: (nextPinned: boolean) => void;
+  onDelete?: () => void;
+  deleting?: boolean;
   onOpenStoryline?: (lineKey: string) => void;
 }) {
   return (
@@ -250,10 +254,21 @@ export function NodeDetailView({
               <span>密级：{node.confidentiality ? formatPivotCellLabel('confidential', node.confidentiality) : '公开'}</span>
             </div>
           </div>
-          {node.kind === 'document' && onTogglePin && (
-            <button type="button" style={btnStyle} onClick={() => onTogglePin(!node.pinned)}>
-              {node.pinned ? '取消关键节点' : '设为关键节点'}
-            </button>
+          {node.kind === 'document' && (onTogglePin || onDelete) && (
+            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+              {onTogglePin && (
+                <button type="button" style={btnStyle} onClick={() => onTogglePin(!node.pinned)}>
+                  {node.pinned ? '取消关键节点' : '设为关键节点'}
+                </button>
+              )}
+              {onDelete && (
+                <button type="button" disabled={deleting}
+                  style={{ ...btnStyle, background: 'var(--kb-rose-soft, #fef2f2)', color: 'var(--kb-rose, #b91c1c)', borderColor: 'var(--kb-rose-soft, #fecaca)' }}
+                  onClick={onDelete}>
+                  {deleting ? '删除中…' : '删除文档节点'}
+                </button>
+              )}
+            </div>
           )}
         </div>
 

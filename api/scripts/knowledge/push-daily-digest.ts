@@ -11,11 +11,11 @@
 import 'dotenv/config';
 import { query } from '../../src/db/connection.js';
 import { boundDestinations } from '../../src/modules/ceo/planning/dailyPushSettings.js';
+import { getKnowledgeDailyDigest } from '../../src/modules/content-library/index.js';
 import {
-  getKnowledgeDailyDigest,
   pushKnowledgeDigestToFeishu,
   resolveDigestDestination,
-} from '../../src/modules/content-library/ceoBridge/dailyDigest.js';
+} from '../../src/modules/ceo/planning/kbDigestPush.js';
 
 const DEFAULT_WORKSPACE_ID = '61307c1b-f493-45d2-803d-1250ad26c14c';
 

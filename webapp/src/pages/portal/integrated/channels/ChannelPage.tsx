@@ -14,7 +14,8 @@ import { RecentChanges } from '../DeskSections';
 import { InkLandscape } from '../InkLandscape';
 import { useDeskFeed, type DeskFeed } from '../useDeskFeed';
 import { emblems } from './Ribbons';
-import { ExpertBody, StudioBody } from './DirectoryFeeds';
+import { StudioBody } from './DirectoryFeeds';
+import { ExpertDesk } from './ExpertDesk';
 import { sections, channelPath, type DeskPage, type Section } from './sections';
 import '../../portal.css';
 import '../integrated-home.css';
@@ -145,9 +146,9 @@ function Business({ feed }: { feed: DeskFeed }) {
       </div>
     </section>
     {agenda && <section className="channel-section">
-      <div className="desk-heading"><h2>本周安排</h2><Link to="/home-preview?tab=week">已办结 {agenda.filter(a=>a.state === 'done').length} / {agenda.length} <ArrowUpRight size={14} /></Link></div>
+      <div className="desk-heading"><h2>本周安排</h2><Link to="/?tab=week">已办结 {agenda.filter(a=>a.state === 'done').length} / {agenda.length} <ArrowUpRight size={14} /></Link></div>
       <div className="channel-list">{agenda.filter(a=>a.state !== 'done').slice(0,4).map(a =>
-        <Link key={a.sourceKey} className="channel-row" to="/home-preview?tab=week">
+        <Link key={a.sourceKey} className="channel-row" to="/?tab=week">
           <small>{a.state === 'delegated' ? '待回报' : '待办'}</small><strong>{a.title}</strong>
           {a.reviewOn && <span>{a.reviewOn.slice(5,10)} 回看</span>}
         </Link>)}</div>
@@ -169,9 +170,10 @@ function ChannelDesk({ page, workspaceId }: { page: DeskPage; workspaceId: strin
             {feed.failed.length > 0 && <div className="desk-warning" role="status">{feed.failed.join('、')}暂时无法读取
               <button onClick={feed.reload}>重试</button></div>}
             {page === 'meetings' || page === 'knowledge' ? <Records page={page} feed={feed} />
-              : page === 'ceo' ? <Business feed={feed} /> : <>
+              : page === 'ceo' ? <Business feed={feed} />
+              : page === 'experts' ? <ExpertDesk workspaceId={workspaceId} /> : <>
                 <Feature page={page} />
-                {page === 'experts' ? <ExpertBody workspaceId={workspaceId} /> : <StudioBody workspaceId={workspaceId} />}
+                <StudioBody workspaceId={workspaceId} />
               </>}
           </div>
           <Index page={page} />
@@ -184,7 +186,7 @@ function ChannelDesk({ page, workspaceId }: { page: DeskPage; workspaceId: strin
 export default function ChannelPage() {
   const { user, currentWorkspace } = useAuth();
   const { channel } = useParams();
-  if (!channel || channel !== 'moments' && !Object.hasOwn(sections, channel)) return <Navigate to="/home-preview" replace />;
+  if (!channel || channel !== 'moments' && !Object.hasOwn(sections, channel)) return <Navigate to="/" replace />;
   if (!currentWorkspace?.id) return <main className="portal-atlas integrated-home">
     <div className="desk-wrap desk-empty">请先<Link to="/settings/workspaces">选择工作区</Link>。</div>
   </main>;

@@ -1,13 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import {
   beijing,
   choose,
+  createDispatch,
   laptop,
   localMac,
   meetingTarget,
   type Worker,
 } from '../../../src/kernel/operations/dispatch.js';
 import {
+  KNOWN_WORKERS,
   canFallbackClaimQueueItem,
   fallbackOrder,
   isRetryableError,
@@ -37,27 +40,50 @@ const cloud: Worker = {
 };
 
 describe('dispatch & fallback policy', () => {
+  it('cloud-worker-14 可以注册派单心跳，未知节点仍被拒绝', () => {
+    const query = (async () => ({ rows: [] })) as any;
+    const tx = (async () => undefined) as any;
+    expect(() => createDispatch({ worker: 'cloud-worker-14', query, tx, features: ['meeting'] })).not.toThrow();
+    expect(() => createDispatch({ worker: 'huoshanpro', query, tx, features: ['meeting'] })).toThrow('未知执行节点');
+  });
+
+  it('KNOWN_WORKERS 与 dispatch_workers 的库约束一致（最新迁移已纳入启动清单）', () => {
+    const read = (p: string) => readFileSync(new URL('../../../src/' + p, import.meta.url), 'utf8');
+    expect(read('db/ensureKnowledgeSchema.ts')).toContain('042-dispatch-cloud-worker-14.sql');
+    const sql = read('modules/content-library/migrations/042-dispatch-cloud-worker-14.sql');
+    const allowed = [...(sql.match(/worker IN \(([^)]*)\)/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+    expect(allowed).toEqual([...KNOWN_WORKERS].sort());
+  });
+
   it('keeps raw and private tasks off volcano-beijing and allows local-mac fallback', () => {
     for (const task of ['meeting', 'review', 'excerpt'] as const) {
-      expect(choose(task, [cloud, laptopWorker, localMacWorker])).toBe(laptop);
+      // 12-15 起会议默认本机优先，审阅/摘录仍笔记本优先
+      expect(choose(task, [cloud, laptopWorker, localMacWorker])).toBe(task === 'meeting' ? localMac : laptop);
       expect(choose(task, [cloud, localMacWorker])).toBe(localMac);
+      expect(choose(task, [cloud, laptopWorker])).toBe(laptop);
       expect(choose(task, [cloud])).toBeNull();
     }
     expect(choose('ceo', [cloud, laptopWorker, localMacWorker])).toBe(localMac);
     expect(choose('ceo', [cloud])).toBeNull();
     expect(() => meetingTarget(beijing)).toThrow();
     expect(meetingTarget(localMac)).toBe(localMac);
-    expect(meetingTarget(null)).toBe(laptop);
+    expect(meetingTarget('cloud-worker-14')).toBe('cloud-worker-14'); // 12-14 用户放开：会议原文可派火山 14
+    expect(() => meetingTarget('huoshanpro')).toThrow();
+    expect(meetingTarget(null)).toBe(localMac);
   });
 
-  it('orders public infographic/art as beijing -> local-mac -> laptop, and other public tasks as beijing -> laptop -> local-mac', () => {
+  it('orders public infographic/art as beijing -> local-mac -> laptop, document as local-mac -> beijing -> laptop, writing as beijing -> laptop -> local-mac', () => {
     for (const task of ['infographic', 'art'] as const) {
       expect(fallbackOrder(task)).toEqual([beijing, localMac, laptop]);
       expect(choose(task, [laptopWorker, localMacWorker, cloud])).toBe(beijing);
       expect(choose(task, [laptopWorker, localMacWorker, { ...cloud, free: 0 }])).toBe(localMac);
       expect(choose(task, [laptopWorker])).toBe(laptop);
     }
-    for (const task of ['document', 'writing'] as const) {
+    expect(fallbackOrder('document')).toEqual([localMac, beijing, laptop]);
+    expect(choose('document', [laptopWorker, cloud, localMacWorker])).toBe(localMac);
+    expect(choose('document', [laptopWorker, cloud, { ...localMacWorker, free: 0 }])).toBe(beijing);
+    expect(choose('document', [laptopWorker])).toBe(laptop);
+    for (const task of ['writing'] as const) {
       expect(choose(task, [localMacWorker, laptopWorker, cloud])).toBe(beijing);
       expect(choose(task, [localMacWorker, laptopWorker, { ...cloud, free: 0 }])).toBe(laptop);
       expect(choose(task, [localMacWorker, { ...laptopWorker, free: 0 }])).toBe(localMac);

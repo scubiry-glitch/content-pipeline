@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { momentWritingPrompts, parseMomentWriting, sanitizeMomentQuote } from '../../../src/modules/content-library/moments/prompts.js';
+import { momentWritingInput, momentWritingPrompts, parseMomentWriting, sanitizeMomentQuote } from '../../../src/modules/content-library/moments/prompts.js';
 
 describe('四种小笺各有写作要求', () => {
   it('同一摘句按文体选择不同的指令，只生成短笺，不生成原话', () => {
@@ -84,5 +84,84 @@ describe('GLM 输出只允许干净的标题与短文', () => {
     JSON.stringify({...writing,body:'看起来像一封信。\n第二行'}), JSON.stringify({...writing,body:'                    '}),
   ])('拒绝非预期或有风险的响应 %s', raw => {
     expect(parseMomentWriting(raw)).toBeNull();
+  });
+});
+
+describe('GLM 改写结果校验', () => {
+  it('放行中文冒号与分号：12-14 线上 GLM 输出几乎都带「：」，曾被整批退回', () => {
+    const raw = '{"title": "管理的三次出现", "body": "最让人停下来的地方，是那处反转：不是管理过程，而是管理决定消费；那么，信任究竟是前提，还是结果？"}';
+    expect(parseMomentWriting(raw)).toMatchObject({ title: '管理的三次出现' });
+  });
+  it('英文标点、数字与超长正文仍退回', () => {
+    expect(parseMomentWriting('{"title": "标题", "body": "这里有英文冒号: 不行"}')).toBeNull();
+    expect(parseMomentWriting('{"title": "标题", "body": "这里有数字3个，不行。"}')).toBeNull();
+    expect(parseMomentWriting(JSON.stringify({ title: '标题', body: '长'.repeat(91) }))).toBeNull();
+  });
+});
+
+describe('GLM 评论句子本身的稿子一律退回，保留规则文案', () => {
+  it('12-15 线上真实输出：谈省略号、词序、某词出现几次', () => {
+    for (const [title, body] of [
+      ['而是后面空着', '这句话走到一半忽然拐了个弯：不是需求问题，而是……什么问题？'],
+      ['两个不是，一个悬着', '一句话里出现了两个不是。前一个由而是接住，转到了服务质量。'],
+      ['省略号两边的次序', '字面上只看得见这两个词：质量在前，价值在后，中间隔着省略号。'],
+      ['四个词的先后', '成本、战略、需求、结果依次落地。四个词各占一步，中间隔着看不见的话。'],
+      ['字缝里的阳光', '一排词里，最容易错过的是阳光。它落在字缝里停了停。'],
+      ['词与词的空当里', '那些词都很大，一个接一个往前走。只有阳光是小的，落在字与字的空当里。'],
+      ['换了个词，换了条路', '一句话先否定，再换一个说法。前后各三个字，一个像指着做完的东西。'],
+    ]) expect(parseMomentWriting(JSON.stringify({ title, body })), title).toBeNull();
+  });
+  it('就事论事的稿子照常放行', () => {
+    expect(parseMomentWriting(JSON.stringify({ title: '先有数，再动手', body: '先拿到数，判断才有底。下一个决定，手里有它需要的那组数吗？' }))).toBeTruthy();
+    expect(parseMomentWriting(JSON.stringify({ title: '他们为什么而来', body: '把视线挪到客户那一侧：真正留住人的，是服务变好了，还是问题被解决了？' }))).toBeTruthy();
+  });
+});
+
+describe('公开来源发完整原句加规则角度（public-full-quote-v2）', () => {
+  const quote = '真正重要的不是练了多少次，而是服务质量有没有提高，客户的问题是不是更好地解决了。';
+  it('整句外发，附上规则给的标题与点评', () => {
+    expect(momentWritingInput(quote, { title: '他们为什么而来', body: '站在他们的位置看。' }))
+      .toBe(`摘句：${quote}\n写作角度：他们为什么而来——站在他们的位置看。`);
+    expect(momentWritingInput('平安的优势不是信用卡单点能力，而是寿险等业务持续产生可验证事件。', null))
+      .toBe('摘句：平安的优势不是信用卡单点能力，而是寿险等业务持续产生可验证事件。');
+  });
+  it('讲述人称呼泛化，部首异体归一', () => {
+    expect(momentWritingInput('林老师说，下午三点，光刚好落在长桌中央。', null)).toBe('摘句：有人说，下午三点，光刚好落在长桌中央。');
+    expect(momentWritingInput('运营费⽤不是固定背景，⽽是会随产品定位变化。', null)).toBe('摘句：运营费用不是固定背景，而是会随产品定位变化。');
+  });
+  it.each([
+    '客户反馈、信任和价格发给 18900000000。', '下午三点联系：reader@example.test，再谈客户反馈。',
+    '明天登录 ｈｔｔｐｓ：／／example.test 看客户反馈。', '他的身份证是一个要保密的号码，客户都知道。',
+    '太短。', '光'.repeat(109), '窗外的光落​在长桌中央，客户都看见了。',
+  ])('私密信息或异常输入不外发 %s', q => {
+    expect(momentWritingInput(q, null)).toBeNull();
+  });
+  it('提示词要求就事论事，不评论句子本身', () => {
+    for (const p of Object.values(momentWritingPrompts)) {
+      expect(p).toContain('写作角度');
+      expect(p).toMatch(/不评论句子本身/u);
+    }
+  });
+});
+
+describe('输出安全检查不误伤常用说法', () => {
+  it('哪一层、一块、年份放行；门牌、金额、号码仍拦', () => {
+    const ok = (body: string) => parseMomentWriting(JSON.stringify({ title: '底座', body }));
+    expect(ok('眼下这件工作，卡住我们的那个触发点，藏在哪一层底座里？')).toBeTruthy();
+    expect(ok('眼下这件事，托着它的底座是哪一块，哪一环能删掉？')).toBeTruthy();
+    expect(ok('一九七八年建成的老楼，五十四户，把这条路走通了。')).toBeTruthy();
+    expect(ok('那栋楼在二十八号楼旁边，再去看看。')).toBeNull();
+    expect(ok('我们把最后二十万元留给他们。')).toBeNull();
+    expect(ok('号码是一三八一二三四五六七八，记得回。')).toBeNull();
+  });
+});
+
+describe('整句外发后，输出里的通称不再误拦', () => {
+  it('银行、流程、方式放行；人名仍拦', () => {
+    const ok = (body: string) => parseMomentWriting(JSON.stringify({ title: '底座', body }));
+    expect(ok('房子一拆，抵押就没了着落，银行要重排风险。要动的是底下认定的方式。')).toBeTruthy();
+    expect(ok('托着我们这个流程出问题的那块底座，是哪一块？')).toBeTruthy();
+    expect(ok('流程里便空出一段等待，这一阶段怎么过？')).toBeTruthy();
+    expect(ok('王小明说，下次再来看看这根树枝。')).toBeNull();
   });
 });

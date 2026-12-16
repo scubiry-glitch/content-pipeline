@@ -1,6 +1,6 @@
 // 专家辩论 — 多专家协作辩论 + 对比分析
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { expertLibraryApi } from '../api/client';
 import { useExperts, useDebateHistory } from '../hooks/useExpertApi';
 import { ROUTES } from '../config/routes';
@@ -25,8 +25,11 @@ export function ExpertDebate() {
   const navigate = useNavigate();
   const { experts } = useExperts();
   const { debates: debateHistory, isLoading: historyLoading, refresh: refreshHistory } = useDebateHistory(20);
-  const [selectedExperts, setSelectedExperts] = useState<string[]>([]);
-  const [topic, setTopic] = useState('');
+  // 专家频道「请他参与」按议题和人选预填，发起前仍需补充背景。
+  const [params] = useSearchParams();
+  const [selectedExperts, setSelectedExperts] = useState<string[]>(() =>
+    [...new Set((params.get('experts') ?? '').split(',').map(id => id.trim()).filter(Boolean))].slice(0, 4));
+  const [topic, setTopic] = useState(() => (params.get('topic') ?? '').slice(0, 300));
   const [content, setContent] = useState('');
   const [rounds, setRounds] = useState(3);
   const [temperature, setTemperature] = useState(0.7);

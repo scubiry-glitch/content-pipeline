@@ -93,3 +93,139 @@
   .channel-stats b { font-size: 20px; }
   .channel-row strong { font-size: 14px; }
 }
+/* 专家频道：研讨 / 判断回看 / 名录 */
+.channel-main .expert-desk { margin-top: 0; }
+.expert-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.expert-summary p { font: 550 clamp(18px,1.9vw,22px)/1.55 var(--desk-song); margin: 0; text-wrap: pretty; }
+.expert-summary b { font-family: Georgia, serif; color: var(--desk-accent); }
+.expert-summary a, .expert-empty a { display: inline-flex; align-items: center; gap: 6px; color: var(--desk-accent); font-weight: 650; font-size: 13px; min-height: 36px; }
+.expert-tabs { display: flex; gap: 26px; margin: 18px 0 4px; border-bottom: 1px solid var(--desk-line); }
+.expert-tabs button { padding: 10px 0; margin-bottom: -1px; border-bottom: 2px solid transparent; font: 600 16px/1.4 var(--desk-song); color: var(--desk-muted); letter-spacing: .05em; }
+.expert-tabs button[aria-selected="true"] { color: var(--desk-ink); border-color: var(--desk-accent); }
+.expert-tabs small { color: var(--desk-accent); font: 13px Georgia, serif; }
+.expert-desk .channel-section { margin-top: 14px; border-top: 0; padding-top: 0; }
+.expert-cards { display: grid; }
+.expert-card, .expert-review { border-bottom: 1px solid var(--desk-line); padding: 16px 0; }
+.expert-card-head { display: grid; gap: 4px; width: 100%; text-align: left; }
+.expert-card-head strong, .expert-review > strong { font: 600 17px/1.55 var(--desk-song); color: var(--desk-ink); text-wrap: pretty; }
+.expert-card-head:hover strong { color: var(--desk-accent); }
+.expert-lens { display: inline-flex; gap: 4px; margin: 14px 0 6px; padding: 3px; border: 1px solid var(--desk-line); border-radius: 999px; }
+.expert-lens button { padding: 4px 14px; border-radius: 999px; font-size: 13px; color: var(--desk-muted); }
+.expert-lens button[aria-pressed="true"] { background: var(--desk-accent); color: var(--desk-bg); }
+.expert-lens button:disabled { opacity: .45; cursor: default; }
+.expert-voices, .expert-splits, .expert-questions { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; }
+.expert-voices li { border-left: 2px solid var(--desk-line); padding-left: 14px; }
+.expert-voices b, .expert-questions b { font-weight: 650; font-size: 14px; }
+.expert-questions b { color: var(--desk-accent); margin-right: 10px; }
+.expert-voices p, .expert-splits li, .expert-questions li { margin: 3px 0 0; font-size: 14px; line-height: 1.7; }
+.expert-splits li { border-left: 2px solid var(--desk-accent); padding-left: 14px; }
+.expert-verdict { margin: 14px 0 0; font-size: 14px; line-height: 1.7; }
+.channel-main .expert-verdict small { display: inline-block; margin-right: 10px; color: var(--desk-accent); letter-spacing: .12em; }
+.expert-more, .expert-source { display: flex; width: fit-content; align-items: center; gap: 5px; margin-top: 12px; font-size: 13px; color: var(--desk-accent); }
+.expert-source { color: var(--desk-muted); }
+.expert-source:hover { color: var(--desk-accent); }
+.expert-review { display: grid; gap: 6px; }
+.expert-questions { gap: 6px; margin-top: 10px; }
+.expert-verdicts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; font-size: 13px; }
+.expert-verdicts > span { color: var(--desk-muted); margin-right: 4px; }
+.expert-verdicts > span b { color: var(--desk-accent); margin-left: 6px; }
+.expert-verdicts button:not(.expert-more) { border: 1px solid var(--desk-line); border-radius: 5px; padding: 6px 14px; }
+.expert-verdicts button[aria-pressed="true"], .expert-verdicts button:not(.expert-more):hover { border-color: var(--desk-accent); color: var(--desk-accent); }
+.expert-verdicts .expert-more { margin: 0 0 0 8px; }
+.expert-empty { padding: 18px 0; }
+.expert-empty p { margin: 0 0 6px; color: var(--desk-muted); }
+.channel-links { display: inline-flex; gap: 16px; font-size: 13px; }
+.channel-list div.channel-row strong a:hover { color: var(--desk-accent); }
+.channel-invite { font-size: 13px; color: var(--desk-accent); white-space: nowrap; }
+@media (max-width: 680px) {
+  .expert-tabs { gap: 20px; }
+  .expert-tabs button { font-size: 15px; }
+  .expert-card-head strong, .expert-review > strong { font-size: 16px; }
+}
+/* 专家频道总览：议题卡、深度研究、判断回看、名录 */
+.expert-desk { --t-issue: #315d76; --t-split: #a6432b; --t-assume: #2a665c; --t-pre: #7a4f8c; --desk-card: color-mix(in srgb, var(--desk-ink) 3%, transparent); }
+:root.dark .expert-desk { --t-issue: #94c2d8; --t-split: #f2a184; --t-assume: #84c7b6; --t-pre: #c9a6db; }
+.expert-desk .desk-src { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 24px 0 10px; }
+.expert-desk .desk-src h2 { font: 650 18px/1.5 var(--desk-song); letter-spacing: .06em; margin: 0; }
+.expert-desk .desk-src small { font-size: 12px; color: var(--desk-muted); }
+.expert-desk .desk-grid, .expert-desk .people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.expert-desk .desk-card, .expert-desk .person { background: var(--desk-card); border: 1px solid var(--desk-line); border-radius: 8px; padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; }
+.expert-desk .desk-meta { font-size: 12px; color: var(--desk-muted); }
+.expert-desk .desk-card h3 { font: 600 16px/1.55 var(--desk-song); margin: 4px 0 8px; text-wrap: pretty; }
+.expert-desk .lens { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 8px; margin-top: 6px; align-items: start; }
+.expert-desk .lens .body { font-size: 13.5px; line-height: 1.7; color: var(--desk-mid); min-width: 0; }
+.expert-desk .lens ul { margin: 4px 0 0; padding-left: 18px; }
+.expert-desk .tag { font-size: 12px; font-weight: 600; text-align: center; border: 1px solid currentColor; border-radius: 4px; }
+.expert-desk .t-issue { color: var(--t-issue); } .expert-desk .t-split { color: var(--t-split); }
+.expert-desk .t-assume { color: var(--t-assume); } .expert-desk .t-pre { color: var(--t-pre); }
+.expert-desk .desk-acts { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-top: auto; padding-top: 12px; }
+.expert-desk .desk-acts > a, .expert-desk .desk-acts > button:not(.expert-more) { font: inherit; background: none; cursor: pointer; font-size: 12.5px; color: var(--desk-accent); border: 1px solid var(--desk-line); border-radius: 5px; padding: 3px 10px; }
+.expert-desk .lead { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--desk-muted); min-width: 0; }
+.expert-desk .lead b { font-weight: 600; color: var(--desk-mid); }
+.expert-desk .lead i { font-style: normal; color: var(--desk-accent); }
+.expert-desk .lead small { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 11em; }
+.expert-desk .lead.none { font-style: italic; }
+.expert-desk .seal { --c: hsl(var(--h) 42% 36%); flex: none; display: inline-grid; place-items: center; border-radius: 50%; font-family: var(--desk-song); font-weight: 700; color: #fff8ec;
+  background: radial-gradient(circle at 32% 28%, hsl(var(--h) 45% 50%), var(--c) 70%); box-shadow: 0 0 0 2px var(--desk-bg), 0 0 0 3px color-mix(in srgb, var(--c) 70%, transparent); }
+.expert-desk .s-l { width: 52px; height: 52px; font-size: 22px; } .expert-desk .s-m { width: 42px; height: 42px; font-size: 18px; }
+.expert-desk .s-s { width: 24px; height: 24px; font-size: 11px; } .expert-desk .s-xs { width: 18px; height: 18px; font-size: 10px; box-shadow: 0 0 0 1px var(--desk-bg); }
+.expert-desk .tier { display: inline-block; font-size: 12px; font-weight: 600; color: var(--desk-accent); border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; margin-right: 6px; }
+.expert-desk .desk-lead { margin: 0; font-size: 13.5px; color: var(--desk-mid); }
+.expert-desk details { margin-top: 8px; } .expert-desk summary { cursor: pointer; font-size: 12.5px; color: var(--desk-accent); }
+.expert-desk .desk-gaps { margin: 0; padding-left: 20px; color: var(--desk-mid); font-size: 13.5px; }
+.expert-desk .desk-kpis { display: flex; gap: 28px; flex-wrap: wrap; margin: 16px 0 4px; font-size: 13px; color: var(--desk-muted); }
+.expert-desk .desk-kpis b { display: block; font: 26px Georgia, serif; color: var(--desk-accent); }
+.expert-desk .person { gap: 10px; } .expert-desk .person.slim { gap: 6px; }
+.expert-desk .who { display: flex; gap: 12px; align-items: center; } .expert-desk .who > div { flex: 1; min-width: 0; }
+.expert-desk .who h3 { font: 600 17px/1.3 var(--desk-song); margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; letter-spacing: .04em; }
+.expert-desk .person .title { font-size: 12.5px; color: var(--desk-muted); margin: 2px 0 5px; }
+.expert-desk .badge { display: inline-block; font-size: 11.5px; border: 1px solid var(--desk-line); border-radius: 999px; padding: 0 8px; color: var(--desk-mid); letter-spacing: 0; }
+.expert-desk .badge.gold { color: var(--desk-accent); border-color: var(--desk-accent); } .expert-desk .badge.sim { color: var(--desk-muted); border-style: dashed; }
+.expert-desk blockquote { margin: 0; padding: 7px 12px; border-left: 3px solid var(--desk-accent); font: 500 14px/1.6 var(--desk-song); background: color-mix(in srgb, var(--desk-accent) 7%, transparent); border-radius: 0 6px 6px 0; }
+.expert-desk blockquote::before { content: "「"; } .expert-desk blockquote::after { content: "」"; }
+.expert-desk .row { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.expert-desk .k { font-size: 12px; color: var(--desk-muted); padding-top: 2px; } .expert-desk .k.warn { color: var(--t-split); }
+.expert-desk .v { color: var(--desk-mid); }
+.expert-desk .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.expert-desk .chip { font-size: 12px; padding: 1px 8px; border-radius: 4px; background: color-mix(in srgb, var(--t-assume) 12%, transparent); color: var(--desk-mid); }
+.expert-desk .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--desk-line); font-size: 12.5px; color: var(--desk-muted); }
+.expert-desk .foot button { font: inherit; background: none; cursor: pointer; font-size: 12.5px; }
+.expert-desk .foot a, .expert-desk .foot button { color: var(--desk-accent); border: 1px solid var(--desk-accent); border-radius: 5px; padding: 2px 10px; }
+.expert-desk .count { font: 600 22px Georgia, serif; color: var(--desk-accent); text-align: right; line-height: 1; }
+.expert-desk .count small { display: block; font-size: 12px; color: var(--desk-muted); }
+.expert-desk .occ { margin: 0; padding-left: 16px; font-size: 13px; color: var(--desk-mid); }
+@media (max-width: 760px) { .expert-desk .desk-grid, .expert-desk .people { grid-template-columns: 1fr; } }
+
+/* 研讨抽屉：「问」的多轮版 */
+.expert-summary .expert-start { display: inline-flex; align-items: center; gap: 6px; color: var(--desk-accent); font: 650 13px/1 inherit; min-height: 36px; background: none; border: 0; cursor: pointer; padding: 0; }
+.discuss-layer { position: fixed; inset: 0; z-index: 60; }
+.discuss-scrim { position: absolute; inset: 0; border: 0; background: rgb(20 18 16 / .32); cursor: default; }
+.discuss-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(580px, 100%); overflow-y: auto; background: var(--desk-bg); color: var(--desk-ink); box-shadow: -12px 0 32px rgb(0 0 0 / .14); padding: 22px 24px 32px; display: flex; flex-direction: column; gap: 18px; }
+.discuss-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.discuss-head small { color: var(--desk-muted); font-size: 12px; }
+.discuss-head h2 { font: 600 19px/1.45 var(--desk-song); margin: 4px 0 0; text-wrap: pretty; }
+.discuss-head button { background: none; border: 0; color: var(--desk-muted); cursor: pointer; padding: 4px; }
+.discuss-form { display: flex; flex-direction: column; gap: 16px; }
+.discuss-form label, .discuss-form legend { display: block; font-size: 12.5px; color: var(--desk-mid); font-weight: 600; margin-bottom: 6px; }
+.discuss-form fieldset { border: 0; padding: 0; margin: 0; }
+.discuss-form textarea { width: 100%; box-sizing: border-box; margin-top: 6px; font: 14px/1.6 inherit; color: var(--desk-ink); background: var(--desk-wash); border: 1px solid var(--desk-line); border-radius: 6px; padding: 8px 10px; resize: vertical; }
+.discuss-picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.discuss-picks button { font: inherit; font-size: 13px; display: inline-flex; align-items: baseline; gap: 5px; padding: 5px 11px; border-radius: 16px; border: 1px solid var(--desk-line); background: none; color: var(--desk-mid); cursor: pointer; }
+.discuss-picks button[aria-pressed="true"] { border-color: var(--desk-accent); color: var(--desk-accent); background: var(--desk-wash); }
+.discuss-picks i { font-style: normal; font-size: 11px; color: var(--desk-accent); }
+.discuss-picks small { font-size: 11px; color: var(--desk-muted); }
+.discuss-acts { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.discuss-acts button { font: inherit; font-size: 13.5px; padding: 7px 16px; border-radius: 6px; border: 1px solid var(--desk-line); background: none; color: var(--desk-ink); cursor: pointer; }
+.discuss-acts button.primary { background: var(--desk-fill); border-color: var(--desk-fill); color: var(--desk-on-fill); }
+.discuss-acts button:disabled { opacity: .45; cursor: not-allowed; }
+.discuss-acts a { font-size: 13px; color: var(--desk-accent); }
+.discuss-live { display: flex; flex-direction: column; gap: 16px; }
+.discuss-layer .discuss-round-title, .expert-desk .discuss-round-title { font: 600 12.5px/1.4 inherit; letter-spacing: .06em; color: var(--desk-muted); margin: 0 0 8px; }
+.discuss-turn { border-left: 2px solid var(--desk-line); padding: 2px 0 2px 12px; margin-bottom: 12px; }
+.discuss-turn[aria-busy="true"] { border-left-color: var(--desk-accent); }
+.discuss-turn header { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.discuss-turn header small { color: var(--desk-muted); font-size: 11.5px; }
+.discuss-turn > p { margin: 6px 0 0; font-size: 14px; line-height: 1.7; white-space: pre-wrap; }
+.discuss-synthesis h4, .expert-desk .discuss-synthesis h4 { font-size: 12.5px; color: var(--desk-accent); margin: 10px 0 2px; font-weight: 650; }
+.discuss-synthesis p { margin: 2px 0; font-size: 13.5px; line-height: 1.7; }
+.expert-desk .discuss-by { font-size: 12px; color: var(--desk-muted); }

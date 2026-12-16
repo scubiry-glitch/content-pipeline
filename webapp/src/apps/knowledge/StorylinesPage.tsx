@@ -7,6 +7,7 @@ import { Copy } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
 import { useWorkspaceContext } from '../../shared';
+import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { ViewMetaBar } from '../../shared/ViewMetaBar';
 import type { ViewMeta } from '../../shared/viewMeta';
 import { DIAGNOSTIC_BY_KEY, type GraphLineSummary } from './graphModel';
@@ -575,6 +576,12 @@ export function StorylinesPage() {
 }
 
 export function StorylineDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const { workspaceId } = useWorkspaceContext();
+  return <StorylineDetailContent key={`${workspaceId ?? ''}/${id ?? ''}`} />;
+}
+
+function StorylineDetailContent() {
   const { basePath } = useKnowledgeShell();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -788,10 +795,11 @@ export function StorylineDetailPage() {
         </div>
       )}
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 12 }}>加载失败：{error}</div>}
-      {loading && !detail && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
+      {loading && !detail && <ContentSkeleton variant="detail" label="正在读取故事线详情…" showBar />}
 
       {detail && (
-        <StorylineDetailView
+        <div className="mf-fade-in">
+          <StorylineDetailView
           detail={detail}
           richDetail={richDetail}
           activeTab={activeTab}
@@ -820,6 +828,7 @@ export function StorylineDetailPage() {
           stagesNote={stagesNote}
           modelStages={modelStages}
         />
+        </div>
       )}
     </div>
   );

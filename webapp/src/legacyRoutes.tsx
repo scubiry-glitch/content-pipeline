@@ -87,7 +87,8 @@ export function TaskListRoute() {
 export const legacyRoutes = (
   <>
     <Route element={<TaskListRoute />}>
-      <Route path="/" element={<PortalHome />} />
+      {/* 原 Atelier 门户首页移至 /v2；默认主页是 App.tsx 里的整合工作台 */}
+      <Route path="/v2" element={<PortalHome />} />
     </Route>
     <Route path="/settings" element={<Settings />} />
     <Route element={<NotificationProvider><ActivityProvider><Layout /></ActivityProvider></NotificationProvider>}>

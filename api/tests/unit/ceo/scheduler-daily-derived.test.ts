@@ -17,3 +17,23 @@ describe('CeoScheduler.maybeDailyDerivedTick', () => {
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('CeoScheduler.maybeMomentDailyPushTick', () => {
+  it('按北京时间每日 08:30（含周末）触发一次，非窗口期与同日重复 tick 不再触发', async () => {
+    const runMomentPush = vi.fn(async () => ({ pushed: 2, skipped: 0, failed: 0 }));
+    const s = new CeoScheduler({ db: { query: async () => ({ rows: [] }) } } as any, { runMomentPush });
+
+    // 周六 UTC 00:20 = 北京 08:20（未到 08:30）
+    await s.maybeMomentDailyPushTick(new Date('2026-12-19T00:20:00Z'));
+    expect(runMomentPush).not.toHaveBeenCalled();
+
+    // 周六 UTC 00:31 = 北京 08:31（命中！）
+    await s.maybeMomentDailyPushTick(new Date('2026-12-19T00:31:00Z'));
+    await s.maybeMomentDailyPushTick(new Date('2026-12-19T00:45:00Z'));
+    expect(runMomentPush).toHaveBeenCalledTimes(1);
+
+    // 周日 UTC 00:32 = 北京 08:32（次日再次命中）
+    await s.maybeMomentDailyPushTick(new Date('2026-12-20T00:32:00Z'));
+    expect(runMomentPush).toHaveBeenCalledTimes(2);
+  });
+});

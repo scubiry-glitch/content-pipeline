@@ -58,6 +58,36 @@ describe('mn_runs 与 CEO 节点重试降级', () => {
     expect(await filterClaimableMnRuns(offlineDb, 'volcano-beijing', [rowOnline])).toEqual([]);
   });
 
+  it('节点在线按节点判：首选节点只在别的工作区有新鲜心跳（重启后心跳还没铺满）也不被抢', async () => {
+    const otherWs = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const row = {
+      id: runId,
+      workspace_id: ws,
+      target_worker: 'cloud-worker-14',
+      preferred_worker: 'cloud-worker-14',
+      failed_workers: {},
+      created_at: new Date(Date.now() - 300_000),
+    };
+    const db = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes("to_regclass('dispatch_workers')")) return { rows: [{ ready: true }] };
+        if (sql.includes('FROM dispatch_workers')) {
+          return {
+            rows: [
+              { workspace_id: otherWs, worker: 'cloud-worker-14', features: ['meeting'], free: 3 },
+              { workspace_id: ws, worker: 'laptop-worker', features: ['meeting'], free: 5 },
+              { workspace_id: ws, worker: 'local-mac', features: ['meeting'], free: 2 },
+            ],
+          };
+        }
+        return { rows: [] };
+      }),
+    };
+    expect(await filterClaimableMnRuns(db, 'laptop-worker', [row])).toEqual([]);
+    expect(await filterClaimableMnRuns(db, 'local-mac', [row])).toEqual([]);
+    expect(await filterClaimableMnRuns(db, 'cloud-worker-14', [row])).toHaveLength(1);
+  });
+
   it('prepareMnRunClaimWithFailover 阻止未到重试时间的 run，并在首选冷却时放行备援', async () => {
     const futureRetryDb = {
       query: vi.fn(async () => ({

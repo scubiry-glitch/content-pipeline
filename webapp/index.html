@@ -5,9 +5,82 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>墨凡笔记 MemoFan — 超级个体的第二大脑与参谋部</title>
+    <style>
+      :root { --mf-boot-bg: #faf9f6; --mf-boot-ink: #242520; --mf-boot-accent: #9d482d; }
+      :root[data-boot-tone="ceo-dark"] { --mf-boot-bg: #0F0E15; --mf-boot-ink: #F3ECDD; --mf-boot-accent: #D9B88E; }
+      :root[data-boot-tone="kb-dark"] { --mf-boot-bg: #0D1216; --mf-boot-ink: #EEF2F5; --mf-boot-accent: #D9A773; }
+      :root[data-boot-tone="portal-dark"] { --mf-boot-bg: #0D1412; --mf-boot-ink: #E9EFEA; --mf-boot-accent: #34D399; }
+      html[data-boot-tone] { background: var(--mf-boot-bg); color: var(--mf-boot-ink); }
+      @keyframes mf-boot-reveal { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes mf-boot-slide {
+        0% { transform: translateX(-100%) scaleX(0.35); }
+        50% { transform: translateX(30%) scaleX(0.65); }
+        100% { transform: translateX(110%) scaleX(0.35); }
+      }
+      #mf-boot-shell {
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        background: var(--mf-boot-bg);
+        color: var(--mf-boot-ink);
+      }
+      .mf-boot-inner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        animation: mf-boot-reveal 180ms ease 180ms both;
+      }
+      .mf-boot-seal {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        font-family: Georgia, "Songti SC", serif;
+        font-size: 18px;
+        font-weight: 600;
+        border: 1px solid rgba(128, 128, 128, 0.25);
+      }
+      .mf-boot-bar {
+        width: 104px;
+        height: 2px;
+        border-radius: 2px;
+        overflow: hidden;
+        background: rgba(128, 128, 128, 0.18);
+      }
+      .mf-boot-bar::after {
+        content: "";
+        display: block;
+        width: 55%;
+        height: 100%;
+        background: var(--mf-boot-accent);
+        animation: mf-boot-slide 1.2s ease-in-out infinite;
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var p = location.pathname || '/';
+          var tone = '';
+          if (p.indexOf('/ceo/internal') === 0) tone = 'ceo-dark';
+          else if ((p.indexOf('/kb') === 0 || p.indexOf('/knowledge') === 0) && localStorage.getItem('kb_studio_theme') === 'dark') tone = 'kb-dark';
+          else if (p === '/v2' && localStorage.getItem('atelier_portal_layout_v2') === 'command') tone = 'portal-dark';
+          if (tone) document.documentElement.dataset.bootTone = tone;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-background font-body text-on-surface selection:bg-primary-container selection:text-on-primary-container">
-    <div id="root"></div>
+    <div id="root">
+      <div id="mf-boot-shell" aria-hidden="true">
+        <div class="mf-boot-inner">
+          <div class="mf-boot-seal">墨</div>
+          <div class="mf-boot-bar"></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -70,6 +70,7 @@ export const portalCommands: CommandEntry[] = [
 
   // 系统
   { id: 'sys-ws', label: '工作区管理', sub: '/settings/workspaces', group: '系统', path: '/settings/workspaces', keywords: 'workspace 工作区 租户 成员' },
+  { id: 'sys-home-v2', label: '原首页 · Atelier 门户', sub: '/v2', group: '系统', path: '/v2', keywords: '原首页 旧首页 atelier portal 门户 v2 中枢' },
   { id: 'sys-settings', label: '系统设置', sub: '/settings', group: '系统', path: '/settings', keywords: 'settings 设置 配置' },
 ];
 

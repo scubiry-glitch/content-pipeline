@@ -7,12 +7,15 @@ import { RoomVisual } from './shared/RoomVisual';
 import { useCeoDirty } from './shared/CeoDirtyBar';
 import { PULSE_SOURCE_LABEL, STALE_DAYS, ageDays, fetchRoomsPulse, priorityRoom, prismPoints, roomStatus, type RoomsPulse } from './shared/roomPulse';
 import type { CeoDirtyItem } from '../../api/ceoDirty';
+import { useViewCache } from '../../shared/viewCache';
+import { preloadCeoPath } from './preload';
 import './ceoHome.css';
 
 const HOME = '/ceo/internal/ceo';
 
 export function CEOHomePane() {
-  const [pulse, setPulse] = useState<RoomsPulse | null>(null);
+  const viewCache = useViewCache();
+  const [pulse, setPulse] = useState<RoomsPulse | null>(() => viewCache?.get<RoomsPulse>('ceo:pulse')?.data ?? null);
   const [revision, setRevision] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
@@ -22,13 +25,15 @@ export function CEOHomePane() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const hit = revision === 0 ? viewCache?.get<RoomsPulse>('ceo:pulse')?.data : undefined;
     fetchRoomsPulse(controller.signal).then(data => {
       if (controller.signal.aborted) return;
+      viewCache?.set('ceo:pulse', data);
       setPulse(data);
       setError(false);
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    }).catch(() => { if (!controller.signal.aborted && !hit) setError(true); });
     return () => controller.abort();
-  }, [revision]);
+  }, [revision, viewCache]);
 
   useEffect(() => {
     if (!runIds.length) return;
@@ -48,6 +53,7 @@ export function CEOHomePane() {
           setNotice(`已更新 ${done.length - failed - skipped} 个房间，${skipped - missing} 个输入无变化，${missing} 个待补资料，${failed} 个失败。`);
           setRefreshing(false);
           setRunIds([]);
+          viewCache?.invalidate('ceo:pulse');
           setRevision(n => n + 1);
           return;
         }
@@ -95,7 +101,11 @@ export function CEOHomePane() {
     <header className="ceo-home-header">
       <h1>六室概览</h1>
       <nav aria-label="主页操作">
-        <Link to={HOME + '/planning'}>本周议程{pulse && ` · ${planningFailed ? '—' : pulse.plannedCount} 项`} <ArrowRight size={15} aria-hidden="true" /></Link>
+        <Link to={HOME + '/planning'}
+          onMouseEnter={() => { void preloadCeoPath(HOME + '/planning'); }}
+          onFocus={() => { void preloadCeoPath(HOME + '/planning'); }}>
+          本周议程{pulse && ` · ${planningFailed ? '—' : pulse.plannedCount} 项`} <ArrowRight size={15} aria-hidden="true" />
+        </Link>
         <button type="button" onClick={refresh} disabled={refreshing}><RefreshCw size={14} aria-hidden="true" />{refreshing ? '正在更新…' : '刷新六室'}</button>
       </nav>
     </header>
@@ -109,7 +119,9 @@ export function CEOHomePane() {
       <p>六室还没有分析报告。先添加目标，再结合会议记录查看进展。</p>
       <WorkspaceObjectives />
     </div>}
-    {priority && <Link className="ceo-priority" to={HOME + '/' + priority.room}>
+    {priority && <Link className="ceo-priority mf-fade-in" to={HOME + '/' + priority.room}
+      onMouseEnter={() => { void preloadCeoPath(HOME + '/' + priority.room); }}
+      onFocus={() => { void preloadCeoPath(HOME + '/' + priority.room); }}>
       <span>今日先看 <b>{findRoomBySlug(priority.room)?.label}</b></span>
       <strong>{priority.topQuestion || priority.headline}</strong><ArrowRight size={17} aria-hidden="true" />
     </Link>}
@@ -120,7 +132,9 @@ export function CEOHomePane() {
       {PRISM_ROOMS.map(room => <RoomCard key={room.id} room={room} pulse={pulse} dirty={items} unavailable={error}
         prismFailed={Boolean(pulse?.failedSources?.includes('prisms'))} />)}
     </div>
-    <footer><Link to={HOME + '/panorama'}>查看全景画板 <ArrowUpRight size={15} aria-hidden="true" /></Link>
+    <footer><Link to={HOME + '/panorama'}
+      onMouseEnter={() => { void preloadCeoPath(HOME + '/panorama'); }}
+      onFocus={() => { void preloadCeoPath(HOME + '/panorama'); }}>查看全景画板 <ArrowUpRight size={15} aria-hidden="true" /></Link>
       {pulse?.prismComputedAt && <time dateTime={pulse.prismComputedAt}>评分更新于 {new Date(pulse.prismComputedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>}
     </footer>
   </main>;
@@ -146,10 +160,20 @@ function RoomCard({ room, pulse, dirty, prismFailed, unavailable }: { room: Pris
   } as CSSProperties}>
     <RoomVisual kind={room.id} color="var(--room-tone)" size={104} />
     <header>
-      <h2><Link to={HOME + '/' + room.slug} title={`${room.room}${item?.featureName ? ' · ' + item.featureName : ''} · ${scoreHint}`}>{room.label}</Link></h2>
+      <h2><Link to={HOME + '/' + room.slug}
+        onMouseEnter={() => { void preloadCeoPath(HOME + '/' + room.slug); }}
+        onFocus={() => { void preloadCeoPath(HOME + '/' + room.slug); }}
+        title={`${room.room}${item?.featureName ? ' · ' + item.featureName : ''} · ${scoreHint}`}>{room.label}</Link></h2>
       <span className={'ceo-room-status ' + status.tone} role={status.tone === 'alert' ? 'alert' : undefined}>{status.label}</span>
     </header>
-    <p className={item?.headline ? "ceo-room-headline" : "ceo-room-headline hint"}>{conclusion}</p>
+    {!pulse && !unavailable ? (
+      <div className="mf-loading-shell" aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+        <div className="mf-skel-block mf-skel-line" style={{ width: '88%', height: 14 }} />
+        <div className="mf-skel-block mf-skel-line" style={{ width: '62%', height: 12 }} />
+      </div>
+    ) : (
+      <p className={item?.headline ? "ceo-room-headline mf-fade-in" : "ceo-room-headline hint"}>{conclusion}</p>
+    )}
     <div className="ceo-card-footer">
       {item?.headline && item.stale
         ? <span className="ceo-stale">{age == null ? '更新时间不明' : `已 ${age} 天未更新`}{timeNotes && ` · ${timeNotes}`}</span>

@@ -9,6 +9,7 @@ import { getTimeContext } from '../portalShared';
 import { InkLandscape } from './InkLandscape';
 import { DeskPlanning } from './DeskPlanning';
 import { DeskRail, FollowUps, RecentInputs, RecentChanges } from './DeskSections';
+import { ProfileEditor } from './ProfileEditor';
 import { useDeskFeed, type DeskFeed } from './useDeskFeed';
 import '../portal.css';
 import './integrated-home.css';
@@ -42,6 +43,8 @@ function Brief({ feed, period, act }: {
 
 function WorkspaceDesk({ workspaceId, name }: { workspaceId: string; name?: string }) {
   const feed = useDeskFeed(workspaceId);
+  const { refresh } = useAuth();
+  const [editing, setEditing] = useState(false);
   const [params, setParams] = useSearchParams();
   const toolbar = useRef<HTMLDivElement>(null);
   const value = params.get('tab');
@@ -62,11 +65,14 @@ function WorkspaceDesk({ workspaceId, name }: { workspaceId: string; name?: stri
   }, []);
   return <div className="portal-atlas integrated-home">
     <div className="desk-wrap">
-      <div className="desk-hero">
+      <div className={editing ? 'desk-hero is-editing' : 'desk-hero'}>
         <InkLandscape />
         <div className="desk-intro">
           <div className="desk-date">{time.dateStampCn}</div>
-          <h1>{time.greeting}{name && '，' + name}</h1>
+          <div className="desk-name-wrap">
+            <h1>{time.greeting}{name && <>{'，'}<button type="button" className="desk-name" title="编辑昵称与花名册人物" onClick={() => setEditing(true)}>{name}</button></>}</h1>
+            {editing && <ProfileEditor name={name ?? ''} onClose={() => setEditing(false)} onSaved={refresh} />}
+          </div>
           <p><Brief feed={feed} period={period} act={time.defaultAct} /></p>
         </div>
       </div>

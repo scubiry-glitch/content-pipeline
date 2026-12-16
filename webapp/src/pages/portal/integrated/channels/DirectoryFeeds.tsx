@@ -12,7 +12,7 @@ type Match = { id: string; name: string; title: string; domain: string };
 type Result<T> = { status: string; data: T };
 type Entry = Pick<Task, 'id' | 'topic' | 'status' | 'progress' | 'is_hidden'>;
 
-function useDirectory<T>(read: (signal: AbortSignal) => Promise<T>) {
+export function useDirectory<T>(read: (signal: AbortSignal) => Promise<T>) {
   const [data, setData] = useState<T>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -32,6 +32,10 @@ function useDirectory<T>(read: (signal: AbortSignal) => Promise<T>) {
 }
 
 // 统计与讨论匹配使用登录会话的可见目录。旧版全量名录没有工作区过滤。
+// 发起研讨页按议题和人选预填，正式发起前仍由用户补充背景并确认人选。
+export const debateLink = (topic: string, experts: string[]) =>
+  '/expert-debate?' + new URLSearchParams({ topic: topic.trim(), experts: experts.join(',') });
+
 async function readStats(signal: AbortSignal) {
   const { status, data } = await client.get<never, Result<ExpertStats>>('/expert-library/stats', { signal });
   if (status !== 'success' || !data || ![data.total, data.seniors, data.domains].every(Number.isFinite)) {
@@ -71,8 +75,10 @@ function ExpertDirectory() {
   return <section className="channel-section">
     <div className="desk-heading">
       <h2>按议题找顾问</h2>
-      {Array.isArray(matches) && matches.length >= 2 &&
-        <Link to={'/expert-comparison?' + new URLSearchParams({ experts: matches.map(m => m.id).join(',') })}>对比人选</Link>}
+      {Array.isArray(matches) && matches.length >= 2 && <span className="channel-links">
+        <Link to={'/expert-comparison?' + new URLSearchParams({ experts: matches.map(m => m.id).join(',') })}>对比人选</Link>
+        <Link to={debateLink(text, matches.map(m => m.id))}>请他们研讨</Link>
+      </span>}
     </div>
     {notice}
     {stats && <div className="channel-stats">
@@ -94,9 +100,11 @@ function ExpertDirectory() {
     {matches === 'loading' && <p className="desk-muted" role="status">正在匹配…</p>}
     {matches === 'error' && <p className="desk-muted" role="status">匹配失败，请重试。</p>}
     {Array.isArray(matches) && (matches.length ? <div className="channel-list">
-      {matches.map(m => <Link className="channel-row" key={m.id} to={'/expert-admin/' + encodeURIComponent(m.id)}>
-        <small>{m.domain || '顾问'}</small><strong>{m.name}</strong><span>{m.title || '查看档案'}</span>
-      </Link>)}
+      {matches.map(m => <div className="channel-row" key={m.id}>
+        <small>{m.domain || '顾问'}</small>
+        <strong><Link to={'/expert-admin/' + encodeURIComponent(m.id)}>{m.name}</Link>{m.title && <small> · {m.title}</small>}</strong>
+        <Link className="channel-invite" to={debateLink(text, [m.id])}>请他参与</Link>
+      </div>)}
     </div> : <p className="desk-muted" role="status">未找到合适的顾问，试试更具体的领域或关键词。</p>)}
   </section>;
 }

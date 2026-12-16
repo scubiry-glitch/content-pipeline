@@ -141,3 +141,37 @@ it('api-key 没有工作区概念：沿用表默认值', async () => {
   expect(sql).not.toMatch(/workspace_id\)/);
   expect(args).toHaveLength(11);
 });
+
+it('截断未闭合的 ```json 区块自动 salvage 修复并完成预览导入', async () => {
+  const truncatedContent = [
+    '# 刘静',
+    '## 7. 专家库档案',
+    '```json',
+    '{',
+    '  "expert_id": "liu-jing",',
+    '  "name": "刘静",',
+    '  "domain": ["个贷转型", "差异化竞争"],',
+    '  "signature_phrases": ["先嫁接外部平台"],',
+    '  "anti_patterns": ["不会盲目内卷',
+  ].join('\n');
+  query.mockImplementation(async (sql: string) => {
+    if (/FROM mn_people WHERE id/.test(sql)) {
+      return { rows: [{ canonical_name: '刘静', profile: { content: truncatedContent } }] };
+    }
+    if (/FROM expert_profiles e/.test(sql)) return { rows: [] };
+    if (/SELECT name FROM workspaces/.test(sql)) return { rows: [{ name: '99wiki' }] };
+    return { rows: [] };
+  });
+
+  const res = await post({ dryRun: true });
+  expect(res.statusCode).toBe(200);
+  expect(res.json()).toMatchObject({
+    ok: true,
+    dryRun: true,
+    preview: {
+      expert_id: 'S-liu-jing',
+      name: '刘静',
+      signature_phrases: ['先嫁接外部平台'],
+    },
+  });
+});

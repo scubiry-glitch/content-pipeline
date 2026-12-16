@@ -40,7 +40,9 @@ it('仅查询可见专家统计，输入时不发送，手动提交后直达匹�
   await submit();
   expect(post).toHaveBeenCalledWith('/expert-library/match', { text:'消费品牌', topK:3 }, expect.objectContaining({signal: expect.anything()}));
   expect(content()).toContain('品牌研究员');
-  expect(links()).toContain('/expert-admin/x%2F1');
+  expect(links()).toEqual(expect.arrayContaining(['/expert-admin/x%2F1',
+    '/expert-debate?topic=%E6%B6%88%E8%B4%B9%E5%93%81%E7%89%8C&experts=x%2F1',
+    '/expert-debate?topic=%E6%B6%88%E8%B4%B9%E5%93%81%E7%89%8C&experts=x%2F1%2Cx2']));
   enter('其他议题');
   expect(content()).not.toContain('林顾问');
 });

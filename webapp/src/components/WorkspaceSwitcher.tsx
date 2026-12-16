@@ -5,6 +5,7 @@ import { useAuth, type AuthWorkspace } from '../contexts/AuthContext';
 import { authClient } from '../api/client';
 import { openWelcomeGuide } from './FirstLoginGuide';
 import { mutateCache } from '../hooks/useSWRConfig';
+import { useViewCache } from '../shared/viewCache';
 
 const roleLabel: Record<AuthWorkspace['role'], string> = {
   owner: '所有者',
@@ -25,6 +26,7 @@ function formatExpiry(expiresAt: Date | null): string | null {
 
 export function WorkspaceSwitcher() {
   const { user, currentWorkspace, workspaces, switchWorkspace, refresh, logout, sessionExpiresAt } = useAuth();
+  const viewCache = useViewCache();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -67,6 +69,7 @@ export function WorkspaceSwitcher() {
       // 比 window.location.reload() 体验好, 但前提是所有列表都用 SWR — 若有
       // 自管理 state 的页面 (e.g. useState 直接 setItems), 需要它们各自监听
       // currentWorkspace 变化重拉.
+      viewCache?.clear();
       await mutateCache(() => true);
     } finally {
       setBusy(false);
@@ -84,6 +87,7 @@ export function WorkspaceSwitcher() {
       setNewName('');
       setCreating(false);
       setOpen(false);
+      viewCache?.clear();
       await mutateCache(() => true);
     } catch (e: any) {
       alert(e?.response?.data?.message || '创建失败');

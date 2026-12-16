@@ -1,14 +1,34 @@
 import { Suspense, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { ContentSkeleton, type LoadingVariant } from './LoadingFrame';
 
-export function PageLoading() {
-  return <div role="status" style={{ padding: 24, fontSize: 14 }}>正在加载页面…</div>;
+export function PageLoading({
+  variant = 'page',
+  label = '正在加载页面…',
+}: {
+  variant?: LoadingVariant;
+  label?: string;
+} = {}) {
+  return <ContentSkeleton variant={variant} label={label} showBar />;
 }
 
-// 切换工作区和单场会议时卸载旧页面，避免沿用旧列表、选中项和异步结果。
-export function WorkspaceScreen({ children }: { children: ReactNode }) {
+// 切换工作区时卸载旧壳并清空页内状态；仅详情壳（resetOnId=true）在切换 :id 时整体重置。
+export function WorkspaceScreen({
+  children,
+  resetOnId = false,
+}: {
+  children: ReactNode;
+  resetOnId?: boolean;
+}) {
   const { currentWorkspace } = useAuth();
   const { id } = useParams();
-  return <Suspense key={currentWorkspace?.id + '/' + (id ?? '')} fallback={<PageLoading />}>{children}</Suspense>;
+  const screenKey = resetOnId
+    ? `${currentWorkspace?.id ?? ''}/${id ?? ''}`
+    : (currentWorkspace?.id ?? '');
+  return (
+    <Suspense key={screenKey} fallback={<PageLoading />}>
+      {children}
+    </Suspense>
+  );
 }

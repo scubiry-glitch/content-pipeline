@@ -5,7 +5,7 @@ import IntegratedHome from './IntegratedHome';
 
 const { load, save, reload, auth, get } = vi.hoisted(() => ({
   load: vi.fn(), save: vi.fn(), reload: vi.fn(), get: vi.fn(),
-  auth: { user: { id: 'me', name: '测试' }, currentWorkspace: { id: 'workspace-a' as string | null } },
+  auth: { user: { id: 'me', name: '测试' }, currentWorkspace: { id: 'workspace-a' as string | null }, refresh: vi.fn() },
 }));
 vi.mock('./useDeskFeed', () => ({ useDeskFeed: load }));
 vi.mock('../../../api/client', () => ({ default: { get } }));
@@ -13,6 +13,7 @@ vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../../../components/WorkspacePill', () => ({ WorkspacePill: () => null }));
 vi.mock('../../../apps/ceo/planning/planningApi', () => ({ ceoPlanningApi: { saveItem: save } }));
 vi.mock('./AskOnFocus', () => ({ default: () => <button>问这场会</button> }));
+vi.mock('./ProfileEditor', () => ({ ProfileEditor: ({ name }: { name: string }) => <div>profile-editor:{name}</div> }));
 
 const focus = { id: 'a', sourceKey: 'mn.commitment:1', title: '确认报价', basisVersion: 'v1',
   category: 'due_soon_commitment', priority: 'P1', rationale: '期限提前', actionHint: '向负责人核实',
@@ -28,7 +29,7 @@ const data = { plan, loading: false, failed: [], reload, signals: [
 ], relations: [{ id: '1', status: 'proposed', srcText: '需求发生变化', dstText: '发布日期不变', meetingId: 'source', turn: 17 }],
 stats: { commitments: { overdue: 2, dueThisWeek: 3 }, openQuestions: { longUnresolved: 1 }, newJudgments: { total: 4 } } };
 let tree: ReactTestRenderer;
-function mount(url = '/home-preview') {
+function mount(url = '/') {
   act(() => { tree = create(<MemoryRouter initialEntries={[url]}><IntegratedHome /></MemoryRouter>); });
 }
 const links = () => tree.root.findAllByType('a').map(a => a.props.href);
@@ -64,7 +65,7 @@ it('选择另一焦点按其来源和版本纳入本周，成功后重读', asyn
 });
 it('本周的办结复用既有规划项，不改承诺状态，失败时保留原安排', async () => {
   save.mockRejectedValueOnce(new Error('安排已有更新'));
-  mount('/home-preview?tab=week');
+  mount('/?tab=week');
   await click('办结');
   expect(save).toHaveBeenCalledWith('manual:x', expect.objectContaining({ state:'done', revision:'r1' }), 'workspace-a');
   expect(content()).toContain('安排已有更新');
@@ -94,6 +95,16 @@ it('无工作区时不请求规划，显示工作区入口', () => {
   expect(get).not.toHaveBeenCalled();
   expect(content()).not.toContain('确认报价');
   expect(links()).toContain('/settings/workspaces');
+});
+
+it('问候里的名字可点开，编辑昵称与花名册人物', () => {
+  mount();
+  expect(content()).not.toContain('profile-editor');
+  expect(tree.root.findAllByProps({ className: 'desk-hero is-editing' })).toHaveLength(0);
+  click('测试');
+  expect(content()).toContain('profile-editor:');
+  // hero 自成层叠上下文，编辑时必须整体抬到后续内容之上，否则浮层会被下方卡片盖住
+  expect(tree.root.findAllByProps({ className: 'desk-hero is-editing' })).toHaveLength(1);
 });
 
 it('时刻在跨会变化与近期资料之间，读取工作区内的时刻', async () => {
@@ -137,9 +148,14 @@ it('首页先呈现头图再呈现五个主导航项，工坊仍可从题签进�
   expect(content().indexOf('desk-hero')).toBeLessThan(content().indexOf('desk-header'));
   const nav = wrap.findByProps({ 'aria-label': '频道' });
   expect(nav.findAllByType('a').map(a => a.props.href)).toEqual([
-    '/home-preview', '/home-preview/meetings', '/home-preview/knowledge', '/home-preview/ceo', '/home-preview/experts',
+    '/', '/home-preview/meetings', '/home-preview/knowledge', '/home-preview/ceo', '/home-preview/experts',
   ]);
   expect(links()).toContain('/home-preview/studio');
+});
+
+it('题头保留通往原首页 /v2 的入口', () => {
+  mount();
+  expect(links()).toContain('/v2');
 });
 
 it('五幅题签集中在今日重点和待跟进之后，保留常驻的全部信笺入口', () => {

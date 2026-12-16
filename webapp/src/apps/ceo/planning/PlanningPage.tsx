@@ -16,6 +16,8 @@ import { GoalBoardPanel } from './GoalBoardPanel';
 import { OkrCoveragePanel } from './OkrCoveragePanel';
 import { RoomsChallengesStrip } from './RoomsChallengesStrip';
 import { useAuth } from '../../../contexts/AuthContext';
+import { ContentSkeleton } from '../../../shared/LoadingFrame';
+import { useViewCache } from '../../../shared/viewCache';
 import { ViewMetaBar } from '../../../shared/ViewMetaBar';
 import { newUuid } from '../../../shared/newUuid';
 import { meetingTopicsLink, personDossierLink, relationReviewLink } from '../../../shared/appLinks';
@@ -62,9 +64,13 @@ const methodLabel = {model:'模型',rule:'规则',fallback:'规则兜底'};
 function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: string | null; workspaceId?: string; canSave: boolean }) {
   const navigate = useNavigate();
   const lastLoad = useRef(0);
-  const [bundle, setBundle] = useState<PlanningBundle | null>(null);
-  const [audits, setAudits] = useState<EgressAuditRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const viewCache = useViewCache();
+  const cacheKey = `ceo:planning:${scopeId ?? ''}`;
+  const initialHit = viewCache?.get<{ bundle: PlanningBundle; audits: EgressAuditRow[] }>(cacheKey)?.data;
+  const [bundle, setBundle] = useState<PlanningBundle | null>(() => initialHit?.bundle ?? null);
+  const [audits, setAudits] = useState<EgressAuditRow[]>(() => initialHit?.audits ?? []);
+  const hasBundleRef = useRef(Boolean(initialHit?.bundle));
+  const [loading, setLoading] = useState(() => !initialHit);
   const [error, setError] = useState<string | null>(null);
   const [showMd, setShowMd] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -84,7 +90,14 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
     try {
       const report = await ceoPlanningApi.dailyFocus(workspaceId,scopeId);
       if (sequence !== lastLoad.current) return;
-      if (bundle?.memberHash === report.memberHash) setBundle(current => current && current.memberHash === report.memberHash ? {...current,focusReport:report} : current);
+      if (bundle?.memberHash === report.memberHash) {
+        setBundle(current => {
+          if (!current || current.memberHash !== report.memberHash) return current;
+          const next = { ...current, focusReport: report };
+          viewCache?.set(cacheKey, { bundle: next, audits });
+          return next;
+        });
+      }
       else await loadAll(true);
     } catch (e) {
       setToast(e instanceof Error ? e.message : '每日焦点生成失败');
@@ -101,14 +114,18 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
         ceoPlanningApi.listEgressAudit(12).catch(() => []),
       ]);
       if (sequence !== lastLoad.current) return;
+      hasBundleRef.current = true;
+      viewCache?.set(cacheKey, { bundle: plan, audits: auditRows });
       setBundle(plan);
       setAudits(auditRows);
     } catch (e: any) {
-      if (sequence === lastLoad.current) setError(e?.message || '规划数据加载失败');
+      if (sequence === lastLoad.current && (!hasBundleRef.current || refresh)) {
+        setError(e?.message || '规划数据加载失败');
+      }
     } finally {
       if (sequence === lastLoad.current) setLoading(false);
     }
-  }, [scopeId]);
+  }, [scopeId, viewCache, cacheKey]);
 
   const save: typeof ceoPlanningApi.saveItem = async (key, action) => {
     await ceoPlanningApi.saveItem(key, { ...action, scopeId });
@@ -198,7 +215,26 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
   };
 
   if (loading && !bundle) {
-    return <div role="status" className="ceo-planning-state">正在读取本周安排和今日焦点…</div>;
+    return (
+      <main className="ceo-planning" data-testid="ceo-planning-page">
+        <header className="ceo-planning-header">
+          <div>
+            <div className="ceo-planning-title">
+              <h1>CEO 规划台</h1>
+            </div>
+            <div className="ceo-planning-period">
+              <span>正在读取本周安排和今日焦点…</span>
+            </div>
+          </div>
+          <div className="ceo-planning-tools">
+            <button type="button" disabled>
+              <RefreshCw size={14} aria-hidden="true" />刷新中…
+            </button>
+          </div>
+        </header>
+        <ContentSkeleton variant="cards" count={4} label="正在读取本周安排和今日焦点…" showBar />
+      </main>
+    );
   }
   if (error || !bundle) {
     return (
@@ -214,7 +250,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
   const confStyle = CONF_BADGE[bundle.highestConfidentiality];
 
   return (
-    <main className="ceo-planning" data-testid="ceo-planning-page">
+    <main className="ceo-planning mf-fade-in" data-testid="ceo-planning-page">
       <header className="ceo-planning-header">
         <div>
           <div className="ceo-planning-title">

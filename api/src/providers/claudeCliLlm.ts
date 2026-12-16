@@ -79,6 +79,20 @@ const defaultExec: ClaudeCliExec = (bin, args, stdin, env, timeoutMs) =>
     child.stdin.end(stdin);
   });
 
+/**
+ * 非零退出时附上 stderr 摘要（单行、≤300 字），否则排障只剩 "exit 1"。
+ * 剔除 Claude Code 对网关模型名的固定提示（每次都有，不是错误原因）。
+ */
+export function stderrTail(stderr: string): string {
+  const text = String(stderr ?? '')
+    .split('\n')
+    .filter((l) => l.trim() && !/doesn't recognize the model|unrecognized_model/.test(l))
+    .join(' | ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text ? `: ${text.slice(0, 300)}` : '';
+}
+
 /** OAuth 直连：剥掉企业网关变量（同 claudeCliRunner.claudeCliEnv 默认分支） */
 function oauthEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -216,7 +230,7 @@ export class ClaudeCliLLMProvider extends LLMProvider {
     // 失败判定（结构化）：非零退出 / is_error / 空 result
     if (res.code !== 0) {
       return { ok: false as const, model, res, j, surf,
-        error: new Error(`claude CLI exit ${res.code}${gateway}`) };
+        error: new Error(`claude CLI exit ${res.code}${gateway}${stderrTail(res.stderr)}`) };
     }
     if (j && (j.is_error || (typeof j.subtype === 'string' && j.subtype.startsWith('error_')))) {
       const reason = gateway || (/rate[ _]limit/i.test(surf) ? ' (rate limited)' : '');

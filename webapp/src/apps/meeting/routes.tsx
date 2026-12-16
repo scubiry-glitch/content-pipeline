@@ -2,37 +2,57 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, useLocation } from 'react-router-dom';
 import { PageLoading, WorkspaceScreen } from '../../shared/WorkspaceScreen';
 import { WorkspaceMeetingLink } from './WorkspaceMeetingLink';
+import {
+  loadAxisKnowledge,
+  loadAxisMeta,
+  loadAxisPeople,
+  loadAxisProjects,
+  loadEntityMergeReview,
+  loadGenerationCenter,
+  loadLibrary,
+  loadLongitudinalView,
+  loadMeetingDetailShell,
+  loadMeetingShell,
+  loadMeetingToday,
+  loadNewMeeting,
+  loadPeopleDedupeReview,
+  loadPeopleRoster,
+  loadPersonDossierPage,
+  loadRelationReview,
+  loadSharedMeetingDetailShell,
+  loadSharedMeetingPage,
+  loadStrategiesPanel,
+  loadUnresolvedReview,
+  loadVariantEditorial,
+  loadVariantReview,
+  loadVariantThreads,
+} from './preload';
 
-const loadMeetingShell = () => import('./MeetingShell').then(m => ({ default: m.MeetingShell }));
-const loadMeetingToday = () => import('./today/MeetingToday').then(m => ({ default: m.MeetingToday }));
-
-export function preloadMeetingHome() {
-  return Promise.all([loadMeetingShell(), loadMeetingToday()]);
-}
+export { preloadMeetingHome } from './preload';
 
 const MeetingShell = lazy(loadMeetingShell);
-const MeetingDetailShell = lazy(() => import('../../prototype/meeting/MeetingDetailShell').then(m => ({ default: m.MeetingDetailShell })));
+const MeetingDetailShell = lazy(loadMeetingDetailShell);
 const MeetingToday = lazy(loadMeetingToday);
-const Library = lazy(() => import('../../prototype/meeting/Library').then(m => ({ default: m.Library })));
-const NewMeeting = lazy(() => import('../../prototype/meeting/NewMeeting').then(m => ({ default: m.NewMeeting })));
-const LongitudinalView = lazy(() => import('../../prototype/meeting/LongitudinalView').then(m => ({ default: m.LongitudinalView })));
-const StrategiesPanel = lazy(() => import('../../prototype/meeting/StrategiesPanel').then(m => ({ default: m.StrategiesPanel })));
-const GenerationCenter = lazy(() => import('../../prototype/meeting/GenerationCenter').then(m => ({ default: m.GenerationCenter })));
-const AxisPeople = lazy(() => import('../../prototype/meeting/AxisPeople').then(m => ({ default: m.AxisPeople })));
-const AxisProjects = lazy(() => import('../../prototype/meeting/AxisProjects').then(m => ({ default: m.AxisProjects })));
-const AxisKnowledge = lazy(() => import('../../prototype/meeting/AxisKnowledge').then(m => ({ default: m.AxisKnowledge })));
-const AxisMeta = lazy(() => import('../../prototype/meeting/AxisMeta').then(m => ({ default: m.AxisMeta })));
-const VariantEditorial = lazy(() => import('../../prototype/meeting/VariantEditorial').then(m => ({ default: m.VariantEditorial })));
-const VariantReview = lazy(() => import('../../prototype/meeting/VariantReview').then(m => ({ default: m.VariantReview })));
-const SharedMeetingPage = lazy(() => import('../../prototype/meeting/SharedMeetingPage').then(m => ({ default: m.SharedMeetingPage })));
-const SharedMeetingDetailShell = lazy(() => import('../../prototype/meeting/SharedMeetingDetailShell').then(m => ({ default: m.SharedMeetingDetailShell })));
-const VariantThreads = lazy(() => import('../../prototype/meeting/VariantThreads').then(m => ({ default: m.VariantThreads })));
-const EntityMergeReview = lazy(() => import('../../prototype/meeting/EntityMergeReview').then(m => ({ default: m.EntityMergeReview })));
-const UnresolvedReview = lazy(() => import('../../prototype/meeting/UnresolvedReview').then(m => ({ default: m.UnresolvedReview })));
-const RelationReview = lazy(() => import('../../prototype/meeting/RelationReview').then(m => ({ default: m.RelationReview })));
-const PeopleRoster = lazy(() => import('../../prototype/meeting/PeopleRoster').then(m => ({ default: m.PeopleRoster })));
-const PeopleDedupeReview = lazy(() => import('../../prototype/meeting/PeopleDedupeReview').then(m => ({ default: m.PeopleDedupeReview })));
-const PersonDossierPage = lazy(() => import('./person/PersonDossierPage').then(m => ({ default: m.PersonDossierPage })));
+const Library = lazy(loadLibrary);
+const NewMeeting = lazy(loadNewMeeting);
+const LongitudinalView = lazy(loadLongitudinalView);
+const StrategiesPanel = lazy(loadStrategiesPanel);
+const GenerationCenter = lazy(loadGenerationCenter);
+const AxisPeople = lazy(loadAxisPeople);
+const AxisProjects = lazy(loadAxisProjects);
+const AxisKnowledge = lazy(loadAxisKnowledge);
+const AxisMeta = lazy(loadAxisMeta);
+const VariantEditorial = lazy(loadVariantEditorial);
+const VariantReview = lazy(loadVariantReview);
+const SharedMeetingPage = lazy(loadSharedMeetingPage);
+const SharedMeetingDetailShell = lazy(loadSharedMeetingDetailShell);
+const VariantThreads = lazy(loadVariantThreads);
+const EntityMergeReview = lazy(loadEntityMergeReview);
+const UnresolvedReview = lazy(loadUnresolvedReview);
+const RelationReview = lazy(loadRelationReview);
+const PeopleRoster = lazy(loadPeopleRoster);
+const PeopleDedupeReview = lazy(loadPeopleDedupeReview);
+const PersonDossierPage = lazy(loadPersonDossierPage);
 
 function ProjectAxisRoute() {
   const { search, hash } = useLocation();
@@ -101,7 +121,7 @@ export const meetingRoutes = (
     </Route>
     {/* 会议详情 A/B/C —— 独立 shell，顶栏 + tab，不显示主导航侧栏 */}
     <Route path="/meeting/open/:id" element={<WorkspaceMeetingLink />} />
-    <Route path="/meeting/:id" element={<WorkspaceScreen><MeetingDetailShell /></WorkspaceScreen>}>
+    <Route path="/meeting/:id" element={<WorkspaceScreen resetOnId><MeetingDetailShell /></WorkspaceScreen>}>
       <Route index element={<MeetingDetailIndex />} />
       <Route path="a" element={<VariantEditorial />} />
       <Route path="b" element={<VariantThreads />} />

@@ -123,18 +123,20 @@ export const JOBS: JobDef[] = [
     phase: 'schedulers',
     failure: 'warn',
     enabled: (env) =>
-      env.DISPATCH_DISABLED !== 'true' && (env.WORKER_ID === 'laptop-worker' || env.WORKER_ID === 'local-mac')
+      env.DISPATCH_DISABLED !== 'true' && (env.WORKER_ID === 'laptop-worker' || env.WORKER_ID === 'local-mac' || env.WORKER_ID === 'cloud-worker-14')
         ? true
         : null,
     async start(ctx, env) {
       const { getWorkerId } = await import('../modules/run-routing/index.js');
       const worker = getWorkerId();
-      if (worker !== 'laptop-worker' && worker !== 'local-mac') throw Error('会议节点身份不匹配');
+      if (worker !== 'laptop-worker' && worker !== 'local-mac' && worker !== 'cloud-worker-14') throw Error('会议节点身份不匹配');
       const { repairAttendance } = await import('../modules/meeting-notes/index.js');
-      const review = attendanceWorkerEnabled();
+      // cloud-worker-14（火山北京）只报会议分析：用户 12-14 只放开会议原文，不接 CEO / 名单复核
+      const cloud = worker === 'cloud-worker-14';
+      const review = !cloud && attendanceWorkerEnabled();
       const features: Feature[] = [];
       if (env.MN_API_ONLY !== 'true') features.push('meeting');
-      if (env.CEO_API_ONLY !== 'true' && env.CEO_WORKER_DISABLE !== 'true') features.push('ceo');
+      if (!cloud && env.CEO_API_ONLY !== 'true' && env.CEO_WORKER_DISABLE !== 'true') features.push('ceo');
       if (review) features.push('review');
       const dispatch = createDispatch({
         worker,

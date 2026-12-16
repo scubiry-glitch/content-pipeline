@@ -1,4 +1,5 @@
 import type { MeetingArchiveStatus } from '../prototype/meeting/ArchiveOverview';
+import { SseStreamReader } from '../components/expert-chat/sseParser';
 // Meeting Notes API client — 薄封装 fetch 调用 /api/v1/meeting-notes/*
 // 样式与既有 api/contentLibrary 类（实为直接 fetch）一致
 
@@ -41,6 +42,76 @@ export interface StagedRunReport {
   } | null;
 }
 
+export interface ProfileSourcesCatalog {
+  linkedExpertId?: string | null;
+  linkedPersonId?: string | null;
+  linkedPersonName?: string | null;
+  domainCode?: string | null;
+  level?: string | null;
+  meetings: Array<{ id: string; title: string; date: string | null; hasAnalysis: boolean }>;
+  knowledgeSources: Array<{
+    id: string;
+    sourceType: string;
+    title: string;
+    summary: string | null;
+    assetId: string | null;
+    createdAt: string | null;
+  }>;
+  workspaceDocs: Array<{ id: string; title: string; type: string; createdAt: string | null }>;
+}
+
+export type ExpertImportPreviewResult =
+  | {
+      ok: true;
+      dryRun: true;
+      willOverwrite: boolean;
+      crossWorkspace: boolean;
+      workspaceId: string | null;
+      workspaceName: string | null;
+      existing: {
+        expert_id: string;
+        name: string;
+        domain: string[];
+        persona: any;
+        method: any;
+        emm: { critical_factors: string[]; factor_hierarchy: Record<string, number>; veto_rules: string[] };
+        output_schema: { format: string; sections: any[]; rubrics: { dimension: string; levels: any[] }[] };
+        signature_phrases: string[];
+        anti_patterns: string[];
+        display_metadata: any;
+        updated_at: string;
+        workspace_id: string | null;
+        workspace_name: string | null;
+      } | null;
+      preview: {
+        expert_id: string;
+        name: string;
+        domain: string[];
+        persona: any;
+        method: any;
+        emm: { critical_factors: string[]; factor_hierarchy: Record<string, number>; veto_rules: string[] };
+        output_schema: { format: string; sections: any[]; rubrics: { dimension: string; levels: any[] }[] };
+        signature_phrases: string[];
+        anti_patterns: string[];
+        display_metadata: any;
+      };
+      domainCode: string;
+      domainName: string;
+      level: 'senior' | 'domain';
+    }
+  | {
+      ok: true;
+      dryRun: false;
+      wasOverwrite: boolean;
+      crossWorkspace: boolean;
+      workspaceId: string | null;
+      workspaceName: string | null;
+      expert_id: string;
+      domainCode: string;
+      domainName: string;
+      level: 'senior' | 'domain';
+    };
+
 export interface MeetingTodayItem {
   id: string;
   text: string;
@@ -62,10 +133,19 @@ export interface MeetingTodayStats {
 const API_BASE = '/api/v1/meeting-notes';
 
 // Fastify 4 默认对 Content-Type: application/json 的 DELETE / 空 POST 校验 body 非空，
-// 否则抛 FST_ERR_CTP_EMPTY_JSON_BODY (400)。所以无 body 时只发 X-API-Key，不带 Content-Type。
-const authHeader = () => ({
-  'X-API-Key': (import.meta as any).env?.VITE_API_KEY || 'dev-api-key',
-});
+// 否则抛 FST_ERR_CTP_EMPTY_JSON_BODY (400)。所以无 body 时只发认证头，不带 Content-Type。
+const authHeader = (): Record<string, string> => {
+  const headers: Record<string, string> = {};
+  try {
+    const bearer = typeof localStorage !== 'undefined' ? localStorage.getItem('cp_bearer_token') : null;
+    if (bearer) {
+      headers.Authorization = `Bearer ${bearer}`;
+      return headers;
+    }
+  } catch { /* ignore */ }
+  headers['X-API-Key'] = (import.meta as any).env?.VITE_API_KEY || 'dev-api-key';
+  return headers;
+};
 const jsonHeaders = () => ({
   ...authHeader(),
   'Content-Type': 'application/json',
@@ -93,7 +173,7 @@ async function throwHttpError(method: string, path: string, r: Response): Promis
 }
 
 async function jget<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const r = await fetch(`${API_BASE}${path}`, { headers: authHeader(), signal });
+  const r = await fetch(`${API_BASE}${path}`, { headers: authHeader(), credentials: 'include', signal });
   if (!r.ok) await throwHttpError('GET', path, r);
   return r.json();
 }
@@ -102,6 +182,7 @@ async function jpost<T>(path: string, body?: any): Promise<T> {
   const hasBody = body !== undefined && body !== null;
   const r = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
+    credentials: 'include',
     headers: hasBody ? jsonHeaders() : authHeader(),
     body: hasBody ? JSON.stringify(body) : undefined,
   });
@@ -110,7 +191,7 @@ async function jpost<T>(path: string, body?: any): Promise<T> {
 }
 
 async function jdelete<T>(path: string): Promise<T> {
-  const r = await fetch(`${API_BASE}${path}`, { method: 'DELETE', headers: authHeader() });
+  const r = await fetch(`${API_BASE}${path}`, { method: 'DELETE', credentials: 'include', headers: authHeader() });
   if (!r.ok) throw new Error(`DELETE ${path} → ${r.status}`);
   return r.json();
 }
@@ -119,6 +200,7 @@ async function jput<T>(path: string, body?: any): Promise<T> {
   const hasBody = body !== undefined && body !== null;
   const r = await fetch(`${API_BASE}${path}`, {
     method: 'PUT',
+    credentials: 'include',
     headers: hasBody ? jsonHeaders() : authHeader(),
     body: hasBody ? JSON.stringify(body) : undefined,
   });
@@ -511,6 +593,25 @@ export const meetingNotesApi = {
     }>(`/people/${id}`),
 
   /**
+   * 我在当前工作区花名册里绑定的人物（整合工作台「我是谁」）；未绑定返回 data=null。
+   */
+  getMyPerson: () =>
+    jget<{ data: { personId: string; canonicalName: string; aliases: string[] } | null; meta: import('../shared/viewMeta').ViewMeta }>('/me/person'),
+
+  /** 绑定 / 解除（personId=null）我在当前工作区的人物。人物必须属于当前工作区，否则 404。 */
+  setMyPerson: (personId: string | null) =>
+    jput<{ data: { personId: string; canonicalName: string; aliases: string[] } | null; meta: import('../shared/viewMeta').ViewMeta }>(
+      '/me/person',
+      { personId },
+    ),
+
+  /** 按姓名 / 别名模糊搜索花名册（含共享库），用于「绑定到哪个人物」的选择。 */
+  searchPeople: (q: string, limit = 8) =>
+    jget<{ items: Array<{ id: string; canonicalName: string; aliases: string[]; role: string | null; org: string | null }> }>(
+      `/people?q=${encodeURIComponent(q)}&limit=${limit}`,
+    ),
+
+  /**
    * 合并两个人物：把 fromId 合并到 :id（target 胜出）。
    * 11 张引用表 person_id reassign，source 的 canonical+aliases 并入 target.aliases，
    * 最后 DELETE source 行。整个操作 atomic（plpgsql 函数体隐式 transactional）。
@@ -591,64 +692,253 @@ export const meetingNotesApi = {
       { persist: body.persist ?? false },
     ),
 
+  getPersonProfileSources: (id: string, q?: string) =>
+    jget<ProfileSourcesCatalog>(
+      `/people/${encodeURIComponent(id)}/profile-sources${q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`,
+    ),
+
+  getExpertProfileSources: (expertId: string, q?: string) =>
+    jget<ProfileSourcesCatalog>(
+      `/experts/${encodeURIComponent(expertId)}/profile-sources${q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`,
+    ),
+
   /**
-   * 把已"保存到人物 metadata"的画像里的 ```json``` 区块抽出来，
-   * 合并用户选择的 domainCode + level，UPSERT 进 expert_profiles 表。
-   * 必须先持久化画像 (POST /llm-profile {persist:true}) 才能调用。
-   * 专家存到发起请求的当前工作区；已存在的 expert_id 原地覆盖、不换工作区。
+   * 流式生成人物画像（SSE），支持传入选中的会议清单、专家知识材料与知识库文档。
+   */
+  streamPersonLLMProfile: async (
+    id: string,
+    body: {
+      scopeId?: string;
+      persist?: boolean;
+      meetingIds?: string[];
+      expertId?: string;
+      knowledgeSourceIds?: string[];
+      assetIds?: string[];
+    } = {},
+    callbacks: {
+      onMeta?: (meta: {
+        sources: {
+          meetings: number;
+          commitments: number;
+          roleTrajectory: number;
+          speechRows: number;
+          silenceRows: number;
+          biases: number;
+          segments: number;
+          documents?: number;
+          scopeId: string | null;
+        };
+        promptChars: number;
+      }) => void;
+      onDelta?: (delta: string) => void;
+      onFallback?: (info: { from: string; to: string; label: string; model: string; reason: string }) => void;
+    } = {},
+    signal?: AbortSignal,
+  ) => {
+    const path = `/people/${id}/llm-profile/stream${body.scopeId ? `?scopeId=${encodeURIComponent(body.scopeId)}` : ''}`;
+    const r = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { ...jsonHeaders(), Accept: 'text/event-stream' },
+      body: JSON.stringify({
+        persist: body.persist ?? false,
+        meetingIds: body.meetingIds,
+        expertId: body.expertId,
+        knowledgeSourceIds: body.knowledgeSourceIds,
+        assetIds: body.assetIds,
+      }),
+      signal,
+    });
+    if (!r.ok) await throwHttpError('POST', path, r);
+    if (!r.body) throw new Error('流式响应体为空');
+
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    const sse = new SseStreamReader();
+    let donePayload: {
+      content: string;
+      model: string;
+      usage: { inputTokens?: number; outputTokens?: number } | null;
+      generatedAt: string;
+      sources: {
+        meetings: number;
+        commitments: number;
+        roleTrajectory: number;
+        speechRows: number;
+        silenceRows: number;
+        biases: number;
+        segments: number;
+        documents?: number;
+        scopeId: string | null;
+      };
+      promptChars: number;
+    } | null = null;
+    let streamErr: { code?: string; message?: string } | null = null;
+
+    const handleFrame = (f: { event: string; data: any }) => {
+      if (f.event === 'meta' && f.data) {
+        callbacks.onMeta?.(f.data);
+      } else if (f.event === 'fallback' && f.data) {
+        callbacks.onFallback?.(f.data);
+      } else if (f.event === 'delta' && typeof f.data?.delta === 'string') {
+        callbacks.onDelta?.(f.data.delta);
+      } else if (f.event === 'done' && f.data) {
+        donePayload = f.data;
+      } else if (f.event === 'error') {
+        streamErr = { code: f.data?.code, message: f.data?.message || '生成失败' };
+      }
+    };
+
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        for (const frame of sse.push(decoder.decode(value, { stream: true }))) {
+          handleFrame(frame as any);
+        }
+      }
+      for (const frame of sse.flush()) {
+        handleFrame(frame as any);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch { /* ignore */ }
+    }
+
+    if (streamErr) {
+      const err = new Error(streamErr.message || '流式生成失败');
+      (err as any).code = streamErr.code;
+      throw err;
+    }
+    if (!donePayload) {
+      throw new Error('生成连接提前中断，请点“重试”再试一次。');
+    }
+    return donePayload;
+  },
+
+  /** 从专家管理页按专家维度流式生成画像（合并关联会议纪要 + 专家知识材料 + 知识库文档） */
+  streamExpertLLMProfile: async (
+    expertId: string,
+    body: {
+      persist?: boolean;
+      meetingIds?: string[];
+      knowledgeSourceIds?: string[];
+      assetIds?: string[];
+    } = {},
+    callbacks: {
+      onMeta?: (meta: { sources: any; promptChars: number }) => void;
+      onDelta?: (delta: string) => void;
+      onFallback?: (info: { from: string; to: string; label: string; model: string; reason: string }) => void;
+    } = {},
+    signal?: AbortSignal,
+  ) => {
+    const path = `/experts/${encodeURIComponent(expertId)}/llm-profile/stream`;
+    const r = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { ...jsonHeaders(), Accept: 'text/event-stream' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!r.ok) await throwHttpError('POST', path, r);
+    if (!r.body) throw new Error('流式响应体为空');
+
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    const sse = new SseStreamReader();
+    let donePayload: any = null;
+    let streamErr: { code?: string; message?: string } | null = null;
+
+    const handleFrame = (f: { event: string; data: any }) => {
+      if (f.event === 'meta' && f.data) callbacks.onMeta?.(f.data);
+      else if (f.event === 'fallback' && f.data) callbacks.onFallback?.(f.data);
+      else if (f.event === 'delta' && typeof f.data?.delta === 'string') callbacks.onDelta?.(f.data.delta);
+      else if (f.event === 'done' && f.data) donePayload = f.data;
+      else if (f.event === 'error') streamErr = { code: f.data?.code, message: f.data?.message || '生成失败' };
+    };
+
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        for (const frame of sse.push(decoder.decode(value, { stream: true }))) handleFrame(frame as any);
+      }
+      for (const frame of sse.flush()) handleFrame(frame as any);
+    } finally {
+      try { reader.releaseLock(); } catch { /* ignore */ }
+    }
+    if (streamErr) {
+      const err = new Error(streamErr.message || '流式生成失败');
+      (err as any).code = streamErr.code;
+      throw err;
+    }
+    if (!donePayload) throw new Error('生成连接提前中断，请点“重试”再试一次。');
+    return donePayload as {
+      content: string;
+      model: string;
+      usage: { inputTokens?: number; outputTokens?: number } | null;
+      generatedAt: string;
+      sources: {
+        meetings: number;
+        commitments: number;
+        roleTrajectory: number;
+        speechRows: number;
+        silenceRows: number;
+        biases: number;
+        segments: number;
+        documents?: number;
+        scopeId: string | null;
+      };
+      promptChars: number;
+    };
+  },
+
+  /** 直接保存前端已审阅好的画像到 mn_people.metadata.llm_profile，无需重跑 LLM */
+  savePersonLLMProfile: (
+    id: string,
+    body: {
+      content: string;
+      model?: string | null;
+      generatedAt?: string | null;
+      sources?: {
+        meetings: number;
+        commitments: number;
+        roleTrajectory: number;
+        speechRows: number;
+        silenceRows: number;
+        biases: number;
+        segments: number;
+        documents?: number;
+        scopeId: string | null;
+      } | null;
+    },
+  ) => jput<{ ok: true; generatedAt: string }>(`/people/${id}/llm-profile`, body),
+
+  /**
+   * 人物画像导入/更新到 expert_profiles（dryRun=true 返回新旧全字段，dryRun=false 支持 fieldChoices 逐项保留）。
    */
   importPersonAsExpert: (
     id: string,
-    body: { domainCode: string; level: 'senior' | 'domain'; expertIdSlug?: string; dryRun?: boolean },
-  ) =>
-    jpost<
-      | {
-          ok: true;
-          dryRun: true;
-          willOverwrite: boolean;
-          /** 覆盖的是别的 工作区 的同名专家（expert_id 全局唯一） */
-          crossWorkspace: boolean;
-          /** 写入后专家所在的工作区：新建 = 当前工作区；覆盖 = 原有工作区 */
-          workspaceId: string | null;
-          workspaceName: string | null;
-          existing: {
-            expert_id: string;
-            name: string;
-            domain: string[] | null;
-            display_metadata: any;
-            updated_at: string;
-            workspace_id: string | null;
-            workspace_name: string | null;
-          } | null;
-          preview: {
-            expert_id: string;
-            name: string;
-            domain: string[];
-            persona: any;
-            method: any;
-            emm: { critical_factors: string[]; factor_hierarchy: Record<string, number>; veto_rules: string[] };
-            output_schema: { format: string; sections: any[]; rubrics: { dimension: string; levels: any[] }[] };
-            signature_phrases: string[];
-            anti_patterns: string[];
-            display_metadata: any;
-          };
-          domainCode: string;
-          domainName: string;
-          level: 'senior' | 'domain';
-        }
-      | {
-          ok: true;
-          dryRun: false;
-          wasOverwrite: boolean;
-          crossWorkspace: boolean;
-          workspaceId: string | null;
-          workspaceName: string | null;
-          expert_id: string;
-          domainCode: string;
-          domainName: string;
-          level: 'senior' | 'domain';
-        }
-    >(`/people/${id}/import-as-expert`, body),
+    body: {
+      domainCode: string;
+      level: 'senior' | 'domain';
+      expertIdSlug?: string;
+      dryRun?: boolean;
+      profileContent?: string;
+      fieldChoices?: Record<string, 'old' | 'new'>;
+    },
+  ) => jpost<ExpertImportPreviewResult>(`/people/${id}/import-as-expert`, body),
+
+  /** 专家管理页直接对比并按项更新已有 expert_profiles */
+  applyExpertProfile: (
+    expertId: string,
+    body: {
+      profileContent: string;
+      domainCode?: string;
+      level?: 'senior' | 'domain';
+      dryRun?: boolean;
+      fieldChoices?: Record<string, 'old' | 'new'>;
+    },
+  ) => jpost<ExpertImportPreviewResult>(`/experts/${encodeURIComponent(expertId)}/apply-profile`, body),
 
   /**
    * 改名：旧 canonical_name 自动入 aliases[]，让 LLM 抽取里出现旧名仍能 dedup 到同一行。

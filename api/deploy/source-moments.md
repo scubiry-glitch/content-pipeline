@@ -73,3 +73,11 @@ pnpm exec tsx -e "import { momentArtDigest } from './src/modules/content-library
 - 在 `api` 目录使用 `node deploy/build-moment-worker.cjs /绝对目录/moment-worker.cjs` 构建独立包，构建护栏会校验打包输入不包含任何 `meeting-notes/`、`server.ts` 或 `db/connection.ts`。重启后旧实例的有效心跳最多保留 90 秒，再由新实例接管。
 
 迁移按 API 清单执行。需要回退服务时恢复原程序包，保留数据表和任务回执。
+
+## 飞书每日一笺推送
+
+本机 API 进程的 `CeoScheduler` 在北京时间每日 `08:30`（`08:30–09:29` 窗口，含周末）遍历 `CEO_DAILY_PUSH_BINDINGS` 已绑定群的工作区（如 `99wiki` → `99wiki知识库`、`default` → `深海`），走本地飞书应用「知识库助手」（`FEISHU_APP_ID` / `FEISHU_APP_SECRET`，未配置时回退本地 `lark-cli`）各推送 1 张未推过的有效非机密信笺。
+
+- [迁移 041](../src/modules/content-library/migrations/041-moment-pushes.sql) 建立 `cl_moment_pushes` 账本并启用强制 RLS：同一工作区与目标群每天最多推送 1 次（跨进程重启幂等），已成功送达的信笺及相同引文不重复推送，且自动按文体轮换（`窗下拾光 / 寄往日后 / 江上回响 / 落子留痕`）。
+- 所有外发经内核 `evaluateEgressGate`（`channel: 'feishu'`）记账，`secret` 材料自动拦截；[迁移 043](../src/modules/content-library/migrations/043-moment-card-art.sql) 建立 `cl_moment_card_art` 单卡配画缓存，推送前自动按当前信笺内容提炼脱敏纯中文宋画意象（不含机构名、人名与数字），经 `evaluateEgressGate`（`channel: 'infographic'`）记账后调用 `doubao-seedream-5.0-pro-gen` 生成「一笺一画」专属配图并供网页端 `/api/v1/moments/:id/image` 优先读取，出图或上传失败时平滑降级为分类通用配画或纯文字卡片。
+- `MOMENT_DAILY_PUSH_AUTO=1` 强制开启、`=0` 强制关闭；未设置时跟随 `CEO_DAILY_PUSH_AUTO`。时区默认 `Asia/Shanghai`（可通过 `MOMENT_DAILY_PUSH_TZ` 覆盖）。

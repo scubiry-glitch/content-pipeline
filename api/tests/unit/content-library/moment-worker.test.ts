@@ -5,12 +5,19 @@ import { generateMomentArt, momentArtDigest } from '../../../src/modules/content
 import { runMomentBatch, startMomentWorker, type MomentTransaction } from '../../../src/modules/content-library/moments/worker.js';
 import { loadMomentSources } from '../../../src/modules/content-library/moments/sources.js';
 import { saveMoment } from '../../../src/modules/content-library/moments/repository.js';
+import { displayedMomentQuotes, momentQuoteKey } from '../../../src/modules/content-library/moments/repository.js';
 
-vi.mock('../../../src/modules/content-library/moments/sources.js', () => ({loadMomentSources: vi.fn()}));
-vi.mock('../../../src/modules/content-library/moments/repository.js', () => ({saveMoment: vi.fn()}));
+vi.mock('../../../src/modules/content-library/moments/sources.js', async () => ({
+  ...(await vi.importActual('../../../src/modules/content-library/moments/sources.js')),
+  loadMomentSources: vi.fn(),
+}));
+vi.mock('../../../src/modules/content-library/moments/repository.js', async () => ({
+  ...(await vi.importActual('../../../src/modules/content-library/moments/repository.js')),
+  saveMoment: vi.fn(), displayedMomentQuotes: vi.fn(async () => []),
+}));
 
 const ws = '310db9ab-bcb9-4519-b132-76dcb3683861';
-const env = { MOMENTS_ENABLED: 'true', MOMENTS_WORKER_HOST: hostname(), WORKER_ID: 'laptop-worker',
+const env = { MOMENTS_ENABLED: 'true', MOMENTS_CARD_ART_BACKFILL: 'false', MOMENTS_WORKER_HOST: hostname(), WORKER_ID: 'laptop-worker',
   MOMENTS_ART_APPROVAL: momentArtDigest, MOMENTS_ART_CONFIRMED_BY: 'owner', BELLA_API_KEY: 'mock',
   BELLA_DISABLE_CLAUDE_SETTINGS: 'true', CONTENT_INFOGRAPHIC_MODEL:'wrong-model', GEMINI_API_KEY:'must-not-use' };
 const rows = (v: unknown) => ({rows: v ? [v] : []});
@@ -60,6 +67,21 @@ describe('时刻任务',()=>{
     expect(saveMoment).toHaveBeenCalledWith(db,ws,src,expect.objectContaining({kind:'echo',turn:43}));
     expect(saveMoment).toHaveBeenCalledWith(db,ws,skip,null);
     expect(transport).not.toHaveBeenCalled();
+  });
+  it('同工作区已有同句卡片时，本轮及后续轮的相同原句（含部首异体、空格标点差异）都不再入选',async()=>{
+    const {tx,db}=fixture();
+    const src={sourceType:'document' as const,sourceId:'a',sourceTitle:'',sourceAt:null,sourceRevision:'1',
+      passages:[{text:'先听听孩⼦们的意见，再考虑第⼆间教室。',turn:null}]};
+    const copy={...src,sourceId:'b',sourceRevision:'2',passages:[{text:'先听听孩子们的意见， 再考虑第二间教室。',turn:null}]};
+    const other={...src,sourceId:'c',sourceRevision:'3',passages:[{text:'先听听孩子们的意见，再考虑第二家机构。',turn:null}]};
+    // c 的原句与已展示的 a 只差部首与空格，被判重；d 是另一句，照常入选。
+    vi.mocked(displayedMomentQuotes).mockResolvedValue([src.passages[0].text]);
+    vi.mocked(loadMomentSources).mockResolvedValueOnce([copy,other]);
+    expect(await runMomentBatch(tx,ws)).toBe(1);
+    expect(saveMoment).toHaveBeenCalledWith(db,ws,copy,null);
+    expect(saveMoment).toHaveBeenCalledWith(db,ws,other,expect.objectContaining({kind:'echo'}));
+    expect(momentQuoteKey(src.passages[0].text)).toBe(momentQuoteKey(copy.passages[0].text));
+    expect(momentQuoteKey(src.passages[0].text)).not.toBe(momentQuoteKey(other.passages[0].text));
   });
   it('同一工作区争锁失败时跳过',async()=>{
     const {tx,db}=fixture();
@@ -112,6 +134,23 @@ describe('时刻任务',()=>{
     expect(query).toHaveBeenCalledTimes(2);
     expect(db.query).not.toHaveBeenCalled();
     expect(transport).not.toHaveBeenCalled();
+  });
+  it('有调度器时重启约 100 秒后补跑一轮，避开旧实例仍有效的 90 秒心跳', async () => {
+    vi.useFakeTimers();
+    const { tx } = fixture();
+    const query = vi.fn(async (sql: string) => sql.includes('FROM workspaces') ? { rows: [{ id: ws }] } : rows({ ready: true }));
+    const dispatch = { enable: vi.fn(), available: vi.fn(async () => true), run: vi.fn(async () => false) };
+    const job = startMomentWorker({ query, withWorkspaceTx: tx, env: { ...env, WORKER_ID: 'local-mac' }, log: vi.fn(), dispatch: dispatch as never });
+    await vi.advanceTimersByTimeAsync(5);
+    const scans = () => query.mock.calls.filter(([sql]) => sql.includes('FROM workspaces')).length;
+    expect(scans()).toBe(1);
+    await vi.advanceTimersByTimeAsync(99_000);
+    expect(scans()).toBe(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(scans()).toBe(2);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(scans()).toBe(2);
+    await job.stop();
   });
   it.each(['laptop-worker', 'volcano-beijing'])('%s 每轮重新枚举工作区，单区失败不影响其余与新建工作区', async workerId => {
     vi.useFakeTimers();

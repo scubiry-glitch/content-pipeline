@@ -12,6 +12,10 @@ it('首页快捷键、知识库目录和 Wiki 是独立且可直达的入口', (
   expect(links).toContain('/content-library/wiki');
 });
 
+it('快捷导航能直达原首页 /v2，且只收录一次', () => {
+  expect(portalCommands.filter(item => item.path === '/v2')).toHaveLength(1);
+});
+
 it('快捷导航覆盖知识库与会议二级入口且不重复相同路径', () => {
   const paths = portalCommands.map(item => item.path);
   const entries = [
