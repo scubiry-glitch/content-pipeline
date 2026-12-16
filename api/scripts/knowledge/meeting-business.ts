@@ -47,6 +47,7 @@ export async function auditBusiness(
     | 'work-cases'
     | 'work-review'
     | 'project-ledger'
+    | 'party-ledger'
     | 'stage-recall'
     | 'directory'
     | 'directory-check'
@@ -203,6 +204,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   if (
+    methodsOnly === 'party-ledger' ||
     methodsOnly === 'work-review' ||
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
@@ -247,7 +249,7 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review'
         ? { ...base, isolated }
-        : methodsOnly === 'stack' || methodsOnly === 'directory' ? base : undefined,
+        : methodsOnly === 'stack' || methodsOnly === 'directory' || methodsOnly === 'party-ledger' ? base : undefined,
     );
     if (methodsOnly === 'arrival') return { arrival };
   }
@@ -287,6 +289,17 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  if (methodsOnly === 'party-ledger') {
+    if (!validation) throw Error('party ledger requires validation');
+    const { readTypedMeetingSubjects } = await import('../../src/modules/content-library/index.js');
+    const { partyStudy } = await import('./meeting-party.js');
+    return partyStudy({
+      workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
+      catalog: [...scopes, ...blocked.filter(r => r.role === 'client').map((r,i) =>
+        ({ id: 'blocked:' + i, name: r.name, kind: 'client' as const, status: 'blocked' }))].map(s => ({ ...s, workspace: ws })),
+      subjects: await readTypedMeetingSubjects(db, ws, ids), base, deny, refs,
+    });
+  }
   const dialogueSubjects = async () => {
     const { readTypedMeetingSubjects } = await import('../../src/modules/content-library/index.js');
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');

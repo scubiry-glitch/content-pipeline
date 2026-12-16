@@ -34,6 +34,7 @@ export async function readMeetingSubjectFacts(
 }
 
 export type TypedMeetingSubject = MeetingSubjectFact & {
+  createdAt?: string;
   workspaceId: string;
   entityType: 'company' | 'organization' | 'project';
 };
@@ -48,6 +49,7 @@ export async function readTypedMeetingSubjects(
   const { rows } = await db.query(
     `SELECT a.workspace_id::text AS "workspaceId",a.id AS "meetingId",f.id::text AS id,f.subject,f.predicate,f.object,
       f.context->>'quote' AS quote, f.confidence::float AS confidence,
+      to_char(f.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
       f.context->>'subjectEntityId' AS "subjectEntityId",e.entity_type AS "entityType"
     FROM content_facts f JOIN assets a ON a.id=f.asset_id AND a.workspace_id=$1
     JOIN content_entities e ON e.id::text=f.context->>'subjectEntityId'

@@ -42,6 +42,8 @@ it('主体类型只按可见事实的实体 ID 校验，不返回全局主体名
     "f.context->>'meetingId'=a.id",
     "f.context->>'subjectEntityId'",
     'e.canonical_name=f.subject',
+    "f.created_at AT TIME ZONE 'UTC'",
+    'AS "createdAt"',
     "e.entity_type IN ('company','organization','project')",
   ])
     expect(sql).toContain(condition);
