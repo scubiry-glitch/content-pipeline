@@ -1,3 +1,4 @@
+import type { semanticProject } from './projectSemantics.js';
 import { scopeEvidence } from './scopeEvidence.js';
 import { projectMemory } from './projectMemory.js';
 import { agendaProject, tokenized, readProjectAgendas } from './projectAgenda.js';
@@ -73,6 +74,7 @@ export function planTags(
   scopes: Scope[],
   history: Parameters<typeof projectFromHistory>[1] = [],
   agendas = new Map<string, string[]>(),
+  semantic?: ReadonlyMap<string, ReturnType<typeof semanticProject>>,
 ) {
   const memory = projectMemory(meetings, history, scopes);
   const lookup = projectFromHistory(meetings, history);
@@ -88,64 +90,86 @@ export function planTags(
     const agenda = agendaProject(m, agendas.get(m.id) ?? [], names);
     const evidence = scopeEvidence(m, agendas.get(m.id) ?? [], scopes);
     for (const c of evidence.clients) if (!profiles.some((p) => p.aliases.includes(c))) add('client', c, m.id);
-    const explicit = meetingNames({ ...m, names: [] }, names).projects;
-    const candidate = evidence.projects.length === 1 ? evidence.projects[0] : undefined;
-    // 抽取出的产品名可为项目下属对象。明确的项目字段、已有项目名称和竞争议程优先。
-    const compatible =
-      candidate &&
-      (!projects.length ||
-        (candidate.settlement &&
-          projects.length === 1 &&
-          !normalized(m.title).includes(normalized(projects[0])) &&
-          !normalized(m.text)
-            .split(/[。!?;,\n]/)
-            .some((part) => part.includes(normalized(projects[0])) && /归属|隶属|项目名称|所属项目/.test(part)) &&
-          (!projects[0].endsWith('项目') || m.text.split(projects[0]).length === 2)) ||
-        (candidate.anchored && !projects.some((p) => p.endsWith('项目'))) ||
-        (projects.some(
-          (p) => normalized(p).includes(normalized(candidate.name)) && normalized(m.title).includes(normalized(p)),
-        ) &&
-          !projects.some((p) => p.endsWith('项目'))) ||
-        projects.every((p) => normalized(p).includes(normalized(candidate.name))) ||
-        (candidate.technical && projects.length === 1 && !projects[0].endsWith('项目')) ||
-        (!projects.some((p) => p.endsWith('项目')) &&
-          [...normalized(candidate.description ?? '').matchAll(/(?=([\p{Script=Han}]{4}))/gu)].some((hit) =>
-            normalized(m.title).includes(hit[1]),
-          )));
-    if (
-      candidate &&
-      compatible &&
-      (!agenda || (agenda !== 'ambiguous' && agenda.name === candidate.name)) &&
-      !explicit.length &&
-      !projects.some((p) => names.includes(p)) &&
-      !lookup(m) &&
-      candidate.status === 'active'
-    ) {
-      add('project', candidate.name, m.id);
-    } else if (agenda !== 'ambiguous') {
-      if (projects.length === 1 && (!agenda?.strong || normalized(agenda.name) === normalized(projects[0])))
-        add('project', projects[0], m.id);
-      if (!projects.length) {
-        const suggestion = lookup(m);
-        if (!agenda && !suggestion) {
-          const clue = descriptionProject(m, scopes);
-          if (clue && clue !== 'ambiguous' && clue.strong) add('project', clue.name, m.id);
-          else if (clue !== 'ambiguous') {
-            const learned = memory(m);
-            if (learned && learned !== 'ambiguous' && learned.strong && (!clue || clue.id === learned.id))
-              add('project', scopes.find((s) => s.id === learned.id)!.name, m.id);
+    if (semantic) {
+      // Semantic replay keeps client classification, but never falls back to a title-based project.
+      const decision = semantic.get(m.id);
+      const project = scopes.find(
+        (s) => s.kind === 'project' && s.status === 'active' && s.id === decision?.scopeId,
+      );
+      if (project && decision?.action === 'bind') {
+        const key = normalized(project.name);
+        const contradiction =
+          projects.some((p) => normalized(p) !== key) ||
+          agenda === 'ambiguous' ||
+          (agenda?.strong && normalized(agenda.name) !== key) ||
+          normalized(m.title + '\n' + m.text)
+            .split(/[。!?;\n]/)
+            .some((t) => t.includes(key) && /不涉及|不属于|不归属|无关|仅提及|排除/.test(t));
+        if (!contradiction) add('project', project.name, m.id);
+      }
+    } else {
+      const explicit = meetingNames({ ...m, names: [] }, names).projects;
+      const candidate = evidence.projects.length === 1 ? evidence.projects[0] : undefined;
+      // 抽取出的产品名可为项目下属对象。明确的项目字段、已有项目名称和竞争议程优先。
+      const compatible =
+        candidate &&
+        (!projects.length ||
+          (candidate.settlement &&
+            projects.length === 1 &&
+            !normalized(m.title).includes(normalized(projects[0])) &&
+            !normalized(m.text)
+              .split(/[。!?;,\n]/)
+              .some(
+                (part) => part.includes(normalized(projects[0])) && /归属|隶属|项目名称|所属项目/.test(part),
+              ) &&
+            (!projects[0].endsWith('项目') || m.text.split(projects[0]).length === 2)) ||
+          (candidate.anchored && !projects.some((p) => p.endsWith('项目'))) ||
+          (projects.some(
+            (p) =>
+              normalized(p).includes(normalized(candidate.name)) && normalized(m.title).includes(normalized(p)),
+          ) &&
+            !projects.some((p) => p.endsWith('项目'))) ||
+          projects.every((p) => normalized(p).includes(normalized(candidate.name))) ||
+          (candidate.technical && projects.length === 1 && !projects[0].endsWith('项目')) ||
+          (!projects.some((p) => p.endsWith('项目')) &&
+            [...normalized(candidate.description ?? '').matchAll(/(?=([\p{Script=Han}]{4}))/gu)].some((hit) =>
+              normalized(m.title).includes(hit[1]),
+            )));
+      if (
+        candidate &&
+        compatible &&
+        (!agenda || (agenda !== 'ambiguous' && agenda.name === candidate.name)) &&
+        !explicit.length &&
+        !projects.some((p) => names.includes(p)) &&
+        !lookup(m) &&
+        candidate.status === 'active'
+      ) {
+        add('project', candidate.name, m.id);
+      } else if (agenda !== 'ambiguous') {
+        if (projects.length === 1 && (!agenda?.strong || normalized(agenda.name) === normalized(projects[0])))
+          add('project', projects[0], m.id);
+        if (!projects.length) {
+          const suggestion = lookup(m);
+          if (!agenda && !suggestion) {
+            const clue = descriptionProject(m, scopes);
+            if (clue && clue !== 'ambiguous' && clue.strong) add('project', clue.name, m.id);
+            else if (clue !== 'ambiguous') {
+              const learned = memory(m);
+              if (learned && learned !== 'ambiguous' && learned.strong && (!clue || clue.id === learned.id))
+                add('project', scopes.find((s) => s.id === learned.id)!.name, m.id);
+            }
           }
-        }
-        if (agenda?.strong && (!suggestion || normalized(agenda.name) === suggestion.name))
-          add('project', agenda.name, m.id);
-        if (
-          !agenda?.strong &&
-          suggestion &&
-          scopes.some(
-            (s) => s.kind === 'project' && s.id === suggestion.scopeId && normalized(s.name) === suggestion.name,
+          if (agenda?.strong && (!suggestion || normalized(agenda.name) === suggestion.name))
+            add('project', agenda.name, m.id);
+          if (
+            !agenda?.strong &&
+            suggestion &&
+            scopes.some(
+              (s) => s.kind === 'project' && s.id === suggestion.scopeId && normalized(s.name) === suggestion.name,
+            )
           )
-        )
-          add('project', suggestion.name, m.id);
+            add('project', suggestion.name, m.id);
+        }
       }
     }
     for (const p of profiles) {

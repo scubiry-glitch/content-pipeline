@@ -1,0 +1,189 @@
+// Run from api/. The encoder receives only local text, never a connection or credentials.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { parse } from 'dotenv';
+import { Client } from 'pg';
+import { titleAuditSample } from './meeting-history.js';
+import { encodeLocal } from './localEncoder.js';
+import { semanticProject } from '../../src/modules/meeting-notes/scope/projectSemantics.js';
+import { planTags } from '../../src/modules/meeting-notes/scope/autoScope.js';
+import { readGrowthInputs } from '../../src/modules/meeting-notes/scope/subjectGrowth.js';
+import { readProjectHistory } from '../../src/modules/meeting-notes/scope/projectHeading.js';
+import { readProjectAgendas } from '../../src/modules/meeting-notes/scope/projectAgenda.js';
+
+const fingerprint = (s: string) => createHash('sha256').update(s.replace(/\s+/g, '')).digest('hex');
+const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
+
+export async function audit(db: Client, ws: string, modelRoot: string, exclude = new Set<string>()) {
+  if ((await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe !== true)
+    throw Error('read-only required');
+  const { meetings } = await readGrowthInputs(db, ws, null);
+  const history = await readProjectHistory(db, ws);
+  const scopes = (
+    await db.query(
+      "select id,kind,status,name,description from mn_scopes where workspace_id=$1 and kind in ('project','client')",
+      [ws],
+    )
+  ).rows;
+  const active = scopes.filter((s) => s.status === 'active' && s.kind === 'project');
+  const valid = meetings.filter(
+    (m) =>
+      m.date &&
+      m.ingestedAt &&
+      m.text.trim() &&
+      !exclude.has(fingerprint(m.text)) &&
+      history.some((h) => h.meetingId === m.id && active.some((p) => p.id === h.scopeId)),
+  );
+  const unique = [...new Map(valid.map((m) => [fingerprint(m.text), m])).values()];
+  const first = titleAuditSample(
+    unique.map((m) => m.id),
+    history,
+  );
+  const second = titleAuditSample(
+    unique.filter((m) => !first.has(m.id)).map((m) => m.id),
+    history,
+  );
+  const held = new Set([...first, ...second]);
+  const agendas = await readProjectAgendas(db, ws, meetings);
+  const excluded = (
+    await db.query(
+      "select meeting_id,scope_id from mn_scope_suggestions where workspace_id=$1 and state='rejected'",
+      [ws],
+    )
+  ).rows;
+  if ((await db.query("select to_regclass('mn_scope_tag_events') is not null as ready")).rows[0].ready)
+    excluded.push(
+      ...(
+        await db.query(
+          "select meeting_id,scope_id from mn_scope_tag_events where workspace_id=$1 and event='excluded'",
+          [ws],
+        )
+      ).rows,
+    );
+  const blocked = (
+    await db.query(
+      "select name,role from kernel_registry_entries where workspace_id=$1 and kind='scope' and state in ('rejected','merged')",
+      [ws],
+    )
+  ).rows;
+  const allow = (id: string, t: ReturnType<typeof planTags>[number]) =>
+    !excluded.some((r) => r.meeting_id === id && r.scope_id === t.id) &&
+    !blocked.some((b) => b.role === t.kind && norm(b.name) === norm(t.name));
+  const vectors = await encodeLocal(modelRoot, [
+    ...unique.map((m) => m.text),
+    ...active.map((s) => s.name + ' ' + (s.description ?? '')),
+  ]);
+  const docs = unique.map((m, i) => ({
+    id: m.id,
+    workspace: ws,
+    when: m.ingestedAt!,
+    parts: vectors[i],
+    fingerprint: fingerprint(m.text),
+  }));
+  const examples = docs.flatMap((m) =>
+    held.has(m.id) ? [] : history.filter((h) => h.meetingId === m.id).map((h) => ({ ...m, ...h })),
+  );
+  const tally = () => ({ total: 0, covered: 0, hit: 0, wrong: 0, abstain: 0 });
+  async function evaluate(sample: Set<string>) {
+    const baseline = tally(),
+      semantic = tally();
+    let vectorOnlyFirst = 0,
+      retrieved = 0,
+      noPrior = 0;
+    for (const target of docs.filter((m) => sample.has(m.id))) {
+      const m = unique.find((x) => x.id === target.id)!;
+      const profiles = active.map((s, i) => ({
+        id: s.id,
+        workspace: ws,
+        vector: vectors[unique.length + i][0] ?? [],
+        mentions: norm(s.name).length >= 2 ? norm(m.text).split(norm(s.name)).length - 1 : 0,
+      }));
+      const prediction = semanticProject(
+        target,
+        examples,
+        active.map((p) => p.id),
+        profiles,
+      );
+      const ref = history.find((h) => h.meetingId === m.id)!.scopeId;
+      if (prediction?.scopeId === ref) retrieved++;
+      const vectorOnly = semanticProject(
+        target,
+        examples,
+        active.map((p) => p.id),
+        profiles.map((p) => ({ ...p, mentions: 0 })),
+      );
+      if (vectorOnly?.scopeId === ref) vectorOnlyFirst++;
+      const allowedIds = new Set(
+        meetings
+          .filter((x) => x.ingestedAt && x.ingestedAt < target.when && !exclude.has(fingerprint(x.text)))
+          .map((x) => x.id),
+      );
+      const prior = history.filter(
+        (h) => allowedIds.has(h.meetingId) && !held.has(h.meetingId) && h.boundAt && h.boundAt < target.when,
+      );
+      if (!prior.some((h) => h.scopeId === ref)) noPrior++;
+      allowedIds.add(m.id);
+      const growth = await readGrowthInputs(db, ws, null, allowedIds);
+      for (const result of [baseline, semantic]) {
+        const tags = planTags(
+          growth.meetings,
+          growth.profiles,
+          scopes,
+          prior,
+          agendas,
+          result === semantic ? new Map([[m.id, prediction]]) : undefined,
+        ).filter((t) => t.meetings.includes(m.id) && allow(m.id, t));
+        result.total++;
+        if (tags.length) result.covered++;
+        const selected = tags.filter((t) => t.kind === 'project');
+        if (!selected.length) result.abstain++;
+        else if (selected.length === 1 && selected[0].id === ref) result.hit++;
+        else result.wrong++;
+      }
+    }
+    return { baseline, semantic, retrieved, vectorOnlyFirst, noPrior };
+  }
+  return { diagnostic: await evaluate(first), holdout: await evaluate(second) };
+}
+
+async function main() {
+  const [file, ws, root, excludedWs] = process.argv.slice(2);
+  if (!file || !ws || !root) throw Error('arguments');
+  const e = parse(readFileSync(file));
+  if (!e.DB_HOST || !e.DB_USER || !e.DB_NAME || !e.DB_PORT || e.DB_PASSWORD === undefined)
+    throw Error('database settings');
+  const db = new Client({
+    host: e.DB_HOST,
+    user: e.DB_USER,
+    database: e.DB_NAME,
+    port: Number(e.DB_PORT),
+    password: e.DB_PASSWORD,
+    options: '-c default_transaction_read_only=on -c statement_timeout=5000',
+  });
+  try {
+    await db.connect();
+    await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const excluded = new Set<string>();
+    if (excludedWs) {
+      if (
+        !(
+          await db.query(
+            'SELECT 1 FROM workspaces a JOIN workspaces b ON b.owner_id=a.owner_id WHERE a.id=$1 AND b.id=$2',
+            [ws, excludedWs],
+          )
+        ).rowCount
+      )
+        throw Error('owner');
+      for (const m of (await readGrowthInputs(db, excludedWs, null)).meetings) excluded.add(fingerprint(m.text));
+    }
+    const result = await audit(db, ws, root, excluded);
+    console.log(JSON.stringify(result));
+  } finally {
+    await db.end();
+  }
+}
+if (process.argv[1]?.endsWith('meeting-semantic.ts'))
+  main().catch(() => {
+    console.error('本地语义复测未完成，请核对模型、只读连接和工作区。');
+    process.exitCode = 1;
+  });
