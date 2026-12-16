@@ -1,7 +1,14 @@
 import type { SuggestDb } from './suggestRepository.js';
 import type { semanticProject } from './projectSemantics.js';
 
-export type BusinessNode = { key: string; kind: string; text: string; actor?: string; decision?: string };
+export type BusinessNode = {
+  key: string;
+  kind: string;
+  text: string;
+  actor?: string;
+  organization?: string;
+  decision?: string;
+};
 type Facts = {
   targets: Set<string>;
   nodes: BusinessNode[];

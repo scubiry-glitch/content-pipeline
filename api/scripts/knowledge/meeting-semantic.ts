@@ -264,9 +264,12 @@ async function main() {
   try {
     await db.connect();
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    if (args.includes('--business') || args.includes('--judge')) {
+    if (args.includes('--business') || args.includes('--judge') || args.includes('--profiles')) {
       const { auditBusiness } = await import('./meeting-business.js');
-      console.log(JSON.stringify(await auditBusiness(db, ws, excludedWs, args.includes('--validate'), root, args.includes('--judge'))));
+      const result = await auditBusiness(
+        db, ws, excludedWs, args.includes('--validate'), root, args.includes('--judge'), args.includes('--profiles'),
+      );
+      console.log(JSON.stringify(result));
       return;
     }
     const excluded = new Set<string>();

@@ -105,9 +105,17 @@ function evidence(m: Prepared, name: string) {
       n.actor &&
       (actionsIds.has(n.key) || (!!n.decision && actionsIds.has(n.decision))),
   );
-  const chain = owners.some((n) => n.decision && actionsIds.has(n.decision) && actionsIds.has(n.key));
+  const chain = m.nodes.some(
+    (n) => n.kind === 'mn.commitment' && n.decision && actionsIds.has(n.decision) && actionsIds.has(n.key),
+  );
   const goal = m.goals.some((g) => contains(g));
   const title = contains(m.title);
+  const affiliation = owners.some((n) => n.organization && norm(n.organization) === name);
+  // Local execution can be established by the organization itself. It cannot establish a person's identity.
+  const localAction = actions.some(
+    (a) =>
+      a.kind === 'mn.commitment' && [...terms(a.text.replaceAll(name, ' '))].some((t) => m.objectives.has(t)),
+  );
   const owned = actions.some((n) => n.owner);
   // Goals, title and nodes are different views of one source. Require a grounded operational fact.
   const direct = mentioned && actions.length > 0 && (chain || (owned && (goal || title)) || (title && goal));
@@ -121,8 +129,13 @@ function evidence(m: Prepared, name: string) {
     goal,
     participant:
       mentioned &&
-      owned &&
-      (distinct.size >= 2 || goal || title || m.affected?.some((label) => norm(label) === name)),
+      ((localAction && goal) ||
+        (owned &&
+          (distinct.size >= 2 ||
+            affiliation ||
+            goal ||
+            title ||
+            m.affected?.some((label) => norm(label) === name)))),
     competing: actions.length > 0 && (title || goal || owned),
   };
 }

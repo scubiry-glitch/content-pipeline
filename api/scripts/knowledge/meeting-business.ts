@@ -1,3 +1,4 @@
+import { learnFromFeedback } from './meeting-profiles.js';
 import { semanticProject } from '../../src/modules/meeting-notes/scope/projectSemantics.js';
 import { encodeLocal } from './localEncoder.js';
 import { createHash } from 'node:crypto';
@@ -17,6 +18,7 @@ export async function auditBusiness(
   validation = false,
   modelRoot?: string,
   localJudge = false,
+  profileMode = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
@@ -72,7 +74,7 @@ export async function auditBusiness(
   const deny = new Set(excluded.map((x) => x.meeting_id + ':' + x.scope_id));
   const refs = (
     await db.query(
-      `SELECT m.meeting_id::text as "meetingId",s.kind,s.id as "scopeId",
+      `SELECT m.meeting_id::text as "meetingId",m.bound_by IS NOT NULL as confirmed,s.kind,s.id as "scopeId",
    to_char(m.bound_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "boundAt"
    FROM mn_scope_members m join mn_scopes s on s.id=m.scope_id and s.workspace_id=$1
    WHERE m.workspace_id=$1 AND s.kind IN ('project','client') AND s.status='active'
@@ -87,7 +89,7 @@ export async function auditBusiness(
       .map((m) => [hash(m.text), m.id]),
   );
   const batches: string[][] = [];
-  for (let i = 0; i < (localJudge ? 8 : 5); i++)
+  for (let i = 0; i < (profileMode ? 17 : localJudge ? 8 : 5); i++)
     batches.push([
       ...titleAuditSample(
         [...pool.values()].filter((x) => !batches.flat().includes(x)),
@@ -95,13 +97,15 @@ export async function auditBusiness(
       ),
     ]);
   const diagnostic = batches.slice(0, 3).flat(),
-    holdout = batches.slice(3, 5).flat();
+    holdout = profileMode ? batches.slice(14, 17).flat() : batches.slice(3, 5).flat();
   const prints = new Set(meetings.filter((m) => holdout.includes(m.id)).map((m) => hash(m.text)));
   const input = meetings.filter((m) => validation || !prints.has(hash(m.text)));
   const ids = input.map((m) => m.id);
-  const held = new Set(
-    input.filter((m) => diagnostic.includes(m.id) || holdout.includes(m.id)).map((m) => hash(m.text)),
+  // Keep previous semantic cohorts and all profile evaluation batches out of training, including copies.
+  const testIds = new Set(
+    profileMode ? [...batches.slice(0, 5), ...batches.slice(8, 17)].flat() : [...diagnostic, ...holdout],
   );
+  const held = new Set(input.filter((m) => testIds.has(m.id)).map((m) => hash(m.text)));
   const training = new Set(input.filter((m) => !held.has(hash(m.text))).map((m) => m.id));
   const history = refs.filter((t) => training.has(t.meetingId) && !deny.has(t.meetingId + ':' + t.scopeId));
   const facts = await readProjectFacts(db, ws, ids);
@@ -232,7 +236,7 @@ export async function auditBusiness(
       );
     });
   };
-  function report(sample: string[], first: boolean, choices: ReturnType<typeof businessPlan>) {
+  function report(sample: string[], first: boolean, choices: { meeting: string; scope: string }[]) {
     const project = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
     let sameClientMeetings = 0,
       differentClientMeetings = 0,
@@ -305,6 +309,16 @@ export async function auditBusiness(
   const withTasks = grounded.filter((m) => m.nodes.some((n) => n.kind === 'mn.commitment' && n.actor));
   const first = businessPlan(docs, scopes, history, deny, ranked);
   const back = businessPlan(docs, scopes, [], deny, cold);
+  if (profileMode) {
+    const evaluation = await learnFromFeedback(db, ws, docs, scopes, training, history, deny, ranked, cold);
+    const pairs = (group: string[]) => ({
+      baseFirst: report(group, true, first),
+      withProfiles: report(group, true, evaluation.arrival),
+      baseBack: report(group, false, back),
+      noLabels: report(group, false, evaluation.cold),
+    });
+    return { profiles: evaluation.stats, all: pairs(ids), holdout: validation ? pairs(holdout) : undefined };
+  }
   const open = docs.filter((m) => !first.some((t) => t.meeting === m.id) && !legacyTags(m.id, true).length);
   const gaps = { noNodes: 0, noKnownObject: 0, noOwner: 0, other: 0 };
   for (const m of open) {
