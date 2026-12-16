@@ -35,11 +35,14 @@ export async function auditBusiness(
   deliveryRoot?: string,
   speechRoot?: string,
   briefRoot?: string,
-  methodsOnly: false | 'rank' | 'three' = false,
+  methodsOnly: false | 'rank' | 'three' | 'neighbors' = false,
   attributionRoot?: string,
+  projectCards = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
+  if (projectCards && (!speechRoot || !modelRoot || attributionRoot))
+    throw Error('project cards require offline speech baseline');
   const exclude = new Set<string>();
   if (excludeWs) {
     if (
@@ -176,6 +179,40 @@ export async function auditBusiness(
     const { compareMethods } = await import('./meeting-methods.js');
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     const { protectedNames } = await readScopeDiscovery(db, ws, docs, []);
+    if (methodsOnly === 'neighbors') {
+      const { buildProjectCards, findProjectNeighbors } = await import(
+        '../../src/modules/meeting-notes/scope/projectCards.js'
+      );
+      const { projectNeighborhood, projectInventory } = await import('./meeting-project-cards.js');
+      const cards = await buildProjectCards(
+        ws,
+        docs.map((d) => ({ ...d, workspace: ws })),
+        scopes,
+        deny,
+        protectedNames,
+        (x) => encodeLocal(modelRoot, x),
+      );
+      const active = new Set(
+        scopes.filter((s) => s.kind === 'project' && s.status === 'active').map((s) => s.id),
+      );
+      const parents = new Map<string, string>();
+      const links = await db.query(
+        "SELECT id,parent_scope_id FROM mn_scopes WHERE workspace_id=$1 AND kind='project' AND status='active' AND parent_scope_id IS NOT NULL",
+        [ws],
+      );
+      for (const l of links.rows)
+        if (active.has(l.id) && active.has(l.parent_scope_id)) parents.set(l.id, l.parent_scope_id);
+      const measure = (first: boolean) => {
+        const frozen = findProjectNeighbors(cards, first);
+        return {
+          all: projectNeighborhood(frozen, refs, deny, ids, parents),
+          holdout: projectNeighborhood(frozen, refs, deny, holdout, parents),
+        };
+      };
+      return {
+        methods: { inventory: projectInventory(cards, scopes), first: measure(true), back: measure(false) },
+      };
+    }
     if (methodsOnly === 'three') {
       const { comparePasses } = await import('./meeting-three-pass.js');
       return {
@@ -384,6 +421,26 @@ export async function auditBusiness(
             return [...letters, ...pairs];
           })()
         : undefined;
+    const cards =
+      projectCards && growth && modelRoot
+        ? await (async () => {
+            const { buildProjectCards, applyProjectCards } = await import(
+              '../../src/modules/meeting-notes/scope/projectCards.js'
+            );
+            const index = await buildProjectCards(
+              ws,
+              visibleDocs,
+              scopes,
+              deny,
+              growth.work.protectedNames,
+              (x) => encodeLocal(modelRoot, x),
+            );
+            return {
+              first: applyProjectCards(index, true, history, testIds),
+              back: applyProjectCards(index, false),
+            };
+          })()
+        : undefined;
     const work =
       tasks && growth
         ? evaluateWork(
@@ -402,6 +459,7 @@ export async function auditBusiness(
             speech,
             briefs,
             verdicts,
+            cards,
           )
         : undefined;
     const deliveries = (group: string[]) => {

@@ -264,15 +264,16 @@ async function main() {
   try {
     await db.connect();
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const modes = args.filter(a => a === '--judge' || a === '--methods' || a === '--three-pass' || /^--(speech|role|delivery|brief)-model=/.test(a));
+    const modes = args.filter(a => a === '--judge' || a === '--methods' || a === '--three-pass' || a === '--project-neighbors' || /^--(speech|role|delivery|brief)-model=/.test(a));
     const attribution=args.find(a=>a.startsWith('--attribution-model='))?.slice('--attribution-model='.length);
     if(args.some(a=>a.startsWith('--attribution-model='))&&(!attribution||!modes.some(m=>m.startsWith('--speech-model=')))) throw Error('attribution requires speech baseline and offline model');
+    if(args.includes('--project-cards') && (!modes.some(m=>m.startsWith('--speech-model='))||attribution))throw Error('project cards require speech baseline');
     const brief = modes.find(a => a.startsWith('--brief-model='));
     const speech = modes.find(a => a.startsWith('--speech-model='));
     const delivery = modes.find(a => a.startsWith('--delivery-model='));
     if (modes.length > 1 || modes.some(a => a.endsWith('-model=')))
       throw Error('expected exactly one offline evaluation mode');
-    if (args.includes('--three-pass') || args.includes('--methods') || brief || speech || delivery || ['--business','--judge','--profiles','--subject-facts','--continuity','--discovery'].some(flag => args.includes(flag))) {
+    if (args.includes('--project-neighbors') || args.includes('--three-pass') || args.includes('--methods') || brief || speech || delivery || ['--business','--judge','--profiles','--subject-facts','--continuity','--discovery'].some(flag => args.includes(flag))) {
       const { auditBusiness } = await import('./meeting-business.js');
       const result = await auditBusiness(
         db, ws, excludedWs, args.includes('--validate'), root, args.includes('--judge'), args.includes('--profiles'),
@@ -281,8 +282,9 @@ async function main() {
         delivery?.slice('--delivery-model='.length),
         speech?.slice('--speech-model='.length),
         brief?.slice('--brief-model='.length),
-        args.includes('--three-pass') ? 'three' : args.includes('--methods') ? 'rank' : false,
+        args.includes('--project-neighbors') ? 'neighbors' : args.includes('--three-pass') ? 'three' : args.includes('--methods') ? 'rank' : false,
         attribution,
+        args.includes('--project-cards'),
       );
       console.log(JSON.stringify(result));
       return;

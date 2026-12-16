@@ -46,6 +46,31 @@ export function goalReport(
       combined([l.meeting]).covered === 0,
   );
   const reviewed = (sample: string[]) => combined(sample, extra);
+  const withCards = (
+    sample: string[],
+    rows: ReturnType<
+      typeof import('../../src/modules/meeting-notes/scope/projectCards.js').applyProjectCards
+    >,
+  ) => {
+    const additions = rows.flatMap((row) => {
+      const scope = row.supported;
+      if (
+        !scope ||
+        row.named.length !== 1 ||
+        row.named[0] !== scope ||
+        new Set(row.sources).size < 2 ||
+        !row.keys.length ||
+        !sample.includes(row.meeting) ||
+        !ids.includes(row.meeting) ||
+        deny.has(row.meeting + ':' + scope) ||
+        !catalog.some((s) => s.id === scope && s.status === 'active' && s.kind === 'project') ||
+        reviewed([row.meeting]).meetingsWithProject
+      )
+        return [];
+      return [{ meeting: row.meeting, scope }];
+    });
+    return combined(sample, [...extra, ...additions]);
+  };
   const open = new Set(verdicts ? ids.filter((id) => !reviewed([id]).covered) : []);
   const attribution = (sample: string[]) => {
     const current = reviewed(sample);
@@ -135,6 +160,7 @@ export function goalReport(
     score,
     combined,
     reviewed,
+    withCards,
     attribution,
     stats: {
       cases: {

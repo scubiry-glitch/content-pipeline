@@ -1,3 +1,5 @@
+import { projectCardReport } from './meeting-project-cards.js';
+import type { applyProjectCards } from '../../src/modules/meeting-notes/scope/projectCards.js';
 import { indexSubjectCases, reviewSubjectCases } from '../../src/modules/meeting-notes/scope/subjectCases.js';
 import type { businessBriefs } from '../../src/modules/meeting-notes/scope/businessBriefs.js';
 import { briefReport } from './meeting-briefs.js';
@@ -210,6 +212,7 @@ export function evaluateWork(
   speech?: Awaited<ReturnType<typeof spokenParties>>,
   briefs?: Awaited<ReturnType<typeof businessBriefs>>,
   verdicts?: import('../../src/modules/meeting-notes/scope/attribution.js').Verdict[],
+  cards?: { first: ReturnType<typeof applyProjectCards>; back: ReturnType<typeof applyProjectCards> },
 ) {
   const { rows, reserved, protectedNames } = input;
   const cases = indexSubjectCases(ws, index.docs, catalog, deny, protectedNames);
@@ -422,6 +425,14 @@ export function evaluateWork(
         : {}),
       ...(verdicts
         ? { attributionFirst: arrival.goals.attribution(ids), attributionBack: back.goals.attribution(ids) }
+        : {}),
+      ...(cards
+        ? {
+            projectFirst: arrival.goals.withCards(ids, cards.first),
+            projectBack: back.goals.withCards(ids, cards.back),
+            cardsFirst: projectCardReport(cards.first, refs, deny, ids, arrival.goals.reviewed),
+            cardsBack: projectCardReport(cards.back, refs, deny, ids, back.goals.reviewed),
+          }
         : {}),
       reviewedFirst: arrival.goals.reviewed(ids),
       reviewedBack: back.goals.reviewed(ids),

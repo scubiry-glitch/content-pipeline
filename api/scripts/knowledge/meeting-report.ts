@@ -22,6 +22,7 @@ export function businessReport(
     discovered?: Growth,
   ) {
     const project = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
+    let meetingsWithProject = 0;
     let sameClientMeetings = 0,
       differentClientMeetings = 0,
       top = 0,
@@ -66,6 +67,7 @@ export function businessReport(
         fresh.push(...additions);
         for (const r of additions) planned.push({ kind: r.kind, id: r.id, name: r.name, meetings: [id] });
       }
+      if (planned.some((t) => t.kind === 'project')) meetingsWithProject++;
       const key = m.family ?? m.id;
       families.add(key);
       if (planned.length) {
@@ -110,6 +112,7 @@ export function businessReport(
         : {}),
       project,
       top,
+      meetingsWithProject,
       sameClientMeetings,
       differentClientMeetings,
       clientMatch,
