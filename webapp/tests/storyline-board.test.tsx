@@ -1,0 +1,30 @@
+import { it, expect } from 'vitest';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { boardLink, BoardContent, type BoardData } from '../src/apps/knowledge/StorylineBoard';
+it('双入口保留线、范围、来源和日期，未选范围时返回全库', () => {
+  const params = new URLSearchParams('scopeId=p&source=meeting_signal&since=2026-01-01&line=route%3Aa');
+  const link = boardLink('meeting', params, 'route:a');
+  expect(link).toContain('/meeting/scopes?');
+  for (const [k, v] of params) expect(new URL(link, 'https://test/').searchParams.get(k)).toBe(v);
+  expect(boardLink('knowledge', params, 'k')).toContain('/kb/storylines?');
+});
+it('未归线风险和空态可见，有来源时直达原文', () => {
+  const data: BoardData = {
+    version: 'abc',
+    total: 0,
+    items: [],
+    totals: { sources: 1, actions: 0, assigned: 0 },
+    unassigned: [{ id: 'r', kind: 'risk', text: '账号异常', meetingId: 'm', anchors: [12] }],
+  };
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <BoardContent data={data} />
+    </MemoryRouter>,
+  );
+  expect(html).toContain('账号异常');
+  expect(html).toContain('turn=12');
+  expect(html).toContain('未归线');
+  expect(html).toContain('尚未形成故事线');
+});

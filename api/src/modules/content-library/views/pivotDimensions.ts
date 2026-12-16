@@ -1,0 +1,22 @@
+export const pivotDimensions = [
+  'domain',
+  'subject',
+  'topic',
+  'storyline',
+  'nodeType',
+  'signalTier',
+  'signalType',
+  'lineStatus',
+  'month',
+  'quarter',
+  'people',
+  'projects',
+  'knowledge',
+  'program',
+  'party',
+  'city',
+  'groupTag',
+  'confidential',
+  'pinned',
+] as const;
+export type PivotDimension = (typeof pivotDimensions)[number];

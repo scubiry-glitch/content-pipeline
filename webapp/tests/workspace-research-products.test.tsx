@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ResearchProductsPage } from '../src/apps/knowledge/ResearchProductsPage';
 
 const ctx = vi.hoisted(() => ({
@@ -16,7 +16,9 @@ vi.mock('../src/api/client', () => ({
   BASE_URL: '/api/v1',
 }));
 
+afterEach(() => { vi.unstubAllGlobals(); });
 it('switching workspaces clears selected issues and rejects stale responses from the prior workspace', async () => {
+  vi.stubGlobal('window', { location: { search: '' } });
   let pending: ((v: any) => void) | undefined;
   const config = {
     enabled: true,

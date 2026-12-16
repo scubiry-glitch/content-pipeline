@@ -1,0 +1,14 @@
+.sl-board { width: min(100%, 1040px); margin: auto; padding: clamp(12px, 3vw, 30px); overflow: auto; min-height: 0; box-sizing: border-box; line-height: 1.65; overflow-wrap: anywhere; }
+.sl-board article,.sl-board > details { padding: 16px; margin: 12px 0; border: 1px solid color-mix(in srgb,currentColor 18%, transparent); border-radius: 12px; }
+.sl-board header,.sl-board footer,.sl-tools { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.sl-board h2,.sl-board h3 { margin: 0; font-weight: 600; }
+.sl-board h3 { font-size: 17px; }
+.sl-board section,.sl-board footer,.sl-tools { margin-top: 12px; }
+.sl-board summary { cursor:pointer; }
+.sl-board ul { margin: 6px 0 12px; padding-left: 20px; }
+.sl-board li { margin-bottom: 6px; }
+.sl-board b { font-size: 12px; font-weight: 600; }
+.sl-board small { opacity: .8; }
+.sl-action { border-left: 3px solid #c58a33; padding-left: 12px; }
+.sl-board a,.sl-open { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.sl-board input,.sl-board select,.sl-board button { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; padding: 4px 8px; }

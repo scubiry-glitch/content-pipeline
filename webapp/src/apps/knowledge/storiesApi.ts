@@ -133,7 +133,7 @@ export const storiesApi = {
     p.set('order', 'members');
     if (search) p.set('q', search);
     if (first) p.set('first', first);
-    return knowledgeRequest<Response<Page<Card>>>('/knowledge/storylines?' + p, 'GET', signal);
+    return knowledgeRequest<Response<Page<Card> & { resolvedKey?: string; choices?: { key: string; label: string }[] }>>('/knowledge/storylines?' + p, 'GET', signal);
   },
   list(
     ctx: StoryContext,

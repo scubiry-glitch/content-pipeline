@@ -126,7 +126,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     const found = q.first ? resolveLine(ws, p.lines, q.first, p.aliases) : undefined;
     const data = storylinePage(storyCards(p), { ...q, first: found?.line?.key ?? q.first });
     const keys = new Set(data.items.map(l => l.key));
-    return { data, meta: p.meta(p.lines.filter(l => keys.has(l.key)).flatMap(l => l.members)) };
+    return { data: { ...data, resolvedKey: found?.line?.key, choices: found?.choices?.map(key => ({ key, label: p.lines.find(l => l.key === key)?.label })) }, meta: p.meta(p.lines.filter(l => keys.has(l.key)).flatMap(l => l.members)) };
   });
   register('/storylines/:id/detail', common, (p, q, req, db, ws) => {
     const { line, choices } = resolveLine(ws, p.lines, idOf(req), p.aliases);

@@ -82,7 +82,7 @@ beforeEach(() => {
     if (request.pathname.endsWith('/storylines')) {
       const q = request.searchParams.get('q') ?? '';
       const items = cards.filter(c => [c.label, c.topicLabel, ...c.subjectNames].some(value => value.includes(q)));
-      return Response.json({ data: { items, total: items.length } });
+      return Response.json({ data: { items, total: items.length, resolvedKey: request.searchParams.get('first') === 'legacy' ? 'a' : undefined } });
     }
     const card = cards.find((c) => request.pathname.includes('/storylines/' + c.key));
     return Response.json({ data: { ...card, members: [member], origins: [], goal: { text: '产品交付' }, analysis: [] } });
@@ -294,4 +294,10 @@ it('扩展详情暂不可用时保留同范围的基础详情', async () => {
   const fallback = calls.find(c => c.pathname.endsWith('/storylines/a'))!;
   expect(fallback.searchParams.get('scopeId')).toBe('project');
   expect(fallback.searchParams.get('source')).toBe('meeting_signal');
+});
+
+it('合并前的旧链接进入当前故事线并保留范围', async () => {
+  await render('/kb/storylines/legacy?scopeId=p');
+  expect(url.searchParams.get('line')).toBe('a');
+  expect(url.searchParams.get('scopeId')).toBe('p');
 });

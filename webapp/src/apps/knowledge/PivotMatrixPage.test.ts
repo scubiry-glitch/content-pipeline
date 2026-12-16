@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { pivotDimensions as backendDimensions } from '../../../../api/src/modules/content-library/views/pivot';
+import { pivotDimensions as backendDimensions } from '../../../../api/src/modules/content-library/views/pivotDimensions';
 import {
   PIVOT_DIMENSIONS,
   PIVOT_PRESETS,
