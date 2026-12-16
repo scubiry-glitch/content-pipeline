@@ -1,14 +1,69 @@
-import { agendaProject, readProjectAgendas } from './projectAgenda.js';
+import { agendaProject, tokenized, readProjectAgendas } from './projectAgenda.js';
 import { projectFromHistory, readProjectHistory } from './projectHeading.js';
 import { ScopeService } from './scopeService.js';
 import { createHash } from 'node:crypto';
-import { meetingNames, readGrowthInputs, type MeetingClue } from './subjectGrowth.js';
+import { meetingHeading, meetingNames, readGrowthInputs, type MeetingClue } from './subjectGrowth.js';
 import type { SuggestDb } from './suggestRepository.js';
 
 type Kind = 'project' | 'client';
-type Scope = { id: string; name: string; kind: Kind; status: string };
+type Scope = { id: string; name: string; kind: Kind; status: string; description?: string | null };
 type Profile = Awaited<ReturnType<typeof readGrowthInputs>>['profiles'][number];
 const normalized = (s: string) => s.trim().normalize('NFKC').toLowerCase();
+
+// 只取项目说明中完整列举的对象。标题单独命中只供回放复核。
+export function descriptionProject(m: MeetingClue, scopes: Scope[]) {
+  const heading = normalized(meetingHeading(m.title));
+  const negative = /仅提及|举例|比如|例如|备选|不涉及|并非|不参与|不属于|无关|不归属|排除|不含|不包括/;
+  if (!heading || negative.test(heading)) return;
+  const words = tokenized(heading);
+  const hits = new Map<string, { id: string; name: string; strong: boolean }>();
+  for (const scope of scopes) {
+    if (scope.kind !== 'project' || !scope.description || negative.test(scope.description)) continue;
+    const list = normalized(scope.description);
+    if (!/[、,;\/]/.test(list)) continue;
+    for (const part of list.split(/[(),、;:\/。\n]/)) {
+      const key = part.trim().replace(/等$/, '');
+      if (
+        !/^[\p{Script=Han}a-z0-9]{3,24}$/u.test(key) ||
+        !/\p{Script=Han}/u.test(key) ||
+        /^(项目管理|业务发展|日常工作|工作安排|数据分析|产品规划|基础设施|技术支持|对外合作|其他事项)$/.test(
+          key,
+        ) ||
+        !words.has(key)
+      )
+        continue;
+      if (
+        scopes.some(
+          (s) =>
+            s.kind === 'project' &&
+            s.id !== scope.id &&
+            (normalized(s.name).includes(key) ||
+              normalized(s.description ?? '').includes(key) ||
+              heading.includes(normalized(s.name))),
+        )
+      )
+        return 'ambiguous' as const;
+      if (scope.status !== 'active') continue;
+      const clauses = normalized(m.text)
+        .split(/[。!?;\n]/)
+        .map((t) => t.trim())
+        .filter((t) => t.includes(key));
+      const strong =
+        !clauses.some((t) => negative.test(t)) &&
+        clauses.some((t) => {
+          if (heading !== key && t.includes(heading)) return false;
+          const context = t.replaceAll(key, '').replace(/[\p{P}\p{S}\s\d]/gu, '');
+          return (
+            context.length >= 2 &&
+            !/^(会议)?(标题|主题|议题|名称|纪要|周会|例会)$/.test(context) &&
+            tokenized(t).has(key)
+          );
+        });
+      hits.set(scope.id, { id: scope.id, name: scope.name, strong: strong || !!hits.get(scope.id)?.strong });
+    }
+  }
+  return hits.size > 1 ? ('ambiguous' as const) : [...hits.values()][0];
+}
 
 export function planTags(
   meetings: MeetingClue[],
@@ -33,6 +88,10 @@ export function planTags(
         add('project', projects[0], m.id);
       if (!projects.length) {
         const suggestion = lookup(m);
+        if (!agenda && !suggestion) {
+          const clue = descriptionProject(m, scopes);
+          if (clue && clue !== 'ambiguous' && clue.strong) add('project', clue.name, m.id);
+        }
         if (agenda?.strong && (!suggestion || normalized(agenda.name) === suggestion.name))
           add('project', agenda.name, m.id);
         if (
@@ -78,7 +137,7 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
   const { meetings, profiles } = await readGrowthInputs(db, ws, pilotScopeId ?? null);
   const scopes = (
     await db.query(
-      "SELECT id,kind,name,status FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
+      "SELECT id,kind,name,status,description FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
       [ws],
     )
   ).rows;

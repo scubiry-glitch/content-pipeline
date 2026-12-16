@@ -106,3 +106,26 @@ it('复合项目名按完整分词边界命中，截断词和议程编号副本�
   expect(run(['海岛配送 定价', '海岛配送 路线'], '海岛配')).toEqual([]);
   expect(run(['海岛配送 定价1', '海岛配送 定价2'])).toEqual([]);
 });
+
+it('描述列出的唯一对象需在标题和正文独立出现，不能仅复述标题或命中泛词', () => {
+  const scope = {
+    id: 'p',
+    name: '星港',
+    kind: 'project' as const,
+    status: 'active',
+    description: '港务（海岛运费、船舶调度、项目管理等）',
+  };
+  const rows = [
+    m('a', '船舶调度周会', '本周船舶调度增加一班。'),
+    m('b', '海岛运费周会', '海岛运费周会'),
+    m('c', '海岛运费周会', '不涉及海岛运费。'),
+    m('d', '项目管理周会', '项目管理有进展。'),
+    m('e', '海岛运费周会', '尚待确认。'),
+    m('g', '船舶调度', '本周船舶调度增加一班。'),
+    m('h', '船舶调度', '# 标题：船舶调度'),
+    m('f', '海岛运费周会', '项目：其他项目。海岛运费有调整。'),
+  ];
+  expect(planTags(rows, [], [scope])).toMatchObject([{ id: 'p', meetings: ['a', 'g'] }]);
+  expect(planTags(rows, [], [scope, { ...scope, id: 'q', name: '东港' }])).toEqual([]);
+  expect(planTags(rows, [], [{ ...scope, status: 'archived' }])).toEqual([]);
+});

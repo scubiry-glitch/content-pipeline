@@ -22,7 +22,7 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
  CREATE TABLE mn_scope_extractions(workspace_id uuid,meeting_id uuid,names jsonb);
  CREATE TABLE kernel_registry_entries(id uuid,workspace_id uuid,name text,state text,kind text,role text);
  CREATE TABLE kernel_registry_aliases(entry_id uuid,workspace_id uuid,alias text);
- CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
+ CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,description text,slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
  CREATE TABLE mn_scope_members(scope_id uuid,meeting_id uuid,workspace_id uuid,reason text,bound_by uuid,bound_at timestamptz default now(),primary key(scope_id,meeting_id));`);
     await db.query('INSERT INTO workspaces VALUES ($1),($2)', [w, other]);
     const migrate = (f: string) =>
@@ -124,6 +124,20 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       w,
       focus,
     ]);
+    await reconcileTags(db, w);
+    expect(await autoCount()).toBe(0);
+    await db.query("UPDATE mn_scopes SET description='海岛运费、船舶调度' WHERE workspace_id=$1 AND id=$2", [
+      w,
+      delivery,
+    ]);
+    await db.query(
+      "UPDATE assets SET title='船舶调度周会',content='本周船舶调度增加一班。' WHERE workspace_id=$1 AND id=$2",
+      [w, focus],
+    );
+    await reconcileTags(db, w);
+    expect(await autoCount()).toBe(1);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query('UPDATE mn_scopes SET description=NULL WHERE workspace_id=$1 AND id=$2', [w, delivery]);
     await reconcileTags(db, w);
     expect(await autoCount()).toBe(0);
   } finally {

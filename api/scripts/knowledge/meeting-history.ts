@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
 import { Client } from 'pg';
 import { readProjectHistory } from '../../src/modules/meeting-notes/scope/projectHeading.js';
-import { planTags } from '../../src/modules/meeting-notes/scope/autoScope.js';
+import { descriptionProject, planTags } from '../../src/modules/meeting-notes/scope/autoScope.js';
 import {
   meetingHeading,
   meetingNames,
@@ -81,7 +81,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
     const history = await readProjectHistory(db, ws);
     const scopes = (
       await db.query(
-        "SELECT id,name,kind,status FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
+        "SELECT id,name,kind,status,description FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
         [ws],
       )
     ).rows;
@@ -101,6 +101,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       rejected.push(...events.rows.filter((x) => x.event === 'excluded'));
     }
     const projects = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
+    const descriptionReview = { ambiguous: 0, withReference: 0, consistent: 0, withoutReference: 0 };
     const agendaReview = { ambiguous: 0, withReference: 0, consistent: 0, withoutReference: 0 };
     const activeProjects = scopes.filter((s) => s.kind === 'project' && s.status === 'active');
     const misses = { noTitleMatch: 0, otherProjectClues: 0, insufficientHistory: 0 };
@@ -137,6 +138,15 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
         // 仅统计未自动选中的议程线索，不能计作成功绑定。
         if (!proposed.length) {
           const meeting = growth.meetings.find((m) => m.id === id)!;
+          const candidateByDescription = descriptionProject(meeting, scopes);
+          if (candidateByDescription === 'ambiguous') descriptionReview.ambiguous++;
+          else if (candidateByDescription) {
+            if (!actual.length) descriptionReview.withoutReference++;
+            else {
+              descriptionReview.withReference++;
+              if (actual.includes(candidateByDescription.id)) descriptionReview.consistent++;
+            }
+          }
           const clue = agendaProject(
             meeting,
             agendas.get(id) ?? [],
@@ -207,6 +217,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       moved,
       projects,
       agendaReview,
+      descriptionReview,
       misses,
     };
   } finally {

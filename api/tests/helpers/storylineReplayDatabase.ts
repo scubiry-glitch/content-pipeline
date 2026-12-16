@@ -20,7 +20,7 @@ export async function installReplaySchema(db: Pool) {
     CREATE VIEW v_mn_meeting AS SELECT id, workspace_id,title,(metadata->>'meeting_date')::timestamptz meeting_date FROM assets
       WHERE type='meeting_note' AND is_deleted IS NOT TRUE;
     CREATE TABLE mn_scope_extractions(workspace_id uuid,meeting_id uuid,names jsonb);
-    CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
+    CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,description text,slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
     CREATE TABLE mn_scope_members(scope_id uuid,meeting_id uuid,workspace_id uuid NOT NULL DEFAULT current_setting('app.workspace_id')::uuid,reason text,bound_by uuid,bound_at timestamptz default now(),primary key(scope_id,meeting_id));
     CREATE TABLE mn_people(id uuid,canonical_name text);
     CREATE TABLE mn_meeting_participants(meeting_id text,confirmed_person_id uuid);

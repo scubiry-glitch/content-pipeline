@@ -95,7 +95,7 @@ export async function shadowDay(db: StorylineQueryClient, ws: string, pilot: str
     );
     const { meetings, profiles } = await readGrowthInputs(db, ws, null);
     const scopes = await db.query(
-      "SELECT id,name,kind,status FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
+      "SELECT id,name,kind,status,description FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
       [ws],
     );
     const tags = planTags(

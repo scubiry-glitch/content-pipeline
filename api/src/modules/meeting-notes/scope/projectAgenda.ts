@@ -19,18 +19,6 @@ export function agendaProject(m: MeetingClue, titles: string[], names: string[])
         .filter(Boolean),
     ),
   ];
-  const tokenized = (title: string) => {
-    const bounds = new Set([...segmenter.segment(title)].map((w) => w.index));
-    bounds.add(title.length);
-    return {
-      has: (key: string) => {
-        for (let at = title.indexOf(key); at >= 0; at = title.indexOf(key, at + 1)) {
-          if (bounds.has(at) && bounds.has(at + key.length)) return true;
-        }
-        return false;
-      },
-    };
-  };
   const rows = agendas.map((t) => ({ t, words: tokenized(t) }));
   const headingWords = tokenized(heading);
   const candidates = [];
@@ -81,4 +69,17 @@ export async function readProjectAgendas(db: SuggestDb, ws: string, meetings: Me
     result.get(id)!.push(title);
   }
   return result;
+}
+
+export function tokenized(title: string) {
+  const bounds = new Set([...segmenter.segment(title)].map((w) => w.index));
+  bounds.add(title.length);
+  return {
+    has: (key: string) => {
+      for (let at = title.indexOf(key); at >= 0; at = title.indexOf(key, at + 1)) {
+        if (bounds.has(at) && bounds.has(at + key.length)) return true;
+      }
+      return false;
+    },
+  };
 }
