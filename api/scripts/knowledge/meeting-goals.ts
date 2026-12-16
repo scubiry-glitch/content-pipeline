@@ -53,6 +53,7 @@ export function goalReport(
     >,
     definitions: import('./meeting-definitions.js').Results = [],
     worklines: import('./meeting-worklines.js').Worklines = [],
+    roles: Link[] = [],
   ) => {
     const additions = rows.flatMap((row) => {
       const scope = row.supported;
@@ -103,7 +104,14 @@ export function goalReport(
         continue;
       additions.push({ meeting: r.meeting, scope });
     }
-    return combined(sample, [...extra, ...additions]);
+    const clients = roles.filter(
+      (l) =>
+        sample.includes(l.meeting) &&
+        ids.includes(l.meeting) &&
+        !deny.has(l.meeting + ':' + l.scope) &&
+        catalog.some((s) => s.id === l.scope && s.kind === 'client' && s.status === 'active'),
+    );
+    return combined(sample, [...extra, ...additions, ...clients]);
   };
   const open = new Set(verdicts ? ids.filter((id) => !reviewed([id]).covered) : []);
   const attribution = (sample: string[]) => {

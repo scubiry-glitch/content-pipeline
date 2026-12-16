@@ -202,7 +202,7 @@ export function summarizeJudgments(
 export async function localEvidenceJudge(
   root: string,
   cases: unknown[],
-  role: boolean | 'delivery' | 'speech' | 'brief' | 'attribution' | 'pair' | 'doubt' = false,
+  role: boolean | 'delivery' | 'speech' | 'brief' | 'attribution' | 'pair' | 'doubt' | 'commission' | 'verify-role' = false,
 ) {
   if (!cases.length) return [];
   return new Promise<string[]>((resolve, reject) => {

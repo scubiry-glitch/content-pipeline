@@ -1,3 +1,4 @@
+import { commissionReport } from './meeting-commissions.js';
 import { lineReport, type Worklines } from './meeting-worklines.js';
 import { definitionReport, type Results } from './meeting-definitions.js';
 import { projectCardReport } from './meeting-project-cards.js';
@@ -217,6 +218,7 @@ export function evaluateWork(
   cards?: {
     first: ReturnType<typeof applyProjectCards>;
     back: ReturnType<typeof applyProjectCards>;
+    roles?: import('../../src/modules/meeting-notes/scope/commissionRoles.js').RoleResult;
     learned?: { first: Results; back: Results; lines?: { first: Worklines; back: Worklines } };
   },
 ) {
@@ -438,6 +440,43 @@ export function evaluateWork(
               ? {
                   ...(cards.learned.lines
                     ? {
+                        ...(cards.roles
+                          ? {
+                              roleInputs: cards.roles.stats,
+                              commissionFirst: commissionReport(
+                                cards.roles,
+                                cards.learned.lines.first,
+                                refs,
+                                deny,
+                                ids,
+                                catalog,
+                                (sample, extra) =>
+                                  arrival.goals.withCards(
+                                    sample,
+                                    cards.first,
+                                    cards.learned!.first,
+                                    cards.learned!.lines!.first,
+                                    extra,
+                                  ),
+                              ),
+                              commissionBack: commissionReport(
+                                cards.roles,
+                                cards.learned.lines.back,
+                                refs,
+                                deny,
+                                ids,
+                                catalog,
+                                (sample, extra) =>
+                                  back.goals.withCards(
+                                    sample,
+                                    cards.back,
+                                    cards.learned!.back,
+                                    cards.learned!.lines!.back,
+                                    extra,
+                                  ),
+                              ),
+                            }
+                          : {}),
                         worklineFirst: arrival.goals.withCards(
                           ids,
                           cards.first,

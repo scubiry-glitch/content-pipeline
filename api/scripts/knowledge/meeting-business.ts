@@ -40,9 +40,11 @@ export async function auditBusiness(
   projectCards = false,
   definitions = false,
   worklines = false,
+  commissions = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
+  if (commissions && (!projectCards || !worklines)) throw Error('commission roles require full worklines');
   if (projectCards && (!speechRoot || !modelRoot || attributionRoot))
     throw Error('project cards require offline speech baseline');
   if (worklines && !definitions && methodsOnly !== 'neighbors')
@@ -222,12 +224,16 @@ export async function auditBusiness(
         scopes.filter((s) => s.kind === 'project' && s.status === 'active').map((s) => s.id),
       );
       const parents = new Map<string, string>();
+      const { clientAudit } = await import('./meeting-commissions.js');
+      const related = new Map<string, string>();
       const links = await db.query(
-        "SELECT id,parent_scope_id FROM mn_scopes WHERE workspace_id=$1 AND kind='project' AND status='active' AND parent_scope_id IS NOT NULL",
+        "SELECT id,parent_scope_id FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client') AND status='active' AND parent_scope_id IS NOT NULL",
         [ws],
       );
-      for (const l of links.rows)
+      for (const l of links.rows) {
+        related.set(l.id, l.parent_scope_id);
         if (active.has(l.id) && active.has(l.parent_scope_id)) parents.set(l.id, l.parent_scope_id);
+      }
       const measure = (first: boolean) => {
         const frozen = findProjectNeighbors(cards, first);
         return {
@@ -241,6 +247,7 @@ export async function auditBusiness(
       };
       return {
         methods: {
+          clientDirectory: clientAudit(scopes, protectedNames, related, refs, deny, ids),
           inventory: projectInventory(cards, scopes),
           definitions: definitionInventory(index, scopes),
           first: measure(true),
@@ -498,7 +505,29 @@ export async function auditBusiness(
                   };
                 })()
               : undefined;
+            const roles = commissions
+              ? await (async () => {
+                  const { readAgendaClaims, commissionRoles } = await import(
+                    '../../src/modules/meeting-notes/scope/commissionRoles.js'
+                  );
+                  const claims = await readAgendaClaims(
+                    db,
+                    ws,
+                    visibleDocs.map((t) => t.id),
+                  );
+                  return commissionRoles(
+                    ws,
+                    visibleDocs,
+                    scopes,
+                    deny,
+                    growth.work.protectedNames,
+                    claims,
+                    (x, mode) => localEvidenceJudge(speechRoot!, x, mode),
+                  );
+                })()
+              : undefined;
             return {
+              roles,
               learned,
               first: applyProjectCards(index, true, history, testIds),
               back: applyProjectCards(index, false),
