@@ -11,8 +11,10 @@
 import type { CeoEngineDeps } from '../types.js';
 import { enqueueCeoRun } from '../pipelines/runQueue.js';
 
-/** 需要人工输入或已停用自动生成的生成项：不自动入队（P2：boardroom-promises 已停用，承诺单一出处为 v_commitment_ledger） */
-export const MANUAL_ONLY_AXES = ['balcony-prompt', 'boardroom-annotation', 'boardroom-promises'] as const;
+/** 需要人工输入或已停用自动生成的生成项：不自动入队（P2：boardroom-promises 已停用，承诺单一出处为 v_commitment_ledger）
+ *  planning-daily-weekly 是按需 API 计算（planning/service.ts getPlanningBundle），没有 run handler，
+ *  入队必然报 unknown axis —— dirty.ts 却会把它标记出来，这里显式豁免。 */
+export const MANUAL_ONLY_AXES = ['balcony-prompt', 'boardroom-annotation', 'boardroom-promises', 'planning-daily-weekly'] as const;
 
 export interface AutoRefreshOptions {
   minIntervalDays?: number;
