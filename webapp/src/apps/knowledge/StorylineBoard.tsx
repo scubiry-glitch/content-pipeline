@@ -1,3 +1,4 @@
+import { IssueGroups } from './IssueGroups';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useWorkspaceContext } from '../../shared';
@@ -6,7 +7,7 @@ import { knowledgeRequest } from './knowledgeApi';
 import { isSourceKind } from './sourceKinds';
 import './storyline-board.css';
 
-type Evidence = {
+export type Evidence = {
   id: string;
   kind: string;
   text: string;
@@ -20,7 +21,7 @@ type Evidence = {
   reviewReason?: string;
 };
 type Fact = Evidence & { sources: Evidence[] };
-type Line = {
+export type Line = {
   key: string;
   lineId: string;
   label: string;
@@ -30,7 +31,12 @@ type Line = {
   stalled: boolean;
   current: Fact[];
   attention: Fact[];
-  issues: { key: string; label: string; facts: Fact[] }[];
+  issues: {
+    key: string;
+    label: string;
+    facts: Fact[];
+    evolution?: { meetingCount: number; currentIds: string[]; replacedIds: string[] };
+  }[];
   changes: { id: string; kind: string; type: string }[];
 };
 type Profile = {
@@ -90,66 +96,13 @@ function Row({ fact }: { fact: Evidence }) {
     </li>
   );
 }
-function Rows({ facts }: { facts: Evidence[] }) {
+export function Rows({ facts }: { facts: Evidence[] }) {
   return (
     <ul>
       {facts.map((f) => (
         <Row key={f.kind + f.id} fact={f} />
       ))}
     </ul>
-  );
-}
-function IssueGroups({ issues }: { issues: Line['issues'] }) {
-  const grouped = issues.filter((i) => i.facts.length > 1 && i.facts.some((f) => f.kind === 'decision'));
-  const other = issues.filter((i) => !grouped.includes(i));
-  const count = (i: Line['issues'][number]) => i.facts.reduce((sum, f) => sum + f.sources.length, 0);
-  const rows = (i: Line['issues'][number]) => (
-    <>
-      {i.facts.map((f) => (
-        <div key={f.kind + f.id}>
-          {f.sources.length > 1 ? (
-            <details>
-              <summary>
-                {f.text} · {f.sources.length} 次提及
-              </summary>
-              <Rows facts={f.sources} />
-            </details>
-          ) : (
-            <Rows facts={[f]} />
-          )}
-        </div>
-      ))}
-    </>
-  );
-  return (
-    <>
-      {grouped.length > 0 && (
-        <section className="sl-topics">
-          <strong>决策子议题（{grouped.length}）</strong>
-          {grouped.map((i) => (
-            <details key={i.key}>
-              <summary>
-                {i.label} <small>· {count(i)} 条证据</small>
-              </summary>
-              {rows(i)}
-            </details>
-          ))}
-        </section>
-      )}
-      {other.length > 0 && (
-        <details className="sl-other">
-          <summary>
-            {grouped.length ? '其他证据' : '原始证据'}（{other.reduce((sum, i) => sum + count(i), 0)}）
-          </summary>
-          {other.map((i) => (
-            <section key={i.key}>
-              {i.facts.length > 1 && <strong>{i.label}</strong>}
-              {rows(i)}
-            </section>
-          ))}
-        </details>
-      )}
-    </>
   );
 }
 function Card({ line, view }: { line: Line; view: View }) {
@@ -206,7 +159,7 @@ function Card({ line, view }: { line: Line; view: View }) {
           <Rows facts={line.attention} />
         </section>
       )}
-      <IssueGroups issues={line.issues} />
+      <IssueGroups issues={line.issues} Rows={Rows} />
       <footer>
         <Link to={'/kb/storylines?' + detail}>知识脉络与证据</Link>
         {view === 'knowledge' && params.has('scopeId') && (

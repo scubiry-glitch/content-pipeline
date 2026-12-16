@@ -41,3 +41,31 @@ it('完成项不再催办，逾期、无主、反证、风险单条保留', () =
   expect(x.changes.map((c) => c.type)).toEqual(['completed']);
   expect(x.attention.find((f) => f.id === 'd')?.reasons).toEqual(['overdue', 'unowned']);
 });
+
+it('三场替代链及末次行动始终归入首个子议题，复述保留来源', () => {
+  const first = { ...d, meetingId: 'm1' };
+  const second = { ...d, id: 'b', meetingId: 'm2', at: '2026-02-01', text: '调整账期', supersedes: 'd' };
+  const third = { ...d, id: 'c', meetingId: 'm3', at: '2026-03-01', text: '改按月支付', supersedes: 'b' };
+  const task = {
+    ...third,
+    kind: 'commitment' as const,
+    id: 'task',
+    supersedes: undefined,
+    implements: 'c',
+    text: '同步合同',
+  };
+  const repeat = { ...first, id: 'r', meetingId: 'mr', at: '2026-01-02' };
+  const data = [task, third, second, repeat, first];
+  const x = summarizeLine(data, now);
+  expect(x.issues).toHaveLength(1);
+  expect(x.issues[0].key).toBe(summarizeLine([first], now).issues[0].key);
+  expect(x.issues[0].evolution).toEqual({ meetingCount: 4, currentIds: ['c'], replacedIds: ['b', 'd'] });
+  expect(x).toEqual(summarizeLine([...data].reverse(), now));
+});
+
+it('异常替代环不能让两个现行决策互相失效', () => {
+  const a = { ...d, supersedes: 'b' };
+  const b = { ...d, id: 'b', text: '按量采购', supersedes: 'd' };
+  const x = summarizeLine([a, b], now);
+  expect(x.current).toHaveLength(2);
+});

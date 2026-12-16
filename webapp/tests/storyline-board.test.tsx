@@ -152,3 +152,58 @@ it('主线突出多证据子议题，独立证据可展开追溯', () => {
   expect(html).toContain('何时付款');
   expect(html).toContain('turn=9');
 });
+
+it('跨会演变按日期呈现被替代、复述与当前决议，保留未知时间的证据', () => {
+  const source = (id: string, at: string, text: string) => ({
+    id,
+    kind: 'decision',
+    text,
+    at,
+    meetingId: id,
+    anchors: [4],
+  });
+  const old = source('a', '2026-01-01', '按周付'),
+    repeat = source('b', '2026-01-10', '按周付'),
+    active = source('c', '2026-02-01', '按月付');
+  const risk = { id: 'r', kind: 'risk', text: '待核对成本' };
+  const data: BoardData = {
+    version: 'v',
+    total: 1,
+    totals: { assigned: 4, sources: 4, actions: 0 },
+    unassigned: [],
+    items: [
+      {
+        key: 'l',
+        lineId: 'l',
+        label: '采购',
+        version: 'v',
+        meetingCount: 3,
+        sourceCount: 4,
+        stalled: false,
+        current: [],
+        attention: [],
+        changes: [],
+        issues: [
+          {
+            key: 'k',
+            label: '付款周期',
+            evolution: { meetingCount: 3, currentIds: ['c'], replacedIds: ['a'] },
+            facts: [
+              { ...active, sources: [active] },
+              { ...old, sources: [old, repeat] },
+              { ...risk, sources: [risk] },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <BoardContent data={data} />
+    </MemoryRouter>,
+  );
+  expect(html).toContain('跨 3 场会议');
+  expect(html).toMatch(/已被替代.*复述.*当前有效.*时间未标注.*待核对成本/);
+  expect(html.match(/turn=4/g)).toHaveLength(3);
+});

@@ -59,5 +59,26 @@ export function summarizeLine(input: LineFact[], now: Date, since?: string, stal
   const version = digest(
     facts.map((f) => [f.identity, f.sources.map((s) => [s.id, s.at, s.updated, s.meetingId, s.anchors])]),
   );
-  return { issues, version, current, attention, changes, stalled, lastChange: last?.at ?? null };
+  const currentIds = new Set(current.map((f) => f.id));
+  const tracked = issues.map((issue) => {
+    const sources = issue.facts.flatMap((f) => f.sources);
+    const meetingCount = new Set(sources.flatMap((s) => (s.meetingId ? [s.meetingId] : []))).size;
+    const decisions = sources.filter((s) => s.kind === 'decision');
+    const evolution =
+      meetingCount > 1 && decisions.length
+        ? {
+            meetingCount,
+            currentIds: decisions
+              .filter((s) => currentIds.has(s.id))
+              .map((s) => s.id)
+              .sort(),
+            replacedIds: decisions
+              .filter((s) => s.state === 'superseded' || replaced.has(s.id))
+              .map((s) => s.id)
+              .sort(),
+          }
+        : undefined;
+    return { ...issue, evolution };
+  });
+  return { issues: tracked, version, current, attention, changes, stalled, lastChange: last?.at ?? null };
 }

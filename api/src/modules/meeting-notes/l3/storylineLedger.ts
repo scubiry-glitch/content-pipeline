@@ -59,7 +59,11 @@ export async function readStorylineLedger(
     [ws, scope],
   );
   const decisions = new Set(rows.rows.filter((r) => r.kind === 'decision').map((r) => r.id));
-  const previous = new Map(rows.rows.filter((r) => r.successor).map((r) => [r.successor, r.id]));
+  const previous = new Map<string, string | undefined>();
+  for (const row of rows.rows) {
+    if (row.kind !== 'decision' || !row.successor) continue;
+    previous.set(row.successor, previous.has(row.successor) ? undefined : row.id);
+  }
   return rows.rows.map((r) => ({
     id: r.id,
     kind: r.kind,
@@ -72,7 +76,7 @@ export async function readStorylineLedger(
     state: r.state,
     severity: r.severity,
     anchors: Array.isArray(r.anchor_turns) ? r.anchor_turns.filter(Number.isInteger) : [],
-    ...(r.kind === 'decision' && previous.has(r.id) ? { supersedes: previous.get(r.id) } : {}),
+    ...(r.kind === 'decision' && previous.get(r.id) ? { supersedes: previous.get(r.id) } : {}),
     ...(r.has_link && !decisions.has(r.linked) ? { blockedLink: true } : {}),
     ...(decisions.has(r.linked)
       ? r.kind === 'commitment'

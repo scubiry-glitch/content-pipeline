@@ -38,3 +38,15 @@ it('结构化议题用实际问题分组，仅折叠等义问题，重启和不�
   expect(issues.map((i) => i.label)).toEqual(['交付日期', '退款流程']);
   expect(issues[0].facts.map((f) => f.sources.length)).toEqual([2, 1]);
 });
+
+it('循环引用和跨项目的替代边不串联议题', () => {
+  const a = { ...decision, supersedes: 'b' };
+  const b = { ...decision, id: 'b', text: '改用托管', supersedes: 'd' };
+  expect(assembleIssues([a, b])).toHaveLength(2);
+  expect(
+    assembleIssues([
+      { ...decision, project: 'p' },
+      { ...b, project: 'other' },
+    ]),
+  ).toHaveLength(2);
+});

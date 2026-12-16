@@ -68,10 +68,44 @@ function subjectOf(f: LineFact) {
 export function assembleIssues(input: LineFact[]) {
   const records = [...new Map([...input].sort(compare).map((f) => [f.kind + ':' + f.id, f])).values()];
   const decisions = new Map(records.filter((f) => f.kind === 'decision').map((f) => [f.id, f]));
+  // 只遍历当前可见集合。遇到循环时不用这条链推断归属。
+  const roots = new Map<string, LineFact | null>();
+  function root(start: LineFact) {
+    const seen = new Set<string>();
+    let cursor = start;
+    let result: LineFact | null;
+    while (true) {
+      if (roots.has(cursor.id)) {
+        result = roots.get(cursor.id)!;
+        break;
+      }
+      if (seen.has(cursor.id)) {
+        result = null;
+        break;
+      }
+      seen.add(cursor.id);
+      const parent = cursor.supersedes && decisions.get(cursor.supersedes);
+      if (!parent || cursor.project !== parent.project) {
+        result = cursor;
+        break;
+      }
+      cursor = parent;
+    }
+    for (const id of seen) roots.set(id, result);
+    return result ?? start;
+  }
   const groups = new Map<string, { label: string; facts: Map<string, LineFact[]> }>();
-  for (const f of records) {
-    const linked = decisions.get(f.implements ?? f.related ?? f.supersedes ?? '');
-    const anchor = linked && (!f.project || !linked.project || f.project === linked.project) ? linked : f;
+  for (const source of records) {
+    let f = source;
+    if (source.kind === 'decision' && source.supersedes) {
+      const parent = decisions.get(source.supersedes);
+      if (!parent || source.project !== parent.project || root(source) === source) {
+        const { supersedes, ...safe } = source;
+        f = safe;
+      }
+    }
+    const linked = f.kind === 'decision' ? source : decisions.get(f.implements ?? f.related ?? '');
+    const anchor = linked && (!f.project || !linked.project || f.project === linked.project) ? root(linked) : f;
     const label = subjectOf(anchor);
     const key = digest([anchor.project ?? f.project, label || anchor.id]);
     const group = groups.get(key) ?? { label: label || anchor.text, facts: new Map<string, LineFact[]>() };
