@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { projectMemory } from '../../src/modules/meeting-notes/scope/projectMemory.js';
 import { agendaProject, readProjectAgendas } from '../../src/modules/meeting-notes/scope/projectAgenda.js';
 import { readFileSync } from 'node:fs';
@@ -40,6 +41,25 @@ export function historyDays(
 // 两个时间都由 PostgreSQL 输出为 UTC 固定六位小数，不经 Date 截断微秒。
 export function availableBindings(history: Awaited<ReturnType<typeof readProjectHistory>>, cutoff: string) {
   return history.filter((h) => h.boundAt && h.boundAt < cutoff);
+}
+// 只用参照筛选评估样本。预测保持当前批次时间边界，不向分类器传入参照。
+export function titleAuditSample(ids: string[], history: Awaited<ReturnType<typeof readProjectHistory>>) {
+  const count = new Map<string, number>();
+  for (const h of history) count.set(h.meetingId, (count.get(h.meetingId) ?? 0) + 1);
+  const rows = [...new Set(ids)]
+    .filter((id) => count.get(id) === 1)
+    .map((id) => ({
+      id,
+      hash: createHash('sha256')
+        .update('ADR008-HOLDOUT-01:' + id)
+        .digest('hex'),
+    }));
+  return new Set(
+    rows
+      .sort((a, b) => a.hash.localeCompare(b.hash))
+      .slice(0, 10)
+      .map((x) => x.id),
+  );
 }
 export function scopeCoverage(ids: string[], groups: string[][]) {
   const coveredIds = new Set(groups.flat());
@@ -112,6 +132,15 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       rejected.push(...events.rows.filter((x) => x.event === 'excluded'));
     }
     const allIds = meetings.map((m) => m.id);
+    const sample = titleAuditSample(
+      days.flatMap((batch) => batch.incoming),
+      history,
+    );
+    const titleAudit = {
+      sample: sample.size,
+      original: { covered: 0, hit: 0, wrong: 0 },
+      generic: { covered: 0, hit: 0, wrong: 0 },
+    };
     const previousScopes = await db.query(
       `SELECT DISTINCT m.meeting_id::text AS id,m.scope_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1 WHERE m.workspace_id=$1 AND s.status='active' AND s.kind IN ('client','project')`,
       [ws],
@@ -177,6 +206,33 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
         const current = growth.meetings.find((m) => m.id === id)!;
         if (visible.length && actual.length) withEarlierBinding++;
         if (strict.some((t) => t.meetings.includes(id) && allowed(id, t))) arrivalIds.push(id);
+        if (sample.has(id)) {
+          const training = visible.filter((h) => !sample.has(h.meetingId));
+          const baseline =
+            training.length === visible.length
+              ? strict
+              : planTags(growth.meetings, growth.profiles, scopes, training, agendas);
+          const masked = planTags(
+            growth.meetings.map((m) => (m.id === id ? { ...m, title: '例会' } : m)),
+            growth.profiles,
+            scopes,
+            training,
+            agendas,
+          );
+          for (const [group, plan] of [
+            [titleAudit.original, baseline],
+            [titleAudit.generic, masked],
+          ] as const) {
+            const labels = plan.filter((t) => t.meetings.includes(id) && allowed(id, t));
+            if (labels.length) group.covered++;
+            const choice = scoreProject(
+              actual,
+              labels.filter((t) => t.kind === 'project').map((t) => t.id),
+            );
+            if (choice === 'hit') group.hit++;
+            if (choice === 'conflict' || choice === 'ambiguous') group.wrong++;
+          }
+        }
         const predicted = strict.filter((t) => t.kind === 'project' && t.meetings.includes(id)).map((t) => t.id);
         asOfBindings[
           scoreProject(
@@ -287,6 +343,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
         ).size,
         firstPass: scopeCoverage(allIds, [arrivalIds]),
       },
+      titleAudit,
       asOfBindings,
       withEarlierBinding,
       memoryReview,

@@ -53,3 +53,15 @@ it('绑定时间必须严格早于本批，不使用同刻、后来补标和时�
     ),
   ).toEqual([a]);
 });
+
+it('标题敏感性抽取十个有唯一参照的会议，不依赖输入顺序，不让无参照混入', async () => {
+  const { titleAuditSample } = await import('../../../scripts/knowledge/meeting-history.js');
+  const ids = Array.from({ length: 16 }, (_, i) => String(i));
+  const history = ids.slice(1).map((meetingId) => ({ meetingId, scopeId: 's' }));
+  history.push({ meetingId: '1', scopeId: 'other' });
+  const sample = titleAuditSample(ids, history);
+  expect(sample.size).toBe(10);
+  expect(sample.has('0') || sample.has('1')).toBe(false);
+  expect([...titleAuditSample([...ids].reverse(), history)]).toEqual([...sample]);
+  expect(titleAuditSample(['0', '1'], history).size).toBe(0);
+});
