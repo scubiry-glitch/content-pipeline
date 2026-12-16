@@ -276,3 +276,8 @@
   cursor: pointer;
 }
 .kb-story-more button:disabled { opacity: .65; cursor: wait; }
+
+.kb-story-axes { margin-bottom: 16px; border-block: 1px solid var(--kb-line, #ddd8cc); }
+.kb-story-axes summary { cursor: pointer; padding: 8px 0; font-size: 13px; font-weight: 600; }
+.kb-story-axes ul { margin: 0 0 10px; padding-left: 20px; line-height: 1.7; overflow-wrap: anywhere; }
+.kb-story-axes a { color: var(--kb-indigo, #395b8a); }

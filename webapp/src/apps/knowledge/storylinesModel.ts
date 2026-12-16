@@ -53,6 +53,7 @@ export function analysisSectionOfTab(tab: string | null | undefined): StorylineA
 }
 
 export interface StorylineMemberItem {
+  parties?: Array<{ id: string; name: string; role: 'org' | 'person' }>;
   kind: KnowledgeSourceKind;
   id: string;
   title?: string;

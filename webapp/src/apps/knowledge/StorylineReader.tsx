@@ -9,6 +9,7 @@ import { knowledgeApi, KnowledgeRequestError } from './knowledgeApi';
 import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
 import { isSourceKind, sourceKindLabel } from './sourceKinds';
 import { storiesApi, type Card, type Detail, type StoryContext } from './storiesApi';
+import { StorylineAxisPanel } from './StorylineAxisPanel';
 import { StorylineAnalysisPanel } from './StorylineAnalysisPanel';
 import { LaneDimensionSwitch, StorylineLineLanes, type LaneDimension } from './StorylineLineLanes';
 import { mergeNote, tidyStorylineMembers } from './storylineMembers';
@@ -188,8 +189,11 @@ export function StorylineReader({ card, context, onSelect }: Props) {
               <StorylineLineLanes label={card.label} members={shown} laneBy={laneBy} onOpenNode={openNode} />
             </>
           ) : tab === 'analysis' ? (
+            <>
+            <StorylineAxisPanel members={members} href={evidenceUrl} />
             <StorylineAnalysisPanel richDetail={rich} memberCount={card.memberCount} synthesis={synthesis}
               generating={generating} generateNote={note} onGenerate={generate} />
+            </>
           ) : tab === 'evidence' ? (
             <StorylineEvidence shown={shown} folded={members.length - shown.length} evidenceUrl={evidenceUrl} />
           ) : (

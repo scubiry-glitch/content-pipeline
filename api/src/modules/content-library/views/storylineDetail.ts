@@ -1,3 +1,4 @@
+import { documentParties } from './documentParties.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { inferLineCausality, classifyDomain } from '../storylines/causality.js';
 import { editorialReady, readConfirmedGoal } from '../storylines/editorial.js';
@@ -215,11 +216,12 @@ export async function storylineDetail(
   );
   // 会议问题的分类与状态：线泳道「证据类型」维度按分类细分问题，圆点按状态画空心 / 实心
   const facets = await loadQuestionFacets(db, ws, base);
+  const parties = await documentParties(db, ws, base.filter(m => m.kind === 'document').map(m => m.id));
   const members = base.map((m) => {
     const scope = scopeIndex.get(m.key);
     const owner = ownerIndex.get(m.key);
     const facet = m.kind === 'meeting_question' ? facets.get(m.id) : undefined;
-    return { ...m, ...(scope ?? {}), ...(owner ?? {}), ...(facet ?? {}) };
+    return { ...m, ...(m.kind === 'document' && parties.has(m.id) ? { parties: parties.get(m.id) } : {}), ...(scope ?? {}), ...(owner ?? {}), ...(facet ?? {}) };
   });
   const own = new Set(members.map((m) => m.key));
   const { editable, goal } = await storylineGoal(db, ws, scope, p, line);

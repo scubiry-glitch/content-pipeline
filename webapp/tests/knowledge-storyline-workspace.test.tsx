@@ -295,3 +295,25 @@ it('扩展详情暂不可用时保留同范围的基础详情', async () => {
   expect(fallback.searchParams.get('scopeId')).toBe('project');
   expect(fallback.searchParams.get('source')).toBe('meeting_signal');
 });
+
+it('分析复用本线证据显示责任、待决问题和可复用判断，不请求旧快照', async () => {
+  await render('/kb/storylines?line=a&tab=analysis');
+  expect(result()).toContain('人员与责任');
+  expect(result()).toContain('暂无待决问题');
+  expect(result()).toContain('暂无可复用判断');
+  expect(calls.some(c => c.pathname.includes('axis-view'))).toBe(false);
+});
+
+it('三轴按本线记录展示并回链，已解决的问题不列入待决', async () => {
+  const {StorylineAxisPanel} = await import('../src/apps/knowledge/StorylineAxisPanel');
+  await act(async () => {
+    root = create(<MemoryRouter><StorylineAxisPanel href={(_,id) => '/evidence/' + id} members={[
+      {kind:'meeting_question', id:'q', questionStatus:'open', ownerName:'张三', scopeNames:['一组'], title:'何时交付'},
+      {kind:'meeting_question', id:'done', questionStatus:'resolved', title:'已关闭问题'},
+      {kind:'meeting_signal', id:'j', signalType:'judgment', title:'试点判断'},
+      {kind:'document', id:'d', parties:[{id:'p',name:'李四',role:'person'},{id:'org',name:'测试机构',role:'org'}], title:'确认函'},
+    ]}/></MemoryRouter>);
+  });
+  for (const text of ['张三','一组','试点判断','李四','测试机构','/evidence/j']) expect(result()).toContain(text);
+  expect(result()).not.toContain('已关闭问题');
+});
