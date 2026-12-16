@@ -45,9 +45,12 @@ export async function auditBusiness(
   progress = false,
   boundaries = false,
   timeline = false,
+  dossiers = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
+  if (dossiers && (!worklines || !commissions || !projectCards || methodsOnly))
+    throw Error('dossiers require full project worklines and roles');
   if (timeline && (!worklines || !projectCards || methodsOnly))
     throw Error('timeline requires full worklines');
   if (boundaries && (!worklines || !projectCards || methodsOnly))
@@ -539,7 +542,7 @@ export async function auditBusiness(
                     '../../src/modules/meeting-notes/scope/projectWorklines.js'
                   );
                   return {
-                    boundaryIndex: boundaries || timeline ? evidence : undefined,
+                    boundaryIndex: boundaries || timeline || dossiers ? evidence : undefined,
                     lines: worklines
                       ? {
                           first: projectWorklines(evidence, true, history, testIds),
@@ -623,6 +626,22 @@ export async function auditBusiness(
           )
         : undefined;
     const sequenceIndex = cards?.learned?.boundaryIndex;
+    const dossierFor =
+      dossiers && work && sequenceIndex && cards?.roles && speechRoot
+        ? await (
+            await import('./meeting-dossier.js')
+          ).dossierReplay(
+            ws,
+            sequenceIndex,
+            visibleDocs,
+            scopes,
+            deny,
+            cards.roles.links,
+            refs,
+            work.progressScore,
+            (xs, mode) => localEvidenceJudge(speechRoot, xs, mode),
+          )
+        : undefined;
     const timelineFor =
       timeline && work && sequenceIndex && speechRoot
         ? await (async () => {
@@ -704,6 +723,7 @@ export async function auditBusiness(
     const pairs = (group: string[]) => ({
       ...deliveries(group),
       ...moves?.(group),
+      ...(dossierFor ? { dossiers: dossierFor(group) } : {}),
       ...(timelineFor ? { timeline: timelineFor(group) } : {}),
       ...(boundariesFor ? { boundaries: boundariesFor(group) } : {}),
       ...work?.reports(group),
