@@ -1,3 +1,4 @@
+import { reconcileTags } from './autoScope.js';
 // ADR-006 阶段 2b：分组建议的两个触发点
 //   · 单场会议分析完成（mn.run.completed，会议级运行）→ 只刷新这一场
 //   · 每日故事线重整之后（jobs/registry.ts 的 storyline-reorg 任务）→ 逐个工作区全量刷新
@@ -19,12 +20,18 @@ export const knowledgeLines: LineLoader = async (db, ws) => {
   return loadKnowledgeProjection(db, ws, null);
 };
 
-export function refreshWorkspaceSuggestions(
+export async function refreshWorkspaceSuggestions(
   ws: string,
   opts: { source: SuggestSource; meetingIds?: string[] },
   deps: Pick<SuggestTriggerDeps, 'tx' | 'loadLines'> = {},
 ) {
   const tx = deps.tx ?? withWorkspaceTx;
+  // 单独事务尽快释放分类写锁，不把知识库读取放在锁内。
+  await tx(ws, async db => {
+    const settings = await db.query(`SELECT settings#>'{storylineAutomation,scopes}' AS automatic
+      FROM workspaces WHERE id=$1 AND to_regclass('mn_scope_tag_events') IS NOT NULL`, [ws]);
+    if (settings?.rows[0]?.automatic === true) await reconcileTags(db, ws);
+  });
   return tx(ws, (db) =>
     refreshScopeSuggestions(db, ws, {
       source: opts.source,
@@ -79,13 +86,14 @@ export function registerScopeSuggestOnRunCompleted(
       if (t - (recent.get(meetingId) ?? -Infinity) < DEDUPE_MS) return;
       const r = await db.query(
         `SELECT v.workspace_id::text AS ws,
+                (SELECT settings#>'{storylineAutomation,scopes}' FROM workspaces WHERE id=v.workspace_id)='true'::jsonb AS automatic,
                 (SELECT count(DISTINCT s.kind)::int FROM mn_scope_members m JOIN mn_scopes s ON s.id = m.scope_id
                   WHERE m.meeting_id::text = v.id AND s.kind IN ('project','client')) AS bound_kinds
            FROM v_mn_meeting v WHERE v.id = $1`,
         [meetingId],
       );
       const row = r.rows[0];
-      if (!row?.ws || row.bound_kinds >= 2) return;
+      if (!row?.ws || (row.bound_kinds >= 2 && row.automatic !== true)) return;
       for (const [id, at] of recent) if (t - at >= DEDUPE_MS) recent.delete(id);
       recent.set(meetingId, t);
       await refreshWorkspaceSuggestions(row.ws, { source: 'meeting', meetingIds: [meetingId] }, deps);

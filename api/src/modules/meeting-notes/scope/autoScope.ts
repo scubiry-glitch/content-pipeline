@@ -1,0 +1,83 @@
+import { ScopeService } from './scopeService.js';
+import { createHash } from 'node:crypto';
+import { meetingNames, readGrowthInputs, type MeetingClue } from './subjectGrowth.js';
+import type { SuggestDb } from './suggestRepository.js';
+
+type Kind = 'project' | 'client';
+type Scope = { id: string; name: string; kind: Kind; status: string };
+type Profile = Awaited<ReturnType<typeof readGrowthInputs>>['profiles'][number];
+const normalized = (s: string) => s.trim().normalize('NFKC').toLowerCase();
+
+
+export function planTags(meetings: MeetingClue[], profiles: Profile[], scopes: Scope[]) {
+  const groups = new Map<string, { name: string; kind: Kind; ids: Set<string> }>();
+  function add(kind: Kind, name: string, id: string) {
+    const key = kind + ':' + normalized(name);
+    if (!groups.has(key)) groups.set(key, { kind, name, ids: new Set() });
+    groups.get(key)!.ids.add(id);
+  }
+  for (const m of meetings) {
+    const { projects, clients } = meetingNames(m);
+    if (projects.length === 1) add('project', projects[0], m.id);
+    for (const p of profiles) {
+      const history = p.history.find((h) => h.meetingId === m.id);
+      if (!history) continue;
+      // Require explicit participation. Mere mentions remain suggestions.
+      if (history.role || clients.some((c) => [p.name, ...p.aliases].includes(c))) add('client', p.name, m.id);
+    }
+    for (const c of clients)
+      if (
+        scopes.some((s) => s.kind === 'client' && normalized(s.name) === normalized(c)) &&
+        !profiles.some((p) => p.aliases.includes(c))
+      )
+        add('client', c, m.id);
+  }
+  return [...groups.values()].flatMap(({ name, kind, ids }) => {
+    const matches = scopes.filter((s) => s.kind === kind && normalized(s.name) === normalized(name));
+    if (matches.length > 1 || (matches.length ? matches[0].status !== 'active' : ids.size < 2)) return [];
+    return [{ kind, name, id: matches[0]?.id as string | undefined, meetings: [...ids].sort() }];
+  });
+}
+
+// 调用方持有工作区事务。只写分类关系，不触碰 workspace_members、ACL 或原文。
+export async function reconcileTags(db: SuggestDb, ws: string) {
+  await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['scope-automation:' + ws]);
+  const { meetings, profiles } = await readGrowthInputs(db, ws, null);
+  const scopes = (
+    await db.query(
+      "SELECT id,kind,name,status FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
+      [ws],
+    )
+  ).rows;
+  const rejected = (
+    await db.query(
+      "SELECT name,role FROM kernel_registry_entries WHERE workspace_id=$1 AND kind='scope' AND state IN ('rejected','merged')",
+      [ws],
+    )
+  ).rows;
+  const tags = planTags(
+    meetings.filter((m) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(m.id)),
+    profiles,
+    scopes,
+  );
+  const desired: { meeting: string; scope: string; kind: Kind }[] = [];
+  for (const tag of tags) {
+    if (rejected.some((r) => r.role === tag.kind && normalized(r.name) === normalized(tag.name))) continue;
+    let id = tag.id;
+    if (!id) {
+      const slug =
+        'auto-' +
+        createHash('sha256')
+          .update(JSON.stringify([ws, tag.kind, normalized(tag.name)]))
+          .digest('hex');
+      const result = await db.query(
+        `INSERT INTO mn_scopes(workspace_id,kind,name,slug,metadata)
+       VALUES($1,$2,$3,$4,'{"origin":"adr008"}'::jsonb) ON CONFLICT DO NOTHING RETURNING id`,
+        [ws, tag.kind, tag.name, slug],
+      );
+      id = result.rows[0]?.id;
+    }
+    if (id) for (const meeting of tag.meetings) desired.push({ meeting, scope: id, kind: tag.kind });
+  }
+  return ScopeService.applyClassification(db,ws,desired);
+}

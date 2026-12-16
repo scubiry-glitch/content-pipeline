@@ -1,0 +1,63 @@
+import { it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { reconcileTags } from '../../../src/modules/meeting-notes/scope/autoScope.js';
+
+it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤回', async () => {
+  const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  const w = randomUUID(),
+    other = randomUUID(),
+    a = randomUUID(),
+    b = randomUUID();
+  try {
+    await db.query('BEGIN');
+    const schema = 'adr008_' + randomUUID().replaceAll('-', '');
+    await db.query('CREATE SCHEMA ' + schema + ';SET LOCAL search_path=' + schema + ',pg_catalog');
+    await db.query("SELECT set_config('app.workspace_id',$1,true)", [w]);
+    await db.query(`CREATE TABLE workspaces(id uuid primary key);
+ CREATE TABLE assets(id text primary key,workspace_id uuid,title text,content text,confidentiality text default 'internal',metadata jsonb default '{}',is_hidden boolean,is_deleted boolean);
+ CREATE VIEW v_mn_meeting AS SELECT id,workspace_id,title,now() AS meeting_date FROM assets;
+ CREATE TABLE mn_scope_extractions(workspace_id uuid,meeting_id uuid,names jsonb);
+ CREATE TABLE kernel_registry_entries(id uuid,workspace_id uuid,name text,state text,kind text,role text);
+ CREATE TABLE kernel_registry_aliases(entry_id uuid,workspace_id uuid,alias text);
+ CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
+ CREATE TABLE mn_scope_members(scope_id uuid,meeting_id uuid,workspace_id uuid,reason text,bound_by uuid,bound_at timestamptz default now(),primary key(scope_id,meeting_id));`);
+    await db.query('INSERT INTO workspaces VALUES ($1),($2)', [w, other]);
+    const migrate = (f: string) =>
+      db.query(readFileSync('src/modules/meeting-notes/migrations/' + f + '.sql', 'utf8'));
+    for (const f of [
+      '027-scope-one-per-kind',
+      '049-scope-client-multi-bind',
+      '050-scope-suggestions',
+      '061-scope-automation',
+      '061-scope-automation',
+    ])
+      await migrate(f);
+    const insert = (id: string, ws: string) =>
+      db.query(
+        "INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'星港项目','合作方：青屿社、远山集团')",
+        [id, ws],
+      );
+    await insert(a, w);
+    await insert(randomUUID(), other);
+    expect((await reconcileTags(db, w)).added).toBe(0);
+    await insert(b, w);
+    expect((await reconcileTags(db, w)).added).toBe(6);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query(
+      "DELETE FROM mn_scope_members WHERE meeting_id=$1 AND scope_id IN(SELECT id FROM mn_scopes WHERE name='青屿社')",
+      [a],
+    );
+    expect((await reconcileTags(db, w)).added).toBe(0);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query('UPDATE assets SET is_deleted=true WHERE id=$1', [b]);
+    await reconcileTags(db, w);
+    expect((await db.query('SELECT * FROM mn_scope_members WHERE meeting_id=$1', [b])).rowCount).toBe(0);
+    expect((await db.query('SELECT * FROM mn_scopes WHERE workspace_id=$1', [other])).rowCount).toBe(0);
+  } finally {
+    await db.query('ROLLBACK');
+    await db.end();
+  }
+});

@@ -27,7 +27,7 @@ export function meetingNames(m: MeetingClue) {
   ))
     clients.push(...hit[1].split('、'));
   for (const hit of text.matchAll(/(?:^|[\s,、])项目(?:名称)?\s*:\s*([\p{L}\d·]{2,60})/gu)) projects.push(hit[1]);
-  const title = m.title.normalize('NFKC').replace(/^\d{4}[-/]\d\d[-/]\d\d\s*/, '');
+  const title = (clauses(m.title)[0] ?? '').normalize('NFKC').replace(/^\d{4}[-/]\d\d[-/]\d\d\s*/, '');
   const project = /^([\p{L}\d·]{2,25}项目)(?=$|[\s:·\-]|周会|例会|评审)/u.exec(title);
   if (project) projects.push(project[1]);
   for (const hit of text.matchAll(/(?:^|[\s,、]|由|与)([\p{L}\d·]{2,40})\(简称[:\s]*[\p{L}\d·]{2,20}\)/gu))
@@ -100,9 +100,11 @@ export async function readGrowthInputs(db: SuggestDb, ws: string, scope: string 
   const source = await db.query(
     `SELECT v.id::text AS id,v.title,v.meeting_date::text AS date,left(a.content,16384) AS text,
    coalesce(x.names,'[]'::jsonb) AS names
-   FROM v_mn_meeting v LEFT JOIN assets a ON a.id=v.id AND a.workspace_id=v.workspace_id
+   FROM v_mn_meeting v JOIN assets a ON a.id=v.id AND a.workspace_id=v.workspace_id
    LEFT JOIN mn_scope_extractions x ON x.workspace_id=v.workspace_id AND x.meeting_id::text=v.id
-   WHERE v.workspace_id=$1 AND ($2::uuid IS NULL OR EXISTS (
+   WHERE v.workspace_id=$1 AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
+   AND a.confidentiality IN ('public','internal') AND a.metadata->>'archived' IS DISTINCT FROM 'true'
+   AND ($2::uuid IS NULL OR EXISTS (
     SELECT 1 FROM mn_scope_members ms JOIN mn_scopes s ON s.id=ms.scope_id
     WHERE s.workspace_id=$1 AND s.id=$2 AND ms.meeting_id::text=v.id))
    ORDER BY v.meeting_date,v.id`,
