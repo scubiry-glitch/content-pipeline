@@ -100,7 +100,31 @@ export function branchStudy(
         ],
         pass === 'first',
       );
-      return { standalone: f.score(f.admitted[1]), gain: f.score(f.frozen[1].gain), total: f.score(f.kept) };
+      // Compare new names to later exact identities after selection. These remain novel in the first score.
+      const later = { hit: 0, conflict: 0, unknown: 0, unresolved: 0 };
+      const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
+      for (const [meeting, picks] of f.frozen[1].gain) {
+        for (const p of picks) {
+          if (!p.novel || p.kind !== 'client') continue;
+          const matches = [...f.active.values()].filter(
+            (s) => s.kind === p.kind && p.id === 'new:client:' + norm(s.name),
+          );
+          if (matches.length !== 1) {
+            later.unresolved++;
+            continue;
+          }
+          const expected = f.refs.filter((r) => r.kind === p.kind && r.meetingId === meeting);
+          if (!expected.length) later.unknown++;
+          else if (expected.some((r) => r.scopeId === matches[0].id)) later.hit++;
+          else later.conflict++;
+        }
+      }
+      return {
+        standalone: f.score(f.admitted[1]),
+        gain: f.score(f.frozen[1].gain),
+        total: f.score(f.kept),
+        later,
+      };
     };
     const { mention, near, action, direct, linked, combined } = r[pass];
     return {
@@ -110,6 +134,10 @@ export function branchStudy(
       direct: trial(direct),
       linked: trial(linked),
       combined: trial(combined),
+      actor: trial(r[pass].actor),
+      repeatedActor: trial(r[pass].repeatedActor),
+      repeatedObject: trial(r[pass].repeatedObject),
+      repeatedBoth: trial(r[pass].repeatedBoth),
     };
   }
   return {

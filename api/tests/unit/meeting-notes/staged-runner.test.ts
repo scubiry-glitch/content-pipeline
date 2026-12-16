@@ -252,7 +252,7 @@ describe('runStagedMode · Stage 0', () => {
     const query = vi.fn(async (sql: string, params: any[] = []) => {
       sqls.push({ sql, params });
       if (/FROM assets/i.test(sql) && /content IS NOT NULL/.test(sql)) {
-        return { rows: [{ id: M, title: '周会', content: '张三：我们决定先做华东试点。\n李四：我不同意，渠道没准备好。', metadata: {}, workspace_id: 'ws-1' }] };
+        return { rows: [{ id: M, title: '周会', content: '张三：我们决定先做华东试点。\n李四：我不同意，渠道没准备好。\n张三：辰光工坊已交付灯光图纸。', metadata: {}, workspace_id: 'ws-1' }] };
       }
       if (/INSERT INTO mn_tensions/.test(sql)) return { rows: [{ id: params[0] }], rowCount: 1 };
       if (/INSERT INTO mn_relations/.test(sql)) return { rows: [{ id: 'rel' }], rowCount: 1 };
@@ -265,6 +265,10 @@ describe('runStagedMode · Stage 0', () => {
       const deps = baseDeps(query);
       deps.llm.completeWithSystem = vi.fn(async (system: string, user: string) => {
         if (/解读层分析器/.test(system)) {
+          if (user.includes('deliverable')) return JSON.stringify({ facts: [{
+            subject: { name: '辰光工坊' }, predicate: '已交付', object: '灯光图纸',
+            work: { role: 'provider', cue: '已交付', deliverable: '灯光图纸' }, quote: '辰光工坊已交付灯光图纸', anchorTurns: [3],
+          }] });
           if (/本路任务：张力轴/.test(user)) {
             return JSON.stringify({ tensions: [{ localId: 'T1', topic: '华东试点', between: [], intensity: 0.5, anchorTurns: [2], quote: '我不同意', contests: ['D01'] }] });
           }
@@ -289,6 +293,9 @@ describe('runStagedMode · Stage 0', () => {
       expect(rel).toHaveLength(1);
       const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
       expect(metas.find((m) => m.stage3)!.stage3).toMatchObject({ promptVersion: STAGE3_PROMPT_VERSION, groups: 4, relations: 1 });
+      const work = metas.find((m) => m.stage3)!.stage3.factWork;
+      expect(work).toMatchObject([{ role: 'provider', hash: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
+      expect(JSON.stringify(work)).not.toContain('辰光');
       expect(steps.some((s) => /Stage 3 完成：4\/4 路成功/.test(s))).toBe(true);
       const ev = deps.eventBus.publish.mock.calls.find((c: any[]) => c[0] === 'mn.relation.changed');
       expect(ev?.[1]).toMatchObject({ cause: 'stage3' });

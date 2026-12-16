@@ -32,6 +32,7 @@ type Evidence = {
   name: string;
   kind: BusinessScope['kind'];
   near: boolean;
+  turn: number;
   actions: Action[];
   links: { key: string; at?: string }[];
 };
@@ -110,6 +111,7 @@ function grounded(input: SubjectInput) {
         name,
         quote,
         kind: f.entityType === 'project' ? 'project' : 'client',
+        turn: hit.turn,
         near: compact(hit.context).includes(compact(name)),
         actions: onTurn,
         links: links.filter((l) => l.entity === f.entity),
@@ -158,11 +160,16 @@ export function branchSubjects(input: SubjectInput) {
       direct: [] as Proposal[],
       linked: [] as Proposal[],
       combined: [] as Proposal[],
+      actor: [] as Proposal[],
+      repeatedActor: [] as Proposal[],
+      repeatedObject: [] as Proposal[],
+      repeatedBoth: [] as Proposal[],
     };
     const seen = new Set<string>();
     for (const { r, s } of possible) {
       const cutoff = input.runs.get(r.meeting);
-      if (first && (!cutoff || !r.when || (s && (!s.createdAt || s.createdAt >= r.when)))) continue;
+      if (first && (!cutoff || !r.when || r.when > cutoff)) continue;
+      const late = first && s && (!s.createdAt || s.createdAt >= r.when);
       const timely = (at?: string) => !first || !!(at && at <= cutoff!);
       if (!timely(r.fact.createdAt)) continue;
       const prior = (p: Evidence) => !first || !!(p.when && p.when < r.when);
@@ -189,6 +196,48 @@ export function branchSubjects(input: SubjectInput) {
       const proposal = s
         ? { meeting: r.meeting, scope: s.id }
         : { meeting: r.meeting, kind: r.kind, name: r.fact.name };
+      // A later directory can veto a reserved name, but cannot supply its ID at intake.
+      // Test grammatical subjects against the same procedure on objects, holding exposure fixed.
+      const named = (p: Evidence) =>
+        p.kind === 'client' &&
+        p.fact.side === r.fact.side &&
+        p.quote.includes(compact(p.name)) &&
+        !!p.when &&
+        !!p.fact.createdAt &&
+        p.fact.createdAt >= p.when &&
+        timely(p.fact.createdAt);
+      const independent = (a: Evidence, b: Evidence) =>
+        a.fact.id !== b.fact.id && !a.quote.includes(b.quote) && !b.quote.includes(a.quote);
+      if (named(r)) {
+        const actors = groups.get(identity(r))!.filter(named);
+        const sources = peers.filter((p) => named(p) && independent(r, p));
+        const emit = (mode: 'actor' | 'repeatedActor' | 'repeatedObject' | 'repeatedBoth') => {
+          const key = JSON.stringify([mode, r.meeting, identity(r)]);
+          if (seen.has(key)) return;
+          result[mode].push(late ? { meeting: r.meeting, kind: r.kind, name: r.fact.name } : proposal);
+          seen.add(key);
+        };
+        if (sources.length && r.fact.side === 'subject') emit('actor');
+        for (const other of actors) {
+          if (other.meeting !== r.meeting || other.turn === r.turn || !independent(r, other)) continue;
+          const priorRows = sources.filter((p) => independent(p, other));
+          if (!priorRows.length) continue;
+          if (r.fact.side === 'object') {
+            emit('repeatedObject');
+            break;
+          }
+          emit('repeatedActor');
+          if (
+            priorRows.some((p) =>
+              priorRows.some((q) => q.meeting === p.meeting && q.turn !== p.turn && independent(p, q)),
+            )
+          ) {
+            emit('repeatedBoth');
+            break;
+          }
+        }
+      }
+      if (late) continue;
       for (const mode of ['mention', 'near', 'action', 'direct', 'linked', 'combined'] as const) {
         const key = JSON.stringify([mode, r.meeting, identity(r)]);
         const qualifies = (p: Evidence) => {

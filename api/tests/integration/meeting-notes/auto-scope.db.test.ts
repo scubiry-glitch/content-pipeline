@@ -2,6 +2,8 @@ import { it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { ingestFacts } from '../../../src/modules/content-library/index.js';
+import { snapshotFactWork } from '../../../src/modules/meeting-notes/runs/staged/stageFactWork.js';
 import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
 import {
   takeMandates,
@@ -429,6 +431,42 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [w, work[1]]);
     await reconcileTags(db, w);
     expect(await workTags()).toEqual([]);
+
+    // Stage 3 alone can corroborate a role. Losing either fact invalidates the pair.
+    await db.query(`CREATE TABLE content_facts(id uuid PRIMARY KEY,asset_id text,subject text,
+      predicate text,object text,context jsonb,confidence real,is_current boolean,
+      created_at timestamptz DEFAULT now(),superseded_by uuid)`);
+    const meetings = [randomUUID(), randomUUID()];
+    const countRoles = async () => (await db.query(
+      `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s
+       ON s.id=m.scope_id AND s.workspace_id=$1 AND s.kind='client' AND s.name='辰光工坊'
+       WHERE m.workspace_id=$1 AND m.meeting_id=ANY($2::uuid[])`, [w, meetings],
+    )).rowCount;
+    for (const [i, meeting] of meetings.entries()) {
+      const runId = randomUUID();
+      const quote = '辰光工坊已交付灯光图纸第' + (i + 1) + '版。';
+      const fact = { subject: '辰光工坊', predicate: '完成交付', object: '展厅布光图', quote,
+        anchorTurns: [1], confidence: 1 };
+      const factWork = snapshotFactWork({ workspace: w, meeting, runId }, buildStage0({ content: quote }), [{
+        ...fact, subject: { name: fact.subject, refId: null },
+        work: { role: 'provider', cue: '已交付', deliverable: '灯光图纸' },
+      }]);
+      expect(factWork.length).toBe(1);
+      await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'工作周会',$3)",
+        [meeting, w, quote]);
+      const written = await ingestFacts(db, w, [{ ...fact, id: randomUUID() }], {
+        assetId: meeting, sourceTag: 'staged', replaceSourceTags: [], baseContext: { runId, meetingId: meeting },
+      });
+      expect(written.inserted).toBe(1);
+      await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())",
+        [runId, w, meeting, JSON.stringify({ staged: { stage3: { promptVersion: 'stage3@v8', factWork } } })]);
+      await reconcileTags(db, w);
+      expect(await countRoles()).toBe(i === 0 ? 0 : 2);
+    }
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query('UPDATE content_facts SET is_current=false WHERE asset_id=$1', [meetings[0]]);
+    await reconcileTags(db, w);
+    expect(await countRoles()).toBe(0);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

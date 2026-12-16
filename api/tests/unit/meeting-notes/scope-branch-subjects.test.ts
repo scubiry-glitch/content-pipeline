@@ -73,6 +73,71 @@ it('requires an earlier independent witness for first use and can revisit the or
   });
   expect(branchSubjects({ ...input, catalog: [{ ...catalog[0], createdAt: '5' }] }).first.action).toEqual([]);
 });
+const extra = '石桥工坊正式签发施工图';
+const actorSample: SubjectInput = {
+  ...input,
+  docs: docs.slice(0, 2).map((d, i) => (i ? { ...d, text: d.text + '\n\n' + extra } : d)),
+  facts: [...facts.slice(0, 2), { ...facts[1], id: 'g', quote: extra, turns: [2] }],
+};
+it('tests two local subject statements against independent history before directory creation', () => {
+  const sample = { ...actorSample, catalog: [{ ...catalog[0], createdAt: '3' }] };
+  const r = branchSubjects(sample);
+  expect(r.first.repeatedActor).toEqual([{ meeting: '1', kind: 'client', name }]);
+  expect(r.back.repeatedActor).toEqual([{ meeting: '1', scope: 'c' }]);
+  expect(r.first.actor).toHaveLength(1);
+  expect(r.back.actor).toHaveLength(2);
+  expect(r.back.repeatedObject).toHaveLength(0);
+  expect(r.back.repeatedBoth).toHaveLength(0);
+  expect(branchSubjects({ ...sample, catalog: [] }).first.repeatedActor).toEqual(r.first.repeatedActor);
+});
+it('separates objects from subjects and requires both independent meetings and new speech', () => {
+  const objects = actorSample.facts.map((f) => ({ ...f, side: 'object' as const }));
+  const r = branchSubjects({ ...actorSample, facts: objects });
+  expect(r.first.repeatedObject).toHaveLength(1);
+  expect(r.first.repeatedActor).toHaveLength(0);
+  const d = actorSample.docs[1];
+  const sameTurn = { ...d, text: d.text.replace('\n\n', '，') };
+  expect(
+    branchSubjects({
+      ...actorSample,
+      docs: [docs[0], sameTurn],
+      facts: actorSample.facts.map((f) => ({ ...f, turns: [1] })),
+    }).first.repeatedActor,
+  ).toEqual([]);
+  for (const patch of [
+    { createdAt: '3' },
+    { createdAt: '' },
+    { id: 'f1' },
+    { side: 'object' as const },
+    { quote: docs[1].text },
+    { workspaceId: 'other' },
+  ]) {
+    const xs = actorSample.facts.map((f) => (f.id === 'g' ? { ...f, ...patch } : f));
+    expect(branchSubjects({ ...actorSample, facts: xs }).first.repeatedActor).toEqual([]);
+  }
+});
+it('never allows future directory IDs, exclusions, copies or links from another workspace to sponsor an actor', () => {
+  for (const patch of [
+    { deny: new Set(['0:c']) },
+    { deny: new Set(['1:c']) },
+    { reservations: [{ name, owner: null }] },
+    { docs: actorSample.docs.map((d) => ({ ...d, family: 'one' })) },
+    { runs: new Map() },
+    { docs: actorSample.docs.map((d) => ({ ...d, when: '2' })) },
+  ]) {
+    expect(branchSubjects({ ...actorSample, ...patch }).first.repeatedActor).toEqual([]);
+  }
+});
+it('scores later exact identities separately from actual first IDs and reports missing references', () => {
+  const sample = { ...actorSample, catalog: [{ ...catalog[0], createdAt: '3' }] };
+  const run = (refs: Parameters<typeof branchStudy>[3]) =>
+    branchStudy(sample, graph, { first: [], back: [] }, refs).first.repeatedActor;
+  const row = run([{ meetingId: '1', kind: 'client', scopeId: 'c' }]);
+  expect(row.gain.client).toMatchObject({ novel: 1, hit: 0 });
+  expect(row.later).toEqual({ hit: 1, conflict: 0, unknown: 0, unresolved: 0 });
+  expect(run([]).later.unknown).toBe(1);
+  expect(JSON.stringify(row)).not.toContain(name);
+});
 it('never promotes a late fact or a late action to first evidence', () => {
   for (const patch of [
     { facts: facts.map((f) => ({ ...f, createdAt: '4' })) },

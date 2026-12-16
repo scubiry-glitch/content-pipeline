@@ -1,0 +1,207 @@
+import { it, expect } from 'vitest';
+import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
+import { parseStage3Output } from '../../../src/modules/meeting-notes/runs/staged/stage3.js';
+import { snapshotFactWork } from '../../../src/modules/meeting-notes/runs/staged/stageFactWork.js';
+import { deliveryScopes, readDeliveries } from '../../../src/modules/meeting-notes/scope/deliveryScopes.js';
+import { planTags } from '../../../src/modules/meeting-notes/scope/autoScope.js';
+import { arrivalCatalog } from '../../../scripts/knowledge/meeting-arrival.js';
+import type { Proposal } from '../../../scripts/knowledge/meeting-stack.js';
+
+const workspace = 'w';
+const policy = {
+  workspace,
+  families: new Map<string, string>(),
+  reservations: [],
+  deny: new Set<string>(),
+  manualProjects: new Map<string, string>(),
+};
+function event(id: string, role = 'provider', subject = '辰光工坊', predicate = '交付', object = '灯光图纸') {
+  const quote = subject + predicate + object + '第' + id + '版';
+  const identity = { workspace, meeting: id, runId: 'run' + id };
+  const stage0 = buildStage0({ content: quote });
+  const { output } = parseStage3Output(
+    JSON.stringify({
+      facts: [
+        {
+          subject: { name: subject, refId: null },
+          predicate,
+          object,
+          quote,
+          anchorTurns: [1],
+          work: { role, cue: predicate, deliverable: object },
+          confidence: 1,
+        },
+      ],
+    }),
+    ['knowledge'],
+    { stage0, skeletonIds: {} },
+  );
+  expect(output.facts).toHaveLength(1);
+  const work = snapshotFactWork(identity, stage0, output.facts);
+  const run = { ...identity, work, first: true, last: true, snapshot: null, at: id + '1' };
+  const fact = {
+    workspaceId: workspace,
+    meetingId: id,
+    runId: identity.runId,
+    createdAt: id + '0',
+    id: 'fact' + id,
+    subject,
+    predicate,
+    object,
+    quote,
+    turns: [1],
+  };
+  const doc = { workspace, id, when: id, text: quote, nodes: [] };
+  const meeting = { ...doc, ingestedAt: id, date: null, title: '工作例会', names: [] };
+  return { run, fact, doc, meeting, output, identity, stage0 };
+}
+function replay(events: ReturnType<typeof event>[], first = true) {
+  return deliveryScopes(
+    workspace,
+    events.map((t) => t.doc),
+    events.map((t) => t.run),
+    [],
+    first,
+    events.map((t) => t.fact),
+  );
+}
+const tags = (rows: ReturnType<typeof event>[]) =>
+  planTags(
+    rows.map((t) => t.meeting),
+    [],
+    [],
+    [],
+    new Map(),
+    undefined,
+    replay(rows),
+    policy,
+  );
+it.each([
+  ['provider', '辰光工坊', '交付', 'client'],
+  ['recipient', '北湖展厅', '接收', 'client'],
+  ['project', '星火计划', '完成', 'project'],
+])('grounds %s in two meetings without a delivery decision', (role, name, verb, kind) => {
+  const rows = ['1', '2'].map((id) => event(id, role, name, verb));
+  expect(JSON.stringify(rows[0].run.work)).not.toContain(name);
+  expect(replay(rows).get('1')).toMatchObject({ clients: [], projects: [], proofs: [{ [role]: name }] });
+  expect(tags(rows.slice(0, 1))).toEqual([]);
+  expect(tags(rows)).toMatchObject([{ kind, name, meetings: ['1', '2'], deliveryOrigin: true }]);
+});
+it('does not assign an existing scope from one isolated fact, opposing roles or a copy', () => {
+  const a = event('1'),
+    b = event('2', 'recipient', '辰光工坊', '接收');
+  expect(
+    planTags(
+      [a.meeting, b.meeting],
+      [],
+      [{ kind: 'client', status: 'active', name: '辰光工坊', id: 's' }],
+      [],
+      new Map(),
+      undefined,
+      replay([a, b]),
+      policy,
+    ),
+  ).toEqual([]);
+  expect(tags([a, b])).toEqual([]);
+  expect(tags([a, event('1')])).toEqual([]);
+});
+it.each(['workspace', 'run', 'updated', 'source', 'missing', 'late', 'predicate', 'object', 'changedRole'])(
+  'drops %s evidence without reviving the other run',
+  (issue) => {
+    const e = event('1');
+    if (issue === 'workspace') e.fact.workspaceId = 'other';
+    if (issue === 'run') e.fact.runId = 'other';
+    if (issue === 'updated') e.fact.createdAt = '12';
+    if (issue === 'source') e.doc.text += '，前面的安排取消。';
+    if (issue === 'missing') e.run.work = [];
+    if (issue === 'late') e.run.first = false;
+    if (issue === 'predicate') e.fact.predicate = '收到';
+    if (issue === 'object') e.fact.object = '另一批';
+    if (issue === 'changedRole') e.run.work[0].role = 'recipient';
+    expect(replay([e]).size).toBe(0);
+    if (issue === 'late') expect(replay([e], false).size).toBe(1);
+  },
+);
+it('keeps an ordinary fact but rejects invented role or nonverbatim, overlapping, negative evidence', () => {
+  for (const e of [
+    event('1', 'person'),
+    event('1', 'provider', '例如辰光工坊'),
+    event('1', 'provider', '辰光工坊', '交付', '辰光工坊'),
+  ])
+    expect(replay([e]).size).toBe(0);
+  const e = event('1');
+  e.output.facts[0].work!.cue = '承办';
+  expect(snapshotFactWork(e.identity, e.stage0, e.output.facts)).toEqual([]);
+});
+it('preserves the meaning of a summarized triple while grounding the work in its own spans', () => {
+  const e = event('1');
+  const f = e.output.facts[0];
+  f.predicate = e.fact.predicate = '已完成交付';
+  f.object = e.fact.object = '展台照明设计图';
+  e.run.work = snapshotFactWork(e.identity, e.stage0, [f]);
+  expect(replay([e]).get('1')?.proofs?.[0].deliverable).toBe('灯光图纸');
+  expect(JSON.stringify(e.run.work)).not.toMatch(/图纸|设计图|交付/);
+  e.run.work[0].item[0]++;
+  expect(replay([e]).size).toBe(0);
+});
+it('rejects clipped affirmative fragments in a conditional or cancelled sentence', () => {
+  const e = event('1');
+  const stage = buildStage0({ content: '如果' + e.fact.quote + '，我们才会验收。' });
+  expect(snapshotFactWork(e.identity, stage, e.output.facts)).toEqual([]);
+});
+it('reads active Stage facts via the public contract only for the selected successful run', async () => {
+  const e = event('1');
+  const queries: string[] = [];
+  const db = {
+    query: async (sql: string, params?: unknown[]) => {
+      queries.push(sql);
+      expect(params).toEqual(['w', ['1']]);
+      expect(sql).toContain('a.workspace_id=$1');
+      expect(sql).toContain('a.is_deleted IS NOT TRUE');
+      if (sql.includes('FROM mn_runs'))
+        return {
+          rows: [
+            { ...e.run, first: false },
+            { ...e.run, runId: 'early', last: false, work: null },
+          ],
+        };
+      if (sql.includes('FROM content_facts')) {
+        expect(sql).toContain('f.is_current IS TRUE');
+        expect(sql).toContain("f.context->>'runId'");
+        return { rows: [e.fact] };
+      }
+      if (sql.includes('SELECT a.id,a.content')) return { rows: [{ id: '1', content: e.doc.text }] };
+      throw Error('unexpected query');
+    },
+  };
+  expect((await readDeliveries(db, 'w', [e.meeting], true)).size).toBe(0);
+  expect(queries).toHaveLength(1);
+  expect((await readDeliveries(db, 'w', [e.meeting])).get('1')?.proofs).toHaveLength(1);
+});
+it('replays the first chronologically eligible discovery and backfills the earlier meeting without labels', () => {
+  const events = [event('1'), event('2')];
+  const rows = { first: [] as Proposal[], back: [] as Proposal[] };
+  const clock = {
+    finished: new Map(events.map((e) => [e.doc.id, e.run.at])),
+    namesAt: new Map(),
+    agendas: [],
+    firstDelivery: replay(events),
+    backDelivery: replay(events, false),
+    deliveryPolicy: policy,
+  };
+  arrivalCatalog(
+    workspace,
+    events.map((e) => e.meeting),
+    [],
+    [],
+    new Map(),
+    new Set(),
+    [],
+    () => false,
+    { first: new Set(), back: new Set() },
+    rows,
+    clock,
+  );
+  expect(rows.first).toEqual([{ meeting: '2', kind: 'client', name: '辰光工坊' }]);
+  expect(rows.back.map((r) => r.meeting)).toEqual(['1', '2']);
+});

@@ -29,6 +29,7 @@ import { applySummaryReconcile, findSummarySibling, reconcileSummary } from './s
 import { summaryReconcileEnabled } from '../../../../config/stagedFlags.js';
 import { recallCandidates } from './stage2Recall.js';
 import { runStage2, type Stage2Result } from './stage2.js';
+import { snapshotFactWork } from './stageFactWork.js';
 import { runStage3, type Stage3Result } from './stage3.js';
 import { stage3BranchesFromEnv, stage3WarmupFromEnv, stage3WarmupDelayFromEnv } from './prompts/interpret.js';
 import { stagedLlmProviderFromEnv, withProviderOverride } from './stagedLlm.js';
@@ -354,6 +355,9 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
       await mergeStagedMetadata(deps, ctx.runId, {
         stage3: {
           promptVersion: s3.promptVersion,
+          factWork: s3.persisted && s3.stats.okBranches.includes('knowledge') && !s3.errors.length
+            ? snapshotFactWork({ workspace: String(asset.workspace_id ?? ''), meeting: ctx.meetingId, runId: ctx.runId }, stage0, s3.output.facts)
+            : undefined,
           ...s3.stats,
           persisted: s3.persisted ? { items: s3.persisted.items, retracted: s3.persisted.retracted, relations: s3.persisted.relations } : null,
           issues: s3.issues.slice(0, 20),

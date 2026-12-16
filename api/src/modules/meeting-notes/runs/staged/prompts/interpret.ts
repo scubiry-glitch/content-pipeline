@@ -11,7 +11,7 @@ import { DECORATOR_FRAGMENTS } from '../../promptTemplates/claudeCliFullPipeline
 import { renderTurn, type Stage0Result } from '../stage0.js';
 import type { ResolvedSkeleton } from '../stage15.js';
 
-export const STAGE3_PROMPT_VERSION = 'stage3@v7';
+export const STAGE3_PROMPT_VERSION = 'stage3@v8';
 
 export type Stage3Branch = 'people' | 'knowledge' | 'tension' | 'meta';
 export const STAGE3_BRANCHES: Stage3Branch[] = ['people', 'knowledge', 'tension', 'meta'];
@@ -71,9 +71,11 @@ const BRANCH_TASK: Record<Stage3Branch, { schema: string; rules: string }> = {
   "mentalModels": [{"localId":"M1","name":"心智模型名","invokedBy":${REF},"correctly":true|false|null,"outcome":"用它得出了什么","anchorTurns":[9],"quote":"逐字引文","supports":["D01","J1"]}],
   "biases": [{"localId":"B1","type":"偏误类型（如 确认偏误/锚定效应）","by":${REF},"severity":"low|med|high","mitigated":true|false,"mitigation":"如何缓解，可空","anchorTurns":[15],"quote":"逐字引文","affects":["D01","A01"]}],
   "counterfactuals": [{"localId":"F1","path":"被否掉的方案","rejectedBy":${REF},"trackingNote":"日后如何检验","validityCheckAt":"YYYY-MM-DD 或 null","anchorTurns":[22],"quote":"逐字引文","rejectedAt":["D01"]}],
-  "facts": [{"subject":{"name":"主体","refId":"E:01 或 null"},"predicate":"谓词","object":"宾语（主体时用 {name, refId}）","anchorTurns":[5],"quote":"逐字引文","confidence":0.0-1.0}]`,
+  "facts": [{"subject":{"name":"主体","refId":"E:01 或 null"},"predicate":"谓词","object":"宾语（主体时用 {name, refId}）","work":{"role":"project|provider|recipient","cue":"原话中的职责动词","deliverable":"原话中的交付物"},"anchorTurns":[5],"quote":"逐字引文","confidence":0.0-1.0}]`,
     rules: `- abstractedFrom 填骨架里的决策 D编号；supports 填骨架的 D编号或本次输出的 J编号；affects 填骨架的 D / A 编号；rejectedAt 填骨架的 D编号。没有对应就给空数组，不要编号。
-- facts 是 主体-谓词-宾语 三元组，只收有信息量的事实（数字、关系、状态），主体尽量用主体注册表的 E:xx。`,
+- facts 是 主体-谓词-宾语 三元组，只收有信息量的事实（数字、关系、状态），主体尽量用主体注册表的 E:xx。
+- work 仅在本场明确说明本项工作归属或交付责任时填写。project 表示主语是负责该项工作的具名项目，provider 是承担交付的具名机构，recipient 是委托接收成果的具名机构。宾语须是具体交付物。只标主语在本条事实中的角色。
+- 填写角色时用一个发言轮次内的完整原句作 quote，主语名称、cue 和 deliverable 须分别逐字摘自该句。谓词和宾语仍按事实含义概括。例如“晨光社已交付展厅图纸”可取主语“晨光社”、cue“已交付”、deliverable“展厅图纸”和 role “provider”。普通事实仍应保留。人物、背景介绍、借鉴他方经验、转述、计划未定、否认、取消、条件未满足及角色不清时 work 为 null。`,
   },
   tension: {
     schema: `  "tensions": [{"localId":"T1","topic":"分歧议题","between":[${REF}],"intensity":0.0-1.0,"positionRelation":"opposed|compatible|uncertain","conflict":"若双方主张冲突，具体哪两种选择不能同时满足；否则留空","summary":"一句话说明分歧","evidence":"stated|inferred","inferredFrom":"evidence=inferred 时必填：推断依据（谁在该议题沉默/附条件同意/代价落在谁身上等），evidence=stated 时留空","anchorTurns":[40,41],"quote":"逐字引文","quotes":[{"side":${REF},"turn":40,"reported":false,"quote":"该方原话或明确归属该方的转述原文","stance":"从这条引文逐字摘出能区分立场的主张"}],"contests":["D01"]}],

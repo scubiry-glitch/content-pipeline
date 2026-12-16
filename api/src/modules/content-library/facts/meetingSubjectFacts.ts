@@ -72,6 +72,7 @@ export type StageRelation = Pick<
   workspaceId: string;
   createdAt: string;
   turns: number[];
+  runId?: string;
 };
 
 // Preserve the local assertion, including a subject resolved from earlier turns.
@@ -84,7 +85,7 @@ export async function readStageRelations(
   if (!workspaceId || !ids.length) return [];
   const { rows } = await db.query(
     `SELECT a.workspace_id::text AS "workspaceId",a.id AS "meetingId",f.id::text AS id,
-      f.subject,f.predicate,f.object,f.context->>'quote' AS quote,f.context->'anchorTurns' AS turns,
+      f.subject,f.predicate,f.object,f.context->>'runId' AS "runId",f.context->>'quote' AS quote,f.context->'anchorTurns' AS turns,
       to_char(f.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
      FROM content_facts f JOIN assets a ON a.id=f.asset_id AND a.workspace_id=$1
      WHERE a.id=ANY($2::text[]) AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE

@@ -1,3 +1,5 @@
+import type { StageRelation } from '../../content-library/index.js';
+import { restoreFactWork } from '../runs/staged/stageFactWork.js';
 import { buildStage0 } from '../runs/staged/stage0.js';
 import { eligibleSubject } from './scopeDiscovery.js';
 import { restoreMandates, type WorkContext } from '../runs/staged/stageMandates.js';
@@ -14,6 +16,8 @@ type Run = {
   first: boolean;
   last: boolean;
   snapshot: unknown;
+  runId?: string;
+  work?: unknown;
 };
 
 // Never skip a run with no snapshot: a later success must not become first by accident.
@@ -26,7 +30,9 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  to_char(r.finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at,r.id)=1 AS first,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at DESC,r.id DESC)=1 AS last,
- r.metadata->'stageMandates' AS snapshot
+ r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
+ CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}'='stage3@v8'
+ THEN r.metadata#>'{staged,stage3,factWork}' END AS work
  FROM mn_runs r JOIN assets a ON r.scope_id::text=a.id AND a.workspace_id=$1
  WHERE r.workspace_id=$1 AND r.module='mn' AND r.state='succeeded' AND r.scope_kind='meeting'
  AND a.id=ANY($2::text[]) AND a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE
@@ -79,6 +85,7 @@ export function deliveryScopes(
   runs: Run[],
   anchors: Awaited<ReturnType<typeof readActionAnchors>>,
   first: boolean,
+  relations: StageRelation[] = [],
 ) {
   const result: DeliveryIndex = new Map();
   for (const d of docs) {
@@ -88,14 +95,25 @@ export function deliveryScopes(
     );
     if (matches.length !== 1) continue;
     const [run] = matches;
-    if (!run.snapshot || !run.at || run.at < d.when) continue;
+    if ((!run.snapshot && !run.work) || !run.at || run.at < d.when) continue;
     const stage = buildStage0({ content: d.text });
     const locate = sourceLocator(d.text);
     const nodes = d.nodes.filter((n) => n.originalAction && n.quote && n.sourceText?.trim());
     const marks = anchors.filter((a) => a.workspace === ws && a.meeting === d.id);
     const projects = new Set<string>(),
       clients = new Set<string>();
-    const proofs: DeliveryProof[] = [];
+    // Unlike a directly anchored mandate, a Stage 3 claim needs an independent meeting
+    // with the same role. Keep it out of the single-meeting projects and clients.
+    const proofs: DeliveryProof[] = run.runId
+      ? restoreFactWork(
+          { workspace: ws, meeting: d.id, runId: run.runId },
+          stage,
+          run.work,
+          relations,
+          d.when,
+          run.at,
+        )
+      : [];
     for (const m of restoreMandates({ workspace: ws, meeting: d.id }, stage, run.snapshot, nodes)) {
       const action = nodes.find((n) => n.key === m.key)?.quote;
       const evidence = marks.filter((a) => a.key === m.key);
@@ -157,7 +175,7 @@ export function deliveryScopes(
         });
       }
     }
-    if (projects.size || clients.size)
+    if (projects.size || clients.size || proofs.length)
       result.set(d.id, { projects: [...projects], clients: [...clients], proofs });
   }
   return result;
@@ -169,15 +187,20 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
     ws,
     meetings.map((m) => m.id),
   );
-  const ids = runs
-    .filter((r) => {
-      if (r.workspace !== ws || !(first ? r.first : r.last)) return false;
-      const s = r.snapshot;
-      return s && typeof s === 'object' && 'items' in s && Array.isArray(s.items) && s.items.length > 0;
-    })
+  const selected = runs.filter((r) => r.workspace === ws && (first ? r.first : r.last));
+  const roleIds = selected.filter((r) => Array.isArray(r.work) && r.work.length).map((r) => r.meeting);
+  const mandateIds = selected
+    .filter(
+      ({ snapshot: s }) =>
+        s && typeof s === 'object' && 'items' in s && Array.isArray(s.items) && s.items.length,
+    )
     .map((r) => r.meeting);
+  const ids = [...new Set([...roleIds, ...mandateIds])];
   if (!ids.length) return new Map() as DeliveryIndex;
-  const facts = await readProjectFacts(db, ws, ids);
+  const relations = roleIds.length
+    ? await (await import('../../content-library/index.js')).readStageRelations(db, ws, roleIds)
+    : [];
+  const facts = mandateIds.length ? await readProjectFacts(db, ws, mandateIds) : new Map();
   const bodies = await db.query(
     `SELECT a.id,a.content FROM assets a WHERE a.workspace_id=$1 AND a.id=ANY($2::text[])
  AND a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE AND a.confidentiality IN ('public','internal')
@@ -191,5 +214,5 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
     when: meetings.find((m) => m.id === a.id)?.ingestedAt ?? '',
     nodes: facts.get(a.id)?.nodes ?? [],
   }));
-  return deliveryScopes(ws, docs, runs, await readActionAnchors(db, ws, ids), first);
+  return deliveryScopes(ws, docs, runs, await readActionAnchors(db, ws, mandateIds), first, relations);
 }
