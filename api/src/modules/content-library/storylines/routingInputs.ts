@@ -118,7 +118,8 @@ export async function loadRoutingInputs(
     // 会议问题只带问题文本与会议名，主体靠文本子串命中已确认名称/别名；把所属分组（项目 / 相关方）的名称一并纳入扫描，
     // 让「问题没提主体、但整场会挂在某个项目/客户 scope 下」的情况也能落到主体上。
     // 只认 kind 为 project / client 的分组：旧主题容器（kind='topic'）不是日常归属，不参与主体补全。表未就绪时退化为空数组。
-    const questions = await db.query(`SELECT q.id, q.text AS title, m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
+    const questions = await db.query(`SELECT q.id, q.text AS title, q.first_meeting::text AS meeting_id,
+        (SELECT min(s.id::text) FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind='project' HAVING count(*)=1) AS project, m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
         CASE WHEN to_regclass('mn_scopes') IS NOT NULL THEN
           ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind IN ('project','client') ORDER BY s.name)
         ELSE ARRAY[]::text[] END AS scopes
@@ -127,6 +128,7 @@ export async function loadRoutingInputs(
     for (const row of questions.rows) {
       const scopes = Array.isArray(row.scopes) ? row.scopes.filter((s: unknown) => typeof s === 'string') : [];
       candidates.push({ kind: 'meeting_question', id: row.id, title: row.title, at: row.at,
+        ...(automation?.growth === true ? {meetingId:row.meeting_id, project:row.project ?? undefined} : {}),
         subjects: resolve([], [row.title, row.meeting, ...scopes].join('\n')) });
     }
   }
@@ -163,7 +165,7 @@ export async function loadRoutingInputs(
   }
   for (const signalType of signalTypes) candidates.push(...await loadSignalCandidates(db, workspaceId, scopeId, signalType, resolve));
   const { kept, excluded } = gateSignals(candidates, enabled);
-  return { rules, profiles, candidates: kept, gate: { enabled, kept: kept.length, excluded, signalTypes } };
+  return { rules, profiles, growth: automation?.growth === true, candidates: kept, gate: { enabled, kept: kept.length, excluded, signalTypes } };
 }
 
 export function previewRouting(rules: ConfirmedRoute[], candidates: RoutingCandidate[], changed = planSubjectRoutes(rules, candidates).changed) {

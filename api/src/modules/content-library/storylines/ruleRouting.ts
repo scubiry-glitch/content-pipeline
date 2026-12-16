@@ -4,6 +4,8 @@ import type { MemberSourceKind, TopicLineageInput } from './engine.js';
 import type { SignalType } from './signals.js';
 
 interface CandidateBase {
+  meetingId?: string;
+  project?: string;
   id: string;
   subjects: string[];
   title: string;

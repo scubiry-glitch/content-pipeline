@@ -1,3 +1,4 @@
+import { discoverLines } from './discovery.js';
 import {
   deriveIssueLines,
   projectAggregation,
@@ -70,6 +71,7 @@ async function readStored(db: StorylineQueryClient, ws: string, scope: string | 
 }
 
 type Inputs = Pick<Awaited<ReturnType<typeof loadRoutingInputs>>, 'rules' | 'candidates'> & {
+  growth?: boolean;
   profiles?: { id: string; name: string }[];
 };
 function routeAnchor(line: RoutedLine): AggregateLine {
@@ -193,10 +195,17 @@ export async function prepareAggregation(
       l.members.map(({ node }) => ({ kind: node.kind, id: node.id, origins: [], reason: 'topic' as const })),
     );
   const existingMembers = new Set(base.flatMap((line) => line.members.map((m) => sourceKey(m.node))));
+  const unassigned = derived.review.filter(ref => !existingMembers.has(sourceKey(ref)));
+  const rejected = new Set(edits.filter(e => !e.included).map(sourceKey));
+  const auto = inputs.growth ? discoverLines(unassigned.flatMap(ref => {
+    const node = visible.get(sourceKey(ref));
+    return node && ref.reason !== 'protected' && !rejected.has(sourceKey(ref)) ? [node] : [];
+  }), currentSubjects) : [];
+  const joined = new Set(auto.flatMap(l => l.members.map(m => sourceKey(m.node))));
   const result = projectAggregation(
-    [...base, ...derived.lines.filter((l) => !stored.get(l.key)?.merged_into)],
+    [...base, ...auto, ...derived.lines.filter((l) => !stored.get(l.key)?.merged_into)],
     catalog,
-    [...derived.review.filter((ref) => !existingMembers.has(sourceKey(ref))), ...held],
+    [...unassigned.filter(ref => !joined.has(sourceKey(ref))), ...held],
   );
   const rawKeys = new Set([
     ...result.lines.flatMap((l) => l.members.flatMap((m) => m.origins)),

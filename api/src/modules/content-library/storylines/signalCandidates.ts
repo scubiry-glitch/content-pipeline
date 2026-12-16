@@ -29,7 +29,8 @@ export async function loadSignalCandidates(
   const ownScope = source.scope ? `s.id::text=x.${source.scope}::text OR ${viaMeeting}` : viaMeeting;
   const inScope = source.scope ? `x.${source.scope}=$2::uuid OR EXISTS (SELECT 1 FROM mn_scope_members sm WHERE sm.meeting_id::text=m.id::text AND sm.scope_id=$2::uuid)`
     : 'EXISTS (SELECT 1 FROM mn_scope_members sm WHERE sm.meeting_id::text=m.id::text AND sm.scope_id=$2::uuid)';
-  const sql = `SELECT x.id::text AS id, ${textSelect}, m.title AS meeting,
+  const sql = `SELECT x.id::text AS id, ${textSelect}, m.title AS meeting,m.id::text AS meeting_id,
+      (SELECT min(s.id::text) FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind='project' AND (${ownScope}) HAVING count(*)=1) AS project,
       to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
       EXISTS (SELECT 1 FROM content_storyline_members pm JOIN content_storylines ps
         ON ps.workspace_id=pm.workspace_id AND ps.id=pm.storyline_id
@@ -56,7 +57,8 @@ export async function loadSignalCandidates(
     const summary = texts.filter((_, i) => i !== first && texts[i]).join('\n').slice(0, SUMMARY_MAX);
     const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
     out.push({
-      kind: 'meeting_signal', signalType, id: row.id, title, summary, at: row.at, pinned: row.pinned === true,
+      kind: 'meeting_signal', signalType, id: row.id,
+      ...(row.meeting_id ? {meetingId:row.meeting_id, project:row.project ?? undefined} : {}), title, summary, at: row.at, pinned: row.pinned === true,
       scopeIds: strings(row.scope_ids),
       subjects: resolve([], [title, summary, typeof row.meeting === 'string' ? row.meeting : '', ...strings(row.scopes)].join('\n')),
     });
