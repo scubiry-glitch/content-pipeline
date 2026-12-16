@@ -1,4 +1,8 @@
-import type { BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
+import {
+  projectContinuation,
+  type ProjectEdge,
+} from '../../src/modules/meeting-notes/scope/projectContinuation.js';
+import type { BusinessMeeting, BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
 import { planWork, type workEvidence } from '../../src/modules/meeting-notes/scope/workProfiles.js';
 import type { businessReport } from './meeting-report.js';
 import type { replayTasks } from './meeting-continuity.js';
@@ -35,6 +39,93 @@ export function workSample(ids: string[], rows: ReturnType<typeof workEvidence>,
   return { all: measure(ids), gap: measure(gapIds), gapIds };
 }
 
+type Reference = { meetingId: string; scopeId: string; kind: string };
+export function relationAudit(
+  docs: BusinessMeeting[],
+  edges: ProjectEdge[],
+  refs: Reference[],
+  deny: ReadonlySet<string>,
+  workspaceId: string,
+) {
+  const visible = new Map(docs.map((m) => [m.id, m.family || m.id]));
+  const seen = new Set<string>(),
+    meetings = new Set<string>();
+  const stats = { edges: 0, meetings: 0, agree: 0, different: 0, noReference: 0 };
+  const projects = (id: string) =>
+    refs
+      .filter((t) => t.meetingId === id && t.kind === 'project' && !deny.has(id + ':' + t.scopeId))
+      .map((t) => t.scopeId);
+  for (const e of edges) {
+    if (
+      !workspaceId ||
+      e.workspaceId !== workspaceId ||
+      !e.id ||
+      seen.has(e.id) ||
+      !visible.has(e.meeting) ||
+      !visible.has(e.prior) ||
+      visible.get(e.meeting) === visible.get(e.prior)
+    )
+      continue;
+    seen.add(e.id);
+    meetings.add(e.meeting);
+    stats.edges++;
+    const a = projects(e.meeting),
+      b = projects(e.prior);
+    if (a.length !== 1 || b.length !== 1) stats.noReference++;
+    else if (a[0] === b[0]) stats.agree++;
+    else stats.different++;
+  }
+  stats.meetings = meetings.size;
+  return stats;
+}
+// After prediction only. The reference is needed to ask whether that specific
+// project's name was present, never to nominate or rank a candidate.
+export function relationReach(
+  ws: string,
+  docs: BusinessMeeting[],
+  catalog: BusinessScope[],
+  edges: ProjectEdge[],
+  refs: Reference[],
+  deny: ReadonlySet<string>,
+) {
+  const visible = new Map(docs.map((m) => [m.id, m]));
+  const usable = refs.filter((r) => r.kind === 'project' && !deny.has(r.meetingId + ':' + r.scopeId));
+  const project = (id: string) => {
+    const rows = usable.filter((r) => r.meetingId === id);
+    return rows.length === 1
+      ? catalog.find((s) => s.kind === 'project' && s.id === rows[0].scopeId)
+      : undefined;
+  };
+  const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
+  const mentions = (m: BusinessMeeting, s: BusinessScope) =>
+    [s.name, ...(s.aliases ?? [])].map(norm).some((n) => n.length >= 2 && norm(m.text).includes(n));
+  const missing = docs.flatMap((m) => {
+    const s = project(m.id);
+    return s && !mentions(m, s) ? [{ m, s }] : [];
+  });
+  function measure(first: boolean) {
+    const stats = { linked: 0, same: 0, named: 0, both: 0 };
+    for (const { m, s } of missing) {
+      const sources = edges.flatMap((e) => {
+        if (!ws || e.workspaceId !== ws || !e.id || e.meeting !== m.id) return [];
+        const p = visible.get(e.prior);
+        if (
+          !p ||
+          (p.family ?? p.id) === (m.family ?? m.id) ||
+          (first && (!p.when || !m.when || p.when >= m.when))
+        )
+          return [];
+        return [{ same: project(p.id) === s, named: mentions(p, s) }];
+      });
+      if (sources.length) stats.linked++;
+      if (sources.some((x) => x.same)) stats.same++;
+      if (sources.some((x) => x.named)) stats.named++;
+      if (sources.some((x) => x.same && x.named)) stats.both++;
+    }
+    return stats;
+  }
+  return { unnamed: missing.length, first: measure(true), back: measure(false) };
+}
 export function evaluateWork(
   ws: string,
   ids: string[],
@@ -43,8 +134,10 @@ export function evaluateWork(
   deny: ReadonlySet<string>,
   tasks: Awaited<ReturnType<typeof replayTasks>>,
   report: ReturnType<typeof businessReport>,
-  refs: { meetingId: string; scopeId: string; kind: string }[],
+  refs: Reference[],
   growth: { arrival: Growth; backfill: Growth },
+  docs: BusinessMeeting[],
+  edges: ProjectEdge[],
 ) {
   const { rows, reserved, protectedNames } = input;
   const known = new Set(refs.filter((t) => !deny.has(t.meetingId + ':' + t.scopeId)).map((t) => t.meetingId));
@@ -53,14 +146,20 @@ export function evaluateWork(
     const { links, groups } = planWork(ws, rows, catalog, deny, reserved, protectedNames, pass.ranks, first);
     const merged = mergeWork(pass.choices, links, catalog);
     const fresh = merged.slice(pass.choices.length);
+    const continuations = projectContinuation(ws, docs, edges, catalog, deny, pass.ranks, first);
+    const extended = mergeWork(merged, continuations, catalog);
+    const additions = extended.slice(merged.length);
+    const added = continuations.filter((t) =>
+      additions.some((a) => a.meeting === t.meeting && a.scope === t.scope),
+    );
     const prev = first ? growth.arrival : growth.backfill;
     const extra = [
       ...prev,
       ...groups.filter((g) => !prev.some((t) => t.meeting === g.meeting && t.id === g.id)),
     ];
-    const compare = (kind: string) => {
+    const compare = (kind: string, rows: Choice[] = fresh) => {
       const stats = { matched: 0, different: 0, unverified: 0 };
-      for (const t of fresh) {
+      for (const t of rows) {
         if (!catalog.some((s) => s.kind === kind && s.id === t.scope)) continue;
         const actual = refs.filter((r) => r.meetingId === t.meeting && r.kind === kind);
         if (!actual.length) stats.unverified++;
@@ -71,12 +170,20 @@ export function evaluateWork(
     };
     return {
       stats: {
+        continuation: {
+          eligible: continuations.length,
+          added: added.length,
+          unnamed: added.filter((t) => t.unnamed).length,
+          byRelation: added.filter((t) => t.reason === 'relation').length,
+          ...compare('project', added),
+        },
         links: links.length,
         typed: links.filter((l) => l.facts.length).length,
         groups: groups.length,
         project: compare('project'),
         client: compare('client'),
       },
+      continued: (ids: string[]) => report(ids, first, extended, pass.ranks, extra),
       score: (ids: string[], withDiscovery = false) =>
         report(ids, first, merged, pass.ranks, withDiscovery ? extra : groups),
     };
@@ -87,15 +194,21 @@ export function evaluateWork(
   return {
     stats: {
       ...all,
+      relations: relationAudit(docs, edges, refs, deny, ws),
+      reach: relationReach(ws, docs, catalog, edges, refs, deny),
       first: arrival.stats,
       back: back.stats,
       unreferenced: {
         ...gap,
         first: arrival.score(gapIds).covered,
+        continuedFirst: arrival.continued(gapIds).covered,
+        continuedBack: back.continued(gapIds).covered,
         back: back.score(gapIds).covered,
       },
     },
     reports: (ids: string[]) => ({
+      continuedFirst: arrival.continued(ids),
+      continuedBack: back.continued(ids),
       workFirst: arrival.score(ids),
       workBack: back.score(ids),
       combinedFirst: arrival.score(ids, true),

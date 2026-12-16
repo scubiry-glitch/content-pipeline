@@ -297,7 +297,21 @@ export async function auditBusiness(
       ? await replayDiscovery(db, ws, evaluation.rosterDocs, scopes, roleRoot, deliveryRoot, deny)
       : undefined;
     const work =
-      tasks && growth ? evaluateWork(ws, ids, growth.work, scopes, deny, tasks, report, refs, growth) : undefined;
+      tasks && growth
+        ? evaluateWork(
+            ws,
+            ids,
+            growth.work,
+            scopes,
+            deny,
+            tasks,
+            report,
+            refs,
+            growth,
+            evaluation.rosterDocs,
+            [...facts.values()].flatMap((f) => f.edges),
+          )
+        : undefined;
     const deliveries = (group: string[]) => {
       if (!tasks || !growth?.delivery || !growth.screened) return {};
       const test = (first: boolean, providerOnly: boolean) => {

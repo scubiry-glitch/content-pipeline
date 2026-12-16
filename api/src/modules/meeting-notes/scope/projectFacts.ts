@@ -1,3 +1,4 @@
+import type { ProjectEdge } from './projectContinuation.js';
 import type { SuggestDb } from './suggestRepository.js';
 import type { semanticProject } from './projectSemantics.js';
 
@@ -15,6 +16,7 @@ type Facts = {
   texts: string[];
   links: Set<string>;
   staged: boolean;
+  edges: ProjectEdge[];
 };
 type Choice = NonNullable<ReturnType<typeof semanticProject>>;
 
@@ -49,7 +51,14 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
     if (!text) continue;
     owners.set(row.kind + ':' + row.node, row.id);
     if (!result.has(row.id))
-      result.set(row.id, { targets: new Set(), nodes: [], texts: [], links: new Set(), staged: false });
+      result.set(row.id, {
+        targets: new Set(),
+        nodes: [],
+        texts: [],
+        links: new Set(),
+        staged: false,
+        edges: [],
+      });
     result
       .get(row.id)!
       .nodes.push({ key: row.kind + ':' + row.node, kind: row.kind, text, actor: row.actor ?? undefined });
@@ -72,9 +81,9 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
       }
   }
   const edges = await db.query(
-    `SELECT meeting_id::text AS id,layer,rel,src_type,src_id::text,dst_type,dst_id::text FROM mn_relations
+    `SELECT meeting_id::text AS id,id::text AS edge_id,evidence->0->>'quote' AS quote,layer,rel,src_type,src_id::text,dst_type,dst_id::text FROM mn_relations
  WHERE workspace_id=$1 AND meeting_id::text=ANY($2::text[]) AND status='active'
- AND ((layer='L2' AND rel IN ('progresses','based_on','reaffirms','resolves'))
+ AND ((layer='L2' AND rel IN ('progresses','based_on','reaffirms','resolves','same_as','completes'))
  OR (layer='L1' AND rel='implements' AND src_type='mn.commitment' AND dst_type='mn.decision'))`,
     [workspaceId, ids],
   );
@@ -91,6 +100,22 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
       continue;
     }
     if (from && from === edge.id && to && to !== from) {
+      if (edge.layer === 'L2' && edge.edge_id && typeof edge.quote === 'string' && edge.quote.trim()) {
+        result
+          .get(from)
+          ?.edges.push({
+            workspaceId,
+            id: edge.edge_id,
+            meeting: from,
+            prior: to,
+            rel: edge.rel,
+            source: edge.src_type + ':' + edge.src_id,
+            target: edge.dst_type + ':' + edge.dst_id,
+            quote: edge.quote,
+          });
+      }
+      // These relations need endpoint checks. Never promote them into general meeting links.
+      if (edge.rel === 'same_as' || edge.rel === 'completes') continue;
       result.get(from)?.links.add(to);
       result.get(from)?.targets.add(edge.dst_type + ':' + edge.dst_id);
     }

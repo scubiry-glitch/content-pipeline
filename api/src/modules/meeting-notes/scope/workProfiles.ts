@@ -20,7 +20,7 @@ const contains = (s: string, n: string) =>
 
 // An object must connect the typed fact, its verbatim source and an independent
 // execution node. A transcript or an embedding by itself proves no work.
-function workTerms(object: string, name: string, quote: string) {
+export function workTerms(object: string, name: string, quote: string) {
   const text = norm(object).replaceAll(name, ' ');
   const words = [...segmenter.segment(text)].filter((s) => s.isWordLike).map((s) => s.segment);
   if (
