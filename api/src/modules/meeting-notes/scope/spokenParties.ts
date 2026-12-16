@@ -24,7 +24,11 @@ const withdrawn = /不参与|不涉及|不属于|排除在外|不再合作|不�
 const context = /引用|仅供|参考|参照|类比|备选|例如|比如|举例|未入选|仅提及|模仿|取经|借鉴/;
 const generic =
   /^(公司|企业|集团|客户|部门|项目|工作|平台|银行|组织|机构|对方|我方|总部|团队|个人|政府|我们|业务|产品|行业|合作方|相关方|负责人|其他)$/;
-function directory(scopes: BusinessScope[], protectedNames: string[]) {
+export function spokenDirectory(
+  scopes: BusinessScope[],
+  protectedNames: string[],
+  kind: BusinessScope['kind'] = 'client',
+) {
   const blocked = new Set(protectedNames.map(norm));
   const labels = scopes
     .flatMap((s) =>
@@ -34,7 +38,7 @@ function directory(scopes: BusinessScope[], protectedNames: string[]) {
     )
     .sort((a, b) => b.n.length - a.n.length);
   const parties = scopes
-    .filter((s) => s.kind === 'client')
+    .filter((s) => s.kind === kind)
     .flatMap((s) => {
       const names = labels
         .filter(
@@ -68,7 +72,7 @@ function directory(scopes: BusinessScope[], protectedNames: string[]) {
   return { parties, labels };
 }
 
-function select(m: Entry, index: ReturnType<typeof directory>, deny: ReadonlySet<string>) {
+function select(m: Entry, index: ReturnType<typeof spokenDirectory>, deny: ReadonlySet<string>) {
   const { parties, labels } = index;
   const title = norm(m.title);
   const turns = buildStage0({ content: m.text.replace(/<!--[\s\S]*?-->/g, '') }).turns;
@@ -178,7 +182,7 @@ export async function spokenParties(
   protectedNames: string[],
   judge: Judge,
 ) {
-  const index = directory(scopes, protectedNames);
+  const index = spokenDirectory(scopes, protectedNames);
   const trials = docs
     .filter((m) => ws && m.workspace === ws && m.when && m.text.trim())
     .sort((a, b) => a.id.localeCompare(b.id))

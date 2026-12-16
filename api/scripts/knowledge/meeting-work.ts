@@ -1,3 +1,7 @@
+import type { businessBriefs } from '../../src/modules/meeting-notes/scope/businessBriefs.js';
+import { briefReport } from './meeting-briefs.js';
+import { goalContinuity } from '../../src/modules/meeting-notes/scope/goalContinuity.js';
+import { goalReport } from './meeting-goals.js';
 import type { spokenParties } from '../../src/modules/meeting-notes/scope/spokenParties.js';
 import { speechReport } from './meeting-speech.js';
 import { sourceMandates } from '../../src/modules/meeting-notes/scope/sourceMandates.js';
@@ -203,6 +207,7 @@ export function evaluateWork(
   edges: ProjectEdge[],
   index: Awaited<ReturnType<typeof indexExecution>>,
   speech?: Awaited<ReturnType<typeof spokenParties>>,
+  briefs?: Awaited<ReturnType<typeof businessBriefs>>,
 ) {
   const { rows, reserved, protectedNames } = input;
   const known = new Set(refs.filter((t) => !deny.has(t.meetingId + ':' + t.scopeId)).map((t) => t.meetingId));
@@ -242,6 +247,39 @@ export function evaluateWork(
     );
     const withMandates = (sample: string[]) =>
       report(sample, first, mandates, pass.ranks, [...extra, ...newGroups]);
+    const chains = goalContinuity(ws, index.docs, catalog, deny, protectedNames, pass.ranks, first);
+    const goals = goalReport(
+      docs,
+      catalog,
+      deny,
+      mandates,
+      [...extra, ...newGroups],
+      pass.ranks,
+      first,
+      report,
+      chains,
+      refs,
+      protectedNames,
+      speech?.links ?? [],
+    );
+    const brief = briefs
+      ? briefReport(
+          ws,
+          ids,
+          briefs,
+          catalog,
+          deny,
+          protectedNames,
+          reserved,
+          input.claims,
+          pass.ranks,
+          first,
+          mandates,
+          [...extra, ...newGroups],
+          report,
+          known,
+        )
+      : undefined;
     const spoken = speech
       ? speechReport(
           docs,
@@ -298,6 +336,8 @@ export function evaluateWork(
     };
     return {
       stats: {
+        ...(brief ? { brief: brief.stats } : {}),
+        goals: goals.stats,
         ...(spoken ? { speech: spoken.stats } : {}),
         mandates: {
           candidates: proposals.length,
@@ -337,6 +377,8 @@ export function evaluateWork(
         project: compare('project'),
         client: compare('client'),
       },
+      brief,
+      goals,
       spoken,
       mandates: withMandates,
       anchored: withParties,
@@ -370,6 +412,16 @@ export function evaluateWork(
       },
     },
     reports: (ids: string[]) => ({
+      ...(arrival.brief && back.brief
+        ? { briefFirst: arrival.brief.score(ids), briefBack: back.brief.score(ids) }
+        : {}),
+      goalFirst: arrival.goals.score(ids),
+      goalBack: back.goals.score(ids),
+      wideGoalFirst: arrival.goals.score(ids, true),
+      wideGoalBack: back.goals.score(ids, true),
+      ...(speech
+        ? { goalSpeechFirst: arrival.goals.combined(ids), goalSpeechBack: back.goals.combined(ids) }
+        : {}),
       ...(arrival.spoken && back.spoken
         ? {
             speechFirst: arrival.spoken.score(ids, false),

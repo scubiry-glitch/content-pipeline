@@ -1,3 +1,4 @@
+import { businessBriefs } from '../../src/modules/meeting-notes/scope/businessBriefs.js';
 import { spokenParties } from '../../src/modules/meeting-notes/scope/spokenParties.js';
 import { localEvidenceJudge } from './scope-judgment.js';
 import { indexExecution } from '../../src/modules/meeting-notes/scope/projectRetrieval.js';
@@ -33,6 +34,8 @@ export async function auditBusiness(
   roleRoot?: string,
   deliveryRoot?: string,
   speechRoot?: string,
+  briefRoot?: string,
+  methodsOnly: false | 'rank' | 'three' = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
@@ -103,9 +106,9 @@ export async function auditBusiness(
       .map((m) => [hash(m.text), m.id]),
   );
   const batches: string[][] = [];
-  if (speechRoot && (localJudge || roleRoot || deliveryRoot))
+  if ([methodsOnly, localJudge, roleRoot, deliveryRoot, speechRoot, briefRoot].filter(Boolean).length > 1)
     throw Error('select one local evidence experiment');
-  discoveryMode ||= !!roleRoot || !!deliveryRoot || !!speechRoot;
+  discoveryMode ||= !!methodsOnly || !!roleRoot || !!deliveryRoot || !!speechRoot || !!briefRoot;
   continuityMode ||= discoveryMode;
   subjectMode ||= continuityMode;
   const families = discoveryMode ? await familiesForReplay(db, ws, meetings) : undefined;
@@ -167,6 +170,40 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  if (methodsOnly) {
+    if (!modelRoot) throw Error('missing local model');
+    const { compareMethods } = await import('./meeting-methods.js');
+    const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
+    const { protectedNames } = await readScopeDiscovery(db, ws, docs, []);
+    if (methodsOnly === 'three') {
+      const { comparePasses } = await import('./meeting-three-pass.js');
+      return {
+        methods: await comparePasses(
+          ws,
+          docs.map((d) => ({ ...d, workspace: ws })),
+          scopes,
+          deny,
+          protectedNames,
+          refs,
+          holdout,
+          (texts) => encodeLocal(modelRoot, texts),
+        ),
+      };
+    }
+    return {
+      methods: await compareMethods(
+        ws,
+        docs.map((d) => ({ ...d, workspace: ws })),
+        scopes,
+        refs,
+        deny,
+        holdout,
+        (texts) => encodeLocal(modelRoot, texts),
+        protectedNames,
+        [...testIds],
+      ),
+    };
+  }
   if (localJudge) {
     if (!modelRoot) throw Error('missing local model');
     const { judge, summarizeJudgments } = await import('./scope-judgment.js');
@@ -305,6 +342,10 @@ export async function auditBusiness(
       ? await replayDiscovery(db, ws, evaluation.rosterDocs, scopes, roleRoot, deliveryRoot, deny)
       : undefined;
     const visibleDocs = evaluation.rosterDocs.map((m) => ({ ...m, workspace: ws }));
+    const briefs =
+      briefRoot && growth
+        ? await businessBriefs(ws, visibleDocs, (cases) => localEvidenceJudge(briefRoot, cases, 'brief'))
+        : undefined;
     const speech =
       speechRoot && growth
         ? await spokenParties(ws, visibleDocs, scopes, deny, growth.work.protectedNames, (cases) =>
@@ -327,6 +368,7 @@ export async function auditBusiness(
             [...facts.values()].flatMap((f) => f.edges),
             await indexExecution(ws, visibleDocs, (texts) => encodeLocal(modelRoot!, texts)),
             speech,
+            briefs,
           )
         : undefined;
     const deliveries = (group: string[]) => {

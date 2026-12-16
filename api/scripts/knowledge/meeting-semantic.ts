@@ -264,12 +264,13 @@ async function main() {
   try {
     await db.connect();
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const modes = args.filter(a => a === '--judge' || /^--(speech|role|delivery)-model=/.test(a));
+    const modes = args.filter(a => a === '--judge' || a === '--methods' || a === '--three-pass' || /^--(speech|role|delivery|brief)-model=/.test(a));
+    const brief = modes.find(a => a.startsWith('--brief-model='));
     const speech = modes.find(a => a.startsWith('--speech-model='));
     const delivery = modes.find(a => a.startsWith('--delivery-model='));
     if (modes.length > 1 || modes.some(a => a.endsWith('-model=')))
       throw Error('expected exactly one offline evaluation mode');
-    if (speech || delivery || ['--business','--judge','--profiles','--subject-facts','--continuity','--discovery'].some(flag => args.includes(flag))) {
+    if (args.includes('--three-pass') || args.includes('--methods') || brief || speech || delivery || ['--business','--judge','--profiles','--subject-facts','--continuity','--discovery'].some(flag => args.includes(flag))) {
       const { auditBusiness } = await import('./meeting-business.js');
       const result = await auditBusiness(
         db, ws, excludedWs, args.includes('--validate'), root, args.includes('--judge'), args.includes('--profiles'),
@@ -277,6 +278,8 @@ async function main() {
         args.find(a => a.startsWith('--role-model='))?.slice('--role-model='.length),
         delivery?.slice('--delivery-model='.length),
         speech?.slice('--speech-model='.length),
+        brief?.slice('--brief-model='.length),
+        args.includes('--three-pass') ? 'three' : args.includes('--methods') ? 'rank' : false,
       );
       console.log(JSON.stringify(result));
       return;
