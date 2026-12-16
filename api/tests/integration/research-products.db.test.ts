@@ -581,7 +581,7 @@ describe('workspace research products', () => {
     await tx(b, db => putProduct(db,b,'learning',{...p.config,financeFeeds:true,scheduledAt:'07:00'},p.revision));
     const channel = feedChannels('topics',true)[0];
     const scan = async () => ({ items:[{
-      entry:{...sample,channel,title:'订阅资料'}, publication:{...publicSource,url:'https://example.test/subscribed'}
+      entry:{...sample,channel,title:'银行利率公告'}, publication:{...publicSource,url:'https://example.test/subscribed'}
     }],gaps:[] });
     const poll = createFeedPoller();
     for (const ws of [a,b,b]) await poll(tx, ws, new Date(ws===a?'2026-12-07':Date.now()),scan);
@@ -590,10 +590,16 @@ describe('workspace research products', () => {
       const items=await tx(ws, db=>db.query("SELECT id FROM research_evidence WHERE workspace_id=$1 AND entry->>'channel'=$2",[ws,channel]));
       expect(items.rowCount).toBe(ws===b?1:0);
     }
+    const item = (await scan()).items[0];
+    await tx(b, db => saveEvidence(db,b,{...item,entry:{...item.entry,channel:feedChannels('daily',true)[0]}}));
+    await tx(b, db => saveEvidence(db,b,{
+      entry:{...item.entry,title:'冰雪装备',quote:'消费经济'},
+      publication:{...publicSource,content:'消费经济',url:'https://example.test/noise'}
+    }));
     await tx(b, db => createIssue(db,b,'learning','2026-12-11'));
     const claimed=await tx(b, db => claimRun(db,b,'topics'));
     const frozen=await tx(b, db => freeze(db,claimed!,[]));
-    expect(frozen.input.evidence!.some(e=>e.channel===channel)).toBe(true);
+    expect(frozen.input.evidence!.filter(e=>feedChannels('topics',true).includes(e.channel)).map(e=>e.title)).toEqual(['银行利率公告']);
     await tx(b, db => putProduct(db,b,'learning',p.config,p.revision+1));
   });
   it('extends only public topic baselines to 30 days without widening daily or private scope', async () => {

@@ -1,7 +1,7 @@
 import { freshnessGap } from './publicSearch.js';
 import { studyInput } from './dualTrack.js';
 import { evaluateEgressGate } from '../../kernel/egress/gate.js';
-import { feedChannels, financeChannels } from './financeFeeds.js';
+import { eligibleFeed, feedChannels, financeChannels } from './financeFeeds.js';
 import { nonNews } from './newsIntake.js';
 import type { Concern } from './concerns.js';
 import { scheduleStatus } from './schedule.js';
@@ -266,7 +266,13 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
     ],
   );
   const entries = new Map((r.input.evidence ?? []).map((e) => [e.id, e]));
+  const feedVersions = new Set<string>();
   for (const row of ev.rows) {
+    if (!eligibleFeed(r.kind, row.entry)) continue;
+    if (row.sourceId && feedChannels('topics', true).includes(row.entry.channel)) {
+      if (feedVersions.has(row.sourceId)) continue;
+      feedVersions.add(row.sourceId);
+    }
     if (r.kind !== 'study' && row.sourceId && (row.entry.channel === '当日农历 节日' || nonNews(row.entry.title))) continue;
     entries.set(row.id, {
       ...row.entry,

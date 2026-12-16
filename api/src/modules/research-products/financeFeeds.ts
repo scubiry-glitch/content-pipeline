@@ -14,9 +14,23 @@ type Source = typeof sources[number];
 type Reader = (url: string) => Promise<string>;
 type Item = { entry: EvidenceEntry; publication: { url: string; publisher: string; publishedAt: string; content: string } };
 type Listing = { url: string; title: string; date: string; description?: string };
-const consumer = /消费金融|消费贷|信用卡|银行卡|消保|消费者|支付|投诉|贷款|个人信贷|不良资产|信用貸款|信用咭|詐騙|欺诈/;
-const market = /银行|銀行|金融|货币|融资|信贷|贷款|经济|支付|利率|理财|基金|存款|外汇|消費|消费|金管局|按揭|债券|财政|保险|征信|监管/;
+const consumer = /消费金融|消费贷|消费信贷|信用卡|银行卡|持卡人|金融消保|金融消费者|消費者保障|催收|个人贷款|个人信贷|個人貸款|個人信貸|信用貸款|信用咭|收单|收單|银联|銀聯|二维码支付|二維碼支付|零售支付|反诈|詐騙/;
+const market = /银行|銀行|金融|货币|貨幣|央行|人民币|人民幣|汇率|外匯|逆回购|融资|融資|信贷|贷款|经济数据|经济运行|经济工作会议|国民经济|宏观经济|消费税|支付|利率|理财|基金|存款|外汇|金管局|按揭|债券|财政|保险|征信/;
 const feedNames = ['公开订阅 · 银行与金融','公开订阅 · 消费信贷'];
+
+function classify(origin: string, title: string, summary: string) {
+  if (origin === '中国银行银行卡公告' || consumer.test(title) ||
+      (origin === '中新网财经' && consumer.test(summary))) return feedNames[1];
+  if (origin === '中国人民银行' || market.test(title)) return feedNames[0];
+}
+
+// 已入库的旧分类也需复核，避免泛消费和市场结算进入消金日报。
+export function eligibleFeed(kind: Run['kind'], entry: Pick<EvidenceEntry,'channel'|'origin'|'title'|'quote'>) {
+  if (!feedNames.includes(entry.channel)) return true;
+  const channel = classify(entry.origin, entry.title, entry.quote);
+  return !!channel && feedChannels(kind, true).includes(channel);
+}
+
 export function financeChannels(kind: Run['kind'], enabled = false) {
   if (!enabled || kind === 'study') return [];
   return kind === 'daily'
@@ -85,8 +99,8 @@ export async function scanFeeds(now:Date, read:Reader=readPublic) {
         const age=now.getTime()-Date.parse(row.date);
         const title=plain(row.title).slice(0,500);
         if (!url || !title || !Number.isFinite(age) || age<0 || age>7*86400000) continue;
-        const about=title+' '+(row.description??'');
-        if (source.format==='rss' && !market.test(about) && !consumer.test(about)) continue;
+        const channel=classify(source.name,title,plain(row.description??'').slice(0,4000));
+        if (!channel) continue;
         let body='';
         if (source.format!=='rss' && details++<6) {
           try {
@@ -102,7 +116,7 @@ export async function scanFeeds(now:Date, read:Reader=readPublic) {
         const publishedAt=new Date(row.date).toISOString();
         items.push({publication:{url,publisher:source.name,publishedAt,content},
           entry:{title,quote:content.slice(0,4000),origin:source.name,observedAt:publishedAt,
-            channel:feedNames[consumer.test(about)?1:0],confidentiality:'public',
+            channel,confidentiality:'public',
             verification:body?'single':'pending',locator:body?'官方公告正文（日级日期）':row.description?'订阅摘要':'公告目录标题',
             figure:'',basis:''}});
       }
