@@ -6,7 +6,7 @@ type Input = {
   workspace: string;
   docs: { id: string; workspace: string; when: string; family?: string }[];
   catalog: (BusinessScope & { workspace: string; createdAt?: string })[];
-  refs: { meetingId: string; kind: string; scopeId: string }[];
+  refs: { meetingId: string; kind: string; scopeId: string; boundAt?: string; confirmed?: boolean }[];
   deny: ReadonlySet<string>;
   roots: ReadonlySet<string>;
 };
@@ -26,7 +26,7 @@ const empty = () => ({
 
 // Fill only empty meetings. Labels are used below only to grade frozen choices.
 // A projected first pass filters winners, never promotes a runner-up after a veto.
-export function stackReport(input: Input, layers: Layer[], first: boolean) {
+export function freezeStack(input: Input, layers: Layer[], first: boolean) {
   if (!input.workspace) throw Error('workspace required');
   const docs = new Map(input.docs.filter((d) => d.workspace === input.workspace).map((d) => [d.id, d]));
   const catalog = input.catalog.filter((s) => s.workspace === input.workspace);
@@ -34,6 +34,7 @@ export function stackReport(input: Input, layers: Layer[], first: boolean) {
   const denied = (m: string, id: string) => input.deny.has(m + ':' + id);
   const kept = new Map<string, Pick[]>();
   const votes = new Map<string, Pick[][]>();
+  const admitted: Map<string, Pick[]>[] = [];
   const frozen = layers.map(({ name, rows }) => {
     const buckets = new Map<string, Map<string, Pick>>();
     let late = 0;
@@ -65,6 +66,8 @@ export function stackReport(input: Input, layers: Layer[], first: boolean) {
     let overlap = 0,
       disagree = 0,
       competing = 0;
+    const eligible = new Map<string, Pick[]>();
+    admitted.push(eligible);
     const gain = new Map<string, Pick[]>();
     for (const [id, choices] of buckets) {
       const all = [...choices.values()];
@@ -72,6 +75,7 @@ export function stackReport(input: Input, layers: Layer[], first: boolean) {
       if (multiple) competing++;
       const safe = multiple ? all.filter((t) => t.kind === 'client') : all;
       if (!safe.length) continue;
+      eligible.set(id, safe);
       votes.set(id, [...(votes.get(id) ?? []), safe]);
       const existing = kept.get(id);
       if (existing) {
@@ -155,6 +159,15 @@ export function stackReport(input: Input, layers: Layer[], first: boolean) {
     }
     return { ...stats, families: families.size };
   };
+  return { docs, active, refs, admitted, kept, frozen, votes, support, common, best, guarded, score };
+}
+
+export function stackReport(input: Input, layers: Layer[], first: boolean) {
+  const { docs, kept, frozen, votes, support, common, best, guarded, score } = freezeStack(
+    input,
+    layers,
+    first,
+  );
   return {
     size: docs.size,
     total: score(kept),

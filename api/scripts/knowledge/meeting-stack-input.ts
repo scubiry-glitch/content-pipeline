@@ -13,7 +13,12 @@ import { goalContinuity } from '../../src/modules/meeting-notes/scope/goalContin
 import { buildProjectCards } from '../../src/modules/meeting-notes/scope/projectCards.js';
 import { indexDefinitions } from '../../src/modules/meeting-notes/scope/projectDefinitions.js';
 import { projectContrast } from '../../src/modules/meeting-notes/scope/projectContrast.js';
-import { readMeetingSubjectFacts } from '../../src/modules/content-library/index.js';
+import { readAttendees, relationReport } from './meeting-relations.js';
+import {
+  readMeetingSubjectFacts,
+  readTypedMeetingSubjects,
+} from '../../src/modules/content-library/index.js';
+import { selectorReport } from './meeting-selector.js';
 import { nominate } from './meeting-three-pass.js';
 import { replayDiscovery } from './meeting-discovery.js';
 import { readRelationNetwork } from './meeting-work-archive.js';
@@ -32,6 +37,8 @@ export async function compareStack(db: Client, input: Input, encode: Parameters<
   const { workspace: ws, docs: source, catalog, deny, edges, base } = input;
   if (!ws) throw Error('workspace required');
   const ids = source.map((d) => d.id);
+  const people = await readAttendees(db, ws, ids);
+  const organizations = await readTypedMeetingSubjects(db, ws, ids);
   const typed = await readMeetingSubjectFacts(db, ws, ids);
   const roster = await rosterForBusiness(db, ws, source);
   const docs = roster.docs.map((d) => ({
@@ -146,7 +153,17 @@ export async function compareStack(db: Client, input: Input, encode: Parameters<
       suggest('speechClient', 'raw', 'client'),
     ]);
     const singles = [speech, actions, goals, majority].map((l) => report([...strong, l]).layers.at(-1)!);
-    return { conservative, expanded, broad, clients, singles };
+    const agreement = [...strong, compare, named];
+    const selector = selectorReport(
+      scoring,
+      [...agreement, speech, actions, goals],
+      agreement.length,
+      first,
+      votes.features,
+    );
+    const relations = relationReport(scoring, people, organizations, first, agreement);
+    const operatorRelations = relationReport(scoring, people, organizations, first, agreement, true);
+    return { conservative, expanded, broad, clients, singles, selector, relations, operatorRelations };
   }
   return { roots: roots.size, first: run(true), back: run(false) };
 }
