@@ -1,3 +1,4 @@
+import { replayTasks } from './meeting-continuity.js';
 import { learnFromFeedback, subjectReach } from './meeting-profiles.js';
 import { semanticProject } from '../../src/modules/meeting-notes/scope/projectSemantics.js';
 import { encodeLocal } from './localEncoder.js';
@@ -20,6 +21,7 @@ export async function auditBusiness(
   localJudge = false,
   profileMode = false,
   subjectMode = false,
+  continuityMode = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
@@ -90,7 +92,8 @@ export async function auditBusiness(
       .map((m) => [hash(m.text), m.id]),
   );
   const batches: string[][] = [];
-  const end = subjectMode ? 20 : 17;
+  subjectMode ||= continuityMode;
+  const end = continuityMode ? 23 : subjectMode ? 20 : 17;
   profileMode ||= subjectMode;
   for (let i = 0; i < (profileMode ? end : localJudge ? 8 : 5); i++)
     batches.push([
@@ -239,7 +242,12 @@ export async function auditBusiness(
       );
     });
   };
-  function report(sample: string[], first: boolean, choices: { meeting: string; scope: string }[]) {
+  function report(
+    sample: string[],
+    first: boolean,
+    choices: { meeting: string; scope: string }[],
+    ranks?: Map<string, string>,
+  ) {
     const project = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
     let sameClientMeetings = 0,
       differentClientMeetings = 0,
@@ -275,7 +283,8 @@ export async function auditBusiness(
         )
       ]++;
       const rank = (first ? ranked : cold).get(id);
-      if (rank && actual.some((t) => t.scopeId === rank.scopeId)) top++;
+      if (actual.some((t) => t.kind === 'project' && t.scopeId === (ranks ? ranks.get(id) : rank?.scopeId)))
+        top++;
       const clients = actual.filter((t) => t.kind === 'client');
       const proposedClients = planned.filter((t) => t.kind === 'client');
       if (proposedClients.length && clients.length) {
@@ -325,7 +334,27 @@ export async function auditBusiness(
       cold,
       subjectMode,
     );
+    if (continuityMode && !modelRoot) throw Error('missing local model');
+    const tasks = continuityMode
+      ? await replayTasks(
+          modelRoot!,
+          ws,
+          evaluation.rosterDocs,
+          scopes,
+          deny,
+          history,
+          corpus,
+          evaluation.subjectArrival,
+          evaluation.subjectCold,
+        )
+      : undefined;
     const pairs = (group: string[]) => ({
+      ...(tasks
+        ? {
+            taskFirst: report(group, true, tasks.arrival.choices, tasks.arrival.ranks),
+            taskBack: report(group, false, tasks.cold.choices, tasks.cold.ranks),
+          }
+        : {}),
       baseFirst: report(group, true, first),
       withProfiles: report(group, true, evaluation.arrival),
       baseBack: report(group, false, back),
@@ -340,6 +369,7 @@ export async function auditBusiness(
     return {
       profiles: {
         ...evaluation.stats,
+        ...(tasks ? { firstTasks: tasks.arrival.stats, coldTasks: tasks.cold.stats } : {}),
         ...(subjectMode ? { reach: subjectReach(docs, scopes, refs, deny) } : {}),
       },
       all: pairs(ids),

@@ -90,6 +90,7 @@ export async function learnFromFeedback(
   return {
     arrival,
     cold,
+    rosterDocs: docs,
     subjectArrival,
     subjectCold,
     stats: {
