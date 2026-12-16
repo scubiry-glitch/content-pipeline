@@ -26,3 +26,11 @@ it('基线不符时回滚且不读取会议', async () => {
   await expect(replayHistory({ query }, 'w')).rejects.toThrow('baseline');
   expect(query.mock.calls.map(([s]) => s.split(' ')[0])).toEqual(['BEGIN', 'SELECT', 'ROLLBACK']);
 });
+it('按入库顺序逐场回放补录，同一时间按会议 ID 排序', () => {
+  const input = [
+    { id: 'c', date: '2026-01-01', ingestedAt: '2026-03-02' },
+    { id: 'b', date: '2026-02-01', ingestedAt: '2026-03-01' },
+    { id: 'a', date: '2026-02-01', ingestedAt: '2026-03-01' },
+  ];
+  expect(historyDays(input, 'arrival').map((x) => x.incoming)).toEqual([['a'], ['b'], ['c']]);
+});

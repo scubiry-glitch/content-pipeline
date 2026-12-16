@@ -530,6 +530,9 @@ it('未绑定会议可只读识别跨会主体与项目，重复文档不增证�
     expect(replay).toMatchObject({
       days: 2, dated: 2, lines: 1, assigned: 2, continued: 0, projects: { excluded: 1, unverified: 1 },
     });
+    expect(await replayHistory(db, shadow, 'arrival')).toMatchObject({
+      order: 'arrival', batches: 2, assigned: 2, lost: 0, moved: 0,
+    });
     expect(JSON.stringify(replay)).not.toMatch(/青山|远航|海岛/);
     expect((await db.query('SELECT 1 FROM mn_scope_members WHERE workspace_id=$1', [shadow])).rowCount).toBe(0);
   } finally {

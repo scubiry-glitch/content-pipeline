@@ -53,6 +53,8 @@ function independentTopic(node: Evidence, label: string) {
   return label.length >= 6 && words.length >= 3 && title.replace(/[。？！?!]+$/, '') === label;
 }
 
+const arrival = (n: Evidence) => n.ingestedAt ?? n.at ?? '';
+
 export function discoverLines(nodes: Evidence[], subjects = new Map<string, string>()): AggregateLine[] {
   const projects = new Map<string, Evidence[]>();
   for (const n of new Map(nodes.map((n) => [sourceKey(n), n])).values()) {
@@ -65,15 +67,19 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
   for (const project of [...projects.keys()].sort()) {
     const sorted = projects
       .get(project)!
-      .sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '') || sourceKey(a).localeCompare(sourceKey(b)));
+      .sort(
+        (a, b) =>
+          arrival(a).localeCompare(arrival(b)) ||
+          a.meetingId!.localeCompare(b.meetingId!) ||
+          sourceKey(a).localeCompare(sourceKey(b)),
+      );
     const lines: AggregateLine[] = [];
     const assigned = new Set<string>();
     const tokenCache = new Map<string, Set<string>>();
     const phraseCache = new Map<Evidence, string[]>();
     // 从当前可见输入重建每个项目的历史。新词频只影响尚未归属的来源，撤回后仍可重算。
     for (let i = 0; i < sorted.length; i++) {
-      if (i + 1 < sorted.length && (!project || sorted[i].at?.slice(0, 10) === sorted[i + 1].at?.slice(0, 10)))
-        continue;
+      if (i + 1 < sorted.length && (!project || sorted[i].meetingId === sorted[i + 1].meetingId)) continue;
       extendLines(sorted.slice(0, i + 1), subjects, lines, assigned, tokenCache, phraseCache);
     }
     attachReferences(sorted, subjects, lines, assigned);
@@ -121,13 +127,32 @@ function extendLines(
       bins.set(k, bin);
     }
   }
+  // 多主体节点只在另一场有唯一的单主体同题证据时借用边界。先收集再加入，禁止链式传播。
+  const additions: Array<[{ members: Map<string, Evidence> }, Evidence]> = [];
+  for (const { label, members } of bins.values()) {
+    for (const node of members.values()) {
+      if (node.project || node.subjects.length < 2 || label.length < 4) continue;
+      const targets = node.subjects.filter((subject) => {
+        const anchor = bins.get(JSON.stringify([subject, label]));
+        return (
+          anchor &&
+          [...anchor.members.values()].some(
+            (other) => other.meetingId !== node.meetingId && other.subjects.length === 1,
+          )
+        );
+      });
+      if (targets.length !== 1 || node.subjects.some((s) => s !== targets[0] && node.title.includes(s))) continue;
+      additions.push([bins.get(JSON.stringify([targets[0], label]))!, node]);
+    }
+  }
+  for (const [bin, node] of additions) bin.members.set(sourceKey(node), node);
   const existing = new Map(output.map((l) => [l.key, l]));
   // 两个独立来源首次满足条件的先后顺序固定，后续高频短语不能抢走早期证据。
   const established = new Map<string, string>();
   for (const [key, bin] of bins) {
     const members = [...bin.members.values()];
     const second = members.find((n) => n.meetingId !== members[0].meetingId);
-    if (second) established.set(key, second.at ?? '');
+    if (second) established.set(key, arrival(second));
   }
   const ranked = [...bins.entries()]
     .filter(([key]) => established.has(key))

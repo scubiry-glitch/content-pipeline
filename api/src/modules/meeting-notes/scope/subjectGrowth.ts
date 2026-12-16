@@ -3,7 +3,14 @@ import { createHash } from 'node:crypto';
 import type { SuggestDb } from './suggestRepository.js';
 
 type Name = { kind: 'project' | 'client'; name: string };
-export type MeetingClue = { id: string; date: string | null; title: string; text: string; names: Name[] };
+export type MeetingClue = {
+  ingestedAt?: string;
+  id: string;
+  date: string | null;
+  title: string;
+  text: string;
+  names: Name[];
+};
 type Registered = { id: string; name: string; aliases: string[]; state: string };
 const norm = (v: string) => v.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const valid = (v: string) =>
@@ -138,7 +145,8 @@ export async function readGrowthInputs(
   allowed?: ReadonlySet<string>,
 ) {
   const source = await db.query(
-    `SELECT v.id::text AS id,v.title,v.meeting_date::text AS date,left(a.content,16384) AS text,
+    `SELECT v.id::text AS id,v.title,v.meeting_date::text AS date,
+   to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ingested_at,left(a.content,16384) AS text,
    coalesce(x.names,'[]'::jsonb) AS names, ($2::uuid IS NULL OR EXISTS (
     SELECT 1 FROM mn_scope_members ms JOIN mn_scopes s ON s.id=ms.scope_id
     WHERE s.workspace_id=$1 AND s.id=$2 AND ms.meeting_id::text=v.id)) AS in_scope
@@ -155,6 +163,7 @@ export async function readGrowthInputs(
       id: m.id,
       title: m.title ?? '',
       date: m.date,
+      ingestedAt: m.ingested_at,
       text: m.text ?? '',
       names: Array.isArray(m.names)
         ? m.names.filter((n: Name) => typeof n?.name === 'string' && ['client', 'project'].includes(n.kind))
@@ -189,5 +198,5 @@ export async function readStorylineContext(
   const { meetings, profiles } = await readGrowthInputs(db, ws, scope, allowed);
   const projects = new Map(meetings.map((m) => [m.id, meetingNames(m).projects]));
   const evidence = await storylineEvidence(db, ws, [...projects.keys()]);
-  return { profiles, projects, evidence };
+  return { profiles, projects, evidence, arrivals: new Map(meetings.map((m) => [m.id, m.ingestedAt])) };
 }

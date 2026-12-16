@@ -13,13 +13,19 @@ import { loadRoutingInputs } from '../../src/modules/content-library/storylines/
 import { discoverLines } from '../../src/modules/content-library/storylines/discovery.js';
 import { sourceKey, type AggregateLine } from '../../src/modules/content-library/storylines/aggregation.js';
 
-export function historyDays(meetings: { id: string; date: string | null }[]) {
+type ReplayOrder = 'day' | 'arrival';
+export function historyDays(
+  meetings: { id: string; date: string | null; ingestedAt?: string }[],
+  order: ReplayOrder = 'day',
+) {
   const days = new Map<string, string[]>();
   for (const m of meetings) {
     const day = m.date?.slice(0, 10);
     if (!day || !/^\d{4}-\d\d-\d\d$/.test(day)) continue;
-    if (!days.has(day)) days.set(day, []);
-    days.get(day)!.push(m.id);
+    if (order === 'arrival' && !m.ingestedAt) throw Error('missing arrival');
+    const key = order === 'arrival' ? m.ingestedAt + '|' + m.id : day;
+    if (!days.has(key)) days.set(key, []);
+    days.get(key)!.push(m.id);
   }
   const seen = new Set<string>();
   return [...days.keys()].sort().map((day) => {
@@ -39,7 +45,7 @@ export function scoreProject(actual: string[], proposed: (string | undefined)[],
 function owners(lines: AggregateLine[]) {
   return new Map(lines.flatMap((l) => l.members.map((m) => [sourceKey(m.node), l.key] as const)));
 }
-export async function replayHistory(db: StorylineQueryClient, ws: string) {
+export async function replayHistory(db: StorylineQueryClient, ws: string, order: ReplayOrder = 'day') {
   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
     const guard = await db.query(
@@ -69,7 +75,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string) {
       },
     };
     const { meetings } = await readGrowthInputs(snapshot, ws, null);
-    const days = historyDays(meetings);
+    const days = historyDays(meetings, order);
     const history = await readProjectHistory(db, ws);
     const scopes = (
       await db.query(
@@ -160,7 +166,9 @@ export async function replayHistory(db: StorylineQueryClient, ws: string) {
     return {
       dated,
       undated: meetings.length - dated,
-      days: days.length,
+      order,
+      batches: days.length,
+      days: historyDays(meetings).length,
       signals,
       profiles,
       lines: new Set(previous.values()).size,
@@ -177,7 +185,8 @@ export async function replayHistory(db: StorylineQueryClient, ws: string) {
   }
 }
 async function main() {
-  const [file, ws] = process.argv.slice(2);
+  const [file, ws, order = 'day'] = process.argv.slice(2);
+  if (order !== 'day' && order !== 'arrival') throw Error('order');
   if (!file || !ws) throw Error('arguments');
   const e = parse(readFileSync(file));
   if (!e.DB_HOST || !e.DB_PORT || !e.DB_NAME || !e.DB_USER || e.DB_PASSWORD === undefined)
@@ -193,7 +202,7 @@ async function main() {
   });
   try {
     await db.connect();
-    console.log(JSON.stringify(await replayHistory(db, ws)));
+    console.log(JSON.stringify(await replayHistory(db, ws, order)));
   } finally {
     await db.end();
   }

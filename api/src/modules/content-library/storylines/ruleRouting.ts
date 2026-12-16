@@ -5,6 +5,7 @@ import type { SignalType } from './signals.js';
 
 interface CandidateBase {
   meetingId?: string;
+  ingestedAt?: string;
   project?: string;
   projectName?: string;
   projectConflict?: boolean;

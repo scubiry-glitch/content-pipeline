@@ -247,3 +247,32 @@ it('主体的短名称不能单独作项目议题', () => {
   const nodes = ['1', '2'].map((id) => ({ ...q(id, '远山', id, 'p'), subjects: ['远山集团'], agenda: '远山' }));
   expect(discoverLines(nodes)).toEqual([]);
 });
+
+it('同日逐场写入和迟到补录都按入库顺序归线，显示仍使用会议日期', () => {
+  const rows = ['1', '2', '3', '4'].map((id, i) => ({
+    ...q(id, '退款', id, 'p'),
+    agenda: '退款',
+    at: '2026-06-01',
+    ingestedAt: '2026-06-02T10:00:00.00000' + i + 'Z',
+  }));
+  const early = discoverLines(rows.slice(0, 3));
+  expect(early[0].members).toHaveLength(3);
+  expect(discoverLines(rows)).toEqual(early);
+  const late = { ...rows[3], at: '2026-01-01' };
+  expect(discoverLines([late, ...rows.slice(0, 3)].reverse())).toEqual(early);
+  expect(discoverLines([rows[0], rows[1], late])[0].members.map((m) => m.node.at)).toContain('2026-01-01');
+  expect(discoverLines([rows[0]])).toEqual([]);
+});
+it('没有入库时间也按会议区分同一天的独立来源', () => {
+  const rows = ['1', '2', '3', '4'].map((id) => ({ ...q(id, '分账', id, 'p'), agenda: '分账', at: '2026-06-01' }));
+  expect(discoverLines(rows)).toEqual(discoverLines(rows.slice(0, 3)));
+});
+
+it('补识别的背景主体保留唯一跨会同题归属，正文点名其他主体或多个目标时不推断', () => {
+  const a = { ...q('1', '核算设备折旧'), subjects: ['甲方机构'] };
+  const b = { ...q('2', '设备折旧如何调整'), subjects: ['甲方机构', '乙方机构'] };
+  const c = { ...q('3', '评审设备折旧'), subjects: ['乙方机构'] };
+  expect(discoverLines([a, b])[0]?.key).toBe(discoverLines([a, { ...b, subjects: a.subjects }])[0].key);
+  expect(discoverLines([a, b, c])).toEqual([]);
+  expect(discoverLines([a, { ...b, title: '乙方机构设备折旧如何调整' }])).toEqual([]);
+});

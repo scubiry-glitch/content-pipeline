@@ -17,7 +17,7 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query('CREATE SCHEMA ' + schema + ';SET LOCAL search_path=' + schema + ',pg_catalog');
     await db.query("SELECT set_config('app.workspace_id',$1,true)", [w]);
     await db.query(`CREATE TABLE workspaces(id uuid primary key);
- CREATE TABLE assets(id text primary key,workspace_id uuid,title text,content text,confidentiality text default 'internal',metadata jsonb default '{}',is_hidden boolean,is_deleted boolean);
+ CREATE TABLE assets(id text primary key,workspace_id uuid,title text,content text,confidentiality text default 'internal',metadata jsonb default '{}',is_hidden boolean,is_deleted boolean,created_at timestamptz default now());
  CREATE VIEW v_mn_meeting AS SELECT id,workspace_id,title,now() AS meeting_date FROM assets;
  CREATE TABLE mn_scope_extractions(workspace_id uuid,meeting_id uuid,names jsonb);
  CREATE TABLE kernel_registry_entries(id uuid,workspace_id uuid,name text,state text,kind text,role text);
