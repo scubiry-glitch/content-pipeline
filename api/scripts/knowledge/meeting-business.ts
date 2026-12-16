@@ -1,4 +1,4 @@
-import { learnFromFeedback } from './meeting-profiles.js';
+import { learnFromFeedback, subjectReach } from './meeting-profiles.js';
 import { semanticProject } from '../../src/modules/meeting-notes/scope/projectSemantics.js';
 import { encodeLocal } from './localEncoder.js';
 import { createHash } from 'node:crypto';
@@ -19,6 +19,7 @@ export async function auditBusiness(
   modelRoot?: string,
   localJudge = false,
   profileMode = false,
+  subjectMode = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
@@ -39,7 +40,7 @@ export async function auditBusiness(
   const meetings = all.filter((m) => !exclude.has(hash(m.text)));
   const scopes: BusinessScope[] = (
     await db.query(
-      `SELECT s.id,s.name,s.kind,s.description,s.status,
+      `SELECT s.id,s.entity_id::text AS "entityId",s.name,s.kind,s.description,s.status,
     array(select a.alias from kernel_registry_entries e join kernel_registry_aliases a on a.entry_id=e.id and a.workspace_id=$1
      where e.workspace_id=$1 and e.kind='scope' and e.state='confirmed' and e.external_key='mn_scope:'||s.id::text and a.alias not like 's-%') aliases
     FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind IN ('project','client')`,
@@ -89,7 +90,9 @@ export async function auditBusiness(
       .map((m) => [hash(m.text), m.id]),
   );
   const batches: string[][] = [];
-  for (let i = 0; i < (profileMode ? 17 : localJudge ? 8 : 5); i++)
+  const end = subjectMode ? 20 : 17;
+  profileMode ||= subjectMode;
+  for (let i = 0; i < (profileMode ? end : localJudge ? 8 : 5); i++)
     batches.push([
       ...titleAuditSample(
         [...pool.values()].filter((x) => !batches.flat().includes(x)),
@@ -97,13 +100,13 @@ export async function auditBusiness(
       ),
     ]);
   const diagnostic = batches.slice(0, 3).flat(),
-    holdout = profileMode ? batches.slice(14, 17).flat() : batches.slice(3, 5).flat();
+    holdout = profileMode ? batches.slice(end - 3, end).flat() : batches.slice(3, 5).flat();
   const prints = new Set(meetings.filter((m) => holdout.includes(m.id)).map((m) => hash(m.text)));
   const input = meetings.filter((m) => validation || !prints.has(hash(m.text)));
   const ids = input.map((m) => m.id);
   // Keep previous semantic cohorts and all profile evaluation batches out of training, including copies.
   const testIds = new Set(
-    profileMode ? [...batches.slice(0, 5), ...batches.slice(8, 17)].flat() : [...diagnostic, ...holdout],
+    profileMode ? [...batches.slice(0, 5), ...batches.slice(8, end)].flat() : [...diagnostic, ...holdout],
   );
   const held = new Set(input.filter((m) => testIds.has(m.id)).map((m) => hash(m.text)));
   const training = new Set(input.filter((m) => !held.has(hash(m.text))).map((m) => m.id));
@@ -310,14 +313,38 @@ export async function auditBusiness(
   const first = businessPlan(docs, scopes, history, deny, ranked);
   const back = businessPlan(docs, scopes, [], deny, cold);
   if (profileMode) {
-    const evaluation = await learnFromFeedback(db, ws, docs, scopes, training, history, deny, ranked, cold);
+    const evaluation = await learnFromFeedback(
+      db,
+      ws,
+      docs,
+      scopes,
+      training,
+      history,
+      deny,
+      ranked,
+      cold,
+      subjectMode,
+    );
     const pairs = (group: string[]) => ({
       baseFirst: report(group, true, first),
       withProfiles: report(group, true, evaluation.arrival),
       baseBack: report(group, false, back),
       noLabels: report(group, false, evaluation.cold),
+      ...(subjectMode
+        ? {
+            subjectFirst: report(group, true, evaluation.subjectArrival),
+            subjectBack: report(group, false, evaluation.subjectCold),
+          }
+        : {}),
     });
-    return { profiles: evaluation.stats, all: pairs(ids), holdout: validation ? pairs(holdout) : undefined };
+    return {
+      profiles: {
+        ...evaluation.stats,
+        ...(subjectMode ? { reach: subjectReach(docs, scopes, refs, deny) } : {}),
+      },
+      all: pairs(ids),
+      holdout: validation ? pairs(holdout) : undefined,
+    };
   }
   const open = docs.filter((m) => !first.some((t) => t.meeting === m.id) && !legacyTags(m.id, true).length);
   const gaps = { noNodes: 0, noKnownObject: 0, noOwner: 0, other: 0 };

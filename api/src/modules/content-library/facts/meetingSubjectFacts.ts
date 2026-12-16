@@ -1,0 +1,34 @@
+import type { IngestFactsQueryClient } from './ingestFacts.js';
+
+export interface MeetingSubjectFact {
+  meetingId: string;
+  id: string;
+  subject: string;
+  predicate: string;
+  object: string;
+  quote: string;
+  confidence: number;
+  subjectEntityId: string | null;
+}
+
+// The asset owns visibility. Do not expand local evidence with aliases from the global entity table.
+export async function readMeetingSubjectFacts(
+  db: IngestFactsQueryClient,
+  workspaceId: string,
+  ids: string[],
+): Promise<MeetingSubjectFact[]> {
+  if (!ids.length) return [];
+  const { rows } = await db.query(
+    `SELECT a.id AS "meetingId",f.id::text AS id,f.subject,f.predicate,f.object,
+       f.context->>'quote' AS quote, f.confidence::float AS confidence,
+       f.context->>'subjectEntityId' AS "subjectEntityId"
+     FROM content_facts f JOIN assets a ON a.id=f.asset_id AND a.workspace_id=$1
+     WHERE a.id=ANY($2::text[]) AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
+       AND a.metadata->>'archived' IS DISTINCT FROM 'true' AND a.confidentiality IN ('public','internal')
+       AND f.is_current IS TRUE AND f.superseded_by IS NULL AND f.context->>'meetingId'=a.id
+       AND f.context->>'source' IN ('staged','claude_cli') AND f.context->>'quote' IS NOT NULL
+     ORDER BY a.id,f.id`,
+    [workspaceId, ids],
+  );
+  return rows;
+}

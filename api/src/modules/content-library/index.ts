@@ -119,6 +119,8 @@ export { createContentLibraryPipelineDeps } from './adapters/pipeline.js';
 export { ContentLibraryScheduler, startContentLibraryScheduler } from './scheduler.js';
 export type { SchedulerConfig } from './scheduler.js';
 
+export { readMeetingSubjectFacts, type MeetingSubjectFact } from './facts/meetingSubjectFacts.js';
+
 // Facts Ingestion (ADR-006 P0.7 — 唯一 content_facts 写入公开接口)
 export {
   ingestFacts,

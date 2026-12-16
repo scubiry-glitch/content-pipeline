@@ -1,3 +1,4 @@
+import type { MeetingSubjectFact } from '../../content-library/index.js';
 import type { BusinessNode } from './projectFacts.js';
 
 export type BusinessMeeting = {
@@ -6,6 +7,7 @@ export type BusinessMeeting = {
   title: string;
   text: string;
   goals: string[];
+  subjectFacts?: MeetingSubjectFact[];
   affected?: string[];
   nodes: BusinessNode[];
   links: Set<string>;
@@ -15,12 +17,18 @@ export type BusinessScope = {
   id: string;
   kind: 'project' | 'client';
   status: string;
+  entityId?: string | null;
   description?: string | null;
   name: string;
   aliases?: string[];
 };
 type Binding = { meetingId: string; scopeId: string; boundAt?: string };
-type Choice = { meeting: string; scope: string; reason: 'execution' | 'continuation' | 'history' };
+type Choice = {
+  meeting: string;
+  scope: string;
+  reason: 'execution' | 'continuation' | 'history' | 'subject';
+  factIds?: string[];
+};
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
 const veto = /仅提及|只举例|例如|备选|不参与|不属于|不涉及|无关|不归属|排除在外/;
@@ -71,6 +79,26 @@ function prepare(m: BusinessMeeting) {
     }));
   const text = norm(m.text);
   const title = norm(m.title);
+  const compact = text.replace(/\s+/g, '');
+  const subjectFacts = m.subjectFacts?.filter((f) => {
+    if (
+      f.meetingId !== m.id ||
+      !f.id ||
+      !f.subject?.trim() ||
+      !f.object?.trim() ||
+      !f.predicate?.trim() ||
+      !Number.isFinite(f.confidence) ||
+      f.confidence < 0.65 ||
+      !f.quote
+    )
+      return false;
+    const quote = norm(f.quote).replace(/\s+/g, '');
+    const supported = [f.subject, f.object].some((label) => {
+      const key = norm(label).replace(/\s+/g, '');
+      return key.length >= 2 && quote.includes(key);
+    });
+    return supported && quote.length >= 6 && compact.includes(quote) && !veto.test(quote);
+  });
   const avoid = [title, ...text.split(/[。!?;\n]/), ...goals, ...nodes.map((n) => n.text)].filter((t) =>
     veto.test(t),
   );
@@ -78,6 +106,7 @@ function prepare(m: BusinessMeeting) {
     ...m,
     title,
     text,
+    subjectFacts,
     roles,
     goals,
     actions: nodes,
@@ -121,6 +150,8 @@ function evidence(m: Prepared, name: string) {
   const direct = mentioned && actions.length > 0 && (chain || (owned && (goal || title)) || (title && goal));
   const distinct = new Set(actions.map((a) => a.text));
   return {
+    name,
+    anchored: mentioned && title && actions.length > 0,
     direct,
     mentioned,
     owners,
@@ -182,10 +213,11 @@ export function businessPlan(
     }
   const active = scopes.filter((s) => s.status === 'active');
   const direct = new Map<string, Set<string>>();
-  const seen = new Map<string, Map<string, ReturnType<typeof evidence>>>();
+  type Signal = NonNullable<ReturnType<typeof evidence>> & { factIds: string[] };
+  const seen = new Map<string, Map<string, Signal>>();
   const allowed = (m: Prepared, s: string) => !excluded.has(m.id + ':' + s);
   for (const m of docs) {
-    const row = new Map<string, ReturnType<typeof evidence>>();
+    const row = new Map<string, Signal>();
     seen.set(m.id, row);
     const ids = new Set<string>();
     for (const s of active) {
@@ -201,7 +233,16 @@ export function businessPlan(
         signals.find((x) => x?.mentioned) ??
         signals[0];
       if (!hit) continue;
-      row.set(s.id, hit);
+      // Compare identities across all confirmed aliases, without changing which actor is used for continuity.
+      const facts = m.subjectFacts?.filter((f) => signals.some((x) => x?.name === norm(f.subject))) ?? [];
+      const identities = new Set([s.entityId, ...facts.map((f) => f.subjectEntityId)].filter(Boolean));
+      const factIds =
+        identities.size > 1
+          ? []
+          : facts
+              .filter((f) => signals.some((x) => x?.anchored && x.name === norm(f.subject)))
+              .map((f) => f.id);
+      row.set(s.id, { ...hit, factIds });
       if (s.kind === 'client') {
         if (hit.direct || hit.participant) ids.add(s.id);
       } else if (!recall) {
@@ -270,6 +311,15 @@ export function businessPlan(
       }
     }
     for (const [id, sources] of votes) if (sources.size >= 2 && !choices.has(id)) choices.set(id, 'history');
+    // Subject facts describe this meeting only. Never use them as a prior label or a propagation seed.
+    for (const [id, hit] of row) {
+      if (
+        hit?.factIds.length &&
+        !choices.has(id) &&
+        (active.some((s) => s.id === id && s.kind === 'client') || recall?.get(m.id)?.scopeId === id)
+      )
+        choices.set(id, 'subject');
+    }
     const contenders = active.filter(
       (s) => s.kind === 'project' && (row.get(s.id)?.competing || choices.has(s.id)),
     );
@@ -280,7 +330,12 @@ export function businessPlan(
         (candidate.kind === 'client' ||
           (contenders.length === 1 && (!recall || recall.get(m.id)?.scopeId === scope)))
       )
-        result.push({ meeting: m.id, scope, reason });
+        result.push({
+          meeting: m.id,
+          scope,
+          reason,
+          ...(reason === 'subject' ? { factIds: row.get(scope)!.factIds } : {}),
+        });
     }
   }
   return result;

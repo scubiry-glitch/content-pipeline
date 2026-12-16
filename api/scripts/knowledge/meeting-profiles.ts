@@ -23,9 +23,20 @@ export async function learnFromFeedback(
   deny: Set<string>,
   ranked: Rank,
   coldRank: Rank,
+  subjectMode = false,
 ) {
   const roster = await rosterForBusiness(db, ws, docs);
+  const facts = subjectMode
+    ? await (
+        await import('../../src/modules/content-library/index.js')
+      ).readMeetingSubjectFacts(
+        db,
+        ws,
+        docs.map((m) => m.id),
+      )
+    : [];
   docs = roster.docs;
+  const subjectDocs = docs.map((m) => ({ ...m, subjectFacts: facts.filter((t) => t.meetingId === m.id) }));
   const first = businessPlan(docs, scopes, history, deny, ranked);
   const back = businessPlan(docs, scopes, [], deny, coldRank);
   const rejected = await db.query(
@@ -59,6 +70,12 @@ export async function learnFromFeedback(
   const coldProfiles = scopeProfiles(docs, scopes, direct, deny);
   const arrival = applyProfiles(first, arrivalProfiles, scopes, ranked);
   const cold = applyProfiles(back, coldProfiles, scopes, coldRank);
+  const subjectArrival = subjectMode
+    ? applyProfiles(businessPlan(subjectDocs, scopes, history, deny, ranked), arrivalProfiles, scopes, ranked)
+    : arrival;
+  const subjectCold = subjectMode
+    ? applyProfiles(businessPlan(subjectDocs, scopes, [], deny, coldRank), coldProfiles, scopes, coldRank)
+    : cold;
   const available = (signal: Feedback['signal']) =>
     docs.filter((m) =>
       feedback.some(
@@ -73,8 +90,13 @@ export async function learnFromFeedback(
   return {
     arrival,
     cold,
+    subjectArrival,
+    subjectCold,
     stats: {
       ...roster.stats,
+      subjectMeetings: new Set(facts.map((t) => t.meetingId)).size,
+      firstSubject: subjectArrival.filter((t) => t.reason === 'subject').length,
+      coldSubject: subjectCold.filter((t) => t.reason === 'subject').length,
       confirmedAvailable: available('confirmed'),
       recordedAvailable: available('recorded'),
       rejectedAvailable: available('rejected'),
@@ -84,4 +106,47 @@ export async function learnFromFeedback(
       coldCandidates: [...coldProfiles.values()].flat().filter((r) => r.action === 'bind').length,
     },
   };
+}
+
+// Descriptive counts only. Use the reference labels after prediction and never pass the result into scoring.
+export function subjectReach(
+  docs: BusinessMeeting[],
+  catalog: BusinessScope[],
+  refs: { meetingId: string; scopeId: string }[],
+  deny: ReadonlySet<string>,
+) {
+  const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
+  const labels = catalog
+    .filter((s) => s.status === 'active')
+    .map((s) => ({
+      ...s,
+      name: norm(s.name),
+      aliases: (s.aliases ?? []).map(norm),
+    }));
+  const rows = docs.map((m) => {
+    const text = norm(m.text);
+    const contains = (name: string) => name.length >= 2 && text.includes(name);
+    const actual = new Set(refs.filter((t) => t.meetingId === m.id).map((t) => t.scopeId));
+    return labels
+      .filter((s) => !deny.has(m.id + ':' + s.id))
+      .map((s) => ({
+        kind: s.kind,
+        reference: actual.has(s.id),
+        named: contains(s.name),
+        alias: s.aliases.some(contains),
+      }));
+  });
+  function stats(kind?: BusinessScope['kind']) {
+    const selected = rows.map((row) => row.filter((s) => !kind || s.kind === kind));
+    const count = (matches: (s: (typeof selected)[number][number]) => boolean) =>
+      selected.filter((row) => row.some(matches)).length;
+    return {
+      named: count((s) => s.named),
+      includingAliases: count((s) => s.named || s.alias),
+      referenced: count((s) => s.reference),
+      referenceNamed: count((s) => s.reference && s.named),
+      referenceIncludingAliases: count((s) => s.reference && (s.named || s.alias)),
+    };
+  }
+  return { any: stats(), project: stats('project'), client: stats('client') };
 }
