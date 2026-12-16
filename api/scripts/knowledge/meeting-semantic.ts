@@ -267,6 +267,7 @@ async function main() {
     const modes = args.filter(a => a === '--judge' || a === '--methods' || a === '--three-pass' || a === '--project-neighbors' || /^--(speech|role|delivery|brief)-model=/.test(a));
     const attribution=args.find(a=>a.startsWith('--attribution-model='))?.slice('--attribution-model='.length);
     if(args.some(a=>a.startsWith('--attribution-model='))&&(!attribution||!modes.some(m=>m.startsWith('--speech-model=')))) throw Error('attribution requires speech baseline and offline model');
+    if(args.includes('--project-worklines')&&!args.includes('--project-definitions')&&!args.includes('--project-neighbors'))throw Error('worklines require project definitions or neighbors');
     if(args.includes('--project-definitions')&&!args.includes('--project-cards'))throw Error('definitions require project cards');
     const excludes=args.filter(a=>a.startsWith('--exclude-workspace=')).map(a=>a.slice('--exclude-workspace='.length));
     if(excludes.length&&((!args.includes('--project-definitions')&&!args.includes('--project-neighbors'))||excludes.some(id=>!id)))throw Error('additional exclusions require project definitions or neighbors');
@@ -289,6 +290,7 @@ async function main() {
         attribution,
         args.includes('--project-cards'),
         args.includes('--project-definitions'),
+        args.includes('--project-worklines'),
       );
       console.log(JSON.stringify(result));
       return;

@@ -52,6 +52,7 @@ export function goalReport(
       typeof import('../../src/modules/meeting-notes/scope/projectCards.js').applyProjectCards
     >,
     definitions: import('./meeting-definitions.js').Results = [],
+    worklines: import('./meeting-worklines.js').Worklines = [],
   ) => {
     const additions = rows.flatMap((row) => {
       const scope = row.supported;
@@ -70,13 +71,30 @@ export function goalReport(
         return [];
       return [{ meeting: row.meeting, scope }];
     });
-    for (const r of definitions) {
+    const candidates = [
+      ...definitions.map((r) => ({
+        meeting: r.meeting,
+        accepted: r.accepted,
+        supported: r.evidence.length === 2,
+      })),
+      ...worklines.map((r) => ({
+        meeting: r.meeting,
+        accepted: r.accepted,
+        supported: r.lines.some(
+          (l) =>
+            l.scope === r.accepted &&
+            l.repeated &&
+            new Set(l.sources.filter((s) => s.scope === l.scope).map((s) => s.family)).size >= 2,
+        ),
+      })),
+    ];
+    for (const r of candidates) {
       const scope = r.accepted;
       if (
         !scope ||
         !sample.includes(r.meeting) ||
         !ids.includes(r.meeting) ||
-        r.evidence.length !== 2 ||
+        !r.supported ||
         deny.has(r.meeting + ':' + scope) ||
         additions.some((t) => t.meeting === r.meeting) ||
         !catalog.some((s) => s.id === scope && s.kind === 'project' && s.status === 'active') ||

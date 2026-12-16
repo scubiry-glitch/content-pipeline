@@ -1,3 +1,4 @@
+import { lineReport, type Worklines } from './meeting-worklines.js';
 import { definitionReport, type Results } from './meeting-definitions.js';
 import { projectCardReport } from './meeting-project-cards.js';
 import type { applyProjectCards } from '../../src/modules/meeting-notes/scope/projectCards.js';
@@ -216,7 +217,7 @@ export function evaluateWork(
   cards?: {
     first: ReturnType<typeof applyProjectCards>;
     back: ReturnType<typeof applyProjectCards>;
-    learned?: { first: Results; back: Results };
+    learned?: { first: Results; back: Results; lines?: { first: Worklines; back: Worklines } };
   },
 ) {
   const { rows, reserved, protectedNames } = input;
@@ -435,6 +436,24 @@ export function evaluateWork(
         ? {
             ...(cards.learned
               ? {
+                  ...(cards.learned.lines
+                    ? {
+                        worklineFirst: arrival.goals.withCards(
+                          ids,
+                          cards.first,
+                          cards.learned.first,
+                          cards.learned.lines.first,
+                        ),
+                        worklineBack: back.goals.withCards(
+                          ids,
+                          cards.back,
+                          cards.learned.back,
+                          cards.learned.lines.back,
+                        ),
+                        linesFirst: lineReport(cards.learned.lines.first, refs, deny, ids),
+                        linesBack: lineReport(cards.learned.lines.back, refs, deny, ids),
+                      }
+                    : {}),
                   learnedFirst: arrival.goals.withCards(ids, cards.first, cards.learned.first),
                   learnedBack: back.goals.withCards(ids, cards.back, cards.learned.back),
                   definitionsFirst: definitionReport(cards.learned.first, refs, deny, ids),

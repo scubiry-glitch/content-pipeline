@@ -39,11 +39,14 @@ export async function auditBusiness(
   attributionRoot?: string,
   projectCards = false,
   definitions = false,
+  worklines = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
   if (projectCards && (!speechRoot || !modelRoot || attributionRoot))
     throw Error('project cards require offline speech baseline');
+  if (worklines && !definitions && methodsOnly !== 'neighbors')
+    throw Error('worklines require project definitions');
   if (definitions && !projectCards) throw Error('definitions require project cards');
   const exclude = new Set<string>();
   const excludes = Array.isArray(excludeWs) ? excludeWs : excludeWs ? [excludeWs] : [];
@@ -211,7 +214,10 @@ export async function auditBusiness(
         roster.docs.map((d) => ({ ...d, workspace: ws })),
         scopes,
         (x) => encodeLocal(modelRoot, x),
+        worklines,
       );
+      const { projectWorklines } = await import('../../src/modules/meeting-notes/scope/projectWorklines.js');
+      const { lineReport } = await import('./meeting-worklines.js');
       const active = new Set(
         scopes.filter((s) => s.kind === 'project' && s.status === 'active').map((s) => s.id),
       );
@@ -225,6 +231,9 @@ export async function auditBusiness(
       const measure = (first: boolean) => {
         const frozen = findProjectNeighbors(cards, first);
         return {
+          ...(worklines
+            ? { lines: lineReport(projectWorklines(index, first, history, testIds), refs, deny, ids) }
+            : {}),
           support: projectSupport(cards, refs, deny, ids, first),
           all: projectNeighborhood(frozen, refs, deny, ids, parents),
           holdout: projectNeighborhood(frozen, refs, deny, holdout, parents),
@@ -466,10 +475,24 @@ export async function auditBusiness(
                   const { indexDefinitions, defineProjects } = await import(
                     '../../src/modules/meeting-notes/scope/projectDefinitions.js'
                   );
-                  const evidence = await indexDefinitions(ws, index, visibleDocs, scopes, (x) =>
-                    encodeLocal(modelRoot, x),
+                  const evidence = await indexDefinitions(
+                    ws,
+                    index,
+                    visibleDocs,
+                    scopes,
+                    (x) => encodeLocal(modelRoot, x),
+                    worklines,
+                  );
+                  const { projectWorklines } = await import(
+                    '../../src/modules/meeting-notes/scope/projectWorklines.js'
                   );
                   return {
+                    lines: worklines
+                      ? {
+                          first: projectWorklines(evidence, true, history, testIds),
+                          back: projectWorklines(evidence, false),
+                        }
+                      : undefined,
                     first: defineProjects(evidence, true, history, testIds),
                     back: defineProjects(evidence, false),
                   };

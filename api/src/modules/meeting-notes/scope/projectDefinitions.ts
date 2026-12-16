@@ -15,7 +15,7 @@ type Point = {
   terms: string[];
   slot: number;
 };
-type Example = { scope: string; id: string; goal: Point[]; delivery: Point[] };
+type Example = { scope: string; id: string; goal: Point[]; delivery: Point[]; actions: Point[] };
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
 const reject = /不属于|不涉及|不再负责|移交给|已取消|未入选|仅提及|例如|举例|备选|尚未决定/;
 
@@ -27,6 +27,7 @@ export async function indexDefinitions(
   docs: Input[],
   catalog: BusinessScope[],
   encode: Encoder,
+  includeAllActions = false,
 ) {
   if (!ws || cards.workspace !== ws) throw Error('project workspace mismatch');
   const eligible = new Set(cards.rows.map((r) => r.id));
@@ -79,15 +80,15 @@ export async function indexDefinitions(
       d.goals.map((value, i) => ({ key: 'objective:' + i, value })),
       2,
     );
-    const delivery = extract(
+    const actions = extract(
       d.nodes.flatMap((n) =>
         n.sourceText && ['mn.decision', 'mn.commitment'].includes(n.kind)
           ? [{ key: n.key, value: n.sourceText, actor: n.kind === 'mn.commitment' ? n.actor : undefined }]
           : [],
       ),
-      3,
+      includeAllActions ? d.nodes.length : 3,
     );
-    data.set(d.id, { id: d.id, goal, delivery });
+    data.set(d.id, { id: d.id, goal, delivery: actions.slice(0, 3), actions });
   }
   const vectors = texts.length ? await encode(texts) : [];
   if (vectors.length !== texts.length) throw Error('definition input mismatch');
