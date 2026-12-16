@@ -28,6 +28,14 @@ const veto = /仅提及|只举例|举例|比如|例如|备选|不参与|不属�
 const occurs = (s: string, n: string) =>
   s.includes(n) && (!/^[a-z0-9]+$/.test(n) || s.split(/[^a-z0-9]+/).includes(n));
 
+export function eligibleSubject(name: string, text: string, quote = '') {
+  const n = norm(name);
+  return (
+    n.length >= 2 && n.length <= 80 && !invalid.test(n) && /\p{L}/u.test(n) &&
+    occurs(text, n) && !veto.test(quote)
+  );
+}
+
 // A single vote for all renditions of the same meeting, including cycles and exact-copy chains.
 export function meetingFamilies(docs: { id: string; text: string }[], same: ReadonlyMap<string, string>) {
   const parents = new Map<string, string>();
@@ -189,11 +197,7 @@ export function discoverScopes(
         !ws ||
         c.workspaceId !== ws ||
         !c.sourceId ||
-        n.length < 2 ||
-        n.length > 80 ||
-        invalid.test(n) ||
-        !/\p{L}/u.test(n) ||
-        !occurs(d.text, n) ||
+        !eligibleSubject(n, d.text) ||
         d.negative.some((s) => occurs(s, n))
       )
         return [];

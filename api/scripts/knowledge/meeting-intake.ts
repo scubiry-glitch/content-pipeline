@@ -33,6 +33,13 @@ type Cohort = {
   base: Record<'first' | 'back', Proposal[]>;
 };
 
+export function ingressRows(c: Pick<Cohort, 'input' | 'receipts' | 'catalog'>) {
+  return c.input.flatMap((d) => {
+    const title = c.receipts.get(d.id);
+    return title === undefined ? [] : intakeTags({ ...d, title }, c.catalog, []);
+  });
+}
+
 // A successful analysis replaces intake, including a subsequent abstention.
 // A missing run can retain only a decision reached at the import itself.
 export function intakeStudy(c: Cohort) {
@@ -40,10 +47,7 @@ export function intakeStudy(c: Cohort) {
   const docs = c.input.map((d) => ({ workspace, id: d.id, when: d.ingestedAt ?? '', family: d.family }));
   const catalog = c.catalog.map((s) => ({ ...s, workspace }));
   const grade = { workspace, refs, deny, docs, catalog, roots: new Set<string>() };
-  const rows = c.input.flatMap((d) => {
-    const title = c.receipts.get(d.id);
-    return title === undefined ? [] : intakeTags({ ...d, title }, c.catalog, []);
-  });
+  const rows = ingressRows(c);
   const intake = freezeStack(grade, [{ name: 'ingress', rows }], true);
   const fallback = rows.filter((r) => !c.finished.has(r.meeting));
   const reconciled = freezeStack(

@@ -64,3 +64,42 @@ export async function readTypedMeetingSubjects(
   );
   return rows;
 }
+
+export type StageEndpoint = Pick<
+  TypedMeetingSubject,
+  'workspaceId' | 'meetingId' | 'id' | 'entityType' | 'quote'
+> & {
+  createdAt: string;
+  side: 'subject' | 'object';
+  name: string;
+  entity: string;
+  turns: number[];
+};
+
+// Keep the grammatical side. An object can be a topic, supplier or comparison target.
+// Return only the name recorded on this workspace's own fact.
+export async function readStageEndpoints(
+  db: IngestFactsQueryClient,
+  workspaceId: string,
+  ids: string[],
+): Promise<StageEndpoint[]> {
+  if (!workspaceId || !ids.length) return [];
+  const { rows } = await db.query(
+    `SELECT a.workspace_id::text AS "workspaceId",a.id AS "meetingId",f.id::text AS id,
+      f.context->>'quote' AS quote,f.context->'anchorTurns' AS turns,
+      to_char(f.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
+      p.side,p.name,p.entity,e.entity_type AS "entityType"
+    FROM content_facts f JOIN assets a ON a.id=f.asset_id AND a.workspace_id=$1
+    CROSS JOIN LATERAL (VALUES ('subject',f.subject,f.context->>'subjectEntityId'),
+      ('object',f.object,f.context->>'objectEntityId')) p(side,name,entity)
+    JOIN content_entities e ON e.id::text=p.entity AND (e.canonical_name=p.name OR p.name=ANY(e.aliases))
+    WHERE a.id=ANY($2::text[]) AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
+      AND a.metadata->>'archived' IS DISTINCT FROM 'true' AND a.confidentiality IN ('public','internal')
+      AND f.is_current IS TRUE AND f.superseded_by IS NULL AND f.context->>'meetingId'=a.id
+      AND f.context->>'source'='staged' AND f.context->>'quote' IS NOT NULL
+      AND e.entity_type IN ('company','organization','project')
+    ORDER BY a.id,f.id,p.side`,
+    [workspaceId, ids],
+  );
+  return rows;
+}

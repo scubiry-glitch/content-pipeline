@@ -54,6 +54,7 @@ export async function auditBusiness(
     | 'evolution'
     | 'parallel-actions'
     | 'intake'
+    | 'branch-subjects'
     | 'role-evidence'
     | 'story-logic'
     | 'stage-recall'
@@ -215,6 +216,7 @@ export async function auditBusiness(
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
   if (
     methodsOnly === 'intake' ||
+    methodsOnly === 'branch-subjects' ||
     methodsOnly === 'role-evidence' ||
     methodsOnly === 'parallel-actions' ||
     methodsOnly === 'evolution' ||
@@ -263,10 +265,15 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['stack', 'directory', 'party-ledger', 'role-evidence', 'intake'].includes(methodsOnly) ? base : undefined,
+        : ['stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
+    if (methodsOnly === 'branch-subjects') {
+      const { ingressRows } = await import('./meeting-intake.js');
+      const { finished } = timing;
+      base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
+    }
     if (methodsOnly === 'intake') {
       if (!validation) throw Error('intake requires validation');
       return intakeStudy({
@@ -311,6 +318,24 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  if (methodsOnly === 'branch-subjects') {
+    if (!validation || !timing) throw Error('branch subjects require validation');
+    const { readLogic } = await import('./meeting-story-logic.js');
+    const { readStageEndpoints } = await import('../../src/modules/content-library/index.js');
+    const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    const { branchStudy, readReservations, readAbout } = await import('./meeting-branch-subjects.js');
+    const { nodes, edges } = await readLogic(db, ws, ids);
+    const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
+    const cohort = {
+      workspace: ws, runs: timing.finished,
+      docs: docs.map(d => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
+    };
+    return branchStudy({
+      ...cohort, catalog: scopes.map(s => ({ ...s, workspace: ws })), deny,
+      facts: await readStageEndpoints(db, ws, ids), anchors: await readActionAnchors(db, ws, ids),
+      reservations: await readReservations(db, ws), about: await readAbout(db, ws, ids),
+    }, { ...cohort, nodes, edges }, base, refs);
+  }
   if (methodsOnly === 'role-evidence') {
     if (!validation || !timing) throw Error('role evidence requires validation');
     const { readRoster, roleStudy } = await import('./meeting-role-evidence.js');
