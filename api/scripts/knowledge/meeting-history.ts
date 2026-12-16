@@ -1,3 +1,4 @@
+import { projectMemory } from '../../src/modules/meeting-notes/scope/projectMemory.js';
 import { agendaProject, readProjectAgendas } from '../../src/modules/meeting-notes/scope/projectAgenda.js';
 import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
@@ -35,6 +36,10 @@ export function historyDays(
     for (const id of incoming) seen.add(id);
     return { prior, incoming };
   });
+}
+// 两个时间都由 PostgreSQL 输出为 UTC 固定六位小数，不经 Date 截断微秒。
+export function availableBindings(history: Awaited<ReturnType<typeof readProjectHistory>>, cutoff: string) {
+  return history.filter((h) => h.boundAt && h.boundAt < cutoff);
 }
 export function scoreProject(actual: string[], proposed: (string | undefined)[], rejected: string[] = []) {
   if (proposed.some((id) => id && rejected.includes(id))) return 'excluded';
@@ -101,6 +106,9 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       rejected.push(...events.rows.filter((x) => x.event === 'excluded'));
     }
     const projects = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
+    const asOfBindings = { ...projects };
+    const memoryReview = { ambiguous: 0, withReference: 0, consistent: 0, withoutReference: 0 };
+    let withEarlierBinding = 0;
     const descriptionReview = { ambiguous: 0, withReference: 0, consistent: 0, withoutReference: 0 };
     const agendaReview = { ambiguous: 0, withReference: 0, consistent: 0, withoutReference: 0 };
     const activeProjects = scopes.filter((s) => s.kind === 'project' && s.status === 'active');
@@ -119,13 +127,16 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       dated += incoming.length;
       const growth = await readGrowthInputs(snapshot, ws, null, meetingIds);
       profiles = growth.profiles.length;
-      const tags = planTags(
-        growth.meetings,
-        growth.profiles,
-        scopes,
-        history.filter((h) => prior.has(h.meetingId)),
-        agendas,
-      );
+      const earlier = history.filter((h) => prior.has(h.meetingId));
+      const memory = projectMemory(growth.meetings, earlier, scopes);
+      const tags = planTags(growth.meetings, growth.profiles, scopes, earlier, agendas);
+      const first = growth.meetings.find((m) => m.id === incoming[0])!;
+      const cutoff = order === 'day' ? first.date!.slice(0, 10) + 'T00:00:00.000000Z' : first.ingestedAt!;
+      const visible = availableBindings(earlier, cutoff);
+      const strict =
+        visible.length === earlier.length
+          ? tags
+          : planTags(growth.meetings, growth.profiles, scopes, visible, agendas);
       for (const id of incoming) {
         const actual = history.filter((h) => h.meetingId === id).map((h) => h.scopeId);
         const proposed = tags.filter((t) => t.kind === 'project' && t.meetings.includes(id)).map((t) => t.id);
@@ -135,9 +146,28 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
           rejected.filter((x) => x.meeting_id === id).map((x) => x.scope_id),
         );
         projects[outcome]++;
-        // 仅统计未自动选中的议程线索，不能计作成功绑定。
+        const current = growth.meetings.find((m) => m.id === id)!;
+        if (visible.length && actual.length) withEarlierBinding++;
+        const predicted = strict.filter((t) => t.kind === 'project' && t.meetings.includes(id)).map((t) => t.id);
+        asOfBindings[
+          scoreProject(
+            actual,
+            predicted,
+            rejected.filter((x) => x.meeting_id === id).map((x) => x.scope_id),
+          )
+        ]++;
         if (!proposed.length) {
-          const meeting = growth.meetings.find((m) => m.id === id)!;
+          const candidate = memory(current);
+          if (candidate === 'ambiguous') memoryReview.ambiguous++;
+          else if (candidate) {
+            if (!actual.length) memoryReview.withoutReference++;
+            else {
+              memoryReview.withReference++;
+              if (actual.includes(candidate.id)) memoryReview.consistent++;
+            }
+          }
+          // 同一场可能命中多种线索，独立计数，不能计作成功绑定。
+          const meeting = current;
           const candidateByDescription = descriptionProject(meeting, scopes);
           if (candidateByDescription === 'ambiguous') descriptionReview.ambiguous++;
           else if (candidateByDescription) {
@@ -216,6 +246,9 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       lost,
       moved,
       projects,
+      asOfBindings,
+      withEarlierBinding,
+      memoryReview,
       agendaReview,
       descriptionReview,
       misses,

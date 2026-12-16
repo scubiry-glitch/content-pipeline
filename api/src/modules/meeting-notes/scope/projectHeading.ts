@@ -1,12 +1,13 @@
 import { meetingHeading, type MeetingClue } from './subjectGrowth.js';
 import type { SuggestDb } from './suggestRepository.js';
 
-type Binding = { meetingId: string; scopeId: string };
+type Binding = { meetingId: string; scopeId: string; boundAt?: string };
 type Example = { scopeId: string; day: string; title: string };
 
 export async function readProjectHistory(db: SuggestDb, ws: string): Promise<Binding[]> {
   const r = await db.query(
-    `SELECT m.meeting_id::text AS "meetingId",m.scope_id::text AS "scopeId"
+    `SELECT m.meeting_id::text AS "meetingId",m.scope_id::text AS "scopeId",
+ to_char(m.bound_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "boundAt"
  FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
  WHERE m.workspace_id=$1 AND s.kind='project' AND m.reason IS DISTINCT FROM 'adr008:classification:v1'`,
     [ws],

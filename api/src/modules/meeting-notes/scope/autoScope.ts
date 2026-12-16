@@ -1,3 +1,4 @@
+import { projectMemory } from './projectMemory.js';
 import { agendaProject, tokenized, readProjectAgendas } from './projectAgenda.js';
 import { projectFromHistory, readProjectHistory } from './projectHeading.js';
 import { ScopeService } from './scopeService.js';
@@ -72,6 +73,7 @@ export function planTags(
   history: Parameters<typeof projectFromHistory>[1] = [],
   agendas = new Map<string, string[]>(),
 ) {
+  const memory = projectMemory(meetings, history, scopes);
   const lookup = projectFromHistory(meetings, history);
   const groups = new Map<string, { name: string; kind: Kind; ids: Set<string> }>();
   function add(kind: Kind, name: string, id: string) {
@@ -91,6 +93,11 @@ export function planTags(
         if (!agenda && !suggestion) {
           const clue = descriptionProject(m, scopes);
           if (clue && clue !== 'ambiguous' && clue.strong) add('project', clue.name, m.id);
+          else if (clue !== 'ambiguous') {
+            const learned = memory(m);
+            if (learned && learned !== 'ambiguous' && learned.strong && (!clue || clue.id === learned.id))
+              add('project', scopes.find((s) => s.id === learned.id)!.name, m.id);
+          }
         }
         if (agenda?.strong && (!suggestion || normalized(agenda.name) === suggestion.name))
           add('project', agenda.name, m.id);

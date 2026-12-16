@@ -140,6 +140,26 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query('UPDATE mn_scopes SET description=NULL WHERE workspace_id=$1 AND id=$2', [w, delivery]);
     await reconcileTags(db, w);
     expect(await autoCount()).toBe(0);
+    // 两次人工归属支持后续会议。隐藏早期来源后，自动标记不能作为新样本反向维持自己。
+    for (const [i, title] of ['港口扩建', '港口验收', '港口增班', '港口复盘'].entries()) {
+      await db.query('UPDATE assets SET is_hidden=false,title=$3,content=$4 WHERE workspace_id=$1 AND id=$2', [
+        w,
+        samples[i],
+        title,
+        [
+          '港口开始配送。今日配送到达港口。',
+          '港口配送已验收。明天调整港口配送。',
+          '增加港口配送。下周配送到港口。',
+          '港口配送已完成。港口安排新配送。',
+        ][i],
+      ]);
+    }
+    await reconcileTags(db, w);
+    expect(await autoCount()).toBe(2);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [w, samples[0]]);
+    await reconcileTags(db, w);
+    expect(await autoCount()).toBe(0);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

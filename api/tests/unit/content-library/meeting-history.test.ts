@@ -1,5 +1,10 @@
 import { expect, it, vi } from 'vitest';
-import { historyDays, scoreProject, replayHistory } from '../../../scripts/knowledge/meeting-history.js';
+import {
+  availableBindings,
+  historyDays,
+  scoreProject,
+  replayHistory,
+} from '../../../scripts/knowledge/meeting-history.js';
 
 it('按天同时留出，排除无日期和未来会议，不修改先前窗口', () => {
   const days = historyDays([
@@ -33,4 +38,18 @@ it('按入库顺序逐场回放补录，同一时间按会议 ID 排序', () => 
     { id: 'a', date: '2026-02-01', ingestedAt: '2026-03-01' },
   ];
   expect(historyDays(input, 'arrival').map((x) => x.incoming)).toEqual([['a'], ['b'], ['c']]);
+});
+it('绑定时间必须严格早于本批，不使用同刻、后来补标和时间未知的记录', () => {
+  const a = { meetingId: 'a', scopeId: 's', boundAt: '2026-01-02T00:00:00.000001Z' };
+  expect(
+    availableBindings(
+      [
+        a,
+        { ...a, boundAt: undefined },
+        { ...a, boundAt: '2026-01-02T00:00:00.000002Z' },
+        { ...a, boundAt: '2026-01-03T00:00:00.000000Z' },
+      ],
+      '2026-01-02T00:00:00.000002Z',
+    ),
+  ).toEqual([a]);
 });
