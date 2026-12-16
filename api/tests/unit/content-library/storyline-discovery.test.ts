@@ -205,3 +205,45 @@ it('标题末尾不能截断重复的议程主词，泛词和分票议程不能�
   expect(discoverLines([...pair('1', '评测'), ...pair('2', '评测')]).map((l) => l.label)).toEqual(['上线后评测']);
   expect(discoverLines([...pair('1', '项目'), ...pair('2', '项目')])).toHaveLength(0);
 });
+
+it('新会议让短词变成高频词时，保留早期归属且不再仅凭高频词吸收新证据', () => {
+  const nodes = ['退款', '退款', '退款', '退款'].map((title, i) => ({
+    ...q(String(i + 1), title, undefined, 'p'),
+    agenda: '退款',
+  }));
+  const first = discoverLines(nodes.slice(0, 3));
+  expect(first).toHaveLength(1);
+  const replay = discoverLines([...nodes].reverse());
+  expect(replay).toEqual(first);
+  expect(discoverLines(nodes.slice(2))).toHaveLength(1);
+  expect(discoverLines(nodes.slice(3))).toEqual([]);
+});
+
+it('后来的议程首次引入另一短词，不应倒改原先的唯一归属', () => {
+  const a = { ...q('1', '物流与退款', '1', 'p'), agenda: '结算' };
+  const b = { ...q('2', '物流', '2', 'p'), agenda: '物流' };
+  const c = { ...q('3', '退款', '3', 'p'), agenda: '退款' };
+  const before = discoverLines([a, b]);
+  expect(before).toHaveLength(1);
+  expect(discoverLines([a, b, c])).toEqual(before);
+});
+
+it('通用议程词不能成为项目主线，明确决策边不被后来同词抢走', () => {
+  for (const term of ['信息', '内容', '体验', '人员', '整理', '基础']) {
+    expect(discoverLines(['1', '2'].map((id) => ({ ...q(id, term, id, 'p'), agenda: term })))).toEqual([]);
+  }
+  const d = {
+    ...q('1', '议题：设备折旧', '1', 'p'),
+    kind: 'meeting_signal' as const,
+    signalType: 'decision' as const,
+    scopeIds: [],
+  };
+  const link = { ...q('2', '整理凭证清单', '1', 'p'), decision: '1' };
+  const base = [d, link, q('3', '议题：设备折旧', '3', 'p')];
+  expect(discoverLines([...base, q('4', '整理凭证清单', '4', 'p')])).toEqual(discoverLines(base));
+});
+
+it('主体的短名称不能单独作项目议题', () => {
+  const nodes = ['1', '2'].map((id) => ({ ...q(id, '远山', id, 'p'), subjects: ['远山集团'], agenda: '远山' }));
+  expect(discoverLines(nodes)).toEqual([]);
+});
