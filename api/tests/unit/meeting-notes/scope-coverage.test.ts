@@ -65,3 +65,31 @@ it('项目说明中的专用缩写和对应议程动作需要同时出现', () =
   expect(planTags([row], [], [p], [], new Map([['a', ['运输调度']]]))).toMatchObject([{ id: 'p' }]);
   expect(planTags([row], [], [p])).toEqual([]);
 });
+it('项目说明与相关方说明互证，正文独立重复项目名，不能把相关方所有会议都挂项目', () => {
+  const client = { ...scope, id: 'c', kind: 'client' as const, name: '东港', description: '航运调度评审' };
+  const project = { ...scope, description: '东港、南岛' };
+  const row = m('a', '东港调度评审', '航运路线已更新。明天开始航运测试。');
+  expect(planTags([row], [], [project, client]).filter((t) => t.kind === 'project')).toMatchObject([{ id: 'p' }]);
+  for (const text of ['东港确认。东港收到。东港同意。', row.text + '不涉及航运。', row.text + '东港不参与。'])
+    expect(planTags([{ ...row, text }], [], [project, client]).filter((t) => t.kind === 'project')).toEqual([]);
+});
+it('列举的完整业务对象在标题中分开表述，正文两部分需分别多次佐证', () => {
+  const p = { ...scope, description: '港口装卸、远洋调度' };
+  const row = m('a', '港口如何安排装卸', '港口排班。港口开放。港口有雨。装卸进度正常。装卸需增员。每天装卸。');
+  expect(planTags([row], [], [p])).toMatchObject([{ id: 'p' }]);
+  expect(planTags([{ ...row, text: row.text.split('装卸')[0] }], [], [p])).toEqual([]);
+});
+it('报告排除某项内容仍可作为报告佐证，明确排除报告则不标', () => {
+  const p = { ...scope, description: '行业报告、物流合同' };
+  const row = m('a', '行业报告讨论', '行业增速。行业动态。行业前景。报告要修改。报告已发出。报告不涉及单个公司。');
+  expect(planTags([row], [], [p])).toMatchObject([{ id: 'p' }]);
+  expect(planTags([{ ...row, text: row.text + '不涉及行业报告。' }], [], [p])).toEqual([]);
+});
+it('同条议程的两项独有业务与标题和正文交叉确认，单个通用词不足', () => {
+  const p = { ...scope, description: '港口/装卸/运费' };
+  const row = m('a', '运费调整计划', '本次运费会调整。');
+  const run = (title: string) => planTags([row], [], [p], [], new Map([['a', [title]]]));
+  expect(run('运费核对与装卸安排')).toMatchObject([{ id: 'p' }]);
+  expect(run('运费安排')).toEqual([]);
+  expect(run('仅提及运费与装卸')).toEqual([]);
+});

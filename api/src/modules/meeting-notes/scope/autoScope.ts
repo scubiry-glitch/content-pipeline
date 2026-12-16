@@ -94,6 +94,11 @@ export function planTags(
     const compatible =
       candidate &&
       (!projects.length ||
+        (candidate.anchored && !projects.some((p) => p.endsWith('项目'))) ||
+        (projects.some(
+          (p) => normalized(p).includes(normalized(candidate.name)) && normalized(m.title).includes(normalized(p)),
+        ) &&
+          !projects.some((p) => p.endsWith('项目'))) ||
         projects.every((p) => normalized(p).includes(normalized(candidate.name))) ||
         (candidate.technical && projects.length === 1 && !projects[0].endsWith('项目')) ||
         (!projects.some((p) => p.endsWith('项目')) &&

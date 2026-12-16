@@ -11,7 +11,7 @@ const generic =
 export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]) {
   const heading = norm(meetingHeading(m.title));
   const clients = new Set<string>();
-  const projects: (Scope & { technical: boolean })[] = [];
+  const projects: (Scope & { technical: boolean; anchored: boolean })[] = [];
   if (!heading || deny.test(heading) || avoid.test(heading)) return { clients, projects };
   const body = norm(m.text.replace(/<!--[\s\S]*?-->/g, ''));
   const rows = [
@@ -25,11 +25,31 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
   const titles = [...new Set(agendas.map(norm).filter((t) => !deny.test(t) && !avoid.test(t)))];
   const headingTokens = tokenized(heading);
   const surface = [heading, ...titles].join(' ');
+  // 举例仅跳过所在分句。区分“不涉及报告”和“报告不涉及个人信息”。
+  const counts = new Map<string, number>();
   const count = (key: string) => {
     if (!body.includes(key)) return 0;
-    const found = rows.filter((t) => t.includes(key));
-    if (found.some((t) => deny.test(t))) return 0;
-    return found.filter((t) => !avoid.test(t) && !deny.test(t)).length;
+    if (counts.has(key)) return counts.get(key)!;
+    let total = 0;
+    for (const row of rows) {
+      if (!row.includes(key)) continue;
+      let positive = false;
+      for (const part of row.split(',')) {
+        const at = part.lastIndexOf(key);
+        if (at < 0) continue;
+        if (
+          deny.test(part.slice(0, at)) ||
+          /无关|排除在外|不参与|不属于|不归属/.test(part.slice(at + key.length))
+        ) {
+          counts.set(key, 0);
+          return 0;
+        }
+        if (!avoid.test(part)) positive = true;
+      }
+      if (positive) total++;
+    }
+    counts.set(key, total);
+    return total;
   };
   for (const t of rows) {
     if (deny.test(t) || avoid.test(t)) continue;
@@ -136,6 +156,73 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
       }
       return false;
     });
+    // 仅拆分描述中独立列出的四字对象。两部分须按序在标题出现，正文分别验证。
+    const listed = description
+      .split(/[、,;:()/\n]/)
+      .map((t) => t.trim().replace(/等.*$/, ''))
+      .filter(Boolean);
+    // 同一议程同时讨论项目列出的两个独有对象，至少一个在标题和正文中均出现。
+    const objects = listed
+      .map((t) => t.replace(/类.+$/, ''))
+      .filter(
+        (t) =>
+          /^\p{Script=Han}{2,8}$/u.test(t) &&
+          !generic.test(t) &&
+          !/合作|数据|管理|平台|方案|服务|业务|产品|工作|项目/.test(t) &&
+          !scopes.some(
+            (other) => other.kind === 'project' && other.id !== s.id && norm(other.description ?? '').includes(t),
+          ),
+      );
+    const agendaPair = objects.some(
+      (a) =>
+        headingTokens.has(a) &&
+        count(a) > 0 &&
+        titles.some(
+          (t) => t.includes(a) && objects.some((b) => !b.includes(a) && !a.includes(b) && t.includes(b)),
+        ),
+    );
+    const paired = listed.some((term) => {
+      if (!/^\p{Script=Han}{4}$/u.test(term) || generic.test(term)) return false;
+      const first = term.slice(0, 2),
+        last = term.slice(2);
+      const at = heading.indexOf(first),
+        end = heading.indexOf(last, at + 2);
+      return at >= 0 && end >= at + 2 && end - at <= 8 && count(first) >= 3 && count(last) >= 3;
+    });
+    // 客户不能单独决定项目。要求项目与相关方互相指向，或具体业务也在标题中得到验证。
+    const linked = scopes.some((c) => {
+      if (c.kind !== 'client' || c.status !== 'active' || !c.description || deny.test(c.description)) return false;
+      const client = norm(c.name),
+        detail = norm(c.description);
+      if (client.length < 2 || generic.test(client) || !description.includes(client)) return false;
+      if (
+        scopes.some(
+          (other) =>
+            other.kind === 'project' && other.id !== s.id && norm(other.description ?? '').includes(client),
+        )
+      )
+        return false;
+      if (body.includes(client) && count(client) === 0) return false;
+      if (headingTokens.has(client) && detail.includes(key) && count(key) >= 2) return true;
+      if (!listed.includes(client) || client.length < 3) return false;
+      const service = [...detail.matchAll(/(?=([\p{Script=Han}]{3}))/gu)].some(
+        ([, word]) =>
+          !client.includes(word) &&
+          heading.includes(word) &&
+          body.includes(word) &&
+          !rows.some((t) => t.includes(word) && deny.test(t)),
+      );
+      return (
+        (count(client) >= 3 && service) ||
+        (headingTokens.has(client) &&
+          count(client) >= 1 &&
+          key.length >= 4 &&
+          heading.includes(key.slice(-2)) &&
+          count(key.slice(-2)) >= 3)
+      );
+    });
+    const anchored =
+      linked || listed.some((t) => t.length >= 3 && !generic.test(t) && headingTokens.has(t) && count(t) >= 3);
     const suffix = key.slice(-2);
     const shortened =
       key.length >= 4 &&
@@ -170,12 +257,15 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
       ((inTitle || role) && count(key) >= 3) ||
       [...phrases].some((k) => count(k) >= 3) ||
       compound ||
+      linked ||
+      paired ||
+      agendaPair ||
       shortened ||
       technical ||
       acronym ||
       contextual
     )
-      projects.push({ ...s, technical });
+      projects.push({ ...s, technical, anchored });
   }
   return { clients, projects };
 }
