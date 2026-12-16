@@ -94,6 +94,13 @@ export function planTags(
     const compatible =
       candidate &&
       (!projects.length ||
+        (candidate.settlement &&
+          projects.length === 1 &&
+          !normalized(m.title).includes(normalized(projects[0])) &&
+          !normalized(m.text)
+            .split(/[。!?;,\n]/)
+            .some((part) => part.includes(normalized(projects[0])) && /归属|隶属|项目名称|所属项目/.test(part)) &&
+          (!projects[0].endsWith('项目') || m.text.split(projects[0]).length === 2)) ||
         (candidate.anchored && !projects.some((p) => p.endsWith('项目'))) ||
         (projects.some(
           (p) => normalized(p).includes(normalized(candidate.name)) && normalized(m.title).includes(normalized(p)),

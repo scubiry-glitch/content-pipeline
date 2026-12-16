@@ -8,10 +8,34 @@ const avoid = /仅提及|备选|举例|例如|比如/;
 const generic =
   /^(?:技术支持|产品规划|项目管理|数据分析|工作安排|基础设施|业务发展|其他事项|日常工作|对外合作|沟通会议|项目|业务|产品|会议|平台|服务|公司|集团)$/;
 
+// 识别结算业务的不同表述，只对已经明确覆盖资金和分账的项目生效。
+function settlementEvidence(heading: string, titles: string[], rows: string[]) {
+  const focus = [heading, ...titles].join(' ');
+  if (
+    !/分佣|佣金分配|垫资|垫款|垫付|调剂|调拨/.test(focus) ||
+    /薪酬|工资核算|(?:物资|设备|库存|人员|岗位|人力|货物|资源)(?:调剂|调拨)/.test(focus)
+  )
+    return false;
+  const subject = /分账|结算|资金|佣金|分佣|垫资|调剂|调拨|分润|垫款|垫付|清算/;
+  if (rows.some((t) => t.split(',').some((c) => deny.test(c) && subject.test(c)))) return false;
+  const evidence = rows.filter((t) => !deny.test(t) && !avoid.test(t));
+  const occurrences = (pattern: RegExp) => evidence.filter((t) => pattern.test(t)).length;
+  if (occurrences(/合作|代理商|经销商/) < 2) return false;
+  if (/分佣|佣金分配/.test(focus))
+    return (
+      occurrences(/提成|分佣/) >= 3 &&
+      occurrences(/(?:贡献|分配|支付|签约|结算).{0,8}佣金|佣金.{0,8}(?:分配|支付|结算)/) > 0
+    );
+  if (occurrences(/资金/) < 3) return false;
+  if (/垫资|垫款|垫付/.test(focus))
+    return occurrences(/垫.{0,8}资金|资金.{0,8}垫/) > 0 && occurrences(/筹措|自有资金|资金.{0,5}缺口/) > 0;
+  return occurrences(/分成(?!几|两|三|四|五|多|不同|以下)/) >= 3 && occurrences(/投资|利润|收益/) > 0;
+}
+
 export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]) {
   const heading = norm(meetingHeading(m.title));
   const clients = new Set<string>();
-  const projects: (Scope & { technical: boolean; anchored: boolean })[] = [];
+  const projects: (Scope & { technical: boolean; anchored: boolean; settlement: boolean })[] = [];
   if (!heading || deny.test(heading) || avoid.test(heading)) return { clients, projects };
   const body = norm(m.text.replace(/<!--[\s\S]*?-->/g, ''));
   const rows = [
@@ -59,6 +83,7 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
       if (!/这个|那个|这些|我们|你们|整个|最后|就是|个人|现在|他们|一个|咱们/.test(hit[1])) clients.add(hit[1]);
     }
   }
+  const settlementFocus = settlementEvidence(heading, titles, rows);
   for (const s of scopes) {
     const key = norm(s.name);
     if (key.length < 2 || generic.test(key)) continue;
@@ -241,6 +266,11 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
         count(term) >= 3 &&
         !scopes.some((other) => other.id !== s.id && norm(other.description ?? '').includes(term)),
     );
+    const settlement =
+      settlementFocus &&
+      /资金/.test(description) &&
+      /分账|分润/.test(description) &&
+      /结算|清算/.test(description);
     const contextual =
       key.length >= 2 &&
       count(key) >= 3 &&
@@ -256,6 +286,7 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
     if (
       ((inTitle || role) && count(key) >= 3) ||
       [...phrases].some((k) => count(k) >= 3) ||
+      settlement ||
       compound ||
       linked ||
       paired ||
@@ -265,7 +296,7 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
       acronym ||
       contextual
     )
-      projects.push({ ...s, technical, anchored });
+      projects.push({ ...s, technical, anchored, settlement });
   }
   return { clients, projects };
 }
