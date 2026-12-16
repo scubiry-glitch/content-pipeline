@@ -1,4 +1,4 @@
-import { discoverLines } from './discovery.js';
+import { advanceDiscovery, readGrowthState } from './growthJournal.js';
 import {
   deriveIssueLines,
   projectAggregation,
@@ -198,10 +198,11 @@ export async function prepareAggregation(
   const unassigned = derived.review.filter(ref => !existingMembers.has(sourceKey(ref)));
   // 自动线先按原始来源恢复身份，再由 applyDecisions 排除指定成员。否则两场中移除一场后无法撤销。
   const rejected = new Set(edits.filter(e => !e.included && !e.key.startsWith('auto:')).map(sourceKey));
-  const auto = inputs.growth ? discoverLines(unassigned.flatMap(ref => {
+  const discovery = inputs.growth ? advanceDiscovery(unassigned.flatMap(ref => {
     const node = visible.get(sourceKey(ref));
     return node && ref.reason !== 'protected' && !rejected.has(sourceKey(ref)) ? [node] : [];
-  }), currentSubjects) : [];
+  }), await readGrowthState(db,ws,scope), currentSubjects) : undefined;
+  const auto = discovery?.lines ?? [];
   const joined = new Set(auto.flatMap(l => l.members.map(m => sourceKey(m.node))));
   const result = projectAggregation(
     [...base, ...auto, ...derived.lines.filter((l) => !stored.get(l.key)?.merged_into)],
@@ -234,6 +235,7 @@ export async function prepareAggregation(
   };
   return {
     catalog,
+    growthChanges: discovery?.changes ?? [],
     writable,
     stored,
     view,

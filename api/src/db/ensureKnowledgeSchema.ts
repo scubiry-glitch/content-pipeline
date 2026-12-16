@@ -30,6 +30,7 @@ const migrations = [
   '041-moment-pushes.sql',
   '042-dispatch-cloud-worker-14.sql',
   '043-moment-card-art.sql',
+  '044-storyline-growth-journal.sql',
 ];
 export async function ensureKnowledgeSchema(
   runSql: (sql: string) => Promise<unknown>,

@@ -135,6 +135,26 @@ it.each(['cold', 'warm'])(
         }
       }
     }
+    if (mode === 'warm') {
+      const journal = async () =>
+        tx(
+          async (db) =>
+            (
+              await db.query(
+                'SELECT count(*)::int AS n FROM cl_storyline_growth_events WHERE workspace_id=$1 AND scope_id IS NULL',
+                [ws],
+              )
+            ).rows[0].n,
+        );
+      const count = await journal();
+      expect(count).toBeGreaterThan(0);
+      await board();
+      expect(await journal()).toBe(count);
+      await refreshWorkspaceSuggestions(ws, { source: 'nightly' }, { tx: withWorkspaceTx });
+      const refreshed = await journal();
+      await refreshWorkspaceSuggestions(ws, { source: 'nightly' }, { tx: withWorkspaceTx });
+      expect(await journal()).toBe(refreshed);
+    }
     const initial = await board();
     if (mode === 'warm') expect(initial.items[0].meetingCount).toBe(2);
     const count = initial.total;
@@ -285,7 +305,17 @@ it.each(['cold', 'warm'])(
       expect(r.statusCode, r.body).toBe(200);
       await consumer()(target.id);
     };
+    const journalHistory = () =>
+      tx(async (db) =>
+        (
+          await db.query(
+            'SELECT reason FROM cl_storyline_growth_events WHERE workspace_id=$1 AND meeting_id=$2 ORDER BY event_id',
+            [ws, target.id],
+          )
+        ).rows.map((r) => r.reason),
+      );
     await archive('archive');
+    expect((await journalHistory()).at(-1)).toEqual('withdrawn');
     expect(JSON.stringify(await board())).not.toContain(target.question);
     const idx = await app.inject('/api/v1/knowledge/storylines?limit=200');
     expect(
@@ -294,6 +324,7 @@ it.each(['cold', 'warm'])(
     ).toBe(4);
     expect(await service.listScopesForMeeting(target.id)).toHaveLength(0);
     await archive('unarchive');
+    expect((await journalHistory()).at(-1)).toEqual('restored');
     expect((await board()).version).toBe(last.version);
     const pause = async (paused: boolean) => {
       const r = await app.inject({
@@ -303,7 +334,10 @@ it.each(['cold', 'warm'])(
       });
       expect(r.statusCode, r.body).toBe(200);
     };
+    const beforePause = await journalHistory();
     await pause(true);
+    await refreshWorkspaceSuggestions(ws, { source: 'nightly' }, { tx: withWorkspaceTx });
+    expect(await journalHistory()).toEqual(beforePause);
     expect((await board()).total).toBe(0);
     await pause(false);
     expect((await board()).version).toBe(last.version);
@@ -448,6 +482,18 @@ it('试点工作区仅已绑定的项目可归线及添加相关方，事件和�
     expect((await service.listScopesForMeeting(id)).map((s) => s.name).sort()).toEqual(
       ['松柏社', '试点项目'].sort(),
     );
+  const tracked = await withWorkspaceTx(
+    pilot,
+    async (db) =>
+      (
+        await db.query(
+          'SELECT DISTINCT meeting_id,scope_id FROM cl_storyline_growth_events WHERE workspace_id=$1',
+          [pilot],
+        )
+      ).rows,
+  );
+  expect(tracked.map((r) => r.meeting_id).sort()).toEqual([...inside].sort());
+  expect(tracked.every((r) => r.scope_id === project)).toBe(true);
   for (const id of outside) expect(await service.listScopesForMeeting(id)).toHaveLength(0);
   for (const table of ['mn_scope_suggestions', 'mn_scope_tag_events']) {
     expect(
@@ -528,10 +574,19 @@ it('未绑定会议可只读识别跨会主体与项目，重复文档不增证�
     const { replayHistory } = await import('../../../scripts/knowledge/meeting-history.js');
     const replay = await replayHistory(db, shadow);
     expect(replay).toMatchObject({
-      days: 2, dated: 2, lines: 1, assigned: 2, continued: 0, projects: { excluded: 1, unverified: 1 },
+      days: 2,
+      dated: 2,
+      lines: 1,
+      assigned: 2,
+      continued: 0,
+      projects: { excluded: 1, unverified: 1 },
     });
     expect(await replayHistory(db, shadow, 'arrival')).toMatchObject({
-      order: 'arrival', batches: 2, assigned: 2, lost: 0, moved: 0,
+      order: 'arrival',
+      batches: 2,
+      assigned: 2,
+      lost: 0,
+      moved: 0,
     });
     expect(JSON.stringify(replay)).not.toMatch(/青山|远航|海岛/);
     expect((await db.query('SELECT 1 FROM mn_scope_members WHERE workspace_id=$1', [shadow])).rowCount).toBe(0);

@@ -53,6 +53,8 @@ export async function installReplaySchema(db: Pool) {
     '027-storyline-goals',
     '033-storyline-reorg',
     '034-storyline-signals',
+    '044-storyline-growth-journal',
+    '044-storyline-growth-journal', // 验证重复执行
   ])
     await db.query(readFileSync('src/modules/content-library/migrations/' + file + '.sql', 'utf8'));
 }

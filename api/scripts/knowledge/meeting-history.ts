@@ -10,7 +10,7 @@ import {
 } from '../../src/modules/meeting-notes/scope/subjectGrowth.js';
 import type { StorylineQueryClient } from '../../src/modules/content-library/storylines/repository.js';
 import { loadRoutingInputs } from '../../src/modules/content-library/storylines/routingInputs.js';
-import { discoverLines } from '../../src/modules/content-library/storylines/discovery.js';
+import { advanceDiscovery, type GrowthState } from '../../src/modules/content-library/storylines/growthJournal.js';
 import { sourceKey, type AggregateLine } from '../../src/modules/content-library/storylines/aggregation.js';
 
 type ReplayOrder = 'day' | 'arrival';
@@ -107,6 +107,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       signals = 0,
       profiles = 0,
       dated = 0;
+    let state: GrowthState = new Map();
     const seenLines = new Set<string>();
     for (const { prior, incoming } of days) {
       const meetingIds = new Set([...prior, ...incoming]);
@@ -147,7 +148,9 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       if (!enabled || candidates.some((n) => !n.meetingId || !meetingIds.has(n.meetingId)))
         throw Error('window mismatch');
       signals = candidates.length;
-      const lines = discoverLines(candidates);
+      const step = advanceDiscovery(candidates, state);
+      const lines = step.lines;
+      state = step.state;
       const current = owners(lines);
       const keys = new Set(previous.values());
       for (const line of lines) {
@@ -158,7 +161,9 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       for (const [id, key] of previous)
         if (!current.has(id)) lost++;
         else if (current.get(id) !== key) moved++;
-      const retry = owners(discoverLines([...candidates, ...candidates].reverse()));
+      const repeated = advanceDiscovery([...candidates, ...candidates].reverse(), state);
+      if (repeated.changes.length) throw Error('duplicate journal events');
+      const retry = owners(repeated.lines);
       if (current.size !== retry.size || [...current].some(([id, key]) => retry.get(id) !== key))
         throw Error('unstable replay');
       previous = current;

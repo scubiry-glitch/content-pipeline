@@ -8,6 +8,7 @@ const generic =
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
 
 // 只从独立会议的原始节点抽取短语，同一个主体和同场多份分析都不能单独造线。
+const phaseOnly = /^(?:第?[零一二三四五六七八九十百0-9]+(?:期|阶段|轮|批|步))+$/;
 function phrases(n: Evidence) {
   let text = n.title.normalize('NFKC').slice(0, 240);
   text = text.replace(/(?:最可能错在|前提是有|成立的前提是|最可能错的地方是)/g, '。');
@@ -19,7 +20,7 @@ function phrases(n: Evidence) {
   );
   const out = new Set<string>();
   for (const part of parts) {
-    if (part.length < 4 || generic.test(part)) continue;
+    if (part.length < 4 || generic.test(part) || phaseOnly.test(part)) continue;
     const words = [...segmenter.segment(part)].filter((w) => w.isWordLike).map((w) => w.segment);
     if (!n.project && !n.subjects.length && part.length >= 6 && part.length <= 24 && words.length >= 3)
       out.add(part);
@@ -55,7 +56,11 @@ function independentTopic(node: Evidence, label: string) {
 
 const arrival = (n: Evidence) => n.ingestedAt ?? n.at ?? '';
 
-export function discoverLines(nodes: Evidence[], subjects = new Map<string, string>()): AggregateLine[] {
+export function discoverLines(
+  nodes: Evidence[],
+  subjects = new Map<string, string>(),
+  positions = new Map<string, number>(),
+): AggregateLine[] {
   const projects = new Map<string, Evidence[]>();
   for (const n of new Map(nodes.map((n) => [sourceKey(n), n])).values()) {
     if (n.projectConflict || !n.meetingId) continue;
@@ -69,6 +74,7 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
       .get(project)!
       .sort(
         (a, b) =>
+          (positions.get(a.meetingId!) ?? 0) - (positions.get(b.meetingId!) ?? 0) ||
           arrival(a).localeCompare(arrival(b)) ||
           a.meetingId!.localeCompare(b.meetingId!) ||
           sourceKey(a).localeCompare(sourceKey(b)),
@@ -80,7 +86,7 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     // 从当前可见输入重建每个项目的历史。新词频只影响尚未归属的来源，撤回后仍可重算。
     for (let i = 0; i < sorted.length; i++) {
       if (i + 1 < sorted.length && (!project || sorted[i].meetingId === sorted[i + 1].meetingId)) continue;
-      extendLines(sorted.slice(0, i + 1), subjects, lines, assigned, tokenCache, phraseCache);
+      extendLines(sorted.slice(0, i + 1), subjects, lines, assigned, tokenCache, phraseCache, positions);
     }
     attachReferences(sorted, subjects, lines, assigned);
     output.push(...lines);
@@ -99,6 +105,7 @@ function extendLines(
   assigned: Set<string>,
   tokenCache: Map<string, Set<string>>,
   phraseCache: Map<Evidence, string[]>,
+  positions: Map<string, number>,
 ) {
   const bins = new Map<string, { label: string; members: Map<string, Evidence> }>();
   const agendaTerms = agendaTopics(sorted, tokenCache);
@@ -114,6 +121,7 @@ function extendLines(
     if (!phraseCache.has(node)) phraseCache.set(node, phrases(node));
     const boundary = node.project || [...node.subjects].sort().join('|');
     for (let label of [...phraseCache.get(node)!, ...(agendaTerms.get(node) ?? [])]) {
+      if (phaseOnly.test(label)) continue;
       const weak = !boundary && !independentTopic(node, label);
       const context = contexts.get(node.meetingId);
       if (weak && (!context || node.decision || !contextObject(label, context))) continue;
@@ -152,7 +160,10 @@ function extendLines(
   for (const [key, bin] of bins) {
     const members = [...bin.members.values()];
     const second = members.find((n) => n.meetingId !== members[0].meetingId);
-    if (second) established.set(key, arrival(second));
+    if (second) {
+      const position = positions.get(second.meetingId!);
+      established.set(key, position === undefined ? arrival(second) : String(position).padStart(16, '0'));
+    }
   }
   const ranked = [...bins.entries()]
     .filter(([key]) => established.has(key))

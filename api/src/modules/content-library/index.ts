@@ -299,3 +299,4 @@ export {
 
 export { bellaArtwork } from './infographics/bellaArtwork.js';
 export { readDocumentSignals } from './researchSignals.js';
+export { recordStorylineGrowth } from './storylines/recordGrowth.js';
