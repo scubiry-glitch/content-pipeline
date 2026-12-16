@@ -76,3 +76,33 @@ it('否定仅约束所在分句，不抹掉独立标题中的项目', () => {
   const ms = [m('a', '星港项目 周会。仅提及样板项目'), m('b', '不涉及星港项目。其他议题')];
   expect(planTags(ms, [], [s])).toMatchObject([{ id: 'p', meetings: ['a'] }]);
 });
+
+it('多个独立议程以唯一项目名开头且正文印证才补打，标题提及和单议程不足', () => {
+  const s = { id: 'p', kind: 'project' as const, name: '物流', status: 'active' };
+  const base = m('m', '周例会', '物流已确认时间。物流另行核对费用。');
+  const agenda = ['物流 定价', '物流 对账', '预算审核'];
+  const run = (titles = agenda, meeting = base, scopes = [s]) =>
+    planTags([meeting], [], scopes, [], new Map([['m', titles]]));
+  expect(run()).toMatchObject([{ id: 'p', meetings: ['m'] }]);
+  expect(run(['物流 定价', '物流 定价', '预算审核'])).toEqual([]);
+  expect(run(agenda, { ...base, text: '例如物流。仅提及物流。' })).toEqual([]);
+  expect(run(agenda, { ...base, title: '本次不涉及物流' })).toEqual([]);
+  expect(run(agenda, base, [{ ...s, status: 'archived' }])).toEqual([]);
+  expect(
+    run([...agenda, '仓库 定价', '仓库 预算'], { ...base, title: '物流 仓库协调' }, [
+      s,
+      { ...s, name: '仓库', id: 'q' },
+    ]),
+  ).toEqual([]);
+  expect(run(agenda, base, [])).toEqual([]);
+});
+
+it('复合项目名按完整分词边界命中，截断词和议程编号副本不能自证', () => {
+  const s = { id: 'p', kind: 'project' as const, name: '海岛配送', status: 'active' };
+  const input = m('m', '临时例会', '海岛配送已经完成。海岛配送需要复盘。');
+  const run = (titles: string[], name = s.name) =>
+    planTags([input], [], [{ ...s, name }], [], new Map([['m', titles]]));
+  expect(run(['海岛配送 定价', '海岛配送 路线'])).toHaveLength(1);
+  expect(run(['海岛配送 定价', '海岛配送 路线'], '海岛配')).toEqual([]);
+  expect(run(['海岛配送 定价1', '海岛配送 定价2'])).toEqual([]);
+});

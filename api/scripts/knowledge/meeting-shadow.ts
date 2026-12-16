@@ -1,3 +1,4 @@
+import { readProjectAgendas } from '../../src/modules/meeting-notes/scope/projectAgenda.js';
 // ADR-008 单日影子核对。按资产创建时间选取新增会议，仅会议信号可作跨会证据。
 import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
@@ -97,7 +98,13 @@ export async function shadowDay(db: StorylineQueryClient, ws: string, pilot: str
       "SELECT id,name,kind,status FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
       [ws],
     );
-    const tags = planTags(meetings, profiles, scopes.rows, await readProjectHistory(db, ws));
+    const tags = planTags(
+      meetings,
+      profiles,
+      scopes.rows,
+      await readProjectHistory(db, ws),
+      await readProjectAgendas(db, ws, meetings),
+    );
     const simulated: StorylineQueryClient = {
       query: async (sql, args) => {
         const result = await db.query(sql, args);

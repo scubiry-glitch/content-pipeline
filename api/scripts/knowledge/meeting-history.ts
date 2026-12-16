@@ -1,3 +1,4 @@
+import { agendaProject, readProjectAgendas } from '../../src/modules/meeting-notes/scope/projectAgenda.js';
 import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
 import { Client } from 'pg';
@@ -75,6 +76,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       },
     };
     const { meetings } = await readGrowthInputs(snapshot, ws, null);
+    const agendas = await readProjectAgendas(db, ws, meetings);
     const days = historyDays(meetings, order);
     const history = await readProjectHistory(db, ws);
     const scopes = (
@@ -99,6 +101,8 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       rejected.push(...events.rows.filter((x) => x.event === 'excluded'));
     }
     const projects = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
+    const agendaReview = { ambiguous: 0, withReference: 0, consistent: 0, withoutReference: 0 };
+    const activeProjects = scopes.filter((s) => s.kind === 'project' && s.status === 'active');
     const misses = { noTitleMatch: 0, otherProjectClues: 0, insufficientHistory: 0 };
     let lost = 0,
       moved = 0;
@@ -119,6 +123,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
         growth.profiles,
         scopes,
         history.filter((h) => prior.has(h.meetingId)),
+        agendas,
       );
       for (const id of incoming) {
         const actual = history.filter((h) => h.meetingId === id).map((h) => h.scopeId);
@@ -129,6 +134,24 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
           rejected.filter((x) => x.meeting_id === id).map((x) => x.scope_id),
         );
         projects[outcome]++;
+        // 仅统计未自动选中的议程线索，不能计作成功绑定。
+        if (!proposed.length) {
+          const meeting = growth.meetings.find((m) => m.id === id)!;
+          const clue = agendaProject(
+            meeting,
+            agendas.get(id) ?? [],
+            activeProjects.map((s) => s.name),
+          );
+          if (clue === 'ambiguous') agendaReview.ambiguous++;
+          else if (clue) {
+            const candidate = activeProjects.find((s) => s.name === clue.name);
+            if (!actual.length) agendaReview.withoutReference++;
+            else {
+              agendaReview.withReference++;
+              if (actual.includes(candidate?.id)) agendaReview.consistent++;
+            }
+          }
+        }
         if (outcome === 'miss') {
           const m = growth.meetings.find((x) => x.id === id)!;
           const name = scopes.find((s) => s.id === actual[0])?.name;
@@ -183,6 +206,7 @@ export async function replayHistory(db: StorylineQueryClient, ws: string, order:
       lost,
       moved,
       projects,
+      agendaReview,
       misses,
     };
   } finally {

@@ -1,3 +1,4 @@
+import { agendaProject, readProjectAgendas } from './projectAgenda.js';
 import { projectFromHistory, readProjectHistory } from './projectHeading.js';
 import { ScopeService } from './scopeService.js';
 import { createHash } from 'node:crypto';
@@ -14,6 +15,7 @@ export function planTags(
   profiles: Profile[],
   scopes: Scope[],
   history: Parameters<typeof projectFromHistory>[1] = [],
+  agendas = new Map<string, string[]>(),
 ) {
   const lookup = projectFromHistory(meetings, history);
   const groups = new Map<string, { name: string; kind: Kind; ids: Set<string> }>();
@@ -25,16 +27,23 @@ export function planTags(
   const names = scopes.filter((s) => s.kind === 'project').map((s) => s.name);
   for (const m of meetings) {
     const { projects, clients } = meetingNames(m, names);
-    if (projects.length === 1) add('project', projects[0], m.id);
-    if (!projects.length) {
-      const suggestion = lookup(m);
-      if (
-        suggestion &&
-        scopes.some(
-          (s) => s.kind === 'project' && s.id === suggestion.scopeId && normalized(s.name) === suggestion.name,
+    const agenda = agendaProject(m, agendas.get(m.id) ?? [], names);
+    if (agenda !== 'ambiguous') {
+      if (projects.length === 1 && (!agenda?.strong || normalized(agenda.name) === normalized(projects[0])))
+        add('project', projects[0], m.id);
+      if (!projects.length) {
+        const suggestion = lookup(m);
+        if (agenda?.strong && (!suggestion || normalized(agenda.name) === suggestion.name))
+          add('project', agenda.name, m.id);
+        if (
+          !agenda?.strong &&
+          suggestion &&
+          scopes.some(
+            (s) => s.kind === 'project' && s.id === suggestion.scopeId && normalized(s.name) === suggestion.name,
+          )
         )
-      )
-        add('project', suggestion.name, m.id);
+          add('project', suggestion.name, m.id);
+      }
     }
     for (const p of profiles) {
       const history = p.history.find((h) => h.meetingId === m.id);
@@ -84,6 +93,7 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
     profiles,
     scopes,
     allowed ? [] : await readProjectHistory(db, ws),
+    allowed ? new Map() : await readProjectAgendas(db, ws, meetings),
   );
   const desired: { meeting: string; scope: string; kind: Kind }[] = [];
   for (const tag of tags) {

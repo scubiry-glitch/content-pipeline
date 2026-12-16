@@ -107,6 +107,25 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [w, samples[0]]);
     await reconcileTags(db, w);
     expect(await autoCount()).toBe(0);
+    await db.query('CREATE TABLE mn_agenda_items(workspace_id uuid,meeting_id uuid,title text)');
+    const focus = randomUUID();
+    await db.query(
+      "INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'周例会','配送需要对账。配送成本下降。')",
+      [focus, w],
+    );
+    await db.query("INSERT INTO mn_agenda_items VALUES($1,$2,'配送 定价'),($3,$2,'配送 结算')", [w, focus, other]);
+    await reconcileTags(db, w);
+    expect(await autoCount()).toBe(0);
+    await db.query("INSERT INTO mn_agenda_items VALUES($1,$2,'配送 结算')", [w, focus]);
+    await reconcileTags(db, w);
+    expect(await autoCount()).toBe(1);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query("UPDATE mn_agenda_items SET title='其他议题' WHERE workspace_id=$1 AND meeting_id=$2", [
+      w,
+      focus,
+    ]);
+    await reconcileTags(db, w);
+    expect(await autoCount()).toBe(0);
   } finally {
     await db.query('ROLLBACK');
     await db.end();
