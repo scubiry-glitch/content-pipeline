@@ -264,12 +264,16 @@ async function main() {
   try {
     await db.connect();
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    if (['--business','--judge','--profiles','--subject-facts','--continuity','--discovery'].some(flag => args.includes(flag))) {
+    const delivery = args.find(a => a.startsWith('--delivery-model='));
+    if (delivery && (delivery === '--delivery-model=' || args.some(a => a.startsWith('--role-model=') || a === '--judge')))
+      throw Error('expected exactly one offline evaluation mode');
+    if (delivery || ['--business','--judge','--profiles','--subject-facts','--continuity','--discovery'].some(flag => args.includes(flag))) {
       const { auditBusiness } = await import('./meeting-business.js');
       const result = await auditBusiness(
         db, ws, excludedWs, args.includes('--validate'), root, args.includes('--judge'), args.includes('--profiles'),
         args.includes('--subject-facts'), args.includes('--continuity'), args.includes('--discovery'),
         args.find(a => a.startsWith('--role-model='))?.slice('--role-model='.length),
+        delivery?.slice('--delivery-model='.length),
       );
       console.log(JSON.stringify(result));
       return;

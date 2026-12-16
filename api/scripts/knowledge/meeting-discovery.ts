@@ -1,3 +1,4 @@
+import { deliveryEvidence } from '../../src/modules/meeting-notes/scope/deliveryEvidence.js';
 import type { Client } from 'pg';
 import { loadSameMeetingMap } from '../../src/modules/meeting-notes/dedupe/sameMeetingRepository.js';
 import {
@@ -12,7 +13,10 @@ type Comparison = Discovery & {
   hidden: Discovery;
   screened?: Discovery;
   hiddenScreened?: Discovery;
-  roles?: Awaited<ReturnType<typeof checkRoles>>['stats'];
+  roles?:
+    | Awaited<ReturnType<typeof checkRoles>>['stats']
+    | Awaited<ReturnType<typeof deliveryEvidence>>['stats'];
+  delivery?: Awaited<ReturnType<typeof deliveryEvidence>>['links'];
 };
 export type Growth = ReturnType<typeof discoverScopes>['arrival'];
 export async function familiesForReplay(db: Client, ws: string, docs: { id: string; text: string }[]) {
@@ -24,6 +28,8 @@ export async function replayDiscovery(
   docs: BusinessMeeting[],
   catalog: BusinessScope[],
   roleRoot?: string,
+  deliveryRoot?: string,
+  deny: ReadonlySet<string> = new Set(),
 ): Promise<Comparison> {
   const { readTypedMeetingSubjects } = await import('../../src/modules/content-library/index.js');
   const facts = await readTypedMeetingSubjects(
@@ -34,17 +40,27 @@ export async function replayDiscovery(
   const { claims, reserved, protectedNames } = await readScopeDiscovery(db, ws, docs, facts);
   const raw = discoverScopes(ws, docs, claims, catalog, reserved);
   const hidden = discoverScopes(ws, docs, claims, [], protectedNames);
-  if (!roleRoot) return { ...raw, hidden };
+  if (roleRoot && deliveryRoot) throw Error('select one role experiment');
+  if (!roleRoot && !deliveryRoot) return { ...raw, hidden };
   const { localEvidenceJudge } = await import('./scope-judgment.js');
-  const checks = await checkRoles(
-    docs,
-    { arrival: [...raw.arrival, ...hidden.arrival], backfill: [...raw.backfill, ...hidden.backfill] },
-    (cases) => localEvidenceJudge(roleRoot, cases, true),
-  );
+  const checks = deliveryRoot
+    ? await deliveryEvidence(
+        docs,
+        catalog,
+        [...raw.arrival, ...raw.backfill, ...hidden.arrival, ...hidden.backfill],
+        deny,
+        (statements) => localEvidenceJudge(deliveryRoot, statements, 'delivery'),
+      )
+    : await checkRoles(
+        docs,
+        { arrival: [...raw.arrival, ...hidden.arrival], backfill: [...raw.backfill, ...hidden.backfill] },
+        (cases) => localEvidenceJudge(roleRoot!, cases, true),
+      );
   return {
     ...raw,
     hidden,
     roles: checks.stats,
+    delivery: 'links' in checks ? checks.links : undefined,
     screened: discoverScopes(ws, docs, claims, catalog, reserved, checks.allowed),
     hiddenScreened: discoverScopes(ws, docs, claims, [], protectedNames, checks.allowed),
   };

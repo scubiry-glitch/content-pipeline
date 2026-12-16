@@ -1,4 +1,5 @@
 // Offline adversarial cases only. No database or meeting data.
+import { readDelivery } from '../../src/modules/meeting-notes/scope/deliveryEvidence.js';
 import { localEvidenceJudge } from './scope-judgment.js';
 
 const pairs = [
@@ -36,6 +37,24 @@ const pairs = [
 const cases = pairs.flatMap(([目标, yes, no]) =>
   [yes, no].map((原文) => ({ 机构: '云桥科技', 目标, 事项: [['决策', 原文]], 原文 })),
 );
+const independent = [
+  ['林澜建设', '林澜建设负责修复屋顶漏水，下周完工。', '林澜建设未中标，屋顶修复由长江建筑负责。'],
+  ['青叶工坊', '设计部周四给青叶工坊交付包装图纸。', '设计部参考青叶工坊旧图纸，另画包装图纸。'],
+  ['星芒印务', '星芒印务已经签约承印活动手册。', '星芒印务曾承印活动手册，今年由内部制作。'],
+  ['溪谷医院', '北方团队为溪谷医院提供网络维护。', '以溪谷医院的案例作参考，北方团队负责网络维护。'],
+  ['海舟物流', '海舟物流承诺周一运送机柜。', '使用海舟物流的查询工具，司机自行运送机柜。'],
+  ['安禾书店', '出版社向安禾书店配送新书。', '出版社考虑过安禾书店，最终只给学校配送新书。'],
+];
+async function probe(root: string, rows: string[][]) {
+  const actions = rows.flatMap(([, yes, no]) => [yes, no]);
+  const results = await localEvidenceJudge(root, actions, 'delivery');
+  const passed = actions.map((t, i) => !!readDelivery(t, t, rows[Math.floor(i / 2)][0], results[i], []));
+  return {
+    pairs: rows.length,
+    acceptedActive: passed.filter((x, i) => x && i % 2 === 0).length,
+    acceptedBackground: passed.filter((x, i) => x && i % 2 === 1).length,
+  };
+}
 async function main() {
   const root = process.argv[2];
   if (!root) throw Error('Expected offline model directory');
@@ -43,6 +62,11 @@ async function main() {
   const active = labels.map((x) => x === 'A' || x === 'B');
   console.log(
     JSON.stringify({
+      delivery: await probe(
+        root,
+        pairs.map(([, yes, no]) => ['云桥科技', yes, no]),
+      ),
+      independent: await probe(root, independent),
       pairs: pairs.length,
       acceptedActive: active.filter((x, i) => x && i % 2 === 0).length,
       acceptedBackground: active.filter((x, i) => x && i % 2 === 1).length,

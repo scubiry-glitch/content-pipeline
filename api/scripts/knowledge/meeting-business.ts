@@ -1,3 +1,4 @@
+import { referenceAudit, deliveryAudit, deliveryChoices } from './meeting-references.js';
 import { businessReport } from './meeting-report.js';
 import { familiesForReplay, replayDiscovery, scoreRediscovery } from './meeting-discovery.js';
 import { replayTasks } from './meeting-continuity.js';
@@ -26,6 +27,7 @@ export async function auditBusiness(
   continuityMode = false,
   discoveryMode = false,
   roleRoot?: string,
+  deliveryRoot?: string,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
@@ -96,7 +98,7 @@ export async function auditBusiness(
       .map((m) => [hash(m.text), m.id]),
   );
   const batches: string[][] = [];
-  discoveryMode ||= !!roleRoot;
+  discoveryMode ||= !!roleRoot || !!deliveryRoot;
   continuityMode ||= discoveryMode;
   subjectMode ||= continuityMode;
   const families = discoveryMode ? await familiesForReplay(db, ws, meetings) : undefined;
@@ -291,9 +293,25 @@ export async function auditBusiness(
         )
       : undefined;
     const growth = discoveryMode
-      ? await replayDiscovery(db, ws, evaluation.rosterDocs, scopes, roleRoot)
+      ? await replayDiscovery(db, ws, evaluation.rosterDocs, scopes, roleRoot, deliveryRoot, deny)
       : undefined;
+    const deliveries = (group: string[]) => {
+      if (!tasks || !growth?.delivery || !growth.screened) return {};
+      const test = (first: boolean, providerOnly: boolean) => {
+        const pass = first ? tasks.arrival : tasks.cold;
+        const links = deliveryChoices(growth.delivery!, providerOnly);
+        const extra = providerOnly ? undefined : first ? growth.screened!.arrival : growth.screened!.backfill;
+        return report(group, first, [...pass.choices, ...links], pass.ranks, extra);
+      };
+      return {
+        providerFirst: test(true, true),
+        providerBack: test(false, true),
+        deliveryFirst: test(true, false),
+        deliveryBack: test(false, false),
+      };
+    };
     const pairs = (group: string[]) => ({
+      ...deliveries(group),
       ...(tasks && growth?.screened
         ? {
             roleFirst: report(
@@ -332,6 +350,12 @@ export async function auditBusiness(
     return {
       profiles: {
         ...evaluation.stats,
+        ...(growth?.delivery
+          ? {
+              referenceAudit: referenceAudit(docs, refs, deny),
+              deliveryAudit: deliveryAudit(growth.delivery, refs),
+            }
+          : {}),
         ...(growth?.hiddenScreened
           ? {
               roleStats: growth.roles,
