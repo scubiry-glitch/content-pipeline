@@ -1,3 +1,4 @@
+import { hierarchyReport } from './meeting-hierarchy.js';
 import { commissionReport } from './meeting-commissions.js';
 import { lineReport, type Worklines } from './meeting-worklines.js';
 import { definitionReport, type Results } from './meeting-definitions.js';
@@ -218,6 +219,7 @@ export function evaluateWork(
   cards?: {
     first: ReturnType<typeof applyProjectCards>;
     back: ReturnType<typeof applyProjectCards>;
+    clients?: import('../../src/modules/meeting-notes/scope/clientHierarchy.js').Clients;
     roles?: import('../../src/modules/meeting-notes/scope/commissionRoles.js').RoleResult;
     learned?: { first: Results; back: Results; lines?: { first: Worklines; back: Worklines } };
   },
@@ -406,6 +408,17 @@ export function evaluateWork(
   };
   const arrival = audit(true),
     back = audit(false);
+  function hierarchy(ids: string[], first: boolean) {
+    const learned = cards?.learned;
+    if (!cards?.clients || !learned?.lines || !cards.roles) return;
+    const phase = first ? 'first' : 'back';
+    const lines = learned.lines[phase];
+    const goals = first ? arrival.goals : back.goals;
+    return hierarchyReport(cards.clients, cards.roles.links, refs, deny, ids, catalogScore);
+    function catalogScore(sample: string[], extra: { meeting: string; scope: string }[]) {
+      return goals.withCards(sample, cards![phase], learned![phase], lines, extra);
+    }
+  }
   const { all, gap, gapIds } = workSample(ids, rows, known);
   return {
     stats: {
@@ -442,6 +455,12 @@ export function evaluateWork(
                     ? {
                         ...(cards.roles
                           ? {
+                              ...(cards.clients
+                                ? {
+                                    hierarchyFirst: hierarchy(ids, true),
+                                    hierarchyBack: hierarchy(ids, false),
+                                  }
+                                : {}),
                               roleInputs: cards.roles.stats,
                               commissionFirst: commissionReport(
                                 cards.roles,

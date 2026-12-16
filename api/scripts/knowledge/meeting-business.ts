@@ -41,9 +41,12 @@ export async function auditBusiness(
   definitions = false,
   worklines = false,
   commissions = false,
+  hierarchy = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
+  if (hierarchy && !commissions && methodsOnly !== 'neighbors')
+    throw Error('hierarchy requires commission roles');
   if (commissions && (!projectCards || !worklines)) throw Error('commission roles require full worklines');
   if (projectCards && (!speechRoot || !modelRoot || attributionRoot))
     throw Error('project cards require offline speech baseline');
@@ -234,6 +237,27 @@ export async function auditBusiness(
         related.set(l.id, l.parent_scope_id);
         if (active.has(l.id) && active.has(l.parent_scope_id)) parents.set(l.id, l.parent_scope_id);
       }
+      const branches = hierarchy
+        ? await (async () => {
+            const { readTypedMeetingSubjects } = await import('../../src/modules/content-library/index.js');
+            const { clientTree } = await import('../../src/modules/meeting-notes/scope/clientHierarchy.js');
+            const { branchAudit } = await import('./meeting-hierarchy.js');
+            const { claims, reserved } = await readScopeDiscovery(
+              db,
+              ws,
+              docs,
+              await readTypedMeetingSubjects(db, ws, ids),
+            );
+            return branchAudit(
+              ws,
+              clientTree(scopes, related),
+              scopes,
+              roster.docs.map((d) => ({ ...d, workspace: ws })),
+              claims,
+              reserved,
+            );
+          })()
+        : undefined;
       const measure = (first: boolean) => {
         const frozen = findProjectNeighbors(cards, first);
         return {
@@ -247,6 +271,7 @@ export async function auditBusiness(
       };
       return {
         methods: {
+          branches,
           clientDirectory: clientAudit(scopes, protectedNames, related, refs, deny, ids),
           inventory: projectInventory(cards, scopes),
           definitions: definitionInventory(index, scopes),
@@ -526,7 +551,28 @@ export async function auditBusiness(
                   );
                 })()
               : undefined;
+            const clients = hierarchy
+              ? await (async () => {
+                  const { classifyClients } = await import(
+                    '../../src/modules/meeting-notes/scope/clientHierarchy.js'
+                  );
+                  const { rows } = await db.query(
+                    "SELECT id,parent_scope_id FROM mn_scopes WHERE workspace_id=$1 AND kind='client' AND parent_scope_id IS NOT NULL",
+                    [ws],
+                  );
+                  return classifyClients(
+                    ws,
+                    visibleDocs,
+                    scopes,
+                    new Map(rows.map((t) => [t.id, t.parent_scope_id])),
+                    deny,
+                    growth.work.protectedNames,
+                    (x) => localEvidenceJudge(speechRoot!, x, 'client'),
+                  );
+                })()
+              : undefined;
             return {
+              clients,
               roles,
               learned,
               first: applyProjectCards(index, true, history, testIds),
