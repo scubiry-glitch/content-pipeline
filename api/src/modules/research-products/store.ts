@@ -42,6 +42,7 @@ export interface Input {
   cardVersion?: number;
   localEvidenceIds?: string[];
   concerns?: Concern[];
+  priorConcernIds?: string[];
   concernActions?: Record<string,{action:'watch'|'study'|'dismiss'; at:string}>;
   publicBenchmark?: boolean;
   previousDailyFacts?: string[];
@@ -307,10 +308,12 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
       date: row.day,
     })),
   );
+  const priorConcernIds = new Set<string>();
   for (const row of h.rows) {
     if (row.day === r.issue_date) continue;
     for (const t of row.result.topics ?? []) {
       if (!t.concern) continue;
+      for (const id of t.concern.evidenceIds ?? []) priorConcernIds.add(id);
       if (t.concern.resonance) history.push({key:t.concern.key, title:'内部议题',mechanism:'内部议题',date:row.day});
       else {
         const entry = history.find(item=>item.key===t.key && item.date===row.day);
@@ -389,7 +392,7 @@ export async function freeze(db: DB, run: Run, gaps: string[], concerns?: Concer
     ...r.input,
     evidence: [...entries.values()].filter(e=>!r.input.publicBenchmark ||
       (e.sourceId && e.confidentiality==='public' && r.input.config.channels.includes(e.channel))),
-    ...(concerns ? { concerns, concernActions } : {}),
+    ...(concerns ? { concerns, concernActions, priorConcernIds:[...priorConcernIds] } : {}),
     // gaps 只反映本次采集周期：旧失败文本不保留（否则重试成功后仍会误导合成）。
     gaps: [...new Set(gaps)],
     history: r.input.publicBenchmark ? [] : history,

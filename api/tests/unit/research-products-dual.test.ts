@@ -161,3 +161,17 @@ it('内部对标检索要求明确确认、有效身份和当前产品审批权�
   await expect(select(' ','owner',true)).rejects.toThrow('需确认');
   await expect(select('m','member',true)).rejects.toThrow('无外部对标检索权限');
 });
+it('更名或重分类不能凭相同出处重开，新增独立来源可重开',async()=>{
+  const first=await runTopicPipeline(run(),local);
+  const prior=first.topics[0];
+  const original=concerns.find(c=>c.key===prior.key)!;
+  const renamed={...original,key:'internal-new',subject:'新分类'};
+  const next=run();
+  next.input.concerns=[renamed];
+  next.input.priorConcernIds=prior.concern.evidenceIds;
+  const repeated=await runTopicPipeline(next,local);
+  expect(repeated.topics).toHaveLength(0);
+  expect(repeated.rejected[0].reason).toContain('出处');
+  next.input.concerns=[{...renamed,sources:[{...original.sources[0],id:'new',canonical:'new',meeting:'new',occurred:'2026-12-12'},...original.sources]}];
+  expect((await runTopicPipeline(next,local)).topics).toHaveLength(1);
+});

@@ -49,11 +49,18 @@ export function mergeConcerns(r: Run, out: Record<string,any>) {
   const evidence = new Map((r.input.evidence ?? []).map(e=>[e.id,e]));
   let seats = 0;
   let merged = 0;
+  const priorIds = new Set(r.input.priorConcernIds);
   const actions = r.input.concernActions ?? {};
   const order = (c:Concern)=>c.priority+(actions[c.key]?.action==='watch'?3:0);
   for (const c of [...(r.input.concerns ?? [])].sort((a,b)=>order(b)-order(a))) {
     if (!c.sources.length || c.sources.some(s => s.workspace !== r.workspace_id)) continue;
     const skip = (reason:string) => out.rejected.push({ title:'内部观察 · '+c.kind+' · '+c.subject,reason, internal:true });
+    // 分类词表变化会改变题目键，已引用的同一批材料仍不能当作增量。
+    const refs = c.sources.map(localEvidence);
+    if (refs.every(ref => priorIds.has(ref.id))) {
+      skip('此前报期已引用全部出处，未见新增材料');
+      continue;
+    }
     const lastAction = actions[c.key];
     if (lastAction && !c.sources.some(s=>Date.parse(s.occurred)>Date.parse(lastAction.at))) {
       skip('处置后未出现新材料');
@@ -71,7 +78,6 @@ export function mergeConcerns(r: Run, out: Record<string,any>) {
       continue;
     }
     seen.add(c.subject);
-    const refs = c.sources.map(localEvidence);
     for (const e of refs) evidence.set(e.id,e);
     const t = match ?? localTopic(c,refs);
     const ids = refs.map(e=>e.id);
@@ -101,7 +107,7 @@ export function mergeConcerns(r: Run, out: Record<string,any>) {
 
 /** Keep internal quotes in the parent. A confirmed benchmark study starts with a fresh public search. */
 export function studyInput(parent: Run['input'], topic: Topic): Run['input'] {
-  const { concerns, ...copy } = parent;
+  const { concerns, priorConcernIds, ...copy } = parent;
   if (!topic.concern) return { ...copy, topic,
     evidence:copy.evidence?.filter(e => e.channel !== '工作区议题') };
   const reference = topic.concern.reference;

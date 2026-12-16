@@ -785,6 +785,21 @@ describe('workspace research products', () => {
       await writeFile(join(dir, file.name), resp.rawPayload);
     }
   }
+  it('freezes only prior internal citation IDs including merged topics for repeat checks', async()=>{
+    const {freeze}=await import('../../src/modules/research-products/store.js');
+    const first=await tx(b,db=>createIssue(db,b,'learning','2026-12-01'));
+    const topics=[
+      {key:'external',evidenceIds:['public','one'],concern:{key:'internal-a',resonance:true,evidenceIds:['one']}},
+      {key:'internal-b',concern:{key:'internal-b',evidenceIds:['two']}},
+    ];
+    await tx(b,db=>db.query("UPDATE research_runs SET state='ready',result=$3 WHERE workspace_id=$1 AND id=$2",
+      [b,first.id,JSON.stringify({topics})]));
+    const next=await tx(b,db=>createIssue(db,b,'learning','2026-12-02'));
+    const claimed=await tx(b,db=>claimRun(db,b,'topics'));
+    expect(claimed?.id).toBe(next.id);
+    const frozen=await tx(b,db=>freeze(db,claimed!,[],[]));
+    expect(frozen.input.priorConcernIds?.sort()).toEqual(['one','two']);
+  });
   it('audits citations per frozen topic without exposing private text or counting unused evidence', async () => {
     const audit = await readFile('../03-architecture/ADR/006-research-acceptance.sql', 'utf8');
     const date = '2026-12-04';
