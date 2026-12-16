@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '../../shared/LoadingFrame';
 // 入口状态一律随 URL 走，便于从证据页返回同一条线、同一组筛选。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
@@ -111,7 +112,12 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
       <button type="button" onClick={retry}>重试</button>
     </div>;
   }
-  if (!page) return <p className="kb-story-message" role="status">正在加载故事线…</p>;
+  if (!page) return (
+    <div className="kb-fill kb-story-browser" data-single={narrow}>
+      {(!narrow || !selectedKey) && <ContentSkeleton variant="list" rows={8} label="正在加载故事线索引…" showBar={narrow} />}
+      {(!narrow || selectedKey) && <ContentSkeleton variant="detail" label="正在加载故事线详情…" showBar />}
+    </div>
+  );
 
   return (
     <div className="kb-fill kb-story-browser" data-collapsed={collapsed} data-single={narrow || !card}>

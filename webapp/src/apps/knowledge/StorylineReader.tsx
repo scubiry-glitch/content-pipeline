@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '../../shared/LoadingFrame';
 // 每次选择故事线都单独挂载，避免上一次的异步分析或因果边出现在新故事线下。
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -177,7 +178,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
           <button type="button" onClick={() => refresh((v) => v + 1)}>重试</button>
         </div>
       )}
-      {!failed && !members && <p className="kb-story-message" role="status">正在加载详情…</p>}
+      {!failed && !members && <ContentSkeleton variant="detail" rows={6} label="正在加载故事线详情…" showBar />}
       {members && (
         <div className="kb-story-panel">
           {laneMode ? (
@@ -190,9 +191,9 @@ export function StorylineReader({ card, context, onSelect }: Props) {
             </>
           ) : tab === 'analysis' ? (
             <>
-            <StorylineAxisPanel members={members} href={evidenceUrl} />
-            <StorylineAnalysisPanel richDetail={rich} memberCount={card.memberCount} synthesis={synthesis}
-              generating={generating} generateNote={note} onGenerate={generate} />
+              <StorylineAnalysisPanel richDetail={rich} memberCount={card.memberCount} synthesis={synthesis}
+                generating={generating} generateNote={note} onGenerate={generate} />
+              <StorylineAxisPanel members={members} href={evidenceUrl} />
             </>
           ) : tab === 'evidence' ? (
             <StorylineEvidence shown={shown} folded={members.length - shown.length} evidenceUrl={evidenceUrl} />

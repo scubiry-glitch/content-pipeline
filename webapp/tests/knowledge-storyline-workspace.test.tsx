@@ -298,9 +298,8 @@ it('扩展详情暂不可用时保留同范围的基础详情', async () => {
 
 it('分析复用本线证据显示责任、待决问题和可复用判断，不请求旧快照', async () => {
   await render('/kb/storylines?line=a&tab=analysis');
-  expect(result()).toContain('人员与责任');
-  expect(result()).toContain('暂无待决问题');
-  expect(result()).toContain('暂无可复用判断');
+  expect(result()).not.toContain('三轴观察');
+  expect(result()).toContain('分析未生成');
   expect(calls.some(c => c.pathname.includes('axis-view'))).toBe(false);
 });
 
@@ -314,6 +313,58 @@ it('三轴按本线记录展示并回链，已解决的问题不列入待决', a
       {kind:'document', id:'d', parties:[{id:'p',name:'李四',role:'person'},{id:'org',name:'测试机构',role:'org'}], title:'确认函'},
     ]}/></MemoryRouter>);
   });
-  for (const text of ['张三','一组','试点判断','李四','测试机构','/evidence/j']) expect(result()).toContain(text);
+  expect(links()).toHaveLength(0);
+  await act(async () => button('按类别查看证据').props.onClick());
+  expect(result()).toContain('张三');
+  expect(result()).toContain('李四');
+  await act(async () => button('项目与相关方').props.onClick());
+  expect(result()).toContain('一组');
+  expect(result()).toContain('测试机构');
+  await act(async () => button('可复用判断').props.onClick());
+  expect(result()).toContain('试点判断');
+  expect(result()).toContain('/evidence/j');
   expect(result()).not.toContain('已关闭问题');
+});
+
+it('5W2H 先于未决问题，长列表只能看到本页，切页后内容完整', async () => {
+  const { StorylineAnalysisPanel } = await import('../src/apps/knowledge/StorylineAnalysisPanel');
+  const analysis = [{ fiveW2H: { what:'测试概览' }, tensions:['一','二','三','最后一条张力'] }];
+  await act(async () => {
+    root = create(<StorylineAnalysisPanel memberCount={4} richDetail={{analysis} as any} />);
+  });
+  expect(result().indexOf('测试概览')).toBeGreaterThan(-1);
+  expect(result().indexOf('测试概览')).toBeLessThan(result().indexOf('未决问题'));
+  expect(result()).not.toContain('最后一条张力');
+  await act(async () => button('未决问题下一页').props.onClick());
+  expect(result()).toContain('最后一条张力');
+});
+
+it('320 条证据按页挂载，关闭时卸载链接', async () => {
+  const {StorylineAxisPanel} = await import('../src/apps/knowledge/StorylineAxisPanel');
+  const members = Array.from({length:320}, (_,i) => ({kind:'meeting_question' as const,id:String(i),questionStatus:'open'}));
+  await act(async () => {
+    root = create(<MemoryRouter><StorylineAxisPanel members={members} href={(_,id) => '/evidence/'+id}/></MemoryRouter>);
+  });
+  expect(links()).toHaveLength(0);
+  await act(async () => button('按类别查看证据').props.onClick());
+  expect(links()).toHaveLength(8);
+  await act(async () => button('项目与相关方下一页').props.onClick());
+  expect(links()[0].pathname).toBe('/evidence/8');
+  await act(async () => button('按类别查看证据').props.onClick());
+  expect(links()).toHaveLength(0);
+});
+
+it('首批索引已到时保留可操作的索引，右侧骨架随详情就绪消失', async () => {
+  let finish!: (value: Response) => void;
+  vi.stubGlobal('fetch', (input: string) => {
+    if (new URL(input, 'http://local').pathname.endsWith('/storylines'))
+      return Promise.resolve(Response.json({ data: { items: cards, total: cards.length } }));
+    return new Promise<Response>(resolve => { finish = resolve; });
+  });
+  await render('/kb/storylines?line=a');
+  expect(entries()).toHaveLength(2);
+  expect(result()).toContain('正在加载故事线详情');
+  await act(async () => finish(Response.json({data:{...cards[0], members:[member],goal:{text:'交付'},analysis:[]}})));
+  expect(result()).not.toContain('正在加载故事线详情');
+  expect(root.root.findByProps({ className: 'kb-story-panel' }).findAllByType('div').at(-1)!.children.join('')).toBe('脉络 · 北区开业');
 });

@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { meetingDetailLink, projectAxisLink, useWorkspaceContext, ViewMetaBar } from '../../shared';
@@ -138,7 +139,7 @@ function CapabilityPreset({
   const [params, setParams] = useSearchParams();
   const matrix = result?.data;
   const grid = useMemo(() => matrix && capabilityGrid(matrix, swapped), [matrix, swapped]);
-  if (!matrix || !grid) return <Pending error={result?.error} />;
+  if (!matrix || !grid) return result?.error ? <Pending error={result.error} /> : <ContentSkeleton variant="list" rows={6} label="正在加载能力矩阵…" showBar />;
   const hitCells = matrix.rows.flatMap((r) => r.cells).filter((c) => c.documentCount > 0);
   const evidenceTotal = hitCells.reduce((n, c) => n + c.documentCount, 0);
   const project = params.get('project'),
@@ -424,7 +425,7 @@ export function PivotPage({ preset = 'story', embedded = false }: { preset?: Pre
         </>
       )}
       {loading ? (
-        <Pending />
+        <ContentSkeleton variant="list" rows={6} label="正在加载能力矩阵…" showBar />
       ) : workspaceId ? (
         <Controls key={workspaceId + preset} workspaceId={workspaceId} preset={preset} />
       ) : (

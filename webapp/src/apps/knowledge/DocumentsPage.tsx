@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -302,7 +303,7 @@ export function DocumentsPage() {
         </div>
       )}
       {error && <div role="alert" style={{ color: 'var(--kb-rose, #b91c1c)', fontSize: 13, marginBottom: 10 }}>文档读取失败，暂时无法显示结果。<button type="button" onClick={() => setReviewRevision(r => r + 1)}>重试</button></div>}
-      {loading && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
+      {loading && <ContentSkeleton variant="list" rows={6} label="正在加载文档…" showBar />}
 
       {!loading && !error && grouped === null && (
         <DocumentsTableView

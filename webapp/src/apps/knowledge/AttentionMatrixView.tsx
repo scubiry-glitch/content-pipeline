@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '../../shared/LoadingFrame';
 // webapp/src/apps/knowledge/AttentionMatrixView.tsx
 // A3.8 战略注意力矩阵：方向 → 故事线 × 最近 N 周。
 // - 顶部四块：近 30 天证据有多少没挂上线、热点、冷却、休眠
@@ -458,7 +459,7 @@ export function AttentionMatrixPanel({ workspaceId, scopeId }: { workspaceId: st
   const [data, setData] = useState<AttentionData | null>(null);
   const [meta, setMeta] = useState<ViewMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<AttentionTarget | null>(null);
   const [evidence, setEvidence] = useState<AttentionEvidence | null>(null);
@@ -535,7 +536,7 @@ export function AttentionMatrixPanel({ workspaceId, scopeId }: { workspaceId: st
           加载注意力矩阵失败：{error}
         </div>
       )}
-      {loading && !data && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
+      {loading && !data && <ContentSkeleton variant="list" rows={6} label="正在加载注意力矩阵…" showBar />}
       {data && (
         <>
           <AttentionMatrixView

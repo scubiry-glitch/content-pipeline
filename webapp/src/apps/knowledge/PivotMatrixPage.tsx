@@ -1,3 +1,4 @@
+import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
 import { useLocation } from 'react-router-dom';
 // webapp/src/apps/knowledge/PivotMatrixPage.tsx
@@ -96,7 +97,7 @@ export function PivotMatrixPage() {
   const [colFilter, setColFilter] = useState(params.get('qCol') ?? '');
   const [data, setData] = useState<KnowledgePivotData | null>(null);
   const [meta, setMeta] = useState<ViewMeta | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedCell, setSelectedCell] = useState<SelectedPivotCell | null>(null);
 
@@ -423,7 +424,7 @@ export function PivotMatrixPage() {
               </div>
             )}
 
-            {loading && !data && <div style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13 }}>加载中…</div>}
+            {loading && !data && <ContentSkeleton variant="list" rows={6} label="正在加载透视矩阵…" showBar />}
 
             {data && table && (
               <>

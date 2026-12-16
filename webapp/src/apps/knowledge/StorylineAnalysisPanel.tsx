@@ -1,5 +1,6 @@
+import { StorylinePages } from './StorylinePages';
 // webapp/src/apps/knowledge/StorylineAnalysisPanel.tsx
-// 故事线工作区 · 分析段（so what）：生成型空态 + 辩证布局（张力置顶 / 共识分歧对照 / 主张核查）
+// 故事线工作区 · 分析段（so what）：生成型空态 + 辩证布局（5W2H 概览 / 共识分歧对照 / 主张核查）
 // 「生成分析」接 A4.2 综述端点（POST /storylines/:key/synthesize）：LLM 判断/结论/claims + 预计算共识分歧
 import type { Detail } from './storiesApi';
 import { mergeSynthesisAnalysis, type StorylineSynthesisView } from './storylinesModel';
@@ -51,7 +52,7 @@ export function StorylineAnalysisPanel({
   onGenerate?: () => void;
 }) {
   const merged = mergeSynthesisAnalysis(synthesis, richDetail?.analysis ?? []);
-  const hasContent =
+  const hasContent = !!synthesis?.judgment ||
     merged.tensions.length > 0 ||
     merged.consensus.length > 0 ||
     merged.divergence.length > 0 ||
@@ -120,6 +121,14 @@ export function StorylineAnalysisPanel({
 
   return (
     <div>
+      {fiveW2H && <section aria-label="5W2H" className="kb-analysis-overview">
+        <h3>5W2H</h3>
+        <dl>
+          {Object.entries(fiveW2H).map(([key, value]) => (
+            <div key={key}><dt>{key}</dt><dd>{value || '—'}</dd></div>
+          ))}
+        </dl>
+      </section>}
       {synthesis && (
         <div
           style={{
@@ -130,7 +139,7 @@ export function StorylineAnalysisPanel({
             marginBottom: 12,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
             <span
               style={{
                 fontSize: 10,
@@ -166,143 +175,96 @@ export function StorylineAnalysisPanel({
       )}
       {tensions.length > 0 && (
         <div>
-          <div style={sectionTitleStyle}>张力 · 未决问题（置顶）</div>
-          {tensions.map((t, i) => (
-            <div
-              key={i}
-              style={{
-                border: '1px solid var(--kb-rose-soft, rgba(185,28,28,0.3))',
-                background: 'var(--kb-rose-soft, rgba(185,28,28,0.04))',
-                borderRadius: 8,
-                padding: '8px 12px',
-                marginBottom: 6,
-                fontSize: 12.5,
-                lineHeight: 1.6,
-                color: 'var(--kb-ink, #1B242B)',
-              }}
-            >
-              {t}
-            </div>
-          ))}
+          <div style={sectionTitleStyle}>张力 · 未决问题</div>
+          <StorylinePages label="未决问题" items={tensions}>
+            {items => items.map((t, i) => (
+              <div
+                key={i}
+                style={{
+                  border: '1px solid var(--kb-rose-soft, rgba(185,28,28,0.3))',
+                  background: 'var(--kb-rose-soft, rgba(185,28,28,0.04))',
+                  borderRadius: 8,
+                  padding: '8px 12px',
+                  marginBottom: 6,
+                  fontSize: 12.5,
+                  lineHeight: 1.6,
+                  color: 'var(--kb-ink, #1B242B)',
+                }}
+              >
+                {t}
+              </div>
+            ))}
+          </StorylinePages>
         </div>
       )}
 
       {(consensus.length > 0 || divergence.length > 0) && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
-          <div style={{ border: '1px solid var(--kb-line-soft, #EAE6DB)', borderRadius: 8, padding: '10px 12px' }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--kb-sage, #047857)', marginBottom: 6 }}>
-              共识（跨源一致）
-            </div>
-            <ul style={{ margin: 0, paddingLeft: 16 }}>
-              {consensus.map((c, i) => (
-                <li key={i} style={{ fontSize: 12, color: 'var(--kb-ink-2, #4A5561)', padding: '2px 0', lineHeight: 1.55 }}>
-                  {c}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div style={{ border: '1px solid var(--kb-line-soft, #EAE6DB)', borderRadius: 8, padding: '10px 12px' }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--kb-amber, #B87B22)', marginBottom: 6 }}>
-              分歧（对立面可见）
-            </div>
-            <ul style={{ margin: 0, paddingLeft: 16 }}>
-              {divergence.map((c, i) => (
-                <li key={i} style={{ fontSize: 12, color: 'var(--kb-ink-2, #4A5561)', padding: '2px 0', lineHeight: 1.55 }}>
-                  {c}
-                </li>
-              ))}
-            </ul>
-          </div>
+        <div className="kb-analysis-comparison">
+          {[
+            { label: '共识', title: '共识（跨源一致）', items: consensus, color: 'var(--kb-sage)' },
+            { label: '分歧', title: '分歧（对立面可见）', items: divergence, color: 'var(--kb-amber)' },
+          ].filter(group => group.items.length).map(({ label, title, items, color }) => (
+            <section key={label}>
+              <strong style={{ color }}>{title}</strong>
+              <StorylinePages label={label} items={items}>
+                {page => <ul>{page.map(text => <li key={text}>{text}</li>)}</ul>}
+              </StorylinePages>
+            </section>
+          ))}
         </div>
       )}
 
       {claims.length > 0 && (
         <div style={{ marginTop: 12 }}>
           <div style={sectionTitleStyle}>主张核查（{claims.length}）</div>
-          {claims.map((claim, i) => {
-            const tone = claimStatusTone(claim.status);
-            return (
-              <div
-                key={i}
-                style={{ border: '1px solid var(--kb-line-soft, #EAE6DB)', borderRadius: 8, padding: '10px 12px', marginBottom: 8 }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span
-                    style={{
-                      fontSize: 10.5,
-                      padding: '1px 8px',
-                      borderRadius: 999,
-                      background: tone.bg,
-                      color: tone.fg,
-                    }}
-                  >
-                    {tone.label}
-                  </span>
-                  <span style={{ fontSize: 10.5, color: 'var(--kb-ink-3, #6b7280)' }}>主张 #{i + 1}</span>
-                </div>
-                <p style={{ fontSize: 12.5, color: 'var(--kb-ink, #1B242B)', margin: '4px 0 0', lineHeight: 1.6 }}>
-                  {claim.claim}
-                </p>
-                {claim.evidence && (
-                  <div
-                    style={{
-                      marginTop: 6,
-                      fontSize: 10.5,
-                      padding: '2px 9px',
-                      borderRadius: 5,
-                      background: 'var(--kb-surface-2, var(--kb-bg-soft, #FAF8F3))',
-                      border: '1px solid var(--kb-line-soft, #EAE6DB)',
-                      color: 'var(--kb-ink-2, #4A5561)',
-                      display: 'inline-block',
-                    }}
-                  >
-                    📎 {claim.evidence}
+          <StorylinePages label="主张核查" items={claims}>
+            {(items, offset) => items.map((claim, i) => {
+              const tone = claimStatusTone(claim.status);
+              return (
+                <div
+                  key={i}
+                  style={{ border: '1px solid var(--kb-line-soft, #EAE6DB)', borderRadius: 8, padding: '10px 12px', marginBottom: 8 }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        padding: '1px 8px',
+                        borderRadius: 999,
+                        background: tone.bg,
+                        color: tone.fg,
+                      }}
+                    >
+                      {tone.label}
+                    </span>
+                    <span style={{ fontSize: 10.5, color: 'var(--kb-ink-3, #6b7280)' }}>主张 #{offset + i + 1}</span>
                   </div>
-                )}
-              </div>
-            );
-          })}
+                  <p style={{ fontSize: 12.5, color: 'var(--kb-ink, #1B242B)', margin: '4px 0 0', lineHeight: 1.6 }}>
+                    {claim.claim}
+                  </p>
+                  {claim.evidence && (
+                    <div
+                      style={{
+                        marginTop: 6,
+                        fontSize: 10.5,
+                        padding: '2px 9px',
+                        borderRadius: 5,
+                        background: 'var(--kb-surface-2, var(--kb-bg-soft, #FAF8F3))',
+                        border: '1px solid var(--kb-line-soft, #EAE6DB)',
+                        color: 'var(--kb-ink-2, #4A5561)',
+                        display: 'inline-block',
+                      }}
+                    >
+                      📎 {claim.evidence}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </StorylinePages>
         </div>
       )}
 
-      {fiveW2H && (
-        <div style={{ marginTop: 12 }}>
-          <div style={sectionTitleStyle}>5W2H</div>
-          <div
-            style={{
-              border: '1px solid var(--kb-line-soft, #EAE6DB)',
-              borderRadius: 8,
-              overflow: 'hidden',
-              fontSize: 12,
-            }}
-          >
-            {Object.entries(fiveW2H).map(([k, v], i) => (
-              <div
-                key={k}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '88px 1fr',
-                  borderTop: i === 0 ? 'none' : '1px solid var(--kb-line-soft, #EAE6DB)',
-                }}
-              >
-                <div
-                  style={{
-                    padding: '5px 9px',
-                    background: 'var(--kb-surface-2, var(--kb-bg-soft, #FAF8F3))',
-                    color: 'var(--kb-indigo, #395B8A)',
-                    fontWeight: 600,
-                  }}
-                >
-                  {k}
-                </div>
-                <div style={{ padding: '5px 9px', color: 'var(--kb-ink-2, #4A5561)', lineHeight: 1.5 }}>
-                  {v || '—'}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
