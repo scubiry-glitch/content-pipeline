@@ -300,13 +300,15 @@ describe('日推候选策略（新内容优先 + 允许 internal 会议 + public
     const orderIdx = src.lastIndexOf('ORDER BY');
     const orderSql = src.slice(orderIdx, src.indexOf('LIMIT 1', orderIdx));
     const recentIdx = orderSql.indexOf("interval '7 days'");
+    const writtenIdx = orderSql.indexOf("c.writing_state IS NOT DISTINCT FROM 'written'");
     const kindRotateIdx = orderSql.indexOf('last_pushed');
     const createdAtIdx = orderSql.indexOf('c.created_at DESC');
     expect(recentIdx).toBeGreaterThan(-1);
-    expect(kindRotateIdx).toBeGreaterThan(recentIdx);
+    // 新内容梯队优先于模型稿标记；同一新鲜度梯队内优先模型稿，再轮换文体与素材日期
+    expect(writtenIdx).toBeGreaterThan(recentIdx);
+    expect(kindRotateIdx).toBeGreaterThan(writtenIdx);
     expect(createdAtIdx).toBeGreaterThan(kindRotateIdx);
     expect(orderSql).toContain('NULLS LAST');
-    expect(orderSql).toContain("c.writing_state IS NOT DISTINCT FROM 'written'");
   });
 
   it('internal 会议候选在 dryRun 模式下可通过外发门禁并展示真实来源日期', async () => {

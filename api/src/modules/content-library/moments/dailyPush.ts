@@ -447,10 +447,10 @@ export async function pushDailyMomentToFeishu(
         COALESCE(${effectiveSourceAt} >= now() - interval '30 days', false) DESC,
         (c.quote !~ '掌声欢迎|热烈掌声') DESC,
         (c.quote ~ '[。！？!?”」』）)]$' AND c.quote !~ '^[的了着过地得面⾯][的]?') DESC,
+        (c.writing_state IS NOT DISTINCT FROM 'written') DESC,
         (c.kind IS DISTINCT FROM (SELECT kind FROM last_pushed)) DESC,
         (char_length(c.quote) BETWEEN 18 AND 78) DESC,
         ${effectiveSourceAt} DESC NULLS LAST,
-        (c.writing_state IS NOT DISTINCT FROM 'written') DESC,
         c.created_at DESC,
         c.id
       LIMIT 1`,

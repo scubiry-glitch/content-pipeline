@@ -13,7 +13,7 @@ type Reading = {
 const glimmerNoise =
   /阳光(?:融资|信贷|贷款|食堂|政务|采购|保险|理财|招采|私募|基金|银行|社区|城)|私募阳光|掌声欢迎|热烈掌声|灯光秀|打卡|光线追踪|[\p{Unified_Ideograph}]{2,6}(?:苑|大厦|小区|花园)|曝光|等距视角|低多边形|3D|生图|提示词|渲染|像素|亿元|万元|利率报到|股票代码/iu;
 const highlightNegative =
-  /没有|未能|并未|尚未|仍未|待明确|待定|待确认|待补|待填|待核|待落地|挂账|可能|不知道|万一|大概|或许|也许|说不定|估计|拍个数|拟|将于|初步规划|目前处于|准备阶段|如果|希望|计划|预计|争取|能否|是否|[?？]/u;
+  /没有|未能|并未|尚未|仍未|待明确|待定|待确认|待补|待填|待核|待落地|挂账|可能|不知道|万一|大概|或许|也许|说不定|估计|拍个数|拟|将于|初步规划|目前处于|准备阶段|如果|希望|计划|预计|争取|能否|是否|担心|问题不大|虽然.{0,16}(?:但是|但)|[?？]/u;
 const proverb =
   /酒香也怕巷子深|磨刀不误砍柴工|欲速则不达|一口吃不成(?:个)?胖子|罗马不是一天建成的?|万事开头难|巧妇难为无米之炊|好钢(?:要)?用在刀刃上|摸着石头过河|牵一发而动全身|行百里者半九十|千里之堤[，,]?溃于蚁穴|授人以鱼不如授人以渔|治标不治本|头痛医头[，,]?脚痛医脚|雷声大[，,]?雨点小|换汤不换药|一分钱一分货|羊毛出在羊身上|天下没有免费的午餐|鸡蛋(?:不要)?放在(?:同)?一个篮子|船到桥头自然直|丑媳妇总要见公婆|心急吃不了热豆腐|兵马未动[，,]?粮草先行|没有金刚钻[，,]?别揽瓷器活|赔了夫人又折兵|捡了芝麻丢了西瓜/u;
 const emotion =
@@ -349,6 +349,12 @@ const chatterCount = (norm: string) => (norm.match(/然后|就是|其实|的话|
 const spoken = (norm: string) =>
   /^(?:应该|那么|那么就是|然后|就是|我觉得|咱们|这个|那个|反正|好吧)/u.test(norm) &&
   (norm.match(/我觉得|咱们|聊|搞|弄|干明白|弄明白|咋|啥|吧/gu)?.length ?? 0) >= 2;
+// 会议逐字稿里的口语提问、担忧转折、界面指代与碎句闲聊：不成独立金句，不入笺。
+const oralFragment = (norm: string) =>
+  /^(?:我想问一下|请问一下|问一下|有这个界面|发给我们)/u.test(norm) ||
+  /(?:我想问一下|比较担心的是|左侧的这一层|右侧的这一层|这个界面|那个界面|不是.{1,8}部[，,]是.{1,8}部门的)/u.test(norm) ||
+  /为什么(?:要)?觉得是/u.test(norm) ||
+  (/如果你/u.test(norm) && /的话/u.test(norm) && /但是/u.test(norm));
 const runOn = (norm: string) =>
   /,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,[^。!??]*,/u.test(norm) || /([\p{Unified_Ideograph}]{2,8})\1/u.test(norm);
 
@@ -447,7 +453,7 @@ export function draftMoment(passages: MomentSource['passages']): MomentDraft | n
       const keepsLabel = stripped !== labeled && /证伪/u.test(labeled.slice(0, labeled.length - stripped.length));
       for (const norm of [...new Set(keepsLabel ? [labeled, stripped] : [stripped, labeled])]) {
       const oddQuotes = ((norm.match(/"/gu) ?? []).length) % 2 === 1;
-      if (hardReject.test(norm) || officialese.test(norm) || engineering.test(norm) || /^[的了着过地得]|^面的/u.test(norm) || oddQuotes || /[：:，,、]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm) || spoken(norm) || cutOff(norm) || strayHead(norm) || doubled(norm) || spacedFragment(norm)) continue;
+      if (hardReject.test(norm) || officialese.test(norm) || engineering.test(norm) || /^[的了着过地得]|^面的/u.test(norm) || oddQuotes || /[：:，,、]$/u.test(norm) || truncatedTail.test(norm) || /[,，][A-Za-z0-9]{1,6}$/u.test(norm) || chatterCount(norm) >= 4 || runOn(norm) || spoken(norm) || oralFragment(norm) || cutOff(norm) || strayHead(norm) || doubled(norm) || spacedFragment(norm)) continue;
       const quote = clean.slice(labeled.indexOf(norm));
       for (const [i, { match, maxHit = 12, guard, bonus, note }] of readings.entries()) {
         const hit = match.exec(norm);
