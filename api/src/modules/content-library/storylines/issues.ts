@@ -1,0 +1,86 @@
+import { createHash } from 'node:crypto';
+import { normalizedPhrase } from './continuation.js';
+import type { SignalType } from './signals.js';
+
+export interface LineFact {
+  id: string;
+  meetingId?: string | null;
+  kind: SignalType | 'question' | 'risk' | 'document' | 'discussion';
+  text: string;
+  at: string | null;
+  updated?: string | null;
+  owner?: string | null;
+  due?: string | null;
+  state?: string | null;
+  severity?: string | null;
+  anchors?: number[];
+  implements?: string;
+  related?: string;
+  supersedes?: string;
+  project?: string;
+}
+export const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const canonical = (text: string) =>
+  text
+    .normalize('NFKC')
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[。.]$/u, '');
+export function factIdentity(f: LineFact) {
+  // 仅合并展示。独立账本项、不同金额、否定词、不同适用条件必须保留。
+  return digest([
+    f.kind,
+    canonical(f.text),
+    f.owner,
+    f.due,
+    f.state,
+    f.severity,
+    f.project,
+    f.implements,
+    f.related,
+    f.supersedes,
+    ['commitment', 'document', 'discussion', 'risk', 'tension'].includes(f.kind) ? f.id : null,
+  ]);
+}
+const compare = (a: LineFact, b: LineFact) =>
+  (a.at ?? '').localeCompare(b.at ?? '') || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id);
+function subjectOf(f: LineFact) {
+  const label = canonical(f.text).split(/[：:]/)[0];
+  const value = normalizedPhrase(label).replace(
+    /^(?:建议|同意|反对|是否|暂缓|批准|确认|验收后|新的|原定|继续)+/,
+    '',
+  );
+  const object = value.match(
+    /[\p{L}\d]{2,16}(?:周期|时点|流程|日期|方案|价格|排期|期限|安排|路径|机制|核对|时间|分账|结算|验收|标准|部署|试点)/u,
+  );
+  return object?.[0] ?? value;
+}
+
+export function assembleIssues(input: LineFact[]) {
+  const records = [...new Map([...input].sort(compare).map((f) => [f.kind + ':' + f.id, f])).values()];
+  const decisions = new Map(records.filter((f) => f.kind === 'decision').map((f) => [f.id, f]));
+  const groups = new Map<string, { label: string; facts: Map<string, LineFact[]> }>();
+  for (const f of records) {
+    const linked = decisions.get(f.implements ?? f.related ?? f.supersedes ?? '');
+    const anchor = linked && (!f.project || !linked.project || f.project === linked.project) ? linked : f;
+    const label = subjectOf(anchor);
+    const key = digest([anchor.project ?? f.project, label || anchor.id]);
+    const group = groups.get(key) ?? { label: label || anchor.text, facts: new Map<string, LineFact[]>() };
+    const id = factIdentity(f);
+    const sources = group.facts.get(id) ?? [];
+    sources.push(f);
+    group.facts.set(id, sources);
+    groups.set(key, group);
+  }
+  return [...groups].map(([key, g]) => ({
+    key,
+    label: g.label,
+    facts: [...g.facts].map(([identity, sources]) => ({
+      ...sources[0],
+      identity,
+      sources,
+      lastAt: sources.at(-1)!.at,
+    })),
+  }));
+}
+export type LineIssue = ReturnType<typeof assembleIssues>[number];
