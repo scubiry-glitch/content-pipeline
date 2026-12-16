@@ -66,19 +66,29 @@ export async function auditRecall(db: SuggestDb, input: Input) {
       ),
     };
   });
-  const map = new Map(docs.map((d) => [d.id, d]));
   const times = await readEdgeTimes(db, ws, input.context.edges);
-  const edges = input.context.edges.flatMap((e) => {
+  const edges = verifiedEdges(ws, docs, input.context).map((e) => ({
+    workspace: ws,
+    meeting: e.meeting,
+    prior: e.prior,
+    target: e.target,
+    at: times.get(e.id),
+  }));
+  return stageRecallStudy({ ...input, docs, edges }, await readStagePool(db, ws, ids));
+}
+
+export function verifiedEdges(ws: string, docs: Source[1], context: Source[2]) {
+  const map = new Map(docs.map((d) => [d.id, d]));
+  return context.edges.flatMap((e) => {
     const t = map.get(e.meeting),
       s = map.get(e.prior);
     if (
       e.workspaceId !== ws ||
       !t ||
       !s ||
-      !sequenceIndex(ws, [t, s], { days: input.context.days, edges: [e] })(t.id, s.id, false).edge
+      !sequenceIndex(ws, [t, s], { days: context.days, edges: [e] })(t.id, s.id, false).edge
     )
       return [];
-    return [{ workspace: ws, meeting: t.id, prior: s.id, target: e.target, at: times.get(e.id) }];
+    return [e];
   });
-  return stageRecallStudy({ ...input, docs, edges }, await readStagePool(db, ws, ids));
 }

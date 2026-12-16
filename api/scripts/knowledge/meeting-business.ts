@@ -44,6 +44,7 @@ export async function auditBusiness(
     | 'contrast'
     | 'forecast'
     | 'stack'
+    | 'work-cases'
     | 'stage-recall'
     | 'directory'
     | 'directory-check'
@@ -297,6 +298,22 @@ export async function auditBusiness(
       return directoryStudy(batch, cases => localEvidenceJudge(modelRoot, cases, 'directory'));
     const names = methodsOnly === 'name-check';
     return directoryCheck(batch, cases => localEvidenceJudge(modelRoot, cases, names ? 'directory-name' : 'directory'), names);
+  }
+  if (methodsOnly === 'work-cases') {
+    if (!validation || !modelRoot) throw Error('work cases require validation and local encoder');
+    const { workCaseStudy } = await import('./meeting-work-cases.js');
+    const { readStagePool, verifiedEdges } = await import('./meeting-recall-input.js');
+    const rows = await readStagePool(db, ws, ids);
+    const written = new Map(rows.filter(r => r.staged).map(r => ['mn.' + r.kind + ':' + r.id, r.at]));
+    const sample = docs.map(d => ({ ...d, workspace: ws }));
+    const links = verifiedEdges(ws, sample, {
+      days: new Map(input.map(m => [m.id, m.date?.slice(0, 10) ?? ''])),
+      edges: Array.from(facts.values()).flatMap(t => t.edges),
+    }).map(e => ({workspace: ws, meeting: e.meeting, prior: e.prior, target: e.target}));
+    return workCaseStudy({
+      workspace: ws, docs: sample, links,
+      catalog: scopes.map(s => ({ ...s, workspace: ws })), refs, deny, written,
+    }, xs => encodeLocal(modelRoot, xs));
   }
   if (methodsOnly === 'stage-recall') {
     if (!validation) throw Error('stage recall requires validation');
