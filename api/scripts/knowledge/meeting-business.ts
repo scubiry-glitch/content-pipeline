@@ -60,6 +60,7 @@ export async function auditBusiness(
     | 'work-cohorts'
     | 'masked-subjects'
     | 'stage-participation'
+    | 'emerging-names'
     | 'role-evidence'
     | 'story-logic'
     | 'stage-recall'
@@ -220,6 +221,7 @@ export async function auditBusiness(
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
   if (
+    methodsOnly === 'emerging-names' ||
     methodsOnly === 'stage-participation' ||
     methodsOnly === 'masked-subjects' ||
     methodsOnly === 'intake' ||
@@ -279,16 +281,16 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly) ? base : undefined,
+        : ['emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['evolution', 'stage-participation', 'masked-subjects', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly)) {
+    if (['evolution', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
     }
-    if (methodsOnly === 'masked-subjects' || methodsOnly === 'stage-participation') {
+    if (methodsOnly === 'masked-subjects' || methodsOnly === 'stage-participation' || methodsOnly === 'emerging-names') {
       if (!validation || !modelRoot) throw Error('masked subjects require validation and an offline encoder');
       const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
       const { readStageEndpoints } = await import('../../src/modules/content-library/index.js');
@@ -302,6 +304,11 @@ export async function auditBusiness(
         docs: input.map(d => ({ workspace: ws, id: d.id, family: family(d), day: d.date?.slice(0,10) ?? '',
           when: d.ingestedAt ?? '', text: raw.get(d.id)?.text ?? '' })),
       };
+      if (methodsOnly === 'emerging-names') {
+        const { readParticipation } = await import('./meeting-participation.js');
+        const { emergingStudy } = await import('./meeting-emerging-names.js');
+        return emergingStudy({ ...sample, statements: await readParticipation(db, ws, ids) }, base);
+      }
       if (methodsOnly === 'stage-participation') {
         const { readParticipation, participationStudy } = await import('./meeting-participation.js');
         const statements = await readParticipation(db, ws, ids);

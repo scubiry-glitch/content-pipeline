@@ -74,6 +74,15 @@ export type ContextVote = { name: string; mentions: number; vector: number[]; it
 type Inspect = (meeting: string, first: boolean, candidates: ContextVote[]) => void;
 
 export async function maskedSubjects(input: MaskInput, encode: Encode, inspect?: Inspect) {
+  return collect(input, encode, inspect);
+}
+
+// Candidate availability precedes semantic ranking. No model is needed for this diagnostic.
+export async function availableSubjects(input: MaskInput, inspect: Inspect) {
+  await collect(input, undefined, inspect);
+}
+
+async function collect(input: MaskInput, encode?: Encode, inspect?: Inspect) {
   const { workspace, deny } = input;
   if (!workspace) throw Error('workspace required');
   const docs = input.docs
@@ -129,9 +138,9 @@ export async function maskedSubjects(input: MaskInput, encode: Encode, inspect?:
       return sample ? [{ ...sample, name, d, family: families.get(d.id)! }] : [];
     }),
   );
-  const texts = [...new Set(contexts.map((s) => s.snippet))];
+  const texts = encode ? [...new Set(contexts.map((s) => s.snippet))] : [];
   const vectors = new Map<string, number[]>();
-  for (let start = 0; start < texts.length; start += 256) {
+  for (let start = 0; encode && start < texts.length; start += 256) {
     const batch = texts.slice(start, start + 256);
     const vs = await encode(batch);
     if (vs.length !== batch.length) throw Error('invalid vector count');
@@ -140,7 +149,7 @@ export async function maskedSubjects(input: MaskInput, encode: Encode, inspect?:
     });
   }
   const samples = contexts.flatMap((s) => {
-    const vector = vectors.get(s.snippet);
+    const vector = encode ? vectors.get(s.snippet) : [];
     return vector ? [{ ...s, vector }] : [];
   });
   const reserved = input.reservations.map((r) => ({ ...r, name: norm(r.name) }));

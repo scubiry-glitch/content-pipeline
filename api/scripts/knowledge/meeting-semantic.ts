@@ -291,6 +291,7 @@ async function main() {
       ['--work-cohorts', 'work-cohorts'],
       ['--masked-subjects', 'masked-subjects'],
       ['--stage-participation', 'stage-participation'],
+      ['--emerging-names', 'emerging-names'],
       ['--role-evidence', 'role-evidence'],
       ['--story-logic', 'story-logic'],
     ] as const);
