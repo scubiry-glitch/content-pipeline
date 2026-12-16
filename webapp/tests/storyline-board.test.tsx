@@ -28,3 +28,11 @@ it('未归线风险和空态可见，有来源时直达原文', () => {
   expect(html).toContain('未归线');
   expect(html).toContain('尚未形成故事线');
 });
+
+it('规划跳转校验版本并保留项目与账本引用', async () => {
+  const { planningEvidenceLink } = await import('../src/apps/ceo/planning/planningEvidenceLink');
+  const url = new URL(planningEvidenceLink('old', 'p', {lineId:'line:x',version:'v1',ledgerIds:['commitment:c']}), 'https://test/');
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({
+    view: 'execution', scopeId: 'p', line: 'line:x', version: 'v1', ledger: 'commitment:c',
+  });
+});

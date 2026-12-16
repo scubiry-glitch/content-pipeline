@@ -72,7 +72,7 @@ const labels: Record<string, string> = {
 };
 function Row({ fact }: { fact: Evidence }) {
   return (
-    <li>
+    <li data-ledger={fact.kind + ":" + fact.id}>
       <b>{(fact.reasons ?? [fact.kind]).map((r) => labels[r] ?? r).join(' · ')}</b> {fact.text}
       {fact.owner && <span> · {fact.owner}</span>}
       {fact.due && <span> · 截止 {fact.due.slice(0, 10)}</span>}
@@ -92,7 +92,11 @@ function Rows({ facts }: { facts: Evidence[] }) {
 }
 function Card({ line, view }: { line: Line; view: View }) {
   const [params] = useSearchParams();
+  const requested = params.get('line') === line.lineId && params.get('version');
+  const ledger = requested && params.get('ledger');
   const detail = new URLSearchParams(params);
+  detail.delete('version');
+  detail.delete('ledger');
   detail.set('line', line.key);
   detail.delete('view');
   detail.delete('tab');
@@ -112,6 +116,12 @@ function Card({ line, view }: { line: Line; view: View }) {
           {line.meetingCount} 场会议 · {line.sourceCount} 条证据 {line.stalled ? ' · 停滞' : ''}
         </small>
       </header>
+      {requested && requested !== line.version && <p role="status">引用后证据已更新，以下为当前可见版本。</p>}
+      {ledger && line.issues.flatMap(i => i.facts.flatMap(f => f.sources)).some(f => f.kind + ':' + f.id === ledger) && (
+        <section><strong>规划引用的账本事项</strong>
+          <Rows facts={line.issues.flatMap(i => i.facts.flatMap(f => f.sources)).filter(f => f.kind + ':' + f.id === ledger)} />
+        </section>
+      )}
       {params.has('since') && (
         <section>
           <strong>这段时间的变化</strong>
@@ -266,6 +276,8 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
         </p>
       ) : current?.data ? (
         <>
+          {!page && params.has('version') && !current.data.items.some(i => i.lineId === first) &&
+            <p role="status">当前范围内无法查看该规划引用。</p>}
           <BoardContent data={current.data} view={view} />
           <footer>
             {page > 0 && <button onClick={() => change('boardPage', String(page - 1))}>上一页</button>}

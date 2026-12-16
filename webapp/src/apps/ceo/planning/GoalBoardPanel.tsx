@@ -1,3 +1,4 @@
+import { planningEvidenceLink } from './planningEvidenceLink';
 // webapp/src/apps/ceo/planning/GoalBoardPanel.tsx
 // A5.2 CEO 规划台内嵌：目标看板 + 全局聚合（未解高张力、待核查事实）
 // 只读 GET /api/v1/ceo/planning/goal-board（后端经 App 2 公开接口提供），无数据诚实展示空态。
@@ -127,7 +128,7 @@ export function GoalBoardPanel({
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
                       <Link
-                        to={`/kb/storylines/${encodeURIComponent(g.lineKey)}`}
+                        to={planningEvidenceLink(g.lineKey, scopeId, g.reference)}
                         style={{ color: '#f4eee1', fontWeight: 600, textDecoration: 'none' }}
                       >
                         {g.label}
