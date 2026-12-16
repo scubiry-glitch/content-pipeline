@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 import { createDispatch, requestReview } from '../../../src/kernel/operations/dispatch.js';
+import { pendingInfographicWorkspaces } from '../../../src/modules/content-library/infographics/remoteWorker.js';
 import { processNextRemoteInfographicJob } from '../../../src/modules/content-library/infographics/remoteQueue.js';
 import { RunQueue } from '../../../src/modules/meeting-notes/runs/runQueue.js';
 
@@ -49,6 +50,7 @@ it('支持首选选举、失败冷却重试切换、offline接管、信息图备
     `);
 
     const query = (sql: string, args?: any[]) => db.query(sql, args);
+    expect(await pendingInfographicWorkspaces(query)).toEqual([]);
     const tx = async <T>(id: string, fn: (client: { query: typeof query }) => Promise<T>) => {
       expect(id).toBe(ws);
       return fn({ query });
@@ -171,7 +173,9 @@ it('支持首选选举、失败冷却重试切换、offline接管、信息图备
         workerId: 'volcano-beijing', instance:cloud.instance,
       });
       expect(failOnce.status).toBe('retrying');
+      expect(await pendingInfographicWorkspaces(query)).toEqual([]);
       await db.query('UPDATE content_infographic_jobs SET next_retry_at=now() WHERE id=$1::uuid', [jobId]);
+      expect(await pendingInfographicWorkspaces(query)).toEqual([ws]);
       const succeedMac = await processNextRemoteInfographicJob({
         listWorkspaces: async () => [ws],
         withWorkspace: tx as any,

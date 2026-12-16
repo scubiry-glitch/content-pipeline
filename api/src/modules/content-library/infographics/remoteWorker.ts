@@ -283,6 +283,18 @@ export async function processNextRemoteInfographicJob(deps: {
   }
 }
 
+// The shared connection only reads workspace IDs. With RLS, defer to scoped transactions.
+export async function pendingInfographicWorkspaces(query: InfographicDb['query']): Promise<string[]> {
+  const { rows } = await query(`
+    SELECT w.id::text AS id FROM workspaces w
+     WHERE row_security_active('content_infographic_jobs') OR EXISTS (
+       SELECT 1 FROM content_infographic_jobs j WHERE j.workspace_id=w.id
+         AND ((j.status='queued' AND (j.next_retry_at IS NULL OR j.next_retry_at<=now()))
+           OR (j.status='running' AND j.started_at<now()-interval '5 minutes'))
+     ) ORDER BY w.created_at ASC`);
+  return rows.map(row => row.id);
+}
+
 export function startRemoteInfographicWorker(opts: {
   query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
   withWorkspaceTx: InfographicWorkspaceTx;
@@ -309,10 +321,7 @@ export function startRemoteInfographicWorker(opts: {
   let active = true;
   let running: Promise<void> | undefined;
 
-  const listWorkspaces = async (): Promise<string[]> => {
-    const res = await opts.query('SELECT id::text FROM workspaces ORDER BY created_at ASC');
-    return res.rows.map((r: { id: string }) => r.id);
-  };
+  const listWorkspaces = () => pendingInfographicWorkspaces(opts.query);
 
   const tick = () => {
     if (!active || running) return running ?? Promise.resolve();
