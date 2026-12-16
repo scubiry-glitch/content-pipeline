@@ -9,6 +9,10 @@ const empty = () => ({
   prior: 0,
   repeated: 0,
   recent: 0,
+  reachable: 0,
+  retained: 0,
+  gained: 0,
+  lost: 0,
   one: 0,
   five: 0,
   chain: measure(),
@@ -17,7 +21,11 @@ const empty = () => ({
 
 // Freeze the order of earlier independent meetings before consulting any
 // labels. A triangle also requires an edge formed at the second arrival.
-export function earlyLinks(input: Input, weight: (a: string, b: string) => number) {
+export function earlyLinks(
+  input: Input,
+  weight: (a: string, b: string) => number,
+  onShared?: (target: string, source: string, created: (string | undefined)[]) => void,
+) {
   const { docs, active, refs } = freezeStack(input, [], true);
   const ordered = [...docs.values()]
     .filter((d) => d.when)
@@ -41,7 +49,7 @@ export function earlyLinks(input: Input, weight: (a: string, b: string) => numbe
     const chain = one && a && b && (best.get(a.id) === b.id || best.get(b.id) === a.id) ? [a, b] : [];
     if (one) best.set(target.id, one.id);
     if (!first.has(family(target))) first.set(family(target), target);
-    return { target, prior, recent, one, five: take(5), chain };
+    return { target, prior, recent, one, five: take(5), chain, positive: list.map((t) => t.d) };
   });
   const result = { any: empty(), project: empty(), client: empty() };
   for (const kind of ['project', 'client', 'any'] as const) {
@@ -56,7 +64,7 @@ export function earlyLinks(input: Input, weight: (a: string, b: string) => numbe
       ]),
     );
     const stats = result[kind];
-    for (const { target, prior, recent, one, five, chain } of frozen) {
+    for (const { target, prior, recent, one, five, chain, positive } of frozen) {
       const expected = [...rows.get(target.id)!];
       if (
         !expected.length ||
@@ -70,8 +78,15 @@ export function earlyLinks(input: Input, weight: (a: string, b: string) => numbe
       const overlap = (d: Doc) => expected.some((s) => rows.get(d.id)!.has(s));
       if (prior.some(overlap)) stats.prior++;
       if (expected.some((s) => prior.filter((d) => rows.get(d.id)!.has(s)).length >= 2)) stats.repeated++;
-      if (recent && overlap(recent)) stats.recent++;
-      if (one && overlap(one)) stats.one++;
+      if (positive.some(overlap)) stats.reachable++;
+      const was = recent && overlap(recent);
+      const now = one && overlap(one);
+      if (was) stats.recent++;
+      if (now) stats.one++;
+      if (now && one && kind === 'any')
+        onShared?.(target.id, one.id, expected.map((s) => active.get(s)?.createdAt));
+      if (was) stats[now ? 'retained' : 'lost']++;
+      else if (now) stats.gained++;
       if (five.some(overlap)) stats.five++;
       const grade = (sources: Doc[], out: ReturnType<typeof measure>) => {
         if (!sources.length) return;

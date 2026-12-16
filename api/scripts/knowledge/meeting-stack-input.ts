@@ -18,6 +18,7 @@ import {
   readMeetingSubjectFacts,
   readTypedMeetingSubjects,
 } from '../../src/modules/content-library/index.js';
+import { readEdgeTimes } from './meeting-sequence.js';
 import { readCorrections } from './meeting-corrections.js';
 import { buildCaseIndex } from './meeting-fusion.js';
 import { selectorReport } from './meeting-selector.js';
@@ -33,6 +34,7 @@ type Input = {
   deny: ReadonlySet<string>;
   refs: Parameters<typeof stackReport>[0]['refs'];
   edges: ProjectEdge[];
+  days: ReadonlyMap<string, string>;
   base: { first: Proposal[]; back: Proposal[] };
 };
 export async function compareStack(db: Client, input: Input, encode: Parameters<typeof nominate>[5]) {
@@ -83,7 +85,15 @@ export async function compareStack(db: Client, input: Input, encode: Parameters<
     roots,
   };
   const corrections = await readCorrections(db, ws, ids);
-  const replayCases = buildCaseIndex(scoring, people, organizations, votes.windows, corrections, votes.blind);
+  const replayCases = buildCaseIndex(
+    scoring,
+    people,
+    organizations,
+    votes.windows,
+    corrections,
+    votes.blind,
+    { days: input.days, edges, edgeTimes: await readEdgeTimes(db, ws, edges) },
+  );
   function run(first: boolean) {
     const ranks = new Map(
       votes.decisions.flatMap((t) => (t.project.raw.length ? [[t.d.id, t.project.raw[0]] as const] : [])),

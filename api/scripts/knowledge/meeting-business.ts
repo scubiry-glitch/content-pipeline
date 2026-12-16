@@ -285,6 +285,7 @@ export async function auditBusiness(
     const { compareStack } = await import('./meeting-stack-input.js');
     return compareStack(db, {
       workspace: ws, docs, catalog: scopes, deny, refs, base,
+      days: new Map(input.map((m) => [m.id, m.date?.slice(0, 10) ?? ''])),
       edges: Array.from(facts.values()).flatMap((t) => t.edges),
     }, (xs) => encodeLocal(modelRoot, xs));
   }

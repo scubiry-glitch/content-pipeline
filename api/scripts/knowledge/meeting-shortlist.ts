@@ -14,6 +14,10 @@ type Rank = { id: string; score: number };
 type Candidate = Rank & { x: number[]; directory: number; history: number };
 type Picks = ReturnType<typeof freezeStack>['guarded'];
 type Source = { d: Doc; ids: string[] };
+export type Reranking = {
+  features?: (target: string, sources: Source[]) => (id: string) => number[];
+  observe: (meeting: string, kind: Kind, one: boolean, five: boolean) => void;
+};
 const family = (d: Doc) => d.family || d.id;
 const fold = (d: Doc) => createHash('sha256').update(family(d)).digest().readUInt32BE(0) % 5;
 const order = (a: Rank, b: Rank) => b.score - a.score;
@@ -136,6 +140,7 @@ export function shortlistReport(
   weight: (t: string, s: string) => number,
   records: Records,
   streams: Streams,
+  extension?: Reranking,
 ) {
   const { docs, refs, active, guarded, score } = freezeStack(input, layers, first);
   const list = [...docs.values()].sort((a, b) => a.when.localeCompare(b.when) || a.id.localeCompare(b.id));
@@ -195,10 +200,13 @@ export function shortlistReport(
               (t) => active.get(t.id)?.kind === kind && visible(d, t.id) && t.score > 0,
             ),
           );
-          cache.set(
-            d.id,
-            candidates(lanes, history(d), (s) => weight(d.id, s)),
-          );
+          const sources = history(d);
+          const lists = candidates(lanes, sources, (s) => weight(d.id, s));
+          // Extra evidence can reorder only the frozen five. It never sees
+          // a target label or records held out from this retrieval fold.
+          const extra = extension?.features?.(d.id, sources);
+          if (extra) for (const c of lists.combined) c.x.push(...extra(c.id));
+          cache.set(d.id, lists);
         }
         return cache.get(d.id)!;
       }
@@ -269,6 +277,12 @@ export function shortlistReport(
         }
         for (const k of ['directory', 'history', 'combined'] as const) grade(lists[k], expected, report[k]);
         grade(ranked, expected, report.ranked);
+        extension?.observe(
+          id,
+          kind,
+          !!leader && expected.includes(leader),
+          ranked.some((t) => expected.includes(t.id)),
+        );
         const marks = hit.get(id) ?? new Set<'one' | 'five'>();
         if (leader && expected.includes(leader)) marks.add('one');
         if (ranked.some((t) => expected.includes(t.id))) marks.add('five');
