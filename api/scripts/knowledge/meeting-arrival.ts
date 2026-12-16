@@ -4,6 +4,11 @@ import type { BusinessScope } from '../../src/modules/meeting-notes/scope/busine
 import { scoreProject } from './meeting-history.js';
 
 type Subject = Parameters<typeof developSubjects>[2][number] & { createdAt: string };
+export type EvidenceClock = {
+  finished: ReadonlyMap<string, string>;
+  namesAt: ReadonlyMap<string, string>;
+  agendas: { meeting: string; at: string; title: string }[];
+};
 type Meeting = MeetingClue & { family?: string };
 type Ref = { meetingId: string; scopeId: string; kind: string };
 const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
@@ -24,7 +29,9 @@ export function arrivalCatalog(
     first: import('./meeting-stack.js').Proposal[];
     back: import('./meeting-stack.js').Proposal[];
     isolated?: import('./meeting-stack.js').Proposal[];
+    isolatedFirst?: import('./meeting-stack.js').Proposal[];
   },
+  clock?: EvidenceClock,
 ) {
   if (!ws) throw Error('missing workspace');
   const result = {
@@ -40,36 +47,54 @@ export function arrivalCatalog(
   };
   const family = (m: Meeting) => m.family ?? m.id;
   const full = coverage ? planTags(input, developSubjects(ws, input, registered), catalog, [], agendas) : [];
+  const timedAgendas = new Map<string, EvidenceClock['agendas']>();
+  for (const row of clock?.agendas ?? []) {
+    const list = timedAgendas.get(row.meeting) ?? [];
+    list.push(row);
+    timedAgendas.set(row.meeting, list);
+  }
   for (const q of input) {
     const when = q.ingestedAt ?? '';
-    if (proposals?.isolated) {
-      const tags = planTags([q], [], catalog, [], new Map([[q.id, agendas.get(q.id) ?? []]]));
-      for (const t of tags)
-        if (t.id && t.kind === 'project' && !banned(t) && !deny.has(q.id + ':' + t.id))
-          proposals.isolated.push({ meeting: q.id, scope: t.id });
-    }
     const earlier = input.filter((m) => m.ingestedAt && m.ingestedAt < when && family(m) !== family(q));
-    const prefix = [...earlier, q];
+    // Keep the arrival cutoff for other meetings and the directory. The first successful
+    // analysis bounds which derived facts could have reached the trigger, even for the prefix.
+    const at = clock?.finished.get(q.id);
+    const canRun = !clock || !!(when && at && when <= at);
+    const prefix = [...earlier, q].map((m) => {
+      if (!clock) return m;
+      const recorded = clock.namesAt.get(m.id);
+      return recorded && at && recorded <= at ? m : { ...m, names: [] };
+    });
     const available = catalog.filter((s) => s.createdAt && s.createdAt < when);
+    const agendaAt = (id: string) =>
+      clock
+        ? (timedAgendas.get(id) ?? []).filter((a) => a.at && at && a.at <= at).map((a) => a.title)
+        : (agendas.get(id) ?? []);
+    const single = (m: Meeting, directory: typeof catalog, titles: string[]) =>
+      planTags([m], [], directory, [], new Map([[m.id, titles]]))
+        .filter((t) => t.id && t.kind === 'project' && !banned(t) && !deny.has(m.id + ':' + t.id))
+        .map((t) => ({ meeting: m.id, scope: t.id! }));
+    proposals?.isolated?.push(...single(q, catalog, agendas.get(q.id) ?? []));
+    if (canRun)
+      proposals?.isolatedFirst?.push(...single(prefix[prefix.length - 1], available, agendaAt(q.id)));
     const active = available.filter((s) => s.status === 'active');
     if (!active.length) result.emptyDirectory++;
     if (!active.some((s) => s.kind === 'project')) result.noProjects++;
     if (!active.some((s) => s.kind === 'client')) result.noClients++;
-    const profiles = developSubjects(
-      ws,
-      prefix,
-      registered.filter((s) => s.createdAt && s.createdAt < when),
-    );
-    const current = new Set(prefix.map((m) => m.id));
-    const tags = planTags(
-      prefix,
-      profiles,
-      available,
-      [],
-      new Map([...agendas].filter(([id]) => current.has(id))),
-    )
-      .filter((t) => !!when && t.meetings.includes(q.id) && !banned(t))
-      .filter((t) => (t.id ? !deny.has(q.id + ':' + t.id) : earlier.some((m) => t.meetings.includes(m.id))));
+    const profiles = !canRun
+      ? []
+      : developSubjects(
+          ws,
+          prefix,
+          registered.filter((s) => s.createdAt && s.createdAt < when),
+        );
+    const tags = !canRun
+      ? []
+      : planTags(prefix, profiles, available, [], new Map(prefix.map((d) => [d.id, agendaAt(d.id)])))
+          .filter((t) => !!when && t.meetings.includes(q.id) && !banned(t))
+          .filter((t) =>
+            t.id ? !deny.has(q.id + ':' + t.id) : earlier.some((m) => t.meetings.includes(m.id)),
+          );
     const known = tags.filter((t) => t.id);
     const novel = tags.filter((t) => !t.id);
     // Check all current aliases for explicit exclusions without supplying them

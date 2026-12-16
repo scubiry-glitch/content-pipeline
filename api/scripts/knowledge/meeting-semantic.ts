@@ -284,6 +284,7 @@ async function main() {
       ['--captured', 'captured'],
       ['--evolution', 'evolution'],
       ['--parallel-actions', 'parallel-actions'],
+      ['--role-evidence', 'role-evidence'],
       ['--story-logic', 'story-logic'],
     ] as const);
     const trial = [...trials].find(([flag]) => args.includes(flag))?.[1];

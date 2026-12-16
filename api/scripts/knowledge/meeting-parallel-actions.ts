@@ -23,6 +23,7 @@ type Trial = Omit<EvolutionInput, 'docs'> &
     records: RecordRow[];
     base: Record<'first' | 'back', Proposal[]>;
     isolated: Proposal[];
+    isolatedFirst?: Proposal[];
   };
 export async function readAlignmentRuns(db: SuggestDb, ws: string, ids: string[]): Promise<RecordRow[]> {
   if (!ws || !ids.length) return [];
@@ -117,7 +118,8 @@ export function parallelStudy(input: Trial, actions: (ActionSample & { actor?: s
     );
     const base = { name: 'baseline', rows: input.base[which] };
     const prior = freezeStack(blind, [base], first);
-    const single = freezeStack(blind, [{ name: 'single', rows: input.isolated }], first);
+    const isolated = first ? input.isolatedFirst ?? input.isolated : input.isolated;
+    const single = freezeStack(blind, [{ name: 'single', rows: isolated }], first);
     const references = new Set<string>();
     const pair = (a: string, b: string) => JSON.stringify([a, b]);
     const contacts = new Map<string, Set<string>>();

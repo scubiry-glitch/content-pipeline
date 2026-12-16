@@ -114,3 +114,30 @@ it('limits extra logic reads to visible workspace history and never reads labels
     expect(sql).not.toMatch(/mn_scope_members|UPDATE |INSERT /);
   }
 });
+
+it('grades each meeting pair once, after freezing the graph, and separates shared people from shared projects', () => {
+  const bindings = docs.map((d) => ({
+    workspace,
+    meetingId: d.id,
+    status: 'confirmed',
+    personId: d.id === '3' ? 'new' : 'repeat',
+  }));
+  const refs = docs
+    .slice(0, 3)
+    .map((d) => ({ meetingId: d.id, scopeId: d.id === '2' ? 'q' : 'p', kind: 'project' }));
+  const evidence = { bindings, refs, deny: new Set<string>() };
+  const trial = { ...cohort, edges: [...cohort.edges, { ...edge(1, 0), id: 'again' }] };
+  const r = logicStudy(trial, [], evidence).comparison!;
+  expect(r.forks.shared).toMatchObject({ total: 2, hit: 1, conflict: 1 });
+  expect(r.joins.distinct).toMatchObject({ total: 2, unknown: 2 });
+  expect(r.basis.shared.total).toBe(2);
+  expect(JSON.stringify(r)).not.toContain('repeat');
+  const other = logicStudy(cohort, [], {
+    ...evidence,
+    bindings: bindings.map((b) => (b.meetingId === '0' ? { ...b, workspace: 'other' } : b)),
+    deny: new Set(['1:p']),
+    refs: [...refs, { ...refs[1], meetingId: '2' }],
+  }).comparison!;
+  expect(other.forks.unidentified).toMatchObject({ total: 2, excluded: 1, multiple: 1 });
+  expect(other.forks.shared.total).toBe(0);
+});

@@ -53,6 +53,7 @@ export async function auditBusiness(
     | 'captured'
     | 'evolution'
     | 'parallel-actions'
+    | 'role-evidence'
     | 'story-logic'
     | 'stage-recall'
     | 'directory'
@@ -207,9 +208,12 @@ export async function auditBusiness(
   const training = new Set(input.filter((m) => !held.has(family(m))).map((m) => m.id));
   const history = refs.filter((t) => training.has(t.meetingId) && !deny.has(t.meetingId + ':' + t.scopeId));
   const coverage = { first: new Set<string>(), back: new Set<string>() };
+  const isolatedFirst: import('./meeting-stack.js').Proposal[] = [];
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
+  let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
   if (
+    methodsOnly === 'role-evidence' ||
     methodsOnly === 'parallel-actions' ||
     methodsOnly === 'evolution' ||
     methodsOnly === 'party-ledger' ||
@@ -237,17 +241,11 @@ export async function auditBusiness(
       [ws],
     );
     // Alias creation times are not recorded. Use the entity name alone.
-    const current = await db.query(
-      `SELECT a.id FROM mn_scope_extractions x JOIN assets a ON a.id=x.meeting_id::text AND a.workspace_id=$1
-       JOIN v_mn_meeting v ON v.id=a.id AND v.workspace_id=$1
-       WHERE x.workspace_id=$1 AND a.id=ANY($2::text[])
-         AND x.fingerprint=md5(concat_ws(chr(10),v.title,left(a.content,1600)))`,
-      [ws, ids],
-    );
-    const versions = new Set(current.rows.map((r) => r.id));
+    const { readEvidenceClock } = await import('./meeting-role-evidence.js');
+    timing = await readEvidenceClock(db, ws, ids);
     const arrival = arrivalCatalog(
       ws,
-      input.map((m) => ({ ...m, family: family(m), names: versions.has(m.id) ? m.names : [] })),
+      input.map((m) => ({ ...m, family: family(m) })),
       scopes,
       registry.rows,
       await readProjectAgendas(db, ws, input),
@@ -256,8 +254,9 @@ export async function auditBusiness(
       banned,
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
-        ? { ...base, isolated }
-        : methodsOnly === 'stack' || methodsOnly === 'directory' || methodsOnly === 'party-ledger' ? base : undefined,
+        ? { ...base, isolated, isolatedFirst }
+        : ['stack', 'directory', 'party-ledger', 'role-evidence'].includes(methodsOnly) ? base : undefined,
+      timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
   }
@@ -297,27 +296,40 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  if (methodsOnly === 'role-evidence') {
+    if (!validation || !timing) throw Error('role evidence requires validation');
+    const { readRoster, roleStudy } = await import('./meeting-role-evidence.js');
+    const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    return roleStudy({
+      workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
+      catalog: scopes.map(s => ({ ...s, workspace: ws })), deny, refs, base,
+      finished: timing.finished, anchors: await readActionAnchors(db, ws, ids),
+      ...await readRoster(db, ws, ids),
+    });
+  }
   if (methodsOnly === 'story-logic') {
     if (!validation) throw Error('story logic requires validation');
     const { readLogic, logicStudy } = await import('./meeting-story-logic.js');
     const { nodes, edges, tensions } = await readLogic(db, ws, ids);
+    const { readAttendance } = await import('./meeting-role-evidence.js');
+    const bindings = await readAttendance(db, ws, ids);
     const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
     return logicStudy({
       workspace: ws, nodes, edges, runs: new Map(),
       docs: docs.map(d => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
-    }, tensions);
+    }, tensions, { bindings, refs, deny });
   }
   if (methodsOnly === 'evolution' || methodsOnly === 'parallel-actions') {
     if (!validation) throw Error('evolution requires validation');
-    const { readFirstRun } = await import('./meeting-first-run.js');
+    if (!timing) throw Error('missing evidence clock');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { readEvolution, evolutionStudy } = await import('./meeting-evolution.js');
     const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
     const cohort = {
       workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
       catalog: scopes.map(s => ({ ...s, workspace: ws })), deny, refs,
-      runs: await readFirstRun(db, ws, ids),
-      base, isolated,
+      runs: timing.finished,
+      base, isolated, isolatedFirst,
       anchors: await readActionAnchors(db, ws, ids),
       ...await readEvolution(db, ws, ids),
     };

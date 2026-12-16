@@ -47,6 +47,9 @@ describe('refreshCandidates', () => {
     await expect(refreshCandidates(WS, { llm: h.llm } as never, h.tx as never))
       .resolves.toEqual({ extracted: 2, candidates: 1 });
     expect(h.llm.completeWithSystem).toHaveBeenCalledTimes(2);
+    const sql = h.db.query.mock.calls.map(([q]) => q);
+    expect(sql.find(q => q.includes('SET names'))).toMatch(/recordedAt.*statement_timestamp/s);
+    expect(sql.find(q => q.includes('WITH signals'))).toContain('x.fingerprint=md5(');
     expect(registry.ensureEntry).toHaveBeenCalledWith(h.db, WS, expect.objectContaining({ name: '新项目', role: 'project' }), ['candidate']);
   });
 

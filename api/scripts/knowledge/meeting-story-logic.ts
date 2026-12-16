@@ -46,7 +46,66 @@ function bilateral(row: Tension, body: string[]) {
   );
 }
 
-export function logicStudy(input: EvolutionInput, tensions: Tension[]) {
+type Comparison = {
+  bindings: { workspace: string; meetingId: string; personId: string; status: string }[];
+  refs: { meetingId: string; scopeId: string; kind: string }[];
+  deny: ReadonlySet<string>;
+};
+
+// Historical associations are a diagnostic only. Nothing here can create or rank a graph edge.
+function comparePaths(workspace: string, logic: ReturnType<typeof storyLogic>, data: Comparison) {
+  const persons = new Map<string, Set<string>>();
+  for (const b of data.bindings) {
+    if (b.workspace !== workspace || b.status !== 'confirmed' || !b.personId) continue;
+    const set = persons.get(b.meetingId) ?? new Set<string>();
+    persons.set(b.meetingId, set.add(b.personId));
+  }
+  const projects = (id: string) => [
+    ...new Set(data.refs.filter((r) => r.meetingId === id && r.kind === 'project').map((r) => r.scopeId)),
+  ];
+  function compare(paths: EvolutionPath[]) {
+    const counts = () => ({ total: 0, hit: 0, conflict: 0, unknown: 0, multiple: 0, excluded: 0 });
+    const result = { shared: counts(), distinct: counts(), unidentified: counts() };
+    const pairs = new Map(paths.map((p) => [JSON.stringify([p.prior, p.meeting]), p]));
+    for (const { prior, meeting } of pairs.values()) {
+      const before = persons.get(prior),
+        after = persons.get(meeting);
+      const row =
+        !before || !after
+          ? result.unidentified
+          : [...before].some((id) => after.has(id))
+            ? result.shared
+            : result.distinct;
+      row.total++;
+      const from = projects(prior),
+        to = projects(meeting);
+      if (from.length > 1 || to.length > 1) row.multiple++;
+      else if (
+        from.some((id) => data.deny.has(prior + ':' + id) || data.deny.has(meeting + ':' + id)) ||
+        to.some((id) => data.deny.has(meeting + ':' + id))
+      )
+        row.excluded++;
+      else if (!from.length || !to.length) row.unknown++;
+      else if (from[0] === to[0]) row.hit++;
+      else row.conflict++;
+    }
+    return result;
+  }
+  const junction = (groups: typeof logic.forks) =>
+    compare(logic.basis.filter((p) => groups.some((g) => g.edges.includes(p.ids[0]))));
+  return {
+    basis: compare(logic.basis),
+    forks: junction(logic.forks),
+    joins: junction(logic.joins),
+    afterDissent: compare(logic.afterDissent),
+    dependency: compare(logic.dependency),
+    assumptions: compare(logic.assumptions),
+    execution: compare(logic.execution),
+    alternatives: compare(logic.alternatives),
+  };
+}
+
+export function logicStudy(input: EvolutionInput, tensions: Tension[], evidence?: Comparison) {
   const logic = storyLogic(input);
   const docs = new Map(input.docs.filter((d) => d.workspace === input.workspace).map((d) => [d.id, d]));
   const verified = new Map(
@@ -74,6 +133,7 @@ export function logicStudy(input: EvolutionInput, tensions: Tension[]) {
   }
   return {
     total: docs.size,
+    comparison: evidence ? comparePaths(input.workspace, logic, evidence) : undefined,
     basis: group(logic.basis),
     replacements: group(logic.replacements),
     forks: logic.forks.length,

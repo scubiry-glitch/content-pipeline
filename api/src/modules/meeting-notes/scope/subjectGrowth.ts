@@ -154,6 +154,7 @@ export async function readGrowthInputs(
     WHERE s.workspace_id=$1 AND s.id=$2 AND ms.meeting_id::text=v.id)) AS in_scope
    FROM v_mn_meeting v JOIN assets a ON a.id=v.id AND a.workspace_id=v.workspace_id
    LEFT JOIN mn_scope_extractions x ON x.workspace_id=v.workspace_id AND x.meeting_id::text=v.id
+     AND x.fingerprint=md5(concat_ws(chr(10),v.title,left(a.content,1600)))
    WHERE v.workspace_id=$1 AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
    AND a.confidentiality IN ('public','internal') AND a.metadata->>'archived' IS DISTINCT FROM 'true'
    ORDER BY v.meeting_date,v.id`,

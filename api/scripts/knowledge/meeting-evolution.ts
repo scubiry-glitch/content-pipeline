@@ -67,6 +67,7 @@ const groups = {
 type Trial = Omit<EvolutionInput, 'docs'> & {
   docs: (EvolutionInput['docs'][number] & Partial<WorkDoc>)[];
   isolated?: Proposal[];
+  isolatedFirst?: Proposal[];
   base?: Record<'first' | 'back', Proposal[]>;
   anchors?: Awaited<ReturnType<typeof readActionAnchors>>;
 } & Pick<Parameters<typeof freezeStack>[0], 'refs' | 'catalog' | 'deny'>;
@@ -92,7 +93,8 @@ function transferStudy(input: Trial, paths: EvolutionPath[], initial: boolean, f
   const data = { ...input, roots: new Set<string>() };
   const blind = { ...data, refs: [] };
   const base = { name: 'baseline', rows: input.base?.[initial ? 'first' : 'back'] ?? [] };
-  const single = freezeStack(blind, [{ name: 'single', rows: input.isolated ?? [] }], initial);
+  const isolated = initial ? input.isolatedFirst ?? input.isolated : input.isolated;
+  const single = freezeStack(blind, [{ name: 'single', rows: isolated ?? [] }], initial);
   const prior = freezeStack(blind, [base], initial);
   const pairs = paths.flatMap((p) => {
     const forward = { target: p.meeting, source: p.prior, rel: p.relations[0] };

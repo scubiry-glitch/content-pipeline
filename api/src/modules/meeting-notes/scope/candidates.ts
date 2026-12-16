@@ -28,7 +28,7 @@ async function reserve(ws: string, tx: typeof withWorkspaceTx) {
       await db.query(
         `WITH texts AS (
       SELECT v.id::uuid AS id, concat_ws(E'\n',v.title,left(a.content,1600)) AS sample, v.meeting_date
-      FROM v_mn_meeting v LEFT JOIN assets a ON a.id=v.id WHERE v.workspace_id=$1
+      FROM v_mn_meeting v LEFT JOIN assets a ON a.id=v.id AND a.workspace_id=v.workspace_id WHERE v.workspace_id=$1
       AND v.id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
       SELECT t.*, md5(t.sample) AS hash FROM texts t LEFT JOIN mn_scope_extractions x
       ON x.workspace_id=$1 AND x.meeting_id=t.id WHERE x.meeting_id IS NULL OR
@@ -70,7 +70,11 @@ export async function refreshCandidates(
         .filter((n) => row.sample.includes(n.name));
       await tx(ws, (db) =>
         db.query(
-          'UPDATE mn_scope_extractions SET names=$4 WHERE workspace_id=$1 AND meeting_id=$2 AND fingerprint=$3',
+          `UPDATE mn_scope_extractions SET names=(
+            SELECT coalesce(jsonb_agg(t.value || jsonb_build_object('recordedAt',
+              to_char(statement_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) ORDER BY t.ord),'[]'::jsonb)
+            FROM jsonb_array_elements($4::jsonb) WITH ORDINALITY AS t(value,ord))
+          WHERE workspace_id=$1 AND meeting_id=$2 AND fingerprint=$3`,
           [ws, row.id, row.hash, JSON.stringify(found)],
         ),
       );
@@ -96,6 +100,7 @@ export async function refreshCandidates(
       `WITH signals(kind,name,meeting_id) AS (
       SELECT n.kind,n.name,x.meeting_id FROM mn_scope_extractions x
       JOIN v_mn_meeting v ON v.workspace_id=x.workspace_id AND v.id=x.meeting_id::text
+      JOIN assets a ON a.workspace_id=$1 AND a.id=v.id AND x.fingerprint=md5(concat_ws(chr(10),v.title,left(a.content,1600)))
       CROSS JOIN LATERAL jsonb_to_recordset(x.names) n(kind text,name text)
       WHERE x.workspace_id=$1
       UNION ALL SELECT 'project', m.line_label,v.id::uuid FROM content_storyline_membership m
