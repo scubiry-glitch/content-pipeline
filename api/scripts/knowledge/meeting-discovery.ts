@@ -3,6 +3,7 @@ import { deliveryEvidence } from '../../src/modules/meeting-notes/scope/delivery
 import type { Client } from 'pg';
 import { loadSameMeetingMap } from '../../src/modules/meeting-notes/dedupe/sameMeetingRepository.js';
 import {
+  type SubjectClaim,
   discoverScopes,
   meetingFamilies,
   readScopeDiscovery,
@@ -12,7 +13,12 @@ import type { BusinessMeeting, BusinessScope } from '../../src/modules/meeting-n
 type Discovery = ReturnType<typeof discoverScopes>;
 type Comparison = Discovery & {
   hidden: Discovery;
-  work: { rows: ReturnType<typeof workEvidence>; reserved: string[]; protectedNames: string[] };
+  work: {
+    claims: SubjectClaim[];
+    rows: ReturnType<typeof workEvidence>;
+    reserved: string[];
+    protectedNames: string[];
+  };
   screened?: Discovery;
   hiddenScreened?: Discovery;
   roles?:
@@ -40,7 +46,7 @@ export async function replayDiscovery(
     docs.map((m) => m.id),
   );
   const { claims, reserved, protectedNames } = await readScopeDiscovery(db, ws, docs, facts);
-  const work = { rows: workEvidence(ws, docs, facts), reserved, protectedNames };
+  const work = { claims, rows: workEvidence(ws, docs, facts), reserved, protectedNames };
   const raw = discoverScopes(ws, docs, claims, catalog, reserved);
   const hidden = discoverScopes(ws, docs, claims, [], protectedNames);
   if (roleRoot && deliveryRoot) throw Error('select one role experiment');

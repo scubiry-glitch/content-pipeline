@@ -1,3 +1,5 @@
+import { anchoredParties } from '../../src/modules/meeting-notes/scope/anchoredParties.js';
+import type { SubjectClaim } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
 import {
   retrieveProjects,
   type indexExecution,
@@ -26,6 +28,10 @@ export function mergeWork(base: Choice[], added: Choice[], scopes: BusinessScope
     merged.push({ meeting, scope });
   }
   return merged;
+}
+
+export function addedEvidence<T extends Choice>(rows: T[], added: Choice[]) {
+  return rows.filter((t) => added.some((a) => a.meeting === t.meeting && a.scope === t.scope));
 }
 
 export function workSample(ids: string[], rows: ReturnType<typeof workEvidence>, known: ReadonlySet<string>) {
@@ -178,7 +184,12 @@ export function relationReach(
 export function evaluateWork(
   ws: string,
   ids: string[],
-  input: { rows: ReturnType<typeof workEvidence>; reserved: string[]; protectedNames: string[] },
+  input: {
+    claims: SubjectClaim[];
+    rows: ReturnType<typeof workEvidence>;
+    reserved: string[];
+    protectedNames: string[];
+  },
   catalog: BusinessScope[],
   deny: ReadonlySet<string>,
   tasks: Awaited<ReturnType<typeof replayTasks>>,
@@ -199,9 +210,7 @@ export function evaluateWork(
     const continuations = projectContinuation(ws, docs, edges, catalog, deny, pass.ranks, first);
     const extended = mergeWork(merged, continuations, catalog);
     const additions = extended.slice(merged.length);
-    const added = continuations.filter((t) =>
-      additions.some((a) => a.meeting === t.meeting && a.scope === t.scope),
-    );
+    const added = addedEvidence(continuations, additions);
     const retrieval = retrieveProjects(index, catalog, deny, pass.ranks, first);
     const combined = mergeWork(extended, retrieval.choices, catalog);
     const retrieved = combined.slice(extended.length);
@@ -210,6 +219,25 @@ export function evaluateWork(
       ...prev,
       ...groups.filter((g) => !prev.some((t) => t.meeting === g.meeting && t.id === g.id)),
     ];
+    const parties = anchoredParties(ws, docs, catalog, deny, input.claims, reserved, protectedNames, first);
+    const partyLinks = mergeWork(combined, parties.links, catalog);
+    const newLinks = partyLinks.slice(combined.length);
+    const linkEvidence = addedEvidence(parties.links, newLinks);
+    const newGroups = parties.groups.filter(
+      (g) => !extra.some((t) => t.id === g.id && t.meeting === g.meeting),
+    );
+    const withParties = (sample: string[]) =>
+      report(sample, first, partyLinks, pass.ranks, [...extra, ...newGroups]);
+    const missing = docs.filter((m) => withParties([m.id]).covered === 0);
+    const missingEvidence = (subset: BusinessMeeting[]) => ({
+      remaining: subset.length,
+      noRaw: subset.filter((m) => !m.text.trim()).length,
+      noAction: subset.filter((m) => !m.nodes.some((t) => ['mn.decision', 'mn.commitment'].includes(t.kind)))
+        .length,
+      original: subset.filter((m) => m.nodes.some((t) => t.originalAction)).length,
+      verifiedActor: subset.filter((m) => m.nodes.some((t) => t.kind === 'mn.commitment' && t.actor)).length,
+      quote: subset.filter((m) => m.nodes.some((t) => t.quote)).length,
+    });
     const compare = (kind: string, rows: Choice[] = fresh) => {
       const stats = { matched: 0, different: 0, unverified: 0 };
       for (const t of rows) {
@@ -223,11 +251,21 @@ export function evaluateWork(
     };
     return {
       stats: {
+        parties: {
+          eligible: parties.links.length,
+          added: newLinks.length,
+          corroborated: linkEvidence.filter((t) => t.evidence.length > 1).length,
+          focused: linkEvidence.filter((t) => t.clauses).length,
+          missing: missingEvidence(missing),
+          noReferences: missingEvidence(missing.filter((m) => !known.has(m.id))),
+          groups: newGroups.length,
+          ...compare('client', newLinks),
+        },
         retrieval: {
           reach: retrievalReach(docs, catalog, retrieval.near, refs, deny),
           eligible: retrieval.choices.length,
           added: retrieved.length,
-          unnamed: retrieval.choices.filter((t) => t.unnamed && retrieved.includes(t)).length,
+          unnamed: addedEvidence(retrieval.choices, retrieved).filter((t) => t.unnamed).length,
           ...compare('project', retrieved),
         },
         continuation: {
@@ -243,6 +281,7 @@ export function evaluateWork(
         project: compare('project'),
         client: compare('client'),
       },
+      anchored: withParties,
       retrieved: (ids: string[]) => report(ids, first, combined, pass.ranks, extra),
       continued: (ids: string[]) => report(ids, first, extended, pass.ranks, extra),
       score: (ids: string[], withDiscovery = false) =>
@@ -262,6 +301,8 @@ export function evaluateWork(
       unreferenced: {
         ...gap,
         first: arrival.score(gapIds).covered,
+        anchoredFirst: arrival.anchored(gapIds).covered,
+        anchoredBack: back.anchored(gapIds).covered,
         retrievedFirst: arrival.retrieved(gapIds).covered,
         retrievedBack: back.retrieved(gapIds).covered,
         continuedFirst: arrival.continued(gapIds).covered,
@@ -270,6 +311,8 @@ export function evaluateWork(
       },
     },
     reports: (ids: string[]) => ({
+      anchoredFirst: arrival.anchored(ids),
+      anchoredBack: back.anchored(ids),
       retrievedFirst: arrival.retrieved(ids),
       retrievedBack: back.retrieved(ids),
       continuedFirst: arrival.continued(ids),

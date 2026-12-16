@@ -7,6 +7,8 @@ export type BusinessNode = {
   kind: string;
   text: string;
   actor?: string;
+  quote?: string;
+  originalAction?: boolean;
   organization?: string;
   decision?: string;
 };
@@ -30,6 +32,12 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
     ['mn_open_questions', 'first_raised_meeting_id', 'mn.question', 'text', 'owner_person_id'],
     ['mn_judgments', 'abstracted_from_meeting_id', 'mn.judgment', 'text', 'author_person_id'],
   ];
+  const quotes: Record<string, string> = {
+    'mn.decision':
+      "CASE WHEN metadata->>'origin' IS DISTINCT FROM 'summary' AND NOT (coalesce(metadata,'{}'::jsonb) ? 'summaryConflict') THEN coalesce(metadata->>'quote','') END",
+    'mn.commitment':
+      "CASE WHEN evidence_refs->0->>'source' IS NULL AND NOT coalesce(evidence_refs,'[]'::jsonb) @> '[{\"source\":\"summary_conflict\"}]'::jsonb THEN coalesce(evidence_refs->0->>'quote','') END",
+  };
   const sql = definitions
     .map(
       ([
@@ -38,7 +46,7 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
         kind,
         body,
         actor,
-      ]) => `SELECT ${meeting}::text AS id,'${kind}' AS kind,id::text AS node,${body} AS body,source,${actor}::text AS actor
+      ]) => `SELECT ${meeting}::text AS id,'${kind}' AS kind,id::text AS node,${body} AS body,source,${actor}::text AS actor,${quotes[kind] ?? 'NULL::text'} AS quote
  FROM ${table} WHERE workspace_id=$1 AND ${meeting}::text=ANY($2::text[])
  AND retracted_at IS NULL AND node_status='active' AND confidentiality IN ('public','internal')`,
     )
@@ -59,9 +67,16 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
         staged: false,
         edges: [],
       });
-    result
-      .get(row.id)!
-      .nodes.push({ key: row.kind + ':' + row.node, kind: row.kind, text, actor: row.actor ?? undefined });
+    result.get(row.id)!.nodes.push({
+      key: row.kind + ':' + row.node,
+      kind: row.kind,
+      text,
+      actor: row.actor ?? undefined,
+      ...(row.source === 'staged' && typeof row.quote === 'string' ? { originalAction: true } : {}),
+      ...(row.source === 'staged' && typeof row.quote === 'string' && row.quote.trim()
+        ? { quote: row.quote.trim() }
+        : {}),
+    });
     if (row.source === 'staged') result.get(row.id)!.staged = true;
     if (!groups.has(row.id)) groups.set(row.id, new Map());
     const kinds = groups.get(row.id)!;
@@ -101,18 +116,16 @@ export async function readProjectFacts(db: SuggestDb, workspaceId: string, ids: 
     }
     if (from && from === edge.id && to && to !== from) {
       if (edge.layer === 'L2' && edge.edge_id && typeof edge.quote === 'string' && edge.quote.trim()) {
-        result
-          .get(from)
-          ?.edges.push({
-            workspaceId,
-            id: edge.edge_id,
-            meeting: from,
-            prior: to,
-            rel: edge.rel,
-            source: edge.src_type + ':' + edge.src_id,
-            target: edge.dst_type + ':' + edge.dst_id,
-            quote: edge.quote,
-          });
+        result.get(from)?.edges.push({
+          workspaceId,
+          id: edge.edge_id,
+          meeting: from,
+          prior: to,
+          rel: edge.rel,
+          source: edge.src_type + ':' + edge.src_id,
+          target: edge.dst_type + ':' + edge.dst_id,
+          quote: edge.quote,
+        });
       }
       // These relations need endpoint checks. Never promote them into general meeting links.
       if (edge.rel === 'same_as' || edge.rel === 'completes') continue;
