@@ -57,6 +57,7 @@ export async function auditBusiness(
     | 'branch-subjects'
     | 'intake-retrieval'
     | 'conditional-ranking'
+    | 'work-cohorts'
     | 'role-evidence'
     | 'story-logic'
     | 'stage-recall'
@@ -221,6 +222,7 @@ export async function auditBusiness(
     methodsOnly === 'branch-subjects' ||
     methodsOnly === 'intake-retrieval' ||
     methodsOnly === 'conditional-ranking' ||
+    methodsOnly === 'work-cohorts' ||
     methodsOnly === 'role-evidence' ||
     methodsOnly === 'parallel-actions' ||
     methodsOnly === 'evolution' ||
@@ -273,16 +275,16 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking'].includes(methodsOnly) ? base : undefined,
+        : ['stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['branch-subjects', 'intake-retrieval', 'conditional-ranking'].includes(methodsOnly)) {
+    if (['branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
     }
-    if (methodsOnly === 'intake-retrieval' || methodsOnly === 'conditional-ranking') {
+    if (methodsOnly === 'intake-retrieval' || methodsOnly === 'conditional-ranking' || methodsOnly === 'work-cohorts') {
       if (!validation || !modelRoot) throw Error('intake retrieval requires validation and an offline encoder');
       const { readIntakeSources, intakeRetrievalStudy } = await import('./meeting-intake-retrieval.js');
       const raw = await readIntakeSources(db, ws, ids);
@@ -294,11 +296,13 @@ export async function auditBusiness(
         workspace: ws, catalog: scopes.map(s => ({ ...s, workspace: ws })), refs, deny,
         triggered: new Set([...timing.finished.keys(), ...receipts.keys()]), docs,
       };
-      if (methodsOnly === 'conditional-ranking') {
-        const { rankingStudy } = await import('./meeting-conditional-ranking.js');
+      if (methodsOnly === 'conditional-ranking' || methodsOnly === 'work-cohorts') {
+        const study = methodsOnly === 'work-cohorts'
+          ? (await import('./meeting-work-cohorts.js')).cohortStudy
+          : (await import('./meeting-conditional-ranking.js')).rankingStudy;
         const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
         const facts = await readProjectFacts(db, ws, ids);
-        return rankingStudy({
+        return study({
           ...cohort, runs: timing.finished, anchors: await readActionAnchors(db, ws, ids),
           nodes: new Map(docs.map(d => [d.id, facts.get(d.id)?.nodes ?? []])),
         }, base, xs => encodeLocal(modelRoot, xs));
