@@ -1,4 +1,5 @@
 // Run from api/. The encoder receives only local text, never a connection or credentials.
+import { factDecision, readProjectFacts } from '../../src/modules/meeting-notes/scope/projectFacts.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
@@ -43,13 +44,16 @@ export async function audit(db: Client, ws: string, modelRoot: string, exclude =
     unique.filter((m) => !first.has(m.id)).map((m) => m.id),
     history,
   );
-  const held = new Set([...first, ...second]);
+  const third = titleAuditSample(
+    unique.filter((m) => !first.has(m.id) && !second.has(m.id)).map((m) => m.id),
+    history,
+  );
+  const held = new Set([...first, ...second, ...third]);
   const agendas = await readProjectAgendas(db, ws, meetings);
   const excluded = (
-    await db.query(
-      "select meeting_id,scope_id from mn_scope_suggestions where workspace_id=$1 and state='rejected'",
-      [ws],
-    )
+    await db.query("select meeting_id,scope_id from mn_scope_suggestions where workspace_id=$1 and state='rejected'", [
+      ws,
+    ])
   ).rows;
   if ((await db.query("select to_regclass('mn_scope_tag_events') is not null as ready")).rows[0].ready)
     excluded.push(
@@ -69,9 +73,22 @@ export async function audit(db: Client, ws: string, modelRoot: string, exclude =
   const allow = (id: string, t: ReturnType<typeof planTags>[number]) =>
     !excluded.some((r) => r.meeting_id === id && r.scope_id === t.id) &&
     !blocked.some((b) => b.role === t.kind && norm(b.name) === norm(t.name));
+  const facts = await readProjectFacts(
+    db,
+    ws,
+    unique.map((m) => m.id),
+  );
+  // Keep separate passages for voting. Each node occurs in only one passage.
+  const passages = unique.map((m) => {
+    const texts = facts.get(m.id)?.texts ?? [];
+    const groups = Array.from({ length: Math.min(6, texts.length) }, () => [] as string[]);
+    texts.forEach((text, i) => groups[i % groups.length].push(text));
+    return groups.map((g) => g.join('。'));
+  });
   const vectors = await encodeLocal(modelRoot, [
     ...unique.map((m) => m.text),
     ...active.map((s) => s.name + ' ' + (s.description ?? '')),
+    ...passages.flat(),
   ]);
   const docs = unique.map((m, i) => ({
     id: m.id,
@@ -83,10 +100,32 @@ export async function audit(db: Client, ws: string, modelRoot: string, exclude =
   const examples = docs.flatMap((m) =>
     held.has(m.id) ? [] : history.filter((h) => h.meetingId === m.id).map((h) => ({ ...m, ...h })),
   );
-  const tally = () => ({ total: 0, covered: 0, hit: 0, wrong: 0, abstain: 0 });
+  let offset = unique.length + active.length;
+  const structured = docs.map((doc, i) => {
+    const parts = passages[i].map(() => vectors[offset++][0]).filter(Boolean);
+    return { ...doc, parts };
+  });
+  const structuredHistory = structured.flatMap((m) =>
+    held.has(m.id) ? [] : history.filter((h) => h.meetingId === m.id).map((h) => ({ ...m, ...h })),
+  );
+  const tally = () => ({
+    total: 0,
+    covered: 0,
+    hit: 0,
+    stagedHit: 0,
+    wrong: 0,
+    abstain: 0,
+  });
   async function evaluate(sample: Set<string>) {
     const baseline = tally(),
-      semantic = tally();
+      semantic = tally(),
+      structuredOnly = tally(),
+      combined = tally();
+    let structuredFirst = 0,
+      combinedFirst = 0,
+      withFacts = 0,
+      withStaged = 0,
+      withLinks = 0;
     let vectorOnlyFirst = 0,
       retrieved = 0,
       noPrior = 0;
@@ -113,6 +152,43 @@ export async function audit(db: Client, ws: string, modelRoot: string, exclude =
         profiles.map((p) => ({ ...p, mentions: 0 })),
       );
       if (vectorOnly?.scopeId === ref) vectorOnlyFirst++;
+      const factTarget = structured.find((d) => d.id === m.id)!;
+      if (factTarget.parts.length) withFacts++;
+      if (facts.get(m.id)?.staged) withStaged++;
+      const linkedRows = examples.filter(
+        (h) =>
+          active.some((s) => s.id === h.scopeId) &&
+          h.boundAt &&
+          h.boundAt < target.when &&
+          h.when &&
+          h.when < target.when &&
+          facts.get(m.id)?.links.has(h.id),
+      );
+      const linked = [...new Set(linkedRows.map((h) => h.id))].flatMap((id) => {
+        const scopes = new Set(linkedRows.filter((h) => h.id === id).map((h) => h.scopeId));
+        return scopes.size === 1 ? [...scopes] : [];
+      });
+      if (linked.length) withLinks++;
+      const rawFact = factTarget.parts.length
+        ? semanticProject(
+            factTarget,
+            structuredHistory,
+            active.map((p) => p.id),
+            profiles,
+          )
+        : undefined;
+      const fact = rawFact && factDecision(rawFact, linked);
+      if (fact?.scopeId === ref) structuredFirst++;
+      // Do not count a transcript and its own extraction as independent sources.
+      let blended = fact ?? prediction;
+      if (prediction && fact) {
+        if (prediction.scopeId === fact.scopeId) {
+          blended = factDecision(fact.action === 'bind' ? fact : prediction, linked);
+        } else {
+          blended = { ...fact, action: 'review' };
+        }
+      }
+      if (blended?.scopeId === ref) combinedFirst++;
       const allowedIds = new Set(
         meetings
           .filter((x) => x.ingestedAt && x.ingestedAt < target.when && !exclude.has(fingerprint(x.text)))
@@ -124,26 +200,50 @@ export async function audit(db: Client, ws: string, modelRoot: string, exclude =
       if (!prior.some((h) => h.scopeId === ref)) noPrior++;
       allowedIds.add(m.id);
       const growth = await readGrowthInputs(db, ws, null, allowedIds);
-      for (const result of [baseline, semantic]) {
+      for (const [result, choice] of [
+        [baseline, undefined],
+        [semantic, prediction],
+        [structuredOnly, fact],
+        [combined, blended],
+      ] as const) {
         const tags = planTags(
           growth.meetings,
           growth.profiles,
           scopes,
           prior,
           agendas,
-          result === semantic ? new Map([[m.id, prediction]]) : undefined,
+          result !== baseline ? new Map([[m.id, choice]]) : undefined,
         ).filter((t) => t.meetings.includes(m.id) && allow(m.id, t));
         result.total++;
         if (tags.length) result.covered++;
         const selected = tags.filter((t) => t.kind === 'project');
         if (!selected.length) result.abstain++;
-        else if (selected.length === 1 && selected[0].id === ref) result.hit++;
-        else result.wrong++;
+        else if (selected.length === 1 && selected[0].id === ref) {
+          result.hit++;
+          if (facts.get(m.id)?.staged) result.stagedHit++;
+        } else result.wrong++;
       }
     }
-    return { baseline, semantic, retrieved, vectorOnlyFirst, noPrior };
+    return {
+      baseline,
+      semantic,
+      structuredOnly,
+      combined,
+      retrieved,
+      structuredFirst,
+      combinedFirst,
+      withFacts,
+      withStaged,
+      withLinks,
+      vectorOnlyFirst,
+      noPrior,
+    };
   }
-  return { diagnostic: await evaluate(first), holdout: await evaluate(second) };
+  return {
+    diagnostic: await evaluate(first),
+    previous: await evaluate(second),
+    holdout: await evaluate(third),
+  };
 }
 
 async function main() {
