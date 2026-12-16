@@ -1,3 +1,4 @@
+import { workEvidence } from '../../src/modules/meeting-notes/scope/workProfiles.js';
 import { deliveryEvidence } from '../../src/modules/meeting-notes/scope/deliveryEvidence.js';
 import type { Client } from 'pg';
 import { loadSameMeetingMap } from '../../src/modules/meeting-notes/dedupe/sameMeetingRepository.js';
@@ -11,6 +12,7 @@ import type { BusinessMeeting, BusinessScope } from '../../src/modules/meeting-n
 type Discovery = ReturnType<typeof discoverScopes>;
 type Comparison = Discovery & {
   hidden: Discovery;
+  work: { rows: ReturnType<typeof workEvidence>; reserved: string[]; protectedNames: string[] };
   screened?: Discovery;
   hiddenScreened?: Discovery;
   roles?:
@@ -38,10 +40,11 @@ export async function replayDiscovery(
     docs.map((m) => m.id),
   );
   const { claims, reserved, protectedNames } = await readScopeDiscovery(db, ws, docs, facts);
+  const work = { rows: workEvidence(ws, docs, facts), reserved, protectedNames };
   const raw = discoverScopes(ws, docs, claims, catalog, reserved);
   const hidden = discoverScopes(ws, docs, claims, [], protectedNames);
   if (roleRoot && deliveryRoot) throw Error('select one role experiment');
-  if (!roleRoot && !deliveryRoot) return { ...raw, hidden };
+  if (!roleRoot && !deliveryRoot) return { ...raw, hidden, work };
   const { localEvidenceJudge } = await import('./scope-judgment.js');
   const checks = deliveryRoot
     ? await deliveryEvidence(
@@ -59,6 +62,7 @@ export async function replayDiscovery(
   return {
     ...raw,
     hidden,
+    work,
     roles: checks.stats,
     delivery: 'links' in checks ? checks.links : undefined,
     screened: discoverScopes(ws, docs, claims, catalog, reserved, checks.allowed),

@@ -1,3 +1,4 @@
+import { evaluateWork } from './meeting-work.js';
 import { referenceAudit, deliveryAudit, deliveryChoices } from './meeting-references.js';
 import { businessReport } from './meeting-report.js';
 import { familiesForReplay, replayDiscovery, scoreRediscovery } from './meeting-discovery.js';
@@ -295,6 +296,8 @@ export async function auditBusiness(
     const growth = discoveryMode
       ? await replayDiscovery(db, ws, evaluation.rosterDocs, scopes, roleRoot, deliveryRoot, deny)
       : undefined;
+    const work =
+      tasks && growth ? evaluateWork(ws, ids, growth.work, scopes, deny, tasks, report, refs, growth) : undefined;
     const deliveries = (group: string[]) => {
       if (!tasks || !growth?.delivery || !growth.screened) return {};
       const test = (first: boolean, providerOnly: boolean) => {
@@ -312,6 +315,7 @@ export async function auditBusiness(
     };
     const pairs = (group: string[]) => ({
       ...deliveries(group),
+      ...work?.reports(group),
       ...(tasks && growth?.screened
         ? {
             roleFirst: report(
@@ -350,6 +354,7 @@ export async function auditBusiness(
     return {
       profiles: {
         ...evaluation.stats,
+        ...(work ? { work: work.stats } : {}),
         ...(growth?.delivery
           ? {
               referenceAudit: referenceAudit(docs, refs, deny),

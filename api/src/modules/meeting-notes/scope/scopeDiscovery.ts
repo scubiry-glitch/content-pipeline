@@ -154,6 +154,14 @@ function execution(d: Doc, n: string, longer: string[] = []) {
   const paired = nodes.some((t) => t.kind === 'mn.decision' && tasks.some((j) => j.text !== t.text));
   return { d, objective, paired, owned: tasks.some((t) => t.actor), nodes: nodes.map((t) => t.key) };
 }
+export function discoveredGroupId(ws: string, kind: BusinessScope['kind'], name: string) {
+  return (
+    'auto-' +
+    createHash('sha256')
+      .update(JSON.stringify([ws, kind, norm(name)]))
+      .digest('hex')
+  );
+}
 export function discoverScopes(
   ws: string,
   meetings: BusinessMeeting[],
@@ -240,11 +248,7 @@ export function discoverScopes(
         .flatMap((r) => independent(r) ?? [])
         .find(strong);
       if (!other) return;
-      const id =
-        'auto-' +
-        createHash('sha256')
-          .update(JSON.stringify([ws, kind, n]))
-          .digest('hex');
+      const id = discoveredGroupId(ws, kind, n);
       (first ? arrival : backfill).push({
         id,
         meeting: target.d.m.id,
