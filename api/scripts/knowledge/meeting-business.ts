@@ -42,6 +42,8 @@ export async function auditBusiness(
     | 'neighbors'
     | 'arrival'
     | 'contrast'
+    | 'reach'
+    | 'dialogue'
     | 'formation'
     | 'turns' = false,
   attributionRoot?: string,
@@ -179,7 +181,8 @@ export async function auditBusiness(
   const held = new Set(input.filter((m) => testIds.has(m.id)).map(family));
   const training = new Set(input.filter((m) => !held.has(family(m))).map((m) => m.id));
   const history = refs.filter((t) => training.has(t.meetingId) && !deny.has(t.meetingId + ':' + t.scopeId));
-  if (methodsOnly === 'arrival') {
+  const coverage = { first: new Set<string>(), back: new Set<string>() };
+  if (methodsOnly === 'arrival' || methodsOnly === 'dialogue' || methodsOnly === 'reach') {
     const { arrivalCatalog } = await import('./meeting-arrival.js');
     const registry = await db.query(
       `SELECT id, name, state, ARRAY[]::text[] AS aliases,
@@ -196,18 +199,18 @@ export async function auditBusiness(
       [ws, ids],
     );
     const versions = new Set(current.rows.map((r) => r.id));
-    return {
-      arrival: arrivalCatalog(
-        ws,
-        input.map((m) => ({ ...m, family: family(m), names: versions.has(m.id) ? m.names : [] })),
-        scopes,
-        registry.rows,
-        await readProjectAgendas(db, ws, input),
-        deny,
-        refs,
-        banned,
-      ),
-    };
+    const arrival = arrivalCatalog(
+      ws,
+      input.map((m) => ({ ...m, family: family(m), names: versions.has(m.id) ? m.names : [] })),
+      scopes,
+      registry.rows,
+      await readProjectAgendas(db, ws, input),
+      deny,
+      refs,
+      banned,
+      methodsOnly === 'arrival' ? undefined : coverage,
+    );
+    if (methodsOnly === 'arrival') return { arrival };
   }
   const facts = await readProjectFacts(db, ws, ids);
   const source = (
@@ -245,6 +248,27 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  const dialogueSubjects = async () => {
+    const { readTypedMeetingSubjects } = await import('../../src/modules/content-library/index.js');
+    const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
+    return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
+  };
+  if (methodsOnly === 'reach') {
+    const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    const { reachReport } = await import('./meeting-dialogue.js');
+    const { claims, protectedNames } = await dialogueSubjects();
+    return reachReport(
+      ws,
+      docs.map((d) => ({ ...d, workspace: ws })),
+      await readActionAnchors(db, ws, ids),
+      claims,
+      protectedNames,
+      scopes,
+      deny,
+      coverage,
+      refs,
+    );
+  }
   if (methodsOnly === 'turns') {
     if (!modelRoot) throw Error('turn recovery requires offline encoder');
     const { reviewTurnRecovery } = await import('./meeting-turns.js');
@@ -259,19 +283,29 @@ export async function auditBusiness(
       );
     return { all: await run(ids), held: await run(holdout) };
   }
-  if (methodsOnly === 'formation') {
+  if (methodsOnly === 'formation' || methodsOnly === 'dialogue') {
     if (!modelRoot || !attributionRoot) throw Error('formation requires offline models');
     const { formProjects } = await import('../../src/modules/meeting-notes/scope/projectFormation.js');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { rosterForBusiness } = await import('../../src/modules/meeting-notes/scope/rosterForBusiness.js');
     const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
+    const anchors = await readActionAnchors(db, ws, ids);
     const frozen = await formProjects(
       ws,
       visible,
-      await readActionAnchors(db, ws, ids),
+      anchors,
       (xs) => encodeLocal(modelRoot, xs),
       (xs, mode) => localEvidenceJudge(attributionRoot, xs, mode),
     );
+    if (methodsOnly === 'dialogue') {
+      const { dialogueRoles } = await import('../../src/modules/meeting-notes/scope/dialogueRoles.js');
+      const { dialogueReport } = await import('./meeting-dialogue.js');
+      const { claims, protectedNames } = await dialogueSubjects();
+      const evidence = await dialogueRoles(ws, visible, anchors, claims, protectedNames, (xs, mode) =>
+        localEvidenceJudge(attributionRoot, xs, mode),
+      );
+      return dialogueReport(ws, visible, scopes, deny, evidence, frozen, coverage, refs, holdout);
+    }
     const { formationReport } = await import('./meeting-formation.js');
     return formationReport(frozen, visible, scopes, refs, deny, holdout);
   }

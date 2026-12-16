@@ -19,6 +19,7 @@ export function arrivalCatalog(
   deny: ReadonlySet<string>,
   refs: Ref[],
   banned: (s: { name: string; kind: string }) => boolean,
+  coverage?: { first: Set<string>; back: Set<string> },
 ) {
   if (!ws) throw Error('missing workspace');
   const result = {
@@ -33,6 +34,7 @@ export function arrivalCatalog(
     created: { project: 0, client: 0, matched: 0, other: 0, noReference: 0, unresolved: 0 },
   };
   const family = (m: Meeting) => m.family ?? m.id;
+  const full = coverage ? planTags(input, developSubjects(ws, input, registered), catalog, [], agendas) : [];
   for (const q of input) {
     const when = q.ingestedAt ?? '';
     const earlier = input.filter((m) => m.ingestedAt && m.ingestedAt < when && family(m) !== family(q));
@@ -68,7 +70,23 @@ export function arrivalCatalog(
     const safe = novel.filter(
       (t) => !lookup(t).some((s) => s.status !== 'active' || deny.has(q.id + ':' + s.id)),
     );
-    if (known.length || safe.length) result.covered++;
+    if (known.length || safe.length) {
+      result.covered++;
+      coverage?.first.add(q.id);
+    }
+    if (
+      coverage &&
+      full.some(
+        (t) =>
+          t.meetings.includes(q.id) &&
+          !banned(t) &&
+          (t.id
+            ? !deny.has(q.id + ':' + t.id)
+            : input.some((o) => family(o) !== family(q) && t.meetings.includes(o.id)) &&
+              !lookup(t).some((s) => s.status !== 'active' || deny.has(q.id + ':' + s.id))),
+      )
+    )
+      coverage.back.add(q.id);
     if (known.length) result.existing++;
     else if (safe.length) result.discoveryOnly++;
     const actual = refs.filter((t) => t.meetingId === q.id);
