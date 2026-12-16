@@ -1,3 +1,4 @@
+import { benchmarks, publicLeads } from './benchmark.js';
 import { decisionCheck } from './decisionCheck.js';
 import { cutoffInstant, gateNames, hash, type Evidence, type Topic } from './contracts.js';
 import type { Run } from './store.js';
@@ -14,6 +15,8 @@ function localEvidence(s: Signal): Evidence {
 
 function overlaps(t: Topic, c: Concern) {
   const content = [t.key,t.title,t.mechanism].join(' ');
+  const profile = benchmarks.find(b=>b.subject===c.subject);
+  if (profile) return profile.publicCues.every(p=>p.test(content));
   if (!content.includes(c.subject)) return false;
   const text = c.sources.map(s => s.text).join(' ').replaceAll(c.subject,'');
   // 同一业务下的不同决策不能因业务名相同而合并。
@@ -73,6 +76,7 @@ export function mergeConcerns(r: Run, out: Record<string,any>) {
     const t = match ?? localTopic(c,refs);
     const ids = refs.map(e=>e.id);
     t.concern = { ...decisionCheck(c, r.input.config.timezone), key:c.key, kind:c.kind, reference:c.reference, question:c.sources[0].text,
+      leads:publicLeads(c.subject, r.input.evidence ?? [], r.input.cutoff, t.evidenceIds),
       sides:c.kind==='内部矛盾' ? c.sources[0].sides?.slice(0,2) : undefined,
       evidenceIds:ids, resonance:!!match };
     if (match) {

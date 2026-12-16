@@ -1,3 +1,4 @@
+import { benchmarks } from './benchmark.js';
 import type { Concern } from './concerns.js';
 
 // Local review prompts only. Never append these to the approved public query.
@@ -23,7 +24,7 @@ export function decisionCheck(c: Concern, timezone: string) {
   const whyNow = c.kind === '内部热点'
     ? '近 7 天有 ' + c.sources.length + ' 份独立记录涉及同一决策，最近一次在 ' + latest
     : latest + (c.kind === '内部矛盾' ? ' 的记录中有两种判断，需核对双方依据' : ' 的记录仍有待核对的决策问题');
-  const condition = checks.get(c.subject) ??
+  const condition = benchmarks.find(b=>b.subject===c.subject)?.reconsider ?? checks.get(c.subject) ??
     '若可比案例计入全部成本后没有净收益，缩小试点并复核原假设。';
   const reconsider = c.kind === '内部矛盾'
     ? '先核对产品、渠道、客群与时期，口径不同则分开判断。' + condition

@@ -445,7 +445,8 @@ export async function selectTopic(db: DB, ws: string, id: string, key: string, a
     topicsSchema.parse(parent.result).topics.find((t) => t.key === key) ?? fail(404, '选题不存在');
   const business = parent.id + '/' + topic.key;
   if (topic.concern) {
-    if (!actor?.confirmed) fail(409, '需确认只检索公开对标问题');
+    if (!actor?.confirmed || !actor.id.trim()) fail(409, '需确认只检索公开对标问题');
+    if (!p.config.approverRoles.includes(actor.role as 'owner')) fail(403,'本工作区角色无外部对标检索权限');
     const gate = await evaluateEgressGate(db, {
       workspaceId:ws, channel:'webhook',destination:'research-public-benchmark',
       items:[{id:topic.concern.key,confidentiality:'internal'}],

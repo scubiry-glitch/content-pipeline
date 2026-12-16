@@ -102,3 +102,62 @@ it('显示本地日期、独立来源和足以改变动作的反证，保留原�
   expect(html).toContain(c.reconsider);
   expect(html).toContain(c.whyNow);
 });
+
+it('通报口径优先于消费贷词汇，本地参照不算已引用，不导出内部原话',async()=>{
+  const r=run();
+  r.input.concerns=discoverConcerns('w',cutoff,[{...rows[0],text:'私密123 消费贷与信用卡的经营通报口径如何统一？'}]);
+  const evidence=(n:number, title:string)=>({
+    id:'00000000-0000-4000-8000-00000000000'+n, title, quote:title, sourceId:'s'+n, sourceUrl:'https://example.test/'+n,
+    verification:'single', confidentiality:'public',channel:'公开',observedAt:cutoff,
+  } as any);
+  r.input.evidence=[evidence(1,'某银行统一客户清单与考核归属的办法'),evidence(2,'消费贷获客成本下调'),
+    {...evidence(3,'某银行统一客户清单与考核归属的办法'),confidentiality:'internal'},
+    {...evidence(4,'某银行统一客户清单与考核归属的办法'),observedAt:'2026-12-16'}];
+  const out=await runTopicPipeline(r,{...local,model:async()=>{throw Error('offline')}});
+  const t=topicsSchema.parse(out).topics[0];
+  expect(t.concern?.reference).toContain('通报');
+  expect(t.concern?.reference).not.toMatch(/私密|123|获客成本/);
+  expect(t.concern?.reconsider).toContain('重复');
+  expect(t.concern?.leads).toEqual([r.input.evidence![0].id]);
+  expect(t.evidenceIds).not.toContain(r.input.evidence![0].id);
+  expect(t.density?.S).toBe(0);
+  expect(buildTopicsHtml(r,out)).toContain('本地对标线索');
+});
+it.each([
+  ['高价值客群拓展目标与分支机构奖励不符','激励'],
+  ['公务卡能否替代商务卡功能？','报销'],
+  ['助贷转自营消费贷如何评估渠道成本？','获客成本'],
+  ['机关食堂虚拟饭卡如何接入财政直付？','清算'],
+])('保留具体决策方向 %s', (text,term)=>{
+  expect(discoverConcerns('w',cutoff,[{...rows[0],text}])[0].reference).toContain(term);
+});
+
+it('营销礼品清单与刷卡金奖励不是经营清单或员工激励，重复标题只显示一次',async()=>{
+  const {publicLeads}=await import('../../src/modules/research-products/benchmark.js');
+  const hit=(id:string,title:string)=>({id,title,quote:title,sourceId:id,sourceUrl:'https://test/'+id,observedAt:cutoff,confidentiality:'public'} as any);
+  const pool=[
+    hit('a','银行考核调整，礼品清单扩大'),
+    hit('b','银行拓展客户并增加刷卡金激励'),
+    hit('c','银行统一客户清单及业绩归属'),
+    hit('d','银行统一客户清单及业绩归属'),
+    hit('e','银行分行客户经理拓展高价值客群的绩效激励'),
+  ];
+  expect(publicLeads('经营通报口径',pool,cutoff,[])).toEqual(['c']);
+  expect(publicLeads('客群拓展激励',pool,cutoff,[])).toEqual(['e']);
+});
+
+it('内部对标检索要求明确确认、有效身份和当前产品审批权限',async()=>{
+  const {selectTopic}=await import('../../src/modules/research-products/store.js');
+  const parent=run();
+  parent.state='ready';
+  parent.result=await runTopicPipeline(parent,local);
+  const query=vi.fn(async (sql:string)=>{
+    if (sql.includes('SELECT *,')) return {rows:[parent]};
+    if (sql.includes('SELECT config,revision')) return {rows:[{config:{enabled:true,approverRoles:['owner']}}]};
+    throw Error('未授权的后续操作');
+  });
+  const select=(id:string, role:string, confirmed:boolean)=>selectTopic({query} as any,'w','run',parent.result.topics[0].key,{id,role,confirmed});
+  await expect(select('owner','owner',false)).rejects.toThrow('需确认');
+  await expect(select(' ','owner',true)).rejects.toThrow('需确认');
+  await expect(select('m','member',true)).rejects.toThrow('无外部对标检索权限');
+});

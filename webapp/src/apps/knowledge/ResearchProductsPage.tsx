@@ -222,6 +222,13 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
             <p>内部问题 · {t.concern.question}</p>
             {t.concern.whyNow && <p>为何现在看 · {t.concern.whyNow}</p>}
             <p>外部对标 · {t.concern.reference}</p>
+            {r.input.evidence?.filter(e=>t.concern.leads?.includes(e.id)).map(e=>(
+              <details key={e.id}>
+                <summary>本地对标线索（待核对，未计入引用）· {e.title}</summary>
+                <p>{e.origin}</p>
+                <blockquote>{e.quote}</blockquote>
+              </details>
+            ))}
             {t.concern.reconsider && <p>何时改变判断 · {t.concern.reconsider}</p>}
             <details>
               <summary>工作区出处（{t.concern.evidenceIds.length}）</summary>
@@ -242,7 +249,7 @@ function Body({ r, action, select }: { r: Detail; action: Action; select: (id: s
             <p>{t.incremental}</p>
           </details>
           <button
-            disabled={r.state !== 'ready'}
+            disabled={r.state !== 'ready' || (!!t.concern && !canDecide)}
             onClick={() =>
               action(async () => {
                 if (t.concern && !window.confirm('确认仅将以下通用问题用于公开检索和研究？\n'+t.concern.reference)) return;

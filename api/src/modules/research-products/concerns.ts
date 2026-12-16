@@ -1,3 +1,4 @@
+import { benchmarks, benchmarkIntent } from './benchmark.js';
 import type { DB } from './store.js';
 import { hash } from './contracts.js';
 
@@ -64,9 +65,10 @@ export function discoverConcerns(ws: string, cutoff: string, rows: Signal[]): Co
     const sides = [...new Set(row.sides?.map(s => s.trim()).filter(Boolean))];
     if (row.kind === 'tension' && (age > 30 || sides.length < 2)) continue;
     if ((row.kind === 'decision' || row.kind === 'document') && age > 7) continue;
+    const intent = benchmarkIntent(row.text);
     const match = references.find(([pattern]) => pattern.test(row.text));
     if (row.kind === 'commitment' && !/研究|分析|评估|对标|比较|可行|决策|取舍|验证/.test(row.text)) continue;
-    const subject = match?.[1] ?? normalize(row.text).slice(0,24);
+    const subject = intent?.subject ?? match?.[1] ?? normalize(row.text).slice(0,24);
     if (!subject) continue;
     const key = row.kind === 'tension' ? '分歧/' + subject : subject;
     const items = groups.get(key) ?? [];
@@ -93,15 +95,16 @@ export function discoverConcerns(ws: string, cutoff: string, rows: Signal[]): Co
     const sources = eligible.filter(s => !seen.has(s.canonical) && seen.add(s.canonical)).slice(0,5);
     if (!sources.length) continue;
     const subject = group.replace(/^分歧\//,'');
+    const profile = benchmarks.find(b=>b.subject===subject);
     const match = references.find(([,key]) => key === subject);
     const nearDue = sources.some(s => s.due && Date.parse(s.due) >= end-day && Date.parse(s.due) <= end+7*day);
     out.push({
       key: 'internal-' + hash(group).slice(0,20),
       subject,
       kind: conflict ? '内部矛盾' : hot ? '内部热点' : '决策缺口',
-      reference: match?.[2] ?? '有哪些可比案例能验证当前方案的成本、成效和失败条件？',
+      reference: profile?.reference ?? match?.[2] ?? '有哪些可比案例能验证当前方案的成本、成效和失败条件？',
       sources,
-      priority: (nearDue ? 6 : 0) + (conflict ? 4 : 0) + (match ? 2 : 0) +
+      priority: (nearDue ? 6 : 0) + (conflict ? 4 : 0) + (profile || match ? 2 : 0) +
         Math.min(4,sources.length) + (end-Date.parse(sources[0].occurred) <= 7*day ? 3 : 0),
     });
   }
