@@ -289,6 +289,7 @@ async function main() {
       ['--intake-retrieval', 'intake-retrieval'],
       ['--conditional-ranking', 'conditional-ranking'],
       ['--work-cohorts', 'work-cohorts'],
+      ['--dialogue-paths', 'dialogue-paths'],
       ['--masked-subjects', 'masked-subjects'],
       ['--stage-participation', 'stage-participation'],
       ['--emerging-names', 'emerging-names'],

@@ -58,6 +58,7 @@ export async function auditBusiness(
     | 'intake-retrieval'
     | 'conditional-ranking'
     | 'work-cohorts'
+    | 'dialogue-paths'
     | 'masked-subjects'
     | 'stage-participation'
     | 'emerging-names'
@@ -232,6 +233,7 @@ export async function auditBusiness(
     methodsOnly === 'intake-retrieval' ||
     methodsOnly === 'conditional-ranking' ||
     methodsOnly === 'work-cohorts' ||
+    methodsOnly === 'dialogue-paths' ||
     methodsOnly === 'role-evidence' ||
     methodsOnly === 'parallel-actions' ||
     methodsOnly === 'evolution' ||
@@ -284,11 +286,11 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly) ? base : undefined,
+        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly)) {
+    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
@@ -334,7 +336,7 @@ export async function auditBusiness(
       }
       return maskedStudy(sample, base, xs => encodeLocal(modelRoot, xs));
     }
-    if (methodsOnly === 'intake-retrieval' || methodsOnly === 'conditional-ranking' || methodsOnly === 'work-cohorts') {
+    if (methodsOnly === 'intake-retrieval' || methodsOnly === 'dialogue-paths' || methodsOnly === 'conditional-ranking' || methodsOnly === 'work-cohorts') {
       if (!validation || !modelRoot) throw Error('intake retrieval requires validation and an offline encoder');
       const { readIntakeSources, intakeRetrievalStudy } = await import('./meeting-intake-retrieval.js');
       const raw = await readIntakeSources(db, ws, ids);
@@ -359,6 +361,16 @@ export async function auditBusiness(
       }
       const { readLogic } = await import('./meeting-story-logic.js');
       const { nodes, edges } = await readLogic(db, ws, ids);
+      if (methodsOnly === 'dialogue-paths') {
+        const { readDialogue, dialogueStudy } = await import('./meeting-dialogue-paths.js');
+        const { dialogueSubjects } = await import('./meeting-dialogue-subjects.js');
+        const { readStageRelations, readStageEndpoints } = await import('../../src/modules/content-library/index.js');
+        const sample = { ...cohort, nodes, edges, runs: timing.finished, records: await readDialogue(db, ws, ids) };
+        const subjects = dialogueSubjects({
+          ...sample, facts: await readStageRelations(db, ws, ids), endpoints: await readStageEndpoints(db, ws, ids),
+        });
+        return { subjects, ...await dialogueStudy(sample, base, xs => encodeLocal(modelRoot, xs)) };
+      }
       return intakeRetrievalStudy(cohort, base, xs => encodeLocal(modelRoot, xs), { workspace: ws, docs, nodes, edges, runs: timing.finished });
     }
     if (methodsOnly === 'intake') {
