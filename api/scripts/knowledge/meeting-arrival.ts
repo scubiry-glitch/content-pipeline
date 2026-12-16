@@ -23,6 +23,7 @@ export function arrivalCatalog(
   proposals?: {
     first: import('./meeting-stack.js').Proposal[];
     back: import('./meeting-stack.js').Proposal[];
+    isolated?: import('./meeting-stack.js').Proposal[];
   },
 ) {
   if (!ws) throw Error('missing workspace');
@@ -41,6 +42,12 @@ export function arrivalCatalog(
   const full = coverage ? planTags(input, developSubjects(ws, input, registered), catalog, [], agendas) : [];
   for (const q of input) {
     const when = q.ingestedAt ?? '';
+    if (proposals?.isolated) {
+      const tags = planTags([q], [], catalog, [], new Map([[q.id, agendas.get(q.id) ?? []]]));
+      for (const t of tags)
+        if (t.id && t.kind === 'project' && !banned(t) && !deny.has(q.id + ':' + t.id))
+          proposals.isolated.push({ meeting: q.id, scope: t.id });
+    }
     const earlier = input.filter((m) => m.ingestedAt && m.ingestedAt < when && family(m) !== family(q));
     const prefix = [...earlier, q];
     const available = catalog.filter((s) => s.createdAt && s.createdAt < when);

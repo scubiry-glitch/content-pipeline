@@ -45,6 +45,7 @@ export async function auditBusiness(
     | 'forecast'
     | 'stack'
     | 'work-cases'
+    | 'work-review'
     | 'stage-recall'
     | 'directory'
     | 'directory-check'
@@ -198,8 +199,10 @@ export async function auditBusiness(
   const training = new Set(input.filter((m) => !held.has(family(m))).map((m) => m.id));
   const history = refs.filter((t) => training.has(t.meetingId) && !deny.has(t.meetingId + ':' + t.scopeId));
   const coverage = { first: new Set<string>(), back: new Set<string>() };
+  const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   if (
+    methodsOnly === 'work-review' ||
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
     methodsOnly === 'reach' ||
@@ -241,7 +244,9 @@ export async function auditBusiness(
       refs,
       banned,
       methodsOnly === 'arrival' ? undefined : coverage,
-      methodsOnly === 'stack' || methodsOnly === 'directory' ? base : undefined,
+      methodsOnly === 'work-review'
+        ? { ...base, isolated }
+        : methodsOnly === 'stack' || methodsOnly === 'directory' ? base : undefined,
     );
     if (methodsOnly === 'arrival') return { arrival };
   }
@@ -299,13 +304,20 @@ export async function auditBusiness(
     const names = methodsOnly === 'name-check';
     return directoryCheck(batch, cases => localEvidenceJudge(modelRoot, cases, names ? 'directory-name' : 'directory'), names);
   }
-  if (methodsOnly === 'work-cases') {
+  if (methodsOnly === 'work-cases' || methodsOnly === 'work-review') {
     if (!validation || !modelRoot) throw Error('work cases require validation and local encoder');
     const { workCaseStudy } = await import('./meeting-work-cases.js');
     const { readStagePool, verifiedEdges } = await import('./meeting-recall-input.js');
     const rows = await readStagePool(db, ws, ids);
     const written = new Map(rows.filter(r => r.staged).map(r => ['mn.' + r.kind + ':' + r.id, r.at]));
     const sample = docs.map(d => ({ ...d, workspace: ws }));
+    if (methodsOnly === 'work-review') {
+      const { reviewStudy } = await import('./meeting-review.js');
+      return reviewStudy({
+        workspace: ws, docs: sample, base, isolated,
+        catalog: scopes.map(s => ({ ...s, workspace: ws })), refs, deny, written,
+      }, xs => encodeLocal(modelRoot, xs));
+    }
     const links = verifiedEdges(ws, sample, {
       days: new Map(input.map(m => [m.id, m.date?.slice(0, 10) ?? ''])),
       edges: Array.from(facts.values()).flatMap(t => t.edges),

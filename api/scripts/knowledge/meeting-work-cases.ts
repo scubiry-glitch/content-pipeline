@@ -84,8 +84,37 @@ export async function workRetrieval(input: WorkInput, encode: Encoder) {
       };
     });
   }
+  // Rank one counterpart per independent meeting for a single proposed deliverable.
+  const byId = new Map(docs.map((d) => [d.d.id, d]));
+  function byFact(first: boolean) {
+    return (meeting: string, key: string) => {
+      const target = byId.get(meeting);
+      const fact = target?.facts.find((f) => f.key === key);
+      if (!target || !fact) return [];
+      const query = v[target.positions.get(fact)!];
+      const ranked = docs
+        .flatMap((s) => {
+          if (s === target || (first && (!s.d.when || s.d.when >= target.d.when))) return [];
+          const facts = first ? priorEvidence(input, s.facts, s.fallback, target.d.when) : s.facts;
+          const best = facts
+            .map((f) => ({ meeting: s.d.id, key: f.key, score: nearest(query, v[s.positions.get(f)!]) }))
+            .sort((a, b) => b.score - a.score)[0];
+          return best && Number.isFinite(best.score) ? [best] : [];
+        })
+        .sort((a, b) => b.score - a.score || a.meeting.localeCompare(b.meeting));
+      const allowed = new Set(
+        prepare(
+          meeting,
+          ranked.map((r) => r.meeting),
+          first,
+        ).eligible,
+      );
+      return ranked.filter((r) => allowed.has(r.meeting));
+    };
+  }
   return {
     packets,
+    byFact,
     ranked: (first: boolean) => new Map(packets(first).map((t) => [t.target.id, t.joint.eligible])),
     stats: {
       size: docs.length,

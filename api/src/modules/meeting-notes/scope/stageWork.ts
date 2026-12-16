@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { reviewStarts, type Reviewer } from './workReview.js';
 import { openSelection, previewText, type PreviewMode } from './workPreview.js';
 import type { BusinessScope } from './businessScope.js';
 import type { BusinessNode } from './projectFacts.js';
@@ -372,6 +373,7 @@ export async function inferWork(
   first: boolean,
   infer: Infer,
   mode: PreviewMode = 'prefix',
+  review?: Reviewer,
 ) {
   const prepare = workIndex(input);
   const packets: Packet[] = [];
@@ -392,8 +394,10 @@ export async function inferWork(
       packet = prepare(d.id, selected, first);
     }
     const raw = await infer('decide', packet.request, WORK_INSTRUCTION);
+    const checked = review ? await reviewStarts(packet, raw, prepare, review) : { raw, invalid: 0 };
+    invalid += checked.invalid;
     packets.push(packet);
-    answers.push({ meeting: d.id, raw });
+    answers.push({ meeting: d.id, raw: checked.raw });
   }
   const result = resolveWork(packets, answers);
   return { ...result, invalid: result.invalid + invalid };

@@ -141,5 +141,5 @@ export function previewFixture() {
       JSON.stringify(packets)
     );
   }
-  return { prompts, score, followup, judge };
+  return { prompts, score, followup, judge, older, current };
 }
