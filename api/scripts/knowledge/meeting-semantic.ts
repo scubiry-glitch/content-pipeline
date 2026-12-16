@@ -290,6 +290,7 @@ async function main() {
       ['--conditional-ranking', 'conditional-ranking'],
       ['--work-cohorts', 'work-cohorts'],
       ['--masked-subjects', 'masked-subjects'],
+      ['--stage-participation', 'stage-participation'],
       ['--role-evidence', 'role-evidence'],
       ['--story-logic', 'story-logic'],
     ] as const);

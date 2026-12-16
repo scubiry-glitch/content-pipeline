@@ -70,7 +70,10 @@ function dot(a: number[], b: number[]) {
   return sum;
 }
 
-export async function maskedSubjects(input: MaskInput, encode: Encode) {
+export type ContextVote = { name: string; mentions: number; vector: number[]; item: Identity };
+type Inspect = (meeting: string, first: boolean, candidates: ContextVote[]) => void;
+
+export async function maskedSubjects(input: MaskInput, encode: Encode, inspect?: Inspect) {
   const { workspace, deny } = input;
   if (!workspace) throw Error('workspace required');
   const docs = input.docs
@@ -204,6 +207,14 @@ export async function maskedSubjects(input: MaskInput, encode: Encode) {
     const accepted = (s: (typeof samples)[number]) =>
       choices.has(s.name) && !longer.get(s.name)?.some((other) => s.d.text.includes(other));
     const current = samples.filter((s) => s.d.id === q.id && accepted(s)).sort((a, b) => b.n - a.n);
+    if (inspect) {
+      inspect(
+        q.id,
+        first,
+        current.map((s) => ({ name: s.name, mentions: s.n, vector: s.vector, item: choices.get(s.name)! })),
+      );
+      return;
+    }
     // Separate supervised control. Only use other families that mentioned this
     // exact name. A label for another scope is a comparison, not a hard rejection.
     const prevalence: Baseline[] = [];
