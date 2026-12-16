@@ -43,6 +43,7 @@ export async function auditBusiness(
     | 'arrival'
     | 'contrast'
     | 'forecast'
+    | 'archive'
     | 'search'
     | 'intent'
     | 'transfer'
@@ -195,6 +196,7 @@ export async function auditBusiness(
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
     methodsOnly === 'reach' ||
+    methodsOnly === 'archive' ||
     methodsOnly === 'search' ||
     methodsOnly === 'intent' ||
     methodsOnly === 'transfer' ||
@@ -274,8 +276,8 @@ export async function auditBusiness(
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
   };
-  if (methodsOnly === 'intent' || methodsOnly === 'search') {
-    if (!validation || !modelRoot) throw Error('intent requires validation and a local encoder');
+  if (methodsOnly === 'archive' || methodsOnly === 'intent' || methodsOnly === 'search') {
+    if (!validation) throw Error('decision replay requires validation');
     const { studyIntent } = await import('./meeting-intent.js');
     const { readCorrections } = await import('./meeting-corrections.js');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
@@ -289,6 +291,17 @@ export async function auditBusiness(
       deny,
       covered: coverage,
     };
+    if (methodsOnly === 'archive') {
+      const { readWorkLinks, readRelationNetwork, replayWorkArchive } = await import('./meeting-work-archive.js');
+      const days = new Map(input.map((d) => [d.id, d.date?.slice(0, 10) ?? '']));
+      return replayWorkArchive({
+        ...shared,
+        docs: shared.docs.map((d) => ({ ...d, day: days.get(d.id) ?? '' })),
+        edges: await readWorkLinks(db, ws, ids),
+        network: await readRelationNetwork(db, ws, ids),
+      });
+    }
+    if (!modelRoot) throw Error('decision replay requires a local encoder');
     if (methodsOnly === 'search') {
       const { replayDecisionSearch } = await import('./meeting-decision-search.js');
       return replayDecisionSearch(shared, (xs) => encodeLocal(modelRoot, xs));
