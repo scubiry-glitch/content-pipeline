@@ -1,3 +1,4 @@
+import { projectFromHistory, readProjectHistory } from './projectHeading.js';
 import { ScopeService } from './scopeService.js';
 import { createHash } from 'node:crypto';
 import { meetingNames, readGrowthInputs, type MeetingClue } from './subjectGrowth.js';
@@ -8,16 +9,33 @@ type Scope = { id: string; name: string; kind: Kind; status: string };
 type Profile = Awaited<ReturnType<typeof readGrowthInputs>>['profiles'][number];
 const normalized = (s: string) => s.trim().normalize('NFKC').toLowerCase();
 
-export function planTags(meetings: MeetingClue[], profiles: Profile[], scopes: Scope[]) {
+export function planTags(
+  meetings: MeetingClue[],
+  profiles: Profile[],
+  scopes: Scope[],
+  history: Parameters<typeof projectFromHistory>[1] = [],
+) {
+  const lookup = projectFromHistory(meetings, history);
   const groups = new Map<string, { name: string; kind: Kind; ids: Set<string> }>();
   function add(kind: Kind, name: string, id: string) {
     const key = kind + ':' + normalized(name);
     if (!groups.has(key)) groups.set(key, { kind, name, ids: new Set() });
     groups.get(key)!.ids.add(id);
   }
+  const names = scopes.filter((s) => s.kind === 'project').map((s) => s.name);
   for (const m of meetings) {
-    const { projects, clients } = meetingNames(m);
+    const { projects, clients } = meetingNames(m, names);
     if (projects.length === 1) add('project', projects[0], m.id);
+    if (!projects.length) {
+      const suggestion = lookup(m);
+      if (
+        suggestion &&
+        scopes.some(
+          (s) => s.kind === 'project' && s.id === suggestion.scopeId && normalized(s.name) === suggestion.name,
+        )
+      )
+        add('project', suggestion.name, m.id);
+    }
     for (const p of profiles) {
       const history = p.history.find((h) => h.meetingId === m.id);
       if (!history) continue;
@@ -65,6 +83,7 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
     meetings.filter((m) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(m.id)),
     profiles,
     scopes,
+    allowed ? [] : await readProjectHistory(db, ws),
   );
   const desired: { meeting: string; scope: string; kind: Kind }[] = [];
   for (const tag of tags) {

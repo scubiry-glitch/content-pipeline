@@ -125,3 +125,44 @@ it('退款议程下的全款退和部分退可回接，开票不回接', () => {
     discoverLines([a, b, c, { ...c, id: '4', title: '全款开票吗' }])[0].members.map((m) => m.node.id),
   ).toEqual(['1', '2', '3']);
 });
+
+it('无项目和共同主体时，零散动作、技术词与模板短语不足以自动成线', () => {
+  const signal = (id: string, title: string) => ({
+    ...q(id, title),
+    kind: 'meeting_signal' as const,
+    signalType: 'decision' as const,
+    scopeIds: [],
+  });
+  for (const phrase of ['按期发给对方', '优化当前阶段', 'HTML', 'Gateway', '原始数据', '跑通流程', '交付节奏']) {
+    expect(discoverLines([signal('1', phrase + '，优化交互'), signal('2', phrase + '，准备验收')])).toEqual([]);
+  }
+  const a = signal('1', '议题：海岛配送');
+  const b = signal('2', '议题：海岛配送');
+  expect(discoverLines([a, b, signal('3', '内部提起海岛配送供参考')])[0].members.map((x) => x.node.id)).toEqual([
+    '1',
+    '2',
+  ]);
+  expect(discoverLines([signal('1', '评估城际运输成本'), signal('2', '评估城际运输成本')])).toHaveLength(1);
+  expect(
+    discoverLines([
+      { ...a, title: '结算周期核对', subjects: ['甲'] },
+      { ...b, title: '结算周期核对', subjects: ['乙'] },
+    ]),
+  ).toEqual([]);
+});
+it('只靠无背景的同词不能跨会议接入，明确决策边和同主体的业务对象能保留', () => {
+  const a = {
+    ...q('1', '核算设备折旧'),
+    kind: 'meeting_signal' as const,
+    signalType: 'decision' as const,
+    subjects: ['甲公司'],
+    scopeIds: [],
+  };
+  const b = { ...a, id: '2', meetingId: '2', title: '设备折旧如何处理' };
+  const c = { ...q('3', '整理清单', '1'), decision: '1' };
+  expect(discoverLines([a, b, c])[0].members.map((m) => m.node.id)).toEqual(['1', '2', '3']);
+  const conflict = { ...q('4', '逾期回款', '4', 'p'), projectConflict: true };
+  expect(
+    discoverLines([q('1', '付款周期七天', '1', 'p'), q('2', '到账日期', '2', 'p'), conflict])[0].members,
+  ).toHaveLength(2);
+});

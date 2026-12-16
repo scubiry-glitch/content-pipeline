@@ -20,6 +20,8 @@ function phrases(n: Evidence) {
   for (const part of parts) {
     if (part.length < 4 || generic.test(part)) continue;
     const words = [...segmenter.segment(part)].filter((w) => w.isWordLike).map((w) => w.segment);
+    if (!n.project && !n.subjects.length && part.length >= 6 && part.length <= 24 && words.length >= 3)
+      out.add(part);
     for (let i = 0; i < words.length; i++) {
       let label = '';
       for (const w of words.slice(i, i + 3)) {
@@ -33,6 +35,23 @@ function phrases(n: Evidence) {
     (s) => !/vs|^(?:前提是|最可能|可能错|如果|可以|必须|应该|不能|只有|领导汇报|技术能力|业务规则)/i.test(s),
   );
 }
+// 没有项目或主体时，短语在正文中碰巧共现不能作为独立依据。
+// 允许显式议题、问题开头的业务对象和完整复现的多词标题冷启动。
+function independentTopic(node: Evidence, label: string) {
+  const title = normalizedPhrase(node.title);
+  if (title.includes('议题:' + label) || title.includes('主题:' + label)) return true;
+  if (/^(?:当前|目前|后续|发给|跑通|对方|双方|对接|跟进|尽快|下一步)/.test(label)) return false;
+  const words = [...segmenter.segment(label)].filter((w) => w.isWordLike);
+  if (words.length < 2 || !/\p{Script=Han}/u.test(label) || generic.test(label)) return false;
+  if (
+    node.kind === 'meeting_question' &&
+    label.length >= 4 &&
+    title.replace(/^(?:评审|讨论|关于)/, '').startsWith(label)
+  )
+    return true;
+  return label.length >= 6 && words.length >= 3 && title.replace(/[。？！?!]+$/, '') === label;
+}
+
 export function discoverLines(nodes: Evidence[], subjects = new Map<string, string>()): AggregateLine[] {
   const bins = new Map<string, { label: string; members: Map<string, Evidence> }>();
   const sorted = [...nodes].sort(
@@ -48,6 +67,7 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
       continue;
     const boundary = node.project || [...node.subjects].sort().join('|');
     for (const label of [...phrases(node), ...(agendaTerms.get(node) ?? [])]) {
+      if (!boundary && !independentTopic(node, label)) continue;
       const k = JSON.stringify([boundary, label]);
       const bin = bins.get(k) ?? { label, members: new Map<string, Evidence>() };
       bin.members.set(sourceKey(node), node);
@@ -88,7 +108,7 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     for (const item of items) assigned.add(sourceKey(item));
   }
   for (const node of sorted) {
-    if (!node.project || !node.meetingId || assigned.has(sourceKey(node))) continue;
+    if (!node.project || node.projectConflict || !node.meetingId || assigned.has(sourceKey(node))) continue;
     const topic = timingReference(node.title);
     if (!topic) continue;
     const lines = output.filter((l) => l.label.includes(topic) && l.members[0].node.project === node.project);

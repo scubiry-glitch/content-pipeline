@@ -11,13 +11,28 @@ const valid = (v: string) =>
   v.length <= 80 &&
   !/^(客户|合作方|相关方|项目|公司|集团|银行|政府|对方|甲方|乙方|本公司)$/.test(v);
 const unique = (items: string[]) => [...new Set(items.filter(valid))].sort();
+const negative = /仅提及|举例|比如|例如|备选|不涉及|并非|不参与|不属于|无关/;
 const clauses = (s: string) =>
   s
     .normalize('NFKC')
     .split(/[。！？；;\n]/)
-    .filter((c) => !/(仅提及|举例|比如|例如|备选|不涉及|并非|不参与|不属于|无关)/.test(c));
+    .filter((c) => !negative.test(c));
 
-export function meetingNames(m: MeetingClue) {
+// 文件名只去除可辨识的日期和扩展名。保留业务数字与标题分隔符。
+export function meetingHeading(title: string) {
+  const raw = title
+    .normalize('NFKC')
+    .split(/[。！？；;\n]/, 1)[0]
+    .trim()
+    .replace(/\.(?:md|txt|docx?|pdf)$/i, '');
+  if (negative.test(raw)) return '';
+  return raw.replace(
+    /^(?:19|20)\d{2}[-/]?(?:0[1-9]|1[0-2])[-/]?(?:0[1-9]|[12]\d|3[01])(?:[\s_\-]+|(?=【|\[))/u,
+    '',
+  );
+}
+
+export function meetingNames(m: MeetingClue, knownProjects: readonly string[] = []) {
   const text = clauses(m.title + '\n' + m.text).join('\n');
   const projects: string[] = [],
     clients: string[] = [];
@@ -28,9 +43,28 @@ export function meetingNames(m: MeetingClue) {
   ))
     clients.push(...hit[1].split('、'));
   for (const hit of text.matchAll(/(?:^|[\s,、])项目(?:名称)?\s*:\s*([\p{L}\d·]{2,60})/gu)) projects.push(hit[1]);
-  const title = (clauses(m.title)[0] ?? '').normalize('NFKC').replace(/^\d{4}[-/]\d\d[-/]\d\d\s*/, '');
-  const project = /^([\p{L}\d·]{2,25}项目)(?=$|[\s:·\-]|周会|例会|评审)/u.exec(title);
+  const title = meetingHeading(m.title);
+  const project = /^([\p{L}\d·]{2,25}项目)(?=$|[\s_:·\-]|周会|例会|评审|沟通会|会议纪要)/u.exec(title);
   if (project) projects.push(project[1]);
+  // 已有项目允许不带“项目”后缀的独立标题字段。不同项目并列时拒绝自动选择。
+  const header = /^(?:【([^】]+)】|\[([^\]]+)\])/.exec(title);
+  const field = header?.[1] ?? header?.[2] ?? title.split(/[\s_:·\-]/, 1)[0];
+  const fields = new Set(title.split(/[\s_:·\-、【】\[\]]/).map(norm));
+  const heading = norm(field),
+    full = norm(title);
+  const matched = knownProjects.filter((name) => {
+    const key = norm(name);
+    return (
+      valid(name) &&
+      (heading === key ||
+        full === key ||
+        (full.startsWith(key) && /^(?:周会|例会|评审会|沟通会|会议纪要)$/.test(full.slice(key.length))))
+    );
+  });
+  if (matched.length || project) {
+    for (const name of knownProjects)
+      if (valid(name) && (matched.includes(name) || fields.has(norm(name)))) projects.push(name);
+  }
   for (const hit of text.matchAll(/(?:^|[\s,、]|由|与)([\p{L}\d·]{2,40})\(简称[:\s]*[\p{L}\d·]{2,20}\)/gu))
     clients.push(hit[1]);
   return { projects: unique(projects), clients: unique(clients), text };
@@ -128,11 +162,11 @@ export async function readGrowthInputs(db: SuggestDb, ws: string, scope: string 
   // 同一工作区的可见证据决定身份。范围只限制返回的历史，避免首次定义简称的会议在另一项目时改名。
   const profiles = developSubjects(ws, meetings, registry.rows);
   if (!scope) return { meetings, profiles };
-  const visible = new Set(source.rows.filter(row => row.in_scope).map(row => row.id));
+  const visible = new Set(source.rows.filter((row) => row.in_scope).map((row) => row.id));
   return {
-    meetings: meetings.filter(m => visible.has(m.id)),
-    profiles: profiles.flatMap(p => {
-      const history = p.history.filter(h => visible.has(h.meetingId));
+    meetings: meetings.filter((m) => visible.has(m.id)),
+    profiles: profiles.flatMap((p) => {
+      const history = p.history.filter((h) => visible.has(h.meetingId));
       return history.length ? [{ ...p, history }] : [];
     }),
   };
@@ -141,7 +175,7 @@ export async function readGrowthInputs(db: SuggestDb, ws: string, scope: string 
 // 只向知识库返回可用来源及其项目线索，不透传会议全文。
 export async function readStorylineContext(db: SuggestDb, ws: string, scope: string | null) {
   const { meetings, profiles } = await readGrowthInputs(db, ws, scope);
-  const projects = new Map(meetings.map(m => [m.id, meetingNames(m).projects]));
+  const projects = new Map(meetings.map((m) => [m.id, meetingNames(m).projects]));
   const evidence = await storylineEvidence(db, ws, [...projects.keys()]);
   return { profiles, projects, evidence };
 }

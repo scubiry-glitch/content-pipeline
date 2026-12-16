@@ -67,6 +67,46 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await reconcileTags(db, w);
     expect((await db.query('SELECT * FROM mn_scope_members WHERE meeting_id=$1', [b])).rowCount).toBe(0);
     expect((await db.query('SELECT * FROM mn_scopes WHERE workspace_id=$1', [other])).rowCount).toBe(0);
+    // 不同日期的独立历史标题支持接续，自动回标不能反过来为自己作证。
+    await db.query(`CREATE OR REPLACE VIEW v_mn_meeting AS SELECT id,workspace_id,title,
+      COALESCE((metadata->>'date')::timestamptz,now()) AS meeting_date FROM assets`);
+    const delivery = randomUUID();
+    await db.query(
+      "INSERT INTO mn_scopes(id,workspace_id,kind,name,slug) VALUES($1,$2,'project','配送','delivery')",
+      [delivery, w],
+    );
+    const samples = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    for (const [i, id] of samples.entries()) {
+      await db.query(
+        `INSERT INTO assets(id,workspace_id,title,metadata) VALUES($1,$2,$3,jsonb_build_object('date',$4::text))`,
+        [
+          id,
+          w,
+          ['海岛配送方案会', '海岛配送验收', '20261203_海岛配送周会.md', '20261204_海岛配送复盘.md'][i],
+          '2026-12-0' + (i + 1),
+        ],
+      );
+      if (i < 2)
+        await db.query(
+          'INSERT INTO mn_scope_members(workspace_id,scope_id,meeting_id,bound_by) VALUES($1,$2,$3,$4)',
+          [w, delivery, id, randomUUID()],
+        );
+    }
+    const autoCount = async () =>
+      (
+        await db.query(
+          "SELECT 1 FROM mn_scope_members WHERE workspace_id=$1 AND scope_id=$2 AND reason='adr008:classification:v1'",
+          [w, delivery],
+        )
+      ).rowCount;
+    await reconcileTags(db, w, project);
+    expect(await autoCount()).toBe(0);
+    await reconcileTags(db, w);
+    expect(await autoCount()).toBe(2);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [w, samples[0]]);
+    await reconcileTags(db, w);
+    expect(await autoCount()).toBe(0);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

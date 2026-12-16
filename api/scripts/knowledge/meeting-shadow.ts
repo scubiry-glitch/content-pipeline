@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
 import { Client } from 'pg';
+import { readProjectHistory } from '../../src/modules/meeting-notes/scope/projectHeading.js';
 import { planTags } from '../../src/modules/meeting-notes/scope/autoScope.js';
 import { readGrowthInputs } from '../../src/modules/meeting-notes/scope/subjectGrowth.js';
 import { loadKnowledgeProjection } from '../../src/modules/content-library/views/projection.js';
@@ -96,7 +97,7 @@ export async function shadowDay(db: StorylineQueryClient, ws: string, pilot: str
       "SELECT id,name,kind,status FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')",
       [ws],
     );
-    const tags = planTags(meetings, profiles, scopes.rows);
+    const tags = planTags(meetings, profiles, scopes.rows, await readProjectHistory(db, ws));
     const simulated: StorylineQueryClient = {
       query: async (sql, args) => {
         const result = await db.query(sql, args);
