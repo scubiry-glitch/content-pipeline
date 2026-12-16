@@ -35,7 +35,7 @@ export async function auditBusiness(
   deliveryRoot?: string,
   speechRoot?: string,
   briefRoot?: string,
-  methodsOnly: false | 'rank' | 'three' | 'neighbors' = false,
+  methodsOnly: false | 'rank' | 'three' | 'neighbors' | 'arrival' | 'contrast' = false,
   attributionRoot?: string,
   projectCards = false,
   definitions = false,
@@ -48,9 +48,11 @@ export async function auditBusiness(
   dossiers = false,
   sources = false,
   forest = false,
+  contrast = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
+  if (contrast && !forest) throw Error('contrast requires project forest');
   if (forest && !sources) throw Error('project forest requires action sources');
   if (sources && (!worklines || !projectCards || methodsOnly))
     throw Error('action sources require project worklines');
@@ -169,6 +171,36 @@ export async function auditBusiness(
   const held = new Set(input.filter((m) => testIds.has(m.id)).map(family));
   const training = new Set(input.filter((m) => !held.has(family(m))).map((m) => m.id));
   const history = refs.filter((t) => training.has(t.meetingId) && !deny.has(t.meetingId + ':' + t.scopeId));
+  if (methodsOnly === 'arrival') {
+    const { arrivalCatalog } = await import('./meeting-arrival.js');
+    const registry = await db.query(
+      `SELECT id, name, state, ARRAY[]::text[] AS aliases,
+       to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
+       FROM kernel_registry_entries WHERE workspace_id=$1 AND kind='entity' AND role='subject'`,
+      [ws],
+    );
+    // Alias creation times are not recorded. Use the entity name alone.
+    const current = await db.query(
+      `SELECT a.id FROM mn_scope_extractions x JOIN assets a ON a.id=x.meeting_id::text AND a.workspace_id=$1
+       JOIN v_mn_meeting v ON v.id=a.id AND v.workspace_id=$1
+       WHERE x.workspace_id=$1 AND a.id=ANY($2::text[])
+         AND x.fingerprint=md5(concat_ws(chr(10),v.title,left(a.content,1600)))`,
+      [ws, ids],
+    );
+    const versions = new Set(current.rows.map((r) => r.id));
+    return {
+      arrival: arrivalCatalog(
+        ws,
+        input.map((m) => ({ ...m, family: family(m), names: versions.has(m.id) ? m.names : [] })),
+        scopes,
+        registry.rows,
+        await readProjectAgendas(db, ws, input),
+        deny,
+        refs,
+        banned,
+      ),
+    };
+  }
   const facts = await readProjectFacts(db, ws, ids);
   const source = (
     await db.query(
@@ -205,6 +237,21 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  if (methodsOnly === 'contrast') {
+    const { contrastStability } = await import('./meeting-contrast.js');
+    const { buildProjectCards } = await import('../../src/modules/meeting-notes/scope/projectCards.js');
+    const { indexDefinitions } = await import('../../src/modules/meeting-notes/scope/projectDefinitions.js');
+    const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
+    const { rosterForBusiness } = await import('../../src/modules/meeting-notes/scope/rosterForBusiness.js');
+    const { protectedNames } = await readScopeDiscovery(db, ws, docs, []);
+    const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
+    // Contrast only consumes grounded terms and identities. No vector scores are read.
+    const termsOnly = async (texts: string[]) => texts.map(() => []);
+    const cards = await buildProjectCards(ws, visible, scopes, deny, protectedNames, termsOnly);
+    const index = await indexDefinitions(ws, cards, visible, scopes, termsOnly, true);
+    const run = (sample: string[]) => contrastStability(ws, index, scopes, deny, refs, sample);
+    return { all: run(ids), holdout: run(holdout) };
+  }
   if (methodsOnly) {
     if (!modelRoot) throw Error('missing local model');
     const { compareMethods } = await import('./meeting-methods.js');
@@ -647,6 +694,7 @@ export async function auditBusiness(
             work.progressScore,
             (xs, mode) => localEvidenceJudge(speechRoot, xs, mode),
             forest,
+            contrast,
           )
         : undefined;
     const dossierFor =

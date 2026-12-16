@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Client } from 'pg';
+import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';
 import {
   boundaryModel,
   type Boundary,
@@ -43,7 +44,7 @@ export function stableBoundaries(splits: Boundary[][]) {
   });
 }
 
-export async function readBoundaryReviews(db: Pick<Client, 'query'>, ws: string, ids: string[]) {
+export async function readBoundaryReviews(db: SuggestDb, ws: string, ids: string[]) {
   if (!ws || !ids.length) return [];
   // Only a still-current approval can teach an identity. The later timestamp
   // prevents backdating a restored membership to an old suggestion decision.

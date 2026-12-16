@@ -1,3 +1,4 @@
+import { contrastReplay } from './meeting-contrast.js';
 import {
   projectForest,
   type WorkGroup,
@@ -85,9 +86,13 @@ export function forestReplay<T extends { covered: number }>(
   seeds: Input[4],
   refs: Ref[],
   score: (first: boolean, ids: string[], extra: Choice[]) => T,
+  reviews?: { meeting: string; scope: string; accepted: boolean }[],
 ) {
   const forest = projectForest(ws, index, catalog, deny, seeds);
   const actual = labels(refs, deny);
+  const contrast = reviews
+    ? contrastReplay(ws, index, catalog, deny, actual, reviews, forest.groups, score)
+    : undefined;
   const eligible = new Map<string, JointChoice>();
   return (sample: string[], first: boolean, open: ReadonlySet<string>, existing: Added[]) => {
     const skip = new Set(existing.map((t) => t.meeting));
@@ -124,6 +129,7 @@ export function forestReplay<T extends { covered: number }>(
     const afterProjects = score(first, sample, [...prior, ...added]);
     const touched = predictions.filter((p) => p.groups);
     const result = {
+      ...(contrast ? { contrast: contrast(sample, first, predictions, existing) } : {}),
       base: total.covered + skip.size,
       covered: total.covered + skip.size + added.length,
       afterProjects,

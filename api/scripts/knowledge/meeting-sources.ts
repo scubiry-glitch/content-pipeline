@@ -141,6 +141,7 @@ export async function sourceReplay<T extends { covered: number }>(
   score: (first: boolean, ids: string[], extra: Selection[]) => T,
   judge: Input[6],
   forest = false,
+  contrast = false,
 ) {
   const anchors = await readActionAnchors(
     db,
@@ -167,6 +168,15 @@ export async function sourceReplay<T extends { covered: number }>(
         links.filter((t) => t.kind === 'project' && t.verified),
         refs,
         score,
+        contrast
+          ? await (
+              await import('./meeting-boundaries.js')
+            ).readBoundaryReviews(
+              db,
+              ws,
+              index.cards.rows.map((r) => r.id),
+            )
+          : undefined,
       )
     : undefined;
   const arrival = frozen(true),

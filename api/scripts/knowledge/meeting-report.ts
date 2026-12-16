@@ -6,7 +6,7 @@ type Reference = { meetingId: string; scopeId: string; kind: string; boundAt: st
 type Ranking = ReadonlyMap<string, { scopeId: string } | undefined>;
 export function businessReport(
   docs: BusinessMeeting[],
-  scopes: BusinessScope[],
+  scopes: (BusinessScope & { createdAt?: string })[],
   refs: Reference[],
   history: Reference[],
   ranked: Ranking,
@@ -14,6 +14,7 @@ export function businessReport(
   legacyTags: (id: string, first: boolean) => ReturnType<typeof planTags>,
 ) {
   const norm = (t: string) => t.normalize('NFKC').trim().toLowerCase();
+  const created = new Map(scopes.map((s) => [s.id, s.createdAt]));
   return function report(
     sample: string[],
     first: boolean,
@@ -22,6 +23,14 @@ export function businessReport(
     discovered?: Growth,
   ) {
     const project = { hit: 0, miss: 0, conflict: 0, ambiguous: 0, unknown: 0, unverified: 0, excluded: 0 };
+    const atArrival = {
+      covered: 0,
+      lateOnly: 0,
+      lateProject: 0,
+      lateHit: 0,
+      discoveredOnly: 0,
+      project: { ...project },
+    };
     let meetingsWithProject = 0;
     let sameClientMeetings = 0,
       differentClientMeetings = 0,
@@ -75,6 +84,35 @@ export function businessReport(
         reached.add(key);
       }
       const actual = refs.filter((t) => t.meetingId === id);
+      // Project the frozen predictions onto IDs that existed before arrival.
+      // This does not rewind the extraction or reconstruct old directory contents.
+      if (first) {
+        const known = planned.filter(
+          (t) => t.id && created.has(t.id) && (created.get(t.id) ?? '') !== '' && created.get(t.id)! < m.when,
+        );
+        const novel = planned.filter((t) => !t.id || (!created.has(t.id) && t.id.startsWith('auto-')));
+        const available = [...known, ...novel];
+        if (available.length) atArrival.covered++;
+        else if (planned.length) atArrival.lateOnly++;
+        if (novel.length && !known.length) atArrival.discoveredOnly++;
+        const truth = actual.filter((t) => t.kind === 'project').map((t) => t.scopeId);
+        const late = planned.filter((t) => t.kind === 'project' && !available.includes(t));
+        if (late.length) atArrival.lateProject++;
+        if (
+          late.length &&
+          scoreProject(
+            truth,
+            late.map((t) => t.id),
+          ) === 'hit'
+        )
+          atArrival.lateHit++;
+        atArrival.project[
+          scoreProject(
+            truth,
+            available.filter((t) => t.kind === 'project').map((t) => t.id),
+          )
+        ]++;
+      }
       project[
         scoreProject(
           actual.filter((t) => t.kind === 'project').map((t) => t.scopeId),
@@ -112,6 +150,7 @@ export function businessReport(
         : {}),
       project,
       top,
+      ...(first ? { atArrival } : {}),
       meetingsWithProject,
       sameClientMeetings,
       differentClientMeetings,
