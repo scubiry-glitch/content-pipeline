@@ -150,6 +150,10 @@ export async function loadKnowledgeProjection(
     aliases,
     nodes,
     nodeByKey,
+    signalDecisions: new Map(records.flatMap(n =>
+      n.kind === 'meeting_signal' && n.decision && !n.projectConflict &&
+      ['assumption', 'tension', 'judgment', 'counterfactual'].includes(n.signalType)
+        ? [[n.signalType + ':' + n.id, n.decision] as const] : [])),
     meta,
     domains: graphCatalog.tree,
     graphCatalog,

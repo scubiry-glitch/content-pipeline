@@ -78,3 +78,27 @@ it('只共享议程或原文位置，没有业务词印证时不建议', () => {
   const task = { ...raw[2], implements: undefined, meetingId: 'm', agendaId: 'a', anchors: [4] };
   expect(buildBoard([], [d, task], now).followUps).toEqual([]);
 });
+
+it('子议题只用同线同场的决策关系，不能扩展主线或泄露其他决策', () => {
+  const decision = raw[0];
+  const extra: LineFact = { id: 'a', kind: 'assumption', meetingId: 'm', text: '验收条件已完备', at: null };
+  const links = new Map([['assumption:a', 'd']]);
+  const line = { ...lines[0], ids: ['decision:d', 'assumption:a'] };
+  const board = buildBoard([line], [decision, extra], now, undefined, links);
+  expect(board.items[0].issues).toHaveLength(1);
+  expect(board.items[0].issues[0].facts).toHaveLength(2);
+  expect(board.items[0].version).not.toBe(buildBoard([line], [decision, extra], now).items[0].version);
+  expect(
+    buildBoard([line], [decision, { ...extra, meetingId: 'other' }], now, undefined, links).items[0].issues,
+  ).toHaveLength(2);
+  const split = [lines[0], { ...lines[1], ids: ['assumption:a'] }];
+  expect(buildBoard(split, [decision, extra], now, undefined, links)).toEqual(
+    buildBoard(split, [decision, extra], now),
+  );
+});
+
+it('子议题标题保留完整的相对账期，避免截成孤立数字', () => {
+  const d = { ...raw[0], text: '讨论T+3提前结算与T+7两种方案' };
+  const board = buildBoard([lines[0]], [d, raw[2]], now);
+  expect(board.items[0].issues[0].label).toContain('T+3');
+});

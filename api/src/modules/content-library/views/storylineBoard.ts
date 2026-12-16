@@ -7,7 +7,13 @@ import type { KnowledgeProjection } from './projection.js';
 
 type LineRef = { lineId: string; key: string; label: string; ids: string[] };
 const idOf = (fact: LineFact) => fact.kind + ':' + fact.id;
-export function buildBoard(lines: LineRef[], raw: LineFact[], now: Date, since?: string) {
+export function buildBoard(
+  lines: LineRef[],
+  raw: LineFact[],
+  now: Date,
+  since?: string,
+  signalDecisions?: ReadonlyMap<string, string>,
+) {
   // 消歧字段只供内部使用，不进入证据和版本摘要。
   const hints = new Map(raw.map((f) => [idOf(f), f]));
   const byId = new Map<string, LineFact>(raw.map(({ agendaId, blockedLink, ...fact }) => [idOf(fact), fact]));
@@ -28,7 +34,14 @@ export function buildBoard(lines: LineRef[], raw: LineFact[], now: Date, since?:
       const keys = new Set(ids.filter((k) => byId.has(k)));
       for (const k of keys) for (const other of related.get(k) ?? []) keys.add(other);
       if (!keys.size) return [];
-      const facts = [...keys].sort().map((k) => byId.get(k)!);
+      // 主线成员确定之后才恢复信号关系，不能沿关系扩展主线或暴露线外决策。
+      const facts = [...keys].sort().map((k) => {
+        const fact = byId.get(k)!;
+        const id = signalDecisions?.get(k);
+        if (!id || !fact.meetingId || !keys.has('decision:' + id)) return fact;
+        const decision = byId.get('decision:' + id);
+        return decision?.meetingId === fact.meetingId ? { ...fact, related: id } : fact;
+      });
       for (const key of keys) assigned.add(key);
       const summary = summarizeLine(facts, now, since);
       const urgency = summary.attention.some((f) => f.reasons.includes('pending'))
@@ -129,7 +142,7 @@ export async function readBoard(
     lineId: l.lineId,
     ids: l.members.flatMap((m) => sources.get(sourceKey(m)) ?? []),
   }));
-  const board = buildBoard(lines, raw, new Date(), q.since);
+  const board = buildBoard(lines, raw, new Date(), q.since, p.signalDecisions);
   const first = board.items.findIndex((i) => i.lineId === q.first || i.key === q.first);
   if (first > 0) board.items.unshift(...board.items.splice(first, 1));
   const total = board.items.length;

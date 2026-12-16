@@ -53,6 +53,8 @@ function subjectOf(f: LineFact) {
   const explicit = /^(?:议题|主题):([^。！？?!,;]+)/.exec(text);
   if (explicit) return normalizedPhrase(explicit[1]);
   const label = text.split(/[：:]/)[0];
+  // 期限比较必须保留两侧条件，不能从加号后截出单个数字作为议题。
+  if (/\bT\s*\+\s*\d+/i.test(label)) return label;
   const value = normalizedPhrase(label).replace(
     /^(?:建议|同意|反对|是否|暂缓|批准|确认|验收后|新的|原定|继续)+/,
     '',

@@ -107,3 +107,48 @@ it('未归线承诺区分账本关系和待核对线索，不重复提醒', () =
   expect(html).toContain('同一议程，待核对');
   expect(html).not.toContain('未归线的风险、问题与行动');
 });
+
+it('主线突出多证据子议题，独立证据可展开追溯', () => {
+  const fact = (kind: string, id: string, text: string) => {
+    const f = { kind, id, text, meetingId: 'm', anchors: [9] };
+    return { ...f, sources: [f] };
+  };
+  const data: BoardData = {
+    version: '1',
+    total: 1,
+    unassigned: [],
+    totals: { assigned: 3, sources: 3, actions: 0 },
+    items: [
+      {
+        key: 'a',
+        lineId: 'line:a',
+        label: '采购',
+        version: '1',
+        meetingCount: 1,
+        sourceCount: 3,
+        stalled: false,
+        current: [],
+        attention: [],
+        changes: [],
+        issues: [
+          {
+            key: 'a',
+            label: '设备移交',
+            facts: [fact('decision', 'd', '明天交付'), fact('assumption', 'a', '验收完成')],
+          },
+          { key: 'b', label: '预算', facts: [fact('question', 'q', '何时付款')] },
+        ],
+      },
+    ],
+  };
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <BoardContent data={data} />
+    </MemoryRouter>,
+  );
+  expect(html).toContain('决策子议题（1）');
+  expect(html).toContain('设备移交');
+  expect(html).toContain('其他证据（1）');
+  expect(html).toContain('何时付款');
+  expect(html).toContain('turn=9');
+});
