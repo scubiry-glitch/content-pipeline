@@ -43,9 +43,10 @@ export async function readEvolution(db: SuggestDb, ws: string, ids: string[], lo
   const { rows } = await db.query(
     `SELECT r.workspace_id::text AS workspace,r.id::text AS id,a.id AS meeting,
  r.src_type||':'||r.src_id::text AS "from",r.dst_type||':'||r.dst_id::text AS "to",r.rel,r.layer,r.evidence,
+ ${logic ? "CASE WHEN r.rel='supersedes' THEN r.attrs->>'reason' END AS reason," : ''}
  to_char(greatest(r.created_at,r.updated_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
  FROM mn_relations r JOIN assets a ON a.workspace_id=$1 AND a.id=r.meeting_id::text
- WHERE r.workspace_id=$1 AND (r.layer='L2' OR (r.layer='L1' AND r.rel IN ('implements','underpins','blocks','resolves'${logic ? ", 'rejected_at', 'contested_by'" : ''}))) AND r.status='active' AND a.id=ANY($2::text[])
+ WHERE r.workspace_id=$1 AND (r.layer='L2' OR (r.layer='L1' AND r.rel IN ('implements','underpins','blocks','resolves'${logic ? ", 'rejected_at', 'contested_by', 'threatens', 'inverse_of'" : ''}))) AND r.status='active' AND a.id=ANY($2::text[])
  AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE AND a.confidentiality IN ('public','internal')
  AND a.metadata->>'archived' IS DISTINCT FROM 'true' ORDER BY r.id`,
     [ws, ids],

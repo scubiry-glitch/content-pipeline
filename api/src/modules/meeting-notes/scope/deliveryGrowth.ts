@@ -7,7 +7,15 @@ import { loadSameMeetingMap } from '../dedupe/sameMeetingRepository.js';
 import { meetingFamilies, eligibleSubject } from './scopeDiscovery.js';
 
 type Kind = 'client' | 'project';
-type Scope = { id: string; kind: Kind; name: string; status: string; deliveryOrigin?: boolean };
+type Scope = {
+  id: string;
+  kind: Kind;
+  name: string;
+  status: string;
+  deliveryOrigin?: boolean;
+  ownerEntity?: string;
+  entityId?: string | null;
+};
 export type DeliveryPolicy = {
   workspace: string;
   families: ReadonlyMap<string, string>;
@@ -22,6 +30,7 @@ export type GrowthTag = {
   id: string | undefined;
   meetings: string[];
   deliveryOrigin?: boolean;
+  ownerEntity?: string;
 };
 
 export async function readReservations(
@@ -77,7 +86,7 @@ const roles = ['project', 'provider', 'recipient', 'commissioner'] as const;
 type Role = (typeof roles)[number];
 const roleName = (p: DeliveryProof, role: Role) =>
   role === 'commissioner' ? p.context?.commissioner.value : p[role];
-const kindOf = (role: Role): Kind => (role === 'project' ? 'project' : 'client');
+const kindOf = (role: Role | 'owner'): Kind => (role === 'project' ? 'project' : 'client');
 
 // Only original Stage evidence can support another meeting. Inferred assignments,
 // directory names, other versions of one transcript and duplicate actions have no vote.
@@ -134,7 +143,25 @@ export function deliveryGrowth(
       const name = roleName(p, k);
       if (name) claimed[kindOf(k)].add(norm(name));
     }
-  const allowed = (meeting: string, role: Role, name: string) => {
+  // An institutional owner is a related party, never a delivery direction
+  // or a project. Do not pool a single assignment with a single delivery.
+  const owners = meetings.flatMap((m) =>
+    (index.get(m.id)?.owners ?? []).filter(
+      (a) =>
+        a.workspace === policy.workspace &&
+        a.meeting === m.id &&
+        a.entity &&
+        a.name &&
+        a.key &&
+        a.quote &&
+        a.task &&
+        m.ingestedAt &&
+        a.at >= m.ingestedAt &&
+        (!policy.cutoff || a.at <= policy.cutoff),
+    ),
+  );
+  for (const a of owners) claimed.client.add(norm(a.name));
+  const allowed = (meeting: string, role: Role | 'owner', name: string, entity?: string) => {
     const n = norm(name),
       kind = kindOf(role);
     const matches = scopes.filter((s) => norm(s.name) === n),
@@ -142,6 +169,13 @@ export function deliveryGrowth(
     if (
       matches.length > 1 ||
       (s && (s.status !== 'active' || s.kind !== kind || policy.deny.has(meeting + ':' + s.id)))
+    )
+      return false;
+    if (s?.ownerEntity && s.ownerEntity !== entity) return false;
+    if (
+      entity &&
+      ((s?.entityId && s.entityId !== entity) ||
+        scopes.some((x) => x !== s && (x.entityId === entity || x.ownerEntity === entity)))
     )
       return false;
     if (policy.reservations.some((x) => norm(x.name) === n && (!s || x.owner !== s.id))) return false;
@@ -179,7 +213,7 @@ export function deliveryGrowth(
     if (p.project && names && names !== 'all') names.add(norm(p.project));
   }
   const groups = new Map<string, GrowthTag>();
-  function add(meeting: string, role: Role, name: string) {
+  function add(meeting: string, role: Role | 'owner', name: string, entity?: string) {
     const kind = kindOf(role),
       key = kind + ':' + norm(name);
     const s = scopes.find((s) => s.kind === kind && norm(s.name) === norm(name));
@@ -190,6 +224,7 @@ export function deliveryGrowth(
       meetings: [] as string[],
       deliveryOrigin: !s || !!s.deliveryOrigin,
     };
+    if (entity && !s) group.ownerEntity = entity;
     if (!group.meetings.includes(meeting)) group.meetings.push(meeting);
     groups.set(key, group);
   }
@@ -205,6 +240,39 @@ export function deliveryGrowth(
     }
   for (const { role, peers } of byRole.values()) {
     for (const p of peers) if (peers.some((q) => independent(p, q))) add(p.meeting, role, roleName(p, role)!);
+  }
+  const names = new Map<string, Set<string>>();
+  for (const a of owners) {
+    const key = norm(a.name);
+    const ids = names.get(key) ?? new Set<string>();
+    ids.add(a.entity);
+    names.set(key, ids);
+  }
+  // Keep a group formed by independent role evidence stable on its next replay.
+  // A name-only group cannot be pinned retroactively by an owner vote.
+  const byNameOnly = new Set([...groups.keys(), ...base.map((t) => t.kind + ':' + norm(t.name))]);
+  const eligibleOwners = owners.filter(
+    (a) =>
+      names.get(norm(a.name))?.size === 1 &&
+      !owners.some((b) => b.entity === a.entity && norm(b.name) !== norm(a.name)) &&
+      !byNameOnly.has('project:' + norm(a.name)) &&
+      !byNameOnly.has('client:' + norm(a.name)) &&
+      allowed(a.meeting, 'owner', a.name, a.entity),
+  );
+  for (const a of eligibleOwners) {
+    if (
+      eligibleOwners.some(
+        (b) =>
+          a.entity === b.entity &&
+          norm(a.name) === norm(b.name) &&
+          families.get(a.meeting) !== families.get(b.meeting) &&
+          a.key !== b.key &&
+          compact(a.task) !== compact(b.task) &&
+          compact(a.quote) !== compact(b.quote),
+      )
+    ) {
+      add(a.meeting, 'owner', a.name, a.entity);
+    }
   }
   // Missing project: two explicit, independently witnessed deliveries must agree
   // on the item and both sides. Keep competing claims visible even if rejected.

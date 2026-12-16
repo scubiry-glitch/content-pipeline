@@ -1,3 +1,4 @@
+import { followUp } from './meeting-follow-up.js';
 import { replayLogic, type LogicInput } from '../../src/modules/meeting-notes/scope/logicReplay.js';
 import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';
 import {
@@ -26,7 +27,18 @@ export async function readLogic(db: SuggestDb, ws: string, ids: string[]) {
       [ws, ids],
     )
   ).rows;
-  return { nodes: [...nodes, ...tensions], edges, tensions };
+  const risks = await db.query(
+    `SELECT r.workspace_id::text AS workspace,a.id AS meeting,
+ 'mn.risk:'||r.id::text AS key,r.anchor_turns AS turns,
+ to_char(greatest(r.created_at,r.updated_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+ FROM mn_risks r JOIN assets a ON a.workspace_id=$1 AND a.id=r.metadata->>'firstRaisedMeetingId'
+ WHERE r.workspace_id=$1 AND a.id=ANY($2::text[]) AND r.source='staged'
+ AND r.node_status='active' AND r.retracted_at IS NULL AND r.confidentiality IN ('public','internal')
+ AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE AND a.confidentiality IN ('public','internal')
+ AND a.metadata->>'archived' IS DISTINCT FROM 'true' ORDER BY r.id`,
+    [ws, ids],
+  );
+  return { nodes: [...nodes, ...tensions, ...risks.rows], edges, tensions };
 }
 
 // Both quoted positions must be recoverable. Still only evidence of disagreement at the earlier meeting.
@@ -170,6 +182,7 @@ export function logicStudy(
   const compare = evidence ? compareMeetings(input.workspace, evidence) : undefined;
   return {
     total: docs.size,
+    followUp: followUp(input, logic, compare),
     explicit: records ? replayLogic({ ...input, records }, compare) : undefined,
     structures: evidence ? compareStructures(input, logic, evidence) : undefined,
     comparison: compare ? comparePaths(compare, logic, anchored) : undefined,

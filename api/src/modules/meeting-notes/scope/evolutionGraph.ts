@@ -15,6 +15,7 @@ type Edge = {
   rel: string;
   turns: number[];
   quote: string;
+  reason?: string;
   at: string;
 };
 export type EvolutionInput = {

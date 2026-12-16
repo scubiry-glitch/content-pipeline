@@ -31,6 +31,7 @@ export function storyLogic(input: EvolutionInput) {
     }
     return false;
   }
+  const independent = (a: string, b: string) => !follows(a, b) && !follows(b, a);
   function junctions(fork: boolean) {
     const center = fork ? 'end' : 'start',
       leaf = fork ? 'start' : 'end',
@@ -39,17 +40,35 @@ export function storyLogic(input: EvolutionInput) {
     for (const p of basis) groups.set(p[center], [...(groups.get(p[center]) ?? []), p]);
     return [...groups].flatMap(([key, rows]) => {
       const peers = rows.filter((a) =>
-        rows.some(
-          (b) =>
-            families.get(a[side]) !== families.get(b[side]) &&
-            !follows(a[leaf], b[leaf]) &&
-            !follows(b[leaf], a[leaf]),
-        ),
+        rows.some((b) => families.get(a[side]) !== families.get(b[side]) && independent(a[leaf], b[leaf])),
       );
       const edges = [...new Set(peers.map((p) => p.ids[0]))].sort();
       return edges.length > 1 ? [{ key, edges }] : [];
     });
   }
+  const forks = junctions(true),
+    joins = junctions(false);
+  // Count a direct reunion only for the same two independent children.
+  // In a wider fork each child can have a different independent peer.
+  const reconverged = forks.filter((fork) => {
+    const children = basis.filter((p) => fork.edges.includes(p.ids[0]));
+    return joins.some((join) => {
+      const parents = new Set(
+        basis
+          .filter(
+            (p) =>
+              join.edges.includes(p.ids[0]) && families.get(p.meeting) !== families.get(children[0].prior),
+          )
+          .map((p) => p.end),
+      );
+      const peers = children.filter((p) => parents.has(p.start));
+      return peers.some((a) =>
+        peers.some(
+          (b) => families.get(a.meeting) !== families.get(b.meeting) && independent(a.start, b.start),
+        ),
+      );
+    });
+  });
   function contextual(first: string[], second: string) {
     return paths.filter(
       (p) =>
@@ -60,8 +79,9 @@ export function storyLogic(input: EvolutionInput) {
     direct,
     basis,
     replacements,
-    forks: junctions(true),
-    joins: junctions(false),
+    forks,
+    joins,
+    reconverged,
     afterDissent: contextual(['based_on', 'reaffirms', 'supersedes'], 'contested_by'),
     assumptions: contextual(['confirms', 'falsifies'], 'underpins'),
     dependency: contextual(['re_raises', 'resolves'], 'blocks'),

@@ -31,7 +31,7 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
  CREATE TABLE mn_scope_extractions(workspace_id uuid,meeting_id uuid,names jsonb,fingerprint text);
  CREATE TABLE kernel_registry_entries(id uuid,workspace_id uuid,name text,state text,kind text,role text);
  CREATE TABLE kernel_registry_aliases(entry_id uuid,workspace_id uuid,alias text);
- CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,description text,created_at timestamptz DEFAULT now(),slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
+ CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,description text,entity_id uuid,created_at timestamptz DEFAULT now(),slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
  CREATE TABLE mn_scope_members(scope_id uuid,meeting_id uuid,workspace_id uuid,reason text,bound_by uuid,bound_at timestamptz default now(),primary key(scope_id,meeting_id));`);
     await db.query('INSERT INTO workspaces(id) VALUES ($1),($2)', [w, other]);
     const migrate = (f: string) =>
@@ -469,6 +469,48 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query('UPDATE content_facts SET is_current=false WHERE asset_id=$1', [meetings[0]]);
     await reconcileTags(db, w);
     expect(await countRoles()).toBe(0);
+    // A typed institution can own the action without a Stage 3 delivery snapshot.
+    // Both original actions must remain valid for an automatically created group.
+    await db.query(`ALTER TABLE mn_commitments ADD raw_name text, ADD state text;
+      CREATE TABLE content_entities(id uuid PRIMARY KEY,entity_type text,canonical_name text,aliases text[]);`);
+    const agency = '山鹭工坊', entity = randomUUID(), jobs = [randomUUID(), randomUUID()];
+    await db.query("INSERT INTO content_entities VALUES($1,'organization',$2,'{}')", [entity,agency]);
+    const agencyLinks = async () => (await db.query(
+      `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
+       WHERE m.workspace_id=$1 AND s.name=$2 AND s.kind='client' AND s.metadata->>'ownerEntity'=$3`,
+      [w,agency,entity],
+    )).rowCount;
+    for (const [i, meeting] of jobs.entries()) {
+      const runId = randomUUID(), task = agency+'负责制作'+['展板','灯箱'][i], quote=task+'，周五交付。';
+      const metadata = { analysis: { _generated: { by: 'staged', runId }, summary: {
+        actionItems: [{ who: agency, what: task }],
+      } } };
+      await db.query("INSERT INTO assets(id,workspace_id,title,content,metadata) VALUES($1,$2,'周会',$3,$4)",
+        [meeting,w,quote,JSON.stringify(metadata)]);
+      await db.query(`INSERT INTO mn_commitments(id,workspace_id,meeting_id,text,raw_name,source,anchor_turns,
+        evidence_refs,created_at,updated_at,node_status,confidentiality,state)
+        VALUES(gen_random_uuid(),$1,$2,$3,$4,'staged','{1}',$5,now(),now(),'active','internal','on_track')`,
+        [w,meeting,task,agency,JSON.stringify([{turn:1,quote}])]);
+      await db.query(`INSERT INTO content_facts(id,asset_id,subject,predicate,object,context,is_current)
+        VALUES(gen_random_uuid(),$1,$2,'负责制作','展陈物',$3,true)`,[meeting,agency,JSON.stringify({
+          meetingId:meeting,source:'staged',runId,subjectEntityId:entity,anchorTurns:[1],quote,
+        })]);
+      await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())",
+        [runId,w,meeting,JSON.stringify({ staged:{stage3:{groups:4,failedGroups:0},stage5:{analysis:'written'}} })]);
+      await reconcileTags(db,w);
+      expect(await agencyLinks()).toBe(i===0?0:2);
+    }
+    expect((await reconcileTags(db,w)).changes).toBe(0);
+    await db.query("UPDATE mn_commitments SET state='cancelled' WHERE workspace_id=$1 AND meeting_id=$2",[w,jobs[0]]);
+    await reconcileTags(db,w);
+    expect(await agencyLinks()).toBe(0);
+    await db.query("UPDATE mn_commitments SET state='on_track' WHERE workspace_id=$1 AND meeting_id=$2",[w,jobs[0]]);
+    await reconcileTags(db,w);
+    expect(await agencyLinks()).toBe(2);
+    await db.query("UPDATE assets SET metadata=jsonb_set(metadata,'{analysis,summary,actionItems}','[]'::jsonb) WHERE workspace_id=$1 AND id=$2",[w,jobs[0]]);
+    await reconcileTags(db,w);
+    expect(await agencyLinks()).toBe(0);
+    expect((await reconcileTags(db,w)).changes).toBe(0);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

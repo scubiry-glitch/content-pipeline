@@ -18,6 +18,29 @@ type Meeting = MeetingClue & { family?: string };
 type Ref = { meetingId: string; scopeId: string; kind: string };
 const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
 
+// Older read-only snapshots predate the event ledger. Keep current manual
+// locks and rejected suggestions as vetoes without inventing old exclusions.
+export async function replayDeliveryPolicy(
+  db: import('../../src/modules/meeting-notes/scope/suggestRepository.js').SuggestDb,
+  workspace: string,
+  hasEvents: boolean,
+  deny: ReadonlySet<string>,
+  families: ReadonlyMap<string, string>,
+  refs: Ref[],
+): Promise<NonNullable<EvidenceClock['deliveryPolicy']>> {
+  const { readDeliveryPolicy, readReservations } = await import(
+    '../../src/modules/meeting-notes/scope/deliveryGrowth.js'
+  );
+  if (hasEvents) return readDeliveryPolicy(db, workspace);
+  return {
+    workspace,
+    families,
+    deny,
+    reservations: await readReservations(db, workspace),
+    manualProjects: new Map(refs.filter((r) => r.kind === 'project').map((r) => [r.meetingId, r.scopeId])),
+  };
+}
+
 // Replay the automatic classifier with the directory available before each
 // arrival. New groups are a separate prediction even if a later name matches.
 export function arrivalCatalog(
@@ -124,7 +147,16 @@ export function arrivalCatalog(
         ? new Map(
             prefix.flatMap((m) => {
               const row = clock?.firstDelivery?.get(m.id);
-              return row?.proofs?.every((p) => p.at && p.at <= at) ? [[m.id, row] as const] : [];
+              if (!row) return [];
+              if (row.owners?.length) {
+                const owners = row.owners.filter((p) => p.at && p.at <= at);
+                if (row.proofs?.every((p) => p.at && p.at <= at))
+                  return [[m.id, { ...row, owners }] as const];
+                return owners.length
+                  ? [[m.id, { clients: [] as string[], projects: [] as string[], owners }] as const]
+                  : [];
+              }
+              return row.proofs?.every((p) => p.at && p.at <= at) ? [[m.id, row] as const] : [];
             }),
           )
         : delivery

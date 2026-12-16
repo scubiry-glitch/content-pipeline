@@ -13,6 +13,8 @@ import type { SuggestDb } from './suggestRepository.js';
 type Kind = 'project' | 'client';
 type Scope = {
   deliveryOrigin?: boolean;
+  ownerEntity?: string;
+  entityId?: string | null;
   id: string;
   name: string;
   kind: Kind;
@@ -244,7 +246,7 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
   const { meetings, profiles } = await readGrowthInputs(db, ws, pilotScopeId ?? null);
   const scopes = (
     await db.query(
-      `SELECT id,kind,name,status,description,metadata->>'origin'='adr008-delivery' AS "deliveryOrigin"
+      `SELECT id,kind,name,status,description,entity_id::text AS "entityId",metadata->>'ownerEntity' AS "ownerEntity",metadata->>'origin'='adr008-delivery' AS "deliveryOrigin"
        FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')`,
       [ws],
     )
@@ -285,7 +287,10 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
           tag.kind,
           tag.name,
           slug,
-          JSON.stringify({ origin: tag.deliveryOrigin ? 'adr008-delivery' : 'adr008' }),
+          JSON.stringify({
+            origin: tag.deliveryOrigin ? 'adr008-delivery' : 'adr008',
+            ownerEntity: tag.ownerEntity,
+          }),
         ],
       );
       id = result.rows[0]?.id;

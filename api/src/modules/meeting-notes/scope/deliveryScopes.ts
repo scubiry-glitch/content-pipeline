@@ -1,3 +1,4 @@
+import { readOrganizationActions, type OrganizationAction } from './organizationActions.js';
 import type { StageRelation } from '../../content-library/index.js';
 import { restoreFactWork } from '../runs/staged/stageFactWork.js';
 import { buildStage0 } from '../runs/staged/stage0.js';
@@ -18,6 +19,7 @@ type Run = {
   snapshot: unknown;
   runId?: string;
   work?: unknown;
+  assigned?: boolean;
 };
 
 // Never skip a run with no snapshot: a later success must not become first by accident.
@@ -32,7 +34,12 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at DESC,r.id DESC)=1 AS last,
  r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
  CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' IN ('stage3@v8','stage3@v9')
- THEN r.metadata#>'{staged,stage3,factWork}' END AS work
+ THEN r.metadata#>'{staged,stage3,factWork}' END AS work,
+ (a.metadata#>>'{analysis,_generated,runId}'=r.id::text
+ AND r.metadata#>>'{staged,stage5,analysis}'='written'
+ AND r.metadata#>>'{staged,stage3,groups}'='4' AND r.metadata#>>'{staged,stage3,failedGroups}'='0'
+ AND r.metadata#>>'{staged,stage3,error}' IS NULL AND r.metadata#>>'{staged,stage5,error}' IS NULL
+ AND jsonb_typeof(a.metadata#>'{analysis,summary,actionItems}')='array') AS assigned
  FROM mn_runs r JOIN assets a ON r.scope_id::text=a.id AND a.workspace_id=$1
  WHERE r.workspace_id=$1 AND r.module='mn' AND r.state='succeeded' AND r.scope_kind='meeting'
  AND a.id=ANY($2::text[]) AND a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE
@@ -58,7 +65,10 @@ export type DeliveryProof = {
   recipient?: string;
   context?: WorkContext;
 };
-export type DeliveryIndex = Map<string, { projects: string[]; clients: string[]; proofs?: DeliveryProof[] }>;
+export type DeliveryIndex = Map<
+  string,
+  { projects: string[]; clients: string[]; proofs?: DeliveryProof[]; owners?: OrganizationAction[] }
+>;
 
 export function eligibleCommission(c: WorkContext, deliverable: string, action: string, quote: string) {
   const norm = (s: string) => s.normalize('NFKC').toLowerCase();
@@ -196,17 +206,20 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
     )
     .map((r) => r.meeting);
   const ids = [...new Set([...roleIds, ...mandateIds])];
-  if (!ids.length) return new Map() as DeliveryIndex;
+  const owners = await readOrganizationActions(db, ws, selected);
+  if (!ids.length && !owners.length) return new Map() as DeliveryIndex;
   const relations = roleIds.length
     ? await (await import('../../content-library/index.js')).readStageRelations(db, ws, roleIds)
     : [];
   const facts = mandateIds.length ? await readProjectFacts(db, ws, mandateIds) : new Map();
-  const bodies = await db.query(
-    `SELECT a.id,a.content FROM assets a WHERE a.workspace_id=$1 AND a.id=ANY($2::text[])
+  const bodies = ids.length
+    ? await db.query(
+        `SELECT a.id,a.content FROM assets a WHERE a.workspace_id=$1 AND a.id=ANY($2::text[])
  AND a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE AND a.confidentiality IN ('public','internal')
  AND a.metadata->>'archived' IS DISTINCT FROM 'true'`,
-    [ws, ids],
-  );
+        [ws, ids],
+      )
+    : { rows: [] };
   const docs = bodies.rows.map((a) => ({
     id: a.id,
     workspace: ws,
@@ -214,5 +227,18 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
     when: meetings.find((m) => m.id === a.id)?.ingestedAt ?? '',
     nodes: facts.get(a.id)?.nodes ?? [],
   }));
-  return deliveryScopes(ws, docs, runs, await readActionAnchors(db, ws, mandateIds), first, relations);
+  const result = deliveryScopes(
+    ws,
+    docs,
+    runs,
+    await readActionAnchors(db, ws, mandateIds),
+    first,
+    relations,
+  );
+  for (const a of owners) {
+    const row = result.get(a.meeting) ?? { projects: [], clients: [], owners: [] };
+    (row.owners ??= []).push(a);
+    result.set(a.meeting, row);
+  }
+  return result;
 }
