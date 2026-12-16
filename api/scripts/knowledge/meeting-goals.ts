@@ -20,6 +20,7 @@ export function goalReport(
   protectedNames: string[],
   speech: SpokenLink[],
   cases: Link[] = [],
+  verdicts?: import('../../src/modules/meeting-notes/scope/attribution.js').Verdict[],
 ) {
   const prior = (ids: string[]) => report(ids, first, base, ranks, groups);
   const ids = docs.map((m) => m.id);
@@ -45,6 +46,56 @@ export function goalReport(
       combined([l.meeting]).covered === 0,
   );
   const reviewed = (sample: string[]) => combined(sample, extra);
+  const open = new Set(verdicts ? ids.filter((id) => !reviewed([id]).covered) : []);
+  const attribution = (sample: string[]) => {
+    const current = reviewed(sample);
+    const modes = ['action', 'raw', 'both', 'named', 'grounded', 'paired', 'linked', 'direct'] as const;
+    return Object.fromEntries(
+      modes.map((mode) => {
+        const proposals = (verdicts ?? []).flatMap((v) => {
+          const scope = v[mode];
+          if (
+            !scope ||
+            !sample.includes(v.meeting) ||
+            deny.has(v.meeting + ':' + scope) ||
+            !catalog.some((s) => s.id === scope && s.status === 'active')
+          )
+            return [];
+          return [{ meeting: v.meeting, scope }];
+        });
+        const extraOpen = proposals.filter((p) => open.has(p.meeting));
+        const r = combined(sample, [...extra, ...extraOpen]);
+        const counts = (rows: Link[]) => {
+          const totals = { match: 0, different: 0, unknown: 0 };
+          for (const p of rows) {
+            const kind = catalog.find((s) => s.id === p.scope)!.kind;
+            const actual = refs.filter(
+              (t) => t.meetingId === p.meeting && t.kind === kind && !deny.has(p.meeting + ':' + t.scopeId),
+            );
+            totals[
+              !actual.length ? 'unknown' : actual.some((t) => t.scopeId === p.scope) ? 'match' : 'different'
+            ]++;
+          }
+          return totals;
+        };
+        return [
+          mode,
+          {
+            selected: counts(proposals),
+            added: counts(extraOpen),
+            covered: r.covered,
+            families: r.familiesCovered,
+            project: r.project,
+            client: [
+              r.clientMatch - current.clientMatch,
+              r.clientOther - current.clientOther,
+              r.clientUnknown - current.clientUnknown,
+            ],
+          },
+        ];
+      }),
+    );
+  };
   const delta = (sample: string[]) => {
     const before = combined(sample),
       after = reviewed(sample);
@@ -84,6 +135,7 @@ export function goalReport(
     score,
     combined,
     reviewed,
+    attribution,
     stats: {
       cases: {
         eligible: cases.length,

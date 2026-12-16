@@ -1,10 +1,11 @@
+import { pairReach } from './meeting-attribution.js';
 import { learnOrder } from './meeting-ranking.js';
 import {
   indexSubjectCases,
   reviewSubjectCases,
   type Review,
 } from '../../src/modules/meeting-notes/scope/subjectCases.js';
-import { buildStage0 } from '../../src/modules/meeting-notes/runs/staged/stage0.js';
+import { stageStatements } from '../../src/modules/meeting-notes/scope/attribution.js';
 import { spokenDirectory } from '../../src/modules/meeting-notes/scope/spokenParties.js';
 import type { BusinessMeeting, BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
 
@@ -125,27 +126,17 @@ function views(d: Doc) {
   const actions = d.nodes.flatMap((n) =>
     n.key && n.sourceText && ['mn.decision', 'mn.commitment'].includes(n.kind) ? [norm(n.sourceText)] : [],
   );
-  const utterances = buildStage0({ content: d.text.replace(/<!--[\s\S]*?-->/g, '') }).turns.flatMap((t) =>
-    norm(t.text)
-      .split(/[。!?;\n]/)
-      .map(norm)
-      .filter((s) => s && s !== heading),
-  );
+  const utterances = stageStatements(d);
   return [target, actions, utterances].map((lines) => [...new Set(lines)].filter(Boolean));
 }
 
-// Each pass sees only one stream and the same directory. The encoder batches
-// independent inputs, never concatenates different views or prior choices.
-export async function comparePasses(
+export async function nominate(
   ws: string,
   input: Doc[],
   catalog: BusinessScope[],
   deny: ReadonlySet<string>,
   protectedNames: string[],
-  refs: Ref[],
-  holdout: string[],
   encode: Encode,
-  excluded: string[] = holdout,
 ) {
   const docs = input.filter((d) => ws && d.workspace === ws);
   const index = indexSubjectCases(ws, docs, catalog, deny, protectedNames);
@@ -247,6 +238,30 @@ export async function comparePasses(
     }
     return { d, project, client };
   });
+  return { decisions, labels, eligible, docs, features };
+}
+
+// Each pass sees only one stream and the same directory. The encoder batches
+// independent inputs, never concatenates different views or prior choices.
+export async function comparePasses(
+  ws: string,
+  input: Doc[],
+  catalog: BusinessScope[],
+  deny: ReadonlySet<string>,
+  protectedNames: string[],
+  refs: Ref[],
+  holdout: string[],
+  encode: Encode,
+  excluded: string[] = holdout,
+) {
+  const { decisions, labels, eligible, docs, features } = await nominate(
+    ws,
+    input,
+    catalog,
+    deny,
+    protectedNames,
+    encode,
+  );
   const mask = new Set([...holdout, ...excluded]);
   for (const kind of ['project', 'client'] as const) {
     const rows = decisions.map(({ d, ...votes }) => ({
@@ -347,5 +362,16 @@ export async function comparePasses(
       (Object.keys(alternatives([[], [], []], eligible)) as Rule[]).map((rule) => [rule, scores(rule)]),
     ) as Record<Rule, ReturnType<typeof scores>>;
   }
-  return { all: audit(decisions), holdout: audit(decisions.filter((t) => holdout.includes(t.d.id))) };
+  const reach = pairReach(
+    ws,
+    decisions.map(({ d, project, client }) => ({
+      ...d,
+      candidates: [...project.catalogPool, ...client.catalogPool],
+    })),
+    catalog,
+    deny,
+    protectedNames,
+    refs,
+  );
+  return { reach, all: audit(decisions), holdout: audit(decisions.filter((t) => holdout.includes(t.d.id))) };
 }

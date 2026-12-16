@@ -36,6 +36,7 @@ export async function auditBusiness(
   speechRoot?: string,
   briefRoot?: string,
   methodsOnly: false | 'rank' | 'three' = false,
+  attributionRoot?: string,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
@@ -353,6 +354,36 @@ export async function auditBusiness(
             localEvidenceJudge(speechRoot, cases, 'speech'),
           )
         : undefined;
+    const verdicts =
+      attributionRoot && growth && modelRoot
+        ? await (async () => {
+            const { nominate } = await import('./meeting-three-pass.js');
+            const { judgeAttribution, verifyPairs } = await import(
+              '../../src/modules/meeting-notes/scope/attribution.js'
+            );
+            const names = growth.work.protectedNames;
+            const { decisions } = await nominate(ws, visibleDocs, scopes, deny, names, (t) =>
+              encodeLocal(modelRoot, t),
+            );
+            const nominated = decisions.map(({ d, project, client }) => ({
+              ...d,
+              candidates: [...project.catalogPool, ...client.catalogPool],
+            }));
+            const pairs = await verifyPairs(
+              ws,
+              nominated,
+              scopes,
+              deny,
+              names,
+              (x) => localEvidenceJudge(attributionRoot, x, 'pair'),
+              (x) => localEvidenceJudge(attributionRoot, x, 'doubt'),
+            );
+            const letters = await judgeAttribution(ws, nominated, scopes, deny, names, (x) =>
+              localEvidenceJudge(attributionRoot, x, 'attribution'),
+            );
+            return [...letters, ...pairs];
+          })()
+        : undefined;
     const work =
       tasks && growth
         ? evaluateWork(
@@ -370,6 +401,7 @@ export async function auditBusiness(
             await indexExecution(ws, visibleDocs, (texts) => encodeLocal(modelRoot!, texts)),
             speech,
             briefs,
+            verdicts,
           )
         : undefined;
     const deliveries = (group: string[]) => {

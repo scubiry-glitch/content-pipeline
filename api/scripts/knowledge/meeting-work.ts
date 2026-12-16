@@ -209,6 +209,7 @@ export function evaluateWork(
   index: Awaited<ReturnType<typeof indexExecution>>,
   speech?: Awaited<ReturnType<typeof spokenParties>>,
   briefs?: Awaited<ReturnType<typeof businessBriefs>>,
+  verdicts?: import('../../src/modules/meeting-notes/scope/attribution.js').Verdict[],
 ) {
   const { rows, reserved, protectedNames } = input;
   const cases = indexSubjectCases(ws, index.docs, catalog, deny, protectedNames);
@@ -264,6 +265,7 @@ export function evaluateWork(
       protectedNames,
       speech?.links ?? [],
       [...reviewSubjectCases(cases, first).values()].flatMap((t) => t.client.accepted ?? []),
+      verdicts,
     );
     const brief = briefs
       ? briefReport(
@@ -417,6 +419,9 @@ export function evaluateWork(
     reports: (ids: string[]) => ({
       ...(arrival.brief && back.brief
         ? { briefFirst: arrival.brief.score(ids), briefBack: back.brief.score(ids) }
+        : {}),
+      ...(verdicts
+        ? { attributionFirst: arrival.goals.attribution(ids), attributionBack: back.goals.attribution(ids) }
         : {}),
       reviewedFirst: arrival.goals.reviewed(ids),
       reviewedBack: back.goals.reviewed(ids),

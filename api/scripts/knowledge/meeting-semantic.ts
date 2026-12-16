@@ -265,6 +265,8 @@ async function main() {
     await db.connect();
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const modes = args.filter(a => a === '--judge' || a === '--methods' || a === '--three-pass' || /^--(speech|role|delivery|brief)-model=/.test(a));
+    const attribution=args.find(a=>a.startsWith('--attribution-model='))?.slice('--attribution-model='.length);
+    if(args.some(a=>a.startsWith('--attribution-model='))&&(!attribution||!modes.some(m=>m.startsWith('--speech-model=')))) throw Error('attribution requires speech baseline and offline model');
     const brief = modes.find(a => a.startsWith('--brief-model='));
     const speech = modes.find(a => a.startsWith('--speech-model='));
     const delivery = modes.find(a => a.startsWith('--delivery-model='));
@@ -280,6 +282,7 @@ async function main() {
         speech?.slice('--speech-model='.length),
         brief?.slice('--brief-model='.length),
         args.includes('--three-pass') ? 'three' : args.includes('--methods') ? 'rank' : false,
+        attribution,
       );
       console.log(JSON.stringify(result));
       return;
