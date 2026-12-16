@@ -2,6 +2,7 @@ import { registerArchiveRoutes } from './routes/archive.js';
 import { registerWorkspacePushRoutes } from './routes/workspacePush.js';
 import { readMeetingTensions, readMeetingPersonNames } from './l3/meetingViewRows.js';
 import { readSharedPresentation } from './views/sharedPresentation.js';
+import { readAxisConsensus } from './l3/consensusDisplayAuthors.js';
 // Meeting Notes — Fastify 路由适配层
 // PR1: /health + 模块自检
 // PR2: /sources/*（ingest 路由）
@@ -1170,22 +1171,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
           // Phase 15.15 · C view: append consensus (C.2) + focusMap (C.3)
           const db = engine.deps.db;
           const [cRows, fRows] = await Promise.all([
-            db.query(
-              `SELECT ci.id, ci.kind, ci.item_text AS text, ci.supported_by,
-                      COALESCE(
-                        json_agg(
-                          json_build_object('stance', s.stance, 'reason', s.reason, 'by', s.by_ids)
-                          ORDER BY s.seq
-                        ) FILTER (WHERE s.id IS NOT NULL),
-                        '[]'::json
-                      ) AS sides
-                 FROM mn_consensus_items ci
-                 LEFT JOIN mn_consensus_sides s ON s.item_id = ci.id
-                WHERE ci.meeting_id = $1
-                GROUP BY ci.id
-                ORDER BY ci.seq`,
-              [id],
-            ),
+            readAxisConsensus(db, id, currentWorkspaceId(request), !forceAxes),
             db.query(
               `SELECT person_id AS who, themes, returns_to AS "returnsTo"
                  FROM mn_focus_map
@@ -1193,7 +1179,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
               [id],
             ),
           ]);
-          let consensus: any[] = cRows.rows;
+          let consensus = cRows;
           let focusMap: any[] = fRows.rows;
 
           // 兜底：mn_consensus_items / mn_focus_map 没 axis computer 写入时表永远是空。

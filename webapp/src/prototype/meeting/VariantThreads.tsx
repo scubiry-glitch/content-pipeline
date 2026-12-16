@@ -8,7 +8,7 @@ import { MEETING, PARTICIPANTS, ANALYSIS, P as defaultP } from './_fixtures';
 import type { Participant } from './_fixtures';
 import { Icon, Avatar, Chip, MonoMeta, SectionLabel, MockBadge, MobileSubTabs, momentToText } from './_atoms';
 import { useForceMock } from './_mockToggle';
-import { adaptApiAnalysis, consensusSide } from './_apiAdapters';
+import { adaptApiAnalysis, adaptAxisConsensus } from './_apiAdapters';
 import { makeLaneResolver, makeMeetingParticipantLookup, tensionSpeakerRefs } from './_participantRefs';
 import { partitionConsensus, type ResolvePositionOwner } from './_consensusAttribution';
 import { SingleAttributionSection, UnverifiedAttributionSection } from './SingleAttributionSection';
@@ -287,11 +287,14 @@ function ConsensusGraph({ a, isMock, participants, P, resolve }: {
 }
 
 // ── FocusNebula ──
-function FocusNebula({ a, isMock, P = defaultP }: { a: typeof ANALYSIS; isMock?: boolean; P?: PFn }) {
+export function FocusNebula({ a, isMock, P = defaultP }: { a: typeof ANALYSIS; isMock?: boolean; P?: PFn }) {
   const isMobile = useIsMobile();
   const W = 900, H = 620;
-  const clusters = a.focusMap.map((f, i) => {
-    const angle = (i / a.focusMap.length) * Math.PI * 2 - Math.PI / 2;
+  const attributed = a.focusMap.filter(f => f.who?.trim());
+  const unsignedThemes = [...new Set(a.focusMap.filter(f => !f.who?.trim())
+    .flatMap(f => f.themes).map(theme => theme.trim()).filter(Boolean))];
+  const clusters = attributed.map((f, i) => {
+    const angle = (i / attributed.length) * Math.PI * 2 - Math.PI / 2;
     return {
       who: f.who,
       cx: W / 2 + Math.cos(angle) * 240,
@@ -305,7 +308,7 @@ function FocusNebula({ a, isMock, P = defaultP }: { a: typeof ANALYSIS; isMock?:
     <div style={{
       padding: isMobile ? '16px 14px 22px' : '22px 56px 26px',
       display: 'grid',
-      gridTemplateColumns: isMobile ? '1fr' : '1fr 340px',
+      gridTemplateColumns: isMobile || !clusters.length ? '1fr' : '1fr 340px',
       gap: isMobile ? 18 : 26,
       overflow: 'auto',
     }}>
@@ -313,8 +316,17 @@ function FocusNebula({ a, isMock, P = defaultP }: { a: typeof ANALYSIS; isMock?:
         <h2 style={{ fontFamily: 'var(--serif)', fontWeight: 500, fontSize: isMobile ? 20 : 24, margin: '0 0 14px', letterSpacing: '-0.01em' }}>
           关注点星云 · Focus nebula {isMock && <MockBadge style={{ verticalAlign: 'middle', marginLeft: 6 }} />}
         </h2>
+        {unsignedThemes.length > 0 && (
+          <section aria-label="未署名议题" style={{ marginBottom: 14 }}>
+            <SectionLabel>未署名议题</SectionLabel>
+            <ul style={{ margin: '8px 0', paddingInlineStart: 20, lineHeight: 1.6 }}>
+              {unsignedThemes.map(theme => <li key={theme}>{theme}</li>)}
+            </ul>
+          </section>
+        )}
+        {!clusters.length && !unsignedThemes.length && <p style={{ color: 'var(--ink-3)' }}>暂无关注点记录</p>}
         {/* mobile: 900px 星云图横滑（不压缩） */}
-        <div className={isMobile ? 'mp-scroll-h' : undefined} style={{
+        {clusters.length > 0 && <div className={isMobile ? 'mp-scroll-h' : undefined} style={{
           ...(isMobile ? { overflowX: 'auto' as const, WebkitOverflowScrolling: 'touch' as const } : {}),
         }}>
         <div style={{
@@ -374,11 +386,11 @@ function FocusNebula({ a, isMock, P = defaultP }: { a: typeof ANALYSIS; isMock?:
             );
           })}
         </div>
-        </div>{/* close mp-scroll-h container (FocusNebula) */}
+        </div>}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {/* 重叠主题：API 模式从 a.focusMap 计算（同一 theme 被多人关注则归为重叠） */}
-        <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6, padding: '14px 16px' }}>
+        {clusters.length > 0 && <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6, padding: '14px 16px' }}>
           <SectionLabel>重叠主题</SectionLabel>
           <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
             {(() => {
@@ -391,7 +403,7 @@ function FocusNebula({ a, isMock, P = defaultP }: { a: typeof ANALYSIS; isMock?:
                 ];
               }
               const themeMap = new Map<string, Set<string>>();
-              for (const f of a.focusMap) {
+              for (const f of attributed) {
                 for (const th of (f.themes ?? [])) {
                   if (!themeMap.has(th)) themeMap.set(th, new Set());
                   themeMap.get(th)!.add(f.who);
@@ -410,11 +422,8 @@ function FocusNebula({ a, isMock, P = defaultP }: { a: typeof ANALYSIS; isMock?:
                 <MonoMeta style={{ marginLeft: 'auto' }}>×{x.who.length}</MonoMeta>
               </div>
             ))}
-            {!isMock && a.focusMap.length === 0 && (
-              <div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>暂无 focusMap 数据</div>
-            )}
           </div>
-        </div>
+        </div>}
         {/* 「沉默 / Under-spoken」当前没有 API 数据来源 · 仅 mock 模式展示 */}
         {isMock && (
           <div style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 6, padding: '14px 16px' }}>
@@ -530,13 +539,7 @@ export function VariantThreads() {
     setApiParticipants(Array.isArray(data.analysis.participants) ? data.analysis.participants : []);
     // Phase 15.15 · C.2 · consensus fork（来自 detail 顶层 consensus 字段，与 Shell 同 endpoint，无额外请求）
     if (Array.isArray(data?.consensus) && data.consensus.length > 0) {
-      const adapted = (data.consensus as any[]).map((c) => ({
-        id: c.id as string,
-        kind: c.kind as 'consensus' | 'divergence',
-        text: c.text as string,
-        supportedBy: (c.supported_by ?? []) as string[],
-        sides: Array.isArray(c.sides) ? c.sides.map((s: any) => consensusSide(s, s?.by_ids ?? s?.by)) : [],
-      }));
+      const adapted = (data.consensus as any[]).map(adaptAxisConsensus);
       setA((prev) => ({ ...prev, consensus: adapted }));
     }
     // Phase 15.15 · C.3 · focus nebula

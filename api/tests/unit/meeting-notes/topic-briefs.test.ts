@@ -15,6 +15,7 @@ vi.mock('../../../src/services/auth/sessions.js', () => ({
 }));
 
 import { assembleTopicBriefs, bigramJaccard } from '../../../src/modules/meeting-notes/l3/topicCluster.js';
+import type { TopicAssemblyInput } from '../../../src/modules/meeting-notes/l3/topicTypes.js';
 import { getMeetingTopicBriefs } from '../../../src/modules/meeting-notes/l3/topicBriefService.js';
 import { tensionCardFingerprint } from '../../../src/modules/meeting-notes/l3/tensionSourceReview.js';
 import { createV1Routes } from '../../../src/routes/v1/index.js';
@@ -25,6 +26,35 @@ const S1 = '22222222-2222-4222-8222-222222222222';
 const NOW = '2026-12-07T06:00:00.000Z';
 
 describe('P2.2 · assembleTopicBriefs 纯函数聚类与 ViewMeta', () => {
+  it('混合议题以决议作标题时，摘要沿用决议内容，并保留张力记录', () => {
+    const input: TopicAssemblyInput = {
+      targetKind: 'meeting', targetId: M1, title: '实施规划',
+      decisions: [
+        { id: 'd1', title: '下周开始联调', is_current: true },
+        { id: 'd2', title: '分两期验收', is_current: true },
+        { id: 'd3', title: '已经取消的旧方案', is_current: false },
+      ], commitments: [], assumptions: [], questions: [], risks: [], judgments: [], counterfactuals: [],
+      tensions: [{ id: 't1', topic: '费用归属', summary: '双方仍在讨论费用如何分摊', between_ids: ['甲', '乙'] }],
+      relations: ['d1', 'd2', 'd3'].map(src_id => ({
+        id: src_id + '-t1', src_type: 'mn.decision', src_id, dst_type: 'mn.tension', dst_id: 't1',
+        rel: 'contested_by', status: 'confirmed',
+      })),
+    };
+    const mixed = assembleTopicBriefs(input).topics;
+    expect(mixed).toHaveLength(1);
+    expect(mixed[0].title).toBe('下周开始联调');
+    expect(mixed[0].summary).toBe('下周开始联调。分两期验收');
+    expect(mixed[0].hasTension).toBe(true);
+    expect(mixed[0].decisions).toHaveLength(3);
+    const sole = assembleTopicBriefs({ ...input, decisions: input.decisions.slice(0, 1) }).topics[0];
+    expect(sole.summary).toBe(sole.title);
+    const onlyDecision = assembleTopicBriefs({ ...input, decisions: input.decisions.slice(0, 1), tensions: [], relations: [] });
+    expect(onlyDecision.topics[0].summary).toBe('形成 1 项决议，承接 0 项承诺');
+    input.decisions[0].rationale = '接口已经验收';
+    expect(assembleTopicBriefs(input).topics[0].summary).toBe('接口已经验收');
+    expect(assembleTopicBriefs({ ...input, decisions: [], relations: [] }).topics[0].summary)
+      .toBe('双方仍在讨论费用如何分摊');
+  });
   it('已核实的单方或备选方案能定位本场原文，不会凭空出现另一方', async () => {
     const content = '甲方：会前已预留场地。两次讨论都提到成本。\n乙方：下周再确认交付时间。两次讨论都提到成本。';
     const row = { id: 't1', meeting_id: M1, topic: '交付时间', summary: '讨论备选日期', between_ids: [], moments: [], source: 'staged', stage_run: 'r1' };

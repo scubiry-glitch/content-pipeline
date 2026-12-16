@@ -172,6 +172,11 @@ export function buildStage0(input: Stage0Input): Stage0Result {
   // Historical pN references keep their slots when an additional room handle is recognized.
   if (parsed.segments.some(seg => seg.roomHeader)) {
     for (const seg of parsed.segments) if (seg.speaker && !seg.roomHeader) speakerFor(seg.speaker);
+    // Inline room labels were previously anonymous. Assign their new keys after
+    // the room speakers already present in previously published turn references.
+    for (const seg of parsed.segments) {
+      if (seg.speaker && seg.roomHeader && !seg.inlineRoomHeader) speakerFor(seg.speaker, true);
+    }
   }
   for (const seg of parsed.segments) {
     const label = seg.speaker?.trim();

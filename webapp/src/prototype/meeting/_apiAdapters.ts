@@ -48,11 +48,26 @@ export function tensionPartyIds(row: { display_between?: string[]; between_ids?:
 }
 
 export function consensusSide(side: any, authors: unknown) {
+  const validAuthors = Array.isArray(authors) && authors.every(ref => typeof ref === 'string' && ref.trim());
   return {
     ...side,
     stance: presentationText(side?.stance),
     reason: presentationText(side?.reason),
-    by: Array.isArray(authors) && authors.every(ref => typeof ref === 'string' && ref.trim()) ? authors : [],
+    by: validAuthors ? authors : [],
+    invalidAttribution: authors != null && !validAuthors,
+  };
+}
+
+/** The C endpoint can also return the stored analysis when the axis table has no rows. */
+export function adaptAxisConsensus(item: any) {
+  return {
+    id: item.id as string,
+    kind: item.kind as 'consensus' | 'divergence',
+    text: item.text as string,
+    supportedBy: (item.display_supported_by ?? item.supported_by ?? item.supportedBy ?? []) as string[],
+    sides: Array.isArray(item.sides)
+      ? item.sides.map((side: any) => consensusSide(side, side?.display_by ?? side?.by_ids ?? side?.by))
+      : [],
   };
 }
 

@@ -22,6 +22,8 @@ export interface ParsedSegment {
   speechSpans?: Array<{ from: number; to: number; speaker: string }>;
   /** A numbered meeting-room handle found inside an existing paragraph anchor. */
   roomHeader?: boolean;
+  /** A room label and its speech share a line in this export. */
+  inlineRoomHeader?: boolean;
   start?: number;       // 秒
   end?: number;
   text: string;
@@ -78,7 +80,7 @@ const RE_BRACKET_SPEAKER = /^\[\s*([^\]]{1,30})\s*\]\s*(\d{1,2}:\d{2}(?::\d{2})?
 const RE_COLON_SPEAKER = /^([一-龥A-Za-z][一-龥A-Za-z0-9_·\s]{0,30})[:：]\s*(.+)$/;
 // 飞书妙记导出："刘卫萍(南鱼)(00:01:29):" —— 名字(花名)(时间戳):，正文在下一行
 const RE_PAREN_TIME_SPEAKER = /^([一-龥A-Za-z][一-龥A-Za-z0-9_·（）()\s]{0,40}?)\s*\((\d{1,2}:\d{2}(?::\d{2})?)\)\s*[:：]\s*(.*)$/;
-const ROOM_HEADER = /^(\d{1,6}(?:[-－][\p{L}][\p{L}\p{N}·_-]{0,35})?)\s*[(（](\d{1,2}:[0-5]\d:[0-5]\d)[)）]\s*[:：]\s*$/u;
+const ROOM_HEADER = /^(\d{1,6}(?:[-－][\p{L}][\p{L}\p{N}·_-]{0,35})?)\s*[(（](\d{1,2}:[0-5]\d:[0-5]\d)[)）]\s*[:：]\s*(.*)$/u;
 
 // 中文短填充词（嗯/哦/对/啊/呃 等）若被误判为 speaker 会过度切段，过滤之
 const ZH_FILLER_SPEAKER = /^(嗯|哦|对|啊|呃|额|那|这)$/;
@@ -243,10 +245,11 @@ export function parseTranscript(raw: string): ParseTranscriptResult {
         // Multiple speakers share this old turn. Keep the anchor, drop its attribution.
         delete segment.speaker;
         delete segment.start;
-      } else if (header && !segment.speaker && lines.slice(1).some(line => line.trim())) {
+      } else if (header && !segment.speaker && (header[3] || lines.slice(1).some(line => line.trim()))) {
         segment.speaker = header[1];
         segment.start = timeToSec(header[2]);
         segment.roomHeader = true;
+        if (header[3]) segment.inlineRoomHeader = true;
       }
     }
   }

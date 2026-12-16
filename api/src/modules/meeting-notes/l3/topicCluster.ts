@@ -422,7 +422,18 @@ export function assembleTopicBriefs(input: TopicAssemblyInput): TopicBriefsResul
       [decs.length, '项决议'], [sts.length, '条立场'], [tens.length, '处张力'], [qs.length, '个未决问题'],
       [risks.length, '项风险'], [cmts.length, '项承诺'], [clms.length + asms.length, '条背景'],
     ].filter(([n]) => Number(n) > 0).map(([n, label]) => `${n} ${label}`).join(' · ');
-    const summary = group.kind !== 'cluster' ? counted || title : decs[0]?.rationale || tens[0]?.summary || (decs.length > 0 ? `形成 ${decs.length} 项决议，承接 ${cmts.length} 项承诺` : '') || (qs.length > 0 ? `存在 ${qs.length} 项待澄清问题` : '') || title;
+    let summary: string;
+    if (group.kind !== 'cluster') summary = counted || title;
+    else if (decs.length > 0) {
+      const rationale = decs[0].rationale?.trim();
+      if (rationale) summary = rationale;
+      else if (tens.length > 0) {
+        const currentTitles = decs.filter(d => d.is_current !== false).map(d => d.title.trim()).filter(Boolean);
+        summary = [...new Set(currentTitles)].join('。') || title;
+      } else summary = `形成 ${decs.length} 项决议，承接 ${cmts.length} 项承诺`;
+    } else {
+      summary = tens[0]?.summary || (qs.length > 0 ? `存在 ${qs.length} 项待澄清问题` : title);
+    }
 
     const tagSet = new Set<string>();
     for (const m of members) for (const eid of m.entities) if (entityNames.has(eid)) tagSet.add(entityNames.get(eid)!);

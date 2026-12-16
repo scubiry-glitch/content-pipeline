@@ -14,6 +14,7 @@ import {
 } from '../../../shared/appLinks';
 import type { SummaryMarkFields, TopicBrief } from '../v1Api';
 import { AskButton, type AskRespondentRef } from '../ask/askContext';
+import { TopicBriefHeading } from './TopicBriefHeading';
 
 export interface TranscriptTurnLike {
   index?: number;
@@ -192,21 +193,7 @@ export function TopicBriefCard({
       >
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h3 style={{
-              margin: 0,
-              fontFamily: 'var(--serif, Georgia, serif)',
-              fontSize: 17,
-              fontWeight: 600,
-              lineHeight: 1.35,
-              color: 'var(--ink, #111827)',
-            }}>
-              {topic.title}
-            </h3>
-            {topic.summary && topic.summary !== topic.title && (
-              <p style={{ margin: '5px 0 0', fontSize: 13, color: 'var(--ink-2, #475569)', lineHeight: 1.55 }}>
-                {topic.summary}
-              </p>
-            )}
+            <TopicBriefHeading topic={topic} />
           </div>
           {!readOnly && (
             <AskButton style={{ marginTop: 1 }} focus={{

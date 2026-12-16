@@ -45,6 +45,27 @@ it('保留旧轮次、原文与人物编号，数字会议室账号只接受人�
   expect(parseTranscript('108-云厅(00:98:00):\n附录文字。').participants).toEqual([]);
 });
 
+it('识别数字会议室声道与正文同行的发言，保留旧轮次并沿用本场绑定', () => {
+  const first = '206-会议室2-说话人01(00:01:01): 我先介绍。';
+  const second = '206-会议室2-说话人02(00:01:03): 请给个例子。';
+  const content = [first, '小林(00:01:02): 补充一点。', second].join('\n\n');
+  const run = buildStage0({content, matchSpeaker: label => label.endsWith('02')
+    ? {tier:'meeting_binding', personId:'here'} : {tier:'exact', personId:'other'}});
+  expect(run.turns.map(t => [t.n,t.text,t.speaker,t.start])).toEqual([
+    [1,first,'p2',61], [2,'补充一点。','p1',62], [3,second,'p3',63],
+  ]);
+  expect(run.speakers.map(s => [s.label,s.personId,s.turnCount])).toEqual([
+    ['小林','other',1], ['206-会议室2-说话人01',null,1], ['206-会议室2-说话人02','here',1],
+  ]);
+  const mixed = parseTranscript('小林(00:01:00): 意见如下。\n' + second);
+  expect(mixed.segments).toHaveLength(1);
+  expect(mixed.segments[0]).toMatchObject({text:'意见如下。\n' + second});
+  expect(mixed.segments[0].speaker).toBeUndefined();
+  const mixedFormats = buildStage0({content: [first,'106-云厅(00:01:04):\n收到。'].join('\n\n')});
+  expect(mixedFormats.speakers.map(s => s.label)).toEqual(['106-云厅','206-会议室2-说话人01']);
+  expect(mixedFormats.turns.map(t => t.speaker)).toEqual(['p2','p1']);
+});
+
 describe('RunMode', () => {
   it('包含 staged，parseRunMode 未知值回退默认', () => {
     expect(RUN_MODES).toContain('staged');
