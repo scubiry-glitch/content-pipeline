@@ -42,6 +42,7 @@ export async function auditBusiness(
     | 'neighbors'
     | 'arrival'
     | 'contrast'
+    | 'charters'
     | 'responsibility'
     | 'affinity'
     | 'reach'
@@ -188,6 +189,7 @@ export async function auditBusiness(
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
     methodsOnly === 'reach' ||
+    methodsOnly === 'charters' ||
     methodsOnly === 'responsibility' ||
     methodsOnly === 'affinity'
   ) {
@@ -261,7 +263,7 @@ export async function auditBusiness(
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
   };
-  if (methodsOnly === 'responsibility') {
+  if (methodsOnly === 'responsibility' || methodsOnly === 'charters') {
     if (!modelRoot) throw Error('responsibility requires offline encoder');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { rosterForBusiness } = await import('../../src/modules/meeting-notes/scope/rosterForBusiness.js');
@@ -270,15 +272,30 @@ export async function auditBusiness(
     );
     const { protectedNames } = await dialogueSubjects();
     const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
+    const anchors = await readActionAnchors(db, ws, ids);
+    const catalog = scopes.map((s) => ({ ...s, workspace: ws }));
     const frozen = await matchResponsibilities(
       ws,
       visible,
-      scopes.map((s) => ({ ...s, workspace: ws })),
-      await readActionAnchors(db, ws, ids),
+      catalog,
+      anchors,
       deny,
       (xs) => encodeLocal(modelRoot, xs),
       protectedNames,
     );
+    if (methodsOnly === 'charters') {
+      const { matchCharters } = await import('../../src/modules/meeting-notes/scope/projectCharters.js');
+      const { charterReport } = await import('./meeting-charters.js');
+      const versions = await db.query(
+        `SELECT id,to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt"
+        FROM mn_scopes WHERE workspace_id=$1 AND status='active' AND kind='project'`,
+        [ws],
+      );
+      const updated = new Map(versions.rows.map((r) => [r.id, r.updatedAt]));
+      const versioned = catalog.map((s) => ({ ...s, updatedAt: updated.get(s.id) }));
+      const result = matchCharters(ws, visible, versioned, anchors, deny, protectedNames);
+      return charterReport(ws, visible, versioned, deny, coverage, result, frozen, refs, holdout);
+    }
     const { responsibilityReport } = await import('./meeting-responsibility.js');
     const { readBoundaryReviews } = await import('./meeting-boundaries.js');
     return responsibilityReport(
