@@ -142,18 +142,32 @@ export function arrivalCatalog(
           registered.filter((s) => s.createdAt && s.createdAt < when),
         );
     const delivery = clock?.firstDelivery?.get(q.id);
+    const reservations = policy?.reservations.map((x) => {
+      if (!x.owner || !x.registeredAt || x.registeredAt <= when) return x;
+      const s = catalog.find((s) => s.id === x.owner);
+      if (
+        s?.kind !== 'client' ||
+        s.name !== x.name ||
+        s.status !== 'active' ||
+        !s.createdAt ||
+        s.createdAt <= when
+      )
+        return x;
+      return { ...x, future: true };
+    });
     const availableDelivery: DeliveryIndex | undefined =
       delivery && policy && at
         ? new Map(
             prefix.flatMap((m) => {
               const row = clock?.firstDelivery?.get(m.id);
               if (!row) return [];
-              if (row.owners?.length) {
-                const owners = row.owners.filter((p) => p.at && p.at <= at);
+              if (row.owners?.length || row.series?.length) {
+                const owners = (row.owners ?? []).filter((p) => p.at && p.at <= at);
+                const series = (row.series ?? []).filter((p) => p.at && p.at <= at);
                 if (row.proofs?.every((p) => p.at && p.at <= at))
-                  return [[m.id, { ...row, owners }] as const];
-                return owners.length
-                  ? [[m.id, { clients: [] as string[], projects: [] as string[], owners }] as const]
+                  return [[m.id, { ...row, owners, series }] as const];
+                return owners.length || series.length
+                  ? [[m.id, { clients: [] as string[], projects: [] as string[], owners, series }] as const]
                   : [];
               }
               return row.proofs?.every((p) => p.at && p.at <= at) ? [[m.id, row] as const] : [];
@@ -172,7 +186,7 @@ export function arrivalCatalog(
           new Map(prefix.map((d) => [d.id, agendaAt(d.id)])),
           undefined,
           availableDelivery,
-          policy && at ? { ...policy, cutoff: at } : undefined,
+          policy && at && reservations ? { ...policy, reservations, cutoff: at } : undefined,
         )
           .filter((t) => !!when && t.meetings.includes(q.id) && !banned(t))
           .filter((t) =>

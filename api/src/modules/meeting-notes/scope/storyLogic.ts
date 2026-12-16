@@ -69,6 +69,48 @@ export function storyLogic(input: EvolutionInput) {
       );
     });
   });
+  // Follow only explicit development of a decision. A replacement or a
+  // reference may explain a change, but cannot complete a branch.
+  const pending = forks.filter((f) => !reconverged.includes(f));
+  const chain =
+    pending.length && joins.length
+      ? evolutionGraph({ ...input, edges: input.edges.filter((e) => e.rel === 'based_on') }, false)
+      : [];
+  const byEdge = new Map(basis.map((p) => [p.ids[0], p]));
+  const delayed = pending.flatMap((fork) => {
+    const children = basis.filter((p) => fork.edges.includes(p.ids[0]));
+    const evidence = new Set<string>();
+    for (const join of joins) {
+      const arms = chain.flatMap((path) => {
+        if (path.start !== join.key || !join.edges.includes(path.ids[0])) return [];
+        const child = children.find((c) => c.start === path.end);
+        if (!child) return [];
+        const steps = [...path.ids.map((id) => byEdge.get(id)!), child];
+        const meetings = steps.map((p) => p.meeting);
+        const groups = new Set(meetings.map((id) => families.get(id)));
+        if (groups.size !== meetings.length || groups.has(families.get(child.prior))) return [];
+        return [{ path, child, meetings, first: steps[0].end }];
+      });
+      for (const a of arms)
+        for (const b of arms) {
+          if (
+            a.path.hops + b.path.hops < 3 ||
+            !independent(a.first, b.first) ||
+            !independent(a.child.start, b.child.start)
+          )
+            continue;
+          // Apart from the joint decision and the root, no source can testify for both arms.
+          if (
+            a.meetings
+              .slice(1)
+              .some((id) => b.meetings.some((other) => families.get(id) === families.get(other)))
+          )
+            continue;
+          for (const id of [...a.meetings, ...b.meetings, a.child.prior]) evidence.add(id);
+        }
+    }
+    return evidence.size ? [{ key: fork.key, meetings: [...evidence].sort() }] : [];
+  });
   function contextual(first: string[], second: string) {
     return paths.filter(
       (p) =>
@@ -82,6 +124,7 @@ export function storyLogic(input: EvolutionInput) {
     forks,
     joins,
     reconverged,
+    delayed,
     afterDissent: contextual(['based_on', 'reaffirms', 'supersedes'], 'contested_by'),
     assumptions: contextual(['confirms', 'falsifies'], 'underpins'),
     dependency: contextual(['re_raises', 'resolves'], 'blocks'),

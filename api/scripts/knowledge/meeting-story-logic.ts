@@ -268,6 +268,7 @@ function compareStructures(
   const groups = {
     forks: junction(logic.forks),
     joins: junction(logic.joins),
+    delayed: logic.delayed.map((d) => d.meetings),
     decisionChanges: opposite([['reaffirms', 'supersedes']]),
     opposingResults: opposite([
       ['confirms', 'falsifies'],
@@ -310,6 +311,7 @@ function compareStructures(
   return {
     forks: score(groups.forks),
     joins: score(groups.joins),
+    delayed: score(groups.delayed),
     decisionChanges: score(groups.decisionChanges),
     opposingResults: score(groups.opposingResults),
     revisited: score(groups.revisited),

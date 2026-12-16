@@ -19,7 +19,7 @@ type Scope = {
 export type DeliveryPolicy = {
   workspace: string;
   families: ReadonlyMap<string, string>;
-  reservations: { name: string; owner: string | null }[];
+  reservations: { name: string; owner: string | null; registeredAt?: string; future?: boolean }[];
   deny: ReadonlySet<string>;
   manualProjects: ReadonlyMap<string, string>;
   cutoff?: string;
@@ -40,13 +40,13 @@ export async function readReservations(
   if (!workspace) throw Error('workspace required');
   const { rows } = await db.query(
     `WITH entries AS (
- SELECT e.id,e.name,CASE WHEN e.state='confirmed' AND left(e.external_key,9)='mn_scope:'
+ SELECT e.id,e.name,to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "registeredAt",CASE WHEN e.state='confirmed' AND left(e.external_key,9)='mn_scope:'
  THEN substr(e.external_key,10) END AS owner
  FROM kernel_registry_entries e WHERE e.workspace_id=$1 AND e.kind='scope' AND e.state IN ('merged','rejected','confirmed')
  )
- SELECT name,owner FROM entries
- UNION SELECT a.alias,e.owner FROM kernel_registry_aliases a JOIN entries e ON e.id=a.entry_id WHERE a.workspace_id=$1
- UNION SELECT unnest(array_prepend(canonical_name,aliases)),NULL FROM mn_people
+ SELECT name,owner,"registeredAt" FROM entries
+ UNION SELECT a.alias,e.owner,NULL FROM kernel_registry_aliases a JOIN entries e ON e.id=a.entry_id WHERE a.workspace_id=$1
+ UNION SELECT unnest(array_prepend(canonical_name,aliases)),NULL,NULL FROM mn_people
  WHERE workspace_id=$1 AND metadata->>'is_person' IS DISTINCT FROM 'false'
  AND coalesce(metadata->>'person_kind','person')='person'`,
     [workspace],
@@ -145,22 +145,33 @@ export function deliveryGrowth(
     }
   // An institutional owner is a related party, never a delivery direction
   // or a project. Do not pool a single assignment with a single delivery.
+  const visible = (
+    m: MeetingClue,
+    a: {
+      workspace: string;
+      meeting: string;
+      key: string;
+      name: string;
+      entity: string;
+      quote: string;
+      at: string;
+    },
+  ) =>
+    a.workspace === policy.workspace &&
+    a.meeting === m.id &&
+    a.key &&
+    a.name &&
+    a.entity &&
+    a.quote &&
+    m.ingestedAt &&
+    a.at >= m.ingestedAt &&
+    (!policy.cutoff || a.at <= policy.cutoff);
   const owners = meetings.flatMap((m) =>
-    (index.get(m.id)?.owners ?? []).filter(
-      (a) =>
-        a.workspace === policy.workspace &&
-        a.meeting === m.id &&
-        a.entity &&
-        a.name &&
-        a.key &&
-        a.quote &&
-        a.task &&
-        m.ingestedAt &&
-        a.at >= m.ingestedAt &&
-        (!policy.cutoff || a.at <= policy.cutoff),
-    ),
+    (index.get(m.id)?.owners ?? []).filter((a) => a.task && visible(m, a)),
   );
-  for (const a of owners) claimed.client.add(norm(a.name));
+  const series = meetings.flatMap((m) => (index.get(m.id)?.series ?? []).filter((a) => visible(m, a)));
+  const institutions = [...owners, ...series];
+  for (const a of institutions) claimed.client.add(norm(a.name));
   const allowed = (meeting: string, role: Role | 'owner', name: string, entity?: string) => {
     const n = norm(name),
       kind = kindOf(role);
@@ -178,7 +189,16 @@ export function deliveryGrowth(
         scopes.some((x) => x !== s && (x.entityId === entity || x.ownerEntity === entity)))
     )
       return false;
-    if (policy.reservations.some((x) => norm(x.name) === n && (!s || x.owner !== s.id))) return false;
+    if (
+      policy.reservations.some((x) => {
+        if (norm(x.name) !== n) return false;
+        // A later exact registration cannot prevent earlier discovery. It can
+        // still veto either witness, but never supply a positive identity.
+        if (!s && entity && x.future && x.owner) return policy.deny.has(meeting + ':' + x.owner);
+        return !s || x.owner !== s.id;
+      })
+    )
+      return false;
     if (
       !s &&
       scopes.some((x) => norm(x.name).length >= 2 && (norm(x.name).includes(n) || n.includes(norm(x.name))))
@@ -242,7 +262,7 @@ export function deliveryGrowth(
     for (const p of peers) if (peers.some((q) => independent(p, q))) add(p.meeting, role, roleName(p, role)!);
   }
   const names = new Map<string, Set<string>>();
-  for (const a of owners) {
+  for (const a of institutions) {
     const key = norm(a.name);
     const ids = names.get(key) ?? new Set<string>();
     ids.add(a.entity);
@@ -251,14 +271,38 @@ export function deliveryGrowth(
   // Keep a group formed by independent role evidence stable on its next replay.
   // A name-only group cannot be pinned retroactively by an owner vote.
   const byNameOnly = new Set([...groups.keys(), ...base.map((t) => t.kind + ':' + norm(t.name))]);
-  const eligibleOwners = owners.filter(
-    (a) =>
-      names.get(norm(a.name))?.size === 1 &&
-      !owners.some((b) => b.entity === a.entity && norm(b.name) !== norm(a.name)) &&
-      !byNameOnly.has('project:' + norm(a.name)) &&
-      !byNameOnly.has('client:' + norm(a.name)) &&
-      allowed(a.meeting, 'owner', a.name, a.entity),
-  );
+  const permittedInstitution = (a: (typeof institutions)[number]) =>
+    names.get(norm(a.name))?.size === 1 &&
+    !institutions.some((b) => b.entity === a.entity && norm(b.name) !== norm(a.name)) &&
+    !byNameOnly.has('project:' + norm(a.name)) &&
+    (!byNameOnly.has('client:' + norm(a.name)) ||
+      scopes.some((s) => s.kind === 'client' && !s.deliveryOrigin && norm(s.name) === norm(a.name)) ||
+      ('direct' in a && base.some((t) => t.kind === 'client' && !t.id && norm(t.name) === norm(a.name)))) &&
+    allowed(a.meeting, 'owner', a.name, a.entity);
+  const eligibleSeries = series.filter(permittedInstitution);
+  for (const a of eligibleSeries) {
+    if (
+      eligibleSeries.some(
+        (b) =>
+          a.entity === b.entity &&
+          norm(a.name) === norm(b.name) &&
+          families.get(a.meeting) !== families.get(b.meeting) &&
+          a.key !== b.key &&
+          compact(a.quote) !== compact(b.quote) &&
+          (a.direct || b.direct) &&
+          !base.some(
+            (t) =>
+              t.kind === 'client' &&
+              !t.id &&
+              norm(t.name) === norm(a.name) &&
+              !t.meetings.includes(a.meeting) &&
+              !t.meetings.includes(b.meeting),
+          ),
+      )
+    )
+      add(a.meeting, 'owner', a.name, a.entity);
+  }
+  const eligibleOwners = owners.filter(permittedInstitution);
   for (const a of eligibleOwners) {
     if (
       eligibleOwners.some(

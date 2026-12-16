@@ -223,7 +223,7 @@ function follow(input: EvolutionInput) {
   return logicStudy(input, []).followUp;
 }
 it('distinguishes a reconvergence of the same two branches from an unrelated join in the same meeting', () => {
-  expect(follow(cohort).branches).toEqual({ forks: 1, reconverged: 1, withFeedback: 0 });
+  expect(follow(cohort).branches).toEqual({ forks: 1, reconverged: 1, delayed: 0, withFeedback: 0 });
   const other = { ...nodes[1], key: 'mn.decision:other' };
   const trial = {
     ...cohort,
@@ -379,4 +379,61 @@ it('does not join two sequential children through a third independent sibling', 
   };
   trial.nodes.push({ ...more, key: 'mn.decision:unrelated' });
   expect(follow(trial).branches).toMatchObject({ forks: 1, reconverged: 0 });
+});
+
+function delayedTrial(): EvolutionInput {
+  const items = [
+    ...docs,
+    ...['西馆改定装柜细节', '统一东西两馆验收方式'].map((text, i) => ({
+      workspace,
+      id: String(4 + i),
+      day: '2025-02-0' + (5 + i),
+      when: String(5 + i),
+      text,
+    })),
+  ];
+  const decisions = items.map((d) => ({ workspace, meeting: d.id, at: d.when, key: 'mn.decision:' + d.id }));
+  const link = (a: number, b: number) => ({
+    ...edge(1, 0),
+    id: a + '-' + b,
+    meeting: items[a].id,
+    at: items[a].when,
+    from: decisions[a].key,
+    to: decisions[b].key,
+    quote: items[a].text,
+  });
+  return {
+    ...cohort,
+    docs: items,
+    nodes: decisions,
+    edges: [link(1, 0), link(2, 0), link(3, 1), link(4, 2), link(5, 3), link(5, 4)],
+  };
+}
+it('follows both independent arms to a later join and scores even an intermediate project split', () => {
+  const trial = delayedTrial();
+  expect(follow(trial).branches).toMatchObject({ reconverged: 0, delayed: 1 });
+  expect(review(trial, ['p', 'p', 'p', 'q', 'p', 'p']).delayed).toMatchObject({ total: 1, split: 1 });
+  expect(review(trial, ['p', 'p', 'p', 'p', 'p', 'p'], ['4:p']).delayed.excluded).toBe(1);
+  expect(follow({ ...trial, edges: [...trial.edges].reverse() }).branches.delayed).toBe(1);
+  expect(JSON.stringify(follow(trial))).not.toContain('mn.decision');
+});
+it('requires continuous lineage on disjoint meeting families and never invents an arm from a replacement', () => {
+  const trial = delayedTrial();
+  for (const patch of [
+    { rel: 'supersedes' },
+    { quote: '未说过的内容' },
+    { workspace: 'x' },
+    { to: nodes[2].key },
+  ]) {
+    expect(
+      follow({ ...trial, edges: trial.edges.map((e, i) => (i === 2 ? { ...e, ...patch } : e)) }).branches
+        .delayed,
+    ).toBe(0);
+  }
+  for (const family of ['0', '2']) {
+    expect(
+      follow({ ...trial, docs: trial.docs.map((d) => (d.id === '3' ? { ...d, family } : d)) }).branches
+        .delayed,
+    ).toBe(0);
+  }
 });

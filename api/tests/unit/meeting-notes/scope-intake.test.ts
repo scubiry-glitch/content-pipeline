@@ -57,6 +57,7 @@ it('never reconciles other meetings or withdraws tags when an import event is re
   const read = calls.find(([sql]) => sql.includes('FROM v_mn_meeting v JOIN assets'))!;
   expect(read[1]).toEqual([ws, [id]]);
   expect(read[0]).toContain('a.is_hidden IS NOT TRUE');
+  expect(read[0]).toContain("a.metadata->>'titleSource' IS DISTINCT FROM 'summary'");
   const [sql, params] = calls.find(([s]) => s.includes('INSERT INTO mn_scope_members'))!;
   expect(sql).toContain('mn_scope_tag_events');
   expect(sql).toContain("state='rejected'");
@@ -118,6 +119,15 @@ it('reports the first opportunity, fallback after no success and corrections sep
   expect(r.ingress.project).toMatchObject({ hit: 1, unknown: 1 });
   expect(r.reconciled.covered).toBe(1);
   expect(r.missingRun.added.covered).toBe(1);
+  const audit = intakeStudy({
+    ...cohort,
+    sources: new Map([
+      [id, 'failed'],
+      ['m2', 'share'],
+      ['m3', 'channel'],
+    ]),
+  });
+  expect(audit.missingRun).toMatchObject({ imported: 1, failed: 1 });
   expect(r.reconsidered).toBe(1);
   expect(intakeStudy({ ...cohort, deny: new Set([id + ':' + scope]) }).reconciled.covered).toBe(0);
   expect(JSON.stringify(r)).not.toContain(raw.title);
@@ -173,4 +183,63 @@ it('keeps simultaneous arrivals, missing triggers and duplicate versions out of 
     base: { first: [], back: [] },
   });
   expect(r.opportunity).toEqual({ target: 4, noDirectory: 4, needDiscovery: 4, triggered: 4, reachable: 1 });
+});
+
+import { registerFailedIntake } from '../../../src/modules/meeting-notes/scope/intakeScope.js';
+import { readIntake } from '../../../scripts/knowledge/meeting-intake.js';
+it('recovers only a verified meeting failure and ignores claims in the event payload', async () => {
+  const classify = vi.fn();
+  const query = vi
+    .fn()
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [{ ws, meeting: id }] });
+  const subscribe = vi.fn(),
+    logError = vi.fn();
+  registerFailedIntake({ subscribe }, { query }, logError, classify);
+  expect(subscribe.mock.calls[0][0]).toBe('mn.run.failed');
+  const fire = subscribe.mock.calls[0][1];
+  await fire({ error: 'sensitive' });
+  await fire({ runId: scope, workspace: 'other' });
+  expect(classify).not.toHaveBeenCalled();
+  await fire({ runId: scope, workspace: 'other' });
+  expect(classify).toHaveBeenCalledWith(ws, [id]);
+  const [sql, params] = query.mock.calls[0];
+  expect(params).toEqual([scope]);
+  for (const check of [
+    "r.state='failed'",
+    "r.module='mn'",
+    "r.scope_kind='meeting'",
+    'a.workspace_id=r.workspace_id',
+    'mn_scope_members',
+    'r.finished_at>=r.started_at',
+  ])
+    expect(sql).toContain(check);
+  query.mockRejectedValueOnce(new Error('private'));
+  await fire({ runId: scope });
+  expect(logError).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(logError.mock.calls)).not.toContain('private');
+});
+it('counts an audited share and a failed analysis separately from a channel import and never counts twice', async () => {
+  const query = vi.fn().mockResolvedValue({
+    rows: [
+      { id, title: raw.title, imported: true, failed: true },
+      { id: '2', title: raw.title, shared: true, failed: true },
+      { id: '3', title: raw.title, failed: true },
+      { id: '4', title: raw.title },
+    ],
+  });
+  const r = await readIntake({ query }, ws, [id, '2', '3', '4']);
+  expect([...r.receipts.keys()]).toEqual([id, '2', '3']);
+  expect([...r.sources.values()]).toEqual(['channel', 'share', 'failed']);
+  const sql = query.mock.calls[0][0];
+  for (const check of [
+    "a.metadata->>'titleSource' IS DISTINCT FROM 'summary'",
+    'targetWorkspaceId',
+    'newMeetingId',
+    'shareId',
+    'r.workspace_id=$1',
+    "r.state='failed'",
+    'a.is_hidden IS NOT TRUE',
+  ])
+    expect(sql).toContain(check);
 });

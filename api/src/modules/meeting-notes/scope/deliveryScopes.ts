@@ -1,3 +1,4 @@
+import { organizationSeries, type SeriesFact } from './organizationSeries.js';
 import { readOrganizationActions, type OrganizationAction } from './organizationActions.js';
 import type { StageRelation } from '../../content-library/index.js';
 import { restoreFactWork } from '../runs/staged/stageFactWork.js';
@@ -20,6 +21,7 @@ type Run = {
   runId?: string;
   work?: unknown;
   assigned?: boolean;
+  title?: string;
 };
 
 // Never skip a run with no snapshot: a later success must not become first by accident.
@@ -29,6 +31,7 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
     await db.query(
       `WITH runs AS (
  SELECT r.workspace_id::text AS workspace,a.id AS meeting,
+ coalesce(a.metadata->>'originalTitle',CASE WHEN a.metadata->>'titleSource' IS DISTINCT FROM 'summary' THEN a.title END) AS title,
  to_char(r.finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at,r.id)=1 AS first,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at DESC,r.id DESC)=1 AS last,
@@ -67,7 +70,13 @@ export type DeliveryProof = {
 };
 export type DeliveryIndex = Map<
   string,
-  { projects: string[]; clients: string[]; proofs?: DeliveryProof[]; owners?: OrganizationAction[] }
+  {
+    projects: string[];
+    clients: string[];
+    proofs?: DeliveryProof[];
+    owners?: OrganizationAction[];
+    series?: SeriesFact[];
+  }
 >;
 
 export function eligibleCommission(c: WorkContext, deliverable: string, action: string, quote: string) {
@@ -207,7 +216,45 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
     .map((r) => r.meeting);
   const ids = [...new Set([...roleIds, ...mandateIds])];
   const owners = await readOrganizationActions(db, ws, selected);
-  if (!ids.length && !owners.length) return new Map() as DeliveryIndex;
+  const titled = selected.filter((r) => r.title && r.title.length >= 3);
+  let series: SeriesFact[] = [];
+  if (titled.length >= 2) {
+    const { readStageRelations, readStageEndpoints } = await import('../../content-library/index.js');
+    const headings = new Map(titled.map((r) => [r.meeting, r.title!.normalize('NFKC').toLowerCase()]));
+    const endpoints = await readStageEndpoints(db, ws, [...headings.keys()]);
+    const candidates = [
+      ...new Set(
+        endpoints
+          .filter(
+            (e) =>
+              e.side === 'subject' &&
+              e.name?.length >= 3 &&
+              headings.get(e.meetingId)?.includes(e.name.normalize('NFKC').toLowerCase()),
+          )
+          .map((e) => e.meetingId),
+      ),
+    ];
+    if (candidates.length >= 2) {
+      // Growth inputs have a 16K preview. Verify the original turn, including
+      // speech beyond the preview, only for meetings with a named subject.
+      const { rows } = await db.query(
+        `SELECT id,content FROM assets WHERE workspace_id=$1 AND id=ANY($2::text[])
+ AND is_hidden IS NOT TRUE AND is_deleted IS NOT TRUE AND metadata->>'archived' IS DISTINCT FROM 'true'
+ AND confidentiality IN ('public','internal')`,
+        [ws, candidates],
+      );
+      const bodies = new Map(rows.map((x) => [x.id, x.content]));
+      const source = meetings.flatMap((m) => (bodies.get(m.id) ? [{ ...m, text: bodies.get(m.id) }] : []));
+      series = organizationSeries(
+        ws,
+        source,
+        titled,
+        await readStageRelations(db, ws, candidates),
+        endpoints,
+      );
+    }
+  }
+  if (!ids.length && !owners.length && !series.length) return new Map() as DeliveryIndex;
   const relations = roleIds.length
     ? await (await import('../../content-library/index.js')).readStageRelations(db, ws, roleIds)
     : [];
@@ -235,6 +282,11 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
     first,
     relations,
   );
+  for (const s of series) {
+    const row = result.get(s.meeting) ?? { projects: [], clients: [] };
+    (row.series ??= []).push(s);
+    result.set(s.meeting, row);
+  }
   for (const a of owners) {
     const row = result.get(a.meeting) ?? { projects: [], clients: [], owners: [] };
     (row.owners ??= []).push(a);

@@ -329,6 +329,7 @@ export class ScopeService {
      AND ($5::uuid[] IS NULL OR (w.meeting=ANY($5::uuid[])
        AND NOT EXISTS (SELECT 1 FROM mn_runs r WHERE r.workspace_id=$1 AND r.scope_kind='meeting'
          AND r.scope_id=w.meeting AND r.module='mn' AND r.state='succeeded')
+       AND NOT EXISTS (SELECT 1 FROM mn_scope_members m WHERE m.workspace_id=$1 AND m.meeting_id=w.meeting)
        AND NOT EXISTS (SELECT 1 FROM mn_scope_tag_events e WHERE e.workspace_id=$1 AND e.meeting_id=w.meeting)))
      AND NOT EXISTS (SELECT 1 FROM mn_scope_members b JOIN mn_scopes p ON p.id=b.scope_id
        WHERE b.workspace_id=$1 AND b.meeting_id=w.meeting AND (b.scope_id=w.scope OR (w.kind='project' AND p.kind='project')))

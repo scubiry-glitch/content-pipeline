@@ -54,7 +54,12 @@ export function followUp<T = undefined>(
     if (raises.some((p) => solutions.some((q) => before(q, p)))) questions.raisedAfterResolution++;
   }
 
-  const branches = { forks: g.forks.length, reconverged: g.reconverged.length, withFeedback: 0 };
+  const branches = {
+    forks: g.forks.length,
+    reconverged: g.reconverged.length,
+    delayed: g.delayed.length,
+    withFeedback: 0,
+  };
   for (const fork of g.forks) {
     const children = g.basis.filter((p) => fork.edges.includes(p.ids[0]));
     if (children.some((p) => update.some((q) => q.end === p.start && before(p, q)))) branches.withFeedback++;

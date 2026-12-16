@@ -267,7 +267,7 @@ export async function auditBusiness(
     timing = await readEvidenceClock(db, ws, ids);
     const { readIntake, intakeStudy } = await import('./meeting-intake.js');
     const { readDeliveries } = await import('../../src/modules/meeting-notes/scope/deliveryScopes.js');
-    const { initialTitles, receipts } = await readIntake(db, ws, ids);
+    const { initialTitles, receipts, sources: receiptSources } = await readIntake(db, ws, ids);
     timing.initialTitles = initialTitles;
     timing.firstDelivery = await readDeliveries(db, ws, input, true);
     timing.backDelivery = await readDeliveries(db, ws, input);
@@ -377,7 +377,7 @@ export async function auditBusiness(
       if (!validation) throw Error('intake requires validation');
       return intakeStudy({
         workspace: ws, input: input.map(m => ({ ...m, family: family(m) })),
-        catalog: scopes, refs, deny, receipts, finished: timing.finished, base,
+        catalog: scopes, refs, deny, receipts, sources: receiptSources, finished: timing.finished, base,
       });
     }
   }

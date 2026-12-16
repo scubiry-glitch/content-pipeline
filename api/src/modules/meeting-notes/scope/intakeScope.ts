@@ -40,7 +40,7 @@ export async function classifyIntake(
     if (p?.automatic !== true || p.paused === true || !p.ready || p.limited) return;
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['scope-automation:' + ws]);
     const raw = await db.query(
-      `SELECT v.id,coalesce(v.title,'') AS title,coalesce(left(a.content,16384),'') AS text,
+      `SELECT v.id,coalesce(a.metadata->>'originalTitle',CASE WHEN a.metadata->>'titleSource' IS DISTINCT FROM 'summary' THEN a.title END,'') AS title,coalesce(left(a.content,16384),'') AS text,
    to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "ingestedAt"
    FROM v_mn_meeting v JOIN assets a ON a.workspace_id=$1 AND a.id=v.id
    WHERE v.workspace_id=$1 AND v.id=ANY($2::text[]) AND a.is_deleted IS NOT TRUE
@@ -62,5 +62,35 @@ export async function classifyIntake(
     );
     const desired = raw.rows.flatMap((m) => intakeTags({ ...m, date: null }, catalog.rows, blocked.rows));
     if (desired.length) await ScopeService.applyClassification(db, ws, desired, null, batch);
+  });
+}
+
+// A failed run never contributes generated evidence. Reuse the raw intake
+// path only for a still-unclassified meeting in the persisted run's workspace.
+export function registerFailedIntake(
+  bus: { subscribe: (event: string, fn: (payload: { runId?: string }) => Promise<void>) => unknown },
+  db: import('./suggestRepository.js').SuggestDb,
+  log: SuggestTriggerDeps['logError'],
+  classify: typeof classifyIntake = classifyIntake,
+) {
+  bus.subscribe('mn.run.failed', async (payload) => {
+    if (!payload?.runId || !uuid.test(payload.runId)) return;
+    try {
+      const { rows } = await db.query(
+        `SELECT r.workspace_id::text AS ws,a.id AS meeting FROM mn_runs r
+ JOIN assets a ON a.workspace_id=r.workspace_id AND a.id=r.scope_id::text
+ WHERE r.id=$1 AND r.module='mn' AND r.scope_kind='meeting' AND r.state='failed'
+ AND r.started_at>=a.created_at AND r.finished_at>=r.started_at
+ AND a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE AND a.confidentiality IN ('internal','public')
+ AND a.metadata->>'archived' IS DISTINCT FROM 'true'
+ AND NOT EXISTS(SELECT 1 FROM mn_scope_members m WHERE m.workspace_id=r.workspace_id AND m.meeting_id=r.scope_id)
+ AND NOT EXISTS(SELECT 1 FROM mn_runs p WHERE p.workspace_id=r.workspace_id AND p.scope_id=r.scope_id
+ AND p.module='mn' AND p.scope_kind='meeting' AND p.state='succeeded')`,
+        [payload.runId],
+      );
+      if (rows.length === 1) await classify(rows[0].ws, [rows[0].meeting]);
+    } catch {
+      log(new Error('scope intake failed'), '分析失败后的原文分类未完成');
+    }
   });
 }
