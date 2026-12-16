@@ -43,6 +43,7 @@ export async function auditBusiness(
     | 'arrival'
     | 'contrast'
     | 'forecast'
+    | 'pairs'
     | 'evidence'
     | 'charters'
     | 'responsibility'
@@ -191,6 +192,7 @@ export async function auditBusiness(
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
     methodsOnly === 'reach' ||
+    methodsOnly === 'pairs' ||
     methodsOnly === 'evidence' ||
     methodsOnly === 'charters' ||
     methodsOnly === 'responsibility' ||
@@ -269,6 +271,7 @@ export async function auditBusiness(
   if (
     methodsOnly === 'responsibility' ||
     methodsOnly === 'charters' ||
+    methodsOnly === 'pairs' ||
     methodsOnly === 'evidence' ||
     methodsOnly === 'forecast'
   ) {
@@ -278,6 +281,31 @@ export async function auditBusiness(
     const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
     const anchors = await readActionAnchors(db, ws, ids);
     const catalog = scopes.map((s) => ({ ...s, workspace: ws }));
+    if (methodsOnly === 'pairs') {
+      if (!validation) throw Error('party pairs require validation');
+      const { studyParties, partyDecisions } = await import('./meeting-party-pairs.js');
+      const { protectedNames } = await dialogueSubjects();
+      const rows = {
+        workspace: ws,
+        docs: visible,
+        catalog,
+        protectedNames,
+        anchors,
+        refs,
+        reviews: () => partyDecisions(db, ws, ids),
+        deny,
+        covered: coverage,
+      };
+      const result = await studyParties(rows, (xs) => localEvidenceJudge(modelRoot, xs, 'party-role'));
+      const { readCorrections, studyCorrections, blindCorrections } = await import(
+        './meeting-corrections.js'
+      );
+      const edits = await readCorrections(db, ws, ids);
+      const choices = await blindCorrections(rows, edits, (xs) =>
+        localEvidenceJudge(modelRoot, xs, 'correction'),
+      );
+      return { ...result, corrections: studyCorrections(rows, edits), choices };
+    }
     if (methodsOnly === 'forecast') {
       if (!validation || !attributionRoot) throw Error('forecast requires validation and offline judge');
       const { studyWork } = await import('./meeting-work-forecast.js');
