@@ -187,6 +187,7 @@ export async function auditBusiness(
           refs,
           holdout,
           (texts) => encodeLocal(modelRoot, texts),
+          [...testIds],
         ),
       };
     }

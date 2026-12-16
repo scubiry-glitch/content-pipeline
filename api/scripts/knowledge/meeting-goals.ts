@@ -19,6 +19,7 @@ export function goalReport(
   refs: Reference[],
   protectedNames: string[],
   speech: SpokenLink[],
+  cases: Link[] = [],
 ) {
   const prior = (ids: string[]) => report(ids, first, base, ranks, groups);
   const ids = docs.map((m) => m.id);
@@ -28,14 +29,34 @@ export function goalReport(
   const incremental = speech.filter(
     (l) => l.corroboratedTerm && score([l.meeting]).covered === 0 && !deny.has(l.meeting + ':' + l.scope),
   );
-  const combined = (sample: string[]) =>
+  const combined = (sample: string[], extra: Link[] = []) =>
     report(
       sample,
       first,
-      [...base, ...added.filter((t) => t.reason !== 'objective'), ...incremental],
+      [...base, ...added.filter((t) => t.reason !== 'objective'), ...incremental, ...extra],
       ranks,
       groups,
     );
+  const extra = cases.filter(
+    (l) =>
+      ids.includes(l.meeting) &&
+      !deny.has(l.meeting + ':' + l.scope) &&
+      catalog.some((s) => s.id === l.scope && s.kind === 'client' && s.status === 'active') &&
+      combined([l.meeting]).covered === 0,
+  );
+  const reviewed = (sample: string[]) => combined(sample, extra);
+  const delta = (sample: string[]) => {
+    const before = combined(sample),
+      after = reviewed(sample);
+    return {
+      total: sample.length,
+      before: before.covered,
+      after: after.covered,
+      hit: after.clientMatch - before.clientMatch,
+      different: after.clientOther - before.clientOther,
+      unknown: after.clientUnknown - before.clientUnknown,
+    };
+  };
   const remaining = docs.filter((m) => score([m.id]).covered === 0);
   const directory = (['project', 'client'] as const).flatMap(
     (k) => spokenDirectory(catalog, protectedNames, k).parties,
@@ -62,7 +83,19 @@ export function goalReport(
   return {
     score,
     combined,
+    reviewed,
     stats: {
+      cases: {
+        eligible: cases.length,
+        all: delta(ids),
+        withoutAction: delta(
+          docs
+            .filter(
+              (d) => !d.nodes.some((n) => ['mn.decision', 'mn.commitment'].includes(n.kind) && n.sourceText),
+            )
+            .map((d) => d.id),
+        ),
+      },
       proposals: links.length,
       fromSameActor: links.filter((t) => t.sameActor).length,
       byDecision: links.filter((t) => t.reason === 'decision').length,

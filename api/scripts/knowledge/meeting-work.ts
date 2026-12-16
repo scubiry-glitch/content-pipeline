@@ -1,3 +1,4 @@
+import { indexSubjectCases, reviewSubjectCases } from '../../src/modules/meeting-notes/scope/subjectCases.js';
 import type { businessBriefs } from '../../src/modules/meeting-notes/scope/businessBriefs.js';
 import { briefReport } from './meeting-briefs.js';
 import { goalContinuity } from '../../src/modules/meeting-notes/scope/goalContinuity.js';
@@ -210,6 +211,7 @@ export function evaluateWork(
   briefs?: Awaited<ReturnType<typeof businessBriefs>>,
 ) {
   const { rows, reserved, protectedNames } = input;
+  const cases = indexSubjectCases(ws, index.docs, catalog, deny, protectedNames);
   const known = new Set(refs.filter((t) => !deny.has(t.meetingId + ':' + t.scopeId)).map((t) => t.meetingId));
   const audit = (first: boolean) => {
     const pass = first ? tasks.arrival : tasks.cold;
@@ -261,6 +263,7 @@ export function evaluateWork(
       refs,
       protectedNames,
       speech?.links ?? [],
+      [...reviewSubjectCases(cases, first).values()].flatMap((t) => t.client.accepted ?? []),
     );
     const brief = briefs
       ? briefReport(
@@ -415,6 +418,8 @@ export function evaluateWork(
       ...(arrival.brief && back.brief
         ? { briefFirst: arrival.brief.score(ids), briefBack: back.brief.score(ids) }
         : {}),
+      reviewedFirst: arrival.goals.reviewed(ids),
+      reviewedBack: back.goals.reviewed(ids),
       goalFirst: arrival.goals.score(ids),
       goalBack: back.goals.score(ids),
       wideGoalFirst: arrival.goals.score(ids, true),

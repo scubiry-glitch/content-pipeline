@@ -110,3 +110,54 @@ it('evaluates broader candidate recall without promoting the fourth choice to a 
   expect(result.five).toContain('target');
   expect(result.five.filter((t) => t === 'target')).toHaveLength(1);
 });
+
+it('keeps ambiguous active IDs in semantic retrieval only and reports the structural blind spot', async () => {
+  const generic = { ...party, name: '平台', description: '蓝岭物流业务' };
+  const compare = (status = 'active', deny: string[] = []) =>
+    comparePasses('w', [doc], [{ ...generic, status }, second], new Set(deny), [], [ref], [], encode);
+  const r = await compare();
+  expect(r.all.pool.hit).toBe(0);
+  expect(r.all.catalogPool.hit).toBe(1);
+  expect(r.all.pool.inaccessible).toBe(1);
+  expect(r.all.catalogPool.inaccessible).toBe(0);
+  expect(r.all.reviewed.offered).toBe(0);
+  expect((await compare('blocked')).all.catalogPool.hit).toBe(0);
+  expect((await compare('active', ['a:p'])).all.catalogPool.hit).toBe(0);
+});
+it('keeps project and client IDs separate even when both use a homonym', async () => {
+  const same = { ...party, id: 'q', kind: 'project' as const };
+  const r = await comparePasses('w', [doc], [party, same], new Set(), [], [ref], [], encode);
+  expect(r.all.catalogPool.project.unknown).toBe(1);
+  expect(r.all.catalogPool.client.hit).toBe(1);
+  expect(r.all.reviewed.offered).toBe(0);
+});
+
+it('compares one strongest assignment across types without granting ties to projects', async () => {
+  const catalog = [
+    party,
+    second,
+    { ...party, id: 'p1', kind: 'project' as const, name: '车间改造' },
+    { ...second, id: 'p2', kind: 'project' as const, name: '园区搬迁' },
+  ];
+  const r = await comparePasses('w', [doc], catalog, new Set(), [], [ref], [], encode);
+  expect(r.all.single.client.hit).toBe(1);
+  expect(r.all.single.project.offered).toBe(0);
+  const tied = await comparePasses(
+    'w',
+    [doc],
+    [party, { ...party, id: 'p1', kind: 'project' }],
+    new Set(),
+    [],
+    [ref],
+    [],
+    encode,
+  );
+  expect(tied.all.single.offered).toBe(0);
+});
+
+it('reports gains and losses against the same majority decisions, including unsupported types', async () => {
+  const r = await comparePasses('w', [doc], [party, second], new Set(), [], [ref], [], encode);
+  const movement = r.all.contest.againstMajority;
+  expect(r.all.contest.hit - r.all.majority.hit).toBe(movement.gained - movement.lost);
+  expect(movement.retained + movement.lost).toBe(r.all.majority.hit);
+});
