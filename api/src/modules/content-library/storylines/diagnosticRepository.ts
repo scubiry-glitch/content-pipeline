@@ -116,5 +116,5 @@ export async function readStorylineDiagnostics(
     candidates: inputs.candidates.length, signals: inputs.gate.signalTypes, rules: inputs.rules.length,
     subjects: catalog.subjects.length, issues: catalog.issues.length, review: view.review,
   });
-  return { ...diagnostics, gate: inputs.gate, startup };
+  return { ...diagnostics, gate: inputs.gate, startup, profiles: inputs.profiles };
 }

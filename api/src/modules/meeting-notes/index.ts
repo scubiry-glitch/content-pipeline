@@ -134,3 +134,5 @@ export {
 
 export { repairAttendance } from './runs/staged/attendanceWorker.js';
 export { readMeetingSignals } from './researchSignals.js';
+
+export { readSubjectProfiles } from './scope/subjectGrowth.js';

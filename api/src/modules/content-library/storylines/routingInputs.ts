@@ -73,8 +73,13 @@ export async function loadRoutingInputs(
   db: StorylineQueryClient, workspaceId: string, scopeId: string | null, kinds: readonly SourceKind[] = ['document', 'meeting_question', 'discussion', 'meeting_signal'],
   discussionId?: string, options: RoutingInputOptions = {},
 ) {
-  const { rules, resolve } = await loadRoutingRules(db, workspaceId);
-  const policy = await db.query("SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled, settings->'contentLibraryQuality'->'storylineSignals' AS signals FROM workspaces WHERE id=$1", [workspaceId]);
+  const { rules, resolve: registered } = await loadRoutingRules(db, workspaceId);
+  const policy = await db.query("SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled, settings->'contentLibraryQuality'->'storylineSignals' AS signals, settings->'storylineAutomation' AS automation FROM workspaces WHERE id=$1", [workspaceId]);
+  const automation = policy.rows[0]?.automation;
+  const profiles = automation?.subjects === true && kinds.some(k => k === 'meeting_question' || k === 'meeting_signal')
+    ? await (await import('../../meeting-notes/index.js')).readSubjectProfiles(db, workspaceId, scopeId) : [];
+  const inferred = routingSubjects(profiles.map(p => p.name), profiles.flatMap(p => p.aliases.map(a => [a, p.name] as [string,string])));
+  const resolve = (names: string[], text: string) => [...new Set([...registered(names,text), ...inferred(names,text)])].sort();
   const enabled = policy.rows[0]?.enabled === true;
   // 会议信号默认跟随工作区开关；未设置 = 不加载。已写入的信号成员此时只是隐藏（不在可见候选里），不删。
   const signalTypes = kinds.includes('meeting_signal') ? (options.signalTypes ?? signalTypesEnabled(policy.rows[0]?.signals)) : [];
@@ -149,7 +154,7 @@ export async function loadRoutingInputs(
   }
   for (const signalType of signalTypes) candidates.push(...await loadSignalCandidates(db, workspaceId, scopeId, signalType, resolve));
   const { kept, excluded } = gateSignals(candidates, enabled);
-  return { rules, candidates: kept, gate: { enabled, kept: kept.length, excluded, signalTypes } };
+  return { rules, profiles, candidates: kept, gate: { enabled, kept: kept.length, excluded, signalTypes } };
 }
 
 export function previewRouting(rules: ConfirmedRoute[], candidates: RoutingCandidate[], changed = planSubjectRoutes(rules, candidates).changed) {

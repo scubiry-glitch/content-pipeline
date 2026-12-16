@@ -1,0 +1,131 @@
+import { createHash } from 'node:crypto';
+import type { SuggestDb } from './suggestRepository.js';
+
+type Name = { kind: 'project' | 'client'; name: string };
+export type MeetingClue = { id: string; date: string | null; title: string; text: string; names: Name[] };
+type Registered = { id: string; name: string; aliases: string[]; state: string };
+const norm = (v: string) => v.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const valid = (v: string) =>
+  v.length >= 2 &&
+  v.length <= 80 &&
+  !/^(客户|合作方|相关方|项目|公司|集团|银行|政府|对方|甲方|乙方|本公司)$/.test(v);
+const unique = (items: string[]) => [...new Set(items.filter(valid))].sort();
+const clauses = (s: string) =>
+  s
+    .normalize('NFKC')
+    .split(/[。！？；;\n]/)
+    .filter((c) => !/(仅提及|举例|比如|例如|备选|不涉及|并非|不参与|不属于|无关)/.test(c));
+
+export function meetingNames(m: MeetingClue) {
+  const text = clauses(m.title + '\n' + m.text).join('\n');
+  const projects: string[] = [],
+    clients: string[] = [];
+  for (const n of m.names)
+    if (text.includes(n.name.normalize('NFKC'))) (n.kind === 'project' ? projects : clients).push(n.name);
+  for (const hit of text.matchAll(
+    /(?:^|[\s,、])(?:合作方|相关方|合作机构|客户|参与机构)\s*:\s*([\p{L}\d·、]{2,80})/gu,
+  ))
+    clients.push(...hit[1].split('、'));
+  for (const hit of text.matchAll(/(?:^|[\s,、])项目(?:名称)?\s*:\s*([\p{L}\d·]{2,60})/gu)) projects.push(hit[1]);
+  const title = m.title.normalize('NFKC').replace(/^\d{4}[-/]\d\d[-/]\d\d\s*/, '');
+  const project = /^([\p{L}\d·]{2,25}项目)(?=$|[\s:·\-]|周会|例会|评审)/u.exec(title);
+  if (project) projects.push(project[1]);
+  for (const hit of text.matchAll(/(?:^|[\s,、]|由|与)([\p{L}\d·]{2,40})\(简称[:\s]*[\p{L}\d·]{2,20}\)/gu))
+    clients.push(hit[1]);
+  return { projects: unique(projects), clients: unique(clients), text };
+}
+
+// 只由独立会议及注册表推导，不以旧建议、历史自动标签或模型生成的摘要作第二份证据。
+export function developSubjects(ws: string, meetings: MeetingClue[], registered: Registered[]) {
+  const sources = [...new Map(meetings.map((m) => [m.id, m])).values()]
+    .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.id.localeCompare(b.id))
+    .map((m) => ({ ...m, ...meetingNames(m) }));
+  const owners = new Map<string, Set<string>>();
+  const names = new Map<string, string>();
+  const aliases = new Map<string, Set<string>>();
+  const add = (name: string, alias: string) => {
+    if (!valid(name) || !valid(alias)) return;
+    const id = norm(name),
+      key = norm(alias);
+    if (!names.has(id)) names.set(id, name);
+    if (!owners.has(key)) owners.set(key, new Set());
+    owners.get(key)!.add(id);
+    if (!aliases.has(id)) aliases.set(id, new Set());
+    aliases.get(id)!.add(alias);
+  };
+  for (const r of registered) for (const a of [r.name, ...r.aliases]) add(r.name, a);
+  for (const m of sources)
+    for (const c of m.clients) {
+      if (!owners.has(norm(c))) add(c, c);
+      const suffix = m.text.split(c.normalize('NFKC')).slice(1);
+      for (const part of suffix) {
+        const a = /^\(简称[:\s]*([\p{L}\d·]{2,20})\)/u.exec(part);
+        if (a) add(c, a[1]);
+      }
+    }
+  const profiles = [];
+  for (const [key, name] of names) {
+    const existing = registered.find((r) => norm(r.name) === key);
+    if (existing && existing.state !== 'confirmed') continue;
+    const labels = [...aliases.get(key)!].filter((a) => owners.get(norm(a))?.size === 1);
+    const history = sources.flatMap((m) => {
+      const matched = labels.find((a) => norm(m.text).includes(norm(a)));
+      if (!matched) return [];
+      const clause = clauses(m.text).find((c) => norm(c).includes(norm(matched)))!;
+      const after = norm(clause).split(norm(matched))[1] ?? '';
+      const role =
+        /^(?:\(简称[^)]*\))?\s*(?:作为|成为|担任|为|转为)\s*(意向方|执行方|出资方|主办方|承办方|甲方|乙方|供应商|负责人|合作方)/.exec(
+          after,
+        )?.[1] ?? null;
+      return [{ meetingId: m.id, date: m.date, projects: m.projects, role, matched }];
+    });
+    if (history.length < (existing ? 1 : 2)) continue;
+    profiles.push({
+      id:
+        existing?.id ??
+        'subject:' +
+          createHash('sha256')
+            .update(JSON.stringify([ws, key]))
+            .digest('hex'),
+      name,
+      aliases: labels.filter((a) => norm(a) !== key).sort(),
+      history,
+      origin: existing ? 'registry' : 'inferred',
+    });
+  }
+  return profiles.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export async function readGrowthInputs(db: SuggestDb, ws: string, scope: string | null) {
+  const source = await db.query(
+    `SELECT v.id::text AS id,v.title,v.meeting_date::text AS date,left(a.content,16384) AS text,
+   coalesce(x.names,'[]'::jsonb) AS names
+   FROM v_mn_meeting v LEFT JOIN assets a ON a.id=v.id AND a.workspace_id=v.workspace_id
+   LEFT JOIN mn_scope_extractions x ON x.workspace_id=v.workspace_id AND x.meeting_id::text=v.id
+   WHERE v.workspace_id=$1 AND ($2::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM mn_scope_members ms JOIN mn_scopes s ON s.id=ms.scope_id
+    WHERE s.workspace_id=$1 AND s.id=$2 AND ms.meeting_id::text=v.id))
+   ORDER BY v.meeting_date,v.id`,
+    [ws, scope],
+  );
+  const meetings: MeetingClue[] = source.rows.map((m) => ({
+    id: m.id,
+    title: m.title ?? '',
+    date: m.date,
+    text: m.text ?? '',
+    names: Array.isArray(m.names)
+      ? m.names.filter((n: Name) => typeof n?.name === 'string' && ['client', 'project'].includes(n.kind))
+      : [],
+  }));
+  const registry = await db.query(
+    `SELECT e.id,e.name,e.state,
+  ARRAY(SELECT a.alias FROM kernel_registry_aliases a WHERE a.workspace_id=$1 AND a.entry_id=e.id ORDER BY a.alias) AS aliases
+  FROM kernel_registry_entries e WHERE e.workspace_id=$1 AND e.kind='entity' AND e.role='subject' ORDER BY e.id`,
+    [ws],
+  );
+  return { meetings, profiles: developSubjects(ws, meetings, registry.rows) };
+}
+
+export async function readSubjectProfiles(db: SuggestDb, ws: string, scope: string | null) {
+  return (await readGrowthInputs(db, ws, scope)).profiles;
+}

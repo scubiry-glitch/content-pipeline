@@ -69,7 +69,9 @@ async function readStored(db: StorylineQueryClient, ws: string, scope: string | 
   ).rows as Stored[];
 }
 
-type Inputs = Pick<Awaited<ReturnType<typeof loadRoutingInputs>>, 'rules' | 'candidates'>;
+type Inputs = Pick<Awaited<ReturnType<typeof loadRoutingInputs>>, 'rules' | 'candidates'> & {
+  profiles?: { id: string; name: string }[];
+};
 function routeAnchor(line: RoutedLine): AggregateLine {
   const key = routeKey(line.route.id);
   return {
@@ -91,6 +93,9 @@ export async function prepareAggregation(
   decisions?: MemberDecision[],
 ) {
   const catalog = await loadCatalog(db, ws);
+  for (const {id, name} of inputs.profiles ?? []) {
+    if (!catalog.subjects.some(s => s.id === id || s.name === name)) catalog.subjects.push({id, name});
+  }
   const rows = await readStored(db, ws, scope);
   const stored = new Map(rows.map((row) => [row.topic_key, row]));
   const visible = new Map(inputs.candidates.map((n) => [sourceKey(n), n]));
