@@ -61,6 +61,7 @@ export async function auditBusiness(
     | 'masked-subjects'
     | 'stage-participation'
     | 'emerging-names'
+    | 'fact-roles'
     | 'role-evidence'
     | 'story-logic'
     | 'stage-recall'
@@ -93,6 +94,7 @@ export async function auditBusiness(
   sources = false,
   forest = false,
   contrast = false,
+  factPeerRoot?: string,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
@@ -221,6 +223,7 @@ export async function auditBusiness(
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
   if (
+    methodsOnly === 'fact-roles' ||
     methodsOnly === 'emerging-names' ||
     methodsOnly === 'stage-participation' ||
     methodsOnly === 'masked-subjects' ||
@@ -281,14 +284,29 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly) ? base : undefined,
+        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['evolution', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly)) {
+    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
+    }
+    if (methodsOnly === 'fact-roles') {
+      if (!validation || !modelRoot) throw Error('fact roles require validation and an offline encoder');
+      const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
+      const { readStageRelations } = await import('../../src/modules/content-library/index.js');
+      const { readParticipation } = await import('./meeting-participation.js');
+      const { factRoleStudy } = await import('./meeting-fact-roles.js');
+      const raw = await readIntakeSources(db, ws, ids);
+      return factRoleStudy({
+        workspace: ws, runs: timing.finished, refs, deny,
+        catalog: scopes.map(s => ({ ...s, workspace: ws })),
+        facts: await readStageRelations(db, ws, ids), actions: await readParticipation(db, ws, ids),
+        docs: input.map(d => ({ workspace: ws, id: d.id, family: family(d), day: d.date?.slice(0,10) ?? '',
+          when: d.ingestedAt ?? '', text: raw.get(d.id)?.text ?? '' })),
+      }, base, xs => encodeLocal(modelRoot, xs), factPeerRoot ? xs => encodeLocal(factPeerRoot, xs) : undefined);
     }
     if (methodsOnly === 'masked-subjects' || methodsOnly === 'stage-participation' || methodsOnly === 'emerging-names') {
       if (!validation || !modelRoot) throw Error('masked subjects require validation and an offline encoder');

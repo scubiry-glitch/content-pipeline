@@ -65,6 +65,38 @@ export async function readTypedMeetingSubjects(
   return rows;
 }
 
+export type StageRelation = Pick<
+  MeetingSubjectFact,
+  'id' | 'meetingId' | 'subject' | 'predicate' | 'object' | 'quote'
+> & {
+  workspaceId: string;
+  createdAt: string;
+  turns: number[];
+};
+
+// Preserve the local assertion, including a subject resolved from earlier turns.
+// It is a model interpretation, not a registry identity or a Scope assignment.
+export async function readStageRelations(
+  db: IngestFactsQueryClient,
+  workspaceId: string,
+  ids: string[],
+): Promise<StageRelation[]> {
+  if (!workspaceId || !ids.length) return [];
+  const { rows } = await db.query(
+    `SELECT a.workspace_id::text AS "workspaceId",a.id AS "meetingId",f.id::text AS id,
+      f.subject,f.predicate,f.object,f.context->>'quote' AS quote,f.context->'anchorTurns' AS turns,
+      to_char(f.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
+     FROM content_facts f JOIN assets a ON a.id=f.asset_id AND a.workspace_id=$1
+     WHERE a.id=ANY($2::text[]) AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
+       AND a.metadata->>'archived' IS DISTINCT FROM 'true' AND a.confidentiality IN ('public','internal')
+       AND f.context->>'meetingId'=a.id AND f.context->>'source'='staged'
+       AND f.is_current IS TRUE AND f.superseded_by IS NULL AND f.context->>'quote' IS NOT NULL
+     ORDER BY a.id,f.id`,
+    [workspaceId, ids],
+  );
+  return rows;
+}
+
 export type StageEndpoint = Pick<
   TypedMeetingSubject,
   'workspaceId' | 'meetingId' | 'id' | 'entityType' | 'quote'

@@ -292,10 +292,14 @@ async function main() {
       ['--masked-subjects', 'masked-subjects'],
       ['--stage-participation', 'stage-participation'],
       ['--emerging-names', 'emerging-names'],
+      ['--fact-roles', 'fact-roles'],
       ['--role-evidence', 'role-evidence'],
       ['--story-logic', 'story-logic'],
     ] as const);
     const trial = [...trials].find(([flag]) => args.includes(flag))?.[1];
+    const peer = args.filter(a => a.startsWith('--fact-peer=')).map(a => a.slice('--fact-peer='.length));
+    if (peer.length && (trial !== 'fact-roles' || peer.length !== 1 || !peer[0] || peer[0] === root))
+      throw Error('fact peer requires fact roles and a different local encoder');
     if (trial && !args.includes('--validate')) throw Error('historical replay requires validation');
     const stack = args.includes('--scope-stack');
     const archive = args.includes('--work-archive');
@@ -349,6 +353,7 @@ async function main() {
         args.includes('--action-sources'),
         args.includes('--project-forest'),
         args.includes('--project-contrast'),
+        peer[0],
       );
       console.log(JSON.stringify(result));
       return;
