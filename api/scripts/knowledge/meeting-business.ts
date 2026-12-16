@@ -44,6 +44,10 @@ export async function auditBusiness(
     | 'contrast'
     | 'forecast'
     | 'stack'
+    | 'stage-recall'
+    | 'directory'
+    | 'directory-check'
+    | 'name-check'
     | 'archive'
     | 'search'
     | 'intent'
@@ -198,6 +202,7 @@ export async function auditBusiness(
     methodsOnly === 'arrival' ||
     methodsOnly === 'dialogue' ||
     methodsOnly === 'reach' ||
+    methodsOnly === 'directory' ||
     methodsOnly === 'stack' ||
     methodsOnly === 'archive' ||
     methodsOnly === 'search' ||
@@ -235,7 +240,7 @@ export async function auditBusiness(
       refs,
       banned,
       methodsOnly === 'arrival' ? undefined : coverage,
-      methodsOnly === 'stack' ? base : undefined,
+      methodsOnly === 'stack' || methodsOnly === 'directory' ? base : undefined,
     );
     if (methodsOnly === 'arrival') return { arrival };
   }
@@ -280,6 +285,31 @@ export async function auditBusiness(
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
   };
+  if (methodsOnly === 'directory' || methodsOnly === 'directory-check' || methodsOnly === 'name-check') {
+    if (!validation || !modelRoot) throw Error('directory requires validation and offline model');
+    const { directoryStudy, directoryCheck } = await import('./meeting-model-directory.js');
+    const { localEvidenceJudge } = await import('./scope-judgment.js');
+    const batch = {
+      workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
+      catalog: scopes.map(s => ({ ...s, workspace: ws })), refs, deny, roots: new Set<string>(), baseline: base,
+    };
+    if (methodsOnly === 'directory')
+      return directoryStudy(batch, cases => localEvidenceJudge(modelRoot, cases, 'directory'));
+    const names = methodsOnly === 'name-check';
+    return directoryCheck(batch, cases => localEvidenceJudge(modelRoot, cases, names ? 'directory-name' : 'directory'), names);
+  }
+  if (methodsOnly === 'stage-recall') {
+    if (!validation) throw Error('stage recall requires validation');
+    const { auditRecall } = await import('./meeting-recall-input.js');
+    return auditRecall(db, {
+      workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
+      catalog: scopes.map(s => ({ ...s, workspace: ws })), refs, deny, roots: new Set<string>(),
+      context: {
+        days: new Map(input.map((m) => [m.id, m.date?.slice(0, 10) ?? ''])),
+        edges: Array.from(facts.values()).flatMap((t) => t.edges),
+      },
+    });
+  }
   if (methodsOnly === 'stack') {
     if (!validation || !modelRoot) throw Error('stack requires validation and a local encoder');
     const { compareStack } = await import('./meeting-stack-input.js');
