@@ -17,6 +17,7 @@ type Evidence = {
   state?: string;
   at?: string;
   reasons?: string[];
+  reviewReason?: string;
 };
 type Fact = Evidence & { sources: Evidence[] };
 type Line = {
@@ -32,7 +33,13 @@ type Line = {
   issues: { key: string; label: string; facts: Fact[] }[];
   changes: { id: string; kind: string; type: string }[];
 };
+type Profile = {
+  id: string;
+  name: string;
+  history: { role: string | null; date: string | null; meetingId: string; projects: string[]; matched: string }[];
+};
 export type BoardData = {
+  profiles?: Profile[];
   items: Line[];
   total: number;
   version: string;
@@ -72,8 +79,9 @@ const labels: Record<string, string> = {
 };
 function Row({ fact }: { fact: Evidence }) {
   return (
-    <li data-ledger={fact.kind + ":" + fact.id}>
+    <li data-ledger={fact.kind + ':' + fact.id}>
       <b>{(fact.reasons ?? [fact.kind]).map((r) => labels[r] ?? r).join(' · ')}</b> {fact.text}
+      {fact.reviewReason === 'project-conflict' && <small> · 项目归属冲突，待核对</small>}
       {fact.owner && <span> · {fact.owner}</span>}
       {fact.due && <span> · 截止 {fact.due.slice(0, 10)}</span>}
       {fact.at && <small> {fact.at.slice(0, 10)}</small>}
@@ -94,6 +102,9 @@ function Card({ line, view }: { line: Line; view: View }) {
   const [params] = useSearchParams();
   const requested = params.get('line') === line.lineId && params.get('version');
   const ledger = requested && params.get('ledger');
+  const referenced = ledger
+    ? line.issues.flatMap((i) => i.facts.flatMap((f) => f.sources)).filter((f) => f.kind + ':' + f.id === ledger)
+    : [];
   const detail = new URLSearchParams(params);
   detail.delete('version');
   detail.delete('ledger');
@@ -117,9 +128,10 @@ function Card({ line, view }: { line: Line; view: View }) {
         </small>
       </header>
       {requested && requested !== line.version && <p role="status">引用后证据已更新，以下为当前可见版本。</p>}
-      {ledger && line.issues.flatMap(i => i.facts.flatMap(f => f.sources)).some(f => f.kind + ':' + f.id === ledger) && (
-        <section><strong>规划引用的账本事项</strong>
-          <Rows facts={line.issues.flatMap(i => i.facts.flatMap(f => f.sources)).filter(f => f.kind + ':' + f.id === ledger)} />
+      {referenced.length > 0 && (
+        <section>
+          <strong>规划引用的账本事项</strong>
+          <Rows facts={referenced} />
         </section>
       )}
       {params.has('since') && (
@@ -171,6 +183,29 @@ function Card({ line, view }: { line: Line; view: View }) {
     </article>
   );
 }
+function RoleHistory({ profile }: { profile: Profile }) {
+  const last = new Map<string, string | null>();
+  const changes = profile.history.filter((h) => {
+    const project = JSON.stringify(h.projects);
+    if (last.has(project) && (!h.role || h.role === last.get(project))) return false;
+    last.set(project, h.role);
+    return true;
+  });
+  return (
+    <section>
+      <strong>{profile.name}</strong>
+      <ul>
+        {changes.map((h) => (
+          <li key={h.meetingId}>
+            {h.date?.slice(0, 10)} {h.projects.join('、')} · {h.role ?? '首次提及'}
+            {h.matched !== profile.name && <small>（{h.matched}）</small>}
+            <Link to={meetingTranscriptTurnLink(h.meetingId)}> 原文</Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; view?: View }) {
   const critical = data.unassigned.filter(
     (f) =>
@@ -188,6 +223,14 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
         <details className="sl-action" open={!data.total}>
           <summary>未归线的风险、问题与行动（{critical.length}）</summary>
           <Rows facts={critical} />
+        </details>
+      )}
+      {!!data.profiles?.length && (
+        <details>
+          <summary>主体与角色变化（{data.profiles.length}）</summary>
+          {data.profiles.map((p) => (
+            <RoleHistory key={p.id} profile={p} />
+          ))}
         </details>
       )}
       {data.items.map((line) => (
@@ -208,7 +251,8 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
   const q = new URLSearchParams({ workspaceId: workspaceId ?? '', limit: '20' });
   if (scopeId) q.set('scopeId', scopeId);
   const source = params.get('source');
-  if (isSourceKind(source)) q.set('source', source);
+  if (source === 'meeting') q.set('meetingOnly', 'true');
+  else if (isSourceKind(source)) q.set('source', source);
   const first = params.get('line');
   if (first) q.set('first', first);
   const since = params.get('since') ?? '';
@@ -254,6 +298,7 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
         </label>
         <select aria-label="来源" value={source ?? ''} onChange={(e) => change('source', e.target.value)}>
           <option value="">全部可见来源</option>
+          <option value="meeting">仅会议</option>
           <option value="meeting_question">会议问题</option>
           <option value="meeting_signal">会议信号</option>
           <option value="document">文档</option>
@@ -276,8 +321,9 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
         </p>
       ) : current?.data ? (
         <>
-          {!page && params.has('version') && !current.data.items.some(i => i.lineId === first) &&
-            <p role="status">当前范围内无法查看该规划引用。</p>}
+          {!page && params.has('version') && !current.data.items.some((i) => i.lineId === first) && (
+            <p role="status">当前范围内无法查看该规划引用。</p>
+          )}
           <BoardContent data={current.data} view={view} />
           <footer>
             {page > 0 && <button onClick={() => change('boardPage', String(page - 1))}>上一页</button>}

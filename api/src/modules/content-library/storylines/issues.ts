@@ -30,7 +30,9 @@ export function factIdentity(f: LineFact) {
   // 仅合并展示。独立账本项、不同金额、否定词、不同适用条件必须保留。
   return digest([
     f.kind,
-    canonical(f.text),
+    f.kind === 'question' && /^(议题|主题):[^。！？?!,;]+$/.test(canonical(f.text))
+      ? normalizedPhrase(canonical(f.text))
+      : canonical(f.text),
     f.owner,
     f.due,
     f.state,
@@ -45,7 +47,10 @@ export function factIdentity(f: LineFact) {
 const compare = (a: LineFact, b: LineFact) =>
   (a.at ?? '').localeCompare(b.at ?? '') || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id);
 function subjectOf(f: LineFact) {
-  const label = canonical(f.text).split(/[：:]/)[0];
+  const text = canonical(f.text);
+  const explicit = /^(?:议题|主题):([^。！？?!,;]+)/.exec(text);
+  if (explicit) return normalizedPhrase(explicit[1]);
+  const label = text.split(/[：:]/)[0];
   const value = normalizedPhrase(label).replace(
     /^(?:建议|同意|反对|是否|暂缓|批准|确认|验收后|新的|原定|继续)+/,
     '',

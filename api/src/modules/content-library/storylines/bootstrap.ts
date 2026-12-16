@@ -50,6 +50,7 @@ export async function bootstrapStorylines(db: StorylineQueryClient, ws: string, 
   if (quality.storylineSignals === undefined) {
     changes.push('storylineSignals');
     quality.storylineSignals = true;
+    automation.initializedSignals = true;
   } else if (
     typeof quality.storylineSignals !== 'boolean' &&
     (!record(quality.storylineSignals) ||
@@ -83,4 +84,17 @@ export async function bootstrapStorylines(db: StorylineQueryClient, ws: string, 
         },
     meta: buildViewMeta([{}], { forceDegraded: invalid.length > 0 }),
   };
+}
+
+// 回退只停止新策略；已有标签、人工编辑和策略开关原样保留。
+export async function pauseAutomation(db: StorylineQueryClient, ws: string, paused: boolean) {
+  const row = (await db.query('SELECT settings FROM workspaces WHERE id=$1 FOR UPDATE', [ws])).rows[0];
+  if (!row) return;
+  const settings = row.settings;
+  if (!record(settings) || !record(settings.storylineAutomation))
+    throw Object.assign(new Error('工作区尚未初始化故事线策略'), { statusCode: 409 });
+  const next = { ...settings, storylineAutomation: { ...settings.storylineAutomation, paused } };
+  if (settings.storylineAutomation.paused !== paused)
+    await db.query('UPDATE workspaces SET settings=$2::jsonb WHERE id=$1', [ws, JSON.stringify(next)]);
+  return { data: { paused }, meta: buildViewMeta([{}]) };
 }

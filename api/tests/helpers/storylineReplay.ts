@@ -17,7 +17,7 @@ type Options = {
   readFailure?: boolean;
 };
 type Fact = { meeting: number; id: string; kind: 'decision' | 'question' | 'commitment' | 'risk'; text: string };
-const facts: Fact[] = [
+export const facts: Fact[] = [
   { meeting: 1, id: 'd1', kind: 'decision', text: '星港项目由青屿社（简称青社）验收，付款周期七天' },
   { meeting: 1, id: 'r1', kind: 'risk', text: '收款账号未核验，存在错付风险' },
   { meeting: 2, id: 'q2', kind: 'question', text: '青社再次询问付款周期是否仍为七天' },

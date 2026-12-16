@@ -29,7 +29,7 @@ export async function refreshWorkspaceSuggestions(
   // 单独事务尽快释放分类写锁，不把知识库读取放在锁内。
   await tx(ws, async db => {
     const settings = await db.query(`SELECT settings#>'{storylineAutomation,scopes}' AS automatic
-      FROM workspaces WHERE id=$1 AND to_regclass('mn_scope_tag_events') IS NOT NULL`, [ws]);
+      FROM workspaces WHERE id=$1 AND settings#>'{storylineAutomation,paused}' IS DISTINCT FROM 'true'::jsonb AND to_regclass('mn_scope_tag_events') IS NOT NULL`, [ws]);
     if (settings?.rows[0]?.automatic === true) await reconcileTags(db, ws);
   });
   return tx(ws, (db) =>

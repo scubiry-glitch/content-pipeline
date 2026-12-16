@@ -1,6 +1,7 @@
 // api/src/modules/content-library/ceoBridge/goalBoard.ts
 // A5.2 App 2 公开只读桥：目标看板 + 全局聚合（未解高张力、待核查事实）
 // CEO 仅通过 content-library/index.ts 调用本模块，严禁直查 content_* 表。
+import { editorialReady } from '../storylines/editorial.js';
 import { readBoard } from '../views/storylineBoard.js';
 import type { ViewMeta } from '../../../kernel/contracts/index.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
@@ -227,6 +228,18 @@ export async function readCeoGoalBoardAndAggregate(
     }
   } catch {
     /* 027-storyline-goals.sql 未执行时安全降级 */
+  }
+
+  // 知识库在范围内人工确认的目标优先于旧的全局草稿或历史值。
+  if (await editorialReady(db)) {
+    const confirmed = await db.query(
+      `SELECT line_key, goal, confirmed_at FROM content_storyline_confirmed_goals
+       WHERE workspace_id=$1 AND scope_id IS NOT DISTINCT FROM $2::uuid`,
+      [workspaceId, opts.scopeId ?? null],
+    );
+    for (const row of confirmed.rows) goals.set(row.line_key, {
+      goal: row.goal, confirmed: true, updatedAt: new Date(row.confirmed_at).toISOString(),
+    });
   }
 
   // 读取当前工作区文档的预计算富化结果（factCheck / consensusMap）

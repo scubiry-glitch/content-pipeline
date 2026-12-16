@@ -31,8 +31,48 @@ it('未归线风险和空态可见，有来源时直达原文', () => {
 
 it('规划跳转校验版本并保留项目与账本引用', async () => {
   const { planningEvidenceLink } = await import('../src/apps/ceo/planning/planningEvidenceLink');
-  const url = new URL(planningEvidenceLink('old', 'p', {lineId:'line:x',version:'v1',ledgerIds:['commitment:c']}), 'https://test/');
+  const url = new URL(
+    planningEvidenceLink('old', 'p', { lineId: 'line:x', version: 'v1', ledgerIds: ['commitment:c'] }),
+    'https://test/',
+  );
   expect(Object.fromEntries(url.searchParams)).toMatchObject({
-    view: 'execution', scopeId: 'p', line: 'line:x', version: 'v1', ledger: 'commitment:c',
+    view: 'execution',
+    scopeId: 'p',
+    line: 'line:x',
+    version: 'v1',
+    ledger: 'commitment:c',
   });
+});
+
+it('主体角色按日期展示，连续同一角色只保留首次变化并链接原会', () => {
+  const data: BoardData = {
+    version: '1',
+    total: 0,
+    items: [],
+    unassigned: [],
+    totals: { sources: 0, actions: 0, assigned: 0 },
+    profiles: [
+      {
+        id: 's',
+        name: '青屿',
+        history: ['意向方', '执行方', '执行方'].map((role, i) => ({
+          role,
+          date: '2026-01-0' + (i + 1),
+          meetingId: 'm' + i,
+          projects: ['星港项目'],
+          matched: '青社',
+        })),
+      },
+    ],
+  };
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <BoardContent data={data} />
+    </MemoryRouter>,
+  );
+  expect(html).toContain('青屿');
+  expect(html).toContain('意向方');
+  expect(html.match(/执行方/g)).toHaveLength(1);
+  expect(html).toContain('2026-01-02');
+  expect(html).toContain('星港项目');
 });

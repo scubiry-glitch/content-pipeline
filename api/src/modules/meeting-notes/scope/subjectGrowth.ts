@@ -99,14 +99,13 @@ export function developSubjects(ws: string, meetings: MeetingClue[], registered:
 export async function readGrowthInputs(db: SuggestDb, ws: string, scope: string | null) {
   const source = await db.query(
     `SELECT v.id::text AS id,v.title,v.meeting_date::text AS date,left(a.content,16384) AS text,
-   coalesce(x.names,'[]'::jsonb) AS names
+   coalesce(x.names,'[]'::jsonb) AS names, ($2::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM mn_scope_members ms JOIN mn_scopes s ON s.id=ms.scope_id
+    WHERE s.workspace_id=$1 AND s.id=$2 AND ms.meeting_id::text=v.id)) AS in_scope
    FROM v_mn_meeting v JOIN assets a ON a.id=v.id AND a.workspace_id=v.workspace_id
    LEFT JOIN mn_scope_extractions x ON x.workspace_id=v.workspace_id AND x.meeting_id::text=v.id
    WHERE v.workspace_id=$1 AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
    AND a.confidentiality IN ('public','internal') AND a.metadata->>'archived' IS DISTINCT FROM 'true'
-   AND ($2::uuid IS NULL OR EXISTS (
-    SELECT 1 FROM mn_scope_members ms JOIN mn_scopes s ON s.id=ms.scope_id
-    WHERE s.workspace_id=$1 AND s.id=$2 AND ms.meeting_id::text=v.id))
    ORDER BY v.meeting_date,v.id`,
     [ws, scope],
   );
@@ -125,9 +124,22 @@ export async function readGrowthInputs(db: SuggestDb, ws: string, scope: string 
   FROM kernel_registry_entries e WHERE e.workspace_id=$1 AND e.kind='entity' AND e.role='subject' ORDER BY e.id`,
     [ws],
   );
-  return { meetings, profiles: developSubjects(ws, meetings, registry.rows) };
+  // 同一工作区的可见证据决定身份。范围只限制返回的历史，避免首次定义简称的会议在另一项目时改名。
+  const profiles = developSubjects(ws, meetings, registry.rows);
+  if (!scope) return { meetings, profiles };
+  const visible = new Set(source.rows.filter(row => row.in_scope).map(row => row.id));
+  return {
+    meetings: meetings.filter(m => visible.has(m.id)),
+    profiles: profiles.flatMap(p => {
+      const history = p.history.filter(h => visible.has(h.meetingId));
+      return history.length ? [{ ...p, history }] : [];
+    }),
+  };
 }
 
-export async function readSubjectProfiles(db: SuggestDb, ws: string, scope: string | null) {
-  return (await readGrowthInputs(db, ws, scope)).profiles;
+// 只向知识库返回可用来源及其项目线索，不透传会议全文。
+export async function readStorylineContext(db: SuggestDb, ws: string, scope: string | null) {
+  const { meetings, profiles } = await readGrowthInputs(db, ws, scope);
+  const projects = new Map(meetings.map(m => [m.id, meetingNames(m).projects]));
+  return { profiles, projects };
 }

@@ -1,0 +1,405 @@
+import { createOutboxEventBus } from '../../../src/kernel/events/index.js';
+import { randomUUID } from 'node:crypto';
+import Fastify from 'fastify';
+import { it, expect, vi, afterAll, beforeAll } from 'vitest';
+import { routingTestDatabase } from '../../helpers/routingTestDatabase.js';
+import { installReplaySchema, replayMeeting } from '../../helpers/storylineReplayDatabase.js';
+import { bootstrapStorylines } from '../../../src/modules/content-library/storylines/bootstrap.js';
+import { withWorkspaceTx } from '../../../src/kernel/workspace/index.js';
+import { registerScopeSuggestOnRunCompleted } from '../../../src/modules/meeting-notes/scope/suggestTriggers.js';
+import { ScopeService } from '../../../src/modules/meeting-notes/scope/scopeService.js';
+import { readCeoGoalBoardAndAggregate } from '../../../src/modules/content-library/ceoBridge/goalBoard.js';
+import { facts } from '../../helpers/storylineReplay.js';
+import { upsertRelation } from '../../../src/modules/meeting-notes/relations/relationStore.js';
+import { refreshDerived } from '../../../src/modules/meeting-notes/l3/derivedRefresher.js';
+
+vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
+  ...(await original<object>()),
+  assertRowInWorkspace: async (table: string, _col: string, id: string, ws: string) =>
+    table === 'assets' &&
+    !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
+}));
+const conflict = randomUUID(),
+  natural = randomUUID();
+const app = Fastify(),
+  cold = randomUUID(),
+  warm = randomUUID();
+let selected = cold,
+  fixture: Awaited<ReturnType<typeof routingTestDatabase>>;
+vi.mock('../../../src/middleware/auth.js', async (original) => ({
+  ...(await original<object>()),
+  authenticate: async (req: any) => {
+    req.auth = { user: { id: 'replay' }, workspace: { id: selected, role: 'owner' } };
+  },
+}));
+vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
+  ...(await original<object>()),
+  withWorkspaceTx: async (ws: string, fn: Function) => {
+    const db = await fixture.pool.connect();
+    try {
+      await db.query('BEGIN');
+      if (!new Set<string>([cold, warm, natural, conflict]).has(ws)) throw Error('Unexpected workspace');
+      await db.query(`SET LOCAL app.workspace_id='${ws}'`);
+      const result = await fn(db);
+      await db.query('COMMIT');
+      return result;
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    } finally {
+      db.release();
+    }
+  },
+}));
+beforeAll(async () => {
+  fixture = await routingTestDatabase([cold, warm, natural, conflict]);
+  await installReplaySchema(fixture.pool);
+  const { createRouter } = await import('../../../src/modules/meeting-notes/router.js');
+  await app.register((await import('../../../src/modules/content-library/routes/knowledge.js')).knowledgeRoutes, {
+    prefix: '/api/v1/content-library',
+  });
+  await app.register(createRouter({ deps: { db: fixture.pool } } as any), { prefix: '/api/v1/meeting-notes' });
+  await app.register((await import('../../../src/modules/content-library/routes/views.js')).knowledgeViewRoutes, {
+    prefix: '/api/v1/knowledge',
+  });
+});
+afterAll(async () => {
+  await app.close();
+  await fixture?.close();
+});
+function consumer() {
+  const bus = createOutboxEventBus({ consumerPrefix: 'adr008', pool: fixture.pool });
+  // mn.run.completed 走进程内事件；等待本次异步订阅结束再取快照。
+  let pending: Promise<void> | undefined;
+  registerScopeSuggestOnRunCompleted(
+    { subscribe: (event, fn) => bus.subscribe(event, (payload) => (pending = fn(payload))) },
+    fixture.pool,
+    async (id) => ({ scope: { kind: 'meeting', id } }),
+    {
+      tx: withWorkspaceTx,
+      logError: (e) => {
+        throw e;
+      },
+    },
+  );
+  return async (id: string) => {
+    pending = undefined;
+    await bus.publish('mn.run.completed', { runId: id, results: [] });
+    if (!pending) throw Error('未消费会议完成事件');
+    await pending;
+  };
+}
+function meeting(title: string, date: string, text: string, risk = false, kind = 'question', alert?: string) {
+  return replayMeeting(app, selected, title, date, text, risk, kind, alert);
+}
+async function board(query = '') {
+  const r = await app.inject('/api/v1/knowledge/storylines/board?limit=200' + query);
+  expect(r.statusCode, r.body.slice(0, 300)).toBe(200);
+  return r.json().data;
+}
+async function patch(key: string, action: string, payload: object) {
+  const r = await app.inject({
+    method: 'PATCH',
+    url: '/api/v1/knowledge/storylines/' + encodeURIComponent(key) + '/' + action + '?workspaceId=' + selected,
+    payload,
+  });
+  expect(r.statusCode, r.body.slice(0, 200)).toBe(200);
+}
+const allSources = (l: any): any[] => l.issues.flatMap((i: any) => i.facts.flatMap((f: any) => f.sources));
+const p95 = (times: number[]) => Math.round(times.sort((a, b) => a - b)[Math.ceil(times.length * 0.95) - 1]);
+it.each(['cold', 'warm'])(
+  '%s · 百场按日期增量生长、重复投递与撤回',
+  async (mode) => {
+    selected = mode === 'cold' ? cold : warm;
+    const ws = selected;
+    const service = new ScopeService({ db: fixture.pool } as any);
+    const tx = <T>(fn: Parameters<typeof withWorkspaceTx<T>>[1]) => withWorkspaceTx(ws, fn);
+    await tx((db) => bootstrapStorylines(db, ws, true));
+    const send = consumer();
+    if (mode === 'warm') {
+      for (let i = 0; i < 3; i++) {
+        const m = await meeting('既有项目 合作方：松泉社', '2025-12-0' + (1 + i), '议题：车辆调度');
+        await send(m.id);
+        if (i === 2) {
+          const line = (await board()).items[0];
+          await patch(line.key, 'goal', { text: '人工确认的历史目标', revision: 0 });
+          await patch(line.key, 'members', { id: m.question, kind: 'meeting_question', included: false });
+          const bound = await service.listScopesForMeeting(m.id);
+          await service.unbindMeeting(bound.find((s) => s.kind === 'client')!.id, m.id);
+        }
+      }
+    }
+    const initial = await board();
+    if (mode === 'warm') expect(initial.items[0].meetingCount).toBe(2);
+    const count = initial.total;
+    expect(count).toBe(mode === 'cold' ? 0 : 1);
+    const times: number[] = [],
+      reads: number[] = [],
+      discovery: number[] = [];
+    const keys = new Map<number, string>(),
+      expected = new Map<string, number>();
+    const meetings: { id: string; question: string; names: string[] }[] = [];
+    const start = new Map<number, number>();
+    const subjects: number[] = [],
+      projects: number[] = [];
+    let partnerStart = 0;
+    let last = initial;
+    for (let i = 0; i < 100; i++) {
+      const j = i < 40 ? Math.floor(i / 2) : i % 20;
+      const round = i < 40 ? i % 2 : Math.floor(i / 20);
+      const date = new Date(Date.UTC(2026, 0, i + 1 + (i >= 80 ? 130 : 0))).toISOString();
+      const project = '星港' + (j + 1) + '项目';
+      const title =
+        j === 19
+          ? '周例会'
+          : project +
+            ' ' +
+            (i === 0 ? '青屿集团（简称青屿）作为意向方' : '青屿转为执行方') +
+            (round >= 2 ? '。合作方：远山集团' : '') +
+            '。仅提及：样板项目';
+      const text =
+        '议题：' +
+        (j === 19 ? '海岛配送' : round % 2 ? '交付时间' : '交货日期') +
+        (round === 4 ? '。重新启动，调整批次' : '');
+      const clock = performance.now();
+      if (!round) start.set(j, clock);
+      if (i === 40) partnerStart = clock;
+      const m = await meeting(title, date, text, i === 0);
+      meetings.push({ ...m, names: j === 19 ? [] : [project, '青屿集团', ...(round >= 2 ? ['远山集团'] : [])] });
+      expected.set(m.question, j);
+      await send(m.id);
+      const read = performance.now();
+      last = await board();
+      reads.push(performance.now() - read);
+      times.push(performance.now() - clock);
+      if (!i) expect(last.unassigned.some((x: any) => x.kind === 'risk' && x.meetingId === m.id)).toBe(true);
+      const hits = last.items.filter((l: any) => allSources(l).some((s) => s.id === m.question));
+      expect(hits.length, 'meeting ' + i).toBe(round ? 1 : 0);
+      if (i === 1 || i === 41) {
+        const who = i === 1 ? '青屿集团' : '远山集团';
+        expect(last.profiles.find((p: any) => p.name === who).history).toHaveLength(2);
+        const both = await Promise.all([m, meetings[i - 1]].map((x) => service.listScopesForMeeting(x.id)));
+        expect(both.every((tags) => tags.some((t) => t.name === who))).toBe(true);
+        subjects.push(performance.now() - (i === 1 ? start.get(0)! : partnerStart));
+      }
+      if (round === 1 && j !== 19) {
+        const pair = await Promise.all([m, meetings[i - 1]].map((x) => service.listScopesForMeeting(x.id)));
+        expect(pair.every((tags) => tags.some((t) => t.name === project))).toBe(true);
+        projects.push(performance.now() - start.get(j)!);
+      }
+      if (round === 1) {
+        keys.set(j, hits[0].lineId);
+        discovery.push(performance.now() - start.get(j)!);
+      }
+      if (round) {
+        expect(hits[0].lineId).toBe(keys.get(j));
+        expect(hits[0].meetingCount).toBe(round + 1);
+        expect(hits[0].issues).toHaveLength(1);
+        expect(hits[0].attention).toHaveLength(round === 4 ? 2 : 1);
+        expect(allSources(hits[0]).every((s) => expected.get(s.id) === j)).toBe(true);
+      }
+    }
+    expect(new Set(keys.values()).size).toBe(20);
+    expect(last.total).toBe(count + 20);
+    expect(last.totals.assigned - initial.totals.assigned).toBe(100);
+    const profiles = last.profiles.filter((s: any) => s.name !== '松泉社');
+    expect(profiles.map((s: any) => s.name).sort()).toEqual(['远山集团', '青屿集团'].sort());
+    const primary = profiles.find((s: any) => s.name === '青屿集团');
+    expect(primary.history).toHaveLength(95);
+    expect(profiles.find((s: any) => s.name === '远山集团').history).toHaveLength(57);
+    expect(primary.history[0]).toMatchObject({ meetingId: meetings[0].id, role: '意向方' });
+    expect(primary.history[1]).toMatchObject({ meetingId: meetings[1].id, role: '执行方' });
+    expect(primary.history.every((h: any) => h.date)).toBe(true);
+    const bindings = await Promise.all(meetings.map((m) => service.listScopesForMeeting(m.id)));
+    bindings.forEach((tags, i) =>
+      expect(tags.map((t) => t.name).sort(), String(i)).toEqual(meetings[i].names.sort()),
+    );
+    const second = bindings[2].find((t) => t.kind === 'project')!;
+    const another = await board('&scopeId=' + second.id);
+    const alias = another.profiles.find((p: any) => p.id === primary.id);
+    expect(alias?.history).toHaveLength(5);
+    expect(alias.history.every((h: any) => h.projects.includes(second.name))).toBe(true);
+    const project = bindings[0].find((t) => t.kind === 'project')!;
+    const scoped = await board('&scopeId=' + project.id);
+    expect(scoped.total).toBe(1);
+    expect(scoped.items[0].label).toContain(project.name);
+    expect(scoped.items[0].lineId).toBe(keys.get(0));
+    expect(
+      (await app.inject('/api/v1/knowledge/storylines/board?workspaceId=' + (ws === cold ? warm : cold)))
+        .statusCode,
+    ).toBe(403);
+    const restart = consumer();
+    for (const m of meetings.slice().reverse()) {
+      await restart(m.id);
+      await restart(m.id);
+    }
+    const replayed = await board();
+    expect(replayed.version).toBe(last.version);
+    expect(replayed.profiles).toEqual(last.profiles);
+    expect(
+      await Promise.all(
+        meetings.map(async (m) => (await service.listScopesForMeeting(m.id)).map((s) => s.id).sort()),
+      ),
+    ).toEqual(bindings.map((tags) => tags.map((s) => s.id).sort()));
+    const ledger = await tx((db) => readCeoGoalBoardAndAggregate(db, ws));
+    if (mode === 'warm')
+      expect(ledger.goalBoard.find((g) => g.lineKey === initial.items[0].key)).toMatchObject({
+        goal: '人工确认的历史目标',
+        goalConfirmed: true,
+      });
+    const ref = ledger.goalBoard.find((g) => g.lineKey === scoped.items[0].key)?.reference;
+    expect(ref?.version).toBe(scoped.items[0].version);
+    expect(ref?.ledgerIds).toContain('question:' + meetings[0].question);
+    const backlog = await fixture.pool.query(
+      "SELECT count(*)::int n FROM mn_scope_suggestions WHERE workspace_id=$1 AND state='pending'",
+      [ws],
+    );
+    console.info(
+      'METRICS',
+      mode,
+      JSON.stringify({
+        read: p95(reads),
+        visible: p95(times),
+        discovery: p95(discovery),
+        subjects: p95(subjects),
+        projects: p95(projects),
+        pending: backlog.rows[0].n,
+        issues: last.items
+          .slice()
+          .filter((l: any) => [...keys.values()].includes(l.lineId))
+          .flatMap((l: any) => l.issues).length,
+      }),
+    );
+    const target = meetings[2];
+    const archive = async (action: string) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/v1/meeting-notes/meetings/' + target.id + '/' + action,
+      });
+      expect(r.statusCode, r.body).toBe(200);
+      await consumer()(target.id);
+    };
+    await archive('archive');
+    expect(JSON.stringify(await board())).not.toContain(target.question);
+    const idx = await app.inject('/api/v1/knowledge/storylines?limit=200');
+    expect(
+      idx.json().data.items.find((l: any) => l.key === last.items.find((x: any) => x.lineId === keys.get(1)).key)
+        .memberCount,
+    ).toBe(4);
+    expect(await service.listScopesForMeeting(target.id)).toHaveLength(0);
+    await archive('unarchive');
+    expect((await board()).version).toBe(last.version);
+    const pause = async (paused: boolean) => {
+      const r = await app.inject({
+        method: 'PATCH',
+        url: '/api/v1/content-library/storylines/automation?workspaceId=' + ws,
+        payload: { paused },
+      });
+      expect(r.statusCode, r.body).toBe(200);
+    };
+    await pause(true);
+    expect((await board()).total).toBe(0);
+    await pause(false);
+    expect((await board()).version).toBe(last.version);
+    const after = await tx((db) => readCeoGoalBoardAndAggregate(db, ws));
+    expect(after.goalBoard).toEqual(ledger.goalBoard);
+    // 纠错回放单独计分，人工移动不能被下一次自动分类覆盖。
+    const human = randomUUID();
+    await tx((db) => new ScopeService({ db } as any).bindMeeting(project.id, target.id, { boundBy: human }));
+    await consumer()(target.id);
+    expect(
+      (await service.listScopesForMeeting(target.id)).filter((s) => s.kind === 'project').map((s) => s.id),
+    ).toEqual([project.id]);
+    const moved = (await board('&scopeId=' + project.id)).items[0];
+    expect(allSources(moved).some((s) => s.id === target.question)).toBe(true);
+    const key = scoped.items[0].key;
+    const decision = { kind: 'meeting_question', id: target.question };
+    await patch(key, 'members', { ...decision, included: false });
+    await consumer()(target.id);
+    expect(
+      allSources((await board()).items.find((l: any) => l.key === key)).some((s) => s.id === target.question),
+    ).toBe(false);
+    await patch(key, 'members', { ...decision, included: true });
+    expect(
+      allSources((await board()).items.find((l: any) => l.key === key)).some((s) => s.id === target.question),
+    ).toBe(true);
+  },
+  120000,
+);
+
+it('冻结八场原始文本：同义接续、条件性反对和正式替代', async () => {
+  selected = natural;
+  await withWorkspaceTx(selected, (db) => bootstrapStorylines(db, selected, true));
+  const send = consumer(),
+    ids = new Map<string, string>();
+  let key = '',
+    last;
+  for (const f of facts.filter((f) => f.kind !== 'risk')) {
+    const alert = facts.find((r) => r.meeting === f.meeting && r.kind === 'risk');
+    const project = f.meeting === 4 ? '北湾项目' : f.meeting === 7 ? '研讨会' : '星港项目';
+    const m = await meeting(project + ' ' + f.text, '2026-01-0' + f.meeting, f.text, !!alert, f.kind, alert?.text);
+    ids.set(f.id, m.question);
+    if (f.meeting === 8)
+      await withWorkspaceTx(selected, async (db) => {
+        const dstId = ids.get('d1')!;
+        await upsertRelation(db, {
+          workspaceId: selected,
+          srcType: 'mn.decision',
+          srcId: m.question,
+          dstType: 'mn.decision',
+          dstId,
+          rel: 'supersedes',
+          layer: 'L2',
+          meetingId: m.id,
+          createdBy: 'rule',
+          status: 'active',
+        });
+        await refreshDerived(db, [{ type: 'mn.decision', id: dstId }]);
+      });
+    await send(m.id);
+    last = await board('&since=2026-01-01T00:00:00Z');
+    if (f.meeting === 2) key = last.items[0]?.lineId;
+    if (f.meeting >= 2) {
+      expect(
+        last.items.map((l: any) => l.lineId),
+        '第' + f.meeting + '场',
+      ).toEqual([key]);
+      expect(last.items[0].current.map((d: any) => d.id)).toEqual([ids.get(f.meeting === 8 ? 'd8' : 'd1')]);
+    }
+  }
+  const line = last.items[0];
+  expect(
+    allSources(line)
+      .map((s) => s.id)
+      .sort(),
+  ).toEqual(['d1', 'q2', 'c3', 'q5', 'q6', 'd8'].map((k) => ids.get(k)).sort());
+  expect(line.changes.find((c: any) => c.id === ids.get('d8')).type).toBe('replaced');
+  expect(line.attention.find((a: any) => a.id === ids.get('c3')).reasons).toContain('unowned');
+  expect(last.unassigned.map((s: any) => s.kind).sort()).toEqual(['decision', 'question', 'risk']);
+  expect((await board('&meetingOnly=true')).version).toBe(last.version);
+  expect(last.totals).toMatchObject({ sources: 9, assigned: 6, actions: 1 });
+});
+
+it('相同问题不能越过尚未打标的项目边界，冲突项目不得凑数', async () => {
+  selected = conflict;
+  await withWorkspaceTx(selected, (db) => bootstrapStorylines(db, selected, true));
+  const send = consumer();
+  for (const title of ['晴空项目', '碧海项目', '晴空项目 项目：碧海项目']) {
+    const m = await meeting(title, '2026-07-01', '议题：订舱费率');
+    await send(m.id);
+    expect(await new ScopeService({ db: fixture.pool } as any).listScopesForMeeting(m.id)).toHaveLength(0);
+  }
+  const b = await board();
+  expect(b.items.some((l: any) => l.label.includes('订舱费率'))).toBe(false);
+  expect(b.unassigned.filter((s: any) => s.text.includes('订舱费率'))).toHaveLength(3);
+  expect(b.unassigned.filter((s: any) => s.reviewReason === 'project-conflict')).toHaveLength(1);
+  const next = await meeting('晴空项目', '2026-07-02', '议题：订舱费率');
+  await send(next.id);
+  const line = (await board()).items[0];
+  expect(line.meetingCount).toBe(2);
+  const member = { id: next.question, kind: 'meeting_question' };
+  await patch(line.key, 'members', { ...member, included: false });
+  expect((await board()).items[0]?.meetingCount).toBe(1);
+  await patch(line.key, 'members', { ...member, included: true });
+  expect((await board()).items[0].lineId).toBe(line.lineId);
+});

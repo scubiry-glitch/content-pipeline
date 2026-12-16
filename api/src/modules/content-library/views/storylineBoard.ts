@@ -90,17 +90,22 @@ export async function readBoard(
       : [],
   );
   const sources = new Map<string, string>();
-  const raw: LineFact[] = ledger.filter(
+  const reasons = new Map<string, string>();
+  const visibleLedger = ledger.filter(
     (f) =>
       !q.source ||
       (q.source === 'meeting_question'
         ? f.kind === 'question'
         : q.source === 'meeting_signal' && f.kind !== 'question' && f.kind !== 'risk'),
   );
+  const raw: LineFact[] = [...visibleLedger];
+  const visibleIds = new Set(visibleLedger.map(idOf));
   for (const node of p.nodes) {
     const kind =
       node.kind === 'meeting_question' ? 'question' : node.kind === 'meeting_signal' ? node.signalType : node.kind;
     if (!kind || (node.kind === 'meeting_signal' && (!node.meetingId || !allowed.has(node.meetingId)))) continue;
+    if (['decision', 'question', 'commitment'].includes(kind) && !visibleIds.has(kind + ':' + node.id)) continue;
+    if (node.reviewReason) reasons.set(kind + ':' + node.id, node.reviewReason);
     sources.set(sourceKey(node), kind + ':' + node.id);
     if (kind !== 'decision' && kind !== 'question' && kind !== 'commitment')
       raw.push({ kind, id: node.id, text: node.title, at: node.at, meetingId: node.meetingId });
@@ -115,11 +120,22 @@ export async function readBoard(
   const first = board.items.findIndex((i) => i.lineId === q.first || i.key === q.first);
   if (first > 0) board.items.unshift(...board.items.splice(first, 1));
   const total = board.items.length;
+  const meetings = new Set(raw.flatMap((f) => f.meetingId ?? []));
+  const profiles = (p.profiles ?? []).flatMap((profile) => {
+    const history = profile.history.filter((h) => meetings.has(h.meetingId));
+    return history.length ? [{ id: profile.id, name: profile.name, history }] : [];
+  });
   return {
-    data: { ...board, total, items: board.items.slice(q.offset, q.offset + q.limit) },
+    data: {
+      ...board,
+      unassigned: board.unassigned.map((f) => ({ ...f, reviewReason: reasons.get(idOf(f)) })),
+      profiles,
+      total,
+      items: board.items.slice(q.offset, q.offset + q.limit),
+    },
     meta: p.meta(
       p.nodes.filter((n) => sources.has(sourceKey(n))),
-      ledger.map((f) => ({ updated_at: f.updated })),
+      visibleLedger.map((f) => ({ updated_at: f.updated })),
     ),
   };
 }

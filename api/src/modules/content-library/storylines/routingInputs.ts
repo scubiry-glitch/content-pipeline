@@ -74,8 +74,14 @@ export async function loadRoutingInputs(
   discussionId?: string, options: RoutingInputOptions = {},
 ) {
   const { rules, resolve: registered } = await loadRoutingRules(db, workspaceId);
-  const policy = await db.query("SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled, settings->'contentLibraryQuality'->'storylineSignals' AS signals, settings->'storylineAutomation' AS automation FROM workspaces WHERE id=$1", [workspaceId]);
-  const automation = policy.rows[0]?.automation;
+  const policy = await db.query(`SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled,
+      settings->'contentLibraryQuality'->'storylineSignals' AS signals, settings->'storylineAutomation' AS automation,
+      (SELECT count(*)=4 FROM pg_catalog.pg_attribute
+       WHERE attrelid=to_regclass('mn_scopes') AND NOT attisdropped
+         AND attname IN ('id','workspace_id','name','kind')) AS has_scopes
+    FROM workspaces WHERE id=$1`, [workspaceId]);
+  const config = policy.rows[0]?.automation;
+  const automation = config?.paused === true ? undefined : config;
   if (automation?.growth === true && rules.length) {
     const aliases = await db.query(`SELECT entry_id,alias FROM kernel_registry_aliases
       WHERE workspace_id=$1 AND entry_id=ANY($2::uuid[]) ORDER BY entry_id,alias`,
@@ -85,13 +91,15 @@ export async function loadRoutingInputs(
       r.aliases = aliases.rows.filter(a => a.entry_id === r.topicId).map(a => a.alias);
     }
   }
-  const profiles = automation?.subjects === true && kinds.some(k => k === 'meeting_question' || k === 'meeting_signal')
-    ? await (await import('../../meeting-notes/index.js')).readSubjectProfiles(db, workspaceId, scopeId) : [];
+  const context = (automation?.subjects === true || automation?.growth === true)
+    && kinds.some(k => k === 'meeting_question' || k === 'meeting_signal')
+    ? await (await import('../../meeting-notes/index.js')).readStorylineContext(db, workspaceId, scopeId) : undefined;
+  const profiles = automation?.subjects === true ? context?.profiles ?? [] : [];
   const inferred = routingSubjects(profiles.map(p => p.name), profiles.flatMap(p => p.aliases.map(a => [a, p.name] as [string,string])));
   const resolve = (names: string[], text: string) => [...new Set([...registered(names,text), ...inferred(names,text)])].sort();
   const enabled = policy.rows[0]?.enabled === true;
   // 会议信号默认跟随工作区开关；未设置 = 不加载。已写入的信号成员此时只是隐藏（不在可见候选里），不删。
-  const signalTypes = kinds.includes('meeting_signal') ? (options.signalTypes ?? signalTypesEnabled(policy.rows[0]?.signals)) : [];
+  const signalTypes = kinds.includes('meeting_signal') ? (options.signalTypes ?? signalTypesEnabled(config?.paused && config.initializedSignals ? false : policy.rows[0]?.signals)) : [];
   const candidates: RoutingCandidate[] = [];
   if (kinds.includes('document')) {
     // Only cited public candidates are released from the archive phase. Re-check current visibility at read time.
@@ -118,17 +126,20 @@ export async function loadRoutingInputs(
     // 会议问题只带问题文本与会议名，主体靠文本子串命中已确认名称/别名；把所属分组（项目 / 相关方）的名称一并纳入扫描，
     // 让「问题没提主体、但整场会挂在某个项目/客户 scope 下」的情况也能落到主体上。
     // 只认 kind 为 project / client 的分组：旧主题容器（kind='topic'）不是日常归属，不参与主体补全。表未就绪时退化为空数组。
+    // PostgreSQL 在解析阶段就检查表和列，CASE 无法保护缺表的旧库。
+    const scopeColumns = policy.rows[0]?.has_scopes === false
+      ? "NULL::text AS project, NULL::text AS project_name, ARRAY[]::text[] AS scopes"
+      : `(SELECT min(s.id::text) FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind='project' HAVING count(*)=1) AS project,
+        (SELECT min(s.name) FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind='project' HAVING count(*)=1) AS project_name,
+        ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind IN ('project','client') ORDER BY s.name) AS scopes`;
     const questions = await db.query(`SELECT q.id, q.text AS title, q.first_meeting::text AS meeting_id,
-        (SELECT min(s.id::text) FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind='project' HAVING count(*)=1) AS project, m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
-        CASE WHEN to_regclass('mn_scopes') IS NOT NULL THEN
-          ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind IN ('project','client') ORDER BY s.name)
-        ELSE ARRAY[]::text[] END AS scopes
+        m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at, ${scopeColumns}
       FROM v_question_ledger q LEFT JOIN v_mn_meeting m ON m.workspace_id=q.workspace_id AND m.id::text=q.first_meeting::text
       WHERE q.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(q.scope_ids)) ORDER BY q.id`, [workspaceId, scopeId]);
     for (const row of questions.rows) {
       const scopes = Array.isArray(row.scopes) ? row.scopes.filter((s: unknown) => typeof s === 'string') : [];
       candidates.push({ kind: 'meeting_question', id: row.id, title: row.title, at: row.at,
-        ...(automation?.growth === true ? {meetingId:row.meeting_id, project:row.project ?? undefined} : {}),
+        ...(automation?.growth === true ? {meetingId:row.meeting_id, project:row.project ?? undefined, projectName:row.project_name ?? undefined} : {}),
         subjects: resolve([], [row.title, row.meeting, ...scopes].join('\n')) });
     }
   }
@@ -164,7 +175,17 @@ export async function loadRoutingInputs(
     }
   }
   for (const signalType of signalTypes) candidates.push(...await loadSignalCandidates(db, workspaceId, scopeId, signalType, resolve));
-  const { kept, excluded } = gateSignals(candidates, enabled);
+  const visible = candidates.filter(node => {
+    if (!context || !node.meetingId) return true;
+    const projects = context.projects.get(node.meetingId);
+    if (!projects) return false;
+    if (projects.length === 1 && !node.project) {
+      node.project = 'pending:' + normalize(projects[0]);
+      node.projectName = projects[0];
+    } else if (projects.length > 1 && !node.project) node.projectConflict = true;
+    return true;
+  });
+  const { kept, excluded } = gateSignals(visible, enabled);
   return { rules, profiles, growth: automation?.growth === true, candidates: kept, gate: { enabled, kept: kept.length, excluded, signalTypes } };
 }
 

@@ -71,7 +71,9 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
           !(await db.query('SELECT 1 FROM mn_scopes WHERE id=$1 AND workspace_id=$2', [scopeId, ws])).rows.length
         )
           return undefined;
-        const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source);
+        const meetingOnly = 'meetingOnly' in query && query.meetingOnly === 'true';
+        if (source && meetingOnly) return reply.code(400).send({ message: '来源筛选不能同时指定' });
+        const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source, meetingOnly);
         return read(projection, query, req, db, ws);
       });
     });
@@ -116,6 +118,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   }), (p, q, _req, db, ws) => goalBoard(db, ws, q.scopeId ?? null, p, q));
   const stories = listing.extend({ tier: z.enum(['high', 'mid', 'low']).optional() });
   register('/storylines/board', listing.extend({
+    meetingOnly: z.literal('true').optional(),
     since: z.string().datetime({ offset: true }).optional(), first: z.string().min(1).max(200).optional(),
   }), (p,q,_req,db,ws) => readBoard(db,ws,p,q));
   register('/storylines/stream', stories, (p, q) => storyStream(p, q));

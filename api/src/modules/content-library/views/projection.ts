@@ -59,13 +59,14 @@ export async function loadKnowledgeProjection(
   ws: string,
   scope: string | null,
   source?: SourceKind,
+  meetingOnly = false,
 ) {
   const { inputs, view, catalog, diagnostics, byLine, aliases } = await readDiagnosedAggregation(
     db,
     ws,
     scope,
     new Date(),
-    source ? [source] : undefined,
+    meetingOnly ? ['meeting_question', 'meeting_signal'] : source ? [source] : undefined,
   );
   const records = inputs.candidates;
   const details = await readSourceDetails(db, ws, records, 'nodes');
@@ -128,7 +129,7 @@ export async function loadKnowledgeProjection(
       groupId: detailsRow?.group_id ?? null,
       confidentiality: detailsRow?.confidentiality ?? null,
       lineKeys: lineMemberships.get(key) ?? [],
-      reviewReason: review.get(key) ?? null,
+      reviewReason: n.projectConflict ? 'project-conflict' : review.get(key) ?? null,
     };
   });
   const nodeByKey = new Map(nodes.map((n) => [sourceKey(n), n]));
@@ -144,6 +145,7 @@ export async function loadKnowledgeProjection(
   return {
     lines,
     growth: inputs.growth,
+    profiles: inputs.profiles,
     aliases,
     nodes,
     nodeByKey,

@@ -1,6 +1,6 @@
 # ADR-008 · 故事线架构 v2.1 — 跨会演变、知识沉淀与执行跟踪
 
-2026-12-16 · 提议，尚未切换运行路径 · [执行计划](008-execution-plan.md) · [执行进度](008-execution-progress.md)
+2026-12-16 · [S5.1 本地验收通过](008-local-acceptance.md)，生产尚未切换 · [执行计划](008-execution-plan.md) · [执行进度](008-execution-progress.md)
 
 ## 1. 决策和边界
 

@@ -62,3 +62,12 @@ describe('S1.1 工作区冷启动', () => {
     expect(active.pending).toMatchObject({ subject: 1, topic: 1 });
   });
 });
+
+it('工作区暂停和恢复只动暂停标志，保留原有显式禁用', async () => {
+  const { pauseAutomation } = await import('../../../src/modules/content-library/storylines/bootstrap.js');
+  const db = workspace({ storylineAutomation: { growth: true, scopes: false }, unrelated: 1 });
+  for (const paused of [true, false]) {
+    await pauseAutomation(db, 'ws', paused);
+    expect(db.read()).toEqual({ storylineAutomation: { growth: true, scopes: false, paused }, unrelated: 1 });
+  }
+});

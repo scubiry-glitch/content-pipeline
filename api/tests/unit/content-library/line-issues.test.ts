@@ -31,3 +31,10 @@ it('风险和争议独立保留，输入顺序不影响分组', () => {
   expect(assembleIssues([risk, objection, decision])).toEqual(assembleIssues([decision, risk, objection]));
   expect(assembleIssues([risk, objection, decision])[0].facts).toHaveLength(3);
 });
+
+it('结构化议题用实际问题分组，仅折叠等义问题，重启和不同议题分开保留', () => {
+  const a = ['议题：交货日期', '议题：交付时间', '议题：交货日期。重新启动', '议题：退款机制'];
+  const issues = assembleIssues(a.map((text, i) => ({ id: String(i), kind: 'question', text, at: null })));
+  expect(issues.map((i) => i.label)).toEqual(['交付日期', '退款流程']);
+  expect(issues[0].facts.map((f) => f.sources.length)).toEqual([2, 1]);
+});

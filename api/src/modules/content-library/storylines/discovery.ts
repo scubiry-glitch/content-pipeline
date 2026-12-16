@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { sourceKey, type AggregateLine, type Evidence } from './aggregation.js';
-import { normalizedPhrase } from './continuation.js';
+import { normalizedPhrase, timingReference } from './continuation.js';
 
 const generic =
   /^(?:下次|本次|今天|明天|本周|会上|相关|后续|暂时|暂无|大家|具体|其他|如何|需要|项目|关于|继续|讨论|问题|工作|方案|待定|会议|进展|安排|是否|计划|确认|什么)/;
@@ -36,7 +36,12 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     (a, b) => (a.at ?? '').localeCompare(b.at ?? '') || sourceKey(a).localeCompare(sourceKey(b)),
   );
   for (const node of sorted) {
-    if (!node.meetingId || (node.kind !== 'meeting_question' && node.kind !== 'meeting_signal')) continue;
+    if (
+      node.projectConflict ||
+      !node.meetingId ||
+      (node.kind !== 'meeting_question' && node.kind !== 'meeting_signal')
+    )
+      continue;
     const boundary = node.project || [...node.subjects].sort().join('|');
     for (const label of phrases(node)) {
       const k = JSON.stringify([boundary, label]);
@@ -51,14 +56,16 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
   const established = new Map<string, string>();
   for (const [key, bin] of bins) {
     const members = [...bin.members.values()];
-    const second = members.find(n => n.meetingId !== members[0].meetingId);
+    const second = members.find((n) => n.meetingId !== members[0].meetingId);
     if (second) established.set(key, second.at ?? '');
   }
   const ranked = [...bins.entries()]
     .filter(([key]) => established.has(key))
     .sort(
       ([ka, a], [kb, b]) =>
-        established.get(ka)!.localeCompare(established.get(kb)!) || b.label.length - a.label.length || ka.localeCompare(kb),
+        established.get(ka)!.localeCompare(established.get(kb)!) ||
+        b.label.length - a.label.length ||
+        ka.localeCompare(kb),
     );
   for (const [k, bin] of ranked) {
     const items = [...bin.members.values()].filter((n) => !assigned.has(sourceKey(n)));
@@ -74,6 +81,23 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
       members: items.map((node) => ({ node, origins: [key] })),
     });
     for (const item of items) assigned.add(sourceKey(item));
+  }
+  for (const node of sorted) {
+    if (!node.project || !node.meetingId || assigned.has(sourceKey(node))) continue;
+    const topic = timingReference(node.title);
+    if (!topic) continue;
+    const lines = output.filter((l) => l.label.includes(topic) && l.members[0].node.project === node.project);
+    if (lines.length !== 1) continue;
+    const line = lines[0];
+    line.members.push({ node, origins: [line.key] });
+    line.subjects = [
+      ...new Set([...line.subjects, ...node.subjects.flatMap((s) => subjects.get(s) ?? [])]),
+    ].sort();
+    assigned.add(sourceKey(node));
+  }
+  for (const line of output) {
+    const project = line.members[0].node.projectName;
+    if (project && !line.label.includes(project)) line.label = project + ' · ' + line.label;
   }
   return output;
 }
