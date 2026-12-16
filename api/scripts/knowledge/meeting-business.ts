@@ -46,9 +46,12 @@ export async function auditBusiness(
   boundaries = false,
   timeline = false,
   dossiers = false,
+  sources = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
+  if (sources && (!worklines || !projectCards || methodsOnly))
+    throw Error('action sources require project worklines');
   if (dossiers && (!worklines || !commissions || !projectCards || methodsOnly))
     throw Error('dossiers require full project worklines and roles');
   if (timeline && (!worklines || !projectCards || methodsOnly))
@@ -542,7 +545,7 @@ export async function auditBusiness(
                     '../../src/modules/meeting-notes/scope/projectWorklines.js'
                   );
                   return {
-                    boundaryIndex: boundaries || timeline || dossiers ? evidence : undefined,
+                    boundaryIndex: boundaries || timeline || dossiers || sources ? evidence : undefined,
                     lines: worklines
                       ? {
                           first: projectWorklines(evidence, true, history, testIds),
@@ -626,6 +629,23 @@ export async function auditBusiness(
           )
         : undefined;
     const sequenceIndex = cards?.learned?.boundaryIndex;
+    const sourcesFor =
+      sources && sequenceIndex && work && speechRoot && growth
+        ? await (
+            await import('./meeting-sources.js')
+          ).sourceReplay(
+            db,
+            ws,
+            sequenceIndex,
+            visibleDocs,
+            scopes,
+            deny,
+            growth.work.protectedNames,
+            refs,
+            work.progressScore,
+            (xs, mode) => localEvidenceJudge(speechRoot, xs, mode),
+          )
+        : undefined;
     const dossierFor =
       dossiers && work && sequenceIndex && cards?.roles && speechRoot
         ? await (
@@ -723,6 +743,7 @@ export async function auditBusiness(
     const pairs = (group: string[]) => ({
       ...deliveries(group),
       ...moves?.(group),
+      ...(sourcesFor ? { sources: sourcesFor(group) } : {}),
       ...(dossierFor ? { dossiers: dossierFor(group) } : {}),
       ...(timelineFor ? { timeline: timelineFor(group) } : {}),
       ...(boundariesFor ? { boundaries: boundariesFor(group) } : {}),

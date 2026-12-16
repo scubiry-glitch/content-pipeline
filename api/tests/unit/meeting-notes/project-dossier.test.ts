@@ -216,3 +216,24 @@ it('audits source provenance after freezing votes, once per independent archive 
   expect(report.sources).toMatchObject({ records: 3, hit: 1, conflict: 1, unknown: 1, mixedProjects: 1 });
   expect(report.accepted).toMatchObject({ hit: 1, unknown: 1 });
 });
+it('limits each source to individually attributed facts without inheriting unproven decision links', async () => {
+  const docs = [q, a, b, r];
+  const { index, criteria } = await setup();
+  const model = compileDossiers(
+    'w',
+    index,
+    docs,
+    scopes,
+    new Set(),
+    [],
+    criteria,
+    (_id, _scope, key) => key === 'ab' || key === 'ra',
+  );
+  const row = model('q', false);
+  expect(row.dossiers.get('0')?.sources).toHaveLength(1);
+  const episode = row.dossiers.get('0')?.sources[0];
+  expect(episode?.decisions).toEqual([]);
+  expect(episode?.criteria).toEqual([]);
+  expect(episode?.deliveries[0].decision).toBeUndefined();
+  expect(row.accepted).toBeUndefined();
+});

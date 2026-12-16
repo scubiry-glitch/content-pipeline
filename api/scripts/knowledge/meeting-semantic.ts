@@ -267,6 +267,7 @@ async function main() {
     const modes = args.filter(a => a === '--judge' || a === '--methods' || a === '--three-pass' || a === '--project-neighbors' || /^--(speech|role|delivery|brief)-model=/.test(a));
     const attribution=args.find(a=>a.startsWith('--attribution-model='))?.slice('--attribution-model='.length);
     if(args.some(a=>a.startsWith('--attribution-model='))&&(!attribution||!modes.some(m=>m.startsWith('--speech-model=')))) throw Error('attribution requires speech baseline and offline model');
+    if(args.includes('--action-sources')&&!args.includes('--project-worklines'))throw Error('action sources require full worklines');
     if(args.includes('--project-dossiers')&&!args.includes('--commission-roles'))throw Error('project dossiers require commission roles');
     if(args.includes('--project-timeline')&&(!args.includes('--project-worklines')||!args.includes('--project-cards')))throw Error('timeline requires full worklines');
     if(args.includes('--project-boundaries')&&(!args.includes('--project-worklines')||!args.includes('--project-cards')))throw Error('boundaries require full worklines');
@@ -303,6 +304,7 @@ async function main() {
         args.includes('--project-boundaries'),
         args.includes('--project-timeline'),
         args.includes('--project-dossiers'),
+        args.includes('--action-sources'),
       );
       console.log(JSON.stringify(result));
       return;

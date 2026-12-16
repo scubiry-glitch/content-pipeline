@@ -169,6 +169,7 @@ export function compileDossiers(
   deny: ReadonlySet<string>,
   roles: RoleResult['links'],
   criteria: ReadonlySet<string>,
+  attributed?: (meeting: string, scope: string, key: string) => boolean,
 ) {
   const { cards, similarity } = index;
   if (!ws || ws !== cards.workspace) throw Error('dossier workspace mismatch');
@@ -190,9 +191,24 @@ export function compileDossiers(
     const sources = projectSources(cards.rows, q, first, deny);
     const seen = new Set<string>();
     for (const [source, id] of sources) {
-      const s = projects.get(id),
-        rec = records.get(source);
+      const s = projects.get(id);
+      let rec = records.get(source);
       if (!rec || !s || seen.has(rec.family) || (first && (!s.createdAt || s.createdAt >= q.when))) continue;
+      if (attributed) {
+        const decisions = rec.decisions.filter((n) => attributed(source, id, n.key));
+        const deliveries = rec.deliveries
+          .filter((n) => attributed(source, id, n.key))
+          .map((n) => ({
+            ...n,
+            decision: decisions.some((p) => p.key === n.decision) ? n.decision : undefined,
+          }));
+        rec = {
+          ...rec,
+          decisions,
+          deliveries,
+          criteria: decisions.filter((n) => n.criterion).map((n) => n.key),
+        };
+      }
       if (!rec.goals.length || (!rec.decisions.length && !rec.deliveries.length)) continue;
       const archive = dossiers.get(id) ?? {
         scope: id,
