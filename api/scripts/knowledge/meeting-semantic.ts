@@ -268,8 +268,10 @@ async function main() {
     if(args.some(a=>a.startsWith('--dialogue-model='))&&!dialogue)throw Error('dialogue requires a local model');
     const formation=args.find(a=>a.startsWith('--formation-model='))?.slice('--formation-model='.length);
     if(args.some(a=>a.startsWith('--formation-model='))&&!formation)throw Error('formation requires a local model');
+    const forecast = args.find(a=>a.startsWith('--work-forecast='))?.slice('--work-forecast='.length);
+    if (args.some(a=>a.startsWith('--work-forecast=')) && (!forecast || !args.includes('--validate'))) throw Error('work forecast requires validation and local model');
     const evidence = args.includes('--evidence-study');
-    const modes = args.filter(a => a === '--evidence-study' || a === '--turn-recovery' || a === '--project-charters' || a === '--responsibility' || a === '--project-affinity' || a === '--dialogue-reach' || a.startsWith('--dialogue-model=') || a.startsWith('--formation-model=') || a === '--contrast-check' || a === '--catalog-arrival' || a === '--judge' || a === '--methods' || a === '--three-pass' || a === '--project-neighbors' || /^--(speech|role|delivery|brief)-model=/.test(a));
+    const modes = args.filter(a => a.startsWith('--work-forecast=') || a === '--evidence-study' || a === '--turn-recovery' || a === '--project-charters' || a === '--responsibility' || a === '--project-affinity' || a === '--dialogue-reach' || a.startsWith('--dialogue-model=') || a.startsWith('--formation-model=') || a === '--contrast-check' || a === '--catalog-arrival' || a === '--judge' || a === '--methods' || a === '--three-pass' || a === '--project-neighbors' || /^--(speech|role|delivery|brief)-model=/.test(a));
     const attribution=args.find(a=>a.startsWith('--attribution-model='))?.slice('--attribution-model='.length);
     if(args.some(a=>a.startsWith('--attribution-model='))&&(!attribution||!modes.some(m=>m.startsWith('--speech-model=')))) throw Error('attribution requires speech baseline and offline model');
     if(args.includes('--project-contrast')&&!args.includes('--project-forest'))throw Error('contrast requires project forest');
@@ -284,14 +286,14 @@ async function main() {
     if(args.includes('--project-worklines')&&!args.includes('--project-definitions')&&!args.includes('--project-neighbors'))throw Error('worklines require project definitions or neighbors');
     if(args.includes('--project-definitions')&&!args.includes('--project-cards'))throw Error('definitions require project cards');
     const excludes=args.filter(a=>a.startsWith('--exclude-workspace=')).map(a=>a.slice('--exclude-workspace='.length));
-    if(excludes.length&&((!evidence&&!args.includes('--turn-recovery')&&!args.includes('--project-charters')&&!args.includes('--responsibility')&&!args.includes('--project-affinity')&&!args.includes('--dialogue-reach')&&!dialogue&&!formation&&!args.includes('--contrast-check')&&!args.includes('--catalog-arrival')&&!args.includes('--project-definitions')&&!args.includes('--project-neighbors'))||excludes.some(id=>!id)))throw Error('additional exclusions require project definitions or neighbors');
+    if(excludes.length&&((!forecast&&!evidence&&!args.includes('--turn-recovery')&&!args.includes('--project-charters')&&!args.includes('--responsibility')&&!args.includes('--project-affinity')&&!args.includes('--dialogue-reach')&&!dialogue&&!formation&&!args.includes('--contrast-check')&&!args.includes('--catalog-arrival')&&!args.includes('--project-definitions')&&!args.includes('--project-neighbors'))||excludes.some(id=>!id)))throw Error('additional exclusions require project definitions or neighbors');
     if(args.includes('--project-cards') && (!modes.some(m=>m.startsWith('--speech-model='))||attribution))throw Error('project cards require speech baseline');
     const brief = modes.find(a => a.startsWith('--brief-model='));
     const speech = modes.find(a => a.startsWith('--speech-model='));
     const delivery = modes.find(a => a.startsWith('--delivery-model='));
     if (modes.length > 1 || modes.some(a => a.endsWith('-model=')))
       throw Error('expected exactly one offline evaluation mode');
-    if (evidence || args.includes('--turn-recovery') || args.includes('--project-charters') || args.includes('--responsibility') || args.includes('--project-affinity') || args.includes('--dialogue-reach') || dialogue || formation || args.includes('--contrast-check') || args.includes('--catalog-arrival') || args.includes('--project-neighbors') || args.includes('--three-pass') || args.includes('--methods') || brief || speech || delivery || ['--business','--judge','--profiles','--subject-facts','--continuity','--discovery'].some(flag => args.includes(flag))) {
+    if (forecast || evidence || args.includes('--turn-recovery') || args.includes('--project-charters') || args.includes('--responsibility') || args.includes('--project-affinity') || args.includes('--dialogue-reach') || dialogue || formation || args.includes('--contrast-check') || args.includes('--catalog-arrival') || args.includes('--project-neighbors') || args.includes('--three-pass') || args.includes('--methods') || brief || speech || delivery || ['--business','--judge','--profiles','--subject-facts','--continuity','--discovery'].some(flag => args.includes(flag))) {
       const { auditBusiness } = await import('./meeting-business.js');
       const result = await auditBusiness(
         db, ws, [...(excludedWs?[excludedWs]:[]),...excludes], args.includes('--validate'), root, args.includes('--judge'), args.includes('--profiles'),
@@ -300,8 +302,8 @@ async function main() {
         delivery?.slice('--delivery-model='.length),
         speech?.slice('--speech-model='.length),
         brief?.slice('--brief-model='.length),
-        evidence ? 'evidence' : args.includes('--turn-recovery') ? 'turns' : args.includes('--project-charters') ? 'charters' : args.includes('--responsibility') ? 'responsibility' : args.includes('--project-affinity') ? 'affinity' : args.includes('--dialogue-reach') ? 'reach' : dialogue ? 'dialogue' : formation ? 'formation' : args.includes('--contrast-check') ? 'contrast' : args.includes('--catalog-arrival') ? 'arrival' : args.includes('--project-neighbors') ? 'neighbors' : args.includes('--three-pass') ? 'three' : args.includes('--methods') ? 'rank' : false,
-        dialogue ?? formation ?? attribution,
+        forecast ? 'forecast' : evidence ? 'evidence' : args.includes('--turn-recovery') ? 'turns' : args.includes('--project-charters') ? 'charters' : args.includes('--responsibility') ? 'responsibility' : args.includes('--project-affinity') ? 'affinity' : args.includes('--dialogue-reach') ? 'reach' : dialogue ? 'dialogue' : formation ? 'formation' : args.includes('--contrast-check') ? 'contrast' : args.includes('--catalog-arrival') ? 'arrival' : args.includes('--project-neighbors') ? 'neighbors' : args.includes('--three-pass') ? 'three' : args.includes('--methods') ? 'rank' : false,
+        forecast ?? dialogue ?? formation ?? attribution,
         args.includes('--project-cards'),
         args.includes('--project-definitions'),
         args.includes('--project-worklines'),

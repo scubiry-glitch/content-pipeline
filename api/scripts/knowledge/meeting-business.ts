@@ -42,6 +42,7 @@ export async function auditBusiness(
     | 'neighbors'
     | 'arrival'
     | 'contrast'
+    | 'forecast'
     | 'evidence'
     | 'charters'
     | 'responsibility'
@@ -265,13 +266,38 @@ export async function auditBusiness(
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     return readScopeDiscovery(db, ws, docs, await readTypedMeetingSubjects(db, ws, ids));
   };
-  if (methodsOnly === 'responsibility' || methodsOnly === 'charters' || methodsOnly === 'evidence') {
+  if (
+    methodsOnly === 'responsibility' ||
+    methodsOnly === 'charters' ||
+    methodsOnly === 'evidence' ||
+    methodsOnly === 'forecast'
+  ) {
     if (!modelRoot) throw Error('supply a local model directory');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { rosterForBusiness } = await import('../../src/modules/meeting-notes/scope/rosterForBusiness.js');
     const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
     const anchors = await readActionAnchors(db, ws, ids);
     const catalog = scopes.map((s) => ({ ...s, workspace: ws }));
+    if (methodsOnly === 'forecast') {
+      if (!validation || !attributionRoot) throw Error('forecast requires validation and offline judge');
+      const { studyWork } = await import('./meeting-work-forecast.js');
+      const days = new Map(input.map((d) => [d.id, d.date?.slice(0, 10) ?? '']));
+      return studyWork(
+        {
+          workspace: ws,
+          docs: visible.map((d) => ({ ...d, day: days.get(d.id) ?? '' })),
+          anchors,
+          edges: visible.flatMap((d) => facts.get(d.id)?.edges ?? []),
+          names: catalog
+            .filter((s) => s.kind === 'project' && s.status === 'active')
+            .flatMap((s) => [s.name, ...(s.aliases ?? [])]),
+          refs,
+          deny,
+        },
+        (xs) => encodeLocal(modelRoot, xs),
+        (xs) => localEvidenceJudge(attributionRoot, xs, 'advance'),
+      );
+    }
     if (methodsOnly === 'evidence') {
       const { readBoundaryReviews } = await import('./meeting-boundaries.js');
       const { evidenceStudy } = await import('./meeting-evidence-study.js');
