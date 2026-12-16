@@ -1,3 +1,4 @@
+import { auditLabels } from './meeting-label-quality.js';
 import { graphReport } from './meeting-graph.js';
 import { pairAudit } from './meeting-pair-audit.js';
 import { neighborhoodAudit, type Neighbor } from './meeting-neighborhood.js';
@@ -82,6 +83,7 @@ export function buildCaseIndex(
   people: Source[1],
   facts: Source[2],
   windows: ReadonlyMap<string, number[][][]>,
+  corrections: Parameters<typeof auditLabels>[4] = [],
 ) {
   if (!input.workspace) throw Error('workspace required');
   const { meetings } = relationSubjects(input, people, facts);
@@ -129,23 +131,21 @@ export function buildCaseIndex(
   return function replay(layers: Layer[], first: boolean) {
     const { score, guarded, kept, refs, active, admitted } = freezeStack(input, layers, first);
     const byId = new Map(cases.map((t) => [t.d.id, t]));
-    const graph = graphReport(
-      { ...input, docs: cases.map((t) => ({ ...t.d, family: t.family })) },
-      layers,
-      first,
-      (target, source) => {
-        const t = byId.get(target)!,
-          s = byId.get(source)!;
-        if (!t.body || !s.body) return 0;
-        const { speech, stage, semantic } = similarity(t, s);
-        if (!speech && !stage) return 0;
-        const present = (m: Case) =>
-          first ? new Set(m.persons.filter((p) => p.at && p.at < t.d.when).map((p) => p.person)) : m.roster;
-        const shared =
-          Math.max(overlap(present(t), present(s)), overlap(t.actors, s.actors)) + overlap(t.orgs, s.orgs);
-        return ((speech + stage + semantic) / 3) ** 3 * (1 + Math.min(shared, 2) * 0.35);
-      },
-    );
+    const sample = { ...input, docs: cases.map((t) => ({ ...t.d, family: t.family })) };
+    const weight = (target: string, source: string) => {
+      const t = byId.get(target)!,
+        s = byId.get(source)!;
+      if (!t.body || !s.body) return 0;
+      const { speech, stage, semantic } = similarity(t, s);
+      if (!speech && !stage) return 0;
+      const present = (m: Case) =>
+        first ? new Set(m.persons.filter((p) => p.at && p.at < t.d.when).map((p) => p.person)) : m.roster;
+      const shared =
+        Math.max(overlap(present(t), present(s)), overlap(t.actors, s.actors)) + overlap(t.orgs, s.orgs);
+      return ((speech + stage + semantic) / 3) ** 3 * (1 + Math.min(shared, 2) * 0.35);
+    };
+    const graph = graphReport(sample, layers, first, weight);
+    const quality = auditLabels(sample, layers, first, weight, corrections);
     const seedLayers = admitted.filter((_, i) => ['base', 'execution', 'named'].includes(layers[i].name));
     const seeds = new Map(
       cases.map(({ d }) => [d.id, seedLayers.flatMap((l) => l.get(d.id) ?? []).filter((t) => !t.novel)]),
@@ -341,6 +341,7 @@ export function buildCaseIndex(
       history,
       mixed,
       graph,
+      quality,
       consensus: score(common),
       gains: { confirmed, repeated, cross, fallback },
       selective: score(conservative),

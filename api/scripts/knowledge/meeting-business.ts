@@ -113,7 +113,7 @@ export async function auditBusiness(
   const meetings = all.filter((m) => !exclude.has(hash(m.text)));
   const scopes: BusinessScope[] = (
     await db.query(
-      `SELECT s.id,s.entity_id::text AS "entityId",
+      `SELECT s.id,s.parent_scope_id::text AS "parentId",s.entity_id::text AS "entityId",
     to_char(s.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",s.name,s.kind,s.description,s.status,
     array(select a.alias from kernel_registry_entries e join kernel_registry_aliases a on a.entry_id=e.id and a.workspace_id=$1
      where e.workspace_id=$1 and e.kind='scope' and e.state='confirmed' and e.external_key='mn_scope:'||s.id::text and a.alias not like 's-%') aliases

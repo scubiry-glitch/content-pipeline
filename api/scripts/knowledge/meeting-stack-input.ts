@@ -18,6 +18,7 @@ import {
   readMeetingSubjectFacts,
   readTypedMeetingSubjects,
 } from '../../src/modules/content-library/index.js';
+import { readCorrections } from './meeting-corrections.js';
 import { buildCaseIndex } from './meeting-fusion.js';
 import { selectorReport } from './meeting-selector.js';
 import { nominate } from './meeting-three-pass.js';
@@ -81,7 +82,8 @@ export async function compareStack(db: Client, input: Input, encode: Parameters<
     deny,
     roots,
   };
-  const replayCases = buildCaseIndex(scoring, people, organizations, votes.windows);
+  const corrections = await readCorrections(db, ws, ids);
+  const replayCases = buildCaseIndex(scoring, people, organizations, votes.windows, corrections);
   function run(first: boolean) {
     const ranks = new Map(
       votes.decisions.flatMap((t) => (t.project.raw.length ? [[t.d.id, t.project.raw[0]] as const] : [])),
