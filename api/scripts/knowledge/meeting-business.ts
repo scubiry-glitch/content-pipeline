@@ -1,3 +1,4 @@
+import { indexExecution } from '../../src/modules/meeting-notes/scope/projectRetrieval.js';
 import { evaluateWork } from './meeting-work.js';
 import { referenceAudit, deliveryAudit, deliveryChoices } from './meeting-references.js';
 import { businessReport } from './meeting-report.js';
@@ -310,6 +311,11 @@ export async function auditBusiness(
             growth,
             evaluation.rosterDocs,
             [...facts.values()].flatMap((f) => f.edges),
+            await indexExecution(
+              ws,
+              evaluation.rosterDocs.map((m) => ({ ...m, workspace: ws })),
+              (texts) => encodeLocal(modelRoot!, texts),
+            ),
           )
         : undefined;
     const deliveries = (group: string[]) => {

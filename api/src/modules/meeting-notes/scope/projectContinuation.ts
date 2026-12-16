@@ -121,7 +121,7 @@ function connected(edge: ProjectEdge, m: Doc, p: Doc): [Node, Node][] {
   if (to.kind === 'mn.decision' && ['based_on', 'reaffirms'].includes(edge.rel)) return [[from, to]];
   return [];
 }
-function supports(m: Doc, p: Doc, from: Node, to: Node, edge?: ProjectEdge) {
+export function supportsExecution(m: Doc, p: Doc, from: Node, to: Node, edge?: ProjectEdge) {
   const quote = edge && compact(edge.quote);
   const shared = [...from.terms].filter((t) => to.terms.has(t) && (!quote || match(quote, t)));
   if (!shared.some((t) => t.length >= 3) && shared.length < 2) return false;
@@ -148,6 +148,20 @@ function anchor(p: Doc, candidates: Project[], deny: ReadonlySet<string>) {
   return selected;
 }
 
+export function projectEvidence(
+  docs: BusinessMeeting[],
+  catalog: BusinessScope[],
+  deny: ReadonlySet<string>,
+) {
+  const { projects, clean } = prepareCatalog(catalog);
+  const rows = docs
+    .filter((m) => m.when && m.text.trim())
+    .map((m) => prepare(m, clean))
+    .sort((a, b) => a.when.localeCompare(b.when) || a.id.localeCompare(b.id));
+  const anchors = new Map(rows.map((p) => [p.id, anchor(p, projects, deny)]));
+  return { projects, rows, anchors };
+}
+
 // One hop only. Anchors come from the source meeting's own goal and execution.
 // No previous classifier decisions or membership labels enter this function.
 export function projectContinuation(
@@ -160,12 +174,7 @@ export function projectContinuation(
   first: boolean,
 ) {
   if (!ws) return [];
-  const { projects, clean } = prepareCatalog(catalog);
-  const rows = docs
-    .filter((m) => m.when && m.text.trim())
-    .map((m) => prepare(m, clean))
-    .sort((a, b) => a.when.localeCompare(b.when) || a.id.localeCompare(b.id));
-  const anchors = new Map(rows.map((p) => [p.id, anchor(p, projects, deny)]));
+  const { projects, rows, anchors } = projectEvidence(docs, catalog, deny);
   const bySource = new Map<string, ProjectEdge[]>();
   for (const e of [...edges].sort((a, b) => a.id.localeCompare(b.id))) {
     if (e.workspaceId !== ws || !e.id || e.meeting === e.prior) continue;
@@ -191,7 +200,7 @@ export function projectContinuation(
       const unnamed = !mentions(m.body);
       const record = (from: Node, to: Node, edge?: ProjectEdge) => {
         if (projects.some((q) => q !== selected && (q.mentions(from.value) || q.mentions(to.value)))) return;
-        if (!supports(m, p, from, to, edge)) return;
+        if (!supportsExecution(m, p, from, to, edge)) return;
         if (!candidates.has(s.id))
           candidates.set(s.id, {
             meeting: m.id,

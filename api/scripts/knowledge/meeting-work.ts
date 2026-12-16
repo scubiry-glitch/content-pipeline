@@ -1,4 +1,8 @@
 import {
+  retrieveProjects,
+  type indexExecution,
+} from '../../src/modules/meeting-notes/scope/projectRetrieval.js';
+import {
   projectContinuation,
   type ProjectEdge,
 } from '../../src/modules/meeting-notes/scope/projectContinuation.js';
@@ -80,11 +84,9 @@ export function relationAudit(
 }
 // After prediction only. The reference is needed to ask whether that specific
 // project's name was present, never to nominate or rank a candidate.
-export function relationReach(
-  ws: string,
+function unnamedReferences(
   docs: BusinessMeeting[],
   catalog: BusinessScope[],
-  edges: ProjectEdge[],
   refs: Reference[],
   deny: ReadonlySet<string>,
 ) {
@@ -103,6 +105,53 @@ export function relationReach(
     const s = project(m.id);
     return s && !mentions(m, s) ? [{ m, s }] : [];
   });
+  return { visible, project, mentions, missing };
+}
+export function retrievalReach(
+  docs: BusinessMeeting[],
+  catalog: BusinessScope[],
+  near: ReadonlyMap<string, string[]>,
+  refs: Reference[],
+  deny: ReadonlySet<string>,
+) {
+  const { visible, project, mentions, missing } = unnamedReferences(docs, catalog, refs, deny);
+  const stats = {
+    unnamed: missing.length,
+    retrieved: 0,
+    nearestSame: 0,
+    nearestOther: 0,
+    nearestUnknown: 0,
+    same: 0,
+    named: 0,
+    both: 0,
+  };
+  for (const { m, s } of missing) {
+    const sources = (near.get(m.id) ?? []).flatMap((id) => {
+      const p = visible.get(id);
+      if (!p || (p.family || p.id) === (m.family || m.id)) return [];
+      const actual = project(id);
+      return [{ known: !!actual, same: actual === s, named: mentions(p, s) }];
+    });
+    if (!sources.length) continue;
+    stats.retrieved++;
+    if (!sources[0].known) stats.nearestUnknown++;
+    else if (sources[0].same) stats.nearestSame++;
+    else stats.nearestOther++;
+    if (sources.some((t) => t.same)) stats.same++;
+    if (sources.some((t) => t.named)) stats.named++;
+    if (sources.some((t) => t.same && t.named)) stats.both++;
+  }
+  return stats;
+}
+export function relationReach(
+  ws: string,
+  docs: BusinessMeeting[],
+  catalog: BusinessScope[],
+  edges: ProjectEdge[],
+  refs: Reference[],
+  deny: ReadonlySet<string>,
+) {
+  const { visible, project, mentions, missing } = unnamedReferences(docs, catalog, refs, deny);
   function measure(first: boolean) {
     const stats = { linked: 0, same: 0, named: 0, both: 0 };
     for (const { m, s } of missing) {
@@ -138,6 +187,7 @@ export function evaluateWork(
   growth: { arrival: Growth; backfill: Growth },
   docs: BusinessMeeting[],
   edges: ProjectEdge[],
+  index: Awaited<ReturnType<typeof indexExecution>>,
 ) {
   const { rows, reserved, protectedNames } = input;
   const known = new Set(refs.filter((t) => !deny.has(t.meetingId + ':' + t.scopeId)).map((t) => t.meetingId));
@@ -152,6 +202,9 @@ export function evaluateWork(
     const added = continuations.filter((t) =>
       additions.some((a) => a.meeting === t.meeting && a.scope === t.scope),
     );
+    const retrieval = retrieveProjects(index, catalog, deny, pass.ranks, first);
+    const combined = mergeWork(extended, retrieval.choices, catalog);
+    const retrieved = combined.slice(extended.length);
     const prev = first ? growth.arrival : growth.backfill;
     const extra = [
       ...prev,
@@ -170,6 +223,13 @@ export function evaluateWork(
     };
     return {
       stats: {
+        retrieval: {
+          reach: retrievalReach(docs, catalog, retrieval.near, refs, deny),
+          eligible: retrieval.choices.length,
+          added: retrieved.length,
+          unnamed: retrieval.choices.filter((t) => t.unnamed && retrieved.includes(t)).length,
+          ...compare('project', retrieved),
+        },
         continuation: {
           eligible: continuations.length,
           added: added.length,
@@ -183,6 +243,7 @@ export function evaluateWork(
         project: compare('project'),
         client: compare('client'),
       },
+      retrieved: (ids: string[]) => report(ids, first, combined, pass.ranks, extra),
       continued: (ids: string[]) => report(ids, first, extended, pass.ranks, extra),
       score: (ids: string[], withDiscovery = false) =>
         report(ids, first, merged, pass.ranks, withDiscovery ? extra : groups),
@@ -201,12 +262,16 @@ export function evaluateWork(
       unreferenced: {
         ...gap,
         first: arrival.score(gapIds).covered,
+        retrievedFirst: arrival.retrieved(gapIds).covered,
+        retrievedBack: back.retrieved(gapIds).covered,
         continuedFirst: arrival.continued(gapIds).covered,
         continuedBack: back.continued(gapIds).covered,
         back: back.score(gapIds).covered,
       },
     },
     reports: (ids: string[]) => ({
+      retrievedFirst: arrival.retrieved(ids),
+      retrievedBack: back.retrieved(ids),
       continuedFirst: arrival.continued(ids),
       continuedBack: back.continued(ids),
       workFirst: arrival.score(ids),
