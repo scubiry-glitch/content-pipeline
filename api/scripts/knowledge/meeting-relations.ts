@@ -36,15 +36,7 @@ export async function readAttendees(db: SuggestDb, ws: string, ids: string[]) {
   return rows as Attendee[];
 }
 
-export function relationReport(
-  input: Input,
-  people: Attendee[],
-  facts: Fact[],
-  first: boolean,
-  layers: Layer[],
-  operatorOnly = false,
-) {
-  const { score, refs, active, guarded, admitted, kept } = freezeStack(input, layers, first);
+export function relationSubjects(input: Input, people: Attendee[], facts: Fact[]) {
   const docs = input.docs.filter((d) => d.workspace === input.workspace);
   const families = meetingFamilies(
     docs,
@@ -72,9 +64,6 @@ export function relationReport(
         clean(n.quote) &&
         body.includes(clean(n.quote)),
     );
-    const labels = refs.filter(
-      (t) => t.kind === 'project' && t.meetingId === d.id && t.boundAt && (!operatorOnly || t.confirmed),
-    );
     return {
       d,
       body,
@@ -82,10 +71,30 @@ export function relationReport(
       roster: new Set(persons.map((t) => t.person)),
       orgs: new Set(orgs.map((t) => t.subjectEntityId!)),
       actors: new Set(actors.map((n) => n.actor!)),
-      labels,
       family: families.get(d.id)!,
     };
   });
+
+  return { docs, families, meetings };
+}
+
+export function relationReport(
+  input: Input,
+  people: Attendee[],
+  facts: Fact[],
+  first: boolean,
+  layers: Layer[],
+  operatorOnly = false,
+) {
+  const { score, refs, active, guarded, admitted, kept } = freezeStack(input, layers, first);
+  const { docs, families, meetings: subjects } = relationSubjects(input, people, facts);
+  const meetings = subjects.map((subject) => ({
+    ...subject,
+    labels: refs.filter(
+      (t) =>
+        t.kind === 'project' && t.meetingId === subject.d.id && t.boundAt && (!operatorOnly || t.confirmed),
+    ),
+  }));
   type Entry = (typeof meetings)[number];
   const views = [
     'attendees',

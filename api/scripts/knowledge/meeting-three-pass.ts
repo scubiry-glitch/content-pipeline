@@ -238,7 +238,11 @@ export async function nominate(
     }
     return { d, project, client };
   });
-  return { decisions, labels, eligible, docs, features };
+  // Pool existing action and speech windows in memory for offline case retrieval.
+  const windows = new Map(
+    docs.map((d, i) => [d.id, vectors.slice(labels.length + 3 * i + 1, labels.length + 3 * i + 3)]),
+  );
+  return { decisions, labels, eligible, docs, features, windows };
 }
 
 // Each pass sees only one stream and the same directory. The encoder batches

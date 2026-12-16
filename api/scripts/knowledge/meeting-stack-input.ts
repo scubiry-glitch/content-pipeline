@@ -18,6 +18,7 @@ import {
   readMeetingSubjectFacts,
   readTypedMeetingSubjects,
 } from '../../src/modules/content-library/index.js';
+import { buildCaseIndex } from './meeting-fusion.js';
 import { selectorReport } from './meeting-selector.js';
 import { nominate } from './meeting-three-pass.js';
 import { replayDiscovery } from './meeting-discovery.js';
@@ -80,6 +81,7 @@ export async function compareStack(db: Client, input: Input, encode: Parameters<
     deny,
     roots,
   };
+  const replayCases = buildCaseIndex(scoring, people, organizations, votes.windows);
   function run(first: boolean) {
     const ranks = new Map(
       votes.decisions.flatMap((t) => (t.project.raw.length ? [[t.d.id, t.project.raw[0]] as const] : [])),
@@ -163,7 +165,18 @@ export async function compareStack(db: Client, input: Input, encode: Parameters<
     );
     const relations = relationReport(scoring, people, organizations, first, agreement);
     const operatorRelations = relationReport(scoring, people, organizations, first, agreement, true);
-    return { conservative, expanded, broad, clients, singles, selector, relations, operatorRelations };
+    const fusion = replayCases(agreement, first);
+    return {
+      conservative,
+      expanded,
+      broad,
+      clients,
+      singles,
+      selector,
+      relations,
+      operatorRelations,
+      fusion,
+    };
   }
   return { roots: roots.size, first: run(true), back: run(false) };
 }
