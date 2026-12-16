@@ -283,7 +283,7 @@ export async function auditBusiness(
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['stage-participation', 'masked-subjects', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly)) {
+    if (['evolution', 'stage-participation', 'masked-subjects', 'branch-subjects', 'intake-retrieval', 'conditional-ranking', 'work-cohorts'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));

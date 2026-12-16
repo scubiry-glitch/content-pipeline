@@ -1,3 +1,4 @@
+import { sharedWorkStudy } from './meeting-shared-work.js';
 import { L2_RELS } from '../../src/modules/meeting-notes/runs/staged/prompts/align.js';
 import { KIND_SPECS, RECALL_KINDS } from '../../src/modules/meeting-notes/runs/staged/stage2Recall.js';
 import {
@@ -286,6 +287,7 @@ export function evolutionStudy(input: Trial) {
     }
     const corroborated = measure(eligible.filter((p) => (evidence.get(p.meeting)?.size ?? 0) > 1));
     return {
+      sharedWork: sharedWorkStudy(input, all, initial),
       transfer: transferStudy(input, eligible, initial, family),
       byRelation,
       families,
