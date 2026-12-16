@@ -100,6 +100,35 @@ export function discoverLines(nodes: Evidence[], subjects = new Map<string, stri
     ].sort();
     assigned.add(sourceKey(node));
   }
+  // 只用原有决策建立索引，补接结果不能再作为下一次推断的依据。
+  const periods = (text: string) => new Set(normalizedPhrase(text).match(/t\+\d+(?![\d.])/g) ?? []);
+  const anchors = new Map<string, Set<AggregateLine>>();
+  const keyFor = (n: Evidence, term: string) => JSON.stringify([n.project, n.meetingId, n.agendaId, term]);
+  for (const line of output)
+    for (const { node } of line.members) {
+      if (!node.agendaId || node.kind !== 'meeting_signal' || node.signalType !== 'decision') continue;
+      for (const term of periods(node.title)) {
+        const k = keyFor(node, term);
+        if (!anchors.has(k)) anchors.set(k, new Set());
+        anchors.get(k)!.add(line);
+      }
+    }
+  for (const node of sorted) {
+    if (!node.project || !node.meetingId || node.projectConflict || node.decision || assigned.has(sourceKey(node)))
+      continue;
+    if (
+      node.kind !== 'meeting_question' &&
+      !(node.kind === 'meeting_signal' && ['decision', 'commitment'].includes(node.signalType))
+    )
+      continue;
+    const terms = periods(node.title);
+    if (!node.agendaId || terms.size < 2) continue;
+    const targets = new Set([...terms].flatMap((t) => [...(anchors.get(keyFor(node, t)) ?? [])]));
+    if (targets.size !== 1) continue;
+    const [line] = targets;
+    line.members.push({ node, origins: [line.key] });
+    assigned.add(sourceKey(node));
+  }
   const decisions = new Map<string, AggregateLine>();
   for (const line of output)
     for (const { node } of line.members) {
@@ -159,6 +188,12 @@ function agendaTopics(nodes: Evidence[]) {
       terms.has(t) && (frequency.get(n.project + ':' + t)?.size ?? 0) <= Math.max(3, projectMeetings.size * 0.45);
     const direct = [...tokens(n.title)].filter(distinctive);
     const agenda = n.agenda ? [...tokens(n.agenda)].filter(distinctive) : [];
+    if (
+      agenda.includes('退款') &&
+      /全款退(?!房|租|货)|部分退(?!房|租|货)/.test(n.title) &&
+      !direct.includes('退款')
+    )
+      direct.push('退款');
     const overlap = direct.filter((t) => agenda.includes(t));
     // 只有单主题议程可为省略对象的决策补词。问题、行动需正文印证。
     const single =

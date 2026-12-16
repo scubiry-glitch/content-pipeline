@@ -90,3 +90,38 @@ it('不同目标只共享议程，不把开票问题挂到退款决策', () => {
   const x = { ...q('3', '开票渠道如何选择', 'm1', 'p'), agenda: '售后退款' };
   expect(discoverLines([a, b, x])[0].members.map((m) => m.node.id)).toEqual(['1', '2']);
 });
+
+it('同议程已归线决策的账期可补接方案比较，排除冲突、单独期限和跨议程', () => {
+  const d = {
+    ...q('1', '结算周期按T+7执行', 'm', 'p'),
+    kind: 'meeting_signal' as const,
+    signalType: 'decision' as const,
+    scopeIds: [],
+    agendaId: 'a',
+  };
+  const anchor = q('2', '讨论结算周期', 'n', 'p');
+  const follow = { ...q('3', '对比T+3与T+7的利弊', 'm', 'p'), agendaId: 'a' };
+  const rows = [
+    d,
+    anchor,
+    follow,
+    { ...follow, id: '4', agendaId: 'b' },
+    { ...follow, id: '5', title: '开票T+7' },
+    { ...follow, id: '6', projectConflict: true },
+    { ...follow, id: '7', decision: 'other' },
+  ];
+  expect(discoverLines(rows)[0].members.map((m) => m.node.id)).toEqual(['1', '2', '3']);
+  expect(
+    discoverLines([...rows, { ...d, id: '8', title: '交付期限为T+7' }, q('9', '讨论交付期限', 'n', 'p')])
+      .flatMap((l) => l.members)
+      .some((m) => m.node.id === '3'),
+  ).toBe(false);
+});
+it('退款议程下的全款退和部分退可回接，开票不回接', () => {
+  const a = { ...q('1', '退款流程待定', 'm', 'p'), agenda: '退款流程' };
+  const b = { ...q('2', '退款如何处理', 'n', 'p'), agenda: '退款审核' };
+  const c = { ...q('3', '全款退还是部分退', 'm', 'p'), agenda: '退款与开票' };
+  expect(
+    discoverLines([a, b, c, { ...c, id: '4', title: '全款开票吗' }])[0].members.map((m) => m.node.id),
+  ).toEqual(['1', '2', '3']);
+});
