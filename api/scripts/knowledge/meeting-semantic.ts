@@ -282,6 +282,7 @@ async function main() {
       ['--obligations', 'obligations'],
       ['--mandate-proof', 'mandate-proof'],
       ['--captured', 'captured'],
+      ['--evolution', 'evolution'],
     ] as const);
     const trial = [...trials].find(([flag]) => args.includes(flag))?.[1];
     if (trial && !args.includes('--validate')) throw Error('historical replay requires validation');
