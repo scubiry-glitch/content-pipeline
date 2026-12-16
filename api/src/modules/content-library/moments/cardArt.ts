@@ -95,6 +95,54 @@ const MOTIF_RULES: readonly MotifRule[] = [
     ],
   },
   {
+    // 签约、盟约、协作、合作、伙伴、携手、新起点
+    match: /签约|盟约|契约|合作|协作|伙伴|携手|达成一致|共赢|双赢|双方|新起点|新的起点|拿下的这一城/u,
+    subjects: [
+      '敞轩乌木案上一卷盖有朱红方印的素绢盟书，旁置两盏热气微升的青瓷茶瓯与一枝并蒂翠竹，窗外青峦如洗',
+      '江南水榭长案上摊开一幅合璧玉玦与朱印卷轴，案头双盏龙泉青瓷清茶相对，门外石桥连通两岸修竹',
+    ],
+  },
+  {
+    // 旅居、样板城市、康养、山水目的地
+    match: /旅居|样板城市|康养|民宿|景区|山水|古城|小镇|度假/u,
+    subjects: [
+      '层叠青绿山水环抱的江南石桥渡口，白墙黛瓦的临水亭台错落有致，小径通往竹林深处一盏温暖檐灯',
+      '云气微敛的远山脚下，一处清幽青石院落临溪而建，廊下竹椅清茶，远处群峰层叠如画',
+    ],
+  },
+  {
+    // 分歧、争议、反对、各执一词、复盘裁判
+    match: /分歧|争议|反对|不同意|争执|复盘|对立|两派|各执一词|裁判/u,
+    subjects: [
+      '素雅长案上一副对弈未终的楸木棋局，黑白玉子在棋盘中腹势均力敌，旁置一盏未凉青瓷茶，留白待解',
+      '临水凉亭内一张石桌分置两卷不同走向的山水手卷，一旁古铜沙漏细沙徐落，窗外双峰隔江相望',
+    ],
+  },
+  {
+    // 权益、优惠、产品打磨、体验口碑、留存复购
+    match: /权益|优惠|参与意愿|产品|迭代|打磨|体验|口碑|留存|复购|痛点|卖点/u,
+    subjects: [
+      '木作雅室案头一只初成釉色的汝窑天青瓷盏，旁置细竹修坯刀与一盏温润素纱灯，器形端庄凝练',
+      '书斋窗下青石台上一只温润白瓷茶壶正经细笔描金，旁摆朱砂砚与竹笔架，匠心静气跃然素绢',
+    ],
+  },
+  {
+    // 组织、团队、人才、激励、协同、共识
+    match: /团队|组织|人才|激励|分佣|培养|协同|共识|梯队/u,
+    subjects: [
+      '松林石阶旁一架错落有序的宋式水车与竹槽引水入田，清流分渠而行却同归碧潭，远山松柏苍翠',
+      '江南书院庭院中数株修竹并立成林，青石廊道串联起南北两轩，廊下几盏素灯次第点亮',
+    ],
+  },
+  {
+    // 试点、聚焦、布局、节奏、干明白
+    match: /试点|聚焦|布局|节奏|优先级|主线|干明白|先小后大/u,
+    subjects: [
+      '案头一幅展开的青绿山川舆图，图上关键隘口轻镇三枚温润白玉棋子，旁置铜尺与端砚，脉络朗然',
+      '木案上几枚白玉棋子沿一隅稳稳落定，其余半盘留白从容，旁置一枝清瘦墨梅与青瓷水盂',
+    ],
+  },
+  {
     // 诊断、骨架、结构建模、图谱、先后取舍
     match: /诊断|骨架|能力树|图谱|建模|结构|先.{1,18}再|取舍|次序|归纳|演绎/u,
     subjects: [
@@ -156,21 +204,48 @@ const KIND_FRAMING: Readonly<Record<MomentKind, string>> = {
 
 const LIGHT_MOODS: readonly string[] = [
   '清朗晨光斜照',
-  '雨后初霁天光澄明',
-  '秋日午后暖金微光',
+  '天光澄明清透',
+  '午后暖金微光',
   '薄雾初散水气清润',
-  '冬日清透斜阳映照',
-  '暮春微风竹影婆娑',
+  '清透斜阳映照',
+  '微风轻拂光影柔和',
 ];
+
+const CUSTOM_SCENE_FORBIDDEN =
+  /[A-Za-z0-9]|公司|集团|银行|学校|小学|大学|机构|密码|网址|电话|姓名|人物|人影|女子|男子|老人|孩童|文字|题跋|落款|书法|字样|水印|肖像|合影|合同|署名/u;
+
+export function sanitizeCustomCardScene(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string' || /\p{C}/u.test(raw)) return null;
+  const text = raw
+    .replace(/[\u2e80-\u2fdf]/gu, (ch) => CJK_SUPP_MAP[ch] ?? ch)
+    .trim()
+    .replace(/[。！？]+$/u, '');
+  const len = Array.from(text).length;
+  if (len < 12 || len > 80) return null;
+  if (!/^[\p{Unified_Ideograph}，。！？、：；“”「」『』…—]+$/u.test(text)) return null;
+  if (CUSTOM_SCENE_FORBIDDEN.test(text)) return null;
+  return text;
+}
 
 export interface MomentSceneInput {
   kind: MomentKind;
   title: string;
   quote: string;
   body: string;
+  customScene?: string | null;
 }
 
 export function composeMomentCardScene(input: MomentSceneInput): string {
+  const framing = KIND_FRAMING[input.kind];
+  const custom = sanitizeCustomCardScene(input.customScene);
+  if (custom) {
+    const prompt = `${custom}。${framing}。`;
+    if (/[A-Za-z0-9]/u.test(prompt)) {
+      throw new Error('单卡画意包含非纯中文字符，已拦截');
+    }
+    return prompt;
+  }
+
   const combined = normalizeContent(`${input.quote} ${input.title} ${input.body}`);
   const hash = createHash('sha256').update(combined).digest();
   const variant = hash[0] % 2;
@@ -178,7 +253,6 @@ export function composeMomentCardScene(input: MomentSceneInput): string {
 
   const matched = MOTIF_RULES.find((rule) => rule.match.test(combined));
   const subject = matched ? matched.subjects[variant] : KIND_FALLBACKS[input.kind][variant];
-  const framing = KIND_FRAMING[input.kind];
   const prompt = `${subject}。${framing}，${mood}。`;
 
   // 硬护栏：确保提示词绝不夹带任何拉丁字母、阿拉伯数字或敏感标识符
@@ -311,7 +385,8 @@ export async function ensureMomentCardArt(
   const row = existing.rows[0] as
     | { mime_type: 'image/png' | 'image/jpeg'; image_data: Buffer; scene_prompt: string }
     | undefined;
-  if (row?.image_data) {
+  const custom = sanitizeCustomCardScene(opts.customScene);
+  if (row?.image_data && (!custom || row.scene_prompt.includes(custom))) {
     return {
       mimeType: row.mime_type,
       imageData: row.image_data,
@@ -414,19 +489,20 @@ export function startMomentCardArtBackfill(opts: {
     wake = () => { clearTimeout(t); resolve(); };
   });
 
-  async function pending(): Promise<Array<{ ws: string; id: string; rev: string; kind: MomentKind; title: string; quote: string; body: string }>> {
+  async function pending(): Promise<Array<{ ws: string; id: string; rev: string; kind: MomentKind; title: string; quote: string; body: string; artScene: string | null }>> {
     const { rows: wss } = await opts.query('SELECT id::text FROM workspaces ORDER BY id');
-    const out: Array<{ ws: string; id: string; rev: string; kind: MomentKind; title: string; quote: string; body: string }> = [];
+    const out: Array<{ ws: string; id: string; rev: string; kind: MomentKind; title: string; quote: string; body: string; artScene: string | null }> = [];
     for (const { id: ws } of wss) {
       const rows = await opts.tx(ws, async (db) => (await db.query(
-        `SELECT c.id::text, c.source_revision AS rev, c.kind, c.title, c.quote, c.body
+        `SELECT c.id::text, c.source_revision AS rev, c.kind, c.title, c.quote, c.body, c.art_scene AS "artScene"
            FROM cl_moments c
            JOIN assets a ON a.workspace_id = c.workspace_id AND a.id = c.source_id
            ${meetingJoin}
           WHERE c.workspace_id = $1 AND c.kind IS NOT NULL AND c.title IS NOT NULL AND ${visible}
             AND c.source_type = ${sourceType} AND c.source_revision = ${revision}
             AND NOT EXISTS (SELECT 1 FROM cl_moment_card_art x
-              WHERE x.workspace_id = c.workspace_id AND x.moment_id = c.id AND x.source_revision = c.source_revision)
+              WHERE x.workspace_id = c.workspace_id AND x.moment_id = c.id AND x.source_revision = c.source_revision
+                AND (c.art_scene IS NULL OR strpos(x.scene_prompt, rtrim(c.art_scene, '。！？')) > 0))
           ORDER BY c.created_at DESC LIMIT 50`,
         [ws],
       )).rows);
@@ -442,6 +518,7 @@ export function startMomentCardArtBackfill(opts: {
       const art = await ensureMomentCardArt(db, {
         workspaceId: card.ws, momentId: card.id, sourceRevision: card.rev,
         kind: card.kind, title: card.title, quote: card.quote, body: card.body,
+        customScene: card.artScene,
         actorId: 'system:moment-card-art-backfill',
       });
       if (!art) throw Error('no-renderer');

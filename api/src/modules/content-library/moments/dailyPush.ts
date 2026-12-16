@@ -338,6 +338,8 @@ async function sendInteractiveCardViaLarkCli(
 type CandidateRow = MomentCardInput & {
   sourceRevision: string;
   confidentiality: string;
+  artScene?: string | null;
+  cardArtScenePrompt?: string | null;
   cardArtMimeType: string | null;
   cardArtImageData: Buffer | null;
   artMimeType: string | null;
@@ -405,9 +407,10 @@ export async function pushDailyMomentToFeishu(
         LIMIT 1
      )
      SELECT c.id::text, c.kind, c.source_type AS "sourceType", c.source_id AS "sourceId",
-            c.source_revision AS "sourceRevision",
+            c.source_revision AS "sourceRevision", c.art_scene AS "artScene",
             a.title AS "sourceTitle", a.confidentiality,
             ${effectiveSourceAt} AS "sourceAt", c.title, c.quote, c.body, c.turn,
+            cart.scene_prompt AS "cardArtScenePrompt",
             cart.mime_type AS "cardArtMimeType", cart.image_data AS "cardArtImageData",
             art.mime_type AS "artMimeType", art.image_data AS "artImageData"
        FROM cl_moments c
@@ -560,7 +563,11 @@ export async function pushDailyMomentToFeishu(
       if (opts.includeArt !== false) {
         let artMime = candidate.cardArtMimeType;
         let artBytes = candidate.cardArtImageData;
-        if (!artBytes && candidate.sourceRevision) {
+        const customSceneTrim = candidate.artScene?.trim().replace(/[。！？]+$/u, '') || null;
+        const needsCustomArtUpgrade = Boolean(
+          customSceneTrim && (!candidate.cardArtScenePrompt || !candidate.cardArtScenePrompt.includes(customSceneTrim)),
+        );
+        if ((!artBytes || needsCustomArtUpgrade) && candidate.sourceRevision) {
           const generated = await ensureMomentCardArt(db, {
             workspaceId: opts.workspaceId,
             momentId: candidate.id,
@@ -569,6 +576,7 @@ export async function pushDailyMomentToFeishu(
             title: candidate.title,
             quote: candidate.quote,
             body: candidate.body,
+            customScene: candidate.artScene,
             actorId: opts.actorId ?? 'system:moment-daily-push',
             // 单测若传入自定义 fetchFn 而未显式传 artRenderer，默认不发真实外网 Bella 请求，回退已有分类画
             renderer: opts.artRenderer !== undefined ? opts.artRenderer : opts.fetchFn ? null : undefined,

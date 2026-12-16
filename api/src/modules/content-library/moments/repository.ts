@@ -22,7 +22,7 @@ export async function saveMoment(
        source_revision = EXCLUDED.source_revision, kind = EXCLUDED.kind, title = EXCLUDED.title,
        quote = EXCLUDED.quote, body = EXCLUDED.body, turn = EXCLUDED.turn, created_at = now(),
        writing_revision = NULL, writing_catalog = NULL, writing_state = NULL,
-       writing_lease = NULL, writing_attempts = 0, writing_due_at = NULL
+       writing_lease = NULL, writing_attempts = 0, writing_due_at = NULL, art_scene = NULL
      WHERE cl_moments.source_revision <> EXCLUDED.source_revision`,
     [workspaceId, source.sourceType, source.sourceId, source.sourceRevision,
       draft?.kind ?? null, draft?.title ?? null, draft?.quote ?? null, draft?.body ?? null, draft?.turn ?? null],

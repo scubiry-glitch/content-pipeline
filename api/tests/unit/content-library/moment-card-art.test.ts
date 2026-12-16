@@ -51,6 +51,99 @@ describe('一笺一画：按内容提炼脱敏宋画意象并缓存单卡配画'
     }
   });
 
+  it('签约协作、旅居城市、权益打磨与分歧对弈各命中专属意象，且不出现季节自相矛盾', () => {
+    const treatyScene = composeMomentCardScene({
+      kind: 'highlight',
+      title: '拿下的这一城',
+      quote: '第一就是强化沟通协作，今天签约了是一个新的起点，我们双方的团队就保持了很好的沟通。',
+      body: '把这一步单独留出来。',
+    });
+    const resortScene = composeMomentCardScene({
+      kind: 'highlight',
+      title: '山海之间',
+      quote: '把贵阳做成全国旅居产业的第一个样板城市。',
+      body: '一步步立起来。',
+    });
+    const craftScene = composeMomentCardScene({
+      kind: 'echo',
+      title: '两步对调，先坏哪环',
+      quote: '优惠力度直接决定参与意愿，权益设计应先把看得见的便宜做实。',
+      body: '先让人看到实在好处。',
+    });
+    const debateScene = composeMomentCardScene({
+      kind: 'letter',
+      title: '留给时间裁判的分歧',
+      quote: '两派观点各执一词，一方不同意发券，另一方坚持推进。',
+      body: '留给结果检验。',
+    });
+
+    expect(treatyScene).toMatch(/盟书|朱红方印|玉玦|卷轴/u);
+    expect(treatyScene).not.toMatch(/绣眼鸟|嫩绿新芽/u);
+    expect(resortScene).toMatch(/山水|亭台|石桥|渡口|院落/u);
+    expect(craftScene).toMatch(/汝窑|白瓷|描金|釉色/u);
+    expect(debateScene).toMatch(/棋局|手卷|沙漏/u);
+
+    for (const s of [treatyScene, resortScene, craftScene, debateScene]) {
+      expect(s).not.toMatch(/春[^。]*[秋冬]|[秋冬][^。]*春/u);
+      expect(s).not.toMatch(/[A-Za-z0-9]/u);
+    }
+  });
+
+  it('存在合法的模型定制画意 customScene 时优先采用并触发旧兜底画更新，非法画意自动回退本地规则', async () => {
+    const custom = '敞轩乌木案上一卷朱红方印盟书与两盏清茶并置，窗外远山如洗';
+    const scene = composeMomentCardScene({
+      kind: 'highlight',
+      title: '拿下的这一城',
+      quote: '今天签约了是一个新的起点。',
+      body: '记下这一步。',
+      customScene: custom,
+    });
+    expect(scene).toContain(custom);
+
+    const fallback = composeMomentCardScene({
+      kind: 'highlight',
+      title: '拿下的这一城',
+      quote: '今天签约了是一个新的起点。',
+      body: '记下这一步。',
+      customScene: '某银行大厦里两个人物拿着2026年合同合影',
+    });
+    expect(fallback).not.toContain('银行');
+    expect(fallback).not.toContain('人物');
+    expect(fallback).toMatch(/盟书|玉玦|卷轴/u);
+
+    const renderer = {
+      destination: 'https://bella-openapi.ke.com/v1/images/generations',
+      render: vi.fn(async () => ({ mimeType: 'image/png' as const, data: png })),
+    };
+    const staleCacheDb = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('SELECT mime_type')) {
+          return {
+            rows: [{ mime_type: 'image/png', image_data: Buffer.from(png, 'base64'), scene_prompt: '春雨初霁，旧兜底图' }],
+          };
+        }
+        if (sql.includes('INSERT INTO kernel_egress_audit')) return { rows: [{ id: 'audit-upgrade-1' }] };
+        if (sql.includes('INSERT INTO cl_moment_card_art')) return { rows: [{ moment_id: momentId }] };
+        return { rows: [] };
+      }),
+    };
+    const upgraded = await ensureMomentCardArt(staleCacheDb, {
+      workspaceId: ws,
+      momentId,
+      sourceRevision: rev,
+      kind: 'highlight',
+      title: '拿下的这一城',
+      quote: '今天签约了是一个新的起点。',
+      body: '记下这一步。',
+      customScene: custom,
+      renderer,
+    });
+    expect(upgraded?.cached).toBe(false);
+    expect(upgraded?.scenePrompt).toContain(custom);
+    expect(renderer.render).toHaveBeenCalledTimes(1);
+    expect(readFileSync(new URL('../../../src/db/ensureKnowledgeSchema.ts', import.meta.url), 'utf8')).toContain('044-moment-art-scene.sql');
+  });
+
   it('命中同版本缓存时直接复用，未命中时先写外发门禁审计再调渲染器并落库 cl_moment_card_art', async () => {
     const cachedDb = {
       query: vi.fn(async () => ({

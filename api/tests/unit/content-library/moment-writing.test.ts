@@ -103,4 +103,13 @@ describe('照抄写作角度不算写过',()=>{
     expect(await writeNextMoment(tx,workspaceId,writer,env)).toBe('retry');
     expect(events).not.toContain('save');
   });
+  it('GLM 返回合法 scene 时一并写入 art_scene',async()=>{
+    const {tx,db,writer}=fixture();
+    const scene='临窗乌木长案上一束清朗晨光斜照青瓷水盂，旁置墨竹数枝。';
+    writer.write.mockResolvedValueOnce(JSON.stringify({title:'一束光',body:'目光在长桌中央停了一会儿。',scene}));
+    expect(await writeNextMoment(tx,workspaceId,writer,env)).toBe('written');
+    const [save,params]=db.query.mock.calls.at(-1)!;
+    expect(save).toContain('art_scene=$6');
+    expect(params?.[5]).toBe(scene);
+  });
 });

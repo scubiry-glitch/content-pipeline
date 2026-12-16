@@ -32,7 +32,7 @@ beforeAll(async () => {
     CREATE VIEW v_mn_meeting AS SELECT id, workspace_id, created_at AS meeting_date FROM assets WHERE source_kind='meeting';`);
   const audit = readFileSync('src/db/migrations/049-confidentiality-and-egress-audit.sql', 'utf8');
   await db.query(audit.slice(audit.indexOf('CREATE TABLE IF NOT EXISTS kernel_egress_audit')));
-  for (const file of ['037-moments.sql', '038-moment-writing.sql']) {
+  for (const file of ['037-moments.sql', '038-moment-writing.sql', '044-moment-art-scene.sql']) {
     const migration = readFileSync('src/modules/content-library/migrations/' + file, 'utf8');
     await db.query(migration);
     await db.query(migration);

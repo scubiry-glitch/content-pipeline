@@ -124,14 +124,14 @@ export async function settleWritingJob(
     ));
     return 'local';
   }
-  const { title, body } = parsed;
+  const { title, body, scene } = parsed;
   // A timeout, edit, revocation or second claimant during inference invalidates this response.
   const saved = await tx(ws, db => db.query(
-    `UPDATE cl_moments c SET title=$4, body=$5, writing_state='written', writing_lease=NULL, writing_due_at=NULL
+    `UPDATE cl_moments c SET title=$4, body=$5, art_scene=$6, writing_state='written', writing_lease=NULL, writing_due_at=NULL
      FROM assets a ${meetingJoin}
      WHERE ${publicCard} AND c.id=$2 AND c.writing_lease=$3 AND c.writing_state='leased'
        AND c.writing_revision=c.source_revision AND c.writing_due_at>now() RETURNING c.id`,
-    [ws, job.id, job.lease, title, body],
+    [ws, job.id, job.lease, title, body, scene ?? null],
   ));
   return saved.rows.length ? 'written' : 'stale';
 }

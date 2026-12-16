@@ -12,6 +12,7 @@ describe('四种小笺各有写作要求', () => {
       expect(p).toContain('JSON');
       expect(p).toContain('title');
       expect(p).toContain('body');
+      expect(p).toContain('scene');
       expect(p).toContain('不补写');
       expect(p).toContain('不复述');
     }
@@ -111,9 +112,30 @@ describe('GLM 评论句子本身的稿子一律退回，保留规则文案', () 
       ['换了个词，换了条路', '一句话先否定，再换一个说法。前后各三个字，一个像指着做完的东西。'],
     ]) expect(parseMomentWriting(JSON.stringify({ title, body })), title).toBeNull();
   });
-  it('就事论事的稿子照常放行', () => {
+  it('正常论断照常放行', () => {
     expect(parseMomentWriting(JSON.stringify({ title: '先有数，再动手', body: '先拿到数，判断才有底。下一个决定，手里有它需要的那组数吗？' }))).toBeTruthy();
     expect(parseMomentWriting(JSON.stringify({ title: '他们为什么而来', body: '把视线挪到客户那一侧：真正留住人的，是服务变好了，还是问题被解决了？' }))).toBeTruthy();
+  });
+});
+
+describe('GLM 同步产出脱敏宋画构图描述 scene', () => {
+  const base = { title: '先有数，再动手', body: '先拿到数，判断才有底。下一个决定，手里有它需要的那组数吗？' };
+
+  it('放行纯中文无专名的宋画意象 scene，同时兼容旧两字段输出', () => {
+    const scene = '书斋乌木长案上一架黄铜天平与线装算册并置，窗外远山清润。';
+    expect(parseMomentWriting(JSON.stringify({ ...base, scene }))).toEqual({ ...base, scene });
+    expect(parseMomentWriting(JSON.stringify(base))).toEqual(base);
+  });
+
+  it.each([
+    '太短的画面',
+    '案头摆着 2026 年的合同书。',
+    '江南水榭里两位人物正面对面签约。',
+    '一幅带有题跋与落款文字的山水画轴。',
+    '远山银行大楼前的青石长案与茶盏。',
+    '画'.repeat(65),
+  ])('拒绝超长、含数字/人物/文字/机构词的 scene：%s', (badScene) => {
+    expect(parseMomentWriting(JSON.stringify({ ...base, scene: badScene }))).toBeNull();
   });
 });
 

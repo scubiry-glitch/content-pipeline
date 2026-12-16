@@ -6,7 +6,7 @@ const style = [
   '不复述或大段引用原话。不评论句子本身的用词、语序、标点或句式，不说这句话、前半句、后半句、转折、省略号、某个词出现几次之类。',
   '不补写原句没有的事实、数字、动机、因果、身份、地点或日期，不替说话的人下结论。',
   '用常用字，语气克制、亲切。避免口号、评价和套话。只用汉字和中文标点，数字用中文。',
-  '只返回一个 JSON 对象，仅含两个字符串字段 title 与 body。标题二至二十字，正文八至九十字，均为单行。',
+  '只返回一个 JSON 对象，含三个字符串字段 title、body 与 scene。标题二至二十字，正文八至九十字，scene 为十二至六十字的宋代院体小景静物、园林或山水画面描述（紧扣原句主题托意，无人物、文字、题跋、数字、人名、机构名），均为单行。',
   '不要用人名、机构名、链接、占位符、署名或代码围栏。无法忠实写作时返回空对象。',
 ].join('\n');
 
@@ -175,16 +175,35 @@ const metaCommentary = new RegExp([
   '转折|转弯|拐了?个?弯|不是[与和、]而是|而是之后|而是后面|[「“]不是[」”]|[「“]而是[」”]',
 ].join('|'), 'u');
 
-export function parseMomentWriting(raw: string): { title: string; body: string } | null {
+const sceneForbidden = /人物|人影|女子|男子|老人|孩童|文字|题跋|落款|书法|字样|水印|肖像|合影|合同|署名/u;
+
+function safeScene(value: unknown): value is string {
+  if (typeof value !== 'string' || /\p{C}/u.test(value)) return false;
+  const text = value.trim();
+  const length = Array.from(text).length;
+  if (length < 12 || length > 60 || !/^[\p{Unified_Ideograph}，。！？、：；“”「」『』…—]+$/u.test(text)) return false;
+  if ((text.match(/\p{Unified_Ideograph}/gu)?.length ?? 0) < 10 || unsafe(text) || placeholder.test(text) || sceneForbidden.test(text)) return false;
+  return !likelyName.test(text.replace(/(?:[一两三四五六七八九十下这]周后?|周末|周围|一张|这张|那张|一段|这段|那段|阶段|片段|手段|叶子|方向|方法|方式|方案|地方|流程|程序|过程|进程|工程|程度|江上|高光|阳光|白天|曾经|如果|为什么|记得|长案|白瓷|青石|石阶|远山|山水|水榭|松枝|竹影|茶盏|茶瓯)/gu, '，'));
+}
+
+export function parseMomentWriting(raw: string): { title: string; body: string; scene?: string } | null {
   if (typeof raw !== 'string' || raw.length > 2048) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    // JSON.parse overwrites duplicate keys. Require exactly two string keys and two string values.
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length !== 2 ||
-      raw.match(/"(?:[^"\\]|\\.)*"/g)?.length !== 4) return null;
-    const { title, body } = parsed as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const keys = Object.keys(parsed);
+    const hasScene = keys.length === 3 && keys.includes('scene');
+    if (!(keys.length === 2 || hasScene)) return null;
+    if (!keys.includes('title') || !keys.includes('body')) return null;
+    // JSON.parse overwrites duplicate keys. Require exact string-token count matching keys.
+    if (raw.match(/"(?:[^"\\]|\\.)*"/g)?.length !== keys.length * 2) return null;
+    const { title, body, scene } = parsed as Record<string, unknown>;
     if (!safeWriting(title, 2, 20) || !safeWriting(body, 8, 90)) return null;
     if (metaCommentary.test(title) || metaCommentary.test(body)) return null;
+    if (hasScene) {
+      if (!safeScene(scene)) return null;
+      return { title: title.trim(), body: body.trim(), scene: scene.trim() };
+    }
     return { title: title.trim(), body: body.trim() };
   } catch {
     return null;
