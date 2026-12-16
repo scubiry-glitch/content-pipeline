@@ -23,11 +23,23 @@ export async function verifyRoles(cases: Case[], judge: Judge) {
   });
 }
 
-type Claim = { meeting: string; workspace: string; key: string; id: string; text: string; quote: string };
-export async function readAgendaClaims(db: SuggestDb, ws: string, ids: string[]): Promise<Claim[]> {
+type Claim = {
+  meeting: string;
+  workspace: string;
+  key: string;
+  id: string;
+  text: string;
+  quote: string;
+  agenda?: string;
+  at?: string;
+  turns?: number[];
+};
+export async function readAgendaClaims(db: SuggestDb, ws: string, ids: string[], includeVersion = false): Promise<Claim[]> {
   if (!ws || !ids.length) return [];
   const result = await db.query(
     `SELECT DISTINCT k.meeting_id::text AS meeting,k.workspace_id::text AS workspace,
+ ${includeVersion ? `g.id::text AS agenda,k.anchor_turns AS turns,
+ to_char(greatest(k.updated_at,k.created_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,` : ''}
  k.id::text AS id,k.text,k.quote,'mn.'||n.node_type||':'||n.node_id::text AS key
  FROM mn_claims k JOIN assets a ON a.id=k.meeting_id::text AND a.workspace_id=$1
  JOIN mn_agenda_members c ON c.node_type='claim' AND c.node_id=k.id

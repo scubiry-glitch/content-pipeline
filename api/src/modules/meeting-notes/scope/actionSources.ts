@@ -8,6 +8,8 @@ type Anchor = {
   meeting: string;
   key: string;
   turns: number[];
+  at?: string;
+  agendaAt?: string;
   agenda?: string;
   title?: string;
   quote?: string;
@@ -39,15 +41,17 @@ export async function readActionAnchors(db: SuggestDb, ws: string, ids: string[]
   if (!ws || !ids.length) return [];
   const result = await db.query(
     `WITH nodes AS (
- SELECT d.meeting_id::text AS meeting,d.id,'decision' AS kind,d.anchor_turns FROM mn_decisions d
+ SELECT d.meeting_id::text AS meeting,d.id,'decision' AS kind,d.anchor_turns,greatest(d.created_at,d.updated_at) AS written FROM mn_decisions d
  WHERE d.workspace_id=$1 AND d.meeting_id::text=ANY($2::text[]) AND d.source='staged'
  AND d.node_status='active' AND d.retracted_at IS NULL AND d.confidentiality IN ('internal','public')
  AND d.is_current AND d.superseded_by_id IS NULL
  UNION ALL
- SELECT c.meeting_id::text,c.id,'commitment',c.anchor_turns FROM mn_commitments c
+ SELECT c.meeting_id::text,c.id,'commitment',c.anchor_turns,greatest(c.created_at,c.updated_at) FROM mn_commitments c
  WHERE c.workspace_id=$1 AND c.meeting_id::text=ANY($2::text[]) AND c.source='staged'
  AND c.node_status='active' AND c.retracted_at IS NULL AND c.confidentiality IN ('internal','public'))
  SELECT $1::text AS workspace,n.meeting,'mn.'||n.kind||':'||n.id::text AS key,n.anchor_turns AS turns,
+ to_char(n.written AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+ to_char(g.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "agendaAt",
  g.id::text AS agenda,g.title,g.quote,g.anchor_turns AS "agendaTurns"
  FROM nodes n JOIN assets a ON a.workspace_id=$1 AND a.id=n.meeting
  LEFT JOIN mn_agenda_members m ON m.node_type=n.kind AND m.node_id=n.id

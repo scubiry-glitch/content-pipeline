@@ -49,6 +49,7 @@ export async function auditBusiness(
     | 'project-ledger'
     | 'party-ledger'
     | 'obligations'
+    | 'mandate-proof'
     | 'stage-recall'
     | 'directory'
     | 'directory-check'
@@ -290,6 +291,20 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
+  if (methodsOnly === 'mandate-proof') {
+    if (!validation) throw Error('mandate proof requires validation');
+    const { readFirstRun } = await import('./meeting-first-run.js');
+    const { mandateStudy } = await import('./meeting-mandate-proof.js');
+    const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
+    const { readAgendaClaims } = await import('../../src/modules/meeting-notes/scope/commissionRoles.js');
+    return mandateStudy({
+      workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
+      catalog: scopes.map(s => ({ ...s, workspace: ws })), deny, refs,
+      runs: await readFirstRun(db, ws, ids),
+      anchors: await readActionAnchors(db, ws, ids),
+      claims: await readAgendaClaims(db, ws, ids, true),
+    });
+  }
   if (methodsOnly === 'obligations') {
     if (!validation) throw Error('obligations require validation');
     const { readFirstRun, readChanges, obligationStudy } = await import('./meeting-first-run.js');
