@@ -28,7 +28,7 @@ const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ''
 const identity = (a: string, b: string, k: Kind) => JSON.stringify([a, b, k]);
 type Entry = { key: string; kind: string; claim: string; quote: string; actor?: string };
 
-export function workEvidence(d: WorkDoc): Entry[] {
+export function sourceActions(d: WorkDoc): Entry[] {
   const body = norm(d.text);
   const facts: Entry[] = [];
   const seen = new Set<string>();
@@ -52,6 +52,11 @@ export function workEvidence(d: WorkDoc): Entry[] {
       actor: n.actor,
     });
   }
+  return facts;
+}
+
+export function workEvidence(d: WorkDoc): Entry[] {
+  const facts = sourceActions(d);
   // Legacy transcripts still have citable passages. Never present them as Stage nodes.
   if (!facts.length) {
     const parts = d.text.match(/[\s\S]{1,240}/gu) ?? [];
