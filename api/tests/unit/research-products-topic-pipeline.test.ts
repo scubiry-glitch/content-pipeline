@@ -435,3 +435,36 @@ it('externalGap 初审不合规则触发一次修复，修复合规后入选', a
   expect(out.topics).toHaveLength(1);
   expect(out.topics[0].forecast.reviewOn).toBe('2027-03-10');
 });
+
+it('待核验材料只能作线索，不能支撑任一趋势点或单独支撑前瞻',()=>{
+  const first={...ev(U(1),'基线',iso(1)),quote:'覆盖率为10%'};
+  const latest={...ev(U(2),'观测',iso(9)),quote:'覆盖率为20%'};
+  const draft=topic('变化','覆盖率变化',[U(1),U(2)]);
+  for (const index of [0,1]) {
+    const sources=[first,latest].map((e,i)=>i===index?{...e,verification:'pending' as const}:e);
+    expect(externalGap(run(),{...draft,tier:'加速趋势',trend} as any,sources)).toContain('待核验');
+    expect(externalGap(run(),{...draft,tier:'前瞻',forecast} as any,sources)).toBeUndefined();
+    expect(externalGap(run(),{...draft,tier:'前瞻',forecast} as any,[sources[index]])).toContain('前瞻');
+  }
+});
+it('同址补搜拿到原文时使用新证据，不复用内部同址材料或待核验摘要',async()=>{
+  const url='https://www.cs.com.cn/new.html';
+  const r=run({evidence:[
+    {...ev(U(3),'私有记录'),origin:url,sourceId:null,confidentiality:'internal'},
+    {...ev(U(4),'旧摘要'),origin:url,sourceUrl:url,verification:'pending'},
+  ]});
+  const candidate={key:'覆盖率提高',title:'市场覆盖率提高',tier:'当期高热',mechanism:'覆盖率提高',keywords:['覆盖率'],preliminaryIds:[U(4)]};
+  let received:string[]=[];
+  const out=await runTopicPipeline(r,{
+    ws:'ws1',tx:async (_ws,fn)=>fn({query:async()=>({rows:[{id:U(9),sourceId:'new',digest:'digest'}]})} as never),
+    gather:async()=>[{title:'覆盖率提高',url,snippet:'摘要',content:'覆盖率正文',publishedAt:iso(9),source:'中证网'}],
+    model:async(_t,_i,data:any)=>{
+      if (!data.candidate) return {candidates:[candidate]};
+      received=data.evidence.map((e:any)=>e.id);
+      return {topic:topic(candidate.key,candidate.title,[U(9)])};
+    },
+  });
+  expect(received).toEqual([U(9)]);
+  expect(out.topics).toHaveLength(1);
+  expect(r.input.evidence?.find(e=>e.id===U(4))?.verification).toBe('pending');
+});

@@ -36,6 +36,8 @@ export function externalGap(r: Run, t: Topic, evidence: Evidence[]): string | un
     })) return '当期高热缺少截稿前 72 小时内已核验的外部原始来源';
   }
   if (t.tier === '前瞻') {
+    if (!cited.some(e => e.verification !== 'pending' && (e.originalUrl || e.sourceUrl) && Date.parse(e.observedAt) <= cutoff))
+      return '前瞻至少需要一条截稿前非待核验的公开来源支撑先行信号';
     const f = t.forecast;
     if (!f || !Number.isInteger(f.months) || f.months < 3 || f.months > 12 ||
         !f.signal.trim() || !f.disproof.trim() || f.signal.trim() === f.disproof.trim())
@@ -54,6 +56,7 @@ export function externalGap(r: Run, t: Topic, evidence: Evidence[]): string | un
     const url = source?.originalUrl || source?.sourceUrl;
     if (!source || !url || !point.excerpt.trim() || !source.quote.includes(point.excerpt))
       return '趋势观测未绑定本题的原始引文';
+    if (source.verification === 'pending') return '趋势观测不能使用待核验材料，请改用可定位的原始来源';
     if (originals.has(url) && originals.get(url) !== source.id) return '趋势不能把同稿转载计为多次观测';
     const excerpt = point.excerpt.replace(/\s+/g, '');
     if (excerpts.has(excerpt)) return '不同链接中的相同引文不能证明趋势变化';

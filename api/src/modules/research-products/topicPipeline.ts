@@ -72,6 +72,7 @@ const reviewInstructions =
   '输出 {topic:{...}} 或 {rejectedReason:"..."}：能成题就给完整 topic（gates T1-T8、scores、density、counterClaim、lossIfWrong 齐全，' +
   'evidenceIds 只能引用材料.evidence 里的 ID）；证据不足、机制不在本区范围、或与 history/dismissedTopics 冲突且无增量，就给 rejectedReason 说清死因。' +
   '当期高热必须引用截稿前72小时内非pending的原始来源，incremental说明为何今天关注。' +
+  '待核验材料仅作补充线索。趋势每个观测点、前瞻的先行信号均须引用截稿前非pending的公开来源。' +
   '仅加速趋势填写 trend:{metric,points:[{day,excerpt,evidenceId}]}。同指标从基线到最新至少两点，间隔7–30天，按日递增，排除转载。' +
   'day 优先使用对应证据的 publishedDay（报期时区 YYYY-MM-DD），若取原文更早日期须在 excerpt 中包含该日期原文（如 11月25日 或 2026-11-25）；excerpt 逐字摘自 quote（最多160字），包含对应观测，evidenceId 须同时列在 evidenceIds。' +
   '仅前瞻填写 forecast:{months,signal,disproof,reviewOn}，分别为3至12的整数月数、先行信号、反证条件、晚于报期且不超过报期顺延 months 个月同日的复查日 YYYY-MM-DD（如报期 2026-12-11、months=3 上限为 2027-03-11，不得填 2027-03-31）。' +
@@ -153,7 +154,8 @@ async function deepen(
         );
         return { id: saved as string, sourceId: (row.rows[0]?.sourceId ?? null) as string | null, digest: (row.rows[0]?.digest ?? '') as string };
       })) as { id: string; sourceId: string | null; digest: string };
-      const existing = r.input.evidence?.find((e) => e.id === q.id || e.origin === entry.origin);
+      if (!q.sourceId) continue;
+      const existing = r.input.evidence?.find((e) => e.id === q.id && e.sourceId && e.confidentiality === 'public');
       if (existing) {
         fresh.push(existing);
         continue;
@@ -181,13 +183,16 @@ function reviewContext(r: Run, c: (z.infer<typeof draftSchema>['candidates'])[nu
   const relevant = initial.filter(
     (e) => rel.has(e.id) || kw.some((k) => e.title.toLowerCase().includes(k) || (e.quote ?? '').toLowerCase().includes(k)),
   );
-  const evidence = [...new Map([...relevant, ...fresh].map(e => [e.id, e])).values()];
+  // 只在本题的公开材料内优先采用同址正文，不改原快照或其他候选的引用。
+  const pool = [...new Map([...relevant, ...fresh].map(e => [e.id, e])).values()];
+  const originals = new Set(pool.filter(e => e.verification !== 'pending' && e.sourceUrl).map(e => e.sourceUrl));
+  const evidence = pool.filter(e => e.verification !== 'pending' || !e.sourceUrl || !originals.has(e.sourceUrl));
   return {
     date: r.issue_date,
     scope: r.input.config.scope,
     rules: r.input.config.rules,
     timezone: r.input.config.timezone,
-    candidate: c,
+    candidate: { ...c, preliminaryIds:c.preliminaryIds.filter(id=>evidence.some(e=>e.id===id)) },
     evidence: presentEvidence(evidence, r.input.config.timezone),
     eventGroups: eventContext(evidence),
     history: r.input.history?.filter(h=>!h.key.startsWith('internal-')),
