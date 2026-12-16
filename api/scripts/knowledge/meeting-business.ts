@@ -47,9 +47,11 @@ export async function auditBusiness(
   timeline = false,
   dossiers = false,
   sources = false,
+  forest = false,
 ) {
   if (!(await db.query("select current_setting('transaction_read_only')='on' as safe")).rows[0]?.safe)
     throw Error('read-only required');
+  if (forest && !sources) throw Error('project forest requires action sources');
   if (sources && (!worklines || !projectCards || methodsOnly))
     throw Error('action sources require project worklines');
   if (dossiers && (!worklines || !commissions || !projectCards || methodsOnly))
@@ -644,6 +646,7 @@ export async function auditBusiness(
             refs,
             work.progressScore,
             (xs, mode) => localEvidenceJudge(speechRoot, xs, mode),
+            forest,
           )
         : undefined;
     const dossierFor =

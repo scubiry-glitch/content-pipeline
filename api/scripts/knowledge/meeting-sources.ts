@@ -22,6 +22,7 @@ export function sourceReport<T extends { covered: number }>(
   deny: ReadonlySet<string>,
   first: boolean,
   score: (ids: string[], extra: Selection[]) => T,
+  graph?: (sample: string[], first: boolean, open: ReadonlySet<string>, chosen: Claim[]) => unknown,
 ) {
   const open = new Set(sample.filter((id) => !score([id], []).covered));
   const eligible = links.filter((t) => sample.includes(t.meeting) && !deny.has(t.meeting + ':' + t.scope));
@@ -114,6 +115,7 @@ export function sourceReport<T extends { covered: number }>(
     selected: measure(chosen, kind),
   });
   return {
+    ...(graph ? { forest: graph(sample, first, open, chosen) } : {}),
     open: open.size,
     covered,
     afterProjects,
@@ -138,6 +140,7 @@ export async function sourceReplay<T extends { covered: number }>(
   refs: Reference[],
   score: (first: boolean, ids: string[], extra: Selection[]) => T,
   judge: Input[6],
+  forest = false,
 ) {
   const anchors = await readActionAnchors(
     db,
@@ -155,6 +158,17 @@ export async function sourceReplay<T extends { covered: number }>(
   );
   const frozen = (first: boolean) =>
     index.cards.rows.filter((r) => !score(first, [r.id], []).covered).map((r) => model(r.id, first));
+  const graph = forest
+    ? (await import('./meeting-forest.js')).forestReplay(
+        ws,
+        index,
+        scopes,
+        deny,
+        links.filter((t) => t.kind === 'project' && t.verified),
+        refs,
+        score,
+      )
+    : undefined;
   const arrival = frozen(true),
     back = frozen(false);
   return (ids: string[]) => ({
@@ -164,7 +178,25 @@ export async function sourceReplay<T extends { covered: number }>(
       rechecked: links.filter((t) => t.classified).length,
       verified: links.filter((t) => t.verified).length,
     },
-    first: sourceReport(ids, links, arrival, refs, deny, true, (sample, extra) => score(true, sample, extra)),
-    back: sourceReport(ids, links, back, refs, deny, false, (sample, extra) => score(false, sample, extra)),
+    first: sourceReport(
+      ids,
+      links,
+      arrival,
+      refs,
+      deny,
+      true,
+      (sample, extra) => score(true, sample, extra),
+      graph,
+    ),
+    back: sourceReport(
+      ids,
+      links,
+      back,
+      refs,
+      deny,
+      false,
+      (sample, extra) => score(false, sample, extra),
+      graph,
+    ),
   });
 }
