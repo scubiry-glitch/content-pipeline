@@ -1,3 +1,5 @@
+import { pairAudit } from './meeting-pair-audit.js';
+import { neighborhoodAudit, type Neighbor } from './meeting-neighborhood.js';
 import { freezeStack, type Layer } from './meeting-stack.js';
 import { relationSubjects } from './meeting-relations.js';
 
@@ -134,6 +136,8 @@ export function buildCaseIndex(
     const stableResults = new Map<string, Map<string, Profile[]>>();
     const businessResults = new Map<string, Map<string, Profile[]>>();
     function experiment(mode: 'intrinsic' | 'history' | 'mixed') {
+      const pairs = pairAudit(input.deny);
+      const audit = neighborhoodAudit(input.deny);
       const maps = {
         speech: new Map<string, Profile[]>(),
         stage: new Map<string, Profile[]>(),
@@ -179,6 +183,7 @@ export function buildCaseIndex(
             if (ids.size !== 1 || prior === null || (prior && prior.id !== id)) byFamily.set(s.family, null);
             else if (!prior) byFamily.set(s.family, { source: s, id });
           }
+          const neighbors: (Neighbor & { source: string })[] = [];
           const options: Options = new Map();
           const halves: Options[] = [new Map(), new Map()];
           const next = new Map<string, number>();
@@ -188,8 +193,23 @@ export function buildCaseIndex(
             const created = active.get(id)?.createdAt;
             if (first && (!created || created >= target.when)) continue;
             const match = similarity(t, s);
+            const priorPeople = present(s);
             const relation =
-              Math.max(overlap(persons, present(s)), overlap(t.actors, s.actors)) + overlap(t.orgs, s.orgs);
+              Math.max(overlap(persons, priorPeople), overlap(t.actors, s.actors)) + overlap(t.orgs, s.orgs);
+            const shared = (prefix: string, a: Set<string>, b: Set<string>) =>
+              [...a].filter((k) => b.has(k)).map((k) => prefix + k);
+            neighbors.push({
+              source: s.d.id,
+              id,
+              speech: match.speech,
+              stage: match.stage,
+              semantic: match.semantic,
+              groups: [
+                ...shared('attendee:', persons, priorPeople),
+                ...shared('actor:', t.actors, s.actors),
+                ...shared('org:', t.orgs, s.orgs),
+              ],
+            });
             // Stratify by identity before splitting. Related versions already
             // count as one source. A singleton only occurs in one half.
             const half = next.get(id) ?? next.size % 2;
@@ -200,6 +220,8 @@ export function buildCaseIndex(
               bucket.set(id, vote);
             }
           }
+          pairs.observe(target.id, kind, neighbors);
+          audit.predict(target.id, kind, neighbors);
           pools.push({ meeting: target.id, kind, options });
           const winners = decide(options);
           const id = winners.support;
@@ -252,6 +274,8 @@ export function buildCaseIndex(
       const cascade = new Map([...conservative, ...fill(maps.support, conservative)]);
       return {
         ...result,
+        pairs: pairs.report(score, guarded, new Map([...maps.support, ...maps.agreed])),
+        review: audit.report(score, guarded, new Map([...maps.support, ...maps.agreed])),
         stable: score(stable),
         stableGain: score(fill(stable, guarded)),
         business: score(business),
