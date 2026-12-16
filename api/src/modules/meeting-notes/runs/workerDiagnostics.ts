@@ -1,3 +1,4 @@
+import { databaseReady } from '../../../kernel/operations/readiness.js';
 // runs/workerDiagnostics.ts — MN_WORKER_ONLY 执行器的 localhost-only 诊断端点 + 并发热更新
 //
 // 背景（2026-12-08）：laptop-worker 以 MN_WORKER_ONLY=true 跑（无 HTTP），主控要验证
@@ -37,12 +38,12 @@ export function startWorkerDiagnosticsServer(opts: WorkerDiagnosticsOpts): void 
   const host = opts.host ?? '127.0.0.1';
   const app = Fastify({ logger: false });
 
-  app.get('/health', async () => ({
-    ok: true,
-    mode: 'worker-only',
-    workerId: process.env.WORKER_ID ?? null,
-    pid: process.pid,
-  }));
+  let probe: Promise<boolean> | undefined;
+  app.get('/health', async (_request,reply) => {
+    const ok = await (probe ??= databaseReady(()=>opts.runEngine.probeDatabase()).finally(()=>{probe=undefined;}));
+    if (!ok) reply.code(503);
+    return {ok, database:ok?'ready':'unavailable',mode:'worker-only',workerId:process.env.WORKER_ID ?? null,pid:process.pid};
+  });
 
   app.get('/meeting-notes/runs/_diagnostics', async () => {
     const diag = await opts.runEngine.getDiagnostics();

@@ -112,7 +112,7 @@ export class CeoRunQueue {
           const queuedAgeMs = Number.isFinite(createdMs) && createdMs > 0 ? Math.max(0, nowMs - createdMs) : 0;
           const decision = canFallbackClaimQueueItem({
             task: 'ceo',
-            allowBusyFallbackAfterMs: 15_000,
+            allowBusyFallbackAfterMs: 0,
             workerId,
             preferredWorker: preferred,
             liveWorkers,
@@ -131,13 +131,14 @@ export class CeoRunQueue {
         const claimed = await this.deps.db.query(
           `UPDATE mn_runs
               SET state = 'running', started_at = NOW(),
-                  preferred_worker = COALESCE(preferred_worker, target_worker),
+                  preferred_worker = COALESCE(preferred_worker, target_worker, 'local-mac'),
                   target_worker = $2,
                   metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('ceoRunStartedAt', NOW()::text)
             WHERE id = $1::uuid AND state = 'queued'
               AND (next_retry_at IS NULL OR next_retry_at <= NOW())
-              AND NOT EXISTS (SELECT 1 FROM dispatch_workers w WHERE w.workspace_id=mn_runs.workspace_id
-                AND w.worker=$2 AND w.paused)
+              AND EXISTS (SELECT 1 FROM dispatch_workers w WHERE w.workspace_id=mn_runs.workspace_id
+                AND w.worker=$2 AND NOT w.paused AND 'ceo'=ANY(w.features)
+                AND w.heartbeat>clock_timestamp()-interval '90 seconds')
             RETURNING id`,
           [chosenRow.id, workerId],
         );

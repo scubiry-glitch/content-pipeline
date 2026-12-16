@@ -99,6 +99,7 @@ export async function processNextRemoteInfographicJob(deps: {
   withWorkspace: InfographicWorkspaceTx;
   renderer: InfographicRenderer;
   workerId: string;
+  instance?: string;
   maxAttempts?: number;
   log?: (msg: string) => void;
 }): Promise<ProcessInfographicResult> {
@@ -112,19 +113,19 @@ export async function processNextRemoteInfographicJob(deps: {
       const installed = await db.query(
         "SELECT to_regclass('content_infographic_jobs') AS jobs, to_regclass('dispatch_workers') AS workers",
       );
-      if (!installed.rows[0]?.jobs) return null;
-
-      await reclaimTimedOutInfographicJobs(db, ws, maxAttemptsDefault);
+      if (!deps.instance || !installed.rows[0]?.jobs || !installed.rows[0]?.workers) return null;
 
       let liveWorkers: Worker[] = [];
       if (installed.rows[0]?.workers) {
         const liveRes = await db.query(
-          `SELECT worker, features, free, paused
+          `SELECT worker, features, free, paused, instance
              FROM dispatch_workers
             WHERE workspace_id = $1 AND heartbeat > now() - interval '90 seconds'`,
           [ws],
         );
-        if (liveRes.rows.some(r=>r.worker===deps.workerId && r.paused)) return null;
+        if (!liveRes.rows.some(r=>r.worker===deps.workerId && !r.paused &&
+          r.features.includes('infographic') && r.instance===deps.instance)) return null;
+        await reclaimTimedOutInfographicJobs(db, ws, maxAttemptsDefault);
         liveWorkers = liveRes.rows.filter(r=>!r.paused) as Worker[];
       }
 
@@ -159,7 +160,7 @@ export async function processNextRemoteInfographicJob(deps: {
           liveWorkers,
           failedWorkers: candidate.failed_workers,
           queuedAgeMs,
-          allowBusyFallbackAfterMs: 60_000,
+          allowBusyFallbackAfterMs: 0,
           offlineGraceMs: 30_000,
           nowMs,
         });
@@ -172,14 +173,17 @@ export async function processNextRemoteInfographicJob(deps: {
                   target_worker = $2,
                   last_worker = $2,
                   started_at = now(),
-                  preferred_worker = COALESCE(preferred_worker, target_worker)
+                  preferred_worker = COALESCE(preferred_worker, target_worker, 'volcano-beijing')
             WHERE workspace_id = $1
               AND id = $3::uuid
               AND status = 'queued'
+              AND EXISTS (SELECT 1 FROM dispatch_workers w WHERE w.workspace_id=$1 AND w.worker=$2
+                AND w.instance=$4::uuid AND NOT w.paused AND 'infographic'=ANY(w.features)
+                AND w.heartbeat>clock_timestamp()-interval '90 seconds')
               AND (next_retry_at IS NULL OR next_retry_at <= now())
           RETURNING id::text, workspace_id::text, input_hash, system_prompt, user_prompt,
                     attempts, max_attempts, failed_workers, preferred_worker`,
-          [ws, deps.workerId, candidate.id],
+          [ws, deps.workerId, candidate.id, deps.instance],
         );
         if (res.rows[0]) {
           if (decision.failover) {
@@ -231,7 +235,7 @@ export async function processNextRemoteInfographicJob(deps: {
         let hasFallback = false;
         if (hasDispatch.rows[0]?.workers) {
           const liveRes = await db.query(
-            `SELECT worker, features, free, paused
+            `SELECT worker, features, free, paused, instance
                FROM dispatch_workers
               WHERE workspace_id = $1 AND heartbeat > now() - interval '90 seconds'`,
             [claimed!.workspace_id],
@@ -293,6 +297,7 @@ export function startRemoteInfographicWorker(opts: {
     process.stdout.write(msg + '\n');
   });
   const renderer = configuredInfographicRenderer(env);
+  if (!opts.dispatch) return { async stop() {} };
   if (!renderer) {
     log(`🖼️ [infographic-worker] 未检测到 Bella/Gemini 出图凭证，跳过远程出图消费 (worker=${opts.workerId})`);
     return {
@@ -319,6 +324,7 @@ export function startRemoteInfographicWorker(opts: {
             withWorkspace: opts.withWorkspaceTx,
             renderer,
             workerId: opts.workerId,
+            instance: opts.dispatch?.instance,
             log,
           });
           if (!res.processed) break;

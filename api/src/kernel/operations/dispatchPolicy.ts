@@ -208,10 +208,10 @@ export function canFallbackClaimQueueItem(params: {
     return {allowed:false,failover:false,reason:'explicit-cloud-only'};
   if (params.routeMode === 'locked')
     return {allowed: preferred === workerId, failover:false, reason:'locked'};
-  if (params.routeMode === 'auto') {
-    const own = liveWorkers.find(w => w.worker === workerId);
-    const allowed = (!own || (own.free > 0 && own.features.includes(task))) && !prunedFailed[workerId];
-    return {allowed,failover:allowed && preferred !== workerId,reason:'auto'};
+  if (params.routeMode === 'auto' || (!preferred && (task === 'ceo' || task === 'meeting' || task === 'infographic'))) {
+    const winner = choose(task, liveWorkers, {failedWorkers: prunedFailed, nowMs});
+    const primary = fallbackOrder(task)[0];
+    return {allowed: winner === workerId, failover: winner === workerId && workerId !== primary, reason:'auto'};
   }
 
   // If this worker is cooling down and a healthy eligible live peer exists, yield to the peer.
@@ -239,7 +239,7 @@ export function canFallbackClaimQueueItem(params: {
   const preferredCoolingDown = prunedFailed[preferred] !== undefined;
 
   if (preferredLive && !preferredCoolingDown) {
-    const delay = params.allowBusyFallbackAfterMs ?? (params.routeMode === 'preferred' ? 90_000 : undefined);
+    const delay = params.allowBusyFallbackAfterMs ?? (params.routeMode === 'preferred' ? 0 : undefined);
     const busyFallback =
       delay != null &&
       preferredLive.free <= 0 &&

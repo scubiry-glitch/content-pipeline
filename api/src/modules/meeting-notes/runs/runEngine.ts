@@ -860,6 +860,7 @@ export class RunEngine {
   }
 
   /** 2026-12-08 · MN_RUN_CONCURRENCY 热更新：安全动态调整执行并发（只提高/降低上限，不动在途 run） */
+  probeDatabase() { return this.deps.db.query('SELECT 1 AS ok'); }
   dispatchInstance?: string;
   get dispatchSlots() { return this.queue; }
 

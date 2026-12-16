@@ -32,6 +32,7 @@ it('支持首选选举、失败冷却重试切换、offline接管、信息图备
       'src/modules/content-library/migrations/039-dispatch.sql',
       'src/modules/content-library/migrations/040-dispatch-retry-fallback.sql',
       'src/modules/content-library/migrations/045-worker-redundancy.sql',
+      'src/modules/content-library/migrations/046-infographic-consumers.sql',
     ]) {
       const sql = readFileSync(file, 'utf8');
       await db.query(sql);
@@ -154,6 +155,10 @@ it('支持首选选举、失败冷却重试切换、offline接管、信息图备
         [ws],
       );
       const jobId = inserted.rows[0].id as string;
+      const legacy = await db.query(
+        "UPDATE content_infographic_jobs SET status='running',claimed_by='legacy-quality' WHERE workspace_id=$1 AND id=$2 RETURNING id",
+        [ws,jobId]);
+      expect(legacy.rowCount).toBe(0);
       const failOnce = await processNextRemoteInfographicJob({
         listWorkspaces: async () => [ws],
         withWorkspace: tx as any,
@@ -163,7 +168,7 @@ it('支持首选选举、失败冷却重试切换、offline接管、信息图备
             throw Error('Bella 出图网关返回 HTTP 503');
           }),
         },
-        workerId: 'volcano-beijing',
+        workerId: 'volcano-beijing', instance:cloud.instance,
       });
       expect(failOnce.status).toBe('retrying');
       await db.query('UPDATE content_infographic_jobs SET next_retry_at=now() WHERE id=$1::uuid', [jobId]);
@@ -174,7 +179,7 @@ it('支持首选选举、失败冷却重试切换、offline接管、信息图备
           destination: 'https://bella-openapi.ke.com/v1/images/generations',
           render: vi.fn(async () => ({ mimeType: 'image/png', data: VALID_PNG })),
         },
-        workerId: 'local-mac',
+        workerId: 'local-mac', instance:macMini.instance,
       });
       expect(succeedMac).toEqual({ processed: true, jobId, status: 'succeeded' });
       expect(n).toBe(4);

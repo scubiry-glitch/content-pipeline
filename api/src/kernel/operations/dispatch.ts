@@ -1,3 +1,4 @@
+import { workerMetrics } from './workerMetrics.js';
 import { hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import {
@@ -70,7 +71,7 @@ export function createDispatch(opts: {
   if (!(KNOWN_WORKERS as readonly string[]).includes(worker)) throw Error('未知执行节点');
   const instance = randomUUID();
   const machine = opts.machine || hostname();
-  const build = opts.build || 'g1.1';
+  const build = opts.build || 'g1.1-stable';
   const features = new Set<Feature>(opts.features.filter(f=>isWorkerEligibleForTask(worker,f)));
   const active = new Set<string>();
   let closed = false;
@@ -336,6 +337,7 @@ export async function workerPanel(db: Db, ws: string, change?: {worker:string; i
   const nodes = status.workers ?? [];
   const merged = nodes.some(w=>w.worker===beijing && w.features.includes('meeting'));
   const workers = nodes.filter(w=>!merged || w.worker!=='cloud-worker-14' || w.online);
-  return {workers, tasks:(status.tasks??[]).map(({task,worker,outcome,leased,attempts}) =>
+  const metrics = await workerMetrics(db,ws);
+  return {workers, metrics, tasks:(status.tasks??[]).map(({task,worker,outcome,leased,attempts}) =>
     ({task,worker,outcome,leased,attempts})), runs:runs.rows, mailbox:mail.rows[0]};
 }

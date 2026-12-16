@@ -7,7 +7,9 @@ type NodeInfo = {
   worker: string; instance: string; machine: string | null; build: string | null; features: string[];
   online: boolean; paused: boolean; capacity: number; free: number; heartbeat: string;
 };
+type Metric = {worker:string; total:number; succeeded:number; waitSec:number|null; runSec:number|null; takeovers:number};
 type Panel = {
+  metrics?: Metric[];
   workers: NodeInfo[];
   runs: {worker:string; module:string; state:string; total:number}[];
   tasks: {worker:string; task:string; outcome:string; leased:boolean; attempts:number}[];
@@ -18,6 +20,16 @@ const names: Record<string,string> = {
   art:'配图',infographic:'信息图',enrich:'文档分析',mn:'会议',
 };
 const endpoint = '/meeting-notes/workers';
+function Results({row}: {row?: Metric}) {
+  if (!row) return <small>24 小时内暂无已结束任务</small>;
+  const seconds=(n:number|null)=>n==null?'—':n+' 秒';
+  return <dl className="worker-results">
+    <div><dt>成功率</dt><dd>{Math.round(row.succeeded/row.total*1000)/10}% <small>({row.succeeded}/{row.total})</small></dd></div>
+    <div><dt>平均排队</dt><dd>{seconds(row.waitSec)}</dd></div>
+    <div><dt>平均执行</dt><dd>{seconds(row.runSec)}</dd></div>
+    <div><dt>接管任务</dt><dd>{row.takeovers} 次</dd></div>
+  </dl>;
+}
 export function WorkerSettings() {
   const [data,setData] = useState<Panel>();
   const [error,setError] = useState('');
@@ -50,6 +62,7 @@ export function WorkerSettings() {
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p>正在读取节点…</p>}
     {data?.workers.length===0 && <p>工作区尚无注册节点。</p>}
+    <p>最近 24 小时统计已结束的会议、CEO 和信息图任务。排队时间截至最后一次领取，接管按实际节点与已记录首选不一致计。数据库状态根据最近 90 秒的心跳写入判断。</p>
     {data?.workers.map(w=>{
       const occupied=w.capacity-w.free;
       const jobs=data.runs.filter(r=>r.worker===w.worker).map(r=>(names[r.module]??r.module)+(r.state==='queued'?'排队':'运行')+' '+r.total);
@@ -59,12 +72,16 @@ export function WorkerSettings() {
         <small>{w.machine??'主机未上报'} · {w.build??'旧版本'} · {w.instance.slice(0,8)}</small>
         <p>{w.features.map(f=>names[f]??f).join(' · ')}</p>
         {w.online && <div className="worker-cap"><progress max={w.capacity} value={occupied}/>占用 {occupied} / {w.capacity}</div>}
+        <Results row={data.metrics?.find(m=>m.worker===w.worker)}/>
+        <p>数据库心跳 · {error?'状态未知':w.online?'正常':'已过期'}</p>
         {jobs.length>0 && <p>{jobs.join(' · ')}</p>}
         {tasks.map(t=><p key={t.task}>{names[t.task]??t.task} · {t.leased?'运行中':t.outcome==='retry'?'等待重试':'失败'} · 已尝试 {t.attempts} 次</p>)}
         <footer><small>最近心跳 {new Date(w.heartbeat).toLocaleString()}</small>
           <button disabled={busy||!w.build||!!error} onClick={()=>toggle(w)}>{w.paused?'恢复接单':'暂停接单'}</button></footer>
       </article>;
     })}
+    {data?.metrics?.filter(m=>!data.workers.some(w=>w.worker===m.worker)).map(m=>
+      <article className="pref-card pref-block" key={m.worker}><b>{m.worker} · 未注册</b><Results row={m}/></article>)}
     {data && <p>信笺写作已领取 {data.mailbox.leased} 张，其中 {data.mailbox.due} 张租约到期。独立收件箱由搬运任务管理。</p>}
   </section>;
 }

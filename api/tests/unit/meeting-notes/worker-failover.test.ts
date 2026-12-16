@@ -259,7 +259,7 @@ describe('mn_runs 与 CEO 节点重试降级', () => {
           return { rows: calls === 1 ? [row] : [] };
         }
         if (sql.includes('FROM dispatch_workers')) {
-          return { rows: [{ workspace_id: ws, worker: 'laptop-worker', features: ['ceo'], free: 1 }] };
+          return { rows: [{ workspace_id: ws, worker: 'local-mac', features: ['ceo'], free: 1 }, { workspace_id: ws, worker: 'laptop-worker', features: ['ceo'], free: 1 }] };
         }
         if (sql.includes("SET state = 'running'")) return { rows: [{ id: runId }] };
         if (sql.includes("SET state = 'queued'")) {

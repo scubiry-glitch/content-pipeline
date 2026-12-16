@@ -94,10 +94,9 @@ reset; mkdir -p "$ST"; echo $(( $(date +%s) - 10 )) >"$ST/kicks"; seq_lines "10 
 
 echo "丢包链路：探测超时但隧道仍在收数据"
 reset; echo 20000 >"$ROOT/rx-step"; seq_lines "10 6000" "10 6000" "10 6000" "10 6000"
-[ "$(run 3)" = 0 ] && grep -q "链路拥塞" "$ROOT/out.log" && ok "在收数据时假死探测前 3 次不重启" || bad "在收数据时前 3 次不应重启，实际 $(kicks)"
-[ "$(run 1)" = 1 ] && grep -q "不再按拥塞豁免" "$ROOT/out.log" && ok "拥塞豁免用完（第 4 次）即重启" || bad "豁免用完应重启，实际 $(kicks)"
-reset; echo 20000 >"$ROOT/rx-step"; seq_lines "10 6000" "10 6000" "10 6000" "0 200" "10 6000" "10 6000" "10 6000"
-[ "$(run 7)" = 0 ] && ok "中间一次探测成功会清零拥塞计数" || bad "探测成功应清零拥塞计数，实际 $(kicks)"
+[ "$(run 3)" = 1 ] && ok "有字节流量也在第三次握手失败后重启" || bad "数据包不代表数据库可用"
+reset; echo 20000 >"$ROOT/rx-step"; seq_lines "10 6000" "10 6000" "0 200" "10 6000" "10 6000"
+[ "$(run 5)" = 0 ] && ok "探测成功清零失败计数" || bad "成功后仍按连续失败重启"
 reset; echo 20000 >"$ROOT/rx-step"; seq_lines "0 3500" "0 3500" "0 3500" "0 3500" "0 3500" "0 3500"
 [ "$(run 6)" = 0 ] && ok "在收数据时变慢不重启" || bad "在收数据时变慢不应重启，实际 $(kicks)"
 reset; echo 100 >"$ROOT/rx-step"; seq_lines "10 6000" "10 6000" "10 6000"

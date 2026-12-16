@@ -18,7 +18,7 @@ function createInfographicMockDb(
 ) {
   const cache = new Map<string, string>();
   const jobs: Array<any> = [];
-  const workers = [...initialWorkers];
+  const workers = initialWorkers.map(w=>({...w,instance:'registered'}));
   let dailyCalls = 0;
 
   const fakeDb = {
@@ -42,7 +42,7 @@ function createInfographicMockDb(
       if (sql.includes("to_regclass('dispatch_workers') AS workers")) {
         return { rows: [{ workers: workers.length ? 'dispatch_workers' : null }], rowCount: 1 };
       }
-      if (sql.includes('FROM dispatch_workers')) {
+      if (sql.trimStart().startsWith('SELECT') && sql.includes('FROM dispatch_workers')) {
         return { rows: workers, rowCount: workers.length };
       }
       if (sql.includes('SELECT output FROM content_model_job_cache')) {
@@ -224,6 +224,7 @@ describe('远程 Worker 信息图出图队列', () => {
     };
     expect(
       await processNextRemoteInfographicJob({
+      instance: 'registered',
         listWorkspaces: async () => [ws],
         withWorkspace: withWs,
         renderer: localRenderer,
@@ -234,6 +235,7 @@ describe('远程 Worker 信息图出图队列', () => {
 
     // volcano-beijing 认领并调 Bella Seedream 出图
     const work = await processNextRemoteInfographicJob({
+      instance: 'registered',
       listWorkspaces: async () => [ws],
       withWorkspace: withWs,
       renderer: localRenderer,
@@ -281,6 +283,7 @@ describe('远程 Worker 信息图出图队列', () => {
       }),
     };
     const attempt1 = await processNextRemoteInfographicJob({
+      instance: 'registered',
       listWorkspaces: async () => [ws],
       withWorkspace: withWs,
       renderer: failingRenderer,
@@ -300,6 +303,7 @@ describe('远程 Worker 信息图出图队列', () => {
     jobs[0].next_retry_at = new Date(Date.now() - 1000);
     expect(
       await processNextRemoteInfographicJob({
+      instance: 'registered',
         listWorkspaces: async () => [ws],
         withWorkspace: withWs,
         renderer: failingRenderer,
@@ -312,6 +316,7 @@ describe('远程 Worker 信息图出图队列', () => {
       render: vi.fn(async () => ({ mimeType: 'image/png', data: VALID_PNG })),
     };
     const attempt2 = await processNextRemoteInfographicJob({
+      instance: 'registered',
       listWorkspaces: async () => [ws],
       withWorkspace: withWs,
       renderer: okRenderer,
@@ -349,6 +354,7 @@ describe('远程 Worker 信息图出图队列', () => {
       }),
     };
     const res = await processNextRemoteInfographicJob({
+      instance: 'registered',
       listWorkspaces: async () => [ws],
       withWorkspace: withWs,
       renderer: badReqRenderer,
@@ -392,6 +398,7 @@ describe('远程 Worker 信息图出图队列', () => {
     };
     // 第一次回收变为 queued（next_retry_at=+10s），下一次过期即失败达到上限则 failed
     await processNextRemoteInfographicJob({
+      instance: 'registered',
       listWorkspaces: async () => [ws],
       withWorkspace: withWs,
       renderer: okRenderer,
@@ -405,6 +412,7 @@ describe('远程 Worker 信息图出图队列', () => {
     jobs[0].timedOut = true;
     jobs[0].claimed_by = 'local-mac';
     await processNextRemoteInfographicJob({
+      instance: 'registered',
       listWorkspaces: async () => [ws],
       withWorkspace: withWs,
       renderer: okRenderer,

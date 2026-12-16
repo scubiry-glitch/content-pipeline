@@ -236,6 +236,7 @@ export async function readRemoteInfographicJob(
 export async function processNextRemoteInfographicJob(deps: {
   listWorkspaces: () => Promise<string[]>;
   withWorkspace?: InfographicWorkspaceTx;
+  instance?: string;
   renderer: InfographicRenderer;
   workerId: string;
   maxAttempts?: number;
@@ -251,6 +252,7 @@ export function startRemoteInfographicWorker(opts: {
   query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
   workerId: string;
   withWorkspaceTx?: InfographicWorkspaceTx;
+  dispatch?: import('../../../kernel/operations/dispatch.js').Dispatch;
   pollMs?: number;
   log?: (msg: string) => void;
 }) {
