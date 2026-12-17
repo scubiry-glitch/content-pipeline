@@ -60,6 +60,7 @@ export async function auditBusiness(
     | 'memory-trial'
     | 'memory-search'
     | 'open-recall'
+    | 'commission-contrast'
     | 'relation-history'
     | 'memory-prediction'
     | 'memory-budget'
@@ -237,7 +238,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'open-recall'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'commission-contrast', 'open-recall'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -487,7 +488,8 @@ export async function auditBusiness(
     const { readStageRelations, readStageEndpoints } = await import('../../src/modules/content-library/index.js');
     const { languageStudy } = await import('./meeting-project-language.js');
     const factsById = new Map((await readStageRelations(db, ws, ids)).map(f => [f.id, f]));
-    const subjects = (await readStageEndpoints(db, ws, ids)).flatMap(e => {
+    const endpoints = await readStageEndpoints(db, ws, ids);
+    const subjects = endpoints.flatMap(e => {
       const f = factsById.get(e.id);
       if (!f || e.side !== 'subject' || f.meetingId !== e.meetingId || f.workspaceId !== e.workspaceId ||
           f.subject !== e.name || f.quote !== e.quote) return [];
@@ -504,6 +506,17 @@ export async function auditBusiness(
         const { openRecall } = await import('./meeting-open-recall.js');
         const { readEvolution } = await import('./meeting-evolution.js');
         return openRecall(dated, base, xs => encodeLocal(modelRoot, xs), memoryTriggers, await readEvolution(db, ws, ids));
+      }
+      if (methodsOnly === 'commission-contrast') {
+        const { commissionContrast } = await import('./meeting-commission-contrast.js');
+        const { verifiedEvolution } = await import('../../src/modules/meeting-notes/scope/evolutionGraph.js');
+        const { readEvolution } = await import('./meeting-evolution.js');
+        const graph = verifiedEvolution({
+          workspace: ws, docs: dated.docs, runs: dated.finished, ...await readEvolution(db, ws, ids),
+        });
+        const reports = new Set(graph.ordered.filter(e => ['progresses', 'completes'].includes(e.rel)).map(e => e.meeting));
+        return commissionContrast({ ...dated, facts: [...factsById.values()], endpoints }, base, reports,
+          xs => encodeLocal(modelRoot, xs));
       }
       if (methodsOnly === 'relation-history') {
         const { historyStudy } = await import('./meeting-relation-history.js');

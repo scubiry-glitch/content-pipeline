@@ -293,6 +293,7 @@ async function main() {
       ['--memory-budget', 'memory-budget'],
       ['--memory-prediction', 'memory-prediction'],
       ['--open-recall', 'open-recall'],
+      ['--commission-contrast', 'commission-contrast'],
       ['--relation-history', 'relation-history'],
       ['--project-recall', 'project-recall'],
       ['--project-residual', 'project-residual'],
