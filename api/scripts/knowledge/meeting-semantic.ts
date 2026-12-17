@@ -290,6 +290,7 @@ async function main() {
       ['--business-memory', 'business-memory'],
       ['--memory-trial', 'memory-trial'],
       ['--memory-search', 'memory-search'],
+      ['--memory-budget', 'memory-budget'],
       ['--project-recall', 'project-recall'],
       ['--project-residual', 'project-residual'],
       ['--project-language', 'project-language'],
@@ -308,7 +309,9 @@ async function main() {
     ] as const);
     const trial = [...trials].find(([flag]) => args.includes(flag))?.[1];
     const memory = args.filter(a => a.startsWith('--memory-model=')).map(a => a.slice('--memory-model='.length));
-    if ((trial === 'memory-trial' || trial === 'memory-search') ? memory.length !== 1 || !memory[0] : memory.length > 0)
+    const needsReader = trial === 'memory-trial' || trial === 'memory-search';
+    if (needsReader ? memory.length !== 1 || !memory[0] :
+        memory.length > 0 && (trial !== 'memory-budget' || memory.length !== 1 || !memory[0]))
       throw Error('memory trial requires one local memory model');
     const peer = args.filter(a => a.startsWith('--fact-peer=')).map(a => a.slice('--fact-peer='.length));
     if (peer.length && (trial !== 'fact-roles' || peer.length !== 1 || !peer[0] || peer[0] === root))
