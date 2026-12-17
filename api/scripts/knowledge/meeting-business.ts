@@ -20,6 +20,37 @@ import { readProjectAgendas } from '../../src/modules/meeting-notes/scope/projec
 import { planTags } from '../../src/modules/meeting-notes/scope/autoScope.js';
 
 const hash = (s: string) => createHash('sha256').update(s.replace(/\s+/g, '')).digest('hex');
+async function readReplayFeedback(db: Client, ws: string) {
+  const excluded = (
+    await db.query(
+      "select meeting_id,scope_id from mn_scope_suggestions where workspace_id=$1 and state='rejected'",
+      [ws],
+    )
+  ).rows;
+  const hasEvents = (await db.query("select to_regclass('mn_scope_tag_events') is not null as ready")).rows[0]?.ready;
+  if (hasEvents)
+    excluded.push(
+      ...(
+        await db.query(
+          "select meeting_id,scope_id from mn_scope_tag_events where workspace_id=$1 and event='excluded'",
+          [ws],
+        )
+      ).rows,
+    );
+  const deny = new Set(excluded.map((x) => x.meeting_id + ':' + x.scope_id));
+  const refs = (
+    await db.query(
+      `SELECT m.meeting_id::text as "meetingId",m.bound_by IS NOT NULL as confirmed,s.kind,s.id as "scopeId",
+   to_char(m.bound_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "boundAt"
+   FROM mn_scope_members m join mn_scopes s on s.id=m.scope_id and s.workspace_id=$1
+   WHERE m.workspace_id=$1 AND s.kind IN ('project','client') AND s.status='active'
+   AND m.reason IS DISTINCT FROM 'adr008:classification:v1'`,
+      [ws],
+    )
+  ).rows;
+  return { refs, deny, hasEvents };
+}
+
 export async function auditBusiness(
   db: Client,
   ws: string,
@@ -62,6 +93,7 @@ export async function auditBusiness(
     | 'open-recall'
     | 'commission-contrast'
     | 'relation-history'
+    | 'feedback-free'
     | 'reference-sources'
     | 'activity-replay'
     | 'activity-memory'
@@ -174,33 +206,12 @@ export async function auditBusiness(
   const banned = (s: { name: string; kind: string }) =>
     blocked.some((x) => x.role === s.kind && norm(x.name) === norm(s.name));
   for (const s of scopes) if (banned(s)) s.status = 'blocked';
-  const excluded = (
-    await db.query(
-      "select meeting_id,scope_id from mn_scope_suggestions where workspace_id=$1 and state='rejected'",
-      [ws],
-    )
-  ).rows;
-  const hasEvents = (await db.query("select to_regclass('mn_scope_tag_events') is not null as ready")).rows[0]?.ready;
-  if (hasEvents)
-    excluded.push(
-      ...(
-        await db.query(
-          "select meeting_id,scope_id from mn_scope_tag_events where workspace_id=$1 and event='excluded'",
-          [ws],
-        )
-      ).rows,
-    );
-  const deny = new Set(excluded.map((x) => x.meeting_id + ':' + x.scope_id));
-  const refs = (
-    await db.query(
-      `SELECT m.meeting_id::text as "meetingId",m.bound_by IS NOT NULL as confirmed,s.kind,s.id as "scopeId",
-   to_char(m.bound_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "boundAt"
-   FROM mn_scope_members m join mn_scopes s on s.id=m.scope_id and s.workspace_id=$1
-   WHERE m.workspace_id=$1 AND s.kind IN ('project','client') AND s.status='active'
-   AND m.reason IS DISTINCT FROM 'adr008:classification:v1'`,
-      [ws],
-    )
-  ).rows;
+  const blind = methodsOnly === 'feedback-free';
+  if (blind && !validation) throw Error('feedback-free replay requires validation');
+  const loadFeedback = async () => readReplayFeedback(db, ws);
+  const { refs, deny, hasEvents } = blind
+    ? { refs: [], deny: new Set<string>(), hasEvents: false }
+    : await loadFeedback();
   const projects = refs.filter((t) => t.kind === 'project');
   const pool = new Map(
     meetings
@@ -241,7 +252,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -295,7 +306,7 @@ export async function auditBusiness(
     const { readIntake, intakeStudy } = await import('./meeting-intake.js');
     const { readCaptured, readDeliveries } = await import('../../src/modules/meeting-notes/scope/deliveryScopes.js');
     const captured = await readCaptured(db, ws, ids);
-    const { initialTitles, receipts, sources: receiptSources } = await readIntake(db, ws, ids);
+    const { initialTitles, receipts, sources: receiptSources } = await readIntake(db, ws, ids, blind ? 'feedback-free' : undefined);
     timing.initialTitles = initialTitles;
     if (memoryMode) memoryTriggers = new Set([...timing.finished.keys(), ...receipts.keys()]);
     timing.firstDelivery = await readDeliveries(db, ws, input, true, captured);
@@ -334,6 +345,17 @@ export async function auditBusiness(
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
+    }
+    if (blind) {
+      const { feedbackFreeReport } = await import('./meeting-feedback-free.js');
+      return feedbackFreeReport({
+        workspace: ws, base,
+        docs: input.map(m => ({ id: m.id, workspace: ws, when: m.ingestedAt ?? '', family: family(m) })),
+        catalog: scopes.map(s => ({ ...s, workspace: ws })),
+      }, async () => {
+        const { readSources } = await import('./meeting-reference-sources.js');
+        return { ...await loadFeedback(), sources: await readSources(db, ws, ids) };
+      });
     }
     if (methodsOnly === 'reference-sources') {
       if (!validation) throw Error('source audit requires validation');

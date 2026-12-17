@@ -2,7 +2,7 @@ import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRep
 import { intakeTags } from '../../src/modules/meeting-notes/scope/intakeScope.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
-export async function readIntake(db: SuggestDb, ws: string, ids: string[]) {
+export async function readIntake(db: SuggestDb, ws: string, ids: string[], mode?: 'feedback-free') {
   const sources = new Map<string, 'channel' | 'share' | 'failed'>();
   const initialTitles = new Map<string, string>(),
     receipts = new Map<string, string>();
@@ -18,8 +18,8 @@ export async function readIntake(db: SuggestDb, ws: string, ids: string[]) {
     AND r.started_at>=a.created_at AND r.finished_at>=r.started_at
     AND NOT EXISTS (SELECT 1 FROM mn_runs p WHERE p.workspace_id=$1 AND p.scope_id=r.scope_id
       AND p.module='mn' AND p.scope_kind='meeting' AND p.state='succeeded')
-    AND NOT EXISTS (SELECT 1 FROM mn_scope_members m WHERE m.workspace_id=$1 AND m.meeting_id=r.scope_id
-      AND m.bound_at<=r.finished_at)) AS failed
+    ${mode === 'feedback-free' ? '' : `AND NOT EXISTS (SELECT 1 FROM mn_scope_members m WHERE m.workspace_id=$1 AND m.meeting_id=r.scope_id
+      AND m.bound_at<=r.finished_at)`}) AS failed
  FROM assets a LEFT JOIN meeting_note_sources s ON s.workspace_id=$1 AND s.id::text=a.source_id::text
  LEFT JOIN meeting_note_imports i ON i.id::text=a.metadata->>'import_job_id' AND i.source_id=s.id AND a.id=ANY(i.asset_ids::text[])
  WHERE a.workspace_id=$1 AND a.id=ANY($2::text[]) AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
