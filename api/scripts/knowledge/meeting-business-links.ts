@@ -12,6 +12,10 @@ export function randomHit(total: number, matches: number) {
 
 type Rows = ReturnType<Awaited<ReturnType<typeof businessMemory>>>;
 type LinkedMeeting = {
+  semanticSix: string[];
+  unionSix: string[];
+  hearing: Rows[number]['project']['hearing'];
+  proposed?: string;
   meeting: string;
   body?: string;
   stage?: string;
@@ -32,9 +36,13 @@ type LinkedMeeting = {
 export function gradeLinks(input: LanguageInput, stage: Rows, body: Rows, first: boolean) {
   const originals = new Map(body.map((r) => [r.meeting, r]));
   const rows: LinkedMeeting[] = stage.map(({ meeting, links }) => {
-    const { links: original, passages } = originals.get(meeting)!;
+    const { links: original, passages, semanticSix, unionSix, project } = originals.get(meeting)!;
     return {
       meeting,
+      semanticSix,
+      unionSix,
+      hearing: project.hearing,
+      proposed: project.corroborated,
       work: passages?.work ?? [],
       mixed: passages?.mixed ?? [],
       lexical: passages?.lexical ?? [],
@@ -72,7 +80,7 @@ export function gradeLinks(input: LanguageInput, stage: Rows, body: Rows, first:
     return !!created && !!when && created >= when;
   });
   function group(sample: LinkedMeeting[]) {
-    function check(key: Exclude<keyof LinkedMeeting, 'meeting'>) {
+    function check(key: Exclude<keyof LinkedMeeting, 'meeting' | 'hearing' | 'proposed'>) {
       const counts = { same: 0, different: 0, unknown: 0, none: 0 };
       for (const r of sample) {
         const value = r[key];
@@ -86,11 +94,40 @@ export function gradeLinks(input: LanguageInput, stage: Rows, body: Rows, first:
       }
       return counts;
     }
+    const hearing = {
+      action: 0,
+      available: 0,
+      nearest: 0,
+      contrast: 0,
+      ready: 0,
+      supported: 0,
+      absent: 0,
+      unknown: 0,
+      wrong: 0,
+      repairable: 0,
+    };
     let expected = 0;
     const delta = { recovered: 0, displaced: 0, retained: 0 };
     for (const r of sample) {
       const target = single(r.meeting);
+      const h = r.hearing;
+      if (h) {
+        hearing.action++;
+        if (h.nearest.length) hearing.available++;
+        if (target && h.nearest.includes(target)) hearing.nearest++;
+        if (target && h.contrast.includes(target)) hearing.contrast++;
+        if (h.ready) {
+          hearing.ready++;
+          if (!target) hearing.unknown++;
+          else if (h.contrast.includes(target)) hearing.supported++;
+          else hearing.absent++;
+        }
+      }
       if (!target) continue;
+      if (r.proposed && r.proposed !== target) {
+        hearing.wrong++;
+        if (h?.ready && h.contrast.includes(target)) hearing.repairable++;
+      }
       expected += randomHit(r.bodyPool.length, r.bodyPool.filter((id) => single(id) === target).length);
       const found = (ids: string[]) => ids.some((id) => single(id) === target);
       const base = found(r.bodyShortlist),
@@ -101,6 +138,9 @@ export function gradeLinks(input: LanguageInput, stage: Rows, body: Rows, first:
     }
     return {
       total: sample.length,
+      semanticSix: check('semanticSix'),
+      unionSix: check('unionSix'),
+      hearing,
       delta,
       expected,
       work: check('work'),

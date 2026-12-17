@@ -378,3 +378,38 @@ it('reconciles recovered and displaced projects under a fixed budget, including 
   expect(report.rawFirst.corroborated.project.hit).toBeGreaterThan(0);
   expect(JSON.stringify(report)).not.toMatch(/朝花|档案|胶片|2025/);
 });
+function assignments() {
+  const x = data();
+  for (const d of x.docs) {
+    const key = 'mn.decision:' + d.id;
+    const quote = d.text.split('\n')[0];
+    d.nodes.push({ key, kind: 'mn.decision', quote, text: quote, sourceText: quote, originalAction: true });
+    x.anchors.push({ meeting: d.id, workspace: x.workspace, key, turns: [1], at: x.finished.get(d.id) });
+  }
+  return x;
+}
+it('can contrast earlier projects only with clock-valid actions, without any target label', async () => {
+  const x = assignments();
+  x.refs = x.refs.filter((r) => r.meetingId !== '6');
+  const read = async () =>
+    (await businessMemory(x, byBatch, new Set(x.docs.map((d) => d.id))))(true, false, true).find(
+      (r) => r.meeting === '6',
+    )!.project.hearing;
+  const before = await read();
+  expect(before?.contrast.sort()).toEqual(['x', 'y']);
+  expect(before?.ready).toBe(true);
+  x.anchors[5].at = x.docs[6].when;
+  expect((await read())?.ready).toBe(false);
+  x.anchors[5].at = x.finished.get('5');
+  x.deny = new Set(['6:y']);
+  expect((await read())?.ready).toBe(false);
+});
+it('reports the equal-budget six-meeting trial without leaking actions or labels', async () => {
+  const x = assignments();
+  const r = await businessMemoryStudy(x, { first: [], back: [] }, byBatch, new Set(x.docs.map((d) => d.id)));
+  expect(r.links.first.unnamed.semanticSix.same).toBe(5);
+  expect(r.links.first.unnamed.unionSix.same).toBe(5);
+  expect(r.links.first.unnamed.hearing.ready).toBe(1);
+  expect(r.links.first.unnamed.hearing.supported).toBe(1);
+  expect(JSON.stringify(r)).not.toMatch(/朝花|mn.decision|胶片|档案/);
+});

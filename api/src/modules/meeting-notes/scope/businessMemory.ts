@@ -1,3 +1,4 @@
+import { hearingAvailability } from './responsibilityHearing.js';
 import { passageIndex, corroborateLinks } from './businessPassages.js';
 import { stageQuery } from './projectResidual.js';
 import { subjectsOf, feedbackBatches, type LanguageInput } from './projectLanguage.js';
@@ -156,7 +157,13 @@ export async function businessMemory(
         .join('\n');
       if (!body) return;
       if (!texts.has(body)) texts.set(body, texts.size);
-      return { at, body, vector: texts.get(body)!, keys: subjectsOf(d, x, first).keys };
+      return {
+        at,
+        body,
+        action: [query.decision, query.commitment].filter(Boolean).join('\n'),
+        vector: texts.get(body)!,
+        keys: subjectsOf(d, x, first).keys,
+      };
     });
   }
   const early = build(true),
@@ -173,6 +180,7 @@ export async function businessMemory(
   const rawEarly = transcript(true),
     rawLate = transcript(false);
   const retrieve = triggered ? passageIndex(docs) : undefined;
+  const position = new Map(docs.map((d, i) => [d.id, i]));
   const raw = texts.size ? await encode([...texts.keys()]) : [];
   if (raw.length !== texts.size) throw Error('missing local vectors');
   const vectors = raw.map(mean);
@@ -250,6 +258,16 @@ export async function businessMemory(
               new Map(peers.map((e) => [e.meeting, e.score])),
             )
           : undefined;
+      const floor = [...peers].map((e) => e.score).sort((a, b) => b - a)[6] ?? 0;
+      const scores = new Map(peers.map((e) => [e.meeting, e.score]));
+      const semanticSix = links.pool.filter((id) => scores.get(id)! > floor);
+      const unionSix = [...new Set([...links.shortlist, ...(passages?.mixed ?? [])])];
+      for (const id of semanticSix) {
+        if (unionSix.includes(id)) continue;
+        const group = semanticSix.filter((k) => scores.get(k) === scores.get(id) && !unionSix.includes(k));
+        if (unionSix.length + group.length > 6) break;
+        unionSix.push(...group);
+      }
       function read(kind: 'project' | 'client') {
         const episodes: Episode[] = [];
         for (const { versions, best } of pool) {
@@ -284,7 +302,28 @@ export async function businessMemory(
           episodes.push({ ...best, scope, available: best.available > bound ? best.available : bound });
         }
         const veto = (id: string) => x.deny.has(target.id + ':' + id);
+        const stage = first ? early : late;
+        const action = stage[i]?.action;
+        const hearing =
+          original && kind === 'project' && action && query
+            ? hearingAvailability(
+                { meeting: target.id, when: target.when, day: target.day, action },
+                episodes.flatMap((e) => {
+                  const source = stage[position.get(e.meeting)!];
+                  if (!source?.action || veto(e.scope) || !scores.has(e.meeting)) return [];
+                  return [
+                    {
+                      ...e,
+                      action: source.action,
+                      available: source.at > e.available ? source.at : e.available,
+                    },
+                  ];
+                }),
+                first,
+              )
+            : undefined;
         return {
+          hearing,
           ...select(episodes, target.day, veto, first),
           corroborated: passages ? corroborateLinks(passages, episodes, veto) : undefined,
         };
@@ -295,6 +334,8 @@ export async function businessMemory(
         usable: !!query,
         links,
         passages,
+        semanticSix,
+        unionSix,
         project: read('project'),
         client: read('client'),
       };
