@@ -9,7 +9,7 @@ const exec = promisify(execFile);
 export const bodyHash = (text: string) => createHash('sha256').update(text.normalize('NFKC').replace(/\s+/g, '')).digest('hex');
 export function isMeetingOriginal(filename: string) {
   return /\.(md|txt|docx|pdf|html|htm|vtt|srt)$/i.test(filename)
-    && /会议|纪要|录音|逐字|转写|洽谈|座谈|交流会|讨论/.test(filename)
+    && /会议|纪要|录音|逐字|转写|洽谈|座谈|交流会|讨论|文字记录|评审会|沟通会|例会|推进会|研讨|对齐/.test(filename)
     && !/第\d+页|目录|索引|提纲|提示词/.test(filename)
     && !(/讨论稿/.test(filename) && !/会议|纪要|逐字|转写/.test(filename));
 }
@@ -27,7 +27,10 @@ export async function listMeetingOriginals(root: string): Promise<string[]> {
 }
 async function extract(file: string, data: Buffer, extractor: string) {
   const ext = path.extname(file).toLowerCase();
-  if (ext === '.docx') return (await mammoth.extractRawText({ buffer: data })).value;
+  if (ext === '.docx') {
+    try { return (await mammoth.extractRawText({ buffer: data })).value; }
+    catch { return new TextDecoder('utf-8').decode(data); }
+  }
   if (ext === '.pdf') {
     // Existing local extractor takes the document on stdin.
     return new Promise<string>((resolve, reject) => {

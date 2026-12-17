@@ -6,6 +6,9 @@ describe('meeting archive bridge', () => {
     expect(isMeetingOriginal('会议讲话_第23页.jpg')).toBe(false);
     expect(isMeetingOriginal('年度预算.pdf')).toBe(false);
     expect(isMeetingOriginal('会议目录.md')).toBe(false);
+    expect(isMeetingOriginal('20261216_产品迭代与能力建设会-文字记录.md')).toBe(true);
+    expect(isMeetingOriginal('20261203_可信数据空间提报资料沟通会.md')).toBe(true);
+    expect(isMeetingOriginal('20261113_贵阳旅居例会.md')).toBe(true);
   });
   it('deduplicates whitespace changes without conflating distinct text', () => {
     expect(bodyHash('甲\n乙')).toBe(bodyHash('甲 乙'));
@@ -17,6 +20,15 @@ import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { auditMeetingOriginals } from '../../../src/modules/meeting-notes/ingest/archiveBridge.js';
+it('falls back to UTF-8 text when a .docx-named original is plain text', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'meeting-bridge-docx-'));
+  const target = await mkdtemp(path.join(tmpdir(), 'meeting-target-docx-'));
+  try {
+    await writeFile(path.join(root, '20261201_沟通会.docx'), '会议记录甲方说明预算安排乙方确认交付日期'.repeat(20), 'utf8');
+    const result = await auditMeetingOriginals({ domain: 'public-affairs', root, target, meetings: [], extracted: new Map<string,string>(), extractor: '/unused', apply: true });
+    expect(result[0]?.state).toBe('copied');
+  } finally { await rm(root, { recursive: true }); await rm(target, { recursive: true }); }
+});
 it('copies one original, reuses existing analysis, and retries idempotently', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'meeting-bridge-'));
   const target = await mkdtemp(path.join(tmpdir(), 'meeting-target-'));
