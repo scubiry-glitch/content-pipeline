@@ -141,3 +141,19 @@ describe('ScopeService.bindMeeting · client 多绑定（049）', () => {
     await expect(svc.bindMeeting('nope', 'm1')).rejects.toThrow('scope not found');
   });
 });
+
+it('确认工作区建议时仅允许升级同工作区未锁定的自动关系', async () => {
+  const { deps, query } = mockDeps();
+  query.mockResolvedValue({ rows: [scopeRow()] });
+  await new ScopeService(deps).bindMeeting('s1', 'm1', {
+    workspaceId: 'w',
+    reason: 'suggestion-accepted',
+    boundBy: 'u',
+  });
+  const [sql, args] = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO mn_scope_members'))!;
+  expect(sql).toContain('DO UPDATE');
+  expect(sql).toContain('mn_scope_members.bound_by IS NULL');
+  expect(sql).toContain("mn_scope_members.reason='adr008:classification:v1'");
+  expect(sql).toContain('mn_scope_members.workspace_id');
+  expect(args).toContain('w');
+});

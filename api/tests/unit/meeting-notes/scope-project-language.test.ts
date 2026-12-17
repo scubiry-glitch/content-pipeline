@@ -253,3 +253,47 @@ it('varies only the newly admitted feedback by operator, preserving all earlier 
   for (const r of s.refs) if (r.scopeId === 'p') r.boundAt = at(22);
   expect(pick('weekUnrecorded')).toBeUndefined();
 });
+
+function timedFeedback() {
+  const s = fixture();
+  const at = (h: string) => '2026-03-10T' + h + ':00:00.000000Z';
+  for (const r of s.refs) r.boundAt = at(['', '10', '11', '11', '10', '11'][+r.meetingId]);
+  s.refs.push({ meetingId: '0', scopeId: 'p', kind: 'project', boundAt: at('12') });
+  return s;
+}
+function held(s: LanguageInput) {
+  return projectLanguage(s)('back', 'hour').find((t) => t.meeting === '0');
+}
+it('requires two disjoint hours to prefer the same project with independent competition', () => {
+  const s = timedFeedback();
+  expect(held(s)).toMatchObject({ panel: 'p', panelStage: 'p', panelOrg: 'p' });
+  s.refs.reverse();
+  s.docs.reverse();
+  expect(held(s)?.panel).toBe('p');
+  for (const r of s.refs) if (r.meetingId !== '0') r.boundAt = '2026-03-10T10:05:06.500000Z';
+  expect(held(s)?.body).toBe('p');
+  expect(held(s)?.panel).toBeUndefined();
+});
+it('withholds a shared hour, including other minutes and other copies of the target', () => {
+  const s = timedFeedback();
+  s.refs.at(-1)!.boundAt = '2026-03-10T10:59:59.999999Z';
+  expect(held(s)?.panel).toBeUndefined();
+  s.docs.push({ ...s.docs[0], id: 'copy' });
+  s.refs.push({ ...s.refs[1], meetingId: 'copy' });
+  expect(held(s)?.body).toBeUndefined();
+  expect(projectLanguage(s)('back').find((x) => x.meeting === '0')?.body).toBe('p');
+});
+it('a source reappearing in a withheld hour cannot lend its earlier version', () => {
+  const s = timedFeedback();
+  s.docs.push({ ...s.docs[1], id: 'redo' });
+  s.refs.push({ ...s.refs.at(-1)!, meetingId: 'redo' });
+  expect(held(s)?.panel).toBeUndefined();
+});
+it('a missing target binding time prevents a timed holdout, while absent labels are graded unknown', () => {
+  const s = timedFeedback();
+  delete s.refs.at(-1)!.boundAt;
+  expect(held(s)?.body).toBeUndefined();
+  s.refs.pop();
+  expect(held(s)?.panel).toBe('p');
+  expect(languageStudy(s, { first: [], back: [] }).held.back.panel!.gain.unknown).toBeGreaterThan(0);
+});

@@ -12,8 +12,8 @@ export function languageStudy(input: LanguageInput, base: Record<'first' | 'back
   );
   type Mode = Parameters<typeof predict>[0];
   const results = new Map<Mode, Map<string, 'hit' | 'conflict' | 'unknown'>>();
-  const pass = (mode: Parameters<typeof predict>[0]) => {
-    const choices = predict(mode);
+  const pass = (mode: Mode, holdout?: 'hour') => {
+    const choices = predict(mode, holdout);
     const baseline = { name: 'baseline', rows: base[mode === 'back' ? 'back' : 'first'] };
     const first = mode !== 'back';
     const initial = freezeStack(grade, [baseline], first);
@@ -30,7 +30,7 @@ export function languageStudy(input: LanguageInput, base: Record<'first' | 'back
         mode !== 'directory' && first,
       );
       const { gain, overlap, disagree, covered } = frozen[1];
-      if (name === 'body') {
+      if (!holdout && name === 'body') {
         const states = new Map<string, 'hit' | 'conflict' | 'unknown'>();
         for (const [id, picks] of gain) {
           const gradeOne = score(new Map([[id, picks]])).project;
@@ -57,6 +57,9 @@ export function languageStudy(input: LanguageInput, base: Record<'first' | 'back
       paired: evaluate('paired'),
       within: evaluate('within'),
       consistent: evaluate('consistent'),
+      ...(holdout
+        ? { panel: evaluate('panel'), panelStage: evaluate('panelStage'), panelOrg: evaluate('panelOrg') }
+        : {}),
     };
   };
   const first = pass('first'),
@@ -93,6 +96,12 @@ export function languageStudy(input: LanguageInput, base: Record<'first' | 'back
     feedback,
     directory,
     back,
+    held: {
+      first: pass('first', 'hour'),
+      week: pass('week', 'hour'),
+      feedback: pass('feedback', 'hour'),
+      back: pass('back', 'hour'),
+    },
     changes: {
       day: changes('first', 'day'),
       week: changes('first', 'week'),

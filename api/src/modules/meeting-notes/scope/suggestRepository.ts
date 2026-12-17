@@ -312,7 +312,7 @@ async function markDecided(db: SuggestDb, ws: string, id: string, state: 'accept
 }
 
 export interface ScopeBinder {
-  bindMeeting(scopeId: string, meetingId: string, opts: { boundBy?: string; reason?: string }): Promise<void>;
+  bindMeeting(scopeId: string, meetingId: string, opts: { workspaceId: string; boundBy?: string; reason?: string }): Promise<void>;
 }
 
 async function clearPendingProjects(db: SuggestDb, ws: string, meetingId: string) {
@@ -333,7 +333,7 @@ export async function replaceScopeSuggestion(
   if (!target.rows.length || targetId === s.scope_id)
     throw new SuggestionError('INVALID_TARGET', '请选择当前工作区里另一个同类型的有效分组');
 
-  await scopes.bindMeeting(targetId, s.meeting_id, { boundBy: userId ?? undefined, reason: 'suggestion-replaced:' + id });
+  await scopes.bindMeeting(targetId, s.meeting_id, { workspaceId: ws, boundBy: userId ?? undefined, reason: 'suggestion-replaced:' + id });
   await markDecided(db, ws, id, 'rejected', userId);
   // 用户选到另一条待审建议的目标时，该条建议也已得到人工确认。
   await db.query(
@@ -349,7 +349,7 @@ export async function replaceScopeSuggestion(
 export async function acceptScopeSuggestion(db: SuggestDb, scopes: ScopeBinder, ws: string, id: string, userId: string | null) {
   const s = await findSuggestion(db, ws, id);
   if (s.scope_status !== 'active') throw new SuggestionError('SCOPE_ARCHIVED', '分组已归档');
-  await scopes.bindMeeting(s.scope_id, s.meeting_id, { boundBy: userId ?? undefined, reason: 'suggestion-accepted' });
+  await scopes.bindMeeting(s.scope_id, s.meeting_id, { workspaceId: ws, boundBy: userId ?? undefined, reason: 'suggestion-accepted' });
   const row = await markDecided(db, ws, id, 'accepted', userId);
   if (s.scope_kind === 'project') await clearPendingProjects(db, ws, s.meeting_id);
   return row;

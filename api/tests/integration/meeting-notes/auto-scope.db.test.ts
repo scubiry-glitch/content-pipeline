@@ -10,6 +10,9 @@ import {
   snapshotMandates,
 } from '../../../src/modules/meeting-notes/runs/staged/stageMandates.js';
 import { classifyIntake, registerFailedIntake } from '../../../src/modules/meeting-notes/scope/intakeScope.js';
+import { enqueueScopeFeedback, registerScopeFeedback } from '../../../src/modules/meeting-notes/scope/suggestTriggers.js';
+import { ScopeService } from '../../../src/modules/meeting-notes/scope/scopeService.js';
+import { acceptScopeSuggestion, rejectScopeSuggestion } from '../../../src/modules/meeting-notes/scope/suggestRepository.js';
 import { reconcileTags } from '../../../src/modules/meeting-notes/scope/autoScope.js';
 
 it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤回', async () => {
@@ -77,6 +80,72 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
         ).rowCount,
       ).toBe(3);
     }
+    // Same-scope approval must supersede the automation reason before a subsequent reconciliation.
+    await db.query('CREATE VIEW _shared_workspace_ids AS SELECT id FROM workspaces WHERE false');
+    const outboxSchema = readFileSync('src/db/migrations/045-kernel-outbox.sql', 'utf8')
+      .replace(/^BEGIN;$/m, '')
+      .replace(/^COMMIT;$/m, '');
+    await db.query(outboxSchema);
+    await db.query('SAVEPOINT explicit_confirmation');
+    const selected = randomUUID(),
+      actor = randomUUID(),
+      refused = randomUUID();
+    const client = (
+      await db.query("SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='client' LIMIT 1", [w])
+    ).rows[0].id;
+    await db.query(
+      `INSERT INTO mn_scope_suggestions(id,workspace_id,meeting_id,scope_id,scope_kind,rank,score,source)
+      VALUES($1,$2,$3,$4,'project',1,1,'manual'),($5,$2,$3,$6,'client',1,1,'manual')`,
+      [selected, w, incoming, project, refused, client],
+    );
+    await acceptScopeSuggestion(db, new ScopeService({ db } as never), w, selected, actor);
+    await rejectScopeSuggestion(db, w, refused, actor);
+    await enqueueScopeFeedback(db, w);
+    const events = async () =>
+      (await db.query('SELECT type,payload FROM kernel_outbox WHERE workspace_id=$1', [w])).rows;
+    expect(await events()).toEqual([{ type: 'mn.scope.feedback', payload: { version: 1 } }]);
+    const handlers = new Map<string, (payload: unknown) => Promise<void>>();
+    registerScopeFeedback({ subscribe: (type, fn) => handlers.set(type, fn) }, (_ws, fn) => fn(db));
+    const consume = () => handlers.get('mn.scope.feedback')!({ version: 1, workspaceId: w });
+    const binding = async (id: string) =>
+      (
+        await db.query(
+          'SELECT reason,bound_by FROM mn_scope_members WHERE scope_id=$1 AND workspace_id=$2 AND meeting_id=$3',
+          [id, w, incoming],
+        )
+      ).rows;
+    expect(await binding(project)).toEqual([{ reason: 'suggestion-accepted', bound_by: actor }]);
+    await db.query(
+      "UPDATE workspaces SET settings=jsonb_set(settings,'{storylineAutomation,paused}','true') WHERE id=$1",
+      [w],
+    );
+    await consume();
+    expect((await binding(client)).length).toBe(1);
+    await db.query(
+      "UPDATE workspaces SET settings=jsonb_set(settings,'{storylineAutomation,paused}','false') WHERE id=$1",
+      [w],
+    );
+    await consume();
+    await consume();
+    expect(await binding(client)).toEqual([]);
+    expect(
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM mn_scope_tag_events WHERE workspace_id=$1 AND meeting_id=$2 AND scope_id=$3 AND event='withdrawn'",
+          [w, incoming, client],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    expect(await binding(project)).toEqual([{ reason: 'suggestion-accepted', bound_by: actor }]);
+    await db.query("UPDATE assets SET title='其他',content='无项目' WHERE workspace_id=$1 AND id=$2", [
+      w,
+      incoming,
+    ]);
+    await reconcileTags(db, w);
+    expect(await binding(project)).toEqual([{ reason: 'suggestion-accepted', bound_by: actor }]);
+    await db.query('ROLLBACK TO SAVEPOINT explicit_confirmation');
+    expect(await events()).toEqual([]);
+    expect(await binding(project)).toEqual([{ reason: 'adr008:classification:v1', bound_by: null }]);
     await db.query('UPDATE assets SET is_hidden=true WHERE id=$1', [incoming]);
     expect((await reconcileTags(db, w)).changes).toBe(3);
     const outside = randomUUID();
@@ -134,6 +203,32 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       ).rowCount;
     await reconcileTags(db, w, project);
     expect(await autoCount()).toBe(0);
+    // A second accepted example supplies the missing project history. No run or new analysis.
+    await db.query('SAVEPOINT second_example');
+    await db.query('DELETE FROM mn_scope_members WHERE workspace_id=$1 AND scope_id=$2 AND meeting_id=$3', [
+      w,
+      delivery,
+      samples[1],
+    ]);
+    await consume();
+    expect(await autoCount()).toBe(0);
+    const nextChoice = randomUUID();
+    await db.query(
+      `INSERT INTO mn_scope_suggestions(id,workspace_id,meeting_id,scope_id,scope_kind,rank,score,source)
+      VALUES ($1,$2,$3,$4,'project',1,1,'manual')`,
+      [nextChoice, w, samples[1], delivery],
+    );
+    await acceptScopeSuggestion(db, new ScopeService({ db } as never), w, nextChoice, null);
+    await enqueueScopeFeedback(db, w);
+    expect((await events()).length).toBe(1);
+    await consume();
+    expect(await autoCount()).toBe(2);
+    await consume();
+    expect(await autoCount()).toBe(2);
+    await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [w, samples[1]]);
+    await consume();
+    expect(await autoCount()).toBe(0);
+    await db.query('ROLLBACK TO SAVEPOINT second_example');
     await reconcileTags(db, w);
     expect(await autoCount()).toBe(2);
     expect((await reconcileTags(db, w)).changes).toBe(0);

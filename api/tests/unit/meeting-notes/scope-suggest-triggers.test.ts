@@ -4,7 +4,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const repo = vi.hoisted(() => ({ refreshScopeSuggestions: vi.fn() }));
 vi.mock('../../../src/modules/meeting-notes/scope/suggestRepository.js', () => repo);
 
+const reconcile = vi.hoisted(()=>vi.fn());
+vi.mock('../../../src/modules/meeting-notes/scope/autoScope.js',()=>({reconcileTags:reconcile}));
 import {
+  enqueueScopeFeedback, registerScopeFeedback,
   registerScopeSuggestOnRunCompleted,
   runScopeSuggestAll,
 } from '../../../src/modules/meeting-notes/scope/suggestTriggers.js';
@@ -20,7 +23,11 @@ function bus() {
   };
 }
 const txDb = { query: vi.fn() };
-const tx = vi.fn(async (_ws: string, fn: (db: unknown) => Promise<unknown>) => fn(txDb));
+const txCalls = vi.fn();
+const tx = async <T>(ws: string, fn: (db: typeof txDb) => Promise<T>) => {
+  txCalls(ws,fn);
+  return fn(txDb);
+};
 const loadLines = vi.fn();
 
 describe('分析完成后为该场会议生成建议', () => {
@@ -29,7 +36,7 @@ describe('分析完成后为该场会议生成建议', () => {
     repo.refreshScopeSuggestions.mockResolvedValue({ meetings: 1, suggested: 1, written: 2, removed: 0, rows: [] });
   });
 
-  const setup = (row: object | undefined, run: object | null = { scope: { kind: 'meeting', id: M1 } }) => {
+  const setup = (row: object | undefined, run: {scope:{kind:string;id:string}} | null = { scope: { kind: 'meeting', id: M1 } }) => {
     const b = bus();
     const db = { query: vi.fn(async () => ({ rows: row ? [row] : [] })) };
     const logError = vi.fn();
@@ -41,7 +48,7 @@ describe('分析完成后为该场会议生成建议', () => {
   it('会议级运行完成 → 在该会议所属工作区里只刷新这一场', async () => {
     const { b } = setup({ ws: WS, bound_kinds: 0 });
     await b.fire('mn.run.completed', { runId: 'r1' });
-    expect(tx).toHaveBeenCalledWith(WS, expect.any(Function));
+    expect(txCalls).toHaveBeenCalledWith(WS, expect.any(Function));
     expect(repo.refreshScopeSuggestions).toHaveBeenCalledWith(txDb, WS, expect.objectContaining({
       source: 'meeting', apply: true, meetingIds: [M1], loadLines,
     }));
@@ -80,14 +87,14 @@ describe('分析完成后为该场会议生成建议', () => {
 });
 
 describe('每日：逐个有会议的工作区刷新', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {vi.clearAllMocks();});
 
   it('一个工作区失败不影响其他', async () => {
     repo.refreshScopeSuggestions
       .mockResolvedValueOnce({ meetings: 3, suggested: 2, written: 4, removed: 1, rows: [] })
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValueOnce({ meetings: 1, suggested: 0, written: 0, removed: 0, rows: [] });
-    const query = vi.fn(async () => ({ rows: [{ id: 'w1' }, { id: 'w2' }, { id: 'w3' }] }));
+    const query = vi.fn(async (_sql: string) => ({ rows: [{ id: 'w1' }, { id: 'w2' }, { id: 'w3' }] }));
     const logError = vi.fn();
     const r = await runScopeSuggestAll(query, { tx, loadLines, logError });
     expect(query.mock.calls[0][0]).toMatch(/FROM v_mn_meeting/);
@@ -96,5 +103,65 @@ describe('每日：逐个有会议的工作区刷新', () => {
     ]);
     expect(r).toEqual({ workspaces: 3, failed: 1, suggested: 2, written: 4 });
     expect(logError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('事务内登记人工反馈，提交后按最新策略重算', () => {
+  const ready = { automatic: true, paused: false, ready: true, limited: false, outbox: true };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    txDb.query.mockReset();
+    reconcile.mockReset();
+  });
+  it('只传工作区和版本，反馈与事件使用同一个事务', async () => {
+    txDb.query
+      .mockResolvedValueOnce({ rows: [ready] })
+      .mockResolvedValueOnce({ rows: [{ id: 'event' }] })
+      .mockResolvedValueOnce({ rows: [] });
+    await enqueueScopeFeedback(txDb, WS);
+    expect(txDb.query.mock.calls[1][0]).toContain('INSERT INTO kernel_outbox');
+    expect(txDb.query.mock.calls[1][1].slice(0, 3)).toEqual([
+      WS,
+      'mn.scope.feedback',
+      JSON.stringify({ version: 1 }),
+    ]);
+    expect(txDb.query.mock.calls[2][0]).toContain('pg_notify');
+  });
+  it('暂停或局部试点不登记，全量开关和事件表都必须就绪', async () => {
+    for (const p of [
+      { automatic: false },
+      { paused: true },
+      { ready: false },
+      { limited: true },
+      { outbox: false },
+    ]) {
+      txDb.query.mockResolvedValueOnce({ rows: [{ ...ready, ...p }] });
+      await enqueueScopeFeedback(txDb, WS);
+    }
+    expect(txDb.query).toHaveBeenCalledTimes(5);
+  });
+  it('消费时复查开关，不回放旧标签、重跑分析或刷新建议', async () => {
+    const b = bus();
+    registerScopeFeedback(b, tx);
+    const fire = () => b.fire('mn.scope.feedback', { workspaceId: WS, version: 1, meetingId: M1 });
+    for (const p of [{ limited: true }, { paused: true }, { automatic: false }, { ready: false }]) {
+      txDb.query.mockResolvedValueOnce({ rows: [{ ...ready, ...p }] });
+      await fire();
+    }
+    expect(reconcile).not.toHaveBeenCalled();
+    txDb.query.mockResolvedValueOnce({ rows: [ready] });
+    await fire();
+    expect(reconcile).toHaveBeenCalledWith(txDb, WS);
+    expect(repo.refreshScopeSuggestions).not.toHaveBeenCalled();
+  });
+  it('无效事件不能触发，消费失败交由 outbox 重试', async () => {
+    const b = bus();
+    registerScopeFeedback(b, tx);
+    for (const p of [{ workspaceId: WS }, { version: 1 }, { version: 1, workspaceId: 'wrong' }])
+      await b.fire('mn.scope.feedback', p);
+    expect(txCalls).not.toHaveBeenCalled();
+    txDb.query.mockResolvedValueOnce({ rows: [ready] });
+    reconcile.mockRejectedValueOnce(Error('retry'));
+    await expect(b.fire('mn.scope.feedback', { workspaceId: WS, version: 1 })).rejects.toThrow('retry');
   });
 });

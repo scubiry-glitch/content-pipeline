@@ -77,7 +77,25 @@ function subjectsOf(d: Doc, input: LanguageInput, first: boolean) {
   return { at: run.at, keys };
 }
 
-type Source = { scope: string; index: number };
+type Source = { scope: string; index: number; batch?: string };
+function feedbackHour(at?: string) {
+  return at && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(at) && Number.isFinite(Date.parse(at))
+    ? at.slice(0, 13)
+    : '';
+}
+
+// Only for blocked historical validation. Never infer eligibility at runtime
+// from the time at which a target was subsequently assigned.
+function feedbackBatches(docs: Doc[], families: Map<string, string>, refs: LanguageInput['refs'][]) {
+  const batches = new Map<string, Set<string>>();
+  docs.forEach((d, i) => {
+    const family = families.get(d.id)!;
+    const values = batches.get(family) ?? new Set<string>();
+    for (const r of refs[i]) values.add(feedbackHour(r.boundAt));
+    batches.set(family, values);
+  });
+  return docs.map((d) => batches.get(families.get(d.id)!)!);
+}
 type Split = { action: Set<string>; rest: Set<string> };
 const validDay = (s: string) =>
   /^\d{4}-\d\d-\d\d$/.test(s) &&
@@ -186,13 +204,16 @@ export function projectLanguage(input: LanguageInput) {
       };
     });
   }
-  return (mode: Mode) => {
+  const batches = feedbackBatches(docs, families, refs);
+  return (mode: Mode, holdout?: 'hour') => {
     const first = mode !== 'back';
     if (!cache.has(first)) cache.set(first, prepare(first));
     const features = cache.get(first)!;
     return docs.flatMap((d, i) => {
       const at = input.finished.get(d.id);
       if (first && (!at || at < d.when)) return [];
+      const withheld = holdout ? batches[i] : undefined;
+      if (withheld?.has('')) return [];
       const boundBefore = bindingLimit(d.when, mode);
       const grouped = new Map<string, number[]>();
       docs.forEach((x, j) => {
@@ -204,6 +225,8 @@ export function projectLanguage(input: LanguageInput) {
       });
       const pool: Source[] = [];
       for (const group of grouped.values()) {
+        const stamps = batches[group[0]];
+        if (withheld && (stamps.has('') || [...stamps].some((t) => withheld.has(t)))) continue;
         const known = group.flatMap((j) =>
           refs[j]
             .filter(
@@ -228,7 +251,8 @@ export function projectLanguage(input: LanguageInput) {
           )
         )
           continue;
-        pool.push(known[0]);
+        // Only one registration hour per source family can enter either panel.
+        pool.push({ ...known[0], batch: withheld && stamps.size === 1 ? [...stamps][0] : undefined });
       }
       const valid = validDay(d.day) ? pool : [];
       const org = features[i].org;
@@ -243,6 +267,25 @@ export function projectLanguage(input: LanguageInput) {
       const same = contrasts.length === 1 ? contrasts[0] : [];
       const full = compare(valid, words[i], posts, features[i].split);
       const restricted = compare(same, words[i], posts);
+      const paired =
+        full.action && full.action === full.rest && full.action === full.repeated ? full.action : undefined;
+      let panel: string | undefined;
+      if (withheld && full.repeated) {
+        const hours = [...new Set(valid.flatMap((r) => (r.batch ? [r.batch] : [])))].sort();
+        const half = new Set(hours.filter((_, j) => j % 2 === 0));
+        if (
+          hours.length > 1 &&
+          [true, false].every(
+            (left) =>
+              compare(
+                valid.filter((r) => r.batch && half.has(r.batch) === left),
+                words[i],
+                posts,
+              ).body === full.repeated,
+          )
+        )
+          panel = full.repeated;
+      }
       const safe = (s?: string) => (s && !input.deny.has(d.id + ':' + s) ? s : undefined);
       const body = safe(full.body),
         action = safe(full.action),
@@ -257,7 +300,10 @@ export function projectLanguage(input: LanguageInput) {
           within,
           shared: restricted.shared,
           repeated: safe(full.repeated),
-          paired: action && action === rest && action === full.repeated ? action : undefined,
+          paired: safe(paired),
+          panel: safe(panel),
+          panelStage: panel === paired ? safe(panel) : undefined,
+          panelOrg: panel === within ? safe(panel) : undefined,
           consistent: within && within === full.repeated ? within : undefined,
         },
       ];

@@ -200,13 +200,17 @@ export class ScopeService {
   async bindMeeting(
     scopeId: string,
     meetingId: string,
-    opts?: { boundBy?: string; reason?: string; replace?: boolean },
+    opts?: { workspaceId?: string; boundBy?: string; reason?: string; replace?: boolean },
   ): Promise<void> {
+    if (opts?.workspaceId !== undefined) {
+      await this.confirmSuggestion(opts.workspaceId, scopeId, meetingId, opts.boundBy, opts.reason);
+      return;
+    }
     // 049: client（相关方）默认“添加”语义 —— 一场会议可挂多个相关方；
     // project/topic 维持“移动即替换”。opts.replace 可显式覆盖默认。
     const scope = await this.getById(scopeId);
     if (!scope) throw new Error(`scope not found: ${scopeId}`);
-    const replace = opts?.replace ?? (scope.kind !== 'client');
+    const replace = opts?.replace ?? scope.kind !== 'client';
     if (replace) {
       // 删除同 meeting 在同 kind 下的旧 binding；同时标记被替换的旧 scope 为 dirty。
       const replaced = await this.deps.db.query(
@@ -230,6 +234,50 @@ export class ScopeService {
       [scopeId, meetingId, opts?.boundBy ?? null, opts?.reason ?? null],
     );
     await this.markDirty(scopeId, `+1 meeting bound: ${meetingId}`);
+  }
+
+  // The suggestion transaction has already locked the pending choice. A
+  // matching automatic assignment still needs to become a durable decision.
+  private async confirmSuggestion(
+    ws: string,
+    scopeId: string,
+    meetingId: string,
+    actor?: string,
+    reason?: string,
+  ) {
+    if (!ws || !reason || (reason !== 'suggestion-accepted' && !reason.startsWith('suggestion-replaced:')))
+      throw Error('invalid scope confirmation');
+    const db = this.deps.db;
+    const selected = await db.query(
+      `SELECT s.kind FROM mn_scopes s JOIN v_mn_meeting v ON v.workspace_id=$1 AND v.id=$3::text
+       WHERE s.workspace_id=$1 AND s.id=$2 AND s.status='active' AND s.kind IN ('project','client')
+       FOR NO KEY UPDATE OF s`,
+      [ws, scopeId, meetingId],
+    );
+    if (!selected.rows.length) throw Error('scope confirmation unavailable');
+    const changed = [scopeId];
+    if (selected.rows[0].kind === 'project') {
+      const old = await db.query(
+        `DELETE FROM mn_scope_members m USING mn_scopes s
+         WHERE m.workspace_id=$1 AND s.workspace_id=$1 AND m.scope_id=s.id AND s.kind='project'
+           AND m.meeting_id=$2 AND m.scope_id<>$3 RETURNING m.scope_id`,
+        [ws, meetingId, scopeId],
+      );
+      changed.push(...old.rows.map((r) => r.scope_id));
+    }
+    await db.query(
+      `INSERT INTO mn_scope_members(workspace_id,scope_id,meeting_id,bound_by,reason)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (scope_id,meeting_id) DO UPDATE
+       SET bound_by=excluded.bound_by, reason=excluded.reason, bound_at=now()
+       WHERE mn_scope_members.workspace_id=$1 AND mn_scope_members.bound_by IS NULL
+       AND mn_scope_members.reason='adr008:classification:v1'`,
+      [ws, scopeId, meetingId, actor ?? null, reason],
+    );
+    await db.query(
+      'UPDATE mn_scopes SET dirty_at=now(),dirty_reason=$3 WHERE workspace_id=$1 AND id=ANY($2::uuid[])',
+      [ws, changed, 'scope feedback'],
+    );
   }
 
   async unbindMeeting(scopeId: string, meetingId: string): Promise<boolean> {
@@ -309,7 +357,11 @@ export class ScopeService {
       AND ($4::uuid[] IS NULL OR (b.meeting_id=ANY($4) AND b.scope_id IN
         (SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='client'
           AND metadata->>'origin' IS DISTINCT FROM 'adr008-delivery')))
-      AND NOT EXISTS (SELECT 1 FROM wanted w WHERE w.meeting=b.meeting_id AND w.scope=b.scope_id)
+      AND (NOT EXISTS (SELECT 1 FROM wanted w WHERE w.meeting=b.meeting_id AND w.scope=b.scope_id)
+        OR EXISTS (SELECT 1 FROM mn_scope_suggestions q WHERE q.workspace_id=$1
+                   AND q.meeting_id=b.meeting_id AND q.scope_id=b.scope_id AND q.state='rejected')
+        OR EXISTS (SELECT 1 FROM mn_scope_tag_events e WHERE e.workspace_id=$1
+                   AND e.meeting_id=b.meeting_id AND e.scope_id=b.scope_id AND e.event='excluded'))
       RETURNING meeting_id,scope_id
     )
     INSERT INTO mn_scope_tag_events(workspace_id,meeting_id,scope_id,event)

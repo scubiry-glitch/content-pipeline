@@ -1,3 +1,4 @@
+import { publish } from '../../../kernel/events/index.js';
 import { pilotMeetings, reconcileTags } from './autoScope.js';
 // ADR-006 阶段 2b：分组建议的两个触发点
 //   · 单场会议分析完成（mn.run.completed，会议级运行）→ 只刷新这一场
@@ -69,11 +70,48 @@ export async function scopePolicy(db: SuggestDb, ws: string) {
     settings#>'{storylineAutomation,paused}' AS paused,
     settings#>'{storylineAutomation,pilotScopeId}' AS pilot,
     COALESCE((settings->'storylineAutomation') ? 'pilotScopeId',false) AS limited,
-    to_regclass('mn_scope_tag_events') IS NOT NULL AS ready
+    to_regclass('mn_scope_tag_events') IS NOT NULL AS ready,
+    to_regclass('kernel_outbox') IS NOT NULL AS outbox
     FROM workspaces WHERE id=$1 FOR SHARE`,
       [ws],
     )
   )?.rows[0];
+}
+
+const feedbackEvent = 'mn.scope.feedback';
+
+async function canRecheck(db: SuggestDb, ws: string) {
+  const p = await scopePolicy(db, ws);
+  return (
+    p?.automatic === true && p.paused !== true && p.limited === false && p.ready === true && p.outbox === true
+  );
+}
+
+// Publish once per successful decision transaction. No meeting contents,
+// identities or predicted scopes are needed to invalidate derived assignments.
+export async function enqueueScopeFeedback(db: SuggestDb, ws: string) {
+  if (await canRecheck(db, ws))
+    await publish(db, { workspaceId: ws, type: feedbackEvent, payload: { version: 1 } });
+}
+
+export function registerScopeFeedback(
+  bus: { subscribe: (event: string, fn: (payload: any) => Promise<void>) => unknown },
+  tx: WorkspaceTx = withWorkspaceTx,
+) {
+  bus.subscribe(feedbackEvent, async (payload) => {
+    const ws = payload?.workspaceId;
+    if (
+      payload?.version !== 1 ||
+      typeof ws !== 'string' ||
+      !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ws)
+    )
+      return;
+    // A stale notification never replays a choice. Re-read current facts and
+    // locks under the standard classifier. Failures propagate to outbox retry.
+    await tx(ws, async (db) => {
+      if (await canRecheck(db, ws)) await reconcileTags(db, ws);
+    });
+  });
 }
 
 export async function runScopeSuggestAll(

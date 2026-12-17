@@ -15,7 +15,7 @@ const repo = vi.hoisted(() => {
     pendingChoices: vi.fn(), replacementScopes: vi.fn(), replaceScopeSuggestion: vi.fn(), decideSuggestionBatch: vi.fn(),
   };
 });
-const triggers = vi.hoisted(() => ({ refreshWorkspaceSuggestions: vi.fn() }));
+const triggers = vi.hoisted(() => ({ refreshWorkspaceSuggestions: vi.fn(), enqueueScopeFeedback: vi.fn() }));
 vi.mock('../../../src/modules/meeting-notes/scope/suggestRepository.js', () => repo);
 vi.mock('../../../src/modules/meeting-notes/scope/suggestTriggers.js', () => triggers);
 vi.mock('../../../src/middleware/auth.js', () => ({ authenticate: async () => undefined }));
@@ -39,7 +39,7 @@ async function app(auth: object = { via: 'session', workspace: { id: WS }, user:
 }
 
 describe('分组建议接口', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {vi.clearAllMocks();});
 
   it('列表：默认待定、按当前工作区、限制条数', async () => {
     repo.listScopeSuggestions.mockResolvedValue({ meetings: 1, items: [{ id: SID }] });
@@ -67,6 +67,10 @@ describe('分组建议接口', () => {
     expect(res.statusCode).toBe(200);
     expect(repo.acceptScopeSuggestion).toHaveBeenCalledWith(tx, expect.objectContaining({ bindMeeting: expect.any(Function) }), WS, SID, USER);
     expect(res.json()).toEqual({ suggestion: { id: SID, state: 'accepted' } });
+    expect(triggers.enqueueScopeFeedback).toHaveBeenCalledWith(tx, WS);
+    expect(tx.query).toHaveBeenCalledWith(expect.stringContaining('pg_advisory_xact_lock'), ['scope-automation:'+WS]);
+    expect(tx.query.mock.invocationCallOrder[0]).toBeLessThan(repo.acceptScopeSuggestion.mock.invocationCallOrder[0]);
+    expect(repo.acceptScopeSuggestion.mock.invocationCallOrder[0]).toBeLessThan(triggers.enqueueScopeFeedback.mock.invocationCallOrder[0]);
   });
 
   it('采纳出错按错误码映射：不存在 404、已处理 409、分组已归档 409', async () => {
@@ -79,11 +83,25 @@ describe('分组建议接口', () => {
     }
   });
 
+  it('跳过空批次，决定失败不发复核事件', async () => {
+    const a = await app();
+    repo.decideSuggestionBatch.mockResolvedValueOnce({ processed: 0, skipped: 1 });
+    await a.inject({
+      method: 'POST',
+      url: '/scope-suggestions/batch',
+      payload: { ids: [SID], action: 'accept' },
+    });
+    repo.acceptScopeSuggestion.mockRejectedValueOnce(new repo.SuggestionError('NOT_PENDING', 'x'));
+    await a.inject({ method: 'POST', url: `/scope-suggestions/${SID}/accept` });
+    expect(triggers.enqueueScopeFeedback).not.toHaveBeenCalled();
+  });
+
   it('驳回', async () => {
     repo.rejectScopeSuggestion.mockResolvedValue({ id: SID, state: 'rejected' });
     const res = await (await app()).inject({ method: 'POST', url: `/scope-suggestions/${SID}/reject` });
     expect(res.json()).toEqual({ suggestion: { id: SID, state: 'rejected' } });
-    expect(repo.rejectScopeSuggestion).toHaveBeenCalledWith(db, WS, SID, USER);
+    expect(repo.rejectScopeSuggestion).toHaveBeenCalledWith(tx, WS, SID, USER);
+    expect(triggers.enqueueScopeFeedback).toHaveBeenCalledWith(tx, WS);
   });
 
   it('id 不是 UUID → 400', async () => {
@@ -119,6 +137,7 @@ describe('分组建议接口', () => {
     repo.decideSuggestionBatch.mockResolvedValue({ processed: 1, skipped: 0 });
     const bulk = (ids: string[]) => a.inject({ method: 'POST', url: '/scope-suggestions/batch', payload: { action: 'reject', ids } });
     expect((await bulk([SID,SID])).json()).toEqual({ processed: 1, skipped: 0 });
+    expect(triggers.enqueueScopeFeedback).toHaveBeenCalledTimes(2);
     expect(repo.decideSuggestionBatch).toHaveBeenCalledWith(tx, expect.anything(), WS, [SID], 'reject', USER);
     expect((await bulk(Array(51).fill(SID))).statusCode).toBe(400);
   });

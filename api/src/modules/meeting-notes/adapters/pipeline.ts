@@ -6,7 +6,7 @@ import { getLLMRouter } from '../../../providers/index.js';
 import { getEmbeddingService, type EmbeddingService } from '../../../services/assets-ai/embedding.js';
 import type { GenerationParams } from '../../../types/index.js';
 import { createPool } from '../../../db/connection.js';
-import { createOutboxEventBus, type OutboxPool } from '../../../kernel/events/index.js';
+import { createOutboxEventBus, DEFAULT_OUTBOX_EVENTS, type OutboxPool } from '../../../kernel/events/index.js';
 import { PostgresTextSearch } from './postgres-text-search.js';
 import { parseTranscript } from '../parse/transcriptParser.js';
 import type {
@@ -291,7 +291,7 @@ function defaultRuntimeOutboxPool(): OutboxPool | null {
 }
 
 /**
- * 会议模块的事件总线：mn.relation.changed / meeting.analyzed 经 kernel_outbox 投递，
+ * 会议模块的事件总线通过 kernel_outbox 投递关系变更、会议分析和分组反馈，
  * 其余事件仍走进程内。CEO 用自己的 OutboxEventBus（consumer 前缀 ceo）订阅同一事件，
  * 两边按 consumer 各收一份。server.ts 必须用它，不能用进程内 LocalEventBus ——
  * 否则 CEO 收不到 relation.changed，ceo_l4_dirty 不会被标记（ADR-006 P6.8）。
@@ -301,6 +301,7 @@ export function createMeetingNotesEventBus(
 ): EventBusAdapter {
   return createOutboxEventBus({
     consumerPrefix: 'meeting-notes',
+    outboxEvents: [...DEFAULT_OUTBOX_EVENTS, 'mn.scope.feedback'],
     pool: outboxPool !== undefined ? outboxPool : defaultRuntimeOutboxPool,
   });
 }
