@@ -54,6 +54,7 @@ export async function auditBusiness(
     | 'evolution'
     | 'parallel-actions'
     | 'intake'
+    | 'snapshot-work'
     | 'project-language'
     | 'project-witnesses'
     | 'branch-subjects'
@@ -232,6 +233,7 @@ export async function auditBusiness(
     methodsOnly === 'stage-participation' ||
     methodsOnly === 'masked-subjects' ||
     methodsOnly === 'intake' ||
+    methodsOnly === 'snapshot-work' ||
     methodsOnly === 'project-language' ||
     methodsOnly === 'project-witnesses' ||
     methodsOnly === 'branch-subjects' ||
@@ -290,14 +292,29 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
+        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'snapshot-work', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
+    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'snapshot-work', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
+    }
+    if (methodsOnly === 'snapshot-work') {
+      if (!validation) throw Error('snapshot work requires validation');
+      const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
+      const { readSnapshotWork, snapshotStudy } = await import('./meeting-snapshot-work.js');
+      const { readStageRelations } = await import('../../src/modules/content-library/index.js');
+      const raw = await readIntakeSources(db, ws, ids);
+      return snapshotStudy({
+        workspace: ws, refs, deny, base,
+        catalog: scopes.map(s => ({ ...s, workspace: ws })),
+        docs: input.map(d => ({ workspace: ws, id: d.id, family: family(d), day: d.date?.slice(0,10) ?? '',
+          when: d.ingestedAt ?? '', text: raw.get(d.id)?.text ?? '' })),
+        records: await readSnapshotWork(db, ws, ids),
+        facts: await readStageRelations(db, ws, ids),
+      });
     }
     if (methodsOnly === 'fact-roles') {
       if (!validation || !modelRoot) throw Error('fact roles require validation and an offline encoder');
