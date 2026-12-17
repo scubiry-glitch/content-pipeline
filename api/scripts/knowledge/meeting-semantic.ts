@@ -295,6 +295,8 @@ async function main() {
       ['--open-recall', 'open-recall'],
       ['--commission-contrast', 'commission-contrast'],
       ['--relation-history', 'relation-history'],
+      ['--activity-replay', 'activity-replay'],
+      ['--activity-memory', 'activity-memory'],
       ['--project-recall', 'project-recall'],
       ['--project-residual', 'project-residual'],
       ['--project-language', 'project-language'],
@@ -313,7 +315,7 @@ async function main() {
     ] as const);
     const trial = [...trials].find(([flag]) => args.includes(flag))?.[1];
     const memory = args.filter(a => a.startsWith('--memory-model=')).map(a => a.slice('--memory-model='.length));
-    const needsReader = trial === 'memory-trial' || trial === 'memory-search' || trial === 'memory-prediction';
+    const needsReader = trial === 'activity-memory' || trial === 'activity-replay' || trial === 'memory-trial' || trial === 'memory-search' || trial === 'memory-prediction';
     if (needsReader ? memory.length !== 1 || !memory[0] :
         memory.length > 0 && (trial !== 'memory-budget' || memory.length !== 1 || !memory[0]))
       throw Error('memory trial requires one local memory model');

@@ -1,6 +1,6 @@
 import { matchesAction } from '../runs/staged/actionVersion.js';
 import type { StageRelation, StageEndpoint } from '../../content-library/index.js';
-import { sourceLocator } from './actionSources.js';
+import { activityLocator } from './activityTurns.js';
 import { eligibleSubject } from './scopeDiscovery.js';
 import type { MeetingClue } from './subjectGrowth.js';
 import type { SuggestDb } from './suggestRepository.js';
@@ -97,12 +97,10 @@ export function organizationSeries(
     const body = norm(text)
       .split(/[。!?;\n]/)
       .map((t) => t.trim());
-    const visible = sourceLocator(text);
-    const original = text === m.text ? visible : sourceLocator(m.text);
+    const visible = activityLocator(m.text);
     const locate = (quote: string, turns: number[]) => {
       if (!quote || veto.test(quote)) return;
-      const hit = visible(quote, turns);
-      return hit && original(quote, turns)?.turn === hit.turn ? hit : undefined;
+      return visible(quote, turns);
     };
     const work = actions.flatMap((a) => {
       if (

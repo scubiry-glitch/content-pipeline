@@ -2,7 +2,10 @@ import { projectRecall } from '../../src/modules/meeting-notes/scope/projectReca
 import type { LanguageInput } from '../../src/modules/meeting-notes/scope/projectLanguage.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
-export function transcriptMentions(input: LanguageInput) {
+export function transcriptMentions(input: {
+  workspace: string;
+  docs: Pick<LanguageInput['docs'][number], 'id' | 'workspace' | 'text'>[];
+}) {
   // Retrospective strata only. Current aliases and original titles never enter ranking.
   const normalize = (v: string) => v.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
   const transcripts = new Map(

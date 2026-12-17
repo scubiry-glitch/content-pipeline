@@ -62,6 +62,8 @@ export async function auditBusiness(
     | 'open-recall'
     | 'commission-contrast'
     | 'relation-history'
+    | 'activity-replay'
+    | 'activity-memory'
     | 'memory-prediction'
     | 'memory-budget'
     | 'project-recall'
@@ -238,7 +240,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'commission-contrast', 'open-recall'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -331,6 +333,19 @@ export async function auditBusiness(
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
+    }
+    if (methodsOnly === 'activity-replay' || methodsOnly === 'activity-memory') {
+      if (!validation || !attributionRoot) throw Error('activity replay requires validation and an offline model');
+      const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
+      const { readStageRelations } = await import('../../src/modules/content-library/index.js');
+      const { activityReplay } = await import('./meeting-activity-replay.js');
+      return activityReplay({
+        memory: methodsOnly === 'activity-memory',
+        ws, docs: input.map(m => ({ ...m, family: family(m) })), scopes, registry: registry.rows,
+        agendas: await readProjectAgendas(db, ws, input), deny, refs, banned, clock: timing, base,
+        runs: captured, raw: await readIntakeSources(db, ws, ids), facts: await readStageRelations(db, ws, ids),
+      }, xs => localEvidenceJudge(attributionRoot, xs, 'participation'),
+         xs => localEvidenceJudge(attributionRoot, xs, 'activity-review'));
     }
     if (methodsOnly === 'snapshot-work' || methodsOnly === 'work-transition') {
       if (!validation) throw Error('snapshot work requires validation');

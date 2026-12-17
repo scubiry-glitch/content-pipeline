@@ -1,3 +1,4 @@
+import { visibleActivityTurns } from './activityTurns.js';
 import { matchesAction } from '../runs/staged/actionVersion.js';
 import { companyEvidence, companyNames, type CompanyEvidence } from './companyEvidence.js';
 import { alignDeliveries, type LocatedDelivery } from './deliveryAlignment.js';
@@ -217,9 +218,9 @@ export function deliveryScopes(
     // Participation has no direction. Never let it corroborate a transfer.
     const participants: Participation[] = [];
     if (run.promptVersion === 'stage3@v10' && facts.some(f => f.participant)) {
-      const visible = d.text.includes('<!--') ? sourceLocator(d.text.replace(/<!--[\s\S]*?(?:-->|$)/gu, ' ')) : locate;
+      const visible = new Set(visibleActivityTurns(d.text, stage.turns).map(t => t.n));
       for (const f of facts) {
-        if (!f.participant || visible(f.quote, [f.turn])?.turn !== f.turn) continue;
+        if (!f.participant || !visible.has(f.turn) || locate(f.quote, [f.turn])?.turn !== f.turn) continue;
         participants.push({
           workspace: ws, meeting: d.id, at: run.at, key: f.key, quote: f.quote,
           name: f.participant, matter: f.deliverable,

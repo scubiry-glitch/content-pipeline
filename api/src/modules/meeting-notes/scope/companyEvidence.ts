@@ -2,7 +2,7 @@ import { companyTurns, independentCompanies } from './companyRecurrence.js';
 import type { StageEndpoint, StageRelation } from '../../content-library/index.js';
 import type { MeetingClue } from './subjectGrowth.js';
 import { eligibleSubject } from './scopeDiscovery.js';
-import { sourceLocator } from './actionSources.js';
+import { activityLocator } from './activityTurns.js';
 
 type Run = { workspace: string; meeting: string; at: string; runId?: string; title?: string };
 export type CompanyEvidence = {
@@ -70,7 +70,7 @@ export function companyEvidence(
     const body = norm(text)
       .split(/[。!?;\n]/)
       .map((t) => t.trim());
-    let locate: ReturnType<typeof sourceLocator> | undefined, raw: typeof locate;
+    let locate: ReturnType<typeof activityLocator> | undefined;
     let grounded: ReturnType<typeof companyTurns> | undefined;
     for (const n of names) {
       const present = local.filter((e) => norm(e.name) === n);
@@ -128,10 +128,9 @@ export function companyEvidence(
               item.recurring = { entity: e.entity, key: e.id, ...role };
           }
           if (n.length < 3 || item.source || statements.length < 2) continue;
-          locate ??= sourceLocator(text);
-          raw ??= text === m.text ? locate : sourceLocator(m.text);
+          locate ??= activityLocator(m.text);
           const hit = locate(f.quote, f.turns);
-          if (!hit || raw(f.quote, f.turns)?.turn !== hit.turn || veto.test(hit.context)) continue;
+          if (!hit || veto.test(hit.context)) continue;
           if (!statements.some((s) => s.includes(compact(f.quote)) || compact(f.quote).includes(s))) continue;
           item.source = { entity: e.entity, key: e.id, quote: f.quote };
           if (item.recurring?.other.length) break;

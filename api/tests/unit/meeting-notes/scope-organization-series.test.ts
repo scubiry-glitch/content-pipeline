@@ -384,3 +384,13 @@ it('recognizes the original decision through a later refresh without inheriting 
   const edited = { ...action, actor: 'someone' };
   expect(recognize({ ...c, r, action: edited })).toEqual([]);
 });
+
+it('follows the original visible turn after a hidden paragraph without relocating an old reference', () => {
+  const x = example('9', '灯具', true);
+  x.m.text = '<!--内部索引-->\n\n' + x.m.text;
+  expect(series(x)).toEqual([]);
+  x.e.turns = x.f.turns = [2];
+  expect(series(x)).toHaveLength(1);
+  x.m.text = '<!--\n\n' + x.f.quote + '\n\n-->\n\n' + x.m.text;
+  expect(series(x)).toEqual([]);
+});

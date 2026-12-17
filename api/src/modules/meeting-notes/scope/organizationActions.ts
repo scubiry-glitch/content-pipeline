@@ -1,6 +1,6 @@
 import { matchesAction } from '../runs/staged/actionVersion.js';
 import type { StageRelation, StageEndpoint } from '../../content-library/index.js';
-import { sourceLocator } from './actionSources.js';
+import { activityLocator } from './activityTurns.js';
 import { eligibleSubject } from './scopeDiscovery.js';
 import type { SuggestDb } from './suggestRepository.js';
 
@@ -36,7 +36,7 @@ export function organizationActions(
 ): OrganizationAction[] {
   if (!workspace) return [];
   const byId = new Map(facts.filter((f) => f.workspaceId === workspace).map((f) => [f.id, f]));
-  const locators = new Map<string, ReturnType<typeof sourceLocator>>();
+  const locators = new Map<string, ReturnType<typeof activityLocator>>();
   return actions.flatMap((a) => {
     const { meeting, at, key, owner: name, task, quote } = a;
     if (
@@ -61,14 +61,7 @@ export function organizationActions(
       !a.text.includes(name)
     )
       return [];
-    if (!locators.has(a.text)) {
-      const raw = sourceLocator(a.text);
-      const visible = sourceLocator(a.text.replace(/<!--[\s\S]*?(?:-->|$)/g, ' '));
-      locators.set(a.text, (value, turns) => {
-        const hit = visible(value, turns);
-        if (hit && raw(value, turns)?.turn === hit.turn) return hit;
-      });
-    }
+    if (!locators.has(a.text)) locators.set(a.text, activityLocator(a.text));
     const locate = locators.get(a.text)!;
     const hit = locate(quote, a.turns);
     if (!hit || !eligibleSubject(name, hit.context, hit.context) || !eligibleSubject(name, norm(task), task))
