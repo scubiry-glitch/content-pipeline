@@ -279,9 +279,7 @@ export async function auditBusiness(
     timing.initialTitles = initialTitles;
     timing.firstDelivery = await readDeliveries(db, ws, input, true);
     timing.backDelivery = await readDeliveries(db, ws, input);
-    if (timing.firstDelivery.size >= 2 || timing.backDelivery.size >= 2) {
-      timing.deliveryPolicy = await replayDeliveryPolicy(db, ws, hasEvents, deny, families ?? new Map(), refs);
-    }
+    timing.deliveryPolicy = await replayDeliveryPolicy(db, ws, hasEvents, deny, families ?? new Map(), refs);
     const arrival = arrivalCatalog(
       ws,
       input.map((m) => ({ ...m, family: family(m) })),

@@ -10,6 +10,7 @@ export const LOGIC_INSTRUCTION = `
 - caused_by 说话人明确解释旧事促成新决定的原因。depends_on 旧事项是新事项完成的必要条件。区分已经导致和仍须等待，时间先后不足以判断。
 - conflicts_with 同一对象同一条件下两个仍有效的主张不能同时满足。已取代旧决策只用 relations 的 supersedes。分期变化、沉默和观点不同不足以判断冲突。
 - handover_from 同一工作明确移交责任，old、next 分别摘录原主体和新主体。共同参会和公司相同不能证明交接。
+- 同一对事项可以有多种关系。每种关系需有各自明确且互不重叠的 cue，不能把一个措辞重复解释为分支、因果、依赖或冲突。
 - src 必须是本场具体节点，dst 是历史候选。quote 必须逐字出自 src 所在的一个 turn，含三个分开的逐字片段。old 还须出现在历史候选正文，next 还须出现在本场节点正文，cue 摘出说明关系的措辞。尽量保留可区分的事项全称。无明确证据输出空数组。不得把经验引用、推测或名称相似当作依据。`;
 
 type Item = { label: string; key: string; text: string };
@@ -119,34 +120,48 @@ function capture(ctx: LogicContext, f: z.infer<typeof schema>) {
   };
 }
 
+// Compare absolute turn offsets. Two quotes can start at different positions
+// and still use the same words as proof of different relations on one pair.
+function overlaps(a: LogicSnapshot, b: LogicSnapshot) {
+  if (a.src !== b.src || a.dst !== b.dst || a.kind === b.kind) return false;
+  return a.quote[0] + a.cue[0] < b.quote[0] + b.cue[1] && b.quote[0] + b.cue[0] < a.quote[0] + a.cue[1];
+}
+
 export function captureLogic(ctx: LogicContext, raw: unknown): LogicSnapshot[] {
   if (!Array.isArray(raw) || raw.length > 12) return [];
-  const entries = new Map<
-    string,
-    { row: LogicSnapshot; key: string; old: string; next: string; origin: string }
-  >();
+  type Claim = { row: LogicSnapshot; key: string; old: string; next: string; origin: string };
+  const evidence: Claim[] = [];
   for (const item of raw) {
     const parsed = schema.safeParse(item);
     if (!parsed.success) continue;
     const row = capture(ctx, parsed.data);
     if (!row) continue;
-    const key = parsed.data.src;
-    entries.set(JSON.stringify([key, row.dst, row.kind]), {
+    evidence.push({
       row,
-      key,
+      key: parsed.data.src,
       old: parsed.data.old.normalize('NFKC').toLowerCase().replace(/\s+/g, ''),
       next: parsed.data.next,
       origin: ctx.history.find((b) => b.label === parsed.data.dst)!.key,
     });
   }
+  const ambiguous = (row: LogicSnapshot) => evidence.some((other) => overlaps(row, other.row));
+  // Keep ambiguous branches in the group for completeness checks, but prefer
+  // independent evidence for the same relation before deduplicating.
+  const entries = new Map<string, Claim>();
+  for (const claim of evidence) {
+    const id = JSON.stringify([claim.key, claim.row.dst, claim.row.kind]);
+    if (!entries.has(id) || !ambiguous(claim.row)) entries.set(id, claim);
+  }
   const all = [...entries.values()];
   return all.flatMap(({ row, key }) => {
+    if (ambiguous(row)) return [];
     const group = all.filter((e) => e.key === key);
     const merge = group.filter((e) => e.row.kind === 'merges_from');
     const parents = group.filter((e) => e.row.kind === 'branch_of');
     if (
       row.kind === 'merges_from' &&
       (merge.length < 2 ||
+        merge.some((m) => ambiguous(m.row)) ||
         parents.length ||
         new Set(merge.map((m) => m.old)).size !== merge.length ||
         new Set(merge.map((m) => m.origin)).size !== merge.length ||

@@ -52,6 +52,49 @@ describe('explicit cross-meeting logic', () => {
       expect(buildAlignSystemPrompt()).toContain(kind);
     },
   );
+  it('keeps branching and dependency on the same pair when each has its own wording', () => {
+    const quote = '东馆验收拆出消防专项，必须等总体验收完成才能启动';
+    const ctx = context(quote);
+    const branch = fact('branch_of', quote, '拆出', '消防专项');
+    const wait = fact('depends_on', quote, '必须等', '消防专项');
+    const rows = captureLogic(ctx, [branch, wait]);
+    expect(restoreLogic(ctx, rows).map((x) => x.kind)).toEqual(['branch_of', 'depends_on']);
+  });
+  it.each(['caused_by', 'conflicts_with', 'branch_of'])(
+    'does not turn one dependency cue into %s',
+    (kind) => {
+      const quote = '东馆验收完成后才能安装展柜';
+      const ctx = context('按原计划，' + quote);
+      const wait = fact('depends_on', quote, '才能', '安装展柜');
+      const other = fact(kind, ctx.turns[0], '完成后才', '安装展柜');
+      expect(captureLogic(ctx, [wait, other])).toEqual([]);
+      expect(captureLogic(ctx, [other, wait])).toEqual([]);
+      expect(restoreLogic(ctx, [...captureLogic(ctx, [wait]), ...captureLogic(ctx, [other])])).toEqual([]);
+    },
+  );
+  it('retains independent proof when another cue on the same pair is ambiguous regardless of order', () => {
+    const quote = '东馆验收完成才能安装展柜，必须等验收完毕';
+    const ctx = context(quote);
+    const wait = fact('depends_on', quote, '才能', '安装展柜');
+    const other = { ...wait, kind: 'caused_by' };
+    const independent = { ...wait, cue: '必须等' };
+    for (const rows of [
+      [wait, other, independent],
+      [independent, other, wait],
+    ]) {
+      expect(restoreLogic(ctx, captureLogic(ctx, rows))).toMatchObject([
+        { kind: 'depends_on', cue: '必须等' },
+      ]);
+    }
+  });
+  it('rejects a partial join if one branch reuses the join cue for a different meaning', () => {
+    const quote = '东馆和北馆的验收合并为总验收';
+    const ctx = context(quote);
+    ctx.history.push({ ...past, label: 'H02', key: 'mn.decision:b', text: '北馆验收' });
+    const east = fact('merges_from', quote, '合并为', '总验收');
+    const north = { ...east, dst: 'H02', old: '北馆' };
+    expect(captureLogic(ctx, [east, north, { ...east, kind: 'caused_by' }])).toEqual([]);
+  });
   it('requires distinct prior branches for a join and drops ambiguous parents', () => {
     const text = '东馆和北馆两项合并成总验收';
     const ctx = context(text);

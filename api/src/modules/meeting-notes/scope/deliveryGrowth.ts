@@ -20,7 +20,7 @@ type Scope = {
 export type DeliveryPolicy = {
   workspace: string;
   families: ReadonlyMap<string, string>;
-  reservations: { name: string; owner: string | null; registeredAt?: string; future?: boolean }[];
+  reservations: { name: string; owner: string | null; role?: string; alias?: boolean; registeredAt?: string; future?: boolean }[];
   deny: ReadonlySet<string>;
   manualProjects: ReadonlyMap<string, string>;
   cutoff?: string;
@@ -41,13 +41,16 @@ export async function readReservations(
   if (!workspace) throw Error('workspace required');
   const { rows } = await db.query(
     `WITH entries AS (
- SELECT e.id,e.name,to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "registeredAt",CASE WHEN e.state='confirmed' AND left(e.external_key,9)='mn_scope:'
+ SELECT e.id,e.name,e.role,e.state,e.merged_into,to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "registeredAt",CASE WHEN e.state='confirmed' AND left(e.external_key,9)='mn_scope:'
  THEN substr(e.external_key,10) END AS owner
  FROM kernel_registry_entries e WHERE e.workspace_id=$1 AND e.kind='scope' AND e.state IN ('merged','rejected','confirmed')
  )
- SELECT name,owner,"registeredAt" FROM entries
- UNION SELECT a.alias,e.owner,NULL FROM kernel_registry_aliases a JOIN entries e ON e.id=a.entry_id WHERE a.workspace_id=$1
- UNION SELECT unnest(array_prepend(canonical_name,aliases)),NULL,NULL FROM mn_people
+ SELECT e.name,e.owner,e."registeredAt",e.role,false AS alias FROM entries e
+ WHERE NOT (e.state='merged' AND EXISTS (
+   SELECT 1 FROM entries target JOIN kernel_registry_aliases a ON a.entry_id=target.id AND a.workspace_id=$1
+   WHERE target.id=e.merged_into AND target.owner IS NOT NULL AND target.role=e.role AND a.alias=e.name))
+ UNION SELECT a.alias,e.owner,NULL,e.role,true FROM kernel_registry_aliases a JOIN entries e ON e.id=a.entry_id WHERE a.workspace_id=$1
+ UNION SELECT unnest(array_prepend(canonical_name,aliases)),NULL,NULL,NULL,false FROM mn_people
  WHERE workspace_id=$1 AND metadata->>'is_person' IS DISTINCT FROM 'false'
  AND coalesce(metadata->>'person_kind','person')='person'`,
     [workspace],

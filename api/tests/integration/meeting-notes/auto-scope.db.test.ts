@@ -32,7 +32,9 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
  CREATE TABLE assets(id text primary key,workspace_id uuid,title text,content text,confidentiality text default 'internal',metadata jsonb default '{}',is_hidden boolean,is_deleted boolean,created_at timestamptz default now());
  CREATE VIEW v_mn_meeting AS SELECT id,workspace_id,title,now() AS meeting_date FROM assets;
  CREATE TABLE mn_scope_extractions(workspace_id uuid,meeting_id uuid,names jsonb,fingerprint text);
- CREATE TABLE kernel_registry_entries(id uuid,workspace_id uuid,name text,state text,kind text,role text,created_at timestamptz default now());
+ CREATE TABLE kernel_registry_entries(id uuid,workspace_id uuid,name text,state text,kind text,role text,external_key text,merged_into uuid,created_at timestamptz default now());
+ CREATE TABLE mn_people(workspace_id uuid,canonical_name text,aliases text[],metadata jsonb);
+ CREATE TABLE mn_meeting_same_as(workspace_id uuid,meeting_id uuid,canonical_meeting_id uuid);
  CREATE TABLE content_entities(id uuid PRIMARY KEY,entity_type text,canonical_name text,aliases text[]);
  CREATE TABLE content_facts(id uuid PRIMARY KEY,asset_id text,subject text,
       predicate text,object text,context jsonb,confidence real,is_current boolean,
@@ -359,10 +361,6 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await reconcileTags(db, w);
     expect(await countTags()).toBe(0);
     // Stage-only cold start. No title, person, directory or manual assignment supplies the new names.
-    await db.query(`
-      ALTER TABLE kernel_registry_entries ADD COLUMN external_key text;
-      CREATE TABLE mn_people(workspace_id uuid,canonical_name text,aliases text[],metadata jsonb);
-      CREATE TABLE mn_meeting_same_as(workspace_id uuid,meeting_id uuid,canonical_meeting_id uuid)`);
     const batch = [randomUUID(), randomUUID(), randomUUID()];
     const addDelivery = async (i: number) => {
       const meeting = batch[i],
@@ -801,6 +799,60 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     ]);
     await classifyIntake(w, [chosen], (_ws, fn) => fn(db));
     expect((await db.query('SELECT * FROM mn_scope_members WHERE meeting_id=$1', [chosen])).rowCount).toBe(1);
+    // A reviewed alias leaves a merged candidate behind. A renamed primary does not grant an alias.
+    const owner = randomUUID(),
+      entry = randomUUID(),
+      renamed = randomUUID();
+    const first = randomUUID(),
+      second = randomUUID();
+    await db.query(
+      `INSERT INTO mn_scopes(workspace_id,id,name,kind) VALUES
+       ($1,$2,'海鸟社','client'),($1,$3,'南山新社','client')`,
+      [w, owner, renamed],
+    );
+    await db.query(
+      `INSERT INTO kernel_registry_entries(workspace_id,id,name,kind,role,state,external_key,merged_into)
+       VALUES ($1,$2,'海鸟社','scope','client','confirmed',$3,NULL),
+       ($1,gen_random_uuid(),'银鸥社','scope','client','merged',NULL,$2),
+       ($1,gen_random_uuid(),'南山旧社','scope','client','confirmed',$4,NULL)`,
+      [w, entry, 'mn_scope:' + owner, 'mn_scope:' + renamed],
+    );
+    await db.query("INSERT INTO kernel_registry_aliases VALUES ($1,$2,'银鸥社')", [entry, w]);
+    await db.query(`INSERT INTO mn_people VALUES ($1,'陆远航','{}','{}'),($2,'银鸥社','{}','{}')`, [
+      w,
+      other,
+    ]);
+    await db.query(
+      `INSERT INTO assets(workspace_id,id,title,content) VALUES
+       ($1,$2,'交付','合作方：银鸥社、南山旧社、陆远航。'),
+       ($1,$3,'跟进','相关方：南山旧社、陆远航。')`,
+      [w, first, second],
+    );
+    const aliases = async () =>
+      (
+        await db.query(
+          'SELECT meeting_id,scope_id FROM mn_scope_members WHERE workspace_id=$1 AND meeting_id IN ($2,$3)',
+          [w, first, second],
+        )
+      ).rows;
+    await reconcileTags(db, w);
+    expect(await aliases()).toEqual([{ meeting_id: first, scope_id: owner }]);
+    expect(
+      (
+        await db.query(
+          "SELECT id FROM mn_scopes WHERE workspace_id=$1 AND name IN ('银鸥社','南山旧社','陆远航')",
+          [w],
+        )
+      ).rowCount,
+    ).toBe(0);
+    await db.query('DELETE FROM mn_scope_members WHERE workspace_id=$1 AND meeting_id=$2 AND scope_id=$3', [
+      w,
+      first,
+      owner,
+    ]);
+    await reconcileTags(db, w);
+    await reconcileTags(db, w);
+    expect(await aliases()).toEqual([]);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

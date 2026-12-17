@@ -1,3 +1,4 @@
+import { classificationIdentity } from './classificationIdentity.js';
 import type { semanticProject } from './projectSemantics.js';
 import { deliveryGrowth, readDeliveryPolicy, type DeliveryPolicy, type GrowthTag } from './deliveryGrowth.js';
 import { readDeliveries, type DeliveryIndex } from './deliveryScopes.js';
@@ -92,7 +93,11 @@ export function planTags(
   const memory = projectMemory(meetings, history, scopes);
   const lookup = projectFromHistory(meetings, history);
   const groups = new Map<string, { name: string; kind: Kind; ids: Set<string> }>();
-  function add(kind: Kind, name: string, id: string) {
+  const resolve = classificationIdentity(scopes, policy);
+  function add(kind: Kind, label: string, id: string, explicit = false) {
+    const identity = resolve(kind, label, id, explicit);
+    if (!identity) return;
+    const { name } = identity;
     const key = kind + ':' + normalized(name);
     if (!groups.has(key)) groups.set(key, { kind, name, ids: new Set() });
     groups.get(key)!.ids.add(id);
@@ -100,6 +105,7 @@ export function planTags(
   const names = scopes.filter((s) => s.kind === 'project').map((s) => s.name);
   for (const m of meetings) {
     const { projects, clients } = meetingNames(m, names);
+    const fields = m.names.length ? meetingNames({ ...m, names: [] }, names) : { projects, clients };
     const agenda = agendaProject(m, agendas.get(m.id) ?? [], names);
     const evidence = scopeEvidence(m, agendas.get(m.id) ?? [], scopes);
     for (const c of evidence.clients)
@@ -122,7 +128,7 @@ export function planTags(
         if (!contradiction) add('project', project.name, m.id);
       }
     } else {
-      const explicit = meetingNames({ ...m, names: [] }, names).projects;
+      const explicit = fields.projects;
       const candidate = evidence.projects.length === 1 ? evidence.projects[0] : undefined;
       // 抽取出的产品名可为项目下属对象。明确的项目字段、已有项目名称和竞争议程优先。
       const compatible =
@@ -162,7 +168,7 @@ export function planTags(
         add('project', candidate.name, m.id);
       } else if (agenda !== 'ambiguous') {
         if (projects.length === 1 && (!agenda?.strong || normalized(agenda.name) === normalized(projects[0])))
-          add('project', projects[0], m.id);
+          add('project', projects[0], m.id, explicit.includes(projects[0]));
         if (!projects.length) {
           const suggestion = lookup(m);
           if (!agenda && !suggestion) {
@@ -211,15 +217,25 @@ export function planTags(
       const history = p.history.find((h) => h.meetingId === m.id);
       if (!history) continue;
       // Require explicit participation. Mere mentions remain suggestions.
-      if (history.role || clients.some((c) => [p.name, ...p.aliases].includes(c)))
-        add('client', p.name, m.id);
+      if (!history.role && !clients.some((c) => [p.name, ...p.aliases].includes(c))) continue;
+      const explicit = fields.clients.includes(p.name) || (!!history.role && history.matched === p.name);
+      if (policy && history.matched !== p.name) {
+        const source = resolve(
+          'client',
+          history.matched,
+          m.id,
+          !!history.role || fields.clients.includes(history.matched),
+        );
+        if (!source || (source.id && source.id !== resolve('client', p.name, m.id, explicit)?.id)) continue;
+      }
+      add('client', p.name, m.id, explicit);
     }
     for (const c of clients)
       if (
-        scopes.some((s) => s.kind === 'client' && normalized(s.name) === normalized(c)) &&
+        resolve('client', c, m.id, fields.clients.includes(c))?.id &&
         !profiles.some((p) => p.aliases.includes(c))
       )
-        add('client', c, m.id);
+        add('client', c, m.id, fields.clients.includes(c));
   }
   const base = [...groups.values()].flatMap(({ name, kind, ids }) => {
     if (!ids.size) return [];
@@ -266,7 +282,7 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
     allowed ? new Map() : await readProjectAgendas(db, ws, meetings),
     undefined,
     deliveries,
-    deliveries && deliveries.size >= 2 ? await readDeliveryPolicy(db, ws) : undefined,
+    await readDeliveryPolicy(db, ws),
   );
   const desired: { meeting: string; scope: string; kind: Kind }[] = [];
   for (const tag of tags) {
