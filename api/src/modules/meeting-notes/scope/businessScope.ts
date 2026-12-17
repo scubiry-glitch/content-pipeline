@@ -16,6 +16,7 @@ export type BusinessMeeting = {
   targets?: Set<string>;
 };
 export type BusinessScope = {
+  commissionKey?: string;
   id: string;
   kind: 'project' | 'client';
   status: string;

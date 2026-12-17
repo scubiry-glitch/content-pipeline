@@ -1,3 +1,4 @@
+import { commissionProjects } from './commissionProject.js';
 import { focusedCompanies } from './companyEvidence.js';
 import { corroboratedSeries, specificCompany } from './organizationSeries.js';
 import { eligibleCommission, type DeliveryIndex, type DeliveryProof } from './deliveryScopes.js';
@@ -9,7 +10,8 @@ import { loadSameMeetingMap } from '../dedupe/sameMeetingRepository.js';
 import { meetingFamilies, eligibleSubject } from './scopeDiscovery.js';
 
 type Kind = 'client' | 'project';
-type Scope = {
+export type DeliveryScope = {
+  commissionKey?: string;
   id: string;
   kind: Kind;
   name: string;
@@ -28,6 +30,7 @@ export type DeliveryPolicy = {
   cutoff?: string;
 };
 export type GrowthTag = {
+  commissionKey?: string;
   kind: Kind;
   name: string;
   id: string | undefined;
@@ -98,7 +101,7 @@ const kindOf = (role: Role | 'owner'): Kind => (role === 'project' ? 'project' :
 // directory names, other versions of one transcript and duplicate actions have no vote.
 export function deliveryGrowth(
   meetings: MeetingClue[],
-  scopes: Scope[],
+  scopes: DeliveryScope[],
   index: DeliveryIndex,
   policy: DeliveryPolicy,
   base: GrowthTag[],
@@ -188,6 +191,7 @@ export function deliveryGrowth(
       (s && (s.status !== 'active' || s.kind !== kind || policy.deny.has(meeting + ':' + s.id)))
     )
       return false;
+    if (s?.commissionKey) return false;
     if (s?.ownerEntity && s.ownerEntity !== entity) return false;
     if (
       entity &&
@@ -409,5 +413,10 @@ export function deliveryGrowth(
         : { ...t, meetings: ids },
     );
   }
-  return [...merged.values()];
+  const prior = [...merged.values()];
+  const discovered = commissionProjects(rows, scopes, policy, prior, independent, (p) => {
+    const other = blocked.get(p.meeting);
+    return eligible.has(p) && permitted(p) && other !== 'all' && !other?.size;
+  });
+  return [...prior, ...discovered];
 }

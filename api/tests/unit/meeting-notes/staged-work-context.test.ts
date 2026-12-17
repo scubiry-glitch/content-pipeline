@@ -1,3 +1,5 @@
+import { arrivalCatalog } from '../../../scripts/knowledge/meeting-arrival.js';
+import type { Proposal } from '../../../scripts/knowledge/meeting-stack.js';
 import { it, expect, vi } from 'vitest';
 import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
 import { runStage1 } from '../../../src/modules/meeting-notes/runs/staged/stage1.js';
@@ -112,7 +114,7 @@ it('rechecks offsets and snapshot versions without downgrading a v2 item into a 
   expect(old.saved.version).toBe(1);
   expect(old.restore()).toHaveLength(1);
 });
-async function classify(ex = examples, config = policy) {
+async function classify(ex = examples, config = policy, catalog: Parameters<typeof planTags>[2] = []) {
   const docs = ex.map((d) => ({
     id: d.id,
     ingestedAt: d.id,
@@ -123,7 +125,7 @@ async function classify(ex = examples, config = policy) {
   }));
   const idx: DeliveryIndex = new Map();
   for (const e of ex) for (const [id, d] of (await freeze(e)).proofIndex) idx.set(id, d);
-  return planTags(docs, [], [], [], new Map(), undefined, idx, config);
+  return planTags(docs, [], catalog, [], new Map(), undefined, idx, config);
 }
 const selected = (tags: Awaited<ReturnType<typeof classify>>, kind = 'project') =>
   tags.find((t) => t.kind === kind)?.meetings;
@@ -224,4 +226,138 @@ it('cannot combine one legacy item match with one matching objective to fabricat
     '1',
     '2',
   ]);
+});
+
+const unlisted = [fixture('1', '水位图板'), fixture('2', '阶梯灯箱')];
+const goal = '复原南馆潮汐过程';
+const proposed = (tags: ReturnType<typeof planTags>) => tags.find((t) => t.kind === 'project');
+it('creates a stable project from two independent products before anyone mentions its name', async () => {
+  expect(proposed(await classify(unlisted.slice(0, 1)))).toBeUndefined();
+  const tag = proposed(await classify(unlisted));
+  expect(tag).toMatchObject({
+    name: goal,
+    deliveryOrigin: true,
+    meetings: ['1', '2'],
+    commissionKey: expect.stringMatching(/^[a-f0-9]{64}$/),
+  });
+  expect(proposed(await classify([...unlisted].reverse()))).toEqual(tag);
+  expect(proposed(await classify(unlisted, { ...policy, cutoff: '1a' }))).toBeUndefined();
+  const catalog = [{ ...tag!, id: 'mine', status: 'active' }];
+  expect(proposed(await classify([...unlisted, examples[2]], policy, catalog))).toMatchObject({
+    id: 'mine',
+    meetings: ['1', '2', '3'],
+  });
+  expect(
+    proposed(await classify(unlisted, { ...policy, deny: new Set(['2:mine']) }, catalog)),
+  ).toBeUndefined();
+  for (const change of [
+    { commissionKey: undefined },
+    { commissionKey: 'other' },
+    { name: '人工改名' },
+    { status: 'archived' },
+    { parentId: 'p' },
+    { entityId: 'e' },
+    { deliveryOrigin: false },
+  ]) {
+    expect(proposed(await classify(unlisted, policy, [{ ...catalog[0], ...change }]))).toBeUndefined();
+  }
+});
+it('keeps private conditions out of the project name and refuses altered commissions or collisions', async () => {
+  const base = proposed(await classify(unlisted))!;
+  const other = unlisted.map((x) => revised(x, '三秒', '四秒'));
+  expect(proposed(await classify(other))?.commissionKey).not.toEqual(base.commissionKey);
+  expect(
+    proposed(await classify(other, policy, [{ ...base, id: 'mine', status: 'active' }])),
+  ).toBeUndefined();
+  for (const list of [
+    [...unlisted, revised(examples[2], '三秒', '四秒')],
+    [...unlisted, revised(examples[2], issuer, '其他机构')],
+    [withParties(unlisted[0]), withParties(unlisted[1], '新厂商')],
+    [unlisted[0], fixture('2', '水位图板')],
+    unlisted.map((x) => revised(x, goal, 'https://example.com')),
+    unlisted.map((x) => revised(x, goal, '改进工作')),
+  ])
+    expect(proposed(await classify(list))).toBeUndefined();
+  expect(proposed(await classify(unlisted, { ...policy, families: new Map([['2', '1']]) }))).toBeUndefined();
+  expect(
+    proposed(await classify(unlisted, { ...policy, manualProjects: new Map([['1', 'p']]) })),
+  ).toBeUndefined();
+  expect(
+    proposed(
+      await classify(unlisted, { ...policy, reservations: [{ name: goal, owner: null, person: true }] }),
+    ),
+  ).toBeUndefined();
+});
+it('suspends discovery on the first named witness and uses only the named route after corroboration', async () => {
+  const first = fixture('3', '定时装置', project);
+  expect(proposed(await classify([...unlisted, first]))).toBeUndefined();
+  const result = await classify([...unlisted, first, fixture('4', '测量仪表', project)]);
+  expect(result.filter((t) => t.kind === 'project')).toMatchObject([
+    { name: project, meetings: ['1', '2', '3', '4'] },
+  ]);
+});
+
+it('will not create a second project when another witness already has a manual project', async () => {
+  const rows = [...unlisted, examples[2]];
+  expect(
+    proposed(await classify(rows, { ...policy, manualProjects: new Map([['3', 'locked']]) })),
+  ).toBeUndefined();
+});
+it('will not silently reuse an old dossier after every supplier changes', async () => {
+  const old = proposed(await classify(unlisted.map((p) => withParties(p))))!;
+  expect(old).toBeDefined();
+  const current = unlisted.map((p) => withParties(p, '乙方工坊'));
+  expect(proposed(await classify(current))).toBeDefined();
+  expect(
+    proposed(await classify(current, policy, [{ ...old, id: 'old', status: 'active' }])),
+  ).toBeUndefined();
+});
+it('distinguishes arrival-time discovery from backfill on 100 unnamed meetings across five objectives', async () => {
+  const data = Array.from({ length: 100 }, (_, n) => {
+    const id = String(n + 101);
+    return revised(fixture(id, '测量仪器' + id), goal, '复原南馆第' + ((n % 5) + 1) + '区潮汐过程');
+  });
+  const input = data.map((m) => ({
+    id: m.id,
+    title: '例会',
+    ingestedAt: m.id,
+    date: null,
+    text: m.content,
+    names: [],
+  }));
+  const idx: DeliveryIndex = new Map();
+  for (const m of data) for (const [id, d] of (await freeze(m)).proofIndex) idx.set(id, d);
+  const proposals = { first: [] as Proposal[], back: [] as Proposal[] };
+  const coverage = { first: new Set<string>(), back: new Set<string>() };
+  arrivalCatalog(
+    workspace,
+    input.reverse(),
+    [],
+    [],
+    new Map(),
+    new Set(),
+    [],
+    () => false,
+    coverage,
+    proposals,
+    {
+      deliveryPolicy: policy,
+      firstDelivery: idx,
+      backDelivery: idx,
+      finished: new Map(input.map((m) => [m.id, m.id + 'a'])),
+      namesAt: new Map(),
+      agendas: [],
+    },
+  );
+  for (const pass of ['first', 'back'] as const) {
+    const projects = proposals[pass].filter(
+      (r): r is Extract<Proposal, { name: string }> => 'kind' in r && r.kind === 'project',
+    );
+    expect(projects.length).toBe(pass === 'first' ? 95 : 100);
+    const assignments = new Map(projects.map((p) => [p.meeting, p.name]));
+    for (const m of data.slice(pass === 'first' ? 5 : 0))
+      expect(assignments.get(m.id)).toBe(m.mandate.context.objective.value);
+  }
+  expect(coverage.first.size).toBe(99);
+  expect(coverage.back.size).toBe(100);
 });

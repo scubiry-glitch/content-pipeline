@@ -551,6 +551,70 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await reconcileTags(db, w);
     expect(await workTags()).toEqual([]);
 
+    // No project directory or name. Re-read the original mandate offsets on every pass.
+    const anonymous = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const assigned = async () => (await db.query(
+      `SELECT s.id,s.name,s.metadata,count(*)::int AS members FROM mn_scope_members m
+       JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1 AND s.kind='project'
+       WHERE m.workspace_id=$1 AND m.meeting_id=ANY($2::uuid[]) GROUP BY s.id`, [w, anonymous],
+    )).rows;
+    const addCommission = async (i: number) => {
+      const meeting = anonymous[i], node = randomUUID();
+      const deliverable = ['天台风向盘', '转速记录仪', '风速计量表', '指针校正器'][i];
+      const project = i < 2 ? undefined : '风行工程';
+      const action = '下周调试' + deliverable;
+      const quote = (project ?? '本批') + '确定交付' + deliverable;
+      const context = {
+        commissioner: { turn: 3, quote: '晨风社委托制作' + deliverable, value: '晨风社' },
+        objective: { turn: 4, quote: deliverable + '用于重现高塔风向变化', value: '重现高塔风向变化' },
+        acceptance: { turn: 5, quote: deliverable + '要求偏差小于两度', value: '偏差小于两度' },
+      };
+      const content = [action, quote, ...Object.values(context).map((c) => c.quote)].join('\n\n');
+      const stage = buildStage0({ content });
+      const sk = {
+        decisions: [],
+        commitments: [{ localId: 'C1', quote: action, anchorTurns: [1],
+          mandate: { deliverable, quote, turn: 2, project, context } }],
+      } as unknown as Parameters<typeof takeMandates>[1];
+      const snapshot = snapshotMandates({ workspace: w, meeting }, stage, takeMandates(stage, sk), sk, {
+        C1: { type: 'mn.commitment', id: node },
+      });
+      expect(snapshot.version).toBe(2);
+      await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'例会',$3)", [
+        meeting, w, content,
+      ]);
+      await db.query(
+        "INSERT INTO mn_commitments VALUES($1,$2,$3,$4,NULL,$5,'staged',ARRAY[1],now(),now(),'active',NULL,'internal')",
+        [node, w, meeting, action, JSON.stringify([{ quote: action }])],
+      );
+      await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())", [
+        randomUUID(), w, meeting, JSON.stringify({ stageMandates: snapshot }),
+      ]);
+      await reconcileTags(db, w);
+    };
+    await addCommission(0);
+    expect(await assigned()).toEqual([]);
+    await addCommission(1);
+    const opened = await assigned();
+    expect(opened.length).toBe(1);
+    expect(opened[0].name).toBe('重现高塔风向变化');
+    expect(opened[0].members).toBe(2);
+    expect(Object.keys(opened[0].metadata).sort()).toEqual(['commissionKey', 'origin']);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    for (const hidden of [true, false]) {
+      await db.query('UPDATE assets SET is_hidden=$3 WHERE workspace_id=$1 AND id=$2', [w, anonymous[0], hidden]);
+      await reconcileTags(db, w);
+      expect(await assigned()).toEqual(hidden ? [] : opened);
+    }
+    await addCommission(2);
+    expect(await assigned()).toEqual([]);
+    await addCommission(3);
+    const formal = await assigned();
+    expect(formal.length).toBe(1);
+    expect(formal[0].members).toBe(4);
+    expect(formal[0].name).toBe('风行工程');
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+
     // Stage 3 alone can corroborate a role. Losing either fact invalidates the pair.
     const meetings = [randomUUID(), randomUUID()];
     const countRoles = async () => (await db.query(
