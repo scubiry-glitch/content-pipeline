@@ -287,6 +287,7 @@ async function main() {
       ['--intake', 'intake'],
       ['--snapshot-work', 'snapshot-work'],
       ['--work-transition', 'work-transition'],
+      ['--business-memory', 'business-memory'],
       ['--project-recall', 'project-recall'],
       ['--project-residual', 'project-residual'],
       ['--project-language', 'project-language'],

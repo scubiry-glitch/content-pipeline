@@ -2,9 +2,7 @@ import { projectRecall } from '../../src/modules/meeting-notes/scope/projectReca
 import type { LanguageInput } from '../../src/modules/meeting-notes/scope/projectLanguage.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
-// Compare the same targets and candidate directory after all rankings are fixed.
-export function recallStudy(input: LanguageInput, base: Record<'first' | 'back', Proposal[]>) {
-  const predict = projectRecall(input);
+export function transcriptMentions(input: LanguageInput) {
   // Retrospective strata only. Current aliases and original titles never enter ranking.
   const normalize = (v: string) => v.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
   const transcripts = new Map(
@@ -12,6 +10,16 @@ export function recallStudy(input: LanguageInput, base: Record<'first' | 'back',
       .filter((d) => d.workspace === input.workspace)
       .map((d) => [d.id, normalize(d.text.replace(/<!--[\s\S]*?(?:-->|$)/g, ' '))]),
   );
+  return (id: string, s: { name: string; aliases?: string[] }) => {
+    const text = transcripts.get(id)!;
+    return [s.name, ...(s.aliases ?? [])].some((v) => normalize(v) && text.includes(normalize(v)));
+  };
+}
+
+// Compare the same targets and candidate directory after all rankings are fixed.
+export function recallStudy(input: LanguageInput, base: Record<'first' | 'back', Proposal[]>) {
+  const predict = projectRecall(input);
+  const mentions = transcriptMentions(input);
   const grade = { ...input, roots: new Set<string>() };
   function pass(first: boolean, held = false) {
     const choices = predict(first, held);
@@ -51,9 +59,7 @@ export function recallStudy(input: LanguageInput, base: Record<'first' | 'back',
       const actual = refs.filter((r) => r.meetingId === c.meeting);
       if (actual.length !== 1) return false;
       const s = initial.active.get(actual[0].scopeId)!;
-      const text = transcripts.get(c.meeting)!;
-      if ([s.name, ...(s.aliases ?? [])].some((v) => normalize(v) && text.includes(normalize(v))))
-        return false;
+      if (mentions(c.meeting, s)) return false;
       if (!first || (s.createdAt && s.createdAt < initial.docs.get(c.meeting)!.when))
         available.add(c.meeting);
       return true;
