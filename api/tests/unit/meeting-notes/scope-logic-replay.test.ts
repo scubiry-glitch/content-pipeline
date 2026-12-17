@@ -181,3 +181,43 @@ describe('replay explicit Stage logic', () => {
     expect(replayLogic(i).back.grounded).toBe(0);
   });
 });
+
+describe('which earlier work is affected by a change', () => {
+  function change(kind: string, quote: string, cue: string) {
+    const i = sample(kind, quote, cue);
+    i.edges.push({
+      workspace: 'w',
+      meeting: '3',
+      from: i.nodes[3].key,
+      to: i.nodes[0].key,
+      rel: 'supersedes',
+      turns: [1],
+      quote: i.docs[3].text,
+      at: i.docs[3].when,
+      id: 'change',
+    });
+    i.records.push({ workspace: 'w', meeting: '3', at: i.docs[3].when, first: true, last: true });
+    return i;
+  }
+  const study = (i: LogicInput) => logicStudy({ ...i, runs: new Map() }, [], undefined, i.records).impact;
+  it.each([
+    ['branch_of', '东馆验收拆出照明专项', '拆出'],
+    ['depends_on', '东馆验收完成才可启动照明专项', '才可启动'],
+  ])('includes anchored %s evidence in its own time window', (kind, quote, cue) => {
+    const i = change(kind, quote, cue);
+    expect(study(i).first.review.items).toBe(1);
+    i.records[0].at = i.docs[3].when + '1';
+    expect(study(i).first.review.items).toBe(0);
+    expect(study(i).back.review.items).toBe(1);
+    i.docs[0].text = '已撤回';
+    expect(study(i).back.review.items).toBe(0);
+  });
+  it.each([
+    ['caused_by', '东馆验收导致照明专项延期', '导致'],
+    ['conflicts_with', '东馆验收与照明专项无法并存', '无法并存'],
+  ])('does not treat %s as a continuing dependency', (kind, quote, cue) => {
+    const i = change(kind, quote, cue);
+    expect(study(i).back.review.items).toBe(0);
+    expect(study(i).first.review.items).toBe(0);
+  });
+});

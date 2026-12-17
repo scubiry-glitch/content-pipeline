@@ -55,7 +55,7 @@ export function evolutionFamilies(docs: Doc[]) {
 }
 
 // Newer evidence points to earlier work. Never join two paths through a meeting ID or a person.
-export function evolutionGraph(input: EvolutionInput, first: boolean) {
+export function verifiedEvolution(input: EvolutionInput) {
   const { workspace } = input;
   if (!workspace) throw Error('workspace required');
   const docs = input.docs.filter((d) => d.workspace === workspace);
@@ -108,6 +108,11 @@ export function evolutionGraph(input: EvolutionInput, first: boolean) {
     if (!local) ordered.push(e);
     links.set(e.from, [...(links.get(e.from) ?? []), e]);
   }
+  return { byId, family, nodes, links, ordered };
+}
+
+export function evolutionGraph(input: EvolutionInput, first: boolean) {
+  const { byId, family, nodes, links, ordered } = verifiedEvolution(input);
   const paths: EvolutionPath[] = [];
   for (const edge of ordered) {
     const cutoff = input.runs.get(edge.meeting);

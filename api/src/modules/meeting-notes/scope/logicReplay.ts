@@ -15,10 +15,20 @@ export type LogicInput = Omit<EvolutionInput, 'runs' | 'nodes'> & {
   }[];
 };
 
+export type GroundedDependency = {
+  workspace: string;
+  meeting: string;
+  at: string;
+  from: string;
+  to: string;
+  rel: 'branch_of' | 'depends_on';
+};
+
 // Explicit claims only. A shared parent, a timeline or a prior dispute never supplies a missing claim.
 export function replayLogic<T = undefined>(
   input: LogicInput,
   compare?: (pairs: { meeting: string; prior: string }[]) => T,
+  onDependency?: (first: boolean, edge: GroundedDependency) => void,
 ) {
   const { workspace } = input;
   const docs = input.docs.filter((d) => d.workspace === workspace);
@@ -107,6 +117,16 @@ export function replayLogic<T = undefined>(
             [c.src, c.dst].every((key) => endpoints.get(key)?.live === true && !superseded.has(key))
           )
             openConflicts++;
+        }
+        if (c.kind === 'branch_of' || c.kind === 'depends_on') {
+          onDependency?.(first, {
+            workspace,
+            meeting: d.id,
+            at: row.at,
+            from: c.src,
+            to: c.dst,
+            rel: c.kind,
+          });
         }
         grounded++;
         const group = pairs.get(c.kind) ?? [];

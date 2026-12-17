@@ -1,5 +1,10 @@
+import { decisionImpact } from '../../src/modules/meeting-notes/scope/decisionImpact.js';
 import { followUp } from './meeting-follow-up.js';
-import { replayLogic, type LogicInput } from '../../src/modules/meeting-notes/scope/logicReplay.js';
+import {
+  replayLogic,
+  type GroundedDependency,
+  type LogicInput,
+} from '../../src/modules/meeting-notes/scope/logicReplay.js';
 import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';
 import {
   evolutionFamilies,
@@ -180,10 +185,42 @@ export function logicStudy(
     return { paths: paths.length, meetings: count(paths), kinds };
   }
   const compare = evidence ? compareMeetings(input.workspace, evidence) : undefined;
+  const dependencies: Record<'first' | 'back', GroundedDependency[]> = { first: [], back: [] };
+  const explicit = records
+    ? replayLogic({ ...input, records }, compare, (first, d) => {
+        dependencies[first ? 'first' : 'back'].push(d);
+      })
+    : undefined;
+  function impact(first: boolean) {
+    const runs = records
+      ? new Map(
+          records.filter((r) => r.workspace === input.workspace && r.first).map((r) => [r.meeting, r.at]),
+        )
+      : input.runs;
+    const items = decisionImpact({ ...input, runs }, first, dependencies[first ? 'first' : 'back']);
+    function summarize(action: (typeof items)[number]['action']) {
+      const rows = items.filter((r) => r.action === action);
+      return {
+        events: new Set(rows.map((r) => r.path[0])).size,
+        items: rows.length,
+        commitments: rows.filter((r) => r.target.startsWith('mn.commitment:')).length,
+        byProject: compare?.(rows),
+        newPairs: compare?.(rows.filter((r) => !r.directPair)),
+      };
+    }
+    return {
+      review: summarize('review'),
+      checkBlocker: summarize('checkBlocker'),
+      checkRelease: summarize('checkRelease'),
+      context: summarize('context'),
+      relatedWork: summarize('relatedWork'),
+    };
+  }
   return {
+    impact: { first: impact(true), back: impact(false) },
     total: docs.size,
     followUp: followUp(input, logic, compare),
-    explicit: records ? replayLogic({ ...input, records }, compare) : undefined,
+    explicit,
     structures: evidence ? compareStructures(input, logic, evidence) : undefined,
     comparison: compare ? comparePaths(compare, logic, anchored) : undefined,
     basis: group(logic.basis),
