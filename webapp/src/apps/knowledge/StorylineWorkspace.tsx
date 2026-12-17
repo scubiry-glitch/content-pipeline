@@ -1,7 +1,8 @@
 import { ContentSkeleton } from '../../shared/LoadingFrame';
+import { StorylineBoard, boardLink } from './StorylineBoard';
 // 入口状态一律随 URL 走，便于从证据页返回同一条线、同一组筛选。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useWorkspaceContext, WorkspaceAccessNotice } from '../../shared';
 import { useIsMobile } from '../../shared/useIsMobile';
@@ -33,6 +34,7 @@ export function StorylineWorkspace() {
   const source = isSourceKind(rawSource) ? rawSource : undefined;
   const context = useMemo(() => ({ workspaceId, scopeId, source }), [workspaceId, scopeId, source]);
   if (!workspaceId) return <p role="status">请选择工作区。</p>;
+  if (params.get('view') === 'execution') return <StorylineBoard view="knowledge" scopeId={scopeId} />;
   // 工作区或数据范围改变时，旧索引和旧详情不能继续留在页面上。
   return <StorylineBrowser key={JSON.stringify([context, params.get('q')?.trim()])} context={context} />;
 }
@@ -44,6 +46,13 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
   const narrow = useIsMobile(860);
   const { page, loading, error, more, retry } = useStorylineIndex(context, query, selectedKey);
   const cards = page?.cards;
+  useEffect(() => {
+    if (selectedKey && selectedKey === page?.first && page.resolvedKey && page.resolvedKey !== selectedKey) {
+      const next = new URLSearchParams(params);
+      next.set('line', page.resolvedKey);
+      setParams(next, { replace: true });
+    }
+  }, [selectedKey, page, params, setParams]);
   const detailRef = useRef<HTMLDivElement>(null);
   const indexRef = useRef<HTMLElement>(null);
   const indexPosition = useRef<{ query: string; top: number; key: string } | null>(null);
@@ -132,6 +141,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               <div className="kb-story-index-head">
                 <div className="kb-story-index-title">
                   <strong>故事线</strong>
+                  <Link className="sl-open" to={boardLink('knowledge', params, selectedKey)}>执行跟踪</Link>
                   <span aria-live="polite">{page.total} 条</span>
                   {!narrow && card && !query && (
                     <button type="button" onClick={toggleIndex} aria-label="收起故事线索引" title="收起故事线索引">
@@ -151,21 +161,28 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                 )}
               </div>
               {selectedKey && !card && (
-                <>
-                  <p className="kb-story-message" role="status">当前范围内找不到所选故事线，请重新选择。</p>
-                  <div style={{ padding: '0 12px' }}>
-                    <WorkspaceAccessNotice
-                      kind="storyline"
-                      resourceId={selectedKey}
-                      resourceLabel="故事线"
-                      httpStatus={404}
-                      backTo="/kb/storylines"
-                      backLabel="故事线列表"
-                      compact
-                      onlySwitchPrompt
-                    />
-                  </div>
-                </>
+                page.first === selectedKey && page.choices?.length ? (
+                  <p className="kb-story-message" role="status">
+                    原故事线已拆分，请选择
+                    {page.choices.map(c => <button type="button" key={c.key} onClick={() => selectLine(c.key)}>{c.label}</button>)}
+                  </p>
+                ) : (
+                  <>
+                    <p className="kb-story-message" role="status">当前范围内找不到所选故事线，请重新选择。</p>
+                    <div style={{ padding: '0 12px' }}>
+                      <WorkspaceAccessNotice
+                        kind="storyline"
+                        resourceId={selectedKey}
+                        resourceLabel="故事线"
+                        httpStatus={404}
+                        backTo="/kb/storylines"
+                        backLabel="故事线列表"
+                        compact
+                        onlySwitchPrompt
+                      />
+                    </div>
+                  </>
+                )
               )}
               {cards.length ? (
                 <StorylineIndexTree cards={cards} selectedKey={selectedKey ?? ''} onSelect={selectLine} />

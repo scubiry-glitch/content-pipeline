@@ -309,11 +309,11 @@ it('低信号讨论过滤发生在归位前，固定成员、外部关键节点�
   const url = endpoint + '?source=discussion&scopeId=' + scope;
   const get = async () => (await app.inject({ method: 'GET', url })).json();
   const gated = await get();
-  expect(gated.gate).toEqual({ enabled: true, kept: 3, excluded: [{ kind: 'discussion', id: 'drop' }] });
+  expect(gated.gate).toEqual({ signalTypes: [], enabled: true, kept: 3, excluded: [{ kind: 'discussion', id: 'drop' }] });
   expect(gated.lines[0].signal).toMatchObject({ count: 3, score5: 2.5, tier: 'low' });
   expect((await fixture.runCli('diag', '--scope', scope, '--source', 'discussion')).matched).toBe(3);
   await db.query("UPDATE workspaces SET settings='{}' WHERE id=$1", [ws]);
   const off = await get();
-  expect(off.gate).toEqual({ enabled: false, kept: 4, excluded: [] });
+  expect(off.gate).toEqual({ signalTypes: [], enabled: false, kept: 4, excluded: [] });
   expect(JSON.stringify(off)).not.toContain('"private"');
 });

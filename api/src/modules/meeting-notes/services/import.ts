@@ -30,6 +30,7 @@ export class ImportSharedMeetingError extends Error {
 }
 
 export interface ImportSharedMeetingDeps {
+  classify?: (workspace: string, ids: string[]) => Promise<void>;
   db: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
   /** 可选 audit hook;失败不抛(best-effort)。生产代码用 writeAuditEvent 包一层即可 */
   audit?: (input: {
@@ -174,6 +175,15 @@ export async function importSharedMeeting(
     ],
   );
   const newId = insertRes.rows[0].id;
+
+  // Only the copy and its destination directory participate in intake.
+  if (deps.classify) {
+    try {
+      await deps.classify(targetWorkspaceId, [String(newId)]);
+    } catch {
+      // The copy is already committed. A later reconciliation can retry.
+    }
+  }
 
   // 6. Audit(best-effort)
   if (deps.audit) {

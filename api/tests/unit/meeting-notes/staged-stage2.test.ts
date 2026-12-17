@@ -5,7 +5,7 @@
  * - 解析：只接受 ADR §4.4 的 L2 关系，且 src / dst 类型符合目录；必须引用本场 turn（越界丢弃）；
  *   引文对不上原文时置空；置信度夹到 0–1；重复边去重
  * - 状态：低风险直接 active；高风险低于门槛（默认 0.8，可配置）→ proposed；中风险门槛默认 0.6
- * - 写入：标签映射回 UUID，走 replaceRelationsForSource(layer=L2, stage2@v1)；只写边，不改节点状态
+ * - 写入：标签映射回 UUID，走 replaceRelationsForSource(layer=L2, stage2@v2)；只写边，不改节点状态
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
@@ -104,7 +104,7 @@ describe('prompt', () => {
       expect(s).toContain(rel);
     }
     expect(s).toMatch(/anchorTurns/);
-    expect(ALIGN_PROMPT_VERSION).toBe('stage2@v1');
+    expect(ALIGN_PROMPT_VERSION).toBe('stage2@v2');
   });
 
   it('用户 prompt：本场节点用 localId、候选用 H 标签 + 日期 + 状态，不含 UUID；附证据 turn', () => {
@@ -230,7 +230,7 @@ describe('runStage2', () => {
     expect(calls).toEqual([]);
   });
 
-  it('LLM 判定 → L2 边写入 mn_relations（stage2@v1、meeting_date、workspace）；不更新任何节点表', async () => {
+  it('LLM 判定 → L2 边写入 mn_relations（stage2@v2、meeting_date、workspace）；不更新任何节点表', async () => {
     const { db, calls } = stage2Db();
     const llm = {
       completeWithSystem: vi.fn().mockResolvedValue(JSON.stringify({

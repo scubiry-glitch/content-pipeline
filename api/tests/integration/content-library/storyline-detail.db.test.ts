@@ -56,9 +56,9 @@ const detail = async (query = params) => {
 beforeAll(async () => {
   fixture = await routingTestDatabase([ws, other]);
   const db = fixture.pool;
-  await db.query(`CREATE TABLE mn_scopes(id uuid PRIMARY KEY,workspace_id uuid);
+  await db.query(`CREATE TABLE mn_scopes(id uuid PRIMARY KEY,workspace_id uuid,name text DEFAULT '测试项目',kind text DEFAULT 'project');
     ALTER TABLE assets ADD COLUMN updated_at timestamptz, ADD COLUMN created_at timestamptz, ADD COLUMN content text;
-    ALTER TABLE v_question_ledger ADD COLUMN source text,ADD COLUMN updated_at timestamptz,ADD COLUMN created_at timestamptz,ADD COLUMN display_state text,ADD COLUMN proposed_relation_count integer`);
+    ALTER TABLE v_question_ledger ADD COLUMN source text,ADD COLUMN updated_at timestamptz,ADD COLUMN created_at timestamptz,ADD COLUMN display_state text,ADD COLUMN proposed_relation_count integer,ADD COLUMN owner_name text,ADD COLUMN status text,ADD COLUMN category text`);
   await db.query('INSERT INTO mn_scopes VALUES ($1,$2),($3,$4)', [scope, ws, foreignScope, other]);
   await db.query("UPDATE workspaces SET slug='detail' WHERE id=$1", [ws]);
   const s = await createEntry(db, ws, { name: '团队', kind: 'entity', role: 'subject', state: 'confirmed' });

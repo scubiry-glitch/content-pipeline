@@ -1,3 +1,5 @@
+import { readBoard } from '../views/storylineBoard.js';
+import { resolveLine } from '../storylines/identity.js';
 import { applyOwnershipReview, ownershipReview } from '../storylines/ownershipReview.js';
 import { registerInfographic } from './infographic.js';
 import type { InfographicRenderer } from '../infographics/renderer.js';
@@ -69,7 +71,9 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
           !(await db.query('SELECT 1 FROM mn_scopes WHERE id=$1 AND workspace_id=$2', [scopeId, ws])).rows.length
         )
           return undefined;
-        const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source);
+        const meetingOnly = 'meetingOnly' in query && query.meetingOnly === 'true';
+        if (source && meetingOnly) return reply.code(400).send({ message: '来源筛选不能同时指定' });
+        const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source, meetingOnly);
         return read(projection, query, req, db, ws);
       });
     });
@@ -113,23 +117,28 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     limit: z.coerce.number().int().min(1).max(200).default(25), offset: z.coerce.number().int().min(0).max(2147483647).default(0),
   }), (p, q, _req, db, ws) => goalBoard(db, ws, q.scopeId ?? null, p, q));
   const stories = listing.extend({ tier: z.enum(['high', 'mid', 'low']).optional() });
+  register('/storylines/board', listing.extend({
+    meetingOnly: z.literal('true').optional(),
+    since: z.string().datetime({ offset: true }).optional(), first: z.string().min(1).max(200).optional(),
+  }), (p,q,_req,db,ws) => readBoard(db,ws,p,q));
   register('/storylines/stream', stories, (p, q) => storyStream(p, q));
   register('/storylines', stories.extend({
     order: z.literal('members').optional(),
     first: z.string().min(1).max(1024).optional(),
-  }), (p, q) => {
-    const data = storylinePage(storyCards(p), q);
+  }), (p, q, _req, _db, ws) => {
+    const found = q.first ? resolveLine(ws, p.lines, q.first, p.aliases) : undefined;
+    const data = storylinePage(storyCards(p), { ...q, first: found?.line?.key ?? q.first });
     const keys = new Set(data.items.map(l => l.key));
-    return { data, meta: p.meta(p.lines.filter(l => keys.has(l.key)).flatMap(l => l.members)) };
+    return { data: { ...data, resolvedKey: found?.line?.key, choices: found?.choices?.map(key => ({ key, label: p.lines.find(l => l.key === key)?.label })) }, meta: p.meta(p.lines.filter(l => keys.has(l.key)).flatMap(l => l.members)) };
   });
   register('/storylines/:id/detail', common, (p, q, req, db, ws) => {
-    const key = idOf(req);
-    const line = p.lines.find(l => l.key === key);
+    const { line, choices } = resolveLine(ws, p.lines, idOf(req), p.aliases);
+    if (choices?.length) return { data: { choices }, meta: p.meta([]) };
     if (line) return storylineDetail(db, ws, q.scopeId ?? null, p, line);
   });
-  register('/storylines/:id', common, (p, _q, req) => {
-    const id = idOf(req);
-    const line = p.lines.find((l) => l.key === id);
+  register('/storylines/:id', common, (p, _q, req, _db, ws) => {
+    const { line, choices } = resolveLine(ws, p.lines, idOf(req), p.aliases);
+    if (choices?.length) return { data: { choices }, meta: p.meta([]) };
     if (!line) return undefined;
     const keys = new Set(line.members.flatMap((m) => m.origins));
     return { data: { ...line, members: line.members.map(m => { const n = p.nodeByKey.get(sourceKey(m))!; return { ...m, title: n.title, at: n.at }; }), origins: p.origins.filter((o) => keys.has(o.key)) }, meta: p.meta(line.members) };

@@ -31,6 +31,7 @@ const migrations = [
   '042-dispatch-cloud-worker-14.sql',
   '043-moment-card-art.sql',
   '044-moment-art-scene.sql',
+  '044-storyline-growth-journal.sql',
   '045-worker-redundancy.sql',
   '046-infographic-consumers.sql',
   '047-party-links.sql',

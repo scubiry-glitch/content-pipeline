@@ -1,0 +1,192 @@
+import { actionLinks } from '../storylines/actionLinks.js';
+import { sourceKey } from '../storylines/aggregation.js';
+import { summarizeLine } from '../storylines/changes.js';
+import { digest, type LineFact } from '../storylines/issues.js';
+import type { StorylineQueryClient } from '../storylines/repository.js';
+import type { KnowledgeProjection } from './projection.js';
+
+type LineRef = { lineId: string; key: string; label: string; ids: string[] };
+const idOf = (fact: LineFact) => fact.kind + ':' + fact.id;
+// 标题只用于分组。引用限定在主线中，旧地址只从仍可见的决策重建。
+function issueReference(lineId: string, sources: LineFact[], current: Set<string>) {
+  const decisions = sources
+    .filter((s) => s.kind === 'decision')
+    .sort(
+      (a, b) =>
+        Number(current.has(b.id)) - Number(current.has(a.id)) ||
+        (b.at ?? '').localeCompare(a.at ?? '') ||
+        a.id.localeCompare(b.id),
+    );
+  if (!decisions.length) return {};
+  const [issueId, ...issueAliases] = decisions.map((s) => 'issue:' + digest([lineId, s.id]));
+  return { issueId, issueAliases };
+}
+
+export function buildBoard(
+  lines: LineRef[],
+  raw: LineFact[],
+  now: Date,
+  since?: string,
+  signalDecisions?: ReadonlyMap<string, string>,
+) {
+  // 消歧字段只供内部使用，不进入证据和版本摘要。
+  const hints = new Map(raw.map((f) => [idOf(f), f]));
+  const byId = new Map<string, LineFact>(raw.map(({ agendaId, blockedLink, ...fact }) => [idOf(fact), fact]));
+  const assigned = new Set<string>();
+  const related = new Map<string, string[]>();
+  for (const f of raw) {
+    const id = f.implements ?? f.related ?? f.supersedes;
+    if (!id) continue;
+    const decision = 'decision:' + id;
+    if (!byId.has(decision)) continue;
+    const from = f.supersedes ? idOf(f) : decision,
+      to = f.supersedes ? decision : idOf(f);
+    if (!related.has(from)) related.set(from, []);
+    related.get(from)!.push(to);
+  }
+  const items = lines
+    .flatMap(({ ids, ...line }) => {
+      const keys = new Set(ids.filter((k) => byId.has(k)));
+      for (const k of keys) for (const other of related.get(k) ?? []) keys.add(other);
+      if (!keys.size) return [];
+      // 主线成员确定之后才恢复信号关系，不能沿关系扩展主线或暴露线外决策。
+      const facts = [...keys].sort().map((k) => {
+        const fact = byId.get(k)!;
+        const id = signalDecisions?.get(k);
+        if (!id || !fact.meetingId || !keys.has('decision:' + id)) return fact;
+        const decision = byId.get('decision:' + id);
+        return decision?.meetingId === fact.meetingId ? { ...fact, related: id } : fact;
+      });
+      for (const key of keys) assigned.add(key);
+      const summary = summarizeLine(facts, now, since);
+      const current = new Set(summary.current.map((f) => f.id));
+      const issues = summary.issues.map((issue) => ({
+        ...issue,
+        ...issueReference(
+          line.lineId,
+          issue.facts.flatMap((f) => f.sources),
+          current,
+        ),
+      }));
+      const urgency = summary.attention.some((f) => f.reasons.includes('pending'))
+        ? 3
+        : summary.attention.length
+          ? 2
+          : summary.stalled
+            ? 1
+            : 0;
+      return [
+        {
+          ...line,
+          ...summary,
+          issues,
+          urgency,
+          sourceCount: keys.size,
+          meetingCount: new Set(facts.flatMap((f) => f.meetingId ?? [])).size,
+        },
+      ];
+    })
+    .sort(
+      (a, b) =>
+        b.urgency - a.urgency ||
+        (b.lastChange ?? '').localeCompare(a.lastChange ?? '') ||
+        a.lineId.localeCompare(b.lineId),
+    );
+  const unassigned = [...byId]
+    .filter(([key]) => !assigned.has(key))
+    .map(([, fact]) => fact)
+    .sort((a, b) => idOf(a).localeCompare(idOf(b)));
+  const followUps = actionLinks(
+    unassigned.map((f) => hints.get(idOf(f))!),
+    raw,
+  );
+  const version = digest([followUps, items.map((l) => [l.lineId, l.label, l.version]), unassigned]);
+  return {
+    version,
+    followUps,
+    items,
+    unassigned,
+    totals: {
+      sources: byId.size,
+      assigned: assigned.size,
+      actions: [...byId.values()].filter((f) => f.kind === 'commitment').length,
+    },
+  };
+}
+
+export async function readBoard(
+  db: StorylineQueryClient,
+  ws: string,
+  p: KnowledgeProjection,
+  q: { scopeId?: string; since?: string; limit: number; offset: number; first?: string; source?: string },
+) {
+  const { readStorylineLedger } = await import('../../meeting-notes/index.js');
+  const ledger = await readStorylineLedger(db, ws, q.scopeId ?? null);
+  const signalMeetings = [...new Set(p.nodes.flatMap((n) => n.meetingId ?? []))];
+  const allowed = new Set(
+    signalMeetings.length
+      ? (
+          await db.query(
+            `SELECT id FROM assets WHERE workspace_id=$1 AND id=ANY($2::text[])
+   AND is_deleted IS NOT TRUE AND is_hidden IS NOT TRUE AND confidentiality IN ('public','internal')
+   AND metadata->>'archived' IS DISTINCT FROM 'true'`,
+            [ws, signalMeetings],
+          )
+        ).rows.map((a) => a.id)
+      : [],
+  );
+  const sources = new Map<string, string>();
+  const reasons = new Map<string, string>();
+  const visibleLedger = ledger.filter(
+    (f) =>
+      !q.source ||
+      (q.source === 'meeting_question'
+        ? f.kind === 'question'
+        : q.source === 'meeting_signal' && f.kind !== 'question' && f.kind !== 'risk'),
+  );
+  const agendaIds = new Map(
+    p.nodes
+      .filter((n) => n.kind === 'meeting_signal' && n.agendaId)
+      .map((n) => [n.signalType + ':' + n.id, n.agendaId]),
+  );
+  const raw: LineFact[] = visibleLedger.map((f) => ({ ...f, agendaId: agendaIds.get(idOf(f)) }));
+  const visibleIds = new Set(visibleLedger.map(idOf));
+  for (const node of p.nodes) {
+    const kind =
+      node.kind === 'meeting_question' ? 'question' : node.kind === 'meeting_signal' ? node.signalType : node.kind;
+    if (!kind || (node.kind === 'meeting_signal' && (!node.meetingId || !allowed.has(node.meetingId)))) continue;
+    if (['decision', 'question', 'commitment'].includes(kind) && !visibleIds.has(kind + ':' + node.id)) continue;
+    if (node.reviewReason) reasons.set(kind + ':' + node.id, node.reviewReason);
+    sources.set(sourceKey(node), kind + ':' + node.id);
+    if (kind !== 'decision' && kind !== 'question' && kind !== 'commitment')
+      raw.push({ kind, id: node.id, text: node.title, at: node.at, meetingId: node.meetingId });
+  }
+  const lines = p.lines.map((l) => ({
+    key: l.key,
+    label: l.label,
+    lineId: l.lineId,
+    ids: l.members.flatMap((m) => sources.get(sourceKey(m)) ?? []),
+  }));
+  const board = buildBoard(lines, raw, new Date(), q.since, p.signalDecisions);
+  const first = board.items.findIndex((i) => i.lineId === q.first || i.key === q.first);
+  if (first > 0) board.items.unshift(...board.items.splice(first, 1));
+  const total = board.items.length;
+  const meetings = new Set(raw.flatMap((f) => f.meetingId ?? []));
+  const profiles = (p.profiles ?? []).flatMap((profile) => {
+    const history = profile.history.filter((h) => meetings.has(h.meetingId));
+    return history.length ? [{ id: profile.id, name: profile.name, history }] : [];
+  });
+  return {
+    data: {
+      ...board,
+      unassigned: board.unassigned.map((f) => ({ ...f, reviewReason: reasons.get(idOf(f)) })),
+      profiles,
+      total,
+      items: board.items.slice(q.offset, q.offset + q.limit),
+    },
+    meta: p.meta(
+      p.nodes.filter((n) => sources.has(sourceKey(n))),
+      visibleLedger.map((f) => ({ updated_at: f.updated })),
+    ),
+  };
+}

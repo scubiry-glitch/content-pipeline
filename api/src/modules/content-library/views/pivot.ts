@@ -2,28 +2,8 @@ import { sourceKey } from '../storylines/aggregation.js';
 import { SIGNAL_TYPE_LABEL } from '../storylines/signals.js';
 import type { DimensionValue, KnowledgeProjection, KnowledgeLine, KnowledgeNode } from './projection.js';
 
-export const pivotDimensions = [
-  'domain',
-  'subject',
-  'topic',
-  'storyline',
-  'nodeType',
-  'signalTier',
-  'signalType',
-  'lineStatus',
-  'month',
-  'quarter',
-  'people',
-  'projects',
-  'knowledge',
-  'program',
-  'party',
-  'city',
-  'groupTag',
-  'confidential',
-  'pinned',
-] as const;
-export type PivotDimension = (typeof pivotDimensions)[number];
+import { pivotDimensions, type PivotDimension } from './pivotDimensions.js';
+export { pivotDimensions, type PivotDimension };
 
 /** 时间维度的两个兜底桶：窗口之前的材料并成「更早」，晚于当前周期的日期单列为异常。 */
 export const EARLIER_BUCKET = '~earlier';

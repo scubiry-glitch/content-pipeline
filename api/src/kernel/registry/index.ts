@@ -239,3 +239,5 @@ export async function setConceptMount(
   }
   return attachTopic(tx, ws, topic, node, active ? 'active' : 'retracted');
 }
+
+export { subjectDirectory, type Subject, type SubjectKind } from './subjects.js';

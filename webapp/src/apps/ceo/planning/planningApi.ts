@@ -193,6 +193,7 @@ export interface CommitmentTriage {
 }
 
 export interface CeoGoalBoardItem {
+  reference?: { lineId: string; version: string; ledgerIds: string[] };
   lineKey: string;
   label: string;
   domainName: string | null;

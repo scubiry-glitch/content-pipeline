@@ -138,7 +138,7 @@ describe('人工确认', () => {
     const db = fakeDb({ suggestion: [pending] });
     const bindMeeting = vi.fn(async () => undefined);
     const r = await acceptScopeSuggestion(db, { bindMeeting }, WS, 's1', 'user-uuid');
-    expect(bindMeeting).toHaveBeenCalledWith(P_MZ, M1, { boundBy: 'user-uuid', reason: 'suggestion-accepted' });
+    expect(bindMeeting).toHaveBeenCalledWith(P_MZ, M1, { workspaceId: WS, boundBy: 'user-uuid', reason: 'suggestion-accepted' });
     expect(r).toMatchObject({ state: 'accepted' });
     expect(writes(db)).toEqual(['UPDATE mn_scope_suggestions SET', 'DELETE FROM mn_scope_suggestions']);
     const lock = db.calls.find((c) => c.sql.includes('WHERE g.id = $1'))!;
@@ -167,7 +167,7 @@ describe('人工确认', () => {
     const db = fakeDb({suggestion: [pending], targets: [{id: P_GY}]});
     const bindMeeting = vi.fn();
     await replaceScopeSuggestion(db, {bindMeeting}, WS, 's1', null, P_GY);
-    expect(bindMeeting).toHaveBeenCalledWith(P_GY, M1, {boundBy: undefined, reason: 'suggestion-replaced:s1'});
+    expect(bindMeeting).toHaveBeenCalledWith(P_GY, M1, {workspaceId:WS, boundBy: undefined, reason: 'suggestion-replaced:s1'});
     expect(db.calls.find(c => c.sql.includes('SELECT id FROM mn_scopes WHERE id='))?.params).toEqual([P_GY,WS,'project']);
     expect(db.calls.some(c => c.params[2] === 'rejected')).toBe(true);
     expect(writes(db)).toEqual(['UPDATE mn_scope_suggestions SET','UPDATE mn_scope_suggestions SET','DELETE FROM mn_scope_suggestions']);
@@ -203,11 +203,11 @@ describe('人工确认', () => {
 describe('summarizeSuggestionStats', () => {
   it('采纳率 = 采纳 / (采纳 + 驳回)，按类型和名次', () => {
     const s = summarizeSuggestionStats([
-      { scope_kind: 'project', state: 'accepted', rank: 1, n: 6, meetings: 6 },
-      { scope_kind: 'project', state: 'accepted', rank: 2, n: 2, meetings: 2 },
-      { scope_kind: 'project', state: 'rejected', rank: 1, n: 2, meetings: 2 },
-      { scope_kind: 'project', state: 'pending', rank: 1, n: 40, meetings: 40 },
-      { scope_kind: 'client', state: 'pending', rank: 1, n: 10, meetings: 10 },
+      { scope_kind: 'project', state: 'accepted', rank: 1, n: 6 },
+      { scope_kind: 'project', state: 'accepted', rank: 2, n: 2 },
+      { scope_kind: 'project', state: 'rejected', rank: 1, n: 2 },
+      { scope_kind: 'project', state: 'pending', rank: 1, n: 40 },
+      { scope_kind: 'client', state: 'pending', rank: 1, n: 10 },
     ]);
     expect(s.project).toEqual({ pending: 40, accepted: 8, rejected: 2, adoption: 0.8, acceptedByRank: { 1: 6, 2: 2, 3: 0 } });
     expect(s.client).toEqual({ pending: 10, accepted: 0, rejected: 0, adoption: null, acceptedByRank: { 1: 0, 2: 0, 3: 0 } });

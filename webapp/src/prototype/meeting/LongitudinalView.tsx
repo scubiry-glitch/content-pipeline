@@ -1,8 +1,9 @@
+import { StorylineBoard, boardLink } from '../../apps/knowledge/StorylineBoard';
 // LongitudinalView — 纵向视图 · 跨会议
 // 原型来源：/tmp/mn-proto/longitudinal.jsx
 
 import { lazy, Suspense, useState, useEffect } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Avatar, Chip, MonoMeta, MockBadge } from './_atoms';
 import { DimShell, CalloutCard } from './_axisShared';
 import { P } from './_fixtures';
@@ -462,9 +463,11 @@ export function LongitudinalView() {
         </p>}
       {tab === 'topics' && scopeId && (
         <section style={{ maxWidth: 1040, margin: '0 auto', padding: 'clamp(16px, 3vw, 36px)' }}>
+          {params.get('view') === 'execution' ? <StorylineBoard view="meeting" scopeId={scopeId}/> : <>
+          <Link className="sl-open" to={boardLink('meeting', new URLSearchParams({...Object.fromEntries(params),scopeId}))}>按故事线查看执行与变化</Link>
           <Suspense fallback={<p role="status">正在读取议题…</p>}>
             <TopicBriefsView targetKind="scope" targetId={scopeId} />
-          </Suspense>
+          </Suspense></>}
         </section>
       )}
       {tab === 'drift' && <BeliefDrift scopeId={scopeId} />}

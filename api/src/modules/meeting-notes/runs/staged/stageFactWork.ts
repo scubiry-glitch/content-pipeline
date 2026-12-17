@@ -1,0 +1,248 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { StageRelation } from '../../../content-library/index.js';
+import type { Stage0Result } from './stage0.js';
+import type { S3Fact } from './stage3.js';
+import { eligibleSubject } from '../../scope/scopeDiscovery.js';
+import { meetingNames } from '../../scope/subjectGrowth.js';
+
+const workRole = z.enum(['project', 'provider', 'recipient']);
+const roles = workRole.options;
+type Role = (typeof roles)[number];
+const fragments = {
+  cue: z.string().trim().min(1).max(60),
+  deliverable: z.string().trim().min(2).max(80),
+};
+const name = z.string().trim().min(2).max(80).nullish();
+export const factWorkSchema = z.union([
+  z.object({ ...fragments, role: workRole }).strict(),
+  z
+    .object({ ...fragments, project: name, provider: name, recipient: name })
+    .strict()
+    .refine((w) => roles.some((k) => w[k])),
+]);
+export type FactWork = z.infer<typeof factWorkSchema>;
+const offset = z.number().int().min(0).max(300);
+const position = z.tuple([offset, offset]);
+type Identity = { workspace: string; meeting: string; runId: string };
+const snapshot = z
+  .array(
+    z
+      .object({
+        role: workRole.optional(),
+        project: position.optional(),
+        provider: position.optional(),
+        recipient: position.optional(),
+        cue: position,
+        item: position,
+        hash: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .strict()
+      .refine((row) => !!row.role !== roles.some((k) => row[k])),
+  )
+  .max(64);
+type Stored = z.infer<typeof snapshot>[number];
+type Triple = Pick<StageRelation, 'subject' | 'predicate' | 'object' | 'quote' | 'turns'>;
+const sentences = new Intl.Segmenter('zh', { granularity: 'sentence' });
+const phrase = (s: string) => s.trim().replace(/[。！？.!?]+$/u, '');
+const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+
+// All roles belong to one delivery. For parallel orders, locate the verb
+// within the clause naming the parties. Keep v8's unique sentence spans.
+function locate(quote: string, work: FactWork, parties: Partial<Record<Role, string>>) {
+  const { cue, deliverable } = work;
+  const legacy = 'role' in work;
+  const values = Object.values(parties);
+  const clauses = [...quote.matchAll(/[^，,；;]+/gu)];
+  let start = 0,
+    source = quote;
+  if (!legacy && clauses.length > 1) {
+    const matches = clauses.filter((c) => [...values, deliverable, cue].every((v) => c[0].includes(v)));
+    if (matches.length === 1) {
+      source = matches[0][0];
+      start = matches[0].index!;
+    } else {
+      // A fronted item may precede a comma. Do not join distinct orders.
+      if (
+        clauses.length !== 2 ||
+        !/^[,，]$/u.test(quote[clauses[1].index! - 1]) ||
+        !clauses[0][0].trim().endsWith(deliverable) ||
+        !(parties.provider || parties.recipient) ||
+        (parties.project
+          ? !clauses[0][0].trim().startsWith(parties.project)
+          : clauses[0][0].trim() !== deliverable) ||
+        ![cue, parties.provider, parties.recipient].every((s) => !s || clauses[1][0].includes(s))
+      )
+        return;
+    }
+  }
+  const spans: Partial<Record<Role | 'cue' | 'item', [number, number]>> = {};
+  const parts = { ...parties, cue, item: deliverable };
+  for (const key of [...roles, 'cue', 'item'] as const) {
+    const value = parts[key];
+    if (!value) continue;
+    const pos = source.indexOf(value);
+    if (pos < 0 || pos !== source.lastIndexOf(value)) return;
+    const a = start + pos,
+      b = a + value.length;
+    if (Object.values(spans).some(([l, r]) => l < b && a < r)) return;
+    spans[key] = [a, b];
+  }
+  if (!spans.cue || !spans.item) return;
+  const { cue: verb, item, ...positions } = spans;
+  return { ...(legacy ? { role: work.role } : positions), cue: verb, item };
+}
+function signer(ctx: Identity, stage: Stage0Result) {
+  const source = digest(stage.turns.map((t) => t.text));
+  return (work: FactWork, f: Triple): Stored | undefined => {
+    const { cue, deliverable } = work;
+    if (!ctx.workspace || !ctx.meeting || !ctx.runId || !Array.isArray(f.turns) || f.turns.length !== 1)
+      return;
+    const [turn] = f.turns;
+    const { subject, predicate, object, quote } = f;
+    if (!Number.isInteger(turn) || turn < 1 || !quote || quote.length < 6 || quote.length > 300) return;
+    const text = stage.turns[turn - 1]?.text;
+    if (
+      !text ||
+      text.includes('<!--') ||
+      text.includes('-->') ||
+      text.indexOf(quote) < 0 ||
+      text.indexOf(quote) !== text.lastIndexOf(quote)
+    )
+      return;
+    if (![...sentences.segment(text)].some((s) => phrase(s.segment) === phrase(quote))) return;
+    const value = quote.normalize('NFKC').toLowerCase();
+    if (
+      !subject ||
+      !predicate ||
+      !object ||
+      !eligibleSubject(subject, value, text) ||
+      !eligibleSubject(deliverable, value, text)
+    )
+      return;
+    const parties: Partial<Record<Role, string>> = {};
+    if ('role' in work) parties[work.role] = subject;
+    else for (const k of roles) if (work[k]) parties[k] = work[k];
+    const values = Object.values(parties);
+    if (
+      !values.includes(subject) ||
+      new Set(values.map((s) => s.normalize('NFKC').toLowerCase())).size !== values.length
+    )
+      return;
+    const positions = locate(quote, work, parties);
+    if (!positions) return;
+    for (const k of roles) {
+      const name = parties[k];
+      if (!name) continue;
+      if (!eligibleSubject(name, value, text)) return;
+      const kind = k === 'project' ? 'project' : 'client';
+      const names = meetingNames({ id: ctx.meeting, title: '', text, date: null, names: [{ name, kind }] });
+      if (!(k === 'project' ? names.projects : names.clients).includes(name)) return;
+    }
+    return {
+      ...positions,
+      hash: digest([
+        ctx.workspace,
+        ctx.meeting,
+        ctx.runId,
+        source,
+        'role' in work ? work.role : roles.map((k) => parties[k] ?? null),
+        cue,
+        deliverable,
+        turn,
+        subject,
+        predicate,
+        object,
+        quote,
+      ]),
+    };
+  };
+}
+export function snapshotFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fact[]) {
+  const sign = signer(ctx, stage);
+  // A second summary of the same source item cannot reverse the parties
+  // or reassign its project. Keep distinct items in the sentence independent.
+  const groups = new Map<string, Stored[]>();
+  for (const f of facts) {
+    if (!f.work || !f.quote) continue;
+    const row = sign(f.work, {
+      subject: f.subject.name,
+      predicate: f.predicate,
+      object: typeof f.object === 'string' ? f.object : f.object.name,
+      quote: f.quote,
+      turns: f.anchorTurns,
+    });
+    if (!row) continue;
+    const turn = f.anchorTurns[0];
+    const begin = stage.turns[turn - 1].text.indexOf(f.quote);
+    const key = row.role ? row.hash : JSON.stringify([turn, ...row.item.map((i) => i + begin)]);
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  const out = [...groups.values()].flatMap((rows) => {
+    const claims = roles.map((k) => new Set(rows.flatMap((r) => (r[k] ? [r[k].join(':')] : []))));
+    if (claims.some((s) => s.size > 1)) return [];
+    const spans = claims.flatMap((s) => [...s]);
+    return new Set(spans).size === spans.length ? rows : [];
+  });
+  return out.length <= 64 ? out : [];
+}
+
+export function restoreFactWork(
+  ctx: Identity,
+  stage: Stage0Result,
+  raw: unknown,
+  facts: StageRelation[],
+  when: string,
+  at: string,
+) {
+  const parsed = snapshot.safeParse(raw);
+  if (!parsed.success || !parsed.data.length || !when || !at || at < when) return [];
+  const sign = signer(ctx, stage);
+  const rows = [...new Map(parsed.data.map((row) => [row.hash, row])).values()];
+  const matches = facts.flatMap((f) => {
+    if (
+      !f.id ||
+      f.workspaceId !== ctx.workspace ||
+      f.meetingId !== ctx.meeting ||
+      f.runId !== ctx.runId ||
+      !f.createdAt ||
+      f.createdAt < when ||
+      f.createdAt > at
+    )
+      return [];
+    if (typeof f.quote !== 'string') return [];
+    const hits = rows.flatMap((row) => {
+      const parties: Partial<Record<Role, string>> = {};
+      if (row.role) parties[row.role] = f.subject;
+      else for (const k of roles) if (row[k]) parties[k] = f.quote.slice(...row[k]);
+      const work = factWorkSchema.safeParse({
+        ...(row.role ? { role: row.role } : parties),
+        cue: f.quote.slice(...row.cue),
+        deliverable: f.quote.slice(...row.item),
+      });
+      if (!work.success) return [];
+      const signed = sign(work.data, f);
+      return signed && JSON.stringify(signed) === JSON.stringify(row)
+        ? [{ parties, deliverable: work.data.deliverable, itemStart: row.item[0] }]
+        : [];
+    });
+    if (hits.length !== 1) return [];
+    return [
+      {
+        workspace: ctx.workspace,
+        meeting: ctx.meeting,
+        key: 'stage.fact:' + f.id,
+        at,
+        action: f.quote,
+        quote: f.quote,
+        turn: f.turns[0],
+        itemStart: stage.turns[f.turns[0] - 1].text.indexOf(f.quote) + hits[0].itemStart,
+        deliverable: hits[0].deliverable,
+        ...hits[0].parties,
+      },
+    ];
+  });
+  return matches;
+}

@@ -22,6 +22,7 @@ import type { Stage0Result } from './stage0.js';
 import { ENTITY_REGISTRY_TYPES, prepareStagedInput } from './stagedInput.js';
 import { WorkspaceLock } from '../workspaceLock.js';
 import { replayAfterBackfill, type ReplaySummary } from './stage2Replay.js';
+import { snapshotMandates, storeMandates } from './stageMandates.js';
 import { runStage1, type Stage1Result } from './stage1.js';
 import { resolveIdentities, persistStagedSkeleton, type PersistResult } from './stage15.js';
 import { runStage4, type Stage4Result, type QualityReport } from './stage4.js';
@@ -29,6 +30,7 @@ import { applySummaryReconcile, findSummarySibling, reconcileSummary } from './s
 import { summaryReconcileEnabled } from '../../../../config/stagedFlags.js';
 import { recallCandidates } from './stage2Recall.js';
 import { runStage2, type Stage2Result } from './stage2.js';
+import { snapshotFactWork } from './stageFactWork.js';
 import { runStage3, type Stage3Result } from './stage3.js';
 import { stage3BranchesFromEnv, stage3WarmupFromEnv, stage3WarmupDelayFromEnv } from './prompts/interpret.js';
 import { stagedLlmProviderFromEnv, withProviderOverride } from './stagedLlm.js';
@@ -220,8 +222,20 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
     resolved,
     roster,
   });
+  let mandateCount: number | null = null;
+  if (asset.workspace_id && ctx.runId) {
+    const identity = { workspace: String(asset.workspace_id), meeting: ctx.meetingId };
+    try {
+      const snapshot = snapshotMandates(identity, stage0, stage1.mandates, stage4.skeleton, persisted.ids);
+      if (await storeMandates(deps.db, identity, ctx.runId, snapshot)) mandateCount = snapshot.items.length;
+    } catch {
+      // A missing snapshot is measured separately from a completed extraction with no evidence.
+      mandateCount = null;
+    }
+  }
   await mergeStagedMetadata(deps, ctx.runId, {
     stage1: {
+      mandateCount,
       promptVersion: stage1.promptVersion,
       ...stage1.stats,
       issues: stage1.issues.slice(0, 20),
@@ -291,6 +305,7 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
           await mergeStagedMetadata(deps, ctx.runId, {
             stage2: {
               promptVersion: s2.promptVersion,
+              logic: s2.logic,
               skipped: s2.skipped,
               ...s2.stats,
               written: s2.written,
@@ -344,6 +359,9 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
       await mergeStagedMetadata(deps, ctx.runId, {
         stage3: {
           promptVersion: s3.promptVersion,
+          factWork: s3.persisted && s3.stats.okBranches.includes('knowledge') && !s3.errors.length
+            ? snapshotFactWork({ workspace: String(asset.workspace_id ?? ''), meeting: ctx.meetingId, runId: ctx.runId }, stage0, s3.output.facts)
+            : undefined,
           ...s3.stats,
           persisted: s3.persisted ? { items: s3.persisted.items, retracted: s3.persisted.retracted, relations: s3.persisted.relations } : null,
           issues: s3.issues.slice(0, 20),

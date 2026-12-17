@@ -96,3 +96,13 @@ describe('A5.2 App 2 目标看板与全局聚合计算', () => {
     expect(empty.meta.display_state).toBe('empty');
   });
 });
+
+it('规划引用锁定可见版本和账本，不覆盖已确认的目标', () => {
+  const input = sampleInput();
+  const ref = { lineId: 'line:123', version: 'v1', ledgerIds: ['commitment:c'] };
+  const out = buildGoalBoardAndAggregate({ ...input, references: new Map([['line-1', ref]]) });
+  expect(out.goalBoard.find(g => g.lineKey === 'line-1')).toMatchObject({
+    reference: ref, goalConfirmed: true, goal: input.goals.get('line-1')!.goal,
+  });
+  expect(out.goalBoard.find(g => g.lineKey === 'line-2')?.reference).toBeUndefined();
+});

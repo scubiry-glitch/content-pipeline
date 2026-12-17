@@ -1,3 +1,4 @@
+import { lineId } from '../storylines/identity.js';
 import { readGraphDomains } from './domains.js';
 import { buildViewMeta, type ViewMetaRowLike } from '../../../kernel/contracts/index.js';
 import { sourceKey } from '../storylines/aggregation.js';
@@ -58,13 +59,14 @@ export async function loadKnowledgeProjection(
   ws: string,
   scope: string | null,
   source?: SourceKind,
+  meetingOnly = false,
 ) {
-  const { inputs, view, catalog, diagnostics, byLine } = await readDiagnosedAggregation(
+  const { inputs, view, catalog, diagnostics, byLine, aliases } = await readDiagnosedAggregation(
     db,
     ws,
     scope,
     new Date(),
-    source ? [source] : undefined,
+    meetingOnly ? ['meeting_question', 'meeting_signal'] : source ? [source] : undefined,
   );
   const records = inputs.candidates;
   const details = await readSourceDetails(db, ws, records, 'nodes');
@@ -89,6 +91,7 @@ export async function loadKnowledgeProjection(
     }
     const d = diagnosis.get(l.key)!;
     return {
+      lineId: lineId(ws, l.key),
       key: l.key,
       label: l.label,
       subjectIds: l.subjects.filter((id) => knownSubjects.has(id)),
@@ -114,6 +117,8 @@ export async function loadKnowledgeProjection(
       id: n.id,
       kind: n.kind,
       title: n.title,
+      meetingId: n.meetingId ?? null,
+      agendaId: n.agendaId,
       at: n.at,
       subjects: n.subjects,
       signalTier: n.signalTier ?? null,
@@ -125,7 +130,7 @@ export async function loadKnowledgeProjection(
       groupId: detailsRow?.group_id ?? null,
       confidentiality: detailsRow?.confidentiality ?? null,
       lineKeys: lineMemberships.get(key) ?? [],
-      reviewReason: review.get(key) ?? null,
+      reviewReason: n.projectConflict ? 'project-conflict' : review.get(key) ?? null,
     };
   });
   const nodeByKey = new Map(nodes.map((n) => [sourceKey(n), n]));
@@ -140,8 +145,15 @@ export async function loadKnowledgeProjection(
   const graphCatalog = await readGraphDomains(db, ws, usedSubjects);
   return {
     lines,
+    growth: inputs.growth,
+    profiles: inputs.profiles,
+    aliases,
     nodes,
     nodeByKey,
+    signalDecisions: new Map(records.flatMap(n =>
+      n.kind === 'meeting_signal' && n.decision && !n.projectConflict &&
+      ['assumption', 'tension', 'judgment', 'counterfactual'].includes(n.signalType)
+        ? [[n.signalType + ':' + n.id, n.decision] as const] : [])),
     meta,
     domains: graphCatalog.tree,
     graphCatalog,

@@ -1,3 +1,4 @@
+import { advanceDiscovery, readGrowthState } from './growthJournal.js';
 import {
   deriveIssueLines,
   projectAggregation,
@@ -69,7 +70,10 @@ async function readStored(db: StorylineQueryClient, ws: string, scope: string | 
   ).rows as Stored[];
 }
 
-type Inputs = Pick<Awaited<ReturnType<typeof loadRoutingInputs>>, 'rules' | 'candidates'>;
+type Inputs = Pick<Awaited<ReturnType<typeof loadRoutingInputs>>, 'rules' | 'candidates'> & {
+  growth?: boolean;
+  profiles?: { id: string; name: string }[];
+};
 function routeAnchor(line: RoutedLine): AggregateLine {
   const key = routeKey(line.route.id);
   return {
@@ -91,6 +95,9 @@ export async function prepareAggregation(
   decisions?: MemberDecision[],
 ) {
   const catalog = await loadCatalog(db, ws);
+  for (const {id, name} of inputs.profiles ?? []) {
+    if (!catalog.subjects.some(s => s.id === id || s.name === name)) catalog.subjects.push({id, name});
+  }
   const rows = await readStored(db, ws, scope);
   const stored = new Map(rows.map((row) => [row.topic_key, row]));
   const visible = new Map(inputs.candidates.map((n) => [sourceKey(n), n]));
@@ -188,10 +195,19 @@ export async function prepareAggregation(
       l.members.map(({ node }) => ({ kind: node.kind, id: node.id, origins: [], reason: 'topic' as const })),
     );
   const existingMembers = new Set(base.flatMap((line) => line.members.map((m) => sourceKey(m.node))));
+  const unassigned = derived.review.filter(ref => !existingMembers.has(sourceKey(ref)));
+  // 自动线先按原始来源恢复身份，再由 applyDecisions 排除指定成员。否则两场中移除一场后无法撤销。
+  const rejected = new Set(edits.filter(e => !e.included && !e.key.startsWith('auto:')).map(sourceKey));
+  const discovery = inputs.growth ? advanceDiscovery(unassigned.flatMap(ref => {
+    const node = visible.get(sourceKey(ref));
+    return node && ref.reason !== 'protected' && !rejected.has(sourceKey(ref)) ? [node] : [];
+  }), await readGrowthState(db,ws,scope), currentSubjects) : undefined;
+  const auto = discovery?.lines ?? [];
+  const joined = new Set(auto.flatMap(l => l.members.map(m => sourceKey(m.node))));
   const result = projectAggregation(
-    [...base, ...derived.lines.filter((l) => !stored.get(l.key)?.merged_into)],
+    [...base, ...auto, ...derived.lines.filter((l) => !stored.get(l.key)?.merged_into)],
     catalog,
-    [...derived.review.filter((ref) => !existingMembers.has(sourceKey(ref))), ...held],
+    [...unassigned.filter(ref => !joined.has(sourceKey(ref))), ...held],
   );
   const rawKeys = new Set([
     ...result.lines.flatMap((l) => l.members.flatMap((m) => m.origins)),
@@ -219,6 +235,7 @@ export async function prepareAggregation(
   };
   return {
     catalog,
+    growthChanges: discovery?.changes ?? [],
     writable,
     stored,
     view,

@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { MeetingNotesDeps } from '../../types.js';
 import { safeJsonParse } from '../../axes/_shared.js';
 import { extractAnchorTurns, textSimilarity } from '../nodeIdentity.js';
+import { mandateSchema, takeMandates } from './stageMandates.js';
 import type { Stage0Result } from './stage0.js';
 import {
   SKELETON_PROMPT_VERSION,
@@ -34,8 +35,8 @@ const SummaryMark = {
 };
 const Base = { localId: z.string().min(1), anchorTurns: z.array(z.number().int().nonnegative()).min(1), quote: z.string().nullable().optional(), topics: z.array(z.string()).optional(), ...SummaryMark };
 
-const DecisionSchema = z.object({ ...Base, title: z.string().min(1), rationale: z.string().nullable().optional(), proposer: RefSchema.nullable().optional(), confidence: z.number().min(0).max(1).nullable().optional() });
-const CommitmentSchema = z.object({ ...Base, text: z.string().min(1), owner: RefSchema.nullable(), due: z.string().nullable().optional() });
+const DecisionSchema = z.object({ ...Base, mandate: mandateSchema.nullish(), title: z.string().min(1), rationale: z.string().nullable().optional(), proposer: RefSchema.nullable().optional(), confidence: z.number().min(0).max(1).nullable().optional() });
+const CommitmentSchema = z.object({ ...Base, mandate: mandateSchema.nullish(), text: z.string().min(1), owner: RefSchema.nullable(), due: z.string().nullable().optional() });
 const AssumptionSchema = z.object({ ...Base, text: z.string().min(1), evidenceGrade: z.enum(['A', 'B', 'C', 'D']) });
 const QuestionSchema = z.object({ ...Base, text: z.string().min(1), category: z.enum(['strategic', 'analytical', 'governance', 'operational']), owner: RefSchema.nullable().optional() });
 const RiskSchema = z.object({ ...Base, text: z.string().min(1), severity: z.enum(['low', 'med', 'high', 'critical']), about: z.array(RefSchema) });
@@ -133,6 +134,8 @@ function normalizeItem(kind: NodeKey, it: any, refs0: RefMap, unknownRefs: strin
     quote: it?.quote != null ? str(it.quote) : null,
     topics: normTopics(it?.topics ?? it?.topic),
   };
+  const proof = mandateSchema.safeParse(it?.mandate);
+  if (proof.success && (kind === 'decisions' || kind === 'commitments')) Object.assign(base, { mandate: proof.data });
   switch (kind) {
     case 'decisions': {
       const c = Number(it?.confidence);
@@ -297,6 +300,8 @@ export function mergeSkeletons(parts: Skeleton[]): MergedSkeleton {
         });
         if (hit) {
           hit.anchorTurns = Array.from(new Set([...hit.anchorTurns, ...n.anchorTurns])).sort((a, b) => a - b);
+          // Conflicting overlapping segments cannot lend evidence to one another.
+          if (hit.mandate && n.mandate && JSON.stringify(hit.mandate) !== JSON.stringify(n.mandate)) hit.mandate = null;
           hit.topics = Array.from(new Set([...(hit.topics ?? []), ...mapTopics(si, n.topics)]));
           idMap[si].set(n.localId, hit.localId);
           continue;
@@ -441,6 +446,7 @@ export interface Stage1Result {
   promptVersion: string;
   skeleton: MergedSkeleton;
   perSegment: Skeleton[];
+  mandates: ReturnType<typeof takeMandates>;
   issues: string[];
   errors: string[];
   /** 议程项整理结果；未触发为 null */
@@ -543,7 +549,19 @@ export async function runStage1(
     }),
   );
 
+  for (const [i, part] of perSegment.entries()) {
+    const seg = args.stage0.segments[i];
+    for (const item of [...part.decisions, ...part.commitments]) {
+      if (item.mandate && (item.mandate.turn < seg.fromTurn || item.mandate.turn > seg.toTurn ||
+          Object.values(item.mandate.context ?? {}).some(p => p.turn < seg.fromTurn || p.turn > seg.toTurn) ||
+          item.anchorTurns.some(n => n < seg.fromTurn || n > seg.toTurn))) delete item.mandate;
+    }
+  }
   const skeleton = mergeSkeletons(perSegment);
+  const mandates = takeMandates(args.stage0, skeleton);
+  for (const part of perSegment) {
+    for (const item of [...part.decisions, ...part.commitments]) delete item.mandate;
+  }
   let consolidation: Stage1Result['consolidation'] = null;
   if (args.consolidateAgenda !== false && (skeleton.agendaItems?.length ?? 0) >= AGENDA_CONSOLIDATE_MIN) {
     calls += 1;
@@ -555,6 +573,7 @@ export async function runStage1(
     promptVersion: SKELETON_PROMPT_VERSION,
     skeleton,
     perSegment,
+    mandates,
     issues,
     errors,
     consolidation,

@@ -1,3 +1,5 @@
+import { mergedLineKeys } from './identity.js';
+import { diagnoseStartup } from './bootstrap.js';
 import { readDecisions, type MemberDecision } from './editorial.js';
 import { sourceKey } from './aggregation.js';
 import { prepareAggregation } from './aggregationRepository.js';
@@ -17,17 +19,16 @@ async function includeMissingLines(
   const visible = new Set(candidates.map(sourceKey));
   const projected = new Set(view.lines.map((l) => l.key));
   const missing = new Set(
-    decisions.filter((e) => e.included && visible.has(sourceKey(e)) && !projected.has(e.key)).map((e) => e.key),
+    decisions.filter((e) => visible.has(sourceKey(e)) && !projected.has(e.key)).map((e) => e.key),
   );
-  // An explicit inclusion can introduce a source type to a line that this filtered projection has never contained.
+  // 筛选后可能只剩手工排除项。仅当相同权限下的完整投影仍有这条线时保留空详情和已确认目标。
   if (!missing.size) return;
   const all = await loadRoutingInputs(db, ws, scope);
   const routes = planSubjectRoutes(all.rules, all.candidates).changed.flatMap((s) => s.lines);
   const full = (await prepareAggregation(db, ws, scope, all, routes, decisions)).view;
   const extra = full.lines
     .filter((l) => missing.has(l.key))
-    .map((l) => ({ ...l, members: l.members.filter((m) => visible.has(sourceKey(m))) }))
-    .filter((l) => l.members.length);
+    .map((l) => ({ ...l, members: l.members.filter((m) => visible.has(sourceKey(m))) }));
   const keys = new Set(extra.map((l) => l.key));
   const members = new Set(extra.flatMap((l) => l.members.map(sourceKey)));
   const origins = new Set(extra.flatMap((l) => l.members.flatMap((m) => m.origins)));
@@ -99,7 +100,7 @@ export async function readDiagnosedAggregation(
     };
   });
   const byLine = new Map(lines.map(line => [line.key,line.routeId]));
-  return { inputs, view, catalog, diagnostics: diagnoseGrowth(lines, routes, now), byLine };
+  return { inputs, view, catalog, aliases: mergedLineKeys([...stored.values()]), diagnostics: diagnoseGrowth(lines, routes, now), byLine };
 }
 
 export async function readStorylineDiagnostics(
@@ -109,6 +110,10 @@ export async function readStorylineDiagnostics(
   now = new Date(),
   sources?: readonly RoutingCandidate['kind'][],
 ) {
-  const { inputs, diagnostics } = await readDiagnosedAggregation(db, ws, scope, now, sources);
-  return { ...diagnostics, gate: inputs.gate };
+  const { inputs, diagnostics, view, catalog } = await readDiagnosedAggregation(db, ws, scope, now, sources);
+  const startup = diagnoseStartup({
+    candidates: inputs.candidates.length, signals: inputs.gate.signalTypes, rules: inputs.rules.length,
+    subjects: catalog.subjects.length, issues: catalog.issues.length, review: view.review,
+  });
+  return { ...diagnostics, gate: inputs.gate, startup, profiles: inputs.profiles };
 }

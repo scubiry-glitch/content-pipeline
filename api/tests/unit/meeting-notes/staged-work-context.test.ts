@@ -1,0 +1,227 @@
+import { it, expect, vi } from 'vitest';
+import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
+import { runStage1 } from '../../../src/modules/meeting-notes/runs/staged/stage1.js';
+import {
+  snapshotMandates,
+  restoreMandates,
+} from '../../../src/modules/meeting-notes/runs/staged/stageMandates.js';
+import {
+  deliveryScopes,
+  type DeliveryIndex,
+} from '../../../src/modules/meeting-notes/scope/deliveryScopes.js';
+import type { DeliveryPolicy } from '../../../src/modules/meeting-notes/scope/deliveryGrowth.js';
+import { planTags } from '../../../src/modules/meeting-notes/scope/autoScope.js';
+
+const workspace = 'w',
+  project = '潮生工程',
+  issuer = '青鸟社';
+const policy: DeliveryPolicy = {
+  workspace,
+  families: new Map<string, string>(),
+  manualProjects: new Map<string, string>(),
+  deny: new Set<string>(),
+  reservations: [],
+};
+function fixture(id: string, deliverable: string, name?: string) {
+  const action = '本周制作' + deliverable + '第' + id + '版';
+  const context = {
+    commissioner: { turn: 3, value: issuer, quote: issuer + '委托制作' + deliverable },
+    objective: { turn: 4, value: '复原南馆潮汐过程', quote: deliverable + '用于复原南馆潮汐过程' },
+    acceptance: { turn: 5, value: '误差小于三秒', quote: deliverable + '要求误差小于三秒' },
+  };
+  const quote = (name ?? '本批') + '确定交付' + deliverable + '版本' + id;
+  const content = [action, quote, ...Object.values(context).map((c) => c.quote)].join('\n\n');
+  return { id, action, content, mandate: { turn: 2, quote, deliverable, project: name, context } };
+}
+const examples = [
+  fixture('1', '水位图板', project),
+  fixture('2', '灯光模型', project),
+  fixture('3', '定时装置'),
+];
+async function freeze(f = examples[0], proof: unknown = f.mandate, end = 5) {
+  const stage = buildStage0({ content: f.content });
+  stage.segments[0].toTurn = end;
+  const completeWithSystem = vi.fn().mockResolvedValue(
+    JSON.stringify({
+      commitments: [{ localId: 'C1', text: f.action, quote: f.action, anchorTurns: [1], mandate: proof }],
+    }),
+  );
+  const r = await runStage1({ llm: { completeWithSystem, complete: vi.fn() } } as any, {
+    title: '',
+    stage0: stage,
+  });
+  expect(completeWithSystem).toHaveBeenCalledTimes(1);
+  expect(r.skeleton.commitments).toHaveLength(1);
+  expect(r.skeleton.commitments[0]).not.toHaveProperty('mandate');
+  const ctx = { workspace, meeting: f.id };
+  const saved = snapshotMandates(ctx, stage, r.mandates, r.skeleton, {
+    C01: { type: 'mn.commitment', id: f.id },
+  });
+  const key = 'mn.commitment:' + f.id;
+  const nodes = [{ kind: 'mn.commitment', key, quote: f.action, sourceText: f.action, originalAction: true }];
+  const restore = (raw: unknown = saved) => restoreMandates(ctx, stage, raw, nodes);
+  const d = { workspace, id: f.id, when: f.id, text: f.content, nodes };
+  const run = { ...ctx, first: true, last: true, at: f.id + 'a', snapshot: saved };
+  const proofIndex = deliveryScopes(workspace, [d], [run], [{ ...ctx, key, turns: [1], at: f.id }], true);
+  return { saved, restore, proofIndex, prompt: completeWithSystem.mock.calls[0][0] };
+}
+it('captures a multi-turn commission in one Stage call and stores offsets only', async () => {
+  const { saved, restore, proofIndex, prompt } = await freeze();
+  expect(prompt).toContain('commissioner');
+  expect(saved.version).toBe(2);
+  expect(restore()[0]).toMatchObject(examples[0].mandate);
+  for (const value of [issuer, project, '误差小于三秒', '复原南馆潮汐过程', '水位图板'])
+    expect(JSON.stringify(saved)).not.toContain(value);
+  expect(proofIndex.get('1')?.clients).toContain(issuer);
+  expect(proofIndex.get('1')?.proofs?.[0].context).toEqual(examples[0].mandate.context);
+});
+it('rejects wrong turns, forged conditions, unrelated deliverables, overlapping spans and partial contexts', async () => {
+  const f = examples[0],
+    m = f.mandate,
+    c = m.context;
+  for (const context of [
+    { ...c, objective: { ...c.objective, turn: 3 } },
+    { ...c, acceptance: { ...c.acceptance, value: '误差五秒' } },
+    { ...c, commissioner: { ...c.commissioner, value: m.deliverable } },
+    { ...c, acceptance: undefined },
+  ]) {
+    expect((await freeze(f, { ...m, context })).saved.items).toEqual([]);
+  }
+  const changed = { ...f, content: f.content.replace(c.acceptance.quote, '另一批道具要求误差小于三秒') };
+  expect(
+    (
+      await freeze(changed, {
+        ...m,
+        context: { ...c, acceptance: { ...c.acceptance, quote: '另一批道具要求误差小于三秒' } },
+      })
+    ).saved.items,
+  ).toEqual([]);
+  expect((await freeze(f, m, 4)).saved.items).toEqual([]);
+});
+it('rechecks offsets and snapshot versions without downgrading a v2 item into a v1 vote', async () => {
+  const { saved, restore } = await freeze();
+  expect(saved.items).toHaveLength(1);
+  expect(restore({ ...saved, version: 1 })).toHaveLength(0);
+  const copy = JSON.parse(JSON.stringify(saved));
+  copy.items[0].context.acceptance.value[0]++;
+  expect(restore(copy)).toHaveLength(0);
+  delete copy.items[0].context;
+  expect(restore(copy)).toHaveLength(0);
+  const { context, ...legacy } = examples[0].mandate;
+  const old = await freeze(examples[0], legacy);
+  expect(old.saved.version).toBe(1);
+  expect(old.restore()).toHaveLength(1);
+});
+async function classify(ex = examples, config = policy) {
+  const docs = ex.map((d) => ({
+    id: d.id,
+    ingestedAt: d.id,
+    date: null,
+    title: '例会',
+    text: d.content,
+    names: [],
+  }));
+  const idx: DeliveryIndex = new Map();
+  for (const e of ex) for (const [id, d] of (await freeze(e)).proofIndex) idx.set(id, d);
+  return planTags(docs, [], [], [], new Map(), undefined, idx, config);
+}
+const selected = (tags: Awaited<ReturnType<typeof classify>>, kind = 'project') =>
+  tags.find((t) => t.kind === kind)?.meetings;
+it('forms a commissioning party and follows a single goal across different deliveries', async () => {
+  const tags = await classify();
+  expect(selected(tags)).toEqual(['1', '2', '3']);
+  expect(selected(tags, 'client')).toEqual(['1', '2', '3']);
+  expect(tags.find((t) => t.kind === 'client')?.name).toBe(issuer);
+  expect(await classify([examples[0]])).toEqual([]);
+});
+it('cannot pass a competing project, shared rendition, manual decision or changed acceptance', async () => {
+  expect(selected(await classify([...examples, fixture('4', '鸣响装置', '另一工程')]))).not.toContain('3');
+  const same = await classify(examples, { ...policy, families: new Map([['2', '1']]) });
+  expect(selected(same) ?? []).not.toContain('3');
+  expect(
+    selected(await classify(examples, { ...policy, manualProjects: new Map([['3', 'lock']]) })),
+  ).not.toContain('3');
+  const changed = structuredClone(examples);
+  changed[2] = JSON.parse(JSON.stringify(changed[2]).replaceAll('误差小于三秒', '误差小于五秒'));
+  expect(selected(await classify(changed))).not.toContain('3');
+});
+
+function revised(f: (typeof examples)[number], source: string, replacement: string): typeof f {
+  return JSON.parse(JSON.stringify(f).replaceAll(source, replacement));
+}
+it('uses numeric acceptance thresholds as values without treating them as organization names', async () => {
+  const numeric = examples.map((f) => revised(f, '误差小于三秒', '99.9%'));
+  expect(selected(await classify(numeric))).toEqual(['1', '2', '3']);
+  numeric[2] = revised(numeric[2], '99.9%', '99.8%');
+  expect(selected(await classify(numeric))).toEqual(['1', '2']);
+  expect((await freeze(revised(examples[0], '误差小于三秒', '....'))).proofIndex.size).toBe(0);
+});
+it('does not admit a commissioner from an excluded action or an example, even directly', async () => {
+  for (const [from, to] of [
+    ['本周制作', '仅提及本周制作'],
+    ['确定交付', '只举例确定交付'],
+    ['用于复原', '例如用于复原'],
+  ]) {
+    expect((await freeze(revised(examples[0], from, to))).proofIndex.size).toBe(0);
+  }
+});
+it('rejects a commissioner equal to the project after normalization', async () => {
+  const f = revised(revised(examples[0], project, 'BLUE'), issuer, 'Ｂｌｕｅ');
+  expect((await freeze(f)).saved.items).toEqual([]);
+});
+it('cannot use two versions of one deliverable as evidence for a different product', async () => {
+  expect(selected(await classify([examples[0], fixture('2', '水位图板', project), examples[2]]))).toEqual([
+    '1',
+    '2',
+  ]);
+  for (const [from, to] of [
+    [issuer, '青松社'],
+    ['南馆', '北馆'],
+  ]) {
+    expect(selected(await classify([...examples.slice(0, 2), revised(examples[2], from, to)]))).toEqual([
+      '1',
+      '2',
+    ]);
+  }
+});
+it('distinguishes earliest evidence from later corroboration', async () => {
+  expect(selected(await classify(examples, { ...policy, cutoff: '2a' }))).toEqual(['1', '2']);
+  const early = fixture('0', '定时装置');
+  const ordered = [early, ...examples.slice(0, 2)];
+  expect(selected(await classify(ordered, { ...policy, cutoff: '0a' }))).toBeUndefined();
+  expect(selected(await classify(ordered))).toEqual(['0', '1', '2']);
+});
+
+function withParties(f: (typeof examples)[number], provider = '晨雀厂') {
+  const quote = f.mandate.quote + '由' + provider + '供货给松河社';
+  return {
+    ...f,
+    content: f.content.replace(f.mandate.quote, quote),
+    mandate: { ...f.mandate, quote, provider, recipient: '松河社' },
+  };
+}
+it('blocks a change of supplier on a common objective and keeps issuer distinct from supplier', async () => {
+  const valid = examples.map((f) => withParties(f));
+  expect(selected(await classify(valid))).toEqual(['1', '2', '3']);
+  valid[2] = withParties(examples[2], '星空厂');
+  expect(selected(await classify(valid))).toEqual(['1', '2']);
+  expect((await freeze(withParties(examples[0], issuer))).saved.items).toEqual([]);
+});
+it('does not override conflicting acceptance by matching the same product and parties', async () => {
+  const named = ['1', '2'].map((id) => withParties(fixture(id, '定时装置', project)));
+  const target = withParties(examples[2]);
+  expect(selected(await classify([...named, target]))).toEqual(['1', '2', '3']);
+  expect(selected(await classify([...named, revised(target, '误差小于三秒', '误差小于五秒')]))).toEqual([
+    '1',
+    '2',
+  ]);
+});
+it('cannot combine one legacy item match with one matching objective to fabricate agreement', async () => {
+  const old = withParties(fixture('1', '定时装置', project));
+  const legacy = JSON.parse(JSON.stringify(old));
+  delete legacy.mandate.context;
+  expect(selected(await classify([legacy, withParties(examples[1]), withParties(examples[2])]))).toEqual([
+    '1',
+    '2',
+  ]);
+});

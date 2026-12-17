@@ -17,6 +17,7 @@ import {
   type ReplaceResult,
 } from '../../relations/relationStore.js';
 import { renderTurn, type Stage0Result } from './stage0.js';
+import { captureLogic, type LogicSnapshot } from './stageLogic.js';
 import { quoteMatches } from './stage4.js';
 import type { ResolveResult } from './stage15.js';
 import type { RecallResult, SelectedCandidate } from './stage2Recall.js';
@@ -202,6 +203,7 @@ export interface AlignEdge extends RelationInput {
 }
 
 export interface ParseAlignmentResult {
+  logic?: LogicSnapshot[];
   ok: boolean;
   edges: AlignEdge[];
   issues: string[];
@@ -263,7 +265,7 @@ export function parseAlignment(
     const tag = `#${i + 1}`;
     const rel = String(it?.rel ?? '').trim();
     const rule = L2_RULES[rel];
-    if (!rule) return void issues.push(`${tag}: 非 L2 关系 '${rel}'`);
+    if (!Object.hasOwn(L2_RULES, rel) || !rule) return void issues.push(`${tag}: 非 L2 关系 '${rel}'`);
 
     const dstLabel = String(it?.dst ?? '').trim().toUpperCase();
     const cand = byLabel.get(dstLabel);
@@ -330,12 +332,30 @@ export function parseAlignment(
     });
   });
 
-  return { ok: true, edges, issues };
+  // A reference cannot support a new business relationship. A replacement is not an open conflict.
+  const claims = Array.isArray(parsed.logic) ? parsed.logic.filter((item: any) => !edges.some(e =>
+    e.label === item?.dst && (e.rel === 'reuses' ||
+      (item?.kind === 'conflicts_with' && ['supersedes', 'reaffirms', 'same_as'].includes(e.rel)
+        && ctx.persistedIds[item?.src]?.id === e.srcId)))) : [];
+  const logic = captureLogic({
+    workspace: ctx.workspaceId ?? '', meeting: ctx.meetingId, day: ctx.meetingDate?.slice(0, 10) ?? '',
+    turns: ctx.stage0.turns.map(t => t.text),
+    current: localNodes(ctx).map(n => {
+      const p = ctx.persistedIds[n.localId];
+      return { label: n.localId, key: p.type + ':' + p.id, text: n.text, turns: n.anchorTurns };
+    }),
+    history: ctx.candidates.map(c => ({
+      label: c.label, key: c.nodeType + ':' + c.id, text: c.text, meeting: c.meetingId,
+      workspace: c.workspaceId ?? '', day: c.meetingDate?.slice(0, 10) ?? '',
+    })),
+  }, claims);
+  return { ok: true, edges, issues, logic };
 }
 
 // ---------- 运行 ----------
 
 export interface Stage2Result {
+  logic?: LogicSnapshot[];
   promptVersion: string;
   skipped: string | null;
   edges: AlignEdge[];
@@ -411,6 +431,7 @@ export async function runStage2(
         if (parsed.ok) {
           edges = parsed.edges;
           result.issues = parsed.issues;
+          result.logic = parsed.logic;
           ok = true;
           break;
         }

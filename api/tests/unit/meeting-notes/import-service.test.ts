@@ -299,3 +299,15 @@ describe('ImportSharedMeetingError', () => {
     expect(err).toBeInstanceOf(Error);
   });
 });
+
+it('classifies only a fresh target copy, and an intake failure cannot fail or repeat a share import',async()=>{
+  const {query,deps}=mockDeps();
+  const classify=vi.fn().mockRejectedValue(new Error('unavailable'));
+  setupHappyPath(query);
+  const input={shareToken:'share',targetWorkspaceId:TARGET_WS,userId:USER_ID};
+  expect((await importSharedMeeting({...deps,classify},input)).meetingId).toBe(NEW_MEETING_ID);
+  expect(classify).toHaveBeenCalledWith(TARGET_WS,[NEW_MEETING_ID]);
+  setupHappyPath(query,{existingImport:NEW_MEETING_ID});
+  await importSharedMeeting({...deps,classify},input);
+  expect(classify).toHaveBeenCalledTimes(1);
+});

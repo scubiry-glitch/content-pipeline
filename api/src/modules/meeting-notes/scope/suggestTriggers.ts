@@ -1,8 +1,15 @@
+import { publish } from '../../../kernel/events/index.js';
+import { pilotMeetings, reconcileTags } from './autoScope.js';
 // ADR-006 阶段 2b：分组建议的两个触发点
 //   · 单场会议分析完成（mn.run.completed，会议级运行）→ 只刷新这一场
 //   · 每日故事线重整之后（jobs/registry.ts 的 storyline-reorg 任务）→ 逐个工作区全量刷新
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
-import { refreshScopeSuggestions, type LineLoader, type SuggestDb, type SuggestSource } from './suggestRepository.js';
+import {
+  refreshScopeSuggestions,
+  type LineLoader,
+  type SuggestDb,
+  type SuggestSource,
+} from './suggestRepository.js';
 
 type WorkspaceTx = <T>(ws: string, fn: (db: SuggestDb) => Promise<T>) => Promise<T>;
 
@@ -19,20 +26,92 @@ export const knowledgeLines: LineLoader = async (db, ws) => {
   return loadKnowledgeProjection(db, ws, null);
 };
 
-export function refreshWorkspaceSuggestions(
+export async function refreshWorkspaceSuggestions(
   ws: string,
   opts: { source: SuggestSource; meetingIds?: string[] },
   deps: Pick<SuggestTriggerDeps, 'tx' | 'loadLines'> = {},
 ) {
   const tx = deps.tx ?? withWorkspaceTx;
-  return tx(ws, (db) =>
-    refreshScopeSuggestions(db, ws, {
+  // 分类和建议分开提交，第二个事务重新检查试点集合。
+  await tx(ws, async (db) => {
+    const p = await scopePolicy(db, ws);
+    if (p?.automatic !== true || p.paused === true || !p.ready) return;
+    if (p.limited && typeof p.pilot !== 'string') return;
+    await reconcileTags(db, ws, p.limited ? p.pilot : undefined);
+  });
+  return tx(ws, async (db) => {
+    const p = await scopePolicy(db, ws);
+    let meetingIds = opts.meetingIds;
+    if (p?.limited) {
+      const allowed = await pilotMeetings(db, ws, p.pilot);
+      meetingIds = allowed.filter((id) => !opts.meetingIds || opts.meetingIds.includes(id));
+      if (!meetingIds.length || p.paused)
+        return { meetings: 0, suggested: 0, written: 0, removed: 0, rows: [] };
+    }
+    if (p?.growth === true && p.paused !== true) {
+      const { recordStorylineGrowth } = await import('../../content-library/index.js');
+      await recordStorylineGrowth(db, ws);
+    }
+    return refreshScopeSuggestions(db, ws, {
       source: opts.source,
       apply: true,
-      meetingIds: opts.meetingIds,
+      meetingIds,
       loadLines: deps.loadLines ?? knowledgeLines,
-    }),
+    });
+  });
+}
+
+export async function scopePolicy(db: SuggestDb, ws: string) {
+  return (
+    await db.query(
+      `SELECT
+    settings#>'{storylineAutomation,scopes}' AS automatic,
+    settings#>'{storylineAutomation,growth}' AS growth,
+    settings#>'{storylineAutomation,paused}' AS paused,
+    settings#>'{storylineAutomation,pilotScopeId}' AS pilot,
+    COALESCE((settings->'storylineAutomation') ? 'pilotScopeId',false) AS limited,
+    to_regclass('mn_scope_tag_events') IS NOT NULL AS ready,
+    to_regclass('kernel_outbox') IS NOT NULL AS outbox
+    FROM workspaces WHERE id=$1 FOR SHARE`,
+      [ws],
+    )
+  )?.rows[0];
+}
+
+const feedbackEvent = 'mn.scope.feedback';
+
+async function canRecheck(db: SuggestDb, ws: string) {
+  const p = await scopePolicy(db, ws);
+  return (
+    p?.automatic === true && p.paused !== true && p.limited === false && p.ready === true && p.outbox === true
   );
+}
+
+// Publish once per successful decision transaction. No meeting contents,
+// identities or predicted scopes are needed to invalidate derived assignments.
+export async function enqueueScopeFeedback(db: SuggestDb, ws: string) {
+  if (await canRecheck(db, ws))
+    await publish(db, { workspaceId: ws, type: feedbackEvent, payload: { version: 1 } });
+}
+
+export function registerScopeFeedback(
+  bus: { subscribe: (event: string, fn: (payload: any) => Promise<void>) => unknown },
+  tx: WorkspaceTx = withWorkspaceTx,
+) {
+  bus.subscribe(feedbackEvent, async (payload) => {
+    const ws = payload?.workspaceId;
+    if (
+      payload?.version !== 1 ||
+      typeof ws !== 'string' ||
+      !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ws)
+    )
+      return;
+    // A stale notification never replays a choice. Re-read current facts and
+    // locks under the standard classifier. Failures propagate to outbox retry.
+    await tx(ws, async (db) => {
+      if (await canRecheck(db, ws)) await reconcileTags(db, ws);
+    });
+  });
 }
 
 export async function runScopeSuggestAll(
@@ -79,13 +158,14 @@ export function registerScopeSuggestOnRunCompleted(
       if (t - (recent.get(meetingId) ?? -Infinity) < DEDUPE_MS) return;
       const r = await db.query(
         `SELECT v.workspace_id::text AS ws,
+                (SELECT settings#>'{storylineAutomation,scopes}'='true'::jsonb OR settings#>'{storylineAutomation,growth}'='true'::jsonb FROM workspaces WHERE id=v.workspace_id) AS automatic,
                 (SELECT count(DISTINCT s.kind)::int FROM mn_scope_members m JOIN mn_scopes s ON s.id = m.scope_id
                   WHERE m.meeting_id::text = v.id AND s.kind IN ('project','client')) AS bound_kinds
            FROM v_mn_meeting v WHERE v.id = $1`,
         [meetingId],
       );
       const row = r.rows[0];
-      if (!row?.ws || row.bound_kinds >= 2) return;
+      if (!row?.ws || (row.bound_kinds >= 2 && row.automatic !== true)) return;
       for (const [id, at] of recent) if (t - at >= DEDUPE_MS) recent.delete(id);
       recent.set(meetingId, t);
       await refreshWorkspaceSuggestions(row.ws, { source: 'meeting', meetingIds: [meetingId] }, deps);

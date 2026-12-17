@@ -3,6 +3,7 @@
 **日期**：2026-12-07
 **状态**：提议（Proposed · 基于 ADR-005 G4.5 完成后的基线演进）
 **关联文档**：
+- [ADR-008 故事线架构 v2.1 提案](008-unified-storylines.md) 延伸 §8，覆盖跨会聚合、降噪与持续演进。
 - [ADR-004 人物名字解析](./004-person-name-resolution.md)
 - [ADR-005 会议分析分层生成架构](./005-meeting-analysis-layered-generation.md)
 - [PRD-014 会议分析视图体系与降级契约](../../01-product/prd/PRD-014-会议分析视图体系与降级契约.md)

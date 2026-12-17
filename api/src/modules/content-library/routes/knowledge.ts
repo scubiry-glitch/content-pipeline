@@ -1,3 +1,4 @@
+import { bootstrapStorylines, pauseAutomation } from '../storylines/bootstrap.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
@@ -125,6 +126,22 @@ export async function knowledgeRoutes(app: FastifyInstance, opts: { llm?: LLMAda
   app.get('/consensus', (req, reply) => inKnowledgeWorkspace(req, reply, (db, ws) =>
     loadConsensusGraph(db, ws, z.object({ q: z.string().trim().min(1).max(200) }).parse(req.query).q)));
 
+  app.patch('/storylines/automation', (req, reply) => {
+    const role = req.auth?.workspace?.role;
+    if (role !== 'owner' && role !== 'admin') return reply.code(403).send({ message: '需要工作区管理权限' });
+    return inKnowledgeWorkspace(req, reply, (db, ws) => {
+      const { paused } = z.object({ paused: z.boolean() }).strict().parse(req.body);
+      return pauseAutomation(db, ws, paused);
+    });
+  });
+  app.post('/storylines/bootstrap', (req, reply) => {
+    const role = req.auth?.workspace?.role;
+    if (role !== 'owner' && role !== 'admin') return reply.code(403).send({ message: '需要工作区管理权限' });
+    return inKnowledgeWorkspace(req, reply, (db, ws) => {
+      const { apply, pilotScopeId } = z.object({ apply: z.boolean().default(false), pilotScopeId: z.string().uuid().optional() }).strict().parse(req.body ?? {});
+      return bootstrapStorylines(db, ws, apply, pilotScopeId?.toLowerCase());
+    });
+  });
   app.get('/storylines/diagnostics', (req, reply) => inKnowledgeWorkspace(req, reply, async (db, ws) => {
     await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const { scopeId, source } = z.object({

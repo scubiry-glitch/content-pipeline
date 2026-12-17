@@ -1,3 +1,4 @@
+import type { SuggestDb } from './suggestRepository.js';
 // scope/scopeService.ts — mn_scopes + mn_scope_members CRUD
 //
 // Scope = project / client / topic 三种聚合容器（参见 migration 001）
@@ -199,13 +200,17 @@ export class ScopeService {
   async bindMeeting(
     scopeId: string,
     meetingId: string,
-    opts?: { boundBy?: string; reason?: string; replace?: boolean },
+    opts?: { workspaceId?: string; boundBy?: string; reason?: string; replace?: boolean },
   ): Promise<void> {
+    if (opts?.workspaceId !== undefined) {
+      await this.confirmSuggestion(opts.workspaceId, scopeId, meetingId, opts.boundBy, opts.reason);
+      return;
+    }
     // 049: client（相关方）默认“添加”语义 —— 一场会议可挂多个相关方；
     // project/topic 维持“移动即替换”。opts.replace 可显式覆盖默认。
     const scope = await this.getById(scopeId);
     if (!scope) throw new Error(`scope not found: ${scopeId}`);
-    const replace = opts?.replace ?? (scope.kind !== 'client');
+    const replace = opts?.replace ?? scope.kind !== 'client';
     if (replace) {
       // 删除同 meeting 在同 kind 下的旧 binding；同时标记被替换的旧 scope 为 dirty。
       const replaced = await this.deps.db.query(
@@ -229,6 +234,50 @@ export class ScopeService {
       [scopeId, meetingId, opts?.boundBy ?? null, opts?.reason ?? null],
     );
     await this.markDirty(scopeId, `+1 meeting bound: ${meetingId}`);
+  }
+
+  // The suggestion transaction has already locked the pending choice. A
+  // matching automatic assignment still needs to become a durable decision.
+  private async confirmSuggestion(
+    ws: string,
+    scopeId: string,
+    meetingId: string,
+    actor?: string,
+    reason?: string,
+  ) {
+    if (!ws || !reason || (reason !== 'suggestion-accepted' && !reason.startsWith('suggestion-replaced:')))
+      throw Error('invalid scope confirmation');
+    const db = this.deps.db;
+    const selected = await db.query(
+      `SELECT s.kind FROM mn_scopes s JOIN v_mn_meeting v ON v.workspace_id=$1 AND v.id=$3::text
+       WHERE s.workspace_id=$1 AND s.id=$2 AND s.status='active' AND s.kind IN ('project','client')
+       FOR NO KEY UPDATE OF s`,
+      [ws, scopeId, meetingId],
+    );
+    if (!selected.rows.length) throw Error('scope confirmation unavailable');
+    const changed = [scopeId];
+    if (selected.rows[0].kind === 'project') {
+      const old = await db.query(
+        `DELETE FROM mn_scope_members m USING mn_scopes s
+         WHERE m.workspace_id=$1 AND s.workspace_id=$1 AND m.scope_id=s.id AND s.kind='project'
+           AND m.meeting_id=$2 AND m.scope_id<>$3 RETURNING m.scope_id`,
+        [ws, meetingId, scopeId],
+      );
+      changed.push(...old.rows.map((r) => r.scope_id));
+    }
+    await db.query(
+      `INSERT INTO mn_scope_members(workspace_id,scope_id,meeting_id,bound_by,reason)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (scope_id,meeting_id) DO UPDATE
+       SET bound_by=excluded.bound_by, reason=excluded.reason, bound_at=now()
+       WHERE mn_scope_members.workspace_id=$1 AND mn_scope_members.bound_by IS NULL
+       AND mn_scope_members.reason='adr008:classification:v1'`,
+      [ws, scopeId, meetingId, actor ?? null, reason],
+    );
+    await db.query(
+      'UPDATE mn_scopes SET dirty_at=now(),dirty_reason=$3 WHERE workspace_id=$1 AND id=ANY($2::uuid[])',
+      [ws, changed, 'scope feedback'],
+    );
   }
 
   async unbindMeeting(scopeId: string, meetingId: string): Promise<boolean> {
@@ -278,5 +327,79 @@ export class ScopeService {
       [meetingId],
     );
     return r.rows.map(mapScope);
+  }
+
+  /** ADR-008 只替换系统自身产生的分类，人工分组仍优先。调用方持有工作区事务。 */
+  static async applyClassification(
+    db: SuggestDb,
+    ws: string,
+    desired: { meeting: string; scope: string; kind: 'project' | 'client' }[],
+    allowed: string[] | null = null,
+    intakeIds: string[] | null = null,
+  ) {
+    const reason = 'adr008:classification:v1';
+    // 049 的项目插入触发器会替换旧项目。序列化最后的短写入窗口，在锁内再次检查人工绑定。
+    await db.query('LOCK TABLE mn_scope_members IN SHARE ROW EXCLUSIVE MODE');
+    // An import has no authority to withdraw tags or infer exclusions from missing rows.
+    const events = intakeIds ? { rows: [] } : await db.query(
+      `WITH wanted AS (
+      SELECT * FROM jsonb_to_recordset($2::jsonb) w(meeting uuid,scope uuid,kind text)
+    ), last_event AS (
+      SELECT DISTINCT ON(meeting_id,scope_id) meeting_id,scope_id,event FROM mn_scope_tag_events
+      WHERE workspace_id=$1 AND ($4::uuid[] IS NULL OR (meeting_id=ANY($4) AND scope_id IN
+        (SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='client'
+          AND metadata->>'origin' IS DISTINCT FROM 'adr008-delivery'))) ORDER BY meeting_id,scope_id,id DESC
+    ), excluded AS (
+      SELECT meeting_id,scope_id FROM last_event l WHERE event IN ('auto','manual') AND NOT EXISTS(
+        SELECT 1 FROM mn_scope_members b WHERE b.workspace_id=$1 AND b.meeting_id=l.meeting_id AND b.scope_id=l.scope_id)
+    ), withdrawn AS (
+      DELETE FROM mn_scope_members b WHERE b.workspace_id=$1 AND b.bound_by IS NULL AND b.reason=$3
+      AND ($4::uuid[] IS NULL OR (b.meeting_id=ANY($4) AND b.scope_id IN
+        (SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='client'
+          AND metadata->>'origin' IS DISTINCT FROM 'adr008-delivery')))
+      AND (NOT EXISTS (SELECT 1 FROM wanted w WHERE w.meeting=b.meeting_id AND w.scope=b.scope_id)
+        OR EXISTS (SELECT 1 FROM mn_scope_suggestions q WHERE q.workspace_id=$1
+                   AND q.meeting_id=b.meeting_id AND q.scope_id=b.scope_id AND q.state='rejected')
+        OR EXISTS (SELECT 1 FROM mn_scope_tag_events e WHERE e.workspace_id=$1
+                   AND e.meeting_id=b.meeting_id AND e.scope_id=b.scope_id AND e.event='excluded'))
+      RETURNING meeting_id,scope_id
+    )
+    INSERT INTO mn_scope_tag_events(workspace_id,meeting_id,scope_id,event)
+    SELECT $1,meeting_id,scope_id,'excluded' FROM excluded UNION ALL
+    SELECT $1,meeting_id,scope_id,'withdrawn' FROM withdrawn RETURNING scope_id`,
+      [ws, JSON.stringify(desired), reason, allowed],
+    );
+    const added = await db.query(
+      `WITH wanted AS (
+     SELECT * FROM jsonb_to_recordset($2::jsonb) w(meeting uuid,scope uuid,kind text)
+   ), bound AS (
+     INSERT INTO mn_scope_members(workspace_id,meeting_id,scope_id,reason)
+     SELECT $1,w.meeting,w.scope,$3 FROM wanted w
+     JOIN mn_scopes s ON s.workspace_id=$1 AND s.id=w.scope AND s.status='active' AND s.kind=w.kind
+     JOIN v_mn_meeting v ON v.workspace_id=$1 AND v.id=w.meeting::text
+     WHERE ($4::uuid[] IS NULL OR (w.meeting=ANY($4) AND w.kind='client'))
+     AND ($5::uuid[] IS NULL OR (w.meeting=ANY($5::uuid[])
+       AND NOT EXISTS (SELECT 1 FROM mn_runs r WHERE r.workspace_id=$1 AND r.scope_kind='meeting'
+         AND r.scope_id=w.meeting AND r.module='mn' AND r.state='succeeded')
+       AND NOT EXISTS (SELECT 1 FROM mn_scope_members m WHERE m.workspace_id=$1 AND m.meeting_id=w.meeting)
+       AND NOT EXISTS (SELECT 1 FROM mn_scope_tag_events e WHERE e.workspace_id=$1 AND e.meeting_id=w.meeting)))
+     AND NOT EXISTS (SELECT 1 FROM mn_scope_members b JOIN mn_scopes p ON p.id=b.scope_id
+       WHERE b.workspace_id=$1 AND b.meeting_id=w.meeting AND (b.scope_id=w.scope OR (w.kind='project' AND p.kind='project')))
+     AND NOT EXISTS (SELECT 1 FROM mn_scope_suggestions q WHERE q.workspace_id=$1 AND q.meeting_id=w.meeting AND q.scope_id=w.scope AND q.state='rejected')
+     AND NOT EXISTS (SELECT 1 FROM mn_scope_tag_events e WHERE e.workspace_id=$1 AND e.meeting_id=w.meeting AND e.scope_id=w.scope AND e.event='excluded')
+     ON CONFLICT DO NOTHING RETURNING meeting_id,scope_id
+   )
+   INSERT INTO mn_scope_tag_events(workspace_id,meeting_id,scope_id,event,evidence)
+   SELECT $1,meeting_id,scope_id,'auto',jsonb_build_object('policy',$3::text,'source',meeting_id,
+       'trigger',CASE WHEN $5::uuid[] IS NULL THEN 'reconcile' ELSE 'intake' END) FROM bound RETURNING scope_id`,
+      [ws, JSON.stringify(desired), reason, allowed, intakeIds],
+    );
+    const changed = [...events.rows, ...added.rows].map((r) => r.scope_id);
+    if (changed.length)
+      await db.query(
+        'UPDATE mn_scopes SET dirty_at=now(),dirty_reason=$3 WHERE workspace_id=$1 AND id=ANY($2::uuid[])',
+        [ws, changed, reason],
+      );
+    return { added: added.rows.length, changes: changed.length };
   }
 }

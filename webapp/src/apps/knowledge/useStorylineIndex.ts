@@ -3,6 +3,9 @@ import { storiesApi, type Card, type StoryContext } from './storiesApi';
 
 interface IndexState {
   cards: Card[];
+  first?: string | null;
+  resolvedKey?: string;
+  choices?: { key: string; label: string }[];
   total: number;
   next: number | null;
 }
@@ -30,6 +33,7 @@ export function useStorylineIndex(context: StoryContext, query: string, selected
         const cards = offset && previous ? previous.cards : [];
         const seen = new Set(cards.map(c => c.key));
         return {
+          first, resolvedKey: data.resolvedKey, choices: data.choices,
           cards: [...cards, ...items.filter(item => !seen.has(item.key))],
           total,
           next: items.length && end < total ? end : null,

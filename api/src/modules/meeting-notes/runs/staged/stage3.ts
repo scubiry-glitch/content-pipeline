@@ -13,6 +13,7 @@
 // - 某一路失败（重试 1 次仍失败）：其它路照常落库；失败路的表不清理；
 //   产出边的分路（knowledge / tension）有失败时，边只 upsert、不按来源替换（避免把旧边误撤回）。
 
+import { factWorkSchema, type FactWork } from './stageFactWork.js';
 import { createHash } from 'node:crypto';
 import type { MeetingNotesDeps } from '../../types.js';
 import { ingestFacts } from '../../../content-library/index.js';
@@ -66,7 +67,7 @@ export interface S3Judgment extends Anchored { localId: string; text: string; do
 export interface S3MentalModel extends Anchored { localId: string; name: string; invokedBy: S3Ref | null; correctly: boolean | null; outcome: string | null; supports: string[] }
 export interface S3Bias extends Anchored { localId: string; type: string; by: S3Ref | null; severity: 'low' | 'med' | 'high'; mitigated: boolean; mitigation: string | null; affects: string[] }
 export interface S3Counterfactual extends Anchored { localId: string; path: string; rejectedBy: S3Ref | null; trackingNote: string | null; validityCheckAt: string | null; rejectedAt: string[] }
-export interface S3Fact extends Anchored { subject: S3Ref; predicate: string; object: S3Ref | string; confidence: number }
+export interface S3Fact extends Anchored { work?: FactWork; subject: S3Ref; predicate: string; object: S3Ref | string; confidence: number }
 export interface S3SideQuote { stance?: string; side: S3Ref; quote: string; turn?: number; reported?: boolean }
 export interface S3Tension extends Anchored { localId: string; topic: string; between: S3Ref[]; intensity: number; summary: string | null; contests: string[]; quotes: S3SideQuote[]; evidence?: 'stated' | 'inferred'; inferredFrom?: string | null; conflict?: string }
 export interface S3Consensus { kind: 'consensus' | 'divergence'; text: string; supportedBy: S3Ref[]; sides: Array<{ stance: string; reason: string | null; by: S3Ref[] }>; anchorTurns: number[] }
@@ -380,7 +381,8 @@ export function parseStage3Output(raw: string, branches: Stage3Branch[], ctx: St
       const objText = objRef ?? str(it?.object);
       const a = anchored(it, `fact#${i + 1}`);
       if (!a || !subject || !predicate || !objText) return;
-      out.facts.push({ ...a, subject, predicate: predicate.slice(0, 200), object: objText, confidence: clamp(it?.confidence, 0, 1, 0.6) });
+      const work = factWorkSchema.safeParse(it?.work);
+      out.facts.push({ ...a, ...(work.success ? { work: work.data } : {}), subject, predicate: predicate.slice(0, 200), object: objText, confidence: clamp(it?.confidence, 0, 1, 0.6) });
     });
   }
   if (want.has('tensions')) {

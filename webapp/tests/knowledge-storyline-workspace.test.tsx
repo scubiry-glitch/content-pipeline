@@ -82,7 +82,11 @@ beforeEach(() => {
     if (request.pathname.endsWith('/storylines')) {
       const q = request.searchParams.get('q') ?? '';
       const items = cards.filter(c => [c.label, c.topicLabel, ...c.subjectNames].some(value => value.includes(q)));
-      return Response.json({ data: { items, total: items.length } });
+      const first = request.searchParams.get('first');
+      return Response.json({ data: {
+        items, total: items.length, resolvedKey: first === 'legacy' ? 'a' : undefined,
+        choices: first === 'split' ? cards.map(({ key, label }) => ({ key, label })) : undefined,
+      } });
     }
     const card = cards.find((c) => request.pathname.includes('/storylines/' + c.key));
     return Response.json({ data: { ...card, members: [member], origins: [], goal: { text: '产品交付' }, analysis: [] } });
@@ -367,4 +371,21 @@ it('首批索引已到时保留可操作的索引，右侧骨架随详情就绪�
   await act(async () => finish(Response.json({data:{...cards[0], members:[member],goal:{text:'交付'},analysis:[]}})));
   expect(result()).not.toContain('正在加载故事线详情');
   expect(root.root.findByProps({ className: 'kb-story-panel' }).findAllByType('div').at(-1)!.children.join('')).toBe('脉络 · 北区开业');
+});
+
+it('合并前的旧链接进入当前故事线并保留范围', async () => {
+  await render('/kb/storylines/legacy?scopeId=p');
+  expect(url.searchParams.get('line')).toBe('a');
+  expect(url.searchParams.get('scopeId')).toBe('p');
+});
+
+it('旧故事线拆分后保留分支选择和原范围，不误报无权访问', async () => {
+  await render('/kb/storylines/split?scopeId=p');
+  expect(result()).toContain('原故事线已拆分');
+  expect(result()).not.toContain('当前范围内找不到');
+  const choice = root.root.findAllByType('button').find(b => b.children[0] === '产品评审');
+  await act(async () => choice!.props.onClick());
+  expect(url.searchParams.get('scopeId')).toBe('p');
+  expect(url.searchParams.get('line')).toBe('b');
+  expect(result()).not.toContain('原故事线已拆分');
 });

@@ -155,3 +155,12 @@ it('旧格式带主体前缀的综合桶照常分流，无具体母线时同议�
   expect(splitGenericLines([dump], catalog).lines[0].topicId).toBe('loan');
   expect(collectFragments([line('a', [node('1')]), line('b', [node('2')])])).toHaveLength(1);
 });
+
+it('多项目冲突保留待审来源，注册表同名议题不能自动认领，人工线仍优先', () => {
+  const ambiguous = { ...node('conflict'), kind: 'meeting_question' as const, projectConflict: true };
+  const review = deriveIssueLines([ambiguous], catalog, []);
+  expect(review.lines).toEqual([]);
+  expect(review.review.map((n) => n.id)).toEqual(['conflict']);
+  const manual = line('reviewed', [ambiguous], { fixed: true });
+  expect(deriveIssueLines([ambiguous], catalog, [manual]).lines.map((l) => l.key)).toEqual(['reviewed']);
+});

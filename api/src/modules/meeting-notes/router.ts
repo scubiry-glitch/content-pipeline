@@ -25,6 +25,7 @@ import { assertRowInWorkspace, currentWorkspaceId, requireWorkspaceId, resolveWr
 import { subscribe, unsubscribe } from './runs/runStreamRegistry.js';
 import { salvageTruncatedJson } from './runs/oneshotRunner.js';
 import { getLLMRouter } from '../../providers/index.js';
+import { classifyIntake } from './scope/intakeScope.js';
 import { importSharedMeeting, ImportSharedMeetingError } from './services/import.js';
 import { writeAuditEvent, type AuditEvent } from '../../services/auth/audit.js';
 import { createRateLimiter } from '../../utils/inMemoryRateLimit.js';
@@ -881,6 +882,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       try {
         const result = await importSharedMeeting(
           {
+            classify: classifyIntake,
             db: engine.deps.db,
             audit: (input) => writeAuditEvent({
               event: input.event as AuditEvent,

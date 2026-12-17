@@ -308,7 +308,7 @@ interface KindSpec {
   extra: string;
 }
 
-const KIND_SPECS: Record<RecallKind, KindSpec> = {
+export const KIND_SPECS: Readonly<Record<RecallKind, Readonly<KindSpec>>> = {
   commitment: {
     table: 'mn_commitments', nodeType: NODE_SPECS.commitments.nodeType,
     text: 'n.text', meetingId: 'n.meeting_id', person: 'n.person_id', raw: 'n.raw_name', scope: null, embedding: false,

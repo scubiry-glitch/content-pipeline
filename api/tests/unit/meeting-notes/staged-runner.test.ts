@@ -94,6 +94,30 @@ describe('runStagedMode · Stage 0', () => {
     expect(steps.some((s) => /Stage 4/.test(s))).toBe(true);
   });
 
+  it('归属证据只写入对应运行，保留行动位置且不复制交付原文', async () => {
+    const text = '红帆厂承诺周三提交第五批原型机';
+    const query = vi.fn(async (sql: string, _params: any[] = []) => {
+      if (sql.includes("'stageMandates'")) return { rows: [{ id: 'run-p' }] };
+      if (/FROM assets/i.test(sql) && /content/i.test(sql) && !/content_entities/.test(sql))
+        return { rows: [{ id: M, title: '例会', content: text, metadata: {}, workspace_id: 'ws-1' }] };
+      return { rows: [] };
+    });
+    vi.spyOn(PersonRoster, 'build').mockRejectedValue(new Error('no roster'));
+    const deps = baseDeps(query);
+    deps.llm.completeWithSystem = vi.fn().mockResolvedValueOnce(JSON.stringify({
+      commitments: [{ localId: 'C1', text, anchorTurns: [1], quote: text,
+        mandate: { deliverable: '第五批原型机', provider: '红帆厂', quote: text, turn: 1 } }],
+    })).mockResolvedValue('{}');
+    const result = await stagedRunner.runStagedMode(deps, { runId: 'run-p', meetingId: M, writeStep: async () => {} });
+    const calls = query.mock.calls.filter(([sql]) => sql.includes("'stageMandates'"));
+    expect(calls).toHaveLength(1);
+    const params = calls[0][1];
+    expect(params.slice(0, 3)).toEqual(['ws-1', M, 'run-p']);
+    expect(JSON.parse(params[3]).items).toHaveLength(1);
+    expect(params[3]).not.toContain('红帆厂');
+    expect(params[3]).not.toContain(result.persisted.ids.C01.id);
+  });
+
   it('Stage 4 在落库前执行：没有有效证据的节点不落库', async () => {
     const sqls: Array<{ sql: string; params: any[] }> = [];
     const query = vi.fn(async (sql: string, params: any[] = []) => {
@@ -181,10 +205,10 @@ describe('runStagedMode · Stage 0', () => {
     expect(out.stage2?.stats).toMatchObject({ candidates: 1, calls: 1, edges: 1, active: 1 });
     const l2 = sqls.filter((x) => /INSERT INTO mn_relations/.test(x.sql) && x.params.includes('L2'));
     expect(l2).toHaveLength(1);
-    expect(l2[0].params).toEqual(expect.arrayContaining(['mn.meeting', M, 'mn.commitment', 'c-old', 'completes', 'stage2@v1']));
+    expect(l2[0].params).toEqual(expect.arrayContaining(['mn.meeting', M, 'mn.commitment', 'c-old', 'completes', 'stage2@v2']));
     const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
     const m2 = metas.find((m) => m.stage2)!.stage2;
-    expect(m2).toMatchObject({ edges: 1, active: 1, recall: { pool: { commitment: 1 }, selected: { commitment: 1 } } });
+    expect(m2).toMatchObject({ logic: [], edges: 1, active: 1, recall: { pool: { commitment: 1 }, selected: { commitment: 1 } } });
     expect(metas.find((m) => m.stage15)!.stage15.ids).toBeUndefined();
     expect(steps.some((s) => /Stage 2 完成/.test(s))).toBe(true);
 
@@ -228,7 +252,7 @@ describe('runStagedMode · Stage 0', () => {
     const query = vi.fn(async (sql: string, params: any[] = []) => {
       sqls.push({ sql, params });
       if (/FROM assets/i.test(sql) && /content IS NOT NULL/.test(sql)) {
-        return { rows: [{ id: M, title: '周会', content: '张三：我们决定先做华东试点。\n李四：我不同意，渠道没准备好。', metadata: {}, workspace_id: 'ws-1' }] };
+        return { rows: [{ id: M, title: '周会', content: '张三：我们决定先做华东试点。\n李四：我不同意，渠道没准备好。\n张三：辰光工坊已交付灯光图纸。', metadata: {}, workspace_id: 'ws-1' }] };
       }
       if (/INSERT INTO mn_tensions/.test(sql)) return { rows: [{ id: params[0] }], rowCount: 1 };
       if (/INSERT INTO mn_relations/.test(sql)) return { rows: [{ id: 'rel' }], rowCount: 1 };
@@ -241,6 +265,10 @@ describe('runStagedMode · Stage 0', () => {
       const deps = baseDeps(query);
       deps.llm.completeWithSystem = vi.fn(async (system: string, user: string) => {
         if (/解读层分析器/.test(system)) {
+          if (user.includes('deliverable')) return JSON.stringify({ facts: [{
+            subject: { name: '辰光工坊' }, predicate: '已交付', object: '灯光图纸',
+            work: { provider: '辰光工坊', cue: '已交付', deliverable: '灯光图纸' }, quote: '辰光工坊已交付灯光图纸', anchorTurns: [3],
+          }] });
           if (/本路任务：张力轴/.test(user)) {
             return JSON.stringify({ tensions: [{ localId: 'T1', topic: '华东试点', between: [], intensity: 0.5, anchorTurns: [2], quote: '我不同意', contests: ['D01'] }] });
           }
@@ -265,6 +293,9 @@ describe('runStagedMode · Stage 0', () => {
       expect(rel).toHaveLength(1);
       const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
       expect(metas.find((m) => m.stage3)!.stage3).toMatchObject({ promptVersion: STAGE3_PROMPT_VERSION, groups: 4, relations: 1 });
+      const work = metas.find((m) => m.stage3)!.stage3.factWork;
+      expect(work).toMatchObject([{ provider: [0, 4], hash: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
+      expect(JSON.stringify(work)).not.toContain('辰光');
       expect(steps.some((s) => /Stage 3 完成：4\/4 路成功/.test(s))).toBe(true);
       const ev = deps.eventBus.publish.mock.calls.find((c: any[]) => c[0] === 'mn.relation.changed');
       expect(ev?.[1]).toMatchObject({ cause: 'stage3' });

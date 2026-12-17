@@ -59,6 +59,7 @@ describe('MeetingNotesEngine construction', () => {
     const { deps, eventBus } = makeDeps();
     new MeetingNotesEngine(deps);
     expect(eventBus.subscribe).toHaveBeenCalledWith('mn.run.completed', expect.any(Function));
+    expect(eventBus.subscribe).toHaveBeenCalledWith('mn.scope.feedback', expect.any(Function));
   });
 
   it('health returns ok with version tag', async () => {

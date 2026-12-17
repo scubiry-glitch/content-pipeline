@@ -74,3 +74,8 @@ it('重算同一条线保留人工命名、固定成员和撤出的历史引用�
     routeId: rule.id, signal: rule.signal, sourceKind: 'discussion', sourceId: discussion.id,
   });
 });
+
+it('项目冲突不能通过主体匹配进入自动路由', () => {
+  const result = planSubjectRoutes(routes, [{ ...question, projectConflict: true }]);
+  expect(result.changed.flatMap(s => s.lines)).toEqual([]);
+});
