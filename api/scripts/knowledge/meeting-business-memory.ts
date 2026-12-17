@@ -1,5 +1,6 @@
 import { businessMemory, type LocalEncoder } from '../../src/modules/meeting-notes/scope/businessMemory.js';
 import type { LanguageInput } from '../../src/modules/meeting-notes/scope/projectLanguage.js';
+import { gradeLinks } from './meeting-business-links.js';
 import { transcriptMentions } from './meeting-project-recall.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
@@ -13,8 +14,7 @@ export async function businessMemoryStudy(
   const mentions = transcriptMentions(input);
   const grade = { ...input, roots: new Set<string>() };
   const kinds = ['project', 'client'] as const;
-  function pass(first: boolean, held = false, original = false) {
-    const rows = predict(first, held, original);
+  function pass(first: boolean, rows: ReturnType<typeof predict>) {
     const baseline = { name: 'existing', rows: first ? base.first : base.back };
     const start = freezeStack(grade, [baseline], first);
     function evidence(kind: (typeof kinds)[number]) {
@@ -128,15 +128,29 @@ export async function businessMemoryStudy(
       both: score('grounded'),
     };
   }
+  function run(first: boolean, held = false) {
+    const stage = predict(first, held);
+    const body = predict(first, held, true);
+    return {
+      stage: pass(first, stage),
+      raw: pass(first, body),
+      links: gradeLinks(input, stage, body, first),
+    };
+  }
+  const first = run(true),
+    back = run(false),
+    heldFirst = run(true, true),
+    heldBack = run(false, true);
   return {
     total: input.docs.filter((d) => d.workspace === input.workspace).length,
-    first: pass(true),
-    back: pass(false),
-    heldFirst: pass(true, true),
-    heldBack: pass(false, true),
-    rawFirst: pass(true, false, true),
-    rawBack: pass(false, false, true),
-    rawHeldFirst: pass(true, true, true),
-    rawHeldBack: pass(false, true, true),
+    first: first.stage,
+    back: back.stage,
+    heldFirst: heldFirst.stage,
+    heldBack: heldBack.stage,
+    rawFirst: first.raw,
+    rawBack: back.raw,
+    rawHeldFirst: heldFirst.raw,
+    rawHeldBack: heldBack.raw,
+    links: { first: first.links, back: back.links, heldFirst: heldFirst.links, heldBack: heldBack.links },
   };
 }

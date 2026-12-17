@@ -69,6 +69,25 @@ function select(episodes: Episode[], day: string, veto: (id: string) => boolean,
   };
 }
 
+// These pointers identify meetings, never scopes. Freeze them before looking
+// at either side's project, including whether a project has been registered.
+function businessLinks(episodes: Omit<Episode, 'scope'>[]) {
+  const ranked = [...episodes].sort((a, b) => b.score - a.score || a.meeting.localeCompare(b.meeting));
+  const unique = (rows: typeof ranked) =>
+    rows.length && rows[0].score !== rows[1]?.score ? rows[0].meeting : undefined;
+  // Drop a whole tie straddling the three-meeting budget.
+  const threshold = ranked[3]?.score ?? 0;
+  return {
+    pool: ranked.map((e) => e.meeting),
+    nearest: unique(ranked),
+    actor: unique(ranked.filter((e) => e.shared.length)),
+    shortlist: ranked
+      .slice(0, 3)
+      .filter((e) => e.score > threshold)
+      .map((e) => e.meeting),
+  };
+}
+
 function mean(chunks: number[][]) {
   if (!chunks.length) return;
   const v = new Float64Array(chunks[0].length);
@@ -176,6 +195,7 @@ export async function businessMemory(
     return docs.map((target, i) => {
       const query = views[i];
       const pool: { versions: number[]; best: Omit<Episode, 'scope'> }[] = [];
+      const peers: Omit<Episode, 'scope'>[] = [];
       if (query)
         for (const [key, versions] of groups) {
           if (key === family.get(target.id)) continue;
@@ -212,7 +232,10 @@ export async function businessMemory(
               ];
             })
             .sort((a, b) => b.score - a.score);
-          if (choices.length) pool.push({ versions: known, best: choices[0] });
+          if (choices.length) {
+            pool.push({ versions: known, best: choices[0] });
+            if (choices[0].score !== choices[1]?.score) peers.push(choices[0]);
+          }
         }
       function read(kind: 'project' | 'client') {
         const episodes: Episode[] = [];
@@ -253,6 +276,7 @@ export async function businessMemory(
         meeting: target.id,
         dated: validDay(target.day),
         usable: !!query,
+        links: businessLinks(peers),
         project: read('project'),
         client: read('client'),
       };

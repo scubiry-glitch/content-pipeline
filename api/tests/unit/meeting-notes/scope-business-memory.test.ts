@@ -258,3 +258,75 @@ it('keeps source identities and text inside the workspace, including when the ca
   expect(report.back.bracketed.covered).toBe(0);
   expect(JSON.stringify(report)).not.toMatch(/foreign|2025|朝花|胶片/);
 });
+
+const byBatch = async (texts: string[]) => texts.map((t) => [[1, Number(t.match(/批次(\d+)/)?.[1])]]);
+async function peers(x = data(), first = true, held = false) {
+  const predict = await businessMemory(x, byBatch, new Set(x.docs.map((d) => d.id)));
+  return predict(first, held).find((r) => r.meeting === '3')!.links;
+}
+it('freezes earlier business links before a project or label exists', async () => {
+  const x = data();
+  const before = await peers(x);
+  expect(before).toEqual({ nearest: '2', actor: '2', shortlist: ['2', '1', '0'], pool: ['2', '1', '0'] });
+  x.refs = [];
+  x.catalog = [];
+  x.docs.reverse();
+  x.subjects.reverse();
+  expect(await peers(x)).toEqual(before);
+  expect((await peers(x, false)).nearest).toBe('4');
+});
+it('retains a semantic link but withholds identity on a conflicting entity', async () => {
+  const x = data();
+  for (const f of x.subjects.filter((s) => s.meetingId === '2')) f.entity = 'another';
+  expect(await peers(x)).toMatchObject({ nearest: '2', actor: '1' });
+});
+it('abstains on tied leaders, including ties at the shortlist boundary', async () => {
+  const x = data();
+  const predict = await businessMemory(x, encode);
+  const result = predict(false).find((r) => r.meeting === '3')!;
+  expect(result.links).toMatchObject({ nearest: undefined, actor: undefined, shortlist: [] });
+  expect(result.links.pool).toHaveLength(6);
+});
+it.each(['same day', 'same family', 'future stage', 'other workspace', 'held feedback'] as const)(
+  'excludes %s from anonymous business links',
+  async (mode) => {
+    const x = data();
+    if (mode === 'same day') x.docs[2].day = x.docs[3].day;
+    if (mode === 'same family') x.docs[2].family = '3';
+    if (mode === 'future stage') {
+      x.runs[2].at = x.docs[3].when;
+      x.finished = new Map([...x.finished, ['2', x.runs[2].at]]);
+    }
+    if (mode === 'other workspace') x.docs[2].workspace = 'other';
+    if (mode === 'held feedback') x.refs[4].boundAt = x.refs[6].boundAt;
+    expect((await peers(x, true, mode === 'held feedback')).shortlist).toEqual(['1', '0']);
+  },
+);
+it('scores unnamed links against future projects only after retrieval and keeps absent references separate', async () => {
+  const x = data();
+  x.catalog[0].createdAt = '2026-01-01T00:00:00.000000Z';
+  const report = await businessMemoryStudy(
+    x,
+    { first: [], back: [] },
+    byBatch,
+    new Set(x.docs.map((d) => d.id)),
+  );
+  expect(report.links.first.unnamed.total).toBe(7);
+  expect(report.links.first.unnamed.bodyPool.same).toBe(5);
+  expect(report.links.first.unnamed.stagePool.same).toBe(5);
+  expect(report.links.first.unnamed.bodyShortlist.same).toBe(5);
+  expect(report.links.first.unregistered.total).toBe(5);
+  expect(report.links.first.unregistered.agreed).toMatchObject({
+    same: 4,
+    different: 0,
+    unknown: 0,
+    none: 1,
+  });
+  expect(report.links.first.unnamed.actor).toMatchObject({ same: 5, different: 1, unknown: 0, none: 1 });
+  expect(report.links.first.unnamed.shortlist).toMatchObject({ same: 5, different: 1, unknown: 0, none: 1 });
+  x.refs = x.refs.filter((r) => r.kind !== 'project' || r.meetingId !== '2');
+  const out = await businessMemoryStudy(x, { first: [], back: [] }, byBatch);
+  expect(out.links.first.unnamed.stage.unknown).toBe(1);
+  expect(out.links.first.all.stage.unknown).toBe(2);
+  expect(JSON.stringify(report.links)).not.toMatch(/朝花|胶片|档案|2025/);
+});
