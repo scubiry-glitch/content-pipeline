@@ -285,7 +285,7 @@ export async function readCeoGoalBoardAndAggregate(
       const ledgerIds = line.issues.flatMap(issue => issue.facts.flatMap(f => f.sources))
         .filter(f => ['decision', 'commitment', 'question', 'risk'].includes(f.kind))
         .map(f => f.kind + ':' + f.id).sort();
-      references.set(line.key, { lineId: line.lineId, version: line.version, ledgerIds });
+      references.set(line.key, { lineId: line.lineId, version: line.version, ledgerIds: [...new Set(ledgerIds)] });
     }
   }
   return buildGoalBoardAndAggregate({

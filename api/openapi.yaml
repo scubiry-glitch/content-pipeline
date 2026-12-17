@@ -42,6 +42,144 @@ paths:
                   written: {type: integer}
                   removed: {type: integer}
                   meta: {$ref: '#/components/schemas/ScopeViewMeta'}
+  /meeting-notes/subjects/{id}/history:
+    get:
+      summary: 按当前可见证据和有效期查看主体履历
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: kind, required: true, schema: {type: string, enum: [person, project, organization]}}
+        - {in: query, name: asOf, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: 当前工作区结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {$ref: '#/components/schemas/ScopeViewMeta'}
+                  data:
+                    type: object
+                    required: [id, kind, name, asOf, events]
+                    properties:
+                      id: {type: string, format: uuid}
+                      kind: {type: string, enum: [person, project, organization]}
+                      name: {type: string}
+                      aliases: {type: array, items: {type: string}}
+                      asOf: {type: string, format: date-time}
+                      events: {type: array, items: {type: object}}
+        default: {$ref: '#/components/responses/ScopeError'}
+  /meeting-notes/meetings/{id}/scope-follow-up:
+    get:
+      summary: 会议跟进。指定承诺时仅返回该承诺和可见线版本
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: scopeId, schema: {type: string, format: uuid}}
+        - {in: query, name: commitmentId, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: 当前工作区结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {$ref: '#/components/schemas/ScopeViewMeta'}
+                  data:
+                    type: object
+                    required: [items, decisions, notes, references, writable]
+                    properties:
+                      items: {type: array, items: {type: object}}
+                      people: {type: array, items: {type: object}}
+                      projects: {type: array, items: {type: object}}
+                      organizations: {type: array, items: {type: object}}
+                      decisions: {type: array, items: {type: object}}
+                      notes: {type: array, items: {type: object}}
+                      writable: {type: boolean}
+                      references: {type: array, nullable: true, items: {type: object, required: [ledger, lineId, label, version]}}
+        default: {$ref: '#/components/responses/ScopeError'}
+  /meeting-notes/scope-decisions/{id}/impact:
+    get:
+      summary: 只读比较当前候选与移除该有效关系后的候选。失败返回 503 IMPACT_FAILED
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: 当前工作区结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {$ref: '#/components/schemas/ScopeViewMeta'}
+                  data:
+                    type: object
+                    required: [state, computedAt, items]
+                    properties:
+                      state: {type: string, enum: [computed, empty, not_computed]}
+                      reason: {type: string, enum: [policy, superseded]}
+                      computedAt: {type: string, format: date-time, nullable: true}
+                      items: {type: array, items: {type: object}}
+        default: {$ref: '#/components/responses/ScopeError'}
+  /meeting-notes/scope-decisions/{id}/clarifications:
+    post:
+      summary: 对当前有效决定下的单个账本事项追加人工澄清版本
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [action, itemKind, itemId, version, boundary, note]
+                  properties:
+                    action: {type: string, enum: [save]}
+                    itemKind: {type: string, enum: [commitment, decision]}
+                    itemId: {type: string, format: uuid}
+                    version: {type: integer, minimum: 0, maximum: 2147483646}
+                    boundary: {type: string, minLength: 1, maxLength: 200}
+                    note: {type: string, minLength: 1, maxLength: 1200}
+                    validFrom: {type: string, format: date-time}
+                    validUntil: {type: string, format: date-time}
+                    handoverAt: {type: string, format: date-time}
+                    commissionerId: {type: string, format: uuid}
+                    executorId: {type: string, format: uuid}
+                - type: object
+                  additionalProperties: false
+                  required: [action, itemKind, itemId, version]
+                  properties:
+                    action: {type: string, enum: [withdraw]}
+                    itemKind: {type: string, enum: [commitment, decision]}
+                    itemId: {type: string, format: uuid}
+                    version: {type: integer, minimum: 1, maximum: 2147483646}
+      responses:
+        '200':
+          description: 当前工作区结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {$ref: '#/components/schemas/ScopeViewMeta'}
+                  data:
+                    type: object
+                    required: [id, version]
+                    properties:
+                      id: {type: string, format: uuid}
+                      version: {type: integer, minimum: 1}
+        default: {$ref: '#/components/responses/ScopeError'}
   /meeting-notes/scope-inbox:
     get:
       summary: 按会议检查整个工作区的归属缺口

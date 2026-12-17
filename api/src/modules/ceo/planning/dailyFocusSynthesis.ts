@@ -37,7 +37,9 @@ export interface DailyFocusReportV2 {
   itemCount: number;
   llmCount: number;
   fallbackCount: number;
-  items: SynthesizedFocusItem[];
+  items: (SynthesizedFocusItem & {
+    references: Pick<DailyFocusItem['dependencies'][number], 'type' | 'id' | 'meetingId'>[];
+  })[];
   meta: ViewMeta;
 }
 
@@ -202,7 +204,12 @@ export async function synthesizeDailyFocusReport(
     itemCount: items.length,
     llmCount,
     fallbackCount,
-    items,
+    // Resolve references only after synthesis so the rollup receives no additional identifiers.
+    items: items.map((item, index) => ({
+      ...item,
+      references: [...new Map((bundle.dailyFocus[index].dependencies ?? []).map(({ type, id, meetingId }) =>
+        [type + ':' + id, { type, id, meetingId }] as const)).values()],
+    })),
     meta: bundle.meta,
   };
 }

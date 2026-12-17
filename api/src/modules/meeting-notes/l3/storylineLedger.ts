@@ -30,17 +30,21 @@ export async function readStorylineLedger(
  NULL::text AS owner,NULL::timestamptz AS due,CASE WHEN v.is_current IS FALSE THEN 'superseded' ELSE 'current' END AS state,
  NULL::text AS severity,x.anchor_turns,v.superseded_by AS successor
  FROM v_decision_lineage v JOIN mn_decisions x ON x.id=v.id
- WHERE v.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))
+ WHERE v.workspace_id=$1 AND x.workspace_id=$1 AND x.confidentiality IN ('public','internal')
+ AND x.retracted_at IS NULL AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))
  UNION ALL SELECT v.id,'commitment',v.text,v.meeting_id::text,v.updated_at,
  CASE WHEN v.unowned THEN NULL ELSE v.owner_name END,v.due_at,v.state,NULL,x.anchor_turns,NULL
  FROM v_commitment_ledger v JOIN mn_commitments x ON x.id=v.id
- WHERE v.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))
+ WHERE v.workspace_id=$1 AND x.workspace_id=$1 AND x.confidentiality IN ('public','internal')
+ AND x.retracted_at IS NULL AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))
  UNION ALL SELECT v.id,'question',v.text,v.first_meeting::text,v.updated_at,v.owner_name,NULL,v.status,NULL,x.anchor_turns,NULL
  FROM v_question_ledger v JOIN mn_open_questions x ON x.id=v.id
- WHERE v.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))
+ WHERE v.workspace_id=$1 AND x.workspace_id=$1 AND x.confidentiality IN ('public','internal')
+ AND x.retracted_at IS NULL AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))
  UNION ALL SELECT v.id,'risk',v.text,v.first_meeting::text,v.updated_at,NULL,NULL,NULL,v.severity::text,x.anchor_turns,NULL
  FROM v_risk_heat v JOIN mn_risks x ON x.id=v.id
- WHERE v.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))
+ WHERE v.workspace_id=$1 AND x.workspace_id=$1 AND x.confidentiality IN ('public','internal')
+ AND x.retracted_at IS NULL AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))
  )
  SELECT f.*,m.meeting_date,
  (f.kind='commitment' AND EXISTS (SELECT 1 FROM mn_relations r

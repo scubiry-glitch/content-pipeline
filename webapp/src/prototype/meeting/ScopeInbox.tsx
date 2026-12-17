@@ -1,3 +1,4 @@
+import { ScopeFollow } from './ScopeFollow';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useRead } from '../../apps/knowledge/useKnowledgeRead';
@@ -198,6 +199,7 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
               );
             })}
           </fieldset>
+          <ScopeFollow key={data.reviewVersion} id={id} />
         </>
       )}
     </section>

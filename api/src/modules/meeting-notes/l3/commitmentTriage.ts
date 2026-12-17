@@ -2,6 +2,7 @@
 // 两个队列：逾期未结（due_at 已过、未完成/取消）与久无截止日（创建超 30 天、无 due）。
 // 只读 v_commitment_ledger；写回走 review/commitmentStatusService（human 关系边）。
 
+import { visibleMeeting } from '../scope/visibility.js';
 import type { DatabaseAdapter } from '../types.js';
 
 const OPEN_STATES = `('on_track','at_risk','slipped')`;
@@ -47,7 +48,10 @@ export async function readCommitmentTriage(
   if (!opts.workspaceId) return empty;
   const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(opts.limit ?? 15)));
   const scopeId = opts.scopeId && /^[0-9a-f-]{36}$/i.test(opts.scopeId) ? opts.scopeId : null;
-  const base = `workspace_id = $1::uuid AND ($2::uuid IS NULL OR $2::uuid = ANY(scope_ids))`;
+  const base = `workspace_id = $1::uuid AND ($2::uuid IS NULL OR $2::uuid = ANY(scope_ids))
+    AND (meeting_id IS NULL OR ${visibleMeeting('v_commitment_ledger.meeting_id')})
+    AND EXISTS (SELECT FROM mn_commitments c WHERE c.workspace_id=$1 AND c.id=v_commitment_ledger.id
+      AND c.retracted_at IS NULL AND c.confidentiality IN ('public','internal'))`;
   const params = [opts.workspaceId, scopeId];
 
   const [counts, overdue, noDue] = await Promise.all([

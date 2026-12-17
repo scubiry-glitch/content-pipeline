@@ -1,3 +1,4 @@
+import { CommitmentTrace } from '../../../shared/CommitmentTrace';
 // 规划台 · 承诺清理：逾期未结 / 久无截止日，一键 完成 · 延期 · 取消
 // 写回走 PATCH /api/v1/commitments/:id/status（human 关系边，重跑分析不会覆盖）
 
@@ -131,12 +132,13 @@ export function CommitmentTriagePanel({ scopeId, today, onChanged }: {
     {batchNotice && <p className="triage-muted" role="status">{batchNotice}</p>}
     {list.length === 0
       ? <p className="triage-muted">这一栏已清空 ✓</p>
-      : <ul className="plan-group">{list.map(c => <TriageRow key={c.id} item={c} today={today} tab={tab} onDone={handled} />)}</ul>}
+      : <ul className="plan-group">{list.map(c => <TriageRow scopeId={scopeId} key={c.id} item={c} today={today} tab={tab} onDone={handled} />)}</ul>}
     {list.length > 0 && <p className="triage-muted">每次显示最新 15 条，处理完自动补位（刷新）。</p>}
   </section>;
 }
 
-function TriageRow({ item, today, tab, onDone }: {
+function TriageRow({ item, today, tab, onDone, scopeId }: {
+  scopeId?: string | null;
   item: TriageCommitment; today: string; tab: Tab; onDone: (id: string, closed: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -165,6 +167,7 @@ function TriageRow({ item, today, tab, onDone }: {
 
   return <li>
     <div>{item.text}</div>
+     {item.meetingId && <CommitmentTrace scopeId={scopeId} id={item.id} meetingId={item.meetingId} />}
     <div className="triage-muted">{meta}</div>
     <div className="plan-controls">
       <button type="button" disabled={busy} onClick={() => void act('done')}>已完成</button>

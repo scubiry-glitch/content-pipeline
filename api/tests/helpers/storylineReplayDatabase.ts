@@ -28,7 +28,7 @@ export async function installReplaySchema(db: Pool) {
     CREATE TABLE mn_stances(LIKE mn_agenda_items);
     CREATE TABLE mn_claims(LIKE mn_agenda_items);
     CREATE TABLE fixture_node(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),workspace_id uuid DEFAULT current_setting('app.workspace_id')::uuid,
-      meeting_id uuid,text text,scope_id uuid,source text,anchor_turns int[],node_status text default 'active',metadata jsonb,retracted_at timestamptz,
+      meeting_id uuid,text text,scope_id uuid,source text,confidentiality text default 'internal',anchor_turns int[],node_status text default 'active',metadata jsonb,retracted_at timestamptz,
       created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
     CREATE TABLE mn_decisions(LIKE fixture_node INCLUDING ALL,title text,proposer_person_id uuid,proposer_raw_name text,based_on_ids uuid[],confidence float,is_current boolean,rationale text,superseded_by_id uuid);
     CREATE TABLE mn_commitments(LIKE fixture_node INCLUDING ALL,person_id uuid,raw_name text,due_at timestamptz,state text,progress int,evidence_refs jsonb,source_turn int);

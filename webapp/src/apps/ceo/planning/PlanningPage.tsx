@@ -1,3 +1,4 @@
+import { CommitmentTrace } from '../../../shared/CommitmentTrace';
 // webapp/src/apps/ceo/planning/PlanningPage.tsx
 // App 3 CEO 规划台：今日焦点（3–5 条，卡片网格）+ 本周复盘草稿（焦点下方一排） + 依据下钻 App 1 + 保密外发门禁（ADR-006 P3.4）
 
@@ -384,6 +385,7 @@ function WorkspacePlanningPage({ scopeId, workspaceId, canSave }: { scopeId: str
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                             {item.dependencies.map((dep, index) => (
                               <span key={dep.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                 {dep.meetingId && dep.type === 'mn.commitment' && <CommitmentTrace id={dep.id} meetingId={dep.meetingId} scopeId={scopeId} />}
                                 {dep.meetingId && (
                                   <button type="button" onClick={() => navigate(meetingTopicsLink(dep.meetingId!))} style={drillChipStyle}>
                                     {item.dependencies.length > 1 ? `会议依据 ${index + 1} ↗` : '议题脉络 ↗'}

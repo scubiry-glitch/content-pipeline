@@ -1,3 +1,4 @@
+import type { FollowData, Impact, Clarification, History, SubjectKind } from './scopeFollow';
 import type { MeetingArchiveStatus } from '../prototype/meeting/ArchiveOverview';
 import { SseStreamReader } from '../components/expert-chat/sseParser';
 // Meeting Notes API client — 薄封装 fetch 调用 /api/v1/meeting-notes/*
@@ -365,6 +366,18 @@ export const meetingNotesApi = {
       '/scope-inbox?' + new URLSearchParams({ filter, q, offset: String(offset) }),
       signal,
     ),
+  scopeFollowUp: (id: string, signal: AbortSignal, scopeId?: string | null, commitmentId?: string) => {
+    const query = new URLSearchParams();
+    if (scopeId) query.set('scopeId', scopeId);
+    if (commitmentId) query.set('commitmentId', commitmentId);
+    return jget<ResponseView<FollowData>>('/meetings/' + id + '/scope-follow-up' + (query.size ? '?' + query : ''), signal);
+  },
+  scopeImpact: (id: string, signal: AbortSignal) =>
+    jget<ResponseView<Impact>>('/scope-decisions/' + id + '/impact', signal),
+  clarifyScope: (id: string, body: Clarification, key: string) =>
+    jpost<ResponseView<{ id: string; version: number }>>('/scope-decisions/' + id + '/clarifications', body, key),
+  subjectHistory: (id: string, kind: SubjectKind, asOf: string, signal: AbortSignal) =>
+    jget<ResponseView<History>>('/subjects/' + id + '/history?' + new URLSearchParams({kind,...(asOf ? {asOf} : {})}), signal),
   scopeReview: (id: string, signal: AbortSignal) =>
     jget<ResponseView<ScopeReview>>('/meetings/' + id + '/scope-review', signal),
   scopeDecision: (id: string, d: ScopeDecision, key: string) =>

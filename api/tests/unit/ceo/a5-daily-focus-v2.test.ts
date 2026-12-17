@@ -193,3 +193,16 @@ describe('A5.3 推送设置：Webhook 来源优先级与脱敏读写', () => {
     expect(read.enabled).toBe(true);
   });
 });
+
+it('每日焦点在汇总后保留去重的原会与承诺 ID', async () => {
+  const bundle = sampleBundle();
+  const ref = { type: 'mn.commitment' as const, id: 'c', meetingId: 'm' };
+  bundle.dailyFocus[0].dependencies = Array(2).fill({ ...ref, label: '交付', personId: null, confidentiality: 'internal' });
+  const report = await synthesizeDailyFocusReport(bundle, {
+    rollupSynthesizer: async (items) => {
+      expect(items[0]).not.toHaveProperty('references');
+      return { headline: '今日' };
+    },
+  });
+  expect(report.items[0].references).toEqual([ref]);
+});

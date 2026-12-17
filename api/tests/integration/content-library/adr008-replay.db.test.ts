@@ -1,3 +1,4 @@
+import { readLedgerReferences } from '../../../src/modules/content-library/index.js';
 import { createOutboxEventBus } from '../../../src/kernel/events/index.js';
 import { randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
@@ -283,6 +284,10 @@ it.each(['cold', 'warm'])(
     const ref = ledger.goalBoard.find((g) => g.lineKey === scoped.items[0].key)?.reference;
     expect(ref?.version).toBe(scoped.items[0].version);
     expect(ref?.ledgerIds).toContain('question:' + meetings[0].question);
+    const links = await tx((db) => readLedgerReferences(db, ws, null, ref!.ledgerIds));
+    expect(links).toContainEqual(expect.objectContaining({
+      lineId: ref?.lineId, version: ref?.version, ledger: 'question:' + meetings[0].question,
+    }));
     const backlog = await fixture.pool.query(
       "SELECT count(*)::int n FROM mn_scope_suggestions WHERE workspace_id=$1 AND state='pending'",
       [ws],

@@ -18,6 +18,16 @@ const query = z
   })
   .strict();
 
+export const reviewOptions = {
+  preHandler: authenticate,
+  async onSend(req: FastifyRequest, reply: FastifyReply, payload: unknown) {
+    reply.header('Cache-Control', 'no-store');
+    if (reply.statusCode === 401)
+      return JSON.stringify({ code: 'UNAUTHORIZED', message: '请登录', requestId: req.id });
+    return payload;
+  },
+};
+
 export function registerReviewRoutes(fastify: FastifyInstance, { engine }: MeetingNotesRouteCtx) {
   const tx = engine.deps.db.withWorkspace ?? withWorkspaceTx;
   const handle = (mode: 'inbox' | 'review' | 'decision') => async (req: FastifyRequest, reply: FastifyReply) => {
@@ -68,29 +78,19 @@ export function registerReviewRoutes(fastify: FastifyInstance, { engine }: Meeti
             : e instanceof SuggestionError
               ? new ReviewError(e.code === 'NOT_FOUND' ? 404 : e.code === 'INVALID_TARGET' ? 422 : 409, e.code)
               : new ReviewError(503, 'UNAVAILABLE');
-      return reply
-        .code(error.status)
-        .send({
-          code: error.code,
-          message:
-            error.status === 409
-              ? '状态已变化，请重新核对'
-              : error.status === 503
-                ? '审核暂时不可用'
-                : '请求无效或资源不可用',
-          requestId: req.id,
-        });
+      return reply.code(error.status).send({
+        code: error.code,
+        message:
+          error.status === 409
+            ? '状态已变化，请重新核对'
+            : error.status === 503
+              ? '审核暂时不可用'
+              : '请求无效或资源不可用',
+        requestId: req.id,
+      });
     }
   };
-  const options = {
-    preHandler: authenticate,
-    async onSend(req: FastifyRequest, reply: FastifyReply, payload: unknown) {
-      reply.header('Cache-Control', 'no-store');
-      if (reply.statusCode === 401)
-        return JSON.stringify({ code: 'UNAUTHORIZED', message: '请登录', requestId: req.id });
-      return payload;
-    },
-  };
+  const options = reviewOptions;
   fastify.get('/scope-inbox', options, handle('inbox'));
   fastify.get('/meetings/:id/scope-review', options, handle('review'));
   fastify.post('/meetings/:id/scope-decisions', options, handle('decision'));

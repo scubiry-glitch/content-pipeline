@@ -21,7 +21,10 @@ it('按用户日历划分承诺，明细逐页与首页预览、总数一致，�
     // 同一事务内 now() 不变，可精确覆盖零点、周一、14 天和 7 天四个边界。
     await db.query('BEGIN');
     await db.query(`CREATE TEMP TABLE mn_people(id uuid, workspace_id uuid, canonical_name text);
+      CREATE TEMP TABLE assets(id text,workspace_id uuid,metadata jsonb,is_hidden boolean,is_deleted boolean,confidentiality text default 'internal');
+      CREATE TEMP VIEW v_mn_meeting AS SELECT id,workspace_id FROM assets;
       CREATE TEMP TABLE mn_commitments (
+        retracted_at timestamptz, confidentiality text default 'internal',
         id uuid DEFAULT gen_random_uuid(), workspace_id uuid, meeting_id uuid DEFAULT gen_random_uuid(),
         person_id uuid, raw_name text, text text, due_at timestamptz, state text,
         node_status text, updated_at timestamptz DEFAULT now());
@@ -45,6 +48,8 @@ it('按用户日历划分承诺，明细逐页与首页预览、总数一致，�
       UNION ALL SELECT $2::uuid, $4::uuid, '隔离', start, 'on_track', 'active' FROM calendar
       UNION ALL SELECT $1::uuid, $4::uuid, '完成', start, 'done', 'active' FROM calendar
       UNION ALL SELECT $1::uuid, $4::uuid, '撤回', start, 'on_track', 'withdrawn' FROM calendar`, [workspace, other, zone, person]);
+    await db.query('INSERT INTO assets(id,workspace_id) SELECT meeting_id::text,workspace_id FROM mn_commitments');
+    await db.query("INSERT INTO mn_commitments(workspace_id,text,due_at,state,node_status) VALUES($1,'不可见',now(),'on_track','active')",[workspace]);
     const source = randomUUID();
     await db.query(`INSERT INTO mn_open_questions(workspace_id,text,created_at,status,node_status,first_raised_meeting_id) VALUES
       ($1,'超期',now()-interval '15 days','assigned','active',$3),

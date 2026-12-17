@@ -76,6 +76,7 @@ const FILES = [
   '061-meeting-merge-view.sql',
   '061-scope-automation.sql',
   '062-scope-review.sql',
+  '063-scope-clarifications.sql',
 ] as const;
 
 function firstExistingDir(candidates: string[]): string | null {

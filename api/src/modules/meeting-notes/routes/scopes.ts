@@ -1,4 +1,5 @@
 import { registerBindings } from './scopeBindings.js';
+import { registerFollowRoutes } from './scopeFollow.js';
 import { registerReviewRoutes } from './scopeReview.js';
 // api/src/modules/meeting-notes/routes/scopes.ts
 // Scope 域子路由骨架（ADR-006 P2.1，新 Scope 端点落在此处，router.ts 只出不进）
@@ -51,6 +52,7 @@ function fail(reply: FastifyReply, e: unknown) {
 
 export function registerScopesRoutes(fastify: FastifyInstance, { engine }: MeetingNotesRouteCtx): void {
   registerReviewRoutes(fastify, { engine });
+  registerFollowRoutes(fastify, { engine });
   registerBindings(fastify, { engine });
   const db = engine.deps.db;
   const transaction = db.withWorkspace ?? withWorkspaceTx;

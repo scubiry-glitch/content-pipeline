@@ -1,3 +1,4 @@
+import { CommitmentTrace } from '../../../shared/CommitmentTrace';
 import {ScopeInbox} from '../../../prototype/meeting/ScopeInbox';
 import { CalendarDays, ChevronRight, CircleHelp, Clock3, Lightbulb } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -44,6 +45,7 @@ function Item({ item, bucket, full }: { item: MeetingTodayItem; bucket: MeetingT
   return <li>{item.meetingId
     ? <Link to={followUpSourceLink(item.meetingId, bucket)}>{body}</Link>
     : <div>{body}</div>}
+  {item.meetingId && (bucket === 'overdue' || bucket === 'due') && <CommitmentTrace id={item.id} meetingId={item.meetingId} />}
   </li>;
 }
 

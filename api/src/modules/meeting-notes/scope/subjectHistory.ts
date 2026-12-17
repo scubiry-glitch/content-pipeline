@@ -1,0 +1,71 @@
+import type { SuggestDb } from './suggestRepository.js';
+import { effectiveDecisions, latestNotes, ledgerSql, orgsSql } from './followFacts.js';
+import { visibleAsset } from './visibility.js';
+import { ReviewError } from './decision.js';
+
+const subjects = {
+  person: `SELECT id,canonical_name AS name,aliases FROM mn_people WHERE workspace_id=$1 AND id=$2
+ AND metadata->>'is_person' IS DISTINCT FROM 'false' AND coalesce(metadata->>'person_kind','person')='person'`,
+  organization: orgsSql + ' AND e.id=$2',
+  project: `SELECT s.id,s.name,ARRAY(SELECT x.alias FROM kernel_registry_entries r JOIN kernel_registry_aliases x
+ ON x.workspace_id=$1 AND x.entry_id=r.id WHERE r.workspace_id=$1 AND r.kind='scope'
+ AND r.external_key='mn_scope:'||s.id::text ORDER BY x.alias) AS aliases
+ FROM mn_scopes s WHERE s.workspace_id=$1 AND s.id=$2 AND s.kind='project' AND s.status='active'`,
+};
+// This is a cutoff on currently verifiable evidence. Revoked links never reappear at an earlier cutoff.
+export async function history(db: SuggestDb, ws: string, id: string, kind: keyof typeof subjects, asOf: string) {
+  const subject = (await db.query(subjects[kind], [ws, id])).rows[0];
+  if (!subject) throw new ReviewError(404, 'NOT_FOUND');
+  const result = await db.query(
+    `WITH parties AS (${orgsSql}), notes AS (
+ SELECT d.meeting_id,n.id,n.version,n.item_id,n.item_kind,n.source,n.created_at,n.request,c.name commissioner,e.name executor
+ FROM (${latestNotes}) n JOIN (${effectiveDecisions}) d ON n.decision_id=d.id AND d.effective
+ JOIN (${ledgerSql}) l ON l.id=n.item_id AND l.kind=n.item_kind AND l.meeting_id=d.meeting_id
+ LEFT JOIN parties c ON c.id::text=n.request->>'commissionerId'
+ LEFT JOIN parties e ON e.id::text=n.request->>'executorId'
+ WHERE n.request->>'action'='save' AND n.created_at<=$3
+ AND coalesce((n.request->>'validFrom')::timestamptz,'-infinity')<=$3
+ AND coalesce((n.request->>'validUntil')::timestamptz,'infinity')>$3)
+ SELECT v.id AS "meetingId",v.title,coalesce(v.meeting_date,a.created_at) AS "observedAt",
+ s.id AS "projectId",s.name AS project,b.bound_at AS "projectFrom",
+ CASE WHEN b.bound_by IS NOT NULL THEN 'confirmed' WHEN b.scope_id IS NOT NULL THEN 'inferred' END AS "projectState",
+ EXISTS(SELECT FROM mn_meeting_participants p WHERE p.meeting_id=v.id AND p.confirmed_person_id=$2 AND p.status='confirmed'
+ AND coalesce(p.confirmed_at,p.created_at)<=$3) AS participant,
+ ARRAY(SELECT DISTINCT r.role_label FROM mn_role_trajectory_points r WHERE r.meeting_id::text=v.id AND r.person_id=$2 AND r.detected_at<=$3
+ AND (r.scope_id IS NULL OR r.scope_id=s.id)) AS roles,
+ ARRAY(SELECT jsonb_build_object('id',n.id,'version',n.version,'itemId',n.item_id,'itemKind',n.item_kind,'anchors',n.source->'anchors',
+ 'from',n.request->>'validFrom','until',n.request->>'validUntil','boundary',n.request->>'boundary','handoverAt',n.request->>'handoverAt','commissioner',n.commissioner,'executor',n.executor,'state','confirmed')
+ FROM notes n WHERE n.meeting_id::text=v.id AND ($4<>'organization' OR $2::uuid::text IN (n.request->>'commissionerId',n.request->>'executorId')) ORDER BY n.created_at) AS notes
+ FROM v_mn_meeting v JOIN assets a ON a.workspace_id=$1 AND a.id=v.id AND ${visibleAsset('a')}
+ LEFT JOIN (mn_scope_members b JOIN mn_scopes s ON s.workspace_id=$1 AND s.id=b.scope_id AND s.status='active' AND s.kind='project')
+ ON b.workspace_id=$1 AND b.meeting_id::text=v.id AND b.bound_at<=$3
+ WHERE v.workspace_id=$1 AND coalesce(v.meeting_date,a.created_at)<=$3 AND a.created_at<=$3 AND (
+ ($4='project' AND s.id=$2) OR
+ ($4='organization' AND EXISTS (SELECT FROM notes n WHERE n.meeting_id::text=v.id AND $2::uuid::text IN (n.request->>'commissionerId',n.request->>'executorId'))) OR
+ ($4='person' AND (EXISTS (SELECT FROM mn_meeting_participants p WHERE p.meeting_id=v.id AND p.confirmed_person_id=$2)
+ OR EXISTS (SELECT FROM mn_role_trajectory_points r WHERE r.meeting_id::text=v.id AND r.person_id=$2))))
+ ORDER BY "observedAt" DESC,v.id`,
+    [ws, id, asOf, kind],
+  );
+  const events = result.rows
+    .filter((r) =>
+      kind === 'person'
+        ? r.participant || r.roles.length
+        : kind === 'project'
+          ? r.projectId === id
+          : r.notes.length,
+    )
+    .map(({ participant, roles, ...row }) => ({
+      ...row,
+      state:
+        kind === 'person'
+          ? participant
+            ? 'confirmed'
+            : 'inferred'
+          : kind === 'project'
+            ? row.projectState
+            : 'confirmed',
+      roles: kind === 'person' ? roles.map((label: string) => ({ label, state: 'inferred' })) : [],
+    }));
+  return { ...subject, kind, asOf, events };
+}

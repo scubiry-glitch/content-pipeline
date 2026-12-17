@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { visibleMeeting } from '../scope/visibility.js';
 import { z } from 'zod';
 import { isConnectionError } from '../../../db/connection.js';
 import { buildViewMeta } from '../../../kernel/contracts/index.js';
@@ -25,6 +26,8 @@ function todayQuery(paged: boolean) {
       FROM mn_commitments c CROSS JOIN boundaries
       LEFT JOIN mn_people p ON p.id = c.person_id AND p.workspace_id = c.workspace_id
      WHERE c.workspace_id = $1::uuid AND c.node_status = 'active'
+       AND c.retracted_at IS NULL AND c.confidentiality IN ('public','internal')
+       AND (c.meeting_id IS NULL OR ${visibleMeeting('c.meeting_id')})
        AND c.state IN ('on_track', 'at_risk', 'slipped')
     UNION ALL
     SELECT CASE WHEN q.created_at < now() - interval '14 days' THEN 'unresolved'

@@ -104,3 +104,27 @@
 .sr-dialog select {
   max-width: 100%;
 }
+.sr-follow section,
+.sr-follow form {
+  padding-block: 10px;
+  border-top: 1px solid var(--line-2, #ddd);
+}
+.sr-follow label {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+.sr-follow select,
+.sr-follow textarea {
+  font: inherit;
+  color: inherit;
+  padding: 6px;
+  background: var(--paper, white);
+  min-width: 0;
+}
+.sr-follow button {
+  margin: 4px;
+}
+.sr-follow h4 {
+  margin-bottom: 6px;
+}
