@@ -61,10 +61,6 @@ export async function refreshWorkspaceSuggestions(
       meetingIds = allowed.filter((id) => !meetingIds || meetingIds.includes(id));
       if (!meetingIds.length) return empty;
     }
-    if (opts.source !== 'manual' && p?.growth === true && p.paused !== true) {
-      const { recordStorylineGrowth } = await import('../../content-library/index.js');
-      await recordStorylineGrowth(db, ws);
-    }
     if (p?.suggestions === false) return empty;
     return refreshScopeSuggestions(db, ws, {
       source: opts.source,
@@ -83,7 +79,6 @@ export async function scopePolicy(db: SuggestDb, ws: string) {
     settings#>'{storylineAutomation,intake}' AS intake,
     settings#>'{storylineAutomation,backfill}' AS backfill,
     settings#>'{storylineAutomation,suggestions}' AS suggestions,
-    settings#>'{storylineAutomation,growth}' AS growth,
     settings#>'{storylineAutomation,paused}' AS paused,
     settings#>'{storylineAutomation,pilotScopeId}' AS pilot,
     COALESCE((settings->'storylineAutomation') ? 'pilotScopeId',false) AS limited,
@@ -180,7 +175,7 @@ export function registerScopeSuggestOnRunCompleted(
       if (t - (recent.get(meetingId) ?? -Infinity) < DEDUPE_MS) return;
       const r = await db.query(
         `SELECT v.workspace_id::text AS ws,
-                (SELECT settings#>'{storylineAutomation,scopes}'='true'::jsonb OR settings#>'{storylineAutomation,growth}'='true'::jsonb FROM workspaces WHERE id=v.workspace_id) AS automatic,
+                (SELECT settings#>'{storylineAutomation,scopes}'='true'::jsonb FROM workspaces WHERE id=v.workspace_id) AS automatic,
                 (SELECT count(DISTINCT s.kind)::int FROM mn_scope_members m JOIN mn_scopes s ON s.id = m.scope_id
                   WHERE m.meeting_id::text = v.id AND s.kind IN ('project','client')) AS bound_kinds
            FROM v_mn_meeting v WHERE v.id = $1`,

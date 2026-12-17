@@ -428,3 +428,10 @@ it('人物轴按当地截止日统计逾期，延期、已兑现、已取消保�
     vi.useRealTimers();
   }
 });
+
+it('G1 未选分组可从跨会演变进入全工作区，失效项目地址不回退到全库', async () => {
+  await render('/meeting/scopes?tab=topics', <LongitudinalView />);
+  expect(text()).toContain('查看所有可见会议的故事线');
+  await act(async () => go('/meeting/scopes?tab=topics&view=execution&source=meeting&scopeId=missing'));
+  expect(text()).not.toContain('故事线 · 执行跟踪');
+});

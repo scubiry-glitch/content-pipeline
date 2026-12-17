@@ -34,9 +34,11 @@ export async function bootstrapStorylines(
   ws: string,
   apply: boolean,
   pilotScopeId?: string,
+  mode: 'combined' | 'growth-only' = 'combined',
 ) {
-  const row = (await db.query('SELECT settings FROM workspaces WHERE id=$1' + (apply ? ' FOR UPDATE' : ''), [ws]))
-    .rows[0];
+  const row = (
+    await db.query('SELECT settings FROM workspaces WHERE id=$1' + (apply ? ' FOR UPDATE' : ''), [ws])
+  ).rows[0];
   if (!row) return;
   const current: unknown = row.settings ?? {};
   const invalid: string[] = [];
@@ -52,6 +54,16 @@ export async function bootstrapStorylines(
   const quality = section('contentLibraryQuality');
   const automation = section('storylineAutomation');
   const changes: string[] = [];
+  const independent = mode === 'growth-only';
+  if (
+    independent &&
+    (pilotScopeId ||
+      Object.hasOwn(automation, 'pilotScopeId') ||
+      (automation.scopes === true && (automation.intake === true || automation.backfill === true)))
+  ) {
+    throw Object.assign(new Error('已有试点限制或自动分类正在运行，不能独立初始化'), { statusCode: 409 });
+  }
+  const selected = switches.filter((key) => !independent || key !== 'scopes');
   if (pilotScopeId) {
     if (automation.pilotScopeId !== undefined && automation.pilotScopeId !== pilotScopeId)
       throw Object.assign(new Error('不能覆盖已有试点项目'), { statusCode: 409 });
@@ -74,7 +86,7 @@ export async function bootstrapStorylines(
       Object.values(quality.storylineSignals).some((value) => typeof value !== 'boolean'))
   )
     invalid.push('storylineSignals');
-  for (const key of switches) {
+  for (const key of selected) {
     if (automation[key] === undefined) {
       changes.push(key);
       automation[key] = true;
@@ -98,7 +110,7 @@ export async function bootstrapStorylines(
       : {
           ...(automation.pilotScopeId ? { pilotScopeId: automation.pilotScopeId } : {}),
           signalTypes: signalTypesEnabled(quality.storylineSignals ?? !!automation.pilotScopeId),
-          ...Object.fromEntries(switches.map((k) => [k, automation[k]])),
+          ...Object.fromEntries(selected.map((k) => [k, automation[k]])),
         },
     meta: buildViewMeta([{}], { forceDegraded: invalid.length > 0 }),
   };

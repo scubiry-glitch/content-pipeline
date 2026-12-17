@@ -251,3 +251,20 @@ it('旧子议题链接定位到仍可见的决策，失效链接不能按标题�
   expect(html).toContain('scopeId=p');
   expect(render('issue:missing')).toContain('当前范围内无法定位该子议题');
 });
+
+it('跨会决策显示分支、汇合及原文入口，不显示缺失端点',()=>{
+  const facts=['启用东库','更换探头','调整保险','联动验收'].map((text,i)=>{
+    const item={id:String(i),kind:'decision',text,meetingId:'meeting'+i,anchors:[i+1]};
+    return {...item,sources:[item]};
+  });
+  const data:BoardData={total:1,version:'v',totals:{sources:4,assigned:4,actions:0},unassigned:[],items:[{
+    key:'k',label:'东库',lineId:'l',meetingCount:4,sourceCount:4,version:'v',stalled:false,
+    current:[],attention:[],changes:[],issues:[{key:'i',label:'东库',facts}],
+    decisionLinks:[['1','0'],['2','0'],['3','1'],['3','2'],['hidden','1']].map(([id,priorId])=>({id,priorId,rel:'based_on' as const})),
+  }]};
+  const html=renderToStaticMarkup(<MemoryRouter><BoardContent data={data}/></MemoryRouter>);
+  expect(html).toContain('跨会决策关系（4）');
+  expect(html).toContain('分支');
+  expect(html).toContain('汇合');
+  expect(html).not.toContain('hidden');
+});

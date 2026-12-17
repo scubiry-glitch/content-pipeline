@@ -4,7 +4,7 @@ import { loadRoutingInputs } from './routingInputs.js';
 import { planSubjectRoutes } from './ruleRouting.js';
 
 // 仅由会议完成和夜间任务在工作区事务中调用。策略及范围从锁定的工作区取得。
-export async function recordStorylineGrowth(db: StorylineQueryClient, ws: string) {
+export async function recordStorylineGrowth(db: StorylineQueryClient, ws: string, meetingId?: string) {
   const row = (
     await db.query(
       `SELECT settings->'storylineAutomation' AS policy,
@@ -19,6 +19,11 @@ export async function recordStorylineGrowth(db: StorylineQueryClient, ws: string
   const scope = limited ? policy.pilotScopeId : null;
   if (limited && (typeof scope !== 'string' || !scope)) return 0;
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended('line-growth:'||$1::text,0))", [ws]);
+  if (limited) {
+    const { pilotMeetings } = await import('../../meeting-notes/index.js');
+    const allowed = await pilotMeetings(db, ws, scope);
+    if (!allowed.length || (meetingId && !allowed.includes(meetingId))) return 0;
+  }
   const inputs = await loadRoutingInputs(db, ws, scope, ['meeting_question', 'meeting_signal']);
   if (!inputs.growth) return 0;
   const routes = planSubjectRoutes(inputs.rules, inputs.candidates).changed.flatMap((s) => s.lines);

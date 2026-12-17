@@ -135,5 +135,6 @@ export {
 export { repairAttendance } from './runs/staged/attendanceWorker.js';
 export { readMeetingSignals } from './researchSignals.js';
 
+export { pilotMeetings } from './scope/autoScope.js';
 export { readStorylineContext } from './scope/subjectGrowth.js';
 export { readStorylineLedger } from './l3/storylineLedger.js';

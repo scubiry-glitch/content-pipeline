@@ -4,13 +4,22 @@ import { SIGNAL_SOURCE, type SignalType } from './signals.js';
 
 type Resolve = (explicit: string[], text: string) => string[];
 
+// 旧库各表的节点字段不齐。列名固定，不能将数据库返回的标识符拼入 SQL。
+export function nodeVisibility(columns: readonly string[] = []) {
+  return [
+    columns.includes('workspace_id') && ' AND x.workspace_id=$1',
+    columns.includes('confidentiality') && " AND x.confidentiality IN ('public','internal')",
+    columns.includes('retracted_at') && ' AND x.retracted_at IS NULL',
+  ].filter(Boolean).join('');
+}
+
 /** 正文列截断：标题 200 字，摘要合计 1000 字。 */
 const TITLE_MAX = 200;
 const SUMMARY_MAX = 1000;
 
 /**
  * 从一张会议信号表加载故事线候选（一种信号类型一次查询）。
- * - 工作区隔离经会议：信号表没有 workspace_id，只取能在本工作区 v_mn_meeting 里找到来源会议的行。
+ * - 工作区隔离经会议。已迁移的节点还需按自身工作区、保密等级和撤回状态过滤。
  * - 日期取会议日期；找不到会议或会议没有日期的信号不进候选——放不上时间线的证据没有意义。
  * - 分组 = 信号自身分组 ∪ 会议分组，只认 kind 为 project / client 的分组（旧主题容器不算）。
  * - 主体与会议问题同一条路：正文、会议名、分组名一起做已确认名称 / 别名的子串匹配。
@@ -22,6 +31,7 @@ export async function loadSignalCandidates(
   scopeId: string | null,
   signalType: SignalType,
   resolve: Resolve,
+  columns?: readonly string[],
 ): Promise<RoutingCandidate[]> {
   const source = SIGNAL_SOURCE[signalType];
   const textSelect = source.text.map((col, i) => `left(x.${col},2000) AS t${i + 1}`).join(', ');
@@ -45,7 +55,7 @@ export async function loadSignalCandidates(
     FROM ${source.table} x JOIN v_mn_meeting m ON m.workspace_id=$1 AND m.id::text=x.${source.meeting}::text
     JOIN assets a ON a.workspace_id=$1 AND a.id=m.id::text AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
       AND a.confidentiality IN ('internal','public') AND a.metadata->>'archived' IS DISTINCT FROM 'true'
-    WHERE ($2::uuid IS NULL OR ${inScope})${source.lifecycle ? " AND x.node_status='active'" : ''}${source.valid ? ` AND ${source.valid}` : ''}
+    WHERE ($2::uuid IS NULL OR ${inScope})${nodeVisibility(columns)}${source.lifecycle ? " AND x.node_status='active'" : ''}${source.valid ? ` AND ${source.valid}` : ''}
     ORDER BY x.id::text`;
   const rows = await db.query(sql, [workspaceId, scopeId]);
   const out: RoutingCandidate[] = [];

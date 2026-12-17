@@ -147,6 +147,16 @@ describe('调度', () => {
     expect(logError.mock.calls[0][1]).toMatch(/w2/);
   });
 
+  it('生长补偿异常仍跑快照，两项都失败的工作区只计一次', async () => {
+    const query = vi.fn(async () => ({ rows: [{ id: 'w1' }, { id: 'w2' }] }));
+    const withWorkspace = vi.fn().mockRejectedValue(new Error('growth'));
+    const run = vi.fn().mockRejectedValueOnce(new Error('snapshot')).mockResolvedValueOnce({});
+    const logError = vi.fn();
+    expect(await runReorgAll({ query, withWorkspace, logError, run })).toEqual({ workspaces: 2, failed: 2 });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(logError).toHaveBeenCalledTimes(3);
+  });
+
   it('重整跑完接着跑 after（分组建议）；after 出错只记日志', async () => {
     const order: string[] = [];
     const run = vi.fn(async () => { order.push('reorg'); return { counts: {} }; });

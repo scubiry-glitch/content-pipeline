@@ -2,7 +2,15 @@ import type { SuggestDb } from './suggestRepository.js';
 
 // 只取可见会议中的唯一议程与已生效的直接决策关系。由消费方再验证两个端点。
 export async function storylineEvidence(db: SuggestDb, ws: string, meetings: string[]) {
-  const evidence = new Map<string, { agenda?: string; agendaId?: string; decision?: string }>();
+  const evidence = new Map<
+    string,
+    {
+      agenda?: string;
+      agendaId?: string;
+      decision?: string;
+      predecessors?: { id: string; rel: 'based_on' | 'reaffirms' | 'same_as' }[];
+    }
+  >();
   if (!meetings.length) return evidence;
   const ready = await db.query(
     "SELECT to_regclass('mn_agenda_members') IS NOT NULL AND to_regclass('mn_agenda_items') IS NOT NULL AS agenda",
@@ -16,7 +24,10 @@ export async function storylineEvidence(db: SuggestDb, ws: string, meetings: str
       [ws, meetings],
     );
     for (const r of agenda.rows)
-      evidence.set([r.meeting_id, r.node_type, r.node_id].join(':'), { agenda: r.title, agendaId: r.agenda_id });
+      evidence.set([r.meeting_id, r.node_type, r.node_id].join(':'), {
+        agenda: r.title,
+        agendaId: r.agenda_id,
+      });
   }
   const links = await db.query(
     `WITH edges AS (
@@ -33,6 +44,21 @@ export async function storylineEvidence(db: SuggestDb, ws: string, meetings: str
   for (const r of links.rows) {
     const key = [r.meeting_id, r.kind.slice(3), r.node].join(':');
     evidence.set(key, { ...evidence.get(key), decision: r.decision });
+  }
+  // 只取本场作出的决定。下游仅在同一可见项目边界内解析前序，不向客户端暴露原始边。
+  const decisions = await db.query(
+    `SELECT meeting_id,src_id,dst_id,rel FROM mn_relations
+     WHERE workspace_id=$1 AND status='active' AND layer='L2'
+       AND src_type='mn.decision' AND dst_type='mn.decision'
+       AND rel IN ('based_on','reaffirms','same_as') AND meeting_id::text=ANY($2::text[])
+     ORDER BY src_id,dst_id,rel`,
+    [ws, meetings],
+  );
+  for (const r of decisions.rows) {
+    const key = [r.meeting_id, 'decision', r.src_id].join(':');
+    const value = evidence.get(key) ?? {};
+    (value.predecessors ??= []).push({ id: r.dst_id, rel: r.rel });
+    evidence.set(key, value);
   }
   return evidence;
 }

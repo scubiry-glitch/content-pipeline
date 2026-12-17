@@ -391,7 +391,7 @@ const AXIS_BACKEND_ID: Record<AxisName, string> = {
 };
 
 export function DimShell({
-  axis, tabs: axisTabs, tab, setTab, children, onOpenRegenerate, mock, version, scopeLabel,
+  axis, tabs: axisTabs, tab, setTab, children, onOpenRegenerate, mock, version, scopeLabel, workspaceTopics,
 }: {
   axis: AxisName;
   tabs: AxisTab[];
@@ -404,6 +404,7 @@ export function DimShell({
   version?: string;
   /** URL ?scopeId= 对应的名称（可选，用于显示当前作用域） */
   scopeLabel?: string;
+  workspaceTopics?: boolean;
 }) {
   const axisColor = axisColorFor(axis);
   const scope = useMeetingScope();
@@ -417,7 +418,7 @@ export function DimShell({
   const dataAxis = tab === 'assumptions' ? '项目' : axis;
   const source = tabs.find(item => item.id === tab)?.source;
 
-  const showContent = scoped || mock || axis === '会议本身';
+  const showContent = scoped || mock || axis === '会议本身' || (workspaceTopics && tab === 'topics' && !scope.unavailable);
   const showTools = scoped && !management && axis !== '纵向视图 · 跨会议' && !mock;
   const content = showContent ? children
     : !ledger || scope.unavailable || scope.loading ? <ScopeSelection />

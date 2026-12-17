@@ -82,6 +82,9 @@ export async function loadKnowledgeProjection(
   }
   const diagnosis = new Map(diagnostics.lines.map((d) => [d.key, d]));
   const knownSubjects = new Set(catalog.subjects.map((s) => s.id));
+  const decisions = new Map(records.flatMap(n =>
+    n.kind === 'meeting_signal' && n.signalType === 'decision' && n.meetingId && !n.projectConflict
+      ? [[n.id,n] as const] : []));
   const lines = view.lines.map((l) => {
     for (const m of l.members) {
       const node = sourceKey(m),
@@ -90,8 +93,19 @@ export async function loadKnowledgeProjection(
       lineMemberships.set(node, keys);
     }
     const d = diagnosis.get(l.key)!;
+    // 编辑排除和范围过滤均先于关系展示，旧节点不可见时不返回引用。
+    const ids = new Set(l.members.flatMap(m=>m.kind==='meeting_signal' && decisions.has(m.id) ? [m.id] : []));
+    const decisionLinks = [...ids].sort().flatMap(id=>{
+      const node=decisions.get(id)!;
+      return (node.predecessors??[]).flatMap(({id:priorId,rel})=>{
+        const prior=decisions.get(priorId);
+        return ids.has(priorId) && prior && prior.project===node.project && prior.meetingId!==node.meetingId
+          ? [{id,priorId,rel}] : [];
+      });
+    });
     return {
       lineId: lineId(ws, l.key),
+      ...(decisionLinks.length ? {decisionLinks} : {}),
       key: l.key,
       label: l.label,
       subjectIds: l.subjects.filter((id) => knownSubjects.has(id)),

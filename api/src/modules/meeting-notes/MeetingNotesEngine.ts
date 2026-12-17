@@ -32,6 +32,7 @@ import { LongitudinalService } from './longitudinal/index.js';
 import { registerAnalysisWebhookSubscriber } from './ingest/analysisWebhookSubscriber.js';
 import { registerRelationPropagation } from './l3/propagation.js';
 import { registerFailedIntake } from './scope/intakeScope.js';
+import { registerMeetingGrowth } from './storylineGrowth.js';
 import { registerScopeFeedback, registerScopeSuggestOnRunCompleted } from './scope/suggestTriggers.js';
 
 export interface ComputeAxisRequest {
@@ -92,6 +93,10 @@ export class MeetingNotesEngine {
     });
 
     // ADR-006 阶段 2b：会议级运行完成后，给还没挂项目 / 相关方的会议生成分组建议（只建议，不绑定）
+    registerMeetingGrowth(deps.eventBus, deps.db, (id) => this.runEngine.get(id), {
+      tx: deps.db.withWorkspace,
+      logError: logPostRun,
+    });
     registerScopeFeedback(deps.eventBus, deps.db.withWorkspace);
     registerFailedIntake(deps.eventBus, deps.db, logPostRun);
     registerScopeSuggestOnRunCompleted(deps.eventBus, deps.db, (runId) => this.runEngine.get(runId), {

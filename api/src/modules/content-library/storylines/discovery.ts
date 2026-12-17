@@ -1,3 +1,4 @@
+import { attachDecisionPaths } from './decisionGrowth.js';
 import { agendaContexts, contextObject } from './agendaContext.js';
 import { createHash } from 'node:crypto';
 import { sourceKey, type AggregateLine, type Evidence } from './aggregation.js';
@@ -83,10 +84,26 @@ export function discoverLines(
     const assigned = new Set<string>();
     const tokenCache = new Map<string, Set<string>>();
     const phraseCache = new Map<Evidence, string[]>();
-    // 从当前可见输入重建每个项目的历史。新词频只影响尚未归属的来源，撤回后仍可重算。
-    for (let i = 0; i < sorted.length; i++) {
-      if (i + 1 < sorted.length && (!project || sorted[i].meetingId === sorted[i + 1].meetingId)) continue;
-      extendLines(sorted.slice(0, i + 1), subjects, lines, assigned, tokenCache, phraseCache, positions);
+    // 按可见来源重建。无项目时只在跨会关系的端点到齐后增加一次分段，
+    // 避免后到的同名短语抢走已有决策，也不在每个背景会议重跑整库。
+    const arrivals = new Map(sorted.map((n, i) => [n.meetingId, i]));
+    const endpoints = new Map(
+      sorted
+        .filter((n) => n.kind === 'meeting_signal' && n.signalType === 'decision')
+        .map((n) => [n.id, arrivals.get(n.meetingId)!]),
+    );
+    const cuts = new Set<number>([sorted.length - 1]);
+    if (project) for (const end of arrivals.values()) cuts.add(end);
+    for (const n of sorted) {
+      if (!n.predecessors?.length) continue;
+      let end = arrivals.get(n.meetingId)!;
+      for (const parent of n.predecessors) end = Math.max(end, endpoints.get(parent.id) ?? sorted.length);
+      if (end < sorted.length) cuts.add(end);
+    }
+    for (const i of [...cuts].sort((a, b) => a - b)) {
+      const prefix = sorted.slice(0, i + 1);
+      extendLines(prefix, subjects, lines, assigned, tokenCache, phraseCache, positions);
+      attachDecisionPaths(prefix, lines, assigned, subjects);
     }
     attachReferences(sorted, subjects, lines, assigned);
     output.push(...lines);
@@ -122,7 +139,11 @@ function extendLines(
     if (!phraseCache.has(node)) phraseCache.set(node, phrases(node));
     const boundary = node.project || [...node.subjects].sort().join('|');
     const alias = aliases.get(node)?.label;
-    for (let label of [...phraseCache.get(node)!, ...(agendaTerms.get(node) ?? []), ...(alias ? [alias] : [])]) {
+    for (let label of [
+      ...phraseCache.get(node)!,
+      ...(agendaTerms.get(node) ?? []),
+      ...(alias ? [alias] : []),
+    ]) {
       if (phaseOnly.test(label)) continue;
       const weak = !boundary && !independentTopic(node, label);
       const context = contexts.get(node.meetingId);
@@ -151,7 +172,8 @@ function extendLines(
           )
         );
       });
-      if (targets.length !== 1 || node.subjects.some((s) => s !== targets[0] && node.title.includes(s))) continue;
+      if (targets.length !== 1 || node.subjects.some((s) => s !== targets[0] && node.title.includes(s)))
+        continue;
       additions.push([bins.get(JSON.stringify([targets[0], label]))!, node]);
     }
   }
@@ -247,7 +269,13 @@ function attachReferences(
       }
     }
   for (const node of sorted) {
-    if (!node.project || !node.meetingId || node.projectConflict || node.decision || assigned.has(sourceKey(node)))
+    if (
+      !node.project ||
+      !node.meetingId ||
+      node.projectConflict ||
+      node.decision ||
+      assigned.has(sourceKey(node))
+    )
       continue;
     if (
       node.kind !== 'meeting_question' &&

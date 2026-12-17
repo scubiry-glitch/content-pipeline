@@ -1,8 +1,8 @@
 import { gateSignals } from './diagnostics.js';
 import type { StorylineQueryClient } from './repository.js';
 import { planSubjectRoutes, type ConfirmedRoute, type RoutingCandidate } from './ruleRouting.js';
-import { loadSignalCandidates } from './signalCandidates.js';
-import { signalTypesEnabled, type SignalType } from './signals.js';
+import { loadSignalCandidates, nodeVisibility } from './signalCandidates.js';
+import { SIGNAL_SOURCE, signalTypesEnabled, type SignalType } from './signals.js';
 
 const normalize = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -78,11 +78,21 @@ export async function loadRoutingInputs(
   const { rules, resolve: registered } = await loadRoutingRules(db, workspaceId);
   const policy = await db.query(`SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled,
       settings->'contentLibraryQuality'->'storylineSignals' AS signals, settings->'storylineAutomation' AS automation,
+      (SELECT jsonb_object_agg(t.name,t.cols) FROM (
+        SELECT c.relname AS name, jsonb_agg(a.attname) AS cols
+        FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid
+        WHERE c.relname IN ('mn_open_questions','mn_decisions','mn_commitments','mn_assumptions',
+            'mn_tensions','mn_judgments','mn_counterfactuals')
+          AND pg_table_is_visible(c.oid) AND NOT a.attisdropped AND a.attnum>0
+          AND a.attname IN ('workspace_id','confidentiality','retracted_at')
+        GROUP BY c.relname
+      ) t) AS node_columns,
       (SELECT count(*)=4 FROM pg_catalog.pg_attribute
        WHERE attrelid=to_regclass('mn_scopes') AND NOT attisdropped
          AND attname IN ('id','workspace_id','name','kind')) AS has_scopes
     FROM workspaces WHERE id=$1`, [workspaceId]);
   const config = policy.rows[0]?.automation;
+  const columns: Record<string,string[]> = policy.rows[0]?.node_columns ?? {};
   const outsidePilot = config && Object.hasOwn(config,'pilotScopeId') && (!scopeId || config.pilotScopeId !== scopeId);
   const automation = config?.paused === true || outsidePilot ? undefined : config;
   if (automation?.growth === true && rules.length) {
@@ -139,10 +149,12 @@ export async function loadRoutingInputs(
         (SELECT min(s.id::text) FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind='project' HAVING count(*)=1) AS project,
         (SELECT min(s.name) FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind='project' HAVING count(*)=1) AS project_name,
         ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=q.workspace_id AND s.id=ANY(q.scope_ids) AND s.kind IN ('project','client') ORDER BY s.name) AS scopes`;
+    const guard = nodeVisibility(columns.mn_open_questions);
+    const visibleQuestion = guard ? ` AND EXISTS (SELECT 1 FROM mn_open_questions x WHERE x.id::text=q.id::text${guard})` : '';
     const questions = await db.query(`SELECT q.id, q.text AS title, q.first_meeting::text AS meeting_id,
         m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at, ${scopeColumns}
       FROM v_question_ledger q LEFT JOIN v_mn_meeting m ON m.workspace_id=q.workspace_id AND m.id::text=q.first_meeting::text
-      WHERE q.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(q.scope_ids))
+      WHERE q.workspace_id=$1${visibleQuestion} AND ($2::uuid IS NULL OR $2=ANY(q.scope_ids))
       AND (q.first_meeting IS NULL OR EXISTS(SELECT FROM assets visible WHERE visible.workspace_id=$1 AND visible.id=m.id::text
         AND visible.is_hidden IS NOT TRUE AND visible.is_deleted IS NOT TRUE AND visible.confidentiality IN ('internal','public')
         AND visible.metadata->>'archived' IS DISTINCT FROM 'true')) ORDER BY q.id`, [workspaceId, scopeId]);
@@ -184,7 +196,7 @@ export async function loadRoutingInputs(
         signalTier: row.signal_tier ?? undefined, pinned: row.pinned, at: typeof data.date === 'string' ? data.date : null, subjects: resolve(explicit, [row.title, summary].join('\n')) });
     }
   }
-  for (const signalType of signalTypes) candidates.push(...await loadSignalCandidates(db, workspaceId, scopeId, signalType, resolve));
+  for (const signalType of signalTypes) candidates.push(...await loadSignalCandidates(db, workspaceId, scopeId, signalType, resolve, columns[SIGNAL_SOURCE[signalType].table]));
   const visible = candidates.filter(node => {
     if (options.meetingIds && (node.kind === 'meeting_signal' || node.kind === 'meeting_question')
       && (!node.meetingId || !options.meetingIds.has(node.meetingId))) return false;

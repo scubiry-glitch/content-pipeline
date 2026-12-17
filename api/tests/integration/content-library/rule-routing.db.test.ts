@@ -36,6 +36,7 @@ it('只加载当前工作区的确认路由和可用证据，禁用、跨域、�
       await db.query(`INSERT INTO content_document_candidates SELECT workspace_id,id,
         CASE WHEN id='deferred' THEN 'deferred' ELSE 'cited' END FROM assets WHERE workspace_id=$1`, [owner]);
       const meeting = randomUUID();
+      await db.query("INSERT INTO assets(workspace_id,id,confidentiality) VALUES ($1,$2,'internal')", [owner,meeting]);
       await db.query("INSERT INTO v_mn_meeting VALUES ($1,$2,'银行集团','2026-01-01T12:00:00+08:00')", [owner,meeting]);
       await db.query("INSERT INTO v_question_ledger VALUES ($1,'q1','银行集团如何增长',$3,ARRAY[$2]::uuid[])", [owner,scope,meeting]);
     }

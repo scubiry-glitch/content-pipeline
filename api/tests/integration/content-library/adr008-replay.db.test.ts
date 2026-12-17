@@ -5,6 +5,8 @@ import Fastify from 'fastify';
 import { it, expect, vi, afterAll, beforeAll } from 'vitest';
 import { routingTestDatabase } from '../../helpers/routingTestDatabase.js';
 import { installReplaySchema, replayMeeting } from '../../helpers/storylineReplayDatabase.js';
+import { registerMeetingGrowth } from '../../../src/modules/meeting-notes/storylineGrowth.js';
+import { runReorgAll } from '../../../src/modules/content-library/storylines/reorgScheduler.js';
 import { bootstrapStorylines } from '../../../src/modules/content-library/storylines/bootstrap.js';
 import { withWorkspaceTx } from '../../../src/kernel/workspace/index.js';
 import {
@@ -23,7 +25,10 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
-const shadow = randomUUID(),
+const independent = randomUUID(),
+  evolving = randomUUID(),
+  branching = randomUUID(),
+  shadow = randomUUID(),
   pilot = randomUUID(),
   conflict = randomUUID(),
   natural = randomUUID();
@@ -44,7 +49,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([cold, warm, natural, conflict, pilot, shadow]).has(ws))
+      if (!new Set<string>([cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching]).has(ws))
         throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
@@ -59,7 +64,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([cold, warm, natural, conflict, pilot, shadow]);
+  fixture = await routingTestDatabase([cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching]);
   await installReplaySchema(fixture.pool);
   await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
   ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
@@ -67,7 +72,7 @@ beforeAll(async () => {
   CREATE TABLE mn_meeting_same_as(workspace_id uuid,meeting_id uuid,canonical_meeting_id uuid);
   CREATE TABLE content_entities(id uuid PRIMARY KEY,entity_type text,canonical_name text,aliases text[]);
   CREATE TABLE content_facts(id uuid PRIMARY KEY,asset_id text,subject text,predicate text,object text,context jsonb,confidence real,is_current boolean,created_at timestamptz DEFAULT now(),superseded_by uuid);`);
-  await fixture.pool.query(`UPDATE workspaces SET settings='{"storylineAutomation":{"backfill":true,"intake":true}}' WHERE id<>$1`,[shadow]);
+  await fixture.pool.query(`UPDATE workspaces SET settings='{"storylineAutomation":{"backfill":true,"intake":true}}' WHERE id NOT IN ($1,$2,$3,$4)`,[shadow,independent,evolving,branching]);
   const { createRouter } = await import('../../../src/modules/meeting-notes/router.js');
   await app.register((await import('../../../src/modules/content-library/routes/knowledge.js')).knowledgeRoutes, {
     prefix: '/api/v1/content-library',
@@ -81,27 +86,31 @@ afterAll(async () => {
   await app.close();
   await fixture?.close();
 });
-function consumer() {
+function consumer(growthOnly = false) {
   const bus = createOutboxEventBus({ consumerPrefix: 'adr008', pool: fixture.pool });
-  // mn.run.completed 走进程内事件；等待本次异步订阅结束再取快照。
-  let pending: Promise<void> | undefined;
-  registerScopeSuggestOnRunCompleted(
-    { subscribe: (event, fn) => bus.subscribe(event, (payload) => (pending = fn(payload))) },
-    fixture.pool,
-    async (id) => ({ scope: { kind: 'meeting', id } }),
-    {
-      tx: withWorkspaceTx,
-      logError: (e) => {
-        throw e;
-      },
-    },
-  );
+  const pending: Promise<void>[] = [];
+  const listener = { subscribe: (event: string, fn: (payload: any) => Promise<void>) =>
+    bus.subscribe(event, (payload) => {
+      const task = fn(payload);
+      pending.push(task);
+      return task;
+    }) };
+  const getRun = async (id: string) => ({ scope: { kind: 'meeting', id } });
+  const deps = {tx: withWorkspaceTx, logError: (err:unknown) => {throw err;}};
+  registerMeetingGrowth(listener, fixture.pool, getRun, deps);
+  if (!growthOnly) registerScopeSuggestOnRunCompleted(listener, fixture.pool, getRun, deps);
   return async (id: string) => {
-    pending = undefined;
+    pending.length = 0;
     await bus.publish('mn.run.completed', { runId: id, results: [] });
-    if (!pending) throw Error('未消费会议完成事件');
-    await pending;
+    expect(pending.length).toBe(growthOnly ? 1 : 2);
+    await Promise.all(pending);
   };
+}
+async function nightly(id:string) {
+  await runReorgAll({
+    query: async () => ({ rows: [{id}] }), withWorkspace:withWorkspaceTx,
+    run: async () => ({}), logError: (err) => { throw err; },
+  });
 }
 function meeting(title: string, date: string, text: string, risk = false, kind = 'question', alert?: string) {
   return replayMeeting(app, selected, title, date, text, risk, kind, alert);
@@ -158,8 +167,10 @@ it.each(['cold', 'warm'])(
       expect(count).toBeGreaterThan(0);
       await board();
       expect(await journal()).toBe(count);
+      await nightly(ws);
       await refreshWorkspaceSuggestions(ws, { source: 'nightly' }, { tx: withWorkspaceTx });
       const refreshed = await journal();
+      await nightly(ws);
       await refreshWorkspaceSuggestions(ws, { source: 'nightly' }, { tx: withWorkspaceTx });
       expect(await journal()).toBe(refreshed);
     }
@@ -348,7 +359,8 @@ it.each(['cold', 'warm'])(
     };
     const beforePause = await journalHistory();
     await pause(true);
-    await refreshWorkspaceSuggestions(ws, { source: 'nightly' }, { tx: withWorkspaceTx });
+    await nightly(ws);
+      await refreshWorkspaceSuggestions(ws, { source: 'nightly' }, { tx: withWorkspaceTx });
     expect(await journalHistory()).toEqual(beforePause);
     expect((await board()).total).toBe(0);
     await pause(false);
@@ -379,10 +391,10 @@ it.each(['cold', 'warm'])(
   120000,
 );
 
-it('冻结八场原始文本：同义接续、条件性反对和正式替代', async () => {
-  selected = natural;
-  await withWorkspaceTx(selected, (db) => bootstrapStorylines(db, selected, true));
-  const send = consumer(),
+it.each(['combined','growth-only'] as const)('%s 冻结八场原始文本：同义接续、条件性反对和正式替代', async (mode) => {
+  selected = mode === 'combined' ? natural : evolving;
+  await withWorkspaceTx(selected, (db) => bootstrapStorylines(db, selected, true, undefined, mode));
+  const send = consumer(mode==='growth-only'),
     ids = new Map<string, string>();
   let key = '',
     last;
@@ -501,6 +513,8 @@ it('试点工作区仅已绑定的项目可归线及添加相关方，事件和�
     });
   expect((await init(randomUUID())).statusCode).toBe(404);
   expect((await init(project)).statusCode).toBe(200);
+  expect((await app.inject({method:'POST',url:'/api/v1/content-library/storylines/bootstrap',
+    payload:{apply:true,mode:'growth-only'}})).statusCode).toBe(409);
   const send = consumer();
   const inside = [],
     outside = [];
@@ -518,6 +532,7 @@ it('试点工作区仅已绑定的项目可归线及添加相关方，事件和�
     } else outside.push(m.id);
     await send(m.id);
   }
+  await nightly(pilot);
   await refreshWorkspaceSuggestions(pilot, { source: 'nightly' }, { tx: withWorkspaceTx });
   const service = new ScopeService({ db: fixture.pool } as any);
   for (const id of inside)
@@ -632,4 +647,120 @@ it('未绑定会议可只读识别跨会主体与项目，重复文档不增证�
   } finally {
     db.release();
   }
+});
+
+it('G1 · 无 Scope、无建议消费者的百场独立生长，补偿、重投和人工纠正', async () => {
+  selected = independent;
+  const ws = selected;
+  const init = async (apply:boolean) => app.inject({
+    method: 'POST', url:'/api/v1/content-library/storylines/bootstrap',
+    payload: {apply,mode:'growth-only'},
+  });
+  expect((await init(false)).json().applied).toBe(false);
+  expect((await init(true)).json().applied).toBe(true);
+  expect((await init(true)).json().changes).toEqual([]);
+  const state = async () => (await fixture.pool.query(
+    'SELECT settings FROM workspaces WHERE id=$1',[ws])).rows[0].settings;
+  expect((await state()).storylineAutomation).toEqual({initializedSignals:true,subjects:true,growth:true});
+  const count = async (table:string) => Number((await fixture.pool.query(
+    'SELECT count(*) n FROM '+table+' WHERE workspace_id=$1',[ws])).rows[0].n);
+  const journal = () => count('cl_storyline_growth_events');
+  const send = consumer(true);
+  const expected = new Map<string,number>();
+  const lines = new Map<number,string>();
+  const ids:string[] = [];
+  let previous = 0;
+  for (let i=0;i<100;i++) {
+    const topic = i % 20;
+    const date = new Date(Date.UTC(2025,0,i+1+(i>=80?130:0))).toISOString();
+    const m=await meeting('周会',date,'议题：海岛配送线路'+(topic+1)+'号');
+    ids.push(m.id);
+    expected.set(m.question,topic);
+    if (i===20) {
+      expect(await journal()).toBe(previous);
+      await nightly(ws);
+    } else await send(m.id);
+    const n=await journal();
+    expect(n).toBeGreaterThan(previous);
+    previous=n;
+    const b=await board('&meetingOnly=true');
+    expect(b.total).toBe(Math.min(20,Math.max(0,i-19)));
+    for (const l of b.items) {
+      const sources=allSources(l);
+      const group=expected.get(sources[0].id)!;
+      expect(group).toBeDefined();
+      expect(sources.every(s=>expected.get(s.id)===group)).toBe(true);
+      if (!lines.has(group)) lines.set(group,l.lineId);
+      expect(l.lineId).toBe(lines.get(group));
+      expect(l.meetingCount).toBe(Math.floor((i-group)/20)+1);
+    }
+  }
+  const last=await board();
+  expect(lines.size).toBe(20);
+  expect(last.totals).toMatchObject({sources:100,assigned:100});
+  expect(last.items.every((l:any)=>l.issues.length===1 && l.attention.length===1)).toBe(true);
+  const restart=consumer(true);
+  for(const id of ids.slice(-3).reverse()) await restart(id);
+  await nightly(ws);
+  expect(await journal()).toBe(previous);
+  expect((await board('&meetingOnly=true')).version).toBe(last.version);
+  const line=last.items[0];
+  const member={id:allSources(line)[0].id,kind:'meeting_question'};
+  await patch(line.key,'members',{...member,included:false});
+  await restart(ids[0]);
+  expect((await board()).totals.assigned).toBe(99);
+  await patch(line.key,'members',{...member,included:true});
+  expect((await board()).version).toBe(last.version);
+  for(const name of ['mn_scopes','mn_scope_members','mn_scope_suggestions','mn_scope_tag_events'])
+    expect(await count(name),name).toBe(0);
+},90000);
+
+it('G1 · 不同措辞沿已生效跨会决策分支和汇合，撤销与隐藏后不得沿旧路径误连',async()=>{
+  selected=branching;
+  const ws=selected;
+  await withWorkspaceTx(ws,db=>bootstrapStorylines(db,ws,true,undefined,'growth-only'));
+  await fixture.pool.query(`UPDATE workspaces SET settings=jsonb_set(settings,'{storylineAutomation,suggestions}','false') WHERE id=$1`,[ws]);
+  const send=consumer();
+  const ds:Awaited<ReturnType<typeof meeting>>[]=[];
+  for(const [i,title] of ['启用东库','更换探头','调整保险','联动验收'].entries()){
+    ds.push(await meeting('例会','2026-01-0'+(i+1),title,false,'decision'));
+  }
+  const edge=async(i:number,j:number,status:'active'|'proposed'|'retracted')=>
+    withWorkspaceTx(ws,db=>upsertRelation(db,{
+      workspaceId:ws,srcType:'mn.decision',srcId:ds[i].question,dstType:'mn.decision',dstId:ds[j].question,
+      meetingId:ds[i].id,layer:'L2',rel:'based_on',status,createdBy:'rule',
+    }));
+  await edge(1,0,'proposed');
+  await send(ds[1].id);
+  expect((await board()).total).toBe(0);
+  await edge(1,0,'active');
+  await send(ds[1].id);
+  const start=(await board()).items[0];
+  expect(start.meetingCount).toBe(2);
+  await edge(2,0,'active');
+  await edge(3,1,'active');
+  await edge(3,2,'active');
+  await send(ds[3].id);
+  const grown=await board('&meetingOnly=true');
+  expect(grown.total).toBe(1);
+  expect(grown.items[0]).toMatchObject({meetingCount:4,lineId:start.lineId});
+  expect(grown.items[0].decisionLinks).toHaveLength(4);
+  expect((await board()).version).toBe(grown.version);
+  await fixture.pool.query("UPDATE mn_decisions SET confidentiality='secret' WHERE workspace_id=$1 AND id=$2",[ws,ds[0].question]);
+  const restricted=await board();
+  expect(JSON.stringify(restricted)).not.toContain('启用东库');
+  expect(restricted.items).toHaveLength(0);
+  await fixture.pool.query("UPDATE mn_decisions SET confidentiality='internal' WHERE workspace_id=$1 AND id=$2",[ws,ds[0].question]);
+  await edge(3,2,'retracted');
+  await nightly(ws);
+  const changed=(await board()).items[0];
+  expect(changed.decisionLinks).toHaveLength(3);
+  expect(changed.version).not.toBe(grown.items[0].version);
+  await fixture.pool.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2',[ws,ds[1].id]);
+  await nightly(ws);
+  const after=await board();
+  expect(JSON.stringify(after)).not.toContain(ds[1].question);
+  expect(after.items[0].meetingCount).toBe(2);
+  expect(after.unassigned.some((n:any)=>n.id===ds[3].question)).toBe(true);
+  expect((await fixture.pool.query('SELECT 1 FROM mn_scope_suggestions WHERE workspace_id=$1',[ws])).rowCount).toBe(0);
 });

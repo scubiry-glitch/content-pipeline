@@ -456,18 +456,20 @@ export function LongitudinalView() {
     navigate({ pathname: next === 'topics' ? '/meeting/scopes' : '/meeting/longitudinal', search: updated.toString() });
   }
   return (
-    <DimShell axis="纵向视图 · 跨会议" tabs={tabs} tab={tab} setTab={setTab} mock={forceMock}>
+    <DimShell workspaceTopics={!params.has('scopeId')} axis="纵向视图 · 跨会议" tabs={tabs} tab={tab} setTab={setTab} mock={forceMock}>
       {(params.get('from') === 'meta' || params.get('tab') === 'health') &&
         <p role="status" style={{ padding: '12px 20px', fontSize: 14, lineHeight: 1.6 }}>
           暂无跨会议的质量汇总。要核对单场会议，请打开该会议的「核」页查看质量。
         </p>}
-      {tab === 'topics' && scopeId && (
+      {tab === 'topics' && (scopeId || !params.has('scopeId')) && (
         <section style={{ maxWidth: 1040, margin: '0 auto', padding: 'clamp(16px, 3vw, 36px)' }}>
-          {params.get('view') === 'execution' ? <StorylineBoard view="meeting" scopeId={scopeId}/> : <>
+          {params.get('view') === 'execution' ? <StorylineBoard view="meeting" scopeId={scopeId || undefined}/> : <>
+          <Link className="sl-open" to={boardLink('meeting', new URLSearchParams({source:'meeting'}))}>查看所有可见会议的故事线</Link>
+          {scopeId && <>
           <Link className="sl-open" to={boardLink('meeting', new URLSearchParams({...Object.fromEntries(params),scopeId}))}>按故事线查看执行与变化</Link>
           <Suspense fallback={<p role="status">正在读取议题…</p>}>
             <TopicBriefsView targetKind="scope" targetId={scopeId} />
-          </Suspense></>}
+          </Suspense></>}</>}
         </section>
       )}
       {tab === 'drift' && <BeliefDrift scopeId={scopeId} />}

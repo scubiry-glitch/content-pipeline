@@ -10,6 +10,7 @@ interface CandidateBase {
   projectName?: string;
   projectConflict?: boolean;
   decision?: string;
+  predecessors?: { id: string; rel: 'based_on' | 'reaffirms' | 'same_as' }[];
   agenda?: string;
   agendaId?: string;
   id: string;

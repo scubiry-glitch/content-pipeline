@@ -6,7 +6,8 @@ import { digest, type LineFact } from '../storylines/issues.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import type { KnowledgeProjection } from './projection.js';
 
-type LineRef = { lineId: string; key: string; label: string; ids: string[] };
+type LineRef = { lineId: string; key: string; label: string; ids: string[];
+  decisionLinks?: {id:string;priorId:string;rel:string}[] };
 const idOf = (fact: LineFact) => fact.kind + ':' + fact.id;
 // 标题只用于分组。引用限定在主线中，旧地址只从仍可见的决策重建。
 function issueReference(lineId: string, sources: LineFact[], current: Set<string>) {
@@ -46,7 +47,7 @@ export function buildBoard(
     related.get(from)!.push(to);
   }
   const items = lines
-    .flatMap(({ ids, ...line }) => {
+    .flatMap(({ ids, decisionLinks: links, ...line }) => {
       const keys = new Set(ids.filter((k) => byId.has(k)));
       for (const k of keys) for (const other of related.get(k) ?? []) keys.add(other);
       if (!keys.size) return [];
@@ -59,6 +60,8 @@ export function buildBoard(
         return decision?.meetingId === fact.meetingId ? { ...fact, related: id } : fact;
       });
       for (const key of keys) assigned.add(key);
+      const decisionLinks = (links ?? []).filter(edge =>
+        keys.has('decision:' + edge.id) && keys.has('decision:' + edge.priorId));
       const summary = summarizeLine(facts, now, since);
       const current = new Set(summary.current.map((f) => f.id));
       const issues = summary.issues.map((issue) => ({
@@ -80,6 +83,7 @@ export function buildBoard(
         {
           ...line,
           ...summary,
+          ...(decisionLinks.length ? {decisionLinks, version:digest([summary.version,decisionLinks])} : {}),
           issues,
           urgency,
           sourceCount: keys.size,
@@ -166,6 +170,7 @@ export async function readBoard(
     key: l.key,
     label: l.label,
     lineId: l.lineId,
+    decisionLinks: l.decisionLinks,
     ids: l.members.flatMap((m) => sources.get(sourceKey(m)) ?? []),
   }));
   const board = buildBoard(lines, raw, new Date(), q.since, p.signalDecisions);
