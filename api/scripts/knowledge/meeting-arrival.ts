@@ -1,4 +1,5 @@
 import { developSubjects, type MeetingClue } from '../../src/modules/meeting-notes/scope/subjectGrowth.js';
+import { completeProjects } from '../../src/modules/meeting-notes/scope/projectProof.js';
 import { planTags } from '../../src/modules/meeting-notes/scope/autoScope.js';
 import type { BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
 import { scoreProject } from './meeting-history.js';
@@ -6,6 +7,7 @@ import type { DeliveryIndex } from '../../src/modules/meeting-notes/scope/delive
 
 type Subject = Parameters<typeof developSubjects>[2][number] & { createdAt: string };
 export type EvidenceClock = {
+  projectChoices?: { first: ReadonlyMap<string, string>; back: ReadonlyMap<string, string> };
   initialTitles?: ReadonlyMap<string, string>;
   deliveryPolicy?: import('../../src/modules/meeting-notes/scope/deliveryGrowth.js').DeliveryPolicy;
   firstDelivery?: DeliveryIndex;
@@ -84,7 +86,7 @@ export function arrivalCatalog(
           ]),
         }
       : undefined;
-  const full = coverage
+  let full = coverage
     ? planTags(
         input,
         developSubjects(ws, input, registered),
@@ -96,6 +98,16 @@ export function arrivalCatalog(
         policy,
       )
     : [];
+  if (coverage && policy && clock?.projectChoices)
+    full = completeProjects(
+      full,
+      input,
+      catalog,
+      agendas,
+      clock.backDelivery,
+      policy,
+      clock.projectChoices.back,
+    );
   const timedAgendas = new Map<string, EvidenceClock['agendas']>();
   for (const row of clock?.agendas ?? []) {
     const list = timedAgendas.get(row.meeting) ?? [];
@@ -168,7 +180,12 @@ export function arrivalCatalog(
                 if (row.proofs?.every((p) => p.at && p.at <= at))
                   return [[m.id, { ...row, owners, series, company }] as const];
                 return owners.length || series.length || company.length
-                  ? [[m.id, { clients: [] as string[], projects: [] as string[], owners, series, company }] as const]
+                  ? [
+                      [
+                        m.id,
+                        { clients: [] as string[], projects: [] as string[], owners, series, company },
+                      ] as const,
+                    ]
                   : [];
               }
               return row.proofs?.every((p) => p.at && p.at <= at) ? [[m.id, row] as const] : [];
@@ -177,22 +194,34 @@ export function arrivalCatalog(
         : delivery
           ? new Map([[q.id, delivery]])
           : undefined;
-    const tags = !canRun
-      ? []
-      : planTags(
+    const eligiblePolicy = policy && at && reservations ? { ...policy, reservations, cutoff: at } : undefined;
+    const eligibleAgendas = new Map(prefix.map((d) => [d.id, agendaAt(d.id)]));
+    let draft = canRun
+      ? planTags(
           prefix,
           profiles,
           available,
           [],
-          new Map(prefix.map((d) => [d.id, agendaAt(d.id)])),
+          eligibleAgendas,
           undefined,
           availableDelivery,
-          policy && at && reservations ? { ...policy, reservations, cutoff: at } : undefined,
+          eligiblePolicy,
         )
-          .filter((t) => !!when && t.meetings.includes(q.id) && !banned(t))
-          .filter((t) =>
-            t.id ? !deny.has(q.id + ':' + t.id) : earlier.some((m) => t.meetings.includes(m.id)),
-          );
+      : [];
+    if (canRun && eligiblePolicy && clock?.projectChoices?.first.has(q.id)) {
+      draft = completeProjects(
+        draft,
+        [prefix[prefix.length - 1]],
+        available,
+        eligibleAgendas,
+        availableDelivery,
+        eligiblePolicy,
+        clock.projectChoices.first,
+      );
+    }
+    const tags = draft
+      .filter((t) => !!when && t.meetings.includes(q.id) && !banned(t))
+      .filter((t) => (t.id ? !deny.has(q.id + ':' + t.id) : earlier.some((m) => t.meetings.includes(m.id))));
     const known = tags.filter((t) => t.id);
     const novel = tags.filter((t) => !t.id);
     // Check all current aliases for explicit exclusions without supplying them

@@ -28,24 +28,32 @@ function vector(text: string) {
 }
 function kernel(texts: string[]) {
   const postings = new Map<string, [number, number][]>();
-  const scores = texts.map(() => new Float64Array(texts.length));
+  const vectors = texts.map((t) => vector(t.slice(0, 16384)));
+  const cache = new Map<number, Float64Array>();
   const query = (v: Map<string, number>) => {
     const out = new Float64Array(texts.length);
     for (const [k, w] of v) for (const [j, x] of postings.get(k) ?? []) out[j] += x * w;
     return out;
   };
-  texts.forEach((t, i) => {
-    const v = vector(t.slice(0, 16384));
-    const row = query(v);
-    for (let j = 0; j < i; j++) scores[i][j] = scores[j][i] = row[j];
-    if (v.size) scores[i][i] = 1;
+  vectors.forEach((v, i) => {
     for (const [key, w] of v) {
       const bucket = postings.get(key) ?? [];
       bucket.push([i, w]);
       postings.set(key, bucket);
     }
   });
-  return { scores, probe: (text: string) => query(vector(text)) };
+  // Only materialize rows used by the selected neighbourhood. Avoid retaining
+  // a full workspace matrix when classifying a few unassigned meetings.
+  function row(i: number) {
+    if (!cache.has(i)) {
+      if (cache.size >= 256) cache.delete(cache.keys().next().value!);
+      const values = query(vectors[i]);
+      if (vectors[i].size) values[i] = 1;
+      cache.set(i, values);
+    }
+    return cache.get(i)!;
+  }
+  return { row, populated: (i: number) => vectors[i].size > 0, probe: (text: string) => query(vector(text)) };
 }
 
 // Solve (K + λI)w = k(query) once per view. The same weights apply to every
@@ -81,7 +89,7 @@ export function ridgeWeights(K: Float64Array[], rows: number[], query: Float64Ar
   return w;
 }
 
-function fragments(name: string) {
+export function fragments(name: string) {
   const terms = new Set<string>();
   for (const w of norm(name)
     .replace(/项目$/, '')
@@ -157,7 +165,7 @@ const hour = (v?: string) =>
     ? v.slice(0, 13)
     : '';
 
-// Offline experiment. Never use the target's assignment, including as a negative
+// Never use the target's assignment, including as a negative
 // label. The hour holdout only removes sources for an additional stress test.
 export function residualIndex(x: LanguageInput) {
   const ws = x.workspace;
@@ -195,9 +203,14 @@ export function residualIndex(x: LanguageInput) {
         ),
       };
     });
-  const { scores, probe } = kernel(texts);
+  const { row, populated, probe } = kernel(texts);
   const stages = new Map<string, { combined: Float64Array; decision: string; commitment: string }>();
-  return (first: boolean, held = false, related?: ReadonlyMap<string, ReadonlySet<string>>) => {
+  return (
+    first: boolean,
+    held = false,
+    related?: ReadonlyMap<string, ReadonlySet<string>>,
+    focus?: { targets: ReadonlySet<string>; omitClosest: boolean },
+  ) => {
     if (first && related) throw Error('current links are for backfill stress testing only');
     const excluded = new Map<string, Set<string>>();
     for (const [id, peers] of related ?? []) {
@@ -211,6 +224,7 @@ export function residualIndex(x: LanguageInput) {
       excluded.set(target, others);
     }
     return docs.flatMap((d, i) => {
+      if (focus && !focus.targets.has(d.id)) return [];
       const finished = x.finished.get(d.id);
       if (first && (!finished || finished < d.when)) return [];
       const projects = catalog.filter((s) => !first || (s.createdAt && s.createdAt < d.when));
@@ -241,7 +255,7 @@ export function residualIndex(x: LanguageInput) {
           !scope ||
           !scope.createdAt ||
           scope.createdAt > at ||
-          !scores[j][j] ||
+          !populated(j) ||
           past.some(
             (t) => !validDay(docs[t].day) || docs[t].day === d.day || x.deny.has(docs[t].id + ':' + id),
           )
@@ -249,19 +263,43 @@ export function residualIndex(x: LanguageInput) {
           continue;
         pool.push({ j, id });
       }
+      const similarities = row(i);
+      if (focus) {
+        pool.sort((a, b) => similarities[b.j] - similarities[a.j]);
+        // Bound the linear solve. Keep a tied cutoff out of the vote rather
+        // than breaking an evidence tie using an asset identifier.
+        if (pool.length > 192) {
+          const cut = similarities[pool[192].j];
+          pool.splice(pool.findIndex((p) => similarities[p.j] <= cut + 1e-8));
+        }
+        if (pool.length < 4) return [];
+        const nearest = pool.filter((p) => similarities[pool[0].j] - similarities[p.j] <= 1e-8);
+        if (new Set(nearest.map((p) => p.id)).size !== 1) return [];
+        const leader = nearest[0].id;
+        const best = projects.find((s) => s.id === leader);
+        if (!best?.score[i] || projects.some((s) => s !== best && s.score[i] >= best.score[i])) return [];
+        if (focus.omitClosest) {
+          const days = new Set(nearest.map((p) => docs[p.j].day));
+          for (let l = pool.length - 1; l >= 0; l--) if (days.has(docs[pool[l].j].day)) pool.splice(l, 1);
+        }
+      }
       const rows = pool.map((a) => a.j);
       const enough = new Set(pool.map((a) => a.id)).size >= 2;
       const sum = (j: number) => projects.reduce((v, s) => v + s.score[j], 0) || 1;
       const denom = [...rows, i].map(sum);
       const key = JSON.stringify([first, d.id]);
-      if (!stages.has(key)) {
-        const views = stageQuery(x, d, first);
-        stages.set(key, { ...views, combined: probe(views.combined) });
+      let views = stages.get(key);
+      if (!views) {
+        const evidence = stageQuery(x, d, first);
+        if (focus && (!evidence.decision || !evidence.commitment)) return [];
+        views = { ...evidence, combined: probe(evidence.combined) };
+        if (!focus) stages.set(key, views);
       }
-      const views = stages.get(key)!;
+      const scores: Float64Array[] = [];
+      if (enough) for (const j of rows) scores[j] = row(j);
       const weight = (q: Float64Array) =>
         enough ? ridgeWeights(scores, rows, q) : new Float64Array(rows.length);
-      const body = weight(scores[i]),
+      const body = weight(similarities),
         stage = weight(views.combined);
       const candidates = projects.map((s) => {
         const name = s.score[i] / denom[rows.length];
@@ -273,8 +311,8 @@ export function residualIndex(x: LanguageInput) {
           n = 0;
         pool.forEach(({ id, j }, l) => {
           if (s.id === id) {
-            mass += scores[i][j] ** 2;
-            nearest = Math.max(nearest, scores[i][j]);
+            mass += similarities[j] ** 2;
+            nearest = Math.max(nearest, similarities[j]);
             n++;
             ridge += body[l];
             work += stage[l];
@@ -309,10 +347,12 @@ export function residualIndex(x: LanguageInput) {
         stageId = top('stage')?.id;
       const same = ridge && joint === ridge.id && stageId === joint;
       const stable = same && ridge.gap >= 0.3 && name === joint ? joint : undefined;
-      function corroborated(id: string) {
+      const corroborated = (id: string) => {
         if (!views.decision || !views.commitment) return false;
         const days = new Set(
-          pool.filter((p, l) => p.id === id && scores[i][p.j] > 0 && body[l] > 0).map((p) => docs[p.j].day),
+          pool
+            .filter((p, l) => p.id === id && similarities[p.j] > 0 && body[l] > 0)
+            .map((p) => docs[p.j].day),
         );
         if (days.size < 2) return false;
         // Keep the historical pool fixed. Neither query contains the other
@@ -323,7 +363,7 @@ export function residualIndex(x: LanguageInput) {
           pool.forEach((p, l) => totals.set(p.id, (totals.get(p.id) ?? 0) + weights[l]));
           return winner((c) => totals.get(c.id) ?? 0)?.id === id;
         });
-      }
+      };
       return [
         {
           meeting: d.id,

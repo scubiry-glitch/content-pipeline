@@ -1,3 +1,4 @@
+import { completeProjects, independentProjects, readProjectEvidence } from './projectProof.js';
 import { classificationIdentity } from './classificationIdentity.js';
 import type { semanticProject } from './projectSemantics.js';
 import { deliveryGrowth, readDeliveryPolicy, type DeliveryPolicy, type GrowthTag } from './deliveryGrowth.js';
@@ -263,7 +264,7 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
   const { meetings, profiles } = await readGrowthInputs(db, ws, pilotScopeId ?? null);
   const scopes = (
     await db.query(
-      `SELECT id,kind,name,status,description,parent_scope_id::text AS "parentId",entity_id::text AS "entityId",metadata->>'ownerEntity' AS "ownerEntity",metadata->>'origin'='adr008-delivery' AS "deliveryOrigin"
+      `SELECT id,kind,name,status,description,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",parent_scope_id::text AS "parentId",entity_id::text AS "entityId",metadata->>'ownerEntity' AS "ownerEntity",metadata->>'origin'='adr008-delivery' AS "deliveryOrigin"
        FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')`,
       [ws],
     )
@@ -275,16 +276,19 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
     )
   ).rows;
   const deliveries = allowed ? undefined : await readDeliveries(db, ws, meetings);
-  const tags = planTags(
-    meetings.filter((m) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(m.id)),
-    profiles,
-    scopes,
-    allowed ? [] : await readProjectHistory(db, ws),
-    allowed ? new Map() : await readProjectAgendas(db, ws, meetings),
-    undefined,
-    deliveries,
-    await readDeliveryPolicy(db, ws),
-  );
+  const visible = meetings.filter((m) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(m.id));
+  const history = allowed ? [] : await readProjectHistory(db, ws);
+  const agendas = allowed ? new Map() : await readProjectAgendas(db, ws, meetings);
+  const policy = await readDeliveryPolicy(db, ws);
+  let tags = planTags(visible, profiles, scopes, history, agendas, undefined, deliveries, policy);
+  if (!allowed) {
+    const skip = new Set([...policy.manualProjects.keys(), ...tags.flatMap((t) => t.meetings)]);
+    const x = await readProjectEvidence(db, ws, visible, scopes, history, policy, skip);
+    if (x) {
+      const choices = independentProjects(x, false, skip);
+      tags = completeProjects(tags, visible, scopes, agendas, deliveries, policy, choices);
+    }
+  }
   const desired: { meeting: string; scope: string; kind: Kind }[] = [];
   for (const tag of tags) {
     if (allowed && tag.kind !== 'client') continue;

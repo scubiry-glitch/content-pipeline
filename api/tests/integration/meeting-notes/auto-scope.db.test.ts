@@ -903,6 +903,82 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await reconcileTags(db, w);
     await reconcileTags(db, w);
     expect(await aliases()).toEqual([]);
+    // No project field or title in the new meeting. Decisions and commitments
+    // must still agree after excluding the nearest business day.
+    const boat = randomUUID(),
+      play = randomUUID(),
+      target = randomUUID(),
+      taskId = randomUUID();
+    const decision = '维修船舱底部的防水涂层',
+      task = '交付防水涂层现场照片';
+    await db.query(
+      "INSERT INTO mn_scopes(id,workspace_id,kind,name) VALUES($1,$3,'project','船舱'),($2,$3,'project','剧场')",
+      [boat, play, w],
+    );
+    const history = [
+      decision + '，' + task + '用于验收',
+      decision + '并现场拍照',
+      task + '和船舱施工记录',
+      '排练儿童剧的谢幕动作',
+      '排练儿童剧开场及谢幕',
+    ];
+    const examples = history.map(() => randomUUID());
+    for (const [i, text] of [decision + '。\n\n' + task + '。', ...history].entries()) {
+      const id = i ? examples[i - 1] : target;
+      await db.query(
+        "INSERT INTO assets(workspace_id,id,title,content,metadata) VALUES($1,$2,'工作讨论',$3,jsonb_build_object('date',$4::text))",
+        [w, id, text, '2026-03-0' + (i + 1)],
+      );
+      if (i)
+        await db.query(
+          'INSERT INTO mn_scope_members(workspace_id,scope_id,meeting_id,bound_by) VALUES($1,$2,$3,$4)',
+          [w, i <= 3 ? boat : play, id, randomUUID()],
+        );
+    }
+    await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded','{}',now())", [
+      randomUUID(),
+      w,
+      target,
+    ]);
+    await db.query(
+      `INSERT INTO mn_decisions(id,workspace_id,meeting_id,title,source,anchor_turns,metadata,created_at,updated_at,node_status,confidentiality,is_current)
+      VALUES(gen_random_uuid(),$1,$2,$3,'staged','{1}',$4,now(),now(),'active','internal',true)`,
+      [w, target, decision, JSON.stringify({ quote: decision })],
+    );
+    await db.query(
+      `INSERT INTO mn_commitments(id,workspace_id,meeting_id,text,source,anchor_turns,evidence_refs,created_at,updated_at,node_status,confidentiality,state)
+      VALUES($1,$2,$3,$4,'staged','{2}',$5,now(),now(),'active','internal','on_track')`,
+      [taskId, w, target, task, JSON.stringify([{ turn: 2, quote: task }])],
+    );
+    const marked = async () =>
+      (
+        await db.query('SELECT scope_id FROM mn_scope_members WHERE workspace_id=$1 AND meeting_id=$2', [
+          w,
+          target,
+        ])
+      ).rows;
+    await reconcileTags(db, w);
+    expect(await marked()).toEqual([{ scope_id: boat }]);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [w, examples[0]]);
+    await reconcileTags(db, w);
+    expect(await marked()).toEqual([]);
+    await db.query('UPDATE assets SET is_hidden=false WHERE workspace_id=$1 AND id=$2', [w, examples[0]]);
+    await reconcileTags(db, w);
+    expect(await marked()).toEqual([{ scope_id: boat }]);
+    await db.query("UPDATE mn_commitments SET state='cancelled' WHERE workspace_id=$1 AND id=$2", [
+      w,
+      taskId,
+    ]);
+    await reconcileTags(db, w);
+    expect(await marked()).toEqual([]);
+    await db.query(
+      'INSERT INTO mn_scope_members(workspace_id,scope_id,meeting_id,bound_by) VALUES($1,$2,$3,$4)',
+      [w, play, target, randomUUID()],
+    );
+    await db.query("UPDATE mn_commitments SET state='on_track' WHERE workspace_id=$1 AND id=$2", [w, taskId]);
+    await reconcileTags(db, w);
+    expect(await marked()).toEqual([{ scope_id: play }]);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

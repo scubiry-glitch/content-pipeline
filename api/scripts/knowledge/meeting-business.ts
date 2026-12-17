@@ -282,6 +282,18 @@ export async function auditBusiness(
     timing.firstDelivery = await readDeliveries(db, ws, input, true);
     timing.backDelivery = await readDeliveries(db, ws, input);
     timing.deliveryPolicy = await replayDeliveryPolicy(db, ws, hasEvents, deny, families ?? new Map(), refs);
+    if (validation && coverage) {
+      const { readProjectEvidence, independentProjects } = await import(
+        '../../src/modules/meeting-notes/scope/projectProof.js'
+      );
+      const evidence = await readProjectEvidence(db, ws, input, scopes, projects, timing.deliveryPolicy);
+      if (evidence) {
+        timing.projectChoices = {
+          first: independentProjects(evidence, true),
+          back: independentProjects(evidence, false),
+        };
+      }
+    }
     const arrival = arrivalCatalog(
       ws,
       input.map((m) => ({ ...m, family: family(m) })),
