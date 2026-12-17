@@ -1,3 +1,4 @@
+import { compareWork, errorPairs } from './meeting-work-stability.js';
 import { residualIndex } from '../../src/modules/meeting-notes/scope/projectResidual.js';
 import type { LanguageInput } from '../../src/modules/meeting-notes/scope/projectLanguage.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
@@ -61,7 +62,7 @@ export function residualStudy(
         edges: graph.edges,
       })
     : undefined;
-  const predict = residualIndex(input);
+  const predict = residualIndex(input, compareWork);
   const grade = { ...input, roots: new Set<string>() };
   type Results = ReturnType<typeof predict>;
   function pass(first: boolean, results: Results) {
@@ -80,6 +81,7 @@ export function residualStudy(
       stable: 0,
       separate: 0,
     });
+    const learnableGaps: Results = [];
     const support = { unavailable: bucket(), none: bucket(), few: bucket(), many: bucket() };
     // Grade after freezing. An unavailable directory is different from a
     // project with no usable examples, even if neither can be learned.
@@ -88,6 +90,7 @@ export function residualStudy(
       if (ids.size !== 1) continue;
       const [target] = ids;
       const n = r.support.get(target);
+      if (n && !baseline.kept.has(r.meeting)) learnableGaps.push(r);
       const b =
         n === undefined ? support.unavailable : !n ? support.none : n <= 2 ? support.few : support.many;
       b.total++;
@@ -130,6 +133,19 @@ export function residualStudy(
       agreed: evaluate('agreed'),
       stable: evaluate('stable'),
       separate: evaluate('separate'),
+      work: {
+        decision: evaluate('decision'),
+        commitment: evaluate('commitment'),
+        agreement: evaluate('agreement'),
+        stable: evaluate('batchStable'),
+        unnamed: evaluate('unnamed'),
+        paired: errorPairs(results, refs),
+        learnableGaps: errorPairs(learnableGaps, refs),
+        gaps: errorPairs(
+          results.filter((r) => !baseline.kept.has(r.meeting)),
+          refs,
+        ),
+      },
     };
   }
   const covered = freezeStack(grade, [{ name: 'baseline', rows: base.back }], false).kept;

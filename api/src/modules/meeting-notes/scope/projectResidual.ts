@@ -165,9 +165,24 @@ const hour = (v?: string) =>
     ? v.slice(0, 13)
     : '';
 
+// Offline diagnostics may compare the two queries on this same historical pool.
+export type WorkSample = {
+  examples: { j: number; day: string; batch: string; id: string }[];
+  decision: Float64Array;
+  commitment: Float64Array;
+  fit: (rows: number[], query: Float64Array) => Float64Array;
+  choose: (q: Float64Array) => string | undefined;
+};
+type Inspect = (sample: WorkSample) => {
+  decision?: string;
+  commitment?: string;
+  agreement?: string;
+  batchStable?: string;
+};
+
 // Never use the target's assignment, including as a negative
 // label. The hour holdout only removes sources for an additional stress test.
-export function residualIndex(x: LanguageInput) {
+export function residualIndex(x: LanguageInput, inspect?: Inspect) {
   const ws = x.workspace;
   if (!ws) throw Error('workspace required');
   const docs = x.docs
@@ -230,7 +245,7 @@ export function residualIndex(x: LanguageInput) {
       const projects = catalog.filter((s) => !first || (s.createdAt && s.createdAt < d.when));
       const own = families.get(d.id)!;
       const blockedHours = held ? hours.get(own) : undefined;
-      const pool: { j: number; id: string }[] = [];
+      const pool: { j: number; id: string; batch?: string }[] = [];
       for (const [k, list] of group) {
         if (k === own || excluded.get(own)?.has(k) || !validDay(d.day)) continue;
         if (
@@ -261,7 +276,8 @@ export function residualIndex(x: LanguageInput) {
           )
         )
           continue;
-        pool.push({ j, id });
+        const batch = inspect && known.every((r) => hour(r.at) === hour(at)) ? hour(at) : undefined;
+        pool.push({ j, id, batch });
       }
       const similarities = row(i);
       if (focus) {
@@ -347,6 +363,12 @@ export function residualIndex(x: LanguageInput) {
         stageId = top('stage')?.id;
       const same = ridge && joint === ridge.id && stageId === joint;
       const stable = same && ridge.gap >= 0.3 && name === joint ? joint : undefined;
+      const choose = (q: Float64Array) => {
+        const weights = weight(q);
+        const totals = new Map<string, number>();
+        pool.forEach((p, l) => totals.set(p.id, (totals.get(p.id) ?? 0) + weights[l]));
+        return winner((c) => totals.get(c.id) ?? 0)?.id;
+      };
       const corroborated = (id: string) => {
         if (!views.decision || !views.commitment) return false;
         const days = new Set(
@@ -357,15 +379,23 @@ export function residualIndex(x: LanguageInput) {
         if (days.size < 2) return false;
         // Keep the historical pool fixed. Neither query contains the other
         // action, directory scores, or the model's inferred subject.
-        return [views.decision, views.commitment].every((text) => {
-          const weights = weight(probe(text));
-          const totals = new Map<string, number>();
-          pool.forEach((p, l) => totals.set(p.id, (totals.get(p.id) ?? 0) + weights[l]));
-          return winner((c) => totals.get(c.id) ?? 0)?.id === id;
-        });
+        return [views.decision, views.commitment].every((text) => choose(probe(text)) === id);
       };
+      const work =
+        inspect && enough && views.decision && views.commitment
+          ? inspect({
+              examples: pool.map(({ j, id, batch }) => ({ j, id, day: docs[j].day, batch: batch ?? '' })),
+              decision: probe(views.decision),
+              commitment: probe(views.commitment),
+              choose,
+              fit: (subset, q) => ridgeWeights(scores, subset, q),
+            })
+          : undefined;
+      const verified = work?.batchStable;
       return [
         {
+          ...work,
+          unnamed: verified && !projects.find((s) => s.id === verified)?.score[i] ? verified : undefined,
           meeting: d.id,
           sources: pool.length,
           support: new Map(candidates.map((c) => [c.id, c.n])),
